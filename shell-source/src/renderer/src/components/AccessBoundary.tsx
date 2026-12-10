@@ -5,6 +5,11 @@ import type { StepUpPrompt } from '../agent/runtime-request'
 
 type AccessState = { enabled: boolean; authenticated: boolean; stepUp: boolean }
 
+// P13-W112（C090）：并发 focus/poll 刷新会让同一 authenticated 跳变进入多个
+// refresh 续体；模块级 500ms 去重窗保证同一跳变只触发一次清态 reload。
+// 清态语义与首装恢复码例外不变；模型上游 401 / runtime 断开不走此分支。
+let lastReloadAt = 0
+
 /** Shell controls visibility; account policy and UI remain in the owning plugin. */
 export function AccessBoundary({ children }: { children: ReactNode }): ReactElement {
   const pages = useSlotEntries('sidebar.pages')
@@ -67,7 +72,10 @@ export function AccessBoundary({ children }: { children: ReactNode }): ReactElem
         // First setup can race an old-cookie poll; keep its one-time recovery
         // codes in the mounted page. Existing-account login/logout still clears
         // renderer snapshots; the native cookie stays in the main process.
-        if (last?.enabled && last.authenticated !== value.authenticated && !completingFirstSetup) window.location.reload()
+        if (last?.enabled && last.authenticated !== value.authenticated && !completingFirstSetup && Date.now() - lastReloadAt > 500) {
+          lastReloadAt = Date.now()
+          window.location.reload()
+        }
       } catch (error) {
         if (live) setProblem(error instanceof Error ? error.message : '访问保护服务暂不可用。')
       }

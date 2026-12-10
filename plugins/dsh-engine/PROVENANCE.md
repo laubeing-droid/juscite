@@ -2538,3 +2538,26 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   `cases/package.json`（files 加 leave-register.js）、
   `cases/client/cases-client-source.js`（日程复查区块/续约窗口面板/休假登记面板/
   来文监查页签四区块；产物 cases-client.js 由 build-dsh-client.mjs 生成不手改）。
+
+## P13-W112 访问保护与会话边界（本机回归＋客户端过期处理＋壳清态去重，2026-12-10）
+
+- **性质**：K0148/K0149/K0170 零重写（access.js 现面直接回归验收）；K0218/C090 为现有文件小改。
+- **plugins/dsh-engine/workspace/client/workspace-client.js**（共享 modify，只动 `access` 与
+  `HomePage` 两个函数及其近邻）：access() 错误分支在 `access_login_required` 时广播
+  `juscite:access-expired`（带 message）；新增模块级 `installAccessExpiredListener(onExpired)`；
+  HomePage 接 listener 置停本页请求开关（refresh/run 双门控）、渲染过期横条
+  （`data-access-expired`，文案含「未保存的文书可先另存」，不做任何自动清缓存动作）与
+  503 类「访问保护服务暂不可用，请稍后重试」提示（`data-access-unavailable`，不改登录态
+  显示）；「去登录」派发现有 `juscite:access-changed` 让壳切到现 profile 槽 AccessPanel
+  登录视图。不改 AccessPanel 复位、homeRequest、qrcode 等。产物 `client/index.js` 由
+  build-dsh-client.mjs 生成不手改。
+- **shell-source/src/renderer/src/components/AccessBoundary.tsx**（本包独占文件）：模块级
+  `let lastReloadAt = 0`，authenticated 跳变的 `window.location.reload()` 加 500ms 去重窗
+  （同一跳变并发 focus/poll 只清态一次）；清态语义与首装恢复码例外不变，模型上游 401 /
+  runtime 断开分支不加清账户行为。原文件无 LICENSE/NOTICE（自家产品壳源），本仓不新增宽许可标注。
+- **探针**：`probes/absorb-P13.suite.mjs` 末尾 `P13-W112` 段——隔离数据根直调 access.js
+  （合成 keychain、可控 30s 窗时钟）回归 K0148/K0149/K0170 清单；rig 复刻 serve-entry.ts
+  业务 authorize 门禁验外部访问边界（401/503 分判、重登仅当前授权对象）；真构建产物
+  index.js 经 `__ModuleLoader__` 装载进 jsdom 渲染过期横条/503 提示/请求停止/草稿保留；
+  AccessBoundary 去重窗以渲染测试断言（并发 status 跳变 3 次 → reload 1 次，窗过期可再 reload）。
+- 本包未复制外部原件（无新 LICENSE/NOTICE 义务）；workspace 包 MIT 口径不变。

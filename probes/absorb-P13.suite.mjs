@@ -904,3 +904,367 @@ section('P13-W17', '案件主档薄补：组合建档、当事人编辑、日志
     await rig.close();
   }
 });
+
+section('P13-W112', '访问保护与会话边界：本机回归＋客户端过期处理＋壳清态去重', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { createRequire } = await import('node:module');
+  const { createAccessService, totpCode } = await import('../plugins/dsh-engine/workspace/access.js');
+  const { sendDshPluginResponse } = await import('../runtime/dist/server/http-server.js');
+  const requireJsdom = createRequire(join(resolve(dirname(fileURLToPath(import.meta.url))), 'absorb-rig.mjs'));
+  const { JSDOM, VirtualConsole } = requireJsdom('jsdom');
+  // 合成输入：隔离数据根（rig 临时目录）＋直调 access.js 的隔离子目录＋合成 keychain；
+  // 可控时钟按 30s 窗口推进以验证 TOTP 10 分钟绑定窗与找回挑战 5 分钟超时。只用合成材料。
+  const rig = await absorbRig({ plugins: ['workspace'], extra: async (req, res, url, getHost) => {
+    // 复刻 runtime serve-entry.ts:680 的业务 authorize 门禁语义（rig 直连 connectionFetchResolve
+    // 不经过该管线，故在此同语义装配）：/v1 业务请求经 access/authorize 判会话。
+    const path = url.pathname;
+    if (!path.startsWith('/v1/') || path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/access/')) return false;
+    const route = getHost().connectionFetchResolve('/api/juscite-workspace/access/authorize');
+    if (!route) {
+      let accountExists = false;
+      try { accountExists = existsSync(join(process.env.JUSCITE_DATA_DIR, 'access-protection', 'account.json')); } catch { accountExists = false; }
+      if (!accountExists) return false;
+      res.writeHead(503, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false, code: 'access_protection_unavailable' })); return true;
+    }
+    const verdict = await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/authorize', { headers: { cookie: req.headers.cookie || '' } }));
+    if (!verdict.ok) { await sendDshPluginResponse(res, verdict); return true; }
+    const state = await verdict.json();
+    if (state.ok !== true) { res.writeHead(503, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false, code: 'access_protection_unavailable' })); return true; }
+    return false;
+  } });
+  try {
+    // ===== Part A：直调 access.js 服务——K0148/K0149/K0170 断言清单 =====
+    const keychain = new Map();
+    const keychainSvc = {
+      get: async name => { if (!keychain.has(name)) throw new Error('synthetic keychain missing: ' + name); return keychain.get(name); },
+      set: async (name, value) => { keychain.set(name, String(value)); },
+      delete: async name => { keychain.delete(name); },
+    };
+    const T0 = 1_800_000_000_000;
+    let t = T0;
+    const svc = createAccessService({ dataDir: join(rig.root, 'access-direct'), keychain: keychainSvc, now: () => t });
+    const callAs = async (cookieValue, action, body) => {
+      const response = await svc.handle(new Request('http://127.0.0.1/api/juscite-workspace/access/' + action, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { ...(cookieValue ? { cookie: 'juscite_access=' + cookieValue } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }));
+      const setCookie = response.headers.getSetCookie?.()[0];
+      return { status: response.status, body: await response.json(), token: setCookie ? setCookie.split(';')[0].split('=')[1] : undefined };
+    };
+    const pw1 = 'Synthetic-pw-112!', pw2 = 'Synthetic-pw-113!';
+    const questions = [
+      { question: '合成问题一', answer: '答案甲' },
+      { question: '合成问题二', answer: '答案乙' },
+      { question: '合成问题三', answer: '答案丙' },
+    ];
+    const answers = questions.map(row => row.answer);
+    const setup1 = await callAs(undefined, 'setup', { username: 'synthetic112', password: pw1, confirmPassword: pw1 });
+    assert.equal(setup1.status, 200, 'K0170 首次 setup 建立 isolated 数据根账户（200）');
+    const codes = setup1.body.recoveryCodes;
+    assert.equal(codes.length, 8, 'K0170 setup 发放 8 枚一次性恢复码');
+    const again = await callAs(setup1.token, 'setup', { username: 'synthetic112b', password: pw1, confirmPassword: pw1 });
+    assert.ok(again.status === 409 && again.body.error === 'access_already_initialized', `必补·二次 setup 409 access_already_initialized（${again.status} ${again.body.error}）`);
+    assert.equal((await callAs(setup1.token, 'questions', { questions, currentPassword: pw1 })).status, 200, '密保问题登记成功（恢复策略前置）');
+    assert.equal((await callAs(setup1.token, 'step-up', { currentPassword: pw1 })).status, 200, '提权成功（策略变更前置）');
+    assert.equal((await callAs(setup1.token, 'recovery-policy', { policy: 'questions-recovery-code' })).status, 200, 'K0170 恢复策略设为密保+一次性码');
+    const s2 = await callAs(undefined, 'login', { username: 'synthetic112', password: pw1 });
+    assert.equal(s2.status, 200, '第二会话登录成功（供撤销/恢复比对）');
+    const anonStatus = await callAs(undefined, 'status');
+    assert.ok(anonStatus.body.enabled === true && anonStatus.body.authenticated === false && !('username' in anonStatus.body), 'K0145 登录态如实：未登录 status authenticated=false 且不回显任何账户字段');
+    const anonLogout = await callAs(undefined, 'logout', {});
+    assert.ok(anonLogout.status === 401 && anonLogout.body.error === 'access_login_required', 'K0148 无会话受保护动作 → 401 access_login_required');
+    const notElevated = await callAs(s2.token, 'recovery-policy', { policy: 'questions-recovery-code' });
+    assert.ok(notElevated.status === 403 && notElevated.body.error === 'access_step_up_required', 'K0148 未提权敏感操作 → 403 access_step_up_required 且策略未变');
+    t = T0 + 30_000; // w1
+    const staleChallenge = await callAs(undefined, 'recovery-challenge', { username: 'synthetic112' });
+    assert.ok(staleChallenge.status === 200 && staleChallenge.body.requiresRecoveryCode === true, 'K0170 找回挑战发放问题与恢复码要求');
+    t += 300_001; // 挑战 5 分钟超时窗
+    const timedOut = await callAs(undefined, 'recover', { challengeId: staleChallenge.body.challengeId, answers, recoveryCode: codes[0], password: pw2, confirmPassword: pw2 });
+    assert.ok(timedOut.status === 401 && timedOut.body.error === 'access_recovery_challenge_invalid', `K0170·超时：5 分钟后旧挑战 recover → 401 access_recovery_challenge_invalid（${timedOut.status}）`);
+    const fresh = await callAs(undefined, 'recovery-challenge', { username: 'synthetic112' });
+    const wrongCode = await callAs(undefined, 'recover', { challengeId: fresh.body.challengeId, answers, recoveryCode: 'FFFF-FFFF-FFFF-FFFF', password: pw2, confirmPassword: pw2 });
+    assert.ok(wrongCode.status === 401 && wrongCode.body.error === 'access_credentials_invalid', 'K0170 找回负例：错恢复码具名拒 401');
+    const recovered = await callAs(undefined, 'recover', { challengeId: fresh.body.challengeId, answers, recoveryCode: codes[0], password: pw2, confirmPassword: pw2 });
+    assert.ok(recovered.status === 200 && recovered.body.authenticated === true, 'K0170 questions+一次性码找回成功并建新会话');
+    assert.deepEqual(Object.keys(recovered.body).sort(), ['authenticated', 'ok', 'recoveryCodesRemaining', 'stepUpExpiresAt'], '必补·恢复响应不含任何密钥字段（无 secret/totp/password）');
+    const oldSession = await callAs(setup1.token, 'status');
+    const s2Status = await callAs(s2.token, 'status');
+    assert.ok(oldSession.body.authenticated === false && s2Status.body.authenticated === false, '必补·恢复成功后旧会话全部失效（S1/S2 均 authenticated=false）');
+    const reuseChallenge = await callAs(undefined, 'recovery-challenge', { username: 'synthetic112' });
+    const reuse = await callAs(undefined, 'recover', { challengeId: reuseChallenge.body.challengeId, answers, recoveryCode: codes[0], password: pw2, confirmPassword: pw2 });
+    assert.ok(reuse.status === 401 && reuse.body.error === 'access_credentials_invalid', '必补·恢复码一次性：同码二次找回 401');
+    const w12 = T0 + 12 * 30_000;
+    t = w12;
+    const totpStart = await callAs(recovered.token, 'totp-start', {});
+    assert.ok(totpStart.status === 200 && totpStart.body.expiresAt - t === 600_000, `K0149 待注册密钥同会话绑定且 10 分钟窗（expiresAt-now=${totpStart.body.expiresAt - t}）`);
+    const secret1 = totpStart.body.secret;
+    const s4 = await callAs(undefined, 'login', { username: 'synthetic112', password: pw2 });
+    assert.equal(s4.status, 200, 'TOTP 启用前口令登录成功（S4）');
+    assert.equal((await callAs(s4.token, 'step-up', { currentPassword: pw2 })).status, 200, 'S4 提权（totp-confirm 在提权闸后）');
+    t = T0 + 13 * 30_000;
+    const crossConfirm = await callAs(s4.token, 'totp-confirm', { totpCode: totpCode(secret1, t) });
+    assert.ok(crossConfirm.status === 409 && crossConfirm.body.error === 'access_totp_setup_expired', 'K0149·异会话 confirm 具名拒 409（待注册密钥绑定原会话）');
+    const confirm = await callAs(recovered.token, 'totp-confirm', { totpCode: totpCode(secret1, t) });
+    assert.ok(confirm.status === 200 && confirm.body.totpEnabled === true, '原会话 confirm 启用 TOTP');
+    const s4After = await callAs(s4.token, 'status');
+    assert.ok(s4After.body.authenticated === false, 'K0149·启用后其他会话失效（S4 已撤）');
+    t = T0 + 14 * 30_000;
+    const replay = await callAs(undefined, 'login', { username: 'synthetic112', password: pw2, totpCode: totpCode(secret1, T0 + 13 * 30_000) });
+    assert.ok(replay.status === 401 && replay.body.error === 'access_credentials_invalid', 'K0149·重复码拒：刚消费的 w13 码重放 401');
+    const s5 = await callAs(undefined, 'login', { username: 'synthetic112', password: pw2, totpCode: totpCode(secret1, t) });
+    assert.ok(s5.status === 200, '下一时段新码登录成功（S5）');
+    t = T0 + 15 * 30_000;
+    assert.equal((await callAs(s5.token, 'step-up', { currentPassword: pw2, totpCode: totpCode(secret1, t) })).status, 200, 'S5 提权成功');
+    assert.equal((await callAs(s5.token, 'totp-disable', {})).status, 200, '先停用现绑定以便重绑（pending 生命周期回归）');
+    const totpStart2 = await callAs(s5.token, 'totp-start', {});
+    assert.ok(totpStart2.status === 200, '二次绑定密钥发放');
+    const secret2 = totpStart2.body.secret;
+    t = T0 + 36 * 30_000; // 绑定窗 10 分钟（w15+600s=w35）已过
+    const expiredConfirm = await callAs(s5.token, 'totp-confirm', { totpCode: totpCode(secret2, t) });
+    assert.ok(expiredConfirm.status === 409 && expiredConfirm.body.error === 'access_totp_setup_expired', 'K0149·10 分钟过期：过期后 confirm 具名拒 409');
+    assert.equal((await callAs(s5.token, 'step-up', { currentPassword: pw2 })).status, 200, 'K0149·过期后 step-up 仍正常（会话认证面不坏）');
+    const totpStart3 = await callAs(s5.token, 'totp-start', {});
+    assert.ok(totpStart3.status === 200, '重绑密钥发放（提权窗仍在）');
+    const secret3 = totpStart3.body.secret;
+    const pendingKey = [...keychain.keys()].find(name => name.endsWith('.pending'));
+    const savedPending = keychain.get(pendingKey);
+    keychain.delete(pendingKey);
+    const brokenChain = await callAs(s5.token, 'totp-confirm', { totpCode: totpCode(secret3, t) });
+    assert.ok(brokenChain.status === 503 && brokenChain.body.error === 'access_keychain_unavailable', `K0149·密钥链不可用具名 503（confirm 读待注册密钥失败，${brokenChain.status} ${brokenChain.body.error}）`);
+    keychain.set(pendingKey, savedPending);
+    const confirm3 = await callAs(s5.token, 'totp-confirm', { totpCode: totpCode(secret3, t) });
+    assert.ok(confirm3.status === 200 && confirm3.body.totpEnabled === true, '密钥链修复后重绑确认启用');
+    assert.equal((await callAs(s5.token, 'recovery-policy', { policy: 'questions-totp' })).status, 200, '恢复策略切到依赖 TOTP');
+    const blockedDisable = await callAs(s5.token, 'totp-disable', {});
+    assert.ok(blockedDisable.status === 409 && blockedDisable.body.error === 'access_recovery_policy_requires_totp', 'K0149·恢复策略依赖 TOTP 时停用失败 409');
+    assert.equal((await callAs(s5.token, 'recovery-policy', { policy: 'questions-recovery-code' })).status, 200, '策略切回后可停用');
+    t = T0 + 39 * 30_000;
+    const s6 = await callAs(undefined, 'login', { username: 'synthetic112', password: pw2, totpCode: totpCode(secret3, t) });
+    assert.equal(s6.status, 200, 'S6 登录成功');
+    t = T0 + 40 * 30_000;
+    assert.equal((await callAs(s6.token, 'step-up', { currentPassword: pw2, totpCode: totpCode(secret3, t) })).status, 200, 'S6 提权');
+    const disabled = await callAs(s6.token, 'totp-disable', {});
+    assert.ok(disabled.status === 200 && disabled.body.totpEnabled === false, 'K0149·关闭 TOTP 仅回显状态');
+    const s5AfterDisable = await callAs(s5.token, 'status');
+    assert.ok(s5AfterDisable.body.authenticated === false, 'K0149·关闭后其他会话失效（S5 已撤）');
+    t = T0 + 41 * 30_000;
+    const s7 = await callAs(undefined, 'login', { username: 'synthetic112', password: pw2 });
+    const s8 = await callAs(undefined, 'login', { username: 'synthetic112', password: pw2 });
+    assert.ok(s7.status === 200 && s8.status === 200, '改密前双会话并存（S7/S8）');
+    assert.equal((await callAs(s7.token, 'step-up', { currentPassword: pw2 })).status, 200, 'K0557 改密前提权');
+    assert.equal((await callAs(s7.token, 'password', { currentPassword: pw2, password: pw2 + 'x', confirmPassword: pw2 + 'x' })).status, 200, 'K0557 改密成功');
+    const s8After = await callAs(s8.token, 'status');
+    const s7After = await callAs(s7.token, 'status');
+    assert.ok(s8After.body.authenticated === false && s7After.body.authenticated === true, 'K0557 改密撤其他会话、发起会话保留');
+    rmSync(svc.accountPath);
+    mkdirSync(svc.accountPath);
+    const pathBroken = await callAs(s7.token, 'status');
+    assert.ok(pathBroken.status === 503 && pathBroken.body.error === 'access_account_path_invalid', `K0148·accountPath 改目录 → 503 具名（${pathBroken.status} ${pathBroken.body.error}）`);
+    await svc.close();
+    const closed = await callAs(s7.token, 'status');
+    assert.ok(closed.status === 503 && closed.body.error === 'access_service_closed', 'K0148·服务关闭 → 503 access_service_closed（服务不可用≠注销）');
+
+    // ===== Part B：rig 挂载真插件 + 复刻 serve-entry 业务门禁——K0148 外部访问边界 =====
+
+    const rigJar = new Map();
+    const captureCookies = response => { for (const line of (response.headers.getSetCookie?.() ?? [])) { const pair = line.split(';')[0]; const eq = pair.indexOf('='); if (pair.slice(eq + 1)) rigJar.set(pair.slice(0, eq), pair.slice(eq + 1)); else rigJar.delete(pair.slice(0, eq)); } };
+    const cookieHeader = () => [...rigJar.entries()].map(([k, v]) => k + '=' + v).join('; ');
+    const rigAccess = async (action, body) => {
+      // rig HTTP 默认处理器只透传 content-type，cookie 会丢；故直取宿主已解析路由，
+      // 以完整 header 调真挂载服务的 handle()（等价 probe-140 直调法）。
+      const route = rig.host.connectionFetchResolve('/api/juscite-workspace/access/' + action);
+      const cookie = cookieHeader();
+      const r = await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/' + action, { method: body === undefined ? 'GET' : 'POST', headers: { ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+      captureCookies(r);
+      return { status: r.status, body: await r.json() };
+    };
+    const business = async (withCookie = true) => {
+      const cookie = withCookie ? cookieHeader() : '';
+      const r = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-workspace/profile', { headers: cookie ? { cookie } : {} });
+      return { status: r.status, body: await r.json() };
+    };
+    const openStatus = await rigAccess('status');
+    const openBusiness = await business(true);
+    assert.ok(openStatus.body.enabled === false && openBusiness.status === 200, `K0148·未启用访问保护时业务接口不拦（status enabled=false，business=${openBusiness.status}）`);
+    const rigSetup = await rigAccess('setup', { username: 'synthetic112', password: pw1, confirmPassword: pw1 });
+    assert.equal(rigSetup.status, 200, 'rig 数据根 setup 启用保护');
+    assert.equal((await business(true)).status, 200, 'K0148·合法会话 Cookie 通过业务外部边界（P 保护）');
+    const denied = await business(false);
+    assert.ok(denied.status === 401 && denied.body.error === 'access_login_required', `K0148·无会话业务请求被边界拒 401 access_login_required（${denied.status}）`);
+    await rig.reopen(); // 服务端会话存内存：重挂＝手工清除服务端会话
+    const afterWipe = await business(true);
+    assert.ok(afterWipe.status === 401 && afterWipe.body.error === 'access_login_required', '必补·登录后手工清除服务端会话再发受保护请求 → 401');
+    const wipeStatus = await rigAccess('status');
+    assert.ok(wipeStatus.body.authenticated === false && !('username' in wipeStatus.body), '会话清除后 status 如实未登录且不回显账户');
+    const accountPath = join(process.env.JUSCITE_DATA_DIR, 'access-protection', 'account.json');
+    const accountBytes = readFileSync(accountPath);
+    rmSync(accountPath); mkdirSync(accountPath);
+    const brokenBusiness = await business(true);
+    assert.ok(brokenBusiness.status === 503 && brokenBusiness.body.error === 'access_account_path_invalid', `必补·503 不误报注销：服务不可用回 503 而非 401（${brokenBusiness.status} ${brokenBusiness.body.error}）`);
+    rmSync(accountPath, { recursive: true });
+    writeFileSync(accountPath, accountBytes);
+    const relogin = await rigAccess('login', { username: 'synthetic112', password: pw1 });
+    assert.equal(relogin.status, 200, '账户文件修复后重登成功');
+    assert.equal((await business(true)).status, 200, '必补·重登后业务恢复');
+    const finalStatus = await rigAccess('status');
+    assert.ok(finalStatus.body.authenticated === true && finalStatus.body.username === 'synthetic112', '必补·重登后仅显示当前授权对象（status.username）');
+
+    // ===== Part C：客户端产物渲染（真实构建产物 index.js 装载进 jsdom）=====
+
+    const clientSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'), 'utf8');
+    const builtSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    const clientMarkers = ['juscite:access-expired', 'installAccessExpiredListener', 'data-access-expired', '未保存的文书可先另存', '访问保护服务暂不可用，请稍后重试', 'accessServiceUnavailableCodes'];
+    // 构建产物为 esbuild 默认 ASCII 输出，CJK 以 \uXXXX（大写十六进制）转义，双形态匹配。
+    const builtHas = text => [text, text.split('').map(ch => ch.charCodeAt(0) > 126 ? '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') : ch).join('')].some(form => builtSource.includes(form));
+    for (const marker of clientMarkers) {
+      assert.ok(clientSource.includes(marker), '客户端源含统一 401 接线标记：' + marker);
+      assert.ok(builtHas(marker), '客户端产物含统一 401 接线标记：' + marker);
+    }
+    assert.ok(!/localStorage\.clear\(|sessionStorage\.clear\(|caches\.delete|deleteDatabase/.test(clientSource), '必补·客户端无自动清缓存动作（不因清缓存静默丢未保存 DOCX）');
+    const shellRequire = createRequire(join(rig.repo, 'shell-source', 'package.json'));
+    const react = shellRequire('react');
+    const modules = { react, 'react/jsx-runtime': shellRequire('react/jsx-runtime'), 'react-dom': shellRequire('react-dom'), 'react-dom/client': shellRequire('react-dom/client'), 'qrcode.react': shellRequire('qrcode.react') };
+    const savedGlobals = ['window', 'document', 'Event', 'CustomEvent', 'localStorage'].map(key => [key, globalThis[key]]);
+    const tick = ms => new Promise(r => setTimeout(r, ms));
+    const restoreGlobals = () => { for (const [key, value] of savedGlobals) { if (value === undefined) delete globalThis[key]; else globalThis[key] = value; } };
+    const vcC = new VirtualConsole();
+    const vcErrors = [];
+    vcC.on('jsdomError', error => { if (!/navigation/.test(error.message)) vcErrors.push(error.message); });
+    vcC.on('error', (...parts) => vcErrors.push(parts.join(' ')));
+    const domC = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vcC });
+    const w = domC.window;
+    globalThis.window = w; globalThis.document = w.document;
+    try { globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent; globalThis.localStorage = w.localStorage; } catch { /* Node ≥21 自带只读 navigator 等，缺的保留 */ }
+    let accessState = { initialized: true, enabled: true, authenticated: true, username: 'synthetic112', stepUp: false, totpEnabled: false, smsMfaEnabled: false, smsPhone: '', questions: [], recoveryPolicy: 'questions-recovery-code', recoveryCodesRemaining: 7, sessionExpiresAt: 9_999_999_999_999, stepUpExpiresAt: 0 };
+    let dashboardFace = () => ({ ok: true, asOf: '2026-12-10', fromMonth: '2026-12', sources: {} });
+    let logoutFace = () => ({ status: 200, body: { ok: true } });
+    const calls = { dashboard: 0, logout: 0 };
+    w.dsGui = { runtimeRequest: async (path, method) => {
+      if (path.endsWith('/access/status')) return { ok: true, status: 200, body: JSON.stringify({ ok: true, ...accessState }) };
+      if (path.endsWith('/access/logout')) { calls.logout++; const face = logoutFace(); return { ok: true, status: face.status, body: JSON.stringify(face.body) }; }
+      if (path.endsWith('/dashboard')) { calls.dashboard++; return { ok: true, status: 200, body: JSON.stringify(dashboardFace()) }; }
+      if (path.endsWith('/onboarding.checklist/state')) return { ok: true, status: 200, body: JSON.stringify({ ok: true, steps: [], completed: true }) };
+      if (path.endsWith('/workspace/capabilities')) return { ok: true, status: 200, body: JSON.stringify({ ok: true, model: 'unknown', ocr: 'unknown', editor: 'unknown' }) };
+      if (path.endsWith('/workspace/electronic/sources')) return { ok: true, status: 200, body: JSON.stringify({ ok: true, sources: [] }) };
+      if (path.endsWith('/workspace/websearch/config')) return { ok: true, status: 200, body: JSON.stringify({ ok: true, provider: 'brave', providers: [] }) };
+      if (path.endsWith('/workspace/profile') && method === 'GET') return { ok: true, status: 200, body: JSON.stringify({ ok: true, profile: { name: '合成律师', role: '执业律师', firm: '合成律所', license: '', phone: '', city: '', email: '', wechat: '' }, avatar: null, complete: true, roles: ['执业律师'] }) };
+      return { ok: false, status: 404, body: JSON.stringify({ ok: false, error: 'synthetic_stub_missing', message: path }) };
+    } };
+    let plugin = null;
+    w.__ModuleLoader__ = { load: ({ factory }) => { plugin = factory(id => { if (!(id in modules)) throw new Error('synthetic module missing: ' + id); return modules[id]; }); } };
+    w.eval(builtSource);
+    assert.ok(plugin && typeof plugin.apply === 'function', '客户端产物经 __ModuleLoader__ 装载出 plugin');
+    const slots = {};
+    plugin.apply({ slots: { register: (decl, component) => { slots[decl.name + ':' + decl.key] = component; } }, effect: fn => fn() });
+    const HomePageSlot = slots['sidebar.pages:workspace-home'];
+    const ProfileSlot = slots['sidebar.pages:juscite-workspace-profile'];
+    assert.ok(typeof HomePageSlot === 'function' && typeof ProfileSlot === 'function', '产物登记工作台首页与我的资料槽（挂载点在位）');
+    const rootC = modules['react-dom/client'].createRoot(w.document.getElementById('root'));
+    rootC.render(react.createElement(react.Fragment, null,
+      react.createElement('textarea', { 'data-draft': '1', defaultValue: '未保存的合成DOCX草稿', 'aria-label': '合成草稿' }),
+      react.createElement(HomePageSlot, { onNavigateApplication: () => true }),
+      react.createElement(ProfileSlot, {}),
+    ));
+    await tick(250);
+    // DOM 断言一律 assert.ok(布尔, 字符串) 形式：assert.equal(元素, null) 失败时
+    // AssertionError 会对 jsdom 元素做 util.inspect，触发病态内存分配（RangeError）。
+    assert.ok(w.document.querySelector('[data-access-expired]') === null, '健康状态无过期横条');
+    assert.ok(w.document.querySelector('[data-access-unavailable]') === null, '健康状态无服务不可用提示');
+    assert.ok(w.document.querySelector('[data-access-panel]').textContent.includes('当前账户：synthetic112'), 'AccessPanel 显示当前登录账户（健康登录态）');
+    dashboardFace = () => ({ ok: false, status: 503, error: 'access_service_closed' });
+    w.dispatchEvent(new w.Event('juscite-business-facts-changed'));
+    await tick(120);
+    const unavailable = w.document.querySelector('[data-access-unavailable]');
+    assert.ok(Boolean(unavailable) && unavailable.textContent.includes('访问保护服务暂不可用，请稍后重试'), '必补·503 UI 显示「暂不可用请重试」');
+    assert.ok(w.document.querySelector('[data-access-expired]') === null, '必补·503 不误报注销：无过期横条');
+    assert.ok(w.document.querySelector('[data-access-panel]').textContent.includes('当前账户：synthetic112'), '必补·503 不改变登录态显示（当前账户仍在）');
+    dashboardFace = () => ({ ok: true, asOf: '2026-12-10', fromMonth: '2026-12', sources: {} });
+    w.dispatchEvent(new w.Event('juscite-business-facts-changed'));
+    await tick(120);
+    assert.ok(w.document.querySelector('[data-access-unavailable]') === null, '服务恢复后「暂不可用」提示清除');
+    logoutFace = () => ({ status: 401, body: { ok: false, error: 'access_login_required' } });
+    const logoutButton = [...w.document.querySelectorAll('[data-access-panel] button')].find(node => node.textContent === '退出登录');
+    assert.ok(logoutButton, 'AccessPanel 提供退出登录入口');
+    logoutButton.click();
+    await tick(150);
+    const banner = w.document.querySelector('[data-access-expired]');
+    assert.ok(banner, '必补·过期后页面显示统一登录横条（data-access-expired）');
+    assert.ok(banner.textContent.includes('会话已过期，请重新登录'), '横条标题为「会话已过期，请重新登录」');
+    assert.ok(banner.textContent.includes('未保存的文书可先另存'), '必补·过期不丢稿：横条含「未保存的文书可先另存」');
+    assert.ok([...banner.querySelectorAll('button')].some(node => node.textContent === '去登录'), '横条提供「去登录」按钮');
+    assert.ok(calls.logout === 1, '受保护请求确实经 access() 发出（logout 调用 1 次）');
+    assert.ok(w.document.querySelector('[data-access-panel]').textContent.includes('登录用户名'), 'AccessPanel 复位到现登录视图（401 复位保持）');
+    let accessChanged = 0;
+    const onChanged = () => { accessChanged += 1; };
+    w.addEventListener('juscite:access-changed', onChanged);
+    [...banner.querySelectorAll('button')].find(node => node.textContent === '去登录').click();
+    await tick(100);
+    w.removeEventListener('juscite:access-changed', onChanged);
+    assert.ok(accessChanged === 1, '去登录派发现有 juscite:access-changed（壳即刻重核并切现 profile 槽 AccessPanel 登录视图）');
+    const stoppedAt = calls.dashboard;
+    w.dispatchEvent(new w.Event('juscite-business-facts-changed'));
+    await tick(80);
+    w.dispatchEvent(new w.Event('juscite-business-facts-changed'));
+    await tick(80);
+    assert.ok(calls.dashboard === stoppedAt, '必补·过期后业务请求停止（请求开关置停，refresh 被拦）');
+    assert.ok(w.document.querySelector('[data-draft]').value === '未保存的合成DOCX草稿', '必补·过期不丢稿：未保存草稿仍在并可另存（未被清动）');
+    assert.deepEqual([...vcErrors], [], '客户端产物渲染无未捕获错误');
+    rootC.unmount(); // 卸载先于关窗：HomePage 秒级 ticker 经 effect 清理取消，避免关窗后迟到 setState
+    await tick(60); // 等 scheduler 的 performWorkUntilDeadline 在 window 仍在时跑完，再删全局
+    domC.window.close();
+    restoreGlobals();
+
+    // ===== Part D：壳 AccessBoundary 去重窗渲染测试（并发 status 跳变 3 次 → reload 1 次）=====
+    const boundarySource = readFileSync(join(rig.repo, 'shell-source/src/renderer/src/components/AccessBoundary.tsx'), 'utf8');
+    assert.ok(boundarySource.includes('let lastReloadAt = 0'), '壳去重窗为模块级变量（lastReloadAt）');
+    assert.ok(boundarySource.includes('Date.now() - lastReloadAt > 500'), '壳 reload 走 500ms 去重窗');
+    const { build } = shellRequire('esbuild');
+    const stubPlugin = { name: 'p13-w112-stub', setup(buildStub) {
+      buildStub.onResolve({ filter: /SlotOutlet|runtime-client/ }, args => ({ path: 'stub:' + args.path, namespace: 'stub' }));
+      buildStub.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: args.path.includes('runtime-client') ? 'export const rendererRuntimeClient = { invalidateSettings() {} }' : 'export function SlotOutlet() { return null }\nexport function useSlotEntries() { return [] }', loader: 'ts' }));
+    } };
+    const artifactsDir = join(rig.root, 'p13-w112-ui');
+    mkdirSync(artifactsDir, { recursive: true });
+    await build({ stdin: { contents: `import { AccessBoundary } from '${join(rig.repo, 'shell-source/src/renderer/src/components/AccessBoundary.tsx').replaceAll('\\', '/')}';import { createRoot } from 'react-dom/client';import { createElement } from 'react';export { AccessBoundary, createRoot, createElement }`, resolveDir: join(rig.repo, 'shell-source'), loader: 'tsx' }, bundle: true, format: 'esm', platform: 'browser', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' }, plugins: [stubPlugin], logLevel: 'silent', outfile: join(artifactsDir, 'boundary.mjs') });
+
+    const vcD = new VirtualConsole();
+    let reloadCalls = 0;
+    vcD.on('jsdomError', error => { if (/navigation/.test(error.message)) reloadCalls += 1; });
+    const domD = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vcD });
+    const wD = domD.window;
+    globalThis.window = wD; globalThis.document = wD.document;
+    try { globalThis.Event = wD.Event; globalThis.CustomEvent = wD.CustomEvent; globalThis.localStorage = wD.localStorage; } catch { /* 同上 */ }
+    let boundaryStatus = { ok: true, enabled: true, authenticated: true, stepUp: false };
+    wD.dsGui = {
+      getMaintenanceState: async () => null,
+      getSettings: async () => ({ accessProtectionConfigured: true }),
+      runtimeRequest: async () => ({ ok: true, status: 200, body: JSON.stringify(boundaryStatus) }),
+    };
+    const boundary = await import(pathToFileURL(join(artifactsDir, 'boundary.mjs')).href);
+    const rootD = boundary.createRoot(wD.document.getElementById('root'));
+    rootD.render(boundary.createElement(boundary.AccessBoundary, { children: boundary.createElement('div', { 'data-children-marker': '1' }, 'children-visible') }));
+    await tick(150);
+    const childrenHost = () => wD.document.querySelector('[data-children-marker]')?.parentElement;
+    assert.ok(wD.document.querySelector('[data-children-marker]') && childrenHost().style.display !== 'none', '初始 authenticated 时业务子树可见');
+    const flip = async authenticated => { boundaryStatus = { ...boundaryStatus, authenticated }; wD.dispatchEvent(new wD.Event('juscite:access-changed')); await tick(60); };
+    await flip(false); await flip(false); await flip(false); // 并发 focus/poll 式跳变 3 次
+    assert.equal(reloadCalls, 1, `必补·并发撤销只发生一次 reload（跳变 3 次 reload=${reloadCalls}）`);
+    assert.equal(childrenHost().style.display, 'none', '必补·并发撤销一次清态并进入锁定（业务子树隐藏）');
+    assert.ok(wD.document.body.textContent.includes('Juscite 访问保护'), '进入锁定：登录屏出现');
+    await tick(560); // 越过 500ms 去重窗
+    await flip(true); // 重登（authenticated 跳回 true）
+    assert.equal(reloadCalls, 2, '去重窗会过期：窗后新跳变仍可 reload（非永久闩）');
+    assert.ok(childrenHost().style.display !== 'none', '必补·重登正常：业务子树恢复可见');
+    rootD.unmount(); // 同前：先取消 AccessBoundary 的 5s 轮询计时器，再关窗
+    await tick(60);
+    domD.window.close();
+    restoreGlobals();
+  } finally {
+    await rig.close();
+  }
+});

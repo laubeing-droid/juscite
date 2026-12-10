@@ -34,11 +34,27 @@ import { Recording } from './voice/audio.ts'
     access_otp_resend_too_early: '发送过于频繁，请稍后再试。', access_sms_phone_invalid: '手机号码格式不正确，请检查后重试。',
     access_sms_phone_mismatch: '手机号码与发送挑战时不一致，请重新获取验证码。', access_sms_send_failed: '短信发送未完成，请稍后重试。',
   }
+  /* P13-W112（K0218）：统一 401 处理——受保护请求命中 access_login_required 时在
+     抛错前广播一次 juscite:access-expired（带 message）；各页经
+     installAccessExpiredListener 注册，收到即停本页业务请求并显示过期横条。
+     503 类（服务/存储/凭据保管不可用）不是会话失效：不广播、不清登录态，
+     页面按「暂不可用，请稍后重试」提示。 */
+  const accessExpiredEvent = 'juscite:access-expired'
+  const accessServiceUnavailableCodes = ['access_service_closed', 'access_storage_unavailable', 'access_keychain_unavailable']
   async function access(action, body) {
     const r = await window.dsGui.runtimeRequest(accessPrefix + action, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
     const value = JSON.parse(r.body)
-    if (!r.ok || value.ok === false) throw Object.assign(new Error(accessErrors[value.error] || value.message || '操作未完成（' + (value.error || r.status) + '），请核对输入或稍后重试。'), { code: value.error, status: r.status })
+    if (!r.ok || value.ok === false) {
+      const error = Object.assign(new Error(accessErrors[value.error] || value.message || '操作未完成（' + (value.error || r.status) + '），请核对输入或稍后重试。'), { code: value.error, status: r.status })
+      if (value.error === 'access_login_required') window.dispatchEvent(new CustomEvent(accessExpiredEvent, { detail: { message: error.message } }))
+      throw error
+    }
     return value
+  }
+  function installAccessExpiredListener(onExpired) {
+    const listener = event => onExpired(event.detail?.message || accessErrors.access_login_required)
+    window.addEventListener(accessExpiredEvent, listener)
+    return () => window.removeEventListener(accessExpiredEvent, listener)
   }
   function AccessPanel({ initialStepUp = false, onVerified } = {}) {
     const [state, setState] = useState(null), [view, setView] = useState(initialStepUp ? 'stepup' : 'summary'), [tab, setTab] = useState('password')
@@ -729,9 +745,17 @@ import { Recording } from './voice/audio.ts'
   }
   function HomePage({onNavigateApplication,navigationTarget}={}) {
     const [snapshot,setSnapshot]=useState(null),[clock,setClock]=useState(new Date()),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[editor,setEditor]=useState(null),[mail,setMail]=useState(null),[confirmed,setConfirmed]=useState(false)
-    const dialog=useRef(null),live=useRef(true)
-    const refresh=async()=>{try{const value=await homeRequest('juscite-data-provider/dashboard');if(live.current){setSnapshot(value);setError('')}}catch(error){if(live.current)setError(error.message)}}
+    // P13-W112（K0218）：过期横条状态——expired 存统一 401 广播带来的 message；
+    // accessStopped 为本页请求开关（置停后 refresh/run 都不再发业务请求，未保存
+    // 稿不被清动）；accessUnavailable 只表示 503 类服务暂不可用，不改登录态显示。
+    const [expired,setExpired]=useState(''),[accessUnavailable,setAccessUnavailable]=useState('')
+    const dialog=useRef(null),live=useRef(true),accessStopped=useRef(false)
+    const refresh=async()=>{if(accessStopped.current)return;try{const value=await homeRequest('juscite-data-provider/dashboard');if(live.current){setSnapshot(value);setError('');setAccessUnavailable('')}}catch(error){if(!live.current)return;if(accessServiceUnavailableCodes.includes(error.code)||(typeof error.code==='string'&&error.code.startsWith('access_')&&error.payload?.status===503))setAccessUnavailable('访问保护服务暂不可用，请稍后重试');else setError(error.message)}}
     useEffect(()=>{live.current=true;void refresh();const polling=setInterval(refresh,30000),ticker=setInterval(()=>setClock(new Date()),1000);window.addEventListener('juscite-business-facts-changed',refresh);window.addEventListener(eventName,refresh);return()=>{live.current=false;clearInterval(polling);clearInterval(ticker);window.removeEventListener('juscite-business-facts-changed',refresh);window.removeEventListener(eventName,refresh)}},[])
+    // P13-W112：重登经壳侧 authenticated 跳变 reload 全页重建（横条随卸载消失），
+    // 本页不自行恢复请求开关；「去登录」派发现有 juscite:access-changed 让壳立即
+    // 重新核态并切到现 profile 槽 AccessPanel 登录视图。
+    useEffect(()=>installAccessExpiredListener(message=>{accessStopped.current=true;setExpired(message)}),[])
     useEffect(()=>{if(!editor&&!mail)return;const previous=document.activeElement;dialog.current?.querySelector('input,button')?.focus();return()=>previous?.isConnected&&previous.focus()},[!!editor,!!mail])
     // P13-W16 引导卡：清单 state + capabilities 三态；实际可用即登记完成（清单幂等保 doneAt），
     // 未登记步骤 404 → 提示并隐藏该行；跳过持久化，重启不强制弹出，可再展开。
@@ -749,7 +773,7 @@ import { Recording } from './voice/audio.ts'
     const unknown=key=>h('p',{className:'juscite-home-muted'},sources[key]?.reason||'正在读取业务来源…')
     const stat=(label,value,action,money=false)=>h('button',{type:'button',className:'juscite-home-stat',onClick:action,disabled:value===null||value===undefined},h('span',null,label),h('strong',null,value===null||value===undefined?'—':money?homeMoney(value):value),money&&h('small',null,'元'))
     const emit=()=>window.dispatchEvent(new Event('juscite-business-facts-changed'))
-    async function run(action,message){setBusy(true);setError('');setNotice('');try{await action();setNotice(message);emit();await refresh()}catch(error){setError(error.message)}finally{setBusy(false)}}
+    async function run(action,message){if(accessStopped.current){setError('会话已过期，请重新登录；本页业务请求已停止。未保存的文书可先另存。');return}setBusy(true);setError('');setNotice('');try{await action();setNotice(message);emit();await refresh()}catch(error){setError(error.message)}finally{setBusy(false)}}
     async function beginMail(task){await run(async()=>{const value=await homeRequest('juscite-cases/mail/accounts'),accounts=value.accounts.filter(row=>row.status==='active');setConfirmed(false);setMail({task,accounts,account_id:accounts[0]?.id||'',to:'',subject:'待办提醒：'+task.title,text:task.title+(task.due?'\n登记日期：'+task.due:'')+'\n请核对并处理。',draft:null})},'请填写收件人并核对内容。尚未发送邮件。')}
     async function saveDraft(){await run(async()=>{const value=await homeRequest('juscite-cases/mail/drafts/save',{account_id:mail.account_id,to:mail.to,cc:'',bcc:'',subject:mail.subject,text:mail.text,attachments:[],case_id:mail.task.caseId||''});setMail(previous=>({...previous,draft:value.message}));setConfirmed(false)},'草稿已保存在本机。请再次确认收件人和内容后发送。')}
     async function sendMail(){await run(async()=>{const value=await homeRequest('juscite-cases/mail/send',{id:mail.draft.id,expectedRevision:mail.draft.revision,confirm_send:true});setMail(previous=>({...previous,job:value.job}));setConfirmed(false)},'邮件已提交传输，请等待服务器返回结果。')}
@@ -764,6 +788,11 @@ import { Recording } from './voice/audio.ts'
     const hour=clock.getHours(),greeting=hour<6?'夜深了':hour<12?'上午好':hour<18?'下午好':'晚上好'
     return h('main',{className:'juscite-home','aria-label':'工作台首页'},h('header',{className:'juscite-home-header'},h('div',null,h('p',{className:'juscite-home-eyebrow'},'JUSCITE · 工作台'),h('h1',null,greeting+(profile?.name?'，'+profile.name:'')),h('p',null,clock.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'}),' · ',h('time',{'aria-label':'当前本机时间'},clock.toLocaleTimeString('zh-CN',{hour12:false})))),h('nav',{'aria-label':'首页快捷入口'},button('历年分析',()=>navigate('juscite-statistics',{section:'history'})),button('开庭日历',()=>navigate('hearing-calendar')),button('智能录入建档',()=>navigate('case-intake')))),
       error&&h('p',{role:'alert',className:'juscite-home-error'},error),notice&&h('p',{role:'status'},notice),
+      expired&&h('section',{role:'alert','data-access-expired':'',className:'juscite-home-card',style:{marginBottom:18,borderColor:'var(--ds-warning)'}},
+        h('h2',null,'会话已过期，请重新登录'),
+        h('p',null,'未保存的文书可先另存；本页业务请求已停止，不做任何自动清缓存动作。'+(expired&&expired!==accessErrors.access_login_required?'（'+expired+'）':'')),
+        h('button',{type:'button',className:'juscite-home-button',onClick:()=>window.dispatchEvent(new Event('juscite:access-changed'))},'去登录')),
+      accessUnavailable&&h('p',{role:'status','data-access-unavailable':'',className:'juscite-home-muted'},'访问保护服务暂不可用，请稍后重试。登录状态未改变。'),
       !guideDismissed&&h('section',{className:'juscite-home-card','data-onboarding-guide':'',style:{marginBottom:18}},
         h('header',{className:'juscite-home-row'},h('h2',null,'开始使用'),button('跳过引导',dismissGuide)),
         h('p',{className:'juscite-home-muted'},'三项能力按真实就绪状态显示；实际可用后自动登记引导进度，随时可跳过，不再打扰。'),

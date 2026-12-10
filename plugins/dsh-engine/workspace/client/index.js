@@ -1548,11 +1548,22 @@ var accessErrors = {
   access_sms_phone_mismatch: "\u624B\u673A\u53F7\u7801\u4E0E\u53D1\u9001\u6311\u6218\u65F6\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u9A8C\u8BC1\u7801\u3002",
   access_sms_send_failed: "\u77ED\u4FE1\u53D1\u9001\u672A\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
 };
+var accessExpiredEvent = "juscite:access-expired";
+var accessServiceUnavailableCodes = ["access_service_closed", "access_storage_unavailable", "access_keychain_unavailable"];
 async function access(action, body) {
   const r = await window.dsGui.runtimeRequest(accessPrefix + action, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
   const value = JSON.parse(r.body);
-  if (!r.ok || value.ok === false) throw Object.assign(new Error(accessErrors[value.error] || value.message || "\u64CD\u4F5C\u672A\u5B8C\u6210\uFF08" + (value.error || r.status) + "\uFF09\uFF0C\u8BF7\u6838\u5BF9\u8F93\u5165\u6216\u7A0D\u540E\u91CD\u8BD5\u3002"), { code: value.error, status: r.status });
+  if (!r.ok || value.ok === false) {
+    const error = Object.assign(new Error(accessErrors[value.error] || value.message || "\u64CD\u4F5C\u672A\u5B8C\u6210\uFF08" + (value.error || r.status) + "\uFF09\uFF0C\u8BF7\u6838\u5BF9\u8F93\u5165\u6216\u7A0D\u540E\u91CD\u8BD5\u3002"), { code: value.error, status: r.status });
+    if (value.error === "access_login_required") window.dispatchEvent(new CustomEvent(accessExpiredEvent, { detail: { message: error.message } }));
+    throw error;
+  }
   return value;
+}
+function installAccessExpiredListener(onExpired) {
+  const listener = (event) => onExpired(event.detail?.message || accessErrors.access_login_required);
+  window.addEventListener(accessExpiredEvent, listener);
+  return () => window.removeEventListener(accessExpiredEvent, listener);
 }
 function AccessPanel({ initialStepUp = false, onVerified } = {}) {
   const [state, setState] = useState6(null), [view, setView] = useState6(initialStepUp ? "stepup" : "summary"), [tab, setTab] = useState6("password");
@@ -3756,16 +3767,21 @@ async function onboardingRequest(tail, body) {
 }
 function HomePage({ onNavigateApplication, navigationTarget } = {}) {
   const [snapshot, setSnapshot] = useState6(null), [clock, setClock] = useState6(/* @__PURE__ */ new Date()), [error, setError] = useState6(""), [notice, setNotice] = useState6(""), [busy, setBusy] = useState6(false), [editor, setEditor] = useState6(null), [mail, setMail] = useState6(null), [confirmed, setConfirmed] = useState6(false);
-  const dialog = useRef7(null), live = useRef7(true);
+  const [expired, setExpired] = useState6(""), [accessUnavailable, setAccessUnavailable] = useState6("");
+  const dialog = useRef7(null), live = useRef7(true), accessStopped = useRef7(false);
   const refresh = async () => {
+    if (accessStopped.current) return;
     try {
       const value = await homeRequest("juscite-data-provider/dashboard");
       if (live.current) {
         setSnapshot(value);
         setError("");
+        setAccessUnavailable("");
       }
     } catch (error2) {
-      if (live.current) setError(error2.message);
+      if (!live.current) return;
+      if (accessServiceUnavailableCodes.includes(error2.code) || typeof error2.code === "string" && error2.code.startsWith("access_") && error2.payload?.status === 503) setAccessUnavailable("\u8BBF\u95EE\u4FDD\u62A4\u670D\u52A1\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      else setError(error2.message);
     }
   };
   useEffect7(() => {
@@ -3782,6 +3798,10 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
       window.removeEventListener(eventName, refresh);
     };
   }, []);
+  useEffect7(() => installAccessExpiredListener((message) => {
+    accessStopped.current = true;
+    setExpired(message);
+  }), []);
   useEffect7(() => {
     if (!editor && !mail) return;
     const previous = document.activeElement;
@@ -3850,6 +3870,10 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
   const stat = (label, value, action, money = false) => h3("button", { type: "button", className: "juscite-home-stat", onClick: action, disabled: value === null || value === void 0 }, h3("span", null, label), h3("strong", null, value === null || value === void 0 ? "\u2014" : money ? homeMoney(value) : value), money && h3("small", null, "\u5143"));
   const emit = () => window.dispatchEvent(new Event("juscite-business-facts-changed"));
   async function run(action, message) {
+    if (accessStopped.current) {
+      setError("\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\uFF1B\u672C\u9875\u4E1A\u52A1\u8BF7\u6C42\u5DF2\u505C\u6B62\u3002\u672A\u4FDD\u5B58\u7684\u6587\u4E66\u53EF\u5148\u53E6\u5B58\u3002");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -3922,6 +3946,14 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
     h3("header", { className: "juscite-home-header" }, h3("div", null, h3("p", { className: "juscite-home-eyebrow" }, "JUSCITE \xB7 \u5DE5\u4F5C\u53F0"), h3("h1", null, greeting + (profile?.name ? "\uFF0C" + profile.name : "")), h3("p", null, clock.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }), " \xB7 ", h3("time", { "aria-label": "\u5F53\u524D\u672C\u673A\u65F6\u95F4" }, clock.toLocaleTimeString("zh-CN", { hour12: false })))), h3("nav", { "aria-label": "\u9996\u9875\u5FEB\u6377\u5165\u53E3" }, button("\u5386\u5E74\u5206\u6790", () => navigate("juscite-statistics", { section: "history" })), button("\u5F00\u5EAD\u65E5\u5386", () => navigate("hearing-calendar")), button("\u667A\u80FD\u5F55\u5165\u5EFA\u6863", () => navigate("case-intake")))),
     error && h3("p", { role: "alert", className: "juscite-home-error" }, error),
     notice && h3("p", { role: "status" }, notice),
+    expired && h3(
+      "section",
+      { role: "alert", "data-access-expired": "", className: "juscite-home-card", style: { marginBottom: 18, borderColor: "var(--ds-warning)" } },
+      h3("h2", null, "\u4F1A\u8BDD\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"),
+      h3("p", null, "\u672A\u4FDD\u5B58\u7684\u6587\u4E66\u53EF\u5148\u53E6\u5B58\uFF1B\u672C\u9875\u4E1A\u52A1\u8BF7\u6C42\u5DF2\u505C\u6B62\uFF0C\u4E0D\u505A\u4EFB\u4F55\u81EA\u52A8\u6E05\u7F13\u5B58\u52A8\u4F5C\u3002" + (expired && expired !== accessErrors.access_login_required ? "\uFF08" + expired + "\uFF09" : "")),
+      h3("button", { type: "button", className: "juscite-home-button", onClick: () => window.dispatchEvent(new Event("juscite:access-changed")) }, "\u53BB\u767B\u5F55")
+    ),
+    accessUnavailable && h3("p", { role: "status", "data-access-unavailable": "", className: "juscite-home-muted" }, "\u8BBF\u95EE\u4FDD\u62A4\u670D\u52A1\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002\u767B\u5F55\u72B6\u6001\u672A\u6539\u53D8\u3002"),
     !guideDismissed && h3(
       "section",
       { className: "juscite-home-card", "data-onboarding-guide": "", style: { marginBottom: 18 } },
