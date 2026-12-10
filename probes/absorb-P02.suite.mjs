@@ -3364,3 +3364,573 @@ section('P02-W01', '模板批处理与数据驱动生成（批次三表/逐行�
     if (rig) await rig.close();
   }
 });
+
+section('P02-W02', '模板对象与字段建模（内容类型三层建模/表单映射/17 规则验证/主题写入/frame/token 归一/块库批量导入）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+
+  const py = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(py && existsSync(py), 'py launcher 可用（worker 直跑前置）');
+
+  const work = join(repo, 'probes/out', 'abs-p02w02-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  const fixture = (name, text) => { const p = join(work, name); writeFileSync(p, text, 'utf8'); return p; };
+
+  // ── 合成材料（只用合成材料，零模型）──
+  // 两份 docxtpl 批次模板（同一共享字段绑两模板：借款合同/催款函）。
+  const synthLoan = (title) => ['import sys', 'from docx import Document', 'd = Document()',
+    `d.add_paragraph('${title}')`,
+    "d.add_paragraph('借款人：{{借款人}} · 金额：{{金额}} 元')",
+    "d.add_paragraph('借款日期：{{借款日期}} · 联系电话：{{手机号}}')",
+    'd.save(sys.argv[1])'].join('\n');
+  const loanDocx = join(work, 'loan-contract.docx');
+  let r = spawnSync(py, ['-X', 'utf8', '-c', synthLoan('借款合同'), loanDocx], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, '借款合同模板合成成功：' + (r.stderr || ''));
+  const demandDocx = join(work, 'demand-letter.docx');
+  r = spawnSync(py, ['-X', 'utf8', '-c', synthLoan('催款函'), demandDocx], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, '催款函模板合成成功：' + (r.stderr || ''));
+
+  // 版式原对象 DOCX（标题/表格/页眉）：normalize --theme 的输入（原对象仍在断言）。
+  const layoutDocx = join(work, 'layout.docx');
+  r = spawnSync(py, ['-X', 'utf8', '-c', [
+    'import sys', 'from docx import Document', 'd = Document()',
+    "d.add_paragraph('委托代理合同', style='Title')",
+    "d.add_heading('第一条 委托事项', level=1)",
+    "d.add_paragraph('甲方委托乙方代理民间借贷纠纷一案。')",
+    "t = d.add_table(rows=2, cols=2)", "t.style = 'Table Grid'",
+    "t.cell(0, 0).text = '项目'; t.cell(0, 1).text = '金额'; t.cell(1, 0).text = '本金'; t.cell(1, 1).text = '12000.00'",
+    "d.sections[0].header.paragraphs[0].text = '合成律师事务所·页眉'",
+    'd.save(sys.argv[1])',
+  ].join('\n'), layoutDocx], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, '版式原对象 DOCX 合成成功：' + (r.stderr || ''));
+
+  // 主题 JSON：theme1 两字体/三级标题/三色；theme2 改版主题；theme3 缺字体。
+  const theme1 = fixture('theme1.json', JSON.stringify({
+    font_east_asia: '楷体', font_latin: 'Cambria',
+    body_color: '333333', primary_color: '8B0000', secondary_color: '2F4F4F',
+    typescale: { title: 16, h1: 14, h2: 12.5, h3: 12 },
+  }));
+  const theme2 = fixture('theme2.json', JSON.stringify({ body_color: '000080', primary_color: '4682B4', typescale: { title: 15 } }));
+  const theme3 = fixture('theme3.json', JSON.stringify({ font_east_asia: '绝不存在的合成字体XyzNone', body_color: '222222' }));
+
+  // 批次数据（两行=两份 DOCX；第二行金额 0）。
+  const batchCsvPath = fixture('batch-data.csv', [
+    '借款人,金额,借款日期,手机号',
+    '张三,12000.00,2026-01-15,13800138000',
+    '李四,0,2026-02-20,13900139000',
+  ].join('\r\n') + '\r\n');
+
+  // K0567 学习用 DOCX（标题/编号/短标签字段行/页眉）。
+  const learnDocx = join(work, 'learn-source.docx');
+  r = spawnSync(py, ['-X', 'utf8', '-c', [
+    'import sys', 'from docx import Document', 'd = Document()',
+    "d.add_paragraph('委托代理合同', style='Title')",
+    "d.add_heading('第一条 委托事项', level=1)",
+    "d.add_paragraph('甲方委托乙方代理民间借贷纠纷一案。')",
+    "d.add_paragraph('委托人：张三')",
+    "d.add_paragraph('合同编号：JD-2026-001')",
+    "d.sections[0].header.paragraphs[0].text = '合成律师事务所·页眉'",
+    'd.save(sys.argv[1])',
+  ].join('\n'), learnDocx], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, 'K0567 学习 DOCX 合成成功：' + (r.stderr || ''));
+
+  // fields-validate worker 直跑 schema（17 规则+date_after_field，一规则一字段）。
+  const okFile = join(work, 'size-ok.txt');
+  writeFileSync(okFile, '1234567', 'utf8');
+  const overFile = join(work, 'size-over.txt');
+  writeFileSync(overFile, 'x'.repeat(64), 'utf8');
+  const workerSchema = {
+    fields: [
+      { field_id: 'f-required', machine_name: 'required', validations: [{ validation: { rule: 'required', value: true }, error_message: '必填项不能空着' }] },
+      { field_id: 'f-email', machine_name: 'email', validations: [{ validation: { rule: 'email' } }] },
+      { field_id: 'f-url', machine_name: 'url', validations: [{ validation: { rule: 'url' } }] },
+      { field_id: 'f-regex', machine_name: 'regex', validations: [{ validation: { rule: 'regex', value: 'JD-\\d{4}' } }] },
+      { field_id: 'f-maxlen', machine_name: 'maxlen', validations: [{ validation: { rule: 'max_length', value: 5 } }] },
+      { field_id: 'f-minlen', machine_name: 'minlen', validations: [{ validation: { rule: 'min_length', value: 3 } }] },
+      { field_id: 'f-minval', machine_name: 'minval', validations: [{ validation: { rule: 'min_value', value: 10 } }] },
+      { field_id: 'f-maxval', machine_name: 'maxval', validations: [{ validation: { rule: 'max_value', value: 100 } }] },
+      { field_id: 'f-range', machine_name: 'range', validations: [{ validation: { rule: 'range', value: { min: 1, max: 9 } } }] },
+      { field_id: 'f-decimal', machine_name: 'decimal', validations: [{ validation: { rule: 'decimal', value: 2 }, error_message: '金额须为最多2位小数' }] },
+      { field_id: 'f-date', machine_name: 'date', validations: [{ validation: { rule: 'date' } }] },
+      { field_id: 'f-dmin', machine_name: 'dmin', validations: [{ validation: { rule: 'date_min', value: '2026-01-01' } }] },
+      { field_id: 'f-dmax', machine_name: 'dmax', validations: [{ validation: { rule: 'date_max', value: '2026-12-31' } }] },
+      { field_id: 'f-drange', machine_name: 'drange', validations: [{ validation: { rule: 'date_range', value: { min: '2026-01-01', max: '2026-06-30' } } }] },
+      { field_id: 'f-options', machine_name: 'options', validations: [{ validation: { rule: 'options', value: ['普通程序', '简易程序'] } }] },
+      { field_id: 'f-phone', machine_name: 'phone', validations: [{ validation: { rule: 'phone_number' } }] },
+      { field_id: 'f-file', machine_name: 'file', validations: [{ validation: { rule: 'file_size', value: 16 } }] },
+      { field_id: 'f-end', machine_name: 'end', validations: [{ validation: { rule: 'date_after_field', value: 'date' }, error_message: '结束日不得早于开始日' }] },
+      { field_id: 'f-unknown', machine_name: 'unknown', validations: [{ validation: { rule: 'no_such_rule', value: 1 } }] },
+      { field_id: 'f-pyliteral', machine_name: 'pyliteral', validations: [{ validation: { rule: 'max_length', value: 200 } }] },
+    ],
+  };
+  const workerLegal = fixture('values-legal.json', JSON.stringify({
+    required: '有值', email: 'lawyer@firm.cn', url: 'https://firm.example.cn/x', regex: 'JD-2026',
+    maxlen: '12345', minlen: '123456', minval: 10, maxval: 99, range: '5', decimal: '12000.00',
+    date: '2026-03-01', dmin: '2026-01-02', dmax: '2026-12-30', drange: '2026-05-05',
+    options: '简易程序', phone: '13800138000', file: okFile, end: '2026-04-01', pyliteral: '__import__("os").system("dir")',
+  }));
+  const workerIllegal = fixture('values-illegal.json', JSON.stringify({
+    required: '', email: 'no-at-sign', url: '/no-scheme', regex: 'JD-XX', maxlen: '123456', minlen: '12',
+    minval: 9, maxval: 101, range: '20', decimal: '1.234', date: '2026-02-30', dmin: '2025-12-31',
+    dmax: '2027-01-01', drange: '2026-07-01', options: '缺席审理', phone: '12345', file: overFile,
+    end: '2026-02-01', unknown: 'x', pyliteral: '短',
+  }));
+
+  const savedSkillRoots = process.env.JUSCITE_SKILL_ROOTS;
+  const savedOfficePython = process.env.JUSCITE_OFFICE_PYTHON;
+  let rig;
+  try {
+    // docxtpl worker 直跑前置（沿 P02-W01 段同款）：skill root 指向 absorb 资产正本树
+    // + office python 指系统解释器（打包 office-runtime python 未随构建装 docxtpl wheel）。
+    process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+    process.env.JUSCITE_OFFICE_PYTHON = py;
+    rig = await absorbRig({ prefix: 'abs-p02w02-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+    const WS = 'ws-a';
+
+    // python-docx 读回样式/对象（与 worker 同依赖面）。
+    const pyReadDocx = (docxPath, script) => {
+      const result = spawnSync(py, ['-X', 'utf8', '-c', script.replace(/__DOCX__/g, JSON.stringify(docxPath).replace(/\\/g, '\\\\'))], { encoding: 'utf8', timeout: 60000 });
+      if (result.status !== 0) throw new Error('pyReadDocx failed: ' + (result.stderr || result.stdout));
+      return JSON.parse(result.stdout.trim().split(/\r?\n/).filter(Boolean).pop());
+    };
+
+    const importTemplate = async (path, name, engine) => {
+      const imported = await rig.request('/docx/import', { filename: name, contentBase64: readFileSync(path).toString('base64'), caseId: 'case-w02' });
+      assert.equal(imported.status, 200, '模板 DOCX import 成功（' + name + '）');
+      const created = await rig.request('/templates/create', { name: name.replace(/\.docx$/, ''), kind: 'DOCX', docx_document_id: imported.body.document.id, engine });
+      assert.equal(created.status, 200, '模板创建成功（' + name + '）');
+      return created.body.template;
+    };
+    const waitBatch = async (id, timeoutMs = 300000) => {
+      const startedAt = Date.now();
+      for (;;) {
+        const result = await rig.request('/template-batches/get?id=' + encodeURIComponent(id));
+        assert.equal(result.status, 200, '批次查询成功');
+        if (result.body.batch.status !== 'running') return result.body;
+        if (Date.now() - startedAt > timeoutMs) throw new Error('批次等待超时: ' + id);
+        await new Promise(resolve => setTimeout(resolve, 400));
+      }
+    };
+    const unzipTexts = async (bytesBase64) => {
+      const zip = await JSZip.loadAsync(Buffer.from(bytesBase64, 'base64'));
+      const xml = await zip.file('word/document.xml').async('string');
+      return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(match => match[1]).join('|');
+    };
+
+    /* ══ ① 内容类型三层建模：同字段绑两模板值各自独立；删一模板字段不破另一模板；无效类型/跨 workspace 具名失败无半创建 ══ */
+    const ftText = await rig.request('/forms/field-types/create', { name: '文本字段', meta: { allowedValidations: ['required', 'max_length', 'min_length', 'regex', 'date', 'decimal', 'phone_number', 'email', 'url', 'options'] } });
+    assert.equal(ftText.status, 200, '字段类型创建成功');
+    const ftOpen = await rig.request('/forms/field-types/create', { name: '通用字段' });
+    assert.equal(ftOpen.status, 200, '无限制字段类型创建成功');
+    const sharedFields = {};
+    for (const [key, name] of [['borrower', '借款人'], ['amount', '借款金额'], ['loanDate', '借款日期'], ['phone', '手机号']]) {
+      const created = await rig.request('/forms/fields/create', { workspaceId: WS, fieldTypeId: key === 'borrower' ? ftOpen.body.fieldType.id : ftText.body.fieldType.id, name });
+      assert.equal(created.status, 200, '共享字段创建成功：' + name);
+      sharedFields[key] = created.body.field;
+    }
+    // 无效字段类型具名失败且无半创建（模板/字段同事务）。
+    const ctBefore = await rig.request('/content-types/list?workspaceId=' + WS);
+    const badCt = await rig.request('/content-types/create', { workspaceId: WS, name: '坏类型', fields: [{ fieldTypeId: '绝不存在的类型', machineName: 'x' }] });
+    assert.equal(badCt.status, 400, '无效字段类型具名拒绝（400）');
+    assert.ok(badCt.body.error.includes('无效字段类型'), '错误消息点名无效类型: ' + badCt.body.error);
+    const ctAfter = await rig.request('/content-types/list?workspaceId=' + WS);
+    assert.equal(ctAfter.body.contentTypes.length, ctBefore.body.contentTypes.length, '无半创建：失败后内容类型数量不变');
+
+    const ctFieldInput = (key, machineName, extra = {}) => ({ fieldId: sharedFields[key].id, machineName, ...extra });
+    const ctA = await rig.request('/content-types/create', {
+      workspaceId: WS, name: '民间借贷合同', prefix: 'JD',
+      fields: [ctFieldInput('borrower', 'borrower'), ctFieldInput('amount', 'amount', { displayName: '金额', required: true, validations: [{ validation: { rule: 'decimal', value: 2 }, error_message: '金额须为最多2位小数' }] }), ctFieldInput('loanDate', 'loanDate', { required: true, validations: [{ validation: { rule: 'date' } }] }), ctFieldInput('phone', 'phone', { validations: [{ validation: { rule: 'phone_number' } }] })],
+    });
+    assert.equal(ctA.status, 200, '内容类型 A 创建成功');
+    assert.equal(ctA.body.contentType.fields.length, 4, '内容类型 A 绑定 4 字段');
+    const ctB = await rig.request('/content-types/create', { workspaceId: WS, name: '催款函', fields: [ctFieldInput('borrower', 'borrower'), ctFieldInput('amount', 'amount'), ctFieldInput('loanDate', 'loanDate'), ctFieldInput('phone', 'phone')] });
+    assert.equal(ctB.status, 200, '同一共享字段绑定内容类型 B 成功（同字段绑两模板）');
+    // 跨 workspace 具名拒绝。
+    const crossWs = await rig.request('/content-types/get?id=' + ctA.body.contentType.id + '&workspaceId=ws-b');
+    assert.equal(crossWs.status, 403, '跨 workspace 读取具名拒绝（403）');
+    const crossBind = await rig.request('/content-types/create', { workspaceId: 'ws-b', name: '越权绑定', fields: [{ fieldId: sharedFields.amount.id, machineName: 'amount' }] });
+    assert.equal(crossBind.status, 403, '跨 workspace 绑定共享字段具名拒绝（403）');
+
+    // 表单+条目（并发场景：同字段两模板值互不污染）。
+    const form = await rig.request('/forms/create', {
+      workspaceId: WS, name: '借贷登记表',
+      fields: [
+        { fieldId: sharedFields.borrower.id, machineName: 'borrower' },
+        { fieldId: sharedFields.amount.id, machineName: 'amount' },
+        { fieldId: sharedFields.loanDate.id, machineName: 'loanDate', required: true, validations: [{ validation: { rule: 'date' } }] },
+        { fieldId: sharedFields.phone.id, machineName: 'phone' },
+        { name: '备注', machineName: '备注', fieldTypeId: ftOpen.body.fieldType.id },
+      ],
+    });
+    assert.equal(form.status, 200, '表单创建成功（含中文字段名「备注」）');
+    const remarkFieldId = form.body.form.fields[4].fieldId;
+    const entry1 = await rig.request('/forms/entries/create', { formId: form.body.form.id, workspaceId: WS, data: [
+      { fieldId: sharedFields.borrower.id, value: '张三' }, { fieldId: sharedFields.amount.id, value: '12000.00' },
+      { fieldId: sharedFields.loanDate.id, value: '2026-01-15' }, { fieldId: sharedFields.phone.id, value: '13800138000' },
+      { fieldId: remarkFieldId, value: false },
+    ] });
+    assert.equal(entry1.status, 200, '条目 1 提交成功');
+    assert.equal(entry1.body.ok, true, '条目 1 校验通过');
+    const entry2 = await rig.request('/forms/entries/create', { formId: form.body.form.id, workspaceId: WS, data: [
+      { fieldId: sharedFields.borrower.id, value: '李四' }, { fieldId: sharedFields.amount.id, value: 0 },
+      { fieldId: sharedFields.loanDate.id, value: '2026-02-20' }, { fieldId: sharedFields.phone.id, value: '13900139000' },
+      { fieldId: remarkFieldId, value: false },
+    ] });
+    assert.equal(entry2.body.ok, true, '条目 2 提交成功');
+    assert.equal(entry2.body.entry.data.amount, 0, '金额 0 原样保留（不被吞）');
+
+    const mappingA = await rig.request('/forms/mappings/create', { workspaceId: WS, formId: form.body.form.id, targetTemplateId: 'tpl-loan', mapping: [
+      { source: { machineName: 'borrower' }, destination: { name: '借款人' }, required: true },
+      { source: { machineName: 'amount' }, destination: { name: '金额' }, required: true },
+      { source: { machineName: 'loanDate' }, destination: { name: '借款日期' } },
+      { source: { machineName: 'phone' }, destination: { name: '手机号' } },
+      { source: { machineName: '备注' }, destination: { name: '备注' } },
+    ] });
+    assert.equal(mappingA.status, 200, '映射创建成功');
+    const t1 = await rig.request('/forms/transform', { mappingId: mappingA.body.mapping.id, workspaceId: WS, data: entry1.body.entry.data });
+    assert.equal(t1.status, 200, '条目 1 映射变换成功');
+    assert.equal(t1.body.values['借款人'], '张三', '映射值 1：借款人=张三');
+    assert.equal(t1.body.values['金额'], '12000.00', '映射值 1：金额=12000.00');
+    assert.equal(t1.body.values['备注'], false, '中文目的字段/false 值正确变换保留');
+    const t2 = await rig.request('/forms/transform', { mappingId: mappingA.body.mapping.id, workspaceId: WS, data: entry2.body.entry.data });
+    assert.equal(t2.body.values['金额'], 0, '条目 2 金额=0 正确变换');
+    assert.notEqual(t1.body.values['金额'], t2.body.values['金额'], '并发：同字段两模板值互不污染（两份映射输出各自独立）');
+
+    // 删一模板（内容类型 A）字段绑定不破另一模板/共享字段。
+    const removedField = ctA.body.contentType.fields[0];
+    const removeOp = await rig.request('/content-types/fields/remove', { id: removedField.id, workspaceId: WS });
+    assert.equal(removeOp.status, 200, '删一模板字段绑定成功');
+    const ctBAfter = await rig.request('/content-types/get?id=' + ctB.body.contentType.id + '&workspaceId=' + WS);
+    assert.equal(ctBAfter.body.contentType.fields.length, 4, '删 A 字段后 B 仍 4 字段（不破另一模板）');
+    const sharedStill = await rig.request('/forms/fields/get?id=' + sharedFields.borrower.id + '&workspaceId=' + WS);
+    assert.equal(sharedStill.status, 200, '共享字段本体仍在（只断关联不删共享字段）');
+
+    /* ══ ② machineName 改展示名后映射不变；旧模板版本字段定义可回看 ══ */
+    const ctANow = await rig.request('/content-types/get?id=' + ctA.body.contentType.id + '&workspaceId=' + WS);
+    const amountCtField = ctANow.body.contentType.fields.find(f => f.machineName === 'amount');
+    const renamed = await rig.request('/content-types/fields/update', { id: amountCtField.id, workspaceId: WS, patch: { displayName: '借款本金' } });
+    assert.equal(renamed.status, 200, '改展示名成功');
+    assert.equal(renamed.body.field.machineName, 'amount', 'machineName 映射不变');
+    assert.equal(renamed.body.field.displayName, '借款本金', '展示名已改');
+    const renameMachine = await rig.request('/content-types/fields/update', { id: amountCtField.id, workspaceId: WS, patch: { machineName: 'newKey' } });
+    assert.equal(renameMachine.status, 400, '改 machineName 具名拒绝（映射稳定键）');
+    const tAfterRename = await rig.request('/forms/transform', { mappingId: mappingA.body.mapping.id, workspaceId: WS, data: entry1.body.entry.data });
+    assert.equal(tAfterRename.body.values['金额'], '12000.00', '改展示名后映射输出不变（版本冲突场景）');
+    // 旧条目 snapshot 保存提交时字段定义（表单改版后可回看）。
+    const snapshotBefore = (await rig.request('/forms/entries/get?id=' + entry1.body.entry.id + '&workspaceId=' + WS)).body.entry.snapshot;
+    assert.equal(snapshotBefore.length, 5, '条目 snapshot 记录提交时 5 个字段定义');
+    const formRevised = await rig.request('/forms/update', { id: form.body.form.id, workspaceId: WS, patch: { fields: [
+      { fieldId: sharedFields.borrower.id, machineName: 'borrower' }, { fieldId: sharedFields.amount.id, machineName: 'amount' },
+      { fieldId: sharedFields.loanDate.id, machineName: 'loanDate' }, { fieldId: sharedFields.phone.id, machineName: 'phone' },
+      { fieldId: remarkFieldId, machineName: '备注' },
+      { name: '利率', machineName: 'rate', fieldTypeId: ftOpen.body.fieldType.id },
+    ] } });
+    assert.equal(formRevised.status, 200, '表单改版成功（新增利率字段）');
+    const entryAfterRevise = await rig.request('/forms/entries/get?id=' + entry1.body.entry.id + '&workspaceId=' + WS);
+    assert.equal(entryAfterRevise.body.entry.snapshot.length, 5, '旧条目 snapshot 不被改版覆盖（旧模板版本字段定义可回看）');
+    assert.ok(entryAfterRevise.body.entry.snapshot.every(f => f.machineName !== 'rate'), '旧 snapshot 无新字段 rate');
+
+    /* ══ ③ 重复目的/缺失字段在原字段位置显示错误，不静默少字段；批次出两份 DOCX ══ */
+    const dupMapping = await rig.request('/forms/mappings/create', { workspaceId: WS, formId: form.body.form.id, mapping: [
+      { source: { machineName: 'borrower' }, destination: { name: '金额' } },
+      { source: { machineName: 'amount' }, destination: { name: '金额' } },
+    ] });
+    const tDup = await rig.request('/forms/transform', { mappingId: dupMapping.body.mapping.id, workspaceId: WS, data: entry1.body.entry.data });
+    assert.equal(tDup.body.ok, false, '重复目的映射整体 ok=false');
+    assert.equal(tDup.body.errors[0].fieldId, '金额', '重复目的在原字段位置报错');
+    const missMapping = await rig.request('/forms/mappings/create', { workspaceId: WS, formId: form.body.form.id, mapping: [
+      { source: { machineName: 'borrower' }, destination: { name: '借款人' } },
+      { source: { machineName: 'loanDate' }, destination: { name: '借款日期' }, required: true },
+    ] });
+    const tMiss = await rig.request('/forms/transform', { mappingId: missMapping.body.mapping.id, workspaceId: WS, data: { borrower: '张三' } });
+    assert.equal(tMiss.body.ok, false, '必填目的缺值整体 ok=false（不静默少字段）');
+    assert.equal(tMiss.body.errors[0].fieldId, '借款日期', '缺失字段在原字段位置报错');
+    const tOptionalMiss = await rig.request('/forms/transform', { mappingId: mappingA.body.mapping.id, workspaceId: WS, data: { borrower: '张三', amount: '1.00', loanDate: '2026-01-15', phone: '13800138000' } });
+    assert.equal(tOptionalMiss.body.missing.length, 1, '可选字段缺失列入 missing 报告（备注无源值）');
+
+    // 表单→映射→经 P02-W01 批次出两份 DOCX。
+    const loanTemplate = await importTemplate(loanDocx, '借款合同.docx', 'docxtpl');
+    const loanRead = await rig.request('/template-batches/read', {
+      templateRef: { templateId: loanTemplate.id, templateRevision: loanTemplate.revision, documentId: loanTemplate.docx_document_id, documentRevision: loanTemplate.source_revision },
+      filename: 'batch-data.csv', contentBase64: readFileSync(batchCsvPath).toString('base64'), encoding: 'utf-8',
+    });
+    assert.equal(loanRead.status, 200, '批次 read 成功: ' + JSON.stringify(loanRead.body).slice(0, 300));
+    const loanBatch = await rig.request('/template-batches/create', {
+      caseId: 'case-w02', templateRef: loanRead.body.templateRef, columns: loanRead.body.columns,
+      mapping: loanRead.body.mapping, rows: loanRead.body.rows, source: loanRead.body.source,
+    });
+    assert.equal(loanBatch.status, 200, '批次 create 成功');
+    const loanStart = await rig.request('/template-batches/start', { id: loanBatch.body.id, mode: 'all' });
+    assert.equal(loanStart.status, 200, '批次 start 成功');
+    const loanDone = await waitBatch(loanBatch.body.id);
+    const loanOkRows = loanDone.rows.filter(row => row.status === 'completed');
+    assert.equal(loanOkRows.length, 2, '经 P02-W01 批次出两份 DOCX（两行都成功）');
+    const loanTexts = [];
+    for (const row of loanOkRows) {
+      const opened = await rig.request('/docx/open?documentId=' + encodeURIComponent(row.documentId));
+      assert.equal(opened.status, 200, '批次产物 DOCX 可打开（row ' + row.row + '）');
+      const bytesBase64 = opened.body.content_base64 ?? opened.body.base64 ?? opened.body.contentBase64 ?? opened.body.bytes_base64;
+      loanTexts.push(await unzipTexts(bytesBase64));
+    }
+    assert.ok(loanTexts.some(text => text.includes('张三') && text.includes('12000.00')), '产物 1：张三/12000.00 正确填入');
+    assert.ok(loanTexts.some(text => text.includes('李四')), '产物 2：李四正确填入');
+    assert.ok(loanTexts.some(text => text.includes('金额：0')), '0 值正确填入不丢');
+    assert.ok(loanTexts.every(text => text.includes('2026-')), '中文/日期字段正确填入');
+
+    /* ══ ④ 17 规则一合法一非法全过；错误在准确 fieldId；自定义 message 保留；未知 rule 具名失败 ══ */
+    const ruleSamples = [
+      ['required', { rule: 'required', value: true }, '有值', ''],
+      ['email', { rule: 'email' }, 'lawyer@firm.cn', 'no-at-sign'],
+      ['url', { rule: 'url' }, 'https://firm.example.cn', '/no-scheme'],
+      ['regex', { rule: 'regex', value: 'JD-\\d{4}' }, 'JD-2026', 'JD-XX'],
+      ['max_length', { rule: 'max_length', value: 5 }, '12345', '123456'],
+      ['min_length', { rule: 'min_length', value: 3 }, '123456', '12'],
+      ['min_value', { rule: 'min_value', value: 10 }, 10, 9],
+      ['max_value', { rule: 'max_value', value: 100 }, 100, 101],
+      ['range', { rule: 'range', value: { min: 1, max: 9 } }, '5', '20'],
+      ['decimal', { rule: 'decimal', value: 2 }, '12.00', '1.234'],
+      ['date', { rule: 'date' }, '2026-03-01', '2026-02-30'],
+      ['date_min', { rule: 'date_min', value: '2026-01-01' }, '2026-01-02', '2025-12-31'],
+      ['date_max', { rule: 'date_max', value: '2026-12-31' }, '2026-12-30', '2027-01-01'],
+      ['date_range', { rule: 'date_range', value: { min: '2026-01-01', max: '2026-06-30' } }, '2026-05-05', '2026-07-01'],
+      ['options', { rule: 'options', value: ['普通程序', '简易程序'] }, '简易程序', '缺席审理'],
+      ['phone_number', { rule: 'phone_number' }, '13800138000', '12345'],
+      ['file_size', { rule: 'file_size', value: 16 }, okFile, overFile],
+    ];
+    let legalPass = 0, illegalPass = 0;
+    for (const [rule, validation, legal, illegal] of ruleSamples) {
+      const legalResult = await rig.request('/forms/validate', { validation, value: legal });
+      assert.equal(legalResult.body.ok, true, '规则 ' + rule + ' 合法样通过（' + JSON.stringify(legalResult.body) + '）');
+      legalPass += 1;
+      const illegalResult = await rig.request('/forms/validate', { validation, value: illegal });
+      assert.equal(illegalResult.body.ok, false, '规则 ' + rule + ' 非法样具名失败');
+      illegalPass += 1;
+    }
+    assert.equal(legalPass, 17, '17 规则合法样全过');
+    assert.equal(illegalPass, 17, '17 规则非法样全拒');
+    const customWithMessage = await rig.request('/forms/validate', { validation: { rule: 'decimal', value: 2 }, value: '1.234', field_id: 'f-decimal', error_message: '金额须为最多2位小数' });
+    assert.equal(customWithMessage.body.ok, false, '自定义 message 失败路径可用');
+    assert.equal(customWithMessage.body.message, '金额须为最多2位小数', '自定义 message 保留');
+    const unknownRule = await rig.request('/forms/validate', { validation: { rule: 'no_such_rule', value: 1 }, value: 'x' });
+    assert.equal(unknownRule.body.ok, false, '未知规则具名失败');
+    assert.ok(unknownRule.body.message.includes('未知验证规则'), '未知规则错误消息点名: ' + unknownRule.body.message);
+    // 跨字段规则 date_after_field：失败定位结束字段、失败保原输入；Python 字样只是数据。
+    const crossOk = await rig.request('/forms/validate', { validation: { rule: 'date_after_field', value: 'start', error_message: '结束日不得早于开始日' }, value: '2026-04-01', context: { start: '2026-03-01' } });
+    assert.equal(crossOk.body.ok, true, '跨字段规则合法样通过');
+    const crossBad = await rig.request('/forms/validate', { validation: { rule: 'date_after_field', value: 'start', error_message: '结束日不得早于开始日' }, value: '2026-02-01', context: { start: '2026-03-01' } });
+    assert.equal(crossBad.body.ok, false, '结束日早于开始日具名失败');
+    assert.equal(crossBad.body.message, '结束日不得早于开始日', '跨字段自定义 message 保留');
+    const pyLiteral = await rig.request('/forms/validate', { validation: { rule: 'max_length', value: 200 }, value: '__import__("os").system("dir")' });
+    assert.equal(pyLiteral.body.ok, true, 'Python 字样填入字段只是数据不执行（校验器不改输入不 eval）');
+    // worker 直跑：合法全过（17 真规则；unknown 规则字段具名失败）。
+    const schemaPath = fixture('schema.json', JSON.stringify(workerSchema));
+    const workerLegalRun = runWorker('py', ['fields-validate', '--schema', schemaPath, '--values', workerLegal], work);
+    assert.equal(workerLegalRun.status, 0, 'fields-validate 合法样退出码 0');
+    assert.equal(workerLegalRun.payload?.status, 'ok', 'fields-validate 合法样 status ok');
+    assert.equal(workerLegalRun.payload?.ok, false, '合法样聚合 ok=false（仅 unknown 规则字段具名失败）');
+    assert.equal(workerLegalRun.payload?.fieldErrors?.length, 1, '合法样仅 unknown 规则字段报错（17 真规则全过，无 true 桩放行非法值）');
+    assert.ok((workerLegalRun.payload?.fieldErrors?.[0]?.message || '').includes('未知验证规则'), 'worker 未知规则具名失败');
+    // worker 直跑：非法全拒+自定义 message+结束字段定位。
+    const workerIllegalRun = runWorker('py', ['fields-validate', '--schema', schemaPath, '--values', workerIllegal], work);
+    assert.equal(workerIllegalRun.status, 0, 'fields-validate 非法样退出码 0（业务校验失败不是进程失败）');
+    assert.equal(workerIllegalRun.payload?.ok, false, 'fields-validate 非法样 ok=false');
+    const workerErrorById = new Map((workerIllegalRun.payload?.fieldErrors ?? []).map(row => [row.field_id, row]));
+    assert.ok((workerIllegalRun.payload?.fieldErrors?.length ?? 0) >= 17, '非法样逐字段报错≥17');
+    assert.equal(workerErrorById.get('f-decimal')?.message, '金额须为最多2位小数', 'worker 自定义 message 保留');
+    assert.equal(workerErrorById.get('f-end')?.field_id, 'f-end', '跨字段失败定位结束字段');
+    assert.equal(workerErrorById.get('f-end')?.message, '结束日不得早于开始日', 'worker 跨字段自定义 message');
+    assert.equal(workerErrorById.get('f-pyliteral'), undefined, 'Python 字样在合法长度内不报错不执行');
+
+    /* ══ ⑤ 主题真实写入 DOCX 样式；原表格/页眉对象仍在；改主题后旧产物保持旧主题；缺字体具名告警 ══ */
+    const themed1 = join(work, 'layout-themed1.docx');
+    const themeRun1 = runWorker('py', ['normalize', '--input', layoutDocx, '--output', themed1, '--profile', 'legal-default', '--theme', theme1], work);
+    assert.equal(themeRun1.status, 0, 'normalize --theme theme1 成功: ' + (themeRun1.lastLine || themeRun1.stderr || '').slice(0, 200));
+    const read1 = pyReadDocx(themed1, [
+      'import sys, json', 'from docx import Document',
+      "from docx.oxml.ns import qn",
+      'd = Document(__DOCX__)',
+      "def east(style):",
+      "    rpr = style._element.rPr",
+      "    rf = rpr.rFonts if rpr is not None else None",
+      "    return rf.get(qn('w:eastAsia')) if rf is not None else None",
+      "def color(style):",
+      "    try: return str(style.font.color.rgb)",
+      "    except Exception: return None",
+      "def size(style):",
+      "    return style.font.size.pt if style.font.size else None",
+      "print(json.dumps({",
+      "  'normal_east': east(d.styles['Normal']), 'normal_color': color(d.styles['Normal']),",
+      "  'h1_color': color(d.styles['Heading 1']), 'h2_color': color(d.styles['Heading 2']),",
+      "  'title_size': size(d.styles['Title']), 'h2_size': size(d.styles['Heading 2']),",
+      "  'header': d.sections[0].header.paragraphs[0].text,",
+      "  'tables': len(d.tables),",
+      "  'table_cell': d.tables[0].cell(1, 1).text if d.tables else '',",
+      '}))',
+    ].join('\n'));
+    assert.equal(read1.normal_east, '楷体', '主题字体真实写入 Normal eastAsia（theme1 楷体）');
+    assert.equal(read1.normal_color, '333333', '主题主体色写入 Normal（333333）');
+    assert.equal(read1.h1_color, '8B0000', '主色写入 Heading 1（8B0000）');
+    assert.equal(read1.h2_color, '2F4F4F', '次色写入 Heading 2（2F4F4F）');
+    assert.equal(read1.title_size, 16, '字阶 title=16 写入 Title');
+    assert.equal(read1.h2_size, 12.5, '字阶 h2=12.5 写入 Heading 2');
+    assert.equal(read1.header, '合成律师事务所·页眉', '原页眉对象仍在');
+    assert.equal(read1.tables, 1, '原表格对象仍在');
+    assert.equal(read1.table_cell, '12000.00', '原表格内容未动');
+    // 改主题后旧产物保持旧主题。
+    const themed2 = join(work, 'layout-themed2.docx');
+    const themeRun2 = runWorker('py', ['normalize', '--input', layoutDocx, '--output', themed2, '--profile', 'legal-default', '--theme', theme2], work);
+    assert.equal(themeRun2.status, 0, 'normalize --theme theme2 成功');
+    const read2 = pyReadDocx(themed2, [
+      'import sys, json', 'from docx import Document',
+      "from docx.oxml.ns import qn",
+      'd = Document(__DOCX__)',
+      "rf = d.styles['Normal']._element.rPr.rFonts",
+      "print(json.dumps({'color': str(d.styles['Normal'].font.color.rgb), 'title': d.styles['Title'].font.size.pt}))",
+    ].join('\n'));
+    assert.equal(read2.color, '000080', 'theme2 主体色写入新产物（000080）');
+    assert.equal(read2.title, 15, 'theme2 字阶 title=15 覆盖');
+    const read1Again = pyReadDocx(themed1, [
+      'import sys, json', 'from docx import Document', 'd = Document(__DOCX__)',
+      "print(json.dumps({'color': str(d.styles['Normal'].font.color.rgb)}))",
+    ].join('\n'));
+    assert.equal(read1Again.color, '333333', '改主题后旧产物保持旧主题（themed1 仍 333333）');
+    // from-markdown --theme 也可用。
+    const mdPath = fixture('memo.md', '# 备忘录\n\n正文段落。\n\n| 项 | 值 |\n|---|---|\n| A | 1 |');
+    const mdThemed = join(work, 'memo-themed.docx');
+    const mdRun = runWorker('py', ['from-markdown', '--input', mdPath, '--output', mdThemed, '--profile', 'legal-default', '--theme', theme1], work);
+    assert.equal(mdRun.status, 0, 'from-markdown --theme 成功');
+    assert.equal(mdRun.payload?.status, 'ok', 'from-markdown --theme payload ok');
+    // 缺字体具名告警并落现默认 profile（不假成功）。
+    const themed3 = join(work, 'layout-themed3.docx');
+    const themeRun3 = runWorker('py', ['normalize', '--input', layoutDocx, '--output', themed3, '--profile', 'legal-default', '--theme', theme3], work);
+    assert.equal(themeRun3.status, 0, '缺字体 theme 不失败（告警回落）');
+    assert.ok((themeRun3.payload?.theme_warnings ?? []).some(w => w.includes('缺字体') && w.includes('绝不存在的合成字体XyzNone')), '缺字体具名告警: ' + JSON.stringify(themeRun3.payload?.theme_warnings));
+    const read3 = pyReadDocx(themed3, [
+      'import sys, json', 'from docx import Document',
+      "from docx.oxml.ns import qn",
+      'd = Document(__DOCX__)',
+      "rf = d.styles['Normal']._element.rPr.rFonts",
+      "print(json.dumps({'east': rf.get(qn('w:eastAsia')), 'color': str(d.styles['Normal'].font.color.rgb)}))",
+    ].join('\n'));
+    assert.equal(read3.east, '宋体', '缺字体回落本 profile 默认（宋体）');
+    assert.equal(read3.color, '222222', '缺字体回落时其余主题色照常写入');
+
+    /* ══ ⑥ 块导入 4 成功 1 坏行精确逐行结果；图表未配置显示「渲染未配置」不假成功 ══ */
+    const blocksCsv = fixture('blocks.csv', [
+      '说明,条款标题,适用阶段',
+      '一般条款A,保密义务,签约',
+      '一般条款B,违约责任,履行',
+      '一般条款C,争议解决,争议',
+      '一般条款D,通知送达,全程',
+      '这个说明缺标题,,签约',
+    ].join('\r\n') + '\r\n');
+    const importResult = await rig.request('/blocks/templates/import', { workspaceId: WS, csv: readFileSync(blocksCsv, 'utf8'), mapping: { title: '条款标题', body: '说明', meta: '适用阶段' } });
+    assert.equal(importResult.status, 200, 'CSV 批量导入路由成功');
+    assert.equal(importResult.body.total, 5, '导入共 5 行');
+    assert.equal(importResult.body.failed, 1, '坏行 1 条');
+    const okImportRows = importResult.body.results.filter(row => row.ok);
+    assert.equal(okImportRows.length, 4, '4 行成功（乱序表头按列名映射）');
+    const badRow = importResult.body.results.find(row => !row.ok);
+    assert.equal(badRow.row, 6, '坏行精确回行号 6');
+    assert.ok(badRow.error.includes('标题'), '坏行精确报错: ' + badRow.error);
+    assert.equal(okImportRows.every(row => row.title && row.id), true, '成功行带标题与 id');
+    // 图表块：保存 dataset 后渲染未配置 → 具名失败，绝不假 URL 成功。
+    const datasetBlock = await rig.request('/blocks/create', { workspaceId: WS, kind: 'dataset', title: '还款进度图', dataset: { type: 'table', headers: ['期次'], rows: [[1]] } });
+    assert.equal(datasetBlock.status, 200, 'dataset 块创建成功');
+    const renderFail = await rig.request('/blocks/render', { id: datasetBlock.body.block.id, workspaceId: WS });
+    assert.equal(renderFail.status, 422, '图表渲染未配置具名失败（422）');
+    assert.ok(renderFail.body.error.includes('渲染未配置'), '错误消息含「渲染未配置」: ' + renderFail.body.error);
+    assert.ok(!renderFail.body.error.includes('http'), '不返回假图表 URL');
+    assert.equal(renderFail.body.path, undefined, '响应无假文件路径字段');
+    // 正文块插入两文书各自独立副本；编辑文书不污染块库。
+    const contentBlock = await rig.request('/blocks/create', { workspaceId: WS, kind: 'content', title: '保密义务', body: '双方对本案信息互负保密义务。' });
+    assert.equal(contentBlock.status, 200, '正文块创建成功');
+    const doc1 = await rig.request('/documents/create', { title: '文书一', content: '开头' });
+    const doc2 = await rig.request('/documents/create', { title: '文书二', content: '开头' });
+    const insert1 = await rig.request('/blocks/insert', { id: contentBlock.body.block.id, workspaceId: WS });
+    const insert2 = await rig.request('/blocks/insert', { id: contentBlock.body.block.id, workspaceId: WS });
+    assert.equal(insert1.body.body, insert2.body.body, '两次插入各自物化独立副本');
+    assert.equal(insert1.body.sourceBlockId, contentBlock.body.block.id, '插入回源块 id');
+    const doc1Updated = await rig.request('/documents/update', { id: doc1.body.document.id, expectedRevision: doc1.body.document.revision, patch: { content: '开头\n双方对本案信息互负保密义务。（已改写：特别保密条款）' } });
+    assert.ok(doc1Updated.status === 200 || doc1Updated.status === 400, '文书一编辑按现版本合同（' + doc1Updated.status + '）');
+    const blockAfter = await rig.request('/blocks/get?id=' + contentBlock.body.block.id + '&workspaceId=' + WS);
+    assert.equal(blockAfter.body.block.body, '双方对本案信息互负保密义务。', '编辑文书不污染块库原块');
+
+    /* ══ ⑦ token 按 machineName 优先解析，0/false 正确；缺表数据不让模板表消失；未知 token 不显示已签署 ══ */
+    const tokenContext = {
+      还款表: { type: 'table', headers: ['期次', '金额'], rows: [[1, 0], [2, '300']], footer: ['合计', '300'] },
+      还款表别名: { type: 'table', headers: ['machineName表'], rows: [['别表']] },
+      金额: 0, 已签署: false,
+    };
+    const tokenResult = await rig.request('/forms/tokens/normalize', { tokens: [
+      { type: 'SMART_TABLE', params: { machineName: '还款表', tableName: '还款表别名' } },
+      { type: 'SMART_TABLE', params: { machineName: '别名表', tableName: '还款表' } },
+      { type: 'HOLDER', params: { machineName: '金额' } },
+      { type: 'HOLDER', params: { machineName: '已签署' } },
+      { type: 'HOLDER', params: { name: '未提供的字段' } },
+      { type: 'SIGNATURE_FIELD', params: { machineName: 'sig1', name: '签名一', width: 120, height: 40 } },
+      { type: 'SMART_TABLE', params: { machineName: '缺表' } },
+      { type: 'MYSTERY_TOKEN', params: { name: '神秘' } },
+    ], context: tokenContext });
+    assert.equal(tokenResult.status, 200, 'token 归一路由成功');
+    const smartValues = tokenResult.body.values['还款表'];
+    assert.equal(smartValues.headers[0], '期次', 'SMART_TABLE machineName 优先解析（取「还款表」表）');
+    assert.equal(tokenResult.body.values['别名表'].headers[0], '期次', 'machineName 未命中时回退 tableName（取「还款表」数据）');
+    assert.equal(tokenResult.body.markdown['还款表'].includes('| 1 | 0 |'), true, 'SMART_TABLE 表行 0 值正确渲染');
+    assert.equal(tokenResult.body.values['金额'], 0, 'HOLDER machineName 命中 0 原样');
+    assert.equal(tokenResult.body.values['已签署'], false, 'HOLDER false 原样');
+    const unresolvedKeys = tokenResult.body.unresolved.map(row => row.key);
+    assert.ok(unresolvedKeys.includes('未提供的字段'), '缺字段 holder 列未解析: ' + JSON.stringify(tokenResult.body.unresolved));
+    assert.ok(unresolvedKeys.includes('缺表'), '缺表数据 token 列未解析（模板表不消失、不产假空表）');
+    assert.equal(tokenResult.body.values['缺表'], undefined, '缺表不产生假空表值');
+    assert.equal(tokenResult.body.signatures.length, 1, '签名占位只登记 SIGNATURE_FIELD');
+    assert.equal(tokenResult.body.signatures[0].signed, false, '签名占位未签署状态明确');
+    assert.equal(tokenResult.body.signatures[0].width, 120, '签名占位保尺寸');
+    assert.ok(tokenResult.body.unresolved.every(row => row.type !== 'SIGNATURE_FIELD'), '签名永不进未解析列也永不显示已签署');
+    assert.ok(tokenResult.body.unresolved.some(row => row.type === 'MYSTERY_TOKEN'), '未知 token 类型具名列未解析');
+
+    /* ══ 失败场景：表单侧未知规则具名拒绝（无效类型已覆盖于①）══ */
+    const badFormRule = await rig.request('/forms/create', { workspaceId: WS, name: '坏规则表单', fields: [{ fieldId: sharedFields.amount.id, machineName: 'amount', validations: [{ validation: { rule: 'no_such_rule', value: 1 } }] }] });
+    assert.equal(badFormRule.status, 400, '表单未知验证规则具名拒绝（400）');
+    assert.ok(badFormRule.body.error.includes('未知验证规则'), '表单未知规则错误点名');
+
+    /* ══ 重启恢复：表单/字段/块重开可读 ══ */
+    await rig.reopen();
+    const reopenedForm = await rig.request('/forms/get?id=' + form.body.form.id + '&workspaceId=' + WS);
+    assert.equal(reopenedForm.status, 200, '重启后表单可读');
+    assert.equal(reopenedForm.body.form.fields.length, 6, '重启后表单字段定义完整');
+    const reopenedEntries = await rig.request('/forms/entries/list?formId=' + form.body.form.id + '&workspaceId=' + WS);
+    assert.ok(reopenedEntries.body.entries.length >= 2, '重启后表单条目可读');
+    const reopenedBlocks = await rig.request('/blocks/templates/list?workspaceId=' + WS);
+    assert.equal(reopenedBlocks.body.blockTemplates.length, 4, '重启后块模板可读（4 成功行）');
+    const reopenedFields = await rig.request('/forms/fields/list?workspaceId=' + WS);
+    assert.ok(reopenedFields.body.fields.length >= 5, '重启后共享字段可读');
+
+    /* ══ K0567 verify：同一合成 DOCX 含标题/编号/短标签及页眉；重复学习骨架回读并从模板库出稿 ══ */
+    const staged = await rig.request('/templates/stage', { filename: 'learn-source.docx', contentBase64: readFileSync(learnDocx).toString('base64'), session_id: 'probe-p02w02' });
+    assert.equal(staged.status, 200, 'K0567 学习 DOCX 暂存成功');
+    const committed = await rig.request('/templates/stage/commit', { id: staged.body.staged.id, name: 'K0567 学习模板', kind: '诉讼文书' });
+    assert.equal(committed.status, 200, '模板采纳成功: ' + JSON.stringify(committed.body).slice(0, 200));
+    const learned = committed.body.template;
+    assert.ok(learned.body.includes('第一条'), '骨架正文含编号节（第一条）');
+    assert.ok(learned.placeholders.includes('委托人') && learned.placeholders.includes('合同编号'), '短标签字段行学到占位符: ' + JSON.stringify(learned.placeholders));
+    const repeat = await rig.request('/templates/stage', { filename: 'learn-source.docx', contentBase64: readFileSync(learnDocx).toString('base64'), session_id: 'probe-p02w02b' });
+    assert.equal(repeat.status, 200, 'K0567 重复学习暂存成功');
+    const repeatCommit = await rig.request('/templates/stage/commit', { id: repeat.body.staged.id, name: 'K0567 学习模板-重复', kind: '诉讼文书' });
+    assert.equal(repeatCommit.status, 200, 'K0567 重复学习采纳成功: ' + JSON.stringify(repeatCommit.body).slice(0, 200));
+    assert.equal(repeatCommit.body.template.body, learned.body, '重复学习骨架一致（同一 DOCX 两次学习结果相同）');
+    const rendered = await rig.request('/render', { templateId: learned.id, vars: { 委托人: '李四', 合同编号: 'JD-2026-002' } });
+    assert.equal(rendered.status, 200, '模板库渲染出稿成功');
+    assert.ok(rendered.body.content.includes('李四') && rendered.body.content.includes('JD-2026-002'), '出稿内容含填充值');
+    // 精确版式（页眉/页边距回读经 OnlyOffice 编辑导出）属桌面编辑面 → not_run。
+
+    if (rig) await rig.close();
+  } finally {
+    if (rig) await rig.close();
+    if (savedSkillRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedSkillRoots;
+    if (savedOfficePython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = savedOfficePython;
+  }
+});

@@ -4173,8 +4173,132 @@ function renderTemplateBatchArea({ busy, batch, templates, onTemplate, onEncodin
     )
   );
 }
+function renderFieldsPanel({ busy, fields, fieldTypes, onCreate, onUpdate, onRemove, defaultValueDraft, onDefaultValueDraft } = {}) {
+  const list = fields || [];
+  const types = fieldTypes || [];
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u6A21\u677F\u5B57\u6BB5", "data-fields-panel": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u6A21\u677F\u5B57\u6BB5 ", h("span", null, list.length + " \u4E2A\u5B57\u6BB5 \xB7 " + types.length + " \u79CD\u7C7B\u578B")),
+      h("p", { className: "jd-muted" }, "\u5B57\u6BB5\u7C7B\u578B / \u987A\u5E8F / \u5FC5\u586B / \u5171\u4EAB\u9ED8\u8BA4\u503C\u3002machineName \u662F\u6620\u5C04\u7A33\u5B9A\u952E\u4E0D\u53EF\u6539\uFF1B\u5C55\u793A\u540D\u53EF\u6539\uFF0C\u6539\u540E\u6620\u5C04\u4E0D\u53D8\u3002")
+    ),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h("button", { type: "button", disabled: busy, onClick: () => onCreate?.() }, "\u65B0\u5EFA\u5B57\u6BB5")
+    ),
+    !list.length && h("p", { className: "jd-muted" }, "\u8BE5\u5185\u5BB9\u7C7B\u578B\u8FD8\u6CA1\u6709\u7ED1\u5B9A\u5B57\u6BB5\u3002"),
+    list.map((field) => h(
+      "article",
+      { className: "jd-change", key: field.id, "data-ct-field-id": field.id },
+      h(
+        "div",
+        { className: "jd-change-meta" },
+        h("strong", null, (field.displayName || field.machineName) + "\uFF08" + field.machineName + "\uFF09"),
+        h("span", null, "\u7B2C " + (Number(field.order) || 0) + " \u4F4D" + (field.required ? " \xB7 \u5FC5\u586B" : ""))
+      ),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: busy, onClick: () => onUpdate?.(field, "displayName") }, "\u6539\u5C55\u793A\u540D"),
+        h("button", { type: "button", disabled: busy, onClick: () => onUpdate?.(field, "required") }, field.required ? "\u53D6\u6D88\u5FC5\u586B" : "\u8BBE\u4E3A\u5FC5\u586B"),
+        h("button", { type: "button", disabled: busy, onClick: () => onUpdate?.(field, "order") }, "\u6539\u987A\u5E8F"),
+        h("button", { type: "button", disabled: busy, onClick: () => onRemove?.(field) }, "\u89E3\u9664\u7ED1\u5B9A")
+      ),
+      h("p", { className: "jd-muted" }, "\u5171\u4EAB\u9ED8\u8BA4\u503C\uFF1A" + (field.defaultValue === void 0 || field.defaultValue === "" ? "\uFF08\u672A\u8BBE\uFF09" : JSON.stringify(field.defaultValue)) + (defaultValueDraft && defaultValueDraft.fieldId === field.id ? " \xB7 \u8349\u7A3F\uFF1A" + defaultValueDraft.value : "")),
+      defaultValueDraft && defaultValueDraft.fieldId === field.id && h(
+        "div",
+        { className: "jd-actions" },
+        h("input", { value: defaultValueDraft.value, onChange: (event) => onDefaultValueDraft?.({ fieldId: field.id, value: event.target.value }), "aria-label": field.machineName + " \u9ED8\u8BA4\u503C\u8349\u7A3F" }),
+        h("button", { type: "button", disabled: busy, onClick: () => onDefaultValueDraft?.({ fieldId: field.id, commit: true, value: defaultValueDraft.value }) }, "\u4FDD\u5B58\u9ED8\u8BA4\u503C")
+      )
+    ))
+  );
+}
+function renderFormEntry({ busy, form, values, fieldErrors, onValue, onSubmit } = {}) {
+  const fields = form?.fields || [];
+  const nativeType = (field) => ({ date: "date", decimal: "number", number: "number", phone: "tel", email: "email", url: "url" })[(field.fieldType || field.type || "").toLowerCase()] || "text";
+  const errorFor = (field) => (fieldErrors || []).find((row) => row.fieldId === field.fieldId || row.fieldId === field.id);
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u8868\u5355\u586B\u5199", "data-form-entry": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, form?.name || "\u8868\u5355"),
+      h("p", { className: "jd-muted" }, "\u6309\u5B57\u6BB5\u7C7B\u578B\u505A\u6D4F\u89C8\u5668\u539F\u751F\u7EA6\u675F\uFF1B\u63D0\u4EA4\u540E\u670D\u52A1\u7AEF\u9010\u5B57\u6BB5\u6821\u9A8C\uFF0C\u9519\u8BEF\u5728\u5BF9\u5E94\u5B57\u6BB5\u4F4D\u7F6E\u663E\u793A\u3002")
+    ),
+    fields.map((field) => {
+      const error = errorFor(field);
+      const key = field.machineName || field.fieldId;
+      return h(
+        "div",
+        { className: "jd-actions", key: field.id, "data-entry-field": field.fieldId, style: { margin: "6px 0", flexDirection: "column", alignItems: "stretch" } },
+        h("label", null, (field.machineName || field.fieldId) + (field.validations?.some((v) => (v.validation?.rule || v.rule) === "required") ? " *" : "")),
+        h("input", { type: nativeType(field), value: values?.[key] ?? "", disabled: busy, onChange: (event) => onValue?.(field, event.target.value), "aria-label": field.machineName || field.fieldId }),
+        error && h("p", { className: "jd-error", role: "alert", "data-entry-error": field.fieldId }, error.message || "\u6821\u9A8C\u5931\u8D25")
+      );
+    }),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h("button", { type: "button", disabled: busy || !fields.length, onClick: () => onSubmit?.() }, "\u63D0\u4EA4\u8868\u5355")
+    )
+  );
+}
+function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, onRender, onImportFile, onImportStart, importInput, importMapping, onImportMapping } = {}) {
+  const list = blocks || [];
+  const kindLabel = { content: "\u6B63\u6587\u7247\u6BB5", dataset: "\u6570\u636E\u96C6\u56FE\u8868" };
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u5757\u5E93", "data-blocks-panel": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u5757\u5E93 ", h("span", null, list.length + " \u4E2A\u5757")),
+      h("p", { className: "jd-muted" }, "\u6B63\u6587\u7247\u6BB5\u4E0E\u6570\u636E\u96C6\u56FE\u8868\u5206\u7C7B\u578B\u5C55\u793A\uFF1B\u63D2\u5165\u751F\u6210\u72EC\u7ACB\u526F\u672C\u4E0D\u6539\u5757\u5E93\uFF1BCSV \u6279\u91CF\u5BFC\u5165\u6309\u884C\u56DE\u6267\u3002")
+    ),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h("button", { type: "button", disabled: busy, onClick: () => onImportFile?.() }, "\u5BFC\u5165\u5757\u6A21\u677F CSV"),
+      h("input", { type: "file", accept: ".csv", ref: importInput, hidden: true, onChange: (event) => {
+        const file = event.target.files[0];
+        event.target.value = "";
+        if (file) onImportStart?.(file);
+      } }),
+      h("input", { value: importMapping?.body ?? "", disabled: busy, placeholder: "\u6B63\u6587\u5217\u540D", onChange: (event) => onImportMapping?.({ ...importMapping, body: event.target.value }), "aria-label": "\u6B63\u6587\u5217\u540D", style: { maxWidth: 140 } })
+    ),
+    importResult && h(
+      "p",
+      { className: "jd-muted", "data-import-result": "1" },
+      "\u5BFC\u5165 " + importResult.total + " \u884C\uFF1A\u6210\u529F " + (importResult.total - importResult.failed) + "\uFF0C\u5931\u8D25 " + importResult.failed
+    ),
+    importResult?.results?.map((row) => h(
+      "p",
+      { className: row.ok ? "jd-muted" : "jd-error", key: row.row, "data-import-row": row.row },
+      "\u7B2C " + row.row + " \u884C\uFF1A" + (row.ok ? "\u6210\u529F\uFF08" + row.title + "\uFF09" : row.error || "\u5931\u8D25")
+    )),
+    list.map((block) => h(
+      "article",
+      { className: "jd-change", key: block.id, "data-block-id": block.id, "data-block-kind": block.kind },
+      h("div", { className: "jd-change-meta" }, h("strong", null, block.title), h("span", null, (kindLabel[block.kind] || block.kind) + " \xB7 v" + block.version)),
+      block.kind === "content" && h("p", { className: "jd-muted" }, String(block.body || "").slice(0, 160)),
+      block.kind === "dataset" && renderError && renderError.blockId === block.id && h("p", { className: "jd-error", role: "alert", "data-render-error": block.id }, renderError.message),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: busy, onClick: () => onInsert?.(block) }, "\u63D2\u5165\u4E3A\u72EC\u7ACB\u526F\u672C"),
+        block.kind === "dataset" && h("button", { type: "button", disabled: busy, onClick: () => onRender?.(block) }, "\u6E32\u67D3\u56FE\u8868")
+      )
+    ))
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

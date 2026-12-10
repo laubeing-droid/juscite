@@ -48,6 +48,8 @@
     "client/index.js",
     "client/docs-client.js",
     "client/html-import.js",
+    "forms.js",
+    "blocks.js",
     "client/vendor",
     "client/vendor/dompurify",
     "client/vendor/docxodus",

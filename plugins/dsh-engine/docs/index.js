@@ -96,6 +96,11 @@ import { mountReviewDelivery } from './review-delivery.js'
 // P02-W01：模板批处理面（/template-batches/* 8 条固定路由；doc_templates 六列
 // 迁移与三张批次表在其挂载时执行；legacy 叶子/docxtpl worker 分派在模块内）。
 import { mountTemplateBatches } from './template-batches.js'
+// P02-W02：模板对象与字段建模（/forms/*、/content-types/*、/blocks/* 路由；
+// 内容类型/字段类型/共享字段/表单/条目/映射/主题/frame 同 docs.db 建表与
+// doc_templates theme_ref/frame_ref 引用列在 createFormsService 内执行）。
+import { createFormsService, mountFormsRoutes } from './forms.js'
+import { createBlocksService, mountBlocksRoutes } from './blocks.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -1055,7 +1060,7 @@ export function createDocsService(db, dbPath) {
   const exportsDir = join(dirname(dbPath), 'exports')
   const templateSelect = `
     SELECT id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
-           title_template, default_values, engine, created_at, updated_at
+           title_template, default_values, engine, theme_ref, frame_ref, created_at, updated_at
       FROM doc_templates
   `
   const renderSelect = `
@@ -1087,6 +1092,9 @@ export function createDocsService(db, dbPath) {
     title_template: row.title_template ?? '',
     default_values: parseJsonObjectOrEmpty(row.default_values),
     engine: row.engine || 'text',
+    // P02-W02：主题/frame 元数据引用（JSON 列；老模板保缺省 {}）。
+    theme_ref: parseJsonObjectOrEmpty(row.theme_ref),
+    frame_ref: parseJsonObjectOrEmpty(row.frame_ref),
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -1195,15 +1203,21 @@ export function createDocsService(db, dbPath) {
       const defaultValues = input?.default_values ?? input?.defaultValues
       if (fieldSchema !== undefined && fieldSchema !== null && (typeof fieldSchema !== 'object' || Array.isArray(fieldSchema))) throw docsError('field_schema 必须是对象', 400)
       if (defaultValues !== undefined && defaultValues !== null && (typeof defaultValues !== 'object' || Array.isArray(defaultValues))) throw docsError('default_values 必须是对象', 400)
+      // P02-W02：主题/frame 元数据引用（JSON 列存引用，不改老字段）。
+      const themeRef = input?.theme_ref ?? input?.themeRef
+      const frameRef = input?.frame_ref ?? input?.frameRef
+      if (themeRef !== undefined && themeRef !== null && (typeof themeRef !== 'object' || Array.isArray(themeRef))) throw docsError('theme_ref 必须是对象', 400)
+      if (frameRef !== undefined && frameRef !== null && (typeof frameRef !== 'object' || Array.isArray(frameRef))) throw docsError('frame_ref 必须是对象', 400)
       const timestamp = nowIso()
       const id = newId('template')
       db.prepare(`INSERT INTO doc_templates
         (id, name, kind, body, placeholders, revision, docx_document_id, field_schema,
-         title_template, default_values, engine, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).run(
+         title_template, default_values, engine, theme_ref, frame_ref, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, templateName, str(input?.kind), body, JSON.stringify(placeholders), docxDocumentId,
         JSON.stringify(fieldSchema ?? {}), str(input?.title_template ?? input?.titleTemplate),
-        JSON.stringify(defaultValues ?? {}), engine, timestamp, timestamp,
+        JSON.stringify(defaultValues ?? {}), engine, JSON.stringify(themeRef ?? {}),
+        JSON.stringify(frameRef ?? {}), timestamp, timestamp,
       )
       return getTemplateRow(id)
     },
@@ -1272,6 +1286,19 @@ export function createDocsService(db, dbPath) {
         if (defaults !== null && (typeof defaults !== 'object' || Array.isArray(defaults))) throw docsError('default_values 必须是对象', 400)
         fields.push('default_values = ?')
         params.push(JSON.stringify(defaults ?? {}))
+      }
+      // P02-W02：主题/frame 元数据引用扩展（JSON 列，不改老字段）。
+      if (patch.theme_ref !== undefined || patch.themeRef !== undefined) {
+        const themeRef = patch.theme_ref ?? patch.themeRef
+        if (themeRef !== null && (typeof themeRef !== 'object' || Array.isArray(themeRef))) throw docsError('theme_ref 必须是对象', 400)
+        fields.push('theme_ref = ?')
+        params.push(JSON.stringify(themeRef ?? {}))
+      }
+      if (patch.frame_ref !== undefined || patch.frameRef !== undefined) {
+        const frameRef = patch.frame_ref ?? patch.frameRef
+        if (frameRef !== null && (typeof frameRef !== 'object' || Array.isArray(frameRef))) throw docsError('frame_ref 必须是对象', 400)
+        fields.push('frame_ref = ?')
+        params.push(JSON.stringify(frameRef ?? {}))
       }
       if (fields.length === 0) return existing
       // P02-W01：模板元数据每次实际修改 revision+1（老调用改 name/kind/body
@@ -1846,6 +1873,10 @@ export function apply(ctx, config) {
   const dbPath = resolveDbPath(config)
   const db = openDocsDatabase(dbPath)
   const docs = createDocsService(db, dbPath)
+  // P02-W02：模板对象与字段建模服务（同库建表 + doc_templates theme_ref/frame_ref
+  // 引用列迁移在 createFormsService 内执行；块库同 db）。
+  const formsService = createFormsService({ db })
+  const blocksService = createBlocksService({ db })
 
   // Engine-owned resources are released with this plugin fiber.
   ctx.effect(() => () => { try { db.close() } catch {} })
@@ -2573,6 +2604,10 @@ export function apply(ctx, config) {
   // P02-W01：模板批处理挂载（接线位=mountDocx 之后；六列迁移+三张批次表在
   // mountTemplateBatches 内执行；/template-batches/* 8 条固定路由挂同一 apiRoute）。
   mountTemplateBatches(ctx, { db, docs, docxService, apiRoute, json, defineTool })
+  // P02-W02：模板对象与字段建模面（接线位=mountTemplateBatches 之后；/forms/*、
+  // /content-types/*、/blocks/* 挂同一 apiRoute，错误协议沿现 catch 样板）。
+  mountFormsRoutes(ctx, { formsService, apiRoute, json })
+  mountBlocksRoutes(ctx, { blocksService, apiRoute, json })
   // P03-W02：结构修订提案面与双版本真实比较面（接线位=mountDocx 之后；json
   // 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板；不放 R）。取消沿
   // 现边界：route 传 request.signal，服务在入事务前检查。

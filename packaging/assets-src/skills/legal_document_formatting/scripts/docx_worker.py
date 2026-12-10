@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 import unicodedata
+import urllib.parse
 import uuid
 import zipfile
 from collections import Counter
@@ -515,7 +516,148 @@ def ensure_style(doc: Any, name: str, style_type: Any = WD_STYLE_TYPE.PARAGRAPH)
         return doc.styles.add_style(name, style_type)
 
 
-def apply_profile(doc: Any, profile_name: str, scopes: set[str]) -> dict[str, int]:
+def normalize_hex_color(value: Any) -> str:
+    """主题色归一（response-schema themes.ex normalize_hex/expand_hex 语义）：去空白去 #，
+    3/4 位逐字符加倍（4 位取前 3）、6 位原样、8 位截前 6，其余回 000000。"""
+    text = str(value or "").strip()
+    if text.startswith("#"):
+        text = text[1:]
+    size = len(text)
+    if size == 3:
+        return "".join(ch * 2 for ch in text)
+    if size == 4:
+        return "".join(ch * 2 for ch in text[:3])
+    if size == 6:
+        return text
+    if size == 8:
+        return text[:6]
+    return "000000"
+
+
+_FONT_ALIASES: dict[str, tuple[str, ...]] = {
+    # Windows 注册表字体表 value 名多为英文名（如 KaiTi (TrueType)），
+    # 常见中文字体按英文家族名对上；表外字体只按原名匹配，匹配不到=缺失。
+    "宋体": ("simsun",),
+    "新宋体": ("nsimsun",),
+    "黑体": ("simhei",),
+    "楷体": ("kaiti",),
+    "仿宋": ("fangsong",),
+    "微软雅黑": ("microsoft yahei",),
+    "等线": ("dengxian",),
+    "华文仿宋": ("stfangsong",),
+    "华文楷体": ("stkaiti",),
+    "华文中宋": ("stzhongsong",),
+    "华文宋体": ("stsong",),
+    "隶书": ("lisu",),
+    "幼圆": ("youyuan",),
+}
+
+
+def font_installed(name: str) -> bool | None:
+    """Windows 注册表字体表检测（含 HKLM/HKCU 与 WOW6432Node）。True/False=可判定；
+    非 Windows 或注册表不可读返回 None（不能判定就不告警，不假称缺字体）。
+    中文名先按原名、再按常见英文家族名别名匹配。"""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    needle = name.casefold()
+    aliases = _FONT_ALIASES.get(name.strip(), ())
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for subkey in (
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts",
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Fonts",
+        ):
+            try:
+                key = winreg.OpenKey(root, subkey)
+            except OSError:
+                continue
+            try:
+                index = 0
+                while True:
+                    try:
+                        value_name, _value, _regtype = winreg.EnumValue(key, index)
+                    except OSError:
+                        break
+                    index += 1
+                    folded = value_name.casefold()
+                    if needle in folded or any(alias in folded for alias in aliases):
+                        return True
+            finally:
+                winreg.CloseKey(key)
+    return False
+
+
+def _theme_scale_size(typescale: dict[str, Any], key: str, default: float) -> float:
+    value = typescale.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return default
+    return float(value)
+
+
+def apply_theme(doc: Any, profile: dict[str, Any], theme: dict[str, Any]) -> tuple[dict[str, int], list[str]]:
+    """主题（字体/三色/字阶）真实写入 DOCX styles（OnlyOffice/Word 打开可见）：
+    主体色→Normal，主色→Title/Heading 1，次色→Heading 2/3；中西文字体写全 slot；
+    typescale 键 title/h1/h2/h3 覆盖对应字号。缺字体具名告警并回落本 profile 默认
+    字体（不假成功）。返回 (changed, warnings)。"""
+    changed: Counter[str] = Counter()
+    warnings: list[str] = []
+    east_asia = str(theme.get("font_east_asia") or "").strip()
+    latin = str(theme.get("font_latin") or "").strip()
+    typescale = theme.get("typescale") or {}
+    if not isinstance(typescale, dict):
+        fail("theme.typescale 必须是对象", operation="normalize")
+    if east_asia and font_installed(east_asia) is False:
+        warnings.append(f"缺字体: {east_asia}，已回落本 profile 默认 {profile['body_east_asia']}")
+        east_asia = ""
+    if latin and font_installed(latin) is False:
+        warnings.append(f"缺字体: {latin}，已回落本 profile 默认 {profile['body_latin']}")
+        latin = ""
+    provided_colors = {
+        "body": str(theme.get("body_color") or "").strip(),
+        "primary": str(theme.get("primary_color") or "").strip(),
+        "secondary": str(theme.get("secondary_color") or "").strip(),
+    }
+    colors = {key: normalize_hex_color(text) for key, text in provided_colors.items() if text}
+
+    normal = ensure_style(doc, "Normal")
+    set_style_font(normal, east_asia or profile["body_east_asia"], latin or profile["body_latin"], profile["body_size"])
+    if "body" in colors:
+        normal.font.color.rgb = RGBColor.from_string(colors["body"])
+    changed["styles"] += 1
+
+    style_map = {
+        "Title": (profile["title"], "title", "primary"),
+        "Heading 1": (profile["heading1"], "h1", "primary"),
+        "Heading 2": (profile["heading2"], "h2", "secondary"),
+        "Heading 3": (profile["heading3"], "h3", "secondary"),
+    }
+    for name, (cfg, scale_key, color_key) in style_map.items():
+        style = ensure_style(doc, name)
+        set_style_font(
+            style,
+            east_asia or cfg["east_asia"],
+            latin or cfg["latin"],
+            _theme_scale_size(typescale, scale_key, cfg["size"]),
+            cfg["bold"],
+        )
+        if color_key in colors:
+            style.font.color.rgb = RGBColor.from_string(colors[color_key])
+        changed["styles"] += 1
+    return dict(changed), warnings
+
+
+def apply_profile(
+    doc: Any,
+    profile_name: str,
+    scopes: set[str],
+    theme: dict[str, Any] | None = None,
+) -> tuple[dict[str, int], list[str]]:
+    """Apply one deterministic profile (and optional theme overlay, P02-W02) to the
+    document. Returns ``(changed, theme_warnings)`` — ``theme_warnings`` lists fonts
+    that were missing and fell back to the profile defaults."""
     profile = PROFILES.get(profile_name)
     if profile is None:
         unsupported(f"unknown profile: {profile_name}", operation="normalize", detail={"profiles": sorted(PROFILES)})
@@ -644,7 +786,11 @@ def apply_profile(doc: Any, profile_name: str, scopes: set[str]) -> dict[str, in
                 set_font(run, quote_cfg["east_asia"], quote_cfg["latin"], quote_cfg["size"])
                 changed["quote_runs"] += 1
             changed["quote_paragraphs"] += 1
-    return dict(changed)
+    if theme is not None:
+        theme_changed, theme_warnings = apply_theme(doc, profile, theme)
+        changed.update(theme_changed)
+        return dict(changed), theme_warnings
+    return dict(changed), []
 
 
 def summarize(doc: Any, path: Path) -> dict[str, Any]:
@@ -730,11 +876,12 @@ def cmd_normalize(args: argparse.Namespace) -> None:
         fail(f"invalid scopes: {sorted(scopes - allowed)}", operation=operation)
     try:
         doc = Document(str(dst))
-        changes = apply_profile(doc, args.profile, scopes)
+        theme = _load_theme(getattr(args, "theme", None), operation)
+        changes, theme_warnings = apply_profile(doc, args.profile, scopes, theme=theme)
         doc.save(str(dst))
         reloaded = Document(str(dst))
         audit = audit_profile(reloaded, args.profile) if "body" in scopes else {"checked_body_paragraphs": 0, "mismatches": {}}
-        emit({
+        payload: dict[str, Any] = {
             "status": "ok",
             "operation": operation,
             "output": str(dst),
@@ -742,7 +889,10 @@ def cmd_normalize(args: argparse.Namespace) -> None:
             "scopes": sorted(scopes),
             "changes": changes,
             "audit": audit,
-        })
+        }
+        if theme_warnings:
+            payload["theme_warnings"] = theme_warnings
+        emit(payload)
     except SystemExit:
         raise
     except Exception as exc:
@@ -1225,6 +1375,7 @@ def cmd_from_markdown(args: argparse.Namespace) -> None:
         fail("output must end with .docx", operation=operation)
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
+        theme = _load_theme(getattr(args, "theme", None), operation)
         doc = Document()
         doc.core_properties.author = "Juscite"
         doc.core_properties.last_modified_by = "Juscite"
@@ -1290,7 +1441,7 @@ def cmd_from_markdown(args: argparse.Namespace) -> None:
                     })
             else:
                 add_markdown_runs(doc.add_paragraph(style="Normal"), block["text"])
-        apply_profile(doc, args.profile, {"body", "headings"})
+        _profile_changes, theme_warnings = apply_profile(doc, args.profile, {"body", "headings"}, theme=theme)
         if "footer_page_number" in PROFILES[args.profile]:
             apply_footer_page_numbers(doc, PROFILES[args.profile]["footer_page_number"])
         doc.save(str(out))
@@ -1298,7 +1449,7 @@ def cmd_from_markdown(args: argparse.Namespace) -> None:
         inject_footnotes(out, collect_footnotes(md.read_text(encoding="utf-8")))
         ensure_generated_font_table(out)
         reloaded = Document(str(out))
-        emit({
+        payload: dict[str, Any] = {
             "status": "ok",
             "operation": operation,
             "output": str(out),
@@ -1308,7 +1459,10 @@ def cmd_from_markdown(args: argparse.Namespace) -> None:
             "table_reports": table_reports,
             "summary": {"paragraphs": len(reloaded.paragraphs), "tables": len(reloaded.tables)},
             "audit": audit_profile(reloaded, args.profile),
-        })
+        }
+        if theme_warnings:
+            payload["theme_warnings"] = theme_warnings
+        emit(payload)
     except SystemExit:
         raise
     except Exception as exc:
@@ -3425,6 +3579,241 @@ def cmd_word_to_markdown(args: argparse.Namespace) -> None:
     })
 
 
+def _load_theme(path: str | None, operation: str) -> dict[str, Any] | None:
+    """读 --theme JSON 文件（P02-W02 主题叠加：字体/三色/字阶）；缺省 None=不叠加。"""
+    if not path:
+        return None
+    theme_file = Path(path).expanduser().resolve()
+    if not theme_file.is_file():
+        fail(f"file not found: {theme_file}", operation=operation)
+    try:
+        theme = json.loads(theme_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        fail(f"invalid theme JSON: {exc}", operation=operation)
+    if not isinstance(theme, dict):
+        fail("theme 必须是 JSON 对象", operation=operation)
+    return theme
+
+
+# P02-W02 字段验证规则（与 docs 插件 forms.js validateField 同一套规则合同）：
+# 原 response-schema validator.ex 的 17 种里 7 种真实规则照原逻辑（required/email/url/
+# max_length/min_length/min_value/max_value），10 种原件 true 桩按 Python 标准库
+# 真实现（re.fullmatch/datetime/Decimal 语义/os.stat）；未知 rule 具名失败不放行。
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DECIMAL_NUMBER_RE = re.compile(r"^[+-]?\d+(\.\d+)?$")
+PHONE_NUMBER_RE = re.compile(r"^(?:1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$")
+
+
+def _is_valid_iso_date(value: Any) -> bool:
+    if not isinstance(value, str) or not ISO_DATE_RE.match(value):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _to_number(value: Any) -> float | None:
+    """数字先明确解析：布尔/非数值字样不跨类型排序；不可解析返回 None。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if text and DECIMAL_NUMBER_RE.match(text):
+            return float(text)
+    return None
+
+
+def _validate_single_rule(rule: str, standard: Any, user_input: Any, context: dict[str, Any]) -> str | None:
+    """单规则执行。返回 None=通过；str=失败消息（默认消息，调用方用自定义 message 覆盖）。"""
+    if rule == "required":
+        if standard is not True:
+            return None
+        return "不能为空" if user_input is None or user_input == "" else None
+    if rule == "email":
+        return None if isinstance(user_input, str) and "@" in user_input else "须为合法邮箱"
+    if rule == "url":
+        if not isinstance(user_input, str):
+            return "须为合法 URL"
+        parsed = urllib.parse.urlparse(user_input)
+        return None if parsed.scheme and parsed.netloc else "须为合法 URL"
+    if rule == "regex":
+        pattern = standard if isinstance(standard, str) else ""
+        if not pattern:
+            return "regex 规则缺少 pattern"
+        try:
+            if re.fullmatch(pattern, str(user_input if user_input is not None else "")):
+                return None
+            return "格式不符合要求"
+        except re.error:
+            return f"regex 规则不可用: {pattern}"
+    if rule in ("max_length", "min_length"):
+        length = len(str(user_input if user_input is not None else ""))
+        try:
+            limit = float(standard)
+        except (TypeError, ValueError):
+            return f"{rule} 规则缺少长度上限"
+        if rule == "max_length":
+            return None if length <= limit else f"长度不得超过 {standard}"
+        return None if length >= limit else f"长度不得少于 {standard}"
+    if rule in ("min_value", "max_value"):
+        number = _to_number(user_input)
+        if number is None:
+            return "须为数字"
+        bound = _to_number(standard)
+        if bound is None:
+            return f"{rule} 规则缺少数值"
+        if rule == "min_value":
+            return None if number >= bound else f"不得小于 {standard}"
+        return None if number <= bound else f"不得大于 {standard}"
+    if rule == "range":
+        number = _to_number(user_input)
+        if number is None:
+            return "须为数字"
+        if isinstance(standard, list) and len(standard) == 2:
+            bounds: Any = {"min": standard[0], "max": standard[1]}
+        elif isinstance(standard, dict):
+            bounds = standard
+        else:
+            return "range 规则缺少 min/max"
+        low = _to_number(bounds.get("min"))
+        high = _to_number(bounds.get("max"))
+        if low is None or high is None:
+            return "range 规则缺少 min/max"
+        return None if low <= number <= high else f"须在 {low:g} 到 {high:g} 之间"
+    if rule == "decimal":
+        text = ""
+        if isinstance(user_input, (str, int, float)) and not isinstance(user_input, bool):
+            text = str(user_input).strip()
+        if not text or not DECIMAL_NUMBER_RE.match(text):
+            return "须为十进制数字"
+        if standard is not None and standard != "":
+            scale = len(text.split(".")[1]) if "." in text else 0
+            try:
+                max_scale = int(standard)
+            except (TypeError, ValueError):
+                return "decimal 规则的小数位上限无效"
+            if scale > max_scale:
+                return f"小数位不得超过 {standard} 位"
+        return None
+    if rule == "date":
+        return None if _is_valid_iso_date(user_input) else "须为合法日期（YYYY-MM-DD）"
+    if rule in ("date_min", "date_max", "date_range"):
+        if not _is_valid_iso_date(user_input):
+            return "须为合法日期（YYYY-MM-DD）"
+        if rule == "date_range":
+            bounds = {"min": standard[0], "max": standard[1]} if isinstance(standard, list) and len(standard) == 2 else standard
+            if not isinstance(bounds, dict) or not _is_valid_iso_date(bounds.get("min")) or not _is_valid_iso_date(bounds.get("max")):
+                return "date_range 规则缺少 min/max 合法日期"
+            return None if str(bounds["min"]) <= user_input <= str(bounds["max"]) else f"须在 {bounds['min']} 到 {bounds['max']} 之间"
+        if not _is_valid_iso_date(standard):
+            return f"{rule} 规则缺少合法日期"
+        if rule == "date_min":
+            return None if user_input >= standard else f"不得早于 {standard}"
+        return None if user_input <= standard else f"不得晚于 {standard}"
+    if rule == "options":
+        allowed = standard if isinstance(standard, list) else []
+        if not allowed:
+            return "options 规则缺少可选项"
+        return None if user_input in allowed else "不在可选项中"
+    if rule == "phone_number":
+        text = re.sub(r"\s+", "", user_input) if isinstance(user_input, str) else ""
+        return None if PHONE_NUMBER_RE.match(text) else "须为合法电话号码"
+    if rule == "file_size":
+        path = user_input.strip() if isinstance(user_input, str) else ""
+        if not path:
+            return "须提供文件路径"
+        try:
+            size = os.stat(path).st_size
+        except OSError:
+            return f"文件不存在: {path}"
+        limit = _to_number(standard)
+        if limit is None or limit <= 0:
+            return "file_size 规则缺少字节上限"
+        return None if size <= limit else f"文件超过 {int(limit)} 字节"
+    if rule == "date_after_field":
+        source_key = str(standard or "")
+        if not source_key:
+            return "date_after_field 规则缺少开始日字段"
+        end = user_input.strip() if isinstance(user_input, str) else ""
+        if not _is_valid_iso_date(end):
+            return "须为合法日期（YYYY-MM-DD）"
+        start = context.get(source_key)
+        start = start.strip() if isinstance(start, str) else ""
+        if not _is_valid_iso_date(start):
+            return f"开始日字段 {source_key} 缺少合法日期"
+        return None if end >= start else f"不得早于开始日（{start}）"
+    return f"未知验证规则: {rule}"
+
+
+def cmd_fields_validate(args: argparse.Namespace) -> None:
+    """P02-W02：字段元数据 JSON + 值 JSON 直跑同一套规则（批次入口预检）。
+    schema: {"fields": [{"field_id"|"id", "machine_name"?, "validations": [
+        {"validation": {"rule": ..., "value": ...}, "error_message": "自定义消息"}]}]}
+    values: {"<machineName|字段名|field_id>": value}
+    失败按字段回 fieldErrors（含 field_id 与自定义 message），不改任何文件。"""
+    operation = "fields-validate"
+    schema_path = Path(args.schema).expanduser().resolve()
+    values_path = Path(args.values).expanduser().resolve()
+    for path in (schema_path, values_path):
+        if not path.is_file():
+            fail(f"file not found: {path}", operation=operation)
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        values = json.loads(values_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        fail(f"invalid JSON: {exc}", operation=operation)
+    fields = schema.get("fields") if isinstance(schema, dict) else None
+    if not isinstance(fields, list):
+        fail("schema 必须是含 fields 数组的 JSON 对象", operation=operation)
+    if not isinstance(values, dict):
+        fail("values 必须是 JSON 对象", operation=operation)
+    known_keys: list[str] = []
+    field_errors: list[dict[str, Any]] = []
+    for field in fields:
+        if not isinstance(field, dict):
+            fail("schema.fields 每项必须是对象", operation=operation)
+        field_id = str(field.get("field_id") or field.get("fieldId") or field.get("id") or "")
+        machine = str(field.get("machine_name") or field.get("machineName") or field.get("name") or "")
+        validations = field.get("validations") if isinstance(field.get("validations"), list) else []
+        known_keys.extend(key for key in (field_id, machine) if key)
+        value = next((values[key] for key in (machine, field_id) if key and key in values), None)
+        message = None
+        failed_rule = ""
+        failed_validation: dict[str, Any] | None = None
+        for validation in validations:
+            if not isinstance(validation, dict):
+                continue
+            rule_spec = validation.get("validation") if isinstance(validation.get("validation"), dict) else validation
+            rule = str(rule_spec.get("rule") or "")
+            result = _validate_single_rule(rule, rule_spec.get("value"), value, values)
+            if result is not None:
+                message = result
+                failed_rule = rule
+                failed_validation = validation
+                break
+        if message is not None and failed_validation is not None:
+            custom = str(failed_validation.get("error_message") or failed_validation.get("errorMessage") or "")
+            field_errors.append({
+                "field_id": field_id,
+                "machine_name": machine,
+                "rule": failed_rule,
+                "message": custom or message,
+            })
+    unknown_values = [key for key in values if key not in set(known_keys)]
+    emit({
+        "status": "ok",
+        "operation": operation,
+        "ok": not field_errors,
+        "fieldErrors": field_errors,
+        "unknown_values": unknown_values,
+        "checked": len(fields),
+    })
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Juscite deterministic DOCX worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -3439,6 +3828,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--profile", choices=sorted(PROFILES), default="legal-default")
     p.add_argument("--scopes", default="page,styles,body,headings")
     p.add_argument("--allow-complex", action="store_true")
+    # P02-W02：主题叠加（字体/三色/字阶真实写入 styles；缺字体具名告警回落 profile 默认）。
+    p.add_argument("--theme", default=None, help="主题 JSON 文件（font_east_asia/font_latin/body_color/primary_color/secondary_color/typescale）")
     p.set_defaults(func=cmd_normalize)
 
     p = sub.add_parser("page")
@@ -3468,7 +3859,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--numbering", choices=("none", "contract"), default="none",
                    help="contract=显式编号模式：首 H1 题名不编号，H2 起程序计数（下级清零），"
                         "模型不给文字编号前缀；默认 none 保持现格式")
+    # P02-W02：主题叠加（与 normalize 同参；缺字体具名告警回落 profile 默认）。
+    p.add_argument("--theme", default=None, help="主题 JSON 文件（font_east_asia/font_latin/body_color/primary_color/secondary_color/typescale）")
     p.set_defaults(func=cmd_from_markdown)
+
+    p = sub.add_parser("fields-validate")
+    p.add_argument("--schema", required=True, help="字段元数据 JSON（fields[].validations）")
+    p.add_argument("--values", required=True, help="输入值 JSON")
+    p.set_defaults(func=cmd_fields_validate)
 
     p = sub.add_parser("legal-opinion")
     p.add_argument("--input", required=True, help="意见书素材 JSON")

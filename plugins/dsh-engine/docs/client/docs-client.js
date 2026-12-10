@@ -1246,8 +1246,81 @@
             !!row.documentId && h('button', { type: 'button', disabled: busy, onClick: () => onDownload(row) }, '下载成品'))))))
   }
 
+  // P02-W02：字段面板——字段类型/顺序/required/共享默认值 CRUD（状态与动作在
+  // 调用方持有，此处纯渲染；沿 renderStructuralPanel 同款）。
+  function renderFieldsPanel({ busy, fields, fieldTypes, onCreate, onUpdate, onRemove, defaultValueDraft, onDefaultValueDraft } = {}) {
+    const list = fields || []
+    const types = fieldTypes || []
+    return h('section', { className: 'jd-stage', 'aria-label': '模板字段', 'data-fields-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '模板字段 ', h('span', null, list.length + ' 个字段 · ' + types.length + ' 种类型')),
+        h('p', { className: 'jd-muted' }, '字段类型 / 顺序 / 必填 / 共享默认值。machineName 是映射稳定键不可改；展示名可改，改后映射不变。')),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy, onClick: () => onCreate?.() }, '新建字段')),
+      !list.length && h('p', { className: 'jd-muted' }, '该内容类型还没有绑定字段。'),
+      list.map(field => h('article', { className: 'jd-change', key: field.id, 'data-ct-field-id': field.id },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, (field.displayName || field.machineName) + '（' + field.machineName + '）'),
+          h('span', null, '第 ' + (Number(field.order) || 0) + ' 位' + (field.required ? ' · 必填' : ''))),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, onClick: () => onUpdate?.(field, 'displayName') }, '改展示名'),
+          h('button', { type: 'button', disabled: busy, onClick: () => onUpdate?.(field, 'required') }, field.required ? '取消必填' : '设为必填'),
+          h('button', { type: 'button', disabled: busy, onClick: () => onUpdate?.(field, 'order') }, '改顺序'),
+          h('button', { type: 'button', disabled: busy, onClick: () => onRemove?.(field) }, '解除绑定')),
+        h('p', { className: 'jd-muted' }, '共享默认值：' + (field.defaultValue === undefined || field.defaultValue === '' ? '（未设）' : JSON.stringify(field.defaultValue))
+          + (defaultValueDraft && defaultValueDraft.fieldId === field.id ? ' · 草稿：' + defaultValueDraft.value : '')),
+        defaultValueDraft && defaultValueDraft.fieldId === field.id && h('div', { className: 'jd-actions' },
+          h('input', { value: defaultValueDraft.value, onChange: event => onDefaultValueDraft?.({ fieldId: field.id, value: event.target.value }), 'aria-label': field.machineName + ' 默认值草稿' }),
+          h('button', { type: 'button', disabled: busy, onClick: () => onDefaultValueDraft?.({ fieldId: field.id, commit: true, value: defaultValueDraft.value }) }, '保存默认值')))))
+  }
+
+  // P02-W02：表单填写——浏览器原生类型约束（type=date/number/tel/email）配合
+  // 服务端 validateField；错误按 fieldId 在原字段位置回显（含自定义 message），
+  // 不静默少字段；0/false 合法值原样提交。
+  function renderFormEntry({ busy, form, values, fieldErrors, onValue, onSubmit } = {}) {
+    const fields = form?.fields || []
+    const nativeType = field => ({ date: 'date', decimal: 'number', number: 'number', phone: 'tel', email: 'email', url: 'url' }[(field.fieldType || field.type || '').toLowerCase()] || 'text')
+    const errorFor = field => (fieldErrors || []).find(row => row.fieldId === field.fieldId || row.fieldId === field.id)
+    return h('section', { className: 'jd-stage', 'aria-label': '表单填写', 'data-form-entry': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, form?.name || '表单'),
+        h('p', { className: 'jd-muted' }, '按字段类型做浏览器原生约束；提交后服务端逐字段校验，错误在对应字段位置显示。')),
+      fields.map(field => {
+        const error = errorFor(field)
+        const key = field.machineName || field.fieldId
+        return h('div', { className: 'jd-actions', key: field.id, 'data-entry-field': field.fieldId, style: { margin: '6px 0', flexDirection: 'column', alignItems: 'stretch' } },
+          h('label', null, (field.machineName || field.fieldId) + (field.validations?.some(v => (v.validation?.rule || v.rule) === 'required') ? ' *' : '')),
+          h('input', { type: nativeType(field), value: values?.[key] ?? '', disabled: busy, onChange: event => onValue?.(field, event.target.value), 'aria-label': field.machineName || field.fieldId }),
+          error && h('p', { className: 'jd-error', role: 'alert', 'data-entry-error': field.fieldId }, error.message || '校验失败'))
+      }),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || !fields.length, onClick: () => onSubmit?.() }, '提交表单')))
+  }
+
+  // P02-W02：块面板——正文/图表两类型可见、插入（物化独立副本）、CSV 批量导入
+  // 逐行结果；图表未配置渲染的具名失败原样显示，不冒充成功。
+  function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, onRender, onImportFile, onImportStart, importInput, importMapping, onImportMapping } = {}) {
+    const list = blocks || []
+    const kindLabel = { content: '正文片段', dataset: '数据集图表' }
+    return h('section', { className: 'jd-stage', 'aria-label': '块库', 'data-blocks-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '块库 ', h('span', null, list.length + ' 个块')),
+        h('p', { className: 'jd-muted' }, '正文片段与数据集图表分类型展示；插入生成独立副本不改块库；CSV 批量导入按行回执。')),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy, onClick: () => onImportFile?.() }, '导入块模板 CSV'),
+        h('input', { type: 'file', accept: '.csv', ref: importInput, hidden: true, onChange: event => { const file = event.target.files[0]; event.target.value = ''; if (file) onImportStart?.(file) } }),
+        h('input', { value: importMapping?.body ?? '', disabled: busy, placeholder: '正文列名', onChange: event => onImportMapping?.({ ...importMapping, body: event.target.value }), 'aria-label': '正文列名', style: { maxWidth: 140 } })),
+      importResult && h('p', { className: 'jd-muted', 'data-import-result': '1' },
+        '导入 ' + importResult.total + ' 行：成功 ' + (importResult.total - importResult.failed) + '，失败 ' + importResult.failed),
+      importResult?.results?.map(row => h('p', { className: row.ok ? 'jd-muted' : 'jd-error', key: row.row, 'data-import-row': row.row },
+        '第 ' + row.row + ' 行：' + (row.ok ? '成功（' + row.title + '）' : row.error || '失败'))),
+      list.map(block => h('article', { className: 'jd-change', key: block.id, 'data-block-id': block.id, 'data-block-kind': block.kind },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, block.title), h('span', null, (kindLabel[block.kind] || block.kind) + ' · v' + block.version)),
+        block.kind === 'content' && h('p', { className: 'jd-muted' }, String(block.body || '').slice(0, 160)),
+        block.kind === 'dataset' && renderError && renderError.blockId === block.id && h('p', { className: 'jd-error', role: 'alert', 'data-render-error': block.id }, renderError.message),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy, onClick: () => onInsert?.(block) }, '插入为独立副本'),
+          block.kind === 'dataset' && h('button', { type: 'button', disabled: busy, onClick: () => onRender?.(block) }, '渲染图表')))))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }
