@@ -33,7 +33,10 @@
     return cents
   }
   const statusNames = { draft: '草稿', active: '在办', closed: '已结案', archived: '已归档' }
-  const fresh = () => ({ title: '', party: '', caseNo: '', owner: '', case_type: 'civil_first', cause: '', court: '', procedure_code: '', our_role: '', opponent: '', amount: '', agency_fee: '', opened_on: new Date().toLocaleDateString('sv-SE'), closed_on: '', case_status: 'draft', conflictReviewed: false, conflictReason: '' })
+  /* P13-W17 K0172：当事人角色七值中文标签（与 registry.js 导出的 ROLE_LABEL 同序；客户端
+     独立常量，不新增跨端 import）。 */
+  const PARTY_ROLES = [['CLIENT', '委托方'], ['OPPOSING_PARTY', '对方'], ['THIRD_PARTY', '第三人'], ['CO_LITIGANT', '共同诉讼人'], ['AGENT', '代理人'], ['WITNESS', '证人'], ['OTHER', '其他当事人']]
+  const fresh = () => ({ title: '', party: '', caseNo: '', owner: '', case_type: 'civil_first', cause: '', court: '', procedure_code: '', our_role: '', opponent: '', amount: '', agency_fee: '', opened_on: new Date().toLocaleDateString('sv-SE'), closed_on: '', case_status: 'draft', conflictReviewed: false, conflictReason: '', firstNote: '' })
 
   /* P01-W03 材料作业控制条（A0810/U0364）：只读消费 workspace 材料作业公开状态。
      选件/明确本机目录、开始、暂停取消、单件重识别、重试失败、刷新、重链；逐件显示
@@ -241,6 +244,10 @@
     const [note, setNote] = useState(''), [source, setSource] = useState(''), [nodeName, setNodeName] = useState('')
     const [conflictCheck,setConflictCheck]=useState(null)
     const [links,setLinks]=useState(null),[nodeEditing,setNodeEditing]=useState(null)
+    // P13-W17：回收站视图、当事人行内编辑、笔记版本与材料面板、利冲详情展开
+    const [trashRows,setTrashRows]=useState(null),[editingParty,setEditingParty]=useState(null)
+    const [noteExtras,setNoteExtras]=useState({}),[notePanel,setNotePanel]=useState(null),[noteBody,setNoteBody]=useState(''),[noteMaterial,setNoteMaterial]=useState('')
+    const [conflictOpenId,setConflictOpenId]=useState(null),[conflictDetail,setConflictDetail]=useState(null)
     const viewRequest=useRef(0),navigationRef=useRef(navigationTarget),runRequest=useRef(0);navigationRef.current=navigationTarget
     const superseded=()=>Object.assign(new Error('案件视图已切换'),{code:'view_superseded'})
     const caseRequest=async(path,body)=>{const intent=navigationTarget;if(navigationRef.current!==intent)throw superseded();const value=await api(path,body);if(navigationRef.current!==intent)throw superseded();return value}
@@ -269,19 +276,32 @@
       const seq=++viewRequest.current
       setSelected(null); setForm(null)
       setLinks(null);setNodeEditing(null)
-      const [detail, files] = await Promise.all([caseRequest('/workbench/case?id=' + encodeURIComponent(id)), caseRequest('/evidence?caseId=' + encodeURIComponent(id))])
+      setEditingParty(null);setNotePanel(null);setConflictOpenId(null);setConflictDetail(null)
+      // P13-W17：/cases/detail 聚合提供本案利冲检索登记数组（K0339 读面），不新增服务端语义。
+      const [detail, files, aggregate] = await Promise.all([caseRequest('/workbench/case?id=' + encodeURIComponent(id)), caseRequest('/evidence?caseId=' + encodeURIComponent(id)), caseRequest('/cases/detail?id=' + encodeURIComponent(id))])
       if(seq!==viewRequest.current)throw superseded()
       const actualFiles=files.items||files.evidence||[],isNode=nodeId&&detail.nodes.some(node=>node.id===nodeId&&node.caseId===id),isEvidence=nodeId&&actualFiles.some(file=>file.id===nodeId&&file.caseId===id)
       if(nodeId&&!isNode&&!isEvidence)throw new Error('定位节点或材料不属于该案件或已移除，请从来源复核。')
       const closure=['closed','archived'].includes(detail.case.case_status)||detail.case.closureFee?.id?await caseRequest('/workbench/closure-fee?id='+encodeURIComponent(id)):null
       if(seq!==viewRequest.current)throw superseded()
-      setSelected({...detail,closure}); setParties(detail.parties); setEvidence(files.items || files.evidence || []); setForm(null)
+      setSelected({...detail,closure,conflicts:aggregate?.conflicts||[]}); setParties(detail.parties); setEvidence(files.items || files.evidence || []); setForm(null)
       const associated=await caseRequest('/workbench/links?caseId='+encodeURIComponent(id));if(seq!==viewRequest.current)throw superseded();setLinks(associated)
+      // P13-W17 K0173：打开详情时对每条笔记读 /notes/item（正文/版本/材料/主档 revision）。
+      const noteItems = await Promise.all(detail.notes.map((n) => caseRequest('/notes/item?id=' + encodeURIComponent(n.id)).then((row) => [n.id, row]).catch(() => [n.id, null])))
+      if(seq!==viewRequest.current)throw superseded()
+      setNoteExtras(Object.fromEntries(noteItems.filter((pair) => pair[1])))
       if(nodeId)setTab(isNode?'nodes':'evidence')
     }
     useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id) run(async () => { await open(id, navigationTarget?.caseId ? navigationTarget?.sourceId : undefined); if (typeof navigationTarget?.view === 'string' && navigationTarget.view) setTab(navigationTarget.view) }) }, [navigationTarget])
     useEffect(()=>{if(navigationTarget?.filters){viewRequest.current++;if(runRequest.current>0){runRequest.current++;setBusy(false)}setLinks(null);setNodeEditing(null);setCourtFilter(typeof navigationTarget.filters.court==='string'?navigationTarget.filters.court:'');setRoleFilter(typeof navigationTarget.filters.ourRole==='string'?navigationTarget.filters.ourRole:'');setQuery('');setStatus('');setSelected(null);setForm(null);setError('')}},[navigationTarget])
     const save = () => run(async () => {
+      // P13-W17 K0171：新建时填写了「首条办案笔记」→ 改走 /cases/bundle 一次建齐
+      //（标题+委托方/对方两方当事人+首条笔记）；其余保存路径不变。
+      if (!form.id && (form.firstNote || '').trim()) {
+        const bundled = await caseRequest('/cases/bundle', { title: form.title, party: form.party, opponent: form.opponent, firstNote: form.firstNote })
+        await refresh(); await open(bundled.case.id); setNotice('案件已建档（含首条办案笔记）')
+        return
+      }
       const result = await caseRequest('/workbench/save', { ...form, amount_cents: centsOf(form.amount), agency_fee_cents: form.agency_fee === '' ? '' : centsTextOf(form.agency_fee, '代理费'), ...(form.id ? { expectedRevision: form.revision } : {}) })
       await refresh(); await open(result.case.id); setNotice('案件已保存')
     })
@@ -312,20 +332,46 @@
         h('p', { style: { color: color.muted, lineHeight: 1.7 } }, '标的额需人工确认，非财产标的请明确填0。草稿可保留其余未齐信息。标记在办前进行冲突检查；23个工作节点用于安排工作，期限须结合具体材料和适用规则另行确认。'),
         h('label', { style: { display: 'block', margin: '12px 0' } }, h('input', { type: 'checkbox', checked: form.conflictReviewed, onChange: (e) => setForm({ ...form, conflictReviewed: e.target.checked }) }), ' 我已对命中线索完成专业复核，允许收案'),
         form.conflictReviewed && h('label', { style: { display: 'grid', gap: 5, marginBottom: 14 } }, '专业复核理由', h('textarea', { value: form.conflictReason, style: control, required: true, onChange: (e) => setForm({ ...form, conflictReason: e.target.value }) })),
+        !form.id && h('label', { style: { display: 'grid', gap: 5, marginBottom: 14 } }, '首条办案笔记（可选；填写后本表单按组合建档一次建齐标题、两方与首条笔记）', h('textarea', { 'aria-label': '首条办案笔记', value: form.firstNote, style: { ...control, minHeight: 70 }, onChange: (e) => setForm({ ...form, firstNote: e.target.value }) })),
         h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, busy ? '保存中…' : '保存案件'), button('取消', () => {setForm(null);setConflictCheck(null);setError('')}, busy))) :
       h(React.Fragment, null,
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 } },
           h('input',{'aria-label':'按受诉法院精确筛选',placeholder:'受诉法院（精确）',value:courtFilter,onChange:e=>setCourtFilter(e.target.value),style:control}),h('input',{'aria-label':'按我方角色精确筛选',placeholder:'我方角色（精确）',value:roleFilter,onChange:e=>setRoleFilter(e.target.value),style:control}),
           (courtFilter||roleFilter)&&button('清除法院与角色筛选',()=>{setCourtFilter('');setRoleFilter('')},busy),
           h('input', { 'aria-label': '搜索案件', placeholder: '搜索案名、案号、当事人、机关', value: query, onChange: (e) => setQuery(e.target.value), style: { ...control, flex: '1 1 230px' } }),
-          h('select', { 'aria-label': '案件状态', style: control, value: status, onChange: (e) => setStatus(e.target.value) }, h('option', { value: '' }, '全部状态'), Object.entries(statusNames).map(([key, label]) => h('option', { key, value: key }, label)))),
+          h('select', { 'aria-label': '案件状态', style: control, value: status, onChange: (e) => setStatus(e.target.value) }, h('option', { value: '' }, '全部状态'), Object.entries(statusNames).map(([key, label]) => h('option', { key, value: key }, label))),
+          button('回收站', () => run(async () => { const value = await caseRequest('/cases/trash'); setTrashRows(value.cases); setError(''); setNotice('') }), busy, { 'data-open-trash': true, 'aria-label': '打开回收站' })),
+        trashRows === null ? h(React.Fragment, null,
         h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
           h('thead', null, h('tr', null, ['案名 / 案号', '委托人', '程序 / 机关', '标的额（元）', '状态', '操作'].map(th))),
           h('tbody', null, visible.map((r) => h('tr', { key: r.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, r.title), h('div', { style: { color: color.muted, marginTop: 4 } }, r.caseNo || '尚无案号'))), td(r.party || '待补充'), td(h('div', null, procedures[r.case_type] || '待确认程序', h('div', { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(statusNames[r.case_status] || '待确认'), td(button('打开', () => run(() => open(r.id)), busy))))))),
-        visible.length === 0 && h('p', { style: { padding: '28px 0', color: color.muted } }, rows.length ? '没有符合条件的案件，调整筛选后重试。' : '还没有案件。点击“新建案件”建立第一份案卷。'),
+        visible.length === 0 && h('p', { style: { padding: '28px 0', color: color.muted } }, rows.length ? '没有符合条件的案件，调整筛选后重试。' : '还没有案件。点击“新建案件”建立第一份案卷。')) : h('div', { 'data-trash-view': true },
+          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 } }, button('返回案件列表', () => setTrashRows(null), busy), h('span', { style: { color: color.muted } }, `回收站 ${trashRows.length} 件（恢复回原状态；彻底删除需先解除来件/案源等关联）`)),
+          trashRows.length ? h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
+            h('thead', null, h('tr', null, ['案名', '删除日期', '删除前状态', '操作'].map(th))),
+            h('tbody', null, trashRows.map((row) => h('tr', { key: row.id }, td(h('div', null, h('strong', { style: { fontWeight: 500 } }, row.title), h('div', { style: { color: color.muted, marginTop: 4 } }, row.id))), td(row.deleted_at || ''), td(statusNames[row.deleted_from_status] || row.deleted_from_status || '待确认'), td(h('div', { style: { display: 'flex', gap: 8 } },
+              button('恢复', () => run(async () => { await caseRequest('/cases/restore', { id: row.id, expectedRevision: row.revision }); setTrashRows(null); await refresh(); setNotice('案件已从回收站恢复') }), busy),
+              button('彻底删除', () => run(async () => { await caseRequest('/cases/purge', { id: row.id }); setTrashRows((rows) => rows.filter((item) => item.id !== row.id)); setNotice('案件已彻底删除') }), busy)))))))) : h('p', { style: { padding: '28px 0', color: color.muted } }, '回收站是空的。')),
         selected && h('article', { style: { marginTop: 24, borderTop: `1px solid ${color.border}`, paddingTop: 18 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 12 } }, h('h2', { style: { margin: 0, fontSize: 18 } }, selected.case.title), button('编辑', () => setForm({ ...selected.case, amount: money(selected.case.amount_cents), agency_fee: selected.case.agency_fee_cents ? money(selected.case.agency_fee_cents) : '', conflictReviewed: false, conflictReason: '' }), busy)),
           h('p', { style: { color: color.muted } }, `${selected.case.caseNo || '尚无案号'} · ${selected.case.party || '委托人待补充'} · ${selected.case.court || '受理机关待确认'}`),
+          /* P13-W17 K0339 利冲读面：本案检索登记三态分开显示（未登记/待核对/已记录处置）；
+             不把 open/resolved 或无命中翻译成已通过或 cleared，不把命中他案 ID 当被核查案归属。
+             检索与处置动作仍走现 /conflicts 与 /conflicts/resolve（本区块零服务端改动）。 */
+          h('section', { 'data-case-conflicts': true, 'aria-label': '利冲', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+            h('h3', { style: { margin: '0 0 6px', fontSize: 14 } }, '利冲'),
+            (selected.conflicts || []).length === 0 ? h('p', { style: { color: color.muted } }, '本案尚无利冲检索登记（未登记）') : h('ul', { style: { listStyle: 'none', margin: 0, padding: 0 } }, selected.conflicts.map((row) => h('li', { key: row.id, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
+              h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+                h('strong', null, row.queryName || '识别码检索'),
+                h('span', { 'data-conflict-state': row.status === 'resolved' ? 'resolved' : 'open', style: { color: color.muted } }, row.status === 'resolved' ? '已记录处置' : '待核对'),
+                button('查看详情', () => run(async () => { const value = await caseRequest('/conflicts/item?id=' + encodeURIComponent(row.id)); setConflictDetail(value.check); setConflictOpenId(conflictOpenId === row.id ? null : row.id) }), busy)),
+              conflictOpenId === row.id && conflictDetail?.id === row.id && h('div', { style: { marginTop: 8 } },
+                (conflictDetail.hitDetail?.hits || []).length ? h('ul', null, conflictDetail.hitDetail.hits.map((hit, index) => h('li', { key: (hit.sourceId || hit.name) + index, style: { margin: '4px 0' } }, `${hit.name} · ${({ BLOCKING: '重点规避', HIGH: '高风险', MEDIUM: '需核实', LOW: '一般提示' })[hit.severity] || hit.severity} · ${hit.reason || ''}${hit.caseTitle ? ' · 命中案件：' + hit.caseTitle : ''}`))) : h('p', { style: { color: color.muted } }, '本次检索未命中已登记的冲突线索。'),
+                conflictDetail.hitDetail?.review && h('div', { style: { marginTop: 6 } },
+                  h('p', null, '处置结论：' + ({ SAME_SUBJECT: '判断为同一主体，需处理风险', DIFFERENT: '判断为不同主体，记录依据', NEED_INFO: '资料不足，继续核实' }[conflictDetail.hitDetail.review.conclusion] || conflictDetail.hitDetail.review.conclusion)),
+                  h('p', null, conflictDetail.hitDetail.review.note),
+                  h('p', { style: { color: color.muted } }, '审阅署名：' + conflictDetail.hitDetail.review.reviewer)))))),
+            h('div', { style: { marginTop: 10 } }, button('发起检索', () => { if (!onNavigateApplication?.('case-parties', { caseId: selected.case.id })) setError('利冲检索入口暂不可用，请刷新应用入口。') }, busy, { 'data-open-conflict-search': true }))),
           h('section', { 'aria-label': '同案动作', 'data-case-actions': true, style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '10px 0 4px' } },
             h('strong', { style: { width: '100%', fontSize: 13 } }, '同案动作'),
             /* K0099 七路逐路归位：files=证据材料（本页）、tasks=关联待办（现成）、
@@ -357,10 +403,29 @@
               task?h(React.Fragment,null,button('待办 · '+({queued:'待办',done:'已完成',cancelled:'已取消'}[task.status]||task.status),()=>navigateCaseLink('butler-tasks',{caseId:selected.case.id,sourceId:task.id}),busy,{'aria-label':'查看节点待办 '+node.name}),button('同步待办状态',()=>commitNodeState(node,node.status),busy,{'aria-label':'同步节点待办 '+node.name})):node.status!=='done'&&button('关联或生成待办',()=>run(async()=>{const result=await caseRequest('/workbench/node-task',{caseId:selected.case.id,nodeId:node.id});await open(selected.case.id);setNotice(result.partial?.task||(result.task.status==='cancelled'?'原待办已被用户取消，本次保留其状态。':'真实待办已关联，同来源重试不重复或覆盖人工内容。'))}),busy,{'aria-label':'生成节点待办 '+node.name}),
               button(deadlines.length?'期限 '+deadlines.map(row=>row.dueDate+' · '+({queued:'未完成',done:'已完成',cancelled:'已取消'}[row.status]||row.status)).join('；'):'登记/复核期限',()=>navigateCaseLink('butler-deadlines',{caseId:selected.case.id,sourceId:deadlines[0]?.id||node.id}),busy,{'aria-label':'查看节点期限 '+node.name}))})),
           ['tasks','deadlines','hearings'].includes(tab)&&h('section',{'aria-label':{tasks:'本案真实待办',deadlines:'本案法律期限',hearings:'本案真实庭期'}[tab]},h('p',{style:{color:color.muted}},tab==='tasks'?'由待办模块保存；手动事项与节点派生事项均按真实来源显示。':tab==='deadlines'?'仅显示期限拥有者已登记记录，工作节点日期不当作法定期限；节点完成也不自动完成法律期限。':'仅按案件关联真实庭期，不推断庭期与工作节点的关系。'),button({tasks:'打开本案待办',deadlines:'打开本案期限',hearings:'登记/查看本案庭期'}[tab],()=>navigateCaseLink({tasks:'butler-tasks',deadlines:'butler-deadlines',hearings:'hearing-calendar'}[tab],{caseId:selected.case.id}),busy),!links?h('p',null,'正在读取关联来源…'):!links.available[tab]?h('p',{role:'note',style:{color:color.danger}},'关联拥有者暂不可用：'+links.partial?.[tab]):!links[tab].length?h('p',{style:{color:color.muted}},'本案尚无对应登记，可通过上方入口办理。'):h('ul',null,links[tab].map(row=>h('li',{key:row.id,style:{margin:'14px 0'}},button(row.title,()=>navigateCaseLink({tasks:'butler-tasks',deadlines:'butler-deadlines',hearings:'hearing-calendar'}[tab],{caseId:selected.case.id,sourceId:row.id}),busy),h('span',null,' · '+({queued:'未完成',done:'已完成',cancelled:'已取消',planned:'计划中',confirmed:'已确认',rescheduled:'已改期',held:'已开庭'}[row.status]||row.status)+' · '+(row.dueDate||row.due||row.start||'日期未登记')))))),
-          tab === 'parties' && h('div', null, parties.length ? parties.map((p) => h('p', { key: p.id }, `${p.name} · ${p.role}`)) : h('p', { style: { color: color.muted } }, '暂无单独登记的当事人；委托人已保存在案件主档。')),
+          tab === 'parties' && h('div', null, parties.length ? parties.map((p) => h('div', { key: p.id, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+              h('span', { style: { flex: '1 1 220px' } }, `${p.name} · ${PARTY_ROLES.find(([key]) => key === p.role)?.[1] || p.role}`, p.clientId ? h('span', { style: { color: color.muted } }, ' · 客户ID ' + p.clientId) : null),
+              button('编辑', () => { setEditingParty({ id: p.id, name: p.name, role: p.role, clientId: p.clientId || '' }); setError(''); setNotice('') }, busy, { 'data-edit-party': p.id })),
+            editingParty?.id === p.id && h('form', { 'aria-label': '编辑当事人', style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { try { await caseRequest('/parties/update', { caseId: selected.case.id, partyId: p.id, name: editingParty.name, role: editingParty.role, clientId: editingParty.clientId, expectedRevision: selected.case.revision }); setEditingParty(null); await open(selected.case.id); setNotice('当事人已保存；partyId 不变') } catch (updateError) { if (updateError.payload?.code === 'revision_conflict') { setError('案件已被另一窗口修改'); await open(selected.case.id) } else throw updateError } }) } },
+              h('input', { 'aria-label': '当事人姓名', required: true, value: editingParty.name, style: control, onChange: (e) => setEditingParty({ ...editingParty, name: e.target.value }) }),
+              h('select', { 'aria-label': '当事人角色', value: editingParty.role, style: control, onChange: (e) => setEditingParty({ ...editingParty, role: e.target.value }) }, PARTY_ROLES.map(([value, label]) => h('option', { key: value, value }, label))),
+              h('input', { 'aria-label': '关联客户ID（可空）', placeholder: '关联客户ID（可空）', value: editingParty.clientId, style: control, onChange: (e) => setEditingParty({ ...editingParty, clientId: e.target.value }) }),
+              h('button', { type: 'submit', style: control, disabled: busy }, '保存当事人'),
+              button('取消编辑当事人', () => setEditingParty(null), busy)))) : h('p', { style: { color: color.muted } }, '暂无单独登记的当事人；委托人已保存在案件主档。')),
           tab === 'schedule' && h('div', null, h('p', { style: { color: color.muted } }, '按六类记录本案办案待办（动议/证据/期限跟踪/等待外部/会访/其他办案事项）；来源提取的候选先待确认，拟办不进真实期限/庭期统计。'), button('打开本案办案日程', () => navigateCaseLink('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' }), busy)),
           tab === 'evidence' && h('div', null, h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/evidence', { caseId: selected.case.id, fromPath: source, name: source.split(/[\\/]/).at(-1) }); setSource(''); await open(selected.case.id) }) }, style: { display: 'flex', gap: 8 } }, h('input', { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: '本机原件的完整路径', 'aria-label': '证据原件路径', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '登记原件')), evidence.map((item) => h('p', { key: item.id,'data-case-evidence-id':item.id,ref:targetNodeId===item.id?targetEvidenceRef:null,style:targetNodeId===item.id?{background:'var(--ds-accent-soft)',padding:8}:undefined }, `${item.name || item.fileName} · ${item.size} 字节${item.sha256 ? ' · 完整性已记录' : ''}`)), h(CaseMaterialJobs, { caseId: selected.case.id }), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
-          tab === 'notes' && h('div', null, selected.notes.map((n) => h('p', { key: n.id, style: { whiteSpace: 'pre-wrap' } }, n.body)), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))))
+          tab === 'notes' && h('div', null, selected.notes.map((n) => { const extra = noteExtras[n.id]; return h('div', { key: n.id, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
+            h('p', { style: { whiteSpace: 'pre-wrap' } }, n.body),
+            button('版本与材料', () => { setNotePanel(notePanel === n.id ? null : n.id); setNoteBody(n.body); setNoteMaterial(''); setError(''); setNotice('') }, busy, { 'data-note-versions': n.id, 'aria-label': '版本与材料 ' + (n.body || '').split('\n')[0].slice(0, 20) }),
+            notePanel === n.id && h('div', { 'data-note-panel': n.id, style: { marginTop: 8 } },
+              h('textarea', { 'aria-label': '编辑笔记正文', value: noteBody, onChange: (e) => setNoteBody(e.target.value), style: { ...control, width: '100%', minHeight: 70 } }),
+              h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' } },
+                button('保存新版本', () => run(async () => { await caseRequest('/notes/save-version', { caseId: selected.case.id, noteId: n.id, body: noteBody, expectedRevision: extra?.revision }); setNotice('笔记新版本已保存；旧正文已入版本历史'); await open(selected.case.id) }), busy || !noteBody.trim(), { 'data-save-note-version': n.id }),
+                h('input', { 'aria-label': '挂接材料ID', placeholder: '粘贴本案材料ID后挂接', value: noteMaterial, style: { ...control, flex: '1 1 200px' }, onChange: (e) => setNoteMaterial(e.target.value) }),
+                button('挂接', () => run(async () => { await caseRequest('/notes/materials', { caseId: selected.case.id, noteId: n.id, materialId: noteMaterial.trim() }); setNoteMaterial(''); await open(selected.case.id); setNotice('材料已挂接到本条笔记') }), busy || !noteMaterial.trim(), { 'data-bind-note-material': n.id })),
+              h('p', { style: { color: color.muted } }, '已挂材料：' + ((extra?.materials || []).join('、') || '无（解绑只解除关联，不删除证据面材料）')),
+              (extra?.versions || []).length ? h('ol', { 'aria-label': '笔记历史版本' }, extra.versions.map((v) => h('li', { key: v.seq, style: { margin: '6px 0' } }, h('span', { style: { color: color.muted } }, new Date(v.editedAt).toLocaleString() + ' 的旧正文：'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '4px 0 0' } }, v.body)))) : h('p', { style: { color: color.muted } }, '暂无历史版本。'))) }), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }

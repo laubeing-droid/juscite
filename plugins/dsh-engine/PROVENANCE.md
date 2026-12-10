@@ -2224,3 +2224,35 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
     upstream macros 资产（scripts/macros/）不在插件 npm files 内（npm files
     不能出插件目录），随 packaging/assets-src 技能资产正本树经
     `gen-assets-manifest.mjs` 全树映射进分发面 resources/skills/…/scripts/macros/。
+
+## P13-W17（案件主档薄补：组合建档、当事人编辑、日志版本材料、回收站、字段级审计，2026-12-10；来源=law-review-local 单来源语义移植 + 自家代码 modify_existing）
+
+- 来源仓：law-review-local（领取交底识别许可 MIT；成员原账登记来源=vendor-registry
+  app/core/audit_trail.py:19-60，A0213 成员卡「选择的实现路线不替代该登记」）。
+- 取材方式：本包唯一外部来源=law-review-local；按业主取材方式「来源只有一家的，
+  原件照搬后由主审逐文件 review 优化」。本次落点为**语义移植**（JS 转写，非逐字节
+  复制）：原 audit_trail.py 的审计摘要/前后值 diff 语义（自由文本超限截断加省略号、
+  数值/布尔/原值不截、逐字段 before/after）按施工单第二节 A0213 差异规格以 Node
+  标准库（node:util isDeepStrictEqual）在自家 registry.js 内转写为导出纯函数，
+  产品形态是自家 JS 模块而非 Python 件——故无逐字节复制件、无随复制目录的
+  LICENSE/NOTICE 载体义务；law-review-local 本身识别为 MIT，不构成宽许限制。
+  原件本仓库与竞品目录内未能定位到实体文件（本机未检出 vendor-registry/law-review-local
+  目录），本登记的来源定位与行号以施工单第二节来源许可表与成员原账为准。
+- 落点与改动：
+  - `plugins/dsh-engine/cases/registry.js`（自家代码 modify_existing）：
+    新增导出纯函数 `auditSummary`/`caseFieldDiff`（A0213 语义移植落点，200 码点
+    按码点截断加「…」、数字/布尔/null 原值、undefined→null、对象 JSON 序列化后
+    同规则；逐键 isDeepStrictEqual 比较收 {field:{before,after}}）；update/setField
+    接入字段级审计事件 case.field-update（一动作一事件、零变化不记事件不升版本）；
+    K0461 回收站（cases.deleted_at/deleted_from_status 两列、softDelete/restore/purge、
+    list/search 滤软删、/cases/delete 改软删、trash/restore/purge 路由）；K0171
+    createBundle+/cases/bundle；K0172 updateParty+/parties/update；K0173（主审改口
+    2026-12-10：并入 P07-W01 notes 主档，不改 cases/notes.js）case_note_versions/
+    case_note_materials 两新表 + /notes/save-version、/notes/item、/notes/materials
+    三路由。cases/client/cases-client-source.js 与构建产物 cases-client.js 相应
+    五处增量（回收站视图/当事人行内编辑/笔记版本材料面板/首条办案笔记组合建档/
+    案件页利冲读面）。
+  - probes/absorb-P13.suite.mjs：末尾追加 P13-W17 验收段（本包断言，不改他包段）。
+- 许可义务核对：未把上述文件标成 MIT 以外新许可；产品自家代码部分维持仓内既有
+  许可口径；PROVENANCE 两处登记义务以本节履行（随包资产无新增外部原件实体文件，
+  故无资产目录 SOURCE.md 新增载体）。

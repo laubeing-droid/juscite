@@ -674,3 +674,233 @@ section('P13-W16', '引导与外观：开始使用卡三态、真实就绪检测
     assert.ok(source.includes("localStorage.getItem(guideDismissKey)==='dismissed'") && source.includes("localStorage.setItem(guideDismissKey,'dismissed')"), '跳过引导持久化：重启不强制弹出、可再展开（存储读写俱在）');
   } finally { await rig.close(); }
 });
+section('P13-W17', '案件主档薄补：组合建档、当事人编辑、日志版本材料、回收站、字段级审计', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { writeFileSync, mkdirSync, existsSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  // 合成输入：隔离 dataDir 空案件列表起步；三份合成 TXT 材料（一份属异案 B）；并发双窗走 Promise.all。
+  const rig = await absorbRig({ plugins: ['cases', 'data-provider', 'butler'], domain: 'cases' });
+  const db = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB); // 仅作夹具（leads 关联）与计数核对，不改产品行为
+  try {
+    const matDir = join(rig.root, 'synthetic-materials');
+    mkdirSync(matDir, { recursive: true });
+    const fileOf = (name, text) => { const p = join(matDir, name); writeFileSync(p, text); return p };
+    const matA1 = fileOf('本案材料甲.txt', '合成证据材料甲：合同正文。\n');
+    const matA2 = fileOf('本案材料乙.txt', '合成证据材料乙：付款凭证。\n');
+    const matB1 = fileOf('异案材料丙.txt', '合成异案材料丙：另一案笔录。\n');
+    const evidenceList = async (caseId) => { const value = await rig.request('/evidence?caseId=' + encodeURIComponent(caseId)); assert.equal(value.status, 200, '证据列表可读: ' + JSON.stringify(value.body).slice(0, 120)); return value.body.items || value.body.evidence || [] };
+    const fieldEvents = async () => (await rig.request('/audit-events?kind=case.field-update&limit=200')).body.events;
+    const noteCount = () => db.prepare('SELECT COUNT(*) AS n FROM notes').get().n;
+
+    // ---- 异案 B（draft 免闸）+ 异案材料丙登记（甲乙属 A 待建后补登记）----
+    const caseB = (await rig.api('/workbench/save', { title: '合成异案材料所属案件', party: '合成异案委托人', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 })).case;
+    const evB1 = await rig.api('/evidence', { caseId: caseB.id, fromPath: matB1, name: '异案材料丙.txt' });
+    assert.ok(evB1.id.startsWith('ev_'), '异案材料丙登记进证据面（B 案）');
+
+    // ---- 预期① 组合建档：一次提交后 /cases/detail 同时含案件、两方当事人与首条笔记 ----
+    const detail = await rig.api('/cases/bundle', { title: '📱合成组合建档案件', party: '合成委托方甲某', opponent: '合成对方乙某', firstNote: '首条办案笔记：合同纠纷初步要点，待补证据清单。' });
+    const caseA = detail.case;
+    assert.ok(caseA.id && detail.parties.length === 2 && detail.notes.length === 1
+      && detail.parties.some((p) => p.role === 'CLIENT' && p.name === '合成委托方甲某')
+      && detail.parties.some((p) => p.role === 'OPPOSING_PARTY' && p.name === '合成对方乙某')
+      && detail.notes[0].body.includes('首条办案笔记'),
+      `bundle 一次提交落齐案件+两方+首条笔记（parties=${detail.parties.length} notes=${detail.notes.length}）`);
+    const aggA = await rig.api('/cases/detail?id=' + encodeURIComponent(caseA.id));
+    assert.ok(aggA.case.id === caseA.id && aggA.parties.length === 2 && aggA.notes.length === 1, '/cases/detail 聚合同样含案件、两方当事人与首条笔记');
+    const evA1 = await rig.api('/evidence', { caseId: caseA.id, fromPath: matA1, name: '本案材料甲.txt' });
+    const evA2 = await rig.api('/evidence', { caseId: caseA.id, fromPath: matA2, name: '本案材料乙.txt' });
+    const notesBefore = noteCount();
+
+    // ---- 必补·失败：bundle 子项校验失败零残留（role 越域）----
+    const badBundle = await rig.request('/cases/bundle', { title: '合成零残留案件', parties: [{ name: '甲', role: 'CLIENT' }, { name: '越域方', role: 'NOT_A_ROLE' }], firstNote: '不应存在' });
+    assert.ok(badBundle.status === 400 && badBundle.body.code === 'validation_error' && /role/.test(badBundle.body.message), `第二当事人 role 越域 400 具名拒绝（${badBundle.status} ${JSON.stringify(badBundle.body).slice(0, 120)}）`);
+    const listAfter = await rig.api('/cases');
+    assert.ok(!listAfter.cases.some((c) => c.title === '合成零残留案件') && noteCount() === notesBefore && listAfter.count === 2, `校验失败零写入：/cases 无新案且 notes 无残留（cases=${listAfter.count} notes=${noteCount()}）`);
+
+    // ---- 必补·取消/中止：/cases/bundle 请求中途 abort 后无半写入案件 ----
+    const aborter = new AbortController();
+    aborter.abort();
+    await assert.rejects(
+      () => fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/cases/bundle', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '合成中止案件', party: 'x', firstNote: 'y' }), signal: aborter.signal }),
+      (error) => error && /abort/i.test(String(error.name || error.message)),
+      '取消的 bundle 请求按 AbortError 拒绝',
+    );
+    const listAfterAbort = await rig.api('/cases');
+    assert.ok(!listAfterAbort.cases.some((c) => c.title === '合成中止案件'), `abort 后无半写入案件（cases=${listAfterAbort.count}）`);
+
+    // ---- 预期⑤ 笔记两次编辑两条历史版本；异案材料挂接 400 且 materials 不变；解绑不删证据面 ----
+    const note0 = await rig.api('/notes/item?id=' + encodeURIComponent(detail.notes[0].id));
+    assert.ok(note0.versions.length === 0 && typeof note0.revision === 'number' && note0.body.includes('首条办案笔记'), `/notes/item 首读：无历史版本且带主档 revision=${note0.revision}`);
+    const edit1 = await rig.api('/notes/save-version', { caseId: caseA.id, noteId: note0.id, body: '第二版办案笔记：补充证据清单。', expectedRevision: note0.revision });
+    assert.ok(edit1.versions.length === 1 && edit1.versions[0].body.includes('首条办案笔记') && Number.isInteger(edit1.versions[0].editedAt) && edit1.body.includes('第二版'), `第一次编辑后 /notes/item 返回一条带 editedAt 的首版历史（versions=${edit1.versions.length}）`);
+    const edit2 = await rig.api('/notes/save-version', { caseId: caseA.id, noteId: note0.id, body: '第三版办案笔记。', expectedRevision: edit1.revision });
+    assert.ok(edit2.versions.length === 2 && edit2.versions[0].body.includes('首条办案笔记') && edit2.versions[1].body.includes('第二版') && edit2.versions.every((v) => Number.isInteger(v.editedAt)), `两次编辑后 /notes/item 返回两条带 editedAt 的历史版本与首版正文（versions=${edit2.versions.length}）`);
+    const staleNote = await rig.request('/notes/save-version', { caseId: caseA.id, noteId: note0.id, body: '不该写入的第四版', expectedRevision: note0.revision });
+    assert.ok(staleNote.status === 409 && staleNote.body.code === 'revision_conflict', `笔记过期 revision 经主档 CAS 409 原样透传（${staleNote.status} ${staleNote.body.code}）`);
+    const noteAfterStale = await rig.api('/notes/item?id=' + encodeURIComponent(note0.id));
+    assert.ok(noteAfterStale.versions.length === 2 && noteAfterStale.body.includes('第三版'), `409 且不写：版本账仍 2 条、正文未变（versions=${noteAfterStale.versions.length}）`);
+    const bound = await rig.api('/notes/materials', { caseId: caseA.id, noteId: note0.id, materialId: evA1.id });
+    assert.deepEqual(bound.materials, [evA1.id], '本案材料挂接成功（账落 case_note_materials）');
+    const boundAgain = await rig.api('/notes/materials', { caseId: caseA.id, noteId: note0.id, materialId: evA1.id });
+    assert.deepEqual(boundAgain.materials, [evA1.id], '重复挂接去重幂等');
+    const alien = await rig.request('/notes/materials', { caseId: caseA.id, noteId: note0.id, materialId: evB1.id });
+    assert.ok(alien.status === 400 && alien.body.code === 'validation_error' && alien.body.message === '材料不存在或不属于本案', `异案材料挂接 400「材料不存在或不属于本案」（${alien.status} ${JSON.stringify(alien.body).slice(0, 120)}）`);
+    const noteAfterAlien = await rig.api('/notes/item?id=' + encodeURIComponent(note0.id));
+    assert.deepEqual(noteAfterAlien.materials, [evA1.id], '异案挂接被拒后 materials 不变');
+    const evListA = await evidenceList(caseA.id);
+    assert.ok(evListA.some((row) => row.id === evA1.id) && evListA.some((row) => row.id === evA2.id), '挂接/解绑只动关联账，证据面该材料仍在（A 案甲乙俱在）');
+
+    // ---- 预期② 字段审计：一字段一条且 changed 只含该字段带 before/after 与新 revision；三字段一条三键；相等更新不记不升 ----
+    const emojiTitle = '📱' + '合成案件'.repeat(15);
+    const upd1 = await rig.api('/cases/update', { id: caseA.id, title: emojiTitle, expectedRevision: caseA.revision });
+    const events1 = await fieldEvents();
+    const ev1 = events1.find((e) => e.subject === caseA.id);
+    assert.ok(events1.length === 1 && ev1 && Object.keys(ev1.payload.changed).length === 1 && ev1.payload.changed.title
+      && ev1.payload.changed.title.before === '📱合成组合建档案件' && ev1.payload.changed.title.after === emojiTitle && ev1.payload.revision === upd1.revision,
+      `一字段动作恰好一条 case.field-update 且 changed 只含 title 带 before/after 与新 revision（events=${events1.length} revision=${ev1.payload.revision}）`);
+    assert.ok([...emojiTitle].length === 61 && ev1.payload.changed.title.after === emojiTitle, '含 emoji 与 60 字中文的标题在审计事件里完整保留（61 码点不截断）');
+    const upd3 = await rig.api('/cases/update', { id: caseA.id, caseNo: '(2026)合成民初1号', party: '新委托人', owner: '新承办人', expectedRevision: upd1.revision });
+    const events3 = await fieldEvents();
+    assert.ok(events3.length === 2 && Object.keys(events3[0].payload.changed).sort().join(',') === 'caseNo,owner,party' && events3[0].payload.revision === upd3.revision, `三字段同时改动一条事件含三个键（${Object.keys(events3[0].payload.changed).sort().join(',')}）`);
+    const updLong = await rig.api('/cases/update', { id: caseA.id, title: '📱'.repeat(250), expectedRevision: upd3.revision });
+    assert.equal(updLong.title, '📱'.repeat(250), '存储正文仍是完整 250 码点标题（审计摘要只截事件不动数据）');
+    const eventsLong = await fieldEvents();
+    const summary = eventsLong[0].payload.changed.title.after;
+    assert.ok([...summary].length === 201 && summary.endsWith('…') && !/[\uD800-\uDBFF]$/.test(summary.slice(0, -1)), `>200 码点标题事件里为前 200 码点加「…」（${[...summary].length} 且不劈代理对）`);
+    const cur = await rig.api('/cases/get?id=' + encodeURIComponent(caseA.id));
+    const equalUpd = await rig.api('/cases/update', { id: caseA.id, title: cur.title, caseNo: cur.caseNo, party: cur.party, owner: cur.owner, stage: cur.stage, expectedRevision: cur.revision });
+    const eventsEqual = await fieldEvents();
+    assert.ok(equalUpd.revision === cur.revision && eventsEqual.length === 3, `相等更新不产生事件、revision 不升（revision ${cur.revision}→${equalUpd.revision} events=${eventsEqual.length}）`);
+    // 纯函数直测：宿主装载走 staging shim（裸名 import 直连不可解析），故从产品源码
+    // 逐字提取 auditSummary/caseFieldDiff 实源（含其 node:util 依赖）临时模块导入执行。
+    const registrySrc = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/registry.js'), 'utf8');
+    const sliceFn = (name) => {
+      const at = registrySrc.indexOf('export function ' + name);
+      assert.ok(at >= 0, '产品源码含导出纯函数 ' + name);
+      let depth = 0, end = -1;
+      for (let i = registrySrc.indexOf('{', at); i < registrySrc.length; i++) {
+        if (registrySrc[i] === '{') depth++;
+        else if (registrySrc[i] === '}') { depth--; if (depth === 0) { end = i + 1; break } }
+      }
+      assert.ok(end > at, '函数体完整提取 ' + name);
+      return registrySrc.slice(at, end).replace('export function', 'function');
+    };
+    const { pathToFileURL } = await import('node:url');
+    const pureModPath = join(rig.root, 'audit-pure.mjs');
+    const pureNewline = String.fromCharCode(10);
+    writeFileSync(pureModPath, "import { isDeepStrictEqual } from 'node:util';" + pureNewline + sliceFn('auditSummary') + pureNewline + sliceFn('caseFieldDiff') + pureNewline + 'export { auditSummary, caseFieldDiff };' + pureNewline);
+    const { auditSummary, caseFieldDiff } = await import(pathToFileURL(pureModPath).href);
+    assert.ok(auditSummary(42) === 42 && typeof auditSummary(42) === 'number' && auditSummary(true) === true && auditSummary(null) === null && auditSummary(undefined) === null, '数字/布尔/null 原值不截（数字字段以数字类型出现），undefined 记 null');
+    assert.ok([...auditSummary('📱'.repeat(250))].length === 201 && auditSummary('短文') === '短文' && auditSummary({ b: 2, a: 1 }) === '{"b":2,"a":1}', 'auditSummary 字符串按码点截断、对象 JSON 序列化后同规则');
+    assert.deepEqual(caseFieldDiff({ a: 1 }, { a: 1 }, ['a']), {}, 'caseFieldDiff 全等返回 {}');
+    assert.deepEqual(caseFieldDiff({ a: 1 }, { a: 2 }, ['a']), { a: { before: 1, after: 2 } }, 'caseFieldDiff 有变一条且字段准确（数字原值）');
+
+    // ---- 预期④ 当事人编辑：改角色 partyId 不变；过期版本 409 且不写 ----
+    const opposing = detail.parties.find((p) => p.role === 'OPPOSING_PARTY');
+    const partyUpdated = await rig.api('/parties/update', { caseId: caseA.id, partyId: opposing.id, role: 'THIRD_PARTY', clientId: 'client_合成自由录入X' });
+    assert.ok(partyUpdated.party.id === opposing.id && partyUpdated.party.role === 'THIRD_PARTY' && partyUpdated.party.clientId === 'client_合成自由录入X', `当事人改角色后 partyId 不变且 clientId 自由录入落账（${partyUpdated.party.id === opposing.id}）`);
+    const staleParty = await rig.request('/parties/update', { caseId: caseA.id, partyId: opposing.id, role: 'WITNESS', expectedRevision: 1 });
+    assert.ok(staleParty.status === 409 && staleParty.body.code === 'revision_conflict', `过期 expectedRevision 改当事人 409（${staleParty.status} ${staleParty.body.code}）`);
+    const partyAfterStale = (await rig.api('/parties/list?caseId=' + encodeURIComponent(caseA.id))).parties.find((p) => p.id === opposing.id);
+    assert.equal(partyAfterStale.role, 'THIRD_PARTY', '过期版本被拒后当事人角色未写');
+
+
+    // ---- 预期⑧ 利冲区块（K0339/K0346）：未登记文案、NEED_INFO 保 open、双窗 409、无命中不冒 cleared、简写处置 400、U0006 不同证件不强判同人 ----
+    const caseC = (await rig.api('/cases/bundle', { title: '合成利冲未登记案件' })).case;
+    const aggC = await rig.api('/cases/detail?id=' + encodeURIComponent(caseC.id));
+    assert.deepEqual(aggC.conflicts, [], '无检索登记的案件 conflicts 为空（客户端据此前端显示「未登记」文案）');
+    const roster = await rig.api('/clients', { name: '合成档案甲某', profile: { entityType: 'person', category: 'litigation', idType: '身份证', idNumber: '110101199001011234' } });
+    assert.ok(roster.id, '名册主体甲某带证件登记（U0006 素材）');
+    const detailedA = (await rig.api('/conflicts', { queryName: '合成对方乙某', queryRole: 'OPPOSING_PARTY', detailed: true, idNumber: '', idType: '', clientId: '' })).check;
+    assert.ok(detailedA.status === 'open' && detailedA.hitCaseId === caseA.id && (detailedA.hitDetail?.hits || []).length > 0, `detailed 检索命中本案当事人且落 open 待核对（hitCaseId=${detailedA.hitCaseId}）`);
+    const needInfo = await rig.api('/conflicts/resolve', { id: detailedA.id, conclusion: 'NEED_INFO', note: '证件待补，先挂起核对', reviewer: '合成律师', expectedRevision: detailedA.hitDetail?.revision || 1 });
+    assert.equal(needInfo.status, 'open', 'NEED_INFO 处置后状态保持 open');
+    const needRevision = needInfo.hitDetail?.revision || 2;
+    const [win, lose] = await Promise.all([
+      rig.request('/conflicts/resolve', { id: detailedA.id, conclusion: 'DIFFERENT', note: '依据不同证件判定不同主体', reviewer: '合成律师', expectedRevision: needRevision }),
+      rig.request('/conflicts/resolve', { id: detailedA.id, conclusion: 'DIFFERENT', note: '另一窗同旧版本处置', reviewer: '合成律师B', expectedRevision: needRevision }),
+    ]);
+    assert.deepEqual([win.status, lose.status].sort(), [200, 409], `双窗同旧版本处置仅一窗成功另一窗 409（${win.status}/${lose.status}）`);
+    const noHit = (await rig.api('/conflicts', { queryName: '查无此人辛' })).check;
+    assert.ok(noHit.status === 'open' && noHit.hitParty === null && noHit.hitSource === null, '无命中的检索记录保持 open 且不显示已通过（不冒 cleared）');
+    const shortResolve = await rig.request('/conflicts/resolve', { id: detailedA.id, outcome: 'dismissed' });
+    assert.ok(shortResolve.status === 400 && shortResolve.body.code === 'validation_error', `detailed 记录不接受无 decision 简写处置（${shortResolve.status} ${shortResolve.body.code}）`);
+    const u0006 = (await rig.api('/conflicts', { queryName: '合成档案甲某', queryRole: 'OPPOSING_PARTY', detailed: true, idNumber: '220101199001011235', idType: '身份证', clientId: '' })).check;
+    const uHit = (u0006.hitDetail?.hits || []).find((hit) => hit.name === '合成档案甲某');
+    assert.ok(uHit && uHit.identity && uHit.identity.status === 'different' && uHit.identity.basis === 'different_identifier_text', `upstream 判定核同名不同证件不强判同人（identity=${JSON.stringify(uHit?.identity)}）`);
+    const built = readFileSync(join(rig.repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    const blockAt = built.indexOf('data-case-conflicts');
+    const blockEnd = built.indexOf('data-open-conflict-search');
+    assert.ok(blockAt >= 0 && blockEnd > blockAt, '构建产物含利冲区块与发起检索入口');
+    const block = built.slice(blockAt, blockEnd);
+    // esbuild 构建产物把非 ASCII 转成 \uXXXX 转义；中文标记按两种形态匹配（P07-W52 同法）。
+    const asciiEscaped = (text) => text.replace(/[^\x00-\x7F]/g, (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase());
+    const bundleHasText = (bundle, needle) => bundle.includes(needle) || bundle.includes(asciiEscaped(needle));
+    assert.ok(bundleHasText(block, '本案尚无利冲检索登记（未登记）') && bundleHasText(block, '待核对') && bundleHasText(block, '已记录处置')
+      && !bundleHasText(block, '已通过') && !/cleared/i.test(block), '利冲区块三态文案可辨且不出现已通过/cleared 字样');
+
+    // ---- 回归（K0476/K0410/K0375/K0166）：收案闸、待办完成可回看、A 案不返回 B 案文档、回滚无成功审计 ----
+    await rig.api('/parties/add', { caseId: caseC.id, name: '闸门对方主体', role: 'OPPOSING_PARTY' });
+    const gated = await rig.request('/workbench/save', { title: '闸门回归案件', party: '闸门委托', opponent: '闸门对方主体', case_type: 'civil_first', our_role: '代理人', case_status: 'active', amount_cents: 0, opened_on: '2026-12-10' });
+    assert.ok(gated.status === 409 && gated.body.code === 'conflict' && gated.body.check && gated.body.check.status === 'open', `K0476 收案冲突闸先查后拦且待查状态明确（${gated.status} ${gated.body.code} check=${Boolean(gated.body.check)}）`);
+    // 闸门检查随失败的建案事务回滚，不落持久检索行——「待查状态明确」体现在 409 体携带的 check（open 待核对）。
+    assert.ok(gated.body.check.queryName === '闸门对方主体' && gated.body.check.status === 'open' && gated.body.check.hitCaseId === caseC.id, `K0476 闸门 check 记录被核查主体且状态 open 待查（qname=${gated.body.check.queryName} status=${gated.body.check.status}）`);
+    const task = await rig.api('/tasks', { title: '合成案件待办：调取证据', caseId: caseA.id }, 'butler');
+    await rig.api('/tasks/complete', { id: task.id }, 'butler');
+    const links = await rig.api('/workbench/links?caseId=' + encodeURIComponent(caseA.id));
+    assert.ok(links.available.tasks === true && links.tasks.some((row) => row.id === task.id && row.status === 'done'), `K0410 案件待办经 /links 读 butler 且完成待办可回看（tasks=${links.tasks.length}）`);
+    const evAggA = (await rig.api('/cases/detail?id=' + encodeURIComponent(caseA.id))).evidence || [];
+    assert.ok(evAggA.some((row) => row.id === evA1.id) && !evAggA.some((row) => row.id === evB1.id), 'K0375 A 案详情聚合不返回 B 案文档');
+    const bundleAudits = (await rig.request('/audit-events?kind=case.bundle.create&limit=200')).body.events;
+    assert.equal(bundleAudits.length, 2, `K0166 业务条件写失败不出现成功审计：case.bundle.create 仅两条成功建档（${bundleAudits.length}）`);
+
+    // ---- 预期⑥ 回收站：软删→列表滤掉→trash 归档→重启仍在→双窗恢复→purge 引用保护→彻底删除清文件区 ----
+    const trashDelete = await rig.api('/cases/delete', { id: caseA.id });
+    assert.ok(trashDelete.trashed === true && /^\d{4}-\d{2}-\d{2}$/.test(trashDelete.deletedAt), `软删返回 {trashed,id,deletedAt}（deletedAt=${trashDelete.deletedAt}）`);
+    const listAfterTrash = await rig.api('/cases');
+    assert.ok(!listAfterTrash.cases.some((c) => c.id === caseA.id), '软删后 /cases 列表不再出现该案');
+    const trashRows = (await rig.api('/cases/trash')).cases;
+    const trashRow = trashRows.find((row) => row.id === caseA.id);
+    assert.ok(trashRow && trashRow.case_status === 'archived' && trashRow.deleted_from_status === 'draft' && trashRow.revision > cur.revision, `回收站出现且 case_status=archived（deleted_from_status=${trashRow?.deleted_from_status}）`);
+    const noteInTrash = await rig.api('/notes/item?id=' + encodeURIComponent(note0.id));
+    const evInTrash = await evidenceList(caseA.id);
+    assert.ok(noteInTrash.body.includes('第三版') && evInTrash.length >= 2, '软删后子表（笔记版本/材料账）与证据未删');
+    await rig.reopen();
+    const trashAfterRestart = (await rig.api('/cases/trash')).cases;
+    assert.ok(trashAfterRestart.some((row) => row.id === caseA.id && row.deleted_at), '必补·重启恢复：软删状态在进程重启后仍在（deleted_at 落库）');
+    const trashRevision = trashAfterRestart.find((row) => row.id === caseA.id).revision;
+    const [restoreWin, restoreLose] = await Promise.all([
+      rig.request('/cases/restore', { id: caseA.id, expectedRevision: trashRevision }),
+      rig.request('/cases/restore', { id: caseA.id, expectedRevision: trashRevision }),
+    ]);
+    assert.deepEqual([restoreWin.status, restoreLose.status].sort(), [200, 409], `必补·并发互斥：restore 双窗仅一窗成功另一窗 revision_conflict 409（${restoreWin.status}/${restoreLose.status}）`);
+    const restored = restoreWin.status === 200 ? restoreWin.body : (await rig.api('/cases/get?id=' + encodeURIComponent(caseA.id)));
+    assert.equal(restored.case_status, 'draft', '恢复后案件回到原 case_status（draft）');
+    const purgeRestored = await rig.request('/cases/purge', { id: caseA.id });
+    assert.ok(purgeRestored.status === 409 && purgeRestored.body.code === 'conflict' && /回收站/.test(purgeRestored.body.message), `对已恢复（不在回收站）的案件 purge 被拒 conflict（${purgeRestored.status} ${JSON.stringify(purgeRestored.body.message).slice(0, 60)}）`);
+    await rig.api('/cases/delete', { id: caseA.id });
+    const leadsRow = await rig.api('/leads/save', { title: '合成案源线索', contact_name: '合成联系人', phone: '', source: '', owner: '', party: '', caseNo: '', case_type: 'civil_first', cause: '', court: '', our_role: '', opponent: '', note: '', amount_cents: 0, registered_on: '2026-12-10', status: 'lead' });
+    db.prepare('UPDATE leads SET case_id=? WHERE id=?').run(caseA.id, leadsRow.lead.id);
+    const purgeBlocked = await rig.request('/cases/purge', { id: caseA.id });
+    assert.ok(purgeBlocked.status === 409 && purgeBlocked.body.code === 'conflict' && purgeBlocked.body.table === 'leads', `建 leads 关联后 purge 先被拒 conflict 且带 table=leads（${purgeBlocked.status} ${JSON.stringify(purgeBlocked.body).slice(0, 120)}）`);
+    db.prepare("UPDATE leads SET case_id='' WHERE id=?").run(leadsRow.lead.id);
+    const caseDirBefore = join(process.env.JUSCITE_CASES_REGISTRY_ROOT, caseA.id);
+    assert.ok(existsSync(caseDirBefore), 'purge 前案件文件区目录在');
+    const purged = await rig.api('/cases/purge', { id: caseA.id });
+    assert.ok(purged.purged === true && purged.id === caseA.id, '清掉 leads 引用后 purge 成功');
+    assert.ok(!existsSync(caseDirBefore), 'purge 成功且案件文件区目录被删除');
+    const goneCase = await rig.request('/cases/get?id=' + encodeURIComponent(caseA.id));
+    assert.ok(goneCase.status === 404, 'purge 后 /cases/get 404');
+    const evAfterPurge = await evidenceList(caseA.id);
+    assert.ok(evAfterPurge.some((row) => row.id === evA1.id), '物理删除只删案件域，证据面材料仍在（解绑不删证据）');
+    const trashAfterPurge = (await rig.api('/cases/trash')).cases;
+    assert.ok(!trashAfterPurge.some((row) => row.id === caseA.id), 'purge 后回收站不再列出该案');
+    const restoreAudits = (await rig.request('/audit-events?kind=case.restore&limit=200')).body.events;
+    assert.equal(restoreAudits.length, 1, 'K0166 回归：被 409 拒掉的恢复不写 case.restore 审计（仅成功一窗一条）');
+  } finally {
+    db.close();
+    await rig.close();
+  }
+});

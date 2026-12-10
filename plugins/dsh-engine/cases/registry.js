@@ -48,10 +48,21 @@
  * contactDuplicateError，并在 /clients POST 与 /clients/update 分支 clients.create/update
  * 调用前插入邮箱重复 409 闸（contact_duplicate_hint，不去点不自动合并）；/clients/delete、
  * /clients/cases 与其余路由不改。
+ * P13-W17 改了什么：K0461 回收站——构造函数补 cases.deleted_at/deleted_from_status 两列，
+ * 新增 softDelete/restore/purge 三方法，list/search 默认滤软删（includeDeleted 显式放开），
+ * /cases/delete 改软删（返回 {trashed,id,deletedAt}，原六表外引用检查移入 purge），新增
+ * /cases/trash、/cases/restore、/cases/purge 路由；K0171 组合建档 createBundle + /cases/bundle
+ * 路由；K0172 updateParty + /parties/update 路由；K0173（主审改口 2026-12-10：并入 P07-W01
+ * notes 主档，不动 notes.js）——构造函数新建 case_note_versions/case_note_materials 两表，
+ * 新增 /notes/save-version、/notes/item、/notes/materials 三路由；A0213 字段级审计——新增
+ * 导出纯函数 auditSummary/caseFieldDiff（语义移植 law-review-local app/core/audit_trail.py:19-60，
+ * MIT，登记见 plugins/dsh-engine/PROVENANCE.md），update/setField 零变化不记事件不升版本、
+ * 有变化一动作一事件（case.field-update）。
  *
  * @module juscite-registry
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import {
   copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync,
 } from 'node:fs'
@@ -62,6 +73,7 @@ export { NamedApiError } from './index.js'
 import { NamedApiError } from './index.js'
 import { CASE_COLUMNS, requireCalendarDate } from './workbench.js'
 import { legacyTextToJson } from './upstream/doc-worker/shared/noteProjection.shared.js'
+import { NoteApiError } from './upstream/doc-worker/main/services/noteApiError.shared.js'
 
 /** P07-W01：旧纯文本正文 → 富文本 doc JSON（迁移/旧入口写路径共用同一转换）。 */
 function noteSpaceLegacyTextToJson(text) {
@@ -509,6 +521,35 @@ function clampLimit(raw, dflt) {
   return Math.min(Math.floor(n), 500)
 }
 
+// ===========================================================================
+// P13-W17 A0213 字段级审计（语义移植 law-review-local app/core/audit_trail.py:19-60，
+// MIT；纯函数零副作用，导出供探针对表。登记见 plugins/dsh-engine/PROVENANCE.md）
+// ===========================================================================
+
+/** 审计摘要：字符串按码点截断（>200 码点取前 200 加「…」，emoji 不劈半）；
+ * number/boolean/null 原值返回（数字不截成字符串）；undefined → null；
+ * 其他（对象/数组）JSON.stringify 后同规则截断。 */
+export function auditSummary(value) {
+  const clip = (text) => ([...text].length > 200 ? [...text].slice(0, 200).join('') + '…' : text)
+  if (typeof value === 'string') return clip(value)
+  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value
+  if (value === undefined) return null
+  return clip(JSON.stringify(value))
+}
+
+/** 字段级前后值 diff：fields 逐键 isDeepStrictEqual 比较，不同者收
+ * {field: {before: auditSummary(before[field]), after: auditSummary(after[field])}}；
+ * 全等返回 {}（调用方零变化不记事件不升版本）。 */
+export function caseFieldDiff(before, after, fields) {
+  const changed = {}
+  for (const field of fields) {
+    if (!isDeepStrictEqual(before[field], after[field])) {
+      changed[field] = { before: auditSummary(before[field]), after: auditSummary(after[field]) }
+    }
+  }
+  return changed
+}
+
 function rowToCase(r) {
   return {
     id: r.id, title: r.title, caseNo: r.case_no, party: r.party, owner: r.owner,
@@ -767,6 +808,23 @@ export class CasesRegistryStore {
       if (!caseColumns.has(column)) this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} ${type}`)
     }
     for(const column of ['closure_fee_id','closure_fee_sync','closure_fee_error'])if(!caseColumns.has(column))this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`)
+    // P13-W17 K0461 回收站两列：ISO 日期字符串，空串=未删。
+    for(const column of ['deleted_at','deleted_from_status'])if(!caseColumns.has(column))this.db.exec(`ALTER TABLE cases ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`)
+    // P13-W17 K0173（主审改口 2026-12-10）：日志版本与材料账落本库两张新表
+    //（不改 cases/notes.js、不动 notes 主档表结构；解绑只删本表行，不动证据面）。
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS case_note_versions (
+        note_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        body TEXT NOT NULL,
+        edited_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_note_materials (
+        note_id TEXT NOT NULL,
+        material_id TEXT NOT NULL,
+        bound_at INTEGER NOT NULL
+      );
+    `)
     const stageColumns=new Set(this.db.prepare('PRAGMA table_info(case_stage_events)').all().map(column=>column.name))
     if(!stageColumns.has('position'))this.db.exec('ALTER TABLE case_stage_events ADD COLUMN position INTEGER NOT NULL DEFAULT 0')
     if(!stageColumns.has('template_key'))this.db.exec("ALTER TABLE case_stage_events ADD COLUMN template_key TEXT NOT NULL DEFAULT ''")
@@ -791,6 +849,52 @@ export class CasesRegistryStore {
     return this.get(id)
   }
 
+  /** P13-W17 K0171 组合建档：案件+当事人+首条办案笔记一次提交；校验先行（事务外），
+   * 失败零残留。P07-W01 起 addNote 经 notesStore 写主档，其内部自带 BEGIN IMMEDIATE，
+   * 与外层手工事务同连接互斥（嵌套 BEGIN 报错）——故案件+当事人一组事务，firstNote
+   * 随后经 notesStore 独立事务写入，笔记失败时补偿移除本组，保持「任一步失败零残留」
+   * 的验收语义。 */
+  createBundle(input) {
+    if (typeof input?.title !== 'string' || !input.title.trim()) {
+      throw new NamedApiError('validation_error', 'case needs a non-empty string title')
+    }
+    if (!Array.isArray(input.parties)) throw new NamedApiError('validation_error', 'bundle parties must be an array')
+    for (const party of input.parties) {
+      if (!party || typeof party !== 'object' || typeof party.name !== 'string' || !party.name.trim()) {
+        throw new NamedApiError('validation_error', 'bundle party needs a non-empty string name')
+      }
+      if (!ROLES.includes(party.role)) throw new NamedApiError('validation_error', 'bundle party role 无效')
+      if (party.clientId !== undefined && typeof party.clientId !== 'string') {
+        throw new NamedApiError('validation_error', 'bundle party clientId must be a string')
+      }
+    }
+    if (input.firstNote !== undefined && typeof input.firstNote !== 'string') {
+      throw new NamedApiError('validation_error', 'bundle firstNote must be a string')
+    }
+    this.db.exec('BEGIN IMMEDIATE')
+    let created
+    try {
+      created = this.create({ title: input.title })
+      for (const party of input.parties) {
+        this.addParty({ caseId: created.id, name: party.name, role: party.role, ...(party.clientId ? { clientId: party.clientId } : {}) })
+      }
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    if (input.firstNote !== undefined) {
+      try {
+        this.addNote({ caseId: created.id, body: input.firstNote })
+      } catch (error) {
+        this.remove(created.id)
+        throw error
+      }
+    }
+    this.appendAudit('case.bundle.create', created.id, { parties: input.parties.length, note: input.firstNote !== undefined })
+    return this.detail(created.id, {})
+  }
+
   get(id) {
     const r = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
     return r ? rowToCase(r) : undefined
@@ -798,18 +902,21 @@ export class CasesRegistryStore {
 
   list(opts = {}) {
     const limit = clampLimit(opts.limit, 200)
-    const rows = this.db.prepare('SELECT * FROM cases ORDER BY created_at DESC, id LIMIT ?').all(limit)
+    // P13-W17 K0461：默认滤软删；includeDeleted 显式放开（回收站读面走 /cases/trash 专用路由）。
+    const rows = opts.includeDeleted
+      ? this.db.prepare('SELECT * FROM cases ORDER BY created_at DESC, id LIMIT ?').all(limit)
+      : this.db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY created_at DESC, id LIMIT ?").all(limit)
     return rows.map(rowToCase)
   }
 
-  /** cases:search：title/case_no/party 子串匹配（LIKE 转义 % _）。 */
+  /** cases:search：title/case_no/party 子串匹配（LIKE 转义 % _）。P13-W17 K0461：默认滤软删。 */
   search(query, opts = {}) {
     const limit = clampLimit(opts.limit, 200)
     const like = `%${query.replace(/[\\%_]/g, (m) => `\\${m}`)}%`
     const rows = this.db
       .prepare(
         `SELECT * FROM cases
-         WHERE title LIKE ? ESCAPE '\\' OR case_no LIKE ? ESCAPE '\\' OR party LIKE ? ESCAPE '\\'
+         WHERE ${opts.includeDeleted ? '' : "deleted_at='' AND "}(title LIKE ? ESCAPE '\\' OR case_no LIKE ? ESCAPE '\\' OR party LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC, id LIMIT ?`,
       )
       .all(like, like, like, limit)
@@ -820,18 +927,24 @@ export class CasesRegistryStore {
     return this.mutateCase(id, expectedRevision, () => {
       const cur = this.get(id)
       if (!cur) return undefined
+      // P13-W17 A0213 字段级审计：先比对实际变更键（本写路径可写的全部字段）；
+      // 零变化不执行 UPDATE（不升业务版本）不记事件；有变化一动作一事件带 before/after 与新 revision。
+      // 名单用 rowToCase 驼峰键（case_no 列名在该返回形状下恒 undefined，按驼峰才能真实比对）。
+      const next = {
+        title: patch.title ?? cur.title,
+        caseNo: patch.caseNo !== undefined ? patch.caseNo : cur.caseNo,
+        party: patch.party !== undefined ? patch.party : cur.party,
+        owner: patch.owner !== undefined ? patch.owner : cur.owner,
+        stage: patch.stage ?? cur.stage,
+      }
+      const changed = caseFieldDiff(cur, next, ['title', 'caseNo', 'party', 'owner', 'stage'])
+      if (!Object.keys(changed).length) return cur
       this.db
         .prepare('UPDATE cases SET title = ?, case_no = ?, party = ?, owner = ?, stage = ?, updated_at = ?, revision = revision + 1 WHERE id = ?')
-        .run(
-          patch.title ?? cur.title,
-          patch.caseNo !== undefined ? patch.caseNo : cur.caseNo,
-          patch.party !== undefined ? patch.party : cur.party,
-          patch.owner !== undefined ? patch.owner : cur.owner,
-          patch.stage ?? cur.stage,
-          Date.now(),
-          id,
-        )
-      return this.get(id)
+        .run(next.title, next.caseNo, next.party, next.owner, next.stage, Date.now(), id)
+      const saved = this.get(id)
+      this.appendAudit('case.field-update', id, { changed, revision: saved.revision })
+      return saved
     })
   }
 
@@ -926,13 +1039,68 @@ export class CasesRegistryStore {
     return true
   }
 
-  /** cases:setSummary / setStrategies / setRisk。 */
+  // ---- P13-W17 K0461 回收站（软删/幂等恢复/带外引用保护的物理删除）----
+  // 行读取用原始行（SELECT *）：rowToCase 不含 deleted_at/deleted_from_status，
+  // 回收站判定必须读列原文（case_status/revision 也在原始行上）。
+
+  /** 移入回收站：deleted_at=ISO 日期、deleted_from_status=原 case_status、case_status='archived'、
+   * revision+1（供恢复窗 CAS）；已删直接幂等返回 true；无此案返回 false。 */
+  softDelete(id) {
+    const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+    if (!row) return false
+    if (row.deleted_at) return true
+    const result = this.db
+      .prepare("UPDATE cases SET deleted_at = ?, deleted_from_status = ?, case_status = 'archived', updated_at = ?, revision = revision + 1 WHERE id = ? AND deleted_at = ''")
+      .run(new Date().toISOString().slice(0, 10), row.case_status, Date.now(), id)
+    if (!result.changes) {
+      // 并发窗已先删：重读一次，已删则 true 否则 false。
+      return Boolean(this.db.prepare('SELECT deleted_at FROM cases WHERE id = ?').get(id)?.deleted_at)
+    }
+    this.appendAudit('case.trash', id, { fromStatus: row.case_status })
+    return true
+  }
+
+  /** 从回收站恢复：复用 mutateCase CAS（过期 expectedRevision=revision_conflict 409）；
+   * 行不存在或不在回收站 → 404。恢复写回原 case_status 后记 case.restore。 */
+  restore(id, expectedRevision) {
+    return this.mutateCase(id, expectedRevision, () => {
+      const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+      if (!row || !row.deleted_at) throw new NamedApiError('not_found', '回收站中不存在该案件', 404)
+      this.db
+        .prepare("UPDATE cases SET case_status = deleted_from_status, deleted_at = '', deleted_from_status = '', updated_at = ?, revision = revision + 1 WHERE id = ? AND deleted_at <> ''")
+        .run(Date.now(), id)
+      this.appendAudit('case.restore', id, { toStatus: row.deleted_from_status })
+      return this.get(id)
+    })
+  }
+
+  /** 物理删除（仅回收站中的案件）：先按 /cases/delete 原六张关联业务表清单检查外引用，
+   * 有引用 409 拒绝；无引用复用 remove()（其事务+子表清理+removeCaseDir）。 */
+  purge(id) {
+    const row = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
+    if (!row?.deleted_at) throw new NamedApiError('conflict', '物理删除只允许对回收站中的案件执行', 409)
+    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers', 'case_intakes']) {
+      if (this.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && this.db.prepare(`SELECT id FROM ${table} WHERE case_id=? LIMIT 1`).get(id)) {
+        throw new NamedApiError('conflict', '案件仍被来件/案源/咨询/非诉/邮件/快递引用，不能物理删除', 409, { table })
+      }
+    }
+    return this.remove(id)
+  }
+
+  /** cases:setSummary / setStrategies / setRisk。P13-W17 A0213：值全等（isDeepStrictEqual）
+   * 不执行 UPDATE（不升版本）不记事件；有变化才 UPDATE+revision+1 并一动作一事件。 */
   setField(id, field, value, expectedRevision) {
     return this.mutateCase(id, expectedRevision, () => {
       const cur = this.get(id)
       if (!cur) return undefined
-      this.db.prepare(`UPDATE cases SET ${field} = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`).run(value, Date.now(), id)
-      return this.get(id)
+      if (!isDeepStrictEqual(cur[field], value)) {
+        this.db.prepare(`UPDATE cases SET ${field} = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`).run(value, Date.now(), id)
+        const saved = this.get(id)
+        const changed = caseFieldDiff(cur, saved, [field])
+        if (Object.keys(changed).length) this.appendAudit('case.field-update', id, { changed, revision: saved.revision })
+        return saved
+      }
+      return cur
     })
   }
 
@@ -976,6 +1144,33 @@ export class CasesRegistryStore {
     if (!cur || cur.caseId !== caseId) return false
     this.db.prepare('DELETE FROM case_parties WHERE id = ?').run(partyId)
     return true
+  }
+
+  /** P13-W17 K0172 当事人编辑：按 caseId+partyId 局部改姓名/角色/关联客户 ID（不删再加）；
+   * patch 未提供的字段传 null → COALESCE 保原值。自由录入不强制建客户、不用姓名冒充 ID。 */
+  updateParty(caseId, partyId, patch) {
+    const cur = this.getParty(partyId)
+    if (!cur || cur.caseId !== caseId) throw new NamedApiError('not_found', '当事人不存在或不属于该案件', 404)
+    if (patch.name !== undefined && (typeof patch.name !== 'string' || !patch.name.trim())) {
+      throw new NamedApiError('validation_error', '当事人姓名须为非空文本')
+    }
+    if (patch.role !== undefined && !ROLES.includes(patch.role)) throw new NamedApiError('validation_error', '当事人角色无效')
+    if (patch.clientId !== undefined && typeof patch.clientId !== 'string') {
+      throw new NamedApiError('validation_error', '当事人关联客户 ID 须为文本')
+    }
+    this.db
+      .prepare('UPDATE case_parties SET name = COALESCE(?, name), role = COALESCE(?, role), client_id = COALESCE(?, client_id) WHERE id = ? AND case_id = ?')
+      .run(patch.name ?? null, patch.role ?? null, patch.clientId ?? null, partyId, caseId)
+    this.appendAudit('case.party.update', partyId, {
+      caseId,
+      before: { name: cur.name, role: cur.role, clientId: cur.clientId || '' },
+      after: {
+        name: patch.name !== undefined ? patch.name : cur.name,
+        role: patch.role !== undefined ? patch.role : cur.role,
+        clientId: patch.clientId !== undefined ? patch.clientId : (cur.clientId || ''),
+      },
+    })
+    return this.getParty(partyId)
   }
 
   // ---- M02 阶段 ----
@@ -1603,6 +1798,8 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   ctx.effect(() => () => clients.close())
 
   const evidenceByCase = (caseId) => (deps.evidenceStore ? deps.evidenceStore.listByCase(caseId) : [])
+  // P13-W17 K0173：日志挂材料用它校验本案归属（材料 id 集合）。
+  const evidenceIdsOfCase = (caseId) => evidenceByCase(caseId).map((row) => row.id)
 
   /** 路由包装：NamedApiError → {code,message,...extra} + 对应 status；未预期 → 500。 */
   const regRoute = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
@@ -1728,17 +1925,53 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       throw new NamedApiError('validation_error', 'case delete needs a string id')
     }
     const id = assertSafeCaseId(b.id)
-    for (const table of ['leads', 'consultations', 'nonlit_projects', 'case_mail_threads', 'case_couriers', 'case_intakes']) {
-      if (cases.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) && cases.db.prepare(`SELECT id FROM ${table} WHERE case_id=? LIMIT 1`).get(id)) {
-        throw new NamedApiError('conflict', '案件仍有关联来件、案源、咨询、非诉项目、邮件或快递，请保留案件并按业务状态归档，避免来源失去关联。', 409)
-      }
-    }
-    // P07-W01 显式『保留笔记移除案件』：keepNotes=true 时笔记转自定义本后删案；
-    // 缺省 = 默认删除意图「删除案件与笔记」（同事务清本案笔记主档与旧迁移行）。
-    if (!cases.remove(id, b.keepNotes === true ? { keepNotes: true } : {})) {
+    // P13-W17 K0461：删除=移入回收站（软删不动笔记与子表；原六表外引用检查随物理删除
+    // 语义移入 /cases/purge，keepNotes 分支随之移除——软删本就保留全部笔记）。
+    if (!cases.softDelete(id)) {
       throw new NamedApiError('not_found', `case not found: ${id}`, 404)
     }
-    return { deleted: true, id, ...(b.keepNotes === true ? { notesKept: true } : {}) }
+    const row = cases.db.prepare('SELECT deleted_at FROM cases WHERE id = ?').get(id)
+    return { trashed: true, id, deletedAt: row?.deleted_at ?? '' }
+  })
+
+  // ---- P13-W17 K0461 回收站三动词 + K0171 组合建档 ----
+  regRoute('/cases/trash', ['GET', 'HEAD'], async (request) => {
+    const limit = q(request, 'limit')
+    const rows = cases.db
+      .prepare("SELECT * FROM cases WHERE deleted_at <> '' ORDER BY deleted_at DESC, id LIMIT ?")
+      .all(clampLimit(limit, 200))
+    return { cases: rows, count: rows.length }
+  })
+
+  regRoute('/cases/restore', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string' || !Number.isSafeInteger(b.expectedRevision) || b.expectedRevision < 1) {
+      throw new NamedApiError('validation_error', 'case restore needs a string id and a positive integer expectedRevision')
+    }
+    return cases.restore(assertSafeCaseId(b.id), b.expectedRevision)
+  })
+
+  regRoute('/cases/purge', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.id !== 'string') {
+      throw new NamedApiError('validation_error', 'case purge needs a string id')
+    }
+    if (!cases.purge(assertSafeCaseId(b.id))) throw new NamedApiError('not_found', `case not found: ${b.id}`, 404)
+    return { purged: true, id: b.id }
+  })
+
+  regRoute('/cases/bundle', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object') throw new NamedApiError('validation_error', 'bundle needs a JSON object body')
+    // 工作台表单传 {title,party,opponent,firstNote}（委托方/对方→两方当事人）；
+    // 也接受 parties 数组直传（K0171 子项校验在 createBundle 内做，role 越域在此暴露）。
+    const parties = Array.isArray(b.parties)
+      ? b.parties
+      : [
+          ...(typeof b.party === 'string' && b.party.trim() ? [{ name: b.party, role: 'CLIENT' }] : []),
+          ...(typeof b.opponent === 'string' && b.opponent.trim() ? [{ name: b.opponent, role: 'OPPOSING_PARTY' }] : []),
+        ]
+    return cases.createBundle({ title: b.title, parties, ...(b.firstNote !== undefined ? { firstNote: b.firstNote } : {}) })
   })
 
   regRoute('/cases/detail', ['GET', 'HEAD'], async (request) => {
@@ -1821,6 +2054,24 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     return { removed: true, id: b.partyId, caseId }
   })
 
+  // P13-W17 K0172 当事人编辑：当事人无独立版本，跟随案件 revision——
+  // 带 expectedRevision 时经 mutateCase 比对（不等抛既有 revision_conflict 409），事务内改行。
+  regRoute('/parties/update', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string' || typeof b.partyId !== 'string') {
+      throw new NamedApiError('validation_error', 'party update needs string caseId and partyId')
+    }
+    const caseId = requireCase(b.caseId)
+    const patch = {}
+    if (b.name !== undefined) patch.name = b.name
+    if (b.role !== undefined) patch.role = b.role
+    if (b.clientId !== undefined) patch.clientId = b.clientId
+    const party = b.expectedRevision === undefined
+      ? cases.updateParty(caseId, b.partyId, patch)
+      : cases.mutateCase(caseId, b.expectedRevision, () => cases.updateParty(caseId, b.partyId, patch))
+    return { party }
+  })
+
   regRoute('/stages/add', ['POST'], async (request) => {
     const b = await readBody(request)
     if (!b || typeof b !== 'object' || typeof b.caseId !== 'string') {
@@ -1877,6 +2128,93 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       throw new NamedApiError('validation_error', 'note needs a non-empty string body')
     }
     return cases.addNote({ caseId, body: b.body })
+  })
+
+  // ---- P13-W17 K0173 日志版本与材料挂接（主审改口 2026-12-10：并入 P07-W01 notes 主档，
+  // 不改 cases/notes.js、不动主档表结构；正文编辑沿用主档 CAS，/notes/update 不在本包注册）----
+  /** NoteApiError → NamedApiError 映射（与 notes.js 同语义：PRECONDITION_FAILED=revision_conflict
+   * 409 信封原样透传；其余按 code/status 具名透传）。 */
+  const rethrowNoteError = (error) => {
+    if (error instanceof NoteApiError && error.code === 'PRECONDITION_FAILED') {
+      throw new NamedApiError('revision_conflict', error.message, 409, error.conflict ?? {})
+    }
+    if (error instanceof NoteApiError) {
+      const status = error.httpStatus ?? ({ BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409, DUPLICATE_NAME: 409 }[error.code] ?? 500)
+      throw new NamedApiError(error.code, error.message, status, error.conflict ?? {})
+    }
+    throw error
+  }
+  /** 组装单条办案日志行：主档正文 + 本库两新表的 versions/materials（含主档 revision，
+   * 供保存新版本时携 expectedRevision）。 */
+  const assembleNoteRow = (noteId) => {
+    const note = cases.notesStore.getNote({ id: noteId })
+    return {
+      id: note.id,
+      caseId: typeof note.notebookId === 'string' && note.notebookId.startsWith('nb_') ? note.notebookId.slice(3) : (note.caseId ?? null),
+      body: note.content,
+      createdAt: note.createdAt,
+      revision: note.revision,
+      materials: cases.db.prepare('SELECT material_id FROM case_note_materials WHERE note_id = ? ORDER BY bound_at ASC, material_id').all(noteId).map((row) => row.material_id),
+      versions: cases.db.prepare('SELECT seq, body, edited_at FROM case_note_versions WHERE note_id = ? ORDER BY seq ASC').all(noteId).map((row) => ({ seq: row.seq, body: row.body, editedAt: row.edited_at })),
+    }
+  }
+  const requireCaseNote = (caseId, noteId) => {
+    const note = cases.notesStore.getNote({ id: noteId })
+    if (note.notebookId !== `nb_${caseId}`) throw new NamedApiError('not_found', '笔记不存在或不属于该案件', 404)
+    return note
+  }
+
+  regRoute('/notes/save-version', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string' || typeof b.noteId !== 'string' || typeof b.body !== 'string' || !b.body.trim()) {
+      throw new NamedApiError('validation_error', 'note save-version needs string caseId/noteId and a non-empty string body')
+    }
+    const caseId = requireCase(b.caseId)
+    if (!cases.notesStore) throw new NamedApiError('internal_error', '笔记主档未挂载，无法保存日志版本', 500)
+    const cur = requireCaseNote(caseId, b.noteId)
+    // 先过主档 CAS（expectedRevision 直传主档，409 原样透传），失败零写入（含版本账）。
+    try {
+      cases.notesStore.updateNote({ id: b.noteId, contentJson: noteSpaceLegacyTextToJson(b.body), ...(b.expectedRevision !== undefined ? { baseRevision: b.expectedRevision } : {}) })
+    } catch (error) {
+      rethrowNoteError(error)
+    }
+    // 主档写成功后把旧正文落版本账（seq 按篇自增；版本行只存旧正文与时间，挂接为现状视图）。
+    const seq = Number(cases.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM case_note_versions WHERE note_id = ?').get(b.noteId).seq)
+    cases.db.prepare('INSERT INTO case_note_versions (note_id, seq, body, edited_at) VALUES (?, ?, ?, ?)').run(b.noteId, seq, cur.content, Date.now())
+    return assembleNoteRow(b.noteId)
+  })
+
+  regRoute('/notes/materials', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.caseId !== 'string' || typeof b.noteId !== 'string' || typeof b.materialId !== 'string') {
+      throw new NamedApiError('validation_error', 'note materials needs string caseId/noteId/materialId')
+    }
+    const caseId = requireCase(b.caseId)
+    if (!cases.notesStore) throw new NamedApiError('internal_error', '笔记主档未挂载，无法挂接材料', 500)
+    requireCaseNote(caseId, b.noteId)
+    // 材料属本案校验（deps.evidenceStore.listByCase）；异案/不存在 → 400 具名。
+    if (!evidenceIdsOfCase(caseId).includes(b.materialId)) {
+      throw new NamedApiError('validation_error', '材料不存在或不属于本案', 400)
+    }
+    // 追加去重（重复挂接幂等）；解绑只删本表行，不动证据面。
+    if (!cases.db.prepare('SELECT 1 FROM case_note_materials WHERE note_id = ? AND material_id = ?').get(b.noteId, b.materialId)) {
+      cases.db.prepare('INSERT INTO case_note_materials (note_id, material_id, bound_at) VALUES (?, ?, ?)').run(b.noteId, b.materialId, Date.now())
+    }
+    return assembleNoteRow(b.noteId)
+  })
+
+  regRoute('/notes/item', ['GET', 'HEAD'], async (request) => {
+    const id = q(request, 'id') ?? ''
+    if (!cases.notesStore) throw new NamedApiError('internal_error', '笔记主档未挂载', 500)
+    try {
+      return assembleNoteRow(id)
+    } catch (error) {
+      // 主档无此篇 → 404 具名（registry 惯例小写码）；其余 NoteApiError 走通用映射。
+      if (error instanceof NoteApiError && error.code === 'NOT_FOUND') {
+        throw new NamedApiError('not_found', '笔记不存在或不属于该案件', 404)
+      }
+      rethrowNoteError(error)
+    }
   })
 
   // ---- M02 冲突 ----
