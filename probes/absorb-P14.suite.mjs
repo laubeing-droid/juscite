@@ -1,3 +1,361 @@
 /** P14 组吸收套件：每个施工包一段，按登记顺序跑；整组跑法 node probes/absorb-run.mjs P14。 */
 import { section } from './absorb-suite.mjs';
 // 各施工包在文件末尾追加一段：section('<包号>', '<标题>', async () => { ... });
+
+section('P14-W01', '本机访问保护增强：MFA 分级门禁与 SMS 第二步验证', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { createServer } = await import('node:http');
+  const { mkdtempSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { createAccessService, totpCode, ACCESS_ROUTES } = await import('../plugins/dsh-engine/workspace/access.js');
+
+  const rig = await absorbRig({ plugins: ['workspace'] });
+  const providerBodies = [];
+  let providerMode = 'accept';
+  const provider = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += String(c)));
+    req.on('end', () => {
+      providerBodies.push(JSON.parse(raw));
+      if (providerMode === 'accept') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ accepted: true })); }
+      else { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ accepted: false })); }
+    });
+  });
+  await new Promise((r) => provider.listen(0, '127.0.0.1', r));
+  const providerUrl = 'http://127.0.0.1:' + provider.address().port + '/send';
+  // 全程抓取请求目的地（断网环境模拟：除本机回环合成端点外无任何外呼）。
+  const destinations = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (...args) => { destinations.push(String(args[0])); return originalFetch(...args); };
+
+  // ---- 单元面共用件：注入式 keychain/时钟/sendSms，全部合成 ----
+  // sendSms 走（被包装的）globalThis.fetch：明文码只经此出机，目的地进入抓取记录。
+  const synthProviderSend = async (phone, text) => {
+    const response = await globalThis.fetch(providerUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, text }) });
+    if (!response.ok) throw new Error('access_sms_provider_rejected_' + response.status);
+    return response;
+  };
+  const vaultKeychain = () => {
+    const vault = new Map();
+    return { vault, keychain: { async get(k) { return vault.get(k) ?? null }, async set(k, v) { vault.set(k, v) }, async delete(k) { vault.delete(k) } } };
+  };
+  const call = async (service, action, body, cookie, headers = {}) => {
+    const response = await service.handle(new Request('http://127.0.0.1:41136/api/juscite-workspace/access/' + action, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(cookie ? { cookie } : {}), ...headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+    return { status: response.status, value: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0], response };
+  };
+  const resource = (cookie, headers = {}) => new Request('http://127.0.0.1:41136/v1/cases', { headers: { ...(cookie ? { cookie } : {}), ...headers } });
+  const lastCode = () => {
+    const match = /(\d{6})/.exec(providerBodies.at(-1)?.text ?? '');
+    return match ? match[1] : '';
+  };
+
+  try {
+    // ── 预期 1：现有基线 probe 全部断言照常通过（口令/TOTP/恢复/节流无回归）──
+    const baseline = spawnSync(process.execPath, ['probes/probe-136-access.mjs'], { cwd: rig.repo, encoding: 'utf8', timeout: 180000 });
+    assert.equal(baseline.status, 0, 'probe-136-access exited ' + baseline.status + ': ' + (baseline.stdout + baseline.stderr).slice(-800));
+    assert.match(baseline.stdout, /77 PASS; 0 FAILED/);
+
+    // ── 路由闭集：四条 SMS 第二步路由进 owner 数组 ──
+    assert.deepEqual(ACCESS_ROUTES.slice(-4), ['sms-setup', 'sms-setup-confirm', 'sms-verify', 'sms-disable']);
+
+    // ── 动作 2：合成 provider 下走 sms-setup ──
+    const bindClock = { at: 1_800_000_000_000 };
+    const bindStore = vaultKeychain();
+    const bindDir = mkdtempSync(join(rig.root, 'svc-'));
+    const bind = createAccessService({ dataDir: bindDir, keychain: bindStore.keychain, now: () => bindClock.at, sendSms: synthProviderSend });
+    const setupBind = await call(bind, 'setup', { username: 'sms_bind', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    assert.equal(setupBind.status, 200);
+    // 未升阶拒绝（sms-setup 要求升阶会话，先于口令复核）
+    const notElevated = await call(bind, 'sms-setup', { phone: '+86 138 0000 1111', currentPassword: 'Synthetic-password-136!' }, setupBind.cookie);
+    assert.equal(notElevated.status, 403);
+    assert.equal(notElevated.value.error, 'access_step_up_required');
+    // 升阶后发码：明文码只出现在合成端点一次
+    const stepped = await call(bind, 'step-up', { currentPassword: 'Synthetic-password-136!' }, setupBind.cookie);
+    assert.equal(stepped.status, 200);
+    // 错口令拒绝：不绑定、不暂存、不发短信（provider 无新请求）
+    const providerCountBefore = providerBodies.length;
+    const wrongPassword = await call(bind, 'sms-setup', { phone: '+86 138 0000 1111', currentPassword: 'wrong-synthetic' }, setupBind.cookie);
+    assert.equal(wrongPassword.status, 401);
+    assert.equal(wrongPassword.value.error, 'access_credentials_invalid');
+    assert.equal(providerBodies.length, providerCountBefore);
+    assert.ok(!readFileSync(bind.accountPath, 'utf8').includes('"smsMfaEnabled":true'));
+    assert.ok(![...bindStore.vault.keys()].some((k) => k.includes('.sms.pending.')));
+    const sent = await call(bind, 'sms-setup', { phone: '+86 138 0000 1111', currentPassword: 'Synthetic-password-136!' }, setupBind.cookie);
+    assert.equal(sent.status, 200);
+    const code1 = lastCode();
+    assert.match(providerBodies.at(-1).text, /^Juscite 验证码 \d{6}$/);
+    assert.equal(providerBodies.at(-1).phone, '+86 138 0000 1111');
+    assert.ok(code1);
+    // 存储与响应无明码；待绑定号码进 keychain 暂存
+    assert.ok(!readFileSync(bind.accountPath, 'utf8').includes(code1));
+    assert.ok(!JSON.stringify(sent.value).includes(code1));
+    const pendingKey = [...bindStore.vault.keys()].find((k) => k.includes('.sms.pending.'));
+    assert.ok(pendingKey, 'pending phone stored in keychain');
+    assert.equal(bindStore.vault.get(pendingKey), '+86 138 0000 1111');
+    // 60s 内重发限流
+    const resend = await call(bind, 'sms-setup', { phone: '+86 138 0000 1111', currentPassword: 'Synthetic-password-136!' }, setupBind.cookie);
+    assert.equal(resend.status, 429);
+    assert.equal(resend.value.error, 'access_otp_resend_too_early');
+    // 错码拒绝
+    const wrongCode = await call(bind, 'sms-setup-confirm', { phone: '+86 138 0000 1111', smsCode: code1 === '000000' ? '111111' : '000000' }, setupBind.cookie);
+    assert.equal(wrongCode.status, 401);
+    assert.equal(wrongCode.value.error, 'access_otp_invalid');
+    // 过期拒绝（拨过 OTP_TTL）
+    bindClock.at += 10 * 60_000 + 1;
+    const expired = await call(bind, 'sms-setup-confirm', { phone: '+86 138 0000 1111', smsCode: code1 }, setupBind.cookie);
+    assert.equal(expired.status, 401);
+    assert.equal(expired.value.error, 'access_otp_expired');
+    // 60s 后重发拿新码，正确码一次绑定成功
+    bindClock.at += 60_001;
+    const resent = await call(bind, 'sms-setup', { phone: '+86 138 0000 1111', currentPassword: 'Synthetic-password-136!' }, setupBind.cookie);
+    assert.equal(resent.status, 200);
+    const code2 = lastCode();
+    const confirmed = await call(bind, 'sms-setup-confirm', { phone: '+86 138 0000 1111', smsCode: code2 }, setupBind.cookie);
+    assert.equal(confirmed.status, 200);
+    assert.equal(confirmed.value.smsMfaEnabled, true);
+    // 重放同一码确认：一次性消费——重放被拒且不产生第二次绑定
+    const replay = await call(bind, 'sms-setup-confirm', { phone: '+86 138 0000 1111', smsCode: code2 }, setupBind.cookie);
+    assert.ok(replay.status !== 200, 'replayed confirmation code is rejected');
+    assert.equal(JSON.parse(readFileSync(bind.accountPath, 'utf8')).smsMfaEnabled, true);
+    assert.equal(replay.value.smsMfaEnabled, undefined);
+    const accountOnDisk = JSON.parse(readFileSync(bind.accountPath, 'utf8'));
+    assert.equal(accountOnDisk.smsMfaEnabled, true);
+    assert.equal(accountOnDisk.smsPhone, '+86 138 0000 1111');
+    assert.ok(!readFileSync(bind.accountPath, 'utf8').includes(code2));
+    assert.ok(![...bindStore.vault.keys()].some((k) => k.includes('.sms.pending.')), 'pending phone cleared after binding');
+
+    // ── 必补场景：并发互斥（停用后重新 setup，两个 confirm 串行恰一次成功）──
+    bindClock.at += 120_000;
+    const unbound = await call(bind, 'sms-disable', {}, setupBind.cookie);
+    assert.equal(unbound.status, 200);
+    bindClock.at += 60_001;
+    await call(bind, 'sms-setup', { phone: '+86 139 0000 2222', currentPassword: 'Synthetic-password-136!' }, setupBind.cookie);
+    const code3 = lastCode();
+    const raced = await Promise.all([
+      call(bind, 'sms-setup-confirm', { phone: '+86 139 0000 2222', smsCode: code3 }, setupBind.cookie),
+      call(bind, 'sms-setup-confirm', { phone: '+86 139 0000 2222', smsCode: code3 }, setupBind.cookie),
+    ]);
+    assert.equal(raced.filter((r) => r.status === 200).length, 1, 'exactly one concurrent confirm wins');
+    assert.equal(raced.filter((r) => r.status !== 200).length, 1, 'the loser is rejected without binding');
+
+    // ── 动作 3：绑定后登录两段（此时绑定号码为 +86 139 0000 2222）──
+    const login1 = await call(bind, 'login', { username: 'sms_bind', password: 'Synthetic-password-136!' });
+    assert.equal(login1.status, 200);
+    assert.equal(login1.value.ok, true);
+    assert.equal(login1.value.smsRequired, true);
+    assert.ok(login1.value.challengeId);
+    assert.ok(login1.value.expiresAt > bindClock.at);
+    assert.equal(login1.cookie, undefined, 'no session before sms-verify');
+    // 错码拒绝且不建会话
+    const verifyWrong = await call(bind, 'sms-verify', { challengeId: login1.value.challengeId, smsCode: code3 === '999999' ? '888888' : '999999' });
+    assert.equal(verifyWrong.status, 401);
+    assert.equal(verifyWrong.value.error, 'access_otp_invalid');
+    // 正确码建会话
+    const verifyOk = await call(bind, 'sms-verify', { challengeId: login1.value.challengeId, smsCode: lastCode() });
+    assert.equal(verifyOk.status, 200);
+    assert.ok(verifyOk.cookie);
+    const authed = await bind.authorizeRequest(resource(verifyOk.cookie));
+    assert.equal(authed.ok, true);
+    assert.equal(authed.authenticated, true);
+    // sms-verify 不再发短信：该明文码只在合成端点出现一次
+    const verifyCode = lastCode();
+    assert.equal(providerBodies.filter((b) => b.text.includes(verifyCode)).length, 1);
+
+    // ── 预期 4 / 动作 5：x-juscite-assurance:mfa 分级门禁 ──
+    const gated = await bind.authorizeRequest(resource(verifyOk.cookie), { enrolledMfa: true });
+    assert.equal(gated.status, 403);
+    assert.equal(gated.error, 'access_step_up_required');
+    const gatedHeader = await call(bind, 'authorize', undefined, verifyOk.cookie, { 'x-juscite-assurance': 'mfa' });
+    assert.equal(gatedHeader.status, 403);
+    assert.equal(gatedHeader.value.error, 'access_step_up_required');
+    const stepBind = await call(bind, 'step-up', { currentPassword: 'Synthetic-password-136!' }, verifyOk.cookie);
+    assert.equal(stepBind.status, 200);
+    const elevatedOk = await call(bind, 'authorize', undefined, verifyOk.cookie, { 'x-juscite-assurance': 'mfa' });
+    assert.equal(elevatedOk.status, 200);
+    assert.equal(elevatedOk.value.ok, true);
+    // 升阶过期后重新挑战
+    bindClock.at += 15 * 60_000 + 1;
+    const expiredGate = await call(bind, 'authorize', undefined, verifyOk.cookie, { 'x-juscite-assurance': 'mfa' });
+    assert.equal(expiredGate.status, 403);
+    assert.equal(expiredGate.value.error, 'access_step_up_required');
+    // 未登记账户同样请求不拦截（行为与现版一致）
+    const plainClock = { at: 1_800_000_000_000 };
+    const plainStore = vaultKeychain();
+    const plain = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'svc-')), keychain: plainStore.keychain, now: () => plainClock.at, sendSms: synthProviderSend });
+    const plainSetup = await call(plain, 'setup', { username: 'no_mfa', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    assert.equal(plainSetup.status, 200);
+    const plainGate = await plain.authorizeRequest(resource(plainSetup.cookie), { enrolledMfa: true });
+    assert.equal(plainGate.ok, true);
+    await plain.close();
+    // 未配置保护时同样不受影响
+    const bare = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'svc-')), keychain: vaultKeychain().keychain, sendSms: synthProviderSend });
+    const bareGate = await bare.authorizeRequest(resource());
+    assert.equal(bareGate.ok, true);
+    assert.equal(bareGate.enabled, false);
+    await bare.close();
+
+    // ── 必补场景：重启恢复（绑定后重启进程 smsMfaEnabled/smsPhone 仍在，两段登录照常）──
+    const restarted = createAccessService({ dataDir: bindDir, keychain: bindStore.keychain, now: () => bindClock.at, sendSms: synthProviderSend });
+    const restartLogin = await call(restarted, 'login', { username: 'sms_bind', password: 'Synthetic-password-136!' });
+    assert.equal(restartLogin.value.smsRequired, true);
+    const restartVerify = await call(restarted, 'sms-verify', { challengeId: restartLogin.value.challengeId, smsCode: lastCode() });
+    assert.equal(restartVerify.status, 200);
+    const restartStatus = await call(restarted, 'status', undefined, restartVerify.cookie);
+    assert.equal(restartStatus.value.smsMfaEnabled, true);
+    assert.equal(restartStatus.value.smsPhone, '2222', 'status exposes trailing-4 only');
+    await restarted.close();
+
+    // ── 动作 4：未配置 sendSms 的实例（TOTP/登录/step-up 照常，sms 具名 503）──
+    const noSmsStore = vaultKeychain();
+    const noSmsClock = { at: 1_800_000_000_000 };
+    const noSms = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'nosms-')), keychain: noSmsStore.keychain, now: () => noSmsClock.at });
+    const noSmsSetup = await call(noSms, 'setup', { username: 'no_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    assert.equal(noSmsSetup.status, 200);
+    await call(noSms, 'step-up', { currentPassword: 'Synthetic-password-136!' }, noSmsSetup.cookie);
+    const unavailable = await call(noSms, 'sms-setup', { phone: '+86 138 0000 3333', currentPassword: 'Synthetic-password-136!' }, noSmsSetup.cookie);
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.value.error, 'access_sms_unavailable');
+    const binding2 = await call(noSms, 'totp-start', {}, noSmsSetup.cookie);
+    assert.equal(binding2.status, 200);
+    const totpConfirm = await call(noSms, 'totp-confirm', { totpCode: totpCode(binding2.value.secret, noSmsClock.at) }, noSmsSetup.cookie);
+    assert.equal(totpConfirm.status, 200);
+    noSmsClock.at += 30_000;
+    const totpLogin = await call(noSms, 'login', { username: 'no_sms', password: 'Synthetic-password-136!', totpCode: totpCode(binding2.value.secret, noSmsClock.at) });
+    assert.equal(totpLogin.status, 200);
+    // login 已消费该时间窗的 counter；step-up 须用下一窗的新码（沿现版防重放）。
+    noSmsClock.at += 30_000;
+    const totpStepUp = await call(noSms, 'step-up', { currentPassword: 'Synthetic-password-136!', totpCode: totpCode(binding2.value.secret, noSmsClock.at) }, totpLogin.cookie);
+    assert.equal(totpStepUp.status, 200);
+    await noSms.close();
+
+    // ── rig 面：真实 DshPluginHost 挂载（index.js 未配 accessSms → sendSms 未注入的接线行为
+    //    + mountAccessRoutes 头映射）。rig 的 HTTP 转发层只透传 content-type，带 cookie 的
+    //    请求经 host.connectionFetchResolve(...).fetch 直打 owner 路由并带全头。──
+    const rigRoute = (action) => rig.host.connectionFetchResolve('/api/juscite-workspace/access/' + action);
+    const rigPost = (action, body, cookie, headers = {}) => rigRoute(action).fetch(new Request(rig.base + '/api/juscite-workspace/access/' + action, {
+      method: 'POST', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: JSON.stringify(body) }));
+    const rigSetup = await rigPost('setup', { username: 'rig_user', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    const rigCookie = rigSetup.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(rigCookie, 'rig-mounted workspace serves the access owner route');
+    const rigNotElevated = await rigPost('sms-setup', { phone: '+86 138 0000 4444', currentPassword: 'Synthetic-password-136!' }, rigCookie);
+    assert.equal(rigNotElevated.status, 403);
+    await rigPost('step-up', { currentPassword: 'Synthetic-password-136!' }, rigCookie);
+    const rigUnavailable = await rigPost('sms-setup', { phone: '+86 138 0000 4444', currentPassword: 'Synthetic-password-136!' }, rigCookie);
+    assert.equal(rigUnavailable.status, 503);
+    assert.equal((await rigUnavailable.json()).error, 'access_sms_unavailable');
+    const rigPlainAuthorize = await rigRoute('authorize').fetch(new Request(rig.base + '/api/juscite-workspace/access/authorize', { headers: { cookie: rigCookie } }));
+    assert.equal(rigPlainAuthorize.status, 200);
+    const rigAssurance = await rigRoute('authorize').fetch(new Request(rig.base + '/api/juscite-workspace/access/authorize', { headers: { cookie: rigCookie, 'x-juscite-assurance': 'mfa' } }));
+    assert.equal(rigAssurance.status, 200, 'rig account has no enrolled factor, header must not block');
+
+    // ── 预期 3 / 必补场景：发送失败（故意失败端点）不留副作用；超时按发送失败处理 ──
+    providerMode = 'reject';
+    const failClock = { at: 1_800_000_000_000 };
+    const failStore = vaultKeychain();
+    const failing = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'fail-')), keychain: failStore.keychain, now: () => failClock.at, sendSms: synthProviderSend });
+    const failingSetup = await call(failing, 'setup', { username: 'fail_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    await call(failing, 'step-up', { currentPassword: 'Synthetic-password-136!' }, failingSetup.cookie);
+    const sendFailed = await call(failing, 'sms-setup', { phone: '+86 138 0000 5555', currentPassword: 'Synthetic-password-136!' }, failingSetup.cookie);
+    assert.equal(sendFailed.status, 503);
+    assert.equal(sendFailed.value.error, 'access_sms_send_failed');
+    assert.ok(!readFileSync(failing.accountPath, 'utf8').includes('"smsMfaEnabled":true'), 'network failure leaves no smsMfaEnabled=true');
+    assert.ok(![...failStore.vault.keys()].some((k) => k.includes('.sms.pending.')), 'no pending phone after send failure');
+    await failing.close();
+    // 超时（AbortSignal.timeout 到时同样 reject）——sendSms 注入一个超时实现模拟同一失败路径
+    const timingOut = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'timeout-')), keychain: vaultKeychain().keychain, now: () => failClock.at,
+      sendSms: () => new Promise((_resolve, reject) => { setTimeout(() => reject(new Error('simulated AbortSignal.timeout')), 15); }) });
+    const timeoutSetup = await call(timingOut, 'setup', { username: 'timeout_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    await call(timingOut, 'step-up', { currentPassword: 'Synthetic-password-136!' }, timeoutSetup.cookie);
+    const timeoutSend = await call(timingOut, 'sms-setup', { phone: '+86 138 0000 6666', currentPassword: 'Synthetic-password-136!' }, timeoutSetup.cookie);
+    assert.equal(timeoutSend.status, 503);
+    assert.equal(timeoutSend.value.error, 'access_sms_send_failed');
+    await timingOut.close();
+    const indexSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/index.js'), 'utf8');
+    assert.ok(indexSource.includes('AbortSignal.timeout(10000)'), 'index.js sendSms uses AbortSignal.timeout(10000)');
+    assert.ok(indexSource.includes("'workspace.access.sms.token'"), 'index.js reads bearer token from keychain');
+    assert.ok(indexSource.includes('accessSms'), 'index.js gates sendSms injection on config.accessSms');
+    // 发送失败计入现 failures 节流：同一实例连续 5 次失败后 429
+    const throttleStore = vaultKeychain();
+    const throttling = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'throttle-')), keychain: throttleStore.keychain, now: () => failClock.at, sendSms: synthProviderSend });
+    const throttleSetup = await call(throttling, 'setup', { username: 'throttle_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    await call(throttling, 'step-up', { currentPassword: 'Synthetic-password-136!' }, throttleSetup.cookie);
+    const throttleResults = [];
+    for (let i = 0; i < 6; i++) throttleResults.push(await call(throttling, 'sms-setup', { phone: '+86 138 0000 7777', currentPassword: 'Synthetic-password-136!' }, throttleSetup.cookie));
+    assert.ok(throttleResults.slice(0, 5).every((r) => r.status === 503));
+    assert.equal(throttleResults[5].status, 429);
+    assert.equal(throttleResults[5].value.error, 'access_rate_limited');
+    await throttling.close();
+
+    // ── 错码 5 次锁定（登录段 sms-verify 的节流计数）──
+    providerMode = 'accept';
+    const lockStore = vaultKeychain();
+    const locking = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'lock-')), keychain: lockStore.keychain, now: () => failClock.at, sendSms: synthProviderSend });
+    const lockSetup = await call(locking, 'setup', { username: 'lock_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    await call(locking, 'step-up', { currentPassword: 'Synthetic-password-136!' }, lockSetup.cookie);
+    await call(locking, 'sms-setup', { phone: '+86 138 0000 8888', currentPassword: 'Synthetic-password-136!' }, lockSetup.cookie);
+    const bindCode = lastCode();
+    const bound = await call(locking, 'sms-setup-confirm', { phone: '+86 138 0000 8888', smsCode: bindCode }, lockSetup.cookie);
+    assert.equal(bound.status, 200);
+    const lockLogin = await call(locking, 'login', { username: 'lock_sms', password: 'Synthetic-password-136!' });
+    const wrongVerifies = [];
+    for (let i = 0; i < 5; i++) wrongVerifies.push(await call(locking, 'sms-verify', { challengeId: lockLogin.value.challengeId, smsCode: bindCode === '123123' ? '321321' : '123123' }));
+    assert.ok(wrongVerifies.slice(0, 5).every((r) => r.status === 401));
+    const lockedOut = await call(locking, 'sms-verify', { challengeId: lockLogin.value.challengeId, smsCode: bindCode });
+    assert.equal(lockedOut.status, 429, 'five wrong sms-verify codes trip the shared failure throttle');
+    await locking.close();
+
+    // ── 必补场景：取消/中止——close() 清空挑战 Map（停用插件 ctx.effect 反注册调 service.close）──
+    const closing = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'close-')), keychain: vaultKeychain().keychain, now: () => failClock.at, sendSms: synthProviderSend });
+    const closeSetup = await call(closing, 'setup', { username: 'close_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    await call(closing, 'step-up', { currentPassword: 'Synthetic-password-136!' }, closeSetup.cookie);
+    await call(closing, 'sms-setup', { phone: '+86 138 0000 9999', currentPassword: 'Synthetic-password-136!' }, closeSetup.cookie);
+    const closeLogin = await call(closing, 'login', { username: 'close_sms', password: 'Synthetic-password-136!' });
+    await closing.close();
+    const afterClose = await call(closing, 'sms-verify', { challengeId: closeLogin.value.challengeId, smsCode: lastCode() });
+    assert.equal(afterClose.status, 503);
+    assert.equal(afterClose.value.error, 'access_service_closed');
+
+    // ── 预期 6：查询/存储失败 503 脱敏、cookie 保留、无写入 ──
+    const corruptStore = vaultKeychain();
+    const corrupt = createAccessService({ dataDir: mkdtempSync(join(rig.root, 'corrupt-')), keychain: corruptStore.keychain, now: () => failClock.at, sendSms: synthProviderSend });
+    const corruptSetup = await call(corrupt, 'setup', { username: 'corrupt_sms', password: 'Synthetic-password-136!', confirmPassword: 'Synthetic-password-136!' });
+    await call(corrupt, 'step-up', { currentPassword: 'Synthetic-password-136!' }, corruptSetup.cookie);
+    writeFileSync(corrupt.accountPath, '{corrupt');
+    const corruptSms = await call(corrupt, 'sms-setup', { phone: '+86 138 0000 0000', currentPassword: 'Synthetic-password-136!' }, corruptSetup.cookie);
+    assert.equal(corruptSms.status, 503);
+    assert.equal(corruptSms.value.error, 'access_account_corrupt');
+    assert.equal(corruptSms.response.headers.get('set-cookie'), null, '503 desensitized response keeps the cookie untouched');
+    assert.equal(readFileSync(corrupt.accountPath, 'utf8'), '{corrupt', 'no write on storage failure');
+    const corruptAuthorize = await corrupt.authorizeRequest(resource(corruptSetup.cookie, { 'x-juscite-assurance': 'mfa' }));
+    assert.equal(corruptAuthorize.status, 503);
+    await corrupt.close();
+
+    // ── 预期 5：零 googleapis / 零邮件 SMTP 外呼；界面无邮箱验证码与 Google 登录入口 ──
+    const rigHttpSample = await rig.request('/access/status', undefined, 'workspace');
+    assert.equal(rigHttpSample.status, 200, 'rig official HTTP path serves access status');
+    assert.ok(destinations.length > 0, 'outbound fetch wrapper captured traffic');
+    assert.ok(destinations.every((d) => d.startsWith('http://127.0.0.1:')), 'every request stayed on the loopback synthetic endpoints');
+    assert.ok(!destinations.some((d) => d.includes('googleapis.com') || d.includes('accounts.google.com')), 'zero Google endpoints contacted');
+    const clientSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/workspace-client.js'), 'utf8');
+    assert.ok(clientSource.includes('短信验证'), 'client has the SMS second-factor tab');
+    assert.ok(clientSource.includes('sms-verify'), 'client completes login via sms-verify');
+    // workspace-client.js 为共享文件（含其他包的邮件页文案）；入口断言限定在 AccessPanel 组件范围内。
+    const panelSource = clientSource.slice(clientSource.indexOf('function AccessPanel'), clientSource.indexOf('function Profile'));
+    assert.ok(panelSource.length > 1000, 'AccessPanel segment located');
+    assert.ok(!panelSource.includes('邮箱验证码') && !/smtp/i.test(panelSource), 'no email-OTP entry in the access client');
+    assert.ok(!panelSource.includes('signin_with_google') && !panelSource.includes('Google 登录'), 'no Google OAuth login entry');
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    assert.ok(!/googleapis|accounts\.google/i.test(clientBundle), 'built bundle has no Google endpoint references');
+    assert.ok(clientBundle.includes('sms-verify'), 'built bundle carries the two-phase login');
+  } finally {
+    globalThis.fetch = originalFetch;
+    provider.closeAllConnections?.();
+    if (provider.listening) provider.close();
+    await rig.close();
+  }
+});

@@ -1,16 +1,20 @@
 /** #136: workspace-owned local access protection. No business data or secrets in this file's store. */
-import { createHash, createHmac, pbkdf2, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, pbkdf2, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 export const ACCESS_COOKIE = 'juscite_access'
 export const ACCESS_ROUTES = ['status', 'authorize', 'setup', 'login', 'logout', 'step-up', 'password', 'username', 'questions',
-  'totp-start', 'totp-confirm', 'totp-disable', 'recovery-policy', 'recovery-challenge', 'recover', 'disable']
+  'totp-start', 'totp-confirm', 'totp-disable', 'recovery-policy', 'recovery-challenge', 'recover', 'disable',
+  'sms-setup', 'sms-setup-confirm', 'sms-verify', 'sms-disable']
 export const RECOVERY_POLICIES = ['offline', 'questions', 'questions-recovery-code', 'questions-totp', 'questions-totp-recovery-code']
 const PREFIX = '/api/juscite-workspace/access/'
 const SESSION_TTL = 12 * 60 * 60 * 1000
 const STEP_UP_TTL = 15 * 60 * 1000
+const OTP_TTL = 10 * 60_000
+const OTP_RESEND = 60_000
+const OTP_MAX_ATTEMPTS = 5
 const ITERATIONS = 600_000
 const derive = promisify(pbkdf2)
 const hash = value => createHash('sha256').update(value).digest('hex')
@@ -78,8 +82,32 @@ function totpCounter(secret, code, time, previous = -1) {
   }
   fail('access_credentials_invalid', 401)
 }
+/** A0456（SMS 第二步）与 P14-W06（sso/资源 OTP）共用的六位码挑战原语：Map 里只存
+ * sha256(码+key) 摘要与元数据，明文码只在返回值出现一次；过期清扫沿 recovery-challenge 样式。 */
+export function issueOtpChallenge(challenges, key, now) {
+  for (const [id, entry] of challenges) if (entry.expiresAt <= now) challenges.delete(id)
+  while (challenges.size >= 16) challenges.delete(challenges.keys().next().value)
+  const previous = challenges.get(key)
+  if (previous && previous.lastSentAt + OTP_RESEND > now) fail('access_otp_resend_too_early', 429)
+  const code = String(randomInt(100000, 1000000))
+  const expiresAt = now + OTP_TTL
+  challenges.set(key, { digest: hash(code + key), expiresAt, attempts: 0, lastSentAt: now, consumed: false })
+  return { code, expiresAt }
+}
+export function verifyOtpChallenge(challenges, key, code, now) {
+  const entry = challenges.get(key)
+  if (!entry || entry.consumed) fail('access_otp_invalid', 401)
+  if (entry.expiresAt <= now) { challenges.delete(key); fail('access_otp_expired', 401) }
+  if (typeof code !== 'string' || !/^\d{6}$/.test(code) || !equal(Buffer.from(hash(code + key)), Buffer.from(entry.digest))) {
+    entry.attempts++
+    if (entry.attempts >= OTP_MAX_ATTEMPTS) challenges.delete(key)
+    fail('access_otp_invalid', 401)
+  }
+  entry.consumed = true
+  return { expiresAt: entry.expiresAt }
+}
 
-export function createAccessService({ dataDir, keychain, now = Date.now }) {
+export function createAccessService({ dataDir, keychain, sendSms, now = Date.now }) {
   if (!dataDir) throw new Error('access_data_dir_required')
   const directory = join(resolve(dataDir), 'access-protection')
   const accountPath = accessAccountPath(dataDir)
@@ -112,8 +140,11 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
       || !Array.isArray(account.recoveryHashes) || account.recoveryHashes.length > 8
       || account.recoveryHashes.some(h => !/^[a-f0-9]{64}$/.test(h))
       || (account.recoveryPolicy !== 'offline' && account.questions.length !== 3)
-      || (account.recoveryPolicy.includes('totp') && !account.totpEnabled)) fail('access_account_corrupt', 503)
-    return account
+      || (account.recoveryPolicy.includes('totp') && !account.totpEnabled)
+      || (account.smsMfaEnabled !== undefined && typeof account.smsMfaEnabled !== 'boolean')
+      || (account.smsPhone !== undefined && (typeof account.smsPhone !== 'string' || account.smsPhone.length > 32))) fail('access_account_corrupt', 503)
+    // A0456：SMS 第二步字段为可选增量；旧 account.json（version 1，无 sms 字段）缺省视为 false/''。
+    return { smsMfaEnabled: false, smsPhone: '', ...account }
   }
   const save = account => {
     checkPaths()
@@ -147,11 +178,14 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
     }
     return { ...found, id }
   }
-  const authorize = (request, { stepUp = false } = {}) => {
+  const authorize = (request, { stepUp = false, enrolledMfa = false } = {}) => {
     const account = read()
     if (!account) return { ok: true, enabled: false, authenticated: false, stepUp: false }
     const current = session(request, account)
     if (!current) return { ok: false, status: 401, error: 'access_login_required' }
+    // A1008：调用方要求 MFA 保证且账户已登记任一第二步因子而未升阶时拦截；未登记账户不受影响。
+    if ((account.totpEnabled || account.smsMfaEnabled) && enrolledMfa && current.stepUpUntil <= now())
+      return { ok: false, status: 403, error: 'access_step_up_required' }
     if (stepUp && current.stepUpUntil <= now()) return { ok: false, status: 403, error: 'access_step_up_required' }
     return { ok: true, enabled: true, authenticated: true, username: account.username, stepUp: current.stepUpUntil > now() }
   }
@@ -182,10 +216,21 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
       account.lastTotpCounter = counter
     }
   }
+  // A0456：短信发送经注入的 sendSms；未注入具名 503，发送失败同样具名并经 catch 计入 failures 节流。
+  const smsCodeMessage = code => 'Juscite 验证码 ' + code
+  const sendSmsOr = async (phone, text) => {
+    if (typeof sendSms !== 'function') fail('access_sms_unavailable', 503)
+    try { await sendSms(phone, text) } catch { fail('access_sms_send_failed', 503) }
+  }
+  const smsPhoneField = value => {
+    if (typeof value !== 'string' || !/^\+?[0-9]([0-9\s-]{2,18})[0-9]$/.test(value.trim())) fail('access_sms_phone_invalid')
+    return value.trim()
+  }
   const publicState = (request, account) => {
     const current = account && session(request, account)
     return { initialized: !!account, enabled: !!account, authenticated: !!current, stepUp: !!current && current.stepUpUntil > now(),
       ...(current ? { username: account.username, totpEnabled: account.totpEnabled,
+        smsMfaEnabled: !!account.smsMfaEnabled, smsPhone: account.smsMfaEnabled ? account.smsPhone.slice(-4) : '',
         questions: account.questions.map(q => q.question), recoveryPolicy: account.recoveryPolicy,
         recoveryCodesRemaining: account.recoveryHashes.length, sessionExpiresAt: current.expiresAt,
         stepUpExpiresAt: current.stepUpUntil } : {}) }
@@ -205,7 +250,8 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
       const account = read()
       if (action === 'status') return request.method === 'HEAD' ? new Response(null, { headers: { 'cache-control': 'no-store' } }) : json({ ok: true, ...publicState(request, account) })
       if (action === 'authorize') {
-        const result = authorize(request, { stepUp: request.headers.get('x-juscite-step-up') === '1' })
+        const result = authorize(request, { stepUp: request.headers.get('x-juscite-step-up') === '1',
+          enrolledMfa: request.headers.get('x-juscite-assurance') === 'mfa' })
         return json(result, result.ok ? 200 : result.status)
       }
       if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) fail('access_json_required')
@@ -232,6 +278,24 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
         throttle()
         if (typeof body.username !== 'string' || body.username.toLowerCase() !== account.username.toLowerCase()) fail('access_credentials_invalid', 401)
         await credential(account, { currentPassword: body.password, totpCode: body.totpCode }, null)
+        failures = 0
+        // A0456：绑定短信验证后登录改两段——口令通过先发短信挑战，sms-verify 通过才建会话。
+        if (account.smsMfaEnabled) {
+          const challengeId = token()
+          const key = hash(account.id + ':login:' + challengeId)
+          const issued = issueOtpChallenge(challenges, key, now())
+          try { await sendSmsOr(account.smsPhone, smsCodeMessage(issued.code)) }
+          catch (error) { challenges.delete(key); throw error }
+          return json({ ok: true, smsRequired: true, challengeId, expiresAt: issued.expiresAt })
+        }
+        const logged = login(request, account)
+        return json({ ok: true, authenticated: true, username: account.username, sessionExpiresAt: logged.expiresAt }, 200, logged.setCookie)
+      }
+      if (action === 'sms-verify') {
+        // 登录第二段：无会话，凭 challengeId+短信码换会话；key 绑定账户 id 防跨账户使用。
+        throttle()
+        if (typeof body.challengeId !== 'string' || body.challengeId.length > 128) fail('access_otp_invalid', 401)
+        verifyOtpChallenge(challenges, hash(account.id + ':login:' + body.challengeId), body.smsCode, now())
         failures = 0
         const logged = login(request, account)
         return json({ ok: true, authenticated: true, username: account.username, sessionExpiresAt: logged.expiresAt }, 200, logged.setCookie)
@@ -284,6 +348,36 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
         sessions.get(current.id).stepUpUntil = now() + STEP_UP_TTL
         failures = 0
         return json({ ok: true, stepUpExpiresAt: now() + STEP_UP_TTL })
+      }
+      if (action === 'sms-setup') {
+        // A0456 绑定流程：升阶会话+口令复核 → 向新号码发挑战 → 发送成功才暂存号码；
+        // confirm 通过且号码一致才绑定。发送失败不留挑战、不暂存、不绑定。
+        const elevated = requireSession(request, account, true)
+        await credential(account, body, current, false)
+        const phone = smsPhoneField(body.phone)
+        const pendingKey = 'workspace.access.sms.pending.' + elevated.id
+        const key = hash(account.id + ':sms-setup')
+        const issued = issueOtpChallenge(challenges, key, now())
+        try { await sendSmsOr(phone, smsCodeMessage(issued.code)) }
+        catch (error) { challenges.delete(key); throw error }
+        await secret('set', pendingKey, phone)
+        return json({ ok: true, expiresAt: issued.expiresAt })
+      }
+      if (action === 'sms-setup-confirm') {
+        const elevated = requireSession(request, account, true)
+        const pendingPhone = await secret('get', 'workspace.access.sms.pending.' + elevated.id)
+        if (typeof body.phone !== 'string' || body.phone.trim() !== String(pendingPhone ?? '')) fail('access_sms_phone_mismatch')
+        verifyOtpChallenge(challenges, hash(account.id + ':sms-setup'), body.smsCode, now())
+        save({ ...account, smsMfaEnabled: true, smsPhone: String(pendingPhone) })
+        await secret('delete', 'workspace.access.sms.pending.' + elevated.id)
+        return json({ ok: true, smsMfaEnabled: true })
+      }
+      if (action === 'sms-disable') {
+        const elevated = requireSession(request, account, true)
+        save({ ...account, smsMfaEnabled: false, smsPhone: '' })
+        challenges.delete(hash(account.id + ':sms-setup'))
+        await secret('delete', 'workspace.access.sms.pending.' + elevated.id)
+        return json({ ok: true, smsMfaEnabled: false })
       }
       if (action === 'username') {
         const username = usernameField(body.username)
@@ -367,7 +461,8 @@ export function createAccessService({ dataDir, keychain, now = Date.now }) {
       fail('access_route_unavailable', 404)
     } catch (error) {
       const status = error instanceof AccessError ? error.status : 503
-      if (status === 401 && ['access_credentials_invalid', 'access_totp_required', 'access_recovery_challenge_invalid'].includes(error.message)) { failures++; if (failures >= 5) blockedUntil = now() + 30_000 }
+      if ((status === 401 && ['access_credentials_invalid', 'access_totp_required', 'access_recovery_challenge_invalid', 'access_otp_invalid', 'access_otp_expired'].includes(error.message))
+        || error.message === 'access_sms_send_failed') { failures++; if (failures >= 5) blockedUntil = now() + 30_000 }
       return json({ ok: false, error: error instanceof AccessError ? error.message : 'access_operation_failed',
         ...(status === 429 ? { retryAfter: Math.ceil((blockedUntil - now()) / 1000) } : {}) }, status)
     }
@@ -395,7 +490,9 @@ export function mountAccessRoutes(ctx, options) {
       // The root guard passes its ORIGINAL business Request here. Do not parse
       // that URL as an access route or consume the business request body.
       if (action === 'authorize') {
-        const result = await service.authorizeRequest(request, { stepUp: request.headers.get('x-juscite-step-up') === '1' })
+        const result = await service.authorizeRequest(request, {
+          stepUp: request.headers.get('x-juscite-step-up') === '1',
+          enrolledMfa: request.headers.get('x-juscite-assurance') === 'mfa' })
         return Response.json(result, { status: result.ok ? 200 : result.status, headers: { 'cache-control': 'no-store' } })
       }
       return service.handle(request)

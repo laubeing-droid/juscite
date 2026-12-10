@@ -693,7 +693,19 @@ export function apply(ctx, config = {}) {
     },
   }))
   mountIntakeRoutes(ctx, config)
-  mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain })
+  // ── P14-W01（A0456）：短信第二步的发送通道按 config.accessSms={endpoint} 注入；
+  // 未配置时不传 sendSms（access.js 具名 access_sms_unavailable）。token 取自 keychain。
+  const accessSms = config.accessSms
+  mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain,
+    ...(accessSms?.endpoint ? { sendSms: async (phone, text) => {
+      ctx.connection.assertOutbound(new URL(accessSms.endpoint).hostname)
+      const token = await ctx.keychain.get('workspace.access.sms.token')
+      const response = await fetch(accessSms.endpoint, { method: 'POST',
+        headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+        body: JSON.stringify({ phone, text }), signal: AbortSignal.timeout(10000) })
+      if (!response.ok) throw new Error('access_sms_provider_rejected_' + response.status)
+      return response
+    } } : {}) })
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
   const privacyService = mountPrivacyRoutes(ctx, { documentReview })

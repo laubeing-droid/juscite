@@ -272,7 +272,8 @@ try {
     try {
       const mounted = await host.mountPackage(pkg, { config: { dataDir: join(root, 'host-access-data'), accessModule: pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/access.js')).href } })
       check('real host mounts access owner fixture', () => ok(mounted[0]?.status === 'started'))
-      check('exact 16 owner routes registered without adding runtime routes', () => ok(host.connectionFetchRoutesList().length === 16 && ACCESS_ROUTES.length === 16))
+      // P14-W01：ACCESS_ROUTES 按 A0456 追加四条 SMS 第二步路由（owner 路由闭集随施工单扩为 20；仍无 runtime 私加路由）。
+      check('exact 20 owner routes registered without adding runtime routes', () => ok(host.connectionFetchRoutesList().length === 20 && ACCESS_ROUTES.length === 20))
       const route = action => host.connectionFetchResolve('/api/juscite-workspace/access/' + action)
       const initial = await route('setup').fetch(req('setup', { username: 'host_136', password: password0, confirmPassword: password0 }))
       const cookie = initial.headers.get('set-cookie')?.split(';')[0]

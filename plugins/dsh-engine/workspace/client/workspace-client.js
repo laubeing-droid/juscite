@@ -29,6 +29,10 @@ import { Recording } from './voice/audio.ts'
     access_recovery_disabled: '未开启在线找回。请使用已保存的账户维护方案。', access_recovery_challenge_invalid: '找回请求已失效，请重新获取问题。',
     access_totp_not_enabled: '请先绑定动态验证码再选择此策略。', access_rate_limited: '验证失败次数过多，请稍后重试。',
     access_state_invalid: '访问保护资料不可用，已拒绝访问。请从有效备份或账户维护记录排查。',
+    access_sms_required: '请输入短信验证码完成登录。', access_sms_unavailable: '短信通道未配置，请使用动态验证码或密保问题。',
+    access_otp_invalid: '验证码不正确或已使用。', access_otp_expired: '验证码已过期，请重新获取。',
+    access_otp_resend_too_early: '发送过于频繁，请稍后再试。', access_sms_phone_invalid: '手机号码格式不正确，请检查后重试。',
+    access_sms_phone_mismatch: '手机号码与发送挑战时不一致，请重新获取验证码。', access_sms_send_failed: '短信发送未完成，请稍后重试。',
   }
   async function access(action, body) {
     const r = await window.dsGui.runtimeRequest(accessPrefix + action, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
@@ -40,6 +44,7 @@ import { Recording } from './voice/audio.ts'
     const [state, setState] = useState(null), [view, setView] = useState(initialStepUp ? 'stepup' : 'summary'), [tab, setTab] = useState('password')
     const [form, setForm] = useState({}), [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [codes, setCodes] = useState(null)
     const [binding, setBinding] = useState(null), [challenge, setChallenge] = useState(null), [showPassword, setShowPassword] = useState(false)
+    const [smsLogin, setSmsLogin] = useState(null)
     const [failed, setFailed] = useState(false), dialogRef = useRef(null)
     const reload = async () => { const value = await access('status'); setState(value); return value }
     useEffect(() => { let live = true; access('status').then(value => { if (live) setState(value) }).catch(error => { if (live) setNotice(error.message) }); return () => { live = false } }, [])
@@ -62,6 +67,10 @@ import { Recording } from './voice/audio.ts'
         if (action === 'totp-start') setBinding(value)
         if (action === 'recovery-challenge') setChallenge(value)
         if (['totp-confirm', 'totp-disable'].includes(action)) setBinding(null)
+        // P14-W01（A0456）：登录口令通过后若绑定短信验证，服务端返回 smsRequired+challengeId，
+        // 切到短信验证码输入视图；sms-verify 通过才建会话。
+        if (action === 'login' && value.smsRequired) { setSmsLogin({ challengeId: value.challengeId }); setNotice(accessErrors.access_sms_required); setForm({}); return value }
+        if (action === 'sms-verify') setSmsLogin(null)
         await reload(); window.dispatchEvent(new Event('juscite:access-changed'))
         if (done) { setForm({}); setView('summary'); setChallenge(null); setNotice('操作已完成') }
         if (action === 'step-up') onVerified?.(true)
@@ -84,9 +93,13 @@ import { Recording } from './voice/audio.ts'
       challenge.requiresRecoveryCode && field('recoveryCode', '一次性恢复码', 'password', true), challenge.requiresTotp && field('totpCode', '动态验证码', 'text', true),
       field('password', '新密码（至少8位）', 'password', true), field('confirmPassword', '确认新密码', 'password', true)))
       : submit(() => run('recovery-challenge', { username: form.username || '' }, { done: false }), field('username', '找回账户的用户名', 'text', true))
-    else if (state?.enabled && !state.authenticated) body = h(React.Fragment, null,
-      submit(() => run('login', form), h(React.Fragment, null, field('username', '登录用户名', 'text', true), field('password', '登录密码', 'password', true), field('totpCode', '动态验证码（未开启可留空）'))),
-      button('忘记口令', () => { setForm({}); setView('recover') }))
+    else if (state?.enabled && !state.authenticated) body = smsLogin ? h(React.Fragment, null,
+      submit(() => run('sms-verify', { challengeId: smsLogin.challengeId, smsCode: form.smsCode || '' }, { done: false }), h(React.Fragment, null,
+        h('p', { style: { marginTop: 12 } }, '验证码已发送到绑定手机，10 分钟内有效。'), field('smsCode', '短信验证码', 'text', true))),
+      button('返回口令登录', () => { setSmsLogin(null); setNotice(''); setForm({}) }))
+      : h(React.Fragment, null,
+        submit(() => run('login', form), h(React.Fragment, null, field('username', '登录用户名', 'text', true), field('password', '登录密码', 'password', true), field('totpCode', '动态验证码（未开启可留空）'))),
+        button('忘记口令', () => { setForm({}); setView('recover') }))
     else if (view === 'account' && state?.authenticated) body = h('div', { style: { position: 'fixed', inset: 0, zIndex: 80, padding: 24, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,.28)' }, onClick: event => { if (event.target === event.currentTarget) { setView('summary'); setForm({}); setBinding(null) } } }, h('div', { ref: dialogRef, role: 'dialog', 'aria-modal': true, 'aria-label': '账户与安全', onKeyDown: event => {
       if (event.key === 'Escape') { setView('summary'); setForm({}); setBinding(null) }
       if (event.key === 'Tab') {
@@ -98,7 +111,7 @@ import { Recording } from './voice/audio.ts'
       h('h3', { style: { fontSize: 18, fontWeight: 600 } }, '账户与安全'),
       notice && h('p', { role: failed ? 'alert' : 'status', style: { marginTop: 12, color: failed ? 'var(--ds-danger)' : 'var(--ds-text)' } }, notice),
       h('label', { style: { display: 'block', marginTop: 12 } }, h('input', { type: 'checkbox', checked: showPassword, onChange: e => setShowPassword(e.target.checked) }), ' 显示本次输入的口令'),
-      h('div', { role: 'tablist', 'aria-label': '账户安全分类', style: { display: 'flex', flexWrap: 'wrap' } }, [['password', '登录口令'], ['username', '用户名'], ['questions', '密保找回'], ['totp', '二次验证'], ['policy', '找回策略']].map(([key, label]) => button(label, () => { setTab(key); setForm({}); setNotice('') }, { key, role: 'tab', 'aria-selected': key === tab }))),
+      h('div', { role: 'tablist', 'aria-label': '账户安全分类', style: { display: 'flex', flexWrap: 'wrap' } }, [['password', '登录口令'], ['username', '用户名'], ['questions', '密保找回'], ['totp', '二次验证'], ['sms', '短信验证'], ['policy', '找回策略']].map(([key, label]) => button(label, () => { setTab(key); setForm({}); setNotice('') }, { key, role: 'tab', 'aria-selected': key === tab }))),
       tab === 'password' && submit(() => run('password', form), h(React.Fragment, null, h('p', { style: { marginTop: 12 } }, '口令以随机盐和60万次PBKDF2-SHA256保存。修改后其他会话失效。'), credentials(true), field('password', '新密码（至少8位）', 'password', true), field('confirmPassword', '确认新密码', 'password', true))),
       tab === 'username' && submit(() => run('username', form), h(React.Fragment, null, field('username', '新用户名', 'text', true), field('currentPassword', '当前密码（重新验证）', 'password', true))),
       tab === 'questions' && submit(() => run('questions', { ...form, questions: [0, 1, 2].map(i => ({ question: form['question' + i] || '', answer: form['answer' + i] || '' })) }), h(React.Fragment, null,
@@ -115,6 +128,13 @@ import { Recording } from './voice/audio.ts'
             h('p', { style: { overflowWrap: 'anywhere', marginTop: 12 } }, '手工绑定密钥：' + binding.secret), h('p', null, '请勿将此密钥或二维码发给他人；过期后须重新绑定。'),
             field('totpCode', '绑定验证码', 'text', true), button('确认绑定', () => run('totp-confirm', { totpCode: form.totpCode || '' }, { elevate: true })))
           : button('开启二次验证', () => run('totp-start', {}, { elevate: true, done: false }))),
+      tab === 'sms' && h('div', null, h('p', { style: { marginTop: 12 } }, state.smsMfaEnabled ? '已绑定短信验证（尾号 ' + state.smsPhone + '）。登录需在口令之外输入短信验证码。' : '尚未绑定。绑定后登录需输入短信验证码作为第二步；须已配置本机短信通道。'),
+        credentials(),
+        state.smsMfaEnabled ? button('停用短信验证', () => run('sms-disable', {}, { elevate: true }))
+          : h(React.Fragment, null, field('phone', '手机号码', 'text', true),
+            button('发送挑战', () => run('sms-setup', { phone: (form.phone || '').trim() }, { elevate: true, done: false })),
+            field('smsCode', '短信验证码', 'text', true),
+            button('确认绑定', () => run('sms-setup-confirm', { phone: (form.phone || '').trim(), smsCode: form.smsCode || '' }, { elevate: true })))),
       button('关闭弹窗', () => { setView('summary'); setForm({}); setBinding(null) })))
     return h('section', { 'data-access-panel': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
       h('h2', { style: { fontSize: 20, fontWeight: 600 } }, '安全与访问'),

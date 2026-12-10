@@ -2469,3 +2469,31 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   头注声明来源与改动；无 LICENSE 文件可随附）与 mike-workflows SKILL.md
   （MIT，LICENSE.txt 原已在目录）。channel 来源件（research.js 相关）未逐字复制
   任何函数（原符号不可得，按契约实现），无新增披露面。
+
+## P14-W01 本机访问保护增强：MFA 分级门禁与 SMS 第二步验证（2026-12-10；来源=行为参照+全部新写，无复制原件）
+
+- `plugins/dsh-engine/workspace/access.js`（共享 modify；改 createAccessService、
+  ACCESS_ROUTES、read、authorize、handle、credential 周边与 mountAccessRoutes 转发）：
+  A1008 的 authorize 增加 enrolledMfa 选项（x-juscite-assurance: mfa 头映射，已登记
+  totp/sms 因子未升阶 403 access_step_up_required，未登记不受影响，查询异常沿现
+  503 脱敏）；A0456 新写 SMS 第二步四路由（sms-setup/sms-setup-confirm/sms-verify/
+  sms-disable）与模块级导出 issueOtpChallenge/verifyOtpChallenge 六位码挑战原语
+  （P14-W06 sso/资源 OTP 复用同一对，不复制第二份）；登录两段化（绑定后口令通过先发
+  短信挑战，sms-verify 通过才建会话）；account.json 增可选 smsMfaEnabled/smsPhone
+  （version 仍 1，缺省 false/'' 兼容旧档）。发送通道由 index.js 注入 sendSms，本文件
+  不含任何 Twilio 调用。
+- `plugins/dsh-engine/workspace/index.js`（共享 modify，仅 apply() 内 mountAccessRoutes
+  调用处）：config.accessSms={endpoint} 配置时构造 sendSms 注入（assertOutbound 域名
+  门 + keychain 读 'workspace.access.sms.token' 作 Bearer + AbortSignal.timeout(10000)
+  + 非 2xx 抛错）；未配置不传该参数。
+- `plugins/dsh-engine/workspace/client/workspace-client.js`（共享 modify，只动
+  AccessPanel/access/accessErrors）：新增「短信验证」页签（绑定状态尾号/发送挑战/
+  确认绑定/停用）、8 条 SMS 错误中文映射、登录两段视图（smsRequired→验证码输入）。
+- 来源声明（对应施工单 A0456 取材义务）：docassemble
+  docassemble_webapp/docassemble/webapp/users/views.py（MIT；:765 起 mfa_setup/
+  mfa_sms_setup 流程与 :855 send_sms）**只作流程行为参照（设置先升阶→向新号码发挑战
+  →验证通过才绑定），未逐字复制任何代码**；mike/backend/src/middleware/auth.ts
+  （:331 requireMfaIfEnrolled / :25 reportMfaAssuranceFailure）同为行为参照，未复制。
+  Prism 邮件 OTP（K0216）、response-schema Google OAuth（C109）按施工单整体不引入。本包全部
+  新写，无上游原件入仓，无新增 LICENSE/NOTICE 义务；docassemble MIT 声明仅本段引用
+  记录，不改变本仓许可。

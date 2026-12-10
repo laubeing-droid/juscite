@@ -1538,7 +1538,15 @@ var accessErrors = {
   access_recovery_challenge_invalid: "\u627E\u56DE\u8BF7\u6C42\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u95EE\u9898\u3002",
   access_totp_not_enabled: "\u8BF7\u5148\u7ED1\u5B9A\u52A8\u6001\u9A8C\u8BC1\u7801\u518D\u9009\u62E9\u6B64\u7B56\u7565\u3002",
   access_rate_limited: "\u9A8C\u8BC1\u5931\u8D25\u6B21\u6570\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002",
-  access_state_invalid: "\u8BBF\u95EE\u4FDD\u62A4\u8D44\u6599\u4E0D\u53EF\u7528\uFF0C\u5DF2\u62D2\u7EDD\u8BBF\u95EE\u3002\u8BF7\u4ECE\u6709\u6548\u5907\u4EFD\u6216\u8D26\u6237\u7EF4\u62A4\u8BB0\u5F55\u6392\u67E5\u3002"
+  access_state_invalid: "\u8BBF\u95EE\u4FDD\u62A4\u8D44\u6599\u4E0D\u53EF\u7528\uFF0C\u5DF2\u62D2\u7EDD\u8BBF\u95EE\u3002\u8BF7\u4ECE\u6709\u6548\u5907\u4EFD\u6216\u8D26\u6237\u7EF4\u62A4\u8BB0\u5F55\u6392\u67E5\u3002",
+  access_sms_required: "\u8BF7\u8F93\u5165\u77ED\u4FE1\u9A8C\u8BC1\u7801\u5B8C\u6210\u767B\u5F55\u3002",
+  access_sms_unavailable: "\u77ED\u4FE1\u901A\u9053\u672A\u914D\u7F6E\uFF0C\u8BF7\u4F7F\u7528\u52A8\u6001\u9A8C\u8BC1\u7801\u6216\u5BC6\u4FDD\u95EE\u9898\u3002",
+  access_otp_invalid: "\u9A8C\u8BC1\u7801\u4E0D\u6B63\u786E\u6216\u5DF2\u4F7F\u7528\u3002",
+  access_otp_expired: "\u9A8C\u8BC1\u7801\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u3002",
+  access_otp_resend_too_early: "\u53D1\u9001\u8FC7\u4E8E\u9891\u7E41\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002",
+  access_sms_phone_invalid: "\u624B\u673A\u53F7\u7801\u683C\u5F0F\u4E0D\u6B63\u786E\uFF0C\u8BF7\u68C0\u67E5\u540E\u91CD\u8BD5\u3002",
+  access_sms_phone_mismatch: "\u624B\u673A\u53F7\u7801\u4E0E\u53D1\u9001\u6311\u6218\u65F6\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u83B7\u53D6\u9A8C\u8BC1\u7801\u3002",
+  access_sms_send_failed: "\u77ED\u4FE1\u53D1\u9001\u672A\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002"
 };
 async function access(action, body) {
   const r = await window.dsGui.runtimeRequest(accessPrefix + action, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
@@ -1550,6 +1558,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
   const [state, setState] = useState6(null), [view, setView] = useState6(initialStepUp ? "stepup" : "summary"), [tab, setTab] = useState6("password");
   const [form, setForm] = useState6({}), [busy, setBusy] = useState6(false), [notice, setNotice] = useState6(""), [codes, setCodes] = useState6(null);
   const [binding, setBinding] = useState6(null), [challenge, setChallenge] = useState6(null), [showPassword, setShowPassword] = useState6(false);
+  const [smsLogin, setSmsLogin] = useState6(null);
   const [failed, setFailed] = useState6(false), dialogRef = useRef7(null);
   const reload = async () => {
     const value = await access("status");
@@ -1595,6 +1604,13 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
       if (action === "totp-start") setBinding(value);
       if (action === "recovery-challenge") setChallenge(value);
       if (["totp-confirm", "totp-disable"].includes(action)) setBinding(null);
+      if (action === "login" && value.smsRequired) {
+        setSmsLogin({ challengeId: value.challengeId });
+        setNotice(accessErrors.access_sms_required);
+        setForm({});
+        return value;
+      }
+      if (action === "sms-verify") setSmsLogin(null);
       await reload();
       window.dispatchEvent(new Event("juscite:access-changed"));
       if (done) {
@@ -1647,7 +1663,21 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
     field("password", "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C118\u4F4D\uFF09", "password", true),
     field("confirmPassword", "\u786E\u8BA4\u65B0\u5BC6\u7801", "password", true)
   )) : submit(() => run("recovery-challenge", { username: form.username || "" }, { done: false }), field("username", "\u627E\u56DE\u8D26\u6237\u7684\u7528\u6237\u540D", "text", true));
-  else if (state?.enabled && !state.authenticated) body = h3(
+  else if (state?.enabled && !state.authenticated) body = smsLogin ? h3(
+    React3.Fragment,
+    null,
+    submit(() => run("sms-verify", { challengeId: smsLogin.challengeId, smsCode: form.smsCode || "" }, { done: false }), h3(
+      React3.Fragment,
+      null,
+      h3("p", { style: { marginTop: 12 } }, "\u9A8C\u8BC1\u7801\u5DF2\u53D1\u9001\u5230\u7ED1\u5B9A\u624B\u673A\uFF0C10 \u5206\u949F\u5185\u6709\u6548\u3002"),
+      field("smsCode", "\u77ED\u4FE1\u9A8C\u8BC1\u7801", "text", true)
+    )),
+    button("\u8FD4\u56DE\u53E3\u4EE4\u767B\u5F55", () => {
+      setSmsLogin(null);
+      setNotice("");
+      setForm({});
+    })
+  ) : h3(
     React3.Fragment,
     null,
     submit(() => run("login", form), h3(React3.Fragment, null, field("username", "\u767B\u5F55\u7528\u6237\u540D", "text", true), field("password", "\u767B\u5F55\u5BC6\u7801", "password", true), field("totpCode", "\u52A8\u6001\u9A8C\u8BC1\u7801\uFF08\u672A\u5F00\u542F\u53EF\u7559\u7A7A\uFF09"))),
@@ -1682,7 +1712,7 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
     h3("h3", { style: { fontSize: 18, fontWeight: 600 } }, "\u8D26\u6237\u4E0E\u5B89\u5168"),
     notice && h3("p", { role: failed ? "alert" : "status", style: { marginTop: 12, color: failed ? "var(--ds-danger)" : "var(--ds-text)" } }, notice),
     h3("label", { style: { display: "block", marginTop: 12 } }, h3("input", { type: "checkbox", checked: showPassword, onChange: (e) => setShowPassword(e.target.checked) }), " \u663E\u793A\u672C\u6B21\u8F93\u5165\u7684\u53E3\u4EE4"),
-    h3("div", { role: "tablist", "aria-label": "\u8D26\u6237\u5B89\u5168\u5206\u7C7B", style: { display: "flex", flexWrap: "wrap" } }, [["password", "\u767B\u5F55\u53E3\u4EE4"], ["username", "\u7528\u6237\u540D"], ["questions", "\u5BC6\u4FDD\u627E\u56DE"], ["totp", "\u4E8C\u6B21\u9A8C\u8BC1"], ["policy", "\u627E\u56DE\u7B56\u7565"]].map(([key, label]) => button(label, () => {
+    h3("div", { role: "tablist", "aria-label": "\u8D26\u6237\u5B89\u5168\u5206\u7C7B", style: { display: "flex", flexWrap: "wrap" } }, [["password", "\u767B\u5F55\u53E3\u4EE4"], ["username", "\u7528\u6237\u540D"], ["questions", "\u5BC6\u4FDD\u627E\u56DE"], ["totp", "\u4E8C\u6B21\u9A8C\u8BC1"], ["sms", "\u77ED\u4FE1\u9A8C\u8BC1"], ["policy", "\u627E\u56DE\u7B56\u7565"]].map(([key, label]) => button(label, () => {
       setTab(key);
       setForm({});
       setNotice("");
@@ -1724,6 +1754,20 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
         field("totpCode", "\u7ED1\u5B9A\u9A8C\u8BC1\u7801", "text", true),
         button("\u786E\u8BA4\u7ED1\u5B9A", () => run("totp-confirm", { totpCode: form.totpCode || "" }, { elevate: true }))
       ) : button("\u5F00\u542F\u4E8C\u6B21\u9A8C\u8BC1", () => run("totp-start", {}, { elevate: true, done: false }))
+    ),
+    tab === "sms" && h3(
+      "div",
+      null,
+      h3("p", { style: { marginTop: 12 } }, state.smsMfaEnabled ? "\u5DF2\u7ED1\u5B9A\u77ED\u4FE1\u9A8C\u8BC1\uFF08\u5C3E\u53F7 " + state.smsPhone + "\uFF09\u3002\u767B\u5F55\u9700\u5728\u53E3\u4EE4\u4E4B\u5916\u8F93\u5165\u77ED\u4FE1\u9A8C\u8BC1\u7801\u3002" : "\u5C1A\u672A\u7ED1\u5B9A\u3002\u7ED1\u5B9A\u540E\u767B\u5F55\u9700\u8F93\u5165\u77ED\u4FE1\u9A8C\u8BC1\u7801\u4F5C\u4E3A\u7B2C\u4E8C\u6B65\uFF1B\u987B\u5DF2\u914D\u7F6E\u672C\u673A\u77ED\u4FE1\u901A\u9053\u3002"),
+      credentials(),
+      state.smsMfaEnabled ? button("\u505C\u7528\u77ED\u4FE1\u9A8C\u8BC1", () => run("sms-disable", {}, { elevate: true })) : h3(
+        React3.Fragment,
+        null,
+        field("phone", "\u624B\u673A\u53F7\u7801", "text", true),
+        button("\u53D1\u9001\u6311\u6218", () => run("sms-setup", { phone: (form.phone || "").trim() }, { elevate: true, done: false })),
+        field("smsCode", "\u77ED\u4FE1\u9A8C\u8BC1\u7801", "text", true),
+        button("\u786E\u8BA4\u7ED1\u5B9A", () => run("sms-setup-confirm", { phone: (form.phone || "").trim(), smsCode: form.smsCode || "" }, { elevate: true }))
+      )
     ),
     button("\u5173\u95ED\u5F39\u7A97", () => {
       setView("summary");

@@ -119,7 +119,7 @@ try {
   check('step-up-resume', 'generic dialog verifies with the owner before retrying the original operation', resumed.ok===true);
   await page.getByRole('button',{name:'账户与安全',exact:true}).click();
   let dialog=page.getByRole('dialog',{name:'账户与安全',exact:true});
-  check('five-tabs', 'account dialog has all five functional tabs', await dialog.getByRole('tab').count()===5);
+  check('six-tabs', 'account dialog has all six functional tabs (P14-W01 adds the SMS second-factor tab)', await dialog.getByRole('tab').count()===6);
   await dialog.getByRole('tab',{name:'用户名',exact:true}).click();
   await dialog.getByLabel('新用户名',{exact:true}).fill('synthetic-renamed');
   await dialog.getByLabel('当前密码（重新验证）',{exact:true}).fill('synthetic-ui-password'); await dialog.getByRole('button',{name:'提交',exact:true}).click();
