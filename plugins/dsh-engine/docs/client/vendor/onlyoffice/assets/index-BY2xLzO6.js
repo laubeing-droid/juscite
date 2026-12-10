@@ -3619,19 +3619,26 @@ var Wt = {
       }
     }
     async loadFontsForPdf() {
-      this.fontsLoaded ||
-        !this.x2tModule ||
-        (await Promise.all(
-          [`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`, `LiberationSans-Regular.ttf`].map(async (e) => {
-            try {
-              let t = await fetch(`${Ft}fonts/${e}`)
-              if (!t.ok) return
-              let n = new Uint8Array(await t.arrayBuffer())
-              this.x2tModule.FS.writeFile(`/working/fonts/${e}`, n)
-            } catch {}
-          })
-        ),
-        (this.fontsLoaded = !0))
+      if (this.fontsLoaded || !this.x2tModule)
+        return { loaded: [...(this.fontsLoadedForPdf || [])], failed: { ...(this.fontLoadFailuresForPdf || {}) } }
+      await Promise.all(
+        [`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`, `LiberationSans-Regular.ttf`, `NotoSansSC-Regular.ttf`].map(async (e) => {
+          try {
+            let t = await fetch(`${Ft}fonts/${e}`)
+            if (!t.ok) throw Error(`HTTP ${t.status}`)
+            let n = new Uint8Array(await t.arrayBuffer())
+            this.x2tModule.FS.writeFile(`/working/fonts/${e}`, n)
+            ;((this.fontsLoadedForPdf ??= new Set()).add(e))
+          } catch (t) {
+            // Juscite P02-W07 A0186: record per-font failures instead of the
+            // original silent `return` — missing CJK must fail the PDF export
+            // by name later (convertBinToDocument), never emit a text-broken PDF.
+            ;((this.fontLoadFailuresForPdf ??= {})[e] = t instanceof Error ? t.message : String(t))
+          }
+        })
+      )
+      this.fontsLoaded = !0
+      return { loaded: [...(this.fontsLoadedForPdf || [])], failed: { ...(this.fontLoadFailuresForPdf || {}) } }
     }
     createWorkingDirectories(e) {
       this.WORKING_DIRS.forEach((t) => {
@@ -3867,8 +3874,17 @@ var Wt = {
         }
         this.x2tModule.FS.writeFile(`/working/${i}`, e)
         let t = ``
-        n === `PDF` &&
-          (await this.loadFontsForPdf(), (t = `<m_sFontDir>/working/fonts/</m_sFontDir>`))
+        if (n === `PDF`) {
+          // Juscite P02-W07 A0186: PDF export requires the CJK static font that
+          // ships with this bundle; a failed read is a named failure (no fake
+          // PDF with broken/garbled text). Non-PDF conversions are unaffected.
+          let s = await this.loadFontsForPdf()
+          if (!s.loaded.includes(`NotoSansSC-Regular.ttf`))
+            throw Error(
+              `PDF export missing bundled CJK font NotoSansSC-Regular.ttf (${Object.keys(s.failed).length} font asset(s) failed: ${JSON.stringify(s.failed)}); refusing to emit a text-broken PDF`
+            )
+          t = `<m_sFontDir>/working/fonts/</m_sFontDir>`
+        }
         let o = this.createConversionParams(`/working/${i}`, `/working/${a}`, t)
         return (
           this.x2tModule.FS.writeFile(`/working/params.xml`, o),

@@ -118,3 +118,45 @@
   references / agents / tests）：P02-W06 零触碰。
 
 插件侧同包登记见 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P02-W06」节。
+
+## scripts/macros/Module1.xba + scripts/macros/LICENSE.txt（P02-W07 新增目录，2026-12-10 第二轮）
+
+- 来源仓库：docassemble（MIT，仓库根 LICENSE.txt 实读确认；取证副本
+  `<local>/1.法律工作区/竞品情报工作区/产品/juscite线/2-观察/docassemble/20261206_克隆/docassemble`，只读）。
+- 原文件：`docassemble_base/docassemble/base/data/macros/Module1.xba`——
+  **逐字节复制**（cmp 实测 IDENTICAL，2026-12-10）：sub PysIndexer（原件
+  22-39 行，加载文档→.uno:UpdateAllIndexes→store→close）与 sub ConvertToPdf
+  （原件 42-193 行）连同文件头 MPL 2.0 / Apache 声明一并保留。
+- 原目录（data/macros/）无 LICENSE/NOTICE 原件（实查），按义务把仓库根
+  LICENSE.txt 全文复制为本目录 `LICENSE.txt`（MIT, Jonathan Pyle）。
+- 取材方式：业主 2026-12-08 定的「复制原件来源只有一家=原件照搬，主审逐文件
+  review 并优化」。零适配（除复制外无改动）。
+- **2026-12-10 主审改口（业主授权「解决这个」）**：本机 LibreOffice 26.8.1.1
+  命令行宏执行面静默失效（首轮施工穷举记录在案：macro:/// 全形态——
+  macro-only/file+macro×headless/invisible×引号与系统路径×macro://./
+  vnd.sun.star.script×MacroSecurityLevel=0×soffice.bin——宏均无执行痕迹），
+  本宏原件**仅作来源留档，不再是执行通道**；目录刷新改走 UNO
+  （pdf_worker.py run_refresh_toc：soffice --accept=socket + 独立
+  UserInstallation + LO 自带 python uno 客户端，DocumentIndexes 逐个 update +
+  原过滤器 store 存回——与 PysIndexer 等价语义）。
+
+## scripts/pdf_worker.py（P02-W07 改动段，2026-12-10 第二轮）
+
+- 本文件为 Juscite 自有 worker（MIT 正本树，无外部复制面，P01-W12 段登记不变）；
+  P02-W07（U0343，2026-12-10 改口实现）追加：
+  1. `native-export --refresh-toc` 无值开关——转 PDF 前先在任务临时副本上刷新
+     目录（shutil.copy2 出副本、独立 UserInstallation、UNO 通道刷新），宏/
+     UNO 失败或副本回读不可开给具名 unsupported，绝不带过期目录冒充成功；
+     源 DOCX bytes 零触碰。
+  2. `refresh-toc` 独立子命令（--input DOCX --output DOCX）——只把任务临时
+     副本刷新后的 DOCX staged 原子写到 --output；ok 前置=UNO 报告真实计数
+     （indexes/updated）+ 副本可回读（zip 完整含 word/document.xml）；无索引
+     记 no-op（detail 照记）；LO 缺失具名 unsupported，普通 DOCX 保存不受阻。
+  - 新增 helper：macro_module_source（留档引用）/ docx_opens / lo_python_of /
+    run_refresh_toc（UNO_CLIENT_TEMPLATE 内嵌客户端 + 空闲端口 socket + 180s
+    超时 + soffice Popen terminate/kill 兜底）。
+  - 既有 from-docx（ReportLab bundled）与 native-export 主体路径零改动。
+
+esign docxtopdf.js（AGPL-3.0，复制适配）的转写落点在插件侧
+`plugins/dsh-engine/docs/docx-pdf.js`，登记见
+`plugins/dsh-engine/PROVENANCE.md`「docs 包 P02-W07」节。

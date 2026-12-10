@@ -1047,6 +1047,46 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     return { ok: true, copiedAt: new Date().toISOString() };
   });
 
+  // P02-W07 D010：write:export 薄桥——把当前完整 Markdown 交 docs 插件导出链
+  //（文书算法零复制进壳），拿到真实产物字节后仅做原生保存对话框+写盘；取消
+  // 对话框不改盘、不发成功通知（WriteExportResult canceled 态）。源 MD 文件
+  // 不被导出覆盖（插件侧只透传 sourcePath，不回写）。
+  put('write:export', async (payload) => {
+    const p = (payload ?? {}) as { path?: unknown; format?: unknown; content?: unknown };
+    const content = requireString(p.content, 'content');
+    const format = requireString(p.format, 'format');
+    if (!(format === 'docx' || format === 'pdf')) {
+      throw new Error(`write:export format ${format} is not supported by the document export chain (docx|pdf)`);
+    }
+    const sourcePath = typeof p.path === 'string' ? p.path : undefined;
+    const response = await ctx.runtime.request(
+      '/v1/dsh/plugin-api/api/juscite-docs/write/export',
+      'POST',
+      JSON.stringify({ content, format, sourcePath }),
+    );
+    if (!response.ok) {
+      let message = `write:export failed (HTTP ${response.status})`;
+      try {
+        const parsed = JSON.parse(response.body) as { error?: unknown };
+        if (typeof parsed.error === 'string' && parsed.error.trim() !== '') message = parsed.error;
+      } catch { /* 保持默认消息 */ }
+      throw new Error(message);
+    }
+    const parsed = JSON.parse(response.body) as { ok?: unknown; error?: unknown; contentBase64?: unknown; bytes?: unknown };
+    if (parsed.ok !== true || typeof parsed.contentBase64 !== 'string') {
+      throw new Error(typeof parsed.error === 'string' && parsed.error.trim() !== '' ? parsed.error : '写作区导出未返回产物');
+    }
+    const win = ctx.getMainWindow();
+    const result = await dialog.showSaveDialog(win!, {
+      title: '导出文书',
+      defaultPath: `${typeof p.path === 'string' && p.path.trim() !== '' ? basename(p.path).replace(/\.(md|markdown)$/i, '') : '写作区导出'}.${format}`,
+      filters: [{ name: format === 'pdf' ? 'PDF' : 'Word 文档', extensions: [format] }],
+    });
+    if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+    writeFileSync(result.filePath, Buffer.from(parsed.contentBase64, 'base64'));
+    return { ok: true, path: result.filePath, format, exportedAt: new Date().toISOString() };
+  });
+
   // K1 endpoint model probe: a direct HTTP call to a user-supplied base URL.
   // The API key never leaves this call and is never logged.
   put('upstream:models-for-endpoint', async (payload) => {

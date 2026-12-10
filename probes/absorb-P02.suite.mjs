@@ -2157,3 +2157,271 @@ section('P02-W56', '技能快捷动作与技能资产补齐（动作 CRUD/权限
   assert.ok(bundled.includes('document_id=') && bundled.includes('revision=') && bundled.includes('onAskAgent'),
     '需材料动作经现选择器拿稳定文档 ID/revision 并交 onAskAgent 发既有对话（不另起模型核）');
 });
+
+// ═══ P02-W07：导出成品与 PDF 转换 ═══
+// 原生 PDF/PDF-A/tagged（native-export --refresh-toc）、LibreOffice docx→PDF
+// （docx-pdf.js convertDocxToPdf，K0510）、目录刷新宏（refresh-toc 子命令，
+// U0343 docassemble 受信宏）、写作区导出接线（/write/export，D010）、CJK 字体
+// 具名失败（A0186）。REAL_LO=1 时真跑本机 LibreOffice 分支；默认跳过 LO 分支
+// 并打印 SKIP 原因。只用合成材料，不用任何真实模型。
+section('P02-W07', '导出成品与 PDF 转换（native-export --refresh-toc / refresh-toc 宏 / docx-pdf LO 串行 / write:export 桥 / CJK 具名失败）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { crc32 } = await import('node:zlib');
+  const REAL_LO = process.env.REAL_LO === '1';
+  const skips = [];
+  if (!REAL_LO) skips.push('REAL_LO 未设：PDF/A+tagged、refresh-toc 宏、docx-pdf route 真转换分支跳过（本机 LibreOffice 分支，普通链不受阻）');
+  const DOCS_OWNER = 'juscite.bridge.juscite-docs';
+  const SCRIPTS = join(repo, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts');
+  const PDF_WORKER = join(SCRIPTS, 'pdf_worker.py');
+  const py = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(py && existsSync(py), 'py launcher 可用（worker 直跑前置）');
+  process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
+  process.env.JUSCITE_OFFICE_PYTHON = py;
+  const work = join(repo, 'probes', 'out', 'abs-p02w07-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  const rig = await absorbRig({ plugins: ['docs'], domain: 'docs' });
+  try {
+    // 段内 transport 层健壮性：⑨⑩ 的 LO 直跑（spawnSync 链）会令 rig HTTP 空闲
+    // 数分钟，undici 池里的 keep-alive 连接可能被服务端先行关闭——下个请求撞上
+    // 竞态时 ECONNRESET（实测稳定发生在长间隔后的首个请求）。这里只重试传输层
+    // 瞬态（断言语义/期望值不变；重试仍失败照样 FAIL）。
+    const request = async (path, body) => {
+      try { return await rig.request(path, body, 'docs') }
+      catch (error) {
+        if (error?.cause?.code === 'ECONNRESET' || error?.message === 'fetch failed') {
+          return await rig.request(path, body, 'docs')
+        }
+        throw error
+      }
+    };
+    const runPy = (args, timeoutMs = 180_000) => spawnSync(py, ['-X', 'utf8', ...args], { cwd: SCRIPTS, encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
+    const lastJson = (result) => {
+      const line = (result.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
+      try { return JSON.parse(line); } catch { return null; }
+    };
+    const runPyJson = (code, timeoutMs = 120_000, ...args) => {
+      const r = spawnSync(py, ['-X', 'utf8', '-c', code, ...args], { encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
+      if (r.status !== 0) throw new Error('py check failed: ' + (r.stderr || r.stdout).slice(-400));
+      return JSON.parse(r.stdout.trim().split(/\r?\n/).filter(Boolean).pop());
+    };
+
+    // 合成过期目录 DOCX（JS 手写 STORE zip，P01-W12 段同款）：TOC 域占位文本带
+    // 旧页码 9，标题在分页后的第 2 页——受信宏刷新后 TOC 结果应被重写。
+    const u16 = (value) => Buffer.from([value & 0xff, (value >> 8) & 0xff]);
+    const u32v = (value) => { const b = Buffer.alloc(4); b.writeUInt32LE(value >>> 0); return b; };
+    const buildDocxEntries = (entries) => {
+      const chunks = [], central = [];
+      let offset = 0;
+      for (const [name, content] of entries) {
+        const data = Buffer.from(content, 'utf8'), nameBuf = Buffer.from(name, 'utf8'), crc = crc32(data);
+        const local = Buffer.concat([u32v(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0), u32v(crc), u32v(data.length), u32v(data.length), u16(nameBuf.length), u16(0), nameBuf, data]);
+        central.push(Buffer.concat([u32v(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0), u32v(crc), u32v(data.length), u32v(data.length), u16(nameBuf.length), u16(0), u16(0), u16(0), u16(0), u32v(0), u32v(offset), nameBuf]));
+        chunks.push(local);
+        offset += local.length;
+      }
+      const centralBuf = Buffer.concat(central);
+      return Buffer.concat([...chunks, centralBuf, u32v(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length), u32v(centralBuf.length), u32v(offset), u16(0)]);
+    };
+    const NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const STALE_TOC_TYPES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>';
+    const STALE_TOC_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+    const DOC_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    const STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="' + NS + '"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/></w:style><w:style w:type="paragraph" w:styleId="Normal" w:default="1"><w:name w:val="Normal"/></w:style></w:styles>';
+    const STALE_TOC_BODY = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + NS + '"><w:body>'
+      + '<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr><w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r>'
+      + '<w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+      + '<w:r><w:t>第一节 合同标的</w:t><w:t>9</w:t></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+      + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>'
+      + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>第一节 合同标的</w:t></w:r></w:p>'
+      + '<w:p><w:r><w:t>合成正文段落，标的价款一百元。</w:t></w:r></w:p>'
+      + '<w:sectPr/></w:body></w:document>';
+    // 中文+空格路径实测（U0343 施工验样）。
+    const cjkDir = join(work, '中文 目录');
+    mkdirSync(cjkDir, { recursive: true });
+    const staleDocxPath = join(cjkDir, '过期 目录.docx');
+    writeFileSync(staleDocxPath, buildDocxEntries([
+      ['[Content_Types].xml', STALE_TOC_TYPES], ['_rels/.rels', STALE_TOC_RELS],
+      ['word/_rels/document.xml.rels', DOC_RELS], ['word/styles.xml', STYLES], ['word/document.xml', STALE_TOC_BODY],
+    ]));
+
+    /* ① worker allowlist（tools.js documentSkillExecute）：refresh-toc 进白名单，
+     *    缺参/未知操作具名拒（U0071「未知 method 具名拒」同源语义） */
+    const missingArgs = await rig.tool('document_skill_execute',
+      { kind: 'pdf', operation: 'refresh-toc', args: [] }, DOCS_OWNER);
+    assert.ok(String(missingArgs?.output?.error || missingArgs?.error || '').includes('--input')
+      && String(missingArgs?.output?.error || missingArgs?.error || '').includes('--output'),
+      'pdf/refresh-toc 缺 --input/--output 具名拒绝：' + JSON.stringify(missingArgs?.output || missingArgs).slice(0, 200));
+    const unknownOp = await rig.tool('document_skill_execute',
+      { kind: 'pdf', operation: 'toc-refresh', args: ['--input', 'a', '--output', 'b'] }, DOCS_OWNER);
+    assert.ok(String(unknownOp?.output?.error || unknownOp?.error || '').includes('unsupported pdf operation: toc-refresh'),
+      '未知 pdf 操作具名拒（allowlist 闭集）：' + JSON.stringify(unknownOp?.output || unknownOp).slice(0, 200));
+
+    /* ② docx-pdf.js 单元（K0510）：输入校验具名 + 无候选不崩（U0071 未核身份
+     *    二进制不作必需依赖）+ 预取消无半成品 + 坏 DOCX 无成功件 */
+    const docxPdfMod = await import(pathToFileURL(join(repo, 'plugins', 'dsh-engine', 'docs', 'docx-pdf.js')).href);
+    const emptyEnv = { PATH: '', ProgramFiles: '', 'ProgramFiles(x86)': '', LOCALAPPDATA: '' };
+    assert.deepEqual(docxPdfMod.sofficeCandidates(emptyEnv), [], '无配置/无 PATH 时候选为空数组（不崩、不搜未核二进制）');
+    assert.deepEqual(docxPdfMod.sofficeCandidates({ JUSCITE_SOFFICE: join(work, '不存在.exe'), PATH: '' }), [],
+      'JUSCITE_SOFFICE 指向不存在路径不收录');
+    const badInput = await docxPdfMod.convertDocxToPdf({ input: join(work, 'nope.docx'), output: join(work, 'x.pdf') }).catch(e => ({ thrown: e.message }));
+    assert.ok(badInput.thrown && badInput.thrown.includes('.docx'), '坏输入路径具名拒绝：' + badInput.thrown);
+    const badExt = await docxPdfMod.convertDocxToPdf({ input: staleDocxPath, output: join(work, 'x.docx') }).catch(e => ({ thrown: e.message }));
+    assert.ok(badExt.thrown && badExt.thrown.includes('.pdf'), '输出非 .pdf 具名拒绝：' + badExt.thrown);
+    const aborted = new AbortController(); aborted.abort();
+    const cancelTarget = join(work, 'cancelled.pdf');
+    const cancelled = await docxPdfMod.convertDocxToPdf({ input: staleDocxPath, output: cancelTarget, signal: aborted.signal }).catch(e => ({ thrown: e.message }));
+    assert.ok(cancelled.thrown && cancelled.thrown.includes('取消'), '预取消的转换具名取消：' + cancelled.thrown);
+    assert.ok(!existsSync(cancelTarget), '取消无半成品（目标路径无文件）');
+    const badBytesPath = join(work, '坏字节.docx');
+    writeFileSync(badBytesPath, 'not a real docx', 'utf8');
+    const badDocx = await docxPdfMod.convertDocxToPdf({ input: badBytesPath, output: join(work, 'bad.pdf') });
+    assert.equal(badDocx?.status, 'unsupported', '坏 DOCX 转换具名 unsupported（不产假 PDF）');
+    assert.ok(!existsSync(join(work, 'bad.pdf')), '坏 DOCX 无成功件');
+
+    /* ③ 构建产物断言（A0186 客户端面）：exportNativePdf/renderPdfOptions 在
+     *    构建产物里；同版冻结语义（changeToken 比对 + draft 快照标注）在源与产物 */
+    const bundleRaw = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'index.js'), 'utf8');
+    assert.ok(bundleRaw.includes('exportNativePdf') && bundleRaw.includes('renderPdfOptions'),
+      '构建产物含 exportNativePdf 与 renderPdfOptions（客户端源入口已构建）');
+    assert.ok(bundleRaw.includes('draftSnapshotId') && bundleRaw.includes('baseRevision'),
+      '构建产物含同版冻结标注面（draftSnapshotId/baseRevision）');
+    const clientSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'docs-client.js'), 'utf8');
+    assert.ok(clientSource.includes('changeToken() !== tokenAtStart'),
+      'exportNativePdf 以导出时点标记比对实现同版冻结（导出中改字只标 draft 快照）');
+
+    /* ④ vendor 薄补登记与 CJK 具名失败逻辑（A0186） */
+    const vendorSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'vendor', 'onlyoffice', 'assets', 'index-BY2xLzO6.js'), 'utf8');
+    assert.ok(vendorSource.includes('NotoSansSC-Regular.ttf') && vendorSource.includes('fontLoadFailuresForPdf'),
+      'loadFontsForPdf 加载随包 CJK 字体并记录逐字体失败（不再空 catch 静默）');
+    assert.ok(vendorSource.includes('PDF export missing bundled CJK font'),
+      'convertBinToDocument PDF 分支缺 CJK 字体具名失败（不产文字损坏 PDF）');
+    assert.ok(!/editor\.bin/.test(vendorSource), 'vendor 无普通 editor.bin 直转 PDF 分支（A0186 合成反例禁止项）');
+    const sourceJson = JSON.parse(readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'client', 'vendor', 'onlyoffice', 'SOURCE.json'), 'utf8'));
+    const p02Patches = (sourceJson.integration_patches || []).filter(row => row.patch_by === 'P02-W07 A0186');
+    assert.ok(p02Patches.length >= 3, 'SOURCE.json 登记本包 3 条薄补（loadFontsForPdf/convertBinToDocument/禁止分支记录）：' + p02Patches.length);
+
+    /* ⑤ U0363 负向断言：不访问 /Users/sk 或固定 cl.pdf */
+    const docxPdfSource = readFileSync(join(repo, 'plugins', 'dsh-engine', 'docs', 'docx-pdf.js'), 'utf8');
+    const workerSource = readFileSync(PDF_WORKER, 'utf8');
+    assert.ok(!docxPdfSource.includes('/Users/sk') && !docxPdfSource.includes('cl.pdf')
+      && !workerSource.includes('/Users/sk') && !workerSource.includes('cl.pdf'),
+      'U0363：导出链无 /Users/sk 与固定 cl.pdf 残留');
+
+    /* ⑥ U0343 宏资产与受信加载面：原件声明保留 + 独立 profile 加载（不写全局） */
+    const macroSource = readFileSync(join(SCRIPTS, 'macros', 'Module1.xba'), 'utf8');
+    assert.ok(macroSource.includes('sub PysIndexer') && macroSource.includes('sub ConvertToPdf')
+      && macroSource.includes('Mozilla Public') && macroSource.includes('License, v. 2.0') && macroSource.includes('Apache Software Foundation'),
+      '宏原件 sub PysIndexer/ConvertToPdf 与 MPL/Apache 声明完整保留');
+    assert.ok(workerSource.includes('macros') && workerSource.includes('UserInstallation'),
+      'worker 经独立 UserInstallation 跑 UNO 通道（不写用户全局 profile）');
+    assert.ok(existsSync(join(SCRIPTS, 'macros', 'LICENSE.txt')), 'macros 目录带来源 LICENSE.txt（MIT 义务）');
+
+    /* ⑦ 无 soffice 注入：refresh-toc 子命令具名 unsupported（宏分支不崩、不冒 ok） */
+    const noOffice = lastJson(runPy(['-c',
+      'import argparse, sys; sys.path.insert(0, ' + JSON.stringify(SCRIPTS) + ');'
+      + 'import pdf_worker as pw; pw.candidates = lambda: [];'
+      + 'pw.cmd_refresh_toc(argparse.Namespace(input=' + JSON.stringify(staleDocxPath) + ', output=' + JSON.stringify(join(work, 'no-office.docx')) + '))']));
+    assert.equal(noOffice?.status, 'unsupported', '无 soffice：refresh-toc 具名 unsupported');
+    assert.equal(noOffice?.detail?.converter_found, false, '无 soffice：converter_found=false');
+    assert.ok(!existsSync(join(work, 'no-office.docx')), '无 soffice：无成功件（普通 DOCX 保存不受阻）');
+
+    /* ⑧ /write/export route（D010）：空正文 400、html/doc 具名 unsupported */
+    const emptyBody = await request('/write/export', { content: '', format: 'docx' });
+    assert.equal(emptyBody.status, 400, 'write:export 空 Markdown 正文 400');
+    const htmlFormat = await request('/write/export', { content: '# x', format: 'html' });
+    assert.ok(htmlFormat.status === 400 && /not supported/.test(htmlFormat.body.error || ''),
+      'write:export html/doc 不在现导出链内具名 unsupported');
+
+    if (!REAL_LO) {
+      for (const s of skips) console.log('SKIP P02-W07: ' + s);
+      return;
+    }
+
+    /* ⑨ REAL_LO：refresh-toc 子命令直跑（中文空格路径）——源 bytes 不变、副本
+     *    可开且 bytes 变化、TOC 域结果重写（宏实际执行证据） */
+    const sourceBytes = readFileSync(staleDocxPath);
+    const refreshedPath = join(cjkDir, '刷新 目录.docx');
+    const refreshed = lastJson(runPy(['pdf_worker.py', 'refresh-toc', '--input', staleDocxPath, '--output', refreshedPath]));
+    assert.equal(refreshed?.status, 'ok', 'refresh-toc 直跑 ok（中文空格路径）：' + JSON.stringify(refreshed).slice(0, 300));
+    assert.ok(refreshed?.engine && /libreoffice/i.test(refreshed.engine), 'engine 记录真实 LibreOffice UNO 通道：' + refreshed.engine);
+    assert.equal(refreshed?.source_untouched, true, '响应标注 source_untouched');
+    assert.ok(refreshed?.indexes >= 1 && refreshed?.updated >= 1,
+      'UNO 报告真实刷新计数（indexes/updated）：' + JSON.stringify(refreshed?.indexes) + '/' + JSON.stringify(refreshed?.updated));
+    assert.ok(readFileSync(staleDocxPath).equals(sourceBytes), '源 DOCX bytes 逐字节不变');
+    const refreshedBytes = readFileSync(refreshedPath);
+    assert.ok(refreshedBytes.subarray(0, 2).toString('ascii') === 'PK' && !refreshedBytes.equals(sourceBytes),
+      '刷新副本为真实 DOCX 且与源不同（宏实际执行证据）');
+    const tocState = runPyJson(
+      'import json,re,sys\nfrom zipfile import ZipFile\nxml=ZipFile(sys.argv[1]).read("word/document.xml").decode("utf-8")\ntext=re.sub(r"<[^>]+>","",xml)\nprint(json.dumps({"has_toc_instr":"TOC" in xml,"heading_in_text":"第一节 合同标的" in text,"stale_nine_in_toc_text": "第一节 合同标的9" in text}))',
+      60_000, refreshedPath);
+    assert.ok(tocState.has_toc_instr, '刷新副本保留 TOC 域（目录仍在）');
+    assert.ok(tocState.heading_in_text, '刷新副本正文含实际标题（域结果重写为真实条目）');
+    assert.ok(!tocState.stale_nine_in_toc_text, 'TOC 旧页码占位文本已被刷新重写（不再有「第一节 合同标的9」）');
+
+    /* ⑩ REAL_LO：native-export --refresh-toc 直跑——刷新+转 PDF 一条链，产物可
+     *    抽取中文文本（普通 PDF 抽取断言）；--pdfa/--tagged flags 透传不回归 */
+    const pdfOut = join(cjkDir, '刷新 输出.pdf');
+    const nativeToc = lastJson(runPy(['pdf_worker.py', 'native-export', '--input', staleDocxPath, '--output', pdfOut, '--refresh-toc']));
+    assert.equal(nativeToc?.status, 'ok', 'native-export --refresh-toc 直跑 ok：' + JSON.stringify(nativeToc).slice(0, 300));
+    assert.equal(nativeToc?.refresh_toc, true, '响应标注 refresh_toc=true');
+    const pdfBytes = readFileSync(pdfOut);
+    assert.ok(pdfBytes.subarray(0, 4).toString('ascii') === '%PDF', '产物为真实 %PDF');
+    const pdfText = runPyJson(
+      'import json,sys\nfrom pypdf import PdfReader\nr = PdfReader(sys.argv[1])\ntext = "".join((p.extract_text() or "") for p in r.pages)\nprint(json.dumps({"pages": len(r.pages), "has_heading": "第一节 合同标的" in text, "has_body": "标的价款一百元" in text}))',
+      60_000, pdfOut);
+    assert.ok(pdfText.pages >= 2, 'PDF 至少两页（TOC 页 + 标题页）：' + pdfText.pages);
+    assert.ok(pdfText.has_heading && pdfText.has_body,
+      'PDF 抽取文本含实际标题与正文中文（Unicode 映射可用，非只有 %PDF 头）');
+    const pdfaOut = join(work, 'archival.pdf');
+    const nativePdfa = lastJson(runPy(['pdf_worker.py', 'native-export', '--input', staleDocxPath, '--output', pdfaOut, '--pdfa', '--tagged']));
+    assert.equal(nativePdfa?.status, 'ok', 'native-export --pdfa --tagged 直跑不回归');
+    assert.ok(nativePdfa?.pdfa === true && nativePdfa?.tagged === true, 'pdfa/tagged flags 响应透传');
+
+    /* ⑪ REAL_LO：route 级 /documents/docx-pdf（K0510）——历史版本转换、版本
+     *    409、rendition 登记 pdf-lo、下载回读真 PDF */
+    const imported = await request('/docx/import', { filename: '过期 目录.docx', contentBase64: sourceBytes.toString('base64') });
+    assert.equal(imported.body.ok, true, '合成过期目录 DOCX 导入成功');
+    const docId = imported.body.document.id;
+    const conflict409 = await request('/documents/docx-pdf', { documentId: docId, expected_revision: 99 });
+    assert.equal(conflict409.status, 409, '并发升版：expected_revision 不符 409（旧 CAS 失败不伪绑定）');
+    const loConvert = await request('/documents/docx-pdf', { documentId: docId });
+    assert.equal(loConvert.body.ok, true, 'route 级 docx-pdf 转换成功：' + JSON.stringify(loConvert.body).slice(0, 200));
+    assert.equal(loConvert.body.kind, 'pdf-lo', 'rendition kind=pdf-lo');
+    assert.ok(/libreoffice/i.test(loConvert.body.engine || ''), 'engine 记录本机 LibreOffice');
+    const loBytes = Buffer.from(await (await (async () => {
+      const loUrl = rig.base + '/v1/dsh/plugin-api/api/juscite-docs'
+        + '/documents/renditions?documentId=' + encodeURIComponent(docId) + '&kind=pdf-lo&download=1'
+      try { return await fetch(loUrl) }
+      catch (error) {
+        if (error?.cause?.code === 'ECONNRESET' || error?.message === 'fetch failed') return await fetch(loUrl)
+        throw error
+      }
+    })()).arrayBuffer());
+    assert.ok(loBytes.subarray(0, 4).toString('ascii') === '%PDF', 'rendition 下载回读为真实 PDF');
+    assert.ok(loBytes.equals(readFileSync(loConvert.body.rendition.pdf_path)), '下载字节=rendition 登记的真实派生文件');
+
+    /* ⑫ REAL_LO：route 级 pdf-export refreshToc 参数（kind=pdf+toc） */
+    const tocExport = await request('/documents/pdf-export', { documentId: docId, refreshToc: true });
+    assert.equal(tocExport.body.ok, true, 'pdf-export refreshToc=true 成功：' + JSON.stringify(tocExport.body).slice(0, 200));
+    assert.equal(tocExport.body.kind, 'pdf+toc', 'refreshToc 时 kind=pdf+toc（同版本不同刷新态各落各件）');
+
+    /* ⑬ REAL_LO：/write/export docx 导出真实可开（D010：中文/表格导出、源不覆盖） */
+    const writeExport = await request('/write/export', {
+      content: '# 起草标题\n\n| 条款 | 内容 |\n|---|---|\n| 标的 | 合成标的物 |\n\n正文段落，交付日为六月一日。\n',
+      format: 'docx', sourcePath: join(work, '草稿.md'), revision: 7 });
+    assert.equal(writeExport.body.ok, true, 'write:export docx 导出成功：' + JSON.stringify(writeExport.body).slice(0, 200));
+    const exportedBytes = Buffer.from(writeExport.body.contentBase64, 'base64');
+    assert.equal(exportedBytes.subarray(0, 2).toString('ascii'), 'PK', '导出产物为真实 DOCX');
+    assert.equal(writeExport.body.source?.untouched, true, '源引用标注 untouched（源文件不覆盖）');
+    const exportedDocxPath = join(work, 'exported.docx');
+    writeFileSync(exportedDocxPath, exportedBytes);
+    const docxTextState = runPyJson(
+      'import json,sys\nfrom docx import Document\nd = Document(sys.argv[1])\nparas = [p.text for p in d.paragraphs if p.text.strip()]\ncells = [c.text for t in d.tables for r in t.rows for c in r.cells]\nprint(json.dumps({"paras": paras, "cells": cells}, ensure_ascii=False))',
+      60_000, exportedDocxPath);
+    assert.ok(docxTextState.paras.some(t => t.includes('起草标题')) && docxTextState.cells.some(t => t.includes('合成标的物')),
+      '导出 DOCX 中文标题/表格内容可读（中文/表格导出真实可打开）');
+  } finally { await rig.close(); }
+});

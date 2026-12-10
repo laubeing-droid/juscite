@@ -2153,3 +2153,74 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 ## 内置脱敏引擎（P10-W60，2026-12-10）
 
 - 来源 LegalTech CC（MIT，快照 juscite-LegalTechCC-261206-v1.4.1 的 `_support/tool` 目录，整目录 12 件原样，改动只在 `python/lcc_bridge.py` 这个新文件里）；落点 `packaging/assets-src/anonymizer-runtime/python/lcc`；适配层（`python/lcc_bridge.py` 桥与 `packages/engine/` Node CLI/lib）是本产品新写。许可义务件：`python/lcc/LICENSE.txt`（快照 LICENSE 全文，SHA-256 逐位同原件）与 `python/lcc/SOURCE.md`（来源登记）。
+
+## docs 包 P02-W07（导出成品与 PDF 转换：原生 PDF/PDF-A/tagged/LibreOffice docx→PDF/目录刷新/写作区导出接线，2026-12-10 第二轮）
+
+- 取材方式（业主 2026-12-08）：复制原件的来源只有一家=docassemble（原件照搬，
+  主审逐文件 review 并优化）；esign 为复制适配（只取 convertLibre/串行机制，
+  不逐段堆砌）；其余为本仓既有链接线。
+- 来源 1：docassemble（MIT，仓根 LICENSE 实读确认，20261206_克隆只读）——
+  `docassemble_base/docassemble/base/data/macros/Module1.xba`（sub PysIndexer
+  原件 22-39 行 / sub ConvertToPdf 原件 42-193 行）**逐字节复制**（cmp 实测
+  IDENTICAL）→ `packaging/assets-src/skills/legal_document_formatting/scripts/
+  macros/Module1.xba`（MPL 2.0 / Apache 声明随原件保留）；原目录无 LICENSE，
+  按义务把仓库根 LICENSE.txt 全文复制为同目录 `macros/LICENSE.txt`
+  （MIT, Jonathan Pyle）。**2026-12-10 主审改口（业主授权）**：本机
+  LibreOffice 26.8.1.1 命令行宏执行面静默失效（首轮施工穷举记录在案），宏
+  原件仅作来源留档，不再是执行通道——目录刷新改走 UNO（见下）。
+- 来源 2：esign（AGPL-3.0，20261206_克隆只读）——
+  `apps/esignServer/cloud/customRoute/docxtopdf.js` 只取 convertLibre/
+  runWithLimit(MAX_CONCURRENCY=1)/withTimeout 机制转写为
+  `plugins/dsh-engine/docs/docx-pdf.js`（new）；不搬全局杀进程、multer 上传、
+  Parse 鉴权、S3 上传段与云端点；soffice 候选=JUSCITE_SOFFICE 显式入口+PATH+
+  常见安装目录（legacy candidates 的 Node 窄子集，完整探测仍归 Python worker）。
+  AGPL-3.0 义务照记：对外分发或联网提供服务须以同一许可公开相应源码或另获作者
+  授权；由其改成的文件不标 MIT 或其他宽许可。
+- 目录刷新执行通道（2026-12-10 改口实现）：`pdf_worker.py` run_refresh_toc ——
+  沿 candidates() 取 soffice；空闲端口 spawn `soffice --headless --invisible
+  --norestore --nologo --accept=socket,host=127.0.0.1,port=<p>;urp;` 加独立
+  `-env:UserInstallation`（不写用户全局 profile）；用该 LO 安装 program 目录
+  自带 python.exe（uno 模块）跑内嵌客户端：连接 socket → loadComponentFromURL
+  载入临时副本 → 全部 DocumentIndexes 逐个 update()（与 PysIndexer 等价；无
+  索引记 no-op，detail 照记）→ doc.store() 以原过滤器存回 → 关闭 →
+  desktop.terminate()。取消/超时沿现 worker 进程控制（soffice Popen
+  terminate/kill 兜底 + UNO 客户端 180s 超时）。
+- 改动面（按文件）：
+  - `plugins/dsh-engine/docs/docx-pdf.js`（new）：convertDocxToPdf（作业级串行/
+    signal 取消/timeoutMs 超时/独立临时 UserInstallation/staged 原子发布；坏
+    DOCX 结构校验（PK 头+word/document.xml，防 LO TXT filter 兜底出假 PDF）/
+    取消/超时无成功件）+ sofficeCandidates 导出。
+  - `plugins/dsh-engine/docs/index.js`（共享 modify）：`/documents/pdf-export`
+    补 refreshToc 参数（kind 加 +toc 后缀）；新增 `/documents/docx-pdf`（K0510，
+    产物 kind=pdf-lo，回读核 %PDF 头，失败行保 error 供重试）与 `/write/export`
+    （D010：本次唯一临时 md→docx/from-markdown→严格 status ok；pdf 再经
+    convertDocxToPdf；html/doc 具名 unsupported；finally 清临时件；源引用只
+    透传不回写）。
+  - `plugins/dsh-engine/docs/tools.js`（共享 modify）：OPERATIONS.pdf 加
+    refresh-toc；required/入口校验/工具描述与 operation enum 同步
+    （pdf=from-docx|native-export|refresh-toc）；refresh-toc 成功按真实产物
+    （PK 头 DOCX）判定，不当成功。
+  - `packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py`
+    （共享 modify）：native-export 加 `--refresh-toc`（临时副本 UNO 刷新后再转
+    PDF）；新增 `refresh-toc` 子命令（源 DOCX 零触碰，UNO 计数+回读可开才 ok，
+    无索引=no-op 具名标注）；LO 缺失/UNO 失败具名 unsupported。
+  - `plugins/dsh-engine/docs/client/vendor/onlyoffice/assets/index-BY2xLzO6.js`
+    （共享 modify，薄补）：loadFontsForPdf 加载随包 CJK 静态字体
+    NotoSansSC-Regular.ttf 且逐字体失败记录（不再空 catch 静默）；
+    convertBinToDocument PDF 分支缺 CJK 字体具名失败（不产文字损坏 PDF）；
+    普通 editor.bin 直转 PDF 分支未新增（A0186 合成反例否定）。薄补位置与
+    验收边界登记 `client/vendor/onlyoffice/SOURCE.json`（integration_patches
+    追加 3 条，original_line=改动前行号 3621/3868/3844）。
+  - `plugins/dsh-engine/docs/client/docs-client.js`（共享 modify，只新增）：
+    exportNativePdf（同版冻结成套：dirty 先走现 save CAS，并发升版 409 原样
+    失败；导出开始记 changeToken，导出中改字只标 draft 快照/baseRevision，
+    不假称已存 revision；PDF 独立文件不回存覆盖 DOCX）+ renderPdfOptions
+    （PDF/A-2b/tagged 选项渲染函数）；export default 导出两函数（既有
+    exportPdf/exportPdfArchive/rendition UI 等他包内容不动）。
+  - `shell-source/src/main/ipc.ts`（共享 modify，系统壳桥接）：write:export 通道
+    补真实 handler（薄转 P docs /write/export + 原生保存对话框；取消对话框
+    返回 canceled 不改盘不发成功通知；文书算法零复制进壳）。
+  - `plugins/dsh-engine/docs/package.json`（共享 modify）：files 加 docx-pdf.js。
+    upstream macros 资产（scripts/macros/）不在插件 npm files 内（npm files
+    不能出插件目录），随 packaging/assets-src 技能资产正本树经
+    `gen-assets-manifest.mjs` 全树映射进分发面 resources/skills/…/scripts/macros/。

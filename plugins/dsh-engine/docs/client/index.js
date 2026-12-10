@@ -259,6 +259,50 @@ async function updateDocumentFields({ editor: current, save: saveCurrent } = {})
   if (typeof saveCurrent !== "function") throw new Error("\u7F3A\u5C11\u73B0 save\uFF08expectedRevision CAS\uFF09\u901A\u9053\uFF0C\u672A\u4FDD\u5B58\u5237\u65B0\u7ED3\u679C");
   return await saveCurrent();
 }
+async function exportNativePdf({ editor: current, document: entry, save: saveCurrent, changeToken, download } = {}) {
+  if (!current || typeof current.save !== "function") throw new Error("\u5148\u6253\u5F00\u6587\u4E66\u5E76\u8F7D\u5165\u7F16\u8F91\u5668");
+  if (!entry) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+  if (typeof changeToken !== "function") throw new Error("\u7F3A\u5C11\u5BFC\u51FA\u65F6\u70B9\u6807\u8BB0\uFF08changeToken\uFF09\uFF0C\u65E0\u6CD5\u5982\u5B9E\u6807\u6CE8\u6765\u6E90\u7248\u672C\uFF0C\u5DF2\u505C\u6B62\u5BFC\u51FA");
+  if (typeof saveCurrent === "function") await saveCurrent();
+  const live = typeof entry === "function" ? entry() : entry;
+  if (!live || live.revision === void 0) throw new Error("\u6587\u4E66\u7248\u672C\u4FE1\u606F\u7F3A\u5931\uFF0C\u65E0\u6CD5\u6807\u6CE8 PDF \u6765\u6E90\u7248\u672C");
+  const baseRevision = live.revision;
+  const tokenAtStart = changeToken();
+  const bytes = await current.save("PDF");
+  const mutated = changeToken() !== tokenAtStart;
+  const result = {
+    bytes,
+    baseRevision,
+    // 同版成套：CAS 保存的 DOCX 与交给 x2t 的内容同源（导出期间无新编辑）才标
+    // sourceRevision；否则只给 draft 快照标记（baseRevision + 导出时点）。
+    sourceRevision: mutated ? null : baseRevision,
+    draftSnapshotId: mutated ? `draft-r${baseRevision}-${tokenAtStart}` : null
+  };
+  if (typeof download === "function") download(result.bytes, result);
+  return result;
+}
+function renderPdfOptions({ flags, onFlags, onExport, busy = false, disabled = false } = {}) {
+  if (!flags || typeof onFlags !== "function" || typeof onExport !== "function") {
+    throw new Error("renderPdfOptions \u9700\u8981 flags/onFlags/onExport");
+  }
+  return h(
+    "div",
+    { className: "jd-actions", role: "group", "aria-label": "PDF \u5BFC\u51FA\u9009\u9879" },
+    h("label", null, h("input", {
+      type: "checkbox",
+      checked: !!flags.pdfa,
+      disabled: busy || disabled,
+      onChange: (event) => onFlags({ ...flags, pdfa: event.target.checked })
+    }), " PDF/A-2b"),
+    h("label", null, h("input", {
+      type: "checkbox",
+      checked: !!flags.tagged,
+      disabled: busy || disabled,
+      onChange: (event) => onFlags({ ...flags, tagged: event.target.checked })
+    }), " tagged"),
+    h("button", { type: "button", disabled: busy || disabled || !flags.pdfa && !flags.tagged, onClick: onExport }, "\u5BFC\u51FA\u5F52\u6863 PDF")
+  );
+}
 function renderCopyTemplateDialog({ documents, busy, form, onForm, onCopy, result }) {
   const option = (item) => item.title + (item.display_no ? " \xB7 " + item.display_no : "") + (item.artifact_role === "deliverable" ? " \xB7 \u4EA4\u4ED8\u7269" : item.artifact_role === "source" ? " \xB7 \u539F\u6750\u6599" : "");
   return h(
@@ -1328,7 +1372,7 @@ function DocsPage({ onAskAgent } = {}) {
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

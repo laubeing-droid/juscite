@@ -169,6 +169,49 @@
     if (typeof saveCurrent !== 'function') throw new Error('缺少现 save（expectedRevision CAS）通道，未保存刷新结果')
     return await saveCurrent()
   }
+  // P02-W07 A0186：exportNativePdf——原生 PDF 导出（同版冻结成套语义）。
+  // 复用 createDocxEditor.save 的现 send（document:save{targetExt:'PDF'}）与
+  // DocsPage 现下载 Blob 形态；dirty 稿先走现 save（expectedRevision CAS，
+  // 并发 Agent 升版时 409 原样失败，禁止伪绑定）；导出开始记 changeToken，
+  // 导出中继续改字则结果只标「当前编辑稿快照（draft.baseRevision=N）」，
+  // 不假称对应已存 revision；PDF 独立文件（download 由调用方接 Blob 下载），
+  // 绝不回存覆盖 DOCX（canonical MIME/revision 类型不变）。
+  async function exportNativePdf({ editor: current, document: entry, save: saveCurrent, changeToken, download } = {}) {
+    if (!current || typeof current.save !== 'function') throw new Error('先打开文书并载入编辑器')
+    if (!entry) throw new Error('先打开文书')
+    if (typeof changeToken !== 'function') throw new Error('缺少导出时点标记（changeToken），无法如实标注来源版本，已停止导出')
+    if (typeof saveCurrent === 'function') await saveCurrent()
+    const live = typeof entry === 'function' ? entry() : entry
+    if (!live || live.revision === undefined) throw new Error('文书版本信息缺失，无法标注 PDF 来源版本')
+    const baseRevision = live.revision
+    const tokenAtStart = changeToken()
+    const bytes = await current.save('PDF')
+    const mutated = changeToken() !== tokenAtStart
+    const result = {
+      bytes,
+      baseRevision,
+      // 同版成套：CAS 保存的 DOCX 与交给 x2t 的内容同源（导出期间无新编辑）才标
+      // sourceRevision；否则只给 draft 快照标记（baseRevision + 导出时点）。
+      sourceRevision: mutated ? null : baseRevision,
+      draftSnapshotId: mutated ? `draft-r${baseRevision}-${tokenAtStart}` : null,
+    }
+    if (typeof download === 'function') download(result.bytes, result)
+    return result
+  }
+  // P02-W07 A0186/A0914：renderPdfOptions——PDF/A-2b/tagged 导出选项复选框组
+  // 的独立渲染函数（h vnode）。P01-W12 版面已有同职责选项行的地方直接复用本
+  // 函数或维持原样，不重复实现第二份选项状态。
+  function renderPdfOptions({ flags, onFlags, onExport, busy = false, disabled = false } = {}) {
+    if (!flags || typeof onFlags !== 'function' || typeof onExport !== 'function') {
+      throw new Error('renderPdfOptions 需要 flags/onFlags/onExport')
+    }
+    return h('div', { className: 'jd-actions', role: 'group', 'aria-label': 'PDF 导出选项' },
+      h('label', null, h('input', { type: 'checkbox', checked: !!flags.pdfa, disabled: busy || disabled,
+        onChange: event => onFlags({ ...flags, pdfa: event.target.checked }) }), ' PDF/A-2b'),
+      h('label', null, h('input', { type: 'checkbox', checked: !!flags.tagged, disabled: busy || disabled,
+        onChange: event => onFlags({ ...flags, tagged: event.target.checked }) }), ' tagged'),
+      h('button', { type: 'button', disabled: busy || disabled || (!flags.pdfa && !flags.tagged), onClick: onExport }, '导出归档 PDF'))
+  }
   // P02-W54 A0003/G045：模板副本起草区块（导出面；源只读——先复制再填写，原件不可变；
   // 副本打开后显示 sourceDocId 与缺值占位清单 {{…}}）。状态/动作在 DocsPage，此处纯渲染。
   function renderCopyTemplateDialog({ documents, busy, form, onForm, onCopy, result }) {
@@ -853,7 +896,7 @@
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

@@ -50,8 +50,8 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readSync, rmSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -68,6 +68,9 @@ import { mountDocx } from './docx.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
 // 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
+// P02-W07（K0510）：指定版本 docx→PDF 走本机 LibreOffice 串行转换服务
+// （esign convertLibre 机制转写；无 soffice 具名 unsupported，不开云端点）。
+import { convertDocxToPdf } from './docx-pdf.js'
 // 模板 stage 准入通道（P01-W11）：上传先暂存解析确认，显式采纳才成正式模板；
 // LibreOffice 候选状态面透传 legacy_office_worker 的 candidates 结果。
 import { mountTemplateStaging } from './template-staging.js'
@@ -2614,7 +2617,8 @@ export function apply(ctx, config) {
   // 缺省当前版本；expected_revision 不符即 409。仅 PDF 转换副本路径调用
   // normalizeDocxZipPaths（导入原字节不重打包）；本次 DOCX 临时件 finally 清理；
   // status=ok 且无 isError 才登记成功 rendition 并返回下载句柄，失败行保留
-  // error 供重试（原件保存/文书本身不因派生失败回滚）。
+  // error 供重试（原件保存/文书本身不因派生失败回滚）。P02-W07（U0343）补
+  // refreshToc 参数：先在临时副本上刷新过期目录（UNO 通道，源 DOCX 零触碰）。
   apiRoute('/documents/pdf-export', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     const documentId = str(body.documentId ?? body.document_id ?? body.id)
@@ -2639,7 +2643,10 @@ export function apply(ctx, config) {
     const revision = Number(opened.revision)
     const pdfa = body.pdfa === true || body.pdfa === '1'
     const tagged = body.tagged === true || body.tagged === '1'
-    const kind = pdfa && tagged ? 'pdf-a+tagged' : pdfa ? 'pdf-a' : tagged ? 'pdf-tagged' : 'pdf'
+    // P02-W07（U0343）：refreshToc=true 时先在临时副本上刷新过期目录再转 PDF；
+    // kind 追加 +toc 后缀（同版本同选项不同刷新态各落各件）。
+    const refreshToc = body.refreshToc === true || body.refreshToc === '1'
+    const kind = (pdfa && tagged ? 'pdf-a+tagged' : pdfa ? 'pdf-a' : tagged ? 'pdf-tagged' : 'pdf') + (refreshToc ? '+toc' : '')
     const workDir = join(dirname(dbPath), 'exports', 'pdf-export')
     mkdirSync(workDir, { recursive: true })
     const docxPath = join(workDir, `${newId('pdfx')}.docx`)
@@ -2650,13 +2657,13 @@ export function apply(ctx, config) {
       return json({ ok: false, error: error instanceof Error ? error.message : String(error), code: error?.name || 'normalize_failed' }, Number(error?.docsStatus) || 400)
     }
     writeFileSync(docxPath, conversionBytes, { flag: 'wx', mode: 0o600 })
-    // 产物文件名带 kind：同版本不同 kind（pdf/pdf-a/tagged）各落各件，不互相覆盖。
+    // 产物文件名带 kind：同版本不同 kind（pdf/pdf-a/tagged/pdf+toc）各落各件，不互相覆盖。
     const pdfName = safeExportName('', `${document.title}-r${revision}-${kind}`, 'pdf')
     const pdfPath = join(workDir, pdfName)
     let outcome
     try {
       outcome = await documentSkillExecute({ kind: 'pdf', operation: 'native-export',
-        args: ['--input', docxPath, '--output', pdfPath, ...(pdfa ? ['--pdfa'] : []), ...(tagged ? ['--tagged'] : [])] },
+        args: ['--input', docxPath, '--output', pdfPath, ...(pdfa ? ['--pdfa'] : []), ...(tagged ? ['--tagged'] : []), ...(refreshToc ? ['--refresh-toc'] : [])] },
         { workspace: docs.exportRoot() })
     } finally {
       try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
@@ -2714,6 +2721,99 @@ export function apply(ctx, config) {
       download_url: row.status === 'ok' && row.kind !== 'doc-source'
         ? `/documents/renditions?documentId=${encodeURIComponent(documentId)}&revision=${row.revision}&kind=${encodeURIComponent(row.kind)}&download=1`
         : undefined })) })
+  })
+
+  // P02-W07（K0510）：指定版本 docx→PDF（本机 LibreOffice 串行转换服务，
+  // esign convertLibre 机制转写）。来源版本固定（expected_revision 不符
+  // 409）；转换副本临时件 finally 清理；产物回读核 %PDF 头并按真实产物登记
+  // rendition（kind='pdf-lo'）；坏 DOCX/取消/超时/无 soffice 具名失败且无成功
+  // 件，不影响用户其他 Office 进程（独立临时 profile，只管本作业子进程）。
+  apiRoute('/documents/docx-pdf', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const documentId = str(body.documentId ?? body.document_id ?? body.id)
+    if (documentId === '') return json({ ok: false, error: '缺少文书 id' }, 400)
+    const document = docs.getDocument(documentId)
+    if (body.expected_revision !== undefined && body.expected_revision !== null && body.expected_revision !== ''
+      && Number(body.expected_revision) !== document.revision) {
+      return json({ ok: false, error: '文书已有新版本，请重新读取后再转换' }, 409)
+    }
+    const sourceRevision = body.revision === undefined || body.revision === null || body.revision === ''
+      ? undefined : Number(body.revision)
+    if (sourceRevision !== undefined && (!Number.isSafeInteger(sourceRevision) || sourceRevision < 1)) {
+      return json({ ok: false, error: '来源版本号无效' }, 400)
+    }
+    const opened = docxService.open({ documentId, ...(sourceRevision !== undefined ? { revision: sourceRevision } : {}) })
+    const revision = Number(opened.revision)
+    const workDir = join(dirname(dbPath), 'exports', 'docx-pdf')
+    mkdirSync(workDir, { recursive: true })
+    const docxPath = join(workDir, `${newId('dxpdf')}.docx`)
+    const pdfName = safeExportName('', `${document.title}-r${revision}-lo`, 'pdf')
+    const pdfPath = join(workDir, pdfName)
+    let result
+    try {
+      writeFileSync(docxPath, Buffer.from(opened.contentBase64, 'base64'), { flag: 'wx', mode: 0o600 })
+      result = await convertDocxToPdf({ input: docxPath, output: pdfPath, signal: request.signal })
+    } finally {
+      try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
+    }
+    if (result.status === 'ok' && existsSync(pdfPath)
+      && readFileSync(pdfPath).subarray(0, 4).toString('ascii') === '%PDF') {
+      const rendition = docxService.recordRendition({ documentId, revision, kind: 'pdf-lo', status: 'ok', pdfPath,
+        engine: str(result.engine) })
+      return json({ ok: true, document_id: documentId, revision, kind: 'pdf-lo', rendition,
+        filename: pdfName,
+        download_url: `/documents/renditions?documentId=${encodeURIComponent(documentId)}&revision=${revision}&kind=pdf-lo&download=1`,
+        bytes: result.bytes, engine: str(result.engine) })
+    }
+    const message = str(result.reason) || 'docx→PDF 转换未完成'
+    const rendition = docxService.recordRendition({ documentId, revision, kind: 'pdf-lo', status: 'error',
+      error: message, engine: null })
+    return json({ ok: false, code: 'docx_pdf_failed', error: message, detail: result.detail ?? null, rendition }, 502)
+  })
+
+  // P02-W07（D010）：写作区 write:export 本地桥——把当前完整 Markdown 走现
+  // 文书生成/导出同链：本次唯一临时 md → docx/from-markdown → 严格 status ok
+  // 才回产物 base64；pdf 格式再经 K0510 同一 LibreOffice 转换服务。保源引用
+  // （sourcePath/revision 只透传，绝不回写源文件），finally 清本次临时件。
+  // html/doc 不在现导出链内，具名 unsupported，不冒成功。
+  apiRoute('/write/export', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const content = typeof body.content === 'string' ? body.content : ''
+    if (!content.trim()) return json({ ok: false, error: '缺少完整 Markdown 正文（content）' }, 400)
+    const format = str(body.format) || 'docx'
+    if (!['docx', 'pdf'].includes(format)) {
+      return json({ ok: false, error: `write:export format ${format} is not supported by the current document export chain (docx|pdf)` }, 400)
+    }
+    const directory = mkdtempSync(join(tmpdir(), '.juscite-write-export-'))
+    try {
+      const mdPath = join(directory, 'source.md')
+      const docxPath = join(directory, 'export.docx')
+      writeFileSync(mdPath, content, 'utf8')
+      const outcome = await documentSkillExecute({ kind: 'docx', operation: 'from-markdown',
+        args: ['--input', mdPath, '--output', docxPath] }, { workspace: docs.exportRoot() })
+      const output = outcome?.output ?? {}
+      if (output.status !== 'ok' || outcome.isError === true || !existsSync(docxPath)) {
+        return json({ ok: false, error: str(output.error) || str(output.reason) || '文书导出未完成',
+          worker_status: str(output.status) || 'error' }, 502)
+      }
+      if (format === 'docx') {
+        const bytes = readFileSync(docxPath)
+        return json({ ok: true, format, contentBase64: bytes.toString('base64'), bytes: bytes.length,
+          source: { path: str(body.sourcePath) || null, revision: body.revision ?? null, untouched: true } })
+      }
+      const pdfPath = join(directory, 'export.pdf')
+      const pdf = await convertDocxToPdf({ input: docxPath, output: pdfPath, signal: request.signal })
+      if (pdf.status !== 'ok' || !existsSync(pdfPath)) {
+        return json({ ok: false, error: str(pdf.reason) || 'PDF 导出未完成（需要本机 LibreOffice）',
+          worker_status: str(pdf.status) || 'error' }, 502)
+      }
+      const bytes = readFileSync(pdfPath)
+      return json({ ok: true, format, contentBase64: bytes.toString('base64'), bytes: bytes.length,
+        engine: str(pdf.engine),
+        source: { path: str(body.sourcePath) || null, revision: body.revision ?? null, untouched: true } })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
   // P02-W06：格式检查/归一副本（A0992）与 Word→Markdown 派生读面（A0160）。
   // 三条路由都走 tools.js 同 worker 操作（documentSkillExecute），来源版本固定：

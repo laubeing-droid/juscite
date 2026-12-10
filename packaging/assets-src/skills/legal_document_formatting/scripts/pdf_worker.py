@@ -12,6 +12,26 @@ Juscite-bundled-only, while archival/tagged exports are a real branch that
 locates the machine's own LibreOffice through the same candidates() probe the
 legacy converter uses. It never silently substitutes the bundled renderer for
 an archival export and makes no unverified archival-compliance claims.
+
+P02-W07 adds TOC refresh on the same LibreOffice branch (record U0343): the
+``refresh-toc`` subcommand rewrites indexes on a task-local copy of the DOCX
+and ``native-export --refresh-toc`` refreshes that same temporary copy before
+the PDF conversion. The source DOCX is never written; a missing LibreOffice
+or a failed refresh is a named unsupported/failed outcome, never a silent
+success — the refreshed artifact must actually be readable again.
+
+Per the 2026-12-10 supervisor amendment (owner-approved, "resolve this"):
+the machine's LibreOffice 26.8.1.1 silently ignores command-line macro
+invocations in every argv form (the first construction round captured this
+by name), so the refresh execution channel is UNO instead of the LO argv
+macro: spawn ``soffice --headless --invisible --norestore --nologo`` with an
+isolated ``UserInstallation`` and ``--accept=socket,host=127.0.0.1,port=<p>;urp;``,
+then run the LibreOffice-bundled python (ships the ``uno`` module) against an
+embedded client that loads the temporary copy, updates every DocumentIndexes
+entry (the PysIndexer equivalent), stores the document back with its original
+filter and closes it. The docassemble ``Module1.xba`` macro original is still
+copied into macros/ verbatim for provenance (MPL/Apache notice kept) but is
+no longer an execution channel.
 """
 from __future__ import annotations
 
@@ -44,6 +64,182 @@ SONGTI_PDF_MARKERS = (
     "sourcehanserif",
 )
 BUNDLED_FONT_FILENAMES = ("NotoSerifSC-Regular.ttf", "NotoSerifSC-Bold.ttf")
+
+# ---------------------------------------------------------------------------
+# U0343（P02-W07，2026-12-10 主审改口）：目录刷新执行通道 = UNO
+#
+# 本机 LibreOffice 26.8.1.1 对命令行宏（macro:/// 全形态）静默忽略（首次施工
+# 穷举记录在案），执行通道改为：spawn soffice(--headless --invisible
+# --norestore --nologo --accept=socket...urp) + 独立 UserInstallation（不写
+# 用户全局 profile，与原受信宏隔离要求同义），用该 LO 安装 program 目录下的
+# 自带 python.exe（带 uno 模块）跑下面的内嵌客户端。Module1.xba 宏原件仍复制
+# 留档（macros/，MPL/Apache 声明保留），不再作为执行通道。
+# ---------------------------------------------------------------------------
+
+UNO_REFRESH_TIMEOUT_SECONDS = 180
+
+# UNO 客户端（LO 自带 python 运行）：连接 socket → 载入临时副本 → 全部
+# DocumentIndexes 逐个 update()（与 PysIndexer 等价）→ 原过滤器 store 存回 →
+# 关闭文档 → desktop.terminate() 收掉监听进程。结果以最后一行 JSON 报告回传。
+UNO_CLIENT_TEMPLATE = r'''
+import json, sys, time
+import uno
+import unohelper
+from com.sun.star.beans import PropertyValue
+
+
+def prop(name, value):
+    p = PropertyValue()
+    p.Name = name
+    p.Value = value
+    return p
+
+
+port = int(sys.argv[1])
+doc_url = unohelper.systemPathToFileUrl(sys.argv[2])
+local = uno.getComponentContext()
+resolver = local.ServiceManager.createInstanceWithContext(
+    "com.sun.star.bridge.UnoUrlResolver", local)
+ctx = None
+last_error = ""
+for _ in range(60):
+    try:
+        ctx = resolver.resolve(
+            "uno:socket,host=127.0.0.1,port=%d;urp;StarOffice.ComponentContext" % port)
+        break
+    except Exception as exc:
+        last_error = str(exc)
+        time.sleep(0.5)
+if ctx is None:
+    print(json.dumps({"ok": False, "error": "UNO connect failed: " + last_error}))
+    raise SystemExit(0)
+smgr = ctx.ServiceManager
+desktop = smgr.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
+doc = desktop.loadComponentFromURL(doc_url, "_blank", 0, (prop("Hidden", True),))
+if doc is None:
+    print(json.dumps({"ok": False, "error": "loadComponentFromURL returned None"}))
+    raise SystemExit(0)
+try:
+    indexes = doc.getDocumentIndexes()
+    count = indexes.getCount()
+    updated = 0
+    for i in range(count):
+        indexes.getByIndex(i).update()
+        updated += 1
+    doc.store()
+    print(json.dumps({"ok": True, "indexes": count, "updated": updated}))
+finally:
+    try:
+        doc.close(False)
+    except Exception:
+        pass
+    try:
+        desktop.terminate()
+    except Exception:
+        pass
+'''
+
+
+def macro_module_source() -> Path:
+    """受信宏留档原件：本 skill scripts/macros/Module1.xba（docassemble 原件
+    逐字节复制，MPL/Apache 声明保留）。2026-12-10 改口后仅作来源留档，不再是
+    执行通道。"""
+    return Path(__file__).resolve().parent / "macros" / "Module1.xba"
+
+
+def docx_opens(path: Path) -> bool:
+    """回读验证：zip 结构完整且含正文部件（刷新后的新产物必须可再打开）。"""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return "word/document.xml" in archive.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def lo_python_of(executable) -> Path | None:
+    """该 LO 安装 program 目录下的自带 python（UNO 运行时）。executable 可为
+    Path 或 legacy candidates() 的 Candidate（str 子类）。找不到返回 None
+    （调用方具名失败——UNO 通道必须有 LO 自带 python）。"""
+    path = Path(executable)
+    name = path.name.lower()
+    program_dir = path.parent if name.endswith(".bin") or name in ("soffice.com", "soffice.exe") \
+        else path.parent / "program"
+    python_name = "python.exe" if os.name == "nt" else "python"
+    candidate = program_dir / python_name
+    return candidate if candidate.is_file() else None
+
+
+def run_refresh_toc(executable: Path, docx_path: Path) -> dict[str, Any]:
+    """UNO 通道刷新 DOCX 副本目录：返回 UNO 客户端报告 {"indexes","updated"}。
+
+    独立 UserInstallation + 空闲端口 socket；LO 缺失/python 缺失/连接失败/
+    超时/报告缺失一律抛 RuntimeError（调用方转具名 unsupported/失败），绝不
+    假成功。副本上的刷新证据由报告计数 + 调用方回读共同确认。
+    """
+    lo_python = lo_python_of(executable)
+    if lo_python is None:
+        raise RuntimeError(
+            f"LibreOffice bundled python (UNO runtime) not found next to {executable}; "
+            "TOC refresh via UNO is unavailable")
+    # ignore_cleanup_errors：soffice.bin 收尾对 profile 的文件锁释放有延迟，
+    # Windows 下清理偶发 WinError 32——残留临时目录交给 OS temp 策略，不污染
+    # 正常返回路径。
+    with tempfile.TemporaryDirectory(prefix="juscite-toc-uno-", ignore_cleanup_errors=True) as uno_dir:
+        profile_root = Path(uno_dir) / "lo-profile"
+        profile_root.mkdir(parents=True)
+        client_path = Path(uno_dir) / "uno_client.py"
+        client_path.write_text(UNO_CLIENT_TEMPLATE, encoding="utf-8")
+        import socket as _socket
+        with _socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        soffice = subprocess.Popen(
+            [
+                str(executable),
+                "--headless", "--invisible", "--norestore", "--nologo",
+                f"-env:UserInstallation={profile_root.as_uri()}",
+                f"--accept=socket,host=127.0.0.1,port={port};urp;",
+            ],
+            cwd=tempfile.gettempdir(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            completed = subprocess.run(
+                [str(lo_python), str(client_path), str(port), str(docx_path)],
+                capture_output=True,
+                text=True,
+                timeout=UNO_REFRESH_TIMEOUT_SECONDS,
+                check=False,
+            )
+        finally:
+            if soffice.poll() is None:
+                if os.name == "nt":
+                    # 树杀 wrapper→bin：bin 存活会锁 profile（Windows 无进程组，
+                    # Popen.kill 只够到 wrapper）。
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(soffice.pid)],
+                                   capture_output=True, check=False)
+                else:
+                    soffice.terminate()
+            try:
+                soffice.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                soffice.kill()
+    report: dict[str, Any] | None = None
+    for line in reversed((completed.stdout or "").strip().splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                report = json.loads(line)
+                break
+            except json.JSONDecodeError:
+                continue
+    if not isinstance(report, dict):
+        detail = (completed.stderr or completed.stdout or f"exit code {completed.returncode}")[-800:]
+        raise RuntimeError(f"UNO client produced no JSON report: {detail}")
+    if not report.get("ok"):
+        raise RuntimeError(f"UNO refresh failed: {report.get('error', 'unknown')}")
+    return {"indexes": int(report.get("indexes", 0)), "updated": int(report.get("updated", 0))}
 
 
 def emit(payload: dict[str, Any], code: int = 0) -> None:
@@ -443,6 +639,10 @@ def cmd_native_export(args: argparse.Namespace) -> None:
     未经组件验证的归档合规宣称）；--tagged → UseTaggedPDF。输出落到 --output
     指定受控路径（staged 原子替换，绝不覆盖输入 DOCX）。LibreOffice 缺失或全部
     候选转换失败时给可操作的 unsupported，不静默退回普通 PDF 冒充归档导出。
+
+    P02-W07（U0343）：--refresh-toc 先在任务临时副本上刷新目录索引（2026-12-10
+    改口：UNO 通道），再用同一副本转 PDF；源 DOCX bytes 零触碰，刷新失败/副本
+    回读不可开给具名 unsupported（绝不带过期目录冒充成功）。
     """
     source = Path(args.input).expanduser().resolve()
     output = Path(args.output).expanduser().resolve()
@@ -473,67 +673,171 @@ def cmd_native_export(args: argparse.Namespace) -> None:
             "detail": {"pdfa": bool(args.pdfa), "tagged": bool(args.tagged), "converter_found": False},
         })
 
-    last_error = ""
-    for executable in office:
+    # U0343：目录刷新只发生在任务临时副本上；副本刷新成功（UNO 报告真实计数 +
+    # 回读可开）之前不进入 PDF 转换。
+    refresh_root: tempfile.TemporaryDirectory | None = None
+    working_source = source
+    if args.refresh_toc:
         try:
-            with tempfile.TemporaryDirectory(prefix="juscite-native-export-") as temp_dir:
-                user_install = (Path(temp_dir) / "lo-profile").as_uri()
-                completed = subprocess.run(
-                    [
-                        str(executable),
-                        "--headless",
-                        f"-env:UserInstallation={user_install}",
-                        "--convert-to",
-                        convert_target,
-                        "--outdir",
-                        temp_dir,
-                        str(source),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                    check=False,
-                )
-                generated = Path(temp_dir) / f"{source.stem}.pdf"
-                if (
-                    completed.returncode == 0
-                    and generated.is_file()
-                    and generated.stat().st_size > 4
-                    and generated.read_bytes()[:4] == b"%PDF"
-                ):
-                    output.parent.mkdir(parents=True, exist_ok=True)
-                    staged = output.with_name(f".{output.name}.juscite-converting")
-                    if staged.exists():
-                        staged.unlink()
-                    shutil.copy2(generated, staged)
-                    staged.replace(output)
-                    emit({
-                        "status": "ok",
-                        "operation": "native-export",
-                        "input": str(source),
-                        "path": str(output),
-                        "bytes": output.stat().st_size,
-                        "engine": f"libreoffice ({Path(executable).name})",
-                        "pdfa": bool(args.pdfa),
-                        "tagged": bool(args.tagged),
-                    })
-                last_error = (completed.stderr or completed.stdout or f"exit code {completed.returncode}")[-1600:]
+            refresh_root = tempfile.TemporaryDirectory(prefix="juscite-toc-refresh-", ignore_cleanup_errors=True)
+            working_source = Path(refresh_root.name) / f"toc-refresh-{source.stem}.docx"
+            shutil.copy2(source, working_source)
+            report = run_refresh_toc(office[0], working_source)
+            if not docx_opens(working_source):
+                emit({"status": "error", "operation": "native-export",
+                      "error": "TOC refresh ran but the refreshed copy is not a readable DOCX; source untouched"}, 1)
+            if report["indexes"] == 0:
+                emit({
+                    "status": "unsupported",
+                    "operation": "native-export",
+                    "reason": "document has no DocumentIndexes to refresh (no-op); source untouched",
+                    "engine": None,
+                    "detail": {"refresh_toc": True, "indexes": 0, "updated": 0},
+                })
         except Exception as exc:
-            last_error = str(exc)
-            continue
+            if refresh_root is not None:
+                refresh_root.cleanup()
+            emit({
+                "status": "unsupported",
+                "operation": "native-export",
+                "reason": f"TOC refresh failed before PDF export; the original DOCX is untouched ({exc})",
+                "engine": None,
+                "detail": {"refresh_toc": True, "pdfa": bool(args.pdfa), "tagged": bool(args.tagged),
+                           "converter_found": True},
+            })
+
+    last_error = ""
+    try:
+        for executable in office:
+            try:
+                with tempfile.TemporaryDirectory(prefix="juscite-native-export-") as temp_dir:
+                    user_install = (Path(temp_dir) / "lo-profile").as_uri()
+                    completed = subprocess.run(
+                        [
+                            str(executable),
+                            "--headless",
+                            f"-env:UserInstallation={user_install}",
+                            "--convert-to",
+                            convert_target,
+                            "--outdir",
+                            temp_dir,
+                            str(working_source),
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                        check=False,
+                    )
+                    generated = Path(temp_dir) / f"{working_source.stem}.pdf"
+                    if (
+                        completed.returncode == 0
+                        and generated.is_file()
+                        and generated.stat().st_size > 4
+                        and generated.read_bytes()[:4] == b"%PDF"
+                    ):
+                        output.parent.mkdir(parents=True, exist_ok=True)
+                        staged = output.with_name(f".{output.name}.juscite-converting")
+                        if staged.exists():
+                            staged.unlink()
+                        shutil.copy2(generated, staged)
+                        staged.replace(output)
+                        emit({
+                            "status": "ok",
+                            "operation": "native-export",
+                            "input": str(source),
+                            "path": str(output),
+                            "bytes": output.stat().st_size,
+                            "engine": f"libreoffice ({Path(executable).name})",
+                            "pdfa": bool(args.pdfa),
+                            "tagged": bool(args.tagged),
+                            "refresh_toc": bool(args.refresh_toc),
+                        })
+                    last_error = (completed.stderr or completed.stdout or f"exit code {completed.returncode}")[-1600:]
+            except Exception as exc:
+                last_error = str(exc)
+                continue
+
+        emit({
+            "status": "unsupported",
+            "operation": "native-export",
+            "reason": "all available local LibreOffice/soffice PDF export attempts failed; the original DOCX is untouched",
+            "engine": None,
+            "detail": {
+                "pdfa": bool(args.pdfa),
+                "tagged": bool(args.tagged),
+                "refresh_toc": bool(args.refresh_toc),
+                "converter_found": True,
+                "converter_count": len(office),
+                "last_error": last_error,
+            },
+        })
+    finally:
+        if refresh_root is not None:
+            refresh_root.cleanup()
+
+
+def cmd_refresh_toc(args: argparse.Namespace) -> None:
+    """P02-W07（U0343）：过期目录 DOCX 的受控刷新。
+
+    只把「任务临时副本刷新后的 DOCX」写到 --output；源 DOCX bytes/revision 零
+    触碰。LO 缺失给 unsupported；UNO 连接/刷新失败或副本回读不可开给具名失败
+    ——刷新未实际发生绝不冒 ok（2026-12-10 改口：UNO 通道，宏原件仅留档）。
+    """
+    source = Path(args.input).expanduser().resolve()
+    output = Path(args.output).expanduser().resolve()
+    if not source.is_file() or source.suffix.lower() != ".docx":
+        emit({"status": "error", "operation": "refresh-toc", "error": f"input must be an existing .docx: {source}"}, 1)
+    if output.suffix.lower() != ".docx":
+        emit({"status": "error", "operation": "refresh-toc", "error": "output must end with .docx"}, 1)
+    if output.resolve() == source.resolve():
+        emit({"status": "error", "operation": "refresh-toc", "error": "output must not overwrite the input DOCX"}, 1)
+
+    office = [row for row in candidates() if row.status == "available"]
+    if not office:
+        emit({
+            "status": "unsupported",
+            "operation": "refresh-toc",
+            "reason": "TOC refresh needs a local LibreOffice/soffice executable, but none is available. Install LibreOffice and retry.",
+            "engine": None,
+            "detail": {"converter_found": False},
+        })
+
+    report: dict[str, Any]
+    try:
+        with tempfile.TemporaryDirectory(prefix="juscite-toc-refresh-", ignore_cleanup_errors=True) as refresh_dir:
+            working = Path(refresh_dir) / f"toc-refresh-{source.stem}.docx"
+            shutil.copy2(source, working)
+            report = run_refresh_toc(office[0], working)
+            # 「必须实际刷新且新产物回读才 ok」：副本要可打开；无索引=no-op
+            # （2026-12-10 改口语义，detail 照记）；有索引时以 UNO 计数为刷新证据。
+            if not docx_opens(working):
+                emit({"status": "error", "operation": "refresh-toc",
+                      "error": "refreshed copy is not a readable DOCX; source untouched"}, 1)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            staged = output.with_name(f".{output.name}.juscite-converting")
+            if staged.exists():
+                staged.unlink()
+            shutil.copy2(working, staged)
+            staged.replace(output)
+    except Exception as exc:
+        emit({
+            "status": "unsupported",
+            "operation": "refresh-toc",
+            "reason": f"TOC refresh failed; the original DOCX is untouched ({exc})",
+            "engine": None,
+            "detail": {"converter_found": True, "converter": Path(office[0]).name},
+        })
 
     emit({
-        "status": "unsupported",
-        "operation": "native-export",
-        "reason": "all available local LibreOffice/soffice PDF export attempts failed; the original DOCX is untouched",
-        "engine": None,
-        "detail": {
-            "pdfa": bool(args.pdfa),
-            "tagged": bool(args.tagged),
-            "converter_found": True,
-            "converter_count": len(office),
-            "last_error": last_error,
-        },
+        "status": "ok",
+        "operation": "refresh-toc",
+        "input": str(source),
+        "path": str(output),
+        "bytes": output.stat().st_size,
+        "engine": f"libreoffice ({Path(office[0]).name}) UNO DocumentIndexes",
+        "source_untouched": True,
+        "indexes": report["indexes"],
+        "updated": report["updated"],
     })
 
 
@@ -551,7 +855,14 @@ def main() -> None:
     native.add_argument("--output", required=True)
     native.add_argument("--pdfa", action="store_true")
     native.add_argument("--tagged", action="store_true")
+    # P02-W07（U0343）：转 PDF 前先在临时副本上刷新目录索引。
+    native.add_argument("--refresh-toc", action="store_true", dest="refresh_toc")
     native.set_defaults(func=cmd_native_export)
+    # P02-W07（U0343）：独立子命令——源 DOCX 不动，输出刷新目录后的 DOCX 副本。
+    refresh = sub.add_parser("refresh-toc")
+    refresh.add_argument("--input", required=True)
+    refresh.add_argument("--output", required=True)
+    refresh.set_defaults(func=cmd_refresh_toc)
     args = parser.parse_args()
     args.func(args)
 

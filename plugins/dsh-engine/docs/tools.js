@@ -55,7 +55,8 @@ const OPERATIONS = {
   docx: new Set(['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'template-fill',
     'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
-  pdf: new Set(['from-docx', 'native-export']),
+  // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
+  pdf: new Set(['from-docx', 'native-export', 'refresh-toc']),
   xlsx: new Set(['inspect', 'from-json', 'replace']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -872,6 +873,8 @@ function missingDocumentWorkerArgs(kind, operation, args) {
   if (kind === 'xlsx' && operation === 'replace') required.push('--input', '--output', '--find', '--replace')
   // P01-W12：native-export 与 from-docx 同样必须指明受控输入/输出路径。
   if (kind === 'pdf' && operation === 'native-export') required.push('--input', '--output')
+  // P02-W07（U0343）：refresh-toc 同样指明受控输入/输出路径（输出=刷新后副本）。
+  if (kind === 'pdf' && operation === 'refresh-toc') required.push('--input', '--output')
   return required.filter((flag) => !hasArg(args, flag))
 }
 
@@ -1279,9 +1282,13 @@ export async function documentSkillExecute(args, exec) {
   if (kind === 'pdf' && operation === 'from-docx' && (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output'))) {
     return errorOutcome('pdf/from-docx requires args containing --input and --output')
   }
-  // P01-W12：native-export 的 --pdfa/--tagged 是无值开关，路径校验沿用 from-docx 样式。
+  // P01-W12：native-export 的 --pdfa/--tagged/--refresh-toc 是无值开关，路径校验沿用 from-docx 样式。
   if (kind === 'pdf' && operation === 'native-export' && (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output'))) {
-    return errorOutcome('pdf/native-export requires args containing --input and --output (optional flags: --pdfa --tagged)')
+    return errorOutcome('pdf/native-export requires args containing --input and --output (optional flags: --pdfa --tagged --refresh-toc)')
+  }
+  // P02-W07（U0343）：refresh-toc 输出的是刷新目录后的 DOCX 副本（源 DOCX 不动）。
+  if (kind === 'pdf' && operation === 'refresh-toc' && (!hasArg(workerArgs, '--input') || !hasArg(workerArgs, '--output'))) {
+    return errorOutcome('pdf/refresh-toc requires args containing --input and --output (both .docx; the source file is never written)')
   }
   const missing = missingDocumentWorkerArgs(kind, operation, workerArgs)
   if (missing.length > 0) {
@@ -1354,6 +1361,16 @@ export async function documentSkillExecute(args, exec) {
       return { output: { status: 'error', stage: 'verification', error: 'native-export did not produce a real PDF at the reported path', office_fallback_allowed: false }, isError: true }
     }
   }
+  // P02-W07（U0343）：refresh-toc 同口径按真实产物判定——输出必须是可回读的
+  // 新 DOCX（zip 起始 PK 头），刷新未实际发生/占位路径不当成功。
+  if (kind === 'pdf' && operation === 'refresh-toc' && payload.status === 'ok') {
+    const refreshPath = typeof payload.path === 'string' ? payload.path : ''
+    let refreshBytes = null
+    try { refreshBytes = refreshPath !== '' ? readFileSync(refreshPath) : null } catch { refreshBytes = null }
+    if (!refreshBytes || refreshBytes.length < 5 || refreshBytes.subarray(0, 2).toString('ascii') !== 'PK') {
+      return { output: { status: 'error', stage: 'verification', error: 'refresh-toc did not produce a readable DOCX copy at the reported path', office_fallback_allowed: false }, isError: true }
+    }
+  }
   // 旧版 worker 兼容清理。Fallback 授权本身是 runtime 内存面；模型造的文件
   // 解不了锁（原版同款）。
   const fallbackTicket = typeof payload.fallback_ticket === 'string' ? payload.fallback_ticket : ''
@@ -1392,14 +1409,14 @@ export function registerDocTools(ctx) {
   ctx.tools.register(defineTool({
     name: 'document_skill_execute',
     description:
-      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer. New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
+      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
     parameters: {
       kind: { type: 'string', required: true, description: 'Worker family.', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
       operation: {
         type: 'string',
         required: true,
         description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
-        enum: ['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
+        enum: ['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
       },
       content: { type: 'string', description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.' },
       outputPath: { type: 'string', description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.' },
