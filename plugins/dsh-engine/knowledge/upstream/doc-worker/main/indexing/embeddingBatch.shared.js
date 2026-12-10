@@ -10,11 +10,11 @@
 /**
  * 单批文本条数。
  *
- * 16 × 单 chunk 上限字符数 ≈ 8k token，落在主流兼容端点（text-embedding-v4 等）
- * 单请求上限之内，留了裕度。超限时由 {@link mapEmbeddingBatches} 对半拆分兜底，
- * 不做动态探测。
+ * P05-W09 按 A1235 差量固定 32 条/批（本地 BGE-M3 单 CPU forward 的吞吐甜点，
+ * 与 vendor-registry rag_child_index 的 32 条嵌入批次一致）。超限时由
+ * {@link mapEmbeddingBatches} 对半拆分兜底，不做动态探测。
  */
-export const EMBEDDING_BATCH_SIZE = 16;
+export const EMBEDDING_BATCH_SIZE = 32;
 /**
  * 按固定大小切分数组，保持原顺序；最后一批可能不足 size。
  *

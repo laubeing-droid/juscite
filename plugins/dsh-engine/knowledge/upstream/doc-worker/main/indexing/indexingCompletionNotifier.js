@@ -1,10 +1,13 @@
 /**
- * 索引完成通知（indexing 域基础设施）
+ * 索引完成通知（indexing 域基础设施）（P05-W09 适配版）
  *
- * 职责：纯函数判定"案件索引是否已完成"，以及发送系统通知。
+ * 职责：纯函数判定"案件索引是否已完成"，以及登记完成状态。
  * 调度器的通知状态集合（completionNotifiedCases / activeIndexedCases）由调用方维护。
+ *
+ * P05-W09 边界差异：删除原 Electron Notification 依赖——完成事件改写
+ * material_index_state/作业计数（由注入的 writer 落库），供本插件
+ * materials.status() 轮询面消费，不再向任何 window 发通知。
  */
-import { Notification } from 'electron';
 /**
  * 判定案件索引是否达到"完成可通知"状态。
  *
@@ -27,14 +30,25 @@ export function evaluateIndexingCompletion(input) {
     }
     return 'notify';
 }
-/** 发送"知识库索引已完成"系统通知（Electron Notification，不支持时静默跳过） */
+/** 完成状态写入器（由 materials.mjs 装配：写 material_index_state/作业计数） */
+let completionStateWriter = null;
+/**
+ * 注入完成状态写入器。传 null 解除装配（插件 close 时）。
+ * writer 形如 (event) => void，event = { type:'indexing_completed', caseId?, at }。
+ */
+export function setIndexingCompletionStateWriter(writer) {
+    completionStateWriter = writer;
+}
+/**
+ * 登记"知识库索引已完成"状态：写 material_index_state/作业计数，
+ * 供本插件 status 轮询面读取（无 window/系统通知依赖）。写入失败只告警，
+ * 不打断索引主流程的收尾。
+ */
 export function emitIndexingCompletedNotification() {
-    if (!Notification.isSupported()) {
-        return;
+    try {
+        completionStateWriter?.({ type: 'indexing_completed', at: Date.now() });
     }
-    new Notification({
-        title: '知识库索引已完成',
-        body: '您可以继续使用最新知识库结果。',
-        silent: true
-    }).show();
+    catch (error) {
+        console.warn('[indexingCompletionNotifier] 完成状态写入失败（不影响索引结果）：', error instanceof Error ? error.message : String(error));
+    }
 }

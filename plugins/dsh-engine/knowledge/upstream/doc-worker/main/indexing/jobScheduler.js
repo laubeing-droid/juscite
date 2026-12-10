@@ -1,5 +1,4 @@
 import { stat } from 'fs/promises';
-import { BrowserWindow } from 'electron';
 import { join, extname, basename } from 'path';
 import { and, eq } from 'drizzle-orm';
 import { getCase } from '../services/caseService.js';
@@ -9,7 +8,6 @@ import { sumCaseTextOccupancy, sumDocumentChunkChars } from '../services/admissi
 import { MAX_CASE_TEXT_CHARS } from '../../shared/admissionLimits.js';
 import { knowledgeChunks } from '../db/schema/index.js';
 import { generateEmbeddings } from '../ai/embeddings.js';
-import { isEmbeddingReady } from '../ai/embeddingReadiness.js';
 import { createLanceDBAdapter } from '../vectorStore/lancedb.js';
 import { encodeSparseForChunk } from './sparseEmbedding.js';
 import { buildVectorUpsertItem } from './sparseEmbedding.shared.js';
@@ -68,6 +66,34 @@ let schedulerStarted = false;
 let activeQueryCount = 0;
 let pumpScheduled = false;
 const JOB_CREATION_BATCH_SIZE = 20;
+// ─── P05-W09 (a)：BrowserWindow 广播改为本插件轮询面 ─────────────────────────
+// 状态变更不再 webContents.send，写入内存快照+递增版本号；
+// 消费方是本插件的轮询面（materials.status() 计数 / HTTP 路由），删全部 window 依赖。
+const documentStatusSnapshot = new Map();
+let uiSnapshotRevision = 0;
+function publishDocumentStatus(documentId, status, extra = {}) {
+    uiSnapshotRevision += 1;
+    documentStatusSnapshot.set(String(documentId), {
+        status,
+        progress: extra.progress ?? documentStatusSnapshot.get(String(documentId))?.progress ?? null,
+        progressMessage: extra.progressMessage ?? documentStatusSnapshot.get(String(documentId))?.progressMessage ?? null,
+        updatedAt: Date.now()
+    });
+}
+/** 轮询面：快照版本号（消费方据此判断有无新变更） */
+export function getIndexingUiSnapshotRevision() {
+    return uiSnapshotRevision;
+}
+/** 轮询面：读全量文档状态快照（materials.status() 计数消费） */
+export function listDocumentStatusSnapshot() {
+    return Object.fromEntries(documentStatusSnapshot);
+}
+// ─── P05-W09 (b)：parse worker 注入点（P05-W15 材料解析 worker）──────────────
+// 未注入时具名跳过解析阶段，不建假任务（不继续 chunking/embedding/fts）。
+let parseWorker = null;
+export function setParseWorker(worker) {
+    parseWorker = worker;
+}
 /**
  * 按需创建一批索引任务（流式调度核心）。
  * 每次从待索引文档列表头部取 batchSize 个创建 job；列表按文档状态过滤会动态缩短，
@@ -75,12 +101,9 @@ const JOB_CREATION_BATCH_SIZE = 20;
  * 重复创建由 DB 部分唯一索引拒绝，天然幂等，多扫几份已在途的文档也无副作用。
  */
 function createPendingJobsBatch(batchSize, activeCaseIds) {
-    // 兜底门控：pump 还会被「单条重试」「复核」「知识库问答结束」等路径唤醒，
-    // 它们不经过 scheduleReindex。没有可用阅读模型时一律不建 job，
-    // 否则主闸会被这条路绕过，材料又会在没有向量的情况下被标成「已读完」。
-    if (!isEmbeddingReady()) {
-        return 0;
-    }
+    // P05-W09 (c)：删除原「embedding 未就绪一律不建 job」的门控（原 77–83 行）——
+    // 那会导致连正文 FTS 也建不了。解析/位置/FTS 完成即可建任务可查；
+    // embedding/sparse 未就绪不阻断，状态分开显示（向量缺失由各阶段降级并具名提示）。
     const activeCaseIdSet = new Set(activeCaseIds);
     const docsToIndex = listDocumentsForReindex().filter((doc) => activeCaseIdSet.has(doc.caseId));
     if (docsToIndex.length === 0) {
@@ -96,7 +119,8 @@ function createPendingJobsBatch(batchSize, activeCaseIds) {
             status: 'pending',
             fileHash: doc.fileHash,
             progress: 0,
-            progressMessage: '等待调度',
+            // 状态分开显示：向量模型未就绪时先建可查的解析/FTS 索引，向量后补
+            progressMessage: '等待调度（向量模型未就绪时先建全文索引，向量后补）',
             createdAt: new Date()
         });
         if (created) {
@@ -172,9 +196,27 @@ export async function cancelCaseIndexing(caseId) {
     pausedCases.add(caseId);
     completionNotifiedCases.delete(caseId);
     activeIndexedCases.delete(caseId);
-    const currentJobs = Array.from(runningJobs.values()).filter((job) => job.caseId === caseId);
-    if (currentJobs.length > 0) {
-        await Promise.allSettled(currentJobs.map((job) => job.promise));
+    // P05-W09 (d)：原顺序「先 await promise 后 unregister→abort」是反的——
+    // 等进程自己跑完不算取消。改为：先逐本 case running 作业 abort，
+    // 再 await waitForCaseJobsToSettle 等落定，然后把 DB 中仍 running 的作业持久标
+    // cancelled/interrupted（非视频 parse/OCR/embedding 全传同一 signal）。
+    for (const running of runningJobs.values()) {
+        if (running.caseId === caseId) {
+            running.abort.abort();
+        }
+    }
+    await waitForCaseJobsToSettle(caseId);
+    // 持久标终态：settle 后 DB 里仍 running 的作业（执行器已不在）标 cancelled/interrupted
+    for (const job of listRunningIndexJobs(caseId)) {
+        if (!runningJobs.has(job.id)) {
+            updateKnowledgeIndexJob(job.id, {
+                status: 'cancelled',
+                progressMessage: '已取消（中断）',
+                completedAt: new Date(),
+                errorCode: 'INTERRUPTED',
+                errorMessage: null
+            });
+        }
     }
     unregisterCaseDirectory(caseId);
     pausedCases.delete(caseId);
@@ -687,8 +729,20 @@ async function runIndexJob(jobId, abort, stopIntent) {
         else {
             // ── 常规文件路径：解析 + 归一化 ──
             console.info(`[jobScheduler] 开始解析常规文件: ${absolutePath}`);
-            // 传入 hashing 阶段流式算出的 latestHash：归一化不再为算哈希整份读第二遍（SPEC R1）
-            const parseResult = await parseAndNormalize(absolutePath, latestHash, hashedSize);
+            // P05-W09 (b)：解析阶段接注入参数 parseWorker（P05-W15 材料解析 worker）；
+            // 未注入时具名跳过解析阶段，不建假任务（不继续 chunking/embedding/fts）。
+            // 非 video/OCR 链路同传本作业的 abort signal（取消真实解析而非「等进程跑完」）。
+            let parseResult;
+            if (!parseWorker) {
+                parseResult = {
+                    success: false,
+                    errorCode: 'PARSE_WORKER_NOT_WIRED',
+                    errorMessage: '材料解析 worker 未注入（P05-W15 未接线），具名跳过解析阶段'
+                };
+            }
+            else {
+                parseResult = await parseWorker.parse(absolutePath, latestHash, hashedSize, { signal: abort.signal });
+            }
             if (!parseResult.success || !parseResult.document) {
                 console.error('[jobScheduler] 文档解析失败', {
                     jobId,
@@ -865,7 +919,9 @@ async function runIndexJob(jobId, abort, stopIntent) {
                             mapEmbeddingBatches(batch.map((chunk) => chunk.content), generateEmbeddings),
                             Promise.all(batch.map((chunk) => encodeSparseForChunk(chunk.content, {
                                 documentId: document.id,
-                                chunkId: chunk.id
+                                chunkId: chunk.id,
+                                // P05-W09 (d)：embedding 与 parse/OCR 同传本作业 abort signal
+                                signal: abort.signal
                             })))
                         ]);
                         // mapEmbeddingBatches 保序，因此 vectors[i] 对应 batch[i]
@@ -1058,43 +1114,22 @@ function buildFailureUpdate(errorCode, errorMessage, stage = 'finalizing') {
     };
 }
 /**
- * 向所有活跃渲染窗口广播文档阅读状态变更事件（'document-status-changed'）。
- * 遵循与 ocr-status-changed 相同的 BrowserWindow 广播模式；
- * 文件树据此把"索引中"闪烁点实时翻转为最终状态，无需手动刷新。
+ * 记录文档状态变更到本插件轮询面快照（P05-W09 (a)）。
+ *
+ * 原 BrowserWindow 广播（'document-status-changed'）删除——改为写内存快照
+ * （publishDocumentStatus），由本插件轮询面（materials.status() 计数 / HTTP 路由）
+ * 消费；文件树等 UI 改经轮询接口取状态，不再依赖 window 事件。
  */
 function emitDocumentStatusChanged(documentId, status) {
-    try {
-        for (const win of BrowserWindow.getAllWindows()) {
-            if (!win.isDestroyed()) {
-                win.webContents.send('document-status-changed', { documentId, status });
-            }
-        }
-    }
-    catch {
-        // 忽略窗口通信错误，防止事件发射异常中断索引主流程
-    }
+    publishDocumentStatus(documentId, status);
 }
 /**
- * 广播视频阅读进度（'document-progress-changed'）。
+ * 记录阅读进度到轮询面快照（原 'document-progress-changed' 广播删除）。
  *
- * 只在写库成功后发：渲染层据此显示行尾百分比与悬停说明，不轮询。
  * 百分比只给视频用——图片/PDF 的页进度被故意夹在 15–29，长期停在同一数字会像卡死。
  */
 function emitDocumentProgressChanged(documentId, progress, progressMessage) {
-    try {
-        for (const win of BrowserWindow.getAllWindows()) {
-            if (!win.isDestroyed()) {
-                win.webContents.send('document-progress-changed', {
-                    documentId,
-                    progress,
-                    progressMessage
-                });
-            }
-        }
-    }
-    catch {
-        // 忽略窗口通信错误：丢一条进度不影响终态
-    }
+    publishDocumentStatus(documentId, documentStatusSnapshot.get(String(documentId))?.status ?? 'running', { progress, progressMessage });
 }
 function updateDocumentForStage(documentId, stage, updates = {}) {
     updateKnowledgeDocument(documentId, {

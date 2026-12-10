@@ -1036,3 +1036,290 @@ section('P05-W21', '网络检索：预算/隐私确认/provider 注册限流/pro
     globalThis.fetch = nativeFetch;
   }
 });
+
+section('P05-W09', '材料派生索引与向量工作器（material-index.db、encode 单飞、staging/CAS 发布、rebuild 代次、降级报告）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const mod = (p) => pathToFileURL(join(repo, p)).href;
+  const BGE_DIR = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件';
+
+  const rig = await absorbRig({ plugins: ['knowledge'] });
+  try {
+    // 合成材料（不加载 2GB 模型）：fixture encoder 注入已算 1024 维单位向量；
+    // tokenizer 读 BGE 目录 tokenizer.json（真实 513 探测）。
+    const fixtureVec = JSON.parse(readFileSync(join(BGE_DIR, 'memory-dense-probe.json'), 'utf8'));
+    assert.equal(fixtureVec.dimensions, 1024, 'memory-dense-probe 维度 1024');
+    const SPECIALS = new Set([0, 2, 1, 3, 250001]);
+    const { createMaterialService } = await import(mod('plugins/dsh-engine/knowledge/materials.mjs'));
+    const { buildFtsQuery } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/retrieval/textSearch.shared.js'));
+    const { encodeSparseForChunk } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/sparseEmbedding.js'));
+
+    const mkEncoder = () => { let k = 0; return async ({ inputIds, kind }) => {
+      const dense = new Array(1024).fill(0); dense[(k++) % 1024] = 1;
+      const indices = [...new Set(inputIds.map(Number).filter((id) => !SPECIALS.has(id)))].sort((a, b) => a - b);
+      const values = indices.map(() => 0.5);
+      return kind === 'dense' ? { dense } : kind === 'sparse' ? { indices, values } : { dense, indices, values };
+    }; };
+    const activeHits = (caseId, word, database) => database.prepare(`
+      SELECT f.chunk_id FROM knowledge_chunks_fts_cjk f
+      JOIN knowledge_chunks kc ON kc.id = f.chunk_id
+      JOIN knowledge_documents kd ON kd.id = kc.document_id
+      WHERE kd.case_id = ? AND kd.status = 'indexed' AND kc.index_version = kd.current_index_version
+        AND knowledge_chunks_fts_cjk MATCH ?`).all(caseId, buildFtsQuery(word, { cjkSplit: true }));
+
+    // 预期1：material-index.db 五表四索引与 FTS 虚表建立（proposed_ddl 原文执行）
+    const svc = createMaterialService({ dataDir: join(rig.root, 'mat-a'), embeddingModelDir: BGE_DIR, encoder: mkEncoder() });
+    await svc.status('case-w09-a'); // 触发建库（DDL 全量执行）
+    const db = new DatabaseSync(join(rig.root, 'mat-a', 'material-index.db'));
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r) => r.name);
+    for (const t of ['knowledge_documents', 'knowledge_chunks', 'knowledge_chunk_positions', 'material_vector_generations', 'material_active_vectors', 'knowledge_chunks_fts_cjk', 'material_index_state']) {
+      assert.ok(tables.includes(t), `五表+FTS+暂停状态表应建立：缺 ${t}`);
+    }
+    const indexes = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'").all().map((r) => r.name);
+    for (const idx of ['idx_documents_case_status', 'idx_chunks_document_version', 'idx_chunks_case_id', 'idx_positions_chunk_id']) {
+      assert.ok(indexes.includes(idx), `四索引应建立：缺 ${idx}`);
+    }
+    const docCols = db.prepare('PRAGMA table_info(knowledge_documents)').all().map((c) => c.name);
+    assert.ok(docCols.includes('source_document_id') && docCols.includes('source_revision'), 'knowledge_documents 含新增列 source_document_id/source_revision');
+    const posCols = db.prepare('PRAGMA table_info(knowledge_chunk_positions)').all().map((c) => c.name);
+    for (const c of ['locator_type', 'bbox', 'content_source', 'degradation_reason', 'index_version']) {
+      assert.ok(posCols.includes(c), `position 表保 locator/bbox/source/degrade/index_version 字段：缺 ${c}`);
+    }
+
+    // 预期2：encode 输入输出 1:1、dense 1024、indices 升序、单飞并发 1
+    let inFlight = 0, maxInFlight = 0;
+    const svcConc = createMaterialService({ dataDir: join(rig.root, 'mat-conc'), embeddingModelDir: BGE_DIR, encoder: async (p) => { inFlight++; maxInFlight = Math.max(maxInFlight, inFlight); await new Promise((r) => setTimeout(r, 15)); inFlight--; return mkEncoder()(p); } });
+    const encTexts = ['借款 10000 元', '解除劳动合同', '证据清单'];
+    const enc = await svcConc.encode({ texts: encTexts, kind: 'both' });
+    assert.equal(enc.rows.length, encTexts.length, 'encode 行序与输入 1:1');
+    assert.equal(enc.dimensions, 1024, 'dimensions 1024');
+    for (let i = 0; i < enc.rows.length; i++) {
+      assert.equal(enc.rows[i].dense.length, 1024, `第 ${i} 行 dense 1024`);
+      assert.ok(enc.rows[i].sparseIndices.every((id, j) => j === 0 || enc.rows[i].sparseIndices[j - 1] < id), `第 ${i} 行 indices 词 ID 升序`);
+      assert.equal(enc.rows[i].sparseValues.length, enc.rows[i].sparseIndices.length, `第 ${i} 行 values/indices 成对`);
+      assert.ok(enc.rows[i].tokenCount > 0, `第 ${i} 行 tokenCount 记录`);
+    }
+    assert.equal(maxInFlight, 1, `encode 私有队列单飞并发 1（实测峰值 ${maxInFlight}）`);
+    await svcConc.close();
+
+    // 预期3：17 条 texts 与 513 token 长文分别具名拒绝（422）
+    await assert.rejects(svc.encode({ texts: Array.from({ length: 17 }, () => 'x') }), (e) => e.code === 'embedding_texts_out_of_range' && e.status === 422, '17 条 texts 具名 422 拒绝');
+    const longText = '借款合同纠纷审理过程双方当事人提交证据材料。'.repeat(120);
+    await assert.rejects(svc.encode({ texts: [longText] }), (e) => e.code === 'embedding_input_too_long' && e.status === 422, '513+ token 长文具名 422 embedding_input_too_long');
+
+    // 预期4（fixtures『CJK+currentversion』前半）：r1 借款提交 → active 查询命中
+    const r1 = await svc.commitIndex({
+      documentId: 'docA', caseId: 'case-w09-a', sourceDocumentId: 'srcA', sourceRevision: 'r1',
+      indexVersion: 'gen-r1', title: '借款合同', sourceType: 'file',
+      chunks: [{ chunkIndex: 0, content: '本案借款 10000 元，有借条为凭。', chunkType: 'legal' }],
+      positions: [{ chunkIndex: 0, locatorType: 'text', pageNumber: 2, paragraphIndex: 7, lineStart: 4, lineEnd: 6, bbox: [1, 2, 3, 4] }]
+    });
+    assert.equal(r1.indexedChunks, 1, 'r1 提交 1 chunk');
+    assert.equal(activeHits('case-w09-a', '借款', db).length, 1, 'r1 提交后 active 查询借款命中');
+
+    // 预期5（staging 不可见 + 失败不翻 pointer）：向量链路注入失败 → 抛错，劳动不命中、借款仍命中
+    const svcFail = createMaterialService({ dataDir: join(rig.root, 'mat-a'), embeddingModelDir: BGE_DIR, encoder: async () => { throw new Error('simulated vector outage'); } });
+    await assert.rejects(svcFail.commitIndex({
+      documentId: 'docA', caseId: 'case-w09-a', sourceDocumentId: 'srcA', sourceRevision: 'r2',
+      indexVersion: 'gen-r2-fail', title: '劳动争议',
+      chunks: [{ chunkIndex: 0, content: '双方解除劳动合同，工资结清。', chunkType: 'legal' }], positions: []
+    }), /simulated vector outage/, '向量链路失败向上抛出');
+    assert.equal(activeHits('case-w09-a', '劳动', db).length, 0, '失败路径：r2 劳动不命中（staging 不进 active）');
+    assert.equal(activeHits('case-w09-a', '借款', db).length, 1, '失败不翻 pointer：旧版本借款仍可检索');
+    const staged = db.prepare("SELECT COUNT(*) AS n FROM knowledge_chunks WHERE document_id = 'docA' AND index_version = 'gen-r2-fail'").get().n;
+    assert.ok(staged >= 1, `staging 行留存于可重建缓存（实测 ${staged} 行）`);
+    await svcFail.close();
+
+    // 预期6：CAS 正常发布 r2 → 劳动命中、借款不再命中旧版
+    const r2 = await svc.commitIndex({
+      documentId: 'docA', caseId: 'case-w09-a', sourceDocumentId: 'srcA', sourceRevision: 'r2',
+      indexVersion: 'gen-r2', title: '劳动争议',
+      chunks: [{ chunkIndex: 0, content: '双方解除劳动合同，工资结清。', chunkType: 'legal' }],
+      positions: [{ chunkIndex: 0, locatorType: 'text', pageNumber: 1 }]
+    });
+    assert.equal(r2.indexVersion, 'gen-r2', 'r2 发布');
+    assert.equal(activeHits('case-w09-a', '劳动', db).length, 1, 'CAS 后劳动命中 r2');
+    assert.equal(activeHits('case-w09-a', '借款', db).length, 0, 'CAS 后借款不再命中旧版（旧版派生行按旧 index_version 定向清理）');
+
+    // 预期7：caseB 全程 0 串入
+    await svc.commitIndex({
+      documentId: 'docB', caseId: 'case-w09-b', sourceDocumentId: 'srcB', sourceRevision: 'b1',
+      indexVersion: 'gen-b1', title: '借款合同乙案',
+      chunks: [{ chunkIndex: 0, content: '乙案借款 10000 元约定。', chunkType: 'legal' }], positions: []
+    });
+    assert.equal(activeHits('case-w09-a', '借款', db).length, 0, 'caseA 借款 0（乙案借款在 caseB 不串入）');
+    assert.equal(activeHits('case-w09-b', '借款', db).length, 1, 'caseB 乙案借款命中');
+
+    // 预期8：409 版本冲突不发布
+    const svc409 = createMaterialService({
+      dataDir: join(rig.root, 'mat-a'), embeddingModelDir: BGE_DIR, encoder: mkEncoder(),
+      resolveSourceRevision: () => 'r999'
+    });
+    await assert.rejects(svc409.commitIndex({
+      documentId: 'docA', caseId: 'case-w09-a', sourceDocumentId: 'srcA', sourceRevision: 'r3',
+      chunks: [{ chunkIndex: 0, content: '第三次版本内容。', chunkType: 'legal' }]
+    }), (e) => e.code === 'material_revision_conflict' && e.status === 409, '来源版本不符 409 不发布');
+    assert.equal(activeHits('case-w09-a', '劳动', db).length, 1, '409 后旧版本仍可检索');
+    await svc409.close();
+
+    // 预期9：commitIndex 中途 abort(signal) 不提交不翻 pointer
+    const aborter = new AbortController(); aborter.abort();
+    await assert.rejects(svc.commitIndex({
+      documentId: 'docA', caseId: 'case-w09-a', sourceDocumentId: 'srcA', sourceRevision: 'r4',
+      chunks: [{ chunkIndex: 0, content: '取消版本内容。', chunkType: 'legal' }]
+    }, { signal: aborter.signal }), (e) => e.name === 'AbortError' || /abort/i.test(String(e.message)), '预 abort 的 commitIndex 拒绝');
+    assert.equal(activeHits('case-w09-a', '劳动', db).length, 1, '取消后 pointer 不翻、劳动仍命中');
+
+    // 预期10：重复提交同一文档只有一行文档记录（主键幂等）
+    await svc.commitIndex({
+      documentId: 'docB', caseId: 'case-w09-b', sourceDocumentId: 'srcB', sourceRevision: 'b1',
+      title: '借款合同乙案', chunks: [{ chunkIndex: 0, content: '乙案借款 10000 元约定。', chunkType: 'legal' }], positions: []
+    });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM knowledge_documents WHERE id = 'docB'").get().n, 1, '同 id 重复提交只有一行文档');
+
+    // 预期11：真空文档发布空版本并撤旧命中
+    const rEmpty = await svc.commitIndex({
+      documentId: 'docEmpty', caseId: 'case-w09-a', sourceDocumentId: 'srcE', sourceRevision: 'e2',
+      indexVersion: 'gen-empty', title: '空文档', chunks: [], positions: []
+    });
+    assert.equal(rEmpty.indexedChunks, 0, '真空文档发布空版本');
+    const e2 = db.prepare("SELECT current_index_version, chunk_count, status FROM knowledge_documents WHERE id = 'docEmpty'").get();
+    assert.equal(e2.status, 'indexed', '空版本状态 indexed');
+    await svc.commitIndex({
+      documentId: 'docEmpty', caseId: 'case-w09-a', sourceDocumentId: 'srcE', sourceRevision: 'e3',
+      indexVersion: 'gen-empty2', title: '空文档',
+      chunks: [{ chunkIndex: 0, content: '临时内容待撤。', chunkType: 'legal' }], positions: []
+    });
+    await svc.commitIndex({
+      documentId: 'docEmpty', caseId: 'case-w09-a', sourceDocumentId: 'srcE', sourceRevision: 'e4',
+      indexVersion: 'gen-empty3', title: '空文档', chunks: [], positions: []
+    });
+    assert.equal(activeHits('case-w09-a', '临时', db).length, 0, '真空版本撤旧命中');
+
+    // 预期12：rebuildVectors 建新 generation 全量回填后切 material_active_vectors；旧代保留不 DROP
+    const rb = await svc.rebuildVectors('case-w09-a');
+    const activeGen = db.prepare("SELECT generation FROM material_active_vectors WHERE case_id = 'case-w09-a'").get().generation;
+    assert.equal(activeGen, rb.generation, 'material_active_vectors 只指 active 新代');
+    const gens = db.prepare("SELECT generation, status FROM material_vector_generations WHERE case_id = 'case-w09-a'").all();
+    assert.ok(gens.length >= 2, `多代并存（实测 ${gens.length} 代，旧代保留不 DROP）`);
+
+    // 预期13：同 caseId 两个 generation/root 注入不同 fixture 向量，缓存不串（复合键）
+    const { createLanceDBAdapter } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/vectorStore/lancedb.js'));
+    const { generateId } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/utils/id.js'));
+    const root1 = join(rig.root, 'vecroot-1'), root2 = join(rig.root, 'vecroot-2');
+    const ad1 = createLanceDBAdapter(); await ad1.initialize('case-x', root1, 'g1');
+    const ad2 = createLanceDBAdapter(); await ad2.initialize('case-x', root2, 'g2');
+    const id1 = generateId(), id2 = generateId();
+    await ad1.batchUpsert([{ chunkId: id1, vector: new Array(1024).fill(0.1), metadata: '{}', sparseVector: null, sparseIndices: null }]);
+    await ad2.batchUpsert([{ chunkId: id2, vector: new Array(1024).fill(0.2), metadata: '{}', sparseVector: null, sparseIndices: null }]);
+    assert.deepEqual(await ad1.listChunkIds(), [id1], 'root1 只见自己的行');
+    assert.deepEqual(await ad2.listChunkIds(), [id2], 'root2 只见自己的行（不同 root/generation 不串缓存）');
+
+    // 预期14：无模型时 unavailablePaths 具名、FTS 照常成功、encode 具名 unavailable 不冒充健康
+    const svcNoModel = createMaterialService({ dataDir: join(rig.root, 'mat-nomodel') });
+    const stNoModel = await svcNoModel.status('case-w09-a');
+    assert.ok(stNoModel.unavailablePaths.includes('materialEmbedding.modelDir'), `unavailablePaths 具名（${JSON.stringify(stNoModel.unavailablePaths)}）`);
+    assert.ok(stNoModel.reason, 'status 带具名 reason');
+    const rDeg = await svcNoModel.commitIndex({
+      documentId: 'docNoModel', caseId: 'case-w09-b', sourceDocumentId: 'srcNM', sourceRevision: 'nm1',
+      title: '无模型降级文档',
+      chunks: [{ chunkIndex: 0, content: '无模型时全文检索照常可用。', chunkType: 'legal' }], positions: []
+    });
+    assert.equal(rDeg.vectorsStatus, 'unavailable', '向量缺失明确报告降级');
+    const nmDb = new DatabaseSync(join(rig.root, 'mat-nomodel', 'material-index.db'));
+    const nmHit = nmDb.prepare(`
+      SELECT f.chunk_id FROM knowledge_chunks_fts_cjk f
+      JOIN knowledge_chunks kc ON kc.id = f.chunk_id
+      JOIN knowledge_documents kd ON kd.id = kc.document_id
+      WHERE kd.id = 'docNoModel' AND kc.index_version = kd.current_index_version
+        AND knowledge_chunks_fts_cjk MATCH ?`).all(buildFtsQuery('全文检索', { cjkSplit: true }));
+    assert.equal(nmHit.length, 1, '无模型时 FTS 提交与查询照常成功');
+    await assert.rejects(svcNoModel.encode({ texts: ['测试'] }), (e) => e.code === 'embedding_unavailable', '无模型 encode 抛具名 embedding_unavailable 而非空结果');
+    nmDb.close();
+    await svcNoModel.close();
+
+    // 预期15：materials.search 未接线时抛 search_unavailable 而非空结果
+    await assert.rejects(svc.search({ caseId: 'case-w09-a', query: '借款' }), (e) => String(e.message).includes('search_unavailable') && e.status === 503, 'search 未接线抛 search_unavailable');
+
+    // 预期16：关闭重开后数据保持（重启恢复的库面语义）
+    const genBefore = db.prepare("SELECT generation FROM material_active_vectors WHERE case_id = 'case-w09-a'").get().generation;
+    await svc.close();
+    db.close();
+    const svcReopen = createMaterialService({ dataDir: join(rig.root, 'mat-a'), embeddingModelDir: BGE_DIR, encoder: mkEncoder() });
+    const stReopen = await svcReopen.status('case-w09-a');
+    assert.equal(stReopen.activeGeneration, genBefore, '关闭重开后 activeGeneration 保持');
+    assert.ok(stReopen.indexedDocuments >= 2, `重开后 indexedDocuments 保持（实测 ${stReopen.indexedDocuments}）`);
+    const db2 = new DatabaseSync(join(rig.root, 'mat-a', 'material-index.db'));
+    assert.ok(db2.prepare('SELECT COUNT(*) AS n FROM knowledge_chunks_fts_cjk').get().n > 0, 'FTS 行跨开关保留');
+
+    // 预期17：sparseEmbedding 装配链——存活时可用，close 后具名降级
+    const sparseNow = await encodeSparseForChunk('借款凭证', { documentId: 'd', chunkId: 'c' });
+    assert.equal(sparseNow.available, true, '装配后 encodeSparseForChunk available');
+    assert.ok(sparseNow.sparseIndices.length > 0 && sparseNow.sparseValues.length === sparseNow.sparseIndices.length, '稀疏 indices/values 成对');
+    await svcReopen.close();
+    const sparseOff = await encodeSparseForChunk('借款凭证', { documentId: 'd', chunkId: 'c' });
+    assert.equal(sparseOff.available, false, 'close 后 available:false（明确降级）');
+    assert.equal(sparseOff.reason, 'materials_not_wired', '具名 reason=materials_not_wired');
+
+    // 预期18：A1235 retrieval-delta——页 hash、400/50 窗口、32 批、10000 预算页级回退、四元组缓存键
+    const delta = await import(mod('plugins/dsh-engine/knowledge/upstream/vendor-registry/retrieval-delta.mjs'));
+    const pageHash = delta.computePageHash('某页内容');
+    assert.equal(pageHash, delta.computePageHash('某页内容'), '页 hash 稳定');
+    assert.notEqual(pageHash, delta.computePageHash('另一页'), '内容变 hash 变');
+    const chunks400 = delta.pageChunks('字'.repeat(1000));
+    assert.ok(chunks400.length >= 2 && chunks400[0].charStart === 0, '400/50 窗口切分');
+    assert.ok(chunks400[1].charStart > 0 && chunks400[1].charStart < 400, '重叠窗口步进 < 400');
+    const batches = delta.buildEmbeddingBatches(Array.from({ length: 70 }, (_, i) => i));
+    assert.deepEqual(batches.map((b) => b.length), [32, 32, 6], '32 条嵌入批次');
+    const manyPages = Array.from({ length: 40 }, (_, i) => ({ pageKey: `p${i}`, sourceId: 's', revision: '1', text: '字'.repeat(400) }));
+    assert.equal(delta.subChunkBudgetPlan(manyPages, new Map(), 10000).mode, 'child', '预算内按子块窗口');
+    const overPlan = delta.subChunkBudgetPlan(Array.from({ length: 30 }, (_, i) => ({ pageKey: `q${i}`, sourceId: 's', revision: '1', text: '字'.repeat(400) })), new Map(), 10);
+    assert.equal(overPlan.mode, 'page', '超预算页级回退');
+    assert.equal(delta.shouldRebuildChunk({ pageHash: 'h1', chunkVersion: 'v1', modelIdentity: 'm1', dimensions: 1024, childCount: 1 }, { pageHash: 'h1', chunkVersion: 'v1', modelIdentity: 'm1', dimensions: 1024, maxChildren: 10000 }), false, '四元组一致不重建');
+    assert.equal(delta.shouldRebuildChunk({ pageHash: 'h1', chunkVersion: 'v1', modelIdentity: 'm1', dimensions: 1024, childCount: 1 }, { pageHash: 'h2', chunkVersion: 'v1', modelIdentity: 'm1', dimensions: 1024, maxChildren: 10000 }), true, '页 hash 变则重建');
+    assert.equal(delta.computeChangeFingerprint('文本').length, 384, 'hashed_embedding 概念：384 维变更指纹');
+    assert.equal(typeof delta.buildModelIdentity({ modelId: 'm', dimensions: 1024, pooling: 'cls' }), 'string', '模型签名含 model/dim/pooling');
+
+    // 预期19：indexingPausedState 改存 material-index.db（DB 边界；失败抛错不当未暂停）
+    const { persistPausedState, loadPausedStateForCase, setPausedStateDatabase } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/indexingPausedState.js'));
+    assert.equal(loadPausedStateForCase('case-w09-a', null), false, '库未装配时无持久化记录（未暂停）');
+    setPausedStateDatabase(db2);
+    persistPausedState('case-w09-a', true, null, 'user');
+    assert.equal(loadPausedStateForCase('case-w09-a', null), true, '用户暂停持久化后可恢复');
+    persistPausedState('case-w09-a', false, null);
+    assert.equal(loadPausedStateForCase('case-w09-a', null), false, '解除暂停后为未暂停');
+    setPausedStateDatabase(null);
+    assert.throws(() => persistPausedState('c', true, null, 'user'), /未装配/, '库未装配时持久化抛给 UI');
+
+    // 预期20：embeddingBatch 固定 32 条/批（A1235 差量）
+    const { EMBEDDING_BATCH_SIZE } = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/embeddingBatch.shared.js'));
+    assert.equal(EMBEDDING_BATCH_SIZE, 32, '批次固定 32');
+
+    // 预期21：vectorStore/index.js 维度 1024；调度/恢复/通知面导出在位（无 window 依赖）
+    const vsIndex = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/vectorStore/index.js'));
+    assert.equal(vsIndex.getEmbeddingDimensions(), 1024, 'dense 维度固定 1024');
+    assert.equal(vsIndex.ULID_REGEX.test(generateId()), true, 'ULID_REGEX 与 generateId 同口径');
+    // jobScheduler 与 P12-W19 的模块树耦合（services/drizzle 等），整文件 import 会拉起
+    // 跨包依赖——按施工单第 140 行口径做文件级确认：本包要用的导出全部在位。
+    const schedSrc = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/jobScheduler.js'), 'utf8');
+    for (const fn of ['startIndexingScheduler', 'cancelCaseIndexing', 'waitForCaseJobsToSettle', 'registerCaseDirectory', 'setParseWorker', 'getIndexingUiSnapshotRevision', 'listDocumentStatusSnapshot']) {
+      assert.ok(new RegExp(`export (async )?function ${fn}\\b`).test(schedSrc), `jobScheduler 导出在位：${fn}`);
+    }
+    assert.ok(!/from 'electron'/.test(schedSrc), 'jobScheduler 无 electron window 依赖');
+    assert.ok(/parseWorker\.parse\(absolutePath, latestHash, hashedSize, \{ signal: abort\.signal \}\)/.test(schedSrc), 'parse 阶段接注入 parseWorker 并同传 abort signal');
+    assert.ok(/running\.abort\.abort\(\)[\s\S]*waitForCaseJobsToSettle\(caseId\)/.test(schedSrc), 'cancel 先逐作业 abort 再等 settle');
+    const recovSrc = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/jobRecovery.js'), 'utf8');
+    assert.ok(/export function recoverInterruptedIndexJobs/.test(recovSrc), 'recoverInterruptedIndexJobs 在位');
+    const notifier = await import(mod('plugins/dsh-engine/knowledge/upstream/doc-worker/main/indexing/indexingCompletionNotifier.js'));
+    assert.equal(typeof notifier.emitIndexingCompletedNotification, 'function', '完成通知在位（无 window 依赖）');
+    notifier.emitIndexingCompletedNotification(); // 无 writer 也绝不抛（纯状态登记）
+    db2.close();
+  } finally {
+    await rig.close();
+  }
+});
