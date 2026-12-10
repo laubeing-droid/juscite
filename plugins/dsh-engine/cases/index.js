@@ -104,6 +104,8 @@ import { mountInterviews } from './interviews.js'
 import { createContractsService, mountContracts } from './contracts.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
 import { createDataRightsService, mountDataRights } from './data-rights.js'
+// P02-W16（A1168）：案件画像抽取（extraction/{start,status,profile,overrides,apply,reaggregate}）。
+import { mountCaseExtraction } from './extraction.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-cases'
@@ -237,6 +239,9 @@ export function apply(ctx, config) {
   mountContracts(ctx, createContractsService({ cases: registry.cases }))
   mountInvestigations(ctx, createInvestigationsService({ cases: registry.cases }))
   mountDataRights(ctx, createDataRightsService({ cases: registry.cases }))
+  // ── P02-W16（A1168）：案件画像抽取六路由（注入现 registry.cases：db/get/mutateCase/
+  // appendAudit 同一实例；报告经同一 documents/create→docx/save 链落 docs）。──
+  mountCaseExtraction(ctx, registry, { apiRoute, json })
 }
 
 // ---------------------------------------------------------------------------

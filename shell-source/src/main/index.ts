@@ -579,27 +579,26 @@ function quitApplication(): void {
  * calls arrive through the capability resolver, not through the renderer).
  */
 export async function printHtmlToPdf(html: string, outPath: string): Promise<{ path: string; bytes: number }> {
-  const hidden = new BrowserWindow({
-    width: 794,
-    height: 1123,
-    show: false,
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true }
-  });
-  try {
-    hidden.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    await hidden.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const buffer = await hidden.webContents.printToPDF({
-      printBackground: true,
-      preferCSSPageSize: true,
-      pageSize: 'A4'
-    });
-    mkdirSync(join(outPath, '..'), { recursive: true });
-    const { writeFileSync } = await import('node:fs');
-    writeFileSync(outPath, buffer, { mode: 0o600 });
-    return { path: outPath, bytes: buffer.length };
-  } finally {
-    hidden.destroy();
+  // P02-W16 (A1075)：原语实现指到强化后的desktop-helpers printing.cjs（禁 JS/独立 partition/
+  // 闭集资源拦截 http(s)；完成/失败都销毁窗口）。调用方与 {path, bytes} 返回形状不变；
+  // 固定文书 PDF 主 worker 仍走现 docs，不改其流程。cjs 为原码资产（不进 tsc 编译面），
+  // 按 backup-bridge 同款 createRequire 加载；解析顺序：编译产物同级 out/main/upstream/
+  // → 源码树 src/main/upstream/（tsc 不复制 .cjs，dev 直接可用）。
+  return resolvePrintingPrimitive().renderHtmlToPdf(html, outPath);
+}
+
+/** P02-W16：定位desktop-helpers printing.cjs（见 printHtmlToPdf 注）。找不到时具名抛错，不退回旧实现。 */
+function resolvePrintingPrimitive(): { renderHtmlToPdf: (html: string, outPath: string) => Promise<{ path: string; bytes: number }> } {
+  const { createRequire } = require('node:module') as typeof import('node:module');
+  const localRequire = createRequire(__filename);
+  const candidates = [
+    join(__dirname, 'upstream', 'desktop-helpers', 'printing.cjs'),
+    resolve(__dirname, '..', '..', 'src', 'main', 'upstream', 'desktop-helpers', 'printing.cjs')
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return localRequire(candidate);
   }
+  throw new Error(`HTML→PDF 原语缺失（printing.cjs 不在已知路径：${candidates.join(' ; ')}）`);
 }
 
 async function bootstrap(): Promise<void> {

@@ -21,15 +21,15 @@ This is not a gotcha, and the tone is the instrument. The argument is that this 
 
 ## Ask first, research after
 
-Ask as a numbered list in one message, then stop and wait.
+Ask as a numbered list in one message, then stop and wait. In this product, carry what the current matter page already holds — selected court, case, the proposition under research, and excluded judges — into the run from that context instead of asking for it again; only ask for what the matter context does not already answer.
 
-1. **Court and case.** The court whose judges are the audience, and the matter this will be filed in.
-2. **The principle.** The exact proposition each judge should be on record supporting — not the area of law, the sentence.
+1. **Court and case.** The court whose judges are the audience, and the matter this will be filed in. (Taken from the current matter context when present.)
+2. **The principle.** The exact proposition each judge should be on record supporting — not the area of law, the sentence. (Taken from the current matter context when present.)
 3. **The sympathetic claimants.** The parties this bench instinctively protects, in whose defense its strongest statements were probably made. Quotes made for a claimant the court favored are the un-impeachable ones.
-4. **Exclusions.** Any judge to omit — recused, already favorable, or otherwise not an audience.
+4. **Exclusions.** Any judge to omit — recused, already favorable, or otherwise not an audience. (Taken from the current matter context when present.)
 5. **Hunting grounds.** The case types where this principle surfaces for those claimants, and the keystone precedents and historical episodes worth tracking as invocations.
 6. **Verification source.** The authoritative database available for phase two. If there is none, say so — the run still works, and every row ships flagged.
-7. **Where the table should go.** If it can be saved to a named location, ask for one. If not, deliver it in the conversation with the filename to save it under.
+7. **Where the table should go.** The draft appendix is registered as a documents-library record: the working table ships as a `working` record; once phase two removes every flag that will be filed, the submittable version is registered as `verified`, with sources, pincites and versions preserved per row. Ask only if the lawyer wants a different registration.
 
 ## Two phases, and the flag is load-bearing
 
@@ -79,7 +79,7 @@ The chart must be self-evident from the quotes alone. If it needs argument prose
 
 ## Verify at the destination
 
-If the table was saved somewhere, confirm it arrived: every row present, every link resolving, no flag left in a column that is going to be filed. A tool reporting success only means its command ran.
+If the table was registered in the documents library, confirm it arrived: every row present, every link resolving, no flag left in a column that is going to be filed; the registered record keeps its sources, pincites and versions, and a `working` record is never silently re-labeled `verified` — only the lawyer's verified submittable version drops the flags, and the working flags stay in the working record. A tool reporting success only means its command ran.
 
 ## Out of scope
 

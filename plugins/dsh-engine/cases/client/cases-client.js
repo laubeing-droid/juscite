@@ -29488,6 +29488,71 @@ var init_doc-worker_entry = __esm({
   }
 });
 
+// plugins/dsh-engine/cases/client/own-words-shared.js
+var own_words_shared_exports = {};
+__export(own_words_shared_exports, {
+  buildOwnWordsAppendix: () => buildOwnWordsAppendix,
+  ownWordsPullList: () => ownWordsPullList,
+  ownWordsRowFlag: () => ownWordsRowFlag,
+  submittableOwnWordsRows: () => submittableOwnWordsRows
+});
+function ownWordsRowFlag(row) {
+  if (row?.phase === "verified" && String(row?.pincite ?? "").trim() !== "") return "";
+  return "\u2691 \u672A\u6838\uFF08\u4EC5\u516C\u5F00\u6765\u6E90\u7EBF\u7D22\uFF0C\u65E0\u6743\u5A01 pincite\uFF09";
+}
+function submittableOwnWordsRows(quotes = []) {
+  return (Array.isArray(quotes) ? quotes : []).filter((row) => ownWordsRowFlag(row) === "");
+}
+function ownWordsPullList(quotes = []) {
+  const rows = Array.isArray(quotes) ? quotes : [];
+  const judges = [...new Set(rows.map((row) => String(row.judge ?? "")))];
+  return judges.map((judge) => ({
+    judge,
+    items: rows.filter((row) => String(row.judge ?? "") === judge).map((row) => ({
+      id: row.id,
+      verified: ownWordsRowFlag(row) === "",
+      pincite: String(row.pincite ?? ""),
+      candor: row.candor === true
+    }))
+  }));
+}
+function buildOwnWordsAppendix({ caseTitle = "", caseId = "", court = "", proposition = "", exclusions = "", quotes = [], kind = "working" } = {}) {
+  const rows = Array.isArray(quotes) ? quotes : [];
+  const selected = kind === "verified" ? submittableOwnWordsRows(rows) : rows;
+  if (kind === "verified" && selected.length === 0) {
+    return { ok: false, reason: "\u8FD8\u6CA1\u6709\u5DF2\u6838\u9A8C\u5F15\u6587\uFF08\u65E0 pincite \u4E0D\u8FDB\u53EF\u63D0\u4EA4\u9644\u4EF6\uFF09", lines: [], stats: { total: rows.length, verified: 0, flagged: rows.length, candor: 0 } };
+  }
+  const lines = [];
+  lines.push(`# \u6CD5\u5B98\u539F\u8BDD\u9644\u5F55\uFF08${kind === "verified" ? "verified \u53EF\u63D0\u4EA4\u7248" : "working \u5DE5\u4F5C\u7A3F"}\uFF09`);
+  lines.push(`\u6848\u4EF6\uFF1A${caseTitle || caseId} \xB7 \u6CD5\u9662\uFF1A${court || "\u672A\u5E26\u5165"} \xB7 \u547D\u9898\uFF1A${proposition || "\u672A\u586B"}`);
+  lines.push(`\u6392\u9664\u6CD5\u5B98\uFF1A${exclusions || "\u65E0"}`);
+  for (const row of selected) {
+    const flag = ownWordsRowFlag(row);
+    lines.push(`
+## ${row.judge}${flag ? " " + flag : ""}`);
+    lines.push(`- \u539F\u6587\uFF1A${row.quote}`);
+    lines.push(`- \u6765\u6E90\uFF1A${row.url}${row.pincite ? ` \xB7 pincite ${row.pincite}` : ""} \xB7 ${row.authoredOrJoined === "joined" ? "\u8BE5\u6CD5\u5B98\u52A0\u5165" : "\u8BE5\u6CD5\u5B98\u4E3B\u7B14"}${row.subsequentHistory ? ` \xB7 \u540E\u53F2\uFF1A${row.subsequentHistory}` : ""}`);
+    if (row.candor === true) lines.push("- candor\uFF08\u4E0D\u5229\u6743\u5A01\uFF09\uFF1A\u672C\u884C\u662F\u5BF9\u547D\u9898\u4E0D\u5229\u6216\u9650\u7F29\u7684\u6743\u5A01\uFF0C\u5FC5\u987B\u968F\u9644\u5F55\u62AB\u9732");
+  }
+  lines.push(`
+\u56DE\u6E90\u6838\u9A8C\uFF1A\u6240\u6709\u884C\u53EF\u56DE\u6E90\uFF1B${kind === "verified" ? "\u672C\u7248\u5DF2\u6392\u9664\u5168\u90E8\u672A\u6838\u65D7\u5F15\u6587\u3002" : "\u672C\u7248\u4E3A\u5DE5\u4F5C\u7A3F\uFF0C\u672A\u6838\u65D7\u4FDD\u7559\u4E0D\u9759\u9ED8\u79FB\u9664\u3002"}`);
+  return {
+    ok: true,
+    lines,
+    stats: {
+      total: rows.length,
+      verified: rows.filter((row) => ownWordsRowFlag(row) === "").length,
+      flagged: rows.filter((row) => ownWordsRowFlag(row) !== "").length,
+      candor: rows.filter((row) => row.candor === true).length
+    }
+  };
+}
+var init_own_words_shared = __esm({
+  "plugins/dsh-engine/cases/client/own-words-shared.js"() {
+    init_define_import_meta_env();
+  }
+});
+
 // plugins/dsh-engine/cases/client/cases-client-source.js
 var cases_client_source_exports = {};
 __export(cases_client_source_exports, {
@@ -30404,7 +30469,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           await open(selected.case.id);
           setNotice(result.partial?.fee || "\u6848\u4EF6\u6765\u6E90\u8D39\u7528\u5DF2\u5173\u8054\uFF0C\u91CD\u590D\u63D0\u4EA4\u4E0D\u4F1A\u589E\u52A0\u8BB0\u5F55\u3002");
         }), busy), h2("p", { style: { color: color.muted } }, "\u6807\u7684\u989D\u4E0E\u4EE3\u7406\u8D39\u5206\u522B\u767B\u8BB0\u3002\u5B9E\u9645\u5230\u8D26\u3001\u4EBA\u5DE5\u6539\u8D26\u548C\u5220\u9664\u7531\u552F\u4E00\u8D39\u7528\u53F0\u8D26\u4FDD\u5B58\uFF1B\u91CD\u590D\u7ED3\u6848\u4E0D\u8986\u76D6\u8FD9\u4E9B\u8BB0\u5F55\u3002")),
-        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["notes", "\u529E\u6848\u7B14\u8BB0"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
+        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(
           "div",
           null,
@@ -30547,7 +30612,10 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           });
         } }, h2("textarea", { required: true, value: note, onChange: (e) => setNote(e.target.value), "aria-label": "\u65B0\u589E\u529E\u6848\u7B14\u8BB0", style: { ...control, width: "100%", minHeight: 80 } }), h2("button", { type: "submit", disabled: busy, style: control }, "\u4FDD\u5B58\u7B14\u8BB0")))
       )
-    )
+    ),
+    /* P02-W16（A1168/A0407）：画像待核 tab 与法官原话核查 tab（串行追加；本包组件，不进前包函数体）。 */
+    tab === "profile" && h2(ExtractionProfileTab, { caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
+    tab === "own-words" && h2(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || "" })
   );
 }
 var leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`;
@@ -32631,6 +32699,195 @@ function DataRequestPanel({ projectId, caseId }) {
       ["acknowledgment", "substantive"].map((letter) => letters[letter] && h2("div", { key: letter, style: { border: "1px solid var(--ds-border)", padding: 12, marginTop: 10 } }, h2("strong", null, letter + "\uFF08\u5916\u90E8\u4FE1\uFF09"), h2("p", { className: "nonlit-muted" }, "\u4E3B\u9898\uFF1A" + letters[letter].subject), h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit" } }, letters[letter].text), h2("p", { className: "nonlit-muted" }, letters[letter].caveat), h2("div", { className: "nonlit-actions" }, h2("select", { "aria-label": "\u53D1\u4EF6\u90AE\u7BB1", value: accountId, onChange: (e) => setAccountId(e.target.value) }, h2("option", { value: "" }, "\u9009\u62E9\u53D1\u4EF6\u90AE\u7BB1"), accounts.map((row) => h2("option", { key: row.id, value: row.id }, row.label + " <" + row.address + ">"))), button("\u5B58\u5165\u90AE\u4EF6\u8349\u7A3F\u7BB1\uFF08\u4E0D\u53D1\u9001\uFF09", () => saveMailDraft(letter), busy || !accountId)))),
       letters["exemption-analysis"] && h2("div", { style: { border: "1px solid var(--ds-danger)", padding: 12, marginTop: 10 } }, h2("strong", null, "\u5185\u90E8\u8C41\u514D\u5206\u6790\uFF08\u4E0D\u5916\u53D1\uFF09"), h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit" } }, letters["exemption-analysis"].text))
     ) : null
+  );
+}
+function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
+  const [status, setStatus] = useState2(null), [profile, setProfile] = useState2(null), [form, setForm] = useState2(null);
+  const [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [materialsText, setMaterialsText] = useState2("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = async () => {
+    setStatus(await api("/extraction/status?caseId=" + encodeURIComponent(caseId)));
+    const value = await api("/extraction/profile?caseId=" + encodeURIComponent(caseId));
+    setProfile(value.present ? value : null);
+  };
+  useEffect2(() => {
+    run(refresh);
+  }, [caseId]);
+  const startExtraction = () => run(async () => {
+    const materials = materialsText.trim() === "" ? [] : materialsText.split(/\n{2,}/).map((text, index) => ({ materialId: "manual-" + (index + 1), text: text.trim() })).filter((row) => row.text);
+    const value = await api("/extraction/start", { caseId, materials });
+    await refresh();
+    setNotice(value.status === "bridge_missing" ? "\u6A21\u578B\u6267\u884C\u9762\u672A\u63A5\u7EBF\uFF1A\u8BF7\u6C42\u4E0E\u5206\u5757\u5DF2\u5982\u5B9E\u767B\u8BB0\uFF08" + value.chunks + " \u5757\uFF09\uFF0C\u4E0D\u5192\u79F0\u5DF2\u62BD\u53D6\u3002" : "\u62BD\u53D6\u8BF7\u6C42\u5DF2\u53D1\u8D77\uFF08" + value.chunks + " \u5757\uFF09\u3002");
+  });
+  const saveOverride = () => run(async () => {
+    await api("/extraction/overrides", { caseId, overrides: { [form.path]: { value: form.value, note: form.note || "" } }, expectedRevision: profile.effectiveRevision });
+    await refresh();
+    setForm(null);
+    setNotice("\u4EBA\u5DE5\u5DEE\u91CF\u5DF2\u4FDD\u5B58\uFF08AI \u539F\u503C\u4FDD\u7559\u53EF\u5BF9\u7167\uFF1B\u91CD\u62BD\u4E0D\u8986\u76D6\u624B\u5DE5\uFF09\u3002");
+  });
+  const applyField = (fieldKey) => {
+    const target = profile.effective[fieldKey];
+    if (!target) return;
+    run(async () => {
+      const saved = await api("/extraction/apply", { caseId, fields: { [fieldKey]: target.value }, expectedRevision: caseRevision });
+      await refresh();
+      onChanged?.();
+      setNotice("\u5DF2\u6309\u73B0\u4E3B\u6863 CAS \u56DE\u5199 " + fieldKey + "\uFF08\u65B0\u7248\u672C r" + saved.revision + "\uFF09\u3002");
+    });
+  };
+  if (!status) return h2("p", { className: "muted" }, "\u8BFB\u53D6\u753B\u50CF\u72B6\u6001\u2026");
+  return h2(
+    "section",
+    { "data-extraction-profile": true },
+    h2("p", { className: "muted" }, "\u753B\u50CF\u4E0E\u62A5\u544A\u662F\u72EC\u7ACB\u9636\u6BB5\u72B6\u6001\uFF1AAI \u539F\u59CB\u8F93\u51FA\u53EA\u8BFB\u4FDD\u5B58\uFF0C\u5F8B\u5E08\u5DEE\u91CF\u6309\u7248\u672C\u5199\u5165\uFF1B\u5B57\u6BB5\u6210\u529F\u4F46\u62A5\u544A\u4FDD\u5B58\u5931\u8D25\u65F6\u4FDD partial \u8349\u7A3F\u53EF\u53D6\u56DE\uFF0C\u91CD\u8BD5\u4FDD\u5B58\u4E0D\u518D\u91CD\u8DD1\u6A21\u578B\u3002"),
+    h2("div", { className: "actions" }, button("\u53D1\u8D77\u753B\u50CF\u62BD\u53D6", startExtraction, busy), h2("textarea", { "aria-label": "\u5408\u6210\u6750\u6599\u6587\u672C\uFF08\u7A7A\u6750\u6599\u53EA\u767B\u8BB0\u8BF7\u6C42\uFF09", placeholder: "\u7559\u7A7A=\u53EA\u767B\u8BB0\u62BD\u53D6\u8BF7\u6C42\uFF1B\u7C98\u8D34\u6750\u6599\u6587\u672C\uFF08\u7A7A\u884C\u5206\u6BB5\uFF09\u5219\u4E00\u5E76\u8FDB\u884C\u5206\u5757", value: materialsText, onChange: (e) => setMaterialsText(e.target.value), style: { ...control, minHeight: 60 } })),
+    error && h2("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h2("p", { role: "status", className: "muted" }, notice),
+    h2("p", { className: "muted" }, "\u6700\u8FD1\u8BF7\u6C42\uFF1A" + (status.lastRequest ? status.lastRequest.status + "\uFF08" + status.lastRequest.id + "\uFF09" : "\u5C1A\u672A\u53D1\u8D77") + " \xB7 \u753B\u50CF\u7248\u672C\uFF1A" + (status.effectiveRevision ?? "\u2014") + " \xB7 \u62A5\u544A\u6587\u4E66\uFF1A" + (status.reportDocId || "\u672A\u843D\u76D8")),
+    profile && h2(
+      "table",
+      { "aria-label": "\u753B\u50CF\u5DEE\u91CF\u5E76\u6392", style: { width: "100%", borderCollapse: "collapse", marginTop: 10 } },
+      h2("thead", null, h2("tr", null, ["\u5B57\u6BB5", "AI \u539F\u503C", "\u4EBA\u5DE5\u503C", "\u51FA\u5904", "\u64CD\u4F5C"].map((label) => h2("th", { key: label, style: leadCell }, label)))),
+      h2("tbody", null, Object.entries(profile.effective).map(([path, entry]) => h2(
+        "tr",
+        { key: path },
+        h2("td", { style: leadCell }, path),
+        h2("td", { style: leadCell }, entry.origin === "ai" ? entry.value : h2("span", { className: "muted" }, "\u2014")),
+        h2("td", { style: leadCell }, entry.origin === "lawyer" ? h2("strong", null, entry.value) : h2("span", { className: "muted" }, "\u2014"), entry.origin === "lawyer" && entry.note ? h2("div", { className: "muted" }, entry.note) : null),
+        h2(
+          "td",
+          { style: leadCell },
+          entry.source ? `${entry.source.materialId}${entry.source.page != null ? " p" + entry.source.page : ""} block${entry.source.block ?? ""}` : "\u2014",
+          entry.source?.quote ? h2("div", { className: "muted" }, "\u300C" + String(entry.source.quote).slice(0, 80) + "\u300D") : null
+        ),
+        h2(
+          "td",
+          { style: leadCell },
+          button("\u4EBA\u5DE5\u5DEE\u91CF", () => setForm({ path, value: entry.value, note: "" }), busy),
+          ["title", "caseNo", "party", "owner", "stage"].includes(path) ? button("\u56DE\u5199\u4E3B\u6863", () => applyField(path), busy) : null
+        )
+      ))),
+      profile.diff.gaps.length ? h2("tfoot", null, h2("tr", null, h2("td", { colSpan: 5, style: { ...leadCell, color: color.danger } }, "\u672A\u6838\u7F3A\u53E3\uFF1A" + profile.diff.gaps.join("\uFF1B")))) : null
+    )
+  ), profile && form && h2(
+    "form",
+    { "aria-label": "\u4EBA\u5DE5\u5DEE\u91CF", onSubmit: (e) => {
+      e.preventDefault();
+      saveOverride();
+    }, style: { padding: 14, border: "1px solid var(--ds-border)", marginTop: 10, display: "grid", gap: 10 } },
+    h2("strong", null, "\u4EBA\u5DE5\u5DEE\u91CF\uFF1A" + form.path),
+    h2("label", null, "\u5F8B\u5E08\u503C ", h2("input", { required: true, value: form.value, onChange: (e) => setForm({ ...form, value: e.target.value }), style: control })),
+    h2("label", null, "\u5907\u6CE8\uFF08\u53EF\u9009\uFF09 ", h2("input", { value: form.note, onChange: (e) => setForm({ ...form, note: e.target.value }), style: control })),
+    h2("div", { className: "actions" }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u6309\u7248\u672C\u4FDD\u5B58\u5DEE\u91CF"), button("\u53D6\u6D88", () => setForm(null), busy))
+  );
+}
+var { buildOwnWordsAppendix: buildOwnWordsAppendix2 } = (init_own_words_shared(), __toCommonJS(own_words_shared_exports));
+function OwnWordsPanel({ caseId, caseTitle, court }) {
+  const DOC_API = "/v1/dsh/plugin-api/api/juscite-docs";
+  const [proposition, setProposition] = useState2(""), [exclusions, setExclusions] = useState2("");
+  const [quotes, setQuotes] = useState2([]), [form, setForm] = useState2(null), [verifyForm, setVerifyForm] = useState2(null);
+  const [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addScout = () => run(async () => {
+    if (form.quote.trim() === "" || form.url.trim() === "" || form.judge.trim() === "") throw new Error("\u516C\u5F00\u4FA6\u5BDF\u9700\u8981\u6CD5\u5B98\u3001\u8FDE\u7EED\u539F\u6587\u4E0E URL\uFF08\u7EBF\u7D22\u65D7\uFF0C\u4E0D\u7B97\u5DF2\u6838\uFF09");
+    setQuotes((rows) => [...rows, { id: "q" + Date.now(), judge: form.judge.trim(), quote: form.quote.trim(), url: form.url.trim(), phase: "scout", pincite: "", authoredOrJoined: form.authoredOrJoined || "authored", subsequentHistory: "", candor: form.candor === true, flag: "\u2691 \u672A\u6838\uFF08\u4EC5\u516C\u5F00\u6765\u6E90\u7EBF\u7D22\uFF09" }]);
+    setForm(null);
+    setNotice("\u5DF2\u5165\u4FA6\u5BDF\u6E05\u5355\uFF08\u5168\u5E26\u65D7\uFF09\uFF1B\u6743\u5A01\u5168\u6587\u9010\u5F15\u6587\u6838\u540E\u624D\u53EF\u6458\u65D7\u3002");
+  });
+  const verify = () => run(async () => {
+    if (verifyForm.pincite.trim() === "") throw new Error("\u6743\u5A01\u5E93\u6838\u9A8C\u5FC5\u987B\u7ED9\u51FA pincite\uFF1B\u65E0 pincite \u4E0D\u6458\u65D7\u3001\u4E0D\u8FDB\u53EF\u63D0\u4EA4\u9644\u4EF6");
+    setQuotes((rows) => rows.map((row) => row.id === verifyForm.id ? { ...row, phase: "verified", pincite: verifyForm.pincite.trim(), subsequentHistory: verifyForm.subsequentHistory.trim(), authoredOrJoined: verifyForm.authoredOrJoined, flag: "" } : row));
+    setVerifyForm(null);
+    setNotice("\u8BE5\u5F15\u6587\u5DF2\u6309\u6743\u5A01\u5168\u6587\u6838\u9A8C\u5E76\u6458\u65D7\uFF08\u542B pincite \u4E0E\u540E\u53F2\uFF09\u3002");
+  });
+  const registerVersion = (kind) => run(async () => {
+    const appendix = buildOwnWordsAppendix2({ caseTitle, caseId, court, proposition, exclusions, quotes, kind });
+    if (!appendix.ok) throw new Error(appendix.reason);
+    const payload = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(DOC_API + "/documents/create", "POST", JSON.stringify({ title: "\u6CD5\u5B98\u539F\u8BDD\u9644\u5F55[" + (kind === "verified" ? "verified" : "working") + "]\uFF1A" + (caseTitle || caseId), caseId, content: appendix.lines.join("\n"), artifactRole: "deliverable" }));
+    const value = JSON.parse(payload.body);
+    if (!payload.ok || value.ok === false) throw new Error(value.message || "docs \u767B\u8BB0\u672A\u5B8C\u6210");
+    setNotice("\u5DF2\u6309\u73B0 docs \u767B\u8BB0" + (kind === "verified" ? " verified \u53EF\u63D0\u4EA4\u7248" : " working \u5DE5\u4F5C\u7A3F") + "\uFF08\u6587\u4E66 " + value.document.id + "\uFF1B\u6765\u6E90/pincite/\u7248\u672C\u968F\u6587\u4FDD\u7559\uFF09\u3002");
+  });
+  const scouted = quotes.filter((row) => row.phase === "scout").length, verified = quotes.filter((row) => row.phase === "verified").length;
+  return h2(
+    "section",
+    { "data-own-words-panel": true },
+    h2("p", { className: "muted" }, "\u4E24\u9636\u6BB5\uFF1A\u516C\u5F00\u4FA6\u5BDF\u5168\u5E26\u65D7\uFF08\u53EA\u7EBF\u7D22\u65D7+URL\uFF09\u2192 \u6743\u5A01\u5168\u6587\u9010\u5F15\u6587\u6838 exact quote/pincite/\u540E\u53F2/\u4E3B\u7B14\u6216\u52A0\u5165\u540E\u6458\u65D7\u3002\u65E0 pincite \u4E0D\u8FDB\u53EF\u63D0\u4EA4\u9644\u4EF6\uFF1B\u53EF\u63D0\u4EA4\u7248\u6392\u9664\u672A\u6838\u65D7\uFF0C\u5DE5\u4F5C\u7A3F\u65D7\u4E0D\u9759\u9ED8\u79FB\u9664\uFF1B\u4E0D\u5229\u6743\u5A01\u5FC5\u5165 candor\uFF1B\u62A5\u544A\u6240\u6709\u884C\u53EF\u56DE\u6E90\u3002"),
+    h2(
+      "div",
+      { className: "fields" },
+      h2("label", null, "\u6CD5\u9662\uFF08\u5DF2\u5E26\u5165\uFF0C\u53EF\u6539\uFF09 ", h2("input", { "aria-label": "\u6CD5\u9662", value: court, readOnly: true, style: { ...control, opacity: 0.7 } })),
+      h2("label", null, "\u6848\u4EF6\uFF08\u5DF2\u5E26\u5165\uFF09 ", h2("input", { "aria-label": "\u6848\u4EF6", value: caseTitle || caseId, readOnly: true, style: { ...control, opacity: 0.7 } })),
+      h2("label", null, "\u51C6\u786E\u547D\u9898 ", h2("input", { "aria-label": "\u547D\u9898", value: proposition, onChange: (e) => setProposition(e.target.value), placeholder: "\u9010\u5B57\u547D\u9898\uFF0C\u4E0D\u662F\u6CD5\u5F8B\u9886\u57DF", style: control })),
+      h2("label", null, "\u6392\u9664\u6CD5\u5B98\uFF08\u5DF2\u5E26\u5165\u4E8B\u9879\u4E0A\u4E0B\u6587\uFF09 ", h2("input", { "aria-label": "\u6392\u9664\u6CD5\u5B98", value: exclusions, onChange: (e) => setExclusions(e.target.value), placeholder: "\u56DE\u907F/\u5DF2\u503E\u5411\u7B49\u65E0\u9700\u6536\u96C6\u7684\u6CD5\u5B98", style: control }))
+    ),
+    h2("div", { className: "actions", style: { marginTop: 10 } }, button("\u767B\u8BB0\u516C\u5F00\u4FA6\u5BDF\u5F15\u6587", () => setForm({ judge: "", quote: "", url: "", authoredOrJoined: "authored", candor: false }), busy), button("\u767B\u8BB0 working \u5DE5\u4F5C\u7A3F", () => registerVersion("working"), busy || !quotes.length), button("\u767B\u8BB0 verified \u53EF\u63D0\u4EA4\u7248", () => registerVersion("verified"), busy || !verified)),
+    error && h2("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h2("p", { role: "status", className: "muted" }, notice),
+    form && h2(
+      "form",
+      { "aria-label": "\u4FA6\u5BDF\u5F15\u6587", onSubmit: (e) => {
+        e.preventDefault();
+        addScout();
+      }, style: { padding: 14, border: "1px solid var(--ds-border)", marginTop: 10, display: "grid", gap: 10 } },
+      h2("label", null, "\u6CD5\u5B98 ", h2("input", { required: true, value: form.judge, onChange: (e) => setForm({ ...form, judge: e.target.value }), style: control })),
+      h2("label", null, "\u8FDE\u7EED\u539F\u6587 ", h2("textarea", { required: true, value: form.quote, onChange: (e) => setForm({ ...form, quote: e.target.value }), style: { ...control, minHeight: 60 } })),
+      h2("label", null, "\u6765\u6E90 URL\uFF08\u516C\u5F00\u4FA6\u5BDF\uFF09 ", h2("input", { required: true, value: form.url, onChange: (e) => setForm({ ...form, url: e.target.value }), style: control })),
+      h2("label", null, " authored / joined ", h2("select", { value: form.authoredOrJoined, onChange: (e) => setForm({ ...form, authoredOrJoined: e.target.value }), style: control }, h2("option", { value: "authored" }, "\u4E3B\u7B14 authored"), h2("option", { value: "joined" }, "\u52A0\u5165 joined"))),
+      h2("label", { style: { display: "flex", gap: 8, alignItems: "center" } }, h2("input", { type: "checkbox", checked: form.candor, onChange: (e) => setForm({ ...form, candor: e.target.checked }) }), " \u8FD9\u662F\u5BF9\u547D\u9898\u4E0D\u5229\u7684\u6743\u5A01\uFF08\u8FDB candor \u5766\u8BDA\u680F\uFF09"),
+      h2("div", { className: "actions" }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u5165\u4FA6\u5BDF\u6E05\u5355\uFF08\u5168\u5E26\u65D7\uFF09"), button("\u53D6\u6D88", () => setForm(null), busy))
+    ),
+    quotes.length ? h2(
+      "table",
+      { "aria-label": "\u6CD5\u5B98\u539F\u8BDD\u6A2A\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 12 } },
+      h2("thead", null, h2("tr", null, ["\u6CD5\u5B98", "\u539F\u6587/pincite", "\u5173\u7CFB", "\u540E\u53F2", "candor", "\u72B6\u6001", "\u64CD\u4F5C"].map((label) => h2("th", { key: label, style: leadCell }, label)))),
+      h2("tbody", null, quotes.map((row) => h2(
+        "tr",
+        { key: row.id },
+        h2("td", { style: leadCell }, row.judge),
+        h2("td", { style: leadCell }, row.quote.length > 60 ? row.quote.slice(0, 60) + "\u2026" : row.quote, row.pincite && h2("div", { className: "muted" }, "pincite " + row.pincite), h2("div", { className: "muted" }, row.url)),
+        h2("td", { style: leadCell }, row.authoredOrJoined === "authored" ? "\u4E3B\u7B14" : "\u52A0\u5165"),
+        h2("td", { style: leadCell }, row.subsequentHistory || "\u2014", row.phase === "verified" && !row.subsequentHistory ? h2("div", { className: "muted" }, "\u6838\u9A8C\u65F6\u672A\u767B\u8BB0\u540E\u53F2\uFF08\u5982\u5B9E\uFF0C\u4E0D\u7F16\u9020\uFF09") : null),
+        h2("td", { style: leadCell }, row.candor ? "\u662F\uFF08\u4E0D\u5229\u6743\u5A01\u5FC5\u5217\uFF09" : "\u2014"),
+        h2("td", { style: leadCell }, row.flag || "\u5DF2\u6838\uFF08\u6458\u65D7\uFF09"),
+        h2("td", { style: leadCell }, row.phase === "scout" ? button("\u6743\u5A01\u6838\u9A8C", () => setVerifyForm({ id: row.id, pincite: "", subsequentHistory: "", authoredOrJoined: row.authoredOrJoined }), busy) : null)
+      )))
+    ) : h2("p", { className: "muted", style: { marginTop: 12 } }, "\u8FD8\u6CA1\u6709\u5F15\u6587\u3002\u4FA6\u5BDF\u6765\u6E90\u4E00\u5F8B\u5E26\u65D7\uFF1B\u96F6\u7ED3\u679C\u5982\u5B9E\u5448\u73B0\uFF0C\u4E0D\u7F16\u56FA\u5B9A\u6570\u91CF\u3002"),
+    verifyForm && h2(
+      "form",
+      { "aria-label": "\u6743\u5A01\u6838\u9A8C", onSubmit: (e) => {
+        e.preventDefault();
+        verify();
+      }, style: { padding: 14, border: "1px solid var(--ds-border)", marginTop: 10, display: "grid", gap: 10 } },
+      h2("strong", null, "\u6743\u5A01\u5E93\u9010\u5F15\u6587\u6838\u9A8C"),
+      h2("label", null, "pincite\uFF08\u5FC5\u586B\uFF1B\u65E0\u5219\u4E0D\u6458\u65D7\uFF09 ", h2("input", { required: true, value: verifyForm.pincite, onChange: (e) => setVerifyForm({ ...verifyForm, pincite: e.target.value }), style: control })),
+      h2("label", null, "\u540E\u53F2\uFF08\u64A4\u9500/\u53D1\u56DE/\u9650\u7F29\uFF0C\u5982\u5B9E\uFF09 ", h2("input", { value: verifyForm.subsequentHistory, onChange: (e) => setVerifyForm({ ...verifyForm, subsequentHistory: e.target.value }), style: control })),
+      h2("label", null, " authored / joined ", h2("select", { value: verifyForm.authoredOrJoined, onChange: (e) => setVerifyForm({ ...verifyForm, authoredOrJoined: e.target.value }), style: control }, h2("option", { value: "authored" }, "\u4E3B\u7B14 authored"), h2("option", { value: "joined" }, "\u52A0\u5165 joined"))),
+      h2("div", { className: "actions" }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u6838\u9A8C\u5E76\u6458\u65D7"), button("\u53D6\u6D88", () => setVerifyForm(null), busy))
+    ),
+    verified + scouted > 0 && h2("div", { style: { marginTop: 14 } }, h2("h3", null, "\u9010\u6CD5\u5B98 pull-list\uFF08\u5DE5\u4F5C\u7A3F\uFF0C\u5168\u65D7\u4FDD\u7559\uFF09"), h2("ul", null, [...new Set(quotes.map((row) => row.judge))].map((judge) => h2("li", { key: judge }, judge + "\uFF1A" + quotes.filter((row) => row.judge === judge).map((row) => row.phase === "verified" ? "\u5DF2\u6838(" + row.pincite + ")" : "\u2691\u672A\u6838").join("\u3001")))))
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {

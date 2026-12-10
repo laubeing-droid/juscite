@@ -29,6 +29,9 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
+// P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
+// 远端退避仅配置远端时启用；仅完成时呈现原版本报告）。
+import { mountDeepResearch } from './deep-research.js'
 import {
   searchLaws, listFacets, findDocumentByKey, readMirrorArticles, readLawDetailArticles,
   resolveEffectivityFromRow, citationGateFromRow, EFFECT_CODES,
@@ -291,6 +294,9 @@ export function mountLawLibrary(ctx) {
 export function apply(ctx) {
   mountReferenceMaterials(ctx)
   mountLawLibrary(ctx)
+  // ── P02-W16（U0170/C023）：深度调研状态/报告读取路由与工具（同现认证）；
+  // 研究主方法仍归 legal，不接 CMA SDK。──
+  mountDeepResearch(ctx)
   ctx.tools.register(defineTool({
     name: 'csv_export_guard',
     description:

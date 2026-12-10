@@ -2387,3 +2387,85 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   构造含缺 /Contents 真实缺页的 3 页 PDF），无随机 sleep（取消轮询固定 20ms 步长）。
 - `probes/absorb-P01.suite.mjs`（共享 modify，末尾追加一段）：三形态/授权矩阵/
   租约冲突/token 幂等/reinitialize/取消缺口断言 + node --test 真实运行检查。
+
+## P02-W16 调研研判报告落盘与安全导出原语（2026-12-10）
+
+- `shell-source/src/main/upstream/desktop-helpers/printing.cjs`（本包独占 new）：
+  来源仓库 **juscite-desktop-helpers阅卷-261205-v1.1.13（无许可文件，未授予复制权；照搬须
+  自有授权，不得标 MIT 或其他宽许可）**；原文件
+  `source/electron/bridge/printing.cjs`（原账登记 33-53
+  canonicalizeLocalPath/isSameLocalFile、194-267 renderHtmlToPdf 完整核复制）。
+  具名修正（施工单 A1075 两处）：①onBeforeRequest 原只过滤 file://（原
+  228-230 行 urls 过滤只含 file:// 通配）扩成闭集资源拦截（isAllowedByClosedSet：
+  http/https/ws/wss/ftp 与未知 scheme 一律 cancel，file:// 只放行
+  canonicalizeLocalPath/isSameLocalFile 核验过的自身 HTML 与白名单 PNG/JPEG，
+  data:/blob: 内联放行）；②删原 download/诊断 singleton 依赖
+  （downloadManagerIfBound/writeGeneratedFile/ensureCapability/recordBridgeError/
+  dialog/state.cjs/constants.cjs 全不引），输出路径与中止信号改由参数传入，
+  PDF 写盘在本函数内完成（mkdir+writeFileSync 0o600），返回 {path, bytes}。
+  保原样：独立 partition、javascript:false、sandbox、A4+preferCSSPageSize+
+  taggedPDF、完成/失败都销毁窗口。上层 wrapper（保存对话框/下载会话/诊断分类）
+  不搬。宿主接线：`shell-source/src/main/index.ts` printHtmlToPdf 改调本原语
+  （createRequire 双候选路径：编译产物同级 → 源码树；backup-bridge 同款手法），
+  调用方与返回形状不变；固定文书 PDF 主 worker 仍走现 docs。
+- `plugins/dsh-engine/workspace/research.js`（共享 modify，只追加）：追加
+  createResearchJobs 工厂（improvePrompt/requestImprove/reportPersist/
+  attachReportToDocs）。A0906 improvePrompt 三分支常量/JSON 契约：施工单登记
+  原件为 juscite-channel-261205-v0.4.2 main.js——实搜该仓 main.js 与全部源码无
+  improvePrompt/improve-prompt 符号（grep 仅 PDF 渲染文案两处 improve；mike 仓
+  backend/frontend 亦零命中），原常量不可得，按施工单+记录卡写明的契约实现
+  （三分支 surface drafting/legalTool/chat、返回 original/improved/changed/notes、
+  未知主体/金额/日期保占位、只改指令组织；按现 Pi 空侧 turn toolPolicy:'none'
+  不带记忆执行并本地验证 JSON 结构）。reportPersist/attachReportToDocs=M017/
+  A1168 落盘链（documents/create 只建一次存 reportDocId；update 带读取时
+  expected_revision；DOCX 经 /docx/save 附回，不用 /docx/import 重建第二文书）。
+- `plugins/dsh-engine/workspace/index.js`（共享 modify，只接线）：import
+  createResearchJobs + apply 内创建实例并挂 POST /improve-prompt 叶子
+  （取消走同叶 cancelRequestId 分支；施工单接口行具名落点）。
+- `plugins/dsh-engine/workspace/client/research-client.js`（共享 modify，只追加）：
+  useImprovePrompt（loading/preview/nochange/error 状态；hook 永不自动写回正文；
+  迟到响应按序号丢弃）、researchJobClient（done 仅 succeeded，partial 不报 done）、
+  ResearchPage 研究问题区改写按钮/取消/预览区。
+- `plugins/dsh-engine/workspace/client/improve-shared.js`（本包独占 new，纯函数）：
+  improveApplyDecision（apply/preview/noop 三态判定），hook 与探针共用单一实现。
+- `plugins/dsh-engine/workspace/recipe-policy.js`（本包独占 new；U0170/C024）：
+  记录卡归位——orchestrate.py 并非文书算法，本文件按 C024 显式结构化结果消费落形：
+  单条 message_delta 内找 JSON（附文只作数据）、独立校验 intent/params 与目标-意图
+  组合（registerRecipeEntry 为 workspace 已注册 C024 配方入口，不在 runtime 读配方）、
+  未部署目标拒绝并审计（本机记录拒绝原因/键名不写案情）、合法结构化结果只派一次
+  （dispatchedKeys 幂等键）。无上游原件路径（记录卡无 source_files），按卡面契约实现。
+- `plugins/dsh-engine/legal/deep-research.js`（本包独占 new；U0170/C023）+ 
+  `legal/deep-research-policy.js`（纯函数，探针伪时钟单测共用）：状态只在计划/
+  阶段/终态变化刷新；远端退避仅显式配置远端时启用（首等约 10 秒、两次进度相同
+  加 5 秒链式累加、服务端 backoff 取大），本机任务无退避轮询；仅终态完成呈现
+  原版本报告（不让二次模型改写），渲染保留引用锚点 [n]/[^key] 禁主动 HTML；
+  终态失败/取消不拉报告。deep-research SKILL 原件的 poll/report 模板细节按记录卡
+  U0170 归位（无 source_files 路径，按卡面契约实现）；不接 CMA SDK。
+- `plugins/dsh-engine/cases/extraction.js`（本包独占 new；A1168）+
+  `cases/client/extraction-shared.js`（纯算法，探针直测共用）：分块预算/
+  全局 prompt（中文法律用词 JSON 契约）/结构校验（无 quote 不进画像）/
+  userOverrides 差量算法。源 global_extract 记录卡未登记可读原件路径
+  （target_details 无 source_files），按卡面结构契约落形。存储=现
+  registry.cases.db：case_ai_requests 记录每次请求及 result（写入走本模块 SQL，
+  读面不经 rowToAiRequest 的 kind 白名单归并），新表 case_extraction_profiles
+  （case_id 主键唯一当前画像，施工单列名 case_id/raw_request_id/raw_json/
+  overrides/effective_revision）。AI 桥现状如实：start 默认具名 bridge_missing
+  （不把现空 bridge_missing 请求当已接），真实模型执行面由 runTurn 注入
+  （P workspace 提供，集成验收对接）。主档回写只走现 cases.update 五字段 CAS。
+  报告经同一 documents/create→documents/update→docx/save 链落 docs（transport
+  取 cases/leads.js businessRequest 纯运输段）。
+- `plugins/dsh-engine/cases/index.js`（共享 modify，仅接线两行）：import
+  mountCaseExtraction + apply 内一行挂载六路由（/extraction/{start,status,
+  profile,overrides,apply,reaggregate}）。
+- `plugins/dsh-engine/cases/client/cases-client-source.js`（共享 modify，只追加
+  ExtractionProfileTab/OwnWordsPanel 组件与两页签，不动他包组件）+
+  `cases/client/own-words-shared.js`（本包独占 new，纯函数：两阶段旗状态机/
+  可提交版过滤/逐法官 pull-list/附录文本构建，组件与探针共用单一实现）。
+- `packaging/assets-src/skills/in-their-own-words/SKILL.md`（P06-W56 批量导入的
+  mike-workflows MIT 资产；本包按施工单只改工具调用段两处——事项上下文带入与
+  docs working/verified 产物登记口径，方法全文其余逐字保留；适配记账已写入该
+  目录 SOURCE.md）。
+- 许可义务：本包复制的外部原件只有两件——desktop-helpers阅卷 printing.cjs（无许可文件，
+  头注声明来源与改动；无 LICENSE 文件可随附）与 mike-workflows SKILL.md
+  （MIT，LICENSE.txt 原已在目录）。channel 来源件（research.js 相关）未逐字复制
+  任何函数（原符号不可得，按契约实现），无新增披露面。

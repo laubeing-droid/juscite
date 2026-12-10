@@ -526,7 +526,7 @@
               memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
                 onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['notes','办案笔记']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
             h('form', { style: { display: 'flex', gap: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/stages/add', { caseId: selected.case.id, name: nodeName }); setNodeName(''); await open(selected.case.id) }) } },
               h('input', { required: true, value: nodeName, onChange: (e) => setNodeName(e.target.value), 'aria-label': '新增工作节点', placeholder: '补充本案工作节点', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '新增节点')),
@@ -560,7 +560,10 @@
                 h('input', { 'aria-label': '挂接材料ID', placeholder: '粘贴本案材料ID后挂接', value: noteMaterial, style: { ...control, flex: '1 1 200px' }, onChange: (e) => setNoteMaterial(e.target.value) }),
                 button('挂接', () => run(async () => { await caseRequest('/notes/materials', { caseId: selected.case.id, noteId: n.id, materialId: noteMaterial.trim() }); setNoteMaterial(''); await open(selected.case.id); setNotice('材料已挂接到本条笔记') }), busy || !noteMaterial.trim(), { 'data-bind-note-material': n.id })),
               h('p', { style: { color: color.muted } }, '已挂材料：' + ((extra?.materials || []).join('、') || '无（解绑只解除关联，不删除证据面材料）')),
-              (extra?.versions || []).length ? h('ol', { 'aria-label': '笔记历史版本' }, extra.versions.map((v) => h('li', { key: v.seq, style: { margin: '6px 0' } }, h('span', { style: { color: color.muted } }, new Date(v.editedAt).toLocaleString() + ' 的旧正文：'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '4px 0 0' } }, v.body)))) : h('p', { style: { color: color.muted } }, '暂无历史版本。'))) }), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))))
+              (extra?.versions || []).length ? h('ol', { 'aria-label': '笔记历史版本' }, extra.versions.map((v) => h('li', { key: v.seq, style: { margin: '6px 0' } }, h('span', { style: { color: color.muted } }, new Date(v.editedAt).toLocaleString() + ' 的旧正文：'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '4px 0 0' } }, v.body)))) : h('p', { style: { color: color.muted } }, '暂无历史版本。'))) }), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))),
+          /* P02-W16（A1168/A0407）：画像待核 tab 与法官原话核查 tab（串行追加；本包组件，不进前包函数体）。 */
+          tab === 'profile' && h(ExtractionProfileTab, { caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
+          tab === 'own-words' && h(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || '' }))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }
@@ -1117,6 +1120,90 @@
         h('div',{className:'nonlit-actions',style:{marginTop:16}},h('h3',null,'双信与内部分析'),['acknowledgment','substantive','exemption-analysis'].map(letter=>button({acknowledgment:'及时确认信预览',substantive:'实质答复信预览','exemption-analysis':'内部豁免分析预览'}[letter],()=>draft(letter),busy,{key:letter}))),
         ['acknowledgment','substantive'].map(letter=>letters[letter]&&h('div',{key:letter,style:{border:'1px solid var(--ds-border)',padding:12,marginTop:10}},h('strong',null,letter+'（外部信）'),h('p',{className:'nonlit-muted'},'主题：'+letters[letter].subject),h('pre',{style:{whiteSpace:'pre-wrap',font:'inherit'}},letters[letter].text),h('p',{className:'nonlit-muted'},letters[letter].caveat),h('div',{className:'nonlit-actions'},h('select',{'aria-label':'发件邮箱',value:accountId,onChange:e=>setAccountId(e.target.value)},h('option',{value:''},'选择发件邮箱'),accounts.map(row=>h('option',{key:row.id,value:row.id},row.label+' <'+row.address+'>'))),button('存入邮件草稿箱（不发送）',()=>saveMailDraft(letter),busy||!accountId)))),
         letters['exemption-analysis']&&h('div',{style:{border:'1px solid var(--ds-danger)',padding:12,marginTop:10}},h('strong',null,'内部豁免分析（不外发）'),h('pre',{style:{whiteSpace:'pre-wrap',font:'inherit'}},letters['exemption-analysis'].text))):null)
+  }
+  /* ── P02-W16（A1168）：案件详情画像待核 tab。AI 原值/人工值/出处/缺口并排；
+   * 只写差量带 expectedRevision；重抽不覆盖手工；主档回写只走现 five 字段 CAS 面；
+   * 金额用现 centsTextOf/BigInt 口径展示（不换算不落浮点）。── */
+  function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
+    const [status,setStatus]=useState(null),[profile,setProfile]=useState(null),[form,setForm]=useState(null)
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[materialsText,setMaterialsText]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const refresh=async()=>{setStatus(await api('/extraction/status?caseId='+encodeURIComponent(caseId)));const value=await api('/extraction/profile?caseId='+encodeURIComponent(caseId));setProfile(value.present?value:null)}
+    useEffect(()=>{run(refresh)},[caseId])
+    const startExtraction=()=>run(async()=>{const materials=materialsText.trim()===''?[]:materialsText.split(/\n{2,}/).map((text,index)=>({materialId:'manual-'+(index+1),text:text.trim()})).filter(row=>row.text);const value=await api('/extraction/start',{caseId,materials});await refresh();setNotice(value.status==='bridge_missing'?'模型执行面未接线：请求与分块已如实登记（'+value.chunks+' 块），不冒称已抽取。':'抽取请求已发起（'+value.chunks+' 块）。')})
+    const saveOverride=()=>run(async()=>{await api('/extraction/overrides',{caseId,overrides:{[form.path]:{value:form.value,note:form.note||''}},expectedRevision:profile.effectiveRevision});await refresh();setForm(null);setNotice('人工差量已保存（AI 原值保留可对照；重抽不覆盖手工）。')})
+    const applyField=(fieldKey)=>{const target=profile.effective[fieldKey];if(!target)return;run(async()=>{const saved=await api('/extraction/apply',{caseId,fields:{[fieldKey]:target.value},expectedRevision:caseRevision});await refresh();onChanged?.();setNotice('已按现主档 CAS 回写 '+fieldKey+'（新版本 r'+saved.revision+'）。')})}
+    if(!status)return h('p',{className:'muted'},'读取画像状态…')
+    return h('section',{'data-extraction-profile':true},
+      h('p',{className:'muted'},'画像与报告是独立阶段状态：AI 原始输出只读保存，律师差量按版本写入；字段成功但报告保存失败时保 partial 草稿可取回，重试保存不再重跑模型。'),
+      h('div',{className:'actions'},button('发起画像抽取',startExtraction,busy),h('textarea',{'aria-label':'合成材料文本（空材料只登记请求）',placeholder:'留空=只登记抽取请求；粘贴材料文本（空行分段）则一并进行分块',value:materialsText,onChange:e=>setMaterialsText(e.target.value),style:{...control,minHeight:60}})),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status',className:'muted'},notice),
+      h('p',{className:'muted'},'最近请求：'+(status.lastRequest?status.lastRequest.status+'（'+status.lastRequest.id+'）':'尚未发起')+' · 画像版本：'+(status.effectiveRevision??'—')+' · 报告文书：'+(status.reportDocId||'未落盘')),
+      profile&&h('table',{'aria-label':'画像差量并排',style:{width:'100%',borderCollapse:'collapse',marginTop:10}},h('thead',null,h('tr',null,['字段','AI 原值','人工值','出处','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),
+        h('tbody',null,Object.entries(profile.effective).map(([path,entry])=>h('tr',{key:path},
+          h('td',{style:leadCell},path),
+          h('td',{style:leadCell},entry.origin==='ai'?entry.value:h('span',{className:'muted'},'—')),
+          h('td',{style:leadCell},entry.origin==='lawyer'?h('strong',null,entry.value):h('span',{className:'muted'},'—'),entry.origin==='lawyer'&&entry.note?h('div',{className:'muted'},entry.note):null),
+          h('td',{style:leadCell},entry.source?`${entry.source.materialId}${entry.source.page!=null?' p'+entry.source.page:''} block${entry.source.block??''}`:'—',
+            entry.source?.quote?h('div',{className:'muted'},'「'+String(entry.source.quote).slice(0,80)+'」'):null),
+          h('td',{style:leadCell},button('人工差量',()=>setForm({path,value:entry.value,note:''}),busy),
+            ['title','caseNo','party','owner','stage'].includes(path)?button('回写主档',()=>applyField(path),busy):null)))),
+        profile.diff.gaps.length?h('tfoot',null,h('tr',null,h('td',{colSpan:5,style:{...leadCell,color:color.danger}},'未核缺口：'+profile.diff.gaps.join('；')))):null)),
+      profile&&form&&h('form',{'aria-label':'人工差量',onSubmit:e=>{e.preventDefault();saveOverride()},style:{padding:14,border:'1px solid var(--ds-border)',marginTop:10,display:'grid',gap:10}},
+        h('strong',null,'人工差量：'+form.path),h('label',null,'律师值 ',h('input',{required:true,value:form.value,onChange:e=>setForm({...form,value:e.target.value}),style:control})),h('label',null,'备注（可选） ',h('input',{value:form.note,onChange:e=>setForm({...form,note:e.target.value}),style:control})),h('div',{className:'actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'按版本保存差量'),button('取消',()=>setForm(null),busy)))
+  }
+  /* ── P02-W16（A0407）：法官原话两阶段核查面板。选法院/案件/命题/排除法官从现
+   * 事项上下文带入（不重复问已知资料）；公开侦察只线索旗+URL；权威全文逐引文核
+   * exact quote/pincite/后史/author-joined 后才摘旗；无 pincite 不进可提交附件；
+   * 可提交版排除未核旗，工作稿旗不静默移除；不利来源入 candor；产物经 docs
+   * 登记 working/verified（研究主方法归 legal，本面板管理工作状态与登记）。
+   * 附录/旗/pull-list 纯变换在 ./own-words-shared.js（与探针共用同一实现）。── */
+  const { buildOwnWordsAppendix } = require('./own-words-shared.js')
+  function OwnWordsPanel({ caseId, caseTitle, court }) {
+    const DOC_API='/v1/dsh/plugin-api/api/juscite-docs'
+    const [proposition,setProposition]=useState(''),[exclusions,setExclusions]=useState('')
+    const [quotes,setQuotes]=useState([]),[form,setForm]=useState(null),[verifyForm,setVerifyForm]=useState(null)
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const addScout=()=>run(async()=>{if(form.quote.trim()===''||form.url.trim()===''||form.judge.trim()==='')throw new Error('公开侦察需要法官、连续原文与 URL（线索旗，不算已核）');setQuotes(rows=>[...rows,{id:'q'+Date.now(),judge:form.judge.trim(),quote:form.quote.trim(),url:form.url.trim(),phase:'scout',pincite:'',authoredOrJoined:form.authoredOrJoined||'authored',subsequentHistory:'',candor:form.candor===true,flag:'⚑ 未核（仅公开来源线索）'}]);setForm(null);setNotice('已入侦察清单（全带旗）；权威全文逐引文核后才可摘旗。')})
+    const verify=()=>run(async()=>{if(verifyForm.pincite.trim()==='')throw new Error('权威库核验必须给出 pincite；无 pincite 不摘旗、不进可提交附件');setQuotes(rows=>rows.map(row=>row.id===verifyForm.id?{...row,phase:'verified',pincite:verifyForm.pincite.trim(),subsequentHistory:verifyForm.subsequentHistory.trim(),authoredOrJoined:verifyForm.authoredOrJoined,flag:''}:row));setVerifyForm(null);setNotice('该引文已按权威全文核验并摘旗（含 pincite 与后史）。')})
+    const registerVersion=(kind)=>run(async()=>{
+      const appendix=buildOwnWordsAppendix({caseTitle,caseId,court,proposition,exclusions,quotes,kind})
+      if(!appendix.ok)throw new Error(appendix.reason)
+      const payload=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)(DOC_API+'/documents/create','POST',JSON.stringify({title:'法官原话附录['+(kind==='verified'?'verified':'working')+']：'+(caseTitle||caseId),caseId,content:appendix.lines.join('\n'),artifactRole:'deliverable'}))
+      const value=JSON.parse(payload.body)
+      if(!payload.ok||value.ok===false)throw new Error(value.message||'docs 登记未完成')
+      setNotice('已按现 docs 登记'+(kind==='verified'?' verified 可提交版':' working 工作稿')+'（文书 '+value.document.id+'；来源/pincite/版本随文保留）。')})
+    const scouted=quotes.filter(row=>row.phase==='scout').length,verified=quotes.filter(row=>row.phase==='verified').length
+    return h('section',{'data-own-words-panel':true},
+      h('p',{className:'muted'},'两阶段：公开侦察全带旗（只线索旗+URL）→ 权威全文逐引文核 exact quote/pincite/后史/主笔或加入后摘旗。无 pincite 不进可提交附件；可提交版排除未核旗，工作稿旗不静默移除；不利权威必入 candor；报告所有行可回源。'),
+      h('div',{className:'fields'},h('label',null,'法院（已带入，可改） ',h('input',{'aria-label':'法院',value:court,readOnly:true,style:{...control,opacity:.7}})),h('label',null,'案件（已带入） ',h('input',{'aria-label':'案件',value:caseTitle||caseId,readOnly:true,style:{...control,opacity:.7}})),
+        h('label',null,'准确命题 ',h('input',{'aria-label':'命题',value:proposition,onChange:e=>setProposition(e.target.value),placeholder:'逐字命题，不是法律领域',style:control})),h('label',null,'排除法官（已带入事项上下文） ',h('input',{'aria-label':'排除法官',value:exclusions,onChange:e=>setExclusions(e.target.value),placeholder:'回避/已倾向等无需收集的法官',style:control}))),
+      h('div',{className:'actions',style:{marginTop:10}},button('登记公开侦察引文',()=>setForm({judge:'',quote:'',url:'',authoredOrJoined:'authored',candor:false}),busy),button('登记 working 工作稿',()=>registerVersion('working'),busy||!quotes.length),button('登记 verified 可提交版',()=>registerVersion('verified'),busy||!verified)),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status',className:'muted'},notice),
+      form&&h('form',{'aria-label':'侦察引文',onSubmit:e=>{e.preventDefault();addScout()},style:{padding:14,border:'1px solid var(--ds-border)',marginTop:10,display:'grid',gap:10}},
+        h('label',null,'法官 ',h('input',{required:true,value:form.judge,onChange:e=>setForm({...form,judge:e.target.value}),style:control})),
+        h('label',null,'连续原文 ',h('textarea',{required:true,value:form.quote,onChange:e=>setForm({...form,quote:e.target.value}),style:{...control,minHeight:60}})),
+        h('label',null,'来源 URL（公开侦察） ',h('input',{required:true,value:form.url,onChange:e=>setForm({...form,url:e.target.value}),style:control})),
+        h('label',null,' authored / joined ',h('select',{value:form.authoredOrJoined,onChange:e=>setForm({...form,authoredOrJoined:e.target.value}),style:control},h('option',{value:'authored'},'主笔 authored'),h('option',{value:'joined'},'加入 joined'))),
+        h('label',{style:{display:'flex',gap:8,alignItems:'center'}},h('input',{type:'checkbox',checked:form.candor,onChange:e=>setForm({...form,candor:e.target.checked})}),' 这是对命题不利的权威（进 candor 坦诚栏）'),
+        h('div',{className:'actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'入侦察清单（全带旗）'),button('取消',()=>setForm(null),busy))),
+      quotes.length?h('table',{'aria-label':'法官原话横表',style:{width:'100%',borderCollapse:'collapse',marginTop:12}},h('thead',null,h('tr',null,['法官','原文/pincite','关系','后史','candor','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),
+        h('tbody',null,quotes.map(row=>h('tr',{key:row.id},
+          h('td',{style:leadCell},row.judge),
+          h('td',{style:leadCell},row.quote.length>60?row.quote.slice(0,60)+'…':row.quote,row.pincite&&h('div',{className:'muted'},'pincite '+row.pincite),h('div',{className:'muted'},row.url)),
+          h('td',{style:leadCell},row.authoredOrJoined==='authored'?'主笔':'加入'),
+          h('td',{style:leadCell},row.subsequentHistory||'—',row.phase==='verified'&&!row.subsequentHistory?h('div',{className:'muted'},'核验时未登记后史（如实，不编造）'):null),
+          h('td',{style:leadCell},row.candor?'是（不利权威必列）':'—'),
+          h('td',{style:leadCell},row.flag||'已核（摘旗）'),
+          h('td',{style:leadCell},row.phase==='scout'?button('权威核验',()=>setVerifyForm({id:row.id,pincite:'',subsequentHistory:'',authoredOrJoined:row.authoredOrJoined}),busy):null)))))
+        :h('p',{className:'muted',style:{marginTop:12}},'还没有引文。侦察来源一律带旗；零结果如实呈现，不编固定数量。'),
+      verifyForm&&h('form',{'aria-label':'权威核验',onSubmit:e=>{e.preventDefault();verify()},style:{padding:14,border:'1px solid var(--ds-border)',marginTop:10,display:'grid',gap:10}},
+        h('strong',null,'权威库逐引文核验'),h('label',null,'pincite（必填；无则不摘旗） ',h('input',{required:true,value:verifyForm.pincite,onChange:e=>setVerifyForm({...verifyForm,pincite:e.target.value}),style:control})),
+        h('label',null,'后史（撤销/发回/限缩，如实） ',h('input',{value:verifyForm.subsequentHistory,onChange:e=>setVerifyForm({...verifyForm,subsequentHistory:e.target.value}),style:control})),
+        h('label',null,' authored / joined ',h('select',{value:verifyForm.authoredOrJoined,onChange:e=>setVerifyForm({...verifyForm,authoredOrJoined:e.target.value}),style:control},h('option',{value:'authored'},'主笔 authored'),h('option',{value:'joined'},'加入 joined'))),
+        h('div',{className:'actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'核验并摘旗'),button('取消',()=>setVerifyForm(null),busy))),
+      verified+scouted>0&&h('div',{style:{marginTop:14}},h('h3',null,'逐法官 pull-list（工作稿，全旗保留）'),h('ul',null,[...new Set(quotes.map(row=>row.judge))].map(judge=>h('li',{key:judge},judge+'：'+quotes.filter(row=>row.judge===judge).map(row=>row.phase==='verified'?'已核('+row.pincite+')':'⚑未核').join('、'))))))
   }
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication,activeThreadId:ownerProps?.activeThreadId })))

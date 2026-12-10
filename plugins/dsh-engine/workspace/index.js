@@ -48,7 +48,7 @@ import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobsService } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
-import { createResearchService } from './research.js'
+import { createResearchService, createResearchJobs } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
 import { registerWebSearch, createWebSearchSender } from './web-search.js'
 
@@ -743,6 +743,10 @@ export function apply(ctx, config = {}) {
     saveResearch,
   })
   ctx.effect(() => () => researchService.dispose())
+  // ── P02-W16（A0906/M017）：提示改写与报告落盘作业模块（requestId 取消登记在
+  // research.js 模块内；报告落盘走现 docs HTTP 面，不另存可编辑副本）。──
+  const researchJobs = createResearchJobs()
+  ctx.effect(() => () => researchJobs.dispose())
   ctx.tools.register(defineTool({
     name: 'case_files_list',
     description:
@@ -1443,6 +1447,19 @@ export function apply(ctx, config = {}) {
       body.expectedRevision ?? body.expected_revision,
     )
     if (result?.code === 'record_changed') return json({ ok: false, code: 'record_changed', revision: result.revision }, 409)
+    return json({ ok: true, ...result })
+  })
+  // ── P02-W16 A0906：同 P 公开 /improve-prompt 叶子（chat/legalTool/docs 起草页
+  // 三处复用本端点；docs 起草页按钮接线归 docs 代理包）。取消走同一叶子的
+  // cancelRequestId 分支（requestId 取消登记在 research.js 模块内）。──
+  apiRoute('/improve-prompt', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    if (str(body.cancelRequestId ?? body.cancel_request_id) !== '') {
+      return json({ ok: true, ...researchJobs.requestImprove(body.cancelRequestId ?? body.cancel_request_id) })
+    }
+    const result = await researchJobs.improvePrompt(str(body.surface), str(body.prompt), {
+      requestId: typeof body.requestId === 'string' ? body.requestId : undefined,
+    })
     return json({ ok: true, ...result })
   })
   // ── P01-W03 材料批处理作业叶子（A0810/C005；具名错误带 material-jobs 的 status）──

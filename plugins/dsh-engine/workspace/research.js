@@ -595,3 +595,157 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
 }
 
 export { applyResearchQualityGate, resolveResearchScope, rejectCitationContract, DEFAULT_SCOPE }
+
+/* ── P02-W16（M017 落盘 / A0906 improve-prompt / A1168 画像报告共用落盘链）──
+ * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md）：
+ * - A0906 原件：施工单登记 juscite-channel-261205-v0.4.2 main.js 的 improvePrompt
+ *   三分支常量/JSON 契约——实搜该仓（main.js 全文与 renderer 全部源码）无
+ *   improvePrompt/improve-prompt 符号（grep 仅 PDF 渲染文案两处 improve），
+ *   原常量不可得；按施工单+记录卡写明的契约实现：三分支 surface
+ *   （drafting/legalTool/chat）、返回 {original, improved, changed, notes}、
+ *   未知主体/金额/日期保占位、只改指令组织不改已知事实。
+ * - reportPersist/attachReportToDocs：M017/A1168 同一落盘链——MD 报告经现
+ *   POST /api/juscite-docs/documents/create 只建一次文书存 reportDocId；后续
+ *   /documents/update 带读取时 expected_revision（律师编辑版优先：409 冲突保
+ *   草稿不覆盖）；from-markdown 产出的 DOCX 显式读产物后调现 /docx/save
+ *   （documentId=reportDocId、expectedRevision、contentBase64、note/changes）
+ *   附回同一文书；不用 /docx/import 重建第二文书；旧 DOCX 正文只走
+ *   docx_edit/编辑器保存。
+ * - 作业 requestId 取消登记在本模块（improves Map + AbortController），不另存
+ *   可编辑副本。 */
+
+/** A0906 三分支 surface 常量（中文法律用词；每分支只改「这份提示用于什么场景」
+ * 的一句场景约束，改写纪律共用同一段）。 */
+const IMPROVE_PROMPT_SURFACES = {
+  chat: {
+    label: '对话提问',
+    constraint: '这份提示将用于与法律助手的对话提问：改写后应把要问的法律问题、已知背景与希望得到的回答形式分步说清。',
+  },
+  legalTool: {
+    label: '法律工具指令',
+    constraint: '这份提示将用于驱动法律检索/核查类工具：改写后应把检索对象、效力或版本要求、输出条数与引用格式分步说清。',
+  },
+  drafting: {
+    label: '文书起草',
+    constraint: '这份提示将用于文书起草页：改写后应把文书类型、已知事实与当事人、结构要求与禁止改动的部分分步说清。',
+  },
+}
+
+/** 从模型文本中提取 JSON 载荷（容忍 ```json 围栏与前后说明文字；解析失败返回 null）。 */
+function extractJsonPayload(text) {
+  const raw = String(text ?? '').trim()
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const body = fenced ? fenced[1].trim() : raw
+  const start = body.indexOf('{')
+  const end = body.lastIndexOf('}')
+  if (start === -1 || end <= start) return null
+  try { return JSON.parse(body.slice(start, end + 1)) } catch { return null }
+}
+
+/**
+ * P02-W16 研究作业模块工厂（A0906 improve-prompt + M017/A1168 落盘链）。
+ * 改写任务/取消按 requestId 登记在本模块；报告落盘只走现 docs HTTP 面。
+ */
+export function createResearchJobs() {
+  const improves = new Map()
+  return {
+    /** A0906 improvePrompt(surface, prompt)：Pi 空侧新回合（toolPolicy:'none'、
+     * 不带记忆、不复用 threadId）执行；本地验证 JSON 结构；changed=false/失败/
+     * 取消都保原值（improved=原 prompt）。迟到结果只供预览不覆盖是客户端语义
+     * （useImprovePrompt 应用前核对原文）。 */
+    async improvePrompt(surface, prompt, { requestId } = {}) {
+      const branch = IMPROVE_PROMPT_SURFACES[surface]
+      const text = String(prompt ?? '')
+      if (!branch) throw researchError(`surface 只接受 ${Object.keys(IMPROVE_PROMPT_SURFACES).join('/')}`, 400)
+      if (text.trim() === '') throw researchError('缺少待改写的提示（prompt）', 400)
+      const id = typeof requestId === 'string' && requestId !== '' ? requestId : randomUUID()
+      const controller = new AbortController()
+      improves.set(id, controller)
+      const keep = (notes) => ({ original: text, improved: text, changed: false, requestId: id, notes })
+      try {
+        const result = await completeTurn({
+          prompt: `[提示改写]
+你是法律文书提示词编辑。只改写下面「原始提示」的指令组织（结构、分步、输出要求），不得改变其中任何已知事实、当事人表述、金额、日期与既有结论。
+原文中的未知信息（主体、金额、日期等）必须保持原占位写法（如「【金额待补】」），不得填造任何数值。
+${branch.constraint}
+输出 JSON（不输出 JSON 以外的任何文字）：
+{"original": <原样回带原始提示全文>, "improved": <改写后的提示全文>, "changed": <true|false>, "notes": [<一句说明改了什么或为什么没改>]}
+若原提示已足够清晰、无需改写，输出 {"original":..., "improved": <与原文相同>, "changed": false, "notes": ["nochange"]}。
+
+[原始提示]
+${text}`,
+          toolPolicy: 'none',
+          signal: controller.signal,
+        })
+        const payload = extractJsonPayload(result.text)
+        if (result.status === 'cancelled') return keep(['已取消（保原值）'])
+        if (payload === null) return keep(['模型未返回可解析 JSON（保原值）'])
+        const improved = typeof payload.improved === 'string' ? payload.improved.trim() : ''
+        if (improved === '') return keep(['模型改写结果为空（保原值）'])
+        if (payload.changed !== true) return { original: text, improved: text, changed: false, requestId: id, notes: ['nochange'] }
+        return { original: text, improved, changed: true, requestId: id, notes: Array.isArray(payload.notes) ? payload.notes.map(String) : [] }
+      } catch (error) {
+        if (error instanceof ResearchTransportError && (error.cancelled || controller.signal.aborted)) {
+          return keep(['已取消（保原值）'])
+        }
+        return keep([`改写失败（保原值）：${error instanceof Error ? error.message : String(error)}`])
+      } finally {
+        improves.delete(id)
+      }
+    },
+
+    /** 作业 requestId 取消：真实终结后台 turn（AbortController → pi-adapter interrupt）。
+     * 取消后迟到结果由客户端只进预览；本模块已把该 requestId 移出登记。 */
+    requestImprove(requestId) {
+      const controller = improves.get(String(requestId ?? ''))
+      if (!controller) return { ok: false, reason: 'request_not_found' }
+      controller.abort()
+      return { ok: true, status: 'cancelling' }
+    },
+
+    /** M017/A1168 reportPersist：MD 报告落 docs。无 reportDocId → documents/create
+     * 只建一次文书；已有 reportDocId → 先 documents/get 读 revision，再
+     * documents/update 带读取时 expected_revision（律师已编辑 → docs 409 原样抛出，
+     * 调用方保草稿不覆盖）。 */
+    async reportPersist(report, { title, caseId = '', reportDocId = '', artifactRole = 'deliverable' } = {}) {
+      const content = String(report ?? '')
+      if (content.trim() === '') throw researchError('报告正文为空，不能落盘', 400)
+      if (!reportDocId) {
+        const payload = await loopback('/api/juscite-docs/documents/create', {
+          method: 'POST',
+          body: { title: String(title ?? '').trim() || '调研研判报告', caseId, content, artifactRole },
+        })
+        const created = payload?.document?.id ?? ''
+        if (!created) throw researchError('docs 未返回文书 id', 502)
+        return { reportDocId: created, created: true, revision: Number(payload?.document?.revision ?? 1) }
+      }
+      const current = await loopback(`/api/juscite-docs/documents/get?id=${encodeURIComponent(reportDocId)}`)
+      const expectedRevision = Number(current?.document?.revision)
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw researchError('无法读取报告文书当前版本', 502)
+      const payload = await loopback('/api/juscite-docs/documents/update', {
+        method: 'POST',
+        body: { id: reportDocId, content, expected_revision: expectedRevision },
+      })
+      return { reportDocId, created: false, revision: Number(payload?.document?.revision ?? expectedRevision) }
+    },
+
+    /** M017：from-markdown 产出的 DOCX 显式附回同一文书（/docx/save，不用
+     * /docx/import 重建第二文书）。contentBase64 由调用方读实际产物；expectedRevision
+     * 为读取时版本；返回 docx/save 原载荷（document/revision/changeIds）。 */
+    async attachReportToDocs({ reportDocId, expectedRevision, contentBase64, note = '研究报告 DOCX 附回', changes } = {}) {
+      const documentId = String(reportDocId ?? '')
+      if (documentId === '') throw researchError('缺少 reportDocId', 400)
+      if (!Number.isSafeInteger(Number(expectedRevision)) || Number(expectedRevision) < 1) throw researchError('缺少读取时的文书版本（expectedRevision）', 400)
+      if (typeof contentBase64 !== 'string' || contentBase64 === '') throw researchError('缺少 DOCX 产物（contentBase64）', 400)
+      return loopback('/api/juscite-docs/docx/save', {
+        method: 'POST',
+        body: { documentId, expectedRevision: Number(expectedRevision), contentBase64, note, ...(changes === undefined ? {} : { changes }) },
+      })
+    },
+
+    dispose() {
+      for (const controller of improves.values()) controller.abort()
+      improves.clear()
+    },
+  }
+}

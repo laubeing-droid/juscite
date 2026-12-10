@@ -3,6 +3,9 @@ var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
@@ -17,14 +20,41 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
+// <define:import.meta.env>
+var init_define_import_meta_env = __esm({
+  "<define:import.meta.env>"() {
+  }
+});
+
+// plugins/dsh-engine/workspace/client/improve-shared.js
+var improve_shared_exports = {};
+__export(improve_shared_exports, {
+  improveApplyDecision: () => improveApplyDecision
+});
+function improveApplyDecision(value, currentText) {
+  const current = String(currentText ?? "");
+  if (!value || value.changed !== true || typeof value.improved !== "string" || value.improved === "") {
+    return { mode: "noop", reason: "nochange_or_failed" };
+  }
+  if (String(value.original ?? "") !== current) return { mode: "preview", reason: "stale_original_only_preview" };
+  return { mode: "apply", reason: "ok" };
+}
+var init_improve_shared = __esm({
+  "plugins/dsh-engine/workspace/client/improve-shared.js"() {
+    init_define_import_meta_env();
+  }
+});
+
 // plugins/dsh-engine/workspace/client/workspace-client.js
 var workspace_client_exports = {};
 __export(workspace_client_exports, {
   default: () => workspace_client_default
 });
 module.exports = __toCommonJS(workspace_client_exports);
+init_define_import_meta_env();
 
 // plugins/dsh-engine/workspace/client/video-client.js
+init_define_import_meta_env();
 var React = require("react");
 var h = React.createElement;
 var { useState, useEffect, useRef } = React;
@@ -251,9 +281,11 @@ function registerVideoPage(ctx) {
 }
 
 // plugins/dsh-engine/workspace/client/research-client.js
+init_define_import_meta_env();
 var React2 = require("react");
 var h2 = React2.createElement;
 var { useState: useState2, useEffect: useEffect2, useRef: useRef2, useCallback } = React2;
+var { improveApplyDecision: improveApplyDecision2 } = (init_improve_shared(), __toCommonJS(improve_shared_exports));
 var prefix2 = "/v1/dsh/plugin-api/api/juscite-workspace/research/";
 var statusLabels = {
   running: "\u7814\u7A76\u8FDB\u884C\u4E2D",
@@ -404,6 +436,15 @@ function ResearchPage(props = {}) {
   const readiness = run?.caseReadiness;
   const gaps = run?.quality?.gaps ?? [];
   const running = ["running", "stopping"].includes(run?.status ?? "");
+  const improve = useImprovePrompt("chat");
+  const applyImprove = () => {
+    const value = improve.improveResult;
+    if (!value) return;
+    const decision = improveApplyDecision2(value, request3);
+    if (decision.mode !== "apply") return;
+    setRequest(value.improved);
+    setNotice("\u5DF2\u5E94\u7528\u6539\u5199\u540E\u7684\u7814\u7A76\u95EE\u9898\uFF08\u539F\u503C\u4FDD\u7559\u5728\u6539\u5199\u7ED3\u679C\u91CC\u53EF\u5BF9\u7167\uFF09\u3002");
+  };
   return h2(
     "main",
     { className: "juscite-research", "aria-label": "\u6CD5\u89C4\u6DF1\u7814" },
@@ -418,7 +459,28 @@ function ResearchPage(props = {}) {
         "div",
         { style: { display: "grid", gap: 10, maxWidth: 760 } },
         h2("label", null, "\u6848\u4EF6 id\uFF08\u53EF\u9009\uFF09", h2("input", { value: caseId, onChange: (event) => setCaseId(event.target.value), disabled: running, "aria-label": "\u6848\u4EF6 id" })),
-        h2("label", null, "\u7814\u7A76\u95EE\u9898", h2("textarea", { value: request3, rows: 3, onChange: (event) => setRequest(event.target.value), disabled: running, "aria-label": "\u7814\u7A76\u95EE\u9898" })),
+        h2(
+          "label",
+          null,
+          "\u7814\u7A76\u95EE\u9898",
+          h2("textarea", { value: request3, rows: 3, onChange: (event) => setRequest(event.target.value), disabled: running, "aria-label": "\u7814\u7A76\u95EE\u9898" }),
+          h2(
+            "div",
+            { style: { display: "flex", gap: 8, alignItems: "center" } },
+            h2("button", { type: "button", "aria-label": "\u6539\u5199\u7814\u7A76\u95EE\u9898", disabled: busy || running || request3.trim() === "" || improve.improveState === "loading", onClick: () => void improve.improve(request3) }, improve.improveState === "loading" ? "\u6539\u5199\u4E2D\u2026" : "\u6539\u5199\u63D0\u793A\uFF08\u53EA\u6539\u6307\u4EE4\u7EC4\u7EC7\uFF09"),
+            improve.improveState === "loading" && h2("button", { type: "button", onClick: () => void improve.cancelImprove() }, "\u53D6\u6D88\u6539\u5199"),
+            improve.improveState === "preview" && improve.improveResult && h2("button", { type: "button", onClick: applyImprove }, "\u5E94\u7528\u6539\u5199"),
+            improve.improveState === "nochange" && h2("span", { className: "jr-muted" }, "\u539F\u63D0\u793A\u5DF2\u8DB3\u591F\u6E05\u6670\uFF0C\u672A\u6539\uFF08\u4FDD\u539F\u503C\uFF09\u3002")
+          )
+        ),
+        improve.improveError && h2("p", { role: "alert", className: "jr-error" }, "\u63D0\u793A\u6539\u5199\uFF1A" + improve.improveError),
+        improve.improveState === "preview" && improve.improveResult && h2(
+          "div",
+          { className: "jr-panel", "data-improve-preview": "" },
+          h2("h2", null, "\u6539\u5199\u9884\u89C8\uFF08\u4E0D\u81EA\u52A8\u8986\u76D6\u6B63\u6587\uFF09"),
+          h2("pre", null, improve.improveResult.improved),
+          request3 !== improve.improveResult.original && h2("p", { className: "jr-muted" }, "\u539F\u63D0\u793A\u5728\u4F60\u6539\u5199\u671F\u95F4\u53C8\u6709\u4FEE\u6539\uFF1A\u6B64\u7ED3\u679C\u53EA\u4F5C\u9884\u89C8\uFF0C\u4E0D\u8986\u76D6\u6B63\u6587\uFF1B\u9700\u8981\u65F6\u91CD\u65B0\u70B9\u6539\u5199\u3002")
+        ),
         h2(
           "div",
           { className: "jr-scope" },
@@ -482,6 +544,62 @@ var safeJson = (value) => {
     return String(value);
   }
 };
+var improveApi = (body) => {
+  const response = (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/improve-prompt", "POST", JSON.stringify(body));
+  return response.then((value) => {
+    const payload = JSON.parse(value.body);
+    if (!value.ok || payload.ok === false) throw new Error(payload.message || "\u63D0\u793A\u6539\u5199\u672A\u5B8C\u6210");
+    return payload;
+  });
+};
+function useImprovePrompt(surface) {
+  const [improveState, setImproveState] = useState2("idle");
+  const [improveResult, setImproveResult] = useState2(null);
+  const [improveError, setImproveError] = useState2("");
+  const inflightSeq = useRef2(0);
+  const inflightRequest = useRef2("");
+  const improve = useCallback(async (prompt) => {
+    const snapshot = String(prompt ?? "");
+    if (snapshot.trim() === "") {
+      setImproveError("\u5148\u586B\u63D0\u793A\u518D\u6539\u5199");
+      setImproveState("error");
+      return null;
+    }
+    const seq = ++inflightSeq.current;
+    const requestId = "improve-" + seq + "-" + Date.now();
+    inflightRequest.current = requestId;
+    setImproveState("loading");
+    setImproveError("");
+    setImproveResult(null);
+    try {
+      const value = await improveApi({ surface, prompt: snapshot, requestId });
+      inflightRequest.current = "";
+      if (seq !== inflightSeq.current) return null;
+      setImproveResult(value);
+      setImproveState(value.changed ? "preview" : "nochange");
+      return value;
+    } catch (failure) {
+      inflightRequest.current = "";
+      if (seq !== inflightSeq.current) return null;
+      setImproveError(failure.message);
+      setImproveState("error");
+      return null;
+    }
+  }, [surface]);
+  const cancelImprove = useCallback(async () => {
+    const requestId = inflightRequest.current;
+    if (!requestId) return;
+    inflightSeq.current += 1;
+    inflightRequest.current = "";
+    setImproveState("idle");
+    setImproveResult(null);
+    try {
+      await improveApi({ cancelRequestId: requestId });
+    } catch {
+    }
+  }, []);
+  return { improveState, improveResult, improveError, improve, cancelImprove };
+}
 function registerResearchPage(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
@@ -493,6 +611,7 @@ function registerResearchPage(ctx) {
 }
 
 // plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
+init_define_import_meta_env();
 var import_react = require("react");
 var import_jsx_runtime = require("react/jsx-runtime");
 var PREVIEW_ROWS_PER_PAGE = 80;
@@ -717,9 +836,11 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
 }
 
 // plugins/dsh-engine/workspace/client/voice/VoiceInput.tsx
+init_define_import_meta_env();
 var import_react3 = require("react");
 
 // plugins/dsh-engine/workspace/client/voice/audio.ts
+init_define_import_meta_env();
 var RecordingError = class extends Error {
   constructor(kind) {
     super(kind);
@@ -937,11 +1058,13 @@ var Recording = class {
 };
 
 // plugins/dsh-engine/workspace/client/voice/failure-text.ts
+init_define_import_meta_env();
 function failureText(failure, messages) {
   return failure instanceof RecordingError ? String(messages[failure.kind] ?? failure.kind) : messages.failed({ message: failure instanceof Error ? failure.message : String(failure) });
 }
 
 // plugins/dsh-engine/workspace/client/voice/Waveform.tsx
+init_define_import_meta_env();
 var import_react2 = require("react");
 var import_jsx_runtime2 = require("react/jsx-runtime");
 function Waveform({ recording, label }) {
@@ -1233,6 +1356,7 @@ function VoiceInput({
 }
 
 // plugins/dsh-engine/workspace/client/voice/MicrophonePicker.tsx
+init_define_import_meta_env();
 var import_react4 = require("react");
 var import_jsx_runtime4 = require("react/jsx-runtime");
 function InputLevel({ recording, label }) {

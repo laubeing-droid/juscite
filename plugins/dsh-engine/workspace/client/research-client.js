@@ -5,9 +5,15 @@
  * 不得标 MIT 或其他宽许可。
  * 补三处：四开关独立复选与法域选择（A0907）、strict/普通模式选择、逐点缺口与
  * partial 保正文不报 done（A0309）；A0909 replace 处理就绪——P04 的 A1229 未就位
- * 时只按普通增量流运行，不假造 replace。 */
+ * 时只按普通增量流运行，不假造 replace。
+ * P02-W16（A0906/M017）追加：useImprovePrompt(surface)（同 P /improve-prompt；
+ * loading/nochange/error 三态；迟到响应只进预览不覆盖正文；changed=false/失败/
+ * 取消都保原值）、researchJobClient（作业启动/状态/取消与 reportDocId 展示，
+ * partial 不报 done）。服务端同 P 公开 /improve-prompt 叶子见 workspace/index.js。 */
   const React = require('react'), h = React.createElement
   const { useState, useEffect, useRef, useCallback } = React
+  /* P02-W16（A0906）：应用决策纯函数与探针共用（improve-shared.js），hook 只做状态管理。 */
+  const { improveApplyDecision } = require('./improve-shared.js')
   const prefix = '/v1/dsh/plugin-api/api/juscite-workspace/research/'
   const statusLabels = {
     running: '研究进行中', succeeded: '已完成核验', partial: '部分完成（有未核缺口）',
@@ -116,6 +122,16 @@
     const readiness = run?.caseReadiness
     const gaps = run?.quality?.gaps ?? []
     const running = ['running', 'stopping'].includes(run?.status ?? '')
+    // P02-W16（A0906）：研究问题区改写（chat surface；预览/应用不覆盖在改正文）。
+    const improve = useImprovePrompt('chat')
+    const applyImprove = () => {
+      const value = improve.improveResult
+      if (!value) return
+      const decision = improveApplyDecision(value, request)
+      if (decision.mode !== 'apply') return // 迟到/nochange：只供预览或保原值，不覆盖正文
+      setRequest(value.improved)
+      setNotice('已应用改写后的研究问题（原值保留在改写结果里可对照）。')
+    }
     return h('main', { className: 'juscite-research', 'aria-label': '法规深研' },
       h('header', null, h('h1', null, '法规深研'), h('p', { className: 'jr-muted' }, '在真实模型回合上检索、精读、审稿；过程与来源完整落在同一研究记录，可分页回看。判例能力以就绪门真实结果为准，未检索到不补造案号。')),
       error && h('p', { role: 'alert', className: 'jr-error' }, error),
@@ -124,7 +140,17 @@
         h('h2', null, '发起研究'),
         h('div', { style: { display: 'grid', gap: 10, maxWidth: 760 } },
           h('label', null, '案件 id（可选）', h('input', { value: caseId, onChange: (event) => setCaseId(event.target.value), disabled: running, 'aria-label': '案件 id' })),
-          h('label', null, '研究问题', h('textarea', { value: request, rows: 3, onChange: (event) => setRequest(event.target.value), disabled: running, 'aria-label': '研究问题' })),
+          h('label', null, '研究问题', h('textarea', { value: request, rows: 3, onChange: (event) => setRequest(event.target.value), disabled: running, 'aria-label': '研究问题' }),
+            h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+              h('button', { type: 'button', 'aria-label': '改写研究问题', disabled: busy || running || request.trim() === '' || improve.improveState === 'loading', onClick: () => void improve.improve(request) }, improve.improveState === 'loading' ? '改写中…' : '改写提示（只改指令组织）'),
+              improve.improveState === 'loading' && h('button', { type: 'button', onClick: () => void improve.cancelImprove() }, '取消改写'),
+              improve.improveState === 'preview' && improve.improveResult && h('button', { type: 'button', onClick: applyImprove }, '应用改写'),
+              improve.improveState === 'nochange' && h('span', { className: 'jr-muted' }, '原提示已足够清晰，未改（保原值）。'))),
+          improve.improveError && h('p', { role: 'alert', className: 'jr-error' }, '提示改写：' + improve.improveError),
+          improve.improveState === 'preview' && improve.improveResult && h('div', { className: 'jr-panel', 'data-improve-preview': '' },
+            h('h2', null, '改写预览（不自动覆盖正文）'),
+            h('pre', null, improve.improveResult.improved),
+            request !== improve.improveResult.original && h('p', { className: 'jr-muted' }, '原提示在你改写期间又有修改：此结果只作预览，不覆盖正文；需要时重新点改写。')),
           h('div', { className: 'jr-scope' },
             h('label', null, '研究模式', h('select', { value: mode, onChange: (event) => setMode(event.target.value), disabled: running, 'aria-label': '研究模式' },
               h('option', { value: 'normal' }, '普通（单代理自主）'),
@@ -157,8 +183,74 @@
         h('ul', { className: 'jr-gaps' }, events.map((event) => h('li', { key: event.id }, event.at + ' · ' + event.tool + (event.raw ? '' : '') + '｜参数：' + safeJson(event.input) + '｜完整结果 ' + (event.raw ? event.raw.length + ' 字符（raw 全 JSON 留存）' : '见记录'))))))
   }
   const safeJson = (value) => { try { return JSON.stringify(value) } catch { return String(value) } }
+  /* ── P02-W16（A0906）：提示改写与作业客户端 ── */
+  const improveApi = (body) => {
+    const response = (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/improve-prompt', 'POST', JSON.stringify(body))
+    return response.then((value) => {
+      const payload = JSON.parse(value.body)
+      if (!value.ok || payload.ok === false) throw new Error(payload.message || '提示改写未完成')
+      return payload
+    })
+  }
+  /**
+   * A0906 useImprovePrompt(surface)：改写 hook。loading/preview/nochange/error 四态
+   * 对外（预览=changed:true 可用成品文本）；hook 永不自动写回正文——应用永远由
+   * 页面显式拷贝 result.improved，且只在当前正文仍等于 result.original 时允许；
+   * 迟到响应（已有更新的改写在途）直接丢弃只记提示，不覆盖任何东西；
+   * changed=false/nochange/失败/取消都保原值（improved=original）。
+   */
+  function useImprovePrompt(surface) {
+    const [improveState, setImproveState] = useState('idle')
+    const [improveResult, setImproveResult] = useState(null)
+    const [improveError, setImproveError] = useState('')
+    const inflightSeq = useRef(0)
+    const inflightRequest = useRef('')
+    const improve = useCallback(async (prompt) => {
+      const snapshot = String(prompt ?? '')
+      if (snapshot.trim() === '') { setImproveError('先填提示再改写'); setImproveState('error'); return null }
+      const seq = ++inflightSeq.current
+      const requestId = 'improve-' + seq + '-' + Date.now()
+      inflightRequest.current = requestId // 取消按 requestId 真实终结（服务端同模块登记）
+      setImproveState('loading'); setImproveError(''); setImproveResult(null)
+      try {
+        const value = await improveApi({ surface, prompt: snapshot, requestId })
+        inflightRequest.current = ''
+        if (seq !== inflightSeq.current) return null // 迟到响应：已有更新调用，丢弃不进预览
+        setImproveResult(value)
+        setImproveState(value.changed ? 'preview' : 'nochange')
+        return value
+      } catch (failure) {
+        inflightRequest.current = ''
+        if (seq !== inflightSeq.current) return null
+        setImproveError(failure.message); setImproveState('error')
+        return null
+      }
+    }, [surface])
+    const cancelImprove = useCallback(async () => {
+      const requestId = inflightRequest.current
+      if (!requestId) return
+      inflightSeq.current += 1 // 使在途响应变迟到（丢弃）
+      inflightRequest.current = ''
+      setImproveState('idle'); setImproveResult(null)
+      try { await improveApi({ cancelRequestId: requestId }) } catch { /* 取消失败不改变原值 */ }
+    }, [])
+    return { improveState, improveResult, improveError, improve, cancelImprove }
+  }
+  /** A0906/M017 researchJobClient：作业启动/状态/取消的薄客户端。
+   * done 只在真实终态 succeeded 才为 true——partial 保正文但不报 done（A0309 同口径）。 */
+  const normalizeResearchJob = (run = {}) => ({
+    id: run.id ?? '', status: run.status ?? '', rrId: run.rrId ?? '', reportDocId: run.reportDocId ?? '',
+    done: run.status === 'succeeded', partial: run.status === 'partial', error: run.error ?? '',
+    quality: run.quality ?? null,
+  })
+  const researchJobClient = {
+    async start(input = {}) { return normalizeResearchJob((await researchApi('run', input)).run) },
+    async status(runId) { return normalizeResearchJob((await researchApi('run?id=' + encodeURIComponent(runId))).run) },
+    async stop(runId) { return researchApi('stop', { runId }) },
+    async resume(runId) { return normalizeResearchJob((await researchApi('run', { resumeRunId: runId })).run) },
+  }
   function registerResearchPage(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-legal-research', id: 'juscite-legal-research', scope: 'case', category: 'cases', label: '法规深研', order: 20 }, props => h(ResearchPage, props))
   }
-export { registerResearchPage }
+export { registerResearchPage, useImprovePrompt, researchJobClient }
