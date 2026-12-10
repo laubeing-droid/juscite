@@ -1268,3 +1268,351 @@ section('P13-W112', '访问保护与会话边界：本机回归＋客户端过�
     await rig.close();
   }
 });
+
+section('P13-W36', '更新器策略三件：desktop-manifest 启动校验、Windows 强更判定与请求防缓存、更新失败归因', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { createRequire } = await import('node:module');
+
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repoRoot = resolve(here, '..');
+  const shellRequire = createRequire(join(repoRoot, 'shell-source', 'package.json'));
+  const requireJsdom = createRequire(join(here, 'absorb-rig.mjs'));
+  const { JSDOM, VirtualConsole } = requireJsdom('jsdom');
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+  const bridgeDir = join(repoRoot, 'shell-source', 'src', 'main', 'upstream', 'desktop-helpers', 'bridge');
+
+  // ===== 预期1：semver 在 shell-source dependencies 显式可见 =====
+  const pkgJson = JSON.parse(readFileSync(join(repoRoot, 'shell-source', 'package.json'), 'utf8'));
+  assert.equal(pkgJson.dependencies.semver, '7.8.6', 'shell-source dependencies 显式声明 semver 7.8.6');
+  const lockJson = JSON.parse(readFileSync(join(repoRoot, 'shell-source', 'package-lock.json'), 'utf8'));
+  assert.equal(lockJson.packages[''].dependencies.semver, '7.8.6', 'package-lock 根包 dependencies 含 semver 7.8.6');
+  assert.equal(lockJson.packages['node_modules/semver'].version, '7.8.6', 'package-lock 树内装 semver@7.8.6');
+  assert.ok(!JSON.stringify(pkgJson.dependencies).includes('electron-updater') && !JSON.stringify(pkgJson.dependencies).includes('velopack'), '不引 electron-updater/Velopack');
+
+  // ===== 预期3：no-store 请求头与 URL 时间戳防缓存参数（updater-policy.cjs 原函数行为） =====
+  const policy = createRequire(join(here, 'absorb-rig.mjs'))(join(bridgeDir, 'updater-policy.cjs'));
+  const opts = policy.createUpdateManifestRequestOptions({ method: 'GET' });
+  assert.equal(opts.cache, 'no-store', '请求选项 cache: no-store');
+  assert.equal(opts.headers['Cache-Control'], 'no-cache, no-store, max-age=0', '请求头 Cache-Control: no-cache, no-store, max-age=0');
+  assert.equal(opts.headers.Pragma, 'no-cache', '请求头 Pragma: no-cache');
+  assert.equal(opts.method, 'GET', '调用方原选项保留（method 透传）');
+  const busted1 = policy.appendUpdateManifestCacheBuster('https://feed.example.test/latest.json', () => 1700000000000);
+  const busted2 = policy.appendUpdateManifestCacheBuster('https://feed.example.test/latest.json', () => 1700000000000);
+  assert.ok(new URL(busted1).searchParams.get('__tg_update_check') === '1700000000000-1', 'URL 带时间戳防缓存参数 __tg_update_check=<ts>-<seq>');
+  assert.ok(new URL(busted2).searchParams.get('__tg_update_check') === '1700000000000-2', '防缓存序列单调递增（seq 2 > seq 1）');
+  assert.equal(new URL(busted1).pathname, '/latest.json', '防缓存不改写原路径');
+
+  // ===== 预期5（策略层）+ A0684 能力门控：未验签全部策略忽略且明确 unsupported =====
+  const manifestPolicy = createRequire(join(here, 'absorb-rig.mjs'))(join(bridgeDir, 'manifest-policy.cjs'));
+  const nowSecs = Math.floor(Date.now() / 1000);
+  const shapeComplete = (over = {}) => ({
+    frontendVersion: '9.9.9',
+    minBridgeVersion: '0.0.1',
+    issuedAt: nowSecs - 10,
+    expiresAt: nowSecs + 3600,
+    securityUpdateRequired: false,
+    disabledCapabilities: [],
+    signature: 'SYNTH-JSON-SIG',
+    ...over
+  });
+  const forged = shapeComplete({ securityUpdateRequired: true, disabledCapabilities: ['pdf_export', 'notify'] });
+  for (const options of [undefined, {}, { signatureVerified: false }]) {
+    const result = manifestPolicy.validateDesktopManifest(forged, 'production', options);
+    assert.deepEqual(
+      result,
+      { accepted: false, block: false, reason: 'unsupported', disabledCapabilities: [] },
+      `signatureVerified 缺省/false 时伪造 securityUpdateRequired 全部忽略并返回 unsupported（options=${JSON.stringify(options ?? null)}）`
+    );
+  }
+  const verifiedForged = manifestPolicy.validateDesktopManifest(forged, 'production', { signatureVerified: true });
+  assert.equal(verifiedForged.accepted, true, '真授予（signatureVerified:true）策略才生效');
+  assert.equal(verifiedForged.block, true, '受信路径伪造 securityUpdateRequired:true 才阻断（强更只认验签授予）');
+  assert.deepEqual(manifestPolicy.validateDesktopManifest(shapeComplete({ disabledCapabilities: ['pdf_export'] }), 'production', { signatureVerified: true }).disabledCapabilities, ['pdf_export'], 'A0684：受信 manifest 的 disabledCapabilities 透传（能力开关门控）');
+  const badShape = manifestPolicy.validateDesktopManifest({ broken: true }, 'production', { signatureVerified: true });
+  assert.equal(badShape.block, false, 'shape 非法按『忽略』不阻断（block:false）');
+  assert.ok(badShape.reason.includes('忽略'), 'shape 非法原因保留原文案（…，忽略）');
+  assert.equal(manifestPolicy.validateDesktopManifest(shapeComplete({ expiresAt: nowSecs - 1 }), 'production', { signatureVerified: true }).block, false, '过期 manifest 按『忽略』不阻断');
+  const thrown = await manifestPolicy.resolveManifest(null, 'production', { get signatureVerified() { throw new Error('synthetic'); } });
+  assert.deepEqual(thrown, { manifest: null, block: false, reason: 'manifest 不可用', disabledCapabilities: [] }, 'resolveManifest 校验异常软失败返回空策略（不阻断）');
+  const policySource = readFileSync(join(bridgeDir, 'manifest-policy.cjs'), 'utf8');
+  assert.ok(!policySource.includes('DEV_MANIFEST_SIGNATURE_PLACEHOLDER'), '未复制源 test 占位签名静默装配分支');
+
+  // ===== A1080 强更判定纯函数：force 仅版本严格相等且 force_update===true =====
+  assert.equal(policy.readForceUpdatePolicy({ version: '1.0.0', force_update: true }, '1.0.0'), true, '版本严格相等且 force_update===true 才判强更');
+  assert.equal(policy.readForceUpdatePolicy({ version: '1.2.0', force_update: true }, '1.0.0'), false, '版本不一致不判强更');
+  assert.equal(policy.readForceUpdatePolicy({ version: '1.0.0' }, '1.0.0'), false, '缺 force_update 不判强更');
+  assert.equal(policy.readForceUpdatePolicy(null, '1.0.0'), false, '空 payload 不判强更');
+  const updaterPolicySource = readFileSync(join(bridgeDir, 'updater-policy.cjs'), 'utf8');
+  assert.ok(!/Velopack|createDesktopUpdaterRuntime|AppStore|dmg/i.test(updaterPolicySource), '未复制 Velopack/MAS/dmg 运行时装配');
+
+  // ===== 预期2/4/5（整机层）：真 Updater（esbuild CJS 打包 + electron 合成桩 + 合成 feed）跑六种 manifest 与四类错误 =====
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'juscite-p13-w36-'));
+  const stagingDir = join(tmpRoot, 'updates');
+  const outfile = join(repoRoot, 'shell-source', 'out', 'main', 'updater-p13-w36.probe.cjs');
+  mkdirSync(dirname(outfile), { recursive: true });
+  const logLines = [];
+  try {
+    const electronStub = [
+      'export const hooks = { version: "1.0.0", fetch: null };',
+      'export const app = { getVersion: () => hooks.version };',
+      'export const net = { fetch: (url, options) => hooks.fetch(url, options) };',
+      'export const shell = { openPath: async () => "" };'
+    ].join('\n');
+    const updaterSrc = join(repoRoot, 'shell-source', 'src', 'main', 'updater.ts').replaceAll('\\', '/');
+    const { build } = shellRequire('esbuild');
+    await build({
+      stdin: {
+        contents: `import { Updater, classifyUpdateFailure, getLastStatus, compareVersions } from '${updaterSrc}';import { hooks } from 'electron';export { Updater, classifyUpdateFailure, getLastStatus, compareVersions, hooks };`,
+        resolveDir: join(repoRoot, 'shell-source'),
+        loader: 'ts'
+      },
+      bundle: true,
+      format: 'cjs',
+      platform: 'node',
+      logLevel: 'silent',
+      plugins: [{
+        name: 'p13-w36-electron-stub',
+        setup(b) {
+          b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron-stub', namespace: 'stub' }));
+          b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: electronStub, loader: 'js' }));
+        }
+      }],
+      outfile
+    });
+    const mod = createRequire(pathToFileURL(outfile).href)(outfile);
+    assert.ok(typeof mod.Updater === 'function' && typeof mod.classifyUpdateFailure === 'function', '被测 updater.ts 打包后可加载（Updater/classifyUpdateFailure 导出面）');
+
+    const FEED = 'https://feed.example.test';
+    const makeUpdater = () => new mod.Updater({
+      baseUrl: () => FEED + '/',
+      stagingDir,
+      channel: () => 'stable',
+      broadcast: () => {},
+      log: (m) => logLines.push(m)
+    });
+    const feedJson = (url, manifest) => ({ ok: true, status: 200, url, json: async () => manifest });
+
+    // 六种 manifest 依次 check：正常更高 / 相等 / 旧版 / 非法 beta.10 / 非法 beta.2 / 伪造未验签
+    mod.hooks.version = '1.0.0';
+    let u = makeUpdater();
+    mod.hooks.fetch = async (url) => feedJson(url, { version: '1.2.0', url: FEED + '/Juscite-1.2.0-setup.exe' });
+    let info = await u.check();
+    assert.equal(info.ok && info.hasUpdate, true, '仅严格更高版本（1.2.0>1.0.0）提示更新');
+    assert.equal(info.latestVersion, '1.2.0', '提示内容携带新版本号');
+    let last = mod.getLastStatus();
+    assert.equal(last.result, 'available', 'lastStatus.result=available');
+    assert.ok(/\d{4}-\d{2}-\d{2}T/.test(last.checkedAt), 'lastStatus 记录检查时间（ISO checkedAt）');
+
+    mod.hooks.calls = [];
+    mod.hooks.fetch = async (url, options) => {
+      mod.hooks.calls.push({ url, options });
+      return feedJson(url, { version: '1.2.0', url: FEED + '/Juscite-1.2.0-setup.exe' });
+    };
+    await u.check();
+    const recorded = mod.hooks.calls[0];
+    assert.ok(recorded.url.includes('__tg_update_check='), '整机 fetchManifest 的 URL 带时间戳防缓存参数');
+    assert.equal(recorded.options.headers['Cache-Control'], 'no-cache, no-store, max-age=0', '整机 fetchManifest 请求头带 no-cache/no-store/max-age=0');
+
+    mod.hooks.fetch = async (url) => feedJson(url, { version: '1.0.0', url: FEED + '/Juscite-1.0.0-setup.exe' });
+    info = await u.check();
+    assert.equal(info.hasUpdate, false, '相等版本不提示更新');
+    assert.equal(mod.getLastStatus().result, 'not_available', '相等版本 lastStatus=not_available');
+
+    mod.hooks.fetch = async (url) => feedJson(url, { version: '0.9.0', url: FEED + '/Juscite-0.9.0-setup.exe' });
+    info = await u.check();
+    assert.equal(info.hasUpdate, false, '旧版本不提示更新');
+    assert.equal(mod.getLastStatus().result, 'not_available', '旧版本 lastStatus=not_available');
+
+    mod.hooks.fetch = async (url) => feedJson(url, { version: 'beta.10', url: FEED + '/x.exe' });
+    info = await u.check();
+    assert.equal(info.hasUpdate, false, '非法 SemVer（beta.10）不提示更新');
+    mod.hooks.fetch = async (url) => feedJson(url, { version: 'beta.2', url: FEED + '/x.exe' });
+    info = await u.check();
+    assert.equal(info.hasUpdate, false, '非法 SemVer（beta.2）不提示更新');
+
+    // 伪造未验签（跨 origin 响应 → signatureVerified=false）：securityUpdateRequired 被忽略，壳照常
+    const forgedFeed = shapeComplete({ version: '1.0.0', url: 'https://mirror.example.test/x.exe', force_update: true, securityUpdateRequired: true });
+    mod.hooks.fetch = async () => feedJson('https://mirror.example.test/latest.json', forgedFeed);
+    info = await u.check();
+    assert.equal(info.ok && info.hasUpdate === false, true, '未验签伪造 manifest 检查流照常返回（本地功能不受影响）');
+    last = mod.getLastStatus();
+    assert.equal(last.securityUpdateRequired, false, '未验签 manifest 的 securityUpdateRequired/force_update 被忽略（不置强更）');
+    assert.equal(last.policyReason, 'unsupported', '诊断记 unsupported 原因');
+    assert.equal(last.result, 'not_available', '伪造字段不改变检查结论');
+
+    // 受信路径（同 origin）+ 版本严格相等 + force_update → securityUpdateRequired 才为 true
+    mod.hooks.fetch = async (url) => feedJson(url, shapeComplete({ version: '1.0.0', url: FEED + '/x.exe', force_update: true }));
+    await u.check();
+    assert.equal(mod.getLastStatus().securityUpdateRequired, true, '受信路径 force 仅在 manifest 版本与当前严格相等时置 securityUpdateRequired');
+    mod.hooks.fetch = async (url) => feedJson(url, shapeComplete({ version: '1.2.0', url: FEED + '/x.exe', force_update: true }));
+    info = await u.check();
+    assert.equal(mod.getLastStatus().securityUpdateRequired, false, '受信但版本更高时 force_update 不置强更（force 仅版本一致）');
+    assert.equal(info.hasUpdate, true, '受信更高版本走普通更新线（双线分流）');
+
+    // ===== 预期4：四类合成错误归因 + 未知显式 unknown =====
+    assert.equal(mod.classifyUpdateFailure({ code: 'ENOSPC' }), 'disk_full', 'ENOSPC→disk_full');
+    assert.equal(mod.classifyUpdateFailure({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' }), 'tls', 'ERR_TLS*→tls');
+    assert.equal(mod.classifyUpdateFailure({ code: 'CERT_HAS_EXPIRED' }), 'tls', 'CERT_*→tls');
+    assert.equal(mod.classifyUpdateFailure({ code: 'ENOTFOUND' }), 'not_found', 'ENOTFOUND→not_found');
+    assert.equal(mod.classifyUpdateFailure({ message: 'feed answered HTTP 404' }), 'not_found', '404→not_found');
+    assert.equal(mod.classifyUpdateFailure({ code: 'ETIMEDOUT' }), 'timeout', 'ETIMEDOUT→timeout');
+    assert.equal(mod.classifyUpdateFailure(Object.assign(new Error('synthetic abort'), { name: 'AbortError' })), 'timeout', 'AbortError→timeout');
+    assert.equal(mod.classifyUpdateFailure({ code: 'ECONNREFUSED' }), 'proxy', 'ECONNREFUSED→proxy');
+    assert.equal(mod.classifyUpdateFailure({ code: 'EAI_AGAIN' }), 'proxy', 'EAI_AGAIN→proxy');
+    assert.equal(mod.classifyUpdateFailure(new Error('synthetic unknown failure')), 'unknown', '未知错误显式 unknown');
+
+    // 整机 404：check 失败带 candidateCause，lastStatus 记归因
+    mod.hooks.fetch = async () => ({ ok: false, status: 404, url: FEED + '/latest.json' });
+    info = await u.check();
+    assert.equal(info.ok, false, '404 feed 检查失败返回失败 info');
+    assert.equal(info.candidateCause, 'not_found', '失败 info 携带 candidateCause=not_found（只有 cause 代码）');
+    last = mod.getLastStatus();
+    assert.equal(last.result === 'error' && last.candidateCause === 'not_found', true, 'lastStatus 记 error+not_found');
+    assert.ok(logLines.some((l) => l.includes('candidateCause=not_found')), '日志落 candidateCause 代码');
+
+    // 必补：无 feed 显示未配置，手动安装包路径保留（渲染段断言按钮）
+    const noFeed = new mod.Updater({ baseUrl: () => '', stagingDir, channel: () => 'stable', broadcast: () => {}, log: (m) => logLines.push(m) });
+    info = await noFeed.check();
+    assert.equal(info.code === 'not_configured' && info.ok === false, true, '无 feed 显示未配置（not_configured）');
+    assert.equal(mod.getLastStatus().result, 'not_configured', '无 feed lastStatus=not_configured');
+
+    // 必补：诊断面无 raw message/secret/完整 URL，只有 cause 代码（原文先过现脱敏 sink）
+    mod.hooks.fetch = async () => { throw new Error('fetch failed for https://feed.example.test/latest.json?token=TOPSECRET123'); };
+    info = await u.check();
+    assert.ok(logLines.some((l) => l.includes('candidateCause=') && !l.includes('TOPSECRET123')), '日志先经脱敏 sink：token 不落日志');
+    const lastJson = JSON.stringify(mod.getLastStatus());
+    assert.ok(!lastJson.includes('TOPSECRET123') && !lastJson.includes('https://'), 'lastStatus 只带 cause 代码，无 raw message/secret/完整 URL');
+
+    // 必补：取消——下载取消后当前版本仍可用（状态回 available、半件清除）
+    // 合成 body 按真实 fetch 语义耦合 abort 信号（abort → controller.error），大块确保 write()===false 进入背压停泊区，取消路径确定性收敛。
+    mod.hooks.fetch = async (url, options) => {
+      if (new URL(url).pathname === '/latest.json') return feedJson(url, { version: '1.2.0', url: FEED + '/Juscite-1.2.0-setup.exe' });
+      const signal = options && options.signal;
+      return {
+        ok: true,
+        status: 200,
+        url,
+        headers: { get: (k) => (String(k).toLowerCase() === 'content-length' ? String(4 * 1024 * 1024) : null) },
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(new Uint8Array(4 * 1024 * 1024).fill(65));
+            const onAbort = () => { try { c.error(new Error('synthetic body aborted')); } catch { /* 已 error */ } };
+            if (signal) {
+              if (signal.aborted) onAbort();
+              else signal.addEventListener('abort', onAbort, { once: true });
+            }
+          }
+        })
+      };
+    };
+    u = makeUpdater();
+    await u.check();
+    const downloadPromise = u.download();
+    await tick(60);
+    u.cancel();
+    const downloadResult = await downloadPromise;
+    assert.equal(downloadResult.ok, false, '取消后下载结果 ok:false');
+    assert.equal(downloadResult.message, 'download canceled', '取消语义保留（download canceled）');
+    assert.equal(u.getState().status, 'available', '取消后状态回 available（当前版本仍可用）');
+    assert.equal(u.getState().info.hasUpdate, true, '取消后保留发现更新的 info');
+    assert.ok(!existsSync(join(stagingDir, 'Juscite-1.2.0-setup.exe')), '取消后半件安装包已清除');
+
+    // lastStatus 只反映检查结果，不冒充下载/触发状态（triggered 不显示为已更新）
+    last = mod.getLastStatus();
+    assert.ok(['available', 'not_available', 'error', 'not_configured'].includes(last.result), 'lastStatus.result 只取检查结果枚举');
+
+    // ===== 预期6：设置页回显（组件真渲染：上次检查时间/结果/归因 + 手动下载按钮可用） =====
+    const save = { window: globalThis.window, document: globalThis.document, Event: globalThis.Event, CustomEvent: globalThis.CustomEvent, localStorage: globalThis.localStorage };
+    const restoreGlobals = () => {
+      for (const [k, v] of Object.entries(save)) {
+        if (v === undefined) { try { delete globalThis[k]; } catch { globalThis[k] = undefined; } } else { globalThis[k] = v; }
+      }
+    };
+    const vcErrors = [];
+    const openCalls = [];
+    let domState = {};
+    const vc = new VirtualConsole();
+    vc.on('jsdomError', (e) => { if (!/navigation/.test(e.message)) vcErrors.push(e.message); });
+    const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1/', virtualConsole: vc });
+    const w = dom.window;
+    globalThis.window = w;
+    globalThis.document = w.document;
+    try { globalThis.Event = w.Event; globalThis.CustomEvent = w.CustomEvent; globalThis.localStorage = w.localStorage; } catch { /* 同 P13-W112 */ }
+    try {
+      w.dsGui = {
+        getGuiUpdateState: async () => ({ status: 'idle', lastStatus: domState.lastStatus ?? null }),
+        openExternal: async (url) => { openCalls.push(url); }
+      };
+      const compSrc = join(repoRoot, 'shell-source', 'src', 'renderer', 'src', 'components', 'settings-gui-update.tsx').replaceAll('\\', '/');
+      const { build: build2 } = shellRequire('esbuild');
+      const compOut = join(tmpRoot, 'gui-update-control.mjs');
+      await build2({
+        stdin: {
+          contents: `import { GuiUpdateControl } from '${compSrc}';import { createRoot } from 'react-dom/client';import { createElement } from 'react';export { GuiUpdateControl, createRoot, createElement };`,
+          resolveDir: join(repoRoot, 'shell-source'),
+          loader: 'tsx'
+        },
+        jsx: 'automatic',
+        define: { 'process.env.NODE_ENV': '"production"' },
+        bundle: true,
+        format: 'esm',
+        platform: 'browser',
+        logLevel: 'silent',
+        outfile: compOut
+      });
+      const comp = await import(pathToFileURL(compOut).href);
+      const props = {
+        info: null,
+        checking: false,
+        downloading: false,
+        installing: false,
+        downloaded: false,
+        progress: null,
+        error: null,
+        onCheck: async () => {},
+        onDownload: async () => {},
+        onInstall: async () => {},
+        t: (k) => ({ guiUpdateGithubDownload: 'GitHub 下载' })[k] ?? k
+      };
+      const rootC = comp.createRoot(w.document.getElementById('root'));
+      // 失败回显 + 手动下载按钮（沿用现 openExternal 路径）
+      domState = { lastStatus: { checkedAt: '2026-12-10T09:30:00.000Z', result: 'error', candidateCause: 'disk_full' } };
+      rootC.render(comp.createElement(comp.GuiUpdateControl, { ...props, info: { ok: false, currentVersion: '1.0.0', message: 'synthetic', code: 'unknown', releaseUrl: 'https://releases.example.test/Juscite-latest.exe' } }));
+      await tick(150);
+      const bodyText = w.document.body.textContent;
+      assert.ok(bodyText.includes('上次检查'), '回显上次检查时间');
+      assert.ok(bodyText.includes('上次检查失败'), '回显上次检查结果（失败）');
+      assert.ok(bodyText.includes('候选原因：磁盘空间不足'), 'candidateCause 映射文案：disk_full→磁盘空间不足');
+      const manualBtn = [...w.document.querySelectorAll('button')].find((n) => n.textContent === '手动下载完整安装包');
+      assert.ok(manualBtn, '失败时显示「手动下载完整安装包」按钮（沿用现手动下载路径）');
+      manualBtn.click();
+      await tick(30);
+      assert.deepEqual(openCalls, ['https://releases.example.test/Juscite-latest.exe'], '手动下载按钮可用（经现 openExternal 路径打开）');
+      rootC.unmount();
+      await tick(60);
+
+      // not_available 回显：triggered 状态不显示为已更新
+      openCalls.length = 0;
+      domState = { lastStatus: { checkedAt: '2026-12-10T09:30:00.000Z', result: 'not_available' } };
+      const rootD = comp.createRoot(w.document.getElementById('root'));
+      rootD.render(comp.createElement(comp.GuiUpdateControl, { ...props, info: { ok: true, currentVersion: '1.0.0', latestVersion: '1.0.0', hasUpdate: false, releaseUrl: FEED + '/x.exe', channel: 'stable' } }));
+      await tick(150);
+      const text2 = w.document.body.textContent;
+      assert.ok(text2.includes('已是最新版本'), 'not_available 回显「已是最新版本」');
+      assert.ok(!text2.includes('已更新'), 'triggered/触发态不冒充「已更新」');
+      rootD.unmount();
+      await tick(60);
+      assert.deepEqual(vcErrors, [], '客户端渲染无未捕获错误');
+    } finally {
+      w.close();
+      restoreGlobals();
+    }
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true });
+    rmSync(outfile, { force: true });
+  }
+});

@@ -2561,3 +2561,16 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   index.js 经 `__ModuleLoader__` 装载进 jsdom 渲染过期横条/503 提示/请求停止/草稿保留；
   AccessBoundary 去重窗以渲染测试断言（并发 status 跳变 3 次 → reload 1 次，窗过期可再 reload）。
 - 本包未复制外部原件（无新 LICENSE/NOTICE 义务）；workspace 包 MIT 口径不变。
+## P13-W36 更新器策略三件（desktop-manifest 启动校验、Windows 强更判定与请求防缓存、更新失败归因，2026-12-10；来源=juscite-desktop-helpers阅卷-261205-v1.1.13 复制原件 + 自家代码 modify_existing）
+
+- **来源登记（主审集中令 2026-12-10：登记集中本档，成品代码零文件头来源声明）**：
+  - 来源仓库：`juscite-desktop-helpers阅卷-261205-v1.1.13`（无许可文件＝未授予复制权，NONE；条款照记不得标 MIT 或其他宽许可；源仓根与 source/electron/bridge/ 均无 LICENSE/NOTICE/AUTHOR 文件可随目录保留，故目标目录无 LICENSE.txt 可复制）。
+  - `source/electron/bridge/manifest.cjs`（validateDesktopManifest 77-113、resolveManifest 113-123 及纯 helper compareSemver/isSemver/validateManifestShape）→
+    `shell-source/src/main/upstream/desktop-helpers/bridge/manifest-policy.cjs`。改了什么（施工单具名适配）：①导出签名改 validateDesktopManifest(manifest, environment, { signatureVerified })——false/缺省直接返回 { accepted:false, block:false, reason:'unsupported', disabledCapabilities:[] }，删除源『非 test 静默忽略』装配与 test 占位签名分支（environment 保留签名位不参与判定）；②删原 fetchDesktopManifest 网络取件函数（manifest 取件由宿主 updater.ts 受信流程承担），nowSecs 内联；③resolveManifest 首参由 frontendUrl 改为已取回的 manifest，软失败语义原样；④原 compareSemver(BRIDGE_VERSION,…) 常量改 options.currentBridgeVersion 注入（updater.ts 传 app.getVersion()），未注入跳过 minBridgeVersion 比对。shape 字段集/全部报错文案/秒级时间窗/securityUpdateRequired→block/minBridgeVersion 高于当前→block/disabledCapabilities 透传逐行保原样。
+  - `source/electron/bridge/updater-http.cjs`（整文件）＋ `source/electron/bridge/updater-runtime.cjs`（73-77 行 readForceUpdatePolicy）→
+    `shell-source/src/main/upstream/desktop-helpers/bridge/updater-policy.cjs`。改了什么：两文件纯函数合成一件逐行复制不改算法（UPDATE_MANIFEST_REQUEST_HEADERS 含 Cache-Control: no-cache, no-store, max-age=0、appendUpdateManifestCacheBuster 含文件级 manifestRequestSequence、createUpdateManifestRequestOptions、readForceUpdatePolicy）；不复制两文件的 Velopack/MAS/dmg 运行时装配（createDesktopUpdaterRuntime/resolveWindowsUpdatePolicyUrl 等）。
+- **自家代码 modify_existing（无外部来源）**：
+  - `shell-source/src/main/updater.ts`（check/fetchManifest/failureInfo 及模块级新增）：fetchManifest/check 请求换 updater-policy.cjs 的 no-store 选项＋防缓存 URL；signatureVerified=latest.json 域名匹配（跨 origin 重定向即 false）；validateDesktopManifest 结论只进 lastStatus/诊断不改检查流（unsupported＝无有效策略，本地功能照常）；readForceUpdatePolicy 判定仅在版本严格相等且受信路径置 securityUpdateRequired；classifyUpdateFailure 规则表（ENOSPC→disk_full、ERR_TLS*/CERT_*→tls、404/ENOTFOUND→not_found、ETIMEDOUT/AbortError→timeout、ECONNREFUSED/EAI_AGAIN→proxy、其余 unknown）经 redactSecretText 脱敏落日志，lastStatus 只带 cause 代码；模块级 lastStatus＋getLastStatus/getState 透传供设置页回显。
+  - `shell-source/src/renderer/src/components/settings-gui-update.tsx`（GuiUpdateControl）：加载时经现 gui:update-state 通道读 lastStatus 回显（上次检查时间/结果/候选原因文案映射六条/失败时手动下载完整安装包标签沿用现 openExternal 路径）；不写确定性因果、不加遥测。
+  - `shell-source/package.json`＋`shell-source/package-lock.json`：dependencies 显式声明 semver 7.8.6（现 runtime 同版本，npm install --prefix shell-source 生成 lock 条目）；不引 electron-updater/Velopack。
+  - `probes/absorb-P13.suite.mjs` 末尾 P13-W36 段：本包断言（合成 feed 六种 manifest、四类错误注入、no-store/防缓存抓取核对、未验签伪造忽略、lastStatus 回显与渲染分支）。

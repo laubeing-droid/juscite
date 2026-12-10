@@ -1,32 +1,4 @@
 "use strict";
-/**
- * desktop-manifest 启动校验与强更策略（P13-W36 / A1066）。
- *
- * 来源登记（许可义务，见 plugins/dsh-engine/PROVENANCE.md）：
- * - 来源仓库：juscite-desktop-helpers阅卷-261205-v1.1.13（无许可文件，未授予复制权；照搬须自有授权，
- *   不得标 MIT 或其他宽许可）
- * - 原文件：source/electron/bridge/manifest.cjs（validateDesktopManifest 77-113、
- *   resolveManifest 113-123，及其纯 helper compareSemver/isSemver/validateManifestShape）
- * - 改了什么（施工单具名适配）：
- *   1) 导出签名改为 validateDesktopManifest(manifest, environment, { signatureVerified })：
- *      signatureVerified 由调用方显式传入，false/缺省时直接返回
- *      { accepted:false, block:false, reason:'unsupported', disabledCapabilities:[] }——
- *      绝不复制源『不传 signatureVerified 则生产静默忽略』的装配（原 90-95 行
- *      options.signatureVerified === true || (environment === "test" && 占位签名) 的
- *      test 联调分支一并删除，environment 仅保留签名位不再参与判定）。
- *   2) 删原 fetchDesktopManifest 网络函数（依赖 constants.cjs 的 MANIFEST_PATH/
- *      DEV_MANIFEST_SIGNATURE_PLACEHOLDER 与 state.cjs 的 nowSecs，均不属于
- *      "validateDesktopManifest、resolveManifest 与其纯 helper"）；nowSecs 内联为
- *      Math.floor(Date.now()/1000)；manifest 取件由本宿主 updater.ts 的受信更新流程承担。
- *   3) resolveManifest 首参由 frontendUrl 改为已取回的 manifest（取件在调用方），
- *      校验组合与异常软失败返回空策略的语义保持原样。
- *   4) 原 101 行 compareSemver(BRIDGE_VERSION, ...) 的常量 BRIDGE_VERSION（constants.cjs，
- *      值未随本包交底）改为 options.currentBridgeVersion 注入（updater.ts 传
- *      app.getVersion()）；未注入时跳过 minBridgeVersion 比对（无版本信息不凭空阻断）。
- * - 保原样：shape 校验字段集与全部报错文案、issuedAt/expiresAt 秒级时间窗
- *   （expiresAt<=now 过期、issuedAt>now+300 签发异常）、securityUpdateRequired→block、
- *   minBridgeVersion 高于当前→block、disabledCapabilities 透传、resolveManifest 软失败。
- */
 
 // 简单 semver 比较：a<b 返回负、相等 0、a>b 正。仅处理 x.y.z 数字段。
 function compareSemver(a, b) {
