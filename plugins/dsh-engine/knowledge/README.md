@@ -63,6 +63,13 @@
 
 具体限额、字段和具名错误以 [client-api.mjs](client-api.mjs) 为准；正常界面不直连知识服务端口。
 
+### 读面边界
+
+对外只有页面/材料两级读取：检索 `/search`、知识页 `/pages/read`、页面清单 `/pages/list`、原始材料 `/raw/read`（另有 `/upload` 写入与 `/status` 状态）。搜索命中只用于定位，不等于原文核验；引用前必须经 `/pages/read`、`/raw/read` 回读原件逐字核对。
+
+- 本包没有 IR 节点、父链或原文偏移接口，不提供 structure get/list/search/trace 读取面；知识页的 path、links 与检索分块的重叠字符串都不能当作节点树、父链或原文坐标使用。
+- `/pages/list` 只列知识页；原始材料只能经 `/raw/read` 按来源文件名回读，检索结果中的来源页引用仍须回到原始材料核对。
+
 ## 失败与限制
 
 - `knowledge_unreachable` 表示本地服务不可用，应先检查插件状态及启动日志；不能据此返回“无检索结果”。

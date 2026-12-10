@@ -3427,6 +3427,77 @@ var intakeCents = (value) => {
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0")) + "";
 };
+var materialJobsUrl = "/v1/dsh/plugin-api/api/juscite-workspace/materials";
+var materialJobStatusLabel = { queued: "\u6392\u961F\u4E2D", running: "\u6444\u53D6\u4E2D", completed: "\u5DF2\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u5DF2\u4E2D\u65AD\xB7\u53EF\u91CD\u8BD5" };
+var materialJobStageState = { pending: "\u5F85\u6267\u884C", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210" };
+async function materialJobsRequest(path, body) {
+  const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(materialJobsUrl + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+  const value = JSON.parse(r.body);
+  if (!r.ok || value.ok === false) throw new Error(value.message || "\u6750\u6599\u6444\u53D6\u4EFB\u52A1\u72B6\u6001\u672A\u53D6\u5F97");
+  return value;
+}
+function MaterialJobsPanel() {
+  const [jobs, setJobs] = useState6(null), [busy, setBusy] = useState6(false), [error, setError] = useState6("");
+  const reload = async () => {
+    const value = await materialJobsRequest("/jobs");
+    setJobs(value.jobs.slice(0, 5));
+    return value;
+  };
+  useEffect7(() => {
+    let live = true, timer = null;
+    const tick = async () => {
+      try {
+        await reload();
+        setError("");
+      } catch (err) {
+        if (live) setError(err.message);
+      }
+      if (live) timer = setTimeout(tick, 1500);
+    };
+    tick();
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+  const act = async (path, body) => {
+    setBusy(true);
+    try {
+      await materialJobsRequest(path, body);
+      await reload();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stageText = (job) => ["scan", "parse", "recognize", "publish"].filter((name) => job.stages?.[name]).map((name) => name + " " + (materialJobStageState[job.stages[name]] || job.stages[name])).join(" \xB7 ");
+  const troubleItems = (job) => (job.items || []).filter((item) => ["failed", "partial", "rejected"].includes(item.status));
+  return h3(
+    "section",
+    { "data-material-jobs": "", className: "juscite-home-card", "aria-label": "\u6750\u6599\u6444\u53D6\u4EFB\u52A1" },
+    h3("h2", null, "\u6750\u6599\u6444\u53D6\u4EFB\u52A1"),
+    h3("p", { className: "juscite-home-muted" }, "\u6444\u53D6\u5931\u8D25\u539F\u6837\u663E\u793A\u9636\u6BB5\u4E0E\u9519\u8BEF\u7801\uFF1B\u5DF2\u6210\u529F\u6750\u6599\u4FDD\u7559\uFF0C\u91CD\u8BD5\u53EA\u8DD1\u5931\u8D25\u6BB5\u3002\u6574\u7406\u4E0E\u547D\u4E2D\u4E0D\u8868\u793A\u539F\u6587\u5DF2\u6838\u9A8C\u3002"),
+    error && h3("p", { role: "alert", className: "juscite-home-error" }, error),
+    !jobs ? h3("p", { className: "juscite-home-muted" }, "\u6B63\u5728\u8BFB\u53D6\u6444\u53D6\u4EFB\u52A1\u2026") : jobs.length === 0 ? h3("p", { className: "juscite-home-muted" }, "\u5F53\u524D\u6CA1\u6709\u6750\u6599\u6444\u53D6\u4EFB\u52A1\u3002") : h3("ul", { style: { listStyle: "none", padding: 0, margin: "8px 0" } }, jobs.map((job) => h3(
+      "li",
+      { key: job.id, "data-material-job": job.id, style: { padding: "8px 0", borderTop: "1px solid var(--ds-border)" } },
+      h3(
+        "div",
+        null,
+        h3("strong", null, "\u4F5C\u4E1A " + job.id),
+        " \xB7 " + (materialJobStatusLabel[job.status] || job.status),
+        job.counts?.materials ? h3("span", { style: { marginLeft: 8, color: "var(--ds-text-muted)" }, "data-material-counts": "" }, "\u5B8C\u6210 " + (job.counts.done || 0) + "/" + job.counts.materials) : null,
+        job.attempt > 1 ? h3("span", { style: { marginLeft: 8, color: "var(--ds-text-muted)" } }, "\u7B2C " + job.attempt + " \u8F6E") : null
+      ),
+      h3("small", { style: { display: "block", color: "var(--ds-text-muted)" } }, stageText(job)),
+      job.error && h3("p", { role: "alert", style: { margin: "4px 0", color: "var(--ds-danger)" }, "data-material-job-error": "" }, "[" + (job.error.code || "error") + "] " + job.error.message),
+      troubleItems(job).map((item) => h3("p", { key: item.materialId, style: { margin: "4px 0", color: "var(--ds-danger)" } }, item.name + "\uFF1A[" + (item.error?.code || item.status) + "] " + (item.error?.message || "\u672A\u5B8C\u6210") + (item.missing?.length ? "\uFF08\u7F3A\u9875 " + item.missing.join("\u3001") + "\uFF09" : ""))),
+      ["interrupted", "partial", "failed", "cancelled"].includes(job.status) && h3("button", { type: "button", className: "juscite-home-button", style: { marginTop: 6 }, "data-material-retry": "", disabled: busy, onClick: () => act("/retry", { id: job.id }) }, "\u91CD\u8BD5\u5931\u8D25\u6BB5"),
+      ["running", "queued"].includes(job.status) && h3("button", { type: "button", className: "juscite-home-button", style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act("/cancel", { id: job.id }) }, "\u53D6\u6D88\u6444\u53D6")
+    )))
+  );
+}
 function IntakePage({ navigationTarget, onNavigateApplication } = {}) {
   const [mode, setMode] = useState6("smart"), [text, setText] = useState6(""), [images, setImages] = useState6([]), [capability, setCapability] = useState6(null), [auxiliary, setAuxiliary] = useState6(true), [imageConsent, setImageConsent] = useState6(false);
   const [job, setJob] = useState6(null), [draft, setDraft] = useState6(null), [row, setRow] = useState6(null), [recognition, setRecognition] = useState6(null), [entryTitle, setEntryTitle] = useState6(""), [due, setDue] = useState6(""), [amount, setAmount] = useState6("");
@@ -3711,6 +3782,7 @@ function IntakePage({ navigationTarget, onNavigateApplication } = {}) {
           setNotice(value.job.cancelUnconfirmed ? "\u5DF2\u505C\u6B62\u63A5\u7EB3\u7ED3\u679C\uFF1B\u8FDC\u7AEF\u505C\u6B62\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u56DE\u5408\u3002" : "\u8BC6\u522B\u5DF2\u53D6\u6D88\uFF0C\u672A\u767B\u8BB0\u6216\u5EFA\u6848\u3002");
           localStorage.removeItem("juscite:intake-recognition-job");
         }), { disabled: busy }))),
+        h3(MaterialJobsPanel),
         draft && h3(
           "section",
           { className: "juscite-home-card", "aria-label": "\u4EBA\u5BA1\u8349\u7A3F" },

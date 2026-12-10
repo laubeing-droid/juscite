@@ -3442,3 +3442,213 @@ section('P01-W53', '入站邮件：短码会话路由与 S/MIME 签名邮件解�
     await rig.close();
   }
 });
+
+section('P01-W58', '知识材料摄取失败调和与 Source IR 读面边界', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdirSync, readFileSync, writeFileSync, existsSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const mod = (p) => pathToFileURL(join(repo, p)).href;
+  const logs = [];
+  const rig = await absorbRig({ plugins: ['knowledge', 'workspace'] });
+  try {
+    const { createMaterialService } = await import(mod('plugins/dsh-engine/knowledge/materials.mjs'));
+    const materialJobsModule = await import(mod('plugins/dsh-engine/workspace/material-jobs.js'));
+    const dataDir = join(rig.root, 'mat-w58');
+
+    /* ── 预期1＋必补「失败：worker 崩溃保因不覆盖」＋「并发：迟到 attempt 不覆写」──
+       合成三步作业：scan 完成后 recognize 注入 worker 崩溃（两成功一份 partial 语义）。 */
+    const svc = createMaterialService({ dataDir });
+    const begun = svc.beginMaterialJob({ caseId: 'case-w58', steps: [{ name: 'scan', total: 3 }, { name: 'recognize', total: 3 }, 'publish'] });
+    const jobId = begun.jobId;
+    assert.equal(begun.attempt, 1, '首轮 attempt=1');
+    assert.equal(svc.markStepCompleted(jobId, 'scan', 1).status, 'completed', 'scan 阶段按 attempt CAS 完成');
+    svc.stepProgress(jobId, 'recognize', { progress: 2, total: 3 }); // 两份产物已得（2/3 心跳）
+    const crash = svc.markJobPartial(jobId, { stage: 'recognize', code: 'material_worker_crashed', message: 'OCR worker 崩溃（synthetic crash 注入）' });
+    assert.equal(crash.status, 'partial', 'worker 崩溃落 partial');
+    const partial = svc.materialJobStatus(jobId);
+    assert.equal(partial.status, 'partial', '预期1：job partial（两成功一份失败）');
+    assert.equal(partial.stage, 'recognize', '预期1：stage 原样保留（recognize）');
+    assert.equal(partial.code, 'material_worker_crashed', '预期1：code 原样保留');
+    assert.equal(partial.message, 'OCR worker 崩溃（synthetic crash 注入）', '预期1：失败原因原文保留');
+    assert.equal(partial.steps.find((s) => s.name === 'scan').status, 'completed', '成功阶段保留（scan completed 不被失败覆盖）');
+    assert.equal(partial.steps.find((s) => s.name === 'recognize').status, 'failed', '崩溃阶段保因 failed');
+    assert.equal(partial.steps.find((s) => s.name === 'recognize').progress, 2, 'recognize 进度 2/3 如实（两份产物）');
+    const afterCrash = svc.markJobFailed(jobId, { stage: 'other', code: 'material_late_reason', message: '迟到原因不得覆盖' });
+    assert.equal(afterCrash.status, 'noop', '终态/partial 后保因不覆盖（noop）');
+    assert.equal(svc.materialJobStatus(jobId).code, 'material_worker_crashed', '原失败原因不被迟到 markJobFailed 覆盖');
+
+    /* 预期1/2（重试只跑失败阶段 + 迟到旧 attempt 不覆写新状态） */
+    const retried = svc.retryFailedSteps(jobId);
+    assert.equal(retried.status, 'queued', '重试后作业回 queued 待执行段领取');
+    assert.equal(retried.attempt, 2, '重试后 attempt=2');
+    assert.equal(svc.resumeMaterialJob(jobId).status, 'running', '执行段领取：queued→running（CAS attempt 前置）');
+    const afterRetry = svc.materialJobStatus(jobId);
+    assert.equal(afterRetry.steps.find((s) => s.name === 'scan').status, 'completed', '重试只跑失败阶段：scan completed 保留不重跑');
+    assert.equal(afterRetry.steps.find((s) => s.name === 'recognize').status, 'pending', '失败段重置 pending');
+    assert.equal(afterRetry.steps.find((s) => s.name === 'recognize').attempt, 2, '失败段跟进新 attempt');
+    const late = svc.markStepCompleted(jobId, 'recognize', 1);
+    assert.equal(late.status, 'noop', '迟到旧 attempt(1) 的完成不覆写（CAS id+attempt+running）');
+    assert.equal(svc.materialJobStatus(jobId).steps.find((s) => s.name === 'recognize').status, 'pending', '旧 attempt 回写后仍 pending');
+    assert.equal(svc.markStepCompleted(jobId, 'recognize', 2).status, 'completed', '新 attempt(2) 的完成生效');
+    assert.throws(() => svc.completeMaterialJob(jobId), (e) => e.code === 'material_job_not_complete', '没产物/仍有未完阶段不标 completed（具名拒绝）');
+    assert.equal(svc.markStepCompleted(jobId, 'publish', 2).status, 'completed', '末段按新 attempt 完成');
+    assert.equal(svc.completeMaterialJob(jobId).status, 'completed', '全阶段完成才标 completed（正向路径）');
+    assert.equal(svc.materialJobStatus(jobId).status, 'completed', '作业 completed 收尾（不悬 running 干扰重启调和）');
+    svc.close();
+
+    /* ── 预期2＋必补「重启：interrupted 可调和」：旧实例句柄死亡 → 新实例调和；
+       活跃长任务持续心跳不被误判；分批 cap 沿用源 fetch cap+1 语义。── */
+    const svcA = createMaterialService({ dataDir });
+    const restart = svcA.beginMaterialJob({ caseId: 'case-w58-restart', steps: ['scan', 'publish'] });
+    svcA.stepProgress(restart.jobId, 'scan', { progress: 1 }); // 旧进程里 scan 已开跑（step running+心跳）
+    const svcB = createMaterialService({ dataDir }); // 重启后新实例：live 句柄集合为空
+    const live = svcB.beginMaterialJob({ caseId: 'case-w58-live', steps: ['scan', 'publish'] });
+    svcB.stepProgress(live.jobId, 'scan', { progress: 1 }); // 活跃长任务心跳（fresh）
+    const freshBeat = svcB.materialJobStatus(live.jobId).lastProgressAt;
+    const staleMs = 1000;
+    const nowAt = freshBeat + staleMs + 1;
+    // 重启调和：restart 是旧实例（svcA）建的 running 作业，句柄已死、心跳早于 cutoff
+    const warmed = svcB.reconcileStuckJobs({ now: nowAt, staleMs, batchCap: 50 });
+    assert.equal(warmed.reconciled, 1, '预期2：重启后旧 running 无活跃句柄被调和');
+    assert.equal(svcB.materialJobStatus(restart.jobId).status, 'interrupted', '预期2：卡死作业被收敛为 interrupted');
+    assert.equal(svcB.materialJobStatus(restart.jobId).code, 'material_job_interrupted', 'interrupted 具名 code');
+    assert.equal(svcB.materialJobStatus(restart.jobId).steps.find((s) => s.name === 'scan').status, 'interrupted', 'running step 同步 interrupted');
+    assert.equal(svcB.materialJobStatus(live.jobId).status, 'running', '预期2：活跃长任务有进度心跳不被误判（running 保留）');
+    // 分批 cap：再建 3 个旧 running（begin 后即卡死，时钟推过 stale 窗后全部候选）
+    const svcStuck = createMaterialService({ dataDir });
+    const stuckIds = [];
+    for (let i = 0; i < 3; i++) stuckIds.push(svcStuck.beginMaterialJob({ caseId: 'case-w58-stuck' + i, steps: ['scan'] }).jobId);
+    svcStuck.close();
+    const lateClock = nowAt + 10_000;
+    const first = svcB.reconcileStuckJobs({ now: lateClock, staleMs, batchCap: 2 });
+    assert.equal(first.reconciled, 2, '分批调和只收 batchCap=2 个');
+    assert.equal(first.capped, true, 'fetch cap+1 探测 capped=true（剩余下次）');
+    const resumed = svcB.retryFailedSteps(stuckIds[0]);
+    assert.equal(resumed.status, 'queued', '预期2：interrupted 可重试（回 queued）');
+    assert.equal(resumed.attempt, 2, 'interrupted 重试 attempt=2');
+    const second = svcB.reconcileStuckJobs({ now: lateClock + 1, staleMs, batchCap: 50 });
+    assert.equal(second.reconciled, 1, '剩余 1 个下次调和被收敛（分批不丢失）');
+    assert.equal(second.capped, false, '未超 cap 时 capped=false');
+    svcB.stepProgress(live.jobId, 'scan', { progress: 2 });
+    const again = svcB.reconcileStuckJobs({ now: lateClock + 2, staleMs, batchCap: 50 });
+    assert.equal(again.reconciled, 0, '持续心跳的活跃长任务不被后续调和误判（「运行久」≠「无进展」）');
+    assert.equal(svcB.materialJobStatus(live.jobId).status, 'running', '活跃长任务保持 running');
+    svcA.close();
+    svcB.close();
+
+    /* ── 预期3＋必补「取消：真实停 worker」：workspace 材料作业真链（挂死解析注入
+       AbortController 停止），取消后成功产物保留可打开；重试修复后产物可定位。── */
+    let gateAborted = false;
+    const hangGate = { pending: false };
+    const hangExtract = async (buffer, name, { signal } = {}) => {
+      if (!hangGate.pending || !String(name).includes('c-hang')) return { text: String(buffer), pages: [{ page: 1, text: String(buffer) }], extractorVersion: 'synthetic-w58' };
+      await new Promise((_, reject) => signal.addEventListener('abort', () => { gateAborted = true; reject(signal.reason); }, { once: true }));
+    };
+    const jobsRoot = join(rig.root, 'mj-w58');
+    const mjService = materialJobsModule.createMaterialJobsService({
+      dataDir: jobsRoot,
+      extractDetailed: (buffer, name, opts) => hangExtract(buffer, name, opts),
+      ocrRunner: () => async () => [],
+    });
+    const caseDir = join(rig.root, 'case-w58-files');
+    mkdirSync(caseDir, { recursive: true });
+    writeFileSync(join(caseDir, 'a-ok.txt'), Buffer.from('合成材料甲：正常完成件，内容可回读。', 'utf8'));
+    writeFileSync(join(caseDir, 'b-ok.txt'), Buffer.from('合成材料乙：正常完成件，内容可回读。', 'utf8'));
+    writeFileSync(join(caseDir, 'c-hang.txt'), Buffer.from('合成材料丙：占位挂死件。', 'utf8'));
+    hangGate.pending = true;
+    const submitted = await mjService.submit({ caseId: 'case-w58', paths: [join(caseDir, 'a-ok.txt'), join(caseDir, 'b-ok.txt'), join(caseDir, 'c-hang.txt')] });
+    const cancelJobId = submitted.job.id;
+    const waitFor = async (check, timeoutMs = 20000, what = '条件') => {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const value = await check();
+        if (value) return value;
+        if (Date.now() > deadline) throw new Error('等待超时：' + what);
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    };
+    await waitFor(() => mjService.status(cancelJobId).job.items.filter((item) => item.name !== 'c-hang.txt').every((item) => item.status === 'done'), 20000, '前两件完成（挂死件占住执行槽）');
+    const cancelled = await mjService.cancel(cancelJobId);
+    assert.equal(cancelled.job.status, 'cancelled', '预期3：取消后作业 cancelled');
+    assert.equal(gateAborted, true, '预期3：取消真实停 worker（AbortController 信号送达挂死解析器）');
+    const cancelledJob = mjService.status(cancelJobId).job;
+    assert.equal(cancelledJob.items.find((item) => item.name === 'a-ok.txt').status, 'done', '取消后成功材料保留 done');
+    assert.notEqual(cancelledJob.items.find((item) => item.name === 'c-hang.txt').status, 'done', '没产物不标完成（挂死件非 done）');
+    const keptResult = cancelledJob.items.find((item) => item.name === 'a-ok.txt');
+    const keptPath = join(jobsRoot, 'workspace-data', 'material-jobs', 'jobs', cancelJobId, 'results', keptResult.materialId + '.json');
+    assert.ok(existsSync(keptPath), '成功产物结果文件落盘可打开');
+    assert.match(readFileSync(keptPath, 'utf8'), /合成材料甲/, '产物内容可回读（原文实际文本）');
+    hangGate.pending = false;
+    await mjService.retry({ id: cancelJobId });
+    const doneJob = await waitFor(() => { const { job } = mjService.status(cancelJobId); return job.status === 'completed' ? job : null; }, 20000, '修复后重试完成');
+    assert.equal(doneJob.status, 'completed', '预期3：修复后重试完成');
+    assert.equal(doneJob.items.find((item) => item.name === 'c-hang.txt').status, 'done', '修复后挂死件完成（产物落盘）');
+    const fixedPath = join(jobsRoot, 'workspace-data', 'material-jobs', 'jobs', cancelJobId, 'results', doneJob.items.find((item) => item.name === 'c-hang.txt').materialId + '.json');
+    assert.ok(existsSync(fixedPath), '修复后成功产物可定位（结果文件存在）');
+    await mjService.close();
+
+    /* ── 预期4（A1188 selected 包级面）：现 search/pagesRead/pagesList/rawRead 定位链
+       回读原始材料实际文本；pages/list 只认知识页（合成 KsHost 直调现路由）。── */
+    const UNIQUE = 'W58独有短语回读凭证黄铜天平';
+    const rawText = '合成原始材料全文：' + UNIQUE + '；检索命中仍须回到本件核对。';
+    const synthKs = {
+      cfg: { dataDir: join(rig.root, 'ks-synth') },
+      ensureWiki: async () => 'wiki-synth-w58',
+      probe: async () => ({ ok: true, pid: process.pid }),
+      call: async (path, body) => {
+        if (path === '/wiki/search') return { count: 1, results: [{ path: '/sources/合成材料.md', title: '合成材料', score: 3.14 }], links: [] };
+        if (path === '/wiki/page/read') return { items: [{ path: '/sources/合成材料.md', title: '合成材料', content: rawText }] };
+        if (path === '/wiki/page/ls') return { items: [{ path: '/pages/整理页.md', title: '整理页' }] }; // 真实 KS page/ls 只列知识页
+        if (path === '/wiki/raw/read') return { items: [{ filename: '合成材料.md', content: rawText }] };
+        throw new Error('synthetic ks: ' + path + ' 未开放');
+      },
+    };
+    const { knowledgeClientRoutes } = await import(mod('plugins/dsh-engine/knowledge/client-api.mjs'));
+    const routes = knowledgeClientRoutes(synthKs);
+    const callRoute = async (path, body) => {
+      const route = routes.find((r) => r.path === '/api/juscite-knowledge' + path);
+      assert.ok(route, '现路由存在：' + path);
+      const response = await route.fetch(new Request('http://127.0.0.1' + route.path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) }));
+      return { status: response.status, body: await response.json() };
+    };
+    const searched = await callRoute('/search', { query: UNIQUE });
+    assert.equal(searched.status, 200, '预期4：现 search 面 200');
+    assert.equal(searched.body.ok, true, '预期4：现 search ok');
+    assert.equal(searched.body.results?.[0]?.path, '/sources/合成材料.md', '预期4：现 search 命中来源页');
+    const rawRead = await callRoute('/raw/read', { filenames: ['合成材料.md'] });
+    assert.ok(String(rawRead.body.items?.[0]?.content ?? '').includes(UNIQUE), '预期4：raw/read 回读原始材料实际文本（含独有短语）');
+    const pagesRead = await callRoute('/pages/read', { refs: ['/sources/合成材料.md'] });
+    assert.ok(String(pagesRead.body.items?.[0]?.content ?? '').includes(UNIQUE), '预期4：pages/read 回读含独有短语');
+    const pagesList = await callRoute('/pages/list', {});
+    assert.ok(pagesList.body.items.every((item) => String(item.path).startsWith('/pages/')), '预期4：pages/list 只列知识页（全部 /pages/ 前缀，无来源页）');
+    assert.equal(routes.some((r) => r.path.includes('/structure')), false, 'A1188：不发布 structure 面（现路由表无 structure/*）');
+
+    /* ── 预期5（A1188）：structure 四面不存在（宿主分派 404）；界面无节点宣称；
+       搜索结果声明须再核验（README 读面边界小节 + UI 文案）。── */
+    for (const face of ['/structure/get', '/structure/list', '/structure/search', '/structure/trace']) {
+      const missing = await rig.request(face, {}, 'knowledge');
+      assert.equal(missing.status, 404, '预期5：structure 面' + face + '不存在（404）');
+    }
+    const readme = readFileSync(join(repo, 'plugins/dsh-engine/knowledge/README.md'), 'utf8');
+    assert.ok(readme.includes('### 读面边界'), 'README 有「读面边界」小节');
+    assert.match(readme, /不提供 structure get\/list\/search\/trace/, 'README 明示不发布 structure 四面');
+    assert.match(readme, /搜索命中只用于定位，不等于原文核验/, 'README 明示搜索命中≠原文核验（须再核验）');
+    assert.match(readme, /没有 IR 节点、父链或原文偏移接口/, 'README 明示无 IR 节点/父链/原文偏移');
+    const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8').replace(/\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})/g, (_, u, x) => String.fromCharCode(parseInt(u ?? x, 16)));
+    assert.equal(builtClient.includes('/structure/get') || builtClient.includes('structure/list') || builtClient.includes('/structure/trace'), false, '构建产物无 structure 四面调用（界面无节点宣称）');
+    assert.ok(builtClient.includes('data-material-jobs') && builtClient.includes('重试失败段') && builtClient.includes('已中断·可重试'), '构建产物含材料摄取失败调和展示区（stage/code、计数、重试按钮、已中断文案）');
+    assert.ok(builtClient.includes('整理与命中不表示原文已核验'), '构建产物含搜索命中须再核验声明');
+    const uiRoute = await rig.request('/materials/jobs?caseId=case-w58', undefined, 'workspace');
+    assert.equal(uiRoute.status, 200, 'UI 数据面：workspace /materials/jobs 列表可用（展示调和所需 DTO）');
+    assert.ok(Array.isArray(uiRoute.body.jobs), '/materials/jobs 返回 jobs 数组');
+    logs.push('调和作业 partial=' + partial.code + ' attempt2=' + retried.attempt + ' reconcile(first/second/again)=' + first.reconciled + '/' + second.reconciled + '/' + again.reconciled + ' capped=' + first.capped);
+    logs.push('取消案=' + cancelledJob.status + ' done保留=' + cancelledJob.counts.done + ' 修复后=' + doneJob.status);
+    logs.push('routes=' + routes.map((r) => r.path).join(','));
+    console.log('P01-W58 证据：\n' + logs.join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

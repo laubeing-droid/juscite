@@ -19,6 +19,7 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
  host=makeHost();const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://127.0.0.1');if(await extra(req,res,url,()=>host))return
  const route=host.connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''));if(!route)return sendJson(res,404,{message:'synthetic route missing'});const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);return sendDshPluginResponse(res,await route.fetch(new Request(url.href,{method:req.method,...(body.length?{body,headers:{'content-type':'application/json'}}:{})})))
  }catch(error){sendJson(res,error.status||500,{message:error.message})}})
+ server.keepAliveTimeout=120_000;server.headersTimeout=125_000 // P01-W58：段内长间隔（如 W52 的 node --test ~7s）超 node 默认 5s keep-alive 会让下一请求 ECONNRESET；调大只影响空闲连接复用，不改任何断言
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;process.env.JUSCITE_RUNTIME_URL=base
  const mount=async()=>{for(const name of plugins){const value=await host.mountPackage(join(repo,'plugins/dsh-engine',name));assert.equal(value[0].status,'started',JSON.stringify(value))}};await mount()
  const request=async(path,body,d=domain)=>{const response=await fetch(base+'/v1/dsh/plugin-api/api/juscite-'+d+path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{status:response.status,body:await response.json()}}

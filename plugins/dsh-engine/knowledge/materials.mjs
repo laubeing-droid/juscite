@@ -58,6 +58,38 @@ export const ENCODE_MAX_TOKENS = 512;
 /** 向量目录名（相对 dataDir） */
 export const VECTOR_ROOT_DIR = 'material-vectors';
 
+/* ── A1253 材料摄取 job/step 持久面与调和入口（转写自 OpenContracts doc_tasks.py
+   _mark_document_failed 112–154 / mark_doc_failed_on_chain_error 195–249 /
+   reconcile_stuck_documents 253–334 的保因、终态不覆盖、分批调和规则；失败通知
+   337–379 不复制——通知=本表 code/message 供现 UI 作业列表原样显示，不建邮件/推送
+   平台；不复制 Celery/Redis/全局 reconcile 服务）── */
+
+/** 摄取作业表。status ∈ queued|running|completed|failed|cancelled|interrupted|partial；
+ *  code/message=失败保因原样（源 processing_error 同位）；last_progress_at=进度心跳
+ *  （源 stale 依据 processing_started 的纠正：现 job 更新心跳，不把「运行久」冒「无进展」）。 */
+const MATERIAL_JOBS_DDL = `
+CREATE TABLE IF NOT EXISTS material_jobs(
+ id TEXT PRIMARY KEY,case_id TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'ingest',
+ status TEXT NOT NULL,attempt INTEGER NOT NULL DEFAULT 1,stage TEXT NOT NULL DEFAULT '',
+ code TEXT,message TEXT,last_progress_at INTEGER NOT NULL,
+ created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_material_jobs_status ON material_jobs(status,last_progress_at);
+CREATE TABLE IF NOT EXISTS material_job_steps(
+ job_id TEXT NOT NULL REFERENCES material_jobs(id) ON DELETE CASCADE,
+ name TEXT NOT NULL,seq INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',
+ attempt INTEGER NOT NULL DEFAULT 1,code TEXT,message TEXT,
+ progress INTEGER NOT NULL DEFAULT 0,total INTEGER NOT NULL DEFAULT 0,
+ updated_at INTEGER NOT NULL,PRIMARY KEY(job_id,name));
+CREATE INDEX IF NOT EXISTS idx_material_steps_job ON material_job_steps(job_id);
+`;
+
+/** 失败保因截断上限（源 doc_tasks.py 消费的 MAX_PROCESSING_ERROR_LENGTH=5000 同语义） */
+export const MATERIAL_JOB_ERROR_MAX = 5000;
+/** 分批调和批内上限（源 reconcile_stuck_documents fetch cap+1 探测 capped 同语义） */
+export const MATERIAL_JOB_RECONCILE_CAP = 50;
+/** 无进度判定窗（源 DOCUMENT_PROCESSING_STALE_MINUTES 同位；本包按 last_progress_at 心跳判） */
+export const MATERIAL_JOB_STALE_MS = 5 * 60_000;
+
 /** fixed_contract.proposed_ddl 原文：五表四索引（含本次新增列 source_document_id/source_revision） */
 const PROPOSED_DDL = `
 CREATE TABLE IF NOT EXISTS knowledge_documents(
@@ -106,6 +138,7 @@ export function openMaterialsDatabase(config = {}) {
     db.exec(PROPOSED_DDL);
     db.exec(FTS_DDL);
     db.exec(MATERIAL_INDEX_STATE_DDL);
+    db.exec(MATERIAL_JOBS_DDL);
     // 暂停状态/完成状态写面装配（indexingPausedState / indexingCompletionNotifier 消费）
     setPausedStateDatabase(db);
     setIndexingCompletionStateWriter(() => {
@@ -640,12 +673,262 @@ export function createMaterialService(options = {}) {
         tokenizerPromise = null;
     }
 
+    /* ── A1253 调和入口（转写 doc_tasks.py；进程内活跃句柄登记=重启后新实例集合
+       为空，旧 running 作业即「无活跃 worker」，可被 reconcileStuckJobs 收敛）── */
+    const liveMaterialJobs = new Set();
+    const truncateJobReason = (text) => String(text ?? '').slice(0, MATERIAL_JOB_ERROR_MAX);
+    const jobById = (jobId) => getDb().prepare('SELECT * FROM material_jobs WHERE id = ?').get(String(jobId ?? ''));
+    const stepsOf = (jobId) => getDb().prepare('SELECT * FROM material_job_steps WHERE job_id = ? ORDER BY seq').all(String(jobId ?? ''));
+    /** 失败/partial 终写共用体：保因截断写入、终态不覆盖 failed/completed/partial
+     *  （源 227–238 幂等；partial 扩展=「两成功一份 partial」如实语义不被迟到失败
+     *  抹成 failed）、running/pending step 同步保因（completed step 不动=成功阶段保留）。 */
+    function finalizeJob(jobId, { status, stage, code, message }) {
+        const db = getDb();
+        const nowMs = clock().getTime();
+        const job = jobById(jobId);
+        // 源 220–225 DoesNotExist 分支：作业已不存在，不伪造终态
+        if (!job) return { status: 'error', jobId, message: 'material job not found' };
+        if (job.status === 'failed' || job.status === 'completed' || job.status === 'partial') {
+            return { status: 'noop', jobId, jobStatus: job.status };
+        }
+        const reason = truncateJobReason(message);
+        db.exec('BEGIN');
+        try {
+            db.prepare(`UPDATE material_jobs SET status=?, stage=?, code=?, message=?, updated_at=?
+                WHERE id=? AND status NOT IN ('failed','completed','partial')`)
+                .run(status, String(stage ?? job.stage ?? ''), code == null ? null : String(code), reason, nowMs, job.id);
+            db.prepare(`UPDATE material_job_steps SET status='failed', code=?, message=?, updated_at=?
+                WHERE job_id=? AND status IN ('running','pending')`)
+                .run(code == null ? null : String(code), reason, nowMs, job.id);
+            db.exec('COMMIT');
+        }
+        catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+        liveMaterialJobs.delete(job.id);
+        return { status, jobId: job.id, stage: String(stage ?? job.stage ?? ''), code: code ?? null };
+    }
+
+    /** beginMaterialJob({caseId, kind, steps})：登记持久摄取作业（attempt=1 首轮、
+     *  status=running、进程内句柄登记）；steps=[名称或 {name,total}] 按 seq 落 pending。 */
+    function beginMaterialJob({ caseId, kind = 'ingest', steps = ['scan', 'parse', 'recognize', 'publish'] } = {}) {
+        assertOpen();
+        if (!caseId || typeof caseId !== 'string') {
+            throw namedError('material_job_invalid', 'beginMaterialJob 缺少 caseId', 422);
+        }
+        const db = getDb();
+        const nowMs = clock().getTime();
+        const id = generateId();
+        db.exec('BEGIN');
+        try {
+            db.prepare(`INSERT INTO material_jobs(id,case_id,kind,status,attempt,stage,last_progress_at,created_at,updated_at)
+                VALUES (?,?,?,'running',1,'',?,?,?)`).run(id, caseId, kind, nowMs, nowMs, nowMs);
+            const insertStep = db.prepare(`INSERT INTO material_job_steps(job_id,name,seq,status,attempt,total,updated_at)
+                VALUES (?,?,?,'pending',1,?,?)`);
+            (Array.isArray(steps) ? steps : []).forEach((step, index) => {
+                const name = typeof step === 'string' ? step : String(step?.name ?? '');
+                if (!name) throw namedError('material_job_invalid', 'step 名不能为空', 422);
+                insertStep.run(id, name, index + 1, typeof step === 'object' && Number(step.total) > 0 ? Number(step.total) : 0, nowMs);
+            });
+            db.exec('COMMIT');
+        }
+        catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+        liveMaterialJobs.add(id);
+        return { jobId: id, attempt: 1 };
+    }
+
+    /** stepProgress(jobId, stepName, {progress, total})：进度心跳（last_progress_at 刷新）。
+     *  只有仍 running 的作业才写（迟到心跳不复活已调和作业）。 */
+    function stepProgress(jobId, stepName, counts = {}) {
+        assertOpen();
+        const job = jobById(jobId);
+        if (!job || job.status !== 'running') return { status: 'noop', jobId };
+        const db = getDb();
+        const nowMs = clock().getTime();
+        db.exec('BEGIN');
+        try {
+            db.prepare(`UPDATE material_jobs SET last_progress_at=?, updated_at=? WHERE id=? AND status='running'`)
+                .run(nowMs, nowMs, job.id);
+            db.prepare(`UPDATE material_job_steps SET progress=COALESCE(?,progress), total=COALESCE(?,total),
+                    status=CASE WHEN status='pending' THEN 'running' ELSE status END, updated_at=?
+                WHERE job_id=? AND name=?`)
+                .run(counts.progress == null ? null : Number(counts.progress), counts.total == null ? null : Number(counts.total),
+                    nowMs, job.id, String(stepName ?? ''));
+            db.exec('COMMIT');
+        }
+        catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+        return { status: 'ok', jobId: job.id };
+    }
+
+    /** markStepCompleted(jobId, stepName, attempt)：CAS(id+attempt+running)——迟到旧
+     *  attempt 的成功不得覆盖取消/新 attempt；产物已由调用方验真后才能调用。 */
+    function markStepCompleted(jobId, stepName, attempt) {
+        assertOpen();
+        const db = getDb();
+        const nowMs = clock().getTime();
+        const update = db.prepare(`UPDATE material_job_steps SET status='completed', updated_at=?
+            WHERE job_id=? AND name=? AND attempt=?
+              AND EXISTS(SELECT 1 FROM material_jobs WHERE id=? AND status='running' AND attempt=?)`)
+            .run(nowMs, String(jobId ?? ''), String(stepName ?? ''), Number(attempt), String(jobId ?? ''), Number(attempt));
+        if (Number(update.changes) === 0) return { status: 'noop', jobId, step: String(stepName ?? '') };
+        db.prepare('UPDATE material_jobs SET last_progress_at=?, updated_at=? WHERE id=?').run(nowMs, nowMs, String(jobId ?? ''));
+        return { status: 'completed', jobId: String(jobId ?? ''), step: String(stepName ?? '') };
+    }
+
+    /** markJobFailed(jobId, {stage, code, message})：保因写入、终态不覆盖（源 112–154 +
+     *  227–238）。 */
+    function markJobFailed(jobId, detail = {}) {
+        assertOpen();
+        return finalizeJob(jobId, { status: 'failed', ...detail });
+    }
+
+    /** markJobPartial(jobId, {stage, code, message})：部分完成（成功阶段产物保留+失败
+     *  保因原样），终态不覆盖规则同 markJobFailed。 */
+    function markJobPartial(jobId, detail = {}) {
+        assertOpen();
+        return finalizeJob(jobId, { status: 'partial', ...detail });
+    }
+
+    /** markJobFailedOnChainError(jobId, {code, message})：链上错误 errback（源 195–249
+     *  link_error 同位）——幂等终态 noop；否则保因落 failed 并联动把 running/pending
+     *  下游 step 一并标 failed（不运行不假完成）。 */
+    function markJobFailedOnChainError(jobId, detail = {}) {
+        assertOpen();
+        return finalizeJob(jobId, { stage: 'chain', code: 'material_job_chain_error', ...detail, status: 'failed' });
+    }
+
+    /** reconcileStuckJobs({now, staleMs, batchCap})：分批调和（源 253–334）——running、
+     *  心跳过期且本进程无活跃句柄的作业按同谓词 CAS 收敛为 interrupted；completed step
+     *  保留、running step 标 interrupted。返回 {reconciled, capped}（fetch cap+1 探测）。 */
+    function reconcileStuckJobs({ now = clock().getTime(), staleMs = MATERIAL_JOB_STALE_MS, batchCap = MATERIAL_JOB_RECONCILE_CAP } = {}) {
+        assertOpen();
+        const db = getDb();
+        const cutoff = now - staleMs;
+        // 先按源谓词取候选、再排除本进程活跃句柄（活跃作业不占 cap 名额——它们不是 stuck），
+        // 之后才按 batchCap 截批（fetch 超额探测 capped 的语义保持：超额部分留给下次）
+        const candidates = db.prepare(`SELECT id FROM material_jobs WHERE status='running' AND last_progress_at < ?
+            ORDER BY last_progress_at`).all(cutoff).map((row) => row.id).filter((id) => !liveMaterialJobs.has(id));
+        const capped = candidates.length > batchCap;
+        const batch = capped ? candidates.slice(0, batchCap) : candidates;
+        let reconciled = 0;
+        for (const id of batch) {
+            if (liveMaterialJobs.has(id)) continue; // 本进程仍持有活跃句柄的不调和
+            // 源 305–314：逐条同谓词 re-check CAS，迟到完成/并发调和不会双写
+            const update = db.prepare(`UPDATE material_jobs
+                SET status='interrupted', code=COALESCE(code,'material_job_interrupted'),
+                    message=COALESCE(message,'上次进程中断；已完成阶段保留，可重试失败段'), updated_at=?
+                WHERE id=? AND status='running' AND last_progress_at < ?`).run(now, id, cutoff);
+            if (Number(update.changes) === 0) continue;
+            db.prepare(`UPDATE material_job_steps SET status='interrupted', updated_at=? WHERE job_id=? AND status='running'`)
+                .run(now, id);
+            reconciled += 1;
+        }
+        return { reconciled, capped };
+    }
+
+    /** retryFailedSteps(jobId)：重试只重跑失败阶段——非 completed step 重置 pending 并
+     *  跟进新 attempt（completed step 与产物保留不动）；作业回 queued 待执行段领取。
+     *  活跃作业不重入。 */
+    function retryFailedSteps(jobId) {
+        assertOpen();
+        const job = jobById(jobId);
+        if (!job) throw namedError('material_job_not_found', '找不到材料摄取作业', 404);
+        if (job.status === 'running' || liveMaterialJobs.has(job.id)) {
+            return { status: 'noop', jobId: job.id, jobStatus: job.status, attempt: job.attempt };
+        }
+        const db = getDb();
+        const nowMs = clock().getTime();
+        const nextAttempt = job.attempt + 1;
+        db.exec('BEGIN');
+        try {
+            db.prepare(`UPDATE material_job_steps SET status='pending', attempt=?, code=NULL, message=NULL, updated_at=?
+                WHERE job_id=? AND status <> 'completed'`).run(nextAttempt, nowMs, job.id);
+            db.prepare(`UPDATE material_jobs SET status='queued', attempt=?, stage='', code=NULL, message=NULL,
+                    last_progress_at=?, updated_at=? WHERE id=?`).run(nextAttempt, nowMs, nowMs, job.id);
+            db.exec('COMMIT');
+        }
+        catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+        return { status: 'queued', jobId: job.id, attempt: nextAttempt };
+    }
+
+    /** resumeMaterialJob(jobId)：执行段领取面——queued（新建/重试后）作业置回 running
+     *  并登记本进程句柄；running 且已有句柄的不重入。无此领取则重试后作业无法进入执行。 */
+    function resumeMaterialJob(jobId) {
+        assertOpen();
+        const job = jobById(jobId);
+        if (!job) throw namedError('material_job_not_found', '找不到材料摄取作业', 404);
+        if (job.status === 'running' && liveMaterialJobs.has(job.id)) {
+            return { status: 'noop', jobId: job.id, attempt: job.attempt };
+        }
+        getDb().prepare(`UPDATE material_jobs SET status='running', updated_at=? WHERE id=? AND status='queued'`)
+            .run(clock().getTime(), job.id);
+        liveMaterialJobs.add(job.id);
+        return { status: 'running', jobId: job.id, attempt: job.attempt };
+    }
+
+    /** completeMaterialJob(jobId, {stage})：全阶段完成才标 completed（没产物/仍有未完
+     *  阶段 → 具名拒绝，partial 由调用方按 counts 走 markJobPartial 保因落）。 */
+    function completeMaterialJob(jobId, { stage } = {}) {
+        assertOpen();
+        const job = jobById(jobId);
+        if (!job) throw namedError('material_job_not_found', '找不到材料摄取作业', 404);
+        const steps = stepsOf(job.id);
+        const finished = steps.filter((step) => step.status === 'completed').length;
+        const unfinished = steps.filter((step) => ['pending', 'running', 'failed', 'interrupted'].includes(step.status)).length;
+        if (finished === 0 || unfinished > 0) {
+            throw namedError('material_job_not_complete', `作业未完成（完成 ${finished}/${steps.length}），不能标 completed`, 409);
+        }
+        const nowMs = clock().getTime();
+        getDb().prepare(`UPDATE material_jobs SET status='completed', stage=COALESCE(?,stage), code=NULL, message=NULL,
+                last_progress_at=?, updated_at=? WHERE id=? AND status='running'`)
+            .run(stage ?? null, nowMs, nowMs, job.id);
+        liveMaterialJobs.delete(job.id);
+        return { status: 'completed', jobId: job.id, steps: steps.length };
+    }
+
+    /** materialJobStatus(jobId)：UI/断言读面（job+steps；不含产物正文）。 */
+    function materialJobStatus(jobId) {
+        assertOpen();
+        const job = jobById(jobId);
+        if (!job) throw namedError('material_job_not_found', '找不到材料摄取作业', 404);
+        return {
+            id: job.id, caseId: job.caseId, kind: job.kind, status: job.status, attempt: job.attempt,
+            stage: job.stage, code: job.code, message: job.message, lastProgressAt: job.last_progress_at,
+            createdAt: job.created_at, updatedAt: job.updated_at,
+            steps: stepsOf(job.id).map((step) => ({
+                name: step.name, seq: step.seq, status: step.status, attempt: step.attempt,
+                code: step.code, message: step.message, progress: step.progress, total: step.total,
+            })),
+        };
+    }
+
     const service = {
         search,
         encode,
         commitIndex,
         rebuildVectors,
         status,
+        beginMaterialJob,
+        stepProgress,
+        markStepCompleted,
+        markJobFailed,
+        markJobPartial,
+        markJobFailedOnChainError,
+        reconcileStuckJobs,
+        retryFailedSteps,
+        resumeMaterialJob,
+        completeMaterialJob,
+        materialJobStatus,
         close,
         /** 诊断面：模型目录与 SparseEncoder（sourceManager_adapter 注入面） */
         __diagnostics: {
