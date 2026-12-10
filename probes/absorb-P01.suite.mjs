@@ -2592,3 +2592,144 @@ section('P01-W03', '材料作业平台：持久作业、加密准入、解析路
     await rig.close();
   }
 });
+
+
+section('P01-W52', '问卷会话文件模型（DAFile 三形态）与合成回归', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const rig = await absorbRig({ plugins: ['cases'] });
+  const logs = [];
+  try {
+    // 合成 fixture（系统 py + pikepdf；corruptPage2=第2页删 /Contents 的真实结构缺页）
+    const buildPdf = (corruptPage2) => {
+      const script = [
+        'import io, sys, pikepdf',
+        'pdf = pikepdf.new()',
+        'for i in range(3): pdf.add_blank_page(page_size=(612, 792))',
+        ...(corruptPage2 ? ["del pdf.pages[1]['/Contents']"] : []),
+        'buf = io.BytesIO()', 'pdf.save(buf)', 'sys.stdout.buffer.write(buf.getvalue())',
+      ].join('\n');
+      const command = process.platform === 'win32' ? 'py' : 'python3';
+      const result = spawnSync(command, [...(command === 'py' ? ['-3'] : []), '-X', 'utf8', '-c', script], { encoding: 'buffer' });
+      assert.equal(result.status, 0, '合成 PDF fixture 生成成功');
+      return Buffer.from(result.stdout);
+    };
+    const req = (path, body) => rig.request(path, body, 'cases');
+    const api = (path, body) => rig.api(path, body, 'cases');
+    const pdfBytes = buildPdf(false);
+    const corruptPdf = buildPdf(true);
+    const docxBytes = Buffer.from('PK\x03\x04 合成 DOCX 字节占位（P01-W52 probe）', 'utf8');
+    const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const b64 = (buffer) => buffer.toString('base64');
+
+    /* ①② 三形态同批登记（单件×2 + 有序 List + 同成品多格式 Collection）并逐一打开 */
+    const regA = await api('/interviews/files', {
+      session: 'probe-三形态', actor: '律师甲',
+      files: [
+        { name: '中文起诉状.pdf', mime: 'application/pdf', dataBase64: b64(pdfBytes), persistent: true },
+        { name: '中文证据.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', dataBase64: b64(docxBytes) },
+        { name: '图一.png', mime: 'image/png', dataBase64: b64(pngBytes) },
+      ],
+      shapes: { list: { numbers: [1, 2, 3] }, collection: { pdf: 1, docx: 2 } },
+    });
+    assert.equal(regA.ok, true, '三形态登记成功（中文文件名保真）');
+    assert.equal(regA.files[0].filename, '中文起诉状.pdf', '① filename 中文保真');
+    assert.equal(regA.files[0].meta.pages, 3, '① PDF 页数探测=真实页数');
+    const open1 = await api('/interviews/files/download', { session: 'probe-三形态', actor: '律师甲', number: 1 });
+    assert.ok(Buffer.from(open1.dataBase64, 'base64').equals(pdfBytes), '① 单件打开正文=原件字节');
+    assert.equal(open1.filename, '中文起诉状.pdf', '① 打开返回中文原名');
+    const open2 = await api('/interviews/files/download', { session: 'probe-三形态', actor: '律师甲', number: 2 });
+    assert.ok(Buffer.from(open2.dataBase64, 'base64').equals(docxBytes), '① DOCX 打开字节相等');
+    assert.equal(regA.collection.num_pages, 3, '① Collection 页数委托 PDF 件（与原语义一致）');
+    assert.ok(['pdf', 'docx'].every((ext) => regA.collection.formats[ext] !== undefined), '① Collection 多格式同成品');
+
+    /* ② List.size/path 只首项语义明确标注 + 总表逐项列数/失败 */
+    assert.equal(regA.list.firstItemOnly, true, '② List 只首项语义明确标注 firstItemOnly');
+    assert.equal(regA.list.size, pdfBytes.length, '② List.size=首件字节（原只首项语义）');
+    assert.equal(regA.list.count, 3, '② List 计数 3');
+    assert.equal(regA.list.full_list.length, 3, '② full_list 逐项');
+    const listA = await api('/interviews/files?session=' + encodeURIComponent('probe-三形态') + '&actor=' + encodeURIComponent('律师甲'));
+    assert.equal(listA.count, 3, '② 总表逐项 count=3');
+    assert.equal(listA.failed, 0, '② 总表逐项失败计 0');
+
+    /* ③ 权限：别案/他会话 file number 拒、private=false 仍需认证、授权收回 URL 失效、no-store */
+    const alien = await req('/interviews/files/download', { session: 'probe-三形态', actor: '律师甲', number: 999 });
+    assert.equal(alien.status, 404, '③ 别案/不存在 file number 拒绝（404）');
+    const noActor = await req('/interviews/files/download', { session: 'probe-三形态', number: 1 });
+    assert.equal(noActor.status, 401, '③ private=false 仍需认证（缺 actor 401）');
+    const regB = await api('/interviews/files', { session: 'probe-授权', actor: '律师甲', files: [{ name: '私密.pdf', mime: 'application/pdf', dataBase64: b64(pdfBytes), private: false }] });
+    assert.equal(regB.ok, true, '③ private=false 登记成功');
+    const direct = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/interviews/files/download', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: 'probe-授权', actor: '律师甲', number: regB.files[0].number }),
+    });
+    assert.equal(direct.headers.get('cache-control'), 'no-store', '③ 下载响应 no-store');
+    const regC = await api('/interviews/files', { session: 'probe-私件', actor: '律师甲', files: [{ name: '私件.pdf', mime: 'application/pdf', dataBase64: b64(pdfBytes) }] });
+    const outsider = await req('/interviews/files/download', { session: 'probe-私件', actor: '无关者丁', number: regC.files[0].number });
+    assert.equal(outsider.status, 403, '③ 非会话成员读私件 403');
+    await api('/interviews/files/access', { session: 'probe-私件', actor: '律师甲', number: regC.files[0].number, allow: ['观察者丙'] });
+    const granted = await req('/interviews/files/download', { session: 'probe-私件', actor: '观察者丙', number: regC.files[0].number });
+    assert.equal(granted.status, 200, '③ 名单授权后可下载');
+    await api('/interviews/files/access', { session: 'probe-私件', actor: '律师甲', number: regC.files[0].number, disallowAll: true });
+    const revoked = await req('/interviews/files/download', { session: 'probe-私件', actor: '观察者丙', number: regC.files[0].number });
+    assert.equal(revoked.status, 403, '③ 授权收回后 URL 失效（403）');
+
+    /* ④ 冲突：旁观者伪造 read_only=false 写答被 server 拒；旧 revision 提交冲突具名且草稿保留；
+       PDF 元数据失败保 unknown 不冒 pages=1 */
+    await api('/interviews/leases', { session: 'probe-冲突', actor: '律师甲', expectedRevision: 1 });
+    const forged = await req('/interviews/leases', { session: 'probe-冲突', actor: '旁观者乙', read_only: false, expectedRevision: 1, action: { kind: 'answers', token: 'probe-forged', answers: { 当事人: '伪造' } } });
+    assert.equal(forged.status, 409, '④ 旁观者伪造写 HTTP 409');
+    assert.equal(forged.body.code, 'interview_lease_conflict', '④ 伪造写具名 interview_lease_conflict');
+    const committed = await api('/interviews/leases', { session: 'probe-冲突', actor: '律师甲', expectedRevision: 1, action: { kind: 'answers', token: 'probe-a1', answers: { 当事人: '张某' } } });
+    assert.equal(committed.revision, 2, '④ 律师提交到版本 2');
+    const staleSubmit = await req('/interviews/leases', { session: 'probe-冲突', actor: '律师甲', expectedRevision: 1, action: { kind: 'answers', token: 'probe-stale', answers: { 当事人: '旧值' } } });
+    assert.equal(staleSubmit.status, 409, '④ 旧 revision 提交 HTTP 409');
+    assert.equal(staleSubmit.body.code, 'interview_lease_conflict', '④ 旧 revision 具名冲突');
+    const snapAfter = await api('/interviews/leases?session=' + encodeURIComponent('probe-冲突') + '&revision=2');
+    assert.equal(snapAfter.answers.当事人, '张某', '④ 冲突后草稿（快照）保留');
+    /* ④补 过期租约接管：TTL 到期后另一 actor 可接管（强租约语义）；原持有者再提交被新租约拒 */
+    await api('/interviews/leases', { session: 'probe-过期', actor: '律师甲', ttlSeconds: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const takeover = await api('/interviews/leases', { session: 'probe-过期', actor: '旁观者乙' });
+    assert.equal(takeover.lease.actor, '旁观者乙', '④ 过期租约由另一 actor 接管');
+    const oldHolder = await req('/interviews/leases', { session: 'probe-过期', actor: '律师甲', action: { kind: 'answers', token: 'probe-expired', answers: { x: 1 } } });
+    assert.equal(oldHolder.status, 409, '④ 原持有者对新租约提交被拒（409）');
+    const regBad = await api('/interviews/files', { session: 'probe-坏件', actor: '律师甲', files: [{ name: '损坏.pdf', mime: 'application/pdf', dataBase64: b64(Buffer.from('this is not a pdf', 'utf8')) }] });
+    assert.equal(regBad.files[0].meta.pagesError, 'unknown', '④ PDF 元数据失败保 unknown');
+    assert.equal(regBad.files[0].meta.pages, undefined, '④ 不把 pages 冒真实值');
+
+    /* ⑤ 三组测试断言全部通过（node --test 真实运行）；AJAX 同 token 重放幂等 */
+    const testRun = spawnSync(process.execPath, ['--test', 'plugins/dsh-engine/cases/test/interviews.test.js'],
+      { cwd: rig.repo, encoding: 'utf8', timeout: 240_000 });
+    assert.equal(testRun.status, 0, '⑤ node --test interviews.test.js 三组断言全部通过（exit 0）');
+    logs.push('test tail: ' + testRun.stdout.split('\n').filter((line) => line.includes('# pass') || line.includes('# fail')).join(' | '));
+    const replay = await api('/interviews/leases', { session: 'probe-冲突', actor: '律师甲', expectedRevision: 2, action: { kind: 'answers', token: 'probe-a1', answers: { 当事人: '不应生效' } } });
+    assert.equal(replay.answers.当事人, '张某', '⑤ AJAX 同 token 重放返回已记录结果');
+    assert.equal(replay.revision, 2, '⑤ 重放不推进版本（不重复执行业务动作）');
+
+    /* ⑥ reinitialize 不删原材料/旧快照；取消保已提交附件并有真实缺口 */
+    const regD = await api('/interviews/files', { session: 'probe-重置', actor: '律师甲', files: [{ name: '原材料一.pdf', mime: 'application/pdf', dataBase64: b64(pdfBytes), persistent: true }, { name: '原材料二.png', mime: 'image/png', dataBase64: b64(pngBytes) }] });
+    assert.equal(regD.ok, true, '⑥ 重置前登记 2 件');
+    await api('/interviews/leases', { session: 'probe-重置', actor: '律师甲', expectedRevision: 2, action: { kind: 'answers', token: 'probe-r1', answers: { 当事人: '张某' } } });
+    const reinit = await api('/interviews/leases', { session: 'probe-重置', actor: '律师甲', expectedRevision: 3, action: { kind: 'reinitialize' } });
+    assert.equal(reinit.reinitialized, true, '⑥ reinitialize 受理');
+    assert.equal(reinit.filesKept, 2, '⑥ reinitialize 不删原材料');
+    const filesAfter = await api('/interviews/files?session=' + encodeURIComponent('probe-重置') + '&actor=' + encodeURIComponent('律师甲'));
+    assert.equal(filesAfter.count, 2, '⑥ 重置后总表仍 2 件');
+    const oldSnap = await api('/interviews/leases?session=' + encodeURIComponent('probe-重置') + '&revision=3');
+    assert.equal(oldSnap.ok, true, '⑥ 旧版本快照仍在（旧 docs 版本不删）');
+    const regE = await api('/interviews/files', { session: 'probe-取消', actor: '律师甲', files: [{ name: '混合三页.pdf', mime: 'application/pdf', dataBase64: b64(corruptPdf) }] });
+    const running = await api('/interviews/leases', { session: 'probe-取消', actor: '律师甲', action: { kind: 'pages', token: 'probe-cancel', number: regE.files[0].number } });
+    assert.equal(running.status, 'running', '⑥ 页探针作业运行中');
+    const cancelled = await api('/interviews/leases', { session: 'probe-取消', actor: '律师甲', action: { kind: 'cancel', token: 'probe-cancel' } });
+    assert.equal(cancelled.status, 'cancelled', '⑥ 取消受理');
+    assert.ok(cancelled.gapPages.length > 0, '⑥ 取消后有真实缺口');
+    const stillOpen = await api('/interviews/files/download', { session: 'probe-取消', actor: '律师甲', number: regE.files[0].number });
+    assert.ok(Buffer.from(stillOpen.dataBase64, 'base64').equals(corruptPdf), '⑥ 取消/探针后已提交附件仍可打开（bytes 相等）');
+
+    console.log('P01-W52 证据：\n' + logs.join('\n'));
+  } finally {
+    await rig.close();
+  }
+});

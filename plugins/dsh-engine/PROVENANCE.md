@@ -2335,3 +2335,55 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - `docs/package.json`（共享 modify）：files 增 proposals.js、word-bridge.js、
   upstream/doc-bridge/docx-validation.js、upstream/doc-bridge/vendor/fflate.js、
   client/html-import.js、client/vendor/dompurify。
+
+## cases 包 P01-W52 问卷会话文件模型（DAFile 三形态，2026-12-10；来源=docassemble copy_adapt，MIT）
+
+- 来源：docassemble（jhpyle/docassemble）克隆版本 1.10.18，**MIT**（Copyright (c)
+  2015-2026 Jonathan Pyle）；克隆目录 `竞品情报工作区/产品/juscite线/2-观察/
+  docassemble/20261206_克隆/docassemble/`。随目录登记：
+  `cases/upstream/docassemble/SOURCE.md` + `LICENSE.txt`（仓库根 LICENSE 全文）。
+- `cases/upstream/docassemble/base/util.py`（本包独占 new）：DAFile 6315–7314 /
+  DAFileCollection 7317–7567 / DAFileList 7570–7847 三个类段**逐字**复制（保持原
+  类名/继承/编号 variant/list 委托语义与行段注释），另随取同文件 fix_* 698–731、
+  DATemplate 8152–8199；DAObject/DAList 基类只取三形态实际调用的方法面（原文逐字，
+  问卷收集/问题机不迁）；hooks 分发改 backend 注入（install_file_backend），
+  Celery/OCR/S3/qpdf/pandoc/pikepdf 页抽取/docx 渲染/requests 直连下载触即具名
+  backend_unavailable；this_thread 为 contextvars 同字段投影；secure_filename 因
+  原件依赖 werkzeug 按公开行为等价内联；另有 error.py 三异常类、generate_key.py
+  random_string、functions.py get_uid·get_gathering_mode、docassemble_webapp
+  utils/filenames.py 三个 secure_filename·get_ext_and_mimetype 纯函数随取。
+- `cases/interview-worker.py`（本包独占 new）：JSON stdin/stdout 单作业 worker，
+  装载上述三形态原类，按本作业 session file map 提供 SavedFile 本机投影（仅
+  路径/metadata/commit/delete，无 S3/Redis；cloud_path 原 None 语义）；DAFileList
+  size_in_bytes/path 保持原只首项语义并附 firstItemOnly 标注 + full_list 逐项；
+  PDF 页数按原 webapp add_info_about_file 同库 pikepdf 探测，**失败保 error/unknown
+  不冒 pages=1**（原件 except 兜底 pages=1 按裁定不复制——偏差记账）；逐页探针每页
+  原子写 partial 快照（取消保已成页、缺口如实上报）；finalize 本机投影补一次
+  file→file.ext 同步（Windows 无 symlink 特权时保证 fullpath 字节保真）。
+- `cases/interviews.js`（本包独占 new，导出 mountInterviews(ctx,{db,apiRoute,json,cases})）：
+  cases registry 同库三表 interview_files（施工单列名+private/persistent/variant/
+  access_json/meta_json 元数据）、interview_leases（单写者强租约，BEGIN IMMEDIATE
+  取租约+revision 校验，旧 revision/他人有效租约提交冲突具名
+  interview_lease_conflict）、interview_answers（答案逐版本快照——U0340 ①
+  「改上游答案后旧派生值失效、回退可恢复原快照」验收所需，施工单两表之外新增，
+  文件头注记账）；授权下载按 case/session/revision（别案 number 404、private=false
+  仍需认证 401、名单收回 URL 即失效 403、响应 no-store）；AJAX 同 action token
+  幂等（重放返回已记录结果不重复执行业务动作）；server 验证会话/actor 不信
+  client read_only 字段（U0331 裁定）。作业输出 manifest 由 Node 在同一
+  expectedRevision 快照事务中提交，worker 失败具名 interview_worker_failed 不冒成功。
+- `cases/index.js`（共享 modify，仅接线两行）：import mountInterviews +
+  apply() 内一行挂载（同 intake.js/notes.js 建 mount 件先例；实读证据#3
+  「interviews.js 按同款挂载」）。
+- `cases/client/cases-client-source.js`（共享 modify，只追加 CaseInterviewFiles
+  组件与 interview 页签，不动他包组件）：手动选件→编号/格式/权限/留存→打开/下载；
+  filename 中文保真；总表逐项列数/失败（List 只首项语义标注展示）；退出/重试仍可
+  打开（进页读租约+当前快照+总表）；提交冲突保草稿并显示租约提示；reinitialize
+  不删原材料/旧快照提示 filesKept。构建产物 cases-client.js 由
+  build-dsh-client.mjs 重新生成（一次性，含 W50/W51 既有源）。
+- `cases/test/interviews.test.js`（本包独占 new，node:test 直跑）：三组断言
+  （①revision 快照/回退/派生失效 ②附件 bytes 往返/中文保真/三形态委托语义
+  ③混合 3 页故障/取消保已成页+真实缺口）+ 两窗口并发组（readonly 伪造写被拒、
+  旧 revision/lease 冲突保草稿、AJAX token 重放幂等）；合成 fixture（pikepdf
+  构造含缺 /Contents 真实缺页的 3 页 PDF），无随机 sleep（取消轮询固定 20ms 步长）。
+- `probes/absorb-P01.suite.mjs`（共享 modify，末尾追加一段）：三形态/授权矩阵/
+  租约冲突/token 幂等/reinitialize/取消缺口断言 + node --test 真实运行检查。

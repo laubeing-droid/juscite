@@ -29832,6 +29832,164 @@ function CaseReviewPanel({ caseId, evidence, notes, onChanged, busy }) {
     )
   );
 }
+function CaseInterviewFiles({ caseId, owner }) {
+  const session = "interview-" + caseId;
+  const actor = owner || "\u627F\u529E\u5F8B\u5E08";
+  const [files, setFiles] = useState2([]), [failed, setFailed] = useState2(0);
+  const [picked, setPicked] = useState2([]), [answers, setAnswers] = useState2({ \u5F53\u4E8B\u4EBA: "", \u6848\u7531: "" });
+  const [revision, setRevision] = useState2(null), [lease, setLease] = useState2(null);
+  const [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [busy, setBusy] = useState2(false);
+  const [preview, setPreview] = useState2(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const td = (content, key) => h2("td", { key, style: { padding: 8, borderBottom: `1px solid ${color.border}` } }, content);
+  const loadLease = async () => {
+    const value = await api("/interviews/leases?session=" + encodeURIComponent(session) + "&actor=" + encodeURIComponent(actor));
+    setLease(value.lease);
+    setRevision(value.lease?.revision ?? null);
+    return value;
+  };
+  const loadFiles = async () => {
+    const value = await api("/interviews/files?session=" + encodeURIComponent(session) + "&actor=" + encodeURIComponent(actor));
+    setFiles(value.files || []);
+    setFailed(value.failed || 0);
+  };
+  useEffect2(() => {
+    let active = true;
+    run(async () => {
+      const value = await loadLease();
+      if (!active) return;
+      if (value.lease) {
+        const snapshot = await api("/interviews/leases?session=" + encodeURIComponent(session) + "&revision=" + value.lease.revision + "&actor=" + encodeURIComponent(actor));
+        if (!active) return;
+        if (snapshot.answers) setAnswers((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(snapshot.answers).filter(([key]) => key in prev)) }));
+      }
+      await loadFiles();
+    });
+    return () => {
+      active = false;
+    };
+  }, [caseId]);
+  const pickFiles = async (event) => {
+    const list = [...event.target.files ?? []];
+    if (!list.length) return;
+    const paths = [];
+    for (const file of list) {
+      const localPath = await window.dsGui.getLocalFilePath(file);
+      if (localPath) paths.push({ name: file.name, fromPath: localPath });
+    }
+    if (!paths.length) {
+      setError("\u65E0\u6CD5\u53D6\u5F97\u6240\u9009\u6587\u4EF6\u7684\u672C\u673A\u8DEF\u5F84\uFF0C\u8BF7\u5728\u684C\u9762\u5E94\u7528\u4E2D\u9009\u62E9");
+      return;
+    }
+    setPicked(paths);
+    setError("");
+  };
+  const upload = () => run(async () => {
+    if (!picked.length) {
+      setError("\u8BF7\u5148\u9009\u62E9\u8981\u4E0A\u4F20\u7684\u6587\u4EF6");
+      return;
+    }
+    const value = await api("/interviews/files", { session, caseId, actor, expectedRevision: revision, files: picked });
+    setPicked([]);
+    setRevision(value.revision);
+    setNotice(`\u5DF2\u767B\u8BB0 ${value.files.length} \u4EF6\u9644\u4EF6\uFF08\u540C\u4F1A\u8BDD\u8FDE\u53F7\uFF09\u3002`);
+    await loadFiles();
+  });
+  const saveAnswers = () => run(async () => {
+    const token = "a-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    const value = await api("/interviews/leases", { session, actor, expectedRevision: revision, action: { kind: "answers", token, answers } });
+    setRevision(value.revision);
+    setNotice("\u95EE\u5377\u7B54\u6848\u5DF2\u6309\u7248\u672C " + value.revision + " \u4FDD\u5B58\uFF1B\u9644\u4EF6\u4E0E\u65E7\u7248\u672C\u5FEB\u7167\u4FDD\u7559\u3002");
+  });
+  const reinitialize = () => run(async () => {
+    const value = await api("/interviews/leases", { session, actor, expectedRevision: revision, action: { kind: "reinitialize" } });
+    setRevision(value.revision);
+    setAnswers({ \u5F53\u4E8B\u4EBA: "", \u6848\u7531: "" });
+    setNotice(`\u95EE\u5377\u5DF2\u91CD\u7F6E\uFF08\u7248\u672C ${value.revision}\uFF09\uFF1B\u539F\u6750\u6599 ${value.filesKept} \u4EF6\u4E0E\u65E7\u7248\u672C\u5FEB\u7167\u5747\u672A\u5220\u9664\u3002`);
+  });
+  const openFile = (file) => run(async () => {
+    const value = await api("/interviews/files/download", { session, caseId, actor, number: file.number });
+    const text = value.dataBase64 && (value.mime || "").startsWith("text") ? atob(value.dataBase64).slice(0, 400) : null;
+    setPreview({ file, size: value.size, text, localPath: value.localPath ?? null });
+  });
+  const downloadFile = (file) => run(async () => {
+    const value = await api("/interviews/files/download", { session, caseId, actor, number: file.number });
+    if (!value.dataBase64) throw new Error("\u5927\u539F\u4EF6\u6CBF\u672C\u673A\u8DEF\u5F84\u8FD4\u56DE\uFF1A" + (value.localPath ?? ""));
+    const bytes = Uint8Array.from(atob(value.dataBase64), (ch) => ch.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: value.mime || "application/octet-stream" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = value.filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4e3);
+    setNotice("\u5DF2\u4E0B\u8F7D\uFF1A" + value.filename);
+  });
+  return h2(
+    "div",
+    { "data-interview-files": true },
+    h2("p", { style: { color: color.muted } }, "\u95EE\u5377\u4F1A\u8BDD\uFF1A\u6309 DAFile \u5355\u4EF6/\u96C6\u5408/\u5217\u8868\u4E09\u5F62\u6001\u767B\u8BB0\u4E0E\u6253\u5F00\uFF1B\u4F1A\u8BDD\u5F3A\u79DF\u7EA6\u5185\u5355\u4EBA\u53EF\u5199\uFF0C\u51B2\u7A81\u65F6\u8349\u7A3F\u4FDD\u7559\u3002"),
+    lease && h2("p", { style: { color: color.muted } }, `\u5F53\u524D\u7248\u672C ${revision} \xB7 \u79DF\u7EA6\u6301\u6709\u8005 ${lease.actor} \xB7 \u81F3 ${new Date(lease.leaseUntil).toLocaleTimeString()}`),
+    error && h2("div", { role: "alert", style: { color: color.danger, marginBottom: 8 } }, error, error.includes("\u79DF\u7EA6") || error.includes("\u53E6\u4E00\u7A97\u53E3") ? "\uFF08\u8349\u7A3F\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u6838\u5BF9\u7248\u672C\u540E\u91CD\u8BD5\uFF09" : ""),
+    notice && h2("div", { role: "status", style: { color: color.muted, marginBottom: 8 } }, notice),
+    h2(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 10 } },
+      h2("input", { type: "file", multiple: true, onChange: pickFiles, "aria-label": "\u9009\u62E9\u95EE\u5377\u9644\u4EF6", style: { ...control, padding: 4 } }),
+      button("\u767B\u8BB0\u9644\u4EF6", upload, busy || !picked.length),
+      picked.length ? h2("span", { style: { color: color.muted } }, `\u5F85\u767B\u8BB0 ${picked.length} \u4EF6\uFF1A${picked.map((item) => item.name).join("\u3001")}`) : null
+    ),
+    h2(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end", marginBottom: 10 } },
+      h2("label", { style: { display: "grid", gap: 4 } }, "\u5F53\u4E8B\u4EBA", h2("input", { "aria-label": "\u95EE\u5377\xB7\u5F53\u4E8B\u4EBA", value: answers.\u5F53\u4E8B\u4EBA, style: control, onChange: (e) => setAnswers({ ...answers, \u5F53\u4E8B\u4EBA: e.target.value }) })),
+      h2("label", { style: { display: "grid", gap: 4 } }, "\u6848\u7531", h2("input", { "aria-label": "\u95EE\u5377\xB7\u6848\u7531", value: answers.\u6848\u7531, style: control, onChange: (e) => setAnswers({ ...answers, \u6848\u7531: e.target.value }) })),
+      button("\u4FDD\u5B58\u7B54\u6848", saveAnswers, busy),
+      button("\u91CD\u7F6E\u95EE\u5377", reinitialize, busy),
+      button("\u5237\u65B0", () => run(async () => {
+        await loadLease();
+        await loadFiles();
+      }), busy)
+    ),
+    h2("div", { style: { overflowX: "auto" } }, h2(
+      "table",
+      { style: { width: "100%", borderCollapse: "collapse" } },
+      h2("thead", null, h2("tr", null, ["\u7F16\u53F7", "\u6587\u4EF6\u540D", "\u683C\u5F0F", "\u5927\u5C0F", "\u6743\u9650", "\u7559\u5B58", "\u9875\u6570/\u5931\u8D25", "\u64CD\u4F5C"].map((text) => h2("th", { key: text, style: { textAlign: "left", padding: 8, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, text)))),
+      h2("tbody", null, files.map((file) => h2(
+        "tr",
+        { key: file.number },
+        td(file.number),
+        td(file.filename),
+        td((file.meta?.extension || file.mime || "").slice(0, 28)),
+        td(`${file.size} \u5B57\u8282`),
+        td(file.private ? "\u79C1\u6709\uFF08\u540D\u5355/\u4F1A\u8BDD\uFF09" : "\u4F1A\u8BDD\u5171\u4EAB\uFF08\u4ECD\u9700\u8BA4\u8BC1\uFF09"),
+        td(file.persistent ? "\u7559\u5B58\u6210\u54C1" : "\u4F1A\u8BDD\u4E34\u65F6"),
+        td(file.meta?.pagesError ? `\u5931\u8D25\uFF1A${file.meta.pagesError}` : file.meta?.pages != null ? String(file.meta.pages) + " \u9875" : Array.isArray(file.meta?.perPage) ? `\u9010\u9875 ${file.meta.perPage.filter((item) => item.ok).length}/${file.meta.perPage.length}` : "\u2014"),
+        td(h2("div", { style: { display: "flex", gap: 6 } }, button("\u6253\u5F00", () => openFile(file), busy, { "aria-label": "\u6253\u5F00 " + file.filename }), button("\u4E0B\u8F7D", () => downloadFile(file), busy, { "aria-label": "\u4E0B\u8F7D " + file.filename })))
+      )))
+    )),
+    files.length === 0 ? h2("p", { style: { color: color.muted, padding: "10px 0" } }, "\u672C\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u767B\u8BB0\u9644\u4EF6\u3002") : h2("p", { style: { color: color.muted } }, `\u5171 ${files.length} \u4EF6${failed ? `\uFF0C\u5176\u4E2D ${failed} \u4EF6\u5143\u6570\u636E\u5931\u8D25\uFF08\u5217 unknown\uFF0C\u4E0D\u5192\u771F\u5B9E\u9875\u6570\uFF09` : ""}\uFF1B\u5217\u8868\u5F62\u6001\u7684 size/path \u53EA\u53D6\u9996\u4EF6\uFF08\u670D\u52A1\u7AEF\u6807\u6CE8 firstItemOnly\uFF09\uFF0C\u9010\u9879\u89C1\u4E0A\u8868\u3002`),
+    preview && h2(
+      "div",
+      { "data-interview-preview": true, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 12, marginTop: 10 } },
+      h2("strong", null, preview.file.filename),
+      h2("span", { style: { color: color.muted } }, ` \xB7 ${preview.size} \u5B57\u8282 \xB7 \u7F16\u53F7 ${preview.file.number}`),
+      preview.text ? h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", marginTop: 8 } }, preview.text) : h2("p", { style: { color: color.muted, marginTop: 6 } }, "\u4E8C\u8FDB\u5236\u9644\u4EF6\u4E0D\u5185\u8054\u9884\u89C8\uFF1B\u7528\u300C\u4E0B\u8F7D\u300D\u53D6\u539F\u4EF6\u3002" + (preview.localPath ? "\uFF08\u5927\u539F\u4EF6\u672C\u673A\u8DEF\u5F84\uFF1A" + preview.localPath + "\uFF09" : "")),
+      button("\u5173\u95ED\u9884\u89C8", () => setPreview(null), busy)
+    )
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId } = {}) {
   const [rows, setRows] = useState2([]), [procedures, setProcedures] = useState2({});
   const [query, setQuery] = useState2(""), [status, setStatus] = useState2("");
@@ -30246,7 +30404,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           await open(selected.case.id);
           setNotice(result.partial?.fee || "\u6848\u4EF6\u6765\u6E90\u8D39\u7528\u5DF2\u5173\u8054\uFF0C\u91CD\u590D\u63D0\u4EA4\u4E0D\u4F1A\u589E\u52A0\u8BB0\u5F55\u3002");
         }), busy), h2("p", { style: { color: color.muted } }, "\u6807\u7684\u989D\u4E0E\u4EE3\u7406\u8D39\u5206\u522B\u767B\u8BB0\u3002\u5B9E\u9645\u5230\u8D26\u3001\u4EBA\u5DE5\u6539\u8D26\u548C\u5220\u9664\u7531\u552F\u4E00\u8D39\u7528\u53F0\u8D26\u4FDD\u5B58\uFF1B\u91CD\u590D\u7ED3\u6848\u4E0D\u8986\u76D6\u8FD9\u4E9B\u8BB0\u5F55\u3002")),
-        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["notes", "\u529E\u6848\u7B14\u8BB0"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
+        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["notes", "\u529E\u6848\u7B14\u8BB0"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(
           "div",
           null,
@@ -30342,6 +30500,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             await open(selected.case.id);
           });
         }, style: { display: "flex", gap: 8 } }, h2("input", { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: "\u672C\u673A\u539F\u4EF6\u7684\u5B8C\u6574\u8DEF\u5F84", "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", style: { ...control, flex: 1 } }), h2("button", { type: "submit", disabled: busy, style: control }, "\u767B\u8BB0\u539F\u4EF6")), evidence.map((item) => h2("p", { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 }, `${item.name || item.fileName} \xB7 ${item.size} \u5B57\u8282${item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""}`)), h2(CaseMaterialJobs, { caseId: selected.case.id }), h2(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+        tab === "interview" && h2(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
         tab === "notes" && h2("div", null, selected.notes.map((n) => {
           const extra = noteExtras[n.id];
           return h2(
