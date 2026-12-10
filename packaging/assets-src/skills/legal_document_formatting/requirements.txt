@@ -11,3 +11,9 @@ reportlab>=4.2,<5
 # 不加第二 Docxodus 或旧 xlsx。
 docxtpl==0.20.2
 Jinja2==3.1.6
+# P03-W50 A1027：docxcompose 2.2.0（reference-format 命令的页眉/页脚关系复制与
+# 样式/编号导入原语；MIT）。源包已备：方案目录
+# 补读源码/docxcompose/source/docxcompose-2.2.0/（composer.py、pyproject.toml），
+# 构建 wheel 进原 office-runtime 分发；不复制旧截取目录 template.py。与
+# DOCS-TEMPLATE-BATCH-01 冻结清单共用同 worker 同环境。
+docxcompose==2.2.0

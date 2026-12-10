@@ -859,3 +859,426 @@ section('P03-W04', '修订枚举/详情/整段插删宿主引擎与版本写面'
     await rig.close();
   }
 });
+
+
+section('P03-W50', '文书产出规范五件套＋补丁预览与审批 grants＋参考格式规范化', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+
+  const rig = await absorbRig({
+    prefix: 'abs-p03-w50-',
+    plugins: ['docs'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+  });
+  try {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+    const pngBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+    const xmlPartOf = async base64 => await (await JSZip.loadAsync(Buffer.from(base64, 'base64'))).file('word/document.xml').async('string');
+    const step = label => console.log('P03W50::' + label);
+
+    // ---- 合成材料 1：三节混横竖源件（default 页眉脚；第 1 节横向；正文含表格） ----
+    const sourceDocumentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W}" xmlns:r="${R}">
+  <w:body>
+    <w:p><w:r><w:t>首节条款：甲方应在十日内支付首期款项。</w:t></w:r></w:p>
+    <w:tbl><w:tr><w:tc><w:p><w:r><w:t>首节表格：标的额壹佰万元</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:sectPr>
+      <w:headerReference w:type="default" r:id="rIdH1"/><w:footerReference w:type="default" r:id="rIdF1"/>
+      <w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr></w:pPr></w:p>
+    <w:p><w:r><w:t>次节条款：本节为横向页，用于参考格式对齐。</w:t></w:r></w:p>
+    <w:p><w:pPr><w:sectPr>
+      <w:headerReference w:type="default" r:id="rIdH2"/><w:footerReference w:type="default" r:id="rIdF2"/>
+      <w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr></w:pPr></w:p>
+    <w:p><w:r><w:t>末节条款：本节无显式页眉引用（链接前一节）。</w:t></w:r></w:p>
+    <w:sectPr>
+      <w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+    const sourceHeader1 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W}"><w:p><w:r><w:t>源件第一节页眉</w:t></w:r></w:p></w:hdr>`;
+    const sourceHeader2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W}"><w:p><w:r><w:t>源件第二节页眉</w:t></w:r></w:p></w:hdr>`;
+    const sourceFooter = text => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}"><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:ftr>`;
+    const sourceStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="CustomX"><w:name w:val="CustomX"/><w:pPr><w:spacing w:after="120"/></w:pPr><w:rPr><w:sz w:val="24"/></w:rPr></w:style></w:styles>`;
+    const sourceSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"/>`;
+    const sourceNumbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="7"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+
+    const makeSourceZip = async () => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`);
+      zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+      zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="${R}/settings" Target="settings.xml"/><Relationship Id="rIdN1" Type="${R}/numbering" Target="numbering.xml"/><Relationship Id="rIdH1" Type="${R}/header" Target="header1.xml"/><Relationship Id="rIdH2" Type="${R}/header" Target="header2.xml"/><Relationship Id="rIdF1" Type="${R}/footer" Target="footer1.xml"/><Relationship Id="rIdF2" Type="${R}/footer" Target="footer2.xml"/></Relationships>`);
+      zip.file('word/document.xml', sourceDocumentXml);
+      zip.file('word/header1.xml', sourceHeader1);
+      zip.file('word/header2.xml', sourceHeader2);
+      zip.file('word/footer1.xml', sourceFooter('源件第一节页脚'));
+      zip.file('word/footer2.xml', sourceFooter('源件第二节页脚'));
+      zip.file('word/styles.xml', sourceStyles);
+      zip.file('word/settings.xml', sourceSettings);
+      zip.file('word/numbering.xml', sourceNumbering);
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+
+    // ---- 合成材料 2：参考件（图片页眉 + 外链 + 悬空 rId9 空洞超链接 + PAGE 页脚 +
+    // 同 styleId 不同属性 + 自有编号 numId 3 + evenAndOddHeaders 设置） ----
+    const refHeaderRich = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:w="${W}" xmlns:r="${R}" xmlns:a="${A}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+  <w:p><w:pPr><w:pStyle w:val="CustomX"/></w:pPr><w:r><w:t>参考页眉·格式样张</w:t></w:r></w:p>
+  <w:p><w:r><w:drawing><wp:inline><wp:extent cx="990600" cy="990600"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="参考图片"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId5"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="990600" cy="990600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>
+  <w:p><w:hyperlink r:id="rId9"><w:r><w:rPr><w:color w:val="0000FF"/></w:rPr><w:t>空洞超链接</w:t></w:r></w:hyperlink></w:p>
+  <w:p><w:hyperlink r:id="rId7"><w:r><w:t>参考法规链接</w:t></w:r></w:hyperlink></w:p>
+  <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="3"/></w:numPr></w:pPr><w:r><w:t>参考页眉列表项</w:t></w:r></w:p>
+</w:hdr>`;
+    const refFooterRich = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W}"><w:p><w:r><w:t>参考页脚文字 </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`;
+    const refHeaderPlain = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W}"><w:p><w:r><w:t>参考件第 0 节页眉</w:t></w:r></w:p></w:hdr>`;
+    const refStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="CustomX"><w:name w:val="CustomX"/><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style></w:styles>`;
+    const refSettings = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"><w:evenAndOddHeaders/></w:settings>`;
+    const refNumbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="·"/></w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+
+    const makeReferenceZip = async () => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`);
+      zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+      zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="${R}/settings" Target="settings.xml"/><Relationship Id="rIdN1" Type="${R}/numbering" Target="numbering.xml"/><Relationship Id="rIdH1" Type="${R}/header" Target="header1.xml"/><Relationship Id="rIdH2" Type="${R}/header" Target="header2.xml"/><Relationship Id="rIdF2" Type="${R}/footer" Target="footer2.xml"/></Relationships>`);
+      zip.file('word/_rels/header2.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="${R}/image" Target="media/image1.png"/><Relationship Id="rId7" Type="${R}/hyperlink" Target="https://example.invalid/参考法规" TargetMode="External"/></Relationships>`);
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W}" xmlns:r="${R}">
+  <w:body>
+    <w:p><w:r><w:t>参考件第 0 节正文。</w:t></w:r></w:p>
+    <w:p><w:pPr><w:sectPr>
+      <w:headerReference w:type="default" r:id="rIdH1"/>
+      <w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr></w:pPr></w:p>
+    <w:p><w:r><w:t>参考件第 1 节正文。</w:t></w:r></w:p>
+    <w:p><w:pPr><w:sectPr>
+      <w:headerReference w:type="default" r:id="rIdH2"/><w:footerReference w:type="default" r:id="rIdF2"/>
+      <w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr></w:pPr></w:p>
+    <w:p><w:r><w:t>参考件第 2 节正文。</w:t></w:r></w:p>
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`);
+      zip.file('word/header1.xml', refHeaderPlain);
+      zip.file('word/header2.xml', refHeaderRich);
+      zip.file('word/footer2.xml', refFooterRich);
+      zip.file('word/styles.xml', refStyles);
+      zip.file('word/settings.xml', refSettings);
+      zip.file('word/numbering.xml', refNumbering);
+      zip.file('word/media/image1.png', pngBytes);
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+
+    const sourceBytes = await makeSourceZip();
+    const referenceBytes = await makeReferenceZip();
+    step('1 导入源件并按参考格式对齐第 1 节');
+    const imported = (await rig.request('/docx/import', { filename: '三节混排源件.docx', contentBase64: sourceBytes.toString('base64') })).body;
+    assert.equal(imported.revision, 1, '导入应为版本 1');
+    const sourceId = imported.document.id;
+    const aligned = await rig.request('/format/reference', { documentId: sourceId, expected_revision: 1,
+      reference_base64: referenceBytes.toString('base64'), scope: '1' });
+    assert.equal(aligned.status, 200, '对齐应成功：' + JSON.stringify(aligned.body).slice(0, 400));
+    assert.equal(aligned.body.ok, true);
+    assert.notEqual(aligned.body.document_id, sourceId, '结果应为入库新副本');
+    assert.deepEqual(aligned.body.sections.selected, [1], '只选第 1 节');
+    assert.ok(aligned.body.changes.headers_copied >= 1 && aligned.body.changes.footers_copied >= 1, '页眉脚应各复制一份');
+    assert.ok(aligned.body.changes.page_fields_preserved >= 1, 'PAGE 域构造应随 part 原文保留');
+    assert.ok((aligned.body.skipped || []).some(row => /rId9/.test(row.reason || '')), '悬空 rId9 应具名记 skipped');
+    const alignedCopyId = aligned.body.document_id;
+    const alignedCopyBytes = Buffer.from((await rig.request('/docx/open?documentId=' + encodeURIComponent(alignedCopyId))).body.contentBase64, 'base64');
+    const copyZip = await JSZip.loadAsync(alignedCopyBytes);
+    const copyDoc = await copyZip.file('word/document.xml').async('string');
+    const sectprs = [...copyDoc.matchAll(/<w:sectPr[\s\S]*?<\/w:sectPr>/g)].map(match => match[0]);
+    assert.equal(sectprs.length, 3, '三节结构应保持');
+    // 选中节（sectPr[1]）应换成参考 A4 纵向且 orient 残留被撤
+    assert.ok(sectprs[1].includes('w:w="11906"') && sectprs[1].includes('w:h="16838"'), '选中节页面应为参考 A4');
+    assert.ok(!sectprs[1].includes('landscape'), '选中节不应残留横向 orient');
+    assert.ok(/headerReference[^>]*r:id="(rId\d+)"/.test(sectprs[1]) && /footerReference[^>]*r:id="(rId\d+)"/.test(sectprs[1]), '选中节应挂新页眉脚引用');
+    // 未选节与正文对象不变
+    assert.ok(sectprs[0].includes('w:w="12240"') && sectprs[0].includes('rIdH1'), '未选节 0（纵向页眉 rIdH1）应原样');
+    assert.ok(sectprs[2].includes('w:w="12240"') && !sectprs[2].includes('headerReference'), '未选节 2（正文级 sectPr 无页眉引用）应原样');
+    assert.ok(copyDoc.includes('首节条款：甲方应在十日内支付首期款项。') && copyDoc.includes('标的额壹佰万元')
+      && copyDoc.includes('次节条款') && copyDoc.includes('末节条款'), '正文对象与文字应全部保留');
+    step('2 复制件页眉部件：图片/URL/文字/新样式/新编号全在，悬空引用保留');
+    const copyRels = await copyZip.file('word/_rels/document.xml.rels').async('string');
+    const newHeaderRid = /headerReference[^>]*r:id="(rId\d+)"/.exec(sectprs[1])[1];
+    const newFooterRid = /footerReference[^>]*r:id="(rId\d+)"/.exec(sectprs[1])[1];
+    const headerRel = new RegExp('Id="' + newHeaderRid + '"[^>]*Target="([^"]+)"').exec(copyRels);
+    const footerRel = new RegExp('Id="' + newFooterRid + '"[^>]*Target="([^"]+)"').exec(copyRels);
+    assert.ok(headerRel && footerRel, '新页眉脚引用应有对应关系');
+    const headerPartName = 'word/' + headerRel[1].replace(/^\//, '');
+    const footerPartName = 'word/' + footerRel[1].replace(/^\//, '');
+    const copiedHeader = await copyZip.file(headerPartName).async('string');
+    const copiedFooter = await copyZip.file(footerPartName).async('string');
+    assert.ok(copiedHeader.includes('参考页眉·格式样张'), '页眉文字应随 part 原文保留');
+    const embedRid = /r:embed="(rId\d+)"/.exec(copiedHeader)[1];
+    assert.notEqual(embedRid, 'rId5', '图片 r:embed 应重绑为新 rId');
+    const headerRelsName = headerPartName.replace('word/', 'word/_rels/') + '.rels';
+    const copiedHeaderRels = await copyZip.file(headerRelsName).async('string');
+    const imageRel = new RegExp('Id="' + embedRid + '"[^>]*Target="([^"]+)"').exec(copiedHeaderRels);
+    assert.ok(imageRel, '图片 r:embed 应有重绑后的关系');
+    const imagePartName = headerPartName.replace(/header\d+\.xml$/, '') + imageRel[1].replace(/^\//, '');
+    const copiedImage = await copyZip.file(imagePartName.replace(/^word\/word\//, 'word/')).async('nodebuffer');
+    assert.ok(copiedImage.equals(pngBytes), '参考页眉图片字节应逐字节保留');
+    const linkPattern = new RegExp('Id="(rId\\d+)"[^>]*Target="https://example\\.invalid/(%E5%8F%82%E8%80%83%E6%B3%95%E8%A7%84|参考法规)"');
+    const linkRel = linkPattern.exec(copiedHeaderRels);
+    assert.ok(linkRel, '外部超链接关系应保留原 URL');
+    const reboundLinkRid = /<w:hyperlink r:id="(rId\d+)"><w:r><w:t>参考法规链接/.exec(copiedHeader);
+    assert.ok(reboundLinkRid && reboundLinkRid[1] === linkRel[1], '超链接 r:id 应重绑到新关系（无断链）');
+    assert.ok(copiedHeader.includes('rId9'), '空洞超链接 rId9 应原样保留（不伪造断链修复）');
+    assert.ok(copiedFooter.includes('参考页脚文字') && copiedFooter.includes('PAGE'), '页脚非 PAGE 文字与 PAGE 域构造应全保留');
+    // 同 styleId 不同属性：新样式独立，引用只改写匹配原 styleId 的
+    const copyStyles = await copyZip.file('word/styles.xml').async('string');
+    assert.ok(/w:styleId="CustomX"/.test(copyStyles) && /<w:sz w:val="24"\/>/.test(copyStyles), '目标原 CustomX 样式应原样保留（sz24 非 bold）');
+    const newStyleId = [...copyStyles.matchAll(/w:styleId="(CustomX[^"]+)"/g)].map(match => match[1]).find(id => id !== 'CustomX');
+    assert.ok(newStyleId && newStyleId !== 'CustomX', '参考同 id 不同属性样式应新增独立 id');
+    assert.ok(new RegExp('w:styleId="' + newStyleId + '"[\\s\\S]{0,300}<w:b/>').test(copyStyles), '新样式应带参考属性（bold）');
+    assert.ok(copiedHeader.includes(`w:pStyle w:val="${newStyleId}"`), '复制件样式引用应改写到新 id');
+    assert.ok(!copiedHeader.includes('w:pStyle w:val="CustomX"'), '复制件不应残留指向目标原样式的引用');
+    assert.ok(!copyDoc.includes(`w:pStyle w:val="${newStyleId}"`), '正文样式引用不得被波及（混段不全变）');
+    // 编号：目标 numId 7 定义与引用继续；参考 numId 3 映射为新独立 id
+    const copyNumbering = await copyZip.file('word/numbering.xml').async('string');
+    assert.ok(copyNumbering.includes('w:numId="7"') && copyNumbering.includes('w:abstractNumId="0"'), '目标原列表定义应继续保留');
+    const newNumId = (new RegExp('<w:num w:numId="(\\d+)"><w:abstractNumId w:val="1"/>').exec(copyNumbering) || [])[1];
+    assert.ok(newNumId && newNumId !== '3', '参考编号应映射为新增独立 numId');
+    assert.ok(copiedHeader.includes(`w:numId w:val="${newNumId}"`), '复制件编号引用应改写到新 numId');
+    assert.ok(!copiedHeader.includes('w:numId w:val="3"'), '复制件不应残留指向参考编号的旧引用');
+    // evenAndOddHeaders 设置镜像（源无 → 补）
+    const copySettings = await copyZip.file('word/settings.xml').async('string');
+    assert.ok(copySettings.includes('evenAndOddHeaders'), '参考件 doc 级 evenAndOddHeaders 应镜像到结果');
+    step('3 负向：非法路径/坏参考件/版本冲突均具名拒绝且原件不动');
+    const stale = await rig.request('/format/reference', { documentId: sourceId, expected_revision: 2,
+      reference_base64: referenceBytes.toString('base64'), scope: '1' });
+    assert.equal(stale.status, 409, 'expected_revision 过期应 409（版本冲突不覆盖）');
+    const badRef = await rig.request('/format/reference', { documentId: sourceId, expected_revision: 1,
+      reference_base64: Buffer.from('not-a-zip').toString('base64'), scope: '1' });
+    assert.equal(badRef.status, 400, '坏参考件应 400 具名拒绝');
+    assert.ok(/校验未通过|数据无效/.test(String(badRef.body.error)), '拒绝应具名：' + badRef.body.error);
+    const badScope = await rig.request('/format/reference', { documentId: sourceId, expected_revision: 1,
+      reference_base64: referenceBytes.toString('base64'), scope: '9' });
+    assert.equal(badScope.status, 502, 'scope 越界应由 worker 具名失败转 502');
+    assert.ok(/out of range/.test(String(badScope.body.error?.message ?? badScope.body.error)), '越界拒绝应带 worker 具名原因：' + (badScope.body.error?.message ?? badScope.body.error));
+    assert.equal((await rig.request('/docx/open?documentId=' + encodeURIComponent(sourceId))).body.revision, 1, '全部失败路线后原件版本不变（不覆盖原件）');
+    step('4 结构识别输入：乱序/重复/少返/低置信/越界不错误套段');
+    const structureZip = new JSZip();
+    structureZip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>`);
+    structureZip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    structureZip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="${R}/settings" Target="settings.xml"/></Relationships>`);
+    structureZip.file('word/styles.xml', sourceStyles);
+    structureZip.file('word/settings.xml', sourceSettings);
+    structureZip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W}"><w:body>
+  <w:p><w:r><w:t>一、总则条款。</w:t></w:r></w:p>
+  <w:p><w:r><w:t>甲乙双方经协商一致，订立本合同。</w:t></w:r></w:p>
+  <w:p><w:r><w:t>（一）付款安排。</w:t></w:r></w:p>
+  <w:p><w:r><w:t>末段：未尽事宜由双方协商解决。</w:t></w:r></w:p>
+  <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+</w:body></w:document>`);
+    const structureSourceBytes = await structureZip.generateAsync({ type: 'nodebuffer' });
+    const structureSource = (await rig.request('/docx/import', { filename: '结构识别源件.docx',
+      contentBase64: structureSourceBytes.toString('base64') })).body;
+    const structured = await rig.request('/format/reference', { documentId: structureSource.document.id, expected_revision: 1,
+      reference_base64: referenceBytes.toString('base64'), scope: 'all',
+      structure: { items: [
+        { index: 3, level: 1 },
+        { index: 0, level: 2 }, { index: 0, level: 1 },
+        { index: 9, level: 1 },
+        { index: 2, level: 0 },
+        { index: 1, level: 2, confidence: 0.4 },
+      ] } });
+    assert.equal(structured.status, 200, '结构识别对齐应成功：' + JSON.stringify(structured.body).slice(0, 300));
+    const structure = structured.body.structure;
+    assert.ok(structure.applied.some(row => row.index === 3 && row.level === 1 && row.source === 'llm'), '乱序项应按 index 归位（段落 3 大纲 1）');
+    assert.ok(structure.applied.some(row => row.index === 2 && row.level === 2 && row.source === 'rule-fallback'), '未被覆盖的「（一）」段应走规则兜底且标来源');
+    assert.equal(structure.applied.filter(row => row.index === 0).length, 0, '重复 index 不得套段');
+    assert.equal(structure.pending_candidates.filter(row => row.index === 0).length, 2, '重复 index 应双双留待确认');
+    assert.ok(structure.pending_candidates.some(row => row.index === 1 && /low confidence/.test(row.reason)), '低置信项应留待确认候选');
+    assert.ok(structure.rejected.some(row => row.index === 9 && /out of range/.test(row.reason)), '越界 index 应具名拒绝');
+    assert.ok(structure.rejected.some(row => row.index === 2 && /invalid level/.test(row.reason)), '非法 level 应具名拒绝');
+    const structureCopyBytes = Buffer.from((await rig.request('/docx/open?documentId=' + encodeURIComponent(structured.body.document_id))).body.contentBase64, 'base64');
+    const structureDoc = await (await JSZip.loadAsync(structureCopyBytes)).file('word/document.xml').async('string');
+    const paraWithLevel = (text, level) => new RegExp('<w:p[ >](?:(?!</w:p>)[\\s\\S])*?<w:outlineLvl w:val="' + level + '"/>(?:(?!</w:p>)[\\s\\S])*?' + text).test(structureDoc)
+      || new RegExp('<w:p[ >](?:(?!</w:p>)[\\s\\S])*?' + text + '(?:(?!</w:p>)[\\s\\S])*?<w:outlineLvl w:val="' + level + '"/>').test(structureDoc);
+    assert.ok(paraWithLevel('未尽事宜由双方协商解决', '0'), '段落 3 应带大纲级别 0（level 1）');
+    assert.ok(paraWithLevel('付款安排', '1'), '段落 2（规则兜底）应带大纲级别 1（level 2）');
+    assert.ok(!new RegExp('总则条款(?:(?!</w:p>)[\\s\\S])*?<w:outlineLvl').test(structureDoc), '重复 index 段不得带大纲级别');
+    step('5 preparePatch：幂等 patchId、不写库、批准后走现有 edit、基线过期具名冲突');
+    const patchEdits = [
+      { find: '十日内', replace: '十五日内', context_before: '甲方应在', context_after: '支付首期款项' },
+      { find: '横向页，用于参考格式对齐', replace: '横向页，格式已对齐', context_before: '本节为', context_after: '' },
+    ];
+    const prepare1 = await rig.request('/docx/patch/prepare', { document_id: sourceId, expected_revision: 1,
+      author: 'Juscite Agent', edits: patchEdits });
+    assert.equal(prepare1.status, 200, 'preparePatch 应成功');
+    assert.equal(prepare1.body.baseRevision, 1, '预览应带基线版本');
+    assert.equal(prepare1.body.documentId, sourceId, '预览应带同原件 docId');
+    assert.equal(prepare1.body.items.length, 2, '两条修改应各出一条预览');
+    assert.ok(prepare1.body.items.every(row => row.fidelity === 'exact'), '引擎路径预览应为 exact 保真');
+    assert.ok(prepare1.body.items.every(row => (row.before || row.after) && Array.isArray(row.wIds)), '每条预览应带 before/after 与原生修订编号');
+    const patchId = prepare1.body.patchId;
+    const changesBeforePrepare = (await rig.request('/docx/changes?documentId=' + encodeURIComponent(sourceId) + '&after=0')).body.items.length;
+    const prepare2 = await rig.request('/docx/patch/prepare', { document_id: sourceId, expected_revision: 1,
+      author: 'Juscite Agent', edits: patchEdits });
+    assert.equal(prepare2.body.patchId, patchId, '同输入 patchId 应幂等相同');
+    assert.equal((await rig.request('/docx/open?documentId=' + encodeURIComponent(sourceId))).body.revision, 1, 'preparePatch 不得升版（不写库）');
+    assert.equal((await rig.request('/docx/changes?documentId=' + encodeURIComponent(sourceId) + '&after=0')).body.items.length, changesBeforePrepare, 'preparePatch 不得产生修订卡记录（批准前取消=零写入，imported 基线行不计）');
+    // 批准后执行走现有 edit（patchId+expected_revision 绑定）
+    const appliedEdit = await rig.tool('docx_edit', { document_id: sourceId, expected_revision: 1, patchId, author: 'Juscite Agent', edits: patchEdits });
+    assert.equal(appliedEdit.status, 'applied', '已批准补丁应经现有 edit 应用');
+    assert.equal(appliedEdit.revision, 2, '执行应产出一份 canonical 新版本');
+    const changesAfter = (await rig.request('/docx/changes?documentId=' + encodeURIComponent(sourceId) + '&after=0')).body.items;
+    const appliedRows = changesAfter.filter(row => row.status === 'applied');
+    assert.ok(appliedRows.length === 2 && appliedRows.every(row => row.changeIds.length > 0), '执行后应有原生修订卡（docx_changes，两条 applied）');
+    // patchId 与内容绑定：换内容配旧 patchId 具名拒绝
+    await assert.rejects(
+      rig.tool('docx_edit', { document_id: sourceId, expected_revision: 2, patchId, author: 'Juscite Agent',
+        edits: [{ find: '十五日内', replace: '二十日内', context_before: '甲方应在', context_after: '支付首期款项' }] }),
+      error => /补丁预览与执行内容不一致/.test(error.message), 'patchId 与 edits 绑定不一致应具名拒绝',
+    );
+    // 基线过期具名冲突（拒绝执行不覆盖 = 草稿保留）
+    await assert.rejects(
+      rig.tool('docx_edit', { document_id: sourceId, expected_revision: 1, author: 'Juscite Agent',
+        edits: [{ find: '十五日内', replace: '二十日内' }] }),
+      error => /新版本|409/.test(error.message), '基线过期应具名 409 拒绝',
+    );
+    assert.equal((await rig.request('/docx/open?documentId=' + encodeURIComponent(sourceId))).body.revision, 2, '冲突拒绝后版本不变');
+    step('5b 按新 SKILL 写三条修改并拒绝一处（预期1：真实侧栏/拒绝恢复/重开保留）');
+    const skillDocZip = new JSZip();
+    skillDocZip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/><Override PartName="/word/media/image1.png" ContentType="application/png"/></Types>`);
+    skillDocZip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+    skillDocZip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="${R}/settings" Target="settings.xml"/><Relationship Id="rIdP1" Type="${R}/image" Target="media/image1.png"/></Relationships>`);
+    skillDocZip.file('word/styles.xml', sourceStyles);
+    skillDocZip.file('word/settings.xml', sourceSettings);
+    skillDocZip.file('word/media/image1.png', pngBytes);
+    skillDocZip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>
+  <w:p><w:r><w:t>第一条：付款期限为十日。</w:t></w:r></w:p>
+  <w:p><w:r><w:t>第二条：交付地点为北京市。</w:t></w:r></w:p>
+  <w:p><w:r><w:t>第三条：争议由被告住所地法院管辖。</w:t></w:r></w:p>
+  <w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:10pt;height:10pt"><v:imagedata r:id="rIdP1"/></v:shape></w:pict></w:r></w:p>
+  <w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>
+</w:body></w:document>`);
+    const skillDoc = (await rig.request('/docx/import', { filename: 'SKILL三条修改件.docx',
+      contentBase64: (await skillDocZip.generateAsync({ type: 'nodebuffer' })).toString('base64') })).body;
+    const threeEdits = await rig.tool('docx_edit', { document_id: skillDoc.document.id, expected_revision: 1, author: 'Juscite Agent',
+      edits: [
+        { find: '十日', replace: '十五日', context_before: '付款期限为', context_after: '' },
+        { find: '北京市', replace: '上海市', context_before: '交付地点为', context_after: '' },
+        { find: '被告住所地', replace: '原告住所地', context_before: '争议由', context_after: '法院管辖' },
+      ] });
+    assert.equal(threeEdits.status, 'applied', '按 SKILL 写三条修改应全部应用（原生修订）');
+    assert.equal(threeEdits.changes.length, 3, '三条修改应各成一条侧栏修订卡');
+    assert.ok(threeEdits.changes.every(change => (change.deletedText || change.insertedText) && Array.isArray(change.wIds) && change.wIds.length > 0), '每条应带真实 before/after 与原生修订编号');
+    const skillChangeRows = (await rig.request('/docx/changes?documentId=' + encodeURIComponent(skillDoc.document.id) + '&after=0')).body.items.filter(row => row.status === 'applied');
+    assert.ok(skillChangeRows.length === 3 && skillChangeRows.every(row => typeof row.paragraphIndex === 'number' && row.author === 'Juscite Agent'), '侧栏事件行应带段落定位与作者（来源）');
+    // 拒绝第 3 条 → 恢复原文；其余两条未决保留
+    const rejectThird = await rig.api('/docx/decide', { document_id: skillDoc.document.id, expected_revision: 2, action: 'reject', change_ids: threeEdits.changes[2].wIds.map(String) });
+    assert.equal(rejectThird.revision, 3, '拒绝第 3 条应升到版本 3');
+    await rig.reopen();
+    const skillReopened = (await rig.request('/docx/open?documentId=' + encodeURIComponent(skillDoc.document.id))).body;
+    assert.equal(skillReopened.revision, 3, '重开后版本一致');
+    // 拒绝恢复的原文可能被引擎按 run 边界拆开（如「被」+「告住所地…」），断言落在
+    // docx_read 的段落可见文本上，不用原始 XML 子串（run 拆分不改变语义）。
+    const skillReopenRead = await rig.tool('docx_read', { document_id: skillDoc.document.id });
+    const thirdPara = (skillReopenRead.paragraphs || []).find(row => row.text.includes('第三条'));
+    assert.ok(thirdPara && thirdPara.text.includes('被告住所地法院管辖') && !thirdPara.text.includes('原告住所地'), '拒绝的第 3 条应恢复原文（段文本核对）');
+    assert.ok((skillReopenRead.paragraphs || []).some(row => row.text.includes('十五日')) && (skillReopenRead.paragraphs || []).some(row => row.text.includes('上海市')), '未决的前两条修订重开仍保留（accepted-view 可见插入文字）');
+    const skillReopenEnum = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(skillDoc.document.id))).body.items;
+    const keptWIds = [...threeEdits.changes[0].wIds, ...threeEdits.changes[1].wIds].map(String);
+    const rejectedWIds = threeEdits.changes[2].wIds.map(String);
+    assert.ok(keptWIds.every(id => skillReopenEnum.some(row => String(row.id) === id)), '前两条未决修订的 w:id 重开后仍在修订清单');
+    assert.ok(rejectedWIds.every(id => !skillReopenEnum.some(row => String(row.id) === id)), '已拒绝修订的 w:id 不再在修订清单');
+    const skillImage = await (await JSZip.loadAsync(Buffer.from(skillReopened.contentBase64, 'base64'))).file('word/media/image1.png').async('nodebuffer');
+    assert.ok(skillImage.equals(pngBytes), '图片字节逐字节保留');
+
+    step('6 审批幂等与 scoped grants（隔离 gate 直驱）');
+    const { ApprovalGate, askToolApproval } = await import('../runtime/dist/server/approval-gate.js');
+    const { EventBus } = await import('../runtime/dist/server/events.js');
+    const bus = new EventBus(rig.store);
+    const mkEntry = (id, threadId) => ({ id, threadId, turnId: 'turn_' + threadId, toolName: 'docx_edit', summary: 'Run docx_edit', sessionId: '', permissionId: id, status: 'pending', createdAt: new Date().toISOString() });
+    const gateA = new ApprovalGate(rig.store, bus, { timeoutMs: 60_000 });
+    const parkedA = gateA.request(mkEntry('appr_p50_a', 't-a'));
+    assert.equal(gateA.decide('appr_p50_a', 'allow'), true, '首次 allow 应裁决成功');
+    assert.equal(await parkedA, 'allow', 'parked promise 应收敛 allow（恰一次执行）');
+    assert.equal(gateA.decide('appr_p50_a', 'allow'), true, '重复同决定应幂等回原结果');
+    assert.equal(gateA.get('appr_p50_a').status, 'allowed', '幂等复裁不得改变终态');
+    assert.equal(gateA.decide('appr_p50_a', 'deny'), false, '换决定应 409 面（不得二次执行）');
+    const gateB = new ApprovalGate(rig.store, bus, { timeoutMs: 20 });
+    const parkedB = gateB.request(mkEntry('appr_p50_b', 't-b'));
+    assert.equal(await parkedB, 'expired', 'TTL 到期应收敛 expired');
+    assert.equal(gateB.decide('appr_p50_b', 'allow'), false, '超时后 approve 不得二次执行');
+    assert.equal(gateB.decide('appr_p50_b', 'deny'), false, '超时后 deny 亦撞终态');
+    // scoped grants：always 豁免 → ask 不 park；session 不跨线程；changePreview 永不豁免；撤销后按现 policy 询问
+    const gateC = new ApprovalGate(rig.store, bus, { timeoutMs: 60_000 });
+    rig.store.createThread({ id: 't-g1', title: 't-g1', status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn_t-g1', thread_id: 't-g1', status: 'running' });
+    rig.store.createThread({ id: 't-g2', title: 't-g2', status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn_t-g2', thread_id: 't-g2', status: 'running' });
+    // askToolApproval 的 park 只有「裁决/TTL」两个收敛口——顺序 await+事后 decide
+    // 会把每个 park 拖满 60s TTL（组跑实证）。改并发：先订阅审批事件总线抓
+    // approvalId，park 挂起后立即裁决再 await 收敛。
+    const askParked = async (gate, threadId, tool, args, decision, turnId) => {
+      let approvalId = null
+      const stop = bus.subscribe(threadId, ev => { if (ev.kind === 'approval_requested' && ev.approvalId) approvalId = ev.approvalId })
+      try {
+        const pending = askToolApproval(gate, rig.store, bus, 'on-request', { threadId, tool, args, turnId })
+        for (let waited = 0; approvalId === null && waited < 5_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50))
+        assert.ok(approvalId, 'on-request 工具应先 park（approval_requested 事件到总线）')
+        gate.decide(approvalId, decision)
+        return { ...(await pending), approvalId }
+      } finally { stop() }
+    }
+    const noGrantAsk = await askParked(gateC, 't-g1', 'docx_edit', {}, 'deny', 'turn_t-g1');
+    assert.equal(noGrantAsk.required, true, '无授权应照常 park');
+    gateC.grantScope('docx_edit', 'session', 't-g1');
+    assert.equal(gateC.hasGrant('docx_edit', 't-g1'), 'session', 'session 授权应可查');
+    assert.equal(await askToolApproval(gateC, rig.store, bus, 'on-request', { threadId: 't-g1', tool: 'docx_edit', args: {}, turnId: 'turn_t-g1' }).then(row => row.required), false, 'session 授权在本线程应豁免');
+    const crossThreadAsk = await askParked(gateC, 't-g2', 'docx_edit', {}, 'deny', 'turn_t-g2');
+    assert.equal(crossThreadAsk.required, true, 'session 授权不得跨线程');
+    const otherToolAsk = await askParked(gateC, 't-g1', 'docx_read', {}, 'deny', 'turn_t-g1');
+    assert.equal(otherToolAsk.required, true, '授权不得跨工具身份');
+    gateC.grantScope('docx_edit', 'always');
+    assert.equal(gateC.hasGrant('docx_edit'), 'always', 'always 授权应可查');
+    assert.equal(await askToolApproval(gateC, rig.store, bus, 'on-request', { threadId: 't-g2', tool: 'docx_edit', args: {}, turnId: 'turn_t-g2' }).then(row => row.required), false, 'always 授权跨线程豁免 docx_edit（actualToolId 精确匹配）');
+    const previewAsk = await askParked(gateC, 't-g1', 'docx_edit', { changePreview: { patchId: 'p', items: [] } }, 'allow', 'turn_t-g1');
+    assert.equal(previewAsk.required, true, '带 changePreview 的调用不得被任何授权豁免（本次决定）');
+    gateC.revokeGrant('docx_edit', 'always');
+    assert.equal(gateC.hasGrant('docx_edit', 't-g1'), 'session', '撤销 always 后 session 授权仍各自独立');
+    gateC.revokeGrant('docx_edit', 'session', 't-g1');
+    assert.equal(gateC.hasGrant('docx_edit', 't-g1'), undefined, '撤销后豁免面消失（下一次按现 policy 询问）');
+    // 重启恢复：授权撤销状态持久（同一隔离 dataDir 新开 gate 读同一 approval-grants.json）
+    const gateD = new ApprovalGate(rig.store, bus, { timeoutMs: 60_000 });
+    gateD.grantScope('docx_format', 'always');
+    const gateE = new ApprovalGate(rig.store, bus, { timeoutMs: 60_000 });
+    assert.equal(gateE.hasGrant('docx_format'), 'always', 'always 授权应跨 gate 实例持久（重启恢复）');
+    gateE.revokeGrant('docx_format', 'always');
+    const gateF = new ApprovalGate(rig.store, bus, { timeoutMs: 60_000 });
+    assert.equal(gateF.hasGrant('docx_format'), undefined, '撤销状态应持久（重启不得复活旧授权）');
+    step('7 SKILL 五件套改点与客户端构建产物标记');
+    const skill = readFileSync(join(repo, 'packaging/assets-src/skills/cn-doc-doc-writer/SKILL.md'), 'utf8');
+    assert.ok(skill.includes('docx_edit') && skill.includes('docx_read'), 'SKILL 写入工具应统一为现 docx_edit/docx_read');
+    assert.ok(skill.includes('w:u') && skill.includes('真下划线'), '待填横线应为 w:u 真格式（禁 _ 字符冒充）');
+    assert.ok(skill.includes('docx_changes'), '版本链应引用 docx_changes');
+    assert.ok(skill.includes('不估算') && skill.includes('实际工具输出'), '字数应来自实际工具输出不估算');
+    assert.ok(skill.includes('原生 Word 修订') && skill.includes('红字只是装饰'), '改动应为原生修订（红字仅装饰）');
+    assert.ok(!skill.includes('本文书由AI辅助生成'), '不得要求文末固定 AI 免责声明');
+    assert.ok(!skill.includes('ShowCard') && !skill.includes('generate_document_choice_question') && !skill.includes('_modify(') && !skill.includes('FF0000'), '私有 MCP 工具/出卡/output 主档/红字方案应删除');
+    const builtClient = readFileSync(join(repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
+    assert.ok(builtClient.includes('data-patch-preview') && builtClient.includes('data-patch-item') && builtClient.includes('fidelity'), '构建产物应含补丁预览卡（docId/基线/条目/fidelity）');
+    assert.ok(builtClient.includes('data-patch-approve') && builtClient.includes('data-patch-cancel') && builtClient.includes('\\u672C\\u6B21\\u51B3\\u5B9A'), '构建产物应含「本次决定」批准/取消（不因历史授权跳过）');
+    assert.ok(builtClient.includes('format/reference') && builtClient.includes('data-ref-format') && builtClient.includes('\\u683C\\u5F0F\\u89C4\\u8303\\u5316'), '构建产物应含格式规范化按钮与面板（scope→预览→入库副本+差异提示）');
+  } finally {
+    await rig.close();
+  }
+});

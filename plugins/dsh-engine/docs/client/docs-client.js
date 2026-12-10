@@ -382,7 +382,7 @@
           manifest.manifest.conditions.map(row => h('p', { className: 'jd-muted', key: row.delivery_id },
             row.delivery_id + '：' + row.items.map(item => (item.item || '') + ' [' + (item.status || 'gap') + (item.owner ? ' · ' + item.owner : '') + ']').join('；'))))))
   }
-  function DocsPage({ onAskAgent } = {}) {
+  function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
@@ -422,6 +422,10 @@
     // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
     const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
     const batchInput = useRef()
+    // P03-W50：格式规范化（参考 DOCX+scope→/format/reference 入库副本）与补丁预览
+    //（changePreview 走 props；无历史授权跳过）状态。
+    const [refFormat, setRefFormat] = useState({ scope: 'all', name: '', result: null })
+    const refFormatInput = useRef()
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -688,6 +692,39 @@
       if (openAfter) await open(result.result.documentId, true)
       if (alive.current) setNotice('比较红线已另存为新文书 ' + result.result.documentId + '（两份输入未改动）')
     })
+    // P03-W50（A1027）：格式规范化——保存当前稿后选参考 DOCX，与 scope 一起交
+    // /format/reference；结果入库副本（原件不覆盖），提示与原件差异；失败走 act
+    // 具名错误且原件不动。
+    const pickReferenceFormat = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      refFormatInput.current.click()
+    })
+    const runReferenceFormat = file => act(async () => {
+      const entry = documentRef.current
+      if (!entry) throw new Error('先打开文书')
+      const result = await api('format/reference', { documentId: entry.id, expected_revision: entry.revision,
+        reference_base64: toBase64(new Uint8Array(await file.arrayBuffer())), scope: refFormat.scope.trim() || 'all' })
+      await refresh()
+      if (alive.current) {
+        setRefFormat(state => ({ ...state, name: file.name, result }))
+        const sections = result.sections || {}, changes = result.changes || {}
+        setNotice('已按参考格式对齐 section ' + JSON.stringify(sections.selected ?? [])
+          + '（页面节 ' + (changes.page_sections_aligned ?? 0) + ' · 页眉 ' + (changes.headers_copied ?? 0)
+          + ' · 页脚 ' + (changes.footers_copied ?? 0) + '）；原件未动，结果已入库副本 '
+          + (result.document_id || '') + '，请对照检查与原件差异。')
+      }
+    })
+    // P03-W50（A0969）：补丁预览「本次决定」默认裁决面——POST /v1/approvals/{id}
+    // allow/deny；批准后的执行由 Agent 侧走现有 docx_edit（宿主可注入
+    // onPatchDecision 覆盖）。历史授权不跳过本决定。
+    const defaultPatchDecision = (action, preview) => act(async () => {
+      if (!preview || typeof preview.approvalId !== 'string' || preview.approvalId === '') throw new Error('本次预览未绑定审批，无法裁决')
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/approvals/' + encodeURIComponent(preview.approvalId), 'POST', JSON.stringify({ decision: action }))
+      const value = JSON.parse(response.body || '{}')
+      if (!response.ok) throw new Error(value.message || value.error || '审批裁决未完成')
+      if (alive.current) setNotice('补丁预览已' + (action === 'allow' ? '批准' : '取消') + '（本次决定）· ' + preview.approvalId)
+    })
     async function save() {
       if (!editor.current || !documentRef.current) return
       if (savePromise.current) return savePromise.current
@@ -944,8 +981,10 @@
             name = (opened && opened.filename) || stem + ' [Edited V' + current.revision + '].docx'
           }
           const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }))),
+        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }), button('格式规范化', () => act(pickReferenceFormat), { disabled: busy || !current }))),
       h('input', { type: 'file', accept: '.docx', ref: compareInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runCompare(file); event.target.value = '' } }),
+      // P03-W50：格式规范化参考件选择（选件即预览对齐目标→确认调 /format/reference）。
+      h('input', { type: 'file', accept: '.docx', ref: refFormatInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runReferenceFormat(file); event.target.value = '' } }),
       h('input', { type: 'file', accept: '.doc,.docx', ref: fileInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) act(async () => {
         if (dirtyRef.current) await save()
         const result = await api('docx/import', { filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
@@ -1121,6 +1160,11 @@
           // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
           renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: row => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
           renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
+          // P03-W50：格式规范化面板（参考 DOCX+scope→入库副本+差异提示）与补丁预览
+          // 卡（changePreview 经 props；批准/取消=本次决定，无历史授权跳过）。
+          renderReferenceFormatPanel({ busy, hasCurrent: !!current, form: refFormat, result: refFormat.result,
+            onForm: setRefFormat, onPick: () => act(pickReferenceFormat) }),
+          renderPatchPreview({ preview: changePreview, busy, onDecide: onPatchDecision ?? defaultPatchDecision }),
           // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
           renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: value => setBulk(value), onDecide: action => bulkDecide(action) }),
           renderTurnGroups({ busy, proposals, onDownload: group => downloadTurnFinal(group) }),
@@ -1190,6 +1234,63 @@
       }
     })()
   }
+  // P03-W50（A0969）：补丁预览卡——Agent 批量修改前工具返回 changePreview 时的
+  // 决定面：渲染 docId/base_revision 与每条 before/after/fidelity；「本次决定」
+  // 批准/取消即时裁决（默认 POST /v1/approvals/{approvalId}，批准后的执行仍走
+  // 现有 docx_edit 链），不因历史授权跳过——卡片恒渲染、无 approvalId 时只读展示
+  // 并具名标注（不冒充可批准）。数据经 DocsPage 的 changePreview/onPatchDecision
+  // props 接入（宿主接线归 Agent 会话面）。
+  function renderPatchPreview({ preview, busy, onDecide } = {}) {
+    if (!preview) return null
+    const items = Array.isArray(preview.items) ? preview.items : []
+    return h('section', { className: 'jd-stage', 'aria-label': '补丁预览', 'data-patch-preview': String(preview.patchId || '') },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '补丁预览（Agent 批量修改）'),
+        h('p', { className: 'jd-muted' }, '文书 ' + (preview.documentId ?? preview.docId ?? '未记录')
+          + ' · 基线版本 ' + (preview.baseRevision ?? preview.base_revision ?? '未记录')
+          + ' · ' + items.length + ' 条修改')),
+      h('p', { className: 'jd-muted', 'data-patch-notice': '1' }, '本次决定：批准后按现有 docx_edit 写入原生修订；历史授权不跳过本预览。'),
+      items.map((row, index) => h('article', { className: 'jd-change', key: index, 'data-patch-item': String(row.index ?? index) },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.op || 'replace'),
+          h('span', null, 'fidelity ' + (row.fidelity || 'unknown') + ' · 段 ' + (row.paragraphIndex ?? '未记录'))),
+        h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, row.before || '（插入）')),
+        h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, row.after || '（删除）')))),
+      (preview.errors || []).length > 0 && h('p', { className: 'jd-error', role: 'alert' },
+        '被具名拒绝的条目：' + preview.errors.map(row => '#' + (row.index ?? '?') + ' ' + (row.reason || '')).join('；')),
+      typeof preview.approvalId === 'string' && preview.approvalId !== ''
+        ? h('div', { className: 'jd-actions' },
+            h('button', { type: 'button', disabled: !!busy, 'data-patch-approve': '1', onClick: () => onDecide?.('allow', preview) }, '批准执行（本次决定）'),
+            h('button', { type: 'button', disabled: !!busy, 'data-patch-cancel': '1', onClick: () => onDecide?.('deny', preview) }, '取消'))
+        : h('p', { className: 'jd-muted' }, '本次预览未绑定审批（无 approvalId），不冒充可批准；批准后的执行由 Agent 侧 docx_edit 走现有链。'))
+  }
+
+  // P03-W50（A1027）：格式规范化面板——选参考 DOCX 与 scope → 预览对齐目标（当前
+  // 文书+版本+选中 section）→ 确认调 /format/reference → 结果入库副本并提示与原件
+  // 差异（原件不覆盖；失败具名展示且原件不动）。
+  function renderReferenceFormatPanel({ busy, hasCurrent, form, result, onForm, onPick } = {}) {
+    const changes = (result && result.changes) || {}
+    return h('section', { className: 'jd-stage', 'aria-label': '格式规范化', 'data-ref-format': result ? String(result.document_id || '') : '' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '格式规范化'),
+        h('p', { className: 'jd-muted' }, '选参考 DOCX，按其页面几何与页眉/页脚对齐选中 section；正文对象不动，结果入库副本、原件不覆盖。'),
+        h('div', { className: 'jd-actions' },
+          h('select', { value: form.scope, disabled: busy || !hasCurrent, 'aria-label': '对齐范围',
+            onChange: event => onForm?.(state => ({ ...state, scope: event.target.value })) },
+            h('option', { value: 'all' }, '全部 section'),
+            h('option', { value: '0' }, '第 1 节'), h('option', { value: '1' }, '第 2 节'),
+            h('option', { value: '2' }, '第 3 节'), h('option', { value: '0,1,2' }, '第 1–3 节')),
+          h('button', { type: 'button', disabled: busy || !hasCurrent, onClick: () => onPick?.() }, '选择参考 DOCX'))),
+      form.name && h('p', { className: 'jd-muted' }, '对齐目标：当前文书已保存稿 · 参考件：' + form.name),
+      result && h('div', null,
+        h('p', { className: 'jd-muted' }, '来源 ' + result.source_document_id + '@r' + result.source_revision
+          + ' → 副本 ' + result.document_id + '（版本 r' + result.revision + '）'),
+        h('p', { className: 'jd-muted' }, '与原件差异：页面节 ' + (changes.page_sections_aligned ?? 0)
+          + ' · 页眉复制 ' + (changes.headers_copied ?? 0)
+          + ' · 页脚复制 ' + (changes.footers_copied ?? 0)
+          + ' · 链接撤挂 ' + (changes.refs_unlinked ?? 0)
+          + ' · PAGE 域保留 ' + (changes.page_fields_preserved ?? 0)),
+        (result.skipped || []).length > 0 && h('p', { className: 'jd-error', role: 'alert' },
+          '具名跳过：' + result.skipped.map(row => row.reason || row.item).join('；'))))
+  }
+
   // P03-W02 C029/U0305：比较预览侧栏——方向/文档名/基准版本常显；预览条目与
   // 另存入口同源同一字节；仅格式差异/既有修订输入的局限提示写明（文字比较不得
   // 冒称格式比较，无差异也不给「整稿相同」误导结论）。状态/动作在 DocsPage。
@@ -1438,7 +1539,7 @@
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

@@ -2891,7 +2891,7 @@ function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest 
     )
   );
 }
-function DocsPage({ onAskAgent } = {}) {
+function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
   const [agentRequest, setAgentRequest] = useState("");
   const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(""), [current, setCurrent] = useState(null);
   const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([]);
@@ -2918,6 +2918,8 @@ function DocsPage({ onAskAgent } = {}) {
   const [bulk, setBulk] = useState({ grain: "literal", literal: "", author: "", checked: {} });
   const [batch, setBatch] = useState({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
   const batchInput = useRef();
+  const [refFormat, setRefFormat] = useState({ scope: "all", name: "", result: null });
+  const refFormatInput = useRef();
   const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -3234,6 +3236,34 @@ function DocsPage({ onAskAgent } = {}) {
     await refresh();
     if (openAfter) await open(result.result.documentId, true);
     if (alive.current) setNotice("\u6BD4\u8F83\u7EA2\u7EBF\u5DF2\u53E6\u5B58\u4E3A\u65B0\u6587\u4E66 " + result.result.documentId + "\uFF08\u4E24\u4EFD\u8F93\u5165\u672A\u6539\u52A8\uFF09");
+  });
+  const pickReferenceFormat = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (dirtyRef.current) await save();
+    refFormatInput.current.click();
+  });
+  const runReferenceFormat = (file) => act(async () => {
+    const entry = documentRef.current;
+    if (!entry) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const result = await api("format/reference", {
+      documentId: entry.id,
+      expected_revision: entry.revision,
+      reference_base64: toBase64(new Uint8Array(await file.arrayBuffer())),
+      scope: refFormat.scope.trim() || "all"
+    });
+    await refresh();
+    if (alive.current) {
+      setRefFormat((state) => ({ ...state, name: file.name, result }));
+      const sections = result.sections || {}, changes = result.changes || {};
+      setNotice("\u5DF2\u6309\u53C2\u8003\u683C\u5F0F\u5BF9\u9F50 section " + JSON.stringify(sections.selected ?? []) + "\uFF08\u9875\u9762\u8282 " + (changes.page_sections_aligned ?? 0) + " \xB7 \u9875\u7709 " + (changes.headers_copied ?? 0) + " \xB7 \u9875\u811A " + (changes.footers_copied ?? 0) + "\uFF09\uFF1B\u539F\u4EF6\u672A\u52A8\uFF0C\u7ED3\u679C\u5DF2\u5165\u5E93\u526F\u672C " + (result.document_id || "") + "\uFF0C\u8BF7\u5BF9\u7167\u68C0\u67E5\u4E0E\u539F\u4EF6\u5DEE\u5F02\u3002");
+    }
+  });
+  const defaultPatchDecision = (action, preview) => act(async () => {
+    if (!preview || typeof preview.approvalId !== "string" || preview.approvalId === "") throw new Error("\u672C\u6B21\u9884\u89C8\u672A\u7ED1\u5B9A\u5BA1\u6279\uFF0C\u65E0\u6CD5\u88C1\u51B3");
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/approvals/" + encodeURIComponent(preview.approvalId), "POST", JSON.stringify({ decision: action }));
+    const value = JSON.parse(response.body || "{}");
+    if (!response.ok) throw new Error(value.message || value.error || "\u5BA1\u6279\u88C1\u51B3\u672A\u5B8C\u6210");
+    if (alive.current) setNotice("\u8865\u4E01\u9884\u89C8\u5DF2" + (action === "allow" ? "\u6279\u51C6" : "\u53D6\u6D88") + "\uFF08\u672C\u6B21\u51B3\u5B9A\uFF09\xB7 " + preview.approvalId);
   });
   async function save() {
     if (!editor.current || !documentRef.current) return;
@@ -3627,12 +3657,19 @@ function DocsPage({ onAskAgent } = {}) {
           setTimeout(() => URL.revokeObjectURL(url), 1e3);
         }), { disabled: busy || !current }),
         button("\u5BFC\u51FA PDF", () => exportPdf(), { disabled: busy || !current }),
-        button("\u5BF9\u6BD4\u53C2\u8003\u7248\u672C", () => act(compareReference), { disabled: busy || !current })
+        button("\u5BF9\u6BD4\u53C2\u8003\u7248\u672C", () => act(compareReference), { disabled: busy || !current }),
+        button("\u683C\u5F0F\u89C4\u8303\u5316", () => act(pickReferenceFormat), { disabled: busy || !current })
       )
     ),
     h("input", { type: "file", accept: ".docx", ref: compareInput, hidden: true, onChange: (event) => {
       const file = event.target.files[0];
       if (file) runCompare(file);
+      event.target.value = "";
+    } }),
+    // P03-W50：格式规范化参考件选择（选件即预览对齐目标→确认调 /format/reference）。
+    h("input", { type: "file", accept: ".docx", ref: refFormatInput, hidden: true, onChange: (event) => {
+      const file = event.target.files[0];
+      if (file) runReferenceFormat(file);
       event.target.value = "";
     } }),
     h("input", { type: "file", accept: ".doc,.docx", ref: fileInput, hidden: true, onChange: (event) => {
@@ -3960,6 +3997,17 @@ function DocsPage({ onAskAgent } = {}) {
         // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
         renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: (row) => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
         renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
+        // P03-W50：格式规范化面板（参考 DOCX+scope→入库副本+差异提示）与补丁预览
+        // 卡（changePreview 经 props；批准/取消=本次决定，无历史授权跳过）。
+        renderReferenceFormatPanel({
+          busy,
+          hasCurrent: !!current,
+          form: refFormat,
+          result: refFormat.result,
+          onForm: setRefFormat,
+          onPick: () => act(pickReferenceFormat)
+        }),
+        renderPatchPreview({ preview: changePreview, busy, onDecide: onPatchDecision ?? defaultPatchDecision }),
         // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
         renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: (value) => setBulk(value), onDecide: (action) => bulkDecide(action) }),
         renderTurnGroups({ busy, proposals, onDownload: (group) => downloadTurnFinal(group) }),
@@ -4052,6 +4100,88 @@ function createWorkerDocxodus({ wasmBasePath, signal, requestTimeoutMs = 12e4 } 
       terminate: release
     };
   })();
+}
+function renderPatchPreview({ preview, busy, onDecide } = {}) {
+  if (!preview) return null;
+  const items = Array.isArray(preview.items) ? preview.items : [];
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u8865\u4E01\u9884\u89C8", "data-patch-preview": String(preview.patchId || "") },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u8865\u4E01\u9884\u89C8\uFF08Agent \u6279\u91CF\u4FEE\u6539\uFF09"),
+      h("p", { className: "jd-muted" }, "\u6587\u4E66 " + (preview.documentId ?? preview.docId ?? "\u672A\u8BB0\u5F55") + " \xB7 \u57FA\u7EBF\u7248\u672C " + (preview.baseRevision ?? preview.base_revision ?? "\u672A\u8BB0\u5F55") + " \xB7 " + items.length + " \u6761\u4FEE\u6539")
+    ),
+    h("p", { className: "jd-muted", "data-patch-notice": "1" }, "\u672C\u6B21\u51B3\u5B9A\uFF1A\u6279\u51C6\u540E\u6309\u73B0\u6709 docx_edit \u5199\u5165\u539F\u751F\u4FEE\u8BA2\uFF1B\u5386\u53F2\u6388\u6743\u4E0D\u8DF3\u8FC7\u672C\u9884\u89C8\u3002"),
+    items.map((row, index) => h(
+      "article",
+      { className: "jd-change", key: index, "data-patch-item": String(row.index ?? index) },
+      h(
+        "div",
+        { className: "jd-change-meta" },
+        h("strong", null, row.op || "replace"),
+        h("span", null, "fidelity " + (row.fidelity || "unknown") + " \xB7 \u6BB5 " + (row.paragraphIndex ?? "\u672A\u8BB0\u5F55"))
+      ),
+      h("div", { className: "jd-before" }, h("small", null, "\u4FEE\u6539\u524D"), h("p", null, row.before || "\uFF08\u63D2\u5165\uFF09")),
+      h("div", { className: "jd-after" }, h("small", null, "\u4FEE\u6539\u540E"), h("p", null, row.after || "\uFF08\u5220\u9664\uFF09"))
+    )),
+    (preview.errors || []).length > 0 && h(
+      "p",
+      { className: "jd-error", role: "alert" },
+      "\u88AB\u5177\u540D\u62D2\u7EDD\u7684\u6761\u76EE\uFF1A" + preview.errors.map((row) => "#" + (row.index ?? "?") + " " + (row.reason || "")).join("\uFF1B")
+    ),
+    typeof preview.approvalId === "string" && preview.approvalId !== "" ? h(
+      "div",
+      { className: "jd-actions" },
+      h("button", { type: "button", disabled: !!busy, "data-patch-approve": "1", onClick: () => onDecide?.("allow", preview) }, "\u6279\u51C6\u6267\u884C\uFF08\u672C\u6B21\u51B3\u5B9A\uFF09"),
+      h("button", { type: "button", disabled: !!busy, "data-patch-cancel": "1", onClick: () => onDecide?.("deny", preview) }, "\u53D6\u6D88")
+    ) : h("p", { className: "jd-muted" }, "\u672C\u6B21\u9884\u89C8\u672A\u7ED1\u5B9A\u5BA1\u6279\uFF08\u65E0 approvalId\uFF09\uFF0C\u4E0D\u5192\u5145\u53EF\u6279\u51C6\uFF1B\u6279\u51C6\u540E\u7684\u6267\u884C\u7531 Agent \u4FA7 docx_edit \u8D70\u73B0\u6709\u94FE\u3002")
+  );
+}
+function renderReferenceFormatPanel({ busy, hasCurrent, form, result, onForm, onPick } = {}) {
+  const changes = result && result.changes || {};
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u683C\u5F0F\u89C4\u8303\u5316", "data-ref-format": result ? String(result.document_id || "") : "" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u683C\u5F0F\u89C4\u8303\u5316"),
+      h("p", { className: "jd-muted" }, "\u9009\u53C2\u8003 DOCX\uFF0C\u6309\u5176\u9875\u9762\u51E0\u4F55\u4E0E\u9875\u7709/\u9875\u811A\u5BF9\u9F50\u9009\u4E2D section\uFF1B\u6B63\u6587\u5BF9\u8C61\u4E0D\u52A8\uFF0C\u7ED3\u679C\u5165\u5E93\u526F\u672C\u3001\u539F\u4EF6\u4E0D\u8986\u76D6\u3002"),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h(
+          "select",
+          {
+            value: form.scope,
+            disabled: busy || !hasCurrent,
+            "aria-label": "\u5BF9\u9F50\u8303\u56F4",
+            onChange: (event) => onForm?.((state) => ({ ...state, scope: event.target.value }))
+          },
+          h("option", { value: "all" }, "\u5168\u90E8 section"),
+          h("option", { value: "0" }, "\u7B2C 1 \u8282"),
+          h("option", { value: "1" }, "\u7B2C 2 \u8282"),
+          h("option", { value: "2" }, "\u7B2C 3 \u8282"),
+          h("option", { value: "0,1,2" }, "\u7B2C 1\u20133 \u8282")
+        ),
+        h("button", { type: "button", disabled: busy || !hasCurrent, onClick: () => onPick?.() }, "\u9009\u62E9\u53C2\u8003 DOCX")
+      )
+    ),
+    form.name && h("p", { className: "jd-muted" }, "\u5BF9\u9F50\u76EE\u6807\uFF1A\u5F53\u524D\u6587\u4E66\u5DF2\u4FDD\u5B58\u7A3F \xB7 \u53C2\u8003\u4EF6\uFF1A" + form.name),
+    result && h(
+      "div",
+      null,
+      h("p", { className: "jd-muted" }, "\u6765\u6E90 " + result.source_document_id + "@r" + result.source_revision + " \u2192 \u526F\u672C " + result.document_id + "\uFF08\u7248\u672C r" + result.revision + "\uFF09"),
+      h("p", { className: "jd-muted" }, "\u4E0E\u539F\u4EF6\u5DEE\u5F02\uFF1A\u9875\u9762\u8282 " + (changes.page_sections_aligned ?? 0) + " \xB7 \u9875\u7709\u590D\u5236 " + (changes.headers_copied ?? 0) + " \xB7 \u9875\u811A\u590D\u5236 " + (changes.footers_copied ?? 0) + " \xB7 \u94FE\u63A5\u64A4\u6302 " + (changes.refs_unlinked ?? 0) + " \xB7 PAGE \u57DF\u4FDD\u7559 " + (changes.page_fields_preserved ?? 0)),
+      (result.skipped || []).length > 0 && h(
+        "p",
+        { className: "jd-error", role: "alert" },
+        "\u5177\u540D\u8DF3\u8FC7\uFF1A" + result.skipped.map((row) => row.reason || row.item).join("\uFF1B")
+      )
+    )
+  );
 }
 function renderComparePanel({ busy, hasCurrent, compare, onCompare, onSaveResult, onOpenResult, onCancelCompare }) {
   const invalidated = compare.preview && compare.baseRevision !== null && compare.currentRevision !== compare.baseRevision;
@@ -4428,7 +4558,7 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

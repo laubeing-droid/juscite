@@ -50,9 +50,11 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readSync, rmSync, statSync, writeFileSync, unlinkSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 // 文书域搬迁（#124 案件域先例同款四步纪律）：runtime M04 文书与证据目录
@@ -3051,6 +3053,131 @@ export function apply(ctx, config) {
         note: '按文种出的归一副本，原件未覆盖' })
     } finally {
       try { unlinkSync(docxPath) } catch { /* 本次临时件清理幂等 */ }
+    }
+  })
+
+  // P03-W50（A1027）：参考格式规范化——/api/juscite-docs/format/reference（拟新增）。
+  // docs 侧 CAS 命令转发：来源固定当前文书版本（readFormatTarget：expected_revision
+  // 不符即 409、revision 可指定），参考件 base64 过同款边界校验（inspectDocxBoundary/
+  // validateDocx/guardedExtractDocxParagraphs）后与源件一并写入受控 exports 工作目录，
+  // 交 docx_worker.py reference-format 直跑（照 shelf.js 的 runPythonCli 超时样板：
+  // launcher 分词、stdout/stderr 尾段、超时 kill、具名结果）；产物入库为新副本
+  // （不覆盖原件；worker 失败/超时/非 JSON 具名 502/503，原件不动）。import 无新增
+  // 服务（spawn/fileURLToPath 为 node 内建）。worker 路径 = JUSCITE_DOCX_WORKER 覆盖，
+  // 或自插件目录向上 9 级推导开发树 packaging/assets-src 布局（探针 staged 副本更深，6 级不够）；packaged 布局由打包
+  // 轮接 env（本包 not_run）。施工单写「P03-W13 挂载行后追加」——共享序里本包先于
+  // W13 写本文件，W13 挂载行尚未存在，故按序插在既有格式路由段之后（W13 后续按其
+  // 自身次序落位）。
+  const formatWorkerScript = () => {
+    if (process.env.JUSCITE_DOCX_WORKER) return process.env.JUSCITE_DOCX_WORKER
+    let dir = dirname(fileURLToPath(import.meta.url))
+    for (let level = 0; level < 9; level++) {
+      const candidate = join(dir, 'packaging', 'assets-src', 'skills', 'legal_document_formatting', 'scripts', 'docx_worker.py')
+      if (existsSync(candidate)) return candidate
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    return undefined
+  }
+  const runFormatWorkerCli = opts => new Promise(resolve => {
+    // 照 shelf.js runPythonCli 超时样板（launcher 分词 / stdout stderr 只留尾段 /
+    // 超时 kill / 具名结果；本文件本地实现，shelf.js 的同名函数未导出）。
+    const launcher = String(process.env.JUSCITE_OFFICE_PYTHON
+      || (typeof config.pythonLauncher === 'string' && config.pythonLauncher.trim() !== '' ? config.pythonLauncher : '')
+      || (process.platform === 'win32' ? 'py -3' : 'python3')).trim()
+    const parts = launcher.split(/\s+/).filter(part => part.length > 0)
+    if (parts.length === 0) {
+      resolve({ code: -1, stdout: '', stderrTail: 'python launcher is empty', timedOut: false })
+      return
+    }
+    let stdout = '', stderr = '', settled = false, timedOut = false, child
+    try {
+      child = spawn(parts[0], [...parts.slice(1), '-X', 'utf8', ...opts.args], {
+        ...(opts.cwd ? { cwd: opts.cwd } : {}),
+        env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      })
+    } catch (error) {
+      resolve({ code: -1, stdout: '', stderrTail: String(error?.message ?? error).slice(-600), timedOut: false })
+      return
+    }
+    const append = (current, chunk) => {
+      const next = current + (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : chunk)
+      return next.length <= 16_000 ? next : next.slice(-16_000)
+    }
+    child.stdout?.on('data', chunk => { stdout = append(stdout, chunk) })
+    child.stderr?.on('data', chunk => { stderr = append(stderr, chunk) })
+    child.stdin?.on('error', () => {})
+    child.stdin?.end()
+    const finish = result => { if (settled) return; settled = true; clearTimeout(timer); resolve(result) }
+    const timer = setTimeout(() => { timedOut = true; try { child.kill() } catch { /* 进程已退则幂等 */ } }, opts.timeoutMs ?? 300_000)
+    child.on('error', error => finish({ code: -1, stdout, stderrTail: append(stderr, String(error?.message ?? error)).slice(-600), timedOut }))
+    child.on('close', code => finish({ code: code ?? -1, stdout, stderrTail: stderr, timedOut }))
+  })
+  apiRoute('/format/reference', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const document = docs.getDocument(str(body.documentId ?? body.document_id ?? body.id))
+    const target = readFormatTarget(body, document)
+    if (target.error) return target.error
+    const referenceBase64 = body.reference_base64 ?? body.referenceBase64
+    if (typeof referenceBase64 !== 'string' || !referenceBase64 || referenceBase64.length > Math.ceil((64 * 1024 * 1024) / 3) * 4) {
+      return json({ ok: false, error: '请提供不超过64MiB的参考 DOCX（reference_base64）' }, 400)
+    }
+    const referenceBytes = Buffer.from(referenceBase64, 'base64')
+    if (!referenceBytes.length || referenceBytes.toString('base64') !== referenceBase64) {
+      return json({ ok: false, error: '参考 DOCX 文件数据无效' }, 400)
+    }
+    try {
+      guardedExtractDocxParagraphs(referenceBytes)
+    } catch (error) {
+      return json({ ok: false, error: '参考 DOCX 校验未通过：' + (error instanceof Error ? error.message : String(error)) }, 400)
+    }
+    const worker = formatWorkerScript()
+    if (!worker) return json({ ok: false, error: 'docx_worker.py 未找到（JUSCITE_DOCX_WORKER 未设且开发树推导失败）' }, 503)
+    const workDir = formatWorkDir('ref-format')
+    const srcPath = writeFormatSourceDocx('ref-format', target.opened)
+    const refPath = join(workDir, newId('reff') + '.docx')
+    const outPath = join(workDir, safeExportName('', `${document.title}-r${target.revision}-参考格式`, 'docx'))
+    let structurePath
+    writeFileSync(refPath, referenceBytes, { flag: 'wx', mode: 0o600 })
+    if (body.structure && typeof body.structure === 'object' && !Array.isArray(body.structure)) {
+      structurePath = join(workDir, newId('rfst') + '.json')
+      writeFileSync(structurePath, JSON.stringify(body.structure), { flag: 'wx', mode: 0o600 })
+    }
+    const workerArgs = [worker, 'reference-format', '--input', srcPath, '--reference', refPath, '--output', outPath,
+      '--scope', str(body.scope ?? 'all')]
+    if (structurePath) workerArgs.push('--structure', structurePath)
+    const result = await runFormatWorkerCli({ args: workerArgs, cwd: dirname(worker), timeoutMs: 300_000 })
+    try {
+      if (result.timedOut) {
+        return json({ ok: false, error: '参考格式对齐超时（300s），原件未改动', worker_status: 'timeout' }, 503)
+      }
+      let payload
+      try {
+        payload = JSON.parse(result.stdout)
+      } catch {
+        return json({ ok: false, error: `格式 worker 返回非 JSON（exit ${result.code}；stderr: ${result.stderrTail.slice(0, 200)}）`, worker_status: 'error' }, 502)
+      }
+      if (payload.status !== 'ok' || !existsSync(outPath)) {
+        return json({ ok: false, error: str(payload.error) || '参考格式对齐未完成', worker_status: str(payload.status) || 'error',
+          skipped: payload.skipped }, Number(payload.docsStatus) || 502)
+      }
+      const aligned = readFileSync(outPath)
+      const copy = await docxService.import({
+        filename: safeExportName('', `${document.title}-r${target.revision}-参考格式`, 'docx'),
+        contentBase64: aligned.toString('base64') })
+      return json({ ok: true, document_id: copy.document.id, revision: copy.revision,
+        source_document_id: document.id, source_revision: target.revision,
+        sections: payload.sections, changes: payload.changes, styles: payload.styles,
+        numberings: payload.numberings, structure: payload.structure, skipped: payload.skipped,
+        note: '对齐结果入库为新副本；原件正文对象与未选 section 未改动' })
+    } finally {
+      try { unlinkSync(srcPath) } catch { /* 临时件清理幂等 */ }
+      try { unlinkSync(refPath) } catch { /* 临时件清理幂等 */ }
+      try { unlinkSync(outPath) } catch { /* 临时件清理幂等 */ }
+      if (structurePath) { try { unlinkSync(structurePath) } catch { /* 临时件清理幂等 */ } }
     }
   })
 

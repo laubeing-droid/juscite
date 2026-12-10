@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unicodedata
@@ -3814,6 +3815,476 @@ def cmd_fields_validate(args: argparse.Namespace) -> None:
     })
 
 
+# ── P03-W50 A1027：参考格式规范化（reference-format 命令）──────────────────
+# 对齐仅限 --scope 选中源 section：页面几何（pgSz/pgMir/titlePg 镜像）与页眉/页脚
+# （default/first/even 及 linkToPrevious 语义）换成参考件对应 section 的完整 part；
+# 正文对象与未选 section 一律不读不改。页眉脚 part 复制走 docxcompose 2.2.0 关系
+# 原语（Composer.add_relationship 同构递归：同名部件编号、rId 排序、rels.get_or_add）
+# 并套上游两处 rId 重映射修正：
+#   ①复制件 XML 的关系属性（r 命名空间任意属性：r:id/r:embed/r:link…）按记录的
+#     旧rId→新rId 全量重绑——上游只按 rId 排序规避重映射，add_referenced_parts 只
+#     补 r:id、漏 r:embed/r:link；
+#   ②悬空 r:id 引用（rId5/rId9 空洞超链接）原样保留并具名记 skipped——上游
+#     add_referenced_parts 直接 KeyError。
+# 样式导入按逐 styleId 建映射（同 id 同属性沿用；同 id 不同属性新增独立 id），只把
+# 匹配原 styleId 的引用改写到映射 id——修上游 composer.py:435-436 把映射 id 无差别
+# 写回元素内全部样式引用的「混段全变同一 id」缺陷；编号走 Composer.add_numberings
+# 原语（新增映射，不删目标既有定义，目标原列表继续）。PAGE 域构造随 part 原文保留，
+# 不重建页脚、不清非 PAGE 文字；不以 Composer.append 混文档冒充保真格式对齐。
+# --structure 结构识别输入只写段落大纲级别（w:outlineLvl）：乱序按 index 归位、
+# 重复号/低置信(<0.6)留待确认候选、越界/非法具名拒绝；规则兜底只认显式章节形态、
+# 明确标来源且不默用（修原 classifier 无条件一级命中，不误标正文）。
+
+_RF_FILENAME_IDX_RE = re.compile(r"([a-zA-Z/_-]+)([1-9][0-9]*)?")
+_RF_RID_IDX_RE = re.compile(r"rId([0-9]*)")
+_RF_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_RF_HEADER_FOOTER_TYPES = ("default", "first", "even")
+_RF_RULE_PATTERNS = (
+    (re.compile(r"^第[一二三四五六七八九十百零0-9]+章[\s　]"), 1),
+    (re.compile(r"^[一二三四五六七八九十]+、\s*\S"), 1),
+    (re.compile(r"^[（(][一二三四五六七八九十]+[)）]\s*\S"), 2),
+)
+
+
+def _rf_sectpr_reference(sect_pr, kind, hf_type):
+    for element in sect_pr.findall(qn("w:%sReference" % kind)):
+        if element.get(qn("w:type")) == hf_type:
+            return element
+    return None
+
+
+def _rf_insert_sectpr_reference(sect_pr, element):
+    last = None
+    for child in sect_pr:
+        if child.tag in (qn("w:headerReference"), qn("w:footerReference")):
+            last = child
+    if last is not None:
+        last.addnext(element)
+    else:
+        sect_pr.insert(0, element)
+
+
+def _rf_next_part_number(package, name):
+    used = []
+    for part in package.iter_parts():
+        match = _RF_FILENAME_IDX_RE.match(str(part.partname))
+        if match is not None and match.group(1) == name and match.group(2) is not None:
+            used.append(int(match.group(2)))
+    number = 1
+    while number in used:
+        number += 1
+    return number
+
+
+def _rf_copy_part_tree(src_holder, dst_holder, relationship, maps, copied):
+    """docxcompose 2.2.0 Composer.add_relationship 同构递归（同名部件编号、rId
+    排序递归、rels.get_or_add），记录每级 旧rId→新rId；外部关系走
+    get_or_add_ext_rel 原链。不调 Composer.append（不以混文档冒充对齐）。"""
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+    if relationship.is_external:
+        new_rid = dst_holder.rels.get_or_add_ext_rel(relationship.reltype, relationship.target_ref)
+        maps.setdefault(id(src_holder), {})[relationship.rId] = new_rid
+        return
+    part = relationship.target_part
+    name_match = _RF_FILENAME_IDX_RE.match(str(part.partname))
+    name = name_match.group(1) if name_match is not None else str(part.partname)
+    next_number = _rf_next_part_number(dst_holder.package, name)
+    new_part = Part(PackURI("%s%d.%s" % (name, next_number, part.partname.ext)),
+                    part.content_type, part.blob, dst_holder.package)
+    new_rel = dst_holder.rels.get_or_add(relationship.reltype, new_part)
+    maps.setdefault(id(src_holder), {})[relationship.rId] = new_rel.rId
+    # 只跟踪 XML 部件（页眉/页脚本体）做关系属性重绑与样式/编号导入；二进制部件
+    # （图片 media 等）照 blob 复制即可，无 r 命名空间属性可重绑。
+    if str(part.partname).endswith('.xml') and 'xml' in str(part.content_type):
+        copied.append((new_part, part))
+    for rel in sorted(part.rels.values(),
+                      key=lambda rel: (lambda m: int(m.group(1)) if m else 0)(_RF_RID_IDX_RE.match(rel.rId))):
+        _rf_copy_part_tree(part, new_part, rel, maps, copied)
+
+
+def _rf_rebind_relationship_attrs(copied, maps, skipped):
+    """修正①②：复制件 XML 的 r 命名空间属性按每级记录的 旧rId→新rId 全量重绑
+    （覆盖 r:id/r:embed/r:link 全形态）；无对应关系记录的悬空引用原样保留并具名
+    记 skipped，不断链不中断。"""
+    from docx.opc.oxml import serialize_part_xml
+    from docx.oxml import parse_xml
+    rel_prefix = "{%s}" % _RF_REL_NS
+    for new_part, original_part in copied:
+        part_map = maps.get(id(original_part), {})
+        root = parse_xml(new_part.blob)
+        dangling = []
+        for element in root.iter():
+            for attr_name, attr_value in list(element.attrib.items()):
+                if not attr_name.startswith(rel_prefix):
+                    continue
+                if attr_value in part_map:
+                    element.set(attr_name, part_map[attr_value])
+                elif attr_value not in dangling:
+                    dangling.append(attr_value)
+        if dangling:
+            skipped.append({"item": "dangling-relationship-ref", "part": str(new_part.partname),
+                            "reason": "references without a source relationship kept verbatim: " + ", ".join(sorted(set(dangling)))})
+        new_part._blob = serialize_part_xml(root)
+
+
+def _rf_import_styles(composer, ref_doc, master, roots, skipped):
+    """逐 styleId 建映射（同 id 同属性沿用；同 id 不同属性新增独立 id），之后只把
+    匹配原 styleId 的引用改写到映射 id——修上游 composer.py:435-436 的无差别全量
+    改写（混段 pStyle/rStyle 不会全变同一 id）。页眉脚涉及的样式同样导入。"""
+    from copy import deepcopy
+    from docxcompose.composer import IGNORED_STYLE_TAGS
+    from docxcompose.utils import increment_name, xml_elements_equal
+    style_map = {}
+    target_style_ids = [style.style_id for style in master.styles]
+    used_ids = []
+    for tag in ("w:tblStyle", "w:pStyle", "w:rStyle"):
+        for root in roots:
+            for element in root.iter(qn(tag)):
+                value = element.get(qn("w:val"))
+                if value and value not in used_ids:
+                    used_ids.append(value)
+    for style_id in used_ids:
+        ref_match = ref_doc.styles.element.xpath('.//w:style[@w:styleId="%s"]' % style_id)
+        if not ref_match:
+            style_map[style_id] = style_id
+            continue
+        target_match = master.styles.element.xpath('.//w:style[@w:styleId="%s"]' % style_id)
+        if target_match and xml_elements_equal(ref_match[0], target_match[0], ignored_tags=IGNORED_STYLE_TAGS):
+            style_map[style_id] = style_id
+            continue
+        new_element = deepcopy(ref_match[0])
+        new_id = increment_name(style_id)
+        while new_id in target_style_ids or new_id in used_ids or new_id in style_map:
+            new_id = increment_name(new_id)
+        new_element.set(qn("w:styleId"), new_id)
+        name_element = new_element.find(qn("w:name"))
+        if name_element is not None:
+            name_element.set(qn("w:val"), increment_name(name_element.get(qn("w:val")) or style_id))
+        master.styles.element.append(new_element)
+        target_style_ids.append(new_id)
+        try:
+            composer.add_numberings(ref_doc, new_element)
+        except (KeyError, NotImplementedError):
+            skipped.append({"item": "style-numbering", "style": style_id,
+                            "reason": "reference has no numbering part; style numbering refs kept verbatim"})
+        style_map[style_id] = new_id
+    for tag in ("w:tblStyle", "w:pStyle", "w:rStyle"):
+        for root in roots:
+            for element in root.iter(qn(tag)):
+                value = element.get(qn("w:val"))
+                if value in style_map and style_map[value] != value:
+                    element.set(qn("w:val"), style_map[value])
+    return style_map
+
+
+def _rf_copy_header_footers(composer, ref_doc, src_doc, ref_sect, src_sect, section_index, changes, skipped):
+    """换装选中 section 的页眉/页脚：参考件本节显式引用 → 整 part 复制（图片/
+    超链接/PAGE 域构造随 part 原文保留）；参考件本节未显式引用（linkToPrevious
+    语义）→ 撤源节显式引用镜像链接。同一参考部件只复制一次。"""
+    copied = []
+    maps = {}
+    copied_rids = {}
+    for kind in ("header", "footer"):
+        for hf_type in _RF_HEADER_FOOTER_TYPES:
+            ref_element = _rf_sectpr_reference(ref_sect._sectPr, kind, hf_type)
+            old_element = _rf_sectpr_reference(src_sect._sectPr, kind, hf_type)
+            if ref_element is None:
+                if old_element is not None:
+                    src_sect._sectPr.remove(old_element)
+                    changes["refs_unlinked"] += 1
+                continue
+            rid = ref_element.get("{%s}id" % _RF_REL_NS)
+            if rid not in ref_doc.part.rels:
+                skipped.append({"section": section_index, "item": "%s-%s" % (kind, hf_type),
+                                "reason": "dangling reference rId %s kept verbatim" % rid})
+                continue
+            cache_key = rid
+            if cache_key not in copied_rids:
+                _rf_copy_part_tree(ref_doc.part, src_doc.part, ref_doc.part.rels[rid], maps, copied)
+                copied_rids[cache_key] = maps[id(ref_doc.part)][rid]
+            new_rid = copied_rids[cache_key]
+            if old_element is not None:
+                src_sect._sectPr.remove(old_element)
+            new_element = OxmlElement("w:%sReference" % kind)
+            new_element.set(qn("w:type"), hf_type)
+            new_element.set(qn("r:id"), new_rid)
+            _rf_insert_sectpr_reference(src_sect._sectPr, new_element)
+            changes["%ss_copied" % kind] += 1
+    _rf_rebind_relationship_attrs(copied, maps, skipped)
+    # 样式/编号导入只作用于复制件根（正文样式不读不改）；PAGE 域构造随 part 原文。
+    from docx.opc.oxml import serialize_part_xml
+    from docx.oxml import parse_xml
+    roots = []
+    page_fields = 0
+    for new_part, _original in copied:
+        root = parse_xml(new_part.blob)
+        roots.append(root)
+        for instruction in root.iter(qn("w:instrText")):
+            if instruction.text and "PAGE" in instruction.text:
+                page_fields += 1
+        # PAGE 域另一形态：fldSimple 用 w:instr 属性（与 instrText 元素并存）
+        for field in root.iter(qn("w:fldSimple")):
+            if "PAGE" in (field.get(qn("w:instr")) or ""):
+                page_fields += 1
+    if roots:
+        style_map = _rf_import_styles(composer, ref_doc, src_doc, roots, skipped)
+        for root in roots:
+            try:
+                composer.add_numberings(ref_doc, root)
+            except (KeyError, NotImplementedError):
+                skipped.append({"section": section_index, "item": "numbering",
+                                "reason": "reference has no numbering part; numbering refs kept verbatim"})
+        for (new_part, _original), root in zip(copied, roots):
+            new_part._blob = serialize_part_xml(root)
+        changes["page_fields_preserved"] = page_fields
+        return style_map
+    return {}
+
+
+def _rf_copy_page_geometry(ref_sect, src_sect, section_index, changes, skipped):
+    """拷参考节页面尺寸/方向/边距与页眉脚距离（pgSz/pgMar 属性级照抄）+ titlePg
+    镜像；参考节缺元素的项具名记 skipped。"""
+    ref_sect_pr, src_sect_pr = ref_sect._sectPr, src_sect._sectPr
+    for tag, localname, attrs in (
+        (qn("w:pgSz"), "pgSz", ("w:w", "w:h", "w:orient")),
+        (qn("w:pgMar"), "pgMar", ("w:top", "w:right", "w:bottom", "w:left", "w:header", "w:footer", "w:gutter")),
+    ):
+        ref_element = ref_sect_pr.find(tag)
+        if ref_element is None:
+            skipped.append({"section": section_index, "item": localname,
+                            "reason": "reference section has no %s; source left unchanged" % localname})
+            continue
+        src_element = getattr(src_sect_pr, "get_or_add_%s" % localname)()
+        for attr in attrs:
+            value = ref_element.get(qn(attr))
+            if value is not None:
+                src_element.set(qn(attr), value)
+            else:
+                # 属性级镜像：参考件没有的属性（如纵向页的 w:orient 缺省）源件也要
+                # 撤掉，否则残留旧方向冒充已对齐（冒烟实证：横向节残留 orient）。
+                src_element.attrib.pop(qn(attr), None)
+    src_sect.different_first_page_header_footer = ref_sect.different_first_page_header_footer
+    changes["page_sections_aligned"] += 1
+
+
+def _rf_mirror_even_odd(ref_doc, src_doc, changes):
+    """evenAndOddHeaders 镜像（doc 级设置）：参考件有源件无 → 补；参考件无源件有
+    → 撤；否则不动。"""
+    ref_settings = ref_doc.settings.element
+    src_settings = src_doc.settings.element
+    ref_flag = ref_settings.find(qn("w:evenAndOddHeaders")) is not None
+    src_flag = src_settings.find(qn("w:evenAndOddHeaders")) is not None
+    if ref_flag == src_flag:
+        return
+    existing = src_settings.find(qn("w:evenAndOddHeaders"))
+    if ref_flag and existing is None:
+        element = OxmlElement("w:evenAndOddHeaders")
+        anchor = src_settings.find(qn("w:defaultTabStop"))
+        if anchor is not None:
+            anchor.addprevious(element)
+        else:
+            src_settings.append(element)
+    elif not ref_flag and existing is not None:
+        src_settings.remove(existing)
+    changes.setdefault("settings_mirrored", []).append("evenAndOddHeaders=%s" % ref_flag)
+
+
+def _rf_set_outline_level(paragraph, level):
+    ppr = paragraph._p.get_or_add_pPr()
+    existing = ppr.find(qn("w:outlineLvl"))
+    if existing is not None:
+        ppr.remove(existing)
+    element = OxmlElement("w:outlineLvl")
+    element.set(qn("w:val"), str(level - 1))
+    ppr.insert_element_before(element, "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
+
+
+def _rf_rule_fallback(paragraphs, covered, disputed):
+    """规则兜底（明确标来源；不默用错误分类）：只认显式章节形态（第X章/一、/（一）），
+    超长段、已编号列表、已有大纲级别的一律不动；无匹配不产条目。留待确认候选
+    （重复号/低置信）的段落同样不动——候选等人工确认，不用规则悄悄裁掉争议。"""
+    items = []
+    for index, paragraph in enumerate(paragraphs):
+        if index in covered or index in disputed:
+            continue
+        text = paragraph.text.strip()
+        if not text or len(text) > 40:
+            continue
+        ppr = paragraph._p.pPr
+        if ppr is not None and (ppr.find(qn("w:numPr")) is not None or ppr.find(qn("w:outlineLvl")) is not None):
+            continue
+        for pattern, level in _RF_RULE_PATTERNS:
+            if pattern.match(text):
+                items.append({"index": index, "level": level, "source": "rule-fallback"})
+                break
+    return items
+
+
+def _rf_apply_structure(src_doc, items, skipped):
+    """--structure 结构识别输入：只写段落大纲级别。乱序按 index 归位（不按到达
+    顺序套段）；重复号/低置信(<0.6)留待确认候选不写；越界/非法 level 具名拒绝；
+    少返的段落保持原样（covered 计数如实回报）。"""
+    applied, pending, rejected = [], [], []
+    by_index = {}
+    disputed = set()
+    for position, item in enumerate(items or []):
+        if not isinstance(item, dict):
+            rejected.append({"position": position, "reason": "structure item must be an object"})
+            continue
+        index = item.get("index")
+        if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+            rejected.append({"position": position, "reason": "invalid index: %r" % (index,)})
+            continue
+        by_index.setdefault(index, []).append((position, item))
+    for index in sorted(by_index):
+        group = by_index[index]
+        if len(group) < 2:
+            continue
+        disputed.add(index)
+        for position, _item in group:
+            pending.append({"position": position, "index": index, "reason": "duplicate index"})
+    covered = set()
+    paragraphs = src_doc.paragraphs
+    for index in sorted(by_index):
+        group = by_index[index]
+        if len(group) > 1:
+            continue
+        position, item = group[0]
+        if index >= len(paragraphs):
+            rejected.append({"position": position, "index": index,
+                             "reason": "index out of range (%d paragraphs)" % len(paragraphs)})
+            continue
+        level = item.get("level")
+        if not isinstance(level, int) or isinstance(level, bool) or not 1 <= level <= 9:
+            rejected.append({"position": position, "index": index, "reason": "invalid level: %r (need 1..9)" % (level,)})
+            continue
+        confidence = item.get("confidence")
+        if confidence is not None and (isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or confidence < 0.6):
+            pending.append({"position": position, "index": index, "reason": "low confidence"})
+            disputed.add(index)
+            continue
+        covered.add(index)
+        _rf_set_outline_level(paragraphs[index], level)
+        applied.append({"index": index, "level": level, "source": str(item.get("source") or "llm")})
+    for entry in _rf_rule_fallback(paragraphs, covered, disputed):
+        _rf_set_outline_level(paragraphs[entry["index"]], entry["level"])
+        applied.append(entry)
+    return {"applied": applied, "pending_candidates": pending, "rejected": rejected,
+            "uncovered": len(paragraphs) - len(covered)}
+
+
+def cmd_reference_format(args: argparse.Namespace) -> None:
+    operation = "reference-format"
+    require_docx(operation)
+    src = ensure_docx_path(args.input, operation)
+    ref = ensure_docx_path(args.reference, operation)
+    if src == ref:
+        fail("reference must not be the same file as the input", operation=operation)
+    dst = Path(args.output).expanduser().resolve()
+    if dst.suffix.lower() != ".docx":
+        fail("output must end with .docx", operation=operation)
+    if dst == src:
+        fail("aligned result must not overwrite the original file", operation=operation)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    from docxcompose.composer import Composer
+
+    src_doc = Document(str(src))
+    ref_doc = Document(str(ref))
+    source_total, reference_total = len(src_doc.sections), len(ref_doc.sections)
+    scope_text = (args.scope or "all").strip()
+    if scope_text.lower() == "all":
+        selected = list(range(min(source_total, reference_total)))
+    else:
+        try:
+            selected = sorted({int(part.strip()) for part in scope_text.split(",") if part.strip() != ""})
+        except ValueError:
+            fail("invalid scope: %r (comma-separated 0-based section indexes or 'all')" % scope_text, operation=operation)
+        if not selected:
+            fail("invalid scope: %r (no section indexes given)" % scope_text, operation=operation)
+    for index in selected:
+        if index >= source_total or index >= reference_total:
+            fail("scope section %d out of range: source has %d sections, reference has %d"
+                 % (index, source_total, reference_total), operation=operation)
+
+    structure_result = None
+    if args.structure:
+        structure_path = Path(args.structure).expanduser().resolve()
+        if not structure_path.is_file():
+            fail("structure file not found: %s" % structure_path, operation=operation)
+        try:
+            structure_items = json.loads(structure_path.read_text(encoding="utf-8")).get("items") or []
+        except Exception as exc:
+            fail("structure file unreadable: %s" % exc, operation=operation)
+        structure_result = _rf_apply_structure(src_doc, structure_items, [])
+
+    changes = {"page_sections_aligned": 0, "headers_copied": 0, "footers_copied": 0,
+               "refs_unlinked": 0, "page_fields_preserved": 0}
+    skipped = []
+    composer = Composer(src_doc)
+    _rf_mirror_even_odd(ref_doc, src_doc, changes)
+    style_map = {}
+    for index in selected:
+        ref_sect, src_sect = ref_doc.sections[index], src_doc.sections[index]
+        _rf_copy_page_geometry(ref_sect, src_sect, index, changes, skipped)
+        section_style_map = _rf_copy_header_footers(composer, ref_doc, src_doc, ref_sect, src_sect, index, changes, skipped)
+        for style_id, mapped in section_style_map.items():
+            style_map.setdefault(style_id, mapped)
+
+    staged = dst.with_name(".%s.ref-format-%s" % (dst.name, uuid.uuid4().hex))
+    try:
+        src_doc.save(str(staged))
+        _replace_staged_with_lock_retry(staged, dst)
+    finally:
+        staged.unlink(missing_ok=True)
+    payload = {
+        "status": "ok",
+        "operation": operation,
+        "output": str(dst),
+        "sections": {"selected": selected, "source_total": source_total, "reference_total": reference_total},
+        "changes": changes,
+        "styles": {"mapped": style_map},
+        "numberings": {"mapped": dict(getattr(composer, "num_id_mapping", {}))},
+        "skipped": skipped,
+        "source_untouched": "正文对象与未选 section 未写改；结果另存新文件，原件未覆盖",
+    }
+    if structure_result is not None:
+        payload["structure"] = structure_result
+    emit(payload)
+
+
+def _selfcheck() -> None:
+    """受管环境自检（P03-W50 检查入口）：python-docx / lxml / docxcompose 可导入、
+    reference-format 命令已注册。缺件具名失败（exit 1），不假 ok。"""
+    operation = "selfcheck"
+    report = {}
+    if Document is None:
+        fail("python-docx unavailable: %s" % IMPORT_ERROR, operation=operation)
+    report["python-docx"] = "ok"
+    try:
+        from lxml import etree  # noqa: F401
+        report["lxml"] = "ok"
+    except Exception as exc:
+        fail("lxml unavailable: %s" % exc, operation=operation)
+    try:
+        from docxcompose.composer import Composer  # noqa: F401
+        from docxcompose.utils import increment_name, xml_elements_equal, xpath  # noqa: F401
+        try:
+            from importlib.metadata import version as dist_version
+            report["docxcompose"] = dist_version("docxcompose")
+        except Exception:
+            report["docxcompose"] = "installed(source)"
+    except Exception as exc:
+        fail("docxcompose unavailable: %s" % exc, operation=operation)
+    parser = build_parser()
+    subparsers = next((action for action in parser._actions
+                       if getattr(action, "dest", "") == "command" and isinstance(getattr(action, "choices", None), dict)), None)
+    if subparsers is None or "reference-format" not in subparsers.choices:
+        fail("reference-format command not registered", operation=operation)
+    report["reference-format"] = "registered"
+    emit({"status": "ok", "operation": operation, **report})
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Juscite deterministic DOCX worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -3913,10 +4384,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--engine", choices=("auto", "legacy", "docxtpl"), default="auto",
                    help="docxtpl=纯 Jinja 语法（{{ }}/{%% %%}）；legacy=方括号标量替换；auto=按模板内 {{ }} 判定")
     p.set_defaults(func=cmd_template_fill)
+
+    # P03-W50 A1027：参考格式规范化——对齐仅限 --scope 选中源 section；页面几何/
+    # 页眉脚取自参考件对应 section；--structure 结构识别 JSON 可选（乱序/重复/
+    # 少返不错误套段）。
+    p = sub.add_parser("reference-format")
+    p.add_argument("--input", required=True)
+    p.add_argument("--reference", required=True)
+    p.add_argument("--output", required=True)
+    p.add_argument("--scope", default="all",
+                   help="逗号分隔 0-based 源 section 序号，或 all（默认与参考件逐一配对）")
+    p.add_argument("--structure", default=None,
+                   help="结构识别 JSON 文件（items:[{index,level,confidence?,source?}]）")
+    p.set_defaults(func=cmd_reference_format)
     return parser
 
 
 def main() -> None:
+    # P03-W50：--selfcheck 受管环境自检（子命令解析前截获；施工单第五节检查入口）。
+    if "--selfcheck" in sys.argv[1:]:
+        _selfcheck()
     args = build_parser().parse_args()
     args.func(args)
 

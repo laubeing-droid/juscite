@@ -19,9 +19,16 @@
  *    turn converges instead of hanging until the 150s silence guardrail;
  *  - turn end: the delegate expires all still-pending approvals of its turn
  *    (interrupt / guardrail trip / completion) via expireTurn().
+ *
+ * P03-W50（A0969，2026-12-11）薄补：scoped session/always grant（授权键=实际工具名
+ * actualToolId，不跨工具身份；显式会话授权不跨线程；永久授权可撤销且撤销状态持久
+ * 于 <JUSCITE_DATA_DIR>/approval-grants.json，撤销后下一次按现 policy 询问）与幂等
+ * 裁决（幂等表按 approvalId 唯一：重复同决定只回原终态，换决定/超时后复裁 409，
+ * 均不得二次执行）；带 changePreview 的调用永不豁免（预览必须本次决定）。不改现
+ * policy 闭集与 park 面其余行为。
  */
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { EventBus } from './events.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem } from '../contract/types.js';
@@ -32,6 +39,19 @@ import { manifestEntryPathForPreview } from './install-preview.js';
 
 export type ApprovalOutcome = 'allow' | 'deny' | 'expired';
 export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired';
+
+/** P03-W50（A0969）：scoped grant——授权键含实际工具名（actualToolId，askToolApproval
+ * 的 input.tool 原名精确匹配，不跨工具身份）；session 授权绑定单线程（不跨线程），
+ * 进程内态；always 授权可撤销且撤销状态持久（落 <JUSCITE_DATA_DIR>/approval-grants.json，
+ * serve-entry 启动即设该 env；env 缺席的纯单元测试只保留进程内态）。permanent 默认
+ * 关闭——grant 只由显式裁决面创建，模型 action 不能自动创建；不复制来源仓库的
+ * Electron 消息/授权表。 */
+export interface ApprovalGrant {
+  scope: 'session' | 'always';
+  toolName: string;
+  threadId?: string;
+  grantedAt: string;
+}
 
 export interface ApprovalEntry {
   /** Wire id: `appr_{callId}` (original format; falls back to the kernel permission id). */
@@ -58,16 +78,94 @@ interface PendingRecord {
 export class ApprovalGate {
   private entries = new Map<string, PendingRecord>();
   private resolvedOrder: string[] = [];
+  // P03-W50（A0969）：幂等裁决表——按 approvalId 唯一记录终态；重复 approve/deny
+  // 只回原终态（不二次执行），换决定/超时后 approve 撞终态给 409 面（decide=false）。
+  private adjudicated = new Map<string, { outcome: ApprovalOutcome; status: ApprovalStatus; decidedAt: string }>();
+  // P03-W50（A0969）：scoped grants。always 持久化文件只记 always 面与撤销后状态
+  // （文件在 = 撤销不会复活旧授权）；session 授权不跨线程、不落盘（会话语义）。
+  private sessionGrants = new Map<string, string>(); // key = `${threadId}\u0000${tool}`
+  private alwaysGrants = new Map<string, string>(); // key = tool
+  private readonly grantsPath?: string;
 
   constructor(
     store: Store,
     bus: EventBus,
-    private opts: { timeoutMs: number },
+    opts: { timeoutMs: number },
   ) {
     this.deps = { store, bus };
+    this.opts = opts;
+    const dataDir = process.env.JUSCITE_DATA_DIR;
+    this.grantsPath = dataDir ? join(dataDir, 'approval-grants.json') : undefined;
+    this.loadAlwaysGrants();
   }
 
+  private opts: { timeoutMs: number };
+
   private deps: { store: Store; bus: EventBus };
+
+  // ---- P03-W50（A0969）scoped grants --------------------------------------
+
+  private loadAlwaysGrants(): void {
+    if (!this.grantsPath) return;
+    try {
+      const raw = readFileSync(this.grantsPath, 'utf8');
+      const parsed = JSON.parse(raw) as { always?: Record<string, string> };
+      for (const [toolName, grantedAt] of Object.entries(parsed?.always ?? {})) {
+        if (typeof grantedAt === 'string') this.alwaysGrants.set(toolName, grantedAt);
+      }
+    } catch {
+      // 缺文件/坏文件 = 空表起步（fail-closed：不会因此恢复任何授权），不阻断装配。
+    }
+  }
+
+  private saveAlwaysGrants(): void {
+    if (!this.grantsPath) return;
+    try {
+      mkdirSync(dirname(this.grantsPath), { recursive: true });
+      const always: Record<string, string> = {};
+      for (const [toolName, grantedAt] of this.alwaysGrants) always[toolName] = grantedAt;
+      const staged = `${this.grantsPath}.${process.pid}.staging`;
+      writeFileSync(staged, JSON.stringify({ always }, null, 2), 'utf8');
+      renameSync(staged, this.grantsPath);
+    } catch (error) {
+      console.error(`[approval-gate] failed to persist always grants to ${this.grantsPath}: ${String((error as Error)?.message ?? error)}`);
+    }
+  }
+
+  /** 显式授予 scoped grant（scope='session' 必须带 threadId——显式会话授权不跨线程）。 */
+  grantScope(toolName: string, scope: 'session' | 'always', threadId?: string): ApprovalGrant {
+    const grantedAt = new Date().toISOString();
+    if (scope === 'session') {
+      if (!threadId) throw new Error('session grant needs a threadId (session grants never cross threads)');
+      this.sessionGrants.set(`${threadId}\u0000${toolName}`, grantedAt);
+    } else {
+      this.alwaysGrants.set(toolName, grantedAt);
+      this.saveAlwaysGrants();
+    }
+    return { scope, toolName, ...(scope === 'session' ? { threadId } : {}), grantedAt };
+  }
+
+  /** 撤销 grant；撤销后下一次按现 policy 询问（豁免面消失）。返回是否确有该授权。 */
+  revokeGrant(toolName: string, scope: 'session' | 'always', threadId?: string): boolean {
+    if (scope === 'session') {
+      const key = threadId ? `${threadId}\u0000${toolName}` : undefined;
+      if (!key) throw new Error('revoking a session grant needs a threadId');
+      const existed = this.sessionGrants.delete(key);
+      return existed;
+    }
+    const existed = this.alwaysGrants.delete(toolName);
+    if (existed) this.saveAlwaysGrants();
+    return existed;
+  }
+
+  /** 豁免查询：实际工具名精确匹配；'always' | 'session' | undefined。 */
+  hasGrant(toolName: string, threadId?: string): 'session' | 'always' | undefined {
+    if (this.alwaysGrants.has(toolName)) return 'always';
+    if (threadId && this.sessionGrants.has(`${threadId}\u0000${toolName}`)) return 'session';
+    return undefined;
+  }
+
+  // ---- 幂等裁决 ------------------------------------------------------------
 
   /** Park a pending approval. Resolves when decided or expired. */
   request(entry: ApprovalEntry): Promise<ApprovalOutcome> {
@@ -85,13 +183,21 @@ export class ApprovalGate {
     return this.entries.get(approvalId)?.entry;
   }
 
-  /** HTTP adjudication: false = unknown id OR not pending anymore (409 face). */
+  /** HTTP adjudication: false = unknown id OR a conflicting re-adjudication (409 face).
+   * P03-W50（A0969）幂等裁决：重复同一决定只回原终态（true，不二次执行——parked
+   * promise 已被首次裁决收敛）；换决定、超时(expired)后 approve/deny 撞终态 → false
+   * （HTTP 409），绝不二次执行。幂等表按 approvalId 唯一（其他线程的 approvalId
+   * 复裁同走本表，不得二次执行）。 */
   decide(approvalId: string, decision: 'allow' | 'deny', reason?: string): boolean {
     const record = this.entries.get(approvalId);
-    if (!record || record.entry.status !== 'pending') return false;
-    record.entry.reason = reason;
-    this.finalize(approvalId, decision);
-    return true;
+    if (record && record.entry.status === 'pending') {
+      record.entry.reason = reason;
+      this.finalize(approvalId, decision);
+      return true;
+    }
+    const settled = this.adjudicated.get(approvalId);
+    if (!settled) return false;
+    return settled.status === (decision === 'allow' ? 'allowed' : 'denied');
   }
 
   /** Expire every still-pending approval of a turn (turn end / interrupt). */
@@ -108,6 +214,14 @@ export class ApprovalGate {
     const entry = record.entry;
     entry.status = outcome === 'allow' ? 'allowed' : outcome === 'deny' ? 'denied' : 'expired';
     entry.decidedAt = new Date().toISOString();
+    // P03-W50（A0969）：终态入幂等表（按 approvalId 唯一；表与 FIFO 分开，entries
+    // 的 256 条驻留淘汰不影响复裁判定）。
+    this.adjudicated.set(approvalId, { outcome, status: entry.status, decidedAt: entry.decidedAt });
+    while (this.adjudicated.size > 1024) {
+      const oldest = this.adjudicated.keys().next().value;
+      if (oldest === undefined) break;
+      this.adjudicated.delete(oldest);
+    }
     // resolved entries STAY (original gate semantics: a re-adjudication must
     // hit the 409 "already decided" face, never a fresh 404); a bounded FIFO
     // keeps the residency list from growing unbounded over process life
@@ -196,6 +310,20 @@ let askToolApprovalSeq = 0;
  */
 const INSTALL_PREVIEW_CHARS = 400;
 const INSTALL_PREVIEW_READ_CAP = 65_536;
+
+/**
+ * P03-W50（A0969）：changePreview 携带判定——工具入参任意层（对象/数组递归）含
+ * `changePreview` 键即视为带预览的批量修改。带预览的调用不走任何 scoped grant
+ * 豁免，必须本次具体决定（A0969：changePreview 仍需本次确认，不允许历史 grant
+ * 跳过原件预览）。本缝只认通用键名，不放业务 schema 或文书字节。
+ */
+function carriesChangePreview(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((entry) => carriesChangePreview(entry));
+  const record = value as Record<string, unknown>;
+  if ('changePreview' in record) return true;
+  return Object.values(record).some((entry) => carriesChangePreview(entry));
+}
 export function installSkillInstructionsPreview(args: Record<string, unknown>): string {
   const sourcePath = typeof args.source_path === 'string' ? args.source_path.trim() : '';
   if (!sourcePath) return '';
@@ -270,6 +398,11 @@ export async function askToolApproval(
   // auto tools skip the human park under on-request/suggest (original policy
   // semantics); untrusted keeps asking them (no session allow-list here)
   if (toolPolicy === 'auto' && policy !== 'untrusted') return { required: false };
+  // P03-W50（A0969）：scoped session/always grant 豁免——键=实际工具名（actualToolId，
+  // 不跨工具身份）；session 授权按 (threadId, tool) 不跨线程；撤销后此查询落空回到
+  // 现 policy 询问。带 changePreview 的调用永不豁免：预览必须本次具体决定，历史
+  // grant 不允许跳过原件预览（policy 闭集与 park 面其余行为零改动）。
+  if (!carriesChangePreview(input.args) && gate.hasGrant(input.tool, turn.thread_id)) return { required: false };
   const args = input.args ?? {};
   const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})${
     input.tool === 'install_skill' ? installSkillInstructionsPreview(args) : ''

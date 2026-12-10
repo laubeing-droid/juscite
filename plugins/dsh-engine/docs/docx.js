@@ -10,7 +10,7 @@
 //   显式显示名优先、缺后缀补 .docx、未保存稿显式标识不暗建 revision）；
 // ③ U0362 版本写 SAVEPOINT 薄改落在本文件 save 的调用面（index.js updateDocument
 //   本体内，见该文件注记）；本文件只保持 expected_revision 传参不变。
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
@@ -33,6 +33,11 @@ import { documentSkillExecute } from './tools.js'
 import { safeExportName } from './index.js'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
+// P03-W50（A0969）：补丁预览幂等 id——同 (document_id, expected_revision, edits)
+// 输入恒得同 id（纯哈希无状态表）；edit 侧用同一函数校验「已批准 patchId」与本次
+// edits 的绑定（预览内容 ≠ 执行内容即具名拒绝）。
+const patchIdOf = (documentId, expectedRevision, edits) =>
+  'patch_' + createHash('sha256').update(JSON.stringify({ document_id: documentId, expected_revision: expectedRevision, edits })).digest('hex').slice(0, 32)
 const MAX_BYTES = 64 * 1024 * 1024
 const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
@@ -445,12 +450,39 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     // 逐条具名拒绝（不伪造 replay）。changes 事件带 wIds/paragraphIndex 与
     // exec.turnId/callId（A0121 逻辑 change-set：一回合多次调用同 turn_id 归组，
     // 每次调用各自的实际 revision 不可变）。既有取消检查沿用（apply 之后、save 之前）。
+    // P03-W50（A0969）：补丁预览面——preparePatch 只读算预览不写库：与 edit 同一
+    // 定位逻辑（applyDocxEdits 纯 bytes→bytes 变换，不落库不升版）算出每条
+    // before/after/fidelity 与目标段落，返回 {patchId,documentId,baseRevision,items}。
+    // fidelity：引擎路径（replay 非空）= 'exact'（原生修订落在原件）；legacy 回退
+    // = 'content_only'（仅文本替换）。patchId 幂等：同输入同 id（patchIdOf）。
+    // 确认后的执行仍走现有 edit（工具入参为已批准 patchId+expected_revision，
+    // edit 侧校验 patchId 与 edits 绑定；基线过期具名 409）。
+    async preparePatch(input) {
+      const document = documentOf(input.document_id)
+      if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
+      if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
+      const result = await applyDocxEdits(readBytes(document), input.edits, { author: input.author || 'Juscite Agent' })
+      const fidelity = result.replay ? 'exact' : 'content_only'
+      const paraOfWId = new Map((await extractTrackedChangeDetails(result.bytes)).map(row => [String(row.id), row.paragraphIndex]))
+      const items = result.changes.map(change => ({ index: change.index, op: change.op, before: change.deletedText, after: change.insertedText,
+        fidelity, wIds: change.wIds, reason: change.reason,
+        paragraphIndex: change.paragraphIndex ?? (Array.isArray(change.wIds) ? change.wIds.map(id => paraOfWId.get(String(id))).find(value => value !== undefined) : undefined) ?? null }))
+      return { ok: true, patchId: patchIdOf(document.id, input.expected_revision, input.edits),
+        documentId: document.id, baseRevision: input.expected_revision, author: input.author || 'Juscite Agent',
+        items, errors: result.errors }
+    },
     async edit(input, exec = {}) {
       const entry = documentOf(input.document_id)
       return docLock.run(entry.id, async () => {
         const document = documentOf(input.document_id)
         if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
         if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
+        // P03-W50（A0969）：可选 patchId 绑定——入参带已批准 patchId 时校验它与本次
+        // edits 的幂等绑定（同 preparePatch 哈希），预览与执行内容不一致具名拒绝；
+        // 基线过期仍走原 409 具名冲突。不传 patchId 行为零变化。
+        if (input.patchId !== undefined && input.patchId !== patchIdOf(document.id, input.expected_revision, input.edits)) {
+          fail('补丁预览与执行内容不一致：请按批准时的原始修改重新执行', 409)
+        }
         input.edits.forEach((value, index) => {
           const where = `第${index + 1}条修改`
           if (!value || typeof value !== 'object') fail(`${where}无效`)
@@ -546,6 +578,10 @@ export function mountDocx(ctx, options) {
   // 枚举内；缺日期为 null 不伪造）。query: document_id/documentId、revision 可选、
   // author 可选（按作者过滤）、kinds=ins,del 可选。
   apiRoute('/docx/tracked-changes', ['GET'], async request => json(await service.trackedChanges(input(request))))
+  // P03-W50（A0969）：补丁预览端点——/api/juscite-docs/docx/patch/prepare（拟新增）。
+  // service.preparePatch 只读算预览不写库（patchId 幂等）；确认后的执行仍走现有
+  // docx_edit（patchId+expected_revision 绑定，基线过期具名 409）。
+  apiRoute('/docx/patch/prepare', ['POST'], async request => json(await service.preparePatch(await request.json())))
   for (const [name, description, parameters, run] of [
     ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。', { document_id: { type: 'string', required: true } }, args => service.read(args)],
     ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {
