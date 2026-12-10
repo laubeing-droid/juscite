@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileText, Highlighter, Loader2, MessageSquareText } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
+import { orderTextItemLines, type TextItemGeometry } from '../../lib/pdf-text-order'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -37,6 +38,43 @@ export type PdfTextSelection = {
   pageNumber: number
 }
 
+type PdfTextContent = NonNullable<PdfRenderedPage['textContent']>
+
+/**
+ * Rebuild the page's text content in visual reading order (P01-W55/U0092).
+ *
+ * A PDF content stream emits text in drawing order, which on multi-column
+ * pages is not reading order; the pure-geometry module sorts items into
+ * columns left to right and lines top to bottom. It expects PDF user space
+ * with y growing upward, so every item origin is normalized through the SAME
+ * render viewport first — on a 90/270 rotated page raw user-space coordinates
+ * would mix axes, viewport coordinates do not. Items keep their own transform,
+ * so the text layer still places each span at its original spot; only the DOM
+ * order (what select/copy reads back) follows the sorted lines.
+ */
+function readingOrderedTextContent(textContent: PdfTextContent, viewport: PdfRenderedPage['viewport']): PdfTextContent {
+  const items = textContent.items
+  const geometries: TextItemGeometry[] = []
+  for (const item of items) {
+    // Marked-content-only items carry no geometry; bail to drawing order
+    // rather than guessing a placement (pdf.js never emits these by default).
+    if (!('transform' in item)) return textContent
+    const [viewX, viewY] = viewport.convertToViewportPoint(item.transform[4]!, item.transform[5]!)
+    // Viewport y grows downward from the page top; the ordering module wants
+    // PDF-style y-up, and a rotated run extends along the other display axis.
+    const rotated = viewport.rotation % 180 !== 0
+    geometries.push({
+      x: viewX,
+      y: -viewY,
+      w: (rotated ? item.height : item.width) * viewport.scale,
+      h: (rotated ? item.width : item.height) * viewport.scale
+    })
+  }
+  const order = orderTextItemLines(geometries).flat()
+  if (order.length !== items.length) return textContent
+  return { ...textContent, items: order.map((index) => items[index]!) }
+}
+
 function PdfSelectablePage({
   page,
   fileName,
@@ -57,7 +95,7 @@ function PdfSelectablePage({
     container.replaceChildren()
     if (!page.textContent) return
     const textLayer = new pdfjsLib.TextLayer({
-      textContentSource: page.textContent,
+      textContentSource: readingOrderedTextContent(page.textContent, page.viewport),
       container,
       viewport: page.viewport
     })

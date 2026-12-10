@@ -2970,3 +2970,277 @@ section('P01-W54', 'AI 设置保存不中断回合（监督器租约裁定落地
 
   console.log('P01-W54 证据：\n' + logs.join('\n'));
 });
+
+section('P01-W55', '桌面外壳材料口：原生文件选择/附件上下文注入/PDF 阅读序', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { mkdirSync, mkdtempSync, readFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const logs = [];
+  const log = (line) => { logs.push(line); console.log('[P01-W55] ' + line); };
+  const read = (rel) => readFileSync(join(repo, rel), 'utf8');
+
+  // 真源码切片转译底座（probe-56/P01-W54 同姿态：typescript 来自 shell 依赖，fake require 下 electron 退化为字符串）。
+  const requireShell = createRequire(join(repo, 'shell-source/package.json'));
+  const ts = requireShell('typescript');
+  const stripTypes = (src) => ts.transpileModule(src, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  const runCjsSlice = (src) => {
+    const module = { exports: {} };
+    const fakeRequire = (spec) => (spec === 'electron' ? '' : requireShell(spec));
+    const factory = new Function('require', 'module', 'exports', stripTypes(src) + '\n;return module.exports;');
+    return factory(fakeRequire, module, module.exports);
+  };
+
+  // ===== 预期1（A0685）：image/* 展开既有支持后缀；未知 MIME 不猜；取消零结果；现路径桥保留 =====
+  const filesExports = runCjsSlice(read('shell-source/src/main/files.ts'));
+  const extensionFilters = filesExports.extensionFilters;
+  const mimeTypeFromPath = filesExports.mimeTypeFromPath;
+  const resolveInside = filesExports.resolveInside;
+  const imageFilter = extensionFilters(['image/*']);
+  assert.equal(imageFilter.length, 1, '预期1：image/* 展开为单个原生对话框过滤器');
+  assert.equal(imageFilter[0].name, '材料文件', '预期1：过滤器名沿源「材料文件」');
+  assert.deepEqual(imageFilter[0].extensions, ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico'], '预期1：image/* 展开既有支持后缀全集');
+  assert.deepEqual(extensionFilters(['application/pdf', 'video/mp4']), [{ name: '材料文件', extensions: ['pdf'] }], '预期1：已知 MIME 展开、未知 MIME 不猜');
+  assert.deepEqual(extensionFilters([]), [], '预期1：空 accept 零结果');
+  assert.equal(mimeTypeFromPath('材料/照片.jpeg'), 'image/jpeg', '预期1：MIME 表合一后 mimeTypeFromPath 行为不变（正反向同源）');
+  assert.ok(read('shell-source/src/main/ipc.ts').includes('result.canceled || result.filePaths.length === 0'), '必补·取消：文件选择取消零结果（现 IPC 取消分支仍在）');
+  assert.ok(read('shell-source/src/preload/index.ts').includes('getLocalFilePath: (file) => webUtils.getPathForFile(file)'), '预期1：现 File→本机路径桥保留（大文件走路径不搬 base64，未造句柄系统）');
+  log('预期1：extensionFilters(image/*)=8 后缀；未知 MIME 不猜；取消零结果与路径桥保留');
+
+  // ===== 必补·越权：跨案读被现 resolveInside 拒（合成目录） =====
+  const rigRoot = mkdtempSync(join(tmpdir(), 'p01-w55-rig-'));
+  try {
+    mkdirSync(join(rigRoot, '案A', '案卷'), { recursive: true });
+    mkdirSync(join(rigRoot, '案B'), { recursive: true });
+    assert.throws(() => resolveInside(join(rigRoot, '案A'), join(rigRoot, '案B', 'secret.txt')), /escapes the workspace root/, '必补·越权：跨案读被现文件 scope 拒（resolveInside 实源仍拒逃逸）');
+    assert.equal(resolveInside(join(rigRoot, '案A'), '案卷/文书.txt'), join(resolve(join(rigRoot, '案A')), '案卷', '文书.txt'), '必补·越权：案内相对路径照常解析');
+  } finally {
+    rmSync(rigRoot, { recursive: true, force: true });
+  }
+
+  // ===== 预期2（U0092）：11 份几何用例逐件通过；旋转 90 页按真视口视觉行序 =====
+  const testRun = spawnSync(process.execPath, ['--test', 'shell-source/src/renderer/src/lib/pdf-text-order.test.ts'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(testRun.status, 0, '预期2：node --test pdf-text-order.test.ts 全绿（11 份几何用例逐件 + 回归用例通过）');
+  assert.ok(/pass 13/.test(testRun.stdout), '预期2：13 个用例全部 pass（11 共享 + 覆盖断言 + 列读回归）');
+
+  const orderExports = runCjsSlice(read('shell-source/src/renderer/src/lib/pdf-text-order.ts'));
+  const orderTextItemLines = orderExports.orderTextItemLines;
+  const pdfPreviewSource = read('shell-source/src/renderer/src/components/knowledge-base/PdfJsPreview.tsx');
+  const rotStart = pdfPreviewSource.indexOf('function readingOrderedTextContent');
+  assert.ok(rotStart > 0, '预期2：阅读序归一助手存在于 PDF 预览组件');
+  const rotEnd = pdfPreviewSource.indexOf('\n}', rotStart) + 2;
+  const rotSlice = pdfPreviewSource.slice(rotStart, rotEnd);
+  const readingOrderedTextContent = new Function('orderTextItemLines', stripTypes(rotSlice) + ';return readingOrderedTextContent;')(orderTextItemLines);
+  assert.ok(pdfPreviewSource.includes('viewport.convertToViewportPoint') && pdfPreviewSource.includes('viewport.rotation % 180'), '预期2：旋转页经真视口归一，不混用原坐标');
+  assert.ok(pdfPreviewSource.includes('textContentSource: readingOrderedTextContent(page.textContent, page.viewport)'), '预期2：文字层构造点走排序后行序（几何原始项保定位）');
+
+  // 真 pdf.js 视口（shell 依赖 pdfjs-dist legacy 构建）+ 手写 /Rotate 90 合成单页 PDF。
+  // 注意：套件同进程内，dsh-engine 的 unpdf vendor 会把 6.1.200 的 worker handler
+  // 挂到 globalThis.pdfjsWorker（pdf.js 在 node 下 fake worker 优先读它），与本段用的
+  // shell pdfjs-dist 5.4.296 错配——故本段先装 shell 自己的 worker handler，finally 还原。
+  const legacySpec = requireShell.resolve('pdfjs-dist/legacy/build/pdf.mjs');
+  const pdfjs = await import(pathToFileURL(legacySpec).href);
+  const prevGlobalWorker = globalThis.pdfjsWorker;
+  globalThis.pdfjsWorker = await import(pathToFileURL(requireShell.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')).href);
+  try {
+  const buildRotatedPdf = () => {
+    const objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate 90 >>'
+    ];
+    let out = '%PDF-1.4\n';
+    const offsets = [];
+    objects.forEach((body, index) => {
+      offsets.push(out.length);
+      out += `${index + 1} 0 obj ${body} endobj\n`;
+    });
+    const xrefStart = out.length;
+    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const offset of offsets) out += `${String(offset).padStart(10, '0')} 00000 n \n`;
+    out += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    return Buffer.from(out, 'latin1');
+  };
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buildRotatedPdf()) }).promise;
+  const page = await doc.getPage(1);
+  const rotatedViewport = page.getViewport({ scale: 1 });
+  assert.equal(rotatedViewport.rotation, 90, '预期2：合成页真实带 /Rotate 90（真 pdf.js 视口）');
+  const rotItems = [
+    { str: '左上', transform: [1, 0, 0, 1, 72, 700], width: 40, height: 12 },
+    { str: '右下', transform: [1, 0, 0, 1, 300, 660], width: 40, height: 12 },
+    { str: '左下', transform: [1, 0, 0, 1, 72, 660], width: 40, height: 12 },
+    { str: '右上', transform: [1, 0, 0, 1, 300, 700], width: 40, height: 12 }
+  ];
+  const points = rotItems.map((item) => rotatedViewport.convertToViewportPoint(item.transform[4], item.transform[5]));
+  const visualOrder = rotItems.map((_, index) => index).sort((a, b) => (points[a][1] - points[b][1]) || (points[a][0] - points[b][0]));
+  const rotTextContent = { items: rotItems, styles: {} };
+  const rotOut = readingOrderedTextContent(rotTextContent, rotatedViewport);
+  assert.deepEqual(rotOut.items.map((item) => item.str), visualOrder.map((index) => rotItems[index].str), '预期2：旋转 90 页文字层按视觉行序（真视口归一，独立推序对照）');
+  await doc.destroy();
+  } finally {
+    if (prevGlobalWorker === undefined) delete globalThis.pdfjsWorker;
+    else globalThis.pdfjsWorker = prevGlobalWorker;
+  }
+  log('预期2：node --test 13 用例全绿；旋转 90 页经真 pdf.js 视口归一后按视觉行序');
+
+  // ===== 预期3（A0871）：注入段构造 / displayText 只含用户输入 / 关闭预览与切案不注入 =====
+  const workbenchSource = read('shell-source/src/renderer/src/components/Workbench.tsx');
+  const suffixStart = workbenchSource.indexOf('export function buildTurnContextSuffix');
+  const suffixEnd = workbenchSource.indexOf('\nfunction mergeSkillCommands', suffixStart);
+  const pcmStart = workbenchSource.indexOf('const prepareChatMessage');
+  const pcmEnd = workbenchSource.indexOf('\n    const planCommand', pcmStart);
+  assert.ok(suffixStart > 0 && suffixEnd > suffixStart && pcmStart > 0 && pcmEnd > pcmStart, '预期3：注入段与发送链切片存在');
+  const nwkSource = read('shell-source/src/renderer/src/lib/right-panel-tabs.ts');
+  const nwkStart = nwkSource.indexOf('export function normalizeWorkspaceKey');
+  const nwkEnd = nwkSource.indexOf('export function createTab', nwkStart);
+  const normalizeWorkspaceKey = new Function('exports', stripTypes(nwkSource.slice(nwkStart, nwkEnd)) + ';return exports.normalizeWorkspaceKey;')({});
+  const makeSendFace = (overrides) => {
+    const env = {
+      fileReferences: [],
+      selectedComposerSkill: null,
+      v: '这份文书说了什么',
+      messageText: '这份文书说了什么',
+      emptyDisplayText: undefined,
+      threads: [{ id: 't1', workspace: 'D:/案A' }],
+      activeThreadId: 't1',
+      workspaceRoot: 'D:/案A',
+      normalizeWorkspaceRoot: (p) => String(p ?? '').trim(),
+      normalizeWorkspaceKey,
+      buildSelectedSkillPrompt: (skill, text) => text,
+      buildComposerFileContextPrompt: (text) => text,
+      readComposerFileContextEntries: async () => [],
+      setError: () => {},
+      t: (key) => key,
+      route: 'chat',
+      rightPanelMode: 'file',
+      filePreviewTarget: { path: '案卷甲/判决书X.pdf', workspaceRoot: 'D:/案A', line: 12, column: 3 },
+      attachments: [{ id: 'att_y', name: '新证词Y.pdf', mimeType: 'application/pdf' }],
+      ...overrides
+    };
+    const body = `
+      const { fileReferences, selectedComposerSkill, v, messageText, emptyDisplayText, threads, activeThreadId, workspaceRoot,
+        normalizeWorkspaceRoot, normalizeWorkspaceKey, buildSelectedSkillPrompt, buildComposerFileContextPrompt,
+        readComposerFileContextEntries, setError, t, route, rightPanelMode, filePreviewTarget, attachments } = __env;
+      ${stripTypes(workbenchSource.slice(suffixStart, suffixEnd))}
+      ${stripTypes(workbenchSource.slice(pcmStart, pcmEnd))}
+      return { prepareChatMessage, buildTurnContextSuffix };
+    `;
+    return new Function('__env', 'exports', body)(env, {});
+  };
+  const faceA = makeSendFace({});
+  const frozenA = await faceA.prepareChatMessage();
+  assert.ok(frozenA.text.includes('<turn_context>'), '预期3：界面上下文元数据随模型 prompt 注入');
+  assert.ok(frozenA.text.includes('案卷甲/判决书X.pdf'), '预期3：预览文书 X 的实际 path 进入指代元数据');
+  assert.ok(frozenA.text.includes('"line":12') && frozenA.text.includes('"column":3'), '预期3：预览位置 line/column 随载荷（记录卡字段；现壳无 docId/revision 不编造）');
+  assert.ok(frozenA.text.includes('"id":"att_y"') && frozenA.text.includes('新证词Y.pdf') && frozenA.text.includes('"mime":"application/pdf"'), '预期3：本回合新增附件 Y 按原文件名/类型列明');
+  assert.ok(frozenA.text.includes('may refer to the currently previewed file'), '预期3：X 只是指代线索（问全卷不限制 X）');
+  assert.ok(!/only read|仅读|只能读/i.test(frozenA.text), '预期3：注入段不含「只读预览件」式限定');
+  assert.equal(frozenA.displayText, '这份文书说了什么', '预期3：displayText 只显示用户输入');
+  assert.ok(!String(frozenA.displayText).includes('<turn_context>'), '预期3：displayText 不含内部元数据');
+
+  const faceClosed = makeSendFace({ filePreviewTarget: null });
+  const closedPrepared = await faceClosed.prepareChatMessage();
+  assert.ok(!closedPrepared.text.includes('<turn_context>'), '必补·切换：关闭预览后不注入旧路径');
+  const faceSwitched = makeSendFace({ filePreviewTarget: { path: '案卷乙/另案B.pdf', workspaceRoot: 'D:/案B' } });
+  const switchedPrepared = await faceSwitched.prepareChatMessage();
+  assert.ok(!switchedPrepared.text.includes('另案B.pdf') && !switchedPrepared.text.includes('<turn_context>'), '必补·切换：切案 B 后同工作区校验拒绝旧路径注入');
+  const faceClaw = makeSendFace({ route: 'claw' });
+  assert.ok(!(await faceClaw.prepareChatMessage()).text.includes('<turn_context>'), '预期3：非 chat 路由不注入');
+  const faceBrowser = makeSendFace({ rightPanelMode: 'browser' });
+  assert.ok(!(await faceBrowser.prepareChatMessage()).text.includes('<turn_context>'), '预期3：右栏非文件预览（browser）不注入');
+  const faceThaw = makeSendFace({});
+  const firstFrozen = await faceThaw.prepareChatMessage();
+  const faceThaw2 = makeSendFace({ filePreviewTarget: { path: '案卷甲/补充材料.pdf', workspaceRoot: 'D:/案A' }, attachments: [] });
+  const secondFrozen = await faceThaw2.prepareChatMessage();
+  assert.ok(firstFrozen.text.includes('判决书X.pdf') && !firstFrozen.text.includes('补充材料.pdf'), '预期3：一次发送冻结当次上下文');
+  assert.ok(secondFrozen.text.includes('补充材料.pdf') && !secondFrozen.text.includes('判决书X.pdf') && secondFrozen.text.includes('"turnAttachments":[]'), '预期3：第二次发送冻结当次新快照（空附件列表如实）');
+  log('预期3：注入段=X path/line/column + 本回合 Y；displayText 纯净；关闭预览/切案/非 chat/非 file 四路零注入；两次发送各冻结各快照');
+
+  // ===== 预期4（A0715）：199 字进正文、200 字转整段 txt 附件；失败保留可重试、File 无截断 =====
+  const composerSource = read('shell-source/src/renderer/src/components/chat/FloatingComposer.tsx');
+  const pasteStart = composerSource.indexOf('export type ComposerImageTransferSource');
+  const pasteEnd = composerSource.indexOf('export function FloatingComposer', pasteStart);
+  const pasteExports = new Function('exports', stripTypes(composerSource.slice(pasteStart, pasteEnd)) + ';return exports;')({});
+  const handleComposerAttachmentPaste = pasteExports.handleComposerAttachmentPaste;
+  const pasteWith = (text) => {
+    const calls = { preventDefault: 0, longText: null };
+    const handled = handleComposerAttachmentPaste({
+      canPickAttachment: true,
+      clipboardData: { items: [], files: [], getData: () => text },
+      preventDefault: () => { calls.preventDefault += 1; },
+      onPasteLongText: async (value) => { calls.longText = value; }
+    });
+    return { handled, calls };
+  };
+  const short199 = '正'.repeat(199);
+  const shortResult = pasteWith(short199);
+  assert.equal(shortResult.handled, false, '预期4：199 字不转附件（回输入框进正文）');
+  assert.equal(shortResult.calls.longText, null, '预期4：199 字不触发附件通道');
+  assert.equal(shortResult.calls.preventDefault, 0, '预期4：199 字不抢默认粘贴行为');
+  const long200 = '证'.repeat(200);
+  const longResult = pasteWith(long200);
+  assert.equal(longResult.handled, true, '预期4：200 字转附件');
+  assert.equal(longResult.calls.longText, long200, '预期4：整段 200 字进入附件通道（无截断）');
+
+  const hpltStart = workbenchSource.indexOf('const handlePasteLongText');
+  const hpltEnd = workbenchSource.indexOf('\n  const readComposerFileContextEntries', hpltStart);
+  const pickedFiles = [];
+  const pasteFace = new Function('__env', 'exports', `
+    const { attachmentUploadEnabled, handlePickAttachments } = __env;
+    ${stripTypes(workbenchSource.slice(hpltStart, hpltEnd))}
+    return { handlePasteLongText };
+  `)({ attachmentUploadEnabled: true, handlePickAttachments: async (files) => { pickedFiles.push(...files); } }, {});
+  await pasteFace.handlePasteLongText(long200);
+  assert.equal(pickedFiles.length, 1, '预期4：长文本粘贴建一个附件');
+  assert.equal(pickedFiles[0].name, '粘贴文本.txt', '预期4：附件名为「粘贴文本.txt」');
+  assert.equal(pickedFiles[0].type, 'text/plain', '预期4：附件类型 text/plain');
+  assert.equal(await pickedFiles[0].text(), long200, '预期4：File 内容为整段 200 字（无截断）');
+  const uploadFailIdx = workbenchSource.indexOf('setAttachmentUploadError(error instanceof Error ? error.message : String(error))');
+  assert.ok(uploadFailIdx > 0, '必补·失败：上传失败设错误态（保留可重试）');
+  assert.ok(!/setInput\(''\)|clearComposerAttachments\(\)/.test(workbenchSource.slice(uploadFailIdx, workbenchSource.indexOf('finally', uploadFailIdx))), '必补·失败：失败分支不清输入与附件（文字保留可重试）');
+  assert.ok(composerSource.includes('attachmentUploadError'), '必补·失败：失败提示在输入区可见（attachmentUploadError 渲染）');
+  log('预期4：199 进正文、200 转「粘贴文本.txt」整段附件；失败置错误态不清正文');
+
+  // ===== 预期5：verify A0935（应用内预览薄票）+ verify U0151（诊断真实事件） =====
+  assert.ok(pdfPreviewSource.includes("import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'") && pdfPreviewSource.includes('pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl'), 'verify A0935：PDF worker 用 vendored pdfjs-dist 资产');
+  assert.ok(!/https?:\/\//.test(pdfPreviewSource.slice(0, pdfPreviewSource.indexOf('export type PdfTextSelection'))), 'verify A0935：无外发 CDN worker（渲染源无 http URL）');
+  assert.ok(read('shell-source/src/renderer/src/components/ConversationFilesPanel.tsx').includes("import { PdfJsPreview } from './knowledge-base/PdfJsPreview'"), 'verify A0935：会话附件 PDF 走应用内 PdfJsPreview 现入口');
+  const previewPanelSource = read('shell-source/src/renderer/src/components/WorkspaceFilePreviewPanel.tsx');
+  assert.ok(previewPanelSource.includes('<PdfJsPreview base64Content={binaryResult.dataBase64}'), 'verify A0935：工作区文件预览面板 PDF 应用内渲染');
+  assert.ok(!previewPanelSource.includes('openExternal') && !pdfPreviewSource.includes('openExternal'), 'verify A0935：PDF 不外开浏览器（应用内读）');
+  assert.ok(previewPanelSource.includes('copyPath'), 'verify A0935：原页回源路径可复制（现 copyPath 面）');
+  assert.ok(pdfPreviewSource.includes('min(Math.max(width - 32, 280), 960)'), 'verify A0935：渲染宽度随容器自适应（280-960 夹持；无独立缩放控件如实记）');
+  assert.ok(pdfPreviewSource.includes('const [highlights, setHighlights]'), 'verify A0935：高亮为组件内未持久状态（不宣称保留）');
+  const filesPanelSource = read('shell-source/src/renderer/src/components/ConversationFilesPanel.tsx');
+  assert.ok(filesPanelSource.includes('DocxPreview') && filesPanelSource.includes("kind === 'image'") && filesPanelSource.includes('<audio'), 'verify A0935：Office/图片/媒体走现路径分支');
+
+  const diagSource = read('shell-source/src/renderer/src/lib/load-juscite-diagnostics.ts');
+  const diagStart = diagSource.indexOf('export async function loadJusciteDiagnostics');
+  const diagSlice = diagSource.slice(diagStart);
+  const runDiag = (provider) => new Function('describeRuntimeError', 'exports', stripTypes(diagSlice) + ';return exports.loadJusciteDiagnostics;')((error) => ({ summary: '合成固定摘要:' + String(error && error.fixedCode ? error.fixedCode : 'unknown') }), {})(provider);
+  const failingProvider = {
+    getRuntimeInfo: async () => { throw { fixedCode: 'runtime_down' }; },
+    getToolDiagnostics: async () => ({ providers: [{ name: '合成工具', lastError: 'tool_failed' }] }),
+    listMemories: async () => [{ id: 'mem_1', content: '已发生记录甲' }]
+  };
+  const failedLoad = await runDiag(failingProvider);
+  assert.ok(failedLoad.errors.some((line) => line.startsWith('Runtime: 合成固定摘要:runtime_down')), 'verify U0151：失败记录固定功能/摘要（按真实异常，不按枚举猜）');
+  assert.deepEqual(failedLoad.toolDiagnostics.providers, [{ name: '合成工具', lastError: 'tool_failed' }], 'verify U0151：诊断载荷为真实事件透传');
+  assert.ok(!Object.keys(failedLoad).some((key) => /elapsed|duration/i.test(key)), 'verify U0151：无实测事件不显示伪耗时（载荷无耗时字段）');
+  const healthyProvider = {
+    getRuntimeInfo: async () => ({ capabilities: { memory: { status: 'available' } } }),
+    getToolDiagnostics: async () => ({ providers: [] }),
+    listMemories: async () => [{ id: 'mem_1', content: '已发生记录甲' }]
+  };
+  const retriedLoad = await runDiag(healthyProvider);
+  assert.deepEqual(retriedLoad.errors, [], 'verify U0151：重试成功清当前错误');
+  assert.deepEqual(retriedLoad.memoryRecords, [{ id: 'mem_1', content: '已发生记录甲' }], 'verify U0151：已发生记录仍可加载导出');
+  assert.ok(read('shell-source/src/renderer/src/lib/format-runtime-error.ts').includes('redactSecrets'), 'verify U0151：错误摘要走脱敏面（不外泄原文/本地路径）');
+  log('预期5：A0935 应用内 vendored worker 无 CDN、分支齐全、高亮未持久如实；U0151 真实事件、无伪耗时、重试清当前错误保记录');
+  console.log('P01-W55 证据：\n' + logs.join('\n'));
+});

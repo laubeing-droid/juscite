@@ -28,20 +28,65 @@ export class PathGuardError extends Error {
  */
 export const READ_TEXT_MAX_BYTES = 2 * 1024 * 1024;
 
+/**
+ * MIME → suffix map, the single source behind both `mimeTypeFromPath` and
+ * `extensionFilters` (A0685). Entry order matches the old extension chain, so
+ * the first suffix of an entry is the canonical one a picked file carries.
+ */
+const MIME_SUFFIXES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['image/png', ['.png']],
+  ['image/jpeg', ['.jpg', '.jpeg']],
+  ['image/gif', ['.gif']],
+  ['image/webp', ['.webp']],
+  ['image/bmp', ['.bmp']],
+  ['image/avif', ['.avif']],
+  ['image/x-icon', ['.ico']],
+  ['application/pdf', ['.pdf']],
+  ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', ['.docx']],
+  ['application/json', ['.json']]
+];
+
 /** Extension-based mime type for binary/image receipts (flat closed map). */
 export function mimeTypeFromPath(path: string): string {
   const lower = path.toLowerCase();
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.gif')) return 'image/gif';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.bmp')) return 'image/bmp';
-  if (lower.endsWith('.avif')) return 'image/avif';
-  if (lower.endsWith('.ico')) return 'image/x-icon';
-  if (lower.endsWith('.pdf')) return 'application/pdf';
-  if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  if (lower.endsWith('.json')) return 'application/json';
+  for (const [mime, suffixes] of MIME_SUFFIXES) {
+    if (suffixes.some((suffix) => lower.endsWith(suffix))) return mime;
+  }
   return 'application/octet-stream';
+}
+
+/** Image suffixes the MIME map already supports, for `image/*` expansion. */
+const IMAGE_SUFFIXES: readonly string[] = MIME_SUFFIXES
+  .filter(([mime]) => mime.startsWith('image/'))
+  .flatMap(([, suffixes]) => suffixes);
+
+/**
+ * Accept MIME patterns → native dialog filter entries (A0685, adapted from the
+ * source `extensionFilters`: browser-side accept strings must be expanded to
+ * explicit extensions or the native picker silently drops matches). `image/*`
+ * expands to every extension the MIME map supports; an unknown MIME contributes
+ * nothing instead of being guessed; a bare extension passes through as typed.
+ * Extensions are dotless (Electron dialog-filter convention, same as the
+ * source). Returns a single combined filter (the source's 「材料文件」 shape) —
+ * an empty array when nothing expands, never a guessed extension.
+ */
+export function extensionFilters(mimes: readonly string[]): Array<{ name: string; extensions: string[] }> {
+  const extensions = new Set<string>();
+  for (const mime of mimes) {
+    const pattern = mime.trim().toLowerCase();
+    if (!pattern || pattern === '*' || pattern === '*/*') continue;
+    if (pattern === 'image/*') {
+      IMAGE_SUFFIXES.forEach((suffix) => extensions.add(suffix.replace(/^\./, '')));
+      continue;
+    }
+    const mapped = MIME_SUFFIXES.find(([entryMime]) => entryMime === pattern);
+    if (mapped) {
+      mapped[1].forEach((suffix) => extensions.add(suffix.replace(/^\./, '')));
+      continue;
+    }
+    if (!pattern.includes('/')) extensions.add(pattern.replace(/^\./, ''));
+  }
+  return extensions.size ? [{ name: '材料文件', extensions: [...extensions] }] : [];
 }
 
 /** Shaped text read used by `file:read-workspace` and watch receipts. */
