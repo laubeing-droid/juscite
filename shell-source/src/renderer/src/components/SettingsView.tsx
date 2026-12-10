@@ -47,7 +47,6 @@ import {
   GeneralSettingsSection,
   GuiUpdateSettingsSection,
   KeyboardShortcutsSettingsSection,
-  MemorySettingsSection,
   ModelGatewaySettingsSection
 } from './settings-sections'
 
@@ -85,6 +84,9 @@ export function SettingsView(): ReactElement {
   const [category, setCategory] = useState<SettingsCategory>('general')
   const [pluginSettingsKey, setPluginSettingsKey] = useState<string | null>(null)
   const pluginSettings = useSlotEntries('sidebar.pages').filter(entry => entry.decl.settingsTab)
+  // P15-W02：memory 类目正文改走 memory 插件注册的 sidebar.pages 槽入口（key='memory-library'，
+  // 与工作台应用页同一 SlotOutlet 通道）；无插件时显示具名提示，不渲染旧内嵌面板。
+  const hasMemoryLibraryPage = useSlotEntries('sidebar.pages').some(entry => entry.decl.key === 'memory-library')
   const [form, setForm] = useState<AppSettingsV1 | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [workspacePickerError, setWorkspacePickerError] = useState<string | null>(null)
@@ -831,7 +833,13 @@ export function SettingsView(): ReactElement {
           {category === 'model' ? <ModelGatewaySettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'agents' ? <AgentsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'memory' ? (
-            <MemorySettingsSection workspace={normalizeWorkspaceRoot(formWorkspaceRoot)} />
+            hasMemoryLibraryPage ? (
+              <SlotOutlet slot="sidebar.pages" keyedValue="memory-library" />
+            ) : (
+              <div className="rounded-xl border border-ds-border px-4 py-6 text-[13px] leading-6 text-ds-muted" data-memory-plugin-missing role="status">
+                记忆插件未启用：记忆库页面由 memory 插件提供，当前未挂载或已禁用。请在插件管理中启用 juscite-memory 后重试。
+              </div>
+            )
           ) : null}
           {category === 'shortcuts' ? <KeyboardShortcutsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'claw' ? <ClawSettingsSection ctx={settingsSectionContext} /> : null}

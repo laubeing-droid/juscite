@@ -82,6 +82,8 @@ export type CoreMemoryRecordJson = {
   sourceTurnId?: string
   tags?: string[]
   confidence?: number
+  /** P15-W02：编辑版本号（CAS 基线；旧记录缺省按 0）。 */
+  revision?: number
   createdAt: string
   updatedAt: string
   disabledAt?: string

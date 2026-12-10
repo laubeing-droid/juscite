@@ -1,3 +1,9 @@
+/**
+ * Shell 记忆设置面板（本文件是 P15-W02 插件页 memory-client.tsx 的复制源）。
+ * P15-W02 改动（A0982/C011/K0126）：编辑/删除/恢复请求带 expectedRevision（记录 revision，
+ * 旧记录缺省 0）；409 memory_revision_conflict 保住草稿并给「重读复核」（确认才覆盖）；
+ * 页签区加「学习观察」开关（默认关，与单条静默分开）；列表行显示 revision 与 captureSource。
+ */
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -30,6 +36,8 @@ type MemoryDraft = {
   recallPolicy: CoreMemoryRecordJson['recallPolicy']
   tags: string
   confidence: string
+  /** P15-W02（C011）：编辑基线版本（旧记录无该字段视为 0），随请求作 expectedRevision。 */
+  revision?: number
 }
 
 const EMPTY_DRAFT: MemoryDraft = {
@@ -53,6 +61,20 @@ const MEMORY_CATEGORIES: CoreMemoryRecordJson['category'][] = [
 
 const MEMORY_SCOPES: CoreMemoryRecordJson['scope'][] = ['user', 'workspace', 'project']
 
+/** P15-W02（C011）：学习观察开关状态键（默认关；观察候选行为由 P15-W03 接线，本开关只存状态）。 */
+const MEMORY_OBSERVE_KEY = 'juscite.memory.observeEnabled'
+
+/** P15-W02：从错误对象读 runtime 具名错误码（runtimeErrorToError 的 JSON envelope）。 */
+function runtimeErrorCode(error: unknown): string {
+  if (!(error instanceof Error)) return ''
+  try {
+    const parsed = JSON.parse(error.message) as { code?: unknown }
+    return typeof parsed?.code === 'string' ? parsed.code : ''
+  } catch {
+    return ''
+  }
+}
+
 export function MemorySettingsSection({ workspace }: { workspace: string }): ReactElement {
   const { t, i18n } = useTranslation('settings')
   const [records, setRecords] = useState<CoreMemoryRecordJson[]>([])
@@ -65,6 +87,17 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
   const [category, setCategory] = useState<'all' | CoreMemoryRecordJson['category']>('all')
   const [draft, setDraft] = useState<MemoryDraft | null>(null)
   const [purgeTarget, setPurgeTarget] = useState<CoreMemoryRecordJson | null>(null)
+  // P15-W02（C011）：版本冲突保草稿——冲突提示与「重读复核」读回的新版本记录。
+  const [conflictHint, setConflictHint] = useState<{ id: string; message: string } | null>(null)
+  const [rereadTarget, setRereadTarget] = useState<CoreMemoryRecordJson | null>(null)
+  // P15-W02：学习观察开关（默认关；与单条静默分开展示）。
+  const [observeEnabled, setObserveEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(MEMORY_OBSERVE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
 
   const refresh = useCallback(async (): Promise<void> => {
     const provider = getProvider()
@@ -141,6 +174,8 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
           recallPolicy: draft.recallPolicy,
           tags,
           confidence: Number.isFinite(confidence) ? Math.min(1, Math.max(0, confidence)) : 1,
+          // P15-W02（C011）：带编辑基线版本提交；409 时保住下方 draft 现值不清表单。
+          expectedRevision: Number(draft.revision ?? 0),
           ...context
         })
       } else {
@@ -156,12 +191,45 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
         })
       }
       setDraft(null)
+      setConflictHint(null)
+      setRereadTarget(null)
       await refresh()
       setNotice({ tone: 'success', message: t(draft.id ? 'memoryUpdated' : 'memoryCreated') })
     } catch (error) {
-      setNotice({ tone: 'error', message: readableError(error, t('memorySaveFailed')) })
+      if (runtimeErrorCode(error) === 'memory_revision_conflict') {
+        // 冲突：不清表单（draft 现值保留），提示已有新版本并给「重读复核」。
+        setConflictHint({ id: draft.id ?? '', message: readableError(error, t('memorySaveFailed')) })
+        setRereadTarget(null)
+        setNotice(null)
+      } else {
+        setNotice({ tone: 'error', message: readableError(error, t('memorySaveFailed')) })
+      }
     } finally {
       setBusyId(null)
+    }
+  }
+
+  /** P15-W02（C011）：重读复核——重新拉取后让用户对照新版本，确认才覆盖草稿，不自动提交。 */
+  const rereadForConflict = async (): Promise<void> => {
+    const provider = getProvider()
+    if (!provider.listMemories) {
+      setNotice({ tone: 'error', message: t('memoryUnavailable') })
+      return
+    }
+    setLoading(true)
+    try {
+      const fresh = await provider.listMemories({ workspace: workspace || undefined, includeDeleted: true })
+      setRecords(fresh)
+      const target = conflictHint ? fresh.find((record) => record.id === conflictHint.id) ?? null : null
+      if (!target) {
+        setNotice({ tone: 'error', message: t('memoryNoResults') })
+        return
+      }
+      setRereadTarget(target)
+    } catch (error) {
+      setNotice({ tone: 'error', message: readableError(error, t('memoryLoadFailed')) })
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -173,8 +241,11 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
       category: record.category,
       recallPolicy: record.recallPolicy,
       tags: (record.tags ?? []).join(', '),
-      confidence: String(record.confidence ?? 1)
+      confidence: String(record.confidence ?? 1),
+      revision: Number(record.revision ?? 0)
     })
+    setConflictHint(null)
+    setRereadTarget(null)
   }
 
   return (
@@ -196,6 +267,26 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
               <div className="mt-1 text-[24px] font-semibold text-ds-ink">{counts[state]}</div>
             </button>
           ))}
+          {/* P15-W02（C011）：学习观察开关独立成行（默认关；与上方三条状态页签及单条
+              静默分开——本开关管后续版本的观察候选，不改变任何单条的禁用状态）。 */}
+          <label className="flex min-h-10 items-center gap-2 sm:col-span-3 text-[12.5px] text-ds-muted" data-memory-observe-toggle>
+            <input
+              type="checkbox"
+              checked={observeEnabled}
+              onChange={(event) => {
+                const next = event.target.checked
+                setObserveEnabled(next)
+                try {
+                  window.localStorage.setItem(MEMORY_OBSERVE_KEY, next ? '1' : '0')
+                } catch {
+                  /* 存不进时开关仍在本页生效（刷新回到默认关） */
+                }
+              }}
+            />
+            <span>
+              学习观察（默认关）：开启后允许把可观察候选列为待确认建议；下方单条「已禁用」是逐条静默，与本开关互不影响，禁用条目仍可管理但不再注入。
+            </span>
+          </label>
         </div>
       </SettingsCard>
 
@@ -254,6 +345,40 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
             </div>
           </div>
           {notice ? <InlineNoticeView notice={notice} /> : null}
+          {conflictHint ? (
+            <div className="space-y-2" data-memory-conflict-notice>
+              <InlineNoticeView notice={{ tone: 'error', message: `已有新版本：${conflictHint.message}` }} />
+              <div className="flex items-center gap-2">
+                <AstryxButton variant="secondary" size="sm" onClick={() => void rereadForConflict()} disabled={loading}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  重读复核
+                </AstryxButton>
+                <span className="text-[12px] text-ds-muted">你的草稿已原样保留；确认覆盖前不会提交。</span>
+              </div>
+              {rereadTarget ? (
+                <div className="rounded-xl border border-ds-border px-3 py-2" data-memory-reread-target>
+                  <p className="text-[12px] font-medium text-ds-ink">
+                    新版本（v{rereadTarget.revision ?? 0}，{new Date(rereadTarget.updatedAt).toLocaleString(i18n.language)}）：
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-6 text-ds-ink">{rereadTarget.content}</p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <AstryxButton
+                      size="sm"
+                      onClick={() => {
+                        if (!rereadTarget) return
+                        editRecord(rereadTarget)
+                      }}
+                    >
+                      采用新版本覆盖草稿
+                    </AstryxButton>
+                    <AstryxButton variant="ghost" size="sm" onClick={() => setRereadTarget(null)}>
+                      保留我的草稿
+                    </AstryxButton>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-2 px-3 py-4">
@@ -283,7 +408,9 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
                     <MemoryBadge>
                       {record.recallPolicy === 'always' ? t('memoryRecallAlways') : t('memoryRecallRelevant')}
                     </MemoryBadge>
+                    {/* P15-W02：来源与版本随行展示（captureSource 原文案；revision 旧记录缺省按 0）。 */}
                     <span>{t(`memorySource_${record.captureSource}`)}</span>
+                    <span className="font-mono" data-memory-revision>v{record.revision ?? 0}</span>
                     <span>{Math.round((record.confidence ?? 1) * 100)}%</span>
                     <span>{new Date(record.updatedAt).toLocaleString(i18n.language)}</span>
                     {record.sourceThreadId ? <span className="font-mono">{record.sourceThreadId}</span> : null}
@@ -313,7 +440,7 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
                           async () => {
                             const provider = getProvider()
                             if (!provider.updateMemory) throw new Error(t('memoryUnavailable'))
-                            await provider.updateMemory(record.id, { restore: true, disabled: false })
+                            await provider.updateMemory(record.id, { restore: true, disabled: false, expectedRevision: Number(record.revision ?? 0) })
                           },
                           t('memoryRestored')
                         )}
@@ -355,7 +482,7 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
                           async () => {
                             const provider = getProvider()
                             if (!provider.updateMemory) throw new Error(t('memoryUnavailable'))
-                            await provider.updateMemory(record.id, { disabled: !record.disabledAt })
+                            await provider.updateMemory(record.id, { disabled: !record.disabledAt, expectedRevision: Number(record.revision ?? 0) })
                           },
                           t(record.disabledAt ? 'memoryEnabled' : 'memoryDisabled')
                         )}
@@ -377,7 +504,8 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
                             const provider = getProvider()
                             if (!provider.updateMemory) throw new Error(t('memoryUnavailable'))
                             await provider.updateMemory(record.id, {
-                              recallPolicy: record.recallPolicy === 'always' ? 'relevant' : 'always'
+                              recallPolicy: record.recallPolicy === 'always' ? 'relevant' : 'always',
+                              expectedRevision: Number(record.revision ?? 0)
                             })
                           },
                           t('memoryUpdated')
@@ -397,7 +525,7 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
                           async () => {
                             const provider = getProvider()
                             if (!provider.deleteMemory) throw new Error(t('memoryUnavailable'))
-                            await provider.deleteMemory(record.id)
+                            await provider.deleteMemory(record.id, { expectedRevision: Number(record.revision ?? 0) })
                           },
                           t('memoryMovedToTrash')
                         )}
@@ -517,7 +645,7 @@ export function MemorySettingsSection({ workspace }: { workspace: string }): Rea
                   async () => {
                     const provider = getProvider()
                     if (!provider.purgeMemory) throw new Error(t('memoryUnavailable'))
-                    await provider.purgeMemory(target.id)
+                    await provider.purgeMemory(target.id, { expectedRevision: Number(target.revision ?? 0) })
                   },
                   t('memoryDeletedPermanent')
                 )

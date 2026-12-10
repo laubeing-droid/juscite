@@ -22,6 +22,7 @@ import { createScopedCoreResolver } from './scopes.js';
 import { createLocalEmbeddingProvider } from './embedding-provider.js';
 import { createMemoryHostAdapter } from './host-adapter.js';
 import { createNotesFace } from './notes.js';
+import { mountMemoryPanel } from './memory-panel.js';
 
 /** Stable plugin name（cordis.patch.yml 行 id=juscite-memory 对应）。 */
 export const name = '@juscite/dsh-memory';
@@ -73,6 +74,10 @@ export async function apply(ctx, config) {
   for (const route of adapter.routes) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
+
+  // P15-W02：面板页面向（审计视图/动作代理/三作用域列表/绑定读与解绑）——
+  // 在 P15-W01 基础路由之后合入，除此之外不改原装配。
+  mountMemoryPanel(ctx, { scopes: resolver, records: adapter.legacy });
 
   const tools = [
     defineTool({

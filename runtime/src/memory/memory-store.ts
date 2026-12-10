@@ -123,6 +123,10 @@ export class FileMemoryStore {
   async update(id: string, patch: MemoryUpdateRequest): Promise<MemoryRecord> {
     const current = await this.mustGet(id);
     const parsedPatch = validateUpdateOrThrow(patch);
+    // P15-W02: CAS guard inside the existing read-validate-write chain —
+    // request without expectedRevision skips the comparison (back-compat);
+    // unequal revision throws memory_revision_conflict before any write.
+    assertExpectedRevision(current, parsedPatch.expectedRevision);
     if (parsedPatch.content !== undefined) {
       assertMemoryContentHasNoSecrets(parsedPatch.content);
     }
@@ -144,26 +148,31 @@ export class FileMemoryStore {
       ...(parsedPatch.disabled === true ? { disabledAt: current.disabledAt ?? now } : {}),
       ...(parsedPatch.disabled === false ? { disabledAt: undefined } : {}),
       ...(parsedPatch.restore === true ? { deletedAt: undefined } : {}),
+      // 成功修改版本单调 +1（软删/恢复同样；失败路径不写任何字段）。
+      revision: revisionOf(current) + 1,
       updatedAt: now,
     });
     await this.write(next);
     return next;
   }
 
-  async delete(id: string): Promise<MemoryRecord> {
+  async delete(id: string, options: { expectedRevision?: number } = {}): Promise<MemoryRecord> {
     const current = await this.mustGet(id);
+    assertExpectedRevision(current, options.expectedRevision);
     const now = this.now();
     const next = parseMemoryRecordOrThrow({
       ...current,
       deletedAt: current.deletedAt ?? now,
+      revision: revisionOf(current) + 1,
       updatedAt: now,
     });
     await this.write(next);
     return next;
   }
 
-  async purge(id: string): Promise<{ id: string; purged: boolean }> {
+  async purge(id: string, options: { expectedRevision?: number } = {}): Promise<{ id: string; purged: boolean }> {
     const current = await this.mustGet(id);
+    assertExpectedRevision(current, options.expectedRevision);
     if (!current.deletedAt) {
       throw new Error(`memory must be deleted before it can be permanently removed: ${id}`);
     }
@@ -310,6 +319,29 @@ function validateUpdateOrThrow(patch: MemoryUpdateRequest): MemoryUpdateRequest 
     throw new Error(`invalid memory update body: ${detail}`);
   }
   return parsed.value;
+}
+
+/** P15-W02: revision reader — records without the field (pre-P15-W02 files) read as 0. */
+function revisionOf(record: MemoryRecord): number {
+  return Number(record.revision ?? 0);
+}
+
+/**
+ * P15-W02 CAS guard (named throw in the existing MemoryPolicyError style):
+ * absent expectedRevision = skip the comparison (back-compat client
+ * semantics); a mismatch throws before any field is written.
+ */
+function assertExpectedRevision(current: MemoryRecord, expectedRevision: number | undefined): void {
+  if (expectedRevision === undefined) return;
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new MemoryPolicyError('validation_error', `expectedRevision must be a non-negative integer: ${expectedRevision}`);
+  }
+  if (revisionOf(current) !== expectedRevision) {
+    throw new MemoryPolicyError(
+      'memory_revision_conflict',
+      `memory was modified by another session (revision ${revisionOf(current)}, expected ${expectedRevision}); re-read the current version and resubmit with a fresh expectedRevision`,
+    );
+  }
 }
 
 function normalizeCreateInput(input: MemoryCreateInput): MemoryCreateInput {

@@ -513,10 +513,13 @@ export interface AgentProvider {
       confidence?: number
       disabled?: boolean
       restore?: true
+      /* P15-W02：编辑基线版本（CAS；旧客户端不带=服务端跳过比较保兼容）。 */
+      expectedRevision?: number
     }
   ): Promise<CoreMemoryRecordJson>
-  deleteMemory?(memoryId: string): Promise<CoreMemoryRecordJson>
-  purgeMemory?(memoryId: string): Promise<void>
+  /* P15-W02：删除/硬删带读取版本（CAS；可选，缺省=服务端跳过比较保兼容）。 */
+  deleteMemory?(memoryId: string, options?: { expectedRevision?: number }): Promise<CoreMemoryRecordJson>
+  purgeMemory?(memoryId: string, options?: { expectedRevision?: number }): Promise<void>
   steerUserMessage?(threadId: string, turnId: string, text: string): Promise<void>
   interruptTurn(threadId: string, turnId: string, options?: { discard?: boolean }): Promise<void>
   renameThread(threadId: string, title: string): Promise<void>

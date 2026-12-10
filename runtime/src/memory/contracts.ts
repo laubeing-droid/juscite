@@ -43,6 +43,12 @@ export interface MemoryRecord {
   evidence: MemoryEvidence[];
   tags: string[];
   confidence: number;
+  /**
+   * P15-W02: edit revision (CAS baseline). Optional — records written before
+   * P15-W02 carry no field and read as 0; every successful mutation writes
+   * revision+1 (monotonic, never rolled back).
+   */
+  revision?: number;
   createdAt: string;
   updatedAt: string;
   disabledAt?: string;
@@ -77,6 +83,14 @@ export interface MemoryUpdateRequest {
   confidence?: number;
   disabled?: boolean;
   restore?: true;
+  /**
+   * P15-W02: CAS baseline (client's read revision). Absent = skip the
+   * comparison (back-compat client semantics); present and unequal to the
+   * current revision -> memory_revision_conflict (409 at the HTTP face).
+   * The DELETE request carries the same optional field over the query string
+   * (deleteMemoryFace), so no separate delete-request interface is needed.
+   */
+  expectedRevision?: number;
 }
 
 export interface MemoryDiagnostics {
@@ -131,6 +145,14 @@ function strictObject<T>(checks: Record<string, Check<T>>): (body: unknown) => V
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+
+/** P15-W02: optional non-negative integer (revision / expectedRevision). */
+const optionalNonNegativeInt = (raw: Record<string, unknown>, key: string) => {
+  const v = raw[key];
+  if (v === undefined) return {};
+  if (!isInt(v) || v < 0) return { issue: { path: [key], message: 'optional non-negative integer' } };
+  return { value: v };
+};
 
 const enumIn = <const E extends readonly string[]>(options: E, value: unknown, path: string[], message: string) => {
   if (value === undefined) return {};
@@ -204,6 +226,7 @@ export function parseMemoryRecord(body: unknown): ValidationResult<MemoryRecord>
     evidence: (raw) => evidenceCheck(raw, 'evidence', true),
     tags: (raw) => tagsCheck(raw, 'tags', true),
     confidence: (raw) => confidenceCheck(raw, 'confidence', 1),
+    revision: (raw) => optionalNonNegativeInt(raw, 'revision'),
     createdAt: (raw) => (isStr(raw.createdAt) ? { value: raw.createdAt } : { issue: { path: ['createdAt'], message: 'required string' } }),
     updatedAt: (raw) => (isStr(raw.updatedAt) ? { value: raw.updatedAt } : { issue: { path: ['updatedAt'], message: 'required string' } }),
     disabledAt: (raw) => optionalStr(raw, 'disabledAt'),
@@ -259,6 +282,7 @@ export function validateMemoryUpdateRequest(body: unknown): ValidationResult<Mem
       if (raw.restore !== true) return { issue: { path: ['restore'], message: 'literal true only' } };
       return { value: true as const };
     },
+    expectedRevision: (raw) => optionalNonNegativeInt(raw, 'expectedRevision'),
   })(body);
 }
 

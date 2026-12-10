@@ -2236,8 +2236,14 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   标准库（node:util isDeepStrictEqual）在自家 registry.js 内转写为导出纯函数，
   产品形态是自家 JS 模块而非 Python 件——故无逐字节复制件、无随复制目录的
   LICENSE/NOTICE 载体义务；law-review-local 本身识别为 MIT，不构成宽许限制。
-  原件本仓库与竞品目录内未能定位到实体文件（本机未检出 vendor-registry/law-review-local
-  目录），本登记的来源定位与行号以施工单第二节来源许可表与成员原账为准。
+  原件已定位（登记初稿误写「本机未检出」，收尾前全工作区检索找到后当场改口）：
+  竞品目录 `产品/juscite线/2-观察/vendor-registry/20261206_克隆/law-review-local/`，
+  `app/core/audit_trail.py` 实读核对（只读）：LICENSE=MIT（Copyright (c) 2026
+  刘勇）；19–25 行 bounded_value（数值/布尔/None 原值返回、自由文本/对象
+  json.dumps 后超限截断加「…」）与 28–58 行 record_field_changes（有变一行、
+  未变键剔除、空变化不落行）与本次移植语义逐点一致；两处规格偏差（按码点截断
+  vs 原件 len() 字符截断、undefined→null）为施工单 A0213 差异规格要求，非原件
+  语义漂移。
 - 落点与改动：
   - `plugins/dsh-engine/cases/registry.js`（自家代码 modify_existing）：
     新增导出纯函数 `auditSummary`/`caseFieldDiff`（A0213 语义移植落点，200 码点

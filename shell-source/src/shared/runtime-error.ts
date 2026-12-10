@@ -31,6 +31,8 @@ export type JusciteErrorCode =
   | 'internal_error'
   | 'not_implemented'
   | 'aborted'
+  // P15-W02：memory 编辑 CAS 版本冲突（HTTP 409），面板据此保草稿并给「重读复核」。
+  | 'memory_revision_conflict'
   | 'unknown'
 
 export type LegacyMainGuardCode =
@@ -68,7 +70,8 @@ const KNOWN_JUSCITE_CODES: ReadonlySet<JusciteErrorCode> = new Set<JusciteErrorC
   'attachment_validation_failed',
   'internal_error',
   'not_implemented',
-  'aborted'
+  'aborted',
+  'memory_revision_conflict'
 ])
 
 const KNOWN_LEGACY_CODES: ReadonlySet<LegacyMainGuardCode> = new Set<LegacyMainGuardCode>([

@@ -714,6 +714,9 @@ export class JusciteRuntimeProvider implements AgentProvider {
       confidence?: number
       disabled?: boolean
       restore?: true
+      // P15-W02：编辑基线版本（调用方从记录读取时得到）；409 memory_revision_conflict
+      // 经 readRuntimeError 原样透传错误码给面板，不改错误协议。
+      expectedRevision?: number
     }
   ): Promise<CoreMemoryRecordJson> {
     const response = await rendererRuntimeClient.runtimeRequest(
@@ -730,9 +733,10 @@ export class JusciteRuntimeProvider implements AgentProvider {
     ).memory
   }
 
-  async purgeMemory(memoryId: string): Promise<void> {
+  async purgeMemory(memoryId: string, options?: { expectedRevision?: number }): Promise<void> {
+    const query = buildQuery({ permanent: true, expectedRevision: options?.expectedRevision })
     const response = await rendererRuntimeClient.runtimeRequest(
-      `${jusciteMemoryRecordPath(memoryId)}?permanent=true`,
+      `${jusciteMemoryRecordPath(memoryId)}${query}`,
       'DELETE'
     )
     if (!response.ok) {
@@ -740,8 +744,9 @@ export class JusciteRuntimeProvider implements AgentProvider {
     }
   }
 
-  async deleteMemory(memoryId: string): Promise<CoreMemoryRecordJson> {
-    const response = await rendererRuntimeClient.runtimeRequest(jusciteMemoryRecordPath(memoryId), 'DELETE')
+  async deleteMemory(memoryId: string, options?: { expectedRevision?: number }): Promise<CoreMemoryRecordJson> {
+    const query = buildQuery({ expectedRevision: options?.expectedRevision })
+    const response = await rendererRuntimeClient.runtimeRequest(`${jusciteMemoryRecordPath(memoryId)}${query}`, 'DELETE')
     if (!response.ok) {
       throw runtimeErrorToError(readRuntimeError(response.body, 'failed to delete memory'))
     }
