@@ -2417,6 +2417,12 @@ function groupAgentChanges(native, proposals) {
   }
   return [...grouped, ...native.filter((row) => !paired.has(row.id))];
 }
+function trackedBulkWorkset(items, bulk) {
+  if (!Array.isArray(items)) return [];
+  if (bulk.grain === "literal") return bulk.literal.trim() === "" ? [] : items.filter((row) => (row.text || "").includes(bulk.literal.trim()));
+  if (bulk.grain === "author") return bulk.author === "" ? [] : items.filter((row) => row.author === bulk.author);
+  return items;
+}
 async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError }) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const frame = document.createElement("iframe"), pending = /* @__PURE__ */ new Map(), revisions = /* @__PURE__ */ new Map(), identities = /* @__PURE__ */ new WeakMap(), paragraphs = /* @__PURE__ */ new WeakMap();
@@ -2908,6 +2914,8 @@ function DocsPage({ onAskAgent } = {}) {
   const [structuralItems, setStructuralItems] = useState([]);
   const [compare, setCompare] = useState({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
   const compareInput = useRef(), compareWorker = useRef(null);
+  const [tracked, setTracked] = useState([]), [trackedScope, setTrackedScope] = useState("");
+  const [bulk, setBulk] = useState({ grain: "literal", literal: "", author: "", checked: {} });
   const [batch, setBatch] = useState({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
   const batchInput = useRef();
   const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
@@ -3062,6 +3070,53 @@ function DocsPage({ onAskAgent } = {}) {
     const result = await api("structural-decide", { proposalId: row.id, expectedRevision: documentRef.current.revision, action });
     await refreshStructural();
     if (alive.current) setNotice("\u5DF2" + (action === "accept" ? "\u63A5\u53D7" : "\u62D2\u7EDD") + "\u7ED3\u6784\u63D0\u6848 \xB7 \u7248\u672C r" + result.revision);
+  });
+  const refreshTracked = async () => {
+    if (!documentRef.current) return;
+    const result = await api("docx/tracked-changes?documentId=" + encodeURIComponent(documentRef.current.id));
+    if (alive.current) {
+      setTracked(result.items || []);
+      setTrackedScope(result.scope || "");
+      setBulk((state) => ({ ...state, checked: {} }));
+    }
+  };
+  const hydrateStatuses = async () => {
+    if (!documentRef.current) return;
+    const byChange = /* @__PURE__ */ new Map();
+    let after2 = "0";
+    for (let batch2 = 0; batch2 < 2; batch2++) {
+      const result = await api("docx/changes?documentId=" + encodeURIComponent(documentRef.current.id) + "&after=" + encodeURIComponent(after2));
+      for (const row of result.items || []) for (const id of row.changeIds || []) byChange.set(String(id), row);
+      if (result.cursor === void 0 || Number(result.cursor) <= Number(after2)) break;
+      after2 = String(result.cursor);
+    }
+    if (!byChange.size || !alive.current) return;
+    setProposals((rows) => rows.map((item) => {
+      const hit = (item.changeIds || item.change_ids || []).map(String).find((id) => byChange.has(id));
+      return hit ? { ...item, status: byChange.get(hit).status, revision: byChange.get(hit).revision } : item;
+    }));
+  };
+  const bulkDecide = (action) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const workset = trackedBulkWorkset(tracked, bulk);
+    const ids = workset.filter((row) => bulk.checked[row.id]).map((row) => row.id);
+    if (!ids.length) throw new Error("\u6CA1\u6709\u52FE\u9009\u4EFB\u4F55\u4FEE\u8BA2\uFF1A\u7A7A\u7B5B\u9009\u4E0D\u505A\u9690\u5F0F\u5168\u9009\uFF0C\u8BF7\u5148\u52FE\u9009\u518D\u786E\u8BA4");
+    if (dirtyRef.current) await save();
+    const result = await api("docx/decide", { document_id: documentRef.current.id, expected_revision: documentRef.current.revision, action, change_ids: ids });
+    await open(documentRef.current.id, true);
+    if (alive.current) setNotice("\u5DF2" + (action === "accept" ? "\u63A5\u53D7" : "\u62D2\u7EDD") + "\u6240\u9009 " + ids.length + " \u9879\u4FEE\u8BA2 \xB7 \u7248\u672C r" + result.revision);
+  });
+  const downloadTurnFinal = (group) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const revision = Math.max(...group.members.map((row) => Number(row.revision) || 0));
+    if (!revision) throw new Error("\u7EC4\u5185\u6CA1\u6709\u53EF\u4E0B\u8F7D\u7684\u7248\u672C");
+    const result = await fetchDocxOpen(documentRef.current.id, revision);
+    const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = result.filename || (documentRef.current.title || "\u6587\u4E66") + "-r" + revision + ".docx";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    if (alive.current) setNotice("\u5DF2\u4E0B\u8F7D Agent \u4FEE\u8BA2\u7EC4\u6700\u7EC8\u7A3F \xB7 \u7248\u672C r" + revision);
   });
   const cancelCompare = () => {
     try {
@@ -3242,6 +3297,10 @@ function DocsPage({ onAskAgent } = {}) {
     refreshDeliveries().catch(() => {
     });
     refreshServiceProposals().catch(() => {
+    });
+    refreshTracked().catch(() => {
+    });
+    hydrateStatuses().catch(() => {
     });
   }
   async function saveAsCopy() {
@@ -3531,6 +3590,8 @@ function DocsPage({ onAskAgent } = {}) {
     { className: "jd-change", key: row.id, "data-change-id": row.id, "data-paragraph-index": row.paragraphIndex ?? "", "data-base-revision": row.baseRevision ?? current?.revision ?? "" },
     h("div", { className: "jd-change-meta" }, h("strong", null, row.author || "\u539F\u6587\u4FEE\u8BA2"), h("span", null, resolved ? row.decision === "accept" ? "\u5DF2\u63A5\u53D7" : "\u5DF2\u62D2\u7EDD" : "\u5F85\u5BA1\u9605")),
     cardLocation(row) && h("div", { className: "jd-change-loc" }, cardLocation(row)),
+    // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
+    (row.author || row.type || row.date) && h("div", { className: "jd-change-detail" }, "\u4F5C\u8005 " + (row.author || "\u672A\u8BB0\u5F55") + " \xB7 " + ({ ins: "\u63D2\u5165", del: "\u5220\u9664", insertion: "\u63D2\u5165", deletion: "\u5220\u9664", formatting: "\u683C\u5F0F" }[row.type] || (row.type || "\u7C7B\u578B\u672A\u8BB0\u5F55")) + " \xB7 \u65E5\u671F " + (row.date || "\u672A\u8BB0\u5F55")),
     h("div", { className: "jd-before" }, h("small", null, "\u4FEE\u6539\u524D"), h("p", null, before(row) || (row.type === "insert" ? "\uFF08\u63D2\u5165\uFF09" : "\uFF08\u683C\u5F0F\u6216\u7ED3\u6784\u4FEE\u8BA2\uFF09"))),
     h("div", { className: "jd-after" }, h("small", null, "\u4FEE\u6539\u540E"), h("p", null, after(row) || (row.type === "delete" ? "\uFF08\u5220\u9664\uFF09" : row.excerpt || "\uFF08\u683C\u5F0F\u6216\u7ED3\u6784\u4FEE\u8BA2\uFF09"))),
     !resolved && h("div", { className: "jd-actions" }, button("\u5B9A\u4F4D", () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button("\u63A5\u53D7", () => act(() => decide(row, "accept"))), button("\u62D2\u7EDD", () => act(() => decide(row, "reject"))))
@@ -3899,6 +3960,9 @@ function DocsPage({ onAskAgent } = {}) {
         // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
         renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: (row) => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
         renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
+        // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
+        renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: (value) => setBulk(value), onDecide: (action) => bulkDecide(action) }),
+        renderTurnGroups({ busy, proposals, onDownload: (group) => downloadTurnFinal(group) }),
         h("h2", null, "\u4FEE\u8BA2\u5BA1\u9605 ", h("span", null, reviewRows.length)),
         h("p", { className: "jd-muted" }, "Agent \u7684\u4FEE\u6539\u4EE5\u539F\u751F Word \u4FEE\u8BA2\u5199\u5165\uFF0C\u4FDD\u5B58\u540E\u4ECD\u53EF\u5728 Word \u4E2D\u5BA1\u9605\u3002"),
         proposals.filter((row) => row.status === "pending" || row.revision > (current?.revision || 0)).map((row) => h("article", { key: row.id, className: "jd-change" }, h("strong", null, row.author || "Agent"), h("span", null, " \xB7 \u7B49\u5F85\u8F7D\u5165\u6700\u65B0\u7248\u672C"), h("small", null, "\u4FEE\u6539\u524D"), h("p", null, row.before), h("small", null, "\u4FEE\u6539\u540E"), h("p", null, row.after))),
@@ -4248,6 +4312,72 @@ function renderFormEntry({ busy, form, values, fieldErrors, onValue, onSubmit } 
       h("button", { type: "button", disabled: busy || !fields.length, onClick: () => onSubmit?.() }, "\u63D0\u4EA4\u8868\u5355")
     )
   );
+}
+function renderTrackedPanel({ busy, items, scope, bulk, onBulk, onDecide }) {
+  const authors = [...new Set((items || []).map((row) => row.author).filter(Boolean))];
+  const workset = trackedBulkWorkset(items, bulk);
+  const allChecked = workset.length > 0 && workset.every((row) => bulk.checked[row.id]);
+  const someChecked = workset.some((row) => bulk.checked[row.id]);
+  const kindLabel = { ins: "\u63D2\u5165", del: "\u5220\u9664" };
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "Word \u4FEE\u8BA2\u6E05\u5355", "data-tracked-panel": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "Word \u4FEE\u8BA2\u6E05\u5355 ", h("span", null, (items || []).length)),
+      h("p", { className: "jd-muted" }, "\u6587\u6863\u6B63\u6587 Word \u539F\u751F\u4FEE\u8BA2\u679A\u4E3E\uFF08" + (scope || "word/document.xml") + "\uFF09\uFF1B\u7F3A\u65E5\u671F\u663E\u793A\u672A\u8BB0\u5F55\u3002\u6309\u7C92\u5EA6\u7B5B\u9009\u51FA\u5DE5\u4F5C\u96C6\uFF0C\u52FE\u9009\u540E\u6574\u6279\u63A5\u53D7/\u62D2\u7EDD\uFF1B\u7A7A\u7B5B\u9009\u4E0D\u505A\u9690\u5F0F\u5168\u9009\u3002")
+    ),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h(
+        "select",
+        { value: bulk.grain, disabled: busy, "aria-label": "\u7B5B\u9009\u7C92\u5EA6", onChange: (event) => onBulk({ ...bulk, grain: event.target.value, checked: {} }) },
+        [["literal", "\u6309\u5B57\u9762"], ["author", "\u6309\u4F5C\u8005"], ["all", "\u5168\u90E8"]].map(([value, label]) => h("option", { value, key: value }, label))
+      ),
+      bulk.grain === "literal" && h("input", { type: "text", value: bulk.literal, disabled: busy, placeholder: "\u5305\u542B\u6587\u5B57\uFF08\u7A7A=\u4E0D\u9009\uFF09", "aria-label": "\u6309\u5B57\u9762\u7B5B\u9009", style: { width: 150 }, onChange: (event) => onBulk({ ...bulk, literal: event.target.value, checked: {} }) }),
+      bulk.grain === "author" && h(
+        "select",
+        { value: bulk.author, disabled: busy, "aria-label": "\u6309\u4F5C\u8005\u7B5B\u9009", onChange: (event) => onBulk({ ...bulk, author: event.target.value, checked: {} }) },
+        h("option", { value: "", key: "" }, "\u9009\u62E9\u4F5C\u8005\uFF08\u7A7A=\u4E0D\u9009\uFF09"),
+        authors.map((name) => h("option", { value: name, key: name }, name))
+      ),
+      workset.length > 0 && h("label", null, h("input", { type: "checkbox", checked: allChecked, disabled: busy, "aria-label": "\u5168\u9009\u5DE5\u4F5C\u96C6", onChange: (event) => onBulk({ ...bulk, checked: Object.fromEntries(workset.map((row) => [row.id, event.target.checked])) }) }), "\u5168\u9009\u5DE5\u4F5C\u96C6"),
+      h("button", { type: "button", disabled: busy || !someChecked, onClick: () => onDecide("accept") }, "\u63A5\u53D7\u6240\u9009"),
+      h("button", { type: "button", disabled: busy || !someChecked, onClick: () => onDecide("reject") }, "\u62D2\u7EDD\u6240\u9009")
+    ),
+    workset.length === 0 && h("p", { className: "jd-muted" }, "\u5F53\u524D\u7B5B\u9009\u6CA1\u6709\u4FEE\u8BA2\uFF08\u7A7A\u7B5B\u9009\u4E0D\u505A\u9690\u5F0F\u5168\u9009\uFF09\u3002"),
+    workset.map((row) => h(
+      "article",
+      { className: "jd-change", key: row.id, "data-tracked-id": row.id },
+      h(
+        "div",
+        { className: "jd-change-meta" },
+        h("label", null, h("input", { type: "checkbox", checked: !!bulk.checked[row.id], disabled: busy, "aria-label": "\u9009\u62E9\u4FEE\u8BA2 #" + row.id, onChange: (event) => onBulk({ ...bulk, checked: { ...bulk.checked, [row.id]: event.target.checked } }) }), " #" + row.id),
+        h("span", null, kindLabel[row.kind] || row.kind)
+      ),
+      h("p", { className: "jd-muted" }, "\u4F5C\u8005 " + (row.author || "\u672A\u8BB0\u5F55") + " \xB7 \u65E5\u671F " + (row.date || "\u672A\u8BB0\u5F55")),
+      (row.text || "") !== "" && h("p", null, row.text)
+    ))
+  );
+}
+function renderTurnGroups({ busy, proposals, onDownload }) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of proposals || []) {
+    if (!row.turnId) continue;
+    const group = groups.get(row.turnId) || { turnId: row.turnId, members: [] };
+    group.members.push(row);
+    groups.set(row.turnId, group);
+  }
+  if (!groups.size) return null;
+  return h("div", { className: "jd-turn-groups", "data-turn-groups": "1" }, [...groups.values()].map((group) => h(
+    "article",
+    { className: "jd-change", key: group.turnId, "data-turn-id": group.turnId },
+    h("div", { className: "jd-change-meta" }, h("strong", null, "Agent \u4FEE\u8BA2\u7EC4 " + String(group.turnId).slice(0, 14)), h("span", null, group.members.length + " \u6B21\u8C03\u7528")),
+    group.members.map((member) => h("p", { className: "jd-muted", key: member.id }, "r" + member.revision + " \xB7 " + (member.before || "\uFF08\u63D2\u5165\uFF09") + " \u2192 " + (member.after || "\uFF08\u5220\u9664\uFF09") + " \xB7 " + (member.status || ""))),
+    h("div", { className: "jd-actions" }, h("button", { type: "button", disabled: busy, onClick: () => onDownload(group) }, "\u4E0B\u8F7D\u6700\u7EC8\u4FEE\u8BA2\u7A3F"))
+  )));
 }
 function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, onRender, onImportFile, onImportStart, importInput, importMapping, onImportMapping } = {}) {
   const list = blocks || [];

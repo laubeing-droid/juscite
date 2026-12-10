@@ -14,7 +14,14 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
-import { applyTrackedEdits, resolveTrackedChange } from './upstream/mike/docx-tracked-changes.mjs'
+// P03-W04（G011/G012）：写入协调面导入三件——宿主引擎 applyDocxEdits（引擎打不开
+// 或段视图对不齐时模块自带回退 legacyApply 只做替换，结构/字体项逐条具名拒绝）、
+// extractTrackedChangeDetails（w:id/作者/类型/文字/日期四字段枚举）、同文书进程内
+// 互斥锁 createKeyedLock（documentLocks.ts 纯 Node erasable 语法，Node 26 类型剥离
+// 直接加载）；extractTrackedChangeIds/readDocxParagraphTexts 供 docx_read 诊断面。
+import { resolveTrackedChange, extractTrackedChangeDetails, extractTrackedChangeIds, readDocxParagraphTexts } from './upstream/mike/docx-tracked-changes.mjs'
+import { applyDocxEdits } from './upstream/mike/docx-edit-engine.mjs'
+import { createKeyedLock } from './upstream/mike/documentLocks.ts'
 // P02-W10 U0142：外边界预算校验（doc-bridge plugins/office/docx.js 原函数照搬，
 // 见 upstream/doc-bridge/docx-validation.js 头注；≤64MiB 原件、展开 ≤128MiB、≤10000
 // 部件、15s inflate 时限；超预算抛 OFFICE_INVALID_DOCX 同名错误）。
@@ -78,15 +85,18 @@ export function inspectDocxBoundary(bytes) {
 export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   const filesDir = join(dirname(dbPath), 'docx')
   mkdirSync(filesDir, { recursive: true })
+  // P03-W04（PS03 R2）：同文书进程内写互斥——docx_edit 面按文书 ID 串行化，
+  // 第二个并发写入在锁内 expected_revision 校验兜底具名 409；不同文书互不阻塞。
+  const docLock = createKeyedLock()
   db.exec(`CREATE TABLE IF NOT EXISTS docx_changes (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, document_id TEXT NOT NULL, base_revision INTEGER NOT NULL,
     revision INTEGER NOT NULL, before_text TEXT NOT NULL DEFAULT '', after_text TEXT NOT NULL DEFAULT '',
     author TEXT NOT NULL, status TEXT NOT NULL, change_ids TEXT NOT NULL DEFAULT '[]',
-    reason TEXT NOT NULL DEFAULT '', call_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '', call_id TEXT NOT NULL DEFAULT '', turn_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL,
     context_before TEXT NOT NULL DEFAULT '', context_after TEXT NOT NULL DEFAULT '', paragraph_index INTEGER);
     CREATE INDEX IF NOT EXISTS idx_docx_changes_document ON docx_changes(document_id, seq)`)
   const eventColumns = new Set(db.prepare('PRAGMA table_info(docx_changes)').all().map(column => column.name))
-  for (const [name, declaration] of [['context_before', "TEXT NOT NULL DEFAULT ''"], ['context_after', "TEXT NOT NULL DEFAULT ''"], ['paragraph_index', 'INTEGER']]) {
+  for (const [name, declaration] of [['context_before', "TEXT NOT NULL DEFAULT ''"], ['context_after', "TEXT NOT NULL DEFAULT ''"], ['paragraph_index', 'INTEGER'], ['turn_id', "TEXT NOT NULL DEFAULT ''"]]) {
     if (!eventColumns.has(name)) db.exec(`ALTER TABLE docx_changes ADD COLUMN ${name} ${declaration}`)
   }
   // P01-W12 派生面：同库附属记录（rendition）——PDF/工作副本派生状态按
@@ -134,11 +144,11 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   }
   const event = (document, baseRevision, change = {}) => {
     const result = db.prepare(`INSERT INTO docx_changes
-      (document_id,base_revision,revision,before_text,after_text,author,status,change_ids,reason,call_id,created_at,context_before,context_after,paragraph_index)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(document.id, baseRevision, document.revision,
+      (document_id,base_revision,revision,before_text,after_text,author,status,change_ids,reason,call_id,turn_id,created_at,context_before,context_after,paragraph_index)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(document.id, baseRevision, document.revision,
       String(change.before || ''), String(change.after || ''), String(change.author || '用户'),
       String(change.status || 'saved'), JSON.stringify(change.changeIds || []),
-      String(change.reason || ''), String(change.callId || ''), new Date().toISOString(),
+      String(change.reason || ''), String(change.callId || ''), String(change.turnId || ''), new Date().toISOString(),
       String(change.contextBefore || ''), String(change.contextAfter || ''), change.paragraphIndex ?? null)
     return String(result.lastInsertRowid)
   }
@@ -196,10 +206,17 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   }
   // P03-W02：save 增加可选 exec（取消面）——decode 之后、入事务之前检查
   // exec.signal.aborted，已取消则不写库，抛 docsStatus 499 具名错误。
+  // P03-W04 A0102（绑定决定写面）：input.boundDecision={ids,action} 存在时，把
+  // 这些 w:id 出现在 change_ids 的 docx_changes 行状态置为 accepted/rejected，
+  // 与本次保存同 SAVEPOINT（exact 语义：只动点名集合，未选与历史版不变）；
+  // 保存失败事务整体回滚并删除新 blob——原事件与当前版本均不变；成功后二者
+  // 共同变化。不加 hash 协议、不引入第二引擎。
   const save = (input, exec = {}) => {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) fail('保存需要读取时的文书版本')
     const bytes = decode(input.contentBase64), path = writeBlob(bytes)
     if (exec.signal?.aborted) { unlinkSync(path); fail('保存已取消（未写入任何内容）', 499) }
+    const bound = input.boundDecision && typeof input.boundDecision === 'object' ? input.boundDecision : null
+    if (bound && (!['accept', 'reject'].includes(bound.action) || !Array.isArray(bound.ids) || !bound.ids.length)) fail('boundDecision 需要 ids 与 accept/reject 动作')
     try {
       return transaction(() => {
         let previous = documentOf(input.documentId)
@@ -216,6 +233,15 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
         })
         const changes = input.changes?.length ? input.changes : [{ author: input.author, status: 'saved', reason: input.note }]
         const changeIds = changes.map(change => event(document, previous.revision, change))
+        if (bound) {
+          const wanted = new Set(bound.ids.map(String))
+          const boundStatus = bound.action === 'accept' ? 'accepted' : 'rejected'
+          for (const row of db.prepare('SELECT seq,change_ids FROM docx_changes WHERE document_id=?').all(document.id)) {
+            if (JSON.parse(row.change_ids || '[]').map(String).some(id => wanted.has(id))) {
+              db.prepare('UPDATE docx_changes SET status=? WHERE seq=?').run(boundStatus, row.seq)
+            }
+          }
+        }
         return { ok: true, document, revision: document.revision, changeIds }
       })
     } catch (error) { unlinkSync(path); throw error }
@@ -361,10 +387,33 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     },
     recordRendition,
     listRenditions,
-    read(input) {
+    // P03-W04（G012）：tracked-change 详情枚举读面——extractTrackedChangeDetails
+    // 的 {id,kind,author,date,text} 列表（document.xml 顺序；页眉/页脚修订不在
+    // body 枚举内；缺日期为 null 不伪造）。author 按作者、kinds=ins,del 按类型过滤。
+    async trackedChanges(input) {
+      const document = documentOf(input.document_id ?? input.documentId)
+      const bytes = readBytes(document, input.revision)
+      const kinds = String(input.kinds || '').split(',').filter(kind => ['ins', 'del'].includes(kind))
+      const items = await extractTrackedChangeDetails(bytes, { author: input.author || undefined, kinds: kinds.length ? kinds : undefined })
+      return { ok: true, document_id: document.id, revision: document.revision,
+        scope: 'word/document.xml（页眉/页脚修订不在 body 枚举内）', items }
+    },
+    // P03-W04（A0039/A0120/A0130）：read 改 async——返回体在原广义读取
+    // （paragraphs/text，保留不动）之上追加三面：
+    //   trackedChangeIds      word/document.xml 的 w:id 有序诊断清单（A0039；
+    //                         页眉/页脚修订不在 body 枚举内）；
+    //   editableCoordinates   accepted-view 段文本（A0120；docx_edit 的
+    //                         find/anchor 即此坐标空间）；
+    //   editScope             supported 边界说明（A0130）：超链接/域/图片等
+    //                         不可定向写的对象照常读取，写入逐项具名拒绝；
+    //                         sections 投影字段名留给 P03-W06，本包不占名。
+    async read(input) {
       const document = documentOf(input.document_id), bytes = readBytes(document, input.revision)
+      const [trackedChangeIds, editableCoordinates] = await Promise.all([
+        extractTrackedChangeIds(bytes), readDocxParagraphTexts(bytes)])
       return { document, revision: input.revision === undefined ? document.revision : Number(input.revision), paragraphs: extractDocxParagraphs(bytes),
-        text: plainText(bytes), editScope: '原件正文及表格中的段落；应用编辑器提供版式和其他受支持对象编辑' }
+        text: plainText(bytes), trackedChangeIds, editableCoordinates,
+        editScope: '原件正文及表格中的段落（含替换、整段插入/删除与字体修改，皆写原生修订）；应用编辑器提供版式和其他受支持对象编辑；超链接、域、图片等对象不可定向写——此类内容照常读取，写入会逐项具名拒绝，不删读到的内容冒充已齐' }
     },
     save,
     changes(input) {
@@ -374,7 +423,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       return { ok: true, revision: document.revision, items: rows.map(row => ({ id: String(row.seq), document_id: row.document_id,
         base_revision: row.base_revision, revision: row.revision, before: row.before_text, after: row.after_text,
         author: row.author, status: row.status, changeIds: JSON.parse(row.change_ids), reason: row.reason,
-        callId: row.call_id, contextBefore: row.context_before, contextAfter: row.context_after,
+        callId: row.call_id, turnId: row.turn_id, contextBefore: row.context_before, contextAfter: row.context_after,
         paragraphIndex: row.paragraph_index, created_at: row.created_at })), cursor: rows.at(-1)?.seq || after }
     },
     ack(input) {
@@ -387,21 +436,55 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
         JSON.stringify(input.changeIds || JSON.parse(row.change_ids)), row.seq)
       return { ok: true, document, revision: document.revision }
     },
+    // P03-W04（G011/A0121）：docx_edit 走宿主引擎——整体包进 docLock.run(文书ID)，
+    // PS03 R2 进程内按文书互斥+expected_revision 锁内校验兜底（第二个并发写入得
+    // 具名 409，不同文书互不阻塞）。edits 为判别联合：缺省/find+replace 与
+    // insert_paragraph{anchor,position,text,format_like?}/delete_paragraph{anchor}/
+    // format{find,context_before,context_after,font} 分别透传 applyDocxEdits；
+    // 引擎打不开时模块自回退 legacyApply 只做替换，结构/字体项在 result.errors
+    // 逐条具名拒绝（不伪造 replay）。changes 事件带 wIds/paragraphIndex 与
+    // exec.turnId/callId（A0121 逻辑 change-set：一回合多次调用同 turn_id 归组，
+    // 每次调用各自的实际 revision 不可变）。既有取消检查沿用（apply 之后、save 之前）。
     async edit(input, exec = {}) {
-      const document = documentOf(input.document_id)
-      if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
-      if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
-      if (input.edits.some(value => !value || typeof value.find !== 'string' || typeof value.replace !== 'string')) fail('每条修改都需要find/replace文本')
-      const result = await applyTrackedEdits(readBytes(document), input.edits, { author: input.author || 'Juscite Agent' })
-      if (exec.signal?.aborted) return { ok: true, document, revision: document.revision, status: 'cancelled', changes: [], errors: [] }
-      if (!result.changes.length) return { ok: true, document, revision: document.revision, status: 'not_applied', changes: [], errors: result.errors }
-      const saved = save({ documentId: document.id, expectedRevision: input.expected_revision, contentBase64: result.bytes.toString('base64'),
-        note: 'Agent定向修订', changes: result.changes.map(change => ({ before: change.deletedText, after: change.insertedText,
-          author: input.author || 'Juscite Agent', status: 'applied', changeIds: [change.delId, change.insId].filter(Boolean),
-          contextBefore: change.contextBefore, contextAfter: change.contextAfter, paragraphIndex: change.paragraphIndex,
-          reason: change.reason, callId: exec.callId })) })
-      return { ...saved, status: result.errors.length ? 'partial' : 'applied', changes: result.changes, errors: result.errors }
+      const entry = documentOf(input.document_id)
+      return docLock.run(entry.id, async () => {
+        const document = documentOf(input.document_id)
+        if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
+        if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
+        input.edits.forEach((value, index) => {
+          const where = `第${index + 1}条修改`
+          if (!value || typeof value !== 'object') fail(`${where}无效`)
+          if (value.type === 'insert_paragraph') {
+            if (typeof value.anchor !== 'string' || !value.anchor.trim() || !['before', 'after'].includes(value.position)
+              || typeof value.text !== 'string' || !value.text.trim()) fail(`${where} 需要 anchor、position（before/after）与 text`)
+          } else if (value.type === 'delete_paragraph') {
+            if (typeof value.anchor !== 'string' || !value.anchor.trim()) fail(`${where} 需要 anchor（引用要删除的段落原文）`)
+          } else if (value.type === 'format') {
+            if (typeof value.find !== 'string' || !value.find || !value.font || typeof value.font !== 'object') fail(`${where} 需要 find 与 font（family/size/bold/italic/underline 至少一项）`)
+          } else {
+            if (typeof value.find !== 'string' || typeof value.replace !== 'string') fail('每条修改都需要find/replace文本')
+          }
+        })
+        const result = await applyDocxEdits(readBytes(document), input.edits, { author: input.author || 'Juscite Agent' })
+        if (exec.signal?.aborted) return { ok: true, document, revision: document.revision, status: 'cancelled', changes: [], errors: [] }
+        if (!result.changes.length) return { ok: true, document, revision: document.revision, status: 'not_applied', changes: [], errors: result.errors }
+        // 引擎路径的 changes 不带 paragraphIndex（只有 legacyApply 路径自带）——按
+        // 写回字段的 wrapper 段序回填，保持事件行的段落位置语义（W01 读面不变）。
+        const paraOfWId = new Map((await extractTrackedChangeDetails(result.bytes)).map(row => [String(row.id), row.paragraphIndex]))
+        const saved = save({ documentId: document.id, expectedRevision: input.expected_revision, contentBase64: result.bytes.toString('base64'),
+          note: 'Agent定向修订', changes: result.changes.map(change => ({ before: change.deletedText, after: change.insertedText,
+            author: input.author || 'Juscite Agent', status: 'applied',
+            changeIds: Array.isArray(change.wIds) && change.wIds.length ? change.wIds : [change.delId, change.insId].filter(Boolean),
+            contextBefore: change.contextBefore, contextAfter: change.contextAfter,
+            paragraphIndex: change.paragraphIndex ?? (Array.isArray(change.wIds) ? change.wIds.map(id => paraOfWId.get(String(id))).find(value => value !== undefined) : undefined) ?? null,
+            reason: change.reason, callId: exec.callId, turnId: exec.turnId })) })
+        return { ...saved, status: result.errors.length ? 'partial' : 'applied', changes: result.changes, errors: result.errors }
+      })
     },
+    // P03-W04（G012/A0102）：decide 保持 resolveTrackedChange 循环；change_ids
+    // 全量一次提交（中途错 ID/旧版本具名 409 时字节未落任何保存，整批拒绝）。
+    // 决定经 boundDecision 与保存同 SAVEPOINT 绑定——保存失败原事件与当前版本
+    // 均不变，成功后二者共同变化。
     async decide(input) {
       const document = documentOf(input.document_id)
       if (document.revision !== input.expected_revision) fail('文书已有新版本，请重新读取修订', 409)
@@ -414,6 +497,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       }
       return save({ documentId: document.id, expectedRevision: input.expected_revision, contentBase64: bytes.toString('base64'),
         note: input.action === 'accept' ? '接受修订' : '拒绝修订',
+        boundDecision: { ids: input.change_ids, action: input.action },
         changes: [{ status: input.action === 'accept' ? 'accepted' : 'rejected', author: '用户', changeIds: input.change_ids }] })
     },
   }
@@ -457,12 +541,19 @@ export function mountDocx(ctx, options) {
   apiRoute('/docx/changes', ['GET'], async request => json(service.changes(input(request))))
   apiRoute('/docx/changes/ack', ['POST'], async request => json(service.ack(await request.json())))
   apiRoute('/docx/decide', ['POST'], async request => json(await service.decide(await request.json())))
+  // P03-W04（G012）：tracked-change 详情枚举端点——service.trackedChanges 读面
+  // 出 {id,kind,author,date,text} 列表（document.xml 顺序；页眉/页脚修订不在 body
+  // 枚举内；缺日期为 null 不伪造）。query: document_id/documentId、revision 可选、
+  // author 可选（按作者过滤）、kinds=ins,del 可选。
+  apiRoute('/docx/tracked-changes', ['GET'], async request => json(await service.trackedChanges(input(request))))
   for (const [name, description, parameters, run] of [
-    ['docx_read', '读取原DOCX的当前版本与正文/表格段落，编辑前先读。', { document_id: { type: 'string', required: true } }, args => service.read(args)],
-    ['docx_edit', '在原DOCX中按原文和上下文写入Word原生修订，应用侧栏显示每项修改；重叠未决修订会拒绝，不覆盖用户新版本。', {
+    ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。', { document_id: { type: 'string', required: true } }, args => service.read(args)],
+    ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {
       document_id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true }, author: { type: 'string' },
       edits: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
-        find: { type: 'string', required: true }, replace: { type: 'string', required: true }, context_before: { type: 'string' }, context_after: { type: 'string' }, reason: { type: 'string' },
+        type: { type: 'string' }, find: { type: 'string' }, replace: { type: 'string' }, context_before: { type: 'string' }, context_after: { type: 'string' }, reason: { type: 'string' },
+        anchor: { type: 'string' }, position: { type: 'string' }, text: { type: 'string' }, format_like: { type: 'string' },
+        font: { type: 'object', additionalProperties: false, properties: { family: { type: 'string' }, size: { type: 'number' }, bold: { type: 'boolean' }, italic: { type: 'boolean' }, underline: { type: 'boolean' } } },
       } } },
     }, (args, exec) => service.edit(args, exec)],
   ]) ctx.tools.register(defineTool({ name, description, parameters, policy: 'auto',

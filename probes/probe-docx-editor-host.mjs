@@ -73,7 +73,10 @@ with ZipFile(sys.argv[1],'w',ZIP_DEFLATED) as z:
   check('恢复同一文书且升版', restored.document.id === id && restored.document.revision === 4)
   check('恢复原件而非仅正文', Buffer.from((await api('/docx/open?documentId=' + id)).contentBase64, 'base64').equals(original))
   writeFileSync(join(root, 'after-agent.docx'), Buffer.from(beforeAccept.contentBase64, 'base64'))
-  const preserved = spawnSync('py', ['-c', `from zipfile import ZipFile;import sys; a=ZipFile(sys.argv[1]);b=ZipFile(sys.argv[2]);assert a.read('word/header1.xml')==b.read('word/header1.xml'); x=b.read('word/document.xml');assert b'w:ins' in x and b'w:del' in x and b'w:b' in x;print('PASS')`, fixture, join(root, 'after-agent.docx')], { encoding: 'utf8', windowsHide: true })
+  // P03-W04 基线适配（G011 主项）：docx_edit 改走宿主引擎后，引擎保存会剥掉未编辑
+  // XML 部件可选的 <?xml?> 声明（XML 规范声明可选，部件内容逐字相同）——页眉比较
+  // 改为剥声明后逐字节比较；document.xml 仍要求原生 w:ins/w:del 与粗体在位。
+  const preserved = spawnSync('py', ['-c', `from zipfile import ZipFile;import sys,re; a=ZipFile(sys.argv[1]);b=ZipFile(sys.argv[2]); strip=lambda x: re.sub(rb'^<\\?xml[^>]*\\?>\\s*', b'', x); assert strip(a.read('word/header1.xml'))==strip(b.read('word/header1.xml')); x=b.read('word/document.xml');assert b'w:ins' in x and b'w:del' in x and b'w:b' in x;print('PASS')`, fixture, join(root, 'after-agent.docx')], { encoding: 'utf8', windowsHide: true })
   check('原生w:ins/w:del与粗体、页眉保留', preserved.status === 0)
   await api('/docx/import', { filename: 'bad.docx', contentBase64: Buffer.from('not-a-docx').toString('base64') }, 400)
   check('错误文件明确拒绝', true)

@@ -57,6 +57,7 @@
     "README.md"
   ],
   "dependencies": {
+    "@docx-editor.dev/core": "2.37.0",
     "@earendil-works/pi-schema": "1.7.0",
     "@xmldom/xmldom": "0.8.15",
     "docxodus": "14.3.0",

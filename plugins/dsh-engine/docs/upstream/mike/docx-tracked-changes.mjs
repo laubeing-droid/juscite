@@ -15206,6 +15206,54 @@ async function extractTrackedChangeIds(bytes) {
   for (const top of tree) visit(top);
   return out;
 }
+async function extractTrackedChangeDetails(bytes, opts) {
+  const zip = await import_jszip.default.loadAsync(bytes);
+  const docXmlFile = getZipEntry(zip, "word/document.xml");
+  if (!docXmlFile) return [];
+  const docXmlRaw = await docXmlFile.async("string");
+  const parser = createParser();
+  const tree = parser.parse(docXmlRaw);
+  const wantKind = (kind) => !opts?.kinds?.length || opts.kinds.includes(kind);
+  const wantAuthor = (author) => !opts?.author || author === opts.author;
+  const out = [];
+  const textOf = (wrapper) => {
+    let text = "";
+    const collect = (n) => {
+      const name = elName(n);
+      if (!name) return;
+      if (name === "w:t" || name === "w:delText") text += getTextContent(n);
+      for (const c of elChildren(n)) collect(c);
+    };
+    for (const c of elChildren(wrapper)) collect(c);
+    return text;
+  };
+  let nextParagraph = 0;
+  const paragraphStack = [];
+  const visit = (n) => {
+    const name = elName(n);
+    if (!name) return;
+    if (name === "w:p") {
+      paragraphStack.push(nextParagraph++);
+      for (const c of elChildren(n)) visit(c);
+      paragraphStack.pop();
+      return;
+    }
+    if (name === "w:ins" || name === "w:del") {
+      const kind = name === "w:ins" ? "ins" : "del";
+      const a = elAttrs(n);
+      const id = a["@_w:id"];
+      const author = String(a["@_w:author"] ?? "");
+      const date = a["@_w:date"] != null && String(a["@_w:date"]) !== "" ? String(a["@_w:date"]) : null;
+      if (id != null && wantKind(kind) && wantAuthor(author)) {
+        const paragraphIndex = paragraphStack.length ? paragraphStack[paragraphStack.length - 1] : null;
+        out.push({ id: String(id), kind, author, date, text: textOf(n), paragraphIndex });
+      }
+    }
+    for (const c of elChildren(n)) visit(c);
+  };
+  for (const top of tree) visit(top);
+  return out;
+}
 async function applyTrackedEdits(bytes, edits, opts) {
   const author = opts?.author ?? "Mike";
   const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -15450,6 +15498,7 @@ export {
   createEditLocator,
   createParagraphLocator,
   extractDocxBodyText,
+  extractTrackedChangeDetails,
   extractTrackedChangeIds,
   readDocxParagraphTexts,
   resolveTrackedChange

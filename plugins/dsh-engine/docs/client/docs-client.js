@@ -62,6 +62,14 @@
     }
     return [...grouped, ...native.filter(row => !paired.has(row.id))]
   }
+  // P03-W04（G012）：三种粒度（按字面/按作者/全部）的工作集计算——空字面/空作者
+  // 筛不出任何行（空子串不许隐式全选）。
+  function trackedBulkWorkset(items, bulk) {
+    if (!Array.isArray(items)) return []
+    if (bulk.grain === 'literal') return bulk.literal.trim() === '' ? [] : items.filter(row => (row.text || '').includes(bulk.literal.trim()))
+    if (bulk.grain === 'author') return bulk.author === '' ? [] : items.filter(row => row.author === bulk.author)
+    return items
+  }
   // doc-worker's shipped ranuts/document wrapper owns the complete OnlyOffice editing/conversion UI.
   async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError }) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
@@ -407,6 +415,10 @@
     const [structuralItems, setStructuralItems] = useState([])
     const [compare, setCompare] = useState({ running: false, otherName: '', documentTitle: '', baseRevision: null, currentRevision: null, preview: null, notice: '', limitation: '' })
     const compareInput = useRef(), compareWorker = useRef(null)
+    // P03-W04：Word 修订枚举清单（G012 /docx/tracked-changes）+ 三种粒度批量审阅
+    // 状态（A0038 历史水合、A0121 turnId 折叠的动作面在下方）。
+    const [tracked, setTracked] = useState([]), [trackedScope, setTrackedScope] = useState('')
+    const [bulk, setBulk] = useState({ grain: 'literal', literal: '', author: '', checked: {} })
     // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
     const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
     const batchInput = useRef()
@@ -541,6 +553,55 @@
       await refreshStructural()
       if (alive.current) setNotice('已' + (action === 'accept' ? '接受' : '拒绝') + '结构提案 · 版本 r' + result.revision)
     })
+    // P03-W04（G012）：Word 修订清单拉取（/docx/tracked-changes）——author/type/
+    // text/date 四字段枚举，人工确认后传现 /docx/decide。
+    const refreshTracked = async () => {
+      if (!documentRef.current) return
+      const result = await api('docx/tracked-changes?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) { setTracked(result.items || []); setTrackedScope(result.scope || ''); setBulk(state => ({ ...state, checked: {} })) }
+    }
+    // P03-W04（A0038）：历史会话水合——打开文书时按游标至多两批 GET /docx/changes
+    // 批量取 docx_changes 最新状态，按 changeIds 相交映射回侧栏旧卡（工具卡状态/
+    // 版本以库为准），不逐项请求；同一消息多个注解也走同一批读。
+    const hydrateStatuses = async () => {
+      if (!documentRef.current) return
+      const byChange = new Map(); let after = '0'
+      for (let batch = 0; batch < 2; batch++) {
+        const result = await api('docx/changes?documentId=' + encodeURIComponent(documentRef.current.id) + '&after=' + encodeURIComponent(after))
+        for (const row of result.items || []) for (const id of row.changeIds || []) byChange.set(String(id), row)
+        if (result.cursor === undefined || Number(result.cursor) <= Number(after)) break
+        after = String(result.cursor)
+      }
+      if (!byChange.size || !alive.current) return
+      setProposals(rows => rows.map(item => {
+        const hit = (item.changeIds || item.change_ids || []).map(String).find(id => byChange.has(id))
+        return hit ? { ...item, status: byChange.get(hit).status, revision: byChange.get(hit).revision } : item
+      }))
+    }
+    // P03-W04（G012）：三种粒度批量审阅确认——把勾选的 w:id 集合 POST /docx/decide；
+    // 空字面/空作者筛不出工作集（空子串不许隐式全选）；编辑器先保存当前工作再发；
+    // 成功后重开当前文书读取新版本。
+    const bulkDecide = action => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const workset = trackedBulkWorkset(tracked, bulk)
+      const ids = workset.filter(row => bulk.checked[row.id]).map(row => row.id)
+      if (!ids.length) throw new Error('没有勾选任何修订：空筛选不做隐式全选，请先勾选再确认')
+      if (dirtyRef.current) await save()
+      const result = await api('docx/decide', { document_id: documentRef.current.id, expected_revision: documentRef.current.revision, action, change_ids: ids })
+      await open(documentRef.current.id, true)
+      if (alive.current) setNotice('已' + (action === 'accept' ? '接受' : '拒绝') + '所选 ' + ids.length + ' 项修订 · 版本 r' + result.revision)
+    })
+    // P03-W04（A0121）：Agent 修订组级「下载最终修订稿」——按组内最大实际 revision
+    // 调 docx/open 下载（物理版本不可变，只是取历史版字节）。
+    const downloadTurnFinal = group => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const revision = Math.max(...group.members.map(row => Number(row.revision) || 0))
+      if (!revision) throw new Error('组内没有可下载的版本')
+      const result = await fetchDocxOpen(documentRef.current.id, revision)
+      const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = result.filename || (documentRef.current.title || '文书') + '-r' + revision + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setNotice('已下载 Agent 修订组最终稿 · 版本 r' + revision)
+    })
     // P03-W02 C029：对比参考版本——先保存未保存编辑（读当前已保存版本字节），再选
     // 参考 DOCX；按次创建可取消 worker，compareDocuments+getRevisions 出预览；版本
     // 或参考改变即作废（renderComparePanel 按 currentRevision 校验）。
@@ -656,6 +717,9 @@
       refreshRenditions().catch(() => {})
       refreshDeliveries().catch(() => {})
       refreshServiceProposals().catch(() => {})
+      // P03-W04：打开文书即拉 Word 修订清单并按 changeId 批量水合侧栏旧卡状态。
+      refreshTracked().catch(() => {})
+      hydrateStatuses().catch(() => {})
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
@@ -858,6 +922,8 @@
     }
     const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅')),
       cardLocation(row) && h('div', { className: 'jd-change-loc' }, cardLocation(row)),
+      // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
+      (row.author || row.type || row.date) && h('div', { className: 'jd-change-detail' }, '作者 ' + (row.author || '未记录') + ' · ' + ({ ins: '插入', del: '删除', insertion: '插入', deletion: '删除', formatting: '格式' }[row.type] || (row.type || '类型未记录')) + ' · 日期 ' + (row.date || '未记录')),
       h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, before(row) || (row.type === 'insert' ? '（插入）' : '（格式或结构修订）'))), h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, after(row) || (row.type === 'delete' ? '（删除）' : row.excerpt || '（格式或结构修订）'))),
       !resolved && h('div', { className: 'jd-actions' }, button('定位', () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button('接受', () => act(() => decide(row, 'accept'))), button('拒绝', () => act(() => decide(row, 'reject')))))
     return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
@@ -1055,6 +1121,9 @@
           // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
           renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: row => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
           renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
+          // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
+          renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: value => setBulk(value), onDecide: action => bulkDecide(action) }),
+          renderTurnGroups({ busy, proposals, onDownload: group => downloadTurnFinal(group) }),
           h('h2', null, '修订审阅 ', h('span', null, reviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
@@ -1292,6 +1361,55 @@
       }),
       h('div', { className: 'jd-actions' },
         h('button', { type: 'button', disabled: busy || !fields.length, onClick: () => onSubmit?.() }, '提交表单')))
+  }
+
+  // P03-W04（G012）：Word 修订清单与三种粒度批量审阅侧栏——/docx/tracked-changes
+  // 枚举就地展示 author/type/text/date 四字段（缺日期显示未记录）；按字面/按作者/
+  // 全部筛选出工作集，全选框一次勾选工作集；确认按钮把勾选 w:id 集合交 onDecide
+  // POST /docx/decide；空筛选不隐式全选（工作集为空时只提示，不出按钮）。
+  function renderTrackedPanel({ busy, items, scope, bulk, onBulk, onDecide }) {
+    const authors = [...new Set((items || []).map(row => row.author).filter(Boolean))]
+    const workset = trackedBulkWorkset(items, bulk)
+    const allChecked = workset.length > 0 && workset.every(row => bulk.checked[row.id])
+    const someChecked = workset.some(row => bulk.checked[row.id])
+    const kindLabel = { ins: '插入', del: '删除' }
+    return h('section', { className: 'jd-stage', 'aria-label': 'Word 修订清单', 'data-tracked-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, 'Word 修订清单 ', h('span', null, (items || []).length)),
+        h('p', { className: 'jd-muted' }, '文档正文 Word 原生修订枚举（' + (scope || 'word/document.xml') + '）；缺日期显示未记录。按粒度筛选出工作集，勾选后整批接受/拒绝；空筛选不做隐式全选。')),
+      h('div', { className: 'jd-actions' },
+        h('select', { value: bulk.grain, disabled: busy, 'aria-label': '筛选粒度', onChange: event => onBulk({ ...bulk, grain: event.target.value, checked: {} }) },
+          [['literal', '按字面'], ['author', '按作者'], ['all', '全部']].map(([value, label]) => h('option', { value, key: value }, label))),
+        bulk.grain === 'literal' && h('input', { type: 'text', value: bulk.literal, disabled: busy, placeholder: '包含文字（空=不选）', 'aria-label': '按字面筛选', style: { width: 150 }, onChange: event => onBulk({ ...bulk, literal: event.target.value, checked: {} }) }),
+        bulk.grain === 'author' && h('select', { value: bulk.author, disabled: busy, 'aria-label': '按作者筛选', onChange: event => onBulk({ ...bulk, author: event.target.value, checked: {} }) },
+          h('option', { value: '', key: '' }, '选择作者（空=不选）'), authors.map(name => h('option', { value: name, key: name }, name))),
+        workset.length > 0 && h('label', null, h('input', { type: 'checkbox', checked: allChecked, disabled: busy, 'aria-label': '全选工作集', onChange: event => onBulk({ ...bulk, checked: Object.fromEntries(workset.map(row => [row.id, event.target.checked])) }) }), '全选工作集'),
+        h('button', { type: 'button', disabled: busy || !someChecked, onClick: () => onDecide('accept') }, '接受所选'),
+        h('button', { type: 'button', disabled: busy || !someChecked, onClick: () => onDecide('reject') }, '拒绝所选')),
+      workset.length === 0 && h('p', { className: 'jd-muted' }, '当前筛选没有修订（空筛选不做隐式全选）。'),
+      workset.map(row => h('article', { className: 'jd-change', key: row.id, 'data-tracked-id': row.id },
+        h('div', { className: 'jd-change-meta' },
+          h('label', null, h('input', { type: 'checkbox', checked: !!bulk.checked[row.id], disabled: busy, 'aria-label': '选择修订 #' + row.id, onChange: event => onBulk({ ...bulk, checked: { ...bulk.checked, [row.id]: event.target.checked } }) }), ' #' + row.id),
+          h('span', null, kindLabel[row.kind] || row.kind)),
+        h('p', { className: 'jd-muted' }, '作者 ' + (row.author || '未记录') + ' · 日期 ' + (row.date || '未记录')),
+        (row.text || '') !== '' && h('p', null, row.text))))
+  }
+
+  // P03-W04（A0121）：Agent 修订按 turnId 折叠为一逻辑组——组内每次实际 revision
+  // 可见；组级「下载最终修订稿」按组内最大 revision 调 docx/open 下载（物理版本
+  // 不可变）。无 turnId 的旧事件不折叠，原样在修订审阅列表。
+  function renderTurnGroups({ busy, proposals, onDownload }) {
+    const groups = new Map()
+    for (const row of proposals || []) {
+      if (!row.turnId) continue
+      const group = groups.get(row.turnId) || { turnId: row.turnId, members: [] }
+      group.members.push(row)
+      groups.set(row.turnId, group)
+    }
+    if (!groups.size) return null
+    return h('div', { className: 'jd-turn-groups', 'data-turn-groups': '1' }, [...groups.values()].map(group => h('article', { className: 'jd-change', key: group.turnId, 'data-turn-id': group.turnId },
+      h('div', { className: 'jd-change-meta' }, h('strong', null, 'Agent 修订组 ' + String(group.turnId).slice(0, 14)), h('span', null, group.members.length + ' 次调用')),
+      group.members.map(member => h('p', { className: 'jd-muted', key: member.id }, 'r' + member.revision + ' · ' + (member.before || '（插入）') + ' → ' + (member.after || '（删除）') + ' · ' + (member.status || ''))),
+      h('div', { className: 'jd-actions' }, h('button', { type: 'button', disabled: busy, onClick: () => onDownload(group) }, '下载最终修订稿')))))
   }
 
   // P02-W02：块面板——正文/图表两类型可见、插入（物化独立副本）、CSV 批量导入

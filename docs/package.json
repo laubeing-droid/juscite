@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@docx-editor.dev/core": "^2.44.0"
+  }
+}

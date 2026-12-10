@@ -896,6 +896,73 @@ export async function extractTrackedChangeIds(
     return out;
 }
 
+/**
+ * Enumerate the tracked changes of word/document.xml in document order with
+ * the details a review sidebar shows: the wrapper's w:id, its kind (ins/del),
+ * its w:author and w:date attributes, and every w:t / w:delText it wraps,
+ * joined in document order. A wrapper without w:date shows a null date — a
+ * missing date is never fabricated. `paragraphIndex` is the ordinal of the
+ * paragraph enclosing the wrapper (counted in document order over the body,
+ * tables and content controls, matching `readDocxParagraphTexts`), or null
+ * when the wrapper sits outside any paragraph. Wrappers without a w:id are
+ * skipped, as in `extractTrackedChangeIds`: an id is what a decision is
+ * addressed by. Headers, footers, comments and footnotes are not body
+ * revisions and are not enumerated here; only word/document.xml is read.
+ */
+export async function extractTrackedChangeDetails(
+    bytes: Buffer,
+    opts?: { author?: string; kinds?: ("ins" | "del")[] },
+): Promise<{ id: string; kind: "ins" | "del"; author: string; date: string | null; text: string; paragraphIndex: number | null }[]> {
+    const zip = await JSZip.loadAsync(bytes);
+    const docXmlFile = getZipEntry(zip, "word/document.xml");
+    if (!docXmlFile) return [];
+    const docXmlRaw = await docXmlFile.async("string");
+    const parser = createParser();
+    const tree = parser.parse(docXmlRaw) as XNode[];
+    const wantKind = (kind: "ins" | "del") => !opts?.kinds?.length || opts.kinds.includes(kind);
+    const wantAuthor = (author: string) => !opts?.author || author === opts.author;
+    const out: { id: string; kind: "ins" | "del"; author: string; date: string | null; text: string; paragraphIndex: number | null }[] = [];
+    const textOf = (wrapper: unknown): string => {
+        let text = "";
+        const collect = (n: unknown) => {
+            const name = elName(n);
+            if (!name) return;
+            if (name === "w:t" || name === "w:delText") text += getTextContent(n as XNode);
+            for (const c of elChildren(n as XNode)) collect(c);
+        };
+        for (const c of elChildren(wrapper as XNode)) collect(c);
+        return text;
+    };
+    // Wrapper 所在段落的序号：按 document 顺序数 w:p（正文/表格/内容控件同一
+    // 计数，与 readDocxParagraphTexts 的段序一致）；嵌套 w:p（文本框）取最内层。
+    let nextParagraph = 0;
+    const paragraphStack: number[] = [];
+    const visit = (n: unknown) => {
+        const name = elName(n);
+        if (!name) return;
+        if (name === "w:p") {
+            paragraphStack.push(nextParagraph++);
+            for (const c of elChildren(n as XNode)) visit(c);
+            paragraphStack.pop();
+            return;
+        }
+        if (name === "w:ins" || name === "w:del") {
+            const kind: "ins" | "del" = name === "w:ins" ? "ins" : "del";
+            const a = elAttrs(n);
+            const id = a["@_w:id"];
+            const author = String(a["@_w:author"] ?? "");
+            const date = a["@_w:date"] != null && String(a["@_w:date"]) !== "" ? String(a["@_w:date"]) : null;
+            if (id != null && wantKind(kind) && wantAuthor(author)) {
+                const paragraphIndex = paragraphStack.length ? paragraphStack[paragraphStack.length - 1] : null;
+                out.push({ id: String(id), kind, author, date, text: textOf(n), paragraphIndex });
+            }
+        }
+        for (const c of elChildren(n as XNode)) visit(c);
+    };
+    for (const top of tree) visit(top);
+    return out;
+}
+
 export async function applyTrackedEdits(
     bytes: Buffer,
     edits: EditInput[],
