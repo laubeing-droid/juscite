@@ -64,7 +64,11 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
 import { registerDocTools, documentSkillExecute } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
-import { mountDocx } from './docx.js'
+import { mountDocx, inspectDocxBoundary } from './docx.js'
+// P02-W10 U0142：doc-bridge plugins/office/docx.js 有界原校验原函数（validateDocx）；
+// U0070：提案去重服务（anchor+kind pending 幂等；变 base_revision 重核）。
+import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
+import { mountProposals } from './proposals.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
 // 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
@@ -2492,7 +2496,21 @@ export function apply(ctx, config) {
   // P02-W54 A0003/G045：模板复制起草路由（复用 docx import 事务与 copy-template 模式）。
   apiRoute('/documents/copy-template', ['POST'], async (request) => json(await docxService.import(await request.json())))
   // P01-W11：模板 stage 准入通道 + /templates/libreoffice 状态路由（工单接线位=mountDocx 之后）。
-  mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs })
+  // P02-W10 U0142：暂存/学习导入入口同面预算校验——注入前先过 doc-bridge 有界原校验
+  // （≤10000 部件、实际 inflate 输出 ≤128MiB、15s 时限）与非法 XML 声明具名拒绝；
+  // 反斜杠老归档同 docx.js decode 划界（inspectDocxBoundary）走原链。正常有表格
+  // 模板学习不退化（合法件先纯字节校验后原解析）。
+  const guardedExtractDocxParagraphs = buffer => {
+    const boundary = inspectDocxBoundary(buffer)
+    if (!boundary.legacyBackslash) validateDocx(buffer)
+    if (boundary.declarationOk === false) throw docsError('DOCX 的 document.xml 缺少合法 XML 声明（OFFICE_INVALID_DOCX_XML_DECLARATION）', 400)
+    return extractDocxParagraphs(buffer)
+  }
+  mountTemplateStaging(ctx, { db, apiRoute, json, docs, extractDocxParagraphs: guardedExtractDocxParagraphs })
+  // P02-W10 U0070：提案去重服务（POST /proposals/register、GET /proposals、
+  // POST /proposals/decide；anchor+kind pending 幂等、变 base_revision 重核、
+  // 批表格回读失败标部分验证未完成；提案事件沿 docx_changes/原件版本语义）。
+  mountProposals(ctx, { db, apiRoute, json, docs })
   // P01-W10：OCR 管线作业面（接线位=mountDocx 之后，沿 P01-W11 同款惯例）。
   mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
   // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。

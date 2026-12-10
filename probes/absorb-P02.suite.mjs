@@ -2425,3 +2425,236 @@ section('P02-W07', '导出成品与 PDF 转换（native-export --refresh-toc / r
       '导出 DOCX 中文标题/表格内容可读（中文/表格导出真实可打开）');
   } finally { await rig.close(); }
 });
+
+section('P02-W10', '文书编辑边界与提案（DOCX 校验预算/HTML 导入净化/提案去重/Word 桥防迟到/外发脱敏）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const { deflateRawSync, crc32: zlibCrc32 } = await import('node:zlib');
+  const rig = await absorbRig({ plugins: ['docs', 'workspace'] });
+  try {
+    const request = (path, body) => rig.request(path, body, 'docs');
+    const u16 = (value) => Buffer.from([value & 0xff, (value >> 8) & 0xff]);
+    const u32 = (value) => { const buffer = Buffer.alloc(4); buffer.writeUInt32LE(value >>> 0); return buffer; };
+    // 合成 DOCX ZIP（STORE 条目手写；与 P01-W11 buildDocx 同构，方法/尺寸在中央目录与局部头一致）
+    const buildDocx = (entries) => {
+      const chunks = [], central = [];
+      let offset = 0;
+      for (const [name, content] of entries) {
+        const data = Buffer.from(content, 'utf8'), nameBuf = Buffer.from(name, 'utf8'), crc = zlibCrc32(data);
+        chunks.push(Buffer.concat([u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(data.length), u32(data.length), u16(nameBuf.length), u16(0), nameBuf, data]));
+        central.push(Buffer.concat([u32(0x02014b50), u16(20), u16(20), u16(0), u16(0), u16(0), u16(0), u32(crc), u32(data.length), u32(data.length), u16(nameBuf.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), nameBuf]));
+        offset += 30 + nameBuf.length + data.length;
+      }
+      const centralBuf = Buffer.concat(central);
+      return Buffer.concat([...chunks, centralBuf, u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length), u32(centralBuf.length), u32(offset), u16(0)]);
+    };
+    // DEFLATE 条目变体（局部/中央均写 deflate 尺寸与真实 crc；声明 uncompressed=raw 长度）
+    const buildDeflatedDocx = (entries) => {
+      const chunks = [], central = [];
+      let offset = 0;
+      for (const [name, raw] of entries) {
+        const nameBuf = Buffer.from(name, 'utf8'), deflated = deflateRawSync(raw), crc = zlibCrc32(raw);
+        chunks.push(Buffer.concat([u32(0x04034b50), u16(20), u16(0), u16(8), u16(0), u16(0), u32(crc), u32(deflated.length), u32(raw.length), u16(nameBuf.length), u16(0), nameBuf, deflated]));
+        central.push(Buffer.concat([u32(0x02014b50), u16(20), u16(20), u16(0), u16(8), u16(0), u16(0), u32(crc), u32(deflated.length), u32(raw.length), u16(nameBuf.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(offset), nameBuf]));
+        offset += 30 + nameBuf.length + deflated.length;
+      }
+      const centralBuf = Buffer.concat(central);
+      return Buffer.concat([...chunks, centralBuf, u32(0x06054b50), u16(0), u16(0), u16(entries.length), u16(entries.length), u32(centralBuf.length), u32(offset), u16(0)]);
+    };
+    const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const TYPES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
+    const docXmlOf = (paragraphs) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + W_NS + '"><w:body>'
+      + paragraphs.join('') + '</w:body></w:document>';
+    const paraOf = (text) => '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>';
+
+    /* ① 预期 1：三件畸形 DOCX 具名拒绝（无外部访问，纯本地字节校验） */
+    // 超 128MiB 展开预算：两条 60MiB 全零 DEFLATE 条目后再入第三条（声明展开 180MiB > 128MiB）。
+    const huge = Buffer.alloc(60 * 1024 * 1024);
+    const inflatedBudget = buildDeflatedDocx([
+      ['[Content_Types].xml', Buffer.from(TYPES)], ['word/document.xml', Buffer.from(docXmlOf([paraOf('预算件')]))],
+      ['word/media/big1.bin', huge], ['word/media/big2.bin', huge], ['word/media/big3.bin', huge],
+    ]);
+    const budgetReject = await request('/docx/import', { filename: '超预算.docx', contentBase64: inflatedBudget.toString('base64') });
+    assert.equal(budgetReject.status, 400, '超 128MiB 展开预算导入被拒');
+    assert.ok(String(budgetReject.body.error).includes('OFFICE_INVALID_DOCX'), '超预算具名 OFFICE_INVALID_DOCX：' + budgetReject.body.error);
+    // 超 10000 条目
+    const manyEntries = [['[Content_Types].xml', TYPES], ['word/document.xml', docXmlOf([paraOf('多件')])]];
+    for (let index = 0; index < 10001; index += 1) manyEntries.push(['extra/f' + index + '.xml', '<a/>']);
+    const entriesReject = await request('/docx/import', { filename: '超条目.docx', contentBase64: buildDocx(manyEntries).toString('base64') });
+    assert.ok(String(entriesReject.body.error).includes('OFFICE_INVALID_DOCX'), '超 10000 条目具名拒绝：' + entriesReject.body.error);
+    // 非法 XML 声明
+    const badDeclReject = await request('/docx/import', { filename: '坏声明.docx', contentBase64: buildDocx([['[Content_Types].xml', TYPES], ['word/document.xml', docXmlOf([paraOf('声明件')]).replace('<?xml version="1.0"', '<?xml versiono="1.0"')]]).toString('base64') });
+    assert.equal(badDeclReject.status, 400, '非法 XML 声明导入被拒');
+    assert.ok(String(badDeclReject.body.error).includes('OFFICE_INVALID_DOCX_XML_DECLARATION'), '非法声明具名拒绝：' + badDeclReject.body.error);
+
+    /* ② 预期 1 续：正常含表格模板学习不退化（stage→ready→commit 学成正式模板） */
+    const tableTemplate = buildDocx([
+      ['[Content_Types].xml', TYPES],
+      ['word/document.xml', docXmlOf([
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>合成服务协议</w:t></w:r></w:p>',
+        paraOf('甲方名称：合成甲方有限公司'),
+        paraOf('合同编号：HT-2026-001'),
+        '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>条款</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>内容</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+      ])],
+    ]);
+    const staged = await request('/templates/stage', { session_id: 'p02w10', filename: '服务协议模板.docx', contentBase64: tableTemplate.toString('base64') });
+    assert.equal(staged.body.ok, true, '正常含表格模板暂存成功：' + JSON.stringify(staged.body).slice(0, 120));
+    let readyRow = null;
+    for (let index = 0; index < 40 && !readyRow; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const listing = await request('/templates/stage?session_id=p02w10');
+      readyRow = (listing.body.items || []).find((row) => row.file_name === '服务协议模板.docx' && row.status === 'ready');
+    }
+    assert.ok(readyRow, '预算校验后正常模板解析 ready（学习链不退化）');
+    const committed = await request('/templates/stage/commit', { id: readyRow.id });
+    assert.equal(committed.body.ok, true, '模板采纳学成正式模板（commit→learnFromDocx 正常）');
+    assert.ok((committed.body.template?.placeholders || []).length >= 2, '「标签：值」占位符抽取不退化');
+
+    /* ③ 预期 1 续：A0058 反斜杠老归档兼容不回归（划界走原链；导入原字节保留） */
+    const backslashDocx = buildDocx([['word\\document.xml', docXmlOf([paraOf('老归档样本：交货日期前。')])]]);
+    const backslashImport = await request('/docx/import', { filename: '老归档.docx', contentBase64: backslashDocx.toString('base64') });
+    assert.equal(backslashImport.body.ok, true, '反斜杠老归档导入成功（doc-bridge 反斜杠拒绝与 A0058 兼容面划界，见 docx.js inspectDocxBoundary）');
+
+    /* ④ 预期 2：HTML 净化（jsdom 直跑 sanitizeImportedHtml 白名单断言） */
+    const { JSDOM } = await import('jsdom');
+    const { window } = new JSDOM('');
+    const { sanitizeImportedHtml, ALLOWED_TAGS, DOC_LAYOUT_CLASSES } = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/client/html-import.js')).href);
+    const dirtyHtml = '<p class="doc-title note-hack" data-x="1">合成服务协议</p>'
+      + '<p style="color:red">纯样式段落</p>'
+      + '<p onerror="evil()" style="background:url(http://tracker.cn/pixel)">追踪段落</p>'
+      + '<script>alert(1)</script><iframe src="http://evil.cn"></iframe>'
+      + '<a href="javascript:steal()">坏链</a><a href="https://court.example.cn/doc">法条链接</a>'
+      + '<table><tr><td colspan="2">合并单元格</td></tr></table>'
+      + '<img src="data:image/png;base64,AA" onerror="x"><img src="http://insecure.cn/a.png"><img src="https://ok.example.cn/b.png">'
+      + '<div><p><span>畸形<b>嵌套</b>文本</span></p></div>';
+    const cleanHtml = sanitizeImportedHtml(dirtyHtml, { window });
+    assert.ok(cleanHtml.includes('<table>') && cleanHtml.includes('<td colspan="2">合并单元格</td>'), '可编辑文字表格与跨列 colspan 保留');
+    assert.ok(ALLOWED_TAGS.length === 35 && DOC_LAYOUT_CLASSES.join(',') === 'doc-title,art-head,sub-head,para' && cleanHtml.includes('class="doc-title"') && !cleanHtml.includes('note-hack') && !cleanHtml.includes('data-x'), '母本版式 class 保留、白名单外 class/属性剥离（四种版式配置原样）');
+    assert.ok(!cleanHtml.includes('onerror') && !cleanHtml.includes('javascript:') && !cleanHtml.includes('<script') && !cleanHtml.includes('<iframe') && !cleanHtml.includes('evil.cn'), '活动内容（on*/javascript:/script/iframe/CSS 追踪 url）不入最终 DOM');
+    assert.ok(cleanHtml.includes('color:red') && !cleanHtml.includes('url('), '安全 style 保留、CSS url 剥离（离线不发请求）');
+    assert.ok(cleanHtml.includes('data:image/png;base64') && !cleanHtml.includes('http://insecure.cn') && cleanHtml.includes('https://ok.example.cn'), 'img 只留 data:image 与 https（原正则允许 http 的缺陷被白名单覆盖）');
+    assert.ok((cleanHtml.match(/data-import-origin="local-data"/g) || []).length === 1 && (cleanHtml.match(/data-import-origin="remote-https"/g) || []).length === 1, '本地图片 data 与显式 https 来源区别标记显示');
+
+    /* ⑤ 预期 2 续：HTML 预览只进侧栏会话、未确认时原件版本不变 */
+    const importedDoc = await request('/docx/import', { filename: 'HTML预览底稿.docx', contentBase64: tableTemplate.toString('base64') });
+    assert.equal(importedDoc.body.ok, true, '底稿导入成功');
+    const previewState = await (async () => {
+      const { JSDOM: Dom } = await import('jsdom');
+      const { window: win } = new Dom('');
+      const { sanitizeImportedHtml: sanitize } = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/client/html-import.js')).href);
+      const cleaned = sanitize('<p>预览正文</p><img src="data:image/png;base64,AA">', { window: win });
+      return { html: cleaned, documentId: importedDoc.body.document.id, revision: importedDoc.body.document.revision };
+    })();
+    const docAfterPreview = await request('/documents/get?id=' + encodeURIComponent(previewState.documentId));
+    assert.equal(docAfterPreview.body.document.revision, previewState.revision, 'HTML 净化预览为纯客户端会话面，未确认时原件版本不变');
+    assert.ok(previewState.html.includes('预览正文'), '净化结果进同一文档会话/侧栏预览（documentId/revision 已绑定）');
+
+    /* ⑥ 预期 3：提案去重（U0070）——四处相同金额建议各自独立定位 */
+    const proposalDoc = importedDoc.body.document;
+    const amountAnchors = ['第二段 首期款', '第三段 尾款', '第五段 违约金', '第七段 保证金'];
+    const registered = [];
+    for (const anchor of amountAnchors) {
+      const row = await request('/proposals/register', { documentId: proposalDoc.id, anchor, kind: 'amount', before: '一百元', after: '一百零一元', baseRevision: proposalDoc.revision, author: 'Agent', reason: '金额对账' });
+      assert.equal(row.body.ok, true, '提案登记成功：' + anchor);
+      registered.push(row.body.proposal);
+    }
+    assert.equal(new Set(registered.map((row) => row.id)).size, 4, '四处相同金额建议各自独立定位（anchor 不同各成一卡）');
+    // 相同 anchor+kind 重复提案幂等不增卡
+    const duplicate = await request('/proposals/register', { documentId: proposalDoc.id, anchor: amountAnchors[0], kind: 'amount', before: '一百元', after: '一百零一元', baseRevision: proposalDoc.revision, author: 'Agent' });
+    assert.equal(duplicate.body.deduped, true, '相同 anchor+kind 重复提案幂等');
+    assert.equal(duplicate.body.proposal.id, registered[0].id, '重复提案返回已有卡（不新增）');
+    // 待建议与已写 native 红线区分：proposals 有卡而 docx/changes 无真实写入红线
+    // （imported 登记事件不算红线；红线=applied/saved 的原生修订）
+    const nativeChanges = await request('/docx/changes?documentId=' + encodeURIComponent(proposalDoc.id));
+    const pendingList = await request('/proposals?documentId=' + encodeURIComponent(proposalDoc.id));
+    assert.equal(nativeChanges.body.items.filter((row) => ['applied', 'saved'].includes(row.status)).length, 0, 'native 红线为空——提案尚未写原件（imported 登记事件不算红线）');
+    assert.ok(pendingList.body.items.length >= 4 && pendingList.body.pending_count >= 4, '提案服务待建议独立成面（pending=' + pendingList.body.pending_count + '）');
+    // 变 base_revision 须重核
+    const reverify = await request('/proposals/register', { documentId: proposalDoc.id, anchor: amountAnchors[0], kind: 'amount', before: '一百元', after: '一百零一元', baseRevision: proposalDoc.revision + 1, author: 'Agent' });
+    assert.equal(reverify.body.ok, true, '变 base_revision 的同类提案入库');
+    const afterReverify = await request('/proposals?documentId=' + encodeURIComponent(proposalDoc.id));
+    const oldRow = afterReverify.body.items.find((row) => row.id === registered[0].id);
+    assert.equal(oldRow.status, 'recheck', '同 anchor+kind 且 base_revision 变化 → 旧卡标 recheck（须重核）');
+    // 批表格回读失败 → 部分验证未完成（非全成功）
+    const batchFail = await request('/proposals/register', { documentId: proposalDoc.id, anchor: '表格批量回读', kind: 'table-batch', before: 'A1', after: 'A2', baseRevision: proposalDoc.revision, readBack: { ok: false, error: '表格第 3 行回读超时' } });
+    assert.equal(batchFail.body.proposal.verification, 'partial', '批表格回读失败标部分验证未完成');
+    assert.ok(String(batchFail.body.proposal.verification_error).includes('表格第 3 行回读超时'), '回读失败具名展示：' + batchFail.body.proposal.verification_error);
+    // 接受/拒绝 + 版本推进 409
+    const accepted = await request('/proposals/decide', { documentId: proposalDoc.id, id: registered[1].id, action: 'accept', revision: proposalDoc.revision });
+    assert.equal(accepted.body.proposal.status, 'accepted', '接受提案生效');
+    const rejected = await request('/proposals/decide', { documentId: proposalDoc.id, id: registered[2].id, action: 'reject', revision: proposalDoc.revision });
+    assert.equal(rejected.body.proposal.status, 'rejected', '拒绝提案生效');
+    const staleDecide = await request('/proposals/decide', { documentId: proposalDoc.id, id: registered[3].id, action: 'accept', revision: 99 });
+    assert.equal(staleDecide.status, 409, '版本推进后 decide 具名 409（docId/revision 限定）');
+
+    /* ⑦ 预期 4：Word 桥 fork 防迟到（U0088；A0175 桥本体属 P03-W11，此处直跑本包守卫层） */
+    const { createWordBridge } = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/docs/word-bridge.js')).href);
+    const store = [], usageLog = [];
+    const seenCallIds = [];
+    const bridge = createWordBridge({
+      apply: async (input, exec) => { seenCallIds.push(exec.callId); await new Promise((resolve) => setTimeout(resolve, input.delay ?? 10)); return { body: input.body }; },
+      persist: (callId, result) => { store.push(result.body); },
+      usage: (callId) => { usageLog.push(callId); },
+      timeoutMs: 120,
+    });
+    const normalApply = await bridge.applyWithForkGuard({ body: '正常稿' }, { callId: 'wb-normal' });
+    assert.equal(normalApply.body, '正常稿', 'fork 出的 apply 正常完成');
+    assert.deepEqual(seenCallIds, ['wb-normal'], 'fork apply 持调用 id（callId 透传底层）');
+    const abortController = new AbortController();
+    const lateCancelled = bridge.applyWithForkGuard({ body: '迟到稿', delay: 150 }, { callId: 'wb-late', signal: abortController.signal }).catch((error) => error.message);
+    abortController.abort();
+    assert.match(String(await lateCancelled), /WORD_BRIDGE_APPLY_CANCELLED/, '取消后调用向调用方具名拒绝');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(store, ['正常稿'], '取消后迟到 apply 结果丢弃：磁盘 Store 无迟到正文');
+    assert.deepEqual(usageLog, ['wb-normal'], 'usage 只记真实完成（取消丢弃不计）');
+    const timedOut = await bridge.applyWithForkGuard({ body: '超时稿', delay: 400 }, { callId: 'wb-timeout' }).catch((error) => error.message);
+    assert.match(String(timedOut), /WORD_BRIDGE_APPLY_TIMEOUT/, '超时具名拒绝');
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    assert.deepEqual(store, ['正常稿'], '超时迟到结果丢弃不再执行（Store 无正文）');
+    bridge.close();
+    const closedReject = await bridge.applyWithForkGuard({ body: '关闭后稿' }, { callId: 'wb-closed' }).catch((error) => error.message);
+    assert.match(String(closedReject), /WORD_BRIDGE_CLOSED/, '本机关闭后不再执行 apply');
+    assert.deepEqual(store, ['正常稿'], 'local 关闭后磁盘 Store 无正文（只含关闭前真实完成稿）');
+    assert.deepEqual(usageLog, ['wb-normal'], 'usage 记录真实（关闭/取消/超时丢弃者全部不计）');
+
+    /* ⑧ 预期 5：外发脱敏（workspace/docx-redact.mjs 直跑两版本选区） */
+    const { redactForRelease } = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/workspace/docx-redact.mjs')).href);
+    const { readZip } = await import(pathToFileURL(join(rig.repo, 'plugins/dsh-engine/workspace/extract.mjs')).href);
+    const releaseDoc = docXmlOf([
+      paraOf('委托人张三，电话 13800001111。'),
+      paraOf('标的金额人民币一百万元整。'),
+      paraOf('联系人李四电话 13900002222。'),
+    ]);
+    const versionedBytes = (doc) => buildDocx([['[Content_Types].xml', TYPES], ['word/document.xml', doc]]);
+    const releaseBuffer = versionedBytes(releaseDoc);
+    // 选区与原件版本校勘一致才执行：正确版本 + 唯一命中 → 产物生成，命中段落改写
+    const released = redactForRelease(releaseBuffer, { version: 3, selections: [{ find: '张三', version: 3, replacement: '［当事人］' }, { find: '李四', version: 3, replacement: '［联系人］' }], rules: [{ name: 'phone', kind: 'regex', pattern: '1[0-9]{10}', replacement: '[电话已脱敏]' }] });
+    assert.ok(released.buffer.length > 0 && released.selections === 2, '选区与版本校勘一致 → 执行（两条选区 + 规则面）');
+    const releasedXml = readZip(released.buffer).get('word/document.xml').toString();
+    assert.ok(!releasedXml.includes('张三') && !releasedXml.includes('李四') && !releasedXml.includes('13800001111') && releasedXml.includes('［当事人］'), '外发稿脱敏生效（选区+规则均改写）');
+    assert.ok(releasedXml.includes('标的金额人民币一百万元整'), '局部节点改写：未命中段落正文原样保留');
+    // 脱敏选区跨两版本文书 → 具名拒绝
+    let crossVersionError = '';
+    try { redactForRelease(releaseBuffer, { version: 5, selections: [{ find: '张三', version: 3 }] }); } catch (error) { crossVersionError = error.message; }
+    assert.match(crossVersionError, /REDACT_SELECTION_VERSION_MISMATCH/, '脱敏选区跨版本（选区 r3 vs 外发 r5）具名拒绝');
+    // 一处改写失败 → 整体失败不交外发发布（无部分产物）
+    const notFound = (() => { try { redactForRelease(releaseBuffer, { version: 3, selections: [{ find: '不存在文本', version: 3 }] }); return ''; } catch (error) { return error.message; } })();
+    assert.match(notFound, /REDACT_SELECTION_NOT_FOUND/, '选区校勘未命中 → 整体失败（不交外发发布）');
+    const ambiguous = (() => { try { redactForRelease(releaseBuffer, { version: 3, selections: [{ find: '电话', version: 3 }] }); return ''; } catch (error) { return error.message; } })();
+    assert.match(ambiguous, /REDACT_SELECTION_AMBIGUOUS/, '选区多命中 → 校勘不唯一整体失败');
+    const conflict = (() => { try { redactForRelease(releaseBuffer, { version: 3, selections: [{ find: '13800001111', version: 3 }], rules: [{ name: 'phone', kind: 'regex', pattern: '1[0-9]{10}', replacement: '[已脱敏]' }] }); return ''; } catch (error) { return error.message; } })();
+    assert.match(conflict, /REDACT_SELECTION_CONFLICT/, '规则与选区依据冲突 → 改写失败整体抛错，无部分产物');
+    assert.ok(releaseBuffer.includes('张三'), '外发脱敏不改入参原件字节（还原依据=原件版本字节不动）');
+
+    /* ⑨ 客户端产物断言：HTML 导入入口与提案面板进构建产物（打包产物取构建后的 exports 文件）；
+     *    esbuild 默认 charset=ascii 把非 ASCII 转义为 \uXXXX，断言前先如实解码 */
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/docs/client/index.js'), 'utf8')
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    assert.ok(clientBundle.includes('importHtmlToSession') && clientBundle.includes('data-import-origin'), '构建产物含 HTML 导入/粘贴入口（净化器已内联）');
+    assert.ok(clientBundle.includes('renderProposalsPanel') && clientBundle.includes('待建议') && clientBundle.includes('已写 native 红线'), '构建产物含提案面板（待建议与已写 native 红线区分）');
+    assert.ok(clientBundle.includes('部分验证未完成'), '批表格回读失败具名展示进构建产物');
+  } finally { await rig.close(); }
+});

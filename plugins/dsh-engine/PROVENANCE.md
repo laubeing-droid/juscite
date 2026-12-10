@@ -2262,3 +2262,76 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - 许可义务核对：未把上述文件标成 MIT 以外新许可；产品自家代码部分维持仓内既有
   许可口径；PROVENANCE 两处登记义务以本节履行（随包资产无新增外部原件实体文件，
   故无资产目录 SOURCE.md 新增载体）。
+
+## docs 包 P02-W10（文书编辑边界与提案：DOCX 校验预算/HTML 导入净化/提案去重/Word 桥防迟到/外发脱敏，2026-12-10）
+
+- 复制原件两处（随包资产 SOURCE.json 落各自目录）：
+  - `docs/upstream/doc-bridge/`：doc-bridge `plugins/office/docx.js:1-94`（validateDocx/checkInflated/
+    MAX_DOCX_BYTES/MAX_EXPANDED_BYTES/MAX_ENTRIES 原函数照搬，Apache-2.0，LICENSE.txt
+    同目录保留）连同其 `vendor/fflate.js` + `fflate-LICENSE.txt` 原样复制；未搬原
+    readDocx（doc-bridge 资源读取器）。明细=该目录 SOURCE.json。
+  - `docs/client/vendor/dompurify/`：DOMPurify-3.5.1-64db5871 原发行 `dist/purify.es.mjs`
+    原样复制（Apache-2.0，LICENSE 同目录保留），固定版本不改底层解析器。明细=该目录
+    SOURCE.json。
+- 白名单配置来源：channel（juscite-channel-261205-v0.4.2，无许可文件·业主自有授权口径照搬，
+  不设 LICENSE.txt 不标宽许可）`dist-electron/sanitizeHtml.js` 的 ALLOWED_TAGS（:28-64
+  原样取出 35 标签）、DOC_LAYOUT_CLASSES 四种版式 class（:65 原样）、safeStyle 拦截式
+  （:71-74 原样）→ 落为 `docs/client/html-import.js` 配置常量；实现不照搬其正则标签机
+  （由 DOMPurify 白名单承接）。与原件的差异（验收口径）：href/src 只放 https 与
+  data:image/（原正则允许 http 的缺陷被白名单覆盖）；style 额外拦 url(（CSS 追踪
+  url 不入最终 DOM）；通过的 img 打 data-import-origin 标记（local-data/remote-https）
+  供区别显示。
+- `docs/client/html-import.js`（new，本包独占）：`sanitizeImportedHtml(html, { window })`
+  ——注释剥离沿 channel :110 原样；其余交 DOMPurify.sanitize（ALLOWED_TAGS/ALLOWED_ATTR
+  白名单 + uponSanitizeAttribute 钩子执行 per-tag 属性规则）；实例按 root 用 WeakMap
+  缓存（浏览器默认当前 window；Node 探针传 jsdom window）。
+- `docs/docx.js`（modify，只动 decode 与新增模块级 inspectDocxBoundary 导出）：
+  decode() 在现 extractDocxParagraphs 之前先过 `upstream/doc-bridge/docx-validation.js`
+  validateDocx(bytes)（≤10000 部件/实际 inflate 输出 ≤128MiB/15s inflate 时限，超限抛
+  OFFICE_INVALID_DOCX 同名错误）与非法 XML 声明具名拒绝（OFFICE_INVALID_DOCX_XML_
+  DECLARATION，声明必须是首个非 BOM 序列）；原 64MiB 与 base64 校验保留在前；原 CAS
+  不重写。**边界划分（具名记账）**：doc-bridge 原 validateDocx 对条目名含 '\' 一律抛
+  OFFICE_INVALID_DOCX，与 P01-W12 已落地的 A0058 反斜杠老归档兼容语义（导入原字节
+  保留）冲突——inspectDocxBoundary 单次中央目录遍历判定：反斜杠老归档走原读链（不冒充
+  已过新边界），其余档案一律过有界原校验；XML 声明两条路都查；结构读不动时交现有
+  解析链具名报错。探针 P02-W10 段含反斜杠导入成功回归断言。
+- `docs/index.js`（共享 modify，只动 import 区与 apply 内两处）：①模板暂存解析链注入
+  改为 guardedExtractDocxParagraphs（validateDocx + 非法 XML 声明具名拒绝，划界同
+  decode）——staging 上传/解析入口同面预算校验，正常有表格模板学习不退化；②挂
+  `/proposals/*` 路由（mountProposals）。
+- `docs/proposals.js`（new，本包独占）：U0070 提案去重服务——node:sqlite 同 docs 库加
+  `docx_proposals`（anchor/kind/before/after/author/status/base_revision/verification/
+  verification_error/reason/call_id/created_at，沿 docx_changes/原件版本语义，不复制
+  来源 JSON 存储）；registerProposal 幂等去重（同 document_id+anchor+kind 的 pending
+  同 base_revision 直接返回已有卡 deduped）、变 base_revision 旧卡标 recheck 新卡入库
+  （须重核）、批表格回读失败标 verification=partial（部分验证未完成非全成功）；
+  listPendingProposals（pending/recheck，includeResolved 可带已决）；decide 接受/拒绝
+  （revision 不符 409 沿 docx/changes/ack 同款）。路由：POST /proposals/register、
+  GET /proposals、POST /proposals/decide（挂现 apiRoute）。
+- `docs/word-bridge.js`（new，本包独占）：U0088 fork 防迟到层——`createWordBridge
+  ({ apply, persist, usage, timeoutMs })` 返回 applyWithForkGuard（fork apply 持唯一
+  callId 透传底层与 usage；exec.signal 取消/超时后迟到结果按 callId 丢弃——不落盘、
+  不记 usage、不重放；close() 后新调用具名拒绝、在途调用按取消拒绝、竞态完成者被关闭
+  门禁挡住 persist 不触发；usage 只记真实完成）。P03-W11（A0175 桥本体）非前置（主审
+  改口让路），桥就绪后把其 apply 串行叠加到这里；Word 真实宿主连接/外窗无 R Bearer
+  属 A0175 宿主面，留集成验收核对。
+- `workspace/docx-redact.mjs`（本包独占 modify，新增导出 redactForRelease，原 redactDocx
+  零改动）：U0142 外发脱敏独立流程——versioned 选区校勘（selection.version ≠ 本件
+  version → REDACT_SELECTION_VERSION_MISMATCH 具名拒绝；find 命中非唯一
+  NOT_FOUND/AMBIGUOUS 拒绝）→ 全量过审后才局部节点改写（选区段落 ∪ 规则命中段落，
+  rewriteParagraph 同一改写器；规则替换后选区不可定位 → REDACT_SELECTION_CONFLICT
+  整体抛错）→ 全或无（无部分产物，外发脱敏不能部分成功）；与 G033 外发净化发布接缝
+  保持隔离（只返回 buffer，不落盘不发布）；原件字节从不被触碰（#31 显式本机回复还原
+  口径：无 DOCX 映射自动还原，还原属任务/回复层，集成验收核对）。rules/dbPath 都不给
+  = 纯选区脱敏（校勘不依赖脱敏库存在）。
+- `docs/client/docs-client.js`（共享 modify，只追加）：import `./html-import.js`；
+  新增 `importHtmlToSession`（净化后只进同一文档会话/侧栏预览，本地处理零网络，
+  本地图片 data 与显式 https 区别标记，未确认不写原件）、`renderProposalsPanel`
+  （待建议 vs 已写 native 红线区分、批表格回读失败具名展示）；DocsPage 追加
+  serviceProposals/htmlPreview 状态、refreshServiceProposals 拉取（open/receive 静默
+  并入）、侧栏「HTML 导入/粘贴」区与提案面板挂载点；export default 增两导出。不动
+  P03-W01 既有函数。构建产物 `client/index.js` 由 build-dsh-client.mjs 重新生成
+  （esbuild charset=ascii 转义非 ASCII，探针断言前如实解码）。
+- `docs/package.json`（共享 modify）：files 增 proposals.js、word-bridge.js、
+  upstream/doc-bridge/docx-validation.js、upstream/doc-bridge/vendor/fflate.js、
+  client/html-import.js、client/vendor/dompurify。

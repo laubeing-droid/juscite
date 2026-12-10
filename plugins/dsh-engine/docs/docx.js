@@ -13,7 +13,12 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { applyTrackedEdits, resolveTrackedChange } from './upstream/mike/docx-tracked-changes.mjs'
+// P02-W10 U0142：外边界预算校验（doc-bridge plugins/office/docx.js 原函数照搬，
+// 见 upstream/doc-bridge/docx-validation.js 头注；≤64MiB 原件、展开 ≤128MiB、≤10000
+// 部件、15s inflate 时限；超预算抛 OFFICE_INVALID_DOCX 同名错误）。
+import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
 // P01-W12 导入面：.doc 工作副本走现 legacy/convert 通道（review.js 复用 tools.js 同款出线）。
 import { documentSkillExecute } from './tools.js'
 // P02-W54 A0875：显式下载名清洗复用 index.js 现成 safeExportName（function 声明，
@@ -23,6 +28,52 @@ import { safeExportName } from './index.js'
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 const MAX_BYTES = 64 * 1024 * 1024
 const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+// P02-W10 U0142：外边界预算校验的边界划分（单次中央目录遍历，decode 与 index.js
+// 模板暂存守卫共用）。返回 { legacyBackslash, declarationOk }：
+//   · legacyBackslash=true：条目名含 '\' 的老版 Windows Word 归档（A0058 等价查找
+//     兼容面，P01-W12 已落地「导入原字节保留」语义）——doc-bridge 原 validateDocx 对反斜杠
+//     条目名一律抛 OFFICE_INVALID_DOCX，硬上会推翻该兼容语义；此类件走原读链。
+//   · declarationOk：document.xml 的 XML 声明检查结果（false=尝试写了声明但非法，
+//     具名拒绝 OFFICE_INVALID_DOCX_XML_DECLARATION；XML 声明按规范可选——无声明
+//     是合法 XML 放行，写了就必须首个非 BOM 序列且合法）；null=结构读不动，交
+//     现有解析链具名报错。
+export function inspectDocxBoundary(bytes) {
+  const boundary = { legacyBackslash: false, declarationOk: null }
+  let end = -1
+  for (let offset = bytes.length - 22; offset >= Math.max(0, bytes.length - 65557); offset--) {
+    if (bytes.readUInt32LE(offset) === 0x06054B50) { end = offset; break }
+  }
+  if (end < 0) return boundary
+  const count = bytes.readUInt16LE(end + 10)
+  const directoryStart = bytes.readUInt32LE(end + 16)
+  const directoryEnd = end
+  for (let index = 0, offset = directoryStart; index < count; index += 1) {
+    if (offset + 46 > directoryEnd || bytes.readUInt32LE(offset) !== 0x02014B50) return boundary
+    const nameLength = bytes.readUInt16LE(offset + 28)
+    const name = bytes.toString('utf8', offset + 46, offset + 46 + nameLength)
+    if (name.includes('\\')) boundary.legacyBackslash = true
+    if (name.replace(/\\/g, '/') === 'word/document.xml') {
+      const localOffset = bytes.readUInt32LE(offset + 42)
+      if (localOffset + 30 > directoryStart || bytes.readUInt32LE(localOffset) !== 0x04034B50) return boundary
+      const compressedSize = bytes.readUInt32LE(offset + 20)
+      const localName = bytes.readUInt16LE(localOffset + 26), localExtra = bytes.readUInt16LE(localOffset + 28)
+      const raw = bytes.subarray(localOffset + 30 + localName + localExtra, localOffset + 30 + localName + localExtra + compressedSize)
+      let head = ''
+      if (bytes.readUInt16LE(localOffset + 8) === 0) head = raw.toString('utf8', 0, Math.min(raw.length, 256))
+      else { try { head = inflateRawSync(raw).toString('utf8', 0, 256) } catch { head = '' } }
+      // XML 声明可选（XML 规范）：尝试写了声明（<?xml 前缀）就必须是合法声明
+      // （版本号在前、引号包裹、以 ?> 收束；大小写按规范敏感）；无声明=合法 XML 放行。
+      const headNoBom = head.replace(/^\uFEFF/, '')
+      boundary.declarationOk = /^<\?xml/i.test(headNoBom)
+        ? /^<\?xml\s+version\s*=\s*["'][\d.]+["'][^>]*\?>/.test(headNoBom)
+        : true
+      return boundary
+    }
+    offset += 46 + nameLength + bytes.readUInt16LE(offset + 30, true) + bytes.readUInt16LE(offset + 32, true)
+  }
+  return boundary
+}
 
 export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   const filesDir = join(dirname(dbPath), 'docx')
@@ -56,6 +107,12 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     if (typeof value !== 'string' || !value || value.length > Math.ceil(MAX_BYTES / 3) * 4) fail('请选择不超过64MiB的DOCX原文件', 413)
     const bytes = Buffer.from(value, 'base64')
     if (!bytes.length || bytes.length > MAX_BYTES || bytes.toString('base64') !== value) fail('DOCX文件数据无效')
+    // P02-W10 U0142：导入/保存外边界预算校验（边界划分见 inspectDocxBoundary 注；
+    // 超 10000 部件/展开超 128MiB/inflate 超时限抛 OFFICE_INVALID_DOCX 同名错误，
+    // 非法 XML 声明具名拒绝；原 64MiB 与 base64 校验保留在前；原 CAS 不重写）。
+    const boundary = inspectDocxBoundary(bytes)
+    if (!boundary.legacyBackslash) validateDocx(bytes)
+    if (boundary.declarationOk === false) fail('DOCX 的 document.xml 缺少合法 XML 声明（OFFICE_INVALID_DOCX_XML_DECLARATION）')
     // Reuse the existing ZIP/OOXML reader; JSON or a renamed text file is not a DOCX.
     extractDocxParagraphs(bytes)
     return bytes

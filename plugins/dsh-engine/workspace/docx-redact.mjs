@@ -226,3 +226,136 @@ export function redactDocx(buffer, options = {}) {
     changed,
   }
 }
+
+/* ---------------------------------------------------- 外发脱敏（P02-W10/U0142）-- */
+
+/**
+ * 外发脱敏独立流程（redactForRelease）：版本校勘 + 显式选区 + 全或无。
+ *
+ * 与 redactDocx 的分工：redactDocx 是通用规则脱敏（全文段落归一替换）；
+ * 本函数是外发稿的强制脱敏流程——
+ *
+ *   1. 带并校勘原件版本与选区：每条选区必须声明它针对的原件版本
+ *      （selection.version），与本件 version 不一致 → REDACT_SELECTION_VERSION_MISMATCH
+ *      具名拒绝（脱敏选区跨两版本文书不执行）；每条选区的 find 必须在校勘的
+ *      版本正文中命中且仅命中一处（未命中 NOT_FOUND / 多命中 AMBIGUOUS 都拒绝）；
+ *   2. 局部节点改写：只重写受影响段落（选区段落 ∪ 规则命中段落），
+ *      保留 <w:pPr>，命中段落重写成单 run（沿 redactDocx 同一改写器）；
+ *   3. 任一改写失败整体失败：先全量校勘（全部选区过审才动字节），改写中规则
+ *      与选区依据冲突（规则替换后选区不可定位）→ REDACT_SELECTION_CONFLICT
+ *      整体抛错，不产出半成品 buffer（外发脱敏不能部分成功）；
+ *   4. 与 G033 外发净化发布的接缝保持隔离：本函数只返回产物 buffer，不落盘、
+ *      不调用任何发布面；外发文件不回写原件。
+ *
+ * #31 口径（显式本机回复还原）：本模块不提供「DOCX 映射自动发现」式还原——
+ * 原件字节从不被本流程触碰，还原只能由同任务显式回复按原件版本显式重放
+ * （错任务/视觉 PDF/外发文件不触发恢复；还原面属任务/回复层，集成验收核对）。
+ *
+ * @param {Buffer} buffer - 外发原件字节（调用方按版本读出；本函数不改入参）。
+ * @param {{ version: number, selections: Array<{find: string, version: number,
+ *   replacement?: string, contextBefore?: string, contextAfter?: string}>,
+ *   rules?: ReadonlyArray<object>, dbPath?: string }} options
+ *   - rules/dbPath 都不给时按纯选区脱敏（外发依据显式交代，不隐式读脱敏库）。
+ * @returns {{ buffer: Buffer, version: number, selections: number,
+ *   hits: Array<{ rule: string, count: number }>, paragraphs: number, changed: number }}
+ */
+export function redactForRelease(buffer, options = {}) {
+  if (!Buffer.isBuffer(buffer)) throw new Error('REDACT_INPUT_INVALID: 外发脱敏需要原件字节（buffer）')
+  if (buffer.length > MAX_DOCX_BYTES) {
+    throw new Error(`docx 过大（${(buffer.length / 1024 / 1024).toFixed(1)} MB，上限 20 MB）`)
+  }
+  const version = Number(options.version)
+  if (!Number.isSafeInteger(version) || version < 1) {
+    throw new Error('REDACT_VERSION_INVALID: 外发脱敏需要原件版本（version）——校勘依据缺了不执行')
+  }
+  const selections = options.selections
+  if (!Array.isArray(selections) || selections.length === 0) {
+    throw new Error('REDACT_SELECTIONS_EMPTY: 外发脱敏需要显式选区（selections）——无选区不外发')
+  }
+  const entries = readZip(buffer)
+  const document = entries.get('word/document.xml')
+  if (document === undefined) throw new Error('docx 结构不完整（缺少 word/document.xml）')
+  // 外发依据显式交代：rules 显式给才启用；只给 dbPath 沿库加载；都不给 =
+  // 纯选区脱敏（校勘阶段不依赖脱敏库是否存在）。
+  const rules = options.rules ?? (options.dbPath !== undefined ? loadRedactionRules(options.dbPath) : [])
+
+  const xmlText = document.toString('utf8')
+  const paragraphBlocks = [...xmlText.matchAll(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g)]
+  const paragraphTexts = paragraphBlocks.map((match) => [...match[0].matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
+    .map((part) => unescapeXml(part[1])).join(''))
+
+  // 校勘（全部选区先过审；任一不过 → 整体抛错，不动字节）。
+  const plan = new Map()
+  for (const selection of selections) {
+    const selectionVersion = Number(selection?.version)
+    if (selectionVersion !== version) {
+      throw new Error(`REDACT_SELECTION_VERSION_MISMATCH: 选区针对版本 ${Number.isSafeInteger(selectionVersion) ? selectionVersion : String(selection?.version)}，外发原件版本 ${version}——校勘不一致不执行`)
+    }
+    const find = String(selection?.find ?? '')
+    if (find === '') throw new Error('REDACT_SELECTION_EMPTY: 选区缺少脱敏目标（find）')
+    const contextBefore = selection?.contextBefore === undefined ? null : String(selection.contextBefore)
+    const contextAfter = selection?.contextAfter === undefined ? null : String(selection.contextAfter)
+    const located = []
+    paragraphTexts.forEach((text, index) => {
+      if (!text.includes(find)) return
+      if (contextBefore !== null && !text.includes(contextBefore)) return
+      if (contextAfter !== null && !text.includes(contextAfter)) return
+      located.push(index)
+    })
+    if (located.length === 0) {
+      throw new Error(`REDACT_SELECTION_NOT_FOUND: 选区「${find}」未在版本 ${version} 的原件中命中——校勘不一致不执行`)
+    }
+    if (located.length > 1) {
+      throw new Error(`REDACT_SELECTION_AMBIGUOUS: 选区「${find}」在版本 ${version} 中命中 ${located.length} 处——校勘不唯一不执行`)
+    }
+    const index = located[0]
+    if (!plan.has(index)) plan.set(index, [])
+    plan.get(index).push({ find, replacement: selection?.replacement === undefined ? '***' : String(selection.replacement) })
+  }
+
+  // 局部节点改写（选区段落 ∪ 规则命中段落；改写失败抛 REDACT_SELECTION_CONFLICT，
+  // 此时已无部分产物——外发脱敏不能部分成功）。
+  let changed = 0
+  let paragraphs = 0
+  let totalHits = 0
+  const hitMap = new Map()
+  let selectionConflict = null
+  const xml = xmlText.replace(/<w:p\b[^>]*>[\s\S]*?<\/w:p>/g, (block) => {
+    if (selectionConflict) return block
+    paragraphs += 1
+    const openTag = /^<w:p\b[^>]*>/.exec(block)?.[0] ?? '<w:p>'
+    const inner = block.slice(openTag.length, -'</w:p>'.length)
+    const text = [...inner.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
+      .map((match) => unescapeXml(match[1])).join('')
+    const planIndex = paragraphs - 1
+    const replacements = plan.get(planIndex) ?? []
+    let finalText = text
+    const ruleResult = redactText(finalText, rules)
+    for (const { rule, count } of ruleResult.hits) {
+      totalHits += count
+      hitMap.set(rule, (hitMap.get(rule) ?? 0) + count)
+    }
+    finalText = ruleResult.text
+    for (const replacement of replacements) {
+      if (!finalText.includes(replacement.find)) {
+        selectionConflict = `REDACT_SELECTION_CONFLICT: 选区「${replacement.find}」在规则脱敏后不再可定位（版本 ${version}）——整体失败不外发`
+        return block
+      }
+      finalText = finalText.replace(replacement.find, replacement.replacement)
+    }
+    if (finalText === text) return block
+    changed += 1
+    return rewriteParagraph(openTag, inner, finalText)
+  })
+  if (selectionConflict) throw new Error(selectionConflict)
+
+  const files = [...entries.entries()].map(([name, data]) => [name, name === 'word/document.xml' ? Buffer.from(xml, 'utf8') : data])
+  return {
+    buffer: writeZip(files),
+    version,
+    selections: plan.size,
+    hits: [...hitMap.entries()].map(([rule, count]) => ({ rule, count })),
+    paragraphs,
+    changed,
+  }
+}

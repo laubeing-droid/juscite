@@ -1,4 +1,6 @@
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
+  // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；channel 白名单配置 + DOMPurify 3.5.1 固定模块）。
+  const { sanitizeImportedHtml } = require('./html-import.js')
   const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   const API = '/v1/dsh/plugin-api/api/juscite-docs/'
   async function api(action, body) {
@@ -399,6 +401,8 @@
     // P02-W59：合规审查面板（方法/步骤三态/未核地区/成套产物 manifest）状态。
     const [compliance, setCompliance] = useState({ method: 'hiring-review', steps: {}, unverified_jurisdictions: '', manifest: null })
     const [downloadAs, setDownloadAs] = useState('')
+    // P02-W10：提案服务面板（待建议/待重核）+ HTML 净化预览（只进侧栏，不写原件）。
+    const [serviceProposals, setServiceProposals] = useState([]), [htmlPreview, setHtmlPreview] = useState(null)
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
@@ -410,6 +414,12 @@
       if (!documentRef.current) return
       const result = await api('documents/renditions?documentId=' + encodeURIComponent(documentRef.current.id))
       if (alive.current) setRenditions(result.items || [])
+    }
+    // P02-W10：提案服务待建议（pending/recheck）拉取（沿 renditions 同款静默失败）。
+    const refreshServiceProposals = async () => {
+      if (!documentRef.current) return
+      const result = await api('proposals?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setServiceProposals(result.items || [])
     }
     const downloadRendition = row => act(async () => {
       if (!documentRef.current) throw new Error('先打开文书')
@@ -531,6 +541,7 @@
       dirtyRef.current = false; setDirty(false); setMode('editing'); setNotice(sourceNote)
       refreshRenditions().catch(() => {})
       refreshDeliveries().catch(() => {})
+      refreshServiceProposals().catch(() => {})
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
@@ -560,6 +571,8 @@
           setProposals(rows => [...rows.filter(old => old.id !== row.id), row])
         }
         if (result.cursor !== undefined) cursor.current = result.cursor
+        // P02-W10：轮询里顺带拉提案服务待建议（静默失败不扰主轮询）。
+        refreshServiceProposals().catch(() => {})
       } finally { operation.current = false }
     }
     useEffect(() => {
@@ -891,12 +904,74 @@
             setAgentRequest('')
           }) } }, h('label', null, '告诉 Agent 要做什么', h('textarea', { value: agentRequest, required: true, rows: 3, style: { width: '100%', font: 'inherit' }, onChange: event => setAgentRequest(event.target.value), placeholder: '例如：核对金额和交付日期，提出逐项修改建议' })),
           h('button', { type: 'submit', disabled: busy || !current || !agentRequest.trim() }, '让 Agent 协助这份文书')),
+          // P02-W10 A0585：HTML 导入/粘贴入口——净化白名单后只进侧栏预览（本地处理
+          // 零网络；本地图片 data 与显式 https 区别显示；未确认不写原件）。
+          h('section', { className: 'jd-stage', 'aria-label': 'HTML 导入/粘贴' },
+            h('div', { className: 'jd-stage-head' }, h('h2', null, 'HTML 导入/粘贴'),
+              button('粘贴 HTML 净化预览', () => act(async () => {
+                const source = prompt('粘贴要导入的 HTML（本地白名单净化，不发网络请求）') || ''
+                if (source.trim() === '') throw new Error('缺少 HTML 内容')
+                const result = await importHtmlToSession({ html: source, documentId: documentRef.current?.id, revision: documentRef.current?.revision })
+                if (alive.current) setHtmlPreview(result)
+              }))),
+            htmlPreview && h('div', { className: 'jd-html-preview' },
+              h('p', { className: 'jd-muted' }, htmlPreview.note),
+              h('p', { className: 'jd-muted' }, '本地图片 data ' + htmlPreview.images.localData + ' 张 · 显式 https ' + htmlPreview.images.remoteHttps + ' 张（离线不发请求）'),
+              h('div', { className: 'jd-html-body', dangerouslySetInnerHTML: { __html: htmlPreview.html } }))),
+          // P02-W10 U0070：提案面板（待建议 vs 已写 native 红线；批表格回读失败具名展示）。
+          renderProposalsPanel({
+            proposals: serviceProposals, nativeRows: native, busy,
+            onAccept: row => act(async () => {
+              const result = await api('proposals/decide', { documentId: documentRef.current.id, id: row.id, action: 'accept', revision: documentRef.current.revision })
+              await refreshServiceProposals()
+              if (alive.current) setNotice('已接受提案 · ' + result.proposal.id + '（Agent 按同一原件链写原生修订）')
+            }),
+            onReject: row => act(async () => {
+              const result = await api('proposals/decide', { documentId: documentRef.current.id, id: row.id, action: 'reject', revision: documentRef.current.revision })
+              await refreshServiceProposals()
+              if (alive.current) setNotice('已拒绝提案 · ' + result.proposal.id)
+            }),
+          }),
           h('h2', null, '修订审阅 ', h('span', null, reviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
+  // P02-W10 A0585：HTML 导入/粘贴入口——sanitizeImportedHtml 白名单净化后只进同一
+  // 文档会话/侧栏预览（不写 canonical、不 POST 正文）；全程本地处理，离线不发请求；
+  // 本地图片 data（data-import-origin=local-data）与显式允许 https 来源
+  // （remote-https）区别显示；未确认时原件版本不变。
+  async function importHtmlToSession({ html, documentId, revision } = {}) {
+    const cleaned = sanitizeImportedHtml(String(html ?? ''))
+    if (cleaned.trim() === '') throw new Error('净化后没有可导入内容（活动内容与非白名单属性已剥除）')
+    const localData = (cleaned.match(/data-import-origin="local-data"/g) || []).length
+    const remoteHttps = (cleaned.match(/data-import-origin="remote-https"/g) || []).length
+    return { ok: true, html: cleaned, documentId: documentId ?? null, revision: revision ?? null,
+      images: { localData, remoteHttps },
+      note: '白名单净化通过（本地处理零网络）；只进侧栏预览，未写原件——接受后由 Agent 按同一原件链写修订。' }
+  }
+
+  // P02-W10 U0070：提案面板——「待建议」（提案服务 pending/recheck，尚未写原件）
+  // 与「已写 native 红线」（Word 原生修订，走下方修订审阅）区分展示；
+  // 批表格回读失败（verification=partial）具名展示「部分验证未完成」，不标全成功。
+  function renderProposalsPanel({ proposals, nativeRows, onAccept, onReject, busy } = {}) {
+    const pending = (proposals || []).filter(row => row.status === 'pending' || row.status === 'recheck')
+    const actionButton = (text, onClick, props = {}) => h('button', { type: 'button', disabled: !!busy, onClick, ...props }, text)
+    return h('div', { className: 'jd-proposals', 'aria-label': '变更提案' },
+      h('h2', null, '变更提案 ', h('span', null, pending.length + ' 待建议 · ' + (nativeRows || []).length + ' 已写 native 红线')),
+      h('p', { className: 'jd-muted' }, '「待建议」还没写进原件（接受后由 Agent 按同一原件链写原生修订）；「已写 native 红线」是已写入的 Word 修订，在修订审阅里逐项处理。'),
+      !pending.length && h('p', { className: 'jd-muted' }, '当前没有待建议。'),
+      pending.map(row => h('article', { className: 'jd-change', key: row.id, 'data-proposal-id': row.id, 'data-verification': row.verification || 'verified' },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || 'Agent'),
+          h('span', null, (row.status === 'recheck' ? '待重核 · ' : '') + (row.kind || '建议') + ' · 基于 r' + row.base_revision)),
+        row.verification === 'partial' && h('p', { className: 'jd-error' }, '部分验证未完成：' + (row.verification_error || '批表格回读失败，未确认全部生效')),
+        h('p', { className: 'jd-muted' }, '定位：' + (row.anchor || '')),
+        h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, row.before || '（插入）')),
+        h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, row.after || '（删除）')),
+        h('div', { className: 'jd-actions' }, actionButton('接受', () => onAccept?.(row)), actionButton('拒绝', () => onReject?.(row))))))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }
