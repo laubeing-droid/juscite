@@ -52,6 +52,7 @@ import { RightPanelDock } from './RightPanelDock'
 import { ActivityRail } from './ActivityRail'
 import { AppDrawer, type AppDrawerEntry } from './AppDrawer'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
+import { retryFailedClientPlugins, type SlotsBootDebug } from '../slots/plugin-client-boot'
 import { useWorkbenchLayout } from './workbench-layout'
 import { useWorkbenchPlanController } from './workbench-plan-controller'
 import type { DataComplianceSection, DesensitizeSection } from './data-compliance/DataCompliancePanel'
@@ -377,6 +378,35 @@ export function Workbench(): ReactElement {
   const navigationTarget = useChatStore(state => state.navigationTarget)
   const setApplicationPage = useChatStore(state => state.openApplicationPage)
   const applicationPages = useSlotEntries('sidebar.pages')
+  // P13-W157：插件 boot 失败占位——读现 boot 的 debug 公开字段（__JUSCITE_SLOTS_DEBUG__.failed，
+  // 由 plugin-client-boot 具名记账），失败插件在其页面容器位置显示具名占位块与「重载插件」
+  // 按钮（retryFailedClientPlugins 沿现 boot 链单体重试，不阻其他插件）；不新增 readiness
+  // 平台、不把 debug 全绿当用户可见（failed 为空即不渲染任何占位）。
+  const [pluginBootFailures, setPluginBootFailures] = useState<SlotsBootDebug['failed']>([])
+  const [reloadingPlugins, setReloadingPlugins] = useState<string[]>([])
+  useEffect(() => {
+    const readFailures = () => {
+      const debug = (window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }).__JUSCITE_SLOTS_DEBUG__
+      if (!debug || debug.status !== 'done') return
+      const rows = (debug.failed ?? []).filter(row => row.plugin !== '<boot>')
+      setPluginBootFailures(previous =>
+        previous.length === rows.length && previous.every((row, index) => row.plugin === rows[index]!.plugin && row.error === rows[index]!.error)
+          ? previous
+          : rows
+      )
+    }
+    readFailures()
+    const poll = setInterval(readFailures, 2000)
+    return () => clearInterval(poll)
+  }, [])
+  const reloadFailedPlugin = useCallback(async (plugin: string) => {
+    setReloadingPlugins(previous => previous.includes(plugin) ? previous : [...previous, plugin])
+    try {
+      await retryFailedClientPlugins()
+    } finally {
+      setReloadingPlugins(previous => previous.filter(name => name !== plugin))
+    }
+  }, [])
   const [openedApplicationEditors, setOpenedApplicationEditors] = useState<string[]>([])
   const currentApplicationEntry = applicationPages.find(entry => entry.decl.key === applicationPage)
   if (applicationPage && currentApplicationEntry?.decl.keepAlive && !openedApplicationEditors.includes(applicationPage)) {
@@ -390,6 +420,21 @@ export function Workbench(): ReactElement {
         <button type="button" onClick={() => setApplicationPage(null)} className="rounded px-2 py-1 text-[13px] hover:bg-ds-hover">返回工作台</button>
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
+        {pluginBootFailures.length > 0 && (
+          <div className="flex flex-col gap-1.5 px-4 py-2" data-plugin-boot-failures="">
+            {pluginBootFailures.map(row => (
+              <div key={row.plugin} role="alert" data-plugin-boot-failure={row.plugin}
+                className="flex items-center justify-between gap-2 rounded border border-ds-border bg-ds-card px-3 py-2 text-[12.5px]">
+                <span className="min-w-0 truncate text-ds-text">插件 {row.plugin} 加载失败（{row.error}）</span>
+                <button type="button" disabled={reloadingPlugins.includes(row.plugin)}
+                  onClick={() => { void reloadFailedPlugin(row.plugin) }}
+                  className="shrink-0 rounded px-2 py-1 text-[12.5px] hover:bg-ds-hover">
+                  {reloadingPlugins.includes(row.plugin) ? '重载中…' : '重载插件'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <SlotOutlet slot="sidebar.pages" keyedValue={key} ownerProps={{ activeThreadId, navigationTarget: applicationPage === key ? navigationTarget : undefined, onNavigateApplication: setApplicationPage,
           onAskAgent: async (text: string) => {
             if (!useChatStore.getState().activeThreadId) {

@@ -1616,3 +1616,476 @@ section('P13-W36', '更新器策略三件：desktop-manifest 启动校验、Wind
     rmSync(outfile, { force: true });
   }
 });
+
+// P13-W157：客户端健壮性小面——编辑器失败回退页与共享组卡组件（EditCardsSection 落地）。
+// 断言面：①构建产物无 @mike/ui；②三场景挂载失败分类（真 createDocxEditor × 合成 wrapper，
+// bridge/vendor/document_open 具名）；③回退视图具名文案与三按钮（真渲染）；④重试保草稿
+// （DocsPage 全真流程：草稿→失败→重试→草稿仍在，rig 真实 docx/save 落库）；⑤下载现原件与
+// 返回工作台；⑥假插件 boot 失败隔离 + 重载修复（真 plugin-client-boot 链，成功插件不重复登记）；
+// ⑦组卡单卡/多卡批量决定+保存、fail-fast、契约缺失空态；⑧非 Word（text_only）零 Office 调用。
+section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSection 落地）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { createRequire } = await import('node:module');
+
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repoRoot = resolve(here, '..');
+  const shellRequire = createRequire(join(repoRoot, 'shell-source', 'package.json'));
+  const jsdomRequire = createRequire(join(here, 'absorb-rig.mjs'));
+  const { JSDOM, requestInterceptor } = jsdomRequire('jsdom');
+  const clientDir = join(repoRoot, 'plugins', 'dsh-engine', 'docs', 'client');
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { build } = shellRequire('esbuild');
+
+  // ===== 断言①：构建产物无 @mike/ui 未解析引用（K0144） =====
+  const builtSource = readFileSync(join(clientDir, 'index.js'), 'utf8');
+  assert.ok(!builtSource.includes('@mike/ui'), '构建产物无 @mike/ui 未解析引用');
+  assert.ok(builtSource.includes('data-edit-cards-section'), '构建产物含组卡组件（EditCardsSection 落地）');
+
+  // 探针 bundle（与 build-dsh-client 同参数；放 shell-source/out 下 react 可解析）
+  const docsBundle = join(repoRoot, 'shell-source', 'out', 'probes', 'p13-w157-docs-client.cjs');
+  const bootBundle = join(repoRoot, 'shell-source', 'out', 'probes', 'p13-w157-boot.cjs');
+  const cardsBundle = join(repoRoot, 'shell-source', 'out', 'probes', 'p13-w157-cards.cjs');
+  const bootStub = join(repoRoot, 'shell-source', 'out', 'probes', 'p13-w157-boot-runtime-stub.mjs');
+  mkdirSync(join(repoRoot, 'shell-source', 'out', 'probes'), { recursive: true });
+  writeFileSync(bootStub, 'export const rendererRuntimeClient = { runtimeRequest: async (path) => globalThis.__BOOT_RUNTIME__(path) };\n');
+  await build({
+    entryPoints: [join(clientDir, 'docs-client.js')], outfile: docsBundle, bundle: true, format: 'cjs',
+    platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+    external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  await build({
+    entryPoints: [join(repoRoot, 'shell-source', 'src', 'renderer', 'src', 'slots', 'plugin-client-boot.ts')],
+    outfile: bootBundle, bundle: true, format: 'cjs', platform: 'node', logLevel: 'silent',
+    external: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'qrcode.react'],
+    plugins: [{
+      name: 'p13-w157-runtime-client-stub',
+      setup(b) {
+        b.onResolve({ filter: /runtime-client$/ }, () => ({ path: bootStub }));
+      },
+    }],
+  });
+  await build({
+    entryPoints: [join(clientDir, 'edit-cards-section.tsx')], outfile: cardsBundle, bundle: true, format: 'cjs',
+    platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+    external: ['react', 'react/jsx-runtime', 'react-dom'],
+  });
+
+  // 真实 rig（docs 插件真挂载；合成材料零模型）
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const rig = await absorbRig({ prefix: 'abs-p13-w157-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+  try {
+  const nodeFetch = globalThis.fetch.bind(globalThis);
+  const saveGlobals = () => {
+    const saved = { window: globalThis.window, document: globalThis.document, Blob: globalThis.Blob, URL: globalThis.URL, fetch: globalThis.fetch };
+    return () => {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+      }
+    };
+  };
+  const setWindowGlobals = (w) => {
+    globalThis.window = w;
+    globalThis.document = w.document;
+    globalThis.Blob = w.Blob;
+    // 分类器 probeAsset 的裸 fetch 在 bundle（node 侧）解析到 globalThis.fetch——
+    // 探针给窗口级 polyfill（真实渲染端 fetch 同名同位）。
+    globalThis.fetch = typeof w.fetch === 'function' ? w.fetch.bind(w) : globalThis.fetch;
+    // 下载面 URL.createObjectURL 同位接窗口（jsdom 无该面时给探针桩；globalThis.URL
+    // 接 w.URL 使 bundle 的裸 URL 与 Blob 同域，restore 经 saveGlobals 还原）
+    if (typeof w.URL.createObjectURL !== 'function') w.URL.createObjectURL = () => 'blob:probe-' + Math.random().toString(36).slice(2);
+    if (typeof w.URL.revokeObjectURL !== 'function') w.URL.revokeObjectURL = () => {};
+    globalThis.URL = w.URL;
+  };
+  const wireRuntimeRequest = (w) => {
+    w.jusciteRuntimeRequest = async (path, method, body) => {
+      const response = await nodeFetch(rig.base + path, {
+        method: method || 'GET',
+        headers: body ? { 'content-type': 'application/json' } : undefined,
+        body: body === undefined && (method || 'GET') === 'GET' ? undefined : body,
+      });
+      return { ok: response.ok, status: response.status, body: await response.text() };
+    };
+  };
+
+  // ===== 合成材料：STORE 形最小 DOCX（沿 P03 合成件）+ text_only 纯文本文书 =====
+  const JSZip = shellRequire('jszip');
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成回退页合同：甲方应于十日内付款。</w:t></w:r></w:p></w:body></w:document>');
+  const sampleBytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
+  const imported = await rig.api('/docx/import', { filename: '合成回退页合同.docx', contentBase64: sampleBytes.toString('base64') });
+  const docId = imported.document.id;
+  const textOnly = await rig.request('/documents/create', { title: '纯文本记录.docx', content: '纯文本来源：无 DOCX 原件。' });
+  assert.equal(textOnly.status, 200, 'text_only 文书可创建');
+  const textOnlyId = textOnly.body.document.id;
+
+  // ===== 断言②：三场景挂载失败分类（真 createDocxEditor × 合成 wrapper） =====
+  const clientMod = await import('file:///' + docsBundle.replace(/\\/g, '/'));
+  const exportsA = clientMod.default ?? clientMod;
+  const client = exportsA.createDocxEditor ? exportsA : exportsA.default;
+  const wrapperScriptParts = (scenario) => {
+    const parts = [];
+    parts.push('window.DocsAPI = ' + (scenario.bridge ? 'function DocEditor(){}' : 'undefined') + ';');
+    if (!scenario.bridge) parts.push('try { delete window.DocsAPI } catch (e) {}');
+    parts.push('window.addEventListener("message", function (ev) { var d = ev.data || {}; var p = d.payload || {};');
+    parts.push('var srcSend = function (msg) { window.parent.dispatchEvent(new MessageEvent("message", { source: window, data: msg })); };');
+    parts.push('if (d.type === "document:open-buffer") { window.__BUF__ = new Uint8Array(p.buffer);');
+    if (scenario.openError) parts.push('srcSend({ id: d.id, type: "document:error", payload: { message: "合成打开失败：文书已被锁" } }); return;');
+    if (!scenario.answerOpen) parts.push('return;');
+    parts.push('srcSend({ id: d.id, type: "document:ok", payload: {} });');
+    if (scenario.ready) parts.push('setTimeout(function () { var inner = document.createElement("iframe"); inner.name = "frameEditor"; document.body.appendChild(inner); var asc = { editor: { __cb: {}, asc_registerCallback: function (n, cb) { asc.editor.__cb[n] = cb }, asc_GetTrackRevisionsReportByAuthors: function () { return {} }, GetDocument: function () { return { GetAllParagraphs: function () { return [] } } } }, c_oAscRevisionsChangeType: { TextAdd: 1, TextRem: 2 } }; inner.contentWindow.Asc = asc; srcSend({ id: "ready", type: "document:editor-ready" }); }, 15);');
+    parts.push('}');
+    parts.push('if (d.type === "document:save") { var bytes = window.__SAVE_BYTES__ || window.__BUF__ || new Uint8Array(0); srcSend({ id: d.id, type: "document:ok", payload: { file: new Blob([bytes]) } }); }');
+    parts.push('});');
+    return parts;
+  };
+  const makeEditorScenarioDom = (scenario) => {
+    const interceptor = requestInterceptor(async (request) => {
+      if (scenario.vendor404 && request.url.includes('onlyoffice/index.html')) return new Response('missing', { status: 404 });
+      if (request.url.includes('onlyoffice/index.html')) {
+        return new Response('<!doctype html><html><body><script>' + wrapperScriptParts(scenario).join('') + '</' + 'script></body></html>', { headers: { 'content-type': 'text/html' } });
+      }
+      return new Response('', { status: 404 });
+    });
+    const dom = new JSDOM('<!doctype html><html><body><div id=m></div><div id=t></div></body></html>', {
+      url: 'http://probe.local/', runScripts: 'dangerously', resources: { interceptors: [interceptor] }, pretendToBeVisual: true,
+    });
+    const w = dom.window;
+    // 分类器 probeAsset 的窗口 fetch——按场景诚实应答（真实渲染端 fetch 同名同位；
+    // vendor404 场景对 onlyoffice/index.html 回 404）
+    w.fetch = async (url) => ({ ok: !(scenario.vendor404 && String(url).includes('onlyoffice/index.html')) });
+    return { dom, w };
+  };
+  const mountWith = (w) => client.createDocxEditor({
+    element: w.document.getElementById('m'), toolbar: w.document.getElementById('t'),
+    bytes: new Uint8Array([1, 2, 3, 4]), filename: 't.docx',
+    assetBase: 'http://probe.local/dsh/docs/', readyTimeoutMs: 350,
+  });
+  {
+    // bridge_unavailable：wrapper 页在但 DocsAPI 缺（open 有应答、ready 永不到来）
+    const { dom, w } = makeEditorScenarioDom({ bridge: false, ready: false, answerOpen: true });
+    const restore = saveGlobals(); setWindowGlobals(w);
+    try {
+      let failure = null;
+      try { await mountWith(w); } catch (error) { failure = error; }
+      assert.ok(failure, 'bridge 场景挂载失败有抛出');
+      assert.equal(failure.code, 'bridge_unavailable', 'bridge_unavailable：DocsAPI 缺具名分类');
+      assert.ok(failure.detail.includes('DocsAPI'), 'bridge_unavailable detail 附原因（DocsAPI）');
+    } finally { restore(); dom.window.close(); }
+  }
+  {
+    // vendor_missing：onlyoffice/index.html 404（frame onerror 真路径）
+    const { dom, w } = makeEditorScenarioDom({ bridge: true, ready: true, answerOpen: true, vendor404: true });
+    const restore = saveGlobals(); setWindowGlobals(w);
+    try {
+      let failure = null;
+      try { await mountWith(w); } catch (error) { failure = error; }
+      assert.ok(failure, 'vendor 场景挂载失败有抛出');
+      assert.equal(failure.code, 'vendor_missing', 'vendor_missing：资源 404 具名分类');
+      assert.ok(failure.detail.includes('onlyoffice/index.html'), 'vendor_missing detail 附缺失文件名');
+    } finally { restore(); dom.window.close(); }
+  }
+  {
+    // document_open_failed：wrapper 对 open-buffer 回 document:error
+    const { dom, w } = makeEditorScenarioDom({ bridge: true, ready: true, answerOpen: true, openError: true });
+    const restore = saveGlobals(); setWindowGlobals(w);
+    try {
+      let failure = null;
+      try { await mountWith(w); } catch (error) { failure = error; }
+      assert.ok(failure, 'open 失败场景有抛出');
+      assert.equal(failure.code, 'document_open_failed', 'document_open_failed：open 返回错误具名分类');
+      assert.ok(failure.detail.includes('文书已被锁'), 'document_open_failed detail 附原因');
+    } finally { restore(); dom.window.close(); }
+  }
+
+  // ===== 断言③：回退视图具名文案与三动作（真渲染） =====
+  const React = shellRequire('react');
+  const ReactDOMServer = shellRequire('react-dom/server');
+  const renderPane = (failure) => ReactDOMServer.renderToStaticMarkup(React.createElement(client.renderEditorFailurePane, {
+    failure, busy: false, onRetry: () => {}, onDownloadOriginal: () => {}, onExitToWorkspace: () => {},
+  }));
+  const bridgePane = renderPane({ code: 'bridge_unavailable', detail: 'Office 脚本未加载（onlyoffice api.js 未定义 window.DocsAPI）' });
+  assert.ok(bridgePane.includes('文档服务桥未就绪'), '回退视图 bridge_unavailable → 文档服务桥未就绪');
+  assert.ok(bridgePane.includes('data-editor-failure="bridge_unavailable"'), '回退视图具名 data 标记');
+  const vendorPane = renderPane({ code: 'vendor_missing', detail: 'http://probe.local/dsh/docs/onlyoffice/index.html' });
+  assert.ok(vendorPane.includes('编辑器资源缺失（http://probe.local/dsh/docs/onlyoffice/index.html）'), '回退视图 vendor_missing 附缺失文件名');
+  const openPane = renderPane({ code: 'document_open_failed', detail: '合成打开失败：文书已被锁' });
+  assert.ok(openPane.includes('文书打开失败（合成打开失败：文书已被锁）'), '回退视图 document_open_failed 附原因');
+  for (const pane of [bridgePane, vendorPane, openPane]) {
+    assert.ok(pane.includes('>重试</button>'), '回退视图有重试按钮');
+    assert.ok(pane.includes('>下载现原件</button>'), '回退视图有下载现原件按钮');
+    assert.ok(pane.includes('>返回工作台</button>'), '回退视图有返回工作台按钮');
+  }
+  assert.equal(renderPane(null), '', '无 failure 不渲染回退视图（不把 debug 全绿当用户可见）');
+
+  // ===== 断言④⑤⑧：DocsPage 全真流程（rig 真接口 + 合成 wrapper） =====
+  const scenario = { bridge: true, ready: true, answerOpen: true, openError: false, vendor404: false };
+  const appInterceptor = requestInterceptor(async (request) => {
+    if (scenario.vendor404 && request.url.includes('onlyoffice/index.html')) return new Response('missing', { status: 404 });
+    if (request.url.includes('onlyoffice/index.html')) {
+      return new Response('<!doctype html><html><body><script>' + wrapperScriptParts(scenario).join('') + '</' + 'script></body></html>', { headers: { 'content-type': 'text/html' } });
+    }
+    return new Response('', { status: 404 });
+  });
+  const appDom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://probe.local/', runScripts: 'dangerously', resources: { interceptors: [appInterceptor] }, pretendToBeVisual: true,
+  });
+  const wA = appDom.window;
+  const restoreA = saveGlobals();
+  // 分类器 probeAsset 的窗口 fetch——按场景诚实应答（先设再接全局，setWindowGlobals 会取 w.fetch）
+  wA.fetch = async (url) => ({ ok: !(scenario.vendor404 && String(url).includes('onlyoffice/index.html')) });
+  setWindowGlobals(wA);
+  wireRuntimeRequest(wA);
+  wA.__DOCX_READY_TIMEOUT_MS__ = 400;
+  const anchorClicks = [];
+  wA.HTMLAnchorElement.prototype.click = function click() { anchorClicks.push({ download: this.download, href: this.href }); };
+  const navigateCalls = [];
+  const ReactDOMClient = shellRequire('react-dom/client');
+  let rootA = null;
+  const findButton = (label, scope) => [...(scope ?? wA.document).querySelectorAll('button')].find((node) => node.textContent === label);
+  const selectValue = (selectEl, value) => {
+    const setter = Object.getOwnPropertyDescriptor(wA.HTMLSelectElement.prototype, 'value').set;
+    setter.call(selectEl, value);
+    selectEl.dispatchEvent(new wA.Event('change', { bubbles: true }));
+  };
+  try {
+    rootA = ReactDOMClient.createRoot(wA.document.getElementById('root'));
+    rootA.render(React.createElement(client.DocsPage, { onNavigateApplication: (page) => navigateCalls.push(page) }));
+    await tick(400);
+    assert.ok(wA.document.querySelector('.jd-page'), 'DocsPage 渲染成功');
+    // ⑧ 非 Word（text_only）文书打开：零 Office 对象
+    const picker = wA.document.querySelector('.jd-document-picker select');
+    assert.ok(picker, '文书选择器存在');
+    selectValue(picker, textOnlyId);
+    findButton('打开').click();
+    await tick(300);
+    assert.ok(wA.document.body.textContent.includes('非 Word 模式不加载 Office 编辑器'), 'text_only 打开显示具名提示');
+    assert.equal(wA.document.querySelector('iframe.jd-onlyoffice'), null, 'text_only 打开零 Office 对象（无编辑器 iframe）');
+    // ④ 草稿→失败→重试全流程
+    selectValue(picker, docId);
+    findButton('打开').click();
+    await tick(700);
+    let outerFrame = wA.document.querySelector('iframe.jd-onlyoffice');
+    assert.ok(outerFrame, 'DOCX 打开挂载成功（合成 wrapper）');
+    let inner = outerFrame.contentDocument.querySelector('iframe[name="frameEditor"]');
+    assert.ok(inner && inner.contentWindow.Asc, '内层编辑器框架与 Asc 桥在位');
+    // 输入草稿：ModifiedChanged 回调置 dirty；save 面回草稿字节（模拟编辑器内部状态）
+    const draftText = '违约金上限改设为总额两成';
+    // 草稿字节 = 合法 STORE 形 DOCX（save 走 rig 真实校验落库；STORE 使文本可在原字节直读）
+    const draftZip = new JSZip();
+    draftZip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    draftZip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    draftZip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成回退页合同：甲方应于十日内付款。' + draftText + '。</w:t></w:r></w:p></w:body></w:document>');
+    const draftBytes = await draftZip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
+    outerFrame.contentWindow.__SAVE_BYTES__ = draftBytes;
+    inner.contentWindow.Asc.editor.__cb.asc_onDocumentModifiedChanged(true);
+    await tick(100);
+    assert.ok(wA.document.body.textContent.includes('尚未保存'), '草稿输入后 dirty 标记可见');
+    await tick(2300); // salvage 快照去抖（2s）真实跑过：未保存字节保留在内存
+    // 制造挂载失败（DocsAPI 缺→wrapper 不再回 editor-ready→bridge_unavailable），再点「打开」走保存→销毁→失败挂载
+    scenario.bridge = false;
+    scenario.ready = false;
+    selectValue(picker, docId);
+    findButton('打开').click();
+    await tick(2500);
+    const failurePane = wA.document.querySelector('[data-editor-failure]');
+    assert.ok(failurePane, '挂载失败后回退视图出现');
+    assert.equal(failurePane.getAttribute('data-editor-failure'), 'bridge_unavailable', '回退视图具名 bridge_unavailable');
+    assert.ok(failurePane.textContent.includes('文档服务桥未就绪'), '回退视图显示「文档服务桥未就绪」');
+    // ⑤ 下载现原件（走现 docx/open 原件链）
+    anchorClicks.length = 0;
+    findButton('下载现原件', failurePane).click();
+    await tick(400);
+    assert.equal(anchorClicks.length, 1, '下载现原件触发真实下载（anchor download）');
+    assert.ok(anchorClicks[0].download.endsWith('.docx'), '下载名带 .docx 后缀');
+    // ⑤ 返回工作台不崩溃
+    findButton('返回工作台', failurePane).click();
+    await tick(200);
+    assert.deepEqual(navigateCalls, [null], '返回工作台回调 openApplicationPage(null)');
+    // 草稿已随失败前的 save 落库（r2）——修复后重试：草稿仍在、不被清空
+    // （此时全局 fetch 是窗口 polyfill，rig.request 会踩中——用节首绑定的 nodeFetch 直读）
+    const reopened = await (await nodeFetch(rig.base + '/v1/dsh/plugin-api/api/juscite-docs/docx/open?documentId=' + encodeURIComponent(docId))).json();
+    const savedText = Buffer.from(reopened.contentBase64, 'base64').toString('utf8');
+    assert.ok(savedText.includes(draftText), '失败前草稿已真实落库（r2 含草稿文本）');
+    assert.equal(reopened.revision, 2, '草稿保存升版 r2');
+    scenario.bridge = true;
+    scenario.ready = true;
+    findButton('重试', failurePane).click();
+    await tick(900);
+    outerFrame = wA.document.querySelector('iframe.jd-onlyoffice');
+    assert.ok(outerFrame, '重试后编辑器重新挂载成功');
+    assert.equal(wA.document.querySelector('[data-editor-failure]'), null, '重试成功后回退视图消失');
+    const reopenedBuf = outerFrame.contentWindow.__BUF__;
+    assert.ok(reopenedBuf && Buffer.from(reopenedBuf).includes(Buffer.from(draftText, 'utf8')), '重试挂载载入含草稿的版本（未保存副本不丢）');
+    assert.ok(!wA.document.body.textContent.includes('尚未保存'), '重试后无未保存标记');
+  } finally {
+    try { rootA?.unmount(); } catch { /* 卸载幂等 */ }
+    await tick(80);
+    restoreA();
+    wA.close();
+  }
+
+  // ===== 断言⑥：假插件 boot 失败隔离 + 重载修复（真 plugin-client-boot 链） =====
+  {
+    const bootMod = await import('file:///' + bootBundle.replace(/\\/g, '/'));
+    const bootExports = bootMod.default ?? bootMod;
+    const bootFn = bootExports.bootPluginClientBundles;
+    const retryFn = bootExports.retryFailedClientPlugins;
+    assert.equal(typeof bootFn, 'function', 'plugin-client-boot 导出 bootPluginClientBundles');
+    assert.equal(typeof retryFn, 'function', 'plugin-client-boot 导出 retryFailedClientPlugins');
+    // node 侧 blob: URL 由探针注册表代管（jsdom 拦截器回放脚本码——真实 blob script 注入链）
+    const blobRegistry = new Map();
+    let blobSeq = 0;
+    const realCreateObjectURL = globalThis.URL.createObjectURL;
+    globalThis.URL.createObjectURL = (blob) => {
+      const url = 'blob:probe-' + (++blobSeq);
+      blobRegistry.set(url, blob);
+      return url;
+    };
+    const bootInterceptorB = requestInterceptor(async (request) => {
+      if (request.url.startsWith('blob:probe-') && blobRegistry.has(request.url)) {
+        return new Response(await blobRegistry.get(request.url).text(), { headers: { 'content-type': 'text/javascript' } });
+      }
+      return new Response('', { status: 404 });
+    });
+    const bootDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+      url: 'http://probe.local/', runScripts: 'dangerously', resources: { interceptors: [bootInterceptorB] }, pretendToBeVisual: true,
+    });
+    const wB = bootDom.window;
+    const restoreB = saveGlobals();
+    globalThis.window = wB;
+    globalThis.document = wB.document;
+    const bundleCode = (name, id, applyBody) => 'window.__ModuleLoader__.load({id:' + JSON.stringify(id) + ',factory:function(require){return {name:' + JSON.stringify(name) + ',apply:function(ctx){' + applyBody + '}}}});';
+    const registerOk = 'ctx.slots.register({name:\'sidebar.pages\',scope:\'application\',key:\'probe-ok\',id:\'probe-ok\'},function(){return null});';
+    const registerBad = 'ctx.slots.register({name:\'sidebar.pages\',scope:\'application\',key:\'probe-bad\',id:\'probe-bad\'},function(){return null});';
+    const okRow = { plugin: '@probe/ok', error: null, code: bundleCode('@probe/ok', '@probe/ok/client', registerOk) };
+    let badRow = { plugin: '@probe/bad', error: null, code: bundleCode('@probe/bad', '@probe/bad/client', 'throw new Error(\'合成 boot 失败：坏插件\');') };
+    globalThis.__BOOT_RUNTIME__ = async () => ({ ok: true, status: 200, body: JSON.stringify({ phase: 'final', bundles: [okRow, badRow] }) });
+    try {
+      const debug1 = await bootFn();
+      assert.equal(debug1.status, 'done', 'boot 完成');
+      assert.ok(debug1.applied.includes('@probe/ok/client'), '正常插件 boot 应用成功');
+      assert.deepEqual(debug1.failed, [{ plugin: '@probe/bad', error: '合成 boot 失败：坏插件' }], '假插件失败具名记账');
+      const okCount1 = debug1.snapshot['sidebar.pages'];
+      assert.ok(okCount1 >= 1, '正常插件 slot 登记可见（其余插件照常可用）');
+      // 修复假插件后重载：只重跑 failed 行——正常插件不重复登记
+      badRow = { plugin: '@probe/bad', error: null, code: bundleCode('@probe/bad', '@probe/bad/client', registerBad) };
+      globalThis.__BOOT_RUNTIME__ = async () => ({ ok: true, status: 200, body: JSON.stringify({ phase: 'final', bundles: [okRow, badRow] }) });
+      const debug2 = await retryFn();
+      assert.equal(debug2.status, 'done', '重载完成');
+      assert.deepEqual(debug2.failed, [], '修复后重载失败清单清空');
+      assert.equal(debug2.snapshot['sidebar.pages'], okCount1 + 1, '重载只补失败插件（正常插件 slot 计数不翻倍，无重复登记）');
+      assert.ok(debug2.applied.includes('@probe/bad/client'), '重载后失败插件应用成功');
+      const bootSource = readFileSync(join(repoRoot, 'shell-source', 'src', 'renderer', 'src', 'slots', 'plugin-client-boot.ts'), 'utf8');
+      const workbenchSource = readFileSync(join(repoRoot, 'shell-source', 'src', 'renderer', 'src', 'components', 'Workbench.tsx'), 'utf8');
+      assert.ok(workbenchSource.includes('加载失败（'), 'Workbench 失败占位具名文案（插件 <name> 加载失败（<错误摘要>））');
+      assert.ok(workbenchSource.includes('重载插件'), 'Workbench 占位有重载插件按钮');
+      assert.ok(workbenchSource.includes('retryFailedClientPlugins'), 'Workbench 沿现 boot 链重试');
+      assert.ok(workbenchSource.includes('pluginBootFailures.map'), '占位挂现 SlotOutlet 区域（失败插件具名块）');
+      assert.ok(bootSource.includes('export async function retryFailedClientPlugins'), 'boot 链导出单插件重试');
+    } finally {
+      delete globalThis.__BOOT_RUNTIME__;
+      globalThis.URL.createObjectURL = realCreateObjectURL;
+      restoreB();
+      wB.close();
+    }
+  }
+
+  // ===== 断言⑦：组卡组件单卡/多卡批量决定+保存、fail-fast、契约缺失空态 =====
+  {
+    const cardsMod = await import('file:///' + cardsBundle.replace(/\\/g, '/'));
+    const cardsExports = cardsMod.default ?? cardsMod;
+    const EditCardsSection = cardsExports.EditCardsSection;
+    const EditCardsSectionContext = cardsExports.EditCardsSectionContext;
+    assert.equal(typeof EditCardsSection, 'function', 'EditCardsSection 可导入');
+    assert.ok(EditCardsSectionContext, 'EditCardsSectionContext 可导入');
+    const cardsDom = new JSDOM('<!doctype html><html><body><div id="c1"></div><div id="c2"></div><div id="c3"></div></body></html>', {
+      url: 'http://probe.local/', runScripts: 'dangerously', pretendToBeVisual: true,
+    });
+    const wC = cardsDom.window;
+    const restoreC = saveGlobals();
+    setWindowGlobals(wC);
+    let rootC = null;
+    try {
+      const mkCards = (ids) => ids.map((id) => React.createElement('div', { key: id, 'data-card': id }, '卡 ' + id));
+      // 多卡：全部接受 → 逐卡 decide → 一次 save
+      const calls = [];
+      rootC = ReactDOMClient.createRoot(wC.document.getElementById('c1'));
+      rootC.render(React.createElement(EditCardsSection, {
+        pending: [{ id: 'a', author: 'Agent' }, { id: 'b' }, { id: 'c' }],
+        cards: mkCards(['a', 'b', 'c']),
+        resolvedCount: 0,
+        actions: {
+          onDecide: async (row, verb) => { calls.push([row.id, verb]); await tick(30); },
+          onSave: async () => { calls.push(['save', null]); },
+          onError: () => { calls.push(['error', null]); },
+        },
+      }));
+      await tick(120);
+      let host = wC.document.getElementById('c1');
+      assert.ok(host.textContent.includes('3 处未决修订'), '多卡 summary 计数');
+      const acceptAll = [...host.querySelectorAll('button')].find((node) => node.textContent === '全部接受');
+      assert.ok(acceptAll, '全部接受按钮在');
+      acceptAll.click();
+      await tick(45);
+      assert.ok(host.textContent.includes('1/3'), '批量进行中显示进度 1/3（busy 禁用）');
+      assert.ok([...host.querySelectorAll('button')].every((node) => node.disabled), '批量进行中按钮禁用');
+      await tick(160);
+      assert.deepEqual(calls, [['a', 'accept'], ['b', 'accept'], ['c', 'accept'], ['save', null]], '多卡批量逐卡决定后保存（顺序执行 + 一次 save）');
+      assert.ok([...host.querySelectorAll('button')].every((node) => !node.disabled), '批量完成后按钮复位（busy/progress 清空）');
+      rootC.unmount();
+      await tick(60);
+      // 单卡：全部拒绝 → decide 一次 + save
+      calls.length = 0;
+      rootC = ReactDOMClient.createRoot(wC.document.getElementById('c2'));
+      rootC.render(React.createElement(EditCardsSection, {
+        pending: [{ id: 'x' }], cards: mkCards(['x']), resolvedCount: 0,
+        actions: { onDecide: async (row, verb) => { calls.push([row.id, verb]); }, onSave: async () => { calls.push(['save', null]); } },
+      }));
+      await tick(120);
+      host = wC.document.getElementById('c2');
+      assert.ok(host.textContent.includes('1 处未决修订'), '单卡 summary 计数');
+      [...host.querySelectorAll('button')].find((node) => node.textContent === '全部拒绝').click();
+      await tick(120);
+      assert.deepEqual(calls, [['x', 'reject'], ['save', null]], '单卡决定 + 保存');
+      rootC.unmount();
+      await tick(60);
+      // fail-fast：首卡失败即停，onError 具名
+      calls.length = 0;
+      rootC = ReactDOMClient.createRoot(wC.document.getElementById('c3'));
+      rootC.render(React.createElement(EditCardsSection, {
+        pending: [{ id: 'p' }, { id: 'q' }], cards: mkCards(['p', 'q']), resolvedCount: 0,
+        actions: {
+          onDecide: async (row) => { calls.push([row.id, 'decide']); if (row.id === 'p') throw new Error('修订定位已变化'); },
+          onSave: async () => { calls.push(['save', null]); },
+          onError: (info) => { calls.push(['error', info.message]); },
+        },
+      }));
+      await tick(120);
+      host = wC.document.getElementById('c3');
+      [...host.querySelectorAll('button')].find((node) => node.textContent === '全部接受').click();
+      await tick(150);
+      assert.deepEqual(calls, [['p', 'decide'], ['error', '修订定位已变化']], 'fail-fast：首卡失败即停且具名 onError（save 不执行）');
+      rootC.unmount();
+      await tick(60);
+      // 契约缺失（P06-W53 未就绪降级）：无 provider 无 actions → 空态渲染不崩
+      const staticOk = ReactDOMServer.renderToStaticMarkup(React.createElement(EditCardsSection, { pending: [{ id: 'a' }], cards: mkCards(['a']), resolvedCount: 0 }));
+      assert.equal(staticOk, '', '契约缺失渲染空态（返回 null 不崩）');
+      const providedOk = ReactDOMServer.renderToStaticMarkup(React.createElement(EditCardsSectionContext.Provider, { value: { onDecide: () => {}, onSave: () => {} } },
+        React.createElement(EditCardsSection, { pending: [], cards: [], resolvedCount: 0 })));
+      assert.equal(providedOk, '', '无卡片也渲染空态');
+    } finally {
+      try { rootC?.unmount(); } catch { /* 卸载幂等 */ }
+      await tick(60);
+      restoreC();
+      wC.close();
+    }
+  }
+  } finally {
+    await rig.close();
+  }
+});

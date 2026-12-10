@@ -2333,6 +2333,88 @@ var init_html_import = __esm({
   }
 });
 
+// plugins/dsh-engine/docs/client/edit-cards-section.tsx
+var edit_cards_section_exports = {};
+__export(edit_cards_section_exports, {
+  EditCardsSection: () => EditCardsSection,
+  EditCardsSectionContext: () => EditCardsSectionContext
+});
+function BulkEditActions({ pending, face, actionsClassName, progressClassName }) {
+  const [busy, setBusy] = (0, import_react.useState)(null);
+  const [progress, setProgress] = (0, import_react.useState)(null);
+  if (pending.length === 0) return null;
+  const handleAll = async (verb) => {
+    if (busy) return;
+    setBusy(verb);
+    setProgress({ done: 0, total: pending.length });
+    try {
+      let done = 0;
+      for (const row of pending) {
+        try {
+          await face.onDecide(row, verb);
+        } catch (e) {
+          face.onError?.({ editId: row?.id ?? null, message: e instanceof Error ? e.message : String(e) });
+          return;
+        }
+        done++;
+        setProgress({ done, total: pending.length });
+      }
+      if (typeof face.onSave === "function") await face.onSave();
+    } catch (e) {
+      face.onError?.({ editId: null, message: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+      setProgress(null);
+    }
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: actionsClassName ?? "jd-actions", role: "group", "aria-label": "\u6279\u91CF\u4FEE\u8BA2\u51B3\u5B9A", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => {
+      void handleAll("accept");
+    }, disabled: !!busy, children: busy === "accept" ? "\u6B63\u5728\u5168\u90E8\u63A5\u53D7\u2026" : "\u5168\u90E8\u63A5\u53D7" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => {
+      void handleAll("reject");
+    }, disabled: !!busy, children: busy === "reject" ? "\u6B63\u5728\u5168\u90E8\u62D2\u7EDD\u2026" : "\u5168\u90E8\u62D2\u7EDD" }),
+    progress && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { className: progressClassName ?? "jd-muted", children: [
+      progress.done,
+      "/",
+      progress.total
+    ] })
+  ] });
+}
+function EditCardsSection({
+  pending,
+  cards,
+  resolvedCount = 0,
+  actions,
+  containerClassName,
+  summaryClassName,
+  actionsClassName,
+  progressClassName
+}) {
+  const contextFace = (0, import_react.useContext)(EditCardsSectionContext);
+  const face = actions ?? contextFace;
+  if (!Array.isArray(cards) || cards.length === 0) return null;
+  if (!face || typeof face.onDecide !== "function" || typeof face.onSave !== "function") return null;
+  const pendingRows = Array.isArray(pending) ? pending.filter((row) => row && row.id) : [];
+  const summary = pendingRows.length > 0 ? `${pendingRows.length} \u5904\u672A\u51B3\u4FEE\u8BA2` : `${resolvedCount} \u5904\u5DF2\u51B3\u4FEE\u8BA2`;
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { className: containerClassName ?? "jd-edit-cards", "data-edit-cards-section": "", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { className: summaryClassName ?? "jd-change-meta", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: summary }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BulkEditActions, { pending: pendingRows, face, actionsClassName, progressClassName })
+    ] }),
+    cards
+  ] });
+}
+var import_react, import_jsx_runtime, EditCardsSectionContext;
+var init_edit_cards_section = __esm({
+  "plugins/dsh-engine/docs/client/edit-cards-section.tsx"() {
+    init_define_import_meta_env();
+    import_react = require("react");
+    import_jsx_runtime = require("react/jsx-runtime");
+    EditCardsSectionContext = (0, import_react.createContext)(null);
+  }
+});
+
 // plugins/dsh-engine/docs/client/docs-client.js
 var docs_client_exports = {};
 __export(docs_client_exports, {
@@ -2342,8 +2424,9 @@ module.exports = __toCommonJS(docs_client_exports);
 init_define_import_meta_env();
 var React = require("react");
 var h = React.createElement;
-var { useEffect, useRef, useState } = React;
+var { useEffect, useRef, useState: useState2 } = React;
 var { sanitizeImportedHtml: sanitizeImportedHtml2 } = (init_html_import(), __toCommonJS(html_import_exports));
+var { EditCardsSection: EditCardsSection2, EditCardsSectionContext: EditCardsSectionContext2 } = (init_edit_cards_section(), __toCommonJS(edit_cards_section_exports));
 var MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 var API = "/v1/dsh/plugin-api/api/juscite-docs/";
 async function api(action, body) {
@@ -2421,6 +2504,23 @@ function recoveryPane({ sessions, busy, onRecover, onDiscard }) {
     ))
   );
 }
+function renderEditorFailurePane({ failure, busy, onRetry, onDownloadOriginal, onExitToWorkspace }) {
+  if (!failure || !failure.code) return null;
+  const summary = failure.code === "bridge_unavailable" ? "\u6587\u6863\u670D\u52A1\u6865\u672A\u5C31\u7EEA\uFF08" + (failure.detail || "Office \u811A\u672C\u672A\u52A0\u8F7D") + "\uFF09" : failure.code === "vendor_missing" ? "\u7F16\u8F91\u5668\u8D44\u6E90\u7F3A\u5931\uFF08" + (failure.detail || "\u7F3A\u5931\u6587\u4EF6\u672A\u77E5") + "\uFF09" : "\u6587\u4E66\u6253\u5F00\u5931\u8D25\uFF08" + (failure.detail || "\u539F\u56E0\u672A\u77E5") + "\uFF09";
+  return h(
+    "div",
+    { className: "jd-editor-failure", role: "alert", "data-editor-failure": failure.code },
+    h("strong", null, summary),
+    h("p", { className: "jd-muted" }, failure.draftKept ? "\u5931\u8D25\u524D\u8F93\u5165\u7684\u8349\u7A3F\u4ECD\u4FDD\u7559\u5728\u5185\u5B58\u4E2D\uFF1A\u91CD\u8BD5\u5C06\u5E26\u56DE\u5DF2\u8F93\u5165\u5185\u5BB9\uFF0C\u4E0D\u4F1A\u88AB\u6E05\u7A7A\u3002" : "\u53EF\u91CD\u8BD5\u91CD\u65B0\u6302\u8F7D\u7F16\u8F91\u5668\uFF1B\u4E0B\u8F7D\u73B0\u539F\u4EF6\u6216\u8FD4\u56DE\u5DE5\u4F5C\u53F0\u5747\u4E0D\u6539\u52A8\u6587\u4E66\u5185\u5BB9\u3002"),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h("button", { type: "button", disabled: busy, onClick: onRetry }, "\u91CD\u8BD5"),
+      h("button", { type: "button", disabled: busy, onClick: onDownloadOriginal }, "\u4E0B\u8F7D\u73B0\u539F\u4EF6"),
+      h("button", { type: "button", disabled: busy || typeof onExitToWorkspace !== "function", onClick: onExitToWorkspace }, "\u8FD4\u56DE\u5DE5\u4F5C\u53F0")
+    )
+  );
+}
 function groupAgentChanges(native, proposals) {
   const grouped = [], paired = /* @__PURE__ */ new Set();
   const compare = (a, b) => {
@@ -2457,7 +2557,30 @@ function trackedBulkWorkset(items, bulk) {
   if (bulk.grain === "author") return bulk.author === "" ? [] : items.filter((row) => row.author === bulk.author);
   return items;
 }
-async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError }) {
+async function probeAsset(url) {
+  try {
+    const response = await fetch(url, { method: "GET" });
+    return Boolean(response && response.ok);
+  } catch {
+    return false;
+  }
+}
+async function classifyDocxMountFailure({ assetBase: assetBase2, error, docsApiPresent = false, innerFramePresent = false } = {}) {
+  const message = String(error && error.message || error || "");
+  if (!assetBase2) return { code: "vendor_missing", detail: "\u7F16\u8F91\u5668\u8D44\u6E90\u5730\u5740\uFF08assetBase\uFF09\u672A\u914D\u7F6E" };
+  if (message.includes("\u9759\u6001\u8D44\u6E90\u672A\u80FD\u52A0\u8F7D")) return { code: "vendor_missing", detail: assetBase2 + "onlyoffice/index.html" };
+  if (error && error.requestType === "document:open-buffer") return { code: "document_open_failed", detail: message };
+  if (message.includes("Word \u64CD\u4F5C\u8D85\u65F6\uFF1Adocument:open-buffer")) return { code: "document_open_failed", detail: message };
+  if (!docsApiPresent) {
+    if (innerFramePresent) return { code: "document_open_failed", detail: message };
+    const url = assetBase2 + "onlyoffice/index.html";
+    if (!await probeAsset(url)) return { code: "vendor_missing", detail: url };
+    return { code: "bridge_unavailable", detail: "Office \u811A\u672C\u672A\u52A0\u8F7D\uFF08onlyoffice api.js \u672A\u5B9A\u4E49 window.DocsAPI\uFF09" };
+  }
+  if (!innerFramePresent) return { code: "vendor_missing", detail: assetBase2 + "onlyoffice/web-apps/\uFF08\u7F16\u8F91\u5668\u5185\u5C42\u6846\u67B6\u672A\u5EFA\u7ACB\uFF09" };
+  return { code: "document_open_failed", detail: message };
+}
+async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: assetBase2, onChange, onChanges, onError, readyTimeoutMs = 6e4 }) {
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const frame = document.createElement("iframe"), pending = /* @__PURE__ */ new Map(), revisions = /* @__PURE__ */ new Map(), identities = /* @__PURE__ */ new WeakMap(), paragraphs = /* @__PURE__ */ new WeakMap();
   let sequence = 0, revisionSequence = 0, paragraphSequence = 0, poll;
@@ -2471,7 +2594,11 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     readyResolve = resolve;
     readyReject = reject;
   });
-  const readyTimeout = setTimeout(() => readyReject(new Error("Word \u7F16\u8F91\u5668\u672A\u80FD\u5728 60 \u79D2\u5185\u5C31\u7EEA")), 6e4);
+  ready.catch(() => {
+  });
+  const readyGate = ready.then(() => new Promise(() => {
+  }));
+  const readyTimeout = setTimeout(() => readyReject(new Error("Word \u7F16\u8F91\u5668\u672A\u80FD\u5728 60 \u79D2\u5185\u5C31\u7EEA")), readyTimeoutMs);
   const receive = (event) => {
     if (event.source !== frame.contentWindow) return;
     const { id, type, payload } = event.data || {};
@@ -2483,7 +2610,7 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     if (!request) return;
     clearTimeout(request.timeout);
     pending.delete(id);
-    if (type === "document:error") request.reject(new Error(payload?.message || "Word \u64CD\u4F5C\u672A\u5B8C\u6210"));
+    if (type === "document:error") request.reject(Object.assign(new Error(payload?.message || "Word \u64CD\u4F5C\u672A\u5B8C\u6210"), { requestType: request.type }));
     else request.resolve(payload);
   };
   window.addEventListener("message", receive);
@@ -2494,7 +2621,7 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
         pending.delete(id);
         reject(new Error("Word \u64CD\u4F5C\u8D85\u65F6\uFF1A" + type));
       }, 65e3);
-      pending.set(id, { resolve, reject, timeout });
+      pending.set(id, { resolve, reject, timeout, type });
       frame.contentWindow.postMessage({ id, type, payload }, "*");
     });
   }
@@ -2536,8 +2663,8 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     });
     frame.src = assetBase2 + "onlyoffice/index.html?embed=1&lang=zh-CN";
     element.replaceChildren(frame);
-    await loaded;
-    await send("document:open-buffer", { fileName: /\.docx$/i.test(filename || "") ? filename : (filename || "\u6587\u4E66") + ".docx", buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false });
+    await Promise.race([loaded, readyGate]);
+    await Promise.race([send("document:open-buffer", { fileName: /\.docx$/i.test(filename || "") ? filename : (filename || "\u6587\u4E66") + ".docx", buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false }), readyGate]);
     await ready;
     nativeApi().asc_registerCallback("asc_onDocumentModifiedChanged", (modified) => {
       if (modified) {
@@ -2554,10 +2681,17 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
       }
     }, 500);
   } catch (error) {
+    const facts = { docsApiPresent: Boolean(frame.contentWindow && frame.contentWindow.DocsAPI), innerFramePresent: Boolean(inner()) };
     clearTimeout(readyTimeout);
     window.removeEventListener("message", receive);
+    pending.forEach((request) => {
+      clearTimeout(request.timeout);
+      request.reject(new Error("\u6587\u4E66\u7F16\u8F91\u5668\u5DF2\u505C\u6B62\u6302\u8F7D"));
+    });
+    pending.clear();
     frame.remove();
-    throw error;
+    const classified = await classifyDocxMountFailure({ assetBase: assetBase2, error, ...facts });
+    throw Object.assign(new Error(classified.detail), { code: classified.code, detail: classified.detail });
   }
   return {
     frame,
@@ -2925,37 +3059,53 @@ function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest 
     )
   );
 }
-function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
-  const [agentRequest, setAgentRequest] = useState("");
-  const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(""), [current, setCurrent] = useState(null);
-  const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([]);
-  const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [mode, setMode] = useState("editing"), [externalRevision, setExternalRevision] = useState(null);
+function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication } = {}) {
+  const [agentRequest, setAgentRequest] = useState2("");
+  const [documents, setDocuments] = useState2([]), [selected, setSelected] = useState2(""), [current, setCurrent] = useState2(null);
+  const [native, setNative] = useState2([]), [proposals, setProposals] = useState2([]), [history, setHistory] = useState2([]);
+  const [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [busy, setBusy] = useState2(false), [dirty, setDirty] = useState2(false), [mode, setMode] = useState2("editing"), [externalRevision, setExternalRevision] = useState2(null);
   const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef("0"), openSequence = useRef(0);
-  const [staged, setStaged] = useState([]), [templates, setTemplates] = useState([]), [office, setOffice] = useState(null);
+  const [staged, setStaged] = useState2([]), [templates, setTemplates] = useState2([]), [office, setOffice] = useState2(null);
   const stageInput = useRef();
-  const [ocrEngines, setOcrEngines] = useState(null), [ocrJobs, setOcrJobs] = useState([]), [ocrPaths, setOcrPaths] = useState([]), [ocrMode, setOcrMode] = useState("pipeline");
-  const [doclingReport, setDoclingReport] = useState(null);
+  const [ocrEngines, setOcrEngines] = useState2(null), [ocrJobs, setOcrJobs] = useState2([]), [ocrPaths, setOcrPaths] = useState2([]), [ocrMode, setOcrMode] = useState2("pipeline");
+  const [doclingReport, setDoclingReport] = useState2(null);
   const ocrInput = useRef(), doclingInput = useRef(), runningOcr = useRef(/* @__PURE__ */ new Set());
-  const [renditions, setRenditions] = useState([]), [pdfArchive, setPdfArchive] = useState({ pdfa: false, tagged: false });
-  const [ann, setAnn] = useState({ page: 1, pageUrl: "", pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null });
-  const [copyForm, setCopyForm] = useState({ sourceId: "", count: 1, name: "" }), [copyResult, setCopyResult] = useState(null);
-  const [trans, setTrans] = useState({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
-  const [deliveryForm, setDeliveryForm] = useState({ kind: "stakeholder-summary", audience: "", channel: "email", text: "" }), [deliveries, setDeliveries] = useState([]), [reconcileResult, setReconcileResult] = useState(null);
-  const [plain, setPlain] = useState({ audience: "", explanation: "", result: null });
-  const [compliance, setCompliance] = useState({ method: "hiring-review", steps: {}, unverified_jurisdictions: "", manifest: null });
-  const [downloadAs, setDownloadAs] = useState("");
-  const [serviceProposals, setServiceProposals] = useState([]), [htmlPreview, setHtmlPreview] = useState(null);
-  const [structuralItems, setStructuralItems] = useState([]);
-  const [compare, setCompare] = useState({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
+  const [renditions, setRenditions] = useState2([]), [pdfArchive, setPdfArchive] = useState2({ pdfa: false, tagged: false });
+  const [ann, setAnn] = useState2({ page: 1, pageUrl: "", pageSource: null, items: [], structural: [], region: null, drawing: null, box: null, boxPt: null });
+  const [copyForm, setCopyForm] = useState2({ sourceId: "", count: 1, name: "" }), [copyResult, setCopyResult] = useState2(null);
+  const [trans, setTrans] = useState2({ target: "", jurisdiction: "", segments: "", draft: null, warnings: [], notice: "" });
+  const [deliveryForm, setDeliveryForm] = useState2({ kind: "stakeholder-summary", audience: "", channel: "email", text: "" }), [deliveries, setDeliveries] = useState2([]), [reconcileResult, setReconcileResult] = useState2(null);
+  const [plain, setPlain] = useState2({ audience: "", explanation: "", result: null });
+  const [compliance, setCompliance] = useState2({ method: "hiring-review", steps: {}, unverified_jurisdictions: "", manifest: null });
+  const [downloadAs, setDownloadAs] = useState2("");
+  const [serviceProposals, setServiceProposals] = useState2([]), [htmlPreview, setHtmlPreview] = useState2(null);
+  const [structuralItems, setStructuralItems] = useState2([]);
+  const [compare, setCompare] = useState2({ running: false, otherName: "", documentTitle: "", baseRevision: null, currentRevision: null, preview: null, notice: "", limitation: "" });
   const compareInput = useRef(), compareWorker = useRef(null);
-  const [tracked, setTracked] = useState([]), [trackedScope, setTrackedScope] = useState("");
-  const [bulk, setBulk] = useState({ grain: "literal", literal: "", author: "", checked: {} });
-  const [batch, setBatch] = useState({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
+  const [tracked, setTracked] = useState2([]), [trackedScope, setTrackedScope] = useState2("");
+  const [bulk, setBulk] = useState2({ grain: "literal", literal: "", author: "", checked: {} });
+  const [batch, setBatch] = useState2({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
   const batchInput = useRef();
-  const [refFormat, setRefFormat] = useState({ scope: "all", name: "", result: null });
+  const [refFormat, setRefFormat] = useState2({ scope: "all", name: "", result: null });
   const refFormatInput = useRef();
-  const [extSessions, setExtSessions] = useState([]);
+  const [extSessions, setExtSessions] = useState2([]);
   const idleSave = useRef(null);
+  const [editorFailure, setEditorFailure] = useState2(null);
+  const salvagedBytes = useRef(null), salvageTimer = useRef(null);
+  const salvageSnapshot = async () => {
+    salvageTimer.current = null;
+    if (!editor.current || !dirtyRef.current || !documentRef.current) return;
+    try {
+      salvagedBytes.current = { id: documentRef.current.id, bytes: await editor.current.save() };
+    } catch {
+    }
+  };
+  const scheduleSalvage = () => {
+    if (!salvageTimer.current) salvageTimer.current = setTimeout(() => {
+      salvageSnapshot().catch(() => {
+      });
+    }, 2e3);
+  };
   const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
     const result = await api("documents");
@@ -2978,6 +3128,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     dirtyRef.current = true;
     if (alive.current) setDirty(true);
     if (idleSave.current) idleSave.current.reset();
+    scheduleSalvage();
   };
   const refreshRenditions = async () => {
     if (!documentRef.current) return;
@@ -3310,6 +3461,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
       const result = await api("docx/save", { documentId: entry.id, expectedRevision: entry.revision, contentBase64: toBase64(bytes) });
       documentRef.current = result.document || { ...entry, revision: result.revision };
       dirtyRef.current = changeSequence.current !== sequence;
+      if (changeSequence.current === sequence) salvagedBytes.current = null;
       if (alive.current) {
         setCurrent(documentRef.current);
         setDirty(dirtyRef.current);
@@ -3323,41 +3475,70 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     }
   }
   async function open(id, discard = false, revision, sourceNote = "\u5DF2\u6253\u5F00\u539F DOCX") {
+    const listRow = documents.find((row) => row.id === id);
+    if (listRow && listRow.source_mode === "text_only") {
+      if (alive.current) {
+        setEditorFailure(null);
+        setNotice("\u8BE5\u6587\u4E66\u4E3A\u7EAF\u6587\u672C\u6765\u6E90\uFF08\u65E0 DOCX \u539F\u4EF6\uFF09\uFF1A\u975E Word \u6A21\u5F0F\u4E0D\u52A0\u8F7D Office \u7F16\u8F91\u5668");
+      }
+      return;
+    }
     if (dirtyRef.current && !discard) await save();
     const previousId = documentRef.current?.id;
     if (previousId && previousId !== id) invalidateDocxBytesCache(previousId);
     const seq = ++openSequence.current;
     const result = await fetchDocxOpen(id, revision);
     if (!alive.current || openSequence.current !== seq) return;
+    if (editor.current && dirtyRef.current && !discard && salvagedBytes.current === null) {
+      try {
+        salvagedBytes.current = { id, bytes: await editor.current.save() };
+      } catch {
+      }
+    }
     editor.current?.destroy();
     editor.current = null;
     if (documentRef.current?.id !== id) {
       cursor.current = "0";
       setProposals([]);
       setHistory([]);
+      salvagedBytes.current = null;
     }
     setNative([]);
     setExternalRevision(null);
     documentRef.current = result.document;
     setCurrent(result.document);
     setSelected(result.document.id);
-    editor.current = await createDocxEditor({
-      element: mount.current,
-      toolbar: toolbar.current,
-      bytes: fromBase64(result.contentBase64),
-      filename: result.document.title,
-      assetBase: assetBase2,
-      onChange: changed,
-      onChanges: (value) => {
-        if (alive.current) setNative([...value.items]);
-      },
-      onError: (failure) => {
-        if (alive.current) setError(failure.message);
-      }
-    });
+    const salvage = salvagedBytes.current && salvagedBytes.current.id === id ? salvagedBytes.current.bytes : null;
+    try {
+      const readyTimeoutKnob = Number(window.__DOCX_READY_TIMEOUT_MS__);
+      editor.current = await createDocxEditor({
+        element: mount.current,
+        toolbar: toolbar.current,
+        bytes: salvage ? new Uint8Array(salvage) : fromBase64(result.contentBase64),
+        filename: result.document.title,
+        assetBase: assetBase2,
+        readyTimeoutMs: Number.isFinite(readyTimeoutKnob) && readyTimeoutKnob > 0 ? readyTimeoutKnob : 6e4,
+        onChange: changed,
+        onChanges: (value) => {
+          if (alive.current) setNative([...value.items]);
+        },
+        onError: (failure) => {
+          if (alive.current) setError(failure.message);
+        }
+      });
+    } catch (failure) {
+      if (alive.current) setEditorFailure({ code: failure.code || "document_open_failed", detail: failure.detail || failure.message, documentId: id });
+      return;
+    }
+    setEditorFailure(null);
     dirtyRef.current = false;
     setDirty(false);
     setMode("editing");
+    if (salvage) {
+      salvagedBytes.current = null;
+      changed();
+      sourceNote += "\uFF08\u5DF2\u5E26\u56DE\u91CD\u5F00\u524D\u672A\u4FDD\u5B58\u8349\u7A3F\uFF0C\u4FDD\u5B58\u540E\u843D\u5E93\uFF09";
+    }
     setNotice(sourceNote);
     refreshRenditions().catch(() => {
     });
@@ -3396,6 +3577,19 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
     await api("external-edit/finish", { id: row.id, discard: true });
     await refreshExternalEditSessions();
     if (alive.current) setNotice("\u5DF2\u4E22\u5F03\u5916\u90E8\u7F16\u8F91\u526F\u672C\uFF08\u6587\u6863\u7248\u672C\u4E0D\u53D7\u5F71\u54CD\uFF09");
+  });
+  const downloadOriginal = (documentId) => act(async () => {
+    const result = await fetchDocxOpen(documentId);
+    const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = result.filename || (documentRef.current?.title || "\u6587\u4E66") + ".docx";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    if (alive.current) setNotice("\u5DF2\u4E0B\u8F7D\u73B0\u539F\u4EF6 " + (result.filename || documentId));
+  });
+  const retryEditorMount = () => act(async () => {
+    if (!editorFailure || !editorFailure.documentId) throw new Error("\u6CA1\u6709\u53EF\u91CD\u8BD5\u7684\u6587\u4E66");
+    await open(editorFailure.documentId, false);
   });
   async function receive() {
     if (!editor.current || !documentRef.current || operation.current || savePromise.current) return;
@@ -3492,6 +3686,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
       clearInterval(ocrPoll);
       clearInterval(autosave);
       if (idleSave.current) idleSave.current.cancel();
+      if (salvageTimer.current) {
+        clearTimeout(salvageTimer.current);
+        salvageTimer.current = null;
+      }
+      salvagedBytes.current = null;
       window.removeEventListener("blur", blur);
       window.removeEventListener("beforeunload", beforeUnload);
       cancelCompare();
@@ -3762,6 +3961,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
       } }, h("option", { value: "editing" }, "\u76F4\u63A5\u7F16\u8F91"), h("option", { value: "suggesting" }, "\u4FEE\u8BA2\u6A21\u5F0F")))
     ),
     error && h("p", { className: "jd-error", role: "alert" }, error),
+    // P13-W157：编辑器挂载失败回退视图（具名缺项 + 重试/下载现原件/返回工作台）。
+    editorFailure && renderEditorFailurePane({
+      failure: { ...editorFailure, draftKept: Boolean(salvagedBytes.current && salvagedBytes.current.id === editorFailure.documentId) },
+      busy,
+      onRetry: () => retryEditorMount(),
+      onDownloadOriginal: () => downloadOriginal(editorFailure.documentId),
+      onExitToWorkspace: typeof onNavigateApplication === "function" ? () => onNavigateApplication(null) : null
+    }),
     externalRevision && h("div", { className: "jd-actions" }, button("\u53E6\u5B58\u4E3A\u526F\u672C", () => act(saveAsCopy)), button("\u8F7D\u5165\u6700\u65B0\u7248\u672C " + externalRevision, () => {
       if (!dirtyRef.current || confirm("\u8F7D\u5165\u6700\u65B0\u7248\u672C\u4F1A\u653E\u5F03\u5C1A\u672A\u4FDD\u5B58\u7684\u672C\u5730\u7F16\u8F91\u3002\u8BF7\u5148\u4E0B\u8F7D DOCX \u4FDD\u7559\u526F\u672C\u3002\u786E\u8BA4\u8F7D\u5165\uFF1F")) act(() => open(documentRef.current.id, true));
     })),
@@ -4079,7 +4286,15 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
         h("h2", null, "\u4FEE\u8BA2\u5BA1\u9605 ", h("span", null, reviewRows.length)),
         h("p", { className: "jd-muted" }, "Agent \u7684\u4FEE\u6539\u4EE5\u539F\u751F Word \u4FEE\u8BA2\u5199\u5165\uFF0C\u4FDD\u5B58\u540E\u4ECD\u53EF\u5728 Word \u4E2D\u5BA1\u9605\u3002"),
         proposals.filter((row) => row.status === "pending" || row.revision > (current?.revision || 0)).map((row) => h("article", { key: row.id, className: "jd-change" }, h("strong", null, row.author || "Agent"), h("span", null, " \xB7 \u7B49\u5F85\u8F7D\u5165\u6700\u65B0\u7248\u672C"), h("small", null, "\u4FEE\u6539\u524D"), h("p", null, row.before), h("small", null, "\u4FEE\u6539\u540E"), h("p", null, row.after))),
-        reviewRows.map((row) => card(row, false)),
+        // P13-W157（K0144）：组卡区——mike EditCardsSection 就地落地，批量接受/拒绝
+        // 挂现 decide/save 动作（Context 注入；契约缺失渲染空态不崩）。
+        h(
+          EditCardsSectionContext2.Provider,
+          { value: { onDecide: (row, verb) => decide(row, verb), onSave: () => save(), onError: (info) => {
+            if (alive.current) setError(info.message);
+          } } },
+          h(EditCardsSection2, { pending: reviewRows, cards: reviewRows.map((row) => card(row, false)), resolvedCount: resolvedRows.length })
+        ),
         !reviewRows.length && h("p", { className: "jd-muted" }, "\u5F53\u524D\u6CA1\u6709\u5F85\u5BA1\u9605\u4FEE\u8BA2\u3002"),
         resolvedRows.length > 0 && h("details", null, h("summary", null, "\u5DF2\u5904\u7406 " + resolvedRows.length + " \u9879"), resolvedRows.map((row) => card(row, true)))
       )
@@ -4623,7 +4838,7 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

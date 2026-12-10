@@ -1,6 +1,8 @@
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
   // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；channel 白名单配置 + DOMPurify 3.5.1 固定模块）。
   const { sanitizeImportedHtml } = require('./html-import.js')
+  // P13-W157（K0144）：共享组卡组件（mike EditCardsSection 同构建落地；契约缺失渲染空态）。
+  const { EditCardsSection, EditCardsSectionContext } = require('./edit-cards-section.tsx')
   const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   const API = '/v1/dsh/plugin-api/api/juscite-docs/'
   async function api(action, body) {
@@ -67,6 +69,24 @@
         h('button', { type: 'button', disabled: busy, onClick: () => onRecover(row) }, '恢复'),
         h('button', { type: 'button', disabled: busy, onClick: () => onDiscard(row) }, '丢弃副本'))))
   }
+  // P13-W157（A0904）：编辑器挂载失败回退视图（导出面）——按 code 显示具名缺项
+  // （bridge_unavailable→文档服务桥未就绪；vendor_missing→编辑器资源缺失（附缺失文件名）；
+  // document_open_failed→文书打开失败（附原因））与三动作：重试（重跑现挂载序列，不清
+  // dirty 草稿）/下载现原件（现 docx/open 原件链）/返回工作台（openApplicationPage(null)）。
+  // 状态/动作在 DocsPage，此处纯渲染（沿 recoveryPane 同款）。
+  function renderEditorFailurePane({ failure, busy, onRetry, onDownloadOriginal, onExitToWorkspace }) {
+    if (!failure || !failure.code) return null
+    const summary = failure.code === 'bridge_unavailable' ? '文档服务桥未就绪（' + (failure.detail || 'Office 脚本未加载') + '）'
+      : failure.code === 'vendor_missing' ? '编辑器资源缺失（' + (failure.detail || '缺失文件未知') + '）'
+        : '文书打开失败（' + (failure.detail || '原因未知') + '）'
+    return h('div', { className: 'jd-editor-failure', role: 'alert', 'data-editor-failure': failure.code },
+      h('strong', null, summary),
+      h('p', { className: 'jd-muted' }, failure.draftKept ? '失败前输入的草稿仍保留在内存中：重试将带回已输入内容，不会被清空。' : '可重试重新挂载编辑器；下载现原件或返回工作台均不改动文书内容。'),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy, onClick: onRetry }, '重试'),
+        h('button', { type: 'button', disabled: busy, onClick: onDownloadOriginal }, '下载现原件'),
+        h('button', { type: 'button', disabled: busy || typeof onExitToWorkspace !== 'function', onClick: onExitToWorkspace }, '返回工作台')))
+  }
   function groupAgentChanges(native, proposals) {
     const grouped = [], paired = new Set()
     const compare = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const order = (a[i] ?? -1) - (b[i] ?? -1); if (order) return order } return 0 }
@@ -99,8 +119,31 @@
     if (bulk.grain === 'author') return bulk.author === '' ? [] : items.filter(row => row.author === bulk.author)
     return items
   }
+  // P13-W157（A0904）：挂载失败三分类——纯函数，按可观察事实具名（不猜）：
+  //   bridge_unavailable：Office 脚本未加载（wrapper 页未定义 window.DocsAPI）
+  //   vendor_missing：assetBase 缺 / onlyoffice/index.html 不可达（detail=缺失文件 URL）
+  //   document_open_failed：wrapper 对 document:open-buffer 回 document:error 或超时
+  // fetch 探测只在失败路径发生一次（正常挂载零额外请求）；探针与产品共用此分类。
+  async function probeAsset(url) {
+    try { const response = await fetch(url, { method: 'GET' }); return Boolean(response && response.ok) } catch { return false }
+  }
+  async function classifyDocxMountFailure({ assetBase, error, docsApiPresent = false, innerFramePresent = false } = {}) {
+    const message = String((error && error.message) || error || '')
+    if (!assetBase) return { code: 'vendor_missing', detail: '编辑器资源地址（assetBase）未配置' }
+    if (message.includes('静态资源未能加载')) return { code: 'vendor_missing', detail: assetBase + 'onlyoffice/index.html' }
+    if (error && error.requestType === 'document:open-buffer') return { code: 'document_open_failed', detail: message }
+    if (message.includes('Word 操作超时：document:open-buffer')) return { code: 'document_open_failed', detail: message }
+    if (!docsApiPresent) {
+      if (innerFramePresent) return { code: 'document_open_failed', detail: message }
+      const url = assetBase + 'onlyoffice/index.html'
+      if (!await probeAsset(url)) return { code: 'vendor_missing', detail: url }
+      return { code: 'bridge_unavailable', detail: 'Office 脚本未加载（onlyoffice api.js 未定义 window.DocsAPI）' }
+    }
+    if (!innerFramePresent) return { code: 'vendor_missing', detail: assetBase + 'onlyoffice/web-apps/（编辑器内层框架未建立）' }
+    return { code: 'document_open_failed', detail: message }
+  }
   // doc-worker's shipped ranuts/document wrapper owns the complete OnlyOffice editing/conversion UI.
-  async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError }) {
+  async function createDocxEditor({ element, toolbar, bytes, filename, assetBase, onChange, onChanges, onError, readyTimeoutMs = 60000 }) {
     const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
     const frame = document.createElement('iframe'), pending = new Map(), revisions = new Map(), identities = new WeakMap(), paragraphs = new WeakMap()
     let sequence = 0, revisionSequence = 0, paragraphSequence = 0, poll
@@ -110,7 +153,13 @@
     const nativeApi = () => inner()?.Asc?.editor
     let readyResolve, readyReject
     const ready = new Promise((resolve, reject) => { readyResolve = resolve; readyReject = reject })
-    const readyTimeout = setTimeout(() => readyReject(new Error('Word 编辑器未能在 60 秒内就绪')), 60000)
+    // P13-W157：超时拒绝若先于 await ready 到达（挂载序列竞速失败路径）不挂未处理拒绝。
+    ready.catch(() => {})
+    // ready 超时门：编辑器未在窗口内就绪即挂载失败，压过在途 document:open-buffer 的
+    // 65s 往返超时（原顺序 await 下 send 超时可能先于 ready 超时触发，分类失真）。
+    const readyGate = ready.then(() => new Promise(() => {}))
+    // P13-W157：ready 超时参数化（默认 60 秒；探针用短超时驱动真实失败路径）。
+    const readyTimeout = setTimeout(() => readyReject(new Error('Word 编辑器未能在 60 秒内就绪')), readyTimeoutMs)
     const receive = event => {
       if (event.source !== frame.contentWindow) return
       const { id, type, payload } = event.data || {}
@@ -118,7 +167,8 @@
       const request = pending.get(id)
       if (!request) return
       clearTimeout(request.timeout); pending.delete(id)
-      if (type === 'document:error') request.reject(new Error(payload?.message || 'Word 操作未完成'))
+      // P13-W157：document:error 具名携带请求类型（挂载失败分类归 document_open_failed 的依据）。
+      if (type === 'document:error') request.reject(Object.assign(new Error(payload?.message || 'Word 操作未完成'), { requestType: request.type }))
       else request.resolve(payload)
     }
     window.addEventListener('message', receive)
@@ -126,7 +176,7 @@
       const id = 'juscite-docx-' + ++sequence
       return new Promise((resolve, reject) => {
         const timeout = setTimeout(() => { pending.delete(id); reject(new Error('Word 操作超时：' + type)) }, 65000)
-        pending.set(id, { resolve, reject, timeout })
+        pending.set(id, { resolve, reject, timeout, type })
         frame.contentWindow.postMessage({ id, type, payload }, '*')
       })
     }
@@ -154,13 +204,22 @@
     try {
       const loaded = new Promise((resolve, reject) => { frame.onload = resolve; frame.onerror = () => reject(new Error('Word 静态资源未能加载')) })
       frame.src = assetBase + 'onlyoffice/index.html?embed=1&lang=zh-CN'; element.replaceChildren(frame)
-      await loaded
-      await send('document:open-buffer', { fileName: /\.docx$/i.test(filename || '') ? filename : (filename || '文书') + '.docx', buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false })
+      await Promise.race([loaded, readyGate])
+      await Promise.race([send('document:open-buffer', { fileName: /\.docx$/i.test(filename || '') ? filename : (filename || '文书') + '.docx', buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), mimeType: MIME, readonly: false }), readyGate])
       await ready
       nativeApi().asc_registerCallback('asc_onDocumentModifiedChanged', modified => { if (modified) { onChange?.(); refreshChanges() } })
       refreshChanges()
       poll = setInterval(() => { try { refreshChanges() } catch (error) { onError?.(error) } }, 500)
-    } catch (error) { clearTimeout(readyTimeout); window.removeEventListener('message', receive); frame.remove(); throw error }
+    } catch (error) {
+      // P13-W157：挂载失败按可观察事实三分类（先取事实再清理；在途请求一并终止，
+      // 不留悬挂定时器），具名 { code, detail } 上抛——回退视图按 code 显示缺项与动作。
+      const facts = { docsApiPresent: Boolean(frame.contentWindow && frame.contentWindow.DocsAPI), innerFramePresent: Boolean(inner()) }
+      clearTimeout(readyTimeout); window.removeEventListener('message', receive)
+      pending.forEach(request => { clearTimeout(request.timeout); request.reject(new Error('文书编辑器已停止挂载')) }); pending.clear()
+      frame.remove()
+      const classified = await classifyDocxMountFailure({ assetBase, error, ...facts })
+      throw Object.assign(new Error(classified.detail), { code: classified.code, detail: classified.detail })
+    }
     return {
       frame, nativeApi, refreshChanges,
       // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
@@ -411,7 +470,7 @@
           manifest.manifest.conditions.map(row => h('p', { className: 'jd-muted', key: row.delivery_id },
             row.delivery_id + '：' + row.items.map(item => (item.item || '') + ' [' + (item.status || 'gap') + (item.owner ? ' · ' + item.owner : '') + ']').join('；'))))))
   }
-  function DocsPage({ onAskAgent, changePreview, onPatchDecision } = {}) {
+  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
@@ -458,12 +517,22 @@
     // P03-W13：外部编辑会话恢复区（recoveryPane）状态 + 5 秒停顿保存计时器句柄。
     const [extSessions, setExtSessions] = useState([])
     const idleSave = useRef(null)
+    // P13-W157：编辑器挂载失败回退态（{code,detail,documentId}）+ 未保存字节内存备份
+    // （salvage，{id,bytes}）与其 2 秒去抖快照计时器——dirty 草稿在挂载失败/重开时保留。
+    const [editorFailure, setEditorFailure] = useState(null)
+    const salvagedBytes = useRef(null), salvageTimer = useRef(null)
+    const salvageSnapshot = async () => {
+      salvageTimer.current = null
+      if (!editor.current || !dirtyRef.current || !documentRef.current) return
+      try { salvagedBytes.current = { id: documentRef.current.id, bytes: await editor.current.save() } } catch { /* 编辑器暂不可存：保留既有备份 */ }
+    }
+    const scheduleSalvage = () => { if (!salvageTimer.current) salvageTimer.current = setTimeout(() => { salvageSnapshot().catch(() => {}) }, 2000) }
     const assetBase = new URL('dsh/docs/', document.baseURI).href
     const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
     const refreshTemplates = async () => { const result = await api('state'); if (alive.current) setTemplates(result.templates || []) }
     const refreshOffice = async () => { const result = await api('templates/libreoffice'); if (alive.current) setOffice(result) }
-    const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true); if (idleSave.current) idleSave.current.reset() }
+    const changed = () => { changeSequence.current++; dirtyRef.current = true; if (alive.current) setDirty(true); if (idleSave.current) idleSave.current.reset(); scheduleSalvage() }
     // P01-W12：rendition 状态（成功行可下载真实派生文件；失败行给重试入口）。
     const refreshRenditions = async () => {
       if (!documentRef.current) return
@@ -765,24 +834,52 @@
         const result = await api('docx/save', { documentId: entry.id, expectedRevision: entry.revision, contentBase64: toBase64(bytes) })
         documentRef.current = result.document || { ...entry, revision: result.revision }
         dirtyRef.current = changeSequence.current !== sequence
+        // P13-W157：保存已落库，内存备份（salvage）作废，防旧字节盖回。
+        if (changeSequence.current === sequence) salvagedBytes.current = null
         if (alive.current) { setCurrent(documentRef.current); setDirty(dirtyRef.current); setNotice('已保存 DOCX · 版本 ' + documentRef.current.revision) }
       })()
       try { return await savePromise.current } finally { savePromise.current = undefined }
     }
     async function open(id, discard = false, revision, sourceNote = '已打开原 DOCX') {
+      // P13-W157：非 Word（text_only）文书不尝试 Office 对象——具名提示即返回，零 Office 调用。
+      const listRow = documents.find(row => row.id === id)
+      if (listRow && listRow.source_mode === 'text_only') {
+        if (alive.current) { setEditorFailure(null); setNotice('该文书为纯文本来源（无 DOCX 原件）：非 Word 模式不加载 Office 编辑器') }
+        return
+      }
       if (dirtyRef.current && !discard) await save()
       const previousId = documentRef.current?.id
       if (previousId && previousId !== id) invalidateDocxBytesCache(previousId)
       const seq = ++openSequence.current
       const result = await fetchDocxOpen(id, revision)
       if (!alive.current || openSequence.current !== seq) return
+      // P13-W157：销毁旧编辑器前把最近未保存字节留在内存（salvage）——dirty 草稿不随销毁丢失。
+      if (editor.current && dirtyRef.current && !discard && salvagedBytes.current === null) {
+        try { salvagedBytes.current = { id, bytes: await editor.current.save() } } catch { /* 旧编辑器已不可存：保留既有备份 */ }
+      }
       editor.current?.destroy(); editor.current = null
-      if (documentRef.current?.id !== id) { cursor.current = '0'; setProposals([]); setHistory([]) }
+      if (documentRef.current?.id !== id) { cursor.current = '0'; setProposals([]); setHistory([]); salvagedBytes.current = null }
       setNative([]); setExternalRevision(null)
       documentRef.current = result.document; setCurrent(result.document); setSelected(result.document.id)
-      editor.current = await createDocxEditor({ element: mount.current, toolbar: toolbar.current, bytes: fromBase64(result.contentBase64), filename: result.document.title,
-        assetBase, onChange: changed, onChanges: value => { if (alive.current) setNative([...value.items]) }, onError: failure => { if (alive.current) setError(failure.message) } })
-      dirtyRef.current = false; setDirty(false); setMode('editing'); setNotice(sourceNote)
+      const salvage = salvagedBytes.current && salvagedBytes.current.id === id ? salvagedBytes.current.bytes : null
+      try {
+        // P13-W157：ready 超时可由 window.__DOCX_READY_TIMEOUT_MS__ 缩短（探针/自动化驱动真实
+        // 失败路径用；生产缺省 60 秒不变）。
+        const readyTimeoutKnob = Number(window.__DOCX_READY_TIMEOUT_MS__)
+        editor.current = await createDocxEditor({ element: mount.current, toolbar: toolbar.current,
+          bytes: salvage ? new Uint8Array(salvage) : fromBase64(result.contentBase64), filename: result.document.title,
+          assetBase, readyTimeoutMs: Number.isFinite(readyTimeoutKnob) && readyTimeoutKnob > 0 ? readyTimeoutKnob : 60000,
+          onChange: changed, onChanges: value => { if (alive.current) setNative([...value.items]) }, onError: failure => { if (alive.current) setError(failure.message) } })
+      } catch (failure) {
+        // P13-W157：挂载失败分类具名 → 失败回退视图接管（重试/下载现原件/返回工作台），
+        // 不再只走笼统 onError；内存备份保留，重试成功后带回。
+        if (alive.current) setEditorFailure({ code: failure.code || 'document_open_failed', detail: failure.detail || failure.message, documentId: id })
+        return
+      }
+      setEditorFailure(null)
+      dirtyRef.current = false; setDirty(false); setMode('editing')
+      if (salvage) { salvagedBytes.current = null; changed(); sourceNote += '（已带回重开前未保存草稿，保存后落库）' }
+      setNotice(sourceNote)
       refreshRenditions().catch(() => {})
       refreshDeliveries().catch(() => {})
       refreshServiceProposals().catch(() => {})
@@ -817,6 +914,20 @@
       await api('external-edit/finish', { id: row.id, discard: true })
       await refreshExternalEditSessions()
       if (alive.current) setNotice('已丢弃外部编辑副本（文档版本不受影响）')
+    })
+    // P13-W157：回退页「下载现原件」——走现 docx/open 原件链出 Blob 下载（与
+    // downloadTurnFinal/batchDownload 同款）。施工单括注的 /api/juscite-docs/export
+    // 路由按 renderId 导出渲染稿、不接文书原件，故按现实现取 docx/open 通道（回传记账）。
+    const downloadOriginal = documentId => act(async () => {
+      const result = await fetchDocxOpen(documentId)
+      const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = result.filename || (documentRef.current?.title || '文书') + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setNotice('已下载现原件 ' + (result.filename || documentId))
+    })
+    // P13-W157：回退页「重试」——沿现挂载序列重跑 open（不清 dirty 草稿；内存备份带回）。
+    const retryEditorMount = () => act(async () => {
+      if (!editorFailure || !editorFailure.documentId) throw new Error('没有可重试的文书')
+      await open(editorFailure.documentId, false)
     })
     async function receive() {
       if (!editor.current || !documentRef.current || operation.current || savePromise.current) return
@@ -869,7 +980,7 @@
       const blur = () => { if (dirtyRef.current && !operation.current) save().catch(failure => { if (alive.current) setError(failure.message) }) }
       const beforeUnload = event => { if (dirtyRef.current) { event.preventDefault(); event.returnValue = '' } }
       window.addEventListener('blur', blur); window.addEventListener('beforeunload', beforeUnload)
-      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(structuralPoll); clearInterval(ocrPoll); clearInterval(autosave); if (idleSave.current) idleSave.current.cancel(); window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); cancelCompare(); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
+      return () => { alive.current = false; clearInterval(poll); clearInterval(stagePoll); clearInterval(structuralPoll); clearInterval(ocrPoll); clearInterval(autosave); if (idleSave.current) idleSave.current.cancel(); if (salvageTimer.current) { clearTimeout(salvageTimer.current); salvageTimer.current = null } salvagedBytes.current = null; window.removeEventListener('blur', blur); window.removeEventListener('beforeunload', beforeUnload); cancelCompare(); invalidateDocxBytesCache(documentRef.current?.id); editor.current?.destroy() }
     }, [])
     async function decide(row, decision) {
       operation.current = true
@@ -1056,7 +1167,12 @@
           + (item.source_mode === 'text_only' ? ' · 无原件（文本）' : '')
           + (item.deliverable_batch ? ' · 批 ' + item.deliverable_batch : ''))))), button('打开', () => act(() => open(selected)), { disabled: busy || !selected }),
         current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { setMode(event.target.value); editor.current.setMode(event.target.value) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
-      error && h('p', { className: 'jd-error', role: 'alert' }, error), externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
+      error && h('p', { className: 'jd-error', role: 'alert' }, error),
+      // P13-W157：编辑器挂载失败回退视图（具名缺项 + 重试/下载现原件/返回工作台）。
+      editorFailure && renderEditorFailurePane({ failure: { ...editorFailure, draftKept: Boolean(salvagedBytes.current && salvagedBytes.current.id === editorFailure.documentId) }, busy,
+        onRetry: () => retryEditorMount(), onDownloadOriginal: () => downloadOriginal(editorFailure.documentId),
+        onExitToWorkspace: typeof onNavigateApplication === 'function' ? () => onNavigateApplication(null) : null }),
+      externalRevision && h('div', { className: 'jd-actions' }, button('另存为副本', () => act(saveAsCopy)), button('载入最新版本 ' + externalRevision, () => {
         if (!dirtyRef.current || confirm('载入最新版本会放弃尚未保存的本地编辑。请先下载 DOCX 保留副本。确认载入？')) act(() => open(documentRef.current.id, true))
       })), extSessions.length > 0 && recoveryPane({ sessions: extSessions, busy, onRecover: recoverExternalSession, onDiscard: discardExternalSession }),
       notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
@@ -1226,7 +1342,11 @@
           renderTurnGroups({ busy, proposals, onDownload: group => downloadTurnFinal(group) }),
           h('h2', null, '修订审阅 ', h('span', null, reviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
-          reviewRows.map(row => card(row, false)), !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
+          // P13-W157（K0144）：组卡区——mike EditCardsSection 就地落地，批量接受/拒绝
+          // 挂现 decide/save 动作（Context 注入；契约缺失渲染空态不崩）。
+          h(EditCardsSectionContext.Provider, { value: { onDecide: (row, verb) => decide(row, verb), onSave: () => save(), onError: info => { if (alive.current) setError(info.message) } } },
+            h(EditCardsSection, { pending: reviewRows, cards: reviewRows.map(row => card(row, false)), resolvedCount: resolvedRows.length })),
+          !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
   // P02-W10 A0585：HTML 导入/粘贴入口——sanitizeImportedHtml 白名单净化后只进同一
   // 文档会话/侧栏预览（不写 canonical、不 POST 正文）；全程本地处理，离线不发请求；
@@ -1595,7 +1715,7 @@
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

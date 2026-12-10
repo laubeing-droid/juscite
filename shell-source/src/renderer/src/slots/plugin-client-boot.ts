@@ -188,8 +188,54 @@ function loaderRegisteredIds(): string[] {
   return w.__ModuleLoader__?.registered() ?? []
 }
 
-async function injectBundleScript(plugin: string, code: string): Promise<void> {
-  if (injectedPlugins.has(plugin)) return
+/** P13-W157：已应用模块 id 账（boot 首启与失败重试共用）——重试「脚本已注入但
+ * apply 失败」的插件时不再出现注册差集，按「已注册、未应用、插件名前缀」定位工厂。 */
+const appliedModuleIds = new Set<string>()
+
+/** 单行物化+应用（bootPluginClientBundles 与 retryFailedClientPlugins 共用；
+ * PIT #84 失败逆序回滚语义逐字保留）。forceInject=true 时重注入（重试 apply
+ * 失败插件必须换新 factory，旧脚本里抛错的 apply 不能被物化第二次）。 */
+async function applyBundleRow(row: ClientBundleRow, applied: string[], failed: Array<{ plugin: string; error: string }>, { forceInject = false } = {}): Promise<void> {
+  if (row.error) {
+    failed.push({ plugin: row.plugin, error: row.error })
+    return
+  }
+  if (typeof row.code !== 'string' || !row.code) return
+  // PIT #84：按插件独立生命周期句柄——apply 失败逆序清理已创建资源
+  // （全部 slot 移除 + effect disposer），成功仅上交会话域句柄。
+  const pluginDisposers: Array<() => void> = []
+  const pluginSessionDisposers: Array<() => void> = []
+  try {
+    const before = loaderRegisteredIds()
+    await injectBundleScript(row.plugin, row.code, forceInject)
+    const after = loaderRegisteredIds()
+    const moduleId =
+      after.find((id) => !before.includes(id))
+      ?? after.filter((id) => !appliedModuleIds.has(id)).find((id) => id === row.plugin || id.startsWith(`${row.plugin}/`))
+      ?? row.plugin
+    const mod: DshClientModule = materializeModule(moduleId)
+    if (typeof mod.apply !== 'function') {
+      throw new Error(`bridge_plugin_failed: module '${moduleId}' exports no apply`)
+    }
+    const pluginId = typeof mod.name === 'string' && mod.name ? mod.name : moduleId
+    mod.apply(buildClientCtx(pluginId, pluginDisposers, pluginSessionDisposers))
+    sessionDisposers.push(...pluginSessionDisposers)
+    applied.push(moduleId)
+    appliedModuleIds.add(moduleId)
+  } catch (err) {
+    for (let i = pluginDisposers.length - 1; i >= 0; i--) {
+      try {
+        pluginDisposers[i]!()
+      } catch {
+        // 单个清理异常不拦失败记账（failed 名单照记，故障状态与实际已激活能力一致）
+      }
+    }
+    failed.push({ plugin: row.plugin, error: String((err as Error)?.message ?? err) })
+  }
+}
+
+async function injectBundleScript(plugin: string, code: string, force = false): Promise<void> {
+  if (!force && injectedPlugins.has(plugin)) return
   const blob = new Blob([code], { type: 'text/javascript' })
   const url = URL.createObjectURL(blob)
   try {
@@ -274,42 +320,67 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
   }
 
   for (const row of rows) {
-    if (row.error) {
-      failed.push({ plugin: row.plugin, error: row.error })
-      continue
-    }
-    if (typeof row.code !== 'string' || !row.code) continue
-    // PIT #84：按插件独立生命周期句柄——apply 失败逆序清理已创建资源
-    // （全部 slot 移除 + effect disposer），成功仅上交会话域句柄。
-    const pluginDisposers: Array<() => void> = []
-    const pluginSessionDisposers: Array<() => void> = []
-    try {
-      const before = loaderRegisteredIds()
-      await injectBundleScript(row.plugin, row.code)
-      const after = loaderRegisteredIds()
-      const moduleId = after.find((id) => !before.includes(id)) ?? row.plugin
-      const mod: DshClientModule = materializeModule(moduleId)
-      if (typeof mod.apply !== 'function') {
-        throw new Error(`bridge_plugin_failed: module '${moduleId}' exports no apply`)
-      }
-      const pluginId = typeof mod.name === 'string' && mod.name ? mod.name : moduleId
-      mod.apply(buildClientCtx(pluginId, pluginDisposers, pluginSessionDisposers))
-      sessionDisposers.push(...pluginSessionDisposers)
-      applied.push(moduleId)
-    } catch (err) {
-      for (let i = pluginDisposers.length - 1; i >= 0; i--) {
-        try {
-          pluginDisposers[i]!()
-        } catch {
-          // 单个清理异常不拦失败记账（failed 名单照记，故障状态与实际已激活能力一致）
-        }
-      }
-      failed.push({ plugin: row.plugin, error: String((err as Error)?.message ?? err) })
-    }
+    await applyBundleRow(row, applied, failed)
   }
 
   debugState({ status: 'done', bundles: rows.length, applied, failed, snapshot: slotsSnapshot() })
   installRenderProbe()
+  return debugState({})
+}
+
+/** P13-W157：失败插件重载（Workbench 占位块「重载插件」按钮调用）——沿现 boot 链
+ * 只重跑 __JUSCITE_SLOTS_DEBUG__.failed 里具名的插件行；已成功插件不再物化
+ * （materializeModule 对已注册 factory 重跑会二次 apply、重复登记 slot，且差集
+ * 回退 row.plugin 会以 bridge_unknown_module 误记账）。单插件失败不阻其他插件；
+ * 行已消失（插件被卸载）的失败名如实清空。返回与 boot 同形的 debug 快照。 */
+export async function retryFailedClientPlugins(): Promise<SlotsBootDebug> {
+  const w = window as unknown as { __JUSCITE_SLOTS_DEBUG__?: SlotsBootDebug }
+  const pending = new Set<string>(
+    (w.__JUSCITE_SLOTS_DEBUG__?.failed ?? []).map((row) => row.plugin).filter((name) => name !== '<boot>')
+  )
+  if (pending.size === 0) return debugState({})
+  debugState({ status: 'running' })
+  const applied: string[] = []
+  const failed: Array<{ plugin: string; error: string }> = []
+  try {
+    const result = await rendererRuntimeClient.runtimeRequest('/v1/dsh/client-bundles')
+    if (!result.ok) throw new Error(`client-bundles face answered ${result.status}`)
+    const parsed: unknown = JSON.parse(result.body)
+    if ((parsed as { phase?: unknown })?.phase === 'mounting') {
+      throw new Error('client-bundles face is still mounting; retry later')
+    }
+    const rows: ClientBundleRow[] = Array.isArray((parsed as { bundles?: ClientBundleRow[] })?.bundles)
+      ? (parsed as { bundles: ClientBundleRow[] }).bundles
+      : []
+    const withCode = rows.filter((row) => typeof row.code === 'string' && row.code)
+    if (withCode.length > 0) {
+      installModuleLoader({
+        react: React,
+        'react/jsx-runtime': ReactJsx,
+        'react-dom': ReactDOM,
+        'qrcode.react': { QRCodeSVG }
+      })
+    }
+    for (const row of rows) {
+      if (!pending.has(row.plugin)) continue
+      // 重试面：行仍在但无 code 无 error（runtime 未给 bundle）——具名记账，不静默消失。
+      if (!row.error && (typeof row.code !== 'string' || !row.code)) {
+        failed.push({ plugin: row.plugin, error: `client bundle missing for '${row.plugin}'` })
+        continue
+      }
+      await applyBundleRow(row, applied, failed, { forceInject: true })
+    }
+  } catch (err) {
+    const reason = String((err as Error)?.message ?? err)
+    for (const name of pending) failed.push({ plugin: name, error: `client-bundles face unreachable: ${reason}` })
+  }
+  const previouslyApplied = w.__JUSCITE_SLOTS_DEBUG__?.applied ?? []
+  debugState({
+    status: 'done',
+    applied: [...previouslyApplied, ...applied],
+    failed,
+    snapshot: slotsSnapshot()
+  })
   return debugState({})
 }
 
