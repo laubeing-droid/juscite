@@ -1,0 +1,36 @@
+{
+  "name": "@juscite/dsh-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Juscite memory Host half (P15-W01): vendors MemOS memos-local-plugin (@ 3a16e5fe3048a209f722806f4123fa2e533588fd, Apache-2.0/MIT) as the lawyer memory backend Core; per-thread/case home isolation, edit CAS (memory_revision_conflict), privacy fence (threadPolicy=none, secret gate), legacy JSON/MD one-shot import, bounded background capture queue.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "scopes.js",
+    "host-adapter.js",
+    "embedding-provider.js",
+    "legacy-memory.js",
+    "notes.js",
+    "legacy/",
+    "client/",
+    "upstream/MemOS",
+    "LICENSE.txt",
+    "SOURCE.md",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "channel": "public",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

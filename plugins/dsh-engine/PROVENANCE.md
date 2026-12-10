@@ -2057,3 +2057,80 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 （officeRuntime 加 export 一字）、`plugins/dsh-engine/workspace/client/workspace-client.js`
 （HomePage 引导卡、Profile 头像、新增 LegacyProfileImport）；`client/index.js` 为构建产物
 （build-dsh-client.mjs 生成，不手改）。无 LICENSE/NOTICE 复制义务（未复制外部原件）。
+
+## memory 包（P15-W01，2026-12-10；来源=开源记忆候选 MemOS apps/memos-local-plugin vendor + 主仓 legacy 契约复制）
+
+- **来源与钉版**：MemOS `apps/memos-local-plugin` @ 固定 commit
+  `3a16e5fe3048a209f722806f4123fa2e533588fd`（补读源码/开源记忆候选/MemOS/完整原仓
+  备齐并本机构建核验，见同目录 构建与原Core核验.json：build exit=0、production_ci
+  62 包、原 Core 十项合成检查全过）。vendor 落点 `memory/upstream/MemOS`（保相对
+  目录，700 文件，不带 node_modules/dist；package.json 原样含 `license: MIT` 字段）。
+  升级=后续换包票（vendor 即冻结）。
+- **许可**：仓根 Apache-2.0（LICENSE 全文复制为 `memory/upstream/MemOS/LICENSE.txt`，
+  许可义务第 1 条）；子包 MIT 声明=原 package.json `license` 字段原样保留。不把
+  这些文件标成其他宽许可（义务第 3 条）。对外发布披露由业主经
+  packaging/THIRD-PARTY-NOTICES.md 掌握（生成物不手改）。
+- **vendor 内固定适配**（施工单第三节点名，全部在副本上改，原仓只读；文件头已带
+  `[juscite] 来源` 声明）：
+  1. `core/storage/repos/traces.ts`：repo 初始化追加只读视图 `juscite_active_traces`
+     （LEFT JOIN kv juscite.memory.<id>，COALESCE state=active）；FTS JOIN、vector
+     查询（scanAndTopK 表名）、getManyByIds、pattern 检索、模型 timeline
+     （listTurnKeys/listByTurnKeys）五类读取换视图；updateBody/updateVector/
+     updateReflection 三窄写口与 getById 原样。
+  2. `core/storage/repos/kv.ts`：拟增 `listPrefix(prefix,{limit,offset})` 参数化前缀分页。
+  3. `core/storage/repos/embedding_retry_queue.ts`：enqueue ON CONFLICT 对源文本变化
+     立即重置 pending/attempts=0（原对 in_progress 保留旧 status）；拟增
+     `purgeTarget(targetKind,targetId)`。
+  4. `core/capture/capture.ts`：CaptureDeps 拟增可选 `editorMetaRepo`（deps.ts 装配传
+     deps.repos.kv）；reflect 链评分 await 前取源 kv 修订快照→持久化前同库重读→
+     revision 变/state 非 active 跳过该 row（warnings 记 stale）且不进
+     capture.done/traces。
+  5. `agent-contract/dto.ts`：TraceDTO 拟增可选 `editorMeta`；原必填字段与质量分数字段不动。
+  6. `agent-contract/memory-core.ts`：updateTrace 拟增 editor 参数
+     {expectedRevision, action:'content'|'state'|'restore', targetState?}；getTrace 拟增
+     opts.includeInactive；拟增 kvGet/kvSet/kvDel 窄读写口（编辑元数据/绑定/策略/
+     legacy 导入键的同库 kv 访问）。
+  7. `core/pipeline/memory-core.ts` 四处固定适配：(1) BootstrapOptions 拟增
+     embeddingProvider/embeddingDimensions，装配走 createEmbedderWithProvider（1024 维），
+     未传沿原工厂；(2) rescoreInterval 提升 facade 句柄，shutdown 开头 clearInterval；(3)
+     updateTrace CAS（同 handle.db.tx 内：kv revision 比较→不等抛
+     memory_revision_conflict（ERROR_CODES 拟增项，errors.ts 头注「Adding a code here
+     is non-breaking」）→旧正文+元数据写 kv history→updateBody→清 reflection/两向量
+     定向 UPDATE→写新 revision）与 getTrace includeInactive；(4) api_logs 无正文：
+     memory_add details 只留 traceId/role/action/hasText，memos_search 两写点删
+     query/candidates/snippet/stats 正文，只留计数。
+- **legacy 契约复制**（来源=juscite-doc-worker-261205-v1.3.7，无许可文件=未授予复制权，
+  自有授权范围内使用；义务第 2 条文件头声明已带）：主仓
+  `runtime/src/memory/contracts.ts` 原文复制 → `memory/legacy/contracts.ts`；
+  `runtime/src/memory/memory-policy.ts` 原文复制 → `memory/legacy/memory-policy.ts`；
+  仅加来源声明头（两文件均无内部 import，枚举/校验/敏感内容检查语义不变；保原三态
+  +AUTOMATIC_MEMORY_CONFIDENCE_THRESHOLD=0.8）。运行期经 Node 26 type stripping
+  直接 import .ts（node v26.13.1 实测 scopes 导出可用）。主仓只读未改。
+- **本仓新写**（宿主半八件）：`memory/index.js`（四件套 apply；bootstrapMemoryCore
+  装配 autoRecovery:false + embeddingProvider loopback dense + 1024 维；六条 G2 路由 +
+  四工具 memory_search/create/update/delete；ctx.effect(() => () => disposeAll()) 同步
+  setup）、scopes.js（JUSCITE_DATA_DIR homeRoot 具名抛错、ResolvedHome 直构不调
+  resolveHome、dbFile singleflight）、host-adapter.js（turn/resolve 冻结快照 +
+  threadPolicy=none 零召回零捕获、turn/capture 服务端重查+有界队列 64+去重+3s 预算+
+  dispose 清队、thread/bind 先经 workbench/case 核案、records/legacy import/status）、
+  embedding-provider.js（businessRequest 同款 127.0.0.1 loopback；dense 路由未就绪时
+  embed 具名失败沿原 nullable 降级）、legacy-memory.js（{query,total,memories} 投影、
+  CAS 409、导入幂等键 juscite.memory.legacy.<legacyId>、personal/legacy-unassigned
+  分流）、notes.js（MD 工作副本 export/import，版本落后抛 memory_revision_conflict）、
+  package.json/cordis.patch.yml。
+- **runtime 侧共件改动**（施工单第三节点名）：contract/types.ts（ERROR_CODES 拟增
+  memory_plugin_unavailable/memory_revision_conflict + STATUS_OF_CODE 两行）、
+  host/dsh/context.ts（DSH_SERVICE_KEY_MAP 拟增 modelText 键+注入分支+holder 字段）、
+  host/dsh/host.ts（opts.modelTextComplete+buildServices 接线）、cli/serve-entry.ts
+  （FileMemoryStore 降只读导入源+具名输出、modelTextComplete 惰性 callback）、
+  delegate/pi-delegate.ts（completeText 拟新增，MEM-TEXT-API-01；PS02 message_start
+  清槽原样保留）、memory/memory-injector.ts（createFileMemoryTurnResolver 改 loopback
+  转发+buildMemoryInstructions 原样）、tools/juscite-gui-tools.ts（四工具补 threadId+
+  expectedRevision schema）、server/http-server.ts（/v1/memory 五路由改转发
+  memoryPluginForwarderOf）、server/memory.ts（face 层转发 P+memory_plugin_unavailable
+  503+memory_revision_conflict 409 具名映射）、plugins.json（patent 之后加
+  {"source":"memory"}）。
+- **P05-W09/P05-W10 依赖说明**：dense 路由（knowledge 组）未合入——
+  embedding-provider embed 每次具名失败（memory_embedding_dense_unavailable），Core
+  沿原 nullable 装配路径降级关键词/FTS 检索；语义召回子集（B1-b）待该路由就绪后
+  在其包内联调。

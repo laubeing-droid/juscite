@@ -13,6 +13,7 @@
  *   Relevant long-term memories for this turn:
  *   - [{id}] ({scope}) {content}
  */
+import { requestCredentials } from '../server/request-context.js';
 import type { FileMemoryStore } from './memory-store.js';
 import type { MemoryRecord } from './contracts.js';
 
@@ -26,7 +27,15 @@ export interface MemoryTurnResolution {
 }
 
 export interface MemoryTurnResolver {
-  resolveTurn(input: { prompt: string; threadId: string; turnId: string; workspace?: string }): Promise<MemoryTurnResolution>;
+  resolveTurn(input: {
+    prompt: string;
+    threadId: string;
+    turnId: string;
+    workspace?: string;
+    /** P15-W01：可选取消信号——现 pi-delegate 调用点不传（fail-open 姿态不变），
+     * P 侧 3 秒预算兜底；传入时透传给 loopback fetch。 */
+    signal?: AbortSignal;
+  }): Promise<MemoryTurnResolution>;
 }
 
 export function buildMemoryInstructions(memories: MemoryRecord[]): string[] {
@@ -39,17 +48,47 @@ export function buildMemoryInstructions(memories: MemoryRecord[]): string[] {
   ];
 }
 
-/** Wire the FileMemoryStore to the delegate injection channel. Retrieve happens
- * ONCE per turn (the delegate calls resolveTurn exactly once in execute();
- * steer exchanges reuse live.seedPrompt), setLastInjected runs at the same
- * point - the original retrieveMemories semantics. */
+/** Wire the delegate injection channel. P15-W01：检索实现换为 loopback 转发——
+ * POST /v1/dsh/plugin-api/api/juscite-memory/turn/resolve（memory 插件 G2 面；
+ * threadPolicy=none / 插件缺席由 P 侧具名返回空），body={prompt,threadId,turnId,workspace}，
+ * 请求头带本回合已授权 cookie（requestCredentials ALS；turn-manager 在 runTurn 外
+ * requestCredentials.run({cookie},…)），signal 透传本回合取消信号。响应用 P 返回的
+ * {memories,memoryIds,instructions,injectionText}（同 MemoryTurnResolution 形状；
+ * instructions 按 buildMemoryInstructions 原格式重算，注入格式逐字节不变），
+ * setLastInjected 时点不变。Retrieve happens ONCE per turn（pi-delegate execute 内
+ * 恰一次；fail-open：转发失败=注入跳过，不阻写稿）。 */
 export function createFileMemoryTurnResolver(store: FileMemoryStore): MemoryTurnResolver {
+  const RESOLVE_ROUTE = '/v1/dsh/plugin-api/api/juscite-memory/turn/resolve';
   return {
     async resolveTurn(input): Promise<MemoryTurnResolution> {
-      const memories = await store.retrieve({
-        query: input.prompt,
-        ...(input.workspace ? { workspace: input.workspace } : {}),
-      });
+      let memories: MemoryRecord[] = [];
+      try {
+        const runtimeUrl = process.env.JUSCITE_RUNTIME_URL;
+        if (runtimeUrl) {
+          const headers: Record<string, string> = { 'content-type': 'application/json' };
+          const cookie = requestCredentials.getStore()?.cookie;
+          if (cookie) headers.cookie = cookie;
+          const response = await fetch(new URL(RESOLVE_ROUTE, runtimeUrl), {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              prompt: input.prompt,
+              threadId: input.threadId,
+              turnId: input.turnId,
+              ...(input.workspace ? { workspace: input.workspace } : {}),
+            }),
+            ...(input.signal ? { signal: input.signal } : {}),
+          });
+          const payload = await response.json().catch(() => null);
+          if (response.ok && payload && Array.isArray(payload.memories)) {
+            memories = payload.memories as MemoryRecord[];
+          }
+        }
+      } catch (error) {
+        // fail-open（原 retrieve 姿态）：P 缺席/超预算不阻写稿。
+        process.stderr.write(`[juscite runtime] memory injection skipped: ${error instanceof Error ? error.message : String(error)}\n`);
+        memories = [];
+      }
       store.setLastInjected(memories.map((memory) => memory.id));
       const instructions = buildMemoryInstructions(memories);
       return {

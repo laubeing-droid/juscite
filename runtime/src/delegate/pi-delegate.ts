@@ -784,6 +784,117 @@ export class PiDelegate implements TurnDelegate {
     return { summary: text, usage: { input: final.usage.input, output: final.usage.output } };
   }
 
+  /**
+   * P15-W01 completeText（MEM-TEXT-API-01 拟新增固定契约）：无工具直连文本流，
+   * 就近复用 summarizeItems 的 ensureModels/normalizeContext/bundle.streamFn/stream.result
+   * 机制；不复制 summarizeItems 的首模型 fallback（catalog.primary 分支）——模型 ID 必须
+   * 来自调用方传入且在 modelCatalog.entries 里已有、models.getModel 命中的条目，否则抛
+   * model_unavailable。messages：system 项拼接为 normalizeContext.systemPrompt；user 项按现
+   * {role:'user', content, timestamp} 形状；assistant 项沿 projectThreadMessages 的 assistant
+   * DTO 形状（纯 text content，stopReason:'stop'）。不给 tools、不读 ThreadStore、不建临时
+   * thread、不写消息记录。只有 final.stopReason==='stop' 且提取 text 非空才成功；
+   * length/toolUse/pending/deferred/error/aborted 全部抛具名错误（语义对照 upstream
+   * MemOS adapters/deepseek-harness/host-llm.ts 的 assertSuccessfulFinish）。本方法不新增
+   * memoryPolicy 分支——none 的召回/捕获拦截在 P 侧 host-adapter 与 memory-injector 转发层完成。
+   */
+  async completeText(input: {
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    model: string;
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<{
+    text: string;
+    model: string;
+    usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number };
+    durationMs: number;
+  }> {
+    if (!this.bundle) throw new Error('model_unavailable');
+    const startedAt = Date.now();
+    input.signal?.throwIfAborted();
+    const models = await this.bundle.ensureModels();
+    input.signal?.throwIfAborted();
+    // 模型解析：catalog.entries 里已有 ID 且 getModel 命中；不命中抛 model_unavailable
+    // ——不用 summarizeItems 的首模型 fallback（catalog.primary 分支不复制）。
+    const catalog = this.opts.modelCatalog!;
+    if (!catalog.entries.includes(input.model)) throw new Error('model_unavailable');
+    const model = models.getModel(this.bundle.providerId, input.model);
+    if (!model) throw new Error('model_unavailable');
+    const { normalizeContext } = await import('@earendil-works/pi-ai');
+    input.signal?.throwIfAborted();
+    const systemItems = input.messages.filter((m) => m.role === 'system').map((m) => m.content);
+    const messages = input.messages
+      .filter((m) => m.role !== 'system')
+      .map((m): AgentMessage => {
+        if (m.role === 'user') {
+          return { role: 'user', content: m.content, timestamp: Date.now() } as AgentMessage;
+        }
+        return {
+          role: 'assistant',
+          content: [{ type: 'text', text: m.content }],
+          api: piApiForEndpointFormat(this.opts.settings?.endpointFormat ?? 'chat_completions'),
+          provider: this.bundle?.providerId ?? 'juscite-pi',
+          model: input.model,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          stopReason: 'stop',
+          timestamp: Date.now(),
+        } as AssistantMessage as AgentMessage;
+      });
+    // timeoutMs 与 signal 用当前 AbortController/清理样式（合成一个信号，finally 清定时器）。
+    let timeoutController: AbortController | null = null;
+    let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+    let composed = input.signal;
+    if (input.timeoutMs !== undefined && Number.isFinite(input.timeoutMs) && input.timeoutMs > 0) {
+      timeoutController = new AbortController();
+      timeoutTimer = setTimeout(() => timeoutController?.abort(new Error('model_text_timeout')), input.timeoutMs);
+      composed = input.signal ? AbortSignal.any([input.signal, timeoutController.signal]) : timeoutController.signal;
+    }
+    try {
+      const stream = await this.bundle.streamFn(
+        model,
+        normalizeContext({
+          ...(systemItems.length > 0 ? { systemPrompt: systemItems.join('\n') } : {}),
+          messages,
+        }),
+        {
+          signal: composed,
+          ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+          ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+        },
+      );
+      const final = await stream.result();
+      const extracted = final.content
+        .filter((c): c is { type: 'text'; text: string } => c.type === 'text')
+        .map((c) => c.text)
+        .join('\n')
+        .trim();
+      if (final.stopReason === 'aborted') throw new Error('model_text_aborted');
+      if (final.stopReason !== 'stop') {
+        if (final.stopReason === 'length') throw new Error('model_text_length');
+        if (final.stopReason === 'toolUse') throw new Error('model_text_tool_use');
+        if (final.stopReason === 'pending') throw new Error('model_text_pending');
+        if (final.stopReason === 'deferred') throw new Error('model_text_deferred');
+        throw new Error(final.errorMessage ? `model_text_error: ${final.errorMessage}` : 'model_text_error');
+      }
+      if (!extracted) throw new Error('model_text_empty');
+      return {
+        text: extracted,
+        model: input.model,
+        usage: {
+          promptTokens: final.usage.input,
+          completionTokens: final.usage.output,
+          totalTokens: final.usage.totalTokens || final.usage.input + final.usage.output,
+          costUsd: final.usage.cost?.total,
+        },
+        durationMs: Date.now() - startedAt,
+      };
+    } finally {
+      if (timeoutTimer !== null) clearTimeout(timeoutTimer);
+      timeoutController = null;
+    }
+  }
+
   async execute(input: DelegateTurnInput): Promise<void> {
     // 具名未配置：Pi 缺设置绝不静默 stub——具名失败（TurnManager error 终态，
     // 壳页面显示具名未配置）。

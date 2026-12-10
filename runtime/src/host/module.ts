@@ -38,6 +38,10 @@ export const SERVICE_KEYS = [
   'knowledge', 'memory', 'learning', 'delegation', 'dataCompliance',
   'toolCatalog', 'codexAuth', 'modelCatalog', 'officeFallback',
   'events', 'routes', 'tools', 'capabilities',
+  // P15-W01（MEM-TEXT-API-01）：拟新增 Juscite 扩展键——只暴露 complete(input)
+  // 的无工具直连文本流（DSH ctx 面=modelText.complete；宿主惰性 callback，
+  // 缺模型调用时抛 model_unavailable，不阻插件挂载）。
+  'modelText',
 ] as const;
 
 export type ServiceKey = (typeof SERVICE_KEYS)[number];
@@ -178,7 +182,28 @@ export type ModuleServices = Readonly<Partial<{
   modelCatalog: ModuleModelCatalogService;
   officeFallback: ModuleOfficeFallbackService;
   events: ModuleEventsService;
+  /** P15-W01：modelText 窄面（MEM-TEXT-API-01，只暴露 complete）。 */
+  modelText: ModuleModelTextService;
 }>>;
+
+/** P15-W01（MEM-TEXT-API-01）：无工具直连文本流窄接口——只暴露 complete(input)，
+ * 输入输出=原 HostLlmCompleteInput/HostLlmCompletion 同形（upstream/MemOS
+ * core/llm/host-bridge.ts:14–29）；缺模型调用时抛 model_unavailable。 */
+export interface ModuleModelTextService {
+  complete(input: {
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    model: string;
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<{
+    text: string;
+    model: string;
+    usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number };
+    durationMs: number;
+  }>;
+}
 
 // ---------------------------------------------------------------------------
 // 四个注册面的 Decl（§1.6）

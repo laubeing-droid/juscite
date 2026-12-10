@@ -184,6 +184,16 @@ export interface DshPluginHostOptions {
   /** 工具名/策略出线（serve-entry 传 registerExternalToolNames 系；探针可传 spy）。 */
   registerToolNames?: (names: readonly string[]) => void;
   registerToolPolicies?: (policies: ReadonlyMap<string, 'auto' | 'on-request' | 'never'>) => void;
+  /** P15-W01 modelText（MEM-TEXT-API-01）：serve-entry 传 () => piDelegate.completeText 形式的
+   * 惰性 callback（不是启动即取）；未提供时 ctx.modelText.complete 调用具名 fail-closed，挂载不受影响。 */
+  modelTextComplete?: (input: {
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    model: string;
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number }>;
   logger?: { info(msg: string): void; warn(msg: string): void; error(msg: string, err?: unknown): void };
 }
 
@@ -242,6 +252,16 @@ export class DshPluginHost {
     });
     this.services.provide('attachments', { put: async () => { throw new RuntimeApiError('capability_unavailable', 'attachments narrow service not wired for DSH plugins in this batch', 501); } });
     this.services.provide('store', {});
+    // P15-W01（MEM-TEXT-API-01）：modelText 窄实现=serve-entry 惰性 callback；
+    // callback 未提供时调用侧具名 fail-closed（preflight 只要 available 即可，挂载不受影响）。
+    this.services.provide('modelText', {
+      complete: async (input: Parameters<NonNullable<NonNullable<typeof opts.modelTextComplete>>>[0]) => {
+        if (!opts.modelTextComplete) {
+          throw new DshBridgeError('bridge_unsupported_service', 'modelText service not wired (serve-entry lazy callback missing)');
+        }
+        return opts.modelTextComplete(input);
+      },
+    });
     // #165 S4.2/§6.1 行3：原 provide('kernel', {})（旧内核会话窄面空壳）随旧
     // 核退役移除——'kernel' 服务键已从 SERVICE_KEYS 封闭清单撤除（module.ts），
     // 模块声明该键 = 未知键 fail-closed；历史读取走只读迁移映射
@@ -720,6 +740,9 @@ export class DshPluginHost {
       workingDirectoryGet: (threadId) => this.workingDirs.get(threadId),
       workingDirectoryEnsure: (threadId) => Promise.resolve(this.workingDirs.ensure(threadId)),
       workingDirectorySet: (threadId, path) => Promise.resolve(this.workingDirs.set(threadId, path)),
+      // P15-W01：modelText 惰性 callback（serve-entry 传 () => piDelegate.completeText；
+      // 未提供时调用侧具名 fail-closed，插件挂载与手工 CRUD 不依赖它）。
+      modelTextComplete: this.opts.modelTextComplete,
       // G6：tools.guard 单调拒绝终审登记表
       guardRegister: (guard) => {
         this.guards.push({ pluginId, guard });

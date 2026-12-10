@@ -293,10 +293,11 @@ function main(): void {
   // GET /v1/runtime/gui-tool-context (server/gui-tools.ts)
   const guiTools = new GuiToolContext();
 
-  // C1 记忆 (ROADMAP B5): the FileMemoryStore lives in this process (one JSON
-  // file per record under <dataDir>/memory) and must exist BEFORE delegate
-  // construction - the injection resolver rides the delegate opts. Declared
-  // here (ahead of the delegate selection) for that wiring order.
+  // C1 记忆 (ROADMAP B5) → P15-W01 改角色：FileMemoryStore 降为只读导入源
+  // （rootDir 仍 join(dataDir,'memory')，每记录一 JSON 文件）——不再作为活动写面，
+  // 活动记忆能力从已启用 memory 插件（@juscite/dsh-memory）取；五路由/能力面/
+  // 注入槽在本进程内转发到插件 G2 面。插件缺席/未启用 = 具名输出「记忆插件不
+  // 可用」，文书工作不受阻。声明仍先于 delegate 构造（注入槽挂 delegate opts）。
   const memoryEnabled = !['off', '0', 'false'].includes(String(process.env.JUSCITE_MEMORY ?? '').trim().toLowerCase());
   const memoryStore = memoryEnabled
     ? new FileMemoryStore({
@@ -305,6 +306,9 @@ function main(): void {
         config: { enabled: true, maxInjectedRecords: 8 },
       })
     : undefined;
+  if (!memoryStore) {
+    process.stderr.write('[juscite runtime] 记忆插件不可用：JUSCITE_MEMORY=off，旧记忆面只读、活动记忆能力未装配（文书工作不受阻）\n');
+  }
   let delegate;
   // #165 S2：Pi 供应商集合与活面引用（/v1/runtime/models 读同一集合）
   let piBundle: ReturnType<typeof createPiModels> | undefined;
@@ -650,6 +654,13 @@ function main(): void {
       registerExternalContextToolNames(names);
     },
     registerToolPolicies: registerExternalToolPolicies,
+    // P15-W01 modelText（MEM-TEXT-API-01）：惰性 callback（不是启动即取）——
+    // 缺模型时由 completeText 在调用时抛 model_unavailable，不阻插件挂载。
+    modelTextComplete: (input) => {
+      const delegate = piDelegate;
+      if (!delegate) throw new Error('model_unavailable');
+      return delegate.completeText(input);
+    },
     logger: {
       info: (msg) => process.stderr.write(`[juscite runtime] ${msg}\n`),
       warn: (msg) => process.stderr.write(`[juscite runtime] WARN ${msg}\n`),

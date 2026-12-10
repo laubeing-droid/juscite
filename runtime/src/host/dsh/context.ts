@@ -56,6 +56,7 @@ export const DSH_SERVICE_KEY_MAP = {
   connection: { serviceKey: null, quality: '柜台自持（G2 fetch.register exact 路由 + requestRejection Host 栅栏；counter.ts；认证面=serve-entry 接线残项）' },
   storageDomain: { serviceKey: null, quality: '柜台自持（G5 域存储 KvTable/写链/原子落盘/changed 回调；counter.ts）' },
   workingDirectory: { serviceKey: null, quality: '柜台自持（G8 每线程 cwd get/ensure/set；counter.ts；原始项目目录字段=具名残项）' },
+  modelText: { serviceKey: 'modelText', quality: 'Juscite 扩展（拟新增；只暴露 complete(input)，不是上游 DSH llm 全 API；缺模型调用时抛 model_unavailable，不阻插件挂载）' },
 } as const;
 
 export type DshServiceKeyName = keyof typeof DSH_SERVICE_KEY_MAP;
@@ -128,6 +129,15 @@ export interface DshContextServices {
   workingDirectoryGet: (threadId: string) => string;
   workingDirectoryEnsure: (threadId: string) => Promise<string>;
   workingDirectorySet: (threadId: string, path: string) => Promise<string>;
+  /** P15-W01 modelText（MEM-TEXT-API-01）：宿主惰性 callback；缺省时调用侧具名 fail-closed。 */
+  modelTextComplete?: (input: {
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+    model: string;
+    temperature?: number;
+    maxTokens?: number;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number }>;
 }
 
 export interface DshPluginContextOptions {
@@ -495,6 +505,19 @@ export class DshPluginContext {
           }, (r) => r),
       };
     }
+    if (injected.has('modelText')) {
+      holder.modelText = {
+        // MEM-TEXT-API-01：只暴露 complete(input)；callback 未接线时调用具名 fail-closed
+        // （插件手工 CRUD 不依赖 modelText，挂载不受影响）。
+        complete: (input: unknown) =>
+          this.auditAsync('modelText', 'complete', () => {
+            if (!o.services.modelTextComplete) {
+              throw new DshBridgeError('bridge_unsupported_service', `${o.pluginId}: modelText service not wired (serve-entry lazy callback missing)`);
+            }
+            return o.services.modelTextComplete(input as Parameters<NonNullable<DshContextServices['modelTextComplete']>>[0]);
+          }, () => 'complete'),
+      };
+    }
     return holder;
   }
 
@@ -540,6 +563,8 @@ interface DshServiceHolder {
     ensure: () => Promise<string>;
     set: (path: string) => Promise<string>;
   };
+  /** P15-W01：modelText 柜台（MEM-TEXT-API-01，只暴露 complete）。 */
+  modelText?: { complete: (input: unknown) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number }> };
   [key: string]: unknown;
 }
 

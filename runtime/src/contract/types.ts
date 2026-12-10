@@ -379,6 +379,10 @@ export const ERROR_CODES = [
   // C5 数据隔离（port-plan §5.4.2 第二层）：数据根 owner.json 属主校验失败的
   // 具名错误码；守门在壳（唯一能拒绝启动的层），此处入契约面供报告/诊断引用。
   'data_owner_mismatch',
+  // P15-W01 记忆插件接管面（MEM-CAS-AND-STATE-01 / 施工单五路由转发）：
+  // 插件缺席=503 memory_plugin_unavailable；编辑版本不等=409 memory_revision_conflict。
+  'memory_plugin_unavailable',
+  'memory_revision_conflict',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -416,6 +420,9 @@ export const STATUS_OF_CODE: Record<ErrorCode, number> = {
   aborted: 499,
   // C5：数据根属主冲突 = conflict 族（owner.json schemaOwner 不符，拒绝初始化）。
   data_owner_mismatch: 409,
+  // P15-W01：插件缺席 503 / 编辑版本冲突 409（conflict 族）。
+  memory_plugin_unavailable: 503,
+  memory_revision_conflict: 409,
 };
 
 // 【批6-04（issue #18）H3 退役注记：WorkspaceStatus 接口（GET /v1/workspace/

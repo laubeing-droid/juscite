@@ -519,6 +519,8 @@ async function memorySearch(args: Record<string, unknown>, ctx: { threadId: stri
   if (memoryStringArg(args.category)) qs.set('category', memoryStringArg(args.category));
   if (args.include_deleted === true) qs.set('include_deleted', 'true');
   if (ctx.workspace) qs.set('workspace', ctx.workspace);
+  // P15-W01：补传本回合 threadId（P 侧按绑定定位案件 home 与绑定快照）。
+  qs.set('threadId', ctx.threadId);
   const limit = typeof args.limit === 'number' && Number.isFinite(args.limit)
     ? Math.min(50, Math.max(1, Math.floor(args.limit)))
     : 10;
@@ -541,6 +543,8 @@ async function memoryCreate(args: Record<string, unknown>, ctx: { threadId: stri
     category: memoryStringArg(args.category) || 'other',
     recallPolicy: memoryStringArg(args.recall_policy) || 'relevant',
     captureSource,
+    // P15-W01：补传本回合 threadId。
+    threadId: ctx.threadId,
     confidence:
       typeof args.confidence === 'number' && Number.isFinite(args.confidence)
         ? args.confidence
@@ -570,6 +574,11 @@ async function memoryUpdate(args: Record<string, unknown>, ctx: { threadId: stri
   if (!id) return new ToolResultIsError({ error: 'id is required' });
   const scope = memoryStringArg(args.scope);
   const body: Record<string, unknown> = {};
+  // P15-W01：补传本回合 threadId 与 CAS expectedRevision（P 侧编辑必带版本）。
+  body.threadId = ctx.threadId;
+  if (typeof args.expectedRevision === 'number' && Number.isFinite(args.expectedRevision)) {
+    body.expectedRevision = args.expectedRevision;
+  }
   if (memoryStringArg(args.content)) body.content = memoryStringArg(args.content);
   if (scope) body.scope = scope;
   if (memoryStringArg(args.category)) body.category = memoryStringArg(args.category);
@@ -594,11 +603,16 @@ async function memoryUpdate(args: Record<string, unknown>, ctx: { threadId: stri
   throw new ToolError(`memory_update failed (${result.status}: ${message})`);
 }
 
-async function memoryDelete(args: Record<string, unknown>): Promise<Record<string, unknown> | ToolResultIsError> {
+async function memoryDelete(args: Record<string, unknown>, ctx: { threadId: string; workspace?: string }): Promise<Record<string, unknown> | ToolResultIsError> {
   if (typeof args.id !== 'string' || !args.id.trim()) {
     return new ToolResultIsError({ error: 'id is required' });
   }
-  const result = await memoryFace(`/v1/memory/${encodeURIComponent(args.id.trim())}`, { method: 'DELETE' });
+  // P15-W01：签名补 ctx，DELETE 带本回合 threadId 与可选 expectedRevision（查询串透传）。
+  const qs = new URLSearchParams({ threadId: ctx.threadId });
+  if (typeof args.expectedRevision === 'number' && Number.isFinite(args.expectedRevision)) {
+    qs.set('expectedRevision', String(Math.floor(args.expectedRevision)));
+  }
+  const result = await memoryFace(`/v1/memory/${encodeURIComponent(args.id.trim())}?${qs.toString()}`, { method: 'DELETE' });
   if (result.status === 200) return { memory: result.body?.memory };
   throw new ToolError(`memory_delete failed (${result.status}: ${result.body?.message ?? 'no message'})`);
 }
@@ -1215,11 +1229,12 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
   },
   {
     name: 'memory_update',
-    description: 'Update or disable an existing long-term memory.',
+    description: 'Update or disable an existing long-term memory. Pass expectedRevision from the latest memory_search read; a stale value returns memory_revision_conflict (409) and the draft is kept.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string' },
+        expectedRevision: { type: 'number', description: 'Revision read from the latest memory_search/list (CAS guard).' },
         content: { type: 'string' },
         scope: { type: 'string', enum: ['user', 'workspace', 'project'] },
         category: { type: 'string', enum: ['profile', 'preference', 'workflow', 'project', 'interest', 'matter', 'other'] },
@@ -1240,12 +1255,15 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
     description: 'Delete a long-term memory by writing a tombstone.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string' } },
+      properties: {
+        id: { type: 'string' },
+        expectedRevision: { type: 'number', description: 'Revision read from the latest memory_search/list (CAS guard; optional - server deletes at the current revision when omitted).' },
+      },
       required: ['id'],
       additionalProperties: false,
     },
     policy: 'on-request',
-    run: (args) => memoryDelete(args),
+    run: (args, ctx) => memoryDelete(args, ctx),
   },
   // ---- C4 attachment trio (ROADMAP B6): the read face for user-uploaded
   // attachments. policy auto on all three (read-only). ----

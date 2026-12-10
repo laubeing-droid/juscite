@@ -76,6 +76,7 @@ import {
   memoryDiagnosticsFace,
   updateMemoryFace,
   type FileMemoryStore,
+  type MemoryPluginForwarder,
 } from './memory.js';
 import {
   attachmentDiagnosticsFace,
@@ -250,6 +251,36 @@ export interface DshClientBundleEntry {
   plugin: string;
   file: string;
   platform?: string;
+}
+
+/** P15-W01：memory 插件 G2 面转发器——connectionResolve 只返回 route 记录，
+ * 转发要真实执行 route.fetch(new Request(...))（host.ts connectionFetchResolve
+ * 同款语义）；插件路由缺席（未挂载）= forward 返回 null。G2 connection methods
+ * 闭集=GET/HEAD/POST：PATCH/DELETE 以 POST body _override 承载（P 侧方法覆盖）。 */
+function memoryPluginForwarderOf(ctx: RuntimeContext): MemoryPluginForwarder | undefined {
+  const resolve = ctx.dshPluginApi?.connectionResolve.bind(ctx.dshPluginApi);
+  if (!resolve) return undefined;
+  return {
+    async forward(path, init) {
+      const route = resolve(`/api/juscite-memory/${path}`);
+      if (!route) return null;
+      const method = init.method ?? 'GET';
+      if (!route.methods.includes(method)) return { status: 405, body: { code: 'validation_error', message: `memory plugin route ${path} allows ${route.methods.join(', ')} only` } };
+      let body = init.body;
+      let wireMethod = method;
+      if ((method === 'PATCH' || method === 'DELETE') && body !== undefined && typeof body === 'object') {
+        wireMethod = 'POST';
+        body = { ...(body as Record<string, unknown>), _override: method };
+      }
+      const response = await route.fetch(new Request(new URL(`/api/juscite-memory/${path}`, 'http://127.0.0.1').href, {
+        method: wireMethod,
+        headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }));
+      const responseBody = await (response as Response).json().catch(() => null);
+      return { status: (response as Response).status, body: responseBody };
+    },
+  };
 }
 
 /** #122 步3（验收②）：插件 Response → ServerResponse 投影（G2 fetch / G1
@@ -1002,8 +1033,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         attachments: await attachmentsCapabilityFace(ctx.attachmentStore),
         // C1 (ROADMAP B5, 2026-11-16): memory graduated to the REAL face -
         // five routes below; the decision-#9 unavailable stub is retired and
-        // guarded by probes/probe-b5-c1-memory.mjs
-        memory: await memoryCapabilityFace(ctx.memoryStore),
+        // guarded by probes/probe-b5-c1-memory.mjs. P15-W01：取 memory 插件
+        // 真实状态（P status 路由转发；插件缺席=disabled + memory plugin not mounted）。
+        memory: await memoryCapabilityFace(memoryPluginForwarderOf(ctx), ctx.memoryStore),
         // A8 (ROADMAP B7, 2026-11-16): delegation graduated to the REAL face -
         // the runtime service (child runs + budgets + the renderer child
         // payload) lives behind the /v1/runtime/delegation/* routes and the
@@ -1568,24 +1600,33 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // 404; POST answers 201 {memory} like the original jsonResponse(..., 201).
   // GET /v1/memory/diagnostics registers before nothing that could shadow it
   // (there is no GET /v1/memory/:id face), PATCH/DELETE own their verbs.
-  router.get('/v1/memory', async (_req, m) => listMemoriesFace(ctx.memoryStore, m.query));
+  // P15-W01：五路由改通用转发到 memory 插件 G2 面（GET/POST → P records
+  // 查询/新建，PATCH/DELETE → P 编辑带 expectedRevision，GET diagnostics →
+  // P 真实状态）；请求 body/query/status 原样转发，响应形状与状态码保兼容
+  // （201 创建、409 冲突、404 未知 id）；插件缺席 = 具名 503
+  // memory_plugin_unavailable，不回读旧空库冒成功。
+  router.get('/v1/memory', async (_req, m) => listMemoriesFace(memoryPluginForwarderOf(ctx), m.query));
   router.post('/v1/memory', async (_req, _m, body: unknown, res) => {
-    const memory = await createMemoryFace(ctx.memoryStore, body);
+    const memory = await createMemoryFace(memoryPluginForwarderOf(ctx), ctx.memoryStore, body);
     sendJson(res, 201, { memory });
     return undefined;
   });
-  router.get('/v1/memory/diagnostics', async () => memoryDiagnosticsFace(ctx.memoryStore));
+  router.get('/v1/memory/diagnostics', async () => memoryDiagnosticsFace(memoryPluginForwarderOf(ctx), ctx.memoryStore));
   router.patch('/v1/memory/:id', async (_req, m, body: unknown) => ({
-    memory: await updateMemoryFace(ctx.memoryStore, m.params.id!, body),
+    memory: await updateMemoryFace(memoryPluginForwarderOf(ctx), ctx.memoryStore, m.params.id!, body),
   }));
   router.delete('/v1/memory/:id', async (_req, m) => {
     // original wire shapes: soft delete -> {memory}; ?permanent=true purge
-    // -> {id, purged:true} (routes/memory.js:68-71)
+    // -> {id, purged:true} (routes/memory.js:68-71)；expectedRevision 由查询串透传。
     const permanent = m.query.get('permanent') === 'true';
+    const expectedRevisionRaw = m.query.get('expectedRevision');
+    const expectedRevision = expectedRevisionRaw !== null && expectedRevisionRaw !== ''
+      ? Number(expectedRevisionRaw)
+      : undefined;
     if (permanent) {
-      return await deleteMemoryFace(ctx.memoryStore, m.params.id!, true);
+      return await deleteMemoryFace(memoryPluginForwarderOf(ctx), ctx.memoryStore, m.params.id!, true, expectedRevision);
     }
-    return { memory: await deleteMemoryFace(ctx.memoryStore, m.params.id!, false) };
+    return { memory: await deleteMemoryFace(memoryPluginForwarderOf(ctx), ctx.memoryStore, m.params.id!, false, expectedRevision) };
   });
   // ---- C2 知识库: retired 2026-11-24 (#120, 业主「knowledge 也要砍」) — the 14
   // REAL knowledge routes + the 6 unknown-action 501 stubs left with the

@@ -354,7 +354,8 @@ const BASELINE_CAPS = {
   tools: { status: 'available', enabled: true },
   mcp: { status: 'unavailable', enabled: false, available: false, reason: 'no tool face (stub delegate - JUSCITE_DELEGATE=stub explicit probe seam)', configuredServers: 0, connectedServers: 0, toolCount: 0, search: { enabled: false, mode: 'auto', active: false, indexedToolCount: 0, advertisedToolCount: 0 } },
   attachments: { status: 'available', enabled: true, available: true, maxImageBytes: 5242880, maxImageDimension: 4096, allowedMimeTypes: ['*/*'], textFallbackMaxBase64Bytes: 524288, textFallbackMaxImageDimension: 1280, textFallbackPreferredMimeType: 'image/webp' },
-  memory: { status: 'available', enabled: true, available: true, scopes: ['user', 'workspace', 'project'], maxInjectedRecords: 8 },
+  // P15-W01：memoryCapabilityFace 改取 memory 插件真实状态——插件缺席（stub runtime 不挂插件）= disabled + memory plugin not mounted（施工单固定行为，替代旧 store 面 available）。
+  memory: { status: 'disabled', enabled: false, available: false, reason: 'memory plugin not mounted', scopes: ['user', 'workspace', 'project'], maxInjectedRecords: 8 },
   delegation: { status: 'available', enabled: true, available: true, maxParallel: 2, maxChildRuns: 8 },
 };
 

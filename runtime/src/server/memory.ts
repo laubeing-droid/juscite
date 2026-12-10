@@ -20,7 +20,7 @@
  * capability_unavailable "memory store is unavailable" (list/create/update/
  * delete only - diagnostics keeps the original all-zero 200).
  */
-import { RuntimeApiError } from '../contract/types.js';
+import { RuntimeApiError, ERROR_CODES } from '../contract/types.js';
 import {
   MEMORY_CATEGORIES,
   MEMORY_SCOPES,
@@ -40,11 +40,33 @@ import type { FileMemoryStore } from '../memory/memory-store.js';
 
 export type { FileMemoryStore };
 
-function requireStore(store: FileMemoryStore | undefined): FileMemoryStore {
-  if (!store) {
-    throw new RuntimeApiError('capability_unavailable', 'memory store is unavailable', 503);
+/**
+ * P15-W01：memory 插件 G2 面转发器（http-server 用 ctx.dshPluginApi.connectionResolve
+ * + route.fetch 真实执行；forward 返回 null = 插件缺席/未挂载）。
+ */
+export interface MemoryPluginForwarder {
+  forward(path: string, init: { method?: string; body?: unknown }): Promise<{ status: number; body: any } | null>;
+}
+
+/** P15-W01：插件缺席 = 具名 503 memory_plugin_unavailable，不回读旧空库冒成功。 */
+function requireForwarder(forwarder: MemoryPluginForwarder | undefined): MemoryPluginForwarder {
+  if (!forwarder) {
+    throw new RuntimeApiError('memory_plugin_unavailable', 'memory plugin not mounted (activity memory capability unavailable)', 503);
   }
-  return store;
+  return forwarder;
+}
+
+/** P15-W01：把 P 面的 {ok:false, code, error} 状态码透传成旧 RuntimeApiError 形状。 */
+function memoryPluginError(status: number, body: any): never {
+  const rawCode = String(body?.code ?? 'invalid_request');
+  const message = String(body?.error ?? body?.message ?? `memory plugin error HTTP ${status}`);
+  if (rawCode === 'memory_revision_conflict' || status === 409) {
+    throw new RuntimeApiError('memory_revision_conflict', `${message}（请重读当前版本后按新 expectedRevision 重提，草稿已保留）`, 409);
+  }
+  const code = (ERROR_CODES as readonly string[]).includes(rawCode)
+    ? (rawCode as RuntimeApiError['code'])
+    : 'invalid_request';
+  throw new RuntimeApiError(code, message, status >= 400 ? status : 400);
 }
 
 function validationError(message: string, issues?: unknown): never {
@@ -110,94 +132,169 @@ export function parseMemoryListQuery(searchParams: URLSearchParams): MemoryListQ
 }
 
 export async function listMemoriesFace(
-  store: FileMemoryStore | undefined,
+  forwarderOrStore: MemoryPluginForwarder | FileMemoryStore | undefined,
   searchParams: URLSearchParams,
 ): Promise<{ memories: MemoryRecord[]; total: number }> {
-  const target = requireStore(store);
-  return target.listPage(parseMemoryListQuery(searchParams));
+  // P15-W01：优先转发 memory 插件 G2 面；forwarder 缺席（对象是旧 store）时若
+  // 也没有插件 → 具名 503，不回读旧空库冒成功。
+  const forwarder = asForwarder(forwarderOrStore);
+  if (forwarder) {
+    requireForwarder(forwarder);
+    const query = parseMemoryListQuery(searchParams);
+    const params = new URLSearchParams();
+    params.set('query', query.query ?? '');
+    if (query.scope) params.set('scope', query.scope);
+    if (query.category) params.set('category', query.category);
+    if (query.state) params.set('state', query.state);
+    if (query.workspace) params.set('workspace', query.workspace);
+    if (query.project) params.set('project', query.project);
+    if (query.includeDeleted) params.set('includeInactive', '1');
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.offset !== undefined) params.set('offset', String(query.offset));
+    const result = await forwarder.forward(`records?${params.toString()}`, { method: 'GET' });
+    if (!result) throw pluginMissing();
+    if (result.status !== 200 || result.body?.ok !== true) memoryPluginError(result.status, result.body);
+    return { memories: Array.isArray(result.body.memories) ? result.body.memories : [], total: Number(result.body.total ?? 0) };
+  }
+  throw pluginMissing();
+}
+
+function asForwarder(value: MemoryPluginForwarder | FileMemoryStore | undefined): MemoryPluginForwarder | null {
+  if (!value) return null;
+  if (typeof (value as MemoryPluginForwarder).forward === 'function') return value as MemoryPluginForwarder;
+  return null;
+}
+
+function pluginMissing(): never {
+  throw new RuntimeApiError('memory_plugin_unavailable', 'memory plugin not mounted (activity memory capability unavailable)', 503);
 }
 
 export async function createMemoryFace(
-  store: FileMemoryStore | undefined,
+  forwarder: MemoryPluginForwarder | undefined,
+  _store: FileMemoryStore | undefined,
   body: unknown,
 ): Promise<MemoryRecord> {
-  const target = requireStore(store);
+  requireForwarder(forwarder);
   const parsed = validateMemoryCreateRequest(body);
   if (!parsed.ok) validationError('invalid memory create body', parsed.issues);
-  try {
-    return await target.create(parsed.value);
-  } catch (error) {
-    memoryMutationError(error);
+  const payload: Record<string, unknown> = { ...(parsed.value as unknown as Record<string, unknown>) };
+  if (body && typeof body === 'object' && typeof (body as Record<string, unknown>).threadId === 'string') {
+    payload.threadId = (body as Record<string, unknown>).threadId;
   }
+  const result = await forwarder!.forward('records', { method: 'POST', body: payload });
+  if (!result) throw pluginMissing();
+  if (result.status !== 201 || result.body?.ok !== true) memoryPluginError(result.status, result.body);
+  return result.body.memory as MemoryRecord;
 }
 
 export async function updateMemoryFace(
-  store: FileMemoryStore | undefined,
+  forwarder: MemoryPluginForwarder | undefined,
+  _store: FileMemoryStore | undefined,
   id: string,
   body: unknown,
 ): Promise<MemoryRecord> {
-  const target = requireStore(store);
+  requireForwarder(forwarder);
   const parsed = validateMemoryUpdateRequest(body);
   if (!parsed.ok) validationError('invalid memory update body', parsed.issues);
-  try {
-    return await target.update(id, parsed.value);
-  } catch (error) {
-    memoryMutationError(error);
-  }
+  const source = (body ?? {}) as Record<string, unknown>;
+  const expectedRevision = source.expectedRevision;
+  const payload: Record<string, unknown> = {
+    id,
+    ...(parsed.value as unknown as Record<string, unknown>),
+  };
+  if (expectedRevision !== undefined) payload.expectedRevision = expectedRevision;
+  if (typeof source.threadId === 'string') payload.threadId = source.threadId;
+  const result = await forwarder!.forward('records', { method: 'PATCH', body: payload });
+  if (!result) throw pluginMissing();
+  if (result.status !== 200 || result.body?.ok !== true) memoryPluginError(result.status, result.body);
+  return result.body.memory as MemoryRecord;
 }
 
 export async function deleteMemoryFace(
-  store: FileMemoryStore | undefined,
+  forwarder: MemoryPluginForwarder | undefined,
+  _store: FileMemoryStore | undefined,
   id: string,
   permanent: boolean,
+  expectedRevision?: number,
 ): Promise<MemoryRecord | { id: string; purged: boolean }> {
-  const target = requireStore(store);
-  try {
-    if (permanent) {
-      return await target.purge(id);
-    }
-    return await target.delete(id);
-  } catch (error) {
-    memoryMutationError(error);
-  }
+  requireForwarder(forwarder);
+  const payload: Record<string, unknown> = { id, purge: permanent };
+  if (expectedRevision !== undefined) payload.expectedRevision = expectedRevision;
+  const result = await forwarder!.forward('records', { method: 'DELETE', body: payload });
+  if (!result) throw pluginMissing();
+  if (result.status !== 200 || result.body?.ok !== true) memoryPluginError(result.status, result.body);
+  if (result.body.purged === true) return { id: String(result.body.id ?? id), purged: true };
+  return result.body.memory as MemoryRecord;
 }
 
-export async function memoryDiagnosticsFace(store: FileMemoryStore | undefined): Promise<MemoryDiagnostics> {
-  // original memoryDiagnostics: no store keeps a 200 all-zero shape
-  if (!store) {
-    return { enabled: false, rootDir: '', activeCount: 0, tombstoneCount: 0, lastInjectedIds: [] };
-  }
-  return store.diagnostics();
+export async function memoryDiagnosticsFace(
+  forwarder: MemoryPluginForwarder | undefined,
+  store: FileMemoryStore | undefined,
+): Promise<MemoryDiagnostics> {
+  // P15-W01：取 memory 插件真实状态（P status 路由）；lastInjectedIds 仍来自
+  // 本进程注入槽的记录源（store.setLastInjected 时点不变）。插件缺席 = 具名 503，
+  // 不回读旧空库冒成功（原「无 store 保持 200 全零形状」随活动面接管退役）。
+  if (!forwarder) throw pluginMissing();
+  const result = await forwarder.forward('status', { method: 'GET' });
+  if (!result) throw pluginMissing();
+  if (result.status !== 200 || result.body?.available !== true) memoryPluginError(result.status, result.body);
+  const lastInjected = store ? (await store.diagnostics()).lastInjectedIds : [];
+  return {
+    enabled: result.body.enabled === true,
+    rootDir: String(result.body.rootDir ?? ''),
+    activeCount: Number(result.body.activeCount ?? 0),
+    tombstoneCount: Number(result.body.tombstoneCount ?? 0),
+    lastInjectedIds: Array.isArray(lastInjected) ? lastInjected : [],
+  };
 }
 
 /** GET /v1/runtime/info capabilities.memory block (audit §C1 ②-5: the
  * `{…state, scopes, maxInjectedRecords}` shape, original
- * contracts/capabilities.js:300-303 + providerCapabilityState). */
-export async function memoryCapabilityFace(store?: FileMemoryStore): Promise<{
+ * contracts/capabilities.js:300-303 + providerCapabilityState).
+ * P15-W01：改取 memory 插件真实状态（P status 路由的 {status,enabled,available,
+ * reason,scopes,maxInjectedRecords} 加本轮注入 memoryIds）；插件缺席 = status
+ * 'disabled' 且 reason='memory plugin not mounted'。 */
+export async function memoryCapabilityFace(
+  forwarder: MemoryPluginForwarder | undefined,
+  _store?: FileMemoryStore,
+): Promise<{
   status: 'available' | 'disabled';
   enabled: boolean;
   available: boolean;
   reason?: string;
   scopes: string[];
   maxInjectedRecords: number;
+  memoryIds?: string[];
 }> {
-  const enabled = Boolean(store?.options.config.enabled);
-  if (!enabled) {
+  if (!forwarder) {
     return {
       status: 'disabled',
       enabled: false,
       available: false,
-      reason: 'memory is disabled by config',
+      reason: 'memory plugin not mounted',
+      scopes: [...MEMORY_SCOPES],
+      maxInjectedRecords: DEFAULT_MEMORY_MAX_INJECTED_RECORDS,
+    };
+  }
+  const result = await forwarder.forward('status', { method: 'GET' });
+  if (!result || result.status !== 200 || result.body?.available !== true) {
+    return {
+      status: 'disabled',
+      enabled: false,
+      available: false,
+      reason: 'memory plugin not mounted',
       scopes: [...MEMORY_SCOPES],
       maxInjectedRecords: DEFAULT_MEMORY_MAX_INJECTED_RECORDS,
     };
   }
   return {
     status: 'available',
-    enabled: true,
+    enabled: result.body.enabled === true,
     available: true,
-    scopes: [...MEMORY_SCOPES],
-    maxInjectedRecords: store!.options.config.maxInjectedRecords,
+    reason: typeof result.body.reason === 'string' && result.body.reason ? result.body.reason : undefined,
+    scopes: Array.isArray(result.body.scopes) ? result.body.scopes : [...MEMORY_SCOPES],
+    maxInjectedRecords: Number(result.body.maxInjectedRecords ?? DEFAULT_MEMORY_MAX_INJECTED_RECORDS),
+    memoryIds: Array.isArray(result.body.memoryIds) ? result.body.memoryIds : [],
   };
 }
 
