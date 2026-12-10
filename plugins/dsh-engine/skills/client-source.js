@@ -162,6 +162,99 @@ import React from 'react'
       data?.validationErrors?.length > 0 && h('p', { role: 'note', style: { fontSize: 12, color: 'var(--ds-text-muted)' } }, `${data.validationErrors.length} 项技能未通过原目录校验，未作为可用技能列出。`))
   }
   const control = { font: 'inherit', fontSize: 13, padding: '8px 12px', border: '1px solid var(--ds-border)', borderRadius: 6, background: 'var(--ds-surface-card)', color: 'var(--ds-text)' }
+  // P02-W56（A0630）：现 docs 文档列表选择器数据面（需材料动作拿稳定文档
+  // ID/revision 用；与 docs 客户端同一 API 基路径，不自建第二文档面）。
+  async function docsApi(path, body) {
+    const reply = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(reply.body)
+    if (!reply.ok) throw new Error(value.error || value.message || '文书操作未完成')
+    return value
+  }
+  // P02-W56（A0630）：快捷动作启停/排序面板——列表由服务端按现 catalog 过滤
+  // （绑定技能已卸载/停用的动作不回视图，旧动作不能绕过重新注入）；启停/排序/
+  // 改名走 quick-actions 偏好面；启动把「明确选 Skill + 用户输入」交 onAskAgent
+  // owner prop 发既有对话（docs 页同款 owner prop，不另起对话面/第二加载器）。
+  function QuickActionsPanel({ onAskAgent } = {}) {
+    const [actions, setActions] = useState(null), [skills, setSkills] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+    const [newSkill, setNewSkill] = useState(''), [newTitle, setNewTitle] = useState(''), [newPrompt, setNewPrompt] = useState(''), [newNeedsMaterial, setNewNeedsMaterial] = useState(false)
+    const [picking, setPicking] = useState(null), [docQuery, setDocQuery] = useState(''), [docs, setDocs] = useState(null)
+    const load = async () => {
+      const [list, catalogList] = await Promise.all([skillsApi('quick-actions?surface=app'), api('list')])
+      setActions(list.actions || [])
+      setSkills((catalogList.skills || []).filter(skill => skill.enabled !== false))
+    }
+    useEffect(() => { let alive = true; load().catch(error => { if (alive) setError(error.message) }); return () => { alive = false } }, [])
+    const act = async work => { setBusy(true); setError(''); try { await work(); await load() } catch (error) { setError(error.message) } finally { setBusy(false) } }
+    const create = () => act(async () => {
+      if (!newSkill) throw new Error('请选择要绑定的技能')
+      await skillsApi('quick-actions', { skillId: newSkill, ...(newTitle.trim() ? { title: newTitle.trim() } : {}), prompt: newPrompt, needsMaterial: newNeedsMaterial, order: (actions || []).length })
+      setNewTitle(''); setNewPrompt(''); setNewNeedsMaterial(false)
+    })
+    const patch = (id, fields) => act(() => skillsApi('quick-actions/update', { id, ...fields }))
+    const move = (action, direction) => act(async () => {
+      const at = actions.findIndex(item => item.id === action.id)
+      const neighbor = actions[at + direction]
+      if (!neighbor) return
+      await skillsApi('quick-actions/update', { id: action.id, order: neighbor.order })
+      await skillsApi('quick-actions/update', { id: neighbor.id, order: action.order })
+    })
+    const rename = action => { const title = window.prompt('新名称', action.title); if (title && title.trim()) patch(action.id, { title: title.trim() }) }
+    const run = async action => {
+      if (!onAskAgent) throw new Error('当前工作台尚未接入对话')
+      if (!action.needsMaterial) { await onAskAgent('@' + action.skillId + ' ' + action.prompt); return }
+      // 需材料动作：先经现 docs 文档列表选择器拿稳定文档 ID/revision，再发既有对话。
+      setDocQuery(''); setDocs(null); setPicking(action)
+    }
+    const searchDocs = async () => { const value = await docsApi('documents?query=' + encodeURIComponent(docQuery)); setDocs(value.documents || []) }
+    const launchWith = async doc => {
+      const action = picking
+      if (!action || !onAskAgent) return
+      setPicking(null)
+      await onAskAgent('@' + action.skillId + ' 处理文档 ' + doc.title + '（document_id=' + doc.id + '，revision=' + doc.revision + '）\n' + action.prompt)
+    }
+    return h('section', { 'data-quick-actions-panel': '', style: { font: 'inherit', color: 'var(--ds-text)', maxWidth: 960, margin: 'auto', padding: 24 } },
+      h('h2', { style: { fontSize: 18, margin: '0 0 8px' } }, '快捷动作'),
+      h('p', { style: { fontSize: 13, color: 'var(--ds-text-muted)', margin: '0 0 16px' } }, '一键启动已装技能。绑定的技能卸载或停用后动作自动隐藏；停用的动作不消失，可再启用。'),
+      error && h('p', { role: 'alert', style: { background: 'var(--ds-surface-subtle)', padding: 12 } }, error),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 16px' } },
+        h('select', { 'aria-label': '选择技能', value: newSkill, disabled: busy, onChange: event => setNewSkill(event.target.value), style: control },
+          h('option', { value: '' }, '选择技能…'),
+          (skills || []).map(skill => h('option', { key: skill.id, value: skill.id }, skill.name))),
+        h('input', { 'aria-label': '动作名称', placeholder: '动作名称（缺省用技能名）', value: newTitle, disabled: busy, onChange: event => setNewTitle(event.target.value), style: control }),
+        h('input', { 'aria-label': '提示词', placeholder: '提示词', value: newPrompt, disabled: busy, onChange: event => setNewPrompt(event.target.value), style: { ...control, flex: 1, minWidth: 160 } }),
+        h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 13 } }, h('input', { type: 'checkbox', 'aria-label': '需材料', disabled: busy, checked: newNeedsMaterial, onChange: event => setNewNeedsMaterial(event.target.checked) }), '需材料'),
+        h('button', { type: 'button', disabled: busy, onClick: create, style: control }, '新建动作')),
+      actions === null && h('p', { role: 'status' }, '正在读取快捷动作…'),
+      actions !== null && actions.length === 0 && h('p', { style: { padding: '16px 0', color: 'var(--ds-text-muted)' } }, '还没有快捷动作。'),
+      (actions || []).map((action, index) => h('div', { key: action.id, style: { borderTop: '1px solid var(--ds-border)', padding: '12px 0', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' } },
+        h('div', { style: { minWidth: 0 } },
+          h('strong', { style: { fontSize: 14 } }, action.title),
+          h('span', { style: { fontSize: 11, color: 'var(--ds-text-muted)', marginLeft: 8 } }, '@' + action.skillId + (action.needsMaterial ? ' · 需材料' : '')),
+          action.prompt && h('p', { style: { fontSize: 12, color: 'var(--ds-text-muted)', margin: '4px 0 0', overflowWrap: 'anywhere' } }, action.prompt)),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 } },
+          h('button', { type: 'button', 'aria-label': '启动' + action.title, disabled: busy, style: control, onClick: () => run(action) }, '启动'),
+          h('button', { type: 'button', 'aria-label': '上移' + action.title, disabled: busy || index === 0, style: control, onClick: () => move(action, -1) }, '↑'),
+          h('button', { type: 'button', 'aria-label': '下移' + action.title, disabled: busy || index === actions.length - 1, style: control, onClick: () => move(action, 1) }, '↓'),
+          h('button', { type: 'button', disabled: busy, style: control, onClick: () => rename(action) }, '改名'),
+          h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 13 } },
+            h('input', { type: 'checkbox', 'aria-label': '启用' + action.title, disabled: busy, checked: action.enabled !== false, onChange: event => patch(action.id, { enabled: event.target.checked }) }), action.enabled === false ? '已停用' : '已启用'),
+          h('button', { type: 'button', disabled: busy, style: control, onClick: () => { if (window.confirm('删除快捷动作「' + action.title + '」？')) act(() => skillsApi('quick-actions/delete', { id: action.id })) } }, '删除')))),
+      picking && h('div', { role: 'dialog', 'aria-label': '选择材料文档', style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 } },
+        h('div', { style: { background: 'var(--ds-surface-card)', border: '1px solid var(--ds-border)', borderRadius: 8, padding: 20, maxWidth: 560, width: '90%', maxHeight: '70vh', overflow: 'auto' } },
+          h('h3', { style: { fontSize: 15, margin: '0 0 8px' } }, '为「' + picking.title + '」选择材料文档'),
+          h('div', { style: { display: 'flex', gap: 8, margin: '0 0 12px' } },
+            h('input', { 'aria-label': '搜索文档', value: docQuery, onChange: event => setDocQuery(event.target.value), style: { ...control, flex: 1 } }),
+            h('button', { type: 'button', onClick: searchDocs, style: control }, '搜索')),
+          docs === null && h('p', { role: 'status', style: { fontSize: 13 } }, '输入关键词搜索现文书库…'),
+          docs !== null && docs.length === 0 && h('p', { style: { fontSize: 13, color: 'var(--ds-text-muted)' } }, '没有匹配的文档。'),
+          (docs || []).map(doc => h('div', { key: doc.id, style: { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: '1px solid var(--ds-border)' } },
+            h('span', { style: { fontSize: 13, overflowWrap: 'anywhere' } }, doc.title + '（rev ' + doc.revision + '）'),
+            h('button', { type: 'button', style: control, onClick: () => launchWith(doc) }, '选择并启动'))),
+          h('div', { style: { marginTop: 12 } }, h('button', { type: 'button', style: control, onClick: () => setPicking(null) }, '取消')))))
+  }
   export default { name: 'juscite-skills-client', inject: ['slots'], apply(ctx) {
     ctx.slots.register({ name: 'sidebar.pages', key: 'skills-catalog', id: 'skills-catalog', scope: 'application', category: 'knowledge', label: '本机技能', order: 40 }, () => h(SkillsPanel))
+    // P02-W56（A0630）：快捷动作面板新挂载点（独立 sidebar 页；owner props 含
+    // 宿主 onAskAgent——同一 factory 打回原 client.js，不加第二 React/新加载器）。
+    ctx.slots.register({ name: 'sidebar.pages', key: 'skills-quick-actions', id: 'skills-quick-actions', scope: 'application', category: 'knowledge', label: '快捷动作', order: 41 }, props => h(QuickActionsPanel, props))
   } }

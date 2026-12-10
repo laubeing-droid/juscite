@@ -1864,3 +1864,296 @@ print('SKILL-ASSET-CHECKS-PASSED', sum(len(v) for v in checks.values()))
   assert.ok(bundled.includes('renderCompliancePanel') && bundled.includes('compliance-manifest')
     && bundled.includes('COMPLIANCE_METHOD_STEPS'), '客户端源编译通过且产物含合规面板/manifest 路由/步骤表');
 });
+
+// P02-W56 断言共用：合成 DOCX（页眉+表格）/读回检查（页眉/表格数/标记），python-docx 同 docs 链依赖面。
+const P02W56_SKILL_MD = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n合成技能正文（探针专用，无外部引用）。`;
+
+section('P02-W56', '技能快捷动作与技能资产补齐（动作 CRUD/权限/资产校验/德国目录回填）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const { createHash } = await import('node:crypto');
+
+  const sha = value => createHash('sha256').update(value).digest('hex');
+  const python = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(python && existsSync(python), 'py launcher 可用（合成 DOCX 前置）');
+  const runPy = (script, ...args) => {
+    const result = spawnSync(python, ['-X', 'utf8', '-c', script, ...args], { encoding: 'utf8', timeout: 90000 });
+    if (result.status !== 0) throw new Error('python 步骤失败：' + (result.stderr || result.stdout));
+    const last = (result.stdout || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
+    try { return JSON.parse(last); } catch { return null; }
+  };
+  const synthDocx = (path, headerText, paragraphs, tableRows) => runPy([
+    'import sys', 'from docx import Document', 'd = Document()',
+    'd.sections[0].header.paragraphs[0].text = ' + JSON.stringify(headerText || '合成页眉 P02-W56'),
+    ...paragraphs.map(text => 'd.add_paragraph(' + JSON.stringify(text) + ')'),
+    ...(tableRows && tableRows.length ? [
+      't = d.add_table(rows=' + tableRows.length + ', cols=' + tableRows[0].length + ')',
+      ...tableRows.flatMap((row, i) => row.map((cell, j) => 't.rows[' + i + '].cells[' + j + '].text = ' + JSON.stringify(cell))),
+    ] : []),
+    'd.save(sys.argv[1])',
+  ].join('\n'), path);
+  const fillDocx = (srcPath, outPath, marker) => runPy([
+    'import sys', 'from docx import Document', 'd = Document(sys.argv[1])',
+    'd.add_paragraph(' + JSON.stringify('试填字段：甲方名称=' + marker) + ')',
+    'if d.tables: d.tables[0].rows[0].cells[0].text += ' + JSON.stringify(' [试填]'),
+    'd.save(sys.argv[2])',
+  ].join('\n'), srcPath, outPath);
+  const inspectDocx = (path, marker) => runPy([
+    'import sys, json', 'from docx import Document', 'd = Document(sys.argv[1])',
+    'header = d.sections[0].header.paragraphs[0].text if d.sections and d.sections[0].header else ""',
+    'text = chr(10).join(p.text for p in d.paragraphs)',
+    'cells = chr(10).join(c.text for t in d.tables for r in t.rows for c in r.cells)',
+    'print(json.dumps({"header": header, "tables": len(d.tables), "hasMarker": (' + JSON.stringify(marker) + ' in text) or (' + JSON.stringify(marker) + ' in cells), "firstText": next((p.text for p in d.paragraphs if p.text.strip()), "")}))',
+  ].join('\n'), path);
+
+  const work = join(repo, 'probes/out', 'abs-p02w56-' + Date.now());
+  mkdirSync(work, { recursive: true });
+  const ASSETS = join(repo, 'packaging', 'assets-src', 'skills');
+  const MIKE = '<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/mike-workflows/assistant-workflows';
+  const GERMAN_SRC = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/德国现金流缺项原件/liquiditaetsplanung/skills';
+  const GERMAN = ['liquiditaetsvorschau-3wochen', 'liquiditaetsvorschau-insolvenzrechtlich'];
+  const TEMPLATES = ['design-partner-draft', 'design-partner-review', 'dpa-draft', 'dpa-review', 'msa-draft', 'msa-review'];
+
+  // 合成技能树（catalog 发现根；不碰真源树）
+  const synthSkills = join(work, 'skills');
+  mkdirSync(join(synthSkills, 'synthetic-material'), { recursive: true });
+  mkdirSync(join(synthSkills, 'synthetic-prompt'), { recursive: true });
+  writeFileSync(join(synthSkills, 'synthetic-material', 'SKILL.md'), P02W56_SKILL_MD('synthetic-material', '合同审查与材料审阅（合成快捷动作夹具）'), 'utf8');
+  writeFileSync(join(synthSkills, 'synthetic-prompt', 'SKILL.md'), P02W56_SKILL_MD('synthetic-prompt', '要点列举与提示词快启（合成快捷动作夹具）'), 'utf8');
+
+  const savedEnv = ['JUSCITE_SKILL_ROOTS', 'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_ASSETS_SKILL_ROOT'].map(k => [k, process.env[k]]);
+  process.env.JUSCITE_SKILL_ROOTS = synthSkills;
+  process.env.JUSCITE_USER_SKILL_ROOT = join(work, 'user-skills');
+  process.env.JUSCITE_ASSETS_SKILL_ROOT = ASSETS;
+
+  const rmTree = (target, options) => rmSync(target, { recursive: true, force: true, ...options });
+  let rig, docsRig, calcRig;
+  try {
+    rig = await absorbRig({ plugins: ['skills'] });
+    const skillsFace = (path, body) => rig.request(path, body, 'skills');
+    const catalogFace = (path, body) => rig.request(path, body, 'skills-catalog');
+
+    // ── ① 动作 CRUD：建两个（需材料/纯 prompt）、排序、禁用、surface 闭集 ──
+    const qaMaterial = await skillsFace('/quick-actions', { skillId: 'synthetic-material', title: '材料快启', prompt: '请审阅所选材料并给出风险意见', needsMaterial: true, order: 0 });
+    assert.equal(qaMaterial.status, 200, '创建需材料快捷动作');
+    assert.equal(qaMaterial.body.action.skillId, 'synthetic-material', '动作绑定现 catalog 技能 ID');
+    assert.equal(qaMaterial.body.action.skill.title, 'synthetic-material', '动作回带技能视图（catalog 水合）');
+    const qaPrompt = await skillsFace('/quick-actions', { skillId: 'synthetic-prompt', prompt: '列出要点', order: 1 });
+    assert.equal(qaPrompt.status, 200, '创建纯 prompt 快捷动作');
+    assert.equal(qaPrompt.body.action.title, 'synthetic-prompt', '标题缺省取技能名（mike 同规则）');
+    const listAtFirst = await skillsFace('/quick-actions?surface=app');
+    assert.deepEqual(listAtFirst.body.actions.map(a => a.id), [qaMaterial.body.action.id, qaPrompt.body.action.id], '列表按 order asc + createdAt asc 排序');
+
+    const swapped = await skillsFace('/quick-actions/update', { id: qaPrompt.body.action.id, order: 0 });
+    assert.equal(swapped.status, 200, '排序更新（order 整数闭集内）');
+    await skillsFace('/quick-actions/update', { id: qaMaterial.body.action.id, order: 1 });
+    const listSwapped = await skillsFace('/quick-actions?surface=app');
+    assert.deepEqual(listSwapped.body.actions.map(a => a.id), [qaPrompt.body.action.id, qaMaterial.body.action.id], '排序生效（order asc）');
+    const badOrder = await skillsFace('/quick-actions/update', { id: qaPrompt.body.action.id, order: 1.5 });
+    assert.equal(badOrder.status, 400, 'order 非整数具名拒绝（mike isValidSortOrder 同规则）');
+    const disabled = await skillsFace('/quick-actions/update', { id: qaMaterial.body.action.id, enabled: false });
+    assert.equal(disabled.body.action.enabled, false, '禁用动作（enabled=false）');
+    const badSurface = await skillsFace('/quick-actions', { skillId: 'synthetic-material', surface: 'mobile' });
+    assert.equal(badSurface.status, 400, 'surface 越闭集（app|word）具名拒绝');
+    const wordAction = await skillsFace('/quick-actions', { skillId: 'synthetic-prompt', surface: 'word', order: 0 });
+    assert.equal(wordAction.status, 200, 'surface=word 动作可建');
+    const wordList = await skillsFace('/quick-actions?surface=word');
+    assert.equal(wordList.body.actions.length, 1, 'surface 过滤分面');
+
+    // ── ② 改名只改动作不改 Skill 本体 ──
+    const skillMdPath = join(synthSkills, 'synthetic-material', 'SKILL.md');
+    const skillShaBefore = sha(readFileSync(skillMdPath));
+    const renamed = await skillsFace('/quick-actions/update', { id: qaMaterial.body.action.id, title: '材料快启（改名）' });
+    assert.equal(renamed.body.action.title, '材料快启（改名）', '改名生效');
+    assert.equal(sha(readFileSync(skillMdPath)), skillShaBefore, '改名只改动作，Skill 本体字节不变');
+
+    // ── ③ 重启恢复：排序/禁用持久（场景「重启恢复」+ 预期 1 重启保持）──
+    await rig.reopen();
+    const listAfterReopen = await skillsFace('/quick-actions?surface=app');
+    assert.deepEqual(listAfterReopen.body.actions.map(a => [a.id, a.enabled]), [[qaPrompt.body.action.id, true], [qaMaterial.body.action.id, false]], '重启后动作排序与禁用状态持久（quick-actions.json 原子写恢复）');
+
+    // ── ④ 权限/降级：停用 Skill 动作隐藏；卸载 Skill 旧动作具名失效不能绕过 ──
+    await catalogFace('/activation', { id: 'synthetic-prompt', enabled: false });
+    const listWhileDisabled = await skillsFace('/quick-actions?surface=app');
+    assert.ok(!listWhileDisabled.body.actions.some(a => a.skillId === 'synthetic-prompt'), '停用绑定技能后动作隐藏（不能借列表露面）');
+    assert.equal(listWhileDisabled.body.hidden, 1, '隐藏计数具名暴露');
+    await catalogFace('/activation', { id: 'synthetic-prompt', enabled: true });
+    const listAfterEnable = await skillsFace('/quick-actions?surface=app');
+    assert.ok(listAfterEnable.body.actions.some(a => a.skillId === 'synthetic-prompt'), '恢复技能后动作回列表');
+
+    rmSync(join(synthSkills, 'synthetic-prompt'), { recursive: true, force: true });
+    await catalogFace('/refresh', {});
+    const listAfterUninstall = await skillsFace('/quick-actions?surface=app');
+    assert.ok(!listAfterUninstall.body.actions.some(a => a.skillId === 'synthetic-prompt'), '卸载绑定技能后旧动作隐藏（场景「降级」）');
+    const staleUpdate = await skillsFace('/quick-actions/update', { id: qaPrompt.body.action.id, title: '改名无效' });
+    assert.equal(staleUpdate.status, 400, '卸载后旧动作更新具名拒绝');
+    assert.match(staleUpdate.body.error, /已卸载或停用/, '具名失效（不绕过重新注入）');
+    const staleCreate = await skillsFace('/quick-actions', { skillId: 'synthetic-prompt', prompt: 'x' });
+    assert.equal(staleCreate.status, 400, '卸载后创建绑定同技能动作具名拒绝');
+    const staleDelete = await skillsFace('/quick-actions/delete', { id: qaPrompt.body.action.id });
+    assert.equal(staleDelete.status, 200, '删除旧动作仍可用（清理面不失效）');
+
+    // ── ⑤ 权限：跨工作区/越界资产引用具名拒（预期 1 末句，assets.js 单元面）──
+    const assetsModule = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/skills/assets.js')).href);
+    const escapeRef = assetsModule.resolveAssetPath(synthSkills, '../other-workspace-secret.docx');
+    assert.equal(escapeRef.unresolved, true, '跨工作区越界引用拒绝（无权限资产不可因旧引用启动）');
+    assert.match(escapeRef.reason, /路径越界/, '越界原因具名');
+    const driveRef = assetsModule.resolveAssetPath(synthSkills, 'D:/other-case/secret.docx');
+    assert.equal(driveRef.unresolved, true, '盘符绝对路径引用拒绝');
+    const sharedRef = assetsModule.resolveAssetPath(synthSkills, 'cross-skill-document-templates/dpa-draft/template.docx', [ASSETS]);
+    assert.equal(sharedRef.ok, true, '共享资产位（cross-skill-document-templates）可解析');
+    assert.equal(sharedRef.location, 'shared-assets', '共享位解析带 location 标记');
+
+    // ── ⑥ U0110/U0101 资产校验：真实 DOCX 过、假 ZIP/缺 document.xml 具名拒、引用未在包内报文件名 ──
+    const realDocxPath = join(work, 'real.docx');
+    synthDocx(realDocxPath, '合成页眉 P02-W56', ['委托代理合同（合成）', '甲方：{{甲方名称}}'], [['条款', '内容'], ['第一条', '合成条款']]);
+    const realDocx = readFileSync(realDocxPath);
+    const okReport = assetsModule.validateSkillPackage([
+      { relative: 'assets/template.docx', data: realDocx },
+      { relative: 'SKILL.md', data: Buffer.from('[模板](assets/template.docx)') },
+    ]);
+    assert.equal(okReport.docx.length, 1, '真实 DOCX 成员过最小包校验');
+    assert.equal(okReport.unresolved.length, 0, '包内引用全解析');
+    assert.throws(() => assetsModule.validateDocxTemplate('fake.docx', Buffer.from('这不是一个 ZIP 包，只是一段文本。')), /不是可读取的 ZIP 包/, '假 ZIP 具名拒绝（场景「失败」）');
+    const { writeZipEntries } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/skills/zipWrite.mjs')).href);
+    const noDocZip = writeZipEntries([{ relative: 'other.txt', data: Buffer.from('x') }]);
+    assert.throws(() => assetsModule.validateDocxTemplate('nodoc.docx', noDocZip), /缺少 word\/document\.xml/, '缺 document.xml 具名拒绝');
+    const missingRef = assetsModule.checkReferences('[模板](assets/缺件模板.docx)', new Set(['SKILL.md']));
+    assert.equal(missingRef.unresolved.length, 1, '引用未在包内被列出');
+    assert.equal(missingRef.unresolved[0].file, '缺件模板.docx', '引用未在包内报文件名');
+
+    // E2E：导入假 ZIP 被拒；真实 ZIP 导入成功且附件逐字节原样落盘
+    // （经 /import 现协议 JSON 分支传 .zip 文件路径——rig 回环对原始字节请求统一
+    // application/json，zip 原体分支由桌面壳直传，探针走文件路径同产品导入面）。
+    const fakeZipPath = join(work, 'fake.zip');
+    writeFileSync(fakeZipPath, writeZipEntries([
+      { relative: 'SKILL.md', data: Buffer.from(P02W56_SKILL_MD('p02w56-fake-zip', '假 ZIP 夹具')) },
+      { relative: 'assets/fake.docx', data: Buffer.from('不是 ZIP 的字节') },
+    ]));
+    const fakeImport = await skillsFace('/import', { path: fakeZipPath });
+    assert.equal(fakeImport.status, 400, '导入含假 DOCX 附件的技能 ZIP 具名拒绝');
+    assert.match(fakeImport.body.error, /不是可读取的 ZIP 包/, '拒绝原因具名到成员');
+    const realZipPath = join(work, 'real.zip');
+    writeFileSync(realZipPath, writeZipEntries([
+      { relative: 'SKILL.md', data: Buffer.from(P02W56_SKILL_MD('p02w56-docx-skill', '真实 DOCX 附件夹具')) },
+      { relative: 'assets/template.docx', data: realDocx },
+    ]));
+    const realImport = await skillsFace('/import', { path: realZipPath });
+    assert.equal(realImport.status, 200, '真实 DOCX 附件技能 ZIP 导入成功');
+    const installedAsset = join(rig.root, 'dsh', 'skills', 'p02w56-docx-skill', 'assets', 'template.docx');
+    assert.ok(existsSync(installedAsset), '安装时复制原二进制附件（installAssets 落盘）');
+    assert.equal(sha(readFileSync(installedAsset)), sha(realDocx), '安装后附件逐字节原样（不改写不解码）');
+    const manifestOf = JSON.parse(readFileSync(join(rig.root, 'dsh', 'skills', 'p02w56-docx-skill', 'manifest.json'), 'utf8'));
+    assert.equal(manifestOf.assetReferences, undefined, '包内引用全解析时 manifest 不带 assetReferences 字段');
+
+    // ── ⑦ 六份模板：目标路径逐字节 diff + legacy assets 发现（不再恒 []）──
+    for (const name of TEMPLATES) {
+      const copy = readFileSync(join(ASSETS, 'cross-skill-document-templates', name, 'template.docx'));
+      const original = readFileSync(join(MIKE, name, 'assets', 'template.docx'));
+      assert.ok(copy.equals(original), '六份模板逐字节一致：' + name);
+      assert.doesNotThrow(() => assetsModule.validateDocxTemplate(name + '/template.docx', copy), '模板原件过最小包校验：' + name);
+      assert.ok(readFileSync(join(ASSETS, name, 'SKILL.md'), 'utf8').includes('template.docx'), '原方法引用在位（SKILL.md 引 template.docx）：' + name);
+    }
+    const tplDetail = await catalogFace('/detail?id=design-partner-draft');
+    assert.ok(Array.isArray(tplDetail.body.assets) && tplDetail.body.assets.length === 1, 'legacy 包 assets 不再恒 []（assets/ 发现）');
+    assert.ok(existsSync(tplDetail.body.assets[0]), 'legacy assets 解析到真实文件');
+
+    // ── ⑧ 德国技能目录回填：两缺失引用回真实本地目录、引用相对路径保原样、中国案件不自动触发 ──
+    for (const name of GERMAN) {
+      const detail = await catalogFace('/detail?id=' + name);
+      assert.equal(detail.status, 200, '德国技能入目录：' + name);
+      assert.ok(detail.body.root.startsWith(ASSETS) && existsSync(detail.body.root), '悬空引用回真实本地目录：' + name);
+      const copied = readFileSync(join(ASSETS, name, 'SKILL.md'));
+      assert.equal(sha(copied), sha(readFileSync(join(GERMAN_SRC, name, 'SKILL.md'))), 'SKILL.md 与固定 commit 原件逐字节一致：' + name);
+    }
+    const germanMd = readFileSync(join(ASSETS, 'liquiditaetsvorschau-3wochen', 'SKILL.md'), 'utf8');
+    assert.ok(germanMd.includes('../../references/insolvenzpruefung.md'), '引用相对路径保原样（../../references/）');
+    assert.ok(germanMd.includes('Quellenpflicht') && germanMd.includes('§ 17'), '表格源/假设可见（Quellenpflicht 与 § 17 在方法正文）');
+    const chinaTurn = await catalogFace('/resolve-turn', { prompt: '请计算本案上诉期限：2026年3月2日判决书送达，十五日上诉期，节假日顺延；并给出中国法依据。' });
+    const chinaIds = (chinaTurn.body.activations || []).map(a => a.skillId);
+    assert.ok(!chinaIds.some(id => GERMAN.includes(id)), '默认中国案件不自动触发德国 10%/3 周判断（resolve-turn 不注入德法技能）');
+
+    // ── ⑨ 中国期限计算跑一次（不选德国包；calc 独立面）──
+    calcRig = await absorbRig({ plugins: ['calc'] });
+    const period = await calcRig.request('/calculate', { method: 'period.add_days', params: { start_date: '2026-03-02', days: 15 } }, 'calc');
+    assert.equal(period.status, 200, '中国期限计算可用（period.add_days）');
+    assert.equal(period.body.result.due_date, '2026-03-17', '期限计算结果正确（起算日+15 自然日）');
+
+    // ── ⑩ docs 原件链：六模板之一试填与重开；免责声明不自动覆盖中国法文稿 ──
+    docsRig = await absorbRig({ plugins: ['docs'], domain: 'docs' });
+    const tplBytes = readFileSync(join(ASSETS, 'cross-skill-document-templates', 'dpa-draft', 'template.docx'));
+    const imported = await docsRig.request('/docx/import', { filename: 'DPA模板.docx', contentBase64: tplBytes.toString('base64'), caseId: 'case-w56' });
+    assert.equal(imported.status, 200, '共享模板原件导入 docs 原件链');
+    const sourceDoc = imported.body.document;
+    const sourcePath = sourceDoc.attachment_path;
+    const sourceShaBefore = sha(readFileSync(sourcePath));
+    const copied = await docsRig.request('/documents/copy-template', { sourceDocId: sourceDoc.id, revision: sourceDoc.revision });
+    assert.equal(copied.status, 200, '模板复制（现 docs copy-template）');
+    const copyDoc = copied.body.documents[0];
+    const openCopy = await docsRig.request('/docx/open?documentId=' + encodeURIComponent(copyDoc.id));
+    const copyPath = join(work, 'copy.docx');
+    writeFileSync(copyPath, Buffer.from(openCopy.body.contentBase64, 'base64'));
+    assert.equal(sha(readFileSync(copyPath)), sha(tplBytes), '新 ID 副本逐字节等同源');
+    const tplView = inspectDocx(copyPath, '试填');
+    const filledPath = join(work, 'filled.docx');
+    fillDocx(copyPath, filledPath, '合成公司甲');
+    const filledView = inspectDocx(filledPath, '合成公司甲');
+    assert.equal(filledView.hasMarker, true, '合成字段试填写入副本');
+    assert.equal(filledView.tables, tplView.tables, '试填后表格不丢');
+    assert.equal(filledView.header, tplView.header, '试填后页眉不丢');
+    const saved = await docsRig.request('/docx/save', { documentId: copyDoc.id, expectedRevision: copyDoc.revision, contentBase64: readFileSync(filledPath).toString('base64'), note: '试填' });
+    assert.equal(saved.status, 200, '试填副本经版本链保存');
+    assert.equal(saved.body.revision, copyDoc.revision + 1, '保存为新 revision（重开可取）');
+    const reopened = await docsRig.request('/docx/open?documentId=' + encodeURIComponent(copyDoc.id));
+    const reopenedPath = join(work, 'reopened.docx');
+    writeFileSync(reopenedPath, Buffer.from(reopened.body.contentBase64, 'base64'));
+    const reopenedView = inspectDocx(reopenedPath, '合成公司甲');
+    assert.equal(reopenedView.hasMarker, true, '重开副本仍含试填字段');
+    assert.equal(reopenedView.tables, tplView.tables, '重开表格不丢');
+    assert.equal(sha(readFileSync(sourcePath)), sourceShaBefore, '全程源模板字节不变（拒绝建议不改源模板）');
+    const chinaPath = join(work, 'china.docx');
+    synthDocx(chinaPath, '中国法文稿页眉', ['委托代理合同（中国法，合成）', '甲方：合成公司乙；争议解决：适用中华人民共和国法律。'], [['条款', '内容'], ['第一条', '中国法委托条款']]);
+    const chinaImport = await docsRig.request('/docx/import', { filename: '中国法文稿.docx', contentBase64: readFileSync(chinaPath).toString('base64'), caseId: 'case-w56' });
+    const chinaCopy = await docsRig.request('/documents/copy-template', { sourceDocId: chinaImport.body.document.id, revision: chinaImport.body.document.revision });
+    const chinaOpen = await docsRig.request('/docx/open?documentId=' + encodeURIComponent(chinaCopy.body.documents[0].id));
+    const chinaCopyPath = join(work, 'china-copy.docx');
+    writeFileSync(chinaCopyPath, Buffer.from(chinaOpen.body.contentBase64, 'base64'));
+    const chinaView = inspectDocx(chinaCopyPath, '合成公司乙');
+    assert.equal(chinaView.hasMarker, true, '中国法文稿复制成功');
+    assert.ok(!chinaView.firstText.includes(tplView.firstText), '免责声明/法域条款不自动覆盖中国法文稿（mike 模板条款零注入）');
+    // 需材料选择链：两同名不同 ID 原件在现文档列表中稳定可辨（ID/revision 俱在，选择不串档）。
+    const sameTitle = await Promise.all(['同名材料（合成）', '同名材料（合成）'].map((title, index) =>
+      docsRig.request('/documents/create', { title, kind: '函件', case_id: 'case-w56-' + index })));
+    assert.equal(new Set(sameTitle.map(row => row.body.document.id)).size, 2, '两同名原件独立文书 ID');
+    const sameList = await docsRig.request('/documents?query=' + encodeURIComponent('同名材料（合成）'));
+    const matched = sameList.body.documents.filter(row => row.title === '同名材料（合成）');
+    assert.ok(matched.length >= 2 && new Set(matched.map(row => row.id)).size === matched.length, '现选择器列表同时给出两同名不同 ID 原件');
+    assert.ok(matched.every(row => Number.isInteger(row.revision)), '每个候选带稳定 revision（需材料动作按 ID/revision 启动）');
+  } finally {
+    if (rig) await rig.close();
+    if (docsRig) await docsRig.close();
+    if (calcRig) await calcRig.close();
+    for (const [k, v] of savedEnv) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    try { rmTree(work, { maxRetries: 20, retryDelay: 500 }); }
+    catch (cleanup) { console.log('P02-W56 cleanup deferred (' + cleanup.code + '): ' + work); }
+  }
+
+  // 客户端源编译 + 生成物含快捷动作面板与需材料选择器（esbuild 直调出临时 bundle；P02-W59 段同款）。
+  const { build } = createRequire(join(repo, 'shell-source/package.json'))('esbuild');
+  const bundlePath = join(repo, 'probes/out', `p02w56-client-check-${Date.now()}.cjs`);
+  await build({
+    entryPoints: [join(repo, 'plugins/dsh-engine/skills/client-source.js').replaceAll('\\', '/')],
+    outfile: bundlePath, bundle: true, format: 'cjs', platform: 'node',
+    external: ['react', 'react/jsx-runtime', 'react-dom/client', 'qrcode'],
+    nodePaths: [join(repo, 'shell-source/node_modules')], logLevel: 'warning',
+  });
+  const bundled = readFileSync(bundlePath, 'utf8');
+  assert.ok(bundled.includes('data-quick-actions-panel') && bundled.includes('quick-actions/update')
+    && bundled.includes('skills-quick-actions'), '客户端源编译通过且产物含快捷动作面板/更新路由/新挂载点');
+  assert.ok(bundled.includes('document_id=') && bundled.includes('revision=') && bundled.includes('onAskAgent'),
+    '需材料动作经现选择器拿稳定文档 ID/revision 并交 onAskAgent 发既有对话（不另起模型核）');
+});

@@ -280,8 +280,160 @@ function SkillsPanel() {
   );
 }
 var control = { font: "inherit", fontSize: 13, padding: "8px 12px", border: "1px solid var(--ds-border)", borderRadius: 6, background: "var(--ds-surface-card)", color: "var(--ds-text)" };
+async function docsApi(path, body) {
+  const reply = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-docs/" + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
+  const value = JSON.parse(reply.body);
+  if (!reply.ok) throw new Error(value.error || value.message || "\u6587\u4E66\u64CD\u4F5C\u672A\u5B8C\u6210");
+  return value;
+}
+function QuickActionsPanel({ onAskAgent } = {}) {
+  const [actions, setActions] = useState(null), [skills, setSkills] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [newSkill, setNewSkill] = useState(""), [newTitle, setNewTitle] = useState(""), [newPrompt, setNewPrompt] = useState(""), [newNeedsMaterial, setNewNeedsMaterial] = useState(false);
+  const [picking, setPicking] = useState(null), [docQuery, setDocQuery] = useState(""), [docs, setDocs] = useState(null);
+  const load = async () => {
+    const [list, catalogList] = await Promise.all([skillsApi("quick-actions?surface=app"), api("list")]);
+    setActions(list.actions || []);
+    setSkills((catalogList.skills || []).filter((skill) => skill.enabled !== false));
+  };
+  useEffect(() => {
+    let alive = true;
+    load().catch((error2) => {
+      if (alive) setError(error2.message);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const act = async (work) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+      await load();
+    } catch (error2) {
+      setError(error2.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const create = () => act(async () => {
+    if (!newSkill) throw new Error("\u8BF7\u9009\u62E9\u8981\u7ED1\u5B9A\u7684\u6280\u80FD");
+    await skillsApi("quick-actions", { skillId: newSkill, ...newTitle.trim() ? { title: newTitle.trim() } : {}, prompt: newPrompt, needsMaterial: newNeedsMaterial, order: (actions || []).length });
+    setNewTitle("");
+    setNewPrompt("");
+    setNewNeedsMaterial(false);
+  });
+  const patch = (id, fields) => act(() => skillsApi("quick-actions/update", { id, ...fields }));
+  const move = (action, direction) => act(async () => {
+    const at = actions.findIndex((item) => item.id === action.id);
+    const neighbor = actions[at + direction];
+    if (!neighbor) return;
+    await skillsApi("quick-actions/update", { id: action.id, order: neighbor.order });
+    await skillsApi("quick-actions/update", { id: neighbor.id, order: action.order });
+  });
+  const rename = (action) => {
+    const title = window.prompt("\u65B0\u540D\u79F0", action.title);
+    if (title && title.trim()) patch(action.id, { title: title.trim() });
+  };
+  const run = async (action) => {
+    if (!onAskAgent) throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u5BF9\u8BDD");
+    if (!action.needsMaterial) {
+      await onAskAgent("@" + action.skillId + " " + action.prompt);
+      return;
+    }
+    setDocQuery("");
+    setDocs(null);
+    setPicking(action);
+  };
+  const searchDocs = async () => {
+    const value = await docsApi("documents?query=" + encodeURIComponent(docQuery));
+    setDocs(value.documents || []);
+  };
+  const launchWith = async (doc) => {
+    const action = picking;
+    if (!action || !onAskAgent) return;
+    setPicking(null);
+    await onAskAgent("@" + action.skillId + " \u5904\u7406\u6587\u6863 " + doc.title + "\uFF08document_id=" + doc.id + "\uFF0Crevision=" + doc.revision + "\uFF09\n" + action.prompt);
+  };
+  return h(
+    "section",
+    { "data-quick-actions-panel": "", style: { font: "inherit", color: "var(--ds-text)", maxWidth: 960, margin: "auto", padding: 24 } },
+    h("h2", { style: { fontSize: 18, margin: "0 0 8px" } }, "\u5FEB\u6377\u52A8\u4F5C"),
+    h("p", { style: { fontSize: 13, color: "var(--ds-text-muted)", margin: "0 0 16px" } }, "\u4E00\u952E\u542F\u52A8\u5DF2\u88C5\u6280\u80FD\u3002\u7ED1\u5B9A\u7684\u6280\u80FD\u5378\u8F7D\u6216\u505C\u7528\u540E\u52A8\u4F5C\u81EA\u52A8\u9690\u85CF\uFF1B\u505C\u7528\u7684\u52A8\u4F5C\u4E0D\u6D88\u5931\uFF0C\u53EF\u518D\u542F\u7528\u3002"),
+    error && h("p", { role: "alert", style: { background: "var(--ds-surface-subtle)", padding: 12 } }, error),
+    h(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "0 0 16px" } },
+      h(
+        "select",
+        { "aria-label": "\u9009\u62E9\u6280\u80FD", value: newSkill, disabled: busy, onChange: (event) => setNewSkill(event.target.value), style: control },
+        h("option", { value: "" }, "\u9009\u62E9\u6280\u80FD\u2026"),
+        (skills || []).map((skill) => h("option", { key: skill.id, value: skill.id }, skill.name))
+      ),
+      h("input", { "aria-label": "\u52A8\u4F5C\u540D\u79F0", placeholder: "\u52A8\u4F5C\u540D\u79F0\uFF08\u7F3A\u7701\u7528\u6280\u80FD\u540D\uFF09", value: newTitle, disabled: busy, onChange: (event) => setNewTitle(event.target.value), style: control }),
+      h("input", { "aria-label": "\u63D0\u793A\u8BCD", placeholder: "\u63D0\u793A\u8BCD", value: newPrompt, disabled: busy, onChange: (event) => setNewPrompt(event.target.value), style: { ...control, flex: 1, minWidth: 160 } }),
+      h("label", { style: { display: "flex", gap: 4, alignItems: "center", fontSize: 13 } }, h("input", { type: "checkbox", "aria-label": "\u9700\u6750\u6599", disabled: busy, checked: newNeedsMaterial, onChange: (event) => setNewNeedsMaterial(event.target.checked) }), "\u9700\u6750\u6599"),
+      h("button", { type: "button", disabled: busy, onClick: create, style: control }, "\u65B0\u5EFA\u52A8\u4F5C")
+    ),
+    actions === null && h("p", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u5FEB\u6377\u52A8\u4F5C\u2026"),
+    actions !== null && actions.length === 0 && h("p", { style: { padding: "16px 0", color: "var(--ds-text-muted)" } }, "\u8FD8\u6CA1\u6709\u5FEB\u6377\u52A8\u4F5C\u3002"),
+    (actions || []).map((action, index) => h(
+      "div",
+      { key: action.id, style: { borderTop: "1px solid var(--ds-border)", padding: "12px 0", display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" } },
+      h(
+        "div",
+        { style: { minWidth: 0 } },
+        h("strong", { style: { fontSize: 14 } }, action.title),
+        h("span", { style: { fontSize: 11, color: "var(--ds-text-muted)", marginLeft: 8 } }, "@" + action.skillId + (action.needsMaterial ? " \xB7 \u9700\u6750\u6599" : "")),
+        action.prompt && h("p", { style: { fontSize: 12, color: "var(--ds-text-muted)", margin: "4px 0 0", overflowWrap: "anywhere" } }, action.prompt)
+      ),
+      h(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center", flexShrink: 0 } },
+        h("button", { type: "button", "aria-label": "\u542F\u52A8" + action.title, disabled: busy, style: control, onClick: () => run(action) }, "\u542F\u52A8"),
+        h("button", { type: "button", "aria-label": "\u4E0A\u79FB" + action.title, disabled: busy || index === 0, style: control, onClick: () => move(action, -1) }, "\u2191"),
+        h("button", { type: "button", "aria-label": "\u4E0B\u79FB" + action.title, disabled: busy || index === actions.length - 1, style: control, onClick: () => move(action, 1) }, "\u2193"),
+        h("button", { type: "button", disabled: busy, style: control, onClick: () => rename(action) }, "\u6539\u540D"),
+        h(
+          "label",
+          { style: { display: "flex", gap: 4, alignItems: "center", fontSize: 13 } },
+          h("input", { type: "checkbox", "aria-label": "\u542F\u7528" + action.title, disabled: busy, checked: action.enabled !== false, onChange: (event) => patch(action.id, { enabled: event.target.checked }) }),
+          action.enabled === false ? "\u5DF2\u505C\u7528" : "\u5DF2\u542F\u7528"
+        ),
+        h("button", { type: "button", disabled: busy, style: control, onClick: () => {
+          if (window.confirm("\u5220\u9664\u5FEB\u6377\u52A8\u4F5C\u300C" + action.title + "\u300D\uFF1F")) act(() => skillsApi("quick-actions/delete", { id: action.id }));
+        } }, "\u5220\u9664")
+      )
+    )),
+    picking && h(
+      "div",
+      { role: "dialog", "aria-label": "\u9009\u62E9\u6750\u6599\u6587\u6863", style: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 } },
+      h(
+        "div",
+        { style: { background: "var(--ds-surface-card)", border: "1px solid var(--ds-border)", borderRadius: 8, padding: 20, maxWidth: 560, width: "90%", maxHeight: "70vh", overflow: "auto" } },
+        h("h3", { style: { fontSize: 15, margin: "0 0 8px" } }, "\u4E3A\u300C" + picking.title + "\u300D\u9009\u62E9\u6750\u6599\u6587\u6863"),
+        h(
+          "div",
+          { style: { display: "flex", gap: 8, margin: "0 0 12px" } },
+          h("input", { "aria-label": "\u641C\u7D22\u6587\u6863", value: docQuery, onChange: (event) => setDocQuery(event.target.value), style: { ...control, flex: 1 } }),
+          h("button", { type: "button", onClick: searchDocs, style: control }, "\u641C\u7D22")
+        ),
+        docs === null && h("p", { role: "status", style: { fontSize: 13 } }, "\u8F93\u5165\u5173\u952E\u8BCD\u641C\u7D22\u73B0\u6587\u4E66\u5E93\u2026"),
+        docs !== null && docs.length === 0 && h("p", { style: { fontSize: 13, color: "var(--ds-text-muted)" } }, "\u6CA1\u6709\u5339\u914D\u7684\u6587\u6863\u3002"),
+        (docs || []).map((doc) => h(
+          "div",
+          { key: doc.id, style: { display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderTop: "1px solid var(--ds-border)" } },
+          h("span", { style: { fontSize: 13, overflowWrap: "anywhere" } }, doc.title + "\uFF08rev " + doc.revision + "\uFF09"),
+          h("button", { type: "button", style: control, onClick: () => launchWith(doc) }, "\u9009\u62E9\u5E76\u542F\u52A8")
+        )),
+        h("div", { style: { marginTop: 12 } }, h("button", { type: "button", style: control, onClick: () => setPicking(null) }, "\u53D6\u6D88"))
+      )
+    )
+  );
+}
 var client_source_default = { name: "juscite-skills-client", inject: ["slots"], apply(ctx) {
   ctx.slots.register({ name: "sidebar.pages", key: "skills-catalog", id: "skills-catalog", scope: "application", category: "knowledge", label: "\u672C\u673A\u6280\u80FD", order: 40 }, () => h(SkillsPanel));
+  ctx.slots.register({ name: "sidebar.pages", key: "skills-quick-actions", id: "skills-quick-actions", scope: "application", category: "knowledge", label: "\u5FEB\u6377\u52A8\u4F5C", order: 41 }, (props) => h(QuickActionsPanel, props));
 } };
 
 const __plugin=module.exports.default??module.exports;return __plugin;}});

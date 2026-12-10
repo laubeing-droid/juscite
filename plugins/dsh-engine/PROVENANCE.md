@@ -2134,3 +2134,18 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   embedding-provider embed 每次具名失败（memory_embedding_dense_unavailable），Core
   沿原 nullable 装配路径降级关键词/FTS 检索；语义召回子集（B1-b）待该路由就绪后
   在其包内联调。
+
+## skills 包 P02-W56（技能快捷动作与技能资产补齐，2026-12-10；来源=多来源综合：mike 复制/语义转写 + Klotzkette 复制原件）
+
+- 取材方式=业主 2026-12-08 定的多来源办（mike-workflows、德国现金流缺项原件两家取复制原件，综合优化成一套，不留两份重复实现）。
+- **复制原件**（逐字节，`cmp` 实测一致；登记文件随目录）：
+  - 六份 `template.docx`：mike-workflows（仓库根 LICENSE=MIT；施工单许可表对仓整体另记「无许可文件（未授予复制权）」保守行，对外发布由业主掌握）`assistant-workflows/<名>/assets/template.docx` → `packaging/assets-src/skills/cross-skill-document-templates/<名>/template.docx`（design-partner-draft/review、dpa-draft/review、msa-draft/review 六位；HEAD `20bed204ce`）；本目录为新建共享资产位，来源登记见其 `SOURCE.md`。
+  - 两份德国技能目录：Klotzkette/claude-fuer-deutsches-recht（Apache-2.0，固定 commit `321acb33f650c3f277d97bd6bdffff026065acb5`）`liquiditaetsplanung/skills/liquiditaetsvorschau-3wochen|liquiditaetsvorschau-insolvenzrechtlich/` 整目录 → `packaging/assets-src/skills/<同名>/`。**如实记差异**：固定 commit 中两目录各只有 SKILL.md 一件（git ls-tree 实证），施工单括注的 assets/、werkzeuge/ 子目录上游本就没有（assets/ 在 liquiditaetsplanung 顶层、werkzeuge/ 属其他插件），未虚构搬运；SKILL.md 内 `../../references/…` 相对引用指向原仓 references/（未随目录搬运，SOURCE.md 如实登记不冒称已在包内）。许可义务：LICENSE.txt=仓库根 LICENSE 全文、每目录 SOURCE.md 登记件（非上游内容）；未把来源件标成 MIT。
+- **quickActions（A0630）**：mike（MIT）`backend/src/modules/quick-actions/quickActions.service.ts` 字段闭集/排序/CRUD 校验语义转写（非逐字复制；routes.ts:25-83 只作来源线索），薄接现 catalog：workflow_id→原生技能 ID、access 校验→「仍安装且启用」；存 customRoot/quick-actions.json（tmp+rename 原子写）。落点 skills/index.js（帮助函数+三条路由）。
+- **U0110/U0101 代码面**（assets.js 尾节 + catalog.js/index.js 薄加，未覆盖他人改动；probe-49 W1/W2 源码钉原样保留）：
+  - assets.js 追加 resolveAssetPath（包内/共享资产位解析，安全链复用 resolveAssetReference）、checkReferences（引用回包内成员闭集对账，未在包内报文件名）、validateDocxTemplate/validateSkillPackage（.docx 成员过 zip.mjs 同一最小 ZIP 校验：假 ZIP/缺 word/document.xml 具名拒绝；引用对账出报告不拒装）、installAssets（安装时逐字节复制原二进制附件 + containment 守卫；index.js 原 writePackageFiles 并入此实现，调用点直改）。
+  - catalog.js：resolveCatalogLocations 增 assetsSkillRoot（config.assetsSkillRoot > env JUSCITE_ASSETS_SKILL_ROOT），SkillsCatalog.roots() 按存在+去重并入；loadSkillPackage manifest 分支在 PIT #49 containment 原样之上过 resolveAssetPath（存在/拒 symlink）；legacy 分支 assets 不再恒 []（legacyAssets 扫 assets/ 子树，.docx 过校验、全部可解析，否则整包 validation error）；installFromPath staged 包过 validateSkillPackage（fail-closed 不换装；引用未在包内报文件名走具名 stderr，报告不拒装）。
+  - index.js：installFromZip 落盘前接 validateSkillPackage；unresolved 随 manifest.json 落 assetReferences 字段。
+  - client-source.js：新增 QuickActionsPanel 组件与新挂载点 skills-quick-actions（owner props 的宿主 onAskAgent 发既有对话；需材料动作经现 docs 文档列表拿稳定 document_id/revision）；同一 build-dsh-client factory 重建 client.js，不加第二 React/新加载器。
+- **保原 DOCX ZIP 测试与引用检查**：`plugins/dsh-engine/skills/test/assets.test.js`（P01-W57 转写的 workflow_validation 语义）6/6 通过（2026-12-10 实跑）。
+- 探针：`probes/absorb-P02.suite.mjs` 末尾 P02-W56 段（三隔离 rig：skills=动作 CRUD/权限/资产校验/德国目录、calc=中国期限计算、docs=模板试填重开；+esbuild 直调 client-source 编译断言）。

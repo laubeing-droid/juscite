@@ -60,6 +60,19 @@
  * readSupplementalManifest 不动；assets 数组继续走现 assertInsideSkillRoot
  * （A0651 的引用↔资产对账在构建期 workflow_validation.py 承担，运行时只保已
  * 验证 assets 供 load_skill/详情使用）。
+ *
+ * P02-W56（2026-12-10）改动登记（U0110/U0101 资产机制接入，本文件之上薄加）：
+ * resolveCatalogLocations 增 assetsSkillRoot（config.assetsSkillRoot >
+ * env JUSCITE_ASSETS_SKILL_ROOT，packaging/assets-src/skills 树：cross-skill-
+ * document-templates 模板位 + liquiditaetsvorschau-3wochen /
+ * liquiditaetsvorschau-insolvenzrechtlich 两德国技能目录），SkillsCatalog.roots()
+ * 按存在+去重并入发现根（同根不重扫，防 duplicate id）。assets 校验从仅字符串
+ * 清单改接 assets.js：loadSkillPackage manifest 分支在 PIT #49 containment 原样
+ * （probe-49 W1 源码钉）之上过 resolveAssetPath（存在/拒 symlink，清单列缺失
+ * 附件具名拒载）；legacy 分支 assets 不再恒 []（legacyAssets 扫 assets/ 子树，
+ * .docx 过 validateDocxTemplate 最小 ZIP 校验）；installFromPath staged 包过
+ * validateSkillPackage（假 ZIP/缺 document.xml 具名拒绝 fail-closed，引用对账
+ * 未在包内报文件名走具名 stderr，报告不拒装）。
  */
 
 import {
@@ -69,6 +82,11 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+// P02-W56（U0110/U0101）：assets 字段校验从仅字符串清单改接 assets.js——
+// resolveAssetPath（真实文件解析：包内/共享资产位 + 拒越界/symlink/缺失）、
+// validateSkillPackage（.docx 成员最小 ZIP 校验 + 引用对账报告）与
+// validateDocxTemplate（legacy 包 assets/ 发现的 .docx 逐一校验），安装边界共用。
+import { resolveAssetPath, validateSkillPackage, validateDocxTemplate } from './assets.js'
 
 /** 具名 API 错误（#124 registry.js / docs shelf.js 同款；{code,message,details?}
  * 与 runtime 分派器序列化同形）。 */
@@ -207,6 +225,15 @@ export function resolveCatalogLocations(config = {}) {
       500,
     )
   }
+  // P02-W56（U0110/U0101）：共享资产位根——packaging/assets-src/skills 树（含
+  // cross-skill-document-templates 模板位与 liquiditaetsvorschau-3wochen /
+  // liquiditaetsvorschau-insolvenzrechtlich 两德国技能目录）。config.assetsSkillRoot
+  // > env JUSCITE_ASSETS_SKILL_ROOT；打包态 resources/skills 与探针 env 同树时
+  // roots 已覆盖，SkillsCatalog.roots() 按存在+去重并入，不重复扫描。
+  const assetsSkillRoot =
+    (typeof config.assetsSkillRoot === 'string' && config.assetsSkillRoot.trim() !== '')
+      ? config.assetsSkillRoot.trim()
+      : envStr('JUSCITE_ASSETS_SKILL_ROOT')
   return {
     roots: roots.map((root) => resolve(root)),
     nativeRoots: (nativeRoots.length > 0 ? nativeRoots : roots).map((root) => resolve(root)),
@@ -214,6 +241,7 @@ export function resolveCatalogLocations(config = {}) {
     legacySkillMd: true,
     customRoot: resolve(customRoot),
     trashRoot: resolve(trashRoot),
+    ...(assetsSkillRoot ? { assetsSkillRoot: resolve(assetsSkillRoot) } : {}),
   }
 }
 
@@ -377,6 +405,55 @@ export function manifestEntryPathForPreview(sourcePath) {
   return assertInsideSkillRoot(sourcePath, manifest.entry, 'entry')
 }
 
+/** P02-W56（U0110/U0101）legacy 包 assets/ 发现（mike 惯例位；上限 200 文件
+ * walkFiles 同口径）：.docx 成员过 validateDocxTemplate 最小 ZIP 校验（假 ZIP/
+ * 缺 document.xml 具名抛=整包 validation error 不加载），全部条目经
+ * resolveAssetPath 确认可解析（存在/拒越界/symlink）。无 assets/ 目录=空清单。 */
+function legacyAssets(root) {
+  const assetsDir = join(root, 'assets')
+  if (!existsSync(assetsDir)) return []
+  const out = []
+  const visit = (dir, rel) => {
+    if (out.length >= 200) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue
+      const abs = join(dir, entry.name)
+      const relative = rel ? `${rel}/${entry.name}` : entry.name
+      if (entry.isDirectory()) visit(abs, relative)
+      else if (entry.isFile()) {
+        if (/\.docx$/i.test(entry.name)) validateDocxTemplate(relative, readFileSync(abs))
+        // 解析按包根相对路径（assets/ 前缀），不是 assets 目录内相对路径。
+        const found = resolveAssetPath(root, `assets/${relative}`)
+        if (found.unresolved === true) throw new Error(`skill asset 无法解析：assets/${relative}（${found.reason}）`)
+        out.push(found.absolute)
+      }
+    }
+  }
+  visit(assetsDir, '')
+  return out
+}
+
+/** P02-W56（U0110）：安装边界校验用的包文件清单——相对路径全集 + SKILL.md 与
+ * .docx 成员带 data（validateSkillPackage 的 ZIP 校验与引用对账所需）；发现排除
+ * 目录同款跳过。 */
+function packageFilesForValidation(root) {
+  const files = []
+  const visit = (dir, rel) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '__pycache__') continue
+      const abs = join(dir, entry.name)
+      const relative = rel ? `${rel}/${entry.name}` : entry.name
+      if (entry.isDirectory()) visit(abs, relative)
+      else if (entry.isFile()) {
+        const needsData = entry.name === 'SKILL.md' || /\.docx$/i.test(entry.name)
+        files.push({ relative, ...(needsData ? { data: readFileSync(abs) } : {}) })
+      }
+    }
+  }
+  visit(root, '')
+  return files
+}
+
 function readFrontmatter(content) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)
   if (!match) return { description: firstMarkdownParagraph(content) }
@@ -475,7 +552,16 @@ async function loadSkillPackage(root, allowLegacy, source) {
       // PIT #49 (RV-02)：entry/assets 必须解析在技能根内，否则整包拒绝——
       // containment 违例（或声明 entry 不可读）以具名 validation error 冒泡。
       const entryPath = assertInsideSkillRoot(root, manifest.entry, 'entry')
-      const assets = manifest.assets.map((asset) => assertInsideSkillRoot(root, asset, 'asset'))
+      const contained = manifest.assets.map((asset) => assertInsideSkillRoot(root, asset, 'asset'))
+      // P02-W56（U0110/U0101）：assets 校验在此之上接 assets.js resolveAssetPath
+      // ——不再仅字符串清单：真实文件解析（存在性 + 拒符号链接），清单列了缺失
+      // 附件具名拒载。共享资产位后备对清单资产不可达（containment 已强制包内），
+      // 供 cross-skill 引用方（quick actions/模板位）另行使用。
+      const assets = contained.map((absolute, index) => {
+        const found = resolveAssetPath(root, manifest.assets[index])
+        if (found.unresolved === true) throw new Error(`skill.json asset 无法解析：${manifest.assets[index]}（${found.reason}）`)
+        return absolute
+      })
       const entry = await readFile(entryPath, 'utf8')
       // P12-W02：安装面 manifest.json 来源字段透传（缺文件/缺字段 undefined 不造默认值）。
       const installManifest = await readInstallManifest(root)
@@ -534,7 +620,9 @@ async function loadSkillPackage(root, allowLegacy, source) {
     entry,
     triggers: { commands: [], promptPatterns: [], fileTypes: [] },
     allowedTools: [],
-    assets: [],
+    // P02-W56（U0110/U0101）：legacy 包不再恒 assets=[]——扫 assets/ 子树列真实
+    // 附件（.docx 过最小 ZIP 校验，全部经 resolveAssetPath 可解析），见 legacyAssets。
+    assets: legacyAssets(root),
     priority: 0,
     legacy: true,
     sourceVersion: installManifest?.source_version,
@@ -816,11 +904,15 @@ export class SkillsCatalog {
     this.loaded
   }
 
-  /** refresh() 扫描的每个根：配置根 + 用户根（一经存在；install_skill 创建）。 */
+  /** refresh() 扫描的每个根：配置根 + 用户根（一经存在；install_skill 创建）
+   * + 共享资产位根（P02-W56：一经存在且未在同根列表才并入——打包态/探针 env
+   * 已含同一树时不重复扫描，避免同源 duplicate id 校验错误）。 */
   roots() {
     const roots = [...this.config.roots]
     const userRoot = resolve(this.config.userSkillRoot)
     if (existsSync(userRoot) && !roots.includes(userRoot)) roots.push(userRoot)
+    const assetsRoot = this.config.assetsSkillRoot
+    if (typeof assetsRoot === 'string' && assetsRoot !== '' && existsSync(assetsRoot) && !roots.includes(assetsRoot)) roots.push(assetsRoot)
     return roots
   }
 
@@ -980,6 +1072,14 @@ export class SkillsCatalog {
       if (stagedManifest) {
         assertInsideSkillRoot(stagedPath, stagedManifest.entry, 'entry')
         for (const asset of stagedManifest.assets) assertInsideSkillRoot(stagedPath, asset, 'asset')
+      }
+      // P02-W56（U0110/U0101）：assets 校验接 assets.js（manifest 与 legacy 包都过）
+      // ——.docx 成员最小 ZIP 校验（假 ZIP/缺 document.xml 具名拒绝，fail-closed
+      // 不换装）；SKILL.md 引用对账出报告：引用未在包内报文件名走一条具名 stderr
+      // （跨包/外仓引用合法形态→报告不拒装，装/不装由调用方按报告决定）。
+      const assetReport = validateSkillPackage(packageFilesForValidation(stagedPath))
+      if (assetReport.unresolved.length > 0) {
+        process.stderr.write(`[juscite-skills] install ${skillName}: ${assetReport.unresolved.length} 个引用不在包内：${assetReport.unresolved.map((row) => row.file).join(', ')}\n`)
       }
       // K0279（P12-W01）：legacy 包（只有 SKILL.md 无 skill.json）在暂存目录
       // 生成非空显式命令 triggers 的 skill.json（保 frontmatter id/task_id）；

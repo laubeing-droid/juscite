@@ -30,12 +30,23 @@
  * {unresolved:true,reason} 显式结果并计入 assetReferenceReport 的「未引用」清单，
  * 不静默丢文件；注释与围栏内的路径不当资产引用。
  *
+ * P02-W56（2026-12-10）追加：技能资产定位/包校验/引用对账/安装复制四入口
+ * （U0110/U0101）——resolveAssetPath（assets 字段→包内/共享资产位解析，安全链
+ * 复用 resolveAssetReference）、checkReferences（链接引用回包内成员闭集对账，
+ * 未在包内报文件名）、validateDocxTemplate/validateSkillPackage（.docx 成员过
+ * zip.mjs 同一最小 ZIP 校验：假 ZIP/缺 word/document.xml 具名拒绝）、
+ * installAssets（安装时逐字节复制原二进制附件，containment 守卫）。机制出处与
+ * 边界见文件尾 P02-W56 节注释；登记见 plugins/dsh-engine/PROVENANCE.md。
+ *
  * @module assets
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import { lstatSync, readFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve, sep } from 'node:path'
+// P02-W56（U0110/U0101）：DOCX 模板资产的最小 ZIP 容器判定与 skills 包同一读取器
+// （zip.mjs 单一真源，不另起解析）。
+import { readZipEntries } from './zip.mjs'
 
 /** 原截断点（mike 卡载 150000）：现作拆批上限，超限不再丢尾。 */
 export const ASSET_BATCH_LIMIT = 150_000
@@ -549,4 +560,122 @@ export function assetReferenceReport(markdown, skillsRoot) {
     if (result.unresolved === true) unresolved.push({ link: destination, reason: result.reason })
   }
   return { references, unresolved }
+}
+
+/* --------------------- 资产定位/包校验/引用对账/安装复制（P02-W56，U0110/U0101） --
+ * 来源登记：机制按 U0110 成员原账接原 metadata/包/引用规则（不另建仓库同步器）；
+ * 「原 DOCX ZIP 测试」= mike-workflows workflow_validation.py 的 docx 容器最小
+ * 校验语义（真实 ZIP + word/document.xml 主件），本仓经 zip.mjs 同一读取器落地；
+ * 「引用路径检查（引用未在包内报文件名）」沿用 P01-W57 转写的
+ * markdownLinkDestinations 归一链。跨包/外仓引用（如德文方法的 ../../references/）
+ * 是合法形态——引用对账出报告不拒装，装/不装由调用方按报告决定。 */
+
+/** DOCX 模板资产后缀（skill.json assets 字段与包成员的 .docx 判定闭集）。 */
+const DOCX_ASSET_SUFFIX = /\.docx$/i
+
+/**
+ * 按 catalog 的 assets 字段解析包内/资产位相对路径（U0110）：先在技能包根内
+ * 解析（resolveAssetReference 同一安全链：URL 解码/转义还原/拒 '..' 与盘符/
+ * 越界/符号链接/缺失），未中再逐个查共享资产位根（如 cross-skill-document-templates
+ * 所在的 packaging/assets-src/skills 树）。都未中返回显式 unresolved（原因并陈
+ * 两个位置），不猜第三位置、不静默。
+ */
+export function resolveAssetPath(skillRoot, reference, sharedAssetRoots = []) {
+  const roots = [skillRoot, ...sharedAssetRoots]
+    .map((root) => (typeof root === 'string' ? root.trim() : ''))
+    .filter((root) => root !== '')
+  if (roots.length === 0) return { unresolved: true, reason: `资产解析根无效：${JSON.stringify(String(skillRoot))}` }
+  const reasons = []
+  for (const [index, root] of roots.entries()) {
+    const found = resolveAssetReference(reference, root)
+    if (found.ok === true) return { ...found, location: index === 0 ? 'package' : 'shared-assets' }
+    reasons.push(found.reason)
+  }
+  return { unresolved: true, reason: reasons.join('；') }
+}
+
+/**
+ * 引用路径对账（U0110「引用未在包内报文件名」）：markdown 链接目标逐条回包内
+ * 成员闭集对账（成员集精确匹配，归一与 resolveAssetReference 同一链：URL 解码
+ * +反斜线转义还原；'..' 越界单独具名）。未在包内的引用入 unresolved，reason 带
+ * 文件名（basename），不静默丢。members：包内相对路径集合（数组或 Set）。
+ */
+export function checkReferences(markdown, members) {
+  const paths = members instanceof Set ? members : new Set([...(members ?? [])].map(String))
+  const references = []
+  const unresolved = []
+  for (const destination of markdownLinkDestinations(stripCommentsAndFences(markdown))) {
+    const reference = percentDecode(String(destination)).trim().replace(/\\([\\()`])/g, '$1')
+    if (paths.has(reference)) {
+      references.push({ link: destination, reference, ok: true })
+      continue
+    }
+    const name = basename(reference) || reference
+    const reason = /(^|\/)\.\.(\/|$)/.test(reference)
+      ? `路径越界（拒 ..）：${name}`
+      : `文件不在包内：${name}`
+    unresolved.push({ link: destination, reference, file: name, reason })
+    references.push({ link: destination, reference, unresolved: true, reason })
+  }
+  return { references, unresolved }
+}
+
+/**
+ * 单个 DOCX 模板成员的最小包校验（U0110「保原 DOCX ZIP 测试」）：readZipEntries
+ * 拒假 ZIP/损坏容器（缺 EOCD/中央目录/条目头损——zip.mjs 具名错误原文上抛）；
+ * 成员闭集必须有 word/document.xml 主件，缺者具名拒绝。通过返回成员名清单。
+ */
+export function validateDocxTemplate(relative, data) {
+  if (!Buffer.isBuffer(data) || data.length === 0) throw new Error(`DOCX 模板资产为空：${relative}`)
+  let names
+  try {
+    names = readZipEntries(data).map((entry) => entry.name)
+  } catch (error) {
+    throw new Error(`DOCX 模板资产不是可读取的 ZIP 包：${relative}（${error instanceof Error ? error.message : String(error)}）`)
+  }
+  if (!names.includes('word/document.xml')) throw new Error(`DOCX 模板资产缺少 word/document.xml：${relative}`)
+  return names
+}
+
+/**
+ * 技能包资产校验（U0110/U0101，installFromZip/installFromPath 安装边界共用）：
+ * 对包文件清单 [{relative,data}] 做 ① 每个 .docx 成员过最小 ZIP 校验（假 ZIP/
+ * 缺 document.xml 具名拒绝，fail-fast 不产半验报告）；② SKILL.md 链接引用回包内
+ * 对账（checkReferences），引用未在包内报文件名。返回
+ * { docx:[{relative,members}], references, unresolved }——unresolved 是报告不是
+ * 拒装（跨包/外仓引用合法形态）。
+ */
+export function validateSkillPackage(files) {
+  if (!Array.isArray(files) || files.length === 0) throw new Error('技能包文件清单为空')
+  const docx = []
+  for (const file of files) {
+    if (!DOCX_ASSET_SUFFIX.test(String(file.relative))) continue
+    docx.push({ relative: String(file.relative), members: validateDocxTemplate(file.relative, file.data) })
+  }
+  const entry = files.find((file) => file.relative === 'SKILL.md')
+  const report = entry
+    ? checkReferences(entry.data.toString('utf8'), new Set(files.map((file) => String(file.relative))))
+    : { references: [], unresolved: [] }
+  return { docx, references: report.references, unresolved: report.unresolved }
+}
+
+/**
+ * 安装时复制原二进制附件（U0110）：Buffer 原样 writeFileSync（逐字节，不解码不
+ * 改写），落点 containment 守卫（resolve 后必须留在目标根内，越界具名拒绝），
+ * 父目录按需创建。installFromZip 的统一写面（原 writePackageFiles 并入此实现，
+ * 单一真源）。返回落盘的相对路径清单。
+ */
+export function installAssets(targetRoot, files) {
+  const resolvedRoot = resolve(targetRoot)
+  const written = []
+  for (const file of files) {
+    const destination = resolve(resolvedRoot, file.relative)
+    if (!destination.startsWith(resolvedRoot + sep) && destination !== resolvedRoot) {
+      throw new Error(`技能文件路径不安全：${file.relative}`)
+    }
+    mkdirSync(dirname(destination), { recursive: true })
+    writeFileSync(destination, file.data)
+    written.push(String(file.relative))
+  }
+  return written
 }

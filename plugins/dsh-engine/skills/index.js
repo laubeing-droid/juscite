@@ -72,6 +72,20 @@
  * - 来源：mike-workflows（MIT）workflow-metadata.schema.yaml 规则 +
  *   validate-workflows.py display_slug/身份规则（登记见 PROVENANCE.md 与
  *   packaging/scripts/workflow-schema/SOURCE.md）。
+ *
+ * P02-W56（2026-12-10）改动登记（A0630/U0110/U0101，本文件之上薄加）：
+ * - Quick actions 一键动作：模块级 CRUD 帮助函数（readQuickActions/writeQuickActions
+ *   原子写、createQuickAction/updateQuickAction/deleteQuickAction/listQuickActions）
+ *   按 mike quickActions.service.ts（MIT）原字段/排序/CRUD 规则语义转写薄接现
+ *   catalog（workflow_id→原生技能 ID；access 校验→「仍安装且启用」）；apply 内
+ *   GET/POST /api/juscite-skills/quick-actions + POST /quick-actions/{update,delete}
+ *   三条路由（G2 闭集：无路径参数、body 传 id）；偏好文件=customRoot/quick-actions.json
+ *   （tmp+rename 原子写），不复制技能正文、不搞第二版本。
+ * - U0110/U0101：installFromZip 落盘前接 assets.js validateSkillPackage（.docx 成员
+ *   最小 ZIP 校验：假 ZIP/缺 document.xml 具名拒绝）；引用对账 unresolved 随
+ *   manifest.json 落 assetReferences 字段（引用未在包内报文件名，报告不拒装）；
+ *   原 writePackageFiles 私有实现并入 assets.js installAssets（安装时逐字节复制
+ *   原二进制附件单一真源），调用点直改。
  */
 
 import { createHash, randomUUID } from 'node:crypto'
@@ -97,7 +111,9 @@ import { load as loadYaml } from './vendor/js-yaml/dist/js-yaml.mjs'
 import { createSkillsCatalogService, mountCatalogFace, registerCatalogTools } from './catalog.js'
 // P06-W56（U0077）：方法资产运行面——mike run_playbook 的 prompt/validator/稳定 ID 形状
 // 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
-import { mountSkillsAssets } from './assets.js'
+// P02-W56（U0110/U0101）：validateSkillPackage（ZIP 导入边界的 DOCX 校验）与
+// installAssets（安装落盘统一写面，原 writePackageFiles 并入）。
+import { mountSkillsAssets, validateSkillPackage, installAssets } from './assets.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-skills'
@@ -507,14 +523,8 @@ function listTrash() {
     .sort((left, right) => right.at.localeCompare(left.at))
 }
 
-function writePackageFiles(target, files) {
-  for (const file of files) {
-    const destination = resolve(target, file.relative)
-    if (!destination.startsWith(resolve(target))) throw new Error(`技能文件路径不安全：${file.relative}`)
-    ensureDir(join(destination, '..'))
-    writeFileSync(destination, file.data)
-  }
-}
+/* P02-W56（U0110）：原 writePackageFiles 私有实现并入 assets.js installAssets
+ * （逐字节复制 + containment 守卫单一真源，installFromZip 唯一调用点直接走导出）。 */
 
 /* ------------------------------------------------------- Mike 元数据校验 -- */
 
@@ -940,12 +950,167 @@ function removeSkillMaterial(materialsRoot, skillId, materialId) {
   return { skill: skillId, id, derivedCleared }
 }
 
+/* ---------------------------------- Quick actions（P02-W56，A0630）------- *
+ * 原账=mike backend/src/modules/quick-actions/quickActions.service.ts（MIT，语义
+ * 转写非逐字复制；routes:25-83 只作来源线索）——字段闭集 id/skillId/title/prompt/
+ * needsMaterial/enabled/order/surface、排序 order asc + createdAt asc、CRUD 校验
+ * 规则（surface 闭集 app|word、order 0..2147483647 整数、空标题具名拒）。薄接现
+ * 产品：mike workflow_id → 现 catalog 原生技能 ID；mike 的 workflow access 校验 →
+ * catalog「仍安装且启用」检查（catalog.load 缺省不含 disabled）；存储=quick-
+ * actions.json 偏好文件（现 skills 持久目录 customRoot，同 .activation.json/
+ * .hidden.json 的 tmp+rename 原子写），不复制技能正文、不搞第二版本。卸载/停用
+ * 技能后：列表面隐藏该动作（mike withWorkflowDetails 过滤同义）、改/建具名
+ * 拒绝——旧动作不能绕过重新注入。 */
+
+const QUICK_ACTION_SURFACES = new Set(['app', 'word'])
+const MAX_ACTION_ORDER = 2147483647
+
+/** 偏好文件读取（坏结构具名 fail-closed，同 .activation.json 口径；缺文件=空集）。 */
+function readQuickActions(file) {
+  if (!existsSync(file)) return { version: 1, actions: [] }
+  const value = JSON.parse(readFileSync(file, 'utf8'))
+  if (value === null || typeof value !== 'object' || Array.isArray(value)
+    || value.version !== 1 || !Array.isArray(value.actions)
+    || value.actions.some((action) => action === null || typeof action !== 'object')) {
+    throw new Error('快捷动作设置不可用，请从有效备份恢复')
+  }
+  return value
+}
+
+/** 原子写（setEnabled/setHidden 同款 tmp+rename）。 */
+function writeQuickActions(file, value) {
+  ensureDir(dirname(file))
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+  renameSync(`${file}.tmp`, file)
+}
+
+/** 动作 ID（materials id 同式生成）。 */
+function newQuickActionId() {
+  return `qa-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
+}
+
+/** surface 闭集（mike isQuickActionSurface 同规则）。 */
+function quickActionSurface(value, fallback = 'app') {
+  const surface = value === undefined ? fallback : value
+  if (!QUICK_ACTION_SURFACES.has(surface)) throw new Error(`surface 必须是 app 或 word，得到 ${JSON.stringify(surface)}`)
+  return surface
+}
+
+/** order 整数闭集（mike isValidSortOrder 同规则：先 Number.isInteger，"3"/1.5/NaN 拒）。 */
+function quickActionOrder(value, fallback = 0) {
+  if (value === undefined) return fallback
+  if (!Number.isInteger(value) || value < 0 || value > MAX_ACTION_ORDER) {
+    throw new Error(`order 必须是 0 到 ${MAX_ACTION_ORDER} 的整数，得到 ${JSON.stringify(value)}`)
+  }
+  return value
+}
+
+/** mike createQuickAction 同规则：skillId 必填且技能须仍安装且启用（catalog.load
+ * 缺省不含 disabled——停用/卸载即建不了；miss 时 refresh 一次再查——管理面刚装好
+ * 的包可能落在「已装但 catalog 未扫」窗口，catalogIdOf 同款纪律）；标题缺省取技能
+ * 名；其余字段缺省。 */
+async function createQuickAction(file, catalog, body) {
+  await catalog.ensureLoaded()
+  const skillId = str(body?.skillId)
+  if (skillId === '') throw new Error('请提供要绑定的技能 ID（skillId）')
+  let skill = catalog.load(skillId)
+  if (!skill) {
+    await catalog.refresh()
+    skill = catalog.load(skillId)
+  }
+  if (!skill) throw new Error(`技能未安装或已停用：${skillId}`)
+  const surface = quickActionSurface(body?.surface)
+  const order = quickActionOrder(body?.order)
+  const title = typeof body?.title === 'string' && body.title.trim() !== '' ? body.title.trim() : skill.name
+  const now = nowIso()
+  const action = {
+    id: newQuickActionId(),
+    skillId: skill.id,
+    title,
+    prompt: typeof body?.prompt === 'string' ? body.prompt : '',
+    needsMaterial: body?.needsMaterial === true,
+    enabled: body?.enabled !== false,
+    order,
+    surface,
+    createdAt: now,
+    updatedAt: now,
+  }
+  const store = readQuickActions(file)
+  store.actions.push(action)
+  writeQuickActions(file, store)
+  return { ...action, skill: { id: skill.id, title: skill.name } }
+}
+
+/** mike updateQuickAction 同规则：patch 只动给了的字段；空标题具名拒；surface/
+ * order 越闭集具名拒；换绑技能须仍安装且启用；现绑技能失效时更新同样具名拒绝
+ * （mike withWorkflowDetails 落 not_found 同义）——动作不能挂在失效引用上续命。 */
+async function updateQuickAction(file, catalog, id, body) {
+  await catalog.ensureLoaded()
+  const store = readQuickActions(file)
+  const action = store.actions.find((item) => item.id === id)
+  if (!action) throw new Error(`快捷动作不存在：${id}`)
+  if (body?.title !== undefined) {
+    const title = typeof body.title === 'string' ? body.title.trim() : ''
+    if (title === '') throw new Error('标题不能为空')
+    action.title = title
+  }
+  if (typeof body?.prompt === 'string') action.prompt = body.prompt
+  if (typeof body?.needsMaterial === 'boolean') action.needsMaterial = body.needsMaterial
+  if (typeof body?.enabled === 'boolean') action.enabled = body.enabled
+  if (body?.surface !== undefined) action.surface = quickActionSurface(body.surface, action.surface)
+  if (body?.order !== undefined) action.order = quickActionOrder(body.order)
+  if (body?.skillId !== undefined) {
+    const skillId = str(body.skillId)
+    if (skillId === '') throw new Error('请提供要绑定的技能 ID（skillId）')
+    const skill = catalog.load(skillId)
+    if (!skill) throw new Error(`技能未安装或已停用：${skillId}`)
+    action.skillId = skill.id
+  }
+  const bound = catalog.load(action.skillId)
+  if (!bound) throw new Error(`快捷动作绑定的技能已卸载或停用：${action.skillId}（具名失效，不绕过重新注入）`)
+  action.updatedAt = nowIso()
+  writeQuickActions(file, store)
+  return { ...action, skill: { id: bound.id, title: bound.name } }
+}
+
+/** mike deleteQuickAction 同规则：选中才删（「已删」与「从来不是你的」分开）。 */
+function deleteQuickAction(file, id) {
+  const store = readQuickActions(file)
+  const index = store.actions.findIndex((item) => item.id === id)
+  if (index === -1) throw new Error(`快捷动作不存在：${id}`)
+  store.actions.splice(index, 1)
+  writeQuickActions(file, store)
+  return { id }
+}
+
+/** mike listQuickActions 同规则：surface 过滤，order asc + createdAt asc 稳定排序；
+ * 绑定技能已卸载/停用的动作隐藏（不回视图）——旧引用不能借列表露面。 */
+async function listQuickActions(file, catalog, surface) {
+  await catalog.ensureLoaded()
+  const checked = quickActionSurface(surface === '' ? undefined : surface)
+  const rows = readQuickActions(file).actions
+    .filter((action) => action.surface === checked)
+    .sort((left, right) => left.order - right.order || left.createdAt.localeCompare(right.createdAt))
+  const hydrated = []
+  for (const action of rows) {
+    const skill = catalog.load(action.skillId)
+    if (!skill) continue
+    hydrated.push({ ...action, skill: { id: skill.id, title: skill.name } })
+  }
+  return { ok: true, surface: checked, actions: hydrated, hidden: rows.length - hydrated.length }
+}
+
 function installFromZip(buffer, options = {}) {
   // P12-W01：限额/定位/前段抽为 unzipSkillPackage 单一真源（inspectPackage 同用）。
   const { files, meta, content, contentHash, sizeBytes } = unzipSkillPackage(buffer)
   // P12-W02（A0647/A0649/A0651）ZIP 导入边界：对解出的 SKILL.md 文本先跑 Mike
   // 元数据校验——发生在任何落盘/暂存之前（无 metadata 的普通包返回 null，行为不变）。
   const mike = validateMikeMetadata({ name: meta.name, content, root: null, files })
+  // P02-W56（U0110/U0101）：DOCX 资产校验接 assets.js——发生在任何落盘之前
+  // （P12-W02 同款先验后落）：包内 .docx 成员过最小 ZIP 校验（假 ZIP/缺
+  // word/document.xml 具名拒绝）；SKILL.md 引用对账报告随 manifest 落盘（引用
+  // 未在包内报文件名；跨包/外仓引用合法→报告不拒装）。
+  const assetReport = validateSkillPackage(files)
   // A0609/A1085 授权门：含脚本/hooks 的包必须先检视并显式授权（HTTP 头
   // x-scripts-authorized:'1' 或 body scriptsAuthorized:true）或显式 overwrite=true
   // 才放行；未授权得具名拒绝，不落任何半安装目录。
@@ -958,7 +1123,9 @@ function installFromZip(buffer, options = {}) {
   const staging = join(SKILLS_DIR, `.${meta.name}.${randomUUID()}.installing`)
   ensureDir(staging)
   try {
-    writePackageFiles(staging, files)
+    // P02-W56（U0110）：原二进制附件安装时逐字节复制（installAssets 统一写面，
+    // 原 writePackageFiles 并入）。
+    installAssets(staging, files)
     writeFileSync(join(staging, 'manifest.json'), `${JSON.stringify({
       name: meta.name,
       source: 'import',
@@ -973,6 +1140,8 @@ function installFromZip(buffer, options = {}) {
       installedAt: nowIso(),
       fileCount: files.length,
       sizeBytes,
+      // P02-W56（U0110）：引用对账报告（引用未在包内报文件名；无未解析引用不写字段）。
+      ...(assetReport.unresolved.length > 0 ? { assetReferences: assetReport.unresolved } : {}),
     }, null, 2)}\n`, 'utf8')
     // K0202 覆盖原子性：暂存写完且 manifest 落盘后才回收旧包；rename 失败
     // 立即 restore(trashToken) 回滚并重抛原错误——失败窗口旧包不再「暂时消失」。
@@ -1409,5 +1578,34 @@ export function apply(ctx, config = {}) {
     const body = (await request.json()) ?? {}
     const skillId = requireInstalledSkill(str(body.skill))
     return json({ ok: true, removed: removeSkillMaterial(materialsRoot, skillId, body.id) })
+  })
+
+  // ---- P02-W56（A0630）Quick actions 一键动作 ----
+  // GET 列表（?surface=app|word，order asc + createdAt asc，失效绑定隐藏并带
+  // hidden 计数）；POST 创建 {skillId,title?,prompt?,needsMaterial?,enabled?,
+  // order?,surface?}；改/删按 G2 闭集（无路径参数）落 POST /quick-actions/update
+  // 与 /quick-actions/delete（body 带 id+patch / id）。偏好文件存现 skills 持久
+  // 目录（catalog customRoot，与 .activation.json/.hidden.json 同位同原子写）。
+  // 绑定校验=现 catalog（仍安装且启用）；卸载/停用后经 refresh 后列表隐藏、
+  // 改/建具名拒——旧动作不能绕过重新注入。
+  const quickActionsFile = join(skillsCatalog.locations.customRoot, 'quick-actions.json')
+  apiRoute('/quick-actions', ['GET', 'HEAD', 'POST'], async (request) => {
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      return json(await listQuickActions(quickActionsFile, skillsCatalog.catalog, str(new URL(request.url).searchParams.get('surface'))))
+    }
+    const body = (await request.json()) ?? {}
+    return json({ ok: true, action: await createQuickAction(quickActionsFile, skillsCatalog.catalog, body) })
+  })
+  apiRoute('/quick-actions/update', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const id = str(body.id)
+    if (id === '') throw new Error('请提供快捷动作 ID（id）')
+    return json({ ok: true, action: await updateQuickAction(quickActionsFile, skillsCatalog.catalog, id, body) })
+  })
+  apiRoute('/quick-actions/delete', ['POST'], async (request) => {
+    const body = (await request.json()) ?? {}
+    const id = str(body.id)
+    if (id === '') throw new Error('请提供快捷动作 ID（id）')
+    return json({ ok: true, deleted: deleteQuickAction(quickActionsFile, id) })
   })
 }
