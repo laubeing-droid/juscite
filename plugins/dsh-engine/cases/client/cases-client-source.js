@@ -345,6 +345,97 @@
         preview.text ? h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', marginTop: 8 } }, preview.text) : h('p', { style: { color: color.muted, marginTop: 6 } }, '二进制附件不内联预览；用「下载」取原件。' + (preview.localPath ? '（大原件本机路径：' + preview.localPath + '）' : '')),
         button('关闭预览', () => setPreview(null), busy)))
   }
+  /* P01-W53 回邮短码面板（A0517/A0538）：短码地址管理（生成/停用/用途/允许参与人/
+     过期时间）与待核草稿列表（声明来源标记、确认/驳回、签名邮件 signatureIntegrity/
+     certificateTrust 与原 raw 下载）；解析失败件显示具名错误码并保原件入口。
+     会话与 CaseInterviewFiles 同一约定 interview-<caseId>；确认/驳回走
+     /mail/inbox/*（interviews 消费面：确认才写问卷答案 revision，驳回不改）。 */
+  function CaseMailPanel({ caseId, owner }) {
+    const session = 'interview-' + caseId
+    const actor = owner || '承办律师'
+    const [aliases, setAliases] = useState([]), [items, setItems] = useState([])
+    const [form, setForm] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const run = async (fn) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => {
+      const [a, box] = await Promise.all([api('/mail/aliases'), api('/mail/inbox?session=' + encodeURIComponent(session))])
+      setAliases(a.aliases); setItems(box.items)
+    }
+    useEffect(() => { run(load) }, [caseId])
+    const freshAlias = () => ({ alias: '', case_id: caseId, session_id: session, purpose: '', allowed_participants: '', expires_at: '' })
+    const saveAlias = () => run(async () => {
+      const participants = form.allowed_participants.split(/[,;\s]+/).filter(Boolean)
+      const value = await api('/mail/aliases/save', { ...form, allowed_participants: participants, expires_at: form.expires_at ? Number(new Date(form.expires_at).getTime()) : undefined })
+      setForm(null); await load()
+      setNotice('短码地址 ' + value.alias.alias + ' 已保存；发件人不在允许名单的来信保持普通邮件，不生成待核草稿。')
+    })
+    const disableAlias = (row) => run(async () => {
+      await api('/mail/aliases/save', { ...row, allowed_participants: row.allowedParticipants, active: false })
+      await load(); setNotice('短码 ' + row.alias + ' 已停用；停用后来信按普通邮件处理。')
+    })
+    const decide = (item, action) => run(async () => {
+      const value = await api('/mail/inbox/' + action, { id: item.id, actor })
+      await load()
+      setNotice(action === 'confirm'
+        ? `待核草稿已确认写入问卷答案版本 ${value.revision}（键 ${value.draftKey}）。`
+        : '待核草稿已驳回；不写入问卷答案，原邮件与附件保留可查。')
+    })
+    const downloadRaw = (mail) => run(async () => {
+      const value = await api('/mail/export?id=' + encodeURIComponent(mail.id))
+      const bytes = Uint8Array.from(atob(value.base64), (ch) => ch.charCodeAt(0))
+      const url = URL.createObjectURL(new Blob([bytes], { type: value.contentType || 'message/rfc822' }))
+      const anchor = document.createElement('a')
+      anchor.href = url; anchor.download = value.filename
+      document.body.appendChild(anchor); anchor.click(); anchor.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 4000)
+      setNotice('已导出原邮件 EML：' + value.filename)
+    })
+    const field = (label, key, type = 'text') => h('label', null, label, h('input', { 'aria-label': label, type, value: form[key] ?? '', onChange: (e) => setForm({ ...form, [key]: type === 'date' ? e.target.value : e.target.value }) }))
+    const statusNames = { pending: '待核', confirmed: '已确认', rejected: '已驳回' }
+    const IncomingItem = (item) => {
+      const mail = item.mail
+      const children = [
+        h('strong', null, mail?.subject || '未命名邮件'),
+        h('span', { style: { color: color.muted } }, ` · ${statusNames[item.status] || item.status} · 声明来源：${item.declaredFrom}（未认证） · 短码 ${item.alias}`),
+      ]
+      if (mail?.signatureIntegrity) {
+        children.push(h('p', { 'data-mail-signature': mail.id }, `签名完整性：${mail.signatureIntegrity} · 证书信任：${mail.certificateTrust}（未配置信任链，不推签名人法律身份）`))
+      }
+      if (mail?.parseError) {
+        children.push(h('p', { role: 'note', style: { color: color.danger } }, '解析错误：' + mail.parseError + '（原件已保留，可用下方入口导出）'))
+      }
+      children.push(h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '8px 0' } }, (mail?.text || '').slice(0, 400)))
+      if (mail?.attachments?.length) {
+        children.push(h('p', { style: { color: color.muted } }, '附件：' + mail.attachments.map((row) => row.name + '（' + row.bytes + ' 字节，' + row.content_type + '）').join('、')))
+      }
+      children.push(h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+        button('导出原邮件', () => downloadRaw(mail), busy),
+        item.status === 'pending' ? button('确认采纳为问卷答案', () => decide(item, 'confirm'), busy, { style: primaryControl }) : null,
+        item.status === 'pending' ? button('驳回', () => decide(item, 'reject'), busy) : null,
+        item.status !== 'pending' && h('span', { style: { color: color.muted } }, `${item.decidedBy || ''} 于 ${item.decidedAt ? new Date(item.decidedAt).toLocaleString() : ''}` + (item.revisionApplied ? ` · 已写入答案版本 ${item.revisionApplied}` : ''))))
+      return h('li', { key: item.id, style: { margin: '12px 0', padding: 10, border: `1px solid ${color.border}`, borderRadius: 6 } }, children)
+    }
+    return h('div', { 'data-case-mail-panel': true },
+      h('p', { style: { color: color.muted } }, '当事人回邮到案件短码地址时，邮件原样入库并挂进本问卷会话形成待核草稿；律师确认后才写入问卷答案，驳回不影响原邮件。发件地址只作声明来源，不认证真人身份。'),
+      error && h('div', { role: 'alert', style: { color: color.danger, marginBottom: 8 } }, error),
+      notice && h('div', { role: 'status', style: { color: color.muted, marginBottom: 8 } }, notice),
+      h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 } },
+        button('生成短码地址', () => setForm(freshAlias()), busy),
+        button('刷新', load, busy)),
+      form && h('form', { 'aria-label': '短码地址表单', onSubmit: (e) => { e.preventDefault(); saveAlias() }, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 12, marginBottom: 12, display: 'grid', gap: 8 } },
+        field('短码（本地部分，不含@）', 'alias'), field('用途', 'purpose'), field('允许参与人（逗号分隔邮箱）', 'allowed_participants'), field('过期日期', 'expires_at', 'date'),
+        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: primaryControl, disabled: busy }, '保存短码地址'), button('取消', () => setForm(null), busy))),
+      h('div', { style: { overflowX: 'auto' } }, h('table', { style: { width: '100%', borderCollapse: 'collapse' } },
+        h('thead', null, h('tr', null, ['短码地址', '用途', '允许参与人', '过期', '状态'].map((text) => h('th', { key: text, style: { textAlign: 'left', padding: 8, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, text)))),
+        h('tbody', null, aliases.map((row) => h('tr', { key: row.alias },
+          h('td', { style: leadCell }, row.alias + '@（收件短码）'),
+          h('td', { style: leadCell }, row.purpose || '—'),
+          h('td', { style: leadCell }, row.allowedParticipants.join('、')),
+          h('td', { style: leadCell }, row.expires_at ? new Date(row.expires_at).toLocaleDateString() : '不过期'),
+          h('td', { style: leadCell }, row.active ? button('停用', () => disableAlias(row), busy) : '已停用')))))),
+      aliases.length === 0 && h('p', { style: { color: color.muted, padding: '10px 0' } }, '本案件还没有生成短码地址。'),
+      h('h3', { style: { marginTop: 18 } }, '待核草稿（未确认不进问卷答案）'),
+      items.length === 0 ? h('p', { style: { color: color.muted } }, '本会话还没有回邮草稿。') : h('ul', null, items.map(IncomingItem)))
+  }
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -562,7 +653,7 @@
               memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
                 onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
             h('form', { style: { display: 'flex', gap: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/stages/add', { caseId: selected.case.id, name: nodeName }); setNodeName(''); await open(selected.case.id) }) } },
               h('input', { required: true, value: nodeName, onChange: (e) => setNodeName(e.target.value), 'aria-label': '新增工作节点', placeholder: '补充本案工作节点', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '新增节点')),
@@ -586,6 +677,8 @@
           tab === 'schedule' && h('div', null, h('p', { style: { color: color.muted } }, '按六类记录本案办案待办（动议/证据/期限跟踪/等待外部/会访/其他办案事项）；来源提取的候选先待确认，拟办不进真实期限/庭期统计。'), button('打开本案办案日程', () => navigateCaseLink('butler-deadlines', { caseId: selected.case.id, view: 'case-schedule' }), busy)),
           tab === 'evidence' && h('div', null, h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/evidence', { caseId: selected.case.id, fromPath: source, name: source.split(/[\\/]/).at(-1) }); setSource(''); await open(selected.case.id) }) }, style: { display: 'flex', gap: 8 } }, h('input', { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: '本机原件的完整路径', 'aria-label': '证据原件路径', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '登记原件')), evidence.map((item) => h('p', { key: item.id,'data-case-evidence-id':item.id,ref:targetNodeId===item.id?targetEvidenceRef:null,style:targetNodeId===item.id?{background:'var(--ds-accent-soft)',padding:8}:undefined }, `${item.name || item.fileName} · ${item.size} 字节${item.sha256 ? ' · 完整性已记录' : ''}`)), h(CaseMaterialJobs, { caseId: selected.case.id }), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
+          /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
+          tab === 'mail' && h(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner }),
           tab === 'notes' && h('div', null, selected.notes.map((n) => { const extra = noteExtras[n.id]; return h('div', { key: n.id, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
             h('p', { style: { whiteSpace: 'pre-wrap' } }, n.body),
             button('版本与材料', () => { setNotePanel(notePanel === n.id ? null : n.id); setNoteBody(n.body); setNoteMaterial(''); setError(''); setNotice('') }, busy, { 'data-note-versions': n.id, 'aria-label': '版本与材料 ' + (n.body || '').split('\n')[0].slice(0, 20) }),

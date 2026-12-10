@@ -14,13 +14,17 @@ from html.parser import HTMLParser
 import imaplib
 import ipaddress
 import json
+import os
 import re
 import smtplib
 import socket
 import ssl
+import subprocess
 import sys
+import tempfile
 
 MAX_MAIL_BYTES = 64 * 1024 * 1024
+MAX_SMIME_DEPTH = 4
 state = {"domain": "", "denied": False, "data_command": False, "payload_attempted": False}
 
 
@@ -90,36 +94,149 @@ def attachment_bytes(item):
     return content or b""
 
 
-def parse_mail(raw):
-    if len(raw) > MAX_MAIL_BYTES:
-        raise ValueError("mail_too_large")
-    message = BytesParser(policy=policy.default).parsebytes(raw)
-    part = message.get_body(preferencelist=("plain",))
+def openssl_command(root=None):
+    """随包 OpenSSL 定位：宿主注入 root（openssl_root，插件经 stage 拷贝后相对查找失效）>
+    环境变量 JUSCITE_OPENSSL_ROOT > 源码检出树相对查找。找不到返回 None（具名缺组件）。"""
+    root = root or os.environ.get("JUSCITE_OPENSSL_ROOT", "")
+    if not root:
+        base = os.path.dirname(os.path.abspath(__file__))
+        for _ in range(6):
+            candidate = os.path.join(base, "packaging", "assets-src", "office-runtime", "openssl")
+            if os.path.isfile(os.path.join(candidate, "openssl.exe" if os.name == "nt" else "openssl")):
+                root = candidate
+                break
+            base = os.path.dirname(base)
+    if not root:
+        return None
+    command = os.path.join(root, "openssl.exe" if os.name == "nt" else "openssl")
+    return command if os.path.isfile(command) else None
+
+
+def cms_verify(data, root=None):
+    """CMS SignedData DER → (内层 MIME 字节, None) 或 (None, 具名错误码)。
+
+    先带 -noverify（不验证书链，只验签名完整性）；非零退出版本回退到不带
+    -noverify 再试，仍失败 = 签名损坏（cms_verify_failed），组件不可用 =
+    cms_decoder_unavailable。信任面不含在本判定内（certificateTrust 由调用方标 unknown）。
+    """
+    command = openssl_command(root)
+    if not command:
+        return None, "cms_decoder_unavailable"
+    with tempfile.TemporaryDirectory() as folder:
+        source = os.path.join(folder, "outer.p7m")
+        with open(source, "wb") as handle:
+            handle.write(data)
+        for index, options in enumerate((["-noverify"], [])):
+            inner = os.path.join(folder, "inner-%d.eml" % index)
+            try:
+                outcome = subprocess.run([command, "cms", "-verify", "-inform", "DER", *options, "-in", source, "-out", inner],
+                                         capture_output=True, timeout=30)
+            except (OSError, subprocess.TimeoutExpired):
+                return None, "cms_decoder_unavailable" if index == 0 else "cms_verify_failed"
+            if outcome.returncode == 0:
+                with open(inner, "rb") as handle:
+                    return handle.read(), None
+    return None, "cms_verify_failed"
+
+
+def smime_part(message):
+    for item in message.walk():
+        if item.get_content_type() == "application/pkcs7-mime" and not item.is_multipart():
+            return item
+    return None
+
+
+def part_paths(root):
+    paths = {}
+
+    def visit(item, path):
+        paths[id(item)] = path
+        if item.is_multipart():
+            for index, child in enumerate(item.get_payload()):
+                visit(child, path + "." + str(index))
+
+    visit(root, "0")
+    return paths
+
+
+def plain_parse(raw, headers, parts=None):
+    body = parts if parts is not None else headers
+    part = body.get_body(preferencelist=("plain",))
     if part:
         text = part.get_content()
     else:
-        html = message.get_body(preferencelist=("html",))
+        html = body.get_body(preferencelist=("html",))
         reader = TextOnly()
         reader.feed(html.get_content() if html else "")
         text = "".join(reader.parts)
+    paths = part_paths(body)
     attachments = []
-    for index, item in enumerate(message.iter_attachments()):
+    for index, item in enumerate(body.iter_attachments()):
         content = attachment_bytes(item)
-        attachments.append({"index": index, "name": item.get_filename() or "附件", "content_type": item.get_content_type(), "bytes": len(content)})
+        attachments.append({"index": index, "name": item.get_filename() or "附件", "content_type": item.get_content_type(),
+                            "partPath": paths.get(id(item), ""), "bytes": len(content)})
     date = None
-    if message.get("Date"):
+    if headers.get("Date"):
         try:
-            value = parsedate_to_datetime(str(message["Date"]))
+            value = parsedate_to_datetime(str(headers["Date"]))
             if value.tzinfo is not None:
                 date = value.astimezone(timezone.utc).isoformat()
         except (ValueError, TypeError, OverflowError):
             date = None
-    refs = re.findall(r"<[^<>\s]+>", " ".join(str(value) for value in message.get_all("References", [])))
-    reply = re.findall(r"<[^<>\s]+>", str(message.get("In-Reply-To", "")))
-    return {"subject": str(message.get("Subject", "")), "from": str(message.get("From", "")), "to": str(message.get("To", "")),
-            "cc": str(message.get("Cc", "")), "message_id": str(message.get("Message-ID", "")), "references": refs, "in_reply_to": reply,
-            "date_header": str(message.get("Date", "")), "header_date": date, "text": text, "attachments": attachments,
-            "raw_base64": base64.b64encode(raw).decode("ascii"), "mime_defects": [type(value).__name__ for value in message.defects]}
+    refs = re.findall(r"<[^<>\s]+>", " ".join(str(value) for value in headers.get_all("References", [])))
+    reply = re.findall(r"<[^<>\s]+>", str(headers.get("In-Reply-To", "")))
+    defects = [type(value).__name__ for value in headers.defects]
+    if parts is not None:
+        defects += [type(value).__name__ for value in parts.defects]
+    return {"subject": str(headers.get("Subject", "")), "from": str(headers.get("From", "")), "to": str(headers.get("To", "")),
+            "cc": str(headers.get("Cc", "")), "message_id": str(headers.get("Message-ID", "")), "references": refs, "in_reply_to": reply,
+            "date_header": str(headers.get("Date", "")), "header_date": date, "text": text, "attachments": attachments,
+            "raw_base64": base64.b64encode(raw).decode("ascii"), "mime_defects": defects}
+
+
+def parse_message(message, raw, depth, root=None):
+    """S/MIME 递归展开：保外层 raw 与 headers；pkcs7-mime 网关包按 smime-type 分派。"""
+    signed = smime_part(message)
+    if signed is None:
+        return plain_parse(raw, message)
+    smime_type = str(signed.get_param("smime-type", "") or "")
+    if smime_type in ("enveloped-data", "encrypted-data"):
+        result = plain_parse(raw, message)
+        result["parse_error"] = "unsupported_encrypted"
+        return result
+    if depth >= MAX_SMIME_DEPTH:
+        return plain_parse(raw, message)
+    inner, error = cms_verify(attachment_bytes(signed), root)
+    if error == "cms_decoder_unavailable":
+        result = plain_parse(raw, message)
+        result["parse_error"] = error
+        return result
+    if error:
+        result = plain_parse(raw, message)
+        result["parse_error"] = "cms_verify_failed"
+        return result
+    inner_message = BytesParser(policy=policy.default).parsebytes(inner)
+    result = plain_parse(raw, message, parts=inner_message)
+    result["signatureIntegrity"] = "valid"
+    result["certificateTrust"] = "unknown"
+    return result
+
+
+def parse_mail(raw, depth=0, root=None):
+    if len(raw) > MAX_MAIL_BYTES:
+        raise ValueError("mail_too_large")
+    return parse_message(BytesParser(policy=policy.default).parsebytes(raw), raw, depth, root)
+
+
+def parts_tree(raw, root=None):
+    """附件提取树：与 parse_mail 的附件列表同源（解包成功取内层，否则外层原样）。"""
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    signed = smime_part(message)
+    if signed is not None and str(signed.get_param("smime-type", "") or "") not in ("enveloped-data", "encrypted-data"):
+        inner, error = cms_verify(attachment_bytes(signed), root)
+        if not error:
+            return BytesParser(policy=policy.default).parsebytes(inner)
+    return message
 
 
 def compose(request):
@@ -224,13 +341,13 @@ def imap_connect(request):
 
 def main(request):
     operation = request["operation"]
+    openssl_root = request.get("openssl_root") or None
     if operation == "compose":
         return compose(request)
     if operation == "parse":
-        return parse_mail(base64.b64decode(request["raw_base64"], validate=True))
+        return parse_mail(base64.b64decode(request["raw_base64"], validate=True), root=openssl_root)
     if operation == "attachment":
-        message = BytesParser(policy=policy.default).parsebytes(base64.b64decode(request["raw_base64"], validate=True))
-        attachments = list(message.iter_attachments())
+        attachments = list(parts_tree(base64.b64decode(request["raw_base64"], validate=True), openssl_root).iter_attachments())
         item = attachments[request["index"]]
         content = attachment_bytes(item)
         return {"base64": base64.b64encode(content).decode("ascii"), "name": item.get_filename() or "附件", "content_type": item.get_content_type()}
@@ -285,7 +402,10 @@ def main(request):
 
 
 if __name__ == "__main__":
-    request = json.loads(sys.stdin.readline())
+    if len(sys.argv) > 2 and sys.argv[1] == "parse" and sys.argv[2] == "--raw-base64":
+        request = {"operation": "parse", "raw_base64": sys.argv[3]}
+    else:
+        request = json.loads(sys.stdin.readline())
     sys.addaudithook(audit)
     try:
         result = main(request)

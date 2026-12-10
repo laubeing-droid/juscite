@@ -716,6 +716,103 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases }) {
     return { ok: true, session, number, access: next }
   })
 
+  // ── P01-W53 incoming_mail 事件消费：mail.js 入库路由落 case_mail_incoming(pending)，
+  // 本面提供待核草稿列表与确认/驳回——律师/已验证参与人（会话成员）确认后才把待核草稿
+  // 写入问卷答案 revision（过同一租约闸），驳回不改答案；未确认草稿单独列表展示
+  // （含原始邮件链接与附件）。事件表/短码表由 mail.js 建，此处只消费同库行。 ──
+  const incomingRow = (id) => {
+    const row = db.prepare('SELECT * FROM case_mail_incoming WHERE id = ?').get(String(id ?? ''))
+    if (!row) throw new NamedApiError('not_found', '待核邮件草稿不存在', 404)
+    return row
+  }
+
+  const incomingDto = (row) => {
+    const mailRow = db.prepare('SELECT id, thread_id, subject, sender, content_json FROM case_mail_messages WHERE id = ?').get(row.mail_id)
+    const content = mailRow ? JSON.parse(mailRow.content_json) : {}
+    return {
+      id: row.id,
+      session: row.session_id,
+      alias: row.alias,
+      declaredFrom: row.declared_from,
+      identityBasis: 'declared_sender_unverified',
+      status: row.status,
+      revisionApplied: row.revision_applied,
+      createdAt: row.created_at,
+      decidedAt: row.decided_at,
+      decidedBy: row.decided_by,
+      mail: mailRow ? {
+        id: mailRow.id,
+        threadId: mailRow.thread_id,
+        subject: mailRow.subject,
+        sender: mailRow.sender,
+        text: content.text ?? '',
+        attachments: (content.attachments ?? []).map((item, index) => ({ ...item, download: '/api/juscite-cases/mail/attachment?id=' + encodeURIComponent(mailRow.id) + '&index=' + index })),
+        signatureIntegrity: content.signatureIntegrity ?? null,
+        certificateTrust: content.certificateTrust ?? null,
+        parseError: content.parse_error ?? null,
+        rawDownload: '/api/juscite-cases/mail/export?id=' + encodeURIComponent(mailRow.id),
+      } : null,
+    }
+  }
+
+  /** 会话成员闸：律师/已验证参与人=会话成员（文件 owner ∪ 答案提交者 ∪ 租约持有者）。 */
+  const requireSessionMember = (session, actor) => {
+    if (!sessionActors(session).has(actor)) {
+      throw new NamedApiError('interview_forbidden', '只有本会话成员（律师/已验证参与人）可处理待核邮件草稿。', 403)
+    }
+  }
+
+  route('/mail/inbox', ['GET', 'HEAD'], async (request) => {
+    const session = new URL(request.url).searchParams.get('session') ?? ''
+    if (!session.trim()) throw new NamedApiError('validation_error', 'inbox 读面须携带 session')
+    const rows = db.prepare('SELECT * FROM case_mail_incoming WHERE session_id = ? ORDER BY created_at ASC, id ASC').all(session)
+    const items = rows.map(incomingDto)
+    return {
+      ok: true,
+      session,
+      items,
+      pending: items.filter((item) => item.status === 'pending'),
+      decided: items.filter((item) => item.status !== 'pending'),
+    }
+  })
+
+  route('/mail/inbox/confirm', ['POST'], async (request) => {
+    const body = await readBody(request)
+    if (!body || typeof body !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    const id = strField(body.id, 'id')
+    const actor = actorOf(request, body)
+    const row = incomingRow(id)
+    if (row.status !== 'pending') throw new NamedApiError('incoming_already_decided', `该待核草稿已${row.status === 'confirmed' ? '确认' : '驳回'}，不重复处理`, 409)
+    requireSessionMember(row.session_id, actor)
+    const mailRow = db.prepare('SELECT id, subject, content_json FROM case_mail_messages WHERE id = ?').get(row.mail_id)
+    if (!mailRow) throw new NamedApiError('not_found', '原始邮件已不存在，无法确认', 404)
+    const content = JSON.parse(mailRow.content_json)
+    const draftKey = 'incoming_mail:' + row.mail_id
+    const current = db.prepare('SELECT * FROM interview_answers WHERE session_id = ? ORDER BY revision DESC LIMIT 1').get(row.session_id)
+    const answers = current ? (readJsonBuffer(current.answers_json) ?? {}) : {}
+    // 确认=待核草稿写入问卷答案新 revision（合并既有答案，不动原材料）；驳回路径不改 revision。
+    const merged = { ...answers, [draftKey]: { mailId: row.mail_id, subject: mailRow.subject, text: content.text ?? '', attachments: (content.attachments ?? []).map((item) => item.name), alias: row.alias, declaredFrom: row.declared_from, signatureIntegrity: content.signatureIntegrity ?? null, certificateTrust: content.certificateTrust ?? null } }
+    const nextRevision = commitSnapshot(row.session_id, actor, body.expectedRevision, LEASE_TTL_MS_DEFAULT, JSON.stringify(merged))
+    db.prepare("UPDATE case_mail_incoming SET status = 'confirmed', revision_applied = ?, decided_at = ?, decided_by = ? WHERE id = ?")
+      .run(nextRevision, Date.now(), actor, row.id)
+    cases?.appendAudit?.('interview.incoming.confirm', row.session_id, { actor, id: row.id, mailId: row.mail_id, revision: nextRevision })
+    return { ok: true, id: row.id, status: 'confirmed', revision: nextRevision, draftKey }
+  })
+
+  route('/mail/inbox/reject', ['POST'], async (request) => {
+    const body = await readBody(request)
+    if (!body || typeof body !== 'object') throw new NamedApiError('validation_error', 'body must be an object')
+    const id = strField(body.id, 'id')
+    const actor = actorOf(request, body)
+    const row = incomingRow(id)
+    if (row.status !== 'pending') throw new NamedApiError('incoming_already_decided', `该待核草稿已${row.status === 'confirmed' ? '确认' : '驳回'}，不重复处理`, 409)
+    requireSessionMember(row.session_id, actor)
+    db.prepare("UPDATE case_mail_incoming SET status = 'rejected', decided_at = ?, decided_by = ? WHERE id = ?")
+      .run(Date.now(), actor, row.id)
+    cases?.appendAudit?.('interview.incoming.reject', row.session_id, { actor, id: row.id, mailId: row.mail_id })
+    return { ok: true, id: row.id, status: 'rejected', revision: leaseRow(row.session_id)?.revision ?? null }
+  })
+
   ctx.effect(() => () => {
     for (const job of jobs.values()) {
       try { job.child.kill() } catch { /* 已退出 */ }

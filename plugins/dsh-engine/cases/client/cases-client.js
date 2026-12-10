@@ -30055,6 +30055,132 @@ function CaseInterviewFiles({ caseId, owner }) {
     )
   );
 }
+function CaseMailPanel({ caseId, owner }) {
+  const session = "interview-" + caseId;
+  const actor = owner || "\u627F\u529E\u5F8B\u5E08";
+  const [aliases, setAliases] = useState2([]), [items, setItems] = useState2([]);
+  const [form, setForm] = useState2(null), [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [busy, setBusy] = useState2(false);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = async () => {
+    const [a, box] = await Promise.all([api("/mail/aliases"), api("/mail/inbox?session=" + encodeURIComponent(session))]);
+    setAliases(a.aliases);
+    setItems(box.items);
+  };
+  useEffect2(() => {
+    run(load);
+  }, [caseId]);
+  const freshAlias = () => ({ alias: "", case_id: caseId, session_id: session, purpose: "", allowed_participants: "", expires_at: "" });
+  const saveAlias = () => run(async () => {
+    const participants = form.allowed_participants.split(/[,;\s]+/).filter(Boolean);
+    const value = await api("/mail/aliases/save", { ...form, allowed_participants: participants, expires_at: form.expires_at ? Number(new Date(form.expires_at).getTime()) : void 0 });
+    setForm(null);
+    await load();
+    setNotice("\u77ED\u7801\u5730\u5740 " + value.alias.alias + " \u5DF2\u4FDD\u5B58\uFF1B\u53D1\u4EF6\u4EBA\u4E0D\u5728\u5141\u8BB8\u540D\u5355\u7684\u6765\u4FE1\u4FDD\u6301\u666E\u901A\u90AE\u4EF6\uFF0C\u4E0D\u751F\u6210\u5F85\u6838\u8349\u7A3F\u3002");
+  });
+  const disableAlias = (row) => run(async () => {
+    await api("/mail/aliases/save", { ...row, allowed_participants: row.allowedParticipants, active: false });
+    await load();
+    setNotice("\u77ED\u7801 " + row.alias + " \u5DF2\u505C\u7528\uFF1B\u505C\u7528\u540E\u6765\u4FE1\u6309\u666E\u901A\u90AE\u4EF6\u5904\u7406\u3002");
+  });
+  const decide = (item, action) => run(async () => {
+    const value = await api("/mail/inbox/" + action, { id: item.id, actor });
+    await load();
+    setNotice(action === "confirm" ? `\u5F85\u6838\u8349\u7A3F\u5DF2\u786E\u8BA4\u5199\u5165\u95EE\u5377\u7B54\u6848\u7248\u672C ${value.revision}\uFF08\u952E ${value.draftKey}\uFF09\u3002` : "\u5F85\u6838\u8349\u7A3F\u5DF2\u9A73\u56DE\uFF1B\u4E0D\u5199\u5165\u95EE\u5377\u7B54\u6848\uFF0C\u539F\u90AE\u4EF6\u4E0E\u9644\u4EF6\u4FDD\u7559\u53EF\u67E5\u3002");
+  });
+  const downloadRaw = (mail) => run(async () => {
+    const value = await api("/mail/export?id=" + encodeURIComponent(mail.id));
+    const bytes = Uint8Array.from(atob(value.base64), (ch) => ch.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: value.contentType || "message/rfc822" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = value.filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4e3);
+    setNotice("\u5DF2\u5BFC\u51FA\u539F\u90AE\u4EF6 EML\uFF1A" + value.filename);
+  });
+  const field = (label, key, type = "text") => h2("label", null, label, h2("input", { "aria-label": label, type, value: form[key] ?? "", onChange: (e) => setForm({ ...form, [key]: type === "date" ? e.target.value : e.target.value }) }));
+  const statusNames2 = { pending: "\u5F85\u6838", confirmed: "\u5DF2\u786E\u8BA4", rejected: "\u5DF2\u9A73\u56DE" };
+  const IncomingItem = (item) => {
+    const mail = item.mail;
+    const children = [
+      h2("strong", null, mail?.subject || "\u672A\u547D\u540D\u90AE\u4EF6"),
+      h2("span", { style: { color: color.muted } }, ` \xB7 ${statusNames2[item.status] || item.status} \xB7 \u58F0\u660E\u6765\u6E90\uFF1A${item.declaredFrom}\uFF08\u672A\u8BA4\u8BC1\uFF09 \xB7 \u77ED\u7801 ${item.alias}`)
+    ];
+    if (mail?.signatureIntegrity) {
+      children.push(h2("p", { "data-mail-signature": mail.id }, `\u7B7E\u540D\u5B8C\u6574\u6027\uFF1A${mail.signatureIntegrity} \xB7 \u8BC1\u4E66\u4FE1\u4EFB\uFF1A${mail.certificateTrust}\uFF08\u672A\u914D\u7F6E\u4FE1\u4EFB\u94FE\uFF0C\u4E0D\u63A8\u7B7E\u540D\u4EBA\u6CD5\u5F8B\u8EAB\u4EFD\uFF09`));
+    }
+    if (mail?.parseError) {
+      children.push(h2("p", { role: "note", style: { color: color.danger } }, "\u89E3\u6790\u9519\u8BEF\uFF1A" + mail.parseError + "\uFF08\u539F\u4EF6\u5DF2\u4FDD\u7559\uFF0C\u53EF\u7528\u4E0B\u65B9\u5165\u53E3\u5BFC\u51FA\uFF09"));
+    }
+    children.push(h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", margin: "8px 0" } }, (mail?.text || "").slice(0, 400)));
+    if (mail?.attachments?.length) {
+      children.push(h2("p", { style: { color: color.muted } }, "\u9644\u4EF6\uFF1A" + mail.attachments.map((row) => row.name + "\uFF08" + row.bytes + " \u5B57\u8282\uFF0C" + row.content_type + "\uFF09").join("\u3001")));
+    }
+    children.push(h2(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+      button("\u5BFC\u51FA\u539F\u90AE\u4EF6", () => downloadRaw(mail), busy),
+      item.status === "pending" ? button("\u786E\u8BA4\u91C7\u7EB3\u4E3A\u95EE\u5377\u7B54\u6848", () => decide(item, "confirm"), busy, { style: primaryControl }) : null,
+      item.status === "pending" ? button("\u9A73\u56DE", () => decide(item, "reject"), busy) : null,
+      item.status !== "pending" && h2("span", { style: { color: color.muted } }, `${item.decidedBy || ""} \u4E8E ${item.decidedAt ? new Date(item.decidedAt).toLocaleString() : ""}` + (item.revisionApplied ? ` \xB7 \u5DF2\u5199\u5165\u7B54\u6848\u7248\u672C ${item.revisionApplied}` : ""))
+    ));
+    return h2("li", { key: item.id, style: { margin: "12px 0", padding: 10, border: `1px solid ${color.border}`, borderRadius: 6 } }, children);
+  };
+  return h2(
+    "div",
+    { "data-case-mail-panel": true },
+    h2("p", { style: { color: color.muted } }, "\u5F53\u4E8B\u4EBA\u56DE\u90AE\u5230\u6848\u4EF6\u77ED\u7801\u5730\u5740\u65F6\uFF0C\u90AE\u4EF6\u539F\u6837\u5165\u5E93\u5E76\u6302\u8FDB\u672C\u95EE\u5377\u4F1A\u8BDD\u5F62\u6210\u5F85\u6838\u8349\u7A3F\uFF1B\u5F8B\u5E08\u786E\u8BA4\u540E\u624D\u5199\u5165\u95EE\u5377\u7B54\u6848\uFF0C\u9A73\u56DE\u4E0D\u5F71\u54CD\u539F\u90AE\u4EF6\u3002\u53D1\u4EF6\u5730\u5740\u53EA\u4F5C\u58F0\u660E\u6765\u6E90\uFF0C\u4E0D\u8BA4\u8BC1\u771F\u4EBA\u8EAB\u4EFD\u3002"),
+    error && h2("div", { role: "alert", style: { color: color.danger, marginBottom: 8 } }, error),
+    notice && h2("div", { role: "status", style: { color: color.muted, marginBottom: 8 } }, notice),
+    h2(
+      "div",
+      { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 } },
+      button("\u751F\u6210\u77ED\u7801\u5730\u5740", () => setForm(freshAlias()), busy),
+      button("\u5237\u65B0", load, busy)
+    ),
+    form && h2(
+      "form",
+      { "aria-label": "\u77ED\u7801\u5730\u5740\u8868\u5355", onSubmit: (e) => {
+        e.preventDefault();
+        saveAlias();
+      }, style: { border: `1px solid ${color.border}`, borderRadius: 6, padding: 12, marginBottom: 12, display: "grid", gap: 8 } },
+      field("\u77ED\u7801\uFF08\u672C\u5730\u90E8\u5206\uFF0C\u4E0D\u542B@\uFF09", "alias"),
+      field("\u7528\u9014", "purpose"),
+      field("\u5141\u8BB8\u53C2\u4E0E\u4EBA\uFF08\u9017\u53F7\u5206\u9694\u90AE\u7BB1\uFF09", "allowed_participants"),
+      field("\u8FC7\u671F\u65E5\u671F", "expires_at", "date"),
+      h2("div", { style: { display: "flex", gap: 8 } }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u77ED\u7801\u5730\u5740"), button("\u53D6\u6D88", () => setForm(null), busy))
+    ),
+    h2("div", { style: { overflowX: "auto" } }, h2(
+      "table",
+      { style: { width: "100%", borderCollapse: "collapse" } },
+      h2("thead", null, h2("tr", null, ["\u77ED\u7801\u5730\u5740", "\u7528\u9014", "\u5141\u8BB8\u53C2\u4E0E\u4EBA", "\u8FC7\u671F", "\u72B6\u6001"].map((text) => h2("th", { key: text, style: { textAlign: "left", padding: 8, color: color.muted, fontWeight: 500, borderBottom: `1px solid ${color.border}` } }, text)))),
+      h2("tbody", null, aliases.map((row) => h2(
+        "tr",
+        { key: row.alias },
+        h2("td", { style: leadCell }, row.alias + "@\uFF08\u6536\u4EF6\u77ED\u7801\uFF09"),
+        h2("td", { style: leadCell }, row.purpose || "\u2014"),
+        h2("td", { style: leadCell }, row.allowedParticipants.join("\u3001")),
+        h2("td", { style: leadCell }, row.expires_at ? new Date(row.expires_at).toLocaleDateString() : "\u4E0D\u8FC7\u671F"),
+        h2("td", { style: leadCell }, row.active ? button("\u505C\u7528", () => disableAlias(row), busy) : "\u5DF2\u505C\u7528")
+      )))
+    )),
+    aliases.length === 0 && h2("p", { style: { color: color.muted, padding: "10px 0" } }, "\u672C\u6848\u4EF6\u8FD8\u6CA1\u6709\u751F\u6210\u77ED\u7801\u5730\u5740\u3002"),
+    h2("h3", { style: { marginTop: 18 } }, "\u5F85\u6838\u8349\u7A3F\uFF08\u672A\u786E\u8BA4\u4E0D\u8FDB\u95EE\u5377\u7B54\u6848\uFF09"),
+    items.length === 0 ? h2("p", { style: { color: color.muted } }, "\u672C\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u56DE\u90AE\u8349\u7A3F\u3002") : h2("ul", null, items.map(IncomingItem))
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId } = {}) {
   const [rows, setRows] = useState2([]), [procedures, setProcedures] = useState2({});
   const [query, setQuery] = useState2(""), [status, setStatus] = useState2("");
@@ -30546,7 +30672,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           await open(selected.case.id);
           setNotice(result.partial?.fee || "\u6848\u4EF6\u6765\u6E90\u8D39\u7528\u5DF2\u5173\u8054\uFF0C\u91CD\u590D\u63D0\u4EA4\u4E0D\u4F1A\u589E\u52A0\u8BB0\u5F55\u3002");
         }), busy), h2("p", { style: { color: color.muted } }, "\u6807\u7684\u989D\u4E0E\u4EE3\u7406\u8D39\u5206\u522B\u767B\u8BB0\u3002\u5B9E\u9645\u5230\u8D26\u3001\u4EBA\u5DE5\u6539\u8D26\u548C\u5220\u9664\u7531\u552F\u4E00\u8D39\u7528\u53F0\u8D26\u4FDD\u5B58\uFF1B\u91CD\u590D\u7ED3\u6848\u4E0D\u8986\u76D6\u8FD9\u4E9B\u8BB0\u5F55\u3002")),
-        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
+        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(
           "div",
           null,
@@ -30643,6 +30769,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           });
         }, style: { display: "flex", gap: 8 } }, h2("input", { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: "\u672C\u673A\u539F\u4EF6\u7684\u5B8C\u6574\u8DEF\u5F84", "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", style: { ...control, flex: 1 } }), h2("button", { type: "submit", disabled: busy, style: control }, "\u767B\u8BB0\u539F\u4EF6")), evidence.map((item) => h2("p", { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 }, `${item.name || item.fileName} \xB7 ${item.size} \u5B57\u8282${item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""}`)), h2(CaseMaterialJobs, { caseId: selected.case.id }), h2(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
         tab === "interview" && h2(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
+        /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
+        tab === "mail" && h2(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner }),
         tab === "notes" && h2("div", null, selected.notes.map((n) => {
           const extra = noteExtras[n.id];
           return h2(

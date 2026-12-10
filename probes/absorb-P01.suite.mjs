@@ -3244,3 +3244,201 @@ section('P01-W55', '桌面外壳材料口：原生文件选择/附件上下文�
   log('预期5：A0935 应用内 vendored worker 无 CDN、分支齐全、高亮未持久如实；U0151 真实事件、无伪耗时、重试清当前错误保记录');
   console.log('P01-W55 证据：\n' + logs.join('\n'));
 });
+
+section('P01-W53', '入站邮件：短码会话路由与 S/MIME 签名邮件解析', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+
+  const rig = await absorbRig({ plugins: ['cases'] });
+  const logs = [];
+  const savedOpenSSLRoot = process.env.JUSCITE_OPENSSL_ROOT;
+  try {
+    const repo = rig.repo;
+    const OPENSSL = join(repo, 'packaging', 'assets-src', 'office-runtime', 'openssl', process.platform === 'win32' ? 'openssl.exe' : 'openssl');
+    const MAIL_WORKER = join(repo, 'plugins', 'dsh-engine', 'cases', 'mail-worker.py');
+    // 插件经 stage() 拷贝到 dataDir 副本运行，worker 相对定位失效；宿主注入通道 =
+    // JUSCITE_OPENSSL_ROOT（mail.js opensslRoot() 读取后经请求 openssl_root 下传 worker）。
+    process.env.JUSCITE_OPENSSL_ROOT = join(repo, 'packaging', 'assets-src', 'office-runtime', 'openssl');
+    const lab = mkdtempSync(join(rig.root, 'w53-cms'));
+    mkdirSync(join(lab, 'empty'));
+    const api = (path, body) => rig.api(path, body, 'cases');
+    const req = (path, body) => rig.request(path, body, 'cases');
+
+    // 随包 openssl 现场合成：自签证书两套 + CMS SignedData 样本（合成材料，无真实模型/网络）
+    // req 合成证书须随包 openssl.cnf（干净环境无 MSYS 默认配置路径）；cms 不需要。
+    const OPENSSL_CONF = join(repo, 'packaging', 'assets-src', 'office-runtime', 'openssl', 'openssl.cnf');
+    const runOssl = (args, what) => {
+      const result = spawnSync(OPENSSL, args, { encoding: 'buffer', timeout: 180_000, env: { ...process.env, OPENSSL_CONF } });
+      assert.equal(result.status, 0, what + '：随包 openssl 合成成功');
+      return result.stdout;
+    };
+    const makeSigner = (name) => {
+      const key = join(lab, name + '.key'), cert = join(lab, name + '.crt');
+      runOssl(['req', '-x509', '-newkey', 'rsa:2048', '-keyout', key, '-out', cert, '-days', '2', '-nodes', '-subj', '/CN=' + name], '自签证书 ' + name);
+      return { key, cert };
+    };
+    const signerA = makeSigner('W53ProbeA'), signerB = makeSigner('W53ProbeB');
+    const innerPath = join(lab, 'inner.eml');
+    writeFileSync(innerPath, Buffer.from([
+      'From: 当事人甲 <sender@example.com>', 'To: AB12@juscite.local', 'Subject: 回邮材料', 'Message-ID: <w53-inner@example.com>',
+      'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="W53IN"', '',
+      '--W53IN', 'Content-Type: text/plain; charset=utf-8', '', '这是内层中文正文。', '--W53IN',
+      'Content-Type: application/pdf; name="证据甲.pdf"', 'Content-Disposition: attachment; filename="证据甲.pdf"', 'Content-Transfer-Encoding: base64', '', 'JVBERi0xLjA=', '--W53IN',
+      'Content-Type: application/pdf; name="证据甲.pdf"', 'Content-Disposition: attachment; filename="证据甲.pdf"', 'Content-Transfer-Encoding: base64', '', 'JVBERi0xLjI=', '--W53IN--', '',
+    ].join('\r\n'), 'utf8'));
+    const signP7m = (signer, out) => {
+      const derPath = join(lab, out + '.p7m');
+      runOssl(['smime', '-sign', '-in', innerPath, '-signer', signer.cert, '-inkey', signer.key, '-outform', 'DER', '-nodetach', '-out', derPath], 'CMS SignedData ' + out);
+      return readFileSync(derPath);
+    };
+    const signedA = signP7m(signerA, 'signedA');
+    const signedB = signP7m(signerB, 'signedB');
+    const tampered = Buffer.from(signedA); tampered[900] ^= 0xFF;
+    const b64Text = (text) => Buffer.from(text, 'utf8').toString('base64');
+    const wrapP7m = (der, mid) => Buffer.from([
+      'From: 当事人甲 <sender@example.com>', 'To: AB12@juscite.local', 'Subject: =?utf-8?B?' + b64Text('回邮材料') + '?=', 'Message-ID: ' + mid,
+      'Date: Wed, 09 Dec 2026 10:00:00 +0000', 'MIME-Version: 1.0',
+      'Content-Type: application/pkcs7-mime; smime-type=signed-data; name="smime.p7m"', 'Content-Transfer-Encoding: base64', '',
+      der.toString('base64'), '',
+    ].join('\r\n'), 'utf8');
+    const emlA = wrapP7m(signedA, '<w53-signed-a@example.com>');
+    const emlB = wrapP7m(signedB, '<w53-signed-b@example.com>');
+    const emlTampered = wrapP7m(tampered, '<w53-tampered@example.com>');
+    // ① 普通 EML（中文正文+2 附件）
+    const plainEml = Buffer.from([
+      'From: 当事人甲 <sender@example.com>', 'To: AB12@juscite.local', 'Subject: 补充材料', 'Message-ID: <w53-plain-1@example.com>',
+      'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="W53P"', '',
+      '--W53P', 'Content-Type: text/plain; charset=utf-8', '', '这是邮件正文：收据见附件。', '--W53P',
+      'Content-Type: text/plain; name="说明.txt"', 'Content-Disposition: attachment; filename="说明.txt"', 'Content-Transfer-Encoding: base64', '', b64Text('说明内容'), '--W53P',
+      'Content-Type: application/pdf; name="收据.pdf"', 'Content-Disposition: attachment; filename="收据.pdf"', 'Content-Transfer-Encoding: base64', '', 'JVBERi0xLjM=', '--W53P--', '',
+    ].join('\r\n'), 'utf8');
+    // ② 伪 p7m 包 multipart（非真正 CMS）
+    const fakeEml = Buffer.from([
+      'From: 当事人甲 <sender@example.com>', 'To: AB12@juscite.local', 'Subject: fake', 'Message-ID: <w53-fake@example.com>',
+      'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="W53F"', '',
+      '--W53F', 'Content-Type: text/plain; charset=utf-8', '', '伪签名邮件正文照常可读。', '--W53F',
+      'Content-Type: application/pkcs7-mime; smime-type=signed-data; name="smime.p7m"', 'Content-Transfer-Encoding: base64', '', b64Text('not-a-cms-garbage'), '--W53F--', '',
+    ].join('\r\n'), 'utf8');
+    const routeEml = (mid, from = '当事人甲 <sender@example.com>', to = 'AB12@juscite.local') => Buffer.from([
+      'From: ' + from, 'To: ' + to, 'Subject: 回邮路由探针', 'Message-ID: ' + mid,
+      'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', '回邮正文：短码路由探针。', '',
+    ].join('\r\n'), 'utf8');
+
+    // 探针邮箱（不配置密码：保存配置不验证、不碰 keychain 写路径）
+    const saved = await api('/mail/accounts/save', { label: '探针邮箱', address: 'intake@juscite.local', smtp_host: '127.0.0.1', smtp_port: 2525, smtp_username: 'intake@juscite.local', smtp_security: 'plain', imap_host: '', imap_port: 993, imap_username: 'intake@juscite.local', imap_security: 'tls', mailbox: 'INBOX' });
+    const accountId = saved.account.id;
+    const importMail = async (bytes) => (await api('/mail/import', { account_id: accountId, case_id: '', raw_base64: bytes.toString('base64') })).message;
+
+    // ① 普通 EML：正文/附件正确展示且 raw 未变
+    const plain = await importMail(plainEml);
+    assert.ok(plain.content.text.includes('这是邮件正文'), '① 普通EML 中文正文正确展示');
+    assert.equal(plain.content.attachments.length, 2, '① 普通EML 两件附件');
+    assert.ok(plain.content.attachments.every((row) => row.partPath), '① 附件带稳定 partPath');
+    const plainExport = await api('/mail/export?id=' + encodeURIComponent(plain.id));
+    assert.ok(Buffer.from(plainExport.base64, 'base64').equals(plainEml), '① 原件 raw 未变（export 字节与导入相等）');
+
+    // ② 伪 p7m：按普通 multipart 处理并标注 smime 无效
+    const fake = await importMail(fakeEml);
+    assert.equal(fake.content.parse_error, 'cms_verify_failed', '② 伪p7m 标注 smime 无效（具名 cms_verify_failed）');
+    assert.ok(fake.content.text.includes('伪签名邮件正文照常可读'), '② 伪p7m 按普通 multipart 处理（正文照常）');
+
+    // ③ 真实 CMS SignedData：解出内层中文正文与两份同名附件，签名完整/信任未知
+    const signedMsg = await importMail(emlA);
+    assert.ok(signedMsg.content.text.includes('这是内层中文正文'), '③ opaque 签名邮件解出内层中文正文');
+    const atts = signedMsg.content.attachments;
+    assert.equal(atts.length, 2, '③ 两份同名附件都保留');
+    assert.equal(atts[0].name, atts[1].name, '③ 重名附件保两件（同名列）');
+    assert.notEqual(atts[0].partPath, atts[1].partPath, '③ 稳定 partPath 区分重名附件');
+    assert.equal(signedMsg.content.signatureIntegrity, 'valid', '③ signatureIntegrity=valid');
+    assert.equal(signedMsg.content.certificateTrust, 'unknown', '③ certificateTrust=unknown（不推签名人法律身份）');
+
+    // ④ 篡改字节 CMS：具名失败且保原件、不显示已签
+    const tamperedMsg = await importMail(emlTampered);
+    assert.equal(tamperedMsg.content.parse_error, 'cms_verify_failed', '④ 篡改 CMS 具名 cms_verify_failed');
+    assert.equal(tamperedMsg.content.signatureIntegrity, undefined, '④ 篡改件不显示为合法已签');
+    const tamperedExport = await api('/mail/export?id=' + encodeURIComponent(tamperedMsg.id));
+    assert.ok(Buffer.from(tamperedExport.base64, 'base64').equals(emlTampered), '④ 篡改件保原件（raw 入口在）');
+
+    // ⑤ 自签证书 CMS：可解包但信任 UNKNOWN 不冒已验证
+    const selfSigned = await importMail(emlB);
+    assert.equal(selfSigned.content.signatureIntegrity, 'valid', '⑤ 自签 CMS 可解包（签名完整性如实）');
+    assert.equal(selfSigned.content.certificateTrust, 'unknown', '⑤ 自签信任 UNKNOWN，不冒已验证');
+
+    // 缺 OpenSSL 组件：具名 cms_decoder_unavailable（不返回空正文 ok）
+    const pyCommand = process.platform === 'win32' ? 'py' : 'python3';
+    const pyPrefix = process.platform === 'win32' ? ['-3'] : [];
+    const probeScript = [
+      "import importlib.util, os, sys",
+      "spec = importlib.util.spec_from_file_location('mw', sys.argv[1])",
+      "mw = importlib.util.module_from_spec(spec); spec.loader.exec_module(mw)",
+      "inner, err = mw.cms_verify(open(sys.argv[2], 'rb').read())",
+      "print(err)",
+    ].join('\n');
+    const missing = spawnSync(pyCommand, [...pyPrefix, '-I', '-X', 'utf8', '-c', probeScript, MAIL_WORKER, join(lab, 'signedA.p7m')],
+      { encoding: 'utf8', env: { ...process.env, JUSCITE_OPENSSL_ROOT: join(lab, 'empty') }, timeout: 120_000 });
+    assert.equal(missing.stdout.trim(), 'cms_decoder_unavailable', '缺组件具名 cms_decoder_unavailable（worker cms_verify 函数级）');
+
+    // 检查入口 CLI：py mail-worker.py parse --raw-base64 <样本>
+    const cli = spawnSync(pyCommand, [...pyPrefix, '-X', 'utf8', MAIL_WORKER, 'parse', '--raw-base64', emlA.toString('base64')], { encoding: 'utf8', timeout: 120_000 });
+    const cliFrame = JSON.parse(cli.stdout.trim().split('\n').at(-1));
+    assert.equal(cliFrame.ok, true, 'CLI 检查入口 parse 成功返回');
+    assert.equal(cliFrame.result.signatureIntegrity, 'valid', 'CLI parse 签名邮件 signatureIntegrity=valid');
+
+    // 短码会话路由：名单内投递成待核草稿（不改问卷答案 revision）→ 确认才写入
+    await api('/mail/aliases/save', { alias: 'AB12', case_id: '', session_id: 'probe-w53-回邮', purpose: '材料回邮', allowed_participants: ['sender@example.com'], active: true });
+    await importMail(plainEml); // 用①的发件人（名单内）再投递同一封带附件邮件
+    const box1 = await api('/mail/inbox?session=' + encodeURIComponent('probe-w53-回邮'));
+    assert.equal(box1.pending.length, 1, '名单内投递生成待核草稿');
+    assert.equal(box1.pending[0].declaredFrom, 'sender@example.com', '发件地址只标声明来源（declaredFrom）');
+    assert.equal(box1.pending[0].identityBasis, 'declared_sender_unverified', '声明来源不认证真人');
+    assert.ok(box1.pending[0].mail.rawDownload.includes('/mail/export'), '待核草稿含原始邮件链接');
+    assert.equal(box1.pending[0].mail.attachments.length, 2, '待核草稿含附件清单/链接');
+    await api('/interviews/leases', { session: 'probe-w53-回邮', actor: '律师甲' });
+    const noSnap = await req('/interviews/leases?session=' + encodeURIComponent('probe-w53-回邮') + '&revision=2');
+    assert.equal(noSnap.status, 404, '名单内投递不改问卷答案 revision（确认前无新快照）');
+    const confirmed = await api('/mail/inbox/confirm', { id: box1.pending[0].id, actor: '律师甲' });
+    assert.equal(confirmed.status, 'confirmed', '律师确认采纳');
+    assert.equal(confirmed.revision, 2, '确认后问卷答案 revision 才变化');
+    const snap = await api('/interviews/leases?session=' + encodeURIComponent('probe-w53-回邮') + '&revision=2');
+    assert.ok(snap.answers['incoming_mail:' + box1.pending[0].mail.id], '确认后快照含邮件草稿键');
+    assert.equal(snap.answers['incoming_mail:' + box1.pending[0].mail.id].text, '这是邮件正文：收据见附件。', '快照草稿含正文');
+
+    // 驳回：不生效、不改 revision；非名单地址不成草稿
+    await importMail(routeEml('<w53-route-2@example.com>'));
+    const box2 = await api('/mail/inbox?session=' + encodeURIComponent('probe-w53-回邮'));
+    assert.equal(box2.pending.length, 1, '第二封名单内投递再成待核草稿');
+    const rejected = await api('/mail/inbox/reject', { id: box2.pending[0].id, actor: '律师甲' });
+    assert.equal(rejected.status, 'rejected', '驳回后不生效');
+    const leaseAfter = await api('/interviews/leases?session=' + encodeURIComponent('probe-w53-回邮'));
+    assert.equal(leaseAfter.lease.revision, 2, '驳回不改问卷答案 revision');
+    await importMail(routeEml('<w53-route-3@example.com>', '其他丁 <other@example.com>'));
+    const box3 = await api('/mail/inbox?session=' + encodeURIComponent('probe-w53-回邮'));
+    assert.equal(box3.pending.length, 0, '非名单地址只标声明来源不成草稿');
+
+    // ⑥ 幂等：同一 message-id 重复投递不重复推进（对象=已确认的①邮件）
+    await importMail(plainEml);
+    await importMail(plainEml);
+    const box4 = await api('/mail/inbox?session=' + encodeURIComponent('probe-w53-回邮'));
+    assert.equal(box4.items.length, 2, '⑥ 重复投递不重复推进（事件仍 2 条）');
+    assert.equal(box4.pending.length, 0, '⑥ 重复投递不新增待核');
+
+    // ⑦ 过期短码：保持普通邮件
+    await api('/mail/aliases/save', { alias: 'EXP01', case_id: '', session_id: 'probe-w53-过期', purpose: '过期短码', allowed_participants: ['sender@example.com'], expires_at: Date.now() - 1000, active: true });
+    await importMail(routeEml('<w53-expired@example.com>', '当事人甲 <sender@example.com>', 'EXP01@juscite.local'));
+    const expBox = await api('/mail/inbox?session=' + encodeURIComponent('probe-w53-过期'));
+    assert.equal(expBox.items.length, 0, '⑦ 过期短码保持普通邮件（不成草稿）');
+
+    // 凭据约束仍只经宿主 keychain
+    const accounts = await api('/mail/accounts');
+    assert.equal(accounts.credential_backend, 'host-keychain', '凭据仍只经宿主 keychain（mail.js 现约束）');
+
+    logs.push('accounts=' + accounts.accounts.length + ' confirmedRevision=' + confirmed.revision + ' attsPartPath=' + atts.map((row) => row.partPath).join('|'));
+    console.log('P01-W53 证据：\n' + logs.join('\n'));
+  } finally {
+    if (savedOpenSSLRoot === undefined) delete process.env.JUSCITE_OPENSSL_ROOT; else process.env.JUSCITE_OPENSSL_ROOT = savedOpenSSLRoot;
+    await rig.close();
+  }
+});
