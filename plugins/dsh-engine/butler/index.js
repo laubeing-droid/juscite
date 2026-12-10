@@ -295,6 +295,53 @@ export function ruleEvidence(cases, manifestOnFileIds, stageExclude) {
   return { scanned, findings }
 }
 
+/** ISO 周键（'YYYY-Www'；findingID 稳定锚——同周重启/重复巡检同 ID）。 */
+function isoWeekKeyOf(today) {
+  const date = new Date(`${today}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime())) throw butlerError('today 须为 YYYY-MM-DD', 400)
+  const day = date.getUTCDay() || 7
+  date.setUTCDate(date.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1))
+  const week = Math.ceil((((date - yearStart) / 86_400_000) + 1) / 7)
+  return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
+/** 规则四：案件日程覆盖缺口（P08-W06 A0536；cases 全量 × 覆盖读面）。
+ * 母本=court-directory ArchiveFileService.getAllWithMissingCalendarEntries 反连接语义。
+ * 纯确定性函数：输入=cases 全量＋每案 coverage 读结果＋today → findings；
+ * 零法律裁量、零写、零代判（导出仅供探针/复核直调，生产面走巡检核）。
+ * findingID 稳定：caseId+kind+weekKey；基础规则只输出「在办案无任何下一次开放
+ * 日程/复查」一类（kind=review、declared:false），声明 required_event_kinds 的案
+ * 按声明 kind 缺口另列（declared:true）；coverage unavailable 的案不产 finding
+ * （fail-closed，不判缺失）；结果为待核安排而非违法缺期。 */
+export function ruleCaseCalendarCoverage(cases, coverageRead, today) {
+  if (!Array.isArray(cases)) throw butlerError('cases 读面必须是数组', 400)
+  const weekKey = isoWeekKeyOf(today)
+  const coverageById = new Map((Array.isArray(coverageRead) ? coverageRead : []).map((entry) => [entry?.caseId, entry]))
+  const findings = []
+  let scanned = 0, unavailable = 0
+  for (const c of cases) {
+    const id = typeof c?.id === 'string' ? c.id : ''
+    if (id === '') continue
+    scanned += 1
+    const entry = coverageById.get(id)
+    if (!entry || entry.unavailable === true) { unavailable += 1; continue }
+    for (const gap of Array.isArray(entry.missing) ? entry.missing : []) {
+      if (!['review', 'hearing', 'deadline'].includes(gap?.kind)) continue
+      findings.push({
+        code: gap.declared === true ? 'case_calendar.required_gap' : 'case_calendar.gap',
+        findingId: `${id}|${gap.kind}|${weekKey}`,
+        caseId: id,
+        kind: gap.kind,
+        declared: gap.declared === true,
+        title: String(c?.title ?? ''),
+      })
+    }
+  }
+  findings.sort((a, b) => (a.findingId < b.findingId ? -1 : 1))
+  return { scanned, unavailable, findings }
+}
+
 /** 法条效力基线状态分档（lccc SXX 闭集 EFFECT_CODES 标签照抄；不自行赋义）。 */
 export const LAW_STATUS_LABELS = Object.freeze({ '01': '有效', '02': '尚未施行', '03': '已修改', '04': '已废止', '05': '已失效' })
 
@@ -683,6 +730,30 @@ export function apply(ctx, config) {
       report.rules.law = { watched, fired }
     } catch (err) {
       await markRuleError('law', err)
+    }
+
+    // 规则四：案件日程覆盖缺口（P08-W06 A0536；只读 GET workbench cases 案清单 ×
+    // workbench /calendar-coverage 覆盖读面；无第二调度器，沿现 scheduler tick）。
+    try {
+      const list = await providerRead(resolveBaseUrl(config), `/api/juscite-cases/workbench/cases?limit=${CASE_SCAN_LIMIT}`, credentials, '/v1/dsh/plugin-api')
+      if (list.status !== 200) throw butlerError(`cases 读面 HTTP ${list.status}`, 502)
+      const caseRows = Array.isArray(list.body?.cases) ? list.body.cases : []
+      const ids = caseRows.map((row) => (typeof row?.id === 'string' ? row.id : '')).filter(Boolean)
+      const cov = await providerRead(resolveBaseUrl(config), `/api/juscite-cases/workbench/calendar-coverage?caseIds=${encodeURIComponent(ids.join(','))}`, credentials, '/v1/dsh/plugin-api')
+      if (cov.status !== 200) throw butlerError(`calendar-coverage 读面 HTTP ${cov.status}`, 502)
+      const coverageRows = Array.isArray(cov.body?.coverage) ? cov.body.coverage : []
+      const { scanned, unavailable, findings } = ruleCaseCalendarCoverage(caseRows, coverageRows, today)
+      for (const f of findings) {
+        await emitNotification(
+          f.declared ? 'case_calendar_required_gap' : 'case_calendar_gap',
+          f.declared ? `声明缺口待核：${f.title}` : `日程缺口待核：${f.title}`,
+          `案件 ${f.caseId} 的${({ review: '日程/复查', hearing: '庭期', deadline: '期限' })[f.kind]}当前无开放登记${f.declared ? '（经办人已声明应有）' : ''}；结果为待核安排而非违法缺期，请复核后补项或声明不适用。`,
+          { findingId: f.findingId, caseId: f.caseId, kind: f.kind, declared: f.declared },
+        )
+      }
+      report.rules.case_calendar = { scanned, unavailable, fired: findings.length }
+    } catch (err) {
+      await markRuleError('case_calendar', err)
     }
 
     // 运行史 + 调度簿落账（本包自身账本）+ 容量收敛。

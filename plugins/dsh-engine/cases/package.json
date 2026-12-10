@@ -32,6 +32,7 @@
     "mail-worker.py",
     "couriers.js",
     "intake.js",
+    "leave-register.js",
     "client/",
     "cordis.patch.yml",
     "README.md",

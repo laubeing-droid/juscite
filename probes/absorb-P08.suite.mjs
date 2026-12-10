@@ -476,3 +476,305 @@ section('P08-W02', '期限与提醒中心：CRUD/投递双通道账/摘要收敛
   }
 });
 
+section('P08-W06', '案件域复查与三份方法迁移（缺失日程复查/续约窗口/休假决策点/来文监查）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { readFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { registerHooks } = await import('node:module');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // node 直调 gradeRenewalWindow：resolve 钩子把 @deepseek-ai/dsh-tools 指向 vendor shim
+  // （probe-64/74 子进程 hook 同先例；仅本进程直调 import 生效）。
+  registerHooks({ resolve(specifier, context, next) {
+    if (specifier === '@deepseek-ai/dsh-tools') return { url: pathToFileURL(resolve(repo, 'runtime/dsh-shims/@deepseek-ai/dsh-tools/index.js')).href, shortCircuit: true };
+    return next(specifier, context);
+  } });
+  const { gradeRenewalWindow } = await import('../plugins/dsh-engine/cases/contracts.js');
+
+  // ── 分级纯函数九个边界（0/13/14/44/45/89/90 半开区间；负数=错过不入分级；90+ 不入清单） ──
+  assert.equal(gradeRenewalWindow(0), '0-13');
+  assert.equal(gradeRenewalWindow(13), '0-13');
+  assert.equal(gradeRenewalWindow(14), '14-44');
+  assert.equal(gradeRenewalWindow(44), '14-44');
+  assert.equal(gradeRenewalWindow(45), '45-89');
+  assert.equal(gradeRenewalWindow(89), '45-89');
+  assert.equal(gradeRenewalWindow(90), null);
+  assert.equal(gradeRenewalWindow(-1), null);
+  assert.equal(gradeRenewalWindow(100), null);
+
+  const rig = await absorbRig({ plugins: ['butler', 'cases', 'schedule-links'] });
+  try {
+    const casesApi = (path, body) => rig.request(path, body, 'cases');
+    const schedApi = (path, body) => rig.request(path, body, 'schedule-links');
+    const butlerApi = (path, body) => rig.request(path, body, 'butler');
+    const today = new Date().toLocaleDateString('sv-SE');
+    const shift = (n) => { const d = new Date(); d.setDate(d.getDate() + n); const p = (v) => String(v).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+    const addYearIso = (iso) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + 1); return d.toISOString().slice(0, 10); };
+    const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+    const boardDbPath = () => join(rig.root, 'runtime', 'modules', 'juscite.schedule.board.db');
+
+    /* ── 合成 6 案 fixtures（归档/已办完/未来复查/只有已取消项/明确不适用/要求期限却只有庭期）；
+       在办案各给不同对方主体（避免真实冲突检查互相命中） ── */
+    let opponentSeq = 0
+    const saveCase = async (payload, label) => {
+      const r = await casesApi('/workbench/save', { party: '合成当事人', our_role: '承办', case_type: 'civil_first', amount_cents: 0, case_status: 'active', opponent: '合成对方' + (++opponentSeq) + '号', ...payload });
+      assert.equal(r.status, 200, `${label} 建案 200：${JSON.stringify(r.body).slice(0, 200)}`);
+      return r.body.case;
+    };
+    const cArchived = await saveCase({ title: '归档案（无缺口）', case_status: 'archived', opponent: '' }, '归档');
+    const cDone = await saveCase({ title: '已办完唯一事项（结案）', case_status: 'closed', closed_on: today, opponent: '' }, '已办完');
+    const cFuture = await saveCase({ title: '未来复查在办', case_status: 'active' }, '未来复查');
+    const cCancelled = await saveCase({ title: '只有已取消项（结案）', case_status: 'closed', closed_on: today, opponent: '' }, '只有取消项');
+    const cWaiver = await saveCase({ title: '明确不适用在办', case_status: 'active', review_waiver_reason: '双方已和解终结，无后续程序节点' }, '不适用');
+    const c6 = await saveCase({ title: '要求期限却只有庭期', case_status: 'active' }, '要求期限');
+    {
+      const db = new DatabaseSync(boardDbPath());
+      const ins = db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,status) VALUES(?,?,?,?,?,?,?,?,?)");
+      ins.run('evt-future-c3', '未来复查日程', shift(10) + 'T09:00:00+08:00', 0, Date.now(), Date.now(), 'event', cFuture.id, 'queued');
+      ins.run('evt-cancelled-c4', '已取消日程', shift(-5) + 'T09:00:00+08:00', 0, Date.now(), Date.now(), 'event', cCancelled.id, 'cancelled');
+      db.close();
+    }
+    const hearing6 = await schedApi('/hearings/save', { type: '开庭', date: shift(7), time: '09:30', caseId: c6.id });
+    assert.equal(hearing6.status, 200, '第6案庭期登记 200：' + JSON.stringify(hearing6.body).slice(0, 200));
+
+    /* ── 基础缺口与声明要求缺口（coverage 读面） ── */
+    const cov = await casesApi('/workbench/calendar-coverage?caseIds=' + encodeURIComponent([cArchived.id, cDone.id, cFuture.id, cCancelled.id, cWaiver.id, c6.id].join(',')));
+    assert.equal(cov.status, 200, 'calendar-coverage 200');
+    const byId = Object.fromEntries(cov.body.coverage.map((row) => [row.caseId, row]));
+    assert.deepEqual(byId[cArchived.id].missing, [], '归档案不报缺失');
+    assert.deepEqual(byId[cDone.id].missing, [], '已办完唯一事项不报缺失');
+    assert.deepEqual(byId[cFuture.id].missing, [], '未来复查不报缺失');
+    assert.deepEqual(byId[cCancelled.id].missing, [], '只有已取消项不报缺失');
+    assert.deepEqual(byId[cWaiver.id].missing, [], '明确不适用不报缺失');
+    assert.equal(byId[cWaiver.id].reviewWaiverReason, '双方已和解终结，无后续程序节点', '不适用理由回读');
+    assert.deepEqual(byId[c6.id].missing, [{ kind: 'review', declared: false }], '第6案声明前列基础缺口（无任何下一次开放日程/复查）');
+    assert.equal(byId[c6.id].hasAnyOpen, true, '第6案有开放庭期 hasAnyOpen=true（基础缺口只看日程/复查类）');
+
+    /* ── 巡检两轮（规则四消费 /calendar-coverage；同 finding 幂等不刷屏） ── */
+    const calendarRows = async () => {
+      const r = await butlerApi('/notifications?limit=500');
+      assert.equal(r.status, 200, 'butler 通知读面 200');
+      return r.body.notifications.filter((row) => String(row.kind || '').startsWith('case_calendar'));
+    };
+    const p1 = await butlerApi('/patrol');
+    assert.equal(p1.status, 200, '巡检第一轮 200');
+    assert.deepEqual(p1.body.report.rules.case_calendar, { scanned: 6, unavailable: 0, fired: 1 }, '第一轮 fired=1（仅第6案基础缺口）');
+    const rows1 = await calendarRows();
+    assert.equal(rows1.filter((row) => row.kind === 'case_calendar_gap' && row.ref?.caseId === c6.id).length, 1, '第6案基础缺口 finding 落通知（ref.caseId 可定位到案）');
+    const p2 = await butlerApi('/patrol');
+    assert.deepEqual(p2.body.report.rules.case_calendar, { scanned: 6, unavailable: 0, fired: 1 }, '第二轮 fired 相同');
+    const rows2 = await calendarRows();
+    assert.equal(rows2.length, rows1.length, '重复巡检同 finding 幂等不刷屏（通知行数不变）');
+
+    /* ── 声明 requiredEventKinds 后：要求缺口另列；声明闭集外具名拒 ── */
+    const c6full = (await casesApi('/workbench/case?id=' + encodeURIComponent(c6.id))).body.case;
+    const declared = await casesApi('/workbench/save', { ...c6full, required_event_kinds: 'deadline', expectedRevision: c6full.revision });
+    assert.equal(declared.status, 200, '声明应有期限保存 200');
+    const cov2 = await casesApi('/workbench/calendar-coverage?caseIds=' + encodeURIComponent(c6.id));
+    assert.ok(cov2.body.coverage[0].missing.some((gap) => gap.kind === 'deadline' && gap.declared === true), '声明后列要求缺口（deadline，declared=true）');
+    const c6full2 = (await casesApi('/workbench/case?id=' + encodeURIComponent(c6.id))).body.case;
+    const badKinds = await casesApi('/workbench/save', { ...c6full2, required_event_kinds: 'deadline,fake', expectedRevision: c6full2.revision });
+    assert.equal(badKinds.status, 400, '声明闭集外 kind 具名 400');
+
+    const p3 = await butlerApi('/patrol');
+    assert.deepEqual(p3.body.report.rules.case_calendar, { scanned: 6, unavailable: 0, fired: 2 }, '声明后巡检 fired=2（基础+要求缺口）');
+    const rows3 = await calendarRows();
+    assert.equal(rows3.length, rows1.length + 1, '声明后新增要求缺口通知（原基础缺口行幂等不重复）');
+    const requiredRow = rows3.find((row) => row.kind === 'case_calendar_required_gap' && row.ref?.caseId === c6.id);
+    assert.ok(requiredRow && String(requiredRow.ref?.findingId || '').startsWith(c6.id + '|deadline|'), '要求缺口 findingID 稳定（caseId|kind|weekKey）');
+
+    /* ── 续约窗口（A0028）：人工批处理逐条分级 ── */
+    const dealId = (await casesApi('/deals/save', { title: '续约批处理交易' })).body.deal.id;
+    const addContract = async (name, renewal, dateBasis) => {
+      const added = await casesApi('/deals/contracts', { dealId, name, counterparty: '合成相对方', assignmentMechanism: 'auto-assign' });
+      assert.equal(added.status, 200, '合同登记 200 ' + name);
+      const updated = await casesApi('/deals/contracts/update', { id: added.body.contractId, expectedRevision: 1, ...renewal, ...(dateBasis ? { dateBasis } : {}) });
+      assert.equal(updated.status, 200, '续约字段保存 200 ' + name + '：' + JSON.stringify(updated.body).slice(0, 160));
+      return added.body.contractId;
+    };
+    await addContract('k0', { cancel_effective: shift(0), term_end: shift(90), notice_method: 'email' });
+    await addContract('k13', { cancel_effective: shift(13), term_end: shift(103) });
+    await addContract('k14', { cancel_effective: shift(14), term_end: shift(104) });
+    await addContract('k44', { cancel_effective: shift(44), term_end: shift(134) });
+    await addContract('k45', { cancel_effective: shift(45), term_end: shift(135) });
+    await addContract('k89', { cancel_effective: shift(89), term_end: shift(179) });
+    await addContract('k90', { cancel_effective: shift(90), term_end: shift(180) });
+    await addContract('kBuf', { cancel_effective: shift(12), term_end: shift(102), transit_buffer_days: 5 });
+    await addContract('kRenew', { term_end: shift(-350), renewal_period: '1y', notice_method: 'certified mail' });
+    await addContract('kMissed', { cancel_effective: shift(-3), term_end: shift(87) }, { clause_quote: '合成条款：任何一方可于期满前60日书面通知不续约', source_version: 'signed-v2' });
+    await addContract('kUnknown', { cancel_effective: shift(20), term_end: shift(110) }, { calendar: 'UNKNOWN' });
+    await addContract('kReceipt', { cancel_effective: shift(30), term_end: shift(120) }, {});
+    await addContract('kClm', { cancel_effective: shift(60), term_end: shift(120) }, { clm: { term_end: shift(150) } });
+    const grade1 = await casesApi('/deals/renewals/grade', { dealId, today });
+    assert.equal(grade1.status, 200, '续约批处理 200');
+    const rows = Object.fromEntries(grade1.body.rows.map((row) => [row.name, row]));
+    assert.equal(rows.k0.grade, '0-13', '0 天→0-13');
+    assert.equal(rows.k13.grade, '0-13', '13 天→0-13（半开区间边界）');
+    assert.equal(rows.k14.grade, '14-44', '14 天→14-44');
+    assert.equal(rows.k44.grade, '14-44', '44 天→14-44');
+    assert.equal(rows.k45.grade, '45-89', '45 天→45-89');
+    assert.equal(rows.k89.grade, '45-89', '89 天→45-89');
+    assert.equal(rows.k90.grade, '', '90 天不入清单');
+    assert.ok(grade1.body.notListed.some((row) => row.name === 'k90'), '90 天在 notListed');
+    assert.equal(rows.kBuf.grade, '0-13', '寄送 5 天缓冲按 send_by 档分级');
+    assert.equal(rows.kBuf.sendBy, shift(7), 'send_by=cancel_effective−5 天');
+    assert.equal(rows.kBuf.cancelEffective, shift(12), '寄送缓冲不改 cancel 日期');
+    assert.equal(rows.kRenew.currentTermEnd, addYearIso(shift(-350)), '首次期满已过＋续期一年从 current_term_end 算');
+    assert.equal(rows.kRenew.grade, gradeRenewalWindow(daysBetween(today, addYearIso(shift(-350)))), '续期一年后的分级从当期期末推算');
+    assert.equal(rows.kUnknown.grade, 'UNKNOWN', '节假日未知→UNKNOWN');
+    assert.equal(rows.kUnknown.cancelEffective, shift(20), 'UNKNOWN 显示原始日期（不套美国日历/诉讼顺延）');
+    assert.equal(rows.kReceipt.receipt, '未见证据', '无取消回执显示未见证据');
+    assert.equal(rows.kMissed.grade, 'missed', '错过窗口单列');
+    assert.ok(grade1.body.missed.some((row) => row.name === 'kMissed' && row.clauseQuote === '合成条款：任何一方可于期满前60日书面通知不续约' && row.sourceVersion === 'signed-v2'), '迟到报告保留条款 quote/版本');
+    assert.ok(rows.kClm.clmConflict && rows.kClm.clmConflict.pending === true && rows.kClm.clmConflict.clmTermEnd === shift(150) && rows.kClm.clmConflict.signedTermEnd === shift(120), 'CLM 与签署件冲突两条并存待确认');
+    assert.deepEqual(grade1.body.windows['0-13'].map((row) => row.name).sort(), ['k0', 'k13', 'kBuf'], '0-13 档名单');
+    assert.deepEqual(grade1.body.windows['14-44'].map((row) => row.name).sort(), ['k14', 'k44', 'kReceipt', 'kRenew'], '14-44 档名单');
+    assert.deepEqual(grade1.body.windows['45-89'].map((row) => row.name).sort(), ['k45', 'k89', 'kClm'], '45-89 档名单');
+    const dealAfter = (await casesApi('/deals/item?id=' + encodeURIComponent(dealId))).body;
+    const contractRows = Object.fromEntries(dealAfter.contracts.map((row) => [row.name, row]));
+    assert.equal(contractRows.k0.window_grade, '0-13', 'window_grade 批处理后回写合同行');
+    assert.equal(contractRows.kBuf.send_by, shift(7), 'send_by 推算回写');
+    const grade2 = await casesApi('/deals/renewals/grade', { dealId, today });
+    assert.equal(Object.fromEntries(grade2.body.rows.map((row) => [row.name, row])).k0.grade, '0-13', '重复批处理结果稳定');
+
+    /* ── 休假决策点（A0333）：两员工两制度、并行时钟、unknown、提醒 ── */
+    const leave30 = await casesApi('/leave/save', { matter_id: '', employee_ref: '合成员工甲（30h/周间歇）', work_location: '合成州A', policy_name: '合成家事假', entitlement_source: '合成家事假条例§3', entitlement_version: '2026-合成v1', start_fact: '合成起算：2026-12-01 开始休假', normal_schedule: '每周30小时（间歇）', notes: '间歇休假按实际小时核算', used_units: [{ label: '间歇已用', unit: '小时', quantity: '12' }], parallel_clocks: [
+      { owner: '雇员', trigger_fact: '复职申请窗起算', calendar_basis: '日历日', pause_rules: '补正期间暂停', citation: '合成§3.1', status: 'open' },
+      { owner: '雇主', trigger_fact: '安置义务起算', calendar_basis: '工作日', pause_rules: '无', citation: '合成§3.2', status: 'open' }] });
+    assert.equal(leave30.status, 200, '30h 员工登记 200');
+    const leave40 = await casesApi('/leave/save', { matter_id: '', employee_ref: '合成员工乙（40h/周）', work_location: '合成州B', policy_name: '合成照护假', entitlement_source: '合成照护假条例§2', entitlement_version: '2026-合成v2', start_fact: '合成起算：2026-12-05 开始休假', normal_schedule: '每周40小时', notes: '', used_units: [{ label: '连续已用', unit: '天', quantity: '3' }], parallel_clocks: [
+      { owner: '雇员', trigger_fact: '复职申请窗起算', calendar_basis: '日历日', pause_rules: '无', citation: '合成§2.1', status: 'open' },
+      { owner: '雇主', trigger_fact: '安置义务起算', calendar_basis: '工作日', pause_rules: '无', citation: '合成§2.2', status: 'open' }] });
+    assert.equal(leave40.status, 200, '40h 员工登记 200');
+    const leaveUnknown = await casesApi('/leave/save', { matter_id: '', employee_ref: '合成员工丙（新法域）', work_location: '合成州C', policy_name: '新法域合成假', entitlement_source: '（新法域无已核规则来源）', entitlement_version: 'unknown', start_fact: '合成起算事实', normal_schedule: '每周40小时', notes: '', used_units: [{ label: '已用', unit: '天', quantity: '1' }], parallel_clocks: [
+      { owner: '雇员', trigger_fact: '复职申请窗起算', calendar_basis: '日历日', pause_rules: '无', citation: '（新法域无已核规则来源，期限 unknown）', status: 'unknown' },
+      { owner: '雇主', trigger_fact: '安置义务起算', calendar_basis: '工作日', pause_rules: '无', citation: '合成§9.9', status: 'open' }] });
+    assert.equal(leaveUnknown.status, 200, '新法域 unknown 登记 200');
+    const leaveList = (await casesApi('/leave')).body;
+    const entry30 = leaveList.records.find((row) => row.employee_ref === '合成员工甲（30h/周间歇）');
+    const entry40 = leaveList.records.find((row) => row.employee_ref === '合成员工乙（40h/周）');
+    assert.equal(entry30.used_units[0].quantity, '12', '30h 按登记单位小时核算');
+    assert.equal(entry40.used_units[0].quantity, '3', '40h 按登记单位天核算（不默认同额度）');
+    assert.notEqual(entry30.used_units[0].unit, entry40.used_units[0].unit, '两员工各自单位保留');
+    assert.equal(entry30.parallel_clocks.length, 2, '并行两 clock 各保');
+    assert.notEqual(entry30.parallel_clocks[0].owner, entry30.parallel_clocks[1].owner, '申请复职窗与雇主义务分列（义务人不同）');
+    assert.notEqual(entry30.parallel_clocks[0].trigger_fact, entry30.parallel_clocks[1].trigger_fact, '两 clock 触发事实分列');
+    assert.ok(entry30.notes === '间歇休假按实际小时核算', '本地 notes 保留');
+    assert.ok(entry30.last_updated_at, 'lastUpdated 如实登记');
+    const dumped = JSON.stringify(leaveList);
+    assert.ok(!/会自动提醒|自动提醒/.test(dumped), '无“会自动提醒”话术');
+    assert.ok(!/5\s*个工作日|15\s*个日历日|75%/.test(dumped), '无 5/15/75% 硬编码默认');
+    const remind = await casesApi('/leave/remind', { id: entry30.id, clockIndex: 0, expectedRevision: entry30.revision, due: shift(5) });
+    assert.equal(remind.status, 200, '创建提醒 200');
+    assert.ok(remind.body.task?.id, '创建提醒返回原生任务 ID：' + JSON.stringify(remind.body).slice(0, 160));
+    const entry30b = remind.body.entry;
+    assert.equal(entry30b.parallel_clocks[0].task_id, remind.body.task.id, 'clock 记录原生任务 ID');
+    assert.equal(entry30b.parallel_clocks[0].status, 'open', '创建提醒不改业务已办状态');
+    const marked = await casesApi('/leave/clocks/state', { id: entry30.id, clockIndex: 0, status: 'met', expectedRevision: entry30b.revision });
+    assert.equal(marked.body.entry.parallel_clocks[0].status, 'met', '人核后 clock 状态推进 met');
+    const points = (await casesApi('/leave/decision-points')).body;
+    assert.equal(points.total, 3, '决策点分母=全部 3 条登记');
+    assert.equal(points.clockTotal, 6, 'clock 分母=6 个');
+    assert.equal(points.decisionPoints.length, points.open, '需行动项=open clock');
+    assert.equal(points.open, 4, '需行动 4 条（unknown/met 不计入）');
+
+    /* ── 来文监查（A0399）：手动上传检查→候选确认投日程→同一 feed 再跑一次 ── */
+    const intake = await casesApi('/intake/save', { title: '通知（合成来文）', text: '合成原文：定于' + shift(10) + '开庭；另案裁定将本案开庭日期改期。', mode: 'offline', recognition: { used: 'offline', modelConfigured: false, recognitionVersion: 'synthetic-1.0', categoryCandidate: '开庭通知' }, draft: { title: '通知（合成来文）', party: '合成当事人', our_role: '承办', case_type: 'civil_first', amount_cents: '0', unknowns: ['开庭日期须读原文'], tasks: [] } });
+    assert.equal(intake.status, 200, '来件登记 200');
+    const intakeId = intake.body.intake.id;
+    const conv = await casesApi('/intake/convert', { id: intakeId, confirm_review: true, expectedRevision: 1 });
+    assert.equal(conv.status, 200, '人审建档转换 200：' + JSON.stringify(conv.body).slice(0, 200));
+    const eventsCount = async () => (await schedApi('/events?limit=500')).body.count;
+    const beforeEvents = await eventsCount();
+    const check1 = await casesApi('/intake/docket', { id: intakeId, expectedRevision: conv.body.intake.revision, court: '合成法院', docketId: '（2026）合民初1号', source: '手动上传', timewindow: shift(-30) + '..' + today, coverage: '全量（手动上传一份检查）', success: true, quiet: true, deadlineLeads: [{ triggerFact: '本案开庭日期改期裁定送达', basis: '民诉法合成条文（待核）', ruleVersion: '2023修正-合成', candidateDate: shift(10) }] });
+    assert.equal(check1.status, 200, 'feed 检查记录 200');
+    const docket1 = check1.body.intake.docket;
+    assert.equal(docket1.quiet, true, 'quiet 作为 feed 状态字段记录');
+    assert.ok(docket1.lastSuccessAt, '成功检查推进 last-success');
+    assert.equal(docket1.court, '合成法院', '检查记录字段持久');
+    assert.equal(check1.body.intake.recognition.categoryCandidate, '开庭通知', '文书类别只是候选字段');
+    const lead1 = check1.body.intake.deadlineLeads[0];
+    assert.equal(lead1.status, 'pending', '期限候选默认待核');
+    assert.equal(lead1.candidateDate, shift(10), '候选日保留');
+    assert.equal(await eventsCount(), beforeEvents, '旧候选日不自动入日历（事件数不变）');
+    const lastSuccess = docket1.lastSuccessAt;
+    const check2 = await casesApi('/intake/docket', { id: intakeId, expectedRevision: check1.body.intake.revision, source: '手动上传', coverage: '部分（迟到）', success: false, error: '合成：feed 超时' });
+    assert.equal(check2.status, 200, '失败检查记录 200');
+    assert.equal(check2.body.intake.docket.lastSuccessAt, lastSuccess, '失败不推进 last-success 游标');
+    assert.equal(check2.body.intake.docket.error, '合成：feed 超时', '失败原因具名');
+    assert.equal(check2.body.intake.docket.coverage, '部分（迟到）', '迟到/覆盖状态如实记录');
+    const confirm = await casesApi('/intake/deadline-leads/confirm', { id: intakeId, leadIndex: 0, expectedRevision: check2.body.intake.revision, title: '改期后庭审（人核）', start: shift(10) + 'T09:00:00+08:00' });
+    assert.equal(confirm.status, 200, '确认投日程 200');
+    assert.ok(confirm.body.event?.id, '返回原生日程条目 id');
+    const afterEvents = await eventsCount();
+    assert.equal(afterEvents, beforeEvents + 1, '确认一条仅一条原生日程条目');
+    const confirmedRow = (await casesApi('/intake/item?id=' + encodeURIComponent(intakeId))).body.intake.deadlineLeads[0];
+    assert.equal(confirmedRow.status, 'confirmed', '确认状态持久');
+    assert.equal(confirmedRow.eventId, confirm.body.event.id, '确认行带原生日程 id（可回原文）');
+    const dup = await casesApi('/intake/deadline-leads/confirm', { id: intakeId, leadIndex: 0, expectedRevision: (await casesApi('/intake/item?id=' + encodeURIComponent(intakeId))).body.intake.revision, title: '重复确认', start: shift(11) + 'T09:00:00+08:00' });
+    assert.equal(dup.status, 400, '重复确认具名拒绝');
+    assert.equal(await eventsCount(), afterEvents, '重复确认不重复投日程');
+    const check3 = await casesApi('/intake/docket', { id: intakeId, expectedRevision: (await casesApi('/intake/item?id=' + encodeURIComponent(intakeId))).body.intake.revision, source: '手动上传', timewindow: shift(-7) + '..' + today, coverage: '全量', success: true, quiet: true });
+    assert.equal(check3.status, 200, '同一 feed 再跑一次 200');
+    assert.equal(await eventsCount(), afterEvents, '同一 feed 再跑一次不重复投日程');
+
+    /* ── 失败场景：schedule 读面不可达→coverage unavailable 不判缺失；任务失败不改业务状态 ── */
+    const rig2 = await absorbRig({ plugins: ['cases'] });
+    try {
+      const cases2 = (path, body) => rig2.request(path, body, 'cases');
+      const cIso = (await cases2('/workbench/save', { title: '隔离案（无 schedule 拥有者）', party: '合成当事人', our_role: '承办', case_type: 'civil_first', amount_cents: 0, case_status: 'active', opponent: '合成对方主体' })).body.case;
+      const covIso = await cases2('/workbench/calendar-coverage?caseIds=' + encodeURIComponent(cIso.id));
+      assert.equal(covIso.status, 200, '不可达环境 coverage 路由仍 200');
+      const iso = covIso.body.coverage[0];
+      assert.equal(iso.unavailable, true, 'schedule 读面不可达返回 coverage unavailable');
+      assert.deepEqual(iso.missing, [], '不可达时不判缺失（missing 空）');
+      const leaveFail = await cases2('/leave/save', { matter_id: '', employee_ref: '合成员工丁', work_location: '合成州D', policy_name: '合成假', entitlement_source: '合成§T', entitlement_version: 'vT', start_fact: '合成起算', normal_schedule: '每周40小时', notes: 'HRIS 断链本地登记', used_units: [{ label: '已用', unit: '小时', quantity: '40' }], parallel_clocks: [ { owner: '雇员', trigger_fact: '复职申请窗', calendar_basis: '日历日', pause_rules: '无', citation: '合成§T.1', status: 'open' } ] });
+      assert.equal(leaveFail.status, 200, 'rig2 休假登记 200');
+      const remindFail = await cases2('/leave/remind', { id: leaveFail.body.entry.id, clockIndex: 0, expectedRevision: leaveFail.body.entry.revision });
+      assert.equal(remindFail.status, 200);
+      assert.ok(remindFail.body.partial?.task, '任务失败给具名 partial：' + JSON.stringify(remindFail.body.partial || {}));
+      assert.equal(remindFail.body.task, null, '无原生任务返回');
+      const entryAfter = remindFail.body.entry;
+      assert.equal(entryAfter.parallel_clocks[0].status, 'open', '任务失败不改业务已办状态（clock 仍 open）');
+      assert.equal(entryAfter.parallel_clocks[0].task_id, '', '任务失败不记任务 ID');
+      assert.equal(entryAfter.notes, 'HRIS 断链本地登记', 'HRIS 断链不丢本地 notes');
+      assert.ok(entryAfter.last_updated_at, 'lastUpdated 明告');
+    } finally { await rig2.close(); }
+
+    /* ── 补相关项后核销留历史 + 重启恢复 findingID 稳定（真实 boot 链重新挂载） ── */
+    {
+      const db = new DatabaseSync(boardDbPath());
+      db.prepare("INSERT INTO schedule_event(id,title,start,remind_lead_minutes,created_at,updated_at,kind,case_id,status) VALUES(?,?,?,?,?,?,?,?,?)")
+        .run('evt-fix-c6', '第6案补登记日程', shift(9) + 'T09:00:00+08:00', 0, Date.now(), Date.now(), 'event', c6.id, 'queued');
+      db.close();
+    }
+    const p4 = await butlerApi('/patrol');
+    assert.deepEqual(p4.body.report.rules.case_calendar, { scanned: 7, unavailable: 0, fired: 1 }, '补相关项后基础缺口核销（只剩要求缺口 fired=1）');
+    const rows4 = await calendarRows();
+    assert.equal(rows4.length, rows3.length, '核销后不新增通知行');
+    assert.ok(rows4.some((row) => row.kind === 'case_calendar_gap' && row.ref?.caseId === c6.id), '核销历史保留（旧 finding 行仍在 outbox）');
+    await rig.reopen();
+    const p5 = await butlerApi('/patrol');
+    assert.deepEqual(p5.body.report.rules.case_calendar, { scanned: 7, unavailable: 0, fired: 1 }, '重启恢复巡检结果一致');
+    const rows5 = await calendarRows();
+    assert.equal(rows5.length, rows4.length, '重启后同 finding 不重复（findingID 稳定）');
+    const confirmedAfterReboot = (await casesApi('/intake/item?id=' + encodeURIComponent(intakeId))).body.intake.deadlineLeads[0];
+    assert.equal(confirmedAfterReboot.status, 'confirmed', '重启后确认过的 lead 状态持久');
+
+    /* ── 构建面：同插件一次构建、四区块进产物、不新增 sidebar key ── */
+    const built = readFileSync(new URL('../plugins/dsh-engine/cases/client/cases-client.js', import.meta.url), 'utf8');
+    assert.equal(built.split('window.__ModuleLoader__.load').length - 1, 1, '同插件一次构建仅一个 classic factory');
+    for (const needle of ['data-case-coverage', 'data-renewal-window', 'data-leave-register', 'data-docket-watch']) {
+      assert.ok(built.includes(needle), `新区块进产物：${needle}`);
+    }
+    assert.equal(built.split('register({ name: "sidebar.pages"').length - 1, 8, '不新增 sidebar key（8 个既有入口不变）');
+    for (const needle of ['calendar-coverage', 'renewals/grade', '/leave/remind', 'deadline-leads/confirm']) {
+      assert.ok(built.includes(needle), `客户端调用 ${needle} 进产物`);
+    }
+  } finally {
+    await rig.close();
+  }
+});

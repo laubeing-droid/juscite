@@ -2497,3 +2497,44 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   Prism 邮件 OTP（K0216）、response-schema Google OAuth（C109）按施工单整体不引入。本包全部
   新写，无上游原件入仓，无新增 LICENSE/NOTICE 义务；docassemble MIT 声明仅本段引用
   记录，不改变本仓许可。
+
+## P08-W06 案件域复查与三份方法迁移（2026-12-10）
+
+- **diligence（Apache-2.0，复制原件落位）**：
+  - `commercial-legal/skills/renewal-tracker/SKILL.md`（整取，A0028）→
+    `packaging/assets-src/skills/claude-commercial-renewal-tracker/SKILL.md`
+    （文末并列 `references/renewal-register.yaml` 字段参考复制件）；仅三处适配：
+    ①本地工具调用名接现 skills/Pi 约定；②持久登记走 Juscite cases 合同登记
+    （contracts.js 共享主档，不维护 YAML 第二真相源）；③节假日未知写 UNKNOWN
+    并显示原始日期，不套美国联邦日历/诉讼顺延。来源与逐处适配见该目录 SOURCE.md；
+    原目录无 LICENSE，按义务把仓库根 LICENSE 全文复制为该目录 LICENSE.txt。
+  - `employment-legal/agents/leave-tracker.md` ＋ `employment-legal/skills/log-leave/SKILL.md`
+    （两件合并，A0333）→
+    `packaging/assets-src/skills/contract-domain-labor/references/leave-tracker.md`；
+    删 log-leave 的 5 工作日/15 日/75% 硬编码与"自动提醒"假话术（改：提醒须用户明确
+    创建、周期执行不自动发解雇/拒绝休假/HR 消息）；agent 主体（真实排班/并行时钟/
+    研究规则/USERRA 申请窗与雇主义务分列）全文保留。见该目录 SOURCE.md。
+  - `litigation-legal/agents/docket-watcher.md`（整取，A0399）→
+    `packaging/assets-src/skills/trial_scheduling_and_deadline_monitoring/references/docket-watcher.md`；
+    删 Trellis/PACER 自动连接与 Slack 自动发信话术（改：连接与发送须真实已配置且用户
+    操作）；两条不信任规则与 quiet≠clean 原话逐字保留。见该目录 SOURCE.md（新建）与
+    该目录 LICENSE.txt（仓库根 LICENSE 复制件）。
+- **court-directory-org（AGPL-3.0，只引用不复制）**：A0536 母本
+  `court-directory-server/court-directory-server-ejb/src/main/java/com/jdimension/court-directory/services/ArchiveFileService.java`
+  getAllWithMissingCalendarEntries（4189/4223 反连接+类型参数）的"有效案集合反连接
+  开放日程/按类型过滤"语义 → `cases/workbench.js` calendarCoverage 只读读面 +
+  `schedule-links/board.js` /coverage 聚合路由（SQLite 同库聚合改写，未复制任何字节；
+  AGPL 义务不因语义引用触发，未复制原件落位）。
+- **插件代码改动落位**：`cases/workbench.js`（CASE_COLUMNS 加 required_event_kinds/
+  review_waiver_reason 两列、createCaseWorkbench 加 calendarCoverage、
+  mountCaseWorkbench 加 /calendar-coverage 路由）、`schedule-links/board.js`
+  （/coverage 聚合路由）、`butler/index.js`（第四条纯函数 ruleCaseCalendarCoverage +
+  巡检核第四段）、`cases/contracts.js`（deal_contracts 表 8 个续约窗口列 ALTER、
+  gradeRenewalWindow 分级纯函数、renewalGrade 人工批处理）、`cases/intake.js`
+  （case_intakes 加 docket_json/deadline_leads_json 列、/docket 与
+  /deadline-leads/confirm 路由、list 路由 caseId 筛选）、`cases/leave-register.js`
+  （新模块：leave_register 表/并行 clock 结构/listDecisionPoints/提醒经 businessRequest
+  投 butler tasks）、`cases/index.js`（挂载 mountLeaveRegister）、
+  `cases/package.json`（files 加 leave-register.js）、
+  `cases/client/cases-client-source.js`（日程复查区块/续约窗口面板/休假登记面板/
+  来文监查页签四区块；产物 cases-client.js 由 build-dsh-client.mjs 生成不手改）。

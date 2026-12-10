@@ -11,6 +11,10 @@ export const CASE_COLUMNS = {
   agency_fee_cents: "TEXT NOT NULL DEFAULT ''",
   opened_on: "TEXT NOT NULL DEFAULT ''", closed_on: "TEXT NOT NULL DEFAULT ''",
   case_status: "TEXT NOT NULL DEFAULT 'draft'",
+  // P08-W06（A0536）：程序节点声明字段——人工声明本案应有复查/庭期/期限（逗号分隔，
+  // 取值 review/hearing/deadline）与不适用理由；不从 23 节点名字自动算期限。
+  required_event_kinds: "TEXT NOT NULL DEFAULT ''",
+  review_waiver_reason: "TEXT NOT NULL DEFAULT ''",
 }
 export const PROCEDURES = {
   civil_first: '民事一审', civil_second: '民事二审', civil_retrial: '民事再审',
@@ -62,6 +66,11 @@ function validate(input) {
   for (const key of ['opened_on', 'closed_on']) {
     if (!input[key]) continue
     requireCalendarDate(input[key], key === 'opened_on' ? '收案日期' : '结案日期')
+  }
+  // P08-W06：声明字段放行空值；非空时须为 review/hearing/deadline 的逗号分隔清单。
+  if (input.required_event_kinds) {
+    const kinds = String(input.required_event_kinds).split(',').map((value) => value.trim()).filter(Boolean)
+    if (!kinds.length || kinds.some((kind) => !['review', 'hearing', 'deadline'].includes(kind))) throw invalid('声明应有节点只允许 review/hearing/deadline，逗号分隔；不适用请改填不适用理由')
   }
   if (input.case_status === 'closed' && !input.closed_on) throw invalid('结案请填写结案日期')
 }
@@ -147,6 +156,46 @@ export function createCaseWorkbench(cases, clients) {
       if (db.isTransaction) return write()
       db.exec('BEGIN IMMEDIATE')
       try { const result = write(); db.exec('COMMIT'); return result } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
+    // P08-W06（A0536）：缺失日程复查检测——per-case 完整性只读读面。母本=court-directory
+    // ArchiveFileService.getAllWithMissingCalendarEntries 反连接语义（archived=0 且
+    // id not in (…done=0)，4223 类型参数重载=按类型反连接），接现 schedule-links
+    // /coverage 聚合读面；参数为人工声明的有效案 ID 数组，经现 cases.get 逐个校验
+    // 存在。基础缺口=在办案无任何下一次开放日程/复查；声明要求缺口按
+    // required_event_kinds 另列；非在办与明确不适用不报缺失；schedule 读面不可达
+    // 该案返回 unavailable 不判缺失。不从 23 节点名字自动算期限。
+    calendarCoverage: async (caseIds, requestHeaders, signal) => {
+      if (!Array.isArray(caseIds) || caseIds.length === 0) throw invalid('请提供案件 ID 数组（逗号分隔或数组）')
+      const rows = caseIds.map((id) => {
+        const row = cases.get(String(id ?? '').trim())
+        if (!row) throw new NamedApiError('not_found', `案件不存在：${id}`, 404)
+        return row
+      })
+      let coverageById = null, coverageError = ''
+      try {
+        const result = await businessRequest('/v1/dsh/plugin-api/api/juscite-schedule-links/coverage?caseIds=' + encodeURIComponent(rows.map((row) => row.id).join(',')), undefined, requestHeaders, signal)
+        const list = Array.isArray(result?.coverage) ? result.coverage : null
+        if (!list) throw new NamedApiError('dependency_invalid', 'schedule 读面未返回每案聚合', 502)
+        coverageById = new Map(list.map((entry) => [entry?.caseId, entry]))
+      } catch (error) { coverageError = error.message }
+      return {
+        coverage: rows.map((row) => {
+          const declared = String(row.required_event_kinds || '').split(',').map((value) => value.trim()).filter((kind) => ['review', 'hearing', 'deadline'].includes(kind))
+          const waiver = String(row.review_waiver_reason || '').trim() !== ''
+          const entry = coverageById?.get(row.id)
+          if (!entry) return { caseId: row.id, hasAnyOpen: false, missing: [], unavailable: true, reason: coverageError || 'schedule 读面不可达，未判缺失' }
+          const counts = { review: Number(entry.event_open ?? 0), hearing: Number(entry.hearing_open ?? 0), deadline: Number(entry.deadline_open ?? 0) }
+          const missing = []
+          if (row.case_status === 'active') {
+            if (counts.review === 0 && !waiver) missing.push({ kind: 'review', declared: false })
+            for (const kind of declared) if (counts[kind] === 0) missing.push({ kind, declared: true })
+          }
+          return { caseId: row.id, hasAnyOpen: counts.review + counts.hearing + counts.deadline > 0, missing, unavailable: false,
+            open: counts, declaredKinds: declared, ...(waiver ? { reviewWaiverReason: row.review_waiver_reason } : {}), ids: Array.isArray(entry.ids) ? entry.ids : [] }
+        }),
+        ...(coverageError ? { partial: { coverage: 'schedule 读面不可达，未判缺失：' + coverageError } } : {}),
+        scope: '基础缺口=在办案无任何下一次开放日程/复查；声明要求缺口按 required_event_kinds 另列；非在办与明确不适用不报缺失；读面不可达返回 unavailable 不判缺失。结果为待核安排而非违法缺期。',
+      }
     },
   }
 }
@@ -239,6 +288,12 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     }catch(error){return{...service.detail(input.caseId),taskSync:{status:'pending'},partial:{task:'节点状态已保存，待办关联或状态尚待同步：'+error.message+'；可重试同一状态，不重写节点事实。'}}}
   })
   route('/save', ['POST'], async(request,signal)=>{const requestHeaders=headers(),result=service.save(await request.json());return['closed','archived'].includes(result.case.case_status)&&result.case.closed_on?syncFee(result.case.id,requestHeaders,signal):result})
+  // P08-W06（A0536）：日程覆盖读面路由——query caseIds 逗号分隔；schedule 读面不可达
+  // 时该案返回 coverage unavailable，不把全案判缺失。
+  route('/calendar-coverage', ['GET', 'HEAD'], (request, signal) => {
+    const raw = new URL(request.url).searchParams.get('caseIds') || ''
+    return service.calendarCoverage(raw.split(',').map((value) => value.trim()).filter(Boolean), headers(), signal)
+  })
   // P07-W01 U0144 阅卷定位：本案笔记动作接受可选 sourceRef（{materialId,page,revision}），
   // 写入笔记元数据供回跳原材料；路由形状新增，不改既有路由。
   route('/note-source',['POST'],async request=>{

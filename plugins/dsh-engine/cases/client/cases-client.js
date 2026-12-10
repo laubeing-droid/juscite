@@ -30068,6 +30068,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   const [trashRows, setTrashRows] = useState2(null), [editingParty, setEditingParty] = useState2(null);
   const [noteExtras, setNoteExtras] = useState2({}), [notePanel, setNotePanel] = useState2(null), [noteBody, setNoteBody] = useState2(""), [noteMaterial, setNoteMaterial] = useState2("");
   const [conflictOpenId, setConflictOpenId] = useState2(null), [conflictDetail, setConflictDetail] = useState2(null);
+  const [coverage, setCoverage] = useState2(null), [coverageForm, setCoverageForm] = useState2(null), [waiverOpen, setWaiverOpen] = useState2(false), [waiverText, setWaiverText] = useState2("");
   const viewRequest = useRef2(0), navigationRef = useRef2(navigationTarget), runRequest = useRef2(0);
   navigationRef.current = navigationTarget;
   const superseded = () => Object.assign(new Error("\u6848\u4EF6\u89C6\u56FE\u5DF2\u5207\u6362"), { code: "view_superseded" });
@@ -30137,6 +30138,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     setNotePanel(null);
     setConflictOpenId(null);
     setConflictDetail(null);
+    setCoverage(null);
+    setCoverageForm(null);
+    setWaiverOpen(false);
     const [detail, files, aggregate] = await Promise.all([caseRequest("/workbench/case?id=" + encodeURIComponent(id)), caseRequest("/evidence?caseId=" + encodeURIComponent(id)), caseRequest("/cases/detail?id=" + encodeURIComponent(id))]);
     if (seq !== viewRequest.current) throw superseded();
     const actualFiles = files.items || files.evidence || [], isNode = nodeId && detail.nodes.some((node) => node.id === nodeId && node.caseId === id), isEvidence = nodeId && actualFiles.some((file) => file.id === nodeId && file.caseId === id);
@@ -30150,6 +30154,11 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     const associated = await caseRequest("/workbench/links?caseId=" + encodeURIComponent(id));
     if (seq !== viewRequest.current) throw superseded();
     setLinks(associated);
+    caseRequest("/workbench/calendar-coverage?caseIds=" + encodeURIComponent(id)).then((value) => {
+      if (seq === viewRequest.current) setCoverage(value.coverage?.[0] || null);
+    }).catch((e) => {
+      if (seq === viewRequest.current) setCoverage({ unavailable: true, reason: e.message });
+    });
     const noteItems = await Promise.all(detail.notes.map((n) => caseRequest("/notes/item?id=" + encodeURIComponent(n.id)).then((row) => [n.id, row]).catch(() => [n.id, null])));
     if (seq !== viewRequest.current) throw superseded();
     setNoteExtras(Object.fromEntries(noteItems.filter((pair) => pair[1])));
@@ -30414,6 +30423,74 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             if (!onNavigateApplication?.("case-parties", { caseId: selected.case.id })) setError("\u5229\u51B2\u68C0\u7D22\u5165\u53E3\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5E94\u7528\u5165\u53E3\u3002");
           }, busy, { "data-open-conflict-search": true }))
         ),
+        /* P08-W06（A0536）：日程复查区块——coverage 结果（缺失 kind/声明要求/不适用理由）；
+           声明按钮经现 /workbench/save 写 required_event_kinds/review_waiver_reason；
+           butler 巡检对在办缺口出具待核提醒（findingID=案ID|kind|周键，ref.caseId 定位到案），
+           结果为待核安排而非违法缺期，不自动立案。 */
+        h2(
+          "section",
+          { "data-case-coverage": true, "aria-label": "\u65E5\u7A0B\u590D\u67E5", style: { border: "1px solid var(--ds-border)", borderRadius: 6, padding: 14, margin: "14px 0" } },
+          h2("h3", { style: { margin: "0 0 6px", fontSize: 14 } }, "\u65E5\u7A0B\u590D\u67E5"),
+          !coverage ? h2("p", { style: { color: color.muted } }, "\u6B63\u5728\u8BFB\u53D6\u65E5\u7A0B\u8986\u76D6\u2026") : coverage.unavailable ? h2("p", { role: "note", style: { color: color.danger } }, "schedule \u8BFB\u9762\u4E0D\u53EF\u8FBE\uFF08coverage unavailable\uFF09\uFF0C\u672C\u6B21\u4E0D\u5224\u7F3A\u5931\uFF1A" + (coverage.reason || "")) : h2(
+            React2.Fragment,
+            null,
+            h2("p", { style: { color: color.muted } }, `\u5F00\u653E\u767B\u8BB0\uFF1A\u671F\u9650 ${coverage.open.deadline} \xB7 \u5EAD\u671F ${coverage.open.hearing} \xB7 \u65E5\u7A0B/\u590D\u67E5 ${coverage.open.review}\u3002\u57FA\u7840\u7F3A\u53E3=\u5728\u529E\u6848\u65E0\u4EFB\u4F55\u4E0B\u4E00\u6B21\u5F00\u653E\u65E5\u7A0B/\u590D\u67E5\uFF1B\u58F0\u660E\u8981\u6C42\u7F3A\u53E3\u6309\u4EBA\u5DE5\u58F0\u660E\u53E6\u5217\uFF1B\u4E0D\u4ECE 23 \u8282\u70B9\u540D\u5B57\u81EA\u52A8\u7B97\u671F\u9650\u3002`),
+            coverage.reviewWaiverReason ? h2("p", { "data-coverage-waiver": true }, "\u4E0D\u9002\u7528\u58F0\u660E\uFF1A" + coverage.reviewWaiverReason) : null,
+            coverage.missing.length ? h2("ul", { "data-coverage-missing": true }, coverage.missing.map((gap) => h2("li", { key: gap.kind }, { review: "\u65E5\u7A0B/\u590D\u67E5", hearing: "\u5EAD\u671F", deadline: "\u671F\u9650" }[gap.kind] + (gap.declared ? " \xB7 \u58F0\u660E\u5E94\u6709\uFF0C\u5F53\u524D\u65E0\u5F00\u653E\u767B\u8BB0\uFF08\u8981\u6C42\u7F3A\u53E3\uFF09" : " \xB7 \u57FA\u7840\u7F3A\u53E3\uFF08\u5F85\u6838\u5B89\u6392\uFF0C\u975E\u8FDD\u6CD5\u7F3A\u671F\uFF09")))) : h2("p", { style: { color: color.muted } }, "\u5F53\u524D\u65E0\u5F85\u6838\u7F3A\u53E3\uFF1B\u5F52\u6863/\u5DF2\u7ED3\u6848/\u660E\u786E\u4E0D\u9002\u7528\u6848\u4EF6\u4E0D\u62A5\u7F3A\u5931\u3002"),
+            h2(
+              "div",
+              { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 } },
+              button("\u58F0\u660E\u5E94\u6709\u590D\u67E5/\u5EAD\u671F/\u671F\u9650", () => {
+                setCoverageForm({ review: coverage.declaredKinds.includes("review"), hearing: coverage.declaredKinds.includes("hearing"), deadline: coverage.declaredKinds.includes("deadline") });
+                setWaiverOpen(false);
+              }, busy, { "data-coverage-declare": true }),
+              button("\u58F0\u660E\u4E0D\u9002\u7528", () => {
+                setWaiverOpen(true);
+                setCoverageForm(null);
+              }, busy, { "data-coverage-waiver-open": true }),
+              (coverageForm || waiverOpen) && button("\u53D6\u6D88\u58F0\u660E\u7F16\u8F91", () => {
+                setCoverageForm(null);
+                setWaiverOpen(false);
+              }, busy)
+            ),
+            coverageForm && h2(
+              "form",
+              { "aria-label": "\u58F0\u660E\u5E94\u6709\u8282\u70B9", onSubmit: (e) => {
+                e.preventDefault();
+                run(async () => {
+                  const kinds = ["review", "hearing", "deadline"].filter((kind) => coverageForm[kind]);
+                  const result = await caseRequest("/workbench/save", { ...selected.case, required_event_kinds: kinds.join(","), expectedRevision: selected.case.revision });
+                  await open(result.case.id);
+                  setCoverageForm(null);
+                  setNotice("\u58F0\u660E\u5DF2\u4FDD\u5B58\uFF1B\u4E0B\u6B21\u5DE1\u68C0\u6309\u58F0\u660E kind \u53E6\u5217\u8981\u6C42\u7F3A\u53E3\u3002");
+                });
+              } },
+              ["review", "hearing", "deadline"].map((kind) => h2(
+                "label",
+                { key: kind, style: { display: "inline-flex", gap: 6, alignItems: "center", marginRight: 12 } },
+                h2("input", { type: "checkbox", checked: coverageForm[kind], onChange: (e) => setCoverageForm({ ...coverageForm, [kind]: e.target.checked }) }),
+                { review: "\u590D\u67E5/\u65E5\u7A0B", hearing: "\u5EAD\u671F", deadline: "\u671F\u9650" }[kind] + "\uFF08\u4EBA\u5DE5\u58F0\u660E\uFF0C\u975E\u81EA\u52A8\u63A8\u7B97\uFF09"
+              )),
+              h2("div", { style: { marginTop: 8 } }, h2("button", { type: "submit", style: control, disabled: busy }, "\u4FDD\u5B58\u58F0\u660E"))
+            ),
+            waiverOpen && h2(
+              "form",
+              { "aria-label": "\u58F0\u660E\u4E0D\u9002\u7528", onSubmit: (e) => {
+                e.preventDefault();
+                run(async () => {
+                  if (!waiverText.trim()) throw new Error("\u8BF7\u586B\u5199\u4E0D\u9002\u7528\u7406\u7531\uFF08\u5982\u5B9E\u8BB0\u5F55\uFF0C\u4E0D\u5224\u8FDD\u6CD5\u7F3A\u671F\uFF09");
+                  const result = await caseRequest("/workbench/save", { ...selected.case, review_waiver_reason: waiverText, expectedRevision: selected.case.revision });
+                  await open(result.case.id);
+                  setWaiverOpen(false);
+                  setWaiverText("");
+                  setNotice("\u4E0D\u9002\u7528\u58F0\u660E\u5DF2\u4FDD\u5B58\uFF1B\u672C\u6848\u65E5\u7A0B/\u590D\u67E5\u57FA\u7840\u7F3A\u53E3\u4E0D\u518D\u5916\u663E\u3002");
+                });
+              } },
+              h2("textarea", { required: true, "aria-label": "\u4E0D\u9002\u7528\u7406\u7531", value: waiverText, style: { ...control, minHeight: 60, width: "100%" }, onChange: (e) => setWaiverText(e.target.value) }),
+              h2("div", { style: { marginTop: 8 } }, h2("button", { type: "submit", style: control, disabled: busy }, "\u4FDD\u5B58\u4E0D\u9002\u7528\u58F0\u660E"))
+            )
+          )
+        ),
         h2(
           "section",
           { "aria-label": "\u540C\u6848\u52A8\u4F5C", "data-case-actions": true, style: { display: "flex", flexWrap: "wrap", gap: 8, margin: "10px 0 4px" } },
@@ -30469,7 +30546,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           await open(selected.case.id);
           setNotice(result.partial?.fee || "\u6848\u4EF6\u6765\u6E90\u8D39\u7528\u5DF2\u5173\u8054\uFF0C\u91CD\u590D\u63D0\u4EA4\u4E0D\u4F1A\u589E\u52A0\u8BB0\u5F55\u3002");
         }), busy), h2("p", { style: { color: color.muted } }, "\u6807\u7684\u989D\u4E0E\u4EE3\u7406\u8D39\u5206\u522B\u767B\u8BB0\u3002\u5B9E\u9645\u5230\u8D26\u3001\u4EBA\u5DE5\u6539\u8D26\u548C\u5220\u9664\u7531\u552F\u4E00\u8D39\u7528\u53F0\u8D26\u4FDD\u5B58\uFF1B\u91CD\u590D\u7ED3\u6848\u4E0D\u8986\u76D6\u8FD9\u4E9B\u8BB0\u5F55\u3002")),
-        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
+        h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(
           "div",
           null,
@@ -30615,7 +30692,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     ),
     /* P02-W16（A1168/A0407）：画像待核 tab 与法官原话核查 tab（串行追加；本包组件，不进前包函数体）。 */
     tab === "profile" && h2(ExtractionProfileTab, { caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
-    tab === "own-words" && h2(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || "" })
+    tab === "own-words" && h2(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || "" }),
+    /* P08-W06（A0399）：来文监查页签——feed 检查记录/文书候选/deadline lead 待核列表。 */
+    tab === "docket" && h2(DocketWatchPanel, { caseId: selected.case.id, onChanged: () => open(selected.case.id) })
   );
 }
 var leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`;
@@ -31082,6 +31161,8 @@ function NonlitApplication({ navigationTarget, onNavigateApplication } = {}) {
       h2(InvestigationPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "investigation-" + selected.project.id }),
       h2(ExpansionPanel, { projectId: selected.project.id, key: "expansion-" + selected.project.id }),
       h2(DataRequestPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "datarequest-" + selected.project.id }),
+      h2(RenewalWindowPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "renewal-" + selected.project.id }),
+      h2(LeaveRegisterPanel, { projectId: selected.project.id, key: "leave-" + selected.project.id }),
       h2(ContractReviewApplication, { projectId: selected.project.id, key: selected.project.id })
     ) : h2(
       "div",
@@ -32888,6 +32969,366 @@ function OwnWordsPanel({ caseId, caseTitle, court }) {
       h2("div", { className: "actions" }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u6838\u9A8C\u5E76\u6458\u65D7"), button("\u53D6\u6D88", () => setVerifyForm(null), busy))
     ),
     verified + scouted > 0 && h2("div", { style: { marginTop: 14 } }, h2("h3", null, "\u9010\u6CD5\u5B98 pull-list\uFF08\u5DE5\u4F5C\u7A3F\uFF0C\u5168\u65D7\u4FDD\u7559\uFF09"), h2("ul", null, [...new Set(quotes.map((row) => row.judge))].map((judge) => h2("li", { key: judge }, judge + "\uFF1A" + quotes.filter((row) => row.judge === judge).map((row) => row.phase === "verified" ? "\u5DF2\u6838(" + row.pincite + ")" : "\u2691\u672A\u6838").join("\u3001")))))
+  );
+}
+function DocketWatchPanel({ caseId }) {
+  const [rows, setRows] = useState2([]), [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [busy, setBusy] = useState2(false);
+  const [form, setForm] = useState2(null), [confirmLead, setConfirmLead] = useState2(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = async () => {
+    const value = await api("/intake?caseId=" + encodeURIComponent(caseId) + "&archive=all");
+    setRows(value.records);
+  };
+  useEffect2(() => {
+    run(async () => {
+      await load();
+    });
+  }, [caseId]);
+  const saveCheck = () => run(async () => {
+    const leads = form.leadTriggerFact.trim() ? [{ triggerFact: form.leadTriggerFact, basis: form.leadBasis, ruleVersion: form.leadRuleVersion, candidateDate: form.leadCandidateDate }] : [];
+    if (leads.length && !form.leadBasis.trim()) throw new Error("\u671F\u9650\u5019\u9009\u987B\u5E26\u8D77\u7B97\u4F9D\u636E\u4E0E\u89C4\u5219\u7248\u672C\uFF08\u5F85\u6838\uFF0C\u4E0D\u81EA\u52A8\u5165\u65E5\u5386\uFF09");
+    await api("/intake/docket", { id: form.id, expectedRevision: form.revision, court: form.court, docketId: form.docketId, source: form.source, timewindow: form.timewindow, coverage: form.coverage, success: form.success === true, ...form.success === true ? {} : { error: form.error }, quiet: form.quiet === true, ...leads.length ? { deadlineLeads: leads } : {} });
+    setForm(null);
+    await load();
+    setNotice("\u68C0\u67E5\u8BB0\u5F55\u5DF2\u4FDD\u5B58\uFF1B\u5931\u8D25\u65F6 last-success \u6E38\u6807\u672A\u63A8\u8FDB\u3002");
+  });
+  const submitConfirm = () => run(async () => {
+    const result = await api("/intake/deadline-leads/confirm", { id: confirmLead.rowId, leadIndex: confirmLead.index, expectedRevision: confirmLead.revision, title: confirmLead.title, start: confirmLead.start });
+    setConfirmLead(null);
+    await load();
+    setNotice("\u5DF2\u786E\u8BA4\u6295\u65E5\u7A0B\uFF1A\u539F\u751F\u65E5\u7A0B\u6761\u76EE " + result.event.id + "\uFF08\u53EF\u56DE\u672C\u6765\u4EF6\u539F\u6587\u6838\u5BF9\uFF09\u3002");
+  });
+  const field = (label, key, type = "text") => h2("label", null, label, h2("input", { "aria-label": label, type, value: form[key] ?? "", onChange: (e) => setForm({ ...form, [key]: e.target.value }) }));
+  const articleOf = (row) => h2(
+    "article",
+    { key: row.id, "data-docket-row": row.id, style: { borderTop: "1px solid var(--ds-border)", padding: "12px 0" } },
+    h2("strong", null, row.title || "\u672A\u547D\u540D\u6765\u4EF6"),
+    h2("span", { style: { color: color.muted } }, " \xB7 " + ({ pending: "\u5F85\u5904\u7406", converted: "\u5DF2\u5EFA\u6863", cancelled: "\u5DF2\u53D6\u6D88" }[row.status] || row.status)),
+    row.recognition?.categoryCandidate ? h2("p", { "data-docket-candidate": true, style: { color: color.muted } }, "\u6587\u4E66\u7C7B\u522B\u4E3A\u5019\u9009\uFF1A" + row.recognition.categoryCandidate + "\uFF08\u7C7B\u522B\u4E3A\u5019\u9009\uFF0C\u987B\u8BFB\u539F\u6587\uFF09") : null,
+    h2("details", null, h2("summary", null, "\u672C\u6765\u4EF6\u539F\u6587\uFF08\u53EF\u56DE\u539F\u6587\u6838\u5BF9\uFF09"), h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit" } }, row.text)),
+    h2("p", { style: { color: color.muted } }, `feed \u68C0\u67E5\uFF1A\u6765\u6E90 ${row.docket.source || "\u672A\u767B\u8BB0"} \xB7 \u6CD5\u9662 ${row.docket.court || "\u672A\u767B\u8BB0"} \xB7 \u6848\u53F7 ${row.docket.docketId || "\u672A\u767B\u8BB0"} \xB7 \u7A97\u53E3 ${row.docket.timewindow || "\u672A\u767B\u8BB0"} \xB7 last-success ${row.docket.lastSuccessAt || "\u5C1A\u65E0\u6210\u529F\u68C0\u67E5"} \xB7 \u8986\u76D6 ${row.docket.coverage || "\u672A\u767B\u8BB0"}`),
+    row.docket.error ? h2("p", { role: "note", style: { color: color.danger } }, "\u68C0\u67E5\u5931\u8D25\uFF08last-success \u6E38\u6807\u672A\u63A8\u8FDB\uFF09\uFF1A" + row.docket.error) : null,
+    row.docket.quiet ? h2("p", { role: "note", style: { color: color.muted } }, "feed \u65E0\u65B0\u589E\uFF08quiet \u53EA\u662F feed \u72B6\u6001\uFF0C\u4E0D\u7B49\u4E8E\u6848\u4EF6\u65E0\u65B0\u4E8B\u4EF6\uFF09") : null,
+    row.deadlineLeads.length ? h2("ul", { "data-docket-leads": true }, row.deadlineLeads.map((lead, index) => h2(
+      "li",
+      { key: index },
+      h2("strong", null, "\u671F\u9650\u5019\u9009\uFF08\u5F85\u6838\uFF09" + lead.candidateDate),
+      ` \xB7 \u89E6\u53D1\u4E8B\u5B9E ${lead.triggerFact} \xB7 \u8D77\u7B97\u4F9D\u636E ${lead.basis} \xB7 \u89C4\u5219\u7248\u672C ${lead.ruleVersion}`,
+      lead.status === "confirmed" ? h2("span", { style: { color: color.muted } }, " \xB7 \u5DF2\u786E\u8BA4\u6295\u65E5\u7A0B " + (lead.eventId || "") + "\uFF08" + (lead.confirmedAt || "") + "\uFF09") : button("\u786E\u8BA4\u6295\u65E5\u7A0B", () => setConfirmLead({ rowId: row.id, index, revision: row.revision, lead, title: lead.triggerFact, start: lead.candidateDate + "T09:00:00+08:00" }), busy, { "data-docket-confirm": index })
+    ))) : null,
+    button("\u767B\u8BB0\u68C0\u67E5\u8BB0\u5F55", () => setForm({ id: row.id, revision: row.revision, court: row.docket.court || "", docketId: row.docket.docketId || "", source: row.docket.source || "", timewindow: row.docket.timewindow || "", coverage: row.docket.coverage || "", success: true, error: "", quiet: false, leadTriggerFact: "", leadBasis: "", leadRuleVersion: "", leadCandidateDate: "" }), busy, { "data-docket-check-open": row.id }),
+    form?.id === row.id && h2(
+      "form",
+      { "aria-label": "\u767B\u8BB0\u6765\u6587\u68C0\u67E5\u8BB0\u5F55", onSubmit: (e) => {
+        e.preventDefault();
+        saveCheck();
+      }, style: { display: "grid", gap: 8, padding: "10px 0" } },
+      h2("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 } }, field("\u68C0\u67E5\u6765\u6E90\uFF08\u624B\u52A8\u4E0A\u4F20\u6216\u771F\u5B9E\u5DF2\u914D\u7F6E\u7684 feed\uFF09", "source"), field("\u6CD5\u9662", "court"), field("\u6CD5\u9662\u6848\u53F7 docketId", "docketId"), field("\u65F6\u95F4\u7A97\u53E3", "timewindow")),
+      h2(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+        field("\u672C\u6B21\u8986\u76D6\u8303\u56F4\uFF08\u8FDF\u5230\u5982\u5B9E\u8BB0\u5F55\uFF09", "coverage"),
+        h2("label", { style: { display: "inline-flex", gap: 6, alignItems: "center" } }, h2("input", { type: "checkbox", checked: form.success === true, onChange: (e) => setForm({ ...form, success: e.target.checked }) }), "\u672C\u6B21\u68C0\u67E5\u6210\u529F\uFF08\u6E38\u6807\u63A8\u8FDB\uFF09"),
+        h2("label", { style: { display: "inline-flex", gap: 6, alignItems: "center" } }, h2("input", { type: "checkbox", checked: form.quiet === true, onChange: (e) => setForm({ ...form, quiet: e.target.checked }) }), "feed \u65E0\u65B0\u589E\uFF08quiet\uFF09")
+      ),
+      !form.success && field("\u5931\u8D25\u539F\u56E0\uFF08\u6E38\u6807\u4E0D\u63A8\u8FDB\uFF09", "error"),
+      h2("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 } }, field("\u671F\u9650\u5019\u9009\uFF1A\u89E6\u53D1\u4E8B\u5B9E", "leadTriggerFact"), field("\u8D77\u7B97\u4F9D\u636E", "leadBasis"), field("\u89C4\u5219\u7248\u672C", "leadRuleVersion"), field("\u5019\u9009\u65E5\uFF08YYYY-MM-DD\uFF0C\u5F85\u6838\uFF09", "leadCandidateDate")),
+      h2("div", { style: { display: "flex", gap: 8 } }, h2("button", { type: "submit", style: control, disabled: busy }, "\u4FDD\u5B58\u68C0\u67E5\u8BB0\u5F55"), button("\u53D6\u6D88", () => setForm(null), busy))
+    ),
+    confirmLead?.rowId === row.id && h2(
+      "form",
+      { "aria-label": "\u786E\u8BA4\u671F\u9650\u5019\u9009\u6295\u65E5\u7A0B", onSubmit: (e) => {
+        e.preventDefault();
+        submitConfirm();
+      }, style: { display: "grid", gap: 8, padding: "10px 0", border: "1px solid var(--ds-border)" } },
+      h2("p", { style: { margin: 0 } }, "\u786E\u8BA4\u671F\u9650\u5019\u9009\u6295\u65E5\u7A0B\uFF08\u4EBA\u6838\u540E\u6807\u9898\u4E0E\u65F6\u95F4\uFF1B\u5019\u9009\u65E5\u4E0D\u81EA\u52A8\u5165\u65E5\u5386\uFF09"),
+      h2("label", null, "\u65E5\u7A0B\u6807\u9898 ", h2("input", { required: true, "aria-label": "\u65E5\u7A0B\u6807\u9898", value: confirmLead.title, style: control, onChange: (e) => setConfirmLead({ ...confirmLead, title: e.target.value }) })),
+      h2("label", null, "\u65E5\u7A0B\u65F6\u95F4\uFF08ISO\uFF0C\u4EBA\u5DE5\u786E\u8BA4\uFF09 ", h2("input", { required: true, "aria-label": "\u65E5\u7A0B\u65F6\u95F4", value: confirmLead.start, style: control, onChange: (e) => setConfirmLead({ ...confirmLead, start: e.target.value }) })),
+      h2("div", { style: { display: "flex", gap: 8 } }, h2("button", { type: "submit", style: control, disabled: busy }, "\u786E\u8BA4\u6295\u65E5\u7A0B"), button("\u53D6\u6D88\u786E\u8BA4", () => setConfirmLead(null), busy))
+    )
+  );
+  return h2(
+    "div",
+    { "data-docket-watch": true, style: { color: color.text } },
+    h2("p", { style: { color: color.muted } }, "\u6765\u6587\u76D1\u67E5\uFF1Afeed \u68C0\u67E5\u8BB0\u5F55\u4E0E\u671F\u9650\u5019\u9009\u5F85\u6838\u3002\u6A21\u578B\u7ED9\u51FA\u7684\u6587\u4E66\u7C7B\u522B\u53EA\u662F\u5019\u9009\uFF0C\u5FC5\u987B\u8BFB\u539F\u6587\uFF1Bquiet \u53EA\u662F feed \u72B6\u6001\uFF0C\u4E0D\u7B49\u4E8E\u6848\u4EF6\u65E0\u65B0\u4E8B\u4EF6\uFF1B\u786E\u8BA4\u540E\u7684\u671F\u9650\u624D\u6295\u73B0\u65E5\u7A0B\u3002"),
+    error && h2("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h2("p", { role: "status" }, notice),
+    rows.length ? rows.map((row) => articleOf(row)) : h2("p", { style: { color: color.muted } }, "\u672C\u6848\u6682\u65E0\u6765\u4EF6\u8BB0\u5F55\uFF1B\u6765\u4EF6\u7ECF\u4EBA\u5BA1\u5EFA\u6863\u540E\u5728\u6B64\u663E\u793A feed \u68C0\u67E5\u4E0E\u671F\u9650\u5019\u9009\u3002")
+  );
+}
+function RenewalWindowPanel({ projectId, caseId }) {
+  const [deals, setDeals] = useState2([]), [reports, setReports] = useState2({}), [detail, setDetail] = useState2({}), [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [busy, setBusy] = useState2(false);
+  const [confirmDeal, setConfirmDeal] = useState2(null), [edit, setEdit] = useState2(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = async () => {
+    const value = await api("/deals" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""));
+    setDeals(value.deals.filter((row) => !projectId || true));
+    const items = await Promise.all(value.deals.map((row) => api("/deals/item?id=" + encodeURIComponent(row.id)).then((item) => [row.id, item]).catch(() => [row.id, null])));
+    setDetail(Object.fromEntries(items.filter((pair) => pair[1])));
+  };
+  useEffect2(() => {
+    run(async () => {
+      await load();
+    });
+  }, [caseId]);
+  const grade = (dealId) => run(async () => {
+    const result = await api("/deals/renewals/grade", { dealId });
+    setReports((current) => ({ ...current, [dealId]: result }));
+    setNotice(`\u6279\u5904\u7406\u5B8C\u6210\uFF1A\u7A97\u53E3\u5185 ${result.counts.inWindow} \u6761\u3001\u9519\u8FC7 ${result.counts.missed} \u6761\u3001UNKNOWN ${result.counts.unknown} \u6761\u300190+\u4E0D\u5165\u6E05\u5355 ${result.counts.notListed} \u6761\uFF1B\u7ED3\u679C\u4E3A\u5F85\u6838\u5B89\u6392\uFF0C\u771F\u6B63\u53D6\u6D88/\u53D1\u9001\u7531\u5F8B\u5E08\u63A7\u5236\u3002`);
+  });
+  const saveEdit = () => run(async () => {
+    await api("/deals/contracts/update", { id: edit.contractId, expectedRevision: edit.revision, term_end: edit.term_end, renewal_period: edit.renewal_period, notice_method: edit.notice_method, cancel_effective: edit.cancel_effective, transit_buffer_days: edit.transit_buffer_days === "" ? void 0 : Number(edit.transit_buffer_days), send_by: edit.send_by, dateBasis: { calendar: edit.calendar, receipt: edit.receipt, clause_quote: edit.clause_quote, source_version: edit.source_version, ...edit.clm_term_end ? { clm: { term_end: edit.clm_term_end } } : {} } });
+    setEdit(null);
+    await load();
+    setNotice("\u7EED\u7EA6\u7A97\u53E3\u5B57\u6BB5\u5DF2\u4FDD\u5B58\uFF1B\u8BF7\u91CD\u65B0\u542F\u52A8\u6279\u5904\u7406\u6838\u5BF9\u5206\u7EA7\u3002");
+  });
+  const reportOf = (dealId) => reports[dealId];
+  return h2(
+    "section",
+    { "data-renewal-window": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h2("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" } }, h2("h2", null, "\u7EED\u7EA6\u7A97\u53E3"), h2("span", { style: { color: color.muted } }, "\u65B9\u6CD5\u8D44\u4EA7\uFF1Arenewal-tracker\uFF080\u201313/14\u201344/45\u201389 \u5206\u7EA7\uFF1B\u5BC4\u9001\u7F13\u51B2\u53EA\u6539 send_by \u6863\u4E0D\u6539 cancel \u65E5\u671F\uFF09")),
+    error && h2("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h2("p", { role: "status" }, notice),
+    deals.length ? deals.map((deal) => h2(
+      "div",
+      { key: deal.id, style: { borderBottom: "1px solid var(--ds-border)", padding: "12px 0" } },
+      h2(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
+        h2("strong", null, deal.title),
+        h2("span", { style: { color: color.muted } }, deal.id),
+        confirmDeal?.id === deal.id ? h2(React2.Fragment, null, button("\u786E\u8BA4\u542F\u52A8\u6279\u5904\u7406", () => {
+          setConfirmDeal(null);
+          grade(deal.id);
+        }, busy, { "data-renewal-grade-confirm": deal.id }), button("\u53D6\u6D88", () => setConfirmDeal(null), busy)) : button("\u542F\u52A8\u6279\u5904\u7406", () => setConfirmDeal({ id: deal.id }), busy, { "data-renewal-grade-open": deal.id })
+      ),
+      reportOf(deal.id) && h2(
+        "div",
+        { "data-renewal-report": deal.id },
+        ["0-13", "14-44", "45-89"].map((band) => h2(
+          "div",
+          { key: band, style: { margin: "8px 0" } },
+          h2("strong", null, band + " \u5929\u6863\uFF08" + reportOf(deal.id).windows[band].length + "\uFF09"),
+          reportOf(deal.id).windows[band].length ? h2("ul", null, reportOf(deal.id).windows[band].map((row) => h2(
+            "li",
+            { key: row.contractId, "data-renewal-row": row.contractId },
+            `${row.name} \xB7 \u5F53\u671F\u671F\u672B ${row.currentTermEnd || "\u672A\u767B\u8BB0"} \xB7 \u53D6\u6D88\u751F\u6548 ${row.cancelEffective || "\u672A\u767B\u8BB0"} \xB7 \u5BC4\u9001\u57FA\u51C6 ${row.sendBy || "\u672A\u767B\u8BB0"} \xB7 \u5206\u7EA7 ${row.grade} \xB7 \u63D0\u9192\u57FA\u51C6 ${row.alertBasis ? "\u5DF2\u6309" + (row.computedSendBy && row.alertBasis === row.sendBy ? "send_by" : "cancel_effective") : "\u672A\u5B9A"}`,
+            row.receipt === "\u672A\u89C1\u8BC1\u636E" ? h2("span", { style: { color: color.muted } }, " \xB7 \u53D6\u6D88\u56DE\u6267\uFF1A\u672A\u89C1\u8BC1\u636E\uFF08\u4E0D\u7B49\u4E8E\u672A\u53D6\u6D88\uFF09") : h2("span", { style: { color: color.muted } }, " \xB7 \u53D6\u6D88\u56DE\u6267\u5DF2\u767B\u8BB0"),
+            row.clmConflict ? h2("span", { style: { color: color.danger } }, " \xB7 CLM \u4E0E\u7B7E\u7F72\u4EF6\u51B2\u7A81\uFF1ACLM " + row.clmConflict.clmTermEnd + " / \u7B7E\u7F72\u4EF6 " + row.clmConflict.signedTermEnd + "\uFF08\u5E76\u5B58\u5F85\u786E\u8BA4\uFF09") : null,
+            button("\u7F16\u8F91\u7EED\u7EA6\u5B57\u6BB5", () => setEdit({ contractId: row.contractId, revision: (detail[deal.id]?.contracts || []).find((c) => c.id === row.contractId)?.revision, ...row, calendar: row.dateBasis.calendar || "", receipt: row.dateBasis.receipt || "", clause_quote: row.clauseQuote, source_version: row.sourceVersion, clm_term_end: row.clmConflict?.clmTermEnd || row.dateBasis.clm?.term_end || "" }), busy, { "data-renewal-edit": row.contractId })
+          ))) : h2("span", { style: { color: color.muted } }, "\uFF08\u65E0\uFF09")
+        )),
+        reportOf(deal.id).missed.length ? h2("div", { "data-renewal-missed": true }, h2("strong", { style: { color: color.danger } }, "\u9519\u8FC7\u7A97\u53E3\uFF08\u5355\u5217\u98CE\u9669\uFF09"), h2("ul", null, reportOf(deal.id).missed.map((row) => h2("li", { key: row.contractId }, `${row.name} \xB7 \u53D6\u6D88\u751F\u6548 ${row.cancelEffective || row.currentTermEnd} \u5DF2\u8FC7\uFF1B\u4FDD\u7559\u6761\u6B3E\u4F9D\u636E\uFF1A${row.clauseQuote || "\u672A\u767B\u8BB0"}\uFF08\u7248\u672C ${row.sourceVersion || "\u672A\u767B\u8BB0"}\uFF09`)))) : null,
+        reportOf(deal.id).unknown.length ? h2("div", null, h2("strong", null, "UNKNOWN\uFF08\u65E5\u5386\u672A\u77E5\uFF0C\u663E\u793A\u539F\u59CB\u65E5\u671F\uFF09"), h2("ul", null, reportOf(deal.id).unknown.map((row) => h2("li", { key: row.contractId }, `${row.name} \xB7 \u539F\u59CB\u65E5\u671F \u53D6\u6D88\u751F\u6548 ${row.cancelEffective || "\u672A\u767B\u8BB0"} / \u5F53\u671F\u671F\u672B ${row.currentTermEnd || "\u672A\u767B\u8BB0"}\uFF08\u4E0D\u5957\u7F8E\u56FD\u65E5\u5386/\u8BC9\u8BBC\u987A\u5EF6\uFF09`)))) : null
+      ),
+      (detail[deal.id]?.contracts || []).length ? h2("details", null, h2("summary", null, "\u672C\u4EA4\u6613\u5408\u540C\u884C\uFF08" + detail[deal.id].contracts.length + "\uFF09"), h2("ul", null, detail[deal.id].contracts.map((row) => h2("li", { key: row.id }, row.name + " \xB7 \u671F\u672B " + (row.term_end || "\u672A\u767B\u8BB0") + " \xB7 \u5206\u7EA7 " + (row.window_grade || "\u672A\u5206\u7EA7"))))) : h2("p", { style: { color: color.muted } }, "\u672C\u4EA4\u6613\u5C1A\u65E0\u5408\u540C\u884C\uFF1B\u5408\u540C\u7ECF\u4EA4\u5272\u540E\u6574\u5408/\u62AB\u9732\u6E05\u5355\u767B\u8BB0\u3002")
+    )) : h2("p", { style: { color: color.muted } }, caseId ? "\u672C\u9879\u76EE\u5173\u8054\u6848\u4EF6\u6682\u65E0\u4EA4\u6613\u4E3B\u6863\uFF08deals\uFF09\uFF1B\u53EF\u5728\u5408\u540C\u767B\u8BB0\u5EFA\u7ACB\u540E\u4F7F\u7528\u3002" : "\u5C1A\u65E0\u4EA4\u6613\u4E3B\u6863\uFF1B\u7EED\u7EA6\u7A97\u53E3\u767B\u8BB0\u5728\u4EA4\u6613\u4E3B\u6863\u7684\u5408\u540C\u884C\u4E0A\u3002"),
+    edit && h2(
+      "form",
+      { "aria-label": "\u7F16\u8F91\u7EED\u7EA6\u7A97\u53E3\u5B57\u6BB5", onSubmit: (e) => {
+        e.preventDefault();
+        saveEdit();
+      }, style: { display: "grid", gap: 8, padding: 12, border: "1px solid var(--ds-border)", marginTop: 12 } },
+      h2("strong", null, "\u7F16\u8F91\u7EED\u7EA6\u7A97\u53E3\u5B57\u6BB5\uFF08" + edit.name + "\uFF09"),
+      h2(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        h2("label", null, "\u5F53\u671F\u671F\u672B ", h2("input", { "aria-label": "\u5F53\u671F\u671F\u672B", type: "date", value: edit.term_end || "", style: control, onChange: (e) => setEdit({ ...edit, term_end: e.target.value }) })),
+        h2("label", null, "\u7EED\u7EA6\u671F\uFF08\u5982 1y/12m\uFF09 ", h2("input", { "aria-label": "\u7EED\u7EA6\u671F", value: edit.renewal_period || "", style: control, onChange: (e) => setEdit({ ...edit, renewal_period: e.target.value }) })),
+        h2("label", null, "\u901A\u77E5\u65B9\u5F0F ", h2("input", { "aria-label": "\u901A\u77E5\u65B9\u5F0F", value: edit.notice_method || "", style: control, onChange: (e) => setEdit({ ...edit, notice_method: e.target.value }) })),
+        h2("label", null, "\u53D6\u6D88\u751F\u6548\u65E5 ", h2("input", { "aria-label": "\u53D6\u6D88\u751F\u6548\u65E5", type: "date", value: edit.cancel_effective || "", style: control, onChange: (e) => setEdit({ ...edit, cancel_effective: e.target.value }) })),
+        h2("label", null, "\u5BC4\u9001\u7F13\u51B2\uFF08\u5929\uFF09 ", h2("input", { "aria-label": "\u5BC4\u9001\u7F13\u51B2\u5929", value: edit.transit_buffer_days ?? "", style: control, onChange: (e) => setEdit({ ...edit, transit_buffer_days: e.target.value }) })),
+        h2("label", null, "\u5BC4\u9001\u57FA\u51C6\u65E5 ", h2("input", { "aria-label": "\u5BC4\u9001\u57FA\u51C6\u65E5", type: "date", value: edit.send_by || "", style: control, onChange: (e) => setEdit({ ...edit, send_by: e.target.value }) }))
+      ),
+      h2(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        h2("label", null, "\u65E5\u5386 ", h2("select", { "aria-label": "\u65E5\u5386\u672A\u77E5\u6807\u8BB0", value: edit.calendar, style: control, onChange: (e) => setEdit({ ...edit, calendar: e.target.value }) }, h2("option", { value: "" }, "\u5DF2\u77E5"), h2("option", { value: "UNKNOWN" }, "UNKNOWN\uFF08\u8282\u5047\u65E5\u672A\u77E5\uFF09"))),
+        h2("label", null, "\u53D6\u6D88\u56DE\u6267 ", h2("input", { "aria-label": "\u53D6\u6D88\u56DE\u6267", value: edit.receipt || "", placeholder: "\u7559\u7A7A=\u672A\u89C1\u8BC1\u636E", style: control, onChange: (e) => setEdit({ ...edit, receipt: e.target.value }) })),
+        h2("label", null, "\u6761\u6B3E\u539F\u6587 quote ", h2("input", { "aria-label": "\u6761\u6B3E\u539F\u6587", value: edit.clause_quote || "", style: control, onChange: (e) => setEdit({ ...edit, clause_quote: e.target.value }) })),
+        h2("label", null, "\u767B\u8BB0\u7248\u672C ", h2("input", { "aria-label": "\u767B\u8BB0\u7248\u672C", value: edit.source_version || "", style: control, onChange: (e) => setEdit({ ...edit, source_version: e.target.value }) })),
+        h2("label", null, "CLM \u671F\u672B\uFF08\u5BF9\u7167\uFF09 ", h2("input", { "aria-label": "CLM\u671F\u672B\u5BF9\u7167", value: edit.clm_term_end || "", style: control, onChange: (e) => setEdit({ ...edit, clm_term_end: e.target.value }) }))
+      ),
+      h2("div", { style: { display: "flex", gap: 8 } }, h2("button", { type: "submit", style: control, disabled: busy || !edit.revision }, "\u4FDD\u5B58\u7EED\u7EA6\u5B57\u6BB5"), button("\u53D6\u6D88\u7F16\u8F91", () => setEdit(null), busy))
+    )
+  );
+}
+function LeaveRegisterPanel({ projectId }) {
+  const [data, setData] = useState2(null), [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [busy, setBusy] = useState2(false);
+  const [form, setForm] = useState2(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const load = async () => {
+    setData(await api("/leave?matterId=" + encodeURIComponent(projectId || "")));
+  };
+  useEffect2(() => {
+    run(async () => {
+      await load();
+    });
+  }, [projectId]);
+  const clockField = (prefix, index, label, key) => h2("label", null, `${label}\uFF08clock ${index + 1}\uFF09`, h2("input", { required: true, "aria-label": `${label} clock${index + 1}`, value: form[prefix + key], onChange: (e) => setForm({ ...form, [prefix + key]: e.target.value }) }));
+  const saveEntry = () => run(async () => {
+    await api("/leave/save", {
+      matter_id: projectId || "",
+      employee_ref: form.employee_ref,
+      work_location: form.work_location,
+      policy_name: form.policy_name,
+      entitlement_source: form.entitlement_source,
+      entitlement_version: form.entitlement_version,
+      start_fact: form.start_fact,
+      normal_schedule: form.normal_schedule,
+      notes: form.notes,
+      used_units: [{ label: form.unit_label, unit: form.unit_name, quantity: form.unit_quantity }],
+      parallel_clocks: [
+        { owner: form.c0_owner, trigger_fact: form.c0_trigger_fact, calendar_basis: form.c0_calendar_basis, pause_rules: form.c0_pause_rules, citation: form.c0_citation, status: "open" },
+        { owner: form.c1_owner, trigger_fact: form.c1_trigger_fact, calendar_basis: form.c1_calendar_basis, pause_rules: form.c1_pause_rules, citation: form.c1_citation, status: "open" }
+      ]
+    });
+    setForm(null);
+    await load();
+    setNotice("\u4F11\u5047\u767B\u8BB0\u5DF2\u4FDD\u5B58\uFF1B\u4E24\u4E2A\u5E76\u884C clock \u5206\u5217\uFF08\u7533\u8BF7\u590D\u804C\u7A97\u4E0E\u96C7\u4E3B\u4E49\u52A1\u4E0D\u6DF7\u540C\u4E00due\uFF09\uFF1B\u63D0\u9192\u53EA\u5728\u660E\u786E\u521B\u5EFA\u540E\u5B58\u5728\u3002");
+  });
+  const remind = (entry, index) => run(async () => {
+    const result = await api("/leave/remind", { id: entry.id, clockIndex: index, expectedRevision: entry.revision });
+    await load();
+    setNotice(result.partial?.task || "\u5DF2\u521B\u5EFA\u539F\u751F\u65E5\u7A0B\u5F85\u529E\uFF0C\u4EFB\u52A1 ID\uFF1A" + result.task.id + "\uFF08\u4E1A\u52A1\u5DF2\u529E\u72B6\u6001\u672A\u6539\u52A8\uFF09\u3002");
+  });
+  const markDone = (entry, index) => run(async () => {
+    await api("/leave/clocks/state", { id: entry.id, clockIndex: index, status: "met", expectedRevision: entry.revision });
+    await load();
+    setNotice("clock \u5DF2\u6807\u8BB0 met\uFF08\u4EBA\u6838\uFF09\u3002");
+  });
+  const blank = () => ({
+    employee_ref: "",
+    work_location: "",
+    policy_name: "",
+    entitlement_source: "",
+    entitlement_version: "",
+    start_fact: "",
+    normal_schedule: "",
+    notes: "",
+    unit_label: "\u4E3B\u5236\u5EA6\u5DF2\u7528",
+    unit_name: "",
+    unit_quantity: "",
+    c0_owner: "",
+    c0_trigger_fact: "",
+    c0_calendar_basis: "",
+    c0_pause_rules: "",
+    c0_citation: "",
+    c1_owner: "",
+    c1_trigger_fact: "",
+    c1_calendar_basis: "",
+    c1_pause_rules: "",
+    c1_citation: ""
+  });
+  const entryField = (label, key) => h2("label", null, label, h2("input", { required: !["notes", "unit_name", "unit_quantity"].includes(key), "aria-label": label, value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) }));
+  return h2(
+    "section",
+    { "data-leave-register": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
+    h2(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" } },
+      h2("h2", null, "\u4F11\u5047\u767B\u8BB0"),
+      h2(
+        "div",
+        { style: { display: "flex", gap: 8, alignItems: "center" } },
+        data ? h2("span", { style: { color: color.muted } }, `\u5206\u6BCD ${data.decisionPoints.total} \u6761\u767B\u8BB0 / ${data.decisionPoints.clockTotal} \u4E2A clock\uFF0C\u9700\u884C\u52A8 ${data.decisionPoints.open} \u6761\uFF08\u4E0D\u9690\u85CF\u5206\u6BCD\uFF09`) : null,
+        button("\u767B\u8BB0\u4F11\u5047", () => setForm(blank()), busy, { "data-leave-new": true })
+      )
+    ),
+    h2("p", { style: { color: color.muted } }, "\u65B9\u6CD5\u8D44\u4EA7\uFF1Aleave-tracker\uFF08\u771F\u5B9E\u6392\u73ED/\u5E76\u884C\u65F6\u949F/\u7814\u7A76\u89C4\u5219\uFF09\u3002\u8D44\u683C\u4E0E\u671F\u9650\u5168\u90E8\u4EBA\u5DE5\u767B\u8BB0\uFF0C\u4E0D\u4ECE 40 \u5C0F\u65F6\u6216\u9ED8\u8BA4\u6CD5\u8868\u63A8\u7B97\uFF1B\u65E0\u89C4\u5219\u6765\u6E90\u7684\u65B0\u6CD5\u57DF\u671F\u9650\u6309\u767B\u8BB0\u663E\u793A unknown\uFF1B\u5468\u671F\u6267\u884C\u4E0D\u81EA\u52A8\u53D1\u89E3\u96C7/\u62D2\u7EDD\u4F11\u5047/HR \u6D88\u606F\u3002"),
+    error && h2("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h2("p", { role: "status" }, notice),
+    form ? h2(
+      "form",
+      { "aria-label": "\u767B\u8BB0\u4F11\u5047", onSubmit: (e) => {
+        e.preventDefault();
+        saveEntry();
+      }, style: { display: "grid", gap: 10, padding: 12, border: "1px solid var(--ds-border)" } },
+      h2(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        entryField("\u5458\u5DE5\u6807\u8BC6\uFF08\u7A33\u5B9A ID/\u5316\u540D\uFF09", "employee_ref"),
+        entryField("\u5DE5\u4F5C\u5730\uFF08\u51B3\u5B9A\u9002\u7528\u89C4\u5219\uFF09", "work_location"),
+        entryField("\u5236\u5EA6\u540D\u79F0", "policy_name"),
+        entryField("entitlement \u6765\u6E90\uFF08\u5F15\u7528\uFF09", "entitlement_source"),
+        entryField("entitlement \u6765\u6E90\u7248\u672C", "entitlement_version"),
+        entryField("\u8D77\u7B97\u4E8B\u5B9E", "start_fact"),
+        entryField("\u5B9E\u9645\u6B63\u5E38\u6392\u73ED\uFF08\u5982 30h/\u5468\uFF09", "normal_schedule")
+      ),
+      h2(
+        "div",
+        { style: { display: "flex", flexWrap: "wrap", gap: 8 } },
+        entryField("\u5DF2\u7528\u989D\u5EA6\u6807\u7B7E", "unit_label"),
+        entryField("\u8BA1\u91CF\u5355\u4F4D\uFF08\u5C0F\u65F6/\u5929/\u5468\uFF09", "unit_name"),
+        entryField("\u5DF2\u7528\u6570\u91CF", "unit_quantity"),
+        entryField("\u5907\u6CE8\uFF08HRIS \u65AD\u94FE\u65F6\u660E\u544A\u8986\u76D6\u8303\u56F4\uFF09", "notes")
+      ),
+      h2(
+        "fieldset",
+        { style: { border: "1px solid var(--ds-border)", padding: 10 } },
+        h2("legend", null, "\u5E76\u884C clock 1\uFF08\u7533\u8BF7\u590D\u804C\u7A97\u2014\u2014\u96C7\u5458\u4E49\u52A1\uFF09"),
+        h2("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 } }, clockField("c0_", 0, "\u4E49\u52A1\u4EBA", "owner"), clockField("c0_", 0, "\u89E6\u53D1\u4E8B\u5B9E", "trigger_fact"), clockField("c0_", 0, "\u65E5\u5386\u6216\u5DE5\u4F5C\u65E5", "calendar_basis"), clockField("c0_", 0, "\u6682\u505C\u8865\u6B63\u89C4\u5219", "pause_rules"), clockField("c0_", 0, "\u5F15\u7528", "citation"))
+      ),
+      h2(
+        "fieldset",
+        { style: { border: "1px solid var(--ds-border)", padding: 10 } },
+        h2("legend", null, "\u5E76\u884C clock 2\uFF08\u96C7\u4E3B\u4E49\u52A1\u2014\u2014\u5B89\u7F6E/\u590D\u804C\uFF09"),
+        h2("div", { style: { display: "flex", flexWrap: "wrap", gap: 8 } }, clockField("c1_", 1, "\u4E49\u52A1\u4EBA", "owner"), clockField("c1_", 1, "\u89E6\u53D1\u4E8B\u5B9E", "trigger_fact"), clockField("c1_", 1, "\u65E5\u5386\u6216\u5DE5\u4F5C\u65E5", "calendar_basis"), clockField("c1_", 1, "\u6682\u505C\u8865\u6B63\u89C4\u5219", "pause_rules"), clockField("c1_", 1, "\u5F15\u7528", "citation"))
+      ),
+      h2("div", { style: { display: "flex", gap: 8 } }, h2("button", { type: "submit", style: control, disabled: busy }, "\u4FDD\u5B58\u4F11\u5047\u767B\u8BB0"), button("\u53D6\u6D88\u767B\u8BB0", () => setForm(null), busy))
+    ) : null,
+    data?.records.length ? data.records.map((entry) => h2(
+      "article",
+      { key: entry.id, "data-leave-entry": entry.id, style: { borderBottom: "1px solid var(--ds-border)", padding: "12px 0" } },
+      h2("strong", null, entry.employee_ref),
+      h2("span", { style: { color: color.muted } }, ` \xB7 ${entry.work_location} \xB7 ${entry.policy_name} \xB7 \u6392\u73ED ${entry.normal_schedule} \xB7 entitlement ${entry.entitlement_source}\uFF08${entry.entitlement_version || "\u7248\u672C\u672A\u767B\u8BB0"}\uFF09 \xB7 \u767B\u8BB0\u66F4\u65B0 ${entry.last_updated_at || "\u672A\u767B\u8BB0"}`),
+      entry.used_units.map((unit, index) => h2("p", { key: index, style: { color: color.muted, margin: "4px 0" } }, `\u5DF2\u7528\u989D\u5EA6\uFF1A${unit.label} ${unit.quantity || "\u672A\u767B\u8BB0"} ${unit.unit || "\uFF08\u5355\u4F4D\u6309\u767B\u8BB0\uFF09"}`)),
+      entry.notes ? h2("p", { style: { color: color.muted } }, "\u5907\u6CE8\uFF1A" + entry.notes) : null,
+      h2("ul", null, entry.parallel_clocks.map((clock, index) => h2(
+        "li",
+        { key: index, "data-leave-clock": index, style: clock.status === "open" ? { color: color.danger } : { color: color.muted } },
+        h2("strong", null, { open: "\u9700\u884C\u52A8", met: "\u5DF2\u5904\u7406", unknown: "unknown\uFF08\u65E0\u89C4\u5219\u6765\u6E90\uFF0C\u4E0D\u81EA\u52A8\u63A8\u7B97\uFF09" }[clock.status] || clock.status),
+        ` \xB7 \u4E49\u52A1\u4EBA ${clock.owner} \xB7 \u89E6\u53D1\u4E8B\u5B9E ${clock.trigger_fact} \xB7 ${clock.calendar_basis} \xB7 \u6682\u505C/\u8865\u6B63 ${clock.pause_rules} \xB7 \u5F15\u7528 ${clock.citation}`,
+        clock.task_id ? h2("span", null, ` \xB7 \u63D0\u9192\u4EFB\u52A1 ${clock.task_id}`) : null,
+        clock.task_error ? h2("span", { style: { color: color.danger } }, " \xB7 " + clock.task_error) : null,
+        h2("span", null, " "),
+        clock.status === "open" ? button("\u521B\u5EFA\u63D0\u9192", () => remind(entry, index), busy, { "data-leave-remind": index }) : null,
+        clock.status === "open" ? button("\u6807\u8BB0\u5DF2\u5904\u7406", () => markDone(entry, index), busy) : null
+      )))
+    )) : h2("p", { style: { color: color.muted } }, "\u672C\u987E\u95EE\u4E8B\u9879\u6682\u65E0\u4F11\u5047\u767B\u8BB0\uFF1B\u767B\u8BB0\u540E\u9010 clock \u663E\u793A\u4E49\u52A1\u4EBA/\u89E6\u53D1\u4E8B\u5B9E/\u6682\u505C\u89C4\u5219/\u5F15\u7528\u3002")
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {

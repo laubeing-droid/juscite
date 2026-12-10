@@ -759,6 +759,31 @@ export function mountBoardFace(ctx, config, deps = {}) {
     partial: { deadline: { status: board.count() ? 'PARTIAL' : 'COMPLETE', legacy_schedule_dates: board.count(), note: '历史日程日期继续提醒，但未自动认定为法定期限。' } },
   }))
 
+  // P08-W06（A0536）：per-case 日程覆盖聚合读面——同 schedule DB 一次聚合
+  // SELECT case_id, kind, status FROM schedule_event WHERE case_id IN (…)（kind IN
+  // event/deadline/hearing），返回每案 {deadline_open,hearing_open,event_open, ids}。
+  // 开放态按各 kind 真实状态闭集计：deadline/event=open=status 'queued'（未销）；
+  // hearing=open=status IN planned/confirmed/rescheduled（庭期状态闭集无 queued，
+  // 按施工单 status 字段列做逐 kind 判定）；只读、现认证面照旧；
+  // 不推断任何法定期限（缺口判定与声明在 cases 侧做）。
+  boardRoute('/coverage', ['GET', 'HEAD'], (request) => {
+    const raw = q(request, 'caseIds') ?? ''
+    const ids = [...new Set(raw.split(',').map((value) => value.trim()).filter(Boolean))]
+    if (!ids.length) throw new BoardApiError('validation_error', 'coverage needs at least one caseId', 400)
+    if (ids.length > 500) throw new BoardApiError('validation_error', 'coverage caseIds 上限 500，请分批读取', 400)
+    const rows = db.prepare(`SELECT case_id, kind, status, id FROM schedule_event WHERE case_id IN (${ids.map(() => '?').join(',')}) AND kind IN ('event','deadline','hearing')`).all(...ids)
+    const byCase = new Map(ids.map((id) => [id, { caseId: id, deadline_open: 0, hearing_open: 0, event_open: 0, ids: [] }]))
+    for (const row of rows) {
+      const entry = byCase.get(row.case_id)
+      if (!entry) continue
+      const open = row.kind === 'hearing' ? ['planned', 'confirmed', 'rescheduled'].includes(row.status) : row.status === 'queued'
+      if (row.kind === 'deadline') { if (open) entry.deadline_open += 1 }
+      else if (row.kind === 'hearing') { if (open) { entry.hearing_open += 1; entry.ids.push(row.id) } }
+      else { if (open) entry.event_open += 1 }
+    }
+    return { ok: true, coverage: [...byCase.values()], scope: 'open=各 kind 真实状态闭集内的未销计数（期限/日程=queued，庭期=planned/confirmed/rescheduled）；只读，不推断任何法定期限。' }
+  })
+
   // POST /events 建日程 + GET /events?limit= 按 start 升序列表（双面合一条注册
   // =#124 批1a 先例；G2 柜台 duplicate 判 path 不分方法）。
   boardRoute('/events', ['GET', 'HEAD', 'POST'], async (request) => {

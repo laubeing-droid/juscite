@@ -50,6 +50,46 @@ const day = (value, label) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw invalid(`${label} 须为 YYYY-MM-DD 日历日`)
   return text
 }
+
+/**
+ * 续约窗口分级（P08-W06/A0028；母本=renewal-tracker 半开区间 0–13/14–44/45–89，
+ * 14/45/90 各归一档不重叠；90+ 不入清单；days<0=已错过窗口由批处理单列风险）。
+ * 纯确定性：node 直调探针断言九个边界（-1/0/13/14/44/45/89/90/100）。
+ */
+export function gradeRenewalWindow(days) {
+  if (!Number.isFinite(days)) return null
+  if (days < 0) return null
+  if (days <= 13) return '0-13'
+  if (days <= 44) return '14-44'
+  if (days <= 89) return '45-89'
+  return null
+}
+
+/** 续约期（'1y'/'12m'/'30d' 及中文单位）→ 加到日期上；不可解析返回 null（不猜）。 */
+const addPeriod = (dateText, period) => {
+  const match = /^(\d+)\s*(y|a|年|m|月|d|日|天)$/i.exec(String(period ?? '').trim())
+  if (!match) return null
+  const date = new Date(`${dateText}T00:00:00Z`)
+  if (!Number.isFinite(date.getTime())) return null
+  const n = Number(match[1]), unit = match[2].toLowerCase()
+  if (['y', 'a', '年'].includes(unit)) date.setUTCFullYear(date.getUTCFullYear() + n)
+  else if (['m', '月'].includes(unit)) date.setUTCMonth(date.getUTCMonth() + n)
+  else date.setUTCDate(date.getUTCDate() + n)
+  return date.toISOString().slice(0, 10)
+}
+const shiftDate = (dateText, days) => {
+  const date = new Date(`${dateText}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+const daysBetween = (fromText, toText) => Math.round((Date.parse(`${toText}T00:00:00Z`) - Date.parse(`${fromText}T00:00:00Z`)) / 86_400_000)
+/** 续约窗口人工依据（date_basis_json）读取；坏 JSON 具名抛错（fail-fast 不静默吞）。 */
+const renewalBasisOf = (row) => {
+  if (!row.date_basis_json) return {}
+  const value = JSON.parse(row.date_basis_json)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid('date_basis_json 须为对象（日历未知/回执/条款原文/版本/CLM 对照）')
+  return value
+}
 const text = (input, keys, where) => Object.fromEntries(keys.map((key) => {
   const value = input?.[key]
   if (value !== undefined && value !== null && value !== '' && typeof value !== 'string') throw invalid(`${where}.${key} 须为文本`)
@@ -143,6 +183,19 @@ export function createContractsService({ cases }) {
     revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,
     UNIQUE(contract_id,prong));
     CREATE INDEX IF NOT EXISTS idx_contract_prongs_deal ON contract_prongs(deal_id,contract_id)`)
+  // P08-W06（A0028）：deal_contracts 续约窗口字段 ALTER——当期 term_end/renewal_period/
+  // notice_method(receipt-or-dispatch)/cancel_effective/transit_buffer_days/send_by/
+  // date_basis_json（原件 revision 与日期依据、条款 quote/版本、CLM 对照、日历未知标记）/
+  // window_grade（批处理分级回写）。旧库兼容走 PRAGMA 检查后 ALTER。
+  for (const [name, type] of Object.entries({
+    term_end: "TEXT DEFAULT ''", renewal_period: "TEXT DEFAULT ''", notice_method: "TEXT DEFAULT ''",
+    cancel_effective: "TEXT DEFAULT ''", transit_buffer_days: 'INTEGER DEFAULT 0', send_by: "TEXT DEFAULT ''",
+    date_basis_json: "TEXT DEFAULT ''", window_grade: "TEXT DEFAULT ''",
+  })) {
+    if (!db.prepare('PRAGMA table_info(deal_contracts)').all().some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE deal_contracts ADD COLUMN ${name} ${type}`)
+    }
+  }
 
   const transaction = (write) => {
     db.exec('BEGIN IMMEDIATE')
@@ -373,6 +426,20 @@ export function createContractsService({ cases }) {
       if (![0, 1, 2, 3, 4].includes(input.tier)) throw invalid('tier 闭集：0=未审 1=Required 2=material 3=CoC 4=auto')
       patch.tier = input.tier
     }
+    // P08-W06（A0028）：续约窗口字段补丁——日期经 day() 校验、缓冲非负整数天、
+    // 依据为对象（日历未知/回执/条款 quote/版本/CLM 对照）；不改既有 patch 语义。
+    for (const [key, label] of [['term_end', '当期期末'], ['cancel_effective', '取消生效日'], ['send_by', '寄送基准日']]) {
+      if (input?.[key] !== undefined) patch[key] = day(input[key], label)
+    }
+    for (const key of ['renewal_period', 'notice_method']) if (input?.[key] !== undefined) patch[key] = String(input[key] ?? '').trim()
+    if (input?.transit_buffer_days !== undefined) {
+      if (!Number.isSafeInteger(Number(input.transit_buffer_days)) || Number(input.transit_buffer_days) < 0) throw invalid('寄送缓冲须为非负整数天（电子 0；挂号/国际按合同）')
+      patch.transit_buffer_days = Number(input.transit_buffer_days)
+    }
+    if (input?.dateBasis !== undefined) {
+      if (!input.dateBasis || typeof input.dateBasis !== 'object' || Array.isArray(input.dateBasis)) throw invalid('dateBasis 须为对象（calendar/receipt/clause_quote/source_version/clm）')
+      patch.date_basis_json = JSON.stringify(input.dateBasis)
+    }
     const keys = Object.keys(patch)
     if (keys.length) {
       db.prepare(`UPDATE deal_contracts SET ${keys.map((k) => k + '=?').join(',')},revision=revision+1,updated_at=? WHERE id=?`)
@@ -522,6 +589,65 @@ export function createContractsService({ cases }) {
     }
   }
 
+  /**
+   * 续约窗口人工批处理（P08-W06/A0028）：人工启动，逐条按当期登记计算分级并显示。
+   * 保留全部原日期与计算轨迹；按当期续期不重算最初期限（首次期满已过＋续期一年从
+   * current_term_end 算）；寄送缓冲只改 send_by 档不改 cancel 日期；唯一提醒基准=
+   * 有寄送缓冲则 send_by 否则 cancel_effective；日历未知→UNKNOWN＋原始日期（不套
+   * 美国日历/诉讼顺延）；无取消回执→'未见证据'（不是"未取消"事实）；CLM 与签署件
+   * 冲突两条并存待确认（分级按签署件确认日期）；错过窗口单列风险；不写任何取消。
+   */
+  const renewalGrade = (input) => {
+    const parent = deal(input?.dealId)
+    const today = input?.today === undefined || input?.today === null || input?.today === '' ? new Date().toLocaleDateString('sv-SE') : day(input.today, '批处理基准日')
+    const rows = db.prepare('SELECT * FROM deal_contracts WHERE deal_id=? ORDER BY tier,created_at,id').all(parent.id)
+    const windows = { '0-13': [], '14-44': [], '45-89': [] }
+    const missed = [], unknown = [], notListed = []
+    const graded = rows.map((raw) => {
+      const basis = renewalBasisOf(raw)
+      const conflict = basis.clm && typeof basis.clm.term_end === 'string' && basis.clm.term_end && basis.clm.term_end !== raw.term_end
+        ? { clmTermEnd: basis.clm.term_end, signedTermEnd: raw.term_end, pending: true, note: 'CLM 与签署件冲突：两条并存待人工确认，任务按确认日期更新，不取消原合同' } : null
+      // 首次期满已过且登记续期 → 从当期期末推算（current_term_end 滚动），不重算最初期限。
+      const renewalAnchor = raw.term_end && raw.term_end < today && String(raw.renewal_period ?? '').trim() !== '' ? addPeriod(raw.term_end, raw.renewal_period) : null
+      const currentTermEnd = renewalAnchor || raw.term_end || ''
+      const anchor = raw.cancel_effective || currentTermEnd
+      const receipt = typeof basis.receipt === 'string' && basis.receipt.trim() !== '' ? basis.receipt.trim() : '未见证据'
+      const bufferDays = Number.isFinite(Number(raw.transit_buffer_days)) ? Number(raw.transit_buffer_days) : 0
+      const computedSendBy = anchor && bufferDays > 0 ? shiftDate(anchor, -bufferDays) : ''
+      const sendBy = raw.send_by || computedSendBy
+      const alertBasis = bufferDays > 0 && sendBy ? sendBy : anchor
+      let grade = '', daysUntil = null
+      if (basis.calendar === 'UNKNOWN') grade = 'UNKNOWN'
+      else if (anchor) {
+        daysUntil = daysBetween(today, anchor)
+        grade = gradeRenewalWindow(daysUntil) ?? (daysUntil < 0 ? 'missed' : '')
+      }
+      const row = { contractId: raw.id, name: raw.name, counterparty: raw.counterparty, termEnd: raw.term_end || '',
+        renewalPeriod: raw.renewal_period || '', noticeMethod: raw.notice_method || '', cancelEffective: raw.cancel_effective || '',
+        currentTermEnd, transitBufferDays: bufferDays, sendBy, computedSendBy, alertBasis, daysUntil, grade,
+        dateBasis: basis, receipt, ...(conflict ? { clmConflict: conflict } : {}),
+        clauseQuote: typeof basis.clause_quote === 'string' ? basis.clause_quote : '', sourceVersion: typeof basis.source_version === 'string' ? basis.source_version : '' }
+      if (grade === 'UNKNOWN') unknown.push(row)
+      else if (grade === 'missed') missed.push(row)
+      else if (grade === '') notListed.push(row)
+      else windows[grade].push(row)
+      return row
+    })
+    // 分级回写（window_grade 与未人工登记时的 send_by 推算值）；不写任何 cancel 日期。
+    for (const row of graded) {
+      if (row.grade === '' && row.daysUntil !== null && row.daysUntil >= 90) {
+        db.prepare('UPDATE deal_contracts SET window_grade=? WHERE id=?').run('', row.contractId)
+        continue
+      }
+      db.prepare(`UPDATE deal_contracts SET window_grade=?${row.sendBy && !row.computedSendBy ? '' : ',send_by=?'} WHERE id=?`)
+        .run(...(row.sendBy && !row.computedSendBy ? [row.grade, row.contractId] : [row.grade, row.sendBy || '', row.contractId]))
+    }
+    cases.appendAudit('deal.renewal.grade', parent.id, { today, graded: graded.length, missed: missed.length, unknown: unknown.length })
+    return { dealId: parent.id, today, rows: graded, windows, missed, unknown, notListed,
+      counts: { graded: graded.length, inWindow: graded.filter((row) => ['0-13', '14-44', '45-89'].includes(row.grade)).length, missed: missed.length, unknown: unknown.length, notListed: notListed.length },
+      scope: '人工批处理一次分级；结果为待核安排；真正取消/发送由律师控制；迟到报告保留条款 quote 与版本（dateBasis.clause_quote/source_version）。' }
+  }
+
   /** 展示面：deal 主档 + 现行 PA 定义 + 分层行与可复算总数。 */
   const present = (id) => {
     const row = deal(id)
@@ -577,7 +703,7 @@ export function createContractsService({ cases }) {
   }
 
   return { db, dealAdd, paDefinitionSet, itemAdd, itemUpdate, consentAdd, consentUpdate, contractAdd, contractUpdate,
-    prongSet, postClosingUpdate, postClosingConfirm, scheduleGenerate, dealGet, dealsList, obligationList, consentList, dealExport }
+    prongSet, postClosingUpdate, postClosingConfirm, scheduleGenerate, renewalGrade, dealGet, dealsList, obligationList, consentList, dealExport }
 }
 
 /**
@@ -626,6 +752,8 @@ export function mountContracts(ctx, service) {
   route('/prongs', ['POST'], (_request, input) => service.prongSet(input))
   route('/post-closing/update', ['POST'], (_request, input) => service.postClosingUpdate(input))
   route('/post-closing/confirm', ['POST'], (_request, input) => service.postClosingConfirm(input))
+  // P08-W06（A0028）：续约窗口人工批处理——启动一次逐条分级并回写 window_grade。
+  route('/renewals/grade', ['POST'], (_request, input) => service.renewalGrade(input))
   route('/schedule', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
     const schedule = service.scheduleGenerate({ dealId: q.get('dealId') ?? '' })

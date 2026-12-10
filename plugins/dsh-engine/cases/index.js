@@ -100,6 +100,7 @@ import { mountMail } from './mail.js'
 import { mountCouriers } from './couriers.js'
 import { mountNotes } from './notes.js'
 import { mountIntake } from './intake.js'
+import { mountLeaveRegister } from './leave-register.js'
 import { mountInterviews } from './interviews.js'
 import { createContractsService, mountContracts } from './contracts.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
@@ -224,6 +225,9 @@ export function apply(ctx, config) {
   const workbench = mountCaseWorkbench(ctx, registry)
   const mail=mountMail(ctx,registry,config)
   const intake=mountIntake(ctx,registry,workbench)
+  // P08-W06（A0333）：休假决策点登记（顾问事项休假业务；提醒只在用户明确创建时经
+  // businessRequest 投 butler tasks）。
+  mountLeaveRegister(ctx, registry)
   // P01-W52 问卷会话文件面（DAFile 三形态；租约/授权下载/answer 快照）。
   mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases })
   const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources,intakeSources:intake.notificationSources})

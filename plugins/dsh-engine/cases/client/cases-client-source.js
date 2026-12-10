@@ -359,6 +359,8 @@
     const [trashRows,setTrashRows]=useState(null),[editingParty,setEditingParty]=useState(null)
     const [noteExtras,setNoteExtras]=useState({}),[notePanel,setNotePanel]=useState(null),[noteBody,setNoteBody]=useState(''),[noteMaterial,setNoteMaterial]=useState('')
     const [conflictOpenId,setConflictOpenId]=useState(null),[conflictDetail,setConflictDetail]=useState(null)
+    // P08-W06（A0536）：日程复查区块状态（coverage 读面结果与声明编辑态）
+    const [coverage,setCoverage]=useState(null),[coverageForm,setCoverageForm]=useState(null),[waiverOpen,setWaiverOpen]=useState(false),[waiverText,setWaiverText]=useState('')
     const viewRequest=useRef(0),navigationRef=useRef(navigationTarget),runRequest=useRef(0);navigationRef.current=navigationTarget
     const superseded=()=>Object.assign(new Error('案件视图已切换'),{code:'view_superseded'})
     const caseRequest=async(path,body)=>{const intent=navigationTarget;if(navigationRef.current!==intent)throw superseded();const value=await api(path,body);if(navigationRef.current!==intent)throw superseded();return value}
@@ -388,6 +390,7 @@
       setSelected(null); setForm(null)
       setLinks(null);setNodeEditing(null)
       setEditingParty(null);setNotePanel(null);setConflictOpenId(null);setConflictDetail(null)
+      setCoverage(null);setCoverageForm(null);setWaiverOpen(false)
       // P13-W17：/cases/detail 聚合提供本案利冲检索登记数组（K0339 读面），不新增服务端语义。
       const [detail, files, aggregate] = await Promise.all([caseRequest('/workbench/case?id=' + encodeURIComponent(id)), caseRequest('/evidence?caseId=' + encodeURIComponent(id)), caseRequest('/cases/detail?id=' + encodeURIComponent(id))])
       if(seq!==viewRequest.current)throw superseded()
@@ -397,6 +400,8 @@
       if(seq!==viewRequest.current)throw superseded()
       setSelected({...detail,closure,conflicts:aggregate?.conflicts||[]}); setParties(detail.parties); setEvidence(files.items || files.evidence || []); setForm(null)
       const associated=await caseRequest('/workbench/links?caseId='+encodeURIComponent(id));if(seq!==viewRequest.current)throw superseded();setLinks(associated)
+      // P08-W06（A0536）：日程覆盖读面（unavailable 时不判缺失，区块如实显示）。
+      caseRequest('/workbench/calendar-coverage?caseIds='+encodeURIComponent(id)).then(value=>{if(seq===viewRequest.current)setCoverage(value.coverage?.[0]||null)}).catch(e=>{if(seq===viewRequest.current)setCoverage({unavailable:true,reason:e.message})})
       // P13-W17 K0173：打开详情时对每条笔记读 /notes/item（正文/版本/材料/主档 revision）。
       const noteItems = await Promise.all(detail.notes.map((n) => caseRequest('/notes/item?id=' + encodeURIComponent(n.id)).then((row) => [n.id, row]).catch(() => [n.id, null])))
       if(seq!==viewRequest.current)throw superseded()
@@ -500,6 +505,37 @@
                   h('p', null, conflictDetail.hitDetail.review.note),
                   h('p', { style: { color: color.muted } }, '审阅署名：' + conflictDetail.hitDetail.review.reviewer)))))),
             h('div', { style: { marginTop: 10 } }, button('发起检索', () => { if (!onNavigateApplication?.('case-parties', { caseId: selected.case.id })) setError('利冲检索入口暂不可用，请刷新应用入口。') }, busy, { 'data-open-conflict-search': true }))),
+          /* P08-W06（A0536）：日程复查区块——coverage 结果（缺失 kind/声明要求/不适用理由）；
+             声明按钮经现 /workbench/save 写 required_event_kinds/review_waiver_reason；
+             butler 巡检对在办缺口出具待核提醒（findingID=案ID|kind|周键，ref.caseId 定位到案），
+             结果为待核安排而非违法缺期，不自动立案。 */
+          h('section', { 'data-case-coverage': true, 'aria-label': '日程复查', style: { border: '1px solid var(--ds-border)', borderRadius: 6, padding: 14, margin: '14px 0' } },
+            h('h3', { style: { margin: '0 0 6px', fontSize: 14 } }, '日程复查'),
+            !coverage ? h('p', { style: { color: color.muted } }, '正在读取日程覆盖…') :
+            coverage.unavailable ? h('p', { role: 'note', style: { color: color.danger } }, 'schedule 读面不可达（coverage unavailable），本次不判缺失：' + (coverage.reason || '')) :
+            h(React.Fragment, null,
+              h('p', { style: { color: color.muted } }, `开放登记：期限 ${coverage.open.deadline} · 庭期 ${coverage.open.hearing} · 日程/复查 ${coverage.open.review}。基础缺口=在办案无任何下一次开放日程/复查；声明要求缺口按人工声明另列；不从 23 节点名字自动算期限。`),
+              coverage.reviewWaiverReason ? h('p', { 'data-coverage-waiver': true }, '不适用声明：' + coverage.reviewWaiverReason) : null,
+              coverage.missing.length ? h('ul', { 'data-coverage-missing': true }, coverage.missing.map((gap) => h('li', { key: gap.kind }, ({ review: '日程/复查', hearing: '庭期', deadline: '期限' })[gap.kind] + (gap.declared ? ' · 声明应有，当前无开放登记（要求缺口）' : ' · 基础缺口（待核安排，非违法缺期）')))) : h('p', { style: { color: color.muted } }, '当前无待核缺口；归档/已结案/明确不适用案件不报缺失。'),
+              h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 } },
+                button('声明应有复查/庭期/期限', () => { setCoverageForm({ review: coverage.declaredKinds.includes('review'), hearing: coverage.declaredKinds.includes('hearing'), deadline: coverage.declaredKinds.includes('deadline') }); setWaiverOpen(false) }, busy, { 'data-coverage-declare': true }),
+                button('声明不适用', () => { setWaiverOpen(true); setCoverageForm(null) }, busy, { 'data-coverage-waiver-open': true }),
+                (coverageForm || waiverOpen) && button('取消声明编辑', () => { setCoverageForm(null); setWaiverOpen(false) }, busy)),
+              coverageForm && h('form', { 'aria-label': '声明应有节点', onSubmit: (e) => { e.preventDefault(); run(async () => {
+                const kinds = ['review', 'hearing', 'deadline'].filter((kind) => coverageForm[kind])
+                const result = await caseRequest('/workbench/save', { ...selected.case, required_event_kinds: kinds.join(','), expectedRevision: selected.case.revision })
+                await open(result.case.id); setCoverageForm(null); setNotice('声明已保存；下次巡检按声明 kind 另列要求缺口。')
+              }) } },
+                ['review', 'hearing', 'deadline'].map((kind) => h('label', { key: kind, style: { display: 'inline-flex', gap: 6, alignItems: 'center', marginRight: 12 } },
+                  h('input', { type: 'checkbox', checked: coverageForm[kind], onChange: (e) => setCoverageForm({ ...coverageForm, [kind]: e.target.checked }) }), ({ review: '复查/日程', hearing: '庭期', deadline: '期限' })[kind] + '（人工声明，非自动推算）')),
+                h('div', { style: { marginTop: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, '保存声明'))),
+              waiverOpen && h('form', { 'aria-label': '声明不适用', onSubmit: (e) => { e.preventDefault(); run(async () => {
+                if (!waiverText.trim()) throw new Error('请填写不适用理由（如实记录，不判违法缺期）')
+                const result = await caseRequest('/workbench/save', { ...selected.case, review_waiver_reason: waiverText, expectedRevision: selected.case.revision })
+                await open(result.case.id); setWaiverOpen(false); setWaiverText(''); setNotice('不适用声明已保存；本案日程/复查基础缺口不再外显。')
+              }) } },
+                h('textarea', { required: true, 'aria-label': '不适用理由', value: waiverText, style: { ...control, minHeight: 60, width: '100%' }, onChange: (e) => setWaiverText(e.target.value) }),
+                h('div', { style: { marginTop: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, '保存不适用声明'))))),
           h('section', { 'aria-label': '同案动作', 'data-case-actions': true, style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '10px 0 4px' } },
             h('strong', { style: { width: '100%', fontSize: 13 } }, '同案动作'),
             /* K0099 七路逐路归位：files=证据材料（本页）、tasks=关联待办（现成）、
@@ -526,7 +562,7 @@
               memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
                 onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
             h('form', { style: { display: 'flex', gap: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/stages/add', { caseId: selected.case.id, name: nodeName }); setNodeName(''); await open(selected.case.id) }) } },
               h('input', { required: true, value: nodeName, onChange: (e) => setNodeName(e.target.value), 'aria-label': '新增工作节点', placeholder: '补充本案工作节点', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '新增节点')),
@@ -563,7 +599,9 @@
               (extra?.versions || []).length ? h('ol', { 'aria-label': '笔记历史版本' }, extra.versions.map((v) => h('li', { key: v.seq, style: { margin: '6px 0' } }, h('span', { style: { color: color.muted } }, new Date(v.editedAt).toLocaleString() + ' 的旧正文：'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit', margin: '4px 0 0' } }, v.body)))) : h('p', { style: { color: color.muted } }, '暂无历史版本。'))) }), h('form', { onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/notes/add', { caseId: selected.case.id, body: note }); setNote(''); await open(selected.case.id) }) } }, h('textarea', { required: true, value: note, onChange: (e) => setNote(e.target.value), 'aria-label': '新增办案笔记', style: { ...control, width: '100%', minHeight: 80 } }), h('button', { type: 'submit', disabled: busy, style: control }, '保存笔记'))))),
           /* P02-W16（A1168/A0407）：画像待核 tab 与法官原话核查 tab（串行追加；本包组件，不进前包函数体）。 */
           tab === 'profile' && h(ExtractionProfileTab, { caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
-          tab === 'own-words' && h(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || '' }))
+          tab === 'own-words' && h(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || '' }),
+          /* P08-W06（A0399）：来文监查页签——feed 检查记录/文书候选/deadline lead 待核列表。 */
+          tab === 'docket' && h(DocketWatchPanel, { caseId: selected.case.id, onChanged: () => open(selected.case.id) }))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }
@@ -673,7 +711,7 @@
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
         h('div',{className:'nonlit-actions',style:{marginTop:24}},h('h2',null,'服务记录'),button('登记服务',()=>setService({title:'',body:'',service_on:'',minutes:'',status:'open'}),busy)),
         service?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();saveService()}},h('div',{className:'nonlit-fields'},h('label',null,'服务事项',h('input',{'aria-label':'服务事项',required:true,value:service.title,onChange:e=>setService({...service,title:e.target.value})})),h('label',null,'实际服务日',h('input',{'aria-label':'实际服务日',type:'date',value:service.service_on,onChange:e=>setService({...service,service_on:e.target.value})})),h('label',null,'服务时长（分钟）',h('input',{'aria-label':'服务时长（分钟）',type:'number',min:0,step:1,value:service.minutes??'',onChange:e=>setService({...service,minutes:e.target.value})})),h('label',null,'服务状态',h('select',{'aria-label':'服务状态',value:service.status,onChange:e=>setService({...service,status:e.target.value})},Object.entries(serviceStates).map(([value,label])=>h('option',{key:value,value},label))))),h('label',null,'服务内容',h('textarea',{'aria-label':'服务内容',required:true,rows:5,value:service.body,onChange:e=>setService({...service,body:e.target.value})})),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存服务记录'),button('取消服务编辑',()=>{setService(null);setNotice('服务编辑已取消')},busy))):
-        selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id})):
+        selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id})):
       h('div',null,h('div',{className:'nonlit-actions'},h('input',{'aria-label':'搜索非诉项目',placeholder:'名称、对象、承办人、服务范围',value:query,onChange:e=>setQuery(e.target.value),style:{...control,flex:'1 1 240px'}}),h('select',{'aria-label':'筛选项目类别',value:kind,onChange:e=>setKind(e.target.value),style:control},h('option',{value:''},'全部类别'),Object.entries(kinds).map(([value,label])=>h('option',{key:value,value},label))),h('select',{'aria-label':'筛选项目状态',value:status,onChange:e=>setStatus(e.target.value),style:control},h('option',{value:''},'全部状态'),Object.entries(states).map(([value,label])=>h('option',{key:value,value},label))),h('select',{'aria-label':'非诉案件范围',value:caseId,onChange:e=>setCaseId(e.target.value),style:control},h('option',{value:''},'全部案件及未关联'),h('option',{value:'__none__'},'未关联案件'),cases.map(row=>h('option',{key:row.id,value:row.id},row.title)))),
         visible.length?h('table',{'aria-label':'非诉项目表',style:{width:'100%',borderCollapse:'collapse',marginTop:16}},h('thead',null,h('tr',null,['项目 / 对象','类别 / 状态','承办人 / 期间'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,visible.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.title,()=>run(()=>open(row.id)),busy),h('p',null,row.party_name)),h('td',{style:leadCell},kinds[row.kind],h('p',{className:'nonlit-muted'},states[row.status])),h('td',{style:leadCell},row.owner||'未登记',h('p',{className:'nonlit-muted'},(row.started_on||'未登记')+' 至 '+(row.ended_on||'未登记'))))))):h('p',{className:'nonlit-muted',style:{marginTop:24}},'当前范围还没有非诉项目，可点击“新建非诉项目”登记。')))
   }
@@ -1205,6 +1243,188 @@
         h('div',{className:'actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'核验并摘旗'),button('取消',()=>setVerifyForm(null),busy))),
       verified+scouted>0&&h('div',{style:{marginTop:14}},h('h3',null,'逐法官 pull-list（工作稿，全旗保留）'),h('ul',null,[...new Set(quotes.map(row=>row.judge))].map(judge=>h('li',{key:judge},judge+'：'+quotes.filter(row=>row.judge===judge).map(row=>row.phase==='verified'?'已核('+row.pincite+')':'⚑未核').join('、'))))))
   }
+  /* P08-W06（A0399）：来文监查面板——本案件件行的 feed 检查记录（court/docketId/source/
+     timewindow/lastSuccessAt/coverage；失败游标不推进；quiet 只是 feed 状态，不等于
+     案件无新事件）、文书候选（标注'类别为候选，须读原文'）、deadline lead 待核列表→
+     单条确认投日程（重复确认不重复投）；可回本来件原文核对。 */
+  function DocketWatchPanel({ caseId }) {
+    const [rows, setRows] = useState([]), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const [form, setForm] = useState(null), [confirmLead, setConfirmLead] = useState(null)
+    const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => { const value = await api('/intake?caseId=' + encodeURIComponent(caseId) + '&archive=all'); setRows(value.records) }
+    useEffect(() => { run(async () => { await load() }) }, [caseId])
+    const saveCheck = () => run(async () => {
+      const leads = form.leadTriggerFact.trim() ? [{ triggerFact: form.leadTriggerFact, basis: form.leadBasis, ruleVersion: form.leadRuleVersion, candidateDate: form.leadCandidateDate }] : []
+      if (leads.length && !form.leadBasis.trim()) throw new Error('期限候选须带起算依据与规则版本（待核，不自动入日历）')
+      await api('/intake/docket', { id: form.id, expectedRevision: form.revision, court: form.court, docketId: form.docketId, source: form.source, timewindow: form.timewindow, coverage: form.coverage, success: form.success === true, ...(form.success === true ? {} : { error: form.error }), quiet: form.quiet === true, ...(leads.length ? { deadlineLeads: leads } : {}) })
+      setForm(null); await load(); setNotice('检查记录已保存；失败时 last-success 游标未推进。')
+    })
+    const submitConfirm = () => run(async () => {
+      const result = await api('/intake/deadline-leads/confirm', { id: confirmLead.rowId, leadIndex: confirmLead.index, expectedRevision: confirmLead.revision, title: confirmLead.title, start: confirmLead.start })
+      setConfirmLead(null); await load(); setNotice('已确认投日程：原生日程条目 ' + result.event.id + '（可回本来件原文核对）。')
+    })
+    const field = (label, key, type = 'text') => h('label', null, label, h('input', { 'aria-label': label, type, value: form[key] ?? '', onChange: (e) => setForm({ ...form, [key]: e.target.value }) }))
+    const articleOf = (row) => h('article', { key: row.id, 'data-docket-row': row.id, style: { borderTop: '1px solid var(--ds-border)', padding: '12px 0' } },
+      h('strong', null, row.title || '未命名来件'), h('span', { style: { color: color.muted } }, ' · ' + ({ pending: '待处理', converted: '已建档', cancelled: '已取消' }[row.status] || row.status)),
+      row.recognition?.categoryCandidate ? h('p', { 'data-docket-candidate': true, style: { color: color.muted } }, '文书类别为候选：' + row.recognition.categoryCandidate + '（类别为候选，须读原文）') : null,
+      h('details', null, h('summary', null, '本来件原文（可回原文核对）'), h('pre', { style: { whiteSpace: 'pre-wrap', font: 'inherit' } }, row.text)),
+      h('p', { style: { color: color.muted } }, `feed 检查：来源 ${row.docket.source || '未登记'} · 法院 ${row.docket.court || '未登记'} · 案号 ${row.docket.docketId || '未登记'} · 窗口 ${row.docket.timewindow || '未登记'} · last-success ${row.docket.lastSuccessAt || '尚无成功检查'} · 覆盖 ${row.docket.coverage || '未登记'}`),
+      row.docket.error ? h('p', { role: 'note', style: { color: color.danger } }, '检查失败（last-success 游标未推进）：' + row.docket.error) : null,
+      row.docket.quiet ? h('p', { role: 'note', style: { color: color.muted } }, 'feed 无新增（quiet 只是 feed 状态，不等于案件无新事件）') : null,
+      row.deadlineLeads.length ? h('ul', { 'data-docket-leads': true }, row.deadlineLeads.map((lead, index) => h('li', { key: index },
+        h('strong', null, '期限候选（待核）' + lead.candidateDate), ` · 触发事实 ${lead.triggerFact} · 起算依据 ${lead.basis} · 规则版本 ${lead.ruleVersion}`,
+        lead.status === 'confirmed' ? h('span', { style: { color: color.muted } }, ' · 已确认投日程 ' + (lead.eventId || '') + '（' + (lead.confirmedAt || '') + '）')
+          : button('确认投日程', () => setConfirmLead({ rowId: row.id, index, revision: row.revision, lead, title: lead.triggerFact, start: lead.candidateDate + 'T09:00:00+08:00' }), busy, { 'data-docket-confirm': index })))) : null,
+      button('登记检查记录', () => setForm({ id: row.id, revision: row.revision, court: row.docket.court || '', docketId: row.docket.docketId || '', source: row.docket.source || '', timewindow: row.docket.timewindow || '', coverage: row.docket.coverage || '', success: true, error: '', quiet: false, leadTriggerFact: '', leadBasis: '', leadRuleVersion: '', leadCandidateDate: '' }), busy, { 'data-docket-check-open': row.id }),
+      form?.id === row.id && h('form', { 'aria-label': '登记来文检查记录', onSubmit: (e) => { e.preventDefault(); saveCheck() }, style: { display: 'grid', gap: 8, padding: '10px 0' } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } }, field('检查来源（手动上传或真实已配置的 feed）', 'source'), field('法院', 'court'), field('法院案号 docketId', 'docketId'), field('时间窗口', 'timewindow')),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+          field('本次覆盖范围（迟到如实记录）', 'coverage'),
+          h('label', { style: { display: 'inline-flex', gap: 6, alignItems: 'center' } }, h('input', { type: 'checkbox', checked: form.success === true, onChange: (e) => setForm({ ...form, success: e.target.checked }) }), '本次检查成功（游标推进）'),
+          h('label', { style: { display: 'inline-flex', gap: 6, alignItems: 'center' } }, h('input', { type: 'checkbox', checked: form.quiet === true, onChange: (e) => setForm({ ...form, quiet: e.target.checked }) }), 'feed 无新增（quiet）')),
+        !form.success && field('失败原因（游标不推进）', 'error'),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } }, field('期限候选：触发事实', 'leadTriggerFact'), field('起算依据', 'leadBasis'), field('规则版本', 'leadRuleVersion'), field('候选日（YYYY-MM-DD，待核）', 'leadCandidateDate')),
+        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, '保存检查记录'), button('取消', () => setForm(null), busy))),
+      confirmLead?.rowId === row.id && h('form', { 'aria-label': '确认期限候选投日程', onSubmit: (e) => { e.preventDefault(); submitConfirm() }, style: { display: 'grid', gap: 8, padding: '10px 0', border: '1px solid var(--ds-border)' } },
+        h('p', { style: { margin: 0 } }, '确认期限候选投日程（人核后标题与时间；候选日不自动入日历）'),
+        h('label', null, '日程标题 ', h('input', { required: true, 'aria-label': '日程标题', value: confirmLead.title, style: control, onChange: (e) => setConfirmLead({ ...confirmLead, title: e.target.value }) })),
+        h('label', null, '日程时间（ISO，人工确认） ', h('input', { required: true, 'aria-label': '日程时间', value: confirmLead.start, style: control, onChange: (e) => setConfirmLead({ ...confirmLead, start: e.target.value }) })),
+        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, '确认投日程'), button('取消确认', () => setConfirmLead(null), busy))))
+    return h('div', { 'data-docket-watch': true, style: { color: color.text } },
+      h('p', { style: { color: color.muted } }, '来文监查：feed 检查记录与期限候选待核。模型给出的文书类别只是候选，必须读原文；quiet 只是 feed 状态，不等于案件无新事件；确认后的期限才投现日程。'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      rows.length ? rows.map((row) => articleOf(row)) : h('p', { style: { color: color.muted } }, '本案暂无来件记录；来件经人审建档后在此显示 feed 检查与期限候选。'))
+  }
+
+  /* P08-W06（A0028）：续约窗口面板——合同行显示 term_end/send_by/窗口分级（0-13/14-44/
+     45-89/UNKNOWN）；'启动批处理'人工确认后逐条计算，各档显示、错过窗口单列；无取消
+     回执显示'未见证据'；CLM 与签署件冲突两条并存待确认；节假日未知 UNKNOWN+原始日期。 */
+  function RenewalWindowPanel({ projectId, caseId }) {
+    const [deals, setDeals] = useState([]), [reports, setReports] = useState({}), [detail, setDetail] = useState({}), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const [confirmDeal, setConfirmDeal] = useState(null), [edit, setEdit] = useState(null)
+    const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => {
+      const value = await api('/deals' + (caseId ? '?caseId=' + encodeURIComponent(caseId) : ''))
+      setDeals(value.deals.filter((row) => !projectId || true))
+      const items = await Promise.all(value.deals.map((row) => api('/deals/item?id=' + encodeURIComponent(row.id)).then((item) => [row.id, item]).catch(() => [row.id, null])))
+      setDetail(Object.fromEntries(items.filter((pair) => pair[1])))
+    }
+    useEffect(() => { run(async () => { await load() }) }, [caseId])
+    const grade = (dealId) => run(async () => {
+      const result = await api('/deals/renewals/grade', { dealId })
+      setReports((current) => ({ ...current, [dealId]: result }))
+      setNotice(`批处理完成：窗口内 ${result.counts.inWindow} 条、错过 ${result.counts.missed} 条、UNKNOWN ${result.counts.unknown} 条、90+不入清单 ${result.counts.notListed} 条；结果为待核安排，真正取消/发送由律师控制。`)
+    })
+    const saveEdit = () => run(async () => {
+      await api('/deals/contracts/update', { id: edit.contractId, expectedRevision: edit.revision, term_end: edit.term_end, renewal_period: edit.renewal_period, notice_method: edit.notice_method, cancel_effective: edit.cancel_effective, transit_buffer_days: edit.transit_buffer_days === '' ? undefined : Number(edit.transit_buffer_days), send_by: edit.send_by, dateBasis: { calendar: edit.calendar, receipt: edit.receipt, clause_quote: edit.clause_quote, source_version: edit.source_version, ...(edit.clm_term_end ? { clm: { term_end: edit.clm_term_end } } : {}) } })
+      setEdit(null); await load(); setNotice('续约窗口字段已保存；请重新启动批处理核对分级。')
+    })
+    const reportOf = (dealId) => reports[dealId]
+    return h('section', { 'data-renewal-window': true, style: { borderTop: '1px solid var(--ds-border)', paddingTop: 20, marginTop: 28 } },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' } }, h('h2', null, '续约窗口'), h('span', { style: { color: color.muted } }, '方法资产：renewal-tracker（0–13/14–44/45–89 分级；寄送缓冲只改 send_by 档不改 cancel 日期）')),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      deals.length ? deals.map((deal) => h('div', { key: deal.id, style: { borderBottom: '1px solid var(--ds-border)', padding: '12px 0' } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+          h('strong', null, deal.title), h('span', { style: { color: color.muted } }, deal.id),
+          confirmDeal?.id === deal.id ? h(React.Fragment, null, button('确认启动批处理', () => { setConfirmDeal(null); grade(deal.id) }, busy, { 'data-renewal-grade-confirm': deal.id }), button('取消', () => setConfirmDeal(null), busy))
+            : button('启动批处理', () => setConfirmDeal({ id: deal.id }), busy, { 'data-renewal-grade-open': deal.id })),
+        reportOf(deal.id) && h('div', { 'data-renewal-report': deal.id },
+          ['0-13', '14-44', '45-89'].map((band) => h('div', { key: band, style: { margin: '8px 0' } },
+            h('strong', null, band + ' 天档（' + reportOf(deal.id).windows[band].length + '）'),
+            reportOf(deal.id).windows[band].length ? h('ul', null, reportOf(deal.id).windows[band].map((row) => h('li', { key: row.contractId, 'data-renewal-row': row.contractId },
+              `${row.name} · 当期期末 ${row.currentTermEnd || '未登记'} · 取消生效 ${row.cancelEffective || '未登记'} · 寄送基准 ${row.sendBy || '未登记'} · 分级 ${row.grade} · 提醒基准 ${row.alertBasis ? '已按' + (row.computedSendBy && row.alertBasis === row.sendBy ? 'send_by' : 'cancel_effective') : '未定'}`,
+              row.receipt === '未见证据' ? h('span', { style: { color: color.muted } }, ' · 取消回执：未见证据（不等于未取消）') : h('span', { style: { color: color.muted } }, ' · 取消回执已登记'),
+              row.clmConflict ? h('span', { style: { color: color.danger } }, ' · CLM 与签署件冲突：CLM ' + row.clmConflict.clmTermEnd + ' / 签署件 ' + row.clmConflict.signedTermEnd + '（并存待确认）') : null,
+              button('编辑续约字段', () => setEdit({ contractId: row.contractId, revision: (detail[deal.id]?.contracts || []).find((c) => c.id === row.contractId)?.revision, ...row, calendar: row.dateBasis.calendar || '', receipt: row.dateBasis.receipt || '', clause_quote: row.clauseQuote, source_version: row.sourceVersion, clm_term_end: row.clmConflict?.clmTermEnd || row.dateBasis.clm?.term_end || '' }), busy, { 'data-renewal-edit': row.contractId })))) : h('span', { style: { color: color.muted } }, '（无）'))),
+          reportOf(deal.id).missed.length ? h('div', { 'data-renewal-missed': true }, h('strong', { style: { color: color.danger } }, '错过窗口（单列风险）'), h('ul', null, reportOf(deal.id).missed.map((row) => h('li', { key: row.contractId }, `${row.name} · 取消生效 ${row.cancelEffective || row.currentTermEnd} 已过；保留条款依据：${row.clauseQuote || '未登记'}（版本 ${row.sourceVersion || '未登记'}）`)))) : null,
+          reportOf(deal.id).unknown.length ? h('div', null, h('strong', null, 'UNKNOWN（日历未知，显示原始日期）'), h('ul', null, reportOf(deal.id).unknown.map((row) => h('li', { key: row.contractId }, `${row.name} · 原始日期 取消生效 ${row.cancelEffective || '未登记'} / 当期期末 ${row.currentTermEnd || '未登记'}（不套美国日历/诉讼顺延）`)))) : null),
+        (detail[deal.id]?.contracts || []).length ? h('details', null, h('summary', null, '本交易合同行（' + detail[deal.id].contracts.length + '）'), h('ul', null, detail[deal.id].contracts.map((row) => h('li', { key: row.id }, row.name + ' · 期末 ' + (row.term_end || '未登记') + ' · 分级 ' + (row.window_grade || '未分级'))))) : h('p', { style: { color: color.muted } }, '本交易尚无合同行；合同经交割后整合/披露清单登记。')))
+        : h('p', { style: { color: color.muted } }, caseId ? '本项目关联案件暂无交易主档（deals）；可在合同登记建立后使用。' : '尚无交易主档；续约窗口登记在交易主档的合同行上。'),
+      edit && h('form', { 'aria-label': '编辑续约窗口字段', onSubmit: (e) => { e.preventDefault(); saveEdit() }, style: { display: 'grid', gap: 8, padding: 12, border: '1px solid var(--ds-border)', marginTop: 12 } },
+        h('strong', null, '编辑续约窗口字段（' + edit.name + '）'),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          h('label', null, '当期期末 ', h('input', { 'aria-label': '当期期末', type: 'date', value: edit.term_end || '', style: control, onChange: (e) => setEdit({ ...edit, term_end: e.target.value }) })),
+          h('label', null, '续约期（如 1y/12m） ', h('input', { 'aria-label': '续约期', value: edit.renewal_period || '', style: control, onChange: (e) => setEdit({ ...edit, renewal_period: e.target.value }) })),
+          h('label', null, '通知方式 ', h('input', { 'aria-label': '通知方式', value: edit.notice_method || '', style: control, onChange: (e) => setEdit({ ...edit, notice_method: e.target.value }) })),
+          h('label', null, '取消生效日 ', h('input', { 'aria-label': '取消生效日', type: 'date', value: edit.cancel_effective || '', style: control, onChange: (e) => setEdit({ ...edit, cancel_effective: e.target.value }) })),
+          h('label', null, '寄送缓冲（天） ', h('input', { 'aria-label': '寄送缓冲天', value: edit.transit_buffer_days ?? '', style: control, onChange: (e) => setEdit({ ...edit, transit_buffer_days: e.target.value }) })),
+          h('label', null, '寄送基准日 ', h('input', { 'aria-label': '寄送基准日', type: 'date', value: edit.send_by || '', style: control, onChange: (e) => setEdit({ ...edit, send_by: e.target.value }) }))),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          h('label', null, '日历 ', h('select', { 'aria-label': '日历未知标记', value: edit.calendar, style: control, onChange: (e) => setEdit({ ...edit, calendar: e.target.value }) }, h('option', { value: '' }, '已知'), h('option', { value: 'UNKNOWN' }, 'UNKNOWN（节假日未知）'))),
+          h('label', null, '取消回执 ', h('input', { 'aria-label': '取消回执', value: edit.receipt || '', placeholder: '留空=未见证据', style: control, onChange: (e) => setEdit({ ...edit, receipt: e.target.value }) })),
+          h('label', null, '条款原文 quote ', h('input', { 'aria-label': '条款原文', value: edit.clause_quote || '', style: control, onChange: (e) => setEdit({ ...edit, clause_quote: e.target.value }) })),
+          h('label', null, '登记版本 ', h('input', { 'aria-label': '登记版本', value: edit.source_version || '', style: control, onChange: (e) => setEdit({ ...edit, source_version: e.target.value }) })),
+          h('label', null, 'CLM 期末（对照） ', h('input', { 'aria-label': 'CLM期末对照', value: edit.clm_term_end || '', style: control, onChange: (e) => setEdit({ ...edit, clm_term_end: e.target.value }) }))),
+        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: control, disabled: busy || !edit.revision }, '保存续约字段'), button('取消编辑', () => setEdit(null), busy))))
+  }
+
+  /* P08-W06（A0333）：休假登记面板——clock 列表（义务人/触发事实/暂停规则/引用），
+     需行动项突出且保留全部分母；'创建提醒'显式调用（成功显示原生任务 ID，失败不改
+     业务已办状态）；30h/40h 各按登记单位核算，不默认同额度；两并行制度各保时钟。 */
+  function LeaveRegisterPanel({ projectId }) {
+    const [data, setData] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
+    const [form, setForm] = useState(null)
+    const run = async (fn) => { setBusy(true); setError(''); setNotice(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
+    const load = async () => { setData(await api('/leave?matterId=' + encodeURIComponent(projectId || ''))) }
+    useEffect(() => { run(async () => { await load() }) }, [projectId])
+    const clockField = (prefix, index, label, key) => h('label', null, `${label}（clock ${index + 1}）`, h('input', { required: true, 'aria-label': `${label} clock${index + 1}`, value: form[prefix + key], onChange: (e) => setForm({ ...form, [prefix + key]: e.target.value }) }))
+    const saveEntry = () => run(async () => {
+      await api('/leave/save', { matter_id: projectId || '', employee_ref: form.employee_ref, work_location: form.work_location, policy_name: form.policy_name,
+        entitlement_source: form.entitlement_source, entitlement_version: form.entitlement_version, start_fact: form.start_fact, normal_schedule: form.normal_schedule, notes: form.notes,
+        used_units: [{ label: form.unit_label, unit: form.unit_name, quantity: form.unit_quantity }],
+        parallel_clocks: [
+          { owner: form.c0_owner, trigger_fact: form.c0_trigger_fact, calendar_basis: form.c0_calendar_basis, pause_rules: form.c0_pause_rules, citation: form.c0_citation, status: 'open' },
+          { owner: form.c1_owner, trigger_fact: form.c1_trigger_fact, calendar_basis: form.c1_calendar_basis, pause_rules: form.c1_pause_rules, citation: form.c1_citation, status: 'open' },
+        ] })
+      setForm(null); await load(); setNotice('休假登记已保存；两个并行 clock 分列（申请复职窗与雇主义务不混同一due）；提醒只在明确创建后存在。')
+    })
+    const remind = (entry, index) => run(async () => {
+      const result = await api('/leave/remind', { id: entry.id, clockIndex: index, expectedRevision: entry.revision })
+      await load(); setNotice(result.partial?.task || ('已创建原生日程待办，任务 ID：' + result.task.id + '（业务已办状态未改动）。'))
+    })
+    const markDone = (entry, index) => run(async () => { await api('/leave/clocks/state', { id: entry.id, clockIndex: index, status: 'met', expectedRevision: entry.revision }); await load(); setNotice('clock 已标记 met（人核）。') })
+    const blank = () => ({ employee_ref: '', work_location: '', policy_name: '', entitlement_source: '', entitlement_version: '', start_fact: '', normal_schedule: '', notes: '', unit_label: '主制度已用', unit_name: '', unit_quantity: '',
+      c0_owner: '', c0_trigger_fact: '', c0_calendar_basis: '', c0_pause_rules: '', c0_citation: '', c1_owner: '', c1_trigger_fact: '', c1_calendar_basis: '', c1_pause_rules: '', c1_citation: '' })
+    const entryField = (label, key) => h('label', null, label, h('input', { required: !['notes', 'unit_name', 'unit_quantity'].includes(key), 'aria-label': label, value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) }))
+    return h('section', { 'data-leave-register': true, style: { borderTop: '1px solid var(--ds-border)', paddingTop: 20, marginTop: 28 } },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between' } },
+        h('h2', null, '休假登记'),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          data ? h('span', { style: { color: color.muted } }, `分母 ${data.decisionPoints.total} 条登记 / ${data.decisionPoints.clockTotal} 个 clock，需行动 ${data.decisionPoints.open} 条（不隐藏分母）`) : null,
+          button('登记休假', () => setForm(blank()), busy, { 'data-leave-new': true }))),
+      h('p', { style: { color: color.muted } }, '方法资产：leave-tracker（真实排班/并行时钟/研究规则）。资格与期限全部人工登记，不从 40 小时或默认法表推算；无规则来源的新法域期限按登记显示 unknown；周期执行不自动发解雇/拒绝休假/HR 消息。'),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      notice && h('p', { role: 'status' }, notice),
+      form ? h('form', { 'aria-label': '登记休假', onSubmit: (e) => { e.preventDefault(); saveEntry() }, style: { display: 'grid', gap: 10, padding: 12, border: '1px solid var(--ds-border)' } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          entryField('员工标识（稳定 ID/化名）', 'employee_ref'), entryField('工作地（决定适用规则）', 'work_location'), entryField('制度名称', 'policy_name'),
+          entryField('entitlement 来源（引用）', 'entitlement_source'), entryField('entitlement 来源版本', 'entitlement_version'),
+          entryField('起算事实', 'start_fact'), entryField('实际正常排班（如 30h/周）', 'normal_schedule')),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+          entryField('已用额度标签', 'unit_label'), entryField('计量单位（小时/天/周）', 'unit_name'), entryField('已用数量', 'unit_quantity'), entryField('备注（HRIS 断链时明告覆盖范围）', 'notes')),
+        h('fieldset', { style: { border: '1px solid var(--ds-border)', padding: 10 } }, h('legend', null, '并行 clock 1（申请复职窗——雇员义务）'),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } }, clockField('c0_', 0, '义务人', 'owner'), clockField('c0_', 0, '触发事实', 'trigger_fact'), clockField('c0_', 0, '日历或工作日', 'calendar_basis'), clockField('c0_', 0, '暂停补正规则', 'pause_rules'), clockField('c0_', 0, '引用', 'citation'))),
+        h('fieldset', { style: { border: '1px solid var(--ds-border)', padding: 10 } }, h('legend', null, '并行 clock 2（雇主义务——安置/复职）'),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } }, clockField('c1_', 1, '义务人', 'owner'), clockField('c1_', 1, '触发事实', 'trigger_fact'), clockField('c1_', 1, '日历或工作日', 'calendar_basis'), clockField('c1_', 1, '暂停补正规则', 'pause_rules'), clockField('c1_', 1, '引用', 'citation'))),
+        h('div', { style: { display: 'flex', gap: 8 } }, h('button', { type: 'submit', style: control, disabled: busy }, '保存休假登记'), button('取消登记', () => setForm(null), busy)))
+      : null,
+      data?.records.length ? data.records.map((entry) => h('article', { key: entry.id, 'data-leave-entry': entry.id, style: { borderBottom: '1px solid var(--ds-border)', padding: '12px 0' } },
+        h('strong', null, entry.employee_ref), h('span', { style: { color: color.muted } }, ` · ${entry.work_location} · ${entry.policy_name} · 排班 ${entry.normal_schedule} · entitlement ${entry.entitlement_source}（${entry.entitlement_version || '版本未登记'}） · 登记更新 ${entry.last_updated_at || '未登记'}`),
+        entry.used_units.map((unit, index) => h('p', { key: index, style: { color: color.muted, margin: '4px 0' } }, `已用额度：${unit.label} ${unit.quantity || '未登记'} ${unit.unit || '（单位按登记）'}`)),
+        entry.notes ? h('p', { style: { color: color.muted } }, '备注：' + entry.notes) : null,
+        h('ul', null, entry.parallel_clocks.map((clock, index) => h('li', { key: index, 'data-leave-clock': index, style: clock.status === 'open' ? { color: color.danger } : { color: color.muted } },
+          h('strong', null, ({ open: '需行动', met: '已处理', unknown: 'unknown（无规则来源，不自动推算）' })[clock.status] || clock.status),
+          ` · 义务人 ${clock.owner} · 触发事实 ${clock.trigger_fact} · ${clock.calendar_basis} · 暂停/补正 ${clock.pause_rules} · 引用 ${clock.citation}`,
+          clock.task_id ? h('span', null, ` · 提醒任务 ${clock.task_id}`) : null,
+          clock.task_error ? h('span', { style: { color: color.danger } }, ' · ' + clock.task_error) : null,
+          h('span', null, ' '),
+          clock.status === 'open' ? button('创建提醒', () => remind(entry, index), busy, { 'data-leave-remind': index }) : null,
+          clock.status === 'open' ? button('标记已处理', () => markDone(entry, index), busy) : null)))))
+        : h('p', { style: { color: color.muted } }, '本顾问事项暂无休假登记；登记后逐 clock 显示义务人/触发事实/暂停规则/引用。'))
+  }
+
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication,activeThreadId:ownerProps?.activeThreadId })))
     // P07-W01 笔记空间页（doc-worker 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
