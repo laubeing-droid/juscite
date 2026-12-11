@@ -72,7 +72,13 @@ import { createComparisonService } from './comparison.js'
 // P02-W10 U0142：doc-bridge plugins/office/docx.js 有界原校验原函数（validateDocx）；
 // U0070：提案去重服务（anchor+kind pending 幂等；变 base_revision 重核）。
 import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
-import { mountProposals } from './proposals.js'
+// P03-W03（A0110-A0113）：文档往来 exchanges/returns、条款历史、对方 markup
+// 处置与 amendments 修订登记四服务（upstream/redline 原件照搬件在其 upstream/
+// redline/ 目录，来源登记见 PROVENANCE.md P03-W03 节）。
+import { createExchangesService } from './exchanges.js'
+import { createClauseHistoryService } from './history.js'
+import { createMarkupService } from './markup.js'
+import { mountProposals, mountProposalsService } from './proposals.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
 // 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
@@ -2624,6 +2630,34 @@ export function apply(ctx, config) {
   apiRoute('/structural-decide', ['POST'], async request => json(await structural.decide(await request.json(), { signal: request.signal })))
   apiRoute('/structural-list', ['GET'], async request => json(structural.list(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/compare', ['POST'], async request => json(await comparison.compare(await request.json(), { signal: request.signal })))
+  // P03-W03：文档往来/条款历史/对方 markup/修订登记四服务（接线位=P03-W02 挂载行
+  // 后；json 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板；不放 R；本包
+  // 不改 docx.js——四个服务都以调用方身份使用现有 docx.open/save/edit 接口）。
+  // adapter.readVersion 走 docx.open 现读面（doc_versions 历史 bytes，不另建版本
+  // 库）；adapter.suggest 接现 Pi 单轮薄口——本插件现无已接线模型会话口（对照
+  // translation.js translate 未注入的 fail-closed 样板），置 null，七信号候选与
+  // 人工确认不受其阻塞（A0103 optional 依赖）。
+  const exchangesAdapter = {
+    readVersion: (documentId, revision) => {
+      try { return new Uint8Array(Buffer.from(docxService.open({ documentId, revision: Number(revision) }).contentBase64, 'base64')) }
+      catch { return null }
+    },
+    suggest: null,
+  }
+  const exchanges = createExchangesService({ db, docs, docx: docxService, adapter: exchangesAdapter })
+  const clauseHistory = createClauseHistoryService({ db, docx: docxService })
+  const markup = createMarkupService({ db, docs, docx: docxService })
+  const proposalsRegistry = mountProposalsService(ctx, { db, docs, docx: docxService, apiRoute, json })
+  apiRoute('/exchanges-prepare', ['POST'], async request => json(exchanges.prepareDownload(await request.json())))
+  apiRoute('/exchanges-sent', ['POST'], async request => json(exchanges.registerSent(await request.json())))
+  apiRoute('/exchanges-received', ['POST'], async request => json(await exchanges.registerReceived(await request.json())))
+  apiRoute('/exchanges-relink', ['POST'], async request => json(exchanges.relinkBranch(await request.json())))
+  apiRoute('/exchanges-list', ['GET', 'HEAD'], async request => json(exchanges.list(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/clause-history', ['POST'], async request => json(await clauseHistory.readClauseHistory(await request.json())))
+  apiRoute('/clause-history/source', ['POST'], async request => json(await clauseHistory.readClauseHistorySource(await request.json())))
+  apiRoute('/markup-list', ['GET', 'HEAD'], async request => json(await markup.list(Object.fromEntries(new URL(request.url).searchParams))))
+  apiRoute('/markup-decide', ['POST'], async request => json(await markup.decisions(await request.json(), { signal: request.signal })))
+  apiRoute('/markup-replies', ['POST'], async request => json(await markup.replies(await request.json())))
   // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
   // translateSegments 具名 503 translation_session_unavailable，fail closed）。
   mountTranslation(ctx, { db, docx: docxService, apiRoute, json })

@@ -1702,3 +1702,383 @@ section('P03-W13', '工作面保存闭环与版本治理（停顿保存/外部�
     await rig.close();
   }
 });
+
+section('P03-W03', '文档往来回稿七信号＋条款历史＋对方markup处置＋amendments修订登记', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+  const docsDir = join(repo, 'plugins/dsh-engine/docs');
+  const coreUrl = pathToFileURL(join(docsDir, 'node_modules/docxodus/dist/core.js')).href;
+
+  const rig = await absorbRig({
+    prefix: 'abs-p03-w03-',
+    plugins: ['docs'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+  });
+  try {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const override = (part, type) => `<Override PartName="/${part}" ContentType="${type}"/>`;
+    const rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`;
+    const settingsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"/>`;
+    const para = text => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+    const docOverrides = override('word/document.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')
+      + override('word/styles.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml')
+      + override('word/settings.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml')
+      + override('word/comments.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml');
+    const docRelsWithComments = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rIdC1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>';
+    const makeZip = async parts => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + parts.overrides + '</Types>');
+      zip.file('_rels/.rels', rels);
+      zip.file('word/_rels/document.xml.rels', parts.comments ? docRelsWithComments : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>');
+      zip.file('word/document.xml', parts.document);
+      zip.file('word/styles.xml', stylesXml);
+      zip.file('word/settings.xml', settingsXml);
+      if (parts.comments) zip.file('word/comments.xml', parts.comments);
+      return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    };
+    const docWrap = body => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>${body}<w:sectPr/></w:body></w:document>`;
+
+    // 合成合同四版：v1 基础、v2 改两处（第一条期限、第四条金额）、v3 拆第三条、v4 改编号
+    const A1 = '第一条 甲方应在十日内支付首期款项，并在三十日内完成验收交付。';
+    const A2 = '第一条 甲方应在十五日内支付首期款项，并在三十日内完成验收交付。';
+    const B = '第二条 本合同适用中华人民共和国法律，争议由原告所在地法院管辖。';
+    // 精确拆分：原句在拆点处含空格，v3 两段逐字重组与原文相等（joined 语义）。
+    const C1 = '第三条 双方确认本合同一式两份，  具有同等法律效力。';
+    const C1split_a = '第三条 双方确认本合同一式两份，';
+    const C1split_b = '具有同等法律效力。';
+    const D1 = '第四条 违约金为人民币 100 万元。';
+    const D2 = '第四条 违约金为人民币 150 万元。';
+    const D4 = '第五条 违约金为人民币 150 万元。';
+    const v1Bytes = await makeZip({ overrides: docOverrides, document: docWrap(para(A1) + para(B) + para(C1) + para(D1)) });
+    const v2Bytes = await makeZip({ overrides: docOverrides, document: docWrap(para(A2) + para(B) + para(C1) + para(D2)) });
+    const v3Bytes = await makeZip({ overrides: docOverrides, document: docWrap(para(A2) + para(B) + para(C1split_a) + para(C1split_b) + para(D2)) });
+    const v4Bytes = await makeZip({ overrides: docOverrides, document: docWrap(para(A2) + para(B) + para(C1split_a) + para(C1split_b) + para(D4)) });
+    // 回稿：从 v2 改出（十五日→二十日），无 marker（新制 zip）
+    const returnBytes = await makeZip({ overrides: docOverrides, document: docWrap(para('第一条 甲方应在二十日内支付首期款项，并在三十日内完成验收交付。') + para(B) + para(C1) + para(D2)) });
+    // 相似但独立合同：共第二条（模板句）+ 不同的实体条款
+    const independentBytes = await makeZip({ overrides: docOverrides, document: docWrap(para('备忘录之一 本备忘录用于记录双方合作意向。') + para(B) + para('备忘录之二 本备忘录不设违约金条款。')) });
+    // 对方 markup 件：P1 同段 100→200 两处（各 del+ins 对）、P2 两条批注锚、
+    // P3/P4 各一处独立删除（hold 面）、P5 嵌套插删（删套在插内）
+    const del = (id, text) => `<w:del w:id="${id}" w:author="对方律师" w:date="2026-12-02T00:00:00Z"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+    const ins = (id, text) => `<w:ins w:id="${id}" w:author="对方律师" w:date="2026-12-02T00:00:00Z"><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:ins>`;
+    const markupBody = docWrap(
+      `<w:p><w:r><w:t xml:space="preserve">保证金为 </w:t></w:r>${del(101, '100')}${ins(102, '200')}<w:r><w:t xml:space="preserve"> 万元，违约金为 </w:t></w:r>${del(103, '100')}${ins(104, '200')}<w:r><w:t xml:space="preserve"> 万元。</w:t></w:r></w:p>`
+      + `<w:p><w:commentRangeStart w:id="10"/><w:r><w:t xml:space="preserve">本条适用中华人民共和国法律。</w:t></w:r><w:commentRangeEnd w:id="10"/><w:r><w:commentReference w:id="10"/></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">交付地点为</w:t></w:r>${del(110, '北京')}<w:r><w:t xml:space="preserve">。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">验收标准按</w:t></w:r>${del(111, '国标')}<w:r><w:t xml:space="preserve">执行。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">补充：</w:t></w:r>${ins(201, '新增条款内容应当完整记录。')}${del(202, '旧有内容')}<w:commentRangeStart w:id="11"/><w:r><w:t xml:space="preserve">本段有批注二。</w:t></w:r><w:commentRangeEnd w:id="11"/><w:r><w:commentReference w:id="11"/></w:r></w:p>`);
+    const commentsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}"><w:comment w:id="10" w:author="对方律师" w:date="2026-12-03T00:00:00Z" w:initials="对方"><w:p><w:r><w:t>这一条需要核实管辖约定</w:t></w:r></w:p></w:comment><w:comment w:id="11" w:author="对方律师" w:date="2026-12-03T00:00:00Z" w:initials="对方"><w:p><w:r><w:t>请补充新增条款的验收依据</w:t></w:r></w:p></w:comment></w:comments>`;
+    const markupBytes = await makeZip({ overrides: docOverrides, document: markupBody, comments: commentsXml });
+
+    const dx = await import(coreUrl);
+    await dx.initialize(new URL('wasm/', coreUrl).href);
+    const sessionText = async bytes => {
+      const session = dx.openDocxSession(bytes, { persistAnchorIds: false });
+      try { return session.grep('^[\\s\\S]*$', { scope: 31 }).map(match => match.text).join('\n') } finally { session.close() }
+    };
+    const step = label => console.log('P03W03::' + label);
+    const importDoc = async (name, bytes) => {
+      const r = await rig.request('/docx/import', { filename: name, contentBase64: bytes.toString('base64') });
+      assert.equal(r.status, 200, 'import ' + name + ': ' + JSON.stringify(r.body).slice(0, 200));
+      return r.body.document;
+    };
+    const saveDoc = async (docId, bytes, note) => {
+      const doc = (await rig.request('/documents/get?id=' + encodeURIComponent(docId))).body.document;
+      const r = await rig.request('/docx/save', { documentId: docId, expectedRevision: doc.revision, contentBase64: bytes.toString('base64'), note });
+      assert.equal(r.status, 200, 'save ' + note + ': ' + JSON.stringify(r.body).slice(0, 200));
+      return r.body;
+    };
+    const openBytes = async (id, revision) => Buffer.from((await rig.request('/docx/open?documentId=' + encodeURIComponent(id) + (revision ? '&revision=' + revision : ''))).body.contentBase64, 'base64');
+
+    // ========== 1) 主文书四版 + 回稿七信号（marker matched / 无 marker 须确认） ==========
+    step('1 四版导入与七信号');
+    const main = await importDoc('合成合同.docx', v1Bytes);
+    await saveDoc(main.id, v2Bytes, 'v2 改两处');
+    await saveDoc(main.id, v3Bytes, 'v3 拆一条款');
+    await saveDoc(main.id, v4Bytes, 'v4 改编号');
+    const { stampDocumentReturnMarker } = await import(pathToFileURL(join(docsDir, 'upstream/redline/document-return-matching.js')).href);
+    // 1a 带 marker 的副本（prepareDownload 通道出的字节）→ matched
+    const prepared = await rig.api('/exchanges-prepare', { documentId: main.id, revision: 2, party: '对方公司', marker: true });
+    assert.equal(prepared.ok, true, 'prepareDownload 应登记精确发件 revision 与副本路径');
+    assert.equal(prepared.revision, 2, 'prepareDownload 登记精确发件 revision=2');
+    assert.equal(prepared.marker, true, 'marker 默认开启（只含非凭据版本 ID）');
+    const inspectMarked = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', filename: '合成合同-发件副本.docx', contentBase64: prepared.contentBase64 });
+    assert.equal(inspectMarked.status, 200, 'inspect(marker) 200');
+    assert.equal(inspectMarked.body.inspection.kind, 'matched', '带 registry marker 的回稿按 marker 信号直接 matched');
+    assert.equal(inspectMarked.body.inspection.selected.signals[0], 'marker', 'selected 信号第一位为 marker');
+    // 1b 无 marker 但高相似 → 仍须确认（needs-confirmation，selected 缺省）
+    const inspectPlain = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', filename: '合成合同.docx', contentBase64: returnBytes.toString('base64') });
+    assert.equal(inspectPlain.status, 200, 'inspect(无marker) 200');
+    assert.equal(inspectPlain.body.inspection.kind, 'needs-confirmation', '无 marker 高相似回稿出候选但须确认');
+    assert.equal(inspectPlain.body.inspection.selected, undefined, '无 marker 不自动并案（无 selected）');
+    assert.ok(inspectPlain.body.inspection.candidates.some(row => row.signals.includes('text') || row.signals.includes('filename')), '候选含 text/filename 信号');
+    assert.equal(inspectPlain.body.suggestion, null, '模型薄口未接时 suggestion 为空且不阻塞候选（人工确认分区）');
+    // 1c 恶意/失效 marker：指向不存在的版本 → 不自动并案
+    const ghostBytes = stampDocumentReturnMarker(returnBytes, { documentId: 'document-ghost0000', versionId: 'document-ghost0000:9' });
+    const inspectGhost = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', filename: '合成合同.docx', contentBase64: Buffer.from(ghostBytes).toString('base64') });
+    assert.equal(inspectGhost.body.inspection.kind, 'needs-confirmation', '失效 marker 不自动并案');
+    assert.ok(inspectGhost.body.inspection.warnings.some(w => w.includes('unavailable') || w.includes('could not be read')), '失效 marker 出警示');
+    // 1d 相似但独立合同：可出相似候选但无 sha256/marker 信号、无自动 selected
+    const inspectIndependent = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', filename: '合作备忘录.docx', contentBase64: independentBytes.toString('base64') });
+    assert.equal(inspectIndependent.status, 200, 'inspect(独立合同) 200');
+    assert.ok(!inspectIndependent.body.inspection.selected, '相似独立合同不自动并案');
+    assert.ok(!inspectIndependent.body.inspection.candidates.some(row => row.signals.includes('sha256') || row.signals.includes('marker')), '独立合同候选无字节/marker 信号');
+
+    // ========== 2) 下载不加 sent 计数 + registerSent 幂等/冲突 ==========
+    step('2 下载不记 sent；registerSent 幂等');
+    const sentCountBefore = (await rig.api('/exchanges-list?documentId=' + encodeURIComponent(main.id))).items.filter(row => row.kind === 'sent' && row.source === 'sent').length;
+    await rig.api('/docx/open?documentId=' + encodeURIComponent(main.id));
+    await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', filename: '合成合同.docx', contentBase64: returnBytes.toString('base64') });
+    const sentCountAfter = (await rig.api('/exchanges-list?documentId=' + encodeURIComponent(main.id))).items.filter(row => row.kind === 'sent' && row.source === 'sent').length;
+    assert.equal(sentCountAfter, sentCountBefore, '普通下载/inspect 不增加 sent 计数');
+    const requestId = 'p03w03-send-r2';
+    const sent1 = await rig.api('/exchanges-sent', { exchangeId: prepared.exchangeId, documentId: main.id, revision: 2, sha256: prepared.sha256, party: '对方公司', requestId });
+    assert.equal(sent1.ok, true, 'registerSent 首次登记成功');
+    const sent2 = await rig.api('/exchanges-sent', { exchangeId: prepared.exchangeId, documentId: main.id, revision: 2, sha256: prepared.sha256, party: '对方公司', requestId });
+    assert.equal(sent2.ok && sent2.retry, true, 'exact retry 同 requestId 幂等返回原 receipt');
+    const sent3 = await rig.request('/exchanges-sent', { exchangeId: prepared.exchangeId, documentId: main.id, revision: 4, sha256: prepared.sha256, party: '别人', requestId });
+    assert.equal(sent3.status, 409, '冲突 request（不同 revision/party）具名 409 request_conflict');
+
+    // ========== 3) 回稿 receipt（独立 artifact）+ 确认采用（CAS 成新版本）+ 改关联 ==========
+    step('3 receipt/adopt/relink');
+    const r2Return = await rig.request('/exchanges-received', { documentId: main.id, mode: 'receipt', baseRevision: 2, requestId: 'p03w03-return-1',
+      party: '对方公司', filename: '合成合同-回稿.docx', contentBase64: returnBytes.toString('base64') });
+    assert.equal(r2Return.status, 200, 'receipt 导入独立 artifact: ' + JSON.stringify(r2Return.body).slice(0, 200));
+    const receipt = r2Return.body.receipt;
+    assert.equal(receipt.kind, 'received', 'receipt 行 kind=received');
+    assert.equal(receipt.baseRevision, 2, 'receipt 挂 base=r2');
+    assert.ok(receipt.association && receipt.association.documentId, '回稿与主文书挂逻辑 branch（association.artifactDocumentId）');
+    const artifactId = receipt.association.documentId;
+    const mainRevisionBefore = (await rig.request('/documents/get?id=' + encodeURIComponent(main.id))).body.document.revision;
+    assert.ok(mainRevisionBefore >= 4, '主文书当前仍为 r4（回稿未覆盖 main）');
+    const r2Bytes = await openBytes(main.id, 2);
+    assert.ok(r2Bytes.equals(v2Bytes), '回稿 receipt 不改任一原件 bytes（r2 仍在且字节不变）');
+    const adoptStale = await rig.request('/exchanges-received', { documentId: main.id, mode: 'adopt', exchangeId: receipt.id, expectedRevision: 2 });
+    assert.equal(adoptStale.status, 409, '过期 expectedRevision 的 adopt 具名 409（未采用行）');
+    const adopt = await rig.request('/exchanges-received', { documentId: main.id, mode: 'adopt', exchangeId: receipt.id, expectedRevision: mainRevisionBefore });
+    assert.equal(adopt.status, 200, '确认采用 CAS 成新版本: ' + JSON.stringify(adopt.body).slice(0, 200));
+    assert.equal(adopt.body.revision, mainRevisionBefore + 1, '确认采用才生成新版本 r5');
+    const r5Text = await sessionText(await openBytes(main.id, mainRevisionBefore + 1));
+    assert.ok(r5Text.includes('二十日内支付首期款项'), '采用后正文来自回稿（二十日）');
+    const r4Again = await openBytes(main.id, 4);
+    assert.ok(r4Again.equals(v4Bytes), '旧 main r4 保历史且字节不变');
+    const adoptRetry = await rig.request('/exchanges-received', { documentId: main.id, mode: 'adopt', exchangeId: receipt.id, expectedRevision: mainRevisionBefore + 1 });
+    assert.equal(adoptRetry.body.retry, true, 'adopt 重复调用幂等返回原结果');
+    // 改关联：base 2 → 1；两份物理文书字节不动
+    const relink = await rig.api('/exchanges-relink', { exchangeId: receipt.id, baseRevision: 1, requestId: 'p03w03-relink-1', reason: '对方确认从 v1 改出' });
+    assert.equal(relink.ok, true, 'relinkBranch 改 link 成功');
+    assert.equal(relink.receipt.baseRevision, 1, '改关联后 base=r1');
+    assert.equal(relink.receipt.match.signal, 'lawyer-corrected', '改关联记录原因为 lawyer-corrected');
+    const relinkRetry = await rig.api('/exchanges-relink', { exchangeId: receipt.id, baseRevision: 1, requestId: 'p03w03-relink-1', reason: '对方确认从 v1 改出' });
+    assert.equal(relinkRetry.ok, true, '改关联同 requestId 幂等');
+    assert.ok((await openBytes(main.id, 5)).length > 0 && (await openBytes(artifactId)).length > 0, '改关联后两份物理文书仍可读');
+    const relinkConflict = await rig.request('/exchanges-relink', { exchangeId: receipt.id, baseRevision: 2, requestId: 'p03w03-relink-1', reason: '又改回' });
+    assert.equal(relinkConflict.status, 409, '同 requestId 改成另一基版 → 409');
+
+    // ========== 4) 条款历史：稳定条款/拆分条款/相似不链接/未记录 ==========
+    step('4 条款历史');
+    const mainNow = (await rig.request('/documents/get?id=' + encodeURIComponent(main.id))).body.document.revision;
+    const historyStable = await rig.api('/clause-history', { documentId: main.id, clauseText: B, expectedRevision: mainNow });
+    assert.equal(historyStable.anchor.status, 'verified', '稳定条款 anchor 定位成功');
+    const verifiedRounds = historyStable.rounds.filter(round => round.status === 'verified');
+    assert.ok(verifiedRounds.length >= 4, '第二条款跨多版有对应轮次（含采用后的回稿分支）');
+    assert.ok(verifiedRounds.every(round => round.evidence), '每轮有实际对应证据（evidence）');
+    assert.ok(verifiedRounds.every(round => round.reasonStatus === 'not-recorded'), '无 reason 的轮次显示未记录（不编造动机）');
+    const linkedRound = verifiedRounds.find(round => round.version.linkedReturn);
+    assert.ok(linkedRound && linkedRound.version.linkedReturn.baseVersionId, '回稿分支轮次带 linkedReturn（exchangeId/baseVersionId）');
+    const historySplit = await rig.api('/clause-history', { documentId: main.id, clauseText: C1, revision: 1 });
+    const splitRound = historySplit.rounds.find(round => round.version.number === 3 && round.status === 'verified');
+    assert.ok(splitRound && splitRound.evidence === 'exact-split-merge', '第三条拆分版给精确拆分对应证据（exact-split-merge）');
+    const historyMismatch = await rig.request('/clause-history', { documentId: main.id, clauseText: '本条在文书中不存在。' });
+    assert.equal(historyMismatch.status, 422, '选区与 anchor 版不一致拒绝并具名');
+    assert.equal(historyMismatch.body.code, 'history_anchor_mismatch', '不一致具名 history_anchor_mismatch');
+    const sourceProbe = await rig.request('/clause-history/source', { documentId: main.id, versionId: verifiedRounds[0].version.id, kind: 'revision', id: (verifiedRounds[0].changes[0] || { source: { id: 'none' } }).source?.id });
+    assert.ok([200, 404].includes(sourceProbe.status), 'clause-history/source 读面可达（有记录出原文，无记录具名 404）');
+    const staleHistory = await rig.request('/clause-history', { documentId: main.id, clauseText: B, expectedRevision: 1 });
+    assert.equal(staleHistory.status, 409, 'expectedRevision 过期 → 409 history_current_changed');
+
+    // 4b) 移动/重复/合并各查一次（对应证据；重复=歧义不默认链接）
+    const moveV1 = await makeZip({ overrides: docOverrides, document: docWrap(para(A1) + para(B) + para(C1) + para(D1)) });
+    const moveV2 = await makeZip({ overrides: docOverrides, document: docWrap(para(A1) + para(C1) + para(D1) + para(B)) });
+    const moveDoc = await importDoc('移动件.docx', moveV1);
+    await saveDoc(moveDoc.id, moveV2, '第二条移至末尾');
+    const historyMove = await rig.api('/clause-history', { documentId: moveDoc.id, clauseText: B, revision: 1 });
+    const moveRound = historyMove.rounds.find(round => round.version.number === 2 && round.status === 'verified');
+    assert.ok(moveRound && moveRound.evidence, '移动条款给实际对应证据（' + (moveRound ? moveRound.evidence : 'none') + '）');
+    const dupBytes = await makeZip({ overrides: docOverrides, document: docWrap(para(B) + para(A1) + para(B)) });
+    const dupDoc = await importDoc('重复件.docx', dupBytes);
+    const historyDup = await rig.request('/clause-history', { documentId: dupDoc.id, clauseText: B, revision: 1 });
+    assert.equal(historyDup.status, 422, '重复条款=歧义不默认链接（unresolved 具名拒）');
+    const mergeV1 = await makeZip({ overrides: docOverrides, document: docWrap(para(A1) + para('第三条 双方确认本合同一式两份，') + para('具有同等法律效力。') + para(D1)) });
+    const mergeV2 = await makeZip({ overrides: docOverrides, document: docWrap(para(A1) + para(C1) + para(D1)) });
+    const mergeDoc = await importDoc('合并件.docx', mergeV1);
+    await saveDoc(mergeDoc.id, mergeV2, '两段合并为一');
+    const historyMerge = await rig.api('/clause-history', { documentId: mergeDoc.id, clauseText: C1, revision: 2 });
+    const mergeRound = historyMerge.rounds.find(round => round.version.number === 1 && round.status === 'verified');
+    assert.ok(mergeRound && mergeRound.evidence === 'exact-split-merge', '合并条款给精确合并对应证据（exact-split-merge）');
+
+    // ========== 5) 对方 markup：清单/同段两处独立/hold 不被连带/嵌套/整批拒 ==========
+    step('5 对方 markup 处置');
+    const counterparty = await importDoc('对方回稿-修订批注.docx', markupBytes);
+    const listBody = await rig.api('/markup-list?documentId=' + encodeURIComponent(counterparty.id));
+    assert.ok(listBody.revisions.length >= 4, 'markup-list 列出对方修订（真实条目）');
+    assert.ok(listBody.revisions.every(row => row.kind && row.family !== undefined), '每条修订带真实 kind/family');
+    assert.ok(listBody.revisions.some(row => Array.isArray(row.locations) && row.locations.length), '修订带位置（locations）');
+    assert.equal(listBody.comments.length, 2, '两条批注在列');
+    assert.ok(listBody.comments.every(row => row.parent === null), '两条均为根评论');
+    // 段落定位辅助（locations[0].paragraph）
+    const atPara = n => listBody.revisions.filter(row => (row.locations[0] || {}).paragraph === n && row.status === 'supported');
+    const p1 = atPara(1), p3 = atPara(3), p5 = atPara(5);
+    assert.ok(p1.length >= 2, '同段两处修订各成条目');
+    const items = [
+      ...p1.slice(0, Math.ceil(p1.length / 2)).map(row => ({ id: row.id, decision: 'accept' })),
+      ...p1.slice(Math.ceil(p1.length / 2)).map(row => ({ id: row.id, decision: 'reject' })),
+      ...p5.filter(row => row.kind === 'insert').map(row => ({ id: row.id, decision: 'accept' })),
+      ...p3.map(row => ({ id: row.id, decision: 'hold' })),
+    ];
+    assert.ok(items.some(row => row.decision === 'accept') && items.some(row => row.decision === 'reject') && items.some(row => row.decision === 'hold'), '决定集含接受/拒绝/待议');
+    const decided = await rig.request('/markup-decide', { documentId: counterparty.id, baseRevision: counterparty.revision, items });
+    assert.equal(decided.status, 200, 'markup-decide 整批提交: ' + JSON.stringify(decided.body).slice(0, 300));
+    assert.ok(decided.body.decisions.filter(row => row.decision === 'hold').every(row => row.outcome === 'held'), 'hold 项不被连带（全部 hold 单元 outcome=held）');
+    assert.ok(decided.body.decisions.some(row => row.decision === 'hold' && row.outcome === 'held'), '未列单元按原语义默认 hold 且保持 held');
+    const afterText = await sessionText(await openBytes(counterparty.id, decided.body.revision));
+    assert.ok(afterText.includes('保证金为 200 万元') && afterText.includes('违约金为 100 万元'), '同段两处独立处置（第一处接受 200、第二处拒绝保 100）');
+    assert.ok(!afterText.includes('交付地点为北京') && !afterText.includes('按国标执行'), 'hold 的删除未被应用（当前文本视图不含被删词，仍为 pending）');
+    assert.ok(afterText.includes('新增条款内容应当完整记录。') && !afterText.includes('旧有内容'), '嵌套插删随插入接受而消化（旧有内容 consumed）');
+    const heldAfter = await rig.api('/markup-list?documentId=' + encodeURIComponent(counterparty.id) + '&revision=' + decided.body.revision);
+    assert.ok(heldAfter.revisions.some(row => row.kind === 'delete' && row.author === '对方律师' && (row.locations[0] || {}).paragraph === 3), 'hold 项仍在清单（未被接受）');
+    // 整批拒：不存在 id → unknown_revision 409 且版本未动
+    const refused = await rig.request('/markup-decide', { documentId: counterparty.id, baseRevision: decided.body.revision, items: [{ id: 'rev2-nonexistent', decision: 'accept' }] });
+    assert.equal(refused.status, 409, '不存在 id 的决定整批具名 409');
+    assert.equal(refused.body.code, 'unknown_revision', '整批拒具名 unknown_revision');
+    // 回复线程：回复根评论 10，回读同线程
+    const replied = await rig.request('/markup-replies', { documentId: counterparty.id, baseRevision: decided.body.revision, by: '我方律师', replies: [{ thread: 10, text: '已核实，管辖约定维持。' }] });
+    assert.equal(replied.status, 200, 'markup-replies 提交: ' + JSON.stringify(replied.body).slice(0, 300));
+    assert.equal(replied.body.replies.length, 1, '回复写入（added=1）');
+    const threadCheck = await rig.api('/markup-list?documentId=' + encodeURIComponent(counterparty.id) + '&revision=' + replied.body.revision);
+    const replyRow = threadCheck.comments.find(row => row.id === replied.body.replies[0].id);
+    assert.ok(replyRow && replyRow.parent === 10, '回读核验：回复挂在根评论 10 同线程');
+    assert.ok(replyRow.author === '我方律师' && replyRow.text.includes('管辖约定维持'), '回读核验：署名与字面保留');
+    // 两窗口同 revision 批决定至多一成功
+    const listNow = await rig.api('/markup-list?documentId=' + encodeURIComponent(counterparty.id) + '&revision=' + replied.body.revision);
+    const casItems = listNow.revisions.filter(row => row.status === 'supported').slice(0, 1).map(row => ({ id: row.id, decision: 'reject' }));
+    if (casItems.length) {
+      const [win1, win2] = await Promise.all([
+        rig.request('/markup-decide', { documentId: counterparty.id, baseRevision: replied.body.revision, items: casItems }),
+        rig.request('/markup-decide', { documentId: counterparty.id, baseRevision: replied.body.revision, items: casItems }),
+      ]);
+      const statuses = [win1.status, win2.status].sort();
+      assert.ok((statuses[0] === 200 && statuses[1] === 409) || (statuses[0] === 409 && statuses[1] === 409), '两窗口同 revision 批决定至多一成功（另一 409 具名）');
+    }
+
+    // ========== 6) markup 取消（signal 取消后不写版，服务级 exec.signal 检查） ==========
+    step('6 决定取消不写版');
+    {
+      const { createMarkupService } = await import(pathToFileURL(join(docsDir, 'markup.js')).href);
+      let saveCalled = false;
+      const fakeService = createMarkupService({
+        db: {},
+        docs: { getDocument: () => ({ id: 'doc-cancel', title: '取消件', revision: 1, deleted_at: '' }) },
+        docx: { open: () => ({ contentBase64: markupBytes.toString('base64') }), save: () => { saveCalled = true; throw new Error('SAVE_MUST_NOT_BE_CALLED') } },
+      });
+      const controller = new AbortController(); controller.abort();
+      await assert.rejects(() => fakeService.decisions({ documentId: 'doc-cancel', baseRevision: 1,
+        items: listBody.revisions.filter(row => row.status === 'supported').slice(0, 1).map(row => ({ id: row.id, decision: 'accept' })) },
+        { signal: controller.signal }),
+        error => error && (error.docsStatus === 499 || error.code === 'cancelled'), 'signal 已取消 → 具名 499 cancelled');
+      assert.equal(saveCalled, false, '取消后未调用保存（不写版）');
+    }
+
+    // ========== 7) amendments 修订登记：register 不动原件/取代/冲突/成套应用/故障注入/CAS ==========
+    step('7 修订登记');
+    const registryDoc = await importDoc('登记样板.docx', v4Bytes);
+    const registryRevision = registryDoc.revision;
+    const reg1 = await rig.api('/proposals-register', { documentId: registryDoc.id, baseRevision: registryRevision,
+      openItems: ['违约金比例待复核'], items: [
+        { kind: 'phrase', target: '违约金为人民币 150 万元', before: '150', after: '200', occurrence: 0, reason: '上调违约金（第一处）' },
+        { kind: 'phrase', target: '违约金为人民币 150 万元', before: '150', after: '180', occurrence: 1, reason: '第二处独立调整' },
+      ] });
+    assert.equal(reg1.ok, true, 'register 冻结提案（同段两处独立并存）');
+    assert.equal(reg1.proposalIds.length, 2, '两条 phrase 独立登记');
+    const bytesBefore = await openBytes(registryDoc.id);
+    assert.ok(bytesBefore.equals(v4Bytes) && (await rig.request('/documents/get?id=' + encodeURIComponent(registryDoc.id))).body.document.revision === registryRevision, 'register 不改原 DOCX 字节/版本');
+    // 整段（clause）新提案取代同段旧项并标 superseded
+    const reg2 = await rig.api('/proposals-register', { documentId: registryDoc.id, baseRevision: registryRevision,
+      items: [{ kind: 'clause', target: '第五条 违约金为人民币 150 万元。', before: '第五条 违约金为人民币 150 万元。', after: '第五条 违约金为人民币 200 万元，并按日计付逾期利息。', reason: '整段改写（取代同段旧项）' }] });
+    assert.equal(reg2.ok, true, '整段新提案登记成功');
+    assert.equal(reg2.superseded.length, 2, '整段提案取代同段两条旧项');
+    const conflicts = await rig.api('/proposals-conflicts?documentId=' + encodeURIComponent(registryDoc.id));
+    assert.ok(conflicts.superseded.length === 2 && conflicts.superseded.every(row => row.status === 'superseded'), 'conflicts 返回取代集（superseded 状态）');
+    const statusPre = await rig.api('/proposals-status?documentId=' + encodeURIComponent(registryDoc.id));
+    assert.equal(statusPre.items.filter(row => row.status === 'prepared').length, 1, '取代后仅整段提案仍 prepared');
+    const statusReg1 = await rig.api('/proposals-status?documentId=' + encodeURIComponent(registryDoc.id) + '&batchId=' + encodeURIComponent(reg1.batchId));
+    assert.ok(statusReg1.batch && statusReg1.batch.openItems.includes('违约金比例待复核'), '批次 open_items 独立保历史（按 batchId 查 reg1 仍在）');
+    // 成套应用（同 baseRevision）
+    const applied = await rig.request('/proposals-apply', { documentId: registryDoc.id, baseRevision: registryRevision, batchId: reg2.batchId });
+    assert.equal(applied.status, 200, '成套应用成功: ' + JSON.stringify(applied.body).slice(0, 200));
+    const appliedText = await sessionText(await openBytes(registryDoc.id, applied.body.revision));
+    assert.ok(appliedText.includes('按日计付逾期利息'), '应用后正文为整段新提案文字');
+    const statusPost = await rig.api('/proposals-status?documentId=' + encodeURIComponent(registryDoc.id));
+    assert.equal(statusPost.items.filter(row => row.status === 'applied_native_pending').length, 1, '应用成功状态 applied_native_pending（不称律师已接受）');
+    // 故障注入：锁稿 → apply 423 → 提案仍 prepared、无成功事件
+    const faultDoc = await importDoc('故障注入样板.docx', v1Bytes);
+    await rig.api('/proposals-register', { documentId: faultDoc.id, baseRevision: 1, items: [{ kind: 'phrase', target: '违约金为人民币 100 万元', before: '100', after: '120', occurrence: 0, reason: '故障注入用提案' }] });
+    await rig.api('/lock', { documentId: faultDoc.id, by: '律师A' });
+    const faultApply = await rig.request('/proposals-apply', { documentId: faultDoc.id, baseRevision: 1 });
+    assert.equal(faultApply.status, 423, '锁稿注入版本写入失败 → apply 具名 423');
+    const faultStatus = await rig.api('/proposals-status?documentId=' + encodeURIComponent(faultDoc.id));
+    assert.equal(faultStatus.items.filter(row => row.status === 'prepared').length, 1, '注入失败后提案仍 prepared');
+    assert.equal(faultStatus.items.filter(row => row.status === 'applied_native_pending').length, 0, '注入失败无成功状态');
+    await rig.api('/unlock', { documentId: faultDoc.id, by: '律师A', owner: true });
+    // 两窗口 CAS：同 baseRevision 并发成套应用只一成功
+    const casReg = await rig.api('/proposals-register', { documentId: faultDoc.id, baseRevision: 1, items: [{ kind: 'phrase', target: '甲方应在十日内支付首期款项', before: '应在十日内支付', after: '应在十二日内支付', occurrence: 0, reason: 'CAS 用提案' }] });
+    const [casWin1, casWin2] = await Promise.all([
+      rig.request('/proposals-apply', { documentId: faultDoc.id, baseRevision: 1, batchId: casReg.batchId }),
+      rig.request('/proposals-apply', { documentId: faultDoc.id, baseRevision: 1, batchId: casReg.batchId }),
+    ]);
+    const casStatuses = [casWin1.status, casWin2.status].sort();
+    assert.ok(casStatuses[0] === 200 && casStatuses[1] >= 400, '两窗口 CAS 成套应用只一成功（' + casStatuses.join('/') + '） '
+      + JSON.stringify(casWin1.body) + ' / ' + JSON.stringify(casWin2.body));
+    const casStatus = await rig.api('/proposals-status?documentId=' + encodeURIComponent(faultDoc.id));
+    assert.ok(casStatus.items.every(row => row.status !== 'prepared'), 'CAS 败者提案不留 prepared 幽灵（同事务回滚）');
+
+    // ========== 8) 来源证明拒绝（伪邮件附件/伪 From）+ tie-break 纯函数 ==========
+    step('8 来源证明与 tie-break 纯面');
+    // 伪邮件以库内文本件承载（.eml 文本入 content；docx.import 只收 docx/doc）
+    const fakeEmailDoc = await rig.api('/documents/create', { title: '通知邮件.eml', content: 'From: 伪造发件人 <fake@example.com>\\r\\nSubject: 回稿\\r\\n\\r\\n正文不含任何附件字节。' });
+    const badProof = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', emailName: '通知邮件.eml',
+      filename: '合成合同-回稿.docx', contentBase64: returnBytes.toString('base64') });
+    assert.equal(badProof.status, 400, '选错邮件附件拒来源证明（回稿字节不在该邮件原件内）');
+    assert.equal(badProof.body.reason_code, 'receipt_attachment_mismatch', '具名 reason_code=receipt_attachment_mismatch（400 闭集归一后经 reason_code 透传）');
+    const ghostEmail = await rig.request('/exchanges-received', { documentId: main.id, mode: 'inspect', emailName: '不存在邮件.eml',
+      filename: '合成合同-回稿.docx', contentBase64: returnBytes.toString('base64') });
+    assert.equal(ghostEmail.status, 404, '库外邮件名拒来源证明（404 receipt_email_missing）');
+    const tb = await import(pathToFileURL(join(docsDir, 'upstream/redline/document-return-tie-break.js')).href);
+    await assert.rejects(async () => tb.checkReturnTieBreak('not-json', [], []), error => error && /not valid JSON/.test(error.message), 'checkReturnTieBreak 非法 JSON 具名拒');
+    await assert.rejects(() => tb.tieBreakDocumentReturn(
+      { inspectDocumentReturn: async () => ({ kind: 'matched', complete: true, candidates: [{ versionId: 'a' }] }), readVersion: () => undefined, readVersionBytes: () => undefined, readHistory: () => ({ events: [] }), versions: () => [], paragraphs: async () => [], compareParagraphs: async () => ({ left: [], right: [], changes: [] }), generate: async () => ({ text: '', model: {} }), modelConcurrency: () => 1 },
+      { name: 'x.docx', bytes: new Uint8Array(10) }), error => error && error.code === 'match_not_ambiguous', '非歧义候选集 tie-break 具名 400 match_not_ambiguous（无模型调用）');
+    const bc = await import(pathToFileURL(join(docsDir, 'upstream/redline/document-return-base-contrast.js')).href);
+    const sameSide = { anchorId: 'x1', story: 'body', location: { scope: 'body', paragraph: 1 }, text: '同一句', comments: [] };
+    const identical = { left: [sameSide], right: [{ ...sameSide }], changes: [] };
+    const plan = bc.planBaseContrast('L', 'R', identical, identical, identical);
+    assert.ok(plan.unresolved.some(text => text.includes('No distinguishing retained wording')), '完全一致的候选对判为无区分词（不造 base 建议）');
+
+    // ========== 9) 重启恢复：exchange/提案记录重开仍在 ==========
+    step('9 重启恢复');
+    await rig.reopen();
+    const listAfterRestart = await rig.api('/exchanges-list?documentId=' + encodeURIComponent(main.id));
+    assert.ok(listAfterRestart.items.length >= 2, '重启后 exchange 记录仍在（sent+received）');
+    const registryAfterRestart = await rig.api('/proposals-list?documentId=' + encodeURIComponent(registryDoc.id) + '&includeAll=1');
+    assert.ok(registryAfterRestart.items.length >= 3 && registryAfterRestart.batches.length >= 2, '重启后提案登记/批次（含 open_items 历史）仍在');
+  } finally {
+    await rig.close();
+  }
+});

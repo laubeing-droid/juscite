@@ -514,6 +514,14 @@
     //（changePreview 走 props；无历史授权跳过）状态。
     const [refFormat, setRefFormat] = useState({ scope: 'all', name: '', result: null })
     const refFormatInput = useRef()
+    // P03-W03：文档往来（发出/回稿，七信号候选与人工确认分区）+ 条款沿革 +
+    // 对方 markup 逐条处置 + 修订登记提案区（register/conflicts/apply）状态。
+    const [exchanges, setExchanges] = useState({ prepared: null, inspection: null, receipt: null, items: [] })
+    const [exchangeForm, setExchangeForm] = useState({ requestId: '', party: '', baseRevision: '' })
+    const exchangeInput = useRef()
+    const [historyQuery, setHistoryQuery] = useState({ text: '', result: null, source: null })
+    const [markupItems, setMarkupItems] = useState([]), [markupDecide, setMarkupDecide] = useState({})
+    const [registry, setRegistry] = useState({ form: { target: '', before: '', after: '', reason: '' }, status: null })
     // P03-W13：外部编辑会话恢复区（recoveryPane）状态 + 5 秒停顿保存计时器句柄。
     const [extSessions, setExtSessions] = useState([])
     const idleSave = useRef(null)
@@ -706,6 +714,126 @@
       const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
       anchor.href = url; anchor.download = result.filename || (documentRef.current.title || '文书') + '-r' + revision + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
       if (alive.current) setNotice('已下载 Agent 修订组最终稿 · 版本 r' + revision)
+    })
+    // P03-W03 A0110：文档往来动作——prepareDownload 登记精确发件 revision 与副本
+    // 路径（普通下载不记 sent）；registerSent 幂等落 request_id；上传回稿先 inspect
+    // 出七信号候选（模型建议与人工确认分区展示，建议为空不阻塞）；确认基版后
+    // receipt 导入独立 artifact；显式「确认采用」才生成新版本（dirty 原稿不静默
+    // 刷新：adopt 成功后由现有 open 流程人工重开，本区不自动载新稿）。
+    const prepareExchange = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) throw new Error('当前原稿有未保存编辑：请先保存或放弃，再准备发件（不静默刷新）')
+      const result = await api('exchanges-prepare', { documentId: documentRef.current.id, revision: documentRef.current.revision,
+        party: exchangeForm.party.trim() || undefined, marker: true })
+      const blob = new Blob([fromBase64(result.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = (documentRef.current.title || '文书') + '-发件副本-r' + result.revision + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setExchanges(state => ({ ...state, prepared: { exchangeId: result.exchangeId, revision: result.revision, sha256: result.sha256, marker: result.marker } }))
+    })
+    const registerExchangeSent = () => act(async () => {
+      const prepared = exchanges.prepared
+      if (!prepared) throw new Error('先准备发件副本')
+      const result = await api('exchanges-sent', { exchangeId: prepared.exchangeId, documentId: documentRef.current.id,
+        revision: prepared.revision, sha256: prepared.sha256, party: exchangeForm.party.trim() || undefined,
+        requestId: exchangeForm.requestId.trim() || 'send-' + documentRef.current.id + '-r' + prepared.revision })
+      if (alive.current) setNotice(result.retry ? '该请求标识已登记过发件（幂等返回原回执）' : '发件已登记 · request ' + (result.receipt.requestId || ''))
+    })
+    const inspectReturn = file => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('exchanges-received', { documentId: documentRef.current.id, mode: 'inspect',
+        filename: file.name, contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
+      if (alive.current) setExchanges(state => ({ ...state, inspection: result.inspection, receipt: null }))
+    })
+    const registerReturn = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (!exchanges.inspection) throw new Error('先上传回稿检查候选')
+      const base = Number(exchangeForm.baseRevision)
+      if (!Number.isSafeInteger(base) || base < 1) throw new Error('先填基版 revision（回稿从哪一版改出）')
+      const file = exchangeInput.current?.files?.[0]
+      if (!file) throw new Error('先上传回稿文件')
+      const result = await api('exchanges-received', { documentId: documentRef.current.id, mode: 'receipt',
+        baseRevision: base, requestId: exchangeForm.requestId.trim() || 'return-' + documentRef.current.id + '-' + base,
+        party: exchangeForm.party.trim() || undefined, filename: file.name,
+        contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())) })
+      if (alive.current) setExchanges(state => ({ ...state, receipt: result.receipt }))
+    })
+    const adoptReturn = () => act(async () => {
+      const receipt = exchanges.receipt
+      if (!receipt) throw new Error('先登记回稿')
+      if (dirtyRef.current) throw new Error('当前原稿有未保存编辑：请先保存或放弃，再确认采用（不静默刷新）')
+      const result = await api('exchanges-received', { documentId: documentRef.current.id, mode: 'adopt',
+        exchangeId: receipt.id, expectedRevision: documentRef.current.revision })
+      if (alive.current) setNotice('已确认采用回稿 · 新版本 r' + result.revision + '（旧版保历史；请手动重开文书载入新版本）')
+    })
+    const relinkReturn = () => act(async () => {
+      const receipt = exchanges.receipt
+      if (!receipt) throw new Error('先登记回稿')
+      const base = Number(exchangeForm.baseRevision)
+      if (!Number.isSafeInteger(base) || base < 1) throw new Error('先填新基版 revision')
+      const result = await api('exchanges-relink', { exchangeId: receipt.id, baseRevision: base,
+        requestId: 'relink-' + receipt.id + '-' + base, reason: '侧栏改关联' })
+      if (alive.current) setExchanges(state => ({ ...state, receipt: result.receipt }))
+      if (alive.current) setNotice('已改关联到基版 r' + base + '（两份物理文书字节均未改动）')
+    })
+    const refreshExchanges = async () => {
+      if (!documentRef.current) return
+      const result = await api('exchanges-list?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setExchanges(state => ({ ...state, items: result.items || [] }))
+    }
+    // P03-W03 A0111：条款沿革——选中文本查历史；每条显示作者/日期/源版并可跳源
+    // （跳源=下载该来源的精确物理文件字节，不悄跳现版）。
+    const queryClauseHistory = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('clause-history', { documentId: documentRef.current.id, clauseText: historyQuery.text,
+        expectedRevision: documentRef.current.revision })
+      if (alive.current) setHistoryQuery(state => ({ ...state, result, source: null }))
+    })
+    const openHistorySource = async round => {
+      const entry = (round.reasons || []).find(row => row.source)
+      if (!entry) throw new Error('该条没有可跳的来源记录')
+      const result = await api('clause-history/source', { documentId: documentRef.current.id, versionId: entry.source.versionId,
+        kind: entry.source.kind, id: entry.source.id, hash: entry.source.hash })
+      const blob = new Blob([fromBase64(result.physical.contentBase64)], { type: MIME }), url = URL.createObjectURL(blob), anchor = document.createElement('a')
+      anchor.href = url; anchor.download = (result.version.id || '来源') + '.docx'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+      if (alive.current) setHistoryQuery(state => ({ ...state, source: result.version }))
+    }
+    // P03-W03 A0112：对方 markup 区——清单拉取、逐条 hold/接受/拒绝、整批决定；
+    // 两窗口同 revision 批决定仅一成功（另一窗 409 具名显示，dirty 原稿保留）。
+    const refreshMarkup = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('markup-list?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) { setMarkupItems(result.revisions || []); setMarkupDecide({}) }
+    })
+    const setMarkupDecision = (id, decision) => setMarkupDecide(state => ({ ...state, [id]: decision }))
+    const decideMarkup = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const items = Object.entries(markupDecide).map(([id, decision]) => ({ id, decision }))
+      if (!items.length) throw new Error('先为至少一条修订选择处置')
+      const result = await api('markup-decide', { documentId: documentRef.current.id, baseRevision: documentRef.current.revision, items })
+      await open(documentRef.current.id, true)
+      if (alive.current) setNotice('markup 决定已提交 · r' + result.revision + '（接受 ' + result.counts.accepted + ' · 拒绝 ' + result.counts.rejected + ' · 保留 ' + result.counts.held + '）')
+    })
+    // P03-W03 A0113：提案区——register/conflicts/apply；superseded 与 rejected 分色；
+    // 应用失败提案仍 prepared，前一批 open_items 仍可查看（status 视图）。
+    const refreshRegistry = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('proposals-status?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setRegistry(state => ({ ...state, status: result }))
+    })
+    const registerProposals = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const form = registry.form
+      const result = await api('proposals-register', { documentId: documentRef.current.id, baseRevision: documentRef.current.revision,
+        items: [{ kind: 'phrase', target: form.target, before: form.before, after: form.after, reason: form.reason }] })
+      await refreshRegistry()
+      if (alive.current) setNotice('已登记提案批次 ' + result.batchId + (result.superseded.length ? '（取代旧项 ' + result.superseded.length + ' 条）' : ''))
+    })
+    const applyProposals = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) throw new Error('当前原稿有未保存编辑：请先保存或放弃，再成套应用')
+      const batchId = registry.status?.batchId
+      const result = await api('proposals-apply', { documentId: documentRef.current.id, baseRevision: documentRef.current.revision, ...(batchId ? { batchId } : {}) })
+      await refreshRegistry()
+      if (alive.current) setNotice('提案已成套应用 · r' + result.revision + '（applied_native_pending）')
     })
     // P03-W02 C029：对比参考版本——先保存未保存编辑（读当前已保存版本字节），再选
     // 参考 DOCX；按次创建可取消 worker，compareDocuments+getRevisions 出预览；版本
@@ -1340,6 +1468,14 @@
           // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
           renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: value => setBulk(value), onDecide: action => bulkDecide(action) }),
           renderTurnGroups({ busy, proposals, onDownload: group => downloadTurnFinal(group) }),
+          // P03-W03：文档往来（发出/回稿）、条款沿革、对方 markup 逐条处置、修订
+          // 登记提案四区（各子区命名前缀 exchanges-/history-/markup-/proposals-，
+          // 与 W02/W05/W07 等包函数不重叠；dirty 原稿不静默刷新）。
+          renderExchangesPanel({ busy, hasCurrent: !!current, exchanges, form: exchangeForm, onForm: setExchangeForm, input: exchangeInput,
+            onPrepare: prepareExchange, onSent: registerExchangeSent, onInspect: inspectReturn, onReceipt: registerReturn, onAdopt: adoptReturn, onRelink: relinkReturn, onRefresh: refreshExchanges }),
+          renderClauseHistoryPanel({ busy, hasCurrent: !!current, query: historyQuery, onQuery: setHistoryQuery, onSearch: queryClauseHistory, onOpenSource: openHistorySource }),
+          renderMarkupPanel({ busy, hasCurrent: !!current, items: markupItems, decisions: markupDecide, onDecision: setMarkupDecision, onRefresh: refreshMarkup, onDecide: decideMarkup }),
+          renderRegistryPanel({ busy, hasCurrent: !!current, registry, onForm: value => setRegistry(state => ({ ...state, form: value })), onRefresh: refreshRegistry, onRegister: registerProposals, onApply: applyProposals }),
           h('h2', null, '修订审阅 ', h('span', null, reviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           // P13-W157（K0144）：组卡区——mike EditCardsSection 就地落地，批量接受/拒绝
@@ -1522,6 +1658,121 @@
           row.status === 'prepared' && h('button', { type: 'button', disabled: busy || !!row.operation?.nativeOperation, onClick: () => onApply(row) }, '应用'),
           row.status === 'applied' && h('button', { type: 'button', disabled: busy, onClick: () => onDecide(row, 'accept') }, '接受'),
           row.status === 'applied' && h('button', { type: 'button', disabled: busy, onClick: () => onDecide(row, 'reject') }, '拒绝')))))
+  }
+
+  // P03-W03 A0110：发出/回稿区——下载登记（prepareDownload 发真实副本文件）、
+  // 发件登记（request_id 幂等）、上传回稿→七信号候选与 base、模型建议与人工确认
+  // 分区、确认采用才提示将生成新版本；改关联只改 link；历史往来就地展示。
+  function renderExchangesPanel({ busy, hasCurrent, exchanges, form, onForm, onPrepare, onSent, onInspect, onReceipt, onAdopt, onRelink, onRefresh, input }) {
+    const inspection = exchanges.inspection
+    return h('section', { className: 'jd-stage', 'aria-label': '发出/回稿', 'data-exchanges-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '发出/回稿 ', h('span', null, (exchanges.items || []).length + ' 条往来')),
+        h('p', { className: 'jd-muted' }, '下载登记精确发件副本（普通下载不记 sent）；回稿按七信号出候选并要求人工确认，模型建议只是建议；确认采用才生成新版本。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书。'),
+      hasCurrent && h('div', { className: 'jd-actions' },
+        h('input', { value: form.party, disabled: busy, placeholder: '对方（party，可空）', 'aria-label': '对方', style: { width: 140 }, onChange: event => onForm({ ...form, party: event.target.value }) }),
+        h('input', { value: form.requestId, disabled: busy, placeholder: '请求标识（可空，自动）', 'aria-label': '请求标识', style: { width: 160 }, onChange: event => onForm({ ...form, requestId: event.target.value }) }),
+        h('button', { type: 'button', disabled: busy, onClick: onPrepare }, '准备发件副本'),
+        exchanges.prepared && h('button', { type: 'button', disabled: busy, onClick: onSent }, '登记发件'),
+        h('button', { type: 'button', disabled: busy, onClick: () => input.current?.click() }, '上传回稿检查'),
+        h('input', { type: 'file', accept: '.docx', ref: input, hidden: true, onChange: event => { const file = event.target.files[0]; event.target.value = ''; if (file) onInspect(file) } })),
+      inspection && h('div', null,
+        h('p', { className: 'jd-muted' }, '检查结论 ' + inspection.kind + ' · 完整 ' + String(inspection.complete) + (inspection.warnings?.length ? ' · 警示 ' + inspection.warnings.join('；') : '')),
+        (inspection.candidates || []).map(row => h('article', { className: 'jd-change', key: row.versionId, 'data-return-candidate': row.versionId },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, row.documentName + ' r' + row.versionNumber), h('span', null, '信号 ' + (row.signals.join('+') || '（无强信号）') + ' · 置信 ' + row.score)),
+          h('p', { className: 'jd-muted' }, row.reason))),
+        !(inspection.candidates || []).length && h('p', { className: 'jd-muted' }, inspection.reason || '没有候选：确认为新文书或手工选基版。'),
+        h('p', { className: 'jd-muted' }, '模型建议：' + '（本轮未接模型薄口——人工确认不受其阻塞）'),
+        h('div', { className: 'jd-actions' },
+          h('input', { value: form.baseRevision, disabled: busy, placeholder: '基版 revision', 'aria-label': '基版 revision', style: { width: 120 }, onChange: event => onForm({ ...form, baseRevision: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy, onClick: onReceipt }, '登记回稿（独立 artifact）'),
+          h('button', { type: 'button', disabled: busy || !exchanges.receipt, onClick: onAdopt }, '确认采用（生成新版本）'),
+          h('button', { type: 'button', disabled: busy || !exchanges.receipt, onClick: onRelink }, '改关联'))),
+      exchanges.receipt && h('p', { className: 'jd-muted', 'data-return-receipt': exchanges.receipt.id }, '回稿已登记 · ' + exchanges.receipt.id + ' · 基版 r' + (exchanges.receipt.baseRevision ?? '—')),
+      (exchanges.items || []).map(row => h('p', { className: 'jd-muted', key: row.id }, (row.kind === 'sent' ? '发出' : '收到') + ' · ' + (row.revision ?? row.receivedRevision ?? '—') + ' · ' + (row.party || '未记对方') + ' · ' + row.source)))
+  }
+
+  // P03-W03 A0111：条款沿革区——选中文本查历史；每条轮次显示证据类型/对应段落，
+  // 记录显示作者/日期/源版并可跳源（跳源=下载该来源的精确物理文件，不悄跳现版）；
+  // 无 reason 显示未记录。
+  function renderClauseHistoryPanel({ busy, hasCurrent, query, onQuery, onSearch, onOpenSource }) {
+    const result = query.result
+    return h('section', { className: 'jd-stage', 'aria-label': '条款沿革', 'data-history-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '条款沿革'),
+        h('p', { className: 'jd-muted' }, '粘贴/输入一段完整条款原文，按各保存版本做精确对应（相似但不同的条款不默认链接）；没记录显示未记录。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书。'),
+      hasCurrent && h('div', { className: 'jd-actions' },
+        h('textarea', { value: query.text, disabled: busy, rows: 2, placeholder: '条款原文（完整段落）', 'aria-label': '条款原文',
+          style: { flex: 1, font: 'inherit' }, onChange: event => onQuery({ ...query, text: event.target.value }) }),
+        h('button', { type: 'button', disabled: busy || !query.text.trim(), onClick: onSearch }, '查历史')),
+      result && h('div', null,
+        result.anchor?.status !== 'verified' && h('p', { className: 'jd-error' }, '选区未能定位：' + (result.anchor?.reason || '')),
+        (result.rounds || []).map(round => h('article', { className: 'jd-change', key: round.version.id, 'data-history-round': round.version.id },
+          h('div', { className: 'jd-change-meta' }, h('strong', null, 'r' + round.version.number + (round.version.linkedReturn ? '（回稿分支）' : '')), h('span', null, round.status + (round.evidence ? ' · ' + round.evidence : ''))),
+          round.reason && h('p', { className: 'jd-muted' }, round.reason),
+          round.status === 'verified' && (round.reasons || []).map((reason, index) => h('p', { className: 'jd-muted', key: index },
+            (reason.kind === 'comment' ? '批注' : reason.kind === 'decision' ? '决定' : '记录') + '：' + (reason.text || '（无文字记录）')
+            + ' · 作者 ' + (reason.author || '未记录') + ' · 日期 ' + (reason.date || '未记录')
+            + ' · 源 ' + (reason.source?.versionId || '未记录') + (reason.source?.id ? ' · ID ' + reason.source.id : ''))),
+          round.status === 'verified' && !(round.reasons || []).length && h('p', { className: 'jd-muted' }, '未记录（本版没有对应批注/决定，不编造动机）'),
+          round.status === 'verified' && h('div', { className: 'jd-actions' },
+            (round.reasons || []).length ? h('button', { type: 'button', disabled: busy, onClick: () => onOpenSource(round) }, '跳源（下载精确物理文件）') : null)))))
+  }
+
+  // P03-W03 A0112：对方 markup 区——逐条 hold/接受/拒绝；Docxodus rev2 ID 只在本
+  // 区决定循环使用（不冒充 OnlyOffice revision-ID）；不支持单元的 diagnostic 具名
+  // 显示，原件仍可在主编辑器人工处理。
+  function renderMarkupPanel({ busy, hasCurrent, items, decisions, onDecision, onRefresh, onDecide }) {
+    const chosen = Object.keys(decisions).length
+    const statusLabel = { supported: '', unsupported: '不可自动处理', malformed: '结构异常', ambiguous: '歧义' }
+    return h('section', { className: 'jd-stage', 'aria-label': '对方修订与批注', 'data-markup-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '对方修订与批注 ', h('span', null, items.length + ' 条')),
+        h('p', { className: 'jd-muted' }, '逐条 hold/接受/拒绝；hold 项不被连带；无法独立应用则整批不写版；同名作者的对方改动保持可见，不算我方批准。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书。'),
+      hasCurrent && h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy, onClick: onRefresh }, '拉取清单'),
+        h('button', { type: 'button', disabled: busy || !chosen, onClick: onDecide }, '整批决定（' + chosen + '）')),
+      hasCurrent && !items.length && h('p', { className: 'jd-muted' }, '当前没有待处理的对方修订（先拉取清单）。'),
+      items.map(row => h('article', { className: 'jd-change', key: row.id, 'data-markup-id': row.id, 'data-markup-kind': row.kind },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '未记作者'), h('span', null, row.kind + '/' + row.family + ' · ' + (row.scope || 'body') + (statusLabel[row.status] ? ' · ' + statusLabel[row.status] : ''))),
+        h('p', { className: 'jd-muted' }, '位置 ' + (row.locations || []).map(place => (place.paragraph === null ? '?' : '段' + place.paragraph) + (place.side ? '(' + place.side + ')' : '') + (place.container ? '[' + place.container + ']' : '')).join('、') || '（未定位）'),
+        (row.text || '') !== '' && h('p', null, row.text),
+        row.diagnostic && h('p', { className: 'jd-error' }, '诊断 ' + row.diagnostic.code + '：' + row.diagnostic.message),
+        h('div', { className: 'jd-actions' },
+          [['accept', '接受'], ['reject', '拒绝'], ['hold', '待议']].map(([value, label]) =>
+            h('button', { type: 'button', key: value, disabled: busy, onClick: () => onDecision(row.id, value),
+              style: decisions[row.id] === value ? { fontWeight: 700 } : undefined }, label))))))
+  }
+
+  // P03-W03 A0113：提案区——register/conflicts/apply；superseded 与 rejected 分色
+  // （superseded=被新提案取代≠否决）；应用失败提案仍 prepared，前一批 open_items
+  // 仍可查看。
+  function renderRegistryPanel({ busy, hasCurrent, registry, onForm, onRefresh, onRegister, onApply }) {
+    const status = registry.status
+    const items = status?.items || []
+    const batches = status?.batch || null
+    const statusLabel = { prepared: 'prepared', applied_native_pending: '已写入修订（待律师决定）', accepted_native: '已接受（原生）', rejected: '已拒绝', superseded: '已取代（非否决）' }
+    const statusClass = { superseded: 'jd-muted', rejected: 'jd-error' }
+    return h('section', { className: 'jd-stage', 'aria-label': '修订登记提案', 'data-registry-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '修订登记提案 ', h('span', null, items.length + ' 条 · 批次 ' + (batches?.batchId || '—'))),
+        h('p', { className: 'jd-muted' }, '登记冻结提案（不动原件字节）；查冲突后成套应用（同 baseRevision，绑定保存事务）；superseded 与 rejected 分色；失败仍可查看前一批 open_items。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书。'),
+      hasCurrent && h('div', { className: 'jd-actions' },
+        h('input', { value: registry.form.target, disabled: busy, placeholder: '段锚（原文短语）', 'aria-label': '段锚', style: { width: 180 }, onChange: event => onForm({ ...registry.form, target: event.target.value }) }),
+        h('input', { value: registry.form.before, disabled: busy, placeholder: '修改前', 'aria-label': '修改前', style: { width: 140 }, onChange: event => onForm({ ...registry.form, before: event.target.value }) }),
+        h('input', { value: registry.form.after, disabled: busy, placeholder: '修改后', 'aria-label': '修改后', style: { width: 140 }, onChange: event => onForm({ ...registry.form, after: event.target.value }) }),
+        h('input', { value: registry.form.reason, disabled: busy, placeholder: '理由（可空）', 'aria-label': '理由', style: { width: 140 }, onChange: event => onForm({ ...registry.form, reason: event.target.value }) }),
+        h('button', { type: 'button', disabled: busy || !registry.form.target.trim() || !registry.form.before || !registry.form.after, onClick: onRegister }, '登记提案'),
+        h('button', { type: 'button', disabled: busy, onClick: onRefresh }, '查状态/open_items'),
+        h('button', { type: 'button', disabled: busy || !items.some(row => row.status === 'prepared'), onClick: onApply }, '成套应用')),
+      batches && batches.openItems?.length ? h('p', { className: 'jd-notice' }, '本批 open_items：' + batches.openItems.join('；')) : null,
+      batches && !batches.openItems?.length && batches.batchId ? h('p', { className: 'jd-muted' }, '本批没有 open_items。') : null,
+      items.map(row => h('article', { className: 'jd-change', key: row.id, 'data-registry-id': row.id, 'data-registry-status': row.status },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.kind + ' · r' + row.baseRevision), h('span', { className: statusClass[row.status] }, statusLabel[row.status] || row.status)),
+        h('p', { className: 'jd-muted' }, '段锚：' + row.target + (row.occurrence ? ' #' + row.occurrence : '')),
+        h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, row.before || row.find || '（—）')),
+        h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, row.after || '（—）')),
+        (row.reason || '') !== '' && h('p', { className: 'jd-muted' }, '理由：' + row.reason))))
   }
 
   // P02-W10 U0070：提案面板——「待建议」（提案服务 pending/recheck，尚未写原件）

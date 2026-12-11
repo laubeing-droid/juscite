@@ -27,6 +27,16 @@ Docxodus 比较面）。许可与逐文件来源如下；改了什么（宿主�
 | `safe-file-name.js`（P02-W01） | redline redline/lib/safe-file-name.ts | 原 23 行命名函数逐字复制；唯一适配=TS 参数类型注解擦除 |
 | `template-batch.js`（P02-W01） | redline redline/lib/template-batch.ts | 整文件复制为 ESM：TS 类型擦除（BatchField/RowFill 注解、`instruction[1]!` 非空断言改合法写法）、import 补 .js 扩展名；两处按固定决定 DOCS-TEMPLATE-BATCH-01 data_rules 收窄：YES/NO 集补中文「是/包含/否/不含」、UNSAFE 由方括号+控制字符收窄为仅控制字符（合法「[支行]」值不拒）；其余函数体逐行保原 |
 | `template-fill-leaf.mjs`（P02-W01） | 方案目录 补读源码\模板纯闭包原件\leaf\template-fill-leaf.mjs | 原字节复制，零改动（cmp 逐字节一致；导出原 fillTemplate/fillTemplateDocx，唯一外部依赖 docxodus/core） |
+| `untrusted-text.js`（P03-W03） | redline redline/lib/untrusted-text.ts | TS→JS 类型擦除；中文/Markdown 字符字面保留语义不变，逐函数保原 |
+| `docx-comments-read.js`（P03-W03） | redline redline/lib/docx-comments.ts | 只取 reader 半部（readDocxComments/acceptedParagraphs 与原 reader helpers，A0112 take）；writer/REF helper（preserveDocxComments/exportDocxComments/withoutCarriedComments/sameXml/liveReferenceControls）不引入；TS→JS |
+| `docx-markup.js`（P03-W03） | redline redline/lib/docx-markup.ts | TS→JS；import 改本目录同族件；原 docx-attribution ourAuthors()（firm-preferences 读面）不搬——counterpartyItems 的 ours 默认改 []（无我方名单=全部改动可见，由调用方注入）；移动 from/to、表行/格式修订真实 kind/family/位置算法逐字保留 |
+| `markup-decisions.js`（P03-W03） | redline services/ingest/src/markup-decisions.ts | TS→JS；docxodus import 改本目录 ./docxodus.js；hold/邻接 merge/嵌套插删整操作不写版规则逐字保留 |
+| `docx-comment-replies.js`（P03-W03） | redline redline/lib/docx-comment-replies.ts | TS→JS；import 改本目录同族件；回复线程/根评论对应、Markdown 转义字面保留与回读核验逐字保留 |
+| `document-return-base-contrast.js`（P03-W03） | redline services/ingest/src/document-return-base-contrast.ts | TS→JS 类型擦除（contract 纯类型 import 剥除）；全部有界覆盖算法逐字保留 |
+| `document-return-identity-clarification.js`（P03-W03） | redline services/ingest/src/document-return-identity-clarification.ts | TS→JS 类型擦除；全部有界覆盖算法逐字保留 |
+| `document-return-matching.js`（P03-W03） | redline services/ingest/src/document-return-matching.ts | 七信号/marker/候选建议逐字保留；两类适配：①原 `../../../redline/lib/zip` parseZip 以同判据本地有界 zip 读取等价替代（同 EOCD/CENTRAL/LOCAL 常量、同加密/unsafePath/重复拒收、同 128MiB 包/256MiB 展开/1000 条目上限、逐条目独立 inflate）；②原 `./document-versions` 注册表读面改 adapter 注入（versions()/readVersionBytes/readLinkedBranch，由 docs/exchanges.js 供行）；marker 的 UUID 正则按现 docs 文书/版本 ID 形态（≤256 字符无控制符）等价改写；sha256Hex 就地 node:crypto 实现 |
+| `document-return-tie-break.js`（P03-W03） | redline services/ingest/src/document-return-tie-break.ts | 全分读/逐候选身份/所有 rival 差异三元组/汇总逐字保留；读版本/模型回调改 adapter 注入（inspectDocumentReturn/readVersion/readVersionBytes/readHistory/paragraphs/compareParagraphs/generate/modelConcurrency）；contract 纯类型剥除 |
+| `clause-history.js`（P03-W03） | redline redline/lib/clause-history.ts | TS→JS 类型擦除（原文件只 import 类型，剥离后零运行时依赖）；保精确文本/唯一 nativeId/split-merge 算法逐字保留；version-compare-contract.ts 同为纯类型契约无运行时代码可取（形状由 version-compare.js 文件头承载） |
 
 客户端 `client/vendor/docxodus/`（P03-W02 新资产目录）：按原 dist 布局从同一 tgz
 抽取 `dist/worker-proxy.js`、`dist/verification-request.js`、`dist/docxodus.worker.js`、
