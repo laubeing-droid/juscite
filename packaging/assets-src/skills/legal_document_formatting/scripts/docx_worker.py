@@ -271,13 +271,28 @@ def ensure_docx_path(path: str, operation: str, must_exist: bool = True) -> Path
     return p
 
 
-def copy_for_output(src: Path, output: str, operation: str) -> Path:
+# P04-W02（A0011）：输出副本显式横向——交换各 section 页宽高（w:w↔w:h）并设
+# orient=landscape，只作用于本次输出副本（copy_for_output 产物），不碰输入原件。
+# 写法与 apply_page 同风格（python-docx section 对象属性）。
+def apply_landscape(path: Path) -> int:
+    doc = Document(str(path))
+    for section in doc.sections:
+        width, height = section.page_width, section.page_height
+        section.orientation = WD_ORIENT.LANDSCAPE
+        section.page_width, section.page_height = height, width
+    doc.save(str(path))
+    return len(doc.sections)
+
+
+def copy_for_output(src: Path, output: str, operation: str, landscape: bool = False) -> Path:
     dst = Path(output).expanduser().resolve()
     if dst.suffix.lower() != ".docx":
         fail("output must end with .docx", operation=operation)
     dst.parent.mkdir(parents=True, exist_ok=True)
     if src != dst:
         shutil.copy2(src, dst)
+    if landscape:
+        apply_landscape(dst)
     return dst
 
 
@@ -870,7 +885,7 @@ def cmd_normalize(args: argparse.Namespace) -> None:
             operation=operation,
             detail=features,
         )
-    dst = copy_for_output(src, args.output, operation)
+    dst = copy_for_output(src, args.output, operation, landscape=getattr(args, "landscape", False))
     scopes = {part.strip() for part in args.scopes.split(",") if part.strip()}
     allowed = {"page", "styles", "body", "headings"}
     if not scopes or not scopes <= allowed:
@@ -904,7 +919,7 @@ def cmd_page(args: argparse.Namespace) -> None:
     operation = "page"
     require_docx(operation)
     src = ensure_docx_path(args.input, operation)
-    dst = copy_for_output(src, args.output, operation)
+    dst = copy_for_output(src, args.output, operation, landscape=getattr(args, "landscape", False))
     try:
         doc = Document(str(dst))
         base = dict(PROFILES[args.profile]["page"])
@@ -958,7 +973,7 @@ def cmd_replace(args: argparse.Namespace) -> None:
     operation = "replace"
     require_docx(operation)
     src = ensure_docx_path(args.input, operation)
-    dst = copy_for_output(src, args.output, operation)
+    dst = copy_for_output(src, args.output, operation, landscape=getattr(args, "landscape", False))
     try:
         doc = Document(str(dst))
         replaced, spanning = replace_in_container(all_paragraphs(doc), args.old, args.new)
@@ -1554,7 +1569,7 @@ def cmd_template_fill(args: argparse.Namespace) -> None:
     if engine == "docxtpl":
         cmd_template_fill_docxtpl(src, args.values, args.output, operation)
         return
-    dst = copy_for_output(src, args.output, operation)
+    dst = copy_for_output(src, args.output, operation, landscape=getattr(args, "landscape", False))
     try:
         values = json.loads(Path(args.values).read_text(encoding="utf-8"))
         if not isinstance(values, dict):
@@ -4299,6 +4314,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--profile", choices=sorted(PROFILES), default="legal-default")
     p.add_argument("--scopes", default="page,styles,body,headings")
     p.add_argument("--allow-complex", action="store_true")
+    # P04-W02（A0011）：显式横向输出副本；注意 --scopes page 的 profile 页面设置在其后
+    # 生效（要横向请勿同时选 page scope）。
+    p.add_argument("--landscape", action="store_true", help="输出副本横向（交换页宽高并设 orient=landscape），不影响输入原件")
     # P02-W02：主题叠加（字体/三色/字阶真实写入 styles；缺字体具名告警回落 profile 默认）。
     p.add_argument("--theme", default=None, help="主题 JSON 文件（font_east_asia/font_latin/body_color/primary_color/secondary_color/typescale）")
     p.set_defaults(func=cmd_normalize)
@@ -4313,6 +4331,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--right", type=float)
     p.add_argument("--header", type=float)
     p.add_argument("--footer", type=float)
+    # P04-W02（A0011）：显式横向输出副本（--landscape 在 copy_for_output 处生效）。
+    p.add_argument("--landscape", action="store_true", help="输出副本横向（交换页宽高并设 orient=landscape），不影响输入原件")
     p.set_defaults(func=cmd_page)
 
     p = sub.add_parser("replace")
@@ -4321,6 +4341,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--old", required=True)
     p.add_argument("--new", required=True)
     p.add_argument("--allow-reflow", action="store_true")
+    # P04-W02（A0011）：显式横向输出副本（--landscape 在 copy_for_output 处生效）。
+    p.add_argument("--landscape", action="store_true", help="输出副本横向（交换页宽高并设 orient=landscape），不影响输入原件")
     p.set_defaults(func=cmd_replace)
 
     p = sub.add_parser("from-markdown")
@@ -4383,6 +4405,8 @@ def build_parser() -> argparse.ArgumentParser:
     # 按模板内 {{ }} 判 docxtpl、其余走 legacy（方括号/optional）。
     p.add_argument("--engine", choices=("auto", "legacy", "docxtpl"), default="auto",
                    help="docxtpl=纯 Jinja 语法（{{ }}/{%% %%}）；legacy=方括号标量替换；auto=按模板内 {{ }} 判定")
+    # P04-W02（A0011）：显式横向输出副本（legacy 分支经 copy_for_output 生效）。
+    p.add_argument("--landscape", action="store_true", help="输出副本横向（交换页宽高并设 orient=landscape），不影响输入原件")
     p.set_defaults(func=cmd_template_fill)
 
     # P03-W50 A1027：参考格式规范化——对齐仅限 --scope 选中源 section；页面几何/

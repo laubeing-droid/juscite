@@ -31302,8 +31302,13 @@ function NonlitApplication({ navigationTarget, onNavigateApplication } = {}) {
 }
 function ContractReviewApplication({ projectId }) {
   const [jobs, setJobs] = useState2([]), [value, setValue] = useState2(null), [form, setForm] = useState2(null), [picked, setPicked] = useState2([]), [author, setAuthor] = useState2("");
+  const [profiles, setProfiles] = useState2([]);
   const [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
   const states = { draft: "\u5C1A\u672A\u5F00\u59CB", running: "\u5BA1\u67E5\u4E2D", partial: "\u90E8\u5206\u5B8C\u6210", completed: "\u5DF2\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" }, phases = { segment: "\u5206\u6BB5\u521D\u5BA1", independent: "\u72EC\u7ACB\u590D\u6838", cross: "\u8DE8\u6BB5\u8054\u52A8" };
+  const profileHints = { "nda-review": "\u4F8B\u5982\uFF1A\u62AB\u9732\u65B9 / \u63A5\u6536\u65B9", "bpo-agreement-review": "\u4F8B\u5982\uFF1A\u5BA2\u6237 / \u4F9B\u5E94\u5546", "commercial-lease-review": "\u4F8B\u5982\uFF1A\u51FA\u79DF\u4EBA / \u627F\u79DF\u4EBA", "credit-agreement-review": "\u4F8B\u5982\uFF1A\u501F\u6B3E\u4EBA / \u8D37\u6B3E\u4EBA", "employment-agreement-review": "\u4F8B\u5982\uFF1A\u96C7\u4E3B / \u96C7\u5458", "guarantee-agreement-review": "\u4F8B\u5982\uFF1A\u4FDD\u8BC1\u4EBA / \u6743\u5229\u4EBA", "shareholder-agreement-review": "\u4F8B\u5982\uFF1A\u591A\u6570\u80A1\u4E1C / \u5C11\u6570\u80A1\u4E1C", "issues-list-draft": "\u4F8B\u5982\uFF1A\u6211\u65B9\u4EE3\u8868\u7684\u5408\u540C\u65B9", "contract-risk-review": "\u4F8B\u5982\uFF1A\u5356\u65B9 / \u4E70\u65B9", "contract-clause-checklist": "\u4F8B\u5982\uFF1A\u6211\u65B9\u4EE3\u8868\u7684\u5408\u540C\u65B9" };
+  const profileSuffix = (key) => key === "contract-risk-review" || key === "contract-clause-checklist" ? "\uFF08\u4E13\u7528/\u8986\u76D6\u6E05\u5355\uFF0C\u4E2D\u56FD\u6CD5\u5408\u540C\u52FF\u9009\uFF09" : "";
+  const severityRank = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 };
+  const severityBadge = (severity) => ({ critical: ["\u81F4\u547D", { border: `1px solid ${color.danger}`, color: color.danger }], high: ["\u9AD8", {}], medium: ["\u4E2D", {}], low: ["\u4F4E", {}], unknown: ["\u5F85\u6838", {}] })[severity] || ["\u5F85\u6838", {}];
   const run = async (fn) => {
     setBusy(true);
     setError("");
@@ -31330,6 +31335,9 @@ function ContractReviewApplication({ projectId }) {
     run(list);
   }, [projectId]);
   useEffect2(() => {
+    api("/nonlit/profiles").then((value2) => setProfiles(value2.profiles)).catch((e) => setError(e.message));
+  }, []);
+  useEffect2(() => {
     if (value?.review.status !== "running") return;
     let active = true;
     const timer = setInterval(() => api("/nonlit/reviews/item?id=" + encodeURIComponent(value.review.id)).then((result) => {
@@ -31345,9 +31353,10 @@ function ContractReviewApplication({ projectId }) {
       clearInterval(timer);
     };
   }, [value?.review.id, value?.review.status]);
-  const freshForm = () => ({ title: "", stance: "", text: "", contractStrategy: { reviewScale: "balanced", ourPartyLabel: "" }, targets: [], primaryIndex: 0, draftSessionId: "draft-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) });
+  const freshForm = () => ({ title: "", stance: "", text: "", contractStrategy: { reviewScale: "balanced", ourPartyLabel: "" }, profile: { key: "", representedParty: "" }, targets: [], primaryIndex: 0, draftSessionId: "draft-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) });
   const setTarget = (index, key, keyValue) => setForm((current) => ({ ...current, targets: current.targets.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: keyValue } : row) }));
   const create = () => run(async () => {
+    if (form.profile.key && !form.profile.representedParty.trim()) throw Error("\u9009\u62E9\u4E13\u9879\u65B9\u6CD5\u65F6\u987B\u586B\u5199\u6211\u65B9\u4EE3\u8868\uFF08\u672A\u660E\u786E\u4EE3\u8868\u65B9\u5148\u5B8C\u6210\u4E00\u6B21\u5FC5\u8981\u8FFD\u95EE\uFF09");
     const targets = form.targets.map((row) => ({ role: row.role, documentId: row.documentId.trim(), revision: Number(row.revision) })).filter((row) => row.documentId);
     const result = await api("/nonlit/reviews/create", {
       project_id: projectId,
@@ -31356,6 +31365,7 @@ function ContractReviewApplication({ projectId }) {
       text: form.text,
       contractStrategy: { reviewScale: form.contractStrategy.reviewScale, ...form.contractStrategy.ourPartyLabel.trim() ? { ourPartyLabel: form.contractStrategy.ourPartyLabel.trim() } : {} },
       draftSessionId: form.draftSessionId,
+      ...form.profile.key ? { profile: { key: form.profile.key, representedParty: form.profile.representedParty.trim() } } : {},
       ...targets.length ? { targets, primaryIndex: form.primaryIndex } : {}
     });
     sessionStorage.setItem("jc.lastReviewId", result.review.id);
@@ -31364,6 +31374,7 @@ function ContractReviewApplication({ projectId }) {
     await list();
     setNotice("\u5BA1\u67E5\u4EFB\u52A1\u5DF2\u4FDD\u5B58\uFF0C\u539F\u6587\u4FDD\u6301\u72EC\u7ACB\u526F\u672C\uFF1B\u70B9\u51FB\u201C\u5F00\u59CB\u5BA1\u67E5\u201D\u8FD0\u884C\u3002");
   });
+  const partyField = form && form.profile.key ? h2("label", null, "\u6211\u65B9\u4EE3\u8868", h2("input", { "aria-label": "\u6211\u65B9\u4EE3\u8868", required: true, placeholder: profileHints[form.profile.key] || "\u6211\u65B9\u4EE3\u8868\u7684\u5408\u540C\u8EAB\u4EFD", value: form.profile.representedParty, onChange: (e) => setForm({ ...form, profile: { ...form.profile, representedParty: e.target.value } }) })) : null;
   const start = () => run(async () => {
     show(await api("/nonlit/reviews/start", { id: value.review.id, expectedRevision: value.review.revision }));
     await list();
@@ -31390,6 +31401,16 @@ function ContractReviewApplication({ projectId }) {
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
     setNotice(`\u6240\u9009${result.export.applied_ids.length}\u6761\u4FEE\u8BA2\u5DF2\u5BFC\u51FA\uFF1A${result.export.path}\u3002\u539F\u6587\u672A\u6539\u3002`);
   });
+  const exportIssues = () => run(async () => {
+    const selected = await select(), result = await api("/nonlit/reviews/issues-docx", { id: selected.review.id, expectedRevision: selected.review.revision, author });
+    show(result);
+    const bytes = Uint8Array.from(atob(result.issues_docx.base64), (c) => c.charCodeAt(0)), url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })), link = document.createElement("a");
+    link.href = url;
+    link.download = "issues \u6E05\u5355-" + selected.review.title + ".docx";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+    setNotice("issues \u6E05\u5355\u5DF2\u751F\u6210\uFF1A" + result.issues_docx.path);
+  });
   return h2(
     "section",
     { "data-contract-review": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
@@ -31408,7 +31429,7 @@ function ContractReviewApplication({ projectId }) {
         e.preventDefault();
         create();
       } },
-      h2("div", { className: "nonlit-fields" }, h2("label", null, "\u5BA1\u67E5\u6807\u9898", h2("input", { "aria-label": "\u5BA1\u67E5\u6807\u9898", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u7ACB\u573A", h2("input", { "aria-label": "\u5BA1\u67E5\u7ACB\u573A", placeholder: "\u4F8B\u5982\uFF1A\u670D\u52A1\u63A5\u53D7\u65B9\uFF1B\u5173\u6CE8\u4ED8\u6B3E\u3001\u9A8C\u6536\u4E0E\u8D23\u4EFB", required: true, value: form.stance, onChange: (e) => setForm({ ...form, stance: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u5C3A\u5EA6", h2("select", { "aria-label": "\u5BA1\u67E5\u5C3A\u5EA6", value: form.contractStrategy.reviewScale, onChange: (e) => setForm({ ...form, contractStrategy: { ...form.contractStrategy, reviewScale: e.target.value } }) }, [["strict", "\u4E25\u683C"], ["balanced", "\u5747\u8861"], ["fast", "\u5FEB\u901F"]].map(([scaleValue, scaleLabel]) => h2("option", { key: scaleValue, value: scaleValue }, scaleLabel)))), h2("label", null, "\u6211\u65B9\u4EE3\u8868\u65B9", h2("input", { "aria-label": "\u6211\u65B9\u4EE3\u8868\u65B9", placeholder: "\u4F8B\u5982\uFF1A\u7532\u65B9\uFF08\u53EF\u7A7A\uFF09", value: form.contractStrategy.ourPartyLabel, onChange: (e) => setForm({ ...form, contractStrategy: { ...form.contractStrategy, ourPartyLabel: e.target.value } }) }))),
+      h2("div", { className: "nonlit-fields" }, h2("label", null, "\u5BA1\u67E5\u6807\u9898", h2("input", { "aria-label": "\u5BA1\u67E5\u6807\u9898", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u7ACB\u573A", h2("input", { "aria-label": "\u5BA1\u67E5\u7ACB\u573A", placeholder: "\u4F8B\u5982\uFF1A\u670D\u52A1\u63A5\u53D7\u65B9\uFF1B\u5173\u6CE8\u4ED8\u6B3E\u3001\u9A8C\u6536\u4E0E\u8D23\u4EFB", required: true, value: form.stance, onChange: (e) => setForm({ ...form, stance: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u5C3A\u5EA6", h2("select", { "aria-label": "\u5BA1\u67E5\u5C3A\u5EA6", value: form.contractStrategy.reviewScale, onChange: (e) => setForm({ ...form, contractStrategy: { ...form.contractStrategy, reviewScale: e.target.value } }) }, [["strict", "\u4E25\u683C"], ["balanced", "\u5747\u8861"], ["fast", "\u5FEB\u901F"]].map(([scaleValue, scaleLabel]) => h2("option", { key: scaleValue, value: scaleValue }, scaleLabel)))), h2("label", null, "\u6211\u65B9\u4EE3\u8868\u65B9", h2("input", { "aria-label": "\u6211\u65B9\u4EE3\u8868\u65B9", placeholder: "\u4F8B\u5982\uFF1A\u7532\u65B9\uFF08\u53EF\u7A7A\uFF09", value: form.contractStrategy.ourPartyLabel, onChange: (e) => setForm({ ...form, contractStrategy: { ...form.contractStrategy, ourPartyLabel: e.target.value } }) })), h2("label", null, "\u4E13\u9879\u65B9\u6CD5", h2("select", { "aria-label": "\u4E13\u9879\u65B9\u6CD5", value: form.profile.key, onChange: (e) => setForm({ ...form, profile: { key: e.target.value, representedParty: "" } }) }, h2("option", { value: "" }, "\u901A\u7528\uFF08\u4E0D\u9009\uFF09"), profiles.map((key) => h2("option", { key, value: key }, key + profileSuffix(key))))), partyField),
       h2(
         "details",
         { "data-review-targets": true },
@@ -31467,7 +31488,11 @@ function ContractReviewApplication({ projectId }) {
             { style: { display: "flex", gap: 8, alignItems: "center" } },
             issue.reanchor !== "needs_reanchor" && h2("input", { type: "checkbox", "aria-label": "\u9009\u7528\u4FEE\u6539 " + (index + 1), disabled: busy || value.review.status === "running", checked: picked.includes(issue.id), onChange: (e) => setPicked(e.target.checked ? [...picked, issue.id] : picked.filter((id) => id !== issue.id)) }),
             issue.reanchor === "needs_reanchor" && h2("span", { "data-reanchor": "needs_reanchor", style: { border: `1px solid ${color.border}`, borderRadius: 4, padding: "1px 6px", fontSize: 12, color: color.danger } }, "\u5F85\u91CD\u65B0\u5B9A\u4F4D"),
-            h2("strong", null, `${index + 1}. ${phases[issue.source.phase]}${issue.source.phase === "cross" ? "" : " \xB7 \u7B2C" + (issue.source.part + 1) + "\u6BB5"}`)
+            h2("strong", null, `${index + 1}. ${phases[issue.source.phase]}${issue.source.phase === "cross" ? "" : " \xB7 \u7B2C" + (issue.source.part + 1) + "\u6BB5"}`),
+            (() => {
+              const [label, badgeStyle] = severityBadge(issue.severity);
+              return h2("span", { "data-review-severity": issue.severity, style: { border: `1px solid ${color.border}`, borderRadius: 4, padding: "1px 6px", fontSize: 12, ...issue.severity === "critical" ? { borderColor: color.danger, color: color.danger } : {} } }, "\u4E25\u91CD\u5EA6\uFF1A" + label);
+            })()
           ),
           h2("p", null, "\u539F\u6587\uFF1A", h2("q", null, issue.quote)),
           h2("p", null, "\u5EFA\u8BAE\u6539\u4E3A\uFF1A", issue.replacement || "\uFF08\u5220\u9664\u6240\u5F15\u539F\u6587\uFF09"),
@@ -31478,7 +31503,7 @@ function ContractReviewApplication({ projectId }) {
         h2("div", { className: "nonlit-form", style: { marginTop: 20 } }, h2("p", { className: "nonlit-muted" }, "\u76F8\u4E92\u91CD\u53E0\u7684\u5EFA\u8BAE\u9700\u6BD4\u8F83\u540E\u53EA\u9009\u4E00\u6761\u3002\u4EC5\u5C06\u5F53\u524D\u52FE\u9009\u9879\u5199\u6210Word\u63D2\u5165/\u5220\u9664\u4FEE\u8BA2\u3002"), h2("div", { className: "nonlit-actions" }, button("\u4FDD\u5B58\u6240\u9009\u4FEE\u8BA2", () => run(async () => {
           await select();
           setNotice("\u6240\u9009\u4FEE\u8BA2\u5DF2\u4FDD\u5B58");
-        }), busy || value.review.status === "running"), h2("label", null, "\u4FEE\u8BA2\u7F72\u540D", h2("input", { "aria-label": "\u4FEE\u8BA2\u7F72\u540D", value: author, onChange: (e) => setAuthor(e.target.value) })), button("\u5BFC\u51FA\u6240\u9009Word\u4FEE\u8BA2", download, busy || value.review.status === "running" || !author.trim(), { style: { ...primaryControl, opacity: busy || value.review.status === "running" || !author.trim() ? 0.55 : 1 } }))),
+        }), busy || value.review.status === "running"), h2("label", null, "\u4FEE\u8BA2\u7F72\u540D", h2("input", { "aria-label": "\u4FEE\u8BA2\u7F72\u540D", value: author, onChange: (e) => setAuthor(e.target.value) })), button("\u5BFC\u51FA\u6240\u9009Word\u4FEE\u8BA2", download, busy || value.review.status === "running" || !author.trim(), { style: { ...primaryControl, opacity: busy || value.review.status === "running" || !author.trim() ? 0.55 : 1 } }), button("\u751F\u6210 issues \u6E05\u5355", exportIssues, busy || value.review.status === "running" || !value.issues.length || !author.trim(), { "data-review-issues-docx": true, style: { opacity: busy || value.review.status === "running" || !value.issues.length || !author.trim() ? 0.55 : 1 } }))),
         value.review.last_export.path && h2("p", { "aria-label": "\u4E0A\u6B21\u5408\u540C\u4FEE\u8BA2\u5BFC\u51FA" }, "\u4E0A\u6B21\u5BFC\u51FA\uFF1A" + value.review.last_export.path)
       ) : h2("p", { className: "nonlit-muted" }, value.review.status === "completed" ? "\u672C\u8F6E\u5BA1\u67E5\u672A\u63D0\u51FA\u4FEE\u6539\u610F\u89C1\uFF0C\u4ECD\u9700\u4EBA\u5DE5\u6838\u5BF9\u5408\u540C\u3002" : "\u5C1A\u672A\u53D6\u5F97\u6709\u6548\u610F\u89C1\uFF0C\u5931\u8D25\u6216\u53D6\u6D88\u4E0D\u4F1A\u8BB0\u4F5C\u5BA1\u67E5\u901A\u8FC7\u3002")
     ) : jobs.length ? h2("ul", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u4EFB\u52A1", style: { listStyle: "none", padding: 0 } }, jobs.map((job) => h2("li", { key: job.id, style: { borderBottom: "1px solid var(--ds-border)", padding: "10px 0" } }, button(job.title, () => run(() => open(job.id)), busy), h2("span", { className: "nonlit-muted", style: { marginLeft: 12 } }, states[job.status])))) : h2("p", { className: "nonlit-muted" }, "\u8FD8\u6CA1\u6709\u5408\u540C\u5BA1\u67E5\u4EFB\u52A1\uFF0C\u70B9\u51FB\u201C\u65B0\u5EFA\u5408\u540C\u5BA1\u67E5\u201D\u8BFB\u53D6\u6216\u7C98\u8D34\u5168\u6587\u3002")

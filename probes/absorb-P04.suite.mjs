@@ -436,3 +436,248 @@ section('P04-W01', '合同审查主链增强：创建策略与幂等、段落锚
     await rig.close();
   }
 });
+
+section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照、critical 白名单、issues 清单投影与降级', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { inflateRawSync } = await import('node:zlib');
+
+  // —— 隔离资料根：合成 skills 根（十份合成 SKILL.md，各自唯一锚行）+ 空根（降级场景）——
+  const PROFILE_KEYS = ['nda-review','bpo-agreement-review','commercial-lease-review','credit-agreement-review','employment-agreement-review','guarantee-agreement-review','shareholder-agreement-review','issues-list-draft','contract-risk-review','contract-clause-checklist'];
+  const anchorOf = key => 'P04-W02合成清单锚：' + key + ' 逐项核对全文。';
+  let skillRoot = '', emptyRoot = '';
+  const savedRoots = process.env.JUSCITE_SKILL_ROOTS, savedUserRoot = process.env.JUSCITE_USER_SKILL_ROOT;
+
+  const issue = (quote, replacement, reason, severity) => ({ quote, occurrence: 1, replacement, reason, severity, sources: ['合成来源'], links: [] });
+  const genericText = '保密条款一，双方互负义务。接收方义务条款二。披露方义务条款三。\n';
+  const mainText = ['第一条 保密信息定义与范围。', '第二条 接收方未经许可不得披露保密信息。', '第三条 本协议适用中国法律。', '第四条 协议期满自动终止。'].join('\n') + '\n';
+  const raText = '第一条　甲条内容一，文字。\n第二条　乙条内容二，锚句在这里。\n第三条　丙条内容三。\n';
+  // title -> {segment|independent|cross: issues 数组 | 'hang'}
+  const scripts = {};
+  const promptOf = new Map();
+  let threadSeq = 0, turnSeq = 0;
+  const turns = new Map();
+  const titleOf = displayText => { const m = /：(.+)$/.exec(String(displayText || '')); return m ? m[1] : ''; };
+  const phaseOf = prompt => prompt.includes('逐项审查当前合同分段') ? 'segment' : prompt.includes('独立复核当前合同分段') ? 'independent' : 'cross';
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], extra: async (req, res) => {
+    if (!String(req.url).startsWith('/v1/threads')) return false;
+    const u = new URL(req.url, 'http://127.0.0.1');
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    const send = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    if (req.method === 'POST' && u.pathname === '/v1/threads') { send({ id: 'syn-thread-' + (++threadSeq) }); return true; }
+    const turnMatch = /\/v1\/threads\/[^/]+\/turns\/([^/]+)$/.exec(u.pathname);
+    if (turnMatch && req.method === 'GET') { send(turns.get(turnMatch[1]) || { status: 'running' }); return true; }
+    if (turnMatch && req.method === 'POST' && u.pathname.endsWith('/interrupt')) { send({ ok: true }); return true; }
+    if (req.method === 'POST' && /\/v1\/threads\/[^/]+\/turns$/.test(u.pathname)) {
+      const turnId = 'syn-turn-' + (++turnSeq);
+      const title = titleOf(body.displayText), phase = phaseOf(String(body.prompt || ''));
+      promptOf.set(title + '|' + phase, String(body.prompt || ''));
+      const scripted = (scripts[title] || {})[phase];
+      turns.set(turnId, scripted === 'hang' ? { status: 'running' } : { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify({ issues: Array.isArray(scripted) ? scripted : [] }) }] });
+      send({ turnId });
+      return true;
+    }
+    send({}); return true;
+  } });
+
+  try {
+    skillRoot = join(rig.root, 'skills'); emptyRoot = join(rig.root, 'empty-skills');
+    mkdirSync(emptyRoot, { recursive: true });
+    for (const key of PROFILE_KEYS) { mkdirSync(join(skillRoot, key), { recursive: true }); writeFileSync(join(skillRoot, key, 'SKILL.md'), anchorOf(key) + '\n', 'utf8'); }
+
+    const waitReview = async (id, predicate, timeoutMs = 30000) => {
+      const started = Date.now();
+      for (;;) {
+        const value = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(id), undefined, 'cases');
+        assert.equal(value.status, 200, JSON.stringify(value.body));
+        if (predicate(value.body)) return value.body;
+        if (Date.now() - started > timeoutMs) throw new Error('等待审查状态超时：' + JSON.stringify(value.body.review));
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    };
+    const createReview = async (title, text, profile) => {
+      const payload = { project_id: project.id, title, stance: '合成立场', text, ...(profile ? { profile } : {}) };
+      const created = await rig.request('/nonlit/reviews/create', payload, 'cases');
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      const started = await rig.request('/nonlit/reviews/start', { id: created.body.review.id, expectedRevision: created.body.review.revision }, 'cases');
+      assert.equal(started.status, 200, JSON.stringify(started.body));
+      return created.body.review.id;
+    };
+
+    // 底料：非诉项目
+    const project = (await rig.request('/nonlit/save', { title: 'P04-W02 探针项目', party_name: '合成对方', kind: 'nonlit', status: 'active' }, 'cases')).body.project;
+
+    // 预期：/nonlit/profiles 只回 key 清单（供下拉，不回传全文），顺序与白名单一致
+    const profilesList = await rig.request('/nonlit/profiles', undefined, 'cases');
+    assert.equal(profilesList.status, 200);
+    assert.deepEqual(profilesList.body.profiles, PROFILE_KEYS);
+
+    // 必补·失败：未知 profile key 400
+    const badKey = await rig.request('/nonlit/reviews/create', { project_id: project.id, title: '坏profile', stance: '立场', text: genericText, profile: { key: 'no-such-profile', representedParty: '甲方' } }, 'cases');
+    assert.equal(badKey.status, 400);
+    assert.match(badKey.body.message, /未知的专项方法/);
+    // 必补·失败：未填代表方 400 具名报错，不产生半建任务
+    const reviewsBefore = (await rig.request('/nonlit/reviews?project_id=' + encodeURIComponent(project.id), undefined, 'cases')).body.reviews.length;
+    const noParty = await rig.request('/nonlit/reviews/create', { project_id: project.id, title: '缺代表方', stance: '立场', text: genericText, profile: { key: 'nda-review', representedParty: '   ' } }, 'cases');
+    assert.equal(noParty.status, 400);
+    assert.match(noParty.body.message, /我方代表方/);
+    const reviewsAfter = (await rig.request('/nonlit/reviews?project_id=' + encodeURIComponent(project.id), undefined, 'cases')).body.reviews.length;
+    assert.equal(reviewsAfter, reviewsBefore);
+
+    // —— 降级：JUSCITE_SKILL_ROOTS/JUSCITE_USER_SKILL_ROOT 指向空根（contract-risk-review
+    //    在打包快照中缺位，全根未命中成立），promptFor 明示降级且不中断 ——
+    process.env.JUSCITE_SKILL_ROOTS = emptyRoot;
+    process.env.JUSCITE_USER_SKILL_ROOT = emptyRoot;
+    const degradeId = await createReview('D降级审查', genericText, { key: 'contract-risk-review', representedParty: '买方' });
+    const degradeDone = await waitReview(degradeId, value => value.review.status === 'completed');
+    assert.match(promptOf.get('D降级审查|segment'), /专项清单未装，按通用口径审/);
+    assert.equal(degradeDone.review.status, 'completed');
+    // issues-docx：无意见审查 400 具名报错（不产生空清单）
+    const emptyDocx = await rig.request('/nonlit/reviews/issues-docx', { id: degradeId, expectedRevision: degradeDone.review.revision, author: '探针署名' }, 'cases');
+    assert.equal(emptyDocx.status, 400);
+    assert.match(emptyDocx.body.message, /没有可列入清单的审查意见/);
+
+    // —— 注入快照：切到合成根，同一 key 再次命中（未命中不缓存）；十份 profile + NDA 两侧 + 通用对照 ——
+    process.env.JUSCITE_SKILL_ROOTS = skillRoot;
+    const injectionPlan = [
+      ['NDA披露方审查', 'nda-review', '披露方'], ['NDA接收方审查', 'nda-review', '接收方'],
+      ['BPO客户审查', 'bpo-agreement-review', '客户'], ['租约出租审查', 'commercial-lease-review', '出租人'],
+      ['信贷借方审查', 'credit-agreement-review', '借款人'], ['雇佣雇主审查', 'employment-agreement-review', '雇主'],
+      ['保证人审查', 'guarantee-agreement-review', '保证人'], ['股东多数审查', 'shareholder-agreement-review', '多数股东'],
+      ['清单起草审查', 'issues-list-draft', '我方代表的合同方'], ['芬兰买方审查', 'contract-risk-review', '买方'],
+      ['CUAD覆盖审查', 'contract-clause-checklist', '签约方'],
+    ];
+    const ids = await Promise.all(injectionPlan.map(([title, key, party]) => createReview(title, genericText, { key, representedParty: party })));
+    const noProfileId = await createReview('N通用审查', genericText, null);
+    await Promise.all([...injectionPlan.map(([title]) => title), 'N通用审查'].map(title => waitReview(title === 'N通用审查' ? noProfileId : ids[injectionPlan.findIndex(([t]) => t === title)], value => value.review.status === 'completed')));
+    for (const [title, key, party] of injectionPlan) {
+      const prompt = promptOf.get(title + '|segment');
+      assert.ok(prompt.includes(anchorOf(key)), title + ' 的 prompt 未注入合成清单全文');
+      assert.ok(prompt.includes('只报告代表方（' + party + '）相关风险与起草错误'), title + ' 的 prompt 未注入代表方约束行');
+    }
+    // NDA 两侧约束随角色翻转；芬兰/CUAD 仅显式选用时注入
+    assert.ok(promptOf.get('NDA披露方审查|segment').includes('（披露方）') && promptOf.get('NDA接收方审查|segment').includes('（接收方）'));
+    const generalPrompt = promptOf.get('N通用审查|segment');
+    for (const key of PROFILE_KEYS) assert.ok(!generalPrompt.includes(anchorOf(key)), '未选 profile 的审查 prompt 不应含专项清单');
+
+    // —— critical 白名单 + 缺引文拒绝：模型回执 severity=critical 落库；伪造引文段失败 ——
+    scripts['主审查'] = {
+      segment: [
+        issue('第二条 接收方未经许可不得披露保密信息。', '第二条 接收方未经许可不得披露或使用保密信息。', '缺保密使用限制，签署前必须解决', 'critical'),
+        issue('第一条 保密信息定义与范围。', '第一条 保密信息定义、范围与例外。', '定义过窄需扩大', 'high'),
+        issue('第三条 本协议适用中国法律。', '第三条 本协议适用中国法律；争议提交约定的仲裁机构。', '争议解决条款缺失', 'medium'),
+        issue('第四条 协议期满自动终止。', '', '建议删除该句并补充存续条款', 'low'),
+      ],
+      independent: [], cross: [],
+    };
+    scripts['主审查'].independent = [issue('原文中不存在的伪造句子', 'x', '伪造引文', 'high')];
+    const mainId = await createReview('主审查', mainText, null);
+    const mainDone = await waitReview(mainId, value => value.review.status !== 'running');
+    assert.equal(mainDone.review.status, 'partial');
+    const criticalIssue = mainDone.issues.find(item => item.severity === 'critical');
+    assert.ok(criticalIssue && criticalIssue.quote === '第二条 接收方未经许可不得披露保密信息。');
+    const indStep = mainDone.steps.find(step => step.phase === 'independent');
+    assert.equal(indStep.status, 'failed');
+    assert.match(indStep.error, /无匹配或有多处匹配/);
+
+    // —— issues-docx 投影：版本冲突 409；正确投影（表头/四档降序/Overall/删除表述）；last_export 不动 ——
+    const beforeDocx = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(mainId), undefined, 'cases');
+    const lastExportBefore = JSON.stringify(beforeDocx.body.review.last_export);
+    const conflictDocx = await rig.request('/nonlit/reviews/issues-docx', { id: mainId, expectedRevision: 1, author: '探针署名' }, 'cases');
+    assert.equal(conflictDocx.status, 409);
+    assert.match(conflictDocx.body.message, /版本冲突|刷新核对/);
+    const docx = await rig.request('/nonlit/reviews/issues-docx', { id: mainId, expectedRevision: beforeDocx.body.review.revision, author: '探针署名' }, 'cases');
+    assert.equal(docx.status, 200, JSON.stringify(docx.body));
+    assert.ok(typeof docx.body.issues_docx.base64 === 'string' && docx.body.issues_docx.base64.length > 0);
+    assert.ok(typeof docx.body.issues_docx.path === 'string' && docx.body.issues_docx.path.endsWith('.docx'));
+    // 解码 DOCX 提取 document.xml 段落文本（buildZip 为 deflateRaw）
+    const documentXmlOf = base64 => {
+      const bytes = Buffer.from(base64, 'base64');
+      let eocd = -1;
+      for (let i = bytes.length - 22; i >= 0; i--) if (bytes.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+      const count = bytes.readUInt16LE(eocd + 10);
+      let central = bytes.readUInt32LE(eocd + 16);
+      for (let n = 0; n < count; n++) {
+        const nameLen = bytes.readUInt16LE(central + 28), extraLen = bytes.readUInt16LE(central + 30), commentLen = bytes.readUInt16LE(central + 32);
+        const name = bytes.toString('utf8', central + 46, central + 46 + nameLen);
+        if (name === 'word/document.xml') {
+          const localOffset = bytes.readUInt32LE(central + 42);
+          const dataStart = localOffset + 30 + bytes.readUInt16LE(localOffset + 26) + bytes.readUInt16LE(localOffset + 28);
+          return inflateRawSync(bytes.subarray(dataStart, dataStart + bytes.readUInt32LE(central + 20))).toString('utf8');
+        }
+        central += 46 + nameLen + extraLen + commentLen;
+      }
+      return '';
+    };
+    const linesOf = xml => xml.split('</w:p>').map(part => { const m = /<w:t[^>]*>([\s\S]*?)<\/w:t>/.exec(part); return m ? m[1] : ''; }).filter(t => t.trim());
+    const documentXml = documentXmlOf(docx.body.issues_docx.base64);
+    assert.ok(documentXml.includes('wordprocessingml'), '未解出 document.xml');
+    const lines = linesOf(documentXml);
+    assert.equal(lines[0], '| Issue | Current Position | Proposed Change |');
+    assert.equal(lines[1], '| --- | --- | --- |');
+    const severityOfLine = line => (/\（(critical|high|medium|low)\）/.exec(line) || [])[1];
+    assert.equal(severityOfLine(lines[2]), 'critical');
+    assert.ok(lines[2].includes('第二条 接收方未经许可不得披露保密信息。'));
+    assert.deepEqual(lines.slice(2, 6).map(severityOfLine), ['critical', 'high', 'medium', 'low']);
+    assert.ok(lines[5].includes('删除该表述'));
+    assert.equal(lines[6], '| Overall Negotiation Position | 阻断（须签署前解决） | |');
+    assert.equal(lines.length, 7);
+    assert.equal(JSON.stringify(docx.body.review.last_export), lastExportBefore);
+    // 导出回执不丢 critical：select+export 后 detail issues 仍带 critical
+    const selected = await rig.request('/nonlit/reviews/select', { id: mainId, expectedRevision: docx.body.review.revision, ids: [criticalIssue.id] }, 'cases');
+    assert.equal(selected.status, 200);
+    const exported = await rig.request('/nonlit/reviews/export', { id: mainId, expectedRevision: selected.body.review.revision, author: '探针署名' }, 'cases');
+    assert.equal(exported.status, 200);
+    assert.ok(exported.body.export.applied_ids.includes(criticalIssue.id));
+    assert.ok(exported.body.issues.some(item => item.id === criticalIssue.id && item.severity === 'critical'));
+
+    // —— 待重新定位项不进清单：构造 needs_reanchor 后投影只剩有效意见行（先创建、改库漂移、再启动）——
+    scripts['RA重锚审查'] = { segment: [issue('甲条内容一', '', '甲条建议删除该句', 'low'), issue('锚句在这里', '锚句在这里（改）', '锚句建议', 'high')], independent: [], cross: [] };
+    const raCreated = await rig.request('/nonlit/reviews/create', { project_id: project.id, title: 'RA重锚审查', stance: '合成立场', text: raText }, 'cases');
+    assert.equal(raCreated.status, 200, JSON.stringify(raCreated.body));
+    const raId = raCreated.body.review.id;
+    const { DatabaseSync } = await import('node:sqlite');
+    const probeDb = new DatabaseSync(join(rig.root, 'registry.db'));
+    probeDb.prepare('UPDATE nonlit_reviews SET original_text=? WHERE id=?').run(raText.replace('文字。\n第二条', '文字。\n\n\n第二条'), raId);
+    probeDb.close();
+    const raStart = await rig.request('/nonlit/reviews/start', { id: raId, expectedRevision: raCreated.body.review.revision }, 'cases');
+    assert.equal(raStart.status, 200, JSON.stringify(raStart.body));
+    const raDone = await waitReview(raId, value => value.review.status === 'completed');
+    const raReanchor = raDone.issues.find(item => item.reanchor === 'needs_reanchor');
+    assert.ok(raReanchor);
+    const raDocx = await rig.request('/nonlit/reviews/issues-docx', { id: raId, expectedRevision: raDone.review.revision, author: '探针署名' }, 'cases');
+    assert.equal(raDocx.status, 200);
+    const raLines = linesOf(documentXmlOf(raDocx.body.issues_docx.base64));
+    assert.equal(raLines.length, 4);
+    assert.ok(raLines[2].includes('甲条内容一') && raLines[2].includes('删除该表述'));
+    assert.equal(raLines[3], '| Overall Negotiation Position | 低（仅供参考） | |');
+    assert.ok(!raLines.some(line => line.includes('锚句在这里')), '待重新定位意见不应进入清单投影');
+
+    // —— 必补·取消：运行中取消后 profile_json 与已存意见保留 ——
+    scripts['C取消审查'] = { segment: [issue('保密条款一', '保密条款一（改）。', '保留意见', 'low')], independent: 'hang', cross: [] };
+    const cancelId = await createReview('C取消审查', genericText, { key: 'nda-review', representedParty: '披露方' });
+    await waitReview(cancelId, value => value.review.status === 'running' && value.steps.some(step => step.phase === 'independent' && step.status === 'running'));
+    const cancelled = await rig.request('/nonlit/reviews/cancel', { id: cancelId }, 'cases');
+    assert.equal(cancelled.status, 200);
+    assert.deepEqual(JSON.parse(cancelled.body.review.profile_json), { key: 'nda-review', representedParty: '披露方' });
+    assert.equal(cancelled.body.issues.filter(item => item.quote === '保密条款一').length, 1);
+
+    // —— 构建面：客户端产物含专项方法下拉/critical 徽标/issues 清单按钮（esbuild charset=ascii，中文按 \uXXXX 转义比对）——
+    const built = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    const escapeCjk = s => s.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const hasBuilt = s => built.includes(escapeCjk(s));
+    assert.ok(hasBuilt('专项方法') && hasBuilt('我方代表'));
+    assert.ok(built.includes('data-review-severity'));
+    assert.ok(built.includes('data-review-issues-docx'));
+    assert.ok(hasBuilt('专用/覆盖清单，中国法合同勿选'));
+  } finally {
+    if (savedRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedRoots;
+    if (savedUserRoot === undefined) delete process.env.JUSCITE_USER_SKILL_ROOT; else process.env.JUSCITE_USER_SKILL_ROOT = savedUserRoot;
+    await rig.close();
+  }
+});
+
