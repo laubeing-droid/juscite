@@ -2399,3 +2399,434 @@ section('P03-W05', '客户端批量处置、待决改动锁、跟踪模式串行
   }
 });
 
+
+
+section('P03-W07', '文档读取定位、书签条款、变更 watch、统一错误壳与选区工具五件', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = shellRequire('jszip');
+  const step = label => console.log('P03W07::' + label);
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+  const rig = await absorbRig({ prefix: 'abs-p03-w07-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+  try {
+    // ===== Part 1：服务端面——合成三条款 DOCX 导入 → docx_edit 写独立修订 →
+    // baseRevision 过期 409（版本冲突必补场景，走 P03-W04 docx_edit 现链）。
+    step('1 服务端 docx_edit 现链与版本冲突 409');
+    const clauseDocx = paragraphs => {
+      const zip = new JSZip();
+      const body = paragraphs.map(text => '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>').join('');
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + W + '"><w:body>' + body + '</w:body></w:document>');
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    const originalBytes = await clauseDocx(['甲方应按约交付。', '乙方未按期交付的，每日按千分之一计付违约金。', '本协议受中华人民共和国法律管辖。']);
+    const imported = await rig.api('/docx/import', { filename: 'P03W07条款.docx', contentBase64: originalBytes.toString('base64') });
+    const docId = imported.document.id;
+    assert.equal(imported.revision, 1, '导入应为版本 1');
+    const applied = await rig.tool('docx_edit', { document_id: docId, expected_revision: 1, author: 'Juscite Agent',
+      edits: [{ find: '按约交付', replace: '按期交付', context_before: '甲方应', context_after: '。' }] });
+    assert.equal(applied.status, 'applied', 'docx_edit 现链应写独立修订');
+    const staleEdit = await rig.tool('docx_edit', { document_id: docId, expected_revision: 1, author: 'Juscite Agent',
+      edits: [{ find: '千分之一', replace: '万分之五', context_before: '每日按', context_after: '计付违约金' }] }).then(() => null, error => error);
+    assert.ok(staleEdit && (staleEdit.docsStatus === 409 || /409|新版本/.test(staleEdit.message)), '应用时 baseRevision 过期应具名 409（版本冲突不覆盖）');
+
+    // ===== Part 2：客户端函数以注入 fake nativeApi 的隔离类驱动 =====
+    step('2 esbuild 打包真实客户端源');
+    const { build } = shellRequire('esbuild');
+    const clientDir = join(repo, 'plugins', 'dsh-engine', 'docs', 'client');
+    // 产物落 shell-source/out/probes：react/react-dom 是宿主 external，须在
+    // shell-source node_modules 解析（沿 P03-W05 同款）。
+    shellRequire('node:fs').mkdirSync(join(repo, 'shell-source', 'out', 'probes'), { recursive: true });
+    const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w07-docs-client.cjs');
+    await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
+      platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+    const client = shellRequire(bundlePath).default;
+    for (const fn of ['officeError', 'officeUnknownError', 'documentProtectionState', 'searchWindow', 'stripLeadingEnumerator', 'gatherExtraScopes', 'findRanges', 'bookmarkNameFor', 'bookmarkClauses', 'goToBookmark', 'watchDocumentChanges', 'useSelectionSafe', 'selectionConflict', 'buildSelectionToolRequest', 'createSelectionToolRunner', 'selectionTools', 'SELECTION_TOOLS']) {
+      assert.ok(client[fn] !== undefined, '构建产物应导出 locate- 区函数：' + fn);
+    }
+
+    // fake nativeApi（钉住成员按 vendor sdk 7.4.1 实查面实现；Search 为逐段字面匹配）
+    const makeRange = (doc, text, paragraphIndex, hitStart, hitLength) => ({
+      text, paragraphIndex, hitStart, hitLength,
+      // 真实 ApiRange.GetText() 返回命中 span 文本（非整段），fake 保持一致
+      GetText() { return this.text.slice(this.hitStart, this.hitStart + this.hitLength); },
+      Search(needle, matchCase) {
+        const hay = matchCase ? text : text.toLowerCase(), nee = matchCase ? needle : String(needle).toLowerCase();
+        const hits = []; let at = hay.indexOf(nee);
+        while (at >= 0) { hits.push(makeRange(doc, text, paragraphIndex, at, nee.length)); at = hay.indexOf(nee, at + nee.length); }
+        return hits;
+      },
+      AddBookmark(name) {
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) throw new Error('书签名不合法（须字母开头、字母/下划线/数字，≤40）');
+        doc.__bookmarks[name] = { paragraphIndex, start: hitStart, end: hitStart + hitLength };
+        doc.__bookmarkLog.push({ name, paragraphIndex });
+      },
+      Select() { doc.__lastSelected = { paragraphIndex, start: hitStart, end: hitStart + hitLength }; },
+    });
+    const makeDoc = (paragraphs, extras = {}) => {
+      const doc = {
+        __bookmarks: {}, __bookmarkLog: [], __lastSelected: null,
+        paragraphs, headerTexts: extras.headerTexts || [], footnotes: extras.footnotes || [],
+        Search(needle, matchCase = false) {
+          const hits = [];
+          paragraphs.forEach((text, index) => {
+            const hay = matchCase ? text : text.toLowerCase(), nee = matchCase ? String(needle) : String(needle).toLowerCase();
+            let at = hay.indexOf(nee);
+            while (at >= 0) { hits.push(makeRange(doc, text, index, at, nee.length)); at = hay.indexOf(nee, at + nee.length); }
+          });
+          return hits;
+        },
+        GetAllBookmarksNames() { return Object.keys(doc.__bookmarks); },
+        GetBookmarkRange(name) {
+          const anchor = doc.__bookmarks[name];
+          if (!anchor) return null;
+          return makeRange(doc, paragraphs[anchor.paragraphIndex] ?? '', anchor.paragraphIndex, anchor.start, anchor.end - anchor.start);
+        },
+        GetSections() {
+          return [{ GetHeader(type) { return doc.headerTexts.length && type === 'default' ? { GetElementsCount: () => doc.headerTexts.length, GetElement: index => ({ GetText: () => doc.headerTexts[index] }) } : null },
+            GetFooter() { return null } }];
+        },
+        GetFootnotesFirstParagraphs() { return doc.footnotes.map((text, index) => makeRange(doc, text, 'footnote-' + index, 0, text.length)); },
+      };
+      return doc;
+    };
+    const makeNativeApi = (doc, { protectionEditType = null, selection = '', bounds = [[0, 0], [0, 10]], failOnCallbackIndex = null } = {}) => {
+      const api = {
+        __callbacks: new Map(),
+        GetDocument() { return doc },
+        asc_getDocumentProtection() { return protectionEditType == null ? null : { asc_getEditType: () => protectionEditType } },
+        asc_GetSelectedText() { return selection },
+        asc_GetSelectionBounds() { return bounds },
+        asc_registerCallback(name, fn) {
+          const count = [...api.__callbacks.values()].reduce((sum, list) => sum + list.length, 0);
+          if (failOnCallbackIndex != null && count === failOnCallbackIndex) throw new Error('模拟第 3 个事件注册失败');
+          if (!api.__callbacks.has(name)) api.__callbacks.set(name, []);
+          api.__callbacks.get(name).push(fn);
+        },
+        asc_unregisterCallback(name, fn) { const list = api.__callbacks.get(name); if (list) { const at = list.indexOf(fn); if (at >= 0) list.splice(at, 1); } },
+        emit(name, payload) { for (const fn of [...(api.__callbacks.get(name) || [])]) fn(payload); },
+        liveCount() { return [...api.__callbacks.values()].reduce((sum, list) => sum + list.length, 0); },
+      };
+      return api;
+    };
+
+    // ===== Part 3：A0132 搜索定位族 =====
+    step('3 findRanges 定位/容差/ambiguous/scope');
+    const paragraphs1 = [
+      '甲方应在十日内支付首期款项，并在三十日内完成验收交付。',
+      '金额为壹佰万元(含税)。',
+      '逾期按日计付违约金，每日按千分之一计付。',
+      '乙方未按期交付的，每日按合同总额的千分之一计付违约金。',
+      '附件一约定：保密条款：双方对本协议内容负有保密义务。',
+      '合同正文约定：保密条款：双方对本协议内容负有保密义务。',
+      '补充协议约定：保密条款：双方对本协议内容负有保密义务。',
+      '本协议自双方签字盖章之日起生效，有效期一年，期满前三十日任何一方可书面通知不再续期。',
+      '续期须另签书面协议，未尽事宜双方协商解决。',
+      '交付成果应符合国家标准。',
+      '迟延履行责任：' + '任何一方迟延履行本协议项下义务的，每迟延一日按未履行部分金额的千分之一向守约方支付违约金，且累计不超过合同总额的百分之二十，守约方同时有权要求继续履行。'.repeat(6),
+    ];
+    const api1 = makeNativeApi(makeDoc(paragraphs1, { footnotes: ['脚注说明：违约金上限以合同总额为准。'], headerTexts: ['合成合同页眉·保密'] }));
+    const locate = (query, options) => client.findRanges(api1, query, options);
+    // 预期 A0132-1：唯一目标准确定位，无随机首项
+    const exactHit = locate('甲方应在十日内支付首期款项');
+    assert.equal(exactHit.status, 'found', '唯一目标应准确定位');
+    assert.equal(exactHit.range.paragraphIndex, 0, '命中应落在原段落');
+    // 预期 A0132-2：同文多处明确 ambiguous，不落第一个
+    const ambiguous = locate('保密条款：双方对本协议内容负有保密义务。');
+    assert.equal(ambiguous.status, 'ambiguous', '同文 3 处应明确 ambiguous');
+    assert.equal(ambiguous.candidates.length, 3, '候选应列全部 3 处');
+    assert.ok(ambiguous.candidates.every(row => row.scope === 'body'), '候选应带 scope');
+    // 预期 A0132-3：全角/半角标点容差双向（各用一个只有对应形态正文的独立文档，
+    // 排除精确命中干扰——查询形态与正文不同时才走容差变体）
+    const halfOnlyDoc = makeDoc(['金额为壹佰万元(含税)。']);
+    const halfTolerant = client.findRanges(makeNativeApi(halfOnlyDoc), '金额为壹佰万元（含税）');
+    assert.equal(halfTolerant.status, 'found', '全角查询→半角正文应经容差变体找到');
+    assert.equal(halfTolerant.needle, '金额为壹佰万元(含税)', '命中的 needle 应是半角变体');
+    const fullOnlyDoc = makeDoc(['金额为壹佰万元（含税）。']);
+    const fullTolerant = client.findRanges(makeNativeApi(fullOnlyDoc), '金额为壹佰万元(含税)');
+    assert.equal(fullTolerant.status, 'found', '半角查询→全角正文应经容差变体找到');
+    assert.equal(fullTolerant.needle, '金额为壹佰万元（含税）', '命中的 needle 应是全角变体');
+    // 预期 A0132-4：文字不同不得因变体/通配通过全 range 复核
+    assert.equal(client.findRanges(makeNativeApi(halfOnlyDoc), '金额为贰佰万元（含税）').status, 'not_found', '文字不同（壹→贰）不得因标点变体通过');
+    // 预期 A0132-5：自动编号剥离后能找到（13/14 编号合同段）
+    const strippedHit = locate('13.1 乙方未按期交付的');
+    assert.equal(strippedHit.status, 'found', '带编号查询应剥离后定位');
+    assert.equal(strippedHit.range.paragraphIndex, 3, '编号剥离命中原条款段');
+    assert.equal(locate('14.3 交付成果应符合国家标准').status, 'found', '14.x 编号剥离定位');
+    // 预期 A0132-6：跨段 >255 中文分窗（首行锚定）与 >255 单行硬窗
+    const crossParagraph = locate('本协议自双方签字盖章之日起生效，有效期一年，期满前三十日任何一方可书面通知不再续期。\n续期须另签书面协议。');
+    assert.equal(crossParagraph.status, 'found', '跨段查询应按首行窗口定位');
+    assert.equal(crossParagraph.range.paragraphIndex, 7, '跨段查询应锚在首行所在段');
+    const longLine = paragraphs1[10];
+    assert.ok(longLine.length > 255, '合成材料应含 >255 单行');
+    const longHit = locate(longLine);
+    assert.equal(longHit.status, 'found', '>255 中文单行应分窗定位');
+    assert.equal(longHit.range.paragraphIndex, 10, '分窗命中原段');
+    // 预期 A0132-7：body/页眉同文各一处——指定 scope 直接搜该 scope，不因 body 恰有同文跳错页眉
+    const doc2 = makeDoc(['质量保证：乙方交付成果符合国家标准。'], { headerTexts: ['质量保证：乙方交付成果符合国家标准。'] });
+    const api2 = makeNativeApi(doc2);
+    const headerHit = client.findRanges(api2, '质量保证：乙方交付成果符合国家标准。', { scope: 'header' });
+    assert.equal(headerHit.status, 'found', '指定 header scope 应直接搜页眉');
+    assert.equal(headerHit.scope, '页眉', 'header 命中应标页眉而非 body');
+    assert.equal(headerHit.range, null, '页眉面无原生 range（文本面候选），如实标注');
+    const bodyHit2 = client.findRanges(api2, '质量保证：乙方交付成果符合国家标准。');
+    assert.equal(bodyHit2.scope, 'body', '未指定 scope 走 body 快路径');
+    // 预期 A0132-8：未知 scope 在所有 story 列候选（body+页眉两处同文 → 两候选）
+    const unknownScope = client.findRanges(api2, '质量保证：乙方交付成果符合国家标准。', { scope: 'textbox' });
+    assert.equal(unknownScope.status, 'ambiguous', '未知 scope 应列所有 story 候选');
+    assert.deepEqual(unknownScope.candidates.map(row => row.scope).sort(), ['body', '页眉'], '候选应覆盖 body 与页眉两 story');
+    // 预期 A0132-9：脚注 extra scope 顺序补搜（body 未命中）
+    const footnoteHit = client.findRanges(api1, '违约金上限以合同总额为准');
+    assert.equal(footnoteHit.status, 'found', 'body 缺失应补搜脚注');
+    assert.equal(footnoteHit.scope, '脚注', '脚注命中应标 scope');
+    // 预期 A0132-10：空查询与不就绪 native
+    assert.equal(locate('   ').status, 'not_found', '空查询返回 not_found 不抛');
+    assert.throws(() => client.findRanges({}, '任意文本'), error => error.kind === 'unsupported', 'native 不就绪应抛 unsupported');
+
+    // ===== Part 4：A0061 书签条款 + 跳转 =====
+    step('4 bookmarkClauses/goToBookmark');
+    // 预期 A0061-1：同文 3 处只在所选（上下文冻结）原 native 段创建书签
+    const bookmarkApi = api1;
+    const bookmarkResult = await client.bookmarkClauses(bookmarkApi, [
+      { id: 'issue-7', query: '保密条款：双方对本协议内容负有保密义务。', contextBefore: '补充协议约定：' },
+      { id: 'issue-8', query: '甲方应在十日内支付首期款项' },
+    ]);
+    assert.equal(bookmarkResult.created.length, 2, '两条款书签应创建');
+    // '-' 非合法书名字符（SDK 规则 \pL(\pL|_|\pN){0,39}），净化转 '_'：juscite_issue_7
+    const frozenName = bookmarkResult.created[0].name;
+    assert.equal(frozenName, 'juscite_issue_7', '书签名= juscite_ + 稳定 ID（非法字符净化）');
+    const bookmarkLog1 = bookmarkApi.GetDocument().__bookmarkLog.filter(row => row.name === frozenName);
+    assert.equal(bookmarkLog1.length, 1, '同文 3 处只创建 1 个书签');
+    assert.equal(bookmarkLog1[0].paragraphIndex, 6, '书签应落在上下文冻结的补充协议段（不选首个同文）');
+    const bookmarkLog2 = bookmarkApi.GetDocument().__bookmarkLog.filter(row => row.name === 'juscite_issue_8');
+    assert.equal(bookmarkLog2[0].paragraphIndex, 0, '唯一条款书签落原段');
+    // 预期 A0061-2：编辑段前文字后书签随原件重开仍定位
+    bookmarkApi.GetDocument().paragraphs[6] = '（修订一）补充协议约定：保密条款：双方对本协议内容负有保密义务。';
+    const reJump = client.goToBookmark(bookmarkApi, frozenName);
+    assert.equal(reJump.status, 'jumped', '编辑后书签仍定位');
+    assert.ok(reJump.text.includes('保密条款'), '跳转返回书签范围文本');
+    // 预期 A0061-3：删除书签再跳 → 失效显示，不跳首个同文
+    delete bookmarkApi.GetDocument().__bookmarks[frozenName];
+    const goneJump = client.goToBookmark(bookmarkApi, frozenName);
+    assert.equal(goneJump.status, 'gone', '删除书签应显示失效');
+    assert.equal(goneJump.name, frozenName, '失效应携带来源 ID（书签名）');
+    assert.ok(bookmarkApi.GetDocument().__lastSelected === null || bookmarkApi.GetDocument().__lastSelected.paragraphIndex !== 4, '失效跳转不得选中首个同文段');
+    // 预期 A0061-4：无上下文的多处目标不选首项，失败带候选数
+    const ambiguousBookmark = await client.bookmarkClauses(bookmarkApi, [{ id: 'issue-9', query: '保密条款：双方对本协议内容负有保密义务。' }]);
+    assert.equal(ambiguousBookmark.created.length, 0, '未冻结的多处目标不创建书签');
+    assert.ok(/3 处/.test(ambiguousBookmark.failed[0].reason), '失败应带候选数且不选首项');
+    // 预期 A0061-5：书签名规则（juscite_ + ID 净化 ≤40 且匹配 SDK 字母开头规则）
+    const chineseName = client.bookmarkNameFor('提案-001');
+    assert.ok(/^juscite_[A-Za-z0-9_]{1,32}$/.test(chineseName) && chineseName.length <= 40, '中 ID 书签名应净化且 ≤40：' + chineseName);
+    assert.equal(client.bookmarkNameFor('p'.repeat(60)).length, 40, '超长 ID 截断至 40');
+
+    // ===== Part 5：A0065 watchDocumentChanges =====
+    step('5 watch 订阅/回滚/keepAlive');
+    const watchApi = makeNativeApi(makeDoc(['观察段']));
+    // 预期 A0065-1：正文与评论分别订阅（1 modified + 3 comment）
+    let paragraphFires = 0, commentKinds = [];
+    let cleanup = client.watchDocumentChanges(watchApi, {
+      onParagraph: () => { paragraphFires++; },
+      onComment: event => { commentKinds.push(event.kind); },
+    });
+    assert.equal(watchApi.liveCount(), 4, '正文 1 + 评论 3 共 4 个注册');
+    watchApi.emit('asc_onDocumentModifiedChanged', true);
+    watchApi.emit('asc_onDocumentModifiedChanged', false);
+    watchApi.emit('asc_onAddComment', {});
+    watchApi.emit('asc_onChangeCommentData', {});
+    watchApi.emit('asc_onRemoveComment', {});
+    assert.equal(paragraphFires, 1, 'modified=false 不触发正文刷新');
+    assert.deepEqual(commentKinds, ['add', 'change', 'remove'], '评论三事件分别触发');
+    // 预期 A0065-2：连续挂载/卸载/切页 keepAlive 不重复订阅
+    cleanup(); cleanup();
+    assert.equal(watchApi.liveCount(), 0, 'cleanup 幂等注销全部');
+    let paragraphFires2 = 0;
+    cleanup = client.watchDocumentChanges(watchApi, { onParagraph: () => { paragraphFires2++; } });
+    watchApi.emit('asc_onDocumentModifiedChanged', true);
+    assert.equal(paragraphFires2, 1, '重挂载后恰触发一次');
+    cleanup();
+    watchApi.emit('asc_onDocumentModifiedChanged', true);
+    assert.equal(paragraphFires2, 1, '卸载后不再触发 UI 写状态');
+    assert.equal(watchApi.liveCount(), 0, '卸载后无残留句柄（keepAlive 不重复订阅）');
+    // 预期 A0065-3：模拟第 3 个事件注册失败——前 2 个回滚且只有既有 poll 兜底
+    const failApi = makeNativeApi(makeDoc(['失败段']), { failOnCallbackIndex: 2 });
+    assert.throws(() => client.watchDocumentChanges(failApi, { onParagraph: () => {}, onComment: () => {} }),
+      error => error.name === 'OfficeError' && /模拟第 3 个事件注册失败/.test(error.message) && error.kind === 'unknown',
+      '第 3 个注册失败应具名抛出（保具体内容）');
+    assert.equal(failApi.liveCount(), 0, '失败后前 2 个已注册句柄全部回滚（只剩既有 poll 兜底）');
+    // 预期 A0065-4：OnlyOffice 无 selection 回调——onSelection 不注册
+    const selApi = makeNativeApi(makeDoc(['选区段']));
+    const selCleanup = client.watchDocumentChanges(selApi, { onSelection: () => {} });
+    assert.equal(selApi.liveCount(), 0, '无 selection 回调：不注册任何句柄');
+    selCleanup();
+
+    // ===== Part 6：A0128 统一错误壳与保护检测 =====
+    step('6 officeError 分类与保护样本');
+    // 预期 A0128-1：protected/not_found/anchor_ambiguous/unsupported 四类 typed 错误
+    for (const [kind, keyword] of [['protected', '受保护'], ['not_found', '未在文书中找到'], ['anchor_ambiguous', '出现多处'], ['unsupported', '不支持']]) {
+      const error = client.officeError(kind);
+      assert.equal(error.name, 'OfficeError', kind + ' 错误名应为 OfficeError');
+      assert.equal(error.kind, kind, kind + ' kind 应保留');
+      assert.equal(error.code, kind, kind + ' code 应保留');
+      assert.ok(error.message.includes(keyword), kind + ' 中文提示应含「' + keyword + '」');
+    }
+    // 预期 A0128-2：保护样本（限制编辑）——existence + editType 判定，语言无关
+    assert.equal(client.documentProtectionState(null), null, '无 native 应判未保护');
+    assert.equal(client.documentProtectionState({ asc_getDocumentProtection: () => ({ asc_getEditType: () => 2 }) }), null, 'editType=None(2) 判未保护');
+    const protectedState = client.documentProtectionState({ asc_getDocumentProtection: () => ({ asc_getEditType: () => 3 }) });
+    assert.equal(protectedState?.kind, 'protected', '只读保护样本应返回 protected');
+    assert.ok(protectedState.reason.includes('只读'), '保护原因应具名（只读）');
+    // 预期 A0128-3：中文错误不依赖 English substring——保护判定只看 native 状态
+    const chineseApi = makeNativeApi(makeDoc(['任意']), { protectionEditType: 4 });
+    assert.equal(client.documentProtectionState(chineseApi)?.editType, 4, '仅修订保护样本判 protected（不经英文文本匹配）');
+    // 预期 A0128-4：原生未知错误保具体内容，不统一变保护
+    const unknownError = client.officeUnknownError('批注写入', new Error('权限校验失败：用户无写权限'));
+    assert.equal(unknownError.kind, 'unknown', '未知错误 kind=unknown 不变保护');
+    assert.ok(unknownError.message.includes('权限校验失败'), '未知错误应保具体中文内容');
+    // 预期 A0128-5：保护文书上书签创建具名拒绝（不假 not_found）
+    const protectedApi = makeNativeApi(makeDoc(['条款段']), { protectionEditType: 3 });
+    await assert.rejects(client.bookmarkClauses(protectedApi, [{ id: 'x', query: '条款段' }]),
+      error => error.kind === 'protected', '保护文书书签创建应抛 protected');
+    // 预期 A0128-6：目标缺失返回 not_found 语义（未找到，具名不冒充其他分类）
+    const missBookmark = await client.bookmarkClauses(api1, [{ id: 'miss-1', query: '根本不存在的条款文本' }]);
+    assert.ok(/未找到/.test(missBookmark.failed[0].reason), '目标缺失应具名未找到');
+
+    // ===== Part 7：A0155 选区五件 =====
+    step('7 useSelectionSafe/冲突/runner/面板');
+    // 预期 A0155-1：useSelectionSafe 读文本+范围锚；读取失败返回 null 不沿用旧值
+    const snapDoc = makeDoc(['选区A文本', '选区B文本']);
+    const selA = makeNativeApi(snapDoc, { selection: '选区A文本', bounds: [[10, 20]] });
+    const snapshotA = client.useSelectionSafe(selA, { id: 'doc-x', revision: 3 });
+    assert.equal(snapshotA.text, '选区A文本', '快照应带选区文本');
+    assert.equal(snapshotA.documentId, 'doc-x', '快照应带 documentId');
+    assert.equal(snapshotA.revision, 3, '快照应带 revision');
+    assert.ok(JSON.parse(snapshotA.anchor), '快照应带范围锚');
+    const brokenApi = { asc_GetSelectedText() { throw new Error('读取失败'); } };
+    assert.equal(client.useSelectionSafe(brokenApi, { id: 'doc-x', revision: 3 }), null, '读取失败返回 null（不沿用旧值）');
+    // 预期 A0155-2：冲突规则——分析 A 后转选 B，应用必须回 A 或提示冲突，不得改 B
+    const snapshotB = { documentId: 'doc-x', revision: 3, text: '选区B文本', anchor: '[[80,20]]' };
+    assert.equal(client.selectionConflict(snapshotA, snapshotA), null, '同快照无冲突');
+    assert.ok(client.selectionConflict(snapshotB, snapshotA).includes('选区文字已变化'), '转选 B（文字不同）应提示冲突');
+    assert.ok(client.selectionConflict({ ...snapshotA, anchor: '[[99,99]]' }, snapshotA).includes('选区位置已变化'), '同文换位置应提示冲突');
+    assert.ok(client.selectionConflict({ ...snapshotA, revision: 4 }, snapshotA).includes('已升版'), '文书升版应提示冲突');
+    assert.ok(client.selectionConflict(null, snapshotA).includes('不可读取'), '选区读取失败应拒绝应用（不沿用旧值）');
+    // 预期 A0155-3：五件请求契约——rewrite 绑快照+docx_edit 声明；risk/compliance 仅分析
+    const rewriteRequest = client.buildSelectionToolRequest('rewrite', snapshotA, { mode: 'simplify', tone: 'protective', instruction: '上限调低' });
+    assert.ok(rewriteRequest.includes('选区A文本') && rewriteRequest.includes(snapshotA.anchor), 'rewrite 请求应绑定快照文本与锚');
+    assert.ok(rewriteRequest.includes('docx_edit') && rewriteRequest.includes('独立 Word 原生修订'), 'rewrite 请求应声明应用走 docx_edit 独立修订');
+    assert.ok(rewriteRequest.includes('simplify') && rewriteRequest.includes('protective') && rewriteRequest.includes('上限调低'), 'mode/tone/额外要求应结构化携带');
+    const riskRequest = client.buildSelectionToolRequest('risk', snapshotA, {});
+    assert.ok(riskRequest.includes('仅分析，不写原件'), 'risk 请求应声明仅分析不写原件');
+    assert.ok(riskRequest.includes('建议性判断'), 'risk 请求应声明建议非统计概率');
+    const complianceRequest = client.buildSelectionToolRequest('compliance', snapshotA, {});
+    assert.ok(complianceRequest.includes('中国法语境') && complianceRequest.includes('不使用美国法规默认清单'), 'compliance 请求应声明中国法语境');
+    assert.ok(complianceRequest.includes('unknown'), 'compliance 请求应声明依据缺失标 unknown');
+    assert.throws(() => client.buildSelectionToolRequest('nonsense', snapshotA), error => error.kind === 'unsupported', '未知工具应抛 unsupported');
+    assert.throws(() => client.buildSelectionToolRequest('rewrite', { ...snapshotA, text: '' }), error => error.kind === 'anchor_ambiguous', '无选区请求应抛 anchor_ambiguous');
+    // 预期 A0155-4：runner——分析、取消（中断后不写）、冲突不误改 B、应用走 docx_edit
+    const runnerApi = makeNativeApi(snapDoc, { selection: '选区A文本', bounds: [[10, 20]] });
+    const askCalls = [];
+    const patches = [];
+    const runner = client.createSelectionToolRunner({
+      askAgent: async request => { askCalls.push(request); return { tool: 'rewrite', payload: { before: '选区A文本', after: '选区A改写文本', reason: '简化义务表述' } }; },
+      readSnapshot: () => client.useSelectionSafe(runnerApi, { id: 'doc-x', revision: 3 }),
+      notify: patch => patches.push(patch),
+    });
+    const rewritePayload = await runner.run('rewrite', { mode: 'rewrite', tone: 'balanced' });
+    assert.deepEqual(rewritePayload, { before: '选区A文本', after: '选区A改写文本', reason: '简化义务表述' }, '分析应返回结构 payload');
+    assert.equal(askCalls.length, 1, '分析恰好发出一次请求');
+    assert.ok(patches.filter(row => row.busy).length >= 1 && patches.at(-1).result?.tool === 'rewrite', '状态应经历 busy→result');
+    // 取消：分析回合可中断，中断后不写——askAgent 用可放行 deferred 模拟侧会话，
+    // 取消后迟到的分析结果按 runId 丢弃（旧结果仅属于旧快照），不追加任何写入请求
+    const slowCalls = [];
+    let releaseSlow;
+    const slowRunner = client.createSelectionToolRunner({
+      askAgent: request => { slowCalls.push(request); return new Promise(resolve => { releaseSlow = resolve; }); },
+      readSnapshot: () => snapshotA, notify: () => {},
+    });
+    const pending = slowRunner.run('risk');
+    slowRunner.cancel();
+    releaseSlow({ tool: 'risk', payload: { level: 'red', findings: [] } });
+    const cancelledPayload = await pending;
+    assert.equal(cancelledPayload, null, '取消后分析结果丢弃（迟到结果不落卡）');
+    assert.equal(slowCalls.length, 1, '取消只中断等待，不追加任何写入请求（中断后不写）');
+    // 冲突：分析 A 后转选 B → 应用拒绝且不发送写入
+    runnerApi.asc_GetSelectedText = () => '选区B文本';
+    runnerApi.asc_GetSelectionBounds = () => [[80, 20]];
+    const conflictResult = { tool: 'rewrite', snapshot: snapshotA, payload: { before: '选区A文本', after: '改写B不该写入', reason: '' } };
+    await assert.rejects(runner.applyRewrite(conflictResult, { readCurrent: () => client.useSelectionSafe(runnerApi, { id: 'doc-x', revision: 3 }), notify: () => {} }),
+      error => /应用冲突/.test(error.message) && /选区文字已变化|选区位置已变化/.test(error.message), '转选 B 后应用应具名冲突拒绝');
+    assert.equal(askCalls.length, 1, '冲突路径不得发送写入请求（不误改 B）');
+    // 升版冲突：分析后文书升版 → 拒绝
+    await assert.rejects(runner.applyRewrite(conflictResult, { readCurrent: () => ({ ...snapshotA, revision: 4 }), notify: () => {} }),
+      error => /已升版/.test(error.message), '升版后应用应具名拒绝');
+    // 应用成功：回到 A → docx_edit 指令带 find/replace/expected_revision
+    runnerApi.asc_GetSelectedText = () => '选区A文本';
+    runnerApi.asc_GetSelectionBounds = () => [[10, 20]];
+    const applied2 = await runner.applyRewrite(conflictResult, {
+      readCurrent: () => client.useSelectionSafe(runnerApi, { id: 'doc-x', revision: 3 }), notify: () => {}, entry: { id: 'doc-x', revision: 3 },
+    });
+    assert.equal(applied2.applied, true, '回到 A 后应用成功');
+    assert.equal(askCalls.length, 2, '应用恰好再发一次请求');
+    assert.ok(askCalls[1].includes('docx_edit') && askCalls[1].includes('"选区A文本"') && askCalls[1].includes('expected_revision=3'), '应用请求应携带 find/replace/expected_revision');
+    // 预期 A0155-5：五件面板渲染——无选区隐藏；结果卡按契约；explain 落批注只渲染不接线
+    const h = shellRequire('react').createElement;
+    assert.equal(client.selectionTools({ selection: null, state: null }), null, '无选区面板隐藏');
+    assert.equal(client.selectionTools({ selection: { text: '' }, state: null }), null, '空选区面板隐藏');
+    const collect = panel => {
+      const flat = [];
+      const walk = node => {
+        if (!node || typeof node !== 'object' || !node.props) return;
+        flat.push(node);
+        const children = node.props.children;
+        if (Array.isArray(children)) children.forEach(walk);
+        else if (children) walk(children);
+      };
+      walk(panel);
+      return flat;
+    };
+    const panel = collect(client.selectionTools({ selection: snapshotA, state: { tool: 'rewrite', busy: false, result: { tool: 'rewrite', snapshot: snapshotA, payload: { before: '选区A文本', after: '改写文本', reason: '' } } } }));
+    assert.ok(panel.some(node => node.props['data-selection-tools'] === '1'), '面板应渲染');
+    assert.equal(panel.filter(node => node.props['data-selection-tool']).length, 5, '五件工具按钮应齐全');
+    assert.ok(panel.some(node => node.props['data-selection-apply']), 'rewrite 结果卡应有应用按钮');
+    assert.ok(panel.some(node => node.props['data-selection-result'] === 'rewrite'), 'rewrite 结果卡应按契约渲染');
+    const explainPanel = collect(client.selectionTools({ selection: snapshotA, state: { tool: 'explain', busy: false, result: { tool: 'explain', snapshot: snapshotA, payload: { text: '解释文本', comment: '批注稿' } } } }));
+    const pendingButton = explainPanel.find(node => node.props['data-selection-comment-pending']);
+    assert.ok(pendingButton && pendingButton.props.disabled === true, 'explain 落批注按钮本包只渲染不接线（disabled）');
+    // risk 无写入按钮（未点写入不改原件）
+    const riskPanel = collect(client.selectionTools({ selection: snapshotA, state: { tool: 'risk', busy: false, result: { tool: 'risk', snapshot: snapshotA, payload: { level: 'yellow', findings: [{ name: '迟延风险', description: '违约金上限未谈定' }] } } } }));
+    assert.ok(!riskPanel.some(node => node.props['data-selection-apply']), 'risk 结果卡无写入按钮');
+    // searchWindow/stripLeadingEnumerator 纯函数边界
+    assert.ok(client.searchWindow('a'.repeat(300) + ' tail words here to trim').length <= 255, 'searchWindow 应窗口化超长查询');
+    assert.equal(client.searchWindow('第一行\n第二行'), '第一行', 'searchWindow 取首个非空行');
+    assert.equal(client.stripLeadingEnumerator('13.1 违约责任'), '违约责任', '数字编号剥离');
+    assert.equal(client.stripLeadingEnumerator('第5.2条 乙方责任'), '乙方责任', '第N条形态剥离');
+    assert.equal(client.stripLeadingEnumerator('甲方应在十日内支付'), '', '无编号不剥离');
+    assert.equal(client.stripLeadingEnumerator('Section 4. 保密义务'), '保密义务', '英文 Section 编号剥离');
+
+    // ===== Part 8：构建产物标记 + 无新服务端文件 =====
+    step('8 构建产物标记');
+    const builtClient = readFileSync(join(clientDir, 'index.js'), 'utf8');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['asc_getDocumentProtection', 'asc_GetSelectedText', 'asc_GetSelectionBounds', 'GetAllBookmarksNames', 'GetBookmarkRange', 'AddBookmark', 'asc_onDocumentModifiedChanged', 'asc_onAddComment', 'asc_onChangeCommentData', 'asc_onRemoveComment',
+      'data-selection-tools', 'data-selection-apply', 'data-selection-conflict', 'data-selection-cancel', 'data-selection-comment-pending', 'data-selection-tool',
+      '选区工具', '落批注（待接线）', '应用冲突', '未唯一定位（不选首项）', '文书已升版', '仅分析，不写原件']) {
+      assert.ok(builtClient.includes(marker) || builtClient.includes(escapedLiteral(marker)), '构建产物应含本包标记：' + marker);
+    }
+    assert.ok(!builtClient.includes('matchWildcards'), 'ASCII wildcard 变体不得进入构建产物（卡已判不搬）');
+    const { spawnSync } = await import('node:child_process');
+    const check = spawnSync(process.execPath, ['--check', join(repo, 'plugins', 'dsh-engine', 'docs', 'index.js')], { encoding: 'utf8' });
+    assert.equal(check.status, 0, 'docs 服务端入口 node --check 通过（本包无新服务端文件）');
+  } finally {
+    await rig.close();
+  }
+});

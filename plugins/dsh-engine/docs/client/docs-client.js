@@ -499,7 +499,7 @@
           manifest.manifest.conditions.map(row => h('p', { className: 'jd-muted', key: row.delivery_id },
             row.delivery_id + '：' + row.items.map(item => (item.item || '') + ' [' + (item.status || 'gap') + (item.owner ? ' · ' + item.owner : '') + ']').join('；'))))))
   }
-  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication } = {}) {
+  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
@@ -564,6 +564,11 @@
     // （salvage，{id,bytes}）与其 2 秒去抖快照计时器——dirty 草稿在挂载失败/重开时保留。
     const [editorFailure, setEditorFailure] = useState(null)
     const salvagedBytes = useRef(null), salvageTimer = useRef(null)
+    // P03-W07（A0155）：选区工具五件状态（工具/快照/结果卡/冲突/运行序号）+ 选区
+    // 响应面（OnlyOffice 无 selection 回调，沿现 500ms 轮询形态读 useSelectionSafe，
+    // 读失败置 null 不沿用旧值——无选区面板隐藏）。
+    const [selectionTool, setSelectionTool] = useState({ tool: 'rewrite', busy: false, cancelled: false, error: '', snapshot: null, result: null, conflict: null })
+    const [selectionLive, setSelectionLive] = useState(null)
     const salvageSnapshot = async () => {
       salvageTimer.current = null
       if (!editor.current || !dirtyRef.current || !documentRef.current) return
@@ -957,6 +962,41 @@
       await refreshRegistry()
       if (alive.current) setNotice('提案已成套应用 · r' + result.revision + '（applied_native_pending）')
     })
+    // P03-W07（A0155）：选区五件动作——运行逻辑在模块级 createSelectionToolRunner
+    //（可注入驱动），DocsPage 只接线：快照读 useSelectionSafe、通道 onAskAgent（现
+    // Pi）、状态落 setSelectionTool。结果卡来自请求返回的结构对象（探针/宿主直返）
+    // 或 selectionResult prop（Agent 会话面回传，同 changePreview 通道形态）。
+    const selectionRunner = useRef(null)
+    if (!selectionRunner.current) selectionRunner.current = createSelectionToolRunner({
+      askAgent: onAskAgent,
+      readSnapshot: () => { const native = editor.current?.nativeApi; return native ? useSelectionSafe(native, documentRef.current) : null },
+      notify: patch => { if (alive.current) setSelectionTool(state => ({ ...state, ...patch })) },
+    })
+    const runSelectionTool = tool => act(() => selectionRunner.current.run(tool))
+    const cancelSelectionTool = () => selectionRunner.current.cancel()
+    const applySelectionRewrite = () => act(() => selectionRunner.current.applyRewrite(selectionTool.result, {
+      readCurrent: () => { const native = editor.current?.nativeApi; return native ? useSelectionSafe(native, documentRef.current) : null },
+      notify: patch => { if (alive.current) setSelectionTool(state => ({ ...state, ...patch })) },
+      entry: documentRef.current,
+    }).then(applied => { if (applied && alive.current) setNotice('改写已提交 docx_edit：写入独立原生修订，可在修订审阅中接受/拒绝') }))
+    // P03-W07：Agent 会话面回传的结构结果卡（同 changePreview prop 通道形态；
+    // 宿主接线归 Agent 会话面——本包只接 prop 渲染，不建第二模型/路由）。
+    useEffect(() => {
+      if (!selectionResult) return
+      setSelectionTool(state => ({ ...state, busy: false, result: selectionResult }))
+    }, [selectionResult])
+    // P03-W07：选区响应面——500ms 轮询读选区快照（读失败置 null 不沿用旧值；
+    // 无选区面板隐藏）。只在文本/锚/版本变化时落新对象，避免常驻重渲染。
+    useEffect(() => {
+      const poll = setInterval(() => {
+        const native = editor.current?.nativeApi
+        if (!native) { setSelectionLive(null); return }
+        const next = useSelectionSafe(native, documentRef.current)
+        setSelectionLive(previous => (previous && next && previous.documentId === next.documentId && previous.revision === next.revision && previous.text === next.text && previous.anchor === next.anchor) ? previous : next)
+      }, 500)
+      if (poll && poll.unref) poll.unref()
+      return () => clearInterval(poll)
+    }, [])
     // P03-W02 C029：对比参考版本——先保存未保存编辑（读当前已保存版本字节），再选
     // 参考 DOCX；按次创建可取消 worker，compareDocuments+getRevisions 出预览；版本
     // 或参考改变即作废（renderComparePanel 按 currentRevision 校验）。
@@ -1581,6 +1621,10 @@
               if (alive.current) setNotice('已拒绝提案 · ' + result.proposal.id)
             }),
           }),
+          // P03-W07（A0155）：选区工具五件面板——无选区隐藏（selectionLive 读失败/
+          // 空选区即 null）；分析走 runSelectionTool（onAskAgent 通道），应用走
+          // applySelectionRewrite（冲突具名提示不误写）。
+          selectionTools({ selection: selectionLive, state: selectionTool, onRun: runSelectionTool, onApply: applySelectionRewrite, onCancel: cancelSelectionTool }),
           // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
           renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: row => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
           renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
@@ -2147,8 +2191,482 @@
           block.kind === 'dataset' && h('button', { type: 'button', disabled: busy, onClick: () => onRender?.(block) }, '渲染图表')))))
   }
 
+  // ===== P03-W07（A0061/A0065/A0128/A0132/A0155）：文档读取定位、书签条款、变更
+  // watch、统一错误壳与选区工具五件——ms-word-addin office/ 五文件与 features/tools/
+  // 五件按卡转录适配（来源仓库/版本/逐件映射与改法登记见 PROVENANCE.md P03-W07 节）。
+  // Word.run/range/Office binding 全部换已读 OnlyOffice 7.4.1 原生 API（vendor sdk
+  // 实查钉住成员：ApiDocument.Search(text,matchCase)/GetBookmarkRange/
+  // GetAllBookmarksNames、ApiRange.AddBookmark/GetText/Select、
+  // asc_registerCallback/asc_unregisterCallback、asc_getDocumentProtection、
+  // asc_GetSelectedText/asc_GetSelectionBounds）；原业务规则与纯函数保留；
+  // 当前 raw CAS 不变。
+
+  // ---- A0128：OfficeError typed 错误壳（kinds：protected/not_found/
+  // anchor_ambiguous/unsupported；照 ms-word-addin run.ts OfficeError 形状做
+  // 错误工厂，调用方统一抛）。用户提示为中文，不依赖 English substring 匹配。
+  const OFFICE_ERROR_HINTS = {
+    protected: '文书受保护或只读，无法修改：请在编辑器「保护/限制编辑」菜单解除限制，或另存副本后操作。',
+    not_found: '目标文本未在文书中找到：请核对原文（引号、标点或自动编号可能与正文不同）。',
+    anchor_ambiguous: '目标文本在文书中出现多处：请先选中具体位置再操作，或补充上下文后重试。',
+    unsupported: '当前编辑器不支持该操作：请在 Word/OnlyOffice 原生菜单中处理。',
+  }
+  function officeError(kind, message) {
+    const hint = OFFICE_ERROR_HINTS[kind] || '文书操作未完成。'
+    const error = new Error(message ? hint + '（' + message + '）' : hint)
+    error.name = 'OfficeError'
+    error.kind = kind
+    error.code = kind
+    return error
+  }
+  // 原生未知错误：保具体内容具名上升，不统一变 protected（A0128：原生未知错误
+  // 保具体内容，不统一变保护）。
+  function officeUnknownError(operation, failure) {
+    const message = String((failure && failure.message) || failure || '')
+    const error = new Error(operation + '未完成：' + (message || '原因未知'))
+    error.name = 'OfficeError'
+    error.kind = 'unknown'
+    error.code = failure && failure.code ? failure.code : undefined
+    return error
+  }
+  // 保护检测：native asc_getDocumentProtection 存在性判断（pinned SDK E9f 实有）；
+  // 判定面沿 vendor documenteditor main/app.js 同款——asc_getEditType() 对照
+  // Asc.c_oAscEDocProtect（{Comments:0,Forms:1,None:2,ReadOnly:3,TrackedChanges:4}，
+  // pinned sdk-all.js Asc.USa 映射实查），非 None 即受保护。未保护/不可用返回 null。
+  function documentProtectionState(api) {
+    if (!api || typeof api.asc_getDocumentProtection !== 'function') return null
+    let state
+    try { state = api.asc_getDocumentProtection() } catch { return null }
+    const editType = state && typeof state.asc_getEditType === 'function' ? state.asc_getEditType() : null
+    if (state == null || editType == null || editType === 2) return null
+    const labels = { 0: '仅批注', 1: '仅表单', 3: '只读', 4: '仅修订' }
+    return { kind: 'protected', reason: '文书已设置保护：' + (labels[editType] || '限制编辑'), editType }
+  }
+
+  // ---- A0132：搜索定位族（容差升级/枚举剥离/extra scopes）。
+  const WORD_SEARCH_LIMIT = 255
+  // 原 search.ts searchWindow：多段取首个非空行；>255 先词边界截，窗口无空格
+  //（中文常态）按原 fallback 硬截 255。
+  function searchWindow(query) {
+    const firstLine = query.split(/\r\n|\r|\n/).map(s => s.trim()).find(Boolean)
+    const line = firstLine ?? query
+    if (line.length <= WORD_SEARCH_LIMIT) return line
+    const slice = line.slice(0, WORD_SEARCH_LIMIT)
+    const lastSpace = slice.lastIndexOf(' ')
+    return lastSpace > 40 ? slice.slice(0, lastSpace) : slice
+  }
+  // 原 search.ts stripLeadingEnumerator：剥 "5.2"/"(a)"/"Section 4."/"IV." 型前导
+  // 编号（中文条款加 第…条/款/项 形态）。适配：数字分支补可选尾点（原 docstring
+  // 声明剥 "Section 4."，原正则数字分支无尾点、实际剥不掉——按原声明意图修正确认
+  // 行为，登记 PROVENANCE）；只在精确未命中后作重试，不过度剥离；没剥到返回 ''。
+  function stripLeadingEnumerator(s) {
+    const stripped = s.replace(
+      /^\s*(?:section|article|clause|第)?\s*(?:\d+(?:\.\d+)*[.]?(?:条|款|项)?|\([a-z0-9]{1,4}\)|[a-z]{1,2}[.)]|[ivxlcdm]+[.)])\s+/i,
+      '',
+    )
+    return stripped !== s ? stripped.trim() : ''
+  }
+  // 容差变体规整（替代原 ASCII wildcard——卡已判：ASCII ? 通配把中文全变 ?、
+  // 评分平局仍首个，不搬）。全角→半角 / 半角→全角 / 空白坍缩三向变体；命中后按
+  // 同一规整复核（文字不同不得因变体通过）。
+  const FULLWIDTH_TO_HALF = { '，': ',', '。': '.', '：': ':', '；': ';', '（': '(', '）': ')', '《': '<', '》': '>', '＂': '"', '“': '"', '”': '"', '‘': "'", '’': "'", '！': '!', '？': '?', '【': '[', '】': ']', '、': ',', '－': '-', '～': '~', '％': '%', '＋': '+', '＝': '=', '＃': '#', '＊': '*', '＠': '@', '　': ' ' }
+  const HALF_TO_FULL = { ',': '，', '.': '。', ':': '：', ';': '；', '(': '（', ')': '）', '!': '！', '?': '？' }
+  const normalizeHalf = s => s.replace(/[，。：；（）《》＂“”‘’！？【】、－～％＋＝＃＊＠　]/g, ch => FULLWIDTH_TO_HALF[ch] ?? ch)
+  const normalizeFull = s => s.replace(/[,.;:()!?]/g, ch => HALF_TO_FULL[ch] ?? ch)
+  const collapseSpace = s => s.replace(/\s+/g, ' ').trim()
+  // body 之外的 story 文本面（页眉/页脚/脚注/尾注）——A0132 extra scopes。OnlyOffice
+  // builder 无 header/footer 内 Search（vendor sdk 实查 ApiHeaderFooter 无 Search
+  // 方法），页眉页脚按 GetSections().GetHeader/GetFooter('default',false) →
+  // GetElement(i).GetText() 的文本面收集；脚注/尾注 GetFootnotesFirstParagraphs/
+  // GetEndNotesFirstParagraphs 返回 ApiRange（可逐范围 Search）。宿主缺面跳过，
+  // 不可读的 scope 不总称 not_found（具名缺项）。
+  function gatherExtraScopes(doc) {
+    const scopes = []
+    let sections = []
+    try { sections = doc.GetSections() || [] } catch { sections = [] }
+    const scanElements = (container, scope) => {
+      const texts = []
+      try {
+        const count = container.GetElementsCount()
+        for (let index = 0; index < count; index++) {
+          const element = container.GetElement(index)
+          const text = element && typeof element.GetText === 'function' ? element.GetText() : ''
+          if (text && text.trim()) texts.push(text.trim())
+        }
+      } catch { texts.length = 0 }
+      if (texts.length > 0) scopes.push({ scope, texts, ranges: null })
+    }
+    for (const section of sections) {
+      let header = null, footer = null
+      try { header = section.GetHeader('default', false) } catch { header = null }
+      try { footer = section.GetFooter('default', false) } catch { footer = null }
+      if (header) scanElements(header, '页眉')
+      if (footer) scanElements(footer, '页脚')
+    }
+    for (const [method, scope] of [['GetFootnotesFirstParagraphs', '脚注'], ['GetEndNotesFirstParagraphs', '尾注']]) {
+      try {
+        const ranges = doc[method]() || []
+        const texts = ranges.map(range => { try { return range.GetText() } catch { return '' } }).filter(text => text && text.trim())
+        if (texts.length > 0) scopes.push({ scope, texts, ranges })
+      } catch { /* 宿主缺脚注/尾注面则跳过该 scope */ }
+    }
+    return scopes
+  }
+  // scope 键→story 标签（extra scope 搜索用）。
+  const EXTRA_SCOPE_KEYS = { header: '页眉', footer: '页脚', footnote: '脚注', endnote: '尾注' }
+  // 在指定 extra scope 内按变体梯搜索。ranges 型 scope（脚注/尾注）走原生
+  // ApiRange.Search + 容差复核；文本型 scope（页眉/页脚）走规整文本面 includes。
+  function searchExtraScope(doc, scopeKey, variants) {
+    const label = EXTRA_SCOPE_KEYS[scopeKey]
+    const scopes = gatherExtraScopes(doc).filter(extra => extra.scope === label)
+    for (const extra of scopes) {
+      if (extra.ranges) {
+        for (const variant of variants) {
+          let hits = []
+          for (const scopeRange of extra.ranges) { try { hits = hits.concat(scopeRange.Search(variant.needle, variant.matchCase) || []) } catch { /* 单范围不可搜则跳过 */ } }
+          const verified = hits.filter(range => {
+            if (!variant.verify) return true
+            try { return variant.verify(range.GetText()) === variant.verify(variant.needle) } catch { return false }
+          })
+          if (verified.length > 0) return { status: verified.length > 1 ? 'ambiguous' : 'found', needle: variant.needle, scope: extra.scope, hits: verified }
+        }
+      } else {
+        for (const variant of variants) {
+          const texts = extra.texts.filter(text => collapseSpace(text).includes(collapseSpace(variant.needle)))
+          if (texts.length > 0) return { status: texts.length > 1 ? 'ambiguous' : 'found', needle: variant.needle, scope: extra.scope, texts }
+        }
+      }
+    }
+    return { status: 'not_found' }
+  }
+  // body 变体梯（精确→忽略大小写→全角/半角标点规整→空白坍缩；非精确变体候选按
+  // 同一规整复核一致才收——文字不同不得因变体通过全 range 复核）。
+  function searchBodyVariants(doc, variants) {
+    for (const variant of variants) {
+      let found = []
+      try { found = doc.Search(variant.needle, variant.matchCase) || [] } catch { found = [] }
+      const ranges = found.filter(range => {
+        if (!variant.verify) return true
+        try { return variant.verify(range.GetText()) === variant.verify(variant.needle) } catch { return false }
+      })
+      if (ranges.length > 0) return { status: ranges.length > 1 ? 'ambiguous' : 'found', needle: variant.needle, scope: 'body', hits: ranges }
+    }
+    return { status: 'not_found' }
+  }
+  // 定位主入口（A0132）：scope 语义按卡——指定 scope 直接搜该 scope（不因 body 恰有
+  // 同文跳错 story）；'body' 缺失后 gatherExtraScopes 顺序补搜；未知 scope 在所有
+  // story 列候选（无随机首项）。容差升级（忽略大小写→全角/半角标点规整→空白坍缩）
+  // 与自动编号剥离重试；命中多处返回 {status:'ambiguous',candidates} 不选首项。
+  // 返回 {status:'found',range|text} / {status:'ambiguous',candidates} /
+  // {status:'not_found',attempts}；native 不就绪抛 officeError('unsupported')。
+  function findRanges(native, query, options = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const doc = api.GetDocument()
+    if (typeof doc.Search !== 'function') throw officeError('unsupported', '编辑器未提供 Search 面')
+    const scope = String(options.scope ?? 'body')
+    const trimmed = String(query ?? '').trim()
+    if (!trimmed) return { status: 'not_found', reason: '查询为空', attempts: [] }
+    const attempts = [trimmed]
+    const stripped = stripLeadingEnumerator(trimmed)
+    if (stripped && stripped !== trimmed) attempts.push(stripped)
+    const log = []
+    const variantsFor = needle => [
+      { needle, matchCase: true, verify: null },
+      { needle, matchCase: false, verify: null },
+      { needle: normalizeHalf(needle), matchCase: false, verify: collapseSpace },
+      { needle: normalizeFull(needle), matchCase: false, verify: collapseSpace },
+      { needle: collapseSpace(needle), matchCase: false, verify: collapseSpace },
+    ].filter(variant => variant.needle && variant.needle.trim())
+    const candidateOf = (hit, index, scopeLabel) => ({ index, scope: scopeLabel, ...(hit.range !== undefined ? { range: hit.range, text: safeRangeText(hit.range) } : { text: hit.text, range: null }) })
+    for (const attempt of attempts) {
+      const needle = searchWindow(attempt)
+      const variants = variantsFor(needle)
+      if (EXTRA_SCOPE_KEYS[scope]) {
+        const result = searchExtraScope(doc, scope, variants)
+        if (result.status !== 'not_found') {
+          log.push({ attempt, scope, hits: result.status === 'found' ? 1 : result.hits.length ?? result.texts?.length ?? 1 })
+          return result.status === 'found'
+            ? { status: 'found', needle: result.needle, scope: result.scope, ...(result.hits ? { range: result.hits[0] } : { text: result.texts[0], range: null }), attempts: log }
+            : { status: 'ambiguous', needle: result.needle, candidates: (result.hits || result.texts.map(text => ({ text }))).map((hit, index) => candidateOf(hit, index, result.scope)), attempts: log }
+        }
+        log.push({ attempt, scope, hits: 0 })
+        continue
+      }
+      if (scope !== 'body') {
+        // 未知 scope：所有 story 列候选，不因 body 恰有同文就跳错页眉。
+        const collected = []
+        const bodyResult = searchBodyVariants(doc, variants)
+        if (bodyResult.status !== 'not_found') collected.push(...(bodyResult.hits || []).map(range => ({ range, scope: 'body' })))
+        for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
+          const extraResult = searchExtraScope(doc, key, variants)
+          if (extraResult.status === 'found') collected.push(extraResult.hits ? { range: extraResult.hits[0], scope: extraResult.scope } : { text: extraResult.texts[0], scope: extraResult.scope })
+          else if (extraResult.status === 'ambiguous') collected.push(...(extraResult.hits || extraResult.texts.map(text => ({ text }))).map(hit => ({ ...hit, scope: extraResult.scope })))
+        }
+        if (collected.length === 1) return { status: 'found', needle: variants[0].needle, ...(collected[0].range !== undefined ? { range: collected[0].range } : { text: collected[0].text, range: null }), scope: collected[0].scope, attempts: log }
+        if (collected.length > 1) return { status: 'ambiguous', needle: variants[0].needle, candidates: collected.map((hit, index) => candidateOf(hit, index, hit.scope)), attempts: log }
+        log.push({ attempt, scope, hits: 0 })
+        continue
+      }
+      const bodyResult = searchBodyVariants(doc, variants)
+      if (bodyResult.status === 'found') { log.push({ attempt, variant: 'body', hits: 1 }); return { status: 'found', needle: bodyResult.needle, range: bodyResult.hits[0], scope: 'body', attempts: log } }
+      if (bodyResult.status === 'ambiguous') {
+        log.push({ attempt, variant: 'body', hits: bodyResult.hits.length })
+        return { status: 'ambiguous', needle: bodyResult.needle, candidates: bodyResult.hits.map((range, index) => candidateOf({ range }, index, 'body')), attempts: log }
+      }
+      // body 未命中 → extra scopes 顺序补搜（页眉→页脚→脚注→尾注）。
+      for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
+        const extraResult = searchExtraScope(doc, key, variants)
+        if (extraResult.status === 'found') { log.push({ attempt, variant: key, hits: 1 }); return { status: 'found', needle: extraResult.needle, ...(extraResult.hits ? { range: extraResult.hits[0] } : { text: extraResult.texts[0], range: null }), scope: extraResult.scope, attempts: log } }
+        if (extraResult.status === 'ambiguous') {
+          log.push({ attempt, variant: key, hits: (extraResult.hits || extraResult.texts).length })
+          return { status: 'ambiguous', needle: extraResult.needle, candidates: (extraResult.hits || extraResult.texts.map(text => ({ text }))).map((hit, index) => candidateOf(hit, index, extraResult.scope)), attempts: log }
+        }
+      }
+      log.push({ attempt, variant: 'none', hits: 0 })
+    }
+    return { status: 'not_found', attempts: log }
+  }
+  const safeRangeText = range => { try { return range.GetText() } catch { return '' } }
+  // ---- A0061：书签条款 + 跳转。
+  // 书签名规则（pinned SDK asc_CheckNewBookmarkName：\pL(\pL|_|\pN){0,39}，≤40 字符）：
+  // juscite_ 前缀 + 稳定 proposal/issue ID 净化截断；不用条款全文/文本 hash。
+  function bookmarkNameFor(id) {
+    const sanitized = String(id ?? '').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 32) || 'anchor'
+    return ('juscite_' + sanitized).slice(0, 40)
+  }
+  // 给每个条款在「整条原文+上下文冻结的唯一目标」原生段创建书签（native
+  // ApiRange.AddBookmark）。同文多处先按原文+上下文冻结唯一目标（findBestRange
+  // 长度评分只作候选导航、不据此落锚——卡已判），仍多处则不选首项、失败入 failed
+  // 带候选数；保护文书具名拒绝。返回 {created, failed}；书签关联真实 proposal/
+  // issue ID（items[].id），书签名→ID 映射随 created 返回给调用方存卡。
+  async function bookmarkClauses(native, items) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const protection = documentProtectionState(api)
+    if (protection) throw officeError(protection.kind, protection.reason)
+    const created = [], failed = []
+    for (const item of Array.isArray(items) ? items : []) {
+      const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : bookmarkNameFor(item.id)
+      const query = String(item.query ?? item.text ?? '').trim()
+      if (!query) { failed.push({ id: item.id, name, reason: '条款查询为空' }); continue }
+      try {
+        let located = findRanges(api, query)
+        if (located.status === 'ambiguous') {
+          const before = String(item.contextBefore ?? '').trim(), after = String(item.contextAfter ?? '').trim()
+          if (before || after) {
+            // 整条原文+上下文冻结：上下文与条款在段内相邻（直接连排，不加空格）；
+            // 冻结后仍不唯一/未找到则不选首项、失败带候选数。
+            const frozen = findRanges(api, before + query + after)
+            if (frozen.status === 'found') located = frozen
+          }
+        }
+        if (located.status !== 'found') {
+          failed.push({ id: item.id, name, reason: located.status === 'ambiguous' ? '目标文本出现 ' + located.candidates.length + ' 处，未唯一定位（不选首项）' : '目标文本未找到' })
+          continue
+        }
+        const range = located.range
+        if (!range || typeof range.AddBookmark !== 'function') { failed.push({ id: item.id, name, reason: '编辑器未提供 ApiRange.AddBookmark 面' }); continue }
+        range.AddBookmark(name)
+        created.push({ id: item.id, name, query, scope: located.scope, documentId: item.documentId ?? null, revision: item.revision ?? null })
+      } catch (failure) {
+        failed.push({ id: item.id, name, reason: String((failure && failure.message) || failure || '书签创建失败') })
+      }
+    }
+    return { created, failed }
+  }
+  // 按名跳转：书签缺失/被删（GetAllBookmarksNames 不含）→ {status:'gone'}（UI 显示
+  // 失效与来源 ID），绝不跳第一个同文；存在则 GetBookmarkRange+Select。
+  function goToBookmark(native, name) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const doc = api.GetDocument()
+    let names = []
+    try { names = doc.GetAllBookmarksNames() || [] } catch { names = [] }
+    if (!names.includes(name)) return { status: 'gone', name }
+    let range = null
+    try { range = doc.GetBookmarkRange(name) } catch { range = null }
+    if (!range) return { status: 'gone', name }
+    try { range.Select() } catch (failure) { throw officeUnknownError('书签跳转', failure) }
+    return { status: 'jumped', name, text: safeRangeText(range) }
+  }
+  // ---- A0065：文档变更 watch。
+  // 沿现 native 回调（asc_onDocumentModifiedChanged=正文编辑；asc_onAddComment/
+  // asc_onChangeCommentData/asc_onRemoveComment=评论，评论/正文分别订阅）与 500ms
+  // 轮询兜底（兜底归 createDocxEditor 既有 poll，本函数不另设定时器）。OnlyOffice
+  // 无 selection 变更回调（vendor sdk 实查）：onSelection 不注册，按选项
+  // selectionFallback 降级 noop（调用方自兜底）。注册失败逐个回滚已注册项后具名
+  // 抛出（原 70-73 直接 fallback 可能留旧 handles，薄修）；返回 guarded cleanup
+  //（幂等，可重复调用）。
+  function watchDocumentChanges(native, { onParagraph, onComment, onSelection } = {}, options = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.asc_registerCallback !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const registered = []
+    const unregisterAll = () => { while (registered.length > 0) { const [event, handler] = registered.pop(); try { api.asc_unregisterCallback(event, handler) } catch { /* 句柄不可注销则随幂等保护终止 */ } } }
+    const register = (event, handler) => {
+      try { api.asc_registerCallback(event, handler) } catch (failure) { unregisterAll(); throw officeUnknownError('订阅 ' + event, failure) }
+      registered.push([event, handler])
+    }
+    if (onParagraph) register('asc_onDocumentModifiedChanged', modified => { if (modified) onParagraph() })
+    if (onComment) {
+      register('asc_onAddComment', data => onComment({ kind: 'add', data }))
+      register('asc_onChangeCommentData', data => onComment({ kind: 'change', data }))
+      register('asc_onRemoveComment', data => onComment({ kind: 'remove', data }))
+    }
+    if (onSelection && !options.selectionFallback) { /* OnlyOffice 无 selection 事件：未开 selectionFallback 即忽略该 handler（卡：宿主缺事件按选项降级） */ }
+    let removed = false
+    return () => { if (removed) return; removed = true; unregisterAll() }
+  }
+  // ---- A0155：选区快照与五件工具。
+  // 读当前选区文本+范围锚（asc_GetSelectedText + asc_GetSelectionBounds 视觉锚）；
+  // 读取失败返回 null（调用方不得沿用旧值——旧请求结果仅属于旧快照）。
+  function useSelectionSafe(native, document) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.asc_GetSelectedText !== 'function') return null
+    let text = ''
+    try { text = String(api.asc_GetSelectedText() ?? '') } catch { return null }
+    let bounds = null
+    try { bounds = typeof api.asc_GetSelectionBounds === 'function' ? api.asc_GetSelectionBounds() : null } catch { bounds = null }
+    return { documentId: document?.id ?? null, revision: document?.revision ?? null, text: text.trim(), anchor: JSON.stringify(bounds ?? null) }
+  }
+  // 冲突检查（纯函数）：分析快照 vs 当前选区/版本。current=null（读取失败）→
+  // 具名不可安全应用；一致返回 null。
+  function selectionConflict(current, snapshot) {
+    if (!snapshot) return '缺少分析时选区快照'
+    if (!current) return '当前选区不可读取（不沿用旧值应用）'
+    if (current.documentId && snapshot.documentId && current.documentId !== snapshot.documentId) return '文书已切换'
+    if (current.revision != null && snapshot.revision != null && current.revision !== snapshot.revision) return '文书已升版（分析时 r' + snapshot.revision + '，当前 r' + current.revision + '）'
+    if (current.text !== snapshot.text) return '选区文字已变化'
+    if (current.anchor !== snapshot.anchor) return '选区位置已变化'
+    return null
+  }
+  // 五件工具元数据与请求构造（经现 Pi onAskAgent 通道）：结构化、绑定快照；
+  // rewrite 请求声明应用阶段走 docx_edit；其余声明仅分析不写原件；中国法语境
+  // 不使用 US 默认法规清单；依据缺失标 unknown。
+  const SELECTION_TOOLS = [
+    { key: 'rewrite', label: '改写' },
+    { key: 'explain', label: '解释' },
+    { key: 'plain', label: '通俗化' },
+    { key: 'risk', label: '法律风险' },
+    { key: 'compliance', label: '合规检查' },
+  ]
+  const SELECTION_TOOL_CONTRACTS = { rewrite: 'rewrite{before,after,reason}', explain: 'explain{text,comment}', plain: 'plain{text}', risk: 'risk{level,findings[]}', compliance: 'compliance{status,items[]}' }
+  function buildSelectionToolRequest(tool, snapshot, options = {}) {
+    const meta = SELECTION_TOOLS.find(row => row.key === tool)
+    if (!meta) throw officeError('unsupported', '未知选区工具：' + tool)
+    if (!snapshot || !snapshot.text) throw officeError('anchor_ambiguous', '当前没有选区')
+    const lines = [
+      '【选区' + meta.label + '】（只分析当前选区快照，快照外的内容不处理）',
+      '文书 ' + (snapshot.documentId ?? '未记录') + '@r' + (snapshot.revision ?? '?'),
+      '选区锚 ' + snapshot.anchor,
+      '选区原文：\n' + snapshot.text,
+    ]
+    if (tool === 'rewrite') {
+      lines.push('模式 ' + (options.mode || 'rewrite') + ' · 立场 ' + (options.tone || 'balanced'))
+      lines.push(options.instruction ? '额外要求：' + options.instruction : '额外要求：无')
+      lines.push('应用阶段由用户显式点击后经 docx_edit 以 before→after 写为独立 Word 原生修订（可拒绝恢复）；本次只产出结果，不写原件。')
+    } else {
+      lines.push('本次仅分析，不写原件（无写入指令）。')
+    }
+    if (tool === 'risk') lines.push('严重度/可能性是建议性判断，不是统计概率；输出不声称概率。')
+    if (tool === 'compliance') lines.push('中国法语境：不使用美国法规默认清单（用户显式指定 profile 才按其检查）；依据缺失的检查项标 unknown，不显示已合法。')
+    lines.push('输出契约：' + SELECTION_TOOL_CONTRACTS[tool] + '（契约全文见 docx_clause_fix/references/selection-tools.md）')
+    return lines.join('\n')
+  }
+  // 五件工具运行控制器（模块级可注入驱动——探针以 fake askAgent 直驱）：runId
+  // 序号丢弃旧请求（取消/换轮后旧结果不落卡，中断后不写）；分析经 askAgent 通道
+  //（现 Pi onAskAgent）；应用前重读当前快照比对 selectionConflict——冲突具名提示
+  // 且不发送写入；改写应用把 before→after 经 docx_edit 写为独立修订（可拒绝恢复）。
+  function createSelectionToolRunner({ askAgent, readSnapshot, notify } = {}) {
+    let runId = 0
+    return {
+      get runId() { return runId },
+      async run(tool, options = {}) {
+        const snapshot = readSnapshot?.()
+        if (!snapshot || !snapshot.text) throw officeError('anchor_ambiguous', '当前没有选区')
+        const id = ++runId
+        notify?.({ tool, busy: true, cancelled: false, error: '', snapshot, conflict: null })
+        try {
+          if (typeof askAgent !== 'function') throw new Error('当前工作台尚未接入文书对话')
+          const reply = await askAgent(buildSelectionToolRequest(tool, snapshot, options))
+          if (id !== runId) return null
+          const payload = reply && typeof reply === 'object' ? (reply.payload && typeof reply.payload === 'object' ? reply.payload : reply) : null
+          if (payload) notify?.({ tool, busy: false, result: { tool, snapshot, payload } })
+          else notify?.({ tool, busy: false })
+          if (!payload) throw new Error('分析请求已发出（侧会话）；结构结果卡经 Agent 会话面回传后在此显示')
+          return payload
+        } catch (failure) {
+          if (id === runId) notify?.({ tool, busy: false, error: failure.message })
+          return null
+        }
+      },
+      cancel() { runId++; notify?.({ busy: false, cancelled: true, error: '' }) },
+      async applyRewrite(result, { readCurrent, notify: applyNotify, entry } = {}) {
+        if (!result || result.tool !== 'rewrite') throw new Error('先分析改写再应用')
+        if (result.applied) return result
+        const conflict = selectionConflict(readCurrent?.(), result.snapshot)
+        if (conflict) { applyNotify?.({ conflict }); throw new Error('应用冲突：' + conflict + '——未写入，请重新分析后再应用') }
+        if (typeof askAgent !== 'function') throw new Error('当前工作台尚未接入文书对话')
+        const request = [
+          '【选区改写·应用】（用户已显式确认；写入独立 Word 原生修订，可在修订审阅中拒绝恢复）',
+          '文书 ' + (entry?.id ?? result.snapshot.documentId ?? '未记录') + '@r' + (entry?.revision ?? result.snapshot.revision ?? '?'),
+          '用 docx_edit 写一条独立修订：author=juscite、expected_revision=' + (entry?.revision ?? result.snapshot.revision) + '，find 必须唯一命中后整段替换：',
+          'find：' + JSON.stringify(result.payload.before || ''),
+          'replace：' + JSON.stringify(result.payload.after || ''),
+          result.payload.reason ? '理由（不入正文）：' + result.payload.reason : '',
+        ].filter(Boolean).join('\n')
+        await askAgent(request)
+        applyNotify?.({ result: { ...result, applied: true }, conflict: null })
+        return { ...result, applied: true }
+      },
+    }
+  }
+  // 五件工具面板（无选区隐藏；结果卡按契约渲染）。状态/动作在 DocsPage，此处
+  // 纯渲染（沿 renderXxxPanel 同款）。explain「落批注」按钮本包只渲染不接线
+  //（markup 回复接口由 P03-W08 建）；risk/compliance 无写入按钮。
+  function selectionResultBody(result) {
+    const payload = result.payload || {}
+    if (result.tool === 'rewrite') return [
+      h('div', { className: 'jd-before' }, h('small', null, '原文'), h('p', null, payload.before ?? '')),
+      h('div', { className: 'jd-after' }, h('small', null, '改写'), h('p', null, payload.after ?? '')),
+      (payload.reason || '') !== '' && h('p', { className: 'jd-muted' }, '理由：' + payload.reason)]
+    if (result.tool === 'explain') return [h('p', null, payload.text ?? ''), (payload.comment || '') !== '' && h('p', { className: 'jd-muted' }, '批注稿：' + payload.comment)]
+    if (result.tool === 'plain') return h('p', null, payload.text ?? '')
+    if (result.tool === 'risk') return [
+      h('p', { className: 'jd-muted' }, '风险等级：' + (payload.level ?? 'unknown') + '（建议非概率）'),
+      (payload.findings || []).map((row, index) => h('p', { className: 'jd-muted', key: index }, '· ' + (row.name || '风险') + '：' + (row.description || '') + (row.severity ? '（严重度建议：' + row.severity + '）' : '')))]
+    if (result.tool === 'compliance') return [
+      h('p', { className: 'jd-muted' }, '合规状态：' + (payload.status ?? 'unknown')),
+      (payload.items || []).map((row, index) => h('p', { className: 'jd-muted', key: index }, '· ' + (row.name || '检查项') + '：' + (row.status || 'unknown') + (row.reference ? ' · 依据 ' + row.reference : '') + (row.finding ? ' · ' + row.finding : '')))]
+    return h('p', { className: 'jd-muted' }, '未知结果形状')
+  }
+  function selectionTools({ selection, state, onRun, onApply, onCancel } = {}) {
+    if (!selection || !selection.text) return null
+    const active = state?.tool || 'rewrite'
+    const result = state?.result
+    return h('section', { className: 'jd-stage', 'aria-label': '选区工具', 'data-selection-tools': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '选区工具'),
+        h('p', { className: 'jd-muted' }, '改写/解释/通俗化/风险/合规：分析绑定当前选区快照；应用前选区或版本变化会提示冲突，不误写。')),
+      h('div', { className: 'jd-actions', role: 'tablist', 'aria-label': '选区工具切换' },
+        SELECTION_TOOLS.map(tool => h('button', { type: 'button', key: tool.key, role: 'tab', 'aria-selected': tool.key === active,
+          'data-selection-tool': tool.key,
+          style: tool.key === active ? { fontWeight: 700 } : undefined,
+          onClick: () => onRun?.(tool.key) }, tool.label))),
+      state?.busy && h('p', { className: 'jd-muted', role: 'status', 'data-selection-busy': '1' }, '分析中…（可取消）'),
+      state?.busy && h('button', { type: 'button', 'data-selection-cancel': '1', onClick: () => onCancel?.() }, '取消本次分析'),
+      state?.cancelled && h('p', { className: 'jd-muted', role: 'status', 'data-selection-cancelled': '1' }, '已取消：本次分析不再写入，结果作废。'),
+      state?.error && h('p', { className: 'jd-error', role: 'alert' }, state.error),
+      result && h('article', { className: 'jd-change', 'data-selection-result': result.tool },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, '分析结果 · ' + (SELECTION_TOOLS.find(row => row.key === result.tool)?.label || result.tool)),
+          h('span', null, '快照 r' + (result.snapshot?.revision ?? '?'))),
+        selectionResultBody(result),
+        state?.conflict && h('p', { className: 'jd-error', role: 'alert', 'data-selection-conflict': '1' }, '应用冲突：' + state.conflict + '——本次不会写入；请重新分析后再应用。'),
+        result.tool === 'rewrite' && h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: state?.busy || Boolean(state?.conflict) || result.applied, 'data-selection-apply': '1', onClick: () => onApply?.() }, result.applied ? '已应用（独立修订）' : '应用（写为独立修订）')),
+        result.tool === 'explain' && h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: true, 'data-selection-comment-pending': '1', title: '批注回复接口由 P03-W08 建成后接线' }, '落批注（待接线）'))))
+  }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

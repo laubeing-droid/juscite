@@ -3082,7 +3082,7 @@ function renderCompliancePanel({ busy, hasCurrent, form, onForm, onLoadManifest 
     )
   );
 }
-function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication } = {}) {
+function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult } = {}) {
   const [agentRequest, setAgentRequest] = useState2("");
   const [documents, setDocuments] = useState2([]), [selected, setSelected] = useState2(""), [current, setCurrent] = useState2(null);
   const [native, setNative] = useState2([]), [proposals, setProposals] = useState2([]), [history, setHistory] = useState2([]);
@@ -3124,6 +3124,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const idleSave = useRef(null);
   const [editorFailure, setEditorFailure] = useState2(null);
   const salvagedBytes = useRef(null), salvageTimer = useRef(null);
+  const [selectionTool, setSelectionTool] = useState2({ tool: "rewrite", busy: false, cancelled: false, error: "", snapshot: null, result: null, conflict: null });
+  const [selectionLive, setSelectionLive] = useState2(null);
   const salvageSnapshot = async () => {
     salvageTimer.current = null;
     if (!editor.current || !dirtyRef.current || !documentRef.current) return;
@@ -3578,6 +3580,48 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     await refreshRegistry();
     if (alive.current) setNotice("\u63D0\u6848\u5DF2\u6210\u5957\u5E94\u7528 \xB7 r" + result.revision + "\uFF08applied_native_pending\uFF09");
   });
+  const selectionRunner = useRef(null);
+  if (!selectionRunner.current) selectionRunner.current = createSelectionToolRunner({
+    askAgent: onAskAgent,
+    readSnapshot: () => {
+      const native2 = editor.current?.nativeApi;
+      return native2 ? useSelectionSafe(native2, documentRef.current) : null;
+    },
+    notify: (patch) => {
+      if (alive.current) setSelectionTool((state) => ({ ...state, ...patch }));
+    }
+  });
+  const runSelectionTool = (tool) => act(() => selectionRunner.current.run(tool));
+  const cancelSelectionTool = () => selectionRunner.current.cancel();
+  const applySelectionRewrite = () => act(() => selectionRunner.current.applyRewrite(selectionTool.result, {
+    readCurrent: () => {
+      const native2 = editor.current?.nativeApi;
+      return native2 ? useSelectionSafe(native2, documentRef.current) : null;
+    },
+    notify: (patch) => {
+      if (alive.current) setSelectionTool((state) => ({ ...state, ...patch }));
+    },
+    entry: documentRef.current
+  }).then((applied) => {
+    if (applied && alive.current) setNotice("\u6539\u5199\u5DF2\u63D0\u4EA4 docx_edit\uFF1A\u5199\u5165\u72EC\u7ACB\u539F\u751F\u4FEE\u8BA2\uFF0C\u53EF\u5728\u4FEE\u8BA2\u5BA1\u9605\u4E2D\u63A5\u53D7/\u62D2\u7EDD");
+  }));
+  useEffect(() => {
+    if (!selectionResult) return;
+    setSelectionTool((state) => ({ ...state, busy: false, result: selectionResult }));
+  }, [selectionResult]);
+  useEffect(() => {
+    const poll = setInterval(() => {
+      const native2 = editor.current?.nativeApi;
+      if (!native2) {
+        setSelectionLive(null);
+        return;
+      }
+      const next = useSelectionSafe(native2, documentRef.current);
+      setSelectionLive((previous) => previous && next && previous.documentId === next.documentId && previous.revision === next.revision && previous.text === next.text && previous.anchor === next.anchor ? previous : next);
+    }, 500);
+    if (poll && poll.unref) poll.unref();
+    return () => clearInterval(poll);
+  }, []);
   const cancelCompare = () => {
     try {
       compareWorker.current?.terminate();
@@ -4540,6 +4584,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
             if (alive.current) setNotice("\u5DF2\u62D2\u7EDD\u63D0\u6848 \xB7 " + result.proposal.id);
           })
         }),
+        // P03-W07（A0155）：选区工具五件面板——无选区隐藏（selectionLive 读失败/
+        // 空选区即 null）；分析走 runSelectionTool（onAskAgent 通道），应用走
+        // applySelectionRewrite（冲突具名提示不误写）。
+        selectionTools({ selection: selectionLive, state: selectionTool, onRun: runSelectionTool, onApply: applySelectionRewrite, onCancel: cancelSelectionTool }),
         // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
         renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: (row) => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
         renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
@@ -5407,8 +5455,535 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
     ))
   );
 }
+var OFFICE_ERROR_HINTS = {
+  protected: "\u6587\u4E66\u53D7\u4FDD\u62A4\u6216\u53EA\u8BFB\uFF0C\u65E0\u6CD5\u4FEE\u6539\uFF1A\u8BF7\u5728\u7F16\u8F91\u5668\u300C\u4FDD\u62A4/\u9650\u5236\u7F16\u8F91\u300D\u83DC\u5355\u89E3\u9664\u9650\u5236\uFF0C\u6216\u53E6\u5B58\u526F\u672C\u540E\u64CD\u4F5C\u3002",
+  not_found: "\u76EE\u6807\u6587\u672C\u672A\u5728\u6587\u4E66\u4E2D\u627E\u5230\uFF1A\u8BF7\u6838\u5BF9\u539F\u6587\uFF08\u5F15\u53F7\u3001\u6807\u70B9\u6216\u81EA\u52A8\u7F16\u53F7\u53EF\u80FD\u4E0E\u6B63\u6587\u4E0D\u540C\uFF09\u3002",
+  anchor_ambiguous: "\u76EE\u6807\u6587\u672C\u5728\u6587\u4E66\u4E2D\u51FA\u73B0\u591A\u5904\uFF1A\u8BF7\u5148\u9009\u4E2D\u5177\u4F53\u4F4D\u7F6E\u518D\u64CD\u4F5C\uFF0C\u6216\u8865\u5145\u4E0A\u4E0B\u6587\u540E\u91CD\u8BD5\u3002",
+  unsupported: "\u5F53\u524D\u7F16\u8F91\u5668\u4E0D\u652F\u6301\u8BE5\u64CD\u4F5C\uFF1A\u8BF7\u5728 Word/OnlyOffice \u539F\u751F\u83DC\u5355\u4E2D\u5904\u7406\u3002"
+};
+function officeError(kind, message) {
+  const hint = OFFICE_ERROR_HINTS[kind] || "\u6587\u4E66\u64CD\u4F5C\u672A\u5B8C\u6210\u3002";
+  const error = new Error(message ? hint + "\uFF08" + message + "\uFF09" : hint);
+  error.name = "OfficeError";
+  error.kind = kind;
+  error.code = kind;
+  return error;
+}
+function officeUnknownError(operation, failure) {
+  const message = String(failure && failure.message || failure || "");
+  const error = new Error(operation + "\u672A\u5B8C\u6210\uFF1A" + (message || "\u539F\u56E0\u672A\u77E5"));
+  error.name = "OfficeError";
+  error.kind = "unknown";
+  error.code = failure && failure.code ? failure.code : void 0;
+  return error;
+}
+function documentProtectionState(api2) {
+  if (!api2 || typeof api2.asc_getDocumentProtection !== "function") return null;
+  let state;
+  try {
+    state = api2.asc_getDocumentProtection();
+  } catch {
+    return null;
+  }
+  const editType = state && typeof state.asc_getEditType === "function" ? state.asc_getEditType() : null;
+  if (state == null || editType == null || editType === 2) return null;
+  const labels = { 0: "\u4EC5\u6279\u6CE8", 1: "\u4EC5\u8868\u5355", 3: "\u53EA\u8BFB", 4: "\u4EC5\u4FEE\u8BA2" };
+  return { kind: "protected", reason: "\u6587\u4E66\u5DF2\u8BBE\u7F6E\u4FDD\u62A4\uFF1A" + (labels[editType] || "\u9650\u5236\u7F16\u8F91"), editType };
+}
+var WORD_SEARCH_LIMIT = 255;
+function searchWindow(query) {
+  const firstLine = query.split(/\r\n|\r|\n/).map((s) => s.trim()).find(Boolean);
+  const line = firstLine ?? query;
+  if (line.length <= WORD_SEARCH_LIMIT) return line;
+  const slice = line.slice(0, WORD_SEARCH_LIMIT);
+  const lastSpace = slice.lastIndexOf(" ");
+  return lastSpace > 40 ? slice.slice(0, lastSpace) : slice;
+}
+function stripLeadingEnumerator(s) {
+  const stripped = s.replace(
+    /^\s*(?:section|article|clause|第)?\s*(?:\d+(?:\.\d+)*[.]?(?:条|款|项)?|\([a-z0-9]{1,4}\)|[a-z]{1,2}[.)]|[ivxlcdm]+[.)])\s+/i,
+    ""
+  );
+  return stripped !== s ? stripped.trim() : "";
+}
+var FULLWIDTH_TO_HALF = { "\uFF0C": ",", "\u3002": ".", "\uFF1A": ":", "\uFF1B": ";", "\uFF08": "(", "\uFF09": ")", "\u300A": "<", "\u300B": ">", "\uFF02": '"', "\u201C": '"', "\u201D": '"', "\u2018": "'", "\u2019": "'", "\uFF01": "!", "\uFF1F": "?", "\u3010": "[", "\u3011": "]", "\u3001": ",", "\uFF0D": "-", "\uFF5E": "~", "\uFF05": "%", "\uFF0B": "+", "\uFF1D": "=", "\uFF03": "#", "\uFF0A": "*", "\uFF20": "@", "\u3000": " " };
+var HALF_TO_FULL = { ",": "\uFF0C", ".": "\u3002", ":": "\uFF1A", ";": "\uFF1B", "(": "\uFF08", ")": "\uFF09", "!": "\uFF01", "?": "\uFF1F" };
+var normalizeHalf = (s) => s.replace(/[，。：；（）《》＂“”‘’！？【】、－～％＋＝＃＊＠　]/g, (ch) => FULLWIDTH_TO_HALF[ch] ?? ch);
+var normalizeFull = (s) => s.replace(/[,.;:()!?]/g, (ch) => HALF_TO_FULL[ch] ?? ch);
+var collapseSpace = (s) => s.replace(/\s+/g, " ").trim();
+function gatherExtraScopes(doc) {
+  const scopes = [];
+  let sections = [];
+  try {
+    sections = doc.GetSections() || [];
+  } catch {
+    sections = [];
+  }
+  const scanElements = (container, scope) => {
+    const texts = [];
+    try {
+      const count = container.GetElementsCount();
+      for (let index = 0; index < count; index++) {
+        const element = container.GetElement(index);
+        const text2 = element && typeof element.GetText === "function" ? element.GetText() : "";
+        if (text2 && text2.trim()) texts.push(text2.trim());
+      }
+    } catch {
+      texts.length = 0;
+    }
+    if (texts.length > 0) scopes.push({ scope, texts, ranges: null });
+  };
+  for (const section of sections) {
+    let header = null, footer = null;
+    try {
+      header = section.GetHeader("default", false);
+    } catch {
+      header = null;
+    }
+    try {
+      footer = section.GetFooter("default", false);
+    } catch {
+      footer = null;
+    }
+    if (header) scanElements(header, "\u9875\u7709");
+    if (footer) scanElements(footer, "\u9875\u811A");
+  }
+  for (const [method, scope] of [["GetFootnotesFirstParagraphs", "\u811A\u6CE8"], ["GetEndNotesFirstParagraphs", "\u5C3E\u6CE8"]]) {
+    try {
+      const ranges = doc[method]() || [];
+      const texts = ranges.map((range) => {
+        try {
+          return range.GetText();
+        } catch {
+          return "";
+        }
+      }).filter((text2) => text2 && text2.trim());
+      if (texts.length > 0) scopes.push({ scope, texts, ranges });
+    } catch {
+    }
+  }
+  return scopes;
+}
+var EXTRA_SCOPE_KEYS = { header: "\u9875\u7709", footer: "\u9875\u811A", footnote: "\u811A\u6CE8", endnote: "\u5C3E\u6CE8" };
+function searchExtraScope(doc, scopeKey, variants) {
+  const label = EXTRA_SCOPE_KEYS[scopeKey];
+  const scopes = gatherExtraScopes(doc).filter((extra) => extra.scope === label);
+  for (const extra of scopes) {
+    if (extra.ranges) {
+      for (const variant of variants) {
+        let hits = [];
+        for (const scopeRange of extra.ranges) {
+          try {
+            hits = hits.concat(scopeRange.Search(variant.needle, variant.matchCase) || []);
+          } catch {
+          }
+        }
+        const verified = hits.filter((range) => {
+          if (!variant.verify) return true;
+          try {
+            return variant.verify(range.GetText()) === variant.verify(variant.needle);
+          } catch {
+            return false;
+          }
+        });
+        if (verified.length > 0) return { status: verified.length > 1 ? "ambiguous" : "found", needle: variant.needle, scope: extra.scope, hits: verified };
+      }
+    } else {
+      for (const variant of variants) {
+        const texts = extra.texts.filter((text2) => collapseSpace(text2).includes(collapseSpace(variant.needle)));
+        if (texts.length > 0) return { status: texts.length > 1 ? "ambiguous" : "found", needle: variant.needle, scope: extra.scope, texts };
+      }
+    }
+  }
+  return { status: "not_found" };
+}
+function searchBodyVariants(doc, variants) {
+  for (const variant of variants) {
+    let found = [];
+    try {
+      found = doc.Search(variant.needle, variant.matchCase) || [];
+    } catch {
+      found = [];
+    }
+    const ranges = found.filter((range) => {
+      if (!variant.verify) return true;
+      try {
+        return variant.verify(range.GetText()) === variant.verify(variant.needle);
+      } catch {
+        return false;
+      }
+    });
+    if (ranges.length > 0) return { status: ranges.length > 1 ? "ambiguous" : "found", needle: variant.needle, scope: "body", hits: ranges };
+  }
+  return { status: "not_found" };
+}
+function findRanges(native, query, options = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const doc = api2.GetDocument();
+  if (typeof doc.Search !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B Search \u9762");
+  const scope = String(options.scope ?? "body");
+  const trimmed = String(query ?? "").trim();
+  if (!trimmed) return { status: "not_found", reason: "\u67E5\u8BE2\u4E3A\u7A7A", attempts: [] };
+  const attempts = [trimmed];
+  const stripped = stripLeadingEnumerator(trimmed);
+  if (stripped && stripped !== trimmed) attempts.push(stripped);
+  const log = [];
+  const variantsFor = (needle) => [
+    { needle, matchCase: true, verify: null },
+    { needle, matchCase: false, verify: null },
+    { needle: normalizeHalf(needle), matchCase: false, verify: collapseSpace },
+    { needle: normalizeFull(needle), matchCase: false, verify: collapseSpace },
+    { needle: collapseSpace(needle), matchCase: false, verify: collapseSpace }
+  ].filter((variant) => variant.needle && variant.needle.trim());
+  const candidateOf = (hit, index, scopeLabel) => ({ index, scope: scopeLabel, ...hit.range !== void 0 ? { range: hit.range, text: safeRangeText(hit.range) } : { text: hit.text, range: null } });
+  for (const attempt of attempts) {
+    const needle = searchWindow(attempt);
+    const variants = variantsFor(needle);
+    if (EXTRA_SCOPE_KEYS[scope]) {
+      const result = searchExtraScope(doc, scope, variants);
+      if (result.status !== "not_found") {
+        log.push({ attempt, scope, hits: result.status === "found" ? 1 : result.hits.length ?? result.texts?.length ?? 1 });
+        return result.status === "found" ? { status: "found", needle: result.needle, scope: result.scope, ...result.hits ? { range: result.hits[0] } : { text: result.texts[0], range: null }, attempts: log } : { status: "ambiguous", needle: result.needle, candidates: (result.hits || result.texts.map((text2) => ({ text: text2 }))).map((hit, index) => candidateOf(hit, index, result.scope)), attempts: log };
+      }
+      log.push({ attempt, scope, hits: 0 });
+      continue;
+    }
+    if (scope !== "body") {
+      const collected = [];
+      const bodyResult2 = searchBodyVariants(doc, variants);
+      if (bodyResult2.status !== "not_found") collected.push(...(bodyResult2.hits || []).map((range) => ({ range, scope: "body" })));
+      for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
+        const extraResult = searchExtraScope(doc, key, variants);
+        if (extraResult.status === "found") collected.push(extraResult.hits ? { range: extraResult.hits[0], scope: extraResult.scope } : { text: extraResult.texts[0], scope: extraResult.scope });
+        else if (extraResult.status === "ambiguous") collected.push(...(extraResult.hits || extraResult.texts.map((text2) => ({ text: text2 }))).map((hit) => ({ ...hit, scope: extraResult.scope })));
+      }
+      if (collected.length === 1) return { status: "found", needle: variants[0].needle, ...collected[0].range !== void 0 ? { range: collected[0].range } : { text: collected[0].text, range: null }, scope: collected[0].scope, attempts: log };
+      if (collected.length > 1) return { status: "ambiguous", needle: variants[0].needle, candidates: collected.map((hit, index) => candidateOf(hit, index, hit.scope)), attempts: log };
+      log.push({ attempt, scope, hits: 0 });
+      continue;
+    }
+    const bodyResult = searchBodyVariants(doc, variants);
+    if (bodyResult.status === "found") {
+      log.push({ attempt, variant: "body", hits: 1 });
+      return { status: "found", needle: bodyResult.needle, range: bodyResult.hits[0], scope: "body", attempts: log };
+    }
+    if (bodyResult.status === "ambiguous") {
+      log.push({ attempt, variant: "body", hits: bodyResult.hits.length });
+      return { status: "ambiguous", needle: bodyResult.needle, candidates: bodyResult.hits.map((range, index) => candidateOf({ range }, index, "body")), attempts: log };
+    }
+    for (const key of Object.keys(EXTRA_SCOPE_KEYS)) {
+      const extraResult = searchExtraScope(doc, key, variants);
+      if (extraResult.status === "found") {
+        log.push({ attempt, variant: key, hits: 1 });
+        return { status: "found", needle: extraResult.needle, ...extraResult.hits ? { range: extraResult.hits[0] } : { text: extraResult.texts[0], range: null }, scope: extraResult.scope, attempts: log };
+      }
+      if (extraResult.status === "ambiguous") {
+        log.push({ attempt, variant: key, hits: (extraResult.hits || extraResult.texts).length });
+        return { status: "ambiguous", needle: extraResult.needle, candidates: (extraResult.hits || extraResult.texts.map((text2) => ({ text: text2 }))).map((hit, index) => candidateOf(hit, index, extraResult.scope)), attempts: log };
+      }
+    }
+    log.push({ attempt, variant: "none", hits: 0 });
+  }
+  return { status: "not_found", attempts: log };
+}
+var safeRangeText = (range) => {
+  try {
+    return range.GetText();
+  } catch {
+    return "";
+  }
+};
+function bookmarkNameFor(id) {
+  const sanitized = String(id ?? "").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 32) || "anchor";
+  return ("juscite_" + sanitized).slice(0, 40);
+}
+async function bookmarkClauses(native, items) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const protection = documentProtectionState(api2);
+  if (protection) throw officeError(protection.kind, protection.reason);
+  const created = [], failed = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : bookmarkNameFor(item.id);
+    const query = String(item.query ?? item.text ?? "").trim();
+    if (!query) {
+      failed.push({ id: item.id, name, reason: "\u6761\u6B3E\u67E5\u8BE2\u4E3A\u7A7A" });
+      continue;
+    }
+    try {
+      let located = findRanges(api2, query);
+      if (located.status === "ambiguous") {
+        const before = String(item.contextBefore ?? "").trim(), after = String(item.contextAfter ?? "").trim();
+        if (before || after) {
+          const frozen = findRanges(api2, before + query + after);
+          if (frozen.status === "found") located = frozen;
+        }
+      }
+      if (located.status !== "found") {
+        failed.push({ id: item.id, name, reason: located.status === "ambiguous" ? "\u76EE\u6807\u6587\u672C\u51FA\u73B0 " + located.candidates.length + " \u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF08\u4E0D\u9009\u9996\u9879\uFF09" : "\u76EE\u6807\u6587\u672C\u672A\u627E\u5230" });
+        continue;
+      }
+      const range = located.range;
+      if (!range || typeof range.AddBookmark !== "function") {
+        failed.push({ id: item.id, name, reason: "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B ApiRange.AddBookmark \u9762" });
+        continue;
+      }
+      range.AddBookmark(name);
+      created.push({ id: item.id, name, query, scope: located.scope, documentId: item.documentId ?? null, revision: item.revision ?? null });
+    } catch (failure) {
+      failed.push({ id: item.id, name, reason: String(failure && failure.message || failure || "\u4E66\u7B7E\u521B\u5EFA\u5931\u8D25") });
+    }
+  }
+  return { created, failed };
+}
+function goToBookmark(native, name) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const doc = api2.GetDocument();
+  let names = [];
+  try {
+    names = doc.GetAllBookmarksNames() || [];
+  } catch {
+    names = [];
+  }
+  if (!names.includes(name)) return { status: "gone", name };
+  let range = null;
+  try {
+    range = doc.GetBookmarkRange(name);
+  } catch {
+    range = null;
+  }
+  if (!range) return { status: "gone", name };
+  try {
+    range.Select();
+  } catch (failure) {
+    throw officeUnknownError("\u4E66\u7B7E\u8DF3\u8F6C", failure);
+  }
+  return { status: "jumped", name, text: safeRangeText(range) };
+}
+function watchDocumentChanges(native, { onParagraph, onComment, onSelection } = {}, options = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.asc_registerCallback !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const registered = [];
+  const unregisterAll = () => {
+    while (registered.length > 0) {
+      const [event, handler] = registered.pop();
+      try {
+        api2.asc_unregisterCallback(event, handler);
+      } catch {
+      }
+    }
+  };
+  const register = (event, handler) => {
+    try {
+      api2.asc_registerCallback(event, handler);
+    } catch (failure) {
+      unregisterAll();
+      throw officeUnknownError("\u8BA2\u9605 " + event, failure);
+    }
+    registered.push([event, handler]);
+  };
+  if (onParagraph) register("asc_onDocumentModifiedChanged", (modified) => {
+    if (modified) onParagraph();
+  });
+  if (onComment) {
+    register("asc_onAddComment", (data) => onComment({ kind: "add", data }));
+    register("asc_onChangeCommentData", (data) => onComment({ kind: "change", data }));
+    register("asc_onRemoveComment", (data) => onComment({ kind: "remove", data }));
+  }
+  if (onSelection && !options.selectionFallback) {
+  }
+  let removed = false;
+  return () => {
+    if (removed) return;
+    removed = true;
+    unregisterAll();
+  };
+}
+function useSelectionSafe(native, document2) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.asc_GetSelectedText !== "function") return null;
+  let text2 = "";
+  try {
+    text2 = String(api2.asc_GetSelectedText() ?? "");
+  } catch {
+    return null;
+  }
+  let bounds = null;
+  try {
+    bounds = typeof api2.asc_GetSelectionBounds === "function" ? api2.asc_GetSelectionBounds() : null;
+  } catch {
+    bounds = null;
+  }
+  return { documentId: document2?.id ?? null, revision: document2?.revision ?? null, text: text2.trim(), anchor: JSON.stringify(bounds ?? null) };
+}
+function selectionConflict(current, snapshot) {
+  if (!snapshot) return "\u7F3A\u5C11\u5206\u6790\u65F6\u9009\u533A\u5FEB\u7167";
+  if (!current) return "\u5F53\u524D\u9009\u533A\u4E0D\u53EF\u8BFB\u53D6\uFF08\u4E0D\u6CBF\u7528\u65E7\u503C\u5E94\u7528\uFF09";
+  if (current.documentId && snapshot.documentId && current.documentId !== snapshot.documentId) return "\u6587\u4E66\u5DF2\u5207\u6362";
+  if (current.revision != null && snapshot.revision != null && current.revision !== snapshot.revision) return "\u6587\u4E66\u5DF2\u5347\u7248\uFF08\u5206\u6790\u65F6 r" + snapshot.revision + "\uFF0C\u5F53\u524D r" + current.revision + "\uFF09";
+  if (current.text !== snapshot.text) return "\u9009\u533A\u6587\u5B57\u5DF2\u53D8\u5316";
+  if (current.anchor !== snapshot.anchor) return "\u9009\u533A\u4F4D\u7F6E\u5DF2\u53D8\u5316";
+  return null;
+}
+var SELECTION_TOOLS = [
+  { key: "rewrite", label: "\u6539\u5199" },
+  { key: "explain", label: "\u89E3\u91CA" },
+  { key: "plain", label: "\u901A\u4FD7\u5316" },
+  { key: "risk", label: "\u6CD5\u5F8B\u98CE\u9669" },
+  { key: "compliance", label: "\u5408\u89C4\u68C0\u67E5" }
+];
+var SELECTION_TOOL_CONTRACTS = { rewrite: "rewrite{before,after,reason}", explain: "explain{text,comment}", plain: "plain{text}", risk: "risk{level,findings[]}", compliance: "compliance{status,items[]}" };
+function buildSelectionToolRequest(tool, snapshot, options = {}) {
+  const meta = SELECTION_TOOLS.find((row) => row.key === tool);
+  if (!meta) throw officeError("unsupported", "\u672A\u77E5\u9009\u533A\u5DE5\u5177\uFF1A" + tool);
+  if (!snapshot || !snapshot.text) throw officeError("anchor_ambiguous", "\u5F53\u524D\u6CA1\u6709\u9009\u533A");
+  const lines = [
+    "\u3010\u9009\u533A" + meta.label + "\u3011\uFF08\u53EA\u5206\u6790\u5F53\u524D\u9009\u533A\u5FEB\u7167\uFF0C\u5FEB\u7167\u5916\u7684\u5185\u5BB9\u4E0D\u5904\u7406\uFF09",
+    "\u6587\u4E66 " + (snapshot.documentId ?? "\u672A\u8BB0\u5F55") + "@r" + (snapshot.revision ?? "?"),
+    "\u9009\u533A\u951A " + snapshot.anchor,
+    "\u9009\u533A\u539F\u6587\uFF1A\n" + snapshot.text
+  ];
+  if (tool === "rewrite") {
+    lines.push("\u6A21\u5F0F " + (options.mode || "rewrite") + " \xB7 \u7ACB\u573A " + (options.tone || "balanced"));
+    lines.push(options.instruction ? "\u989D\u5916\u8981\u6C42\uFF1A" + options.instruction : "\u989D\u5916\u8981\u6C42\uFF1A\u65E0");
+    lines.push("\u5E94\u7528\u9636\u6BB5\u7531\u7528\u6237\u663E\u5F0F\u70B9\u51FB\u540E\u7ECF docx_edit \u4EE5 before\u2192after \u5199\u4E3A\u72EC\u7ACB Word \u539F\u751F\u4FEE\u8BA2\uFF08\u53EF\u62D2\u7EDD\u6062\u590D\uFF09\uFF1B\u672C\u6B21\u53EA\u4EA7\u51FA\u7ED3\u679C\uFF0C\u4E0D\u5199\u539F\u4EF6\u3002");
+  } else {
+    lines.push("\u672C\u6B21\u4EC5\u5206\u6790\uFF0C\u4E0D\u5199\u539F\u4EF6\uFF08\u65E0\u5199\u5165\u6307\u4EE4\uFF09\u3002");
+  }
+  if (tool === "risk") lines.push("\u4E25\u91CD\u5EA6/\u53EF\u80FD\u6027\u662F\u5EFA\u8BAE\u6027\u5224\u65AD\uFF0C\u4E0D\u662F\u7EDF\u8BA1\u6982\u7387\uFF1B\u8F93\u51FA\u4E0D\u58F0\u79F0\u6982\u7387\u3002");
+  if (tool === "compliance") lines.push("\u4E2D\u56FD\u6CD5\u8BED\u5883\uFF1A\u4E0D\u4F7F\u7528\u7F8E\u56FD\u6CD5\u89C4\u9ED8\u8BA4\u6E05\u5355\uFF08\u7528\u6237\u663E\u5F0F\u6307\u5B9A profile \u624D\u6309\u5176\u68C0\u67E5\uFF09\uFF1B\u4F9D\u636E\u7F3A\u5931\u7684\u68C0\u67E5\u9879\u6807 unknown\uFF0C\u4E0D\u663E\u793A\u5DF2\u5408\u6CD5\u3002");
+  lines.push("\u8F93\u51FA\u5951\u7EA6\uFF1A" + SELECTION_TOOL_CONTRACTS[tool] + "\uFF08\u5951\u7EA6\u5168\u6587\u89C1 docx_clause_fix/references/selection-tools.md\uFF09");
+  return lines.join("\n");
+}
+function createSelectionToolRunner({ askAgent, readSnapshot, notify } = {}) {
+  let runId = 0;
+  return {
+    get runId() {
+      return runId;
+    },
+    async run(tool, options = {}) {
+      const snapshot = readSnapshot?.();
+      if (!snapshot || !snapshot.text) throw officeError("anchor_ambiguous", "\u5F53\u524D\u6CA1\u6709\u9009\u533A");
+      const id = ++runId;
+      notify?.({ tool, busy: true, cancelled: false, error: "", snapshot, conflict: null });
+      try {
+        if (typeof askAgent !== "function") throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD");
+        const reply = await askAgent(buildSelectionToolRequest(tool, snapshot, options));
+        if (id !== runId) return null;
+        const payload = reply && typeof reply === "object" ? reply.payload && typeof reply.payload === "object" ? reply.payload : reply : null;
+        if (payload) notify?.({ tool, busy: false, result: { tool, snapshot, payload } });
+        else notify?.({ tool, busy: false });
+        if (!payload) throw new Error("\u5206\u6790\u8BF7\u6C42\u5DF2\u53D1\u51FA\uFF08\u4FA7\u4F1A\u8BDD\uFF09\uFF1B\u7ED3\u6784\u7ED3\u679C\u5361\u7ECF Agent \u4F1A\u8BDD\u9762\u56DE\u4F20\u540E\u5728\u6B64\u663E\u793A");
+        return payload;
+      } catch (failure) {
+        if (id === runId) notify?.({ tool, busy: false, error: failure.message });
+        return null;
+      }
+    },
+    cancel() {
+      runId++;
+      notify?.({ busy: false, cancelled: true, error: "" });
+    },
+    async applyRewrite(result, { readCurrent, notify: applyNotify, entry } = {}) {
+      if (!result || result.tool !== "rewrite") throw new Error("\u5148\u5206\u6790\u6539\u5199\u518D\u5E94\u7528");
+      if (result.applied) return result;
+      const conflict = selectionConflict(readCurrent?.(), result.snapshot);
+      if (conflict) {
+        applyNotify?.({ conflict });
+        throw new Error("\u5E94\u7528\u51B2\u7A81\uFF1A" + conflict + "\u2014\u2014\u672A\u5199\u5165\uFF0C\u8BF7\u91CD\u65B0\u5206\u6790\u540E\u518D\u5E94\u7528");
+      }
+      if (typeof askAgent !== "function") throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD");
+      const request = [
+        "\u3010\u9009\u533A\u6539\u5199\xB7\u5E94\u7528\u3011\uFF08\u7528\u6237\u5DF2\u663E\u5F0F\u786E\u8BA4\uFF1B\u5199\u5165\u72EC\u7ACB Word \u539F\u751F\u4FEE\u8BA2\uFF0C\u53EF\u5728\u4FEE\u8BA2\u5BA1\u9605\u4E2D\u62D2\u7EDD\u6062\u590D\uFF09",
+        "\u6587\u4E66 " + (entry?.id ?? result.snapshot.documentId ?? "\u672A\u8BB0\u5F55") + "@r" + (entry?.revision ?? result.snapshot.revision ?? "?"),
+        "\u7528 docx_edit \u5199\u4E00\u6761\u72EC\u7ACB\u4FEE\u8BA2\uFF1Aauthor=juscite\u3001expected_revision=" + (entry?.revision ?? result.snapshot.revision) + "\uFF0Cfind \u5FC5\u987B\u552F\u4E00\u547D\u4E2D\u540E\u6574\u6BB5\u66FF\u6362\uFF1A",
+        "find\uFF1A" + JSON.stringify(result.payload.before || ""),
+        "replace\uFF1A" + JSON.stringify(result.payload.after || ""),
+        result.payload.reason ? "\u7406\u7531\uFF08\u4E0D\u5165\u6B63\u6587\uFF09\uFF1A" + result.payload.reason : ""
+      ].filter(Boolean).join("\n");
+      await askAgent(request);
+      applyNotify?.({ result: { ...result, applied: true }, conflict: null });
+      return { ...result, applied: true };
+    }
+  };
+}
+function selectionResultBody(result) {
+  const payload = result.payload || {};
+  if (result.tool === "rewrite") return [
+    h("div", { className: "jd-before" }, h("small", null, "\u539F\u6587"), h("p", null, payload.before ?? "")),
+    h("div", { className: "jd-after" }, h("small", null, "\u6539\u5199"), h("p", null, payload.after ?? "")),
+    (payload.reason || "") !== "" && h("p", { className: "jd-muted" }, "\u7406\u7531\uFF1A" + payload.reason)
+  ];
+  if (result.tool === "explain") return [h("p", null, payload.text ?? ""), (payload.comment || "") !== "" && h("p", { className: "jd-muted" }, "\u6279\u6CE8\u7A3F\uFF1A" + payload.comment)];
+  if (result.tool === "plain") return h("p", null, payload.text ?? "");
+  if (result.tool === "risk") return [
+    h("p", { className: "jd-muted" }, "\u98CE\u9669\u7B49\u7EA7\uFF1A" + (payload.level ?? "unknown") + "\uFF08\u5EFA\u8BAE\u975E\u6982\u7387\uFF09"),
+    (payload.findings || []).map((row, index) => h("p", { className: "jd-muted", key: index }, "\xB7 " + (row.name || "\u98CE\u9669") + "\uFF1A" + (row.description || "") + (row.severity ? "\uFF08\u4E25\u91CD\u5EA6\u5EFA\u8BAE\uFF1A" + row.severity + "\uFF09" : "")))
+  ];
+  if (result.tool === "compliance") return [
+    h("p", { className: "jd-muted" }, "\u5408\u89C4\u72B6\u6001\uFF1A" + (payload.status ?? "unknown")),
+    (payload.items || []).map((row, index) => h("p", { className: "jd-muted", key: index }, "\xB7 " + (row.name || "\u68C0\u67E5\u9879") + "\uFF1A" + (row.status || "unknown") + (row.reference ? " \xB7 \u4F9D\u636E " + row.reference : "") + (row.finding ? " \xB7 " + row.finding : "")))
+  ];
+  return h("p", { className: "jd-muted" }, "\u672A\u77E5\u7ED3\u679C\u5F62\u72B6");
+}
+function selectionTools({ selection, state, onRun, onApply, onCancel } = {}) {
+  if (!selection || !selection.text) return null;
+  const active = state?.tool || "rewrite";
+  const result = state?.result;
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u9009\u533A\u5DE5\u5177", "data-selection-tools": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u9009\u533A\u5DE5\u5177"),
+      h("p", { className: "jd-muted" }, "\u6539\u5199/\u89E3\u91CA/\u901A\u4FD7\u5316/\u98CE\u9669/\u5408\u89C4\uFF1A\u5206\u6790\u7ED1\u5B9A\u5F53\u524D\u9009\u533A\u5FEB\u7167\uFF1B\u5E94\u7528\u524D\u9009\u533A\u6216\u7248\u672C\u53D8\u5316\u4F1A\u63D0\u793A\u51B2\u7A81\uFF0C\u4E0D\u8BEF\u5199\u3002")
+    ),
+    h(
+      "div",
+      { className: "jd-actions", role: "tablist", "aria-label": "\u9009\u533A\u5DE5\u5177\u5207\u6362" },
+      SELECTION_TOOLS.map((tool) => h("button", {
+        type: "button",
+        key: tool.key,
+        role: "tab",
+        "aria-selected": tool.key === active,
+        "data-selection-tool": tool.key,
+        style: tool.key === active ? { fontWeight: 700 } : void 0,
+        onClick: () => onRun?.(tool.key)
+      }, tool.label))
+    ),
+    state?.busy && h("p", { className: "jd-muted", role: "status", "data-selection-busy": "1" }, "\u5206\u6790\u4E2D\u2026\uFF08\u53EF\u53D6\u6D88\uFF09"),
+    state?.busy && h("button", { type: "button", "data-selection-cancel": "1", onClick: () => onCancel?.() }, "\u53D6\u6D88\u672C\u6B21\u5206\u6790"),
+    state?.cancelled && h("p", { className: "jd-muted", role: "status", "data-selection-cancelled": "1" }, "\u5DF2\u53D6\u6D88\uFF1A\u672C\u6B21\u5206\u6790\u4E0D\u518D\u5199\u5165\uFF0C\u7ED3\u679C\u4F5C\u5E9F\u3002"),
+    state?.error && h("p", { className: "jd-error", role: "alert" }, state.error),
+    result && h(
+      "article",
+      { className: "jd-change", "data-selection-result": result.tool },
+      h(
+        "div",
+        { className: "jd-change-meta" },
+        h("strong", null, "\u5206\u6790\u7ED3\u679C \xB7 " + (SELECTION_TOOLS.find((row) => row.key === result.tool)?.label || result.tool)),
+        h("span", null, "\u5FEB\u7167 r" + (result.snapshot?.revision ?? "?"))
+      ),
+      selectionResultBody(result),
+      state?.conflict && h("p", { className: "jd-error", role: "alert", "data-selection-conflict": "1" }, "\u5E94\u7528\u51B2\u7A81\uFF1A" + state.conflict + "\u2014\u2014\u672C\u6B21\u4E0D\u4F1A\u5199\u5165\uFF1B\u8BF7\u91CD\u65B0\u5206\u6790\u540E\u518D\u5E94\u7528\u3002"),
+      result.tool === "rewrite" && h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: state?.busy || Boolean(state?.conflict) || result.applied, "data-selection-apply": "1", onClick: () => onApply?.() }, result.applied ? "\u5DF2\u5E94\u7528\uFF08\u72EC\u7ACB\u4FEE\u8BA2\uFF09" : "\u5E94\u7528\uFF08\u5199\u4E3A\u72EC\u7ACB\u4FEE\u8BA2\uFF09")
+      ),
+      result.tool === "explain" && h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: true, "data-selection-comment-pending": "1", title: "\u6279\u6CE8\u56DE\u590D\u63A5\u53E3\u7531 P03-W08 \u5EFA\u6210\u540E\u63A5\u7EBF" }, "\u843D\u6279\u6CE8\uFF08\u5F85\u63A5\u7EBF\uFF09")
+      )
+    )
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;
