@@ -2830,3 +2830,540 @@ section('P03-W07', '文档读取定位、书签条款、变更 watch、统一错
     await rig.close();
   }
 });
+
+section('P03-W08', '批注操作族、高亮族、原生批注参考面、富插入与内容控件、placeholder tracked 填值', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = shellRequire('jszip');
+  const step = label => console.log('P03W08::' + label);
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const W14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+  const W15 = 'http://schemas.microsoft.com/office/word/2015/wordml';
+
+  const rig = await absorbRig({ prefix: 'abs-p03-w08-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+  try {
+    // ===== Part 1：服务端 markup.js 六方法（createMarkupService 直驱 + 真实 rig 读面对账）
+    step('1 合成件导入与 fixture');
+    const override = (part, type) => `<Override PartName="/${part}" ContentType="${type}"/>`;
+    const DOC_MAIN_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml';
+    const del = (id, text) => `<w:del w:id="${id}" w:author="对方律师" w:date="2026-12-08T00:00:00Z"><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del>`;
+    const ins = (id, text) => `<w:ins w:id="${id}" w:author="对方律师" w:date="2026-12-08T00:00:00Z"><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:ins>`;
+    const markupBody = `<w:p><w:r><w:t xml:space="preserve">付款期限：本合同签订后 </w:t></w:r>${del(101, '十日')}${ins(102, '十五日')}<w:r><w:t xml:space="preserve">内支付首期款。</w:t></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">违约金为每日千分之五。</w:t></w:r></w:p>`
+      + `<w:p><w:commentRangeStart w:id="10"/><w:r><w:t xml:space="preserve">本条适用中华人民共和国法律。</w:t></w:r><w:commentRangeEnd w:id="10"/><w:r><w:commentReference w:id="10"/></w:r></w:p>`
+      + `<w:p><w:commentRangeStart w:id="11"/><w:r><w:t xml:space="preserve">交付地点为合同履行地。</w:t></w:r><w:commentRangeEnd w:id="11"/><w:r><w:commentReference w:id="11"/></w:r></w:p>`
+      + `<w:p><w:r><w:t xml:space="preserve">争议解决：协商不成的提交仲裁。</w:t></w:r></w:p>`;
+    const footnotesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="${W}"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote><w:footnote w:id="1"><w:p><w:r><w:t xml:space="preserve">见补充协议</w:t></w:r>${del(201, '第七条')}</w:p></w:footnote></w:footnotes>`;
+    const commentsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}" xmlns:w14="${W14}"><w:comment w:id="10" w:author="对方律师" w:date="2026-12-08T00:00:00Z" w:initials="对方"><w:p w14:paraId="0000000A" w14:textId="0000000A"><w:r><w:t>这一条需要核实管辖约定</w:t></w:r></w:p></w:comment><w:comment w:id="11" w:author="对方律师" w:date="2026-12-08T00:00:00Z" w:initials="对方"><w:p w14:paraId="0000000B" w14:textId="0000000B"><w:r><w:t>交付地点需再确认</w:t></w:r></w:p></w:comment></w:comments>`;
+    const fixtureZip = async () => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+        + override('word/document.xml', DOC_MAIN_TYPE)
+        + override('word/styles.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml')
+        + override('word/settings.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml')
+        + override('word/comments.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml')
+        + override('word/footnotes.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml') + '</Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rIdC1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rIdF1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>');
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>${markupBody}<w:sectPr/></w:body></w:document>`);
+      zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`);
+      zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"/>`);
+      zip.file('word/comments.xml', commentsXml);
+      zip.file('word/footnotes.xml', footnotesXml);
+      return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    };
+    const fixtureBytes = await fixtureZip();
+    const imported = await rig.request('/docx/import', { filename: 'P03W08合成件.docx', contentBase64: fixtureBytes.toString('base64') });
+    assert.equal(imported.status, 200, 'fixture 应可导入真实 docs 服务');
+    const listBody = (await rig.api('/markup-list?documentId=' + encodeURIComponent(imported.body.document.id)));
+    assert.ok(listBody.revisions.length >= 3, 'fixture 含对方修订（body 两张+footnote 一张）');
+    assert.ok(listBody.comments.length >= 2, 'fixture 含两条正文批注');
+    const insertCard = listBody.revisions.find(row => row.scope === 'body' && row.kind === 'insert' && row.text === '十五日');
+    const footnoteCard = listBody.revisions.find(row => row.scope === 'footnote');
+    assert.ok(insertCard && footnoteCard, 'markup 清单应能定位 body 插入卡与脚注卡');
+
+    // fake docs/docx（同步字节面，CAS 语义照 docx.js save；历史版本全保留）
+    const makeService = initialBytes => {
+      const history = new Map([[1, initialBytes]]);
+      let current = 1;
+      const record = () => ({ id: 'doc-w08', title: 'P03W08合成件', revision: current, deleted_at: '' });
+      const service = createMarkupService({
+        db: {},
+        docs: { getDocument: id => { if (String(id) !== 'doc-w08') { const e = new Error('文书不存在'); e.docsStatus = 404; throw e } return record() } },
+        docx: {
+          open: ({ revision } = {}) => {
+            const at = revision === undefined || revision === null || revision === '' ? current : Number(revision);
+            const bytes = history.get(at);
+            if (!bytes) { const e = new Error('所选文书版本不存在'); e.docsStatus = 404; throw e }
+            return { contentBase64: Buffer.from(bytes).toString('base64') };
+          },
+          save: ({ expectedRevision, contentBase64 }) => {
+            if (Number(expectedRevision) !== current) { const e = new Error('文书已有新版本；当前编辑已保留，请重新读取或另存'); e.docsStatus = 409; throw e }
+            current += 1;
+            history.set(current, Buffer.from(contentBase64, 'base64'));
+            return { ok: true, document: record(), revision: current };
+          },
+        },
+      });
+      return { service, bytesAt: revision => Buffer.from(history.get(Number(revision))), currentRevision: () => current };
+    };
+    const { createMarkupService } = await import(pathToFileURL(join(repo, 'plugins', 'dsh-engine', 'docs', 'markup.js')).href);
+    const svc = makeService(fixtureBytes);
+
+    step('2 addRationale 三分类（失败/保护）+ 版本冲突 409');
+    // 预期-1（A0131）：3 条理由=1 正常+1 目标不存在+1 脚注保护错误 → 三分类准确；一项失败其余继续
+    const rationale = await svc.service.addRationale({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), by: '我方律师', items: [
+      { changeId: insertCard.id, rationale: '期限过短，建议以十五日与付款节点对齐。' },
+      { changeId: 'rev-ghost-not-exist', rationale: '目标不存在的理由。' },
+      { changeId: footnoteCard.id, rationale: '脚注里的理由（应被拒）。' },
+    ] });
+    assert.deepEqual({ inserted: rationale.inserted, failedTarget: rationale.failedTarget, failedProtected: rationale.failedProtected },
+      { inserted: 1, failedTarget: 1, failedProtected: 1 }, 'rationale 三分类应准确（inserted/failed_target/failed_protected）');
+    assert.deepEqual(rationale.outcomes.map(row => row.status), ['inserted', 'failed_target', 'failed_protected'], '逐项 outcome 三分类顺序对齐');
+    assert.ok(rationale.outcomes.every(row => typeof row.id === 'string' && typeof row.status === 'string' && typeof row.reason === 'string'), 'outcomeDto 统一 {id,status,reason} 形状');
+    assert.ok(/脚注/.test(rationale.outcomes[2].reason), '保护失败显示保护区域原因（不记 not_found）');
+    const withRationale = await rig.request('/docx/import', { filename: 'P03W08理由件.docx', contentBase64: svc.bytesAt(svc.currentRevision()).toString('base64') });
+    const rationaleList = await rig.api('/markup-list?documentId=' + encodeURIComponent(withRationale.body.document.id));
+    const rationaleRow = rationaleList.comments.find(row => (row.text || '').includes('期限过短'));
+    assert.ok(rationaleRow && rationaleRow.author === '我方律师', '已插入那条理由仍在（真实引擎回读）');
+    const rationaleZip = await JSZip.loadAsync(svc.bytesAt(svc.currentRevision()));
+    const rationaleDocument = await rationaleZip.file('word/document.xml').async('string');
+    assert.ok(!rationaleDocument.includes('期限过短'), 'rationale 不混正文（document.xml 无理由文字）');
+    assert.ok(rationaleDocument.includes('十五日'), '目标修订单元仍在正文（批注只包住它）');
+    // 版本冲突：过期 baseRevision 整批 409（必补场景）
+    const staleRationale = await svc.service.addRationale({ documentId: 'doc-w08', baseRevision: 1, items: [{ changeId: insertCard.id, rationale: 'x' }] }).then(() => null, error => error);
+    assert.ok(staleRationale && staleRationale.docsStatus === 409 && staleRationale.code === 'base_changed', '过期 baseRevision 的 addRationale 具名 409');
+    const staleReply = await svc.service.replyOne({ documentId: 'doc-w08', baseRevision: 1, commentId: 10, text: 'x' }).then(() => null, error => error);
+    assert.ok(staleReply && staleReply.docsStatus === 409, '过期 baseRevision 的 replyOne 具名 409');
+    const staleDelete = await svc.service.deleteAll({ documentId: 'doc-w08', baseRevision: 1, scope: 'body' }).then(() => null, error => error);
+    assert.ok(staleDelete && staleDelete.docsStatus === 409, '过期 baseRevision 的 deleteAll 具名 409');
+
+    step('3 locate/resolveOne/replyOne（只动指定 ID）');
+    const located = await svc.service.locate({ documentId: 'doc-w08', commentId: 10 });
+    assert.equal(located.ok, true, 'locate 按稳定 ID 定位成功');
+    assert.ok(located.comment.quote.includes('本条适用中华人民共和国法律'), 'locate 返回批注引文');
+    assert.ok(located.comment.paragraph >= 1, 'locate 返回段落位置');
+    const locateGone = await svc.service.locate({ documentId: 'doc-w08', commentId: 999 }).then(() => null, error => error);
+    assert.ok(locateGone && locateGone.docsStatus === 404 && locateGone.code === 'comment_not_found', 'locate 缺失批注具名 404');
+    const resolved = await svc.service.resolveOne({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), commentId: 10, by: '我方律师' });
+    assert.deepEqual({ id: resolved.id, status: resolved.status, reason: resolved.reason }, { id: '10', status: 'resolved', reason: '' }, 'resolveOne 返回 {id,status,reason}');
+    const resolvedZip = await JSZip.loadAsync(svc.bytesAt(svc.currentRevision()));
+    const resolvedExtended = await resolvedZip.file('word/commentsExtended.xml').async('string');
+    assert.ok(/w15:paraId="0000000A"[^>]*w15:done="1"/.test(resolvedExtended), 'resolve 写 commentsExtended w15:done=1（批注 10）');
+    assert.ok(!/w15:paraId="0000000B"[^>]*w15:done="1"/.test(resolvedExtended), '批注 11 未被连带（只动指定 ID）');
+    const resolveGone = await svc.service.resolveOne({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), commentId: 999 }).then(() => null, error => error);
+    assert.ok(resolveGone && resolveGone.docsStatus === 404, 'resolve 缺失批注具名 404');
+    const reply = await svc.service.replyOne({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), commentId: 11, text: '已核实：交付地点维持合同履行地。', by: '我方律师' });
+    assert.equal(reply.status, 'inserted', 'replyOne 写入成功');
+    assert.ok(typeof reply.id === 'string' && typeof reply.reason === 'string' && typeof reply.status === 'string', 'replyOne 返回 {id,status,reason} 形状');
+    const replyDoc = await rig.request('/docx/import', { filename: 'P03W08回复件.docx', contentBase64: svc.bytesAt(svc.currentRevision()).toString('base64') });
+    const replyList = await rig.api('/markup-list?documentId=' + encodeURIComponent(replyDoc.body.document.id));
+    const repliesOf11 = replyList.comments.filter(row => row.parent === 11);
+    assert.equal(repliesOf11.length, 1, '回复挂在线程 11（真实引擎回读）');
+    assert.ok(repliesOf11[0].text.includes('交付地点维持'), '回复字面保留');
+    assert.ok(!replyList.comments.some(row => row.parent === 10), '线程 10 未被连带（只动指定 ID）');
+    const replyChild = await svc.service.replyOne({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), commentId: Number(repliesOf11[0].id), text: '再回一条' });
+    assert.equal(replyChild.status, 'failed_target', '回复子评论（非根）拒绝');
+    assert.ok(/根评论/.test(replyChild.reason), '子评论拒绝具名原因');
+    const replyResolved = await svc.service.replyOne({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), commentId: 10, text: '试试已解决线程' });
+    assert.ok(replyResolved.status === 'failed_target' && /已解决/.test(replyResolved.reason), '已解决线程回复拒绝（failed_target 不抛）');
+    const replyEmpty = await svc.service.replyOne({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), commentId: 11, text: '  ' });
+    assert.ok(replyEmpty.status === 'failed_target' && /为空/.test(replyEmpty.reason), '空回复拒绝');
+
+    step('4 deleteAll（scope=body 清副本、原件不变、新版本）');
+    const commentsBefore = replyList.comments.length;
+    const wiped = await svc.service.deleteAll({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), scope: 'body' });
+    assert.ok(wiped.ok && wiped.clean === true && wiped.leftover.length === 0, '全删正文批注 clean（无残留）');
+    assert.equal(wiped.removed, commentsBefore, '全删计数与真实清单一致（' + wiped.removed + '）');
+    const wipedZip = await JSZip.loadAsync(svc.bytesAt(svc.currentRevision()));
+    const wipedDocument = await wipedZip.file('word/document.xml').async('string');
+    const wipedCommentsPart = await wipedZip.file('word/comments.xml').async('string');
+    assert.ok(!wipedDocument.includes('commentReference') && !wipedDocument.includes('commentRangeStart'), '全删后正文 ZIP 无批注标记残留');
+    assert.ok(!wipedCommentsPart.includes('<w:comment '), 'comments.xml 无残留条目');
+    assert.ok(svc.bytesAt(1).equals(fixtureBytes), '原件（r1）字节不变');
+    const oldStillReadable = await svc.service.locate({ documentId: 'doc-w08', revision: 1, commentId: 10 });
+    assert.equal(oldStillReadable.ok, true, '旧版本原件仍可读（历史保留）');
+    assert.ok(wiped.revision === svc.currentRevision() && wiped.revision >= 2, '全删经 docx.save 出新版本');
+    const wipedReread = await rig.request('/docx/import', { filename: 'P03W08清批注件.docx', contentBase64: svc.bytesAt(svc.currentRevision()).toString('base64') });
+    const wipedList = await rig.api('/markup-list?documentId=' + encodeURIComponent(wipedReread.body.document.id));
+    assert.equal(wipedList.comments.length, 0, '真实引擎回读：正文批注为零');
+    const wipedScope = await svc.service.deleteAll({ documentId: 'doc-w08', baseRevision: svc.currentRevision(), scope: 'header' }).then(() => null, error => error);
+    assert.ok(wipedScope && wipedScope.docsStatus === 422 && /仅支持正文范围/.test(wipedScope.message), 'scope≠body 具名拒绝（不冒称全文件清理）');
+
+    // ===== Part 2：客户端六函数（esbuild 打包真实客户端源 + fake nativeApi 隔离驱动）
+    step('5 esbuild 打包真实客户端源');
+    const { build } = shellRequire('esbuild');
+    const clientDir = join(repo, 'plugins', 'dsh-engine', 'docs', 'client');
+    shellRequire('node:fs').mkdirSync(join(repo, 'shell-source', 'out', 'probes'), { recursive: true });
+    const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w08-docs-client.cjs');
+    await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
+      platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+    const client = shellRequire(bundlePath).default;
+    for (const fn of ['highlightIssues', 'clearHighlights', 'critiqueHint', 'richInsert', 'fillTokens', 'tagControls', 'lockControls', 'resolveCommentThreadForSelection', 'replySelectionComment', 'buildDraftHtml', 'clauseBlocks', 'escapeHtml']) {
+      assert.ok(client[fn] !== undefined, '构建产物应导出 annotate-/insert- 区函数：' + fn);
+    }
+
+    // fake nativeApi（钉住成员按 vendor sdkjs/word/sdk-all.js 实查面实现）
+    const makeFakeParagraph = (doc, text, options = {}) => ({
+      text, numId: options.numId ?? null, level: options.level ?? 0, fonts: options.fonts || [],
+      inTableCell: options.inTableCell ?? false, throwOnEdit: options.throwOnEdit ?? false,
+      bold: false, appliedFont: null, spans: (options.spans || []).slice(), trackedInsert: false,
+      GetText() { return this.text },
+      GetClassType() { return 'paragraph' },
+      GetParentTable() { return options.parentTable ?? null },
+      GetFontNames() { return this.fonts.slice() },
+      SetBold(value) { this.bold = Boolean(value) },
+      SetFontFamily(name) { this.appliedFont = String(name) },
+      GetNumbering() { return this.numId ? { numId: this.numId, level: this.level } : null },
+      SetNumbering(numbering) { if (!numbering) { this.numId = null; this.level = 0; return } this.numId = numbering.numId; this.level = numbering.level ?? 0 },
+      InsertParagraph(text2, position = 'after', returnNew = false) {
+        const created = makeFakeParagraph(doc, String(text2));
+        if (doc.__trackingMode) created.trackedInsert = true;
+        const at = doc.paragraphs.indexOf(this);
+        doc.paragraphs.splice(position === 'before' ? at : at + 1, 0, created);
+        return returnNew ? created : this;
+      },
+      Search(needle, matchCase = false) {
+        const hay = matchCase ? this.text : this.text.toLowerCase(), nee = matchCase ? String(needle) : String(needle).toLowerCase();
+        const hits = []; let at = hay.indexOf(nee);
+        while (at >= 0) { hits.push(makeFakeRange(doc, this, at, nee.length)); at = hay.indexOf(nee, at + nee.length) }
+        return hits;
+      },
+    });
+    const makeFakeRange = (doc, paragraph, hitStart, hitLength) => ({
+      hitStart, hitLength,
+      GetText() { return paragraph.text.slice(this.hitStart, this.hitStart + this.hitLength) },
+      GetParagraph() { return paragraph },
+      Select() { doc.__lastSelected = { text: paragraph.text.slice(this.hitStart, this.hitStart + this.hitLength) } },
+      Search(needle, matchCase = false) {
+        const hay = matchCase ? paragraph.text : paragraph.text.toLowerCase(), nee = matchCase ? String(needle) : String(needle).toLowerCase();
+        const hits = []; let at = hay.indexOf(nee);
+        while (at >= 0) { hits.push(makeFakeRange(doc, paragraph, at, nee.length)); at = hay.indexOf(nee, at + nee.length) }
+        return hits;
+      },
+      SetHighlight(color) {
+        if (paragraph.throwOnEdit) throw new Error('AccessDenied: 区域受保护');
+        doc.__highlightLog.push({ text: paragraph.text.slice(this.hitStart, this.hitStart + this.hitLength), color });
+        paragraph.spans = paragraph.spans.filter(span => span.end <= this.hitStart || span.start >= this.hitStart + this.hitLength);
+        if (color !== 'none') paragraph.spans.push({ start: this.hitStart, end: this.hitStart + this.hitLength, color });
+      },
+      Delete() {
+        if (paragraph.throwOnEdit) throw new Error('AccessDenied: 区域受保护');
+        doc.__tracked.push({ paragraph, before: paragraph.text });
+        paragraph.text = paragraph.text.slice(0, this.hitStart) + paragraph.text.slice(this.hitStart + this.hitLength);
+      },
+      AddText(value) {
+        if (paragraph.throwOnEdit) throw new Error('AccessDenied: 区域受保护');
+        doc.__tracked.push({ paragraph, before: paragraph.text });
+        paragraph.text = paragraph.text.slice(0, this.hitStart) + String(value) + paragraph.text.slice(this.hitStart);
+      },
+    });
+    const makeFakeDoc = (paragraphItems, extras = {}) => {
+      const doc = {
+        __tracked: [], __highlightLog: [], __lastSelected: null, __trackingMode: false,
+        __controls: extras.controls || [],
+        paragraphs: [],
+        headerParagraphs: [],
+        footnoteParagraphs: [],
+        Search(needle, matchCase = false) {
+          const hits = [];
+          doc.paragraphs.forEach(paragraph => { hits.push(...paragraph.Search(needle, matchCase)) });
+          return hits;
+        },
+        GetSections() {
+          return [{ GetHeader(type) { return doc.headerParagraphs.length && type === 'default' ? { GetElementsCount: () => doc.headerParagraphs.length, GetElement: index => doc.headerParagraphs[index] } : null },
+            GetFooter() { return null } }];
+        },
+        GetFootnotesFirstParagraphs() { return doc.footnoteParagraphs.map(paragraph => makeFakeRange(doc, paragraph, 0, paragraph.text.length)) },
+        GetEndNotesFirstParagraphs() { return [] },
+        GetAllContentControls() { return doc.__controls },
+        rejectTrackedInserts() { doc.paragraphs = doc.paragraphs.filter(paragraph => !paragraph.trackedInsert) },
+        undoTrackedOps() { for (const op of [...doc.__tracked].reverse()) op.paragraph.text = op.before; doc.__tracked = [] },
+      };
+      for (const item of paragraphItems) doc.paragraphs.push(typeof item === 'string' ? makeFakeParagraph(doc, item) : item);
+      for (const text of extras.headerTexts || []) doc.headerParagraphs.push(makeFakeParagraph(doc, text));
+      for (const text of extras.footnotes || []) doc.footnoteParagraphs.push(makeFakeParagraph(doc, text));
+      return doc;
+    };
+    const makeFakeApi = (doc, { protectionEditType = null } = {}) => {
+      let protectionReads = 0;
+      return {
+        GetDocument() { return doc },
+        asc_getDocumentProtection() {
+          protectionReads += 1;
+          if (protectionEditType === 'flip') return protectionReads > 1 ? { asc_getEditType: () => 3 } : null;
+          return protectionEditType == null ? null : { asc_getEditType: () => protectionEditType };
+        },
+        asc_GetLocalTrackRevisions() { return doc.__trackingMode },
+        asc_SetLocalTrackRevisions(value) { doc.__trackingMode = Boolean(value) },
+      };
+    };
+
+    step('6 A0133 高亮族（原黄恢复/不清同文/coverage 零格式修订/cleanup 失败不标清洁/重开）');
+    const hlDoc = makeFakeDoc([]);
+    const hlP0 = makeFakeParagraph(hlDoc, '重点义务条款：乙方应按期交付。另有保密条款以书面为准。', { spans: [{ start: 0, end: 6, color: '#FFFF00' }] });
+    const hlP1 = makeFakeParagraph(hlDoc, '附件亦含保密条款约定。');
+    hlDoc.paragraphs.push(hlP0, hlP1);
+    const hlApi = makeFakeApi(hlDoc);
+    const originals = new Map([['issue-1', '#FFFF00']]);
+    const paintedIssue = client.highlightIssues(hlApi, [
+      { id: 'issue-1', text: '重点义务条款', level: 'issue' },
+      { id: 'issue-2', text: '保密条款', level: 'deal-breaker' },
+    ], { mode: 'issue', originals });
+    assert.equal(paintedIssue.painted, 1, 'issue 高亮只画唯一目标（同文多处不画）');
+    assert.ok(/不选首项、不乱画/.test(paintedIssue.skipped.find(row => row.id === 'issue-2').reason), '同文多处高亮具名跳过（重复同文不首项乱画）');
+    assert.equal(hlP0.spans[0].color, '#FFF2CC', 'issue 落格式高亮（可持久）');
+    const cleared = client.clearHighlights(hlApi);
+    assert.equal(cleared.cleared, 1, 'clearHighlights 只清己方记录');
+    assert.equal(cleared.clean, true, 'cleanup 全成功标清洁');
+    assert.equal(hlP0.spans[0] && hlP0.spans[0].color, '#FFFF00', '高亮清除后原黄色恢复');
+    assert.equal(hlP1.spans.length, 0, '其他同文未被误清（文本变更/删除不误清其他同文）');
+    const logBeforeCoverage = hlDoc.__highlightLog.length;
+    const coverage = client.highlightIssues(hlApi, [{ id: 'cov-1', text: '重点义务条款' }], { mode: 'coverage' });
+    assert.equal(coverage.items[0].painted, false, 'coverage 只做临时视觉 cue（侧栏颜色），不落格式');
+    assert.ok(coverage.items[0].color, 'coverage 返回侧栏颜色');
+    assert.ok(hlDoc.__lastSelected && hlDoc.__lastSelected.text === '重点义务条款', 'coverage 以 native selection 做视觉 cue');
+    client.clearHighlights(hlApi, { mode: 'coverage' });
+    assert.equal(hlDoc.__highlightLog.length, logBeforeCoverage, 'coverage 开关前后零格式修订（导出 DOCX 无格式新修订）');
+    client.highlightIssues(hlApi, [{ id: 'issue-3', text: '重点义务条款', level: 'issue' }], { mode: 'issue', originals });
+    hlP0.throwOnEdit = true;
+    const brokenClear = client.clearHighlights(hlApi);
+    assert.equal(brokenClear.clean, false, 'cleanup 失败不得标外发清洁');
+    assert.ok(brokenClear.failed.length === 1 && /清除失败/.test(brokenClear.failed[0].reason), '失败项具名（清除永不抛）');
+    assert.equal(brokenClear.cleared, 0, '失败项不虚报清除数');
+    hlP0.throwOnEdit = false;
+    const retryClear = client.clearHighlights(hlApi);
+    assert.ok(retryClear.clean === true && retryClear.cleared === 1, '失败项保留记录，解除故障后可重试清除');
+    const freshApi = makeFakeApi(hlDoc);
+    const freshClear = client.clearHighlights(freshApi);
+    assert.equal(freshClear.cleared, 0, '重开后无己方高亮记录（记录按实例，不跨文档误清）');
+    const protectedAgain = client.highlightIssues(freshApi, [{ id: 'issue-4', text: '重点义务条款', level: 'issue' }], { mode: 'issue', originals });
+    assert.equal(protectedAgain.painted, 1, '重开仍可按原件状态重新标记（高亮重开一致）');
+
+    step('7 A0134 五色分级提示卡（不声称已画/重复同文不首项乱画）');
+    const hintLevels = ['deal-breaker', 'high', 'medium', 'low', 'info'];
+    const schemes = new Set(hintLevels.map(level => client.critiqueHint({ id: 'x-' + level, level, text: '重点义务条款' }).scheme));
+    assert.equal(schemes.size, 5, '五类结果五色可区分');
+    assert.deepEqual([...schemes].sort(), ['Berry', 'Blue', 'Green', 'Lavender', 'Red'].sort(), '五色分级照搬 annotations.ts CritiqueColor');
+    const hint = client.critiqueHint({ id: 'h1', level: 'deal-breaker', text: '重点义务条款' });
+    assert.equal(hint.painted, false, '提示卡不声称已画');
+    assert.equal(hint.nativeSupported, false, '如实标注 native critiques 不支持');
+    assert.ok(/不声称已画/.test(hint.reason), 'UI 不声称已画五色原生下划线');
+    const hintAmbiguous = client.critiqueHint({ id: 'h2', level: 'high', text: '保密条款' }, { locate: hlApi });
+    assert.equal(hintAmbiguous.locate.status, 'ambiguous', '重复同文定位=ambiguous');
+    assert.ok(!hlDoc.__lastSelected || hlDoc.__lastSelected.text !== '保密条款', '重复同文不首项乱画（不 Select 首项）');
+    const hintFound = client.critiqueHint({ id: 'h3', level: 'low', text: '重点义务条款' }, { locate: hlApi });
+    assert.equal(hintFound.locate.status, 'located', '唯一目标定位成功');
+
+    step('8 A0136 富插入（tracked 待决修订/编号顺延/拒绝恢复/仅 name 编号/嵌套表/字体）');
+    const insertDoc = makeFakeDoc([]);
+    const clause13 = makeFakeParagraph(insertDoc, '第十三条 保密期限自签订之日起五年。', { numId: 'contract', level: 0, fonts: ['仿宋'] });
+    const clause14 = makeFakeParagraph(insertDoc, '第十四条 乙方应在收货后十四日内完成验收。', { numId: 'contract', level: 0, fonts: ['仿宋'] });
+    const clause15 = makeFakeParagraph(insertDoc, '第十五条 本合同一式两份。', { numId: 'contract', level: 0, fonts: ['仿宋'] });
+    insertDoc.paragraphs.push(clause13, clause14, clause15);
+    const insertApi = makeFakeApi(insertDoc);
+    const numberingOf = paragraph => insertDoc.paragraphs.filter(row => row.numId === 'contract').indexOf(paragraph) + 1;
+    const richResult = await client.richInsert(insertApi, {
+      name: '新十四条 保密义务', body: '乙方对谈判中知悉的信息负有保密义务。\n\n保密期限不受本合同期限限制。',
+      anchor: '乙方应在收货后十四日内完成验收',
+    });
+    assert.equal(richResult.inserted, 3, 'name+两段 body 共三段插入');
+    assert.equal(richResult.tracked, true, '整体包进 serializeTrackChanges（suggesting 翻转）');
+    const newName = insertDoc.paragraphs.find(row => row.text === '新十四条 保密义务');
+    assert.ok(newName && newName.trackedInsert, '新条款为独立 native 待决修订');
+    assert.deepEqual([numberingOf(clause13), numberingOf(clause14), numberingOf(newName), numberingOf(clause15)], [1, 2, 3, 4], '编号自动顺延（新14 占 3，原 15 顺延为 4）');
+    assert.equal(newName.numId, 'contract', 'name 段继承锚点编号');
+    assert.ok(newName.bold, 'name 段加粗（不用 Heading 样式，标题层级保留）');
+    assert.equal(insertDoc.paragraphs.filter(row => row.numId === 'contract' && row.text.startsWith('乙方对谈判')).length, 0, 'body 段不加入编号（name+body 两段仅 name 继承编号）');
+    assert.equal(newName.appliedFont, '仿宋', '字体采样匹配（唯一字体落印）');
+    insertDoc.rejectTrackedInserts();
+    assert.deepEqual([numberingOf(clause13), numberingOf(clause14), numberingOf(clause15)], [1, 2, 3], '拒绝新条款后恢复原编号');
+    const mixedDoc = makeFakeDoc([]);
+    const mixedAnchor = makeFakeParagraph(mixedDoc, '混合字体锚点段。', { fonts: ['仿宋', '黑体'] });
+    mixedDoc.paragraphs.push(mixedAnchor);
+    const mixedResult = await client.richInsert(makeFakeApi(mixedDoc), { name: '混合条款', body: '正文。', anchor: '混合字体锚点段' });
+    assert.equal(mixedResult.font, null, '混合中文字体不落印（保原样）');
+    assert.equal(mixedDoc.paragraphs[1].appliedFont, null, '混合字体段未被打上单一字体');
+    const tableDoc = makeFakeDoc([]);
+    const outerTable = { GetClassType: () => 'table', GetParentTable: () => null };
+    const innerTable = { GetClassType: () => 'table', GetParentTable: () => outerTable };
+    const cellPara = makeFakeParagraph(tableDoc, '表内锚点条款。', { parentTable: innerTable, inTableCell: true });
+    const afterOuter = makeFakeParagraph(tableDoc, '表后正文段。');
+    tableDoc.paragraphs.push(cellPara, afterOuter);
+    outerTable.GetNext = () => afterOuter;
+    innerTable.GetNext = () => null;
+    const cellCountBefore = tableDoc.paragraphs.filter(row => row.inTableCell).length;
+    const tableResult = await client.richInsert(makeFakeApi(tableDoc), { name: '表后新条款', body: '表后正文。', anchor: '表内锚点条款' }, { anchorTable: 'outer' });
+    assert.equal(tableResult.ok, true, '嵌套表指定外层表插入成功');
+    assert.equal(tableDoc.paragraphs.filter(row => row.inTableCell).length, cellCountBefore, '表格几何不坏（单元格段数不变）');
+    assert.equal(cellPara.text, '表内锚点条款。', '表内锚点段未被改写');
+    const insertedAfter = tableDoc.paragraphs[tableDoc.paragraphs.indexOf(afterOuter) + 1];
+    assert.ok(insertedAfter && insertedAfter.text === '表后新条款' && !insertedAfter.inTableCell, '新条款落在最外层表之后的正文');
+    const innerReject = await client.richInsert(makeFakeApi(tableDoc), { name: '默认锚', body: '正文。', anchor: '表内锚点条款' }).then(() => null, error => error);
+    assert.ok(innerReject && innerReject.name === 'OfficeError' && innerReject.kind === 'unsupported', '嵌套表未指定外层表时具名拒绝（不破坏表格几何）');
+    const ambiguousDoc = makeFakeDoc(['重复锚点甲。', '重复锚点甲。']);
+    const ambiguousReject = await client.richInsert(makeFakeApi(ambiguousDoc), { name: 'X', body: 'Y', anchor: '重复锚点甲' }).then(() => null, error => error);
+    assert.ok(ambiguousReject && ambiguousReject.kind === 'anchor_ambiguous' && /2 处/.test(ambiguousReject.message), '歧义锚具名拒绝（不选首项）');
+    assert.ok(ambiguousDoc.paragraphs.length === 2, '歧义锚未插入任何段落');
+
+    step('9 A0064 fillTokens（计数一致/可拒绝恢复/空值与 missing/长 token/保护/取消/CAS）');
+    const fillDoc = makeFakeDoc(['本合同自{{签约日}}起生效。', '甲方应支付{{合同价款}}。', '本条自{{作废条款}}起废止。'],
+      { headerTexts: ['甲方：{{页眉甲方}}'], footnotes: ['备注：{{脚注备注}}'] });
+    const fillApi = makeFakeApi(fillDoc);
+    const fillResult = await client.fillTokens(fillApi, [
+      { token: '{{签约日}}', value: '2026年1月15日' },
+      { token: '{{页眉甲方}}', value: '华信公司法务部' },
+      { token: '{{脚注备注}}', value: '以补充协议为准' },
+      { token: '{{作废条款}}', value: '' },
+      { token: '{{不存在字段}}', value: 'X' },
+      { token: '超长占位'.padEnd(260, '长'), value: 'Y' },
+    ], { tracking: true, save: async () => ({ revision: 42 }) });
+    assert.equal(fillResult.applied, 3, '同 token 全 scope 替换：body/页眉/脚注各一处=3');
+    assert.equal(fillResult.cleared, 1, '空值清除计数 1');
+    assert.deepEqual(fillResult.missing, ['{{不存在字段}}'], 'missing 字段与空值清除区分');
+    const toolongItem = fillResult.items.find(row => row.status === 'failed_toolong');
+    assert.ok(toolongItem && /260/.test(toolongItem.reason), '长 token 不悄悄不报（failed_toolong 具名）');
+    assert.equal(fillResult.revision, 42, '结束经现 save（CAS）保存并回传版本');
+    assert.equal(fillDoc.paragraphs[0].text, '本合同自2026年1月15日起生效。', 'body token 已替换');
+    assert.equal(fillDoc.headerParagraphs[0].text, '甲方：华信公司法务部', '页眉 token 已替换');
+    assert.equal(fillDoc.footnoteParagraphs[0].text, '备注：以补充协议为准', '脚注 token 已替换');
+    assert.ok(!fillDoc.paragraphs[2].text.includes('{{作废条款}}'), '空值清除落地');
+    // 替换数与 native 修订数一致（del 4=3 替换+1 清除，ins 3）且可拒绝恢复
+    assert.equal(fillDoc.__tracked.length, 7, 'tracked 修订数=替换/清除操作数（3×del+ins 对 + 1 清除 del）');
+    fillDoc.undoTrackedOps();
+    assert.equal(fillDoc.paragraphs[0].text, '本合同自{{签约日}}起生效。', '拒绝后恢复原文本（可拒绝恢复）');
+    assert.equal(fillDoc.headerParagraphs[0].text, '甲方：{{页眉甲方}}', '页眉同样恢复');
+    // 取消：中途 signal 停止，已替换项按逐项结果披露（必补场景）
+    const cancelDoc = makeFakeDoc(['甲={{a}}；乙={{b}}；丙={{c}}。']);
+    const cancelApi = makeFakeApi(cancelDoc);
+    const controller = new AbortController();
+    const cancelResult = await client.fillTokens(cancelApi, [
+      { token: '{{a}}', value: '1' }, { token: '{{b}}', value: '2' }, { token: '{{c}}', value: '3' },
+    ], { onProgress: done => { if (done === 1) controller.abort() }, signal: controller.signal });
+    assert.equal(cancelResult.cancelled, true, 'signal 取消如实标注');
+    assert.deepEqual(cancelResult.items.map(row => row.status), ['applied', 'cancelled', 'cancelled'], '已替换项按逐项结果披露');
+    assert.equal(cancelDoc.paragraphs[0].text, '甲=1；乙={{b}}；丙={{c}}。', '取消后只有已替换项落地');
+    // 保护失败显示保护原因不记 not_found（doc 级 precheck + 写入期翻转两路）
+    const protectedDoc = makeFakeDoc(['受保护件 {{p}}。']);
+    await assert.rejects(client.fillTokens(makeFakeApi(protectedDoc, { protectionEditType: 3 }), [{ token: '{{p}}', value: 'x' }]),
+      error => error.name === 'OfficeError' && error.kind === 'protected' && /只读/.test(error.message), '保护失败显示保护原因（doc 级）');
+    const flipDoc = makeFakeDoc([]);
+    flipDoc.paragraphs.push(makeFakeParagraph(flipDoc, '写入期才暴露保护 {{q}}。', { throwOnEdit: true }));
+    const flipResult = await client.fillTokens(makeFakeApi(flipDoc, { protectionEditType: 'flip' }), [{ token: '{{q}}', value: 'x' }], {});
+    assert.equal(flipResult.items[0].status, 'failed_protected', '写入期保护失败=failed_protected');
+    assert.ok(/只读/.test(flipResult.items[0].reason), '保护原因显示（不记 not_found/missing）');
+    assert.ok(!flipResult.missing.includes('{{q}}'), '保护失败不进 missing');
+
+    step('10 A0138 内容控件 tag/锁定（中文模式/第三方不改/失败不虚增/重开保锁）');
+    const mkControl = (text, tag = '', broken = false) => ({
+      __text: text, __tag: tag, __alias: '', __lock: 'unlocked', broken,
+      GetText() { return this.__text }, GetTag() { return this.__tag },
+      SetTag(value) { if (this.broken) throw new Error('控件已损坏'); this.__tag = value },
+      GetAlias() { return this.__alias }, SetAlias(value) { this.__alias = value },
+      GetLock() { return this.__lock }, SetLock(value) { this.__lock = value },
+      GetClassType() { return 'blockSdt' },
+    });
+    const controlDoc = makeFakeDoc(['正文段一。'], { controls: [
+      mkControl('签订日期：2026年1月15日'),
+      mkControl('合同总价：￥500,000元'),
+      mkControl('双方确认“违约金”含义。'),
+      mkControl('对方已标注 2026年3月1日', 'third-party-lawyer'),
+      mkControl('失效控件 2026年6月30日', '', true),
+    ] });
+    const controlApi = makeFakeApi(controlDoc);
+    const tagResult = client.tagControls(controlApi, ['date', 'amount', 'term']);
+    assert.equal(tagResult.tagged, 3, 'tag 三个控件');
+    assert.deepEqual(tagResult.perType, { date: 1, amount: 1, term: 1 }, '中文日期/人民币/术语各 1（≤50/类）');
+    assert.equal(tagResult.skippedThirdParty, 1, '第三方控件不改且计数');
+    const thirdParty = controlDoc.__controls[3];
+    assert.equal(thirdParty.GetTag(), 'third-party-lawyer', '第三方 tag 未被改');
+    const failedControl = controlDoc.__controls[4];
+    assert.ok(tagResult.items.some(row => row.status === 'failed'), 'SetTag 失败项如实入账');
+    assert.equal(failedControl.GetTag(), '', '失败 sync 不虚增创建数（未写 tag）');
+    assert.equal(controlDoc.__controls[0].GetAlias(), 'juscite-date-1', '本产品控件 alias 可导航（签核来源可查）');
+    const lockResult = client.lockControls(controlApi, ['juscite-date-1', 'juscite-amount-1', 'juscite-ghost']);
+    assert.deepEqual({ locked: lockResult.locked, unlocked: lockResult.unlocked, notOwned: lockResult.notOwned }, { locked: 2, unlocked: 0, notOwned: ['juscite-ghost'] }, '只锁选中的本产品控件（tag-owned-only）');
+    assert.equal(controlDoc.__controls[0].GetLock(), 'sdtContentLocked', '锁定落地（Sdt SetLock）');
+    assert.equal(controlDoc.__controls[1].GetLock(), 'sdtContentLocked', '第二控件锁定');
+    assert.equal(thirdParty.GetLock(), 'unlocked', '第三方控件不被锁');
+    const reopenedControls = makeFakeApi(controlDoc).GetDocument().GetAllContentControls();
+    assert.equal(reopenedControls[0].GetTag(), 'juscite', '重开 tag 保持');
+    assert.equal(reopenedControls[0].GetAlias(), 'juscite-date-1', '重开签核来源可查（alias 在）');
+    assert.equal(reopenedControls[0].GetLock(), 'sdtContentLocked', '重开保锁');
+    assert.equal(reopenedControls[2].GetLock(), 'unlocked', '未锁控件不受限');
+    controlDoc.paragraphs[0].text = controlDoc.paragraphs[0].text + ' 追加一句。';
+    assert.ok(controlDoc.paragraphs[0].text.includes('追加一句'), '锁定不影响其他正文编辑');
+    const capDoc = makeFakeDoc([]);
+    const capControls = [];
+    for (let index = 0; index < 52; index++) capControls.push(mkControl('日期' + index + '：2026年1月1日'));
+    capDoc.__controls = capControls;
+    const capResult = client.tagControls(makeFakeApi(capDoc), ['date']);
+    assert.equal(capResult.tagged, 50, '每类最多 50（MAX_PER_TYPE 转录）');
+
+    step('11 落批注接线（未就绪置灰/点击生成回复批注/replyOne 返回 {id,status,reason}）');
+    const h = shellRequire('react').createElement;
+    const collect = panel => {
+      const flat = [];
+      const walk = node => {
+        if (!node || typeof node !== 'object' || !node.props) return;
+        flat.push(node);
+        const children = node.props.children;
+        if (Array.isArray(children)) children.forEach(walk);
+        else if (children) walk(children);
+      };
+      walk(panel);
+      return flat;
+    };
+    const explainState = { tool: 'explain', busy: false, result: { tool: 'explain', snapshot: { text: '本条适用中华人民共和国法律。' }, payload: { text: '解释文本', comment: '已核对：管辖约定维持原条款。' } } };
+    const unwired = collect(client.selectionTools({ selection: { text: '本条适用中华人民共和国法律。' }, state: explainState }));
+    const pendingButton = unwired.find(node => node.props['data-selection-comment-pending']);
+    assert.ok(pendingButton && pendingButton.props.disabled === true, '回复接口未就绪：按钮置灰');
+    assert.ok(/未就绪/.test(pendingButton.props.title), '置灰按钮带未就绪提示');
+    const wired = collect(client.selectionTools({ selection: { text: '本条适用中华人民共和国法律。' }, state: explainState, onComment: async () => {} }));
+    const commentButton = wired.find(node => node.props['data-selection-comment']);
+    assert.ok(commentButton && commentButton.props.disabled === false, '接线后按钮可点');
+    const baseComments = (await rig.api('/markup-list?documentId=' + encodeURIComponent(imported.body.document.id))).comments;
+    const threadFound = client.resolveCommentThreadForSelection(baseComments, '本条适用中华人民共和国法律。');
+    assert.equal(threadFound.status, 'found', '选区文本唯一命中批注线程');
+    assert.ok(/11|10/.test(String(threadFound.commentId)), '命中线程 ID 来自 markup 清单');
+    const freshSvc = makeService(fixtureBytes);
+    const clickOutcome = await client.replySelectionComment({
+      comments: baseComments,
+      result: { snapshot: { text: '交付地点为合同履行地。' }, payload: { comment: '落批注：交付地点需对方确认。' } },
+      reply: async ({ thread, text }) => freshSvc.service.replyOne({ documentId: 'doc-w08', baseRevision: freshSvc.currentRevision(), commentId: thread, text, by: '我方律师' }),
+    });
+    assert.equal(clickOutcome.status, 'inserted', '落批注点击生成一条回复批注');
+    assert.ok(typeof clickOutcome.id === 'string' && typeof clickOutcome.reason === 'string', 'replyOne 返回 {id,status,reason}');
+    const clickDoc = await rig.request('/docx/import', { filename: 'P03W08落批注件.docx', contentBase64: freshSvc.bytesAt(freshSvc.currentRevision()).toString('base64') });
+    const clickList = await rig.api('/markup-list?documentId=' + encodeURIComponent(clickDoc.body.document.id));
+    assert.ok(clickList.comments.some(row => row.parent === 11 && (row.text || '').includes('交付地点需对方确认')), '回复批注真实落盘（真实引擎回读）');
+    const missOutcome = await client.replySelectionComment({ comments: [], result: { snapshot: { text: '无批注文本' }, payload: { comment: 'x' } }, reply: async () => { throw new Error('不应到达') } });
+    assert.ok(missOutcome.status === 'failed_target' && /没有可回复的批注/.test(missOutcome.reason), '选区无批注线程：failed_target 不写');
+    const emptyOutcome = await client.replySelectionComment({ comments: [], result: { snapshot: { text: 'x' }, payload: { comment: '  ' } }, reply: async () => { throw new Error('不应到达') } });
+    assert.ok(emptyOutcome.status === 'failed_target' && /批注稿/.test(emptyOutcome.reason), '无批注稿：failed_target 不写');
+
+    step('12 纯函数边界与构建产物标记');
+    assert.deepEqual(client.clauseBlocks('甲。\n\n乙。\n\n丙。'), ['甲。', '乙。', '丙。'], 'clauseBlocks 空行分块');
+    assert.ok(client.buildDraftHtml({ name: '<新14>', body: '乙方义务 & “保密”' }).includes('&lt;新14&gt;'), 'buildDraftHtml 安全转义尖括号');
+    assert.ok(client.buildDraftHtml({ name: 'X', body: 'a & b' }).includes('a &amp; b'), 'buildDraftHtml 安全转义 &');
+    assert.equal(client.FILL_TOKEN_LIMIT, 255, 'fill 上限 255（SEARCH_LIMIT 转录）');
+    assert.equal(client.JUSCITE_CONTROL_TAG, 'juscite', '本产品控件 tag 常量');
+    const builtClient = shellRequire('node:fs').readFileSync(join(clientDir, 'index.js'), 'utf8');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['data-selection-comment', 'data-selection-comment-pending', 'GetAllContentControls', 'SetHighlight', 'InsertParagraph', 'GetNumbering', 'SetNumbering', 'GetFontNames', 'GetParentTable', 'SetLock', 'failed_toolong', 'failed_protected',
+      '落批注（待接线）', '接口未就绪', '不选首项、不乱画', '只做五色分级提示卡', '避免破坏表格几何', '空值清除（与 missing 区分）', '第三方控件不改']) {
+      assert.ok(builtClient.includes(marker) || builtClient.includes(escapedLiteral(marker)), '构建产物应含本包标记：' + marker);
+    }
+    const { spawnSync } = await import('node:child_process');
+    const check = spawnSync(process.execPath, ['--check', join(repo, 'plugins', 'dsh-engine', 'docs', 'markup.js')], { encoding: 'utf8' });
+    assert.equal(check.status, 0, 'markup.js node --check 通过（服务端六方法追加后）');
+  } finally {
+    await rig.close();
+  }
+});

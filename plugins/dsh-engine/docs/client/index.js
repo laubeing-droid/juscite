@@ -3605,6 +3605,24 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   }).then((applied) => {
     if (applied && alive.current) setNotice("\u6539\u5199\u5DF2\u63D0\u4EA4 docx_edit\uFF1A\u5199\u5165\u72EC\u7ACB\u539F\u751F\u4FEE\u8BA2\uFF0C\u53EF\u5728\u4FEE\u8BA2\u5BA1\u9605\u4E2D\u63A5\u53D7/\u62D2\u7EDD");
   }));
+  const applySelectionComment = (result) => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const list = await api("markup-list?documentId=" + encodeURIComponent(documentRef.current.id));
+    const outcome = await replySelectionComment({
+      comments: list.comments || [],
+      result: result ?? selectionTool.result,
+      reply: async ({ thread, text: text2 }) => {
+        const written = await api("markup-replies", {
+          documentId: documentRef.current.id,
+          baseRevision: documentRef.current.revision,
+          replies: [{ thread, text: text2 }]
+        });
+        return { id: written.replies?.[0]?.id ?? thread, status: "inserted", reason: "", revision: written.revision };
+      }
+    });
+    if (outcome.status !== "inserted") throw new Error(outcome.reason || "\u843D\u6279\u6CE8\u672A\u5B8C\u6210");
+    if (alive.current) setNotice("\u5DF2\u843D\u6279\u6CE8\uFF1A\u56DE\u590D\u6279\u6CE8 #" + outcome.id + "\uFF08\u7EBF\u7A0B #" + (outcome.thread ?? "?") + "\uFF09\xB7 \u7248\u672C r" + (outcome.revision ?? "?"));
+  });
   useEffect(() => {
     if (!selectionResult) return;
     setSelectionTool((state) => ({ ...state, busy: false, result: selectionResult }));
@@ -4586,8 +4604,17 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         }),
         // P03-W07（A0155）：选区工具五件面板——无选区隐藏（selectionLive 读失败/
         // 空选区即 null）；分析走 runSelectionTool（onAskAgent 通道），应用走
-        // applySelectionRewrite（冲突具名提示不误写）。
-        selectionTools({ selection: selectionLive, state: selectionTool, onRun: runSelectionTool, onApply: applySelectionRewrite, onCancel: cancelSelectionTool }),
+        // applySelectionRewrite（冲突具名提示不误写）。P03-W08：explain「落批注」
+        // 接线 applySelectionComment（回复接口未就绪=无当前文书时不传 handler，
+        // 面板按钮保持置灰提示）。
+        selectionTools({
+          selection: selectionLive,
+          state: selectionTool,
+          onRun: runSelectionTool,
+          onApply: applySelectionRewrite,
+          onCancel: cancelSelectionTool,
+          onComment: documentRef.current ? applySelectionComment : void 0
+        }),
         // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
         renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: (row) => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
         renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
@@ -5928,7 +5955,7 @@ function selectionResultBody(result) {
   ];
   return h("p", { className: "jd-muted" }, "\u672A\u77E5\u7ED3\u679C\u5F62\u72B6");
 }
-function selectionTools({ selection, state, onRun, onApply, onCancel } = {}) {
+function selectionTools({ selection, state, onRun, onApply, onCancel, onComment } = {}) {
   if (!selection || !selection.text) return null;
   const active = state?.tool || "rewrite";
   const result = state?.result;
@@ -5977,13 +6004,448 @@ function selectionTools({ selection, state, onRun, onApply, onCancel } = {}) {
       result.tool === "explain" && h(
         "div",
         { className: "jd-actions" },
-        h("button", { type: "button", disabled: true, "data-selection-comment-pending": "1", title: "\u6279\u6CE8\u56DE\u590D\u63A5\u53E3\u7531 P03-W08 \u5EFA\u6210\u540E\u63A5\u7EBF" }, "\u843D\u6279\u6CE8\uFF08\u5F85\u63A5\u7EBF\uFF09")
+        typeof onComment === "function" ? h("button", {
+          type: "button",
+          disabled: state?.busy,
+          "data-selection-comment": "1",
+          title: "\u843D\u6279\u6CE8\uFF1A\u4EE5\u8BE5\u89E3\u91CA\u7684\u6279\u6CE8\u7A3F\u56DE\u590D\u9009\u533A\u5904\u7684\u6279\u6CE8\u7EBF\u7A0B\uFF08markup replyOne\uFF09",
+          onClick: () => onComment?.(result)
+        }, "\u843D\u6279\u6CE8") : h("button", {
+          type: "button",
+          disabled: true,
+          "data-selection-comment-pending": "1",
+          title: "\u6279\u6CE8\u56DE\u590D\u63A5\u53E3\u672A\u5C31\u7EEA\uFF08markup replyOne \u672A\u63A5\u7EBF\uFF09"
+        }, "\u843D\u6279\u6CE8\uFF08\u5F85\u63A5\u7EBF\uFF09")
       )
     )
   );
 }
+var DEAL_BREAKER_COLOR = "#F6C5C0";
+var ISSUE_COLOR = "#FFF2CC";
+var COVERAGE_COLOR = "#D6EAF8";
+var highlightRecords = /* @__PURE__ */ new WeakMap();
+function highlightIssues(native, ids, { mode = "issue", originals } = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  if (mode !== "issue" && mode !== "coverage") throw officeError("unsupported", "\u672A\u77E5\u9AD8\u4EAE\u6A21\u5F0F\uFF1A" + mode);
+  const protection = documentProtectionState(api2);
+  if (protection) throw officeError(protection.kind, protection.reason);
+  const painted = [], skipped = [];
+  const records = highlightRecords.get(api2) || [];
+  for (const item of Array.isArray(ids) ? ids : []) {
+    const id = item && item.id !== void 0 ? item.id : "";
+    const query = String((item && (item.text ?? item.query)) ?? "").trim();
+    if (!query) {
+      skipped.push({ id, reason: "\u9AD8\u4EAE\u76EE\u6807\u67E5\u8BE2\u4E3A\u7A7A" });
+      continue;
+    }
+    const located = findRanges(api2, query);
+    if (located.status !== "found") {
+      skipped.push({ id, reason: located.status === "ambiguous" ? "\u76EE\u6807\u6587\u672C\u51FA\u73B0 " + located.candidates.length + " \u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF08\u4E0D\u9009\u9996\u9879\u3001\u4E0D\u4E71\u753B\uFF09" : "\u76EE\u6807\u6587\u672C\u672A\u627E\u5230" });
+      continue;
+    }
+    const range = located.range;
+    if (mode === "coverage") {
+      try {
+        range.Select();
+      } catch (failure) {
+        skipped.push({ id, reason: "\u9009\u533A\u5B9A\u4F4D\u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
+        continue;
+      }
+      painted.push({ id, mode, color: COVERAGE_COLOR, scope: located.scope, painted: false, reason: "coverage \u53EA\u505A\u4E34\u65F6\u89C6\u89C9 cue\uFF08\u4FA7\u680F\u989C\u8272\uFF09\uFF0C\u4E0D\u5199\u683C\u5F0F\u4FEE\u8BA2" });
+      continue;
+    }
+    const level = String((item && item.level) ?? (item && item.isDealBreaker ? "deal-breaker" : "issue"));
+    const color = level === "deal-breaker" ? DEAL_BREAKER_COLOR : ISSUE_COLOR;
+    const original = originals instanceof Map ? originals.get(id) ?? null : originals && originals[id] != null ? originals[id] : null;
+    try {
+      range.SetHighlight(color);
+      range.Select();
+    } catch (failure) {
+      skipped.push({ id, reason: "\u9AD8\u4EAE\u5199\u5165\u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
+      continue;
+    }
+    records.push({ id, mode, range, color, original });
+    painted.push({ id, mode, color, scope: located.scope, painted: true, original });
+  }
+  highlightRecords.set(api2, records);
+  return { painted: painted.filter((row) => row.painted).length, items: painted, skipped };
+}
+function clearHighlights(native, { mode } = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const entries2 = highlightRecords.get(api2) || [];
+  const kept = [], clearedItems = [], failed = [];
+  for (const entry of entries2) {
+    if (mode && entry.mode !== mode) {
+      kept.push(entry);
+      continue;
+    }
+    try {
+      entry.range.SetHighlight(entry.original ?? "none");
+      clearedItems.push({ id: entry.id, restored: entry.original ?? null });
+    } catch (failure) {
+      kept.push(entry);
+      failed.push({ id: entry.id, reason: "\u6E05\u9664\u5931\u8D25\uFF1A" + String(failure && failure.message || failure || "\u672A\u77E5\u539F\u56E0") });
+    }
+  }
+  highlightRecords.set(api2, kept);
+  return { cleared: clearedItems.length, clearedItems, failed, clean: failed.length === 0 };
+}
+var CRITIQUE_SCHEME_BY_LEVEL = {
+  "deal-breaker": "Red",
+  high: "Berry",
+  medium: "Blue",
+  low: "Lavender",
+  info: "Green",
+  ok: "Green"
+};
+function critiqueHint(item, { locate: locateNative } = {}) {
+  if (!item || typeof item !== "object") throw officeError("unsupported", "critiqueHint \u9700\u8981\u5206\u7EA7\u9879");
+  const level = String(item.level ?? (item.isDealBreaker ? "deal-breaker" : "medium"));
+  const scheme = CRITIQUE_SCHEME_BY_LEVEL[level] ?? "Lavender";
+  const hint = {
+    id: item.id ?? "",
+    level,
+    scheme,
+    painted: false,
+    nativeSupported: false,
+    reason: "\u5F53\u524D\u7F16\u8F91\u5668\u65E0 Word \u539F\u751F critiques \u9762\uFF08WordApi 1.7 \u4EC5 Word \u5BBF\u4E3B\uFF09\uFF1A\u53EA\u505A\u4E94\u8272\u5206\u7EA7\u63D0\u793A\u5361\uFF0C\u4E0D\u58F0\u79F0\u5DF2\u753B\u4E94\u8272\u539F\u751F\u4E0B\u5212\u7EBF"
+  };
+  if (locateNative) {
+    const query = String(item.text ?? "").trim();
+    const located = query ? findRanges(locateNative, query) : { status: "not_found" };
+    if (located.status === "found") {
+      try {
+        located.range.Select();
+      } catch {
+      }
+      hint.locate = { status: "located", scope: located.scope };
+    } else {
+      hint.locate = located.status === "ambiguous" ? { status: "ambiguous", candidates: located.candidates.length, reason: "\u91CD\u590D\u540C\u6587\u4E0D\u9009\u9996\u9879\uFF0C\u4E0D\u4E71\u753B" } : { status: "not_found" };
+    }
+  }
+  return hint;
+}
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function clauseBlocks(text2) {
+  const blocks = String(text2 ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p.length > 0);
+  return blocks.length > 0 ? blocks : [String(text2 ?? "").trim()];
+}
+function buildDraftHtml(draft) {
+  const body = clauseBlocks(draft.body).map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+  return `<h1>${escapeHtml(String(draft.name ?? ""))}</h1>${body}`;
+}
+async function richInsert(native, block, { anchorTable = "inner", save: saveCurrent } = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const protection = documentProtectionState(api2);
+  if (protection) throw officeError(protection.kind, protection.reason);
+  const name = String(block?.name ?? "").trim();
+  const bodyText = String(block?.body ?? "").trim();
+  const anchorQuery = String(block?.anchor ?? "").trim();
+  if (!name) throw officeError("unsupported", "richInsert \u9700\u8981\u6761\u6B3E\u540D\uFF08name\uFF09");
+  if (!anchorQuery) throw officeError("unsupported", "richInsert \u9700\u8981\u951A\u70B9\u67E5\u8BE2\uFF08anchor\uFF09");
+  const located = findRanges(api2, anchorQuery);
+  if (located.status !== "found") {
+    throw located.status === "ambiguous" ? officeError("anchor_ambiguous", "\u951A\u70B9\u6587\u672C\u51FA\u73B0 " + located.candidates.length + " \u5904\uFF08\u62D2\u7EDD\u6B67\u4E49\u951A\uFF0C\u4E0D\u9009\u9996\u9879\uFF09") : officeError("not_found", "\u951A\u70B9\u6587\u672C\u672A\u627E\u5230");
+  }
+  if (located.scope !== "body") throw officeError("unsupported", "\u951A\u70B9\u5728" + located.scope + "\u7B49\u975E\u6B63\u6587\u6545\u4E8B\uFF08\u62D2\u7EDD\u8DE8\u6545\u4E8B\u63D2\u5165\uFF09");
+  const anchorParagraph = located.range.GetParagraph();
+  if (!anchorParagraph || typeof anchorParagraph.InsertParagraph !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B ApiParagraph.InsertParagraph \u9762");
+  let anchor = anchorParagraph;
+  if (typeof anchor.GetParentTable === "function") {
+    let table = anchor.GetParentTable();
+    if (table) {
+      if (anchorTable === "outer") while (typeof table.GetParentTable === "function" && table.GetParentTable()) table = table.GetParentTable();
+      const after = typeof table.GetNext === "function" ? table.GetNext() : null;
+      const isParagraph = after && typeof after.GetClassType === "function" && after.GetClassType() === "paragraph";
+      if (!isParagraph) throw officeError("unsupported", "\u8868\u4E4B\u540E\u6CA1\u6709\u53EF\u951A\u5B9A\u7684\u6B63\u6587\u6BB5\uFF08\u4E0D\u63D2\u5165\uFF0C\u907F\u514D\u7834\u574F\u8868\u683C\u51E0\u4F55\uFF09");
+      anchor = after;
+    }
+  }
+  const blocks = clauseBlocks(bodyText).filter(Boolean);
+  if (!blocks.length) throw officeError("unsupported", "richInsert \u9700\u8981\u975E\u7A7A\u6761\u6B3E\u6B63\u6587\uFF08body\uFF09");
+  const fontNames = typeof anchor.GetFontNames === "function" ? (anchor.GetFontNames() || []).filter(Boolean) : [];
+  const font = fontNames.length === 1 ? fontNames[0] : null;
+  const numbering = typeof anchor.GetNumbering === "function" ? anchor.GetNumbering() : null;
+  const created = await serializeTrackChanges(api2, "suggesting", async () => {
+    const inserted = [];
+    let cursor = anchor;
+    const lines = [name, ...blocks];
+    for (const line of lines) {
+      const next = cursor.InsertParagraph(line, "after", true);
+      if (!next) throw officeUnknownError("\u6761\u6B3E\u63D2\u5165", new Error("\u7F16\u8F91\u5668\u672A\u8FD4\u56DE\u65B0\u6BB5\u843D"));
+      inserted.push(next);
+      cursor = next;
+    }
+    if (numbering && typeof inserted[0].SetNumbering === "function") inserted[0].SetNumbering(numbering);
+    if (typeof inserted[0].SetBold === "function") inserted[0].SetBold(true);
+    if (font && typeof inserted[0].SetFontFamily === "function") for (const paragraph of inserted) paragraph.SetFontFamily(font);
+    if (typeof cursor.Select === "function") cursor.Select();
+    return inserted;
+  });
+  if (typeof saveCurrent === "function") await saveCurrent();
+  return { ok: true, inserted: created.length, numbered: Boolean(numbering), font, tracked: true, anchorScope: "body", html: buildDraftHtml({ name, body: bodyText }) };
+}
+var FILL_TOKEN_LIMIT = 255;
+function fillExactRanges(api2, needle) {
+  const doc = api2.GetDocument();
+  const verbatim = (range) => {
+    try {
+      return range.GetText() === needle;
+    } catch {
+      return false;
+    }
+  };
+  const hits = [];
+  try {
+    hits.push(...(doc.Search(needle, true) || []).filter(verbatim));
+  } catch {
+  }
+  let sections = [];
+  try {
+    sections = doc.GetSections() || [];
+  } catch {
+    sections = [];
+  }
+  for (const section of sections) {
+    for (const [method] of [["GetHeader"], ["GetFooter"]]) {
+      let container = null;
+      try {
+        container = section[method]("default", false);
+      } catch {
+        container = null;
+      }
+      if (!container || typeof container.GetElementsCount !== "function") continue;
+      let count = 0;
+      try {
+        count = container.GetElementsCount();
+      } catch {
+        count = 0;
+      }
+      for (let index = 0; index < count; index++) {
+        const paragraph = container.GetElement(index);
+        if (!paragraph || typeof paragraph.Search !== "function") continue;
+        try {
+          hits.push(...(paragraph.Search(needle, true) || []).filter(verbatim));
+        } catch {
+        }
+      }
+    }
+  }
+  for (const [method] of [["GetFootnotesFirstParagraphs"], ["GetEndNotesFirstParagraphs"]]) {
+    let ranges = [];
+    try {
+      ranges = doc[method]() || [];
+    } catch {
+      ranges = [];
+    }
+    for (const scopeRange of ranges) {
+      if (!scopeRange || typeof scopeRange.Search !== "function") continue;
+      try {
+        hits.push(...(scopeRange.Search(needle, true) || []).filter(verbatim));
+      } catch {
+      }
+    }
+  }
+  return hits;
+}
+async function fillTokens(native, fills, { tracking = true, onProgress, signal, save: saveCurrent } = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const items = Array.isArray(fills) ? fills : [];
+  if (!items.length) throw officeError("unsupported", "fillTokens \u9700\u8981\u9010 token \u586B\u503C\uFF08{token,value}\uFF09");
+  const protection = documentProtectionState(api2);
+  if (protection) throw officeError(protection.kind, protection.reason);
+  const result = { applied: 0, cleared: 0, missing: [], items: [], cancelled: false };
+  await serializeTrackChanges(api2, tracking ? "suggesting" : null, async () => {
+    let done = 0;
+    for (const fill of items) {
+      const token = fill && typeof fill === "object" ? String(fill.token ?? "") : "";
+      const value = fill && typeof fill === "object" ? fill.value === void 0 || fill.value === null ? "" : String(fill.value) : "";
+      if (signal?.aborted) {
+        result.cancelled = true;
+        result.items.push({ token, status: "cancelled", reason: "\u5DF2\u53D6\u6D88\uFF1A\u505C\u6B62\u4E8E\u8BE5 token \u4E4B\u524D" });
+        done += 1;
+        continue;
+      }
+      if (!token) {
+        result.items.push({ token, status: "failed", reason: "token \u4E3A\u7A7A" });
+        done += 1;
+        onProgress?.(done, items.length);
+        continue;
+      }
+      if (token.length > FILL_TOKEN_LIMIT) {
+        result.items.push({ token: token.slice(0, 24) + "\u2026", status: "failed_toolong", reason: "\u5360\u4F4D\u7B26\u957F " + token.length + " \u5B57\u7B26\uFF08\u4E0A\u9650 " + FILL_TOKEN_LIMIT + "\uFF09\uFF0C\u5982\u5B9E\u62A5\u51FA\u4E0D\u6084\u6084\u4E22\u5F03" });
+        done += 1;
+        onProgress?.(done, items.length);
+        continue;
+      }
+      let ranges = [];
+      try {
+        ranges = fillExactRanges(api2, token);
+      } catch {
+        ranges = [];
+      }
+      if (!ranges.length) {
+        result.missing.push(token);
+        result.items.push({ token, status: "missing", reason: "\u5168 scope \u672A\u627E\u5230\u8BE5\u5360\u4F4D\u7B26" });
+        done += 1;
+        onProgress?.(done, items.length);
+        continue;
+      }
+      const cleared = value === "";
+      let replaced = 0;
+      let failure = null;
+      for (const range of ranges) {
+        try {
+          range.Delete();
+          if (!cleared) range.AddText(value);
+          replaced += 1;
+        } catch (writeError) {
+          const state = documentProtectionState(api2);
+          failure = state ? { status: "failed_protected", reason: state.reason } : { status: "failed", reason: "\u66FF\u6362\u5931\u8D25\uFF1A" + String(writeError && writeError.message || writeError) };
+          break;
+        }
+      }
+      if (failure) result.items.push({ token, ...failure, replaced });
+      else if (cleared) {
+        result.cleared += replaced;
+        result.items.push({ token, status: "cleared", cleared: replaced, reason: "\u7A7A\u503C\u6E05\u9664\uFF08\u4E0E missing \u533A\u5206\uFF09" });
+      } else {
+        result.applied += replaced;
+        result.items.push({ token, status: "applied", replaced });
+      }
+      done += 1;
+      onProgress?.(done, items.length);
+    }
+  });
+  if (typeof saveCurrent === "function") {
+    const saved = await saveCurrent();
+    if (saved && saved.revision !== void 0) result.revision = saved.revision;
+  }
+  return result;
+}
+var JUSCITE_CONTROL_TAG = "juscite";
+var CONTROL_FIELD_PATTERNS = {
+  date: [/\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/g, /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g],
+  amount: [/￥\s?[\d,]+(?:\.\d+)?(?:\s*元)?/g, /人民币\s?[\d,]+(?:\.\d+)?\s*元/g],
+  term: [/[“][^”]{1,40}[”]/g]
+};
+var MAX_PER_TYPE = 50;
+function tagControls(native, rules, { tag = JUSCITE_CONTROL_TAG } = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const doc = api2.GetDocument();
+  if (typeof doc.GetAllContentControls !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B GetAllContentControls \u9762");
+  const controls = doc.GetAllContentControls() || [];
+  const wanted = Array.isArray(rules) ? rules.map((rule) => String((rule && rule.kind) ?? rule)).filter(Boolean) : Object.keys(CONTROL_FIELD_PATTERNS);
+  const perType = {}, counters = /* @__PURE__ */ new Map(), items = [];
+  let tagged = 0, skippedThirdParty = 0, already = 0;
+  for (const kind of wanted) perType[kind] = 0;
+  for (let index = 0; index < controls.length; index++) {
+    const control = controls[index];
+    const text2 = typeof control.GetText === "function" ? String(control.GetText() ?? "") : "";
+    const currentTag = typeof control.GetTag === "function" ? String(control.GetTag() ?? "") : "";
+    if (currentTag === tag) {
+      already += 1;
+      items.push({ index, status: "already", tag });
+      continue;
+    }
+    if (currentTag) {
+      skippedThirdParty += 1;
+      items.push({ index, status: "skipped_third_party", tag: currentTag, reason: "\u7B2C\u4E09\u65B9\u63A7\u4EF6\u4E0D\u6539" });
+      continue;
+    }
+    const match = wanted.find((kind) => {
+      if ((counters.get(kind) || 0) >= MAX_PER_TYPE) return false;
+      return (CONTROL_FIELD_PATTERNS[kind] || []).some((pattern) => new RegExp(pattern.source, pattern.flags).test(text2));
+    });
+    if (!match) {
+      items.push({ index, status: "skipped_unmatched", reason: "\u65E0\u5339\u914D\u5B57\u6BB5\u7C7B\u578B" });
+      continue;
+    }
+    const alias = "juscite-" + match + "-" + ((counters.get(match) || 0) + 1);
+    try {
+      control.SetTag(tag);
+      if (typeof control.SetAlias === "function") control.SetAlias(alias);
+    } catch (failure) {
+      items.push({ index, status: "failed", reason: "SetTag \u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
+      continue;
+    }
+    counters.set(match, (counters.get(match) || 0) + 1);
+    perType[match] += 1;
+    tagged += 1;
+    items.push({ index, status: "tagged", kind: match, tag, alias });
+  }
+  return { tagged, skippedThirdParty, already, perType, items, tag };
+}
+function lockControls(native, ids, { lock = true, tag = JUSCITE_CONTROL_TAG } = {}) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.GetDocument !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u5C31\u7EEA");
+  const doc = api2.GetDocument();
+  if (typeof doc.GetAllContentControls !== "function") throw officeError("unsupported", "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B GetAllContentControls \u9762");
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map((id) => String(id)));
+  const controls = doc.GetAllContentControls() || [];
+  const items = [];
+  let locked = 0, unlocked = 0;
+  const seen = /* @__PURE__ */ new Set();
+  for (const control of controls) {
+    const currentTag = typeof control.GetTag === "function" ? String(control.GetTag() ?? "") : "";
+    if (currentTag !== tag) continue;
+    const alias = typeof control.GetAlias === "function" ? String(control.GetAlias() ?? "") : "";
+    if (!wanted.has(alias)) continue;
+    seen.add(alias);
+    if (typeof control.SetLock !== "function") {
+      items.push({ id: alias, status: "failed", reason: "\u7F16\u8F91\u5668\u672A\u63D0\u4F9B Sdt SetLock \u9762" });
+      continue;
+    }
+    try {
+      control.SetLock(lock ? "sdtContentLocked" : "unlocked");
+    } catch (failure) {
+      items.push({ id: alias, status: "failed", reason: "SetLock \u5931\u8D25\uFF1A" + String(failure && failure.message || failure) });
+      continue;
+    }
+    if (lock) locked += 1;
+    else unlocked += 1;
+    items.push({ id: alias, status: lock ? "locked" : "unlocked", tag });
+  }
+  const notOwned = [...wanted].filter((id) => !seen.has(id));
+  return { locked, unlocked, notOwned, items, tag };
+}
+function resolveCommentThreadForSelection(comments, selectionText) {
+  const normalized = collapseSpace(String(selectionText ?? ""));
+  if (!normalized) return { status: "empty" };
+  const roots = (Array.isArray(comments) ? comments : []).filter((row) => row && row.parent === null && !row.detached && row.resolved !== true);
+  const candidates = roots.filter((row) => {
+    const quote = collapseSpace(String(row.quote ?? ""));
+    return quote && (quote === normalized || quote.includes(normalized) || normalized.includes(quote));
+  });
+  const threadIds = [...new Set(candidates.map((row) => String(row.id)))];
+  if (threadIds.length === 1) return { status: "found", commentId: threadIds[0] };
+  if (threadIds.length === 0) return { status: "not_found" };
+  return { status: "ambiguous", candidates: threadIds.length };
+}
+async function replySelectionComment({ comments, result, reply }) {
+  const draft = String(result?.payload?.comment ?? "").trim();
+  if (!draft) return { id: "", status: "failed_target", reason: "\u89E3\u91CA\u7ED3\u679C\u6CA1\u6709\u6279\u6CE8\u7A3F\uFF0C\u65E0\u53EF\u843D\u6279\u6CE8" };
+  const thread = resolveCommentThreadForSelection(comments, result?.snapshot?.text);
+  if (thread.status === "empty") return { id: "", status: "failed_target", reason: "\u89E3\u91CA\u5FEB\u7167\u6CA1\u6709\u9009\u533A\u6587\u672C\uFF0C\u65E0\u6CD5\u5B9A\u4F4D\u8981\u56DE\u590D\u7684\u6279\u6CE8" };
+  if (thread.status === "not_found") return { id: "", status: "failed_target", reason: "\u9009\u533A\u5904\u6CA1\u6709\u53EF\u56DE\u590D\u7684\u6279\u6CE8\uFF1A\u8BF7\u5148\u628A\u6279\u6CE8\u951A\u5728\u8BE5\u9009\u533A" };
+  if (thread.status === "ambiguous") return { id: "", status: "failed_target", reason: "\u9009\u533A\u5904\u6709 " + thread.candidates + " \u4E2A\u6279\u6CE8\u7EBF\u7A0B\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF08\u4E0D\u9009\u9996\u9879\uFF09" };
+  try {
+    const outcome = await reply({ thread: thread.commentId, text: draft });
+    if (!outcome || outcome.status !== "inserted") return { id: String(thread.commentId), status: "failed_target", reason: String(outcome?.reason || "\u56DE\u590D\u672A\u5199\u5165") };
+    return { id: String(outcome.id), status: "inserted", reason: "", thread: String(thread.commentId), revision: outcome.revision };
+  } catch (failure) {
+    return { id: String(thread.commentId), status: "failed_target", reason: String(failure && failure.message || failure || "\u56DE\u590D\u65E0\u6CD5\u5199\u5165") };
+  }
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

@@ -979,6 +979,25 @@
       notify: patch => { if (alive.current) setSelectionTool(state => ({ ...state, ...patch })) },
       entry: documentRef.current,
     }).then(applied => { if (applied && alive.current) setNotice('改写已提交 docx_edit：写入独立原生修订，可在修订审阅中接受/拒绝') }))
+    // P03-W08：explain「落批注」调用点（主审改口接线）——回复目标=选区处唯一批注
+    // 线程（resolveCommentThreadForSelection 纯函数解析，歧义/缺失具名不写）；写线程
+    // 走现 /markup-replies 面（markup.replies 与 markup.js replyOne 同一闭包），返回
+    // 统一 {id,status,reason}；接口未就绪（无当前文书）时不接线（按钮置灰）。
+    const applySelectionComment = result => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const list = await api('markup-list?documentId=' + encodeURIComponent(documentRef.current.id))
+      const outcome = await replySelectionComment({
+        comments: list.comments || [],
+        result: result ?? selectionTool.result,
+        reply: async ({ thread, text }) => {
+          const written = await api('markup-replies', { documentId: documentRef.current.id,
+            baseRevision: documentRef.current.revision, replies: [{ thread, text }] })
+          return { id: written.replies?.[0]?.id ?? thread, status: 'inserted', reason: '', revision: written.revision }
+        },
+      })
+      if (outcome.status !== 'inserted') throw new Error(outcome.reason || '落批注未完成')
+      if (alive.current) setNotice('已落批注：回复批注 #' + outcome.id + '（线程 #' + (outcome.thread ?? '?') + '）· 版本 r' + (outcome.revision ?? '?'))
+    })
     // P03-W07：Agent 会话面回传的结构结果卡（同 changePreview prop 通道形态；
     // 宿主接线归 Agent 会话面——本包只接 prop 渲染，不建第二模型/路由）。
     useEffect(() => {
@@ -1623,8 +1642,11 @@
           }),
           // P03-W07（A0155）：选区工具五件面板——无选区隐藏（selectionLive 读失败/
           // 空选区即 null）；分析走 runSelectionTool（onAskAgent 通道），应用走
-          // applySelectionRewrite（冲突具名提示不误写）。
-          selectionTools({ selection: selectionLive, state: selectionTool, onRun: runSelectionTool, onApply: applySelectionRewrite, onCancel: cancelSelectionTool }),
+          // applySelectionRewrite（冲突具名提示不误写）。P03-W08：explain「落批注」
+          // 接线 applySelectionComment（回复接口未就绪=无当前文书时不传 handler，
+          // 面板按钮保持置灰提示）。
+          selectionTools({ selection: selectionLive, state: selectionTool, onRun: runSelectionTool, onApply: applySelectionRewrite, onCancel: cancelSelectionTool,
+            onComment: documentRef.current ? applySelectionComment : undefined }),
           // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
           renderStructuralPanel({ busy, hasCurrent: !!current, items: structuralItems, onApply: row => applyStructural(row), onDecide: (row, action) => decideStructural(row, action) }),
           renderComparePanel({ busy, hasCurrent: !!current, compare, onCompare: () => act(compareReference), onSaveResult: () => saveCompareResult(false), onOpenResult: () => saveCompareResult(true), onCancelCompare: cancelCompare }),
@@ -2621,8 +2643,10 @@
     }
   }
   // 五件工具面板（无选区隐藏；结果卡按契约渲染）。状态/动作在 DocsPage，此处
-  // 纯渲染（沿 renderXxxPanel 同款）。explain「落批注」按钮本包只渲染不接线
-  //（markup 回复接口由 P03-W08 建）；risk/compliance 无写入按钮。
+  // 纯渲染（沿 renderXxxPanel 同款）。explain「落批注」按钮 P03-W08 接线：
+  // onComment 未接线（回复接口未就绪）→ disabled+置灰提示（保留 W07 的
+  // data-selection-comment-pending 标记语义）；接线后 data-selection-comment 可点。
+  // risk/compliance 无写入按钮。
   function selectionResultBody(result) {
     const payload = result.payload || {}
     if (result.tool === 'rewrite') return [
@@ -2639,7 +2663,7 @@
       (payload.items || []).map((row, index) => h('p', { className: 'jd-muted', key: index }, '· ' + (row.name || '检查项') + '：' + (row.status || 'unknown') + (row.reference ? ' · 依据 ' + row.reference : '') + (row.finding ? ' · ' + row.finding : '')))]
     return h('p', { className: 'jd-muted' }, '未知结果形状')
   }
-  function selectionTools({ selection, state, onRun, onApply, onCancel } = {}) {
+  function selectionTools({ selection, state, onRun, onApply, onCancel, onComment } = {}) {
     if (!selection || !selection.text) return null
     const active = state?.tool || 'rewrite'
     const result = state?.result
@@ -2663,10 +2687,423 @@
         result.tool === 'rewrite' && h('div', { className: 'jd-actions' },
           h('button', { type: 'button', disabled: state?.busy || Boolean(state?.conflict) || result.applied, 'data-selection-apply': '1', onClick: () => onApply?.() }, result.applied ? '已应用（独立修订）' : '应用（写为独立修订）')),
         result.tool === 'explain' && h('div', { className: 'jd-actions' },
-          h('button', { type: 'button', disabled: true, 'data-selection-comment-pending': '1', title: '批注回复接口由 P03-W08 建成后接线' }, '落批注（待接线）'))))
+          typeof onComment === 'function'
+            ? h('button', { type: 'button', disabled: state?.busy, 'data-selection-comment': '1',
+              title: '落批注：以该解释的批注稿回复选区处的批注线程（markup replyOne）',
+              onClick: () => onComment?.(result) }, '落批注')
+            : h('button', { type: 'button', disabled: true, 'data-selection-comment-pending': '1',
+              title: '批注回复接口未就绪（markup replyOne 未接线）' }, '落批注（待接线）'))))
+  }
+  // ===== P03-W08（A0064/A0131/A0133/A0134/A0136/A0138）：高亮族/原生批注参考面/
+  // 富插入/内容控件/placeholder tracked 填值——ms-word-addin office/（highlight.ts/
+  // annotations.ts/richInsert.ts/lists.ts/font.ts/contentControls.ts/fill.ts/anchor.ts/
+  // comments.ts）按卡转录适配（来源仓库/版本/逐件映射与改法登记见 PROVENANCE.md
+  // P03-W08 节）。Word.run/range API 全部换已读 OnlyOffice builder 面，成员逐一钉在
+  // vendor sdkjs/word/sdk-all.js 实查（ApiRange.Select/SetHighlight('none'=移除)/
+  // Delete/AddText/GetParagraph；ApiParagraph.InsertParagraph(text,'after',true)/
+  // GetNumbering/SetNumbering(o)/GetParentTable/GetFontNames/SetBold/SetFontFamily/
+  // Search；ApiDocument.CreateParagraph/GetSections/GetHeader/GetFooter/
+  // GetFootnotesFirstParagraphs/GetEndNotesFirstParagraphs/GetAllContentControls/
+  // Search；ApiTable.GetParentTable/GetNext；ApiBlockLvlSdt.Get/SetTag/Get/SetAlias/
+  // Get/SetLock('unlocked'|'contentLocked'|'sdtLocked'|'sdtContentLocked')）；
+  // 跟踪翻转统一走 P03-W05 serializeTrackChanges；保护检测复用 P03-W07
+  // documentProtectionState；当前 raw CAS 不变。
+
+  // ---- A0133：高亮族（issue/coverage）。颜色常量照搬 highlight.ts。pinned build
+  // 无读色口（GetHighlight 全文件 0 命中实查）——「原色」只能来自调用方按原件版本
+  // 给出的 originals（{id→color}，审查源打开原件时读得）；未声明的按移除处理
+  // （SetHighlight('none')，pinned 实查的合法移除值）。coverage 只是临时视觉 cue+
+  // 侧栏颜色（卡语义），绝不写 SetHighlight——导出 DOCX 无格式新修订。己方记录按
+  // 编辑器实例存 WeakMap（同 P03-W05 trackChains 分域口径），清除只动己方记录的
+  // range 对象（文本变更/删除后不误清其他同文），清除永不抛（A0133 原语义）。
+  const DEAL_BREAKER_COLOR = '#F6C5C0'
+  const ISSUE_COLOR = '#FFF2CC'
+  const COVERAGE_COLOR = '#D6EAF8'
+  const highlightRecords = new WeakMap()
+  function highlightIssues(native, ids, { mode = 'issue', originals } = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    if (mode !== 'issue' && mode !== 'coverage') throw officeError('unsupported', '未知高亮模式：' + mode)
+    const protection = documentProtectionState(api)
+    if (protection) throw officeError(protection.kind, protection.reason)
+    const painted = [], skipped = []
+    const records = highlightRecords.get(api) || []
+    for (const item of Array.isArray(ids) ? ids : []) {
+      const id = item && item.id !== undefined ? item.id : ''
+      const query = String((item && (item.text ?? item.query)) ?? '').trim()
+      if (!query) { skipped.push({ id, reason: '高亮目标查询为空' }); continue }
+      const located = findRanges(api, query)
+      if (located.status !== 'found') {
+        skipped.push({ id, reason: located.status === 'ambiguous'
+          ? '目标文本出现 ' + located.candidates.length + ' 处，未唯一定位（不选首项、不乱画）'
+          : '目标文本未找到' })
+        continue
+      }
+      const range = located.range
+      if (mode === 'coverage') {
+        // 临时视觉 cue：只 Select（跳转/闪烁）+侧栏颜色返回；不落格式修订。
+        try { range.Select() } catch (failure) { skipped.push({ id, reason: '选区定位失败：' + String((failure && failure.message) || failure) }); continue }
+        painted.push({ id, mode, color: COVERAGE_COLOR, scope: located.scope, painted: false, reason: 'coverage 只做临时视觉 cue（侧栏颜色），不写格式修订' })
+        continue
+      }
+      const level = String((item && item.level) ?? (item && item.isDealBreaker ? 'deal-breaker' : 'issue'))
+      const color = level === 'deal-breaker' ? DEAL_BREAKER_COLOR : ISSUE_COLOR
+      const original = originals instanceof Map ? (originals.get(id) ?? null) : (originals && originals[id] != null ? originals[id] : null)
+      try {
+        range.SetHighlight(color)
+        range.Select()
+      } catch (failure) {
+        skipped.push({ id, reason: '高亮写入失败：' + String((failure && failure.message) || failure) })
+        continue
+      }
+      records.push({ id, mode, range, color, original })
+      painted.push({ id, mode, color, scope: located.scope, painted: true, original })
+    }
+    highlightRecords.set(api, records)
+    return { painted: painted.filter(row => row.painted).length, items: painted, skipped }
+  }
+  function clearHighlights(native, { mode } = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const entries = highlightRecords.get(api) || []
+    const kept = [], clearedItems = [], failed = []
+    for (const entry of entries) {
+      if (mode && entry.mode !== mode) { kept.push(entry); continue }
+      try {
+        // 只还原己方记录：原色已知→恢复原色（如作者原有黄色）；未知→'none' 移除
+        // 己方标记。其余同文/他人高亮一律不碰。失败项保留在记录里可重试。
+        entry.range.SetHighlight(entry.original ?? 'none')
+        clearedItems.push({ id: entry.id, restored: entry.original ?? null })
+      } catch (failure) {
+        kept.push(entry)
+        failed.push({ id: entry.id, reason: '清除失败：' + String((failure && failure.message) || failure || '未知原因') })
+      }
+    }
+    highlightRecords.set(api, kept)
+    // cleanup 失败不得标外发清洁：clean=false 由调用方约束外发面。
+    return { cleared: clearedItems.length, clearedItems, failed, clean: failed.length === 0 }
+  }
+
+  // ---- A0134：原生批注参考面（五色分级提示卡）。WordApi 1.7 critiques 只在真实
+  // Word 宿主可用；应用内 OnlyOffice 无对应面——本面只做卡片分级（五色 scheme 照搬
+  // annotations.ts CritiqueColor），painted 恒为 false 且不声称已画五色原生下划线；
+  // 关闭提示不改原件/他人注解（本面零写入）。可选 locate：经 findRanges 定位跳转，
+  // 同文多处不选首项（不首项乱画）。
+  const CRITIQUE_SCHEME_BY_LEVEL = {
+    'deal-breaker': 'Red', high: 'Berry', medium: 'Blue', low: 'Lavender', info: 'Green', ok: 'Green',
+  }
+  function critiqueHint(item, { locate: locateNative } = {}) {
+    if (!item || typeof item !== 'object') throw officeError('unsupported', 'critiqueHint 需要分级项')
+    const level = String(item.level ?? (item.isDealBreaker ? 'deal-breaker' : 'medium'))
+    const scheme = CRITIQUE_SCHEME_BY_LEVEL[level] ?? 'Lavender'
+    const hint = {
+      id: item.id ?? '', level, scheme, painted: false, nativeSupported: false,
+      reason: '当前编辑器无 Word 原生 critiques 面（WordApi 1.7 仅 Word 宿主）：只做五色分级提示卡，不声称已画五色原生下划线',
+    }
+    if (locateNative) {
+      const query = String(item.text ?? '').trim()
+      const located = query ? findRanges(locateNative, query) : { status: 'not_found' }
+      if (located.status === 'found') {
+        try { located.range.Select() } catch { /* 定位跳转失败不落卡错误（advisory 面） */ }
+        hint.locate = { status: 'located', scope: located.scope }
+      } else {
+        hint.locate = located.status === 'ambiguous'
+          ? { status: 'ambiguous', candidates: located.candidates.length, reason: '重复同文不选首项，不乱画' }
+          : { status: 'not_found' }
+      }
+    }
+    return hint
+  }
+
+  // ---- A0136：富插入族。clauseBlocks/buildDraftHtml(escapeHtml) 照搬 richInsert.ts；
+  // 插入换 native 链：anchor 段落经 findRanges 唯一定位（歧义/跨故事具名拒绝）→
+  // 表格感知（GetParentTable；anchorTable:'outer' 走最外层表，表后无可锚段具名拒
+  // 绝，不破坏表格几何）→ serializeTrackChanges(api,'suggesting') 包住整批插入 →
+  // ApiParagraph.InsertParagraph(text,'after',true) 逐块插入（pinned：文本入参自建
+  // 段落并返回新段）→ 仅 name 段 SetNumbering(anchor.GetNumbering()) 继承编号（body
+  // 段不加入，编号原生顺延、拒绝即恢复）→ name 加粗（不用 Heading 样式，标题层级
+  // 不被打乱）→ 字体采样匹配（GetFontNames 唯一字体才 SetFontFamily，混合字体不落
+  // 印以保原样；pinned build 无字号读口，字号随插入原样继承）。
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+  }
+  function clauseBlocks(text) {
+    const blocks = String(text ?? '').split(/\n\s*\n/).map(p => p.trim()).filter(p => p.length > 0)
+    return blocks.length > 0 ? blocks : [String(text ?? '').trim()]
+  }
+  function buildDraftHtml(draft) {
+    const body = clauseBlocks(draft.body).map(p => `<p>${escapeHtml(p)}</p>`).join('')
+    return `<h1>${escapeHtml(String(draft.name ?? ''))}</h1>${body}`
+  }
+  async function richInsert(native, block, { anchorTable = 'inner', save: saveCurrent } = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const protection = documentProtectionState(api)
+    if (protection) throw officeError(protection.kind, protection.reason)
+    const name = String(block?.name ?? '').trim()
+    const bodyText = String(block?.body ?? '').trim()
+    const anchorQuery = String(block?.anchor ?? '').trim()
+    if (!name) throw officeError('unsupported', 'richInsert 需要条款名（name）')
+    if (!anchorQuery) throw officeError('unsupported', 'richInsert 需要锚点查询（anchor）')
+    const located = findRanges(api, anchorQuery)
+    if (located.status !== 'found') {
+      throw located.status === 'ambiguous'
+        ? officeError('anchor_ambiguous', '锚点文本出现 ' + located.candidates.length + ' 处（拒绝歧义锚，不选首项）')
+        : officeError('not_found', '锚点文本未找到')
+    }
+    if (located.scope !== 'body') throw officeError('unsupported', '锚点在' + (located.scope) + '等非正文故事（拒绝跨故事插入）')
+    const anchorParagraph = located.range.GetParagraph()
+    if (!anchorParagraph || typeof anchorParagraph.InsertParagraph !== 'function') throw officeError('unsupported', '编辑器未提供 ApiParagraph.InsertParagraph 面')
+    let anchor = anchorParagraph
+    if (typeof anchor.GetParentTable === 'function') {
+      let table = anchor.GetParentTable()
+      if (table) {
+        if (anchorTable === 'outer') while (typeof table.GetParentTable === 'function' && table.GetParentTable()) table = table.GetParentTable()
+        const after = typeof table.GetNext === 'function' ? table.GetNext() : null
+        const isParagraph = after && typeof after.GetClassType === 'function' && after.GetClassType() === 'paragraph'
+        if (!isParagraph) throw officeError('unsupported', '表之后没有可锚定的正文段（不插入，避免破坏表格几何）')
+        anchor = after
+      }
+    }
+    const blocks = clauseBlocks(bodyText).filter(Boolean)
+    if (!blocks.length) throw officeError('unsupported', 'richInsert 需要非空条款正文（body）')
+    const fontNames = typeof anchor.GetFontNames === 'function' ? (anchor.GetFontNames() || []).filter(Boolean) : []
+    const font = fontNames.length === 1 ? fontNames[0] : null // 混合字体不落印（保原样）
+    const numbering = typeof anchor.GetNumbering === 'function' ? anchor.GetNumbering() : null
+    const created = await serializeTrackChanges(api, 'suggesting', async () => {
+      const inserted = []
+      let cursor = anchor
+      const lines = [name, ...blocks]
+      for (const line of lines) {
+        const next = cursor.InsertParagraph(line, 'after', true)
+        if (!next) throw officeUnknownError('条款插入', new Error('编辑器未返回新段落'))
+        inserted.push(next)
+        cursor = next
+      }
+      // 仅 name 段继承锚点编号（body 段不加入，编号原生顺延；拒绝插入即恢复原编号）。
+      if (numbering && typeof inserted[0].SetNumbering === 'function') inserted[0].SetNumbering(numbering)
+      if (typeof inserted[0].SetBold === 'function') inserted[0].SetBold(true)
+      if (font && typeof inserted[0].SetFontFamily === 'function') for (const paragraph of inserted) paragraph.SetFontFamily(font)
+      if (typeof cursor.Select === 'function') cursor.Select()
+      return inserted
+    })
+    if (typeof saveCurrent === 'function') await saveCurrent()
+    return { ok: true, inserted: created.length, numbered: Boolean(numbering), font, tracked: true, anchorScope: 'body', html: buildDraftHtml({ name, body: bodyText }) }
+  }
+
+  // ---- A0064：placeholder tracked 填值（applyFills 转录适配）。逐 token 全 scope
+  //（body/页眉/页脚/脚注/尾注）精确替换（matchCase+回读逐字复核，不走 findRanges
+  // 容差梯——占位符是逐字唯一 token，容差会错填变体）；替换=Delete+AddText 成对
+  // tracked del/ins（可拒绝恢复，替换数与 native 修订数一致）；空值=只删（清除）
+  // 与 missing 区分；>255 长 token 不悄悄不报（failed_toolong）；保护失败具名
+  // failed_protected 显示保护原因不记 missing；signal 中途取消后剩余项逐项披露；
+  // 结束经调用方传入的现 save（expectedRevision CAS）保存。
+  const FILL_TOKEN_LIMIT = 255
+  function fillExactRanges(api, needle) {
+    const doc = api.GetDocument()
+    const verbatim = range => { try { return range.GetText() === needle } catch { return false } }
+    const hits = []
+    try { hits.push(...(doc.Search(needle, true) || []).filter(verbatim)) } catch { /* 宿主缺 body Search 则跳过该 scope */ }
+    let sections = []
+    try { sections = doc.GetSections() || [] } catch { sections = [] }
+    for (const section of sections) {
+      for (const [method] of [['GetHeader'], ['GetFooter']]) {
+        let container = null
+        try { container = section[method]('default', false) } catch { container = null }
+        if (!container || typeof container.GetElementsCount !== 'function') continue
+        let count = 0
+        try { count = container.GetElementsCount() } catch { count = 0 }
+        for (let index = 0; index < count; index++) {
+          const paragraph = container.GetElement(index)
+          if (!paragraph || typeof paragraph.Search !== 'function') continue
+          try { hits.push(...(paragraph.Search(needle, true) || []).filter(verbatim)) } catch { /* 单段不可搜则跳过 */ }
+        }
+      }
+    }
+    for (const [method] of [['GetFootnotesFirstParagraphs'], ['GetEndNotesFirstParagraphs']]) {
+      let ranges = []
+      try { ranges = doc[method]() || [] } catch { ranges = [] }
+      for (const scopeRange of ranges) {
+        if (!scopeRange || typeof scopeRange.Search !== 'function') continue
+        try { hits.push(...(scopeRange.Search(needle, true) || []).filter(verbatim)) } catch { /* 单范围不可搜则跳过 */ }
+      }
+    }
+    return hits
+  }
+  async function fillTokens(native, fills, { tracking = true, onProgress, signal, save: saveCurrent } = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const items = Array.isArray(fills) ? fills : []
+    if (!items.length) throw officeError('unsupported', 'fillTokens 需要逐 token 填值（{token,value}）')
+    const protection = documentProtectionState(api)
+    if (protection) throw officeError(protection.kind, protection.reason)
+    const result = { applied: 0, cleared: 0, missing: [], items: [], cancelled: false }
+    await serializeTrackChanges(api, tracking ? 'suggesting' : null, async () => {
+      let done = 0
+      for (const fill of items) {
+        const token = fill && typeof fill === 'object' ? String(fill.token ?? '') : ''
+        const value = fill && typeof fill === 'object' ? (fill.value === undefined || fill.value === null ? '' : String(fill.value)) : ''
+        if (signal?.aborted) { result.cancelled = true; result.items.push({ token, status: 'cancelled', reason: '已取消：停止于该 token 之前' }); done += 1; continue }
+        if (!token) { result.items.push({ token, status: 'failed', reason: 'token 为空' }); done += 1; onProgress?.(done, items.length); continue }
+        if (token.length > FILL_TOKEN_LIMIT) { result.items.push({ token: token.slice(0, 24) + '…', status: 'failed_toolong', reason: '占位符长 ' + token.length + ' 字符（上限 ' + FILL_TOKEN_LIMIT + '），如实报出不悄悄丢弃' }); done += 1; onProgress?.(done, items.length); continue }
+        let ranges = []
+        try { ranges = fillExactRanges(api, token) } catch { ranges = [] }
+        if (!ranges.length) { result.missing.push(token); result.items.push({ token, status: 'missing', reason: '全 scope 未找到该占位符' }); done += 1; onProgress?.(done, items.length); continue }
+        const cleared = value === ''
+        let replaced = 0
+        let failure = null
+        for (const range of ranges) {
+          try {
+            range.Delete()
+            if (!cleared) range.AddText(value)
+            replaced += 1
+          } catch (writeError) {
+            // 保护/只读在写入时才暴露：重读保护状态显示原因，不冒充 not_found。
+            const state = documentProtectionState(api)
+            failure = state
+              ? { status: 'failed_protected', reason: state.reason }
+              : { status: 'failed', reason: '替换失败：' + String((writeError && writeError.message) || writeError) }
+            break
+          }
+        }
+        if (failure) result.items.push({ token, ...failure, replaced })
+        else if (cleared) { result.cleared += replaced; result.items.push({ token, status: 'cleared', cleared: replaced, reason: '空值清除（与 missing 区分）' }) }
+        else { result.applied += replaced; result.items.push({ token, status: 'applied', replaced }) }
+        done += 1
+        onProgress?.(done, items.length)
+      }
+    })
+    if (typeof saveCurrent === 'function') {
+      const saved = await saveCurrent()
+      if (saved && saved.revision !== undefined) result.revision = saved.revision
+    }
+    return result
+  }
+
+  // ---- A0138：内容控件 tag 关键字段 + 锁定（contentControls.ts 转录适配）。枚举走
+  // pinned ApiDocument.GetAllContentControls；字段模式换中文形态（中文日期/人民币/
+  // 中文引号定义术语——原英文日期/美元/直引号模式不适用中国法文书，登记改法）；
+  // 每类 ≤50（MAX_PER_TYPE 转录）；已有他人 tag 的第三方控件不改只计数；本产品
+  // 控件 tag='juscite'+alias='juscite-<kind>-<n>'（签核来源可查）；SetTag 失败不
+  // 虚增创建数；lockControls 只锁「请求 id ∧ tag 归本产品」的控件（tag-owned-only），
+  // 重开保锁（锁在文档里），其他正文不受限。
+  const JUSCITE_CONTROL_TAG = 'juscite'
+  const CONTROL_FIELD_PATTERNS = {
+    date: [/\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日/g, /\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/g],
+    amount: [/￥\s?[\d,]+(?:\.\d+)?(?:\s*元)?/g, /人民币\s?[\d,]+(?:\.\d+)?\s*元/g],
+    term: [/[“][^”]{1,40}[”]/g],
+  }
+  const MAX_PER_TYPE = 50
+  function tagControls(native, rules, { tag = JUSCITE_CONTROL_TAG } = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const doc = api.GetDocument()
+    if (typeof doc.GetAllContentControls !== 'function') throw officeError('unsupported', '编辑器未提供 GetAllContentControls 面')
+    const controls = doc.GetAllContentControls() || []
+    const wanted = Array.isArray(rules) ? rules.map(rule => String((rule && rule.kind) ?? rule)).filter(Boolean) : Object.keys(CONTROL_FIELD_PATTERNS)
+    const perType = {}, counters = new Map(), items = []
+    let tagged = 0, skippedThirdParty = 0, already = 0
+    for (const kind of wanted) perType[kind] = 0
+    for (let index = 0; index < controls.length; index++) {
+      const control = controls[index]
+      const text = typeof control.GetText === 'function' ? String(control.GetText() ?? '') : ''
+      const currentTag = typeof control.GetTag === 'function' ? String(control.GetTag() ?? '') : ''
+      if (currentTag === tag) { already += 1; items.push({ index, status: 'already', tag }); continue }
+      if (currentTag) { skippedThirdParty += 1; items.push({ index, status: 'skipped_third_party', tag: currentTag, reason: '第三方控件不改' }); continue }
+      const match = wanted.find(kind => {
+        if ((counters.get(kind) || 0) >= MAX_PER_TYPE) return false
+        return (CONTROL_FIELD_PATTERNS[kind] || []).some(pattern => new RegExp(pattern.source, pattern.flags).test(text))
+      })
+      if (!match) { items.push({ index, status: 'skipped_unmatched', reason: '无匹配字段类型' }); continue }
+      const alias = 'juscite-' + match + '-' + ((counters.get(match) || 0) + 1)
+      try {
+        control.SetTag(tag)
+        if (typeof control.SetAlias === 'function') control.SetAlias(alias)
+      } catch (failure) {
+        // 失败 sync 不虚增创建数：SetTag 未成功就不计入 tagged/perType。
+        items.push({ index, status: 'failed', reason: 'SetTag 失败：' + String((failure && failure.message) || failure) })
+        continue
+      }
+      counters.set(match, (counters.get(match) || 0) + 1)
+      perType[match] += 1
+      tagged += 1
+      items.push({ index, status: 'tagged', kind: match, tag, alias })
+    }
+    return { tagged, skippedThirdParty, already, perType, items, tag }
+  }
+  function lockControls(native, ids, { lock = true, tag = JUSCITE_CONTROL_TAG } = {}) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const doc = api.GetDocument()
+    if (typeof doc.GetAllContentControls !== 'function') throw officeError('unsupported', '编辑器未提供 GetAllContentControls 面')
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map(id => String(id)))
+    const controls = doc.GetAllContentControls() || []
+    const items = []
+    let locked = 0, unlocked = 0
+    const seen = new Set()
+    for (const control of controls) {
+      const currentTag = typeof control.GetTag === 'function' ? String(control.GetTag() ?? '') : ''
+      if (currentTag !== tag) continue // tag-owned-only：非本产品控件一律不碰
+      const alias = typeof control.GetAlias === 'function' ? String(control.GetAlias() ?? '') : ''
+      if (!wanted.has(alias)) continue
+      seen.add(alias)
+      if (typeof control.SetLock !== 'function') { items.push({ id: alias, status: 'failed', reason: '编辑器未提供 Sdt SetLock 面' }); continue }
+      try {
+        // pinned SetLock 取值（sdk Q.MTb 实查）：'unlocked'|'contentLocked'|'sdtLocked'|'sdtContentLocked'
+        control.SetLock(lock ? 'sdtContentLocked' : 'unlocked')
+      } catch (failure) {
+        items.push({ id: alias, status: 'failed', reason: 'SetLock 失败：' + String((failure && failure.message) || failure) })
+        continue
+      }
+      if (lock) locked += 1
+      else unlocked += 1
+      items.push({ id: alias, status: lock ? 'locked' : 'unlocked', tag })
+    }
+    const notOwned = [...wanted].filter(id => !seen.has(id))
+    return { locked, unlocked, notOwned, items, tag }
+  }
+
+  // ---- A0131×主审改口：explain「落批注」调用点共用件。回复目标=选区处唯一批注
+  // 线程（markup 清单读面 comments 里按引文匹配选区文本的根评论，resolved/detached
+  // 不作目标）；歧义/缺失以 outcomeDto 形状返回，不选首项。reply 由调用方注入：
+  // DocsPage 走现 /markup-replies 面（markup.replies 与 replyOne 同一写线程闭包），
+  // 探针注入 markup.replyOne 直驱。返回统一 {id,status,reason}。
+  function resolveCommentThreadForSelection(comments, selectionText) {
+    const normalized = collapseSpace(String(selectionText ?? ''))
+    if (!normalized) return { status: 'empty' }
+    // 已解决线程不作回复目标（redline 回复规则：resolved 不再接受回复）。
+    const roots = (Array.isArray(comments) ? comments : []).filter(row => row && row.parent === null && !row.detached && row.resolved !== true)
+    const candidates = roots.filter(row => {
+      const quote = collapseSpace(String(row.quote ?? ''))
+      return quote && (quote === normalized || quote.includes(normalized) || normalized.includes(quote))
+    })
+    const threadIds = [...new Set(candidates.map(row => String(row.id)))]
+    if (threadIds.length === 1) return { status: 'found', commentId: threadIds[0] }
+    if (threadIds.length === 0) return { status: 'not_found' }
+    return { status: 'ambiguous', candidates: threadIds.length }
+  }
+  async function replySelectionComment({ comments, result, reply }) {
+    const draft = String(result?.payload?.comment ?? '').trim()
+    if (!draft) return { id: '', status: 'failed_target', reason: '解释结果没有批注稿，无可落批注' }
+    const thread = resolveCommentThreadForSelection(comments, result?.snapshot?.text)
+    if (thread.status === 'empty') return { id: '', status: 'failed_target', reason: '解释快照没有选区文本，无法定位要回复的批注' }
+    if (thread.status === 'not_found') return { id: '', status: 'failed_target', reason: '选区处没有可回复的批注：请先把批注锚在该选区' }
+    if (thread.status === 'ambiguous') return { id: '', status: 'failed_target', reason: '选区处有 ' + thread.candidates + ' 个批注线程，未唯一定位（不选首项）' }
+    try {
+      const outcome = await reply({ thread: thread.commentId, text: draft })
+      if (!outcome || outcome.status !== 'inserted') return { id: String(thread.commentId), status: 'failed_target', reason: String(outcome?.reason || '回复未写入') }
+      return { id: String(outcome.id), status: 'inserted', reason: '', thread: String(thread.commentId), revision: outcome.revision }
+    } catch (failure) {
+      return { id: String(thread.commentId), status: 'failed_target', reason: String((failure && failure.message) || failure || '回复无法写入') }
+    }
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }
