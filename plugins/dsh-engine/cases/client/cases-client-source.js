@@ -436,7 +436,7 @@
       h('h3', { style: { marginTop: 18 } }, '待核草稿（未确认不进问卷答案）'),
       items.length === 0 ? h('p', { style: { color: color.muted } }, '本会话还没有回邮草稿。') : h('ul', null, items.map(IncomingItem)))
   }
-  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId } = {}) {
+  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onAskAgent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
     const [courtFilter,setCourtFilter]=useState(''),[roleFilter,setRoleFilter]=useState('')
@@ -653,7 +653,7 @@
               memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
                 onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
             h('form', { style: { display: 'flex', gap: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/stages/add', { caseId: selected.case.id, name: nodeName }); setNodeName(''); await open(selected.case.id) }) } },
               h('input', { required: true, value: nodeName, onChange: (e) => setNodeName(e.target.value), 'aria-label': '新增工作节点', placeholder: '补充本案工作节点', style: { ...control, flex: 1 } }), h('button', { type: 'submit', disabled: busy, style: control }, '新增节点')),
@@ -694,7 +694,9 @@
           tab === 'profile' && h(ExtractionProfileTab, { caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
           tab === 'own-words' && h(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || '' }),
           /* P08-W06（A0399）：来文监查页签——feed 检查记录/文书候选/deadline lead 待核列表。 */
-          tab === 'docket' && h(DocketWatchPanel, { caseId: selected.case.id, onChanged: () => open(selected.case.id) }))
+          tab === 'docket' && h(DocketWatchPanel, { caseId: selected.case.id, onChanged: () => open(selected.case.id) }),
+          /* P04-W07（A0642）：显式法律三段论 tab——四步结构登记+weakLinks 转补件任务（走现 /workbench/node-task）。 */
+          tab === 'syllogism' && h(SyllogismPanel, { caseId: selected.case.id, evidence, onAskAgent }))
   }
   const leadStyles = `.jc-leads{height:100%;overflow:auto;padding:24px;color:var(--ds-text);background:var(--ds-background)}.jc-leads *{box-sizing:border-box}.jc-leads input,.jc-leads select,.jc-leads textarea{font:inherit;color:inherit;background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px 10px;min-height:36px}.jc-leads label{display:grid;gap:6px}.jc-leads .muted{color:var(--ds-text-muted);line-height:1.6}.jc-leads .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.jc-leads .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.jc-leads .board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}.jc-leads .column{min-width:0;border-top:2px solid var(--ds-border);padding-top:12px}.jc-leads .lead{border-bottom:1px solid var(--ds-border);padding:15px 0}.jc-leads h1{font-size:24px;margin:0;font-weight:600}.jc-leads h2{font-size:18px;font-weight:550}.jc-leads .danger{color:var(--ds-danger)}.jc-leads .primary{background:var(--ds-accent);color:var(--ds-accent-foreground);border-color:var(--ds-accent)}@media(max-width:1000px){.jc-leads .board{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:650px){.jc-leads{padding:16px}.jc-leads .board,.jc-leads .fields{grid-template-columns:1fr}}`
   const leadStages = { lead: '潜在线索', prospect: '意向沟通', converted: '已委托', lost: '已流失' }
@@ -778,7 +780,7 @@
       h('div',null,h('div',{className:'fields',style:{maxWidth:960}},h('label',null,'搜索咨询',h('input',{'aria-label':'搜索咨询',placeholder:'标题 / 当事人 / 主题 / 记录',value:query,onChange:e=>setQuery(e.target.value)})),h('label',null,'咨询状态',h('select',{'aria-label':'咨询状态',value:status,onChange:e=>setStatus(e.target.value)},h('option',{value:''},'全部状态'),h('option',{value:'open'},'办理中'),h('option',{value:'closed'},'已结案'))),h('label',null,'咨询案件范围',h('select',{'aria-label':'咨询案件范围',value:caseId,onChange:e=>{setRows([]);setCaseId(e.target.value)}},h('option',{value:''},'全部案件及未关联'),h('option',{value:'__none__'},'未关联案件'),cases.map(item=>h('option',{key:item.id,value:item.id},item.title))))),
         rows.length?h('div',{style:{overflowX:'auto',marginTop:20}},h('table',{'aria-label':'咨询记录表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['咨询事项 / 当事人','日期 / 状态','咨询费用','关联案件'].map(label=>h('th',{key:label,style:{...leadCell,color:color.muted,fontWeight:500}},label)))),h('tbody',null,rows.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.title,()=>run(()=>open(row.id)),busy),h('div',{className:'muted'},row.party_name)),h('td',{style:leadCell},row.consulted_on||'日期未登记',h('div',{className:'muted'},row.status==='closed'?'已结案':'办理中')),h('td',{style:leadCell},row.fee?`${money(row.fee.amount_cents)}元 · ${row.fee.status==='received'?'已收':'待收'}`:row.status==='closed'?'台账待复核':row.quoted_fee_cents===''?'报价未确认':`报价${money(row.quoted_fee_cents)}元，未入账`),h('td',{style:leadCell},row.case_id?cases.find(item=>item.id===row.case_id)?.title||'关联案件暂不可读':'未关联案件')))))):h('p',{className:'muted',style:{marginTop:24}},'当前范围还没有咨询记录，可点击“新建咨询”登记。')))
   }
-  function NonlitApplication({navigationTarget,onNavigateApplication}={}) {
+  function NonlitApplication({navigationTarget,onNavigateApplication,onAskAgent}={}) {
     const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[service,setService]=useState(null)
     const [cases,setCases]=useState([]),[clients,setClients]=useState([]),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState(''),[caseId,setCaseId]=useState(navigationTarget?.caseId||'')
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -803,11 +805,19 @@
       h('header',{className:'nonlit-actions',style:{justifyContent:'space-between',marginBottom:20}},h('div',null,h('h1',{style:{margin:0,fontSize:22}},'非诉与顾问'),h('p',{className:'nonlit-muted'},'项目、服务记录与合同审查')),button('新建非诉项目',()=>edit(blank()),busy,{style:primaryControl})),
       error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
       form?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();save()}},h('h2',null,form.id?'编辑非诉项目':'新建非诉项目'),h('div',{className:'nonlit-fields'},input('项目名称','title'),input('服务对象','party_name'),select('项目类别','kind',Object.entries(kinds)),select('项目状态','status',Object.entries(states)),input('项目承办人','owner'),select('项目关联当事人','client_id',[['','未关联档案'],...clients.map(row=>[row.id,row.name])]),select('项目关联案件','case_id',[['','未关联案件'],...cases.map(row=>[row.id,row.title])]),input('服务开始日','started_on','date'),input('服务结束日','ended_on','date')),
-        h('label',null,'服务范围',h('textarea',{'aria-label':'服务范围',rows:4,value:form.scope,onChange:e=>setForm({...form,scope:e.target.value})})),h('label',null,'项目备注',h('textarea',{'aria-label':'项目备注',rows:3,value:form.notes,onChange:e=>setForm({...form,notes:e.target.value})})),h('p',{className:'nonlit-muted'},'日期未登记可留空，服务记录保留在本项目。费用通过营收台账登记。'),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存非诉项目'),button('取消项目编辑',()=>{setForm(null);setNotice('已取消，本次编辑未保存')},busy))):
+        h('label',null,'服务范围',h('textarea',{'aria-label':'服务范围',rows:4,value:form.scope,onChange:e=>setForm({...form,scope:e.target.value})})),h('label',null,'项目备注',h('textarea',{'aria-label':'项目备注',rows:3,value:form.notes,onChange:e=>setForm({...form,notes:e.target.value})})),h('p',{className:'nonlit-muted'},'日期未登记可留空，服务记录保留在本项目。费用通过营收台账登记。'),
+        /* P04-W07（A0301）：用工分类入口——未开工/已开工切换+逐因素输入，经现壳侧会话执行
+           worker-classification 方法（前瞻建议与既往责任分输出；无源测试标 UNKNOWN）。 */
+        h(WorkerClassificationPanel,{key:'worker-classification',onAskAgent}),
+        h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存非诉项目'),button('取消项目编辑',()=>{setForm(null);setNotice('已取消，本次编辑未保存')},busy))):
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
         h('div',{className:'nonlit-actions',style:{marginTop:24}},h('h2',null,'服务记录'),button('登记服务',()=>setService({title:'',body:'',service_on:'',minutes:'',status:'open'}),busy)),
         service?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();saveService()}},h('div',{className:'nonlit-fields'},h('label',null,'服务事项',h('input',{'aria-label':'服务事项',required:true,value:service.title,onChange:e=>setService({...service,title:e.target.value})})),h('label',null,'实际服务日',h('input',{'aria-label':'实际服务日',type:'date',value:service.service_on,onChange:e=>setService({...service,service_on:e.target.value})})),h('label',null,'服务时长（分钟）',h('input',{'aria-label':'服务时长（分钟）',type:'number',min:0,step:1,value:service.minutes??'',onChange:e=>setService({...service,minutes:e.target.value})})),h('label',null,'服务状态',h('select',{'aria-label':'服务状态',value:service.status,onChange:e=>setService({...service,status:e.target.value})},Object.entries(serviceStates).map(([value,label])=>h('option',{key:value,value},label))))),h('label',null,'服务内容',h('textarea',{'aria-label':'服务内容',required:true,rows:5,value:service.body,onChange:e=>setService({...service,body:e.target.value})})),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存服务记录'),button('取消服务编辑',()=>{setService(null);setNotice('服务编辑已取消')},busy))):
-        selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractIntakePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'intake-'+selected.project.id,onLaunchReview:draft=>setLaunchDraft(draft)}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id,initialDraft:launchDraft,onDraftConsumed:()=>setLaunchDraft(null)})):
+        selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractIntakePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'intake-'+selected.project.id,onLaunchReview:draft=>setLaunchDraft(draft)}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id,initialDraft:launchDraft,onDraftConsumed:()=>setLaunchDraft(null)}),
+        /* P04-W07（A0335/A0338/A0341/N009）：合规与制度评估面板（五类 kind 结构化登记）+
+           A0365 公司审批链入口（服务记录区；报告回填为 deliverable）。 */
+        h(AssessmentsPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'assessments-'+selected.project.id,onAskAgent}),
+        h(ApprovalChainPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'approval-chain-'+selected.project.id,onAskAgent})):
       h('div',null,h('div',{className:'nonlit-actions'},h('input',{'aria-label':'搜索非诉项目',placeholder:'名称、对象、承办人、服务范围',value:query,onChange:e=>setQuery(e.target.value),style:{...control,flex:'1 1 240px'}}),h('select',{'aria-label':'筛选项目类别',value:kind,onChange:e=>setKind(e.target.value),style:control},h('option',{value:''},'全部类别'),Object.entries(kinds).map(([value,label])=>h('option',{key:value,value},label))),h('select',{'aria-label':'筛选项目状态',value:status,onChange:e=>setStatus(e.target.value),style:control},h('option',{value:''},'全部状态'),Object.entries(states).map(([value,label])=>h('option',{key:value,value},label))),h('select',{'aria-label':'非诉案件范围',value:caseId,onChange:e=>setCaseId(e.target.value),style:control},h('option',{value:''},'全部案件及未关联'),h('option',{value:'__none__'},'未关联案件'),cases.map(row=>h('option',{key:row.id,value:row.id},row.title)))),
         visible.length?h('table',{'aria-label':'非诉项目表',style:{width:'100%',borderCollapse:'collapse',marginTop:16}},h('thead',null,h('tr',null,['项目 / 对象','类别 / 状态','承办人 / 期间'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,visible.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.title,()=>run(()=>open(row.id)),busy),h('p',null,row.party_name)),h('td',{style:leadCell},kinds[row.kind],h('p',{className:'nonlit-muted'},states[row.status])),h('td',{style:leadCell},row.owner||'未登记',h('p',{className:'nonlit-muted'},(row.started_on||'未登记')+' 至 '+(row.ended_on||'未登记'))))))):h('p',{className:'nonlit-muted',style:{marginTop:24}},'当前范围还没有非诉项目，可点击“新建非诉项目”登记。')))
   }
@@ -963,6 +973,263 @@
         h('p',{className:'nonlit-muted'},value.review.status==='completed'?'本轮审查未提出修改意见，仍需人工核对合同。':'尚未取得有效意见，失败或取消不会记作审查通过。')):
       jobs.length?h('ul',{'aria-label':'合同审查任务',style:{listStyle:'none',padding:0}},jobs.map(job=>h('li',{key:job.id,style:{borderBottom:'1px solid var(--ds-border)',padding:'10px 0'}},button(job.title,()=>run(()=>open(job.id)),busy),h('span',{className:'nonlit-muted',style:{marginLeft:12}},states[job.status])))):h('p',{className:'nonlit-muted'},'还没有合同审查任务，点击“新建合同审查”读取或粘贴全文。'))
   }
+  /* ── P04-W07：用工与合规事项方法族客户端入口（A0301/A0335/A0338/A0341/A0365/A0642/N009）。
+     方法全文执行走现壳侧会话（ownerProps.onAskAgent→spawnSideConversation）；本面只做
+     输入收集、结构 JSON 回填与结构化登记（/assessments*），不新建执行器、不自动实施建议、
+     不默认美国法域（无源测试/未核法源标 UNKNOWN 待核）。 ── */
+  const METHOD_REFS = {
+    use_case_triage: 'packaging/assets-src/skills/compliance_review/references/use-case-triage.md',
+    policy_monitor: 'packaging/assets-src/skills/compliance_review/references/policy-monitor.md',
+    policy_diff: 'packaging/assets-src/skills/compliance_review/references/policy-diff.md',
+    legal_syllogism: 'packaging/assets-src/skills/legal-syllogism/SKILL.md',
+    regulation_implementation: '（N009 内建闸：起草→拟公告→发布证据→实施；无发布证据只记待实施）',
+  }
+  const ASSESS_KIND_NAMES = { use_case_triage: '用例分诊', policy_monitor: '政策漂移', policy_diff: '规则-政策 diff', legal_syllogism: '法律三段论', regulation_implementation: '制度实施' }
+  const ASSESS_STATUS_NAMES = { open: '登记在案', pending_implementation: '已拟公告待实施', implemented: '已实施（发布证据齐备）' }
+  const FOUR_STATE_NAMES = { PROCEED: '可进行', PIA_REQUIRED: '需 PIA', DPIA_MANDATORY: '强制 DPIA', STOP: '停止', NEEDS_INFO: '缺源待核（needs_info）' }
+  const FACE_NAMES = { policy: '政策 policy', cmp: 'CMP', store_label: '商店标签', consent: '同意流', sector_notice: '行业通知' }
+
+  function WorkerClassificationPanel({ onAskAgent }) {
+    const [started,setStarted]=useState('no')
+    const [fields,setFields]=useState({workplace:'',control:'',pay:'',tools:'',risk:'',jurisdiction:''})
+    const [notice,setNotice]=useState(''),[error,setError]=useState('')
+    const field=(label,key,placeholder)=>h('label',null,label,h('input',{'aria-label':'用工分类-'+label,placeholder,value:fields[key],onChange:e=>setFields({...fields,[key]:e.target.value})}))
+    const send=()=>{
+      setError('')
+      if(!onAskAgent){setError('侧会话入口暂不可用');return}
+      const lines=['请按 Juscite 技能 skills/contract-domain-labor/references/worker-classification.md（来源 diligence，Apache-2.0）的逐因素方法分析以下用工事实：按目的分测试、逐因素给出来源表与结构缺口；前瞻建议与既往责任补救分输出；无源测试标 UNKNOWN，不从记忆补齐；不默认美国法域。','是否已开始用工：'+(started==='yes'?'已开工':'未开工'),'实际工作地：'+(fields.workplace||'未提供'),'控制方式：'+(fields.control||'未提供'),'报酬安排：'+(fields.pay||'未提供'),'工具提供：'+(fields.tools||'未提供'),'经济风险承担：'+(fields.risk||'未提供'),'待适用法域/目的：'+(fields.jurisdiction||'未提供（按 UNKNOWN 待核处理）')].join('\n')
+      Promise.resolve(onAskAgent(lines)).then(()=>setNotice('已把用工事实发往侧会话；前瞻分析在对话里继续，本表单不保存法律结论。')).catch(e=>setError(e.message||'侧会话未能启动'))
+    }
+    return h('details',{'data-worker-classification':true,style:{marginTop:14,border:'1px solid var(--ds-border)',borderRadius:6,padding:'10px 12px'}},
+      h('summary',null,'用工分类（前瞻闸）'),
+      h('p',{className:'nonlit-muted'},'按目的分测试、逐因素来源表；未开工只出前瞻建议；已开工时既往责任另列待办，不以「去找律师」挡律师继续人控研究。'),
+      started==='yes'&&h('p',{role:'note','data-worker-classification-past':true,style:{border:'1px solid #b8860b',color:'#8a6d3b',borderRadius:4,padding:'6px 10px'}},'既往工资税费福利/时效问题未涵盖；本面只做前瞻与结构缺口，不覆盖既往责任。'),
+      h('div',{className:'nonlit-fields'},h('label',null,'用工状态',h('select',{'aria-label':'用工分类-用工状态',value:started,onChange:e=>setStarted(e.target.value)},[['no','未开工（前瞻）'],['yes','已开工（范围标注+既往待办保留）']].map(([v,l])=>h('option',{key:v,value:v},l)))),field('实际工作地','workplace','如：苏州工业园区（按实际）'),field('控制方式','control','如：排班/考核/工牌'),field('报酬安排','pay','如：计件/月结'),field('工具提供','tools','如：自备/公司配发'),field('经济风险承担','risk','如：盈亏自负/公司承担'),field('待适用法域/目的','jurisdiction','如：中国江苏/成本定性——无源标 UNKNOWN')),
+      h('div',{className:'nonlit-actions'},button('用工分类（发侧会话）',send,false,{'data-worker-classification-send':true})),
+      notice&&h('p',{role:'status'},notice),error&&h('p',{role:'alert',style:{color:color.danger}},error))
+  }
+
+  function AssessmentsPanel({ projectId, caseId, onAskAgent }) {
+    const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null)
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const [paste,setPaste]=useState(''),[docxText,setDocxText]=useState(''),[docxResult,setDocxResult]=useState(null),[csvPath,setCsvPath]=useState('')
+    const [materials,setMaterials]=useState([])
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const list=async()=>setRows((await api('/assessments/list?project_id='+encodeURIComponent(projectId))).records)
+    useEffect(()=>{run(list)},[projectId])
+    useEffect(()=>{if(caseId)api('/evidence?caseId='+encodeURIComponent(caseId)).then(v=>setMaterials(v.evidence||[])).catch(()=>{})},[caseId])
+    const freshForm=()=>({kind:'use_case_triage',title:'',inputs:[]})
+    const setInputRow=(index,key,value)=>setForm(current=>({...current,inputs:current.inputs.map((row,i)=>i===index?{...row,[key]:value}:row)}))
+    const save=()=>run(async()=>{
+      const saved=await api('/assessments/save',{project_id:projectId,kind:form.kind,title:form.title,method_ref:METHOD_REFS[form.kind],input_refs:form.inputs.filter(r=>r.documentId.trim()).map(r=>({type:r.type,documentId:r.documentId.trim(),revision:r.revision===''?null:Number(r.revision),label:r.label}))})
+      setSelected(saved);setForm(null);await list();setNotice('评估已登记；方法全文经侧会话执行后在此回填结构 JSON。')
+    })
+    const openItem=id=>run(async()=>{setSelected(null);setSelected(await api('/assessments/item?id='+encodeURIComponent(id)))})
+    const applyStructure=(endpoint,payload,done)=>run(async()=>{
+      const value=await api('/assessments/'+endpoint,{assessmentId:selected.id,expectedRevision:selected.revision,...payload})
+      setSelected(value);setPaste('');setNotice(done||'结构化结果已回填')
+    })
+    const parsePaste=()=>{try{return JSON.parse(paste)}catch{throw Error('粘贴内容不是合法 JSON；把侧会话产出的结构 JSON 原样粘贴')}}
+    const generateDocx=()=>run(async()=>{
+      if(!docxText.trim())throw Error('请先粘贴制度修订稿全文')
+      const value=await api('/assessments/artifact',{assessmentId:selected.id,text:docxText})
+      setDocxResult(value.artifact);setSelected(value.assessment);setNotice(value.reused?'已有修订稿登记，未重复生成：'+value.artifact.path:'制度修订稿已生成：'+value.artifact.path)
+    })
+    const exportCsv=()=>run(async()=>{
+      const value=await api('/assessments/index-csv',{assessmentId:selected.id})
+      setCsvPath(value.path);setSelected(value.assessment);setNotice('实施索引已生成：'+value.path)
+    })
+    const methodLine=h('p',{className:'nonlit-muted'},'方法文件（只读引用）：'+(selected?selected.method_ref||'未登记':'按类别自动带出'))
+    const needsInfoBanner=activity=>activity.fourState==='NEEDS_INFO'?h('p',{role:'note','data-triage-needs-info':activity.activityId,style:{border:'1px solid #b8860b',color:'#8a6d3b',borderRadius:4,padding:'4px 8px'}},activity.needsInfo||'缺源待核；不认定可进行。'):null
+    const detail=()=> {
+      const result=selected.result||{},coverage=selected.coverage||{}
+      if(selected.kind==='use_case_triage')return h('div',{'data-triage-detail':true},
+        h('h3',null,'逐活动四态'),h('p',{className:'nonlit-muted'},'PROCEED 只有 lawBasis 全部已核才认定；house 无触发但法律 mandatory 保持 mandatory；政策更新不自动合法化。'),
+        (result.activities||[]).map(activity=>h('div',{key:activity.activityId,style:{borderTop:'1px solid var(--ds-border)',padding:'8px 0'}},
+          h('strong',null,activity.activityId),h('span',{style:{marginLeft:8}},FOUR_STATE_NAMES[activity.fourState]||activity.fourState),
+          activity.mandatory&&h('span',{'data-triage-mandatory':activity.activityId,style:{marginLeft:8,border:'1px solid var(--ds-border)',borderRadius:4,padding:'1px 6px',fontSize:12}},'法律 mandatory（保持）'),
+          needsInfoBanner(activity),
+          h('p',{className:'nonlit-muted'},'触发依据：'+((activity.triggers||[]).map(t=>t.ref||t.quote||JSON.stringify(t)).join('；')||'house 无触发')),
+          h('p',{className:'nonlit-muted'},'法律依据：'+((activity.lawBasis||[]).map(b=>`${b.documentId}${b.revision?' rev '+b.revision:''}${b.asOf?' @'+b.asOf:''}${b.verified?'（已核）':'（未核·灰标）'}`).join('；')||'未登记法源')),
+          h('p',{className:'nonlit-muted'},'依据核验：'+(activity.lawBasisChecked?'全部已核':'存在未核项')))),
+        h('div',{className:'nonlit-actions'},h('textarea',{'aria-label':'分诊结构 JSON 回填',rows:4,placeholder:'把侧会话产出的 activities 结构 JSON 粘贴到这里回填',value:paste,onChange:e=>setPaste(e.target.value),style:{...control,flex:'1 1 320px'}}),button('回填分诊结构',()=>{const parsed=parsePaste();applyStructure('triage',{activities:parsed.activities??[]})},busy,{'data-assessments-apply':true})))
+      if(selected.kind==='policy_monitor')return h('div',{'data-sweep-detail':true},
+        h('h3',null,'漂移扫描覆盖面'),result.note&&h('p',{'data-sweep-note':true,role:'status'},result.note),
+        result.blockersNote&&h('p',{role:'note',style:{color:color.danger}},result.blockersNote),
+        h('p',{className:'nonlit-muted'},'覆盖日期不冒充覆盖面；失败面持续列未覆盖，不前移已审状态。'),
+        h('ul',null,Object.entries(FACE_NAMES).map(([face,label])=>{const state=coverage.faces?.[face];return h('li',{key:face,'data-sweep-face':face},label+'：'+(state?({success:'成功',fail:'失败',unconfigured:'未配置'})[state.lastResult]+'（'+state.lastAt+'）':'未覆盖'))})),
+        (coverage.sweeps||[]).map((sweep,i)=>h('p',{key:i,className:'nonlit-muted'},`第 ${i+1} 次扫描（${sweep.at} · ${sweep.mode==='advisable'?'ADVISABLE':'REQUIRED'}）${sweep.artifactId?`产物 ${sweep.artifactId}${sweep.revision?' rev '+sweep.revision:''}`:'无新产物'}：`+(sweep.faces||[]).map(f=>f.name+'='+f.result).join('、'))),
+        h('div',{className:'nonlit-actions'},h('textarea',{'aria-label':'漂移扫描结构 JSON 回填',rows:4,placeholder:'粘贴 sweep 结构 JSON（mode/faces/artifactId/revision）',value:paste,onChange:e=>setPaste(e.target.value),style:{...control,flex:'1 1 320px'}}),button('回填扫描记录',()=>{const parsed=parsePaste();applyStructure('sweep',{mode:parsed.mode??'required',faces:parsed.faces??[],artifactId:parsed.artifactId??'',revision:parsed.revision??null})},busy,{'data-assessments-apply':true})))
+      if(selected.kind==='policy_diff')return h('div',{'data-diff-detail':true},
+        h('h3',null,'规则-政策逐项对照'),
+        result.scope&&h('p',{className:'nonlit-muted','data-diff-scope':result.scope.complete?'complete':'partial'},result.scope.note+(result.scope.excluded?.length?'（排除范围：'+result.scope.excluded.map(e=>e.scope+(e.reason?'：'+e.reason:'')).join('；')+'）':'')),
+        h('p',{className:'nonlit-muted'},'overdue 只在现行有效且起算日已核法定日出现；撤回/草案不当现义务；未知状态不自动逾期。'),
+        h('table',{'aria-label':'规则政策对照表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['规则','政策','缺口','规则状态','责任人','逾期'].map(label=>h('th',{key:label,style:leadCell},label)))),
+          h('tbody',null,(result.gaps||[]).map((gap,i)=>h('tr',{key:i,'data-diff-gap':i},
+            h('td',{style:leadCell},gap.rule,h('p',{className:'nonlit-muted'},gap.quoteRule||'')),
+            h('td',{style:leadCell},gap.policy,h('p',{className:'nonlit-muted'},gap.quotePolicy||'')),
+            h('td',{style:leadCell},({none:'无缺口',partial:'部分落实',full:'完全缺口',unknown:'未核'})[gap.gap]||gap.gap),
+            h('td',{style:leadCell},({in_force:'现行有效',repealed:'已撤回',draft:'草案',comment_period:'评论期',unknown:'未知'})[gap.status]||gap.status),
+            h('td',{style:leadCell},gap.owner||'未指派'),
+            h('td',{style:leadCell},gap.overdue?h('span',{'data-diff-overdue':true,style:{color:color.danger}},'已逾期（已核法定日 '+gap.dueDate+'）'):'—'))))),
+        h('div',{className:'nonlit-actions'},h('textarea',{'aria-label':'diff 结构 JSON 回填',rows:4,placeholder:'粘贴 diff 结构 JSON（rules/policyIndex）',value:paste,onChange:e=>setPaste(e.target.value),style:{...control,flex:'1 1 320px'}}),button('回填对照结果',()=>{const parsed=parsePaste();applyStructure('diff',{rules:parsed.rules??[],policyIndex:parsed.policyIndex??{state:'missing'}})},busy,{'data-assessments-apply':true})))
+      if(selected.kind==='legal_syllogism')return h('div',{'data-syllogism-detail':true},
+        h('h3',null,'三段论四步'),h('p',null,'争点：'+(result.issue||'未登记')),
+        result.majorPremise&&h('p',null,'大前提（规则与解释）：'+result.majorPremise),
+        h('h4',null,'小前提（事实与涵摄）'),h('p',{className:'nonlit-muted'},'事实来源：材料载明/当事人陈述/裁判已认定/律师判断 分字段。'),
+        h('ul',null,((result.minorPremise||{}).facts||[]).map(fact=>h('li',{key:fact.factId},fact.factId+'（'+({document:'材料载明',statement:'当事人陈述',adjudicated:'裁判已认定',counsel:'律师判断'})[fact.sourceType]+'）'))),
+        h('ol',null,((result.minorPremise||{}).elements||[]).map((element,i)=>h('li',{key:i,'data-syllogism-element':element.element},
+          element.element+'：'+(element.subsumption||'未涵摄')+(element.balancing?'（需权衡 balancing——开放性标准，不称数学证明）':''),
+          h('p',{className:'nonlit-muted'},'证据样本：'+(element.factIds.join('、')||'无——争议/缺证，不强行判满足')+'；法源：'+element.ruleSource+(element.asOf?' @'+element.asOf:''))))),
+        result.conclusion?h('p',{'data-syllogism-conclusion':true},'结论：'+result.conclusion):h('p',{className:'nonlit-muted','data-syllogism-no-conclusion':true},result.balancingNote||'结论待律师权衡后填写；本面不代出。'),
+        h('h4',null,'弱点清单 weakLinks'),((result.weakLinks||[]).length?h('ul',null,(result.weakLinks||[]).map((link,i)=>h('li',{key:i},(link.element||'')+'：'+(link.reason||'')))):h('p',{className:'nonlit-muted'},'无已登记弱点。')),
+        h('div',{className:'nonlit-actions'},h('textarea',{'aria-label':'三段论结构 JSON 回填',rows:4,placeholder:'粘贴侧会话结构 JSON（issue/majorPremise/facts/elements/conclusion）',value:paste,onChange:e=>setPaste(e.target.value),style:{...control,flex:'1 1 320px'}}),button('回填三段论结构',()=>{const parsed=parsePaste();applyStructure('syllogism',{issue:parsed.issue??selected.title,majorPremise:parsed.majorPremise??'',facts:parsed.facts??[],elements:parsed.elements??[],conclusion:parsed.conclusion??'',weakLinks:parsed.weakLinks??[]})},busy,{'data-assessments-apply':true})))
+      if(selected.kind==='regulation_implementation')return h('div',{'data-regulation-detail':true},
+        h('h3',null,'实施步骤时间线'),
+        result.pendingNote&&h('p',{role:'note','data-regulation-pending':true,style:{border:'1px solid #b8860b',color:'#8a6d3b',borderRadius:4,padding:'4px 8px'}},result.pendingNote),
+        h('ol',null,((result.steps||[]).length?(result.steps||[]):[]).map((step,i)=>h('li',{key:i,'data-regulation-step':step.step},(step.step==='drafted'?'起草':step.step==='announced_draft'?'拟公告':'发布')+(step.date?' · '+step.date:'')+(step.evidence?' · 证据：'+(step.evidence.filename||step.evidence.documentId)+(step.evidence.revision?' rev '+step.evidence.revision:''):(step.step==='announced_draft'?' · 已拟公告待实施证据':' · 无证据'))))),
+        !(result.steps||[]).length&&h('p',{className:'nonlit-muted'},'尚无实施步骤。'),
+        h('h4',null,'职工异议（原文与处理）'),
+        (result.objections||[]).length?(result.objections||[]).map((objection,i)=>h('div',{key:i,'data-regulation-objection':i,style:{borderTop:'1px solid var(--ds-border)',padding:'6px 0'}},h('p',null,'异议原文：',h('q',null,objection.originalText)),h('p',{className:'nonlit-muted'},'处理记录：'+(objection.handling||'待处理（不生成同意签名或会议记录）')))):h('p',{className:'nonlit-muted'},'未登记异议。'),
+        h('h4',null,'产物'),docxResult&&h('p',{'data-regulation-docx':true},'制度修订稿 DOCX：'+docxResult.path),csvPath&&h('p',{'data-regulation-csv':true},'实施索引 CSV：'+csvPath),
+        h('div',{className:'nonlit-form',style:{marginTop:10}},h('label',null,'制度修订稿全文（生成 DOCX 用）',h('textarea',{'aria-label':'制度修订稿全文',rows:4,value:docxText,onChange:e=>setDocxText(e.target.value),style:{...control,width:'100%'}}))),
+          h('div',{className:'nonlit-actions'},button('生成制度修订稿 DOCX',generateDocx,busy||!docxText.trim(),{'data-regulation-docx-btn':true,style:busy||!docxText.trim()?{...primaryControl,opacity:.55}:primaryControl}),button('导出实施索引 CSV',exportCsv,busy,{'data-regulation-csv-btn':true})))
+      return h('p',{className:'nonlit-muted'},'该类别暂无专属详情渲染。')
+    }
+    const inputRow=index=>h('div',{key:index,style:{display:'flex',gap:8,alignItems:'center',margin:'6px 0',flexWrap:'wrap'}},
+      h('select',{'aria-label':'第'+(index+1)+'行材料类型',value:form.inputs[index].type,onChange:e=>setInputRow(index,'type',e.target.value)},[['material','材料'],['policy','政策'],['rule','法源'],['assessment','既有评估']].map(([v,l])=>h('option',{key:v,value:v},l))),
+      materials.length?h('select',{'aria-label':'第'+(index+1)+'行从证据带出',value:'',onChange:e=>{const row=materials.find(m=>m.id===e.target.value);if(row){setInputRow(index,'documentId',row.id);setInputRow(index,'label',row.name||'')}}},h('option',{value:''},'从证据列表带出…'),materials.map(m=>h('option',{key:m.id,value:m.id},m.name||m.fileName))):null,
+      h('input',{'aria-label':'第'+(index+1)+'行documentId',placeholder:'documentId / 材料 ID',style:{...control,flex:'1 1 180px'},value:form.inputs[index].documentId,onChange:e=>setInputRow(index,'documentId',e.target.value)}),
+      h('input',{'aria-label':'第'+(index+1)+'行revision',type:'number',min:1,placeholder:'revision',style:{...control,maxWidth:100},value:form.inputs[index].revision,onChange:e=>setInputRow(index,'revision',e.target.value)}),
+      h('input',{'aria-label':'第'+(index+1)+'行label',placeholder:'名称',style:{...control,flex:'1 1 140px'},value:form.inputs[index].label,onChange:e=>setInputRow(index,'label',e.target.value)}),
+      button('移除第'+(index+1)+'行',()=>setForm(current=>({...current,inputs:current.inputs.filter((_,i)=>i!==index)}),busy,{style:{...control,padding:'4px 8px'}})))
+    return h('section',{'data-assessments':true,style:{borderTop:'1px solid var(--ds-border)',paddingTop:20,marginTop:28}},
+      h('div',{className:'nonlit-actions',style:{justifyContent:'space-between'}},h('h2',null,'合规与制度'),button('新建评估',()=>{setForm(freshForm());setSelected(null);setDocxResult(null);setCsvPath('')},busy)),
+      h('p',{className:'nonlit-muted'},'用例分诊/政策漂移/规则-政策 diff/法律三段论/制度实施五类结构化登记；方法全文在侧会话执行，此处回填结构 JSON；建议只生成提案，不自动实施。'),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
+      form?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();save()}},
+        h('div',{className:'nonlit-fields'},
+          h('label',null,'评估类别',h('select',{'aria-label':'评估类别',value:form.kind,onChange:e=>setForm({...form,kind:e.target.value})},Object.entries(ASSESS_KIND_NAMES).map(([v,l])=>h('option',{key:v,value:v},l)))),
+          h('label',null,'评估标题',h('input',{'aria-label':'评估标题',required:true,value:form.title,onChange:e=>setForm({...form,title:e.target.value})}))),
+        methodLine,
+        h('p',{className:'nonlit-muted'},'输入材料行（documentId/revision/label；未核引用按 UNKNOWN 待核显示，不阻断登记）：'),
+        form.inputs.map((_,index)=>inputRow(index)),
+        h('div',{className:'nonlit-actions'},button('添加输入材料行',()=>setForm(current=>({...current,inputs:[...current.inputs,{type:'material',documentId:'',revision:'',label:''}]}),busy)),
+          h('button',{type:'submit',style:primaryControl,disabled:busy},'保存评估'),button('取消评估草稿',()=>setForm(null),busy)))
+      :selected?h('div',null,
+        h('div',{className:'nonlit-actions'},button('返回评估列表',()=>setSelected(null),busy),h('strong',null,selected.title),
+          h('span',{'data-assessments-kind':selected.kind,style:{border:'1px solid var(--ds-border)',borderRadius:4,padding:'1px 6px',fontSize:12}},ASSESS_KIND_NAMES[selected.kind]||selected.kind),
+          h('span',{style:{color:color.muted}},ASSESS_STATUS_NAMES[selected.status]||selected.status)),
+        methodLine,
+        h('p',{className:'nonlit-muted'},'输入材料：'+((selected.input_refs||[]).map(r=>`${r.documentId}${r.revision?' rev '+r.revision:''}${r.label?'（'+r.label+'）':''}`).join('；')||'未登记')),
+        detail())
+      :rows.length?h('ul',{'aria-label':'合规与制度评估列表',style:{listStyle:'none',padding:0}},rows.map(row=>h('li',{key:row.id,style:{borderBottom:'1px solid var(--ds-border)',padding:'10px 0'}},
+        button(row.title,()=>openItem(row.id),busy),
+        h('span',{'data-assessments-kind':row.kind,style:{border:'1px solid var(--ds-border)',borderRadius:4,padding:'1px 6px',fontSize:12,marginLeft:8}},ASSESS_KIND_NAMES[row.kind]||row.kind),
+        h('span',{className:'nonlit-muted',style:{marginLeft:8}},ASSESS_STATUS_NAMES[row.status]||row.status))))
+        :h('p',{className:'nonlit-muted'},'还没有合规与制度评估；点击「新建评估」登记。'))
+  }
+
+  function ApprovalChainPanel({ projectId, caseId, onAskAgent }) {
+    const [rows,setRows]=useState([{label:'交易稿',documentId:'',revision:''},{label:'章程',documentId:'',revision:''},{label:'股东/董事名册',documentId:'',revision:''},{label:'董事会决议',documentId:'',revision:''},{label:'授权文件',documentId:'',revision:''}])
+    const [report,setReport]=useState(''),[missing,setMissing]=useState(''),[deliverables,setDeliverables]=useState([{label:'审批链审查报告',path:'',documentId:'',kind:'report'}])
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const setRow=(index,key,value)=>setRows(current=>current.map((row,i)=>i===index?{...row,[key]:value}:row))
+    const setDeliverable=(index,key,value)=>setDeliverables(current=>current.map((row,i)=>i===index?{...row,[key]:value}:row))
+    const chosen=rows.filter(row=>row.documentId.trim())
+    const launch=()=>{
+      setError('')
+      if(!onAskAgent){setError('侧会话入口暂不可用');return}
+      if(!chosen.length){setError('先给至少一行材料填 documentId/revision（缺记录先列清单再发，不发空审查）');return}
+      const lines=['请按 Juscite 技能 skills/corporate-approvals-review/SKILL.md（来源 mike-workflows，MIT）的 11 类别方法，对下列固定 revision 材料做公司审批链完备性审查：','输出五列（Issue/RecordsChecked/Finding/Risk/RecommendedAction）+四风险等级；没有重大问题也单列「基于所给记录未发现」并附未给记录清单；只对照被选 revision，同名新旧版本不混用；不提供任何自动批准。','材料清单：'+chosen.map(row=>`${row.label}=${row.documentId}${row.revision?' rev '+row.revision:''}`).join('；'),missing.trim()?'未提供记录清单：'+missing.trim():'未提供记录清单：未登记'].join('\n')
+      Promise.resolve(onAskAgent(lines)).then(()=>setNotice('审批链审查已发侧会话；报告产出后粘贴回填为服务记录报告。')).catch(e=>setError(e.message||'侧会话未能启动'))
+    }
+    const saveReport=()=>run(async()=>{
+      if(!report.trim())throw Error('先粘贴审查报告全文')
+      const value=await api('/nonlit/services/save',{project_id:projectId,title:'审批链审查：'+(chosen[0]?.label||'交易材料'),body:report,status:'done',
+        deliverables:deliverables.filter(row=>row.path.trim()||row.documentId.trim()).map(row=>({label:row.label,path:row.path.trim(),documentId:row.documentId.trim(),kind:row.kind}))})
+      const savedDeliverables=JSON.parse(value.detail.services[0]?.deliverables_json||'[]')
+      setNotice('审查报告已回填为服务记录（含交付物 '+savedDeliverables.length+' 项登记）；无自动批准。')
+    })
+    return h('section',{'data-approval-chain':true,style:{borderTop:'1px solid var(--ds-border)',paddingTop:20,marginTop:28}},
+      h('h2',null,'公司审批链审查'),h('p',{className:'nonlit-muted'},'从项目选交易稿与章程/注册/名册/决议/授权等材料（revision 固定显示）；缺记录先列清单再发；报告回填为服务记录交付物；不提供自动批准按钮。'),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
+      h('div',null,rows.map((row,index)=>h('div',{key:index,style:{display:'flex',gap:8,alignItems:'center',margin:'6px 0',flexWrap:'wrap'}},
+        h('input',{'aria-label':'材料行'+(index+1)+'名称',placeholder:'材料名（如 交易稿）',style:{...control,maxWidth:170},value:row.label,onChange:e=>setRow(index,'label',e.target.value)}),
+        h('input',{'aria-label':'材料行'+(index+1)+'documentId',placeholder:'documentId',style:{...control,flex:'1 1 200px'},value:row.documentId,onChange:e=>setRow(index,'documentId',e.target.value)}),
+        h('input',{'aria-label':'材料行'+(index+1)+'revision（固定）',type:'number',min:1,placeholder:'revision（固定）',style:{...control,maxWidth:130},value:row.revision,onChange:e=>setRow(index,'revision',e.target.value)}),
+        button('移除材料行'+(index+1),()=>setRows(current=>current.filter((_,i)=>i!==index)),busy,{style:{...control,padding:'4px 8px'}})))),
+      button('添加材料行',()=>setRows(current=>[...current,{label:'',documentId:'',revision:''}]),busy),
+      h('label',null,'未提供记录清单（缺章程/名册/授权等在此列出）',h('textarea',{'aria-label':'未提供记录清单',rows:2,value:missing,onChange:e=>setMissing(e.target.value),style:{...control,width:'100%'}})),
+      h('div',{className:'nonlit-actions',style:{margin:'8px 0'}},button('发起审批链审查（发侧会话）',launch,busy,{'data-approval-chain-launch':true}),h('span',{className:'nonlit-muted'},'已选材料 '+chosen.length+' 行，revision 固定后不混用同名新旧版。')),
+      h('label',null,'审查报告全文（回填）',h('textarea',{'aria-label':'审批链审查报告全文',rows:5,placeholder:'把侧会话产出的五列报告粘贴到这里',value:report,onChange:e=>setReport(e.target.value),style:{...control,width:'100%'}})),
+      h('div',null,deliverables.map((row,index)=>h('div',{key:index,style:{display:'flex',gap:8,alignItems:'center',margin:'6px 0',flexWrap:'wrap'}},
+        h('input',{'aria-label':'交付物'+(index+1)+'名称',placeholder:'名称',style:{...control,maxWidth:180},value:row.label,onChange:e=>setDeliverable(index,'label',e.target.value)}),
+        h('select',{'aria-label':'交付物'+(index+1)+'类别',value:row.kind,onChange:e=>setDeliverable(index,'kind',e.target.value)},[['report','报告 report'],['checklist','补件清单 checklist']].map(([v,l])=>h('option',{key:v,value:v},l))),
+        h('input',{'aria-label':'交付物'+(index+1)+'路径',placeholder:'path（可空）',style:{...control,flex:'1 1 180px'},value:row.path,onChange:e=>setDeliverable(index,'path',e.target.value)}),
+        h('input',{'aria-label':'交付物'+(index+1)+'documentId',placeholder:'documentId（可空）',style:{...control,flex:'1 1 180px'},value:row.documentId,onChange:e=>setDeliverable(index,'documentId',e.target.value)}),
+        button('移除交付物'+(index+1),()=>setDeliverables(current=>current.filter((_,i)=>i!==index)),busy,{style:{...control,padding:'4px 8px'}})))),
+      button('添加交付物行',()=>setDeliverables(current=>[...current,{label:'',path:'',documentId:'',kind:'checklist'}]),busy),
+      h('div',{className:'nonlit-actions',style:{marginTop:8}},button('报告回填为服务记录',saveReport,busy||!report.trim(),{'data-approval-chain-save':true,style:busy||!report.trim()?{...primaryControl,opacity:.55}:primaryControl})))
+  }
+
+  function SyllogismPanel({ caseId, evidence, onAskAgent }) {
+    const [projects,setProjects]=useState([]),[projectId,setProjectId]=useState('')
+    const [issue,setIssue]=useState(''),[factIds,setFactIds]=useState([])
+    const [ruleDocumentId,setRuleDocumentId]=useState(''),[ruleRevision,setRuleRevision]=useState(''),[asOf,setAsOf]=useState('')
+    const [paste,setPaste]=useState(''),[selected,setSelected]=useState(null)
+    const [nodes,setNodes]=useState([]),[nodePick,setNodePick]=useState('')
+    const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    useEffect(()=>{
+      api('/nonlit').then(v=>{const linked=(v.records||[]).filter(row=>row.case_id===caseId);setProjects(linked.length?linked:v.records||[]);if(linked.length)setProjectId(linked[0].id);else if((v.records||[]).length)setProjectId(v.records[0].id)}).catch(e=>setError(e.message))
+      api('/workbench/case?id='+encodeURIComponent(caseId)).then(v=>setNodes(v.nodes||[])).catch(()=>{})
+    },[caseId])
+    const toggleFact=(id,checked)=>setFactIds(current=>checked?[...current,id]:current.filter(v=>v!==id))
+    const build=()=>{
+      setError('')
+      if(!onAskAgent){setError('侧会话入口暂不可用');return}
+      if(!issue.trim()){setError('先填写争点 issue');return}
+      const lines=['请按 Juscite 技能 skills/legal-syllogism/SKILL.md（来源 mike-workflows，MIT）的四步方法构建显式法律三段论：规则与解释/未争与争议事实/逐要件涵摄/结论+弱点清单。','输出结构 JSON：{issue, majorPremise, facts:[{factId, sourceType:document|statement|adjudicated|counsel}], elements:[{element, factIds[], ruleSource, asOf, subsumption, balancing?}], conclusion, weakLinks:[{element, reason}]}。','要件无证据样本标 weakLinks 不强行涵摄；开放性标准标 balancing，不强行出结论；每要件引用事实 ID 与 rule source/as_of；证据缺口列 weakLinks（本页可一键转补件任务）。','争点 issue：'+issue.trim(),'事实勾选（evidence ID）：'+(factIds.join('、')||'未勾选'),'法源：'+(ruleDocumentId.trim()||'未填')+(ruleRevision?' rev '+ruleRevision:'')+(asOf?' @'+asOf:'（未就绪按 UNKNOWN 待核）')].join('\n')
+      Promise.resolve(onAskAgent(lines)).then(()=>setNotice('三段论构建已发侧会话；产出 JSON 后粘贴回填。')).catch(e=>setError(e.message||'侧会话未能启动'))
+    }
+    const save=()=>run(async()=>{
+      const parsed=JSON.parse(paste)
+      const saved=await api('/assessments/save',{project_id:projectId,kind:'legal_syllogism',title:parsed.issue||issue,method_ref:METHOD_REFS.legal_syllogism,input_refs:[{type:'rule',documentId:ruleDocumentId.trim()||'UNKNOWN',revision:ruleRevision===''?null:Number(ruleRevision),label:'法源 @'+(asOf||'UNKNOWN')}],...(parsed.id?{id:parsed.id,expectedRevision:parsed.revision}:{})})
+      const value=await api('/assessments/syllogism',{assessmentId:saved.id,expectedRevision:saved.revision,issue:parsed.issue||issue,majorPremise:parsed.majorPremise||'',facts:parsed.facts||[],elements:parsed.elements||[],conclusion:parsed.conclusion||'',weakLinks:parsed.weakLinks||[]})
+      setSelected(value);setPaste('');setNotice('三段论已登记；weakLinks 可一键转补件任务。')
+    })
+    const toTask=link=>run(async()=>{
+      if(!nodePick)throw Error('先在下方选择工作节点（补件任务挂在真实节点上）')
+      await api('/workbench/node-task',{caseId,nodeId:nodePick})
+      setNotice(`弱点「${link.element||''}」已转补件任务（节点 ${nodePick}）；重复点击不覆盖人工内容。`)
+    })
+    const elements=((selected?.result||{}).minorPremise||{}).elements||[]
+    return h('section',{'data-syllogism-panel':true},
+      h('h2',null,'法律三段论'),h('p',{style:{color:color.muted}},'显式三段论：逐要件涵摄+缺口标注；事实来源分四类（材料载明/当事人陈述/裁判已认定/律师判断）；开放性标准标 balancing。'),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
+      h('form',{onSubmit:e=>{e.preventDefault();build()},style:{display:'grid',gap:10,maxWidth:860}},
+        h('label',null,'归属顾问事项（结构化状态落 assessments）',h('select',{'aria-label':'三段论归属事项',value:projectId,onChange:e=>setProjectId(e.target.value)},projects.map(row=>h('option',{key:row.id,value:row.id},row.title+' · '+row.id.slice(-6))))),
+        h('label',null,'争点 issue',h('input',{'aria-label':'三段论争点',required:true,value:issue,onChange:e=>setIssue(e.target.value),style:control})),
+        h('div',{className:'nonlit-actions'},h('input',{'aria-label':'法源 documentId',placeholder:'法源 documentId（未就绪留空按 UNKNOWN 待核）',style:{...control,flex:'1 1 240px'},value:ruleDocumentId,onChange:e=>setRuleDocumentId(e.target.value)}),
+          h('input',{'aria-label':'法源 revision',type:'number',min:1,placeholder:'revision',style:{...control,maxWidth:110},value:ruleRevision,onChange:e=>setRuleRevision(e.target.value)}),
+          h('input',{'aria-label':'法源 as_of',type:'date',style:{...control,maxWidth:150},value:asOf,onChange:e=>setAsOf(e.target.value)})),
+        h('details',null,h('summary',null,'事实勾选（本案证据材料 '+((evidence||[]).length)+' 件）'),
+          (evidence||[]).length?(evidence||[]).map(item=>h('label',{key:item.id,style:{display:'flex',gap:6,alignItems:'center',padding:'2px 0'}},h('input',{type:'checkbox','aria-label':'事实勾选 '+item.name,checked:factIds.includes(item.id),onChange:e=>toggleFact(item.id,e.target.checked)}),item.name||item.fileName)):h('p',{style:{color:color.muted}},'本案暂无登记证据材料。')),
+        h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'构建三段论（发侧会话）',{'data-syllogism-build':true}))),
+      h('div',{style:{marginTop:12}},h('label',null,'结构 JSON 回填',h('textarea',{'aria-label':'三段论结构 JSON',rows:5,placeholder:'把侧会话产出的结构 JSON 粘贴到这里回填（含 issue/majorPremise/facts/elements/conclusion/weakLinks）',value:paste,onChange:e=>setPaste(e.target.value),style:{...control,width:'100%'}})),
+        button('登记三段论',save,busy||!paste.trim(),{'data-syllogism-save':true})),
+      selected&&h('div',{'data-syllogism-result':true,style:{marginTop:14,borderTop:'1px solid var(--ds-border)',paddingTop:12}},
+        h('h3',null,'四步结构与弱点'),
+        selected.result?.majorPremise&&h('p',null,'大前提：'+selected.result.majorPremise),
+        h('ol',null,elements.map((element,i)=>h('li',{key:i,'data-syllogism-element':element.element},element.element+'：'+(element.subsumption||'未涵摄')+(element.balancing?'（需权衡）':'')+h('p',{style:{color:color.muted}},'证据样本：'+(element.factIds.join('、')||'无——不强行判满足')+'；法源：'+element.ruleSource+(element.asOf?' @'+element.asOf:''))))),
+        selected.result?.conclusion?h('p',{'data-syllogism-conclusion':true},'结论：'+selected.result.conclusion):h('p',{style:{color:color.muted},'data-syllogism-no-conclusion':true},selected.result?.balancingNote||'结论待律师给出。'),
+        h('h4',null,'weakLinks（一键转补件任务）'),
+        h('div',{className:'nonlit-actions'},h('label',null,'工作节点',h('select',{'aria-label':'补件任务工作节点',value:nodePick,onChange:e=>setNodePick(e.target.value)},h('option',{value:''},'选择真实工作节点'),nodes.map(node=>h('option',{key:node.id,value:node.id},node.name))))),
+        (selected.result?.weakLinks||[]).length?h('ul',null,(selected.result?.weakLinks||[]).map((link,i)=>h('li',{key:i,'data-syllogism-weaklink':i},(link.element||'')+'：'+(link.reason||''),button('转补件任务',()=>toTask(link),busy||!nodePick,{'data-syllogism-task':i})))):h('p',{style:{color:color.muted}},'无已登记弱点。')))
+  }
+
   function ConflictFindings({check}) {
     const [facts,setFacts]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
     const roleNames={CLIENT:'委托方',OPPOSING_PARTY:'对方',THIRD_PARTY:'第三人',CO_LITIGANT:'共同诉讼人',AGENT:'代理人',WITNESS:'证人',OTHER:'其他当事人'},hits=check.hitDetail?.hits||[],groups={direct:'直接风险线索',historical:'历史关联',unknown:'身份或关系待核'},severity={LOW:'一般提示',MEDIUM:'需核实',HIGH:'高风险',BLOCKING:'重点规避'}
@@ -1640,12 +1907,12 @@
   }
 
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication,activeThreadId:ownerProps?.activeThreadId })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication,activeThreadId:ownerProps?.activeThreadId,onAskAgent:ownerProps?.onAskAgent })))
     // P07-W01 笔记空间页（doc-worker 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-notes', id: 'case-notes', scope: 'application', category: 'cases', order: 45, label: '笔记' }, (ownerProps) => h(NotesRoot, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === 'string' ? ownerProps.navigationTarget.notebookId : undefined })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-leads', id: 'case-leads', scope: 'application', category: 'cases', order: 5, label: '案源空间' }, (ownerProps) => h(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-consultations', id: 'case-consultations', scope: 'application', category: 'cases', order: 20, label: '法律咨询' }, (ownerProps) => h(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-nonlit', id: 'case-nonlit', scope: 'application', category: 'cases', order: 30, label: '非诉与顾问' }, (ownerProps) => h(NonlitApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-nonlit', id: 'case-nonlit', scope: 'application', category: 'cases', order: 30, label: '非诉与顾问' }, (ownerProps) => h(NonlitApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, onAskAgent: ownerProps?.onAskAgent })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-parties', id: 'case-parties', scope: 'application', category: 'cases', order: 40, label: '当事人' }, (ownerProps) => h(ContactApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-mail', id: 'case-mail', scope: 'application', category: 'cases', order: 50, label: '邮件' }, (ownerProps) => h(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-couriers', id: 'case-couriers', scope: 'application', category: 'cases', order: 60, label: '快递寄收' }, (ownerProps) => h(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))

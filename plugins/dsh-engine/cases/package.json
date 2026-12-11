@@ -21,6 +21,7 @@
     "leads.js",
     "consultations.js",
     "nonlit.js",
+    "assessments.js",
     "compliance.js",
     "contracts.js",
     "investigations.js",

@@ -18,6 +18,10 @@ export function mountNonlit(ctx, {cases,clients}) {
     CREATE TABLE IF NOT EXISTS nonlit_services(id TEXT PRIMARY KEY,project_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,
     service_on TEXT NOT NULL,minutes INTEGER,status TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS nonlit_services_project ON nonlit_services(project_id,created_at)`)
+  // P04-W07（A0365/N009）：服务记录可关联产物与补件清单（审批链报告 report / 制度补件 checklist）。
+  if (!db.prepare('PRAGMA table_info(nonlit_services)').all().some((c) => c.name === 'deliverables_json')) {
+    db.exec("ALTER TABLE nonlit_services ADD COLUMN deliverables_json TEXT NOT NULL DEFAULT '[]'")
+  }
   const project = id => {
     const row=db.prepare('SELECT * FROM nonlit_projects WHERE id=?').get(String(id ?? ''))
     if (!row) throw new NamedApiError('not_found','非诉项目不存在',404)
@@ -69,7 +73,19 @@ export function mountNonlit(ctx, {cases,clients}) {
     if(!['open','done','cancelled'].includes(input.status))throw invalid('服务状态无效')
     const minutes=input.minutes===''||input.minutes===null||input.minutes===undefined?null:input.minutes
     if(minutes!==null&&(!Number.isSafeInteger(minutes)||minutes<0))throw invalid('时长须为非负整数分钟；未登记可留空')
-    Object.assign(value,{service_on:day(input.service_on,'实际服务日'),minutes,status:input.status})
+    // P04-W07：可选交付物清单 [{label, path|documentId, kind:'report'|'checklist'}]——审批链
+    // 报告（report）与补件清单（checklist）关联到服务记录；label 必填、path/documentId 至少其一。
+    const deliverables=Array.isArray(input.deliverables)?input.deliverables.map((row,index)=>{
+      if(!row||typeof row!=='object'||Array.isArray(row))throw invalid(`交付物第 ${index+1} 项须为对象`)
+      const label=typeof row.label==='string'?row.label.trim():''
+      if(!label)throw invalid(`交付物第 ${index+1} 项须带 label`)
+      const path=typeof row.path==='string'?row.path.trim():'',documentId=typeof row.documentId==='string'?row.documentId.trim():''
+      if(!path&&!documentId)throw invalid(`交付物「${label}」须带 path 或 documentId 之一`)
+      const kind=row.kind??'report'
+      if(!['report','checklist'].includes(kind))throw invalid(`交付物「${label}」kind 闭集 report/checklist`)
+      return {label,path,documentId,kind}
+    }):[]
+    Object.assign(value,{service_on:day(input.service_on,'实际服务日'),minutes,status:input.status,deliverables_json:JSON.stringify(deliverables)})
     let row
     if(input.id){row=db.prepare('SELECT * FROM nonlit_services WHERE id=?').get(input.id);if(!row)throw new NamedApiError('not_found','服务记录不存在',404);if(row.project_id!==parent.id)throw invalid('服务记录不属于该项目');revision(row,input.expectedRevision)}
     const id=row?.id||`service_${randomUUID()}`,now=Date.now()

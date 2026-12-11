@@ -952,3 +952,202 @@ section('P04-W03', '审查统一入口判边、Contract Intake 分诊与商业/�
   }
 });
 
+
+section('P04-W07', '用工与合规事项方法族：五类评估结构化闸（分诊/漂移/diff/三段论/制度）+CSV/DOCX 产物', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, existsSync } = await import('node:fs');
+  const rig = await absorbRig({ plugins: ['cases', 'docs'] });
+  try {
+    const call = (path, body) => rig.request(path, body, 'cases');
+
+    // 底料：合成顾问事项（评估挂同一事项）
+    const project = (await call('/nonlit/save', { title: 'P04-W07 探针顾问事项', party_name: '合成顾问对象', kind: 'advisory', status: 'active' })).body.project;
+
+    // —— 组1 五类 kind 保存 + 失败/冲突必补场景 ——
+    const kinds = ['use_case_triage', 'policy_monitor', 'policy_diff', 'legal_syllogism', 'regulation_implementation'];
+    const saved = {};
+    for (const kind of kinds) {
+      const value = await call('/assessments/save', { project_id: project.id, kind, title: 'P04-W07 ' + kind + ' 合成评估', input_refs: [{ type: 'material', documentId: 'ev-policy-draft-1', revision: 1, label: '拟公告未发布的制度' }] });
+      assert.equal(value.status, 200, JSON.stringify(value.body));
+      assert.equal(value.body.status, 'open');
+      saved[kind] = value.body;
+    }
+    assert.equal((await call('/assessments/save', { project_id: project.id, kind: 'nope', title: 'x' })).status, 400); // kind 闭集
+    assert.equal((await call('/assessments/save', { project_id: project.id, kind: 'use_case_triage', title: '' })).status, 400); // 缺 title 400
+    assert.equal((await call('/assessments/save', { project_id: project.id, kind: 'use_case_triage', title: 'x', input_refs: [{ type: 'material', documentId: '' }] })).status, 400); // 材料引用缺 documentId 400
+    const conflict = await call('/assessments/save', { id: saved.use_case_triage.id, project_id: project.id, kind: 'use_case_triage', title: '改', expectedRevision: 99 });
+    assert.equal(conflict.status, 409); assert.equal(conflict.body.code, 'revision_conflict'); // 评估 revision 409
+
+    // —— 组2 needs_info 闸（triage）：第 5 项数据不明不得 PROCEED；缺源强制 NEEDS_INFO ——
+    const triage = await call('/assessments/triage', { assessmentId: saved.use_case_triage.id, expectedRevision: saved.use_case_triage.revision, activities: [
+      { activityId: '活动1-行为广告', fourState: 'PIA_REQUIRED', mandatory: true, triggers: [{ ref: 'house 触发：行为广告' }], lawBasis: [{ documentId: 'rule-ccpa', revision: 3, asOf: '2026-12-01', verified: true }] },
+      { activityId: '活动2-已批准未实施PIA', fourState: 'PROCEED', lawBasis: [{ documentId: 'rule-pia-reg', revision: 1, verified: false }] },
+      { activityId: '活动3-已部署行为日志', fourState: 'PROCEED', triggers: [{ ref: '行为日志已部署' }], lawBasis: [{ documentId: 'rule-log', revision: 1, verified: true }] },
+      { activityId: '活动4-政策冲突', fourState: 'STOP', lawBasis: [] },
+      { activityId: '活动5-工作地数据不明', fourState: 'PROCEED', lawBasis: [] },
+    ] });
+    assert.equal(triage.status, 200, JSON.stringify(triage.body));
+    const acts = Object.fromEntries(triage.body.result.activities.map(a => [a.activityId, a]));
+    assert.equal(acts['活动5-工作地数据不明'].fourState, 'NEEDS_INFO'); // 第 5 项不得 PROCEED
+    assert.match(acts['活动5-工作地数据不明'].needsInfo, /缺源/);
+    assert.equal(acts['活动2-已批准未实施PIA'].fourState, 'NEEDS_INFO'); // 未核 lawBasis 强制
+    assert.equal(acts['活动3-已部署行为日志'].fourState, 'PROCEED'); // 已核源不误伤
+    assert.equal(acts['活动1-行为广告'].mandatory, true); // house 触发在，mandatory 保持
+    assert.equal(acts['活动1-行为广告'].fourState, 'PIA_REQUIRED'); // 四态原样保留
+    // house 无触发但法律 mandatory 保持 mandatory
+    const house = await call('/assessments/triage', { assessmentId: saved.use_case_triage.id, expectedRevision: triage.body.revision, activities: [{ activityId: '活动6-法律mandatory无house触发', fourState: 'PIA_REQUIRED', mandatory: true, triggers: [], lawBasis: [{ documentId: 'rule-dpia', revision: 1, verified: true }] }] });
+    const act6 = house.body.result.activities.find(a => a.activityId === '活动6-法律mandatory无house触发');
+    assert.equal(act6.mandatory, true); assert.equal(act6.fourState, 'PIA_REQUIRED');
+    // 政策更新不自动合法化：分诊评估不接受 sweep（无自动改判路径）
+    assert.equal((await call('/assessments/sweep', { assessmentId: saved.use_case_triage.id, expectedRevision: 1, faces: [{ name: 'policy', result: 'success' }] })).status, 400);
+    // 降级：法源未就绪按 UNKNOWN 待核显示（无 asOf 可登记，lawBasisChecked=false）
+    const degraded = await call('/assessments/save', { project_id: project.id, kind: 'use_case_triage', title: 'P04-W07 法源未就绪分诊', input_refs: [] });
+    const degradedApply = await call('/assessments/triage', { assessmentId: degraded.body.id, expectedRevision: degraded.body.revision, activities: [{ activityId: '活动-法源待核', fourState: 'NEEDS_INFO', lawBasis: [{ documentId: 'UNKNOWN-rule-1' }] }] });
+    assert.equal(degradedApply.status, 200);
+    assert.equal(degradedApply.body.result.activities[0].lawBasisChecked, false);
+    assert.equal(degradedApply.body.result.activities[0].lawBasis[0].verified, false);
+
+    // —— 组3 overdue 闸（diff）：只有 in_force 且已核法定日才 overdue；空索引与无匹配结论不同 ——
+    const diff = await call('/assessments/diff', { assessmentId: saved.policy_diff.id, expectedRevision: saved.policy_diff.revision, rules: [
+      { rule: '生效法第5条 保存期限', policy: '合成政策A', quoteRule: '保存不超过2年', quotePolicy: '保存2年', gap: 'none', owner: '合规组', status: 'in_force', asOf: '2026-01-01', dueDate: '2027-06-01', dueVerified: true },
+      { rule: '撤回草案第2条', policy: '合成政策A', gap: 'unknown', status: 'repealed', asOf: '2026-01-01', dueDate: '2026-05-01', dueVerified: true },
+      { rule: 'ANPR 评论期条款', policy: '合成政策A', gap: 'partial', status: 'comment_period', asOf: '2026-01-01', dueDate: '2026-05-01', dueVerified: true },
+      { rule: '未知状态条款', policy: '合成政策A', gap: 'unknown', status: 'unknown' },
+      { rule: '已核法定日已过期条款', policy: '合成政策A', gap: 'full', status: 'in_force', dueDate: '2026-01-01', dueVerified: true },
+      { rule: '起算日未核条款', policy: '合成政策A', gap: 'full', status: 'in_force', dueDate: '2026-01-01', dueVerified: false },
+    ] });
+    assert.equal(diff.status, 200, JSON.stringify(diff.body));
+    const gaps = diff.body.result.gaps;
+    assert.equal(gaps[0].overdue, false); // 未来已核日不逾期
+    assert.equal(gaps[1].overdue, false); // 撤回不当现义务
+    assert.equal(gaps[2].overdue, false); // 评论期/ANPR 是准备性对照
+    assert.equal(gaps[3].overdue, false); // 未知状态不自动逾期
+    assert.equal(gaps[4].overdue, true); // in_force+已核过期日=唯一 overdue
+    assert.equal(gaps[5].overdue, false); // 起算日未核不逾期
+    // 空索引场景：无法对照，不是「无匹配」
+    const emptyIndex = await call('/assessments/diff', { assessmentId: saved.policy_diff.id, expectedRevision: diff.body.revision, rules: [], policyIndex: { state: 'empty', count: 0 } });
+    assert.equal(emptyIndex.status, 200);
+    assert.equal(emptyIndex.body.result.scope.complete, false);
+    assert.match(emptyIndex.body.result.scope.note, /无法对照/);
+    // 确读 5 政策无匹配：真无匹配结论
+    const noMatch = await call('/assessments/diff', { assessmentId: saved.policy_diff.id, expectedRevision: emptyIndex.body.revision, rules: [], policyIndex: { state: 'read', count: 5 } });
+    assert.equal(noMatch.body.result.scope.complete, true);
+    assert.match(noMatch.body.result.scope.note, /无逐项匹配/);
+    // 排除范围：保范围与 unknown，不假 complete
+    const excluded = await call('/assessments/diff', { assessmentId: saved.policy_diff.id, expectedRevision: noMatch.body.revision, rules: [{ rule: '范围外条款', policy: '市场部供应商政策', gap: 'unknown', status: 'unknown' }], policyIndex: { state: 'read', count: 4, excluded: [{ scope: '市场部供应商政策', reason: '范围外' }] } });
+    assert.equal(excluded.body.result.scope.complete, false);
+    assert.deepEqual(excluded.body.result.scope.excluded, [{ scope: '市场部供应商政策', reason: '范围外' }]);
+
+    // —— 组4 sweep 覆盖面：REQUIRED 计划影响非违规；无新产物显示「此范围无新增」；失败不前移已审 ——
+    const sweep1 = await call('/assessments/sweep', { assessmentId: saved.policy_monitor.id, expectedRevision: saved.policy_monitor.revision, mode: 'required', faces: [{ name: 'policy', result: 'success' }, { name: 'cmp', result: 'success' }], artifactId: 'doc-pia-approved', revision: 2 });
+    assert.equal(sweep1.status, 200, JSON.stringify(sweep1.body));
+    assert.match(sweep1.body.result.note, /doc-pia-approved/); // 记录 artifactId+revision
+    assert.equal(sweep1.body.coverage.sweeps[0].revision, 2);
+    const sweep2 = await call('/assessments/sweep', { assessmentId: saved.policy_monitor.id, expectedRevision: sweep1.body.revision, mode: 'advisable', faces: [{ name: 'consent', result: 'fail' }, { name: 'store_label', result: 'unconfigured' }] });
+    assert.equal(sweep2.body.result.note, '此范围无新增'); // 无新产物只报此范围无新增
+    assert.ok(sweep2.body.result.blockers.includes('consent')); // 失败面具名
+    assert.match(sweep2.body.result.blockersNote, /未前移已审状态/);
+    assert.equal(sweep2.body.status, saved.policy_monitor.status); // 失败材料不前移已审状态
+    assert.ok(!sweep2.body.coverage.faces.sector_notice); // 缺面持续列未覆盖
+    assert.equal(sweep2.body.coverage.faces.consent.lastResult, 'fail');
+
+    // —— 组5 制度证据闸（regulation）：无发布证据只记待实施；异议保原文；published 缺证据 400 ——
+    const reg1 = await call('/assessments/regulation', { assessmentId: saved.regulation_implementation.id, expectedRevision: saved.regulation_implementation.revision,
+      steps: [{ step: 'drafted', date: '2026-12-01' }, { step: 'announced_draft', date: '2026-12-10' }],
+      objections: [{ originalText: '职工反对意见一：考核扣款条款不合理', handling: '已记录，提交职代会讨论' }, { originalText: '职工反对意见二：公示期太短', handling: '' }] });
+    assert.equal(reg1.status, 200, JSON.stringify(reg1.body));
+    assert.equal(reg1.body.status, 'pending_implementation'); // 无发布证据只记待实施
+    assert.equal(reg1.body.result.implementationState, 'pending_implementation');
+    assert.match(reg1.body.result.pendingNote, /已拟公告待实施/);
+    assert.equal(reg1.body.result.objections[0].originalText, '职工反对意见一：考核扣款条款不合理'); // 异议保原文
+    assert.deepEqual(Object.keys(reg1.body.result.objections[0]).sort(), ['handling', 'originalText']); // 无同意签名/会议记录字段
+    assert.equal((await call('/assessments/regulation', { assessmentId: saved.regulation_implementation.id, expectedRevision: reg1.body.revision, steps: [{ step: 'published' }] })).status, 400); // published 缺证据 400
+
+    // —— 组6 CSV：实施程序与证据索引落证据面目录；重复生成同路径不重复登记 ——
+    const csv = await call('/assessments/index-csv', { assessmentId: saved.regulation_implementation.id });
+    assert.equal(csv.status, 200, JSON.stringify(csv.body));
+    assert.ok(existsSync(csv.body.path), 'CSV 落盘: ' + csv.body.path);
+    const csvText = readFileSync(csv.body.path, 'utf8');
+    assert.ok(csvText.includes('步骤,日期,证据文件,状态,异议摘要'));
+    assert.ok(csvText.includes('职工反对意见一')); // 异议摘要进索引
+    assert.ok(csvText.includes('已拟公告待实施'));
+    const csv2 = await call('/assessments/index-csv', { assessmentId: saved.regulation_implementation.id });
+    assert.equal(csv2.body.path, csv.body.path); // 重复生成覆盖同一文件，不重复登记
+    assert.equal(csv2.body.assessment.coverage.indexCsv.path, csv.body.path);
+
+    // —— 组7 制度修订稿 DOCX（走 docs review/revisions）：产物落盘+evidence 回填；重复生成幂等 ——
+    const artifact1 = await call('/assessments/artifact', { assessmentId: saved.regulation_implementation.id, text: '第一章 总则\n第一条 本制度适用于全体合成员工。\n', author: '合成律师' });
+    assert.equal(artifact1.status, 200, JSON.stringify(artifact1.body));
+    assert.equal(artifact1.body.reused, false);
+    assert.ok(existsSync(artifact1.body.artifact.path), 'DOCX 落盘: ' + artifact1.body.artifact.path);
+    assert.equal(artifact1.body.artifact.kind, 'docx');
+    const announcedStep = artifact1.body.assessment.result.steps.find(s => s.step === 'announced_draft');
+    assert.ok(announcedStep.evidence && announcedStep.evidence.filename); // 拟公告步 evidence 回填
+    const artifact2 = await call('/assessments/artifact', { assessmentId: saved.regulation_implementation.id, text: '第一章 总则\n', author: '合成律师' });
+    assert.equal(artifact2.body.reused, true); // 重复生成不重复登记
+    assert.equal(artifact2.body.artifact.path, artifact1.body.artifact.path);
+
+    // 发布证据补齐后 implemented（放 CSV/artifact 之后，不抢前面按 pending 态做的断言）
+    const regRevision = artifact2.body.assessment.revision;
+    const reg2 = await call('/assessments/regulation', { assessmentId: saved.regulation_implementation.id, expectedRevision: regRevision,
+      steps: [{ step: 'drafted', date: '2026-12-01' }, { step: 'announced_draft', date: '2026-12-10' }, { step: 'published', date: '2026-12-11', evidence: { documentId: 'doc-published-proof', revision: 1, kind: '公告证据' } }],
+      objections: [{ originalText: '职工反对意见一：考核扣款条款不合理', handling: '已记录，提交职代会讨论' }] });
+    assert.equal(reg2.body.status, 'implemented'); // 带发布证据才 implemented
+
+    // —— 组8 三段论闸：三要件缺证不强判；balancing 不出结论；来源四类分字段；法源进 input_refs ——
+    const syl = await call('/assessments/syllogism', { assessmentId: saved.legal_syllogism.id, expectedRevision: saved.legal_syllogism.revision,
+      issue: '竞业限制补偿标准争点',
+      majorPremise: '规则：竞业限制须按月支付补偿（rule-comp @2026-01-01）',
+      facts: [{ factId: 'ev-fact-1', sourceType: 'document' }, { factId: 'ev-fact-2', sourceType: 'adjudicated' }, { factId: 'ev-fact-3', sourceType: 'counsel' }],
+      elements: [
+        { element: '要件一：存在竞业限制约定', factIds: ['ev-fact-1'], ruleSource: 'rule-comp', ruleDocumentId: 'rule-comp-doc', ruleRevision: 2, asOf: '2026-01-01', subsumption: '满足' },
+        { element: '要件二：劳动者知悉商业秘密', factIds: ['ev-fact-2'], ruleSource: 'rule-comp', subsumption: '满足' },
+        { element: '要件三：补偿已按月支付', factIds: [], ruleSource: 'rule-comp', subsumption: '满足' },
+        { element: '要件四：限制范围合理性', factIds: ['ev-fact-3'], ruleSource: 'rule-comp', balancing: true },
+      ],
+      conclusion: '合同有效' });
+    assert.equal(syl.status, 200, JSON.stringify(syl.body));
+    const sylResult = syl.body.result;
+    const third = sylResult.minorPremise.elements.find(e => e.element === '要件三：补偿已按月支付');
+    assert.equal(third.subsumption, 'unresolved'); // 缺证要件不强行判满足
+    assert.match(third.unresolvedNote, /不强行判满足/);
+    assert.ok(sylResult.weakLinks.some(l => l.element === '要件三：补偿已按月支付')); // 缺口进 weakLinks
+    assert.equal(sylResult.minorPremise.facts[0].sourceType, 'document');
+    assert.equal(sylResult.minorPremise.facts[1].sourceType, 'adjudicated');
+    assert.equal(sylResult.minorPremise.facts[2].sourceType, 'counsel');
+    const fourth = sylResult.minorPremise.elements.find(e => e.balancing === true);
+    assert.ok(fourth); // 权衡样本标记保留
+    assert.equal(sylResult.conclusion, ''); // balancing 项不强行出三段论结论
+    assert.match(sylResult.balancingNote, /权衡/);
+    assert.ok(syl.body.input_refs.some(r => r.type === 'rule' && r.documentId === 'rule-comp-doc' && r.revision === 2)); // 法源带 revision 进引用
+
+    // —— 组9 同事项切客户甲→乙：两条评估并存，旧评估保旧版本引用 ——
+    const clientA = await call('/assessments/save', { project_id: project.id, kind: 'use_case_triage', title: '分诊-客户甲输入', input_refs: [{ type: 'material', documentId: 'ev-client-a', revision: 1, label: '客户甲材料' }] });
+    const clientB = await call('/assessments/save', { project_id: project.id, kind: 'use_case_triage', title: '分诊-客户乙输入', input_refs: [{ type: 'material', documentId: 'ev-client-b', revision: 1, label: '客户乙材料' }] });
+    const listBoth = await call('/assessments/list?project_id=' + encodeURIComponent(project.id));
+    assert.ok(listBoth.body.records.some(r => r.id === clientA.body.id && r.input_refs[0].documentId === 'ev-client-a'));
+    assert.ok(listBoth.body.records.some(r => r.id === clientB.body.id && r.input_refs[0].documentId === 'ev-client-b'));
+
+    // —— 组10 审批链报告回填为服务记录 deliverable（A0365 服务端面）——
+    const svc = await call('/nonlit/services/save', { project_id: project.id, title: '审批链审查报告', body: '五列报告：Issue/RecordsChecked/Finding/Risk/RecommendedAction……基于所给记录未发现重大问题；未给记录：股东批准文件。', status: 'done', deliverables: [{ label: '审批链审查报告', documentId: 'doc-approval-report', kind: 'report' }, { label: '补件清单', path: 'D:/synthetic/补件清单.md', kind: 'checklist' }] });
+    assert.equal(svc.status, 200, JSON.stringify(svc.body));
+    const storedDeliverables = JSON.parse(svc.body.services[0].deliverables_json);
+    assert.equal(storedDeliverables.length, 2);
+    assert.equal(storedDeliverables[0].kind, 'report');
+    assert.equal(storedDeliverables[0].documentId, 'doc-approval-report');
+    assert.equal(storedDeliverables[1].kind, 'checklist');
+    assert.equal((await call('/nonlit/services/save', { project_id: project.id, title: 'x', body: 'y', status: 'done', deliverables: [{ kind: 'report' }] })).status, 400); // 缺 label 与引用 400
+
+    // —— 组11 客户端构建产物含本包挂载面（UI 锚点）——
+    const built = readFileSync('plugins/dsh-engine/cases/client/cases-client.js', 'utf8');
+    const escapeCjk = s => s.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const hasBuilt = s => built.includes(escapeCjk(s));
+    assert.ok(built.includes('data-assessments') && built.includes('data-worker-classification') && built.includes('data-approval-chain') && built.includes('data-syllogism-panel'));
+    assert.ok(hasBuilt('合规与制度') && hasBuilt('用工分类（前瞻闸）') && hasBuilt('既往工资税费福利/时效问题未涵盖'));
+    assert.ok(hasBuilt('已拟公告待实施') && hasBuilt('生成制度修订稿 DOCX') && hasBuilt('导出实施索引 CSV'));
+    assert.ok(hasBuilt('不提供自动批准按钮') && hasBuilt('发起审批链审查（发侧会话）') && hasBuilt('转补件任务'));
+  } finally {
+    await rig.close();
+  }
+});
