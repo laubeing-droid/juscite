@@ -514,7 +514,9 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
     // 预期：/nonlit/profiles 只回 key 清单（供下拉，不回传全文），顺序与白名单一致
     const profilesList = await rig.request('/nonlit/profiles', undefined, 'cases');
     assert.equal(profilesList.status, 200);
-    assert.deepEqual(profilesList.body.profiles, PROFILE_KEYS);
+    // P04-W03 在白名单后追加 8 个 key（施工单 contract-reviews.js 第 2 点），原「整体深等于
+    // 10 key」改为「前 10 个 key 保持原清单原顺序」——保留本段原语义，允许后续包追加。
+    assert.deepEqual(profilesList.body.profiles.slice(0, PROFILE_KEYS.length), PROFILE_KEYS);
 
     // 必补·失败：未知 profile key 400
     const badKey = await rig.request('/nonlit/reviews/create', { project_id: project.id, title: '坏profile', stance: '立场', text: genericText, profile: { key: 'no-such-profile', representedParty: '甲方' } }, 'cases');
@@ -674,6 +676,275 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
     assert.ok(built.includes('data-review-severity'));
     assert.ok(built.includes('data-review-issues-docx'));
     assert.ok(hasBuilt('专用/覆盖清单，中国法合同勿选'));
+  } finally {
+    if (savedRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedRoots;
+    if (savedUserRoot === undefined) delete process.env.JUSCITE_USER_SKILL_ROOT; else process.env.JUSCITE_USER_SKILL_ROOT = savedUserRoot;
+    await rig.close();
+  }
+});
+
+section('P04-W03', '审查统一入口判边、Contract Intake 分诊与商业/隐私覆盖层', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+
+  // —— 合成 skills 根（P04-W03 的 8 个新 key 各自唯一锚行）+ 空根（precheck 降级场景）——
+  const NEW_KEYS = ['claude-commercial-review-router','claude-commercial-nda-triage','claude-commercial-vendor-review','claude-commercial-saas-overlay','claude-privacy-dpa-review','msa-review','dpa-review','design-partner-review'];
+  const anchorOf = key => 'P04-W03合成清单锚：' + key + ' 逐项核对全文。';
+  const ndaTriageAnchor = '三色 GREEN/YELLOW/RED 为业务处理态单列字段，不覆盖 severity；只有匹配已审定公司标准才 GREEN，无配置 YELLOW。';
+  let skillRoot = '', emptyRoot = '';
+  const savedRoots = process.env.JUSCITE_SKILL_ROOTS, savedUserRoot = process.env.JUSCITE_USER_SKILL_ROOT;
+
+  const dealbreakerClause = '对方有权将我方客户数据用于模型训练。';
+  const fill = n => '合成填充条款块。'.repeat(Math.ceil(n / 8)).slice(0, n);
+  const vendorText = ['第一条 服务范围与年度费用及付款安排。' + fill(3000), '第二条 数据安全与保密义务条款。' + fill(3000), '第三条 最后条款与杂项。' + dealbreakerClause + fill(2400)].join('\n');
+  const ndaCleanText = '第一条 保密信息定义与范围。双方互负保密义务。\n第二条 保密期限为三年，期满终止。\n第三条 适用中国法律。\n';
+  const ndaHiddenText = '第一条 保密信息定义与范围。双方互负保密义务。\n第二条 接收方为评估合作可行可使用披露方部分技术接口。' + fill(60) + '\n第三条 接收方可获得披露方相关专利的普通许可。\n';
+  const genericText = '通用条款一。通用条款二。通用条款三。\n';
+  const precheckHit = [{ dealbreaker: true, quote: dealbreakerClause, occurrence: 1, playbookRef: 'data-training-ban', reason: '命中团队 never-accept 清单（数据训练授权）', fallback: '删除该授权并加数据用途限制', sources: ['通用口径'], links: [] }];
+  const plainIssue = (quote, severity) => ({ quote, occurrence: 1, replacement: '', reason: '常规意见', severity, sources: [], links: [] });
+  const clientRuleConflictIssue = [{ quote: '通用条款一。', occurrence: 1, replacement: '通用条款一（按客户规则修订）。', reason: '与客户 standing rules 冲突，待律师决定', severity: 'medium', sources: ['客户规则冲突-待决定', '客户规则 rev 5'], links: [] }];
+
+  // title -> {precheck|segment|independent|cross: issues数组 | {base:[],hit:[]}}；对象形状按
+  // 分段 prompt 是否含 dealbreaker 条款（=含 dealbreakerClause 的最后一段）路由 base/hit。
+  const scripts = {};
+  const promptOf = new Map();
+  let threadSeq = 0, turnSeq = 0;
+  const turns = new Map();
+  const turnCounts = new Map();
+  const parse = value => JSON.parse(value);
+  const titleOf = displayText => { const m = /：(.+)$/.exec(String(displayText || '')); return m ? m[1] : ''; };
+  const phaseOf = prompt => prompt.includes('dealbreaker 预查') ? 'precheck' : prompt.includes('逐项审查当前合同分段') ? 'segment' : prompt.includes('独立复核当前合同分段') ? 'independent' : 'cross';
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], extra: async (req, res) => {
+    if (!String(req.url).startsWith('/v1/threads')) return false;
+    const u = new URL(req.url, 'http://127.0.0.1');
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    const send = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    if (req.method === 'POST' && u.pathname === '/v1/threads') { send({ id: 'syn-thread-' + (++threadSeq) }); return true; }
+    const turnMatch = /\/v1\/threads\/[^/]+\/turns\/([^/]+)$/.exec(u.pathname);
+    if (turnMatch && req.method === 'GET') { send(turns.get(turnMatch[1]) || { status: 'running' }); return true; }
+    if (turnMatch && req.method === 'POST' && u.pathname.endsWith('/interrupt')) { send({ ok: true }); return true; }
+    if (req.method === 'POST' && /\/v1\/threads\/[^/]+\/turns$/.test(u.pathname)) {
+      const turnId = 'syn-turn-' + (++turnSeq);
+      const prompt = String(body.prompt || '');
+      const title = titleOf(body.displayText), phase = phaseOf(prompt);
+      turnCounts.set(title + '|' + phase, (turnCounts.get(title + '|' + phase) || 0) + 1);
+      promptOf.set(title + '|' + phase, prompt);
+      const scripted = (scripts[title] || {})[phase];
+      const issues = Array.isArray(scripted) ? scripted : scripted ? (prompt.includes(dealbreakerClause) ? (scripted.hit ?? []) : (scripted.base ?? [])) : [];
+      turns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify({ issues }) }] });
+      send({ turnId });
+      return true;
+    }
+    send({}); return true;
+  } });
+
+  try {
+    skillRoot = join(rig.root, 'skills'); emptyRoot = join(rig.root, 'empty-skills');
+    mkdirSync(emptyRoot, { recursive: true });
+    for (const key of NEW_KEYS) { mkdirSync(join(skillRoot, key), { recursive: true }); writeFileSync(join(skillRoot, key, 'SKILL.md'), anchorOf(key) + (key === 'claude-commercial-nda-triage' ? '\n' + ndaTriageAnchor : '') + '\n', 'utf8'); }
+
+    const waitReview = async (id, predicate, timeoutMs = 30000) => {
+      const started = Date.now();
+      for (;;) {
+        const value = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(id), undefined, 'cases');
+        assert.equal(value.status, 200, JSON.stringify(value.body));
+        if (predicate(value.body)) return value.body;
+        if (Date.now() - started > timeoutMs) throw new Error('等待审查状态超时：' + JSON.stringify(value.body.review) + ' steps=' + JSON.stringify(value.body.steps.map(step => ({ phase: step.phase, part: step.part_no, status: step.status, error: step.error }))));
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    };
+    const itemOf = async id => (await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(id), undefined, 'cases')).body;
+    const createReview = async payload => {
+      const created = await rig.request('/nonlit/reviews/create', { project_id: project.id, ...payload }, 'cases');
+      return created;
+    };
+    const startReview = async (id, revision) => {
+      const started = await rig.request('/nonlit/reviews/start', { id, expectedRevision: revision }, 'cases');
+      assert.equal(started.status, 200, JSON.stringify(started.body));
+    };
+
+    // 底料：非诉项目
+    const project = (await rig.request('/nonlit/save', { title: 'P04-W03 探针项目', party_name: '合成对方', kind: 'nonlit', status: 'active' }, 'cases')).body.project;
+
+    // —— 必补·降级（先于合成根）：SKILL 全文缺失时 promptFor 明示通用口径 ——
+    process.env.JUSCITE_SKILL_ROOTS = emptyRoot;
+    process.env.JUSCITE_USER_SKILL_ROOT = emptyRoot;
+    const degrade = await createReview({ title: 'D降级预查', stance: '采购方', text: genericText, routing: { route: 'vendor', companySide: '采购方' } });
+    assert.equal(degrade.status, 200);
+    await startReview(degrade.body.review.id, degrade.body.review.revision);
+    const degradeDone = await waitReview(degrade.body.review.id, value => value.review.status === 'completed');
+    assert.match(promptOf.get('D降级预查|precheck'), /dealbreaker 清单未装，按通用口径审/);
+    assert.equal(degradeDone.review.status, 'completed');
+
+    // —— 切合成根：判边快照（组1）——
+    process.env.JUSCITE_SKILL_ROOTS = skillRoot;
+    process.env.JUSCITE_USER_SKILL_ROOT = skillRoot;
+    const profilesList = await rig.request('/nonlit/profiles', undefined, 'cases');
+    assert.equal(profilesList.status, 200);
+    for (const key of NEW_KEYS) assert.ok(profilesList.body.profiles.includes(key), '/profiles 缺新 key ' + key);
+    const routerCreate = await createReview({ title: 'R1判边快照', stance: '采购方', text: genericText, routing: { route: 'vendor', reason: '主 MSA+保密附件判为供应商协议', companySide: '采购方', playbookVersion: 'v3' } });
+    assert.equal(routerCreate.status, 200, JSON.stringify(routerCreate.body));
+    const routerItem = await itemOf(routerCreate.body.review.id);
+    assert.equal(routerItem.routing.route, 'vendor');
+    assert.equal(routerItem.routing.reason, '主 MSA+保密附件判为供应商协议');
+    assert.equal(routerItem.routing.companySide, '采购方');
+    assert.equal(routerItem.routing.playbookVersion, 'v3');
+    assert.equal(routerItem.routing.dataRole, 'unknown');
+    // 必补·失败：未知 route / dataRole 值 400
+    const badRoute = await createReview({ title: '坏路由', stance: '立场', text: genericText, routing: { route: 'joint-venture' } });
+    assert.equal(badRoute.status, 400);
+    assert.match(badRoute.body.message, /未知的审查入口 route/);
+    const badRole = await createReview({ title: '坏角色', stance: '立场', text: genericText, routing: { dataRole: 'joint-controller' } });
+    assert.equal(badRole.status, 400);
+    assert.match(badRole.body.message, /未知的 dataRole/);
+
+    // —— 组2 三色字段（单列、不覆盖 severity、NDA 分诊注入）——
+    const ndaGreen = await createReview({ title: 'NDA纯绿', stance: '接收方', text: ndaCleanText, profile: { key: 'claude-commercial-nda-triage', representedParty: '接收方' }, routing: { route: 'nda', triage: 'GREEN' } });
+    assert.equal(ndaGreen.status, 200, JSON.stringify(ndaGreen.body));
+    const ndaYellow = await createReview({ title: 'NDA隐藏竞业', stance: '接收方', text: ndaHiddenText, profile: { key: 'claude-commercial-nda-triage', representedParty: '接收方' }, routing: { route: 'nda', triage: 'YELLOW', priorTriageIds: ['triage_1'] } });
+    assert.equal(ndaYellow.status, 200, JSON.stringify(ndaYellow.body));
+    const greenItem = await itemOf(ndaGreen.body.review.id);
+    const yellowItem = await itemOf(ndaYellow.body.review.id);
+    assert.equal(greenItem.routing.triage, 'GREEN');
+    assert.equal(yellowItem.routing.triage, 'YELLOW');
+    assert.deepEqual(yellowItem.routing.priorTriageIds, ['triage_1']);
+    scripts['NDA纯绿'] = { segment: [plainIssue('第二条 保密期限为三年，期满终止。', 'high')], independent: [], cross: [] };
+    await startReview(ndaGreen.body.review.id, greenItem.review.revision);
+    const greenDone = await waitReview(ndaGreen.body.review.id, value => value.review.status === 'completed');
+    assert.equal(greenDone.issues.find(issue => issue.quote.includes('保密期限'))?.severity, 'high');
+    assert.equal((await itemOf(ndaGreen.body.review.id)).routing.triage, 'GREEN');
+    assert.match(promptOf.get('NDA纯绿|segment'), /P04-W03合成清单锚：claude-commercial-nda-triage/);
+    assert.match(promptOf.get('NDA纯绿|segment'), /无配置 YELLOW/);
+
+    // —— 组3 precheck 命中/继续（dealbreaker 在最后一段；needs_decision；continue 放行）——
+    scripts['V命中件'] = { precheck: { base: [], hit: precheckHit }, segment: { base: [plainIssue('第一条', 'low')], hit: [] }, independent: [], cross: [] };
+    const hitReview = await createReview({ title: 'V命中件', stance: '采购方', text: vendorText, routing: { route: 'vendor', companySide: '采购方' } });
+    assert.equal(hitReview.status, 200, JSON.stringify(hitReview.body));
+    await startReview(hitReview.body.review.id, hitReview.body.review.revision);
+    const hitState = await waitReview(hitReview.body.review.id, value => value.review.status === 'needs_decision');
+    assert.match(hitState.review.error, /dealbreaker 预查命中/);
+    assert.match(hitState.review.error, /data-training-ban/);
+    const hitSteps = hitState.steps.filter(step => step.phase === 'precheck');
+    assert.equal(hitSteps.length, 2);
+    assert.equal(hitSteps.find(step => step.part_no === 1).status, 'completed');
+    assert.equal(parse(hitSteps.find(step => step.part_no === 1).result_json)[0].dealbreaker, true);
+    assert.match(hitState.review.error, /第 2–3 自然段/);
+    assert.ok(hitState.steps.filter(step => step.phase === 'segment').every(step => step.status === 'queued'));
+    // 版本冲突：continue expectedRevision 不符 409
+    const conflictContinue = await rig.request('/nonlit/reviews/continue', { id: hitReview.body.review.id, expectedRevision: 1, confirmed: true }, 'cases');
+    assert.equal(conflictContinue.status, 409);
+    assert.match(conflictContinue.body.message, /版本冲突|刷新核对/);
+    // 人工继续 → partial + precheckApproved，三阶段跑完，命中预查结果保留
+    const continued = await rig.request('/nonlit/reviews/continue', { id: hitReview.body.review.id, expectedRevision: hitState.review.revision, confirmed: true }, 'cases');
+    assert.equal(continued.status, 200, JSON.stringify(continued.body));
+    assert.equal(continued.body.review.status, 'partial');
+    assert.equal(JSON.parse(continued.body.review.profile_json).precheckApproved, true);
+    await startReview(hitReview.body.review.id, continued.body.review.revision);
+    const hitDone = await waitReview(hitReview.body.review.id, value => value.review.status === 'completed');
+    const precheckIssue = hitDone.issues.find(issue => issue.source.phase === 'precheck');
+    assert.ok(precheckIssue && precheckIssue.dealbreaker === true && precheckIssue.playbookRef === 'data-training-ban');
+
+    // 必补·取消：needs_decision 取消后可重试 precheck
+    scripts['V取消件'] = { precheck: { base: [], hit: precheckHit } };
+    const cancelReview = await createReview({ title: 'V取消件', stance: '采购方', text: vendorText, routing: { route: 'vendor' } });
+    assert.equal(cancelReview.status, 200);
+    await startReview(cancelReview.body.review.id, cancelReview.body.review.revision);
+    await waitReview(cancelReview.body.review.id, value => value.review.status === 'needs_decision');
+    const cancelled = await rig.request('/nonlit/reviews/cancel', { id: cancelReview.body.review.id }, 'cases');
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.review.status, 'cancelled');
+    assert.ok(cancelled.body.steps.filter(step => step.phase === 'precheck').every(step => step.status === 'queued'));
+    scripts['V取消件'] = { precheck: { base: [], hit: [] }, segment: [], independent: [], cross: [] };
+    await startReview(cancelReview.body.review.id, cancelled.body.review.revision);
+    const cancelDone = await waitReview(cancelReview.body.review.id, value => value.review.status === 'completed');
+    // 命中跑 2 段 + 取消重置 queued 后重跑 2 段 = 4（未重置则只会是 2）
+    assert.equal(turnCounts.get('V取消件|precheck'), 4);
+
+    // —— 组4 客户规则快照（甲乙两套 rules，冲突出具名待决定）——
+    const jiaReview = await createReview({ title: '客户甲审查', stance: '采购方', text: genericText, routing: { clientRules: { clientId: 'client-jia', revision: 3, text: '甲规则：赔偿上限为一月费用。' } } });
+    assert.equal(jiaReview.status, 200, JSON.stringify(jiaReview.body));
+    const yiReview = await createReview({ title: '客户乙审查', stance: '采购方', text: genericText, routing: { clientRules: { clientId: 'client-yi', revision: 5, text: '乙规则：赔偿上限为一年费用。' } } });
+    assert.equal(yiReview.status, 200);
+    scripts['客户甲审查'] = { segment: [], independent: [], cross: [] };
+    scripts['客户乙审查'] = { segment: clientRuleConflictIssue, independent: [], cross: [] };
+    await startReview(jiaReview.body.review.id, jiaReview.body.review.revision);
+    await startReview(yiReview.body.review.id, yiReview.body.review.revision);
+    await waitReview(jiaReview.body.review.id, value => value.review.status === 'completed');
+    const yiDone = await waitReview(yiReview.body.review.id, value => value.review.status === 'completed');
+    const jiaPrompt = promptOf.get('客户甲审查|segment'), yiPrompt = promptOf.get('客户乙审查|segment');
+    assert.match(jiaPrompt, /客户 standing rules（版本 rev 3）/);
+    assert.ok(jiaPrompt.includes('甲规则：赔偿上限为一月费用。'));
+    assert.ok(!jiaPrompt.includes('乙规则'));
+    assert.match(yiPrompt, /客户 standing rules（版本 rev 5）/);
+    assert.ok(yiPrompt.includes('乙规则：赔偿上限为一年费用。'));
+    assert.ok(!yiPrompt.includes('甲规则'));
+    const jiaItem = await itemOf(jiaReview.body.review.id);
+    assert.deepEqual(jiaItem.routing.clientRules, { clientId: 'client-jia', revision: 3 });
+    assert.equal(jiaItem.routing.clientRules.text, undefined);
+    const yiConflict = yiDone.issues.find(issue => issue.sources.some(source => String(source).includes('客户规则冲突')));
+    assert.ok(yiConflict, '冲突意见未落库');
+
+    // —— 组5 intake 保守路由（冲突双值保出处、金额取保守值、三档闭集、倒序列表）——
+    const intakeConflict = await rig.request('/contracts/save', { project_id: project.id, title: 'intake 冲突件', dealFacts: [
+      { key: 'amount', value: '1000000', source: 'request' }, { key: 'amount', value: '5000000', source: 'contract' },
+      { key: 'governing_law', value: '中国法', source: 'contract' }, { key: 'governing_law', value: '香港法', source: 'policy' },
+    ] }, 'cases');
+    assert.equal(intakeConflict.status, 200, JSON.stringify(intakeConflict.body));
+    const intakeItem = (await rig.request('/contracts/item?id=' + encodeURIComponent(intakeConflict.body.id), undefined, 'cases')).body;
+    const amountConflict = intakeItem.conflicts.find(row => row.key === 'amount');
+    assert.deepEqual(amountConflict.values, [{ value: '1000000', source: 'request' }, { value: '5000000', source: 'contract' }]);
+    assert.equal(amountConflict.resolution, 'conservative');
+    assert.equal(amountConflict.conservativeValue, 1000000);
+    const lawConflict = intakeItem.conflicts.find(row => row.key === 'governing_law');
+    assert.equal(lawConflict.resolution, 'conservative');
+    assert.deepEqual(intakeItem.tiers, { tier: 'full', reason: '' });
+    const tiered = await rig.request('/contracts/save', { project_id: project.id, title: '分档件', tier: 'targeted', tierReason: '仅审第 4 条', dealFacts: [{ key: 'term', value: '12 个月', source: 'contract' }] }, 'cases');
+    assert.equal(tiered.status, 200);
+    assert.deepEqual(tiered.body.tiers, { tier: 'targeted', reason: '仅审第 4 条' });
+    const badTier = await rig.request('/contracts/save', { project_id: project.id, title: '坏档位', tier: 'mega' }, 'cases');
+    assert.equal(badTier.status, 400);
+    assert.match(badTier.body.message, /tier 闭集/);
+    const badSource = await rig.request('/contracts/save', { project_id: project.id, title: '坏来源', dealFacts: [{ key: 'k', value: 'v', source: 'rumor' }] }, 'cases');
+    assert.equal(badSource.status, 400);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const tieredLater = await rig.request('/contracts/save', { project_id: project.id, title: '后存件', dealFacts: [{ key: 'term', value: '24 个月', source: 'contract' }] }, 'cases');
+    assert.equal(tieredLater.status, 200);
+    const intakeList = (await rig.request('/contracts/list?project_id=' + encodeURIComponent(project.id), undefined, 'cases')).body;
+    assert.equal(intakeList.count, 3);
+    assert.equal(intakeList.intakes[0].title, '后存件');
+    assert.deepEqual([...intakeList.intakes.map(row => row.title)].sort(), ['intake 冲突件', '分档件', '后存件']);
+
+    // —— 组6 DPA 双向（processor/controller 相反建议方向；unknown 不猜）——
+    const dpaProcessor = await createReview({ title: 'DPA我方处理者', stance: '被审方', text: genericText, routing: { route: 'dpa', dataRole: 'processor', dataRoleBasis: '客户发来其 DPA' } });
+    const dpaController = await createReview({ title: 'DPA我方控制者', stance: '发出方', text: genericText, routing: { route: 'dpa', dataRole: 'controller' } });
+    const dpaUnknown = await createReview({ title: 'DPA角色不明', stance: '待定', text: genericText, routing: { route: 'dpa', dataRole: 'unknown' } });
+    assert.equal(dpaProcessor.status, 200);
+    assert.equal(dpaController.status, 200);
+    assert.equal(dpaUnknown.status, 200);
+    const dpaPrompt = title => promptOf.get(title + '|segment');
+    for (const title of ['DPA我方处理者', 'DPA我方控制者', 'DPA角色不明']) {
+      scripts[title] = { segment: [], independent: [], cross: [] };
+      const created = title === 'DPA我方处理者' ? dpaProcessor : title === 'DPA我方控制者' ? dpaController : dpaUnknown;
+      await startReview(created.body.review.id, created.body.review.revision);
+      await waitReview(created.body.review.id, value => value.review.status === 'completed');
+    }
+    assert.match(dpaPrompt('DPA我方处理者'), /defensive review/);
+    assert.match(dpaPrompt('DPA我方控制者'), /protective review/);
+    assert.match(dpaPrompt('DPA角色不明'), /不得猜测角色/);
+
+    // —— 组7 构建面：产物含入口判边区/继续按钮/预查提示/冲突徽标/分诊子区 ——
+    const built = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    const escapeCjk = s => s.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const hasBuilt = s => built.includes(escapeCjk(s));
+    assert.ok(built.includes('data-review-routing') && built.includes('data-review-continue'));
+    assert.ok(built.includes('data-review-precheck-hint') && built.includes('data-review-client-rule-conflict'));
+    assert.ok(built.includes('data-contract-intake') && built.includes('data-intake-conflicts') && built.includes('data-intake-launch'));
+    assert.ok(hasBuilt('入口判边') && hasBuilt('客户 standing rules') && hasBuilt('合同请求分诊'));
+    assert.ok(hasBuilt('客户规则冲突-待决定') && hasBuilt('含只读对照模板；报告只指来件') && hasBuilt('先跑 dealbreaker 预查'));
   } finally {
     if (savedRoots === undefined) delete process.env.JUSCITE_SKILL_ROOTS; else process.env.JUSCITE_SKILL_ROOTS = savedRoots;
     if (savedUserRoot === undefined) delete process.env.JUSCITE_USER_SKILL_ROOT; else process.env.JUSCITE_USER_SKILL_ROOT = savedUserRoot;

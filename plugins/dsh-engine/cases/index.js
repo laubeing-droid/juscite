@@ -103,6 +103,9 @@ import { mountIntake } from './intake.js'
 import { mountLeaveRegister } from './leave-register.js'
 import { mountInterviews } from './interviews.js'
 import { createContractsService, mountContracts } from './contracts.js'
+// P04-W03（A0021）：合同请求 intake 分诊面（挂 /api/juscite-cases/contracts*）——与上行
+// P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
+import { p04w03MountContractIntakes } from './contracts.js'
 import { createInvestigationsService, mountInvestigations } from './investigations.js'
 import { createDataRightsService, mountDataRights } from './data-rights.js'
 // P02-W16（A1168）：案件画像抽取（extraction/{start,status,profile,overrides,apply,reaggregate}）。
@@ -234,7 +237,11 @@ export function apply(ctx, config) {
   mountCaseDashboard(ctx,registry,leads)
   mountConsultations(ctx, registry)
   mountCompliance(ctx, createComplianceService({ cases: registry.cases }))
-  mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases)
+  // P04-W03：mountNonlit 只调用一次（共享 const nonlit）；intake 分诊面在审查面之前挂载
+  //（原 mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases) 内联写法相应替换，行为不变）。
+  const nonlit = mountNonlit(ctx, registry)
+  p04w03MountContractIntakes(ctx, nonlit)
+  mountContractReviews(ctx, nonlit, registry.cases)
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
   mountNotes(ctx, registry)
