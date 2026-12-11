@@ -119,6 +119,11 @@ import { mountTemplateBatches } from './template-batches.js'
 // doc_templates theme_ref/frame_ref 引用列在 createFormsService 内执行）。
 import { createFormsService, mountFormsRoutes } from './forms.js'
 import { createBlocksService, mountBlocksRoutes } from './blocks.js'
+// P04-W11：Playbook 编译导入/编辑共享/审查运行与规则簿生成（/playbooks/*、
+// /rulebooks/* 路由与 run_playbook 工具；来源登记见 PROVENANCE.md「docs 包
+// P04-W11」节）。
+import { createPlaybooksService, completeViaPi } from './playbooks.js'
+import { createRulebooksService } from './rulebooks.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2619,6 +2624,65 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  // P04-W11：Playbook 编译导入/编辑共享/审查运行 + 规则簿生成（接线位=mountDocx
+  // 之后，施工单第三节；json 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板，
+  // 挂载异常 JSON 带现 error.code 不换协议；路由全部传 request.signal 取消面；
+  // 模型回合走现 Pi /v1/threads，DSH-REAL-01 businessRequest 纯运输段）。单人本地
+  // owner 模式：principal 缺省 'local' 即 owner；跨人授权走 /playbooks/share 具名
+  // principal，未配远端协作时客户端如实标「仅本机可用」。登记见 PROVENANCE.md。
+  const playbooks = createPlaybooksService({ db, docs, docx: docxService, defineTool })
+  const rulebooks = createRulebooksService({ db, docs, docx: docxService, playbooks, completeViaPi })
+  const queryOf = request => Object.fromEntries(new URL(request.url).searchParams)
+  apiRoute('/playbooks/list', ['GET', 'HEAD'], () => json(playbooks.list()))
+  apiRoute('/playbooks/get', ['GET', 'HEAD'], request => json(playbooks.get(queryOf(request))))
+  apiRoute('/playbooks/imports', ['GET', 'HEAD'], () => json({ ok: true, items: playbooks.imports() }))
+  apiRoute('/playbooks/import', ['GET', 'HEAD'], request => json(playbooks.getImport(queryOf(request))))
+  apiRoute('/playbooks/versions', ['GET', 'HEAD'], request => json({ ok: true, items: playbooks.versions(queryOf(request)) }))
+  apiRoute('/playbooks/save', ['POST'], async request => json(playbooks.save(await request.json(), { signal: request.signal })))
+  apiRoute('/playbooks/replace', ['POST'], async request => json(await playbooks.compileImport(await request.json(), { signal: request.signal })))
+  apiRoute('/playbooks/share', ['POST'], async request => json(playbooks.share(await request.json())))
+  apiRoute('/playbooks/share/revoke', ['POST'], async request => json(playbooks.revokeShare(await request.json())))
+  apiRoute('/playbooks/import-compile', ['POST'], async request => json(await playbooks.compileImport(await request.json(), { signal: request.signal })))
+  apiRoute('/playbooks/run', ['POST'], async request => {
+    const body = await request.json()
+    return json(await (body.resumeRunId
+      ? playbooks.resumeRun({ ...body, runId: body.resumeRunId }, { signal: request.signal })
+      : playbooks.runPlaybookReview(body, { signal: request.signal })))
+  })
+  apiRoute('/playbooks/runs', ['GET', 'HEAD'], request => json({ ok: true, items: playbooks.runs(queryOf(request)) }))
+  apiRoute('/playbooks/status', ['GET', 'HEAD'], request => {
+    const query = queryOf(request)
+    if (query.runId) return json(playbooks.getRun({ id: query.runId }))
+    if (query.importId) return json(playbooks.getImport({ id: query.importId }))
+    if (query.playbookId) return json({ ok: true, runs: playbooks.runs(query), imports: playbooks.imports().filter(row => row.playbookId === query.playbookId) })
+    return json({ ok: true, runs: [], imports: [] })
+  })
+  apiRoute('/playbooks/cancel', ['POST'], async request => json(await playbooks.cancelRun(await request.json())))
+  apiRoute('/rulebooks/generate', ['POST'], async request => json(await rulebooks.generateRulebook(await request.json(), { signal: request.signal })))
+  apiRoute('/rulebooks/confirm', ['POST'], async request => json(rulebooks.confirmRulebook(await request.json())))
+  // run_playbook（对话内审查入口）：policy on-request，execute 调现审查面并传 exec.signal，
+  // 返回 run/finding/edit IDs（finding.edit.changeIds 即原生修订 w:id，接受/拒绝走现侧栏）。
+  ctx.tools.register(defineTool({
+    name: 'run_playbook',
+    description: '对指定文书发起 Playbook 规则库审查：逐规则给出状态（not_applicable/acceptable/needs_review/unacceptable/missing_required/outside_scope）、原文引用、位置、分析与建议语言；可写建议修改为 Word 原生修订（返回 finding.edit.changeIds）。用户说「按规则库审查这份合同」「跑一遍 playbook」时使用。',
+    parameters: {
+      playbook_id: { type: 'string', required: true, description: '规则库 id（playbooks/list 取得）.' },
+      document_id: { type: 'string', required: true, description: '目标文书 id.' },
+      review_mode: { type: 'string', enum: ['strict', 'permissive'], description: 'strict=回退也需复核；permissive=回退可接受但需说明。默认 strict.' },
+      review_scope: { type: 'string', enum: ['full', 'issues'], description: 'full=逐规则全量；issues=只报需处理项。默认 full.' },
+      instructions: { type: 'string', description: '可选补充审查指令（≤8000 字符）.' },
+    },
+    policy: 'on-request',
+    output: {
+      schema: { type: 'object', additionalProperties: true, properties: {} },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    execute: (args, exec) => playbooks.runPlaybookReview({
+      playbookId: args?.playbook_id, documentId: args?.document_id,
+      reviewMode: args?.review_mode, reviewScope: args?.review_scope, instructions: args?.instructions,
+    }, exec),
+    presentCall: () => ({ card: 'generic', title: 'Playbook 审查', kind: 'other' }),
+  }))
   // P02-W01：模板批处理挂载（接线位=mountDocx 之后；六列迁移+三张批次表在
   // mountTemplateBatches 内执行；/template-batches/* 8 条固定路由挂同一 apiRoute）。
   mountTemplateBatches(ctx, { db, docs, docxService, apiRoute, json, defineTool })

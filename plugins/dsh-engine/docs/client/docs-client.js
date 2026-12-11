@@ -3,6 +3,9 @@
   const { sanitizeImportedHtml } = require('./html-import.js')
   // P13-W157（K0144）：共享组卡组件（mike EditCardsSection 同构建落地；契约缺失渲染空态）。
   const { EditCardsSection, EditCardsSectionContext } = require('./edit-cards-section.tsx')
+  // P04-W11：规则库页组件（./playbooks.js，登记见 PROVENANCE.md「docs 包 P04-W11」节）；
+  // 同 owner 内部 import，随本 factory 一并打包，React 仍宿主 external。
+  const { PlaybookPage } = require('./playbooks.js')
   const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   const API = '/v1/dsh/plugin-api/api/juscite-docs/'
   async function api(action, body) {
@@ -543,6 +546,9 @@
     const [reviewInput, setReviewInput] = useState({ find: '', context: '', suggestion: '', replace: '', precheck: null, review: null })
     // P04-W01（A0143）：合同审查旧版本只读提示条文案（null=不显示）。
     const [contractReviewStale, setContractReviewStale] = useState(null)
+    // P04-W11：规则库页开关——工具栏「规则库」按钮切到 PlaybookPage（源文档仍同原件
+    // 编辑器，切回即恢复；不新增页面插槽）。
+    const [showPlaybooks, setShowPlaybooks] = useState(false)
     const bulkRunning = useRef(false)
     // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
     const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
@@ -1571,7 +1577,9 @@
             name = (opened && opened.filename) || stem + ' [Edited V' + current.revision + '].docx'
           }
           const url = URL.createObjectURL(new Blob([bytes], { type: MIME })), anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }), button('格式规范化', () => act(pickReferenceFormat), { disabled: busy || !current }))),
+        }), { disabled: busy || !current }), button('导出 PDF', () => exportPdf(), { disabled: busy || !current }), button('对比参考版本', () => act(compareReference), { disabled: busy || !current }), button('格式规范化', () => act(pickReferenceFormat), { disabled: busy || !current }),
+        // P04-W11：规则库入口——在本页内渲染 PlaybookPage（导入指南编译/运行审查/规则簿生成）。
+        button('规则库', () => setShowPlaybooks(value => !value), { 'aria-pressed': showPlaybooks }))),
       h('input', { type: 'file', accept: '.docx', ref: compareInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runCompare(file); event.target.value = '' } }),
       // P03-W50：格式规范化参考件选择（选件即预览对齐目标→确认调 /format/reference）。
       h('input', { type: 'file', accept: '.docx', ref: refFormatInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) runReferenceFormat(file); event.target.value = '' } }),
@@ -1714,6 +1722,9 @@
       renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
       // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
       renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
+      // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南
+      // 编译/运行审查/规则簿生成；不新增页面插槽；源文档仍同原件编辑器，再点按钮切回）。
+      showPlaybooks && h(PlaybookPage, { key: 'playbooks-page' }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {

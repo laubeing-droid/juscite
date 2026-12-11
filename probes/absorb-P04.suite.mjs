@@ -1151,3 +1151,366 @@ section('P04-W07', '用工与合规事项方法族：五类评估结构化闸（
     await rig.close();
   }
 });
+
+
+section('P04-W11', 'Playbook 全生命周期：编译导入/编辑共享/审查运行/规则簿生成', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { mkdtempSync, mkdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const require2 = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = require2('jszip');
+  const esbuild = require2('esbuild');
+
+  // —— 客户端纯函数（移动保 ID/复制保来源）：esbuild bundle 后 require，react 宿主
+  //    external 用 shell 真包加载；纯函数不触 window ——
+  mkdirSync(join(repo, 'probes/out'), { recursive: true });
+  const clientOut = mkdtempSync(join(repo, 'probes/out', 'abs-p04-w11-client-'));
+  const clientBundle = join(clientOut, 'playbooks-client.cjs');
+  await esbuild.build({
+    entryPoints: [join(repo, 'plugins/dsh-engine/docs/client/playbooks.js')], outfile: clientBundle,
+    bundle: true, format: 'cjs', platform: 'node', target: 'es2022', logLevel: 'silent',
+    // react 显式 alias 到 shell 宿主包：bundle 落在 probes/out 临时目录，裸名解析
+    // 不到宿主 react；纯函数（移动/默认规则）不触 DOM，react 19.3.1 import 无窗口依赖。
+    alias: { react: join(repo, 'shell-source/node_modules/react/index.js') },
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  const client = require2(clientBundle);
+
+  // —— 合成 DOCX：指南（3 段+1 表 2 行）与目标合同（嵌套表格+既有未决修订+重复条款×4）——
+  const docxOf = bodyXml => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${bodyXml}<w:sectPr/></w:body></w:document>`);
+    return zip.generateAsync({ type: 'nodebuffer' });
+  };
+  const para = (text, extra = '') => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r>${extra}</w:p>`;
+  const guideBytes = await docxOf([
+    para('验收合格后三十日内支付。'),
+    para('双方另有约定的从其约定。可分三期支付。'),
+    para('签约即付全款属于禁止性安排。'),
+    '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>验收合格后当日结清。</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>逾期不付视为放弃。</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+  ].join(''));
+  const repeatedQuote = '重复条款句子。';
+  const targetBytes = await docxOf([
+    para('第一条 本合同总价人民币壹佰万元整。'),
+    para('第二条 甲方应于验收前支付全部合同款项。'),
+    para('第三条 既有审阅段落：', '<w:del w:id="900" w:author="既有审阅者" w:date="2026-12-01T00:00:00Z"><w:r><w:delText>旧条款</w:delText></w:r></w:del><w:ins w:id="901" w:author="既有审阅者" w:date="2026-12-01T00:00:00Z"><w:r><w:t>新条款</w:t></w:r></w:ins>'),
+    para('第一处：' + repeatedQuote), para('第二处：' + repeatedQuote), para('第三处：' + repeatedQuote), para('第四处：' + repeatedQuote),
+    '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>外层单元格文本。</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>嵌套表格里的保密义务条款。</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>',
+  ].join(''));
+
+  // —— fake transport：/v1/threads 回合脚本（合成材料，零模型 API）——
+  const turnCounts = new Map();
+  const bump = key => turnCounts.set(key, (turnCounts.get(key) || 0) + 1);
+  let scenario = {};
+  let turnSeq = 0;
+  const turns = new Map();
+  const rig = await absorbRig({ prefix: 'abs-p04-w11-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs',
+    extra: async (req, res) => {
+      if (!String(req.url).startsWith('/v1/threads')) return false;
+      const url = new URL(req.url, 'http://127.0.0.1');
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : {};
+      const send = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      if (req.method === 'POST' && url.pathname === '/v1/threads') { send({ id: 'syn-thread-' + (++turnSeq) }); return true; }
+      const newTurn = /\/v1\/threads\/[^/]+\/turns$/.exec(url.pathname);
+      if (newTurn && req.method === 'POST') {
+        const turnId = 'syn-turn-' + (++turnSeq);
+        const prompt = String(body.prompt || '');
+        const isRetry = prompt.includes('RETRY REQUIREMENT');
+        if (prompt.includes('Convert the supplied human-authored legal playbook')) {
+          bump('compile:first');
+          if (isRetry) bump('compile:retry');
+          if (scenario.hangCompile) turns.set(turnId, { status: 'running' });
+          else if (scenario.compile === 'garbage') turns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: '抱歉，我不能输出JSON结构。' }] });
+          else turns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(scenario.compile) }] });
+        } else if (prompt.includes('Review the full contract against the playbook')) {
+          if (scenario.hangReview) { bump('review:turn:hang'); scenario.hangTurnId = turnId; turns.set(turnId, { status: 'running' }); }
+          else { bump('review:turn'); turns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(scenario.review) }] }); }
+        } else if (prompt.includes('You create legal compliance rulebooks')) {
+          bump('rulebook:turn');
+          turns.set(turnId, scenario.rulebook === 'garbage'
+            ? { status: 'completed', items: [{ kind: 'assistant_text', text: '（无结构内容）' }] }
+            : { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(scenario.rulebook) }] });
+        } else turns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: '{}' }] });
+        send({ turnId });
+        return true;
+      }
+      const interruptMatch = /\/v1\/threads\/[^/]+\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+      if (interruptMatch && req.method === 'POST') {
+        bump('interrupt');
+        const value = turns.get(interruptMatch[1]);
+        if (value && value.status === 'running') value.status = 'aborted';
+        send({ ok: true });
+        return true;
+      }
+      const turnMatch = /\/v1\/threads\/[^/]+\/turns\/([^/]+)$/.exec(url.pathname);
+      if (turnMatch && req.method === 'GET') { send(turns.get(turnMatch[1]) || { status: 'running' }); return true; }
+      send({});
+      return true;
+    } });
+
+  // 编译产物脚本（5 种 usage 全覆盖、required/条件/升级动作、段落+表格定位）
+  const compiledPlaybook = {
+    name: '合成审查指南', description: '', representedParty: '', documentTypes: ['合同'], jurisdictions: ['中国'], rules: [],
+    topics: [{ id: 'topic-1', name: '付款主题', rules: [
+      { id: 'topic-1-rule-1', name: '付款期限', concept: '付款期限条款', scope: 'clause', required: true, guidance: '',
+        standard: { name: '标准', criteria: '验收后三十日内支付', sampleClauses: [
+          { text: '验收合格后三十日内支付。', usage: 'preferred', sourceRefs: ['P1'] },
+          { text: '验收合格后当日结清。', usage: 'verbatim', sourceRefs: ['T1R1C1'] },
+          { text: '双方另有约定的从其约定。', usage: 'illustrative', sourceRefs: ['P2'] } ] },
+        fallbacks: [{ name: '回退', criteria: '分期支付', sampleClauses: [{ text: '可分三期支付。', usage: 'accepted', sourceRefs: ['P2'] }] }],
+        unacceptable: [{ name: '不可接受', criteria: '验收前全额支付', sampleClauses: [{ text: '签约即付全款。', usage: 'unacceptable', sourceRefs: ['P3'] }] }],
+        conditions: ['当合同金额超过壹佰万元时'], actions: [{ scenario: '对方坚持验收前全款', instruction: '升级合伙人处理' }],
+        sourceRefs: ['P1', 'P2', 'P3', 'T1R1C1'] },
+      { id: 'topic-1-rule-2', name: '逾期后果', concept: '逾期付款后果条款', scope: 'clause', required: false, guidance: '',
+        standard: null, fallbacks: [],
+        unacceptable: [{ name: '不可接受', criteria: '逾期不付视为放弃', sampleClauses: [{ text: '逾期不付视为放弃。', usage: 'unacceptable', sourceRefs: ['T1R2C1'] }] }],
+        conditions: [], actions: [], sourceRefs: ['T1R2C1'] },
+      ...['重复条款甲', '重复条款乙', '重复条款丙', '重复条款丁', '保密条款', '嵌套保密', '已知可接受条款', '重复条款短引'].map((name, index) => ({
+        id: 'topic-1-rule-' + (index + 3), name, concept: name + '概念', scope: 'clause',
+        required: name === '保密条款', guidance: '', standard: null, fallbacks: [], unacceptable: [],
+        conditions: [], actions: [], sourceRefs: ['P2'] })) ] }],
+  };
+  const reviewScript = { summary: '合成审查摘要', findings: [
+    { topicId: 'topic-1', ruleId: 'topic-1-rule-1', ruleName: '付款期限', status: 'unacceptable', quote: '甲方应于验收前支付全部合同款项。', location: '第二条', analysis: '验收前全款属不可接受立场', suggestedText: '甲方应于验收合格后三十日内支付全部合同款项。', insertAfter: '' },
+    ...['重复条款甲', '重复条款乙', '重复条款丙', '重复条款丁'].map((name, index) => ({
+      topicId: 'topic-1', ruleId: 'topic-1-rule-' + (index + 2), ruleName: name, status: 'needs_review',
+      quote: ['第一处：', '第二处：', '第三处：', '第四处：'][index] + repeatedQuote, location: '重复条款', analysis: name + '需复核',
+      suggestedText: ['第一处：', '第二处：', '第三处：', '第四处：'][index] + repeatedQuote + '（' + name.slice(-1) + '改）', insertAfter: '' })),
+    { topicId: 'topic-1', ruleId: 'topic-1-rule-10', ruleName: '重复条款短引', status: 'needs_review', quote: repeatedQuote, location: '重复条款', analysis: '短引应被逐项具名拒绝而非谎称写入', suggestedText: repeatedQuote + '（短引改）', insertAfter: '' },
+    { topicId: 'topic-1', ruleId: 'topic-1-rule-6', ruleName: '保密条款', status: 'missing_required', quote: '', location: '', analysis: '合同缺保密条款', suggestedText: '第X条 保密：双方对本合同知悉的对方商业信息保密五年。', insertAfter: '第一条 本合同总价人民币壹佰万元整。' },
+    { topicId: 'topic-1', ruleId: 'topic-1-rule-7', ruleName: '嵌套保密', status: 'needs_review', quote: '嵌套表格里的保密义务条款。', location: '嵌套表格', analysis: '嵌套表内保密条款需复核', suggestedText: '嵌套表格里的保密义务条款（修订）。', insertAfter: '' },
+    { topicId: 'topic-1', ruleId: 'topic-1-rule-8', ruleName: '已知可接受条款', status: 'acceptable', quote: '第一条 本合同总价人民币壹佰万元整。', location: '第一条', analysis: '可接受', suggestedText: '', insertAfter: '' },
+  ] };
+
+  try {
+    const docsCall = (path, body) => rig.request(path, body, 'docs');
+    const docsApi = async (path, body) => { const value = await docsCall(path, body); assert.equal(value.status, 200, JSON.stringify(value.body)); return value.body; };
+
+    // 底料：指南/目标合同/样本三份真 DOCX
+    const guide = (await docsApi('/docx/import', { filename: '审查指南.docx', contentBase64: guideBytes.toString('base64') })).document;
+    const target = (await docsApi('/docx/import', { filename: '目标合同.docx', contentBase64: targetBytes.toString('base64') })).document;
+    const sampleDoc = (await docsApi('/docx/import', { filename: '样本文书.docx', contentBase64: guideBytes.toString('base64') })).document;
+
+    // —— 断言1（导入后字段与源段/表格定位逐一保留）：编译成功路径 ——
+    scenario = { compile: compiledPlaybook };
+    const importOk = await docsCall('/playbooks/import-compile', { documentId: guide.id, revision: guide.revision, name: '合成规则库' });
+    assert.equal(importOk.status, 200, JSON.stringify(importOk.body));
+    const playbook = importOk.body.playbook;
+    assert.ok(playbook && playbook.id, '编译成功发布规则库');
+    const rule1 = playbook.content.topics[0].rules[0];
+    assert.deepEqual(rule1.sourceRefs, ['P1', 'P2', 'P3', 'T1R1C1'], '规则 sourceRefs 段落+表格定位保留');
+    assert.equal(rule1.standard.sampleClauses[1].sourceRefs[0], 'T1R1C1', '样例条款表格单元格定位保留');
+    const usages = new Set();
+    for (const clause of [...rule1.standard.sampleClauses, ...rule1.fallbacks[0].sampleClauses, ...rule1.unacceptable[0].sampleClauses]) usages.add(clause.usage);
+    assert.equal(usages.size, 5, '5 种样例 usage 全保留：' + [...usages].join(','));
+    assert.equal(rule1.required, true, 'required 保留');
+    assert.deepEqual(rule1.conditions, ['当合同金额超过壹佰万元时'], '条件保留');
+    assert.deepEqual(rule1.actions, [{ scenario: '对方坚持验收前全款', instruction: '升级合伙人处理' }], '升级动作保留');
+    const versions1 = (await docsApi('/playbooks/versions?playbookId=' + playbook.id)).items;
+    assert.equal(versions1.length, 1, '编译成功发布 1 条规则版本行');
+    assert.equal(versions1[0].source, 'import', '版本行保留来源（source=import）');
+    assert.equal(playbook.sourceDocumentId, guide.id, '来源 documentId 冻结');
+    assert.equal(playbook.sourceRevision, guide.revision, '来源 revision 冻结');
+
+    // —— 断言2（编译重试唯一性；两连败不发布、无残留）——
+    const badRefPlaybook = JSON.parse(JSON.stringify(compiledPlaybook));
+    const stripRule1 = JSON.parse(JSON.stringify(badRefPlaybook.topics[0].rules[0]));
+    stripRule1.sourceRefs = ['P999'];
+    stripRule1.standard.sampleClauses = stripRule1.standard.sampleClauses.map(clause => ({ ...clause, sourceRefs: ['P999'] }));
+    stripRule1.fallbacks = stripRule1.fallbacks.map(position => ({ ...position, sampleClauses: position.sampleClauses.map(clause => ({ ...clause, sourceRefs: ['P999'] })) }));
+    stripRule1.unacceptable = stripRule1.unacceptable.map(position => ({ ...position, sampleClauses: position.sampleClauses.map(clause => ({ ...clause, sourceRefs: ['P999'] })) }));
+    badRefPlaybook.topics[0].rules[0] = stripRule1;
+    scenario = { compile: badRefPlaybook };
+    const importBad = await docsCall('/playbooks/import-compile', { documentId: guide.id, revision: guide.revision, name: '坏引用规则库' });
+    assert.ok(importBad.status >= 400, '坏引用导入具名失败：HTTP ' + importBad.status);
+    assert.ok(/could not tie|source/i.test(importBad.body.error || ''), '失败原因指向引用无法回源：' + importBad.body.error);
+    assert.equal(turnCounts.get('compile:first') || 0, 3, '成功编译 1 轮 + 坏引用首编 1 轮 + 坏引用重编 1 轮（compile:first 计全部编译轮）');
+    assert.equal(turnCounts.get('compile:retry') || 0, 1, '重编恰好一次（唯一重试）');
+    const badList = (await docsApi('/playbooks/list')).filter(item => item.name === '坏引用规则库');
+    assert.equal(badList.length, 0, '两连败不发布规则库');
+    const badVersions = (await docsApi('/playbooks/versions')).items;
+    assert.equal(badVersions.filter(row => row.content && row.content.name === '坏引用规则库').length, 0, '无残留版本记录');
+    const failedImport = (await docsApi('/playbooks/imports')).items.find(row => row.name === '坏引用规则库');
+    assert.equal(failedImport.status, 'failed', '失败导入落 failed 状态');
+    assert.equal(failedImport.playbookId, null, '失败导入无 playbook 关联（无残留源记录）');
+
+    // —— 断言3（移动两次/复制/删主题保 ID 与来源；服务端 save 不改写 ID）——
+    const clientContent = JSON.parse(JSON.stringify(playbook.content));
+    const beforeIds = [...clientContent.topics[0].rules.map(rule => rule.id + ':' + rule.sourceRefs.join('|'))];
+    const movedOnce = client.movePlaybookRule(clientContent, 'topic-1-rule-1', { topicId: null });
+    assert.notEqual(movedOnce, clientContent, '移动返回新对象（原内容不被原地改写）');
+    const movedTwice = client.movePlaybookRule(movedOnce, 'topic-1-rule-1', { topicId: 'topic-1', ruleId: 'topic-1-rule-2', position: 'before' });
+    const afterIds = [...movedTwice.rules.map(rule => rule.id + ':' + rule.sourceRefs.join('|')), ...movedTwice.topics[0].rules.map(rule => rule.id + ':' + rule.sourceRefs.join('|'))].sort();
+    assert.deepEqual(afterIds, beforeIds.slice().sort(), '移动两次后规则 ID 与来源引用逐一不丢');
+    assert.equal(movedOnce.rules[0].id, 'topic-1-rule-1', '第一次移动：规则移出主题进根列表');
+    assert.equal(movedTwice.topics[0].rules[0].id, 'topic-1-rule-1', '第二次移动：按 before 目标位回到主题');
+    const dupCopy = { ...JSON.parse(JSON.stringify(movedTwice.topics[0].rules[0])), id: 'rule-copy-1', name: '付款期限（副本）' };
+    assert.equal(dupCopy.sourceRefs.join(','), movedTwice.topics[0].rules[0].sourceRefs.join(','), '复制一条后来源引用不丢');
+    const topicRemoved = { ...movedTwice, rules: [...movedTwice.rules, dupCopy, ...movedTwice.topics[0].rules], topics: [] };
+    assert.ok(topicRemoved.rules.length >= 3, '删主题后规则保留在根列表');
+    const savedMoved = await docsCall('/playbooks/save', { id: playbook.id, content: topicRemoved, expectedRevision: playbook.revision });
+    assert.equal(savedMoved.status, 200, JSON.stringify(savedMoved.body));
+    assert.equal(savedMoved.body.revision, playbook.revision + 1, '保存后规则库版本号前进');
+    const allIds = [...savedMoved.body.content.rules.map(rule => rule.id)];
+    const expectedIds = ['rule-copy-1', 'topic-1-rule-1', ...Array.from({ length: 9 }, (_, index) => 'topic-1-rule-' + (index + 2))];
+    assert.equal(allIds.length, expectedIds.length, '删主题+复制后规则总数保持（' + allIds.length + '）');
+    assert.deepEqual(allIds.slice().sort(), expectedIds.slice().sort(), '服务端保存后 ID 不被改写');
+
+    // —— 断言4（CAS 409：落后一端保存不覆盖；viewer 越权服务端拒）——
+    const staleSave = await docsCall('/playbooks/save', { id: playbook.id, content: clientContent, expectedRevision: playbook.revision });
+    assert.equal(staleSave.status, 409, '落后一端保存得 409：' + staleSave.status);
+    const shared = await docsCall('/playbooks/share', { id: playbook.id, principals: ['viewer丙'], role: 'viewer' });
+    assert.equal(shared.status, 200, 'owner 授权 viewer：' + JSON.stringify(shared.body));
+    const viewerSave = await docsCall('/playbooks/save', { id: playbook.id, content: clientContent, expectedRevision: savedMoved.body.revision, principal: 'viewer丙' });
+    assert.equal(viewerSave.status, 403, 'viewer 保存越权被服务端拒：' + viewerSave.status);
+    const viewerShare = await docsCall('/playbooks/share', { id: playbook.id, principals: ['别人'], role: 'viewer', principal: 'viewer丙' });
+    assert.equal(viewerShare.status, 403, 'viewer 分享越权被服务端拒：' + viewerShare.status);
+
+    // —— 断言5（full 审查：missing required 插入位置；重复引文各自定位独立接受/拒绝；
+    //      嵌套表格与既有未决修订样本走原生变更或逐项具名原因）——
+    scenario = { review: reviewScript };
+    const fullRun = await docsCall('/playbooks/run', { playbookId: playbook.id, documentId: target.id, reviewMode: 'strict', reviewScope: 'full' });
+    assert.equal(fullRun.status, 200, 'full 审查完成：' + JSON.stringify(fullRun.body).slice(0, 300));
+    const missingFinding = fullRun.body.findings.find(finding => finding.status === 'missing_required');
+    assert.ok(missingFinding && missingFinding.insertAfter, '缺失 required 给出插入位置 insertAfter');
+    assert.ok(missingFinding.edit && missingFinding.edit.changeIds.length > 0, '缺失 required 的建议写入原生修订（changeIds）');
+    assert.ok(fullRun.body.findings.some(finding => finding.status === 'acceptable'), 'full 审查保留 acceptable');
+    const dupFindings = fullRun.body.findings.filter(finding => (finding.quote || '').includes(repeatedQuote) && finding.quote.length > repeatedQuote.length);
+    assert.equal(dupFindings.length, 4, '重复四处同引文按各自更长引用各自定位（' + dupFindings.length + ' 条）');
+    const dupIds = dupFindings.flatMap(finding => finding.edit?.changeIds || []);
+    assert.equal(dupIds.length, 4, '四处重复引文各写出原生修订');
+    assert.equal(new Set(dupIds).size, 4, '四处修订 changeIds 互不重复（独立可接受/拒绝）');
+    const shortFinding = fullRun.body.findings.find(finding => finding.quote === repeatedQuote);
+    assert.ok(shortFinding && !shortFinding.edit, '短引歧义发现未被谎称写入（无 edit）');
+    assert.ok(/Ambiguous|唯一/.test(fullRun.body.error || '') && (fullRun.body.error || '').includes('重复条款短引'),
+      '不支持对象逐项具名给原因：' + (fullRun.body.error || '').slice(0, 160));
+    const allChangeIds = fullRun.body.findings.flatMap(finding => finding.edit?.changeIds || []);
+    assert.ok(allChangeIds.length >= 6, '各发现各自定位出原生修订（changeIds 共 ' + allChangeIds.length + '）');
+    assert.equal(new Set(allChangeIds).size, allChangeIds.length, '各发现 changeIds 互不重复');
+    assert.equal(fullRun.body.editedRevision, target.revision + 1, '原生修订写入新版本 V' + fullRun.body.editedRevision);
+    const trackedBefore = (await docsApi('/docx/tracked-changes?document_id=' + target.id + '&revision=' + fullRun.body.editedRevision)).items;
+    assert.ok(trackedBefore.some(row => String(row.id) === '900'), '既有未决修订（w:id 900）仍在');
+    const decideOne = await docsApi('/docx/decide', { document_id: target.id, expected_revision: fullRun.body.editedRevision, action: 'reject', change_ids: [allChangeIds[0]] });
+    const trackedAfter = (await docsApi('/docx/tracked-changes?document_id=' + target.id + '&revision=' + decideOne.revision)).items;
+    assert.ok(trackedAfter.some(row => String(row.id) === String(allChangeIds[1])), '其余修订不受影响（独立接受/拒绝）');
+    const nestedEdit = fullRun.body.findings.find(finding => (finding.quote || '').includes('嵌套表格'));
+    assert.ok(nestedEdit && (nestedEdit.edit?.changeIds?.length > 0 || (fullRun.body.error || '').includes('未写入')),
+      '嵌套表格对象走原生变更或逐项具名给原因，不谎称全量写入');
+
+    // —— 断言6（issues-only 不混入 acceptable）——
+    const target2 = (await docsApi('/docx/import', { filename: '目标合同二.docx', contentBase64: targetBytes.toString('base64') })).document;
+    scenario = { review: reviewScript };
+    const issuesRun = await docsCall('/playbooks/run', { playbookId: playbook.id, documentId: target2.id, reviewScope: 'issues' });
+    assert.equal(issuesRun.status, 200, JSON.stringify(issuesRun.body).slice(0, 200));
+    assert.ok(!issuesRun.body.findings.some(finding => finding.status === 'acceptable'), 'issues-only 不混入 acceptable');
+    assert.ok(issuesRun.body.findings.some(finding => finding.status === 'unacceptable'), 'issues-only 保留 unacceptable');
+
+    // —— 断言7（运行中升版指南保持开始快照；取消不发布新 DOCX；租约回收后旧 claim 不得写终态）——
+    scenario = { hangReview: true, review: reviewScript };
+    const runAPromise = docsCall('/playbooks/run', { playbookId: playbook.id, documentId: target.id, reviewScope: 'full' }).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    const runAId = (await docsApi('/playbooks/runs?playbookId=' + playbook.id)).items[0].id;
+    let runA = (await docsApi('/playbooks/status?runId=' + encodeURIComponent(runAId)));
+    assert.equal(runA.status, 'running', '挂起 run 处于 running');
+    const snapshotRevision = runA.playbookRevision;
+    const currentBefore = await docsApi('/playbooks/get?id=' + playbook.id);
+    const upgraded = await docsCall('/playbooks/save', { id: playbook.id, content: { ...savedMoved.body.content, name: '升版后的规则库' }, expectedRevision: currentBefore.revision });
+    assert.equal(upgraded.status, 200, '运行中编辑指南并升版');
+    runA = (await docsApi('/playbooks/status?runId=' + encodeURIComponent(runAId)));
+    assert.equal(runA.playbookRevision, snapshotRevision, '已启动 run 保持开始快照（revision 不随升版变化）');
+    const cancelled = await docsCall('/playbooks/cancel', { runId: runAId });
+    assert.equal(cancelled.status, 200);
+    assert.ok(['cancelled', 'failed'].includes(cancelled.body.status), '取消后 run 终态：' + cancelled.body.status);
+    assert.equal(cancelled.body.editedRevision ?? null, null, '取消后不发布新 DOCX');
+    assert.equal(cancelled.body.findings.length, 0, '取消后无半份发现');
+    assert.ok((turnCounts.get('interrupt') || 0) >= 1, '取消触发 Pi 回合 interrupt');
+    await runAPromise;
+    // 重启恢复：杀 worker（heartbeat 置 2 分钟前）→ force resume 读前次已完成回合，不新发回合
+    const docsDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB);
+    const runBPromise = docsCall('/playbooks/run', { playbookId: playbook.id, documentId: target2.id, reviewScope: 'full' }).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    const runBId = (await docsApi('/playbooks/runs?playbookId=' + playbook.id)).items.find(row => row.id !== runAId).id;
+    const runB = (await docsApi('/playbooks/status?runId=' + encodeURIComponent(runBId)));
+    assert.equal(runB.status, 'running', '第二个挂起 run 处于 running');
+    const staleToken = runB.claimToken;
+    docsDb.exec(`UPDATE playbook_runs SET updated_at='${new Date(Date.now() - 3 * 60_000).toISOString()}' WHERE id='${runBId}'`);
+    docsDb.close();
+    const hangsBefore = turnCounts.get('review:turn:hang') || 0;
+    const reviewsBefore = turnCounts.get('review:turn') || 0;
+    turns.set(scenario.hangTurnId, { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(reviewScript) }] });
+    const resumed = await docsCall('/playbooks/run', { resumeRunId: runBId, force: true });
+    assert.equal(resumed.status, 200, '重启恢复完成：' + JSON.stringify(resumed.body).slice(0, 200));
+    assert.equal(resumed.body.status, 'completed', '恢复后 run 完成');
+    assert.equal(turnCounts.get('review:turn:hang') || 0, hangsBefore, '恢复未新发挂起回合');
+    assert.equal(turnCounts.get('review:turn') || 0, reviewsBefore, '重启恢复读前次回合结果，不重发付费回合');
+    const resumedRow = new DatabaseSync(process.env.JUSCITE_DOCS_DB);
+    const oldClaimWrites = resumedRow.prepare("UPDATE playbook_runs SET status='failed', error='旧claim写终态' WHERE id=? AND status='running' AND claim_token=?").run(runBId, staleToken);
+    resumedRow.close();
+    assert.equal(oldClaimWrites.changes, 0, '租约回收后旧 claim 不得写新终态');
+    await runBPromise;
+
+    // —— 断言8（规则簿：8 格式与 tags 保 schema；中文列名不截断；无权限样本不读取；非法/空结果不保存；确认后列可被 run_playbook 消费）——
+    const faqSet = [
+      { question: '合同是否约定保密期限？', column_name: '保密期限', prompt: '检查保密期限条款', format: 'yes_no', category: '保密', severity: 'error', rationale: '保密缺失风险高', tags: ['保密', '期限'] },
+      { question: '付款方式是什么？', column_name: '付款方式', prompt: '提取付款方式', format: 'text', severity: 'info', rationale: '基础信息' },
+      { question: '合同分几期支付？', column_name: '支付期数', prompt: '数出支付期数', format: 'number', severity: 'info', rationale: '基础信息' },
+      { question: '违约金比例是多少？', column_name: '违约金比例', prompt: '提取违约金比例', format: 'percentage', severity: 'warning', rationale: '过高需提示' },
+      { question: '合同金额是多少？', column_name: '合同金额', prompt: '提取合同金额', format: 'currency', severity: 'info', rationale: '基础信息' },
+      { question: '签署日期是什么？', column_name: '签署日期', prompt: '提取签署日期', format: 'date', severity: 'info', rationale: '基础信息' },
+      { question: '争议解决方式是什么？', column_name: '争议解决', prompt: '提取争议解决方式', format: 'bulleted_list', severity: 'warning', rationale: '需逐项列出' },
+      { question: '合同类型标签是什么？', column_name: '类型标签', prompt: '给合同打类型标签', format: 'tag', severity: 'info', rationale: '分类用', tags: ['采购', '服务'] },
+      { question: '续约条款是什么？', column_name: '续约条款', prompt: '提取续约条款', format: 'weird_format', severity: 'info', rationale: '自由文本' },
+    ];
+    scenario = { rulebook: { title: '租赁合规规则簿', faqs: faqSet } };
+    const rulebookDraft = await docsCall('/rulebooks/generate', { documentType: '租赁合同', sampleDocumentId: sampleDoc.id, revision: sampleDoc.revision, count: 9 });
+    assert.equal(rulebookDraft.status, 200, '规则簿草稿生成：' + JSON.stringify(rulebookDraft.body).slice(0, 200));
+    assert.equal(rulebookDraft.body.faqs.length, 9, '条目数不超过请求（9）');
+    const draftFormats = new Set(rulebookDraft.body.faqs.map(faq => faq.format));
+    for (const format of ['text', 'bulleted_list', 'number', 'currency', 'yes_no', 'date', 'tag', 'percentage']) assert.ok(draftFormats.has(format), '8 种 format 保 schema：缺 ' + format);
+    assert.equal(rulebookDraft.body.faqs[0].column_name, '保密期限', '中文列名沿显式字段不截断');
+    assert.deepEqual(rulebookDraft.body.faqs[0].tags, ['保密', '期限'], 'tags 保 schema');
+    assert.equal(rulebookDraft.body.faqs[8].format, 'text', 'unknown format 回 text');
+    assert.equal(rulebookDraft.body.faqs[8].formatWasUnknown, true, 'unknown format 明确标可编辑');
+    assert.equal(rulebookDraft.body.sample_range.total > 0, true, '样本读取范围披露（total=' + rulebookDraft.body.sample_range.total + '）');
+    // 无权限/不存在样本不读取：具名 404 且不耗模型回合
+    const rulebookTurnsBefore = turnCounts.get('rulebook:turn') || 0;
+    const noSample = await docsCall('/rulebooks/generate', { documentType: '租赁合同', sampleDocumentId: '不存在样本', count: 3 });
+    assert.equal(noSample.status, 404, '不存在的样本不读取（404）：' + noSample.status);
+    assert.equal(turnCounts.get('rulebook:turn') || 0, rulebookTurnsBefore, '无权限样本不耗模型回合');
+    // LLM 非法/空结果不保存
+    scenario = { rulebook: 'garbage' };
+    const garbageDraft = await docsCall('/rulebooks/generate', { documentType: '租赁合同', count: 3 });
+    assert.equal(garbageDraft.status, 502, 'LLM 非法结果具名 502：' + garbageDraft.status);
+    // 用户预览修改两列后确认保存 → 同一 tabular 模板（source=llm）
+    const editedFaqs = rulebookDraft.body.faqs.map((faq, index) => index === 0
+      ? { ...faq, column_name: '保密期限（改）', rationale: '保密缺失风险高（用户改）' }
+      : index === 1 ? { ...faq, prompt: '提取付款方式（用户改）' } : faq);
+    scenario = {};
+    const confirmed = await docsCall('/rulebooks/confirm', { draftId: rulebookDraft.body.draftId, title: '租赁合规规则簿', faqs: editedFaqs });
+    assert.equal(confirmed.status, 200, '确认保存：' + JSON.stringify(confirmed.body).slice(0, 200));
+    assert.equal(confirmed.body.source, 'llm', '确认后 source=llm');
+    const rulebookPlaybook = confirmed.body.playbook;
+    assert.equal(rulebookPlaybook.kind, 'rulebook', '存为同一 tabular 模板（kind=rulebook）');
+    assert.equal(rulebookPlaybook.content.rules[0].name, '保密期限（改）', '用户改的中文列名保显式字段');
+    assert.ok(rulebookPlaybook.columns && rulebookPlaybook.columns.length === 9, 'columns_config 随规则库保存（9 列）');
+    const reConfirm = await docsCall('/rulebooks/confirm', { draftId: rulebookDraft.body.draftId, faqs: editedFaqs });
+    assert.equal(reConfirm.status, 409, '草稿不能重复确认：' + reConfirm.status);
+    // 确认后的列可被 run_playbook 消费（对话工具面）：按规则簿自身规则名出发现
+    scenario = { review: { summary: '规则簿审查摘要', findings: [
+      { topicId: null, ruleId: null, ruleName: '保密期限（改）', status: 'unacceptable', quote: '第二条 甲方应于验收前支付全部合同款项。', location: '第二条', analysis: '规则簿列审查发现', suggestedText: '第二条 甲方应于验收合格后三十日内支付全部合同款项。', insertAfter: '' },
+    ] } };
+    const toolRun = await rig.tool('run_playbook', { playbook_id: rulebookPlaybook.id, document_id: target2.id, review_scope: 'issues' });
+    assert.ok(toolRun && toolRun.id, 'run_playbook 消费确认后的规则库：' + JSON.stringify(toolRun).slice(0, 200));
+    assert.ok(toolRun.findings.some(finding => finding.status === 'unacceptable'), 'run_playbook 返回发现');
+  } finally {
+    await rig.close();
+  }
+});

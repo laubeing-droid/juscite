@@ -52,7 +52,10 @@
     "upstream/redline/template-fill-leaf.mjs",
     "client/index.js",
     "client/docs-client.js",
+    "client/playbooks.js",
     "client/html-import.js",
+    "playbooks.js",
+    "rulebooks.js",
     "forms.js",
     "blocks.js",
     "client/vendor",
@@ -67,8 +70,10 @@
     "@xmldom/xmldom": "0.8.15",
     "docxodus": "14.3.0",
     "fflate": "0.8.3",
+    "jsonrepair": "^3.15.0",
     "jszip": "^3.10.2",
-    "xlsx": "0.20.3"
+    "xlsx": "0.20.3",
+    "zod": "^4.6.7"
   },
   "license": "MIT",
   "dsh": {
