@@ -31345,8 +31345,21 @@ function ContractReviewApplication({ projectId }) {
       clearInterval(timer);
     };
   }, [value?.review.id, value?.review.status]);
+  const freshForm = () => ({ title: "", stance: "", text: "", contractStrategy: { reviewScale: "balanced", ourPartyLabel: "" }, targets: [], primaryIndex: 0, draftSessionId: "draft-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) });
+  const setTarget = (index, key, keyValue) => setForm((current) => ({ ...current, targets: current.targets.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: keyValue } : row) }));
   const create = () => run(async () => {
-    show(await api("/nonlit/reviews/create", { project_id: projectId, ...form }));
+    const targets = form.targets.map((row) => ({ role: row.role, documentId: row.documentId.trim(), revision: Number(row.revision) })).filter((row) => row.documentId);
+    const result = await api("/nonlit/reviews/create", {
+      project_id: projectId,
+      title: form.title,
+      stance: form.stance,
+      text: form.text,
+      contractStrategy: { reviewScale: form.contractStrategy.reviewScale, ...form.contractStrategy.ourPartyLabel.trim() ? { ourPartyLabel: form.contractStrategy.ourPartyLabel.trim() } : {} },
+      draftSessionId: form.draftSessionId,
+      ...targets.length ? { targets, primaryIndex: form.primaryIndex } : {}
+    });
+    sessionStorage.setItem("jc.lastReviewId", result.review.id);
+    show(result);
     setForm(null);
     await list();
     setNotice("\u5BA1\u67E5\u4EFB\u52A1\u5DF2\u4FDD\u5B58\uFF0C\u539F\u6587\u4FDD\u6301\u72EC\u7ACB\u526F\u672C\uFF1B\u70B9\u51FB\u201C\u5F00\u59CB\u5BA1\u67E5\u201D\u8FD0\u884C\u3002");
@@ -31381,7 +31394,7 @@ function ContractReviewApplication({ projectId }) {
     "section",
     { "data-contract-review": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
     h2("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h2("h2", null, "\u5408\u540C\u5BA1\u67E5"), button("\u65B0\u5EFA\u5408\u540C\u5BA1\u67E5", () => {
-      setForm({ title: "", stance: "", text: "" });
+      setForm(freshForm());
       setValue(null);
       setError("");
       setNotice("");
@@ -31395,7 +31408,23 @@ function ContractReviewApplication({ projectId }) {
         e.preventDefault();
         create();
       } },
-      h2("div", { className: "nonlit-fields" }, h2("label", null, "\u5BA1\u67E5\u6807\u9898", h2("input", { "aria-label": "\u5BA1\u67E5\u6807\u9898", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u7ACB\u573A", h2("input", { "aria-label": "\u5BA1\u67E5\u7ACB\u573A", placeholder: "\u4F8B\u5982\uFF1A\u670D\u52A1\u63A5\u53D7\u65B9\uFF1B\u5173\u6CE8\u4ED8\u6B3E\u3001\u9A8C\u6536\u4E0E\u8D23\u4EFB", required: true, value: form.stance, onChange: (e) => setForm({ ...form, stance: e.target.value }) }))),
+      h2("div", { className: "nonlit-fields" }, h2("label", null, "\u5BA1\u67E5\u6807\u9898", h2("input", { "aria-label": "\u5BA1\u67E5\u6807\u9898", required: true, value: form.title, onChange: (e) => setForm({ ...form, title: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u7ACB\u573A", h2("input", { "aria-label": "\u5BA1\u67E5\u7ACB\u573A", placeholder: "\u4F8B\u5982\uFF1A\u670D\u52A1\u63A5\u53D7\u65B9\uFF1B\u5173\u6CE8\u4ED8\u6B3E\u3001\u9A8C\u6536\u4E0E\u8D23\u4EFB", required: true, value: form.stance, onChange: (e) => setForm({ ...form, stance: e.target.value }) })), h2("label", null, "\u5BA1\u67E5\u5C3A\u5EA6", h2("select", { "aria-label": "\u5BA1\u67E5\u5C3A\u5EA6", value: form.contractStrategy.reviewScale, onChange: (e) => setForm({ ...form, contractStrategy: { ...form.contractStrategy, reviewScale: e.target.value } }) }, [["strict", "\u4E25\u683C"], ["balanced", "\u5747\u8861"], ["fast", "\u5FEB\u901F"]].map(([scaleValue, scaleLabel]) => h2("option", { key: scaleValue, value: scaleValue }, scaleLabel)))), h2("label", null, "\u6211\u65B9\u4EE3\u8868\u65B9", h2("input", { "aria-label": "\u6211\u65B9\u4EE3\u8868\u65B9", placeholder: "\u4F8B\u5982\uFF1A\u7532\u65B9\uFF08\u53EF\u7A7A\uFF09", value: form.contractStrategy.ourPartyLabel, onChange: (e) => setForm({ ...form, contractStrategy: { ...form.contractStrategy, ourPartyLabel: e.target.value } }) }))),
+      h2(
+        "details",
+        { "data-review-targets": true },
+        h2("summary", null, "\u76EE\u6807\u4E0E\u53C2\u7167\u6587\u4EF6\uFF08\u53EF\u9009\uFF1A\u5F15\u7528\u6587\u4E66\u5E93 documents \u7684 documentId/revision\uFF0C\u6070\u597D\u4E00\u4EFD\u76EE\u6807\uFF09"),
+        form.targets.length === 0 && h2("p", { className: "nonlit-muted" }, "\u5C1A\u672A\u6DFB\u52A0\u76EE\u6807\u6587\u4EF6\uFF1B\u4E0D\u6DFB\u52A0\u5219\u6309\u7C98\u8D34\u5168\u6587\u76F4\u63A5\u5BA1\u67E5\u3002"),
+        form.targets.map((row, index) => h2(
+          "div",
+          { key: index, style: { display: "flex", gap: 8, alignItems: "center", margin: "6px 0", flexWrap: "wrap" } },
+          h2("select", { "aria-label": "\u7B2C" + (index + 1) + "\u884C\u89D2\u8272", value: row.role, onChange: (e) => setTarget(index, "role", e.target.value) }, [["target", "\u76EE\u6807\u4E3B\u6587\u4EF6"], ["reference", "\u53C2\u7167\u6587\u4EF6"]].map(([roleValue, roleLabel]) => h2("option", { key: roleValue, value: roleValue }, roleLabel))),
+          h2("input", { "aria-label": "\u7B2C" + (index + 1) + "\u884CdocumentId", placeholder: "documentId", style: { ...control, flex: "1 1 200px" }, value: row.documentId, onChange: (e) => setTarget(index, "documentId", e.target.value) }),
+          h2("input", { "aria-label": "\u7B2C" + (index + 1) + "\u884Crevision", type: "number", min: 1, step: 1, placeholder: "revision", style: { ...control, maxWidth: 110 }, value: row.revision, onChange: (e) => setTarget(index, "revision", e.target.value) }),
+          h2("label", { style: { display: "flex", gap: 4, alignItems: "center" } }, h2("input", { type: "radio", "aria-label": "\u7B2C" + (index + 1) + "\u884C\u8BBE\u4E3A\u4E3B\u6587\u4EF6", name: "review-primary", disabled: row.role !== "target", checked: form.primaryIndex === index, onChange: () => setForm({ ...form, primaryIndex: index }) }), "\u4E3B\u6587\u4EF6"),
+          button("\u79FB\u9664\u7B2C" + (index + 1) + "\u884C", () => setForm((current) => ({ ...current, targets: current.targets.filter((_, rowIndex) => rowIndex !== index) }), busy, { style: { ...control, padding: "4px 8px" } }))
+        )),
+        h2("div", { className: "nonlit-actions" }, button("\u6DFB\u52A0\u4E00\u884C\u76EE\u6807/\u53C2\u7167", () => setForm((current) => ({ ...current, targets: [...current.targets, { role: "target", documentId: "", revision: "" }] }), busy)))
+      ),
       h2("label", null, "\u8BFB\u53D6UTF-8\u5408\u540C\u6587\u672C", h2("input", { "aria-label": "\u8BFB\u53D6UTF-8\u5408\u540C\u6587\u672C", type: "file", accept: ".txt,.md", onChange: (e) => {
         const file = e.target.files?.[0];
         if (file) run(async () => {
@@ -31419,6 +31448,11 @@ function ContractReviewApplication({ projectId }) {
         list();
       }, busy), h2("strong", null, value.review.title), h2("span", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u72B6\u6001" }, states[value.review.status]), value.review.status === "running" ? button("\u53D6\u6D88\u6B63\u5728\u8FDB\u884C\u7684\u5BA1\u67E5", cancel, busy) : value.review.status !== "completed" && button(value.review.status === "draft" ? "\u5F00\u59CB\u5BA1\u67E5" : "\u91CD\u8BD5\u672A\u5B8C\u6210\u5BA1\u67E5", start, busy, { style: primaryControl })),
       value.review.error && h2("p", { style: { color: color.danger } }, value.review.error),
+      Array.isArray(value.stale) && value.stale.length ? h2("div", { "data-review-stale": true, role: "note", style: { border: `1px solid ${color.border}`, borderLeft: `3px solid ${color.danger}`, padding: "8px 12px", marginBottom: 10 } }, value.stale.map((entry, index) => h2(
+        "p",
+        { key: index, style: { margin: "2px 0" } },
+        entry.documentId ? entry.unknown ? "\u6765\u6E90\u7248\u672C\u6682\u8BFB\u4E0D\u5230\uFF0C\u672A\u6838\uFF08" + (entry.label || entry.documentId) + "\uFF09\uFF0C\u4E0D\u5F53\u4F5C\u4ECD\u65B0\u9C9C\u3002" : "\u7B2C " + (index + 1) + " \u4EFD\u6587\u4EF6\u5DF2\u4ECE revision " + entry.from + " \u53D8\u4E3A " + entry.to + "\uFF0C\u610F\u89C1\u57FA\u4E8E\u65E7\u7248\u672C\u3002" : entry.strategy === "reviewScale" ? "\u5BA1\u67E5\u5C3A\u5EA6\u8BBE\u7F6E\u5DF2\u4ECE\u539F\u59CB\u503C\u300C" + entry.from + "\u300D\u5F52\u4E00\u4E3A balanced\u3002" : entry.strategy === "stance" ? "\u5BA1\u67E5\u7ACB\u573A\u5728\u521B\u5EFA\u540E\u5DF2\u53D8\u66F4\uFF08" + entry.from + " \u2192 " + entry.to + "\uFF09\uFF0C\u610F\u89C1\u57FA\u4E8E\u65E7\u7ACB\u573A\u3002" : ""
+      ))) : null,
       h2("p", { className: "nonlit-muted" }, `${value.review.original_text.length}\u5B57\u7B26 \xB7 ${value.steps.filter((step) => step.status === "completed").length}/${value.steps.length}\u4E2A\u5BA1\u67E5\u73AF\u8282\u5B8C\u6210 \xB7 ${value.issues.length}\u6761\u5DF2\u53D6\u5F97\u610F\u89C1`),
       h2("details", null, h2("summary", null, "\u67E5\u770B\u5BA1\u67E5\u539F\u6587"), h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", maxHeight: 320, overflow: "auto" } }, value.review.original_text)),
       h2("ul", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u73AF\u8282", style: { paddingLeft: 20 } }, value.steps.map((step) => h2("li", { key: step.id }, `${phases[step.phase]}${step.phase === "cross" ? "" : " \u7B2C" + (step.part_no + 1) + "\u6BB5"}\uFF1A${{ queued: "\u7B49\u5F85", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" }[step.status]}`, step.error && h2("span", { style: { color: color.danger } }, "\uFF1B" + step.error)))),
@@ -31428,7 +31462,13 @@ function ContractReviewApplication({ projectId }) {
         value.issues.map((issue, index) => h2(
           "article",
           { key: issue.id, "data-review-issue-id": issue.id, style: { padding: "16px 0", borderTop: "1px solid var(--ds-border)" } },
-          h2("label", { style: { display: "flex", gap: 8, alignItems: "center" } }, h2("input", { type: "checkbox", "aria-label": "\u9009\u7528\u4FEE\u6539 " + (index + 1), disabled: busy || value.review.status === "running", checked: picked.includes(issue.id), onChange: (e) => setPicked(e.target.checked ? [...picked, issue.id] : picked.filter((id) => id !== issue.id)) }), h2("strong", null, `${index + 1}. ${phases[issue.source.phase]}${issue.source.phase === "cross" ? "" : " \xB7 \u7B2C" + (issue.source.part + 1) + "\u6BB5"}`)),
+          h2(
+            "label",
+            { style: { display: "flex", gap: 8, alignItems: "center" } },
+            issue.reanchor !== "needs_reanchor" && h2("input", { type: "checkbox", "aria-label": "\u9009\u7528\u4FEE\u6539 " + (index + 1), disabled: busy || value.review.status === "running", checked: picked.includes(issue.id), onChange: (e) => setPicked(e.target.checked ? [...picked, issue.id] : picked.filter((id) => id !== issue.id)) }),
+            issue.reanchor === "needs_reanchor" && h2("span", { "data-reanchor": "needs_reanchor", style: { border: `1px solid ${color.border}`, borderRadius: 4, padding: "1px 6px", fontSize: 12, color: color.danger } }, "\u5F85\u91CD\u65B0\u5B9A\u4F4D"),
+            h2("strong", null, `${index + 1}. ${phases[issue.source.phase]}${issue.source.phase === "cross" ? "" : " \xB7 \u7B2C" + (issue.source.part + 1) + "\u6BB5"}`)
+          ),
           h2("p", null, "\u539F\u6587\uFF1A", h2("q", null, issue.quote)),
           h2("p", null, "\u5EFA\u8BAE\u6539\u4E3A\uFF1A", issue.replacement || "\uFF08\u5220\u9664\u6240\u5F15\u539F\u6587\uFF09"),
           h2("p", null, issue.reason),

@@ -3109,6 +3109,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const [bulk, setBulk] = useState2({ grain: "literal", literal: "", author: "", checked: {} });
   const [bulkProgress, setBulkProgress] = useState2(null), [authorFilter, setAuthorFilter] = useState2("");
   const [reviewInput, setReviewInput] = useState2({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
+  const [contractReviewStale, setContractReviewStale] = useState2(null);
   const bulkRunning = useRef(false);
   const [batch, setBatch] = useState2({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
   const batchInput = useRef();
@@ -3521,6 +3522,37 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       setNotice("\u5DF2\u64A4\u9500\u672C\u6B21\u5BA1\u67E5 \xB7 DOCX \u539F\u4EF6\u4E0E section \u610F\u89C1\u6062\u590D\u5230 r" + result.revision + "\uFF08\u540C\u7248\uFF09");
     }
   });
+  const readContractReviewStale = async (documentId) => {
+    const lastReviewId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jc.lastReviewId") : null;
+    if (!lastReviewId) return null;
+    const value = await apiCases("nonlit/reviews/item?id=" + encodeURIComponent(lastReviewId));
+    const inputs = (() => {
+      try {
+        return JSON.parse(value.review?.inputs_json || "[]");
+      } catch {
+        return [];
+      }
+    })();
+    const hit = Array.isArray(inputs) ? inputs.find((item) => item && item.documentId === documentId) : null;
+    const currentRevision = documentRef.current?.revision;
+    if (!hit || hit.revision === void 0 || hit.revision === null || Number(hit.revision) === Number(currentRevision)) return null;
+    return "\u8BE5\u5BA1\u67E5\u57FA\u4E8E\u65E7\u7248\u672C revision " + hit.revision + "\uFF08\u5F53\u524D r" + currentRevision + "\uFF09\uFF0C\u610F\u89C1\u53EF\u80FD\u4E0D\u518D\u5BF9\u5E94\u73B0\u6587\u3002";
+  };
+  useEffect(() => {
+    let cancelled = false;
+    if (!current) {
+      setContractReviewStale(null);
+      return;
+    }
+    readContractReviewStale(current.id).then((text2) => {
+      if (!cancelled) setContractReviewStale(text2);
+    }).catch(() => {
+      if (!cancelled) setContractReviewStale(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [current?.id, current?.revision]);
   const downloadTurnFinal = (group) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
     const revision = Math.max(...group.members.map((row) => Number(row.revision) || 0));
@@ -4745,7 +4777,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: (value) => setBulk(value), onDecide: (action) => bulkDecide(action) }),
         // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
         renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
-        renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: (value) => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview }),
+        renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: (value) => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview, contractStale: contractReviewStale }),
         // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
         // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。
         renderReviewSnapshotPanel({ busy, hasCurrent: !!current, snap, onWrite: writeReviewSnapshot, onRead: readReviewSnapshotState }),
@@ -5438,7 +5470,7 @@ function renderBulkScopePanel({ busy, bulk, progress, onBulkScope }) {
     )
   );
 }
-function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPrecheck, onSubmit, onUndo }) {
+function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPrecheck, onSubmit, onUndo, contractStale }) {
   const item = reviewInput.precheck;
   return h(
     "section",
@@ -5449,6 +5481,7 @@ function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPr
       h("h2", null, "\u5BA1\u67E5\u8F93\u5165"),
       h("p", { className: "jd-muted" }, "\u5B9A\u4F4D\u77ED\u8BED\uFF08\u5FC5\u586B\uFF09\u4E0E\u4E0A\u4E0B\u6587/\u5EFA\u8BAE/\u6539\u6587\uFF08\u53EF\u9009\uFF09\uFF1A\u6838\u9A8C\u672A\u552F\u4E00\u5B9A\u4F4D\u3001\u7F3A\u5EFA\u8BAE\u3001\u8D85\u8303\u56F4\u6216\u542B\u65B0\u589E\u5F85\u5B9A\u5185\u5BB9\u7684\u610F\u89C1\u53EA\u51FA\u610F\u89C1\u5361\uFF0C\u4E0D\u5199\u6B63\u6587\u3002")
     ),
+    contractStale && h("p", { className: "jd-notice", role: "note", "data-contract-review-stale": contractStale }, contractStale + "\uFF08\u53EA\u8BFB\u63D0\u793A\uFF0C\u4E0D\u5F71\u54CD\u7EE7\u7EED\u7F16\u8F91\u6216\u63D0\u4EA4\u5BA1\u67E5\u3002\uFF09"),
     !hasCurrent && h("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u6587\u4E66\u518D\u63D0\u4EA4\u5BA1\u67E5\u3002"),
     hasCurrent && h(
       "div",

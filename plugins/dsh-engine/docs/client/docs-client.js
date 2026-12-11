@@ -541,6 +541,8 @@
     // 只执行一次的重入门（同步检查+置位，首个 await 前完成）。
     const [bulkProgress, setBulkProgress] = useState(null), [authorFilter, setAuthorFilter] = useState('')
     const [reviewInput, setReviewInput] = useState({ find: '', context: '', suggestion: '', replace: '', precheck: null, review: null })
+    // P04-W01（A0143）：合同审查旧版本只读提示条文案（null=不显示）。
+    const [contractReviewStale, setContractReviewStale] = useState(null)
     const bulkRunning = useRef(false)
     // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
     const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
@@ -919,6 +921,26 @@
       const result = await api('reviews/undo', { reviewId: review.id, expectedRevision: documentRef.current.revision })
       if (alive.current) { setReviewInput(state => ({ ...state, review: result.review })); setNotice('已撤销本次审查 · DOCX 原件与 section 意见恢复到 r' + result.revision + '（同版）') }
     })
+    // P04-W01（A0143）：审查面板顶部「该审查基于旧版本」只读提示条——cases 合同审查
+    // 创建时冻结源文书 revision（sessionStorage 'jc.lastReviewId' → /nonlit/reviews/item
+    // 的 review.inputs_json），与当前打开 documentId:revision 不一致时提示；只读条不弹窗、
+    // 不阻止编辑、不自动重开审查。
+    const readContractReviewStale = async documentId => {
+      const lastReviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      if (!lastReviewId) return null
+      const value = await apiCases('nonlit/reviews/item?id=' + encodeURIComponent(lastReviewId))
+      const inputs = (() => { try { return JSON.parse(value.review?.inputs_json || '[]') } catch { return [] } })()
+      const hit = Array.isArray(inputs) ? inputs.find(item => item && item.documentId === documentId) : null
+      const currentRevision = documentRef.current?.revision
+      if (!hit || hit.revision === undefined || hit.revision === null || Number(hit.revision) === Number(currentRevision)) return null
+      return '该审查基于旧版本 revision ' + hit.revision + '（当前 r' + currentRevision + '），意见可能不再对应现文。'
+    }
+    useEffect(() => {
+      let cancelled = false
+      if (!current) { setContractReviewStale(null); return }
+      readContractReviewStale(current.id).then(text => { if (!cancelled) setContractReviewStale(text) }).catch(() => { if (!cancelled) setContractReviewStale(null) })
+      return () => { cancelled = true }
+    }, [current?.id, current?.revision])
     // P03-W04（A0121）：Agent 修订组级「下载最终修订稿」——按组内最大实际 revision
     // 调 docx/open 下载（物理版本不可变，只是取历史版字节）。
     const downloadTurnFinal = group => act(async () => {
@@ -1750,7 +1772,7 @@
           renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: value => setBulk(value), onDecide: action => bulkDecide(action) }),
           // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
           renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
-          renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: value => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview }),
+          renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: value => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview, contractStale: contractReviewStale }),
           // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
           // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。
           renderReviewSnapshotPanel({ busy, hasCurrent: !!current, snap, onWrite: writeReviewSnapshot, onRead: readReviewSnapshotState }),
@@ -2213,11 +2235,12 @@
   // 未唯一定位/缺建议/超范围/含新增待定 → 仅意见卡不写正文）；提交先 /reviews/lock
   //（同基版仅一条成功、基版过期具名拒绝）；「撤销本次审查」调 /reviews/undo
   //（已再编辑/旧快照具名拒绝，恢复同版）。
-  function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPrecheck, onSubmit, onUndo }) {
+  function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPrecheck, onSubmit, onUndo, contractStale }) {
     const item = reviewInput.precheck
     return h('section', { className: 'jd-stage', 'aria-label': '审查输入', 'data-reviews-panel': '1' },
       h('div', { className: 'jd-stage-head' }, h('h2', null, '审查输入'),
         h('p', { className: 'jd-muted' }, '定位短语（必填）与上下文/建议/改文（可选）：核验未唯一定位、缺建议、超范围或含新增待定内容的意见只出意见卡，不写正文。')),
+      contractStale && h('p', { className: 'jd-notice', role: 'note', 'data-contract-review-stale': contractStale }, contractStale + '（只读提示，不影响继续编辑或提交审查。）'),
       !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再提交审查。'),
       hasCurrent && h('div', null,
         h('div', { className: 'jd-actions' },
