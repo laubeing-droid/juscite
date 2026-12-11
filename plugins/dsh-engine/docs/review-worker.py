@@ -1,7 +1,9 @@
 """Plugin-owned deterministic OOXML comments and contract comparison (stdlib only)."""
+import base64
 import difflib
+import hashlib
 import importlib.util
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import re
 import sys
 import tempfile
 from xml.dom import Node, minidom
+from xml.etree import ElementTree
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -503,6 +506,337 @@ def sat_segment(request):
     return {"ok": True, "segment_count": len(segments), "segments": segments}
 
 
+# ==== P03-W09（A0139/A0062/A0140/A0269）：审查状态 DOCX 部件读写 =====================
+# docx-metadata.js 语义等价的 python-docx OPC part 实现（受管 Office Python 链）：
+#   stamp     docProps/custom.xml 四属性 upsert（Juscite 键；旧 Vaquill 键读取兼容；
+#             255 封顶不劈代理对；不删第三方 DMS 键）；
+#   snapshot  审查快照 customXml part（root 命名空间族匹配；写=整 part upsert，
+#             读=原文返回、解析在 JS 端容 ns 前缀与坏 payload）；
+#   negotiation 谈判四态 customXml part（同上；valid-state 过滤在 JS 端）；
+#   ledger    治理台账 customXml part（append=读-改-写一次往返 + 稳定序列化 SHA-256
+#             重算；check=三态 not_present/unknown/verified/modified）。
+# 写面产物同目录临时文件后原子替换，源 DOCX 不写回（复用 write_package 同款纪律）。
+
+META_REVIEW_NS = "https://juscite.app/review/1"
+META_NEGOTIATION_NS = "https://juscite.app/negotiation/1"
+META_GOVERNANCE_NS = "https://juscite.app/governance/1"
+META_NS_FAMILIES = {
+    "snapshot": (META_REVIEW_NS, "https://vaquill.ai/review/1"),
+    "negotiation": (META_NEGOTIATION_NS, "https://vaquill.ai/negotiation/1"),
+    "ledger": (META_GOVERNANCE_NS, "https://vaquill.ai/governance/1"),
+}
+META_PROPS_NS = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
+META_PROPS_VT = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
+META_PROPS_FMTID = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}"
+META_STAMP_KEYS = {
+    "status": "JusciteReviewStatus", "by": "JusciteReviewedBy",
+    "at": "JusciteReviewedAt", "type": "JusciteContractType",
+}
+META_LEGACY_STAMP_KEYS = {
+    "status": "VaquillReviewStatus", "by": "VaquillReviewedBy",
+    "at": "VaquillReviewedAt", "type": "VaquillContractType",
+}
+
+
+def meta_docx_module():
+    """受管 python-docx 惰性导入（stdlib-only 既有命令不受影响）；缺件具名 503。"""
+    try:
+        from docx.opc.constants import CONTENT_TYPE as CT
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+        from docx.opc.package import OpcPackage
+        from docx.opc.packuri import PackURI
+        from docx.opc.part import Part
+    except ImportError as error:
+        raise ValueError("python-docx 未安装（受管 Office 运行时缺件）：DOCX 部件读写不可用，其余文书路径不受影响") from None
+    return OpcPackage, Part, PackURI, RT, CT
+
+
+def meta_root_ns(blob):
+    """customXml part 的 root 命名空间；坏 XML 返回 None（不当作同族）。"""
+    try:
+        root = ElementTree.fromstring(blob)
+    except Exception:
+        return None
+    tag = root.tag
+    return tag[1:tag.index("}")] if tag.startswith("{") else ""
+
+
+def meta_family_parts(package, content_type, ns_list):
+    return [part for part in package.iter_parts()
+            if part.content_type == content_type and meta_root_ns(part.blob) in ns_list]
+
+
+def meta_read_custom_xml(package, content_type, ns_list):
+    parts = meta_family_parts(package, content_type, ns_list)
+    if not parts:
+        return False, None
+    return True, parts[0].blob.decode("utf-8")
+
+
+def meta_upsert_custom_xml(package, content_type, part_cls, pack_uri, rel_type, ns_list, xml_bytes):
+    """按 root 命名空间族整 part 替换（原件同族 part 摘除后按未占用 itemN.xml 重挂）。"""
+    for rel_id, relationship in list(package.rels.items()):
+        try:
+            target = relationship.target_part
+        except Exception:
+            continue  # 外部关系无 target_part，跳过
+        if target.content_type == content_type and meta_root_ns(target.blob) in ns_list:
+            del package.rels[rel_id]
+    taken = {str(part.partname) for part in package.iter_parts()}
+    index = 1
+    while f"/customXml/item{index}.xml" in taken:
+        index += 1
+    part = part_cls(pack_uri(f"/customXml/item{index}.xml"), content_type, xml_bytes, package)
+    package.rels.add_relationship(rel_type, part, package.rels._next_rId)
+    return f"/customXml/item{index}.xml"
+
+
+def meta_properties_part(package, content_type):
+    return next((part for part in package.iter_parts() if part.content_type == content_type), None)
+
+
+def meta_properties_of(blob):
+    """docProps/custom.xml 全部属性（name→值文本）；无部件返回空表。"""
+    if blob is None:
+        return {}
+    document = parse_xml(blob)
+    values = {}
+    for node in document.getElementsByTagNameNS(META_PROPS_NS, "property"):
+        name = node.getAttribute("name")
+        text = "".join(child.firstChild.data if child.firstChild else ""
+                       for child in node.childNodes if child.nodeType == Node.ELEMENT_NODE)
+        values[name] = text
+    return values
+
+
+def meta_upsert_property(package, content_type, part_cls, pack_uri, rel_type, name, value):
+    """单属性 upsert（properties.ts add() 语义：新建或覆写，不删其他键）；255 封顶。"""
+    capped = str(value)[:255]  # Python 字符串按 code point 切片，天然不劈代理对
+    part = meta_properties_part(package, content_type)
+    if part is not None:
+        document = parse_xml(part.blob)
+    else:
+        document = minidom.parseString(
+            f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            f'<Properties xmlns="{META_PROPS_NS}" xmlns:vt="{META_PROPS_VT}"/>')
+    prefix = document.documentElement.prefix or ""
+    vt_prefix = "vt"
+    prop_tag = f"{prefix}:property" if prefix else "property"
+    existing = [node for node in document.getElementsByTagNameNS(META_PROPS_NS, "property")
+                if node.getAttribute("name") == name]
+    if existing:
+        node = existing[0]
+    else:
+        pids = [int(node.getAttribute("pid")) for node in document.getElementsByTagNameNS(META_PROPS_NS, "property")
+                if str(node.getAttribute("pid")).isdigit()]
+        node = document.createElementNS(META_PROPS_NS, prop_tag)
+        node.setAttribute("fmtid", META_PROPS_FMTID)
+        node.setAttribute("pid", str(max(pids, default=1) + 1))
+        node.setAttribute("name", name)
+        document.documentElement.appendChild(node)
+    while node.firstChild:
+        node.removeChild(node.firstChild)
+    value_node = document.createElementNS(META_PROPS_VT, f"{vt_prefix}:lpwstr")
+    value_node.appendChild(document.createTextNode(capped))
+    node.appendChild(value_node)
+    blob = document.toxml(encoding="utf-8")
+    if part is None:
+        new_part = part_cls(pack_uri("/docProps/custom.xml"), content_type, blob, package)
+        package.rels.add_relationship(rel_type, new_part, package.rels._next_rId)
+    else:
+        part._blob = blob
+    return name
+
+
+def meta_stable_stringify(value):
+    """lib/governance.ts stableStringify 语义等价（sorted keys；null 保留、无 undefined 概念；
+    浮点仅限常规小数表示——台账值域为整数/字符串/布尔/null，登记为约束）。"""
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, (int, float)):
+        return json.dumps(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, list):
+        return "[" + ",".join(meta_stable_stringify(item) for item in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ",".join(json.dumps(key, ensure_ascii=False) + ":" + meta_stable_stringify(value[key])
+                              for key in sorted(value)) + "}"
+    raise ValueError("台账值类型不可稳定序列化")
+
+
+def meta_compute_integrity(ledger):
+    payload = {key: value for key, value in ledger.items() if key != "integrity"}
+    return hashlib.sha256(meta_stable_stringify(payload).encode("utf-8")).hexdigest()
+
+
+def meta_ledger_from_xml(xml):
+    if not xml:
+        return None
+    match = re.search(r">([A-Za-z0-9+/=\s]*)</(?:[A-Za-z0-9_.-]+:)?g>", xml)
+    if not match:
+        return None
+    try:
+        return json.loads(base64.b64decode(match.group(1).strip()).decode("utf-8"))
+    except Exception:
+        return None
+
+
+def meta_ledger_to_xml(ledger):
+    payload = base64.b64encode(json.dumps(ledger, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
+    return f'<g xmlns="{META_GOVERNANCE_NS}" v="1">{payload}</g>'
+
+
+def meta_save_package(package, source, raw_output, verify=None):
+    """python-docx 包序列化：同目录临时文件 + 完整性试开 +（可选）内容核验 + 原子替换；
+    源 DOCX 不写回。verify(temp_path) 抛错即拒绝落位（临时文件已清理）。"""
+    output = Path(required_string(raw_output, "输出路径"))
+    if not output.is_absolute() or output.suffix.lower() != ".docx":
+        raise ValueError("输出必须是 .docx 绝对路径")
+    if output.resolve() == source:
+        raise ValueError("禁止覆盖原件，请另选输出文件")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".docx-meta-", dir=output.parent, suffix=".docx")
+    os.close(fd)
+    try:
+        package.save(temporary)
+        OpcPackage, _, _, _, _ = meta_docx_module()
+        OpcPackage.open(temporary)  # 试开完整性（失败即拒绝落位）
+        if verify is not None:
+            verify(temporary)
+        os.replace(temporary, output)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return str(output)
+
+
+def metadata_command(operation, request):
+    """四个 metadata 命令的统一分派（fail/emit 沿既有协议：抛 ValueError→{ok:false}）。"""
+    OpcPackage, Part, PackURI, RT, CT = meta_docx_module()
+    action = request.get("action")
+    source, _parts = read_package(request.get("path"))
+    package = OpcPackage.open(str(source))
+    if operation == "stamp":
+        if action == "read":
+            props_part = meta_properties_part(package, CT.OFC_CUSTOM_PROPERTIES)
+            properties = meta_properties_of(props_part.blob if props_part is not None else None)
+            # 读回形状对齐 properties.ts VaquillReviewStamp（status/by/at/contractType）。
+            def stamp_shape(mapping):
+                values = {short: properties.get(name, "") for short, name in mapping.items()}
+                return {"status": values["status"], "by": values["by"], "at": values["at"],
+                        "contractType": values["type"]}
+            juscite = stamp_shape(META_STAMP_KEYS)
+            legacy = stamp_shape(META_LEGACY_STAMP_KEYS)
+            return {"ok": True, "present": bool(properties), "properties": properties,
+                    "juscite": juscite, "legacy": legacy,
+                    "source": "juscite" if juscite.get("status") else ("legacy" if legacy.get("status") else None)}
+        if action == "props-write":
+            prop = request.get("property") or {}
+            written = meta_upsert_property(package, CT.OFC_CUSTOM_PROPERTIES, Part, PackURI, RT.CUSTOM_PROPERTIES,
+                                           required_string(prop.get("key"), "属性名"), str(prop.get("value", "")))
+            return {"ok": True, "written": written, "path": meta_save_package(package, source, request.get("output_path"))}
+        if action != "write":
+            raise ValueError("stamp action 只允许 write/props-write/read")
+        stamp = request.get("stamp")
+        if not isinstance(stamp, dict) or not str(stamp.get("status", "")).strip():
+            raise ValueError("stamp.write 需要 stamp.status")
+        # 键名对齐 properties.ts VaquillReviewStamp 形（status/by/at/contractType）→
+        # META_STAMP_KEYS 短键（type）。
+        raw = {key: str(stamp.get(key, "")).strip() for key in ("status", "by", "at", "contractType")}
+        payload = {"status": raw["status"],
+                   "at": raw["at"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        if raw["by"]:
+            payload["by"] = raw["by"]
+        if raw["contractType"]:
+            payload["type"] = raw["contractType"]
+        written = {}
+        for short, name in META_STAMP_KEYS.items():
+            if short in payload:
+                written[name] = meta_upsert_property(package, CT.OFC_CUSTOM_PROPERTIES, Part, PackURI,
+                                                     RT.CUSTOM_PROPERTIES, name, payload[short])
+        return {"ok": True, "written": list(written), "path": meta_save_package(package, source, request.get("output_path"))}
+    if operation in ("snapshot", "negotiation"):
+        ns = request.get("ns")
+        if ns not in META_NS_FAMILIES[operation]:
+            raise ValueError(f"{operation} 命名空间须为本产品族（含旧 Vaquill 兼容读取）：{META_NS_FAMILIES[operation]}")
+        if action == "read":
+            present, xml = meta_read_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, META_NS_FAMILIES[operation])
+            return {"ok": True, "present": present, "xml": xml}
+        if action != "write":
+            raise ValueError(f"{operation} action 只允许 write/read")
+        xml = request.get("xml")
+        if not isinstance(xml, str) or not xml.strip():
+            raise ValueError(f"{operation}.write 需要 xml（JS 端编解码器产物）")
+        partname = meta_upsert_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, Part, PackURI,
+                                          RT.CUSTOM_XML, META_NS_FAMILIES[operation], xml.encode("utf-8"))
+        return {"ok": True, "partname": partname, "path": meta_save_package(package, source, request.get("output_path"))}
+    # operation == "ledger"
+    if action == "read":
+        present, xml = meta_read_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, META_NS_FAMILIES["ledger"])
+        return {"ok": True, "present": present, "xml": xml, "ledger": meta_ledger_from_xml(xml) if present else None}
+    if action == "write":
+        # 逐字 part upsert（writeCustomPart 通用面；台账内容与 integrity 由 JS 端编解码器负责）。
+        xml = request.get("xml")
+        if not isinstance(xml, str) or not xml.strip():
+            raise ValueError("ledger.write 需要 xml（JS 端 ledgerToXml 产物）")
+        partname = meta_upsert_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, Part, PackURI,
+                                          RT.CUSTOM_XML, META_NS_FAMILIES["ledger"], xml.encode("utf-8"))
+        return {"ok": True, "partname": partname, "path": meta_save_package(package, source, request.get("output_path"))}
+    if action == "check":
+        present, xml = meta_read_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, META_NS_FAMILIES["ledger"])
+        if not present:
+            return {"ok": True, "present": False, "integrity_state": "not_present"}
+        ledger = meta_ledger_from_xml(xml)
+        if ledger is None:
+            return {"ok": True, "present": True, "ledger": None, "integrity_state": "unknown"}
+        state = "unknown" if not ledger.get("integrity") else (
+            "verified" if meta_compute_integrity(ledger) == ledger["integrity"] else "modified")
+        return {"ok": True, "present": True, "ledger": ledger, "integrity_state": state}
+    if action != "append":
+        raise ValueError("ledger action 只允许 append/check/read")
+    entries = request.get("entries")
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries) or not entries:
+        raise ValueError("ledger.append 需要 entries（非空事件对象数组）")
+    present, xml = meta_read_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, META_NS_FAMILIES["ledger"])
+    ledger = meta_ledger_from_xml(xml) if present else {
+        "version": 1, "status": "pending_signoff", "requiredLevel": None, "dealBreakerCount": 0,
+        "summary": "", "reasons": [], "events": []}
+    ledger.setdefault("events", [])
+    for entry in entries:
+        if not str(entry.get("at", "")).strip() or not str(entry.get("actor", "")).strip() \
+                or not str(entry.get("action", "")).strip():
+            raise ValueError("台账事件需要 at/actor/action（note 可选）")
+        ledger["events"].append({key: entry[key] for key in ("at", "actor", "action", "note") if entry.get(key) is not None})
+    if str(request.get("status", "")).strip():
+        ledger["status"] = str(request["status"]).strip()
+    ledger["integrity"] = meta_compute_integrity(ledger)
+    partname = meta_upsert_custom_xml(package, CT.OFC_CUSTOM_XML_PROPERTIES, Part, PackURI,
+                                      RT.CUSTOM_XML, META_NS_FAMILIES["ledger"], meta_ledger_to_xml(ledger).encode("utf-8"))
+
+    def verify_published(temp_path):
+        """落位前回读核验（核验失败抛错：临时文件不替换输出）。"""
+        _, reread_xml = meta_read_custom_xml(OpcPackage.open(temp_path), CT.OFC_CUSTOM_XML_PROPERTIES,
+                                             META_NS_FAMILIES["ledger"])
+        reread_ledger = meta_ledger_from_xml(reread_xml)
+        if reread_ledger is None or reread_ledger.get("integrity") != ledger["integrity"]:
+            raise ValueError("台账回读校验失败：写入 part 与预期不一致，产物已拒绝")
+
+    return {"ok": True, "partname": partname, "ledger": ledger, "integrity_state": "verified",
+            "path": meta_save_package(package, source, request.get("output_path"), verify=verify_published)}
+
+
+def _meta_selfcheck():
+    """受管环境自检（P03-W09 检查入口 --selfcheck，沿 docx_worker._selfcheck 同款具名失败）。"""
+    meta_docx_module()
+    print(json.dumps({"ok": True, "python-docx": "ok",
+                      "commands": ["stamp", "snapshot", "negotiation", "ledger"]}, ensure_ascii=False))
+
+
 def main(request):
     operation = request.get("operation")
     if operation == "docling-import":
@@ -511,6 +845,8 @@ def main(request):
         return sat_segment(request)
     if operation == "compare":
         return compare(request)
+    if operation in ("stamp", "snapshot", "negotiation", "ledger"):
+        return metadata_command(operation, request)
     source, parts = read_package(request.get("path"))
     if operation in ("read", "verify"):
         return {"ok": True, **inspect_comments(parts)}
@@ -522,6 +858,16 @@ def main(request):
 
 
 if __name__ == "__main__":
+    # P03-W09：--selfcheck 受管环境自检（检查入口指定；沿 docx_worker._selfcheck 拦截样板）。
+    if "--selfcheck" in sys.argv[1:]:
+        try:
+            _meta_selfcheck()
+            raise SystemExit(0)
+        except SystemExit:
+            raise
+        except Exception as error:
+            print(json.dumps({"ok": False, "error": str(error), "status": 503}, ensure_ascii=False))
+            raise SystemExit(1)
     try:
         request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
         result = main(request)

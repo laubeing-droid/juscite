@@ -3367,3 +3367,400 @@ section('P03-W08', '批注操作族、高亮族、原生批注参考面、富插
     await rig.close();
   }
 });
+
+section('P03-W09', '审查状态存 DOCX（DMS 属性/审查快照/谈判状态/治理台账）与变更请求流', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { spawnSync } = await import('node:child_process');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = shellRequire('jszip');
+  const step = label => console.log('P03W09::' + label);
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const CUSTOM_PROPS_TYPE = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
+  const CUSTOM_PROPS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties';
+  const REVIEW_NS_J = 'https://juscite.app/review/1';
+  const workerPath = join(repo, 'plugins', 'dsh-engine', 'docs', 'review-worker.py');
+  const metaModule = await import(pathToFileURL(join(repo, 'plugins', 'dsh-engine', 'docs', 'docx-metadata.js')).href);
+  const { createDocxMetadata, snapshotFromXml, checkIntegrity, computeIntegrity,
+    ledgerToXml, projectClauses, cap255, claimsSignedOff } = metaModule;
+
+  const rig = await absorbRig({ prefix: 'abs-p03-w09-', plugins: ['cases', 'docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs' });
+  try {
+    // ===== 合成件：正文一段 + 表格一行 + 第三方 DMS 自定义属性（A0062 样本）=====
+    step('0 合成件 fixtures');
+    const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body>`
+      + '<w:p><w:r><w:t>甲方应在十日内支付首期款项，违约金为每日千分之五。</w:t></w:r></w:p>'
+      + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>表格条目：标的额壹佰万元</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+      + '<w:sectPr/></w:body></w:document>';
+    const thirdPartyProps = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
+      + '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="iManageDocNumber"><vt:lpwstr>IM-2026-0099</vt:lpwstr></property>'
+      + '<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="3" name="NetDocumentsID"><vt:lpwstr>ND-887766</vt:lpwstr></property>'
+      + '</Properties>';
+    const fixtureBytes = async () => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+        + '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        + '<Override PartName="/docProps/custom.xml" ContentType="' + CUSTOM_PROPS_TYPE + '"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId9" Type="' + CUSTOM_PROPS_REL + '" Target="docProps/custom.xml"/></Relationships>');
+      zip.file('word/document.xml', documentXml);
+      zip.file('docProps/custom.xml', thirdPartyProps);
+      return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    };
+    const importDoc = async name => {
+      const imported = await rig.request('/docx/import', { filename: name, contentBase64: (await fixtureBytes()).toString('base64') });
+      assert.equal(imported.status, 200, '合成件应可导入：' + JSON.stringify(imported.body));
+      return imported.body.document;
+    };
+    const docxBytes = async (documentId, revision) => {
+      const query = '/docx/open?documentId=' + encodeURIComponent(documentId) + (revision === undefined ? '' : '&revision=' + revision);
+      const opened = await rig.request(query);
+      assert.equal(opened.status, 200, 'docx/open 应成功');
+      return Buffer.from(opened.body.contentBase64, 'base64');
+    };
+
+    // ===== A0062：stamp 四键 + 第三方旧键/正文/表格不变 + 中文长作者不截坏 =====
+    step('1 stamp 四键（upsert/第三方键保留/正文表格不变/255 码点不劈代理对）');
+    const doc1 = await importDoc('P03W09DMS样本.docx');
+    const longAuthor = '张律师' + '务'.repeat(300) + '🀄🀅尾字';
+    assert.equal([...cap255(longAuthor)].length, 255, 'cap255 按 code point 封顶 255');
+    assert.ok(!/[\uD800-\uDBFF]/.test([...cap255(longAuthor)].at(-1)), '代理对不被劈半（尾字符完整）');
+    const stamped = await rig.request('/docx-metadata/stamp', { documentId: doc1.id, contentBase64: (await docxBytes(doc1.id)).toString('base64'),
+      stamp: { status: 'Reviewed - clear to send', by: longAuthor, contractType: '服务合同' } });
+    assert.equal(stamped.status, 200, 'stamp 应成功：' + JSON.stringify(stamped.body));
+    const stampedZip = await JSZip.loadAsync(Buffer.from(stamped.body.contentBase64, 'base64'));
+    const propsXml = await stampedZip.file('docProps/custom.xml').async('string');
+    for (const key of ['JusciteReviewStatus', 'JusciteReviewedBy', 'JusciteReviewedAt', 'JusciteContractType']) {
+      assert.ok(propsXml.includes('name="' + key + '"'), 'stamp 后四键应在 docProps/custom.xml：' + key);
+    }
+    assert.ok(propsXml.includes('IM-2026-0099') && propsXml.includes('ND-887766'), '第三方 DMS 旧键不删（iManage/NetDocuments 属性保留）');
+    assert.ok(propsXml.includes('lpwstr'), '属性用标准 vt:lpwstr（Word File Info 结构可读）');
+    const capped = propsXml.match(/name="JusciteReviewedBy"><vt:lpwstr>([^<]*)</)[1];
+    assert.equal([...capped].length, 255, '写入值 255 码点封顶（中文长作者不截坏）');
+    assert.ok(!/[\uD800-\uDBFF]/.test([...capped].at(-1)), '写入值代理对不劈半');
+    const documentAfter = await stampedZip.file('word/document.xml').async('string');
+    assert.ok(documentAfter.includes('甲方应在十日内支付首期款项') && documentAfter.includes('标的额壹佰万元'), 'stamp 不改正文/表格');
+    const verifyStamp = await rig.request('/docx-metadata/verify', { contentBase64: stamped.body.contentBase64 });
+    assert.equal(verifyStamp.status, 200, 'verify 应成功');
+    assert.equal(verifyStamp.body.stamp.juscite.by, capped, '读回 upsert：by 与写入一致');
+    assert.equal(verifyStamp.body.stamp.juscite.contractType, '服务合同', 'type 四键读回一致');
+    const capSample = 'ab🀄' + '字'.repeat(300);
+    assert.equal([...cap255(capSample)].length, 255, 'cap255 纯函数按码点截断到 255');
+    assert.ok(!/[\uD800-\uDBFF]/.test([...cap255(capSample)].at(-1)), 'cap255 尾字符代理对完整');
+    assert.equal(claimsSignedOff('已签核'), true, 'claimsSignedOff 识别签核字样');
+    assert.equal(claimsSignedOff('Reviewed - clear to send'), false, '普通状态不触发签核门槛');
+
+    // ===== A0062：pending review 不能导出「已签核」；已审样本导出 stamp 与状态一致 =====
+    step('2 pending 不能导出「已签核」（真实 generating 审查行）+ 已审样本一致导出');
+    const doc2 = await importDoc('P03W09Pending样本.docx');
+    const locked = await rig.request('/reviews/lock', { documentId: doc2.id, expectedRevision: doc2.revision, holder: 'P03W09探针', items: [{ issueId: 'i1', find: '甲方应在十日内', suggestion: '建议改为十五日' }] });
+    assert.equal(locked.status, 200, '生成中审查应创建（pending 样本）：' + JSON.stringify(locked.body));
+    const pendingStamp = await rig.request('/docx-metadata/stamp', { documentId: doc2.id, contentBase64: (await docxBytes(doc2.id)).toString('base64'), stamp: { status: '已签核' } });
+    assert.equal(pendingStamp.status, 409, 'pending review 导出「已签核」应 409');
+    const doc3 = await importDoc('P03W09已审样本.docx');
+    const noLedger = await rig.request('/docx-metadata/stamp', { documentId: doc3.id, contentBase64: (await docxBytes(doc3.id)).toString('base64'), stamp: { status: '已签核' } });
+    assert.equal(noLedger.status, 409, '无 signed_off 台账的「已签核」导出应 409（导出带签核字样必须真有状态）');
+    const ledgerSeed = await rig.request('/docx-metadata/ledger', { contentBase64: (await docxBytes(doc3.id)).toString('base64'), action: 'append',
+      entries: [{ at: '2026-12-11T00:00:00Z', actor: '主办律师', action: 'review_recorded', note: '审查完成@r1（sourceRevision=r1）' }] });
+    assert.equal(ledgerSeed.status, 200, '台账首事件应写入');
+    const signedBytes = await rig.request('/docx-metadata/ledger', { contentBase64: ledgerSeed.body.contentBase64, action: 'append',
+      entries: [{ at: '2026-12-11T01:00:00Z', actor: '主任律师', action: 'signed_off', note: '批准交付签核' }], status: 'signed_off' });
+    assert.equal(signedBytes.status, 200, 'signed_off 台账应写入');
+    const doc3Registered = await rig.request('/docx/import', { filename: 'P03W09已审样本-带台账.docx', contentBase64: signedBytes.body.contentBase64 });
+    const doc3Signed = doc3Registered.body.document;
+    const okStamp = await rig.request('/docx-metadata/stamp', { documentId: doc3Signed.id, contentBase64: (await docxBytes(doc3Signed.id)).toString('base64'), stamp: { status: '已签核' } });
+    assert.equal(okStamp.status, 200, 'signed_off+verified 台账放行「已签核」导出：' + JSON.stringify(okStamp.body));
+    const okVerify = await rig.request('/docx-metadata/verify', { contentBase64: okStamp.body.contentBase64 });
+    assert.equal(okVerify.body.stamp.juscite.status, '已签核', '已审样本导出 stamp 与状态一致');
+
+    // ===== A0139：快照写入→读回恢复同四处独立决定；ns 前缀容差；坏 payload；stale；邮件回稿保快照 =====
+    step('3 审查快照（四处独立决定/ns 前缀/坏 payload/stale/邮件回稿）');
+    const doc4 = await importDoc('P03W09快照样本.docx');
+    const decisions = { 'chg-1': 'accepted', 'chg-2': 'rejected', 'chg-3': 'pending', 'chg-4': 'accepted' };
+    const snapWritten = await rig.request('/docx-metadata/snapshot', { documentId: doc4.id, contentBase64: (await docxBytes(doc4.id)).toString('base64'), action: 'write',
+      snapshot: { savedAt: '2026-12-11T02:00:00Z', sourceRevision: doc4.revision, result: { documentId: doc4.id }, decisions } });
+    assert.equal(snapWritten.status, 200, '快照应写入：' + JSON.stringify(snapWritten.body));
+    const sameVersionRead = await rig.request('/docx-metadata/snapshot', { documentId: doc4.id, contentBase64: snapWritten.body.contentBase64, action: 'read' });
+    assert.equal(sameVersionRead.body.stale, false, '同版本不 stale');
+    const snapSaved = await rig.request('/docx/save', { documentId: doc4.id, expectedRevision: doc4.revision, contentBase64: snapWritten.body.contentBase64, note: '写入审查快照' });
+    assert.equal(snapSaved.status, 200, '快照字节经现 save 出新版本');
+    const snapRead = await rig.request('/docx-metadata/snapshot', { documentId: doc4.id, contentBase64: (await docxBytes(doc4.id)).toString('base64'), action: 'read' });
+    assert.equal(snapRead.status, 200, '快照应可读回');
+    assert.equal(snapRead.body.present, true, '快照部件在');
+    assert.deepEqual(snapRead.body.snapshot.decisions, decisions, '关闭重开恢复同四处独立决定');
+    assert.equal(snapRead.body.stale, true, '升版后基版不符 → stale（快照随保存保留在文件里）');
+    // ns 前缀变更仍可读（Word 重序列化 <ns0:r> 形态）——直驱 docx-metadata 模块
+    const meta = createDocxMetadata({ reviewWorkerPath: workerPath });
+    const snapXml = (await meta.readCustomPart(await docxBytes(doc4.id), REVIEW_NS_J)).xml;
+    const prefixedXml = snapXml.replace(/^<r /, '<ns0:r ').replace(/xmlns=/, 'xmlns:ns0=').replace(/<\/r>$/, '</ns0:r>');
+    assert.ok(prefixedXml.startsWith('<ns0:r '), '前缀形态构造成功');
+    assert.ok(snapshotFromXml(prefixedXml), 'ns 前缀变更仍可读（快照解码容差）');
+    const prefixedWritten = await meta.writeCustomPart(await docxBytes(doc4.id), { ns: REVIEW_NS_J, key: 'snapshot', value: prefixedXml });
+    const prefixedRead = await meta.snapshotRead(prefixedWritten);
+    assert.deepEqual(prefixedRead.snapshot.decisions, decisions, '前缀形态写回后读回决定一致');
+    // 坏 payload：部件在但载荷无效 → 不恢复、不触发审查已完成
+    const badWritten = await meta.writeCustomPart(await docxBytes(doc4.id), { ns: REVIEW_NS_J, key: 'snapshot', value: '<r xmlns="' + REVIEW_NS_J + '" v="1">!!!不是base64!!!</r>' });
+    const badRead = await rig.request('/docx-metadata/snapshot', { contentBase64: badWritten.toString('base64'), action: 'read', documentId: doc4.id });
+    assert.equal(badRead.status, 200, '坏 payload 读取不炸路由');
+    assert.equal(badRead.body.snapshot, null, '坏 payload 不恢复快照');
+    assert.ok(/载荷无效/.test(badRead.body.reason || ''), '坏 payload 具名原因（不触发审查已完成）');
+    // stale：回稿改页眉/结构后基版不符 → stale 提示；邮件回稿保快照
+    const snapZip = await JSZip.loadAsync(await docxBytes(doc4.id));
+    snapZip.file('word/document.xml', documentXml.replace('首期款项', '首期款项（改页眉结构后的回稿）'));
+    const returnDraft = await snapZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    const staleSaved = await rig.request('/docx/save', { documentId: doc4.id, expectedRevision: Number(snapSaved.body.revision), contentBase64: returnDraft.toString('base64'), note: '邮件回稿（改结构）' });
+    assert.equal(staleSaved.status, 200, '回稿出新版本');
+    const staleRead = await rig.request('/docx-metadata/snapshot', { documentId: doc4.id, contentBase64: returnDraft.toString('base64'), action: 'read' });
+    assert.deepEqual(staleRead.body.snapshot.decisions, decisions, '邮件回稿保快照（决定集仍在文件里）');
+    assert.equal(staleRead.body.stale, true, '回稿改结构后基版不符 → stale 提示');
+    const emailed = await rig.request('/docx/import', { filename: 'P03W09邮件回稿.docx', contentBase64: returnDraft.toString('base64') });
+    const emailRead = await rig.request('/docx-metadata/snapshot', { contentBase64: (await docxBytes(emailed.body.document.id)).toString('base64'), action: 'read' });
+    assert.deepEqual(emailRead.body.snapshot.decisions, decisions, '快照随邮件往返仍可恢复');
+
+    // ===== A0140：谈判两条款独立 + 回稿旧 XML 不覆盖本地新轮次 + 模型建议仍建议态 =====
+    step('4 谈判状态（cases 主档/两条款独立/旧 XML 候选不覆盖/模型建议分态/外发不泄底线）');
+    const deal = await rig.request('/deals/save', { title: 'P03W09谈判交易', target: '对方公司', closeDate: '2027-01-15' }, 'cases');
+    assert.equal(deal.status, 200, '交易主档应创建：' + JSON.stringify(deal.body));
+    const dealId = deal.body.deal.id;
+    const contract = await rig.request('/deals/contracts', { dealId, name: '服务合同', counterparty: '对方公司', assignmentMechanism: 'auto-assign' }, 'cases');
+    assert.equal(contract.status, 200, '合同行应创建：' + JSON.stringify(contract.body));
+    const contractId = contract.body.contractId;
+    const round = async (clauseKey, status, source, extra = {}) => {
+      const response = await rig.request('/deals/clauses/round', { contractId, clauseKey, status, source, actor: extra.actor || '我方律师', ...extra }, 'cases');
+      assert.equal(response.status, 200, '轮次应登记：' + clauseKey + ' → ' + JSON.stringify(response.body));
+      return response.body;
+    };
+    await round('cl_保密条款#1', 'agreed', 'lawyer', { confirmedBy: '李律师', basis: '内部评审通过' });
+    await round('cl_违约金条款#1', 'rejected', 'counterparty', { actor: '对方律师', basis: '对方回稿邮件 <msg-20261211-01> 明确拒绝' });
+    await round('cl_管辖条款#1', 'agreed', 'model', { actor: '模型建议' });
+    await round('cl_付款条款#1', 'parked', 'lawyer', { confirmedBy: '李律师' });
+    const statusRows = await rig.request('/deals/clauses/status?contractId=' + encodeURIComponent(contractId), undefined, 'cases');
+    assert.equal(statusRows.body.items.length, 4, '四条款现行态齐');
+    const rowOf = key => statusRows.body.items.find(row => row.clauseKey === key);
+    assert.equal(rowOf('cl_保密条款#1').status, 'agreed', '条款 A=agreed');
+    assert.equal(rowOf('cl_违约金条款#1').status, 'rejected', '条款 B=rejected（与 A 独立）');
+    assert.equal(rowOf('cl_管辖条款#1').suggested, true, '模型标 agreed 未人工确认仍建议态');
+    assert.equal(rowOf('cl_保密条款#1').suggested, false, '律师确认不是建议态');
+    const badRound = await rig.request('/deals/clauses/round', { contractId, clauseKey: 'x', status: 'won', source: 'lawyer', actor: 'a' }, 'cases');
+    assert.equal(badRound.status, 400, 'status 闭集外具名拒绝');
+    const noBasis = await rig.request('/deals/clauses/round', { contractId, clauseKey: 'y', status: 'agreed', source: 'counterparty', actor: '对方' }, 'cases');
+    assert.equal(noBasis.status, 400, '对方 agreed 缺依据（回稿/EML）具名拒绝');
+    const modelConfirm = await rig.request('/deals/clauses/round', { contractId, clauseKey: 'z', status: 'agreed', source: 'model', actor: '模型', confirmedBy: '某人' }, 'cases');
+    assert.equal(modelConfirm.status, 400, '模型建议带 confirmedBy 具名拒绝（模型建议不是人工确认）');
+    const chain = await rig.request('/deals/clauses/history?contractId=' + encodeURIComponent(contractId) + '&clauseKey=' + encodeURIComponent('cl_违约金条款#1'), undefined, 'cases');
+    assert.ok(chain.body.rounds.length >= 1 && chain.body.rounds.at(-1).basis.includes('msg-20261211-01'), '轮次链可回原回稿/EML 依据');
+    // 便携投影：写（parked 不投影）→ 读（候选）→ 本地新轮次不被覆盖
+    assert.deepEqual(Object.keys(projectClauses(statusRows.body.items).status).sort(),
+      ['cl_保密条款#1', 'cl_管辖条款#1', 'cl_违约金条款#1'], 'projectClauses 纯函数：parked 不投影');
+    const projection = await rig.request('/docx-metadata/negotiation', { contentBase64: (await docxBytes(doc1.id)).toString('base64'), action: 'write', items: statusRows.body.items });
+    assert.equal(projection.status, 200, '谈判投影应写入：' + JSON.stringify(projection.body));
+    assert.deepEqual(Object.keys(projection.body.projection.status).sort(), ['cl_保密条款#1', 'cl_管辖条款#1', 'cl_违约金条款#1'], 'parked 不投影（外发不泄内部搁置立场）');
+    assert.ok(!Object.values(projection.body.projection.status).includes('conceded'), 'conceded 永不由投影写出（外发不泄底线）');
+    const projectionRead = await rig.request('/docx-metadata/negotiation', { contentBase64: projection.body.contentBase64, action: 'read' });
+    assert.equal(projectionRead.body.candidateOnly, true, '回稿读面只作候选');
+    assert.equal(projectionRead.body.state.status['cl_保密条款#1'], 'agreed', '投影读回 A=agreed');
+    // 回稿旧 XML 不覆盖本地新轮次：本地推进 A → rejected，候选仍是旧 agreed
+    await round('cl_保密条款#1', 'rejected', 'lawyer', { confirmedBy: '李律师', basis: '第二轮内部评估' });
+    const afterLocal = await rig.request('/deals/clauses/status?contractId=' + encodeURIComponent(contractId) + '&clauseKey=' + encodeURIComponent('cl_保密条款#1'), undefined, 'cases');
+    assert.equal(afterLocal.body.items[0].status, 'rejected', '本地新轮次=rejected');
+    const candidateAgain = await rig.request('/docx-metadata/negotiation', { contentBase64: projection.body.contentBase64, action: 'read' });
+    assert.equal(candidateAgain.body.state.status['cl_保密条款#1'], 'agreed', '回稿旧 XML 仍是 agreed（候选）');
+    assert.equal(afterLocal.body.items[0].status, 'rejected', '读候选不改 cases 主档（旧 XML 不覆盖本地新轮次）');
+    // 旧格式回稿（含 conceded 的原件词表 XML）读取兼容 + valid-state 过滤
+    const legacyXml = '<n xmlns="https://vaquill.ai/negotiation/1" v="1">' + Buffer.from(JSON.stringify({ savedAt: 'x', status: { 旧键: 'conceded', 新键: 'bad-state' } }), 'utf8').toString('base64') + '</n>';
+    const legacyWritten = await meta.writeCustomPart(await docxBytes(doc1.id), { ns: 'https://vaquill.ai/negotiation/1', key: 'neg', value: legacyXml });
+    const legacyRead = await meta.negotiationRead(legacyWritten);
+    assert.deepEqual(legacyRead.state.status, { 旧键: 'conceded' }, 'valid-state 过滤（旧 Vaquill 命名空间兼容读取；非法状态滤除）');
+
+    // ===== A0269：台账三态 + 重序仍 verified + JS/Python 互验 + 外部重算写 signed_off 不改本地 =====
+    step('5 治理台账（三态/重序/互验/剥离/外部重算）');
+    const ledgerBytes1 = Buffer.from(ledgerSeed.body.contentBase64, 'base64');
+    const ledgerBytes2 = Buffer.from(signedBytes.body.contentBase64, 'base64');
+    const check2 = await rig.request('/docx-metadata/ledger', { contentBase64: ledgerBytes2.toString('base64'), action: 'check' });
+    assert.equal(check2.body.integrity, 'verified', '追加两事件后 verified');
+    assert.equal(check2.body.ledger.events.length, 2, '两事件在链');
+    assert.ok(check2.body.ledger.events[0].note.includes('r1'), '内部审查事件能追原 sourceRevision（note=r1）');
+    // JS 端互验 python 写的 hash（重序 key 仍 verified：JS 重序列化 sorted keys）
+    const ledgerXml = (await meta.readCustomPart(ledgerBytes2, 'https://juscite.app/governance/1')).xml;
+    const ledgerJson = />([A-Za-z0-9+/=\s]*)<[^>]*g>/.exec(ledgerXml)[1].replace(/\s+/g, '');
+    const ledgerParsed = JSON.parse(Buffer.from(ledgerJson, 'base64').toString('utf8'));
+    assert.equal(await checkIntegrity(ledgerParsed), 'verified', 'JS checkIntegrity 验 python hash（重序 key 仍 verified）');
+    const reordered = Object.fromEntries(Object.entries(ledgerParsed).reverse());
+    assert.equal(await computeIntegrity(reordered), ledgerParsed.integrity, '重序 key 稳定序列化同 hash（JS）');
+    // JS 写（ledgerAppend + ledgerToXml）→ python 验
+    const jsAppended = await (async () => {
+      const next = await metaModule.ledgerAppend(ledgerParsed, [{ at: '2026-12-11T02:00:00Z', actor: 'JS侧', action: 'reopened', note: 'JS 追加' }]);
+      const bytes = await meta.writeCustomPart(ledgerBytes2, { ns: 'https://juscite.app/governance/1', key: 'ledger', value: ledgerToXml(next) });
+      return { bytes, ledger: next };
+    })();
+    const pyVerify = await rig.request('/docx-metadata/ledger', { contentBase64: jsAppended.bytes.toString('base64'), action: 'check' });
+    assert.equal(pyVerify.body.integrity, 'verified', 'python 验 JS hash（互验一致）');
+    // 手改 payload → modified；缺 signature → unknown；剥 part → not_present
+    const tamperZip = await JSZip.loadAsync(ledgerBytes2);
+    const tamperEntry = Object.keys(tamperZip.files).find(name => name.startsWith('customXml/item') && name.endsWith('.xml'));
+    const tamperRaw = await tamperZip.file(tamperEntry).async('string');
+    const tamperB64 = />([A-Za-z0-9+/=\s]*)</.exec(tamperRaw)[1].replace(/\s+/g, '');
+    const tamperLedger = JSON.parse(Buffer.from(tamperB64, 'base64').toString('utf8'));
+    tamperLedger.summary = '被手改的摘要';
+    tamperZip.file(tamperEntry, tamperRaw.replace(/>[A-Za-z0-9+/=\s]*</, '>' + Buffer.from(JSON.stringify(tamperLedger), 'utf8').toString('base64') + '<'));
+    const tamperedBytes = await tamperZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    const tamperedCheck = await rig.request('/docx-metadata/ledger', { contentBase64: tamperedBytes.toString('base64'), action: 'check' });
+    assert.equal(tamperedCheck.body.integrity, 'modified', '手改 payload → modified');
+    const noHashLedger = { ...ledgerParsed };
+    delete noHashLedger.integrity;
+    const noHashBytes = await meta.writeCustomPart(ledgerBytes2, { ns: 'https://juscite.app/governance/1', key: 'ledger', value: ledgerToXml(noHashLedger) });
+    const noHashCheck = await rig.request('/docx-metadata/ledger', { contentBase64: noHashBytes.toString('base64'), action: 'check' });
+    assert.equal(noHashCheck.body.integrity, 'unknown', '缺 signature → unknown（不是 modified）');
+    const stripZip = await JSZip.loadAsync(ledgerBytes2);
+    for (const name of Object.keys(stripZip.files).filter(name => name.startsWith('customXml/'))) stripZip.remove(name);
+    const stripRels = await stripZip.file('_rels/.rels').async('string');
+    stripZip.file('_rels/.rels', stripRels.replace(/<Relationship [^>]*relationships\/customXml"[^>]*\/>/g, ''));
+    const strippedBytes = await stripZip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    const strippedCheck = await rig.request('/docx-metadata/ledger', { contentBase64: strippedBytes.toString('base64'), action: 'check' });
+    assert.equal(strippedCheck.body.integrity, 'not_present', '剥 part → not_present');
+    const strippedStamp = await rig.request('/docx-metadata/stamp', { contentBase64: strippedBytes.toString('base64'), action: 'read' });
+    assert.equal(strippedStamp.status, 200, '剥内部 part 不影响 docProps stamp 读取面');
+    // 外部重算 hash 写 signed_off：文件内可改，本地批准（docx_changes 事件）不变
+    const beforeChanges = await rig.request('/docx/changes?documentId=' + encodeURIComponent(doc3.id));
+    const externalCopy = await rig.request('/docx-metadata/ledger', { contentBase64: ledgerBytes1.toString('base64'), action: 'append',
+      entries: [{ at: '2026-12-11T03:00:00Z', actor: '外部持有者', action: 'signed_off', note: '外部自行重算 hash' }], status: 'signed_off' });
+    assert.equal(externalCopy.status, 200, '外部可在副本上重算 hash 写 signed_off（hash 可重算=不能防伪授权）');
+    const afterChanges = await rig.request('/docx/changes?documentId=' + encodeURIComponent(doc3.id));
+    assert.deepEqual(afterChanges.body.items.map(row => [row.id, row.status]), beforeChanges.body.items.map(row => [row.id, row.status]), '外部写 signed_off 不变本地批准（docs 主档事件零变化）');
+    const verifyCaveat = await rig.request('/docx-metadata/ledger', { contentBase64: externalCopy.body.contentBase64, action: 'check' });
+    assert.ok(/不能防伪授权|不代表法律正确/.test(verifyCaveat.body.caveat), 'UI 如实说明防篡改不防剥离/不证授权');
+
+    // ===== A0025：变更请求流（pending 列表/一次决定/仅命中本请求本文件/拒绝不写正文/批准绑定） =====
+    step('6 变更请求流（create/approve/reject/pending）');
+    const crBody = { documentId: doc1.id, baseRevision: doc1.revision, requester: '我方律师', reviewer: '复核律师甲', category: '实质', scope: ['违约金条款'], note: '违约金比例过高' };
+    const cr1 = await rig.request('/change-requests/create', crBody);
+    assert.equal(cr1.status, 200, '变更请求应创建：' + JSON.stringify(cr1.body));
+    assert.equal(cr1.body.request.status, 'pending', '新请求进 pending');
+    const cr2 = await rig.request('/change-requests/create', { ...crBody, reviewer: '复核律师乙', category: '格式', note: '格式问题' });
+    assert.equal(cr2.status, 200, '第二请求应创建');
+    const pendingList = await rig.request('/change-requests/pending?documentId=' + encodeURIComponent(doc1.id));
+    assert.equal(pendingList.body.count, 2, 'pending 列表可查');
+    const pendingByReviewer = await rig.request('/change-requests/pending?reviewer=' + encodeURIComponent('复核律师甲'));
+    assert.deepEqual(pendingByReviewer.body.items.map(row => row.id), [cr1.body.request.id], '按复核人过滤仅命中本请求');
+    const badRevision = await rig.request('/change-requests/create', { ...crBody, baseRevision: 999 });
+    assert.equal(badRevision.status, 404, 'baseRevision 不属本文书具名 404');
+    const badCategory = await rig.request('/change-requests/create', { ...crBody, category: '其他' });
+    assert.equal(badCategory.status, 400, '分类闭集外具名拒绝');
+    // approve/reject 仅命中本请求/本文件
+    const wrongDoc = await rig.request('/change-requests/approve', { id: cr1.body.request.id, documentId: doc2.id, by: '复核律师甲' });
+    assert.equal(wrongDoc.status, 404, '跨文书决定具名 404（仅命中本请求/本文件）');
+    const bytesBefore = (await docxBytes(doc1.id)).toString('base64');
+    const revisionBefore = (await rig.request('/docx/open?documentId=' + encodeURIComponent(doc1.id))).body.revision;
+    const approved = await rig.request('/change-requests/approve', { id: cr1.body.request.id, documentId: doc1.id, by: '复核律师甲', decisionNote: '同意修订' });
+    assert.equal(approved.status, 200, '批准应成功');
+    assert.ok(/律师发起原生修订写入/.test(approved.body.nextStep), '批准提示需律师发起修订写入');
+    const secondDecision = await rig.request('/change-requests/approve', { id: cr1.body.request.id, documentId: doc1.id, by: '复核律师乙' });
+    assert.equal(secondDecision.status, 409, '重复批准具名 409');
+    const concurrentSecond = await rig.request('/change-requests/reject', { id: cr1.body.request.id, documentId: doc1.id, by: '复核律师乙' });
+    assert.equal(concurrentSecond.status, 409, '并发第二决定具名 409');
+    const rejectedCr = await rig.request('/change-requests/reject', { id: cr2.body.request.id, documentId: doc1.id, by: '复核律师乙', decisionNote: '格式不改' });
+    assert.equal(rejectedCr.status, 200, '拒绝应成功');
+    const bytesAfterReject = (await docxBytes(doc1.id)).toString('base64');
+    assert.equal(bytesAfterReject, bytesBefore, '拒绝不写正文（原件字节不变）');
+    const openAfterReject = await rig.request('/docx/open?documentId=' + encodeURIComponent(doc1.id));
+    assert.equal(openAfterReject.body.revision, revisionBefore, '拒绝不升版本');
+    // 批准后律师修订写入：docx_edit 事件 reason 绑定请求 id（新版本记录绑定同请求）
+    const requestId = cr1.body.request.id;
+    const edit = await rig.tool('docx_edit', { document_id: doc1.id, expected_revision: revisionBefore, author: '我方律师',
+      edits: [{ find: '十日内', replace: '十五日内', reason: '变更请求 ' + requestId + ' 修订写入' }] });
+    assert.ok(edit.revision > revisionBefore, '批准后原生修订写入出新版本：' + JSON.stringify({ revision: edit.revision, errors: edit.errors }));
+    const changesAfter = await rig.request('/docx/changes?documentId=' + encodeURIComponent(doc1.id));
+    const boundRow = changesAfter.body.items.find(row => (row.reason || '').includes(requestId));
+    assert.ok(boundRow && boundRow.revision > cr1.body.request.baseRevision, '新版本事件 reason 绑定同请求 id（docx_changes.reason 写请求 id）');
+    const cr3 = await rig.request('/change-requests/create', { ...crBody, reviewer: '复核律师丙' });
+    assert.equal(cr3.status, 200, '第三个请求进 pending');
+    // 必补场景：重启恢复——快照/台账/请求列表重开一致
+    await rig.reopen();
+    const reopenedPending = await rig.request('/change-requests/pending?documentId=' + encodeURIComponent(doc1.id));
+    assert.equal(reopenedPending.body.count, 1, '重启后 pending 列表一致（两个已决定不入列）');
+    const reopenedSnapshot = await rig.request('/docx-metadata/snapshot', { contentBase64: (await docxBytes(doc4.id)).toString('base64'), action: 'read' });
+    assert.deepEqual(reopenedSnapshot.body.snapshot.decisions, decisions, '重启后快照恢复一致');
+    const reopenedLedger = await rig.request('/docx-metadata/ledger', { contentBase64: ledgerBytes2.toString('base64'), action: 'check' });
+    assert.equal(reopenedLedger.body.integrity, 'verified', '重启后台账一致');
+
+    // ===== 客户端三面板（esbuild 打包真实客户端源 + 元素树直驱） =====
+    step('7 客户端三面板（快照预览/复核流/谈判四态分色）');
+    const clientDir = join(repo, 'plugins', 'dsh-engine', 'docs', 'client');
+    shellRequire('node:fs').mkdirSync(join(repo, 'shell-source', 'out', 'probes'), { recursive: true });
+    const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w09-docs-client.cjs');
+    await shellRequire('esbuild').build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
+      platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+    const client = shellRequire(bundlePath).default;
+    for (const fn of ['renderReviewSnapshotPanel', 'renderChangeRequestPanel', 'renderNegotiationPanel', 'snapshotDecisionRows', 'negotiationClauseRow', 'apiCases']) {
+      assert.ok(client[fn] !== undefined, '构建产物应导出 P03-W09 面板函数：' + fn);
+    }
+    const h = shellRequire('react').createElement;
+    const collect = panel => {
+      const flat = [];
+      const walk = node => {
+        if (Array.isArray(node)) { node.forEach(walk); return; }
+        if (!node || typeof node !== 'object' || !node.props) return;
+        flat.push(node);
+        const children = node.props.children;
+        if (Array.isArray(children)) children.forEach(walk);
+        else if (children) walk(children);
+      };
+      walk(panel);
+      return flat;
+    };
+    const snapPanel = collect(client.renderReviewSnapshotPanel({ busy: false, hasCurrent: true, snap: {
+      present: true, stale: true, revision: 3, snapshot: { savedAt: 'x', sourceRevision: 1, decisions } } }));
+    assert.ok(snapPanel.some(node => node.props['data-snapshot-hint'] && /外发副本/.test(String(node.props.children))), '快照面板常显外发副本提示');
+    assert.ok(snapPanel.some(node => node.props['data-snapshot-stale']), 'stale 提示渲染（基版不符）');
+    assert.equal(snapPanel.filter(node => node.props['data-snapshot-decision']).length, 4, '恢复预览四处独立决定逐条渲染');
+    const missingPanel = collect(client.renderReviewSnapshotPanel({ busy: false, hasCurrent: true, snap: { present: false } }));
+    assert.ok(missingPanel.some(node => node.props['data-snapshot-missing']), '无快照具名空态');
+    const crPanel = collect(client.renderChangeRequestPanel({ busy: false, hasCurrent: true, form: { reviewer: '', scope: '', category: '实质', note: '' },
+      pending: [{ id: 'cr_x', category: '实质', baseRevision: 1, requester: '我方律师', reviewer: '复核律师甲' }], onCreate: () => {}, onDecide: () => {}, onRefresh: () => {} }));
+    for (const marker of ['data-cr-reviewer', 'data-cr-scope', 'data-cr-category', 'data-cr-note', 'data-cr-create', 'data-cr-pending', 'data-cr-request', 'data-cr-approve', 'data-cr-reject']) {
+      assert.ok(crPanel.some(node => node.props[marker] !== undefined), '请求复核面板应有：' + marker);
+    }
+    assert.ok(crPanel.some(node => node.props['data-cr-approve-note'] && /律师发起修订写入/.test(String(node.props.children))), '批准提示需律师发起修订写入');
+    const negRowsForPanel = [
+      { contractId, clauseKey: 'cl_A', status: 'proposed', source: 'lawyer', confirmedBy: '' },
+      { contractId, clauseKey: 'cl_B', status: 'agreed', source: 'model', confirmedBy: '' },
+      { contractId, clauseKey: 'cl_C', status: 'rejected', source: 'lawyer', confirmedBy: '李律师' },
+      { contractId, clauseKey: 'cl_D', status: 'parked', source: 'lawyer', confirmedBy: '李律师' },
+    ];
+    const negPanel = collect(client.renderNegotiationPanel({ busy: false, hasCurrent: true, form: { dealId: '', contractId: '', clauseKey: '', status: 'proposed', actor: '', source: 'lawyer', basis: '' }, onForm: () => {}, rows: negRowsForPanel,
+      contracts: [], candidate: { present: true, state: { savedAt: 'x', status: { cl_A: 'open' } } }, onLoadContracts: () => {}, onRound: () => {}, onRefresh: () => {}, onProject: () => {}, onReadCandidate: () => {} }));
+    for (const state of ['proposed', 'agreed', 'rejected', 'parked']) {
+      assert.ok(negPanel.some(node => String(node.props.className || '').includes('jd-neg-' + state)), '四态标色齐：' + state);
+    }
+    assert.ok(negPanel.some(node => node.props['data-neg-suggested']), '模型建议（未确认）虚线分色徽标');
+    assert.ok(negPanel.some(node => node.props['data-neg-confirmed']), '律师确认实线分色徽标（与建议分色）');
+    assert.ok(negPanel.some(node => node.props['data-neg-candidate'] && /只读不覆盖本地/.test(String(node.props.children))), '回稿候选只读说明（不覆盖本地新轮次）');
+    for (const marker of ['data-neg-deal', 'data-neg-contract', 'data-neg-key', 'data-neg-status', 'data-neg-source-select', 'data-neg-actor', 'data-neg-basis', 'data-neg-round', 'data-neg-project', 'data-neg-read-candidate']) {
+      assert.ok(negPanel.some(node => node.props[marker] !== undefined), '谈判面板应有：' + marker);
+    }
+    // 构建产物标记（esbuild ascii 转义形态）
+    const builtClient = shellRequire('node:fs').readFileSync(join(clientDir, 'index.js'), 'utf8');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['data-review-snapshot', 'data-change-requests', 'data-negotiation', 'data-snapshot-stale', 'data-neg-suggested', 'data-cr-approve-note', '外发副本', '模型建议', '只读不覆盖本地', '律师发起修订写入']) {
+      assert.ok(builtClient.includes(marker) || builtClient.includes(escapedLiteral(marker)), '构建产物应含本包标记：' + marker);
+    }
+
+    // ===== 检查入口：node --check 三文件 + worker --selfcheck =====
+    step('8 检查入口（node --check + worker --selfcheck）');
+    for (const file of ['plugins/dsh-engine/docs/docx-metadata.js', 'plugins/dsh-engine/docs/change-requests.js', 'plugins/dsh-engine/cases/contracts.js']) {
+      const check = spawnSync(process.execPath, ['--check', join(repo, file)], { encoding: 'utf8' });
+      assert.equal(check.status, 0, file + ' node --check 通过');
+    }
+    const pythonExe = join(repo, 'packaging', 'assets-src', 'office-runtime', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3');
+    const selfcheck = spawnSync(pythonExe, ['-X', 'utf8', workerPath, '--selfcheck'], { encoding: 'utf8' });
+    assert.equal(selfcheck.status, 0, 'review-worker.py --selfcheck 通过（受管 Python）：' + selfcheck.stderr.slice(-200));
+    assert.ok(/"stamp"/.test(selfcheck.stdout), 'selfcheck 列出四命令');
+  } finally {
+    await rig.close();
+  }
+});

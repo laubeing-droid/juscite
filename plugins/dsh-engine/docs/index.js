@@ -81,6 +81,11 @@ import { createMarkupService } from './markup.js'
 import { mountProposals, mountProposalsService } from './proposals.js'
 // P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置服务（/reviews/{lock,undo,precheck}）。
 import { createReviewsService } from './reviews.js'
+// P03-W09（A0139/A0062/A0140/A0269）：审查状态 DOCX 部件读写面（docProps stamp/customXml
+// 快照·谈判·台账；python-docx OPC part 走 review-worker 受管 Python）+ Prism 变更请求流
+// 四函数（create/approve/reject/listPending；pending 条件更新、第二决定具名 409）。
+import { createDocxMetadata, projectClauses, claimsSignedOff } from './docx-metadata.js'
+import { createChangeRequestService } from './change-requests.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
 // 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
@@ -2670,6 +2675,109 @@ export function apply(ctx, config) {
   apiRoute('/reviews/lock', ['POST'], async request => json(reviews.submitReview(await request.json())))
   apiRoute('/reviews/undo', ['POST'], async request => json(reviews.undoReviewResult(await request.json())))
   apiRoute('/reviews/precheck', ['POST'], async request => json(await reviews.precheck(await request.json())))
+  // P03-W09（A0139/A0062/A0140/A0269）：审查状态 DOCX 部件读写面（接线位=施工单写
+  // 「P03-W05 挂载行后」；json 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板）。
+  // 全部路由 bytes 进出（contentBase64），只处理标准 metadata part、不重写正文；
+  // /docx-metadata/stamp 的「已签核」门槛：声称签核必须有真状态——文件内台账
+  // signed_off+verified 且该文书无进行中审查（pending 不能导出「已签核」）。
+  const meta = createDocxMetadata({ reviewWorkerPath: join(dirname(fileURLToPath(import.meta.url)), 'review-worker.py') })
+  const changeRequests = createChangeRequestService({ db, docs })
+  const documentBytesOf = async body => {
+    const base64 = body.contentBase64 ?? body.content_base64
+    if (typeof base64 !== 'string' || !base64) throw docsError('请提供 DOCX 原件（contentBase64）')
+    const bytes = Buffer.from(base64, 'base64')
+    if (!bytes.length || bytes.toString('base64') !== base64) throw docsError('DOCX 文件数据无效')
+    return bytes
+  }
+  const signedOffStateOf = async bytes => {
+    const ledger = await meta.ledgerCheck(bytes)
+    return ledger.present && ledger.ledger?.status === 'signed_off' && ledger.integrityState === 'verified'
+  }
+  const assertExportableSigned = async (body, bytes) => {
+    if (!claimsSignedOff(body.stamp?.status)) return
+    const documentId = str(body.documentId ?? body.document_id ?? '')
+    if (documentId !== '') {
+      const pending = db.prepare("SELECT id FROM docx_reviews WHERE document_id=? AND status='generating'").get(documentId)
+      if (pending) throw docsError('该文书有进行中的审查（pending review）：不能导出「已签核」字样', 409)
+    }
+    if (!await signedOffStateOf(bytes)) {
+      throw docsError('导出带「已签核」字样须有对应状态：文件内治理台账须为 signed_off 且完整性 verified（防篡改不防剥离，均不等授权证明）', 409)
+    }
+  }
+  apiRoute('/docx-metadata/stamp', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const bytes = await documentBytesOf(body)
+    if (body.action === 'read') {
+      const data = await meta.readReviewStamp(bytes)
+      return json({ ok: true, present: data.present, properties: data.properties, juscite: data.juscite, legacy: data.legacy, source: data.source })
+    }
+    await assertExportableSigned(body, bytes)
+    const output = await meta.stampReview(bytes, body.stamp)
+    return json({ ok: true, contentBase64: output.toString('base64'), stamp: body.stamp })
+  })
+  apiRoute('/docx-metadata/snapshot', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const bytes = await documentBytesOf(body)
+    const documentId = str(body.documentId ?? body.document_id ?? '')
+    const currentRevision = documentId === '' ? null : docs.getDocument(documentId)?.revision ?? null
+    if (body.action === 'write') {
+      const snapshot = body.snapshot
+      if (!snapshot || typeof snapshot !== 'object') throw docsError('snapshot.write 需要 snapshot 对象')
+      if (typeof snapshot.decisions !== 'object' || snapshot.decisions === null) throw docsError('审查快照需要 decisions（独立决定集）')
+      const output = await meta.snapshotWrite(bytes, snapshot)
+      return json({ ok: true, contentBase64: output.toString('base64'), snapshot })
+    }
+    const { present, snapshot } = await meta.snapshotRead(bytes)
+    // 邮件回稿/改页眉结构后基版不符 → stale 提示（恢复核原件源版匹配；body 相同而页眉/结构已变仍 stale）。
+    const stale = Boolean(present && snapshot && currentRevision !== null
+      && Number.isSafeInteger(Number(snapshot.sourceRevision)) && Number(snapshot.sourceRevision) !== Number(currentRevision))
+    return json({ ok: true, present, snapshot: present ? snapshot : null,
+      ...(present && !snapshot ? { reason: '快照部件存在但载荷无效：不恢复、不触发审查已完成' } : {}), stale })
+  })
+  apiRoute('/docx-metadata/negotiation', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const bytes = await documentBytesOf(body)
+    if (body.action === 'write') {
+      // items=cases 条款主档行（proposed/agreed/rejected/parked）→ projectClauses 便携投影
+      //（parked 不投影、conceded 永不写出——外发不泄内部底线）。
+      const projection = projectClauses(body.items)
+      const output = await meta.negotiationWrite(bytes, projection)
+      return json({ ok: true, contentBase64: output.toString('base64'), projection })
+    }
+    // 读面只返回候选（外部带回状态视为对方/历史陈述待核）：不改 cases 主档、不覆盖本地新轮次。
+    const { present, state } = await meta.negotiationRead(bytes)
+    return json({ ok: true, present, state, candidateOnly: true,
+      note: present ? '回稿旧 XML 只作候选：请对照 cases 条款主档人工核对，不自动覆盖本地较新轮次' : '' })
+  })
+  apiRoute('/docx-metadata/ledger', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const bytes = await documentBytesOf(body)
+    if (body.action === 'append') {
+      const entries = body.entries
+      if (!Array.isArray(entries) || !entries.length) throw docsError('ledger.append 需要 entries（事件数组）')
+      const { output, ledger, integrityState } = await meta.ledgerAppendBytes(bytes, entries,
+        body.status ? { status: String(body.status) } : {})
+      return json({ ok: true, contentBase64: output.toString('base64'), ledger, integrity: integrityState })
+    }
+    const { present, ledger, integrityState } = await meta.ledgerCheck(bytes)
+    return json({ ok: true, present, ledger, integrity: integrityState,
+      caveat: 'hash 可重算、整 part 可剥：verified 只表示 payload 与 hash 匹配，不代表法律正确/授权身份/未被剥离' })
+  })
+  apiRoute('/docx-metadata/verify', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const bytes = await documentBytesOf(body)
+    const stamp = await meta.readReviewStamp(bytes)
+    const snapshot = await meta.snapshotRead(bytes)
+    const negotiation = await meta.negotiationRead(bytes)
+    const ledger = await meta.ledgerCheck(bytes)
+    return json({ ok: true, stamp, snapshot: { present: snapshot.present, snapshot: snapshot.snapshot },
+      negotiation: { present: negotiation.present, state: negotiation.state }, ledger })
+  })
+  // P03-W09（A0025）：变更请求流（Prism 四函数语义；create/approve/reject/pending）。
+  apiRoute('/change-requests/create', ['POST'], async request => json(changeRequests.create(await request.json())))
+  apiRoute('/change-requests/approve', ['POST'], async request => json(changeRequests.approve(await request.json())))
+  apiRoute('/change-requests/reject', ['POST'], async request => json(changeRequests.reject(await request.json())))
+  apiRoute('/change-requests/pending', ['GET', 'HEAD'], async request => json(changeRequests.listPending(Object.fromEntries(new URL(request.url).searchParams))))
   // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
   // translateSegments 具名 503 translation_session_unavailable，fail closed）。
   mountTranslation(ctx, { db, docx: docxService, apiRoute, json })

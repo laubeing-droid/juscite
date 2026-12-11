@@ -20,6 +20,8 @@
     "tools.js",
     "review.js",
     "review-worker.py",
+    "docx-metadata.js",
+    "change-requests.js",
     "ocr-pipeline.js",
     "ocr-pipeline-worker.py",
     "annotations.js",

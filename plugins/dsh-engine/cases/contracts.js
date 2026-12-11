@@ -43,6 +43,10 @@ const CONTRACT_STATUSES = ['not_reviewed', 'no_action', 'consent_pending', 'outr
   'consent_obtained', 'assignment_complete', 'waived', 'refused', 'coc_triggered']
 /** 逐 prong 判定闭集：未知永远合法（未读/口头/side letter 保待核）。 */
 const VERDICTS = ['yes', 'no', 'unknown']
+/** P03-W09（A0140）：合同条款谈判状态闭集（施工单四态；docs 侧便携投影另行映射）。 */
+const CLAUSE_MASTER_STATUSES = ['proposed', 'agreed', 'rejected', 'parked']
+/** 条款状态来源闭集：模型建议/律师确认/对方陈述/导入——模型建议不是人工确认。 */
+const CLAUSE_SOURCES = ['model', 'lawyer', 'counterparty', 'import']
 
 const day = (value, label) => {
   const text = String(value ?? '').trim()
@@ -183,6 +187,18 @@ export function createContractsService({ cases }) {
     revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,
     UNIQUE(contract_id,prong));
     CREATE INDEX IF NOT EXISTS idx_contract_prongs_deal ON contract_prongs(deal_id,contract_id)`)
+  // P03-W09（A0140）：合同条款谈判状态主档（本包只追加；deals 既有表零改动）。
+  // clause_key=调用方给的稳定键（同文重复条款用 稳定ID+occurrence，禁止名称前缀碰撞）；
+  // 轮次链单独落表（history 按 clause_key 回放），条款行只存现行态+最新轮次 id。
+  db.exec(`CREATE TABLE IF NOT EXISTS case_contract_clauses(
+    id TEXT PRIMARY KEY,contract_id TEXT NOT NULL,clause_key TEXT NOT NULL,status TEXT NOT NULL,
+    source TEXT NOT NULL,confirmed_by TEXT,round_id TEXT,updated_at INTEGER NOT NULL,
+    UNIQUE(contract_id,clause_key));
+    CREATE TABLE IF NOT EXISTS case_contract_rounds(
+    id TEXT PRIMARY KEY,contract_id TEXT NOT NULL,clause_key TEXT NOT NULL,status TEXT NOT NULL,
+    actor TEXT NOT NULL,source TEXT NOT NULL,confirmed_by TEXT NOT NULL DEFAULT '',
+    basis TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS idx_case_contract_rounds ON case_contract_rounds(contract_id,clause_key,created_at)`)
   // P08-W06（A0028）：deal_contracts 续约窗口字段 ALTER——当期 term_end/renewal_period/
   // notice_method(receipt-or-dispatch)/cancel_effective/transit_buffer_days/send_by/
   // date_basis_json（原件 revision 与日期依据、条款 quote/版本、CLM 对照、日历未知标记）/
@@ -648,6 +664,75 @@ export function createContractsService({ cases }) {
       scope: '人工批处理一次分级；结果为待核安排；真正取消/发送由律师控制；迟到报告保留条款 quote 与版本（dateBasis.clause_quote/source_version）。' }
   }
 
+  /** ===== P03-W09（A0140）：合同条款谈判状态主档（现行态/轮次/链） =====
+   * 本包追加，deals 既有函数零改动。写=recordRound 单一写路径（clauseStatus 写模式委托）；
+   * 模型建议不是人工确认（model 来源拒绝带 confirmed_by）；对方来源的 agreed/rejected 必须
+   * 给依据（可回原回稿/EML）；docs 侧便携投影只读本表，不反写（回稿旧 XML 不覆盖本地新轮次）。 */
+  const clauseContract = (contractId) => {
+    const row = db.prepare('SELECT * FROM deal_contracts WHERE id=?').get(String(contractId ?? ''))
+    if (!row) throw new NamedApiError('not_found', '合同行不存在（条款状态挂在已登记合同行下）', 404)
+    return row
+  }
+  const clauseNow = (row) => ({
+    contractId: row.contract_id, clauseKey: row.clause_key, status: row.status, source: row.source,
+    confirmedBy: row.confirmed_by ?? '', roundId: row.round_id ?? '', updatedAt: row.updated_at,
+    suggested: row.source === 'model' && !(row.confirmed_by ?? ''),
+  })
+  const recordRound = (input) => transaction(() => {
+    const contract = clauseContract(input?.contractId)
+    const clauseKey = String(input?.clauseKey ?? '').trim()
+    if (!clauseKey) throw invalid('请填写 clauseKey（稳定条款键：稳定 ID+occurrence，同文重复条款不并键）')
+    const status = String(input?.status ?? '').trim()
+    if (!CLAUSE_MASTER_STATUSES.includes(status)) throw invalid('status 闭集：' + CLAUSE_MASTER_STATUSES.join('/'))
+    const source = String(input?.source ?? '').trim()
+    if (!CLAUSE_SOURCES.includes(source)) throw invalid('source 闭集：' + CLAUSE_SOURCES.join('/'))
+    const actor = String(input?.actor ?? '').trim()
+    if (!actor) throw invalid('请填写 actor（谁作出的本轮状态）')
+    const confirmedBy = String(input?.confirmedBy ?? '').trim()
+    if (confirmedBy && source === 'model') throw invalid('模型建议不是人工确认：model 来源不带 confirmedBy，请由律师另行 recordRound 确认')
+    if (confirmedBy && source !== 'lawyer') throw invalid('人工确认（confirmedBy）只随 lawyer 来源登记')
+    const basis = String(input?.basis ?? '').trim()
+    if ((source === 'counterparty') && ['agreed', 'rejected'].includes(status) && !basis) {
+      throw invalid('对方来源的 agreed/rejected 必须登记依据（basis，可回原回稿/EML）')
+    }
+    const now = Date.now(), roundId = `rnd_${randomUUID()}`
+    db.prepare(`INSERT INTO case_contract_rounds(id,contract_id,clause_key,status,actor,source,confirmed_by,basis,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`)
+      .run(roundId, contract.id, clauseKey, status, actor, source, confirmedBy, basis, now)
+    db.prepare(`INSERT INTO case_contract_clauses(id,contract_id,clause_key,status,source,confirmed_by,round_id,updated_at)
+      VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(contract_id,clause_key) DO UPDATE SET status=excluded.status,source=excluded.source,
+      confirmed_by=excluded.confirmed_by,round_id=excluded.round_id,updated_at=excluded.updated_at`)
+      .run(`ccl_${randomUUID()}`, contract.id, clauseKey, status, source, confirmedBy || null, roundId, now)
+    cases.appendAudit('contract.clause.round', `${contract.id}:${clauseKey}`, { status, source, actor })
+    const row = db.prepare('SELECT * FROM case_contract_clauses WHERE contract_id=? AND clause_key=?').get(contract.id, clauseKey)
+    return { ok: true, clause: clauseNow(row), roundId }
+  })
+  /** 读现行态（无 status=读；带 status=写并返回现行态——与 recordRound 同一写路径，不另起实现）。 */
+  const clauseStatus = (input) => {
+    const contract = clauseContract(input?.contractId)
+    const clauseKey = String(input?.clauseKey ?? '').trim()
+    if (input?.status === undefined || input?.status === null || input?.status === '') {
+      const rows = db.prepare('SELECT * FROM case_contract_clauses WHERE contract_id=? ORDER BY clause_key')
+        .all(contract.id)
+        .filter((row) => !clauseKey || row.clause_key === clauseKey)
+      return { ok: true, contractId: contract.id, items: rows.map(clauseNow), count: rows.length }
+    }
+    return recordRound({ ...input, contractId: contract.id })
+  }
+  /** 轮次链：按 (contractId, clauseKey) 升序回放（重排/多轮不塌缩）。 */
+  const history = (input) => {
+    const contract = clauseContract(input?.contractId)
+    const clauseKey = String(input?.clauseKey ?? '').trim()
+    if (!clauseKey) throw invalid('请填写 clauseKey（轮次链按条款键回放）')
+    const rows = db.prepare(`SELECT * FROM case_contract_rounds WHERE contract_id=? AND clause_key=?
+      ORDER BY created_at,id`).all(contract.id, clauseKey)
+    return { ok: true, contractId: contract.id, clauseKey,
+      rounds: rows.map((row) => ({ id: row.id, status: row.status, actor: row.actor, source: row.source,
+        confirmedBy: row.confirmed_by ?? '', basis: row.basis ?? '', createdAt: row.created_at })),
+      count: rows.length }
+  }
+
   /** 展示面：deal 主档 + 现行 PA 定义 + 分层行与可复算总数。 */
   const present = (id) => {
     const row = deal(id)
@@ -703,7 +788,8 @@ export function createContractsService({ cases }) {
   }
 
   return { db, dealAdd, paDefinitionSet, itemAdd, itemUpdate, consentAdd, consentUpdate, contractAdd, contractUpdate,
-    prongSet, postClosingUpdate, postClosingConfirm, scheduleGenerate, renewalGrade, dealGet, dealsList, obligationList, consentList, dealExport }
+    prongSet, postClosingUpdate, postClosingConfirm, scheduleGenerate, renewalGrade, dealGet, dealsList, obligationList, consentList, dealExport,
+    clauseStatus, recordRound, history }
 }
 
 /**
@@ -754,6 +840,17 @@ export function mountContracts(ctx, service) {
   route('/post-closing/confirm', ['POST'], (_request, input) => service.postClosingConfirm(input))
   // P08-W06（A0028）：续约窗口人工批处理——启动一次逐条分级并回写 window_grade。
   route('/renewals/grade', ['POST'], (_request, input) => service.renewalGrade(input))
+  // P03-W09（A0140）：合同条款谈判状态主档面（现行态读写/轮次登记/轮次链回放）。
+  route('/clauses/status', ['GET', 'HEAD', 'POST'], (request, input) => {
+    if (request.method === 'POST') return service.clauseStatus(input)
+    const q = new URL(request.url).searchParams
+    return service.clauseStatus({ contractId: q.get('contractId') ?? '', clauseKey: q.get('clauseKey') ?? '' })
+  })
+  route('/clauses/round', ['POST'], (_request, input) => service.recordRound(input))
+  route('/clauses/history', ['GET', 'HEAD'], (request) => {
+    const q = new URL(request.url).searchParams
+    return service.history({ contractId: q.get('contractId') ?? '', clauseKey: q.get('clauseKey') ?? '' })
+  })
   route('/schedule', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
     const schedule = service.scheduleGenerate({ dealId: q.get('dealId') ?? '' })

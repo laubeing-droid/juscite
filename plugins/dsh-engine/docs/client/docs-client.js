@@ -569,6 +569,11 @@
     // 读失败置 null 不沿用旧值——无选区面板隐藏）。
     const [selectionTool, setSelectionTool] = useState({ tool: 'rewrite', busy: false, cancelled: false, error: '', snapshot: null, result: null, conflict: null })
     const [selectionLive, setSelectionLive] = useState(null)
+    // P03-W09：审查快照（决定集写入/恢复预览）+ 请求复核流 + 谈判状态（cases 合同联动）状态。
+    const [snap, setSnap] = useState(null)
+    const [crForm, setCrForm] = useState({ reviewer: '', scope: '', category: '实质', note: '' }), [crPending, setCrPending] = useState([])
+    const [negForm, setNegForm] = useState({ dealId: '', contractId: '', clauseKey: '', status: 'proposed', actor: '', source: 'lawyer', basis: '' })
+    const [negRows, setNegRows] = useState([]), [negContracts, setNegContracts] = useState([]), [negCandidate, setNegCandidate] = useState(null)
     const salvageSnapshot = async () => {
       salvageTimer.current = null
       if (!editor.current || !dirtyRef.current || !documentRef.current) return
@@ -684,6 +689,89 @@
       if (!documentRef.current) throw new Error('先打开文书')
       const result = await api('review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(documentRef.current.id))
       if (alive.current) setCompliance(state => ({ ...state, manifest: result }))
+    })
+    // ===== P03-W09：审查快照 / 请求复核 / 谈判状态（cases 合同联动）动作 =====
+    const readReviewSnapshotState = async () => {
+      if (!documentRef.current) return
+      const opened = await fetchDocxOpen(documentRef.current.id, documentRef.current.revision)
+      const result = await api('docx-metadata/snapshot', { contentBase64: opened.contentBase64, action: 'read', documentId: documentRef.current.id })
+      if (alive.current) setSnap({ ...result, revision: documentRef.current.revision })
+    }
+    // 写入审查快照：先保存未决草稿（保存前写入），拉当前决定集（docx_changes 现行状态，
+    // 未接受/未拒绝按 pending），经 /docx-metadata/snapshot 写入内部 customXml 部件，
+    // 再经现 docx/save 出新版本让快照随文件走。外发剥离不在此面（外发 ZIP 归交付打包）。
+    const writeReviewSnapshot = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      const changes = await api('docx/changes?documentId=' + encodeURIComponent(documentRef.current.id))
+      const decisions = {}
+      for (const row of changes.items || []) decisions[String(row.id)] = ['accepted', 'rejected'].includes(row.status) ? row.status : 'pending'
+      const opened = await fetchDocxOpen(documentRef.current.id, documentRef.current.revision)
+      const result = await api('docx-metadata/snapshot', { contentBase64: opened.contentBase64, action: 'write',
+        snapshot: { savedAt: new Date().toISOString(), sourceRevision: documentRef.current.revision,
+          result: { documentId: documentRef.current.id, title: documentRef.current.title }, decisions } })
+      await api('docx/save', { documentId: documentRef.current.id, expectedRevision: documentRef.current.revision,
+        contentBase64: result.contentBase64, note: '写入审查快照（内部 customXml 部件）' })
+      await refresh()
+      await readReviewSnapshotState()
+      if (alive.current) setNotice('审查快照已写入内部部件（决定 ' + Object.keys(decisions).length + ' 条）；外发稿件请走「外发副本」。')
+    })
+    const refreshChangeRequests = async () => {
+      if (!documentRef.current) return
+      const result = await api('change-requests/pending?documentId=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setCrPending(result.items || [])
+    }
+    const createChangeRequest = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('change-requests/create', { documentId: documentRef.current.id, baseRevision: documentRef.current.revision,
+        requester: '我方律师', reviewer: crForm.reviewer.trim(), category: crForm.category,
+        scope: crForm.scope.split(/[,，;；\s]+/).filter(Boolean), note: crForm.note.trim() })
+      await refreshChangeRequests()
+      if (alive.current) setNotice('变更请求已创建（pending）· ' + result.request.id + ' · 复核人 ' + result.request.reviewer)
+    })
+    const decideChangeRequest = (row, action) => act(async () => {
+      const result = action === 'approve'
+        ? await api('change-requests/approve', { id: row.id, documentId: documentRef.current.id, by: '我方律师' })
+        : await api('change-requests/reject', { id: row.id, documentId: documentRef.current.id, by: '我方律师' })
+      await refreshChangeRequests()
+      if (alive.current) setNotice(result.nextStep)
+    })
+    const refreshNegRows = async () => {
+      if (!negForm.contractId) return
+      const result = await apiCases('deals/clauses/status?contractId=' + encodeURIComponent(negForm.contractId))
+      if (alive.current) setNegRows(result.items || [])
+    }
+    const loadNegContracts = () => act(async () => {
+      if (!negForm.dealId.trim()) throw new Error('先填交易 id（dealId）')
+      const result = await apiCases('deals/item?id=' + encodeURIComponent(negForm.dealId.trim()))
+      const rows = result.contracts || []
+      if (alive.current) { setNegContracts(rows); if (rows.length && !rows.some(row => row.id === negForm.contractId)) setNegForm(state => ({ ...state, contractId: rows[0].id })) }
+    })
+    const recordNegRound = () => act(async () => {
+      const actor = negForm.actor.trim() || '我方律师'
+      const result = await apiCases('deals/clauses/round', { contractId: negForm.contractId, clauseKey: negForm.clauseKey.trim(),
+        status: negForm.status, actor, source: negForm.source, basis: negForm.basis.trim(),
+        ...(negForm.source === 'lawyer' ? { confirmedBy: actor } : {}) })
+      await refreshNegRows()
+      if (alive.current) setNotice('已登记谈判轮次 · ' + result.clause.clauseKey + ' → ' + result.clause.status
+        + (result.clause.suggested ? '（模型建议·未人工确认）' : ''))
+    })
+    // 谈判便携投影：cases 主档行 → projectClauses（parked 不投影、conceded 不写出）写入
+    // 文书内部部件（经现 save 出新版本）；回稿候选只读，不覆盖本地新轮次。
+    const projectNegotiation = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const opened = await fetchDocxOpen(documentRef.current.id, documentRef.current.revision)
+      const result = await api('docx-metadata/negotiation', { contentBase64: opened.contentBase64, action: 'write', items: negRows })
+      await api('docx/save', { documentId: documentRef.current.id, expectedRevision: documentRef.current.revision,
+        contentBase64: result.contentBase64, note: '写入谈判状态便携投影（内部 customXml 部件）' })
+      await refresh()
+      if (alive.current) setNotice('谈判投影已写入内部部件（' + Object.keys(result.projection.status).length + ' 条；parked 不投影、conceded 不外发）。')
+    })
+    const readNegCandidate = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const opened = await fetchDocxOpen(documentRef.current.id, documentRef.current.revision)
+      const result = await api('docx-metadata/negotiation', { contentBase64: opened.contentBase64, action: 'read' })
+      if (alive.current) setNegCandidate(result)
     })
     // P03-W02 A0114：结构提案区动作——列表轮询、应用、成组接受/拒绝（structural-*）。
     // dirty 保草稿、冲突不自动载新稿：任何失败按 act 既有 error 面具名显示，不动本地稿。
@@ -1197,6 +1285,9 @@
       hydrateStatuses().catch(() => {})
       // P03-W13：打开文书顺带检测上次未结束的外部编辑会话（recoveryPane 数据面）。
       refreshExternalEditSessions().catch(() => {})
+      // P03-W09：重开/回稿即读审查快照恢复预览（stale 判定在路由侧按基版比对）与待处理复核请求。
+      readReviewSnapshotState().catch(() => {})
+      refreshChangeRequests().catch(() => {})
     }
     async function saveAsCopy() {
       if (!editor.current || !documentRef.current) return
@@ -1660,6 +1751,11 @@
           // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
           renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
           renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: value => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview }),
+          // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
+          // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。
+          renderReviewSnapshotPanel({ busy, hasCurrent: !!current, snap, onWrite: writeReviewSnapshot, onRead: readReviewSnapshotState }),
+          renderChangeRequestPanel({ busy, hasCurrent: !!current, form: crForm, onForm: setCrForm, pending: crPending, onCreate: createChangeRequest, onDecide: decideChangeRequest, onRefresh: refreshChangeRequests }),
+          renderNegotiationPanel({ busy, hasCurrent: !!current, form: negForm, onForm: setNegForm, rows: negRows, contracts: negContracts, candidate: negCandidate, onLoadContracts: loadNegContracts, onRound: recordNegRound, onRefresh: refreshNegRows, onProject: projectNegotiation, onReadCandidate: readNegCandidate }),
           renderTurnGroups({ busy, proposals, onDownload: group => downloadTurnFinal(group) }),
           // P03-W03：文档往来（发出/回稿）、条款沿革、对方 markup 逐条处置、修订
           // 登记提案四区（各子区命名前缀 exchanges-/history-/markup-/proposals-，
@@ -3102,8 +3198,109 @@
       return { id: String(thread.commentId), status: 'failed_target', reason: String((failure && failure.message) || failure || '回复无法写入') }
     }
   }
-  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  // ---- P03-W09（A0139/A0062/A0140/A0025）：审查快照/请求复核/谈判状态三面板 ------------
+  // cases 域同源请求（谈判状态主档在 cases 合同行：/api/juscite-cases/deals/clauses/*）。
+  async function apiCases(path, body) {
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-cases/' + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+    const value = JSON.parse(response.body)
+    if (!response.ok || value.ok === false) throw new Error(value.message || value.error || '案件域操作未完成')
+    return value
+  }
+  // 快照决定预览行（恢复面：四处独立决定逐条显示 + stale 提示由面板头渲染）。
+  function snapshotDecisionRows(snapshot) {
+    const decisions = snapshot && typeof snapshot.decisions === 'object' && snapshot.decisions ? Object.entries(snapshot.decisions) : []
+    if (!decisions.length) return [h('p', { className: 'jd-muted', key: 'empty' }, '快照无独立决定记录。')]
+    return decisions.map(([id, status]) => h('div', { className: 'jd-snapshot-row', key: id, 'data-snapshot-decision': id },
+      h('span', null, id),
+      h('span', { className: 'jd-decision-' + status }, status === 'accepted' ? '已接受' : status === 'rejected' ? '已拒绝' : '待决')))
+  }
+  // 侧栏「审查快照」区：保存前把当前审查决定集写入内部 customXml 快照（动作在 DocsPage
+  // writeReviewSnapshot）；重开/邮件回稿读快照恢复同四处独立决定预览（stale 提示在数据面）。
+  // 外发提示常显：外发 ZIP 前剥离内部风险/底线 part，只留 DMS stamp（剥离执行归 W52 交付打包）。
+  function renderReviewSnapshotPanel({ busy, hasCurrent, snap, onWrite, onRead }) {
+    return h('section', { className: 'jd-stage', 'aria-label': '审查快照', 'data-review-snapshot': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '审查快照'),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || !hasCurrent, 'data-snapshot-write': '1', onClick: onWrite }, '写入审查快照'),
+          h('button', { type: 'button', disabled: busy || !hasCurrent, 'data-snapshot-read': '1', onClick: onRead }, '读快照恢复预览'))),
+      h('p', { className: 'jd-muted', 'data-snapshot-hint': '1' }, '决定集写入内部 customXml 部件随文件走；外发稿件请走「外发副本」——外发 ZIP 前剥离内部风险/底线部件，只留 DMS 可读 stamp。'),
+      !hasCurrent ? null : !snap || snap.present === undefined
+        ? h('p', { className: 'jd-muted' }, '尚未读取快照。')
+        : snap.present === false || !snap.snapshot
+          ? h('p', { className: 'jd-muted', 'data-snapshot-missing': '1' }, snap.reason || '本文书暂无审查快照。')
+          : h('div', { className: 'jd-snapshot-preview', 'data-snapshot-preview': '1' },
+              snap.stale && h('p', { className: 'jd-notice', 'data-snapshot-stale': '1' }, '快照基版 r' + snap.snapshot.sourceRevision + ' 与当前 r' + snap.revision + ' 不同：以下为旧审查记录预览（回稿可能已改页眉/结构，勿直接当作现行结论）。'),
+              snapshotDecisionRows(snap.snapshot)))
+  }
+  // 侧栏「请求复核」区：复核人/范围/分类表单 + pending 列表 + 批准/拒绝（批准提示需律师
+  // 发起修订写入；拒绝不写正文）。
+  function renderChangeRequestPanel({ busy, hasCurrent, form, onForm, pending, onCreate, onDecide, onRefresh }) {
+    return h('section', { className: 'jd-stage', 'aria-label': '请求复核', 'data-change-requests': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '请求复核'),
+        h('button', { type: 'button', disabled: busy || !hasCurrent, 'data-cr-refresh': '1', onClick: onRefresh }, '刷新')),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { value: form.reviewer, placeholder: '复核人', 'aria-label': '复核人', 'data-cr-reviewer': '1', onChange: event => onForm({ ...form, reviewer: event.target.value }) }),
+        h('input', { value: form.scope, placeholder: '范围（逗号分隔）', 'aria-label': '范围', 'data-cr-scope': '1', onChange: event => onForm({ ...form, scope: event.target.value }) }),
+        h('select', { value: form.category, 'aria-label': '意见分类', 'data-cr-category': '1', onChange: event => onForm({ ...form, category: event.target.value }) },
+          ['实质', '格式', '文字'].map(kind => h('option', { value: kind, key: kind }, kind))),
+        h('input', { value: form.note, placeholder: '说明（可选）', 'aria-label': '说明', 'data-cr-note': '1', onChange: event => onForm({ ...form, note: event.target.value }) }),
+        h('button', { type: 'button', disabled: busy || !hasCurrent || !form.reviewer.trim(), 'data-cr-create': '1', onClick: onCreate }, '创建请求')),
+      h('p', { className: 'jd-muted', 'data-cr-approve-note': '1' }, '批准后需律师发起修订写入：修订事件 reason 绑定请求 id，新版本即该请求的落实记录；拒绝不写正文。'),
+      h('div', { 'data-cr-pending': '1' },
+        pending.length ? pending.map(row => h('div', { className: 'jd-cr-row', key: row.id, 'data-cr-request': row.id },
+          h('span', null, row.id.slice(0, 12) + '… · ' + row.category + ' · 基版 r' + row.baseRevision),
+          h('small', { className: 'jd-muted' }, '请求人 ' + row.requester + ' → 复核人 ' + row.reviewer),
+          h('button', { type: 'button', disabled: busy, 'data-cr-approve': '1', onClick: () => onDecide(row, 'approve') }, '批准'),
+          h('button', { type: 'button', disabled: busy, 'data-cr-reject': '1', onClick: () => onDecide(row, 'reject') }, '拒绝')))
+        : h('p', { className: 'jd-muted' }, '无待处理复核请求。')))
+  }
+  // 谈判状态四态标色 chip：模型建议（未人工确认）虚线描边、律师确认实线描边——模型建议
+  // 与人工确认分色（A0140：模型标 agreed 未人工确认仍建议态）。
+  const NEGOTIATION_STATUS_LABELS = { proposed: '提议中', agreed: '已商定', rejected: '已拒绝', parked: '搁置' }
+  function negotiationClauseRow(row) {
+    const suggested = row.source === 'model' && !row.confirmedBy
+    return h('div', { className: 'jd-cr-row', key: row.clauseKey, 'data-neg-clause': row.clauseKey },
+      h('span', { className: 'jd-neg-chip jd-neg-' + row.status }, NEGOTIATION_STATUS_LABELS[row.status] || row.status),
+      h('span', null, row.clauseKey),
+      suggested
+        ? h('span', { className: 'jd-neg-chip jd-neg-suggested', 'data-neg-suggested': '1' }, '模型建议·未确认')
+        : (row.confirmedBy ? h('span', { className: 'jd-neg-chip jd-neg-confirmed', 'data-neg-confirmed': '1' }, '律师确认 ' + row.confirmedBy)
+          : h('span', { className: 'jd-muted', 'data-neg-source': row.source }, { model: '模型建议', lawyer: '律师登记', counterparty: '对方陈述', import: '导入' }[row.source] || row.source)))
+  }
+  // 侧栏「谈判状态」区（cases 合同联动）：轮次登记（含回稿/EML 依据）、现行四态、便携
+  // 投影写入与回稿候选读取（候选只读，不覆盖本地新轮次）。
+  function renderNegotiationPanel({ busy, hasCurrent, form, onForm, rows, contracts, candidate, onLoadContracts, onRound, onRefresh, onProject, onReadCandidate }) {
+    return h('section', { className: 'jd-stage', 'aria-label': '谈判状态', 'data-negotiation': '1' },
+      h('h2', null, '谈判状态（cases 合同联动）'),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { value: form.dealId, placeholder: '交易 id（dealId）', 'aria-label': '交易 id', 'data-neg-deal': '1', onChange: event => onForm({ ...form, dealId: event.target.value }) }),
+        h('select', { value: form.contractId, 'aria-label': '合同行', 'data-neg-contract': '1', onChange: event => onForm({ ...form, contractId: event.target.value }) },
+          h('option', { value: '', key: '' }, '选择合同行'),
+          contracts.map(row => h('option', { value: row.id, key: row.id }, row.name))),
+        h('button', { type: 'button', disabled: busy || !form.dealId.trim(), 'data-neg-load': '1', onClick: onLoadContracts }, '载入合同行')),
+      h('div', { className: 'jd-cr-row' },
+        h('input', { value: form.clauseKey, placeholder: '条款稳定键', 'aria-label': '条款稳定键', 'data-neg-key': '1', onChange: event => onForm({ ...form, clauseKey: event.target.value }) }),
+        h('select', { value: form.status, 'aria-label': '谈判状态', 'data-neg-status': '1', onChange: event => onForm({ ...form, status: event.target.value }) },
+          Object.entries(NEGOTIATION_STATUS_LABELS).map(([value, label]) => h('option', { value, key: value }, label))),
+        h('select', { value: form.source, 'aria-label': '来源', 'data-neg-source-select': '1', onChange: event => onForm({ ...form, source: event.target.value }) },
+          h('option', { value: 'lawyer', key: 'lawyer' }, '律师确认'), h('option', { value: 'model', key: 'model' }, '模型建议'),
+          h('option', { value: 'counterparty', key: 'counterparty' }, '对方陈述'), h('option', { value: 'import', key: 'import' }, '导入')),
+        h('input', { value: form.actor, placeholder: '操作人', 'aria-label': '操作人', 'data-neg-actor': '1', onChange: event => onForm({ ...form, actor: event.target.value }) }),
+        h('input', { value: form.basis, placeholder: '依据（回稿/EML）', 'aria-label': '依据', 'data-neg-basis': '1', onChange: event => onForm({ ...form, basis: event.target.value }) }),
+        h('button', { type: 'button', disabled: busy || !form.contractId || !form.clauseKey.trim(), 'data-neg-round': '1', onClick: onRound }, '登记轮次'),
+        h('button', { type: 'button', disabled: busy || !form.contractId, 'data-neg-refresh': '1', onClick: onRefresh }, '刷新')),
+      h('div', { 'data-neg-rows': '1' },
+        rows.length ? rows.map(negotiationClauseRow) : h('p', { className: 'jd-muted' }, '尚无条款谈判状态。')),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || !hasCurrent || !rows.length, 'data-neg-project': '1', onClick: onProject }, '写便携投影到文书'),
+        h('button', { type: 'button', disabled: busy || !hasCurrent, 'data-neg-read-candidate': '1', onClick: onReadCandidate }, '读回稿谈判候选')),
+      candidate && h('p', { className: 'jd-muted', 'data-neg-candidate': '1' },
+        candidate.present && candidate.state
+          ? '回稿候选（只读不覆盖本地）：' + Object.entries(candidate.state.status).map(([key, state]) => key + '=' + state).join('、')
+          : '文书内无谈判投影部件。'))
+  }
+  const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }
