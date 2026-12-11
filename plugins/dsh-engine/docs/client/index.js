@@ -2557,6 +2557,29 @@ function trackedBulkWorkset(items, bulk) {
   if (bulk.grain === "author") return bulk.author === "" ? [] : items.filter((row) => row.author === bulk.author);
   return items;
 }
+var trackChains = /* @__PURE__ */ new WeakMap();
+function serializeTrackChanges(native, wanted, fn) {
+  const api2 = typeof native === "function" ? native() : native;
+  if (!api2 || typeof api2.asc_SetLocalTrackRevisions !== "function") return Promise.reject(new Error("\u5148\u6253\u5F00\u6587\u4E66\u5E76\u8F7D\u5165\u7F16\u8F91\u5668"));
+  const chain = trackChains.get(api2) || Promise.resolve();
+  const op = () => (async () => {
+    const prior = wanted === null ? void 0 : Boolean(api2.asc_GetLocalTrackRevisions());
+    if (wanted !== null) api2.asc_SetLocalTrackRevisions(wanted === "suggesting");
+    try {
+      return await fn();
+    } finally {
+      if (wanted !== null) {
+        api2.asc_SetLocalTrackRevisions(prior);
+        if (Boolean(api2.asc_GetLocalTrackRevisions()) !== prior) throw new Error("\u4FEE\u8BA2\u6A21\u5F0F\u672A\u80FD\u8FD8\u539F\uFF08\u6587\u6863\u4E0D\u5F97\u6B8B\u7559\u4FEE\u8BA2\u5F00\u5173\u53D8\u5316\uFF09\uFF1A\u8BF7\u5728\u539F\u751F\u5BA1\u9605\u83DC\u5355\u6838\u5BF9");
+      }
+    }
+  })();
+  const run = chain.then(op, op);
+  trackChains.set(api2, run.then(() => {
+  }, () => {
+  }));
+  return run;
+}
 async function probeAsset(url) {
   try {
     const response = await fetch(url, { method: "GET" });
@@ -3084,6 +3107,9 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const compareInput = useRef(), compareWorker = useRef(null);
   const [tracked, setTracked] = useState2([]), [trackedScope, setTrackedScope] = useState2("");
   const [bulk, setBulk] = useState2({ grain: "literal", literal: "", author: "", checked: {} });
+  const [bulkProgress, setBulkProgress] = useState2(null), [authorFilter, setAuthorFilter] = useState2("");
+  const [reviewInput, setReviewInput] = useState2({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
+  const bulkRunning = useRef(false);
   const [batch, setBatch] = useState2({ phase: "idle", templateId: "", encoding: "utf-8", read: null, mapping: {}, preview: null, batchId: null, batchStatus: "", rows: [], notice: "" });
   const batchInput = useRef();
   const [refFormat, setRefFormat] = useState2({ scope: "all", name: "", result: null });
@@ -3301,6 +3327,89 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     const result = await api("docx/decide", { document_id: documentRef.current.id, expected_revision: documentRef.current.revision, action, change_ids: ids });
     await open(documentRef.current.id, true);
     if (alive.current) setNotice("\u5DF2" + (action === "accept" ? "\u63A5\u53D7" : "\u62D2\u7EDD") + "\u6240\u9009 " + ids.length + " \u9879\u4FEE\u8BA2 \xB7 \u7248\u672C r" + result.revision);
+  });
+  const bulkDecideByScope = (scope, action) => act(async () => {
+    if (!documentRef.current || !editor.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66\u5E76\u8F7D\u5165\u7F16\u8F91\u5668");
+    if (bulkRunning.current) throw new Error("\u6279\u91CF\u5904\u7F6E\u8FDB\u884C\u4E2D\uFF1A\u8FDE\u7EED\u89E6\u53D1\u53EA\u6267\u884C\u4E00\u6B21\uFF0C\u8BF7\u7B49\u5F85\u5F53\u524D\u6279\u91CF\u5B8C\u6210");
+    if (dirtyRef.current) await save();
+    bulkRunning.current = true;
+    try {
+      const enumerated = await api("docx/tracked-changes?documentId=" + encodeURIComponent(documentRef.current.id));
+      const items = enumerated.items || [];
+      const literal = (bulk.literal || "").trim(), author = bulk.author || "";
+      const workset = scope === "literal" ? literal === "" ? [] : items.filter((row) => String(row.text || "").includes(literal)) : scope === "author" ? author === "" ? [] : items.filter((row) => row.author === author) : items;
+      if (!workset.length) throw new Error("\u5F53\u524D\u7B5B\u9009\u6CA1\u6709\u4FEE\u8BA2\uFF1A\u7A7A\u7B5B\u9009\u4E0D\u505A\u9690\u5F0F\u5168\u9009\uFF0C\u8BF7\u5148\u786E\u8BA4\u8303\u56F4\u518D\u6279\u91CF");
+      const targetIds = new Set(workset.map((row) => row.id));
+      const overlap = items.filter((row) => !targetIds.has(row.id) && String(row.text || "").trim() !== "" && workset.some((pick) => String(pick.text || "").trim() !== "" && (String(pick.text).includes(String(row.text)) || String(row.text).includes(String(pick.text)))));
+      const listed = workset.map((row) => "#" + row.id + " " + (row.author || "\u672A\u8BB0\u4F5C\u8005") + "\xB7" + (String(row.text || "").trim() === "" ? row.kind === "formatting" ? "\u683C\u5F0F\u9879" : "\u65E0\u6587\u5B57\u9879" : String(row.text).slice(0, 20))).join("\uFF1B");
+      const opening = "\u6279\u91CF" + (action === "accept" ? "\u63A5\u53D7" : "\u62D2\u7EDD") + " " + workset.length + " \u9879\u4FEE\u8BA2\uFF1A\n" + listed + (overlap.length ? "\n\n\u9884\u8B66\uFF1A\u53E6\u6709 " + overlap.length + " \u9879\u672A\u51B3\u4FEE\u8BA2\u4E0E\u6240\u9009\u76EE\u6807\u6587\u672C\u91CD\u53E0\uFF08" + overlap.map((row) => "#" + row.id).join("\u3001") + "\uFF09\u2014\u2014\u5B83\u4EEC\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u88AB\u9690\u5F0F\u6E05\u7A7A\uFF0C\u53EF\u5148\u4EBA\u5DE5\u6838\u5BF9\u3002" : "") + "\n\n\u786E\u8BA4\u6267\u884C\uFF1F\uFF08\u5931\u8D25\u9879\u7559\u5F85\u51B3\uFF0C\u53EF\u5355\u72EC\u91CD\u8BD5\uFF09";
+      if (!confirm(opening)) {
+        if (alive.current) setNotice("\u5DF2\u53D6\u6D88\u6279\u91CF\u5904\u7F6E\uFF1A\u672A\u6539\u52A8\u4EFB\u4F55\u4FEE\u8BA2");
+        return;
+      }
+      const attempted = workset.length;
+      let done = 0, succeeded = 0, failed = 0;
+      const failures = [];
+      for (const row of workset) {
+        if (!alive.current) break;
+        try {
+          const result = await api("docx/decide", { document_id: documentRef.current.id, expected_revision: documentRef.current.revision, action, change_ids: [row.id] });
+          succeeded += 1;
+          if (result.revision) documentRef.current = { ...documentRef.current, revision: result.revision };
+        } catch (failure) {
+          failed += 1;
+          failures.push({ id: row.id, error: failure.message });
+        }
+        done += 1;
+        if (alive.current) setBulkProgress({ done, total: attempted, succeeded, failed, remaining: attempted - done });
+      }
+      const after2 = (await api("docx/tracked-changes?documentId=" + encodeURIComponent(documentRef.current.id)).catch(() => ({ items: [] }))).items || [];
+      if (alive.current) {
+        setBulkProgress({ done, total: attempted, succeeded, failed, remaining: after2.length });
+        setNotice("\u6279\u91CF\u5B8C\u6210\uFF1A\u5C1D\u8BD5 " + done + "/" + attempted + " \xB7 \u6210\u529F " + succeeded + " \xB7 \u5931\u8D25 " + failed + " \xB7 \u539F\u751F\u4FEE\u8BA2\u5269\u4F59 " + after2.length + " \u9879" + (failed ? "\uFF08\u5931\u8D25\u9879\u4FDD\u7559\u5F85\u51B3\uFF0C\u53EF\u5355\u72EC\u91CD\u8BD5\uFF09" : "") + (done < attempted ? "\uFF08\u4E2D\u9014\u505C\u6B62\uFF0C\u5269\u4F59 " + (attempted - done) + " \u9879\u672A\u5904\u7406\uFF09" : ""));
+        if (failures.length) setError("\u6279\u91CF\u4E2D\u6709 " + failed + " \u9879\u672A\u5B8C\u6210\uFF1A" + failures.map((row) => "#" + row.id + " " + row.error).join("\uFF1B"));
+      }
+      await open(documentRef.current.id, true);
+    } finally {
+      bulkRunning.current = false;
+    }
+  });
+  const reviewPanelItems = (state) => [{
+    issueId: "issue-1",
+    find: state.find.trim(),
+    context: state.context.trim() || void 0,
+    suggestion: state.suggestion.trim() || void 0,
+    replace: state.replace.trim() || void 0
+  }];
+  const precheckReview = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (dirtyRef.current) await save();
+    const result = await api("reviews/precheck", { documentId: documentRef.current.id, revision: documentRef.current.revision, items: reviewPanelItems(reviewInput) });
+    if (alive.current) setReviewInput((state) => ({ ...state, precheck: result.items[0] || null }));
+  });
+  const submitReviewInputs = () => act(async () => {
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (dirtyRef.current) await save();
+    const overlap = tracked.filter((row) => String(row.text || "").trim() !== "" && String(row.text).includes(reviewInput.find.trim()));
+    if (overlap.length && !confirm("\u9884\u8B66\uFF1A\u5F53\u524D\u6709 " + overlap.length + " \u9879\u672A\u51B3\u4FEE\u8BA2\u4E0E\u5B9A\u4F4D\u77ED\u8BED\u91CD\u53E0\u2014\u2014\u672C\u6B21\u5BA1\u67E5\u6309\u5F53\u524D\u7248\u672C accepted \u89C6\u56FE\u8BFB\u6570\uFF0C\u91CD\u53E0\u65E7\u4FEE\u8BA2\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u88AB\u9690\u5F0F\u6E05\u7A7A\u3002\u7EE7\u7EED\u63D0\u4EA4\uFF1F")) {
+      if (alive.current) setNotice("\u5DF2\u53D6\u6D88\u63D0\u4EA4\uFF1A\u672A\u62A2\u9501\u3001\u672A\u5199\u5165");
+      return;
+    }
+    const result = await api("reviews/lock", { documentId: documentRef.current.id, expectedRevision: documentRef.current.revision, holder: "\u4FA7\u680F\u5BA1\u67E5\u8F93\u5165", items: reviewPanelItems(reviewInput) });
+    if (alive.current) {
+      setReviewInput((state) => ({ ...state, review: result.review, precheck: null }));
+      setNotice("\u5DF2\u63D0\u4EA4\u5BA1\u67E5\uFF08\u62A2\u9501\u6210\u529F\uFF09\xB7 \u5E8F " + result.review.issue_seq + " \xB7 \u57FA\u7248 r" + result.review.base_revision);
+    }
+  });
+  const undoReview = () => act(async () => {
+    const review = reviewInput.review;
+    if (!review) throw new Error("\u6CA1\u6709\u53EF\u64A4\u9500\u7684\u672C\u6B21\u5BA1\u67E5");
+    if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    const result = await api("reviews/undo", { reviewId: review.id, expectedRevision: documentRef.current.revision });
+    if (alive.current) {
+      setReviewInput((state) => ({ ...state, review: result.review }));
+      setNotice("\u5DF2\u64A4\u9500\u672C\u6B21\u5BA1\u67E5 \xB7 DOCX \u539F\u4EF6\u4E0E section \u610F\u89C1\u6062\u590D\u5230 r" + result.revision + "\uFF08\u540C\u7248\uFF09");
+    }
   });
   const downloadTurnFinal = (group) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -4039,9 +4148,10 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (rev != null) parts.push("\u57FA\u4E8E\u7248\u672C " + rev);
     return parts.join(" \xB7 ");
   };
+  const visibleReviewRows = authorFilter === "" ? reviewRows : reviewRows.filter((row) => (row.author || "\u672A\u8BB0\u4F5C\u8005") === authorFilter);
   const card = (row, resolved) => h(
     "article",
-    { className: "jd-change", key: row.id, "data-change-id": row.id, "data-paragraph-index": row.paragraphIndex ?? "", "data-base-revision": row.baseRevision ?? current?.revision ?? "" },
+    { className: "jd-change", key: row.id, "data-change-id": row.id, "data-author": row.author || "\u672A\u8BB0\u4F5C\u8005", "data-paragraph-index": row.paragraphIndex ?? "", "data-base-revision": row.baseRevision ?? current?.revision ?? "" },
     h("div", { className: "jd-change-meta" }, h("strong", null, row.author || "\u539F\u6587\u4FEE\u8BA2"), h("span", null, resolved ? row.decision === "accept" ? "\u5DF2\u63A5\u53D7" : "\u5DF2\u62D2\u7EDD" : "\u5F85\u5BA1\u9605")),
     cardLocation(row) && h("div", { className: "jd-change-loc" }, cardLocation(row)),
     // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
@@ -4117,8 +4227,11 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       )))),
       button("\u6253\u5F00", () => act(() => open(selected)), { disabled: busy || !selected }),
       current && h("label", null, "\u7F16\u8F91\u65B9\u5F0F ", h("select", { value: mode, disabled: busy, onChange: (event) => {
-        setMode(event.target.value);
-        editor.current.setMode(event.target.value);
+        const wanted = event.target.value;
+        setMode(wanted);
+        serializeTrackChanges(editor.current?.nativeApi, null, () => editor.current.setMode(wanted)).catch((failure) => {
+          if (alive.current) setError(failure.message);
+        });
       } }, h("option", { value: "editing" }, "\u76F4\u63A5\u7F16\u8F91"), h("option", { value: "suggesting" }, "\u4FEE\u8BA2\u6A21\u5F0F")))
     ),
     error && h("p", { className: "jd-error", role: "alert" }, error),
@@ -4443,6 +4556,9 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         renderPatchPreview({ preview: changePreview, busy, onDecide: onPatchDecision ?? defaultPatchDecision }),
         // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
         renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: (value) => setBulk(value), onDecide: (action) => bulkDecide(action) }),
+        // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
+        renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
+        renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: (value) => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview }),
         renderTurnGroups({ busy, proposals, onDownload: (group) => downloadTurnFinal(group) }),
         // P03-W03：文档往来（发出/回稿）、条款沿革、对方 markup 逐条处置、修订
         // 登记提案四区（各子区命名前缀 exchanges-/history-/markup-/proposals-，
@@ -4465,7 +4581,20 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         renderClauseHistoryPanel({ busy, hasCurrent: !!current, query: historyQuery, onQuery: setHistoryQuery, onSearch: queryClauseHistory, onOpenSource: openHistorySource }),
         renderMarkupPanel({ busy, hasCurrent: !!current, items: markupItems, decisions: markupDecide, onDecision: setMarkupDecision, onRefresh: refreshMarkup, onDecide: decideMarkup }),
         renderRegistryPanel({ busy, hasCurrent: !!current, registry, onForm: (value) => setRegistry((state) => ({ ...state, form: value })), onRefresh: refreshRegistry, onRegister: registerProposals, onApply: applyProposals }),
-        h("h2", null, "\u4FEE\u8BA2\u5BA1\u9605 ", h("span", null, reviewRows.length)),
+        // P03-W05（A0069）：作者筛选下拉与计数徽标——同名作者各修订仍按 native ID
+        // 逐项可见可选；筛选只改可见集合不隐式处置。
+        h(
+          "div",
+          { className: "jd-actions", "data-author-filter": "1" },
+          h(
+            "select",
+            { value: authorFilter, disabled: busy, "aria-label": "\u6309\u4F5C\u8005\u7B5B\u9009\u4FEE\u8BA2", onChange: (event) => setAuthorFilter(event.target.value) },
+            h("option", { value: "", key: "" }, "\u5168\u90E8\u4F5C\u8005\uFF08" + reviewRows.length + "\uFF09"),
+            [...new Set(reviewRows.map((row) => row.author || "\u672A\u8BB0\u4F5C\u8005"))].map((name) => h("option", { value: name, key: name }, name + "\uFF08" + reviewRows.filter((row) => (row.author || "\u672A\u8BB0\u4F5C\u8005") === name).length + "\uFF09"))
+          ),
+          h("span", { className: "jd-muted", "data-review-count": visibleReviewRows.length + "/" + reviewRows.length }, "\u663E\u793A " + visibleReviewRows.length + "/" + reviewRows.length + " \u9879")
+        ),
+        h("h2", null, "\u4FEE\u8BA2\u5BA1\u9605 ", h("span", null, visibleReviewRows.length)),
         h("p", { className: "jd-muted" }, "Agent \u7684\u4FEE\u6539\u4EE5\u539F\u751F Word \u4FEE\u8BA2\u5199\u5165\uFF0C\u4FDD\u5B58\u540E\u4ECD\u53EF\u5728 Word \u4E2D\u5BA1\u9605\u3002"),
         proposals.filter((row) => row.status === "pending" || row.revision > (current?.revision || 0)).map((row) => h("article", { key: row.id, className: "jd-change" }, h("strong", null, row.author || "Agent"), h("span", null, " \xB7 \u7B49\u5F85\u8F7D\u5165\u6700\u65B0\u7248\u672C"), h("small", null, "\u4FEE\u6539\u524D"), h("p", null, row.before), h("small", null, "\u4FEE\u6539\u540E"), h("p", null, row.after))),
         // P13-W157（K0144）：组卡区——mike EditCardsSection 就地落地，批量接受/拒绝
@@ -4475,9 +4604,9 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
           { value: { onDecide: (row, verb) => decide(row, verb), onSave: () => save(), onError: (info) => {
             if (alive.current) setError(info.message);
           } } },
-          h(EditCardsSection2, { pending: reviewRows, cards: reviewRows.map((row) => card(row, false)), resolvedCount: resolvedRows.length })
+          h(EditCardsSection2, { pending: visibleReviewRows, cards: visibleReviewRows.map((row) => card(row, false)), resolvedCount: resolvedRows.length })
         ),
-        !reviewRows.length && h("p", { className: "jd-muted" }, "\u5F53\u524D\u6CA1\u6709\u5F85\u5BA1\u9605\u4FEE\u8BA2\u3002"),
+        !visibleReviewRows.length && h("p", { className: "jd-muted" }, "\u5F53\u524D\u6CA1\u6709\u5F85\u5BA1\u9605\u4FEE\u8BA2\u3002"),
         resolvedRows.length > 0 && h("details", null, h("summary", null, "\u5DF2\u5904\u7406 " + resolvedRows.length + " \u9879"), resolvedRows.map((row) => card(row, true)))
       )
     )
@@ -5087,6 +5216,83 @@ function renderFormEntry({ busy, form, values, fieldErrors, onValue, onSubmit } 
     )
   );
 }
+function renderBulkScopePanel({ busy, bulk, progress, onBulkScope }) {
+  const literal = (bulk.literal || "").trim(), author = bulk.author || "";
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u6309\u7C92\u5EA6\u6279\u91CF\u5904\u7F6E", "data-bulk-scope": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u6309\u7C92\u5EA6\u6279\u91CF\u5904\u7F6E"),
+      h("p", { className: "jd-muted" }, "\u6309\u5B57\u9762\uFF08\u542B\u8BE5\u6587\u5B57\u7684\u5168\u90E8\u4FEE\u8BA2\uFF09/\u6309\u4F5C\u8005\uFF08\u7CBE\u786E\u540C\u540D\uFF0C\u542B\u65E0\u6587\u5B57\u9879\uFF09/\u5168\u90E8\uFF1A\u786E\u8BA4\u5BF9\u8BDD\u6846\u5217\u51FA\u5C06\u5904\u7F6E\u7684 native ID\uFF1B\u987A\u5E8F\u9010\u9879\u5904\u7F6E\uFF0C\u4E00\u9879\u5931\u8D25\u8BB0\u5F55\u540E\u7EE7\u7EED\uFF0C\u7ED3\u675F\u4E0E\u539F\u751F\u4FEE\u8BA2\u5B9E\u9645\u6570\u5BF9\u8D26\u3002")
+    ),
+    h(
+      "div",
+      { className: "jd-actions" },
+      h("button", { type: "button", disabled: busy || literal === "", onClick: () => onBulkScope("literal", "accept") }, "\u6309\u5B57\u9762\u6279\u91CF\u63A5\u53D7"),
+      h("button", { type: "button", disabled: busy || literal === "", onClick: () => onBulkScope("literal", "reject") }, "\u6309\u5B57\u9762\u6279\u91CF\u62D2\u7EDD"),
+      h("button", { type: "button", disabled: busy || author === "", onClick: () => onBulkScope("author", "accept") }, "\u6309\u4F5C\u8005\u6279\u91CF\u63A5\u53D7"),
+      h("button", { type: "button", disabled: busy || author === "", onClick: () => onBulkScope("author", "reject") }, "\u6309\u4F5C\u8005\u6279\u91CF\u62D2\u7EDD"),
+      h("button", { type: "button", disabled: busy, onClick: () => onBulkScope("all", "accept") }, "\u5168\u90E8\u63A5\u53D7"),
+      h("button", { type: "button", disabled: busy, onClick: () => onBulkScope("all", "reject") }, "\u5168\u90E8\u62D2\u7EDD")
+    ),
+    literal !== "" && h("p", { className: "jd-muted" }, "\u5F53\u524D\u5B57\u9762\uFF1A" + literal),
+    author !== "" && h("p", { className: "jd-muted" }, "\u5F53\u524D\u4F5C\u8005\uFF1A" + author),
+    progress && h(
+      "p",
+      { className: "jd-muted", role: "status", "data-bulk-progress": progress.done + "/" + progress.total },
+      "\u8FDB\u5EA6 " + progress.done + "/" + progress.total + " \xB7 \u6210\u529F " + progress.succeeded + " \xB7 \u5931\u8D25 " + progress.failed + (progress.remaining !== void 0 ? " \xB7 \u5269\u4F59\u4FEE\u8BA2 " + progress.remaining + " \u9879" : "")
+    )
+  );
+}
+function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPrecheck, onSubmit, onUndo }) {
+  const item = reviewInput.precheck;
+  return h(
+    "section",
+    { className: "jd-stage", "aria-label": "\u5BA1\u67E5\u8F93\u5165", "data-reviews-panel": "1" },
+    h(
+      "div",
+      { className: "jd-stage-head" },
+      h("h2", null, "\u5BA1\u67E5\u8F93\u5165"),
+      h("p", { className: "jd-muted" }, "\u5B9A\u4F4D\u77ED\u8BED\uFF08\u5FC5\u586B\uFF09\u4E0E\u4E0A\u4E0B\u6587/\u5EFA\u8BAE/\u6539\u6587\uFF08\u53EF\u9009\uFF09\uFF1A\u6838\u9A8C\u672A\u552F\u4E00\u5B9A\u4F4D\u3001\u7F3A\u5EFA\u8BAE\u3001\u8D85\u8303\u56F4\u6216\u542B\u65B0\u589E\u5F85\u5B9A\u5185\u5BB9\u7684\u610F\u89C1\u53EA\u51FA\u610F\u89C1\u5361\uFF0C\u4E0D\u5199\u6B63\u6587\u3002")
+    ),
+    !hasCurrent && h("p", { className: "jd-muted" }, "\u5148\u6253\u5F00\u6587\u4E66\u518D\u63D0\u4EA4\u5BA1\u67E5\u3002"),
+    hasCurrent && h(
+      "div",
+      null,
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("input", { value: reviewInput.find, disabled: busy, placeholder: "\u5B9A\u4F4D\u77ED\u8BED\uFF08\u5FC5\u586B\uFF09", "aria-label": "\u5BA1\u67E5\u5B9A\u4F4D\u77ED\u8BED", style: { width: 200 }, onChange: (event) => onReviewInput({ ...reviewInput, find: event.target.value }) }),
+        h("input", { value: reviewInput.context, disabled: busy, placeholder: "\u4E0A\u4E0B\u6587\uFF08\u53EF\u9009\uFF09", "aria-label": "\u5BA1\u67E5\u4E0A\u4E0B\u6587", style: { width: 140 }, onChange: (event) => onReviewInput({ ...reviewInput, context: event.target.value }) })
+      ),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("input", { value: reviewInput.suggestion, disabled: busy, placeholder: "\u4FEE\u6539\u5EFA\u8BAE\uFF08\u53EF\u5199\u9879\u5FC5\u586B\uFF09", "aria-label": "\u5BA1\u67E5\u4FEE\u6539\u5EFA\u8BAE", style: { width: 220 }, onChange: (event) => onReviewInput({ ...reviewInput, suggestion: event.target.value }) }),
+        h("input", { value: reviewInput.replace, disabled: busy, placeholder: "\u6539\u6587\u5185\u5BB9\uFF08\u53EF\u9009\uFF0C\u7F3A\u7701\u6309\u5EFA\u8BAE\uFF09", "aria-label": "\u5BA1\u67E5\u6539\u6587\u5185\u5BB9", style: { width: 220 }, onChange: (event) => onReviewInput({ ...reviewInput, replace: event.target.value }) })
+      ),
+      h(
+        "div",
+        { className: "jd-actions" },
+        h("button", { type: "button", disabled: busy || reviewInput.find.trim() === "", onClick: onPrecheck }, "\u6838\u9A8C\u53EF\u5199\u6027\uFF08precheck\uFF09"),
+        h("button", { type: "button", disabled: busy || reviewInput.find.trim() === "", onClick: onSubmit }, "\u63D0\u4EA4\u5BA1\u67E5\uFF08\u62A2\u9501\uFF09"),
+        h("button", { type: "button", disabled: busy || !reviewInput.review, onClick: onUndo }, "\u64A4\u9500\u672C\u6B21\u5BA1\u67E5")
+      ),
+      item && h(
+        "p",
+        { className: item.eligible ? "jd-muted" : "jd-error", role: "status", "data-precheck-reason": item.reason || "ok" },
+        "\u6838\u9A8C\uFF1A" + (item.eligible ? "\u53EF\u5199\uFF08\u552F\u4E00\u547D\u4E2D\u4E14\u6709\u5EFA\u8BAE\uFF09" : item.reason)
+      ),
+      reviewInput.review && h(
+        "p",
+        { className: "jd-muted", "data-review-state": reviewInput.review.status },
+        "\u672C\u6B21\u5BA1\u67E5 " + String(reviewInput.review.id).slice(0, 8) + " \xB7 \u57FA\u7248 r" + reviewInput.review.base_revision + " \xB7 \u5E8F " + reviewInput.review.issue_seq + " \xB7 \u72B6\u6001 " + reviewInput.review.status
+      )
+    )
+  );
+}
 function renderTrackedPanel({ busy, items, scope, bulk, onBulk, onDecide }) {
   const authors = [...new Set((items || []).map((row) => row.author).filter(Boolean))];
   const workset = trackedBulkWorkset(items, bulk);
@@ -5202,7 +5408,7 @@ function renderBlocksPanel({ busy, blocks, importResult, renderError, onInsert, 
   );
 }
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

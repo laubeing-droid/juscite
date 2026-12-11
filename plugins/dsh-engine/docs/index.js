@@ -79,6 +79,8 @@ import { createExchangesService } from './exchanges.js'
 import { createClauseHistoryService } from './history.js'
 import { createMarkupService } from './markup.js'
 import { mountProposals, mountProposalsService } from './proposals.js'
+// P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置服务（/reviews/{lock,undo,precheck}）。
+import { createReviewsService } from './reviews.js'
 // P01-W12：PDF/A-2b/tagged 走本机 LibreOffice 真分支（native-export）；转换副本
 // 用 review-anchor 原件（AGPL-3.0，登记见 upstream/review-anchor/）的 zip 反斜杠路径归一。
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
@@ -2658,6 +2660,16 @@ export function apply(ctx, config) {
   apiRoute('/markup-list', ['GET', 'HEAD'], async request => json(await markup.list(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/markup-decide', ['POST'], async request => json(await markup.decisions(await request.json(), { signal: request.signal })))
   apiRoute('/markup-replies', ['POST'], async request => json(await markup.replies(await request.json())))
+  // P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置（接线位=施工单写
+  // 「P03-W03 挂载行后」；本包按共享序在 P03-W03 路由块后落位）。json 包装与
+  // docsStatus 错误映射沿既有 apiRoute catch 样板；写同 docs 主库事务（reviews.js
+  // 内 SAVEPOINT），不建第二正文库。/reviews/lock＝提交审查时抢锁+乐观并发校验；
+  // /reviews/precheck 逐项出可写性具名原因（只读不写）；/reviews/undo 撤销最近一次
+  // 已应用审查并恢复 DOCX 原件/section 意见到同版。
+  const reviews = createReviewsService({ db, docs, docx: docxService })
+  apiRoute('/reviews/lock', ['POST'], async request => json(reviews.submitReview(await request.json())))
+  apiRoute('/reviews/undo', ['POST'], async request => json(reviews.undoReviewResult(await request.json())))
+  apiRoute('/reviews/precheck', ['POST'], async request => json(await reviews.precheck(await request.json())))
   // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
   // translateSegments 具名 503 translation_session_unavailable，fail closed）。
   mountTranslation(ctx, { db, docx: docxService, apiRoute, json })

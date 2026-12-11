@@ -2082,3 +2082,320 @@ section('P03-W03', '文档往来回稿七信号＋条款历史＋对方markup处
     await rig.close();
   }
 });
+
+section('P03-W05', '客户端批量处置、待决改动锁、跟踪模式串行化与审查锁/撤销', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync, readdirSync, mkdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = shellRequire('jszip');
+  const step = label => console.log('P03W05::' + label);
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const docxPart = documentXml => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file('word/document.xml', documentXml);
+    return zip;
+  };
+
+  const rig = await absorbRig({
+    prefix: 'abs-p03-w05-',
+    plugins: ['docs'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+  });
+  try {
+    // ===== Part 1：三种粒度批量处置（A0054/A0068/A0069）——合成同款四处「金额100元」
+    //（Agent docx_edit 整体替换生成 100→200 修订，替换串无公共前缀使 del/ins 带实质文本）
+    // +「其他作者」既有修订两条 + 另一作者修订两条（其一为无文字项）。
+    step('1 合成批量范围材料');
+    const bulkParagraphs = ['甲段价款：金额100元。', '乙段价款：金额100元。', '甲段违约金：金额100元。', '丙段尾款：金额100元。']
+      .map(text => '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>').join('');
+    const bulkDocXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + W + '"><w:body>'
+      + bulkParagraphs
+      + '<w:p><w:del w:id="900" w:author="其他作者" w:date="2026-12-01T00:00:00Z"><w:r><w:delText>旧条款甲</w:delText></w:r></w:del>'
+      + '<w:ins w:id="901" w:author="其他作者" w:date="2026-12-01T00:00:00Z"><w:r><w:t>新条款甲</w:t></w:r></w:ins></w:p>'
+      + '<w:p><w:ins w:id="902" w:author="另一作者" w:date="2026-12-02T00:00:00Z"><w:r><w:t>另一补充条款</w:t></w:r></w:ins>'
+      + '<w:ins w:id="903" w:author="另一作者" w:date="2026-12-02T00:00:00Z"><w:r><w:rPr><w:b/></w:rPr></w:r></w:ins></w:p>'
+      + '</w:body></w:document>';
+    const bulkBytes = await docxPart(bulkDocXml).generateAsync({ type: 'nodebuffer' });
+    const bulkImport = await rig.api('/docx/import', { filename: '批量范围合成件.docx', contentBase64: bulkBytes.toString('base64') });
+    const bulkDocId = bulkImport.document.id;
+    assert.equal(bulkImport.revision, 1, '批量范围件导入为版本 1');
+    // Agent 生成：四处 100→200（同款金额文本四处分别替换；替换串无公共前缀、del/ins 文本实质化）
+    const bulkEdited = await rig.tool('docx_edit', { document_id: bulkDocId, expected_revision: 1, author: 'Juscite Agent',
+      edits: [
+        { find: '甲段价款：金额100元', replace: '壹、价款调整为200元', reason: '合成核对' },
+        { find: '乙段价款：金额100元', replace: '贰、价款调整为200元', reason: '合成核对' },
+        { find: '甲段违约金：金额100元', replace: '壹、违约金调整为300元', reason: '合成核对' },
+        { find: '丙段尾款：金额100元', replace: '叁、尾款调整为400元', reason: '合成核对' },
+      ] });
+    assert.equal(bulkEdited.status, 'applied', 'Agent 四处修订应全部写入');
+    const enumAfterAgent = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(bulkDocId))).body.items;
+    const agentIds = bulkEdited.changes.flatMap(change => change.wIds || [change.delId, change.insId].filter(Boolean)).map(String);
+    assert.ok(agentIds.length >= 8, 'Agent 四处修订应产出 del+ins 原生 ID（实际 ' + agentIds.length + '）');
+    assert.equal(enumAfterAgent.filter(row => row.author === '其他作者').length, 2, '其他作者既有修订两条仍在枚举');
+    const anotherRows = enumAfterAgent.filter(row => row.author === '另一作者');
+    assert.equal(anotherRows.length, 2, '另一作者修订两条（其一为无文字项）在枚举');
+    assert.ok(anotherRows.some(row => String(row.text || '').trim() === ''), '按作者批含无文字项（空文本修订被枚举）');
+
+    // 预期：按字面只选两处（两处「甲段」）accept——逐项循环语义（每项一发，成功/失败分别计数）
+    step('2 按字面批量（两处甲段 del）与位移不错位');
+    const literalWorkset = enumAfterAgent.filter(row => String(row.text || '').includes('甲段'));
+    assert.equal(literalWorkset.length, 2, '字面筛选恰中两处甲段的 del 两项（字面子串精确匹配）');
+    assert.equal(literalWorkset.every(row => row.kind === 'del'), true, '字面筛中的两处同为删除修订');
+    let bulkRev = bulkEdited.revision;
+    const decidedIds = [];
+    for (const row of literalWorkset) {
+      const outcome = await rig.request('/docx/decide', { document_id: bulkDocId, expected_revision: bulkRev, action: 'accept', change_ids: [row.id] });
+      assert.equal(outcome.status, 200, '甲段逐项接受应成功（#' + row.id + '）：' + JSON.stringify(outcome.body));
+      bulkRev = outcome.body.revision;
+      decidedIds.push(String(row.id));
+    }
+    const enumAfterLiteral = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(bulkDocId))).body.items;
+    const remainingIds = new Set(enumAfterLiteral.map(row => String(row.id)));
+    assert.ok(decidedIds.every(id => !remainingIds.has(id)), '所选两处接受后不再在枚举');
+    assert.ok(agentIds.filter(id => !decidedIds.includes(id)).every(id => remainingIds.has(id)), '其余 Agent 修订 ID 原样保留（位移不错位，ID 寻址不重排）');
+    assert.ok(remainingIds.has('900') && remainingIds.has('901') && remainingIds.has('902') && remainingIds.has('903'), '既有修订不误伤');
+
+    // 预期：按作者只选「另一作者」——含无文字项且数量与文件逐项对账；同名作者仍可分别选择
+    step('3 按作者批量与同名分别选择');
+    const anotherAfter = enumAfterLiteral.filter(row => row.author === '另一作者');
+    assert.equal(anotherAfter.length, 2, '按作者批含无文字项且数量与文件对账（2 条）');
+    const outcome902 = await rig.request('/docx/decide', { document_id: bulkDocId, expected_revision: bulkRev, action: 'accept', change_ids: ['902'] });
+    assert.equal(outcome902.status, 200, '同作者名可只选其中一条（902 接受成功）');
+    bulkRev = outcome902.body.revision;
+    const enumAfterAnother = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(bulkDocId))).body.items;
+    assert.ok(enumAfterAnother.some(row => String(row.id) === '903'), '同作者名的另一条（903 无文字项）不被连带');
+    assert.ok(!enumAfterAnother.some(row => String(row.id) === '902'), '已选的一条不再在枚举');
+
+    // 预期：按作者 reject「其他作者」的一条 + 批量中单项 409 其余完成（失败项可重试）
+    step('4 批量 409 中断与失败项重试、版本冲突整批拒绝');
+    const staleFirst = await rig.request('/docx/decide', { document_id: bulkDocId, expected_revision: 1, action: 'reject', change_ids: ['901'] });
+    assert.equal(staleFirst.status, 409, '基版过期单项 409 具名拒绝');
+    assert.match(String(staleFirst.body.error || staleFirst.body.message), /重新读取/, '409 提示重读');
+    const retry901 = await rig.request('/docx/decide', { document_id: bulkDocId, expected_revision: bulkRev, action: 'reject', change_ids: ['901'] });
+    assert.equal(retry901.status, 200, '失败项用当前基版重试成功');
+    bulkRev = retry901.body.revision;
+    const enumAfter901 = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(bulkDocId))).body.items;
+    assert.ok(enumAfter901.some(row => String(row.id) === '900'), '901 失败期间 900 未被误动');
+    const staleBatch = await rig.request('/docx/decide', { document_id: bulkDocId, expected_revision: 1, action: 'accept', change_ids: ['900', '903'] });
+    assert.equal(staleBatch.status, 409, 'baseRevision 过期整批拒绝');
+    const enumAfterStaleBatch = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(bulkDocId))).body.items;
+    assert.ok(enumAfterStaleBatch.some(row => String(row.id) === '900') && enumAfterStaleBatch.some(row => String(row.id) === '903'), '整批拒绝后批次内 ID 原样保留（不留半批）');
+    // 对账：批量结束时剩余=未处置集合（Agent ins×4 + 未选 del×2 + 900 + 903）
+    const finalEnum = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(bulkDocId))).body.items;
+    assert.equal(finalEnum.length, 8, '结束计数与原生修订实际数对账（剩余 8 项）');
+    assert.ok(finalEnum.every(row => ['900', '903', ...agentIds.filter(id => !decidedIds.includes(id) && !['901', '902'].includes(id))].includes(String(row.id))), '剩余集合逐项与未处置集合一致');
+
+    // ===== Part 2：审查锁/撤销/核验前置（A0074/A0075）——rig 路由面
+    step('5 Doc B 合成与 precheck 五类具名原因');
+    const reviewDocXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + W + '"><w:body>'
+      + '<w:p><w:r><w:t>违约金为合同总额的百分之十。</w:t></w:r></w:p>'
+      + '<w:p><w:r><w:t>违约金为合同总额的百分之十。</w:t></w:r></w:p>'
+      + '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>交付日为六月一日。</w:t></w:r></w:p>'
+      + '<w:p><w:ins w:id="800" w:author="原审阅者" w:date="2026-12-03T00:00:00Z"><w:r><w:t>既有未决修订</w:t></w:r></w:ins></w:p>'
+      + '<w:p><w:r><w:t>通知期限为三十日。</w:t></w:r></w:p>'
+      + '</w:body></w:document>';
+    const reviewBytes = await docxPart(reviewDocXml).generateAsync({ type: 'nodebuffer' });
+    const reviewImport = await rig.api('/docx/import', { filename: '审查核验合成件.docx', contentBase64: reviewBytes.toString('base64') });
+    const reviewDocId = reviewImport.document.id;
+    assert.equal(reviewImport.revision, 1, '审查件导入为版本 1');
+    const precheck = await rig.request('/reviews/precheck', { documentId: reviewDocId, revision: 1, items: [
+      { issueId: 'dup', find: '违约金为合同总额的百分之十', suggestion: '改为百分之十五' },
+      { issueId: 'uniq', find: '交付日为六月一日', suggestion: '改为五月一日', context: '交付日为六月一日' },
+      { issueId: 'nosug', find: '交付日为六月一日' },
+      { issueId: 'range', find: '交付日为六月一日', suggestion: '改为五月一日', context: '不存在的上下文锚' },
+      { issueId: 'pending', find: '通知期限为三十日', suggestion: '改为四十五日', replace: '改为四十五日【待确认】' },
+      { issueId: 'related', find: '通知期限为三十日', suggestion: '改为四十五日', relatedIds: ['dup'] },
+    ] });
+    assert.equal(precheck.status, 200, 'precheck 路由可用');
+    const reasons = Object.fromEntries(precheck.body.items.map(row => [row.issueId, row]));
+    assert.equal(reasons.dup.eligible, false, '重复短语不可写');
+    assert.match(reasons.dup.reason, /重复短语未唯一定位/, '具名原因：重复短语未唯一定位');
+    assert.equal(reasons.uniq.eligible, true, '唯一命中且有建议可写');
+    assert.match(reasons.nosug.reason, /尚无具体修改建议/, '具名原因：缺 suggestion');
+    assert.match(reasons.range.reason, /改文超出已核验意见范围/, '具名原因：超范围');
+    assert.match(reasons.pending.reason, /改文引入审核建议之外的待定内容/, '具名原因：含新增待定内容');
+    assert.match(reasons.related.reason, /关联一项失败/, '具名原因：关联一项失败（同组传播）');
+    assert.equal((await rig.api('/docx/open?documentId=' + encodeURIComponent(reviewDocId))).document.revision, 1, 'precheck 只读不写（版本未动）');
+
+    step('6 提交审查抢锁：同基版仅一条、基版过期提示重读、生成中替换旧审查转 stale');
+    const submitA = await rig.request('/reviews/lock', { documentId: reviewDocId, expectedRevision: 1, holder: '窗口A', items: [{ issueId: 'uniq', find: '交付日为六月一日', suggestion: '改为五月一日' }] });
+    assert.equal(submitA.status, 200, '窗口 A 同基版提交成功');
+    assert.equal(submitA.body.review.issue_seq, 1, 'issue_seq 从 1 起');
+    const submitB = await rig.request('/reviews/lock', { documentId: reviewDocId, expectedRevision: 1, holder: '窗口B', items: [] });
+    assert.equal(submitB.status, 409, '两客户端同基版提交只有一条成功');
+    assert.match(String(submitB.body.error || submitB.body.message), /同一基版只受理一条/, '第二条具名拒绝');
+    const pushEdit = await rig.tool('docx_edit', { document_id: reviewDocId, expected_revision: 1, author: 'Juscite Agent', edits: [{ find: '通知期限为三十日', replace: '通知期限为四十五日', reason: '合成推进' }] });
+    assert.equal(pushEdit.status, 'applied', 'Doc B 推进到 r2（模拟生成中替换输入后的新基版）');
+    const staleSubmit = await rig.request('/reviews/lock', { documentId: reviewDocId, expectedRevision: 1, holder: '窗口C', items: [] });
+    assert.equal(staleSubmit.status, 409, 'baseRevision 过期整批拒绝');
+    assert.match(String(staleSubmit.body.error || staleSubmit.body.message), /重新读取/, '过期提交提示重读');
+    const submitNew = await rig.request('/reviews/lock', { documentId: reviewDocId, expectedRevision: 2, holder: '窗口A', items: [{ issueId: 'uniq2', find: '交付日为六月一日', suggestion: '改为五月一日' }] });
+    assert.equal(submitNew.status, 200, '新基版提交成功');
+    assert.equal(submitNew.body.review.issue_seq, 2, 'issue_seq 保序递增');
+    const undoStale = await rig.request('/reviews/undo', { reviewId: submitA.body.review.id, expectedRevision: 2 });
+    assert.equal(undoStale.status, 409, '生成中替换输入后旧审查不可撤销（陈旧不落库）');
+    assert.match(String(undoStale.body.error || undoStale.body.message), /审查输入已更换/, '陈旧审查具名拒绝');
+    const undoGenerating = await rig.request('/reviews/undo', { reviewId: submitNew.body.review.id, expectedRevision: 2 });
+    assert.equal(undoGenerating.status, 409, '生成中的审查不能撤销');
+    assert.match(String(undoGenerating.body.error || undoGenerating.body.message), /仍在处理中/, 'generating 具名拒绝');
+
+    // ===== Part 3：审查应用（A0075 validateContractRevisionPlan→docx_edit 引擎）与撤销同版（A0074）
+    // ——直调服务面（validateContractRevisionPlan 为服务方法不占路由，external-edit.publish 先例；
+    // 独立库隔离，同一 createReviewsService 函数对象即路由包装的同一实现）。
+    step('7 直调服务：应用只写可写项、意见卡不写正文、撤销恢复同版');
+    const stagedRoot = join(rig.root, 'runtime', 'dsh-plugins', 'staged');
+    const stagedDir = readdirSync(stagedRoot).filter(name => name.startsWith('juscite-dsh-docs-')).sort().at(-1);
+    assert.ok(stagedDir, 'docs 插件 staged 副本应已存在');
+    const stagedPlugin = await import(pathToFileURL(join(stagedRoot, stagedDir, 'index.js')).href);
+    const { openDocsDatabase, createDocsService, extractDocxParagraphs } = stagedPlugin;
+    const { createDocxService } = await import('../plugins/dsh-engine/docs/docx.js');
+    const { createReviewsService } = await import('../plugins/dsh-engine/docs/reviews.js');
+    const directDbPath = join(rig.root, 'reviews-direct.db');
+    const directDb = openDocsDatabase(directDbPath);
+    const directDocs = createDocsService(directDb, directDbPath);
+    const directDocx = createDocxService({ db: directDb, docs: directDocs, dbPath: directDbPath, extractDocxParagraphs });
+    const reviews = createReviewsService({ db: directDb, docs: directDocs, docx: directDocx });
+    try {
+      const applyImport = await directDocx.import({ filename: '审查应用合成件.docx', contentBase64: reviewBytes.toString('base64') });
+      const applyDocId = applyImport.document.id;
+      const issues = [
+        { id: 'dup', find: '违约金为合同总额的百分之十', suggestion: '改为百分之十五' },
+        { id: 'uniq', find: '交付日为六月一日', suggestion: '改为五月一日' },
+      ];
+      const plan = { version: 1, items: [
+        { issueId: 'dup', edits: [{ kind: 'replace', target: '违约金为合同总额的百分之十', content: '违约金为合同总额的百分之十五。' }] },
+        { issueId: 'uniq', edits: [{ kind: 'replace', target: '交付日为六月一日', content: '交付日为五月一日' }] },
+      ] };
+      const submitC = reviews.submitReview({ documentId: applyDocId, expectedRevision: 1, holder: '直调窗口', items: [] });
+      assert.equal(submitC.review.issue_seq, 1, '直调库 issue_seq 从 1 起');
+      const applied = await reviews.validateContractRevisionPlan({ documentId: applyDocId, revision: 1, reviewId: submitC.review.id, author: '审查意见', issues, plan });
+      assert.equal(applied.applied, true, '可写项应交 docx_edit 引擎执行');
+      assert.equal(applied.revision, 2, '应用后升版到 r2');
+      const appliedItems = Object.fromEntries(applied.items.map(row => [row.issueId, row]));
+      assert.equal(appliedItems.dup.commentOnly, true, '重复短语项仅意见卡');
+      assert.match(appliedItems.dup.reason, /重复短语未唯一定位/, '意见卡带具名原因');
+      assert.equal(appliedItems.uniq.commentOnly, false, '唯一命中项写入');
+      const appliedRead = await directDocx.read({ document_id: applyDocId });
+      assert.ok(appliedRead.text.includes('五月一日') && !appliedRead.text.includes('百分之十五'), '只写可写项：意见卡项正文未动');
+      const appliedZip = await JSZip.loadAsync(Buffer.from((await directDocx.open({ documentId: applyDocId })).contentBase64, 'base64'));
+      const appliedXmlText = await appliedZip.file('word/document.xml').async('string');
+      assert.ok(appliedXmlText.includes('w:id="800"'), '既有未决修订仍在导出 DOCX');
+      assert.ok(appliedXmlText.includes('<w:b/>'), '既有格式仍在导出 DOCX');
+      assert.ok(appliedXmlText.includes('w:del') && appliedXmlText.includes('w:ins'), '写入项为 Word 原生修订');
+      const reviewRow = directDb.prepare('SELECT * FROM docx_reviews WHERE id=?').get(submitC.review.id);
+      assert.equal(reviewRow.status, 'applied', '审查行转 applied');
+
+      step('8 全意见卡计划不写正文 + 撤销同版 + 撤销边界');
+      const submitD = reviews.submitReview({ documentId: applyDocId, expectedRevision: 2, holder: '直调窗口', items: [] });
+      assert.equal(submitD.review.issue_seq, 2, 'issue_seq 保序');
+      const commentOnlyPlan = { version: 1, items: [
+        { issueId: 'dup', edits: [{ kind: 'replace', target: '违约金为合同总额的百分之十', content: '违约金为合同总额的百分之十五。' }] },
+      ] };
+      const commentOnly = await reviews.validateContractRevisionPlan({ documentId: applyDocId, revision: 2, reviewId: submitD.review.id, author: '审查意见',
+        issues: [{ id: 'dup', find: '违约金为合同总额的百分之十', suggestion: '改为百分之十五' }], plan: commentOnlyPlan });
+      assert.equal(commentOnly.applied, false, '全意见卡计划不写正文');
+      assert.equal(commentOnly.revision, 2, '版本未动（precheck 对重复短语只出意见卡不写正文）');
+      const snapshotBase64 = JSON.parse(directDb.prepare('SELECT input_json FROM docx_reviews WHERE id=?').get(submitC.review.id).input_json).contentBase64;
+      const undoResult = reviews.undoReviewResult({ reviewId: submitC.review.id, expectedRevision: 2 });
+      assert.equal(undoResult.revision, 3, '撤销写入新版本（保历史不覆盖）');
+      assert.equal(undoResult.review.status, 'undone', '审查行转 undone');
+      assert.equal(undoResult.review.result.restoredRevision, 3, 'section 意见恢复同版（restoredRevision 与 DOCX 同版）');
+      const restoredBytes = Buffer.from((await directDocx.open({ documentId: applyDocId })).contentBase64, 'base64');
+      assert.ok(restoredBytes.equals(Buffer.from(snapshotBase64, 'base64')), '撤销后 DOCX 原件恢复到基版快照（同版）');
+      let undoAgain = null;
+      try { reviews.undoReviewResult({ reviewId: submitC.review.id, expectedRevision: 3 }); } catch (error) { undoAgain = error; }
+      assert.ok(undoAgain, '重复撤销具名拒绝');
+      assert.match(undoAgain.message, /该修改已不能撤销/, '撤销边界：已撤销过不能撤销覆盖');
+
+      step('9 issue_seq 保序 + 已再编辑/旧快照拒绝撤销 + 中途 SQL 失败不分叉');
+      const submitE = reviews.submitReview({ documentId: applyDocId, expectedRevision: 3, holder: '直调窗口', items: [] });
+      assert.equal(submitE.review.issue_seq, 3, '撤销后 issue_seq 仍递增（不重置）');
+      const appliedE = await reviews.validateContractRevisionPlan({ documentId: applyDocId, revision: 3, reviewId: submitE.review.id, author: '审查意见',
+        issues: [{ id: 'uniq', find: '交付日为六月一日', suggestion: '改为五月一日' }],
+        plan: { version: 1, items: [{ issueId: 'uniq', edits: [{ kind: 'replace', target: '交付日为六月一日', content: '交付日为五月一日' }] }] } });
+      assert.equal(appliedE.applied, true, '第二次应用成功（r4）');
+      const advanceEdit = await directDocx.edit({ document_id: applyDocId, expected_revision: 4, author: 'Juscite Agent', edits: [{ find: '通知期限为三十日', replace: '通知期限为六十日' }] });
+      assert.ok(advanceEdit.status === 'applied' || advanceEdit.status === 'not_applied', '审查后原件推进或无改动（对照撤销边界）');
+      const currentRev = (await directDocx.open({ documentId: applyDocId })).document.revision;
+      let editedUndo = null;
+      try { reviews.undoReviewResult({ reviewId: submitE.review.id, expectedRevision: 4 }); } catch (error) { editedUndo = error; }
+      assert.ok(editedUndo && /文书已再编辑/.test(editedUndo.message), '撤销边界：已再编辑不能撤销覆盖（撤销基线过期具名 409）');
+      let staleSnapUndo = null;
+      try { reviews.undoReviewResult({ reviewId: submitE.review.id, expectedRevision: currentRev }); } catch (error) { staleSnapUndo = error; }
+      assert.ok(staleSnapUndo && /快照过期|已不能撤销/.test(staleSnapUndo.message), '旧快照拒绝撤销（审查后又推进过）');
+      const revBefore = (await directDocx.open({ documentId: applyDocId })).document.revision;
+      directDb.prepare('UPDATE docx_reviews SET input_json=? WHERE id=?').run(JSON.stringify({ contentBase64: '!!!损坏快照!!!', items: [] }), submitE.review.id);
+      let brokenUndo = null;
+      try { reviews.undoReviewResult({ reviewId: submitE.review.id, expectedRevision: currentRev }); } catch (error) { brokenUndo = error; }
+      assert.ok(brokenUndo, '快照损坏撤销应失败');
+      const revAfter = (await directDocx.open({ documentId: applyDocId })).document.revision;
+      assert.equal(revAfter, revBefore, '中途失败不分叉：版本未动');
+      const rowAfter = directDb.prepare('SELECT * FROM docx_reviews WHERE id=?').get(submitE.review.id);
+      assert.equal(rowAfter.status, 'applied', '中途失败不分叉：审查行仍 applied（SAVEPOINT 回滚）');
+    } finally {
+      directDb.close();
+    }
+
+    // ===== Part 4：serializeTrackChanges（A0129）——esbuild 打包真实客户端源，Node 直驱三个场景
+    step('10 serializeTrackChanges 三场景（真实客户端源打包）');
+    const { build } = shellRequire('esbuild');
+    const clientDir = join(repo, 'plugins', 'dsh-engine', 'docs', 'client');
+    const docsBundle = join(repo, 'shell-source', 'out', 'probes', 'p03-w05-docs-client.cjs');
+    mkdirSync(join(repo, 'shell-source', 'out', 'probes'), { recursive: true });
+    await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: docsBundle, bundle: true, format: 'cjs',
+      platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+    const clientModule = shellRequire(docsBundle);
+    const serializeTrackChanges = clientModule.default.serializeTrackChanges;
+    assert.equal(typeof serializeTrackChanges, 'function', '构建产物导出 serializeTrackChanges');
+    const makeNative = initial => ({ mode: initial, asc_GetLocalTrackRevisions() { return this.mode }, asc_SetLocalTrackRevisions(value) { this.mode = Boolean(value) } });
+    // 场景 1：起始 track=true 并发 redact(off) 与 fill(on)——首项强制失败，第二项仍执行，最终 mode 回原 true
+    const native1 = makeNative(true);
+    const order = [];
+    const opA = serializeTrackChanges(native1, 'editing', async () => { order.push('A@' + native1.mode); throw new Error('首项强制失败'); });
+    const opB = serializeTrackChanges(native1, 'suggesting', async () => { order.push('B@' + native1.mode); return 'B-ok'; });
+    await assert.rejects(opA, /首项强制失败/, '首项异常向 caller 抛出');
+    assert.equal(await opB, 'B-ok', '首项失败不堵队列，第二项仍执行');
+    assert.deepEqual(order, ['A@false', 'B@true'], '串行执行：A 先翻 OFF，B 轮到时 prior 已被还原为真前值 true');
+    assert.equal(native1.mode, true, '最终 mode 回原值 true（文档不残留 tracking OFF）');
+    // 场景 2：起始 track=false 两动作后回 false
+    const native2 = makeNative(false);
+    const pairResult = await Promise.all([
+      serializeTrackChanges(native2, 'suggesting', async () => 'x'),
+      serializeTrackChanges(native2, 'editing', async () => 'y'),
+    ]);
+    assert.equal(pairResult.join(''), 'xy', '两动作都完成');
+    assert.equal(native2.mode, false, '起始 track=false 两动作后回 false');
+    // 场景 3：mode restore 模拟失败可见，不返回全部完成
+    const native3 = makeNative(false);
+    native3.frozen = false;
+    native3.asc_SetLocalTrackRevisions = function (value) { if (!this.frozen) this.mode = Boolean(value) };
+    const opFrozen = serializeTrackChanges(native3, 'suggesting', async () => { native3.frozen = true; return 'fn-ok'; });
+    await assert.rejects(opFrozen, /修订模式未能还原/, 'restore 失败具名可见（fn 成功也不报全部完成）');
+    assert.equal(native3.mode, true, '冻结态如实保留（不吞报）');
+
+    // ===== Part 5：构建产物标记（客户端层断言沿 P03-W04 同款：产物含本包接线直径；
+    // 构建脚本按 esbuild 默认 charset=ascii 把非 ASCII 字符串字面量转义为大写 \uXXXX，
+    // 注释保留原文——中文标记按转义形态匹配。）
+    step('11 构建产物标记');
+    const builtClient = readFileSync(join(clientDir, 'index.js'), 'utf8');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['serializeTrackChanges', 'reviews/precheck', 'reviews/lock', 'reviews/undo',
+      '批量处置进行中', '已取消批量处置', 'data-author-filter', 'data-review-count', 'data-bulk-scope',
+      'data-reviews-panel', 'data-bulk-progress', 'asc_GetLocalTrackRevisions', '修订模式未能还原', 'data-precheck-reason']) {
+      assert.ok(builtClient.includes(marker) || builtClient.includes(escapedLiteral(marker)), '构建产物应含本包标记：' + marker);
+    }
+    assert.ok(!builtClient.includes('@mike/ui'), '构建产物无未解析外键');
+  } finally {
+    await rig.close();
+  }
+});
+

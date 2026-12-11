@@ -119,6 +119,35 @@
     if (bulk.grain === 'author') return bulk.author === '' ? [] : items.filter(row => row.author === bulk.author)
     return items
   }
+  // P03-W05（A0129）：跟踪模式全局串行化——ms-word-addin run.ts serializeTrackChanges
+  // 七行 Promise 串行逻辑转录（来源仓库/版本/改法登记见 PROVENANCE.md P03-W05 节）。
+  // 链按当前编辑器 native 实例分（WeakMap：换文档/重开编辑器各自成链，不跨文档串队）；
+  // prior 读取发生在轮到执行之后（链上真正开跑才读真前值，不缓存触发时的旧值）；
+  // 单项异常向 caller 抛，链成功失败均释放（一个失败不堵后续）；wanted='suggesting'/
+  // 'editing' 为该操作临时强制的修订模式，结束后还原真前值并回读核验（还原失败具名
+  // 抛出不吞报，文档绝不残留 tracking OFF）；wanted=null 只上链串行、不做临时翻转
+  // （用户持久切换编辑方式走此形态，还原不适用）。
+  const trackChains = new WeakMap()
+  function serializeTrackChanges(native, wanted, fn) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.asc_SetLocalTrackRevisions !== 'function') return Promise.reject(new Error('先打开文书并载入编辑器'))
+    const chain = trackChains.get(api) || Promise.resolve()
+    const op = () => (async () => {
+      const prior = wanted === null ? undefined : Boolean(api.asc_GetLocalTrackRevisions())
+      if (wanted !== null) api.asc_SetLocalTrackRevisions(wanted === 'suggesting')
+      try {
+        return await fn()
+      } finally {
+        if (wanted !== null) {
+          api.asc_SetLocalTrackRevisions(prior)
+          if (Boolean(api.asc_GetLocalTrackRevisions()) !== prior) throw new Error('修订模式未能还原（文档不得残留修订开关变化）：请在原生审阅菜单核对')
+        }
+      }
+    })()
+    const run = chain.then(op, op)
+    trackChains.set(api, run.then(() => {}, () => {}))
+    return run
+  }
   // P13-W157（A0904）：挂载失败三分类——纯函数，按可观察事实具名（不猜）：
   //   bridge_unavailable：Office 脚本未加载（wrapper 页未定义 window.DocsAPI）
   //   vendor_missing：assetBase 缺 / onlyoffice/index.html 不可达（detail=缺失文件 URL）
@@ -507,6 +536,12 @@
     // 状态（A0038 历史水合、A0121 turnId 折叠的动作面在下方）。
     const [tracked, setTracked] = useState([]), [trackedScope, setTrackedScope] = useState('')
     const [bulk, setBulk] = useState({ grain: 'literal', literal: '', author: '', checked: {} })
+    // P03-W05：按粒度批量处置（A0054/A0069）进度、作者筛选（A0069 计数徽标）与
+    // 审查输入面板（A0074/A0075 precheck/lock/undo）状态；bulkRunning 为同刻双击
+    // 只执行一次的重入门（同步检查+置位，首个 await 前完成）。
+    const [bulkProgress, setBulkProgress] = useState(null), [authorFilter, setAuthorFilter] = useState('')
+    const [reviewInput, setReviewInput] = useState({ find: '', context: '', suggestion: '', replace: '', precheck: null, review: null })
+    const bulkRunning = useRef(false)
     // P02-W01：模板批处理（导入数据→列映射→逐行结果）状态与文件输入。
     const [batch, setBatch] = useState({ phase: 'idle', templateId: '', encoding: 'utf-8', read: null, mapping: {}, preview: null, batchId: null, batchStatus: '', rows: [], notice: '' })
     const batchInput = useRef()
@@ -703,6 +738,93 @@
       const result = await api('docx/decide', { document_id: documentRef.current.id, expected_revision: documentRef.current.revision, action, change_ids: ids })
       await open(documentRef.current.id, true)
       if (alive.current) setNotice('已' + (action === 'accept' ? '接受' : '拒绝') + '所选 ' + ids.length + ' 项修订 · 版本 r' + result.revision)
+    })
+    // P03-W05（A0054/A0068/A0069）：按粒度（literal/author/all）批量处置——先取
+    // P03-W04 /docx/tracked-changes 枚举，以同 baseRevision 冻结的 native ID 集定范围
+    //（字面子串精确匹配/精确作者同名筛选，含无文字项；空筛选具名拒绝不隐式全选）；
+    // 人确认对话框列出将处置的 ID 集，旧 pending 与目标文本重叠先弹预警把选择交给
+    // 用户（不隐式清空）；顺序循环逐项调现有 /docx/decide 端点单项提交（与 P03-W04
+    // 勾选批同端点、逐项化：保持 409 具名拒绝语义；现有 DocsPage decide(row,action)
+    // 消费编辑器侧 revision ID 空间，与枚举的 OOXML w:id 不同源，故按 A0069「以冻结
+    // native carrier ID 逐项」走同端点），逐项结果推进度条；一项失败记录后继续，失败
+    // 项留待决可单独重试；结束重取枚举与原生修订实际数对账（不只看卡颜色）。批量
+    // 全程在 act() 的 operation ref 锁内（单卡按钮 disabled，不可并发）；bulkRunning
+    // 重入门保证连续双击只执行一次；循环每步检查 alive 响应页面关闭（取消显示剩余）。
+    const bulkDecideByScope = (scope, action) => act(async () => {
+      if (!documentRef.current || !editor.current) throw new Error('先打开文书并载入编辑器')
+      if (bulkRunning.current) throw new Error('批量处置进行中：连续触发只执行一次，请等待当前批量完成')
+      if (dirtyRef.current) await save()
+      bulkRunning.current = true
+      try {
+        const enumerated = await api('docx/tracked-changes?documentId=' + encodeURIComponent(documentRef.current.id))
+        const items = enumerated.items || []
+        const literal = (bulk.literal || '').trim(), author = bulk.author || ''
+        const workset = scope === 'literal' ? (literal === '' ? [] : items.filter(row => String(row.text || '').includes(literal)))
+          : scope === 'author' ? (author === '' ? [] : items.filter(row => row.author === author))
+          : items
+        if (!workset.length) throw new Error('当前筛选没有修订：空筛选不做隐式全选，请先确认范围再批量')
+        const targetIds = new Set(workset.map(row => row.id))
+        const overlap = items.filter(row => !targetIds.has(row.id) && String(row.text || '').trim() !== ''
+          && workset.some(pick => String(pick.text || '').trim() !== '' && (String(pick.text).includes(String(row.text)) || String(row.text).includes(String(pick.text)))))
+        const listed = workset.map(row => '#' + row.id + ' ' + (row.author || '未记作者') + '·' + (String(row.text || '').trim() === '' ? (row.kind === 'formatting' ? '格式项' : '无文字项') : String(row.text).slice(0, 20))).join('；')
+        const opening = '批量' + (action === 'accept' ? '接受' : '拒绝') + ' ' + workset.length + ' 项修订：\n' + listed
+          + (overlap.length ? '\n\n预警：另有 ' + overlap.length + ' 项未决修订与所选目标文本重叠（' + overlap.map(row => '#' + row.id).join('、') + '）——它们保持原样，不被隐式清空，可先人工核对。' : '')
+          + '\n\n确认执行？（失败项留待决，可单独重试）'
+        if (!confirm(opening)) { if (alive.current) setNotice('已取消批量处置：未改动任何修订'); return }
+        const attempted = workset.length
+        let done = 0, succeeded = 0, failed = 0
+        const failures = []
+        for (const row of workset) {
+          if (!alive.current) break
+          try {
+            const result = await api('docx/decide', { document_id: documentRef.current.id, expected_revision: documentRef.current.revision, action, change_ids: [row.id] })
+            succeeded += 1
+            if (result.revision) documentRef.current = { ...documentRef.current, revision: result.revision }
+          } catch (failure) { failed += 1; failures.push({ id: row.id, error: failure.message }) }
+          done += 1
+          if (alive.current) setBulkProgress({ done, total: attempted, succeeded, failed, remaining: attempted - done })
+        }
+        const after = (await api('docx/tracked-changes?documentId=' + encodeURIComponent(documentRef.current.id)).catch(() => ({ items: [] }))).items || []
+        if (alive.current) {
+          setBulkProgress({ done, total: attempted, succeeded, failed, remaining: after.length })
+          setNotice('批量完成：尝试 ' + done + '/' + attempted + ' · 成功 ' + succeeded + ' · 失败 ' + failed
+            + ' · 原生修订剩余 ' + after.length + ' 项'
+            + (failed ? '（失败项保留待决，可单独重试）' : '') + (done < attempted ? '（中途停止，剩余 ' + (attempted - done) + ' 项未处理）' : ''))
+          if (failures.length) setError('批量中有 ' + failed + ' 项未完成：' + failures.map(row => '#' + row.id + ' ' + row.error).join('；'))
+        }
+        await open(documentRef.current.id, true)
+      } finally { bulkRunning.current = false }
+    })
+    // P03-W05（A0068/A0074/A0075）：审查输入面板动作——precheck 只读出可写性具名
+    // 原因；提交先抢锁（/reviews/lock：同基版仅一条成功、基版过期 409 提示重读、
+    // 生成中替换输入后旧审查转 stale 不落陈旧结果）；「撤销本次审查」调 /reviews/undo
+    //（DOCX 原件/section 意见恢复同版；已再编辑/旧快照具名拒绝）。提交前旧 pending
+    // 与定位短语重叠弹预警交用户选择（A0068），不隐式清空。
+    const reviewPanelItems = state => [{ issueId: 'issue-1', find: state.find.trim(),
+      context: state.context.trim() || undefined, suggestion: state.suggestion.trim() || undefined,
+      replace: state.replace.trim() || undefined }]
+    const precheckReview = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      const result = await api('reviews/precheck', { documentId: documentRef.current.id, revision: documentRef.current.revision, items: reviewPanelItems(reviewInput) })
+      if (alive.current) setReviewInput(state => ({ ...state, precheck: result.items[0] || null }))
+    })
+    const submitReviewInputs = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (dirtyRef.current) await save()
+      const overlap = tracked.filter(row => String(row.text || '').trim() !== '' && String(row.text).includes(reviewInput.find.trim()))
+      if (overlap.length && !confirm('预警：当前有 ' + overlap.length + ' 项未决修订与定位短语重叠——本次审查按当前版本 accepted 视图读数，重叠旧修订保持原样，不被隐式清空。继续提交？')) {
+        if (alive.current) setNotice('已取消提交：未抢锁、未写入'); return
+      }
+      const result = await api('reviews/lock', { documentId: documentRef.current.id, expectedRevision: documentRef.current.revision, holder: '侧栏审查输入', items: reviewPanelItems(reviewInput) })
+      if (alive.current) { setReviewInput(state => ({ ...state, review: result.review, precheck: null })); setNotice('已提交审查（抢锁成功）· 序 ' + result.review.issue_seq + ' · 基版 r' + result.review.base_revision) }
+    })
+    const undoReview = () => act(async () => {
+      const review = reviewInput.review
+      if (!review) throw new Error('没有可撤销的本次审查')
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('reviews/undo', { reviewId: review.id, expectedRevision: documentRef.current.revision })
+      if (alive.current) { setReviewInput(state => ({ ...state, review: result.review })); setNotice('已撤销本次审查 · DOCX 原件与 section 意见恢复到 r' + result.revision + '（同版）') }
     })
     // P03-W04（A0121）：Agent 修订组级「下载最终修订稿」——按组内最大实际 revision
     // 调 docx/open 下载（物理版本不可变，只是取历史版字节）。
@@ -1251,7 +1373,9 @@
       if (rev != null) parts.push('基于版本 ' + rev)
       return parts.join(' · ')
     }
-    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅')),
+    // P03-W05（A0069）：作者筛选只改可见集合，不隐式处置任何修订。
+    const visibleReviewRows = authorFilter === '' ? reviewRows : reviewRows.filter(row => (row.author || '未记作者') === authorFilter)
+    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-author': row.author || '未记作者', 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅')),
       cardLocation(row) && h('div', { className: 'jd-change-loc' }, cardLocation(row)),
       // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
       (row.author || row.type || row.date) && h('div', { className: 'jd-change-detail' }, '作者 ' + (row.author || '未记录') + ' · ' + ({ ins: '插入', del: '删除', insertion: '插入', deletion: '删除', formatting: '格式' }[row.type] || (row.type || '类型未记录')) + ' · 日期 ' + (row.date || '未记录')),
@@ -1294,7 +1418,7 @@
           + (item.artifact_role === 'deliverable' ? ' · 交付物' : item.artifact_role === 'source' ? ' · 原材料' : '')
           + (item.source_mode === 'text_only' ? ' · 无原件（文本）' : '')
           + (item.deliverable_batch ? ' · 批 ' + item.deliverable_batch : ''))))), button('打开', () => act(() => open(selected)), { disabled: busy || !selected }),
-        current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { setMode(event.target.value); editor.current.setMode(event.target.value) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
+        current && h('label', null, '编辑方式 ', h('select', { value: mode, disabled: busy, onChange: event => { const wanted = event.target.value; setMode(wanted); serializeTrackChanges(editor.current?.nativeApi, null, () => editor.current.setMode(wanted)).catch(failure => { if (alive.current) setError(failure.message) }) } }, h('option', { value: 'editing' }, '直接编辑'), h('option', { value: 'suggesting' }, '修订模式')))),
       error && h('p', { className: 'jd-error', role: 'alert' }, error),
       // P13-W157：编辑器挂载失败回退视图（具名缺项 + 重试/下载现原件/返回工作台）。
       editorFailure && renderEditorFailurePane({ failure: { ...editorFailure, draftKept: Boolean(salvagedBytes.current && salvagedBytes.current.id === editorFailure.documentId) }, busy,
@@ -1467,6 +1591,9 @@
           renderPatchPreview({ preview: changePreview, busy, onDecide: onPatchDecision ?? defaultPatchDecision }),
           // P03-W04：Word 修订清单（三种粒度批量审阅）与 Agent 回合修订组（turnId 折叠）。
           renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: value => setBulk(value), onDecide: action => bulkDecide(action) }),
+          // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
+          renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
+          renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: value => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview }),
           renderTurnGroups({ busy, proposals, onDownload: group => downloadTurnFinal(group) }),
           // P03-W03：文档往来（发出/回稿）、条款沿革、对方 markup 逐条处置、修订
           // 登记提案四区（各子区命名前缀 exchanges-/history-/markup-/proposals-，
@@ -1476,13 +1603,20 @@
           renderClauseHistoryPanel({ busy, hasCurrent: !!current, query: historyQuery, onQuery: setHistoryQuery, onSearch: queryClauseHistory, onOpenSource: openHistorySource }),
           renderMarkupPanel({ busy, hasCurrent: !!current, items: markupItems, decisions: markupDecide, onDecision: setMarkupDecision, onRefresh: refreshMarkup, onDecide: decideMarkup }),
           renderRegistryPanel({ busy, hasCurrent: !!current, registry, onForm: value => setRegistry(state => ({ ...state, form: value })), onRefresh: refreshRegistry, onRegister: registerProposals, onApply: applyProposals }),
-          h('h2', null, '修订审阅 ', h('span', null, reviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
+          // P03-W05（A0069）：作者筛选下拉与计数徽标——同名作者各修订仍按 native ID
+          // 逐项可见可选；筛选只改可见集合不隐式处置。
+          h('div', { className: 'jd-actions', 'data-author-filter': '1' },
+            h('select', { value: authorFilter, disabled: busy, 'aria-label': '按作者筛选修订', onChange: event => setAuthorFilter(event.target.value) },
+              h('option', { value: '', key: '' }, '全部作者（' + reviewRows.length + '）'),
+              [...new Set(reviewRows.map(row => row.author || '未记作者'))].map(name => h('option', { value: name, key: name }, name + '（' + reviewRows.filter(row => (row.author || '未记作者') === name).length + '）'))),
+            h('span', { className: 'jd-muted', 'data-review-count': visibleReviewRows.length + '/' + reviewRows.length }, '显示 ' + visibleReviewRows.length + '/' + reviewRows.length + ' 项')),
+          h('h2', null, '修订审阅 ', h('span', null, visibleReviewRows.length)), h('p', { className: 'jd-muted' }, 'Agent 的修改以原生 Word 修订写入，保存后仍可在 Word 中审阅。'),
           proposals.filter(row => row.status === 'pending' || row.revision > (current?.revision || 0)).map(row => h('article', { key: row.id, className: 'jd-change' }, h('strong', null, row.author || 'Agent'), h('span', null, ' · 等待载入最新版本'), h('small', null, '修改前'), h('p', null, row.before), h('small', null, '修改后'), h('p', null, row.after))),
           // P13-W157（K0144）：组卡区——mike EditCardsSection 就地落地，批量接受/拒绝
           // 挂现 decide/save 动作（Context 注入；契约缺失渲染空态不崩）。
           h(EditCardsSectionContext.Provider, { value: { onDecide: (row, verb) => decide(row, verb), onSave: () => save(), onError: info => { if (alive.current) setError(info.message) } } },
-            h(EditCardsSection, { pending: reviewRows, cards: reviewRows.map(row => card(row, false)), resolvedCount: resolvedRows.length })),
-          !reviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
+            h(EditCardsSection, { pending: visibleReviewRows, cards: visibleReviewRows.map(row => card(row, false)), resolvedCount: resolvedRows.length })),
+          !visibleReviewRows.length && h('p', { className: 'jd-muted' }, '当前没有待审阅修订。'), resolvedRows.length > 0 && h('details', null, h('summary', null, '已处理 ' + resolvedRows.length + ' 项'), resolvedRows.map(row => card(row, true))))))
   }
   // P02-W10 A0585：HTML 导入/粘贴入口——sanitizeImportedHtml 白名单净化后只进同一
   // 文档会话/侧栏预览（不写 canonical、不 POST 正文）；全程本地处理，离线不发请求；
@@ -1891,6 +2025,54 @@
         h('button', { type: 'button', disabled: busy || !fields.length, onClick: () => onSubmit?.() }, '提交表单')))
   }
 
+  // P03-W05（A0054/A0068/A0069）：按粒度批量处置入口——范围=按字面/按作者/全部
+  //（字面/作者值复用 P03-W04 bulk 状态，不建第二份筛选状态）；确认后顺序循环逐项
+  // 处置并推进度条，进度与成功/失败/剩余对账就地显示；空字面/空作者按钮禁用
+  //（空筛选不隐式全选）。
+  function renderBulkScopePanel({ busy, bulk, progress, onBulkScope }) {
+    const literal = (bulk.literal || '').trim(), author = bulk.author || ''
+    return h('section', { className: 'jd-stage', 'aria-label': '按粒度批量处置', 'data-bulk-scope': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '按粒度批量处置'),
+        h('p', { className: 'jd-muted' }, '按字面（含该文字的全部修订）/按作者（精确同名，含无文字项）/全部：确认对话框列出将处置的 native ID；顺序逐项处置，一项失败记录后继续，结束与原生修订实际数对账。')),
+      h('div', { className: 'jd-actions' },
+        h('button', { type: 'button', disabled: busy || literal === '', onClick: () => onBulkScope('literal', 'accept') }, '按字面批量接受'),
+        h('button', { type: 'button', disabled: busy || literal === '', onClick: () => onBulkScope('literal', 'reject') }, '按字面批量拒绝'),
+        h('button', { type: 'button', disabled: busy || author === '', onClick: () => onBulkScope('author', 'accept') }, '按作者批量接受'),
+        h('button', { type: 'button', disabled: busy || author === '', onClick: () => onBulkScope('author', 'reject') }, '按作者批量拒绝'),
+        h('button', { type: 'button', disabled: busy, onClick: () => onBulkScope('all', 'accept') }, '全部接受'),
+        h('button', { type: 'button', disabled: busy, onClick: () => onBulkScope('all', 'reject') }, '全部拒绝')),
+      literal !== '' && h('p', { className: 'jd-muted' }, '当前字面：' + literal),
+      author !== '' && h('p', { className: 'jd-muted' }, '当前作者：' + author),
+      progress && h('p', { className: 'jd-muted', role: 'status', 'data-bulk-progress': progress.done + '/' + progress.total },
+        '进度 ' + progress.done + '/' + progress.total + ' · 成功 ' + progress.succeeded + ' · 失败 ' + progress.failed
+        + (progress.remaining !== undefined ? ' · 剩余修订 ' + progress.remaining + ' 项' : '')))
+  }
+  // P03-W05（A0074/A0075）：审查输入面板——precheck 显示不可写具名原因（重复短语
+  // 未唯一定位/缺建议/超范围/含新增待定 → 仅意见卡不写正文）；提交先 /reviews/lock
+  //（同基版仅一条成功、基版过期具名拒绝）；「撤销本次审查」调 /reviews/undo
+  //（已再编辑/旧快照具名拒绝，恢复同版）。
+  function renderReviewsPanel({ busy, hasCurrent, reviewInput, onReviewInput, onPrecheck, onSubmit, onUndo }) {
+    const item = reviewInput.precheck
+    return h('section', { className: 'jd-stage', 'aria-label': '审查输入', 'data-reviews-panel': '1' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '审查输入'),
+        h('p', { className: 'jd-muted' }, '定位短语（必填）与上下文/建议/改文（可选）：核验未唯一定位、缺建议、超范围或含新增待定内容的意见只出意见卡，不写正文。')),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再提交审查。'),
+      hasCurrent && h('div', null,
+        h('div', { className: 'jd-actions' },
+          h('input', { value: reviewInput.find, disabled: busy, placeholder: '定位短语（必填）', 'aria-label': '审查定位短语', style: { width: 200 }, onChange: event => onReviewInput({ ...reviewInput, find: event.target.value }) }),
+          h('input', { value: reviewInput.context, disabled: busy, placeholder: '上下文（可选）', 'aria-label': '审查上下文', style: { width: 140 }, onChange: event => onReviewInput({ ...reviewInput, context: event.target.value }) })),
+        h('div', { className: 'jd-actions' },
+          h('input', { value: reviewInput.suggestion, disabled: busy, placeholder: '修改建议（可写项必填）', 'aria-label': '审查修改建议', style: { width: 220 }, onChange: event => onReviewInput({ ...reviewInput, suggestion: event.target.value }) }),
+          h('input', { value: reviewInput.replace, disabled: busy, placeholder: '改文内容（可选，缺省按建议）', 'aria-label': '审查改文内容', style: { width: 220 }, onChange: event => onReviewInput({ ...reviewInput, replace: event.target.value }) })),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || reviewInput.find.trim() === '', onClick: onPrecheck }, '核验可写性（precheck）'),
+          h('button', { type: 'button', disabled: busy || reviewInput.find.trim() === '', onClick: onSubmit }, '提交审查（抢锁）'),
+          h('button', { type: 'button', disabled: busy || !reviewInput.review, onClick: onUndo }, '撤销本次审查')),
+        item && h('p', { className: item.eligible ? 'jd-muted' : 'jd-error', role: 'status', 'data-precheck-reason': item.reason || 'ok' },
+          '核验：' + (item.eligible ? '可写（唯一命中且有建议）' : item.reason)),
+        reviewInput.review && h('p', { className: 'jd-muted', 'data-review-state': reviewInput.review.status },
+          '本次审查 ' + String(reviewInput.review.id).slice(0, 8) + ' · 基版 r' + reviewInput.review.base_revision + ' · 序 ' + reviewInput.review.issue_seq + ' · 状态 ' + reviewInput.review.status)))
+  }
   // P03-W04（G012）：Word 修订清单与三种粒度批量审阅侧栏——/docx/tracked-changes
   // 枚举就地展示 author/type/text/date 四字段（缺日期显示未记录）；按字面/按作者/
   // 全部筛选出工作集，全选框一次勾选工作集；确认按钮把勾选 w:id 集合交 onDecide
@@ -1966,7 +2148,7 @@
   }
 
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }
