@@ -70,6 +70,10 @@ if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found at ${ASAR_CLI}`);
 
 // 1. runtime/dist -> asar-src/juscite/dist（镜像：删旧补新，防陈旧文件混入 asar）
 mirror(DIST, SRC_DIST);
+const packagedRuntime = join(ASAR_SRC, 'juscite');
+mirror(p('runtime', 'node_modules', 'decimal.js'), join(packagedRuntime, 'node_modules', 'decimal.js'));
+execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mjs'), '--package-root', packagedRuntime],
+  { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
 
 // 1b. #122 步2（验收①）：自家插件池+DSH shim 随包——asar-src 增两树。
 // UNPACK_GLOB 已含 'juscite'：重打自动解出真盘文件（stage() 的 fs 递归拷贝与

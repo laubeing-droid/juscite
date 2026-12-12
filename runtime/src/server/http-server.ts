@@ -1,3 +1,4 @@
+import type { RuntimeEvent } from '../contract/types.js';
 /**
  * HTTP server: router + Bearer auth + P0 routes + SSE endpoint.
  * Contract: docs/spec-shim-runtime.md §1-§3 (facts from docs/archaeology/01).
@@ -65,7 +66,7 @@ import type { DelegationRuntime } from '../delegation/delegation-runtime.js';
 import { delegationCapabilityFace } from '../delegation/delegation-runtime.js';
 import { skillsCapabilityFace, skillsCatalogRecords, skillsCatalogRescan, skillsToolDiagnosticsFace } from './skills-bridge.js';
 import { oneShotToolCatalogFace, TOOL_CATALOG_TRIGGERS, type ToolCatalogMonitor, type ToolCatalogTrigger } from './tool-catalog.js';
-import { estimateInputTokenCost } from './model-pricing.js';
+import { estimateInputTokenCost, rollupUsageCosts } from './model-pricing.js';
 import { resolveModelCatalog, resolveSelectionModel, threadModelFace, type ModelCatalog } from './model-face.js';
 import { modelImageInput } from '../attachments/attachment-turn.js';
 import {
@@ -1315,39 +1316,36 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // undefined -> footer permanently 「暂无用量」.
   router.get('/v1/usage', (_req, m) => {
     const groupBy = m.query.get('group_by');
-    if (groupBy && groupBy !== 'thread' && groupBy !== 'runtime') {
-      // named refusal, not silent garbage - the original 400s unknown groupings
-      // (usage.js:48-49); day/model are not in this build (no shell consumer)
+    if (groupBy && !['thread', 'runtime', 'day', 'model'].includes(groupBy)) {
       throw new RuntimeApiError('validation_error', `unsupported usage grouping: ${groupBy}`, 400);
     }
-    if (groupBy === 'thread') {
-      return buildThreadUsageGrouping(store.usageEvents());
+    const role = m.query.get('role');
+    if (role && role !== 'primary' && role !== 'fallback') {
+      throw new RuntimeApiError('validation_error', 'usage role must be primary or fallback', 400);
     }
     const threadId = m.query.get('threadId') ?? undefined;
-    const events = store.usageEvents(threadId ?? undefined);
-    const sum = (list: typeof events) => {
-      const acc = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0, turns: 0 };
-      for (const ev of list) {
-        const t = (ev as any).tokens ?? {};
-        acc.inputTokens += Number(t.input ?? 0);
-        acc.outputTokens += Number(t.output ?? 0);
-        acc.reasoningTokens += Number(t.reasoning ?? 0);
-        acc.cacheReadTokens += Number(t.cache?.read ?? 0);
-        acc.cacheWriteTokens += Number(t.cache?.write ?? 0);
-        acc.cost += Number((ev as any).cost ?? 0);
-        acc.turns += 1;
-      }
-      return acc;
+    const ledger = store.usageEvents(threadId).filter((event) =>
+      !role || (event as RuntimeEvent & { modelRole?: string }).modelRole === role,
+    );
+    if (groupBy === 'thread') return buildThreadUsageGrouping(ledger);
+    if (groupBy === 'day' || groupBy === 'model') return buildDatedUsageGrouping(ledger, groupBy, m.query);
+    const sum = (rows: RuntimeEvent[]) => {
+      const bucket = usageBucket(rows, '');
+      return {
+        inputTokens: bucket.input_tokens,
+        outputTokens: bucket.output_tokens,
+        reasoningTokens: bucket.reasoning_tokens,
+        cacheReadTokens: bucket.cached_tokens,
+        cacheWriteTokens: bucket.cache_miss_tokens,
+        turns: bucket.turns,
+        modelCalls: bucket.modelCalls,
+        ...costRollup(rows),
+      };
     };
-    const byThread = new Map<string, typeof events>();
-    for (const ev of events) {
-      const list = byThread.get(ev.threadId) ?? [];
-      list.push(ev);
-      byThread.set(ev.threadId, list);
-    }
+    const byThread = splitUsage(ledger, (row) => row.threadId);
     return {
-      threads: [...byThread.entries()].map(([id, list]) => ({ threadId: id, ...sum(list) })),
-      total: sum(events),
+      threads: [...byThread].map(([rowThreadId, rows]) => ({ threadId: rowThreadId, ...sum(rows) })),
+      total: sum(ledger),
     };
   });
 
@@ -2047,93 +2045,108 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   });
 }
 
-/** One usage event = one finished assistant message (delegate emits under the
- * message.updated finish guard), so each event contributes turns:1 - same
- * counting the original UsageCounter applies per record. */
-interface UsageBucketCounters {
-  thread_id: string;
-  input_tokens: number;
-  output_tokens: number;
-  reasoning_tokens: number;
-  cached_tokens: number;
-  cache_miss_tokens: number;
-  total_tokens: number;
-  cost_usd: number;
-  cost_cny: number;
-  cache_savings_usd: number;
-  cache_savings_cny: number;
-  token_economy_savings_tokens: number;
-  token_economy_savings_usd: number;
-  token_economy_savings_cny: number;
-  turns: number;
+function costRollup(events: readonly RuntimeEvent[]) {
+  return rollupUsageCosts(events as unknown as Parameters<typeof rollupUsageCosts>[0]);
 }
 
-function emptyUsageBucket(threadId: string): UsageBucketCounters {
+function splitUsage(rows: RuntimeEvent[], key: (event: RuntimeEvent) => string) {
+  const groups = new Map<string, RuntimeEvent[]>();
+  for (const row of rows) {
+    const group = key(row);
+    const bucket = groups.get(group);
+    if (bucket) bucket.push(row);
+    else groups.set(group, [row]);
+  }
+  return groups;
+}
+
+function usageBucket(rows: RuntimeEvent[], threadId: string) {
+  let input = 0, output = 0, reasoning = 0, cached = 0, uncached = 0;
+  for (const row of rows) {
+    const t = (row as RuntimeEvent & { tokens?: {
+      input?: number | null; output?: number | null; reasoning?: number | null;
+      cache?: { read?: number | null; write?: number | null };
+    } }).tokens;
+    input += t?.input ?? 0;
+    output += t?.output ?? 0;
+    reasoning += t?.reasoning ?? 0;
+    cached += t?.cache?.read ?? 0;
+    uncached += t?.cache?.write ?? 0;
+  }
+  const cost = costRollup(rows);
+  const cny = cost.costs.find((row) => row.currency === 'CNY');
   return {
     thread_id: threadId,
-    input_tokens: 0,
-    output_tokens: 0,
-    reasoning_tokens: 0,
-    cached_tokens: 0,
-    cache_miss_tokens: 0,
-    total_tokens: 0,
-    cost_usd: 0,
-    cost_cny: 0,
+    input_tokens: input,
+    output_tokens: output,
+    reasoning_tokens: reasoning,
+    cached_tokens: cached,
+    cache_miss_tokens: uncached,
+    total_tokens: input + output + cached + uncached,
+    cost_usd: cost.cost,
+    cost_cny: cny ? Number(cny.amount) : null,
     cache_savings_usd: 0,
-    cache_savings_cny: 0,
+    cache_savings_cny: null,
     token_economy_savings_tokens: 0,
     token_economy_savings_usd: 0,
-    token_economy_savings_cny: 0,
-    turns: 0,
+    token_economy_savings_cny: null,
+    turns: new Set(rows.map((row) => row.turnId ?? `${row.threadId}:${row.seq}`)).size,
+    modelCalls: rows.length,
+    thread_count: new Set(rows.map((row) => row.threadId)).size,
+    cache_hit_rate: cached + uncached > 0 ? cached / (cached + uncached) : null,
+    ...cost,
   };
 }
 
-/** FIX-11: original GET /v1/usage?group_by=thread wire shape over the persisted
- * kind='usage' events (each carries the flat tokens/cost mirror). Events carry
- * no CNY/savings sources in this build -> those counters stay honest 0 (the
- * renderer treats 0 as absent; cost falls back to USD*7.2 client-side). */
-function buildThreadUsageGrouping(events: { threadId: string }[]) {
-  const buckets = new Map<string, UsageBucketCounters>();
-  for (const ev of events) {
-    const bucket = buckets.get(ev.threadId) ?? emptyUsageBucket(ev.threadId);
-    const t = ((ev as { tokens?: unknown }).tokens ?? {}) as { input?: unknown; output?: unknown; reasoning?: unknown; cache?: { read?: unknown; write?: unknown } };
-    const input = Number(t.input ?? 0);
-    const output = Number(t.output ?? 0);
-    bucket.input_tokens += input;
-    bucket.output_tokens += output;
-    bucket.reasoning_tokens += Number(t.reasoning ?? 0);
-    bucket.cached_tokens += Number(t.cache?.read ?? 0);
-    bucket.cache_miss_tokens += Number(t.cache?.write ?? 0);
-    bucket.total_tokens += input + output;
-    bucket.cost_usd += Number((ev as { cost?: unknown }).cost ?? 0);
-    bucket.turns += 1;
-    buckets.set(ev.threadId, bucket);
-  }
-  // original finalizeCacheRate: events always report numeric cache read/write
-  // (hasCacheTelemetry), rate null when there was no cache traffic at all
-  const finalize = (b: UsageBucketCounters) => {
-    const cacheTotal = b.cached_tokens + b.cache_miss_tokens;
-    return { ...b, cache_hit_rate: cacheTotal > 0 ? b.cached_tokens / cacheTotal : null };
+function buildThreadUsageGrouping(rows: RuntimeEvent[]) {
+  const buckets = [...splitUsage(rows, (row) => row.threadId)]
+    .map(([id, events]) => usageBucket(events, id))
+    .sort((left, right) => right.total_tokens - left.total_tokens || left.thread_id.localeCompare(right.thread_id));
+  return { group_by: 'thread', buckets, totals: usageBucket(rows, '') };
+}
+
+function buildDatedUsageGrouping(rows: RuntimeEvent[], kind: 'day' | 'model', query: URLSearchParams) {
+  const from = query.get('from') ?? '';
+  const to = query.get('to') ?? '';
+  const timezone = query.get('timezone') ?? 'UTC';
+  const parseDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new RuntimeApiError('validation_error', 'usage dates must be YYYY-MM-DD', 400);
+    const date = new Date(`${value}T00:00:00.000Z`);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+      throw new RuntimeApiError('validation_error', 'invalid usage date', 400);
+    }
+    return date.getTime();
   };
-  const finalized = [...buckets.values()]
-    .map(finalize)
-    .sort((a, b) => b.total_tokens - a.total_tokens || a.thread_id.localeCompare(b.thread_id));
-  const totals = finalized.reduce<UsageBucketCounters & { cache_hit_rate: number | null; thread_count: number }>((acc, b) => {
-    acc.input_tokens += b.input_tokens;
-    acc.output_tokens += b.output_tokens;
-    acc.reasoning_tokens += b.reasoning_tokens;
-    acc.cached_tokens += b.cached_tokens;
-    acc.cache_miss_tokens += b.cache_miss_tokens;
-    acc.total_tokens += b.total_tokens;
-    acc.cost_usd += b.cost_usd;
-    acc.cost_cny += b.cost_cny;
-    acc.cache_savings_usd += b.cache_savings_usd;
-    acc.cache_savings_cny += b.cache_savings_cny;
-    acc.token_economy_savings_tokens += b.token_economy_savings_tokens;
-    acc.token_economy_savings_usd += b.token_economy_savings_usd;
-    acc.token_economy_savings_cny += b.token_economy_savings_cny;
-    acc.turns += b.turns;
-    return acc;
-  }, { ...finalize(emptyUsageBucket('')), thread_count: finalized.length });
-  return { group_by: 'thread', buckets: finalized, totals };
+  const days = from && to ? (parseDate(to) - parseDate(from)) / 86_400_000 + 1 : 0;
+  if (days < 0 || (from && to && from > to)) throw new RuntimeApiError('validation_error', 'usage date range is reversed', 400);
+  if (from && !to) parseDate(from);
+  if (to && !from) parseDate(to);
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  } catch {
+    throw new RuntimeApiError('validation_error', 'unsupported usage timezone', 400);
+  }
+  const dateOf = (row: RuntimeEvent) => {
+    const date = new Date(row.timestamp);
+    return Number.isFinite(date.getTime()) ? formatter.format(date) : '';
+  };
+  const filtered = rows.filter((row) => {
+    const date = dateOf(row);
+    return date && (!from || date >= from) && (!to || date <= to);
+  });
+  const byDay = splitUsage(filtered, dateOf);
+  const dates = days > 0 && days <= 366
+    ? Array.from({ length: days }, (_, index) => new Date(parseDate(from) + index * 86_400_000).toISOString().slice(0, 10))
+    : [...byDay.keys()].sort();
+  const dayBuckets = dates.map((date) => ({ date, ...usageBucket(byDay.get(date) ?? [], '') }));
+  const totals = { ...usageBucket(filtered, ''), days: days || dayBuckets.length, active_days: byDay.size };
+  const range = { from: from || dayBuckets[0]?.date || '', to: to || dayBuckets.at(-1)?.date || '', timezone };
+  if (kind === 'day') return { group_by: kind, ...range, buckets: dayBuckets, totals };
+  const buckets = [...splitUsage(filtered, (row) => (row as RuntimeEvent & { model?: string }).model ?? 'unknown')]
+    .map(([model, events]) => ({ model, ...usageBucket(events, '') }));
+  const slots = [...splitUsage(filtered, (row) => String((row as RuntimeEvent & { slotIndex?: number | null }).slotIndex ?? 'unknown'))]
+    .map(([slot, events]) => ({ slotIndex: slot === 'unknown' ? null : Number(slot), ...usageBucket(events, '') }))
+    .sort((left, right) => (left.slotIndex ?? Infinity) - (right.slotIndex ?? Infinity));
+  return { group_by: kind, ...range, buckets, slots, days: dayBuckets, totals };
 }

@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
-import { parseUsageResponse } from './usage-response'
+import { parseUsageResponse, usageAccounting, usageMoney, type UsageAccounting } from './usage-response'
 
-export type ThreadUsageSummary = {
+export type ThreadUsageSummary = UsageAccounting & {
   inputTokens: number
   outputTokens: number
   reasoningTokens: number
   cachedTokens: number
   cacheMissTokens: number
   cacheHitRate: number | null
-  totalTokens: number
-  costUsd: number
+  totalTokens: number | null
+  costUsd: number | null
   costCny: number | null
   cacheSavingsUsd: number
   cacheSavingsCny: number | null
@@ -37,7 +37,8 @@ function usageRate(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : null
 }
 
-export function formatCompactNumber(value: number): string {
+export function formatCompactNumber(value: number | null): string {
+  if (value === null) return '—'
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
   if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`
   return new Intl.NumberFormat().format(value)
@@ -57,13 +58,27 @@ function formatMoneyValue(value: number): string {
   return safeValue.toFixed(safeValue >= 1 ? 2 : 4)
 }
 
-export function formatCost(costUsd: number, locale = fallbackLocale(), costCny?: number | null): string {
-  if (isChineseLocale(locale)) {
-    const safeUsd = Number.isFinite(costUsd) ? costUsd : 0
-    const value = typeof costCny === 'number' && Number.isFinite(costCny) ? costCny : safeUsd * 7.2
-    return `￥${formatMoneyValue(value)}`
+export function formatCost(costUsd: number | null, locale = fallbackLocale(), costCny?: number | null): string {
+  if (isChineseLocale(locale) && typeof costCny === 'number' && Number.isFinite(costCny)) {
+    return `￥${formatMoneyValue(costCny)}`
   }
-  return `$${formatMoneyValue(costUsd)}`
+  if (typeof costUsd === 'number' && Number.isFinite(costUsd)) return `$${formatMoneyValue(costUsd)}`
+  if (typeof costCny === 'number' && Number.isFinite(costCny)) return `CNY ${formatMoneyValue(costCny)}`
+  return isChineseLocale(locale) ? '单价未知' : 'Cost unavailable'
+}
+
+export function formatUsageEstimate(
+  value: UsageAccounting & { costUsd: number | null; costCny: number | null },
+  locale = fallbackLocale()
+): string {
+  const chinese = isChineseLocale(locale)
+  const costs = value.costs?.map(({ amount, currency }) => `${currency} ${amount}`)
+  const parts = costs?.length ? costs : [formatCost(value.costUsd, locale, value.costCny)]
+  if (value.unknownCount) parts.push(chinese ? `${value.unknownCount} 次未计入` : `${value.unknownCount} unpriced`)
+  if (value.partialCount) parts.push(chinese ? `${value.partialCount} 次用量不全` : `${value.partialCount} partial`)
+  if (value.legacyReportedUsd) parts.push((chinese ? '历史估值' : 'Legacy estimate') + ' USD ' + value.legacyReportedUsd)
+  if (value.providerReportedUsd) parts.push((chinese ? '供应商报告' : 'Provider reported') + ' USD ' + value.providerReportedUsd)
+  return parts.join(' · ')
 }
 
 export function formatPercent(value: number | null): string {
@@ -142,9 +157,12 @@ export async function loadThreadUsage(threadId: string): Promise<ThreadUsageSumm
   const cacheHitRate = cacheStats
     ? cacheTotal > 0 ? cachedTokens / cacheTotal : null
     : bucketCacheHitRate
-  const totalTokens = inputTokens + outputTokens
-  const costUsd = usageNumber(bucket.cost_usd)
-  const costCny = hasFiniteNumber(bucket, 'cost_cny') ? usageNumber(bucket.cost_cny) : null
+  const accounting = usageAccounting(bucket)
+  const modelCalls = usageNumber(bucket.modelCalls)
+  const totalTokens = modelCalls > 0 && accounting.unreportedCount === modelCalls
+    ? null : (hasFiniteNumber(bucket, 'total_tokens') ? usageNumber(bucket.total_tokens) : inputTokens + outputTokens)
+  const costUsd = usageMoney(bucket.cost_usd, accounting.costs?.some((entry) => entry.currency === 'USD') === true)
+  const costCny = usageMoney(bucket.cost_cny, accounting.costs?.some((entry) => entry.currency === 'CNY') === true)
   const cacheSavingsUsd = usageNumber(bucket.cache_savings_usd)
   const cacheSavingsCny = hasFiniteNumber(bucket, 'cache_savings_cny') ? usageNumber(bucket.cache_savings_cny) : null
   const tokenEconomySavingsTokens = usageNumber(bucket.token_economy_savings_tokens)
@@ -154,9 +172,9 @@ export async function loadThreadUsage(threadId: string): Promise<ThreadUsageSumm
     : null
   const turns = usageNumber(bucket.turns)
   if (
-    totalTokens <= 0 &&
+    (totalTokens ?? 0) <= 0 &&
     cachedTokens <= 0 &&
-    costUsd <= 0 &&
+    (costUsd ?? 0) <= 0 &&
     (costCny ?? 0) <= 0 &&
     cacheSavingsUsd <= 0 &&
     (cacheSavingsCny ?? 0) <= 0 &&
@@ -173,6 +191,7 @@ export async function loadThreadUsage(threadId: string): Promise<ThreadUsageSumm
     cacheMissTokens,
     cacheHitRate,
     totalTokens,
+    ...accounting,
     costUsd,
     costCny,
     cacheSavingsUsd,

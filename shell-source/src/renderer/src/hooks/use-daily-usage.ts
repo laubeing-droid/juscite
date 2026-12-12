@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { parseUsageResponse } from './usage-response'
+import { parseUsageResponse, usageAccounting, usageMoney, type UsageAccounting } from './usage-response'
 
 export const DEFAULT_USAGE_HEATMAP_DAYS = 90
 
-export type DailyUsageBucket = {
+export type DailyUsageBucket = UsageAccounting & {
   date: string
   inputTokens: number
   outputTokens: number
@@ -11,7 +11,7 @@ export type DailyUsageBucket = {
   cachedTokens: number
   cacheMissTokens: number
   totalTokens: number
-  costUsd: number
+  costUsd: number | null
   costCny: number | null
   cacheSavingsUsd: number
   cacheSavingsCny: number | null
@@ -144,6 +144,7 @@ function normalizeBucket(raw: RawDailyUsageBucket): DailyUsageBucket {
   const inputTokens = usageNumber(raw.input_tokens)
   const outputTokens = usageNumber(raw.output_tokens)
   const totalTokens = usageNumber(raw.total_tokens) || inputTokens + outputTokens
+  const accounting = usageAccounting(raw)
   return {
     date,
     inputTokens,
@@ -152,8 +153,9 @@ function normalizeBucket(raw: RawDailyUsageBucket): DailyUsageBucket {
     cachedTokens: usageNumber(raw.cached_tokens),
     cacheMissTokens: usageNumber(raw.cache_miss_tokens),
     totalTokens,
-    costUsd: usageNumber(raw.cost_usd),
-    costCny: usageOptionalNumber(raw.cost_cny),
+    ...accounting,
+    costUsd: usageMoney(raw.cost_usd, accounting.costs?.some((entry) => entry.currency === 'USD') === true),
+    costCny: usageMoney(raw.cost_cny, accounting.costs?.some((entry) => entry.currency === 'CNY') === true),
     cacheSavingsUsd: usageNumber(raw.cache_savings_usd),
     cacheSavingsCny: usageOptionalNumber(raw.cache_savings_cny),
     tokenEconomySavingsTokens: usageNumber(raw.token_economy_savings_tokens),
@@ -174,6 +176,7 @@ function normalizeTotals(raw: RawDailyUsageBucket & { days?: unknown; active_day
     cachedTokens: bucket.cachedTokens,
     cacheMissTokens: bucket.cacheMissTokens,
     totalTokens: bucket.totalTokens,
+    ...usageAccounting(raw),
     costUsd: bucket.costUsd,
     costCny: bucket.costCny,
     cacheSavingsUsd: bucket.cacheSavingsUsd,

@@ -491,8 +491,12 @@ export type CoreUsageSnapshotJson = {
   cacheMissTokens?: number
   cacheHitRate?: number
   turns?: number
-  costUsd?: number
-  costCny?: number
+  costUsd?: number | null
+  costCny?: number | null
+  usageKnown?: boolean
+  usagePartial?: boolean
+  priceSource?: { currency: string; source: string; version: string } | null
+  estimatedCost?: { currency: string; amount: string } | null
   cacheSavingsUsd?: number
   cacheSavingsCny?: number
   tokenEconomySavingsTokens?: number

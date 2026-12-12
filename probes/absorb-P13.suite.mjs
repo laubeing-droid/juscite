@@ -1429,10 +1429,14 @@ section('P13-W36', '更新器策略三件：desktop-manifest 启动校验、Wind
 
     mod.hooks.fetch = async (url) => feedJson(url, { version: 'beta.10', url: FEED + '/x.exe' });
     info = await u.check();
-    assert.equal(info.hasUpdate, false, '非法 SemVer（beta.10）不提示更新');
+    assert.equal(info.ok, false, '非法 SemVer（beta.10）拒绝清单');
+    assert.notEqual(info.hasUpdate, true, '非法 SemVer（beta.10）不提示更新');
+    assert.match(info.message, /update_version_invalid/);
     mod.hooks.fetch = async (url) => feedJson(url, { version: 'beta.2', url: FEED + '/x.exe' });
     info = await u.check();
-    assert.equal(info.hasUpdate, false, '非法 SemVer（beta.2）不提示更新');
+    assert.equal(info.ok, false, '非法 SemVer（beta.2）拒绝清单');
+    assert.notEqual(info.hasUpdate, true, '非法 SemVer（beta.2）不提示更新');
+    assert.match(info.message, /update_version_invalid/);
 
     // 伪造未验签（跨 origin 响应 → signatureVerified=false）：securityUpdateRequired 被忽略，壳照常
     const forgedFeed = shapeComplete({ version: '1.0.0', url: 'https://mirror.example.test/x.exe', force_update: true, securityUpdateRequired: true });
@@ -2010,18 +2014,27 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
     const restoreC = saveGlobals();
     setWindowGlobals(wC);
     let rootC = null;
+    let releaseBatch;
+    let finishBatch;
+    let batchDone;
+    let batchStarted = false;
     try {
       const mkCards = (ids) => ids.map((id) => React.createElement('div', { key: id, 'data-card': id }, '卡 ' + id));
       // 多卡：全部接受 → 逐卡 decide → 一次 save
       const calls = [];
+      const secondCard = new Promise((resolve) => { releaseBatch = resolve; });
+      batchDone = new Promise((resolve) => { finishBatch = resolve; });
       rootC = ReactDOMClient.createRoot(wC.document.getElementById('c1'));
       rootC.render(React.createElement(EditCardsSection, {
         pending: [{ id: 'a', author: 'Agent' }, { id: 'b' }, { id: 'c' }],
         cards: mkCards(['a', 'b', 'c']),
         resolvedCount: 0,
         actions: {
-          onDecide: async (row, verb) => { calls.push([row.id, verb]); await tick(30); },
-          onSave: async () => { calls.push(['save', null]); },
+          onDecide: async (row, verb) => {
+            calls.push([row.id, verb]);
+            if (row.id === 'b') await secondCard;
+          },
+          onSave: async () => { calls.push(['save', null]); finishBatch(); },
           onError: () => { calls.push(['error', null]); },
         },
       }));
@@ -2031,10 +2044,12 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
       const acceptAll = [...host.querySelectorAll('button')].find((node) => node.textContent === '全部接受');
       assert.ok(acceptAll, '全部接受按钮在');
       acceptAll.click();
-      await tick(45);
+      for (let frame = 0; frame < 50 && !host.textContent.includes('1/3'); frame++) await tick(10);
       assert.ok(host.textContent.includes('1/3'), '批量进行中显示进度 1/3（busy 禁用）');
       assert.ok([...host.querySelectorAll('button')].every((node) => node.disabled), '批量进行中按钮禁用');
-      await tick(160);
+      releaseBatch();
+      await batchDone;
+      await tick(60);
       assert.deepEqual(calls, [['a', 'accept'], ['b', 'accept'], ['c', 'accept'], ['save', null]], '多卡批量逐卡决定后保存（顺序执行 + 一次 save）');
       assert.ok([...host.querySelectorAll('button')].every((node) => !node.disabled), '批量完成后按钮复位（busy/progress 清空）');
       rootC.unmount();
@@ -2079,6 +2094,8 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
         React.createElement(EditCardsSection, { pending: [], cards: [], resolvedCount: 0 })));
       assert.equal(providedOk, '', '无卡片也渲染空态');
     } finally {
+      releaseBatch?.();
+      if (batchStarted) await Promise.race([batchDone, tick(500)]);
       try { rootC?.unmount(); } catch { /* 卸载幂等 */ }
       await tick(60);
       restoreC();
@@ -2171,5 +2188,245 @@ section('P13-W10', '出站网络防线：per-host 授权运输与 DNS 重绑定�
     leakServer.close();
     pinnedServer.close();
     await rig.close();
+  }
+});
+
+section('P13-W24', '模型用量、冻结估算与存量兼容', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createServer } = await import('node:http');
+  const { mkdtempSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { once } = await import('node:events');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { execFileSync } = await import('node:child_process');
+  const { createPiModels, PiDelegate } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { callCost, parsePricingSnapshot, priceFor, rollupUsageCosts } = await import('../runtime/dist/server/model-pricing.js');
+  const { transformMessages } = await import('../runtime/node_modules/@earendil-works/pi-ai/dist/api/transform-messages.js');
+  const root = mkdtempSync(join(process.cwd(), 'probes/out', 'p13-w24-'));
+  const modelId = 'synthetic-cost';
+  const reply = '合成用量测试';
+  let scenario = 'missing';
+  let started, resume;
+  const provider = createServer(async (req, res) => {
+    for await (const _ of req) { /* 请求仅含本地合成文本 */ }
+    const mode = scenario;
+    const hasUsage = mode !== 'missing';
+    const input = mode === 'zero' ? 0 : 2_000_000;
+    const output = mode === 'zero' ? 0 : 100;
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    res.flushHeaders();
+    if (mode === 'hold' || mode === 'aborted') {
+      started?.();
+      await new Promise((resolve) => {
+        resume = resolve;
+        res.once('close', resolve);
+      });
+      if (res.destroyed) return;
+    }
+    const emit = (type, data) => res.write((type ? 'event: ' + type + '\n' : '') + 'data: ' + JSON.stringify(data) + '\n\n');
+    if (req.url.endsWith('/responses')) {
+      const item = { id: 'msg_cost', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: reply, annotations: [] }] };
+      emit('response.created', { type: 'response.created', response: { id: 'resp_cost' } });
+      emit('response.output_item.added', { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } });
+      emit('response.output_text.delta', { type: 'response.output_text.delta', output_index: 0, content_index: 0, delta: reply });
+      emit('response.output_item.done', { type: 'response.output_item.done', output_index: 0, item });
+      const usage = !hasUsage ? undefined : mode === 'partial' ? { input_tokens: input } : { input_tokens: input, output_tokens: output, total_tokens: input + output };
+      emit('response.completed', { type: 'response.completed', response: { id: 'resp_cost', status: 'completed', model: modelId, output: [item], usage } });
+    } else if (req.url.includes('/messages')) {
+      const initial = hasUsage ? { input_tokens: input } : undefined;
+      emit('message_start', { type: 'message_start', message: { id: 'msg_cost', type: 'message', role: 'assistant', model: modelId, content: [], usage: initial } });
+      emit('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+      emit('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } });
+      emit('content_block_stop', { type: 'content_block_stop', index: 0 });
+      const usage = hasUsage && mode !== 'partial' ? { output_tokens: output } : undefined;
+      emit('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage });
+      emit('message_stop', { type: 'message_stop' });
+    } else {
+      const chunk = (delta, finish_reason, usage) => emit('', {
+        id: 'chat_cost', object: 'chat.completion.chunk', created: 1, model: modelId,
+        choices: [{ index: 0, delta, finish_reason }], usage,
+      });
+      const usage = !hasUsage ? undefined : mode === 'partial'
+        ? { prompt_tokens: input, prompt_tokens_details: { cached_tokens: 0 } }
+        : { prompt_tokens: input, completion_tokens: output };
+      if (mode === 'collision') {
+        for (const index of [0, 1]) chunk({ tool_calls: [{ index, id: 'synthetic-duplicate', type: 'function', function: { name: 'noop', arguments: '{}' } }] }, null);
+      } else {
+        chunk({ role: 'assistant' }, null);
+        chunk({ content: reply }, null);
+      }
+      chunk({}, 'stop', usage);
+      res.write('data: [DONE]\n\n');
+    }
+    res.end();
+  });
+  const beforePricing = process.env.JUSCITE_MODEL_PRICING;
+  const delegates = [];
+  let runtime;
+  try {
+    provider.listen(0, '127.0.0.1');
+    await once(provider, 'listening');
+    const baseUrl = 'http://127.0.0.1:' + provider.address().port + '/v1';
+    const catalog = { primary: modelId, pro: modelId, flash: modelId, entries: [modelId] };
+    const settings = (endpointFormat) => ({ baseUrl, apiKey: 'synthetic-cost-key', model: modelId, endpointFormat });
+    for (const format of ['chat_completions', 'responses', 'messages']) {
+      const bundle = createPiModels(settings(format), catalog);
+      bundle.setOutboundGate(() => { throw Error('synthetic gate blocks remote traffic'); });
+      const models = await bundle.ensureModels();
+      const send = () => models.streamSimple(models.getModels()[0], {
+        messages: [{ role: 'user', content: '合成计量', timestamp: 1 }],
+      }, { signal: AbortSignal.timeout(8000), maxRetries: 0 }).result();
+      for (const kind of ['missing', 'zero', 'partial', 'full']) {
+        scenario = kind;
+        const response = await send();
+        assert.equal(response.stopReason, 'stop', format + '/' + kind + ': ' + (response.errorMessage ?? ''));
+        const fields = response.usage.usageFields;
+        assert.equal(response.usage.usageKnown === true, kind !== 'missing', format + '/' + kind);
+        if (kind === 'zero') assert.deepEqual([response.usage.input, response.usage.output], [0, 0]);
+        if (kind === 'partial') assert.deepEqual([fields.input, fields.output], [true, false]);
+        if (kind === 'full') assert.deepEqual([fields.input, fields.output], [true, true]);
+      }
+      if (format === 'chat_completions') {
+        scenario = 'collision';
+        const conflict = await send();
+        assert.equal(conflict.stopReason, 'error');
+        assert.match(conflict.errorMessage, /provider_tool_id_conflict/);
+      }
+    }
+    const basePrice = {
+      modelId, baseUrlKey: baseUrl, unitTokens: 1_000_000, currency: 'USD', version: 'v1',
+      source: 'synthetic', effectiveAt: '2026-12-13T00:00:00Z', inputPerMillion: '0.1', outputPerMillion: '0',
+    };
+    assert.equal(priceFor(modelId, baseUrl + '/different', parsePricingSnapshot(JSON.stringify(basePrice))), undefined);
+    assert.equal(callCost({ input: 1, output: 0, cacheRead: 0, cacheWrite: 0 },
+      { ...basePrice, inputPerMillion: '0.005' }), '0.00000001');
+    const legacy = rollupUsageCosts([{ cost: 0, usage: { costUsd: 0 } }, { cost: 2 }, { cost: 1, usage: { costUsd: 4 } }]);
+    assert.equal(legacy.cost, null);
+    assert.deepEqual([legacy.unknownCount, legacy.legacyReportedCount, legacy.legacyReportedUsd], [3, 1, '2.00000000']);
+
+    const store = openStore(root);
+    const bus = new EventBus(store);
+    for (const id of ['priced', 'failed', 'cancelled', 'legacy']) store.createThread({ id, title: id, status: 'idle', mode: 'agent' });
+    const chosen = settings('chat_completions');
+    const bundle = createPiModels(chosen, catalog);
+    bundle.setOutboundGate(() => { throw Error('synthetic gate blocks remote traffic'); });
+    const pi = new PiDelegate(bundle, { settings: chosen, modelCatalog: catalog }, store);
+    delegates.push(pi);
+    const turns = new TurnManager(store, bus, pi);
+    const finish = async (turn) => {
+      for (let i = 0; i < 500; i += 1) {
+        const row = store.getTurn(turn.turnId);
+        if (row && row.status !== 'running' && row.status !== 'queued') return row;
+        await delay(10);
+      }
+      assert.fail('合成回合未结算');
+    };
+    const call = (thread = 'priced') => turns.startTurn(thread, { prompt: '合成用量核对', model: modelId, toolPolicy: 'none' });
+    const price = (data) => { process.env.JUSCITE_MODEL_PRICING = JSON.stringify(data); };
+    price(basePrice);
+    scenario = 'hold';
+    const startedHold = new Promise((resolve) => { started = resolve; });
+    const beforeChange = call();
+    await Promise.race([startedHold, delay(5000).then(() => assert.fail('合成模型未收到请求'))]);
+    price({ ...basePrice, version: 'v2', inputPerMillion: '0.2' });
+    resume();
+    assert.equal((await finish(beforeChange)).status, 'completed');
+    scenario = 'full';
+    assert.equal((await finish(call())).status, 'completed');
+    price({ ...basePrice, version: 'v3', currency: 'CNY', inputPerMillion: '0.3' });
+    assert.equal((await finish(call())).status, 'completed');
+    delete process.env.JUSCITE_MODEL_PRICING;
+    assert.equal((await finish(call())).status, 'completed');
+    price(basePrice);
+    scenario = 'zero';
+    await finish(call());
+    scenario = 'missing';
+    await finish(call());
+    scenario = 'partial';
+    await finish(call());
+
+    scenario = 'collision';
+    const failedTurn = call('failed');
+    assert.equal((await finish(failedTurn)).status, 'failed');
+    const [failedUsage] = store.usageEvents('failed');
+    assert.equal(store.usageEvents('failed').length, 1);
+    assert.deepEqual([failedUsage.outcome, failedUsage.usage.promptTokens, failedUsage.modelRole, failedUsage.slotIndex, failedUsage.chainId],
+      ['error', null, 'primary', 0, failedTurn.turnId]);
+
+    scenario = 'aborted';
+    const beganAbort = new Promise((resolve) => { started = resolve; });
+    const stopped = call('cancelled');
+    await Promise.race([beganAbort, delay(5000).then(() => assert.fail('合成在途取消未开始'))]);
+    turns.interruptTurn('cancelled', stopped.turnId);
+    assert.equal((await finish(stopped)).status, 'aborted');
+    for (let i = 0; i < 50 && !store.usageEvents('cancelled').length; i += 1) await delay(10);
+    assert.equal(store.usageEvents('cancelled').length, 1);
+    assert.deepEqual(store.usageEvents('priced').map((row) => [
+      row.estimatedCost?.amount ?? null, row.pricingSnapshot?.version ?? null, row.usage.costUsd,
+    ]), [
+      ['0.20000000', 'v1', 0.2], ['0.40000000', 'v2', 0.4], ['0.60000000', 'v3', null],
+      [null, null, null], ['0.00000000', 'v1', 0], [null, 'v1', null], [null, 'v1', null],
+    ]);
+    const missing = store.usageEvents('priced')[5];
+    assert.equal(missing.usage.usageKnown, false);
+    assert.equal(missing.usage.promptTokens, null);
+    assert.equal(store.usageEvents('priced')[6].usagePartial, true);
+    assert.equal(store.usageEvents('cancelled')[0].ttftMs, null);
+    assert.equal(store.usageEvents('cancelled')[0].outcome, 'aborted');
+
+    bus.emit('legacy', 'usage', { cost: 0, usage: { costUsd: 0 } });
+    bus.emit('legacy', 'usage', { cost: 0.8 });
+    const token = 'synthetic-p13-w24-token';
+    runtime = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: root, insecure: false, token, approvalPolicy: 'auto', startedAt: new Date() },
+      servedModel: modelId, store, bus, turns, gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(),
+    });
+    runtime.listen(0, '127.0.0.1');
+    await once(runtime, 'listening');
+    const usage = async (query) => {
+      const result = await fetch('http://127.0.0.1:' + runtime.address().port + '/v1/usage?' + query, {
+        headers: { authorization: 'Bearer ' + token },
+      });
+      assert.equal(result.status, 200);
+      return result.json();
+    };
+    const byThread = await usage('group_by=thread');
+    assert.deepEqual(byThread.totals.costs, [{ currency: 'CNY', amount: '0.60000000' }, { currency: 'USD', amount: '0.60000000' }]);
+    assert.deepEqual([byThread.totals.knownCount, byThread.totals.unknownCount, byThread.totals.partialCount], [4, 7, 1]);
+    assert.equal(byThread.totals.legacyReportedUsd, '0.80000000');
+    assert.equal((await usage('group_by=day&timezone=UTC')).totals.modelCalls, 11);
+    const primary = await usage('group_by=model&role=primary&timezone=UTC');
+    assert.ok(primary.buckets.some((row) => row.model.includes(modelId)));
+    assert.deepEqual(primary.slots.map((slot) => [slot.slotIndex, slot.modelCalls]), [[0, 9]]);
+    assert.deepEqual((await usage('group_by=model&role=fallback&timezone=UTC')).slots, []);
+    const freshWindow = await usage('group_by=day&from=2099-01-01&to=2099-01-01&timezone=UTC');
+    assert.equal(freshWindow.totals.modelCalls, 0);
+    assert.equal((await usage('group_by=thread')).totals.modelCalls, 11);
+    const sdkModel = (await bundle.ensureModels()).getModels()[0];
+    const replay = transformMessages([
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'orphan', name: 'write', arguments: {} }],
+        api: sdkModel.api, provider: sdkModel.provider, model: sdkModel.id, stopReason: 'toolUse', timestamp: 1 },
+      { role: 'user', content: '下一步', timestamp: 2 },
+    ], sdkModel, (id) => id);
+    assert.ok(replay.some((message) => message.role === 'toolResult' && message.content.some((part) => part.text?.includes('outcome unknown'))));
+    assert.match(execFileSync(process.execPath, ['runtime/scripts/apply-pi-sdk-patches.mjs', '--package-root', 'runtime'], {
+      encoding: 'utf8', windowsHide: true,
+    }), /0 changed/);
+  } finally {
+    if (beforePricing === undefined) delete process.env.JUSCITE_MODEL_PRICING;
+    else process.env.JUSCITE_MODEL_PRICING = beforePricing;
+    resume?.();
+    for (const pi of delegates) clearInterval(pi.evictTimer);
+    for (const server of [runtime, provider]) {
+      if (!server?.listening) continue;
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
   }
 });

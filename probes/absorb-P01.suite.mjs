@@ -1716,7 +1716,7 @@ section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () =
     assert.ok(docxDetail.text.includes('人民币壹万元'), '未决插入修订文本保留');
 
     // ---- 断言③：老 .doc 直接可读（soffice 合成；无 LibreOffice 或合成失败时记 not_run） ----
-    const soffice = 'C:/Program Files/LibreOffice/program/soffice.exe';
+    const soffice = 'C:/Program Files/LibreOffice/program/soffice.com';
     if (existsSync(soffice)) {
       try {
         writeFileSync(join(synthDir, 'footnote.docx'), docxBytes);

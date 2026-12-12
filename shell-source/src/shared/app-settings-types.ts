@@ -56,6 +56,19 @@ export const DEFAULT_MODEL_PROVIDER_ID = 'deepseek'
 // JusciteModelAuthMode（'api_key'|'chatgpt'）退役注记（2026-11-24 #100）：认证
 // 方式字段随 A04 ChatGPT/Codex 登录面砍除；旧设置文件里的 authMode 键在
 // main/settings.ts 载荷时丢弃（learningIteration 先例）。
+export type ModelPricingV1 = {
+  modelId: string
+  baseUrlKey: string
+  currency: string
+  inputPerMillion: string
+  outputPerMillion: string
+  cacheReadPerMillion?: string
+  unitTokens: number
+  source: string
+  version: string
+  effectiveAt: string
+}
+
 export type ModelProviderProfileV1 = {
   id: string
   name: string
@@ -65,6 +78,7 @@ export type ModelProviderProfileV1 = {
   imageInput?: boolean
   /** P05-W21（A0625）：网络搜索档位 Off（默认）/provider-native/existing-tool。 */
   searchMode?: string
+  pricing?: ModelPricingV1
   models: string[]
 }
 export type ModelProviderSettingsV1 = {

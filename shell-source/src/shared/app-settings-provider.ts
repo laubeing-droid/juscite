@@ -7,6 +7,7 @@ import {
   type JusciteRuntimeSettingsV1,
   type ModelProviderProfilePatchV1,
   type ModelProviderProfileV1,
+  type ModelPricingV1,
   type ModelProviderSettingsPatchV1,
   type ModelProviderSettingsV1
 } from './app-settings-types'
@@ -309,6 +310,38 @@ function defaultModelProviderProfile(
   }
 }
 
+export function normalizeModelPricing(value: unknown): ModelPricingV1 | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const row = value as Record<string, unknown>
+  const text = (field: unknown) => typeof field === 'string' ? field.trim() : ''
+  const decimal = /^\d+(?:\.\d+)?$/
+  const modelId = text(row.modelId)
+  const baseUrlKey = text(row.baseUrlKey).replace(/\/+$/, '')
+  try {
+    const endpoint = new URL(baseUrlKey)
+    if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) return undefined
+  } catch {
+    return undefined
+  }
+  const currency = text(row.currency)
+  const inputPerMillion = text(row.inputPerMillion)
+  const outputPerMillion = text(row.outputPerMillion)
+  const cacheRead = text(row.cacheReadPerMillion)
+  const source = text(row.source)
+  const version = text(row.version)
+  const effectiveAt = text(row.effectiveAt)
+  if (!modelId || !baseUrlKey || !/^[A-Z]{3}$/.test(currency)
+    || !decimal.test(inputPerMillion) || !decimal.test(outputPerMillion)
+    || (row.cacheReadPerMillion !== undefined && !decimal.test(cacheRead))
+    || typeof row.unitTokens !== 'number' || !Number.isSafeInteger(row.unitTokens) || row.unitTokens <= 0
+    || !source || !version || !Number.isFinite(Date.parse(effectiveAt))) return undefined
+  return {
+    modelId, baseUrlKey, currency, inputPerMillion, outputPerMillion,
+    ...(cacheRead ? { cacheReadPerMillion: cacheRead } : {}),
+    unitTokens: row.unitTokens, source, version, effectiveAt
+  }
+}
+
 function normalizeModelProviderProfile(
   input: ModelProviderProfilePatchV1 | undefined
 ): ModelProviderProfileV1 | null {
@@ -327,6 +360,7 @@ function normalizeModelProviderProfile(
   const endpointFormat = shouldUseOpenAiResponses(id, baseUrl, configuredEndpointFormat)
     ? 'responses'
     : configuredEndpointFormat
+  const pricing = normalizeModelPricing(input?.pricing)
   return {
     id,
     name,
@@ -334,7 +368,8 @@ function normalizeModelProviderProfile(
     baseUrl,
     endpointFormat,
     models,
-    ...(input?.imageInput === true ? { imageInput: true } : {})
+    ...(input?.imageInput === true ? { imageInput: true } : {}),
+    ...(pricing ? { pricing } : {})
   }
 }
 

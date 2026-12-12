@@ -66,6 +66,7 @@ export { parseBtwCommand, parseCompactCommand, parseGoalCommand } from './floati
 import {
   formatCompactNumber,
   formatCost,
+  formatUsageEstimate,
   formatPercent,
   threadUsageRefreshKey,
   useThreadUsageState
@@ -2204,6 +2205,12 @@ export function FloatingComposer({
                         tokens: formatCompactNumber(threadUsage.totalTokens)
                       })}
                     </span>
+                    {threadUsage.costs !== undefined && <>
+                      <span className="text-ds-faint">·</span>
+                      <span className="shrink-0 tabular-nums" title="估算以服务商实际账单为准">
+                        {formatUsageEstimate(threadUsage, i18n.language)}
+                      </span>
+                    </>}
                     {threadUsage.tokenEconomySavingsTokens > 0 ? (
                       <>
                         <span className="ds-composer-usage-context-savings-separator text-ds-faint">·</span>

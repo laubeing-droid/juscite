@@ -347,13 +347,19 @@ export class TurnManager {
     const emit = (kind: any, fields: Record<string, unknown>, itemId?: string) => {
       // BH-03/FIX-03 + BH-07/FIX-07 shared exit: after an interrupt (or a
       // guardrail abort) late delegate frames - finish flushes, completions,
-      // usage - must not reach the events ledger or live SSE; discarded
+      // usage - are discarded. Pi may still account once for the cancelled model step.
       // content would otherwise keep streaming and replay after reconnect
       // (EventBus.emit persists + fans out in one path, so one guard closes
       // both). Turn terminal events never pass through this wrapper
       // (finishTurn / interruptTurn / guardrail errors emit on the bus
       // directly), so turn_aborted & co. always flow.
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        if (kind === 'usage' && fields.accountCancelledModelStep === true) {
+          const { accountCancelledModelStep: _internal, ...accounting } = fields;
+          return this.bus.emit(turn.thread_id, kind, accounting, { turnId: turn.id });
+        }
+        return;
+      }
       eventCount += 1;
       lastActivity = Date.now();
       // remember the tool identity riding the stream (flat toolName/callId on

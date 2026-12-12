@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useChatStore } from '../store/chat-store'
 import { formatRelativeTime } from '../lib/format-relative-time'
 import { workspaceLabelFromPath } from '../lib/workspace-label'
-import { formatCompactNumber, formatCost, formatPercent, useThreadUsage } from '../hooks/use-thread-usage'
+import { formatCompactNumber, formatUsageEstimate, formatPercent, useThreadUsage } from '../hooks/use-thread-usage'
 
 type Props = {
   compact?: boolean
@@ -183,6 +183,10 @@ export function SessionHeader({ compact = false, className = '' }: Props): React
                     {t('sessionUsageTokens', {
                       tokens: formatCompactNumber(threadUsage.totalTokens)
                     })}
+                  </span>
+                  <span className="rounded-full border border-ds-border px-2.5 py-1 font-medium text-ds-muted"
+                    title="估算以服务商实际账单为准">
+                    {formatUsageEstimate(threadUsage, i18n.language)}
                   </span>
                   <span
                     className="inline-flex items-center rounded-full border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_70%,transparent)] px-2.5 py-1 font-medium text-ds-muted"

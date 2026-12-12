@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import {
   BUILTIN_MODEL_PROVIDER_PRESETS, getBuiltinModelProviderPreset,
-  getModelProviderProfile, resolveActiveModelProviderProfile, jusciteSettingsPatch,
+  getModelProviderProfile, resolveActiveModelProviderProfile, jusciteSettingsPatch, normalizeModelPricing,
   type ModelProviderProfileV1
 } from '@shared/app-settings'
 import { modelProviderProfilePatch } from './settings-utils'
@@ -11,6 +11,16 @@ import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
 
 const providerHelp: Record<string, string> = { deepseek: 'https://api-docs.deepseek.com/', minimax: 'https://platform.minimax.cn/docs/guides/quickstart-preparation', qwen: 'https://help.aliyun.com/zh/model-studio/get-api-key', glm: 'https://docs.bigmodel.cn/', kimi: 'https://platform.kimi.com/docs/get-api-key', siliconflow: 'https://docs.siliconflow.cn/', ollama: 'https://docs.ollama.com/' }
 const primaryProviders = ['deepseek', 'minimax', 'qwen', 'glm', 'kimi', 'siliconflow', 'ollama', 'custom']
+const pricingFields = [
+  ['currency', '币种'], ['inputPerMillion', '输入单价'], ['outputPerMillion', '输出单价'],
+  ['cacheReadPerMillion', '缓存读取单价（可选）'], ['unitTokens', '计价令牌数'],
+  ['source', '价目来源'], ['version', '价目版本'],
+] as const
+const blankPrice = {
+  currency: 'USD', inputPerMillion: '', outputPerMillion: '', cacheReadPerMillion: '',
+  unitTokens: '1000000', source: '', version: '',
+}
+
 
 export function ModelGatewaySettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
   const [panel, setPanel] = useState('models')
@@ -37,6 +47,21 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
   const [models, setModels] = useState<string[]>([])
   const [defaultModel, setDefaultModel] = useState<string>(active.id === selected ? juscite.model : '')
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState('')
+  const [pricing, setPricing] = useState(blankPrice)
+  const savedPrice = draft.pricing?.modelId === defaultModel && draft.pricing.baseUrlKey === draft.baseUrl.trim().replace(/\/+$/, '')
+    ? draft.pricing : undefined
+  useEffect(() => {
+    setPricing(savedPrice ? {
+      currency: savedPrice.currency,
+      inputPerMillion: savedPrice.inputPerMillion,
+      outputPerMillion: savedPrice.outputPerMillion,
+      cacheReadPerMillion: savedPrice.cacheReadPerMillion ?? '',
+      unitTokens: String(savedPrice.unitTokens),
+      source: savedPrice.source,
+      version: savedPrice.version,
+    } : blankPrice)
+  }, [savedPrice, selected, defaultModel])
+
   const preset = getBuiltinModelProviderPreset(selected), local = selected === 'ollama'
   const options = [...new Set([...models, ...draft.models])]
   const choose = (id: string): void => {
@@ -71,6 +96,20 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     setDraft(editable(selected, next))
     setNotice(stopPrevious ? '密钥已删除，旧模型连接已停用。' : activate ? '模型设置已应用，已重新连接。访问保护开启时请重新登录。' : '已保存在本机。点击第三步应用后，对话使用新配置。')
   }
+  async function savePrice(): Promise<void> {
+    const value = normalizeModelPricing({
+      ...pricing,
+      modelId: defaultModel,
+      baseUrlKey: draft.baseUrl,
+      currency: pricing.currency.toUpperCase(),
+      cacheReadPerMillion: pricing.cacheReadPerMillion.trim() || undefined,
+      unitTokens: Number(pricing.unitTokens),
+      effectiveAt: new Date().toISOString(),
+    })
+    if (!value) throw new Error('请填写币种、非负单价、正整数计价单位、来源和版本')
+    await save({ ...draft, pricing: value })
+  }
+
   async function test(): Promise<void> {
     if (!draft.baseUrl.trim() || !draft.apiKey.trim()) throw new Error('请填写接口地址与密钥')
     const result = await window.dsGui.fetchEndpointModels(draft.baseUrl, draft.apiKey, { providerId: selected, endpointFormat: draft.endpointFormat })
@@ -110,6 +149,22 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     <section aria-label="选择默认模型"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">3 · 选择默认对话模型</h2>
       <select aria-label="默认对话模型" className={inputClass} value={defaultModel} disabled={busy || !options.length} onChange={event => setDefaultModel(event.target.value)}><option value="">{options.length ? '请选择清单中的模型' : '先测试连接，读取实际清单'}</option>{options.map(model => <option key={model} value={model}>{model}</option>)}</select>
       <p className="mt-2 text-[12px] leading-6 text-ds-muted">{models.length ? '正在显示服务实际返回的清单。' : '已有项为本机保存清单，是否可用须重新测试。'} 应用将重新连接，进行中的模型任务会中止；访问保护开启时需重新登录。</p>
+      {defaultModel && <fieldset className="mt-4 rounded-md border border-ds-border p-3" disabled={busy}>
+        <legend className="px-1 text-[13px] font-medium text-ds-ink">单价（可选）</legend>
+        <p className="mb-3 text-[12px] text-ds-muted">仅用于本地估算，实际以服务商账单为准。</p>
+        <div className="grid gap-2 md:grid-cols-2">{pricingFields.map(([key, label]) => (
+          <label key={key} className="block text-[12px] text-ds-ink">{label}
+            <input className={'mt-1 ' + inputClass} aria-label={label} value={pricing[key]}
+              inputMode={key === 'unitTokens' ? 'numeric' : key.endsWith('Million') ? 'decimal' : 'text'}
+              onChange={(event) => setPricing((before) => ({ ...before, [key]: event.target.value }))} />
+          </label>
+        ))}</div>
+        <div className="mt-3 flex gap-2">
+          <button type="button" className={buttonClass} onClick={() => void act(savePrice)}>保存单价</button>
+          {savedPrice && <button type="button" className={buttonClass}
+            onClick={() => void act(() => save({ ...draft, pricing: undefined }))}>清除单价</button>}
+        </div>
+      </fieldset>}
       <button type="button" className="mt-3 rounded-md bg-ds-userbubble px-4 py-2 text-[13px] font-medium text-ds-userbubbleFg disabled:opacity-40" disabled={busy || !defaultModel || !options.includes(defaultModel)} onClick={() => void act(() => save(draft, true))}>使用此模型并重新连接</button>
     </section>
   </div>

@@ -29,6 +29,7 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { EventChannel } from '../shared/channels.js';
 import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
+import { normalizeModelPricing } from '../shared/app-settings-provider.js';
 import { LogSink } from './logs.js';
 import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keychain-bridge.js';
 import { SecretStore } from './secure-store.js';
@@ -188,7 +189,10 @@ const runtime = new RuntimeSupervisor({
   // child environment - never logged.
   provider: () => {
     const snapshot = settings.get(), profiles = snapshot.provider.providers;
-    const activeProfile = Array.isArray(profiles) ? profiles.find((profile: { id?: string }) => profile.id === snapshot.agents.juscite.providerId) as { searchMode?: string } | undefined : undefined;
+    const activeProfile = Array.isArray(profiles)
+      ? profiles.find((profile: { id?: string }) => profile.id === snapshot.agents.juscite.providerId) as { searchMode?: string; pricing?: unknown } | undefined
+      : undefined;
+    const pricing = normalizeModelPricing(activeProfile?.pricing);
     return {
       apiKey: snapshot.agents.juscite.apiKey ?? '',
       baseUrl: snapshot.agents.juscite.baseUrl ?? '',
@@ -196,7 +200,8 @@ const runtime = new RuntimeSupervisor({
       endpointFormat: snapshot.agents.juscite.endpointFormat ?? '',
       imageInput: Array.isArray(profiles) && profiles.some((profile: { id?: string; imageInput?: boolean }) => profile.id === snapshot.agents.juscite.providerId && profile.imageInput === true),
       // P05-W21（A0625）：网络搜索档位沿现 provider profile 快照通道透传。
-      searchMode: typeof activeProfile?.searchMode === 'string' ? activeProfile.searchMode : ''
+      searchMode: typeof activeProfile?.searchMode === 'string' ? activeProfile.searchMode : '',
+      pricing: pricing ? JSON.stringify(pricing) : ''
     };
   },
   // 批2-03 (issue #14): ciphertext bridge - runtime keychain requests arrive on

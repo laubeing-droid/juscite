@@ -44,6 +44,7 @@ import type { TurnDelegate, DelegateTurnInput } from './types.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import { itemText } from '../server/thread-ops.js';
+import { callCost, parsePricingSnapshot, priceFor, type PricingSnapshot } from '../server/model-pricing.js';
 import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
 import { isAllowedToolId, bareToolName } from '../server/tool-allowlist.js';
 import { RuntimeApiError } from '../contract/types.js';
@@ -446,6 +447,14 @@ interface LiveTurn {
   toolItems: Map<string, { callItemId: string; callItem: TurnItem; resultEmitted: boolean }>;
   /** 每条 assistant 消息的 usage 只发一次（按消息对象身份去重） */
   usageEmitted: Set<AssistantMessage>;
+  pricedStep?: {
+    startedAt: number;
+    firstTextAt?: number;
+    baseUrl: string;
+    modelId: string;
+    prices: PricingSnapshot[];
+    accounted: boolean;
+  };
   /** Pi 模型步计数（input_received/response_received 的 stepIndex 面） */
   stepNo: number;
   responseStageStep: number;
@@ -1174,6 +1183,7 @@ export class PiDelegate implements TurnDelegate {
         throw new Error(final.errorMessage || 'model request failed (stopReason=error)');
       }
     } finally {
+      if (input.signal.aborted && live.pricedStep && !live.pricedStep.accounted) this.emitModelUsage(live);
       // 终态收尾（唯一终态出自 TurnManager；此处只做委托面收拢）：关订阅、
       // 隔离迟到帧、结束工具上下文登记、丢弃装配窗 steer、收敛 parked 审批/
       // 追问（A6/A7 惯例——无审批/追问可越过其回合生存）。#165 S3：office
@@ -1235,6 +1245,70 @@ export class PiDelegate implements TurnDelegate {
     this.stage(live, 'response_received', { stopReason, toolCallCount: live.toolItems.size });
   }
 
+  private emitModelUsage(live: LiveTurn, message?: AssistantMessage): void {
+    const step = live.pricedStep;
+    if (step?.accounted) return;
+    if (step) step.accounted = true;
+    const reported = message?.usage;
+    const fields = reported?.usageFields;
+    const usageKnown = reported?.usageKnown === true;
+    const modelId = message?.responseModel ?? message?.model ?? step?.modelId ?? '';
+    const compat = live.agent.state.model?.compat;
+    const configuredFallbacks = compat && 'allowedFallbackModels' in compat ? compat.allowedFallbackModels : undefined;
+    // The Anthropic compatibility list orders explicitly reported server-side fallbacks.
+    // A response alias alone cannot distinguish attempts within that server-side chain.
+    const fallbackIndex = message?.responseModel && message.responseModel !== step?.modelId && Array.isArray(configuredFallbacks)
+      ? configuredFallbacks.findIndex((entry) => entry.model === modelId && entry.provider === message.provider)
+      : -1;
+    const modelRole = fallbackIndex >= 0 ? 'fallback'
+      : modelId === step?.modelId || !Array.isArray(configuredFallbacks) || configuredFallbacks.length === 0 ? 'primary' : 'unresolved';
+    const slotIndex = modelRole === 'primary' ? 0 : modelRole === 'fallback' ? fallbackIndex + 1 : null;
+    const pricingSnapshot = step ? priceFor(modelId, step.baseUrl, step.prices) ?? null : null;
+    const usagePartial = usageKnown && (
+      !fields?.input || !fields?.output || message?.stopReason === 'error' || message?.stopReason === 'aborted'
+      || (pricingSnapshot?.cacheReadPerMillion !== undefined && !fields.cacheRead)
+      || (reported?.cacheRead ?? 0) > 0 && pricingSnapshot?.cacheReadPerMillion === undefined
+      || (reported?.cacheWrite ?? 0) > 0
+    );
+    const amount = usageKnown && !usagePartial && reported && pricingSnapshot ? callCost(reported, pricingSnapshot) : null;
+    const estimatedCost = amount === null || !pricingSnapshot ? null : { amount, currency: pricingSnapshot.currency };
+    const costUsd = estimatedCost?.currency === 'USD' ? Number(estimatedCost.amount) : null;
+    const providerCostUsd = reported?.cost?.totalFromProvider === true ? reported.cost.total : null;
+    const tokenInput = fields?.input ? reported!.input : null;
+    const tokenOutput = fields?.output ? reported!.output : null;
+    const read = fields?.cacheRead ? reported!.cacheRead : null;
+    const write = fields?.cacheWrite ? reported!.cacheWrite : null;
+    const cacheTotal = (read ?? 0) + (write ?? 0);
+    const ttftMs = step?.firstTextAt === undefined ? null : step.firstTextAt - step.startedAt;
+    const priceSource = pricingSnapshot ? { currency: pricingSnapshot.currency, source: pricingSnapshot.source, version: pricingSnapshot.version } : null;
+    const usage = {
+      promptTokens: tokenInput,
+      completionTokens: tokenOutput,
+      reasoningTokens: reported?.reasoning ?? null,
+      totalTokens: fields?.input && fields.output ? reported!.totalTokens : null,
+      cachedTokens: read,
+      cacheHitTokens: read,
+      cacheMissTokens: write,
+      cacheHitRate: cacheTotal > 0 && read !== null ? read / cacheTotal : null,
+      turns: 1,
+      costUsd, usageKnown, usagePartial, estimatedCost, priceSource, providerCostUsd,
+    };
+    live.input.emit('usage', {
+      model: message ? `${message.provider}/${modelId}` : modelId,
+      modelId,
+      modelRole,
+      slotIndex,
+      chainId: live.input.turnId,
+      stepIndex: Math.max(0, live.stepNo - 1),
+      outcome: message?.stopReason ?? 'aborted',
+      ttftMs,
+      ...(live.input.signal.aborted ? { accountCancelledModelStep: true } : {}),
+      usage, usageKnown, usagePartial, estimatedCost, pricingSnapshot, priceSource, providerCostUsd,
+      tokens: { input: tokenInput, output: tokenOutput, reasoning: reported?.reasoning ?? null, cache: { read, write } },
+      cost: costUsd,
+    });
+  }
+
   private onAgentEvent(live: LiveTurn, ev: AgentEvent): void {
     const { input } = live;
     const nowIso = () => new Date().toISOString();
@@ -1256,6 +1330,13 @@ export class PiDelegate implements TurnDelegate {
       }
       case 'turn_start': {
         live.stepNo += 1;
+        live.pricedStep = {
+          startedAt: Date.now(),
+          baseUrl: live.agent.state.model?.baseUrl ?? '',
+          modelId: live.agent.state.model?.id ?? '',
+          prices: parsePricingSnapshot(process.env.JUSCITE_MODEL_PRICING),
+          accounted: false,
+        };
         this.stage(live, 'input_received', { stepIndex: live.stepNo - 1 });
         // #165 S4.1 ⑤：steer 实际消费记录——上一模型步以来被 Pi 纳入的追加
         // 输入数在下一模型步边界如实报告（前端可显示收到→已纳入两态）。
@@ -1270,6 +1351,9 @@ export class PiDelegate implements TurnDelegate {
         const partial = ev.message;
         const ae = ev.assistantMessageEvent;
         if (ae.type === 'text_start' || ae.type === 'text_delta' || ae.type === 'text_end') {
+          if (live.pricedStep && (ae.type === 'text_delta' ? ae.delta : ae.type === 'text_end' ? ae.content : '')) {
+            live.pricedStep.firstTextAt ??= Date.now();
+          }
           const phase = ae.type === 'text_start' ? 'start' : ae.type === 'text_delta' ? 'delta' : 'end';
           this.streamTextPart(live, live.textItems, 'assistant_text', phase, ae.contentIndex, ae.type === 'text_delta' ? ae.delta : ae.type === 'text_end' ? ae.content : '', partial, nowIso);
         } else if (ae.type === 'thinking_start' || ae.type === 'thinking_delta' || ae.type === 'thinking_end') {
@@ -1290,25 +1374,7 @@ export class PiDelegate implements TurnDelegate {
         // id/时间戳碰撞被吞）。
         if (!live.usageEmitted.has(msg)) {
           live.usageEmitted.add(msg);
-          const u = msg.usage;
-          const cacheTotal = u.cacheRead + u.cacheWrite;
-          input.emit('usage', {
-            model: `${msg.provider}/${msg.model}`,
-            usage: {
-              promptTokens: u.input,
-              completionTokens: u.output,
-              reasoningTokens: u.reasoning ?? 0,
-              totalTokens: u.totalTokens || u.input + u.output,
-              cachedTokens: u.cacheRead,
-              cacheHitTokens: u.cacheRead,
-              cacheMissTokens: u.cacheWrite,
-              cacheHitRate: cacheTotal > 0 ? u.cacheRead / cacheTotal : null,
-              turns: 1,
-              costUsd: u.cost?.total ?? 0,
-            },
-            tokens: { input: u.input, output: u.output, reasoning: u.reasoning ?? 0, cache: { read: u.cacheRead, write: u.cacheWrite } },
-            cost: u.cost?.total ?? 0,
-          });
+          this.emitModelUsage(live, msg);
         }
         this.responseReceived(live, msg.stopReason);
         // error/aborted 在此只记录——结算等 prompt() 全部落账后判（方案 S2 结

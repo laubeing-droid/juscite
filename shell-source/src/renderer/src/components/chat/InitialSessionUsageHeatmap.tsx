@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import {
   formatCompactNumber,
   formatCost,
+  formatUsageEstimate,
   formatPercent
 } from '../../hooks/use-thread-usage'
 import {
@@ -16,6 +17,7 @@ import {
   type ModelUsageState,
   useModelUsageState
 } from '../../hooks/use-model-usage'
+import { sumUsageAccounting } from '../../hooks/usage-response'
 import { WhaleHeroStage } from './WhaleHeroStage'
 import type { ModelBrand } from '../../lib/model-brand'
 import { AstryxSegmentedControl } from '../astryx/AstryxSegmentedControl'
@@ -125,8 +127,8 @@ function usageTotalsFromBuckets(buckets: DailyUsageBucket[]): UsageTotalsBucket 
       acc.cachedTokens += bucket.cachedTokens
       acc.cacheMissTokens += bucket.cacheMissTokens
       acc.totalTokens += bucket.totalTokens
-      acc.costUsd += bucket.costUsd
-      acc.costCny = (acc.costCny ?? 0) + (bucket.costCny ?? 0)
+      if (bucket.costUsd !== null) acc.costUsd = (acc.costUsd ?? 0) + bucket.costUsd
+      if (bucket.costCny !== null) acc.costCny = (acc.costCny ?? 0) + bucket.costCny
       acc.cacheSavingsUsd += bucket.cacheSavingsUsd
       acc.cacheSavingsCny = (acc.cacheSavingsCny ?? 0) + (bucket.cacheSavingsCny ?? 0)
       acc.tokenEconomySavingsTokens += bucket.tokenEconomySavingsTokens
@@ -136,8 +138,6 @@ function usageTotalsFromBuckets(buckets: DailyUsageBucket[]): UsageTotalsBucket 
       acc.turns += bucket.turns
       acc.threadCount += bucket.threadCount
       if (bucket.costCny != null) hasCny = true
-      if (bucket.cacheSavingsCny != null) hasCny = true
-      if (bucket.tokenEconomySavingsCny != null) hasCny = true
       if (usageHasBucketActivity(bucket)) acc.activeDays += 1
       return acc
     },
@@ -149,8 +149,8 @@ function usageTotalsFromBuckets(buckets: DailyUsageBucket[]): UsageTotalsBucket 
       cachedTokens: 0,
       cacheMissTokens: 0,
       totalTokens: 0,
-      costUsd: 0,
-      costCny: 0,
+      costUsd: null,
+      costCny: null,
       cacheSavingsUsd: 0,
       cacheSavingsCny: 0,
       tokenEconomySavingsTokens: 0,
@@ -166,6 +166,7 @@ function usageTotalsFromBuckets(buckets: DailyUsageBucket[]): UsageTotalsBucket 
   const cacheTotal = totals.cachedTokens + totals.cacheMissTokens
   return {
     ...totals,
+    ...sumUsageAccounting(buckets),
     costCny: hasCny ? totals.costCny : null,
     cacheHitRate: cacheTotal > 0 ? totals.cachedTokens / cacheTotal : null
   }
@@ -179,7 +180,7 @@ function dailySummary(
   return t('usageHeatmapDaySummary', {
     date: bucket.date,
     tokens: formatCompactNumber(bucket.totalTokens),
-    cost: formatCost(bucket.costUsd, locale, bucket.costCny),
+    cost: formatUsageEstimate(bucket, locale),
     saved: formatCost(bucket.cacheSavingsUsd, locale, bucket.cacheSavingsCny),
     turns: bucket.turns,
     threads: bucket.threadCount,
@@ -251,7 +252,7 @@ function HeatmapGrid({
                         onMouseEnter={() => onSelect(bucket)}
                         onFocus={() => onSelect(bucket)}
                         onClick={() => onSelect(bucket)}
-                        className={`aspect-square w-full rounded-[3px] border transition focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-ds-bg ${USAGE_HEATMAP_INTENSITY_CLASSES[usageHeatmapIntensityLevel(bucket, maxTokens, maxTurns)]} ${
+                        className={`aspect-square w-full rounded-[3px] border transition focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-ds-bg ${(bucket.unreportedCount ?? 0) > 0 ? 'border-ds-border-muted bg-ds-subtle' : USAGE_HEATMAP_INTENSITY_CLASSES[usageHeatmapIntensityLevel(bucket, maxTokens, maxTurns)]} ${
                           selected?.date === bucket.date ? 'ring-2 ring-accent ring-offset-2 ring-offset-ds-bg' : ''
                         }`}
                       />
@@ -394,7 +395,7 @@ function formatTokenCount(value: number, locale: string): string {
 
 function modelUsageBreakdownSummary(
   label: string,
-  bucket: Pick<DailyUsageBucket, 'inputTokens' | 'outputTokens' | 'cachedTokens' | 'cacheMissTokens' | 'totalTokens' | 'cacheSavingsUsd' | 'cacheSavingsCny'>,
+  bucket: DailyUsageBucket | Omit<DailyUsageBucket, 'date'>,
   t: (key: string, values?: Record<string, unknown>) => string,
   locale: string
 ): string {
@@ -406,7 +407,7 @@ function modelUsageBreakdownSummary(
     cacheHit: formatTokenCount(bucket.cachedTokens, locale),
     cacheMiss: formatTokenCount(bucket.cacheMissTokens, locale),
     saved: formatCost(bucket.cacheSavingsUsd, locale, bucket.cacheSavingsCny)
-  })
+  }) + ' · ' + formatUsageEstimate(bucket, locale)
 }
 
 function modelUsageChartBreakdown(
@@ -802,7 +803,7 @@ export function InitialSessionUsageHeatmapView({
     { label: t('usageHeatmapActiveDays'), value: String(totals.activeDays) },
     { label: t('usageHeatmapCurrentStreak'), value: t('usageHeatmapStreakDays', { count: streaks.current }) },
     { label: t('usageHeatmapLongestStreak'), value: t('usageHeatmapStreakDays', { count: streaks.longest }) },
-    { label: t('usageHeatmapCost'), value: formatCost(totals.costUsd, i18n.language, totals.costCny) },
+    { label: t('usageHeatmapCost'), value: formatUsageEstimate(totals, i18n.language) },
     { label: t('usageHeatmapCacheSavings'), value: formatCost(totals.cacheSavingsUsd, i18n.language, totals.cacheSavingsCny) },
     {
       label: t('usageHeatmapContextSavings'),

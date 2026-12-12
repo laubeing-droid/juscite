@@ -4,7 +4,7 @@ import {
   type DailyUsageRange,
   defaultDailyUsageRange
 } from './use-daily-usage'
-import { parseUsageResponse } from './usage-response'
+import { parseUsageResponse, usageAccounting, usageMoney } from './usage-response'
 
 export type ModelUsageBucket = Omit<DailyUsageBucket, 'date'> & {
   model: string
@@ -83,6 +83,7 @@ function normalizeCounters(raw: RawUsageCounters): Omit<DailyUsageBucket, 'date'
   const inputTokens = usageNumber(raw.input_tokens)
   const outputTokens = usageNumber(raw.output_tokens)
   const totalTokens = usageNumber(raw.total_tokens) || inputTokens + outputTokens
+  const accounting = usageAccounting(raw)
   return {
     inputTokens,
     outputTokens,
@@ -90,8 +91,9 @@ function normalizeCounters(raw: RawUsageCounters): Omit<DailyUsageBucket, 'date'
     cachedTokens: usageNumber(raw.cached_tokens),
     cacheMissTokens: usageNumber(raw.cache_miss_tokens),
     totalTokens,
-    costUsd: usageNumber(raw.cost_usd),
-    costCny: usageOptionalNumber(raw.cost_cny),
+    ...accounting,
+    costUsd: usageMoney(raw.cost_usd, accounting.costs?.some((entry) => entry.currency === 'USD') === true),
+    costCny: usageMoney(raw.cost_cny, accounting.costs?.some((entry) => entry.currency === 'CNY') === true),
     cacheSavingsUsd: usageNumber(raw.cache_savings_usd),
     cacheSavingsCny: usageOptionalNumber(raw.cache_savings_cny),
     tokenEconomySavingsTokens: usageNumber(raw.token_economy_savings_tokens),

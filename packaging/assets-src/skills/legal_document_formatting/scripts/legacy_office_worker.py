@@ -291,6 +291,13 @@ def candidates() -> list[Candidate]:
     out: list[Candidate] = []
     seen: set[str] = set()
     for path, source in raw:
+        # Windows ships a console wrapper for CLI requests. The GUI launcher
+        # can leave a soffice.bin process holding the version probe's pipes.
+        executable = Path(path)
+        if _is_windows() and executable.name.lower() == "soffice.exe":
+            console_wrapper = executable.with_suffix(".com")
+            if console_wrapper.is_file():
+                path = str(console_wrapper)
         key = path.lower() if _is_windows() else path
         if key in seen:
             continue
