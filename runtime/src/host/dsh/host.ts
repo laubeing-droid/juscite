@@ -360,7 +360,7 @@ export class DshPluginHost {
    * shimExecPipeline 全管线（waterfall → I-3 审批 park → guard → execute，
    * host.ts shimExecPipeline），审批参数取 ToolDecl.policy；路由级不再前置
    * 审批（防双停）。POST /v1/runtime/mcp/call juscite-dsh 分支消费。 */
-  async runPluginTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal }): Promise<{ module: string; result: Record<string, unknown> }> {
+  async runPluginTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal; assertAdmission?: () => void }): Promise<{ module: string; result: Record<string, unknown> }> {
     for (const [pluginId] of this.activeCtx) {
       const decl = this.host.toolsOf(pluginId).find((t) => t.name === toolName);
       if (decl) {
@@ -758,7 +758,7 @@ export class DshPluginHost {
     pluginId: string,
     definition: DshToolDefinition,
     args: Record<string, unknown>,
-    jctx: { threadId: string; turnId?: string; mode: string; callId?: string; workspace?: string; signal?: AbortSignal },
+    jctx: Parameters<DshPluginHost['runPluginTool']>[2],
   ): Promise<Record<string, unknown>> {
     // 精确归属（评审 F1）：按工具所属插件查柄——多插件挂载互不串行
     const dshCtx = this.activeCtx.get(pluginId)?.dsh;
@@ -847,6 +847,7 @@ export class DshPluginHost {
         }
       }
       assertCallAlive('dispatch');
+      jctx.assertAdmission?.();
       const result = await definition.execute(args, exec);
       if (typeof result !== 'object' || result === null || Array.isArray(result)) {
         throw new DshBridgeError('bridge_bad_decl', `tool ${definition.name}: execute must return a canonical JSON object (DSH ToolDefinition contract)`);

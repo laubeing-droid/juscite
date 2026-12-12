@@ -171,6 +171,13 @@ export function isAllowedToolId(kernelToolId: string): boolean {
   return isAllowedBareName(kernelToolId) || isAllowedBareName(bareToolName(kernelToolId));
 }
 
+/** Request-local discovery, applied only after the ordinary turn allow-list. */
+export interface ToolDiscoveryScope {
+  loadedOwners: Set<string>;
+  allows: (name: string) => boolean;
+  admitInnerCall: (name: string, args: Record<string, unknown>) => boolean;
+}
+
 /** Per-tool policy face for the diagnostics endpoint:
  *  - denied: not on the named allow-list (kernel built-ins and unknown ids -
  *    fail-closed for EVERY approval policy, see header);

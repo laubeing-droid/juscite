@@ -4447,3 +4447,477 @@ section('P13-W32', '健康探针与诊断：ready 分态、请求关联 ID、CPU
     if (!storeClosed) rig.store.close();
   }
 });
+
+section('P13-W30', '工具渐进发现与当前案卷脚本沙箱', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const fs = await import('node:fs/promises');
+  const { join, resolve } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createServer } = await import('node:http');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js');
+  const { createPiToolCatalog } = await import('../runtime/dist/tools/pi-tool-catalog.js');
+  const { createScriptTool, runScript } = await import('../runtime/dist/tools/script-tool.js');
+  const { isAllowedToolId, registerExternalToolNames } = await import('../runtime/dist/server/tool-allowlist.js');
+  const { createPiModels, PiDelegate, resolvePiModelSettings } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { McpToolProvider } = await import('../runtime/dist/mcp/provider.js');
+  const { DEFAULT_MCP_SEARCH } = await import('../runtime/dist/mcp/config.js');
+  const { pluginSkillResolver } = await import('../runtime/dist/server/skills-bridge.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { access } = fs;
+  const root = await fs.mkdtemp(resolve('probes/out/w30-'));
+  console.log('ARTIFACTS=' + root);
+  const local = join(root, 'case-a'), outside = join(root, 'case-b');
+  const env = {
+    SCRIPT_TOOL: 'on', JUSCITE_PROGRESSIVE_TOOLS: 'on',
+    JUSCITE_CASES_DB: join(root, 'cases.sqlite'), DSH_HOME: join(root, 'dsh'),
+    JUSCITE_DATA_DIR: join(root, 'data'), JUSCITE_RESEARCH_DIR: join(root, 'research'),
+    JUSCITE_RUNTIME_URL: '', JUSCITE_SKIP_LOCAL_ENV: '1',
+    JUSCITE_SKILLS: 'on', JUSCITE_SKILL_INJECTION: 'on',
+    JUSCITE_SKILL_ROOTS: join(root, 'skill-roots'), JUSCITE_USER_SKILL_ROOT: join(root, 'user-skills'),
+    JUSCITE_SKILLS_DIR: join(root, 'skills-dir'), JUSCITE_SKILL_MARKET: join(root, 'empty-market'),
+    JUSCITE_SKILL_TRASH: join(root, 'skill-trash'), JUSCITE_ASSETS_SKILL_ROOT: join(root, 'empty-assets'),
+  };
+  const saved = new Map(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  const store = openStore(env.JUSCITE_DATA_DIR), bus = new EventBus(store);
+  const gate = new ApprovalGate(store, bus, {timeoutMs: 5000}), userInputGate = new UserInputGate();
+  const approvals = [], dispatch = [], received = [], receivedModels = [], receivedMessages = [], toolAudit = [];
+  const owner = 'juscite.bridge.juscite-workspace';
+  const syntheticSchema = { type: 'object', properties: { query: {type: 'string'} }, required: ['query'], additionalProperties: false };
+  let externalCalls = 0;
+  const mcp = new McpToolProvider({
+    config: {
+      enabled: true, search: { ...DEFAULT_MCP_SEARCH, mode: 'search' },
+      servers: { w30fake: {
+        enabled: true, transport: 'streamable-http', url: 'http://127.0.0.1:1/synthetic-only',
+        args: [], headers: {}, env: {}, trustedWorkspaceRoots: [], trustScope: 'workspace', timeoutMs: 1000,
+      } },
+    },
+    clientFactory: async () => ({
+      listTools: async () => ({ tools: Array.from({length: 24}, (_, i) => ({
+        name: 'synthetic_lookup_' + i, description: i === 0 ? '合成合同争议检索' : 'synthetic other document ' + i,
+        inputSchema: syntheticSchema, annotations: {readOnlyHint: i !== 1},
+      })) }),
+      callTool: async ({name, arguments: args}) => {
+        externalCalls += 1;
+        return {content: [{type: 'text', text: name + ':' + args.query}]};
+      },
+      close: async () => {},
+    }),
+  });
+  const threadId = 'synthetic-w30', turnId = 'synthetic-w30-direct', caseId = 'case-a';
+  let permit = true, workspaceOn = true, fakeRecords = [], modelPlan = [];
+  const host = new DshPluginHost({
+    dataDir: env.JUSCITE_DATA_DIR, store, bus, gate, userInputGate, approvalPolicy: 'on-request',
+    registerToolNames: registerExternalToolNames,
+  });
+  host.setToolAudit(entry => toolAudit.push(entry.payload));
+  let beforeApproval;
+  const unsubscribe = bus.subscribe(threadId, event => {
+    if (event.kind === 'approval_requested') {
+      approvals.push(event.toolName);
+      queueMicrotask(() => {
+        beforeApproval?.();
+        gate.decide(event.approvalId, permit ? 'allow' : 'deny');
+      });
+    }
+  });
+  const dshToolCatalogRecords = () => [
+    ...host.dshToolCatalogRecords().filter(record => workspaceOn || record.module !== owner),
+    ...fakeRecords,
+  ];
+  const catalog = createPiToolCatalog({
+    store, bus, gate, userInputGate, approvalPolicy: 'on-request',
+    officeFallback: { isEligible: () => false },
+    mcp,
+    dshToolCatalogRecords,
+    dshRunTool: async (name, args, context) => {
+      dispatch.push({ name, args, callId: context.callId });
+      return host.runPluginTool(name, args, context);
+    },
+  });
+  const controller = new AbortController();
+  const discovery = { loadedOwners: new Set([owner]), allows: isAllowedToolId, admitInnerCall: () => true };
+  const context = { threadId, turnId, mode: 'agent', signal: controller.signal, discovery };
+  const scriptTool = async () => (await catalog.liveDirectory(context)).find(tool => tool.name === 'run_script');
+  const scriptCall = async (tool, code, callId = 'w30-call') => {
+    const result = await tool.execute(callId, { code }, controller.signal);
+    return JSON.parse(result.content);
+  };
+  const model = 'synthetic-w30-model';
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const bytes of req) chunks.push(bytes);
+    const body = JSON.parse(Buffer.concat(chunks));
+    receivedModels.push(body.model);
+    receivedMessages.push(body.messages);
+    const names = (body.tools ?? []).map(tool => tool.function.name);
+    received.push(names);
+    const calls = modelPlan.shift()?.(names) ?? [];
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const frame = (delta, finish_reason) => res.write('data: ' + JSON.stringify({
+      id: 'synthetic-w30', object: 'chat.completion.chunk', created: 1, model,
+      choices: [{ index: 0, delta, finish_reason }],
+    }) + '\n\n');
+    frame({ role: 'assistant', content: 'synthetic response' }, null);
+    for (const [index, call] of calls.entries()) {
+      frame({ tool_calls: [{ index, id: call.id, type: 'function', function: {
+        name: call.name, arguments: JSON.stringify(call.args),
+      } }] }, null);
+    }
+    frame({}, calls.length ? 'tool_calls' : 'stop');
+    res.end('data: [DONE]\n\n');
+  });
+  let delegate;
+  try {
+    await Promise.all([fs.mkdir(local), fs.mkdir(outside)]);
+    const db = new DatabaseSync(env.JUSCITE_CASES_DB);
+    try {
+      db.exec('CREATE TABLE cases (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)');
+      const insert = db.prepare('INSERT INTO cases VALUES (?, ?, ?)');
+      insert.run(caseId, 'Synthetic authorized case', local);
+      insert.run('case-b', 'Synthetic unauthorized case', outside);
+    } finally { db.close(); }
+    await Promise.all([
+      fs.writeFile(join(local, 'one.txt'), 'public synthetic clause one'),
+      fs.writeFile(join(local, 'two.txt'), 'public synthetic clause two'),
+      fs.writeFile(join(local, 'large.txt'), 'public synthetic clause three '.repeat(9000)),
+      fs.writeFile(join(outside, 'secret.txt'), 'outside synthetic exclusion marker'),
+    ]);
+    await fs.symlink(join(local, 'one.txt'), join(local, 'allowed-link.txt'), 'file');
+    await fs.symlink(join(outside, 'secret.txt'), join(local, 'blocked-link.txt'), 'file');
+    const mounted = await host.mountPackage(resolve('plugins/dsh-engine/workspace'));
+    assert.equal(mounted[0].status, 'started', JSON.stringify(mounted));
+    const calcMounted = await host.mountPackage(resolve('plugins/dsh-engine/calc'));
+    assert.equal(calcMounted[0].status, 'started', JSON.stringify(calcMounted));
+    const broken = join(root, 'broken-plugin');
+    await fs.mkdir(broken);
+    await Promise.all([
+      fs.writeFile(join(broken, 'package.json'), JSON.stringify({
+        name: '@synthetic/w30-broken', type: 'module', main: 'index.js', dsh: {channel: 'public', bundle: {patch: './cordis.patch.yml'}},
+      })),
+      fs.writeFile(join(broken, 'cordis.patch.yml'),
+        '- insert:\n    - id: w30-broken\n      name: "@synthetic/w30-broken"\n    - id: w30-disabled\n      name: "@synthetic/w30-broken"\n      disabled: true\n'),
+      fs.writeFile(join(broken, 'index.js'),
+        'import { defineTool } from "@deepseek-ai/dsh-tools"; export const inject = ["tools"]; export function apply(ctx) { ctx.tools.register(defineTool({ name: "w30_broken", description: "synthetic fixture", parameters: {}, execute: async () => ({ok:true}) })); throw new Error("synthetic mount failure"); }'),
+    ]);
+    const brokenReport = await host.mountPackage(broken);
+    assert.deepEqual(brokenReport.map(row => row.status), ['failed', 'skipped']);
+    assert.match(brokenReport[0].reason, /synthetic mount failure/);
+    assert.ok(!dshToolCatalogRecords().some(record => record.name === 'w30_broken'));
+    await assert.rejects(host.runPluginTool('w30_broken', {}, context), /unknown DSH plugin tool: w30_broken/);
+    await assert.rejects(host.runPluginTool('w30_no_such_exact_name', {}, context), /unknown DSH plugin tool: w30_no_such_exact_name/);
+    const readRecord = dshToolCatalogRecords().find(record => record.name === 'case_file_read');
+    assert.deepEqual([readRecord.module, readRecord.policy, readRecord.inputSchema.required], [owner, 'on-request', ['case_id', 'path']]);
+    assert.equal(readRecord.inputSchema.properties.path.type, 'string');
+    store.createThread({ id: threadId, title: threadId, status: 'idle', mode: 'agent' });
+    store.updateThread(threadId, {case_id: caseId});
+    store.createTurn({ id: turnId, thread_id: threadId, status: 'running' });
+    const ready = await scriptTool();
+    assert.ok(ready);
+    const good = await scriptCall(ready, [
+      'const list = await tools.case_files_list({});',
+      'const results = [];',
+      'for (const path of ["one.txt", "two.txt", "large.txt", "allowed-link.txt"]) {',
+      '  const result = await tools.case_file_read({path, max_bytes: 1024});',
+      '  results.push([result.path, result.preview_bytes, result.truncated, result.text.slice(0, 35)]);',
+      '}',
+      'const local = await tools.workspace_search({query: "synthetic clause"});',
+      'const outside = await tools.workspace_search({query: "exclusion marker"});',
+      'const byName = await tools.workspace_search({query: "blocked-link"});',
+      'return {files: list.entries.map(x => x.path), results, local: local.matches.map(x => x.path), outside: outside.matches, byName: byName.matches};',
+    ].join('\n'));
+    assert.equal(good.status, 'script_complete', JSON.stringify(good));
+    const material = good.output.untrusted_material;
+    assert.deepEqual(material.files.sort(), ['allowed-link.txt', 'large.txt', 'one.txt', 'two.txt']);
+    assert.equal(material.results[2][1], 1024);
+    assert.equal(material.results[2][2], true);
+    assert.match(material.results[3][3], /clause one/);
+    assert.ok(material.local.includes('two.txt'));
+    assert.deepEqual([material.outside, material.byName], [[], []]);
+    assert.equal(good.tool_calls, 8);
+    assert.deepEqual(dispatch.map((call, index) => [call.args.case_id, call.callId === 'w30-call:' + (index + 1)]),
+      Array.from({ length: 8 }, () => [caseId, true]));
+    assert.deepEqual(approvals, dispatch.map(call => call.name));
+    await mcp.startInitialization();
+    assert.equal(mcp.catalogSnapshot().tools.length, 24);
+    const ordinary = await catalog.liveDirectory({...context, discovery: undefined});
+    const callOrdinary = async (name, args) => {
+      const result = await ordinary.find(tool => tool.name === name).execute('w30-ordinary', args, controller.signal);
+      return [result, JSON.parse(result.content)];
+    };
+    const [, search] = await callOrdinary('mcp_search', {query: '合成合同争议检索'});
+    assert.equal(search.results[0].toolId, 'w30fake/synthetic_lookup_0');
+    assert.deepEqual(search.results[0].inputSummary.required, ['query']);
+    const [, described] = await callOrdinary('mcp_describe', {toolId: search.results[0].toolId});
+    assert.equal(described.toolId, search.results[0].toolId);
+    const [external, externalBody] = await callOrdinary('mcp_call', {toolId: described.toolId, arguments: {query: 'synthetic'}});
+    assert.equal(external.isError, undefined);
+    assert.equal(externalBody.content[0].text, 'synthetic_lookup_0:synthetic');
+    mcp.setAssertOutbound(() => { throw new Error('policy_blocked: synthetic external research disabled'); });
+    const [deniedExternal, denial] = await callOrdinary('mcp_call', {toolId: described.toolId, arguments: {query: 'synthetic'}});
+    assert.equal(deniedExternal.isError, true);
+    assert.match(denial.error, /policy_blocked/);
+    assert.equal(externalCalls, 1);
+    assert.equal((await callOrdinary('formula_lookup', {id: 'labor.severance.n'}))[0].isError, undefined);
+    assert.equal((await callOrdinary('case_file_read', {case_id: caseId, path: 'one.txt'}))[1].text, 'public synthetic clause one');
+    const count = dispatch.length;
+    const deniedScripts = [
+      ['return await fetch("https://no-traffic.invalid");', 'script_refused'],
+      ['return await import("node:fs");', 'script_refused'],
+      ['return await tools.mcp_call({});', 'script_refused'],
+      ['return await tools.case_file_read({case_id:"case-b",path:"secret.txt"});', 'script_case_out_of_scope'],
+      ['return await tools.case_file_read({path:"../case-b/secret.txt"});', 'script_path_out_of_scope'],
+      ['return await tools.case_file_read({});', 'script_schema_refused'],
+      ['return await tools.workspace_search({query:"a".repeat(8001)});', 'script_argument_limit'],
+    ];
+    for (const [source, expected] of deniedScripts) {
+      const refused = await scriptCall(ready, source);
+      assert.equal(refused.status, expected, JSON.stringify(refused));
+      assert.equal(dispatch.length, count);
+    }
+    const capabilityTypes = await scriptCall(ready, 'return [typeof fetch, typeof require, typeof process, typeof setTimeout, typeof Deno, typeof WebAssembly];');
+    assert.deepEqual(capabilityTypes.output.untrusted_material, Array(6).fill('undefined'));
+    const link = await scriptCall(ready, 'return await tools.case_file_read({path:"blocked-link.txt"});');
+    assert.equal(link.status, 'script_tool_refused');
+    assert.equal(dispatch.length, count + 1);
+    permit = false;
+    assert.equal((await scriptCall(ready, 'return await tools.case_file_read({path:"one.txt"});')).status, 'script_tool_refused');
+    permit = true;
+    const beforeRevocation = toolAudit.length;
+    beforeApproval = () => store.updateThread(threadId, {case_id: 'case-b'});
+    const revoked = await scriptCall(ready, 'return await tools.case_file_read({path:"one.txt"});');
+    assert.equal(revoked.status, 'script_scope_revoked');
+    assert.deepEqual(toolAudit.slice(beforeRevocation), [{tool: 'case_file_read', phase: 'threw'}]);
+    beforeApproval = undefined;
+    store.updateThread(threadId, {case_id: caseId});
+    process.env.SCRIPT_TOOL = 'off';
+    assert.equal(await scriptTool(), undefined);
+    assert.equal((await scriptCall(ready, 'return await tools.case_files_list({});')).status, 'script_not_admitted');
+    process.env.SCRIPT_TOOL = 'on';
+    workspaceOn = false;
+    assert.equal(await scriptTool(), undefined);
+    assert.equal((await scriptCall(ready, 'return await tools.case_files_list({});')).status, 'script_not_admitted');
+    workspaceOn = true;
+    store.updateThread(threadId, {case_id: 'case-b'});
+    assert.equal((await scriptCall(ready, 'return await tools.case_files_list({});')).status, 'script_not_admitted');
+    store.updateThread(threadId, {case_id: caseId});
+    store.updateTurn(turnId, {status: 'completed'});
+    console.log('[P13-W30] exact tools, tenant/path boundary, schema, signal and ordinary DSH approval with 3 synthetic files and 2 link controls');
+
+    const target = {
+      name: 'case_files_list', description: 'synthetic quota control', parameters: { type: 'object' },
+      execute: async () => ({ content: 'true' }),
+    };
+    let executed = 0;
+    const scope = {caseId, currentCase: () => caseId, activeTools: () => [target], admit: () => { executed++; return true; }};
+    const quota = await createScriptTool(scope);
+    assert.equal((await scriptCall(quota, 'for(let i=0;i<201;i++) await tools.case_files_list({});')).status, 'script_call_limit');
+    assert.equal(executed, 200);
+    assert.equal((await scriptCall(quota, 'return "a".repeat(41000);')).status, 'script_result_limit');
+    const timed = await runScript(scope, [target], 'w30-timeout', 'while(true){}', undefined, 250);
+    assert.equal(JSON.parse(timed.content).status, 'script_timeout');
+    let startRead;
+    const firstRead = new Promise(resolveRead => { startRead = resolveRead; });
+    let started = 0, canceled = 0;
+    target.execute = async (_id, _args, signal) => {
+      started += 1;
+      startRead();
+      try { await delay(500, undefined, { signal }); }
+      catch (error) { assert.equal(error.name, 'AbortError'); canceled += 1; }
+      return { content: 'true' };
+    };
+    const cancel = new AbortController();
+    const pending = runScript(scope, [target], 'w30-abort',
+      'return await Promise.all([tools.case_files_list({}),tools.case_files_list({}),tools.case_files_list({})]);', cancel.signal);
+    await Promise.race([firstRead, delay(3000).then(() => assert.fail('worker did not dispatch'))]);
+    cancel.abort();
+    assert.equal(JSON.parse((await pending).content).status, 'script_aborted');
+    assert.deepEqual([started, canceled], [1, 1]);
+    let releaseRead;
+    const waitForRead = new Promise(resolveRead => { startRead = resolveRead; });
+    target.execute = async () => {
+      startRead();
+      await new Promise(resolveRead => { releaseRead = resolveRead; });
+      return {content: '"synthetic read that was authorized on entry"'};
+    };
+    let trusted = caseId;
+    const wire = {...scope, currentCase: () => trusted};
+    const finishing = runScript(wire, [target], 'w30-finalize',
+      'return await tools.case_files_list({});');
+    await Promise.race([waitForRead, delay(3000).then(() => assert.fail('worker did not dispatch'))]);
+    trusted = 'case-b';
+    releaseRead();
+    const discarded = (await finishing).content;
+    assert.equal(JSON.parse(discarded).status, 'script_scope_revoked');
+    assert.ok(!discarded.includes('authorized on entry'));
+    console.log('[P13-W30] 200 real inner calls, 40k capped result, real worker timeout and drained cancellation');
+
+    const options = { type: 'object', additionalProperties: false, properties: {} };
+    const record = i => ({
+      name: 'w30_synthetic_' + i, module: i % 2 ? 'synthetic-a' : 'synthetic-b',
+      description: 'Synthetic catalog entry ' + i, policy: 'auto', inputSchema: options,
+    });
+    delete process.env.JUSCITE_PROGRESSIVE_TOOLS;
+    fakeRecords = Array.from({length: 24}, (_, i) => record(i));
+    registerExternalToolNames(fakeRecords.map(row => row.name));
+    const warmSmall = (await catalog.liveDirectory({...context, discovery: {...discovery, loadedOwners: new Set()}}));
+    assert.ok(warmSmall.some(tool => tool.name === fakeRecords[0].name));
+    assert.ok(!warmSmall.some(tool => tool.name === 'load_tools'));
+    fakeRecords = Array.from({length: 61}, (_, i) => record(i));
+    registerExternalToolNames(fakeRecords.map(row => row.name));
+    fakeRecords.push({ ...record(999), module: 'disallowed-owner' });
+    fakeRecords.push({ ...record(1000), module: 'never-owner', policy: 'never' });
+    registerExternalToolNames(['w30_synthetic_1000']);
+    const deniedGroup = (await catalog.liveDirectory(context)).find(tool => tool.name === 'load_tools');
+    assert.equal((await deniedGroup.execute('w30-never', {group: 'never-owner'}, controller.signal)).isError, true);
+    await new Promise((res, rej) => upstream.listen(0, '127.0.0.1', res).once('error', rej));
+    const modelCatalog = {primary: model, entries: [model]};
+    const settings = {apiKey: 'synthetic-key', model, endpointFormat: 'chat_completions',
+      baseUrl: 'http://127.0.0.1:' + upstream.address().port + '/v1'};
+    await fs.writeFile(join(root, 'opencode.json'), JSON.stringify({ model: 'nonproduct-model', mcp: {unexpected: { enabled: true }} }));
+    store.updateThread(threadId, {workspace: local});
+    assert.equal(resolvePiModelSettings({}), undefined);
+    delegate = new PiDelegate(createPiModels(settings, modelCatalog), {
+      settings, modelCatalog, approvalGate: gate, userInputGate, toolDirectory: turn => catalog.liveDirectory(turn),
+    }, store);
+    const turns = new TurnManager(store, bus, delegate);
+    const run = async extra => {
+      const turn = turns.startTurn(threadId, {prompt: 'synthetic W30', ...extra});
+      for (let attempt = 0; attempt < 500; attempt++) {
+        const row = store.getTurn(turn.turnId);
+        if (row && !['queued', 'running'].includes(row.status)) return row;
+        await delay(10);
+      }
+      assert.fail('synthetic Pi request did not settle');
+    };
+    const loader = (id, group) => ({id, name: 'load_tools', args: {group}});
+    const privateSource = '/* W30_SOURCE_NOT_PERSISTED */ return (await tools.case_files_list({})).count;';
+    modelPlan = [
+      () => [loader('load-w30', owner), loader('repeat-w30', owner), loader('unknown-w30', 'disallowed-owner')],
+      () => [{id: 'script-w30', name: 'run_script', args: {code: privateSource}}],
+      () => { workspaceOn = false; return []; },
+    ];
+    const turn = await run();
+    assert.equal(turn.status, 'completed', JSON.stringify(turn));
+    assert.ok(received[0].includes('load_tools'));
+    assert.ok(!received[0].includes('case_file_read'));
+    assert.ok(!received[0].some(name => name.startsWith('w30_synthetic_')));
+    assert.ok(received[1].includes('case_file_read'));
+    assert.ok(received[1].includes('run_script'));
+    const receipts = store.listItemsOfTurn(turn.id).filter(item => item.kind === 'tool_result');
+    assert.deepEqual(receipts.map(item => [item.callId, item.isError]), [
+      ['load-w30', false], ['repeat-w30', false], ['unknown-w30', true], ['script-w30', false],
+    ]);
+    assert.match(String(receipts[2].output), /unknown_tool_group/);
+    assert.equal(JSON.parse(receipts[3].output).output.untrusted_material, 4);
+    const persistedCalls = store.listItemsOfTurn(turn.id).filter(item => item.kind === 'tool_call');
+    assert.deepEqual(persistedCalls.find(item => item.callId === 'script-w30').arguments,
+      {code: '/* Historical script omitted (' + privateSource.length + ' characters). */'});
+    assert.ok(!JSON.stringify(store.eventsSince(threadId, 0)).includes('W30_SOURCE_NOT_PERSISTED'));
+    assert.equal((await run()).status, 'completed');
+    assert.ok(!received.at(-1).includes('case_file_read'));
+    workspaceOn = true;
+    assert.equal((await run({toolPolicy: {allow: ['case_file_read', 'load_tools', 'run_script', 'mcp_call']}})).status, 'completed');
+    assert.deepEqual(received.at(-1), ['case_file_read']);
+    assert.equal((await run({toolPolicy: 'none'})).status, 'completed');
+    assert.deepEqual(received.at(-1), []);
+    delegate.agents.get(threadId).lastUsed = 0;
+    delegate.evictIdleAgents();
+    assert.equal((await run()).status, 'completed');
+    assert.ok(received.at(-1).includes('case_file_read'), 'committed loader result restores only an active group');
+    const replay = receivedMessages.at(-1);
+    assert.ok(!JSON.stringify(replay).includes('W30_SOURCE_NOT_PERSISTED'));
+    assert.ok(replay.some(message => message.tool_calls?.some(call => call.id === 'script-w30' &&
+      JSON.parse(call.function.arguments).code.includes('Historical script omitted'))));
+    assert.ok(replay.some(message => message.tool_call_id === 'script-w30' &&
+      JSON.stringify(message.content).includes('untrusted_material')));
+    modelPlan = [() => [{id: 'w30-invalid-source', name: 'run_script', args: {code: [privateSource]}}]];
+    const rejected = await run();
+    assert.equal(JSON.parse(store.listItemsOfTurn(rejected.id)
+      .find(item => item.kind === 'tool_result' && item.callId === 'w30-invalid-source').output).status, 'script_request_refused');
+    assert.ok(!JSON.stringify(store.eventsSince(threadId, 0)).includes('W30_SOURCE_NOT_PERSISTED'));
+    const beforeBudget = dispatch.length;
+    modelPlan = [() => [{id: 'w30-budget', name: 'run_script', args: {
+      code: 'await tools.case_files_list({}); return await tools.case_files_list({});',
+    }}]];
+    const limited = await run({budget: {maxToolCalls: 2}});
+    assert.equal(limited.status, 'failed');
+    assert.match(limited.error, /budget-exhausted/);
+    assert.equal(dispatch.length, beforeBudget + 1);
+    const budgetReceipt = store.listItemsOfTurn(limited.id).find(item => item.kind === 'tool_result' && item.callId === 'w30-budget');
+    assert.equal(JSON.parse(budgetReceipt.output).status, 'script_turn_budget');
+    assert.ok(receivedModels.every(value => value === model));
+    console.log('[P13-W30] real SDK loopback refresh, idempotence, named denial/callId, warm restoration and strict/none');
+
+    const skillMounted = await host.mountPackage(resolve('plugins/dsh-engine/skills'));
+    assert.equal(skillMounted[0].status, 'started', JSON.stringify(skillMounted));
+    const skill = join(root, 'w30-user-skill');
+    await fs.mkdir(skill);
+    await Promise.all([
+      fs.writeFile(join(skill, 'catalog.json'), JSON.stringify({channel: 'public'})),
+      fs.writeFile(join(skill, 'skill.json'), JSON.stringify({
+        name: 'w30-user-skill', id: 'w30-user-skill', entry: 'SKILL.md', version: '1.0.0',
+        triggers: {commands: ['/w30-user-skill'], promptPatterns: [], fileTypes: []}, allowedTools: ['case_file_read'], assets: [], priority: 0,
+      })),
+      fs.writeFile(join(skill, 'SKILL.md'),
+        '---\nname: w30-user-skill\ndescription: Synthetic W30 user skill\n---\n\n# Fixture\n\nSynthetic instruction marker.\n'),
+    ]);
+    const install = host.connectionFetchResolve('/api/juscite-skills-catalog/install');
+    const installed = await install.fetch(new Request('http://juscite.invalid/api/juscite-skills-catalog/install', {
+      method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({source_path: skill}),
+    }));
+    assert.equal(installed.status, 200, await installed.text());
+    const resolver = pluginSkillResolver(() => ({connectionResolve: path => host.connectionFetchResolve(path)}));
+    const resolved = await resolver.resolveTurn({prompt: '@w30-user-skill'});
+    assert.ok(resolved.activeSkillIds.includes('w30-user-skill'));
+    assert.deepEqual(resolved.allowedToolNames, ['case_file_read']);
+    console.log('[P13-W30] failed/disabled plugin isolation, existing MCP search/schema/policy and explicit user skill install');
+
+    const staging = join(root, 'staged', 'juscite', 'node_modules');
+    const piPackage = join('@earendil-works', 'pi-codemode');
+    for (const name of [piPackage, 'quickjs-wasi']) {
+      await fs.cp(resolve('runtime/node_modules', name), join(staging, name), {recursive: true});
+    }
+    const { CodemodeSandbox, loadQuickJSWasm } = await import(pathToFileURL(join(staging, piPackage, 'dist', 'index.js')).href);
+    await access(join(staging, piPackage, 'dist', 'runtime', 'worker.js'));
+    await access(join(staging, 'quickjs-wasi', 'quickjs.wasm'));
+    const sandbox = new CodemodeSandbox({wasm: await loadQuickJSWasm(), timeoutMs: 1000});
+    try {
+      const staged = await sandbox.execute('return 42;');
+      assert.ok(staged.ok);
+      assert.equal(staged.value, 42);
+    } finally { await sandbox.close(); }
+    const stagedTools = join(staging, '..', 'dist', 'tools');
+    await fs.mkdir(stagedTools, {recursive: true});
+    await fs.copyFile(resolve('runtime/dist/tools/script-tool.js'), join(stagedTools, 'script-tool.mjs'));
+    await fs.symlink(resolve('runtime/node_modules/@earendil-works/pi-ai'), join(staging, '@earendil-works', 'pi-ai'), 'junction');
+    const stagedScript = await import(pathToFileURL(join(stagedTools, 'script-tool.mjs')).href);
+    assert.ok(await stagedScript.createScriptTool(scope));
+    const stagedWorker = join(staging, piPackage, 'dist', 'runtime', 'worker.js');
+    await fs.rename(stagedWorker, stagedWorker + '.unavailable');
+    assert.equal(await stagedScript.createScriptTool(scope), undefined);
+    assert.ok((await catalog.liveDirectory(context)).some(tool => tool.name === 'case_file_read'));
+    console.log('[P13-W30] isolated staged relative Worker/WASM loader; desktop, installer and real vendor: not_run');
+  } finally {
+    if (delegate) clearInterval(delegate.evictTimer);
+    if (upstream.listening) {
+      upstream.closeAllConnections();
+      await new Promise(res => upstream.close(res));
+    }
+    unsubscribe();
+    await mcp.close();
+    await host.disposeAllAsync();
+    store.close();
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

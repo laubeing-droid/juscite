@@ -28,7 +28,7 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -368,7 +368,9 @@ function resolveWorkspaceTarget(caseId) {
 
 /** One directory entry, relative to the workspace root. */
 async function describeEntry(root, fullPath) {
-  const info = await stat(fullPath)
+  const resolved = resolveInside(root, relative(root, fullPath))
+  const info = await lstat(resolved)
+  if (!info.isFile() && !info.isDirectory()) return null
   return {
     name: fullPath.slice(fullPath.lastIndexOf(sep) + 1) || fullPath,
     path: relative(root, fullPath).split(sep).join('/'),
@@ -386,7 +388,7 @@ async function walk(root, start, options) {
     const { dir, depth } = queue.shift()
     let children
     try {
-      children = await readdir(dir, { withFileTypes: true })
+      children = await readdir(resolveInside(root, relative(root, dir)), { withFileTypes: true })
     } catch {
       continue
     }
@@ -394,11 +396,12 @@ async function walk(root, start, options) {
       if (entries.length >= options.limit) break
       if (child.isDirectory() && SKIP_DIRS.has(child.name)) continue
       const full = join(dir, child.name)
-      entries.push(await describeEntry(root, full).catch(() => null))
+      const entry = await describeEntry(root, full).catch(() => null)
+      if (entry) entries.push(entry)
       if (child.isDirectory() && depth + 1 < options.depth) queue.push({ dir: full, depth: depth + 1 })
     }
   }
-  return entries.filter((entry) => entry !== null)
+  return entries
 }
 
 /** Detect binary content by looking for NUL bytes in the first 1 KB. */
@@ -409,19 +412,37 @@ function looksBinary(buffer) {
 }
 
 /** Read a bounded UTF-8 preview of one text file inside the workspace. */
-async function readTextFile(root, fullPath, maxBytes) {
-  const info = await stat(fullPath)
-  if (info.isDirectory()) throw workspaceError('目标是目录，不是文件', 400)
+async function readTextFile(root, fullPath, maxBytes, skipOversize = false) {
+  const resolved = resolveInside(root, relative(root, fullPath))
+  const expected = await lstat(resolved)
+  if (!expected.isFile()) throw workspaceError('目标不是普通文件', 400)
   const limit = Math.min(Math.max(Number(maxBytes) || LIMITS.readBytes, 1024), 1048576)
-  const buffer = await readFile(fullPath)
-  if (looksBinary(buffer)) throw workspaceError('目标是二进制文件，无法作为文本读取', 400)
-  const slice = buffer.subarray(0, limit)
-  return {
-    path: relative(root, fullPath).split(sep).join('/'),
-    bytes: info.size,
-    preview_bytes: slice.length,
-    truncated: buffer.length > slice.length,
-    text: slice.toString('utf8'),
+  const file = await open(resolved, 'r')
+  try {
+    const info = await file.stat()
+    if (!info.isFile() || info.dev !== expected.dev || info.ino !== expected.ino ||
+      resolveInside(root, relative(root, fullPath)) !== resolved) {
+      throw workspaceError('案卷路径在读取前发生变化', 400)
+    }
+    if (skipOversize && info.size > limit) return null
+    const buffer = Buffer.alloc(limit)
+    let length = 0
+    while (length < buffer.length) {
+      const { bytesRead } = await file.read(buffer, length, buffer.length - length, length)
+      if (!bytesRead) break
+      length += bytesRead
+    }
+    const slice = buffer.subarray(0, length)
+    if (looksBinary(slice)) throw workspaceError('目标是二进制文件，无法作为文本读取', 400)
+    return {
+      path: relative(root, fullPath).split(sep).join('/'),
+      bytes: info.size,
+      preview_bytes: length,
+      truncated: info.size > length,
+      text: slice.toString('utf8'),
+    }
+  } finally {
+    await file.close()
   }
 }
 
@@ -437,7 +458,7 @@ async function searchWorkspace(root, query, limit) {
     const { dir, depth } = queue.shift()
     let children
     try {
-      children = await readdir(dir, { withFileTypes: true })
+      children = await readdir(resolveInside(root, relative(root, dir)), { withFileTypes: true })
     } catch {
       continue
     }
@@ -449,17 +470,19 @@ async function searchWorkspace(root, query, limit) {
         if (depth + 1 < LIMITS.depth) queue.push({ dir: full, depth: depth + 1 })
         continue
       }
+      if (!(child.isFile() || child.isSymbolicLink())) continue
+      const entry = await describeEntry(root, full).catch(() => null)
+      if (!entry || entry.is_dir) continue
       scanned += 1
       const relPath = relative(root, full).split(sep).join('/')
       if (child.name.toLowerCase().includes(needle.toLowerCase())) {
         matches.push({ path: relPath, where: 'name', line: 0, preview: child.name })
         if (matches.length >= maxMatches) break
       }
-      const info = await stat(full).catch(() => null)
-      if (info === null || info.size > LIMITS.searchFileBytes) continue
-      const buffer = await readFile(full).catch(() => null)
-      if (buffer === null || looksBinary(buffer)) continue
-      const lines = buffer.toString('utf8').split('\n')
+      if (entry.size > LIMITS.searchFileBytes) continue
+      const preview = await readTextFile(root, full, LIMITS.searchFileBytes, true).catch(() => null)
+      if (!preview) continue
+      const lines = preview.text.split('\n')
       for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index]
         if (!line.toLowerCase().includes(needle.toLowerCase())) continue

@@ -380,6 +380,13 @@
 | 包 | 能力 | 工具（挂载后出线面） |
 |---|---|---|
 | `workspace/`（@juscite/dsh-workspace） | extract.mjs+vendor/unpdf（解析）、docx-redact.mjs（结构脱敏）、case_autofill（回填） | case_files_list / case_file_read / case_file_extract / workspace_search / case_research_get / case_research_save / case_workspace_init / case_file_redact / case_autofill（9） |
+
+P13-W30 的 `runtime/src/tools/script-tool.ts` 参考 Mike
+`72266139d777539ca8404b815402b87b19760d92` 的
+`backend/src/modules/chat/engine/tools/scriptTool.ts`。沿用 worker/WASM、串行调用、
+取消、预算与结果封装，案卷绑定、精确工具名及权限均走 Juscite 宿主。
+锁定的 npm 沙箱及 WASM 原许可见
+`packaging/assets-src/vendor/script-sandbox/SOURCE.md`。
 | `skills/`（@juscite/dsh-skills） | zip.mjs 零依赖 ZIP 读取器+导入门禁 | skill_catalog / skill_get / skill_install / skill_uninstall / skill_restore / skill_import_zip / skill_save_custom（7） |
 | `docs/`（@juscite/dsh-docs，批7-02 #20） | 模板 CRUD + `{{var}}` 单遍渲染+missing 缺失变量跟踪 + 文书库（版本链/回收站）+ buildDocx 手写 ZIP/OOXML 三部件导出（Word/WPS 可开） | template_list / template_render / doc_export / document_list / document_get / document_create / document_update / document_delete / document_save_render / document_attachment / document_versions / document_restore_version / document_trash_list / document_restore_trash / document_purge（15） |
 | `flow/`（@juscite/dsh-flow，批7-04 #22） | 逐字引文回验三规则 T40-T42（归一空白子串匹配+全半角标点互认；无引文=fabricated 旗标零静默；severityRank 全序） | quote_back_verify / quote_back_severity_rank（2） |

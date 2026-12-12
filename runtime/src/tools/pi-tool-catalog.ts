@@ -44,6 +44,8 @@ import { USER_INPUT_TOOL_NAMES } from '../server/gui-tools.js';
 import type { OfficeFallbackRegistry } from '../server/office-fallback.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { McpCatalogRecord } from '../mcp/tool-search.js';
+import type { ToolDiscoveryScope } from '../server/tool-allowlist.js';
+import { createScriptTool } from './script-tool.js';
 import { boundToolPayloadText } from './output-guard.js';
 import { createToolStream, finalizeToolStream, JUSCITE_GUI_TOOL_DEFS, type ToolDef } from './juscite-gui-tools.js';
 import { ToolResultIsError } from './tool-result.js';
@@ -69,6 +71,7 @@ export interface PiTurnToolContext {
   guiPlan?: GuiPlanContext;
   /** 回合信号（TurnManager abort 链；合并进每次调用的准入核对与出站）。 */
   signal: AbortSignal;
+  discovery?: ToolDiscoveryScope;
 }
 
 export interface PiToolCatalogDeps {
@@ -84,6 +87,7 @@ export interface PiToolCatalogDeps {
   /** DSH 插件执行臂（dshHost.runPluginTool=shimExecPipeline 全管线）。 */
   dshRunTool: (toolName: string, args: Record<string, unknown>, jctx: {
     threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal;
+    assertAdmission?: () => void;
   }) => Promise<{ module: string; result: Record<string, unknown> }>;
   /** 外部 MCP provider（undefined=未配置面）。 */
   mcp?: McpToolProvider;
@@ -132,8 +136,11 @@ export class PiToolCatalog {
     }
 
     // ---- DSH 插件工具（挂载期 EXACT-NAME 登记面；全管线执行） ----
+    const dsh = new Map<PiToolDeclaration, DshCatalogToolRecord>();
     for (const record of this.deps.dshToolCatalogRecords()) {
-      push('DSH plugin', this.dshDeclaration(record, turn));
+      const decl = this.dshDeclaration(record, turn);
+      if (!seen.has(record.name)) dsh.set(decl, record);
+      push('DSH plugin', decl);
     }
 
     // ---- 外部 MCP（直连=目录条目；search 模式=BM25 四件） ----
@@ -147,7 +154,67 @@ export class PiToolCatalog {
         }
       }
     }
-    return out;
+    const discovery = turn.discovery;
+    if (!discovery) return out;
+    const allowed = out.filter(decl => discovery.allows(decl.name) && dsh.get(decl)?.policy !== 'never');
+    const owners = new Map<string, string[]>();
+    for (const decl of allowed) {
+      const owner = dsh.get(decl)?.module;
+      if (!owner) continue;
+      const names = owners.get(owner) ?? [];
+      names.push(decl.name);
+      owners.set(owner, names);
+    }
+    const ownedCount = allowed.filter(decl => dsh.has(decl)).length;
+    const progressive = ownedCount > 0 && (ownedCount > 60 || process.env.JUSCITE_PROGRESSIVE_TOOLS === 'on');
+    const shown = progressive
+      ? allowed.filter(decl => !dsh.has(decl) || discovery.loadedOwners.has(dsh.get(decl)!.module))
+      : allowed;
+    const currentCase = () => this.deps.store.getThread(turn.threadId)?.case_id ?? undefined;
+    const caseId = currentCase();
+    if (caseId && !seen.has('run_script')) {
+      const script = await createScriptTool({
+        caseId,
+        currentCase,
+        admit: discovery.admitInnerCall,
+        activeTools: () => {
+          const current = this.deps.dshToolCatalogRecords();
+          return shown.flatMap(decl => {
+            const record = dsh.get(decl);
+            if (record?.module !== 'juscite.bridge.juscite-workspace' || !discovery.allows(decl.name)) return [];
+            const records = current.filter(entry => entry.name === decl.name);
+            return records.length === 1 && records[0].module === record.module && records[0].policy !== 'never'
+              ? [this.dshDeclaration(records[0], turn)]
+              : [];
+          });
+        },
+      });
+      if (script) shown.push(script);
+    }
+    if (progressive && !seen.has('load_tools')) {
+      shown.push({
+        name: 'load_tools',
+        requestLocal: true,
+        description: 'Show a group of existing tools on the next request. ' +
+          [...owners].map(([owner, names]) => `${owner} (${names.length} tools)`).join(', '),
+        parameters: {
+          type: 'object', additionalProperties: false, required: ['group'],
+          properties: { group: { type: 'string' } },
+        },
+        execute: async (callId, args, signal) => {
+          if (signal?.aborted || turn.signal.aborted) return cancelledResult('load_tools', callId);
+          const group = typeof args.group === 'string' ? args.group : '';
+          if (!owners.has(group) || !this.deps.dshToolCatalogRecords().some(record =>
+            record.module === group && owners.get(group)!.includes(record.name) &&
+            discovery.allows(record.name) && record.policy !== 'never')) {
+            return { content: JSON.stringify({ error: 'unknown_tool_group', group }), isError: true };
+          }
+          discovery.loadedOwners.add(group);
+          return { content: JSON.stringify({ loadedOwner: group }) };
+        },
+      });
+    }
+    return shown;
   }
 
   // ------------------------------------------------------------------
@@ -240,7 +307,7 @@ export class PiToolCatalog {
       ...(record.module === 'juscite.bridge.juscite-docs' && record.name === 'docx_read' ? { readonlyParallel: true as const } : {}),
       description: record.description,
       parameters: record.inputSchema,
-      execute: async (toolCallId, args, signal) => {
+      execute: async (toolCallId, args, signal, assertAdmission) => {
         if (signal?.aborted || turn.signal.aborted) return cancelledResult(record.name, toolCallId);
         try {
           const { module, result } = await this.deps.dshRunTool(record.name, args, {
@@ -250,6 +317,7 @@ export class PiToolCatalog {
             callId: toolCallId,
             workspace: turn.workspace,
             signal,
+            assertAdmission,
           });
           void module;
           const isError = Boolean(result && typeof result === 'object' && (result as Record<string, unknown>).isError === true);

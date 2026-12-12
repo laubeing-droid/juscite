@@ -72,6 +72,10 @@ if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found at ${ASAR_CLI}`);
 mirror(DIST, SRC_DIST);
 const packagedRuntime = join(ASAR_SRC, 'juscite');
 mirror(p('runtime', 'node_modules', 'decimal.js'), join(packagedRuntime, 'node_modules', 'decimal.js'));
+for (const name of ['@earendil-works/pi-codemode', 'quickjs-wasi']) {
+  mirror(p('runtime', 'node_modules', name), join(packagedRuntime, 'node_modules', name));
+}
+mirror(p('packaging', 'assets-src', 'vendor', 'script-sandbox'), join(ASAR_SRC, 'vendor', 'script-sandbox'));
 execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mjs'), '--package-root', packagedRuntime],
   { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true });
 

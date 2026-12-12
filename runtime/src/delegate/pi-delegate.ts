@@ -48,7 +48,7 @@ import type { TurnItem, TurnRecord } from '../contract/types.js';
 import { itemText } from '../server/thread-ops.js';
 import { callCost, parsePricingSnapshot, priceFor, type PricingSnapshot } from '../server/model-pricing.js';
 import { mcpContextToolNameOf, type GuiToolContext } from '../server/gui-tools.js';
-import { isAllowedToolId, bareToolName } from '../server/tool-allowlist.js';
+import { isAllowedToolId, bareToolName, type ToolDiscoveryScope } from '../server/tool-allowlist.js';
 import { RuntimeApiError } from '../contract/types.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
@@ -474,10 +474,11 @@ const PIPELINE_STAGE_LABELS: Record<string, string> = {
  * allowlist/技能收窄的名面。 */
 export interface PiToolDeclaration {
   readonlyParallel?: true;
+  requestLocal?: true;
   name: string;
   description: string;
   parameters: object;
-  execute: (toolCallId: string, args: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<{
+  execute: (toolCallId: string, args: Record<string, unknown>, signal: AbortSignal | undefined, assertAdmission?: () => void) => Promise<{
     content: string;
     details?: unknown;
     isError?: boolean;
@@ -577,6 +578,7 @@ export class PiDelegate implements TurnDelegate {
         mode: string;
         guiPlan?: import('../shared/gui-plan.js').GuiPlanContext;
         signal: AbortSignal;
+        discovery?: ToolDiscoveryScope;
       }) => Promise<PiToolDeclaration[]>;
       /** #165 S3：回合结束清除 request_office_fallback 的（线程,回合）资格
        * （取消/结束清除——资格不越过其回合生存）。 */
@@ -1140,6 +1142,7 @@ export class PiDelegate implements TurnDelegate {
             mode: input.mode ?? 'agent',
             ...(input.guiPlan ? { guiPlan: input.guiPlan } : {}),
             signal: input.signal,
+            discovery,
           })
       : async () => this.toolDecls;
     const storm = createToolStormGuard();
@@ -1151,6 +1154,46 @@ export class PiDelegate implements TurnDelegate {
       guardError ??= new Error(`budget-exhausted (${field}); turn incomplete: remaining work and pending tool requests require a new turn`);
       return { block: true, reason: guardError.message, terminate: true };
     };
+    const admit = () => {
+      if (budget?.maxToolCalls !== undefined && toolCalls >= budget.maxToolCalls) return false;
+      toolCalls += 1;
+      return true;
+    };
+    const admitSignature = (key: string) => {
+      if (budget?.maxSameArguments === undefined) return true;
+      const count = (signatureCounts.get(key) ?? 0) + 1;
+      if (count > budget.maxSameArguments) return false;
+      signatureCounts.set(key, count);
+      return true;
+    };
+    const discovery: ToolDiscoveryScope | undefined = input.toolPolicy === undefined && !skillNarrow && this.opts.toolDirectory
+      ? {
+        loadedOwners: new Set<string>(),
+        allows: isAllowedToolId,
+        admitInnerCall: (name, args) => {
+          if (input.signal.aborted || guardError) return false;
+          if (!admitSignature(toolArgumentKey(name, args))) {
+            budgetStop('maxSameArguments');
+            return false;
+          }
+          if (admit()) return true;
+          budgetStop('maxToolCalls');
+          return false;
+        },
+      }
+      : undefined;
+    if (discovery) {
+      for (const item of this.committedThreadItems(input.threadId, input.turnId)) {
+        if (item.kind !== 'tool_result' || item.toolName !== 'load_tools' || item.isError || typeof item.output !== 'string') continue;
+        try {
+          const result = JSON.parse(item.output);
+          if (typeof result?.loadedOwner === 'string') discovery.loadedOwners.add(result.loadedOwner);
+        } catch {
+          // A legacy or truncated tool result does not restore a group.
+          continue;
+        }
+      }
+    }
     const narrowedAgentTools = async (): Promise<AgentTool[]> => {
       if (input.toolPolicy === 'none') return [];
       // P05-W16：allow 白名单形态（none | {allow:[真实toolId]}）。形状解析失败
@@ -1170,10 +1213,11 @@ export class PiDelegate implements TurnDelegate {
       const decls = await directory();
       return decls
         .filter((decl) => {
+          if (decl.requestLocal) return !!discovery;
           if (!isAllowedToolId(decl.name)) return false;
           if (skillNarrow && !skillNarrow.has(decl.name)) return false;
+          if ((skillNarrow || allow) && bareToolName(decl.name) === 'mcp_call') return false;
           if (!allow) return true;
-          if (decl.name === 'mcp_call' || bareToolName(decl.name) === 'mcp_call') return false;
           return allow.has(decl.name) || allow.has(bareToolName(decl.name));
         })
         .map((decl) => this.wrapDeclaration(decl, storm, input.signal));
@@ -1207,10 +1251,9 @@ export class PiDelegate implements TurnDelegate {
       if (guardError) throw guardError;
       const refreshed = await narrowedAgentTools();
       const current = context.context.tools ?? [];
-      const names = (tools: { name: string }[]): string => tools.map((t) => t.name).sort().join('\u0000');
       let nextContext = context.context;
       let changed = false;
-      if (names(refreshed) !== names(current)) {
+      if (refreshed.length || current.length) {
         nextContext = { ...nextContext, tools: refreshed as typeof nextContext.tools };
         changed = true;
       }
@@ -1245,16 +1288,7 @@ export class PiDelegate implements TurnDelegate {
         const key = toolArgumentKey(toolCall.name, args);
         if (budget?.maxModelSteps !== undefined && live.stepNo >= budget.maxModelSteps) return budgetStop('maxModelSteps');
         if (budget?.maxReasoningTokens !== undefined && live.reasoningTokens >= budget.maxReasoningTokens) return budgetStop('maxReasoningTokens');
-        if (budget?.maxSameArguments !== undefined) {
-          const count = (signatureCounts.get(key) ?? 0) + 1;
-          if (count > budget.maxSameArguments) return budgetStop('maxSameArguments');
-          signatureCounts.set(key, count);
-        }
-        const admit = () => {
-          if (budget?.maxToolCalls !== undefined && toolCalls >= budget.maxToolCalls) return false;
-          toolCalls += 1;
-          return true;
-        };
+        if (!admitSignature(key)) return budgetStop('maxSameArguments');
         const tool = context.tools?.find(candidate => candidate.name === toolCall.name);
         // docx_read resolves the current revision under its own read contract.
         const parallel = tool?.executionMode === 'parallel';
@@ -1552,6 +1586,11 @@ export class PiDelegate implements TurnDelegate {
           : raw && typeof raw === 'object' && Array.isArray((raw as any).content)
             ? (raw as any).content.map((c: any) => (typeof c?.text === 'string' ? c.text : '')).join('\n')
             : JSON.stringify(raw ?? {});
+        // Pi's validation error can echo the original arguments. W30 records
+        // the sandbox's structured errors and names pre-execution rejection.
+        const recordedText = ev.toolName === 'run_script' && isError && typeof raw?.details !== 'string'
+          ? '{"ok":false,"status":"script_request_refused"}'
+          : text;
         const resultItem: TurnItem = {
           id: `item_${randomUUID()}`,
           turnId: input.turnId,
@@ -1563,7 +1602,7 @@ export class PiDelegate implements TurnDelegate {
           toolName: ev.toolName,
           callId: ev.toolCallId,
           toolKind: 'tool_call',
-          output: isError ? truncateToolText(text || 'tool error') : boundToolOutput(text),
+          output: isError ? truncateToolText(recordedText || 'tool error') : boundToolOutput(recordedText),
           isError,
         };
         const child = this.opts.delegation?.childOfCall(ev.toolCallId, input.turnId);
@@ -1631,9 +1670,12 @@ export class PiDelegate implements TurnDelegate {
 
   private trackToolCall(live: LiveTurn, callId: string, toolName: string, args: Record<string, unknown>, nowIso: () => string): void {
     const { input } = live;
+    const recordedArgs = toolName === 'run_script'
+      ? { code: '/* Historical script omitted (' + (typeof args.code === 'string' ? args.code.length : 0) + ' characters). */' }
+      : args;
     let tracked = live.toolItems.get(callId);
     if (tracked) {
-      tracked.callItem.arguments = args;
+      tracked.callItem.arguments = recordedArgs;
       input.emit('item_updated', { item: tracked.callItem }, tracked.callItemId);
       return;
     }
@@ -1651,7 +1693,7 @@ export class PiDelegate implements TurnDelegate {
       toolName,
       callId,
       toolKind: 'tool_call',
-      arguments: args,
+      arguments: recordedArgs,
     };
     tracked = { callItemId: callItem.id, callItem, resultEmitted: false };
     live.toolItems.set(callId, tracked);

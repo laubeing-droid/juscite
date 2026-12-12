@@ -76,6 +76,9 @@ mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engi
 // Canonical vendor assets must be in the ASAR input before its unpacked tree
 // replaces app-dir; otherwise a rebuild removes these shipped resources.
 mirror(p('packaging', 'assets-src', 'vendor'), join(ASAR_SRC, 'vendor'));
+for (const name of ['@earendil-works/pi-codemode', 'quickjs-wasi']) {
+  mirror(p('runtime', 'node_modules', name), join(ASAR_SRC, 'juscite', 'node_modules', name));
+}
 
 rmSync(OUT_ASAR, { force: true });
 rmSync(OUT_UNPACKED, { recursive: true, force: true });
