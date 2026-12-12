@@ -3280,3 +3280,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - backend/apps/agent/services/approval/flow.py 和 backend/apps/agent/services/approval/risk.py → runtime/src/server/approval-gate.ts。参考 7200 秒待批和显式过期；以本机 gate 的挂起边界计入实际人工等待。
 - backend/apps/agent/pi/approval-rules.ts 和 backend/apps/agent/services/approval/risk.py → 同文件 classifyRisk。沿用四级显示和敏感参数的行为，精确工具标识、已登记 schema 与路径声明由现调用链提供。
 - backend/mcp_server/tool_approval_gate.py → 同一 ApprovalGate 下 GUI/Pi/外部 MCP 的执行准入。参考审批后单消费者约束，沿真实 turn/tool/call/args 防重放，保留现 SDK 的只读及幂等重连。未采用其 Redis、参数哈希与第二审批入口。
+
+## P10-W53 内置脱敏引擎兼容
+
+- 复用随包 LegalTech CC v1.4.1：`_support/tool/contract_redactor.py:475-495`、`contract_sensitive_detector.py:2144-2226`、`contract_app_server.py:127`、`docx_text.py:54`。受控源 SHA、逐段逐次写回、边界 XML 读取及已脱敏提示经现有桥接入。版本与许可见资产 `python/lcc/SOURCE.md` 和原样保留的 `LICENSE.txt`。
+- workspace 来源与复核面、桥/CLI/批量接线均为本仓适配，未新增外部取材。

@@ -2,11 +2,11 @@
 
 - 来源项目：LegalTech CC
 - 来源快照：juscite-LegalTechCC-261206-v1.4.1（竞品情报仓快照）
-- 来源路径：`pristine-tree-snapshot/_support/tool`（整目录 12 个文件原样复制，内容不改；不含 tool 目录内之外的任何件）
+- 来源路径：`pristine-tree-snapshot/_support/tool`（P10-W60 初次随包复制 12 个文件，后续适配见下）
 - 许可：MIT（原件快照 `pristine-tree-snapshot/LICENSE` 全文已随目录复制为本目录 `LICENSE.txt`，SHA-256 `7f89c91796da1dd007ab42ae8909390894d24a5a72889712cc90deb492c79dcc` 与原件逐位全同）
 - 取用日期：2026-12-10
-- 本目录内的适配/新增文件：`../lcc_bridge.py`（Python 桥，本产品新写，只调用本目录原件的函数，不改原件）
-- 本目录原件零改动；对原件的调用契约见 `../lcc_bridge.py` 文件头。
+- 本目录内的适配/新增文件：`../lcc_bridge.py`（Python 桥，本产品新写，调用本目录原件的函数，并在既有入口核对受控来源与逐次位置）
+- P10-W53 在 `contract_app_server.py` 保留有界扫描并返回实扫范围，在 `contract_redactor.py` 复用已验证位置的写回，在 `docx_text.py` 统一禁实体 XML 读入。沿用随包许可证，未新增外部文件。
 
 ## 复制对表（2026-12-10 实测）
 

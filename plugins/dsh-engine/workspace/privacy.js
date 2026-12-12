@@ -171,6 +171,7 @@ function createDocumentReviews(configuration) {
       outputExtension: task.outputExtension, outputMode: task.visual ? 'irreversible-visual-burn' : 'native-document-writeback',
       restoration: task.visual ? 'irreversible-visual-burn' : 'text-response-only-via-owner-cli',
       ...(task.ruleLineage?{ruleLineage:task.ruleLineage}:{}),
+      ...(ready && task.redactedHint ? { redactedHint: task.redactedHint } : {}),
       manualReviewRequired: true }
   }
   const reviewRequest = async (id, body) => {
@@ -303,8 +304,22 @@ function createDocumentReviews(configuration) {
         const match = /(?:^|\n)review panel: (http:\/\/127\.0\.0\.1:\d+(?:\/[^\s]*)?)/.exec(task.pendingLine)
         if (match && localUrl(match[1])) task.url = new URL(match[1]).href
       })
-      child.stderr.on('data', data => {
-        const message = data.toString('utf8')
+      let stderrLine = ''
+      child.stderr.setEncoding('utf8')
+      child.stderr.on('data', message => {
+        const lines = (stderrLine + message).split('\n')
+        stderrLine = lines.pop().slice(-8192)
+        for (const line of lines) {
+          if (!line.startsWith('redacted-hint: ')) continue
+          let value
+          try { value = JSON.parse(line.slice('redacted-hint: '.length)) } catch { continue }
+          if (typeof value.hint !== 'boolean' || typeof value.complete !== 'boolean' || value.limitBytes !== 200000 ||
+              !Array.isArray(value.scanned) || !value.scanned.length || value.scanned.length > 8) continue
+          const scanned = value.scanned.filter(part => typeof part?.part === 'string' && (part.part === 'text' || /^word\/[^\r\n]+\.xml$/.test(part.part)) &&
+            Number.isSafeInteger(part.bytes) && part.bytes >= 0 && part.bytes <= value.limitBytes && typeof part.truncated === 'boolean')
+          if (scanned.length === value.scanned.length) task.redactedHint = { hint: value.hint, complete: value.complete, limitBytes: value.limitBytes,
+            scanned: scanned.map(({ part, bytes, truncated }) => ({ part, bytes, truncated })) }
+        }
         if (extension === '.pdf' && message.includes('读取 PDF 需要 pdfplumber 或 pypdf')) task.reason = 'privacy_pdf_review_dependency_unavailable'
         for (const reason of ['privacy_document_node26_required', 'privacy_rules_snapshot_invalid', 'model_unavailable', 'ner_disabled', 'runtime_dependency_absent', 'vault_security_initialization_failed', 'vault_root_not_exclusive']) {
           if (message.includes(reason)) task.reason = reason
@@ -430,7 +445,8 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
     if (collecting) { if (!JOB.test(input.jobId)) fail('job_id_invalid') }
     else textOf(input.text)
     await requireOffline(owner)
-    const value = await owner(ENGINE + 'scrub', collecting ? { jobId: input.jobId } : { text: input.text })
+    const value = await owner(ENGINE + 'scrub', { ...(collecting ? { jobId: input.jobId } : { text: input.text }),
+      ...(input.mappingFormat === 'contract-mapping' ? { mappingFormat: input.mappingFormat } : {}) })
     if (value?.status === 'review_required' && JOB.test(value.jobId) && (!collecting || value.jobId === input.jobId)
       && value.deliveryAvailable === false && localUrl(value.reviewUrl)) {
       return { status: 'review_required', jobId: value.jobId, reviewUrl: value.reviewUrl, deliveryAvailable: false }
@@ -477,13 +493,13 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
             else if (action === 'document-restore') value = await documents.restore(input.documentId, input.text)
             else value = await documents.cancel(input.documentId)
           } else if (action === 'scrub' || action === 'file') {
-            value = await scrub(owner, { text: action === 'file' ? fileText(input) : input.text }, false)
+            value = await scrub(owner, { text: action === 'file' ? fileText(input) : input.text, mappingFormat: input.mappingFormat }, false)
           } else if (action === 'collect') value = await scrub(owner, input, true)
           else {
             textOf(input.text)
             if (typeof input.mapHandle !== 'string' || !/^job_[A-Za-z0-9_-]{1,80}\.map\.json$/.test(input.mapHandle)) fail('map_handle_invalid')
             await requireOffline(owner)
-            const restored = await owner(ENGINE + 'rehydrate', { text: input.text, mapHandle: input.mapHandle })
+            const restored = await owner(ENGINE + 'rehydrate', { text: input.text, mapHandle: input.mapHandle, ...(input.mappingFormat === 'contract-mapping' ? { mappingFormat: input.mappingFormat } : {}) })
             if (!((restored?.status === 'done' && restored.exitCode === 0) || (restored?.status === 'partial' && restored.exitCode === 6))
               || !localUrl(restored.restoreUrl) || !Number.isSafeInteger(restored.restoredChars) || restored.restoredChars < 0
               || !Number.isSafeInteger(restored.leftoverCount) || restored.leftoverCount < 0) fail('privacy_restore_contract_invalid', 503)

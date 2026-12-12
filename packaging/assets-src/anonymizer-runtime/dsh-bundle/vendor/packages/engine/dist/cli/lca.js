@@ -31,10 +31,10 @@ export async function main(argv = process.argv.slice(2)) {
   }
   if (command === 'restore') {
     if (!need(named.in) || !named.out) { process.stderr.write('privacy_restore_arguments_invalid\n'); return 2 }
-    return restore({ in: named.in, out: named.out, mapping: named.mapping, work: named.work || (named.matter ? docWork(named.matter) : undefined) })
+    return restore({ in: named.in, out: named.out, mapping: named.mapping, source: named.source, work: named.work || (named.matter ? docWork(named.matter) : undefined) })
   }
   if (command === 'batch') return batch({ in: named.in, out: named.out, rules: named.rules })
-  process.stderr.write('lca_usage: doctor | rules list|apply --rules <file> | review --matter <id> --in <file> --out <file> [--rules <file>] [--auto-when-empty] | restore --in <file> --out <file> [--matter <id> | --work <dir>] [--mapping <json>] | batch --in <dir> --out <dir>\n')
+  process.stderr.write('lca_usage: doctor | rules list|apply --rules <file> | review --matter <id> --in <file> --out <file> [--rules <file>] [--auto-when-empty] | restore --in <file> --out <file> [--matter <id> | --work <dir>] [--mapping <json> --source <original-docx>] | batch --in <dir> --out <dir>\n')
   return 2
 }
 if (resolve(process.argv[1] || '') === HERE) process.exitCode = await main()

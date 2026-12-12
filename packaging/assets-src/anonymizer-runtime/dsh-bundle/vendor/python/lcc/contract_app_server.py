@@ -1,3 +1,5 @@
+# Source: LegalTech CC juscite-LegalTechCC-261206-v1.4.1, _support/tool/contract_app_server.py.
+# P10-W53 records the precise bounded scope of the existing placeholder scan.
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
@@ -23,6 +25,7 @@ import html as _html
 import io
 import json
 import os
+import zipfile
 import re
 import sys
 import threading
@@ -124,26 +127,32 @@ def _run_detector(path: str, rules_path=None) -> Dict[str, Any]:
         return {"doc": doc, "report": report, "full_raw": full_raw, "candidates": candidates}
 
 
-def _looks_like_redacted(redacted_path: str) -> bool:
-    """粗略判断文件是否已经是脱敏产物（占位符 [label#N] 出现）。"""
-    PLACEHOLDER_PATTERN = re.compile(r"\[[^\]\[]{1,16}#\d+\]")
+def _looks_like_redacted(redacted_path: str, scan=None) -> bool:
+    """粗略扫描 [label#N]，可回传本次实际扫描范围。"""
+    scan = {} if scan is None else scan
+    scan.update(scanned=[], limitBytes=200_000, complete=False)
+    pattern = re.compile(r"\[[^\]\[]{1,16}#\d+\]")
     ext = _ext_of(redacted_path)
     try:
         if ext == ".docx":
-            import zipfile
             with zipfile.ZipFile(redacted_path) as z:
-                names = [n for n in z.namelist() if n.startswith("word/") and n.endswith(".xml")]
-                for n in names[:8]:
-                    with z.open(n) as f:
-                        chunk = f.read(200_000).decode("utf-8", errors="ignore")
-                    if PLACEHOLDER_PATTERN.search(chunk):
+                parts = [i for i in z.infolist() if i.filename.startswith("word/") and i.filename.endswith(".xml")]
+                scan["eligibleParts"] = len(parts)
+                for part in parts[:8]:
+                    with z.open(part) as f:
+                        chunk = f.read(scan["limitBytes"])
+                    scan["scanned"].append({"part": part.filename, "bytes": len(chunk), "truncated": len(chunk) < part.file_size})
+                    if pattern.search(chunk.decode("utf-8", errors="ignore")):
                         return True
-            return False
-        if ext in (".txt", ".md"):
-            with open(redacted_path, "r", encoding="utf-8", errors="ignore") as f:
-                head = f.read(200_000)
-            return bool(PLACEHOLDER_PATTERN.search(head))
-    except Exception:
+                scan["complete"] = len(parts) <= 8 and bool(parts) and not any(p["truncated"] for p in scan["scanned"])
+        elif ext in (".txt", ".md"):
+            with open(redacted_path, "rb") as f:
+                chunk = f.read(scan["limitBytes"])
+                truncated = len(chunk) < os.fstat(f.fileno()).st_size
+            scan["scanned"].append({"part": "text", "bytes": len(chunk), "truncated": truncated})
+            scan["complete"] = not truncated
+            return bool(pattern.search(chunk.decode("utf-8", errors="ignore")))
+    except (OSError, ValueError, zipfile.BadZipFile, RuntimeError):
         return False
     return False
 

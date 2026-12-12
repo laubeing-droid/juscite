@@ -1,3 +1,4 @@
+# Source: LegalTech CC juscite-LegalTechCC-261206-v1.4.1, _support/tool/docx_text.py.
 """One OOXML text map for detection, rewriting and restoration."""
 from pathlib import Path
 import zipfile
@@ -50,6 +51,15 @@ def replace_ranges(paragraph, replacements):
     for node in remove: node.getparent().remove(node)
     return len(ordered)
 
+def checked_xml(raw):
+    if b'<!DOCTYPE' in raw or b'<!ENTITY' in raw:
+        raise RuntimeError('Word 含不支持的 XML 实体声明')
+    tree = etree.fromstring(raw, etree.XMLParser(resolve_entities=False, no_network=True))
+    if tree.getroottree().docinfo.doctype:
+        raise RuntimeError('Word 含不支持的 XML 实体声明')
+    return tree
+
+
 class DocxText:
     def __init__(self, path):
         self.path = str(path)
@@ -59,15 +69,12 @@ class DocxText:
                 raise RuntimeError('Word 解压大小或部件数量超过安全上限')
             self.data = {i.filename: archive.read(i) for i in self.infos}
         self.trees, self.entries = {}, []
-        parser = etree.XMLParser(resolve_entities=False, no_network=True)
         names = sorted(n for n in self.data if n.startswith('word/') and n.endswith('.xml'))
         if 'word/document.xml' in names:
             names.remove('word/document.xml'); names.insert(0, 'word/document.xml')
         for name in names:
             raw = self.data[name]
-            if b'<!DOCTYPE' in raw or b'<!ENTITY' in raw:
-                raise RuntimeError('Word 含不支持的 XML 实体声明')
-            tree = etree.fromstring(raw, parser)
+            tree = checked_xml(raw)
             self.trees[name] = tree
             for p in tree.iter(W+'p'):
                 text, _ = paragraph_map(p)
@@ -82,14 +89,14 @@ class DocxText:
         for n in mapping_names: self.data.pop(n)
         for n in list(self.data):
             if n.endswith('.rels') or n == '[Content_Types].xml':
-                tree = etree.fromstring(self.data[n])
+                tree = checked_xml(self.data[n])
                 for child in list(tree):
                     target = child.get('Target', '').lstrip('/')
                     part = child.get('PartName', '').lstrip('/')
                     if part in mapping_names or any(target.endswith(m) for m in mapping_names): tree.remove(child)
                 self.data[n] = etree.tostring(tree, xml_declaration=True, encoding='UTF-8')
             elif n.startswith('docProps/') and n.endswith('.xml'):
-                tree = etree.fromstring(self.data[n])
+                tree = checked_xml(self.data[n])
                 for child in list(tree): tree.remove(child)
                 self.data[n] = etree.tostring(tree, xml_declaration=True, encoding='UTF-8')
         for tree in self.trees.values():

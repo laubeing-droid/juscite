@@ -1,3 +1,5 @@
+# Source: LegalTech CC juscite-LegalTechCC-261206-v1.4.1, _support/tool/contract_redactor.py.
+# P10-W53 reuses DOCX writeback with verified per-occurrence positions.
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
@@ -704,8 +706,13 @@ class DocxRestorer:
         # 兼容旧接口：单值映射（取该占位符的最后一个原文）
         self.mapping = {ph: v[-1] for ph, v in seqs.items()}
 
-    def restore(self, dst: str) -> Dict[str, Any]:
+    def restore(self, dst: str, verified=None) -> Dict[str, Any]:
         from docx_text import DocxText, paragraph_map, replace_ranges
+        if verified is not None:
+            package, groups = verified
+            applied = sum(replace_ranges(package.entries[index][1], ranges) for index, ranges in groups.items())
+            package.save(dst)
+            return {"applied": applied, "skipped": 0, "missing": []}
         package = DocxText(self.source)
         pattern = re.compile("|".join(re.escape(p) for p in sorted(self.seqs, key=len, reverse=True)))
         cursor = {}; applied = 0

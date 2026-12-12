@@ -75,6 +75,10 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
   try{writeFileSync(join(directory,leaf),bytes,{flag:'wx',mode:0o600});db.exec('BEGIN IMMEDIATE');try{db.prepare('INSERT INTO redaction_source(id,origin,case_id,document_id,display_name,mime,size_bytes,source_sha256,status,latest_job_id,latest_derivative_id,created_at,updated_at,snapshot_leaf,origin_source_id,source_lineage_json)VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,origin,input.caseId||null,input.documentId||null,displayName,PRIVACY_TEXT_EXTENSIONS.includes(extension)?'text/plain':'application/octet-stream',bytes.length,hash,'registered',null,null,now,now,leaf,input.originSourceId||null,lineage);audit('privacy.source.register',id,{bytes:bytes.length,origin});db.exec('COMMIT')}catch(failure){db.exec('ROLLBACK');throw failure}}catch(failure){owned(sourcesRoot,directory);rmSync(directory,{recursive:true,force:true});throw failure}
   return{source:sourceDto(get(id)),created:true}
  }
+ const importRecord = row => {
+  const stored = db.prepare("SELECT payload_json FROM audit_events WHERE kind='privacy.source.batch-import' AND subject=? ORDER BY created_at DESC,rowid DESC LIMIT 1").get(row.id)
+  return stored ? JSON.parse(stored.payload_json) : null
+ }
  const pendingReviews=new Map()
  const service={
   db,
@@ -109,7 +113,8 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
   },
   async status(input,request){
    const row=get(input.id,input)
-   if(!row.engine_ref_kind||!row.latest_job_id)return{source:sourceDto(row),review:null}
+   const imported=importRecord(row)
+   if(!row.engine_ref_kind||!row.latest_job_id)return{source:sourceDto(row),review:null,...(imported?{importedCandidates:imported.candidates}:{})}
    let review
    try{review=await invokePrivacy(row.engine_ref_kind==='document'?'document-status':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request)}
    catch(failure){
@@ -117,7 +122,42 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
     throw failure
    }
    if(review.status==='done'&&review.deliveryAvailable===true&&await isStale(row,request))review={...review,deliveryAvailable:false,reason:'source_revision_changed'}
-   return{source:sourceDto(row),review}
+   return{source:sourceDto(row),review:imported?{...review,importedCandidates:imported.candidates}:review}
+  },
+  async importBatch(input, request) {
+   if (input.schemaVersion !== 'batch-report/v1' || !Array.isArray(input.results) || input.results.length > 500) error('privacy_batch_invalid')
+   const results = []
+   for (const item of input.results) {
+    const file = typeof item?.file === 'string' ? safeFileName(item.file) : ''
+    let row
+    try {
+     if (!file || !['done','failed','skipped'].includes(item.status)) error('privacy_batch_item_invalid')
+     if (item.status !== 'done') { results.push({file,status:item.status}); continue }
+     const selection=item.selection, report=item.report
+     if (selection?.schema!=='juscite-selection/v1' || selection.status!=='pending-human-review' || selection.source!==file ||
+       !/^[0-9a-f]{64}$/.test(selection.sourceSha256) || report?.sha256!==selection.sourceSha256 ||
+       typeof report.ref!=='string' || !report.ref.endsWith('.report.json') || report.ref.length>512 ||
+       report.ref.split('/').length>2 || report.ref.split('/').some(part=>!part||part==='.'||part==='..'||/[\\:\u0000-\u001f]/.test(part)) ||
+       !Array.isArray(selection.items) || selection.items.length>20000) error('privacy_batch_provenance_invalid')
+     row=get(item.sourceId,item)
+     if (row.source_sha256!==selection.sourceSha256 || !row.origin.startsWith('workspace-')) error('privacy_batch_source_mismatch',409)
+     await assertCase(row.case_id,request)
+     if (await isStale(row,request)) error('source_revision_changed',409)
+     const candidates=selection.items.map(candidate=>{
+      const [start,end]=Array.isArray(candidate?.offset)?candidate.offset:[]
+      if (!/^[A-Z0-9_]{1,80}$/.test(candidate?.type)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start) error('privacy_batch_candidate_invalid')
+      return {type:candidate.type,start,end,status:'pending-human-review'}
+     })
+     const prior=importRecord(row)
+     const record={originSourceId:file,reportRef:report.ref,sourceSha256:row.source_sha256,candidates}
+     if (JSON.stringify(prior)!==JSON.stringify(record)) audit('privacy.source.batch-import',row.id,record)
+     results.push({file,status:'done',sourceId:row.id,reportRef:record.reportRef,pendingCandidates:candidates.length})
+    } catch(failure) {
+     if (!(failure instanceof SourceError)) throw failure
+     results.push({file,status:'failed',reason:failure.code})
+    }
+   }
+   return {results}
   },
   async collect(input,request){
    const row=get(input.id,input);await assertCase(row.case_id,request)
@@ -125,7 +165,7 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
    if(!row.origin.startsWith('workspace-')||!row.engine_ref_kind||!row.latest_job_id)error(stale?'source_revision_changed':'privacy_review_required',409)
    const result=await invokePrivacy(row.engine_ref_kind==='document'?'document-collect':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request)
    audit('privacy.source.collect',row.id,{reviewRef:row.latest_job_id,status:result.status})
-   return{source:sourceDto(row),delivery:stale||await isStale(row,request)?{...result,deliveryAvailable:false,reason:'source_revision_changed'}:result}
+   return{source:sourceDto(row),...(result.redactedHint?{hint:result.redactedHint}:{}),delivery:stale||await isStale(row,request)?{...result,deliveryAvailable:false,reason:'source_revision_changed'}:result}
   },
   async cancel(input,request){const row=get(input.id,input);if(!row.latest_job_id||!row.engine_ref_kind)error('privacy_review_required',409);if(row.engine_ref_kind==='text')error('privacy_text_cancel_owner_unavailable',409);const result=await invokePrivacy('document-cancel',{documentId:row.latest_job_id},request);audit('privacy.source.cancel',row.id,{reviewRef:row.latest_job_id});return{source:sourceDto(row),review:result}},
   history({kind='jobs',id}={}){
@@ -146,6 +186,7 @@ export function mountPrivacySourceRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_D
  for(const[action,methods,handler]of[
   ['sources',['GET','HEAD'],request=>service.list(Object.fromEntries(new URL(request.url).searchParams))],['source',['GET','HEAD'],request=>service.item(new URL(request.url).searchParams.get('id'),Object.fromEntries(new URL(request.url).searchParams))],
   ['source-register',['POST'],async request=>service.register(await request.json(),request)],['source-document',['POST'],async request=>service.document(await request.json(),request)],['source-review',['POST'],async request=>service.review(await request.json(),request)],['job-review',['POST'],async request=>service.status(await request.json(),request)],['job-collect',['POST'],async request=>service.collect(await request.json(),request)],['job-cancel',['POST'],async request=>service.cancel(await request.json(),request)],
+  ['batch-import',['POST'],async request=>service.importBatch(await request.json(),request)],
   ['history',['GET','HEAD'],request=>service.history(Object.fromEntries(new URL(request.url).searchParams))],['history-item',['GET','HEAD'],request=>service.history(Object.fromEntries(new URL(request.url).searchParams))],
  ])ctx.effect(()=>ctx.connection.fetch.register({
   path:PRIVACY_PREFIX+action,methods,requestBody:'buffered',

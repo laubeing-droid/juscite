@@ -1256,3 +1256,237 @@ section('P10-W03', 'LegalTech CC 内置候选、规则映射与公开人工复�
     rmSync(out, { recursive: true, force: true });
   }
 });
+
+section('P10-W53', '内置引擎 v1 兼容、DOCX 护栏、占位符提示、批量人工候选与视觉公开面', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const rig = await absorbRig({ plugins: ['workspace'] })
+  const { join } = await import('node:path')
+  const { spawnSync } = await import('node:child_process')
+  const { createRequire } = await import('node:module')
+  const { createHash } = await import('node:crypto')
+  const { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } = await import('node:fs')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { createPrivacyService, PRIVACY_PREFIX } = await import('../plugins/dsh-engine/workspace/privacy.js')
+  const { createPrivacySourceService } = await import('../plugins/dsh-engine/workspace/privacy-sources.js')
+  const engine = join(rig.repo, 'packaging/assets-src/anonymizer-runtime')
+  const vaultDir = join(rig.root, 'vault')
+  const python = join(rig.repo, 'packaging/assets-src/office-runtime/python/python.exe')
+  const previousPython = process.env.JUSCITE_PYTHON
+  process.env.JUSCITE_PYTHON = python
+  const options = { encoding: 'utf8', windowsHide: true, timeout: 45000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', LCA_VAULT_ROOT: vaultDir } }
+  const cli = (base, args) => spawnSync(process.execPath, [join(base,'packages/engine/dist/cli/lca.js'), ...args], options)
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+  const read = path => JSON.parse(readFileSync(path,'utf8'))
+  const JSZip = createRequire(join(rig.repo,'shell-source/package.json'))('jszip')
+  const words = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+  const paragraph = (...runs) => '<w:p>' + runs.map(run => '<w:r><w:t>' + run + '</w:t></w:r>').join('') + '</w:p>'
+  const makeDocx = async (file, parts, marker = '') => {
+    const zip = new JSZip()
+    for (const [name, body] of Object.entries(parts)) zip.file('word/' + name + '.xml', marker + words + body + '</w:body></w:document>', { createFolders: false })
+    const bytes = await zip.generateAsync({ type: 'nodebuffer' })
+    writeFileSync(file, bytes)
+    return bytes
+  }
+  const documentReview = { anonymizerRoot: engine, vaultDir, rulesFile: join(rig.root,'rules.json') }
+  const request = new Request(rig.base + '/')
+  let service, sources
+  try {
+    const source = join(rig.root,'source.docx'), target = join(rig.root,'target.docx'), mapping = join(rig.root,'mapping.json')
+    const names = ['厦门合成星河有限公司','星河','泉州合成星河有限公司','陈合成甲','陈合成乙']
+    const placeholders = ['[组织机构名称#1]','[组织机构名称#1]','[组织机构名称#2]','[自然人姓名#1]','[自然人姓名#2]']
+    const parts = values => ({ document: paragraph(values[0].slice(0,2), values[0].slice(2)) + '<w:tbl><w:tr><w:tc>' + paragraph(values[1]) + '</w:tc></w:tr></w:tbl>' +
+      paragraph(values[2]) + paragraph(values[3]) + paragraph('[组织机构名称#1]'), header1: paragraph(values[4]) })
+    const original = await makeDocx(source,parts(names))
+    await makeDocx(target,parts(placeholders))
+    const items = []
+    let start = 0
+    for (const [index, literal] of names.entries()) {
+      if (index === 4) start += '[组织机构名称#1]'.length + 1
+      items.push({ block_index: index === 4 ? 5 : index, start, end:start+literal.length, original:literal, placeholder:placeholders[index] })
+      start += literal.length + 1
+    }
+    const dto = { schema: 'contract-mapping/v1', version:1, source:{sha256:hash(original),path:'ignore-untrusted.docx'}, items }
+    const restore = (base, input, output, data) => {
+      writeFileSync(mapping,JSON.stringify(data))
+      return cli(base,['restore','--in',input,'--out',output,'--mapping',mapping,'--source',source])
+    }
+    for (const [index, base] of [engine,join(engine,'dsh-bundle/vendor')].entries()) {
+      const output = join(rig.root,'restored'+index+'.docx')
+      const r = restore(base,target,output,dto)
+      assert.equal(r.status,0,r.stderr)
+      assert.equal(JSON.parse(r.stderr).restored,5)
+      const archive = await JSZip.loadAsync(readFileSync(output))
+      const text = async part => (await archive.file('word/'+part+'.xml').async('string')).replace(/<[^>]+>/g,'').trim()
+      assert.equal(await text('document'),names.slice(0,4).join('')+'[组织机构名称#1]')
+      assert.equal(await text('header1'),names[4])
+      assert.doesNotMatch(r.stderr,/合成/)
+    }
+    const absent=join(rig.root,'absent.docx')
+    assert.notEqual(restore(engine,target,absent,{...dto,source:{sha256:'0'.repeat(64)}}).status,0)
+    assert.equal(existsSync(absent),false)
+    const missing = join(rig.root,'missing.docx'), reordered = join(rig.root,'reordered.docx')
+    await makeDocx(missing,parts([placeholders[0],'missing',...placeholders.slice(2)]))
+    await makeDocx(reordered,parts([placeholders[2],placeholders[1],placeholders[0],...placeholders.slice(3)]))
+    for (const [input,data,message] of [
+      [target,{...dto,schema:'contract-mapping/v2', version:2},'version_invalid'],
+      [target,{...dto,source:{sha256:'0'.repeat(64)}},'source_sha_mismatch'],
+      [target,{...dto,items:items.map((row,i)=>i===0?{...row,original:'错误字面'}:row)},'literal_invalid'],
+      [missing,dto,'sequence_missing'],
+      [reordered,dto,'sequence_missing']
+    ]) {
+      const output = join(rig.root,'previous.docx')
+      writeFileSync(output,'prior')
+      const r = restore(engine,input,output,data)
+      assert.notEqual(r.status,0)
+      assert.match(r.stderr,new RegExp(message))
+      assert.equal(readFileSync(output,'utf8'),'prior')
+    }
+    console.log('P10-W53 DOCX: v1 source/position checks, same-number literals, unchanged prior output, canonical/vendor')
+    const checkBoundary = spawnSync(python,['-X','utf8','-c',[
+      'import sys, zipfile',
+      'from types import SimpleNamespace as Info',
+      'from unittest.mock import patch',
+      'sys.path.insert(0, sys.argv[1])',
+      'from docx_text import DocxText',
+      'class Archive:',
+      ' def __enter__(self): return self',
+      ' def __exit__(self,*args): pass',
+      ' def infolist(self): return entries',
+      ' def read(self, part): raise AssertionError("must reject before reading")',
+      'for entries in ([Info(file_size=0)]*10001,[Info(file_size=256*1024*1024+1)]):',
+      ' with patch.object(zipfile,"ZipFile",return_value=Archive()):',
+      '  try: DocxText("inert.docx")',
+      '  except RuntimeError as exc: assert "安全上限" in str(exc)',
+      '  else: raise AssertionError("missing archive bound")'
+    ].join('\n'),join(engine,'python/lcc')],options)
+    assert.equal(checkBoundary.status,0,checkBoundary.stderr)
+    mkdirSync(vaultDir,{recursive:true})
+    for (const [i, marker] of ['<!DOCTYPE w:document>','<!-- <!ENTITY disabled> -->'].entries()) {
+      const input = join(rig.root,'guard'+i+'.docx'), output = join(rig.root,'guard-output'+i+'.docx')
+      await makeDocx(input,{document:paragraph('ordinary')},marker)
+      const guard = cli(engine,['review','--matter','guard'+i,'--in',input,'--out',output,'--auto-when-empty'])
+      assert.notEqual(guard.status,0)
+      assert.match(guard.stderr,/XML 实体声明/)
+      assert.equal(existsSync(output),false)
+    }
+    console.log('P10-W53 DOCX guards: mocked metadata, inert unreferenced declarations; cross-run file restored')
+    const invokePrivacy = async (action,body) => {
+      const response=await service.handle(new Request(rig.base+PRIVACY_PREFIX+action,{method:'POST',body:JSON.stringify(body)}))
+      const value=await response.json()
+      if(!response.ok)throw Object.assign(Error(value.error),{code:value.error,status:response.status})
+      return value
+    }
+    service=createPrivacyService({documentReview,requestOwner:()=>async()=>({enabled:true})})
+    sources=createPrivacySourceService({dataDir:rig.root,invokePrivacy,readOwner:async(path,caller)=>{
+      const id=new URL(path,rig.base).searchParams.get('id')
+      return caller.headers.get('x-synthetic-case')==='case-a'&&id!=='case-a'?{}:{case:{id}}
+    }})
+    const wait = async (id,status) => {
+      for(let n=0;n<240;n++){
+        const value=await invokePrivacy('document-status',{documentId:id})
+        if(value.status===status)return value
+        assert.notEqual(value.status,'failed',JSON.stringify(value))
+        await delay(100)
+      }
+      assert.fail('review status timeout: '+status)
+    }
+    for (const position of [1,9]) {
+      const testParts = { document:paragraph(position===1?'[Person#1] 合成文本':'合成文本') }
+      for(let i=2;i<=9;i++)testParts['header'+i]=paragraph(i===position?'[Person#1]':'普通页眉')
+      const bytes = await makeDocx(join(rig.root,'scan'+position+'.docx'),testParts)
+      const {source:registered} = await sources.register({fileName:'scan'+position+'.docx',contentBase64:bytes.toString('base64')},request)
+      const {review} = await sources.review({id:registered.id},request)
+      const active=await wait(review.documentId,'review_required')
+      const url=new URL(active.reviewUrl)
+      const token=(await (await fetch(url)).text()).match(/csrf-token" content="([^"]+)"/)?.[1]
+      const state=await service.reviewState(review.documentId,request)
+      const sid=url.pathname.split('/').at(-1)
+      for (const path of ['/api/restore/'+sid,'/api/upload','/api/apply/other']) {
+        const denied=await fetch(new URL(path,url),{method:'POST',headers:{'content-type':'application/json','x-contract-token':token},body:'{}'})
+        assert.equal(denied.status,404)
+      }
+      const response=await fetch(new URL('/api/apply/'+sid,url),{method:'POST',headers:{'content-type':'application/json','x-contract-token':token},
+        body:JSON.stringify({enabled_types:[...new Set(state.spans.map(span=>span.type))],items:[]})})
+      const signed=await response.json()
+      assert.equal(signed.ok,true,JSON.stringify(signed))
+      assert.ok(!Object.keys(signed).some(key=>key.includes('mapping')))
+      const denied=await fetch(new URL(signed.output_url+'.mapping.json',url))
+      assert.equal(denied.status,404)
+      const okDownload=await fetch(new URL(signed.output_url,url))
+      assert.equal(okDownload.status,200)
+      await okDownload.arrayBuffer()
+      await wait(review.documentId,'done')
+      const collected=await sources.collect({id:registered.id},request)
+      assert.equal(collected.hint.hint,position===1)
+      assert.equal(collected.hint.scanned.length,position===1?1:8)
+      assert.equal(collected.hint.complete,false)
+      assert.ok(collected.hint.scanned.every(part=>part.bytes<=200000))
+      const download = await fetch(collected.delivery.downloadUrl)
+      const zip = await JSZip.loadAsync(await download.arrayBuffer())
+      assert.ok(!Object.keys(zip.files).some(name=>name.includes('customXml')||name.includes('mapping')))
+    }
+    console.log('P10-W53 hint: actual 1/8 parts; ninth stays uncertain; real panel signing/download works and private routes deny')
+    const batchIn=join(rig.root,'batch-in'), batchOut=join(rig.root,'batch-out')
+    mkdirSync(batchIn)
+    const cleanDoc=await makeDocx(join(batchIn,'same.docx'),{document:paragraph('普通合成材料')})
+    const phone='13800138000', batchText='联系人：'+phone
+    writeFileSync(join(batchIn,'same.txt'),batchText)
+    writeFileSync(join(batchIn,'failed.docx'),'ordinary text, not a docx')
+    writeFileSync(join(batchIn,'skip.csv'),'synthetic')
+    const batch=cli(engine,['batch','--in',batchIn,'--out',batchOut])
+    assert.equal(batch.status,1,batch.stderr)
+    assert.doesNotMatch(batch.stdout+batch.stderr,new RegExp(phone))
+    const manifest=read(join(batchOut,'batch-report.json'))
+    assert.deepEqual(manifest.results.map(item=>item.status),['failed','done','done','skipped'])
+    const result=[]
+    for(const row of manifest.results){
+      if(row.status!=='done'){result.push(row);continue}
+      const stored = await sources.register({fileName:row.file,contentBase64:(row.file.endsWith('.docx')?cleanDoc:Buffer.from(batchText)).toString('base64')},request)
+      const directory=join(batchOut,row.file+'.artifacts')
+      for(const filename of ['same.report.json','same.report.csv','same.report.html','same.annotated.txt','same.masked.txt','same.mapping.json','same.selection.json']){
+        assert.ok(readdirSync(directory).includes(filename),filename)
+      }
+      if(row.file.endsWith('.txt')){
+        assert.match(readFileSync(join(directory,'same.annotated.txt'),'utf8'),/<<PHONE_MOBILE#/)
+        assert.doesNotMatch(readFileSync(join(directory,'same.masked.txt'),'utf8'),new RegExp(phone))
+      }
+      const selection=read(join(batchOut,row.selection))
+      const report=read(join(batchOut,row.report))
+      result.push({...row,sourceId:stored.source.id,selection,report:{sha256:report.source.sha256,ref:row.report}})
+    }
+    const imported=await sources.importBatch({...manifest,results:result},request)
+    assert.deepEqual(imported.results.map(item=>item.status),['failed','done','done','skipped'])
+    assert.ok(imported.results.find(item=>item.file==='same.txt').pendingCandidates>0)
+    assert.doesNotMatch(JSON.stringify(imported),new RegExp(phone))
+    const storedText=result.find(item=>item.file==='same.txt')
+    const status=await sources.status({id:storedText.sourceId},request)
+    assert.equal(status.review,null)
+    assert.deepEqual(status.importedCandidates.map(item=>item.status),['pending-human-review'])
+    const caseInput={fileName:'same.txt',contentBase64:Buffer.from(batchText).toString('base64')}
+    const {source:caseA}=await sources.register({...caseInput,caseId:'case-a'},request)
+    const {source:caseB}=await sources.register({...caseInput,caseId:'case-b'},request)
+    assert.equal(caseA.sha256,caseB.sha256)
+    const caller=new Request(rig.base+'/',{headers:{'x-synthetic-case':'case-a'}})
+    for(const sourceId of [undefined,caseB.id,caseA.id]){
+      const attempt=await sources.importBatch({...manifest,results:[{...storedText,sourceId}]},caller)
+      assert.equal(attempt.results[0].status,sourceId===caseA.id?'done':'failed')
+    }
+    console.log('P10-W53 batch: same stem, zero-match seven outputs, failed/skipped isolation, pending candidate without auto-sign')
+    const pdf=join(rig.root,'sample.pdf')
+    const rendered=spawnSync(python,['-X','utf8','-c',"import sys; from reportlab.pdfgen import canvas; c=canvas.Canvas(sys.argv[1],pagesize=(80,60)); c.drawString(10,30,'sample'); c.save()",pdf],options)
+    assert.equal(rendered.status,0,rendered.stderr)
+    const { renderVisualPage, rebuildVisualPdf } = await import('../packaging/assets-src/anonymizer-runtime/packages/engine/dist/index.js')
+    const pdfBase64=readFileSync(pdf).toString('base64'), before=await renderVisualPage({pdfBase64,page:0,scale:2})
+    const burned=await rebuildVisualPdf({pdfBase64,scale:2,boxes:[{page:0,x:5,y:20,w:60,h:20}]})
+    assert.deepEqual([before.width,before.height,burned.pages],[160,120,1])
+    assert.notEqual((await renderVisualPage({...burned,page:0,scale:2})).pngBase64,before.pngBase64)
+    console.log('P10-W53 visual public exports: real local render and rebuild of synthetic PDF')
+  } finally {
+    if(sources)await sources.close()
+    if(service)await service.close()
+    await rig.close()
+    if(previousPython===undefined)delete process.env.JUSCITE_PYTHON
+    else process.env.JUSCITE_PYTHON=previousPython
+  }
+})

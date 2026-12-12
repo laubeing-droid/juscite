@@ -2756,7 +2756,7 @@ function PrivacyScopedRules({ contexts, sources, legacyRules, globalRevision, on
     }, { disabled: busy || !legacyId })
   );
 }
-function PrivacyReviewDecisions({ source, enabled, onPaused }) {
+function PrivacyReviewDecisions({ source, enabled, onPaused, imported = [] }) {
   const [review, setReview] = useState6(null), [index, setIndex] = useState6(""), [scope, setScope] = useState6("source"), [confirmed, setConfirmed] = useState6(false), [busy, setBusy] = useState6(false), [notice, setNotice] = useState6(""), [error, setError] = useState6("");
   useEffect7(() => {
     setReview(null);
@@ -2804,7 +2804,7 @@ function PrivacyReviewDecisions({ source, enabled, onPaused }) {
     h3("label", null, "\u672C\u673A\u590D\u6838\u5019\u9009", h3("select", { "aria-label": "\u672C\u673A\u590D\u6838\u5019\u9009", style: control, value: index, onChange: (event) => {
       setIndex(event.target.value);
       setConfirmed(false);
-    } }, h3("option", { value: "" }, "\u8BF7\u6838\u5BF9\u4F4D\u7F6E\u540E\u9009\u62E9"), review.candidates.filter((row) => row.status === "active").map((row) => h3("option", { key: row.index, value: String(row.index) }, row.type + " \xB7 [" + row.start + "," + row.end + ")" + (row.action === "keep" ? " \xB7 \u5DF2\u4FDD\u7559\u672C\u6B21" : ""))))),
+    } }, h3("option", { value: "" }, "\u8BF7\u6838\u5BF9\u4F4D\u7F6E\u540E\u9009\u62E9"), review.candidates.filter((row) => row.status === "active").map((row) => h3("option", { key: row.index, value: String(row.index) }, row.type + " \xB7 [" + row.start + "," + row.end + ")" + (imported.some((item) => item.type === row.type && item.start === row.start && item.end === row.end) ? " \xB7 \u6279\u91CF\u5019\u9009" : "") + (row.action === "keep" ? " \xB7 \u5DF2\u4FDD\u7559\u672C\u6B21" : ""))))),
     h3("label", null, "\u8BEF\u62A5\u51B3\u5B9A\u4F5C\u7528\u57DF", h3("select", { "aria-label": "\u8BEF\u62A5\u51B3\u5B9A\u4F5C\u7528\u57DF", style: control, value: scope, onChange: (event) => {
       setScope(event.target.value);
       setConfirmed(false);
@@ -2819,6 +2819,52 @@ function PrivacyAdministration({ enabled }) {
   const [pattern, setPattern] = useState6(""), [ruleId, setRuleId] = useState6(""), [ruleLabel, setRuleLabel] = useState6(""), [track, setTrack] = useState6("mask"), [blacklist, setBlacklist] = useState6(""), [whitelist, setWhitelist] = useState6(""), [password, setPassword] = useState6(""), [ruleFile, setRuleFile] = useState6(null), [replace, setReplace] = useState6(false);
   const [whitelistEntityType, setWhitelistEntityType] = useState6(""), [mdFile, setMdFile] = useState6(null), [mdErrors, setMdErrors] = useState6([]);
   const [prompt, setPrompt] = useState6(""), [pendingCaseId, setPendingCaseId] = useState6(""), [pendingContextId, setPendingContextId] = useState6(""), [confirmAttachments, setConfirmAttachments] = useState6(false), [selectedSources, setSelectedSources] = useState6([]), [busy, setBusy] = useState6(false), [error, setError] = useState6(""), [notice, setNotice] = useState6("");
+  const [batchFiles, setBatchFiles] = useState6([]), [batchResult, setBatchResult] = useState6([]);
+  const importBatch = async () => {
+    const files = new Map(batchFiles.map((file) => [file.webkitRelativePath.split("/").slice(1).join("/"), file]));
+    const read = async (name) => {
+      const file = files.get(name);
+      if (!file || file.size > 10 * 1024 * 1024) throw Error("\u6279\u91CF\u4EA7\u7269\u7F3A\u5931\u6216\u8D85\u8FC7 10 MB");
+      return JSON.parse(await file.text());
+    };
+    const manifest = await read("batch-report.json");
+    if (manifest.schemaVersion !== "batch-report/v1" || !Array.isArray(manifest.results) || manifest.results.length > 500) throw Error("\u6279\u91CF\u6E05\u5355\u683C\u5F0F\u4E0D\u7B26");
+    const results = [];
+    for (const entry of manifest.results) {
+      if (entry.status !== "done") {
+        results.push({ file: entry.file, status: entry.status });
+        continue;
+      }
+      try {
+        if (typeof entry.report !== "string" || !entry.report.endsWith(".report.json") || typeof entry.selection !== "string" || !entry.selection.endsWith(".selection.json")) throw Error("\u4EA7\u7269\u7C7B\u578B\u4E0D\u7B26");
+        const selection = await read(entry.selection), report = await read(entry.report);
+        const matches = sources.filter((item) => !item.legacy && item.sha256 === selection.sourceSha256 && item.displayName === entry.file);
+        const source = matches.find((item) => item.id === selected?.source?.id) || (matches.length === 1 ? matches[0] : null);
+        if (!source) {
+          results.push({ file: entry.file, status: "done", selection: {} });
+          continue;
+        }
+        results.push({
+          file: entry.file,
+          status: "done",
+          sourceId: source.id,
+          caseId: source.caseId,
+          report: { sha256: report.source?.sha256, ref: entry.report },
+          selection: {
+            schema: selection.schema,
+            status: selection.status,
+            source: selection.source,
+            sourceSha256: selection.sourceSha256,
+            items: selection.items.map(({ type, offset }) => ({ type, offset }))
+          }
+        });
+      } catch {
+        results.push({ file: entry.file, status: "failed" });
+      }
+    }
+    setBatchResult((await privacyRequest("batch-import", { schemaVersion: manifest.schemaVersion, results })).results);
+  };
+  const hintText = (hint) => hint && (hint.hint ? "\u7591\u4F3C\u5DF2\u8131\u654F" : "\u4E0D\u786E\u5B9A\uFF1A\u672A\u68C0\u51FA\u5360\u4F4D\u7B26") + "\uFF08\u626B\u63CF\u8303\u56F4\uFF1A" + hint.scanned.map((part) => part.part + " " + part.bytes + " \u5B57\u8282").join("\u3001") + (hint.complete ? "" : "\uFF1B\u672A\u5168\u9762\u626B\u63CF") + "\uFF09";
   const load = async () => {
     if (tab === "configuration") {
       if (typeof window.dsGui.getAnonymizerConfiguration !== "function") throw Error("\u5F53\u524D\u684C\u9762\u7248\u672C\u6CA1\u6709\u672C\u673A\u5F15\u64CE\u914D\u7F6E\u5165\u53E3\u3002");
@@ -3026,10 +3072,44 @@ function PrivacyAdministration({ enabled }) {
       "section",
       null,
       button("\u5237\u65B0\u6765\u6E90\u4E0E\u5F85\u53D1\u8BB0\u5F55", load),
+      h3(
+        "details",
+        null,
+        h3("summary", null, "\u5BFC\u5165\u672C\u673A\u6279\u91CF\u590D\u6838\u5019\u9009"),
+        h3("p", null, "\u82E5\u540C\u540D\u540C\u5185\u5BB9\u7684\u6750\u6599\u5206\u5C5E\u591A\u4E2A\u6765\u6E90\uFF0C\u8BF7\u5148\u5728\u4E0B\u65B9\u67E5\u770B\u672C\u6B21\u8981\u5BFC\u5165\u7684\u6765\u6E90\u3002"),
+        h3(
+          "label",
+          null,
+          "\u9009\u62E9 CLI \u6279\u91CF\u8F93\u51FA\u76EE\u5F55",
+          h3("input", { type: "file", webkitdirectory: "", multiple: true, onChange: (event) => {
+            setBatchFiles(Array.from(event.target.files));
+            setBatchResult([]);
+          } })
+        ),
+        button("\u5BFC\u5165\u5019\u9009", importBatch, { disabled: busy || !enabled || !batchFiles.length }),
+        batchResult.length > 0 && h3("ul", null, batchResult.map((row, index) => h3(
+          "li",
+          { key: index },
+          row.file + " \xB7 " + ({ done: "\u6210\u529F", failed: "\u5931\u8D25", skipped: "\u8DF3\u8FC7" }[row.status] || row.status),
+          row.status === "done" ? " \xB7 \u5F85\u4EBA\u5DE5\u590D\u6838 " + row.pendingCandidates + " \u9879" : "",
+          row.reason ? " \xB7 " + row.reason : ""
+        )))
+      ),
       h3("h3", null, "\u5DF2\u767B\u8BB0\u6765\u6E90"),
       sources.length ? h3("ul", null, sources.map((source) => h3("li", { key: source.id }, h3("strong", null, source.displayName), " \xB7 ", source.legacy ? "\u65E7\u8BB0\u5F55\uFF0C\u9700\u5F53\u524D\u590D\u6838" : source.caseId ? "\u5DF2\u5173\u8054\u6848\u4EF6" : "\u672C\u673A\u6750\u6599", source.lineage?.docRevision != null && h3("span", null, " \xB7 \u7248\u672C " + source.lineage.docRevision), selected?.source?.id === source.id && (selected.delivery || selected.review)?.reason === "source_revision_changed" && h3("strong", null, " \xB7 \u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1"), button("\u67E5\u770B " + source.displayName, () => inspect(source, "job-review")), button("\u590D\u6838 " + source.displayName, () => inspect(source, "source-review"), { disabled: busy || !enabled }), button("\u53D6\u6D88 " + source.displayName, () => inspect(source, "job-cancel")), button("\u9886\u53D6 " + source.displayName, () => inspect(source, "job-collect"), { disabled: busy || !enabled })))) : h3("p", null, "\u5C1A\u672A\u767B\u8BB0\u6765\u6E90\u3002\u4F7F\u7528\u539F\u683C\u5F0F\u6587\u4EF6\u5165\u53E3\u63D0\u4EA4\u540E\uFF0C\u6765\u6E90\u4F1A\u4FDD\u7559\u5728\u8FD9\u91CC\u3002"),
-      selected?.kind === "source" && showReview(selected.review || selected.delivery),
-      selected?.kind === "source" && selected.review?.status === "review_required" && selected.review.outputMode !== "irreversible-visual-burn" && h3(PrivacyReviewDecisions, { source: selected.source, enabled, onPaused: setNotice }),
+      selected?.kind === "source" && h3(
+        "div",
+        null,
+        showReview(selected.review || selected.delivery),
+        (selected.hint || (selected.delivery || selected.review)?.redactedHint) && h3("p", { role: "status" }, hintText(selected.hint || (selected.delivery || selected.review).redactedHint)),
+        (selected.review?.importedCandidates || selected.importedCandidates)?.length > 0 && h3(
+          "details",
+          null,
+          h3("summary", null, "\u6279\u91CF\u5019\u9009\uFF0C\u5F85\u4EBA\u5DE5\u590D\u6838 " + (selected.review?.importedCandidates || selected.importedCandidates).length + " \u9879"),
+          h3("ul", null, (selected.review?.importedCandidates || selected.importedCandidates).map((item, index) => h3("li", { key: index }, item.type + " \xB7 [" + item.start + "," + item.end + ")")))
+        )
+      ),
+      selected?.kind === "source" && selected.review?.status === "review_required" && selected.review.outputMode !== "irreversible-visual-burn" && h3(PrivacyReviewDecisions, { source: selected.source, enabled, onPaused: setNotice, imported: selected.review.importedCandidates }),
       h3("h3", null, "\u52A0\u5BC6\u5F85\u53D1\u6750\u6599"),
       h3("p", { className: "juscite-privacy-help" }, "\u8FD9\u91CC\u53EA\u4FDD\u5B58\u5728\u672C\u673A\uFF0C\u4ECD\u987B\u63D0\u793A\u7A3F\u548C\u6BCF\u4EFD\u9644\u4EF6\u5206\u522B\u590D\u6838\u7B7E\u7F72\u3002\u9886\u53D6\u4EC5\u6253\u5F00\u672C\u673A\u6587\u4EF6\uFF0C\u7EDD\u4E0D\u81EA\u52A8\u53D1\u9001\u7ED9\u6A21\u578B\u3002"),
       h3("form", { onSubmit: (event) => {
