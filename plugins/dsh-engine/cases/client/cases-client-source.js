@@ -873,7 +873,8 @@
     const severityBadge=severity=>({critical:['致命',{border:`1px solid ${color.danger}`,color:color.danger}],high:['高',{}],medium:['中',{}],low:['低',{}],unknown:['待核',{}]})[severity]||['待核',{}]
     const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
     const list=async()=>setJobs((await api('/nonlit/reviews?project_id='+encodeURIComponent(projectId))).reviews)
-    const show=result=>{setValue(result);setPicked(result.review.selected_ids)}
+    // P04-W52（C004）：修订署名默认值=创建时冻结的审查人名快照（展示标签；可改）。
+    const show=result=>{setValue(result);setPicked(result.review.selected_ids);setAuthor(result.review.reviewerName||'')}
     const open=async id=>{setValue(null);setForm(null);show(await api('/nonlit/reviews/item?id='+encodeURIComponent(id)))}
     useEffect(()=>{run(list)},[projectId])
     useEffect(()=>{api('/nonlit/profiles').then(value=>setProfiles(value.profiles)).catch(e=>setError(e.message))},[])
@@ -916,11 +917,49 @@
     const continueReview=()=>run(async()=>{show(await api('/nonlit/reviews/continue',{id:value.review.id,expectedRevision:value.review.revision,confirmed:true}));await list();setNotice('已确认知晓 dealbreaker 命中；点击“重试未完成审查”继续常规审查。')})
     const cancel=()=>run(async()=>{const result=await api('/nonlit/reviews/cancel',{id:value.review.id});show(result);await list();setNotice(result.partial?.interrupt||'审查已取消，已取得意见保留，可重试剩余环节。')})
     const select=async()=>{const result=await api('/nonlit/reviews/select',{id:value.review.id,expectedRevision:value.review.revision,ids:picked});show(result);return result}
-    const download=()=>run(async()=>{const selected=await select(),result=await api('/nonlit/reviews/export',{id:selected.review.id,expectedRevision:selected.review.revision,author});show(result);const bytes=Uint8Array.from(atob(result.export.base64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})),link=document.createElement('a');link.href=url;link.download=result.export.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice(`所选${result.export.applied_ids.length}条修订已导出：${result.export.path}。原文未改。`)})
+    const download=()=>run(async()=>{const selected=await select(),result=await api('/nonlit/reviews/export',{id:selected.review.id,expectedRevision:selected.review.revision,author});show(result);const bytes=Uint8Array.from(atob(result.export.base64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})),link=document.createElement('a');link.href=url;link.download=result.export.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice(`所选${result.export.applied_ids.length}条修订已导出：${result.export.path}。原文未改。署名显示：${result.displayAuthor||author||'（空）'}（DOCX 修订 author 语义不变）。`)})
     // P04-W02（A0011）：生成 issues 清单——先把所选意见按现有 select 接口保存，再调
     // /nonlit/reviews/issues-docx 拿 base64，按现有 download 逻辑（Blob+a.download）另存；
     // 仅当已取得意见非空时可用。
     const exportIssues=()=>run(async()=>{const selected=await select(),result=await api('/nonlit/reviews/issues-docx',{id:selected.review.id,expectedRevision:selected.review.revision,author});show(result);const bytes=Uint8Array.from(atob(result.issues_docx.base64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})),link=document.createElement('a');link.href=url;link.download='issues 清单-'+selected.review.title+'.docx';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('issues 清单已生成：'+result.issues_docx.path)})
+    // P04-W52（A0147）：对手方变更分诊——表单粘贴/逐行录入变更与规则快照 → 一次真实
+    // Pi turn 建议（服务端留档）；verdict 徽标（建议接受=绿/待审=黄/建议拒绝=红）+
+    // 理由 + inferred 灰标；冲突与缺项按 partial 分母显示；triage_incomplete 显示留档
+    // 提示；human 处置按钮只作本地记录（批量正式接受/拒绝走 docs 原生修订流程）。
+    const [triage,setTriage]=useState(null)
+    const triageBadge={accept:['建议接受',{border:'1px solid #1a7f37',color:'#1a7f37'}],review:['待审',{border:'1px solid #b8860b',color:'#8a6d3b'}],reject:['建议拒绝',{}]}
+    const parseTriageLines=text=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+      const parts=line.split('|').map(part=>part.trim())
+      if(!parts[0])throw Error('每行须以 changeId 开头（| 分隔：changeId|documentId|baseRevision|author|type|before|after|scope）')
+      const [changeId,documentId,baseRevision,lineAuthor,type,before,after,scope]=parts
+      return {changeId,documentId:documentId||'',baseRevision:baseRevision||'',author:lineAuthor||'',type:type||'',before:before||'',after:after||'',scope:scope||''}
+    })
+    const runTriage=()=>run(async()=>{
+      const changes=parseTriageLines(triage.changes)
+      if(!changes.length)throw Error('请逐行录入对手方变更（每行以 changeId 开头，| 分隔八列）')
+      const result=await api('/nonlit/reviews/changes/triage',{changes,rulesSnapshot:triage.rules,reviewId:value.review.id})
+      setTriage({...triage,result})
+    })
+    const triageLocal=(changeId,verdict)=>setTriage(current=>({...current,result:{...current.result,triage:{...current.result.triage,verdicts:current.result.triage.verdicts.map(item=>item.changeId===changeId?{...item,local:verdict}:item)}}}))
+    // P04-W52：docs 侧 verdict 徽标点击跳回本审查页（docs 侧 dispatch，本侧 open 快照详情）。
+    useEffect(()=>{const jump=event=>{const id=event.detail&&event.detail.reviewId;if(id)run(()=>open(id))};window.addEventListener('juscite:open-contract-review',jump);return()=>window.removeEventListener('juscite:open-contract-review',jump)},[])
+    const triagePanel=!triage?null:h('div',{'data-change-triage':true,style:{border:`1px solid ${color.border}`,borderRadius:8,padding:14,marginTop:12}},
+      h('div',{className:'nonlit-actions',style:{justifyContent:'space-between'}},h('strong',null,'对手方变更分诊（AI 建议·人控批处置）'),button('收起分诊表单',()=>setTriage(null),busy)),
+      h('p',{className:'nonlit-muted'},'逐行录入或粘贴对手方变更（| 分隔：changeId|documentId|baseRevision|author|type|before|after|scope），附规则快照全文；缺规则或缺上下文由模型一律标待审，不自动放行。结果只作建议留档，正式接受/拒绝走 docs 原生修订流程。'),
+      h('label',null,'对手方变更清单',h('textarea',{'aria-label':'对手方变更清单',rows:5,placeholder:'C-001|doc-9|r2|对方律所|deletion|原文表述||付款条款',value:triage.changes,style:{...control,width:'100%',boxSizing:'border-box'},onChange:e=>setTriage({...triage,changes:e.target.value})})),
+      h('label',null,'规则快照文本（playbook / preferred positions 全文）',h('textarea',{'aria-label':'规则快照文本',rows:4,placeholder:'我方常用立场、底线条款等完整规则快照；可空（缺规则项将标待审）',value:triage.rules,style:{...control,width:'100%',boxSizing:'border-box'},onChange:e=>setTriage({...triage,rules:e.target.value})})),
+      h('div',{className:'nonlit-actions',style:{marginTop:8}},button('开始分诊（发送一次模型回合）',runTriage,busy,{'data-triage-run':true,style:primaryControl})),
+      triage.result&&triage.result.ok===false&&triage.result.code==='triage_incomplete'?h('p',{'data-triage-incomplete':true,role:'alert',style:{marginTop:10,color:color.danger}},'原始模型输出已留档，未完成分诊。'+(triage.result.detail?'（'+triage.result.detail+'）':'')):null,
+      triage.result&&triage.result.ok?h('div',{style:{marginTop:10}},
+        triage.result.salvaged?h('p',{role:'status',style:{color:'#8a6d3b'}},'回合收尾中断，已抢救完整结果并落库（salvage）。'):null,
+        h('p',{className:'nonlit-muted','data-triage-total':true},`共 ${triage.result.triage.verdicts.length} 条结论${triage.result.triage.conflicts.length?` · 重复 changeId 冲突 ${triage.result.triage.conflicts.length} 条（保留先值）`:''}${triage.result.triage.missing.length?` · 缺项补录 ${triage.result.triage.missing.length} 条`:''}（分母=输入变更总数）`),
+        triage.result.triage.verdicts.map(item=>(()=>{const [label,badgeStyle]=triageBadge[item.verdict]||['待审',{}];return h('div',{key:item.changeId,'data-triage-verdict-row':item.changeId,style:{borderTop:`1px solid ${color.border}`,padding:'8px 0',display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}},
+          h('code',null,item.changeId),
+          h('span',{'data-triage-verdict':item.verdict,style:{border:`1px solid ${color.border}`,borderRadius:4,padding:'1px 6px',fontSize:12,...badgeStyle}},label),
+          item.inferred?h('span',{style:{border:`1px solid ${color.border}`,borderRadius:4,padding:'1px 6px',fontSize:12,color:color.muted}},'缺项补录'):null,
+          h('span',{style:{flex:'1 1 240px'}},item.reason),
+          ['accept','review','reject'].map(verb=>button('本地记录：'+triageBadge[verb][0],()=>triageLocal(item.changeId,verb),busy,{key:verb,style:{...control,padding:'3px 8px',...(item.local===verb?{fontWeight:700}:{})}})))})())
+      ):null)
     return h('section',{'data-contract-review':true,style:{borderTop:'1px solid var(--ds-border)',paddingTop:20,marginTop:28}},
       h('div',{className:'nonlit-actions',style:{justifyContent:'space-between'}},h('h2',null,'合同审查'),button('新建合同审查',()=>{setForm(freshForm());setValue(null);setError('');setNotice('')},busy)),
       h('p',{className:'nonlit-muted'},'全文分段初审、独立复核及跨段联动后，逐条选择修改。意见中的法律依据仍需专业核验。'),
@@ -957,6 +996,9 @@
           entry.documentId?(entry.unknown?'来源版本暂读不到，未核（'+(entry.label||entry.documentId)+'），不当作仍新鲜。':'第 '+(index+1)+' 份文件已从 revision '+entry.from+' 变为 '+entry.to+'，意见基于旧版本。')
           :entry.strategy==='reviewScale'?'审查尺度设置已从原始值「'+entry.from+'」归一为 balanced。':entry.strategy==='stance'?'审查立场在创建后已变更（'+entry.from+' → '+entry.to+'），意见基于旧立场。':''))):null,
         h('p',{className:'nonlit-muted'},`${value.review.original_text.length}字符 · ${value.steps.filter(step=>step.status==='completed').length}/${value.steps.length}个审查环节完成 · ${value.issues.length}条已取得意见`),
+        // P04-W52（A0147）：意见清单区「对手方变更分诊」入口（AI 建议与留档，不自动处置）。
+        h('div',{className:'nonlit-actions','data-triage-entry':true},button('对手方变更分诊',()=>setTriage({changes:'',rules:'',result:null}),busy,{'data-triage-open':true})),
+        triagePanel,
         h('details',null,h('summary',null,'查看审查原文'),h('pre',{style:{whiteSpace:'pre-wrap',font:'inherit',maxHeight:320,overflow:'auto'}},value.review.original_text)),
         h('ul',{'aria-label':'合同审查环节',style:{paddingLeft:20}},value.steps.map(step=>h('li',{key:step.id},`${phases[step.phase]}${step.phase==='cross'?'':' 第'+(step.part_no+1)+'段'}：${({queued:'等待',running:'进行中',completed:'已完成',failed:'失败',cancelled:'已取消'})[step.status]}`,step.error&&h('span',{style:{color:color.danger}},'；'+step.error)))),
         value.issues.length?h('div',null,value.issues.map((issue,index)=>h('article',{key:issue.id,'data-review-issue-id':issue.id,style:{padding:'16px 0',borderTop:'1px solid var(--ds-border)'}},

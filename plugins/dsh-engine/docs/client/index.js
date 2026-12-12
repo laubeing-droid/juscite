@@ -4196,6 +4196,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const [agentRequest, setAgentRequest] = useState3("");
   const [documents, setDocuments] = useState3([]), [selected, setSelected] = useState3(""), [current, setCurrent] = useState3(null);
   const [native, setNative] = useState3([]), [proposals, setProposals] = useState3([]), [history, setHistory] = useState3([]);
+  const [triageMarks, setTriageMarks] = useState3(/* @__PURE__ */ new Map());
   const [error, setError] = useState3(""), [notice, setNotice] = useState3(""), [busy, setBusy] = useState3(false), [dirty, setDirty] = useState3(false), [mode, setMode] = useState3("editing"), [externalRevision, setExternalRevision] = useState3(null);
   const mount = useRef2(), toolbar = useRef2(), fileInput = useRef2(), editor = useRef2(), documentRef = useRef2(), dirtyRef = useRef2(false), changeSequence = useRef2(0), alive = useRef2(true), operation = useRef2(false), savePromise = useRef2(), cursor = useRef2("0"), openSequence = useRef2(0);
   const [staged, setStaged] = useState3([]), [templates, setTemplates] = useState3([]), [office, setOffice] = useState3(null);
@@ -4539,6 +4540,26 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       const hit = (item.changeIds || item.change_ids || []).map(String).find((id) => byChange.has(id));
       return hit ? { ...item, status: byChange.get(hit).status, revision: byChange.get(hit).revision } : item;
     }));
+  };
+  const refreshTriageMarks = async () => {
+    const reviewId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jc.lastReviewId") : null;
+    if (!reviewId || !documentRef.current) {
+      if (alive.current) setTriageMarks(/* @__PURE__ */ new Map());
+      return;
+    }
+    const result = await apiCases("nonlit/reviews/changes/triage?reviewId=" + encodeURIComponent(reviewId));
+    const marks = /* @__PURE__ */ new Map();
+    for (const row of result.triages || []) {
+      const id = String(row.change_id);
+      if (!marks.has(id) && row.status === "final" && ["accept", "review", "reject"].includes(row.verdict)) marks.set(id, row);
+    }
+    if (alive.current) setTriageMarks(marks);
+  };
+  const openTriageReview = () => {
+    const reviewId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jc.lastReviewId") : null;
+    if (!reviewId) return;
+    window.dispatchEvent(new CustomEvent("juscite:open-contract-review", { detail: { reviewId } }));
+    if (alive.current) setNotice("\u5DF2\u901A\u77E5 cases \u6253\u5F00\u5408\u540C\u5BA1\u67E5 " + reviewId + "\uFF08\u82E5 cases \u9875\u672A\u6253\u5F00\uFF0C\u8BF7\u4ECE\u4FA7\u680F\u8FDB\u5165\uFF09\u3002");
   };
   const bulkDecide = (action) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -5133,6 +5154,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     });
     hydrateStatuses().catch(() => {
     });
+    refreshTriageMarks().catch(() => {
+    });
     refreshExternalEditSessions().catch(() => {
     });
     readReviewSnapshotState().catch(() => {
@@ -5458,6 +5481,25 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const after = (row) => row.insertedText ?? row.replacement?.inserted?.excerpt ?? "";
   const reviewRows = groupAgentChanges(native, proposals);
   const resolvedRows = [...history, ...proposals.filter((row) => ["accepted", "rejected"].includes(row.status) && !history.some((item) => item.proposalId === row.id)).map((row) => ({ id: "resolved-" + row.id, author: row.author, deletedText: row.before, insertedText: row.after, paragraphIndex: row.paragraphIndex, baseRevision: row.base_revision ?? row.revision, decision: row.status === "accepted" ? "accept" : "reject" }))];
+  const verdictLabels = { accept: "\u5EFA\u8BAE\u63A5\u53D7", review: "\u5F85\u5BA1", reject: "\u5EFA\u8BAE\u62D2\u7EDD" };
+  const verdictStyles = { accept: "#1a7f37", review: "#8a6d3b", reject: "var(--ds-danger)" };
+  const triageBadgeFor = (row) => {
+    const proposal = proposals.find((item) => item.id === row.proposalId);
+    const ids = (proposal && (proposal.changeIds || proposal.change_ids) || []).map(String);
+    const mark = ids.map((id) => triageMarks.get(id)).find(Boolean);
+    if (!mark) return null;
+    return h2(
+      "button",
+      {
+        type: "button",
+        "data-triage-verdict": mark.verdict,
+        title: mark.reason || "cases \u5206\u8BCA\u7ED3\u8BBA",
+        onClick: openTriageReview,
+        style: { border: "1px solid " + (verdictStyles[mark.verdict] || "var(--ds-border)"), color: verdictStyles[mark.verdict] || "inherit", borderRadius: 4, padding: "0 6px", fontSize: 12, marginLeft: 8, cursor: "pointer" }
+      },
+      "AI:" + (verdictLabels[mark.verdict] || mark.verdict)
+    );
+  };
   const cardLocation = (row) => {
     const parts = [];
     if (row.paragraphIndex != null && row.paragraphIndex >= 0) parts.push("\u7B2C " + (row.paragraphIndex + 1) + " \u6BB5");
@@ -5469,7 +5511,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const card = (row, resolved) => h2(
     "article",
     { className: "jd-change", key: row.id, "data-change-id": row.id, "data-author": row.author || "\u672A\u8BB0\u4F5C\u8005", "data-paragraph-index": row.paragraphIndex ?? "", "data-base-revision": row.baseRevision ?? current?.revision ?? "" },
-    h2("div", { className: "jd-change-meta" }, h2("strong", null, row.author || "\u539F\u6587\u4FEE\u8BA2"), h2("span", null, resolved ? row.decision === "accept" ? "\u5DF2\u63A5\u53D7" : "\u5DF2\u62D2\u7EDD" : "\u5F85\u5BA1\u9605")),
+    h2("div", { className: "jd-change-meta" }, h2("strong", null, row.author || "\u539F\u6587\u4FEE\u8BA2"), h2("span", null, resolved ? row.decision === "accept" ? "\u5DF2\u63A5\u53D7" : "\u5DF2\u62D2\u7EDD" : "\u5F85\u5BA1\u9605"), triageBadgeFor(row)),
     cardLocation(row) && h2("div", { className: "jd-change-loc" }, cardLocation(row)),
     // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
     (row.author || row.type || row.date) && h2("div", { className: "jd-change-detail" }, "\u4F5C\u8005 " + (row.author || "\u672A\u8BB0\u5F55") + " \xB7 " + ({ ins: "\u63D2\u5165", del: "\u5220\u9664", insertion: "\u63D2\u5165", deletion: "\u5220\u9664", formatting: "\u683C\u5F0F" }[row.type] || (row.type || "\u7C7B\u578B\u672A\u8BB0\u5F55")) + " \xB7 \u65E5\u671F " + (row.date || "\u672A\u8BB0\u5F55")),

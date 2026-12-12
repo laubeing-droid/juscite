@@ -31417,6 +31417,7 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
   const show = (result) => {
     setValue(result);
     setPicked(result.review.selected_ids);
+    setAuthor(result.review.reviewerName || "");
   };
   const open = async (id) => {
     setValue(null);
@@ -31533,7 +31534,7 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     link.download = result.export.filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
-    setNotice(`\u6240\u9009${result.export.applied_ids.length}\u6761\u4FEE\u8BA2\u5DF2\u5BFC\u51FA\uFF1A${result.export.path}\u3002\u539F\u6587\u672A\u6539\u3002`);
+    setNotice(`\u6240\u9009${result.export.applied_ids.length}\u6761\u4FEE\u8BA2\u5DF2\u5BFC\u51FA\uFF1A${result.export.path}\u3002\u539F\u6587\u672A\u6539\u3002\u7F72\u540D\u663E\u793A\uFF1A${result.displayAuthor || author || "\uFF08\u7A7A\uFF09"}\uFF08DOCX \u4FEE\u8BA2 author \u8BED\u4E49\u4E0D\u53D8\uFF09\u3002`);
   });
   const exportIssues = () => run(async () => {
     const selected = await select(), result = await api("/nonlit/reviews/issues-docx", { id: selected.review.id, expectedRevision: selected.review.revision, author });
@@ -31545,6 +31546,57 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     setTimeout(() => URL.revokeObjectURL(url), 1e3);
     setNotice("issues \u6E05\u5355\u5DF2\u751F\u6210\uFF1A" + result.issues_docx.path);
   });
+  const [triage, setTriage] = useState2(null);
+  const triageBadge = { accept: ["\u5EFA\u8BAE\u63A5\u53D7", { border: "1px solid #1a7f37", color: "#1a7f37" }], review: ["\u5F85\u5BA1", { border: "1px solid #b8860b", color: "#8a6d3b" }], reject: ["\u5EFA\u8BAE\u62D2\u7EDD", {}] };
+  const parseTriageLines = (text) => String(text || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const parts = line.split("|").map((part) => part.trim());
+    if (!parts[0]) throw Error("\u6BCF\u884C\u987B\u4EE5 changeId \u5F00\u5934\uFF08| \u5206\u9694\uFF1AchangeId|documentId|baseRevision|author|type|before|after|scope\uFF09");
+    const [changeId, documentId, baseRevision, lineAuthor, type, before, after, scope] = parts;
+    return { changeId, documentId: documentId || "", baseRevision: baseRevision || "", author: lineAuthor || "", type: type || "", before: before || "", after: after || "", scope: scope || "" };
+  });
+  const runTriage = () => run(async () => {
+    const changes = parseTriageLines(triage.changes);
+    if (!changes.length) throw Error("\u8BF7\u9010\u884C\u5F55\u5165\u5BF9\u624B\u65B9\u53D8\u66F4\uFF08\u6BCF\u884C\u4EE5 changeId \u5F00\u5934\uFF0C| \u5206\u9694\u516B\u5217\uFF09");
+    const result = await api("/nonlit/reviews/changes/triage", { changes, rulesSnapshot: triage.rules, reviewId: value.review.id });
+    setTriage({ ...triage, result });
+  });
+  const triageLocal = (changeId, verdict) => setTriage((current) => ({ ...current, result: { ...current.result, triage: { ...current.result.triage, verdicts: current.result.triage.verdicts.map((item) => item.changeId === changeId ? { ...item, local: verdict } : item) } } }));
+  useEffect2(() => {
+    const jump = (event) => {
+      const id = event.detail && event.detail.reviewId;
+      if (id) run(() => open(id));
+    };
+    window.addEventListener("juscite:open-contract-review", jump);
+    return () => window.removeEventListener("juscite:open-contract-review", jump);
+  }, []);
+  const triagePanel = !triage ? null : h2(
+    "div",
+    { "data-change-triage": true, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 14, marginTop: 12 } },
+    h2("div", { className: "nonlit-actions", style: { justifyContent: "space-between" } }, h2("strong", null, "\u5BF9\u624B\u65B9\u53D8\u66F4\u5206\u8BCA\uFF08AI \u5EFA\u8BAE\xB7\u4EBA\u63A7\u6279\u5904\u7F6E\uFF09"), button("\u6536\u8D77\u5206\u8BCA\u8868\u5355", () => setTriage(null), busy)),
+    h2("p", { className: "nonlit-muted" }, "\u9010\u884C\u5F55\u5165\u6216\u7C98\u8D34\u5BF9\u624B\u65B9\u53D8\u66F4\uFF08| \u5206\u9694\uFF1AchangeId|documentId|baseRevision|author|type|before|after|scope\uFF09\uFF0C\u9644\u89C4\u5219\u5FEB\u7167\u5168\u6587\uFF1B\u7F3A\u89C4\u5219\u6216\u7F3A\u4E0A\u4E0B\u6587\u7531\u6A21\u578B\u4E00\u5F8B\u6807\u5F85\u5BA1\uFF0C\u4E0D\u81EA\u52A8\u653E\u884C\u3002\u7ED3\u679C\u53EA\u4F5C\u5EFA\u8BAE\u7559\u6863\uFF0C\u6B63\u5F0F\u63A5\u53D7/\u62D2\u7EDD\u8D70 docs \u539F\u751F\u4FEE\u8BA2\u6D41\u7A0B\u3002"),
+    h2("label", null, "\u5BF9\u624B\u65B9\u53D8\u66F4\u6E05\u5355", h2("textarea", { "aria-label": "\u5BF9\u624B\u65B9\u53D8\u66F4\u6E05\u5355", rows: 5, placeholder: "C-001|doc-9|r2|\u5BF9\u65B9\u5F8B\u6240|deletion|\u539F\u6587\u8868\u8FF0||\u4ED8\u6B3E\u6761\u6B3E", value: triage.changes, style: { ...control, width: "100%", boxSizing: "border-box" }, onChange: (e) => setTriage({ ...triage, changes: e.target.value }) })),
+    h2("label", null, "\u89C4\u5219\u5FEB\u7167\u6587\u672C\uFF08playbook / preferred positions \u5168\u6587\uFF09", h2("textarea", { "aria-label": "\u89C4\u5219\u5FEB\u7167\u6587\u672C", rows: 4, placeholder: "\u6211\u65B9\u5E38\u7528\u7ACB\u573A\u3001\u5E95\u7EBF\u6761\u6B3E\u7B49\u5B8C\u6574\u89C4\u5219\u5FEB\u7167\uFF1B\u53EF\u7A7A\uFF08\u7F3A\u89C4\u5219\u9879\u5C06\u6807\u5F85\u5BA1\uFF09", value: triage.rules, style: { ...control, width: "100%", boxSizing: "border-box" }, onChange: (e) => setTriage({ ...triage, rules: e.target.value }) })),
+    h2("div", { className: "nonlit-actions", style: { marginTop: 8 } }, button("\u5F00\u59CB\u5206\u8BCA\uFF08\u53D1\u9001\u4E00\u6B21\u6A21\u578B\u56DE\u5408\uFF09", runTriage, busy, { "data-triage-run": true, style: primaryControl })),
+    triage.result && triage.result.ok === false && triage.result.code === "triage_incomplete" ? h2("p", { "data-triage-incomplete": true, role: "alert", style: { marginTop: 10, color: color.danger } }, "\u539F\u59CB\u6A21\u578B\u8F93\u51FA\u5DF2\u7559\u6863\uFF0C\u672A\u5B8C\u6210\u5206\u8BCA\u3002" + (triage.result.detail ? "\uFF08" + triage.result.detail + "\uFF09" : "")) : null,
+    triage.result && triage.result.ok ? h2(
+      "div",
+      { style: { marginTop: 10 } },
+      triage.result.salvaged ? h2("p", { role: "status", style: { color: "#8a6d3b" } }, "\u56DE\u5408\u6536\u5C3E\u4E2D\u65AD\uFF0C\u5DF2\u62A2\u6551\u5B8C\u6574\u7ED3\u679C\u5E76\u843D\u5E93\uFF08salvage\uFF09\u3002") : null,
+      h2("p", { className: "nonlit-muted", "data-triage-total": true }, `\u5171 ${triage.result.triage.verdicts.length} \u6761\u7ED3\u8BBA${triage.result.triage.conflicts.length ? ` \xB7 \u91CD\u590D changeId \u51B2\u7A81 ${triage.result.triage.conflicts.length} \u6761\uFF08\u4FDD\u7559\u5148\u503C\uFF09` : ""}${triage.result.triage.missing.length ? ` \xB7 \u7F3A\u9879\u8865\u5F55 ${triage.result.triage.missing.length} \u6761` : ""}\uFF08\u5206\u6BCD=\u8F93\u5165\u53D8\u66F4\u603B\u6570\uFF09`),
+      triage.result.triage.verdicts.map((item) => (() => {
+        const [label, badgeStyle] = triageBadge[item.verdict] || ["\u5F85\u5BA1", {}];
+        return h2(
+          "div",
+          { key: item.changeId, "data-triage-verdict-row": item.changeId, style: { borderTop: `1px solid ${color.border}`, padding: "8px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" } },
+          h2("code", null, item.changeId),
+          h2("span", { "data-triage-verdict": item.verdict, style: { border: `1px solid ${color.border}`, borderRadius: 4, padding: "1px 6px", fontSize: 12, ...badgeStyle } }, label),
+          item.inferred ? h2("span", { style: { border: `1px solid ${color.border}`, borderRadius: 4, padding: "1px 6px", fontSize: 12, color: color.muted } }, "\u7F3A\u9879\u8865\u5F55") : null,
+          h2("span", { style: { flex: "1 1 240px" } }, item.reason),
+          ["accept", "review", "reject"].map((verb) => button("\u672C\u5730\u8BB0\u5F55\uFF1A" + triageBadge[verb][0], () => triageLocal(item.changeId, verb), busy, { key: verb, style: { ...control, padding: "3px 8px", ...item.local === verb ? { fontWeight: 700 } : {} } }))
+        );
+      })())
+    ) : null
+  );
   return h2(
     "section",
     { "data-contract-review": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 20, marginTop: 28 } },
@@ -31644,6 +31696,9 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
         entry.documentId ? entry.unknown ? "\u6765\u6E90\u7248\u672C\u6682\u8BFB\u4E0D\u5230\uFF0C\u672A\u6838\uFF08" + (entry.label || entry.documentId) + "\uFF09\uFF0C\u4E0D\u5F53\u4F5C\u4ECD\u65B0\u9C9C\u3002" : "\u7B2C " + (index + 1) + " \u4EFD\u6587\u4EF6\u5DF2\u4ECE revision " + entry.from + " \u53D8\u4E3A " + entry.to + "\uFF0C\u610F\u89C1\u57FA\u4E8E\u65E7\u7248\u672C\u3002" : entry.strategy === "reviewScale" ? "\u5BA1\u67E5\u5C3A\u5EA6\u8BBE\u7F6E\u5DF2\u4ECE\u539F\u59CB\u503C\u300C" + entry.from + "\u300D\u5F52\u4E00\u4E3A balanced\u3002" : entry.strategy === "stance" ? "\u5BA1\u67E5\u7ACB\u573A\u5728\u521B\u5EFA\u540E\u5DF2\u53D8\u66F4\uFF08" + entry.from + " \u2192 " + entry.to + "\uFF09\uFF0C\u610F\u89C1\u57FA\u4E8E\u65E7\u7ACB\u573A\u3002" : ""
       ))) : null,
       h2("p", { className: "nonlit-muted" }, `${value.review.original_text.length}\u5B57\u7B26 \xB7 ${value.steps.filter((step) => step.status === "completed").length}/${value.steps.length}\u4E2A\u5BA1\u67E5\u73AF\u8282\u5B8C\u6210 \xB7 ${value.issues.length}\u6761\u5DF2\u53D6\u5F97\u610F\u89C1`),
+      // P04-W52（A0147）：意见清单区「对手方变更分诊」入口（AI 建议与留档，不自动处置）。
+      h2("div", { className: "nonlit-actions", "data-triage-entry": true }, button("\u5BF9\u624B\u65B9\u53D8\u66F4\u5206\u8BCA", () => setTriage({ changes: "", rules: "", result: null }), busy, { "data-triage-open": true })),
+      triagePanel,
       h2("details", null, h2("summary", null, "\u67E5\u770B\u5BA1\u67E5\u539F\u6587"), h2("pre", { style: { whiteSpace: "pre-wrap", font: "inherit", maxHeight: 320, overflow: "auto" } }, value.review.original_text)),
       h2("ul", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u73AF\u8282", style: { paddingLeft: 20 } }, value.steps.map((step) => h2("li", { key: step.id }, `${phases[step.phase]}${step.phase === "cross" ? "" : " \u7B2C" + (step.part_no + 1) + "\u6BB5"}\uFF1A${{ queued: "\u7B49\u5F85", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" }[step.status]}`, step.error && h2("span", { style: { color: color.danger } }, "\uFF1B" + step.error)))),
       value.issues.length ? h2(

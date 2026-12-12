@@ -19,6 +19,7 @@
   "files": [
     "index.js",
     "profile.js",
+    "profile-preferences.js",
     "access.js",
     "privacy.js",
     "privacy-rules.js",

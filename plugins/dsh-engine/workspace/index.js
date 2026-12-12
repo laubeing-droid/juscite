@@ -36,6 +36,7 @@ import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisio
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
+import { mountProfilePreferences } from './profile-preferences.js'
 import { mountAccessRoutes } from './access.js'
 import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
@@ -660,6 +661,7 @@ export function apply(ctx, config = {}) {
   void loadMaterialStates()
   mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   mountProfileRoutes(ctx)
+  mountProfilePreferences(ctx)
   // ── P13-W16（K0072/K0512）引导三态真实就绪检测：只读现状态，不建新状态库。
   // model＝经本机回环读 settings book 状态（现 /v1/juscite.settings.book/provider，
   // 施工单写作 /state 的现存在等价路由），探测失败如实 'unknown'；

@@ -1,5 +1,5 @@
 /** Persistent review state; all model execution remains the platform's Pi turns. */
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {readFileSync,existsSync} from 'node:fs'
 import {delimiter,dirname,join} from 'node:path'
@@ -186,6 +186,46 @@ const staleReasons=async(row,headers,signal)=>{
   return stale
 }
 
+// P04-W52（A0147）：对手方变更 AI 分诊——提示母本 ms-word-addin
+// src/features/review/triage.ts:28 PROMPT 逐段转写为中文指令：verdict=建议接受/
+// 待审/建议拒绝，仅是人控批处置的建议（正式接受/拒绝走 docs 原生修订流程）；
+// 缺规则或缺上下文一律 review 并写明缺什么，不得自动放行；调用面=现 businessRequest
+// 真实 Pi turn（toolPolicy none）。
+export const TRIAGE_PROMPT='你在代表审阅方对合同对手方的修订稿做 AI 分诊（我方常用立场见随附规则快照，如有）。对每一条变更各输出一个结论：无害或改善我方立场输出 "accept"；需要律师人工查看输出 "review"；不利于我方、单方偏向对方或触碰交易底线输出 "reject"。规则快照缺失、某条变更缺少上下文或无法判断时，一律输出 "review" 并在理由中写明缺什么，不得自动放行。每条理由控制在14个词以内。只输出一个 JSON 数组，每条变更一个对象，形如 [{"changeId":"C-001","verdict":"accept","reason":"简短理由"}]；除该数组外不要输出任何内容。'
+
+// P04-W52（A0147）：分诊解析纯函数——照 triage.ts:49 parseVerdicts 形状转写并按本包
+// 差异收紧：剥 ``` 围栏后 JSON.parse；每项 changeId 须是输入集合里的稳定字符串
+//（纯序号不当身份）、verdict 三值闭集、reason 非空；重复 changeId 拒该项保留先值并记
+// 冲突；items 未覆盖全部输入 id 时缺项按 review 补录并标 inferred:true；返回
+// {verdicts,conflicts,missing}，整体不可解析返回 null（上层按 triage_incomplete 留档）。
+export const parseVerdicts=(text,changeIds)=>{
+  const stripped=String(text??'').trim().replace(/^```(?:json)?\s*/,'').replace(/\s*```$/,'')
+  const start=stripped.indexOf('['),end=stripped.lastIndexOf(']')
+  if(start<0||end<=start)return null
+  let array
+  try{array=JSON.parse(stripped.slice(start,end+1))}catch{return null}
+  if(!Array.isArray(array))return null
+  const ids=(Array.isArray(changeIds)?changeIds:[]).map(String),byId=new Map(),conflicts=[]
+  for(const item of array){
+    const id=item&&typeof item.changeId==='string'?item.changeId:''
+    const verdict=item&&item.verdict
+    const reason=item&&typeof item.reason==='string'?item.reason.trim():''
+    if(!ids.includes(id)||/^\d+$/.test(id)||!['accept','review','reject'].includes(verdict)||!reason)continue
+    if(byId.has(id)){conflicts.push(id);continue}
+    byId.set(id,{changeId:id,verdict,reason})
+  }
+  const missing=ids.filter(id=>!byId.has(id))
+  const verdicts=[...byId.values(),...missing.map(id=>({changeId:id,verdict:'review',reason:'模型结果未覆盖该变更，按待审补录',inferred:true}))]
+  return {verdicts,conflicts,missing}
+}
+
+// P04-W52（A0147）：入参稳定序列化摘要——同一入参重试生成同一 clientRequestId，
+// 交 Pi 通道按同 ID 幂等，不重发付费回合。
+const triageDigest=(changes,rulesSnapshot)=>'triage:'+createHash('sha256').update(JSON.stringify({
+  changes:(Array.isArray(changes)?changes:[]).map(item=>({changeId:item?.changeId??'',documentId:item?.documentId??'',baseRevision:item?.baseRevision??'',author:item?.author??'',type:item?.type??'',before:item?.before??'',after:item?.after??'',scope:item?.scope??''})),
+  rulesSnapshot:String(rulesSnapshot??''),
+})).digest('hex').slice(0,24)
+
 export function mountContractReviews(ctx,workspace,cases) {
   const {db,project,route,transaction,revision}=workspace,live=new Map()
   // P04-W01（A0002）：同草稿会话并发创建的进程内去重（同键直接返回已建 review）；
@@ -199,7 +239,10 @@ export function mountContractReviews(ctx,workspace,cases) {
     CREATE TABLE IF NOT EXISTS nonlit_review_steps(id TEXT PRIMARY KEY,review_id TEXT NOT NULL,phase TEXT NOT NULL,part_no INTEGER NOT NULL,
     start_pos INTEGER NOT NULL,end_pos INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'queued',thread_id TEXT NOT NULL DEFAULT '',turn_id TEXT NOT NULL DEFAULT '',
     result_json TEXT NOT NULL DEFAULT '[]',error TEXT NOT NULL DEFAULT '',attempts INTEGER NOT NULL DEFAULT 0,updated_at INTEGER NOT NULL,paragraph_span TEXT);
-    CREATE INDEX IF NOT EXISTS nonlit_review_steps_owner ON nonlit_review_steps(review_id,phase,part_no)`)
+    CREATE INDEX IF NOT EXISTS nonlit_review_steps_owner ON nonlit_review_steps(review_id,phase,part_no);
+    -- P04-W52（A0147）：对手方变更分诊留档（raw_json 存模型原文；status=final/raw）。
+    CREATE TABLE IF NOT EXISTS review_triages(id TEXT PRIMARY KEY,review_id TEXT NOT NULL DEFAULT '',change_id TEXT NOT NULL,verdict TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',raw_json TEXT NOT NULL DEFAULT '{}',status TEXT NOT NULL DEFAULT 'final',created_at INTEGER NOT NULL)`)
   // P04-W01：strategy_json/inputs_json/paragraph_span 三列（cases/index.js evidence.sha256
   // 同款 PRAGMA table_info 补列写法，旧库原位迁移，不动既有行）。
   // P04-W02：nonlit_reviews 再补 profile_json（专项 profile {key,representedParty}）。
@@ -207,7 +250,8 @@ export function mountContractReviews(ctx,workspace,cases) {
   // dataRole/dataRoleBasis/policyDocumentId/policyRevision/priorTriageIds/playbookVersion/
   // triage）与 client_rules_json（客户 standing rules {clientId,revision,text} 单列，全文
   // 只进 prompt 不回显）。
-  for(const [table,column,ddl] of [['nonlit_reviews','strategy_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','inputs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','profile_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_review_steps','paragraph_span','TEXT'],['nonlit_reviews','routing_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','client_rules_json',"TEXT NOT NULL DEFAULT '{}'"]])
+  // P04-W52（C004）：nonlit_reviews 再补 reviewer_name（审查人名任务快照，展示标签）。
+  for(const [table,column,ddl] of [['nonlit_reviews','strategy_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','inputs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','profile_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_review_steps','paragraph_span','TEXT'],['nonlit_reviews','routing_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','client_rules_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','reviewer_name',"TEXT NOT NULL DEFAULT ''"]])
     if(!db.prepare(`PRAGMA table_info(${table})`).all().some(entry=>entry.name===column))db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
   db.prepare("UPDATE nonlit_reviews SET status='partial',error='应用重启中断了审查，请核对前次模型回合后重试；已取得意见保留。' WHERE status='running'").run()
   db.prepare("UPDATE nonlit_review_steps SET status='failed',error='应用重启，前次回合结果未接收；可重试。' WHERE status='running'").run()
@@ -222,7 +266,7 @@ export function mountContractReviews(ctx,workspace,cases) {
   // revision（规则全文单列 client_rules_json，只进 prompt，不在列表/详情重复回显）。
   const detail=async(id,headers,signal)=>{const row=get(id),items=steps(id).map(step=>({...step,issues:parse(step.result_json)}));
     const routing=parse(row.routing_json||'{}'),clientRules=parse(row.client_rules_json||'{}')
-    return{review:{...row,selected_ids:parse(row.selected_json),last_export:parse(row.last_export_json)},steps:items,issues:sortFindings(items.flatMap(step=>step.issues)),stale:await staleReasons(row,headers,signal),
+    return{review:{...row,selected_ids:parse(row.selected_json),last_export:parse(row.last_export_json),reviewerName:row.reviewer_name||''},steps:items,issues:sortFindings(items.flatMap(step=>step.issues)),stale:await staleReasons(row,headers,signal),
       routing:{...routing,...(clientRules.clientId?{clientRules:{clientId:clientRules.clientId,revision:clientRules.revision}}:{})},authority_status:'UNKNOWN'}}
   const updateStep=(id,status,error='')=>db.prepare('UPDATE nonlit_review_steps SET status=?,error=?,updated_at=? WHERE id=?').run(status,error,Date.now(),id)
   const issueContract=(value,row,step)=>{
@@ -381,6 +425,66 @@ export function mountContractReviews(ctx,workspace,cases) {
   }
   // P04-W02：供客户端「专项方法」下拉的只读清单（只回 key，不回传方法全文）。
   route('/profiles',['GET','HEAD'],()=>({profiles:REVIEW_PROFILES}))
+  // P04-W52（A0147）：对手方变更 AI 分诊——一次真实 Pi turn（toolPolicy none）给建议；
+  // 流断只抢救完整结果：解析成功但收尾丢失（完整 JSON 已得）按 salvage 正常落库，
+  // JSON 半截以 status='raw' 留档并返回 triage_incomplete，不声称已全部分诊；
+  // 取消（signal.aborted）即中断，不再调用、不 fallback 重试。
+  route('/reviews/changes/triage',['GET','HEAD','POST'],async(request,input,headers)=>{
+    // 同路径单注册按 method 分派（宿主拒绝同 exact path 重复注册）。
+    if(request.method!=='POST'){
+      const reviewId=new URL(request.url).searchParams.get('reviewId')
+      if(!reviewId)throw invalid('请给出 reviewId 读取分诊留档')
+      return {triages:db.prepare('SELECT * FROM review_triages WHERE review_id=? ORDER BY created_at DESC,id').all(String(reviewId))}
+    }
+    const signal=request.signal
+    const changes=Array.isArray(input.changes)?input.changes:[]
+    if(!changes.length)throw invalid('请给出待分诊的对手方变更清单')
+    const ids=[],seen=new Set()
+    for(const item of changes){
+      if(!item||typeof item.changeId!=='string'||!item.changeId.trim())throw invalid('每条变更须给出稳定的 changeId')
+      const id=item.changeId.trim()
+      if(seen.has(id))throw invalid('入参变更存在重复 changeId，请去重后重新分诊')
+      seen.add(id);ids.push(id)
+    }
+    const rulesSnapshot=typeof input.rulesSnapshot==='string'?input.rulesSnapshot:''
+    const reviewId=input.reviewId===undefined||input.reviewId===null||input.reviewId===''?'':String(input.reviewId)
+    const clientRequestId=triageDigest(changes,rulesSnapshot)
+    const numbered=changes.map(item=>JSON.stringify({changeId:String(item.changeId).trim(),documentId:item.documentId??'',baseRevision:item.baseRevision??'',author:item.author??'',type:item.type??'',before:item.before??'',after:item.after??'',scope:item.scope??''})).map((line,index)=>`${index+1}. ${line}`).join('\n')
+    const prompt=TRIAGE_PROMPT+'\n\n'+(rulesSnapshot?'我方规则快照（playbook / preferred positions）：\n'+rulesSnapshot+'\n\n':'')+'对手方变更清单（每行一条，changeId 为稳定身份）：\n'+numbered
+    const thread=await businessRequest('/v1/threads',{title:'对手方变更分诊',mode:'agent'},headers,signal)
+    if(signal.aborted)throw new Error('分诊已取消，停止接收结果')
+    if(typeof thread.id!=='string'||!thread.id)throw new Error('Pi会话接口未返回真实ID')
+    const turn=await businessRequest(`/v1/threads/${encodeURIComponent(thread.id)}/turns`,{prompt,displayText:'对手方变更分诊',mode:'agent',toolPolicy:'none',clientRequestId},headers,signal)
+    if(signal.aborted)throw new Error('分诊已取消，停止接收结果')
+    if(typeof turn.turnId!=='string'||!turn.turnId)throw new Error('Pi回合接口未返回真实ID')
+    const deadline=Date.now()+10*60*1000
+    let lastText='',streamError=null
+    while(Date.now()<deadline){
+      let value
+      try{value=await businessRequest(`/v1/threads/${encodeURIComponent(thread.id)}/turns/${encodeURIComponent(turn.turnId)}`,undefined,headers,signal)}
+      catch(error){
+        if(signal.aborted)throw new Error('分诊已取消，停止接收结果')
+        streamError=error
+        break
+      }
+      if(signal.aborted)throw new Error('分诊已取消，停止接收结果')
+      if(['failed','aborted'].includes(value.status))throw new Error(value.error||`Pi回合${value.status}，未取得分诊结果`)
+      const text=value.items?.filter(item=>item.kind==='assistant_text').map(item=>item.text||'').filter(Boolean).at(-1)
+      if(text)lastText=text
+      if(value.status==='completed')break
+      await delay(500,undefined,{signal})
+    }
+    if(signal.aborted)throw new Error('分诊已取消，停止接收结果')
+    const parsed=parseVerdicts(lastText,ids)
+    if(!parsed){
+      const now=Date.now(),rawRow=JSON.stringify({raw:lastText,clientRequestId})
+      for(const id of ids)db.prepare('INSERT INTO review_triages(id,review_id,change_id,verdict,reason,raw_json,status,created_at) VALUES(?,?,?,?,?,?,?,?)').run(`triage_${randomUUID()}`,reviewId,id,'','',rawRow,'raw',now)
+      return {ok:false,code:'triage_incomplete',rawSaved:true,message:'原始模型输出已留档，未完成分诊',...(streamError?{detail:streamError.message}:{}),reviewId}
+    }
+    const now=Date.now(),rawRow=JSON.stringify({raw:lastText,clientRequestId})
+    for(const item of parsed.verdicts)db.prepare('INSERT INTO review_triages(id,review_id,change_id,verdict,reason,raw_json,status,created_at) VALUES(?,?,?,?,?,?,?,?)').run(`triage_${randomUUID()}`,reviewId,item.changeId,item.verdict,item.reason,rawRow,'final',now)
+    return {ok:true,triage:{verdicts:parsed.verdicts,conflicts:parsed.conflicts,missing:parsed.missing},saved:parsed.verdicts.length,clientRequestId,...(streamError?{salvaged:true}:{}),reviewId}
+  })
   route('/reviews',['GET','HEAD'],request=>{const id=new URL(request.url).searchParams.get('project_id');project(id);return{reviews:db.prepare('SELECT id,title,status,error,revision,created_at,updated_at FROM nonlit_reviews WHERE project_id=? ORDER BY created_at DESC,id').all(id)}})
   route('/reviews/item',['GET','HEAD'],(request,_input,headers)=>detail(new URL(request.url).searchParams.get('id'),headers,request.signal))
   route('/reviews/create',['POST'],async(request,input,headers)=>{
@@ -388,6 +492,13 @@ export function mountContractReviews(ctx,workspace,cases) {
     // P04-W01（A0002）：同 draftSessionId 在途创建直接返回已建 review 的 detail
     //（进程内去重，不冒称持久幂等）；其余校验照旧。
     const session=typeof input.draftSessionId==='string'?input.draftSessionId.trim():''
+    // P04-W52（C004）：审查人名快照——校验完成后、进库前读 workspace 显示偏好
+    // contractReviewerName 随 INSERT 冻结为展示标签（读失败存 ''，不阻断创建；老任务
+    // 不随新偏好漂移；仅展示用，不作签章或审计身份，DOCX 修订 author 语义不变仍用
+    // input.author）。读点放在去重检查之前：has→INSERT→set 保持全同步窗口，不破坏
+    // P04-W01 并发创建去重断言（await 落在窗口内会把并发请求交错成两条 review）。
+    let reviewerName=''
+    try{const preferences=await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/profile-preferences',undefined,headers);reviewerName=typeof preferences?.contractReviewerName==='string'?preferences.contractReviewerName:''}catch{reviewerName=''}
     if(session&&draftSessions.has(session))return detail(draftSessions.get(session),headers,request.signal)
     if(typeof input.title!=='string'||!input.title.trim()||typeof input.text!=='string'||!input.text.trim()||input.text.length>500_000||typeof input.stance!=='string'||!input.stance.trim())throw invalid('请填写审查标题、立场及完整合同正文（不超过500000字符）')
     // P04-W01（A0002/A0142/A0143）：可选 contractStrategy/targets/primaryIndex；无效即 400
@@ -446,7 +557,7 @@ export function mountContractReviews(ctx,workspace,cases) {
     const id=`review_${randomUUID()}`,text=input.text.replace(/\r\n?/g,'\n'),now=Date.now()
     let parts=0
     transaction(()=>{
-      db.prepare("INSERT INTO nonlit_reviews(id,project_id,title,original_text,stance,strategy_json,profile_json,inputs_json,routing_json,client_rules_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'draft',?,?)").run(id,owner.id,input.title.trim(),text,input.stance.trim(),JSON.stringify(strategy),JSON.stringify(reviewProfile),JSON.stringify(inputs),JSON.stringify(routingJson),JSON.stringify(clientRulesJson),now,now)
+      db.prepare("INSERT INTO nonlit_reviews(id,project_id,title,original_text,stance,strategy_json,profile_json,inputs_json,routing_json,client_rules_json,reviewer_name,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)").run(id,owner.id,input.title.trim(),text,input.stance.trim(),JSON.stringify(strategy),JSON.stringify(reviewProfile),JSON.stringify(inputs),JSON.stringify(routingJson),JSON.stringify(clientRulesJson),reviewerName,now,now)
       // 超过 8 段不再拒绝：steps 全量建（人控续跑走既有逐段跳过 completed 的语义）；
       // 段列另记创建时冻结的「第 N–M 自然段」（按 \n 计数）供段落锚定校验。
       let start=0
@@ -518,7 +629,9 @@ export function mountContractReviews(ctx,workspace,cases) {
     if(typeof result.base64!=='string'||!result.base64||typeof result.path!=='string')throw new NamedApiError('dependency_invalid','文书导出未返回真实文件',502)
     db.prepare('UPDATE nonlit_reviews SET last_export_json=?,revision=revision+1,updated_at=? WHERE id=?').run(JSON.stringify({path:result.path,filename:result.filename,applied_ids:result.applied_ids,author:input.author,exported_at:new Date().toISOString()}),Date.now(),value.review.id)
     cases.appendAudit('nonlit.review.export',value.review.id,{selectedIds:[...picked],path:result.path})
-    return {export:result,...(skipped.length?{reanchor_skipped:skipped}:{}),...await detail(value.review.id,headers,request.signal)}
+    // P04-W52（C004）：回执追加 displayAuthor 展示标签（快照优先，缺省回输入 author；
+    // 写进 DOCX 修订的 author 字段语义不变，仍用 input.author）。
+    return {export:result,displayAuthor:value.review.reviewer_name||input.author,...(skipped.length?{reanchor_skipped:skipped}:{}),...await detail(value.review.id,headers,request.signal)}
   })
   // P04-W02（A0011）：已存审查意见 → issues 清单 DOCX（issues-list-draft SKILL 表契约）。
   // 确定性投影：每条意见一行 {issue=quote 摘句+severity, currentPosition=reason 现状,

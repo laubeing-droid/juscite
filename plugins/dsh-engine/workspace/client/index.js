@@ -1928,6 +1928,7 @@ function Profile() {
       setSaved(value);
       window.dispatchEvent(new CustomEvent(eventName, { detail: value }));
     } }),
+    h3(DisplayPreferences),
     h3(WebSearchPanel),
     h3(AccessPanel)
   );
@@ -2037,6 +2038,78 @@ function Identity() {
     };
   }, []);
   return profile?.name ? h3("div", { style: { fontSize: 12, color: "var(--ds-text-muted)", maxWidth: 220 }, title: profile.firm }, [profile.name, profile.firm, profile.city].filter(Boolean).join(" \xB7 ")) : null;
+}
+var preferencesUrl = "/v1/dsh/plugin-api/api/juscite-workspace/profile-preferences";
+async function preferencesRequest(body) {
+  const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(preferencesUrl, body ? "POST" : "GET", body ? JSON.stringify(body) : void 0);
+  const value = JSON.parse(r.body);
+  if (!r.ok || value.ok === false) throw new Error(value.message || value.error?.message || "\u663E\u793A\u504F\u597D\u672A\u4FDD\u5B58");
+  return value;
+}
+function DisplayPreferences() {
+  const [loaded, setLoaded] = useState6(null);
+  const [nickname, setNickname] = useState6(""), [reviewer, setReviewer] = useState6("");
+  const [busyKey, setBusyKey] = useState6(""), [notice, setNotice] = useState6(""), [error, setError] = useState6("");
+  useEffect7(() => {
+    let live = true;
+    preferencesRequest().then((value) => {
+      if (live) {
+        setLoaded({ nickname: value.nickname || "", contractReviewerName: value.contractReviewerName || "" });
+        setNickname(value.nickname || "");
+        setReviewer(value.contractReviewerName || "");
+      }
+    }).catch((err) => {
+      if (live) setError(err.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const save = async (key, value) => {
+    setBusyKey(key);
+    setNotice("");
+    setError("");
+    try {
+      const result = await preferencesRequest({ [key]: value });
+      const next = { nickname: result.nickname || "", contractReviewerName: result.contractReviewerName || "" };
+      setLoaded(next);
+      setNickname(next.nickname);
+      setReviewer(next.contractReviewerName);
+      setNotice(key === "nickname" ? "\u754C\u9762\u6635\u79F0\u5DF2\u4FDD\u5B58\u3002" : "\u5408\u540C\u5BA1\u67E5\u4EBA\u540D\u5DF2\u4FDD\u5B58\u3002");
+    } catch (err) {
+      setError(err.message);
+      setNickname(loaded?.nickname || "");
+      setReviewer(loaded?.contractReviewerName || "");
+    } finally {
+      setBusyKey("");
+    }
+  };
+  const row = (key, label, value, setValue, testId) => h3(
+    "div",
+    { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 10 } },
+    h3(
+      "label",
+      { style: { flex: "1 1 220px" } },
+      label,
+      h3("input", { "aria-label": label, "data-display-preference": testId, value, style: { ...control, display: "block", width: "100%", boxSizing: "border-box", marginTop: 4 }, onChange: (event) => setValue(event.target.value) })
+    ),
+    h3("button", { type: "button", style: control, disabled: busyKey !== "", onClick: () => {
+      void save(key, value);
+    } }, busyKey === key ? "\u6B63\u5728\u4FDD\u5B58\u2026" : "\u4FDD\u5B58"),
+    h3("button", { type: "button", style: control, disabled: busyKey !== "", onClick: () => {
+      void save(key, "");
+    } }, "\u6E05\u7A7A")
+  );
+  return h3(
+    "section",
+    { "data-display-preferences": "", style: { marginTop: 24, padding: 20, border: "1px solid var(--ds-border)", borderRadius: 8 } },
+    h3("h3", { style: { fontSize: 18, marginBottom: 8 } }, "\u663E\u793A\u504F\u597D"),
+    h3("p", { style: { color: "var(--ds-text-muted)" } }, "\u754C\u9762\u6635\u79F0\u53EA\u7528\u4E8E\u672C\u673A\u754C\u9762\u663E\u793A\uFF1B\u5408\u540C\u5BA1\u67E5\u4EBA\u540D\u5728\u521B\u5EFA\u5BA1\u67E5\u4EFB\u52A1\u65F6\u968F\u4EFB\u52A1\u5FEB\u7167\u4E3A\u5C55\u793A\u6807\u7B7E\uFF08\u5BFC\u51FA\u4EC5\u4F5C\u663E\u793A\uFF0C\u4E0D\u4F5C\u7B7E\u7AE0\u6216\u5BA1\u8BA1\u8EAB\u4EFD\uFF09\u3002\u4E24\u9879\u5404\u81EA\u72EC\u7ACB\u4FDD\u5B58\u4E0E\u6E05\u7A7A\uFF0C\u4E92\u4E0D\u8986\u76D6\u3002"),
+    row("nickname", "\u754C\u9762\u6635\u79F0", nickname, setNickname, "nickname"),
+    row("contractReviewerName", "\u5408\u540C\u5BA1\u67E5\u4EBA\u540D", reviewer, setReviewer, "reviewer"),
+    notice && h3("p", { role: "status", style: { marginTop: 12 } }, notice),
+    error && h3("p", { role: "alert", style: { marginTop: 12, color: "var(--ds-danger)" } }, error)
+  );
 }
 var webSearchUrl = "/v1/dsh/plugin-api/api/juscite-workspace/websearch/config";
 var providerLabels = { brave: "Brave Search", tavily: "Tavily" };

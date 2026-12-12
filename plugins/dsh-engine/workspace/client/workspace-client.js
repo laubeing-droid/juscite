@@ -216,7 +216,7 @@ import { Recording } from './voice/audio.ts'
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(WebSearchPanel), h(AccessPanel))
+      h(DisplayPreferences), h(WebSearchPanel), h(AccessPanel))
   }
   /* P13-W16（K0245）导入旧画像：粘贴/选择旧画像 JSON → 服务端预览（不落盘）→
      merged/skipped/unrecognized 三列如实展示 → 用户点「确认导入」才落盘；
@@ -261,6 +261,47 @@ import { Recording } from './voice/audio.ts'
       return () => { live = false; window.removeEventListener(eventName, changed) }
     }, [])
     return profile?.name ? h('div', { style: { fontSize: 12, color: 'var(--ds-text-muted)', maxWidth: 220 }, title: profile.firm }, [profile.name, profile.firm, profile.city].filter(Boolean).join(' · ')) : null
+  }
+  /* P04-W52（C004）：显示偏好——界面昵称与合同审查人名两行输入框，各自独立
+     「保存」「清空」（清空=提交空串）；每次只提交本行字段，两值互不覆盖；保存失败
+     输入框还原为加载值并显示错误；页面加载 GET 回显。昵称只在本插件界面显示使用，
+     不传给任何模型或 cases prompt；合同审查人名仅在创建审查时随任务快照为展示标签。 */
+  const preferencesUrl = '/v1/dsh/plugin-api/api/juscite-workspace/profile-preferences'
+  async function preferencesRequest(body) {
+    const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(preferencesUrl, body ? 'POST' : 'GET', body ? JSON.stringify(body) : undefined)
+    const value = JSON.parse(r.body)
+    if (!r.ok || value.ok === false) throw new Error(value.message || value.error?.message || '显示偏好未保存')
+    return value
+  }
+  function DisplayPreferences() {
+    const [loaded, setLoaded] = useState(null)
+    const [nickname, setNickname] = useState(''), [reviewer, setReviewer] = useState('')
+    const [busyKey, setBusyKey] = useState(''), [notice, setNotice] = useState(''), [error, setError] = useState('')
+    useEffect(() => { let live = true; preferencesRequest().then(value => { if (live) { setLoaded({ nickname: value.nickname || '', contractReviewerName: value.contractReviewerName || '' }); setNickname(value.nickname || ''); setReviewer(value.contractReviewerName || '') } }).catch(err => { if (live) setError(err.message) }); return () => { live = false } }, [])
+    const save = async (key, value) => {
+      setBusyKey(key); setNotice(''); setError('')
+      try {
+        const result = await preferencesRequest({ [key]: value })
+        const next = { nickname: result.nickname || '', contractReviewerName: result.contractReviewerName || '' }
+        setLoaded(next); setNickname(next.nickname); setReviewer(next.contractReviewerName)
+        setNotice(key === 'nickname' ? '界面昵称已保存。' : '合同审查人名已保存。')
+      } catch (err) {
+        setError(err.message)
+        setNickname(loaded?.nickname || ''); setReviewer(loaded?.contractReviewerName || '')
+      } finally { setBusyKey('') }
+    }
+    const row = (key, label, value, setValue, testId) => h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 } },
+      h('label', { style: { flex: '1 1 220px' } }, label,
+        h('input', { 'aria-label': label, 'data-display-preference': testId, value, style: { ...control, display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4 }, onChange: event => setValue(event.target.value) })),
+      h('button', { type: 'button', style: control, disabled: busyKey !== '', onClick: () => { void save(key, value) } }, busyKey === key ? '正在保存…' : '保存'),
+      h('button', { type: 'button', style: control, disabled: busyKey !== '', onClick: () => { void save(key, '') } }, '清空'))
+    return h('section', { 'data-display-preferences': '', style: { marginTop: 24, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
+      h('h3', { style: { fontSize: 18, marginBottom: 8 } }, '显示偏好'),
+      h('p', { style: { color: 'var(--ds-text-muted)' } }, '界面昵称只用于本机界面显示；合同审查人名在创建审查任务时随任务快照为展示标签（导出仅作显示，不作签章或审计身份）。两项各自独立保存与清空，互不覆盖。'),
+      row('nickname', '界面昵称', nickname, setNickname, 'nickname'),
+      row('contractReviewerName', '合同审查人名', reviewer, setReviewer, 'reviewer'),
+      notice && h('p', { role: 'status', style: { marginTop: 12 } }, notice),
+      error && h('p', { role: 'alert', style: { marginTop: 12, color: 'var(--ds-danger)' } }, error))
   }
   /* P05-W21：网络搜索配置小区块（A1247）：两 provider 单独密钥（keychain 值不
      回显）、选用单选、限流等待/真实来源状态展示。放现有设置面板，不新增页面 slot。 */

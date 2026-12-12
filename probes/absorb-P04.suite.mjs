@@ -1514,3 +1514,289 @@ section('P04-W11', 'Playbook 全生命周期：编译导入/编辑共享/审查�
     await rig.close();
   }
 });
+
+section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查人名显示偏好', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+
+  // —— 纯函数直 import 真插件模块（parseVerdicts：闭集/重复冲突/缺项补录/纯序号/围栏/半截）——
+  const reviewModule = await import('../plugins/dsh-engine/cases/contract-reviews.js');
+  const closedSet = reviewModule.parseVerdicts('[{"changeId":"A","verdict":"maybe","reason":"x"}]', ['A']);
+  assert.equal(closedSet.verdicts.length, 1, '闭集外项不进结果（缺项补录一条）');
+  assert.equal(closedSet.verdicts[0].verdict, 'review', '闭集外取值按缺项补录为 review');
+  assert.equal(closedSet.verdicts[0].inferred, true, '补录项标 inferred:true');
+  const dup = reviewModule.parseVerdicts('[{"changeId":"A","verdict":"accept","reason":"先值"},{"changeId":"A","verdict":"reject","reason":"后值"}]', ['A']);
+  assert.equal(dup.verdicts.length, 1, '重复 changeId 只保留一条');
+  assert.equal(dup.verdicts[0].verdict, 'accept', '重复 changeId 保留先值不后值覆盖');
+  assert.deepEqual(dup.conflicts, ['A'], '重复 changeId 记冲突');
+  assert.deepEqual(dup.missing, [], '全覆盖时 missing 为空');
+  const backfill = reviewModule.parseVerdicts('[{"changeId":"A","verdict":"accept","reason":"r"}]', ['A', 'B']);
+  assert.deepEqual(backfill.missing, ['B'], '未覆盖 id 记入 missing');
+  assert.equal(backfill.verdicts[1].verdict, 'review', '缺项按 review 补录');
+  assert.equal(backfill.verdicts[1].inferred, true, '缺项补录标 inferred:true');
+  const ordinal = reviewModule.parseVerdicts('[{"changeId":"1","verdict":"accept","reason":"r"}]', ['C-1']);
+  assert.equal(ordinal.verdicts[0].verdict, 'review', '纯序号不当身份（丢弃后缺项补录）');
+  assert.deepEqual(ordinal.missing, ['C-1'], '纯序号项不入结果集');
+  const fenced = reviewModule.parseVerdicts('前置说明\n```json\n[{"changeId":"A","verdict":"reject","reason":"触碰底线"}]\n```', ['A']);
+  assert.equal(fenced.verdicts[0].verdict, 'reject', '剥 ``` 围栏后可解析（含前置文本）');
+  assert.equal(fenced.verdicts[0].reason, '触碰底线', 'reason 非空项原样保留');
+  assert.equal(reviewModule.parseVerdicts('[{"changeId":"A","verdict":"acc', ['A']), null, '半截 JSON 返回 null');
+  assert.equal(reviewModule.parseVerdicts('不是数组', ['A']), null, '非数组返回 null');
+  assert.deepEqual(reviewModule.parseVerdicts('[]', ['A']).missing, ['A'], '模型输出空数组时输入项按缺项补录');
+  assert.equal(reviewModule.parseVerdicts('没有任何括号', ['A']), null, '无 JSON 数组形状返回 null');
+
+  // —— 隔离资料根 + fake turn transport（合成材料，零模型 API）——
+  const NICK_SENTINEL = '界面昵称保密值';
+  const REVIEWER_V1 = '快照审查人甲', REVIEWER_V2 = '快照审查人乙';
+  const verdictScript = new Map([
+    ['C-001', 'accept'], ['C-002', 'review'], ['C-003', 'reject'], ['C-004', 'accept'],
+    ['C-005', 'review'], ['C-006', 'review'], ['C-007', 'accept'], ['C-008', 'reject'],
+  ]);
+  const reasonScript = new Map([
+    ['C-001', '常规修改，无害'], ['C-002', '条款力度待谈判'], ['C-003', '单方偏向对方'], ['C-004', '文字校订，无碍'],
+    ['C-005', '缺少适用规则：规则快照无该条款'], ['C-006', '缺少上下文：before 超出可见范围'],
+    ['C-007', '有利于我方'], ['C-008', '触碰底线条款'],
+  ]);
+  const fakeVerdictText = ids => JSON.stringify(ids.map(id => ({ changeId: id, verdict: verdictScript.get(id) || 'review', reason: reasonScript.get(id) || '待人工核对' })));
+  // 8 条合成变更：同文四处不同 scope/语境 4 个不同 changeId、1 缺规则、1 缺上下文、2 正常
+  const sameBefore = '验收合格后三十日内支付。', sameAfter = '验收合格后十日内支付。';
+  const triageChanges = [
+    { changeId: 'C-001', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'deletion', before: sameBefore, after: '', scope: '第一条付款' },
+    { changeId: 'C-002', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'replacement', before: sameBefore, after: sameAfter, scope: '第五条验收' },
+    { changeId: 'C-003', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'insertion', before: '', after: '对方享有无条件解约权', scope: '第九条解除' },
+    { changeId: 'C-004', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'deletion', before: sameBefore, after: '', scope: '附件三商务' },
+    { changeId: 'C-005', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'replacement', before: '尽调过渡期九十日', after: '尽调过渡期六十日', scope: '第四条尽调' },
+    { changeId: 'C-006', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'deletion', before: '（超出上下文的长段引用……）', after: '', scope: '未知位置' },
+    { changeId: 'C-007', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'insertion', before: '', after: '双方互负保密义务', scope: '第二条保密' },
+    { changeId: 'C-008', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'replacement', before: '赔偿上限为一百万元', after: '赔偿不设上限', scope: '第六条责任' },
+  ];
+  const RULES_SNAPSHOT = '我方常用立场：付款期限不超过十五日；赔偿上限一百万元；不得出现单方解约权。底线：无限责任条款一票否决。';
+  const halfText = '[{"changeId":"D-1","verdict":"acc';
+  let threadSeq = 0, turnSeq = 0;
+  const turnTexts = new Map();            // turnId → 最终 assistant_text
+  const turnPolls = new Map();            // turnId → GET 轮询次数
+  const turnsByClientRequest = new Map(); // clientRequestId → turnId（同 ID 幂等回同回合）
+  const clientRequestCreates = new Map(); // clientRequestId → 实际建回合次数
+  const triageTurnBodies = [];            // 每次真实创建的分诊回合请求体
+  let mode = 'ok';                        // 'ok' | 'half' | 'stream-drop' | 'hang'
+  const send = (res, value) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs', 'workspace'], extra: async (req, res) => {
+    if (!String(req.url).startsWith('/v1/threads')) return false;
+    const u = new URL(req.url, 'http://127.0.0.1');
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    if (req.method === 'POST' && u.pathname === '/v1/threads') { send(res, { id: 'tri-thread-' + (++threadSeq) }); return true; }
+    if (req.method === 'POST' && /\/v1\/threads\/[^/]+\/turns$/.test(u.pathname)) {
+      const clientRequestId = String(body.clientRequestId || '');
+      if (turnsByClientRequest.has(clientRequestId)) { send(res, { turnId: turnsByClientRequest.get(clientRequestId) }); return true; }
+      const turnId = 'tri-turn-' + (++turnSeq);
+      turnsByClientRequest.set(clientRequestId, turnId);
+      clientRequestCreates.set(clientRequestId, (clientRequestCreates.get(clientRequestId) || 0) + 1);
+      triageTurnBodies.push(body);
+      turnPolls.set(turnId, 0);
+      const listed = ((String(body.prompt || '').match(/对手方变更清单（每行一条，changeId 为稳定身份）：\n([\s\S]*)$/) || [])[1] || '')
+        .split('\n').filter(Boolean).map(line => JSON.parse(line.replace(/^\d+\. /, '')));
+      if (mode === 'half') turnTexts.set(turnId, halfText);
+      else if (mode === 'hang') turnTexts.set(turnId, '');
+      else turnTexts.set(turnId, fakeVerdictText(listed.map(item => item.changeId)));
+      send(res, { turnId });
+      return true;
+    }
+    const poll = /\/v1\/threads\/[^/]+\/turns\/([^/]+)$/.exec(u.pathname);
+    if (poll && req.method === 'GET') {
+      const turnId = poll[1];
+      const nth = (turnPolls.get(turnId) || 0) + 1;
+      turnPolls.set(turnId, nth);
+      const text = turnTexts.get(turnId) || '';
+      if (mode === 'hang') { send(res, { status: 'running' }); return true; }
+      if (mode === 'stream-drop' && nth >= 2) { res.destroy(); return true; }
+      if (mode === 'stream-drop' && nth === 1) { send(res, { status: 'running', items: text ? [{ kind: 'assistant_text', text }] : [] }); return true; }
+      send(res, { status: 'completed', items: text ? [{ kind: 'assistant_text', text }] : [] });
+      return true;
+    }
+    send(res, {}); return true;
+  } });
+
+  try {
+    const casesApi = async (path, payload) => rig.request(path, payload, 'cases');
+    const getPrefs = async () => rig.request('/profile-preferences', undefined, 'workspace');
+    const postPrefs = async (payload) => rig.request('/profile-preferences', payload, 'workspace');
+
+    // —— 预期四组（偏好）：初始为空 → 两字段独立保存互不覆盖 → 控制字符/超长 400 → 重启后保留 → 清空一项不影响另一项 ——
+    const initial = await getPrefs();
+    assert.equal(initial.status, 200, 'GET profile-preferences 路由挂载：' + JSON.stringify(initial.body));
+    assert.deepEqual({ nickname: initial.body.nickname, contractReviewerName: initial.body.contractReviewerName }, { nickname: '', contractReviewerName: '' }, '本机偏好初始为空');
+    const setNick = await postPrefs({ nickname: NICK_SENTINEL });
+    assert.equal(setNick.status, 200, '独立保存昵称：' + JSON.stringify(setNick.body));
+    assert.equal(setNick.body.nickname, NICK_SENTINEL);
+    assert.equal(setNick.body.contractReviewerName, '', '只提交本行字段，另一字段不受影响');
+    const afterNick = await getPrefs();
+    assert.deepEqual({ nickname: afterNick.body.nickname, contractReviewerName: afterNick.body.contractReviewerName }, { nickname: NICK_SENTINEL, contractReviewerName: '' }, '回显：昵称已存、审查人名仍空');
+    const setReviewer = await postPrefs({ contractReviewerName: REVIEWER_V1 });
+    assert.equal(setReviewer.status, 200);
+    assert.equal(setReviewer.body.nickname, NICK_SENTINEL, '保存审查人名不动昵称');
+    const controlReject = await postPrefs({ nickname: '坏值\x01控制字符' });
+    assert.equal(controlReject.status, 400, '控制字符拒绝：' + controlReject.status);
+    assert.equal(controlReject.body.ok, false);
+    assert.equal(controlReject.body.code, 'invalid_request', '错误风格与 profile.js 一致（invalid_request）');
+    const longReject = await postPrefs({ contractReviewerName: '长'.repeat(61) });
+    assert.equal(longReject.status, 400, '超过 60 字符拒绝：' + longReject.status);
+    const unchanged = await getPrefs();
+    assert.deepEqual({ nickname: unchanged.body.nickname, contractReviewerName: unchanged.body.contractReviewerName }, { nickname: NICK_SENTINEL, contractReviewerName: REVIEWER_V1 }, '写入异常不报成功且原值不被破坏');
+    await rig.reopen();
+    const afterRestart = await getPrefs();
+    assert.deepEqual({ nickname: afterRestart.body.nickname, contractReviewerName: afterRestart.body.contractReviewerName }, { nickname: NICK_SENTINEL, contractReviewerName: REVIEWER_V1 }, '重启后偏好文件持久（原子 JSON 档）');
+
+    // —— 底料：非诉项目 + 一份审查任务（reviewId 关联分诊留档）——
+    const project = (await casesApi('/nonlit/save', { title: 'P04-W52 探针项目', party_name: '合成对方', kind: 'nonlit', status: 'active' })).body.project;
+    const created = await casesApi('/nonlit/reviews/create', { project_id: project.id, title: 'R1对手方变更分诊审查', stance: '服务接受方', text: '第一条　验收合格后三十日内支付。\n第二条　双方互负保密义务。\n第六条　赔偿上限为一百万元。' });
+    assert.equal(created.status, 200, '审查任务创建：' + JSON.stringify(created.body).slice(0, 200));
+    assert.equal(created.body.review.reviewerName, REVIEWER_V1, '第一个任务 reviewerName=当时偏好');
+    const reviewId = created.body.review.id;
+    const postTriage = async (changes, rulesSnapshot = RULES_SNAPSHOT, id = reviewId) => casesApi('/nonlit/reviews/changes/triage', { changes, rulesSnapshot, reviewId: id });
+    const triageRows = async (id = reviewId) => (await rig.request('/nonlit/reviews/changes/triage?reviewId=' + encodeURIComponent(id), undefined, 'cases')).body.triages;
+
+    // —— 预期一组：8 条各得 verdict+理由；同文四处按 scope 分列不合并；缺规则/缺上下文=review 且写明缺什么；不自动 accept ——
+    mode = 'ok';
+    const first = await postTriage(triageChanges);
+    assert.equal(first.status, 200, '分诊路由：' + JSON.stringify(first.body).slice(0, 200));
+    assert.equal(first.body.ok, true, '分诊完成 ok:true');
+    const verdicts = first.body.triage.verdicts;
+    assert.equal(verdicts.length, 8, '8 条各得结论（无缺项）');
+    assert.deepEqual(first.body.triage.missing, [], '全覆盖 missing 空');
+    assert.deepEqual(first.body.triage.conflicts, [], '无重复冲突');
+    assert.deepEqual(verdicts.map(item => item.changeId), triageChanges.map(item => item.changeId), '同文四处按 scope 分列 4 个不同 changeId 一一对应不合并');
+    assert.ok(verdicts.every(item => ['accept', 'review', 'reject'].includes(item.verdict) && item.reason), '每条 verdict 在闭集且理由非空');
+    const c5 = verdicts.find(item => item.changeId === 'C-005'), c6 = verdicts.find(item => item.changeId === 'C-006');
+    assert.equal(c5.verdict, 'review', '缺规则条 verdict=review');
+    assert.match(c5.reason, /缺少适用规则/, '缺规则理由写明缺什么');
+    assert.equal(c6.verdict, 'review', '缺上下文条 verdict=review');
+    assert.match(c6.reason, /缺少上下文/, '缺上下文理由写明缺什么');
+    assert.deepEqual(verdicts.filter(item => item.changeId === 'C-005' || item.changeId === 'C-006').map(item => item.verdict), ['review', 'review'], '服务端不把待审自动升级为接受（不自动 accept）');
+    assert.ok(verdicts.every(item => item.inferred !== true), '全覆盖时无 inferred 补录');
+    const savedRows = await triageRows();
+    assert.equal(savedRows.filter(row => row.status === 'final').length, 8, '8 条 final 留档');
+    assert.deepEqual([...new Set(savedRows.map(row => row.change_id))].sort(), [...triageChanges.map(item => item.changeId)].sort(), '留档 change_id 与输入一一对应');
+    const promptBody = triageTurnBodies[0];
+    assert.equal(promptBody.toolPolicy, 'none', '真实 Pi turn toolPolicy=none');
+    assert.match(promptBody.prompt, /不得自动放行/, 'TRIAGE_PROMPT 逐段转写进回合提示');
+    assert.ok(promptBody.prompt.includes(RULES_SNAPSHOT), '规则快照全文随回合注入');
+    assert.ok(!promptBody.prompt.includes(NICK_SENTINEL), '界面昵称不出现在模型 prompt');
+    assert.equal(typeof promptBody.clientRequestId, 'string', 'clientRequestId 已生成');
+    assert.ok(promptBody.clientRequestId.startsWith('triage:'), 'clientRequestId=triage:+入参稳定摘要');
+    const firstClientRequestId = first.body.clientRequestId;
+
+    // —— 预期二（幂等）：同入参重试同 clientRequestId、同结果、不重发回合 ——
+    const replay = await postTriage(triageChanges);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.body.ok, true);
+    assert.deepEqual(replay.body.triage, first.body.triage, '同入参重试幂等同结果');
+    assert.equal(replay.body.clientRequestId, firstClientRequestId, '同一入参重试同 clientRequestId');
+    assert.equal(clientRequestCreates.get(firstClientRequestId), 1, '同 clientRequestId 幂等：不重发付费回合');
+
+    // —— 必补·失败：changeId 缺失/入参重复 400；读回缺 reviewId 400 ——
+    const missingId = await casesApi('/nonlit/reviews/changes/triage', { changes: [{ documentId: 'doc-9' }], rulesSnapshot: RULES_SNAPSHOT });
+    assert.equal(missingId.status, 400, 'changeId 缺失 400：' + missingId.status);
+    assert.match(missingId.body.message, /changeId/);
+    const dupInput = await casesApi('/nonlit/reviews/changes/triage', { changes: [{ changeId: 'X-1' }, { changeId: 'X-1' }], rulesSnapshot: RULES_SNAPSHOT });
+    assert.equal(dupInput.status, 400, '入参重复 changeId 400：' + dupInput.status);
+    assert.match(dupInput.body.message, /重复/);
+    const noReviewId = await rig.request('/nonlit/reviews/changes/triage', undefined, 'cases');
+    assert.equal(noReviewId.status, 400, '读回缺 reviewId 400：' + noReviewId.status);
+
+    // —— 预期二（半截 JSON）：triage_incomplete + raw 留档，不声称已全部分诊 ——
+    mode = 'half';
+    const half = await postTriage([{ changeId: 'D-1', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'deletion', before: sameBefore, after: '', scope: '半截回放' }, { changeId: 'D-2', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'insertion', before: '', after: '新增条款', scope: '半截回放' }]);
+    assert.equal(half.status, 200, '半截 JSON 返回信封：' + half.status);
+    assert.equal(half.body.ok, false, '不声称 ok');
+    assert.equal(half.body.code, 'triage_incomplete', '具名 triage_incomplete');
+    assert.equal(half.body.rawSaved, true, 'rawSaved:true');
+    const halfRows = await triageRows();
+    const dRows = halfRows.filter(row => row.change_id === 'D-1' || row.change_id === 'D-2');
+    assert.equal(dRows.length, 2, 'D-1/D-2 各留档一行');
+    assert.ok(dRows.every(row => row.status === 'raw'), '半截 JSON 以 status=raw 留档（不冒充 final）');
+    assert.ok(dRows.every(row => { try { return JSON.parse(row.raw_json).raw === halfText } catch { return false } }), 'raw_json 存模型原文');
+    assert.equal(halfRows.filter(row => (row.change_id === 'D-1' || row.change_id === 'D-2') && row.status === 'final').length, 0, '无部分 final 结果冒全量');
+
+    // —— 预期二（断流）：完整 JSON 已得、尾帧丢失 → salvage 正常落库 ——
+    mode = 'stream-drop';
+    const salvaged = await postTriage([{ changeId: 'E-1', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'deletion', before: sameBefore, after: '', scope: '断流回放' }, { changeId: 'E-2', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'insertion', before: '', after: '双方互负保密义务', scope: '断流回放' }]);
+    assert.equal(salvaged.status, 200, '断流抢救：' + JSON.stringify(salvaged.body).slice(0, 200));
+    assert.equal(salvaged.body.ok, true, '完整 JSON 已得 → 抢救成功');
+    assert.equal(salvaged.body.salvaged, true, '回执标 salvaged:true（收尾丢失仍落库）');
+    assert.ok(salvaged.body.triage.verdicts.every(item => ['accept', 'review', 'reject'].includes(item.verdict) && item.reason), '抢救结果契约齐');
+    const eRows = (await triageRows()).filter(row => row.change_id === 'E-1' || row.change_id === 'E-2');
+    assert.equal(eRows.filter(row => row.status === 'final').length, 2, '断流完整 JSON 正常落库（final）');
+
+    // —— 必补·取消：中断不重试不 fallback，无部分 final 结果冒全量 ——
+    mode = 'hang';
+    const beforeCancelCreates = [...clientRequestCreates.values()].reduce((sum, n) => sum + n, 0);
+    const beforeCancelThreads = threadSeq;
+    const route = rig.host.connectionFetchResolve('/api/juscite-cases/nonlit/reviews/changes/triage');
+    assert.ok(route, 'cases 分诊路由可解析');
+    const controller = new AbortController();
+    const cancelPromise = route.fetch(new Request(rig.base + '/api/juscite-cases/nonlit/reviews/changes/triage', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ changes: [{ changeId: 'F-1', documentId: 'doc-9', baseRevision: '2', author: '对方律所', type: 'deletion', before: sameBefore, after: '', scope: '取消回放' }], rulesSnapshot: RULES_SNAPSHOT, reviewId }),
+      signal: controller.signal,
+    }));
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    controller.abort();
+    let cancelOutcome = '';
+    try { const response = await cancelPromise; cancelOutcome = 'status:' + response.status; }
+    catch (error) { cancelOutcome = 'rejected:' + (error && error.name); }
+    assert.match(cancelOutcome, /status:5|abort/i, '取消后回合请求中断（' + cancelOutcome + '）');
+    await new Promise(resolve => setTimeout(resolve, 800));
+    const afterCancelCreates = [...clientRequestCreates.values()].reduce((sum, n) => sum + n, 0);
+    assert.equal(afterCancelCreates, beforeCancelCreates + 1, '取消只发过一次回合（不重试不 fallback）');
+    assert.equal(threadSeq, beforeCancelThreads + 1, '取消后不再新建会话调用');
+    const fRows = (await triageRows()).filter(row => row.change_id === 'F-1');
+    assert.equal(fRows.filter(row => row.status === 'final').length, 0, '取消后无部分 final 结果冒全量');
+
+    // —— 预期三：审查人名快照——老任务不随新偏好漂移；displayAuthor=快照或输入 author；DOCX author 语义不变 ——
+    const setReviewerV2 = await postPrefs({ contractReviewerName: REVIEWER_V2 });
+    assert.equal(setReviewerV2.status, 200);
+    assert.equal(setReviewerV2.body.nickname, NICK_SENTINEL, '改审查人名不动昵称');
+    const second = await casesApi('/nonlit/reviews/create', { project_id: project.id, title: 'R2换任后审查', stance: '服务接受方', text: '第一条　内容一。\n' });
+    assert.equal(second.status, 200);
+    assert.equal(second.body.review.reviewerName, REVIEWER_V2, '第二个任务用新偏好快照');
+    const firstAgain = await rig.request('/nonlit/reviews/item?id=' + encodeURIComponent(reviewId), undefined, 'cases');
+    assert.equal(firstAgain.body.review.reviewerName, REVIEWER_V1, '老任务不随新偏好漂移');
+    // 版本冲突沿用主链：expectedRevision 不符 409
+    const conflict = await casesApi('/nonlit/reviews/export', { id: reviewId, expectedRevision: 99999, author: '探针署名A' });
+    assert.equal(conflict.status, 409, 'expectedRevision 不符 409（审查主链沿用）：' + conflict.status);
+    const exportFirst = await casesApi('/nonlit/reviews/export', { id: reviewId, expectedRevision: firstAgain.body.review.revision, author: '探针署名A' });
+    assert.equal(exportFirst.status, 200, '导出：' + JSON.stringify(exportFirst.body).slice(0, 200));
+    assert.equal(exportFirst.body.displayAuthor, REVIEWER_V1, 'displayAuthor=快照（展示标签优先）');
+    assert.equal(exportFirst.body.review.last_export.author, '探针署名A', 'DOCX 修订 author 字段语义不变仍用 input.author（不作签章/审计身份）');
+    // 清空偏好后新任务快照为空 → displayAuthor 回退输入 author
+    const clearReviewer = await postPrefs({ contractReviewerName: '' });
+    assert.equal(clearReviewer.status, 200);
+    assert.equal(clearReviewer.body.nickname, NICK_SENTINEL, '清空一项不影响另一项（昵称保留）');
+    assert.equal(clearReviewer.body.contractReviewerName, '', '空串=清空该字段');
+    const third = await casesApi('/nonlit/reviews/create', { project_id: project.id, title: 'R3偏好清空后审查', stance: '服务接受方', text: '第一条　内容一。\n' });
+    assert.equal(third.status, 200);
+    assert.equal(third.body.review.reviewerName, '', '偏好清空后新任务快照为空');
+    const exportThird = await casesApi('/nonlit/reviews/export', { id: third.body.review.id, expectedRevision: third.body.review.revision, author: '探针署名C' });
+    assert.equal(exportThird.status, 200);
+    assert.equal(exportThird.body.displayAuthor, '探针署名C', 'displayAuthor 缺省回输入 author');
+
+    // —— 预期五（构建面）：三客户端产物含本包标记；docs 徽标只展示跳转无自动处置 ——
+    const builtCases = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    assert.ok(builtCases.includes('data-change-triage') && builtCases.includes('对手方变更分诊'), 'cases 产物含分诊入口与面板');
+    assert.ok(builtCases.includes('data-triage-incomplete'), 'cases 产物含 triage_incomplete 提示标记');
+    assert.ok(builtCases.includes('juscite:open-contract-review'), 'cases 产物含 docs 跳转监听');
+    const builtDocs = readFileSync(join(process.cwd(), 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
+    assert.ok(builtDocs.includes('data-triage-verdict'), 'docs 产物含 verdict 徽标标记');
+    assert.ok(builtDocs.includes('juscite:open-contract-review'), 'docs 徽标点击走跳转事件（非自动接受/拒绝）');
+    assert.ok(!builtDocs.includes('changes/triage", {'), 'docs 侧无分诊处置 POST 调用（只读展示）');
+    const builtWorkspace = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    assert.ok(builtWorkspace.includes('data-display-preferences'), 'workspace 产物含显示偏好小节');
+    assert.ok(builtWorkspace.includes('profile-preferences'), 'workspace 产物接偏好路由');
+  } finally {
+    await rig.close();
+  }
+});

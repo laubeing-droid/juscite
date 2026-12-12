@@ -506,6 +506,9 @@
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
+    // P04-W52（A0147）：cases 分诊 verdict 徽标（changeId → 最新 final 结论）——仅展示
+    // 可跳回 cases 审查页，本面无任何自动接受/拒绝。
+    const [triageMarks, setTriageMarks] = useState(new Map())
     const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [mode, setMode] = useState('editing'), [externalRevision, setExternalRevision] = useState(null)
     const mount = useRef(), toolbar = useRef(), fileInput = useRef(), editor = useRef(), documentRef = useRef(), dirtyRef = useRef(false), changeSequence = useRef(0), alive = useRef(true), operation = useRef(false), savePromise = useRef(), cursor = useRef('0'), openSequence = useRef(0)
     // P01-W11：模板 stage 准入区 + LibreOffice 缺件引导状态。
@@ -826,6 +829,25 @@
         const hit = (item.changeIds || item.change_ids || []).map(String).find(id => byChange.has(id))
         return hit ? { ...item, status: byChange.get(hit).status, revision: byChange.get(hit).revision } : item
       }))
+    }
+    // P04-W52（A0147）：拉当前文书关联审查（sessionStorage 'jc.lastReviewId'）的分诊
+    // 留档，按 changeId 取最新 final 结论作徽标数据；无关联审查清空，无匹配不显示。
+    const refreshTriageMarks = async () => {
+      const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      if (!reviewId || !documentRef.current) { if (alive.current) setTriageMarks(new Map()); return }
+      const result = await apiCases('nonlit/reviews/changes/triage?reviewId=' + encodeURIComponent(reviewId))
+      const marks = new Map()
+      for (const row of result.triages || []) {
+        const id = String(row.change_id)
+        if (!marks.has(id) && row.status === 'final' && ['accept', 'review', 'reject'].includes(row.verdict)) marks.set(id, row)
+      }
+      if (alive.current) setTriageMarks(marks)
+    }
+    const openTriageReview = () => {
+      const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      if (!reviewId) return
+      window.dispatchEvent(new CustomEvent('juscite:open-contract-review', { detail: { reviewId } }))
+      if (alive.current) setNotice('已通知 cases 打开合同审查 ' + reviewId + '（若 cases 页未打开，请从侧栏进入）。')
     }
     // P03-W04（G012）：三种粒度批量审阅确认——把勾选的 w:id 集合 POST /docx/decide；
     // 空字面/空作者筛不出工作集（空子串不许隐式全选）；编辑器先保存当前工作再发；
@@ -1311,6 +1333,8 @@
       // P03-W04：打开文书即拉 Word 修订清单并按 changeId 批量水合侧栏旧卡状态。
       refreshTracked().catch(() => {})
       hydrateStatuses().catch(() => {})
+      // P04-W52：打开文书顺带拉关联审查的分诊结论（无关联静默清空）。
+      refreshTriageMarks().catch(() => {})
       // P03-W13：打开文书顺带检测上次未结束的外部编辑会话（recoveryPane 数据面）。
       refreshExternalEditSessions().catch(() => {})
       // P03-W09：重开/回稿即读审查快照恢复预览（stale 判定在路由侧按基版比对）与待处理复核请求。
@@ -1544,6 +1568,20 @@
     const after = row => row.insertedText ?? row.replacement?.inserted?.excerpt ?? ''
     const reviewRows = groupAgentChanges(native, proposals)
     const resolvedRows = [...history, ...proposals.filter(row => ['accepted', 'rejected'].includes(row.status) && !history.some(item => item.proposalId === row.id)).map(row => ({ id: 'resolved-' + row.id, author: row.author, deletedText: row.before, insertedText: row.after, paragraphIndex: row.paragraphIndex, baseRevision: row.base_revision ?? row.revision, decision: row.status === 'accepted' ? 'accept' : 'reject' }))]
+    // P04-W52（A0147）：修改卡 verdict 徽标——按卡对应提案的 changeIds 匹配 cases 分诊
+    // 留档，显示建议接受/待审/建议拒绝小徽标（点击跳回 cases 审查页）；无匹配不显示，
+    // 不做任何自动接受/拒绝动作。
+    const verdictLabels = { accept: '建议接受', review: '待审', reject: '建议拒绝' }
+    const verdictStyles = { accept: '#1a7f37', review: '#8a6d3b', reject: 'var(--ds-danger)' }
+    const triageBadgeFor = row => {
+      const proposal = proposals.find(item => item.id === row.proposalId)
+      const ids = (proposal && (proposal.changeIds || proposal.change_ids) || []).map(String)
+      const mark = ids.map(id => triageMarks.get(id)).find(Boolean)
+      if (!mark) return null
+      return h('button', { type: 'button', 'data-triage-verdict': mark.verdict, title: mark.reason || 'cases 分诊结论', onClick: openTriageReview,
+        style: { border: '1px solid ' + (verdictStyles[mark.verdict] || 'var(--ds-border)'), color: verdictStyles[mark.verdict] || 'inherit', borderRadius: 4, padding: '0 6px', fontSize: 12, marginLeft: 8, cursor: 'pointer' } },
+        'AI:' + (verdictLabels[mark.verdict] || mark.verdict))
+    }
     const cardLocation = row => {
       const parts = []
       if (row.paragraphIndex != null && row.paragraphIndex >= 0) parts.push('第 ' + (row.paragraphIndex + 1) + ' 段')
@@ -1553,7 +1591,7 @@
     }
     // P03-W05（A0069）：作者筛选只改可见集合，不隐式处置任何修订。
     const visibleReviewRows = authorFilter === '' ? reviewRows : reviewRows.filter(row => (row.author || '未记作者') === authorFilter)
-    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-author': row.author || '未记作者', 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅')),
+    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-author': row.author || '未记作者', 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅'), triageBadgeFor(row)),
       cardLocation(row) && h('div', { className: 'jd-change-loc' }, cardLocation(row)),
       // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
       (row.author || row.type || row.date) && h('div', { className: 'jd-change-detail' }, '作者 ' + (row.author || '未记录') + ' · ' + ({ ins: '插入', del: '删除', insertion: '插入', deletion: '删除', formatting: '格式' }[row.type] || (row.type || '类型未记录')) + ' · 日期 ' + (row.date || '未记录')),
