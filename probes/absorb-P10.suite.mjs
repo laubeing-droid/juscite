@@ -1086,3 +1086,173 @@ section('P10-W01', '文档脱敏作业链：源版本绑定、规则 MD 契约�
     }
   }
 })
+
+section('P10-W03', 'LegalTech CC 内置候选、规则映射与公开人工复核', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawn, spawnSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const root = fileURLToPath(new URL('../packaging/assets-src/', import.meta.url));
+  const engine = join(root, 'anonymizer-runtime');
+  const bundle = join(engine, 'dsh-bundle/vendor');
+  const cli = base => join(base, 'packages/engine/dist/cli/lca.js');
+  const out = mkdtempSync(join(tmpdir(), 'juscite-p10-w03-'));
+  const input = join(out, 'input');
+  const source = join(input, 'contract.txt');
+  const rules = join(out, 'rules.json');
+  const vault = join(out, 'vault');
+  const env = { ...process.env, JUSCITE_PYTHON: join(root, 'office-runtime/python/python.exe'), LCA_VAULT_ROOT: vault,
+    PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' };
+  const options = { env, encoding: 'utf8', windowsHide: true, timeout: 30000 };
+  const secrets = ['sk-FAKEfixtureZQ26q97CBXz', 'AKIAFAKEPROBEXYABCDE', 'ghp_FakeProbeABC12345678901',
+    'xoxb-fake-probe-12345', '-----BEGIN PRIVATE KEY-----', 'eyJFakeProbe.ABCdef123.abcDEF456', 'FakeProbe9876'];
+  const body = [
+    '😀电话：１３８００１３８０００。电话：137\u200b99887766。',
+    '法定代表人：欧阳。甲方应于七日内完成审核。',
+    '委托人：中国工商银行。受托人：中国银行。',
+    '星海智能。星海智能科技有限公司（以下简称“星海”）。星海参与复核。另由星海提交。',
+    '金额：6 000元。大写金额：人民币陆仟元整。另写壹佰贰拾捌万元整。',
+    '客服电话：400-800-1234。服务热线：800 800 8888。示例编号：000000。',
+    ...secrets.slice(0, -1).map(value => value + '。'), '口令：' + secrets.at(-1) + '。',
+    '统一社会信用代码：91350100M000100Y44。随机标号：QZ5KJ3QZ5KJ3QZ5KJ3。',
+    '联系人：张三。身份证号：110101199001010010。',
+    '联系人：张三。' + '隔离。'.repeat(30),
+    '适用《中华人民共和国公司法》。附件《甲公司内部通知》。附件《澄明科技有限公司内部通知》。',
+    '远端服务：192.168.10.24。旁路服务：198.51.100.8。合成标记：PROBE_TAG。挡板记号：PROBE_BLOCK。网卡：02:11:22:33:44:55。IMPOSSIBLE_PATTERN。',
+  ].join('\n') + '\n';
+  const read = file => JSON.parse(readFileSync(file, 'utf8'));
+  const run = (base, args, extra) => spawnSync(process.execPath, [cli(base), ...args], { ...options, ...extra });
+  const batch = (base, label, rulesFile) => {
+    const dir = join(out, label);
+    const proc = run(base, ['batch', '--in', input, '--out', dir, ...(rulesFile ? ['--rules', rulesFile] : [])]);
+    assert.equal(proc.status, 0, proc.error?.message || proc.stderr || proc.stdout);
+    return { report: read(join(dir, 'contract.report.json')), selection: read(join(dir, 'contract.selection.json')), dir };
+  };
+  const seen = (result, value, type) => result.selection.items.some(item => item.text === value && (!type || item.type === type));
+  let child, closed, panel;
+  try {
+    mkdirSync(input);
+    mkdirSync(vault);
+    writeFileSync(source, body);
+    writeFileSync(join(input, 'uscc.txt'), '统一社会信用代码：91350100M000100Y44。' + '隔离。'.repeat(20) + '随机标号：91350100M000100Y44。');
+    writeFileSync(join(input, 'org.txt'), '星海智能科技有限公司（以下简称“星海”）。星海参与复核。另由星海提交。');
+    writeFileSync(join(input, 'far.txt'), '联系人：张三。身份证号：' + '隔离。'.repeat(22) + '110101199001010010。');
+    writeFileSync(join(input, 'near.txt'), '联系人：张三。身份证号：110101199001010010。');
+    const changes = { revision: 0, blacklist: { add: ['PROBE_BLOCK'] }, add: [
+      { id: 'probe_force_ip', label: '启用内置 IP', enabled: true, entityType: 'IPV4', pattern: 'IMPOSSIBLE_PATTERN', track: 'entity' },
+      { id: 'probe_user_pattern', label: '合成标记', enabled: true, pattern: 'PROBE_TAG', track: 'entity' },
+      { id: 'probe_disabled_mac', label: '停用 MAC', enabled: false, entityType: 'MAC_ADDRESS', pattern: 'IMPOSSIBLE_MAC', track: 'entity' },
+    ] };
+    const applied = run(engine, ['rules', 'apply', '--rules', rules], { input: JSON.stringify(changes) });
+    assert.equal(applied.status, 0, applied.stderr);
+    const baseline = batch(engine, 'baseline');
+    const current = batch(engine, 'forced', rules);
+    const repeat = batch(bundle, 'bundled', rules);
+    assert.deepEqual(readFileSync(join(engine, 'python/lcc_bridge.py')), readFileSync(join(bundle, 'python/lcc_bridge.py')));
+    assert.deepEqual(repeat.selection, current.selection, '两个 CLI 同文同规则返回同一候选');
+    assert.deepEqual(repeat.report.items, current.report.items, '同文重跑保持候选 ID 和编号');
+    assert.deepEqual(repeat.report.engine, current.report.engine);
+    assert.equal(current.selection.status, 'pending-human-review');
+    assert.equal(seen(baseline, '192.168.10.24', 'IPV4'), false);
+    assert.ok(seen(current, '192.168.10.24', 'IPV4'), '内置类型映射启用默认关闭的 IPV4，忽略规则占位 pattern');
+    assert.ok(seen(current, 'PROBE_TAG', 'juscite_r0'), '普通规则仍走自定义表');
+    assert.ok(seen(current, 'PROBE_BLOCK', 'juscite_blacklist_0'), '黑名单字面命中');
+    assert.equal(seen(current, 'IMPOSSIBLE_PATTERN'), false, '内置类型不消费用户正则');
+    assert.equal(seen(current, '02:11:22:33:44:55', 'MAC_ADDRESS'), false, '停用内置类型不强启');
+    assert.doesNotMatch(readFileSync(join(current.dir, 'effective-rules.md'), 'utf8'), /IMPOSSIBLE_PATTERN|IMPOSSIBLE_MAC/);
+    for (const item of current.selection.items) {
+      assert.equal(Array.from(body).slice(...item.offset).join(''), item.text, 'Python code point 偏移应等于原文切片');
+    }
+    const reportFor = name => read(join(current.dir, name + '.report.json'));
+    const org = reportFor('org').items.find(item => item.type === 'ORG_NAME' && item.value === '星海');
+    assert.equal(org.count, 3, '无歧义全称后，简称定义及下文两处共三锚');
+    assert.match(org.reasons[0], /与「星海智能科技有限公司」同指/);
+    const uscc = reportFor('uscc').items.find(item => item.type === 'USCC');
+    assert.equal(uscc.count, 1, '同结构错校验码只在强标签区间召回');
+    assert.equal(uscc.confidence, 0.77);
+    assert.ok(uscc.reasons.some(reason => reason.includes('校验码错误')));
+    const near = reportFor('near').items.find(item => item.value === '张三');
+    const far = reportFor('far').items.find(item => item.value === '张三');
+    assert.equal(Math.round((near.confidence - far.confidence) * 100), 8);
+    assert.ok(near.reasons.includes('邻近身份证号，佐证为自然人'));
+    for (const [value, type] of [['１３８００１３８０００', 'PHONE_MOBILE'], ['137\u200b99887766', 'PHONE_MOBILE'],
+      ['欧阳', 'PERSON_NAME'], ['6 000元', 'AMOUNT'], ['壹佰贰拾捌万元整', 'AMOUNT'],
+      ['400-800-1234', 'PHONE_LANDLINE'], ['800 800 8888', 'PHONE_LANDLINE'], ...secrets.map(value => [value, 'SECRET'])]) {
+      assert.ok(seen(current, value, type), '合成正例缺检 ' + type + ' ' + value);
+    }
+    const picked = (...values) => values.map(value => [value, current.selection.items.filter(item => item.text === value).map(item => item.type)]);
+    console.log('P10-W03 合成观察', JSON.stringify({
+      names: picked('欧阳', '甲方应于', '中国工商银行', '中国银行', '星海智能', '星海智能科技有限公司', '星海'),
+      ranges: picked('１３８００１３８０００', '137\u200b99887766', '6 000元', '人民币陆仟元整', '400-800-1234', '800 800 8888', '000000'),
+      secretCount: secrets.filter(value => seen(current, value, 'SECRET')).length,
+      uscc: current.report.items.filter(item => item.type === 'USCC').map(({ confidence, reasons }) => ({ confidence, reasons })),
+      person: current.report.items.filter(item => item.value === '张三').map(({ confidence, reasons, count }) => ({ confidence, reasons, count })),
+      titles: picked('中华人民共和国公司', '甲公司', '澄明科技有限公司'),
+    }));
+    assert.equal(seen(current, '甲方应于', 'PERSON_NAME'), false);
+    assert.equal(seen(current, '000000'), false);
+    assert.equal(seen(current, 'QZ5KJ3QZ5KJ3QZ5KJ3'), false);
+    assert.equal(seen(current, '中华人民共和国公司'), false);
+    assert.equal(seen(current, '甲公司'), false, 'M008 PARTIAL：原件复现私有短机构名未检出');
+    assert.ok(seen(current, '澄明科技有限公司', 'ORG_NAME'), '结构不同的机构阳性对照');
+    const siteLess = spawnSync(env.JUSCITE_PYTHON, ['-S', '-X', 'utf8', join(engine, 'python/lcc_bridge.py'), 'doctor'], options);
+    console.log('P10-W03 无依赖诊断', siteLess.status, siteLess.stdout.trim(), siteLess.stderr.trim());
+    assert.equal(siteLess.status, 1);
+    assert.ok(JSON.parse(siteLess.stdout).missing.includes('docx'));
+    const reviewOut = join(out, 'reviewed.txt');
+    child = spawn(process.execPath, [cli(bundle), 'review', '--matter', 'w03', '--in', source, '--out', reviewOut, '--rules', rules],
+      { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    closed = new Promise(done => child.once('close', done));
+    let stdout = '', stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    panel = await new Promise((done, fail) => {
+      const timeout = setTimeout(() => fail(Error('review panel timeout: ' + stderr)), 15000);
+      child.once('error', error => { clearTimeout(timeout); fail(error); });
+      child.once('close', code => { clearTimeout(timeout); fail(Error('review exit ' + code + ': ' + stderr)); });
+      child.stdout.on('data', chunk => {
+        stdout += chunk;
+        const url = stdout.match(/review panel: (http:\/\/127\.0\.0\.1:\d+\/m\/[^\s]+)\r?\n/)?.[1];
+        if (url) { clearTimeout(timeout); done(new URL(url)); }
+      });
+    });
+    const http = (path, init) => fetch(new URL(path, panel), { ...init, signal: AbortSignal.timeout(8000) });
+    const post = (path, payload, token) => http(path, { method: 'POST', headers: { 'content-type': 'application/json', origin: panel.origin,
+      ...(token ? { 'x-contract-token': token } : {}) }, body: JSON.stringify(payload) });
+    const state = await (await http('/api/state')).json();
+    const keep = state.spans.find(span => span.type === 'IPV4' && span.text === '192.168.10.24');
+    const redact = state.spans.find(span => span.type === 'IPV4' && span.text === '198.51.100.8');
+    assert.ok(keep && redact, 'W62 嵌套 CLI 的公开复核收到规则强启的两个真实候选');
+    assert.equal(existsSync(reviewOut), false, '应用前无可领取副本');
+    const kept = await (await post('/api/decision', { op: 'annotate', index: keep.index, action: 'keep' })).json();
+    assert.equal(kept.spans[keep.index].keep, true);
+    assert.equal(existsSync(reviewOut), false, 'keep 本身没有生成副本');
+    const page = await (await http(panel.pathname)).text();
+    const token = page.match(/csrf-token" content="([^"]+)"/)?.[1];
+    assert.ok(token);
+    const spans = [keep, redact].map(({ type, offset }) => ({ type, offset }));
+    const signed = await (await post('/api/apply/mw03', { enabled_types: ['IPV4'], items: spans }, token)).json();
+    assert.equal(signed.ok, true, JSON.stringify(signed));
+    assert.equal(await closed, 0);
+    const exported = readFileSync(reviewOut, 'utf8');
+    assert.match(exported, /192\.168\.10\.24/);
+    assert.doesNotMatch(exported, /198\.51\.100\.8/);
+    const mapping = read(reviewOut + '.mapping.json');
+    assert.equal(mapping.schema, 'contract-mapping/v1');
+    assert.equal(mapping.engine.version, current.report.engine.version);
+    assert.match(JSON.stringify(mapping), /198\.51\.100\.8/, '映射为含原值 JSON，保留可逆产物边界');
+    console.log('P10-W03 两入口候选偏移、强启、自定义、keep 与签署通过');
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      if (panel) {
+        await fetch(new URL('/api/shutdown', panel), { method: 'POST', headers: { 'x-lca-review': '1', origin: panel.origin },
+          signal: AbortSignal.timeout(3000) }).catch(() => child.kill());
+      } else {
+        child.kill();
+      }
+    }
+    if (closed) await closed;
+    rmSync(out, { recursive: true, force: true });
+  }
+});

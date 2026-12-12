@@ -3229,3 +3229,9 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - LegalTech CC v1.4.1 的 _support/tool/contract_app_server.py:104 文件名分离与回退规则转写至 workspace/vendor/legaltech-cc/safe-filename.mjs。控制字符过滤为本包适配；原许可证全文及来源见同目录。
 - 同版 _support/tool/contract_sensitive_detector.py:2542–2608 的 Markdown 行表/围栏读取适配至 workspace/privacy-rules.js，323–338 的排他建立用户副本适配至 workspace/privacy-control.js。MD 经公开 CLI 写入现有 JSON 规则，不覆盖用户已有副本。
 - legal-reasoning backend/app/models.py:271–284、backend/app/services/redaction.py:168–203 等为施工单行为线索。源版本绑定自写，确定性核验使用既有内置引擎；未取用 legal-reasoning 原码。
+
+### P10-W03 内置 LegalTech CC 规则映射与人工复核
+
+- 复用 LegalTech CC v1.4.1 检测器 `Settings.force_enabled`、`TYPE_META` 与原规则表解析契约。来源为竞品快照 `pristine-tree-snapshot/_support/tool`；既有内置原件的许可、来源分别见 `packaging/assets-src/anonymizer-runtime/python/lcc/LICENSE.txt`、`SOURCE.md` 及 W62 同仓副本对应文件。
+- 两份 Juscite 自写 `lcc_bridge.py` 同步。已启用内置类型按原表列启用，用户正则不重复参与该类型检测。自定义正则、字面黑名单写入原九列格式。候选、批处理重扫与人工应用使用同次生效规则表，人工应用沿用同会话白名单和现有逐处选择。
+- 检测器、原服务、原重扫器与原规则表与来源逐字节一致。M008 原件标题过滤缺项及独立合成观察见本包回传。无新增外部取材。

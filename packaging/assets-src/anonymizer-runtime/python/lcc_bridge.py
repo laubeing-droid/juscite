@@ -24,20 +24,45 @@ def stdin_json():
     return json.loads(raw) if raw.strip() else {}
 
 
-def rules_path_for(store, work):
+def _builtin_types():
+    import contract_sensitive_detector as D
+    return set(D.TYPE_META)
+
+
+def _forced_types(store):
+    if not store or not os.path.exists(store):
+        return set()
+    with open(store, encoding='utf-8') as handle:
+        doc = json.load(handle)
+    builtin = _builtin_types()
+    return {rule['entityType'] for rule in doc.get('rules', [])
+            if rule.get('enabled', True) and rule.get('entityType') in builtin}
+
+
+def rules_path_for(store, work, forced=()):
     """产品规则库 JSON → LCC 规则 Markdown（内置规则全文在前，产品自定义规则与黑名单值加在规则表末尾）。没有自定义规则时返回 None（用内置默认）。"""
     doc = {}
     if store and os.path.exists(store):
         with open(store, encoding='utf-8') as handle:
             doc = json.load(handle)
-    rules = [rule for rule in doc.get('rules', []) if rule.get('enabled', True) and rule.get('pattern')]
+    builtin = _builtin_types()
+    rules = [rule for rule in doc.get('rules', [])
+             if rule.get('enabled', True) and rule.get('pattern') and rule.get('entityType') not in builtin]
     blacklist = [value for value in doc.get('blacklist', []) if isinstance(value, str) and value]
-    if not rules and not blacklist:
+    if not rules and not blacklist and not forced:
         return None
     with open(STOCK_RULES, encoding='utf-8') as handle:
         lines = handle.read().rstrip('\n').split('\n')
-    rows = ['| juscite_r%d | 中 | 自定义规则：%s | replacement=[已脱敏] | 是 | %s |' % (n, str(rule.get('label') or rule['id']).replace('|', '／'), str(rule['pattern']).replace('|', '\\|')) for n, rule in enumerate(rules)]
-    rows += ['| juscite_blacklist_%d | 高 | 黑名单值 | replacement=[已脱敏] | 是 | %s |' % (n, re.escape(value)) for n, value in enumerate(blacklist)]
+    if forced:
+        for index, line in enumerate(lines):
+            if not line.startswith('|'):
+                continue
+            cells = line.split('|')
+            if len(cells) == 11 and cells[2].strip() in forced and cells[8].strip() == '否':
+                cells[8] = cells[8].replace('否', '是')
+                lines[index] = '|'.join(cells)
+    rows = ['| %d | juscite_r%d | 自定义 | 中 | 自定义规则：%s | 固定替换 | replacement=[已脱敏] | 是 | %s |' % (n + 1, n, str(rule.get('label') or rule['id']).replace('|', '／'), str(rule['pattern']).replace('|', '\\|')) for n, rule in enumerate(rules)]
+    rows += ['| %d | juscite_blacklist_%d | 自定义 | 高 | 黑名单值 | 固定替换 | replacement=[已脱敏] | 是 | %s |' % (n + len(rules) + 1, n, re.escape(value)) for n, value in enumerate(blacklist)]
     os.makedirs(work, exist_ok=True)
     out = os.path.join(work, 'effective-rules.md')
     with open(out, 'w', encoding='utf-8') as handle:
@@ -45,12 +70,13 @@ def rules_path_for(store, work):
     return out
 
 
-def scan(path, rules_md, whitelist):
+def scan(path, rules_md, whitelist, forced=()):
     """识别一份文件，返回 (settings, doc, report)。调用次序与 contract_app_server._run_detector 相同。"""
     import contract_sensitive_detector as D
     with D.RULES_LOCK:
         settings = D.load_settings(rules_md, min_confidence=0.5, min_severity='low')
         settings.allowlist.update(whitelist or [])
+        settings.force_enabled.update(forced)
         doc = D.load_document(path, include_headers=True)
         if not doc.blocks:
             raise RuntimeError('没有可提取文字，请先检查文件或进行OCR')
@@ -101,8 +127,9 @@ def cmd_serve(a):
     D.enforce_loopback_only()
     os.makedirs(a.work, exist_ok=True)
     state = S.AppState(a.work)
-    rules_md = rules_path_for(a.rules, a.work)
-    _settings, doc, report = scan(a.in_, rules_md, a.whitelist)
+    forced = _forced_types(a.rules)
+    rules_md = rules_path_for(a.rules, a.work, forced)
+    settings, doc, report = scan(a.in_, rules_md, a.whitelist, forced)
     sid = 'm' + re.sub(r'[^A-Za-z0-9_-]', '', a.matter)[:60]
     safe = S._safe_filename(os.path.basename(a.in_))
     mapping_path = os.path.join(a.work, safe + '.mapping.json')
@@ -136,6 +163,8 @@ def cmd_serve(a):
             base = selection.get('items') if isinstance(selection.get('items'), list) else [{'type': entry['type'], 'offset': entry['offset']} for entry in entries]
             selection['items'] = [want for want in base if (want.get('type'), tuple(want.get('offset') or ())) not in drop]
         kwargs['selection'] = selection
+        kwargs['rules_path'] = rules_md
+        kwargs['allowlist'] = settings.allowlist | set(kwargs.get('allowlist') or [])
         result = original(*args, **kwargs)
         applied['result'] = result
         done.set()
@@ -253,8 +282,9 @@ def cmd_batch_one(_):
     try:
         os.makedirs(out_dir, exist_ok=True)
         stem, ext = os.path.splitext(os.path.basename(source))
-        rules_md = rules_path_for(job.get('rules'), out_dir)
-        _settings, _doc, report = scan(source, rules_md, job.get('whitelist') or [])
+        forced = _forced_types(job.get('rules'))
+        rules_md = rules_path_for(job.get('rules'), out_dir, forced)
+        _settings, _doc, report = scan(source, rules_md, job.get('whitelist') or [], forced)
         output = os.path.join(out_dir, stem + '_脱敏' + (ext.lower() or '.txt'))
         detected_types = sorted({item['type'] for item in report['items']})
         if detected_types:
