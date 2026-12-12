@@ -787,6 +787,9 @@
     // P04-W03（A0021）：合同请求分诊「按分诊结果建审查」跳转——tier=full 的请求带默认字段
     // 打开创建审查表单（launchDraft 经 prop 传给 ContractReviewApplication，用后即清）。
     const [launchDraft,setLaunchDraft]=useState(null)
+    // P04-W04（A0104）：NonlitApplication 内新 tab——「立场规则库」子区（库列表/rung 编辑/
+    // 提取/fit 报告/偏差与提案闭环面板）。
+    const [pbView,setPbView]=useState(false)
     const run=async(fn)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
     const refresh=async()=>{const result=await api('/nonlit');setRows(result.records)}
     const open=async(id)=>{setSelected(null);setForm(null);setService(null);setSelected(await api('/nonlit/item?id='+encodeURIComponent(id)))}
@@ -802,8 +805,10 @@
     const kinds={advisory:'常年顾问',nonlit:'非诉项目'},states={active:'办理中',closed:'已结束',archived:'已归档'},serviceStates={open:'待办理',done:'已完成',cancelled:'已取消'}
     return h('section',{'data-nonlit-workbench':true,style:{padding:24,height:'100%',overflow:'auto',color:color.text,background:color.background,fontSize:13}},
       h('style',null,'.nonlit-form{max-width:980px;display:grid;gap:16px}.nonlit-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.nonlit-form label{display:grid;gap:6px}.nonlit-form input,.nonlit-form select,.nonlit-form textarea{font:inherit;color:var(--ds-text);background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px;box-sizing:border-box;width:100%}.nonlit-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.nonlit-muted{color:var(--ds-text-muted)}'),
-      h('header',{className:'nonlit-actions',style:{justifyContent:'space-between',marginBottom:20}},h('div',null,h('h1',{style:{margin:0,fontSize:22}},'非诉与顾问'),h('p',{className:'nonlit-muted'},'项目、服务记录与合同审查')),button('新建非诉项目',()=>edit(blank()),busy,{style:primaryControl})),
+      h('header',{className:'nonlit-actions',style:{justifyContent:'space-between',marginBottom:20}},h('div',null,h('h1',{style:{margin:0,fontSize:22}},'非诉与顾问'),h('p',{className:'nonlit-muted'},'项目、服务记录与合同审查')),h('div',{className:'nonlit-actions'},button(pbView?'返回项目列表':'立场规则库',()=>{setPbView(v=>!v);setError('');setNotice('')},busy,{'data-playbooks-tab':true,style:pbView?primaryControl:{}}),button('新建非诉项目',()=>{setPbView(false);edit(blank())},busy,{style:pbView?{}:primaryControl}))),
       error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
+      /* P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：立场规则库子区（tab 内容）。 */
+      pbView?h(PlaybookLibraryPanel):
       form?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();save()}},h('h2',null,form.id?'编辑非诉项目':'新建非诉项目'),h('div',{className:'nonlit-fields'},input('项目名称','title'),input('服务对象','party_name'),select('项目类别','kind',Object.entries(kinds)),select('项目状态','status',Object.entries(states)),input('项目承办人','owner'),select('项目关联当事人','client_id',[['','未关联档案'],...clients.map(row=>[row.id,row.name])]),select('项目关联案件','case_id',[['','未关联案件'],...cases.map(row=>[row.id,row.title])]),input('服务开始日','started_on','date'),input('服务结束日','ended_on','date')),
         h('label',null,'服务范围',h('textarea',{'aria-label':'服务范围',rows:4,value:form.scope,onChange:e=>setForm({...form,scope:e.target.value})})),h('label',null,'项目备注',h('textarea',{'aria-label':'项目备注',rows:3,value:form.notes,onChange:e=>setForm({...form,notes:e.target.value})})),h('p',{className:'nonlit-muted'},'日期未登记可留空，服务记录保留在本项目。费用通过营收台账登记。'),
         /* P04-W07（A0301）：用工分类入口——未开工/已开工切换+逐因素输入，经现壳侧会话执行
@@ -820,6 +825,156 @@
         h(ApprovalChainPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'approval-chain-'+selected.project.id,onAskAgent})):
       h('div',null,h('div',{className:'nonlit-actions'},h('input',{'aria-label':'搜索非诉项目',placeholder:'名称、对象、承办人、服务范围',value:query,onChange:e=>setQuery(e.target.value),style:{...control,flex:'1 1 240px'}}),h('select',{'aria-label':'筛选项目类别',value:kind,onChange:e=>setKind(e.target.value),style:control},h('option',{value:''},'全部类别'),Object.entries(kinds).map(([value,label])=>h('option',{key:value,value},label))),h('select',{'aria-label':'筛选项目状态',value:status,onChange:e=>setStatus(e.target.value),style:control},h('option',{value:''},'全部状态'),Object.entries(states).map(([value,label])=>h('option',{key:value,value},label))),h('select',{'aria-label':'非诉案件范围',value:caseId,onChange:e=>setCaseId(e.target.value),style:control},h('option',{value:''},'全部案件及未关联'),h('option',{value:'__none__'},'未关联案件'),cases.map(row=>h('option',{key:row.id,value:row.id},row.title)))),
         visible.length?h('table',{'aria-label':'非诉项目表',style:{width:'100%',borderCollapse:'collapse',marginTop:16}},h('thead',null,h('tr',null,['项目 / 对象','类别 / 状态','承办人 / 期间'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,visible.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.title,()=>run(()=>open(row.id)),busy),h('p',null,row.party_name)),h('td',{style:leadCell},kinds[row.kind],h('p',{className:'nonlit-muted'},states[row.status])),h('td',{style:leadCell},row.owner||'未登记',h('p',{className:'nonlit-muted'},(row.started_on||'未登记')+' 至 '+(row.ended_on||'未登记'))))))):h('p',{className:'nonlit-muted',style:{marginTop:24}},'当前范围还没有非诉项目，可点击“新建非诉项目”登记。')))
+  }
+  // P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：立场规则库面板——库列表（五套内置
+  // 只读+导入副本可改）、rung 梯级编辑（CAS 409 提示刷新、8000 字前端先拦）、「从当前
+  // 文档提取」（预览不落库、人工命名确认才保存、取消无落库）、四态 fit 报告
+  //（groupByVerdict 形态分组；unanchored 灰标；「在原文定位」链接点击提示待接）、
+  // 签后偏差复盘与提案闭环（basis/one-off 批注、Accept 可编辑 diff、Reject 提示仅新
+  // 样本再达标才重提）。路由面见 cases/playbooks.js mountPlaybooks。
+  function PlaybookLibraryPanel() {
+    const [items,setItems]=useState([]),[selected,setSelected]=useState(null),[rungs,setRungs]=useState([])
+    const [tab,setTab]=useState('library'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const list=async()=>setItems((await api('/playbooks/list')).playbooks||[])
+    useEffect(()=>{run(list)},[])
+    const open=async id=>{const value=await api('/playbooks/item?id='+encodeURIComponent(id));setSelected(value);setRungs(value.rungs||[])}
+    // 四态分组（ms-word-addin PlaybookFit.tsx groupByVerdict 形态）
+    const FIT_GROUPS={within_standard:['达标（标准位）',{border:'1px solid #1a7f37',color:'#1a7f37'}],acceptable:['可接受',{border:'1px solid #1a7f37',color:'#1a7f37'}],fallback_used:['已用回退位',{border:'1px solid #b8860b',color:'#8a6d3b'}],not_addressed:['未覆盖',{border:'1px solid '+color.border,color:color.muted}]}
+    const groupByVerdict=results=>{const by={within_standard:[],acceptable:[],fallback_used:[],not_addressed:[]};for(const row of results||[])(by[row.verdict]||by.not_addressed).push(row);return by}
+    // fit 报告页独立状态（进入页时选 playbook；结果四态分组显示）
+    const [fitPick,setFitPick]=useState(''),[fitDoc,setFitDoc]=useState({documentId:'',revision:''}),[fitResult,setFitResult]=useState(null)
+    const runFit=()=>run(async()=>{
+      const playbook=items.find(row=>row.id===fitPick)
+      const detail=await api('/playbooks/item?id='+encodeURIComponent(fitPick))
+      const result=await api('/playbooks/fit',{reviewId:'',playbookId:fitPick,expectedRevision:detail.playbook.revision,documentId:fitDoc.documentId.trim(),documentRevision:Number(fitDoc.revision)})
+      setFitResult({...result,playbook})
+    })
+    // 提取页状态机（extract→preview→save；预览只在前端，保存才落库）
+    const [extractDoc,setExtractDoc]=useState({documentId:'',revision:''}),[preview,setPreview]=useState(null),[extractForm,setExtractForm]=useState(null)
+    const runPreview=()=>run(async()=>{
+      const result=await api('/playbooks/extract/preview',{documentId:extractDoc.documentId.trim(),revision:Number(extractDoc.revision)})
+      setPreview(result);setExtractForm(result.positions.map(row=>({...row,fallbacksText:(row.fallbacks||[]).join('\n')})))
+      setNotice(result.extractedCount===0?'本次提取 0 条候选：无正式记录（预览即丢弃）。':'预览 '+result.extractedCount+' 条候选；未落库，逐条编辑并命名后才保存。')
+    })
+    const cancelPreview=()=>{setPreview(null);setExtractForm(null);setNotice('已取消提取：无任何落库。')}
+    const saveExtract=()=>run(async()=>{
+      const payload={name:extractForm.name,contractType:extractForm.contractType,jurisdiction:extractForm.jurisdiction,side:extractForm.side,
+        sourceDocumentId:preview.documentId,sourceRevision:preview.revision,
+        positions:extractForm.positions.map(row=>({clauseKey:row.clauseKey,title:row.title,standard:row.standard,fallbacks:(row.fallbacksText||'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean),floor:row.floor}))}
+      const saved=await api('/playbooks/extract/save',payload)
+      setPreview(null);setExtractForm(null);await list();setNotice('已保存提取的 playbook：'+saved.playbook.name+'（rev 1，仅此一条新库记录）')
+    })
+    // rung 编辑器状态（选条款→梯级列表→加梯级表单）
+    const [rungClause,setRungClause]=useState(''),[rungForm,setRungForm]=useState(null)
+    const clausesOf=()=>{const seen=[];for(const row of rungs)if(!seen.includes(row.clause_key))seen.push(row.clause_key);return seen}
+    const rungsOfClause=key=>rungs.filter(row=>row.clause_key===key)
+    const addRung=()=>run(async()=>{
+      if(!rungForm.text.trim())throw Error('梯级文本不可为空')
+      if(rungForm.text.length>8000)throw Error('单条梯级文本不超过 8000 字（当前 '+rungForm.text.length+' 字），前端已拦截')
+      try{
+        await api('/playbooks/rung/add',{playbookId:selected.playbook.id,expectedRevision:selected.playbook.revision,clauseKey:rungClause,level:Number(rungForm.level),text:rungForm.text,when:rungForm.when.trim()?{when:rungForm.when.trim()}:{},floor:rungForm.floor,rationale:rungForm.rationale})
+        await open(selected.playbook.id);setRungForm(null);setNotice('梯级已追加：只更新所选条款，其余条款与旧版本不变')
+      }catch(e){if(e.message&&e.message.includes('409'))setNotice('版本冲突（409）：另一窗口已修改，请刷新后重试');throw e}
+    })
+    const saveBody=()=>run(async()=>{
+      const result=await api('/playbooks/save',{id:selected.playbook.id,name:selected.playbook.name,bodyMd:selected.playbook.body_md,expectedRevision:selected.playbook.revision})
+      setSelected(result);await open(selected.playbook.id);setNotice('副本正文已保存（rev '+result.playbook.revision+'）')
+    })
+    const clone=async id=>run(async()=>{const result=await api('/playbooks/save',{sourcePlaybookId:id});await list();setNotice('已另存导入副本：'+result.playbook.name+'（可编辑；内置原件保持只读）')})
+    const remove=async id=>run(async()=>{await api('/playbooks/delete',{id});await list();if(selected?.playbook?.id===id){setSelected(null);setRungs([])}setNotice('已删除导入副本')})
+    // 偏差与提案页状态
+    const [debriefPick,setDebriefPick]=useState(''),[debriefWindow,setDebriefWindow]=useState({windowFrom:'',windowTo:''}),[debriefResult,setDebriefResult]=useState(null),[deviations,setDeviations]=useState([]),[proposals,setProposals]=useState([]),[editedChange,setEditedChange]=useState({})
+    const runDebrief=()=>run(async()=>{const result=await api('/playbooks/debrief/run',{playbookId:debriefPick,windowFrom:debriefWindow.windowFrom,windowTo:debriefWindow.windowTo});setDebriefResult(result);setDeviations((await api('/playbooks/deviations?playbookId='+encodeURIComponent(debriefPick))).deviations||[]);setNotice(result.reused?'同版本窗口已跑过复盘：复用既有 run，不复制记录。':`复盘完成：分母 ${result.run.denominator.denominator} 份（待核 ${result.run.denominator.pendingExecution.length} 份不算已签）；偏差 ${result.deviations.length} 条`)})
+    const loadProposals=async playbookId=>setProposals((await api('/playbooks/proposals?playbookId='+encodeURIComponent(playbookId))).proposals||[])
+    const scanProposals=()=>run(async()=>{await api('/playbooks/proposals/scan',{playbookId:debriefPick});await loadProposals(debriefPick);setNotice('已按同条款同向阈值（5 条/滚动 12 个月，排除 one-off）确定性扫描')})
+    const decide=(id,decision)=>run(async()=>{const payload={id,decision,decidedBy:'律师'};if(decision==='accept'){const change=editedChange[id];if(!change?.text?.trim())throw Error('接受提案须编辑可落库文本（editedChange.text）');payload.editedChange=change}
+      const result=await api('/playbooks/proposals/decide',payload);await loadProposals(debriefPick);await open(debriefPick)
+      setNotice(decision==='accept'?`提案已接受：同 CAS 写入新版本（rev ${result.playbookRevision}）`:(result.proposal.status==='rejected'?'已拒绝：策略未改；仅新样本再达标才会重提':'已搁置：策略未改'))})
+    const annotate=(id,patch)=>run(async()=>{await api('/playbooks/deviation/annotate',{id,...patch});setDeviations((await api('/playbooks/deviations?playbookId='+encodeURIComponent(debriefPick))).deviations||[]);setNotice('偏差批注已保存')})
+    const tabButton=(key,label)=>button(label,()=>setTab(key),busy,{'data-playbooks-subtab':key,style:tab===key?{fontWeight:700}:{}})
+    return h('section',{'data-playbook-library':true,style:{borderTop:'1px solid var(--ds-border)',paddingTop:16}},
+      h('div',{className:'nonlit-actions'},tabButton('library','库列表'),tabButton('extract','从当前文档提取'),tabButton('fit','fit 报告'),tabButton('debrief','偏差与提案')),
+      h('p',{className:'nonlit-muted'},'五套内置立场规则原件只读（redline GPL-3.0 逐字节入库）；外国法/市场数值只作规则立场，不做中国强制法改写，也不自动插入 Delaware/EW 或 GBP 数值。'),
+      error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
+      tab==='library'?h('div',null,
+        items.length?h('table',{'aria-label':'立场规则库列表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['名称','类型 / 法域 / 侧别','rev','来源'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,items.map(row=>h('tr',{key:row.id,'data-playbook-row':row.id},
+          h('td',{style:leadCell},row.name,row.builtin?h('span',{'data-builtin-badge':true,style:{border:'1px solid '+color.border,borderRadius:4,padding:'0 6px',fontSize:12,marginLeft:6}},'内置'):h('span',{style:{border:'1px solid '+color.border,borderRadius:4,padding:'0 6px',fontSize:12,marginLeft:6,color:color.muted}},'导入副本'),
+            row.bound_cases>0?h('span',{className:'nonlit-muted',style:{marginLeft:6}},'在用 '+row.bound_cases):null),
+          h('td',{style:leadCell},`${row.contract_type} · ${row.jurisdiction} · ${row.side}`),
+          h('td',{style:leadCell},'rev '+row.revision),
+          h('td',{style:leadCell},h('span',{className:'nonlit-actions'},button('查看',()=>run(()=>open(row.id)),busy),
+            row.builtin?button('另存为副本',()=>clone(row.id),busy):h('span',{className:'nonlit-actions'},row.bound_cases===0?button('删除',()=>remove(row.id),busy):null))))))):h('p',{className:'nonlit-muted'},'库为空。'),
+        selected?h('div',{'data-playbook-detail':true,style:{marginTop:16,borderTop:`1px solid ${color.border}`,paddingTop:12}},
+          h('div',{className:'nonlit-actions'},button('收起详情',()=>{setSelected(null);setRungForm(null)},busy),h('strong',null,selected.playbook.name+'（rev '+selected.playbook.revision+(selected.playbook.builtin?' · 内置只读':' · 导入副本可改')+'）')),
+          h('details',null,h('summary',null,'查看原件全文（body_md，逐字节入库不丢字）'),h('pre',{'data-playbook-body':true,style:{whiteSpace:'pre-wrap',font:'inherit',maxHeight:320,overflow:'auto'}},selected.playbook.body_md)),
+          selected.playbook.builtin?h('p',{className:'nonlit-muted'},'内置行只读：只可查看与另存为副本。'):h('div',{className:'nonlit-actions'},button('保存副本正文修改',saveBody,busy)),
+          h('h3',null,'梯级条款（标准 → fallback1..N → 底线）'),
+          clausesOf().map(key=>h('div',{key,'data-rung-clause':key,style:{marginBottom:12}},h('strong',null,key),h('ul',{style:{paddingLeft:18}},rungsOfClause(key).map(row=>h('li',{key:row.id,'data-rung-row':row.id},`${row.level===0?'标准':row.level<0?'底线':'fallback '+row.level}${row.disabled?'（已停用）':''}：${row.text.slice(0,80)}${row.text.length>80?'…':''}`,row.floor?'（底线标志）':'',row.when&&row.when.when?'（when：'+row.when.when.slice(0,60)+'）':''))),
+            !selected.playbook.builtin&&button('给 '+key+' 加梯级',()=>{setRungClause(key);setRungForm({level:String((Math.max(0,...rungsOfClause(key).filter(row=>row.level>=1).map(row=>row.level))+1)||1),text:'',when:'',floor:false,rationale:''})},busy)),
+          rungForm&&rungClause?h('form',{'data-rung-form':true,onSubmit:e=>{e.preventDefault();addRung()},style:{border:`1px solid ${color.border}`,borderRadius:8,padding:12,marginBottom:12}},h('strong',null,'给条款 '+rungClause+' 加梯级'),
+            h('div',{className:'nonlit-fields',style:{marginTop:8}},h('label',null,'level（0=标准、1..N=fallback、-1=底线）',h('input',{'aria-label':'梯级 level',type:'number',step:1,value:rungForm.level,onChange:e=>setRungForm({...rungForm,level:e.target.value})})),
+              h('label',null,'when 条件（可空）',h('input',{'aria-label':'梯级 when',value:rungForm.when,onChange:e=>setRungForm({...rungForm,when:e.target.value})})),
+              h('label',null,'rationale（可空）',h('input',{'aria-label':'梯级 rationale',value:rungForm.rationale,onChange:e=>setRungForm({...rungForm,rationale:e.target.value})}))),
+            h('label',null,'梯级文本（不超过 8000 字，超限前端先拦）',h('textarea',{'aria-label':'梯级文本',rows:5,value:rungForm.text,onChange:e=>setRungForm({...rungForm,text:e.target.value})})),
+            h('label',{style:{display:'flex',gap:6,alignItems:'center'}},h('input',{type:'checkbox','aria-label':'底线标志',checked:rungForm.floor,onChange:e=>setRungForm({...rungForm,floor:e.target.checked})}),'标记为底线'),
+            h('div',{className:'nonlit-actions',style:{marginTop:8}},h('button',{type:'submit',style:primaryControl,disabled:busy},'追加梯级（CAS）'),button('取消加梯级',()=>setRungForm(null),busy))):null))
+        :null)
+      :tab==='extract'?h('div',{style:{marginTop:12}},
+        preview?null:h('div',null,h('label',null,'documentId（docs 文书库）',h('input',{'aria-label':'提取 documentId',value:extractDoc.documentId,onChange:e=>setExtractDoc({...extractDoc,documentId:e.target.value})})),
+          h('label',null,'revision（冻结版本）',h('input',{'aria-label':'提取 revision',type:'number',min:1,value:extractDoc.revision,onChange:e=>setExtractDoc({...extractDoc,revision:e.target.value})})),
+          h('div',{className:'nonlit-actions',style:{marginTop:8}},button('提取预览（走一次模型回合，不落库）',runPreview,busy,{'data-extract-preview':true,style:primaryControl}))),
+        preview?h('div',{'data-extract-preview-table':true},
+          h('p',{className:'nonlit-muted'},`来源 ${preview.documentId} rev ${preview.revision}；候选 ${preview.extractedCount} 条（预览态，未落库）。`),
+          h('table',{style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['clauseKey','标题','标准立场','回退位（每行一条）','底线','逐字引用'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,extractForm.positions.map((row,index)=>h('tr',{key:index},
+            h('td',{style:leadCell},h('input',{'aria-label':'候选 clauseKey',value:row.clauseKey,onChange:e=>setExtractForm(current=>({...current,positions:current.positions.map((item,i)=>i===index?{...item,clauseKey:e.target.value}:item)}))})),
+            h('td',{style:leadCell},h('input',{'aria-label':'候选标题',value:row.title||'',onChange:e=>setExtractForm(current=>({...current,positions:current.positions.map((item,i)=>i===index?{...item,title:e.target.value}:item)}))})),
+            h('td',{style:leadCell},h('textarea',{'aria-label':'候选标准立场',rows:2,value:row.standard||'',onChange:e=>setExtractForm(current=>({...current,positions:current.positions.map((item,i)=>i===index?{...item,standard:e.target.value}:item)}))})),
+            h('td',{style:leadCell},h('textarea',{'aria-label':'候选回退位',rows:2,value:row.fallbacksText||'',onChange:e=>setExtractForm(current=>({...current,positions:current.positions.map((item,i)=>i===index?{...item,fallbacksText:e.target.value}:item)}))})),
+            h('td',{style:leadCell},h('input',{'aria-label':'候选底线',value:row.floor||'',onChange:e=>setExtractForm(current=>({...current,positions:current.positions.map((item,i)=>i===index?{...item,floor:e.target.value}:item)}))})),
+            h('td',{style:leadCell},h('code',{style:{fontSize:12}},(row.sourceQuote||'').slice(0,60)),button('删除该条',()=>setExtractForm(current=>({...current,positions:current.positions.filter((_,i)=>i!==index)})),busy)))))),
+          h('div',{className:'nonlit-fields',style:{marginTop:10}},h('label',null,'命名（人工确认才落库）',h('input',{'aria-label':'提取 playbook 命名',value:extractForm.name||'',onChange:e=>setExtractForm({...extractForm,name:e.target.value})})),
+            h('label',null,'类型',h('input',{'aria-label':'提取 playbook 类型',value:extractForm.contractType||'',onChange:e=>setExtractForm({...extractForm,contractType:e.target.value})})),
+            h('label',null,'法域',h('input',{'aria-label':'提取 playbook 法域',value:extractForm.jurisdiction||'',onChange:e=>setExtractForm({...extractForm,jurisdiction:e.target.value})})),
+            h('label',null,'侧别',h('input',{'aria-label':'提取 playbook 侧别',value:extractForm.side||'',onChange:e=>setExtractForm({...extractForm,side:e.target.value})}))),
+          h('div',{className:'nonlit-actions',style:{marginTop:8}},button('命名保存（仅一条新库版本）',saveExtract,busy,{'data-extract-save':true,style:primaryControl}),button('取消（无任何落库）',cancelPreview,busy,{'data-extract-cancel':true}))):null)
+      :tab==='fit'?h('div',{style:{marginTop:12}},
+        h('div',{className:'nonlit-fields'},h('label',null,'playbook',h('select',{'aria-label':'fit playbook',value:fitPick,onChange:e=>setFitPick(e.target.value)},h('option',{value:''},'选择立场规则'),items.map(row=>h('option',{key:row.id,value:row.id},row.name+'（'+row.jurisdiction+' · '+row.side+'）')))),
+          h('label',null,'documentId',h('input',{'aria-label':'fit documentId',value:fitDoc.documentId,onChange:e=>setFitDoc({...fitDoc,documentId:e.target.value})})),
+          h('label',null,'revision',h('input',{'aria-label':'fit revision',type:'number',min:1,value:fitDoc.revision,onChange:e=>setFitDoc({...fitDoc,revision:e.target.value})}))),
+        h('div',{className:'nonlit-actions',style:{marginTop:8}},button('跑 fit 判定（四态+逐字引用）',runFit,busy,{'data-fit-run':true,style:primaryControl,disabled:!fitPick})),
+        fitResult?h('div',{'data-fit-report':true,style:{marginTop:12}},
+          h('p',{'data-fit-jurisdiction-hint':true,className:'nonlit-muted'},`法域/侧别提示：${fitResult.playbook?.jurisdiction||''} · ${fitResult.playbook?.side||''}；与合同实际法域/侧别不符时（例如中国法样本套 ${fitResult.playbook?.jurisdiction||''} 表）本表只作立场参考，不自动插入 Delaware/EW 或 GBP 数值，也不自动接受底线。`),
+          Object.entries(groupByVerdict(fitResult.results)).map(([verdict,rows])=>rows.length?h('div',{key:verdict,'data-fit-group':verdict},
+            h('h3',null,(FIT_GROUPS[verdict]||[verdict,{}])[0]+'（'+rows.length+'）'),
+            h('ul',{style:{paddingLeft:18}},rows.map(row=>h('li',{key:row.clauseKey,'data-fit-row':row.clauseKey},
+              h('span',{'data-fit-verdict':row.verdict,style:{border:'1px solid '+color.border,borderRadius:4,padding:'0 6px',fontSize:12,...(FIT_GROUPS[verdict]||[verdict,{}])[1]}},row.clauseKey),
+              row.quote?h('span',{style:{marginLeft:8}},'「'+row.quote.slice(0,60)+(row.quote.length>60?'…':'')+'」'):null,
+              row.unanchored?h('span',{'data-fit-unanchored':true,style:{marginLeft:8,color:color.muted,border:'1px solid '+color.border,borderRadius:4,padding:'0 6px',fontSize:12}},'引用未定位（灰标）'):null,
+              row.start!==undefined?button('在原文定位',()=>setNotice('在原文定位待接（docs 侧原件 quote 定位未接）；引用已锚定于字符 '+row.start+'–'+row.end),busy,{style:{marginLeft:8,padding:'2px 8px'}}):null,
+              row.note?h('span',{className:'nonlit-muted',style:{marginLeft:8}},row.note):null)))):null))
+        :null)
+      :h('div',{style:{marginTop:12}},
+        h('div',{className:'nonlit-fields'},h('label',null,'playbook',h('select',{'aria-label':'复盘 playbook',value:debriefPick,onChange:e=>setDebriefPick(e.target.value)},h('option',{value:''},'选择立场规则'),items.map(row=>h('option',{key:row.id,value:row.id},row.name)))),
+          h('label',null,'窗口起',h('input',{'aria-label':'复盘窗口起',type:'date',value:debriefWindow.windowFrom,onChange:e=>setDebriefWindow({...debriefWindow,windowFrom:e.target.value})})),
+          h('label',null,'窗口止',h('input',{'aria-label':'复盘窗口止',type:'date',value:debriefWindow.windowTo,onChange:e=>setDebriefWindow({...debriefWindow,windowTo:e.target.value})}))),
+        h('div',{className:'nonlit-actions',style:{marginTop:8}},button('跑签后复盘（人工启动批处理）',runDebrief,busy,{'data-debrief-run':true,style:primaryControl,disabled:!debriefPick}),button('检查提案',scanProposals,busy,{'data-proposals-scan':true,disabled:!debriefPick})),
+        debriefResult?h('div',{'data-debrief-result':true,style:{marginTop:10}},
+          h('p',{className:'nonlit-muted'},`run ${debriefResult.run.id.slice(0,18)}… · 分母 ${debriefResult.run.denominator.denominator} 份 · 已签 ${debriefResult.run.denominator.signed.length} · 待核 ${debriefResult.run.denominator.pendingExecution.map(row=>row.name).join('、')||'无'}（文件名 executed 仅提示待核，不算已签）`),
+          deviations.length?h('table',{'aria-label':'偏差表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['条款','方向','签署日','quote','basis','one-off'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,deviations.map(row=>h('tr',{key:row.id,'data-deviation-row':row.id},
+            h('td',{style:leadCell},row.clause_key),h('td',{style:leadCell},row.direction==='against_us'?'不利于我方':'有利于我方'),h('td',{style:leadCell},row.signed_on),h('td',{style:leadCell},'（原文锚定 #'+String(row.id).slice(-6)+'）'),
+            h('td',{style:leadCell},h('input',{'aria-label':'偏差 basis',defaultValue:row.basis,onBlur:e=>{if(e.target.value.trim()!==row.basis)annotate(row.id,{basis:e.target.value})}})),
+            h('td',{style:leadCell},h('input',{type:'checkbox','aria-label':'偏差 one-off',checked:!!row.one_off,onChange:e=>annotate(row.id,{oneOff:e.target.checked})})))))):h('p',{className:'nonlit-muted'},'该窗口内已签合同无偏差（或候选不可读）。'),
+          proposals.length?h('div',{'data-proposals-list':true,style:{marginTop:12}},h('h3',null,'待审提案'),
+            proposals.map(row=>h('div',{key:row.id,'data-proposal-row':row.id,style:{border:`1px solid ${color.border}`,borderRadius:8,padding:10,marginBottom:8}},
+              h('strong',null,(row.proposal.recommendation==='revise'?'修订（revise）':row.proposal.recommendation==='clarify'?'澄清（clarify）':'提请讨论（flag）')+' · '+row.clause_key),
+              h('p',{className:'nonlit-muted'},row.proposal.rationale),
+              h('details',null,h('summary',null,'追到样本（'+row.supporting.length+'）'),h('ul',{style:{paddingLeft:18}},row.supporting.map(id=>h('li',{key:id},id)))),
+              row.status==='pending'?h('div',null,
+                h('label',null,'接受前编辑文本（editedChange.text，必填）',h('textarea',{'aria-label':'提案编辑文本',rows:2,value:editedChange[row.id]?.text||'',onChange:e=>setEditedChange({...editedChange,[row.id]:{...(editedChange[row.id]||{}),clauseKey:row.clause_key,text:e.target.value}})})),
+                h('div',{className:'nonlit-actions'},button('Accept（同 CAS 写新版本）',()=>decide(row.id,'accept'),busy,{'data-proposal-accept':row.id,style:primaryControl}),button('Reject',()=>decide(row.id,'reject'),busy,{'data-proposal-reject':row.id}),button('Defer',()=>decide(row.id,'defer'),busy)))
+              :h('p',{className:'nonlit-muted'},({accepted:'已接受（rev '+row.source_revision+' 起）',rejected:'已拒绝：策略未改；仅拒绝日之后的新样本再达标才重提',deferred:'已搁置：策略未改'})[row.status]))))
+          :h('p',{className:'nonlit-muted',style:{marginTop:8}},'当前无提案（同条款 5 条同向偏差/滚动 12 个月才自动出提案；拒绝后仅新样本再达标才重提）。')):null))
   }
   // P04-W03（A0021）：合同请求分诊子区——交易事实 key/value/source 三元组（来源
   // policy/request/contract），提交 /contracts/save；详情显示冲突双值与保守路由结论、
@@ -881,6 +1036,9 @@
     // P04-W03（A0066）：入口判边区客户规则下拉的名单——读现 GET /clients?limit=500（现有行为）。
     const [clients,setClients]=useState([])
     useEffect(()=>{api('/clients?limit=500').then(value=>setClients(value.clients||[])).catch(()=>{})},[])
+    // P04-W04（A0104）：审查创建表单「立场规则」下拉的名单——读现 GET /playbooks/list（库列表）。
+    const [playbooks,setPlaybooks]=useState([])
+    useEffect(()=>{api('/playbooks/list').then(value=>setPlaybooks(value.playbooks||[])).catch(()=>{})},[])
     useEffect(()=>{if(value?.review.status!=='running')return;let active=true;const timer=setInterval(()=>api('/nonlit/reviews/item?id='+encodeURIComponent(value.review.id)).then(result=>{if(active){setValue(result);if(result.review.status!=='running')list()}}).catch(e=>{if(active)setError(e.message)}),750);return()=>{active=false;clearInterval(timer)}},[value?.review.id,value?.review.status])
     // P04-W01（A0002/A0142/A0143）：新建表单增加审查尺度/代表方/目标与参照文件三组控件；
     // draftSessionId 由前端生成，同会话并发创建由服务端进程内去重；创建成功把 review.id
@@ -889,7 +1047,10 @@
       // P04-W03（A0027/A0035/A0066）：统一入口判边区——route/companySide/dataRole 与客户
       // standing rules（clientId 取现 /clients 列表 + 规则文本 + 只读 revision），提交随
       // routing 字段冻结进 routing_json。
-      routing:{route:'',reason:'',companySide:'',dataRole:'unknown',clientRules:{clientId:'',revision:'',text:''}}})
+      routing:{route:'',reason:'',companySide:'',dataRole:'unknown',clientRules:{clientId:'',revision:'',text:''},
+      // P04-W04（A0152）：「立场规则」下拉——可空；提交随创建请求冻结 playbookId，
+      // 服务端校验存在后把 {playbookId, playbookRevision} 冻进 routing_json。
+      playbookId:''}})
     const setTarget=(index,key,keyValue)=>setForm(current=>({...current,targets:current.targets.map((row,rowIndex)=>rowIndex===index?{...row,[key]:keyValue}:row)}))
     // P04-W03（A0021）：合同请求分诊跳转——tier=full 的请求带默认字段打开创建审查表单（用后即清）。
     useEffect(()=>{if(initialDraft){setValue(null);setError('');setNotice('');setForm({...freshForm(),title:initialDraft.title||''});onDraftConsumed?.()}},[initialDraft])
@@ -906,7 +1067,8 @@
         ...(hasRules?{clientRules:{clientId:routing.clientRules.clientId,revision:Number(routing.clientRules.revision)||1,text:routing.clientRules.text}}:{})}:undefined
       const result=await api('/nonlit/reviews/create',{project_id:projectId,title:form.title,stance:form.stance,text:form.text,
         contractStrategy:{reviewScale:form.contractStrategy.reviewScale,...(form.contractStrategy.ourPartyLabel.trim()?{ourPartyLabel:form.contractStrategy.ourPartyLabel.trim()}:{})},
-        draftSessionId:form.draftSessionId,...(form.profile.key?{profile:{key:form.profile.key,representedParty:form.profile.representedParty.trim()}}:{}),...(targets.length?{targets,primaryIndex:form.primaryIndex}:{}),...(routingPayload?{routing:routingPayload}:{})})
+        draftSessionId:form.draftSessionId,...(form.profile.key?{profile:{key:form.profile.key,representedParty:form.profile.representedParty.trim()}}:{}),...(targets.length?{targets,primaryIndex:form.primaryIndex}:{}),...(routingPayload?{routing:routingPayload}:{}),
+        ...(form.routing.playbookId?{playbookId:form.routing.playbookId}:{})})
       sessionStorage.setItem('jc.lastReviewId',result.review.id)
       show(result);setForm(null);await list();setNotice('审查任务已保存，原文保持独立副本；点击“开始审查”运行。')
     })
@@ -982,6 +1144,8 @@
             h('label',null,'我方侧别',h('select',{'aria-label':'我方侧别',value:form.routing.companySide,onChange:e=>setForm({...form,routing:{...form.routing,companySide:e.target.value}})},[['','不明'],['采购方','采购方'],['供应方','供应方'],['销售方','销售方']].map(([sideValue,sideLabel])=>h('option',{key:sideValue,value:sideValue},sideLabel)))),
             h('label',null,'数据角色（DPA）',h('select',{'aria-label':'数据角色',value:form.routing.dataRole,onChange:e=>setForm({...form,routing:{...form.routing,dataRole:e.target.value}})},[['unknown','不明（不猜，先澄清）'],['controller','控制者 controller'],['processor','处理者 processor']].map(([roleValue,roleLabel])=>h('option',{key:roleValue,value:roleValue},roleLabel)))),
             h('label',null,'判边理由',h('input',{'aria-label':'判边理由',placeholder:'例如：标题为供应商协议且为我方采购',value:form.routing.reason,onChange:e=>setForm({...form,routing:{...form.routing,reason:e.target.value}})})),
+            h('label',null,'立场规则',h('select',{'aria-label':'立场规则',value:form.routing.playbookId||'',onChange:e=>setForm({...form,routing:{...form.routing,playbookId:e.target.value}})},h('option',{value:''},'不附立场规则（可空）'),playbooks.map(row=>h('option',{key:row.id,value:row.id},`${row.name}（${row.contract_type} · ${row.jurisdiction} · ${row.side}${row.builtin?' · 内置':''}）`))),
+              h('p',{className:'nonlit-muted'},'选用后本审查同步输出 playbook fit 判定（四态+逐字引用）；审查中冻结所选版本。')),
             h('details',null,h('summary',null,'客户 standing rules（可选：随首轮快照并入，冲突不静默）'),
               h('label',null,'客户',h('select',{'aria-label':'客户规则客户',value:form.routing.clientRules.clientId,onChange:e=>{const client=clients.find(row=>row.id===e.target.value);setForm({...form,routing:{...form.routing,clientRules:{...form.routing.clientRules,clientId:e.target.value}}})}},h('option',{value:''},'不并入客户规则'),clients.map(row=>h('option',{key:row.id,value:row.id},row.name)))),
               h('label',null,'规则文本',h('textarea',{'aria-label':'客户规则文本',rows:4,placeholder:'客户已审定的 standing rules 全文',value:form.routing.clientRules.text,onChange:e=>setForm({...form,routing:{...form.routing,clientRules:{...form.routing.clientRules,text:e.target.value}}})})),

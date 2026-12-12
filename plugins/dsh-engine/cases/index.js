@@ -93,6 +93,9 @@ import { mountCaseWorkbench, mountCaseDashboard } from './workbench.js'
 import { mountLeadWorkspace } from './leads.js'
 import { mountConsultations } from './consultations.js'
 import { mountNonlit } from './nonlit.js'
+// P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：playbook 立场规则集库（挂
+// /api/juscite-cases/playbooks*，在 W03 的 const nonlit 之后、mountContractReviews 之前调用）。
+import { mountPlaybooks } from './playbooks.js'
 import { createComplianceService, mountCompliance } from './compliance.js'
 import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
@@ -243,6 +246,10 @@ export function apply(ctx, config) {
   //（原 mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases) 内联写法相应替换，行为不变）。
   const nonlit = mountNonlit(ctx, registry)
   p04w03MountContractIntakes(ctx, nonlit)
+  // P04-W04：playbook 立场规则集库（六表+五套 builtin 导入+CRUD/rung CAS/提取/fit/复盘/
+  // 提案路由）。挂在 mountContractReviews 之前（其审查收尾经 playbooks.js 的 validateFit
+  // 写 playbook_fits，同库同一 db 实例）。
+  mountPlaybooks(ctx, nonlit, registry.cases)
   mountContractReviews(ctx, nonlit, registry.cases)
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)

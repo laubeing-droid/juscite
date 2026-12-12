@@ -31183,6 +31183,7 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
   const [cases, setCases] = useState2([]), [clients, setClients] = useState2([]), [query, setQuery] = useState2(""), [kind, setKind] = useState2(""), [status, setStatus] = useState2(""), [caseId, setCaseId] = useState2(navigationTarget?.caseId || "");
   const [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
   const [launchDraft, setLaunchDraft] = useState2(null);
+  const [pbView, setPbView] = useState2(false);
   const run = async (fn) => {
     setBusy(true);
     setError("");
@@ -31246,10 +31247,18 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
     "section",
     { "data-nonlit-workbench": true, style: { padding: 24, height: "100%", overflow: "auto", color: color.text, background: color.background, fontSize: 13 } },
     h2("style", null, ".nonlit-form{max-width:980px;display:grid;gap:16px}.nonlit-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.nonlit-form label{display:grid;gap:6px}.nonlit-form input,.nonlit-form select,.nonlit-form textarea{font:inherit;color:var(--ds-text);background:var(--ds-panel);border:1px solid var(--ds-border);border-radius:6px;padding:8px;box-sizing:border-box;width:100%}.nonlit-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.nonlit-muted{color:var(--ds-text-muted)}"),
-    h2("header", { className: "nonlit-actions", style: { justifyContent: "space-between", marginBottom: 20 } }, h2("div", null, h2("h1", { style: { margin: 0, fontSize: 22 } }, "\u975E\u8BC9\u4E0E\u987E\u95EE"), h2("p", { className: "nonlit-muted" }, "\u9879\u76EE\u3001\u670D\u52A1\u8BB0\u5F55\u4E0E\u5408\u540C\u5BA1\u67E5")), button("\u65B0\u5EFA\u975E\u8BC9\u9879\u76EE", () => edit(blank()), busy, { style: primaryControl })),
+    h2("header", { className: "nonlit-actions", style: { justifyContent: "space-between", marginBottom: 20 } }, h2("div", null, h2("h1", { style: { margin: 0, fontSize: 22 } }, "\u975E\u8BC9\u4E0E\u987E\u95EE"), h2("p", { className: "nonlit-muted" }, "\u9879\u76EE\u3001\u670D\u52A1\u8BB0\u5F55\u4E0E\u5408\u540C\u5BA1\u67E5")), h2("div", { className: "nonlit-actions" }, button(pbView ? "\u8FD4\u56DE\u9879\u76EE\u5217\u8868" : "\u7ACB\u573A\u89C4\u5219\u5E93", () => {
+      setPbView((v) => !v);
+      setError("");
+      setNotice("");
+    }, busy, { "data-playbooks-tab": true, style: pbView ? primaryControl : {} }), button("\u65B0\u5EFA\u975E\u8BC9\u9879\u76EE", () => {
+      setPbView(false);
+      edit(blank());
+    }, busy, { style: pbView ? {} : primaryControl }))),
     error && h2("p", { role: "alert", style: { color: color.danger } }, error),
     notice && h2("p", { role: "status" }, notice),
-    form ? h2(
+    /* P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：立场规则库子区（tab 内容）。 */
+    pbView ? h2(PlaybookLibraryPanel) : form ? h2(
       "form",
       { className: "nonlit-form", onSubmit: (e) => {
         e.preventDefault();
@@ -31308,6 +31317,325 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
       null,
       h2("div", { className: "nonlit-actions" }, h2("input", { "aria-label": "\u641C\u7D22\u975E\u8BC9\u9879\u76EE", placeholder: "\u540D\u79F0\u3001\u5BF9\u8C61\u3001\u627F\u529E\u4EBA\u3001\u670D\u52A1\u8303\u56F4", value: query, onChange: (e) => setQuery(e.target.value), style: { ...control, flex: "1 1 240px" } }), h2("select", { "aria-label": "\u7B5B\u9009\u9879\u76EE\u7C7B\u522B", value: kind, onChange: (e) => setKind(e.target.value), style: control }, h2("option", { value: "" }, "\u5168\u90E8\u7C7B\u522B"), Object.entries(kinds).map(([value, label]) => h2("option", { key: value, value }, label))), h2("select", { "aria-label": "\u7B5B\u9009\u9879\u76EE\u72B6\u6001", value: status, onChange: (e) => setStatus(e.target.value), style: control }, h2("option", { value: "" }, "\u5168\u90E8\u72B6\u6001"), Object.entries(states).map(([value, label]) => h2("option", { key: value, value }, label))), h2("select", { "aria-label": "\u975E\u8BC9\u6848\u4EF6\u8303\u56F4", value: caseId, onChange: (e) => setCaseId(e.target.value), style: control }, h2("option", { value: "" }, "\u5168\u90E8\u6848\u4EF6\u53CA\u672A\u5173\u8054"), h2("option", { value: "__none__" }, "\u672A\u5173\u8054\u6848\u4EF6"), cases.map((row) => h2("option", { key: row.id, value: row.id }, row.title)))),
       visible.length ? h2("table", { "aria-label": "\u975E\u8BC9\u9879\u76EE\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 16 } }, h2("thead", null, h2("tr", null, ["\u9879\u76EE / \u5BF9\u8C61", "\u7C7B\u522B / \u72B6\u6001", "\u627F\u529E\u4EBA / \u671F\u95F4"].map((label) => h2("th", { key: label, style: leadCell }, label)))), h2("tbody", null, visible.map((row) => h2("tr", { key: row.id }, h2("td", { style: leadCell }, button(row.title, () => run(() => open(row.id)), busy), h2("p", null, row.party_name)), h2("td", { style: leadCell }, kinds[row.kind], h2("p", { className: "nonlit-muted" }, states[row.status])), h2("td", { style: leadCell }, row.owner || "\u672A\u767B\u8BB0", h2("p", { className: "nonlit-muted" }, (row.started_on || "\u672A\u767B\u8BB0") + " \u81F3 " + (row.ended_on || "\u672A\u767B\u8BB0"))))))) : h2("p", { className: "nonlit-muted", style: { marginTop: 24 } }, "\u5F53\u524D\u8303\u56F4\u8FD8\u6CA1\u6709\u975E\u8BC9\u9879\u76EE\uFF0C\u53EF\u70B9\u51FB\u201C\u65B0\u5EFA\u975E\u8BC9\u9879\u76EE\u201D\u767B\u8BB0\u3002")
+    )
+  );
+}
+function PlaybookLibraryPanel() {
+  const [items, setItems] = useState2([]), [selected, setSelected] = useState2(null), [rungs, setRungs] = useState2([]);
+  const [tab, setTab] = useState2("library"), [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const list = async () => setItems((await api("/playbooks/list")).playbooks || []);
+  useEffect2(() => {
+    run(list);
+  }, []);
+  const open = async (id) => {
+    const value = await api("/playbooks/item?id=" + encodeURIComponent(id));
+    setSelected(value);
+    setRungs(value.rungs || []);
+  };
+  const FIT_GROUPS = { within_standard: ["\u8FBE\u6807\uFF08\u6807\u51C6\u4F4D\uFF09", { border: "1px solid #1a7f37", color: "#1a7f37" }], acceptable: ["\u53EF\u63A5\u53D7", { border: "1px solid #1a7f37", color: "#1a7f37" }], fallback_used: ["\u5DF2\u7528\u56DE\u9000\u4F4D", { border: "1px solid #b8860b", color: "#8a6d3b" }], not_addressed: ["\u672A\u8986\u76D6", { border: "1px solid " + color.border, color: color.muted }] };
+  const groupByVerdict = (results) => {
+    const by = { within_standard: [], acceptable: [], fallback_used: [], not_addressed: [] };
+    for (const row of results || []) (by[row.verdict] || by.not_addressed).push(row);
+    return by;
+  };
+  const [fitPick, setFitPick] = useState2(""), [fitDoc, setFitDoc] = useState2({ documentId: "", revision: "" }), [fitResult, setFitResult] = useState2(null);
+  const runFit = () => run(async () => {
+    const playbook = items.find((row) => row.id === fitPick);
+    const detail = await api("/playbooks/item?id=" + encodeURIComponent(fitPick));
+    const result = await api("/playbooks/fit", { reviewId: "", playbookId: fitPick, expectedRevision: detail.playbook.revision, documentId: fitDoc.documentId.trim(), documentRevision: Number(fitDoc.revision) });
+    setFitResult({ ...result, playbook });
+  });
+  const [extractDoc, setExtractDoc] = useState2({ documentId: "", revision: "" }), [preview, setPreview] = useState2(null), [extractForm, setExtractForm] = useState2(null);
+  const runPreview = () => run(async () => {
+    const result = await api("/playbooks/extract/preview", { documentId: extractDoc.documentId.trim(), revision: Number(extractDoc.revision) });
+    setPreview(result);
+    setExtractForm(result.positions.map((row) => ({ ...row, fallbacksText: (row.fallbacks || []).join("\n") })));
+    setNotice(result.extractedCount === 0 ? "\u672C\u6B21\u63D0\u53D6 0 \u6761\u5019\u9009\uFF1A\u65E0\u6B63\u5F0F\u8BB0\u5F55\uFF08\u9884\u89C8\u5373\u4E22\u5F03\uFF09\u3002" : "\u9884\u89C8 " + result.extractedCount + " \u6761\u5019\u9009\uFF1B\u672A\u843D\u5E93\uFF0C\u9010\u6761\u7F16\u8F91\u5E76\u547D\u540D\u540E\u624D\u4FDD\u5B58\u3002");
+  });
+  const cancelPreview = () => {
+    setPreview(null);
+    setExtractForm(null);
+    setNotice("\u5DF2\u53D6\u6D88\u63D0\u53D6\uFF1A\u65E0\u4EFB\u4F55\u843D\u5E93\u3002");
+  };
+  const saveExtract = () => run(async () => {
+    const payload = {
+      name: extractForm.name,
+      contractType: extractForm.contractType,
+      jurisdiction: extractForm.jurisdiction,
+      side: extractForm.side,
+      sourceDocumentId: preview.documentId,
+      sourceRevision: preview.revision,
+      positions: extractForm.positions.map((row) => ({ clauseKey: row.clauseKey, title: row.title, standard: row.standard, fallbacks: (row.fallbacksText || "").split(/\r?\n/).map((v) => v.trim()).filter(Boolean), floor: row.floor }))
+    };
+    const saved = await api("/playbooks/extract/save", payload);
+    setPreview(null);
+    setExtractForm(null);
+    await list();
+    setNotice("\u5DF2\u4FDD\u5B58\u63D0\u53D6\u7684 playbook\uFF1A" + saved.playbook.name + "\uFF08rev 1\uFF0C\u4EC5\u6B64\u4E00\u6761\u65B0\u5E93\u8BB0\u5F55\uFF09");
+  });
+  const [rungClause, setRungClause] = useState2(""), [rungForm, setRungForm] = useState2(null);
+  const clausesOf = () => {
+    const seen = [];
+    for (const row of rungs) if (!seen.includes(row.clause_key)) seen.push(row.clause_key);
+    return seen;
+  };
+  const rungsOfClause = (key) => rungs.filter((row) => row.clause_key === key);
+  const addRung = () => run(async () => {
+    if (!rungForm.text.trim()) throw Error("\u68AF\u7EA7\u6587\u672C\u4E0D\u53EF\u4E3A\u7A7A");
+    if (rungForm.text.length > 8e3) throw Error("\u5355\u6761\u68AF\u7EA7\u6587\u672C\u4E0D\u8D85\u8FC7 8000 \u5B57\uFF08\u5F53\u524D " + rungForm.text.length + " \u5B57\uFF09\uFF0C\u524D\u7AEF\u5DF2\u62E6\u622A");
+    try {
+      await api("/playbooks/rung/add", { playbookId: selected.playbook.id, expectedRevision: selected.playbook.revision, clauseKey: rungClause, level: Number(rungForm.level), text: rungForm.text, when: rungForm.when.trim() ? { when: rungForm.when.trim() } : {}, floor: rungForm.floor, rationale: rungForm.rationale });
+      await open(selected.playbook.id);
+      setRungForm(null);
+      setNotice("\u68AF\u7EA7\u5DF2\u8FFD\u52A0\uFF1A\u53EA\u66F4\u65B0\u6240\u9009\u6761\u6B3E\uFF0C\u5176\u4F59\u6761\u6B3E\u4E0E\u65E7\u7248\u672C\u4E0D\u53D8");
+    } catch (e) {
+      if (e.message && e.message.includes("409")) setNotice("\u7248\u672C\u51B2\u7A81\uFF08409\uFF09\uFF1A\u53E6\u4E00\u7A97\u53E3\u5DF2\u4FEE\u6539\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5");
+      throw e;
+    }
+  });
+  const saveBody = () => run(async () => {
+    const result = await api("/playbooks/save", { id: selected.playbook.id, name: selected.playbook.name, bodyMd: selected.playbook.body_md, expectedRevision: selected.playbook.revision });
+    setSelected(result);
+    await open(selected.playbook.id);
+    setNotice("\u526F\u672C\u6B63\u6587\u5DF2\u4FDD\u5B58\uFF08rev " + result.playbook.revision + "\uFF09");
+  });
+  const clone = async (id) => run(async () => {
+    const result = await api("/playbooks/save", { sourcePlaybookId: id });
+    await list();
+    setNotice("\u5DF2\u53E6\u5B58\u5BFC\u5165\u526F\u672C\uFF1A" + result.playbook.name + "\uFF08\u53EF\u7F16\u8F91\uFF1B\u5185\u7F6E\u539F\u4EF6\u4FDD\u6301\u53EA\u8BFB\uFF09");
+  });
+  const remove = async (id) => run(async () => {
+    await api("/playbooks/delete", { id });
+    await list();
+    if (selected?.playbook?.id === id) {
+      setSelected(null);
+      setRungs([]);
+    }
+    setNotice("\u5DF2\u5220\u9664\u5BFC\u5165\u526F\u672C");
+  });
+  const [debriefPick, setDebriefPick] = useState2(""), [debriefWindow, setDebriefWindow] = useState2({ windowFrom: "", windowTo: "" }), [debriefResult, setDebriefResult] = useState2(null), [deviations, setDeviations] = useState2([]), [proposals, setProposals] = useState2([]), [editedChange, setEditedChange] = useState2({});
+  const runDebrief = () => run(async () => {
+    const result = await api("/playbooks/debrief/run", { playbookId: debriefPick, windowFrom: debriefWindow.windowFrom, windowTo: debriefWindow.windowTo });
+    setDebriefResult(result);
+    setDeviations((await api("/playbooks/deviations?playbookId=" + encodeURIComponent(debriefPick))).deviations || []);
+    setNotice(result.reused ? "\u540C\u7248\u672C\u7A97\u53E3\u5DF2\u8DD1\u8FC7\u590D\u76D8\uFF1A\u590D\u7528\u65E2\u6709 run\uFF0C\u4E0D\u590D\u5236\u8BB0\u5F55\u3002" : `\u590D\u76D8\u5B8C\u6210\uFF1A\u5206\u6BCD ${result.run.denominator.denominator} \u4EFD\uFF08\u5F85\u6838 ${result.run.denominator.pendingExecution.length} \u4EFD\u4E0D\u7B97\u5DF2\u7B7E\uFF09\uFF1B\u504F\u5DEE ${result.deviations.length} \u6761`);
+  });
+  const loadProposals = async (playbookId) => setProposals((await api("/playbooks/proposals?playbookId=" + encodeURIComponent(playbookId))).proposals || []);
+  const scanProposals = () => run(async () => {
+    await api("/playbooks/proposals/scan", { playbookId: debriefPick });
+    await loadProposals(debriefPick);
+    setNotice("\u5DF2\u6309\u540C\u6761\u6B3E\u540C\u5411\u9608\u503C\uFF085 \u6761/\u6EDA\u52A8 12 \u4E2A\u6708\uFF0C\u6392\u9664 one-off\uFF09\u786E\u5B9A\u6027\u626B\u63CF");
+  });
+  const decide = (id, decision) => run(async () => {
+    const payload = { id, decision, decidedBy: "\u5F8B\u5E08" };
+    if (decision === "accept") {
+      const change = editedChange[id];
+      if (!change?.text?.trim()) throw Error("\u63A5\u53D7\u63D0\u6848\u987B\u7F16\u8F91\u53EF\u843D\u5E93\u6587\u672C\uFF08editedChange.text\uFF09");
+      payload.editedChange = change;
+    }
+    const result = await api("/playbooks/proposals/decide", payload);
+    await loadProposals(debriefPick);
+    await open(debriefPick);
+    setNotice(decision === "accept" ? `\u63D0\u6848\u5DF2\u63A5\u53D7\uFF1A\u540C CAS \u5199\u5165\u65B0\u7248\u672C\uFF08rev ${result.playbookRevision}\uFF09` : result.proposal.status === "rejected" ? "\u5DF2\u62D2\u7EDD\uFF1A\u7B56\u7565\u672A\u6539\uFF1B\u4EC5\u65B0\u6837\u672C\u518D\u8FBE\u6807\u624D\u4F1A\u91CD\u63D0" : "\u5DF2\u6401\u7F6E\uFF1A\u7B56\u7565\u672A\u6539");
+  });
+  const annotate = (id, patch) => run(async () => {
+    await api("/playbooks/deviation/annotate", { id, ...patch });
+    setDeviations((await api("/playbooks/deviations?playbookId=" + encodeURIComponent(debriefPick))).deviations || []);
+    setNotice("\u504F\u5DEE\u6279\u6CE8\u5DF2\u4FDD\u5B58");
+  });
+  const tabButton = (key, label) => button(label, () => setTab(key), busy, { "data-playbooks-subtab": key, style: tab === key ? { fontWeight: 700 } : {} });
+  return h2(
+    "section",
+    { "data-playbook-library": true, style: { borderTop: "1px solid var(--ds-border)", paddingTop: 16 } },
+    h2("div", { className: "nonlit-actions" }, tabButton("library", "\u5E93\u5217\u8868"), tabButton("extract", "\u4ECE\u5F53\u524D\u6587\u6863\u63D0\u53D6"), tabButton("fit", "fit \u62A5\u544A"), tabButton("debrief", "\u504F\u5DEE\u4E0E\u63D0\u6848")),
+    h2("p", { className: "nonlit-muted" }, "\u4E94\u5957\u5185\u7F6E\u7ACB\u573A\u89C4\u5219\u539F\u4EF6\u53EA\u8BFB\uFF08redline GPL-3.0 \u9010\u5B57\u8282\u5165\u5E93\uFF09\uFF1B\u5916\u56FD\u6CD5/\u5E02\u573A\u6570\u503C\u53EA\u4F5C\u89C4\u5219\u7ACB\u573A\uFF0C\u4E0D\u505A\u4E2D\u56FD\u5F3A\u5236\u6CD5\u6539\u5199\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u63D2\u5165 Delaware/EW \u6216 GBP \u6570\u503C\u3002"),
+    error && h2("p", { role: "alert", style: { color: color.danger } }, error),
+    notice && h2("p", { role: "status" }, notice),
+    tab === "library" ? h2(
+      "div",
+      null,
+      items.length ? h2("table", { "aria-label": "\u7ACB\u573A\u89C4\u5219\u5E93\u5217\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h2("thead", null, h2("tr", null, ["\u540D\u79F0", "\u7C7B\u578B / \u6CD5\u57DF / \u4FA7\u522B", "rev", "\u6765\u6E90"].map((label) => h2("th", { key: label, style: leadCell }, label)))), h2("tbody", null, items.map((row) => h2(
+        "tr",
+        { key: row.id, "data-playbook-row": row.id },
+        h2(
+          "td",
+          { style: leadCell },
+          row.name,
+          row.builtin ? h2("span", { "data-builtin-badge": true, style: { border: "1px solid " + color.border, borderRadius: 4, padding: "0 6px", fontSize: 12, marginLeft: 6 } }, "\u5185\u7F6E") : h2("span", { style: { border: "1px solid " + color.border, borderRadius: 4, padding: "0 6px", fontSize: 12, marginLeft: 6, color: color.muted } }, "\u5BFC\u5165\u526F\u672C"),
+          row.bound_cases > 0 ? h2("span", { className: "nonlit-muted", style: { marginLeft: 6 } }, "\u5728\u7528 " + row.bound_cases) : null
+        ),
+        h2("td", { style: leadCell }, `${row.contract_type} \xB7 ${row.jurisdiction} \xB7 ${row.side}`),
+        h2("td", { style: leadCell }, "rev " + row.revision),
+        h2("td", { style: leadCell }, h2(
+          "span",
+          { className: "nonlit-actions" },
+          button("\u67E5\u770B", () => run(() => open(row.id)), busy),
+          row.builtin ? button("\u53E6\u5B58\u4E3A\u526F\u672C", () => clone(row.id), busy) : h2("span", { className: "nonlit-actions" }, row.bound_cases === 0 ? button("\u5220\u9664", () => remove(row.id), busy) : null)
+        ))
+      )))) : h2("p", { className: "nonlit-muted" }, "\u5E93\u4E3A\u7A7A\u3002"),
+      selected ? h2(
+        "div",
+        { "data-playbook-detail": true, style: { marginTop: 16, borderTop: `1px solid ${color.border}`, paddingTop: 12 } },
+        h2("div", { className: "nonlit-actions" }, button("\u6536\u8D77\u8BE6\u60C5", () => {
+          setSelected(null);
+          setRungForm(null);
+        }, busy), h2("strong", null, selected.playbook.name + "\uFF08rev " + selected.playbook.revision + (selected.playbook.builtin ? " \xB7 \u5185\u7F6E\u53EA\u8BFB" : " \xB7 \u5BFC\u5165\u526F\u672C\u53EF\u6539") + "\uFF09")),
+        h2("details", null, h2("summary", null, "\u67E5\u770B\u539F\u4EF6\u5168\u6587\uFF08body_md\uFF0C\u9010\u5B57\u8282\u5165\u5E93\u4E0D\u4E22\u5B57\uFF09"), h2("pre", { "data-playbook-body": true, style: { whiteSpace: "pre-wrap", font: "inherit", maxHeight: 320, overflow: "auto" } }, selected.playbook.body_md)),
+        selected.playbook.builtin ? h2("p", { className: "nonlit-muted" }, "\u5185\u7F6E\u884C\u53EA\u8BFB\uFF1A\u53EA\u53EF\u67E5\u770B\u4E0E\u53E6\u5B58\u4E3A\u526F\u672C\u3002") : h2("div", { className: "nonlit-actions" }, button("\u4FDD\u5B58\u526F\u672C\u6B63\u6587\u4FEE\u6539", saveBody, busy)),
+        h2("h3", null, "\u68AF\u7EA7\u6761\u6B3E\uFF08\u6807\u51C6 \u2192 fallback1..N \u2192 \u5E95\u7EBF\uFF09"),
+        clausesOf().map(
+          (key) => h2(
+            "div",
+            { key, "data-rung-clause": key, style: { marginBottom: 12 } },
+            h2("strong", null, key),
+            h2("ul", { style: { paddingLeft: 18 } }, rungsOfClause(key).map((row) => h2("li", { key: row.id, "data-rung-row": row.id }, `${row.level === 0 ? "\u6807\u51C6" : row.level < 0 ? "\u5E95\u7EBF" : "fallback " + row.level}${row.disabled ? "\uFF08\u5DF2\u505C\u7528\uFF09" : ""}\uFF1A${row.text.slice(0, 80)}${row.text.length > 80 ? "\u2026" : ""}`, row.floor ? "\uFF08\u5E95\u7EBF\u6807\u5FD7\uFF09" : "", row.when && row.when.when ? "\uFF08when\uFF1A" + row.when.when.slice(0, 60) + "\uFF09" : ""))),
+            !selected.playbook.builtin && button("\u7ED9 " + key + " \u52A0\u68AF\u7EA7", () => {
+              setRungClause(key);
+              setRungForm({ level: String(Math.max(0, ...rungsOfClause(key).filter((row) => row.level >= 1).map((row) => row.level)) + 1 || 1), text: "", when: "", floor: false, rationale: "" });
+            }, busy)
+          ),
+          rungForm && rungClause ? h2(
+            "form",
+            { "data-rung-form": true, onSubmit: (e) => {
+              e.preventDefault();
+              addRung();
+            }, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 12, marginBottom: 12 } },
+            h2("strong", null, "\u7ED9\u6761\u6B3E " + rungClause + " \u52A0\u68AF\u7EA7"),
+            h2(
+              "div",
+              { className: "nonlit-fields", style: { marginTop: 8 } },
+              h2("label", null, "level\uFF080=\u6807\u51C6\u30011..N=fallback\u3001-1=\u5E95\u7EBF\uFF09", h2("input", { "aria-label": "\u68AF\u7EA7 level", type: "number", step: 1, value: rungForm.level, onChange: (e) => setRungForm({ ...rungForm, level: e.target.value }) })),
+              h2("label", null, "when \u6761\u4EF6\uFF08\u53EF\u7A7A\uFF09", h2("input", { "aria-label": "\u68AF\u7EA7 when", value: rungForm.when, onChange: (e) => setRungForm({ ...rungForm, when: e.target.value }) })),
+              h2("label", null, "rationale\uFF08\u53EF\u7A7A\uFF09", h2("input", { "aria-label": "\u68AF\u7EA7 rationale", value: rungForm.rationale, onChange: (e) => setRungForm({ ...rungForm, rationale: e.target.value }) }))
+            ),
+            h2("label", null, "\u68AF\u7EA7\u6587\u672C\uFF08\u4E0D\u8D85\u8FC7 8000 \u5B57\uFF0C\u8D85\u9650\u524D\u7AEF\u5148\u62E6\uFF09", h2("textarea", { "aria-label": "\u68AF\u7EA7\u6587\u672C", rows: 5, value: rungForm.text, onChange: (e) => setRungForm({ ...rungForm, text: e.target.value }) })),
+            h2("label", { style: { display: "flex", gap: 6, alignItems: "center" } }, h2("input", { type: "checkbox", "aria-label": "\u5E95\u7EBF\u6807\u5FD7", checked: rungForm.floor, onChange: (e) => setRungForm({ ...rungForm, floor: e.target.checked }) }), "\u6807\u8BB0\u4E3A\u5E95\u7EBF"),
+            h2("div", { className: "nonlit-actions", style: { marginTop: 8 } }, h2("button", { type: "submit", style: primaryControl, disabled: busy }, "\u8FFD\u52A0\u68AF\u7EA7\uFF08CAS\uFF09"), button("\u53D6\u6D88\u52A0\u68AF\u7EA7", () => setRungForm(null), busy))
+          ) : null
+        )
+      ) : null
+    ) : tab === "extract" ? h2(
+      "div",
+      { style: { marginTop: 12 } },
+      preview ? null : h2(
+        "div",
+        null,
+        h2("label", null, "documentId\uFF08docs \u6587\u4E66\u5E93\uFF09", h2("input", { "aria-label": "\u63D0\u53D6 documentId", value: extractDoc.documentId, onChange: (e) => setExtractDoc({ ...extractDoc, documentId: e.target.value }) })),
+        h2("label", null, "revision\uFF08\u51BB\u7ED3\u7248\u672C\uFF09", h2("input", { "aria-label": "\u63D0\u53D6 revision", type: "number", min: 1, value: extractDoc.revision, onChange: (e) => setExtractDoc({ ...extractDoc, revision: e.target.value }) })),
+        h2("div", { className: "nonlit-actions", style: { marginTop: 8 } }, button("\u63D0\u53D6\u9884\u89C8\uFF08\u8D70\u4E00\u6B21\u6A21\u578B\u56DE\u5408\uFF0C\u4E0D\u843D\u5E93\uFF09", runPreview, busy, { "data-extract-preview": true, style: primaryControl }))
+      ),
+      preview ? h2(
+        "div",
+        { "data-extract-preview-table": true },
+        h2("p", { className: "nonlit-muted" }, `\u6765\u6E90 ${preview.documentId} rev ${preview.revision}\uFF1B\u5019\u9009 ${preview.extractedCount} \u6761\uFF08\u9884\u89C8\u6001\uFF0C\u672A\u843D\u5E93\uFF09\u3002`),
+        h2("table", { style: { width: "100%", borderCollapse: "collapse" } }, h2("thead", null, h2("tr", null, ["clauseKey", "\u6807\u9898", "\u6807\u51C6\u7ACB\u573A", "\u56DE\u9000\u4F4D\uFF08\u6BCF\u884C\u4E00\u6761\uFF09", "\u5E95\u7EBF", "\u9010\u5B57\u5F15\u7528"].map((label) => h2("th", { key: label, style: leadCell }, label)))), h2("tbody", null, extractForm.positions.map((row, index) => h2(
+          "tr",
+          { key: index },
+          h2("td", { style: leadCell }, h2("input", { "aria-label": "\u5019\u9009 clauseKey", value: row.clauseKey, onChange: (e) => setExtractForm((current) => ({ ...current, positions: current.positions.map((item, i) => i === index ? { ...item, clauseKey: e.target.value } : item) })) })),
+          h2("td", { style: leadCell }, h2("input", { "aria-label": "\u5019\u9009\u6807\u9898", value: row.title || "", onChange: (e) => setExtractForm((current) => ({ ...current, positions: current.positions.map((item, i) => i === index ? { ...item, title: e.target.value } : item) })) })),
+          h2("td", { style: leadCell }, h2("textarea", { "aria-label": "\u5019\u9009\u6807\u51C6\u7ACB\u573A", rows: 2, value: row.standard || "", onChange: (e) => setExtractForm((current) => ({ ...current, positions: current.positions.map((item, i) => i === index ? { ...item, standard: e.target.value } : item) })) })),
+          h2("td", { style: leadCell }, h2("textarea", { "aria-label": "\u5019\u9009\u56DE\u9000\u4F4D", rows: 2, value: row.fallbacksText || "", onChange: (e) => setExtractForm((current) => ({ ...current, positions: current.positions.map((item, i) => i === index ? { ...item, fallbacksText: e.target.value } : item) })) })),
+          h2("td", { style: leadCell }, h2("input", { "aria-label": "\u5019\u9009\u5E95\u7EBF", value: row.floor || "", onChange: (e) => setExtractForm((current) => ({ ...current, positions: current.positions.map((item, i) => i === index ? { ...item, floor: e.target.value } : item) })) })),
+          h2("td", { style: leadCell }, h2("code", { style: { fontSize: 12 } }, (row.sourceQuote || "").slice(0, 60)), button("\u5220\u9664\u8BE5\u6761", () => setExtractForm((current) => ({ ...current, positions: current.positions.filter((_, i) => i !== index) })), busy))
+        )))),
+        h2(
+          "div",
+          { className: "nonlit-fields", style: { marginTop: 10 } },
+          h2("label", null, "\u547D\u540D\uFF08\u4EBA\u5DE5\u786E\u8BA4\u624D\u843D\u5E93\uFF09", h2("input", { "aria-label": "\u63D0\u53D6 playbook \u547D\u540D", value: extractForm.name || "", onChange: (e) => setExtractForm({ ...extractForm, name: e.target.value }) })),
+          h2("label", null, "\u7C7B\u578B", h2("input", { "aria-label": "\u63D0\u53D6 playbook \u7C7B\u578B", value: extractForm.contractType || "", onChange: (e) => setExtractForm({ ...extractForm, contractType: e.target.value }) })),
+          h2("label", null, "\u6CD5\u57DF", h2("input", { "aria-label": "\u63D0\u53D6 playbook \u6CD5\u57DF", value: extractForm.jurisdiction || "", onChange: (e) => setExtractForm({ ...extractForm, jurisdiction: e.target.value }) })),
+          h2("label", null, "\u4FA7\u522B", h2("input", { "aria-label": "\u63D0\u53D6 playbook \u4FA7\u522B", value: extractForm.side || "", onChange: (e) => setExtractForm({ ...extractForm, side: e.target.value }) }))
+        ),
+        h2("div", { className: "nonlit-actions", style: { marginTop: 8 } }, button("\u547D\u540D\u4FDD\u5B58\uFF08\u4EC5\u4E00\u6761\u65B0\u5E93\u7248\u672C\uFF09", saveExtract, busy, { "data-extract-save": true, style: primaryControl }), button("\u53D6\u6D88\uFF08\u65E0\u4EFB\u4F55\u843D\u5E93\uFF09", cancelPreview, busy, { "data-extract-cancel": true }))
+      ) : null
+    ) : tab === "fit" ? h2(
+      "div",
+      { style: { marginTop: 12 } },
+      h2(
+        "div",
+        { className: "nonlit-fields" },
+        h2("label", null, "playbook", h2("select", { "aria-label": "fit playbook", value: fitPick, onChange: (e) => setFitPick(e.target.value) }, h2("option", { value: "" }, "\u9009\u62E9\u7ACB\u573A\u89C4\u5219"), items.map((row) => h2("option", { key: row.id, value: row.id }, row.name + "\uFF08" + row.jurisdiction + " \xB7 " + row.side + "\uFF09")))),
+        h2("label", null, "documentId", h2("input", { "aria-label": "fit documentId", value: fitDoc.documentId, onChange: (e) => setFitDoc({ ...fitDoc, documentId: e.target.value }) })),
+        h2("label", null, "revision", h2("input", { "aria-label": "fit revision", type: "number", min: 1, value: fitDoc.revision, onChange: (e) => setFitDoc({ ...fitDoc, revision: e.target.value }) }))
+      ),
+      h2("div", { className: "nonlit-actions", style: { marginTop: 8 } }, button("\u8DD1 fit \u5224\u5B9A\uFF08\u56DB\u6001+\u9010\u5B57\u5F15\u7528\uFF09", runFit, busy, { "data-fit-run": true, style: primaryControl, disabled: !fitPick })),
+      fitResult ? h2(
+        "div",
+        { "data-fit-report": true, style: { marginTop: 12 } },
+        h2("p", { "data-fit-jurisdiction-hint": true, className: "nonlit-muted" }, `\u6CD5\u57DF/\u4FA7\u522B\u63D0\u793A\uFF1A${fitResult.playbook?.jurisdiction || ""} \xB7 ${fitResult.playbook?.side || ""}\uFF1B\u4E0E\u5408\u540C\u5B9E\u9645\u6CD5\u57DF/\u4FA7\u522B\u4E0D\u7B26\u65F6\uFF08\u4F8B\u5982\u4E2D\u56FD\u6CD5\u6837\u672C\u5957 ${fitResult.playbook?.jurisdiction || ""} \u8868\uFF09\u672C\u8868\u53EA\u4F5C\u7ACB\u573A\u53C2\u8003\uFF0C\u4E0D\u81EA\u52A8\u63D2\u5165 Delaware/EW \u6216 GBP \u6570\u503C\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u63A5\u53D7\u5E95\u7EBF\u3002`),
+        Object.entries(groupByVerdict(fitResult.results)).map(([verdict, rows]) => rows.length ? h2(
+          "div",
+          { key: verdict, "data-fit-group": verdict },
+          h2("h3", null, (FIT_GROUPS[verdict] || [verdict, {}])[0] + "\uFF08" + rows.length + "\uFF09"),
+          h2("ul", { style: { paddingLeft: 18 } }, rows.map((row) => h2(
+            "li",
+            { key: row.clauseKey, "data-fit-row": row.clauseKey },
+            h2("span", { "data-fit-verdict": row.verdict, style: { border: "1px solid " + color.border, borderRadius: 4, padding: "0 6px", fontSize: 12, ...(FIT_GROUPS[verdict] || [verdict, {}])[1] } }, row.clauseKey),
+            row.quote ? h2("span", { style: { marginLeft: 8 } }, "\u300C" + row.quote.slice(0, 60) + (row.quote.length > 60 ? "\u2026" : "") + "\u300D") : null,
+            row.unanchored ? h2("span", { "data-fit-unanchored": true, style: { marginLeft: 8, color: color.muted, border: "1px solid " + color.border, borderRadius: 4, padding: "0 6px", fontSize: 12 } }, "\u5F15\u7528\u672A\u5B9A\u4F4D\uFF08\u7070\u6807\uFF09") : null,
+            row.start !== void 0 ? button("\u5728\u539F\u6587\u5B9A\u4F4D", () => setNotice("\u5728\u539F\u6587\u5B9A\u4F4D\u5F85\u63A5\uFF08docs \u4FA7\u539F\u4EF6 quote \u5B9A\u4F4D\u672A\u63A5\uFF09\uFF1B\u5F15\u7528\u5DF2\u951A\u5B9A\u4E8E\u5B57\u7B26 " + row.start + "\u2013" + row.end), busy, { style: { marginLeft: 8, padding: "2px 8px" } }) : null,
+            row.note ? h2("span", { className: "nonlit-muted", style: { marginLeft: 8 } }, row.note) : null
+          )))
+        ) : null)
+      ) : null
+    ) : h2(
+      "div",
+      { style: { marginTop: 12 } },
+      h2(
+        "div",
+        { className: "nonlit-fields" },
+        h2("label", null, "playbook", h2("select", { "aria-label": "\u590D\u76D8 playbook", value: debriefPick, onChange: (e) => setDebriefPick(e.target.value) }, h2("option", { value: "" }, "\u9009\u62E9\u7ACB\u573A\u89C4\u5219"), items.map((row) => h2("option", { key: row.id, value: row.id }, row.name)))),
+        h2("label", null, "\u7A97\u53E3\u8D77", h2("input", { "aria-label": "\u590D\u76D8\u7A97\u53E3\u8D77", type: "date", value: debriefWindow.windowFrom, onChange: (e) => setDebriefWindow({ ...debriefWindow, windowFrom: e.target.value }) })),
+        h2("label", null, "\u7A97\u53E3\u6B62", h2("input", { "aria-label": "\u590D\u76D8\u7A97\u53E3\u6B62", type: "date", value: debriefWindow.windowTo, onChange: (e) => setDebriefWindow({ ...debriefWindow, windowTo: e.target.value }) }))
+      ),
+      h2("div", { className: "nonlit-actions", style: { marginTop: 8 } }, button("\u8DD1\u7B7E\u540E\u590D\u76D8\uFF08\u4EBA\u5DE5\u542F\u52A8\u6279\u5904\u7406\uFF09", runDebrief, busy, { "data-debrief-run": true, style: primaryControl, disabled: !debriefPick }), button("\u68C0\u67E5\u63D0\u6848", scanProposals, busy, { "data-proposals-scan": true, disabled: !debriefPick })),
+      debriefResult ? h2(
+        "div",
+        { "data-debrief-result": true, style: { marginTop: 10 } },
+        h2("p", { className: "nonlit-muted" }, `run ${debriefResult.run.id.slice(0, 18)}\u2026 \xB7 \u5206\u6BCD ${debriefResult.run.denominator.denominator} \u4EFD \xB7 \u5DF2\u7B7E ${debriefResult.run.denominator.signed.length} \xB7 \u5F85\u6838 ${debriefResult.run.denominator.pendingExecution.map((row) => row.name).join("\u3001") || "\u65E0"}\uFF08\u6587\u4EF6\u540D executed \u4EC5\u63D0\u793A\u5F85\u6838\uFF0C\u4E0D\u7B97\u5DF2\u7B7E\uFF09`),
+        deviations.length ? h2("table", { "aria-label": "\u504F\u5DEE\u8868", style: { width: "100%", borderCollapse: "collapse" } }, h2("thead", null, h2("tr", null, ["\u6761\u6B3E", "\u65B9\u5411", "\u7B7E\u7F72\u65E5", "quote", "basis", "one-off"].map((label) => h2("th", { key: label, style: leadCell }, label)))), h2("tbody", null, deviations.map((row) => h2(
+          "tr",
+          { key: row.id, "data-deviation-row": row.id },
+          h2("td", { style: leadCell }, row.clause_key),
+          h2("td", { style: leadCell }, row.direction === "against_us" ? "\u4E0D\u5229\u4E8E\u6211\u65B9" : "\u6709\u5229\u4E8E\u6211\u65B9"),
+          h2("td", { style: leadCell }, row.signed_on),
+          h2("td", { style: leadCell }, "\uFF08\u539F\u6587\u951A\u5B9A #" + String(row.id).slice(-6) + "\uFF09"),
+          h2("td", { style: leadCell }, h2("input", { "aria-label": "\u504F\u5DEE basis", defaultValue: row.basis, onBlur: (e) => {
+            if (e.target.value.trim() !== row.basis) annotate(row.id, { basis: e.target.value });
+          } })),
+          h2("td", { style: leadCell }, h2("input", { type: "checkbox", "aria-label": "\u504F\u5DEE one-off", checked: !!row.one_off, onChange: (e) => annotate(row.id, { oneOff: e.target.checked }) }))
+        )))) : h2("p", { className: "nonlit-muted" }, "\u8BE5\u7A97\u53E3\u5185\u5DF2\u7B7E\u5408\u540C\u65E0\u504F\u5DEE\uFF08\u6216\u5019\u9009\u4E0D\u53EF\u8BFB\uFF09\u3002"),
+        proposals.length ? h2(
+          "div",
+          { "data-proposals-list": true, style: { marginTop: 12 } },
+          h2("h3", null, "\u5F85\u5BA1\u63D0\u6848"),
+          proposals.map((row) => h2(
+            "div",
+            { key: row.id, "data-proposal-row": row.id, style: { border: `1px solid ${color.border}`, borderRadius: 8, padding: 10, marginBottom: 8 } },
+            h2("strong", null, (row.proposal.recommendation === "revise" ? "\u4FEE\u8BA2\uFF08revise\uFF09" : row.proposal.recommendation === "clarify" ? "\u6F84\u6E05\uFF08clarify\uFF09" : "\u63D0\u8BF7\u8BA8\u8BBA\uFF08flag\uFF09") + " \xB7 " + row.clause_key),
+            h2("p", { className: "nonlit-muted" }, row.proposal.rationale),
+            h2("details", null, h2("summary", null, "\u8FFD\u5230\u6837\u672C\uFF08" + row.supporting.length + "\uFF09"), h2("ul", { style: { paddingLeft: 18 } }, row.supporting.map((id) => h2("li", { key: id }, id)))),
+            row.status === "pending" ? h2(
+              "div",
+              null,
+              h2("label", null, "\u63A5\u53D7\u524D\u7F16\u8F91\u6587\u672C\uFF08editedChange.text\uFF0C\u5FC5\u586B\uFF09", h2("textarea", { "aria-label": "\u63D0\u6848\u7F16\u8F91\u6587\u672C", rows: 2, value: editedChange[row.id]?.text || "", onChange: (e) => setEditedChange({ ...editedChange, [row.id]: { ...editedChange[row.id] || {}, clauseKey: row.clause_key, text: e.target.value } }) })),
+              h2("div", { className: "nonlit-actions" }, button("Accept\uFF08\u540C CAS \u5199\u65B0\u7248\u672C\uFF09", () => decide(row.id, "accept"), busy, { "data-proposal-accept": row.id, style: primaryControl }), button("Reject", () => decide(row.id, "reject"), busy, { "data-proposal-reject": row.id }), button("Defer", () => decide(row.id, "defer"), busy))
+            ) : h2("p", { className: "nonlit-muted" }, { accepted: "\u5DF2\u63A5\u53D7\uFF08rev " + row.source_revision + " \u8D77\uFF09", rejected: "\u5DF2\u62D2\u7EDD\uFF1A\u7B56\u7565\u672A\u6539\uFF1B\u4EC5\u62D2\u7EDD\u65E5\u4E4B\u540E\u7684\u65B0\u6837\u672C\u518D\u8FBE\u6807\u624D\u91CD\u63D0", deferred: "\u5DF2\u6401\u7F6E\uFF1A\u7B56\u7565\u672A\u6539" }[row.status])
+          ))
+        ) : h2("p", { className: "nonlit-muted", style: { marginTop: 8 } }, "\u5F53\u524D\u65E0\u63D0\u6848\uFF08\u540C\u6761\u6B3E 5 \u6761\u540C\u5411\u504F\u5DEE/\u6EDA\u52A8 12 \u4E2A\u6708\u624D\u81EA\u52A8\u51FA\u63D0\u6848\uFF1B\u62D2\u7EDD\u540E\u4EC5\u65B0\u6837\u672C\u518D\u8FBE\u6807\u624D\u91CD\u63D0\uFF09\u3002")
+      ) : null
     )
   );
 }
@@ -31435,6 +31763,11 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     api("/clients?limit=500").then((value2) => setClients(value2.clients || [])).catch(() => {
     });
   }, []);
+  const [playbooks, setPlaybooks] = useState2([]);
+  useEffect2(() => {
+    api("/playbooks/list").then((value2) => setPlaybooks(value2.playbooks || [])).catch(() => {
+    });
+  }, []);
   useEffect2(() => {
     if (value?.review.status !== "running") return;
     let active = true;
@@ -31463,7 +31796,16 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     // P04-W03（A0027/A0035/A0066）：统一入口判边区——route/companySide/dataRole 与客户
     // standing rules（clientId 取现 /clients 列表 + 规则文本 + 只读 revision），提交随
     // routing 字段冻结进 routing_json。
-    routing: { route: "", reason: "", companySide: "", dataRole: "unknown", clientRules: { clientId: "", revision: "", text: "" } }
+    routing: {
+      route: "",
+      reason: "",
+      companySide: "",
+      dataRole: "unknown",
+      clientRules: { clientId: "", revision: "", text: "" },
+      // P04-W04（A0152）：「立场规则」下拉——可空；提交随创建请求冻结 playbookId，
+      // 服务端校验存在后把 {playbookId, playbookRevision} 冻进 routing_json。
+      playbookId: ""
+    }
   });
   const setTarget = (index, key, keyValue) => setForm((current) => ({ ...current, targets: current.targets.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: keyValue } : row) }));
   useEffect2(() => {
@@ -31496,7 +31838,8 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
       draftSessionId: form.draftSessionId,
       ...form.profile.key ? { profile: { key: form.profile.key, representedParty: form.profile.representedParty.trim() } } : {},
       ...targets.length ? { targets, primaryIndex: form.primaryIndex } : {},
-      ...routingPayload ? { routing: routingPayload } : {}
+      ...routingPayload ? { routing: routingPayload } : {},
+      ...form.routing.playbookId ? { playbookId: form.routing.playbookId } : {}
     });
     sessionStorage.setItem("jc.lastReviewId", result.review.id);
     show(result);
@@ -31645,6 +31988,13 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
           h2("label", null, "\u6211\u65B9\u4FA7\u522B", h2("select", { "aria-label": "\u6211\u65B9\u4FA7\u522B", value: form.routing.companySide, onChange: (e) => setForm({ ...form, routing: { ...form.routing, companySide: e.target.value } }) }, [["", "\u4E0D\u660E"], ["\u91C7\u8D2D\u65B9", "\u91C7\u8D2D\u65B9"], ["\u4F9B\u5E94\u65B9", "\u4F9B\u5E94\u65B9"], ["\u9500\u552E\u65B9", "\u9500\u552E\u65B9"]].map(([sideValue, sideLabel]) => h2("option", { key: sideValue, value: sideValue }, sideLabel)))),
           h2("label", null, "\u6570\u636E\u89D2\u8272\uFF08DPA\uFF09", h2("select", { "aria-label": "\u6570\u636E\u89D2\u8272", value: form.routing.dataRole, onChange: (e) => setForm({ ...form, routing: { ...form.routing, dataRole: e.target.value } }) }, [["unknown", "\u4E0D\u660E\uFF08\u4E0D\u731C\uFF0C\u5148\u6F84\u6E05\uFF09"], ["controller", "\u63A7\u5236\u8005 controller"], ["processor", "\u5904\u7406\u8005 processor"]].map(([roleValue, roleLabel]) => h2("option", { key: roleValue, value: roleValue }, roleLabel)))),
           h2("label", null, "\u5224\u8FB9\u7406\u7531", h2("input", { "aria-label": "\u5224\u8FB9\u7406\u7531", placeholder: "\u4F8B\u5982\uFF1A\u6807\u9898\u4E3A\u4F9B\u5E94\u5546\u534F\u8BAE\u4E14\u4E3A\u6211\u65B9\u91C7\u8D2D", value: form.routing.reason, onChange: (e) => setForm({ ...form, routing: { ...form.routing, reason: e.target.value } }) })),
+          h2(
+            "label",
+            null,
+            "\u7ACB\u573A\u89C4\u5219",
+            h2("select", { "aria-label": "\u7ACB\u573A\u89C4\u5219", value: form.routing.playbookId || "", onChange: (e) => setForm({ ...form, routing: { ...form.routing, playbookId: e.target.value } }) }, h2("option", { value: "" }, "\u4E0D\u9644\u7ACB\u573A\u89C4\u5219\uFF08\u53EF\u7A7A\uFF09"), playbooks.map((row) => h2("option", { key: row.id, value: row.id }, `${row.name}\uFF08${row.contract_type} \xB7 ${row.jurisdiction} \xB7 ${row.side}${row.builtin ? " \xB7 \u5185\u7F6E" : ""}\uFF09`))),
+            h2("p", { className: "nonlit-muted" }, "\u9009\u7528\u540E\u672C\u5BA1\u67E5\u540C\u6B65\u8F93\u51FA playbook fit \u5224\u5B9A\uFF08\u56DB\u6001+\u9010\u5B57\u5F15\u7528\uFF09\uFF1B\u5BA1\u67E5\u4E2D\u51BB\u7ED3\u6240\u9009\u7248\u672C\u3002")
+          ),
           h2(
             "details",
             null,

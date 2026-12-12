@@ -24,6 +24,7 @@
     "assessments.js",
     "compliance.js",
     "contracts.js",
+    "playbooks.js",
     "investigations.js",
     "data-rights.js",
     "contract-reviews.js",

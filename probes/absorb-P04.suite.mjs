@@ -1800,3 +1800,372 @@ section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查
     await rig.close();
   }
 });
+
+section('P04-W04', 'playbook 立场规则集库：五套原件入库、rung CAS、提取状态机、fit 校验、复盘分母与提案闭环', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const pbModule = await import('../plugins/dsh-engine/cases/playbooks.js');
+
+  // —— 合成材料（全部合成，不用真实模型）——
+  const uniqueA = '双方确认数据处理目的限于完成本合同交付事项。';        // fit quote 唯一锚句
+  const dupSentence = '本条款自签署日起生效。';                          // 重复同句场景
+  const cnDocText = ['中国法样本合同。本合同适用中华人民共和国法律并按中国法解释。', uniqueA, '第一条 数据处理仅限中国境内完成。', '第二条 责任与保密按中国法执行。'].join('\n');
+  const dupDocText = [uniqueA, '第一条 期限。' + dupSentence, '第二条 续约。' + dupSentence].join('\n');
+  const svcDocText1 = ['服务合同草案。' + uniqueA, '第七条 责任上限：服务方累计赔偿责任以本合同服务总额为限。', '第八条 付款：验收合格后三十日内一次性支付合同款项。', '第九条 期限：本合同自签署之日起有效期一年，期满前三十日协商续约。', '第十条 一般条款：双方应善意履行本合同；任何变更须经双方书面确认；通知以书面形式送达对方登记地址。', '合成填充段落，用于满足最低长度门槛。'.repeat(6)].join('\n');
+  const svcDocText2 = ['服务合同草案（第二版）。', '第七条 责任上限：累计赔偿责任以已付费用为限。', '第二版其余条款沿用首版文本；本段为满足最低长度门槛的合成填充文字，双方权利义务以正式版为准。'.repeat(5)].join('\n');
+  const emptyDocText = '空泛备忘录，全文没有可提取的立场条款。' + '本页仅为会议记录样式的填充文字，记录昨日例行沟通与后续行政安排，不构成任何合同条款或立场表述。'.repeat(6);
+  const reviewDocText = ['审查样本合同。' + uniqueA, '第一条 保密。接收方应对披露方信息保密。', '第二条 责任。责任上限为十二个月费用。'].join('\n');
+  // 复盘偏差 quote 池（clauseA 8 条、clauseB 6 条、clauseC 2 条，每句唯一出现）
+  const Q = { qA1: '赔偿责任上限为合同总额的两倍。', qA2: '赔偿范围包括间接损失。', qA3: '赔偿审核期为九十日。', qA4: '赔偿可按季度结算。', qA5: '赔偿免赔额为零。', qA6: '赔偿追溯期五年。', qA7: '赔偿含税费补偿。', qA8: '赔偿审计由对方指定。', qB1: '保密期限自披露日起十年。', qB2: '保密范围含预测信息。', qB3: '保密义务含子公司。', qB4: '保密例外需书面确认。', qB5: '保密押金制度。', qB6: '保密审计每年两次。', qC1: '付款周期为验收后六十日。', qC2: '付款币种为欧元。' };
+  const evDevs = {
+    ev1: [{ c: 'clauseA', d: 'in_our_favor', q: Q.qA1 }, { c: 'clauseA', d: 'in_our_favor', q: Q.qA2 }, { c: 'clauseA', d: 'against_us', q: Q.qA3 }, { c: 'clauseB', d: 'in_our_favor', q: Q.qB1 }, { c: 'clauseB', d: 'against_us', q: Q.qB2 }, { c: 'clauseC', d: 'in_our_favor', q: Q.qC1 }],
+    ev2: [{ c: 'clauseA', d: 'in_our_favor', q: Q.qA4 }, { c: 'clauseA', d: 'in_our_favor', q: Q.qA5 }, { c: 'clauseA', d: 'against_us', q: Q.qA6 }, { c: 'clauseB', d: 'in_our_favor', q: Q.qB3 }, { c: 'clauseB', d: 'against_us', q: Q.qB4 }, { c: 'clauseC', d: 'in_our_favor', q: Q.qC2 }],
+    ev3: [{ c: 'clauseA', d: 'in_our_favor', q: Q.qA7 }, { c: 'clauseA', d: 'against_us', q: Q.qA8 }, { c: 'clauseB', d: 'in_our_favor', q: Q.qB5 }, { c: 'clauseB', d: 'against_us', q: Q.qB6 }],
+  };
+  const evTextOf = key => ['签署页：双方盖章，本合同已签署。', key + ' 正文。', ...evDevs[key].map(row => row.q)].join('\n');
+
+  let threadSeq = 0, turnSeq = 0;
+  const turns = new Map(), extractScripts = new Map(), debriefScripts = new Map(), fitPrompts = [], reviewPrompts = [];
+  let fitScenario = 'normal', reviewFitScenario = 'normal';
+
+  const rig = await absorbRig({ plugins: ['cases', 'docs'], extra: async (req, res) => {
+    if (!String(req.url).startsWith('/v1/threads')) return false;
+    const u = new URL(req.url, 'http://127.0.0.1');
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    const send = value => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    if (req.method === 'POST' && u.pathname === '/v1/threads') { send({ id: 'syn-thread-' + (++threadSeq) }); return true; }
+    const turnMatch = /\/v1\/threads\/[^/]+\/turns\/([^/]+)$/.exec(u.pathname);
+    if (turnMatch && req.method === 'GET') { send(turns.get(turnMatch[1]) || { status: 'running' }); return true; }
+    if (req.method === 'POST' && /\/v1\/threads\/[^/]+\/turns$/.test(u.pathname)) {
+      const turnId = 'syn-turn-' + (++turnSeq);
+      const prompt = String(body.prompt || '');
+      let text = '{}';
+      if (prompt.includes('从以下合同提取候选立场条款')) {
+        text = JSON.stringify({ positions: extractScripts.get(String(body.clientRequestId || '')) || [] });
+      } else if (prompt.includes('逐条判定') && prompt.includes('梯级条款：')) {
+        const docText = /合同原文：\n([\s\S]*)$/.exec(prompt)[1];
+        const ladder = JSON.parse(/梯级条款：\n([\s\S]*?)\n合同原文：/.exec(prompt)[1]);
+        fitPrompts.push(prompt);
+        let fits = ladder.map((entry, index) => ({ clauseKey: entry.clauseKey, verdict: fitScenario === 'fourstates' ? ['within_standard', 'acceptable', 'fallback_used', 'not_addressed'][index % 4] : 'within_standard', rungId: entry.rungs[0].rungId, rungIndex: 0, quote: uniqueA, note: '合成判定' }));
+        if (fitScenario === 'pseudo') fits[0] = { ...fits[0], quote: '伪引文：这句不在原文里。' };
+        if (fitScenario === 'duplicate') fits[0] = { ...fits[0], quote: dupSentence };
+        if (fitScenario === 'boundary') fits[0] = { ...fits[0], rungId: 'rung_not_in_list' };
+        if (fitScenario === 'missing') fits = fits.slice(1);
+        text = JSON.stringify({ fits });
+      } else if (prompt.includes('签后偏差复盘')) {
+        const evidenceId = String(body.clientRequestId || '').split(':')[3] || '';
+        text = JSON.stringify({ deviations: (debriefScripts.get(evidenceId) || []).map(row => ({ clauseKey: row.c, direction: row.d, quote: row.q, occurrence: 1, note: '合成偏差' })) });
+      } else if (prompt.includes('合同是待审材料')) {
+        reviewPrompts.push(prompt);
+        let fits = undefined;
+        if (prompt.includes('本审查同步输出 playbook fit 判定')) {
+          const matched = /不得把低于底线的条款判为 acceptable：\n(\[[\s\S]*?\])\n/.exec(prompt);
+          if (matched) {
+            const ladder = JSON.parse(matched[1]);
+            fits = ladder.map(entry => ({ clauseKey: entry.clauseKey, verdict: 'within_standard', rungId: entry.rungs[0].rungId, rungIndex: 0, quote: uniqueA, note: '' }));
+            if (reviewFitScenario === 'missing') fits = fits.slice(1);
+          }
+        }
+        text = JSON.stringify({ issues: [], ...(fits ? { fits } : {}) });
+      }
+      turns.set(turnId, { status: 'completed', items: [{ kind: 'assistant_text', text }] });
+      send({ turnId });
+      return true;
+    }
+    send({}); return true;
+  } });
+
+  try {
+    const casesApi = async (path, body) => (await rig.request(path, body, 'cases'));
+    const docsApi = async (path, body) => (await rig.request(path, body, 'docs'));
+
+    // —— 底料：非诉项目 + docs 文档 ——
+    const project = (await casesApi('/nonlit/save', { title: 'P04-W04 探针项目', party_name: '合成对方', kind: 'nonlit', status: 'active' })).body.project;
+    const svcDoc = (await docsApi('/documents/create', { title: 'P04-W04 服务合同', content: svcDocText1 })).body.document;
+    const emptyDoc = (await docsApi('/documents/create', { title: 'P04-W04 空泛备忘', content: emptyDocText })).body.document;
+    const cnDoc = (await docsApi('/documents/create', { title: 'P04-W04 中国法样本', content: cnDocText })).body.document;
+    const dupDoc = (await docsApi('/documents/create', { title: 'P04-W04 重复条款样本', content: dupDocText })).body.document;
+    assert.equal(svcDoc.revision, 1);
+
+    // —— 组A：首挂导入幂等 + 五套原件全文可查（preferred/fallback/when/floor/rationale/署名不丢）——
+    const list1 = await casesApi('/playbooks/list');
+    assert.equal(list1.status, 200);
+    const builtins = list1.body.playbooks.filter(row => row.builtin);
+    assert.equal(builtins.length, 5, '首挂导入五套 builtin：' + JSON.stringify(list1.body.playbooks.map(row => row.name)));
+    const nda = await casesApi('/playbooks/item?id=pb_builtin_playbook-nda');
+    assert.equal(nda.status, 200);
+    assert.ok(nda.body.playbook.body_md.includes('last-reviewed: "2026-06-11"'), 'frontmatter 署名随 body_md 不丢');
+    assert.equal(nda.body.playbook.rules[0].provenance.version, '1.1', 'rules_json[0].provenance 版本署名');
+    const confClause = nda.body.playbook.rules.find(row => row.title === 'Definition of confidential information');
+    assert.ok(confClause && confClause.preferred.length > 100 && confClause.fallbacks.length >= 1 && confClause.fallbacks[0].when.length > 0 && confClause.floor.length > 100 && confClause.rationale.length > 100, 'preferred/fallback/when/floor/rationale 结构化字段齐全');
+    const confRungs = nda.body.rungs.filter(row => row.clause_key === confClause.clauseKey);
+    assert.deepEqual(confRungs.map(row => row.level), [0, 1, -1], '梯级落库：standard→fallback→floor');
+
+    // —— 组B/C：NDA 副本删 residuals 节不解析失败不丢字；builtin 只读 ——
+    const clone1 = await casesApi('/playbooks/save', { sourcePlaybookId: 'pb_builtin_playbook-nda' });
+    assert.equal(clone1.status, 200, JSON.stringify(clone1.body));
+    const copyId = clone1.body.playbook.id;
+    assert.equal(clone1.body.playbook.builtin, false);
+    const residualSpan = /## Residual knowledge[\s\S]*?(?=\n## Assignment)/.exec(clone1.body.playbook.body_md)[0];
+    const trimmedBody = clone1.body.playbook.body_md.replace(residualSpan, '');
+    assert.notEqual(trimmedBody, clone1.body.playbook.body_md);
+    const saveCopy = await casesApi('/playbooks/save', { id: copyId, name: 'NDA 副本（删 residual）', bodyMd: trimmedBody, expectedRevision: clone1.body.playbook.revision });
+    assert.equal(saveCopy.status, 200, JSON.stringify(saveCopy.body));
+    const copyAfter = await casesApi('/playbooks/item?id=' + copyId);
+    assert.ok(!copyAfter.body.playbook.body_md.includes('Residual knowledge'), '删除 residuals 条款成功');
+    assert.ok(copyAfter.body.playbook.body_md.includes('## Definition of confidential information'), '其余正文一字不丢');
+    const builtinSave = await casesApi('/playbooks/save', { id: 'pb_builtin_playbook-nda', name: 'x', bodyMd: 'y', expectedRevision: 1 });
+    assert.equal(builtinSave.status, 400, '必补·失败：builtin 直接改 400');
+    assert.match(builtinSave.body.message, /内置规则只读/, JSON.stringify(builtinSave.body));
+    const builtinDelete = await casesApi('/playbooks/delete', { id: 'pb_builtin_playbook-nda' });
+    assert.equal(builtinDelete.status, 400);
+
+    // —— 组D：rung CAS（中文条款 stable clauseKey、409、同事务第二条失败第一条不落）——
+    const beforeRungs = (await casesApi('/playbooks/item?id=' + copyId)).body.rungs;
+    const anchor = beforeRungs.find(row => row.level === 0 && row.clause_key === confClause.clauseKey);
+    const addRung1 = await casesApi('/playbooks/rung/add', { playbookId: copyId, expectedRevision: copyAfter.body.playbook.revision, clauseKey: '条款A', level: 1, text: '中文条款A的回退位梯级文本。', when: { when: '当对方接受非排他授权时' }, floor: 0, rationale: '合成梯级' });
+    assert.equal(addRung1.status, 200, JSON.stringify(addRung1.body));
+    const revAfterAdd = addRung1.body.playbook.revision;
+    const afterRungs = (await casesApi('/playbooks/item?id=' + copyId)).body.rungs;
+    assert.equal(afterRungs.find(row => row.id === anchor.id).text, anchor.text, '中文条款 A 加 rung 后其他字段/其他条款不变');
+    assert.equal(afterRungs.filter(row => row.clause_key === '条款A').length, 1);
+    const staleAdd = await casesApi('/playbooks/rung/add', { playbookId: copyId, expectedRevision: copyAfter.body.playbook.revision, clauseKey: '条款A', level: 2, text: '旧版本提交的梯级。' });
+    assert.equal(staleAdd.status, 409, '必补·版本冲突：旧 revision 提交 409');
+    assert.equal(staleAdd.body.code, 'playbook_revision_conflict');
+    assert.equal((await casesApi('/playbooks/item?id=' + copyId)).body.playbook.revision, revAfterAdd, '409 不覆盖');
+    const rungCountBefore = (await casesApi('/playbooks/item?id=' + copyId)).body.rungs.length;
+    const twoAdds = await casesApi('/playbooks/rung/add', { playbookId: copyId, expectedRevision: revAfterAdd, items: [{ clauseKey: '条款B', level: 1, text: '同事务第一条。' }, { clauseKey: '条款B', level: 2, text: '超'.repeat(8001) }] });
+    assert.equal(twoAdds.status, 400, '同事务第二条超 8000 字 400');
+    assert.match(twoAdds.body.message, /8000/, JSON.stringify(twoAdds.body));
+    const afterTwo = (await casesApi('/playbooks/item?id=' + copyId)).body;
+    assert.equal(afterTwo.playbook.revision, revAfterAdd, '第二条失败：第一条不重复追加（rev 不动）');
+    assert.equal(afterTwo.rungs.length, rungCountBefore, '同事务第一条不落库');
+
+    // —— 组E：提取状态机（预览不落库/取消无落库/保存仅一条/0 候选无记录/同文件不同 revision 可区分）——
+    extractScripts.set('extract:' + svcDoc.id + '@1', [
+      { clauseKey: 'liability', title: '责任上限', standard: '累计赔偿以合同服务总额为限', fallbacks: ['单次事件以已付费用为限'], floor: '不得无上限', sourceQuote: '第七条 责任上限：服务方累计赔偿责任以本合同服务总额为限。' },
+      { clauseKey: 'payment', title: '付款', standard: '验收后三十日支付', fallbacks: ['验收后六十日支付'], floor: '不得验收前付款', sourceQuote: '第八条 付款：验收合格后三十日内一次性支付合同款项。' },
+      { clauseKey: 'term', title: '期限', standard: '有效期一年', fallbacks: ['有效期六个月'], floor: '不得低于三个月', sourceQuote: '第九条 期限：本合同自签署之日起有效期一年，期满前三十日协商续约。' },
+    ]);
+    const previewCountBefore = (await casesApi('/playbooks/list')).body.playbooks.length;
+    const preview1 = await casesApi('/playbooks/extract/preview', { documentId: svcDoc.id, revision: 1 });
+    assert.equal(preview1.status, 200, JSON.stringify(preview1.body));
+    assert.equal(preview1.body.extractedCount, 3);
+    assert.equal((await casesApi('/playbooks/list')).body.playbooks.length, previewCountBefore, '预期：提取预览不产生正式 playbook');
+    // 取消：提取中途取消无落库（请求侧 abort）
+    const aborter = new AbortController(); aborter.abort();
+    await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/playbooks/extract/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ documentId: svcDoc.id, revision: 1 }), signal: aborter.signal }).catch(() => {});
+    assert.equal((await casesApi('/playbooks/list')).body.playbooks.length, previewCountBefore, '必补·取消：提取中途取消无落库');
+    // 保存：仅一条新库版本
+    const savedExtract = await casesApi('/playbooks/extract/save', { name: '服务合同立场（提取）', contractType: 'services', jurisdiction: 'CN', side: '服务接受方', sourceDocumentId: svcDoc.id, sourceRevision: 1, positions: preview1.body.positions.map(row => ({ clauseKey: row.clauseKey, title: row.title, standard: row.standard, fallbacks: row.fallbacks, floor: row.floor })) });
+    assert.equal(savedExtract.status, 200, JSON.stringify(savedExtract.body));
+    const listAfterSave = (await casesApi('/playbooks/list')).body.playbooks;
+    assert.equal(listAfterSave.filter(row => row.name === '服务合同立场（提取）').length, 1, '预期：保存后仅一条新库版本');
+    assert.equal(savedExtract.body.playbook.revision, 1);
+    const savedDetail = await casesApi('/playbooks/item?id=' + savedExtract.body.playbook.id);
+    assert.equal(savedDetail.body.playbook.rules[0].provenance.source, 'extraction');
+    assert.ok(savedDetail.body.rungs.some(row => row.level === 0) && savedDetail.body.rungs.some(row => row.level === -1), '提取 rungs：standard+floor 落库');
+    // 0 候选：无记录
+    const previewEmpty = await casesApi('/playbooks/extract/preview', { documentId: emptyDoc.id, revision: 1 });
+    assert.equal(previewEmpty.body.extractedCount, 0);
+    assert.equal((await casesApi('/playbooks/list')).body.playbooks.length, listAfterSave.length, '预期：0 候选无记录');
+    // 同文件不同 revision 可区分
+    await docsApi('/documents/update', { id: svcDoc.id, content: svcDocText2 });
+    extractScripts.set('extract:' + svcDoc.id + '@2', [{ clauseKey: 'liability', title: '责任上限', standard: '以已付费用为限', fallbacks: [], floor: '', sourceQuote: '第七条 责任上限：累计赔偿责任以已付费用为限。' }]);
+    const preview2 = await casesApi('/playbooks/extract/preview', { documentId: svcDoc.id, revision: 2 });
+    assert.equal(preview2.status, 200, JSON.stringify(preview2.body));
+    assert.equal(preview2.body.draftKey, svcDoc.id + '@2');
+    assert.notEqual(preview2.body.revision, preview1.body.revision, '同文件不同 revision 可区分');
+    assert.notEqual(preview2.body.extractedCount, preview1.body.extractedCount);
+
+    // —— 组F：fit 校验（四态/伪引文/重复条款/越界 rung/缺结果整批/中国法样本）——
+    const dpaRev = (await casesApi('/playbooks/item?id=pb_builtin_playbook-dpa')).body.playbook.revision;
+    fitScenario = 'fourstates';
+    const fitFour = await casesApi('/playbooks/fit', { reviewId: '', playbookId: 'pb_builtin_playbook-dpa', expectedRevision: dpaRev, documentId: cnDoc.id, documentRevision: 1 });
+    assert.equal(fitFour.status, 200, JSON.stringify(fitFour.body));
+    const verdictSet = [...new Set(fitFour.body.results.map(row => row.verdict))];
+    assert.deepEqual(verdictSet, ['within_standard', 'acceptable', 'fallback_used', 'not_addressed'], '预期：fit 四态映射正确');
+    assert.ok(fitFour.body.results.every(row => row.quote === uniqueA && row.start !== undefined && !row.unanchored), '四态场景 quote 逐字锚定');
+    fitScenario = 'pseudo';
+    const fitPseudo = await casesApi('/playbooks/fit', { reviewId: '', playbookId: 'pb_builtin_playbook-dpa', expectedRevision: dpaRev, documentId: cnDoc.id, documentRevision: 1 });
+    assert.equal(fitPseudo.status, 200);
+    assert.equal(fitPseudo.body.results[0].quote, '', '预期：伪引文条 quote 置空');
+    assert.equal(fitPseudo.body.results[0].unanchored, true);
+    fitScenario = 'duplicate';
+    const fitDup = await casesApi('/playbooks/fit', { reviewId: '', playbookId: 'pb_builtin_playbook-dpa', expectedRevision: dpaRev, documentId: dupDoc.id, documentRevision: 1 });
+    assert.equal(fitDup.status, 200);
+    assert.equal(fitDup.body.results[0].quote, '', '重复同句无法唯一定位 → quote 置空');
+    assert.equal(fitDup.body.results[0].unanchored, true);
+    fitScenario = 'boundary';
+    const fitBoundary = await casesApi('/playbooks/fit', { reviewId: '', playbookId: 'pb_builtin_playbook-dpa', expectedRevision: dpaRev, documentId: cnDoc.id, documentRevision: 1 });
+    assert.equal(fitBoundary.status, 200);
+    assert.equal(fitBoundary.body.results[0].rungId, '', '越界 rung 引用清空（不采纳杜撰 rungId）');
+    assert.equal(fitBoundary.body.results[0].rungIndex, -1);
+    fitScenario = 'missing';
+    const fitMissing = await casesApi('/playbooks/fit', { reviewId: '', playbookId: 'pb_builtin_playbook-dpa', expectedRevision: dpaRev, documentId: cnDoc.id, documentRevision: 1 });
+    assert.equal(fitMissing.status, 400, '预期：缺结果整批拒绝');
+    assert.match(fitMissing.body.message, /缺条款结果/, JSON.stringify(fitMissing.body));
+    assert.ok(fitPrompts.length >= 5 && fitPrompts.every(prompt => prompt.includes(uniqueA) || prompt.includes(dupSentence)), 'fit 走真实 businessRequest Pi 回合（fake transport 收到 prompt）');
+    assert.ok(!JSON.stringify(fitFour.body.results).includes('GBP') && !JSON.stringify(fitFour.body.results).includes('Delaware'), '中国法样本套 EU/UK 表：结果不自动插入 Delaware/EW 或 GBP 数值');
+    fitScenario = 'normal';
+
+    // —— 组G：审查带 playbook 运行（routing_json 冻结/收尾写 playbook_fits/缺结果拒写）——
+    const createReview = async payload => casesApi('/nonlit/reviews/create', { project_id: project.id, ...payload });
+    const waitReview = async (id, predicate, timeoutMs = 30000) => {
+      const started = Date.now();
+      for (;;) {
+        const value = await casesApi('/nonlit/reviews/item?id=' + encodeURIComponent(id));
+        if (predicate(value.body)) return value.body;
+        if (Date.now() - started > timeoutMs) throw new Error('等待审查状态超时：' + JSON.stringify(value.body.review));
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    };
+    const reviewFitTarget = savedExtract.body.playbook.id;
+    const createdFitReview = await createReview({ title: 'R-PBW04 带立场规则', stance: '服务接受方', text: reviewDocText, playbookId: reviewFitTarget });
+    assert.equal(createdFitReview.status, 200, JSON.stringify(createdFitReview.body));
+    assert.equal(JSON.parse(createdFitReview.body.review.routing_json || '{}').playbookId, reviewFitTarget, '预期：playbookId 冻结进 routing_json');
+    const boundList = (await casesApi('/playbooks/list')).body.playbooks.find(row => row.id === reviewFitTarget);
+    assert.equal(boundList.bound_cases, 1, 'bound_cases +1（绑定在用禁物理删除）');
+    const boundDelete = await casesApi('/playbooks/delete', { id: reviewFitTarget });
+    assert.equal(boundDelete.status, 400, '绑定在用禁物理删除');
+    assert.match(boundDelete.body.message, /绑定在用/, JSON.stringify(boundDelete.body));
+    const startedFit = await casesApi('/nonlit/reviews/start', { id: createdFitReview.body.review.id, expectedRevision: createdFitReview.body.review.revision });
+    assert.equal(startedFit.status, 200, JSON.stringify(startedFit.body));
+    const doneFit = await waitReview(createdFitReview.body.review.id, value => ['completed', 'partial', 'failed'].includes(value.review.status));
+    assert.equal(doneFit.review.status, 'completed', JSON.stringify(doneFit.review));
+    assert.ok(reviewPrompts.some(prompt => prompt.includes('本审查同步输出 playbook fit 判定') && prompt.includes('liability')), 'promptFor 注入 fit 判定指令与梯级上下文');
+    const fitsOfReview = await casesApi('/playbooks/fits?reviewId=' + encodeURIComponent(createdFitReview.body.review.id));
+    assert.equal(fitsOfReview.body.fits.length, 1, 'worker 完成轮收尾写 playbook_fits');
+    assert.ok(fitsOfReview.body.fits[0].results.every(row => row.start !== undefined && row.quote === uniqueA), '审查轮 fit 结果逐字锚定');
+    // 缺结果：整批拒绝不写、audit 具名
+    reviewFitScenario = 'missing';
+    const createdFitReview2 = await createReview({ title: 'R-PBW04 缺结果', stance: '服务接受方', text: reviewDocText, playbookId: reviewFitTarget });
+    assert.equal(createdFitReview2.status, 200);
+    await casesApi('/nonlit/reviews/start', { id: createdFitReview2.body.review.id, expectedRevision: createdFitReview2.body.review.revision });
+    await waitReview(createdFitReview2.body.review.id, value => ['completed', 'partial'].includes(value.review.status));
+    reviewFitScenario = 'normal';
+    const fitsOfReview2 = await casesApi('/playbooks/fits?reviewId=' + encodeURIComponent(createdFitReview2.body.review.id));
+    assert.equal(fitsOfReview2.body.fits.length, 0, '缺条款结果整批拒绝，不显示全覆盖');
+    const audits = await casesApi('/audit-events?kind=nonlit.review.fit.rejected');
+    assert.ok((audits.body.events || []).some(event => event.subject === createdFitReview2.body.review.id), 'fit_rejected 具名留 audit');
+
+    // —— 组H：签后复盘（分母/待核/one-off/提案阈值/接受/409/拒绝/重提）——
+    const evidenceDir = join(rig.root, 'ev'); mkdirSync(evidenceDir, { recursive: true });
+    const mkEvidence = async (name, tag, text) => {
+      const file = join(evidenceDir, name.replace(/[^\w.-]/g, '_'));
+      writeFileSync(file, 'synthetic', 'utf8');
+      const created = await casesApi('/evidence', { caseId: project.case_id || 'C-PBW04', fromPath: file, name, ...(tag ? { tag } : {}) });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      await casesApi('/evidence/text', { evidenceId: created.body.id, text });
+      return created.body;
+    };
+    const ev1 = await mkEvidence('已签合同一.pdf', 'signed:2026-03-01', evTextOf('ev1'));
+    const ev2 = await mkEvidence('已签合同二.pdf', 'signed:2026-03-05', evTextOf('ev2'));
+    const ev3 = await mkEvidence('已签合同三.pdf', 'signed:2026-03-09', evTextOf('ev3'));
+    await mkEvidence('合同四-executed.pdf', '', evTextOf('ev1'));
+    await mkEvidence('合同五-executed.pdf', '', evTextOf('ev2'));
+    debriefScripts.set(ev1.id, evDevs.ev1);
+    debriefScripts.set(ev2.id, evDevs.ev2);
+    debriefScripts.set(ev3.id, evDevs.ev3);
+    const debriefPick = savedExtract.body.playbook.id;
+    const debrief1 = await casesApi('/playbooks/debrief/run', { playbookId: debriefPick, windowFrom: '2026-01-01', windowTo: '2026-12-31' });
+    assert.equal(debrief1.status, 200, JSON.stringify(debrief1.body));
+    assert.equal(debrief1.body.run.denominator.denominator, 5, '预期：复盘分母=5（含 2 份待核不算已签）');
+    assert.equal(debrief1.body.run.denominator.signed.length, 3, '3 份有签署证据才入已签');
+    assert.equal(debrief1.body.run.denominator.pendingExecution.length, 2, '2 份仅文件名 executed 列待核不算已签');
+    const deviationsAfter = (await casesApi('/playbooks/deviations?playbookId=' + debriefPick)).body.deviations;
+    const clauseADevs = deviationsAfter.filter(row => row.clause_key === 'clauseA');
+    assert.equal(clauseADevs.length, 8, 'clauseA 5 同向+3 反向全落库');
+    assert.equal(clauseADevs.filter(row => row.direction === 'in_our_favor').length, 5);
+    assert.ok(clauseADevs.every(row => row.basis === 'not_provided'), 'basis 默认 not_provided');
+    // 律师批注：补原因、一条标 one-off（标 against_us 之一 → 排除后同向 5 达阈值）
+    const againstOne = clauseADevs.find(row => row.direction === 'against_us');
+    const annotate1 = await casesApi('/playbooks/deviation/annotate', { id: againstOne.id, oneOff: true, basis: 'counterparty_leverage' });
+    assert.equal(annotate1.status, 200);
+    assert.equal(annotate1.body.deviation.one_off, 1);
+    const annotate2 = await casesApi('/playbooks/deviation/annotate', { id: clauseADevs.find(row => row.direction === 'in_our_favor').id, basis: 'commercial_priority' });
+    assert.equal(annotate2.status, 200);
+    // 重复 run 同 revision 不复制（accept 之前 playbook revision 未变）
+    const debrief2 = await casesApi('/playbooks/debrief/run', { playbookId: debriefPick, windowFrom: '2026-01-01', windowTo: '2026-12-31' });
+    assert.equal(debrief2.status, 200);
+    assert.equal(debrief2.body.reused, true, '预期：重复 run 不复制记录');
+    assert.equal(debrief2.body.run.id, debrief1.body.run.id);
+    assert.equal((await casesApi('/playbooks/runs?playbookId=' + debriefPick)).body.runs.length, 1);
+    // scan#1：5 同向达标出提案（one-off 排除）+ clauseB 分裂 clarify
+    const scan1 = await casesApi('/playbooks/proposals/scan', { playbookId: debriefPick });
+    assert.equal(scan1.status, 200, JSON.stringify(scan1.body));
+    const revise = scan1.body.proposals.find(row => row.clause_key === 'clauseA');
+    assert.ok(revise, '预期：5 同向达标出提案');
+    assert.equal(revise.proposal.recommendation, 'revise');
+    assert.equal(revise.supporting.length, 5, '每条追到 5 条样本 deviation IDs');
+    assert.equal(revise.proposal.pattern.oneOffExcluded, 1, 'one-off 排除');
+    const clarify = scan1.body.proposals.find(row => row.clause_key === 'clauseB');
+    assert.ok(clarify && clarify.proposal.recommendation === 'clarify', '双向分裂出 clarify');
+    const sourceRev = revise.source_revision;
+    // accept P_A（带编辑）：同 CAS 写新版本
+    const decideAccept = await casesApi('/playbooks/proposals/decide', { id: revise.id, decision: 'accept', decidedBy: '律师A', editedChange: { clauseKey: 'clauseA', level: 3, text: '按 5 次同向实践：赔偿上限调整为合同总额两倍内。', when: { when: '对方为知名机构时' }, floor: 0, rationale: '提案编辑' } });
+    assert.equal(decideAccept.status, 200, JSON.stringify(decideAccept.body));
+    assert.equal(decideAccept.body.playbookRevision, sourceRev + 1, '预期：接受提案同 CAS 写新版本');
+    assert.equal(decideAccept.body.appliedRung.clauseKey, 'clauseA');
+    // accept P_B：提案基于旧版本 → 409（两个批准不同时第二提案不覆盖第一）
+    const decideSecond = await casesApi('/playbooks/proposals/decide', { id: clarify.id, decision: 'accept', decidedBy: '律师B', editedChange: { clauseKey: 'clauseB', text: '保密期限澄清为十年。' } });
+    assert.equal(decideSecond.status, 409, '第二提案基于旧版本拒写（superseded）');
+    assert.equal(decideSecond.body.code, 'playbook_revision_conflict');
+    // reject P_B：不改策略
+    const decideReject = await casesApi('/playbooks/proposals/decide', { id: clarify.id, decision: 'reject', decidedBy: '律师B' });
+    assert.equal(decideReject.status, 200);
+    assert.equal(decideReject.body.playbookRevision, sourceRev + 1, '预期：拒绝不改策略');
+    // scan#2：拒绝后无新样本再扫描不重提
+    const scan2 = await casesApi('/playbooks/proposals/scan', { playbookId: debriefPick });
+    assert.equal(scan2.body.proposals.length, 0, '预期：拒绝后无新样本再扫描不重提');
+    // 纯函数三判（revise/clarify/flag_for_discussion 的确定性规则单测）
+    const now = Date.now();
+    const synthetic = [
+      { clause_key: 'x', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-01', created_at: now - 1000, id: 'd1' },
+      { clause_key: 'x', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-02', created_at: now - 1000, id: 'd2' },
+      { clause_key: 'x', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-03', created_at: now - 1000, id: 'd3' },
+      { clause_key: 'x', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-04', created_at: now - 1000, id: 'd4' },
+      { clause_key: 'x', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-05', created_at: now - 1000, id: 'd5' },
+      { clause_key: 'x', direction: 'against_us', one_off: 0, basis: 'not_provided', signed_on: '2026-02-06', created_at: now - 1000, id: 'd6' },
+      { clause_key: 'x', direction: 'against_us', one_off: 0, basis: 'not_provided', signed_on: '2026-02-07', created_at: now - 1000, id: 'd7' },
+      { clause_key: 'x', direction: 'against_us', one_off: 1, basis: 'not_provided', signed_on: '2026-02-08', created_at: now - 1000, id: 'd8' },
+      { clause_key: 'y', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-01', created_at: now - 1000, id: 'd9' },
+      { clause_key: 'y', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-02', created_at: now - 1000, id: 'd10' },
+      { clause_key: 'y', direction: 'against_us', one_off: 1, basis: 'not_provided', signed_on: '2026-02-03', created_at: now - 1000, id: 'd11' },
+    ];
+    const tri = pbModule.scanPlaybookProposals(synthetic, [], now);
+    assert.equal(tri.find(row => row.clauseKey === 'x').recommendation, 'revise', '纯函数：5 同向 → revise');
+    assert.equal(tri.find(row => row.clauseKey === 'y').recommendation, 'flag_for_discussion', '纯函数：one-off 排除痕迹 → flag_for_discussion');
+    const split = pbModule.scanPlaybookProposals([
+      ...[1, 2, 3].map(n => ({ clause_key: 'z', direction: 'in_our_favor', one_off: 0, basis: 'not_provided', signed_on: '2026-02-0' + n, created_at: now - 1000, id: 's' + n })),
+      ...[1, 2, 3].map(n => ({ clause_key: 'z', direction: 'against_us', one_off: 0, basis: 'not_provided', signed_on: '2026-02-1' + n, created_at: now - 1000, id: 't' + n })),
+    ], [], now);
+    assert.equal(split.find(row => row.clauseKey === 'z').recommendation, 'clarify', '纯函数：双向分裂 → clarify');
+    const reProp = pbModule.scanPlaybookProposals(synthetic, [{ clause_key: 'x', status: 'rejected', decided_at: now - 500 }], now);
+    assert.equal(reProp.filter(row => row.clauseKey === 'x').length, 0, '纯函数：拒绝后无新样本不重提（clause x 不再出提案）');
+
+    // —— 组I：重启恢复（debrief run 与提案持久可查；builtin 导入幂等）——
+    await rig.reopen();
+    const runsAfterReopen = await casesApi('/playbooks/runs?playbookId=' + debriefPick);
+    assert.equal(runsAfterReopen.body.runs.length, 1, '预期：重启恢复 debrief run 持久可查');
+    const proposalsAfterReopen = await casesApi('/playbooks/proposals?playbookId=' + debriefPick);
+    assert.equal(proposalsAfterReopen.body.proposals.find(row => row.id === revise.id).status, 'accepted', '重启恢复提案持久可查');
+    assert.equal(proposalsAfterReopen.body.proposals.find(row => row.id === clarify.id).status, 'rejected');
+    const listAfterReopen = await casesApi('/playbooks/list');
+    assert.equal(listAfterReopen.body.playbooks.filter(row => row.builtin).length, 5, '重挂载导入幂等：builtin 仍 5 套不重复');
+    const savedListAfterReopen = await casesApi('/playbooks/item?id=' + savedExtract.body.playbook.id);
+    assert.equal(savedListAfterReopen.body.playbook.revision, sourceRev + 1, '重启后 accept 写入的版本持久');
+
+    // —— 组J：客户端产物（构建后的 cases-client.js）——
+    const builtCases = readFileSync(join(process.cwd(), 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8');
+    // esbuild 以 ascii charset 输出：中文在产物里为 \uXXXX 转义形态，断言同时查原文与转义形态。
+    const asciiOf = text => text.replace(/[^\x20-\x7E]/g, ch => '\\u' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    const inBuild = marker => builtCases.includes(marker) || builtCases.includes(asciiOf(marker));
+    for (const marker of ['data-playbook-library', 'data-fit-jurisdiction-hint', '不自动插入 Delaware/EW 或 GBP', '仅新样本再达标才重提', 'data-rung-form', 'data-extract-preview', 'data-proposal-accept', 'data-playbooks-tab', '立场规则', '内置']) assert.ok(inBuild(marker), '客户端产物含标记：' + marker);
+  } finally {
+    await rig.close();
+  }
+});

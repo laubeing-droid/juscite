@@ -7,7 +7,7 @@ import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {NamedApiError} from './index.js'
 import {businessRequest} from './leads.js'
-import {createPlaybooksService} from './playbooks.js'
+import {createPlaybooksService,validateFit,toFitPositions} from './playbooks.js'
 const invalid=message=>new NamedApiError('invalid_request',message,400)
 const parse=value=>JSON.parse(value)
 
@@ -229,6 +229,9 @@ const triageDigest=(changes,rulesSnapshot)=>'triage:'+createHash('sha256').updat
 
 export function mountContractReviews(ctx,workspace,cases) {
   const {db,project,route,transaction,revision}=workspace,live=new Map()
+  // P04-W04：审查轮产出的模型 fit 判定（顶层 fits）进程内暂存（同 draftSessions 的
+  // 进程内传递惯例），worker 完成轮收尾统一经 validateFit 校验后写 playbook_fits。
+  const fitPayloads=new Map()
   // P04-W01（A0002）：同草稿会话并发创建的进程内去重（同键直接返回已建 review）；
   // 只覆盖本进程生命周期，重启后同键会新建，不冒称持久幂等。
   const draftSessions=new Map()
@@ -347,6 +350,19 @@ export function mountContractReviews(ctx,workspace,cases) {
       :routing.dataRole==='controller'
       ?'DPA 方向：本方为控制者（controller，向供应商发出或审阅其 DPA）→ 按 protective review 逐项核对供应商 DPA 缺口（无分包者清单、安全标准空泛、无事件通知时限、无审计权、service improvement 数据使用、无跨境传输机制、无删除承诺）。\n'
       :'DPA 方向：本方在数据处理中的角色未定（unknown）——不得猜测角色；先输出一条意见指明须先确认本方为 controller 还是 processor 及其依据，再按确认后的方向继续；角色不明不先审。\n'
+    // P04-W04（A0152）：本审查同步输出 playbook fit 判定——routing_json 冻结的 playbookId
+    // 存在时（profile/客户规则段之后），读当前 playbook+rungs 组梯级上下文注入；模型随审查
+    // JSON 顶层输出 fits 数组，worker 完成轮收尾经 playbooks.js 的 validateFit 同规则校验后
+    // 写 playbook_fits。playbook 行已删除时明示不可判，不冒充判定。
+    if(routing.playbookId){
+      const playbook=db.prepare('SELECT * FROM playbooks WHERE id=?').get(String(routing.playbookId))
+      if(!playbook)profileBlock+='本审查附带的立场规则（playbook）已不存在，fit 判定不可用，不冒充判定。\n'
+      else{
+        const rungs=db.prepare("SELECT * FROM playbook_rungs WHERE playbook_id=? ORDER BY clause_key, CASE WHEN level=0 THEN 0 WHEN level<0 THEN 2 ELSE 1 END, level").all(playbook.id)
+        const ladder=Object.entries(toFitPositions(rungs)).map(([clauseKey,position])=>({clauseKey,...position,rungs:rungs.filter(row=>row.clause_key===clauseKey).map(row=>({rungId:row.id,level:row.level}))}))
+        profileBlock+='本审查同步输出 playbook fit 判定：对所附梯级条款逐条给 within_standard/acceptable/fallback_used/not_addressed 与逐字 quote；随审查 JSON 顶层一并输出 "fits":[{"clauseKey":"条款键","verdict":"四态之一","rungId":"命中的梯级ID","rungIndex":序号,"quote":"逐字原文","note":"理由"}]，每条梯级条款恰一条结果，quote 必须逐字摘自本审查合同原文（无逐字命中给空串），rungId/rungIndex 原样取自所附清单，不得把低于底线的条款判为 acceptable：\n'+JSON.stringify(ladder)+'\n'
+      }
+    }
     const outputContract=step.phase==='precheck'
       ?'\n只输出JSON {"issues":[{"dealbreaker":true,"quote":"逐字原文","occurrence":该引文在当前分段中从1计的匹配序号,"playbookRef":"playbook条目引用或「通用口径」","reason":"命中理由","fallback":"可接受的回退位或空串","sources":["明示来源或待核依据；不得编造"],"links":[]}]}。未命中时输出 {"issues":[]}。拒绝用{"refused":true}。\n'
       :'\n只输出JSON {"issues":[{"quote":"逐字原文","occurrence":该引文在当前分段中从1计的匹配序号,"replacement":"替换文本，删除可空","reason":"理由与待核事项","severity":"high|medium|low","sources":["明示来源或待核依据；不得编造"],"links":["既有意见ID"]}]}。原文位置由程序精确匹配，不必计算字符偏移；跨段联动的occurrence按全篇计，若引用既有意见已知位置也可提供全篇UTF16 start/end。重复引文必须明确occurrence。一条修改限一个原文段落。无意见用空数组；拒绝用{"refused":true}。法律依据未核验应明确待核，不得声称现行法已确认。\n'
@@ -374,6 +390,8 @@ export function mountContractReviews(ctx,workspace,cases) {
         const text=value.items?.filter(item=>item.kind==='assistant_text').map(item=>item.text||'').filter(Boolean).at(-1)
         if(!text)throw new Error('模型完成回合但没有审查正文，未接纳为空意见')
         let payload;try{payload=JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g,''))}catch{throw new Error('模型结果不是可读取的审查JSON，保留已取得意见供重试')}
+        // P04-W04：模型 fit 判定（顶层 fits）暂存，worker 完成轮收尾统一校验落库。
+        if(Array.isArray(payload.fits)&&payload.fits.length)fitPayloads.set(row.id,[...(fitPayloads.get(row.id)??[]),...payload.fits])
         const result=issueContract(payload,row,step)
         if(signal.aborted)throw new Error('审查已取消')
         db.prepare("UPDATE nonlit_review_steps SET status='completed',result_json=?,error='',updated_at=? WHERE id=?").run(JSON.stringify(result),Date.now(),step.id)
@@ -421,6 +439,25 @@ export function mountContractReviews(ctx,workspace,cases) {
     if(signal.aborted)return
     const pending=steps(id).filter(item=>item.status!=='completed')
     db.prepare('UPDATE nonlit_reviews SET status=?,error=?,revision=revision+1,updated_at=? WHERE id=?').run(pending.length?'partial':'completed',pending.length?'部分环节尚未完成，已取得意见保留，可重试。':'',Date.now(),id)
+    // P04-W04（A0152）：完成轮收尾——routing_json.playbookId 存在时，把暂存的模型 fit
+    // 结果经 playbooks.js 的 validateFit 同规则校验后写 playbook_fits（缺条款结果整批拒绝
+    // 不写、伪引文 quote 置空标 unanchored）；fit 是附属产物，校验失败不回滚审查意见，
+    // 失败具名留 audit。
+    const routingAtFinish=parse(get(id).routing_json||'{}')
+    const stagedFits=fitPayloads.get(id)
+    fitPayloads.delete(id)
+    if(!pending.length&&routingAtFinish.playbookId&&Array.isArray(stagedFits)&&stagedFits.length){
+      const playbook=db.prepare('SELECT * FROM playbooks WHERE id=?').get(String(routingAtFinish.playbookId))
+      if(playbook){
+        const rungs=db.prepare("SELECT * FROM playbook_rungs WHERE playbook_id=? ORDER BY clause_key, CASE WHEN level=0 THEN 0 WHEN level<0 THEN 2 ELSE 1 END, level").all(playbook.id)
+        try{
+          const validated=validateFit(stagedFits,rungs,get(id).original_text)
+          db.prepare('INSERT INTO playbook_fits(id,review_id,playbook_id,playbook_revision,result_json,created_at) VALUES(?,?,?,?,?,?)')
+            .run(`fit_${randomUUID()}`,id,playbook.id,playbook.revision,JSON.stringify(validated),Date.now())
+          cases.appendAudit('nonlit.review.fit.saved',id,{playbookId:playbook.id,results:validated.length})
+        }catch(error){cases.appendAudit('nonlit.review.fit.rejected',id,{playbookId:playbook.id,reason:error.message})}
+      }
+    }
     cases.appendAudit('nonlit.review.finish',id,{status:pending.length?'partial':'completed',pending:pending.length})
   }
   const start=(id,headers)=>{
@@ -560,9 +597,20 @@ export function mountContractReviews(ctx,workspace,cases) {
       }
     }
     const id=`review_${randomUUID()}`,text=input.text.replace(/\r\n?/g,'\n'),now=Date.now()
+    // P04-W04（A0104）：创建请求可带 playbookId——服务端校验 playbook 存在后把
+    // {playbookId, playbookRevision} 冻结进 routing_json（promptFor 据此注入 fit 判定，
+    // worker 收尾写 playbook_fits）；不存在 400 不落库；bound_cases 在事务内 +1
+    //（绑定在用禁物理删除）。
+    let playbookRow=null
+    if(input.playbookId!==undefined&&input.playbookId!==null&&input.playbookId!==''){
+      playbookRow=db.prepare('SELECT * FROM playbooks WHERE id=?').get(String(input.playbookId).trim())
+      if(!playbookRow)throw invalid('立场规则库中不存在该 playbook')
+      routingJson={...routingJson,playbookId:playbookRow.id,playbookRevision:playbookRow.revision}
+    }
     let parts=0
     transaction(()=>{
       db.prepare("INSERT INTO nonlit_reviews(id,project_id,title,original_text,stance,strategy_json,profile_json,inputs_json,routing_json,client_rules_json,reviewer_name,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'draft',?,?)").run(id,owner.id,input.title.trim(),text,input.stance.trim(),JSON.stringify(strategy),JSON.stringify(reviewProfile),JSON.stringify(inputs),JSON.stringify(routingJson),JSON.stringify(clientRulesJson),reviewerName,now,now)
+      if(playbookRow)db.prepare('UPDATE playbooks SET bound_cases=bound_cases+1 WHERE id=?').run(playbookRow.id)
       // 超过 8 段不再拒绝：steps 全量建（人控续跑走既有逐段跳过 completed 的语义）；
       // 段列另记创建时冻结的「第 N–M 自然段」（按 \n 计数）供段落锚定校验。
       let start=0
