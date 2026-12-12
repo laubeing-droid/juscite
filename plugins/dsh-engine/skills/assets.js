@@ -332,7 +332,7 @@ export function mountSkillsAssets(ctx, { catalog }) {
           const headers = request.headers
           for (const batch of active) {
             try {
-              await businessRequest(`/v1/threads/${encodeURIComponent(batch.threadId)}/turns/${encodeURIComponent(batch.turnId)}/interrupt`, { discard: false }, headers)
+              await businessRequest(`/v1/threads/${encodeURIComponent(batch.threadId)}/turns/${encodeURIComponent(batch.turnId)}/interrupt`, { discard: false, reason: 'user-stop' }, headers)
             } catch { /* 本机打断未确认不拦取消面；worker 信号已中止 */ }
           }
           if (run.promise) await run.promise

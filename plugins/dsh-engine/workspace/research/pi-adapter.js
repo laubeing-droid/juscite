@@ -125,9 +125,9 @@ export async function completeTurn(input = {}) {
   const controller = { threadId: threadId ?? '', turnId: '', text: '', usage: null, toolEvents: [], status: 'failed', error: undefined }
   let stoppedByToolResult = false
   // 原版语义：取消/超时先真实终结后台 turn，再把取消结果返回给调用方。
-  const finalizeCancel = async () => {
+  const finalizeCancel = async (reason) => {
     if (controller.turnId && controller.threadId) {
-      await callJson(`/v1/threads/${controller.threadId}/turns/${controller.turnId}/interrupt`, { method: 'POST', body: { discard: false } }).catch(() => {})
+      await callJson(`/v1/threads/${controller.threadId}/turns/${controller.turnId}/interrupt`, { method: 'POST', body: { discard: false, reason } }).catch(() => {})
     }
   }
   try {
@@ -200,19 +200,19 @@ export async function completeTurn(input = {}) {
       if (idleTimer) clearTimeout(idleTimer)
     }
     if (idleFired && controller.status === 'failed') {
-      await finalizeCancel()
+      await finalizeCancel('guardrail-timeout')
       controller.error = `连续 ${Math.ceil((timeoutMs ?? 0) / 1000)} 秒无实质活动，已停止该慢请求`
       return controller
     }
     if (signal?.aborted) {
       // 取消经 signal：先确认后台 turn 真实终结，再如实标 cancelled。
-      await finalizeCancel()
+      await finalizeCancel(signal.reason === 'user-stop' ? 'user-stop' : 'disposed')
       controller.status = 'cancelled'
       return controller
     }
     if (stoppedByToolResult) {
       // stopAfterToolResult 触发的主动取消（非外部取消）：照原版 ChatAbortedError 语义上抛。
-      await finalizeCancel()
+      await finalizeCancel('disposed')
       const error = new ResearchTransportError('已停止', { cancelled: true })
       error.stoppedAfterToolResult = true
       throw error
@@ -222,12 +222,12 @@ export async function completeTurn(input = {}) {
     return controller
   } catch (error) {
     if (signal?.aborted) {
-      await finalizeCancel()
+      await finalizeCancel(signal.reason === 'user-stop' ? 'user-stop' : 'disposed')
       controller.status = 'cancelled'
       return controller
     }
     if (error instanceof ResearchTransportError && error.cancelled) {
-      await finalizeCancel()
+      await finalizeCancel('disposed')
       controller.status = 'aborted'
       controller.error = error.message
       throw error

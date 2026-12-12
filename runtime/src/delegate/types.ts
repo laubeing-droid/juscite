@@ -67,7 +67,8 @@ export interface TurnDelegate {
    * retired opencode delegate queued a kernel session message (message.queue,
    * 1.19.5 - removed with the legacy kernel, #165 S2).
    */
-  steer?(turn: TurnRecord, payload: Record<string, unknown>): Promise<void>;
+  steer?(turn: TurnRecord, payload: Record<string, unknown>, mode: import('./turn-manager.js').TurnControlMode):
+    Promise<void | { cleared?: number }>;
 }
 
 /** #165 S4.2/§6.1 行3 清退注记：原 ThreadSessions（线程↔旧 kernel session

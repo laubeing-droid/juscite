@@ -546,7 +546,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
       if (!controller) {
         return { ok: run.status !== 'running', status: run.status }
       }
-      controller.abort()
+      controller.abort('user-stop')
       return { ok: true, status: 'stopping' }
     },
 
@@ -587,7 +587,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
     },
 
     async dispose() {
-      for (const controller of controllers.values()) controller.abort()
+      for (const controller of controllers.values()) controller.abort('disposed')
       controllers.clear()
       await records.dispose()
     },
@@ -699,7 +699,7 @@ ${text}`,
     requestImprove(requestId) {
       const controller = improves.get(String(requestId ?? ''))
       if (!controller) return { ok: false, reason: 'request_not_found' }
-      controller.abort()
+      controller.abort('user-stop')
       return { ok: true, status: 'cancelling' }
     },
 
@@ -744,7 +744,7 @@ ${text}`,
     },
 
     dispose() {
-      for (const controller of improves.values()) controller.abort()
+      for (const controller of improves.values()) controller.abort('disposed')
       improves.clear()
     },
   }

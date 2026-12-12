@@ -531,7 +531,7 @@ export function createScheduledJobsService({ db, clock, transport }) {
         return failRun(run, 'turn_terminal', message, turnStatus === 'cancelled' || turnStatus === 'aborted' ? 'cancelled' : 'failed')
       }
       // 30 分钟超时：显式 interrupt 后等真实终态（固定合同 dispatch_sequence）
-      await call({ path: `/v1/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}/interrupt`, method: 'POST', body: { discard: false } })
+      await call({ path: `/v1/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}/interrupt`, method: 'POST', body: { discard: false, reason: 'guardrail-timeout' } })
       const cancelDeadline = now() + CANCEL_WAIT_MS
       while (now() < cancelDeadline) {
         if (controller.signal.aborted) return
@@ -770,7 +770,7 @@ export function createScheduledJobsService({ db, clock, transport }) {
       await call({
         path: `/v1/threads/${encodeURIComponent(run.thread_id)}/turns/${encodeURIComponent(run.turn_id)}/interrupt`,
         method: 'POST',
-        body: { discard: false },
+        body: { discard: false, reason: 'user-stop' },
       })
       // 真实终态由 monitorRun 轮询落库（等真实终态才标记）；若监控已不在
       // （重启恢复窗口），这里接一段轮询兜底

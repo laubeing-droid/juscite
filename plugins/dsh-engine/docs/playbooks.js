@@ -350,9 +350,9 @@ async function piTurnStatus(threadId, turnId, signal) {
   return businessRequest(`/v1/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}`, undefined, undefined, signal)
 }
 
-async function piInterrupt(threadId, turnId) {
+async function piInterrupt(threadId, turnId, reason) {
   try {
-    await businessRequest(`/v1/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}/interrupt`, { discard: false })
+    await businessRequest(`/v1/threads/${encodeURIComponent(threadId)}/turns/${encodeURIComponent(turnId)}/interrupt`, { discard: false, reason })
     return true
   } catch { return false }
 }
@@ -606,7 +606,7 @@ export function createPlaybooksService({ db, docs, docx, defineTool }) {
           return await withCompilationTimeout(piWaitTurn(threadId, turnId, exec.signal), timeoutMs)
         } catch (error) {
           if (error instanceof Error && error.name === 'TimeoutError') {
-            const confirmed = await piInterrupt(threadId, turnId)
+            const confirmed = await piInterrupt(threadId, turnId, 'guardrail-timeout')
             if (!confirmed) updateImportAttempt(importId, { billing_status: 'UNKNOWN' })
           }
           throw error
@@ -812,7 +812,7 @@ export function createPlaybooksService({ db, docs, docx, defineTool }) {
   async function cancelRun(input) {
     const row = runRowOf(input.runId)
     if (!row) fail('审查运行不存在', 404)
-    if (row.status === 'running' && row.thread_id && row.turn_id) await piInterrupt(row.thread_id, row.turn_id)
+    if (row.status === 'running' && row.thread_id && row.turn_id) await piInterrupt(row.thread_id, row.turn_id, 'user-stop')
     // 取消后不发布新 DOCX；已取得的 findings 已先行落行，保留。
     db.prepare("UPDATE playbook_runs SET status=CASE WHEN status='running' THEN 'cancelled' ELSE status END, error=CASE WHEN status='running' THEN ? ELSE error END, updated_at=? WHERE id=?")
       .run(INTERRUPTED_RUN_ERROR, nowIso(), row.id)

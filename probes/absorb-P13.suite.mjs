@@ -3794,3 +3794,314 @@ section('P13-W26', '工具预算、只读并行、风暴熔断及无效调用修
     await rig.close();
   }
 });
+section('P13-W27', '回合控制与幂等：取消、运行中追加、原子接纳与压缩', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawn, spawnSync } = await import('node:child_process');
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const root = mkdtempSync(join(tmpdir(), 'abs-w27-'));
+  const data = join(root, 'data');
+  const model = 'synthetic-w27', token = 'synthetic-w27-token';
+  const store = openStore(data);
+  const storageModule = new URL('../runtime/dist/store/db.js', import.meta.url).href;
+  const thread = id => store.createThread({ id, title: '合成 W27', status: 'idle', mode: 'agent', workspace: root });
+  const saved = (id, threadId, text = id) => ({
+    id: 'item_' + id + '_user', role: 'user', kind: 'user_message', status: 'completed', turnId: id, threadId,
+    createdAt: new Date().toISOString(), text, displayText: text,
+  });
+  const terminal = id => ['aborted', 'failed', 'completed'].includes(store.getTurn(id)?.status);
+  const turnEvents = (id, turn) => store.eventsSince(id, 0).filter(e => e.turnId === turn);
+  const wait = async (fn, note) => {
+    for (let i = 0; i < 350; i++) {
+      const value = await fn();
+      if (value) return value;
+      await delay(20);
+    }
+    assert.fail('timed out: ' + note);
+  };
+  const parentEnv = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT']
+    .filter(key => process.env[key]).map(key => [key, process.env[key]]));
+  for (const name of ['roaming', 'local', 'temp', 'skills/w27-ref', 'skills/w27-disabled', 'custom-skills']) {
+    mkdirSync(join(root, name), { recursive: true });
+  }
+  writeFileSync(join(root, 'skills/w27-ref/SKILL.md'), '---\nname: Synthetic W27\ndescription: Synthetic skill for a loopback test\n---\n\nSYNTHETIC-SKILL-ASSET-V27\n');
+  writeFileSync(join(root, 'skills/w27-disabled/SKILL.md'), '---\nname: Synthetic Disabled\ndescription: Disabled synthetic skill\n---\n\nSYNTHETIC-DISABLED-DO-NOT-INJECT\n');
+  writeFileSync(join(root, 'custom-skills/.activation.json'), JSON.stringify({ version: 1, disabled: ['w27-disabled'] }));
+  const fixture = join(root, 'synthetic-w27.txt');
+  writeFileSync(fixture, 'inline attachment synthetic W27');
+  const env = { ...parentEnv, USERPROFILE: root, APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local'),
+    TEMP: join(root, 'temp'), TMP: join(root, 'temp'), JUSCITE_SKIP_LOCAL_ENV: '1', JUSCITE_RUNTIME_TOKEN: token,
+    JUSCITE_MODEL: model, JUSCITE_API_KEY: token, JUSCITE_ENDPOINT_FORMAT: 'chat_completions',
+    JUSCITE_TURN_SILENCE_MS: '6500', JUSCITE_TURN_HARD_CAP_MS: '12000', JUSCITE_SKILL_ROOTS: join(root, 'skills'),
+    JUSCITE_SKILLS_CUSTOM_ROOT: join(root, 'custom-skills') };
+  const pending = new Map(), requests = [], waits = new Set();
+  let serial = 0, holdSummary = false, child;
+  let output = '', diagnostics = '';
+  const upstream = createServer(async (req, res) => {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks));
+      const content = m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+      const key = content(body.messages.at(-1));
+      const summary = key.includes('会话压缩助手') || body.messages.some(m => content(m)?.includes('会话压缩助手'));
+      const record = { key, summary, body };
+      requests.push(record);
+      const reply = () => {
+        if (res.destroyed) return;
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const frame = (delta, finish_reason, usage) => res.write('data: ' + JSON.stringify({
+          id: 'synthetic-w27-' + ++serial, object: 'chat.completion.chunk', created: 1, model,
+          choices: [{ index: 0, delta, finish_reason }], usage,
+        }) + '\n\n');
+        frame({ role: 'assistant', content: summary ? '合成归档摘要 W27' : '合成回应 W27' }, null);
+        frame({}, 'stop', { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 });
+        res.end('data: [DONE]\n\n');
+      };
+      const hold = holdSummary && summary ? 'summary' : [...waits].find(marker => key?.includes(marker));
+      if (hold) {
+        pending.set(hold, reply);
+        res.on('close', () => pending.delete(hold));
+      } else reply();
+    } catch (error) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: String(error) } }));
+    }
+  });
+  try {
+    thread('crash');
+    const worker = `
+      import { openStore } from ${JSON.stringify(storageModule)};
+      const db = openStore(process.argv[1]);
+      const id = process.argv[2];
+      const base = { id, status: 'completed', thread_id: 'crash', client_request_id: process.argv[3] };
+      if (id === 'crashed') db.createItem = () => process.exit(71);
+      const item = { id: id + '-user', turnId: id, threadId: 'crash', kind: 'user_message',
+        role:'user', status:'completed', createdAt: new Date().toISOString(), text:'synthetic' };
+      const result = db.createTurnWithItem(base, item);
+      console.log(JSON.stringify([result.turn.id, result.duplicate]));
+    `;
+    const workerArgs = (id, key) => ['--input-type=module', '-e', worker, data, id, key];
+    assert.equal(spawnSync(process.execPath, workerArgs('crashed', 'crash-key'), { windowsHide: true, timeout: 5000 }).status, 71);
+    assert.equal(store.getTurn('crashed'), undefined);
+    assert.equal(store.getItem('crashed-user'), undefined);
+    const competing = id => {
+      const processHandle = spawn(process.execPath, workerArgs(id, 'crash-key'), { windowsHide: true });
+      let buffer = '';
+      processHandle.stdout.on('data', chunk => { buffer += chunk; });
+      return once(processHandle, 'close').then(([code]) => {
+        assert.equal(code, 0, buffer);
+        return JSON.parse(buffer);
+      });
+    };
+    const admissions = await Promise.all([competing('candidate-a'), competing('candidate-b')]);
+    assert.equal(admissions[0][0], admissions[1][0]);
+    assert.deepEqual(admissions.map(row => row[1]).sort(), [false, true]);
+    assert.equal(store.listTurnsOfThread('crash').length, 1);
+    assert.equal(store.listItemsOfThread('crash').length, 1);
+
+    for (const id of ['atomic', 'controls', 'guard', 'short', 'compact', 'recovered', 'legacy']) thread(id);
+    store.createTurn({ id: 'legacy-orphan', thread_id: 'legacy', status: 'completed', client_request_id: 'orphan' });
+    store.createTurnWithItem({ id: 'dormant', thread_id: 'recovered', status: 'queued' }, saved('dormant', 'recovered'));
+    store.createTurnWithItem({ id: 'dormant-next', thread_id: 'recovered', status: 'queued', created_at: Date.now() + 1 }, saved('dormant-next', 'recovered'));
+    for (let i = 0; i < 10; i++) {
+      const id = 'prefix-' + i;
+      store.createTurnWithItem({ id, thread_id: 'compact', status: 'completed', created_at: 1000 + i }, saved(id, 'compact', '合成压缩前缀 ' + i));
+    }
+    upstream.listen(0, '127.0.0.1');
+    await once(upstream, 'listening');
+    const startRuntime = async modelId => {
+      output = '';
+      diagnostics = '';
+      child = spawn(process.execPath, [fileURLToPath(new URL('../runtime/dist/cli/serve-entry.js', import.meta.url)),
+        '--port', '0', '--data-dir', data], {
+        windowsHide: true, env: {
+          ...env, JUSCITE_BASE_URL: 'http://127.0.0.1:' + upstream.address().port, JUSCITE_MODEL: modelId,
+        },
+      });
+      child.stdout.on('data', chunk => { output += chunk; });
+      child.stderr.on('data', chunk => { diagnostics += chunk; });
+      const ready = await wait(() => {
+        assert.equal(child.exitCode, null, diagnostics);
+        return output.match(/JUSCITE_READY ([^\r\n]+)/)?.[1];
+      }, 'isolated runtime ready');
+      return 'http://127.0.0.1:' + JSON.parse(ready).port;
+    };
+    let base = await startRuntime(model);
+    const auth = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+    const api = async (path, body, method = body === undefined ? 'GET' : 'POST') => {
+      const r = await fetch(base + path, {
+        method, headers: auth, body: typeof body === 'string' ? body : JSON.stringify(body), signal: AbortSignal.timeout(5000),
+      });
+      return { status: r.status, json: await r.json() };
+    };
+    const route = id => '/v1/threads/' + id + '/turns';
+    const post = (id, body) => api(route(id), { toolPolicy: 'none', ...body });
+    const operation = (id, turn, action, body) => api(route(id) + '/' + turn + '/' + action, body);
+    const queuedBefore = requests.length;
+    assert.equal((await operation('recovered', 'dormant', 'interrupt', { reason: 'disposed' })).status, 200);
+    assert.equal(store.getTurn('dormant-next').status, 'queued');
+    assert.equal(turnEvents('recovered', 'dormant-next').length, 0);
+    assert.equal(requests.length, queuedBefore);
+    assert.equal((await post('legacy', { prompt: 'legacy synthetic', clientRequestId: 'orphan' })).json.code, 'turn_request_incomplete');
+
+    waits.add('synthetic-atomic');
+    const atomicInput = { prompt: 'synthetic-atomic', clientRequestId: 'same-key', attachments: [{ path: fixture, name: 'synthetic-w27.txt' }] };
+    const concurrent = await Promise.all([post('atomic', atomicInput), post('atomic', atomicInput)]);
+    assert.deepEqual(concurrent.map(r => r.status), [200, 200], JSON.stringify(concurrent));
+    const turn = concurrent[0].json.turnId;
+    assert.equal(concurrent[1].json.turnId, turn);
+    assert.equal(concurrent.filter(r => r.json.duplicate).length, 1);
+    const [atomicItem] = store.listItemsOfTurn(turn);
+    assert.equal(atomicItem.attachmentIds.length, 1);
+    assert.equal(store.listTurnsOfThread('atomic').length, 1);
+    const attachment = await api('/v1/attachments/' + atomicItem.attachmentIds[0]);
+    assert.equal(attachment.status, 200);
+    assert.equal(attachment.json.attachment.id, atomicItem.attachmentIds[0]);
+    assert.equal(attachment.json.attachment.orphanedAt, undefined);
+    assert.equal((await post('atomic', { ...atomicInput, prompt: 'conflicting synthetic' })).json.code, 'turn_request_conflict');
+    assert.equal((await post('atomic', { prompt: 'while busy' })).json.code, 'turn_in_progress');
+    for (const body of [{}, { reason: 'fake' }]) {
+      assert.equal((await operation('atomic', turn, 'interrupt', body)).status, 400);
+    }
+    await wait(() => pending.has('synthetic-atomic'), 'first provider request');
+    assert.equal((await operation('atomic', turn, 'interrupt', { reason: 'user-stop' })).status, 200);
+    assert.equal((await api(route('atomic') + '/' + turn)).json.reason, 'user-stop');
+    assert.equal(turnEvents('atomic', turn).filter(e => /^turn_(aborted|failed|completed)$/.test(e.kind)).length, 1);
+    assert.equal(turnEvents('atomic', turn).find(e => e.kind === 'turn_aborted').reason, 'user-stop');
+    assert.equal((await post('atomic', atomicInput)).json.turnId, turn);
+    assert.equal(requests.filter(r => r.key?.includes('synthetic-atomic')).length, 1);
+    const nextAttempt = (await post('atomic', { prompt: 'synthetic-attempt-two', clientRequestId: 'attempt-two' })).json.turnId;
+    await wait(() => terminal(nextAttempt), 'explicit new attempt');
+    assert.notEqual(nextAttempt, turn);
+    assert.equal(store.findTurnByClientRequest('atomic', 'same-key').id, turn);
+
+    waits.add('synthetic-guard');
+    const guard = (await post('guard', { prompt: 'synthetic-guard' })).json.turnId;
+    await wait(() => terminal(guard), 'silence guard');
+    const guardEnds = turnEvents('guard', guard).filter(e => /^turn_(aborted|failed|completed)$/.test(e.kind));
+    assert.deepEqual(guardEnds.map(e => [e.kind, e.guardrail, e.reason]), [['turn_failed', 'silence', 'guardrail-timeout']]);
+    const guardHistory = (await api('/v1/threads/guard')).json.turns.find(entry => entry.id === guard);
+    assert.deepEqual([guardHistory.status, guardHistory.reason, guardHistory.guardrail], ['failed', 'guardrail-timeout', 'silence']);
+    assert.match(guardHistory.error, /event stream silent/);
+    const stopHistory = (await api('/v1/threads/atomic')).json.turns.find(entry => entry.id === turn);
+    assert.deepEqual([stopHistory.status, stopHistory.reason], ['aborted', 'user-stop']);
+
+    waits.add('w27-control-hold');
+    const control = (await post('controls', { prompt: 'w27-control-hold', clientRequestId: 'control' })).json.turnId;
+    await wait(() => pending.has('w27-control-hold'), 'control provider waiting');
+    const send = (mode, text) => operation('controls', control, 'steer', { mode, text });
+    assert.equal((await send('steer', 'remove-steer')).json.queued, true);
+    assert.equal((await send('follow_up', 'remove-follow')).json.queued, true);
+    assert.equal((await send('clear_queue')).json.cleared, 2);
+    assert.equal((await send('steer', '/skill:w27-ref w27-steering')).json.queued, true);
+    assert.equal((await send('follow_up', '/skill:w27-disabled w27-follow')).json.queued, true);
+    waits.delete('w27-control-hold');
+    pending.get('w27-control-hold')();
+    await wait(() => terminal(control), 'steer and follow-up consumption');
+    const routed = turnEvents('controls', control).filter(e => e.kind === 'pipeline_stage' && e.stage === 'input_routed');
+    assert.deepEqual(routed.map(e => [e.details.steered, e.details.followUp]), [[1, 0], [0, 1]]);
+    const steer = requests.find(r => r.key?.includes('w27-steering'));
+    const follow = requests.find(r => r.key?.includes('w27-follow'));
+    assert.match(steer.key, /SYNTHETIC-SKILL-ASSET-V27/);
+    assert.doesNotMatch(follow.key, /SYNTHETIC-DISABLED-DO-NOT-INJECT/);
+    assert.equal(requests.some(r => /remove-steer|remove-follow/.test(r.key)), false);
+    assert.equal((await send('follow_up', 'inactive')).status, 409);
+
+    const compact = (threadId, extra) => api('/v1/runtime/compress-context', { threadId, ...extra });
+    const short = await compact('short');
+    assert.equal(short.json.replaced_tokens, 0);
+    for (const value of ['NaN', '1e999']) {
+      const data = value === 'NaN' ? JSON.stringify(value) : value;
+      assert.equal((await api('/v1/runtime/compress-context', '{"threadId":"short","keep_recent":' + data + '}')).status, 400);
+    }
+    waits.add('compact-hold');
+    const active = (await post('compact', { prompt: 'compact-hold' })).json.turnId;
+    await wait(() => pending.has('compact-hold'), 'busy compaction request');
+    assert.equal((await compact('compact', { mode: 'force' })).json.scheduled, true);
+    const finalIntent = await compact('compact', { mode: 'normal', keepRecent: 7.9 });
+    assert.equal(finalIntent.json.scheduled, true);
+    assert.equal(finalIntent.json.replaced_tokens, 0);
+    await operation('compact', active, 'steer', { mode: 'follow_up', text: 'compact-first-resume' });
+    holdSummary = true;
+    waits.delete('compact-hold');
+    pending.get('compact-hold')();
+    await wait(() => pending.has('summary'), 'actual compactor consumes busy intent');
+    assert.equal((await compact('compact', { mode: 'aggressive' })).json.scheduled, true);
+    await operation('compact', active, 'steer', { mode: 'follow_up', text: 'compact-second-resume' });
+    holdSummary = false;
+    pending.get('summary')();
+    await wait(() => terminal(active), 'two compaction intents settled');
+    const completed = store.eventsSince('compact', 0).filter(e => e.kind === 'compaction_completed');
+    assert.deepEqual(completed.map(e => e.sourceItemIds.length), [3, 5], JSON.stringify(completed));
+
+    const replayPath = '/v1/threads/controls/events';
+    assert.equal((await fetch(base + replayPath, { signal: AbortSignal.timeout(2000) })).status, 401);
+    const initial = await fetch(base + replayPath, { headers: auth, signal: AbortSignal.timeout(2000) });
+    const reader = initial.body.getReader();
+    assert.ok((await reader.read()).value.length);
+    await reader.cancel();
+    waits.add('w27-retry-after-disconnect');
+    const beforeRetry = store.maxSeqOf('controls');
+    const retryBody = { prompt: 'w27-retry-after-disconnect', clientRequestId: 'disconnect', model };
+    const disconnected = (await post('controls', retryBody)).json.turnId;
+    assert.equal((await post('controls', retryBody)).json.turnId, disconnected);
+    await wait(() => pending.has('w27-retry-after-disconnect'), 'reply while SSE disconnected');
+    waits.delete('w27-retry-after-disconnect');
+    pending.get('w27-retry-after-disconnect')();
+    await wait(() => terminal(disconnected), 'turn completed after SSE disconnected');
+    const replay = await fetch(base + replayPath, {
+      headers: { ...auth, 'last-event-id': String(beforeRetry) }, signal: AbortSignal.timeout(2000),
+    });
+    const replayReader = replay.body.getReader();
+    let replayText = '';
+    try {
+      while (!replayText.includes('turn_completed')) {
+        const frame = await replayReader.read();
+        assert.equal(frame.done, false);
+        replayText += new TextDecoder().decode(frame.value);
+      }
+    } finally { await replayReader.cancel(); }
+    assert.ok([...replayText.matchAll(/^id: (\d+)/gm)].every(match => Number(match[1]) > beforeRetry));
+    const retryEvents = turnEvents('controls', disconnected);
+    assert.equal(retryEvents.filter(e => e.kind === 'usage').length, 1);
+    assert.equal(retryEvents.filter(e => e.kind === 'turn_completed').length, 1);
+    assert.equal(store.listItemsOfTurn(disconnected).filter(i => i.kind === 'assistant_text').length, 1);
+    assert.equal(requests.filter(r => r.key?.includes('w27-retry-after-disconnect')).length, 1);
+
+    const down = once(child, 'close');
+    child.kill();
+    await down;
+    const newModel = 'synthetic-w27-replacement';
+    base = await startRuntime(newModel);
+    const unknownModel = await post('controls', { ...retryBody, clientRequestId: 'unseen-request' });
+    assert.equal(unknownModel.json.message, 'model_selection_unavailable');
+    const prior = await post('controls', retryBody);
+    assert.equal(prior.status, 200, JSON.stringify(prior));
+    assert.equal(prior.json.turnId, disconnected);
+    assert.equal(prior.json.duplicate, true);
+    const different = await post('controls', { ...retryBody, model: newModel });
+    assert.equal(different.status, 409);
+    assert.equal(different.json.code, 'turn_request_conflict');
+    assert.equal(requests.filter(r => r.key?.includes('w27-retry-after-disconnect')).length, 1);
+  } finally {
+    if (child && child.exitCode === null) {
+      const closed = once(child, 'close');
+      child.kill();
+      await closed;
+    }
+    if (upstream.listening) {
+      upstream.closeAllConnections();
+      await new Promise(done => upstream.close(done));
+    }
+    store.close();
+    assert.equal(dirname(resolve(root)), resolve(tmpdir()));
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  }
+});

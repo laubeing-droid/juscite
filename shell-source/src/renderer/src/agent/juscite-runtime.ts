@@ -213,21 +213,35 @@ export class JusciteRuntimeProvider implements AgentProvider {
       'runtime returned an invalid thread response'
     )
     const turns = Array.isArray(thread.turns) ? thread.turns : []
-    const items = turns.flatMap((turn) =>
-      (turn.items ?? []).map((item) => ({
-        ...item,
-        attachmentIds: turn.attachmentIds,
-        activeSkillIds: turn.activeSkillIds,
-        injectedMemoryIds: turn.injectedMemoryIds,
-        skillInjectionBytes: turn.skillInjectionBytes
-      }))
-    )
-    const blocks = mergeChatBlocks(items.flatMap((item) => {
-      const block = chatBlockFromItem(item)
-      return block ? [block] : []
+    const abortLabels: Record<import('./types').InterruptReason, string> = {
+      'user-stop': '已由用户停止',
+      disposed: '所属组件或任务已结束',
+      'guardrail-timeout': '已超时停止',
+      replaced: '已由新的操作替换'
+    }
+    const blocks = mergeChatBlocks(turns.flatMap((turn) => {
+      const turnBlocks = (turn.items ?? []).flatMap((item) => {
+        const block = chatBlockFromItem({
+          ...item,
+          attachmentIds: turn.attachmentIds,
+          activeSkillIds: turn.activeSkillIds,
+          injectedMemoryIds: turn.injectedMemoryIds,
+          skillInjectionBytes: turn.skillInjectionBytes
+        })
+        return block ? [block] : []
+      })
+      if (turn.status === 'aborted' || (turn.status === 'failed' && turn.reason === 'guardrail-timeout')) {
+        turnBlocks.push({
+          kind: 'system',
+          id: `turn-interrupted-${turn.id}`,
+          createdAt: turn.finishedAt,
+          text: (turn.reason && abortLabels[turn.reason]) || '已中断，原因未知'
+        })
+      }
+      return turnBlocks
     }))
     const latestTurn = turns.at(-1)
-    const latestUserMessageId = [...items].reverse().find((item) => item.kind === 'user_message')?.id
+    const latestUserMessageId = turns.flatMap(turn => turn.items ?? []).reverse().find((item) => item.kind === 'user_message')?.id
     return {
       blocks,
       latestSeq: thread.latestSeq ?? 0,
@@ -330,11 +344,11 @@ export class JusciteRuntimeProvider implements AgentProvider {
     }
   }
 
-  async interruptTurn(threadId: string, turnId: string, options?: { discard?: boolean }): Promise<void> {
+  async interruptTurn(threadId: string, turnId: string, options: import('./types').InterruptTurnOptions): Promise<void> {
     const response = await rendererRuntimeClient.runtimeRequest(
       jusciteThreadInterruptPath(threadId, turnId),
       'POST',
-      JSON.stringify({ discard: options?.discard === true })
+      JSON.stringify({ discard: options.discard === true, reason: options.reason })
     )
     if (!response.ok) {
       throw runtimeErrorToError(readRuntimeError(response.body, 'failed to interrupt turn'))

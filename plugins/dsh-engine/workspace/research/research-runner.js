@@ -770,7 +770,7 @@ async function mapLegalResearchConcurrent(items, concurrency, worker) {
       } catch (error) {
         if (!failed) firstError = error;
         failed = true;
-        controller.abort();
+        controller.abort('disposed');
         return;
       }
     }

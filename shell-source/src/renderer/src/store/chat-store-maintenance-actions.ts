@@ -710,7 +710,7 @@ export function createMaintenanceActions(
                   : b
               )
             }))
-            await p.interruptTurn(activeThreadId, currentTurnId)
+            await p.interruptTurn(activeThreadId, currentTurnId, { reason: 'replaced' })
             settleInterruptedTurn(set, get)
             void get().refreshThreads()
             void get().drainQueuedMessages()
@@ -771,7 +771,7 @@ export function createMaintenanceActions(
     sseAbortRef.current = null
     settleInterruptedTurn(set, get)
     try {
-      await p.interruptTurn(activeThreadId, currentTurnId, { discard: options?.discard === true })
+      await p.interruptTurn(activeThreadId, currentTurnId, { discard: options?.discard === true, reason: 'user-stop' })
     } catch (e) {
       const msg = formatRuntimeError(e)
       void window.dsGui.logError('interrupt', 'Failed to interrupt turn', { message: msg }).catch(() => undefined)

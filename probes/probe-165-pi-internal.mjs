@@ -51,7 +51,7 @@ if(process.argv[2]!=='--worker'){
  const req=async(path,body,cookie='')=>{const r=await fetch('http://127.0.0.1:'+server.address().port+path,{method:body===undefined?'GET':'POST',...(body===undefined?{}:{headers:{'content-type':'application/json',cookie},body:JSON.stringify(body)})});return{status:r.status,json:await r.json()}}
  const create=async id=>{store.createThread({id,title:'同名合成案件',status:'idle',mode:'agent',case_id:'case-'+id,workspace:join(root,id)});return id}
  const start=(id,round,group)=>req('/v1/threads/'+id+'/turns',{prompt:`SYNTHETIC-165 group=${group} thread=${id} round=${round}`,queue:true,clientRequestId:id+'-'+round},'juscite-access=SYNTHETIC-'+id)
- const terminal=id=>!['running','queued'].includes(store.getTurn(id)?.status),interrupt=(thread,turn)=>req('/v1/threads/'+thread+'/turns/'+turn+'/interrupt',{})
+ const terminal=id=>!['running','queued'].includes(store.getTurn(id)?.status),interrupt=(thread,turn)=>req('/v1/threads/'+thread+'/turns/'+turn+'/interrupt',{reason:'user-stop'})
  try{
   check('actual-installed-Pi-1.7',JSON.parse(readFileSync(join(repo,'runtime/node_modules/@earendil-works/pi-agent-core/package.json'))).version==='1.7.0'&&JSON.parse(readFileSync(join(repo,'runtime/node_modules/@earendil-works/pi-ai/package.json'))).version==='1.7.0'&&delegate.versionFace().core.includes('1.7.0'))
   const restored=await create('restored');store.createTurn({id:'cold-queued',thread_id:restored,status:'queued',created_at:1});store.createItem({id:'cold-user',threadId:restored,turnId:'cold-queued',role:'user',status:'completed',kind:'user_message',createdAt:new Date(0).toISOString(),text:'SYNTHETIC-165 group=restore thread=restored round=0'})

@@ -412,7 +412,7 @@ export type ThreadEventSink = {
   onRuntimeError?(ev: RuntimeErrorEventPayload): void
   onGoal(ev: { threadId: string; goal: ThreadGoal | null; cleared?: boolean; createdAt?: string }): void
   onTodos?(ev: { threadId: string; todos: ThreadTodoList | null; cleared?: boolean; createdAt?: string }): void
-  onTurnComplete(status: 'completed' | 'aborted'): void
+  onTurnComplete(status: 'completed' | 'aborted', reason?: InterruptReason): void
   onError(err: Error): void
   /** Optional: cumulative usage update for the thread. */
   onUsage?(usage: ThreadUsageSnapshot): void
@@ -525,7 +525,7 @@ export interface AgentProvider {
   deleteMemory?(memoryId: string, options?: { expectedRevision?: number }): Promise<CoreMemoryRecordJson>
   purgeMemory?(memoryId: string, options?: { expectedRevision?: number }): Promise<void>
   steerUserMessage?(threadId: string, turnId: string, text: string): Promise<void>
-  interruptTurn(threadId: string, turnId: string, options?: { discard?: boolean }): Promise<void>
+  interruptTurn(threadId: string, turnId: string, options: InterruptTurnOptions): Promise<void>
   renameThread(threadId: string, title: string): Promise<void>
   archiveThread?(threadId: string, archived: boolean): Promise<void>
   deleteThread(threadId: string): Promise<void>
@@ -575,4 +575,10 @@ export interface AgentProvider {
   /** Runtime HTTP compatibility path for request_user_input responses. */
   submitUserInputResponse?(requestId: string, answers: UserInputAnswer[], skipped?: string[]): Promise<void>
   cancelUserInput?(requestId: string): Promise<void>
+}
+
+export type InterruptReason = 'user-stop' | 'disposed' | 'guardrail-timeout' | 'replaced'
+export interface InterruptTurnOptions {
+  reason: InterruptReason
+  discard?: boolean
 }

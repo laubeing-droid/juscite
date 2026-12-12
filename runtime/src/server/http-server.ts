@@ -136,7 +136,7 @@ export interface RuntimeContext {
    * 随旧核清退——续聊/分叉/压缩/查找全部切 Juscite 持久历史。压缩摘要经
    * compaction 缝（同一 Pi 供应商流 summarizer + 忙时接纳调度；缺省 = 本地
    * 文摘回退，具名 summarySource）。 */
-  compaction?: { summarizer?: CompactionSummarizer; schedule(threadId: string): void };
+  compaction?: { summarizer?: CompactionSummarizer; schedule(threadId: string, intent: { keepRecent: number; mode: string }): void };
   /** A4: GUI tool (goal/todo/create_plan) live-thread resolution (MCP server callback). */
   guiTools?: GuiToolContext;
   /** A6: approval gate - the POST /v1/approvals/{id} face parks/resolves here. */
@@ -1102,7 +1102,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // turns[] + per-turn items, dist/server/routes/threads.js) - the shell IM
     // poll loop (waitForAssistantResult) finds its target turn here and the
     // renderer builds history blocks from turns[].items (BH-01/FIX-01)
-    const turns = store.listTurnsOfThread(thread.id).map((t) => toContractTurn(t, store.listItemsOfTurn(t.id)));
+    const turns = store.listTurnsOfThread(thread.id).map((t) => toContractTurn(t, store.listItemsOfTurn(t.id), t.status === 'failed' ? store.turnTimeoutGuardrail(t.thread_id, t.id) : undefined));
     // SSE resume watermark: shells subscribe since_seq=latestSeq instead of
     // replaying the whole ledger from 0 (renderer thread.latestSeq ?? 0)
     const latestSeq = store.maxSeqOf(thread.id);
@@ -1187,23 +1187,49 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const clientRequestId =
       typeof body?.clientRequestId === 'string' && body.clientRequestId.trim() ? body.clientRequestId.trim() : undefined;
     const wantsQueue = body?.queue === true;
-    if (clientRequestId) {
-      const existing = store.findTurnByClientRequest(m.params.id!, clientRequestId);
-      if (existing) {
-        const existingItem = store.listItemsOfTurn(existing.id).find((i) => i.kind === 'user_message');
-        return {
-          threadId: m.params.id!,
-          turnId: existing.id,
-          userMessageItemId: existingItem?.id ?? `item_${existing.id}_user`,
-          ...(existing.status === 'queued' ? { queued: true } : {}),
-          duplicate: true,
-        };
-      }
-    }
     const inline = Array.isArray(body?.attachments) ? body.attachments : [];
     const attachmentIds: string[] = Array.isArray(body?.attachmentIds)
       ? body.attachmentIds.map((v: unknown) => String(v)).filter((v: string) => v.trim())
       : [];
+    // A3+K1 (ROADMAP B7): the shell composer/IM command sends the model
+    // selection on the turn body (AppShell sendUserMessage body.model,
+    // out/renderer AppShell:4762; shell main runPrompt turnBody.model).
+    // Concrete selections resolve to the catalog entry NOW (the turn row /
+    // delegate see a kernel-runnable id); "auto" stays "auto" - the delegate
+    // routes it per turn over the actual prompt (original resolveTurnModel
+    // semantics). Absent selection -> undefined -> TurnManager falls back to
+    // the thread row (its persisted resolved model / "auto" selection).
+    const turnSelection = typeof body?.model === 'string' ? body.model.trim() : '';
+    const publicModelSelection = turnSelection.toLowerCase() === 'auto' ? 'auto' : turnSelection || null;
+    const options = { queue: wantsQueue, clientRequestId, inlineAttachments: inline, publicModelSelection };
+    const existing = clientRequestId && store.findTurnByClientRequest(m.params.id!, clientRequestId);
+    const turnModel = existing || publicModelSelection === null
+      ? undefined
+      : publicModelSelection === 'auto'
+        ? 'auto'
+        : resolveSelectionModel(publicModelSelection, ctx.modelCatalog!);
+    const params = {
+        prompt: String(body?.prompt ?? ''),
+        displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
+        model: turnModel,
+        mode: typeof body?.mode === 'string' ? body.mode : undefined,
+        ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
+        ...(body?.budget !== undefined ? { budget: body.budget } : {}),
+        // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
+        // context on the turn body (AppShell startTurn body.guiPlan: operation/
+        // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at
+        // the TurnManager door (original GuiPlanContextSchema) - an invalid
+        // context is a named 400, never a silently ignored field.
+        ...(body?.guiPlan !== undefined && body?.guiPlan !== null ? { guiPlan: body.guiPlan } : {}),
+        // #101 会话引用批注: the shell composer sends the quote blocks on the
+        // turn body (quoted: [{sourceThread, sourceSeq, text, comment}]) -
+        // validated at the TurnManager door (validateQuotedRefs), persisted on
+        // the user_message item; zero new routes (I-1 untouched).
+        ...(body?.quoted !== undefined && body?.quoted !== null ? { quoted: body.quoted } : {}),
+        attachmentIds,
+      };
+    if (existing) return turns.existingTurnResponse(existing, params, options);
+
     const uploadedOrphanIds: string[] = [];
     try {
       for (const entry of inline) {
@@ -1224,51 +1250,21 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         uploadedOrphanIds.push(uploaded.id);
       }
       await validateTurnAttachmentIds(ctx.attachmentStore, attachmentIds);
-      // A3+K1 (ROADMAP B7): the shell composer/IM command sends the model
-      // selection on the turn body (AppShell sendUserMessage body.model,
-      // out/renderer AppShell:4762; shell main runPrompt turnBody.model).
-      // Concrete selections resolve to the catalog entry NOW (the turn row /
-      // delegate see a kernel-runnable id); "auto" stays "auto" - the delegate
-      // routes it per turn over the actual prompt (original resolveTurnModel
-      // semantics). Absent selection -> undefined -> TurnManager falls back to
-      // the thread row (its persisted resolved model / "auto" selection).
-      const turnSelection = typeof body?.model === 'string' && body.model.trim() ? body.model : undefined;
-      const turnModel = turnSelection === undefined
-        ? undefined
-        : turnSelection.trim().toLowerCase() === 'auto'
-          ? 'auto'
-          : resolveSelectionModel(turnSelection, ctx.modelCatalog!);
-      return turns.startTurn(
-        m.params.id!,
-        {
-          prompt: String(body?.prompt ?? ''),
-          displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
-          model: turnModel,
-          mode: typeof body?.mode === 'string' ? body.mode : undefined,
-          ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
-          ...(body?.budget !== undefined ? { budget: body.budget } : {}),
-          // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
-          // context on the turn body (AppShell startTurn body.guiPlan: operation/
-          // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at
-          // the TurnManager door (original GuiPlanContextSchema) - an invalid
-          // context is a named 400, never a silently ignored field.
-          ...(body?.guiPlan !== undefined && body?.guiPlan !== null ? { guiPlan: body.guiPlan } : {}),
-          // #101 会话引用批注: the shell composer sends the quote blocks on the
-          // turn body (quoted: [{sourceThread, sourceSeq, text, comment}]) -
-          // validated at the TurnManager door (validateQuotedRefs), persisted on
-          // the user_message item; zero new routes (I-1 untouched).
-          ...(body?.quoted !== undefined && body?.quoted !== null ? { quoted: body.quoted } : {}),
-          attachmentIds: attachmentIds.length > 0 ? attachmentIds : undefined,
-        },
-        { ...(wantsQueue ? { queue: true } : {}), ...(clientRequestId ? { clientRequestId } : {}) },
-      );
-    } catch (err) {
+      const response = turns.startTurn(m.params.id!, params, options);
+      if (!response.duplicate) uploadedOrphanIds.length = 0;
+      return response;
+    } finally {
       // #165 S4.1 ①：接纳失败/重复请求清理无主临时件——本轮刚上传、未被任何
       // 接纳回合引用的 inline 附件按孤儿具名清理（引用已存在的 id 不动）。
       if (uploadedOrphanIds.length > 0) {
         const storeAny = ctx.attachmentStore as { discard?: (id: string) => Promise<unknown> } | undefined;
+        const referenced = new Set(store.listItemsOfThread(m.params.id!).flatMap(item => item.attachmentIds ?? []));
         let discarded = 0;
         for (const id of uploadedOrphanIds) {
+          if (referenced.has(id)) {
+            discarded += 1;
+            continue;
+          }
           try {
             await storeAny?.discard?.(id);
             discarded += 1;
@@ -1280,7 +1276,6 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
           process.stderr.write(`[juscite runtime] ${uploadedOrphanIds.length - discarded} orphaned inline attachment(s) could not be discarded (ids: ${uploadedOrphanIds.join(',')})\n`);
         }
       }
-      throw err;
     }
   });
 
@@ -1288,19 +1283,27 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const turn = store.getTurn(m.params.turnId!);
     if (!turn || turn.thread_id !== m.params.id) throw { code: 'not_found', message: 'turn not found' } as any;
     // same wire shape as thread-detail turns[] entries (TurnSchema + hydrate)
-    return toContractTurn(turn, store.listItemsOfTurn(turn.id));
+    return toContractTurn(turn, store.listItemsOfTurn(turn.id), turn.status === 'failed' ? store.turnTimeoutGuardrail(turn.thread_id, turn.id) : undefined);
   });
 
   router.post('/v1/threads/:id/turns/:turnId/interrupt', (_req, m, body: any) => {
+    const reason: unknown = body?.reason;
+    if (reason !== 'user-stop' && reason !== 'disposed' && reason !== 'guardrail-timeout' && reason !== 'replaced') {
+      throw new RuntimeApiError('validation_error', 'interrupt requires a valid reason', 400);
+    }
     const discard = body?.discard === true;
-    turns.interruptTurn(m.params.id!, m.params.turnId!, discard);
+    turns.interruptTurn(m.params.id!, m.params.turnId!, discard, reason);
     return { ok: true, discard };
   });
 
   router.post('/v1/threads/:id/turns/:turnId/steer', (_req, m, body: any) => {
     // #165 S4.1 ⑤：绑定运行中同一回合（Pi Agent.steer 安全步边界纳入）；重复
     // 追加（同回合同载荷）幂等回执 duplicate=true 不再入队
-    return turns.steerTurn(m.params.id!, m.params.turnId!, body ?? {});
+    const { mode = 'steer', ...payload } = body ?? {};
+    if (mode !== 'steer' && mode !== 'follow_up' && mode !== 'clear_queue') {
+      throw new RuntimeApiError('validation_error', 'unsupported turn control mode', 400);
+    }
+    return turns.steerTurn(m.params.id!, m.params.turnId!, payload, mode);
   });
 
   // GET /v1/usage - minimal aggregate over persisted usage events (A10; the
@@ -1388,8 +1391,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // 立即回 scheduled 接纳回执（零已实现节省），实际压缩在下一模型请求安全
   // 边界执行后另发 compaction_started/completed。
   router.post('/v1/threads/:id/compact', async (_req, m, body: any) => {
+    const { keepRecent, mode } = compactionIntent(body);
     if (store.runningTurnOfThread(m.params.id!)) {
-      ctx.compaction?.schedule(m.params.id!);
+      ctx.compaction?.schedule(m.params.id!, { keepRecent, mode });
       return {
         threadId: m.params.id!,
         replacedTokens: 0,
@@ -1402,6 +1406,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     return compactThread(store, bus, m.params.id!, {
       reason: body?.reason,
       budgetTokens: body?.budgetTokens,
+      keepRecent,
       ...(ctx.compaction?.summarizer ? { summarizer: ctx.compaction.summarizer } : {}),
     });
   });
@@ -1991,20 +1996,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
     if (!threadId) throw new RuntimeApiError('validation_error', 'compress-context requires threadId', 400);
     if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
-    const mode = body?.mode === 'aggressive' || body?.mode === 'force' || body?.mode === 'normal' ? body.mode : 'normal';
-    const rawKeepRecent = body?.keep_recent ?? body?.keepRecent;
-    let keepRecent: number;
-    if (rawKeepRecent !== undefined) {
-      if (typeof rawKeepRecent !== 'number' || !Number.isFinite(rawKeepRecent)) {
-        throw new RuntimeApiError('validation_error', 'keep_recent must be a number', 400);
-      }
-      keepRecent = Math.max(1, Math.min(20, Math.floor(rawKeepRecent)));
-    } else {
-      keepRecent = mode === 'aggressive' ? 2 : mode === 'force' ? 1 : 4;
-    }
+    const { keepRecent, mode } = compactionIntent(body);
     // 忙时（本回合运行中调用自身）只记意图立即回 scheduled——不等待自身 idle
     if (store.runningTurnOfThread(threadId)) {
-      ctx.compaction?.schedule(threadId);
+      ctx.compaction?.schedule(threadId, { keepRecent, mode });
       return {
         replaced_tokens: 0,
         estimated_cost_savings_usd: 0,
@@ -2150,4 +2145,19 @@ function buildDatedUsageGrouping(rows: RuntimeEvent[], kind: 'day' | 'model', qu
     .map(([slot, events]) => ({ slotIndex: slot === 'unknown' ? null : Number(slot), ...usageBucket(events, '') }))
     .sort((left, right) => (left.slotIndex ?? Infinity) - (right.slotIndex ?? Infinity));
   return { group_by: kind, ...range, buckets, slots, days: dayBuckets, totals };
+}
+
+function compactionIntent(body: { mode?: unknown; keep_recent?: unknown; keepRecent?: unknown } | undefined) {
+  const mode = body?.mode === undefined ? 'normal' : body.mode;
+  if (mode !== 'normal' && mode !== 'aggressive' && mode !== 'force') {
+    throw new RuntimeApiError('validation_error', 'unsupported compaction mode', 400);
+  }
+  const raw = body?.keep_recent !== undefined ? body.keep_recent : body?.keepRecent;
+  if (raw !== undefined && (typeof raw !== 'number' || !Number.isFinite(raw))) {
+    throw new RuntimeApiError('validation_error', 'keep_recent must be a finite number', 400);
+  }
+  const keepRecent = raw === undefined
+    ? mode === 'force' ? 1 : mode === 'aggressive' ? 2 : 4
+    : Math.max(1, Math.min(20, Math.floor(raw)));
+  return { keepRecent, mode };
 }

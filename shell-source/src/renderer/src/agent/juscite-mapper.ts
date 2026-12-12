@@ -1196,9 +1196,15 @@ export async function dispatchJusciteRuntimeEvent(
     case 'turn_completed':
       sink.onTurnComplete('completed')
       return
-    case 'turn_aborted':
-      sink.onTurnComplete('aborted')
+    case 'turn_aborted': {
+      const reason = event.reason
+      if (reason === 'user-stop' || reason === 'disposed' || reason === 'guardrail-timeout' || reason === 'replaced') {
+        sink.onTurnComplete('aborted', reason)
+      } else {
+        sink.onTurnComplete('aborted')
+      }
       return
+    }
     case 'turn_failed':
     case 'error':
       if (event.code === 'compaction_summary_fallback') {

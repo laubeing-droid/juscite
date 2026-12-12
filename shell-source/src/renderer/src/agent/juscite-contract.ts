@@ -307,6 +307,7 @@ export type CoreTurnJson = {
   id: string
   threadId: string
   status: CoreTurnStatus
+  reason?: import('./types').InterruptReason
   prompt: string
   model?: string
   createdAt: string
@@ -505,6 +506,7 @@ export type CoreUsageSnapshotJson = {
 }
 
 export type CoreRuntimeEventJson = {
+  reason?: string
   kind?: string
   seq?: number
   timestamp?: string

@@ -41,6 +41,7 @@ import type {
   TranscriptContext,
 } from '@earendil-works/pi-ai';
 import type { TurnDelegate, DelegateTurnInput } from './types.js';
+import type { TurnControlMode } from './turn-manager.js';
 import { createToolStormGuard, toolArgumentKey } from './tool-storm.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
@@ -511,9 +512,7 @@ interface LiveTurn {
   finalAssistant?: AssistantMessage;
   /** 回合终态已收敛（订阅迟到帧隔离面） */
   finished: boolean;
-  /** #165 S4.1 ⑤：已接纳进 Pi 队列的 steer 计数——下一模型步边界发
-   * input_routed 消费记录（实际消费=该步上下文已含 steered 消息）。 */
-  steerAccepted: number;
+  routed: Record<'steer' | 'follow_up', number>;
 }
 
 /** #165 S4.2 ⑧⑪：压缩意图缝（serve-entry 装配；busy 时手动/工具只记意图，
@@ -527,6 +526,9 @@ export interface PiCompactionHooks {
   overBudget(threadId: string): boolean;
 }
 
+const controlMode = Symbol('controlMode');
+type ControlMessage = AgentMessage & { [controlMode]: 'steer' | 'follow_up' };
+
 export class PiDelegate implements TurnDelegate {
   readonly name = 'pi';
   /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。
@@ -535,7 +537,7 @@ export class PiDelegate implements TurnDelegate {
   private readonly agents = new Map<string, { agent: Agent; lastUsed: number; compactionId?: string }>();
   private readonly live = new Map<string, LiveTurn>(); // by runtime turn id
   /** Agent 空闲前到达的 steer（execute 装配窗） */
-  private readonly steerBuffer = new Map<string, AgentMessage[]>();
+  private readonly steerBuffer = new Map<string, ControlMessage[]>();
   /** execute() 已返回的回合：steer 具名丢弃（BH-22/FIX-21 惯例） */
   private readonly closedTurns = new Set<string>();
   /** M21 飞行模式闸（http-server 宿主装配两段式回接；undefined=未接） */
@@ -657,9 +659,18 @@ export class PiDelegate implements TurnDelegate {
       const model = models.getModel(this.bundle.providerId, primary) ?? models.getModels(this.bundle.providerId)[0]!;
       const agent = new Agent({
         streamFn: (model, context, options) => {
-          const step = [...this.live.values()].reverse().find(turn => turn.input.threadId === threadId)?.pricedStep;
+          const live = [...this.live.values()].reverse().find(turn => turn.input.threadId === threadId);
+          const step = live?.pricedStep;
+          if (live && (live.routed.steer || live.routed.follow_up)) {
+            this.stage(live, 'input_routed', {
+              stepIndex: live.stepNo - 1, steered: live.routed.steer, followUp: live.routed.follow_up,
+            });
+            live.routed = { steer: 0, follow_up: 0 };
+          }
+          const signals = [live?.input.signal, options?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
           return this.bundle!.streamFn(model, context, {
             ...options,
+            ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}),
             admissionObserver: { start() { if (step) step.admitted = true; }, end() {} },
           });
         },
@@ -1076,7 +1087,7 @@ export class PiDelegate implements TurnDelegate {
       reasoningTokens: 0,
       responseStageStep: -1,
       finished: false,
-      steerAccepted: 0,
+      routed: { steer: 0, follow_up: 0 },
     };
     live.off = agent.subscribe((ev) => {
       // 迟到帧隔离：回合终态后（含中止/护栏）订阅即关，本守卫兜底。
@@ -1090,8 +1101,6 @@ export class PiDelegate implements TurnDelegate {
 
     // 装配窗内排队的 steer 汇入 Agent 队列（首条 prompt 发出后由 Pi 在安全
     // 步边界纳入）。
-    const buffered = this.steerBuffer.get(input.turnId) ?? [];
-    this.steerBuffer.delete(input.turnId);
 
     // 模型面向提示词（注入族：research advisory → plan mode → skills →
     // memory → attachments → quoted；与旧委托同序同字节族）
@@ -1167,7 +1176,7 @@ export class PiDelegate implements TurnDelegate {
           if (decl.name === 'mcp_call' || bareToolName(decl.name) === 'mcp_call') return false;
           return allow.has(decl.name) || allow.has(bareToolName(decl.name));
         })
-        .map((decl) => this.wrapDeclaration(decl, storm));
+        .map((decl) => this.wrapDeclaration(decl, storm, input.signal));
     };
     agent.state.tools = await narrowedAgentTools();
     // #165 S4.2 ⑪：忙时手动/工具压缩意图 + 自动空间检查在本回合首个模型请求
@@ -1266,16 +1275,13 @@ export class PiDelegate implements TurnDelegate {
       // 订阅同步落账后才 resolve——agent_end listeners awaited in subscription
       // order，agent.js 契约）。结算判最终 stopReason（v1.7.0：error/aborted
       // 写成最终 assistant 消息且 prompt() 正常 resolve）。
-      const fired = agent
-        .prompt(modelPrompt, images.length > 0 ? images : undefined)
-        .then(() => {
-          this.stage(live, 'post_send');
-          // 装配窗 steer 汇入 Pi 队列（计入消费记录；下一模型步边界报告）
-          for (const message of buffered) {
-            live.steerAccepted += 1;
-            agent.steer(message);
-          }
-        });
+      for (const message of this.steerBuffer.get(input.turnId) ?? []) {
+        if (message[controlMode] === 'follow_up') agent.followUp(message);
+        else agent.steer(message);
+      }
+      this.steerBuffer.delete(input.turnId);
+      const fired = agent.prompt(modelPrompt, images.length > 0 ? images : undefined)
+        .then(() => this.stage(live, 'post_send'));
       await Promise.race([fired, abortSettle]);
       // abortSettle 已赢（用户中止/护栏）——静默返回，TurnManager 以信号收敛
       // aborted 终态（委托不抢唯一终态归属）。
@@ -1303,6 +1309,7 @@ export class PiDelegate implements TurnDelegate {
       // fallback 的（线程,回合）资格随取消/结束清除（资格不越过回合生存）。
       live.finished = true;
       live.off();
+      agent.clearAllQueues();
       this.live.delete(input.turnId);
       this.opts.guiTools?.endTurn(input.threadId, input.turnId);
       this.steerBuffer.delete(input.turnId);
@@ -1323,7 +1330,7 @@ export class PiDelegate implements TurnDelegate {
 
   /** PiToolDeclaration → AgentTool（execute 包装：run 信号=agent 运行信号；
    * isError 具名结构化失败透传——模型与工具卡同读一份真值）。 */
-  private wrapDeclaration(decl: PiToolDeclaration, storm: ReturnType<typeof createToolStormGuard>): AgentTool {
+  private wrapDeclaration(decl: PiToolDeclaration, storm: ReturnType<typeof createToolStormGuard>, turnSignal: AbortSignal): AgentTool {
     const schema = decl.parameters as { type?: string; additionalProperties?: boolean; properties?: Record<string, unknown> };
     const properties = schema.properties ?? {};
     const hasCommand = Object.hasOwn(properties, 'command');
@@ -1361,7 +1368,7 @@ export class PiDelegate implements TurnDelegate {
       execute: async (toolCallId, params, signal) => {
         const reused = storm.reuse(toolCallId);
         if (reused) return reused;
-        const result = await decl.execute(toolCallId, params as Record<string, unknown>, signal);
+        const result = await decl.execute(toolCallId, params as Record<string, unknown>, signal ? AbortSignal.any([turnSignal, signal]) : turnSignal);
         return {
           content: [{ type: 'text' as const, text: result.content }],
           details: result.details ?? result.content,
@@ -1447,6 +1454,8 @@ export class PiDelegate implements TurnDelegate {
     const nowIso = () => new Date().toISOString();
     switch (ev.type) {
       case 'message_start': {
+        const mode = (ev.message as ControlMessage)[controlMode];
+        if (mode) live.routed[mode] += 1;
         // PS02 / SYS-MESSAGE-SLOTS-01：完成槽按消息起始清空——一条模型步内的
         // textItems/reasoningItems 以 contentIndex 为槽位，连续两条助手消息
         // （先说明再给结论）同槽复用会把第二条当回声吞掉；SDK 对每条助手消息
@@ -1472,12 +1481,6 @@ export class PiDelegate implements TurnDelegate {
           accounted: false,
         };
         this.stage(live, 'input_received', { stepIndex: live.stepNo - 1 });
-        // #165 S4.1 ⑤：steer 实际消费记录——上一模型步以来被 Pi 纳入的追加
-        // 输入数在下一模型步边界如实报告（前端可显示收到→已纳入两态）。
-        if (live.steerAccepted > 0) {
-          this.stage(live, 'input_routed', { stepIndex: live.stepNo - 1, steered: live.steerAccepted });
-          live.steerAccepted = 0;
-        }
         break;
       }
       case 'message_update': {
@@ -1662,30 +1665,59 @@ export class PiDelegate implements TurnDelegate {
     this.live.get(turn.id)?.agent.abort();
   }
 
-  async steer(turn: TurnRecord, payload: Record<string, unknown>): Promise<void> {
-    const text =
-      typeof payload.text === 'string' && payload.text
-        ? payload.text
-        : typeof payload.message === 'string' && payload.message
-          ? payload.message
-          : typeof payload.prompt === 'string' && payload.prompt
-            ? payload.prompt
-            : JSON.stringify(payload);
-    const message: AgentMessage = { role: 'user', content: text, timestamp: Date.now() } as AgentMessage;
-    const live = this.live.get(turn.id);
-    if (!live) {
-      if (this.closedTurns.has(turn.id)) {
-        process.stderr.write(`[juscite runtime] steer dropped: turn ${turn.id} is no longer running\n`);
-        return;
+  async steer(turn: TurnRecord, payload: Record<string, unknown>, mode: TurnControlMode = 'steer') {
+    const current = () => {
+      const live = this.live.get(turn.id);
+      if (live?.finished || live?.input.signal.aborted || this.closedTurns.has(turn.id)) {
+        throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
       }
-      const buf = this.steerBuffer.get(turn.id) ?? [];
-      buf.push(message);
-      this.steerBuffer.set(turn.id, buf);
-      return;
+      return live;
+    };
+    const live = current();
+    if (mode === 'clear_queue') {
+      const buffered = this.steerBuffer.get(turn.id)?.length ?? 0;
+      this.steerBuffer.delete(turn.id);
+      if (!live) return { cleared: buffered };
+      const { agent } = live;
+      // peek exposes the next batch only, with steering taking precedence.
+      // In one synchronous operation, preview both complete queues before clearing.
+      const steeringMode = agent.steeringMode;
+      const followUpMode = agent.followUpMode;
+      agent.steeringMode = agent.followUpMode = 'all';
+      try {
+        const first = agent.peekQueuedMessages() as ControlMessage[];
+        if (first[0]?.[controlMode] !== 'steer') {
+          agent.clearAllQueues();
+          return { cleared: buffered + first.length };
+        }
+        agent.clearSteeringQueue();
+        const followUps = agent.peekQueuedMessages().length;
+        agent.clearFollowUpQueue();
+        return { cleared: buffered + first.length + followUps };
+      } finally {
+        agent.steeringMode = steeringMode;
+        agent.followUpMode = followUpMode;
+      }
     }
-    // SPEC §4：Agent.steer 队列（Pi 在安全步边界纳入；消费记录由下一模型步
-    // 边界的 input_routed {steered:n} 如实报告——S4.1 ⑤）
-    live.steerAccepted += 1;
-    live.agent.steer(message);
+    let text = [payload.text, payload.message, payload.prompt]
+      .find((value): value is string => typeof value === 'string' && value.length > 0) ?? JSON.stringify(payload);
+    const skillId = /^\s*\/skill:([\w-]+)/i.exec(text)?.[1]?.toLowerCase();
+    if (skillId && this.opts.skills) {
+      await this.opts.skills.ready();
+      const resolved = await this.opts.skills.resolveTurn({ prompt: `/skill:${skillId}` });
+      const instructions = resolved.instructions[resolved.activeSkillIds.indexOf(skillId)];
+      if (instructions) text += `\n\n${instructions}`;
+    }
+    const active = current();
+    const message: ControlMessage = { role: 'user', content: text, timestamp: Date.now(), [controlMode]: mode };
+    if (!active) {
+      const buffered = this.steerBuffer.get(turn.id) ?? [];
+      buffered.push(message);
+      this.steerBuffer.set(turn.id, buffered);
+    } else if (mode === 'follow_up') {
+      active.agent.followUp(message);
+    } else {
+      active.agent.steer(message);
+    }
   }
 }

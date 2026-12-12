@@ -12,6 +12,7 @@
  *    订阅/工具/终态收尾（runTurn 返回）才按 FIFO 发下一条给委托。
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { EventBus } from '../server/events.js';
 import type { Store } from '../store/db.js';
 import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
@@ -65,11 +66,16 @@ const SILENCE_MS = Number(process.env.JUSCITE_TURN_SILENCE_MS) || 150_000;
 const HARD_CAP_MS = Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000;
 const EVENT_CAP = 10_000;
 /** startTurn 排队/幂等接纳选项（#165 S4.1 ①）。 */
+export type InterruptReason = 'user-stop' | 'disposed' | 'guardrail-timeout' | 'replaced';
+export type TurnControlMode = 'steer' | 'follow_up' | 'clear_queue';
+
 export interface StartTurnOptions {
   /** 桌面忙时普通发送显式申请排队：忙线程不再 409 而是落 queued 接纳。 */
   queue?: boolean;
   /** 合成稳定请求 ID：同 (thread, id) 重复 POST 返回原接纳记录（幂等）。 */
   clientRequestId?: string;
+  inlineAttachments?: unknown[];
+  publicModelSelection?: string | null;
 }
 
 export class TurnManager {
@@ -166,50 +172,19 @@ export class TurnManager {
         }
       }
     }
-    // #165 S4.1 ①：稳定请求 ID 幂等接纳——重复 POST 返回原接纳记录（不重复
-    // 消费任何有副作用的前置动作，如 inline 附件上传；HTTP 路由先查此键再上传）。
-    if (options.clientRequestId) {
-      const existing = this.store.findTurnByClientRequest(threadId, options.clientRequestId);
-      if (existing) {
-        const existingItem = this.store.listItemsOfTurn(existing.id).find((i) => i.kind === 'user_message');
-        return {
-          threadId,
-          turnId: existing.id,
-          userMessageItemId: existingItem?.id ?? `item_${existing.id}_user`,
-          ...(existing.status === 'queued' ? { queued: true } : {}),
-          duplicate: true,
-        };
-      }
-    }
-    // Only running and pending turns on this thread participate in its FIFO.
-    const running = this.store.runningTurnOfThread(threadId);
-    const pending = this.store.pendingTurnsOfThread(threadId);
-    const busy = Boolean(running) || pending.length > 0;
-    if (busy && options.queue !== true) {
-      const reason = running
-        ? `thread ${threadId} already has a running turn`
-        : `thread ${threadId} has ${pending.length} queued turn(s) pending (resend with queue:true to enqueue)`;
-      throw new RuntimeApiError('turn_in_progress', reason, 409);
-    }
-
-    const turn = this.store.createTurn({
-      id: `turn_${randomUUID()}`,
+    const turnId = `turn_${randomUUID()}`;
+    const draft: Parameters<Store['createTurn']>[0] = {
+      id: turnId,
       thread_id: threadId,
-      status: busy ? 'queued' : 'running',
-      // A9: the turn's effective mode persists (per-turn override, else the
-      // thread row's mode) so the create_plan executor's mode gate and the
-      // turn wire echo survive process restarts
+      status: 'running',
       mode: params.mode ?? thread.mode,
-      // #165 S4.1 ①：排队提交态最少持久——请求标识 + 模型选择（重启后接纳
-      // 记录仍可幂等返回/由用户主动继续）
-      ...(options.clientRequestId ? { client_request_id: options.clientRequestId } : {}),
-      ...(params.model ? { model: params.model } : {}),
-      ...(guiPlan ? { gui_plan: JSON.stringify(guiPlan) } : {}),
-    });
-    try {
-      const userItem: TurnItem = {
-        id: `item_${turn.id}_user`,
-        turnId: turn.id,
+      client_request_id: options.clientRequestId,
+      model: params.model,
+      gui_plan: guiPlan ? JSON.stringify(guiPlan) : undefined,
+    };
+    const userItem: TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null } = {
+        id: `item_${turnId}_user`,
+        turnId,
         threadId,
         role: 'user',
         status: 'completed',
@@ -227,17 +202,32 @@ export class TurnManager {
         // reference ids persist on the user_message item - later turns in
         // this thread inherit them regardless of prompt wording.
         ...(params.attachmentIds && params.attachmentIds.length > 0 ? { attachmentIds: params.attachmentIds } : {}),
-      };
-      this.store.createItem(userItem);
+    };
+    if (options.publicModelSelection !== undefined) userItem.acceptedModelSelection = options.publicModelSelection;
+    if (options.inlineAttachments?.length) {
+      userItem.inlineRequestDigest = createHash('sha256').update(JSON.stringify(options.inlineAttachments)).digest('hex');
+    }
+    const { turn, duplicate } = this.store.createTurnWithItem(draft, userItem, options);
+    if (duplicate) {
+      const inlineCount = options.inlineAttachments?.length ?? 0;
+      return this.existingTurnResponse(turn, inlineCount ? {
+        ...params, attachmentIds: params.attachmentIds?.slice(0, -inlineCount),
+      } : params, options);
+    }
+    try {
       // #165 S4.1 ②：启动事件只在实际开始发出——queued 接纳只发 item_created
       // （多窗口/tab/SSE 侧排队输入即时可见），turn_started 留给 FIFO 领取时刻。
       this.bus.emit(threadId, 'item_created', { item: userItem }, { turnId: turn.id, itemId: userItem.id });
-      if (busy) {
+      if (turn.status === 'queued') {
         const cookie = requestCredentials.getStore()?.cookie || '';
         this.queuedCookies.set(turn.id, cookie);
         // Explicit continuation may also authorize the restored FIFO prefix;
         // unrelated recovered queues remain dormant until their owner acts.
-        if (!running) for (const queued of pending) if (!this.queuedCookies.has(queued.id)) this.queuedCookies.set(queued.id, cookie);
+        if (!this.store.runningTurnOfThread(threadId)) {
+          for (const queued of this.store.pendingTurnsOfThread(threadId)) {
+            if (!this.queuedCookies.has(queued.id)) this.queuedCookies.set(queued.id, cookie);
+          }
+        }
         queueMicrotask(() => this.dispatchNextQueued());
         return { threadId, turnId: turn.id, userMessageItemId: userItem.id, queued: true };
       }
@@ -256,6 +246,44 @@ export class TurnManager {
       this.dispatchNextQueued();
       throw err;
     }
+  }
+
+  existingTurnResponse(turn: TurnRecord, params: StartTurnParams, options: StartTurnOptions): StartTurnResponse {
+    const item = this.store.listItemsOfTurn(turn.id).find(i => i.kind === 'user_message') as
+      (TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null }) | undefined;
+    if (!item) {
+      throw new RuntimeApiError('turn_request_incomplete', 'existing request has no saved user message', 409);
+    }
+    const inlineCount = options.inlineAttachments?.length ?? 0;
+    const digest = inlineCount
+      ? createHash('sha256').update(JSON.stringify(options.inlineAttachments)).digest('hex')
+      : undefined;
+    const ids = item.attachmentIds ?? [];
+    const suppliedIds = params.attachmentIds ?? [];
+    const sameModel = options.publicModelSelection === undefined
+      ? (params.model ?? null) === (turn.model ?? null)
+      : options.publicModelSelection === (item.acceptedModelSelection !== undefined ? item.acceptedModelSelection : turn.model ?? null);
+    const normalizedPlan = params.guiPlan === undefined ? undefined : validateGuiPlanContext(params.guiPlan);
+    const normalizedQuotes = params.quoted === undefined ? undefined : validateQuotedRefs(params.quoted);
+    if (params.prompt !== item.text || (params.displayText ?? params.prompt) !== (item.displayText ?? item.text)
+      || !sameModel
+      || (params.mode !== undefined && params.mode !== turn.mode)
+      || (normalizedPlan && !normalizedPlan.ok) || (normalizedQuotes && !normalizedQuotes.ok)
+      || !isDeepStrictEqual((normalizedPlan?.ok ? normalizedPlan.context : undefined), parseTurnGuiPlan(turn))
+      || !isDeepStrictEqual((normalizedQuotes?.ok ? normalizedQuotes.refs : []), item.quoted ?? [])
+      || !isDeepStrictEqual(params.toolPolicy, item.toolPolicy)
+      || !isDeepStrictEqual(params.budget, item.budget)
+      || digest !== item.inlineRequestDigest
+      || !isDeepStrictEqual(suppliedIds, ids.slice(0, ids.length - inlineCount))) {
+      throw new RuntimeApiError('turn_request_conflict', 'clientRequestId was already used for a different request', 409);
+    }
+    return {
+      threadId: turn.thread_id,
+      turnId: turn.id,
+      userMessageItemId: item.id,
+      ...(turn.status === 'queued' ? { queued: true } : {}),
+      duplicate: true,
+    };
   }
 
   /** #165 S4.1 ②④：FIFO 派发——前轮 run 的订阅/工具/终态已收尾（runTurn 返回）
@@ -339,7 +367,9 @@ export class TurnManager {
       // BH-20/FIX-19: record the failure synchronously in the emit-count path -
       // see the race-site note below for why the queued rejection alone loses.
       guardErr = Object.assign(new Error(`turn guardrail: ${reason}`), { guardrail: reason });
-      ac.abort();
+      ac.abort(Object.assign(new DOMException(`turn guardrail: ${reason}`, 'AbortError'), {
+        reason: reason === 'eventstorm' ? 'eventstorm' : 'guardrail-timeout',
+      }));
       void this.delegate.abort(turn);
       tripGuard.rejectWith(guardErr);
     };
@@ -521,9 +551,9 @@ export class TurnManager {
             { turnId: turn.id, ...(lastToolCtx.itemId ? { itemId: lastToolCtx.itemId } : {}) },
           );
         }
-        this.bus.emit(turn.thread_id, 'error', { message }, { turnId: turn.id });
-        // silence/storm -> failed; hard cap -> aborted (externally terminated)
-        this.finishTurn(turn.id, err.guardrail === 'hardcap' ? 'aborted' : 'failed', message);
+        const reason = err.guardrail === 'eventstorm' ? 'eventstorm' : 'guardrail-timeout';
+        this.bus.emit(turn.thread_id, 'error', { message, guardrail: err.guardrail, reason }, { turnId: turn.id });
+        this.finishTurn(turn.id, 'failed', message, { guardrail: err.guardrail, reason });
         return;
       }
       if (signal.aborted || err?.code === 'aborted') {
@@ -571,7 +601,7 @@ export class TurnManager {
   }
 
   /** Converge open items then emit the terminal event (original semantics). */
-  private finishTurn(turnId: string, status: 'completed' | 'failed' | 'aborted', error?: string): void {
+  private finishTurn(turnId: string, status: 'completed' | 'failed' | 'aborted', error?: string, details?: Record<string, unknown>): void {
     this.queuedCookies.delete(turnId);
     const turn = this.store.getTurn(turnId);
     if (!turn) return;
@@ -580,7 +610,7 @@ export class TurnManager {
     this.convergeOpenItems(turnId, status);
     this.steerDigests.delete(turnId);
     const kind = status === 'completed' ? 'turn_completed' : status === 'failed' ? 'turn_failed' : 'turn_aborted';
-    this.bus.emit(turn.thread_id, kind, { status, text: status === 'completed' ? undefined : error, message: error }, {
+    this.bus.emit(turn.thread_id, kind, { status, text: status === 'completed' ? undefined : error, message: error, ...details }, {
       turnId,
     });
   }
@@ -602,7 +632,7 @@ export class TurnManager {
    * #165 S4.1 ⑦：queued（不活跃）也可停止——排队卡直接收敛 aborted，无委托
    * 可停；剩余队列按 FIFO 由派发链继续。running 停止后，中止回合的 runTurn
    * 收尾返回时派发下一条（订阅/工具已收尾）。 */
-  interruptTurn(threadId: string, turnId: string, discard = false): void {
+  interruptTurn(threadId: string, turnId: string, discard = false, reason: InterruptReason = 'user-stop'): void {
     const turn = this.store.getTurn(turnId);
     if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
     if (turn.status !== 'running' && turn.status !== 'queued') {
@@ -612,8 +642,7 @@ export class TurnManager {
     // mark aborted FIRST so the still-running runTurn converging later cannot
     // flip the terminal event to turn_completed (original semantics: interrupt
     // ends the turn with turn_aborted, arch01 §2.4)
-    this.store.updateTurn(turnId, { status: 'aborted' });
-    this.bus.emit(threadId, 'turn_aborted', { status: 'aborted' }, { turnId });
+    this.store.updateTurn(turnId, { status: 'aborted', error: `interrupt:${reason}` });
     this.steerDigests.delete(turnId);
     this.queuedCookies.delete(turnId);
     if (discard && !wasQueued) this.discardTurnItems(threadId, turnId);
@@ -621,12 +650,13 @@ export class TurnManager {
     // (turn row already terminal) - the original interruptTurn also finalizes
     // open items with 'aborted' (turn-service finalizeOpenItems)
     this.convergeOpenItems(turnId, 'aborted');
+    this.bus.emit(threadId, 'turn_aborted', { status: 'aborted', reason }, { turnId });
     if (wasQueued) {
       // queued 停止：无在途委托；同线程还有别的 queued（无 running 时不会自动
       // 派发）——维持「恢复由用户主动继续」语义，不越权自动启动。
       return;
     }
-    this.aborts.get(turnId)?.abort();
+    this.aborts.get(turnId)?.abort(Object.assign(new DOMException(reason, 'AbortError'), { reason }));
     void this.delegate.abort(turn);
   }
 
@@ -634,7 +664,7 @@ export class TurnManager {
    * events 账本），并按序补发 item_removed 墓碑事件——SSE 从零重放/刷新后的
    * 二次投影以墓碑收口，被丢弃块不再复活；已发生效果与审计仍可核对。 */
   private discardTurnItems(threadId: string, turnId: string): void {
-    const keep = `item_${turnId}_user`;
+    const keep = this.store.listItemsOfTurn(turnId).find(item => item.kind === 'user_message')?.id ?? `item_${turnId}_user`;
     for (const item of this.store.listItemsOfTurn(turnId)) {
       if (item.id === keep) continue;
       this.bus.emit(threadId, 'item_removed', { itemId: item.id, turnId, discarded: true }, { turnId, itemId: item.id });
@@ -645,21 +675,34 @@ export class TurnManager {
   /** #165 S4.1 ⑤：/steer 绑定运行中同一回合，适配 Agent.steer()（Pi 安全步
    * 边界纳入）；重复追加（同回合同载荷）幂等回执不再入队；queued/终态回合
    * 具名拒绝。返回接纳回执供路由透传。 */
-  steerTurn(threadId: string, turnId: string, payload: Record<string, unknown>): { ok: true; duplicate?: boolean } {
+  async steerTurn(threadId: string, turnId: string, payload: Record<string, unknown>, mode: TurnControlMode = 'steer') {
     const turn = this.store.getTurn(turnId);
     if (!turn || turn.thread_id !== threadId) throw new RuntimeApiError('not_found', 'turn not found', 404);
     if (turn.status !== 'running') throw new RuntimeApiError('turn_not_running', 'turn is not running', 409);
-    const digest = createHash('sha256').update(JSON.stringify(payload ?? {})).digest('hex');
-    if (this.steerDigests.get(turnId) === digest) {
+    const digest = createHash('sha256').update(JSON.stringify({ mode, payload })).digest('hex');
+    if (mode !== 'clear_queue' && this.steerDigests.get(turnId) === digest) {
       return { ok: true, duplicate: true };
     }
-    this.steerDigests.set(turnId, digest);
-    this.bus.emit(threadId, 'turn_steered', payload, { turnId });
-    // queue + inject into the running turn (SPEC §4) - the Pi delegate hands
-    // the message to Agent.steer() (consumed at the next safe step boundary;
-    // the delegate records actual consumption at that boundary)
-    void this.delegate.steer?.(turn, payload);
-    return { ok: true };
+    if (!this.delegate.steer) {
+      // Keep the stub's legacy receipt for ordinary steering.
+      if (mode !== 'steer') throw new RuntimeApiError('turn_not_running', 'active delegate has no message queue', 409);
+      this.steerDigests.set(turnId, digest);
+      this.bus.emit(threadId, 'turn_steered', payload, { turnId });
+      return { ok: true };
+    }
+    if (mode !== 'clear_queue') this.steerDigests.set(turnId, digest);
+    try {
+      const receipt = await this.delegate.steer(turn, payload, mode);
+      if (mode === 'clear_queue') {
+        this.steerDigests.delete(turnId);
+        return { ok: true, cleared: receipt?.cleared ?? 0 };
+      }
+      this.bus.emit(threadId, 'turn_steered', { ...payload, mode, queued: true }, { turnId });
+      return { ok: true, queued: true };
+    } catch (error) {
+      if (this.steerDigests.get(turnId) === digest) this.steerDigests.delete(turnId);
+      throw error;
+    }
   }
 }
 

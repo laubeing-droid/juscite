@@ -513,7 +513,7 @@ export class DelegationRuntime {
         // parent converged first (interrupt/guardrail/completion race): abort
         // the child so no orphan kernel session keeps burning
         try {
-          this.opts.turns.interruptTurn(record.childThreadId, record.childTurnId);
+          this.opts.turns.interruptTurn(record.childThreadId, record.childTurnId, false, 'disposed');
         } catch {
           // already terminal - fine
         }

@@ -3256,3 +3256,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - A0619 的行为规格参考 doc-worker 261205 v1.3.7 的 `out-tests/main/services/ai-assistant/graph/toolStormBreaker.shared.js`、`toolBreakerAdapters.shared.js`、`toolBreakerWrapper.shared.js`。来源未授予复制权。Juscite 独立实现 `runtime/src/delegate/tool-storm.ts`，接现有 Pi SDK 1.7.0 的参数准备、校验与工具钩子。
 - A0632 参考 mike `backend/src/modules/chat/engine/prompts.ts:6–14` 和 `shared.ts`（施工单登记 MIT）。A0638 参考 workflow-schema `backend/src/lib/llm/toolInputValidation.ts` 与 `docs/tool-call-validation.md`。沿用 Pi 参数校验和现 docs 的文书 ID、版本与定向编辑契约。本包未引入第三方原件或随包资产。
+
+## P13-W27 回合控制与幂等
+
+- A0618 的行为规格参考 doc-worker 261205 v1.3.7 的 `out-tests/main/api/ai-assistant/aiAssistant.conversation.router.js:408–441` 与施工单列出的 `taskCancellationManager.js`。来源未授予代码复制权。本包独立实现 Juscite 公共中断入口的原因合同、回合终态与现有运行信号接线，未复制原件。
+- A1238/G019、K0182、K0251 的存储、运行中控制和压缩复用现有 Juscite SQLite、Pi SDK 1.7.0 与压缩原语。本包未新增第三方原件或随包资产。

@@ -162,7 +162,7 @@ const turn3 = await jfetch(`/v1/threads/${tid}/turns`, { method: 'POST', body: J
 if (turn3.status !== 200) fail(`turn3 start failed: ${JSON.stringify(turn3)}`);
 const interrupt = await jfetch(`/v1/threads/${tid}/turns/${turn3.body.turnId}/interrupt`, {
   method: 'POST',
-  body: JSON.stringify({ discard: true }),
+  body: JSON.stringify({ discard: true, reason: 'user-stop' }),
 });
 if (interrupt.status !== 200 || interrupt.body?.discard !== true) fail(`interrupt response wrong: ${JSON.stringify(interrupt)}`);
 const abortedFrames = await frames4;
@@ -176,7 +176,7 @@ if (leftover.length > 0) fail(`discard left non-user items: ${leftover.map((i) =
 // ---- 5. conflict semantics ----
 const deadInterrupt = await jfetch(`/v1/threads/${tid}/turns/${turn3.body.turnId}/interrupt`, {
   method: 'POST',
-  body: JSON.stringify({ discard: true }),
+  body: JSON.stringify({ discard: true, reason: 'user-stop' }),
 });
 if (deadInterrupt.status !== 409 || deadInterrupt.body?.code !== 'turn_not_running') {
   fail(`interrupt on finished turn should be 409 turn_not_running: ${JSON.stringify(deadInterrupt)}`);
@@ -188,7 +188,7 @@ const conflict = await jfetch(`/v1/threads/${tid}/turns`, { method: 'POST', body
 if (conflict.status !== 409 || conflict.body?.code !== 'turn_in_progress') {
   fail(`concurrent turn should be 409 turn_in_progress: ${JSON.stringify(conflict)}`);
 }
-await jfetch(`/v1/threads/${tid}/turns/${turnBusy.body.turnId}/interrupt`, { method: 'POST', body: '{}' });
+await jfetch(`/v1/threads/${tid}/turns/${turnBusy.body.turnId}/interrupt`, { method: 'POST', body: JSON.stringify({ reason: 'disposed' }) });
 await frames5;
 
 // ---- 6. validation + delete ----

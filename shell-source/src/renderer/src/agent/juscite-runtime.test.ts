@@ -354,12 +354,12 @@ describe('JusciteRuntimeProvider', () => {
     installDsGui({ runtimeRequest })
     const provider = new JusciteRuntimeProvider()
 
-    await provider.interruptTurn('thr_1', 'turn_1', { discard: true })
+    await provider.interruptTurn('thr_1', 'turn_1', { discard: true, reason: 'user-stop' })
 
     expect(runtimeRequest).toHaveBeenCalledWith(
       '/v1/threads/thr_1/turns/turn_1/interrupt',
       'POST',
-      JSON.stringify({ discard: true })
+      JSON.stringify({ discard: true, reason: 'user-stop' })
     )
   })
 

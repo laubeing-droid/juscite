@@ -493,7 +493,7 @@ export function createSideActions(ctx: SideContext): Pick<
       if (!side || !side.turnId) return
       const provider = ctx.getProvider()
       try {
-        await provider.interruptTurn(sideId, side.turnId)
+        await provider.interruptTurn(sideId, side.turnId, { reason: 'user-stop' })
         ctx.set((s) => patchSide(s, sideId, (cur) => ({ ...cur, busy: false })))
       } catch (e) {
         ctx.set((s) =>

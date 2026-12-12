@@ -350,23 +350,25 @@ function main(): void {
   // 摘要 = piDelegate.summarizeItems 同一 Pi 供应商流（pi 分支构造后惰性引用；
   // stub 分支 = 无 summarizer，compactThread 本地文摘回退具名）。忙时手动/
   // 工具只记意图，execute 前 / prepareNextTurn 边界执行。
-  const pendingCompactions = new Set<string>();
+  const pendingCompactions = new Map<string, { keepRecent: number; mode: string }>();
   const compactionBusy = new Set<string>();
   const COMPACT_AUTO_THRESHOLD_TOKENS = Number(process.env.JUSCITE_COMPACT_AUTO_TOKENS) || 140_000;
   const compactionHooks = {
-    schedule: (threadId: string): void => {
-      pendingCompactions.add(threadId);
+    schedule: (threadId: string, intent: { keepRecent: number; mode: string }): void => {
+      pendingCompactions.set(threadId, intent);
     },
     summarizer: (head: TurnItem[], signal?: AbortSignal) => piDelegate!.summarizeItems(head, signal),
     pendingIntent: (threadId: string): boolean => pendingCompactions.has(threadId) || compactionBusy.has(threadId),
     runPending: async (threadId: string): Promise<boolean> => {
-      const scheduled = pendingCompactions.delete(threadId);
-      if (!scheduled && !compactionHooks.overBudget(threadId)) return false;
       if (compactionBusy.has(threadId)) return false;
+      const scheduled = pendingCompactions.get(threadId);
+      if (!scheduled && !compactionHooks.overBudget(threadId)) return false;
+      if (scheduled) pendingCompactions.delete(threadId);
       compactionBusy.add(threadId);
       try {
         await compactThread(store, bus, threadId, {
-          reason: scheduled ? 'scheduled compaction (accepted while busy)' : 'automatic context budget exceeded',
+          reason: scheduled ? `scheduled compaction (mode=${scheduled.mode}, keepRecent=${scheduled.keepRecent})` : 'automatic context budget exceeded',
+          keepRecent: scheduled?.keepRecent,
           summarizer: piDelegate ? piDelegate.summarizeItems.bind(piDelegate) : undefined,
         });
         return true;
@@ -548,8 +550,8 @@ function main(): void {
   // 主动继续（具名行报告 pending 面）。
   let recovered = 0;
   for (const t of store.listRunningTurns()) {
-    store.updateTurn(t.id, { status: 'aborted' });
-    bus.emit(t.thread_id, 'turn_aborted', { status: 'aborted' }, { turnId: t.id });
+    store.updateTurn(t.id, { status: 'aborted', error: 'interrupt:disposed' });
+    bus.emit(t.thread_id, 'turn_aborted', { status: 'aborted', reason: 'disposed' }, { turnId: t.id });
     recovered += 1;
   }
   if (recovered > 0) process.stderr.write(`[juscite runtime] recovered ${recovered} interrupted turn(s)\n`);

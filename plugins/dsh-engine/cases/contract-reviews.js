@@ -641,7 +641,7 @@ export function mountContractReviews(ctx,workspace,cases) {
     if(row.status==='needs_decision')db.prepare("UPDATE nonlit_review_steps SET status='queued',error='',result_json='[]',updated_at=? WHERE review_id=? AND phase='precheck' AND status='completed'").run(Date.now(),row.id)
     active?.controller.abort()
     const running=steps(row.id).filter(step=>step.status==='running'&&step.thread_id&&step.turn_id),partial=[]
-    for(const step of running)try{await businessRequest(`/v1/threads/${encodeURIComponent(step.thread_id)}/turns/${encodeURIComponent(step.turn_id)}/interrupt`,{discard:false},headers)}catch(error){partial.push('本机停止请求未确认：'+error.message)}
+    for(const step of running)try{await businessRequest(`/v1/threads/${encodeURIComponent(step.thread_id)}/turns/${encodeURIComponent(step.turn_id)}/interrupt`,{discard:false,reason:'user-stop'},headers)}catch(error){partial.push('本机停止请求未确认：'+error.message)}
     if(active)await active.promise
     return {...await detail(row.id,headers,request.signal),...(partial.length?{partial:{interrupt:partial.join('；')}}:{})}
   })

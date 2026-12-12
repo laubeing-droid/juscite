@@ -249,7 +249,7 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
   useEffect(() => () => {
     workflowAbortRef.current?.abort()
     const run = activeRunRef.current
-    if (run) void getProvider().interruptTurn(run.threadId, run.turnId).catch(() => undefined)
+    if (run) void getProvider().interruptTurn(run.threadId, run.turnId, { reason: 'disposed' }).catch(() => undefined)
   }, [])
 
   const allTemplates = useMemo(() => {
@@ -340,7 +340,7 @@ export function DocumentWritingProvider({ children }: { children: ReactNode }): 
     workflowAbortRef.current?.abort()
     const previousRun = activeRunRef.current
     if (previousRun) {
-      void getProvider().interruptTurn(previousRun.threadId, previousRun.turnId).catch(() => undefined)
+      void getProvider().interruptTurn(previousRun.threadId, previousRun.turnId, { reason: 'disposed' }).catch(() => undefined)
       activeRunRef.current = null
     }
     const abortController = new AbortController()

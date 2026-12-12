@@ -2,6 +2,7 @@
  * SQLite store - fresh schema, no legacy migration (docs/spec-shim-runtime.md §7).
  */
 import Database from 'better-sqlite3';
+import { RuntimeApiError } from '../contract/types.js';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
@@ -16,6 +17,7 @@ import type {
 } from '../contract/types.js';
 
 export interface Store {
+  close(): void;
   createThread(t: Omit<ThreadRecord, 'created_at' | 'updated_at'>): ThreadRecord;
   getThread(id: string): ThreadRecord | undefined;
   listThreads(limit?: number): ThreadRecord[];
@@ -32,6 +34,7 @@ export interface Store {
   /** `created_at` 可选覆写（#165 S4.2 旧库导入：合成 legacy 回合按原消息时间落位，
    * 投影顺序保持原始时序；不传 = 行为与原实现逐位一致）。 */
   createTurn(t: Omit<TurnRecord, 'created_at' | 'updated_at'> & { created_at?: number }): TurnRecord;
+  createTurnWithItem(t: Parameters<Store['createTurn']>[0], item: TurnItem, admission?: { queue?: boolean }): { turn: TurnRecord; duplicate: boolean };
   getTurn(id: string): TurnRecord | undefined;
   updateTurn(id: string, patch: Partial<Pick<TurnRecord, 'status' | 'error'>>): TurnRecord | undefined;
   /** #165 S4.1 拆旧活跃查询：严格活跃 = status='running'（不含 queued）。
@@ -66,6 +69,7 @@ export interface Store {
   appendEvent(ev: RuntimeEvent): void;
   eventsSince(threadId: string, sinceSeq: number): RuntimeEvent[];
   /** Highest persisted seq of a thread (0 when it has none) - seq watermark restore. */
+  turnTimeoutGuardrail(threadId: string, turnId: string): 'silence' | 'hardcap' | undefined;
   maxSeqOf(threadId: string): number;
   /** Persisted usage events (kind='usage'), oldest first - GET /v1/usage aggregation. */
   usageEvents(threadId?: string): RuntimeEvent[];
@@ -124,7 +128,7 @@ function parseJsonColumn<T>(raw: string | null | undefined, what: string): T | u
  * the turn's user_message item - this runtime keeps prompts as items, not turn
  * columns.
  */
-export function toContractTurn(t: TurnRecord, items: TurnItem[]) {
+export function toContractTurn(t: TurnRecord, items: TurnItem[], guardrail?: 'silence' | 'hardcap') {
   // A9: the persisted plan context parses back to the wire shape; a corrupt
   // row degrades to "absent" (the field is optional on the original
   // TurnSchema) rather than poisoning the whole thread face
@@ -141,7 +145,9 @@ export function toContractTurn(t: TurnRecord, items: TurnItem[]) {
     id: t.id,
     threadId: t.thread_id,
     status: t.status,
-    error: t.error,
+    error: t.status === 'aborted' && t.error?.startsWith('interrupt:') ? null : t.error,
+    ...(t.status === 'aborted' && t.error?.startsWith('interrupt:') ? { reason: t.error.slice('interrupt:'.length) } : {}),
+    ...(guardrail ? { reason: 'guardrail-timeout', guardrail } : {}),
     prompt: items.find((i) => i.kind === 'user_message')?.text ?? '',
     steering: [],
     // A9 计划模式: per-turn mode override + reserved plan context echo
@@ -307,6 +313,7 @@ export function openStore(dataDir: string): Store {
   const rowToTurn = (r: any): TurnRecord => ({ ...r });
 
   const store: Store = {
+    close() { db.close(); },
     createThread(t) {
       const ts = now();
       db.prepare(
@@ -395,6 +402,35 @@ export function openStore(dataDir: string): Store {
       });
       return store.getTurn(t.id)!;
     },
+    createTurnWithItem(t, item, admission) {
+      db.exec('SAVEPOINT turn_with_item');
+      try {
+        // Acquire SQLite's write lock before reading the current key or FIFO.
+        // This also works with legacy databases whose request index is non-unique.
+        db.prepare('UPDATE turns SET id = id WHERE 0').run();
+        const existing = t.client_request_id && store.findTurnByClientRequest(t.thread_id, t.client_request_id);
+        if (existing) {
+          db.exec('RELEASE turn_with_item');
+          return { turn: existing, duplicate: true };
+        }
+        const running = store.runningTurnOfThread(t.thread_id);
+        const pending = store.pendingTurnsOfThread(t.thread_id);
+        const busy = Boolean(running) || pending.length > 0;
+        if (admission && busy && admission.queue !== true) {
+          throw new RuntimeApiError('turn_in_progress', running
+            ? `thread ${t.thread_id} already has a running turn`
+            : `thread ${t.thread_id} has ${pending.length} queued turn(s) pending (resend with queue:true to enqueue)`, 409);
+        }
+        const turn = store.createTurn(admission ? { ...t, status: busy ? 'queued' : 'running' } : t);
+        store.createItem(item);
+        db.exec('RELEASE turn_with_item');
+        return { turn, duplicate: false };
+      } catch (error) {
+        db.exec('ROLLBACK TO turn_with_item; RELEASE turn_with_item');
+        if (error instanceof RuntimeApiError) throw error;
+        throw new RuntimeApiError('turn_admission_failed', 'could not save turn and user message', 500, { cause: error });
+      }
+    },
     getTurn(id) {
       const r = db.prepare('SELECT * FROM turns WHERE id = ?').get(id) as any;
       return r ? rowToTurn(r) : undefined;
@@ -421,7 +457,7 @@ export function openStore(dataDir: string): Store {
     },
     findTurnByClientRequest(threadId, clientRequestId) {
       const r = db
-        .prepare(`SELECT * FROM turns WHERE thread_id = ? AND client_request_id = ? ORDER BY created_at LIMIT 1`)
+        .prepare(`SELECT * FROM turns WHERE thread_id = ? AND client_request_id = ? ORDER BY created_at, rowid LIMIT 1`)
         .get(threadId, clientRequestId) as any;
       return r ? rowToTurn(r) : undefined;
     },
@@ -511,6 +547,17 @@ export function openStore(dataDir: string): Store {
         db.prepare('SELECT payload FROM events WHERE thread_id = ? AND seq > ? ORDER BY seq').all(threadId, sinceSeq) as any[],
         `events since ${sinceSeq} of thread ${threadId}`,
       );
+    },
+    turnTimeoutGuardrail(threadId, turnId) {
+      const row = db.prepare(
+        `SELECT json_extract(payload, '$.guardrail') AS guardrail FROM events
+         WHERE thread_id = ? AND kind = 'turn_failed'
+           AND json_extract(payload, '$.turnId') = ?
+           AND json_extract(payload, '$.reason') = 'guardrail-timeout'
+         ORDER BY seq DESC LIMIT 1`,
+      ).get(threadId, turnId) as { guardrail?: unknown } | undefined;
+      const guardrail = row?.guardrail;
+      return guardrail === 'silence' || guardrail === 'hardcap' ? guardrail : undefined;
     },
     maxSeqOf(threadId) {
       const r = db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM events WHERE thread_id = ?').get(threadId) as any;
