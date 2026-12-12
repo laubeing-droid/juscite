@@ -2054,3 +2054,525 @@ section('P05-W07', '检索查询确认链、Provider fail-closed、响应字段�
     try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
   }
 });
+
+section('P05-W04', '类案检索引擎与对手/法官分析（来源硬约束：guard 反例集＋合成 MCP stub＋评分四组复审，无真实外网；weike 分支具名不可用）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { sendJson } = await import('../runtime/dist/server/http-server.js');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const mod = (p) => import(pathToFileURL(join(repo, 'plugins/dsh-engine/legal', p)).href);
+
+  // ---- 断网纪律：非 127.0.0.1 的 fetch 一律拒绝 ----
+  const nativeFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => { if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(String(url))) throw Error('probe blocks external network'); return nativeFetch(url, options) };
+
+  // ══ A 段（纯函数直调：guard 反例集 / 登记簿反例 / 评分四组复审 / 对手·法官身份） ══
+  const guard = await mod('case-source-guard.js');
+  const cr = await mod('case-research.js');
+  const rp = await mod('research-parties.js');
+  const cs = await mod('case-search.js');
+
+  // ── A1 doc-worker guard：归一边界（防 123 匹 1234）＋假案号/仅 case_list/网页案号全部去除并计数 ──
+  assert.equal(guard.normalizeCaseNo('（２０２４）京０１民初１２３号'), '(2024)京01民初123号', '全角归一＋小写（doc-worker 原件口径）');
+  const hayBoth = guard.normalizeCaseNo('（2024）京01民初123号与（2024）京01民初1234号均系合成案号');
+  assert.equal(guard.containsCaseNoWithBoundary(hayBoth, guard.normalizeCaseNo('（2024）京01民初123号')), true, '123 号独立出现命中');
+  assert.equal(guard.containsCaseNoWithBoundary(guard.normalizeCaseNo('（2024）京01民初1234号'), guard.normalizeCaseNo('（2024）京01民初123号')), false, '边界防 123 匹配 1234（重复案号边界正确）');
+  const allowedTool = 'yuandian-case:yuandian_search_judicial_cases';
+  const evidenceA = guard.collectCaseEvidence([
+    { toolId: allowedTool, callId: 'call-real-1', text: '本院认为，（2024）京01民初123号判决已生效。', truncated: false },
+    { toolId: 'local-tools:get_case_list', callId: 'call-list', text: '本案列表（2024）京01民初999号' },
+    { toolId: null, callId: null, text: '网页提到（2023）沪02民初555号' },
+  ], new Set([allowedTool]));
+  assert.equal(evidenceA.outputs.length, 1, '仅 local case_list 成功/网页案号不进证据（不接受模型自报成功）');
+  const appendixA = { caseRefs: { items: [
+    { caseNo: '（2024）京01民初123号', docId: 'd1', callId: 'call-real-1' },
+    { caseNo: '（2024）京01民初888号', docId: 'd2' },
+    { caseNo: '（2024）京01民初999号', docId: 'd3' },
+    { caseNo: '（2023）沪02民初555号', docId: 'd4' },
+  ] } };
+  const guardedA = guard.applyCaseRefsSourceGuard({ appendix: appendixA, status: 'completed', evidence: evidenceA });
+  assert.equal(guardedA.keptCount, 1, '假案号卡/仅 case_list/网页案号全部被去除（kept=1）');
+  assert.equal(guardedA.droppedCount, 3, '去除计数=3（显示计数）');
+  assert.equal(guardedA.appendix.caseRefs.items[0].callId, 'call-real-1', '保留卡可点实际 callId 对照原输出');
+  assert.equal(guardedA.limitations[0].code, 'case_refs_partial_source', '部分丢弃具名 limitation');
+  // 8 条/64k 截断边界外案号卡去除并计数
+  const ev9 = guard.collectCaseEvidence([{ toolId: allowedTool, callId: 'c9', text: '（2024）京01民初777号在册', itemCount: 9 }], new Set([allowedTool]));
+  assert.equal(ev9.anyTruncated, true, '8 条边界：itemCount 9 → truncated');
+  const g9 = guard.applyCaseRefsSourceGuard({ appendix: { caseRefs: { items: [{ caseNo: '（2024）京01民初778号' }] } }, status: 'completed', evidence: ev9 });
+  assert.equal(g9.droppedCount, 1, '边界外案号卡去除');
+  assert.equal(g9.unverifiedOnTruncated, 1, '边界外案号卡计入 unverifiedOnTruncated');
+  const ev64 = guard.collectCaseEvidence([{ toolId: allowedTool, callId: 'c64', text: 'x'.repeat(65537) + '（2025）京02民初321号' }], new Set([allowedTool]));
+  assert.equal(ev64.anyTruncated, true, '64k 边界：超 65536 字 → truncated');
+  // 取消/失败不产生新卡
+  const gCancel = guard.applyCaseRefsSourceGuard({ appendix: appendixA, status: 'cancelled', evidence: evidenceA });
+  assert.equal(gCancel.appendix.caseRefs, undefined, '取消：整删 caseRefs 不展示类案卡');
+  assert.equal(gCancel.droppedCount, 4, '取消：丢弃计数=全部（不遗留新卡）');
+
+  // ── A2 doc-heuristics登记簿：真实单案完整 holding 通过；短否定/金额/跨案拼句各拒；造案号/假层级/URL/标题去除或降级计数 ──
+  const registry = new guard.McpCaseRegistry();
+  registry.record('（2024）京01民初123号：本院认为，合同解除后，已付款项应当返还，并支付资金占用利息。', 'yuandian-case', { connectorSlug: 'yuandian-case', toolName: 'yuandian_rh_case_details' });
+  registry.record('（2023）沪02民初555号一审判决：驳回全部诉讼请求。', 'pkulaw-case-keyword', {});
+  assert.equal(guard.verifyHolding(registry, '（2024）京01民初123号', '合同解除后，已付款项应当返还，并支付资金占用利息。'), true, '真实单案完整 holding 逐字通过');
+  assert.equal(guard.verifyHolding(registry, '（2024）京01民初123号', '合同解除后，已付款项应当返还，并支付资金占用利息。赔三亿。'), false, '硬规则①：短金额子句（赔三亿）未支持即拒——短句不过滤');
+  assert.equal(guard.verifyHolding(registry, '（2024）京01民初123号', '合同解除后，被告诉请赔三亿。'), false, '短否定/金额反例拒');
+  assert.equal(guard.verifyHolding(registry, '（2024）京01民初123号', '合同解除后，已付款项应当返还，并支付资金占用利息。一审判决驳回全部诉讼请求。'), false, '跨案拼句：第二句来自另一案单案隔离即拒');
+  const statsA = guard.filterResearchPrecedents([
+    { caseNumber: '（2024）京01民初123号', holding: '合同解除后，已付款项应当返还，并支付资金占用利息。', tier: 'guiding', url: 'https://example.invalid/c1', title: '合同解除案' },
+    { caseNumber: '（2024）京01民初888号', holding: '造案号的要点。' },
+    { caseNumber: '（2024）京01民初123号', holding: '合同解除后，已付款项应当返还。赔三亿。' },
+    { caseNumber: '（2024）京01民初123号', holding: '已付款项应当返还，并支付资金占用利息。' },
+  ], registry);
+  assert.equal(statsA.kept.length, 1, '只留一条真实命中（重复案号归一后同键去重）');
+  assert.equal(statsA.dropped, 2, '造案号＋伪引文各拒（计数）');
+  assert.equal(statsA.unverifiedHoldings, 1, 'holding 未命中计数=1');
+  assert.equal(statsA.kept[0].tier, 'ordinary', '假层级 guiding 特征词不在案号上下文 → 降级 ordinary');
+  assert.ok(statsA.downgradedFields >= 2, 'URL/标题不在返回片段内清空并计数（downgradedFields>=2）');
+  assert.equal(statsA.kept[0].url, undefined, 'URL 降级清空');
+  assert.equal(statsA.kept[0].detailVerified, true, '经详情工具（yuandian_rh_case_details）取回 → detailVerified');
+
+  // ── A3 评分：原 0.95 零引用/0.72 伪引文落未核；无 embedding 只报字符/FTS；四组复审 ──
+  const candidatesA = [
+    { docId: 'samp-095', caseNumber: '（2024）京01民初123号', title: '合同解除案', digest: '合同解除款项返还', contentText: '本院认为，合同解除后，已付款项应当返还，并支付资金占用利息。' },
+    { docId: 'samp-072', caseNumber: '（2023）沪02民初555号', title: '驳回案', digest: '驳回诉讼请求', contentText: '本院认为，原告主张缺乏依据，驳回全部诉讼请求。' },
+    { docId: 'samp-ok', caseNumber: '（2022）深03民初44号', title: '买卖合同案', digest: '违约赔偿损失', contentText: '本院认为，被告违约，应当赔偿损失并支付违约金。' },
+  ];
+  const scoreStubA = async ({ originalText }) => {
+    if (originalText.includes('合同解除后')) return { ok: true, parsed: { facts: '合同解除', relationship: '买卖合同', issue: '款项返还', loss: '资金占用利息', citations: [], score: 0.95 } };
+    if (originalText.includes('驳回全部诉讼请求')) return { ok: true, parsed: { facts: '原告主张', relationship: '合同', issue: '违约', loss: '无', citations: [{ quote: '本院认为，被告已依约交货且质量合格。' }], score: 0.72 } };
+    return { ok: true, parsed: { facts: '被告违约', relationship: '买卖合同', issue: '违约赔偿', loss: '损失与违约金', citations: [{ quote: '本院认为，被告违约，应当赔偿损失' }], score: 0.83 } };
+  };
+  const scoredA = await cr.scoreCandidates(candidatesA, { query: '买卖合同 违约 赔偿', caseSummary: '买方主张解除合同并索赔损失', scoreModel: scoreStubA });
+  const byIdA = Object.fromEntries(scoredA.ranked.map((r) => [r.docId, r]));
+  assert.equal(byIdA['samp-095'].verification.status, 'unverified', '原空引用 0.95 → 未核而非达标');
+  assert.equal(byIdA['samp-095'].verification.reason, 'no_citations', '零引用具名 no_citations');
+  assert.equal(byIdA['samp-072'].verification.status, 'unverified', '原伪引文 0.72 → 未核而非达标');
+  assert.equal(byIdA['samp-072'].verification.reason, 'citation_not_in_source', '伪引文具名 citation_not_in_source（引文无法回读原文）');
+  assert.equal(byIdA['samp-ok'].verification.status, 'verified', '结构化四字段＋可回读原文引文 → verified');
+  assert.ok(byIdA['samp-ok'].heuristic.components.bm25_proxy !== undefined && byIdA['samp-ok'].heuristic.components.char_vector !== undefined, 'bm25_proxy 与 char_vector 如实名');
+  assert.equal(Object.keys(byIdA['samp-ok'].heuristic.components).includes('sem'), false, '无 embedding 不标 sem');
+  const mkCandidate = (id) => ({ docId: id, title: '合同违约赔偿损失纠纷', digest: '合同违约赔偿损失', contentText: '本院认为，合同违约赔偿损失。'.repeat(4) });
+  const okScore = (score) => async () => ({ ok: true, parsed: { facts: 'f', relationship: 'r', issue: 'i', loss: 'l', citations: [{ quote: '合同违约赔偿损失' }], score } });
+  // 组1 主分0.8复审0.3（有提示复审 blind=false → 非独立模式；gap/required_min 封顶同源）
+  const g1 = await cr.scoreCandidates([mkCandidate('g1')], {
+    query: '合同违约赔偿损失', blind: false, scoreModel: okScore(0.8), reviewModel: async () => ({ ok: true, parsed: { score: 0.3 } }),
+  });
+  const e1 = g1.ranked[0];
+  assert.equal(e1.review.status, 'completed', '组1：复审完成');
+  assert.equal(e1.review.mode, 'non_independent', '组1：非独立模式显示');
+  assert.equal(e1.review.primaryScore, 0.8, '组1：主分实际显示 0.8');
+  assert.equal(e1.review.secondaryScore, 0.3, '组1：复审分实际显示 0.3');
+  assert.equal(e1.review.gapExceedsTolerance, true, '组1：主复差 0.5 超 gap_tolerance 显示');
+  assert.equal(e1.combinedScore, cr.mergeDualReviewScores({ primaryScore: 0.8, reviewScore: 0.3 }).blended, '组1：合分与 merge_dual_review_scores 同源（gap/required_min 封顶）');
+  assert.equal(e1.meetsOriginalThreshold, false, '组1：未达原阈值如实显示');
+  // 组2 主分0.3复审0.8：低于 trigger_floor 不触发复审（不伪造复核成功），实际分与未达原阈值显示
+  const g2 = await cr.scoreCandidates([mkCandidate('g2')], {
+    query: '合同违约赔偿损失', blind: false, scoreModel: okScore(0.3), reviewModel: async () => ({ ok: true, parsed: { score: 0.8 } }),
+  });
+  const e2 = g2.ranked[0];
+  assert.equal(e2.review, null, '组2：主分 0.3 低于 trigger_floor 0.60 不触发复审（原 trigger 语义，不冒双复核）');
+  assert.equal(e2.combinedScore, 0.3, '组2：实际分 0.3 显示');
+  assert.equal(e2.meetsOriginalThreshold, false, '组2：未达原阈值显示（复审 0.8 不越权抬分）');
+  assert.ok(Math.abs(cr.mergeDualReviewScores({ primaryScore: 0.3, reviewScore: 0.8 }).blended - 0.49) < 1e-9, '组2：合分原语 (0.3,0.8)→0.49（如实不达阈值）');
+  // 组3 复审超时：单独状态保首分，不冒双复核成功
+  const g3 = await cr.scoreCandidates([mkCandidate('g3')], {
+    query: '合同违约赔偿损失', blind: true, scoreModel: okScore(0.8),
+    reviewModel: async () => { throw new Error('复审超时 timeout'); },
+  });
+  const e3 = g3.ranked[0];
+  assert.equal(e3.review.status, 'timeout', '组3：复审超时单独状态');
+  assert.equal(e3.combinedScore, 0.8, '组3：保首分不冒双复核成功');
+  // 组4 阈值降低：baseline/effective 显式保存，实际分达 effective 未达 baseline
+  const g4 = await cr.scoreCandidates([mkCandidate('g4')], {
+    query: '合同违约赔偿损失', blind: true, thresholdDecay: 0.1, scoreModel: okScore(0.7),
+    reviewModel: async () => ({ ok: true, parsed: { score: 0.7 } }),
+  });
+  const e4 = g4.ranked[0];
+  assert.deepEqual(g4.threshold, { baseline: 0.76, effective: 0.66, applied: true }, '组4：阈值衰减显式保 baseline/effective');
+  assert.equal(e4.meetsOriginalThreshold, false, '组4：未达原阈值如实显示');
+  assert.equal(e4.meetsEffectiveThreshold, true, '组4：达 effective 阈值（降后）');
+  // 盲读默认：复审 prompt 不带首分理由
+  const seen = [];
+  await cr.scoreCandidates([mkCandidate('g5')], {
+    query: '合同违约赔偿损失', scoreModel: okScore(0.8),
+    reviewModel: async (input) => { seen.push(input); return { ok: true, parsed: { score: 0.7 } } },
+  });
+  assert.equal(seen[0].firstPassRationale, undefined, '二模型默认盲读相同原文不看首分理由');
+
+  // ── A4 对手/企业身份四组 + 覆盖对账 + 具名失败（合成 bindings/callTool） ──
+  const OC_SERVER = { connectorId: 'yuandian-case', slug: 'yuandian-case', displayName: '元典·案例文书', listTool: 'yuandian_search_judicial_cases', detailTool: 'yuandian_get_case_detail' };
+  const mkOpponentStub = (rows) => async (binding, toolName, args) => {
+    if (toolName === 'yuandian_search_judicial_cases') return { data: { lst: rows.filter((r) => !r.detailOnly) }, isError: false, rawText: '', callId: 'call-oc' };
+    if (toolName === 'yuandian_get_case_detail') {
+      const row = rows.find((r) => r.case_id === args.case_id) ?? {};
+      return { data: { normalized: { items: [row] } }, isError: false, rawText: '', callId: 'call-oc-d' };
+    }
+    return { data: {}, isError: true, rawText: '未知工具', callId: 'call-oc' };
+  };
+  const opponentRows = [
+    { case_id: 'OC-1', case_number: '（2024）京01民初200号', court_name: '北京市第一中级人民法院', document_type: '判决书', decision_date: '2024-05-01', lawyer: [{ name: '王对手', law_firm: '锦天城律师事务所北京分所' }] },
+    { case_id: 'OC-2', case_number: '（2024）京01民初201号', court_name: '北京市第一中级人民法院', document_type: '判决书', decision_date: '2024-04-01', lawyer: [{ name: '王对手', law_firm: '另一律师事务所' }, { name: '赵同所', law_firm: '锦天城律师事务所' }] },
+    { case_id: 'OC-3', case_number: '（2024）京01民初202号', court_name: '北京市第一中级人民法院', document_type: '判决书', lawyer: [{ name: '王对手', law_firm: '不同所律师事务所' }] },
+    { case_id: 'OC-4', case_number: '（2024）京01民初203号', court_name: '北京市第一中级人民法院', document_type: '判决书', llm_content: '原告王对手诉被告某公司买卖合同纠纷一案', lawyer: [] },
+  ];
+  const ocResult = await rp.runOpponentCaseResearch({ counselName: '王对手', lawFirm: '锦天城', bindings: [OC_SERVER], callTool: mkOpponentStub(opponentRows) });
+  assert.equal(ocResult.coverage.verifiedCount, 1, '同名不同律所剔除/当事人同名剔除后：本人命中 1 条');
+  assert.equal(ocResult.coverage.firmOnlyCount, 1, '同所另一律师 → firm-only 1 条（OC-2 赵同所）');
+  assert.ok(ocResult.coverage.rejectedReasons['同名但律所不一致'] >= 1, '同名不同律所（OC-3）剔除具名');
+  assert.ok(ocResult.coverage.rejectedReasons['姓名仅作为当事人出现'] >= 1, '当事人同名（OC-4）剔除具名');
+  assert.equal(ocResult.coverage.fetched, 4, 'coverage fetched 对账（=4）');
+  assert.ok(ocResult.coverage.omittedCount >= 0 && ocResult.coverage.rejectedCount >= 2, 'coverage verified/omitted 对账面齐全');
+  assert.ok(ocResult.counselOverall.length >= 1 && ocResult.counselOverall[0].matchLevel === 'lawyer', '本人命中记录在 counselOverall 层');
+  let noSource = null;
+  try { await rp.runOpponentCaseResearch({ counselName: '王对手', lawFirm: '锦天城', bindings: [], callTool: mkOpponentStub([]) }); } catch (error) { noSource = error; }
+  assert.ok(noSource && noSource.name === 'OpponentResearchNoSourceError', '缺连接器具名 OpponentResearchNoSourceError');
+  const authFail = await rp.runOpponentCaseResearch({
+    counselName: '王对手', lawFirm: '锦天城', bindings: [OC_SERVER],
+    callTool: async () => { throw Object.assign(new Error('授权失效'), { code: 'MCP_UNAUTHORIZED' }); },
+  });
+  assert.ok(authFail.coverage.failures?.some((f) => f.message === '授权已失效，需要重新授权'), '授权失败具名（授权已失效，需要重新授权），不填虚构样本');
+  assert.equal(authFail.coverage.verifiedCount, 0, '授权失败不当真实命中');
+  assert.equal(rp.resolveOpposingCompanyIdentity([{ '企业名称': '合成科技有限公司', '统一社会信用代码': '91110000AAAAAAAA01' }], '合成科技有限公司').uscc, '91110000AAAAAAAA01', 'USCC 归一大写（18 字符只是格式校验）');
+  let multi = null;
+  try {
+    rp.resolveOpposingCompanyIdentity([
+      { '企业名称': '合成科技有限公司', '统一社会信用代码': '91110000AAAAAAAA01' },
+      { '企业名称': '合成科技有限公司', '统一社会信用代码': '91110000BBBBBBBB02' },
+    ], '合成科技有限公司');
+  } catch (error) { multi = error; }
+  assert.ok(multi && multi.name === 'OpposingCompanyIdentityMismatchError' && String(multi.message).includes('多个同名企业'), '全名企业多码不自动确认，要求明确身份');
+  let companyNoSource = null;
+  try { await rp.runOpposingCompanyResearch({ companyName: '合成科技有限公司', bindings: {}, callTool: async () => ({}) }); } catch (error) { companyNoSource = error; }
+  assert.ok(companyNoSource && companyNoSource.name === 'OpposingCompanyResearchNoSourceError', '企业分支缺连接器具名');
+
+  // ── A5 法官研究：三组身份只核真角色入池、裁定判决分开、reasoning 只认 court_reasoning、取消立即停止 ──
+  const mkJudgeStub = (listRows, detailByCase, baseRows) => async (binding, toolName, args) => {
+    if (toolName === 'yuandian_search_judicial_cases') {
+      if (args.cause_of_action) return { data: { lst: baseRows }, isError: false, rawText: '', callId: 'call-jb' };
+      return { data: { lst: listRows }, isError: false, rawText: '', callId: 'call-jl' };
+    }
+    if (toolName === 'yuandian_get_case_detail') {
+      const row = detailByCase[args.case_id ?? args.case_number] ?? {};
+      return { data: { normalized: { items: [row] } }, isError: false, rawText: '', callId: 'call-jd' };
+    }
+    return { data: {}, isError: true, rawText: '未知工具', callId: 'call-j' };
+  };
+  const judgeList = [
+    { case_id: 'JD-1', case_number: '（2024）京01民初300号', court_name: '北京市第一中级人民法院', document_type: '判决书', decision_date: '2024-05-01', cause_of_action: ['买卖合同纠纷'], llm_content: '审判员张合成' },
+    { case_id: 'JD-2', case_number: '（2024）京01民初301号', court_name: '北京市第一中级人民法院', document_type: '裁定书', decision_date: '2024-03-01', llm_content: '审判员张合成' },
+    { case_id: 'JD-3', case_number: '（2024）京01民初302号', court_name: '北京市第一中级人民法院', document_type: '判决书', llm_content: '书记员张合成' },
+  ];
+  const judgeDetail = {
+    'JD-1': { case_id: 'JD-1', case_number: '（2024）京01民初300号', court_name: '北京市第一中级人民法院', document_type: '判决书', judge: [{ role: '审判员', name: '张合成' }], court_reasoning: '本院认为，买卖合同解除后应当返还货款并赔偿损失。', judgment_result: '支持原告诉请' },
+    'JD-2': { case_id: 'JD-2', case_number: '（2024）京01民初301号', court_name: '北京市第一中级人民法院', document_type: '裁定书', judge: [{ role: '审判员', name: '张合成' }] },
+    'JD-3': { case_id: 'JD-3', case_number: '（2024）京01民初302号', court_name: '北京市第一中级人民法院', document_type: '判决书', judge: [{ role: '书记员', name: '张合成' }] },
+  };
+  const judgeResult = await rp.runJudgeCaseResearch({
+    judgeName: '张合成', courtName: '北京市第一中级人民法院', causeOfAction: '买卖合同纠纷',
+    bindings: [OC_SERVER], callTool: mkJudgeStub(judgeList, judgeDetail, [
+      { case_id: 'CB-1', case_number: '（2024）京01民初400号', court_name: '北京市第一中级人民法院', document_type: '判决书', cause_of_action: ['买卖合同纠纷'], llm_content: '北京市第一中级人民法院民事判决书（文首）' },
+    ]),
+  });
+  assert.equal(judgeResult.coverage.verifiedCount, 2, '只核真角色入池：审判员 2 份；书记员不入池');
+  assert.ok(judgeResult.coverage.rejectedReasons['书记员'] >= 1, '同名书记员具名拒入');
+  const pools = new Set(judgeResult.judgeOverall.map((r) => r.pool));
+  assert.ok(pools.has('judgment') && pools.has('ruling'), '裁定与判决分开（pool 分列）');
+  const jd1 = judgeResult.judgeOverall.find((r) => r.caseNumber === '(2024)京01民初300号');
+  assert.equal(jd1.excerptKind, 'court_reasoning', 'reasoning 取详情 court_reasoning 字段（excerptKind=court_reasoning）');
+  assert.ok(String(jd1.reasoning).includes('买卖合同解除后应当返还货款'), '观点点到真实裁判理由原文');
+  const jd2 = judgeResult.judgeOverall.find((r) => r.caseNumber === '(2024)京01民初301号');
+  assert.equal(jd2.excerptKind, undefined, '裁定书无 reasoning 字段 → 不标注（不冒裁判理由）');
+  const cb1 = judgeResult.courtBaseline.find((r) => r.caseNumber === '(2024)京01民初400号');
+  assert.equal(cb1.excerptKind, 'header', '文首不标 reasoning：C 层无 court_reasoning → excerptKind=header');
+  assert.equal(cb1.reasoning, undefined, 'C 层不做裁判理由归纳（headerExcerpt 承载文首）');
+  assert.ok(String(cb1.headerExcerpt).includes('民事判决书'), '文首片段落 headerExcerpt 可回查');
+  assert.ok(judgeResult.coverage.omittedCount >= 0 && judgeResult.coverage.baselineStatus === 'searched', '覆盖/预算状态可见');
+  const abortCtrl = new AbortController();
+  abortCtrl.abort();
+  let judgeCancelled = null;
+  let judgeCalls = { count: 0 };
+  try {
+    await rp.runJudgeCaseResearch({
+      judgeName: '张合成', courtName: '北京市第一中级人民法院', bindings: [OC_SERVER], signal: abortCtrl.signal,
+      callTool: async (...a) => { judgeCalls.count += 1; return mkJudgeStub(judgeList, judgeDetail, [])(...a); },
+    });
+  } catch (error) { judgeCancelled = error; }
+  assert.ok(judgeCancelled && String(judgeCancelled.message).includes('已取消'), '取消立即停止（已取消具名）');
+  assert.equal(judgeCalls.count, 0, '取消后不产生新调用不遗留半截报告');
+
+  // ── A6 case-search 语义：法规响应不伪案例 + 空结果确认链 + 失败具名 ──
+  const tmpRuns = [];
+  const csPorts = (callResults) => ({
+    callSourceTool: async (toolId) => {
+      const value = callResults[toolId];
+      if (value && typeof value.then === 'function') return value;
+      return value ?? { data: { items: [] }, isError: false, rawText: '', callId: 'cs-call' };
+    },
+    allowedSourceTools: new Set([allowedTool]),
+    loadRuns: () => tmpRuns.slice(),
+    saveRuns: (runs) => { tmpRuns.length = 0; tmpRuns.push(...runs); },
+    newId: () => `cs_${tmpRuns.length + 1}`,
+  });
+  const csOk = await cs.runCaseSearch({ query: '买卖合同 违约', sources: [{ toolId: allowedTool }] }, csPorts({
+    [allowedTool]: { data: { items: [
+      { doc_id: 'C-1', case_number: '（2024）京01民初123号', title: '合同案', content_text: '正文' },
+      { title: '民法典合成条文', content_text: '第一条 合成法规。' },
+    ] }, isError: false, rawText: '', callId: 'cs-call' },
+  }));
+  assert.equal(csOk.status, 'results', 'case_search 命中正常');
+  assert.equal(csOk.cases.length, 1, '案例 1 条');
+  assert.equal(csOk.nonCaseItems.length, 1, '法规响应不伪案例：无案号条目记 nonCaseItems');
+  assert.equal(csOk.cases[0].hasFullText, true, '来源覆盖/摘要或全文明确（hasFullText）');
+  const csEmpty = await cs.runCaseSearch({ query: '另一查询 词语', sources: [{ toolId: allowedTool }] }, csPorts({ [allowedTool]: { data: { items: [] }, isError: false, rawText: '', callId: 'cs-e' } }));
+  assert.equal(csEmpty.status, 'empty', '空结果保空');
+  const confirmedA = cs.confirmNoResults(csEmpty.runId, csEmpty.queryRevision, { loadRuns: () => tmpRuns.slice(), saveRuns: (runs) => { tmpRuns.length = 0; tmpRuns.push(...runs); } });
+  assert.equal(confirmedA.ok, true, '空结果人工确认落到同操作 ID 记录');
+  let oldConfirm = null;
+  try { cs.confirmNoResults(csEmpty.runId, 'stale-revision', { loadRuns: () => tmpRuns.slice(), saveRuns: () => {} }); } catch (error) { oldConfirm = error; }
+  assert.ok(oldConfirm && String(oldConfirm.code ?? oldConfirm.message).includes('revision_mismatch'), '旧 revision 确认拒绝（改条件后旧确认失效）');
+  let csNotConfigured = null;
+  try { await cs.runCaseSearch({ query: '任意', sources: [{ toolId: 'other:tool' }] }, csPorts({})); } catch (error) { csNotConfigured = error; }
+  assert.ok(csNotConfigured && String(csNotConfigured.code ?? csNotConfigured.message).includes('case_source_not_configured'), '无已连接案例源具名不可用（连接不可用≠空结果）');
+
+  // ══ C 段（rig 集成：legal 插件 + stub MCP 面 + 合成 guard 反例集） ══
+  const CASE_NO_REAL = '（2024）京01民初123号';
+  const YU_LIST_TOOL = 'yuandian_search_judicial_cases';
+  const YU_DETAIL_TOOL = 'yuandian_get_case_detail';
+  const PK_LIST_TOOL = 'search_cases_by_keyword';
+  const stub = { mode: 'cases', calls: 0, route: 'main', catalogOn: true };
+  // 主查询候选不足（matched=4 < expansionMinCandidates=5）→ 扩展补查 → 反馈补查
+  const PRIMARY_ITEMS = [
+    { doc_id: 'YD-1', case_number: CASE_NO_REAL, title: '合同解除案', case_digest: '合同解除款项返还', content_text: '本院认为，合同解除后，已付款项应当返还，并支付资金占用利息。', url: 'https://yuandian.invalid/doc/YD-1' },
+    { doc_id: 'DF-1', case_number: '（2024）京01民初610号', title: 'PDF不可下载其一', case_digest: '附件不可下', content_text: '本院认为，正文可读但附件不可下载其一。', download_failed: true, url: 'https://yuandian.invalid/doc/DF-1' },
+    { doc_id: 'FAKE-999', case_number: '（2024）京01民初999号', title: '假案号卡', case_digest: '仅 case_list 线索', content_text: '该案号仅出现在列表。' },
+    { doc_id: 'WEB-555', case_number: '（2023）沪02民初555号', title: '网页案号卡', case_digest: '网页提到', content_text: '网页提到该案号。' },
+    { doc_id: 'YD-1', case_number: CASE_NO_REAL, title: '重复docId案', case_digest: '重复返回', content_text: '重复返回。' },
+    { title: '民法典合成条文', content_text: '第一条 合成法规条文，无案号。' },
+  ];
+  const EXPAND_ITEMS = [
+    { doc_id: 'PK-1', case_number: '（2024）京01民初1234号', title: '相邻案号', case_digest: '相邻案号边界', content_text: '本院认为，相邻案号仅差一位数字。', url: 'https://yuandian.invalid/doc/PK-1' },
+    { doc_id: 'DF-2', case_number: '（2024）京01民初611号', title: 'PDF不可下载其二', case_digest: '附件不可下二', content_text: '本院认为，正文可读但附件不可下载其二。', download_failed: true, url: 'https://yuandian.invalid/doc/DF-2' },
+    { doc_id: 'SM-1', case_number: '（2024）京01民初612号', title: '只有摘要', case_digest: '摘要只有范围不足' },
+  ];
+  const FEEDBACK_ITEMS = [
+    { doc_id: 'FB-1', case_number: '（2024）京01民初701号', title: '反馈查询命中', case_digest: '反馈查询命中内容', content_text: '本院认为，反馈查询命中内容。', url: 'https://yuandian.invalid/doc/FB-1' },
+  ];
+  const SEARCH_ITEMS = [
+    { doc_id: 'C-1', case_number: CASE_NO_REAL, title: '合同案', content_text: '正文可读。' },
+    { title: '民法典合成条文', content_text: '第一条 合成法规条文，无案号。' },
+  ];
+  const GUARD_FIXTURE_ITEMS = [
+    { id: 'gi-1', threadId: 'x', turnId: 'x', role: 'tool', status: 'completed', kind: 'tool_result', toolName: YU_LIST_TOOL, callId: 'call-real-1', output: '本院认为，（2024）京01民初123号判决已生效；（2024）京01民初610号、（2024）京01民初611号、（2024）京01民初612号、（2024）京01民初701号、（2024）京01民初1234号均在册。' },
+    { id: 'gi-2', threadId: 'x', turnId: 'x', role: 'tool', status: 'completed', kind: 'tool_result', toolName: 'get_case_list', callId: 'call-list', output: '本案列表（2024）京01民初999号' },
+    { id: 'gi-3', threadId: 'x', turnId: 'x', role: 'tool', status: 'completed', kind: 'tool_result', toolName: 'web_read', callId: 'call-web', output: '网页提到（2023）沪02民初555号' },
+  ];
+  let hostRef = () => { throw new Error('host not ready'); };
+  const mcpExtra = async (req, res, url) => {
+    if (url.pathname === '/v1/runtime/mcp/catalog') {
+      const tools = stub.catalogOn
+        ? [
+            { serverId: 'yuandian-case', toolName: YU_LIST_TOOL, toolId: `yuandian-case:${YU_LIST_TOOL}`, transport: 'synthetic' },
+            { serverId: 'yuandian-case', toolName: YU_DETAIL_TOOL, toolId: `yuandian-case:${YU_DETAIL_TOOL}`, transport: 'synthetic' },
+            { serverId: 'yuandian-case', toolName: 'yuandian_rh_case_details', toolId: 'yuandian-case:yuandian_rh_case_details', transport: 'synthetic' },
+            { serverId: 'pkulaw-case-keyword', toolName: PK_LIST_TOOL, toolId: `pkulaw-case-keyword:${PK_LIST_TOOL}`, transport: 'synthetic' },
+          ]
+        : [];
+      sendJson(res, 200, { tools }); return true;
+    }
+    if (url.pathname === '/v1/runtime/mcp/call') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      stub.calls += 1;
+      if (stub.mode === '401') { sendJson(res, 401, { error: '案例源 key 无效' }); return true; }
+      if (stub.mode === '500') { sendJson(res, 500, { error: '案例源网关错误' }); return true; }
+      if (stub.mode === 'cancel') { await new Promise((r) => setTimeout(r, 200)); sendJson(res, 200, { result: { lst: [], total: 0 } }); return true; }
+      const toolId = String(body.toolId ?? '');
+      const args = body.arguments ?? {};
+      if (toolId === `yuandian-case:${YU_LIST_TOOL}`) {
+        if (stub.mode === 'empty') { sendJson(res, 200, { result: { lst: [], total: 0 } }); return true; }
+        if (args.cause_of_action) {
+          sendJson(res, 200, { result: { lst: [{ case_id: 'CB-1', case_number: '（2024）京01民初400号', court_name: '北京市第一中级人民法院', document_type: '判决书', cause_of_action: ['买卖合同纠纷'], llm_content: '北京市第一中级人民法院民事判决书（文首）' }], total: 1 } });
+          return true;
+        }
+        if (args.keywords) {
+          sendJson(res, 200, { result: { lst: [
+            { case_id: 'JD-1', case_number: '（2024）京01民初300号', court_name: '北京市第一中级人民法院', document_type: '判决书', decision_date: '2024-05-01', cause_of_action: ['买卖合同纠纷'], llm_content: '审判员张合成' },
+            { case_id: 'JD-2', case_number: '（2024）京01民初301号', court_name: '北京市第一中级人民法院', document_type: '裁定书', decision_date: '2024-03-01', llm_content: '审判员张合成' },
+            { case_id: 'JD-3', case_number: '（2024）京01民初302号', court_name: '北京市第一中级人民法院', document_type: '判决书', llm_content: '书记员张合成' },
+          ], total: 3 } });
+          return true;
+        }
+        if (args.lawyer) {
+          sendJson(res, 200, { result: { lst: [
+            { case_id: 'OC-1', case_number: '（2024）京01民初200号', court_name: '北京市第一中级人民法院', document_type: '判决书', decision_date: '2024-05-01', lawyer: [{ name: '王对手', law_firm: '锦天城律师事务所北京分所' }] },
+            { case_id: 'OC-2', case_number: '（2024）京01民初201号', court_name: '北京市第一中级人民法院', document_type: '判决书', decision_date: '2024-04-01', lawyer: [{ name: '王对手', law_firm: '另一律师事务所' }, { name: '赵同所', law_firm: '锦天城律师事务所' }] },
+            { case_id: 'OC-3', case_number: '（2024）京01民初202号', court_name: '北京市第一中级人民法院', document_type: '判决书', lawyer: [{ name: '王对手', law_firm: '不同所律师事务所' }] },
+            { case_id: 'OC-4', case_number: '（2024）京01民初203号', court_name: '北京市第一中级人民法院', document_type: '判决书', llm_content: '原告王对手诉被告某公司买卖合同纠纷一案', lawyer: [] },
+          ], total: 4 } });
+          return true;
+        }
+        const q = String(args.query ?? '');
+        const routeItems = q.includes('扩展词') ? EXPAND_ITEMS : q.startsWith('买卖合同 违约 赔偿 ') ? FEEDBACK_ITEMS : q === '买卖合同 违约 赔偿' ? PRIMARY_ITEMS : SEARCH_ITEMS;
+        sendJson(res, 200, { result: { lst: routeItems, total: q === '买卖合同 违约 赔偿' ? 60 : routeItems.length } });
+        return true;
+      }
+      if (toolId === `yuandian-case:${YU_DETAIL_TOOL}`) {
+        const details = {
+          'JD-1': { case_id: 'JD-1', case_number: '（2024）京01民初300号', court_name: '北京市第一中级人民法院', document_type: '判决书', judge: [{ role: '审判员', name: '张合成' }], court_reasoning: '本院认为，买卖合同解除后应当返还货款并赔偿损失。', judgment_result: '支持原告诉请' },
+          'JD-2': { case_id: 'JD-2', case_number: '（2024）京01民初301号', court_name: '北京市第一中级人民法院', document_type: '裁定书', judge: [{ role: '审判员', name: '张合成' }] },
+        };
+        const ocRows = [
+          { case_id: 'OC-1', case_number: '（2024）京01民初200号', court_name: '北京市第一中级人民法院', document_type: '判决书', lawyer: [{ name: '王对手', law_firm: '锦天城律师事务所北京分所' }], parties: '原告：某公司；委托诉讼代理人：王对手（锦天城律师事务所北京分所律师）' },
+          { case_id: 'OC-2', case_number: '（2024）京01民初201号', court_name: '北京市第一中级人民法院', document_type: '判决书', lawyer: [{ name: '王对手', law_firm: '另一律师事务所' }, { name: '赵同所', law_firm: '锦天城律师事务所' }] },
+          { case_id: 'OC-3', case_number: '（2024）京01民初202号', court_name: '北京市第一中级人民法院', document_type: '判决书', lawyer: [{ name: '王对手', law_firm: '不同所律师事务所' }] },
+          { case_id: 'OC-4', case_number: '（2024）京01民初203号', court_name: '北京市第一中级人民法院', document_type: '判决书', lawyer: [] },
+        ];
+        const row = details[args.case_id] ?? ocRows.find((r) => r.case_id === args.case_id) ?? {};
+        sendJson(res, 200, { result: { normalized: { items: [row] } } });
+        return true;
+      }
+      if (toolId === `pkulaw-case-keyword:${PK_LIST_TOOL}`) { sendJson(res, 200, { result: { Data: [], total_count: 0 } }); return true; }
+      sendJson(res, 200, { result: {}, isError: true });
+      return true;
+    }
+    if (req.method === 'GET' && url.pathname.startsWith('/v1/threads/')) {
+      // guard 读面 stub：服务端形状（turns[].items[]），每 turn 追加合成 guard 反例集
+      const threadId = decodeURIComponent(url.pathname.split('/').pop());
+      let turns = [];
+      try {
+        const store = hostRef().opts.store;
+        turns = store.listTurnsOfThread(threadId).map((t) => ({ id: t.id, items: [...store.listItemsOfTurn(t.id), ...GUARD_FIXTURE_ITEMS] }));
+      } catch { turns = [{ id: 'probe-turn', items: GUARD_FIXTURE_ITEMS }]; }
+      sendJson(res, 200, { id: threadId, turns });
+      return true;
+    }
+    return false;
+  };
+  const rig = await absorbRig({ plugins: ['legal'], domain: 'legal', extra: mcpExtra });
+  hostRef = () => rig.host;
+  const tool = (name, args) => rig.tool(name, args, 'juscite.bridge.juscite-legal');
+  const runToolRaw = (name, args, execExtra) => {
+    const declaration = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-legal').find((t) => t.name === name);
+    assert.ok(declaration, `工具已注册：${name}`);
+    return declaration.run(args, { threadId: execExtra.threadId, turnId: execExtra.turnId, callId: execExtra.callId, mode: 'agent', signal: execExtra.signal });
+  };
+  try {
+    // ── C1 case_research_run：3 路合成源 trace/预算/去重对账 + guard 收口 + 卡范围真实 ──
+    stub.mode = 'cases'; stub.route = 'main'; stub.catalogOn = true;
+    const run1 = await tool('case_research_run', {
+      query: '买卖合同 违约 赔偿', case_summary: '买方主张解除合同并索赔损失', case_id: 'case-P05W04',
+      expansion_queries: ['买卖合同纠纷 扩展词 同义'], sources: [{ toolId: 'yuandian-case:yuandian_search_judicial_cases', label: '元典案例' }],
+    });
+    assert.equal(run1.ok, true, 'case_research_run 成功');
+    const kinds = run1.trace.map((t) => t.kind);
+    assert.equal(kinds[0], 'primary', '主查询先行');
+    assert.ok(kinds.includes('expansion'), `候选不足触发扩展路 trace（got ${JSON.stringify(kinds)}）`);
+    assert.ok(kinds.includes('feedback'), `伪相关反馈路 trace（got ${JSON.stringify(kinds)}）`);
+    assert.ok(run1.trace.filter((t2) => t2.kind === 'feedback').length <= 3, '伪相关反馈最多原配置次数（≤feedback_query_limit=3）');
+    assert.ok(run1.budget.spentSourceCalls <= run1.budget.limit, `预算对账（spent=${run1.budget.spentSourceCalls}/${run1.budget.limit}）`);
+    assert.ok(run1.duplicateCount >= 1, `重复 docId 去重计数可见（${run1.duplicateCount}）`);
+    assert.ok(run1.trace[0].calls.some((c) => c.truncated === true), 'offset 末页截断如实记录（total>items）');
+    assert.equal(run1.weike.available, false, 'weike 分支具名不可用（端点未配置）');
+    assert.equal(run1.weike.reason, 'weike_endpoint_not_configured', 'weike 不可用具名，MCP 查询链不受影响');
+    assert.equal(run1.cards.length, 6, `类案卡范围真实（guard 去除假案号卡/网页案号后 kept=6，got ${run1.cards.length}）`);
+    assert.ok(run1.guardCounts && run1.guardCounts.droppedCount === 2, `guard 去除计数=2（got ${run1.guardCounts?.droppedCount}）`);
+    assert.equal(run1.guardCounts.keptCount, 6, 'guard 保留计数=6');
+    const statusById = Object.fromEntries(run1.cards.map((c) => [c.docId, c.attachmentStatus]));
+    assert.equal(statusById['YD-1'], 'full_text', '可读正文卡进报告（full_text）');
+    assert.equal(statusById['DF-1'], 'download_failed', 'PDF 不可下载其一附件状态分开');
+    assert.equal(statusById['DF-2'], 'download_failed', 'PDF 不可下载其二附件状态分开');
+    assert.equal(statusById['SM-1'], 'summary_only', '只有摘要的标范围不足');
+    const smCard = run1.cards.find((c) => c.docId === 'SM-1');
+    assert.equal(smCard.pendingVerification, true, '摘要没有原文支持标待核');
+    assert.ok(run1.cards.every((c) => typeof c.callId === 'string' && c.callId.startsWith('call_')), '保留卡可点实际 callId 对照原输出');
+    assert.equal(run1.cards.find((c) => c.docId === 'YD-1').sourceUrl, 'https://yuandian.invalid/doc/YD-1', '保留卡可点 URL 对照原输出');
+    assert.equal(run1.cards.some((c) => c.caseNo === '（2024）京01民初999号'), false, '仅 case_list 案号卡未进报告');
+    assert.equal(run1.cards.some((c) => c.caseNo === '（2023）沪02民初555号'), false, '网页案号卡未进报告');
+    assert.ok(run1.scores.every((s) => s.heuristic.components.sem === undefined), '无 embedding 只报字符/FTS');
+    assert.ok(String(run1.note).includes('启发式排序'), '界面标启发式排序，非类案成立/法律正确');
+    // ── C2 重启恢复：run 状态与 trace 重开一致 ──
+    await rig.reopen();
+    const status1 = await tool('case_research_status', { run_id: run1.runId });
+    assert.equal(status1.status, 'completed', '重启后 run 状态一致');
+    assert.equal(status1.trace.length, run1.trace.length, `重启后 trace 重开一致（${run1.trace.length} 条）`);
+    assert.deepEqual(status1.budget, run1.budget, '重启后预算对账一致');
+    assert.equal(status1.cards.length, 6, '重启后卡集合一致');
+    // ── C3 case_search：命中/部分源 401/500 具名不当零命中/空结果确认链 ──
+    stub.mode = 'cases'; stub.route = 'main'; stub.catalogOn = true;
+    const search1 = await tool('case_search', { query: '买卖合同 违约' });
+    assert.equal(search1.status, 'results', 'case_search 命中正常');
+    assert.ok(search1.nonCaseItems.length >= 1, '法规响应不伪案例（nonCaseItems）');
+    stub.mode = '401';
+    const search401 = await tool('case_search', { query: '第四查询 授权' });
+    assert.equal(search401.status, 'failed', '401 具名 failed 不当零命中');
+    assert.equal(search401.coverage.failures[0].kind, 'unauthorized', '401 授权失败具名');
+    stub.mode = '500';
+    const search500 = await tool('case_search', { query: '第五查询 网关' });
+    assert.equal(search500.status, 'failed', '500 具名 failed 不当零命中');
+    stub.mode = 'empty';
+    const searchEmpty = await tool('case_search', { query: '第六查询 空的' });
+    assert.equal(searchEmpty.status, 'empty', '空结果保空（连接可用）');
+    const conf1 = await tool('case_search', { confirm_no_results: true, run_id: searchEmpty.runId, query_revision: searchEmpty.queryRevision });
+    assert.equal(conf1.ok, true, '空结果人工确认成功（同操作 ID 落结果记录）');
+    const callsBefore = stub.calls;
+    const searchEmptyAgain = await tool('case_search', { query: '第六查询 空的', run_id: searchEmpty.runId });
+    assert.equal(searchEmptyAgain.reused, true, '同 run 重投复用已存结果');
+    assert.equal(stub.calls, callsBefore, '重投仅一次实际检索（无新调用）');
+    let mismatch = null;
+    try { await tool('case_search', { confirm_no_results: true, run_id: searchEmpty.runId, query_revision: 'stale-revision' }); } catch (error) { mismatch = error; }
+    assert.ok(mismatch && String(mismatch.code ?? mismatch.message).includes('revision_mismatch'), '改条件后旧确认拒绝（revision_mismatch）');
+    // ── C4 反馈工具：同键更新不累加 + 目录空时 case_search 具名不可用 ──
+    stub.mode = 'cases'; stub.catalogOn = true;
+    const fb1 = await tool('case_research_feedback', { case_id: 'case-P05W04', source_id: 'yuandian-case', run_id: run1.runId, doc_id: 'YD-1', label: 'hit_true' });
+    assert.equal(fb1.ok, true, '反馈首次保存成功');
+    assert.equal(fb1.counters.positive, 1, '首次保存计数 1');
+    const fb2 = await tool('case_research_feedback', { case_id: 'case-P05W04', source_id: 'yuandian-case', run_id: run1.runId, doc_id: 'YD-1', label: 'hit_false' });
+    assert.equal(fb2.updatedExisting, true, '重复点击更新同条');
+    assert.equal(fb2.counters.positive, 0, '改标后 positive 归零（不累加）');
+    assert.equal(fb2.counters.negative, 1, '改标后 negative=1');
+    stub.catalogOn = false;
+    let notConfigured = null;
+    try { await tool('case_search', { query: '无配置查询' }); } catch (error) { notConfigured = error; }
+    assert.ok(notConfigured && String(notConfigured.code ?? notConfigured.message).includes('case_source_not_configured'), '无配置 case_search 具名不可用（K0028 负向）');
+    stub.catalogOn = true;
+    // ── C5 opponent_research / judge_research 工具面（真实目录绑定 + 授权/缺连接器具名） ──
+    stub.mode = 'cases';
+    const oc = await tool('opponent_research', { counsel_name: '王对手', law_firm: '锦天城' });
+    assert.equal(oc.coverage.verifiedCount, 1, '工具面对手身份：本人命中 1 条');
+    assert.equal(oc.coverage.firmOnlyCount, 1, '工具面同所另一律师 firm-only');
+    assert.ok(oc.coverage.omittedCount >= 0, 'coverage/fetched/verified/omitted 对账面齐全');
+    stub.catalogOn = false;
+    let ocNoSource = null;
+    try { await tool('opponent_research', { counsel_name: '王对手', law_firm: '锦天城' }); } catch (error) { ocNoSource = error; }
+    assert.ok(ocNoSource && String(ocNoSource.message).includes('未连接可用于对手分析'), '缺连接器具名（未连接可用于对手分析的案例数据源）');
+    stub.catalogOn = true;
+    stub.mode = '401';
+    const ocAuth = await tool('opponent_research', { counsel_name: '王对手', law_firm: '锦天城' });
+    assert.ok(ocAuth.coverage.failures?.some((f) => f.message === '授权已失效，需要重新授权'), '工具面授权失败具名');
+    stub.mode = 'cases';
+    const judge = await tool('judge_research', { judge_name: '张合成', court_name: '北京市第一中级人民法院', cause_of_action: '买卖合同纠纷' });
+    assert.equal(judge.coverage.verifiedCount, 2, '工具面法官研究只核真角色入池');
+    assert.ok(judge.judgeOverall.some((r) => r.excerptKind === 'court_reasoning'), '工具面 reasoning=court_reasoning 可点原文');
+    assert.equal(judge.courtBaseline.find((r) => r.caseNumber === '(2024)京01民初400号').excerptKind, 'header', '文首不标 reasoning（工具面）');
+    // ── C6 取消（中途）：立即停止并返回无卡 ──
+    stub.mode = 'cases';
+    const cancelCtrl = new AbortController();
+    rig.store.createThread({ id: 'thread-cancel', title: 'thread-cancel', status: 'idle', mode: 'agent' });
+    rig.store.createTurn({ id: 'turn-cancel', thread_id: 'thread-cancel', status: 'running' });
+    const callsBeforeCancel = stub.calls;
+    stub.mode = 'cancel';
+    setTimeout(() => cancelCtrl.abort(), 60);
+    const cancelRun = await runToolRaw('case_research_run', { query: '取消查询 违约 赔偿', sources: [{ toolId: 'yuandian-case:yuandian_search_judicial_cases' }] }, {
+      threadId: 'thread-cancel', turnId: 'turn-cancel', callId: 'call-cancel', signal: cancelCtrl.signal,
+    });
+    assert.equal(cancelRun.cancelled, true, '取消立即停止');
+    assert.equal(cancelRun.cards.length, 0, '取消后不产生新卡不遗留半截报告');
+    assert.ok(stub.calls >= callsBeforeCancel + 1, `取消发生在执行中（已发起 ${stub.calls - callsBeforeCancel} 次调用）`);
+    assert.ok(Array.isArray(cancelRun.trace), '取消 run trace 已落盘可重开');
+    stub.mode = 'cases';
+  } finally {
+    globalThis.fetch = nativeFetch;
+    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+  }
+});

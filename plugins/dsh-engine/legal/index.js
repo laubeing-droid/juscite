@@ -29,8 +29,9 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join } from 'node:path'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+import { spawn } from 'node:child_process'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
@@ -58,6 +59,17 @@ import { normalizeEffectiveStatus } from './sources.js'
 // （mountResearchProvider 内 resolveChainModule：就地相对导入 → staged 副本）。
 import { createPkulawProvider } from './providers/pkulaw.js'
 import { buildSearchPayload, reviewOutboundPayload } from './search-privacy.js'
+// P05-W04：类案检索引擎（A1301）+ 来源硬约束/先例核验登记簿（A0405/A0404）+
+// 对手/法官公开文书研究（A0356/A0403）；weike 可选 DOM 源叶子经 weike_cli.py
+// 子进程调用（受管端点未配置时具名不可用，MCP 查询链不受影响）。
+import { collectCaseEvidence } from './case-source-guard.js'
+import { runCaseSearch, confirmNoResults, loadCaseSearchRuns, saveCaseSearchRuns } from './case-search.js'
+import { runCaseResearch, caseResearchStatus, collectFeedback } from './case-research.js'
+import {
+  runOpponentCaseResearch,
+  runJudgeCaseResearch,
+  runOpposingCompanyResearch,
+} from './research-parties.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-legal'
@@ -562,6 +574,436 @@ function mountResearchProvider(ctx) {
 }
 
 /**
+ * P05-W04 类案检索引擎挂载：六个工具（case_search / case_research_run /
+ * case_research_status / case_research_feedback / opponent_research /
+ * judge_research）。案例源只认现 MCP 目录真实配置的司法案例源 toolId（白名单
+ * 见 CASE_SOURCE_TOOL_NAMES；无配置时具名不可用——K0028 负向验收）；报告收口
+ * 一律过 applyCaseRefsSourceGuard（读面=getTurnToolResults(threadId,turnId) 的
+ * 服务端真实 tool_result，不接受模型自报成功）；结构化评分通道在
+ * DSH-SCHEMA-PAYLOAD-02 实装前具名 unverified，不做无 schema 猜分。
+ */
+const CASE_SOURCE_TOOL_NAMES = new Set([
+  'yuandian_search_judicial_cases',
+  'search_cases_by_keyword',
+  'yuandian_get_case_detail',
+  'yuandian_rh_case_details',
+])
+/** 列表检索工具（case_search/case_research_run 的默认源；detail 工具不作检索源）。 */
+const CASE_LIST_TOOL_NAMES = new Set(['yuandian_search_judicial_cases', 'search_cases_by_keyword'])
+/** 对手企业分支主工具（元典·企业信息；全齐才绑定 company binding）。 */
+const COMPANY_PRIMARY_TOOL_NAMES = new Set([
+  'yuandian_search_companies',
+  'yuandian_get_company_basic_profile',
+  'yuandian_get_company_litigation_statistics',
+  'yuandian_list_company_litigation_document_summaries',
+  'yuandian_list_company_judicial_enforcement_records',
+  'yuandian_list_company_judgment_defaulter_records',
+])
+const WEIKE_CLI_PATH = join(dirname(fileURLToPath(import.meta.url)), 'weike_cli.py')
+
+function mountCaseResearch(ctx) {
+  const dataDir = process.env.JUSCITE_DATA_DIR
+  if (!dataDir) throw lawError('law_storage_unavailable', '数据目录未配置（JUSCITE_DATA_DIR 缺失），类案检索无法落盘', 503)
+  const requestHeadersSafe = () => {
+    try { return ctx.connection.requestHeaders?.() ?? {} } catch { return {} }
+  }
+  /** MCP 目录解析（GET /v1/runtime/mcp/catalog；形状=mountStatuteVerification 同段）。 */
+  const listEndpointTools = async (endpointId, requestHeaders) => {
+    const catalog = await mirrorRequest('/v1/runtime/mcp/catalog', requestHeaders)
+    const tools = Array.isArray(catalog?.tools) ? catalog.tools : []
+    return tools.filter((t) => t.serverId === endpointId && t.transport !== 'plugin').map((t) => ({ name: t.toolName, toolId: t.toolId }))
+  }
+  /** 纯运输段（照 mountStatuteVerification.makeCallTool）：loopback + cookie/token +
+   * threadId 透传；401/403 具名 MCP_UNAUTHORIZED（research-parties 授权失败面）。 */
+  const mcpCall = async (toolId, args, { threadId, requestHeaders, signal } = {}) => {
+    if (!process.env.JUSCITE_RUNTIME_URL) throw lawError('law_external_unavailable', '外部法源运输未接通（本机 runtime 接口未配置）', 503)
+    if (!threadId) throw lawError('law_external_unavailable', '外部法源调用缺线程上下文（threadId），具名拒绝', 503)
+    const url = new URL('/v1/runtime/mcp/call', process.env.JUSCITE_RUNTIME_URL)
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw lawError('law_external_unavailable', '外部法源请求仅允许本机127.0.0.1', 503)
+    const headers = { 'content-type': 'application/json' }
+    const cookie = new Headers(requestHeaders).get('cookie')
+    if (cookie) headers.cookie = cookie
+    if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+    const response = await fetch(url, { method: 'POST', headers, signal: signal ?? undefined, redirect: 'error', body: JSON.stringify({ toolId, threadId, arguments: args ?? {} }) })
+    if (response.status === 401 || response.status === 403) throw lawError('MCP_UNAUTHORIZED', '授权已失效，需要重新授权', response.status)
+    const result = await response.json()
+    if (!response.ok) throw lawError(result.code || 'law_external_unavailable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `外部法源 HTTP ${response.status}`, response.status)
+    return result
+  }
+  /** 目录里真实配置的司法案例源（toolId 白名单）；空数组=具名不可用。 */
+  const configuredCaseSources = async () => {
+    const catalog = await mirrorRequest('/v1/runtime/mcp/catalog', requestHeadersSafe())
+    const tools = Array.isArray(catalog?.tools) ? catalog.tools : []
+    return tools
+      .filter((t) => (CASE_SOURCE_TOOL_NAMES.has(t.toolName) || COMPANY_PRIMARY_TOOL_NAMES.has(t.toolName)) && t.transport !== 'plugin')
+      .map((t) => ({ toolId: t.toolId, serverId: t.serverId, toolName: t.toolName, label: `${t.serverId}:${t.toolName}` }))
+  }
+  /** doc-heuristics同款 binding 解析：slug 对应 list/detail 工具齐备才出 binding。 */
+  const resolvePartyBindings = async () => {
+    const catalog = await mirrorRequest('/v1/runtime/mcp/catalog', requestHeadersSafe())
+    const tools = Array.isArray(catalog?.tools) ? catalog.tools : []
+    const byServer = new Map()
+    for (const tool of tools) {
+      if (tool.transport === 'plugin') continue
+      if (!byServer.has(tool.serverId)) byServer.set(tool.serverId, new Set())
+      byServer.get(tool.serverId).add(tool.toolName)
+    }
+    const bindings = []
+    for (const [serverId, names] of byServer) {
+      if (names.has('yuandian_search_judicial_cases')) {
+        bindings.push({
+          connectorId: serverId,
+          slug: 'yuandian-case',
+          displayName: serverId,
+          listTool: 'yuandian_search_judicial_cases',
+          ...(names.has('yuandian_get_case_detail') ? { detailTool: 'yuandian_get_case_detail' } : {}),
+        })
+      } else if (names.has('search_cases_by_keyword')) {
+        bindings.push({ connectorId: serverId, slug: 'pkulaw-case-keyword', displayName: serverId, listTool: 'search_cases_by_keyword' })
+      }
+    }
+    const companyServer = [...byServer.entries()].find(([, names]) => [...COMPANY_PRIMARY_TOOL_NAMES].every((name) => names.has(name)))
+    const detailServer = [...byServer.entries()].find(([, names]) => names.has('yuandian_get_case_detail'))
+    return {
+      party: bindings,
+      company: companyServer ? { connectorId: companyServer[0], displayName: companyServer[0], tools: companyServer[1] } : null,
+      caseDetail: detailServer ? { connectorId: detailServer[0], displayName: detailServer[0], tools: detailServer[1] } : null,
+    }
+  }
+  /** 回合真实 tool_result 读面（服务端绑定）：GET /v1/threads/:id → 指定 turn 的
+   * tool_result 条目；toolId 缺失经目录名映射回填；不读任何插件侧缓存。 */
+  const getTurnToolResults = async (threadId, turnId) => {
+    if (!threadId || !turnId) return []
+    const [detail, catalog] = await Promise.all([
+      mirrorRequest(`/v1/threads/${encodeURIComponent(threadId)}`, requestHeadersSafe()).catch(() => null),
+      mirrorRequest('/v1/runtime/mcp/catalog', requestHeadersSafe()).catch(() => null),
+    ])
+    const nameToId = new Map((Array.isArray(catalog?.tools) ? catalog.tools : []).map((t) => [t.toolName, t.toolId]))
+    const turn = (Array.isArray(detail?.turns) ? detail.turns : []).find((t) => t?.id === turnId)
+    if (!turn || !Array.isArray(turn.items)) return []
+    return turn.items
+      .filter((item) => item?.kind === 'tool_result')
+      .map((item) => ({
+        callId: item.callId ?? null,
+        toolId: item.toolId ?? nameToId.get(item.toolName ?? '') ?? null,
+        toolName: item.toolName ?? null,
+        text: typeof item.output === 'string' ? item.output : item.output == null ? '' : JSON.stringify(item.output),
+      }))
+  }
+  /** 结构化评分通道（DSH-SCHEMA-PAYLOAD-02 runtime 侧串行实装；本包只消费）。
+   * 实装前不接 modelText（inject 未含该键），评分步骤具名 unverified，不做无
+   * schema 猜分；实装后由接线方把 attemptStructuredScore 换成真调用。 */
+  const scoreModelPort = async () => ({ ok: false, reason: 'response_schema_unavailable: DSH-SCHEMA-PAYLOAD-02 实装前不做无 schema 猜分' })
+  /** weike 可选 DOM 源叶子（child_process 调受管 Office Python；端点=配置注入）。
+   * 未配置端点时 weike 分支具名不可用，MCP 查询链不受影响（P01-W08 未就绪同此）。 */
+  const weikeBranch = {
+    endpoint: () => (process.env.WEIKE_SESSION_ENDPOINT ?? '').trim(),
+    run: (request, { signal, timeoutMs } = {}) => {
+      const endpoint = weikeBranch.endpoint()
+      if (!endpoint) return Promise.resolve({ ok: false, kind: 'weike_endpoint_not_configured', error: '未配置受管浏览器端点（browserSessionEndpoint），weike DOM 分支具名不可用' })
+      const interpreter = weikePythonLauncher()
+      return runWeikeWorker(interpreter, request, { signal, timeoutMs })
+    },
+  }
+  const weikeRuns = new Map()
+
+  // ── case_search：专用案例检索（法规响应不伪案例；空结果确认链） ──
+  ctx.tools.register(defineTool({
+    name: 'case_search',
+    description:
+      '类案检索（专用案例工具，fail-closed）：只调现 MCP 目录已配置的司法案例源；'
+      + '无案号的响应一律记 nonCaseItems 不伪案例；401/授权失败/断网具名不当零命中；'
+      + '空结果落同操作 ID 结果记录（case-search-runs.json）——同 run 重投不再实际检索，'
+      + '改条件后旧确认拒绝（revision_mismatch）；无结果=本次来源与查询空，不是世上无类案。',
+    parameters: {
+      query: { type: 'string', required: true, description: '检索词（本案查询）。' },
+      sources: { type: 'array', description: '想用的案例源 [{toolId,label}]；缺省=目录里全部已配置案例源。', items: { type: 'object', additionalProperties: true } },
+      run_id: { type: 'string', description: '重投时给原 run id：同版本复用已存结果，不再实际检索。' },
+      confirm_no_results: { type: 'boolean', description: 'true=对 run_id+query_revision 做空结果人工确认（同操作 ID 落结果记录）。' },
+      query_revision: { type: 'string', description: 'confirm_no_results=true 时必带：确认绑定的查询版本。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      if (args?.confirm_no_results === true) {
+        return confirmNoResults(String(args?.run_id ?? ''), String(args?.query_revision ?? ''), {
+          loadRuns: () => loadCaseSearchRuns(dataDir),
+          saveRuns: (runs) => saveCaseSearchRuns(dataDir, runs),
+        })
+      }
+      const catalogSources = (await configuredCaseSources()).filter((source) => CASE_LIST_TOOL_NAMES.has(source.toolName))
+      const requested = Array.isArray(args?.sources) ? args.sources : catalogSources
+      const normalized = requested
+        .map((source) => (typeof source === 'string' ? { toolId: source } : source))
+        .filter((source) => source?.toolId)
+      return runCaseSearch(
+        { query: args?.query, sources: normalized, runId: args?.run_id || undefined, signal: exec?.signal },
+        {
+          callSourceTool: async (toolId, callArgs, signal) => {
+            const result = await mcpCall(toolId, callArgs, { threadId: exec?.threadId, requestHeaders: requestHeadersSafe(), signal })
+            return { data: result.result, isError: result.isError === true, rawText: JSON.stringify(result.result ?? ''), callId: exec?.callId ?? null }
+          },
+          allowedSourceTools: new Set(catalogSources.map((source) => source.toolId)),
+          loadRuns: () => loadCaseSearchRuns(dataDir),
+          saveRuns: (runs) => saveCaseSearchRuns(dataDir, runs),
+          newId: () => `cs_${randomUUID()}`,
+        },
+      )
+    },
+    presentCall: () => ({ card: 'generic', title: '类案检索', kind: 'read' }),
+  }))
+
+  // ── case_research_run：类案检索编排（主查询/扩展/反馈/混分/guard 收口） ──
+  ctx.tools.register(defineTool({
+    name: 'case_research_run',
+    description:
+      '类案检索引擎（A1301）：主查询先、候选不足再扩展、伪相关反馈最多原配置次数；'
+      + '每条 query 保 {来源,候选数,扫描数,命中数} trace 与预算；六项混分如实名'
+      + '（bm25_proxy/char_vector，无 embedding 不标 sem）；结构化评分走 responseSchema，'
+      + '未实装前具名 unverified 不猜分；报告收口一律过 applyCaseRefsSourceGuard'
+      + '（假案号/仅 case_list/网页案号卡去除并计数）；界面标启发式排序，非类案成立/法律正确。',
+    parameters: {
+      query: { type: 'string', required: true, description: '本案主查询词。' },
+      case_summary: { type: 'string', description: '本案摘要（进 query；候选自身标题/摘要不进 query）。' },
+      case_id: { type: 'string', description: '案件 id（反馈与报告归属）。' },
+      court: { type: 'string', description: '律师指定法院（强条件，扩展查询不静默改写）。' },
+      cause_of_action: { type: 'string', description: '律师指定案由（强条件）。' },
+      time_range: { type: 'string', description: '律师指定时间范围（强条件）。' },
+      sources: { type: 'array', description: '案例源子集 [{toolId,label}]；缺省=全部已配置案例源。', items: { type: 'object', additionalProperties: true } },
+      expansion_queries: { type: 'array', description: '扩展查询候选（模型推断案由/同义词；只作候选展示）。', items: { type: 'string' } },
+      feedback_term_weights: { type: 'object', additionalProperties: true, description: '上轮反馈调权（明示范围传入；缺省=默认权重）。' },
+      run_id: { type: 'string', description: '断点续跑 run id（重启恢复）。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const catalogSources = await configuredCaseSources()
+      const listSources = catalogSources.filter((source) => CASE_LIST_TOOL_NAMES.has(source.toolName))
+      const requested = Array.isArray(args?.sources) ? args.sources : listSources
+      const normalized = requested.map((source) => (typeof source === 'string' ? { toolId: source } : source)).filter((source) => source?.toolId)
+      return runCaseResearch(
+        {
+          query: args?.query,
+          caseSummary: args?.case_summary,
+          caseId: args?.case_id,
+          court: args?.court,
+          causeOfAction: args?.cause_of_action,
+          timeRange: args?.time_range,
+          sources: normalized,
+          expansionQueries: args?.expansion_queries,
+          feedbackTermWeights: args?.feedback_term_weights,
+          runId: args?.run_id || undefined,
+          threadId: exec?.threadId,
+          turnId: exec?.turnId,
+          signal: exec?.signal,
+        },
+        {
+          callSourceTool: async (toolId, callArgs, signal) => {
+            const result = await mcpCall(toolId, callArgs, { threadId: exec?.threadId, requestHeaders: requestHeadersSafe(), signal })
+            return { data: result.result, isError: result.isError === true, rawText: JSON.stringify(result.result ?? ''), callId: exec?.callId ?? null }
+          },
+          allowedSourceTools: new Set(listSources.map((source) => source.toolId)),
+          loadRuns: loadCaseResearchRuns,
+          saveRuns: saveCaseResearchRuns,
+          newId: () => `cr_${randomUUID()}`,
+          scoreModel: scoreModelPort,
+          reviewModel: scoreModelPort,
+          guard: {
+            buildEvidence: async (threadId, turnId) =>
+              collectCaseEvidence(await getTurnToolResults(threadId, turnId), new Set(catalogSources.filter((source) => CASE_SOURCE_TOOL_NAMES.has(source.toolName)).map((source) => source.toolId))),
+          },
+          weike: weikeBranch,
+        },
+      )
+    },
+    presentCall: () => ({ card: 'generic', title: '类案检索编排', kind: 'read' }),
+  }))
+
+  // ── case_research_status：run 状态/trace 读取（重启恢复） ──
+  ctx.tools.register(defineTool({
+    name: 'case_research_status',
+    description: '读取类案检索 run 状态与每条 query trace（重启恢复：run 状态与 trace 重开一致）。',
+    parameters: { run_id: { type: 'string', required: true, description: 'run id。' } },
+    policy: 'auto',
+    async execute(args) {
+      return caseResearchStatus(String(args?.run_id ?? ''), { loadRuns: loadCaseResearchRuns })
+    },
+    presentCall: () => ({ card: 'generic', title: '类案检索状态', kind: 'read' }),
+  }))
+
+  // ── case_research_feedback：律师相关/误报/漏案标签（同键更新不累加） ──
+  ctx.tools.register(defineTool({
+    name: 'case_research_feedback',
+    description:
+      '保存律师对候选类案的反馈标签（hit_true/hit_false/missed_case）：同 case/source/'
+      + 'query-run 一条记录，重复点击更新同条不累加；权重变动只作用于后续 run 的明示'
+      + '范围（feedback_term_weights），默认配置可回退，不全局跨事项污染。',
+    parameters: {
+      case_id: { type: 'string', required: true, description: '案件 id。' },
+      source_id: { type: 'string', required: true, description: '来源 id（数据源）。' },
+      run_id: { type: 'string', required: true, description: 'query-run id。' },
+      doc_id: { type: 'string', required: true, description: '候选文档 id。' },
+      label: { type: 'string', required: true, description: "标签：'hit_true'（相关）/ 'hit_false'（误报）/ 'missed_case'（漏案）。" },
+    },
+    policy: 'on-request',
+    async execute(args) {
+      return collectFeedback(
+        { caseId: args?.case_id, sourceId: args?.source_id, runId: args?.run_id, docId: args?.doc_id, label: args?.label },
+        { dataDir },
+      )
+    },
+    presentCall: () => ({ card: 'generic', title: '类案反馈', kind: 'other' }),
+  }))
+
+  // ── opponent_research：对手分析（律师分支 + 企业分支双源硬前置） ──
+  ctx.tools.register(defineTool({
+    name: 'opponent_research',
+    description:
+      '对手公开文书研究（A0356）：律师分支按姓名+律所双字段硬前置（同名不同律所剔除/'
+      + '同所另一律师 firm-only/当事人同名剔除）；企业分支走法定全称+统一社会信用代码'
+      + '（18 字符只是格式校验，多码要求明确身份）；源调用只走现 MCP 真实工具并引用'
+      + '真实 callId；coverage/fetched/verified/omitted 对账，缺连接器/授权/配额/详读'
+      + '不足各具名；报告标公开样本范围，不当胜率/预测。',
+    parameters: {
+      counsel_name: { type: 'string', description: '对方律师姓名（律师分支必填，与 law_firm 双字段齐备才发起检索）。' },
+      law_firm: { type: 'string', description: '对方律所名称或关键词（律师分支必填）。' },
+      company_name: { type: 'string', description: '对方企业法定全称（企业分支入口；给了它就走企业分支）。' },
+      uscc: { type: 'string', description: '已知统一社会信用代码（企业分支多码时用于明确身份）。' },
+      court_name: { type: 'string', description: '本项目法院（可选）。' },
+      judge_name: { type: 'string', description: '承办法官（可选，法院相遇核真用）。' },
+      cause_of_action: { type: 'string', description: '本案案由（可选）。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const bindings = await resolvePartyBindings()
+      const callTool = async (binding, toolName, callArgs, signal) => {
+        const tools = await listEndpointTools(binding.connectorId, requestHeadersSafe()).catch(() => [])
+        const record = tools.find((t) => t.toolId === toolName || t.name === toolName)
+        const result = await mcpCall(record?.toolId ?? toolName, callArgs, { threadId: exec?.threadId, requestHeaders: requestHeadersSafe(), signal: signal ?? exec?.signal })
+        return { data: result.result, isError: result.isError === true, rawText: JSON.stringify(result.result ?? ''), callId: exec?.callId ?? null }
+      }
+      if (args?.company_name) {
+        return runOpposingCompanyResearch({
+          companyName: String(args.company_name ?? ''),
+          uscc: args?.uscc,
+          bindings: { company: bindings.company, ...(bindings.caseDetail ? { caseDetail: bindings.caseDetail } : {}) },
+          callTool,
+          signal: exec?.signal,
+        })
+      }
+      return runOpponentCaseResearch({
+        counselName: String(args?.counsel_name ?? ''),
+        lawFirm: String(args?.law_firm ?? ''),
+        courtName: args?.court_name,
+        judgeName: args?.judge_name,
+        causeOfAction: args?.cause_of_action,
+        bindings: bindings.party,
+        callTool,
+        signal: exec?.signal,
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '对手研究', kind: 'read' }),
+  }))
+
+  // ── judge_research：法官视角分析（审判角色核真/三层/覆盖预算） ──
+  ctx.tools.register(defineTool({
+    name: 'judge_research',
+    description:
+      '法官公开文书研究（A0403）：逐条核验审判人员后归纳——同名书记员/非审判角色/'
+      + '未详读拒入；合议庭不归因个人意志（panel 标注）；裁定与判决分开（pool）；'
+      + 'reasoning 只取详情 court_reasoning 字段（excerptKind=court_reasoning），取不到'
+      + '保 excerptKind=header 不做裁判理由归纳；coverage 带 fetched/verified/omitted '
+      + '对账与预算状态；取消立即停止，不产生新卡不遗留半截报告。',
+    parameters: {
+      judge_name: { type: 'string', required: true, description: '承办法官姓名。' },
+      court_name: { type: 'string', required: true, description: '法院名称。' },
+      cause_of_action: { type: 'string', description: '本案案由（同案由层/本院口径层需要）。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const bindings = await resolvePartyBindings()
+      const callTool = async (binding, toolName, callArgs, signal) => {
+        const tools = await listEndpointTools(binding.connectorId, requestHeadersSafe()).catch(() => [])
+        const record = tools.find((t) => t.toolId === toolName || t.name === toolName)
+        const result = await mcpCall(record?.toolId ?? toolName, callArgs, { threadId: exec?.threadId, requestHeaders: requestHeadersSafe(), signal: signal ?? exec?.signal })
+        return { data: result.result, isError: result.isError === true, rawText: JSON.stringify(result.result ?? ''), callId: exec?.callId ?? null }
+      }
+      return runJudgeCaseResearch({
+        judgeName: String(args?.judge_name ?? ''),
+        courtName: String(args?.court_name ?? ''),
+        causeOfAction: args?.cause_of_action,
+        bindings: bindings.party,
+        callTool,
+        signal: exec?.signal,
+      })
+    },
+    presentCall: () => ({ card: 'generic', title: '法官研究', kind: 'read' }),
+  }))
+
+  // weike 子进程运行器（受管 Office Python 候选链，pkulaw officePythonLauncher 同款）
+  function weikePythonLauncher() {
+    if (weikeRuns.has('interpreter')) return weikeRuns.get('interpreter')
+    const candidates = []
+    const supplied = process.env.JUSCITE_OFFICE_PYTHON
+    if (supplied && existsSync(supplied)) candidates.push({ command: supplied, prefix: supplied.toLowerCase().endsWith('py') ? ['-3'] : [] })
+    let dir = dirname(fileURLToPath(import.meta.url))
+    for (let level = 0; level < 9; level++) {
+      const managed = process.platform === 'win32'
+        ? join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', 'python.exe')
+        : join(dir, 'packaging', 'assets-src', 'office-runtime', 'python', 'bin', 'python3')
+      if (existsSync(managed)) candidates.push({ command: managed, prefix: [] })
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    candidates.push(process.platform === 'win32' ? { command: 'py', prefix: ['-3'] } : { command: 'python3', prefix: [] })
+    weikeRuns.set('interpreter', candidates[0])
+    return candidates[0]
+  }
+  function runWeikeWorker(interpreter, request, { signal, timeoutMs = 120_000 } = {}) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(interpreter.command, [...interpreter.prefix, WEIKE_CLI_PATH], {
+        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+        env: { ...process.env, WEIKE_SESSION_ENDPOINT: weikeBranch.endpoint(), PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8' },
+      })
+      const timer = setTimeout(() => child.kill(), timeoutMs)
+      const abort = () => child.kill()
+      if (signal?.aborted) abort()
+      signal?.addEventListener('abort', abort, { once: true })
+      const chunks = []
+      let stderrText = ''
+      child.stdout.on('data', (chunk) => chunks.push(chunk))
+      child.stderr.on('data', (chunk) => { stderrText = `${stderrText}${chunk}`.slice(-4000) })
+      child.once('error', (error) => { clearTimeout(timer); reject(lawError('weike_worker_unavailable', `weike worker 无法启动：${error.message}`, 503)) })
+      child.once('close', (code) => {
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
+        const text = Buffer.concat(chunks).toString('utf8').trim()
+        if (!text) return reject(lawError('weike_worker_invalid_response', `weike worker 无输出（exit ${code}）${stderrText ? `：${stderrText.split('\n')[0]}` : ''}`, 502))
+        try { resolve(JSON.parse(text)) } catch { reject(lawError('weike_worker_invalid_response', 'weike worker 输出不是合法 JSON', 502)) }
+      })
+      child.stdin.on('error', () => { /* 子进程早退时 EPIPE；close 分支具名收口 */ })
+      child.stdin.end(`${JSON.stringify(request)}\n`)
+    })
+  }
+}
+
+/** 类案检索 run 落盘（legal dataDir case-research-runs.json；重启恢复读面）。 */
+const caseResearchRunsFile = (dataDir) => join(dataDir, 'legal', 'case-research-runs.json')
+function loadCaseResearchRuns() {
+  try {
+    const parsed = JSON.parse(readFileSync(caseResearchRunsFile(process.env.JUSCITE_DATA_DIR), 'utf8'))
+    if (!Array.isArray(parsed)) throw new Error('not-array')
+    return parsed
+  } catch {
+    return []
+  }
+}
+function saveCaseResearchRuns(runs) {
+  const file = caseResearchRunsFile(process.env.JUSCITE_DATA_DIR)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(runs), 'utf8')
+}
+
+/**
  * Register the CSV export guard tool.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
@@ -572,6 +1014,7 @@ export function apply(ctx) {
   mountResearchProvider(ctx)  // ── P02-W16（U0170/C023）：深度调研状态/报告读取路由与工具（同现认证）；
   // 研究主方法仍归 legal，不接 CMA SDK。──
   mountDeepResearch(ctx)
+  mountCaseResearch(ctx) // ── P05-W04：类案检索/来源硬约束/对手·法官研究（六工具）──
   ctx.tools.register(defineTool({
     name: 'csv_export_guard',
     description:
