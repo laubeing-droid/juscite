@@ -3261,3 +3261,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - A0618 的行为规格参考 doc-worker 261205 v1.3.7 的 `out-tests/main/api/ai-assistant/aiAssistant.conversation.router.js:408–441` 与施工单列出的 `taskCancellationManager.js`。来源未授予代码复制权。本包独立实现 Juscite 公共中断入口的原因合同、回合终态与现有运行信号接线，未复制原件。
 - A1238/G019、K0182、K0251 的存储、运行中控制和压缩复用现有 Juscite SQLite、Pi SDK 1.7.0 与压缩原语。本包未新增第三方原件或随包资产。
+
+## P13-W32 运行时就绪与本地诊断
+
+- 施工单 A0895/A0899/C094/K0324/K0334 的行为规格在 Juscite 现有 HTTP 核心、支持诊断模块、工作区 SQLite 和壳诊断链上独立实现与验收。CPU 采样使用 Node.js 原生 `node:inspector/promises` 同进程 Session。非回环拒绝无鉴权复用 P10-W06 既有守卫。本包未复制第三方原件或新增随包资产。

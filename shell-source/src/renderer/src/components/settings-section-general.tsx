@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ApprovalPolicy, AppSettingsV1, SandboxMode } from '@shared/app-settings'
-import type { DiagnosticSummary } from '@shared/diagnostics-contract'
+import type { DiagnosticProfileResult, DiagnosticSummary } from '@shared/diagnostics-contract'
 import {
   BUILTIN_MODEL_PROVIDER_PRESETS,
   DEFAULT_WRITE_INLINE_COMPLETION_BASE_URL,
@@ -203,6 +203,28 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
   const [diagBusy, setDiagBusy] = useState(false)
   const [diagError, setDiagError] = useState<string | null>(null)
   const [diagSavedPath, setDiagSavedPath] = useState<string | null>(null)
+  const [profileBusy, setProfileBusy] = useState(false)
+  const [profileResult, setProfileResult] = useState<DiagnosticProfileResult | null>(null)
+  const profileActive = useRef(false)
+
+  useEffect(() => () => {
+    if (profileActive.current) void window.dsGui.sampleDiagnosticCpu('cancel').catch(() => undefined)
+  }, [])
+
+  const sampleProfile = async (): Promise<void> => {
+    if (profileActive.current) return
+    profileActive.current = true
+    setProfileBusy(true)
+    setProfileResult(null)
+    try {
+      setProfileResult(await window.dsGui.sampleDiagnosticCpu('start'))
+    } catch {
+      setProfileResult({ ok: false, code: 'profile_unavailable' })
+    } finally {
+      profileActive.current = false
+      setProfileBusy(false)
+    }
+  }
 
   const openDiagModal = async (): Promise<void> => {
     setDiagError(null)
@@ -524,6 +546,12 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                           </li>
                         ))}
                       </ul>
+                      <ul className="mt-3 text-[12.5px] text-ds-muted">
+                        {(['api', 'workspaceDb'] as const).map((key) => {
+                          const check = diagSummary.health[key]
+                          return <li key={key}>{t(key === 'api' ? 'diagRuntimeHealth' : 'diagWorkspaceHealth')} · {t(`diagHealth_${check.status}`)} · {check.elapsedMs} ms</li>
+                        })}
+                      </ul>
                       {/* 批9-02（issue #92）：渲染包内实际条目（每条固定说明全文），与
                           ZIP 内 diagnostic-summary.json 同一数据源——所见即所得。 */}
                       <p className="mt-3 text-[12.5px] font-medium text-ds-ink">
@@ -544,6 +572,30 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                             </li>
                           ))}
                         </ul>
+                      )}
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="rounded-xl border border-ds-border px-3 py-1.5 text-[12.5px] disabled:opacity-50"
+                          disabled={profileBusy || typeof window.dsGui?.sampleDiagnosticCpu !== 'function'}
+                          onClick={() => void sampleProfile()}
+                        >{t(profileBusy ? 'diagCpuSampling' : 'diagCpuSample')}</button>
+                        {profileBusy && <button
+                          type="button"
+                          className="rounded-xl border border-ds-border px-3 py-1.5 text-[12.5px]"
+                          onClick={() => void window.dsGui.sampleDiagnosticCpu('cancel').catch(() => {
+                            setProfileResult({ ok: false, code: 'profile_unavailable' })
+                          })}
+                        >{t('diagCpuCancel')}</button>}
+                      </div>
+                      {profileResult?.ok ? (
+                        <ul className="mt-1.5 text-[12.5px] text-ds-muted">
+                          {profileResult.hotspots.map(({ name, location, percent }) => (
+                            <li key={name + ':' + location}>{name} · {location} · {percent}%</li>
+                          ))}
+                        </ul>
+                      ) : profileResult && (
+                        <p role="status" className="mt-1.5 text-[12.5px] text-ds-muted">{t(`diagCpu_${profileResult.code}`)}</p>
                       )}
                       <p className="mt-3 text-[12.5px] font-medium text-ds-ink">{t('diagExcludedTitle')}</p>
                       <ul className="mt-1.5 flex flex-col gap-1">
@@ -570,7 +622,10 @@ export function GeneralSettingsSection({ ctx }: { ctx: Record<string, any> }): R
                         <button
                           type="button"
                           className="rounded-xl border border-ds-border bg-ds-card px-3 py-1.5 text-[12.5px] font-medium text-ds-ink shadow-sm transition hover:bg-ds-hover"
-                          onClick={() => setDiagModalOpen(false)}
+                          onClick={() => {
+                            if (profileActive.current) void window.dsGui.sampleDiagnosticCpu('cancel').catch(() => undefined)
+                            setDiagModalOpen(false)
+                          }}
                         >
                           {t('diagClose')}
                         </button>

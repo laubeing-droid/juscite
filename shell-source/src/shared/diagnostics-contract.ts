@@ -29,7 +29,24 @@ export interface DiagnosticSummary {
   system: { platform: string; release: string; arch: string; locale: string }
   /** 最近几条（有界 ring，非整份日志）。 */
   errors: DiagnosticErrorEntry[]
+  health: DiagnosticHealth
 }
+
+export interface DiagnosticHealthCheck {
+  status: 'ok' | 'down' | 'not_checked'
+  elapsedMs: number
+  errorCode?: 'runtime_unavailable' | 'workspace_db_unavailable'
+}
+
+export interface DiagnosticHealth {
+  api: DiagnosticHealthCheck
+  workspaceDb: DiagnosticHealthCheck
+}
+
+export type DiagnosticProfileCommand = 'start' | 'cancel'
+export type DiagnosticProfileResult =
+  | { ok: true; durationMs: number; hotspots: { name: string; location: string; percent: number }[] }
+  | { ok: false; code: 'profile_busy' | 'profile_unavailable' | 'profile_canceled' }
 
 export type DiagnosticExportResult =
   | { ok: true; path: string; /** 批9-02（issue #92）预览=保存同源：与 ZIP 内 diagnostic-summary.json 同一次 collect 的同一对象。 */
@@ -38,7 +55,7 @@ export type DiagnosticExportResult =
   | { ok: false; message: string }
 
 /** 顶层文档闭集键（探针逐键断言，白名单外字段零进入）。 */
-export const DIAGNOSTIC_SUMMARY_KEYS = ['generatedAt', 'app', 'system', 'errors'] as const
+export const DIAGNOSTIC_SUMMARY_KEYS = ['generatedAt', 'app', 'system', 'errors', 'health'] as const
 export const DIAGNOSTIC_APP_KEYS = ['version', 'productName'] as const
 export const DIAGNOSTIC_SYSTEM_KEYS = ['platform', 'release', 'arch', 'locale'] as const
 export const DIAGNOSTIC_ERROR_KEYS = ['ts', 'feature', 'step', 'code', 'summary', 'occurrenceCount'] as const

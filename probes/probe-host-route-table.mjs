@@ -421,7 +421,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', '122 R routes including the P13-W25 settings probe pair', recorded.length === 122);
+check('core/count', '125 R routes including the P13-W32 ready pair and diagnostics profile', recorded.length === 125);
 const coreLines = lines.slice(0, 52);
 check('core/sha', `前 52 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（技能域搬迁 D2 四条 core 行退役后重锚，2026-11-25；此前 T08 review 三桩退役重锚 #103）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -503,11 +503,12 @@ const C3C_APPEND_TAIL = [
 // 【#124 批1b 退役注记：原批5-02 cases manifest 2 条（原 [172..173] 位段）随
 // cases 模块搬迁整体撤除；manifest 承接=插件 /api/juscite-cases/manifest。】
 const C3C_REST_TAIL = [
-  // support 4（M18 支持与诊断）
+  // support 5（M18 支持与诊断，含 P13-W32）
   'GET /v1/juscite.support.diagnostics/diagnostics',
   'POST /v1/juscite.support.diagnostics/diagnostics/upload',
   'POST /v1/juscite.support.diagnostics/tickets',
   'GET /v1/juscite.support.diagnostics/tickets',
+  'POST /v1/juscite.support.diagnostics/profile',
   // 【技能域搬迁退役注记（2026-11-25）：skills.custombin 4 条段（M13 差异点：
   // 自定义技能+回收站）随 M13 过渡件整体退役——承接=skills DSH 插件
   // /api/juscite-skills-catalog/custombin/*（G2 动词路由形状；磁盘目录
@@ -631,6 +632,8 @@ const B3_C3D_REST2 = [
   'GET /v1/juscite.settings.book/providers/custom/:id/models',
 ];
 const expectedAppend = [
+  'GET /v1/runtime/ready',
+  'HEAD /v1/runtime/ready',
   'POST /v1/juscite.host.capabilities/capabilities',
   'POST /v1/juscite.host.capabilities/calls/:callId',
   ...C3_APPEND_TAIL, ...B502_AUDIT_EXPORT_APPEND_TAIL, ...C3_LAW_APPEND_TAIL,
@@ -641,8 +644,8 @@ const expectedAppend = [
   ...B3_C3D_REST2, ...B5_M14_APPEND_TAIL, ...B5A_APPEND_TAIL,
   ...B4_CLIENT_BUNDLES_APPEND_TAIL, ...B122_PLUGIN_API_APPEND_TAIL,
 ];
-check('core/append-tail', '存续追加段70条逐项逐位逐动词一致；四个脱敏段精确归零',
-  expectedAppend.length === 70 && lines.slice(52).length === expectedAppend.length
+check('core/append-tail', '存续追加段73条逐项逐位逐动词一致；四个脱敏段精确归零',
+  expectedAppend.length === 73 && lines.slice(52).length === expectedAppend.length
     && expectedAppend.every((line, index) => lines[52 + index] === line)
     && [C3B_APPEND_TAIL, B5_M06_APPEND_TAIL, C3B2_APPEND_TAIL, B5_B4B_APPEND_TAIL].every(rows => rows.length === 0),
   JSON.stringify(lines.slice(52)));

@@ -165,7 +165,10 @@ export class DiagnosticsHub {
   }
 
   /** Immutable whitelist snapshot for the checklist page and the ZIP. */
-  collect(): DiagnosticSummary {
+  collect(health: DiagnosticSummary['health'] = {
+    api: { status: 'not_checked', elapsedMs: 0 },
+    workspaceDb: { status: 'not_checked', elapsedMs: 0 }
+  }): DiagnosticSummary {
     return {
       generatedAt: this.now().toISOString(),
       app: { version: this.getAppVersion(), productName: this.productName },
@@ -175,7 +178,8 @@ export class DiagnosticsHub {
         arch: process.arch,
         locale: this.locale()
       },
-      errors: this.ring.map((e) => ({ ...e }))
+      errors: this.ring.map((e) => ({ ...e })),
+      health
     };
   }
 }
@@ -280,7 +284,7 @@ export function bundleFiles(summary: DiagnosticSummary): ZipEntry[] {
   const readme = [
     'Juscite 诊断包（白名单口径，issue #16/#92）',
     '',
-    '本包只包含：应用版本、系统类型、最近几条固定格式错误说明（功能名 在 失败步骤 失败（错误码））。',
+    '本包只包含：应用版本、系统类型、本机 API 和工作区数据库的健康摘要、最近几条固定格式错误说明。',
     '错误说明为固定模板，不携带任何原始报错文本。',
     '本包不包含：案件内容、客户姓名、文书片段、完整日志、文件路径、提示词、密钥。',
     '是否发送、发送给谁由用户自行决定；本应用不会自动上传任何内容。',
@@ -315,7 +319,11 @@ export interface DiagnosticExportBundle {
  * after a save) shows exactly what diagnostic-summary.json carries — same
  * source, same snapshot. No second collection can slip in between.
  */
-export function buildDiagnosticExport(hub: DiagnosticsHub, at: Date = new Date()): DiagnosticExportBundle {
-  const summary = hub.collect();
+export function buildDiagnosticExport(
+  hub: DiagnosticsHub,
+  at: Date = new Date(),
+  health?: DiagnosticSummary['health']
+): DiagnosticExportBundle {
+  const summary = hub.collect(health);
   return { zip: buildStoreZip(bundleFiles(summary)), summary, fileName: bundleFileName(at) };
 }

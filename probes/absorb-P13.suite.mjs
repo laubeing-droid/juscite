@@ -2518,7 +2518,8 @@ section('P13-W35', '系统代理检测、运行时子进程治理与模型 provi
     onLog: (line) => logs.push(line), onRuntimeCrashes: (items) => notices.push(snapshot(items)),
   });
   let healthy = true;
-  const health = createServer((_req, res) => { res.statusCode = healthy ? 200 : 503; res.end('direct'); });
+  const directHealth = { status: 'ok', service: 'juscite', mode: 'serve' };
+  const health = createServer((_req, res) => { res.statusCode = healthy ? 200 : 503; res.end(JSON.stringify(directHealth)); });
   health.listen(0, '127.0.0.1');
   await once(health, 'listening');
   const ready = (child) => child.stdout.write('JUSCITE_READY ' + JSON.stringify({ port: health.address().port }) + '\n');
@@ -2550,7 +2551,7 @@ section('P13-W35', '系统代理检测、运行时子进程治理与模型 provi
       'const seen = []; installOutboundFetchGate(target => { seen.push(target); if (target.includes("refused")) throw new Error("blocked"); });',
       'await assert.rejects(fetch("https://refused.invalid"), /blocked/);',
       'await assert.rejects(fetch("https://through-proxy.invalid"));',
-      'assert.equal(await (await fetch("http://127.0.0.1:' + health.address().port + '/health")).text(), "direct");',
+      'assert.deepEqual(await (await fetch("http://127.0.0.1:' + health.address().port + '/health")).json(), ' + JSON.stringify(directHealth) + ');',
       'assert.deepEqual(seen, ["runtime-fetch:refused.invalid", "runtime-fetch:through-proxy.invalid"]);',
     ].join('\n');
     await promisify(execFile)(process.execPath, ['--input-type=module', '-e', nodeCheck], {
@@ -4103,5 +4104,346 @@ section('P13-W27', '回合控制与幂等：取消、运行中追加、原子接
     store.close();
     assert.equal(dirname(resolve(root)), resolve(tmpdir()));
     rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+  }
+});
+section('P13-W32', '健康探针与诊断：ready 分态、请求关联 ID、CPU 采样与本地健康摘要', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { EventEmitter, once } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const { spawnSync } = await import('node:child_process');
+  const { existsSync, readdirSync, readFileSync } = await import('node:fs');
+  const { networkInterfaces } = await import('node:os');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { url: inspectorUrl } = await import('node:inspector');
+  const { request: httpRequest, createServer } = await import('node:http');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const rig = await absorbRig({ plugins: ['workspace'], domain: 'workspace', prefix: 'p13-w32-' });
+  let server;
+  let storeClosed = false;
+  const close = async http => {
+    if (!http?.listening) return;
+    const stopped = once(http, 'close');
+    http.close();
+    http.closeAllConnections();
+    await stopped;
+  };
+  try {
+    const token = 'synthetic-w32-bearer-token';
+    const privateText = 'SYNTHETIC_W32_CASE_AND_DOCUMENT';
+    const auth = { authorization: 'Bearer ' + token };
+    const healthShape = { status: 'ok', service: 'juscite', mode: 'serve' };
+    const dbRoute = '/v1/dsh/plugin-api/api/juscite-workspace/diagnostics/health';
+    const profileRoute = '/v1/juscite.support.diagnostics/profile';
+    const readyRoute = '/v1/runtime/ready';
+    const bus = new EventBus(rig.store);
+    const start = async (insecure = false) => {
+      const http = createHttpServer({
+        config: { host: '127.0.0.1', port: 0, dataDir: rig.root, insecure, token: insecure ? '' : token,
+          approvalPolicy: 'auto', startedAt: new Date() },
+        store: rig.store, bus, turns: {}, servedModel: 'synthetic-w32-model',
+        gate: new ApprovalGate(rig.store, bus), userInputGate: new UserInputGate(),
+        dshPluginApi: {
+          connectionResolve: path => {
+            const route = rig.host.connectionFetchResolve(path);
+            if (!route || !path.endsWith('/diagnostics/health')) return route;
+            return { ...route, async fetch(request) {
+              const response = await route.fetch(request);
+              response.headers.set('x-request-id', 'untrusted plugin correlation');
+              return response;
+            } };
+          },
+          requestRejection: headers => rig.host.connectionRequestRejection(headers),
+          webServerResolve: (method, path) => rig.host.webServerResolve(method, path),
+        }
+      });
+      http.listen(0, '127.0.0.1');
+      await once(http, 'listening');
+      return http;
+    };
+    const insecure = await start(true);
+    try {
+      assert.equal((await fetch('http://127.0.0.1:' + insecure.address().port + readyRoute)).status, 200);
+    } finally {
+      await close(insecure);
+    }
+    const forbiddenBind = '192.0.2.33';
+    assert.ok(!Object.values(networkInterfaces()).flat().some(record => record?.address === forbiddenBind));
+    const rejectedDir = join(rig.root, 'must-not-create');
+    const rejected = spawnSync(process.execPath, [
+      join(rig.repo, 'runtime', 'dist', 'cli', 'serve-entry.js'), '--host', forbiddenBind, '--port', '0',
+      '--insecure', '--data-dir', rejectedDir
+    ], { windowsHide: true, timeout: 10_000, encoding: 'utf8',
+      env: { ...process.env, JUSCITE_SKIP_LOCAL_ENV: '1' } });
+    assert.ifError(rejected.error);
+    assert.equal(rejected.status, 1, rejected.stderr);
+    assert.match(rejected.stderr, /insecure_requires_loopback/);
+    assert.doesNotMatch(rejected.stdout, /JUSCITE_READY/);
+    assert.equal(existsSync(rejectedDir), false);
+    console.log('[P13-W32] K0334 unauthenticated non-loopback CLI rejected before data-dir initialization; loopback insecure ready and authenticated control available');
+
+    server = await start();
+    const port = server.address().port;
+    const base = 'http://127.0.0.1:' + port;
+    const send = (path, options = {}) => fetch(base + path, {
+      ...options, headers: { ...auth, ...options.headers }
+    });
+    const wire = (path, headers) => new Promise((resolve, reject) => {
+      const request = httpRequest({ host: '127.0.0.1', port, path, headers }, response => {
+        let text = '';
+        response.setEncoding('utf8').on('data', part => { text += part; }).once('end', () => {
+          resolve({ status: response.statusCode, id: response.headers['x-request-id'], text });
+        });
+      });
+      request.once('error', reject).end();
+    });
+    const safeId = /^[A-Za-z0-9_.-]{8,80}$/;
+    const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+    const unauthorized = await wire(readyRoute, {});
+    const badHost = await wire('/health', { host: 'forbidden.invalid', 'x-request-id': 'synthetic.host_ok' });
+    assert.deepEqual([unauthorized.status, badHost.status, badHost.id], [401, 403, 'synthetic.host_ok']);
+    assert.match(unauthorized.id, uuid);
+    for (const id of ['short07', 'x'.repeat(200), 'é'.repeat(12), 'agent,spoof']) {
+      const response = await wire('/health', { ...auth, 'x-request-id': id });
+      assert.match(response.id, uuid);
+      assert.ok(!response.text.includes(id));
+    }
+    assert.throws(() => httpRequest({ host: '127.0.0.1', port, headers: { 'x-request-id': 'line\nbreak' } }),
+      { code: 'ERR_INVALID_CHAR' });
+    const parallelIds = Array.from({ length: 8 }, (_, index) => 'isolated-id_' + index);
+    assert.deepEqual(await Promise.all(parallelIds.map(async id => (await wire('/health', { 'x-request-id': id })).id)), parallelIds);
+    assert.match((await wire('/health', { 'x-request-id': ['first-id', 'second-id'] })).id, uuid);
+    assert.ok(parallelIds.every(id => safeId.test(id)));
+
+    rig.store.createThread({ id: 'p13-w32-seed', title: privateText, status: 'idle', mode: 'agent' });
+    const beforeReady = readdirSync(join(rig.root, 'runtime')).sort();
+    assert.deepEqual(await (await send(readyRoute)).json(), { status: 'ready', database: 'ok', redis: 'not_used' });
+    const head = await send(readyRoute, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '');
+    assert.deepEqual(readdirSync(join(rig.root, 'runtime')).sort(), beforeReady);
+    assert.deepEqual(await (await send('/health')).json(), healthShape);
+    const { PiDelegate, resolvePiModelSettings } = await import('../runtime/dist/delegate/pi-delegate.js');
+    assert.equal(resolvePiModelSettings({}), undefined);
+    const missingKey = new PiDelegate(undefined);
+    try {
+      await assert.rejects(missingKey.execute({ emit() {} }), /model_not_configured/);
+    } finally {
+      clearInterval(missingKey.evictTimer);
+    }
+    const info = await (await send('/v1/runtime/info')).json();
+    for (const key of ['oss', 'bridgeProbe', 'cloudUpload', 'desktopUpdate']) assert.equal(Object.hasOwn(info, key), false);
+    assert.equal(info.capabilities.web.fetch.available, false);
+    assert.equal(info.capabilities.web.search.available, false);
+    const savedOffice = process.env.JUSCITE_OFFICE_PYTHON;
+    const savedRuntimeUrl = process.env.JUSCITE_RUNTIME_URL;
+    const savedToken = process.env.JUSCITE_RUNTIME_TOKEN;
+    try {
+      process.env.JUSCITE_OFFICE_PYTHON = join(rig.root, 'missing-office', 'python', 'python.exe');
+      process.env.JUSCITE_RUNTIME_URL = base;
+      process.env.JUSCITE_RUNTIME_TOKEN = token;
+      const advertised = await send('/v1/dsh/plugin-api/api/juscite-workspace/capabilities');
+      assert.equal(advertised.status, 200);
+      assert.equal((await advertised.json()).ocr, false);
+    } finally {
+      if (savedOffice === undefined) delete process.env.JUSCITE_OFFICE_PYTHON;
+      else process.env.JUSCITE_OFFICE_PYTHON = savedOffice;
+      process.env.JUSCITE_RUNTIME_URL = savedRuntimeUrl;
+      process.env.JUSCITE_RUNTIME_TOKEN = savedToken;
+    }
+    assert.equal((await send('/v1/runtime/livez')).status, 404);
+    for (const origin of ['http://foreign.invalid', 'http://127.0.0.1:1']) {
+      const crossOrigin = await send(readyRoute, { headers: { origin } });
+      const preflight = await send(readyRoute, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'GET' } });
+      assert.equal(crossOrigin.headers.get('access-control-allow-origin'), null);
+      assert.equal(preflight.headers.get('access-control-allow-origin'), null);
+    }
+    assert.equal((await send(readyRoute, { headers: { origin: base } })).status, 200);
+    assert.equal((await send(profileRoute, { method: 'POST', body: '{}',
+      headers: { origin: 'http://foreign.invalid', 'content-type': 'text/plain' } })).status, 415);
+    const profile = (signal) => send(profileRoute, {
+      method: 'POST', body: '{}', headers: { 'content-type': 'application/json' }, signal
+    });
+    assert.equal((await fetch(base + profileRoute, {
+      method: 'POST', body: '{}', headers: { 'content-type': 'application/json' }
+    })).status, 401);
+    assert.equal(inspectorUrl(), undefined);
+    const idle = await (await profile()).json();
+    assert.equal(idle.durationMs, 5_000);
+    const busyCapture = profile();
+    await delay(130);
+    const concurrent = await profile();
+    assert.equal(concurrent.status, 409);
+    assert.equal((await concurrent.json()).code, 'profile_busy');
+    const spinUntil = performance.now() + 1_500;
+    let accumulator = 0;
+    while (performance.now() < spinUntil) {
+      for (let i = 0; i < 10_000; i++) accumulator = Math.imul(accumulator + i, i ^ 0x1234);
+    }
+    assert.equal(typeof accumulator, 'number');
+    const busy = await (await busyCapture).json();
+    const activePercent = result => 100 - (result.hotspots.find(item => item.name === '(idle)')?.percent ?? 0);
+    assert.ok(activePercent(busy) > activePercent(idle) + 10);
+    for (const result of [idle, busy]) {
+      assert.deepEqual(Object.keys(result).sort(), ['durationMs', 'hotspots']);
+      assert.ok(result.hotspots.length > 0 && result.hotspots.length <= 20);
+      for (const hot of result.hotspots) {
+        assert.deepEqual(Object.keys(hot).sort(), ['location', 'name', 'percent']);
+        assert.match(hot.location, /^(?:external|(?:server|store|modules|delegate)\/[a-z-]+\.js)$/);
+        assert.ok(hot.percent > 0 && hot.percent <= 100);
+      }
+      assert.ok(!JSON.stringify(result).includes(privateText) && !JSON.stringify(result).includes(rig.root));
+    }
+    const controller = new AbortController();
+    const canceled = profile(controller.signal);
+    await delay(130);
+    assert.equal((await profile()).status, 409);
+    controller.abort();
+    await assert.rejects(canceled, { name: 'AbortError' });
+    await delay(200);
+    const nextController = new AbortController();
+    const afterCancel = profile(nextController.signal);
+    assert.equal(await Promise.race([afterCancel.then(() => 'completed'), delay(130, 'running')]), 'running');
+    assert.equal((await profile()).status, 409);
+    nextController.abort();
+    await assert.rejects(afterCancel, { name: 'AbortError' });
+    assert.equal(inspectorUrl(), undefined);
+    console.log('[P13-W32] A0895/ K0324 request isolation, authenticated sampling, busy, cancellation and safe hotspot projection proved on real loopback HTTP');
+
+    const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+    const output = shellRequire('esbuild').buildSync({
+      stdin: { contents: [
+        'export { DiagnosticsHub } from "./src/main/diagnostics.ts";',
+        'export { buildHandlers } from "./src/main/ipc.ts";',
+        'export { RuntimeSupervisor } from "./src/main/runtime-client.ts";'
+      ].join('\n'), resolveDir: join(rig.repo, 'shell-source'), loader: 'ts' },
+      format: 'cjs', platform: 'node', bundle: true, external: ['electron'], write: false, logLevel: 'silent'
+    }).outputFiles[0].text;
+    const module = { exports: {} };
+    const zipPath = join(rig.root, 'synthetic-diagnostics.zip');
+    let cancelSave = false;
+    let child;
+    runInNewContext(output, {
+      module, exports: module.exports, process, console, Buffer, URL, AbortController, AbortSignal,
+      performance, setTimeout, clearTimeout, setInterval, clearInterval, require: name => {
+        if (name === 'electron') return { dialog: { showSaveDialog: async () => cancelSave
+          ? { canceled: true } : { filePath: zipPath } } };
+        if (name === 'node:child_process') return { ...shellRequire(name), spawn() {
+          child = Object.assign(new EventEmitter(), {
+            pid: 101, stdout: new PassThrough(), stderr: new PassThrough(),
+          });
+          return child;
+        } };
+        return shellRequire(name);
+      }
+    });
+    const { DiagnosticsHub, buildHandlers, RuntimeSupervisor } = module.exports;
+    const fakeHealth = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"status":"ok","service":"not-juscite","mode":"serve"}');
+    });
+    fakeHealth.listen(0, '127.0.0.1');
+    await once(fakeHealth, 'listening');
+    try {
+      const handshake = () => new RuntimeSupervisor({
+        appRoot: rig.repo, dataDir: rig.root, provider: () => ({ baseUrl: '' }), onLog() {},
+      });
+      const reportReady = port => child.stdout.write('JUSCITE_READY ' + JSON.stringify({ port }) + '\n');
+      const noReady = handshake().spawnOnce('synthetic', port, Date.now() + 300);
+      await assert.rejects(noReady, error => error.code === 'runtime_startup_timeout' && /no READY line/.test(error.message));
+      const wrongReady = handshake().spawnOnce('synthetic', port, Date.now() + 300);
+      reportReady(0);
+      await assert.rejects(wrongReady, error => error.code === 'runtime_startup_timeout' && /no READY line/.test(error.message));
+      const impostor = handshake().spawnOnce('synthetic', fakeHealth.address().port, Date.now() + 600);
+      reportReady(fakeHealth.address().port);
+      await assert.rejects(impostor, error => error.code === 'runtime_startup_timeout' && /unexpected health response/.test(error.message));
+      const realHandshake = handshake();
+      const realReady = realHandshake.spawnOnce('synthetic', port, Date.now() + 1_000);
+      reportReady(port);
+      await realReady;
+      assert.equal(realHandshake.port, port);
+    } finally {
+      await close(fakeHealth);
+    }
+    const runtime = new RuntimeSupervisor({});
+    Object.assign(runtime, { port, ready: true, token });
+    const hub = new DiagnosticsHub({ productName: 'synthetic-w32', getAppVersion: () => '0.0.0-test' });
+    hub.record({ feature: 'runtime', step: 'runtime-request', code: privateText + token + rig.root });
+    const handlers = buildHandlers({ runtime, diagnostics: hub, logs: { append() {} }, getMainWindow: () => null });
+    const collect = () => handlers.get('diagnostics:collect')();
+    const exportZip = async () => {
+      const saved = await handlers.get('diagnostics:export')();
+      assert.equal(saved.ok, true);
+      const zip = readFileSync(zipPath);
+      assert.equal(zip.readUInt32LE(0), 0x04034b50);
+      const size = zip.readUInt32LE(18);
+      const data = 30 + zip.readUInt16LE(26) + zip.readUInt16LE(28);
+      assert.deepEqual(JSON.parse(zip.toString('utf8', data, data + size)), JSON.parse(JSON.stringify(saved.summary)));
+      for (const secret of [privateText, token, rig.root]) assert.ok(!zip.toString('utf8').includes(secret));
+      return saved.summary.health;
+    };
+    const active = await collect();
+    assert.deepEqual([active.health.api.status, active.health.workspaceDb.status], ['ok', 'ok']);
+    const onlineExport = await exportZip();
+    assert.deepEqual([onlineExport.api.status, onlineExport.workspaceDb.status], ['ok', 'ok']);
+    assert.equal((await handlers.get('diagnostics:profile')('invalid').catch(error => error.message)), 'invalid_diagnostics_profile_command');
+    const localProfile = handlers.get('diagnostics:profile')('start');
+    await delay(130);
+    assert.equal((await handlers.get('diagnostics:profile')('start')).code, 'profile_busy');
+    assert.equal((await handlers.get('diagnostics:profile')('cancel')).code, 'profile_canceled');
+    assert.equal((await localProfile).code, 'profile_canceled');
+    cancelSave = true;
+    const canceledSave = await handlers.get('diagnostics:export')();
+    assert.deepEqual(JSON.parse(JSON.stringify(canceledSave)), { ok: false, canceled: true });
+    cancelSave = false;
+
+    const writable = new DatabaseSync(join(rig.root, 'runtime', 'workspace-data', 'material-jobs', 'duration.db'));
+    try { writable.exec('DROP TABLE task_duration'); } finally { writable.close(); }
+    const badWorkspace = await collect();
+    assert.deepEqual([badWorkspace.health.api.status, badWorkspace.health.workspaceDb.status,
+      badWorkspace.health.workspaceDb.errorCode], ['ok', 'down', 'workspace_db_unavailable']);
+    const allowedPlugin = await send(dbRoute, { headers: { 'x-request-id': 'trusted.plugin-request' } });
+    assert.equal(allowedPlugin.status, 200);
+    assert.equal(allowedPlugin.headers.get('x-request-id'), 'trusted.plugin-request');
+    assert.equal((await send(dbRoute, { method: 'PUT' })).status, 405);
+    assert.equal((await fetch(base + dbRoute)).status, 401);
+    assert.equal((await send('/v1/threads', { method: 'POST', body: '{', headers: { 'content-type': 'application/json' } })).status, 400);
+    const research = '/v1/dsh/plugin-api/api/juscite-workspace/research';
+    assert.equal((await send(research + '/save', { method: 'POST', body: JSON.stringify({ caseId: 'synthetic-w32', topic: privateText }),
+      headers: { 'content-type': 'application/json' } })).status, 200);
+    assert.equal((await (await send(research + '?caseId=synthetic-w32')).json()).record.topic, privateText);
+    await rig.host.disposeAllAsync();
+    assert.equal((await send(dbRoute)).status, 404);
+    assert.equal((await send(research + '?caseId=synthetic-w32')).status, 404);
+    assert.equal((await send('/v1/threads')).status, 200);
+    assert.equal((await collect()).health.workspaceDb.status, 'not_checked');
+
+    rig.store.close();
+    storeClosed = true;
+    const closed = await send(readyRoute);
+    assert.equal(closed.status, 503);
+    const closedJson = await closed.text();
+    assert.deepEqual(JSON.parse(closedJson), { status: 'not_ready', database: 'down', redis: 'not_used', code: 'primary_db_unavailable' });
+    for (const secret of [privateText, token, rig.root]) assert.ok(!closedJson.includes(secret));
+    assert.equal((await send(readyRoute, { method: 'HEAD' })).status, 503);
+    assert.deepEqual(await (await send('/health')).json(), healthShape);
+    await close(server);
+    const offline = await collect();
+    assert.deepEqual([offline.health.api.status, offline.health.workspaceDb.status], ['down', 'not_checked']);
+    const offlineExport = await exportZip();
+    assert.deepEqual([offlineExport.api.status, offlineExport.workspaceDb.status], ['down', 'not_checked']);
+    console.log('[P13-W32] A0899/C094/K0168/K0169/K0212/K0336/K0455/K0069/C003 ready and closed storage, plugin isolation, closed health projection and online/offline ZIP source');
+    console.log('[P13-W32] Real desktop, external provider, Internet and installed candidate: not_run');
+  } finally {
+    await close(server);
+    await rig.close();
+    if (!storeClosed) rig.store.close();
   }
 });

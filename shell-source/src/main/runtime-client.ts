@@ -169,6 +169,7 @@ function httpRequest(options: {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs: number;
+  signal?: AbortSignal;
   bodyEncoding?: 'base64';
   onSetCookie?: (cookies: string[]) => void;
 }): Promise<{ ok: boolean; status: number; body: string; contentType?: string; filename?: string }> {
@@ -179,7 +180,8 @@ function httpRequest(options: {
         port: options.port,
         path: options.path,
         method: options.method,
-        headers: options.headers ?? {}
+        headers: options.headers ?? {},
+        signal: options.signal
       },
       (res) => {
         if (res.headers['set-cookie']) options.onSetCookie?.(res.headers['set-cookie']);
@@ -615,7 +617,14 @@ export class RuntimeSupervisor {
         try {
           const res = await httpRequest({ port: readyPort, path: '/health', method: 'GET', timeoutMs: 2_000 });
           if (settled) return;
-          if (res.ok) {
+          let health;
+          try {
+            health = JSON.parse(res.body);
+          } catch {
+            lastHealthNote = `HTTP ${res.status} with invalid health JSON`;
+            return;
+          }
+          if (res.status === 200 && health?.status === 'ok' && health.service === 'juscite' && health.mode === 'serve') {
             if (child.connected) {
               child.send({ type: 'juscite-runtime-started' }, (error) => {
                 if (settled) return;
@@ -625,7 +634,7 @@ export class RuntimeSupervisor {
             } else { this.port = readyPort; finish(); }
             return;
           }
-          lastHealthNote = `HTTP ${res.status}`;
+          lastHealthNote = res.status === 200 ? 'HTTP 200 with unexpected health response' : `HTTP ${res.status}`;
         } catch (error) {
           lastHealthNote = error instanceof Error ? error.message : String(error);
         }
@@ -780,7 +789,7 @@ export class RuntimeSupervisor {
    * Non-2xx is NOT an exception: the renderer renders runtime error codes
    * itself, so collapsing them into a throw would lose the code.
    */
-  async request(path: string, method: string, body?: string): Promise<RuntimeRequestResult> {
+  async request(path: string, method: string, body?: string, signal?: AbortSignal): Promise<RuntimeRequestResult> {
     if (!this.ready) {
       throw new RuntimeError('runtime_offline', 'runtime is not running');
     }
@@ -797,6 +806,7 @@ export class RuntimeSupervisor {
         path,
         method: verb,
         headers,
+        signal,
         ...(hasBody ? { body: body as string } : {}),
         timeoutMs: verb === 'POST' && path === '/v1/juscite.settings.book/model-concurrency-test'
           ? 100_000 : verb === 'POST' ? 60_000 : 15_000,
@@ -811,7 +821,7 @@ export class RuntimeSupervisor {
     try {
       return await send();
     } catch (error) {
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(verb)) throw error;
+      if (signal || !['GET', 'HEAD', 'OPTIONS'].includes(verb)) throw error;
       // One retry, same discipline as the artifact.
       return send();
     }

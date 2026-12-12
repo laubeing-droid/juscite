@@ -296,7 +296,7 @@ export async function sendDshPluginResponse(res: ServerResponse, response: unkno
   }
   const headers: Record<string, string> = {};
   response.headers.forEach((value, key) => {
-    if (key !== 'content-length') headers[key] = value;
+    if (key !== 'content-length' && !(key === 'x-request-id' && res.hasHeader('x-request-id'))) headers[key] = value;
   });
   // #134: only declared SSE/NDJSON streams take the streaming path; ordinary
   // plugin responses retain the existing buffered contract. pipeline carries
@@ -779,6 +779,8 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   });
 
   return createServer((req, res) => {
+    const id = req.headers['x-request-id'];
+    res.setHeader('x-request-id', typeof id === 'string' && /^[A-Za-z0-9_.-]{8,80}$/.test(id) ? id : randomUUID());
     void requestCredentials.run({ cookie: req.headers.cookie || '' }, () => handle(effectiveCtx, router, req, res)).catch((err) => {
       if (!res.headersSent) sendJson(res, 500, { code: 'internal_error', message: String(err?.message ?? err) });
       else res.end();
@@ -904,7 +906,7 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
       throw err;
     }
     const result = await resolved.handler(req, { params: resolved.params, query: url.searchParams }, body, res);
-    if (!res.headersSent) sendJson(res, 200, result ?? {});
+    if (!res.headersSent && !res.destroyed) sendJson(res, 200, result ?? {});
   } catch (err: any) {
     if (res.headersSent) {
       res.end();
@@ -2039,6 +2041,18 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         (cost ? '' : '（未配置该模型的价目表，成本节省按 0 计）'),
     };
   });
+
+  for (const method of ['GET', 'HEAD']) {
+    router.add(method, '/v1/runtime/ready', (_req, _match, _body, res) => {
+      try {
+        store.listThreads(1);
+      } catch {
+        sendJson(res, 503, { status: 'not_ready', database: 'down', redis: 'not_used', code: 'primary_db_unavailable' });
+        return;
+      }
+      sendJson(res, 200, { status: 'ready', database: 'ok', redis: 'not_used' });
+    });
+  }
 }
 
 function costRollup(events: readonly RuntimeEvent[]) {

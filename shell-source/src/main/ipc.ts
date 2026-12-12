@@ -18,6 +18,7 @@ import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from '../shared/channels.js';
 // #123 空错误横幅修复：信封整形纯函数（shared 类型+纯函数叶文件，零 app-settings
@@ -40,6 +41,7 @@ import { assertSafeSegment, candidateEditorPaths, mimeTypeFromPath, resolveInsid
 import type { JsonCollection } from './local-store.js';
 import type { Updater } from './updater.js';
 import { buildDiagnosticExport, type DiagnosticsHub } from './diagnostics.js';
+import type { DiagnosticHealthCheck, DiagnosticProfileResult } from '../shared/diagnostics-contract.js';
 import { deleteDocsTemplate, listDocsLibrary, saveDocsTemplate } from './template-library.js';
 import { syncTrayState } from './tray-status.js';
 
@@ -1123,12 +1125,70 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
 
   // ---- diagnostics（批6-02 issue #16 白名单诊断包）------------------------
   // 清单页预览：白名单闭集文档（应用版本/系统类型/错误 ring 固定说明），零案件内容。
-  put('diagnostics:collect', () => ctx.diagnostics.collect());
+  const collectHealthSnapshot = async () => {
+    const probe = async (path: string, workspaceDb: boolean): Promise<DiagnosticHealthCheck> => {
+      const started = performance.now();
+      const elapsedMs = () => Math.round(performance.now() - started);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2_000);
+      try {
+        const response = await ctx.runtime.request(path, 'GET', undefined, controller.signal);
+        if (response.ok) {
+          const body = JSON.parse(response.body);
+          if (workspaceDb) {
+            if (body?.status === 'ok') return { status: 'ok', elapsedMs: elapsedMs() };
+            if (body?.status === 'down' && body.errorCode === 'workspace_db_unavailable') {
+              return { status: 'down', elapsedMs: elapsedMs(), errorCode: 'workspace_db_unavailable' };
+            }
+          } else if (body?.status === 'ok' && body.service === 'juscite' && body.mode === 'serve') {
+            return { status: 'ok', elapsedMs: elapsedMs() };
+          }
+        }
+      } catch {
+        // Offline, timed out or unparseable: only the fixed result below crosses the boundary.
+      } finally {
+        clearTimeout(timeout);
+      }
+      return workspaceDb ? { status: 'not_checked', elapsedMs: elapsedMs() }
+        : { status: 'down', elapsedMs: elapsedMs(), errorCode: 'runtime_unavailable' };
+    };
+    const [api, workspaceDb] = await Promise.all([
+      probe('/health', false),
+      probe('/v1/dsh/plugin-api/api/juscite-workspace/diagnostics/health', true)
+    ]);
+    return { api, workspaceDb };
+  };
+  put('diagnostics:collect', async () => ctx.diagnostics.collect(await collectHealthSnapshot()));
+
+  let activeProfile: AbortController | undefined;
+  put('diagnostics:profile', async (command): Promise<DiagnosticProfileResult> => {
+    if (command === 'cancel') {
+      activeProfile?.abort();
+      return { ok: false, code: 'profile_canceled' };
+    }
+    if (command !== 'start') throw new Error('invalid_diagnostics_profile_command');
+    if (activeProfile) return { ok: false, code: 'profile_busy' };
+    const controller = new AbortController();
+    activeProfile = controller;
+    try {
+      const response = await ctx.runtime.request(
+        '/v1/juscite.support.diagnostics/profile', 'POST', '{}',
+        AbortSignal.any([controller.signal, AbortSignal.timeout(7_000)])
+      );
+      const result = JSON.parse(response.body);
+      if (response.ok) return { ok: true, durationMs: result.durationMs, hotspots: result.hotspots };
+      return { ok: false, code: result.code === 'profile_busy' ? 'profile_busy' : 'profile_unavailable' };
+    } catch {
+      return { ok: false, code: controller.signal.aborted ? 'profile_canceled' : 'profile_unavailable' };
+    } finally {
+      activeProfile = undefined;
+    }
+  });
   // 断网可导出：主进程现场采集→STORE ZIP 写用户所选位置，无任何外部上报。
   // 批9-02（issue #92）预览=保存同源：buildDiagnosticExport 一次 collect 同时
   // 喂 ZIP 与返回值，保存成功后清单页渲染的就是 ZIP 内那份 summary。
   put('diagnostics:export', async () => {
-    const { zip, summary, fileName } = buildDiagnosticExport(ctx.diagnostics);
+    const { zip, summary, fileName } = buildDiagnosticExport(ctx.diagnostics, new Date(), await collectHealthSnapshot());
     const probeDir = process.env.JUSCITE_DIAGNOSTICS_EXPORT_DIR;
     let targetPath: string;
     if (typeof probeDir === 'string' && probeDir.trim()) {

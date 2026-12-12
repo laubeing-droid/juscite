@@ -243,8 +243,10 @@
         generatedAt: new Date().toISOString(),
         app: { version: '0.0.0-dev', productName: 'juscite' },
         system: { platform: 'mock', release: '', arch: process.arch, locale: 'zh' },
-        errors: []
+        errors: [],
+        health: { api: { status: 'not_checked', elapsedMs: 0 }, workspaceDb: { status: 'not_checked', elapsedMs: 0 } }
       }),
+    sampleDiagnosticCpu: (command) => Promise.resolve({ ok: false, code: command === 'cancel' ? 'profile_canceled' : 'profile_unavailable' }),
     exportDiagnostics: () => Promise.resolve({ ok: false, message: 'dev mock' })
   }
 

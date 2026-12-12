@@ -153,6 +153,7 @@ export const INVOKE_CHANNELS = [
   // export=选位置存 ZIP（断网可用，零外部上报）；替代 opencode 时代
   // error-report.config.json GitHub 自动上报（本票作废移除，不救不配 token）。】
   'diagnostics:collect',
+  'diagnostics:profile',
   'diagnostics:export',
   'maintenance:state',
   'backup:action'

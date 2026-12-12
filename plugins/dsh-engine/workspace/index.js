@@ -1315,6 +1315,16 @@ export function apply(ctx, config = {}) {
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
 
+  apiRoute('/diagnostics/health', ['GET'], () => {
+    const started = performance.now()
+    try {
+      durationDb.prepare('SELECT 1 FROM task_duration LIMIT 1').get()
+      return json({ status: 'ok', elapsedMs: Math.round(performance.now() - started) })
+    } catch {
+      return json({ status: 'down', elapsedMs: Math.round(performance.now() - started), errorCode: 'workspace_db_unavailable' })
+    }
+  })
+
   apiRoute('/files', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
     const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')

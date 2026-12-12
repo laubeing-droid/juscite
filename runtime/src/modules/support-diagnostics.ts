@@ -23,6 +23,10 @@
  * 路由 I-1 前缀 /v1/juscite.support.diagnostics/。
  */
 import { arch, platform } from 'node:os';
+import type { ServerResponse } from 'node:http';
+import { Session } from 'node:inspector/promises';
+import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { ModuleHostError, ModuleHost, ServiceRegistry } from '../host/registry.js';
 import { RuntimeApiError } from '../contract/types.js';
 import type { ModuleContext, RuntimeModule } from '../host/module.js';
@@ -51,6 +55,61 @@ export interface SupportDiagnosticsModuleHandle {
 }
 
 const OUTBOUND_URL_PATTERN = /^https?:\/\/.+$/;
+const PROFILE_DURATION_MS = 5_000;
+const PROFILE_RUNTIME_FRAMES = new Map([
+  [new URL('../server/http-server.js', import.meta.url), 'server/http-server.js'],
+  [new URL('../server/router.js', import.meta.url), 'server/router.js'],
+  [new URL('../store/db.js', import.meta.url), 'store/db.js'],
+  [new URL('../server/events.js', import.meta.url), 'server/events.js'],
+  [new URL('../delegate/pi-delegate.js', import.meta.url), 'delegate/pi-delegate.js'],
+  [new URL('./support-diagnostics.js', import.meta.url), 'modules/support-diagnostics.js'],
+].flatMap(([url, path]) => [[String(url), String(path)], [fileURLToPath(url), String(path)]]));
+const PROFILE_SAFE_NAMES = new Set([
+  'handle', 'handleSse', 'resolve', 'sendJson', 'listThreads', 'getThread', 'publish',
+  'captureCpuProfile', 'summarizeCpuProfile',
+]);
+
+function sendProfileError(res: ServerResponse, status: number, code: string, message: string): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    .end(JSON.stringify({ code, message }));
+}
+
+function summarizeCpuProfile(profile: Awaited<ReturnType<typeof captureCpuProfile>>) {
+  const groups = new Map<string, { name: string; location: string; count: number }>();
+  let total = 0;
+  const byId = new Map(profile.nodes.map(node => [node.id, node]));
+  for (const sample of profile.samples ?? []) {
+    const frame = byId.get(sample)?.callFrame;
+    if (!frame) continue;
+    const location = PROFILE_RUNTIME_FRAMES.get(frame.url) ?? 'external';
+    const name = frame.url === '' && frame.functionName === '(idle)' ? '(idle)'
+      : frame.url === '' && frame.functionName === '(garbage collector)' ? '(garbage collector)'
+      : frame.url === '' && frame.functionName === '(program)' ? '(program)'
+      : location === 'external' ? '(external)'
+      : PROFILE_SAFE_NAMES.has(frame.functionName) ? frame.functionName : '(runtime)';
+    const key = name + ':' + location;
+    const existing = groups.get(key);
+    if (existing) existing.count++;
+    else groups.set(key, { name, location, count: 1 });
+    total++;
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 20)
+    .map(({ name, location, count }) => ({ name, location, percent: Math.round(count * 10_000 / total) / 100 }));
+}
+
+async function captureCpuProfile(signal: AbortSignal) {
+  const session = new Session();
+  try {
+    session.connect();
+    await session.post('Profiler.enable');
+    await session.post('Profiler.start');
+    await setTimeout(PROFILE_DURATION_MS, undefined, { signal });
+    const { profile } = await session.post('Profiler.stop');
+    return profile;
+  } finally {
+    session.disconnect();
+  }
+}
 
 /** 工厂：deps 全部可选（缺省 = fail-closed 具名拒绝面 + 基础诊断包）。 */
 export function createSupportDiagnosticsModule(deps: {
@@ -71,6 +130,7 @@ export function createSupportDiagnosticsModule(deps: {
     inject: [],
     apply(ctx: ModuleContext, config: SupportDiagnosticsConfig): void {
       const outboundUrl = typeof config.outboundUrl === 'string' ? config.outboundUrl : '';
+      let profiling = false;
 
       ctx.capabilities.register({
         id: 'juscite.support.diagnostics.pkg',
@@ -161,6 +221,37 @@ export function createSupportDiagnosticsModule(deps: {
             throw new RuntimeApiError('provider_unavailable', `support ticket list failed: HTTP ${res.status}`);
           }
           return (await res.json()) as unknown;
+        },
+      });
+
+      ctx.routes.register({
+        method: 'POST',
+        path: '/v1/juscite.support.diagnostics/profile',
+        handler: async (req, _match, _body, res) => {
+          if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+            sendProfileError(res, 415, 'profile_json_required', 'CPU sampling requires a JSON POST');
+            return;
+          }
+          if (profiling) {
+            sendProfileError(res, 409, 'profile_busy', 'CPU sampling is already in progress');
+            return;
+          }
+          if (res.destroyed) return;
+          const controller = new AbortController();
+          const cancel = () => controller.abort();
+          res.once('close', cancel);
+          profiling = true;
+          try {
+            const profile = await captureCpuProfile(controller.signal);
+            return { durationMs: PROFILE_DURATION_MS, hotspots: summarizeCpuProfile(profile) };
+          } catch {
+            if (!controller.signal.aborted) {
+              sendProfileError(res, 503, 'profile_unavailable', 'CPU sampling failed');
+            }
+          } finally {
+            res.off('close', cancel);
+            profiling = false;
+          }
         },
       });
 
