@@ -1232,7 +1232,7 @@ section('P03-W50', '文书产出规范五件套＋补丁预览与审批 grants�
       let approvalId = null
       const stop = bus.subscribe(threadId, ev => { if (ev.kind === 'approval_requested' && ev.approvalId) approvalId = ev.approvalId })
       try {
-        const pending = askToolApproval(gate, rig.store, bus, 'on-request', { threadId, tool, args, turnId })
+        const pending = askToolApproval(gate, rig.store, bus, 'on-request', { threadId, tool, args, turnId, toolPolicy: 'on-request' })
         for (let waited = 0; approvalId === null && waited < 5_000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50))
         assert.ok(approvalId, 'on-request 工具应先 park（approval_requested 事件到总线）')
         gate.decide(approvalId, decision)
@@ -1243,14 +1243,14 @@ section('P03-W50', '文书产出规范五件套＋补丁预览与审批 grants�
     assert.equal(noGrantAsk.required, true, '无授权应照常 park');
     gateC.grantScope('docx_edit', 'session', 't-g1');
     assert.equal(gateC.hasGrant('docx_edit', 't-g1'), 'session', 'session 授权应可查');
-    assert.equal(await askToolApproval(gateC, rig.store, bus, 'on-request', { threadId: 't-g1', tool: 'docx_edit', args: {}, turnId: 'turn_t-g1' }).then(row => row.required), false, 'session 授权在本线程应豁免');
+    assert.equal(await askToolApproval(gateC, rig.store, bus, 'on-request', { threadId: 't-g1', tool: 'docx_edit', args: {}, turnId: 'turn_t-g1', toolPolicy: 'on-request' }).then(row => row.required), false, 'session 授权在本线程应豁免');
     const crossThreadAsk = await askParked(gateC, 't-g2', 'docx_edit', {}, 'deny', 'turn_t-g2');
     assert.equal(crossThreadAsk.required, true, 'session 授权不得跨线程');
     const otherToolAsk = await askParked(gateC, 't-g1', 'docx_read', {}, 'deny', 'turn_t-g1');
     assert.equal(otherToolAsk.required, true, '授权不得跨工具身份');
     gateC.grantScope('docx_edit', 'always');
     assert.equal(gateC.hasGrant('docx_edit'), 'always', 'always 授权应可查');
-    assert.equal(await askToolApproval(gateC, rig.store, bus, 'on-request', { threadId: 't-g2', tool: 'docx_edit', args: {}, turnId: 'turn_t-g2' }).then(row => row.required), false, 'always 授权跨线程豁免 docx_edit（actualToolId 精确匹配）');
+    assert.equal(await askToolApproval(gateC, rig.store, bus, 'on-request', { threadId: 't-g2', tool: 'docx_edit', args: {}, turnId: 'turn_t-g2', toolPolicy: 'on-request' }).then(row => row.required), false, 'always 授权跨线程豁免 docx_edit（actualToolId 精确匹配）');
     const previewAsk = await askParked(gateC, 't-g1', 'docx_edit', { changePreview: { patchId: 'p', items: [] } }, 'allow', 'turn_t-g1');
     assert.equal(previewAsk.required, true, '带 changePreview 的调用不得被任何授权豁免（本次决定）');
     gateC.revokeGrant('docx_edit', 'always');
