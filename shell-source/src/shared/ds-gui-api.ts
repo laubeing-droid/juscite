@@ -7,6 +7,7 @@ import type {
   ScheduleRunResult,
   ScheduleRuntimeStatus
 } from './app-settings'
+import type { RuntimeCrashNotice } from './channels'
 import type { EditorListResult, EditorOpenResult, OpenEditorPathOptions } from './editor'
 // 批6-02（issue #16）白名单诊断包：闭集契约（共享，renderer 清单页同用）。
 import type { DiagnosticExportResult, DiagnosticSummary } from './diagnostics-contract'
@@ -413,6 +414,7 @@ export type DsGuiApi = {
   onSseEvent: (handler: (payload: SseEventPayload) => void) => () => void
   onSseEnd: (handler: (payload: SseEndPayload) => void) => () => void
   onSseError: (handler: (payload: SseErrorPayload) => void) => () => void
+  onRuntimeCrashes: (handler: (notices: RuntimeCrashNotice[]) => void) => () => void
   onClawChannelActivity: (handler: (payload: ClawChannelActivityPayload) => void) => () => void
   mirrorClawChannelMessage: (
     threadId: string,

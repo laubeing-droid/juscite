@@ -10,6 +10,7 @@ import {
   resolveKeyboardShortcutBindings,
   type KeyboardShortcutCommandId
 } from '@shared/keyboard-shortcuts'
+import type { RuntimeCrashNotice } from '@shared/channels'
 import type { DesktopCommand, SkillListItem } from '@shared/ds-gui-api'
 import type { ClipboardImageReadResult, WorkspaceFileTarget } from '@shared/workspace-file'
 import type { AttachmentReference, ChatBlock, NormalizedThread } from '../agent/types'
@@ -458,6 +459,8 @@ export function Workbench(): ReactElement {
     applicationThread.current = activeThreadId
   }, [route, activeThreadId, setApplicationPage])
   const [runtimeLogPath, setRuntimeLogPath] = useState('')
+  const [runtimeCrashes, setRuntimeCrashes] = useState<RuntimeCrashNotice[]>([])
+  useEffect(() => window.dsGui?.onRuntimeCrashes?.(setRuntimeCrashes), [])
   const [conversationFilePreviewAttachment, setConversationFilePreviewAttachment] = useState<ConversationFile | null>(null)
   const hiddenAtRef = useRef<number | null>(document.hidden ? Date.now() : null)
   const lastWindowResumeRecoveryRef = useRef(0)
@@ -1443,8 +1446,10 @@ export function Workbench(): ReactElement {
     void createThread({ workspaceRoot: writeWorkspaceRoot })
   }
 
-  const renderRuntimeBanner = (message: string, detail?: string | null): ReactElement => (
+  const renderRuntimeBanner = (message: string, detail?: string | null, crash?: RuntimeCrashNotice): ReactElement => (
     <RuntimeBanner
+      key={crash?.key}
+      code={crash?.category}
       message={message}
       detail={detail}
       logPath={runtimeLogPath || null}
@@ -1812,6 +1817,11 @@ export function Workbench(): ReactElement {
           </>
         ) : (
           <>
+        {runtimeCrashes.map(crash => renderRuntimeBanner(
+          t('runtimeCrashBurst', { count: crash.count, exitCode: crash.exitCode,
+            reason: t(crash.category === 'runtime_abi_failure' ? 'runtimeCrashAbi' : 'runtimeCrashExit') }),
+          null, crash
+        ))}
         {error && !(runtimeConnection !== 'ready' && !activeThreadId) ? renderRuntimeBanner(error, runtimeErrorDetail) : null}
 
         <div className="flex min-h-0 flex-1">

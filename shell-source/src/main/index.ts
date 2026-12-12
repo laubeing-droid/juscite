@@ -35,6 +35,7 @@ import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keycha
 import { SecretStore } from './secure-store.js';
 import { SettingsStore } from './settings.js';
 import { RuntimeSupervisor } from './runtime-client.js';
+import { ChildProcessGoneReportPolicy, shouldReportRenderProcessGone } from './upstream/upstream-doc-tools/process-gone-policy.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
 import { McpConfigurationOwner } from './mcp-configuration.js';
@@ -212,7 +213,10 @@ const runtime = new RuntimeSupervisor({
     isRuntimeKeychainRequest(msg)
       ? handleRuntimeKeychainRequest(msg, secrets)
       : Promise.resolve(null),
-  onLog: (line) => logs.append({ category: 'runtime', message: line })
+  onLog: (line) => logs.append({ category: 'runtime', message: line }),
+  onRuntimeCrashes: (notices) => {
+    if (app.isReady() && !isQuitting) broadcast('runtime:crashes', notices);
+  }
 });
 
 const maintenance = createBackupBridge({
@@ -416,6 +420,12 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
     const root = target ? dirname(target) : '';
     if (!root || !isAllowedNavigation(url, root)) event.preventDefault();
   });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    if (shouldReportRenderProcessGone(details, isQuitting)) {
+      logs.append({ category: 'window', message: 'render-process-gone',
+        detail: { reason: details.reason, type: 'Renderer', exitCode: details.exitCode } });
+    }
+  });
   window.webContents.on('did-fail-load', (...args: unknown[]) => {
     logs.append({ category: 'window', message: 'renderer failed to load', detail: args });
   });
@@ -440,6 +450,7 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
   // named failure instead of surfacing later as a dead composer.
   window.webContents.on('did-finish-load', () => {
     logs.append({ category: 'bridge', message: 'renderer loaded' });
+    window.webContents.send('runtime:crashes', runtime.runtimeCrashNotices());
   });
 
   window.on('maximize', () => broadcast('gui:update-state', updater.getState()));
@@ -766,6 +777,14 @@ async function bootstrap(): Promise<void> {
   // becomes editable, and reports the worst state it saw.
   if (mainWindow) void verifyBridge(mainWindow);
 }
+
+const childProcessGonePolicy = new ChildProcessGoneReportPolicy();
+app.on('child-process-gone', (_event, details) => {
+  if (childProcessGonePolicy.shouldReport(details, isQuitting)) {
+    logs.append({ category: 'window', message: 'child-process-gone',
+      detail: { reason: details.reason, type: details.type, exitCode: details.exitCode } });
+  }
+});
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

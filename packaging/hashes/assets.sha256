@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8459 files, 350556095 bytes
+# 8462 files, 350567788 bytes
 bbd8a1849d2f68b8880fb82077043faaedc75315d195a5a90a6ec9f143abd499  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -72,6 +72,9 @@ a8a202d0a418f3d3ea66f3b3e9f4642e66eb6d47b64a0aafe54af6abeb808111  packaging/asse
 c21ce185082ca7e2858e3ac0a748e8740cbb571fac72299326cbfc8a50952580  packaging/assets-src/document/semantic/clause_parser.py
 dffa500895337b006e1e4e16a2b9593689fd994a1d6cac650e2adbc592a06141  packaging/assets-src/document/semantic/entity_extractor.py
 87c6b958dcddb6e668b8df5866b4db8059654887d78ced5695f6b173e0af3792  packaging/assets-src/document/semantic/semantic_layer.py
+b567222091a6aea5aae2a8ec172d4e8a6107bdca373f70b148614914b5c19588  packaging/assets-src/licenses/upstream-doc-tools/LICENSE.txt
+0de6decbc803598a62459935c88d588761b28c64176d200f83f0ed514dc98dc0  packaging/assets-src/licenses/upstream-doc-tools/REPOSITORY-LICENSE.txt
+e341bf6e6ae4c2418c73fe1cc64aaa6f2972940eab9975ec3ca3778cb5a5ce47  packaging/assets-src/licenses/upstream-doc-tools/SOURCE.md
 616ca211ab54b822b6840343626c23ba7ea2e3db43d0f48e62ef8c473f62602a  packaging/assets-src/ocr_agent.py
 f2bc9caef40a4a48ae6a8186c641f9bef4dde02d383fbf33ae88b29e43397814  packaging/assets-src/office-fonts/NotoSerifSC-Bold.ttf
 e7a24cbd0a2a7779c5b364939c822fea39b12df9e8c839d8f3817d6e12d3daf9  packaging/assets-src/office-fonts/NotoSerifSC-Regular.ttf

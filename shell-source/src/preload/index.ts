@@ -12,7 +12,7 @@
  * reverse log and the preload cannot drift apart.
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { EVENT_CHANNELS, INVOKE_CHANNELS, isInvokeChannel } from '../shared/channels.js';
+import { EVENT_CHANNELS, INVOKE_CHANNELS, isInvokeChannel, type RuntimeCrashNotice } from '../shared/channels.js';
 // #97 注记：本文件自有 DsGuiApi 接口全量 Promise<unknown>（既有约定），不新增
 // 对 shared/ds-gui-api 的类型依赖——那会把 app-settings→keyboard-shortcuts 链
 // 拉进 tsconfig.node.json 图（其 noUncheckedIndexedAccess 存量红点与本票无关）。
@@ -33,6 +33,9 @@ function subscribe<T>(channel: string, handler: (payload: T) => void): () => voi
   ipcRenderer.on(channel, wrapped);
   return () => ipcRenderer.removeListener(channel, wrapped);
 }
+
+let runtimeCrashes: RuntimeCrashNotice[] = [];
+subscribe<RuntimeCrashNotice[]>('runtime:crashes', (notices) => { runtimeCrashes = notices; });
 
 export interface DsGuiApi {
   platform: string;
@@ -156,6 +159,7 @@ export interface DsGuiApi {
   onSseEvent(handler: (payload: unknown) => void): () => void;
   onSseEnd(handler: (payload: unknown) => void): () => void;
   onSseError(handler: (payload: unknown) => void): () => void;
+  onRuntimeCrashes(handler: (notices: RuntimeCrashNotice[]) => void): () => void;
 
   // ---- desktop primitives -------------------------------------------------
   runDesktopCommand(command: unknown): Promise<unknown>;
@@ -304,6 +308,10 @@ const api: DsGuiApi = {
   onSseEvent: (handler) => subscribe('runtime:sse-event', handler),
   onSseEnd: (handler) => subscribe('runtime:sse-end', handler),
   onSseError: (handler) => subscribe('runtime:sse-error', handler),
+  onRuntimeCrashes: (handler) => {
+    handler(runtimeCrashes);
+    return subscribe('runtime:crashes', handler);
+  },
 
   runDesktopCommand: (command) => invoke('desktop:command', command),
   openExternal: (url) => invoke('shell:open-external', url),

@@ -111,22 +111,29 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
   }
 
   async function test(): Promise<void> {
-    if (!draft.baseUrl.trim() || !draft.apiKey.trim()) throw new Error('请填写接口地址与密钥')
+    const name = preset?.name ?? selected
+    if (!draft.baseUrl.trim() || !draft.apiKey.trim()) throw new Error(`${name}：请填写接口地址与密钥`)
     const result = await window.dsGui.fetchEndpointModels(draft.baseUrl, draft.apiKey, { providerId: selected, endpointFormat: draft.endpointFormat })
-    if (!result.ok) throw new Error(result.message || '未取得模型清单')
+    if (!result.ok) throw new Error(`${name}：${result.message || '未取得模型清单'}`)
     const available = result.modelIds || []
-    if (!available.length) throw new Error('服务没有返回可选的对话模型')
+    if (!available.length) throw new Error(`${name}：服务没有返回可选的对话模型`)
     setModels(available); setDraft(previous => ({ ...previous, models: available }))
     setDefaultModel(current => available.includes(current) ? current : available[0])
     setNotice('已读取实际模型清单；选择模型并应用后生效。')
   }
+  const configuredIds = new Set<string>(form.provider.providers.flatMap((row: ModelProviderProfileV1, index: number) =>
+    form.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured === true ? [row.id] : []))
+  const otherProviders = BUILTIN_MODEL_PROVIDER_PRESETS.filter(item => !primaryProviders.includes(item.id)).map(item => item.id)
+  const configuredProviders = [...primaryProviders, ...otherProviders].filter(id => configuredIds.has(id))
+  const remainingPrimary = primaryProviders.filter(id => !configuredIds.has(id))
+  const remainingOther = otherProviders.filter(id => !configuredIds.has(id))
   function card(id: string): ReactElement | null {
     const item = getBuiltinModelProviderPreset(id)
     if (!item) return null
     const profile = getModelProviderProfile(form, id), index = form.provider.providers.findIndex((row: ModelProviderProfileV1) => row.id === id)
     const configured = form.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured ?? (profile.apiKey && !profile.apiKey.startsWith('__JUSCITE_SECRET_'))
     return <button key={id} type="button" disabled={busy} aria-pressed={selected === id} onClick={() => choose(id)} className={`min-w-0 rounded-md border p-3 text-left transition ${selected === id ? 'border-ds-ink bg-ds-subtle' : 'border-ds-border bg-ds-card hover:bg-ds-hover'}`}>
-      <span className="block text-[13px] font-medium text-ds-ink">{item.name}</span>
+      <span className="block text-[13px] font-medium text-ds-ink">{item.name}{configuredIds.has(id) && <span className="ml-2 text-[11px] font-normal text-ds-muted">已配置，未测试</span>}</span>
       <span className="mt-1 block truncate text-[11px] text-ds-muted">{id === active.id ? '当前使用' : id === 'ollama' ? '本机服务' : configured ? '已存密钥' : '未配置'}</span>
     </button>
   }
@@ -137,14 +144,14 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     {error && <div role="alert" className="border-l-2 border-ds-danger bg-ds-subtle p-3 text-[13px] text-ds-ink">{error}</div>}
     {notice && <p role="status" className="bg-ds-subtle p-3 text-[13px] text-ds-muted">{notice}</p>}
     <section aria-label="选择厂商"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">1 · 选择厂商</h2>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{primaryProviders.map(card)}</div>
-      <details className="mt-3 text-[13px] text-ds-muted"><summary className="cursor-pointer">其他已支持厂商</summary><div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">{BUILTIN_MODEL_PROVIDER_PRESETS.filter(item => !primaryProviders.includes(item.id)).map(item => card(item.id))}</div></details>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">{[...configuredProviders, ...remainingPrimary].map(card)}</div>
+      {remainingOther.length > 0 && <details className="mt-3 text-[13px] text-ds-muted"><summary className="cursor-pointer">其他已支持厂商</summary><div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">{remainingOther.map(card)}</div></details>}
     </section>
     <section aria-label="连接配置"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">2 · 配置连接</h2>{providerHelp[selected] && <a className="mb-3 inline-block text-[13px] underline text-ds-muted" href={providerHelp[selected]} target="_blank" rel="noreferrer">{local ? 'Ollama 官方使用文档' : '官方密钥申请与接入文档'}</a>}
       {local ? <p className="mb-3 text-[13px] leading-6 text-ds-muted">连接你已启动的本机 Ollama；本地兼容接口忽略密钥，使用固定占位值。模型从本机服务拉取，不提供或自动下载模型。</p> : <label className="mb-4 block text-[13px] text-ds-ink">API Key<SecretInput value={draft.apiKey} visible={showApiKey} onToggleVisibility={() => setShowApiKey((value: boolean) => !value)} onChange={apiKey => change({ apiKey })} placeholder={preset?.apiKeyPlaceholder || '填写服务密钥'} autoComplete="off" showLabel="显示密钥" hideLabel="隐藏密钥" /></label>}
       <label className="mb-4 block text-[13px] text-ds-ink">接口地址<input aria-label="接口地址" className={'mt-2 ' + inputClass} value={draft.baseUrl} placeholder={selected === 'custom' ? 'https://你的服务地址/v1' : preset?.baseUrl} onChange={event => change({ baseUrl: event.target.value })} /></label>
       <details className="mb-4 text-[13px] text-ds-muted"><summary className="cursor-pointer">协议与图像能力</summary><label className="mt-3 block">接口协议<select aria-label="接口协议" className={'mt-2 ' + inputClass} value={draft.endpointFormat || 'chat_completions'} onChange={event => change({ endpointFormat: event.target.value })}><option value="chat_completions">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="messages">Anthropic Messages</option></select></label><label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={draft.imageInput === true} onChange={event => change({ imageInput: event.target.checked })} />此厂商所选模型支持图像输入</label><p className="mt-2 leading-6">默认关闭；仅在实际支持时开启。图片仍须单独确认，远程发送仍受隐私保护约束。</p><label className="mt-3 block">网络搜索档位<select aria-label="网络搜索档位" className={'mt-2 ' + inputClass} value={draft.searchMode || 'off'} onChange={event => change({ searchMode: event.target.value })}><option value="off">关闭（Off，默认）</option><option value="provider-native">供应商原生搜索（provider-native）</option><option value="existing-tool">现有检索工具（existing-tool）</option></select></label><p className="mt-2 leading-6">P05-W21：provider-native 表示搜索由模型服务商在其服务端执行（查询离机、按该 API key 计费；仅 OpenAI Responses 与 Anthropic Messages 协议实际支持，其他协议此项不可用并回退现有检索工具）；existing-tool 表示只用本机配置的检索工具；Off 表示该厂商模型不联网搜索。搜索词外发前仍须经你确认。</p>{draft.searchMode === 'provider-native' && !(draft.endpointFormat || 'chat_completions').match(/^(responses|messages)$/) && <p role="status" className="mt-1 text-[12px] text-ds-muted">当前协议不支持供应商原生搜索，保存后按不可用处理（不会偷偷换成其他服务）。</p>}</details>
-      <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy || !draft.baseUrl.trim() || !draft.apiKey.trim()} onClick={() => void act(test)}>{busy ? '处理中…' : '测试连接并拉取清单'}</button><button type="button" className={buttonClass} disabled={busy} onClick={() => void act(() => save(draft))}>保存密钥</button>{!local && <button type="button" className={buttonClass} disabled={busy || !draft.apiKey} onClick={() => void act(async () => { await save({ ...draft, apiKey: '' }, false, selected === active.id); setModels([]) })}>{selected === active.id ? '删除并停用' : '删除密钥'}</button>}</div>
+      <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} onClick={() => void act(test)}>{busy ? '处理中…' : '测试连接并拉取清单'}</button><button type="button" className={buttonClass} disabled={busy} onClick={() => void act(() => save(draft))}>保存密钥</button>{!local && <button type="button" className={buttonClass} disabled={busy || !draft.apiKey} onClick={() => void act(async () => { await save({ ...draft, apiKey: '' }, false, selected === active.id); setModels([]) })}>{selected === active.id ? '删除并停用' : '删除密钥'}</button>}</div>
     </section>
     <section aria-label="选择默认模型"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">3 · 选择默认对话模型</h2>
       <select aria-label="默认对话模型" className={inputClass} value={defaultModel} disabled={busy || !options.length} onChange={event => setDefaultModel(event.target.value)}><option value="">{options.length ? '请选择清单中的模型' : '先测试连接，读取实际清单'}</option>{options.map(model => <option key={model} value={model}>{model}</option>)}</select>

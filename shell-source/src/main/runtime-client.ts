@@ -32,6 +32,9 @@ import { existsSync, lstatSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
+import type { RuntimeCrashNotice } from '../shared/channels.js';
+import { detectSystemProxy } from './system-proxy.js';
+import { REDACTED_SECRET } from '../shared/secret-redaction.js';
 
 /** Child with piped stdout/stderr and an ignored stdin (matches `spawn` opts). */
 type RuntimeChild = ChildProcessByStdio<null, Readable, Readable>;
@@ -147,6 +150,7 @@ interface SupervisorOptions {
   onChildMessage?: (msg: unknown) => Promise<unknown>;
   /** Child process stderr sink; never receives the bearer token. */
   onLog(line: string): void;
+  onRuntimeCrashes?(notices: RuntimeCrashNotice[]): void;
 }
 
 /**
@@ -244,7 +248,25 @@ export class RuntimeSupervisor {
   private readonly sseStreams = new Map<string, http.ClientRequest>();
   private readonly sseStopFlags = new Map<string, () => void>();
 
+  private readonly crashBursts = new Map<string, RuntimeCrashNotice & { startedAt: number }>();
+
   constructor(private readonly options: SupervisorOptions) {}
+
+  runtimeCrashNotices(): RuntimeCrashNotice[] {
+    return [...this.crashBursts.values()].map(({ key, category, exitCode, count }) => ({ key, category, exitCode, count }));
+  }
+
+  private recordCrash(category: RuntimeCrashNotice['category'], exitCode: string): void {
+    const now = Date.now();
+    for (const [key, burst] of this.crashBursts) {
+      if (now - burst.startedAt >= 60_000) this.crashBursts.delete(key);
+    }
+    const key = `${category}:${exitCode}`;
+    const burst = this.crashBursts.get(key);
+    if (burst) burst.count += 1;
+    else this.crashBursts.set(key, { key, category, exitCode, count: 1, startedAt: now });
+    this.options.onRuntimeCrashes?.(this.runtimeCrashNotices());
+  }
 
   /** Resolved entry script, or null when the runtime build is absent. */
   private resolveEntry(): string | null {
@@ -364,6 +386,10 @@ export class RuntimeSupervisor {
 
   private markReady(where: string): void {
     this.ready = true;
+    if (this.crashBursts.size) {
+      this.crashBursts.clear();
+      this.options.onRuntimeCrashes?.([]);
+    }
     this.generation += 1;
     this.startWatchdog();
     this.options.onLog(
@@ -415,6 +441,32 @@ export class RuntimeSupervisor {
       if (manifestPath) providerEnv.JUSCITE_PLUGINS_MANIFEST = manifestPath;
       providerEnv.LCA_RELEASE_CHANNEL = this.options.anonymizerReleaseChannel?.() || '';
       if (this.options.mcpConfigurationPath) providerEnv.JUSCITE_MCP_CONFIG = this.options.mcpConfigurationPath();
+      const childEnv = { ...process.env };
+      const proxyKeys = ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY'] as const;
+      for (const key of proxyKeys) {
+        if (!childEnv[key]?.trim()) delete childEnv[key];
+      }
+      const explicitProxy = proxyKeys.some((key) => childEnv[key]);
+      const systemProxy = explicitProxy ? null : detectSystemProxy();
+      if (explicitProxy || systemProxy) {
+        const bypass = childEnv.no_proxy || childEnv.NO_PROXY;
+        const noProxy = [bypass, systemProxy?.NO_PROXY, 'localhost,127.0.0.1,::1,[::1]'].filter(Boolean).join(',');
+        delete childEnv.no_proxy;
+        Object.assign(childEnv, systemProxy, { NO_PROXY: noProxy, NODE_USE_ENV_PROXY: '1' });
+      }
+      const proxyCredentials = proxyKeys.flatMap((key) => {
+        const value = childEnv[key];
+        if (!value) return [];
+        const userinfo = /^[a-z][a-z\d+.-]*:\/\/([^/\s?#]+@)/i.exec(value)?.[1];
+        return userinfo ? [{ value, userinfo }] : [];
+      });
+      const redactProxy = (message: string): string => {
+        for (const { value, userinfo } of proxyCredentials) {
+          message = message.replaceAll(value, value.replace(userinfo, REDACTED_SECRET + '@'))
+            .replaceAll(userinfo.slice(0, -1), REDACTED_SECRET);
+        }
+        return message;
+      };
       let child: RuntimeChild;
       try {
         child = spawn(this.options.nodeExecutable || process.execPath, args, {
@@ -425,7 +477,7 @@ export class RuntimeSupervisor {
           stdio: this.options.onChildMessage ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
           env: {
-            ...process.env,
+            ...childEnv,
             // Electron-as-Node so a packaged Electron binary can run a plain script.
             ELECTRON_RUN_AS_NODE: this.options.nodeExecutable ? undefined : '1',
             // Shell settings are the authority; never read a neighboring development .env.
@@ -434,7 +486,7 @@ export class RuntimeSupervisor {
           }
         }) as RuntimeChild;
       } catch (error) {
-        reject(new RuntimeError('runtime_child_exit', `runtime_child_exit: spawn failed: ${error instanceof Error ? error.message : String(error)}`));
+        reject(new RuntimeError('runtime_child_exit', `runtime_child_exit: spawn failed: ${redactProxy(error instanceof Error ? error.message : String(error))}`));
         return;
       }
       this.options.onLog(`spawn: pid=${child.pid ?? 'none'}`);
@@ -446,6 +498,28 @@ export class RuntimeSupervisor {
 
       let settled = false;
       let stderrTail: string[] = [];
+      // In an authenticated proxy session, a credential may span stream chunks.
+      // Wait for a complete diagnostic line before logging or retaining it.
+      const buffers = { stdout: '', stderr: '' };
+      const logOutput = (stream: keyof typeof buffers, chunk: string, flush = false): void => {
+        if (!proxyCredentials.length && flush) return;
+        if (proxyCredentials.length) {
+          const pending = buffers[stream] + chunk;
+          const end = flush ? pending.length : pending.lastIndexOf('\n') + 1;
+          buffers[stream] = pending.slice(end);
+          chunk = pending.slice(0, end);
+          if (!chunk) return;
+        }
+        const safe = redactProxy(chunk);
+        this.options.onLog(safe.trimEnd());
+        if (stream === 'stderr') {
+          for (const line of safe.split('\n')) {
+            const trimmed = line.trim();
+            if (trimmed) stderrTail.push(trimmed);
+          }
+          if (stderrTail.length > 20) stderrTail = stderrTail.slice(-20);
+        }
+      };
       let readyPort: number | null = null;
       let healthTimer: NodeJS.Timeout | null = null;
       let stdoutBuf = '';
@@ -476,7 +550,7 @@ export class RuntimeSupervisor {
       }, Math.max(1, deadline - Date.now()));
 
       child.on('error', (error) => {
-        finish(new RuntimeError('runtime_child_exit', `runtime_child_exit: spawn error: ${error.message}`));
+        finish(new RuntimeError('runtime_child_exit', `runtime_child_exit: spawn error: ${redactProxy(error.message)}`));
       });
       child.on('exit', (code, signal) => {
         this.ready = false;
@@ -486,6 +560,10 @@ export class RuntimeSupervisor {
         // serve-entry writes `... listen failed: EADDRINUSE ...` and exits(1)
         // when the port is taken - that (and only that) justifies the fallback.
         const busy = stderrTail.some((line) => /listen failed|EADDRINUSE/i.test(line));
+        if (this.child === child && !this.stopping && !busy && (code !== 0 || signal)) {
+          const abiFailure = stderrTail.some((line) => /NODE_MODULE_VERSION|ERR_DLOPEN_FAILED/i.test(line));
+          this.recordCrash(abiFailure ? 'runtime_abi_failure' : 'runtime_child_exit', String(code ?? signal ?? 'unknown'));
+        }
         finish(
           new RuntimeError(
             busy ? 'runtime_port_conflict' : 'runtime_child_exit',
@@ -496,7 +574,7 @@ export class RuntimeSupervisor {
       });
 
       child.stdout.on('data', (chunk: string) => {
-        this.options.onLog(chunk.trimEnd());
+        logOutput('stdout', chunk);
         stdoutBuf += chunk;
         let newline = stdoutBuf.indexOf('\n');
         while (newline >= 0) {
@@ -522,12 +600,12 @@ export class RuntimeSupervisor {
         }
       });
       child.stderr.on('data', (chunk: string) => {
-        this.options.onLog(chunk.trimEnd());
-        for (const line of chunk.split('\n')) {
-          const trimmed = line.trim();
-          if (trimmed) stderrTail.push(trimmed);
-        }
-        if (stderrTail.length > 20) stderrTail = stderrTail.slice(-20);
+        logOutput('stderr', chunk);
+      });
+
+      child.once('close', () => {
+        logOutput('stdout', '', true);
+        logOutput('stderr', '', true);
       });
 
       const pollHealth = async (): Promise<void> => {

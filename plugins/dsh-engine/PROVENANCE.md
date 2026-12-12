@@ -3235,3 +3235,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - 复用 LegalTech CC v1.4.1 检测器 `Settings.force_enabled`、`TYPE_META` 与原规则表解析契约。来源为竞品快照 `pristine-tree-snapshot/_support/tool`；既有内置原件的许可、来源分别见 `packaging/assets-src/anonymizer-runtime/python/lcc/LICENSE.txt`、`SOURCE.md` 及 W62 同仓副本对应文件。
 - 两份 Juscite 自写 `lcc_bridge.py` 同步。已启用内置类型按原表列启用，用户正则不重复参与该类型检测。自定义正则、字面黑名单写入原九列格式。候选、批处理重扫与人工应用使用同次生效规则表，人工应用沿用同会话白名单和现有逐处选择。
 - 检测器、原服务、原重扫器与原规则表与来源逐字节一致。M008 原件标题过滤缺项及独立合成观察见本包回传。无新增外部取材。
+
+## P13-W35 系统代理、进程诊断与模型厂商列表
+
+- upstream-doc-tools 提交 `c3b0dc6c536825f099d984b2ab13db308f9e38dc` 的 `apps/desktop-upstream-doc-tools/src/main/system-proxy.ts` 适配到 `shell-source/src/main/system-proxy.ts`。同目录 `process-gone-policy.ts` 原件逐字节复制到 `shell-source/src/main/upstream/upstream-doc-tools/process-gone-policy.ts`。PolyForm-Noncommercial-1.0.0 的桌面端及仓库根原许可全文、Required Notice 和改动细目随 `packaging/assets-src/licenses/upstream-doc-tools/` 记载。
+- redline 的 GPL-3.0 厂商选择器仅为施工单行为参考。模型厂商名单、credentialStatus、现设置页和集成由 Juscite 代码就地修改，未复制其选择器源码。

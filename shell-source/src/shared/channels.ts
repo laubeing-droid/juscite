@@ -165,11 +165,19 @@ export const EVENT_CHANNELS = [
   'runtime:sse-event',
   'runtime:sse-end',
   'runtime:sse-error',
+  'runtime:crashes',
   'file:workspace-changed',
   'claw:channel-activity',
   'data-compliance:install-progress',
   'gui:update-state'
 ] as const;
+
+export type RuntimeCrashNotice = {
+  key: string;
+  category: 'runtime_child_exit' | 'runtime_abi_failure';
+  exitCode: string;
+  count: number;
+};
 
 export type EventChannel = (typeof EVENT_CHANNELS)[number];
 

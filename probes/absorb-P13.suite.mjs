@@ -2430,3 +2430,275 @@ section('P13-W24', '模型用量、冻结估算与存量兼容', async () => {
     }
   }
 });
+
+section('P13-W35', '系统代理检测、运行时子进程治理与模型 provider 目录分组', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { EventEmitter, once } = await import('node:events');
+  const { createServer } = await import('node:http');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { createRequire } = await import('node:module');
+  const { fileURLToPath } = await import('node:url');
+  const { runInNewContext } = await import('node:vm');
+  const { PassThrough } = await import('node:stream');
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+  const { buildSync } = shellRequire('esbuild');
+  const shellRoot = fileURLToPath(new URL('../shell-source/', import.meta.url));
+  const evaluate = (contents, overrides = {}, globals = {}) => {
+    const module = { exports: {} };
+    const { text } = buildSync({
+      stdin: { contents, resolveDir: shellRoot, loader: 'ts' }, write: false, bundle: true,
+      platform: 'node', jsx: 'automatic', format: 'cjs', tsconfig: shellRoot + 'tsconfig.web.json',
+      loader: { '.css': 'empty' },
+      external: ['electron', 'react', 'react-dom', 'react-i18next'],
+    }).outputFiles[0];
+    runInNewContext(text, { module, exports: module.exports, require: (id) => overrides[id] ?? shellRequire(id),
+      process, console, URL, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, ...globals });
+    return module.exports;
+  };
+  const snapshot = (value) => JSON.parse(JSON.stringify(value));
+  const osCalls = [];
+  let fixture = '    ProxyEnable  REG_DWORD  0x1\r\n    ProxyServer  REG_SZ  http=127.0.0.1:10808; https=127.0.0.1:10809\r\n    ProxyOverride  REG_SZ  LOCALHOST; example.test\r\n';
+  let failRead = false;
+  const childEnvironment = { platform: 'win32', env: {}, execPath: process.execPath };
+  const childProcess = { execFileSync(command, args, options) {
+    osCalls.push({ command, args, options });
+    assert.equal(options.windowsHide, true);
+    assert.equal(options.timeout, 5_000);
+    if (failRead) throw Object.assign(new Error('synthetic registry timeout'), { code: 'ETIMEDOUT' });
+    return fixture;
+  } };
+  const override = { 'node:child_process': childProcess };
+  const globals = { process: childEnvironment };
+  const system = evaluate('export * from "./src/main/system-proxy.ts"', override, globals);
+  const winProxy = system.detectSystemProxy();
+  assert.deepEqual([winProxy.HTTP_PROXY, winProxy.HTTPS_PROXY], ['http://127.0.0.1:10808', 'http://127.0.0.1:10809']);
+  assert.match(winProxy.NO_PROXY, /^LOCALHOST,example\.test,/);
+  assert.equal(osCalls.at(-1).command, 'reg');
+  fixture = 'ProxyEnable REG_DWORD 0x1\nProxyServer REG_SZ [::1]:10809';
+  assert.equal(system.detectSystemProxy().HTTPS_PROXY, 'http://[::1]:10809');
+  assert.equal(system.detectSystemProxy().HTTP_PROXY, 'http://[::1]:10809');
+  failRead = true;
+  assert.equal(system.detectSystemProxy(), null);
+  failRead = false;
+  childEnvironment.platform = 'darwin';
+  fixture = 'HTTPEnable : 1\nHTTPProxy : ::1\nHTTPPort : 10808\nHTTPSEnable : 1\nHTTPSProxy : 127.0.0.1\nHTTPSPort : 10809';
+  const macProxy = system.detectSystemProxy();
+  assert.deepEqual([macProxy.HTTP_PROXY, macProxy.HTTPS_PROXY], ['http://[::1]:10808', 'http://127.0.0.1:10809']);
+  assert.equal(osCalls.at(-1).command, 'scutil');
+
+  const policy = evaluate('export * from "./src/main/upstream/upstream-doc-tools/process-gone-policy.ts"');
+  for (const type of ['GPU', 'Utility']) {
+    const watchdog = new policy.ChildProcessGoneReportPolicy();
+    const crashed = { reason: 'crashed', type, exitCode: 7 };
+    assert.deepEqual([0, 2, 50].map(time => watchdog.shouldReport(crashed, false, time)), [false, false, true]);
+    assert.equal(watchdog.shouldReport(crashed, false, 70_000), false);
+    assert.equal(watchdog.shouldReport(crashed, true, 70_001), false);
+    assert.equal(watchdog.shouldReport({ ...crashed, reason: 'clean-exit' }, false), false);
+  }
+  assert.equal(policy.shouldReportRenderProcessGone({ reason: 'crashed' }, false), true);
+  for (const reason of ['clean-exit', 'killed']) assert.equal(policy.shouldReportRenderProcessGone({ reason }, false), false);
+  assert.equal(policy.shouldReportRenderProcessGone({ reason: 'crashed' }, true), false);
+
+  const logs = [], notices = [], children = [];
+  childProcess.spawn = (_command, args, options) => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 101 + children.length, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
+      exit(code, signal = null) { this.exitCode = code; this.signalCode = signal; this.emit('exit', code, signal); },
+      kill(signal) { this.killedByOwner = true; queueMicrotask(() => this.exit(null, signal)); return true; },
+    });
+    children.push({ args, options, child });
+    return child;
+  };
+  const { RuntimeSupervisor } = evaluate('export { RuntimeSupervisor } from "./src/main/runtime-client.ts"', {
+    ...override, electron: {}, 'node:fs': { existsSync: () => true },
+  }, globals);
+  const supervisor = new RuntimeSupervisor({ appRoot: shellRoot, dataDir: shellRoot, preferredPort: 9876,
+    provider: () => ({ pricing: '{"synthetic":true}', apiKey: 'synthetic-key', baseUrl: 'https://provider.invalid/' }),
+    onLog: (line) => logs.push(line), onRuntimeCrashes: (items) => notices.push(snapshot(items)),
+  });
+  let healthy = true;
+  const health = createServer((_req, res) => { res.statusCode = healthy ? 200 : 503; res.end('direct'); });
+  health.listen(0, '127.0.0.1');
+  await once(health, 'listening');
+  const ready = (child) => child.stdout.write('JUSCITE_READY ' + JSON.stringify({ port: health.address().port }) + '\n');
+  let proxyRequests = [];
+  const proxyServer = createServer();
+  proxyServer.on('connect', (req, socket) => {
+    proxyRequests.push(req.url);
+    socket.end('HTTP/1.1 403 Synthetic proxy observed\r\nContent-Length: 0\r\n\r\n');
+  });
+  proxyServer.listen(0, '127.0.0.1');
+  await once(proxyServer, 'listening');
+  try {
+    childEnvironment.env = { https_proxy: 'http://127.0.0.1:' + proxyServer.address().port, NO_PROXY: 'leave-direct.invalid' };
+    const readCount = osCalls.length;
+    const concurrent = Array.from({ length: 10 }, () => supervisor.start());
+    assert.equal(children.length, 1);
+    const explicit = children[0].options.env;
+    assert.equal(explicit.https_proxy, childEnvironment.env.https_proxy);
+    assert.equal(explicit.HTTP_PROXY, undefined);
+    assert.equal(osCalls.length, readCount, '显式代理完全跳过系统探测');
+    assert.equal(explicit.NODE_USE_ENV_PROXY, '1');
+    assert.match(explicit.NO_PROXY, /^leave-direct\.invalid,localhost,127\.0\.0\.1,/);
+    assert.equal(explicit.JUSCITE_MODEL_PRICING, '{"synthetic":true}');
+    assert.equal(children[0].options.windowsHide, true);
+    const gateURL = new URL('../runtime/dist/server/outbound-fetch.js', import.meta.url).href;
+    const nodeCheck = [
+      'import assert from "node:assert/strict";',
+      'const { installOutboundFetchGate } = await import(' + JSON.stringify(gateURL) + ');',
+      'const seen = []; installOutboundFetchGate(target => { seen.push(target); if (target.includes("refused")) throw new Error("blocked"); });',
+      'await assert.rejects(fetch("https://refused.invalid"), /blocked/);',
+      'await assert.rejects(fetch("https://through-proxy.invalid"));',
+      'assert.equal(await (await fetch("http://127.0.0.1:' + health.address().port + '/health")).text(), "direct");',
+      'assert.deepEqual(seen, ["runtime-fetch:refused.invalid", "runtime-fetch:through-proxy.invalid"]);',
+    ].join('\n');
+    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', nodeCheck], {
+      env: { SystemRoot: process.env.SystemRoot, ...explicit, HTTP_PROXY: explicit.https_proxy },
+      windowsHide: true, timeout: 10_000,
+    });
+    assert.deepEqual(proxyRequests, ['through-proxy.invalid:443']);
+    children[0].child.stderr.write('listen failed: EADDRINUSE');
+    children[0].child.exit(1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(children.length, 2);
+    const fallback = children[1];
+    assert.equal(fallback.args[fallback.args.indexOf('--port') + 1], '0');
+    ready(children[0].child);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(supervisor.isReady(), false, '旧 child 的 READY 无效');
+    ready(fallback.child);
+    await Promise.all(concurrent);
+    assert.equal(supervisor.currentGeneration(), 1);
+    const crash = (child, code, stderr) => {
+      if (stderr) child.stderr.write(stderr);
+      child.exit(code);
+    };
+    crash(fallback.child, 9);
+    assert.equal(notices.at(-1)[0].count, 1);
+    childEnvironment.env = { NO_PROXY: 'manual.invalid' };
+    for (let i = 1; i < 20; i++) {
+      if (i === 10) {
+        const abi = supervisor.start();
+        crash(children.at(-1).child, 9, 'synthetic NODE_MODULE_VERSION mismatch');
+        await assert.rejects(abi, error => error.code === 'runtime_child_exit');
+      }
+      const attempt = supervisor.start();
+      crash(children.at(-1).child, 9);
+      await assert.rejects(attempt, /runtime_child_exit/);
+    }
+    assert.equal(children.at(-1).options.env.HTTPS_PROXY, 'http://127.0.0.1:10809');
+    assert.match(children.at(-1).options.env.NO_PROXY, /^manual\.invalid,/);
+    assert.equal(logs.filter(line => line === 'runtime exited (code=9 signal=null)').length, 21);
+    assert.equal(logs.filter(line => line.includes('NODE_MODULE_VERSION')).length, 1);
+    assert.equal(logs.filter(line => line.includes('synthetic-key')).length, 0);
+    assert.deepEqual(notices.at(-1).map(({ key, count, exitCode }) => [key, count, exitCode]),
+      [['runtime_child_exit:9', 20, '9'], ['runtime_abi_failure:9', 1, '9']]);
+    assert.deepEqual(snapshot(supervisor.runtimeCrashNotices()), notices.at(-1), '窗口晚挂时得到一份当前快照');
+    const recovered = supervisor.start();
+    ready(children.at(-1).child);
+    await recovered;
+    assert.deepEqual(notices.at(-1), []);
+    assert.equal(supervisor.currentGeneration(), 2);
+    healthy = false;
+    const beforeWatchdog = children.length;
+    await supervisor.probeOnce();
+    await supervisor.probeOnce();
+    assert.equal(children.length, beforeWatchdog);
+    const thirdProbe = supervisor.probeOnce();
+    while (children.length === beforeWatchdog) await new Promise(resolve => setImmediate(resolve));
+    healthy = true;
+    ready(children.at(-1).child);
+    await thirdProbe;
+    assert.equal(children.length, beforeWatchdog + 1);
+    assert.equal(supervisor.currentGeneration(), 3);
+    assert.deepEqual(snapshot(supervisor.runtimeCrashNotices()), []);
+    crash(children.at(-1).child, 9);
+    assert.equal(notices.at(-1)[0].count, 1);
+    const cleanExit = supervisor.start();
+    crash(children.at(-1).child, 0);
+    await assert.rejects(cleanExit, /runtime_child_exit/);
+    assert.equal(notices.at(-1)[0].count, 1);
+    const credential = 'fake-proxy-user:fake-proxy-password';
+    childEnvironment.env = { HTTPS_PROXY: 'http://' + credential + '@' };
+    const malformed = supervisor.start();
+    const current = children.at(-1);
+    let stderr;
+    try {
+      await promisify(execFile)(process.execPath, ['-e', 'process.exit(0)'], {
+        env: { SystemRoot: process.env.SystemRoot, ...current.options.env }, windowsHide: true, timeout: 10_000,
+      });
+      assert.fail('无主机的合成代理配置应由 Node 拒绝');
+    } catch (error) {
+      stderr = error.stderr;
+    }
+    assert.equal(typeof stderr === 'string' && stderr.includes('ERR_INVALID_URL') && stderr.includes(credential), true);
+    const startInput = stderr.split(/\r?\n/).find(line => line.includes(credential));
+    const split = startInput.indexOf(credential) + 12;
+    current.child.stderr.write(startInput.slice(0, split));
+    current.child.stderr.write(startInput.slice(split) + '\n');
+    current.child.stdout.write('synthetic echo ' + credential + '\n');
+    current.child.exit(1);
+    await assert.rejects(malformed, error => error.code === 'runtime_child_exit'
+      && error.message.includes('<redacted>') && !error.message.includes(credential));
+    assert.equal(logs.some(line => line.includes('fake-proxy-user') || line.includes('fake-proxy-password')), false);
+    assert.equal(JSON.stringify(notices).includes(credential), false);
+  } finally {
+    await supervisor.stop();
+    for (const server of [health, proxyServer]) {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+
+  const { JSDOM } = createRequire(import.meta.url)('jsdom');
+  const react = shellRequire('react');
+  const { createRoot } = shellRequire('react-dom/client');
+  const dom = new JSDOM('<main></main>');
+  const prior = Object.fromEntries(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  let modelListCalls = 0;
+  let respond = { ok: false, message: '隐私保护已开启' };
+  dom.window.dsGui = { fetchEndpointModels: async () => { modelListCalls += 1; return respond; } };
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const root = createRoot(dom.window.document.querySelector('main'));
+  try {
+    const { ModelSettingsSection, normalizeAppSettings } = evaluate([
+      'export { ModelSettingsSection } from "./src/renderer/src/components/settings-section-model.tsx";',
+      'export { normalizeAppSettings } from "./src/shared/app-settings.ts";',
+    ].join('\n'), {}, { window: dom.window, document: dom.window.document });
+    const form = normalizeAppSettings({});
+    form.provider.providers = ['deepseek', 'minimax', 'qwen'].map(id => ({
+      id, baseUrl: 'https://models.invalid/v1', apiKey: id === 'qwen' ? 'synthetic-qwen' : '',
+      models: [], endpointFormat: 'chat_completions',
+    }));
+    form.credentialStatus = { 'provider.providers[2].apiKey': { configured: true } };
+    await react.act(async () => root.render(react.createElement(ModelSettingsSection, { ctx: { form, juscite: form.agents.juscite } })));
+    const document = dom.window.document;
+    const cards = [...document.querySelectorAll('section[aria-label="选择厂商"] button')];
+    assert.match(cards[0].textContent, /已配置，未测试/);
+    assert.match(cards[1].textContent, /DeepSeek/i);
+    assert.match(cards[2].textContent, /MiniMax/i);
+    assert.equal(modelListCalls, 0);
+    const button = (label) => [...document.querySelectorAll('button')].find(node => node.textContent.includes(label));
+    await react.act(async () => cards[1].click());
+    await react.act(async () => button('测试连接并拉取清单').click());
+    assert.match(document.querySelector('[role=alert]').textContent, /DeepSeek.*密钥/i);
+    assert.equal(modelListCalls, 0, '未配置和切卡均无模型请求');
+    await react.act(async () => cards[0].click());
+    assert.equal(modelListCalls, 0);
+    await react.act(async () => button('测试连接并拉取清单').click());
+    assert.equal(modelListCalls, 1);
+    assert.match(document.querySelector('[role=alert]').textContent, /隐私保护已开启/);
+    assert.equal(document.querySelector('input[aria-label="接口地址"]').value, 'https://models.invalid/v1');
+    respond = { ok: true, modelIds: ['synthetic-valid-model'] };
+    await react.act(async () => button('测试连接并拉取清单').click());
+    assert.equal(document.querySelector('select[aria-label="默认对话模型"]').value, 'synthetic-valid-model');
+  } finally {
+    await react.act(async () => root.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of Object.entries(prior)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});
