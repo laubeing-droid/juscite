@@ -312,8 +312,15 @@ export class GuiToolContext {
     guiPlan?: import('../shared/gui-plan.js').GuiPlanContext;
   } | undefined {
     const fresh = this.records.filter((r) => Date.now() - r.at < RECORD_TTL_MS && r.tool === tool);
+    const activeExact = fresh.filter((record) => {
+      const turn = record.turnId ? store.getTurn(record.turnId) : undefined;
+      return turn?.status === 'running' && turn.thread_id === record.threadId;
+    });
+    // Stdio supplies a tool name, so equally eligible distinct turns cannot
+    // be distinguished by the recency of their recorded parts.
+    if (new Set(activeExact.map((record) => record.turnId)).size > 1) return undefined;
     const hit: Pick<GuiRecord, 'threadId' | 'turnId' | 'callId'> | undefined =
-      fresh.at(-1) ??
+      activeExact.at(-1) ?? fresh.at(-1) ??
       (() => {
         const running = this.activeTurns.filter((t) => store.getTurn(t.turnId)?.status === 'running');
         const only = running.length === 1 ? running[0] : undefined;

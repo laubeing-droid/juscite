@@ -632,8 +632,12 @@ export function createMaintenanceActions(
   },
 
   resolveApproval: async (blockId, decision) => {
-    const { blocks } = get()
-    const block = blocks.find((b) => b.id === blockId)
+    const { blocks, activeThreadId, sidePanel, sideConversations } = get()
+    const side = sidePanel.activeSideId ? sideConversations[sidePanel.activeSideId] : undefined
+    const mainBlock = blocks.find((b) => b.id === blockId)
+    const sideBlock = side?.parentThreadId === activeThreadId ? side?.blocks.find((b) => b.id === blockId) : undefined
+    const block = mainBlock ?? sideBlock
+    const sideId = mainBlock ? undefined : side?.threadId
     if (!block || block.kind !== 'approval' || block.status !== 'pending') return
     const p = getProvider()
     if (typeof p.submitApprovalDecision !== 'function') {
@@ -646,30 +650,37 @@ export function createMaintenanceActions(
         decision === 'allow' ? 'allow' : 'deny',
         false
       )
-      set((s) => ({
-        blocks: s.blocks.map((b) =>
-          b.id === blockId && b.kind === 'approval'
-            ? { ...b, status: decision === 'allow' ? ('allowed' as const) : ('denied' as const) }
-            : b
-        )
-      }))
+      set((s) => {
+        const status = decision === 'allow' ? 'allowed' : 'denied'
+        const update = (block: (typeof s.blocks)[number]): (typeof s.blocks)[number] =>
+          block.id === blockId && block.kind === 'approval' && block.status === 'pending' ? { ...block, status } : block
+        const current = sideId ? s.sideConversations[sideId] : undefined
+        return sideId
+          ? current ? { sideConversations: { ...s.sideConversations, [sideId]: { ...current, blocks: current.blocks.map(update) } } } : {}
+          : { blocks: s.blocks.map(update) }
+      })
     } catch (e) {
       const msg = formatRuntimeError(e)
       void window.dsGui.logError('approval', 'Failed to submit approval decision', {
         message: msg,
         blockId
       }).catch(() => undefined)
-      set((s) => ({
-        error: msg,
-        ...(shouldOpenSettingsForError(e)
-          ? { route: 'settings' as const, settingsSection: 'agents' as const }
-          : {}),
-        blocks: s.blocks.map((b) =>
-          b.id === blockId && b.kind === 'approval'
-            ? { ...b, status: 'error' as const, errorMessage: msg }
-            : b
-        )
-      }))
+      set((s) => {
+        const current = sideId ? s.sideConversations[sideId] : undefined
+        return {
+          error: msg,
+          ...(shouldOpenSettingsForError(e)
+            ? { route: 'settings' as const, settingsSection: 'agents' as const }
+            : {}),
+          ...(sideId
+            ? current ? { sideConversations: { ...s.sideConversations, [sideId]: { ...current, error: msg } } } : {}
+            : { blocks: s.blocks.map((b) =>
+              b.id === blockId && b.kind === 'approval' && b.status === 'pending'
+                ? { ...b, status: 'error' as const, errorMessage: msg }
+                : b
+            ) })
+        }
+      })
     }
   },
 

@@ -1219,18 +1219,41 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
         ? t('approvalAllowed')
         : block.status === 'denied'
           ? t('approvalDenied')
-          : block.status === 'error'
-            ? t('approvalFailed')
-            : t('approvalPending')
+          : block.status === 'expired'
+            ? t('approvalExpired', { defaultValue: '审批已过期' })
+            : block.status === 'cancelled'
+              ? t('approvalCancelled', { defaultValue: '审批已取消' })
+              : block.status === 'error'
+                ? t('approvalFailed')
+                : t('approvalPending')
     return (
       <div
         className={`rounded-[22px] border px-4 py-4 leading-6 shadow-[0_12px_30px_rgba(86,103,136,0.04)] ${
-          block.status === 'error'
+          block.status === 'error' || block.status === 'denied'
             ? 'border-[color-mix(in_srgb,var(--ds-danger)_50%,transparent)] bg-[var(--ds-danger-soft)]'
             : 'border-[color-mix(in_srgb,var(--ds-accent)_35%,transparent)] bg-[linear-gradient(180deg,var(--ds-approval-wash-from),var(--ds-approval-wash-to))] text-ds-ink'
         }`}
       >
-        <div className="font-semibold text-accent">{t('approvalTitle')}</div>
+        <div className="flex flex-wrap items-center gap-2 font-semibold text-accent">
+          {t('approvalTitle')}
+          {block.risk ? (
+            <span data-approval-risk={block.risk.level} className={block.risk.level === 'critical'
+              ? 'rounded border border-ds-danger px-1.5 text-[11px] text-ds-danger'
+              : 'rounded border border-ds-border px-1.5 text-[11px] text-ds-muted'}>
+              {t('approvalRisk.' + block.risk.level, { defaultValue: { low: '低风险', medium: '中风险', high: '高风险', critical: '极高风险' }[block.risk.level] })}
+            </span>
+          ) : null}
+        </div>
+        {block.risk?.impact.length ? (
+          <dl className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-ds-muted">
+            {block.risk.impact.map(({ kind, path, value }, index) => (
+              <div key={path + ':' + index} className="flex gap-1">
+                <dt>{t('approvalImpact.' + kind, { defaultValue: { count: '影响数量', amount: '金额', deadline: '期限', status: '变更状态' }[kind] })}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         {block.toolName ? (
           <div className="mt-1 text-[12px] text-ds-muted">
             {t('approvalTool', { name: block.toolName })}

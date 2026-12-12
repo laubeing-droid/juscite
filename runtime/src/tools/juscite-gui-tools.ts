@@ -812,6 +812,7 @@ export interface ToolDef {
   /** Original defineTool policy space. Drives the executor's approval ask
    * (approval-gate.ts askToolApproval); omitted = pre-B3 on-request face. */
   policy: 'auto' | 'on-request' | 'never';
+  readOnly?: boolean;
   /** B6: the third parameter is the original execute(args,ctx,onUpdate)
    * streaming callback (built per call by createToolStream; no-op when the
    * context carries no turnId/callId). */
@@ -832,6 +833,7 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
     description: 'Get the current goal for this thread, including status, budgets, usage, and remaining token budget.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     policy: 'on-request',
+    readOnly: true,
     run: (_args, ctx) => getGoal(ctx),
   },
   {
@@ -870,6 +872,7 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
     description: 'Return the current thread todo list. Use this to inspect structured progress state.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     policy: 'on-request',
+    readOnly: true,
     run: (_args, ctx) => todoList(ctx),
   },
   {

@@ -14,6 +14,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { EventBus } from '../server/events.js';
+import type { ApprovalGate } from '../server/approval-gate.js';
 import type { Store } from '../store/db.js';
 import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
@@ -25,6 +26,7 @@ import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attac
 
 export interface StartTurnParams {
   budget?: TurnBudget;
+  background?: boolean;
   prompt: string;
   /** P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
    * toolId 白名单；形状在此门校验（非空 string 数组），排队/重开按持久化
@@ -110,7 +112,12 @@ export class TurnManager {
      * call), not silent. Same exemption shape as the A7 gate; the hard cap
      * still bounds the wait. */
     private delegation?: { pendingOfTurn(turnId: string): boolean },
+    private approvalGate?: ApprovalGate,
   ) {}
+
+  signalOfRun(turnId: string | undefined): AbortSignal | undefined {
+    return turnId ? this.aborts.get(turnId)?.signal : undefined;
+  }
 
   startTurn(threadId: string, params: StartTurnParams, options: StartTurnOptions = {}): StartTurnResponse {
     const thread = this.store.getThread(threadId);
@@ -131,6 +138,9 @@ export class TurnManager {
         allow.length > 0 &&
         allow.every((id) => typeof id === 'string' && id.trim() !== '' && !/\s/.test(id));
       if (!valid) throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
+    }
+    if (params.background !== undefined && typeof params.background !== 'boolean') {
+      throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
     }
     const budget = params.budget;
     if (budget !== undefined && (
@@ -194,6 +204,7 @@ export class TurnManager {
         displayText: params.displayText ?? params.prompt,
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         ...(budget ? { budget } : {}),
+        ...(params.background === true ? { background: true } : {}),
         // #101: quote blocks persist on the item (single truth - what the
         // door validated is what the wire face echoes and what the delegates
         // inject at session assembly).
@@ -273,6 +284,7 @@ export class TurnManager {
       || !isDeepStrictEqual((normalizedQuotes?.ok ? normalizedQuotes.refs : []), item.quoted ?? [])
       || !isDeepStrictEqual(params.toolPolicy, item.toolPolicy)
       || !isDeepStrictEqual(params.budget, item.budget)
+      || (params.background === true) !== (item.background === true)
       || digest !== item.inlineRequestDigest
       || !isDeepStrictEqual(suppliedIds, ids.slice(0, ids.length - inlineCount))) {
       throw new RuntimeApiError('turn_request_conflict', 'clientRequestId was already used for a different request', 409);
@@ -319,6 +331,7 @@ export class TurnManager {
           prompt: userItem.text ?? '',
           ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
           ...(userItem.budget ? { budget: userItem.budget } : {}),
+          ...(userItem.background === true ? { background: true } : {}),
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
           ...(userItem.attachmentIds?.length ? { attachmentIds: userItem.attachmentIds } : {}),
           ...(userItem.quoted?.length ? { quoted: userItem.quoted } : {}),
@@ -420,7 +433,9 @@ export class TurnManager {
     // Watchdog tick: 5s at the 150s default; an env-override (probe) silence
     // budget scales the tick down proportionally so short budgets actually trip.
     const watchdogTickMs = Math.min(5_000, Math.max(50, Math.round(SILENCE_MS / 10)));
+    let waitingForApproval = false;
     const watchdog = setInterval(() => {
+      if (waitingForApproval) return;
       // A7: a turn parked on a pending user input waits for a HUMAN - that is
       // not kernel silence (original: the 150s covered model.stream() only;
       // awaitUserInput parked outside it). The hard cap still bounds the wait.
@@ -431,7 +446,23 @@ export class TurnManager {
       if (this.delegation?.pendingOfTurn(turn.id)) return;
       if (Date.now() - lastActivity > SILENCE_MS) trip('silence');
     }, watchdogTickMs);
-    const hardcap = setTimeout(() => trip('hardcap'), HARD_CAP_MS);
+    let budgetRemaining = HARD_CAP_MS;
+    let budgetStarted = Date.now();
+    let hardcap = setTimeout(() => trip('hardcap'), budgetRemaining);
+    const stopWatchingApproval = params.background && this.approvalGate?.watchTurnWait(turn.id, (pending) => {
+      waitingForApproval = pending;
+      const now = Date.now();
+      if (pending) {
+        clearTimeout(hardcap);
+        budgetRemaining -= now - budgetStarted;
+        if (budgetRemaining <= 0) trip('hardcap');
+      } else {
+        // Human wait includes even a short park between two watchdog ticks.
+        lastActivity = now;
+        budgetStarted = now;
+        hardcap = setTimeout(() => trip('hardcap'), Math.max(0, budgetRemaining));
+      }
+    });
 
     // rejecting this promise wins the race when a guardrail trips, so the turn
     // converges promptly even while the delegate promise is still pending
@@ -577,7 +608,9 @@ export class TurnManager {
       this.finishTurn(turn.id, 'failed', message);
     } finally {
       clearInterval(watchdog);
+      if (stopWatchingApproval) stopWatchingApproval();
       clearTimeout(hardcap);
+      this.approvalGate?.expireTurn(turn.id, signal.aborted ? 'cancelled' : 'expired');
       // #165 S4.1 ④⑦：本回合释放模型流名额；此时委托的订阅/工具/终态已收尾
       // （runTurn 返回 = delegate.execute 已 resolve）——此后才按 FIFO 派发下
       // 一条 queued（「前轮结束且 Pi 上一 run 收尾才发 Pi」的结构性落点）。
@@ -643,6 +676,7 @@ export class TurnManager {
     // flip the terminal event to turn_completed (original semantics: interrupt
     // ends the turn with turn_aborted, arch01 §2.4)
     this.store.updateTurn(turnId, { status: 'aborted', error: `interrupt:${reason}` });
+    this.approvalGate?.expireTurn(turnId, 'cancelled');
     this.steerDigests.delete(turnId);
     this.queuedCookies.delete(turnId);
     if (discard && !wasQueued) this.discardTurnItems(threadId, turnId);

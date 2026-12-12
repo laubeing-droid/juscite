@@ -1,5 +1,6 @@
 import type {
   AgentProvider,
+  BackgroundTurn,
   ChatBlock,
   NormalizedThread,
   QuotedRef,
@@ -149,6 +150,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
   async listThreads(options: ThreadListOptions = {}): Promise<NormalizedThread[]> {
     const query = buildQuery({
       limit: options.limit ?? 50,
+      sideParentId: options.sideParentId,
       search: options.search,
       include_archived: options.includeArchived,
       archived_only: options.archivedOnly
@@ -169,6 +171,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
     title?: string
     mode?: JusciteThreadMode
     model?: string
+    sideParentId?: string
   }): Promise<NormalizedThread> {
     const settings = await rendererRuntimeClient.getSettings()
     const runtime = getJusciteRuntimeSettings(settings)
@@ -178,6 +181,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
       JSON.stringify({
         workspace: input.workspace || settings.workspaceRoot || '~',
         title: input.title,
+        sideParentId: input.sideParentId,
         model: input.model?.trim() || runtime.model,
         mode: normalizeThreadMode(input.mode),
         approvalPolicy: runtime.approvalPolicy,
@@ -198,6 +202,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
     latestSeq: number
     threadStatus?: string
     latestTurnId?: string
+    backgroundTurns?: BackgroundTurn[]
     latestUserMessageId?: string
     turnDurationByUserId?: Record<string, number>
     usage?: ThreadUsageSnapshot
@@ -247,6 +252,17 @@ export class JusciteRuntimeProvider implements AgentProvider {
       latestSeq: thread.latestSeq ?? 0,
       threadStatus: thread.status ?? latestTurn?.status,
       latestTurnId: latestTurn?.id,
+      backgroundTurns: turns.filter((turn) => turn.background).map((turn) => {
+        const active = turn.items?.filter((item) => item.kind === 'approval' && item.status === 'pending') ?? []
+        const expirations = active.flatMap((item) => item.expiresAt === undefined ? [] : [item.expiresAt])
+        const assistant = turn.items?.findLast((item) => item.kind === 'assistant_text' && item.text?.trim())
+        return {
+          id: turn.id,
+          status: turn.status === 'running' && active.length ? 'waiting' : turn.status,
+          ...(assistant ? { assistantItemId: assistant.id } : {}),
+          ...(expirations.length ? { expiresAt: Math.min(...expirations) } : {})
+        }
+      }),
       latestUserMessageId,
       goal: thread.goal ? goalFromCore(thread.goal) : null,
       todos: thread.todos ? todosFromCore(thread.todos) : null
@@ -261,6 +277,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
       model?: string
       reasoningEffort?: string
       displayText?: string
+      background?: boolean
       guiPlan?: {
         operation: 'draft' | 'refine'
         workspaceRoot: string
@@ -281,6 +298,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
     }
   ): Promise<{ turnId: string; threadId: string; userMessageItemId?: string; queued?: boolean }> {
     const body: Record<string, unknown> = { prompt: text, model: options?.model }
+    if (options?.background === true) body.background = true
     if (options?.queue === true) {
       body.queue = true
     }
@@ -943,7 +961,7 @@ export class JusciteRuntimeProvider implements AgentProvider {
   private async handleApprovalRequest(event: CoreRuntimeEventJson, sink: ThreadEventSink): Promise<void> {
     const approvalId = event.approvalId ?? event.itemId ?? ''
     if (!approvalId) return
-    try {
+    if (!event.background) try {
       const settings = await rendererRuntimeClient.getSettings()
       const policy = getJusciteRuntimeSettings(settings).approvalPolicy
       switch (policy) {
@@ -965,6 +983,9 @@ export class JusciteRuntimeProvider implements AgentProvider {
       approvalId,
       summary: event.summary ?? 'Approval required',
       toolName: event.toolName,
+      background: event.background,
+      risk: event.risk,
+      expiresAt: event.expiresAt,
       ...(event.child ? { meta: { child: event.child } } : {})
     })
   }

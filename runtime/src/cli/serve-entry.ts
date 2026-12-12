@@ -518,6 +518,7 @@ function main(): void {
     attachmentStore ? createAttachmentTurnResolver(attachmentStore, config.model) : undefined,
     // A8: a parent turn parked on its child agent is not silent (lazy ref)
     { pendingOfTurn: (turnId: string) => delegation?.pendingOfTurn(turnId) ?? false },
+    gate,
   );
 
   // A8 子代理委派 (ROADMAP B7): the child-agent runtime - child runs are real
@@ -551,6 +552,11 @@ function main(): void {
   let recovered = 0;
   for (const t of store.listRunningTurns()) {
     store.updateTurn(t.id, { status: 'aborted', error: 'interrupt:disposed' });
+    for (const item of store.listItemsOfTurn(t.id)) {
+      if (item.kind === 'approval' && item.status === 'pending') {
+        store.updateItem(item.id, { status: 'cancelled', finishedAt: new Date().toISOString() });
+      }
+    }
     bus.emit(t.thread_id, 'turn_aborted', { status: 'aborted', reason: 'disposed' }, { turnId: t.id });
     recovered += 1;
   }

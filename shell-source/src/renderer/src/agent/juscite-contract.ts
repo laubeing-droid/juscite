@@ -305,6 +305,7 @@ export type CoreWebSourceJson = {
 
 export type CoreTurnJson = {
   id: string
+  background?: boolean
   threadId: string
   status: CoreTurnStatus
   reason?: import('./types').InterruptReason
@@ -347,6 +348,8 @@ export type CoreTurnItemJson = {
   output?: unknown
   isError?: boolean
   approvalId?: string
+  risk?: import('./types').ApprovalRisk
+  expiresAt?: number
   inputId?: string
   prompt?: string
   questions?: Array<{
@@ -515,6 +518,9 @@ export type CoreRuntimeEventJson = {
   itemId?: string
   item?: CoreTurnItemJson
   approvalId?: string
+  risk?: import('./types').ApprovalRisk
+  expiresAt?: number
+  background?: boolean
   toolName?: string
   callId?: string
   readyCount?: number

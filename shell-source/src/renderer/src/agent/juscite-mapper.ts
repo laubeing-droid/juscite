@@ -452,6 +452,27 @@ function toolBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeMetad
   }
 }
 
+export function upsertApprovalBlock(blocks: ChatBlock[], req: import('./types').ApprovalRequestPayload): ChatBlock[] {
+  const index = blocks.findIndex((block) => block.kind === 'approval' && block.approvalId === req.approvalId)
+  const old = blocks[index]
+  const status = req.status ?? 'pending'
+  if (!old && status !== 'pending' && !req.background) return blocks
+  if (old?.kind === 'approval' && old.status !== 'pending' && status === 'pending') return blocks
+  const block: ChatBlock = {
+    kind: 'approval',
+    id: old?.id ?? 'approval-' + req.approvalId,
+    createdAt: old?.createdAt ?? new Date().toISOString(),
+    approvalId: req.approvalId,
+    summary: req.summary,
+    toolName: req.toolName,
+    status,
+    ...(req.meta ? { meta: req.meta } : {}),
+    ...(req.risk ? { risk: req.risk } : {}),
+    ...(req.expiresAt ? { expiresAt: req.expiresAt } : {})
+  }
+  return index === -1 ? [...blocks, block] : blocks.map((item, i) => i === index ? { ...item, ...block } : item)
+}
+
 export function mergeChatBlocks(blocks: ChatBlock[]): ChatBlock[] {
   const merged: ChatBlock[] = []
   const toolIndexes = new Map<string, number>()
@@ -629,8 +650,10 @@ function approvalBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeM
     approvalId: item.approvalId ?? item.id,
     summary: item.summary?.trim() || 'Approval required',
     toolName: item.toolName,
+    ...(item.risk ? { risk: item.risk } : {}),
+    ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}),
     status:
-      item.status === 'allowed' || item.status === 'denied'
+      item.status === 'allowed' || item.status === 'denied' || item.status === 'expired' || item.status === 'cancelled'
         ? item.status
         : item.status === 'failed'
           ? 'error'
@@ -1136,6 +1159,19 @@ export async function dispatchJusciteRuntimeEvent(
 	    }
     case 'approval_requested':
       await handleApprovalRequest(event, sink)
+      return
+    case 'approval_resolved':
+      if (event.approvalId && (event.status === 'allowed' || event.status === 'denied' || event.status === 'expired' || event.status === 'cancelled')) {
+        sink.onApproval({
+          approvalId: event.approvalId,
+          summary: event.summary ?? '',
+          toolName: event.toolName,
+          status: event.status,
+          background: event.background,
+          risk: event.risk,
+          expiresAt: event.expiresAt
+        })
+      }
       return
     case 'user_input_requested':
       sink.onUserInput(

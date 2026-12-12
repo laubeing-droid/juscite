@@ -37,7 +37,7 @@
 import type { Store } from '../store/db.js';
 import type { EventBus } from '../server/events.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
-import { askToolApproval } from '../server/approval-gate.js';
+import { runToolWithApproval } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { askUserInput } from '../server/user-input-gate.js';
 import { USER_INPUT_TOOL_NAMES } from '../server/gui-tools.js';
@@ -257,30 +257,25 @@ export class PiToolCatalog {
               ? new ToolResultIsError({ inputId: resolution.inputId, status: 'cancelled' })
               : { inputId: resolution.inputId, status: resolution.status, answers: resolution.answers };
           } else {
-            // A6：审批只由现有链执行一次（askToolApproval 直驱，显式回合归属；
-            // ApprovalGate TTL/裁决面零变化）。
-            const approval = await askToolApproval(this.deps.gate, this.deps.store, this.deps.bus, this.deps.approvalPolicy, {
+            output = await runToolWithApproval(this.deps.gate, this.deps.store, this.deps.bus, this.deps.approvalPolicy, {
               threadId: turn.threadId,
               turnId: turn.turnId,
+              callId: toolCallId,
               tool: def.name,
               args,
               toolPolicy: def.policy,
-            });
-            if (approval.required && approval.decision !== 'allow') {
-              return {
-                content: boundToolPayloadText({ error: `tool ${def.name} not approved (${approval.decision}) - approval ${approval.approvalId}` }),
-                isError: true,
-              };
-            }
-            // B6 流式：同一 /v1/runtime/tool-updates 面（callId=Pi toolCallId）。
-            const onUpdate = createToolStream(def.name, ctx);
-            output = await def.run(args, ctx, onUpdate);
-            await finalizeToolStream(
-              def.name,
-              ctx,
-              output instanceof ToolResultIsError ? output.output : output,
-              output instanceof ToolResultIsError,
-            );
+              schema: def.inputSchema,
+            }, async () => {
+              const onUpdate = createToolStream(def.name, ctx);
+              const result = await def.run(args, ctx, onUpdate);
+              await finalizeToolStream(
+                def.name,
+                ctx,
+                result instanceof ToolResultIsError ? result.output : result,
+                result instanceof ToolResultIsError,
+              );
+              return result;
+            }, { signal: signal ? AbortSignal.any([signal, turn.signal]) : turn.signal });
           }
           // 已提交写操作以业务回执记账：执行已完成时结果照常返回（取消不虚构
           // 回滚；Pi 侧按 aborted 终态收敛，账面保留真实业务回执）。
@@ -359,23 +354,21 @@ export class PiToolCatalog {
             isError: true,
           };
         }
-        const approval = await askToolApproval(this.deps.gate, this.deps.store, this.deps.bus, this.deps.approvalPolicy, {
-          threadId: turn.threadId,
-          turnId: turn.turnId,
-          tool: record.normalizedName,
-          args,
-          toolPolicy: record.policy,
-        });
-        if (approval.required && approval.decision !== 'allow') {
-          return {
-            content: boundToolPayloadText({ error: `tool ${record.normalizedName} not approved (${approval.decision}) - approval ${approval.approvalId}` }),
-            isError: true,
-          };
-        }
         try {
-          // 出站闸/脱敏/重连 single-flight/PIT #61（含 MCP_WRITE_RESULT_UNKNOWN
-          // 具名）全在 provider.callTool；signal 透传底层 SDK（取消贯通）。
-          const result = await this.deps.mcp!.callTool(record.toolId, args, { signal });
+          this.deps.mcp!.assertToolOutbound(record);
+          const callSignal = signal ? AbortSignal.any([signal, turn.signal]) : turn.signal;
+          const result = await runToolWithApproval(this.deps.gate, this.deps.store, this.deps.bus, this.deps.approvalPolicy, {
+            threadId: turn.threadId,
+            turnId: turn.turnId,
+            callId: toolCallId,
+            tool: record.normalizedName,
+            toolId: record.toolId,
+            args,
+            toolPolicy: record.policy,
+            schema: record.inputSchema,
+            annotations: record.annotations,
+            readOnly: record.annotations?.readOnlyHint === true,
+          }, () => this.deps.mcp!.callTool(record.toolId, args, { signal: callSignal }), { signal: callSignal });
           const isError = Boolean(result && typeof result === 'object' && (result as Record<string, unknown>).isError === true);
           return {
             content: boundToolPayloadText(result),
@@ -397,27 +390,12 @@ export class PiToolCatalog {
 
   private proxyQuartetDeclarations(turn: PiTurnToolContext): PiToolDeclaration[] {
     const mcp = this.deps.mcp!;
-    const search = (name: string, description: string, parameters: Record<string, unknown>, policy: 'auto' | 'on-request', run: (args: Record<string, unknown>, toolCallId: string, signal: AbortSignal | undefined) => Promise<{ content: string; isError?: boolean }>): PiToolDeclaration => ({
+    const search = (name: string, description: string, parameters: Record<string, unknown>, run: (args: Record<string, unknown>, toolCallId: string, signal: AbortSignal | undefined) => Promise<{ content: string; isError?: boolean }>): PiToolDeclaration => ({
       name,
       description,
       parameters,
       execute: async (toolCallId, args, signal) => {
         if (signal?.aborted || turn.signal.aborted) return cancelledResult(name, toolCallId);
-        if (policy === 'on-request') {
-          const approval = await askToolApproval(this.deps.gate, this.deps.store, this.deps.bus, this.deps.approvalPolicy, {
-            threadId: turn.threadId,
-            turnId: turn.turnId,
-            tool: name,
-            args,
-            toolPolicy: policy,
-          });
-          if (approval.required && approval.decision !== 'allow') {
-            return {
-              content: boundToolPayloadText({ error: `tool ${name} not approved (${approval.decision}) - approval ${approval.approvalId}` }),
-              isError: true,
-            };
-          }
-        }
         try {
           return await run(args, toolCallId, signal);
         } catch (err) {
@@ -441,7 +419,6 @@ export class PiToolCatalog {
           },
           required: ['query'],
         },
-        'auto',
         async (args) => {
           const query = typeof args.query === 'string' ? args.query.trim() : '';
           if (!query) return { content: boundToolPayloadText({ error: 'query is required' }), isError: true };
@@ -458,7 +435,6 @@ export class PiToolCatalog {
           properties: { toolId: { type: 'string', description: 'Canonical MCP tool id in the form serverId/toolName.' } },
           required: ['toolId'],
         },
-        'auto',
         async (args) => {
           const toolId = typeof args.toolId === 'string' ? args.toolId.trim() : '';
           const record = mcp.getRecord(toolId);
@@ -477,7 +453,6 @@ export class PiToolCatalog {
           },
           required: ['toolId', 'arguments'],
         },
-        'on-request',
         async (args, _toolCallId, signal) => {
           const toolId = typeof args.toolId === 'string' ? args.toolId.trim() : '';
           const callArgs = args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments)
@@ -509,7 +484,6 @@ export class PiToolCatalog {
         MCP_REFRESH_CATALOG_TOOL_NAME,
         'Refresh the MCP tool catalog and rebuild the local search index.',
         { type: 'object', properties: {} },
-        'auto',
         async () => ({ content: boundToolPayloadText(await mcp.refreshCatalog()) }),
       ),
     ];

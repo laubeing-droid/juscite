@@ -37,6 +37,7 @@ import { runtimeFetch, runtimeToken, runtimeUrl } from './runtime-face.js';
 import { officeFallbackEligible } from './office-fallback-client.js';
 import { JUSCITE_GUI_TOOL_DEFS, boundToolPayloadText, createToolStream, finalizeToolStream, type ToolDef, type ToolUpdateFn } from './juscite-gui-tools.js';
 import { ToolError, ToolResultIsError } from './tool-result.js';
+import { BACKGROUND_APPROVAL_TTL_MS } from '../server/approval-gate.js';
 import { DEFAULT_MCP_SEARCH, type McpSearchConfig } from '../mcp/config.js';
 import {
   MCP_CALL_TOOL_NAME,
@@ -75,7 +76,7 @@ if (!runtimeUrl()) {
  * correlation key for the B6 streaming channel (tool-stream.ts).
  * A9: the resolved context also carries the turn's effective mode and its
  * reserved plan context (gui_plan row) for create_plan. */
-async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; guiPlan?: import('../shared/gui-plan.js').GuiPlanContext }> {
+async function resolveThreadContext(tool: string): Promise<{ threadId: string; turnId?: string; workspace?: string; mode: string; callId?: string; background?: boolean; guiPlan?: import('../shared/gui-plan.js').GuiPlanContext }> {
   // A1233: 受限启动显式绑定线程——不走 gui-tool-context 全局活跃梯子（不按
   // 最后活跃线程误归属）；「已真实选案/选材的线程」核实由 P 侧 workspace 包
   // 提供（A1231），R 只管目录过滤与线程绑定。绑定面无回合上下文（无
@@ -160,7 +161,7 @@ if (RESTRICTED_LAUNCH.active && (!RESTRICTED_LAUNCH.boundThreadId || ALLOW_TOOL_
  * fallback mode - SPEC §6: 未配置审批时的兜底).
  */
 async function approvalAsk(
-  threadId: string,
+  ctx: { threadId: string; turnId?: string; callId?: string; background?: boolean },
   tool: string,
   args: Record<string, unknown>,
   toolPolicy: 'auto' | 'on-request' | 'never',
@@ -171,12 +172,15 @@ async function approvalAsk(
       ...(runtimeToken() ? { authorization: `Bearer ${runtimeToken()}` } : {}),
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ threadId, tool, args, policy: toolPolicy }),
-    signal: AbortSignal.timeout(APPROVAL_ASK_TIMEOUT_MS),
+    body: JSON.stringify({ threadId: ctx.threadId, turnId: ctx.turnId, callId: ctx.callId, tool, args, policy: toolPolicy }),
+    signal: AbortSignal.timeout(ctx.background ? BACKGROUND_APPROVAL_TTL_MS + 15_000 : APPROVAL_ASK_TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => null)) as { required?: boolean; approvalId?: string; decision?: string; message?: string } | null;
   if (res.status === 200) {
-    if (body?.required !== true) return null; // gate not armed (policy not asking)
+    if (body?.required === false) return null;
+    if (body?.required !== true || !body.approvalId || !body.decision) {
+      throw new ToolError('malformed approval response for ' + tool);
+    }
     return { approvalId: String(body.approvalId ?? ''), decision: String(body.decision ?? '') };
   }
   // 409 no running turn / double-park, 5xx runtime trouble: fail closed
@@ -346,7 +350,7 @@ function restrictDynamicTools(tools: DynamicTool[]): DynamicTool[] {
 async function proxyExternalCall(
   toolId: string,
   args: Record<string, unknown>,
-  ctx: { threadId: string; turnId?: string; workspace?: string; callId?: string },
+  ctx: { threadId: string; turnId?: string; workspace?: string; callId?: string; background?: boolean },
 ): Promise<Record<string, unknown> | ToolResultIsError> {
   // 文书域搬迁（2026-11-25）：turnId/workspace/callId 随体透传（gui-tool-context
   // 解析的完整上下文不再在代理面截断；runtime dsh 分支转 exec——线程 scoped
@@ -361,7 +365,7 @@ async function proxyExternalCall(
       ...(ctx.workspace !== undefined ? { workspace: ctx.workspace } : {}),
       ...(ctx.callId !== undefined ? { callId: ctx.callId } : {}),
     },
-    timeoutMs: 180_000,
+    timeoutMs: ctx.background ? BACKGROUND_APPROVAL_TTL_MS + 180_000 : 180_000,
   });
   if (res.status !== 200 || !res.body || typeof res.body !== 'object') {
     throw new ToolError(`MCP tool ${toolId} failed (${res.status}: ${res.body?.message ?? 'no message'})`);
@@ -525,7 +529,7 @@ async function handleRpc(msg: any): Promise<void> {
           // user-input pair is a GUI gate tool - it never enters the approval
           // gate (original policy auto + isInteractiveGuiGateTool exemption,
           // local-tool-host.js:190-196)
-          const approval = USER_INPUT_TOOL_NAMES.has(tool.name) ? null : await approvalAsk(ctx.threadId, tool.name, args, tool.policy);
+          const approval = USER_INPUT_TOOL_NAMES.has(tool.name) ? null : await approvalAsk(ctx, tool.name, args, tool.policy);
           if (approval !== null && approval.decision !== 'allow') {
             throw new ToolError(`tool ${tool.name} not approved (${approval.decision}) - approval ${approval.approvalId}`);
           }

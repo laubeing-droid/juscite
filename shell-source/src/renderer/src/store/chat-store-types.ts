@@ -1,5 +1,6 @@
 import type {
   AttachmentReference,
+  BackgroundTurn,
   ChatBlock,
   NormalizedThread,
   QuotedRef,
@@ -133,6 +134,7 @@ export type SideConversation = {
   input: string
   model: string
   reasoningEffort: string
+  backgroundTurns?: BackgroundTurn[]
   busy: boolean
   turnId: string | null
   userItemId: string | null
@@ -301,7 +303,7 @@ export type ChatState = {
    * #98 业主边界①：options.carryContext 缺省时读面板开关（默认 false=空白
    * 独立新会话）；true=fork 主会话（kernel session fork+历史克隆，带上下文）。
    */
-  spawnSideConversation: (seedText?: string, options?: { carryContext?: boolean }) => Promise<string | null>
+  spawnSideConversation: (seedText?: string, options?: { carryContext?: boolean; background?: boolean }) => Promise<string | null>
   /** #98：切换「带上主会话上下文」面板开关（只影响下一条侧会话的 spawn 路）。 */
   setSideCarryContext: (on: boolean) => void
   /**
@@ -309,7 +311,9 @@ export type ChatState = {
    * thread. The first draft send will create the side thread.
    */
   openSideConversationDraft: () => void
-  sendSideMessage: (sideId: string, text: string) => Promise<boolean>
+  sendSideMessage: (sideId: string, text: string, background?: boolean) => Promise<boolean>
+  recoverBackgroundSides?: (parentId: string) => Promise<void>
+  refreshBackgroundSide?: (sideId: string) => Promise<void>
   interruptSide: (sideId: string) => Promise<void>
   setSideInput: (sideId: string, text: string) => void
   setSideModel: (sideId: string, model: string) => void

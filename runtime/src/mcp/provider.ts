@@ -1070,6 +1070,12 @@ export class McpToolProvider {
    * 一次 callTool）登记进本代 inFlight 集合——重连按代区分在途（旧代在途写
    * 排水等待真实终态后关闭，见 reconnect）；options.signal 透传底层 SDK
    * client（回合/调用取消传播到传输层，已有 API 形状）。 */
+  assertToolOutbound(record: McpCatalogRecord): void {
+    const state = this.states.get(record.serverId);
+    if (!state || this.closing) throw new Error('MCP server ' + record.serverId + ' is not connected');
+    this.gateOutbound(record.serverId, state.server.transport);
+  }
+
   async callTool(
     toolId: string,
     args: Record<string, unknown>,

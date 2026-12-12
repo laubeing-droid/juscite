@@ -21,10 +21,11 @@ import { clearGoal, clearTodos, compactThread, forkThread, getGoal, getTodos, re
 import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES } from './gui-tools.js';
 import { LEGAL_TOOL_NAMES, OFFICECLI_TOOL_IDS, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
-import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
+import { MCP_PROXY_TOOL_NAMES, validateMcpArguments, validateSearchArguments } from '../mcp/tool-search.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { ApprovalGate } from './approval-gate.js';
-import { askToolApproval } from './approval-gate.js';
+import { runToolWithApproval } from './approval-gate.js';
+import { JUSCITE_GUI_TOOL_DEFS } from '../tools/juscite-gui-tools.js';
 import type { HostCallGate } from './host-call-gate.js';
 import { mountHostCapabilitiesModule } from '../modules/host-capabilities.js';
 import { AUDIT_MODULE_NAME, mountAuditLedgerModule } from '../modules/audit-ledger.js';
@@ -245,7 +246,7 @@ export interface DshPluginApiFace {
    * （ToolDecl.run=shimExecPipeline 全管线：waterfall→I-3 审批→guard→execute）。
    * #165 S3：jctx.signal=绑定回合信号（Pi 进程内臂；宿主接口合并 exec.signal，
    * 取消贯通；回环 HTTP 面不传=undefined 零变化）。 */
-  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal }): Promise<{ module: string; result: Record<string, unknown> }>;
+  runTool(toolName: string, args: Record<string, unknown>, jctx: { threadId: string; mode: string; turnId?: string; callId?: string; workspace?: string; signal?: AbortSignal; assertAdmission?: () => void }): Promise<{ module: string; result: Record<string, unknown> }>;
 }
 
 /** 批4-01：DSH 插件 client 半端清单项（源包目录内的 client 入口文件）。 */
@@ -1065,10 +1066,17 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // A3+K1 (ROADMAP B7): the SAME face function as the detail endpoint -
     // a catalog-member row reports its member, a legacy/pre-pin row clamps to
     // the primary (BH-15/FIX-15: 两面一致 invariant, upgraded to the catalog)
-    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100).map((t) => ({ ...toContractThread(t), model: threadModelFace(t.model, ctx.modelCatalog!) })) };
+    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100, m.query.get('sideParentId') || undefined).map((t) => ({ ...toContractThread(t), model: threadModelFace(t.model, ctx.modelCatalog!) })) };
   });
 
   router.post('/v1/threads', (_req, _m, body: any) => {
+    const sideParentId = body?.sideParentId;
+    if (sideParentId !== undefined) {
+      const parent = typeof sideParentId === 'string' && store.getThread(sideParentId);
+      if (!parent || parent.relation === 'side' || parent.status === 'archived') {
+        throw new RuntimeApiError('validation_error', 'side conversation requires a current parent thread', 400);
+      }
+    }
     const selection = typeof body?.model === 'string' ? body.model.trim() : '';
     // A3+K1: the persisted thread model is the RESOLVED concrete entry for a
     // concrete selection (pro/flash token or a served catalog id); the "auto"
@@ -1082,6 +1090,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         : resolveSelectionModel(selection || undefined, ctx.modelCatalog!);
     const rec = store.createThread({
       id: `thread_${randomUUID()}`,
+      ...(sideParentId !== undefined ? { relation: 'side', parent_thread_id: sideParentId } : {}),
       title: typeof body?.title === 'string' && body.title ? body.title : '新会话',
       status: 'idle',
       mode: body?.mode === 'plan' ? 'plan' : 'agent',
@@ -1189,6 +1198,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const clientRequestId =
       typeof body?.clientRequestId === 'string' && body.clientRequestId.trim() ? body.clientRequestId.trim() : undefined;
     const wantsQueue = body?.queue === true;
+    if (body?.background !== undefined && typeof body.background !== 'boolean') {
+      throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
+    }
     const inline = Array.isArray(body?.attachments) ? body.attachments : [];
     const attachmentIds: string[] = Array.isArray(body?.attachmentIds)
       ? body.attachmentIds.map((v: unknown) => String(v)).filter((v: string) => v.trim())
@@ -1217,6 +1229,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         mode: typeof body?.mode === 'string' ? body.mode : undefined,
         ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
         ...(body?.budget !== undefined ? { budget: body.budget } : {}),
+        ...(body?.background !== undefined ? { background: body.background } : {}),
         // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
         // context on the turn body (AppShell startTurn body.guiPlan: operation/
         // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at
@@ -1425,7 +1438,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const tool = mcpContextToolNameOf(asked);
     const resolved = tool ? ctx.guiTools?.resolve(tool, store) : undefined;
     if (!resolved) throw { code: 'conflict', message: `no thread context for gui tool ${asked}` } as any;
-    return resolved;
+    const background = resolved.turnId ? store.listItemsOfTurn(resolved.turnId).some((item) => item.kind === 'user_message' && item.background === true) : false;
+    return { ...resolved, ...(background ? { background: true } : {}) };
   });
 
   // B3-3 (internal, called by tools/mcp-server.ts): office fallback
@@ -1474,14 +1488,27 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   // auto skill tools bypass the human park under on-request/suggest, while
   // install_skill (on-request) and every never tool go through the gate.
   // The shell renderer never calls this route.
-  router.post('/v1/runtime/approvals/ask', (_req, _m, body: any) =>
-    askToolApproval(ctx.gate, store, bus, ctx.config.approvalPolicy ?? 'auto', {
-      threadId: String(body?.threadId ?? ''),
-      tool: String(body?.tool ?? ''),
-      ...(body?.args !== undefined && typeof body.args === 'object' ? { args: body.args as Record<string, unknown> } : {}),
-      ...(typeof body?.policy === 'string' ? { toolPolicy: body.policy } : {}),
-    }),
-  );
+  router.post('/v1/runtime/approvals/ask', (req, _m, body: any) => {
+    const definition = JUSCITE_GUI_TOOL_DEFS.find((tool) => tool.name === body?.tool);
+    if (!definition) throw new RuntimeApiError('not_found', 'unknown GUI tool', 404);
+    if (body?.policy !== definition.policy) throw new RuntimeApiError('forbidden', 'GUI tool policy does not match its registered definition', 403);
+    if (body.args !== undefined && (!body.args || typeof body.args !== 'object' || Array.isArray(body.args))) {
+      throw new RuntimeApiError('validation_error', 'GUI tool args must be an object', 400);
+    }
+    return runToolWithApproval(ctx.gate, store, bus, ctx.config.approvalPolicy ?? 'auto', {
+      threadId: typeof body.threadId === 'string' ? body.threadId : '',
+      turnId: typeof body.turnId === 'string' ? body.turnId : undefined,
+      callId: typeof body.callId === 'string' ? body.callId : undefined,
+      tool: definition.name,
+      toolPolicy: definition.policy,
+      schema: definition.inputSchema,
+      readOnly: definition.readOnly,
+      ...(body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? { args: body.args as Record<string, unknown> } : {}),
+    }, async (approval) => {
+      if (req.socket.destroyed) throw new RuntimeApiError('aborted', 'GUI tool executor disconnected before approval was delivered', 499);
+      return approval;
+    }, { replay: 'unknown', signal: turns.signalOfRun(typeof body.turnId === 'string' ? body.turnId : undefined) });
+  });
 
   // B6 工具结果流式 (ROADMAP B6; internal, called by tools/mcp-server.ts):
   // the executor's onUpdate callback posts here - one frame per accumulated
@@ -1516,8 +1543,14 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     }
     const approvalId = m.params.id!;
     const approval = ctx.gate.get(approvalId);
-    if (!approval) throw new RuntimeApiError('not_found', `approval not found: ${approvalId}`, 404);
-    if (!ctx.gate.decide(approvalId, body.decision, reason)) {
+    if (!approval) {
+      const saved = store.getItem('item_' + approvalId);
+      if (saved?.kind === 'approval' && saved.approvalId === approvalId && saved.status !== 'pending') {
+        throw new RuntimeApiError('conflict', 'approval already decided: ' + approvalId, 409);
+      }
+      throw new RuntimeApiError('not_found', 'approval not found: ' + approvalId, 404);
+    }
+    if (approval.status !== 'pending' || !ctx.gate.decide(approvalId, body.decision, reason)) {
       throw new RuntimeApiError('conflict', `approval already decided: ${approvalId}`, 409);
     }
     return { approvalId, decision: body.decision, status: body.decision === 'allow' ? 'allowed' : 'denied' };
@@ -1791,9 +1824,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
   router.post('/v1/runtime/mcp/call', async (_req, _m, body: any) => {
     const toolId = typeof body?.toolId === 'string' ? body.toolId.trim() : '';
     const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : '';
-    const args = body?.arguments && typeof body.arguments === 'object' && !Array.isArray(body.arguments)
-      ? (body.arguments as Record<string, unknown>)
-      : {};
+    if (body?.arguments !== undefined && (!body.arguments || typeof body.arguments !== 'object' || Array.isArray(body.arguments))) {
+      throw new RuntimeApiError('validation_error', 'MCP arguments must be an object', 400);
+    }
+    const args = (body?.arguments ?? {}) as Record<string, unknown>;
     if (!toolId) throw new RuntimeApiError('validation_error', 'mcp/call requires toolId', 400);
     if (!threadId) throw new RuntimeApiError('validation_error', 'mcp/call requires threadId', 400);
     // #122 步4（验收③=U-02 收口，2026-11-24）：juscite-dsh 前缀=插件工具分派
@@ -1820,6 +1854,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
       const { module: dshModule, result } = await dshApi.runTool(toolName, args, {
         threadId,
         mode: 'mcp-proxy',
+        signal: turns.signalOfRun(bodyTurnId),
+        assertAdmission: () => {
+          if (_req.socket.destroyed) throw new RuntimeApiError('aborted', 'DSH executor disconnected', 499);
+        },
         ...(bodyTurnId !== undefined ? { turnId: bodyTurnId } : {}),
         ...(bodyWorkspace !== undefined ? { workspace: bodyWorkspace } : {}),
         ...(bodyCallId !== undefined ? { callId: bodyCallId } : {}),
@@ -1841,26 +1879,38 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // （审批/调用沿同一 record，形状不变）；其余未知记录仍具名 404。
     const record = await provider.ensureToolRecord(toolId);
     if (!record) throw new RuntimeApiError('not_found', `unknown MCP tool: ${toolId}`, 404);
-    if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
-    const approval = await askToolApproval(ctx.gate, store, bus, config.approvalPolicy ?? 'auto', {
-      threadId,
-      tool: record.normalizedName,
-      args,
-      toolPolicy: record.policy,
-    });
-    if (approval.required && approval.decision !== 'allow') {
-      throw new RuntimeApiError(
-        'forbidden',
-        `tool ${record.normalizedName} not approved (${approval.decision}) - approval ${approval.approvalId}`,
-        403,
-      );
+    if (!store.getThread(threadId)) throw new RuntimeApiError('not_found', 'thread ' + threadId + ' not found', 404);
+    try {
+      provider.assertToolOutbound(record);
+    } catch (err) {
+      throw new RuntimeApiError('provider_unavailable', String((err as Error)?.message ?? err), 503);
     }
+    const issues = [
+      ...validateMcpArguments(args, record.inputSchema),
+      ...validateSearchArguments(record.toolName, args),
+    ].filter((issue) => !issue.startsWith('[soft]'));
+    if (issues.length) throw new RuntimeApiError('validation_error', 'MCP arguments do not match the tool schema', 400, issues);
+    const turnId = typeof body?.turnId === 'string' ? body.turnId : undefined;
+    const signal = turns.signalOfRun(turnId);
     let result: unknown;
     try {
-      result = await provider.callTool(toolId, args);
+      result = await runToolWithApproval(ctx.gate, store, bus, config.approvalPolicy ?? 'auto', {
+        threadId,
+        turnId,
+        callId: typeof body?.callId === 'string' ? body.callId : undefined,
+        tool: record.normalizedName,
+        toolId: record.toolId,
+        args,
+        toolPolicy: record.policy,
+        schema: record.inputSchema,
+        annotations: record.annotations,
+        readOnly: record.annotations?.readOnlyHint === true,
+      }, () => {
+        if (_req.socket.destroyed) throw new RuntimeApiError('aborted', 'MCP executor disconnected before dispatch', 499);
+        return provider.callTool(toolId, args, { signal });
+      }, { signal });
     } catch (err) {
-      // provider errors are already secret-redacted; surface as a named
-      // upstream failure rather than a generic 500 with a raw message
+      if (err instanceof RuntimeApiError) throw err;
       throw new RuntimeApiError('provider_unavailable', String((err as Error)?.message ?? err), 503);
     }
     return {

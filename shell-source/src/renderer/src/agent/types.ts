@@ -159,6 +159,7 @@ export type ThreadTodoList = {
 export type RuntimeConnectionStatus = 'idle' | 'checking' | 'ready' | 'offline'
 
 export type ThreadListOptions = {
+  sideParentId?: string
   limit?: number
   search?: string
   includeArchived?: boolean
@@ -264,7 +265,9 @@ export type ChatBlock =
       approvalId: string
       summary: string
       toolName?: string
-      status: 'pending' | 'allowed' | 'denied' | 'error'
+      status: ApprovalStatus | 'error'
+      risk?: ApprovalRisk
+      expiresAt?: number
       errorMessage?: string
       meta?: RuntimeDisclosureMetadata
     }
@@ -282,8 +285,24 @@ export type ChatBlock =
       meta?: Record<string, unknown>
     }
 
+export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired' | 'cancelled'
+export type ApprovalRisk = {
+  level: 'low' | 'medium' | 'high' | 'critical'
+  impact: Array<{ kind: 'count' | 'amount' | 'deadline' | 'status'; path: string; value: string | number }>
+}
+export type BackgroundTurn = {
+  id: string
+  status: 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'aborted'
+  assistantItemId?: string
+  expiresAt?: number
+}
+
 export type ApprovalRequestPayload = {
   approvalId: string
+  status?: ApprovalStatus
+  background?: boolean
+  risk?: ApprovalRisk
+  expiresAt?: number
   summary: string
   toolName?: string
   meta?: RuntimeDisclosureMetadata
@@ -430,12 +449,13 @@ export interface AgentProvider {
   }
   connect(): Promise<void>
   listThreads(options?: ThreadListOptions): Promise<NormalizedThread[]>
-  createThread(input: { workspace?: string; title?: string; mode?: string; model?: string }): Promise<NormalizedThread>
+  createThread(input: { workspace?: string; title?: string; mode?: string; model?: string; sideParentId?: string }): Promise<NormalizedThread>
   getThreadDetail(threadId: string): Promise<{
     blocks: ChatBlock[]
     latestSeq: number
     threadStatus?: string
     latestTurnId?: string
+    backgroundTurns?: BackgroundTurn[]
     latestUserMessageId?: string
     turnDurationByUserId?: Record<string, number>
     usage?: ThreadUsageSnapshot
@@ -450,6 +470,7 @@ export interface AgentProvider {
       model?: string
       reasoningEffort?: string
       displayText?: string
+      background?: boolean
       guiPlan?: {
         operation: 'draft' | 'refine'
         workspaceRoot: string

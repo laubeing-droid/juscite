@@ -10,6 +10,7 @@ import type {
   UserInputQuestion
 } from '../agent/types'
 import { getProvider } from '../agent/registry'
+import { upsertApprovalBlock } from '../agent/juscite-mapper'
 import i18n from '../i18n'
 import { describeRuntimeError, formatRuntimeError, getRuntimeErrorCode } from '../lib/format-runtime-error'
 import { isClawWorkspacePath, isInternalTemporaryWorkspace, normalizeWorkspaceRoot } from '../lib/workspace-path'
@@ -774,26 +775,11 @@ export function buildThreadEventSink(
       set((s) => {
         if (!isCurrentStream()) return {}
         resetBusyRecoveryAttempts()
-        if (s.blocks.some((b) => b.kind === 'approval' && b.approvalId === req.approvalId)) {
-          return {}
-        }
         const flushed = flushLiveBlocks(s)
         const baseBlocks = flushed.blocks ?? s.blocks
         return {
           ...flushed,
-          blocks: [
-            ...baseBlocks,
-            {
-              kind: 'approval',
-              id: `approval-${req.approvalId}`,
-              createdAt: new Date().toISOString(),
-              approvalId: req.approvalId,
-              summary: req.summary,
-              toolName: req.toolName,
-              status: 'pending' as const,
-              ...(req.meta ? { meta: req.meta } : {})
-            }
-          ],
+          blocks: upsertApprovalBlock(baseBlocks, req),
           error: clearRuntimeStreamRecoveringError(s.error)
         }
       }),

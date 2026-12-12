@@ -42,7 +42,7 @@ import type { EventBus } from '../../server/events.js';
 import type { Store } from '../../store/db.js';
 import { RuntimeApiError } from '../../contract/types.js';
 import type { ApprovalGate } from '../../server/approval-gate.js';
-import { askToolApproval } from '../../server/approval-gate.js';
+import { askToolApproval, assertToolApprovalOwner } from '../../server/approval-gate.js';
 import type { UserInputGate } from '../../server/user-input-gate.js';
 import { askUserInput } from '../../server/user-input-gate.js';
 import { Router } from '../../server/router.js';
@@ -762,6 +762,26 @@ export class DshPluginHost {
   ): Promise<Record<string, unknown>> {
     // 精确归属（评审 F1）：按工具所属插件查柄——多插件挂载互不串行
     const dshCtx = this.activeCtx.get(pluginId)?.dsh;
+    const toolPolicy = dshToolPolicyOf(definition);
+    if (definition.policy !== undefined && definition.policy !== toolPolicy) {
+      throw new RuntimeApiError('forbidden', 'DSH tool approval requires a valid policy', 403);
+    }
+    const schema = this.host.toolsOf(pluginId).find((tool) => tool.name === definition.name)?.inputSchema;
+    const approvalInput = {
+      threadId: jctx.threadId,
+      turnId: jctx.turnId,
+      callId: jctx.callId,
+      tool: definition.name,
+      args,
+      toolPolicy,
+      schema,
+      annotations: definition.annotations,
+    };
+    const turn = assertToolApprovalOwner(this.opts.store, this.opts.approvalPolicy, approvalInput, true);
+    const annotations = definition.annotations as { readOnlyHint?: boolean } | undefined;
+    if ((!jctx.turnId || !jctx.callId) && annotations?.readOnlyHint !== true) {
+      throw new RuntimeApiError('forbidden', 'DSH tool approval requires an exact turnId and callId', 403);
+    }
     // #165 S3 异步隔离（方案 §3.3）：callScope 单值换 ALS——整条管线
     // （waterfall→审批等待→guard→execute）在 runInCallScope 作用域内执行，
     // 并发调用各持归属；退出（结算/取消/抛错）即关闭调用资格，派生异步回调
@@ -800,11 +820,8 @@ export class DshPluginHost {
       if (decision.kind === 'ask') {
         assertCallAlive('the approval park');
         const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
-          threadId: jctx.threadId,
-          tool: definition.name,
-          args,
+          ...approvalInput,
           toolPolicy: 'on-request',
-          ...(jctx.turnId !== undefined ? { turnId: jctx.turnId } : {}),
         });
         // 最终准入前再核对（等待窗内回合可能已被取消/护栏收敛）
         assertCallAlive('final admission (after the waterfall ask)');
@@ -820,11 +837,7 @@ export class DshPluginHost {
       if (!parked) {
         assertCallAlive('the policy park');
         const r = await askToolApproval(this.opts.gate, this.opts.store, this.opts.bus, this.opts.approvalPolicy, {
-          threadId: jctx.threadId,
-          tool: definition.name,
-          args,
-          toolPolicy: dshToolPolicyOf(definition),
-          ...(jctx.turnId !== undefined ? { turnId: jctx.turnId } : {}),
+          ...approvalInput,
         });
         assertCallAlive('final admission (after the policy park)');
         if (r.required && r.decision !== 'allow') {
@@ -847,6 +860,7 @@ export class DshPluginHost {
         }
       }
       assertCallAlive('dispatch');
+      assertToolApprovalOwner(this.opts.store, this.opts.approvalPolicy, { ...approvalInput, turnId: turn.id });
       jctx.assertAdmission?.();
       const result = await definition.execute(args, exec);
       if (typeof result !== 'object' || result === null || Array.isArray(result)) {
@@ -854,8 +868,15 @@ export class DshPluginHost {
       }
       return result as Record<string, unknown>;
     };
-    if (!dshCtx) return run();
-    return dshCtx.runInCallScope({ threadId: jctx.threadId, ...(jctx.callId !== undefined ? { callId: jctx.callId } : {}) }, run);
+    if (jctx.signal?.aborted) throw new RuntimeApiError('aborted', 'DSH tool call was cancelled before approval', 499);
+    const invoke = () => dshCtx
+      ? dshCtx.runInCallScope({ threadId: jctx.threadId, ...(jctx.callId !== undefined ? { callId: jctx.callId } : {}) }, run)
+      : run();
+    const result = jctx.turnId && jctx.callId
+      ? await this.opts.gate.executeOnce(turn.id, jctx.callId, definition.name, args, invoke)
+      : await invoke();
+    jctx.assertAdmission?.();
+    return result;
   }
 
   // ---- 杂项 ----
@@ -1015,7 +1036,7 @@ function detectShape(mod: Record<string, unknown>): DetectedShape | undefined {
 }
 
 /** DSH approval 闭集映射（notes §7.2：只 allowed-once 放行；fail-closed）。 */
-function mapApprovalOutcome(r: { required: false } | { required: true; decision: 'allow' | 'deny' | 'expired' }): DshApprovalOutcome {
+function mapApprovalOutcome(r: Awaited<ReturnType<typeof askToolApproval>>): DshApprovalOutcome {
   if (!r.required) return 'allowed-once'; // 非询问策略直行（policy master）
   return r.decision === 'allow' ? 'allowed-once' : r.decision === 'deny' ? 'rejected' : 'unavailable';
 }

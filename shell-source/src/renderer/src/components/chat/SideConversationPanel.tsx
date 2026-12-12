@@ -26,6 +26,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useChatStore } from '../../store/chat-store'
 import type { ChatBlock } from '../../agent/types'
+import { MessageBubble } from './message-timeline-bubbles'
 
 type Props = {
   className?: string
@@ -208,6 +209,8 @@ export function SideConversationPanel({
 }: Props): ReactElement | null {
   const { t, i18n } = useTranslation('common')
   const [draftInput, setDraftInput] = useState('')
+  const [background, setBackground] = useState(false)
+  const [clock, setClock] = useState(Date.now)
   const [minimized, setMinimized] = useState(false)
   const [switchMenuOpen, setSwitchMenuOpen] = useState(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState(false)
@@ -224,6 +227,8 @@ export function SideConversationPanel({
       runtimeConnection: s.runtimeConnection,
       spawnSideConversation: s.spawnSideConversation,
       sendSideMessage: s.sendSideMessage,
+      recoverBackgroundSides: s.recoverBackgroundSides,
+      refreshBackgroundSide: s.refreshBackgroundSide,
       interruptSide: s.interruptSide,
       setSideInput: s.setSideInput,
       selectSideConversation: s.selectSideConversation,
@@ -257,6 +262,33 @@ export function SideConversationPanel({
   const shouldRender = Boolean(sideData.parentThreadId && sideData.panel.open)
   const showDraft = shouldRender && !activeSide
   const rightStyle = overlayStyle(rightOffset)
+  const activeBackground = Boolean(activeSide?.backgroundTurns?.some((turn) => turn.status === 'queued' || turn.status === 'running' || turn.status === 'waiting'))
+  const waitingBackground = Boolean(activeSide?.backgroundTurns?.some((turn) => turn.status === 'waiting'))
+
+  useEffect(() => {
+    if (sideData.panel.open && sideData.parentThreadId && sideData.runtimeConnection === 'ready') {
+      void sideData.recoverBackgroundSides?.(sideData.parentThreadId)
+    }
+  }, [sideData.panel.open, sideData.parentThreadId, sideData.recoverBackgroundSides, sideData.runtimeConnection])
+
+  useEffect(() => {
+    if (!shouldRender || !activeId || !activeBackground) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      await sideData.refreshBackgroundSide?.(activeId)
+      if (!stopped) timer = setTimeout(() => void refresh(), 3000)
+    }
+    void refresh()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [shouldRender, activeId, activeBackground, sideData.refreshBackgroundSide])
+
+  useEffect(() => {
+    if (!shouldRender || !waitingBackground) return
+    setClock(Date.now())
+    const timer = setInterval(() => setClock(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [shouldRender, waitingBackground])
 
   useEffect(() => {
     if (sideData.panel.open && !prevOpenRef.current) {
@@ -323,12 +355,12 @@ export function SideConversationPanel({
     const text = draftInput.trim()
     if (!text) return
     setDraftInput('')
-    void sideData.spawnSideConversation(text)
+    void sideData.spawnSideConversation(text, { background }).then((id) => { if (id) setBackground(false) })
   }
 
   const sendActiveSide = (): void => {
     if (!activeSide) return
-    void sideData.sendSideMessage(activeSide.threadId, activeSide.input)
+    void sideData.sendSideMessage(activeSide.threadId, activeSide.input, background).then((sent) => { if (sent) setBackground(false) })
   }
 
   const discardActiveSide = (): void => {
@@ -613,8 +645,28 @@ export function SideConversationPanel({
                   <p>{t('sidePanelEmpty')}</p>
                 </div>
               ) : null}
+              {activeSide.backgroundTurns?.map((turn) => (
+                <div key={turn.id} className="rounded-xl border border-ds-border px-3 py-2 text-[12px] text-ds-muted">
+                  <div className="font-semibold text-ds-ink">{t('sideBackgroundTitle', { defaultValue: '后台回合' })}</div>
+                  <div>
+                    {t('sideBackground.' + turn.status, { defaultValue: {
+                      queued: '排队中', running: '运行中', waiting: '等待审批', completed: '已完成', failed: '失败', aborted: '已取消'
+                    }[turn.status] })}
+                    {turn.status === 'waiting' && turn.expiresAt !== undefined
+                      ? ' · ' + t('sideBackgroundApprovalTime', { defaultValue: '审批剩余 {{seconds}} 秒', seconds: Math.max(0, Math.ceil((turn.expiresAt - clock) / 1000)) })
+                      : ''}
+                  </div>
+                  {turn.assistantItemId ? (
+                    <a href={'#side-message-' + turn.assistantItemId} className="text-accent underline">
+                      {t('sideBackgroundResult', { defaultValue: '查看助手回复' })}
+                    </a>
+                  ) : null}
+                </div>
+              ))}
               {activeSide.blocks.map((block) => (
-                <SideMessageBubble key={block.id} block={block} />
+                <div key={block.id} id={'side-message-' + block.id}>
+                  {block.kind === 'approval' ? <MessageBubble block={block} /> : <SideMessageBubble block={block} />}
+                </div>
               ))}
               {activeSide.liveReasoning ? (
                 <SideMessageBubble
@@ -655,6 +707,10 @@ export function SideConversationPanel({
         </div>
 
         <footer className="shrink-0 border-t border-ds-border-muted px-2.5 pb-2.5 pt-2">
+          <label className="mb-2 flex items-center gap-2 text-[12px] text-ds-muted">
+            <input type="checkbox" checked={background} disabled={activeSide?.busy} onChange={(event) => setBackground(event.target.checked)} />
+            {t('sideBackgroundSend', { defaultValue: '在后台运行本回合' })}
+          </label>
           {activeSide ? (
             <SideChatComposer
               value={activeSide.input}

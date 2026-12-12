@@ -20,7 +20,7 @@ export interface Store {
   close(): void;
   createThread(t: Omit<ThreadRecord, 'created_at' | 'updated_at'>): ThreadRecord;
   getThread(id: string): ThreadRecord | undefined;
-  listThreads(limit?: number): ThreadRecord[];
+  listThreads(limit?: number, sideParentId?: string): ThreadRecord[];
   updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model' | 'case_id' | 'relation'>>): ThreadRecord | undefined;
   deleteThread(id: string): void;
   /** A4 goal/todos columns (raw JSON strings; null clears). Touches updated_at. */
@@ -149,6 +149,7 @@ export function toContractTurn(t: TurnRecord, items: TurnItem[], guardrail?: 'si
     ...(t.status === 'aborted' && t.error?.startsWith('interrupt:') ? { reason: t.error.slice('interrupt:'.length) } : {}),
     ...(guardrail ? { reason: 'guardrail-timeout', guardrail } : {}),
     prompt: items.find((i) => i.kind === 'user_message')?.text ?? '',
+    ...(items.some((i) => i.kind === 'user_message' && i.background === true) ? { background: true } : {}),
     steering: [],
     // A9 计划模式: per-turn mode override + reserved plan context echo
     // (original TurnSchema mode/guiPlan, contracts/turns.js:64,70)
@@ -348,8 +349,11 @@ export function openStore(dataDir: string): Store {
       const r = db.prepare('SELECT * FROM threads WHERE id = ?').get(id) as any;
       return r ? rowToThread(r) : undefined;
     },
-    listThreads(limit = 100) {
-      return (db.prepare('SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?').all(limit) as any[]).map(rowToThread);
+    listThreads(limit = 100, sideParentId) {
+      const rows = sideParentId
+        ? db.prepare("SELECT * FROM threads WHERE relation = 'side' AND parent_thread_id = ? ORDER BY updated_at DESC LIMIT ?").all(sideParentId, limit)
+        : db.prepare('SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?').all(limit);
+      return rows.map(rowToThread);
     },
     updateThread(id, patch) {
       const cur = store.getThread(id);

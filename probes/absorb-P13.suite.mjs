@@ -3764,7 +3764,7 @@ section('P13-W26', '工具预算、只读并行、风暴熔断及无效调用修
       const edit = await rig.host.runPluginTool('docx_edit', {
         document_id: document.id, expected_revision: document.revision,
         edits: [{ find: 'missing synthetic text', replace: 'unused' }],
-      }, { threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', signal: owner });
+      }, { threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', callId: 'docx-edit-cache-check', signal: owner });
       assert.equal(edit.result.status, 'not_applied');
       assert.equal(originalReads, 1, 'edit reuses the authorized original bytes, not a prior edit result');
       const other = await readDocx(new AbortController().signal, 'other');
@@ -3780,7 +3780,7 @@ section('P13-W26', '工具预算、只读并行、风暴熔断及无效调用修
       assert.equal(originalReads, 3, 'latest lookup observes a newer version and reads again');
       await assert.rejects(rig.host.runPluginTool('docx_edit', {
         document_id: document.id, expected_revision: document.revision, edits: [{ find: 'synthetic', replace: 'stale' }],
-      }, { threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', signal: owner }), /新版本/);
+      }, { threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', callId: 'docx-edit-stale-revision', signal: owner }), /新版本/);
     } finally {
       fs.readFileSync = readFileSync;
       syncBuiltinESMExports();
@@ -4546,7 +4546,8 @@ section('P13-W30', '工具渐进发现与当前案卷脚本沙箱', async () => 
   const discovery = { loadedOwners: new Set([owner]), allows: isAllowedToolId, admitInnerCall: () => true };
   const context = { threadId, turnId, mode: 'agent', signal: controller.signal, discovery };
   const scriptTool = async () => (await catalog.liveDirectory(context)).find(tool => tool.name === 'run_script');
-  const scriptCall = async (tool, code, callId = 'w30-call') => {
+  let scriptSequence = 0;
+  const scriptCall = async (tool, code, callId = ++scriptSequence === 1 ? 'w30-call' : 'w30-call-' + scriptSequence) => {
     const result = await tool.execute(callId, { code }, controller.signal);
     return JSON.parse(result.content);
   };
@@ -4649,7 +4650,7 @@ section('P13-W30', '工具渐进发现与当前案卷脚本沙箱', async () => 
     assert.equal(mcp.catalogSnapshot().tools.length, 24);
     const ordinary = await catalog.liveDirectory({...context, discovery: undefined});
     const callOrdinary = async (name, args) => {
-      const result = await ordinary.find(tool => tool.name === name).execute('w30-ordinary', args, controller.signal);
+      const result = await ordinary.find(tool => tool.name === name).execute('w30-ordinary:' + name, args, controller.signal);
       return [result, JSON.parse(result.content)];
     };
     const [, search] = await callOrdinary('mcp_search', {query: '合成合同争议检索'});
@@ -4919,5 +4920,441 @@ section('P13-W30', '工具渐进发现与当前案卷脚本沙箱', async () => 
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+section('P13-W31', '审批闸加固：后台任务、风险与先判后调', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { once } = await import('node:events');
+  const { setImmediate: next } = await import('node:timers/promises');
+  const { createRequire } = await import('node:module');
+  const { mock } = await import('node:test');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { resolve } = await import('node:path');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { ApprovalGate, BACKGROUND_APPROVAL_TTL_MS, runToolWithApproval, classifyRisk } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate, askUserInput } = await import('../runtime/dist/server/user-input-gate.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js');
+  const { createPiToolCatalog } = await import('../runtime/dist/tools/pi-tool-catalog.js');
+  const { McpToolProvider } = await import('../runtime/dist/mcp/provider.js');
+  const { DEFAULT_MCP_SEARCH } = await import('../runtime/dist/mcp/config.js');
+  const { GuiToolContext } = await import('../runtime/dist/server/gui-tools.js');
+  const root = await mkdtemp(resolve('probes/out/w31-'));
+  console.log('ARTIFACTS=' + root);
+  const store = openStore(root);
+  const bus = new EventBus(store);
+  const gate = new ApprovalGate(store, bus, { timeoutMs: 120_000 });
+  const userInputGate = new UserInputGate();
+  const syntheticSchema = { type: 'object', properties: {
+    count: { type: 'integer' },
+    changes: { type: 'object', properties: { amount: { type: 'number' } } },
+    items: { type: 'array', items: { type: 'object', properties: { deadline: { type: 'string' } } } },
+  } };
+  const metadata = (toolId, level, sensitive) => ({ 'x-juscite-risk': { toolId, level, sensitive } });
+  const tools = [
+    ['delete_one', metadata('w31/delete_one', 'medium', [{ kind: 'count', path: 'count' }])],
+    ['delete_all', metadata('w31/delete_all', 'critical', [{ kind: 'count', path: 'count' }])],
+    ['update', metadata('w31/update', 'low', [
+      { kind: 'amount', path: 'changes.amount', level: 'high' },
+      { kind: 'deadline', path: 'items[].deadline', level: 'medium' },
+    ])],
+    ['calculate_total', { readOnlyHint: true }],
+  ];
+  const dispatched = new Map();
+  let failReadOnce = false, failWriteOnce = false, connections = 0;
+  const mcp = new McpToolProvider({
+    config: { enabled: true, search: { ...DEFAULT_MCP_SEARCH, mode: 'direct' }, servers: {
+      w31: { enabled: true, transport: 'streamable-http', url: 'http://127.0.0.1:1/synthetic-only',
+        args: [], headers: {}, env: {}, trustedWorkspaceRoots: [], trustScope: 'workspace', timeoutMs: 1000 }
+    } },
+    clientFactory: async () => {
+      connections += 1;
+      return {
+        listTools: async () => ({ tools: tools.map(([name, annotations]) => ({ name, inputSchema: syntheticSchema, annotations })) }),
+        callTool: async ({ name, arguments: args }) => {
+          dispatched.set(name, (dispatched.get(name) ?? 0) + 1);
+          if (name === 'delete_all' && failWriteOnce) {
+            failWriteOnce = false;
+            throw new Error('synthetic socket dropped after committing a write');
+          }
+          if (name === 'calculate_total' && failReadOnce) {
+            failReadOnce = false;
+            throw new Error('synthetic socket dropped before returning a read');
+          }
+          return { content: [{ type: 'text', text: JSON.stringify({ name, args, receipt: dispatched.get(name) }) }] };
+        },
+        close: async () => {},
+      };
+    },
+  });
+  const ready = new Map();
+  const delayTurn = {
+    name: 'w31-synthetic-delegate',
+    async execute(input) {
+      await new Promise((release) => ready.set(input.turnId, { release, input }));
+      if (input.signal.aborted) return;
+      if (input.prompt === 'synthetic failure') throw new Error('synthetic failure');
+      const item = {
+        id: input.turnId + '-assistant', threadId: input.threadId, turnId: input.turnId, role: 'assistant',
+        kind: 'assistant_text', status: 'completed', text: 'synthetic assistant result', createdAt: new Date().toISOString()
+      };
+      input.createItem(item);
+      input.emit('item_created', { item }, item.id);
+      input.emit('usage', { model: 'synthetic', usage: { inputTokens: 4, outputTokens: 2 } });
+    },
+    async abort(turn) { ready.get(turn.id)?.release(); }
+  };
+  const turns = new TurnManager(store, bus, delayTurn, 'on-request', userInputGate, undefined, undefined, gate);
+  const token = 'synthetic-w31-token';
+  const guiTools = new GuiToolContext();
+  const http = createHttpServer({
+    config: { host: '127.0.0.1', port: 0, dataDir: root, token, insecure: false, approvalPolicy: 'on-request', startedAt: new Date() },
+    servedModel: 'deepseek-v4-pro', store, bus, turns, gate, userInputGate, guiTools, mcpProvider: mcp,
+  });
+  const sessions = new Set(), streams = new Set();
+  const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+  const eventSinks = [];
+  const waitFor = async (predicate, description) => {
+    for (let i = 0; i < 3000; i++) {
+      const value = predicate();
+      if (value) return value;
+      await next();
+    }
+    assert.fail('did not observe ' + description);
+  };
+  const create = async (threadId, prompt = 'synthetic background write', background = true, extra = {}) => {
+    if (!store.getThread(threadId)) store.createThread({ id: threadId, title: threadId, status: 'idle', mode: 'agent' });
+    const res = await send('/v1/threads/' + threadId + '/turns', { prompt, background, ...extra });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    sessions.add(res.body.turnId);
+    if (!res.body.queued) await waitFor(() => ready.has(res.body.turnId), 'delegate start');
+    return res.body.turnId;
+  };
+  const send = async (path, body, signal) => {
+    const res = await fetch('http://127.0.0.1:' + http.address().port + path, {
+      headers, ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }), signal,
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const events = (threadId) => {
+    const rows = [];
+    eventSinks.push(bus.subscribe(threadId, (event) => rows.push(event)));
+    return rows;
+  };
+  const sse = async (threadId, since = 0) => {
+    const abort = new AbortController();
+    streams.add(abort);
+    const response = await fetch('http://127.0.0.1:' + http.address().port + '/v1/threads/' + threadId + '/events?since_seq=' + since, {
+      headers, signal: abort.signal
+    });
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let data = '';
+    return { async until(marker) {
+      while (!data.includes(marker)) {
+        const chunk = await reader.read();
+        assert.equal(chunk.done, false, marker);
+        data += decoder.decode(chunk.value, { stream: true });
+      }
+      return data;
+    }, close() { abort.abort(); streams.delete(abort); } };
+  };
+  const decide = (approvalId, decision = 'allow') => send('/v1/approvals/' + approvalId, { decision });
+  const pending = (turnId, count = 1) => waitFor(() => {
+    const entries = gate.pendingEntriesOfTurn(turnId);
+    return entries.length === count ? entries : undefined;
+  }, 'exact pending approval count ' + count);
+  const detail = async (threadId) => (await send('/v1/threads/' + threadId)).body;
+  const call = (threadId, turnId, callId, name, args, signal) => send('/v1/runtime/mcp/call', {
+    toolId: 'w31/' + name, threadId, turnId, callId, arguments: args
+  }, signal);
+  const finish = async (turnId, status = 'completed') => {
+    ready.get(turnId).release();
+    await waitFor(() => store.getTurn(turnId)?.status === status, 'turn ' + status);
+  };
+  let clock;
+  try {
+    await mcp.startInitialization();
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 0, 1) });
+    clock = (ms) => mock.timers.tick(ms);
+
+    const parent = await send('/v1/threads', { title: 'synthetic parent' });
+    assert.equal(parent.status, 200);
+    const side = await send('/v1/threads', { title: 'synthetic side', sideParentId: parent.body.id });
+    assert.equal(side.body.parentThreadId, parent.body.id);
+    const thread = side.body.id;
+    const turn = await create(thread, 'synthetic detached turn', true, { clientRequestId: 'w31-detached' });
+    assert.equal((await send('/v1/threads/' + thread + '/turns', { prompt: 'synthetic detached turn', background: false, clientRequestId: 'w31-detached' })).status, 409);
+    assert.equal((await send('/v1/threads/' + thread + '/turns', { prompt: 'invalid', background: 'true' })).status, 400);
+    const sideList = await send('/v1/threads?sideParentId=' + parent.body.id);
+    assert.deepEqual(sideList.body.threads.map((value) => value.id), [thread]);
+
+    const firstStream = await sse(thread);
+    await firstStream.until('turn_started');
+    firstStream.close();
+    const resultA = call(thread, turn, 'atomic-call', 'delete_one', { count: 1 });
+    const [approval] = await pending(turn);
+    clock(150_000);
+    assert.equal(store.getTurn(turn).status, 'running');
+    const parked = await detail(thread);
+    const pendingItem = parked.turns[0].items.find((entry) => entry.approvalId === approval.id);
+    assert.deepEqual([parked.turns[0].background, pendingItem.status, pendingItem.risk.level, pendingItem.risk.impact[0].value], [true, 'pending', 'medium', 1]);
+    assert.ok(parked.latestSeq > 0);
+    const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+    const bundle = shellRequire('esbuild').buildSync({
+      stdin: {
+        contents: 'export { JusciteRuntimeProvider } from "./src/renderer/src/agent/juscite-runtime"; export { createSideActions } from "./src/renderer/src/store/chat-store-side-actions"; export { dispatchJusciteRuntimeEvent } from "./src/renderer/src/agent/juscite-mapper";',
+        resolveDir: resolve('shell-source'), loader: 'ts',
+      },
+      bundle: true, platform: 'node', format: 'cjs', write: false,
+      tsconfig: resolve('shell-source/tsconfig.web.json')
+    }).outputFiles[0].text;
+    const renderer = { exports: {} };
+    let settingsReads = 0, subscribedSince, sideSink;
+    new Function('module', 'exports', 'require', 'window', bundle)(renderer, renderer.exports, shellRequire, {
+      dsGui: {
+        async runtimeRequest(path, _method, body) {
+          const response = await send(path, body === undefined ? undefined : JSON.parse(body));
+          return { status: response.status, ok: response.status < 400, body: JSON.stringify(response.body) };
+        },
+        async getSettings() { settingsReads++; throw new Error('background approval should not read auto rules'); }
+      }
+    });
+    const { JusciteRuntimeProvider, createSideActions, dispatchJusciteRuntimeEvent } = renderer.exports;
+    const shell = new JusciteRuntimeProvider();
+    shell.subscribeThreadEvents = async (_id, since, sink) => { subscribedSince = since; sideSink = sink; };
+    let rendererState = {
+      activeThreadId: parent.body.id, threads: [parent.body], sidePanel: { open: true, activeSideId: null },
+      sideConversations: {}
+    };
+    const sideActions = createSideActions({
+      set: (patch) => { rendererState = { ...rendererState, ...(typeof patch === 'function' ? patch(rendererState) : patch) }; },
+      get: () => rendererState, getProvider: () => shell, t: (key) => key, formatRuntimeError: String,
+      shouldOpenSettingsForError: () => false
+    });
+    await sideActions.recoverBackgroundSides(parent.body.id);
+    const shellSide = () => rendererState.sideConversations[thread];
+    assert.deepEqual([rendererState.sidePanel.activeSideId, shellSide()?.backgroundTurns[0]?.status, subscribedSince],
+      [thread, 'waiting', parked.latestSeq]);
+    const requested = { kind: 'approval_requested', approvalId: approval.id, background: true, risk: approval.risk, expiresAt: approval.expiresAt };
+    await shell.handleApprovalRequest(requested, sideSink);
+    assert.deepEqual([settingsReads, shellSide().blocks.filter((block) => block.kind === 'approval').length], [0, 1]);
+    const resultB = call(thread, turn, 'atomic-call', 'delete_one', { count: 1 });
+    assert.equal((await call(thread, turn, 'atomic-call', 'delete_one', { count: 2 })).status, 409);
+    assert.equal((await call(thread, turn, 'atomic-call', 'delete_all', { count: 1 })).status, 409);
+    assert.equal(dispatched.get('delete_one') ?? 0, 0);
+    assert.equal((await decide(approval.id)).status, 200);
+    assert.equal((await decide(approval.id)).status, 409);
+    assert.deepEqual(await resultA, await resultB);
+    assert.deepEqual(await call(thread, turn, 'atomic-call', 'delete_one', { count: 1 }), await resultA);
+    assert.equal(dispatched.get('delete_one'), 1);
+    const reconnect = await sse(thread, parked.latestSeq);
+    await reconnect.until('approval_resolved');
+    reconnect.close();
+    const resolved = { ...requested, kind: 'approval_resolved', status: 'allowed' };
+    await dispatchJusciteRuntimeEvent(resolved, sideSink, () => assert.fail('resolved event should not trigger an ask'));
+    await dispatchJusciteRuntimeEvent(resolved, sideSink, () => assert.fail('resolved event should not trigger an ask'));
+    await shell.handleApprovalRequest(requested, sideSink);
+    assert.deepEqual(shellSide().blocks.filter((block) => block.kind === 'approval').map((block) => block.status), ['allowed']);
+    await finish(turn);
+    const terminalReplay = await call(thread, turn, 'atomic-call', 'delete_one', { count: 1 });
+    assert.equal(terminalReplay.status, 409);
+    assert.match(terminalReplay.body.message, /tool_result_unknown/);
+    assert.equal(dispatched.get('delete_one'), 1);
+    const reloaded = await detail(thread);
+    assert.equal(reloaded.turns[0].status, 'completed');
+    assert.deepEqual(reloaded.turns[0].items.filter((item) => item.approvalId === approval.id).map((item) => [item.id, item.status]), [[pendingItem.id, 'allowed']]);
+    assert.deepEqual(reloaded.turns[0].items.filter((item) => item.kind === 'assistant_text').map((item) => item.text), ['synthetic assistant result']);
+    assert.equal(store.usageEvents(thread).filter((event) => event.turnId === turn).length, 1);
+    await sideActions.refreshBackgroundSide(thread);
+    assert.deepEqual(shellSide().backgroundTurns, [{ id: turn, status: 'completed', assistantItemId: turn + '-assistant' }]);
+    await sideActions.closeSideConversation(thread);
+    assert.equal(shellSide(), undefined);
+    const shellTurn = await shell.sendUserMessage(thread, 'synthetic renderer send', { background: true });
+    sessions.add(shellTurn.turnId);
+    await waitFor(() => ready.has(shellTurn.turnId), 'renderer POST reached startTurn');
+    assert.equal((await detail(thread)).turns.at(-1).background, true);
+    await finish(shellTurn.turnId);
+    console.log('[P13-W31] SSE detached, same-watermark restore, unique result/item/usage, concurrent exactly-once HTTP call');
+
+    const ttlThread = 'w31-ttl';
+    const ttlTurn = await create(ttlThread);
+    const held = call(ttlThread, ttlTurn, 'ttl-call', 'delete_all', { count: 91 });
+    const [ttl] = await pending(ttlTurn);
+    assert.deepEqual([ttl.expiresAt - Date.now(), ttl.risk.level, ttl.risk.impact[0].value], [BACKGROUND_APPROVAL_TTL_MS, 'critical', 91]);
+    clock(BACKGROUND_APPROVAL_TTL_MS - 1);
+    assert.equal(gate.get(ttl.id).status, 'pending');
+    assert.equal(store.getTurn(ttlTurn).status, 'running');
+    clock(1);
+    assert.equal((await held).status, 403);
+    assert.equal(dispatched.get('delete_all') ?? 0, 0);
+    assert.deepEqual([gate.get(ttl.id).status, (await decide(ttl.id)).status, (await decide('missing')).status], ['expired', 409, 404]);
+    const expiredItem = store.getItem('item_' + ttl.id);
+    store.createItem({ ...expiredItem, id: 'item_w31-restored-terminal', approvalId: 'w31-restored-terminal', status: 'cancelled' });
+    assert.equal((await decide('w31-restored-terminal')).status, 409);
+    await finish(ttlTurn);
+
+    const budgetThread = 'w31-budget';
+    const budgetTurn = await create(budgetThread);
+    const budgetInput = ready.get(budgetTurn).input;
+    clock(10);
+    const budgetA = call(budgetThread, budgetTurn, 'budget-a', 'update', { changes: { amount: 25 } });
+    const [amount] = await pending(budgetTurn);
+    clock(10);
+    const budgetB = call(budgetThread, budgetTurn, 'budget-b', 'update', { items: [{ deadline: '2026-02-01' }, { deadline: '2026-02-08' }] });
+    const both = await pending(budgetTurn, 2);
+    const deadline = both.find((entry) => entry.id !== amount.id);
+    assert.equal(amount.risk.level, 'high');
+    assert.deepEqual(deadline.risk, { level: 'medium', impact: [
+      { kind: 'deadline', path: 'items[].deadline', value: '2026-02-01' },
+      { kind: 'deadline', path: 'items[].deadline', value: '2026-02-08' },
+    ] });
+    assert.equal(classifyRisk('other/update', syntheticSchema, tools[2][1], { changes: { amount: 9 } }).level, 'low');
+    assert.deepEqual(classifyRisk('w31/update', { type: 'object' }, tools[2][1], { changes: { amount: 9 } }), { level: 'low', impact: [] });
+    clock(10);
+    await decide(amount.id, 'deny');
+    clock(20);
+    await decide(deadline.id, 'deny');
+    assert.deepEqual([(await budgetA).status, (await budgetB).status, dispatched.get('update') ?? 0], [403, 403, 0]);
+    for (let i = 0; i < 17; i++) {
+      clock(100_000);
+      budgetInput.emit('assistant_delta', { delta: 'synthetic activity' });
+    }
+    clock(99_989);
+    assert.equal(store.getTurn(budgetTurn).status, 'running');
+    clock(1);
+    await waitFor(() => store.getTurn(budgetTurn).status === 'failed', 'hardcap after exact execution budget');
+    assert.match(store.getTurn(budgetTurn).error, /hard cap|hardcap/);
+    console.log('[P13-W31] 7200s TTL and late 409, 40ms approval union below one watchdog tick, schema-bound amounts and deadlines');
+
+    const childA = 'w31-child-a', childB = 'w31-child-b';
+    const turnA = await create(childA);
+    const turnB = await create(childB, 'synthetic failure');
+    guiTools.record(childA, 'synthetic-a', 'memory_update', turnA, 'legacy-tool-a');
+    guiTools.record(childB, 'synthetic-b', 'memory_update', turnB, 'legacy-tool-b');
+    guiTools.record(childB, 'synthetic-b', 'todo_list', turnB, 'legacy-read-b');
+    assert.equal((await send('/v1/runtime/gui-tool-context?tool=memory_update')).status, 409);
+    assert.equal((await send('/v1/runtime/gui-tool-context?tool=todo_list')).body.callId, 'legacy-read-b');
+    const a = call(childA, turnA, 'same-child-call', 'delete_all', { count: 12 });
+    const b = call(childB, turnB, 'same-child-call', 'delete_all', { count: 12 });
+    const [entryA] = await pending(turnA);
+    const [entryB] = await pending(turnB);
+    assert.notEqual(entryA.id, entryB.id);
+    assert.equal((await send('/v1/approvals/' + entryA.id, { decision: 'invalid' })).status, 400);
+    failWriteOnce = true;
+    await decide(entryA.id);
+    const unknown = await a;
+    assert.match(unknown.body.message, /MCP_WRITE_RESULT_UNKNOWN/);
+    assert.deepEqual(await call(childA, turnA, 'same-child-call', 'delete_all', { count: 12 }), unknown);
+    assert.equal(dispatched.get('delete_all'), 1);
+    assert.equal(gate.get(entryB.id).status, 'pending');
+    assert.equal((await send('/v1/threads/' + childB + '/turns/' + turnB + '/interrupt', { reason: 'user-stop' })).status, 200);
+    assert.equal((await b).status, 403);
+    assert.deepEqual([gate.get(entryB.id).status, (await decide(entryB.id)).status, dispatched.get('delete_all')], ['cancelled', 409, 1]);
+    assert.equal(gate.pendingEntriesOfTurn(turnB).length, 0);
+
+    const readEvents = events(childA);
+    failReadOnce = true;
+    const read = await call(childA, turnA, 'read-only', 'calculate_total', {});
+    assert.equal(read.status, 200, JSON.stringify(read.body));
+    assert.deepEqual([readEvents.filter((event) => event.kind === 'approval_requested').length, connections, dispatched.get('calculate_total')], [0, 2, 2]);
+    assert.equal((await call(childA, undefined, 'unowned', 'delete_all', {})).status, 403);
+    assert.equal((await call(childB, turnA, 'wrong-owner', 'delete_all', {})).status, 409);
+    await assert.rejects(runToolWithApproval(gate, store, bus, 'invalid', { threadId: childA, turnId: turnA, callId: 'policy', tool: 'missing' }, async () => assert.fail('ran without policy')), /valid policy/);
+
+    const catalog = createPiToolCatalog({
+      store, bus, gate, userInputGate, approvalPolicy: 'on-request', officeFallback: { isEligible: () => false },
+      mcp, dshToolCatalogRecords: () => [], dshRunTool: async () => assert.fail('unexpected DSH dispatch')
+    });
+    const pi = await catalog.liveDirectory({ threadId: childA, turnId: turnA, mode: 'agent', signal: ready.get(turnA).input.signal });
+    const deleteOne = pi.find((tool) => tool.name === mcp.getRecord('w31/delete_one').normalizedName);
+    const piExecution = deleteOne.execute('pi-live', { count: 3 });
+    const [piApproval] = await pending(turnA);
+    assert.equal(piApproval.callId, 'pi-live');
+    await decide(piApproval.id);
+    assert.deepEqual(await deleteOne.execute('pi-live', { count: 3 }), await piExecution);
+    const httpPiReplay = await call(childA, turnA, 'pi-live', 'delete_one', { count: 3 });
+    assert.equal(httpPiReplay.status, 200);
+    assert.deepEqual(httpPiReplay.body.result, JSON.parse((await piExecution).content));
+    assert.equal(dispatched.get('delete_one'), 2);
+
+    const host = new DshPluginHost({ dataDir: root, store, bus, gate, userInputGate, approvalPolicy: 'on-request', registerToolNames: () => {} });
+    let waterfallCalls = 0, forbiddenWrites = 0;
+    host.waterfallEntries = () => [{ pluginId: 'fixture', handler: async () => { waterfallCalls++; return { kind: 'ask' }; } }];
+    await assert.rejects(host.shimExecPipeline('fixture', {
+      name: 'w31_hard_denied', policy: 'never',
+      execute: async () => { forbiddenWrites++; return {}; }
+    }, {}, { threadId: childA, turnId: turnA, callId: 'never-dsh', mode: 'mcp-proxy' }), /policy=never/);
+    assert.deepEqual([waterfallCalls, forbiddenWrites, gate.pendingEntriesOfTurn(turnA).length], [0, 0, 0]);
+    await host.disposeAllAsync();
+
+    const askGui = (callId, signal) => send('/v1/runtime/approvals/ask', {
+      threadId: childA, turnId: turnA, callId, tool: 'memory_update', policy: 'on-request', args: { key: 'synthetic' }
+    }, signal);
+    const gui = askGui('stdio-call');
+    const [guiApproval] = await pending(turnA);
+    assert.equal(gate.get(guiApproval.id).status, 'pending');
+    await decide(guiApproval.id);
+    assert.equal((await gui).body.decision, 'allow');
+    assert.match((await askGui('stdio-call')).body.message, /tool_result_unknown/);
+    assert.equal((await send('/v1/runtime/approvals/ask', { threadId: childA, turnId: turnA, callId: 'm', tool: 'memory_update', policy: 'auto' })).status, 403);
+    const disconnect = new AbortController();
+    const detachedGui = askGui('stdio-detached', disconnect.signal);
+    const [detachedApproval] = await pending(turnA);
+    disconnect.abort();
+    await assert.rejects(detachedGui, /abort/i);
+    await next();
+    await decide(detachedApproval.id);
+    assert.match((await askGui('stdio-detached')).body.message, /tool_result_unknown/);
+
+    const questions = ['venue', 'service', 'claim'].map((id) => ({
+      id, question: id, header: id, options: [{ label: 'synthetic yes', description: 'test' }, { label: 'synthetic no', description: 'test' }]
+    }));
+    const first = askUserInput(userInputGate, store, bus, { threadId: childA, turnId: turnA, questions });
+    const input = await waitFor(() => readEvents.findLast((event) => event.kind === 'user_input_requested'), 'user input');
+    assert.equal(input.turnId, turnA);
+    const inputPath = '/v1/user-inputs/' + input.inputId;
+    assert.equal((await send(inputPath, { answers: false })).status, 400);
+    assert.equal((await send('/v1/user-inputs/unknown', { cancelled: true })).status, 404);
+    const answers = questions.map((question) => ({ id: question.id, label: 'synthetic yes', value: 'yes' }));
+    assert.equal((await send(inputPath, { answers })).status, 200);
+    assert.deepEqual((await first).answers, answers);
+    assert.equal((await send(inputPath, { answers })).status, 409);
+    const followup = askUserInput(userInputGate, store, bus, { threadId: childA, turnId: turnA, questions: [questions[0]] });
+    const newInput = await waitFor(() => readEvents.findLast((event) => event.kind === 'user_input_requested' && event.inputId !== input.inputId), 'dependent user input');
+    assert.equal((await send('/v1/user-inputs/' + newInput.inputId, { cancelled: true })).status, 200);
+    assert.deepEqual(await followup, { inputId: newInput.inputId, status: 'cancelled' });
+    assert.equal(userInputGate.pendingOfTurn(turnA), false);
+    await finish(turnA);
+
+    const fifo = 'w31-fifo';
+    const one = await create(fifo);
+    const two = await create(fifo, 'synthetic failure', true, { queue: true });
+    assert.deepEqual((await detail(fifo)).turns.map((item) => [item.status, item.background]), [['running', true], ['queued', true]]);
+    await finish(one);
+    await waitFor(() => ready.has(two), 'queued background dispatch');
+    await finish(two, 'failed');
+    const outcomes = (await detail(fifo)).turns;
+    assert.deepEqual(outcomes.map((item) => [item.status, item.items.filter((part) => part.kind === 'assistant_text').length]), [['completed', 1], ['failed', 0]]);
+    console.log('[P13-W31] overlapping child identities, denial/cancellation zero writes, transport replay, never gate and original structured questions');
+  } finally {
+    if (clock) mock.timers.reset();
+    for (const stream of streams) stream.abort();
+    for (const id of sessions) {
+      const turn = store.getTurn(id);
+      if (turn && (turn.status === 'running' || turn.status === 'queued')) turns.interruptTurn(turn.thread_id, id);
+    }
+    for (const unsubscribe of eventSinks) unsubscribe();
+    http.closeAllConnections();
+    if (http.listening) await new Promise((close) => http.close(close));
+    await mcp.close();
+    await next();
+    store.close();
   }
 });

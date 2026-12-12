@@ -272,7 +272,7 @@ describe('chat-store-side-actions', () => {
     expect(state.sidePanel.open).toBe(true)
     expect(state.sidePanel.activeSideId).toBe(id)
     expect(provider.forkMock).not.toHaveBeenCalled()
-    expect(provider.createMock).toHaveBeenCalledWith({ title: 'Paren · side' })
+    expect(provider.createMock).toHaveBeenCalledWith({ title: 'Paren · side', sideParentId: 'thr_main' })
     // A dedicated subscription was started for the side thread.
     expect(provider.subscribeMock).toHaveBeenCalledWith('thr_blank_side', 0, expect.anything(), expect.anything())
   })
@@ -387,7 +387,7 @@ describe('chat-store-side-actions', () => {
 
     expect(id).toBe('thr_blank_side')
     expect(provider.forkMock).not.toHaveBeenCalled()
-    expect(provider.createMock).toHaveBeenCalledWith({ title: 'Paren · side' })
+    expect(provider.createMock).toHaveBeenCalledWith({ title: 'Paren · side', sideParentId: 'thr_main' })
     // 空白独立路：PATCH relation='side' 让新会话不进 A05 主列表（转正前）
     expect(runtimeRequest).toHaveBeenCalledWith(
       '/v1/threads/thr_blank_side',

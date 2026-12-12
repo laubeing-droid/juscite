@@ -504,6 +504,7 @@ try {
       check('MCP-4', 'create_goal → active + remainingTokens 预算', mk.parsed?.goal?.status === 'active' && mk.parsed?.remainingTokens === 8000, mk.raw?.slice(0, 160));
       const viaApi = await localReq(`/v1/threads/${tidA}/goal`);
       check('MCP-5', '效果经端点可见：GET goal 读到 MCP 写入的目标', viaApi.json.goal?.objective === '经 MCP 设立的目标' && viaApi.json.goal.tokenBudget === 8000, viaApi.text.slice(0, 160));
+      guiTools.record(tidA, 'synthetic-session-a', 'create_goal', tA.turnId, 'tool:fixture:second-create-goal');
       const dup = await callTool('create_goal', { objective: '再来一个' });
       check('MCP-6', '重复 create_goal → isError（已存在目标）', dup.isError && /already has a goal/.test(String(dup.parsed?.error)), String(dup.parsed?.error).slice(0, 120));
 
@@ -563,6 +564,7 @@ try {
       const planFile = join(wsDir, String(plan.parsed?.relative_path ?? '_'));
       const planOk = existsSync(planFile) && readFileSync(planFile, 'utf8') === '# 探针计划\n\n- [ ] 第一条\n- [ ] 第二条';
       check('MCP-12', '计划落盘 <workspace>/.juscitesdd/plan/*.md 且内容逐字一致', planOk, planFile);
+      guiTools.record(tidP, 'synthetic-session-plan', 'create_plan', tP.turnId, 'tool:fixture:second-create-plan');
       const planAgain = await callTool('create_plan', { markdown: '# 第二版', operation: 'refine', title: '探针计划 Feature' });
       check('MCP-13', '二次 create_plan 不撞名（-2 后缀新文件）', planAgain.parsed?.relative_path !== plan.parsed?.relative_path && existsSync(join(wsDir, String(planAgain.parsed?.relative_path))), `${plan.parsed?.relative_path} vs ${planAgain.parsed?.relative_path}`);
       turns.interruptTurn(tidP, tP.turnId, false);

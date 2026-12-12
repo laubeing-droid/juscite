@@ -8,6 +8,7 @@ import type {
   ToolEventPayload
 } from '../agent/types'
 import { DEFAULT_JUSCITE_MODEL } from '@shared/app-settings'
+import { upsertApprovalBlock } from '../agent/juscite-mapper'
 import type { ChatState, SideConversation, SidePanelState } from './chat-store-types'
 import { upsertUserBlock } from './chat-store-runtime-helpers'
 
@@ -202,19 +203,7 @@ function buildSideSink(sideId: string, ctx: SideContext): ThreadEventSink {
       ctx.set((s) =>
         patchSide(s, sideId, (side) => ({
           ...side,
-          blocks: [
-            ...side.blocks,
-            {
-              kind: 'approval',
-              id: `appr_${Date.now()}`,
-              createdAt: new Date().toISOString(),
-              approvalId: req.approvalId,
-              summary: req.summary,
-              toolName: req.toolName,
-              status: 'pending',
-              ...(req.meta ? { meta: req.meta } : {})
-            }
-          ]
+          blocks: upsertApprovalBlock(side.blocks, req)
         }))
       )
     },
@@ -304,6 +293,8 @@ export function createSideActions(ctx: SideContext): Pick<
   | 'setSideCarryContext'
   | 'openSideConversationDraft'
   | 'sendSideMessage'
+  | 'recoverBackgroundSides'
+  | 'refreshBackgroundSide'
   | 'interruptSide'
   | 'setSideInput'
   | 'setSideModel'
@@ -323,6 +314,8 @@ export function createSideActions(ctx: SideContext): Pick<
     | 'setSideCarryContext'
     | 'openSideConversationDraft'
     | 'sendSideMessage'
+    | 'recoverBackgroundSides'
+    | 'refreshBackgroundSide'
     | 'interruptSide'
     | 'setSideInput'
     | 'setSideModel'
@@ -375,18 +368,17 @@ export function createSideActions(ctx: SideContext): Pick<
           return null
         }
       } else {
-        // 空白独立路：全新 thread（零主会话内容）+ PATCH relation='side'
-        // （侧栏 A05 列表不收，转正 PATCH relation='primary' 才升入列表）。
+        // 空白独立路保存原主会话归属，便于浏览器窗口重建后恢复后台回合。
         let created
         try {
-          created = await provider.createThread({ title })
-          const patch = await window.dsGui.runtimeRequest(
-            `/v1/threads/${encodeURIComponent(created.id)}`,
-            'PATCH',
-            JSON.stringify({ relation: 'side' })
-          )
-          if (!patch.ok) {
-            throw new Error(patch.body || 'side relation patch failed')
+          created = await provider.createThread({ title, sideParentId: parentId })
+          if (created.relation !== 'side') {
+            const patch = await window.dsGui.runtimeRequest(
+              `/v1/threads/${encodeURIComponent(created.id)}`,
+              'PATCH',
+              JSON.stringify({ relation: 'side' })
+            )
+            if (!patch.ok) throw new Error(patch.body || 'side relation patch failed')
           }
         } catch (e) {
           ctx.set({
@@ -436,7 +428,7 @@ export function createSideActions(ctx: SideContext): Pick<
         // Call the side action directly through the closure we are
         // currently building so store-level `state.sendSideMessage`
         // shims (e.g. test harnesses) cannot swallow the seed send.
-        const started = await actions.sendSideMessage(forked.id, seedText.trim())
+        const started = await actions.sendSideMessage(forked.id, seedText.trim(), options?.background)
         if (!started) return forked.id
       }
       return forked.id
@@ -448,7 +440,7 @@ export function createSideActions(ctx: SideContext): Pick<
       }))
     },
 
-    sendSideMessage: async (sideId, text) => {
+    sendSideMessage: async (sideId, text, background) => {
       const state = ctx.get()
       const side = state.sideConversations[sideId]
       if (!side) return false
@@ -460,6 +452,7 @@ export function createSideActions(ctx: SideContext): Pick<
       try {
         const { turnId } = await provider.sendUserMessage(sideId, trimmed, {
           model: side.model,
+          ...(background ? { background: true } : {}),
           ...(reasoningEffort ? { reasoningEffort } : {})
         })
         ctx.set((s) =>
@@ -468,6 +461,7 @@ export function createSideActions(ctx: SideContext): Pick<
             input: '',
             busy: true,
             turnId,
+            ...(background ? { backgroundTurns: [...(cur.backgroundTurns ?? []), { id: turnId, status: 'running' as const }] } : {}),
             error: null
           }))
         )
@@ -484,6 +478,74 @@ export function createSideActions(ctx: SideContext): Pick<
           }))
         )
         return false
+      }
+    },
+
+    recoverBackgroundSides: async (parentId) => {
+      const provider = ctx.getProvider()
+      try {
+        const threads = await provider.listThreads({ sideParentId: parentId })
+        for (const thread of threads) {
+          const state = ctx.get()
+          if (state.activeThreadId !== parentId || !state.sidePanel.open) return
+          if (thread.relation !== 'side' || thread.parentThreadId !== parentId || thread.archived || state.sideConversations[thread.id]) continue
+          const detail = await provider.getThreadDetail(thread.id)
+          if (!detail.backgroundTurns?.length) continue
+          const next = ctx.get()
+          if (next.activeThreadId !== parentId || !next.sidePanel.open || next.sideConversations[thread.id]) continue
+          const createdAt = detail.blocks[0]?.createdAt ?? new Date().toISOString()
+          const side: SideConversation = {
+            threadId: thread.id,
+            parentThreadId: parentId,
+            title: thread.title,
+            createdAt,
+            inheritedAt: thread.forkedAt ?? createdAt,
+            inherited: Boolean(thread.forkedFromThreadId),
+            blocks: detail.blocks,
+            backgroundTurns: detail.backgroundTurns,
+            liveReasoning: '',
+            liveAssistant: '',
+            lastSeq: detail.latestSeq,
+            input: '',
+            model: defaultSideModel(next, parentId),
+            reasoningEffort: 'max',
+            busy: detail.threadStatus === 'running' || detail.threadStatus === 'queued',
+            turnId: detail.latestTurnId ?? null,
+            userItemId: detail.latestUserMessageId ?? null,
+            error: null
+          }
+          ctx.set((s) => ({
+            sideConversations: { ...s.sideConversations, [thread.id]: side },
+            sidePanel: setSidePanel(s.sidePanel, { activeSideId: s.sidePanel.activeSideId ?? thread.id })
+          }))
+          if (side.busy) startSideSubscription(thread.id, detail.latestSeq, ctx)
+        }
+      } catch (error) {
+        if (ctx.get().activeThreadId === parentId) ctx.set({ error: ctx.formatRuntimeError(error) })
+      }
+    },
+
+    refreshBackgroundSide: async (sideId) => {
+      try {
+        const detail = await ctx.getProvider().getThreadDetail(sideId)
+        ctx.set((s) => patchSide(s, sideId, (side) => {
+          if (detail.latestSeq < side.lastSeq) return side
+          const busy = detail.threadStatus === 'running' || detail.threadStatus === 'queued'
+          const blocks = busy
+            ? detail.blocks.reduce((blocks, block) => block.kind === 'approval'
+              ? upsertApprovalBlock(blocks, { ...block, background: true, status: block.status === 'error' ? undefined : block.status })
+              : blocks, side.blocks)
+            : detail.blocks
+          return {
+            ...side,
+            blocks,
+            backgroundTurns: detail.backgroundTurns ?? [],
+            ...(busy ? {} : { liveAssistant: '', liveReasoning: '' }),
+            busy
+          }
+        }))
+      } catch (error) {
+        ctx.set((s) => patchSide(s, sideId, (side) => ({ ...side, error: ctx.formatRuntimeError(error) })))
       }
     },
 

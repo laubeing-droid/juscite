@@ -187,6 +187,7 @@ export interface TurnItem {
    * P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
    * toolId 白名单（空数组=零工具；与静态/动态权限上限和 Skill 范围求交）。 */
   toolPolicy?: 'none' | { allow: string[] };
+  background?: boolean;
   budget?: import('../delegate/types.js').TurnBudget;
   // #101 会话引用批注: the quoted fragments + annotations ride the turn body
   // (StartTurnParams.quoted, validateQuotedRefs at the door) and persist on
@@ -205,6 +206,8 @@ export interface TurnItem {
   isError?: boolean;
   // approval (A6 ApprovalTurnItem, original contracts/items.js:70-76)
   approvalId?: string;
+  expiresAt?: number;
+  risk?: { level: 'low' | 'medium' | 'high' | 'critical'; impact: { kind: 'count' | 'amount' | 'deadline' | 'status'; path: string; value: string | number }[] };
   // user_input (A7 UserInputTurnItem, original contracts/items.js:76-82; the
   // renderer builds the follow-up form from these - userInputBlockFromItem)
   inputId?: string;

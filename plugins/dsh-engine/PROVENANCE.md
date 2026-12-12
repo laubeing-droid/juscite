@@ -3272,3 +3272,11 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 ## P13-W32 运行时就绪与本地诊断
 
 - 施工单 A0895/A0899/C094/K0324/K0334 的行为规格在 Juscite 现有 HTTP 核心、支持诊断模块、工作区 SQLite 和壳诊断链上独立实现与验收。CPU 采样使用 Node.js 原生 `node:inspector/promises` 同进程 Session。非回环拒绝无鉴权复用 P10-W06 既有守卫。本包未复制第三方原件或新增随包资产。
+
+## P13-W31 后台回合、离线审批与调用防重放
+
+- element-templatesHybridSystem 版本 4c0ded904c5c63a15c5820ac5e2c9df8c522a596。根 LICENSE 标头为 MIT License，版权为 © 2026 HuangSong，后附条件。这里只参考下列行为，没有采用该仓代码或资产。
+- backend/apps/agent/api/task_api.py 和 backend/apps/agent/services/task_runner.py → runtime/src/delegate/turn-manager.ts 与现 turn HTTP、SQLite/SSE、侧会话详情。采用明确启动后台回合及 1800 秒执行预算；复用原回合与助手结果。
+- backend/apps/agent/services/approval/flow.py 和 backend/apps/agent/services/approval/risk.py → runtime/src/server/approval-gate.ts。参考 7200 秒待批和显式过期；以本机 gate 的挂起边界计入实际人工等待。
+- backend/apps/agent/pi/approval-rules.ts 和 backend/apps/agent/services/approval/risk.py → 同文件 classifyRisk。沿用四级显示和敏感参数的行为，精确工具标识、已登记 schema 与路径声明由现调用链提供。
+- backend/mcp_server/tool_approval_gate.py → 同一 ApprovalGate 下 GUI/Pi/外部 MCP 的执行准入。参考审批后单消费者约束，沿真实 turn/tool/call/args 防重放，保留现 SDK 的只读及幂等重连。未采用其 Redis、参数哈希与第二审批入口。
