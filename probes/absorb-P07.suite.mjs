@@ -402,7 +402,7 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     const parsedSummary = JSON.parse(summaryText);
     assert.deepEqual(parsedSummary, exported.summary, 'ZIP diagnostic-summary.json matches returned summary (same source)');
     assert.ok(
-      parsedSummary.errors.some((e) => e.summary === 'runtime 在 POST /v1/threads/t-synth/turns 失败（runtime_request_failed）'),
+      parsedSummary.errors.some((e) => e.summary === 'runtime 在 post-thread-turn 失败（runtime_request_failed）'),
       'fixed format failure line (feature/step/code) present in ZIP summary',
     );
     const zipRawText = zipBytes.toString('utf8');

@@ -22,7 +22,7 @@
  *     file:// 路径经 node:url fileURLToPath + path.resolve 归一化后按 path.sep 边界校验落在 rendererRoot 内，
  *     并接入 createMainWindow 的 will-navigate 守卫；同时维护 ShellContext.mainWindowId 供 ipc.ts 发送方校验使用。
  */
-import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session, type WebContents } from 'electron';
+import { app, BrowserWindow, crashReporter, dialog, Menu, Notification, screen, session, shell, Tray, nativeImage, type Session, type WebContents } from 'electron';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
@@ -31,6 +31,8 @@ import type { EventChannel } from '../shared/channels.js';
 import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
 import { normalizeModelPricing } from '../shared/app-settings-provider.js';
 import { LogSink } from './logs.js';
+import { LOCAL_CRASH_REPORT_OPTIONS, pruneCrashDumps } from './crash-dumps.js';
+import { createRendererUnresponsiveWatch } from './renderer-unresponsive-watch.js';
 import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keychain-bridge.js';
 import { SecretStore } from './secure-store.js';
 import { SettingsStore } from './settings.js';
@@ -409,6 +411,27 @@ function createMainWindow(options: { deferLoad?: boolean } = {}): BrowserWindow 
     }
   });
   if (ctx) ctx.mainWindowId = window.id;
+  const watchdog = createRendererUnresponsiveWatch({
+    isCurrent: () => mainWindow === window && !isQuitting && !window.isDestroyed(),
+    prompt: async signal => {
+      const { response } = await dialog.showMessageBox(window, {
+        title: 'Juscite 页面无响应',
+        type: 'warning',
+        message: `窗口 ${window.id} 的页面已停止响应`,
+        detail: '您可以继续等待，也可以重新加载页面。',
+        buttons: ['继续等待', '重载页面'],
+        defaultId: 0,
+        cancelId: 0,
+        signal
+      });
+      return response === 1 ? 'reload' : 'wait';
+    },
+    reload: () => window.webContents.reload(),
+    reportError: () => logs.append({ category: 'window', message: 'renderer-unresponsive-dialog-failed' })
+  });
+  window.on('unresponsive', watchdog.unresponsive);
+  window.on('responsive', watchdog.recovered);
+  window.on('closed', watchdog.recovered);
 
   // Navigation guards: the renderer may not navigate away or spawn windows.
   window.webContents.setWindowOpenHandler(({ url }) => {
@@ -619,6 +642,19 @@ function resolvePrintingPrimitive(): { renderHtmlToPdf: (html: string, outPath: 
 
 async function bootstrap(): Promise<void> {
   app.setName(APP_PRODUCT_NAME);
+  logs.startDiagnosticJournal();
+  try {
+    const dumps = join(app.getPath('userData'), 'diagnostic-crash-dumps');
+    mkdirSync(dumps, { recursive: true });
+    app.setPath('crashDumps', dumps);
+    crashReporter.start(LOCAL_CRASH_REPORT_OPTIONS);
+    const prune = () => void pruneCrashDumps(dumps).catch(() =>
+      logs.append({ category: 'diagnostics', message: 'crash-dump-prune-failed' }));
+    prune();
+    setInterval(prune, 6 * 60 * 60 * 1000).unref();
+  } catch {
+    logs.append({ category: 'diagnostics', message: 'local-crash-reporter-unavailable' });
+  }
   if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
   // B0-R3: decrypt/migrate credential fields BEFORE any renderer IPC exists.
@@ -814,6 +850,8 @@ if (!app.requestSingleInstanceLock()) {
       logs.append({ category: 'boot', message: 'quit: runtime boot joined; stopping runtime' });
       await runtime.stop();
       logs.append({ category: 'boot', message: 'quit: runtime stopped; closing application' });
+      try { await logs.closeActiveSession(); }
+      catch { logs.append({ category: 'diagnostics', message: 'journal-clean-exit-failed' }); }
       quitReady = true; app.quit();
     })().catch(error => {
       quitPending = false; isQuitting = false;

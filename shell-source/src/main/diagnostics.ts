@@ -46,6 +46,17 @@ export type { DiagnosticErrorEntry, DiagnosticSummary } from '../shared/diagnost
 export const DIAGNOSTIC_RING_CAPACITY = 30;
 /** Hard cap for any sanitized free-text field. */
 export const DIAGNOSTIC_FIELD_CAP = 240;
+const DEDUPLICATION_WINDOW_MS = 5_000;
+const SAFE_FEATURES = new Set([
+  'runtime', 'renderer', 'approval', 'user-input', 'interrupt',
+  'notification', 'create-thread', 'send-message', 'gui-update'
+]);
+const SAFE_STEPS = new Set(['post-thread-turn', 'runtime-request', 'renderer-error']);
+const SAFE_CODES = new Set(['runtime_request_failed', 'runtime_offline', 'unknown']);
+
+function safeCode(raw: unknown): string {
+  return typeof raw === 'string' && SAFE_CODES.has(raw) ? raw : 'unknown';
+}
 
 /** Chinese court-style case numbers: （2024）京01民终1234号 / (2025)最高法民申12号 */
 const CASE_NUMBER_PATTERN = /[（(]\s*\d{2,4}\s*[）)][\u4e00-\u9fa50-9]{1,20}号?/g;
@@ -124,19 +135,26 @@ export class DiagnosticsHub {
   }
 
   /**
-   * Record one error into the ring. feature/step/code are sanitized HERE, at
-   * the sink. 批9-02（issue #92）: summary is a FIXED template derived from
-   * those sanitized fields — the record input deliberately carries no raw
-   * error text, so poisoned payloads cannot leak via the summary channel
-   * (that is exactly what the upgraded negative acceptance asserts).
+   * Only stable labels enter the ring. A fixed template uses those labels
+   * without admitting renderer text, route parameters, or exception bodies.
    */
   record(entry: { feature?: unknown; step?: unknown; code?: unknown }): void {
-    const cap = (value: unknown): string => sanitizeErrorSummary(typeof value === 'string' ? value : '').slice(0, DIAGNOSTIC_FIELD_CAP);
-    const feature = cap(entry.feature) || 'unknown';
-    const step = cap(entry.step) || 'unknown';
-    const code = cap(entry.code) || 'unknown';
+    const feature = typeof entry.feature === 'string' && SAFE_FEATURES.has(entry.feature) ? entry.feature : 'unknown';
+    const step = typeof entry.step === 'string' && SAFE_STEPS.has(entry.step) ? entry.step : 'unknown';
+    const code = safeCode(entry.code);
+    const now = this.now();
+    const match = this.ring.find(item => {
+      const elapsed = now.getTime() - Date.parse(item.ts);
+      return elapsed >= 0 && elapsed < DEDUPLICATION_WINDOW_MS &&
+        item.feature === feature && item.step === step && item.code === code;
+    });
+    if (match) {
+      match.occurrenceCount++;
+      return;
+    }
     const item: DiagnosticErrorEntry = {
-      ts: this.now().toISOString(),
+      ts: now.toISOString(),
+      occurrenceCount: 1,
       feature,
       step,
       code,

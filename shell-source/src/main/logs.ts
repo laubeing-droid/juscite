@@ -8,7 +8,8 @@
  * runtime's diagnostics surface.
  */
 import { app, shell } from 'electron';
-import { appendFile, mkdirSync } from 'node:fs';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { DiagnosticJournal } from './diagnostic-journal.js';
 import { dirname, join } from 'node:path';
 
 export const LOG_FILE_NAME = 'shell.log';
@@ -22,10 +23,27 @@ export interface LogEntry {
 export class LogSink {
   readonly path: string;
   private queue: string[] = [];
-  private flushing = false;
+  private flushPending?: Promise<void>;
+  private readonly journal: DiagnosticJournal;
+  private journalOpen = false;
+  private pendingJournal: string[] = [];
+  private droppedJournal = 0;
 
   constructor(userDataPath: string = app.getPath('userData')) {
     this.path = join(userDataPath, LOG_FILE_NAME);
+    this.journal = new DiagnosticJournal(join(userDataPath, 'diagnostic-journal'));
+  }
+
+  startDiagnosticJournal(): void {
+    this.journalOpen = true;
+    this.scheduleFlush();
+  }
+
+  async closeActiveSession(): Promise<void> {
+    this.journalOpen = false;
+    this.scheduleFlush();
+    await this.flushPending;
+    await this.journal.closeActiveSession();
   }
 
   /**
@@ -42,6 +60,15 @@ export class LogSink {
       ...(entry.detail === undefined ? {} : { detail: entry.detail })
     });
     this.queue.push(`${line}\n`);
+    if (this.journalOpen) {
+      if (this.pendingJournal.length === 2048) {
+        this.pendingJournal.shift();
+        this.droppedJournal++;
+      }
+      // Shell log remains the detailed local log. The journal tracks activity
+      // without duplicating renderer strings or runtime stdout.
+      this.pendingJournal.push(JSON.stringify({ ts: new Date().toISOString(), code: 'SHELL_ACTIVITY' }) + '\n');
+    }
     this.scheduleFlush();
     // NEVER write to stderr unconditionally (defect CD-3): this app is usually
     // launched detached, so no process drains its stderr pipe. A chatty child
@@ -59,34 +86,37 @@ export class LogSink {
   }
 
   private scheduleFlush(): void {
-    if (this.flushing) return;
-    this.flushing = true;
-    setImmediate(() => this.flush());
+    this.flushPending ??= new Promise<void>(done => setImmediate(done)).then(() => this.flush())
+      .finally(() => {
+        this.flushPending = undefined;
+        if (this.queue.length) this.scheduleFlush();
+      });
   }
 
-  private flush(): void {
-    const batch = this.queue.join('');
-    this.queue.length = 0;
-    if (!batch) {
-      this.flushing = false;
-      return;
-    }
-    try {
-      mkdirSync(dirname(this.path), { recursive: true });
-    } catch {
-      /* ignore */
-    }
-    appendFile(this.path, batch, 'utf8', (error) => {
-      if (error) {
-        // Logging must never take the app down.
-        process.stderr.write(`[juscite log] write failed: ${error.message}\n`);
+  private async flush(): Promise<void> {
+    do {
+      const batch = this.queue.join('');
+      this.queue.length = 0;
+      const lines = this.pendingJournal;
+      this.pendingJournal = [];
+      const dropped = this.droppedJournal;
+      this.droppedJournal = 0;
+      if (batch) {
+        try {
+          await mkdir(dirname(this.path), { recursive: true });
+          await appendFile(this.path, batch, 'utf8');
+        } catch (error) {
+          process.stderr.write(`[juscite log] write failed: ${String(error)}\n`);
+        }
       }
-      if (this.queue.length > 0) {
-        setImmediate(() => this.flush());
-      } else {
-        this.flushing = false;
+      if (this.journalOpen || lines.length) {
+        try {
+          await this.journal.append(lines, dropped);
+        } catch (error) {
+          process.stderr.write(`[juscite diagnostic journal] write failed: ${String(error)}\n`);
+        }
       }
-    });
+    } while (this.queue.length);
   }
 
   getPath(): string {

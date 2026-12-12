@@ -3240,3 +3240,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - upstream-doc-tools 提交 `c3b0dc6c536825f099d984b2ab13db308f9e38dc` 的 `apps/desktop-upstream-doc-tools/src/main/system-proxy.ts` 适配到 `shell-source/src/main/system-proxy.ts`。同目录 `process-gone-policy.ts` 原件逐字节复制到 `shell-source/src/main/upstream/upstream-doc-tools/process-gone-policy.ts`。PolyForm-Noncommercial-1.0.0 的桌面端及仓库根原许可全文、Required Notice 和改动细目随 `packaging/assets-src/licenses/upstream-doc-tools/` 记载。
 - redline 的 GPL-3.0 厂商选择器仅为施工单行为参考。模型厂商名单、credentialStatus、现设置页和集成由 Juscite 代码就地修改，未复制其选择器源码。
+
+## P13-W34 渲染看门狗、崩溃转储与本地诊断 journal
+
+- desktop-helpers阅卷 v1.1.13 的 `electron/renderer-unresponsive-watch.cjs`、`electron/diagnostics/crash-dumps.cjs`、`electron/diagnostics/journal.cjs` 与 `electron/diagnostics/index.cjs` 是施工单的行为来源线索。来源未授予代码复制权。本包按主审 2026-12-13 改口独立实现，使用 Juscite 现有 Electron 主窗、原生对话框、LogSink 与诊断闭集，无第三方原件或界面随包。
+- A0580 的来源线索为workspace-sync AI `src/main.js:595–605`，本包没有引入其源码、界面或资产。真实桌面截图验收记为 `not_run`。

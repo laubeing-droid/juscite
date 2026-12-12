@@ -2702,3 +2702,290 @@ section('P13-W35', '系统代理检测、运行时子进程治理与模型 provi
     }
   }
 });
+
+section('P13-W34', '渲染看门狗、崩溃转储治理与本地诊断 journal', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { fileURLToPath } = await import('node:url');
+  const { runInNewContext } = await import('node:vm');
+  const { spawnSync } = await import('node:child_process');
+  const fs = await import('node:fs/promises');
+  const { basename, dirname, isAbsolute, join, relative } = await import('node:path');
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+  const shellDir = fileURLToPath(new URL('../shell-source/', import.meta.url));
+  const compile = contents => shellRequire('esbuild').buildSync({
+    stdin: { contents, resolveDir: shellDir, loader: 'ts' }, format: 'cjs', platform: 'node',
+    bundle: true, external: ['electron'], write: false, logLevel: 'silent'
+  }).outputFiles[0].text;
+  const offlineElectron = { app: { getPath: () => assert.fail('unexpected Electron profile access') } };
+  const evaluate = (source, globals = {}, replacements = {}) => {
+    const module = { exports: {} };
+    runInNewContext(source, {
+      module, exports: module.exports, process, console, Buffer, URL, AbortController,
+      setImmediate, setTimeout, clearTimeout,
+      require: name => replacements[name] ?? (name === 'electron' ? offlineElectron : shellRequire(name)),
+      ...globals
+    });
+    return module.exports;
+  };
+
+  let clock = 0;
+  const jobs = new Map();
+  const advance = async ms => {
+    clock += ms;
+    for (const [id, job] of jobs) {
+      if (job.due > clock) continue;
+      jobs.delete(id);
+      job.callback();
+    }
+    await Promise.resolve();
+  };
+  const { createRendererUnresponsiveWatch } = evaluate(compile(
+    'export * from "./src/main/renderer-unresponsive-watch.ts";'
+  ), {
+    setTimeout: (callback, ms) => {
+      const id = Symbol();
+      jobs.set(id, { callback, due: clock + ms });
+      return id;
+    },
+    clearTimeout: id => jobs.delete(id)
+  });
+  let activeWindow = 1;
+  const prompts = [];
+  const reloads = [];
+  const watch = id => createRendererUnresponsiveWatch({
+    isCurrent: () => activeWindow === id,
+    prompt: signal => new Promise(resolve => {
+      prompts.push({ id, signal, resolve });
+      signal.addEventListener('abort', () => resolve('wait'), { once: true });
+    }),
+    reload: () => reloads.push(id),
+    reportError: () => assert.fail('synthetic prompt failed')
+  });
+  const first = watch(1);
+  const second = watch(2);
+  first.unresponsive();
+  first.unresponsive();
+  second.unresponsive();
+  await advance(239_999);
+  assert.equal(prompts.length, 0);
+  await advance(1);
+  assert.deepEqual(prompts.map(prompt => prompt.id), [1]);
+  prompts[0].resolve('wait');
+  await Promise.resolve();
+  assert.equal(jobs.size, 1);
+  await advance(240_000);
+  assert.equal(prompts.length, 1, '继续等待后同窗本次事件不重复弹窗');
+  first.recovered();
+  first.unresponsive();
+  await advance(240_000);
+  assert.equal(prompts[1].signal.aborted, false);
+  first.recovered();
+  assert.equal(prompts[1].signal.aborted, true, '恢复撤消打开的对话框');
+  prompts[1].resolve('reload');
+  await Promise.resolve();
+  assert.deepEqual(reloads, []);
+  activeWindow = 2;
+  second.unresponsive();
+  await advance(240_000);
+  assert.equal(prompts[2].id, 2);
+  prompts[2].resolve('reload');
+  await Promise.resolve();
+  assert.deepEqual(reloads, [2]);
+
+  const repo = await fs.realpath(join(shellDir, '..'));
+  const fixtureParent = join(repo, 'probes', 'out');
+  await fs.mkdir(fixtureParent, { recursive: true });
+  const isolatedParent = await fs.realpath(fixtureParent);
+  assert.equal(relative(repo, isolatedParent), join('probes', 'out'));
+  const root = await fs.realpath(await fs.mkdtemp(join(isolatedParent, 'p13-w34-')));
+  assert.ok(isAbsolute(root) && dirname(root) === isolatedParent && basename(root).startsWith('p13-w34-'));
+  const MiB = 1024 * 1024;
+  const now = new Date(2026, 11, 13, 12).getTime();
+  const cutoff = now - 3 * 86_400_000;
+  async function dump(directory, name, size, modified) {
+    await fs.mkdir(directory, { recursive: true });
+    const file = join(directory, name);
+    const opened = await fs.open(file, 'wx');
+    try { await opened.truncate(size); } finally { await opened.close(); }
+    await fs.utimes(file, modified / 1000, modified / 1000);
+    return file;
+  }
+  const { pruneCrashDumps, LOCAL_CRASH_REPORT_OPTIONS } = evaluate(compile(
+    'export * from "./src/main/crash-dumps.ts";'
+  ));
+  try {
+    const crash = join(root, 'crash');
+    const target = join(root, 'junction-target');
+    const oldTarget = await dump(target, 'outside.dmp', 5 * MiB, cutoff);
+    await dump(crash, 'old.dmp', 5 * MiB, cutoff - 1000);
+    await dump(join(crash, 'pending'), 'cutoff.dmp', 5 * MiB, cutoff);
+    await dump(crash, 'oversize.dmp', 12 * MiB, now);
+    await dump(crash, 'small.dmp', MiB / 2, now);
+    const nested = await dump(join(crash, 'pending', 'completed'), 'depth-two.dmp', 5 * MiB, cutoff);
+    const deep = await dump(join(crash, 'pending', 'completed', 'new'), 'depth-three.dmp', 5 * MiB, cutoff);
+    const unknown = await dump(join(crash, 'unowned'), 'unowned.dmp', 5 * MiB, cutoff);
+    await fs.symlink(target, join(crash, 'reports'), process.platform === 'win32' ? 'junction' : 'dir');
+    await pruneCrashDumps(crash, now);
+    assert.deepEqual((await fs.readdir(crash)).sort(), ['pending', 'reports', 'small.dmp', 'unowned']);
+    await assert.rejects(fs.stat(join(crash, 'pending', 'cutoff.dmp')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(nested), { code: 'ENOENT' });
+    for (const file of [oldTarget, deep, unknown]) assert.equal((await fs.stat(file)).size, 5 * MiB);
+    assert.equal((await fs.lstat(join(crash, 'reports'))).isSymbolicLink(), true);
+    const quota = join(root, 'quota');
+    for (let i = 0; i < 4; i++) await dump(quota, `${i}.dmp`, 10 * MiB, now + i * 1000);
+    await pruneCrashDumps(quota, now);
+    const retained = (await fs.readdir(quota)).sort();
+    assert.deepEqual(retained, ['1.dmp', '2.dmp', '3.dmp']);
+    assert.equal((await Promise.all(retained.map(async name => (await fs.stat(join(quota, name))).size)))
+      .reduce((sum, size) => sum + size, 0), 30 * MiB);
+    assert.equal(LOCAL_CRASH_REPORT_OPTIONS.uploadToServer, false);
+    assert.equal('submitURL' in LOCAL_CRASH_REPORT_OPTIONS, false);
+    const indexSource = await fs.readFile(join(shellDir, 'src', 'main', 'index.ts'), 'utf8');
+    assert.equal([...indexSource.matchAll(/crashReporter\.start\(LOCAL_CRASH_REPORT_OPTIONS\)/g)].length, 1);
+    assert.match(indexSource, /setInterval\(prune, 6 \* 60 \* 60 \* 1000\)\.unref\(\)/);
+    assert.match(indexSource, /window\.on\('unresponsive', watchdog\.unresponsive\)[\s\S]*?window\.on\('responsive', watchdog\.recovered\)/);
+    assert.match(indexSource, /if \(!app\.requestSingleInstanceLock\(\)\)[\s\S]*?else[\s\S]*?void app\.whenReady\(\)\.then\(bootstrap\)/);
+
+    const logsSource = compile('export * from "./src/main/logs.ts";');
+    const noSync = new Proxy({}, { get: (_, key) => assert.fail(`sync fs during LogSink: ${key}`) });
+    const { LogSink } = evaluate(logsSource, {}, { 'node:fs': noSync, fs: noSync });
+    const profile = join(root, 'profile');
+    const journalRoot = join(profile, 'diagnostic-journal');
+    await fs.mkdir(journalRoot, { recursive: true });
+    const day = new Date();
+    const dateKey = t => [t.getFullYear(), t.getMonth() + 1, t.getDate()].map(v => String(v).padStart(2, '0')).join('-');
+    const stamp = dateKey(day);
+    const oldDate = new Date(day);
+    oldDate.setDate(oldDate.getDate() - 7);
+    const oldSegment = join(journalRoot, `${dateKey(oldDate)}.1.jsonl`);
+    await fs.writeFile(oldSegment, '{}\n');
+    const halfLine = join(journalRoot, `${stamp}.1.jsonl`);
+    const childCode = `
+      const Module = require('node:module');
+      const old = Module._load;
+      Module._load = function(id, ...args) { return id === 'electron' ? {} : old.call(this, id, ...args); };
+      const imported = { exports: {} };
+      new Function('module', 'exports', 'require', process.argv[1])(imported, imported.exports, require);
+      const sink = new imported.exports.LogSink(process.argv[2]);
+      sink.startDiagnosticJournal();
+      sink.append({ category: 'synthetic', message: 'unclean profile log' });
+    `;
+    const child = spawnSync(process.execPath, ['-e', childCode, logsSource, profile], {
+      encoding: 'utf8', windowsHide: true, timeout: 10_000
+    });
+    assert.equal(child.status, 0, child.stderr || String(child.error ?? ''));
+    const marker = join(journalRoot, 'active-session.json');
+    assert.ok((await fs.stat(marker)).size > 0, 'child exited without clean quit');
+    const secondary = new LogSink(profile);
+    await secondary.closeActiveSession();
+    assert.ok((await fs.stat(marker)).size > 0, 'secondary instance does not touch active marker');
+    await fs.writeFile(halfLine, '{"bad":');
+    for (let i = 2; i <= 9; i++) {
+      const file = await fs.open(join(journalRoot, `${stamp}.${i}.jsonl`), 'w');
+      try { await file.truncate(MiB); } finally { await file.close(); }
+    }
+    const sink = new LogSink(profile);
+    sink.startDiagnosticJournal();
+    const heartbeat = new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 1000; i++) sink.append({ category: 'synthetic', message: 'sample-local-log-line' });
+    await heartbeat;
+    await sink.closeActiveSession();
+    await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(oldSegment), { code: 'ENOENT' });
+    const recentFiles = (await fs.readdir(journalRoot)).sort();
+    assert.ok(recentFiles.length < 9);
+    assert.ok((await Promise.all(recentFiles.map(async name => (await fs.stat(join(journalRoot, name))).size)))
+      .reduce((sum, size) => sum + size, 0) <= 7 * MiB);
+    const session = (await fs.readFile(join(journalRoot, `${stamp}.10.jsonl`), 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.equal(session[0].code, 'UNCLEAN_EXIT');
+    assert.equal(session[0].level, 'fatal');
+    assert.equal(session.filter(event => event.code === 'SHELL_ACTIVITY').length, 1000);
+    assert.equal((await fs.readFile(sink.getPath(), 'utf8')).match(/sample-local-log-line/g).length, 1000);
+
+    const { DiagnosticJournal } = evaluate(compile('export * from "./src/main/diagnostic-journal.ts";'));
+    const rotatingRoot = join(root, 'rotating');
+    let dayNow = new Date(2026, 11, 13, 12);
+    const rotating = new DiagnosticJournal(rotatingRoot, () => dayNow);
+    const payload = JSON.stringify({ synthetic: 'x'.repeat(700 * 1024) }) + '\n';
+    await rotating.append([payload, payload], 0);
+    const firstDayFiles = (await fs.readdir(rotatingRoot)).filter(name => name.endsWith('.jsonl'));
+    assert.equal(firstDayFiles.length, 2);
+    for (const name of firstDayFiles) assert.ok((await fs.stat(join(rotatingRoot, name))).size <= MiB);
+    dayNow = new Date(2026, 11, 14, 12);
+    await rotating.append(['{}\n'], 3);
+    await rotating.closeActiveSession();
+    const afterClean = new DiagnosticJournal(rotatingRoot, () => dayNow);
+    await afterClean.append(['{}\n'], 0);
+    await afterClean.closeActiveSession();
+    const rotated = (await fs.readdir(rotatingRoot)).sort();
+    assert.deepEqual(rotated, [
+      '2026-12-13.1.jsonl', '2026-12-13.2.jsonl', '2026-12-14.1.jsonl', '2026-12-14.2.jsonl'
+    ]);
+    const overflow = (await fs.readFile(join(rotatingRoot, '2026-12-14.1.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.equal(overflow[1].code, 'JOURNAL_OVERFLOW');
+    assert.equal(overflow[1].dropped, 3);
+    assert.equal(await fs.readFile(join(rotatingRoot, '2026-12-14.2.jsonl'), 'utf8'), '{}\n');
+
+    const outputPath = join(root, 'diagnostics.zip');
+    let network = 0;
+    const noNetwork = () => { network++; assert.fail('diagnostics attempted network'); };
+    const { DiagnosticsHub, buildHandlers, RuntimeSupervisor } = evaluate(compile([
+      'export { DiagnosticsHub } from "./src/main/diagnostics.ts";',
+      'export { buildHandlers } from "./src/main/ipc.ts";',
+      'export { RuntimeSupervisor } from "./src/main/runtime-client.ts";'
+    ].join('\n')), { fetch: noNetwork }, {
+      'electron': { dialog: { showSaveDialog: async () => ({ filePath: outputPath }) } },
+      'node:http': { request: noNetwork }, 'node:https': { request: noNetwork }
+    });
+    let timestamp = now;
+    const hub = new DiagnosticsHub({ productName: 'synthetic', getAppVersion: () => '0', now: () => new Date(timestamp) });
+    const supervisor = new RuntimeSupervisor({});
+    assert.equal(supervisor.status().ready, false);
+    assert.equal(supervisor.status().pid, null);
+    const handlers = buildHandlers({
+      runtime: supervisor, diagnostics: hub, logs: { append() {} }, getMainWindow: () => null
+    });
+    const failedRequest = () => handlers.get('runtime:request')({
+      path: '/v1/threads/SYNTHETIC_CASE_NAME/turns?title=SYNTHETIC_CASE_TITLE', method: 'POST',
+      body: 'SYNTHETIC_CONTRACT_TEXT'
+    });
+    for (let i = 0; i < 8; i++) {
+      timestamp = now + i * 500;
+      await assert.rejects(failedRequest, { code: 'runtime_offline' });
+    }
+    timestamp = now + 6000;
+    await assert.rejects(failedRequest, { code: 'runtime_offline' });
+    await assert.rejects(failedRequest, { code: 'runtime_offline' });
+    handlers.get('log:error')({ category: 'SYNTHETIC_RENDERER_CASE', message: 'SYNTHETIC_ORIGINAL_ERROR',
+      detail: { path: 'D:\\SYNTHETIC_PATH', key: 'SYNTHETIC_TOKEN' } });
+    hub.record({ feature: 'renderer', step: 'renderer-error', code: 'SYNTHETIC_TOKEN' });
+    const saved = await handlers.get('diagnostics:export')();
+    assert.equal(saved.ok, true);
+    assert.equal(network, 0);
+    assert.equal(JSON.stringify(saved.summary.errors.slice(0, 2).map(({ feature, step, code, occurrenceCount }) =>
+      [feature, step, code, occurrenceCount])), JSON.stringify([
+      ['runtime', 'post-thread-turn', 'runtime_offline', 8], ['runtime', 'post-thread-turn', 'runtime_offline', 2]
+    ]));
+    assert.equal(saved.summary.errors.at(-1).code, 'unknown');
+    const zip = await fs.readFile(outputPath);
+    const files = new Map();
+    let offset = 0;
+    while (zip.readUInt32LE(offset) === 0x04034b50) {
+      assert.equal(zip.readUInt16LE(offset + 8), 0);
+      const size = zip.readUInt32LE(offset + 18);
+      const length = zip.readUInt16LE(offset + 26);
+      const data = offset + 30 + length + zip.readUInt16LE(offset + 28);
+      files.set(zip.toString('utf8', offset + 30, offset + 30 + length), zip.toString('utf8', data, data + size));
+      offset = data + size;
+    }
+    assert.deepEqual([...files.keys()], ['diagnostic-summary.json', 'README.txt']);
+    assert.equal(JSON.stringify(JSON.parse(files.get('diagnostic-summary.json'))), JSON.stringify(saved.summary));
+    assert.doesNotMatch(zip.toString('utf8'), /SYNTHETIC_(CASE|CONTRACT|RENDERER|ORIGINAL|PATH|TOKEN)|\.dmp|active-session\.json/);
+    console.log('[P13-W34] A0580 and native Crashpad observation: not_run; no desktop process launched');
+  } finally {
+    const checked = await fs.realpath(root);
+    assert.ok(isAbsolute(checked) && dirname(checked) === isolatedParent && basename(checked).startsWith('p13-w34-'));
+    await fs.rm(checked, { recursive: true, force: true });
+  }
+});

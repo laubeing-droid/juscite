@@ -11,6 +11,7 @@
 
 export interface DiagnosticErrorEntry {
   ts: string
+  occurrenceCount: number
   /** 功能名（哪个功能报错）。 */
   feature: string
   /** 失败步骤。 */
@@ -40,4 +41,4 @@ export type DiagnosticExportResult =
 export const DIAGNOSTIC_SUMMARY_KEYS = ['generatedAt', 'app', 'system', 'errors'] as const
 export const DIAGNOSTIC_APP_KEYS = ['version', 'productName'] as const
 export const DIAGNOSTIC_SYSTEM_KEYS = ['platform', 'release', 'arch', 'locale'] as const
-export const DIAGNOSTIC_ERROR_KEYS = ['ts', 'feature', 'step', 'code', 'summary'] as const
+export const DIAGNOSTIC_ERROR_KEYS = ['ts', 'feature', 'step', 'code', 'summary', 'occurrenceCount'] as const

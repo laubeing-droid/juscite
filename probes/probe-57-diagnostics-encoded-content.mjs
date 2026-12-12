@@ -101,11 +101,14 @@ console.log('== 3) Z: real ZIP byte scan (ticket anchors) ==');
     !zip.includes('%5C') && !zip.includes('%E8') && !zip.includes(ENCODED_PATH), `zip ${bundle.zip.length}B`);
   check('Z2-decoded-path-gone', '解码后的客户路径哨兵同样零进入（解码后走既有 PATH_PATTERN）',
     !zip.includes('PROBE_CLIENT_57') && !zip.includes('起诉状synthetic'), summaryJson.slice(0, 300));
-  check('Z3-path-marker-present', '<path> 清理标记在位=定位故障价值保留', bundle.summary.errors.some((e) => e.step.includes('<path>')), JSON.stringify(bundle.summary.errors[0]));
+  check('Z3-unknown-step', '未经信任的路径步骤归一为 unknown，保留 runtime 与错误码',
+    bundle.summary.errors[0].step === 'unknown' && bundle.summary.errors[0].feature === 'runtime' &&
+    bundle.summary.errors[0].code === 'runtime_request_failed', JSON.stringify(bundle.summary.errors[0]));
   check('Z4-short-json-pw-gone', '锚②：JSON 短密码零进入 ZIP（原缺陷 containsSyntheticPassword=true；BARE_TOKEN 28 字门槛不适用）',
     !zip.includes(SHORT_PW), summaryJson.slice(0, 200));
-  check('Z5-json-form-redacted', 'JSON 引号凭据渲染 password=<redacted>（键保留值清零）',
-    bundle.summary.errors.some((e) => e.feature.includes('password=<redacted>')), JSON.stringify(bundle.summary.errors[1]));
+  check('Z5-unknown-feature', '任意 JSON 类别归一为 unknown，保留 renderer-error 步骤',
+    bundle.summary.errors[1].feature === 'unknown' && bundle.summary.errors[1].step === 'renderer-error' &&
+    bundle.summary.errors[1].code === 'unknown', JSON.stringify(bundle.summary.errors[1]));
   check('Z6-template-face-intact', '#92 固定模板面零改动（summary=「feature 在 step 失败（code）」）',
     bundle.summary.errors[0].summary === `runtime 在 ${bundle.summary.errors[0].step} 失败（runtime_request_failed）`, bundle.summary.errors[0].summary.slice(0, 160));
   check('Z7-zip-closed-set', 'ZIP 成员闭集 2 件（diagnostic-summary.json+README.txt，#92 P4 回归）',

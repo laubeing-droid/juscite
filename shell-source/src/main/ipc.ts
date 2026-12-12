@@ -29,7 +29,7 @@ import { BUILTIN_MODEL_PROVIDER_PRESETS as MODEL_PROVIDER_PRESETS } from '../sha
 import { assertRuntimeOutbound } from './outbound-policy.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
-import type { RuntimeSupervisor } from './runtime-client.js';
+import { RuntimeError, type RuntimeSupervisor } from './runtime-client.js';
 import type { BackupBridge } from './backup-bridge.js';
 import type { McpConfigurationOwner } from './mcp-configuration.js';
 import type { AnonymizerConfigurationOwner } from './anonymizer-configuration.js';
@@ -228,7 +228,9 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       });
       // 批6-02（issue #16）：主进程侧故障进诊断 ring（白名单字段；批9-02
       // issue #92 起 record 不收原始报错文本——summary 由固定模板生成）。
-      ctx.diagnostics.record({ feature: 'runtime', step: `${method} ${p.path}`, code: 'runtime_request_failed' });
+      const threadTurn = method === 'POST' && /^\/v1\/threads\/[^/?#]+\/turns(?:[?#]|$)/.test(p.path);
+      const code = error instanceof RuntimeError && error.code === 'runtime_offline' ? 'runtime_offline' : 'runtime_request_failed';
+      ctx.diagnostics.record({ feature: 'runtime', step: threadTurn ? 'post-thread-turn' : 'runtime-request', code });
       throw error;
     }
   });
@@ -302,7 +304,7 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     });
     // 批6-02（issue #16）：renderer 报错进诊断 ring（detail 永不进包——白名单
     // 闭集；批9-02 issue #92 起 message 不入 ring，summary 由固定模板生成）。
-    ctx.diagnostics.record({ feature: category, step: 'renderer-error', code: 'unknown' });
+    ctx.diagnostics.record({ feature: p.category ?? 'renderer', step: 'renderer-error', code: 'unknown' });
     return { ok: true };
   });
   put('log:get-path', () => ctx.logs.getPath());
