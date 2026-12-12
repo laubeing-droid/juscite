@@ -124,6 +124,9 @@ import { createBlocksService, mountBlocksRoutes } from './blocks.js'
 // P04-W11」节）。
 import { createPlaybooksService, completeViaPi, businessRequest } from './playbooks.js'
 import { createRulebooksService } from './rulebooks.js'
+import { mountContext } from './context.js'
+import { mountPreview } from './preview.js'
+import { mountSourceDocuments } from './source-documents.mjs'
 // P03-W10（A0144/A0153/A0094/A0177）：条款库（SaveAsClause 沉淀+让步梯级）、合同
 // Track Changes 审查流水线与合同修订条款级追溯服务（接线位=P03-W09 变更请求流之后）。
 import { createClausesService } from './clauses.js'
@@ -134,7 +137,7 @@ import { createContractHistoryService } from './contract-history.js'
 export const name = 'juscite-docs'
 
 /** The tool registry and the authenticated API channel are the two services this row needs. */
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'modelText']
 
 const TEMPLATE_KINDS = ['诉讼文书', '函件', '合同', '意见书', '其他']
 
@@ -2899,6 +2902,13 @@ export function apply(ctx, config) {
   mountOcrPipeline(ctx, { apiRoute, json, defineTool, exportsDir: docs.exportRoot() })
   // P01-W13：材料标注面（接线位=mountOcrPipeline 之后同款惯例；授权核验复用 docs.getDocument）。
   mountAnnotations(ctx, { db, apiRoute, json, defineTool, docs })
+  // P01-W14（A0695）：文档上下文文件挂载面（doc_context_files 关系表；canRead 走
+  // 现 docs 授权双边；拒自引用具名 self_reference_rejected；移除关系不删源文书）。
+  mountContext(ctx, { db, apiRoute, json, docs })
+  // P01-W14（A0696）：AI 预览摘要面（pi=ctx.modelText 窄面，宿主未接线时调用侧
+  // fail-closed → 服务回 NOT_RUN，不阻挂载；模型ID/文档版本缓存换版本不复用）。
+  mountPreview(ctx, { db, apiRoute, json, docs, pi: ctx.modelText })
+  mountSourceDocuments({ apiRoute, json, sourceDocuments: config?.sourceDocuments })
   // P03-W13（A0535/A0156/A0165/A1025）：外部编辑会话 + 标注跨版继承 + 锁稿三组路由
   //（原写「P03-W11 挂载行后追加」——共享序本包先于 P03-W11 写本文件，该行尚不存在，
   // 按序插在既有标注挂载行之后具名记账）。shellOpen 由宿主 config 注入（无则外部

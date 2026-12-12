@@ -502,6 +502,74 @@
           manifest.manifest.conditions.map(row => h('p', { className: 'jd-muted', key: row.delivery_id },
             row.delivery_id + '：' + row.items.map(item => (item.item || '') + ' [' + (item.status || 'gap') + (item.owner ? ' · ' + item.owner : '') + ']').join('；'))))))
   }
+  // P01-W14 A0695：文书详情侧「上下文文件」区（导出面）——挂/删上下文列表操作，
+  // 显示双边可读状态（列表只回双边可读行），自引用被拒具名提示。状态/动作在
+  // DocsPage，此处纯渲染（沿 renderCompliancePanel 同款）。只新增函数。
+  function renderContextPanel({ busy, hasCurrent, form, onForm, contexts, onMount, onRemove }) {
+    return h('section', { className: 'jd-stage', 'aria-label': '上下文文件' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '上下文文件'),
+        h('p', { className: 'jd-muted' }, '把其他文书挂为本文书上下文（源/目标双边可读才可见；不能把自己挂为上下文；移除关系不删源文书）。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: form.contextId, disabled: busy || !hasCurrent, placeholder: '上下文文书 id', 'aria-label': '上下文文书 id', onChange: event => onForm({ ...form, contextId: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || !hasCurrent || form.contextId.trim() === '', onClick: onMount }, '挂为上下文'))),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再管理它的上下文文件。'),
+      h('h2', null, '上下文列表 ', h('span', null, contexts.length)),
+      !contexts.length && h('p', { className: 'jd-muted' }, '当前文书还没有上下文文件。'),
+      contexts.map(row => h('article', { className: 'jd-change', key: row.id },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, row.filename || row.context_document_id), h('span', null, '双边可读')),
+        h('p', { className: 'jd-muted' }, '上下文文书 ' + row.context_document_id + (row.file_type ? ' · ' + row.file_type : '')),
+        h('div', { className: 'jd-actions' }, h('button', { type: 'button', disabled: busy, onClick: () => onRemove(row) }, '移除关系')))))
+  }
+  // P01-W14 A0696：「AI 预览摘要」按钮与状态区（导出面）——生成中可取消，完成显示
+  // 摘要文本并标注「AI 生成·非事实认定」，无模型/失败/取消/真空显示真实状态。
+  // 状态/动作在 DocsPage，此处纯渲染。只新增函数。
+  function renderPreviewPanel({ busy, hasCurrent, form, onForm, preview, onGenerate, onCancel }) {
+    const statusLabel = { ready: '已生成', running: '生成中', cancelled: '已取消', empty: '无可摘要文本', error: '生成失败', NOT_RUN: '未运行（无模型）', none: '尚未生成' }
+    return h('section', { className: 'jd-stage', 'aria-label': 'AI 预览摘要' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, 'AI 预览摘要'),
+        h('p', { className: 'jd-muted' }, '手动对本文书生成 AI 摘要（3-5 条要点）；生成中可取消；摘要由模型生成，不作为事实认定或法律判断依据；换版本后旧摘要不复用。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: form.model, disabled: busy || !hasCurrent, placeholder: '模型 id（AI 设置中的模型）', 'aria-label': '摘要模型 id', onChange: event => onForm({ ...form, model: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || !hasCurrent || preview.status === 'running', onClick: onGenerate }, '生成摘要'),
+          preview.status === 'running' && h('button', { type: 'button', disabled: busy, onClick: onCancel }, '取消生成'))),
+      !hasCurrent && h('p', { className: 'jd-muted' }, '先打开文书再生成摘要。'),
+      preview.status && h('p', { className: 'jd-muted', role: 'status' },
+        '状态：' + (statusLabel[preview.status] || preview.status)
+        + (preview.cached ? '（当前版本缓存）' : '')
+        + (preview.revision !== undefined ? ' · 版本 r' + preview.revision : '')
+        + (preview.model_id ? ' · 模型 ' + preview.model_id : '')
+        + (preview.reason ? ' · ' + preview.reason : '')),
+      (preview.status === 'ready' || preview.status === 'running') && h('div', null,
+        h('p', { className: 'jd-muted' }, 'AI 生成·非事实认定'),
+        (preview.summary || []).map((line, index) => h('p', { key: index, className: 'jd-muted' }, '- ' + line))))
+  }
+  // P01-W14 A0999：供应商来源详情（导出面）——ldh: 前缀 id 只读详情：hydrate 纯
+  // 文本 + 「重新读取」（每次经注册表现连不落盘）+ quote_verification 标示
+  // （exact/fuzzy 分列核验结果，不宣称法律效力）。状态/动作在 DocsPage。只新增函数。
+  function renderSourceDocumentPanel({ busy, form, onForm, result, verification, onLoad, onVerify }) {
+    const isLdh = form.id.trim().startsWith('ldh:')
+    return h('section', { className: 'jd-stage', 'aria-label': '供应商来源文档' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '供应商来源文档（ldh:）'),
+        h('p', { className: 'jd-muted' }, '对 ldh: 前缀的供应商源文档按 id 读取详情：纯文本投影即时读取，供应商正文不落库；引文核验 exact/fuzzy 分列标示，仅辅助校对，不构成法律效力判断。'),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: form.id, disabled: busy, placeholder: 'ldh:连接器:长度:供应商:长度:文档ID', 'aria-label': '源文档 id', style: { width: 300 }, onChange: event => onForm({ ...form, id: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || !isLdh, onClick: onLoad }, '读取详情'),
+          result && h('button', { type: 'button', disabled: busy, onClick: onLoad }, '重新读取'))),
+      form.id.trim() !== '' && !isLdh && h('p', { className: 'jd-muted' }, '只支持 ldh: 前缀的供应商源文档 id。'),
+      result && h('div', null,
+        h('p', { className: 'jd-muted' }, result.title + (result.type ? ' · ' + result.type : '')
+          + ' · 引文核验方式：' + (result.quote_verification || 'exact')
+          + (result.provider ? ' · 供应商 ' + result.provider : '')),
+        Array.isArray(result.actions) && result.actions.some(action => action.url)
+          && h('p', { className: 'jd-muted' }, '官方链接：' + result.actions.filter(action => action.url).map(action => action.url).join('、')),
+        h('pre', { style: { whiteSpace: 'pre-wrap', maxHeight: 320, overflow: 'auto' } }, (result.subdocuments || []).map(item => item.text).join('\n')),
+        h('div', { className: 'jd-actions' },
+          h('input', { type: 'text', value: form.quote, disabled: busy, placeholder: '要核验的引文（原句或近似句）', 'aria-label': '待核验引文', style: { width: 300 }, onChange: event => onForm({ ...form, quote: event.target.value }) }),
+          h('button', { type: 'button', disabled: busy || form.quote.trim() === '', onClick: onVerify }, '核验引文')),
+        verification && h('p', { className: 'jd-muted' },
+          '核验结果（exact/fuzzy 分列）：exact ' + (verification.exact ? '✓ 原文命中' : '✗ 未命中') + ' · fuzzy ' + (verification.fuzzy ? '✓ 近似命中' : '✗ 未命中')
+          + ' · ' + (verification.matched ? '通过当前校对规则' : '未通过当前校对规则'))))
+  }
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult } = {}) {
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
@@ -531,6 +599,10 @@
     const [plain, setPlain] = useState({ audience: '', explanation: '', result: null })
     // P02-W59：合规审查面板（方法/步骤三态/未核地区/成套产物 manifest）状态。
     const [compliance, setCompliance] = useState({ method: 'hiring-review', steps: {}, unverified_jurisdictions: '', manifest: null })
+    // P01-W14：上下文文件区 + AI 预览摘要区 + 供应商来源详情区状态。
+    const [contextForm, setContextForm] = useState({ contextId: '' }), [contexts, setContexts] = useState([])
+    const [previewForm, setPreviewForm] = useState({ model: '' }), [preview, setPreview] = useState({})
+    const [sourceForm, setSourceForm] = useState({ id: '', quote: '' }), [sourceResult, setSourceResult] = useState(null), [sourceVerification, setSourceVerification] = useState(null)
     const [downloadAs, setDownloadAs] = useState('')
     // P02-W10：提案服务面板（待建议/待重核）+ HTML 净化预览（只进侧栏，不写原件）。
     const [serviceProposals, setServiceProposals] = useState([]), [htmlPreview, setHtmlPreview] = useState(null)
@@ -708,6 +780,70 @@
       if (!documentRef.current) throw new Error('先打开文书')
       const result = await api('review-deliveries/compliance-manifest?review_id=' + encodeURIComponent(documentRef.current.id))
       if (alive.current) setCompliance(state => ({ ...state, manifest: result }))
+    })
+    // P01-W14 A0695：上下文文件动作（挂/删/列表刷新；自引用被拒由服务端具名
+    // self_reference_rejected 回 400，api 抛 Error 原文进错误区）。
+    const refreshContexts = async () => {
+      if (!documentRef.current) return
+      const result = await api('documents/context?id=' + encodeURIComponent(documentRef.current.id))
+      if (alive.current) setContexts(result.contexts || [])
+    }
+    const mountContextFile = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('documents/context', { id: documentRef.current.id, contextDocumentId: contextForm.contextId.trim() })
+      if (alive.current) { setContextForm({ contextId: '' }); setNotice(result.created ? '已挂为上下文文件（双边可读）' : '该上下文文件已在列表中') }
+      await refreshContexts()
+    })
+    const removeContextFile = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      await api('documents/context/remove', { id: documentRef.current.id, contextFileId: row.id })
+      if (alive.current) setNotice('已移除上下文关系（源文书保留）')
+      await refreshContexts()
+    })
+    // P01-W14 A0696：AI 预览摘要动作（POST 生成 → 2s 轮询状态至终态；生成中可取消）。
+    const pollPreview = async id => {
+      try {
+        while (alive.current && documentRef.current?.id === id) {
+          const result = await api('documents/preview-summary?id=' + encodeURIComponent(id))
+          if (!alive.current || documentRef.current?.id !== id) return
+          setPreview(result)
+          if (result.status !== 'running') return
+          await new Promise(resolve => setTimeout(resolve, 2000))
+        }
+      } catch (failure) {
+        if (alive.current && documentRef.current?.id === id) setError(failure.message)
+      }
+    }
+    const generatePreview = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const body = { id: documentRef.current.id }
+      if (previewForm.model.trim() !== '') body.model = previewForm.model.trim()
+      const result = await api('documents/preview-summary', body)
+      if (alive.current) setPreview(result)
+      if (result.status === 'running') void pollPreview(body.id)
+    })
+    const cancelPreview = () => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      const result = await api('documents/preview-summary/cancel', { id: documentRef.current.id })
+      if (alive.current && result.status !== 'cancelling') setPreview(result)
+    })
+    // P01-W14 A0999：供应商来源详情动作（读取即投影，不落盘；重新读取同链）；
+    // 引文核验 exact/fuzzy 分列（exact 只接受原文片段，fuzzy 归一化后匹配），
+    // 仅辅助校对不宣称法律效力。
+    const loadSourceDocument = () => act(async () => {
+      const id = sourceForm.id.trim()
+      if (!id.startsWith('ldh:')) throw new Error('只支持 ldh: 前缀的供应商源文档 id')
+      const result = await api('source-documents/get?id=' + encodeURIComponent(id))
+      if (alive.current) { setSourceResult(result.document); setSourceVerification(null) }
+    })
+    const verifySourceQuote = () => act(async () => {
+      if (!sourceResult) throw new Error('先读取源文档详情')
+      const query = new URLSearchParams({ id: sourceResult.document_id, quote: sourceForm.quote })
+      const result = await api('source-documents/get?' + query)
+      if (alive.current) {
+        setSourceResult(result.document)
+        setSourceVerification(result.verification)
+      }
     })
     // ===== P03-W09：审查快照 / 请求复核 / 谈判状态（cases 合同联动）动作 =====
     const readReviewSnapshotState = async () => {
@@ -1473,6 +1609,9 @@
       refreshRenditions().catch(() => {})
       refreshDeliveries().catch(() => {})
       refreshServiceProposals().catch(() => {})
+      // P01-W14：打开文书后刷新上下文文件列表（撤权的上下文不再出现）。
+      api('documents/context?id=' + encodeURIComponent(id)).then(result => { if (alive.current) setContexts(result.contexts || []) }).catch(() => {})
+      if (alive.current) setPreview({})
       // P03-W04：打开文书即拉 Word 修订清单并按 changeId 批量水合侧栏旧卡状态。
       refreshTracked().catch(() => {})
       hydrateStatuses().catch(() => {})
@@ -1945,6 +2084,12 @@
       renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
       // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
       renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
+      // P01-W14：上下文文件区（挂 2 删 1 列表操作/双边可读标示/自引用具名拒绝）、
+      // AI 预览摘要区（生成中可取消/完成标「AI 生成·非事实认定」/无模型如实状态）、
+      // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
+      renderContextPanel({ busy, hasCurrent: !!current, form: contextForm, onForm: setContextForm, contexts, onMount: () => act(mountContextFile), onRemove: row => act(() => removeContextFile(row)) }),
+      renderPreviewPanel({ busy, hasCurrent: !!current, form: previewForm, onForm: setPreviewForm, preview, onGenerate: generatePreview, onCancel: cancelPreview }),
+      renderSourceDocumentPanel({ busy, form: sourceForm, onForm: setSourceForm, result: sourceResult, verification: sourceVerification, onLoad: loadSourceDocument, onVerify: verifySourceQuote }),
       // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南
       // 编译/运行审查/规则簿生成；不新增页面插槽；源文档仍同原件编辑器，再点按钮切回）。
       showPlaybooks && h(PlaybookPage, { key: 'playbooks-page' }),
@@ -1954,8 +2099,12 @@
             if (dirtyRef.current) await save()
             if (!onAskAgent) throw new Error('当前工作台尚未接入文书对话')
             const entry = documentRef.current
-            await onAskAgent('处理当前文书：' + JSON.stringify({ document_id: entry.id, title: entry.title, revision: entry.revision })
-              + '\n先用docx_read核对原件与当前版本；如本条要求修改，用docx_edit写入原生Word修订，保留其余内容和格式。\n用户要求：' + agentRequest.trim())
+            const readable = await api('documents/context/readable?id=' + encodeURIComponent(entry.id))
+            const contextDocuments = (readable.contexts || []).map(row => ({
+              document_id: row.contextDocumentId, title: row.filename,
+            }))
+            await onAskAgent('处理当前文书：' + JSON.stringify({ document_id: entry.id, title: entry.title, revision: entry.revision, context_documents: contextDocuments })
+              + '\n先用docx_read核对原件与当前版本；按需读取已挂上下文；如本条要求修改，用docx_edit写入原生Word修订，保留其余内容和格式。\n用户要求：' + agentRequest.trim())
             setAgentRequest('')
           }) } }, h('label', null, '告诉 Agent 要做什么', h('textarea', { value: agentRequest, required: true, rows: 3, style: { width: '100%', font: 'inherit' }, onChange: event => setAgentRequest(event.target.value), placeholder: '例如：核对金额和交付日期，提出逐项修改建议' })),
           h('button', { type: 'submit', disabled: busy || !current || !agentRequest.trim() }, '让 Agent 协助这份文书')),
@@ -3660,7 +3809,7 @@
           : '文书内无谈判投影部件。'))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

@@ -3652,3 +3652,312 @@ section('P01-W58', '知识材料摄取失败调和与 Source IR 读面边界', a
     await rig.close();
   }
 });
+
+section('P01-W14', '文书读面：上下文文件挂载、AI 预览摘要与供应商源文档接入', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { mkdtempSync } = await import('node:fs');
+  const { dirname, join, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { registerHooks } = await import('node:module');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // node 直调插件模块（preview.js→tools.js→defineTool）：resolve 钩子把
+  // @deepseek-ai/dsh-tools 指向 vendor shim（P08 段同先例；仅本进程直调 import 生效）。
+  registerHooks({ resolve(specifier, context, next) {
+    if (specifier === '@deepseek-ai/dsh-tools') return { url: pathToFileURL(resolve(repo, 'runtime/dsh-shims/@deepseek-ai/dsh-tools/index.js')).href, shortCircuit: true };
+    if (specifier === 'jszip') return { url: pathToFileURL(resolve(repo, 'runtime/node_modules/jszip/dist/jszip.min.js')).href, shortCircuit: true };
+    return next(specifier, context);
+  } });
+  const { DocumentContextService } = await import('../plugins/dsh-engine/docs/upstream/prism/documents.context.service.mjs');
+  const { hasMeaningfulText, buildPreviewSummary } = await import('../plugins/dsh-engine/docs/upstream/prism/previewSummary.mjs');
+  const sd = await import('../plugins/dsh-engine/docs/source-documents.mjs');
+  const { createPreviewService } = await import('../plugins/dsh-engine/docs/preview.js');
+  const { createDocsService, openDocsDatabase } = await import('../plugins/dsh-engine/docs/index.js');
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // 合成 100 字纯中文合同文本（全部汉字，无 ASCII 字母数字）。
+  const cnContract = '本合同由甲方与乙方共同签署，甲方应于二零二五年十二月三十一日之前向乙方交付全部约定货物，乙方验收合格后十日内支付全部价款，任何一方违反本合同约定均应承担相应的违约责任并赔偿对方因此遭受的全部损失，本合同一式两份具有同等法律效力。';
+  assert.ok(cnContract.length >= 100 && !/[A-Za-z0-9]/.test(cnContract), '合成 100 字纯中文合同（无 ASCII 字母数字）');
+
+  const rig = await absorbRig({ plugins: ['docs'] });
+  try {
+    const request = (path, body) => rig.request(path, body, 'docs');
+
+    /* ===== 合成输入：两份中文文书（A/B，B 引用 A）+ 第三份 C（挂 2 删 1 需要） ===== */
+    const docA = (await request('/documents/create', { title: '起诉状A案', content: cnContract })).body.document;
+    const docB = (await request('/documents/create', { title: '证据清单B稿', content: 'B 稿正文：援引起诉状A案的主张与请求。' })).body.document;
+    const docC = (await request('/documents/create', { title: '函件C底稿', content: 'C 底稿正文：补充说明材料。' })).body.document;
+    assert.ok(docA.id && docB.id && docC.id, '三份合成中文文书入库');
+
+    /* ===== 预期①：挂 2 删 1 列表正确；A↔B 双边验权；自引用具名拒绝；撤权后不出现且读取 403；移除关系不删源文书 ===== */
+    const mount1 = await request('/documents/context', { id: docA.id, contextDocumentId: docB.id });
+    assert.equal(mount1.status, 200, 'A 挂 B 成功');
+    const mount2 = await request('/documents/context', { id: docA.id, contextDocumentId: docC.id });
+    assert.equal(mount2.status, 200, 'A 挂 C 成功（挂 2）');
+    const list2 = await request('/documents/context?id=' + encodeURIComponent(docA.id));
+    assert.equal(list2.body.count, 2, '挂 2 后列表 count=2');
+    const cross = await request('/documents/context', { id: docB.id, contextDocumentId: docA.id });
+    assert.equal(cross.status, 200, 'B 挂 A 成功（A↔B 双边验权通过）');
+    const selfRef = await request('/documents/context', { id: docA.id, contextDocumentId: docA.id });
+    assert.equal(selfRef.status, 400, 'A 挂 A 被拒（400）');
+    assert.equal(selfRef.body.reason, 'self_reference_rejected', '自引用具名拒绝（reason=self_reference_rejected）');
+    const remove1 = await request('/documents/context/remove', { id: docA.id, contextFileId: docC.id });
+    assert.equal(remove1.status, 200, '删 1（移除 C 关系）成功');
+    const list1 = await request('/documents/context?id=' + encodeURIComponent(docA.id));
+    assert.deepEqual(list1.body.contexts.map((row) => row.context_document_id), [docB.id], '挂 2 删 1 后列表只剩 B');
+    const docCAfter = await request('/documents/get?id=' + encodeURIComponent(docC.id));
+    assert.equal(docCAfter.status, 200, '移除关系后源文书 C 仍在库（移除关系不删源文书）');
+    // 撤权模拟（当前单机语料授权语义）：B 移入回收站 = 对 A 侧撤权。
+    await request('/documents/delete', { id: docB.id });
+    const listAfterRevoke = await request('/documents/context?id=' + encodeURIComponent(docA.id));
+    assert.equal(listAfterRevoke.body.count, 0, '撤权（B 进回收站）后 A 的上下文列表不再出现 B（AI 上下文不可见）');
+    const readRevoked = await request('/documents/context?id=' + encodeURIComponent(docB.id));
+    assert.equal(readRevoked.status, 403, '撤权后读取 B 的上下文面返回 403');
+
+    /* ===== 预期②：纯中文合同可摘要不判 empty；真空标 empty+原因；无模型 NOT_RUN 保原件；取消 cancelled；换版本不复用 ===== */
+    assert.equal(hasMeaningfulText(cnContract), true, 'hasMeaningfulText：纯中文 100 字判有意义（CJK 计数 ≥25）');
+    assert.equal(hasMeaningfulText('一二三四五'), false, 'hasMeaningfulText：过短文本仍判无意义（阈值逻辑保留）');
+    const readySummary = await buildPreviewSummary({
+      id: 'probe-cn', sourceType: 'document', filename: '纯中文合同.txt', bytes: null, userId: 'local',
+      extractText: async () => ({ text: cnContract, format: 'text' }),
+      complete: async () => '- 甲方须于二零二五年底前交付货物\n- 乙方验收后十日内付款\n- 违约方承担赔偿责任',
+    });
+    assert.equal(readySummary.status, 'ready', '纯中文合同能摘要（有模型 fake complete → ready）');
+    assert.equal(readySummary.summary.length, 3, '摘要 3 条要点');
+    const emptySummary = await buildPreviewSummary({
+      id: 'probe-empty', sourceType: 'document', filename: '扫描件.pdf', bytes: null, userId: 'local',
+      extractText: async () => ({ text: null, format: 'pdf' }),
+    });
+    assert.equal(emptySummary.status, 'empty', '真空/未 OCR 判 empty');
+    assert.equal(emptySummary.detail, 'No extractable text was found in this PDF.', 'empty 附具体原因（PDF 原文案保留）');
+    // 无模型（HTTP 面，rig 未接线 modelText）：NOT_RUN 落行 + 原件不变。
+    const cnDoc = (await request('/documents/create', { title: '纯中文合同TXT', content: cnContract })).body.document;
+    const startNoModel = await request('/documents/preview-summary', { id: cnDoc.id });
+    assert.equal(startNoModel.status, 200, '无模型启动生成请求受理');
+    let noModelState = null;
+    for (let i = 0; i < 20; i++) {
+      noModelState = (await request('/documents/preview-summary?id=' + encodeURIComponent(cnDoc.id))).body;
+      if (noModelState.status !== 'running') break;
+      await sleep(200);
+    }
+    assert.equal(noModelState.status, 'NOT_RUN', '无模型返回 NOT_RUN');
+    assert.ok(String(noModelState.reason || '').length > 0, 'NOT_RUN 附具名原因');
+    const cnDocAfter = (await request('/documents/get?id=' + encodeURIComponent(cnDoc.id))).body.document;
+    assert.equal(cnDocAfter.content, cnContract, 'NOT_RUN 后原件内容不变（保原件）');
+    // 取消（单元面：挂起 fake complete + signal 中止）。
+    {
+      const unitDir = mkdtempSync(join(rig.root, 'w14-preview-'));
+      const unitDb = openDocsDatabase(join(unitDir, 'unit-docs.db'));
+      const unitDocs = createDocsService(unitDb, join(unitDir, 'unit-docs.db'));
+      const cancelledDoc = unitDocs.createDocument({ title: '取消面文书', content: cnContract });
+      let releasePending;
+      const pending = new Promise((resolveResult) => { releasePending = resolveResult; });
+      let completeSeen = false;
+      const hangingPi = { complete: (input) => { completeSeen = true; input.signal?.addEventListener('abort', () => releasePending(), { once: true }); return pending.then(() => ({ text: 'never' })); } };
+      const unitService = createPreviewService({ db: unitDb, docs: unitDocs, pi: hangingPi });
+      const controller = new AbortController();
+      const runPromise = unitService.runForProbe(cancelledDoc, cancelledDoc.revision, 'probe-model', controller.signal);
+      await sleep(150);
+      assert.equal(completeSeen, true, '取消前 Pi 回面 complete 已被调用（生成中）');
+      controller.abort();
+      const cancelledResult = await runPromise;
+      assert.equal(cancelledResult.status, 'cancelled', '生成中取消 → 状态 cancelled');
+      const cancelledRow = unitDb.prepare('SELECT status, reason FROM doc_preview_summaries WHERE document_id = ?').get(cancelledDoc.id);
+      assert.equal(cancelledRow?.status, 'cancelled', '取消状态落缓存行（GET 可观测）');
+      // 换版本不复用旧摘要（同一单元环境）。
+      let completeCalls = 0;
+      const countingPi = { complete: async () => { completeCalls += 1; return '- 要点一\n- 要点二'; } };
+      const countService = createPreviewService({ db: unitDb, docs: unitDocs, pi: countingPi });
+      const firstRun = await countService.runForProbe(cancelledDoc, cancelledDoc.revision, 'probe-model', new AbortController().signal);
+      assert.equal(firstRun.status, 'ready', '换版本前首跑 ready');
+      const cachedStart = countService.start({ id: cancelledDoc.id, model: 'probe-model' });
+      assert.equal(cachedStart.status, 'ready', '同版本再次生成命中缓存（不复算）');
+      assert.equal(completeCalls, 1, '缓存命中不再调用模型');
+      unitDocs.updateDocument(cancelledDoc.id, { content: cnContract + '另附补充条款一份，双方确认无异议。' });
+      const rev2Doc = unitDocs.getDocument(cancelledDoc.id);
+      assert.equal(rev2Doc.revision, cancelledDoc.revision + 1, '改稿后版本号推进（换版本场景就绪）');
+      const rev2Start = countService.start({ id: cancelledDoc.id, model: 'probe-model' });
+      assert.equal(rev2Start.status, 'running', '换版本后旧摘要不复用（重新生成 running）');
+      await sleep(150);
+      assert.equal(completeCalls, 2, '换版本后重新调用模型（旧摘要不复用）');
+      // 模型真实失败分态（error ≠ NOT_RUN）。
+      const failingPi = { complete: async () => { throw new Error('模型配额超限'); } };
+      const failService = createPreviewService({ db: unitDb, docs: unitDocs, pi: failingPi });
+      const failDoc = unitDocs.createDocument({ title: '失败分态文书', content: cnContract });
+      const failRun = await failService.runForProbe(failDoc, failDoc.revision, 'probe-model', new AbortController().signal);
+      assert.equal(failRun.status, 'error', '模型真实失败 → error 分态（区别于无模型 NOT_RUN）');
+      unitDb.close();
+    }
+
+    /* ===== 预期③：畸形 id 404；无凭据/拒绝 400 固定文案；上游错误 502 无原文/密钥；三上下文互不复用；同键并发只拉一次且结束再读，正文不落库 ===== */
+    const sdNoRoute = await request('/source-documents/get?id=ldh:whatever');
+    assert.equal(sdNoRoute.status, 404, '无获批供应商配置时 source-documents 路由不挂（404）');
+    let sourceRoute;
+    const apiRoute = (_path, _methods, handler) => { sourceRoute = handler; };
+    const json = (value, status = 200) => Response.json(value, { status });
+    const approved = ['legal_data_hunter'];
+    sd.mountSourceDocuments({ apiRoute, json, sourceDocuments: { approved } });
+    assert.equal(sourceRoute, undefined, '获批名单不能单独启用供应商路由');
+    sd.mountSourceDocuments({ apiRoute, json, sourceDocuments: {
+      approved,
+      authorize: async () => ({ userId: 'fixture-principal', orgId: null }),
+      fetchMcp: async ({ userId, orgId }) => {
+        assert.equal(userId, 'fixture-principal');
+        assert.equal(orgId, null);
+        return { event: { status: 'credentials_denied' } };
+      },
+    } });
+    const readSource = query => sourceRoute(new Request('http://fixture/source-documents/get?' + query));
+    const sdMalformed = await readSource('id=ldh:not-a-valid-id');
+    assert.equal(sdMalformed.status, 404, '畸形 ldh: id → 404');
+    const sdNoCreds = await readSource('org=forged&id=' + encodeURIComponent(sd.legalDataHunterDocumentId('conn1', 'case_law', 'XYZ-1')));
+    assert.equal(sdNoCreds.status, 400, '已获批但拒绝凭据 → 400');
+    assert.equal((await sdNoCreds.json()).error, sd.LEGAL_DATA_HUNTER_CONNECT_DETAIL, '400 固定文案');
+    // 上游错误 502 不透原文/密钥（单元面注入 fake fetchMcp）。
+    {
+      const SECRET = 'SECRET-UPSTREAM-KEY-9f8e7d';
+      const registry = sd.createSourceDocumentRegistry({
+        providers: [sd.legalDataHunterSourceProvider({ fetchMcp: async () => { throw new Error('upstream exploded: ' + SECRET); } })],
+      });
+      const docId = sd.legalDataHunterDocumentId('connX', 'case_law', 'SEC-1');
+      const failResult = await sd.resolveSourceDocument(registry, { userId: 'u1', documentId: docId, orgId: null });
+      assert.equal(failResult.status, 502, '上游错误 → 502');
+      assert.equal(failResult.detail, 'Source document unavailable', '502 固定文案（不透上游原文）');
+      assert.ok(!JSON.stringify(failResult).includes(SECRET), '502 响应不含上游密钥/原文');
+    }
+    // 三上下文（user/org 组合）互不复用 + 同键并发只拉一次 + settle 即删再读重拉 + 正文不落库。
+    {
+      const payload = {
+        source: 'case_law', source_id: 'XYZ-1', title: '合成判例判决书', data_type: 'case_law',
+        url: 'https://court.example/xyz-1', text: '本院认为：供应商正文只进响应投影，不落任何库。', text_truncated: false,
+      };
+      const calls = [];
+      const fakeFetchMcp = async (args) => {
+        calls.push(args);
+        return { event: { status: 'ok' }, call: {
+          serverUrl: 'https://legaldatahunter.com/mcp', toolName: 'get_document', connectorId: 'conn1',
+          arguments: { source: 'case_law', source_id: 'XYZ-1', include_full_text: true },
+          result: { structuredContent: payload },
+        } };
+      };
+      const registry = sd.createSourceDocumentRegistry({ providers: [sd.legalDataHunterSourceProvider({ fetchMcp: fakeFetchMcp })] });
+      const docId = sd.legalDataHunterDocumentId('conn1', 'case_law', 'XYZ-1');
+      const contexts = [
+        { userId: 'lawyer-a', orgId: 'org-1' },
+        { userId: 'lawyer-a', orgId: 'org-2' },
+        { userId: 'lawyer-b', orgId: null },
+      ];
+      const three = await Promise.all(contexts.map((ctx) => sd.resolveSourceDocument(registry, { ...ctx, documentId: docId })));
+      assert.equal(calls.length, 3, '三个授权上下文各拉一次（连接/Promise 互不复用）');
+      assert.ok(three.every((row) => row.ok && row.document.provider === 'legal_data_hunter'), '三上下文都拿到盖供应商身份的文书');
+      const [concurrent1, concurrent2] = await Promise.all([
+        sd.resolveSourceDocument(registry, { userId: 'lawyer-a', orgId: 'org-1', documentId: docId }),
+        sd.resolveSourceDocument(registry, { userId: 'lawyer-a', orgId: 'org-1', documentId: docId }),
+      ]);
+      assert.equal(calls.length, 4, '同键并发两次只拉一次（4 = 3 上下文 + 1 同键去重合并）');
+      assert.ok(concurrent1.ok && concurrent2.ok, '并发请求都拿到结果');
+      assert.equal(registry.documentFetches.size, 0, 'fetch settle 即删（正文不驻注册表内存，不落库）');
+      const again = await sd.resolveSourceDocument(registry, { userId: 'lawyer-a', orgId: 'org-1', documentId: docId });
+      assert.equal(calls.length, 5, '结束后再读重新拉取（不缓存正文）');
+      assert.ok(again.ok, '再读成功');
+      assert.equal(again.document.quote_verification, 'exact', '面板标示 quote_verification=exact（与供应商 quoteVerification 一致）');
+      assert.equal(again.document.subdocuments[0].text, payload.text, 'hydrate 纯文本进响应投影');
+      assert.equal(registry.documentFetches.size, 0, '响应返回后注册表无正文驻留（供应商正文不落库）');
+    }
+
+    /* ===== 预期④：相似引文仅 fuzzy 可过，exact 只接受原文；标示与核验一致、不宣称法律效力 ===== */
+    {
+      const sourceText = '甲方 应于 二零二五年十二月三十一日 前交付全部货物。';
+      const exactQuote = '甲方 应于 二零二五年十二月三十一日 前交付全部货物';
+      const similarQuote = '甲方应于二零二五年十二月三十一日前交付全部货物';
+      const exactHit = sd.verifyQuote({ text: sourceText, quote: exactQuote, mode: 'exact' });
+      assert.equal(exactHit.matched, true, 'exact 引文经 exact 校对通过');
+      const similarFuzzy = sd.verifyQuote({ text: sourceText, quote: similarQuote, mode: 'fuzzy' });
+      assert.deepEqual(
+        { exact: similarFuzzy.exact, fuzzy: similarFuzzy.fuzzy, matched: similarFuzzy.matched },
+        { exact: false, fuzzy: true, matched: true },
+        '相似引文（空白差异）仅 fuzzy 通过，exact 拒',
+      );
+      const similarExactMode = sd.verifyQuote({ text: sourceText, quote: similarQuote, mode: 'exact' });
+      assert.equal(similarExactMode.matched, false, 'exact 模式只接受原文（相似引文拒）');
+      const miss = sd.verifyQuote({ text: sourceText, quote: '与原文无关的句子', mode: 'fuzzy' });
+      assert.deepEqual({ exact: miss.exact, fuzzy: miss.fuzzy }, { exact: false, fuzzy: false }, '无关引文双拒');
+      assert.deepEqual(
+        Object.keys(similarFuzzy).sort(), ['exact', 'fuzzy', 'matched', 'mode'],
+        '核验结果只含 mode/exact/fuzzy/matched（不宣称法律效力）',
+      );
+    }
+
+    /* ===== 预期⑤：verify U0204（同名两稿/CAS/版本回读）+ verify U0320（软删恢复/purge 选定/永久删需明确动作） ===== */
+    const sameA = (await request('/documents/create', { title: '同名两稿', content: '第一稿正文内容。' })).body.document;
+    const sameB = (await request('/documents/create', { title: '同名两稿', content: '第二稿正文完全不同。' })).body.document;
+    const listSame = await request('/documents?q=' + encodeURIComponent('同名两稿'));
+    assert.equal(listSame.body.count, 2, '同名两稿都列出（count=2）');
+    const getSameA = (await request('/documents/get?id=' + encodeURIComponent(sameA.id))).body.document;
+    const getSameB = (await request('/documents/get?id=' + encodeURIComponent(sameB.id))).body.document;
+    assert.equal(getSameA.content, '第一稿正文内容。', '同名两稿按 id 取回各自内容（A 不误配）');
+    assert.equal(getSameB.content, '第二稿正文完全不同。', '同名两稿按 id 取回各自内容（B 不误配）');
+    const casReject = await request('/documents/update', { id: sameA.id, content: '并发改稿。', expected_revision: 99 });
+    assert.equal(casReject.status, 409, '改稿期间 source revision 变化（expected_revision 过期）CAS 拒 409');
+    const versioned = sameA;
+    const beforeContent = getSameA.content;
+    await request('/documents/update', { id: versioned.id, content: '第二版正文。' });
+    const versions = await request('/documents/versions?id=' + encodeURIComponent(versioned.id));
+    assert.equal(versions.body.versions.length, 1, '改稿留一版历史');
+    assert.equal(versions.body.versions[0].content, beforeContent, '旧版可回读（content=改稿前正文）');
+    const currentDoc = (await request('/documents/get?id=' + encodeURIComponent(versioned.id))).body.document;
+    assert.equal(currentDoc.content, '第二版正文。', '当前稿可回读');
+    assert.ok(versions.body.versions[0].id, '修订 ID 在位（doc_versions 行 id）');
+    const restored = await request('/documents/restore-version', { id: versioned.id, version_id: versions.body.versions[0].id });
+    assert.equal(restored.body.document.content, beforeContent, '修订 ID 恢复后回读旧稿（restore 本身可撤销）');
+    // U0320：软删可恢复。
+    const trashDoc = sameB;
+    await request('/documents/delete', { id: trashDoc.id });
+    const trashed = await request('/documents/trash');
+    assert.ok(trashed.body.documents.some((row) => row.id === trashDoc.id), '软删后进回收站列表');
+    const restoredDoc = await request('/documents/restore', { id: trashDoc.id });
+    assert.equal(restoredDoc.status, 200, '软删可恢复');
+    const afterRestore = (await request('/documents/get?id=' + encodeURIComponent(trashDoc.id))).body.document;
+    assert.equal(afterRestore.content, '第二稿正文完全不同。', '恢复后内容不变');
+    // purge 只清选定文书（不能一次清另一案件）。
+    const purgeCandidate = (await request('/documents/create', { title: '待永久删', content: '将被彻底删除。' })).body.document;
+    const bystander = (await request('/documents/create', { title: '另一案件文书', content: '不受 purge 影响。' })).body.document;
+    await request('/documents/delete', { id: purgeCandidate.id });
+    const purged = await request('/documents/purge', { id: purgeCandidate.id });
+    assert.equal(purged.status, 200, '回收站内文书 purge 成功');
+    const purgedGet = await request('/documents/get?id=' + encodeURIComponent(purgeCandidate.id));
+    assert.notEqual(purgedGet.status, 200, 'purge 后选定文书不可读');
+    const bystanderGet = await request('/documents/get?id=' + encodeURIComponent(bystander.id));
+    assert.equal(bystanderGet.status, 200, 'purge 只清选定文书，另一案件文书不受影响');
+    // 永久删需明确用户动作（未进回收站先 purge 拒；不存在 id 拒；错误不伪 ok）。
+    const purgeLive = await request('/documents/purge', { id: bystander.id });
+    assert.equal(purgeLive.status, 400, '未进回收站的文书直接 purge 拒（400，需明确用户动作）');
+    assert.equal(purgeLive.body.ok, false, 'purge 拒绝不伪 ok');
+    const purgeMissing = await request('/documents/purge', { id: 'document-not-exist' });
+    assert.equal(purgeMissing.status, 404, 'purge 不存在文书 404（错误不伪 ok）');
+
+    /* ===== 单元面：Prism DocumentContextService 类错误语义（自引用 400 文案逐字） ===== */
+    {
+      const seen = [];
+      const fakeRepo = {
+        async findDocumentById(id) { return id === 'doc-1' || id === 'doc-2' ? { id } : undefined },
+        async assertDocumentActionAllowed(id) { if (id !== 'doc-1' && id !== 'doc-2') { const e = new Error('forbidden'); e.name = 'DocumentPermissionError'; throw e } },
+        async listContextFiles() { return seen.map((row) => ({ ...row })) },
+        async addContextFile(documentId, contextDocumentId) { seen.push({ id: contextDocumentId, contextDocumentId }); return { created: true, row: { id: contextDocumentId, contextDocumentId } } },
+        async removeContextFile(documentId, contextFileId) { const i = seen.findIndex((row) => row.id === contextFileId); if (i < 0) return false; seen.splice(i, 1); return true },
+      };
+      const service = new DocumentContextService({ repository: fakeRepo, errorFactory: (status, message) => { const e = new Error(message); e.docsStatus = status; return e } });
+      await assert.rejects(() => service.add({}, 'doc-1', 'doc-1'), (e) => e.docsStatus === 400 && e.message === 'A document cannot be its own context file', '类级自引用 400 文案逐字保留');
+      await assert.rejects(() => service.add({}, 'doc-1', 'doc-missing'), (e) => e.docsStatus === 404 && e.message === 'Context document not found', '类级上下文文书不可读 404 语义保留');
+      await service.add({}, 'doc-1', 'doc-2');
+      const rows = await service.listContexts({}, 'doc-1');
+      assert.equal(rows.length, 1, 'listContexts 入口（施工单点名）返回可读行');
+      await service.remove({}, 'doc-1', 'doc-2');
+      await assert.rejects(() => service.remove({}, 'doc-1', 'doc-2'), (e) => e.docsStatus === 404 && e.message === 'Context file not found', '类级关系不存在 404 语义保留');
+    }
+  } finally {
+    await rig.close();
+  }
+})
