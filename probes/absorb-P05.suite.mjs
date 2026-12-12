@@ -1323,3 +1323,439 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     await rig.close();
   }
 });
+
+section('P05-W01', '法条核验与文书内法规引用核查（版本/时点 fail-closed）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { writeFileSync, mkdirSync, mkdtempSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { sendJson } = await import('../runtime/dist/server/http-server.js');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const nativeFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => { if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(String(url))) throw Error('probe blocks external network'); return nativeFetch(url, options) };
+
+  // ══════ A：纯函数面（不依赖 rig）——extractor 三扩 / 服务矩阵 / sources / citation-verify ══════
+  {
+    const extractor = await import('../plugins/dsh-engine/legal/verify/lawReferenceExtractor.shared.js');
+    const service = await import('../plugins/dsh-engine/legal/verify/lawVerificationService.shared.js');
+    const sources = await import('../plugins/dsh-engine/legal/sources.js');
+    const citationVerify = await import('../plugins/dsh-engine/legal/citation-verify.js');
+
+    // ── 预期①（解析层）：全角/阿拉伯/中文/之N/款项各自解析，原文与 claim 分开，裸条号列 unsupported_formats ──
+    const TEXT = '依据《甲法》第十二条与《甲法》第12条；全角《甲法》第１２条；子条《甲法》第12条之二第二款；跨法一句《甲法》第12条、《乙法》第1条并列。裸第188条不在书名号内。';
+    const plan = extractor.extractLawReferences(TEXT);
+    assert.equal(plan.references.length, 6, '六处成对引用全部抽出（中文/阿拉伯/全角/之N款项/跨法并列）');
+    assert.ok(plan.references.every((r) => TEXT.slice(r.anchor.start, r.anchor.end) === r.raw), 'span 不串：每条 raw 与原文切片一致（归属正确）');
+    assert.ok(plan.references.some((r) => r.articleNo === '第十二条' && r.articleIndex === null), '中文条号解析（第十二条 → articleNo 保留中文形态）');
+    assert.ok(plan.references.some((r) => r.raw.includes('第12条') && r.articleIndex === 12 && !r.subArticle), '阿拉伯条号走数字索引路径（第12条 → articleIndex 12）');
+    assert.ok(plan.references.some((r) => r.raw.includes('１２') && r.articleIndex === 12), '全角条号解析并与阿拉伯同键（第１２条 → articleIndex 12）');
+    const sub = plan.references.find((r) => r.raw.includes('之二'));
+    assert.ok(sub && sub.subArticle === true && sub.paragraph === '第二款' && sub.articleNo === '第12条之二', '之N 与款项层级各自解析（第12条之二+第二款，子条不抹）');
+    assert.ok(sub.sourceId !== plan.references.find((r) => r.articleIndex === 12 && !r.subArticle).sourceId, '子条 sourceId 与主条不同键（第12条之二 ≠ 第12条）');
+    assert.equal(plan.unsupportedFormats.length, 1, '裸条号列 unsupported_formats（1 条，不算已核分母）');
+    assert.equal(plan.unsupportedFormats[0].raw, '第188条', '裸条号原文捕获');
+    assert.deepEqual(extractor.extractLawReferences('第188条与第12条均无书名号').references, [], '无《》不成对引用不进 references（不当已核）');
+    assert.equal(extractor.extractLawReferences(null).references.length, 0, '非字符串输入返回空计划（永不抛错）');
+
+    // ── A0311 矩阵（内存假件直测纯内核）──
+    let searchCalls = 0, lookupCalls = 0, exactCalls = 0;
+    const mkPorts = (over = {}) => ({
+      search: async () => { searchCalls++; return { kind: 'hit', hits: [{ title: '甲法', bbbs: 'W1', effectiveStatusLabel: '有效', promulgationDate: '20200101', effectiveDate: '20200601' }] } },
+      getArticle: async () => { lookupCalls++; return { kind: 'hit', fragments: ['第十二条 合成主体应当履行法定义务，并承担相应责任。'] } },
+      getByWJBS: async () => { exactCalls++; return { kind: 'not_found' } },
+      citationGate: (row, asOf) => sources.normalizeEffectiveStatus(row, asOf),
+      readExisting: () => null,
+      readCachedArticle: () => null,
+      generateId: (() => { let i = 0; return () => `r${++i}` })(),
+      now: () => new Date('2026-06-01T00:00:00Z'),
+      ...over,
+    });
+    // EMPTY_DRAFT
+    assert.deepEqual(await service.runVerificationTask({ caseId: 'c', generatedResultId: 'g', draftText: '没有任何引用的文本。' }, mkPorts()), [], '空稿：无引用返回空数组（不当全稿无引用全绿）');
+    // REFINE：每法 1 次 search、每引用 1 次 lookup
+    searchCalls = 0; lookupCalls = 0;
+    const refineRows = await service.runVerificationTask(
+      { caseId: 'c1', generatedResultId: 'g1', draftText: '依据《甲法》第十二条，合成主体应当履行法定义务。另见《甲法》第12条同义务。' }, mkPorts());
+    assert.equal(refineRows.length, 2, '两处引用全量出分母');
+    assert.equal(searchCalls, 1, '同法两引用只 search 一次（每法一次预算纪律）');
+    assert.equal(lookupCalls, 2, '每引用各 1 次 lookup（计数保留）');
+    assert.ok(refineRows.every((r) => r.verificationStatus === 'verified'), '精查命中且关键词同源 → verified');
+    // CACHE_HIT：0 外呼；A0311 纠正——cached.verificationStatus 不得赋给 effectiveStatus
+    {
+      let blocked = 0;
+      const cachedPorts = mkPorts({
+        search: async () => { blocked++; return { kind: 'unavailable' } },
+        readCachedArticle: () => ({ articleContent: '第十二条 合成主体应当履行法定义务，并承担相应责任。', lawTitle: '甲法', verificationStatus: 'verified', effectiveStatus: '已修改', effectiveFrom: '20170601', supersededFrom: '20260601', bbbs: 'W0' }),
+      });
+      const rows = await service.runVerificationTask({ caseId: 'c1', generatedResultId: 'g2', asOf: '20250101', draftText: '依据《甲法》第十二条，合成主体应当履行法定义务。' }, cachedPorts);
+      assert.equal(blocked, 0, '缓存命中 0 法源外呼');
+      assert.equal(rows[0].verificationStatus, 'verified', '缓存内容本地比对可 verified');
+      assert.notEqual(rows[0].effectiveStatus, 'verified', 'A0311：cached.verificationStatus 不冒充 effectiveStatus');
+      assert.equal(rows[0].effectiveStatus, 'historical', 'A0311：效力经注入 citationGate(asOf) 独立判定（历史区间 → historical）；不取 cached.verificationStatus');
+      assert.equal(rows[0].effectiveGate.status, 'historical', 'effectiveGate 证据对象随行');
+      assert.ok(rows[0].effectiveGate.warning.includes('不得作为现行依据'), '独立判定带历史警告签注');
+    }
+    // BUDGET_EXCEEDED：30 次用尽 → 超限条 unverified 且具名
+    {
+      const many = Array.from({ length: 31 }, (_, i) => `《甲法》第${i + 1}条规定合成主体义务。`).join('');
+      searchCalls = 0;
+      const rows = await service.runVerificationTask({ caseId: 'c1', generatedResultId: 'g3', draftText: many }, mkPorts());
+      assert.equal(rows.length, 31, '31 条引用全量出分母');
+      assert.equal(searchCalls, 1, '31 条仍只 search 一次');
+      assert.ok(rows.slice(29).every((r) => r.verificationStatus === 'unverified' && r.limitationNote.includes('预算')), `第 30/31 条预算超限 unverified 且具名（got ${rows[29].verificationStatus}）`);
+      assert.ok(rows.slice(0, 29).every((r) => r.verificationStatus === 'verified'), '预算内 29 条真实核验');
+    }
+    // REVERIFIED_RESAVE + 真刷新：verified 短路复用；refreshSource=true 不短路
+    {
+      const existPorts = mkPorts({
+        readExisting: () => ({ status: 'verified', officialContentSnapshot: '旧版快照', bbbs: 'OLD', effectiveStatus: '有效', promulgatedOn: '20200101', effectiveFrom: '20200601', source: 'local' }),
+        search: async () => { searchCalls++; return { kind: 'unavailable' } },
+      });
+      searchCalls = 0;
+      const short = await service.runVerificationTask({ caseId: 'c1', generatedResultId: 'g4', mode: 'reverify', draftText: '依据《甲法》第十二条，合成主体应当履行法定义务。' }, existPorts);
+      assert.equal(short[0].verificationStatus, 'verified', 'reverify：verified 短路复用');
+      assert.equal(short[0].source, 'local', '短路复用保既有行来源');
+      assert.equal(searchCalls, 0, '短路复用 0 外呼');
+      searchCalls = 0;
+      const fresh = await service.runVerificationTask({ caseId: 'c1', generatedResultId: 'g5', mode: 'reverify', refreshSource: true, draftText: '依据《甲法》第十二条，合成主体应当履行法定义务。' }, existPorts);
+      assert.ok(searchCalls > 0, 'A0311：refreshSource=true 真刷新当前源（verified 不永久短路旧版）');
+      assert.equal(fresh[0].verificationStatus, 'unverified', '刷新走精查且源不可用时如实 unverified（不粘滞旧 verified）');
+    }
+    // CROSS_CASE：任务键随 caseId 区分；asOf/文书版本随行
+    {
+      const seenCases = [];
+      const rows = await service.runVerificationTask(
+        { caseId: 'case-A', generatedResultId: 'g6', documentId: 'doc-9', revision: 3, asOf: '20260601', draftText: '依据《甲法》第十二条，合成主体应当履行法定义务。' },
+        mkPorts({ readExisting: (caseId) => { seenCases.push(caseId); return null } }));
+      assert.deepEqual(seenCases, ['case-A'], 'readExisting 收到本案件 id（跨案隔离键）');
+      assert.equal(rows[0].caseId, 'case-A', 'caseId 随结果行');
+      assert.equal(rows[0].documentId, 'doc-9', '任务键扩展 documentId 随结果存');
+      assert.equal(rows[0].revision, 3, 'revision 随结果存');
+      assert.equal(rows[0].asOf, '20260601', 'asOf 随结果存');
+    }
+    // 幂等队列（IDEMPOTENT_REPEAT）：运行中再次触发同键=合并（串行取最新文本重跑，不并行重复精查）；不同键并存
+    {
+      const runs = [];
+      let inFlight = 0, maxInFlight = 0;
+      const queue = new service.VerificationQueue({
+        run: async (task) => {
+          inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+          runs.push({ caseId: task.caseId, draftText: task.draftText });
+          await new Promise((r) => setTimeout(r, 5));
+          inFlight--;
+          return [];
+        },
+        onComplete: () => {},
+      });
+      const task = { caseId: 'c1', generatedResultId: 'g7', documentId: 'd', revision: 1, asOf: '20260601', draftText: '十二' };
+      assert.equal(queue.enqueue(task), 'added', '首队 added');
+      assert.equal(queue.enqueue({ ...task, draftText: '十二改' }), 'merged', '同键（caseId+generatedResultId+documentId+revision+asOf）运行中再次触发=合并入队');
+      assert.equal(queue.enqueue({ ...task, caseId: 'c2' }), 'added', '跨案不同键独立入队');
+      await queue.whenIdle();
+      assert.deepEqual(runs, [
+        { caseId: 'c1', draftText: '十二' },
+        { caseId: 'c1', draftText: '十二改' },
+        { caseId: 'c2', draftText: '十二' },
+      ], '合并语义：运行中触发不并行、完成后按最新底稿文本串行重跑；跨案独立');
+      assert.equal(maxInFlight, 1, '任一时刻至多一个任务在跑（不并发放大法源请求）');
+      assert.equal(service.normalizeVerificationInput({ caseId: 'c', generatedResultId: 'g', draftText: 'x', asOf: '2026-06-01' }).asOf, '20260601', '入参归一：YYYY-MM-DD 折叠 YYYYMMDD');
+      assert.equal(service.normalizeVerificationInput({ caseId: 'c', generatedResultId: 'g', draftText: 'x', asOf: '2026年' }), null, '非法时点 fail-closed（不猜）');
+    }
+    // 子条反例（A0311）：数字专用端点取不到子条 → 未核实；不拿主条冒充
+    {
+      exactCalls = 0;
+      const rows = await service.runVerificationTask({ caseId: 'c1', generatedResultId: 'g8', draftText: '按《甲法》第188条之一执行处理。' }, mkPorts());
+      assert.equal(rows[0].subArticle, true, '子条引用标记为 subArticle');
+      assert.equal(rows[0].verificationStatus, 'unverified', '源只返主条（getByWJBS not_found）→ 未核实，不得标 verified');
+      assert.ok(rows[0].limitationNote.includes('子条'), `具名子条原因（got ${rows[0].limitationNote.slice(0, 16)}…）`);
+      assert.equal(exactCalls, 1, '子条走注入 getByWJBS 精确端点');
+    }
+    // ── K0399（sources.normalizeEffectiveStatus）──
+    assert.equal(sources.normalizeEffectiveStatus({ effectiveFrom: '20200101' }, '20260601'), 'UNKNOWN', '缺状态列 → UNKNOWN（不猜）');
+    assert.equal(sources.normalizeEffectiveStatus({ status: '尚未施行', effectiveFrom: '20270101' }, '20260601'), 'not_yet_effective', '未生效且 asOf 在施行前 → not_yet_effective（不作当前依据）');
+    const hist = sources.normalizeEffectiveStatus({ status: '已废止', effectiveFrom: '20170601', supersededFrom: '20260601', WJBS: 'W2017' }, '20250101');
+    assert.equal(hist.status, 'historical', '废止/修订且 asOf 落历史区间 → historical 保旧正文');
+    assert.equal(hist.asOfVersion, 'W2017', '历史签注带 asOfVersion');
+    assert.ok(hist.warning.includes('不得作为现行依据'), '历史签注带警告');
+    assert.equal(sources.normalizeEffectiveStatus({ status: '已修改', effectiveFrom: '20170601', supersededFrom: '20260601' }, '20260601'), 'UNKNOWN', 'asOf 落替代时点之后 → UNKNOWN（fail-closed，不冒现行）');
+    const v1 = sources.normalizeEffectiveStatus({ status: '01', WJBS: 'A' }, '20260601');
+    const v2 = sources.normalizeEffectiveStatus({ status: '03', WJBS: 'B', supersededFrom: '20270101' }, '20260601');
+    assert.notDeepEqual(v1, v2, '同标题不同版本各自返回不合并');
+
+    // ── G042（citation-verify 三态叶子 + 批量取消保分母）──
+    const okRes = await citationVerify.verifyCitation({ lawName: '甲法', articleNo: '第十二条' }, { lookup: async () => ({ status: 'ok', document: { wjbs: 'W1', title: '甲法' }, article: { content: '正文' }, gate: { decision: 'ALLOWED' }, sourceRef: { wjbs: 'W1' } }) });
+    assert.equal(okRes.status, 'ok', 'ok=精确命中');
+    assert.ok(!!okRes.document && !!okRes.sourceRef && !!okRes.article, 'ok 带正文/版本/源链接');
+    assert.equal((await citationVerify.verifyCitation({ lawName: '乙法' }, { lookup: async () => ({ status: 'needs_review', code: 'version_ambiguous', reason: '版本歧义', candidates: [1, 2] }) })).status, 'needs_review', '重名/版本歧义 → needs_review 不就近替代');
+    assert.equal((await citationVerify.verifyCitation({ lawName: '丙法' }, { lookup: async () => ({ status: 'not_found', code: 'not_found_in_source' }) })).status, 'not_found', '显式零候选 → not_found');
+    assert.equal((await citationVerify.verifyCitation({ lawName: '丁法' }, { lookup: async () => ({ status: 'unavailable', reason: '失联' }) })).status, 'unverified', '失联 → unverified');
+    const kw = await citationVerify.verifyCitation({ query: '关键词' }, { search: async () => ({ kind: 'items', items: [{ wjbs: 'W9' }] }) });
+    assert.equal(kw.status, 'candidate', '纯关键词搜索只标 candidate（永不 ok/已核）');
+    assert.equal(kw.candidate, true, 'candidate 标记在位');
+    assert.equal((await citationVerify.verifyCitation({}, {})).status, 'unverified', '无可解析入参 → unverified 具名');
+    {
+      const controller = new AbortController();
+      let n = 0;
+      const batch = await citationVerify.verifyBatch(
+        Array.from({ length: 5 }, (_, i) => ({ lawName: `法${i}`, articleNo: '第一条' })),
+        { lookup: async () => { n++; if (n === 2) controller.abort(); return { status: 'ok' } }, signal: controller.signal });
+      assert.equal(batch.cancelled, true, '批核验取消标记 cancelled');
+      assert.equal(batch.results.length, 5, '取消后分母保全（5 条全在 results）');
+      assert.deepEqual(batch.results.slice(0, 2).map((r) => r.status), ['ok', 'ok'], '取消前 2 条真实结果');
+      assert.deepEqual(batch.results.slice(2).map((r) => r.status), ['unverified', 'unverified', 'unverified'], '第 3-5 条 unverified 占位（保已核/未核分母）');
+      assert.equal(batch.verifiedCount, 2, '已核计数=2');
+      assert.equal(batch.pendingCount, 3, '未核分母 pendingCount=3');
+    }
+  }
+
+  // ══════ B：真实 DSH 挂载工具面（合成镜像 stub + 外部 MCP stub） ══════
+  const PREFIX = '1.2.156.3005.6-';
+  const bodyOf = (gbrq, seq) => '04000000003000' + gbrq + String(seq).padStart(9, '0');
+  const WJBS_2017 = PREFIX + bodyOf('20170101', 1);
+  const WJBS_2026 = PREFIX + bodyOf('20260101', 2);
+  const WJBS_LONE = PREFIX + bodyOf('20200101', 9);
+  const EXTERNAL_CONTENT = '第十二条 2026年修订合成条文：合成主体应当履行法定义务并如实记录。';
+  let stubMode = 'off'; // off | ok | timeout | 401 | broken | notfound | down
+  const extCalls = { detail: 0, search: 0, all: 0 };
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+  const mkMirror = (dir, swap = false) => {
+    mkdirSync(dir, { recursive: true });
+    const docs = ['WJBS,DE_01001,BT,FWZH,ZDJGMC,GBRQ,SXRQ,SHXRQ,SXX,DE_01018,FLFGDZWJFLDM,URL'];
+    const row2017 = `${WJBS_2017},${bodyOf('20170101', 1)},甲法,甲令第1号,测试机关,20170101,20170601,20260601,03,03,011,`;
+    const row2026 = `${WJBS_2026},${bodyOf('20260101', 2)},甲法,甲令第2号,测试机关,20260101,20260601,,01,01,011,`;
+    const rowLone = `${WJBS_LONE},${bodyOf('20200101', 9)},孤法,孤令第1号,测试机关,20200101,20200601,,01,01,011,`;
+    docs.push(...(swap ? [row2026, row2017, rowLone] : [row2017, row2026, rowLone]));
+    const contents = ['DE_01001,DE_02001,DE_02002'];
+    for (let i = 1; i <= 101; i++) {
+      const gbrq = String(20250000 + i);
+      const body = bodyOf(gbrq, 400 + i);
+      docs.push(`${PREFIX + body},${body},乙法,乙令第${i}号,测试机关,${gbrq},${gbrq},,01,01,020,`);
+      if (i === 1) contents.push(`${body},第1条,第一条 乙法合成条文，义务主体照此办理。`);
+    }
+    writeFileSync(join(dir, 'legal_documents.csv'), docs.join('\n') + '\n');
+    contents.push(`${bodyOf('20170101', 1)},第12条,第十二条 2017年合成条文：合成主体应当履行法定义务。`);
+    contents.push(`${bodyOf('20170101', 1)},第188条,第一百八十八条 2017年合成主条正文。`);
+    contents.push(`${bodyOf('20260101', 2)},第12条,${EXTERNAL_CONTENT}`);
+    contents.push(`${bodyOf('20260101', 2)},第188条,第一百八十八条 2026年合成主条正文。`);
+    writeFileSync(join(dir, 'legal_contents.csv'), contents.join('\n') + '\n');
+    writeFileSync(join(dir, 'legal_relations.csv'), 'DE_03001,DE_03002,DE_03003,DE_03004\n');
+    writeFileSync(join(dir, 'legal_sources.csv'), 'SOURCE_ID,SOURCE_NAME\nsrc-1,合成来源\n');
+    writeFileSync(join(dir, 'SHA256SUMS'), Array.from({ length: 5 }, (_, i) => `hash${i}  file${i}\n`).join(''));
+  };
+  const makeExtra = (mirrorDir) => async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/v1/juscite.law.library/mirror') {
+      sendJson(res, 200, { root: mirrorDir, complete: true, files: ['legal_documents.csv', 'legal_contents.csv', 'legal_relations.csv', 'legal_sources.csv', 'SHA256SUMS'], shaEntries: 5, shaSelf256: 'synthetic-law01', capturedAt: '2026-06-01T00:00:00Z' });
+      return true;
+    }
+    if (p === '/v1/runtime/mcp/catalog') {
+      extCalls.all++; // 目录探测也是外呼（down 模式重试走外呼的计数面）
+      if (stubMode === 'down') { sendJson(res, 500, { message: '合成：外部目录不可达' }); return true }
+      const tools = stubMode === 'off' ? [] : [
+        { serverId: 'yuandian-law', toolName: 'yuandian_get_legal_article_detail', toolId: 'yuandian-law/yuandian_get_legal_article_detail', transport: 'sdk' },
+        { serverId: 'yuandian-law', toolName: 'yuandian_search_laws_and_regulations', toolId: 'yuandian-law/yuandian_search_laws_and_regulations', transport: 'sdk' },
+      ];
+      sendJson(res, 200, { enabled: tools.length > 0, initialized: true, primaryLegalSource: null, servers: [], tools });
+      return true;
+    }
+    if (p === '/v1/runtime/mcp/call' && req.method === 'POST') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      const toolId = String(body.toolId ?? '');
+      const isDetail = toolId.endsWith('yuandian_get_legal_article_detail');
+      const isSearch = toolId.endsWith('yuandian_search_laws_and_regulations');
+      extCalls.all++; if (isDetail) extCalls.detail++; if (isSearch) extCalls.search++;
+      const reply = (status, payload) => { try { sendJson(res, status, payload) } catch { /* 客户端已超时断开：真实中断沿 signal，不再补写 */ } };
+      if (stubMode === 'down') { reply(503, { message: '合成：外部调用不可达' }); return true }
+      if (stubMode === '401') { reply(401, { code: 'unauthorized', message: '合成：凭据无效' }); return true }
+      if (stubMode === 'broken') { reply(200, { result: { isError: true, content: [{ type: 'text', text: '合成结构异常' }] }, isError: true }); return true }
+      if (stubMode === 'timeout' && isDetail) { await delay(5000); reply(200, { result: { success: true, data: {} } }); return true }
+      if (stubMode === 'notfound') { reply(200, { result: { success: true, message: '未查询到相关内容' } }); return true }
+      if (isDetail) reply(200, { result: { success: true, data: { regulation_name: '甲法', article_number: '第12条', content: EXTERNAL_CONTENT, publication_date: '20260101', effective_date: '20260601', validity_status: '有效' } } });
+      else if (isSearch) reply(200, { result: { success: true, data: [{ regulation_name: '甲法', primary_effect_level: '法律', publication_date: '20260101', effective_date: '20260601', validity_status: '有效' }] } });
+      else reply(404, { message: 'synthetic: unknown tool' });
+      return true;
+    }
+    return false;
+  };
+
+  process.env.JUSCITE_LAW_LOOKUP_TIMEOUT_MS = '1000'; // 隔离环境短超时（外呼超时路径秒级可测）
+  const workRoot = mkdtempSync(join(repo, 'probes/out', 'law01-'));
+  const mirrorDir = join(workRoot, 'mirror');
+  mkMirror(mirrorDir, false);
+  const rig = await absorbRig({ plugins: ['legal'], extra: makeExtra(mirrorDir), domain: 'legal' });
+  try {
+    assert.ok(['statute_lookup', 'statute_verify', 'statute_check_document', 'citation_verify', 'citation_verify_batch'].every((n) => rig.names.includes(n)), '五个法条核验工具全部注册（statute_lookup/statute_verify/statute_check_document/citation_verify/citation_verify_batch）');
+    const tool = (name, args) => rig.tool(name, args, 'juscite.bridge.juscite-legal');
+    const DRAFT = '依据《甲法》第12条，合成主体应当履行法定义务。子条另见《甲法》第188条之一。';
+
+    // ═ 预期②（A0304）：双版本未指定日期 needs_review 无正文；指定 asOf 只取该版；旧版仅可回读不签现行 ═
+    stubMode = 'off';
+    const noAsOf = await tool('statute_lookup', { lawName: '甲法', articleNo: '第12条' });
+    assert.equal(noAsOf.status, 'needs_review', '双版本未指定日期 → needs_review');
+    assert.equal(noAsOf.code, 'version_ambiguous', 'needs_review 具名版本歧义');
+    assert.ok(!noAsOf.article && !noAsOf.articles, 'needs_review 不带任何条文正文（只候选元数据）');
+    assert.equal(noAsOf.candidates.length, 2, '两版候选元数据并列呈现（版本冲突分别呈现）');
+    assert.ok(noAsOf.candidates.every((c) => c.wjbs && c.promulgatedOn && c.validity), '候选各带 WJBS/公布/施行与效力签注');
+    const asOfLookup = await tool('statute_lookup', { lawName: '甲法', articleNo: '第12条', asOf: '20260601' });
+    assert.equal(asOfLookup.status, 'ok', '指定 asOf=20260601 → 解析成功');
+    assert.equal(asOfLookup.document.wjbs, WJBS_2026, '唯一可引版本（2026）被选中');
+    assert.equal(asOfLookup.article.articleNo, '第12条', '唯一版本才读原文（条号随之返回）');
+    assert.ok(asOfLookup.article.content.includes('2026年修订'), '条文取自所选版本');
+    assert.equal(asOfLookup.citation.decision, 'ALLOWED', '现行签注取 as_of 效力闸（ALLOWED）');
+    assert.equal(asOfLookup.document.validity.signsCurrent, true, 'signs_current=true（as_of 效力）');
+    // 顺序调换结果不变（镜像行序反转的第二个 rig）
+    const rig2mirror = join(workRoot, 'mirror-swapped');
+    mkMirror(rig2mirror, true);
+    const rig2 = await absorbRig({ plugins: ['legal'], extra: makeExtra(rig2mirror), domain: 'legal' });
+    let swapped;
+    try {
+      swapped = await rig2.tool('statute_lookup', { lawName: '甲法', articleNo: '第12条', asOf: '20260601' }, 'juscite.bridge.juscite-legal');
+    } finally { try { await rig2.close(); } catch {} }
+    assert.equal(swapped.document.wjbs, WJBS_2026, '候选行序调换后 asOf 选版结果不变（确定性，不取第一）');
+    // 旧版显式 WJBS 回读：原文可读，效力签注不因回读伪称现行
+    const oldRead = await tool('statute_lookup', { wjbs: WJBS_2017, articleNo: '第12条', asOf: '20260601' });
+    assert.equal(oldRead.status, 'ok', '旧版按唯一 WJBS 可回读');
+    assert.ok(!!oldRead.article && oldRead.article.content.includes('2017年'), '旧版原文可读（历史材料）');
+    assert.equal(oldRead.document.validity.decision, 'BLOCKED', '旧版现行签注仍取 as_of 效力闸（BLOCKED）');
+    assert.ok(/SUPERSEDED/.test(oldRead.document.validity.code), '旧版签注具名 SUPERSEDED（不伪称现行）');
+    assert.equal(oldRead.document.validity.signsCurrent, false, '旧版回读 signs_current=false');
+
+    // ═ 预期③：候选未穷尽（101 同名）needs_review 不自动选第一；唯一 WJBS ok；零候选 not_found ═
+    const crowded = await tool('statute_lookup', { lawName: '乙法', articleNo: '第1条' });
+    assert.equal(crowded.status, 'needs_review', '101 条同名候选未穷尽 → needs_review');
+    assert.equal(crowded.code, 'candidates_not_exhausted', '具名未穷尽（不拿 top100 假称唯一）');
+    assert.ok(!crowded.article, '未穷尽不返条文不自动选第一');
+    const byId = await tool('statute_lookup', { wjbs: WJBS_2026, articleNo: '第12条', asOf: '20260601' });
+    assert.equal(byId.status, 'ok', '唯一 WJBS 直读 ok');
+    assert.equal(byId.document.wjbs, WJBS_2026, 'WJBS 直读取该版');
+    const missing = await tool('statute_lookup', { lawName: '丙法' });
+    assert.equal(missing.status, 'not_found', '零候选 → not_found（无数据库不编造命中）');
+    assert.equal(missing.code, 'not_found_in_source', '本地未收录≠全球虚构（具名 not_found_in_source）');
+    const lone = await tool('statute_lookup', { lawName: '孤法', articleNo: '第2条', asOf: '20260601' });
+    assert.equal(lone.status, 'ok', '孤法元数据可定位');
+    assert.equal(lone.carrierMissing, true, '载体空（仅有元数据行）→ carrier_missing 语义具名，不编造条文');
+
+    // ═ 预期①（工具面）：statute_check_document 逐条 span/状态；裸条号 unsupported 不算已核；载体/缺标题不判虚构 ═
+    const DOC_TEXT = '依据《甲法》第12条，合成主体应当履行法定义务。对照《甲法》第12条与全角《甲法》第１２条；子条见《甲法》第十二条之二第二款。跨法一句：《甲法》第12条、《乙法》第1条同段并列。载体缺失见《孤法》第2条。文末裸第188条不在书名号内。';
+    stubMode = 'off';
+    const docCheck = await tool('statute_check_document', { documentId: 'doc-synth-1', revision: 2, asOf: '20260601', text: DOC_TEXT });
+    assert.equal(docCheck.ok, true, 'statute_check_document 发起成功');
+    assert.equal(docCheck.total, 7, `七处成对引用全进分母（got ${docCheck.total}）`);
+    assert.equal(docCheck.unsupportedFormats.length, 1, '裸条号列 unsupported_formats');
+    assert.equal(docCheck.unsupportedFormats[0].raw, '第188条', '裸条号原文（不计入已核 total）');
+    const reportId = docCheck.id;
+    const docReport = await rig.request(`/statute-checks?id=${encodeURIComponent(reportId)}`);
+    assert.equal(docReport.status, 200, '报告读取路由 200');
+    const report = docReport.body.report;
+    assert.equal(report.documentId, 'doc-synth-1', '报告绑定 documentId');
+    assert.equal(report.revision, 2, '报告绑定 revision');
+    assert.equal(report.asOf, '20260601', '报告绑定查询时点');
+    assert.ok(report.references.every((r) => DOC_TEXT.slice(r.span[0], r.span[1]) === r.raw), '每条 span 切片与 raw 一致（引文归属正确不串）');
+    const refOf = (needle) => report.references.find((r) => r.raw.includes(needle));
+    assert.equal(refOf('《甲法》第12条').status, 'verified', '现行版本命中条文 → verified');
+    assert.equal(refOf('之二').status, 'needs_review', '子条不在真实正文 → needs_review');
+    assert.equal(refOf('之二').code, 'article_not_in_source', '显式缺条具名（不冒主条）');
+    assert.equal(refOf('第１２条').raw.includes('１２'), true, '全角引用原样保留在条目');
+    assert.equal(refOf('《乙法》').status, 'needs_review', '文书核查面同样拒未穷尽候选');
+    assert.equal(refOf('《乙法》').code, 'candidates_not_exhausted', '未穷尽具名');
+    const loneRef = refOf('《孤法》');
+    assert.equal(loneRef.status, 'UNKNOWN', '载体空 → UNKNOWN（A1029 修旧：不判虚构）');
+    assert.equal(loneRef.code, 'carrier_missing', 'carrier_missing 具名');
+    assert.ok(report.references.filter((r) => r.status === 'verified').every((r) => r.validity.decision === 'ALLOWED' && r.sourceRef?.wjbs === WJBS_2026), 'verified 条目带 as_of 效力签注与可回查 sourceRef');
+    assert.ok(docCheck.counts.verified >= 4, `verified 计数真实（got ${docCheck.counts.verified}）`);
+    // 零引用文稿：只报未提取不全绿
+    const emptyDoc = await tool('statute_check_document', { documentId: 'doc-empty', text: '本文稿没有任何法规引用。' });
+    assert.equal(emptyDoc.total, 0, '零引用稿 total=0');
+    assert.equal(emptyDoc.unsupportedFormats.length, 0, '零引用稿无未支持形式');
+    assert.ok(emptyDoc.note.includes('未提取'), '零引用只报未提取不全绿（note 具名）');
+
+    // ═ 预期⑤（重启恢复）：报告重开逐条定位 ═
+    await rig.reopen();
+    const reopened = await rig.request(`/statute-checks?id=${encodeURIComponent(reportId)}`);
+    assert.equal(reopened.status, 200, '重启后同 id 报告可读（legal dataDir 落盘）');
+    const report2 = reopened.body.report;
+    assert.equal(report2.total, 7, '重启后报告条目数不变');
+    assert.ok(report2.references.every((r, i) => DOC_TEXT.slice(r.span[0], r.span[1]) === r.raw && r.raw === report.references[i].raw), '重启后逐条 span 回原稿原文（逐条定位）');
+
+    // ═ 预期⑥（镜像链 statute_verify）：mirror 模式 verified + 子条未核实 ═
+    stubMode = 'off';
+    const mv = await tool('statute_verify', { draftText: DRAFT, caseId: 'case-m', documentId: 'doc-m', revision: 1, asOf: '20260601' });
+    assert.equal(mv.total, 2, 'statute_verify 两条引用出分母');
+    assert.equal(mv.entries[0].status, 'verified', '镜像精查命中 → verified');
+    assert.equal(mv.entries[0].effectiveStatus, '有效', '效力签注=镜像行效力标签（as_of 选版唯一可引已由效力闸完成）');
+    assert.equal(mv.entries[0].source, 'flk', '镜像现查标记 flk');
+    assert.equal(mv.entries[1].status, 'unverified', '子条（第188条之一，镜像只有主条）→ 未核实');
+
+    // ═ 预期④（A0299 外部路由）：每场景用未沉淀条号，避免沉淀缓存短路外部路径 ═
+    const draftFor = (no, text) => `依据《甲法》第${no}条，${text}。`;
+    stubMode = 'ok';
+    extCalls.detail = 0; extCalls.search = 0; extCalls.all = 0;
+    const ext1 = await tool('statute_verify', { draftText: draftFor(188, '合成主体应当履行法定义务'), caseId: 'case-x', asOf: '20260601' });
+    assert.equal(ext1.total, 1, '外部链单引用出分母');
+    assert.equal(ext1.entries[0].status, 'verified', '外部 ok：核验命中外部条文');
+    assert.equal(ext1.entries[0].source, 'flk', '外部源调用标记 official');
+    assert.equal(extCalls.detail, 1, '首次外部回查 1 次');
+    const ext2 = await tool('statute_verify', { draftText: draftFor(188, '合成主体应当履行法定义务'), caseId: 'case-x2', asOf: '20260601' });
+    assert.equal(extCalls.detail, 1, 'A0299：成功缓存同键二次零外呼（回查缓存命中）');
+    assert.equal(ext2.entries[0].status, 'verified', '缓存命中二次结果一致（本地比对）');
+    assert.equal(ext2.entries[0].source, 'local', '二次走沉淀缓存标记 local（源可见，不冒外部现查）');
+    // 超时：外部失败 0 本地 fallback（镜像里明明有同条主条）
+    stubMode = 'timeout';
+    const extTimeout = await tool('statute_verify', { draftText: draftFor(189, '合成主体应当履行法定义务'), caseId: 'case-t', asOf: '20260601' });
+    assert.equal(extTimeout.entries[0].status, 'unverified', '外部超时 → unverified（不拿本地结果掩盖）');
+    assert.ok((extTimeout.entries[0].limitationNote ?? '').includes('超时'), '超时具名原因（回查超时）');
+    // 401：凭据无效 → 外部失败 0 fallback
+    stubMode = '401';
+    const ext401 = await tool('statute_verify', { draftText: draftFor(190, '合成主体应当履行法定义务'), caseId: 'case-a', asOf: '20260601' });
+    assert.equal(ext401.entries[0].status, 'unverified', '外部 401 → unverified（0 本地 fallback）');
+    assert.ok((ext401.entries[0].limitationNote ?? '').length > 0, '401 具名原因随行');
+    // 结构异常：isError 负载 → 具名失败不回落
+    stubMode = 'broken';
+    const extBroken = await tool('statute_verify', { draftText: draftFor(191, '合成主体应当履行法定义务'), caseId: 'case-b', asOf: '20260601' });
+    assert.equal(extBroken.entries[0].status, 'unverified', '外部结构异常 → unverified');
+    // not_found：外部合法未收录 → not_found 返回空（不判虚构不回本地）
+    stubMode = 'notfound';
+    const extMissing = await tool('statute_verify', { draftText: draftFor(192, '合成主体应当履行法定义务'), caseId: 'case-n', asOf: '20260601' });
+    assert.equal(extMissing.entries[0].status, 'not_found', '外部 not_found → 未收录（返回空）');
+    // 断开 stub（down）重试走外呼：每次尝试都真出外呼（计数增长），结果具名失败不静默回落
+    stubMode = 'down';
+    const beforeDown = extCalls.all;
+    const extDown1 = await tool('statute_verify', { draftText: draftFor(193, '合成主体应当履行法定义务'), caseId: 'case-d', asOf: '20260601' });
+    const afterDown1 = extCalls.all;
+    const extDown2 = await tool('statute_verify', { draftText: draftFor(194, '合成主体应当履行法定义务'), caseId: 'case-d2', asOf: '20260601' });
+    assert.ok(afterDown1 > beforeDown, '断开后首次重查真实外呼（计数增长）');
+    assert.ok(extCalls.all > afterDown1, '失败不缓存：二次重查再次外呼（可重试）');
+    assert.equal(extDown1.entries[0].status, 'unverified', '断开后具名 unverified（不静默回落本地）');
+    assert.equal(extDown2.entries[0].status, 'unverified', '断开后二次重查同样具名 unverified');
+    // 仅全池明确 inactive（catalog 空）才走本地镜像
+    stubMode = 'off';
+    const offMode = await tool('statute_verify', { draftText: draftFor(195, '合成主体应当履行法定义务'), caseId: 'case-o', asOf: '20260601' });
+    assert.equal(offMode.entries[0].source, 'flk', '全池 inactive（未配置外部源）→ 走镜像现查（不阻塞）');
+    assert.ok(['verified', 'mismatched'].includes(offMode.entries[0].status), `镜像链如实出四态（got ${offMode.entries[0].status}）`);
+
+    // ═ citation_verify / citation_verify_batch 工具面（G042） ═
+    stubMode = 'off';
+    const cvOk = await tool('citation_verify', { lawName: '甲法', articleNo: '第12条', asOf: '20260601' });
+    assert.equal(cvOk.status, 'ok', 'citation_verify ok=精确命中');
+    assert.equal(cvOk.document.wjbs, WJBS_2026, 'citation_verify 带版本（WJBS）');
+    const cvKw = await tool('citation_verify', { query: '乙法' });
+    assert.equal(cvKw.status, 'candidate', '工具面纯关键词 → candidate 不标已核（K0262：列工具/候选不得标找到）');
+    assert.equal(cvKw.candidate, true, 'candidate 标记在位');
+    const cvMissing = await tool('citation_verify', { lawName: '丙法' });
+    assert.equal(cvMissing.status, 'not_found', '工具面零候选 not_found 不编造');
+    const batchTool = await tool('citation_verify_batch', { refs: [
+      { lawName: '甲法', articleNo: '第12条', asOf: '20260601' },
+      { lawName: '乙法', articleNo: '第1条' },
+      { lawName: '丙法' },
+    ] });
+    assert.equal(batchTool.cancelled, false, '不取消：批核验完整执行');
+    assert.equal(batchTool.pendingCount, 0, 'pendingCount=0（无未核分母）');
+    assert.deepEqual(batchTool.results.map((r) => r.status), ['ok', 'needs_review', 'not_found'], '批量逐条状态各自如实（增量执行）');
+  } finally {
+    delete process.env.JUSCITE_LAW_LOOKUP_TIMEOUT_MS;
+    globalThis.fetch = nativeFetch;
+    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+  }
+});

@@ -1012,8 +1012,9 @@ function createLawApi(runtimeRequest2) {
     facets: (params = {}) => request(`${API}/laws/facets${qs(params)}`),
     /** 检索（服务端游标分页：total=过滤后真实命中数，超 100 可翻到最后一条）。 */
     search: (params = {}) => request(`${API}/laws/search${qs(params)}`),
-    /** 详情 + 可选 asOf 效力闸（citation.decision=ALLOWED/BLOCKED/UNKNOWN）。 */
-    get: ({ id, asOf } = {}) => request(`${API}/laws/documents/${encodeURIComponent(String(id ?? ""))}${qs({ asOf })}`),
+    /** 详情 + 可选 asOf 效力闸（citation.decision=ALLOWED/BLOCKED/UNKNOWN）。
+     * exact Fetch 路由无参数段：id 走 query。 */
+    get: ({ id, asOf } = {}) => request(`${API}/laws/documents${qs({ id, asOf })}`),
     /** 条文全文（wjbs/codes/limit）。 */
     articles: (params = {}) => request(`${API}/laws/articles${qs(params)}`),
     /** 更新三入口：只消费既有 R 路由（GET update / POST check / POST install）。 */

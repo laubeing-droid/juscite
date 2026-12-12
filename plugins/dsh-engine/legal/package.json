@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Juscite legal Host half: CSV export formula-injection guard (tabularExportGuard) as a model tool — any line lead (after zero-width/leading-whitespace strip, fullwidth-to-ASCII fold) in the = + - @ \\t \\r closed set gets a leading apostrophe escape; own numeric amounts pass through untouched (ledger rule: amounts never float); zero rewriting beyond the apostrophe.",
+  "description": "Juscite legal Host half: CSV export formula-injection guard (tabularExportGuard) as a model tool — any line lead (after zero-width/leading-whitespace strip, fullwidth-to-ASCII fold) in the = + - @ \\t \\r closed set gets a leading apostrophe escape; own numeric amounts pass through untouched (ledger rule: amounts never float); zero rewriting beyond the apostrophe. P05-W01 adds the statute verification face: five-step citation pipeline (extract → cache → refine → four-state judge → sediment), law-reference extraction (Chinese/Arabic/fullwidth/之N/款项), external article lookup via MCP callTool (fail-closed, no local fallback on external failure), three-state citation verify leaves (batch cancellable, denominators kept), and per-reference document checks with version/asOf fail-closed effectivity signing.",
   "main": "index.js",
   "scripts": { "build:client": "node packaging/scripts/build-dsh-client.mjs plugins/dsh-engine/legal/client/legal-client.js @juscite/dsh-legal/client plugins/dsh-engine/legal/client/index.js" },
   "exports": {
@@ -15,6 +15,11 @@
   "files": [
     "index.js",
     "law-reader.js",
+    "verify/lawVerificationService.shared.js",
+    "verify/lawReferenceExtractor.shared.js",
+    "article-lookup.js",
+    "citation-verify.js",
+    "sources.js",
     "reference-materials.js",
     "reference-materials.json",
     "tabular-export-guard.mjs",
