@@ -1759,3 +1759,298 @@ section('P05-W01', '法条核验与文书内法规引用核查（版本/时点 f
     try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
   }
 });
+
+
+section('P05-W07', '检索查询确认链、Provider fail-closed、响应字段校验与载荷隐私化（合成响应 fixture＋隐私审查 stub＋worker 直调，无外网）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { sendJson } = await import('../runtime/dist/server/http-server.js');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+  // ---- 断网纪律：非 127.0.0.1 的 fetch 一律拒绝 ----
+  const nativeFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => { if (!/^http:\/\/127\.0\.0\.1(?::\d+)?\//.test(String(url))) throw Error('probe blocks external network'); return nativeFetch(url, options) };
+
+  // ---- 合成 pkulaw 响应 fixture 三份（结构化正常含部分废止+未知文种 / 多 text 块首段说明+结构化 / 字段类型·日期错误） ----
+  const FIX_OK = { structuredContent: [
+    { gid: 'PKU-1', title: '劳动合同法', effectiveness: '法律', article: '第八十七条 用人单位违反本法规定解除劳动合同的，应当依照本法第四十七条规定的经济补偿标准的二倍向劳动者支付赔偿金。', issue_department: '全国人大常委会', issue_date: '2012-12-28', implementation_date: '2013-07-01', timeliness: '现行有效', url: 'https://pkulaw.invalid/PKU-1' },
+    { gid: 'PKU-2', title: '某合成条例', effectiveness: '部分废止或失效', timeliness: '部分废止或失效' },
+    { gid: 'PKU-3', title: '某合成地方规定', effectiveness: '地方政府规章', timeliness: '现行有效' },
+  ] };
+  const FIX_MULTI = { content: [
+    { type: 'text', text: '以下是本轮检索的说明文字，不是 JSON 结构化结果，用于验证首段说明不破坏有结构结果。' },
+    { type: 'text', text: JSON.stringify([{ gid: 'PKU-9', title: '民法典', effectiveness: '法律', article: '第一千零一条 合成附则条文。', timeliness: '现行有效' }]) },
+  ] };
+  const FIX_BAD = { structuredContent: [
+    { gid: 123, title: '类型错误合成法', effectiveness: '法律' },
+    { gid: 'PKU-7', title: '日期错误合成法', effectiveness: '法律', issue_date: '2024年3月' },
+  ] };
+  // 重验新版本 fixture（同 gid 不同正文 → 新版本引用）
+  const FIX_REVALIDATED = { structuredContent: { gid: 'PKU-1', title: '劳动合同法', effectiveness: '法律', article: '第八十七条（2027 修正后正文）用人单位违反本法规定解除劳动合同的，应当支付二倍赔偿金。', issue_department: '全国人大常委会', issue_date: '2012-12-28', implementation_date: '2013-07-01', timeliness: '已被修改', url: 'https://pkulaw.invalid/PKU-1#2027' } };
+
+  // ---- stub MCP catalog + call 路由（extra 面；modes: ok/empty/401/expired/down/revalidate） ----
+  const stub = { catalog: 'on', mode: 'ok', calls: 0 };
+  const mcpExtra = async (req, res, url) => {
+    if (url.pathname === '/v1/runtime/mcp/catalog') {
+      const tools = stub.catalog === 'on'
+        ? [{ serverId: 'pkulaw', toolName: 'search_article', toolId: 'pkulaw:search_article', transport: 'synthetic' }]
+        : [];
+      sendJson(res, 200, { tools }); return true;
+    }
+    if (url.pathname === '/v1/runtime/mcp/call') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      stub.calls += 1;
+      if (stub.mode === '401') { sendJson(res, 401, { error: 'pkulaw key 无效' }); return true; }
+      if (stub.mode === 'expired') { sendJson(res, 403, { error: 'pkulaw key 已过期' }); return true; }
+      if (stub.mode === 'down') { sendJson(res, 503, { error: 'pkulaw 网关不可达' }); return true; }
+      if (stub.mode === 'empty') { sendJson(res, 200, { result: { structuredContent: [] } }); return true; }
+      sendJson(res, 200, { result: JSON.parse(JSON.stringify(stub.mode === 'revalidate' ? FIX_REVALIDATED : FIX_OK)) });
+      return true;
+    }
+    return false;
+  };
+
+  // ---- 隐私审查 stub（哨兵扫描 + 案B文本拒绝；经 registerPrivacyReviewer 注入） ----
+  const searchPrivacy = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/legal/search-privacy.js')).href);
+  const SENTINELS = ['SENTRY_PERSON_NAME', 'SENTRY_ID_CARD', 'SENTRY_PHONE'];
+  const stubReviewer = async (payload) => {
+    const texts = [];
+    const walk = (v) => { if (typeof v === 'string') texts.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+    walk(payload);
+    if (texts.some((t) => t.includes('案B未授权'))) return { ok: false, code: 'case_b_text_rejected', findings: ['案B未授权文本混进检索摘要'] };
+    const hits = SENTINELS.filter((s) => texts.some((t) => t.includes(s)));
+    if (hits.length) return { ok: false, code: 'search_privacy_sentinel', findings: hits.map((s) => `出站载荷含敏感哨兵 ${s}`) };
+    return { ok: true, revision: 'stub-review-v1', carriers: [{ field: 'reviewer', note: '本次实际载荷逐字段已审' }] };
+  };
+
+  // ═ A 段（worker 直调 + search-privacy 直调，无网络） ═
+  const providerMod = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/legal/providers/pkulaw.js')).href);
+  const bareProvider = providerMod.createPkulawProvider({});
+
+  // 预期-A1（三份合成响应 validateWithSchemas）：正常 DTO 字段分列未知不猜 + 部分废止与未知文种可回查不转现行、数量保留
+  const vOk = await bareProvider.validateWithSchemas(FIX_OK);
+  assert.equal(vOk.sources.length, 1, `正常响应映射出 1 条可支持文种来源（got ${vOk.sources.length}）`);
+  assert.equal(vOk.unsupported.length, 2, `不支持文种不默丢：数量保留 2（got ${vOk.unsupported.length}）`);
+  assert.ok(vOk.unsupported.some((u) => u.document_type_raw === '部分废止或失效' && u.reason === 'document_type_not_supported'), '部分废止列原文种与未映射原因（可回查不转现行）');
+  assert.ok(vOk.unsupported.some((u) => u.document_type_raw === '地方政府规章'), '未知文种列原文种（不猜映射）');
+  const src = vOk.sources[0];
+  assert.equal(src.provider_record_id, 'PKU-1', '原记录 ID 分列（provider_record_id）');
+  assert.equal(src.article_number, '第八十七条', '条号分列');
+  assert.ok((src.article_text ?? '').startsWith('用人单位违反本法规定'), '原文分列（article_text 连续原文；条号已切进 article_number）');
+  assert.equal(src.provider_summary, null, '摘要分列（该契约无摘要字段，未知不猜=不编摘要）');
+  assert.equal(src.status, 'effective', '状态原样（不把部分废止转现行）');
+  assert.equal(src.document_type, 'LAW', '效力层级映射（法律→LAW）');
+  assert.equal(src.raw_response_reference, 'pkulaw:PKU-1', '原始响应引用随行（可回查）');
+
+  // 预期-A2：多 text 块——首段说明文字不破坏有结构结果
+  const vMulti = await bareProvider.validateWithSchemas(FIX_MULTI);
+  assert.equal(vMulti.sources.length, 1, `多 text 块：首段说明不破坏结构化结果（got ${vMulti.sources.length}）`);
+  assert.equal(vMulti.sources[0].title, '民法典', '结构化来源真实映射（第二块 JSON 被采用）');
+
+  // 预期-A3：字段类型/日期错误具名
+  await assert.rejects(() => bareProvider.validateWithSchemas(FIX_BAD), (error) => {
+    assert.equal(error.code, 'LEGAL_RESEARCH_MCP_INVALID_RESPONSE', `类型/日期错误具名 MCP_INVALID_RESPONSE（got ${error.code}）`);
+    return true;
+  }, '字段类型/日期错误应具名失败不采用');
+
+  // ═ B 段：载荷白名单隐私化（四载体 + 案B + revision 绑定） ═
+  const caseContextA = {
+    jurisdiction: 'CN_MAINLAND', case_type: '劳动争议',
+    issue_title: '劳动者被违法解除劳动合同的赔偿（已脱敏概括）',
+    abstract_facts: ['劳动者主张用人单位到期终止未支付补偿（已脱敏）'],
+    confirmed_terms: ['经济补偿', '二倍赔偿金'], max_results: 10,
+    summaries: [
+      { caseId: 'case-A', text: '案A已授权摘要：劳动合同到期未续签' },
+      { caseId: 'case-B', text: '案B未授权摘要：SENTRY_PERSON_NAME 在工地受伤' },
+    ],
+    authorizedCases: ['case-A'],
+    imageOcrText: '诊断证明 SENTRY_PERSON_NAME（图片 OCR 载体）',
+    toolResults: '工具结果含 SENTRY_PHONE',
+    fullText: '案A整卷全文不应外发 CASE-FULL-BODY-MARK',
+  };
+  const built = searchPrivacy.buildSearchPayload(caseContextA);
+  // 预期-B1：11 字段白名单构造 + 非白名单字段丢弃并计数（处理结果显露）
+  assert.ok(built.payload.issue_title && built.payload.abstract_facts.length >= 2, '白名单字段进入载荷（issue_title/摘要含已授权案A摘要合并）');
+  assert.equal(built.dropped.some((d) => d.key === 'imageOcrText' && d.reason === 'not_in_whitelist'), true, '图片 OCR 载体丢弃并计数（处理结果显露）');
+  assert.equal(built.dropped.some((d) => d.key === 'toolResults' && d.reason === 'not_in_whitelist'), true, '工具结果载体丢弃并计数');
+  assert.equal(built.dropped.some((d) => d.key === 'summaries[case-B]' && d.reason === 'case_not_authorized'), true, '案B摘要按未授权具名丢弃（仅授权案A不混案B文本）');
+  assert.equal(built.dropped.some((d) => d.key === 'fullText' && d.reason === 'not_in_whitelist'), true, '未选原案全文不顺带发送（整卷载体丢弃并计数）');
+  assert.ok(built.droppedCount >= 4, `丢弃计数真实（got ${built.droppedCount}）`);
+  assert.ok(built.carriers.every((c) => typeof c.description === 'string' && c.description.length > 0), '逐项带用户可见说明（carriers）');
+  assert.equal(JSON.stringify(built.payload).includes('CASE-FULL-BODY-MARK'), false, '真实载荷无整卷全文内容');
+  assert.equal(JSON.stringify(built.payload).includes('SENTRY_PERSON_NAME'), false, '案B文本未混进检索摘要（载荷无案B哨兵）');
+
+  // 预期-B2：姓名藏在 issue_title/abstract_facts 时审查否决，出站具名 blocked
+  searchPrivacy.registerPrivacyReviewer(stubReviewer);
+  const tainted = { ...built.payload, issue_title: '王某（SENTRY_PERSON_NAME）诉某公司' };
+  const blocked = await searchPrivacy.reviewOutboundPayload(tainted);
+  assert.equal(blocked.status, 'blocked', '姓名藏在 issue_title → 出站 blocked');
+  assert.equal(blocked.code, 'search_privacy_sentinel', '否决具名（search_privacy_sentinel）');
+  const mixedB = { ...built.payload, abstract_facts: [...built.payload.abstract_facts, '案B未授权摘要文本'] };
+  const blockedB = await searchPrivacy.reviewOutboundPayload(mixedB);
+  assert.equal(blockedB.status, 'blocked', '案B 文本混进检索摘要 → 出站 blocked');
+  assert.equal(blockedB.code, 'case_b_text_rejected', '案B 拒绝具名（case_b_text_rejected）');
+
+  // 预期-B3：reviewer 未注册（P10-W04 未接线）→ 出站具名 blocked 不绕行
+  searchPrivacy.registerPrivacyReviewer(null);
+  const noReviewer = await searchPrivacy.reviewOutboundPayload(built.payload);
+  assert.equal(noReviewer.status, 'blocked', 'reviewer 未就绪 → 出站 blocked 不绕行');
+  assert.equal(noReviewer.code, 'search_privacy_reviewer_unavailable', '未就绪具名（search_privacy_reviewer_unavailable）');
+  searchPrivacy.registerPrivacyReviewer(stubReviewer);
+
+  // 预期-B4：干净载荷 allowed + revision 绑定；字段变更旧审核不生效
+  const allowed = await searchPrivacy.reviewOutboundPayload(built.payload);
+  assert.equal(allowed.status, 'allowed', '脱敏后的本次实际载荷过审 allowed');
+  assert.equal(typeof allowed.reviewRevision, 'string', 'allowed 绑定审核 revision');
+  assert.ok(allowed.reviewRevision.length > 0, '审核 revision 非空');
+  assert.equal(searchPrivacy.isReviewCurrent(built.payload, allowed), true, '同载荷：审核现行');
+  assert.equal(searchPrivacy.isReviewCurrent({ ...built.payload, max_results: 20 }, allowed), false, '字段变更后旧审核不生效（须重新审核）');
+
+  // ═ C 段（rig 集成：legal+workspace 双插件 + stub MCP 面） ═
+  const rig = await absorbRig({ plugins: ['legal', 'workspace'], domain: 'legal', extra: mcpExtra });
+  const tool = (name, args) => rig.tool(name, args, 'juscite.bridge.juscite-legal');
+  // staged 隔离：legal 插件用自己 staged 拷贝里的 search-privacy 模块实例——
+  // stub reviewer 必须注册到同一实例（原文件实例只覆盖 A/B 直调段）。
+  const { readdirSync } = await import('node:fs');
+  const stagedLegalRoot = join(process.env.JUSCITE_DATA_DIR, 'dsh-plugins', 'staged');
+  const legalStage = readdirSync(stagedLegalRoot).find((n) => n.startsWith('juscite-dsh-legal-'));
+  assert.ok(legalStage, 'legal staged 副本存在');
+  const stagedPrivacy = await import(pathToFileURL(join(stagedLegalRoot, legalStage, 'search-privacy.js')).href);
+  stagedPrivacy.registerPrivacyReviewer(stubReviewer);
+  try {
+    // 预期-C1（action 5 前半）：无配置 Provider 状态页查询 → 未接入
+    stub.catalog = 'none';
+    const notConfigured = await tool('pkulaw_search', { key: 'q1', case_context: { case_type: '劳动争议', issue_title: '合成争点标题', abstract_facts: ['合成摘要事实'] } });
+    assert.equal(notConfigured.provider.configured, false, '无配置 Provider：状态页查询显示未接入');
+    assert.equal(notConfigured.provider.reason, 'pkulaw_not_configured', '未接入具名 pkulaw_not_configured（不静默换源）');
+    const runId = notConfigured.runId;
+    assert.ok(/^[0-9a-f-]{36}$/i.test(runId), '链 run 落同一研究记录主档（runId 形态一致）');
+
+    // 预期-C2：confirm→run→publish 一轮（正常路径；未确认直接 run 先具名拒绝）
+    stub.catalog = 'on'; stub.mode = 'ok';
+    let notConfirmed = null;
+    try { await tool('research_query_run', { run_id: runId, key: 'q1' }); } catch (error) { notConfirmed = error; }
+    assert.ok(notConfirmed && notConfirmed.message.includes('尚未人工确认'), `未确认直接 run 具名拒绝（got ${notConfirmed?.message ?? 'no-error'}）`);
+    const c1 = await tool('research_query_confirm', { run_id: runId, queries: [{ key: 'q1', revision: notConfigured.revision }] });
+    assert.equal(c1.confirmed.length, 1, '人工确认保存确认版');
+    const exec1 = await tool('research_query_run', { run_id: runId, key: 'q1' });
+    assert.equal(exec1.status, 'executed', '确认后执行成功');
+    assert.equal(exec1.sources.length, 1, `执行映射出 1 条来源（got ${exec1.sources.length}）`);
+    assert.equal(exec1.unsupported.length, 2, '执行结果同样保留不支持文种披露数量');
+    assert.equal(exec1.ranking.execution_mode, 'deterministic', '内置无 LLM 排序标 deterministic');
+    assert.equal(exec1.ranking.ordered[0].relevance, 'unassessed', 'relevance=unassessed 不伪装 AI 相关性');
+    assert.equal(exec1.ranking.ordered[0].coverage.hasFullText, true, '排序截断展示带 coverage.hasFullText');
+    assert.equal(exec1.ranking.ordered[0].coverage.fullTextRef, exec1.sources[0], 'coverage.fullTextRef 可点全文（sourceId 引用）');
+
+    // 批量确认第二个查询（q2，不执行）→ partial 覆盖发布列缺口
+    const q2 = await tool('pkulaw_search', { run_id: runId, key: 'q2', case_context: { case_type: '劳动争议', issue_title: '第二个合成争点', abstract_facts: ['第二条合成摘要'] } });
+    const c2 = await tool('research_query_confirm', { run_id: runId, queries: [{ key: 'q2', revision: q2.revision }] });
+    assert.equal(c2.confirmed.length, 1, '批量确认面可用（已展示的多个查询一并确认）');
+    const published = await tool('research_query_publish', { run_id: runId, reason: '合成草稿发布' });
+    assert.equal(published.publishedVersion, 1, '发布出版本 v1');
+    assert.equal(published.coverage.partial, true, 'partial 覆盖可草稿发布');
+    assert.ok(published.coverage.uncovered.some((u) => u.key === 'q2'), '未执行查询列缺口（uncovered）');
+
+    // 预期-C3（action 1 后半）：改词后直接 run（不重新确认）→ 具名 revision_mismatch
+    const rev2 = await tool('pkulaw_search', { run_id: runId, key: 'q1', case_context: { case_type: '劳动争议', issue_title: '改词后的合成争点', abstract_facts: ['改词后的合成摘要'] } });
+    assert.equal(rev2.revision, 2, '改词产生新修订 revision 2');
+    let mismatch = null;
+    try { await tool('research_query_run', { run_id: runId, key: 'q1' }); } catch (error) { mismatch = error; }
+    assert.ok(mismatch && mismatch.message.includes('revision_mismatch'), `改词后旧确认不能执行（具名 revision_mismatch，got ${mismatch?.message ?? 'no-error'}）`);
+    const c3 = await tool('research_query_confirm', { run_id: runId, queries: [{ key: 'q1', revision: 2 }] });
+    assert.equal(c3.confirmed[0].revision, 2, '重新确认新版本');
+
+    // 预期-C4（action 5 模拟：401/过期/断网/空结果各一次，具名不静默换源）
+    stub.mode = '401';
+    let err401 = null;
+    try { await tool('research_query_run', { run_id: runId, key: 'q1' }); } catch (error) { err401 = error; }
+    assert.ok(err401 && String(err401.code ?? err401.message).includes('LEGAL_RESEARCH_MCP_AUTHENTICATION_FAILED'), `401 具名认证失败（got ${err401?.message ?? 'no-error'}）`);
+    stub.mode = 'expired';
+    let errExpired = null;
+    try { await tool('research_query_run', { run_id: runId, key: 'q1' }); } catch (error) { errExpired = error; }
+    assert.ok(errExpired && String(errExpired.code ?? errExpired.message).includes('LEGAL_RESEARCH_MCP_AUTHENTICATION_FAILED'), `Key 过期（403）具名（got ${errExpired?.message ?? 'no-error'}）`);
+    stub.mode = 'down';
+    let errDown = null;
+    try { await tool('research_query_run', { run_id: runId, key: 'q1' }); } catch (error) { errDown = error; }
+    assert.ok(errDown && String(errDown.code ?? errDown.message).includes('LEGAL_RESEARCH_MCP_UNAVAILABLE'), `断网具名服务不可用（got ${errDown?.message ?? 'no-error'}）`);
+    stub.mode = 'empty';
+    let errEmpty = null;
+    try { await tool('research_query_run', { run_id: runId, key: 'q1' }); } catch (error) { errEmpty = error; }
+    assert.ok(errEmpty && String(errEmpty.code ?? errEmpty.message).includes('LEGAL_RESEARCH_MCP_NO_RESULTS'), `真实空结果具名（got ${errEmpty?.message ?? 'no-error'}）`);
+    stub.mode = 'ok';
+    // 失败不清空来源：多次具名失败后再 run 成功，来源仍在
+    const execAgain = await tool('research_query_run', { run_id: runId, key: 'q1' });
+    assert.equal(execAgain.status, 'executed', '具名失败后重新执行成功');
+    const chainView = await tool('pkulaw_article', { run_id: runId, source_id: execAgain.sources[0] });
+    assert.equal(chainView.ok, true, '来源仍可读（失败不清空来源）');
+    assert.ok(String(chainView.snapshot.article_text).includes('用人单位违反本法规定'), '来源原文完好（网络失败期间未被清空/替换）');
+
+    // 预期-C5（action 2）：revalidate 一条来源 → 新版本引用；旧报告回查仍指旧原文
+    stub.mode = 'revalidate';
+    const revalidated = await tool('research_query_revalidate', { run_id: runId, source_id: execAgain.sources[0] });
+    assert.equal(revalidated.changed, true, '重验出 NEW 版本引用');
+    assert.equal(revalidated.oldVersion.versionIndex, 0, '旧版本 index 0 仍在');
+    assert.equal(revalidated.newVersion.versionIndex, 1, '新版本 index 1 生成（不静默替换）');
+    stub.mode = 'ok';
+    const oldView = await tool('pkulaw_article', { run_id: runId, source_id: execAgain.sources[0], version_index: 0 });
+    assert.ok(String(oldView.snapshot.article_text).includes('第四十七条规定的经济补偿标准'), '旧报告回查仍指旧原文（version 0 原文未变）');
+    const newView = await tool('pkulaw_article', { run_id: runId, source_id: execAgain.sources[0], version_index: 1 });
+    assert.ok(String(newView.snapshot.article_text).includes('2027 修正后正文'), '新版本可读（新版本引用）');
+    // 已发布快照不受同 run 修订影响：v1 快照里来源仍为发布时状态
+    const chainMod = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/workspace/research.js')).href);
+    const chainReader = chainMod.createResearchQueryChain({ dataDir: process.env.JUSCITE_DATA_DIR });
+    const publishedSnapshot = chainReader.readPublished(runId, 1);
+    assert.equal(publishedSnapshot.snapshot.sources[0].versions.length, 1, '发布快照不可被同 run 修订改写（v1 快照 sources 仍为发布时状态）');
+    assert.ok(String(publishedSnapshot.snapshot.sources[0].versions[0].snapshot.article_text).includes('第四十七条规定的经济补偿标准'), '已发布快照里的来源原文=发布时旧原文');
+    // 本地查阅/手工写稿不强制先发布：未发布 run 一样可构造与查阅
+    const openLocal = await tool('pkulaw_search', { key: 'q-local', case_context: { case_type: '合成案由', issue_title: '未发布争点', abstract_facts: ['未发布摘要'] } });
+    assert.ok(openLocal.ok && openLocal.revision === 1, '未发布 run 一样可构造与查阅（不强制先发布）');
+
+    // 预期-C6（M013）：只读断流 stub 下连续调用同一工具 3 次——P 无重试（现 manager
+    // 侧只读重连一次的语义在 runtime provider.ts callToolOnce，P 不加第三次）；零命中一次；取消不重试
+    const stubCalls = { count: 0 };
+    const m013Provider = providerMod.createPkulawProvider({
+      listEndpointTools: async () => [{ name: 'search_article', toolId: 'pkulaw:search_article' }],
+      callTool: async () => { stubCalls.count += 1; throw Object.assign(new Error('合成只读断流'), { status: 503 }); },
+    });
+    const requestPayload = { jurisdiction: 'CN_MAINLAND', case_type: '劳动争议', issue_title: '合成争点', abstract_facts: ['合成摘要'], max_results: 5 };
+    for (let i = 0; i < 3; i++) {
+      await assert.rejects(() => m013Provider.callPkulawSearch(requestPayload), (error) => String(error.code).includes('MCP_UNAVAILABLE'), `断流第 ${i + 1} 次具名失败`);
+    }
+    assert.equal(stubCalls.count, 3, `P 无重试：3 次逻辑调用=3 次物理调用，无第三次追加（got ${stubCalls.count}）`);
+    const zeroCalls = { count: 0 };
+    const zeroProvider = providerMod.createPkulawProvider({
+      listEndpointTools: async () => [{ name: 'search_article', toolId: 'pkulaw:search_article' }],
+      callTool: async () => { zeroCalls.count += 1; return { structuredContent: [] }; },
+    });
+    await assert.rejects(() => zeroProvider.callPkulawSearch(requestPayload), (error) => String(error.code).includes('MCP_NO_RESULTS'), '零命中具名');
+    assert.equal(zeroCalls.count, 1, `零命中一次（got ${zeroCalls.count}）`);
+    const cancelController = new AbortController(); cancelController.abort();
+    const cancelCalls = { count: 0 };
+    const cancelProvider = providerMod.createPkulawProvider({
+      listEndpointTools: async () => [{ name: 'search_article', toolId: 'pkulaw:search_article' }],
+      callTool: async () => { cancelCalls.count += 1; return FIX_OK; },
+    });
+    await assert.rejects(() => cancelProvider.callPkulawSearch(requestPayload, { signal: cancelController.signal }), (error) => String(error.message).includes('已取消'), '已取消不执行');
+    assert.equal(cancelCalls.count, 0, `已取消不重试不重发（物理调用 ${cancelCalls.count}）`);
+
+    // 预期-C7（重启恢复）：run 与审核 revision 重开一致
+    await rig.reopen();
+    const chainAfter = chainMod.createResearchQueryChain({ dataDir: process.env.JUSCITE_DATA_DIR });
+    const view = chainAfter.getChain(runId);
+    const q1After = view.queries.find((q) => q.key === 'q1');
+    assert.equal(q1After.revision, 2, `重启后 q1 revision 保持 2（got ${q1After.revision}）`);
+    assert.equal(q1After.confirmedRevision, 2, '重启后确认版保持 2（确认/执行版比对可续）');
+    assert.equal(view.published.publishedVersion, 1, '重启后发布版本链仍在');
+    const digestAfter = chainAfter.readPublished(runId, 1).digest;
+    assert.equal(digestAfter, publishedSnapshot.digest, '重启后发布 digest 一致（run 与审核 revision 重开一致）');
+    assert.ok(view.sources.length >= 1 && view.sources[0].versions.length === 2, '重启后来源与版本链一致（含重验新版本）');
+  } finally {
+    searchPrivacy.registerPrivacyReviewer(null);
+    globalThis.fetch = nativeFetch;
+    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+  }
+});

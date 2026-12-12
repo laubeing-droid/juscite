@@ -28,8 +28,9 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
@@ -51,6 +52,12 @@ import {
 } from './article-lookup.js'
 import { verifyCitation, verifyBatch } from './citation-verify.js'
 import { normalizeEffectiveStatus } from './sources.js'
+// P05-W07：北大法宝 Provider（fail-closed + 原件字段校验）与检索载荷白名单隐私化。
+// 确认链四操作的实现件在 workspace/research.js（转调，不开第二研究 DB）——宿主对
+// 插件做 staged 隔离拷贝时相对跨插件静态导入不可用，故该模块走懒解析
+// （mountResearchProvider 内 resolveChainModule：就地相对导入 → staged 副本）。
+import { createPkulawProvider } from './providers/pkulaw.js'
+import { buildSearchPayload, reviewOutboundPayload } from './search-privacy.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-legal'
@@ -303,6 +310,258 @@ export function mountLawLibrary(ctx) {
 }
 
 /**
+ * P05-W07 检索确认链 Provider 面：外部法源检索工具（pkulaw_search/pkulaw_article）
+ * 与查询确认链工具（research_query_confirm/run/publish/revalidate）。
+ *
+ * fail-closed（A0887）：Provider 只走现 MCP 目录里真实配置的 search_article 服务；
+ * 无配置 = 状态页「未接入」（pkulaw_not_configured），不注册 Fake Provider、不静默
+ * 换 provider/端点/另一账号 Key。字段校验经 legal/providers/legal-reasoning-worker.py 调
+ * legal/upstream/legal-reasoning 原件（338 行映射不在 JS 重写）。
+ * 出站隐私（A0890）：所有出站 MCP 检索调用先过 search-privacy 的
+ * reviewOutboundPayload 审查本次实际载荷再调工具；reviewer 未注册（P10-W04 未接线）
+ * 时具名 blocked 不绕行。
+ * 确认链（A1224/U0277）：转调 workspace/research.js createResearchQueryChain——
+ * 同 runs 主档（同 dataDir），不开第二研究 DB；网络在占位事务外，回写 CAS。
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ */
+function mountResearchProvider(ctx) {
+  const dataDir = process.env.JUSCITE_DATA_DIR
+  if (!dataDir) throw lawError('law_storage_unavailable', '数据目录未配置（JUSCITE_DATA_DIR 缺失），检索确认链无法落盘', 503)
+  /** workspace/research.js 懒解析（转调面，单例缓存）：
+   * ① 就地/打包模式（bundled：两插件同根直读）：相对导入。
+   * ② staged 隔离模式（宿主把每个插件拷到 dsh-plugins/staged/<pkg>-<pid>-<n>/）：
+   *    从已挂载的 juscite-dsh-workspace-* 副本解析同一 research.js——不复制第二份实现。
+   * 两条路都取不到 → 具名失败（workspace 研究模块不可用），确认链工具拒绝，不绕行。 */
+  let chainModulePromise = null
+  const resolveChainModule = () => {
+    if (!chainModulePromise) {
+      chainModulePromise = (async () => {
+        try { return await import('../workspace/research.js') } catch { /* staged 模式走② */ }
+        const stagedRoot = join(dataDir, 'dsh-plugins', 'staged')
+        let entries = []
+        try { entries = readdirSync(stagedRoot) } catch { /* 无 staged 目录 */ }
+        const candidates = entries
+          .filter((name) => name.startsWith('juscite-dsh-workspace-') && existsSync(join(stagedRoot, name, 'research.js')))
+          .sort()
+        for (const name of candidates) {
+          try { return await import(pathToFileURL(join(stagedRoot, name, 'research.js')).href) } catch { /* 换下一个候选 */ }
+        }
+        throw lawError('research_chain_unavailable', 'workspace 研究模块不可用（workspace 插件未挂载或未拷贝 research.js），检索确认链具名拒绝，不绕行', 503)
+      })().catch((error) => { chainModulePromise = null; throw error })
+    }
+    return chainModulePromise
+  }
+  let chainInstance = null
+  /** 确认链单例：同 dataDir（同一 runs 研究记录主档）；出站统一先过审查再调 provider。 */
+  const getChain = async () => {
+    if (!chainInstance) {
+      const mod = await resolveChainModule()
+      chainInstance = mod.createResearchQueryChain({
+        dataDir,
+        pkulaw: {
+          search: async (payload, { signal, callContext } = {}) => {
+            const reviewed = await reviewOutboundPayload(payload)
+            if (reviewed.status !== 'allowed') {
+              throw lawError(reviewed.code ?? 'search_privacy_blocked', `检索出站被隐私审查阻止：${(reviewed.findings ?? []).join('；') || reviewed.note || '本次载荷不外发'}`, 403)
+            }
+            return provider.callPkulawSearch(reviewed.payload, { requestHeaders: callContext?.requestHeaders ?? requestHeadersSafe(), signal, threadId: callContext?.threadId })
+          },
+          article: async (providerRecordId, currentSource, { signal, callContext } = {}) => provider.callPkulawArticle(providerRecordId, currentSource, { requestHeaders: callContext?.requestHeaders ?? requestHeadersSafe(), signal, threadId: callContext?.threadId }),
+        },
+      })
+    }
+    return chainInstance
+  }
+  /** requestHeaders 安全取（挂载期外调用返回空对象，不抛）。 */
+  const requestHeadersSafe = () => {
+    try { return ctx.connection.requestHeaders?.() ?? {} } catch { return {} }
+  }
+  /** MCP 目录解析（GET /v1/runtime/mcp/catalog；同 mountStatuteVerification 形状）。 */
+  const listEndpointTools = async (endpointId, requestHeaders) => {
+    const catalog = await mirrorRequest('/v1/runtime/mcp/catalog', requestHeaders)
+    const tools = Array.isArray(catalog?.tools) ? catalog.tools : []
+    return tools
+      .filter((t) => t.serverId === endpointId && t.transport !== 'plugin')
+      .map((t) => ({ name: t.toolName, toolId: t.toolId }))
+  }
+  const provider = createPkulawProvider({
+    listEndpointTools,
+    callTool: async (endpointId, toolId, args, signal, { threadId } = {}) => {
+      if (!process.env.JUSCITE_RUNTIME_URL) throw lawError('law_external_unavailable', '外部法源运输未接通（本机 runtime 接口未配置）', 503)
+      if (!threadId) throw lawError('law_external_unavailable', '外部法源调用缺线程上下文（threadId），具名拒绝', 503)
+      const url = new URL('/v1/runtime/mcp/call', process.env.JUSCITE_RUNTIME_URL)
+      if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw lawError('law_external_unavailable', '外部法源请求仅允许本机127.0.0.1', 503)
+      const headers = { 'content-type': 'application/json' }
+      const cookie = new Headers(requestHeadersSafe()).get('cookie')
+      if (cookie) headers.cookie = cookie
+      if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+      const response = await fetch(url, {
+        method: 'POST', headers, signal: signal ?? undefined, redirect: 'error',
+        body: JSON.stringify({ toolId, threadId, arguments: args ?? {} }),
+      })
+      const result = await response.json()
+      if (!response.ok) {
+        throw lawError(result.code || 'law_external_unavailable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `外部法源 HTTP ${response.status}`, response.status)
+      }
+      if (result.isError === true) throw lawError('law_external_tool_error', '外部法源工具返回 isError', 502)
+      return result.result
+    },
+  })
+  /** 确认链：同 dataDir（同一 runs 研究记录主档）。出站统一先过审查再调 provider。 */
+  const providerStatus = () => provider.status(requestHeadersSafe()).catch((error) => ({ configured: false, reason: 'pkulaw_catalog_unavailable', message: `MCP 目录不可用：${error.message}` }))
+
+  // ── pkulaw_search：构造 11 字段白名单载荷 + 新查询修订（须确认后才能执行）──
+  ctx.tools.register(defineTool({
+    name: 'pkulaw_search',
+    description:
+      '北大法宝检索查询构造（外部法源，fail-closed）：按 11 字段白名单构造本次载荷'
+      + '（逐项用户可见），非白名单字段/未授权案件文本丢弃并计数；产出新查询修订等待'
+      + '律师确认——research_query_confirm 后 research_query_run 才执行；改词/加材料'
+      + '产生新修订，旧确认失效。Provider 未配置显示未接入，不静默换源。',
+    parameters: {
+      run_id: { type: 'string', description: '确认链 run id；缺省自动开一个链 run（同一研究记录主档）并回带 run_id。' },
+      key: { type: 'string', required: true, description: '查询键（同一争点的修订共用一键）。' },
+      case_context: { type: 'object', required: true, additionalProperties: true, description: '案件上下文（白名单字段 + summaries/authorizedCases）；白名单外键丢弃并计数。' },
+      fields: { type: 'array', description: '想带出的白名单字段子集；缺省=白名单内可用的全部。' },
+    },
+    policy: 'on-request',
+    async execute(args) {
+      const key = String(args?.key ?? '')
+      if (!key) throw lawError('validation_error', 'pkulaw_search 需要非空 key', 400)
+      const chain = await getChain()
+      let runId = String(args?.run_id ?? '')
+      if (!runId) runId = chain.openRun({ caseId: String(args?.case_id ?? '') }).runId
+      const built = buildSearchPayload(args?.case_context ?? {}, Array.isArray(args?.fields) ? args.fields : undefined)
+      const revised = chain.reviseQuery(runId, key, built.payload)
+      const binding = await providerStatus()
+      return {
+        ok: true,
+        runId, key,
+        revision: revised.revision,
+        status: revised.status,
+        payload: built.payload,
+        carriers: built.carriers,
+        dropped: built.dropped,
+        droppedCount: built.droppedCount,
+        provider: binding,
+        note: '载荷已构造为待确认修订：须 research_query_confirm 后 research_query_run 才执行；改词/加材料须重新确认。',
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: '北大法宝检索构造', kind: 'read' }),
+  }))
+
+  // ── research_query_confirm：单条/批量确认（保存用户确认版）──
+  ctx.tools.register(defineTool({
+    name: 'research_query_confirm',
+    description:
+      '确认检索查询（单条或批量）：保存用户确认的载荷版本；执行前比对引用版，'
+      + '改词/加材料后旧确认不能执行（revision_mismatch 具名）。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '确认链 run id。' },
+      queries: { type: 'array', required: true, description: '确认清单：每项 {key, revision}（允许一次批量确认已展示的多个查询）。', items: { type: 'object', additionalProperties: true } },
+    },
+    policy: 'on-request',
+    async execute(args) {
+      const runId = String(args?.run_id ?? '')
+      if (!runId) throw lawError('validation_error', 'research_query_confirm 需要非空 run_id', 400)
+      const chain = await getChain()
+      const result = chain.confirmQueries(runId, Array.isArray(args?.queries) ? args.queries : [])
+      return { ok: true, ...result }
+    },
+    presentCall: () => ({ card: 'generic', title: '确认检索查询', kind: 'other' }),
+  }))
+
+  // ── research_query_run：执行（网络在占位事务外；失败不清空来源）──
+  ctx.tools.register(defineTool({
+    name: 'research_query_run',
+    description:
+      '执行已确认的检索查询：短事务占位 → 网络调用在事务外（北大法宝，出站先过隐私'
+      + '审查）→ 回写 CAS；改词后旧确认执行具名 revision_mismatch；失败/断网/401/'
+      + '空结果各具名，不把已存来源清空；结果带确定性排序（relevance=unassessed 不伪装'
+      + ' AI 相关性）与 coverage（截断展示可点全文）。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '确认链 run id。' },
+      key: { type: 'string', required: true, description: '查询键。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const runId = String(args?.run_id ?? '')
+      const key = String(args?.key ?? '')
+      if (!runId || !key) throw lawError('validation_error', 'research_query_run 需要非空 run_id 与 key', 400)
+      const chain = await getChain()
+      return chain.runQuery(runId, key, { signal: exec?.signal, callContext: { threadId: exec?.threadId, requestHeaders: requestHeadersSafe() } })
+    },
+    presentCall: () => ({ card: 'generic', title: '执行检索查询', kind: 'read' }),
+  }))
+
+  // ── research_query_revalidate：来源重验（新版本引用；旧报告仍指旧原文）──
+  ctx.tools.register(defineTool({
+    name: 'research_query_revalidate',
+    description:
+      '重新验证一条已存来源：重验结果为新版本引用（旧报告回查仍指旧版本原文，'
+      + '不静默替换）；与当前版本一致不生成新版本；partial（仅摘要）覆盖始终可见。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '确认链 run id。' },
+      source_id: { type: 'string', required: true, description: '来源 id（runQuery 结果里的 sourceId）。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const runId = String(args?.run_id ?? '')
+      const sourceId = String(args?.source_id ?? '')
+      if (!runId || !sourceId) throw lawError('validation_error', 'research_query_revalidate 需要非空 run_id 与 source_id', 400)
+      const chain = await getChain()
+      return chain.revalidateSource(runId, sourceId, { signal: exec?.signal, callContext: { threadId: exec?.threadId, requestHeaders: requestHeadersSafe() } })
+    },
+    presentCall: () => ({ card: 'generic', title: '重验来源', kind: 'read' }),
+  }))
+
+  // ── research_query_publish：发布版本链（快照不可被同 run 修订改写）──
+  ctx.tools.register(defineTool({
+    name: 'research_query_publish',
+    description:
+      '发布检索研究草稿（版本链）：快照深拷贝不可被同 run 后续修订改写；partial '
+      + '覆盖列缺口可草稿发布；本地查阅/手工写稿不强制先发布。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '确认链 run id。' },
+      reason: { type: 'string', description: '发布原因（随版本记录）。' },
+    },
+    policy: 'on-request',
+    async execute(args) {
+      const runId = String(args?.run_id ?? '')
+      if (!runId) throw lawError('validation_error', 'research_query_publish 需要非空 run_id', 400)
+      const chain = await getChain()
+      return { ok: true, ...chain.publishRun(runId, { reason: String(args?.reason ?? '') }) }
+    },
+    presentCall: () => ({ card: 'generic', title: '发布检索研究', kind: 'other' }),
+  }))
+
+  // ── pkulaw_article：来源版本原文读取（coverage 可点全文的落点；缺省读已存版本）──
+  ctx.tools.register(defineTool({
+    name: 'pkulaw_article',
+    description:
+      '读取已存来源的原文（按版本）：缺省回当前版本快照（离线可复现）；version_index '
+      + '读历史版本（旧报告回查旧原文）；refresh=true 重验取新版本（不在旧版本上静默替换）。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '确认链 run id。' },
+      source_id: { type: 'string', required: true, description: '来源 id。' },
+      version_index: { type: 'integer', description: '要读的版本号；缺省=当前版本。' },
+      refresh: { type: 'boolean', description: 'true=先重验再回最新版本。' },
+    },
+    policy: 'auto',
+    async execute(args, exec) {
+      const runId = String(args?.run_id ?? '')
+      const sourceId = String(args?.source_id ?? '')
+      if (!runId || !sourceId) throw lawError('validation_error', 'pkulaw_article 需要非空 run_id 与 source_id', 400)
+      const chain = await getChain()
+      if (args?.refresh === true) await chain.revalidateSource(runId, sourceId, { signal: exec?.signal, callContext: { threadId: exec?.threadId, requestHeaders: requestHeadersSafe() } })
+      const version = chain.readSourceVersion(runId, sourceId, args?.version_index ?? undefined)
+      return { ok: true, ...version }
+    },
+    presentCall: () => ({ card: 'generic', title: '来源原文', kind: 'read' }),
+  }))
+}
+
+/**
  * Register the CSV export guard tool.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
@@ -310,7 +569,7 @@ export function apply(ctx) {
   mountReferenceMaterials(ctx)
   mountStatuteVerification(ctx)
   mountLawLibrary(ctx)
-  // ── P02-W16（U0170/C023）：深度调研状态/报告读取路由与工具（同现认证）；
+  mountResearchProvider(ctx)  // ── P02-W16（U0170/C023）：深度调研状态/报告读取路由与工具（同现认证）；
   // 研究主方法仍归 legal，不接 CMA SDK。──
   mountDeepResearch(ctx)
   ctx.tools.register(defineTool({

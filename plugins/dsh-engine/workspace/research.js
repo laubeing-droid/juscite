@@ -19,7 +19,7 @@
  * reportDocId, scope, createdAt}，存 <dataDir>/workspace-data/legal-research/runs/。
  */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
@@ -746,6 +746,364 @@ ${text}`,
     dispose() {
       for (const controller of improves.values()) controller.abort()
       improves.clear()
+    },
+  }
+}
+
+/* ── P05-W07（A1224 主项：检索查询人工确认链；U0277：网络移出事务链；
+ * A0887：Provider fail-closed 注入口）──
+ * 来源登记（主审集中令 2026-12-10：集中 plugins/dsh-engine/PROVENANCE.md 本包节）：
+ * - 取 legal-reasoning backend legal_research/service.py 四操作语义（469–720 查询修订/
+ *   确认/执行、890–1024 人工可覆盖排序、1116–1236 发布缺口标记），不复制 1992
+ *   行 ORM 壳——存储直接落在现研究记录主档（同 runsDir，不开第二研究 DB）。
+ * - run_query 原网络调用在 DB 事务链内；本实现先短事务占位（占位态落盘）→
+ *   网络调用在事务外（注入 pkulaw.search）→ 回写 CAS（重读比对 revision）；
+ *   失败不把来源清空。
+ * - 排序原 facts500 字/article1600 字截断保留，但每条候选必须带 coverage
+ *   （hasFullText + 可点全文引用 sourceId）；内置无 LLM 排序标
+ *   deterministic/unassessed，不伪装 AI 相关性。
+ * - 发布：快照深拷贝入版本链，同 run 修订不改已发布快照；partial 覆盖列缺口
+ *   可草稿发布；本地查阅（getChain）任何状态都回全量内容，不强制先发布。
+ */
+
+/** 效力状态排序权重（service.py 内置排序同序：有效→已修改→未知→未生效→废止）。 */
+const CHAIN_STATUS_ORDER = { effective: 0, amended: 1, unknown: 2, not_yet_effective: 3, repealed: 4 }
+
+function chainHash(value) {
+  const stable = (item) => {
+    if (Array.isArray(item)) return item.map(stable)
+    if (item && typeof item === 'object') {
+      return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, entry]) => [key, stable(entry)]))
+    }
+    return item
+  }
+  return createHash('sha256').update(JSON.stringify(stable(value))).digest('hex').slice(0, 32)
+}
+
+/**
+ * 检索查询确认链工厂（外部法源检索专用；与 P05-W16 法规深研共用同一 runs 主档）。
+ * @param {{dataDir: string, pkulaw?: {search: Function, article?: Function}, now?: Function}} deps
+ *   pkulaw.search(payload,{signal}) 由挂载方注入（legal/index.js：出站先过
+ *   search-privacy 的 reviewOutboundPayload 再调真实 provider；无配置具名失败，
+ *   不静默换源）。缺注入时执行/重验具名 unavailable。
+ */
+export function createResearchQueryChain({ dataDir, pkulaw, now = () => new Date().toISOString() } = {}) {
+  if (!dataDir) throw researchError('缺少 dataDir', 400)
+  const runsDir = join(dataDir, 'workspace-data', 'legal-research', 'runs')
+  mkdirSync(runsDir, { recursive: true })
+  const runPath = (runId) => join(runsDir, `${runId}.json`)
+
+  const loadRun = (runId) => {
+    const key = String(runId ?? '')
+    if (!/^[0-9a-f-]{36}$/i.test(key)) throw researchError('runId 无效', 400)
+    try {
+      const run = JSON.parse(readFileSync(runPath(key), 'utf8'))
+      if (!run.chain || typeof run.chain !== 'object') run.chain = { queries: {}, sources: [], publishedVersions: [] }
+      if (!run.chain.queries || typeof run.chain.queries !== 'object') run.chain.queries = {}
+      if (!Array.isArray(run.chain.sources)) run.chain.sources = []
+      if (!Array.isArray(run.chain.publishedVersions)) run.chain.publishedVersions = []
+      return run
+    } catch (error) {
+      if (error?.code === 'ENOENT') throw researchError(`研究任务不存在: ${key}`, 404)
+      throw error
+    }
+  }
+  const saveRun = (run) => { writeFileSync(runPath(run.id), `${JSON.stringify(run, null, 2)}\n`, 'utf8') }
+
+  /** 来源身份/内容双哈希（service.py source_identity_hash/content_hash 语义）：
+   * 同身份不同内容 = 新版本快照，不覆盖旧版本。 */
+  const identityOf = (source) => `${source.provider ?? ''}:${source.provider_record_id ?? ''}`
+  const contentHashOf = (source) => chainHash({
+    title: source.title, article_number: source.article_number, article_text: source.article_text,
+    provider_summary: source.provider_summary, status: source.status, version_label: source.version_label,
+    effective_date: source.effective_date, expiry_date: source.expiry_date,
+  })
+
+  /** 内置确定性排序（U0277）：截断展示必须带 coverage 与可点全文引用；
+   * 无 LLM → relevance 'unassessed'，execution_mode 'deterministic'。 */
+  function rankChainSources(entries) {
+    const ordered = [...entries].sort((a, b) => {
+      const left = CHAIN_STATUS_ORDER[a.latest.status] ?? 5
+      const right = CHAIN_STATUS_ORDER[b.latest.status] ?? 5
+      return left !== right ? left - right : String(a.id).localeCompare(String(b.id))
+    })
+    return {
+      execution_mode: 'deterministic',
+      ranking_status: 'deterministic',
+      note: '内置排序按效力状态排列（无 LLM）：relevance=unassessed 不伪装 AI 相关性；截断展示带 coverage，全文按 sourceId 经 pkulaw_article 点开。',
+      ordered: ordered.map((entry, index) => ({
+        rank: index + 1,
+        sourceId: entry.id,
+        title: entry.latest.title,
+        status: entry.latest.status,
+        relevance: 'unassessed',
+        coverage: {
+          hasFullText: entry.coverage === 'full_text',
+          truncatedTo: entry.coverage === 'full_text' ? 1600 : null,
+          fullTextRef: entry.id,
+        },
+      })),
+    }
+  }
+
+  return {
+    /** 同 runs 主档开一个外部检索 run（同 schema；不开第二研究 DB）。 */
+    openRun({ caseId = '', request = '' } = {}) {
+      const runId = randomUUID()
+      const run = {
+        id: runId,
+        caseId: String(caseId ?? ''),
+        request: String(request ?? ''),
+        rrId: '',
+        status: 'awaiting_review',
+        mode: 'query-chain',
+        chain: { queries: {}, sources: [], publishedVersions: [] },
+        createdAt: now(),
+      }
+      saveRun(run)
+      return { runId, caseId: run.caseId, request: run.request, status: run.status, mode: run.mode }
+    },
+
+    /** 本地查阅（不强制先发布）：任何状态回全量确认链与来源。 */
+    getChain(runId) {
+      const run = loadRun(runId)
+      const chain = run.chain
+      const queries = Object.values(chain.queries).map((query) => ({ ...query }))
+      const sources = chain.sources.map((source) => ({
+        id: source.id,
+        provider: source.latest.provider,
+        providerRecordId: source.latest.provider_record_id,
+        title: source.latest.title,
+        articleNumber: source.latest.article_number,
+        status: source.latest.status,
+        coverage: source.coverage,
+        revision: source.revision,
+        citations: [...source.citations],
+        // 旧版本始终可回查（旧报告引用仍指旧原文）
+        versions: source.versions.map((version) => ({ versionIndex: version.versionIndex, fetchedAt: version.fetchedAt, contentHash: version.contentHash, coverage: version.coverage })),
+      }))
+      const published = chain.publishedVersions.at(-1) ?? null
+      return { runId: run.id, status: run.status, queries, sources, published: published ? { publishedVersion: published.publishedVersion, digest: published.digest, publishedAt: published.publishedAt, coverage: published.snapshot.coverage } : null, publishedVersions: chain.publishedVersions.map((entry) => ({ publishedVersion: entry.publishedVersion, digest: entry.digest, publishedAt: entry.publishedAt })) }
+    },
+
+    /** 改词/加材料 → 新 revision 草稿；旧确认自动失效（须重新确认）。 */
+    reviseQuery(runId, key, requestPayload) {
+      const run = loadRun(runId)
+      const chain = run.chain
+      const name = String(key ?? '').trim()
+      if (name === '') throw researchError('缺少查询键（key）', 400)
+      const previous = chain.queries[name]
+      const revision = (previous?.revision ?? 0) + 1
+      chain.queries[name] = {
+        key: name,
+        revision,
+        ...(previous ? { parentRevision: previous.revision } : {}),
+        request: requestPayload && typeof requestPayload === 'object' ? requestPayload : { request: String(requestPayload ?? '') },
+        status: 'draft',
+        phase: 'awaiting_review',
+        // 旧确认版保留引用（对不住新版本 → 执行具名 revision_mismatch，改词/加
+        // 材料须重新确认）；新查询从未确认过则仍为 null（执行具名未确认）。
+        confirmedRevision: previous?.confirmedRevision ?? null,
+        updatedAt: now(),
+      }
+      run.status = 'awaiting_review'
+      saveRun(run)
+      return { ...chain.queries[name] }
+    },
+
+    /** 确认（批量入口）：保存用户确认版；版本不一致具名 revision_mismatch。 */
+    confirmQueries(runId, items) {
+      const run = loadRun(runId)
+      const chain = run.chain
+      const confirmed = []
+      const failed = []
+      for (const item of Array.isArray(items) ? items : []) {
+        const key = String(item?.key ?? '')
+        const query = chain.queries[key]
+        if (!query) { failed.push({ key, code: 'query_not_found' }); continue }
+        if (query.revision !== Number(item?.revision)) {
+          failed.push({ key, code: 'revision_mismatch', currentRevision: query.revision, note: '该查询已改词/加材料：请确认当前版本' })
+          continue
+        }
+        query.confirmedRevision = query.revision
+        query.status = 'confirmed'
+        query.phase = 'pending'
+        query.confirmedAt = now()
+        confirmed.push({ key, revision: query.revision, status: query.status })
+      }
+      saveRun(run)
+      return { confirmed, failed }
+    },
+
+    confirmQuery(runId, key, revision) {
+      return this.confirmQueries(runId, [{ key, revision }])
+    },
+
+    /** 执行（U0277）：短事务占位 → 网络在事务外 → 回写 CAS；失败不把来源清空。
+     * callContext（threadId/requestHeaders）随网络调用透传给注入的 provider。 */
+    async runQuery(runId, key, { signal, callContext } = {}) {
+      const run = loadRun(runId)
+      const chain = run.chain
+      const name = String(key ?? '')
+      const query = chain.queries[name]
+      if (!query) throw researchError(`查询不存在: ${name}`, 404)
+      if (query.confirmedRevision == null) throw researchError('检索条件尚未人工确认（LEGAL_RESEARCH_QUERY_NOT_CONFIRMED）。', 409)
+      if (query.revision !== query.confirmedRevision) throw researchError('检索请求内容已变化，请重新确认（LEGAL_RESEARCH_QUERY_STALE / revision_mismatch）。', 409)
+      // ── 短事务占位：占位态落盘即结束本事务 ──
+      query.status = 'searching'
+      query.phase = 'searching'
+      query.attemptedRevision = query.revision
+      saveRun(run)
+      // ── 网络在事务外：研究记录主档无写锁占用 ──
+      let result
+      try {
+        if (typeof pkulaw?.search !== 'function') throw researchError('外部法源 Provider 未注入（无配置不静默换源）。', 503)
+        result = await pkulaw.search(query.request, { signal, ...(callContext ? { callContext } : {}) })
+      } catch (error) {
+        // 失败回写（CAS：占用期未被改才落 failed；来源不清空）
+        const fresh = loadRun(runId)
+        const fq = fresh.chain?.queries?.[name]
+        if (fq && fq.revision === query.revision && fq.status === 'searching') {
+          fq.status = 'failed'
+          fq.phase = 'failed'
+          fq.error = { code: error?.code ?? 'legal_research_query_failed', message: String(error?.message ?? error) }
+          saveRun(fresh)
+        }
+        throw error
+      }
+      // ── 回写 CAS：重读比对引用版与占位态 ──
+      const fresh = loadRun(runId)
+      const fq = fresh.chain?.queries?.[name]
+      if (!fq || fq.revision !== query.revision || fq.status !== 'searching') {
+        throw researchError('执行期间查询已被修订（CAS 冲突）：本次结果不写入，请重新确认后执行。', 409)
+      }
+      fq.status = 'executed'
+      fq.phase = 'completed'
+      fq.executedAt = now()
+      const linkedSourceIds = []
+      for (const source of result.sources ?? []) {
+        const identity = identityOf(source)
+        const contentHash = contentHashOf(source)
+        let entry = fresh.chain.sources.find((item) => item.identityHash === identity && item.versions.at(-1).contentHash === contentHash)
+        if (!entry) {
+          entry = {
+            id: `src_${randomUUID()}`,
+            identityHash: identity,
+            contentHash,
+            revision: 0,
+            latest: source,
+            versions: [{ versionIndex: 0, fetchedAt: now(), contentHash, coverage: source.article_text ? 'full_text' : 'summary_only', snapshot: source }],
+            coverage: source.article_text ? 'full_text' : 'summary_only',
+            citations: [],
+          }
+          fresh.chain.sources.push(entry)
+        }
+        if (!entry.citations.includes(name)) entry.citations.push(name)
+        linkedSourceIds.push(entry.id)
+      }
+      fq.unsupported = result.unsupported ?? []
+      fq.sources = linkedSourceIds
+      // 内置确定性排序（coverage 可点全文；无 LLM 不伪装 AI 相关性）
+      fq.ranking = rankChainSources(linkedSourceIds.map((id) => fresh.chain.sources.find((item) => item.id === id)))
+      const keys = Object.values(fresh.chain.queries)
+      fresh.status = keys.length > 0 && keys.every((item) => item.status === 'executed') ? 'completed' : 'awaiting_review'
+      saveRun(fresh)
+      return { key: name, status: fq.status, sources: linkedSourceIds, unsupported: fq.unsupported, ranking: fq.ranking }
+    },
+
+    /** 重验（A1224）：出 NEW 版本引用，不在旧报告原文上静默替换；旧报告引用
+     * 仍指旧版本快照；partial（仅摘要）覆盖始终可见。 */
+    async revalidateSource(runId, sourceId, { signal, callContext } = {}) {
+      const run = loadRun(runId)
+      const chain = run.chain
+      const source = chain.sources.find((item) => item.id === String(sourceId ?? ''))
+      if (!source) throw researchError(`来源不存在: ${sourceId}`, 404)
+      if (typeof pkulaw?.article !== 'function') throw researchError('外部法源 Provider 未注入读条能力（无配置不静默换源）。', 503)
+      const current = source.versions.at(-1)
+      // current_source 用完整 latest 快照（原件 ProviderSource 校验要求 status/
+      // jurisdiction 等必填字段齐备；build-article 只读 record_id/title/条号）。
+      const result = await pkulaw.article(source.latest.provider_record_id, { ...source.latest }, { signal, ...(callContext ? { callContext } : {}) })
+      const next = result.sources?.[0]
+      if (!next) throw researchError('重验未返回该来源的新版本（真实空结果，不虚构）。', 404)
+      const nextHash = contentHashOf(next)
+      if (nextHash === current.contentHash) {
+        return { changed: false, sourceId: source.id, revision: source.revision, note: '重验结果与当前版本一致：不生成新版本引用。' }
+      }
+      source.versions.push({ versionIndex: source.versions.length, fetchedAt: now(), contentHash: nextHash, coverage: next.article_text ? 'full_text' : 'summary_only', snapshot: next })
+      source.revision += 1
+      source.contentHash = nextHash
+      source.coverage = next.article_text ? 'full_text' : 'summary_only'
+      source.latest = next
+      saveRun(run)
+      return {
+        changed: true,
+        sourceId: source.id,
+        revision: source.revision,
+        oldVersion: { versionIndex: current.versionIndex, contentHash: current.contentHash, coverage: current.coverage },
+        newVersion: { versionIndex: source.versions.at(-1).versionIndex, contentHash: nextHash, coverage: source.coverage },
+        note: '重验生成新版本引用：旧报告回查仍指旧版本原文（不静默替换）。',
+      }
+    },
+
+    /** 读取指定版本的来源快照（旧报告回查旧原文的读取面）；缺省=当前最新版本。 */
+    readSourceVersion(runId, sourceId, versionIndex) {
+      const run = loadRun(runId)
+      const source = run.chain.sources.find((item) => item.id === String(sourceId ?? ''))
+      if (!source) throw researchError(`来源不存在: ${sourceId}`, 404)
+      const wanted = versionIndex === undefined || versionIndex === null || versionIndex === '' || !Number.isFinite(Number(versionIndex))
+        ? source.versions.at(-1).versionIndex
+        : Number(versionIndex)
+      const version = source.versions.find((item) => item.versionIndex === wanted)
+      if (!version) throw researchError(`来源版本不存在: ${wanted}`, 404)
+      return { sourceId: source.id, versionIndex: version.versionIndex, fetchedAt: version.fetchedAt, coverage: version.coverage, snapshot: version.snapshot }
+    },
+
+    /** 发布（service.py publish_run 语义）：快照深拷贝入版本链，同 run 修订不
+     * 改已发布快照；partial 覆盖列缺口可草稿发布；零已执行查询具名拒绝。 */
+    publishRun(runId, { reason = '' } = {}) {
+      const run = loadRun(runId)
+      const chain = run.chain
+      const keys = Object.values(chain.queries)
+      const executed = keys.filter((query) => query.status === 'executed')
+      if (executed.length === 0) throw researchError('至少需要一条已执行查询与来源，才能发布（LEGAL_RESEARCH_NO_SELECTED_SOURCE）。', 409)
+      const uncovered = keys
+        .filter((query) => query.status !== 'executed')
+        .map((query) => ({ key: query.key, revision: query.revision, status: query.status }))
+      const snapshot = {
+        queries: executed.map((query) => ({
+          key: query.key, revision: query.revision, confirmedRevision: query.confirmedRevision,
+          request: query.request, executedAt: query.executedAt, unsupported: query.unsupported ?? [], ranking: query.ranking ?? null,
+        })),
+        sources: JSON.parse(JSON.stringify(chain.sources)),
+        coverage: {
+          covered: executed.map((query) => query.key),
+          uncovered,
+          partial: uncovered.length > 0,
+          partialCoverageNote: uncovered.length > 0 ? '已发布研究仍有未执行查询：缺口逐条列出，律师可择期补充检索并发布新版本。' : '',
+        },
+      }
+      const publishedVersion = chain.publishedVersions.length + 1
+      const entry = {
+        publishedVersion,
+        digest: chainHash(snapshot),
+        publishedAt: now(),
+        reason: String(reason ?? ''),
+        snapshot,
+      }
+      chain.publishedVersions.push(entry)
+      run.status = 'published'
+      run.publishedVersion = publishedVersion
+      saveRun(run)
+      return { publishedVersion, digest: entry.digest, publishedAt: entry.publishedAt, coverage: snapshot.coverage }
+    },
+
+    /** 读已发布快照（同 run 后续修订不会改写这里返回的内容——深拷贝隔离）。 */
+    readPublished(runId, publishedVersion) {
+      const run = loadRun(runId)
+      const wanted = Number(publishedVersion ?? run.publishedVersion ?? run.chain.publishedVersions.length)
+      const entry = run.chain.publishedVersions.find((item) => item.publishedVersion === wanted)
+      if (!entry) throw researchError(`发布版本不存在: ${wanted}`, 404)
+      return JSON.parse(JSON.stringify(entry))
     },
   }
 }
