@@ -607,7 +607,7 @@ function registerResearchPage(ctx) {
     document.head.append(style);
     return () => style.remove();
   }, void 0, "application");
-  ctx.slots.register({ name: "sidebar.pages", key: "juscite-legal-research", id: "juscite-legal-research", scope: "case", category: "cases", label: "\u6CD5\u89C4\u6DF1\u7814", order: 20 }, (props) => h2(ResearchPage, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "juscite-legal-research", id: "juscite-legal-research", scope: "application", category: "cases", label: "\u6CD5\u89C4\u6DF1\u7814", order: 20 }, (props) => h2(ResearchPage, props));
 }
 
 // plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
@@ -2209,6 +2209,10 @@ var privacyMessages = {
   privacy_document_node26_required: "\u539F\u683C\u5F0F\u590D\u6838\u9700\u8981\u5DF2\u6838\u5B9E\u7684 Node 26 \u8FD0\u884C\u5668\uFF0C\u5F53\u524D\u4EFB\u52A1\u672A\u542F\u52A8\u3002",
   privacy_document_cli_unavailable: "\u672C\u673A\u8131\u654F\u5668\u7684\u516C\u5F00\u590D\u6838\u5165\u53E3\u4E0D\u53EF\u7528\u3002",
   privacy_document_not_found: "\u6B64\u4EFB\u52A1\u5DF2\u968F\u672C\u673A\u670D\u52A1\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6750\u6599\u3002",
+  source_revision_changed: "\u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1\uFF0C\u8BF7\u5237\u65B0\u5E76\u91CD\u65B0\u9009\u53D6\u539F\u4EF6\u3002",
+  privacy_pdf_encrypted: "\u6B64 PDF \u5DF2\u52A0\u5BC6\uFF0C\u65E0\u6CD5\u63D0\u4EA4\u590D\u6838\u3002",
+  privacy_pdf_uninspectable: "\u6B64 PDF \u65E0\u6CD5\u53EF\u9760\u8BFB\u53D6\uFF0C\u672A\u63D0\u4EA4\u590D\u6838\u3002",
+  privacy_pdf_review_dependency_unavailable: "\u672C\u673A\u7F3A\u5C11 PDF \u590D\u6838\u7EC4\u4EF6\uFF0C\u672A\u751F\u6210\u4EA4\u4ED8\u6587\u4EF6\u3002",
   privacy_document_not_signed: "\u590D\u6838\u5C1A\u672A\u7B7E\u7F72\uFF0C\u6CA1\u6709\u53EF\u9886\u53D6\u7684\u539F\u683C\u5F0F\u6587\u4EF6\u3002",
   privacy_document_restore_irreversible: "PDF \u4E0E\u56FE\u7247\u91C7\u7528\u4E0D\u53EF\u9006\u70E7\u5F55\uFF0C\u4E0D\u80FD\u8FD8\u539F\u539F\u503C\u3002",
   privacy_document_format_unsupported: "\u8BF7\u9009\u62E9\u652F\u6301\u7684 Word\u3001\u8868\u683C\u3001PDF \u6216\u56FE\u7247\u6587\u4EF6\u3002",
@@ -2237,7 +2241,7 @@ var publishPrivacy = (patch) => {
 async function privacyRequest(action, body) {
   const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(privacyUrl + action, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
   const value = JSON.parse(r.body);
-  if (!r.ok || value.ok === false) throw new Error(privacyMessages[value.error] || "\u672C\u673A\u9690\u79C1\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u5237\u65B0\u72B6\u6001\u6216\u91CD\u8BD5\u3002");
+  if (!r.ok || value.ok === false) throw Object.assign(new Error(privacyMessages[value.error] || "\u672C\u673A\u9690\u79C1\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u5237\u65B0\u72B6\u6001\u6216\u91CD\u8BD5\u3002"), { errors: value.errors });
   return value;
 }
 function refreshPrivacy() {
@@ -2328,11 +2332,12 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
   const configuration = state?.documents, tasks = configuration?.tasks || [];
   const textMode = inputMode !== "document", storagePrefix = textMode ? "juscite.privacy.text" : "juscite.privacy";
   const fileInput = useRef7(null);
+  const [library, setLibrary] = useState6(null), [libraryDoc, setLibraryDoc] = useState6(null);
   const [file, setFile] = useState6(null), [text, setText] = useState6(""), [current, setCurrent] = useState6(null), [savedId, setSavedId] = useState6(() => localStorage.getItem(storagePrefix + ".documentId") || "");
   const [sourceId, setSourceId] = useState6(() => localStorage.getItem(storagePrefix + ".sourceId") || ""), [caseId, setCaseId] = useState6(navigationTarget?.caseId || ""), [contextId, setContextId] = useState6("");
   const [busy, setBusy] = useState6(false), [error, setError] = useState6(""), [notice, setNotice] = useState6(""), [responseText, setResponseText] = useState6("");
   const active = current && ["preparing", "review_required"].includes(current.status);
-  const labels3 = { preparing: "\u6B63\u5728\u51C6\u5907", review_required: "\u7B49\u5F85\u4EBA\u5DE5\u590D\u6838\u4E0E\u7B7E\u7F72", done: "\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u9886\u53D6", failed: "\u672A\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u4E0A\u8F6E\u590D\u6838\u5DF2\u4E2D\u65AD\uFF0C\u987B\u91CD\u65B0\u590D\u6838" };
+  const labels3 = { preparing: "\u6B63\u5728\u51C6\u5907", review_required: "\u7B49\u5F85\u4EBA\u5DE5\u590D\u6838\u4E0E\u7B7E\u7F72", done: "\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u9886\u53D6", failed: "\u672A\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88", cleanup_failed: "\u6E05\u7406\u5931\u8D25", cleaned: "\u5DF2\u6E05\u7406", interrupted: "\u4E0A\u8F6E\u590D\u6838\u5DF2\u4E2D\u65AD\uFF0C\u987B\u91CD\u65B0\u590D\u6838" };
   const phases = { starting: "\u51C6\u5907\u4EFB\u52A1", "loading-engine": "\u52A0\u8F7D\u672C\u673A\u5F15\u64CE", "securing-vault": "\u51C6\u5907\u79C1\u6709\u5B58\u50A8", "reading-file": "\u8BFB\u53D6\u6240\u9009\u6587\u4EF6", "opening-review": "\u6253\u5F00\u672C\u673A\u590D\u6838", reviewing: "\u7B49\u5F85\u9010\u9879\u590D\u6838\u4E0E\u7B7E\u7F72" };
   useEffect7(() => {
     if (current || file || !configuration) return;
@@ -2417,16 +2422,30 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
   async function submit() {
     if (active) throw new Error("\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\u5F53\u524D\u590D\u6838\u4EFB\u52A1\uFF0C\u518D\u63D0\u4EA4\u4E0B\u4E00\u4EFD\u6587\u4EF6\u3002");
     if (inputMode === "text" && !text.trim()) throw Error("\u8BF7\u7C98\u8D34\u9700\u8981\u590D\u6838\u7684\u6B63\u6587\u3002");
-    if (inputMode !== "text" && !file) throw Error("\u8BF7\u9009\u62E9\u9700\u8981\u5728\u672C\u673A\u590D\u6838\u7684\u6587\u4EF6\u3002");
+    if (inputMode !== "text" && !file && !libraryDoc) throw Error("\u8BF7\u9009\u62E9\u9700\u8981\u5728\u672C\u673A\u590D\u6838\u7684\u6587\u4EF6\u3002");
     if (file && file.size > configuration.maxFileBytes) throw Error("\u6587\u4EF6\u8D85\u8FC7 20 MB \u4E0A\u9650\u3002");
-    const bytes = inputMode === "text" ? new TextEncoder().encode(text) : new Uint8Array(await file.arrayBuffer());
-    const registered = await privacyRequest("source-register", { fileName: inputMode === "text" ? "\u7C98\u8D34\u6750\u6599.txt" : file.name, contentBase64: encodePrivateBytes(bytes), caseId: caseId || null });
+    let registered;
+    if (libraryDoc) {
+      registered = await privacyRequest("source-document", { documentId: libraryDoc.id, originKind: "docs-docx", expectedRevision: libraryDoc.revision, caseId: caseId || void 0 });
+    } else {
+      const bytes = inputMode === "text" ? new TextEncoder().encode(text) : new Uint8Array(await file.arrayBuffer());
+      registered = await privacyRequest("source-register", { fileName: inputMode === "text" ? "\u7C98\u8D34\u6750\u6599.txt" : file.name, contentBase64: encodePrivateBytes(bytes), caseId: caseId || null });
+    }
     consumeSource(await privacyRequest("source-review", { id: registered.source.id, ruleContextId: contextId || null }));
     setText("");
     setFile(null);
+    setLibraryDoc(null);
     if (fileInput.current) fileInput.current.value = "";
     await refreshPrivacy();
     setNotice("\u4EFB\u52A1\u5DF2\u5728\u672C\u673A\u542F\u52A8\u3002\u8BF7\u9010\u9879\u590D\u6838\u5E76\u7B7E\u7F72\uFF0C\u672A\u7B7E\u7F72\u65F6\u4E0D\u80FD\u9886\u53D6\u6587\u4EF6\u3002");
+  }
+  async function loadLibrary() {
+    setLibraryDoc(null);
+    const params = new URLSearchParams({ limit: "100", ...caseId ? { caseId } : {} });
+    const result = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-docs/documents?" + params, "GET");
+    const value = JSON.parse(result.body);
+    if (!result.ok || !value.ok) throw Error("\u672A\u80FD\u8BFB\u53D6\u672C\u673A\u6587\u4E66\u5E93\u3002");
+    setLibrary(value.documents.filter((doc) => /\.docx$/i.test(doc.attachment_path) && Number.isSafeInteger(doc.revision)));
   }
   return h3(
     "div",
@@ -2446,14 +2465,34 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
           textMode ? "UTF-8 \u6587\u672C\u6587\u4EF6" : "Word\u3001\u8868\u683C\u3001PDF \u6216\u56FE\u7247",
           h3("input", { ref: fileInput, hidden: true, type: "file", accept: (textMode ? state?.supportedExtensions : configuration?.supportedExtensions)?.join(","), disabled: busy || Boolean(active) || !configuration?.configured, "aria-label": textMode ? "\u9009\u62E9\u672C\u673A\u6587\u672C\u6587\u4EF6" : "\u9009\u62E9\u539F\u683C\u5F0F\u8131\u654F\u6587\u4EF6", onChange: (event) => {
             const chosen = event.target.files[0];
-            if (chosen) setFile(chosen);
+            if (chosen) {
+              setFile(chosen);
+              setLibraryDoc(null);
+            }
           } }),
           button(textMode ? "\u9009\u62E9\u6587\u672C\u6587\u4EF6" : "\u9009\u62E9\u539F\u683C\u5F0F\u6587\u4EF6", () => fileInput.current?.click(), { disabled: busy || Boolean(active) || !configuration?.configured }),
           h3("span", null, file?.name || "\u6587\u4EF6\u7559\u5728\u672C\u673A\uFF0C\u5148\u590D\u6838\u518D\u9886\u53D6")
         ),
+        !textMode && h3(
+          React3.Fragment,
+          null,
+          button("\u4ECE\u6587\u4E66\u5E93\u9009\u53D6 Word \u539F\u4EF6", () => run(loadLibrary), { disabled: busy || Boolean(active) || !configuration?.configured }),
+          library && (library.length ? h3("label", null, "\u6587\u4E66\u5E93 Word \u539F\u4EF6", h3("select", { style: control, value: libraryDoc?.id || "", disabled: busy || Boolean(active), onChange: (event) => {
+            const selected = library.find((row) => row.id === event.target.value) || null;
+            setLibraryDoc(selected);
+            if (selected) {
+              setFile(null);
+              if (fileInput.current) fileInput.current.value = "";
+            }
+          } }, h3("option", { value: "" }, "\u9009\u62E9\u6587\u4E66"), library.map((row) => h3("option", { key: row.id, value: row.id }, row.title + " \xB7 \u7248\u672C " + row.revision)))) : h3("p", null, "\u6CA1\u6709\u53EF\u9009\u7684 Word \u539F\u4EF6\u3002"))
+        ),
         h3("p", { className: "juscite-privacy-help" }, textMode ? "\u6B63\u6587\u548C UTF-8 \u6587\u672C\u6587\u4EF6\u4F7F\u7528\u540C\u4E00\u6765\u6E90\u3001\u4F5C\u7528\u57DF\u53CA\u516C\u5F00 CLI \u590D\u6838\uFF1B\u8F93\u51FA TXT\uFF0C\u6700\u957F 20 MB\uFF0C\u9875\u9762\u4EC5\u9884\u89C8\u4E0D\u8D85\u8FC7 20 \u4E07\u5B57\u7684\u5DF2\u7B7E\u7A3F\u3002" : configuration?.configured ? "\u652F\u6301 " + configuration.supportedExtensions.join("\u3001") + "\uFF0C\u6BCF\u4EFD\u6700\u591A 20 MB\u3002Word \u4E0E\u8868\u683C\u6309\u539F\u683C\u5F0F\u5199\u56DE\uFF1BPDF \u548C\u56FE\u7247\u4E3A\u4E0D\u53EF\u9006\u70E7\u5F55\u3002" : "\u539F\u683C\u5F0F\u590D\u6838\u5C1A\u672A\u63A5\u5165\u3002"),
-        h3(PrivacyRuleBinding, { caseId, onCaseChange: setCaseId, contextId, onContextChange: setContextId, disabled: busy || Boolean(active) }),
-        button(busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : textMode ? "\u521B\u5EFA\u672C\u673A\u590D\u6838\u4EFB\u52A1" : "\u5F00\u59CB\u672C\u673A\u6587\u4EF6\u590D\u6838", () => run(submit), { className: "juscite-privacy-button primary", disabled: busy || !enabled || !configuration?.configured || (inputMode === "text" ? !text.trim() : !file) || Boolean(active) }),
+        h3(PrivacyRuleBinding, { caseId, onCaseChange: (value) => {
+          setCaseId(value);
+          setLibrary(null);
+          setLibraryDoc(null);
+        }, contextId, onContextChange: setContextId, disabled: busy || Boolean(active) }),
+        button(busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : textMode ? "\u521B\u5EFA\u672C\u673A\u590D\u6838\u4EFB\u52A1" : "\u5F00\u59CB\u672C\u673A\u6587\u4EF6\u590D\u6838", () => run(submit), { className: "juscite-privacy-button primary", disabled: busy || !enabled || !configuration?.configured || (inputMode === "text" ? !text.trim() : !file && !libraryDoc) || Boolean(active) }),
         active && h3("p", { className: "juscite-privacy-help" }, "\u5F53\u524D\u590D\u6838\u5C1A\u5728\u8FDB\u884C\u3002\u53EF\u5207\u6362\u9875\u9762\u540E\u56DE\u6765\u5904\u7406\uFF1B\u8BF7\u5148\u5B8C\u6210\u6216\u53D6\u6D88\uFF0C\u518D\u63D0\u4EA4\u4E0B\u4E00\u4EFD\u6587\u4EF6\u3002"),
         h3("p", { className: "juscite-privacy-help" }, "\u5173\u95ED\u672C\u673A\u670D\u52A1\u4F1A\u7ED3\u675F\u672A\u5B8C\u6210\u4EFB\u52A1\u3002\u6E90\u6587\u4EF6\u4E0D\u4F1A\u88AB\u8986\u76D6\uFF0C\u590D\u6838\u4E0E\u6620\u5C04\u4ECD\u7531\u672C\u673A\u8131\u654F\u5668\u4FDD\u7BA1\u3002")
       ),
@@ -2464,7 +2503,7 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
         !current ? h3("p", { className: "juscite-privacy-empty" }, "\u9009\u62E9\u6587\u4EF6\u5E76\u5F00\u542F\u9690\u79C1\u4FDD\u62A4\u540E\uFF0C\u5728\u672C\u673A\u9010\u9879\u590D\u6838\u3002\u7B7E\u7F72\u524D\u6CA1\u6709\u53EF\u9886\u53D6\u7684\u4EA4\u4ED8\u6587\u4EF6\u3002") : h3(
           React3.Fragment,
           null,
-          h3("h3", { "aria-live": "polite" }, labels3[current.status]),
+          h3("h3", { "aria-live": "polite" }, current.reason === "source_revision_changed" ? "\u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1" : labels3[current.status]),
           h3("p", { className: "juscite-privacy-job" }, current.sourceName || current.documentId),
           current.status === "preparing" && h3("p", { className: "juscite-privacy-help" }, phases[current.phase] || "\u6B63\u5728\u51C6\u5907\u672C\u673A\u590D\u6838"),
           current.ruleLineage && h3("p", { className: "juscite-privacy-help" }, "\u672C\u8F6E\u5DF2\u51BB\u7ED3\u5168\u5C40\u3001\u4E0A\u4E0B\u6587\u53CA\u6765\u6E90\u89C4\u5219\u7248\u672C\uFF1B\u66F4\u6539\u89C4\u5219\u4E0D\u4F1A\u6539\u52A8\u5728\u5BA1\u6750\u6599\u3002"),
@@ -2476,13 +2515,15 @@ function DocumentReview({ state, enabled, inputMode = "document", navigationTarg
             await refreshPrivacy();
             setNotice("\u4EFB\u52A1\u5DF2\u53D6\u6D88\uFF0C\u672C\u673A\u590D\u6838\u8FDB\u7A0B\u5DF2\u9000\u51FA\u3002");
           })),
-          button("\u5237\u65B0\u6587\u4EF6\u4EFB\u52A1", () => run(() => sourceAction("job-review", "document-status"))),
+          current.reason === "source_revision_changed" && h3("p", { role: "status" }, "\u65E7\u7B7E\u7F72\u526F\u672C\u4EC5\u4F9B\u5386\u53F2\u67E5\u9605\u3002"),
+          current.status === "cleanup_failed" && button("\u91CD\u8BD5\u6E05\u7406", () => run(async () => remember(await privacyRequest("document-status", { documentId: current.documentId, retryCleanup: true })))),
+          current.status !== "cleaned" && button("\u5237\u65B0\u6587\u4EF6\u4EFB\u52A1", () => run(() => sourceAction("job-review", "document-status"))),
           sourceId && ["interrupted", "cancelled", "failed", "done"].includes(current.status) && button("\u91CD\u65B0\u6253\u5F00\u672C\u673A\u590D\u6838", () => run(async () => consumeSource(await privacyRequest("source-review", { id: sourceId, restart: true, ruleContextId: contextId || null }))), { disabled: busy || !enabled }),
-          current.status !== "cancelled" && button(current.deliveryAvailable ? textMode ? "\u4E0B\u8F7D\u5DF2\u7B7E\u7F72\u6B63\u6587 TXT" : "\u9886\u53D6\u5DF2\u7B7E\u7F72\u539F\u683C\u5F0F\u6587\u4EF6" : "\u68C0\u67E5\u7B7E\u7F72\u5E76\u9886\u53D6\u6587\u4EF6", () => run(async () => {
+          !["cancelled", "cleanup_failed", "cleaned"].includes(current.status) && button(current.reason === "source_revision_changed" ? "\u9886\u53D6\u5386\u53F2\u7B7E\u7F72\u526F\u672C" : current.deliveryAvailable ? textMode ? "\u4E0B\u8F7D\u5DF2\u7B7E\u7F72\u6B63\u6587 TXT" : "\u9886\u53D6\u5DF2\u7B7E\u7F72\u539F\u683C\u5F0F\u6587\u4EF6" : "\u68C0\u67E5\u7B7E\u7F72\u5E76\u9886\u53D6\u6587\u4EF6", () => run(async () => {
             const value = await sourceAction("job-collect", "document-collect");
             if (value.downloadUrl) {
               await openPrivacyUrl(value.downloadUrl);
-              setNotice("\u5DF2\u6253\u5F00\u672C\u673A\u4E0B\u8F7D\uFF0C\u4EA4\u4ED8\u6587\u4EF6\u4FDD\u6301\u5176\u652F\u6301\u7684\u539F\u683C\u5F0F\u3002");
+              setNotice(value.reason === "source_revision_changed" ? "\u5DF2\u6253\u5F00\u5386\u53F2\u7B7E\u7F72\u526F\u672C\u3002" : "\u5DF2\u6253\u5F00\u672C\u673A\u4E0B\u8F7D\uFF0C\u4EA4\u4ED8\u6587\u4EF6\u4FDD\u6301\u5176\u652F\u6301\u7684\u539F\u683C\u5F0F\u3002");
             } else setNotice("\u5C1A\u65E0\u7B7E\u7F72\u540E\u7684\u4EA4\u4ED8\u6587\u4EF6\uFF0C\u8BF7\u5728\u672C\u673A\u590D\u6838\u9875\u5B8C\u6210\u5FC5\u9700\u9879\u5E76\u7B7E\u7F72\u3002");
           }), { className: current.deliveryAvailable ? "juscite-privacy-button primary" : "juscite-privacy-button", disabled: busy || !enabled }),
           textMode && current.deliveryAvailable && typeof current.sanitizedText === "string" && h3("div", null, h3("label", null, "\u5DF2\u7B7E\u7F72\u8131\u654F\u7A3F", h3("textarea", { readOnly: true, rows: 9, value: current.sanitizedText, "aria-label": "\u5DF2\u7B7E\u7F72\u8131\u654F\u7A3F" })), button("\u590D\u5236\u5DF2\u7B7E\u7F72\u8131\u654F\u7A3F", () => run(async () => {
@@ -2776,7 +2817,7 @@ function PrivacyAdministration({ enabled }) {
   const [tab, setTab] = useState6("configuration"), [configuration, setConfiguration] = useState6(null), [engineRoot, setEngineRoot] = useState6(""), [vault, setVault] = useState6(""), [rulesPath, setRulesPath] = useState6(""), [policy, setPolicy] = useState6("balanced");
   const [sources, setSources] = useState6([]), [pending, setPending] = useState6([]), [history, setHistory] = useState6([]), [rules, setRules] = useState6(null), [globalDraftRevision, setGlobalDraftRevision] = useState6(null), [contexts, setContexts] = useState6([]), [selected, setSelected] = useState6(null);
   const [pattern, setPattern] = useState6(""), [ruleId, setRuleId] = useState6(""), [ruleLabel, setRuleLabel] = useState6(""), [track, setTrack] = useState6("mask"), [blacklist, setBlacklist] = useState6(""), [whitelist, setWhitelist] = useState6(""), [password, setPassword] = useState6(""), [ruleFile, setRuleFile] = useState6(null), [replace, setReplace] = useState6(false);
-  const [whitelistEntityType, setWhitelistEntityType] = useState6("");
+  const [whitelistEntityType, setWhitelistEntityType] = useState6(""), [mdFile, setMdFile] = useState6(null), [mdErrors, setMdErrors] = useState6([]);
   const [prompt, setPrompt] = useState6(""), [pendingCaseId, setPendingCaseId] = useState6(""), [pendingContextId, setPendingContextId] = useState6(""), [confirmAttachments, setConfirmAttachments] = useState6(false), [selectedSources, setSelectedSources] = useState6([]), [busy, setBusy] = useState6(false), [error, setError] = useState6(""), [notice, setNotice] = useState6("");
   const load = async () => {
     if (tab === "configuration") {
@@ -2854,7 +2895,10 @@ function PrivacyAdministration({ enabled }) {
   };
   const showReview = (value) => {
     if (!value) return null;
-    return h3("div", null, h3("p", { role: "status" }, value.status === "interrupted" ? "\u590D\u6838\u5DF2\u4E2D\u65AD\uFF0C\u5FC5\u987B\u91CD\u65B0\u590D\u6838\u3002" : value.status === "done" ? "\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u672C\u673A\u9886\u53D6\u3002" : "\u5C1A\u672A\u7B7E\u7F72\u6216\u672A\u5B8C\u6210\u590D\u6838\uFF0C\u4E0D\u53EF\u4EA4\u4ED8\u3002"), value.outputMode === "irreversible-visual-burn" && h3("p", { className: "juscite-privacy-help" }, "PDF \u548C\u56FE\u7247\u8BF7\u5728\u672C\u673A\u89C6\u89C9\u590D\u6838\u9875\u9010\u6846\u5904\u7406\uFF1B\u8F93\u51FA\u4E0D\u53EF\u9006\uFF0C\u4E0D\u5728\u6B64\u8BB0\u4F4F\u6587\u5B57\u8BEF\u62A5\u3002"), value.reviewUrl && button("\u6253\u5F00\u9009\u4E2D\u8BB0\u5F55\u7684\u672C\u673A\u590D\u6838", () => openPrivacyUrl(value.reviewUrl)), value.downloadUrl && button("\u6253\u5F00\u5DF2\u7B7E\u7F72\u672C\u673A\u6587\u4EF6", () => openPrivacyUrl(value.downloadUrl)));
+    return h3("div", null, h3("p", { role: "status" }, value.reason === "source_revision_changed" ? "\u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1\u3002\u53EF\u9886\u53D6\u5386\u53F2\u7B7E\u7F72\u526F\u672C\u3002" : value.status === "cleanup_failed" ? "\u6E05\u7406\u5931\u8D25\u3002" : value.status === "interrupted" ? "\u590D\u6838\u5DF2\u4E2D\u65AD\uFF0C\u5FC5\u987B\u91CD\u65B0\u590D\u6838\u3002" : value.status === "done" ? "\u5DF2\u7B7E\u7F72\uFF0C\u53EF\u672C\u673A\u9886\u53D6\u3002" : "\u5C1A\u672A\u7B7E\u7F72\u6216\u672A\u5B8C\u6210\u590D\u6838\uFF0C\u4E0D\u53EF\u4EA4\u4ED8\u3002"), value.outputMode === "irreversible-visual-burn" && h3("p", { className: "juscite-privacy-help" }, "PDF \u548C\u56FE\u7247\u8BF7\u5728\u672C\u673A\u89C6\u89C9\u590D\u6838\u9875\u9010\u6846\u5904\u7406\uFF1B\u8F93\u51FA\u4E0D\u53EF\u9006\uFF0C\u4E0D\u5728\u6B64\u8BB0\u4F4F\u6587\u5B57\u8BEF\u62A5\u3002"), value.status === "cleanup_failed" && button("\u91CD\u8BD5\u6E05\u7406", async () => {
+      await privacyRequest("document-status", { documentId: value.documentId, retryCleanup: true });
+      await inspect(selected.source, "job-review");
+    }), value.reviewUrl && button("\u6253\u5F00\u9009\u4E2D\u8BB0\u5F55\u7684\u672C\u673A\u590D\u6838", () => openPrivacyUrl(value.reviewUrl)), value.downloadUrl && button("\u6253\u5F00\u5DF2\u7B7E\u7F72\u672C\u673A\u6587\u4EF6", () => openPrivacyUrl(value.downloadUrl)));
   };
   return h3(
     "section",
@@ -2935,6 +2979,35 @@ function PrivacyAdministration({ enabled }) {
         const values = (text) => [...new Set(text.split("\n").map((value) => value.trim()).filter(Boolean))], nextBlack = values(blacklist), nextWhite = values(whitelist);
         return apply({ whitelistEntityType, blacklist: { add: nextBlack.filter((value) => !rules.blacklist.includes(value)), remove: rules.blacklist.filter((value) => !nextBlack.includes(value)) }, whitelist: { add: nextWhite.filter((value) => !rules.whitelist.includes(value)), remove: rules.whitelist.filter((value) => !nextWhite.includes(value)) } });
       }),
+      h3(
+        "details",
+        null,
+        h3("summary", null, "Markdown \u89C4\u5219\u6E05\u5355"),
+        button("\u5BFC\u51FA MD", async () => {
+          const value = await privacyRequest("rules-export", { format: "markdown" });
+          downloadPrivateBytes(new TextEncoder().encode(value.content), "privacy-rules.md");
+        }),
+        h3("input", { type: "file", accept: ".md,text/markdown", "aria-label": "\u9009\u62E9 Markdown \u89C4\u5219\u6E05\u5355", onChange: (event) => {
+          setMdFile(event.target.files[0] || null);
+          setMdErrors([]);
+        } }),
+        button("\u5BFC\u5165 MD", async () => {
+          setMdErrors([]);
+          if (mdFile.size > 6 * 1024 * 1024) throw Error("\u89C4\u5219\u6E05\u5355\u8D85\u8FC7 6 MB \u4E0A\u9650\u3002");
+          if (!confirm("\u7528\u6B64 Markdown \u6E05\u5355\u66FF\u6362\u5F53\u524D\u5168\u5C40\u89C4\u5219\uFF1F")) return;
+          try {
+            await privacyRequest("rules-import", { format: "markdown", content: await mdFile.text(), revision: globalDraftRevision ?? rules.revision, confirmReplace: true, whitelistEntityType });
+          } catch (failure) {
+            if (!failure.errors?.length) throw failure;
+            setMdErrors(failure.errors);
+            return;
+          }
+          setMdFile(null);
+          await load();
+          setNotice("\u5DF2\u6821\u9A8C\u5E76\u5BFC\u5165\u5168\u5C40\u89C4\u5219\u3002");
+        }, { disabled: busy || !mdFile }),
+        mdErrors.length > 0 && h3("ul", { role: "alert" }, mdErrors.map(({ line, code }) => h3("li", { key: line + "-" + code }, "\u7B2C " + line + " \u884C " + code)))
+      ),
       h3("details", null, h3("summary", null, "\u52A0\u5BC6\u89C4\u5219\u5305\u5BFC\u5165 / \u5BFC\u51FA"), h3("label", null, "\u89C4\u5219\u5305\u5BC6\u7801", h3("input", { style: control, type: "password", autoComplete: "new-password", value: password, onChange: (event) => setPassword(event.target.value), "aria-label": "\u89C4\u5219\u5305\u5BC6\u7801" })), button("\u5BFC\u51FA\u52A0\u5BC6\u89C4\u5219\u5305", async () => {
         const value = await privacyRequest("rules-export", { password });
         downloadPrivateBytes(Uint8Array.from(atob(value.contentBase64), (character) => character.charCodeAt(0)), "privacy-rules.lvrules");
@@ -2954,7 +3027,7 @@ function PrivacyAdministration({ enabled }) {
       null,
       button("\u5237\u65B0\u6765\u6E90\u4E0E\u5F85\u53D1\u8BB0\u5F55", load),
       h3("h3", null, "\u5DF2\u767B\u8BB0\u6765\u6E90"),
-      sources.length ? h3("ul", null, sources.map((source) => h3("li", { key: source.id }, h3("strong", null, source.displayName), " \xB7 ", source.legacy ? "\u65E7\u8BB0\u5F55\uFF0C\u9700\u5F53\u524D\u590D\u6838" : source.caseId ? "\u5DF2\u5173\u8054\u6848\u4EF6" : "\u672C\u673A\u6750\u6599", button("\u67E5\u770B " + source.displayName, () => inspect(source, "job-review")), button("\u590D\u6838 " + source.displayName, () => inspect(source, "source-review"), { disabled: busy || !enabled }), button("\u53D6\u6D88 " + source.displayName, () => inspect(source, "job-cancel")), button("\u9886\u53D6 " + source.displayName, () => inspect(source, "job-collect"), { disabled: busy || !enabled })))) : h3("p", null, "\u5C1A\u672A\u767B\u8BB0\u6765\u6E90\u3002\u4F7F\u7528\u539F\u683C\u5F0F\u6587\u4EF6\u5165\u53E3\u63D0\u4EA4\u540E\uFF0C\u6765\u6E90\u4F1A\u4FDD\u7559\u5728\u8FD9\u91CC\u3002"),
+      sources.length ? h3("ul", null, sources.map((source) => h3("li", { key: source.id }, h3("strong", null, source.displayName), " \xB7 ", source.legacy ? "\u65E7\u8BB0\u5F55\uFF0C\u9700\u5F53\u524D\u590D\u6838" : source.caseId ? "\u5DF2\u5173\u8054\u6848\u4EF6" : "\u672C\u673A\u6750\u6599", source.lineage?.docRevision != null && h3("span", null, " \xB7 \u7248\u672C " + source.lineage.docRevision), selected?.source?.id === source.id && (selected.delivery || selected.review)?.reason === "source_revision_changed" && h3("strong", null, " \xB7 \u6E90\u5DF2\u66F4\u65B0\u987B\u91CD\u5BA1"), button("\u67E5\u770B " + source.displayName, () => inspect(source, "job-review")), button("\u590D\u6838 " + source.displayName, () => inspect(source, "source-review"), { disabled: busy || !enabled }), button("\u53D6\u6D88 " + source.displayName, () => inspect(source, "job-cancel")), button("\u9886\u53D6 " + source.displayName, () => inspect(source, "job-collect"), { disabled: busy || !enabled })))) : h3("p", null, "\u5C1A\u672A\u767B\u8BB0\u6765\u6E90\u3002\u4F7F\u7528\u539F\u683C\u5F0F\u6587\u4EF6\u5165\u53E3\u63D0\u4EA4\u540E\uFF0C\u6765\u6E90\u4F1A\u4FDD\u7559\u5728\u8FD9\u91CC\u3002"),
       selected?.kind === "source" && showReview(selected.review || selected.delivery),
       selected?.kind === "source" && selected.review?.status === "review_required" && selected.review.outputMode !== "irreversible-visual-burn" && h3(PrivacyReviewDecisions, { source: selected.source, enabled, onPaused: setNotice }),
       h3("h3", null, "\u52A0\u5BC6\u5F85\u53D1\u6750\u6599"),

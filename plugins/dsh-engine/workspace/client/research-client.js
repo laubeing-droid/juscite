@@ -251,6 +251,6 @@
   }
   function registerResearchPage(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
-    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-legal-research', id: 'juscite-legal-research', scope: 'case', category: 'cases', label: '法规深研', order: 20 }, props => h(ResearchPage, props))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-legal-research', id: 'juscite-legal-research', scope: 'application', category: 'cases', label: '法规深研', order: 20 }, props => h(ResearchPage, props))
   }
 export { registerResearchPage, useImprovePrompt, researchJobClient }

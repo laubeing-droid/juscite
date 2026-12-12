@@ -5,19 +5,22 @@ import {mkdirSync,existsSync,writeFileSync,readFileSync,lstatSync,realpathSync,r
 import {join,dirname,resolve,relative,isAbsolute,extname,basename,sep} from 'node:path'
 import {PRIVACY_PREFIX,PRIVACY_TEXT_EXTENSIONS,PRIVACY_DOCUMENT_EXTENSIONS,privacyRequestOwner} from './privacy.js'
 
+import {safeFileName} from './vendor/legaltech-cc/safe-filename.mjs'
+import {pdfEncryptedState} from './extract.mjs'
+
 const maxBytes=20*1024*1024,prefix='/v1/dsh/plugin-api/api/'
 class SourceError extends Error{constructor(code,status=400){super(code);this.code=code;this.status=status}}
 const error=(code,status)=>{throw new SourceError(code,status)}
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const owned=(root,path)=>{const pathRelative=relative(root,path);if(pathRelative==='..'||pathRelative.startsWith('..'+sep)||isAbsolute(pathRelative))error('privacy_source_path_invalid',403);for(let current=path;current!==root;current=dirname(current)){if(lstatSync(current).isSymbolicLink())error('privacy_source_path_invalid',403)}if(resolve(realpathSync.native(path))!==resolve(path))error('privacy_source_path_invalid',403);return path}
-const sourceDto=row=>({id:row.id,caseId:row.case_id,documentId:row.document_id,displayName:row.display_name,mime:row.mime,sizeBytes:row.size_bytes,sha256:row.source_sha256,createdAt:row.created_at,updatedAt:row.updated_at,legacySourceId:row.origin_source_id||null,ruleContextId:row.rule_context_id||null,...(row.rules_revision_json?{ruleLineage:JSON.parse(row.rules_revision_json)}:{}),...(row.origin.startsWith('workspace-')?{legacy:false,reviewRef:row.latest_job_id,reviewKind:row.engine_ref_kind,deliveryAuthority:'independent-public-review'}:{legacy:true,historicalStatus:row.status,deliveryAvailable:false,requiresCurrentReview:true})})
+const sourceDto=row=>({id:row.id,caseId:row.case_id,documentId:row.document_id,displayName:row.display_name,mime:row.mime,sizeBytes:row.size_bytes,sha256:row.source_sha256,createdAt:row.created_at,updatedAt:row.updated_at,legacySourceId:row.origin_source_id||null,ruleContextId:row.rule_context_id||null,...(row.source_lineage_json?{lineage:JSON.parse(row.source_lineage_json)}:{}),...(row.rules_revision_json?{ruleLineage:JSON.parse(row.rules_revision_json)}:{}),...(row.origin.startsWith('workspace-')?{legacy:false,reviewRef:row.latest_job_id,reviewKind:row.engine_ref_kind,deliveryAuthority:'independent-public-review'}:{legacy:true,historicalStatus:row.status,deliveryAvailable:false,requiresCurrentReview:true})})
 
 export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getRuleSnapshot}) {
  if(!isAbsolute(dataDir||''))error('privacy_storage_unavailable',503)
  const dbPath=join(dataDir,'modules','juscite.redaction.anonymizer.db'),root=join(dataDir,'modules','juscite.redaction.anonymizer'),sourcesRoot=join(root,'sources')
  mkdirSync(dirname(dbPath),{recursive:true});mkdirSync(sourcesRoot,{recursive:true})
  const db=new DatabaseSync(dbPath);db.exec(`PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS redaction_source(id TEXT PRIMARY KEY,origin TEXT NOT NULL,case_id TEXT,document_id TEXT,display_name TEXT NOT NULL,mime TEXT NOT NULL,size_bytes INTEGER NOT NULL,source_sha256 TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'none',latest_job_id TEXT,latest_derivative_id TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS audit_events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,subject TEXT,payload_json TEXT,created_at INTEGER NOT NULL)`)
- const columns=new Set(db.prepare('PRAGMA table_info(redaction_source)').all().map(row=>row.name));for(const[name,type]of[['engine_ref_kind','TEXT'],['snapshot_leaf','TEXT'],['rule_context_id','TEXT'],['rules_revision_json','TEXT'],['origin_source_id','TEXT']])if(!columns.has(name))db.exec('ALTER TABLE redaction_source ADD COLUMN '+name+' '+type)
+ const columns=new Set(db.prepare('PRAGMA table_info(redaction_source)').all().map(row=>row.name));for(const[name,type]of[['engine_ref_kind','TEXT'],['snapshot_leaf','TEXT'],['rule_context_id','TEXT'],['rules_revision_json','TEXT'],['origin_source_id','TEXT'],['source_lineage_json','TEXT']])if(!columns.has(name))db.exec('ALTER TABLE redaction_source ADD COLUMN '+name+' '+type)
  const audit=(kind,id,payload={})=>db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at)VALUES(?,?,?,?,?)').run(randomUUID(),kind,id,JSON.stringify(payload),Date.now())
  const get=(id,scope={})=>{const row=db.prepare('SELECT * FROM redaction_source WHERE id=?').get(String(id||''));if(!row)error('privacy_source_not_found',404);if(scope.caseId&&scope.caseId!==row.case_id||scope.documentId&&scope.documentId!==row.document_id)error('privacy_source_scope_mismatch',403);return row}
  const assertCase=async(caseId,request)=>{if(!caseId)return;const value=await readOwner(prefix+'juscite-cases/workbench/case?id='+encodeURIComponent(caseId),request);if(value.case?.id!==caseId)error('privacy_source_case_not_found',404)}
@@ -27,16 +30,49 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
   if(bytes.length!==row.size_bytes||digest(bytes)!==row.source_sha256)error('privacy_source_changed',409)
   return bytes
  }
- const store=async(input,request,origin='workspace-upload')=>{
+ const readDocument=async(id,request,originKind)=>{
+  if(originKind==='docs-docx'){
+   const opened=await readOwner(prefix+'juscite-docs/docx/open?documentId='+encodeURIComponent(id),request)
+   if(opened.document?.id!==id||opened.document.revision!==opened.revision||
+      !Number.isSafeInteger(opened.revision)||typeof opened.contentBase64!=='string')error('privacy_source_document_not_found',404)
+   return {caseId:opened.document.case_id||null,fileName:opened.filename||'文书.docx',contentBase64:opened.contentBase64,
+    lineage:{originKind,docRevision:opened.revision,parseVersion:null}}
+  }
+  const document=await readOwner(prefix+'juscite-docs/shelf/documents/get?id='+encodeURIComponent(id),request)
+  if(document.id!==id||typeof document.content!=='string')error('privacy_source_document_not_found',404)
+  return {caseId:document.caseId||null,fileName:(document.title||'已登记文书')+'.txt',contentBase64:Buffer.from(document.content).toString('base64'),
+   lineage:{originKind:'parse',docRevision:document.revision??document.updatedAt??null,parseVersion:document.parseVersion??document.updatedAt??null}}
+ }
+ const isStale=async(row,request)=>{
+  try{snapshot(row)}catch(failure){
+   if(['privacy_source_changed','ENOENT'].includes(failure.code))return true
+   throw failure
+  }
+  if(row.origin!=='workspace-document')return false
+  if(!row.source_lineage_json)return true
+  const expected=JSON.parse(row.source_lineage_json)
+  try{
+   const current=await readDocument(row.document_id,request,expected.originKind)
+   return current.caseId!==row.case_id||current.lineage.originKind!==expected.originKind||
+    current.lineage.docRevision!==expected.docRevision||current.lineage.parseVersion!==expected.parseVersion||
+    digest(Buffer.from(current.contentBase64,'base64'))!==expected.docSha256
+  }catch(failure){
+   if([404,409].includes(failure.status))return true
+   throw failure
+  }
+ }
+ const store=async(input,request,origin='workspace-upload',sourceLineage)=>{
   if(typeof input.fileName!=='string'||!input.fileName.trim()||typeof input.contentBase64!=='string')error('privacy_source_input_invalid')
-  const extension=extname(input.fileName).toLowerCase();if(![...PRIVACY_TEXT_EXTENSIONS,...PRIVACY_DOCUMENT_EXTENSIONS].includes(extension))error('privacy_file_format_unsupported',415)
+  const displayName=safeFileName(input.fileName),extension=extname(displayName).toLowerCase();if(![...PRIVACY_TEXT_EXTENSIONS,...PRIVACY_DOCUMENT_EXTENSIONS].includes(extension))error('privacy_file_format_unsupported',415)
   if(input.contentBase64.length>Math.ceil(maxBytes/3)*4)error('privacy_file_too_large',413)
   const bytes=Buffer.from(input.contentBase64,'base64');if(!bytes.length||bytes.length>maxBytes||bytes.toString('base64')!==input.contentBase64)error('privacy_file_base64_invalid')
   if(input.caseId!==undefined&&input.caseId!==null&&typeof input.caseId!=='string')error('privacy_source_input_invalid');await assertCase(input.caseId,request)
-  const hash=digest(bytes),prior=db.prepare("SELECT * FROM redaction_source WHERE origin=? AND COALESCE(case_id,'')=? AND COALESCE(document_id,'')=? AND COALESCE(origin_source_id,'')=? AND source_sha256=?").get(origin,input.caseId||'',input.documentId||'',input.originSourceId||'',hash)
+  if(extension==='.pdf'){const state=await pdfEncryptedState(bytes);if(state!=='ok')error('privacy_pdf_'+state)}
+  const hash=digest(bytes),lineage=JSON.stringify({...(sourceLineage||{originKind:'upload',docRevision:null,parseVersion:null}),docSha256:hash})
+  const prior=origin==='workspace-upload'?null:db.prepare("SELECT * FROM redaction_source WHERE origin=? AND COALESCE(case_id,'')=? AND COALESCE(document_id,'')=? AND COALESCE(origin_source_id,'')=? AND source_sha256=? AND (source_lineage_json=? OR (origin='workspace-legacy-reprocess' AND source_lineage_json IS NULL))").get(origin,input.caseId||'',input.documentId||'',input.originSourceId||'',hash,lineage)
   if(prior)return{source:sourceDto(prior),created:false}
   const id='src_'+randomUUID(),directory=join(sourcesRoot,id),leaf='input'+extension,now=Date.now();mkdirSync(directory)
-  try{writeFileSync(join(directory,leaf),bytes,{flag:'wx',mode:0o600});db.exec('BEGIN IMMEDIATE');try{db.prepare('INSERT INTO redaction_source(id,origin,case_id,document_id,display_name,mime,size_bytes,source_sha256,status,latest_job_id,latest_derivative_id,created_at,updated_at,snapshot_leaf,origin_source_id)VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,origin,input.caseId||null,input.documentId||null,input.fileName.replaceAll('\\','/').split('/').at(-1),PRIVACY_TEXT_EXTENSIONS.includes(extension)?'text/plain':'application/octet-stream',bytes.length,hash,'registered',null,null,now,now,leaf,input.originSourceId||null);audit('privacy.source.register',id,{bytes:bytes.length,origin});db.exec('COMMIT')}catch(failure){db.exec('ROLLBACK');throw failure}}catch(failure){owned(sourcesRoot,directory);rmSync(directory,{recursive:true,force:true});throw failure}
+  try{writeFileSync(join(directory,leaf),bytes,{flag:'wx',mode:0o600});db.exec('BEGIN IMMEDIATE');try{db.prepare('INSERT INTO redaction_source(id,origin,case_id,document_id,display_name,mime,size_bytes,source_sha256,status,latest_job_id,latest_derivative_id,created_at,updated_at,snapshot_leaf,origin_source_id,source_lineage_json)VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,origin,input.caseId||null,input.documentId||null,displayName,PRIVACY_TEXT_EXTENSIONS.includes(extension)?'text/plain':'application/octet-stream',bytes.length,hash,'registered',null,null,now,now,leaf,input.originSourceId||null,lineage);audit('privacy.source.register',id,{bytes:bytes.length,origin});db.exec('COMMIT')}catch(failure){db.exec('ROLLBACK');throw failure}}catch(failure){owned(sourcesRoot,directory);rmSync(directory,{recursive:true,force:true});throw failure}
   return{source:sourceDto(get(id)),created:true}
  }
  const pendingReviews=new Map()
@@ -45,10 +81,11 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
   register:(input,request)=>{if(input.documentId||input.originSourceId)error('privacy_source_document_requires_owner_read');return store(input,request)},
   async document(input,request){
    if(typeof input.documentId!=='string'||!input.documentId)error('privacy_source_document_required')
-   const document=await readOwner(prefix+'juscite-docs/shelf/documents/get?id='+encodeURIComponent(input.documentId),request)
-   if(document.id!==input.documentId||typeof document.content!=='string')error('privacy_source_document_not_found',404)
-   if(input.caseId&&input.caseId!==document.caseId)error('privacy_source_scope_mismatch',403)
-   return store({fileName:(document.title||'已登记文书')+'.txt',contentBase64:Buffer.from(document.content).toString('base64'),caseId:document.caseId||null,documentId:document.id},request,'workspace-document')
+   if(input.originKind!==undefined&&!['parse','docs-docx'].includes(input.originKind))error('privacy_source_input_invalid')
+   const source=await readDocument(input.documentId,request,input.originKind)
+   if(input.expectedRevision!==undefined&&input.expectedRevision!==source.lineage.docRevision)error('source_revision_changed',409)
+   if(input.caseId&&input.caseId!==source.caseId)error('privacy_source_scope_mismatch',403)
+   return store({...source,documentId:input.documentId},request,'workspace-document',source.lineage)
   },
   list(options={}){const page=Math.max(1,Number(options.page)||1),pageSize=Math.min(500,Math.max(1,Number(options.pageSize)||50)),where=options.caseId?' WHERE case_id=?':'',args=options.caseId?[options.caseId]:[],total=Number(db.prepare('SELECT count(*) n FROM redaction_source'+where).get(...args).n);return{sources:db.prepare('SELECT * FROM redaction_source'+where+' ORDER BY updated_at DESC,id LIMIT ? OFFSET ?').all(...args,pageSize,(page-1)*pageSize).map(sourceDto),total,page,pageSize}},
   item:(id,scope)=>({source:sourceDto(get(id,scope))}),
@@ -60,6 +97,7 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
   async startReview(input,request){
    const row=get(input.id,input);await assertCase(row.case_id,request)
    if(!row.origin.startsWith('workspace-')){const bytes=snapshot(row),replacement=await store({fileName:row.display_name,contentBase64:bytes.toString('base64'),caseId:row.case_id,documentId:row.document_id,originSourceId:row.id},request,'workspace-legacy-reprocess');return{...await this.review({...input,id:replacement.source.id},request),legacySourceId:row.id}}
+   if(await isStale(row,request))error('source_revision_changed',409)
    if(row.latest_job_id&&!input.restart){if(input.ruleContextId!==undefined&&input.ruleContextId!==row.rule_context_id)error('privacy_review_cancel_required',409);return this.status(input,request)}
    if(input.restart&&row.latest_job_id){const previous=await this.status(input,request);if(['preparing','review_required','reviewing'].includes(previous.review?.status))error('privacy_review_cancel_required',409)}
    const bytes=snapshot(row),extension=extname(row.display_name).toLowerCase(),action=PRIVACY_DOCUMENT_EXTENSIONS.includes(extension)?'document-submit':'review-submit'
@@ -69,8 +107,26 @@ export function createPrivacySourceService({dataDir,invokePrivacy,readOwner,getR
    db.exec('BEGIN IMMEDIATE');try{db.prepare('UPDATE redaction_source SET latest_job_id=?,engine_ref_kind=?,rule_context_id=?,rules_revision_json=?,updated_at=? WHERE id=?').run(reference,'document',rulesSnapshot?.lineage.contextId||null,rulesSnapshot?JSON.stringify(rulesSnapshot.lineage):null,Date.now(),row.id);audit('privacy.source.review',row.id,{kind:'document',reviewRef:reference,...(rulesSnapshot?{ruleLineage:rulesSnapshot.lineage}:{})});db.exec('COMMIT')}catch(failure){db.exec('ROLLBACK');throw failure}
    return{source:sourceDto(get(row.id)),review:result}
   },
-  async status(input,request){const row=get(input.id,input);if(!row.engine_ref_kind||!row.latest_job_id)return{source:sourceDto(row),review:null};let review;try{review=await invokePrivacy(row.engine_ref_kind==='document'?'document-status':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request)}catch(failure){if(row.engine_ref_kind==='document'&&failure.code==='privacy_document_not_found')return{source:sourceDto(row),review:{status:'interrupted',deliveryAvailable:false,restartReviewRequired:true}};throw failure}return{source:sourceDto(row),review}},
-  async collect(input,request){const row=get(input.id,input);await assertCase(row.case_id,request);snapshot(row);if(!row.origin.startsWith('workspace-')||!row.engine_ref_kind||!row.latest_job_id)error('privacy_review_required',409);const result=await invokePrivacy(row.engine_ref_kind==='document'?'document-collect':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request);audit('privacy.source.collect',row.id,{reviewRef:row.latest_job_id,status:result.status});return{source:sourceDto(row),delivery:result}},
+  async status(input,request){
+   const row=get(input.id,input)
+   if(!row.engine_ref_kind||!row.latest_job_id)return{source:sourceDto(row),review:null}
+   let review
+   try{review=await invokePrivacy(row.engine_ref_kind==='document'?'document-status':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request)}
+   catch(failure){
+    if(row.engine_ref_kind==='document'&&failure.code==='privacy_document_not_found')return{source:sourceDto(row),review:{status:'interrupted',deliveryAvailable:false,restartReviewRequired:true}}
+    throw failure
+   }
+   if(review.status==='done'&&review.deliveryAvailable===true&&await isStale(row,request))review={...review,deliveryAvailable:false,reason:'source_revision_changed'}
+   return{source:sourceDto(row),review}
+  },
+  async collect(input,request){
+   const row=get(input.id,input);await assertCase(row.case_id,request)
+   const stale=await isStale(row,request)
+   if(!row.origin.startsWith('workspace-')||!row.engine_ref_kind||!row.latest_job_id)error(stale?'source_revision_changed':'privacy_review_required',409)
+   const result=await invokePrivacy(row.engine_ref_kind==='document'?'document-collect':'collect',row.engine_ref_kind==='document'?{documentId:row.latest_job_id}:{jobId:row.latest_job_id},request)
+   audit('privacy.source.collect',row.id,{reviewRef:row.latest_job_id,status:result.status})
+   return{source:sourceDto(row),delivery:stale||await isStale(row,request)?{...result,deliveryAvailable:false,reason:'source_revision_changed'}:result}
+  },
   async cancel(input,request){const row=get(input.id,input);if(!row.latest_job_id||!row.engine_ref_kind)error('privacy_review_required',409);if(row.engine_ref_kind==='text')error('privacy_text_cancel_owner_unavailable',409);const result=await invokePrivacy('document-cancel',{documentId:row.latest_job_id},request);audit('privacy.source.cancel',row.id,{reviewRef:row.latest_job_id});return{source:sourceDto(row),review:result}},
   history({kind='jobs',id}={}){
    const tables=new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(row=>row.name)),table=kind==='jobs'?'redaction_job':kind==='derivatives'?'redaction_derivative':null

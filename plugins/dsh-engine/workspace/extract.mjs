@@ -553,3 +553,24 @@ export async function extractFile(buffer, filename) {
   throw new Error(`不支持的文件类型：${extension === '' ? '(无扩展名)' : extension}`
     + `（可解析：${EXTRACTABLE_EXTENSIONS.join(' / ')}）`)
 }
+
+/** Inspect encryption before a PDF can enter the review job or the vault. */
+export async function pdfEncryptedState(buffer) {
+  let task
+  try {
+    if (!buffer.subarray(0, 1024).includes(Buffer.from('%PDF-'))) return 'uninspectable'
+    const pdf = await loadPdf()
+    const { getDocument } = await pdf.getResolvedPDFJS()
+    task = getDocument({ data: new Uint8Array(buffer), stopAtErrors: true, isEvalSupported: false })
+    const doc = await task.promise
+    const { info } = await doc.getMetadata()
+    if (info.EncryptFilterName) return 'encrypted'
+    if (info.EncryptFilterName !== null || !Number.isSafeInteger(doc.numPages) || doc.numPages < 1) return 'uninspectable'
+    await doc.getPage(1)
+    return 'ok'
+  } catch (failure) {
+    return failure.name === 'PasswordException' ? 'encrypted' : 'uninspectable'
+  } finally {
+    await task?.destroy()
+  }
+}

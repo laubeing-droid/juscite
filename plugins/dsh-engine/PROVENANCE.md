@@ -3223,3 +3223,9 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - 自写来源：本包施工单及主审补充。落点为 dsh-bundle 四件、引擎公开入口的两个 PDF 视觉导出、内置 staging 与合成验收段。
 - 同仓分发副本：dsh-bundle/vendor/packages/engine/{dist,lib} 和 dsh-bundle/vendor/python 由 P10-W60 引擎对应三棵目录逐字节复制，含 P10-W62 的视觉导出。LegalTech CC 原件的来源与 MIT 义务仍见 vendor/python/lcc/SOURCE.md 与同目录 LICENSE.txt，两个文件随树原样带入。无新增外部取材。
+
+### P10-W01 文档脱敏作业链
+
+- LegalTech CC v1.4.1 的 _support/tool/contract_app_server.py:104 文件名分离与回退规则转写至 workspace/vendor/legaltech-cc/safe-filename.mjs。控制字符过滤为本包适配；原许可证全文及来源见同目录。
+- 同版 _support/tool/contract_sensitive_detector.py:2542–2608 的 Markdown 行表/围栏读取适配至 workspace/privacy-rules.js，323–338 的排他建立用户副本适配至 workspace/privacy-control.js。MD 经公开 CLI 写入现有 JSON 规则，不覆盖用户已有副本。
+- legal-reasoning backend/app/models.py:271–284、backend/app/services/redaction.py:168–203 等为施工单行为线索。源版本绑定自写，确定性核验使用既有内置引擎；未取用 legal-reasoning 原码。

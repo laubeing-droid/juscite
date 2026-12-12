@@ -1,3 +1,4 @@
+import { pdfEncryptedState } from './extract.mjs'
 /** Local customer face only. M21 owns policy; the independent engine owns jobs/maps/review. */
 import { basename, extname, isAbsolute, join, resolve, dirname } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -105,7 +106,7 @@ async function runDocumentWorker(c) {
   const entry = realpathSync(join(c.root, 'packages/engine/dist/cli/lca.js'))
   const { createLocalAnonymizerService } = await import(pathToFileURL(realpathSync(join(c.root, 'packages/engine/dist/index.js'))).href)
   console.log('PRIVACY_DOCUMENT_PHASE=securing-vault')
-  const initializer = createLocalAnonymizerService({ vaultDir: c.vault })
+  const initializer = await createLocalAnonymizerService({ vaultDir: c.vault })
   await initializer.close()
   console.log('PRIVACY_DOCUMENT_PHASE=reading-file')
   const { mkdirSync } = await import('node:fs')
@@ -162,11 +163,11 @@ function createDocumentReviews(configuration) {
     if (normal(realpathSync.native(path)) !== normal(path) || lstatSync(path).isSymbolicLink()) fail('privacy_document_path_invalid', 503)
   }
   const snapshot = task => {
-    const ready = task.exitCode === 0 && task.outputPinned===true && existsSync(task.output) && !task.cancelled
-    return { documentId: task.id, sourceName: task.sourceName, phase: task.url ? 'reviewing' : task.phase, status: task.cancelled ? 'cancelled' : ready ? 'done'
+    const ready = task.exitCode === 0 && task.outputPinned===true && existsSync(task.output) && !task.cancelled && !task.cleanupFailed
+    return { documentId: task.id, sourceName: task.sourceName, phase: task.url ? 'reviewing' : task.phase, status: task.cleanupFailed ? 'cleanup_failed' : task.cancelled ? 'cancelled' : ready ? 'done'
       : task.exited ? 'failed' : task.url ? 'review_required' : 'preparing', deliveryAvailable: ready,
       ...(!task.exited && task.url ? { reviewUrl: task.url } : {}),
-      ...(task.exited && !ready && !task.cancelled ? { error: task.reason || 'privacy_document_not_signed' } : {}),
+      ...(task.cleanupFailed || (task.exited && !ready && !task.cancelled) ? { error: task.reason || 'privacy_document_not_signed' } : {}),
       outputExtension: task.outputExtension, outputMode: task.visual ? 'irreversible-visual-burn' : 'native-document-writeback',
       restoration: task.visual ? 'irreversible-visual-burn' : 'text-response-only-via-owner-cli',
       ...(task.ruleLineage?{ruleLineage:task.ruleLineage}:{}),
@@ -176,7 +177,7 @@ function createDocumentReviews(configuration) {
     const task=get(id)
     if(task.visual)fail('privacy_visual_review_scope_unavailable',409)
     if(snapshot(task).status!=='review_required')fail('privacy_review_not_editable',409)
-    const response=await fetch(new URL(body?'api/decision':'api/state',task.url),{
+    const response=await fetch(new URL(body?'/api/decision':'/api/state',task.url),{
       method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(10000),
       headers:{origin:new URL(task.url).origin,'x-lca-review':'1',...(body?{'content-type':'application/json'}:{})},
       ...(body?{body:JSON.stringify(body)}:{})})
@@ -224,7 +225,7 @@ function createDocumentReviews(configuration) {
         // Cancelling is permitted; no review/decision/apply/sign request exists here.
         let requested = false
         try {
-          const response = await fetch(new URL(task.visual ? 'api/cancel' : 'api/shutdown', task.url), {
+          const response = await fetch(new URL(task.visual ? 'api/cancel' : '/api/shutdown', task.url), {
             method: 'POST', headers: { origin: new URL(task.url).origin, 'x-lca-review': '1', connection: 'close' },
             redirect: 'error', signal: AbortSignal.timeout(3000),
           })
@@ -248,8 +249,8 @@ function createDocumentReviews(configuration) {
       try { runtime(); return { configured: true, readiness: 'unverified_until_submit', supportedExtensions: [...PRIVACY_DOCUMENT_EXTENSIONS], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
       catch (error) { return { configured: false, reason: error instanceof PrivacyError ? error.code : 'privacy_document_unavailable', supportedExtensions: [], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
     },
-    submit(input, textReview = false, rulesSnapshot) {
-      const c = runtime(), requestedExtension = typeof input.fileName === 'string' ? extname(input.fileName).toLowerCase() : ''
+    async submit(input, textReview = false, rulesSnapshot) {
+      const requestedExtension = typeof input.fileName === 'string' ? extname(input.fileName).toLowerCase() : ''
       if (!(textReview ? PRIVACY_TEXT_EXTENSIONS : PRIVACY_DOCUMENT_EXTENSIONS).includes(requestedExtension)) fail('privacy_document_format_unsupported', 415)
       const extension = textReview ? '.txt' : requestedExtension
       const encoded = input.contentBase64
@@ -264,13 +265,18 @@ function createDocumentReviews(configuration) {
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { fail('privacy_file_encoding_invalid', 415) }
         if (text.includes('\0')) fail('privacy_file_encoding_invalid', 415)
       }
+      if (extension === '.pdf') {
+        const state = await pdfEncryptedState(bytes)
+        if (state !== 'ok') fail('privacy_pdf_' + state)
+      }
+      const c = runtime()
       const id = 'privacy-' + randomUUID(), visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
       const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
       const task = { id, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
         ruleLineage:rulesSnapshot?.lineage,
         output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
-      const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
+      const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'JUSCITE_PYTHON', 'PYTHONUTF8', 'PYTHONIOENCODING', 'PYTHONDONTWRITEBYTECODE'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
       // Reuse Electron only when this very process already proves its Node mode.
       // Never launch a bare application executable after stripping this mode flag.
       if (process.versions.electron && resolve(c.executable) === resolve(process.execPath)) env.ELECTRON_RUN_AS_NODE = '1'
@@ -299,6 +305,7 @@ function createDocumentReviews(configuration) {
       })
       child.stderr.on('data', data => {
         const message = data.toString('utf8')
+        if (extension === '.pdf' && message.includes('读取 PDF 需要 pdfplumber 或 pypdf')) task.reason = 'privacy_pdf_review_dependency_unavailable'
         for (const reason of ['privacy_document_node26_required', 'privacy_rules_snapshot_invalid', 'model_unavailable', 'ner_disabled', 'runtime_dependency_absent', 'vault_security_initialization_failed', 'vault_root_not_exclusive']) {
           if (message.includes(reason)) task.reason = reason
         }
@@ -309,7 +316,11 @@ function createDocumentReviews(configuration) {
       child.stdin.end(rulesSnapshot?JSON.stringify({contentBase64:bytes.toString('base64'),rules:rulesSnapshot.document}):bytes)
       return snapshot(task)
     },
-    status(id) { return snapshot(get(id)) },
+    async status(id,retryCleanup) {
+      const task=get(id)
+      if(retryCleanup===true&&task.cleanupFailed){await this.close(id);return{documentId:id,status:'cleaned',deliveryAvailable:false}}
+      return snapshot(task)
+    },
     reviewState:id=>reviewRequest(id),
     keep:(id,index)=>reviewRequest(id,{op:'annotate',index,action:'keep'}),
     async collect(id) {
@@ -362,16 +373,21 @@ function createDocumentReviews(configuration) {
       await closeViews(task)
       return snapshot(task)
     },
-    async close() {
-      const results = await Promise.allSettled([...jobs.values()].map(async task => {
+    async close(id) {
+      const ownedJobs = id?[get(id)]:[...jobs.values()]
+      const results = await Promise.allSettled(ownedJobs.map(async task => {
           await stop(task)
           await closeViews(task)
           // Only our generated gateway directory; independent matters, maps and approvals remain owned there.
           if (dirname(task.work) !== join(resolve(configuration.vaultDir), 'gateway', 'juscite-document-review')) fail('privacy_document_path_invalid', 503)
           if (existsSync(task.work)) { owned(task.work); await rm(task.work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
       }))
+      for (const [index, result] of results.entries()) {
+        const task = ownedJobs[index]
+        if (result.status === 'fulfilled') jobs.delete(task.id)
+        else { task.cleanupFailed = true; task.reason = 'privacy_document_cleanup_failed' }
+      }
       if (results.some(result => result.status === 'rejected')) fail('privacy_document_cleanup_failed', 503)
-      jobs.clear()
     },
   }
 }
@@ -455,8 +471,8 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
             value = await state(owner)
           } else if (action === 'review-submit' || action.startsWith('document-')) {
             if (!['document-status', 'document-cancel'].includes(action)) await requireOffline(owner)
-            if (action === 'review-submit' || action === 'document-submit') value = documents.submit(input, action === 'review-submit')
-            else if (action === 'document-status') value = documents.status(input.documentId)
+            if (action === 'review-submit' || action === 'document-submit') value = await documents.submit(input, action === 'review-submit')
+            else if (action === 'document-status') value = await documents.status(input.documentId,input.retryCleanup)
             else if (action === 'document-collect') value = await documents.collect(input.documentId)
             else if (action === 'document-restore') value = await documents.restore(input.documentId, input.text)
             else value = await documents.cancel(input.documentId)

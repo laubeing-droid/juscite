@@ -357,6 +357,9 @@ import { Recording } from './voice/audio.ts'
     access_login_required: '请先登录本机账户。', access_step_up_required: '此操作需要重新验证身份。'
     , privacy_document_not_configured: '尚未接入原格式文件的本机复核入口。', privacy_document_node26_required: '原格式复核需要已核实的 Node 26 运行器，当前任务未启动。',
     privacy_document_cli_unavailable: '本机脱敏器的公开复核入口不可用。', privacy_document_not_found: '此任务已随本机服务结束，请重新选择材料。',
+    source_revision_changed: '源已更新须重审，请刷新并重新选取原件。',
+    privacy_pdf_encrypted: '此 PDF 已加密，无法提交复核。', privacy_pdf_uninspectable: '此 PDF 无法可靠读取，未提交复核。',
+    privacy_pdf_review_dependency_unavailable: '本机缺少 PDF 复核组件，未生成交付文件。',
     privacy_document_not_signed: '复核尚未签署，没有可领取的原格式文件。', privacy_document_restore_irreversible: 'PDF 与图片采用不可逆烧录，不能还原原值。',
     privacy_document_format_unsupported: '请选择支持的 Word、表格、PDF 或图片文件。'
     ,privacy_rules_not_configured:'尚未配置同一本机规则文件，请在本机引擎设置中保存路径并重启。',privacy_source_changed:'保留的来源文件已改变，不能领取；请重新登记原件。',privacy_review_cancel_required:'请先取消当前复核，再重新处理。',privacy_pending_revision_conflict:'这条记录已更新，请刷新后再操作。',privacy_rule_context_selection_required:'此案件有多个有效规则域，请明确选择本次复核上下文。',privacy_context_archived:'原绑定上下文已归档，请明确选择可用上下文后重开复核。',privacy_rule_context_case_mismatch:'所选规则上下文属于其他案件，不能用于此材料。',privacy_legacy_rule_migration_required:'本次作用域尚有未迁入旧规则，请到规则管理明确迁入原作用域后再复核。',privacy_scope_revision_conflict:'专用规则版本已改变，请重新载入后操作。',privacy_pending_attachment_reselection_required:'请明确确认旧附件由当前选择的来源替代。',rules_revision_conflict:'全局规则已改变，请重新载入表单再保存。'
@@ -368,7 +371,7 @@ import { Recording } from './voice/audio.ts'
   async function privacyRequest(action, body) {
     const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(privacyUrl + action, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
     const value = JSON.parse(r.body)
-    if (!r.ok || value.ok === false) throw new Error(privacyMessages[value.error] || '本机隐私操作未完成，请刷新状态或重试。')
+    if (!r.ok || value.ok === false) throw Object.assign(new Error(privacyMessages[value.error] || '本机隐私操作未完成，请刷新状态或重试。'),{errors:value.errors})
     return value
   }
   function refreshPrivacy() {
@@ -416,11 +419,12 @@ import { Recording } from './voice/audio.ts'
     const configuration = state?.documents, tasks = configuration?.tasks || []
     const textMode=inputMode!=='document',storagePrefix=textMode?'juscite.privacy.text':'juscite.privacy'
     const fileInput = useRef(null)
+    const [library,setLibrary]=useState(null),[libraryDoc,setLibraryDoc]=useState(null)
     const [file, setFile] = useState(null),[text,setText]=useState(''), [current, setCurrent] = useState(null), [savedId, setSavedId] = useState(() => localStorage.getItem(storagePrefix+'.documentId') || '')
     const [sourceId,setSourceId]=useState(()=>localStorage.getItem(storagePrefix+'.sourceId')||''),[caseId,setCaseId]=useState(navigationTarget?.caseId||''),[contextId,setContextId]=useState('')
     const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [responseText, setResponseText] = useState('')
     const active = current && ['preparing', 'review_required'].includes(current.status)
-    const labels = { preparing: '正在准备', review_required: '等待人工复核与签署', done: '已签署，可领取', failed: '未完成', cancelled: '已取消',interrupted:'上轮复核已中断，须重新复核' }
+    const labels = { preparing: '正在准备', review_required: '等待人工复核与签署', done: '已签署，可领取', failed: '未完成', cancelled: '已取消',cleanup_failed:'清理失败',cleaned:'已清理',interrupted:'上轮复核已中断，须重新复核' }
     const phases = { starting: '准备任务', 'loading-engine': '加载本机引擎', 'securing-vault': '准备私有存储', 'reading-file': '读取所选文件', 'opening-review': '打开本机复核', reviewing: '等待逐项复核与签署' }
     useEffect(() => {
       if (current || file || !configuration) return
@@ -447,12 +451,28 @@ import { Recording } from './voice/audio.ts'
     async function submit() {
       if (active) throw new Error('请先完成或取消当前复核任务，再提交下一份文件。')
       if(inputMode==='text'&&!text.trim())throw Error('请粘贴需要复核的正文。')
-      if(inputMode!=='text'&&!file)throw Error('请选择需要在本机复核的文件。')
+      if(inputMode!=='text'&&!file&&!libraryDoc)throw Error('请选择需要在本机复核的文件。')
       if(file&&file.size>configuration.maxFileBytes)throw Error('文件超过 20 MB 上限。')
-      const bytes=inputMode==='text'?new TextEncoder().encode(text):new Uint8Array(await file.arrayBuffer())
-      const registered=await privacyRequest('source-register',{fileName:inputMode==='text'?'粘贴材料.txt':file.name,contentBase64:encodePrivateBytes(bytes),caseId:caseId||null})
-      consumeSource(await privacyRequest('source-review',{id:registered.source.id,ruleContextId:contextId||null}));setText('');setFile(null); if (fileInput.current) fileInput.current.value = ''; await refreshPrivacy()
+      let registered
+      if(libraryDoc){
+        registered=await privacyRequest('source-document',{documentId:libraryDoc.id,originKind:'docs-docx',expectedRevision:libraryDoc.revision,caseId:caseId||undefined})
+      }else{
+        const bytes=inputMode==='text'?new TextEncoder().encode(text):new Uint8Array(await file.arrayBuffer())
+        registered=await privacyRequest('source-register',{fileName:inputMode==='text'?'粘贴材料.txt':file.name,contentBase64:encodePrivateBytes(bytes),caseId:caseId||null})
+      }
+      consumeSource(await privacyRequest('source-review',{id:registered.source.id,ruleContextId:contextId||null}))
+      setText('');setFile(null);setLibraryDoc(null)
+      if(fileInput.current)fileInput.current.value=''
+      await refreshPrivacy()
       setNotice('任务已在本机启动。请逐项复核并签署，未签署时不能领取文件。')
+    }
+    async function loadLibrary(){
+      setLibraryDoc(null)
+      const params=new URLSearchParams({limit:'100',...(caseId?{caseId}:{})})
+      const result=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/documents?'+params,'GET')
+      const value=JSON.parse(result.body)
+      if(!result.ok||!value.ok)throw Error('未能读取本机文书库。')
+      setLibrary(value.documents.filter(doc=>/\.docx$/i.test(doc.attachment_path)&&Number.isSafeInteger(doc.revision)))
     }
     return h('div', { 'data-document-privacy': '' },
       error && h('p', { role: 'alert', className: 'juscite-privacy-error' }, error), notice && h('p', { role: 'status', className: 'juscite-privacy-feedback' }, notice),
@@ -460,28 +480,36 @@ import { Recording } from './voice/audio.ts'
         h('section', { className: 'juscite-privacy-section' }, h('h2', null, textMode?'正文材料':'原格式文件'),
           inputMode==='text'?h('label',null,'待脱敏文字',h('textarea',{value:text,rows:10,maxLength:state?.maxChars,disabled:busy||Boolean(active),onChange:event=>setText(event.target.value),'aria-label':'待脱敏文字'})):
           h('div', { className: 'juscite-privacy-upload' }, textMode?'UTF-8 文本文件':'Word、表格、PDF 或图片',
-            h('input', { ref: fileInput, hidden: true, type: 'file', accept: (textMode?state?.supportedExtensions:configuration?.supportedExtensions)?.join(','), disabled: busy || Boolean(active)|| !configuration?.configured, 'aria-label': textMode?'选择本机文本文件':'选择原格式脱敏文件', onChange: event => {const chosen=event.target.files[0];if(chosen)setFile(chosen)} }),
+            h('input', { ref: fileInput, hidden: true, type: 'file', accept: (textMode?state?.supportedExtensions:configuration?.supportedExtensions)?.join(','), disabled: busy || Boolean(active)|| !configuration?.configured, 'aria-label': textMode?'选择本机文本文件':'选择原格式脱敏文件', onChange: event => {const chosen=event.target.files[0];if(chosen){setFile(chosen);setLibraryDoc(null)}} }),
             button(textMode?'选择文本文件':'选择原格式文件', () => fileInput.current?.click(), { disabled: busy ||Boolean(active)|| !configuration?.configured }),
             h('span', null, file?.name || '文件留在本机，先复核再领取')),
+          !textMode&&h(React.Fragment,null,button('从文书库选取 Word 原件',()=>run(loadLibrary),{disabled:busy||Boolean(active)||!configuration?.configured}),
+            library&&(library.length?h('label',null,'文书库 Word 原件',h('select',{style:control,value:libraryDoc?.id||'',disabled:busy||Boolean(active),onChange:event=>{
+              const selected=library.find(row=>row.id===event.target.value)||null
+              setLibraryDoc(selected)
+              if(selected){setFile(null);if(fileInput.current)fileInput.current.value=''}
+            }},h('option',{value:''},'选择文书'),library.map(row=>h('option',{key:row.id,value:row.id},row.title+' · 版本 '+row.revision)))):h('p',null,'没有可选的 Word 原件。'))),
           h('p', { className: 'juscite-privacy-help' },textMode?'正文和 UTF-8 文本文件使用同一来源、作用域及公开 CLI 复核；输出 TXT，最长 20 MB，页面仅预览不超过 20 万字的已签稿。':configuration?.configured ? '支持 ' + configuration.supportedExtensions.join('、') + '，每份最多 20 MB。Word 与表格按原格式写回；PDF 和图片为不可逆烧录。' : '原格式复核尚未接入。'),
-          h(PrivacyRuleBinding,{caseId,onCaseChange:setCaseId,contextId,onContextChange:setContextId,disabled:busy||Boolean(active)}),
-          button(busy ? '正在提交…' : textMode?'创建本机复核任务':'开始本机文件复核', () => run(submit), { className: 'juscite-privacy-button primary', disabled: busy || !enabled || !configuration?.configured ||(inputMode==='text'?!text.trim():!file)|| Boolean(active) }),
+          h(PrivacyRuleBinding,{caseId,onCaseChange:value=>{setCaseId(value);setLibrary(null);setLibraryDoc(null)},contextId,onContextChange:setContextId,disabled:busy||Boolean(active)}),
+          button(busy ? '正在提交…' : textMode?'创建本机复核任务':'开始本机文件复核', () => run(submit), { className: 'juscite-privacy-button primary', disabled: busy || !enabled || !configuration?.configured ||(inputMode==='text'?!text.trim():!file&&!libraryDoc)|| Boolean(active) }),
           active && h('p', { className: 'juscite-privacy-help' }, '当前复核尚在进行。可切换页面后回来处理；请先完成或取消，再提交下一份文件。'),
           h('p', { className: 'juscite-privacy-help' }, '关闭本机服务会结束未完成任务。源文件不会被覆盖，复核与映射仍由本机脱敏器保管。')),
         h('section', { className: 'juscite-privacy-section' }, h('h2', null, textMode?'正文复核与交付':'复核与原格式交付'),
           !current ? h('p', { className: 'juscite-privacy-empty' }, '选择文件并开启隐私保护后，在本机逐项复核。签署前没有可领取的交付文件。')
-            : h(React.Fragment, null, h('h3', { 'aria-live': 'polite' }, labels[current.status]), h('p', { className: 'juscite-privacy-job' }, current.sourceName || current.documentId),
+            : h(React.Fragment, null, h('h3', { 'aria-live': 'polite' }, current.reason==='source_revision_changed'?'源已更新须重审':labels[current.status]), h('p', { className: 'juscite-privacy-job' }, current.sourceName || current.documentId),
               current.status === 'preparing' && h('p', { className: 'juscite-privacy-help' }, phases[current.phase] || '正在准备本机复核'),
               current.ruleLineage&&h('p',{className:'juscite-privacy-help'},'本轮已冻结全局、上下文及来源规则版本；更改规则不会改动在审材料。'),
               current.status === 'failed' && h('p', { role: 'alert', className: 'juscite-privacy-error' }, privacyMessages[current.error] || '本机复核未完成，未提供交付文件。请核对引擎与材料后重新提交。'),
               current.reviewUrl && button(textMode?'打开正文本机复核':'打开原格式本机复核', () => run(() => openPrivacyUrl(current.reviewUrl)), { className: 'juscite-privacy-button primary' }),
               sourceId&&current.status==='review_required'&&current.outputMode!=='irreversible-visual-burn'&&h(PrivacyReviewDecisions,{source:{id:sourceId,reviewRef:current.documentId},enabled,onPaused:setNotice}),
               active && button(textMode?'取消当前正文任务':'取消当前文件任务', () => run(async () => { await sourceAction('job-cancel','document-cancel');await refreshPrivacy(); setNotice('任务已取消，本机复核进程已退出。') })),
-              button('刷新文件任务', () => run(()=>sourceAction('job-review','document-status'))),
+              current.reason==='source_revision_changed'&&h('p',{role:'status'},'旧签署副本仅供历史查阅。'),
+              current.status==='cleanup_failed'&&button('重试清理',()=>run(async()=>remember(await privacyRequest('document-status',{documentId:current.documentId,retryCleanup:true})))),
+              current.status!=='cleaned'&&button('刷新文件任务', () => run(()=>sourceAction('job-review','document-status'))),
               sourceId&&['interrupted','cancelled','failed','done'].includes(current.status)&&button('重新打开本机复核',()=>run(async()=>consumeSource(await privacyRequest('source-review',{id:sourceId,restart:true,ruleContextId:contextId||null}))),{disabled:busy||!enabled}),
-              current.status !== 'cancelled' && button(current.deliveryAvailable ? textMode?'下载已签署正文 TXT':'领取已签署原格式文件' : '检查签署并领取文件', () => run(async () => {
+              !['cancelled','cleanup_failed','cleaned'].includes(current.status) && button(current.reason==='source_revision_changed'?'领取历史签署副本':current.deliveryAvailable ? textMode?'下载已签署正文 TXT':'领取已签署原格式文件' : '检查签署并领取文件', () => run(async () => {
                 const value = await sourceAction('job-collect','document-collect')
-                if (value.downloadUrl) { await openPrivacyUrl(value.downloadUrl); setNotice('已打开本机下载，交付文件保持其支持的原格式。') }
+                if (value.downloadUrl) { await openPrivacyUrl(value.downloadUrl); setNotice(value.reason==='source_revision_changed'?'已打开历史签署副本。':'已打开本机下载，交付文件保持其支持的原格式。') }
                 else setNotice('尚无签署后的交付文件，请在本机复核页完成必需项并签署。')
               }), { className: current.deliveryAvailable ? 'juscite-privacy-button primary' : 'juscite-privacy-button', disabled: busy || !enabled }),
               textMode&&current.deliveryAvailable&&typeof current.sanitizedText==='string'&&h('div',null,h('label',null,'已签署脱敏稿',h('textarea',{readOnly:true,rows:9,value:current.sanitizedText,'aria-label':'已签署脱敏稿'})),button('复制已签署脱敏稿',()=>run(async()=>{await navigator.clipboard.writeText(current.sanitizedText);setNotice('已复制本机签署稿；未向模型发送。')}))),
@@ -552,7 +580,7 @@ import { Recording } from './voice/audio.ts'
     const [tab,setTab]=useState('configuration'),[configuration,setConfiguration]=useState(null),[engineRoot,setEngineRoot]=useState(''),[vault,setVault]=useState(''),[rulesPath,setRulesPath]=useState(''),[policy,setPolicy]=useState('balanced')
     const [sources,setSources]=useState([]),[pending,setPending]=useState([]),[history,setHistory]=useState([]),[rules,setRules]=useState(null),[globalDraftRevision,setGlobalDraftRevision]=useState(null),[contexts,setContexts]=useState([]),[selected,setSelected]=useState(null)
     const [pattern,setPattern]=useState(''),[ruleId,setRuleId]=useState(''),[ruleLabel,setRuleLabel]=useState(''),[track,setTrack]=useState('mask'),[blacklist,setBlacklist]=useState(''),[whitelist,setWhitelist]=useState(''),[password,setPassword]=useState(''),[ruleFile,setRuleFile]=useState(null),[replace,setReplace]=useState(false)
-    const [whitelistEntityType,setWhitelistEntityType]=useState('')
+    const [whitelistEntityType,setWhitelistEntityType]=useState(''),[mdFile,setMdFile]=useState(null),[mdErrors,setMdErrors]=useState([])
     const [prompt,setPrompt]=useState(''),[pendingCaseId,setPendingCaseId]=useState(''),[pendingContextId,setPendingContextId]=useState(''),[confirmAttachments,setConfirmAttachments]=useState(false),[selectedSources,setSelectedSources]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
     const load=async()=>{
       if(tab==='configuration'){if(typeof window.dsGui.getAnonymizerConfiguration!=='function')throw Error('当前桌面版本没有本机引擎配置入口。');const value=await window.dsGui.getAnonymizerConfiguration();setConfiguration(value);setEngineRoot(value.documentReview.engineRoot||'');setVault(value.documentReview.vaultDir);setRulesPath(value.documentReview.rulesFile);setPolicy(value.policy)}
@@ -566,7 +594,7 @@ import { Recording } from './voice/audio.ts'
     const apply=async change=>{await privacyRequest('rules-apply',{revision:globalDraftRevision??rules.revision,...change});await load();setNotice('已更新同一本机规则文件。后续 CLI 复核使用新版本；现有已启动任务不会偷偷换规则。')}
     const metadataChanged=async()=>{const values=await Promise.all([privacyRequest('contexts'),privacyRequest('rules'),privacyRequest('sources?pageSize=500')]);setContexts(values[0].contexts);setRules(values[1]);setSources(values[2].sources)}
     const inspect=async(source,action)=>{const value=await privacyRequest(action,{id:source.id,...(action==='source-review'?{restart:true}:{})});setSelected({...value,kind:'source'});await load();const result=value.review||value.delivery;if(result?.downloadUrl)await openPrivacyUrl(result.downloadUrl)}
-    const showReview=value=>{if(!value)return null;return h('div',null,h('p',{role:'status'},value.status==='interrupted'?'复核已中断，必须重新复核。':value.status==='done'?'已签署，可本机领取。':'尚未签署或未完成复核，不可交付。'),value.outputMode==='irreversible-visual-burn'&&h('p',{className:'juscite-privacy-help'},'PDF 和图片请在本机视觉复核页逐框处理；输出不可逆，不在此记住文字误报。'),value.reviewUrl&&button('打开选中记录的本机复核',()=>openPrivacyUrl(value.reviewUrl)),value.downloadUrl&&button('打开已签署本机文件',()=>openPrivacyUrl(value.downloadUrl)))}
+    const showReview=value=>{if(!value)return null;return h('div',null,h('p',{role:'status'},value.reason==='source_revision_changed'?'源已更新须重审。可领取历史签署副本。':value.status==='cleanup_failed'?'清理失败。':value.status==='interrupted'?'复核已中断，必须重新复核。':value.status==='done'?'已签署，可本机领取。':'尚未签署或未完成复核，不可交付。'),value.outputMode==='irreversible-visual-burn'&&h('p',{className:'juscite-privacy-help'},'PDF 和图片请在本机视觉复核页逐框处理；输出不可逆，不在此记住文字误报。'),value.status==='cleanup_failed'&&button('重试清理',async()=>{await privacyRequest('document-status',{documentId:value.documentId,retryCleanup:true});await inspect(selected.source,'job-review')}),value.reviewUrl&&button('打开选中记录的本机复核',()=>openPrivacyUrl(value.reviewUrl)),value.downloadUrl&&button('打开已签署本机文件',()=>openPrivacyUrl(value.downloadUrl)))}
     return h('section',{'data-privacy-administration':''},h('h2',null,'本机引擎与资料管理'),h('div',{className:'juscite-privacy-source'},[['configuration','引擎设置'],['sources','来源与待发'],['rules','规则']].map(([key,label])=>button(label,async()=>{setTab(key);setSelected(null);setError('')},{key,'aria-pressed':tab===key}))),
       error&&h('p',{role:'alert',className:'juscite-privacy-error'},error),notice&&h('p',{role:'status',className:'juscite-privacy-feedback'},notice),
       tab==='configuration'?h('section',null,h('p',{className:'juscite-privacy-help'},'软件接入不代表模型可用。保存会重启本机服务并结束未完成的复核；已登记来源仍保留。原文和身份映射不会发往模型。'),configuration&&h('form',{onSubmit:event=>{event.preventDefault();void run(async()=>{if(!confirm('保存并重新连接本机脱敏服务？进行中的复核将结束，原件和已登记记录会保留。'))return;if(typeof window.jusciteEnsureStepUp!=='function'||await window.jusciteEnsureStepUp()===false)throw Error('需要重新验证本机身份。');const value=await window.dsGui.setAnonymizerConfiguration({engineRoot,vaultDir:vault,rulesFile:rulesPath,policy});setConfiguration(value);setEngineRoot(value.documentReview.engineRoot||'');const auditPartial=value.nativeAudit?.recorded===false;if(value.restartRequired){const reply=await window.dsGui.reconnectRuntime({forceRestart:true});if(reply?.ready!==true)throw Error((auditPartial?'设置已保存，操作日志未落账；':'配置已保存，')+'但本机服务尚未就绪；未声称已应用。')}await refreshPrivacy();setNotice((auditPartial?'设置已保存，操作日志未落账。':'已保存并等待到本机服务就绪。')+'请再核对当前引擎状态；这不代表模型或交付已就绪。')})}},
@@ -576,9 +604,21 @@ import { Recording } from './voice/audio.ts'
       :tab==='rules'?h('section',null,h('p',{className:'juscite-privacy-help'},'此处管理全局、上下文和来源规则，原旧规则需明确迁入原作用域。正常来源复核使用版本快照；历史独立文本工具不会被冒充为支持专用规则。'),rules&&h(React.Fragment,null,h(PrivacyScopedRules,{contexts,sources,legacyRules:rules.legacy?.rules||[],globalRevision:rules.revision,onMetadataChanged:metadataChanged}),h('h3',null,'全局规则'),button('重新载入全局规则表单',load),h('p',null,'当前版本：',rules.revision),h('div',{style:{overflowX:'auto'}},h('table',{style:{width:'100%',textAlign:'left'}},h('thead',null,h('tr',null,['名称 / ID','模式','状态','操作'].map(label=>h('th',{key:label},label)))),h('tbody',null,rules.rules.map(rule=>h('tr',{key:rule.id},h('td',null,rule.label||rule.id),h('td',null,h('code',null,rule.pattern)),h('td',null,rule.enabled===false?'停用':'启用'),h('td',null,button('编辑 '+rule.id,async()=>{setRuleId(rule.id);setPattern(rule.pattern);setRuleLabel(rule.label||'');setTrack(rule.track||'mask')}),button(rule.enabled===false?'启用 '+rule.id:'停用 '+rule.id,()=>apply({update:[{...rule,enabled:rule.enabled===false}]})),button('删除 '+rule.id,async()=>{if(confirm('删除这条全局规则？'))await apply({remove:[rule.id]})}))))))),
         h('form',{onSubmit:event=>{event.preventDefault();void run(async()=>{const rule={id:ruleId,pattern,label:ruleLabel,track,enabled:true};await apply(rules.rules.some(item=>item.id===ruleId)?{update:[rule]}:{add:[rule]});setRuleId('');setPattern('');setRuleLabel('')})}},h('label',null,'规则 ID',h('input',{style:control,required:true,value:ruleId,onChange:event=>setRuleId(event.target.value),'aria-label':'规则 ID'})),h('label',null,'匹配正则',h('input',{style:control,required:true,value:pattern,onChange:event=>setPattern(event.target.value),'aria-label':'匹配正则'})),h('label',null,'规则名称',h('input',{style:control,value:ruleLabel,onChange:event=>setRuleLabel(event.target.value)})),h('label',null,'处理轨道',h('select',{style:control,value:track,onChange:event=>setTrack(event.target.value)},h('option',{value:'mask'},'遮盖'),h('option',{value:'replace'},'代号替换'))),h('button',{type:'submit',className:'juscite-privacy-button primary',disabled:busy},'保存规则')),
         h(PrivacyWhitelistType,{types:rules.entityTypes,value:whitelistEntityType,onChange:setWhitelistEntityType,label:'全局白名单敏感类型'}),h('p',null,'新增或从旧包导入白名单必须明确类型；高风险类型不能加入持久白名单。每批新增值按所选类型核对。'),h('div',{className:'juscite-privacy-columns'},h('label',null,'黑名单（每行一个完整值）',h('textarea',{value:blacklist,onChange:event=>setBlacklist(event.target.value),'aria-label':'规则黑名单'})),h('label',null,'白名单（每行一个完整值）',h('textarea',{value:whitelist,onChange:event=>setWhitelist(event.target.value),'aria-label':'规则白名单'}))),button('保存黑白名单',()=>{const values=text=>[...new Set(text.split('\n').map(value=>value.trim()).filter(Boolean))],nextBlack=values(blacklist),nextWhite=values(whitelist);return apply({whitelistEntityType,blacklist:{add:nextBlack.filter(value=>!rules.blacklist.includes(value)),remove:rules.blacklist.filter(value=>!nextBlack.includes(value))},whitelist:{add:nextWhite.filter(value=>!rules.whitelist.includes(value)),remove:rules.whitelist.filter(value=>!nextWhite.includes(value))}})}),
+        h('details',null,h('summary',null,'Markdown 规则清单'),
+          button('导出 MD',async()=>{const value=await privacyRequest('rules-export',{format:'markdown'});downloadPrivateBytes(new TextEncoder().encode(value.content),'privacy-rules.md')}),
+          h('input',{type:'file',accept:'.md,text/markdown','aria-label':'选择 Markdown 规则清单',onChange:event=>{setMdFile(event.target.files[0]||null);setMdErrors([])}}),
+          button('导入 MD',async()=>{
+            setMdErrors([])
+            if(mdFile.size>6*1024*1024)throw Error('规则清单超过 6 MB 上限。')
+            if(!confirm('用此 Markdown 清单替换当前全局规则？'))return
+            try{await privacyRequest('rules-import',{format:'markdown',content:await mdFile.text(),revision:globalDraftRevision??rules.revision,confirmReplace:true,whitelistEntityType})}
+            catch(failure){if(!failure.errors?.length)throw failure;setMdErrors(failure.errors);return}
+            setMdFile(null);await load();setNotice('已校验并导入全局规则。')
+          },{disabled:busy||!mdFile}),
+          mdErrors.length>0&&h('ul',{role:'alert'},mdErrors.map(({line,code})=>h('li',{key:line+'-'+code},'第 '+line+' 行 '+code)))),
         h('details',null,h('summary',null,'加密规则包导入 / 导出'),h('label',null,'规则包密码',h('input',{style:control,type:'password',autoComplete:'new-password',value:password,onChange:event=>setPassword(event.target.value),'aria-label':'规则包密码'})),button('导出加密规则包',async()=>{const value=await privacyRequest('rules-export',{password});downloadPrivateBytes(Uint8Array.from(atob(value.contentBase64),character=>character.charCodeAt(0)),'privacy-rules.lvrules');setPassword('')}),h('input',{type:'file',accept:'.lvrules','aria-label':'选择加密规则包',onChange:event=>setRuleFile(event.target.files[0]||null)}),h('label',null,h('input',{type:'checkbox',checked:replace,onChange:event=>setReplace(event.target.checked)}),'确认用此包替换当前全局规则'),button('导入加密规则包',async()=>{await privacyRequest('rules-import',{password,whitelistEntityType,contentBase64:encodePrivateBytes(new Uint8Array(await ruleFile.arrayBuffer())),revision:globalDraftRevision??rules.revision,confirmReplace:replace});setPassword('');setRuleFile(null);setReplace(false);await load();setNotice('已由公开规则 owner 原子校验并导入。')},{disabled:busy||!ruleFile||!replace})),
         h('p',{className:'juscite-privacy-help'},'旧规则 ',rules.legacy?.count||0,' 条；上下文 ',contexts.length,' 个。未迁入的适用旧规则会拦住复核，不会静默忽略。'),rules.legacy?.rules.map(rule=>h('p',{key:rule.id},(rule.contextName||rule.scope)+' · '+rule.entityType+' · '+rule.valuePreview+(rule.migratedTo?' · 已明确迁入，旧行保留只读':' · 待明确迁入，原行只读')))))
-      :h('section',null,button('刷新来源与待发记录',load),h('h3',null,'已登记来源'),sources.length?h('ul',null,sources.map(source=>h('li',{key:source.id},h('strong',null,source.displayName),' · ',source.legacy?'旧记录，需当前复核':source.caseId?'已关联案件':'本机材料',button('查看 '+source.displayName,()=>inspect(source,'job-review')),button('复核 '+source.displayName,()=>inspect(source,'source-review'),{disabled:busy||!enabled}),button('取消 '+source.displayName,()=>inspect(source,'job-cancel')),button('领取 '+source.displayName,()=>inspect(source,'job-collect'),{disabled:busy||!enabled})))):h('p',null,'尚未登记来源。使用原格式文件入口提交后，来源会保留在这里。'),selected?.kind==='source'&&showReview(selected.review||selected.delivery),selected?.kind==='source'&&selected.review?.status==='review_required'&&selected.review.outputMode!=='irreversible-visual-burn'&&h(PrivacyReviewDecisions,{source:selected.source,enabled,onPaused:setNotice}),
+      :h('section',null,button('刷新来源与待发记录',load),h('h3',null,'已登记来源'),sources.length?h('ul',null,sources.map(source=>h('li',{key:source.id},h('strong',null,source.displayName),' · ',source.legacy?'旧记录，需当前复核':source.caseId?'已关联案件':'本机材料',source.lineage?.docRevision!=null&&h('span',null,' · 版本 '+source.lineage.docRevision),selected?.source?.id===source.id&&(selected.delivery||selected.review)?.reason==='source_revision_changed'&&h('strong',null,' · 源已更新须重审'),button('查看 '+source.displayName,()=>inspect(source,'job-review')),button('复核 '+source.displayName,()=>inspect(source,'source-review'),{disabled:busy||!enabled}),button('取消 '+source.displayName,()=>inspect(source,'job-cancel')),button('领取 '+source.displayName,()=>inspect(source,'job-collect'),{disabled:busy||!enabled})))):h('p',null,'尚未登记来源。使用原格式文件入口提交后，来源会保留在这里。'),selected?.kind==='source'&&showReview(selected.review||selected.delivery),selected?.kind==='source'&&selected.review?.status==='review_required'&&selected.review.outputMode!=='irreversible-visual-burn'&&h(PrivacyReviewDecisions,{source:selected.source,enabled,onPaused:setNotice}),
         h('h3',null,'加密待发材料'),h('p',{className:'juscite-privacy-help'},'这里只保存在本机，仍须提示稿和每份附件分别复核签署。领取仅打开本机文件，绝不自动发送给模型。'),h('form',{onSubmit:event=>{event.preventDefault();void run(async()=>{await privacyRequest('pending-save',{scope:'chat',prompt,sourceIds:selectedSources,caseId:pendingCaseId||null,ruleContextId:pendingContextId||null});setPrompt('');setSelectedSources([]);await load();setNotice('已加密保存待发材料；尚未交付或发送。')})}},h('label',null,'待发提示文字',h('textarea',{value:prompt,maxLength:100000,onChange:event=>setPrompt(event.target.value),'aria-label':'待发提示文字'})),h(PrivacyRuleBinding,{caseId:pendingCaseId,onCaseChange:setPendingCaseId,contextId:pendingContextId,onContextChange:setPendingContextId,disabled:busy}),h('fieldset',null,h('legend',null,'关联已有来源'),sources.filter(source=>!source.legacy).map(source=>h('label',{key:source.id},h('input',{type:'checkbox',checked:selectedSources.includes(source.id),onChange:event=>setSelectedSources(values=>event.target.checked?[...values,source.id]:values.filter(id=>id!==source.id))}),source.displayName))),h('button',{type:'submit',className:'juscite-privacy-button primary',disabled:busy||!prompt.trim()},'加密保存待发材料')),
         h('p',{className:'juscite-privacy-help'},'迁入旧待发记录时，原文只在本机密文拥有者中转，不回传此表单。请先在上方重新勾选本次附件；原附件不会自动沿用。'),h('label',null,h('input',{type:'checkbox',checked:confirmAttachments,onChange:event=>setConfirmAttachments(event.target.checked),'aria-label':'确认旧待发附件替代集合'}),'确认旧附件由上方当前勾选来源替代（可以为空）'),pending.map(item=>h('div',{key:item.id,id:'privacy-pending-'+item.id},h('p',null,new Date(item.updatedAt).toLocaleString(),' · ',item.legacy?'历史待发，须明确迁入并重新复核':'加密待发记录'),item.legacy&&(item.migratedTo?button('查看已迁入记录 '+item.id,async()=>document.getElementById('privacy-pending-'+item.migratedTo)?.scrollIntoView({block:'center'})):button('迁入当前流程 '+item.id,async()=>{const result=await privacyRequest('pending-save',{legacyId:item.id,scope:item.scope,sourceIds:selectedSources,caseId:pendingCaseId||null,ruleContextId:pendingContextId||null,confirmMigration:true,confirmAttachmentReplacement:confirmAttachments});setConfirmAttachments(false);await load();setNotice(result.created?'旧提示已在本机重新加密迁入，尚未交付或发送。':'这条旧提示已迁入，未覆盖后续人工选择。')},{disabled:busy||!confirmAttachments})),button('复核待发 '+item.id,async()=>{setSelected({...await privacyRequest('pending-review',{id:item.id}),kind:'pending',id:item.id});await load()},{disabled:busy||!enabled}),button('重开中断复核 '+item.id,async()=>{setSelected({...await privacyRequest('pending-review',{id:item.id,restart:true}),kind:'pending',id:item.id});await load()},{disabled:busy||!enabled}),button('领取待发 '+item.id,async()=>{const value=await privacyRequest('pending-resume',{id:item.id});setSelected({...value,kind:'pending'});setNotice(value.ready?'全部材料已签署，可在本机逐份领取；未发送模型。':'尚有未签署材料，不能交付。')},{disabled:busy||!enabled||item.legacy}),button('删除待发 '+item.id,async()=>{if(!confirm('取消本轮复核并删除这条加密待发记录？'))return;await privacyRequest('pending-delete',{id:item.id,expectedRevision:item.revision});setSelected(null);await load()}))),selected?.kind==='pending'&&h('div',null,showReview(selected.review),selected.attachments?.map(item=>h('div',{key:item.sourceId},showReview(item.delivery)))),
         h('h3',null,'旧处理历史'),h('p',{className:'juscite-privacy-help'},'旧完成状态不等于当前签署。旧原件、密文与来源保留；重新处理必须经过当前独立复核。'),history.length?h('ul',null,history.map(item=>h('li',{key:item.id},item.id,' · ',item.historicalStatus,' · 只读，须当前复核'))):h('p',null,'没有旧处理记录。')))

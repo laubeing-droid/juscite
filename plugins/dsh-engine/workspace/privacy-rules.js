@@ -89,3 +89,99 @@ if(process.argv[2]==='--privacy-rules-validate'&&resolve(process.argv[1])===file
  try{const chunks=[];for await(const chunk of process.stdin)chunks.push(chunk);const input=JSON.parse(Buffer.concat(chunks).toString('utf8')),{applyRulesChange,compileCustomRules}=await import(pathToFileURL(realpathSync(join(process.argv[3],'packages/engine/dist/index.js'))).href),empty={schemaVersion:'custom-rules-v1',revision:0,rules:[],blacklist:[],whitelist:[]};for(const document of Array.isArray(input)?input:[input]){const{store}=applyRulesChange(empty,{revision:0,add:document.rules,blacklist:{add:document.blacklist},whitelist:{add:document.whitelist},...(document.spreadsheetHeaderSearchRows?{spreadsheetHeaderSearchRows:document.spreadsheetHeaderSearchRows}:{})});compileCustomRules(store)}}
  catch(error){const code=String(error?.message||'').split(':',1)[0];process.stderr.write((failures.has(code)?code:'privacy_rules_invalid')+'\n');process.exitCode=1}
 }
+
+// LegalTech CC v1.4.1 _support/tool/contract_sensitive_detector.py:2542-2608.
+// Adapted table/fence parsing for the public JSON rule owner.
+const severityNames = {高:'high',中:'medium',低:'low',high:'high',medium:'medium',low:'low'}
+const sourceTypeIds = {
+  ID_CARD:'id_card', PERSON_NAME:'person_name', PHONE_MOBILE:'mobile', PHONE_LANDLINE:'landline',
+  EMAIL:'email', ADDRESS:'address', PASSPORT:'passport', PLATE:'vehicle_plate', BANK_CARD:'bank_card',
+  ORG_NAME:'organization', USCC:'credit_code', CASE_NO:'case_number', SECRET:'secret',
+  ID_CARD_15:null, HK_ID_CARD:null, HK_MO_TW_PERMIT:null, POSTCODE:null, SOCIAL_ACCOUNT:null, BANK_ACCOUNT:null,
+  TAX_ID:null, LICENSE_NO:null, AMOUNT:null, CONTRACT_NO:null, DATE:null, IPV4:null, MAC_ADDRESS:null, URL:null,
+}
+const maskNames = new Set(['person','passport','hk_id','landline','address','ipv4','mac','secret','amount','email'])
+const mdTableHeader = '| ID | 严重度 | 掩码 | 启用 | 规则（JSON） |'
+const mdListHeader = '| 名单 | 值（JSON） |'
+const escapeCell = value => String(value).replace(/[\\|]/g, character => '\\'+character)
+const readCells = (line, legacy) => {
+  const cells = ['']
+  for (const character of line.slice(1,-1).match(legacy ? /\\\||[^]/g : /\\[\\|]|[^]/g) || []) {
+    if (character === '|') cells.push('')
+    else cells[cells.length-1] += character.length===2 ? character.slice(1) : character
+  }
+  return cells.map(cell=>cell.trim())
+}
+
+export function parseRulesMd(text) {
+  const document={schemaVersion:'custom-rules-v1',rules:[],blacklist:[],whitelist:[]},errors=[],ids=new Set()
+  let fence=null,table='legacy',recognized=false
+  for(const [index,raw] of String(text).split(/\r?\n/).entries()){
+    const line=index+1,content=raw.trim(),marker=/^(\x60{3,}|~{3,})/.exec(content)?.[1]
+    if(fence){
+      if(marker?.[0]===fence[0]&&marker.length>=fence.length&&content===marker)fence=null
+      continue
+    }
+    if(marker){fence=marker;continue}
+    const report=code=>errors.push({line,code})
+    if(content===mdTableHeader){table='rules';recognized=true;continue}
+    if(content===mdListHeader){table='lists';recognized=true;continue}
+    const headerRows=/^<!-- spreadsheetHeaderSearchRows: (-?\d+) -->$/.exec(content)
+    if(headerRows){const size=Number(headerRows[1]);if(Number.isSafeInteger(size))document.spreadsheetHeaderSearchRows=size;else report('rules_bad_document');continue}
+    if(!content.startsWith('|')||!content.endsWith('|'))continue
+    const cells=readCells(content,table==='legacy')
+    if(cells.every(cell=>/^:?-+:?$/.test(cell)))continue
+    if(table==='lists'){
+      const [kind,value]=cells
+      if(cells.length!==2||!['blacklist','whitelist'].includes(kind)){report('rules_bad_md_row');continue}
+      try{const parsed=JSON.parse(value);if(typeof parsed!=='string'||!parsed)throw Error();document[kind].push(parsed)}
+      catch{report('rules_bad_md_value')}
+      continue
+    }
+    let id,severity,mask,enabled,rule
+    if(table==='legacy'){
+      if(cells[0]==='#'&&cells.length>=8){recognized=true;continue}
+      if(cells.length<8)continue
+      recognized=true
+      let label,pattern
+      [,id,,severity,label,,mask,enabled,pattern]=cells
+      if(Object.hasOwn(sourceTypeIds,id)){report('rules_builtin_override_unsupported');continue}
+      rule={label,pattern}
+    }else{
+      let payload
+      [id,severity,mask,enabled,payload]=cells
+      try{rule=JSON.parse(payload)}catch{report('rules_bad_md_row');continue}
+      if(cells.length!==5||!rule||typeof rule!=='object'||Array.isArray(rule)){report('rules_bad_md_row');continue}
+    }
+    const before=errors.length
+    if(!id)report('rules_bad_rule')
+    else if(ids.has(id))report('rules_duplicate_id')
+    else ids.add(id)
+    severity=severity?.toLowerCase()
+    if(severity&&!Object.hasOwn(severityNames,severity))report('rules_unknown_severity')
+    else if(table==='legacy'&&severity&&severityNames[severity]!=='medium')report('rules_severity_unsupported')
+    if(mask&&mask!=='replacement=[已脱敏]'){
+      const value=/^mask=(.+)$/.exec(mask)?.[1]
+      report(value&&maskNames.has(value)||/^(?:replacement=|keep_(?:head|tail)=)/.test(mask)?'rules_mask_unsupported':'rules_unknown_mask')
+    }
+    const truth=['是','✓','x','true','y','yes','1','开','启用'],falsity=['否','false','n','no','0','关','停用']
+    if(enabled&&![...truth,...falsity].includes(enabled.toLowerCase()))report('rules_bad_enabled')
+    if(typeof rule.pattern!=='string'||!rule.pattern)report('rules_bad_pattern')
+    else try{new RegExp(rule.pattern)}catch{report('rules_bad_pattern')}
+    if(errors.length===before){
+      document.rules.push({...rule,id,...(severity?{severity:severityNames[severity]}:{}),...(enabled?{enabled:truth.includes(enabled.toLowerCase())}:{})})
+    }
+  }
+  if(fence)errors.push({line:String(text).split(/\r?\n/).length,code:'rules_unclosed_fence'})
+  if(!recognized&&!errors.length)errors.push({line:1,code:'rules_md_table_required'})
+  return {document,errors}
+}
+
+export function renderRulesMd(document) {
+  const rows=document.rules.map(({id,severity,enabled,...rule})=>
+    '| '+[id,severity??'','',enabled===undefined?'':String(enabled),JSON.stringify(rule)].map(escapeCell).join(' | ')+' |')
+  return ['# 脱敏规则清单','',...(document.spreadsheetHeaderSearchRows===undefined?[]:[
+    '<!-- spreadsheetHeaderSearchRows: '+document.spreadsheetHeaderSearchRows+' -->','']),
+    mdTableHeader,'| --- | --- | --- | --- | --- |',...rows,'',mdListHeader,'| --- | --- |',
+    ...['blacklist','whitelist'].flatMap(kind=>document[kind].map(value=>'| '+kind+' | '+escapeCell(JSON.stringify(value))+' |')),''].join('\n')
+}

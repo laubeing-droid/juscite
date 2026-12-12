@@ -757,3 +757,332 @@ section('P10-W62', '内置脱敏文本路由、复核与还原、批量及 PDF �
     else process.env.JUSCITE_PYTHON = hadPython;
   }
 });
+
+section('P10-W01', '文档脱敏作业链：源版本绑定、规则 MD 契约、上传消毒与加密 PDF 入口', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createPrivacyService, PRIVACY_PREFIX } = await import('../plugins/dsh-engine/workspace/privacy.js')
+  const { createPrivacyControl } = await import('../plugins/dsh-engine/workspace/privacy-control.js')
+  const { createPrivacySourceService } = await import('../plugins/dsh-engine/workspace/privacy-sources.js')
+  const { parseRulesMd, renderRulesMd } = await import('../plugins/dsh-engine/workspace/privacy-rules.js')
+  const { pdfEncryptedState } = await import('../plugins/dsh-engine/workspace/extract.mjs')
+  const { createRequire, syncBuiltinESMExports, stripTypeScriptTypes } = await import('node:module')
+  const { createHash } = await import('node:crypto')
+  const { spawnSync } = await import('node:child_process')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } = await import('node:fs')
+  const { default: fs } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const rig = await absorbRig({ plugins:['docs','workspace'] })
+  const pythonBefore = process.env.JUSCITE_PYTHON
+  const python = process.env.JUSCITE_PYTHON = join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+  const dataDir=join(rig.root,'private'), rulesFile=join(dataDir,'rules.json'), mdCopy=join(dataDir,'rules.md')
+  const documentReview={anonymizerRoot:join(rig.repo,'packaging/assets-src/anonymizer-runtime'),vaultDir:join(dataDir,'vault'),rulesFile}
+  const gateway=join(documentReview.vaultDir,'gateway','juscite-document-review')
+  let service,control,sources
+  const originalRm=fs.rm
+  const keys=new Map()
+  const keychain={get:key=>keys.get(key),set:(key,value)=>keys.set(key,value)}
+  const JSZip=createRequire(join(rig.repo,'shell-source/package.json'))('jszip')
+  const makeDocx=async text=>{
+    const zip=new JSZip()
+    zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+text+'</w:t></w:r></w:p></w:body></w:document>')
+    return zip.generateAsync({type:'base64'})
+  }
+  const sha=encoded=>createHash('sha256').update(Buffer.from(encoded,'base64')).digest('hex')
+  const input=(fileName,text)=>({fileName,contentBase64:Buffer.from(text).toString('base64')})
+  const pythonRun=(code,...args)=>{
+    const r=spawnSync(python,['-X','utf8','-c',code,...args],{encoding:'utf8',timeout:30000,windowsHide:true})
+    assert.equal(r.status,0,r.error?.message||r.stderr)
+    return r.stdout
+  }
+  const request=new Request(rig.base+'/')
+  const call=async(action,body={})=>{
+    const response=await service.handle(new Request(rig.base+PRIVACY_PREFIX+action,{method:action==='state'?'GET':'POST',...(action==='state'?{}:{body:JSON.stringify(body)})}))
+    return {status:response.status,body:await response.json()}
+  }
+  const invokePrivacy=async(action,body)=>{
+    const value=await call(action,body)
+    if(value.status!==200)throw Object.assign(Error(value.body.error),{code:value.body.error,status:value.status})
+    return value.body
+  }
+  const readOwner=async path=>{
+    const response=await fetch(rig.base+path)
+    const value=await response.json()
+    if(!response.ok||value.ok===false)throw Object.assign(Error(value.error||value.message),{status:response.status})
+    return value
+  }
+  const startControl=(configuration=documentReview)=>createPrivacyControl({dataDir,keychain,documentReview:configuration,invokePrivacy,sources,privacyService:service})
+  const waitStatus=async(id,status)=>{
+    for(let attempt=0;attempt<200;attempt++){
+      const value=await invokePrivacy('document-status',{documentId:id})
+      if(value.status===status)return value
+      assert.ok(!['failed','cancelled'].includes(value.status),JSON.stringify(value))
+      await delay(100)
+    }
+    throw Error('Timed out waiting for '+status)
+  }
+  const sign=async(task,keepValue)=>{
+    const review=await waitStatus(task.documentId,'review_required'), url=new URL(review.reviewUrl)
+    let state=await service.reviewState(task.documentId,request)
+    if(keepValue){
+      const index=state.spans.find(span=>span.text===keepValue)?.index
+      assert.ok(Number.isInteger(index),'synthetic keep candidate')
+      state=await service.keepReviewSpan(task.documentId,index,request)
+      assert.equal(state.spans.find(span=>span.index===index).keep,true)
+    }
+    assert.ok(state.spans.some(span=>span.text==='13800138000'))
+    assert.equal((await invokePrivacy('document-collect',{documentId:task.documentId})).deliveryAvailable,false)
+    const token=(await (await fetch(url)).text()).match(/csrf-token" content="([^"]+)"/)?.[1]
+    assert.ok(token)
+    const seen=state.spans.filter(span=>!span.keep)
+    const response=await fetch(new URL('/api/apply/'+url.pathname.split('/').at(-1),url),{
+      method:'POST',headers:{'content-type':'application/json',origin:url.origin,'x-contract-token':token},
+      body:JSON.stringify({enabled_types:[...new Set(seen.map(span=>span.type))],items:seen.map(({type,offset})=>({type,offset}))})
+    })
+    const value=await response.json()
+    assert.equal(value.ok,true,JSON.stringify(value))
+    await waitStatus(task.documentId,'done')
+    return url
+  }
+  try{
+    mkdirSync(documentReview.vaultDir,{recursive:true})
+    service=createPrivacyService({documentReview,requestOwner:()=>async()=>({enabled:true})})
+    sources=createPrivacySourceService({dataDir,invokePrivacy,readOwner})
+    control=startControl()
+
+    const invalid=[
+      '| 1 | custom | 测试 | 中 | 演示 | | | 是 | [ |',
+      '| 2 | custom | 测试 | 其他 | 演示 | | mask=bogus | 是 | abc |',
+    ].join('\n')
+    await assert.rejects(control.importRules({format:'markdown',confirmReplace:true,revision:0,content:invalid}),error=>
+      error.code==='privacy_rules_md_invalid'&&JSON.stringify(error.errors)===JSON.stringify([
+        {line:1,code:'rules_bad_pattern'},{line:2,code:'rules_duplicate_id'},
+        {line:2,code:'rules_unknown_severity'},{line:2,code:'rules_unknown_mask'}]))
+    assert.equal((await control.rules.list()).revision,0)
+    const good=String.raw`| 1 | custom | 测试 | 中 | 演示 | | replacement=[已脱敏] | 是 | SYN\|Demo |`
+    const ignoredFence='\n\x60\x60\x60text\n'+invalid+'\n\x60\x60\x60\n'
+    const parsed=parseRulesMd(good+ignoredFence)
+    assert.deepEqual(parsed.errors,[])
+    assert.equal(parsed.document.rules[0].pattern,'SYN|Demo')
+    parsed.document.blacklist.push('合成黑名单|\\')
+    parsed.document.whitelist.push('合成白名单')
+    parsed.document.rules.push({id:'literal',pattern:String.raw`A\|B`,enabled:false})
+    const rendered=renderRulesMd(parsed.document)
+    assert.deepEqual(parseRulesMd(rendered),parsed)
+    const imported=await control.importRules({format:'markdown',content:rendered,revision:0,confirmReplace:true,whitelistEntityType:'organization'})
+    assert.equal(imported.revision,1)
+    assert.equal(readFileSync(mdCopy,'utf8'),renderRulesMd(imported))
+    const copyEdit='用户手工修改保留\n'
+    writeFileSync(mdCopy,copyEdit)
+    await assert.rejects(control.importRules({format:'markdown',content:rendered,revision:0,confirmReplace:true}),{code:'rules_revision_conflict'})
+    const exported=await control.exportRules({format:'markdown'})
+    assert.equal(exported.revision,1)
+    const roundtrip=await control.importRules({format:'markdown',content:exported.content,revision:1,confirmReplace:true})
+    assert.deepEqual(roundtrip,{...imported,revision:2})
+    await control.close()
+    control=startControl()
+    assert.equal(readFileSync(mdCopy,'utf8'),copyEdit)
+    assert.deepEqual(await control.rules.list(),roundtrip)
+    await control.close()
+    control=startControl({...documentReview,rulesFile:undefined})
+    await assert.rejects(control.applyRules({revision:2}),{code:'privacy_rules_not_configured'})
+    assert.equal(readFileSync(mdCopy,'utf8'),copyEdit)
+    await control.close()
+    control=startControl()
+    console.log('P10-W01 MD invalid atomic, literal escapes/fences, revisions, reopened user copy')
+
+    const bad='data not a PDF'
+    const pdf=join(rig.root,'good.pdf'),encrypted=join(rig.root,'encrypted.pdf'),ownerEncrypted=join(rig.root,'owner-encrypted.pdf')
+    pythonRun([
+      'from reportlab.pdfgen import canvas','from reportlab.lib.pdfencrypt import StandardEncryption','import sys',
+      "for path,pw in zip(sys.argv[1:],[None,'synthetic password','']):",
+      " c=canvas.Canvas(path,encrypt=None if pw is None else StandardEncryption(pw,ownerPassword='synthetic owner'))",
+      " c.drawString(100,200,'synthetic only')"," c.save()",
+    ].join('\n'),pdf,encrypted,ownerEncrypted)
+    assert.equal(await pdfEncryptedState(readFileSync(pdf)),'ok')
+    for(const [encoded,code] of [[readFileSync(encrypted).toString('base64'),'privacy_pdf_encrypted'],
+      [readFileSync(ownerEncrypted).toString('base64'),'privacy_pdf_encrypted'],
+      [input('file.pdf',bad).contentBase64,'privacy_pdf_uninspectable']]){
+      const body={fileName:'file.pdf',contentBase64:encoded}
+      assert.deepEqual(await call('document-submit',body),{status:400,body:{ok:false,error:code}})
+      await assert.rejects(sources.register(body,request),{code})
+    }
+    assert.equal(existsSync(gateway),false)
+    assert.deepEqual((await call('state')).body.documents.tasks,[])
+    assert.equal(sources.list().total,0)
+    console.log('P10-W01 encrypted PDFs including empty user password, damaged PDF rejected before jobs or vault')
+
+    const admitted=await call('document-submit',{fileName:'good.pdf',contentBase64:readFileSync(pdf).toString('base64')})
+    assert.deepEqual([admitted.status,admitted.body.status],[200,'preparing'])
+    let pdfTask
+    for(let attempt=0;attempt<200;attempt++){
+      pdfTask=await invokePrivacy('document-status',{documentId:admitted.body.documentId})
+      if(pdfTask.status!=='preparing')break
+      await delay(100)
+    }
+    if(pdfTask.status==='review_required'){
+      await invokePrivacy('document-cancel',{documentId:pdfTask.documentId})
+    }else{
+      assert.deepEqual([pdfTask.status,pdfTask.error,pdfTask.deliveryAvailable],['failed','privacy_pdf_review_dependency_unavailable',false])
+      assert.equal((await invokePrivacy('document-collect',{documentId:pdfTask.documentId})).downloadUrl,undefined)
+    }
+    console.log('P10-W01 ordinary PDF admitted; real owner status: '+pdfTask.status+(pdfTask.error?' '+pdfTask.error:''))
+
+    const r1=await makeDocx('委托人：张三，联系电话 13800138000，保留测试电话 13905921234。')
+    const r2=await makeDocx('委托人：张四，联系电话 13800138000，保留测试电话 13905921234。')
+    const doc=(await rig.api('/docx/import',{filename:'合成合同.docx',contentBase64:r1},'docs')).document
+    const registerDoc=()=>sources.document({documentId:doc.id,originKind:'docs-docx'},request)
+    const mounted=(await rig.api('/privacy/source-document',{documentId:doc.id,originKind:'docs-docx',expectedRevision:1},'workspace')).source
+    assert.equal(mounted.lineage.docSha256,sha(r1))
+    const source=(await registerDoc()).source
+    assert.deepEqual(source.lineage,{originKind:'docs-docx',docRevision:1,parseVersion:null,docSha256:sha(r1)})
+    const working=(await sources.review({id:source.id},request)).review
+    await sign(working,'13905921234')
+    const signed=(await sources.collect({id:source.id},request)).delivery
+    assert.equal(signed.deliveryAvailable,true)
+    const saved=await control.savePending({scope:'chat',prompt:'合成提问',sourceIds:[source.id]})
+    const upload=(await sources.register({fileName:'../a.docx',contentBase64:r1,
+      lineage:{originKind:'docs-docx',docRevision:99,docSha256:'client-asserted'}},request)).source
+    assert.deepEqual(upload.lineage,{originKind:'upload',docRevision:null,parseVersion:null,docSha256:sha(r1)})
+    const second=(await sources.register({fileName:'C:a.do\u0001cx',contentBase64:r1},request)).source
+    assert.deepEqual([upload.displayName,second.displayName],['a.docx','a.docx'])
+    assert.notEqual(upload.id,second.id)
+    assert.equal((await control.preflight({pendingId:saved.pending.id},request)).ready,true)
+    const uploadReview=(await sources.review({id:upload.id},request)).review
+    const secondReview=(await sources.review({id:second.id},request)).review
+    assert.notEqual(uploadReview.documentId,secondReview.documentId)
+    const snapshots=join(dataDir,'modules','juscite.redaction.anonymizer','sources')
+    const registeredBefore=readdirSync(snapshots)
+    await assert.rejects(sources.register(input('fake.exe','x'),request),{code:'privacy_file_format_unsupported'})
+    assert.deepEqual(readdirSync(snapshots),registeredBefore)
+    const old=(await rig.api('/docx/open?documentId='+doc.id,undefined,'docs')).contentBase64
+    assert.equal(old,r1)
+    await rig.api('/docx/save',{documentId:doc.id,expectedRevision:1,contentBase64:r2},'docs')
+    assert.equal((await rig.request('/privacy/source-document',{documentId:doc.id,originKind:'docs-docx',expectedRevision:1},'workspace')).status,409)
+    const current=(await registerDoc()).source
+    assert.deepEqual([current.lineage.docRevision,current.lineage.docSha256],[2,sha(r2)])
+    assert.notEqual(current.id,source.id)
+    const oldStatus=(await sources.status({id:source.id},request)).review
+    assert.deepEqual([oldStatus.status,oldStatus.deliveryAvailable,oldStatus.reason],['done',false,'source_revision_changed'])
+    assert.equal((await sources.status({id:current.id},request)).review,null)
+    const history=(await sources.collect({id:source.id},request)).delivery
+    assert.deepEqual([history.deliveryAvailable,history.reason], [false,'source_revision_changed'])
+    assert.equal(history.downloadUrl,signed.downloadUrl)
+    const delivered=await JSZip.loadAsync(await (await fetch(history.downloadUrl)).arrayBuffer())
+    const deliveryXml=await delivered.file('word/document.xml').async('text')
+    assert.ok(!deliveryXml.includes('13800138000'))
+    assert.ok(deliveryXml.includes('13905921234'))
+    assert.equal((await rig.api('/docx/open?documentId='+doc.id+'&revision=1',undefined,'docs')).contentBase64,r1)
+    const stale=await control.preflight({pendingId:saved.pending.id},request)
+    assert.deepEqual([stale.ready,stale.items[0].source.id,stale.items[0].delivery.status],[false,source.id,'stale_source'])
+    console.log('P10-W01 real DOCX owner revisions, signed historical download, ID-bound delivery and pending preflight')
+
+    const shelf=await rig.api('/shelf/documents',{title:'合成解析件',content:'联系人：张三 13800138000'},'docs')
+    const parseSource=(await sources.document({documentId:shelf.id,originKind:'parse'},request)).source
+    assert.equal(parseSource.lineage.originKind,'parse')
+    await sign((await sources.review({id:parseSource.id},request)).review)
+    await rig.api('/shelf/documents/content',{id:shelf.id,content:'联系人：张四 13800138000'},'docs')
+    assert.equal((await sources.collect({id:parseSource.id},request)).delivery.reason,'source_revision_changed')
+
+    const cancelPanel=await waitStatus(uploadReview.documentId,'review_required')
+    const cancelled=(await sources.cancel({id:upload.id},request)).review
+    assert.equal(cancelled.status,'cancelled')
+    assert.equal(cancelled.deliveryAvailable,false)
+    await assert.rejects(fetch(cancelPanel.reviewUrl,{signal:AbortSignal.timeout(3000)}))
+    assert.equal(existsSync(join(gateway,uploadReview.documentId,'sanitized.docx')),false)
+    fs.rm=async(path,...opts)=>{
+      if(path===join(gateway,secondReview.documentId))throw Object.assign(Error('synthetic cleanup permission failure'),{code:'EACCES'})
+      return originalRm(path,...opts)
+    }
+    syncBuiltinESMExports()
+    try{await assert.rejects(service.close(),{code:'privacy_document_cleanup_failed'})}finally{fs.rm=originalRm;syncBuiltinESMExports()}
+    const failed=await invokePrivacy('document-status',{documentId:secondReview.documentId})
+    assert.deepEqual([failed.status,failed.error,failed.deliveryAvailable],['cleanup_failed','privacy_document_cleanup_failed',false])
+    assert.equal((await call('document-status',{documentId:uploadReview.documentId})).status,404)
+    assert.equal((await invokePrivacy('document-status',{documentId:secondReview.documentId,retryCleanup:true})).status,'cleaned')
+    assert.equal(existsSync(join(gateway,secondReview.documentId)),false)
+    console.log('P10-W01 parse source staleness, actual cancel, EACCES cleanup retention and retry')
+
+    const validators=pythonRun([
+      'import sys','sys.path.insert(0,sys.argv[1])','import contract_sensitive_detector as d',
+      'seed="11010119900307001"','valid=seed+d.id_card_calc_check_digit(seed)',
+      'assert d.id_card_check(valid) is True and d.id_card_check(seed+("1" if valid[-1]=="0" else "0")) is False',
+      'seed="91350100M000100Y4"','valid=seed+d.uscc_calc_check_digit(seed)',
+      'assert d.uscc_check(valid) is True and d.uscc_check(seed+("1" if valid[-1]=="0" else "0")) is False',
+      'assert d.luhn_check("4242424242424242") and not d.luhn_check("4242424242424243")',
+      'matches=[d.RawMatch("PERSON_NAME",0,9,0.99),d.RawMatch("ID_CARD",0,18,0.6),d.RawMatch("EMAIL",18,25,0.8)]',
+      'assert [m.type_id for m in d._resolve_overlaps(matches)] == ["ID_CARD","EMAIL"]',
+      'print("valid/invalid triplets and non-overlap")',
+    ].join('\n'),join(documentReview.anonymizerRoot,'python/lcc'))
+    assert.equal(validators.trim(),'valid/invalid triplets and non-overlap')
+    const exclusive=pythonRun([
+      'import sys,pathlib','sys.path.insert(0,sys.argv[1])','import native_files as n',
+      'root=pathlib.Path(sys.argv[2]); source=root/"synthetic.docx"; mapping=root/"synthetic.json"; target=root/"exclusive.docx"; sidecar=root/"exclusive.docx.mapping.json"',
+      'source.write_bytes(b"redacted");mapping.write_bytes(b"map");target.write_bytes(b"existing")',
+      'outputs={"document":str(source),"mapping":str(mapping)}',
+      'n._dialog=lambda *args: str(target)',
+      'try: n.save_pair(outputs,str(source)); raise AssertionError("existing target overwritten")',
+      'except FileExistsError: assert target.read_bytes()==b"existing" and not sidecar.exists()',
+      'target.unlink();sidecar.write_bytes(b"existing map")',
+      'try: n.save_pair(outputs,str(source)); raise AssertionError("existing map overwritten")',
+      'except FileExistsError: assert not target.exists() and sidecar.read_bytes()==b"existing map"',
+      'n._dialog=lambda *args: None',
+      'assert n.save_pair(outputs,str(source))["cancelled"] is True and not target.exists()',
+      'sidecar.unlink();n._dialog=lambda *args: str(target)',
+      'assert n.save_pair(outputs,str(source))["ok"] is True and target.read_bytes()==b"redacted" and sidecar.read_bytes()==b"map"',
+      'print("exclusive creation, rollback, cancellation")',
+    ].join('\n'),join(documentReview.anonymizerRoot,'python/lcc'),rig.root)
+    assert.equal(exclusive.trim(),'exclusive creation, rollback, cancellation')
+    const built=readFileSync(join(rig.repo,'plugins/dsh-engine/workspace/client/index.js'),'utf8')
+    const {runInNewContext}=await import('node:vm')
+    const savedWindow=globalThis.window, savedDocument=globalThis.document
+    const styles=new Set(),disposers=[]
+    const registry=await import('../shell-source/src/renderer/src/slots/slot-registry.ts')
+    const beforeSlots=registry.slotsSnapshot()
+    const boot=readFileSync(join(rig.repo,'shell-source/src/renderer/src/slots/plugin-client-boot.ts'),'utf8')
+    const buildClientCtx=runInNewContext(stripTypeScriptTypes(boot.slice(boot.indexOf('function buildLocaleFace'),
+      boot.indexOf('function loaderRegisteredIds')))+'\nbuildClientCtx',{...registry})
+    const ctx=buildClientCtx('juscite-workspace-client',disposers,[])
+    const lookup=createRequire(join(rig.repo,'shell-source/package.json'))
+    try{
+      globalThis.window={}
+      const append=style=>styles.add(style)
+      globalThis.document={createElement:()=>({dataset:{},remove(){styles.delete(this)}}),head:{append,appendChild:append}}
+      const {installModuleLoader,materializeModule}=await import('../shell-source/src/renderer/src/slots/dsh-module-loader.ts')
+      installModuleLoader(Object.fromEntries(['react','react/jsx-runtime','react-dom','qrcode.react'].map(name=>[name,lookup(name)])))
+      runInNewContext(built,{window,document})
+      assert.deepEqual(window.__ModuleLoader__.registered(),['@juscite/dsh-workspace/client'])
+      materializeModule('@juscite/dsh-workspace/client').apply(ctx)
+      const declared=registry.SLOT_KEYS.flatMap(family=>registry.listFamilyEntries(family).map(({decl})=>decl.id))
+      assert.deepEqual(declared.sort(),[
+       'workspace-video','juscite-legal-research','juscite-workspace-voice','juscite-privacy-control','workspace-privacy',
+       'workspace-compliance','case-intake','workspace-home','workspace-backup','juscite-workspace-profile','juscite-workspace-identity'].sort())
+      assert.throws(()=>ctx.slots.register({name:'sidebar.pages',key:'invalid-scope',scope:'case'},()=>null),/bridge_bad_slot_registration/)
+      assert.ok(styles.size>0)
+      assert.ok([...styles].every(style=>style.textContent.length>0))
+    }finally{
+      for(const dispose of disposers.reverse())dispose()
+      if(savedWindow===undefined)delete globalThis.window
+      else globalThis.window=savedWindow
+      if(savedDocument===undefined)delete globalThis.document
+      else globalThis.document=savedDocument
+    }
+    assert.equal(styles.size,0)
+    assert.deepEqual(registry.slotsSnapshot(),beforeSlots)
+    console.log('P10-W01 actual renderer loader, host scope check and registry: 11 slots, invalid scope rejected, disposal complete')
+  } finally {
+    fs.rm=originalRm;syncBuiltinESMExports()
+    try{
+      const closed=await Promise.allSettled([control?.close(),service?.close()])
+      await sources?.close()
+      for(const result of closed)if(result.status==='rejected')throw result.reason
+    }finally{
+      if(pythonBefore===undefined)delete process.env.JUSCITE_PYTHON
+      else process.env.JUSCITE_PYTHON=pythonBefore
+      await rig.close()
+    }
+  }
+})
