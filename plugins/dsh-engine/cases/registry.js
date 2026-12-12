@@ -1077,13 +1077,22 @@ export class CasesRegistryStore {
       this.db.prepare('DELETE FROM case_notes WHERE case_id = ?').run(id)
       if (hasNotes) {
         // 默认删除意图：本案笔记主档/边表/FTS/KB 台账与案同事务清空（无孤儿笔记）
-        const noteIds = this.db.prepare('SELECT id FROM notes WHERE case_id = ?').all(id).map((row) => row.id)
+        const notesToRemove = this.db.prepare(`
+          SELECT n.id, n.case_id FROM notes n LEFT JOIN notebooks b ON b.id = n.notebook_id
+          WHERE n.case_id = ? OR b.case_id = ?
+        `).all(id, id)
+        if (notesToRemove.some((row) => row.case_id !== null && row.case_id !== id)) {
+          throw new NamedApiError('conflict', '案本含其他案件的笔记，请移出后再清除案件', 409)
+        }
+        const noteIds = notesToRemove.map((row) => row.id)
         if (noteIds.length) {
           const marks = noteIds.map(() => '?').join(',')
           this.db.prepare(`DELETE FROM note_kb_imports WHERE note_id IN (${marks})`).run(...noteIds)
           this.db.prepare(`DELETE FROM note_links_v2 WHERE source_note_id IN (${marks})`).run(...noteIds)
           this.db.prepare(`UPDATE note_links_v2 SET target_note_id = NULL, status = 'broken', resolved_at = NULL WHERE target_note_id IN (${marks})`).run(...noteIds)
           this.db.prepare(`DELETE FROM note_fts WHERE note_id IN (${marks})`).run(...noteIds)
+          this.db.prepare(`DELETE FROM case_note_versions WHERE note_id IN (${marks})`).run(...noteIds)
+          this.db.prepare(`DELETE FROM case_note_materials WHERE note_id IN (${marks})`).run(...noteIds)
           this.db.prepare(`DELETE FROM notes WHERE id IN (${marks})`).run(...noteIds)
         }
         this.db.prepare('DELETE FROM notebooks WHERE case_id = ?').run(id)

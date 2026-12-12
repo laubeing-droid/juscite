@@ -16,6 +16,8 @@ import sys
 from pathlib import Path, PureWindowsPath
 from typing import Iterable
 
+WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 RUNTIME_VERSION = "v5"
 # P02-W01：REQUIRED_IMPORTS 加 docxtpl/jinja2（template-fill --engine docxtpl 的
 # 构建产物内核真实导入面；沿现有 imports_ok/ensure_runtime 机制，不新写安装器）。
@@ -110,6 +112,7 @@ def python_version_ok(command: str, env: dict | None = None) -> bool:
             capture_output=True,
             text=True,
             timeout=8,
+            creationflags=WINDOWS_NO_CONSOLE,
             check=False,
             env=env,
         )
@@ -129,6 +132,7 @@ def imports_ok(command: str, env: dict | None = None) -> bool:
             capture_output=True,
             text=True,
             timeout=15,
+            creationflags=WINDOWS_NO_CONSOLE,
             check=False,
             env=env,
         )
@@ -220,6 +224,7 @@ def run_quiet(command: list[str], cwd: Path, timeout: int) -> tuple[int, str]:
             capture_output=True,
             text=True,
             timeout=timeout,
+            creationflags=WINDOWS_NO_CONSOLE,
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
@@ -322,6 +327,7 @@ def ensure_pandoc() -> str:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                creationflags=WINDOWS_NO_CONSOLE,
                 check=False,
             )
         except Exception:
@@ -386,6 +392,7 @@ def dispatch(kind: str, worker_args: list[str]) -> None:
             capture_output=True,
             text=True,
             timeout=300,
+            creationflags=WINDOWS_NO_CONSOLE,
             check=False,
             env=env,
         )

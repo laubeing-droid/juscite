@@ -49,7 +49,7 @@ from typing import Any
 
 # P01-W12：PDF/A-2b/tagged 真分支复用同目录 legacy_office_worker 的候选探测
 # （candidates() 逐候选真跑 --version，分态口径见该文件）。
-from legacy_office_worker import candidates
+from legacy_office_worker import candidates, WINDOWS_NO_CONSOLE
 
 
 SONGTI_SOURCE_NAMES = ("宋体", "SimSun", "Songti", "STSong")
@@ -203,6 +203,7 @@ def run_refresh_toc(executable: Path, docx_path: Path) -> dict[str, Any]:
             cwd=tempfile.gettempdir(),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=WINDOWS_NO_CONSOLE,
         )
         try:
             completed = subprocess.run(
@@ -210,6 +211,7 @@ def run_refresh_toc(executable: Path, docx_path: Path) -> dict[str, Any]:
                 capture_output=True,
                 text=True,
                 timeout=UNO_REFRESH_TIMEOUT_SECONDS,
+                creationflags=WINDOWS_NO_CONSOLE,
                 check=False,
             )
         finally:
@@ -218,7 +220,7 @@ def run_refresh_toc(executable: Path, docx_path: Path) -> dict[str, Any]:
                     # 树杀 wrapper→bin：bin 存活会锁 profile（Windows 无进程组，
                     # Popen.kill 只够到 wrapper）。
                     subprocess.run(["taskkill", "/F", "/T", "/PID", str(soffice.pid)],
-                                   capture_output=True, check=False)
+                                   capture_output=True, check=False, creationflags=WINDOWS_NO_CONSOLE)
                 else:
                     soffice.terminate()
             try:
@@ -726,6 +728,7 @@ def cmd_native_export(args: argparse.Namespace) -> None:
                         capture_output=True,
                         text=True,
                         timeout=120,
+                        creationflags=WINDOWS_NO_CONSOLE,
                         check=False,
                     )
                     generated = Path(temp_dir) / f"{working_source.stem}.pdf"

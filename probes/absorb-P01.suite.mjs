@@ -1723,7 +1723,7 @@ section('P01-W01', '材料解析 worker 落地与逐页原件回查', async () =
         // 独立 UserInstallation profile：避免与本机其他 soffice 实例互相锁
         const loProfile = 'file:///' + join(synthDir, 'lo-profile').replace(/\\/g, '/');
         execFileSync(soffice, ['-env:UserInstallation=' + loProfile, '--headless', '--convert-to', 'doc', '--outdir', synthDir, join(synthDir, 'footnote.docx')],
-          { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+          { stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, windowsHide: true });
         assert.ok(existsSync(join(synthDir, 'footnote.doc')), 'soffice 合成老 .doc');
         writeFileSync(join(caseRoot, 'documents', 'footnote.doc'), readFileSync(join(synthDir, 'footnote.doc')));
         const docDetail = await readDetail('footnote.doc');

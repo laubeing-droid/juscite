@@ -30,6 +30,7 @@ import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import type { WriteStream } from 'node:fs';
 import { join, resolve } from 'node:path';
+import semver from 'semver';
 import type {
   GuiUpdateChannel,
   GuiUpdateDownloadResult,
@@ -45,6 +46,7 @@ import { redactSecretText } from '../shared/secret-redaction.js';
 export type UpdateManifest = {
   version: string;
   url: string;
+  target?: string;
   sha512?: string;
   notes?: string;
   force?: boolean;
@@ -93,7 +95,7 @@ export function classifyUpdateFailure(error: unknown): UpdateFailureCause {
   if (code === 'ENOSPC' || /\bENOSPC\b/.test(message)) return 'disk_full';
   if (code.startsWith('ERR_TLS') || code.startsWith('CERT_') || /ERR_TLS|CERT_/.test(message)) return 'tls';
   if (code === 'ENOTFOUND' || /\bENOTFOUND\b/.test(message) || /\b404\b/.test(message)) return 'not_found';
-  if (code === 'ETIMEDOUT' || /\bETIMEDOUT\b/.test(message) || name === 'AbortError') return 'timeout';
+  if (code === 'ETIMEDOUT' || /\bETIMEDOUT\b/.test(message) || name === 'AbortError' || name === 'TimeoutError') return 'timeout';
   if (code === 'ECONNREFUSED' || code === 'EAI_AGAIN' || /\bECONNREFUSED\b|\bEAI_AGAIN\b/.test(message)) return 'proxy';
   return 'unknown';
 }
@@ -225,7 +227,7 @@ export class Updater {
       const policy = resolvedesktop-helpersBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
       const res = await net.fetch(
         policy.appendUpdateManifestCacheBuster(manifestUrl),
-        policy.createUpdateManifestRequestOptions({ method: 'GET' })
+        policy.createUpdateManifestRequestOptions({ method: 'GET', signal: AbortSignal.timeout(8_000) })
       );
       // P13-W36 (A1066)：signatureVerified 仅当 manifest 来自现受信 feed（latest.json 域名匹配，
       // 响应跨 origin 重定向即不可信）才为 true，否则 false。
@@ -246,6 +248,11 @@ export class Updater {
       if (!manifest?.version || !manifest?.url) {
         const failure = { message: 'feed manifest is missing version or url', code: 'unknown' as const };
         this.setState(this.errorState(failure));
+        this.recordLastStatus({ result: 'error' });
+        return this.failureInfo(failure.message, failure.code);
+      }
+      if (manifest.target !== undefined && manifest.target !== 'windows-x64') {
+        const failure = this.setFailure({ message: '当前发布仅 Windows x64，请手动下载完整安装包', code: 'unsupported_platform' });
         this.recordLastStatus({ result: 'error' });
         return this.failureInfo(failure.message, failure.code);
       }
@@ -470,7 +477,7 @@ export class Updater {
       const policy = resolvedesktop-helpersBridgeModule<UpdaterPolicyModule>('updater-policy.cjs');
       const res = await net.fetch(
         policy.appendUpdateManifestCacheBuster(manifestUrl),
-        policy.createUpdateManifestRequestOptions({ method: 'GET' })
+        policy.createUpdateManifestRequestOptions({ method: 'GET', signal: AbortSignal.timeout(8_000) })
       );
       // P13-W36 (A1066)：signatureVerified 仅当 manifest 来自现受信 feed（域名匹配）才为 true。
       const requestOrigin = new URL(manifestUrl).origin;
@@ -482,6 +489,12 @@ export class Updater {
       const manifest = (await res.json()) as UpdateManifest;
       if (!manifest?.version || !manifest?.url) {
         return { manifest: null, failure: this.setFailure({ message: 'feed manifest is missing version or url', code: 'download_failed' }) };
+      }
+      if (manifest.target !== undefined && manifest.target !== 'windows-x64') {
+        return { manifest: null, failure: this.setFailure({ message: '当前发布仅 Windows x64，请手动下载完整安装包', code: 'unsupported_platform' }) };
+      }
+      if (compareVersions(manifest.version, app.getVersion()) <= 0) {
+        return { manifest: null, failure: this.setFailure({ message: 'update version is not newer than the installed version', code: 'download_failed' }) };
       }
       // P13-W36 (A1066)：可信更新流程显式传 signatureVerified；unsupported/阻断按『无有效策略』
       // 处理——下载流照常，只把原因（不带原文）经脱敏落诊断日志。
@@ -511,20 +524,9 @@ export class Updater {
   }
 }
 
-/** Semver-ish comparison on the numeric release triple; pre-release sorts lower. */
 export function compareVersions(a: string, b: string): number {
-  const parse = (v: string): { parts: number[]; pre: string } => {
-    const [core = '', pre = ''] = v.trim().replace(/^v/i, '').split('-', 2);
-    return { parts: core.split('.').map((n) => Number.parseInt(n, 10) || 0), pre };
-  };
-  const left = parse(a);
-  const right = parse(b);
-  for (let i = 0; i < 3; i += 1) {
-    const diff = (left.parts[i] ?? 0) - (right.parts[i] ?? 0);
-    if (diff !== 0) return diff > 0 ? 1 : -1;
-  }
-  if (left.pre === right.pre) return 0;
-  if (!left.pre) return 1;
-  if (!right.pre) return -1;
-  return left.pre > right.pre ? 1 : -1;
+  const av = typeof a === 'string' && semver.valid(a.trim().replace(/^v/i, ''));
+  const bv = typeof b === 'string' && semver.valid(b.trim().replace(/^v/i, ''));
+  if (!av || !bv) throw new Error(`update_version_invalid: ${!av ? a : b}`);
+  return semver.compare(av, bv);
 }

@@ -98,12 +98,13 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
         this._maximized = false;
         this._minimized = false;
         this._events = new Map();
-        const mainFrame = { routingId: this.id * 100 + 1, name: 'mainFrame' };
+        const mainFrame = { routingId: this.id * 100 + 1, name: 'mainFrame', url: pathToFileURL(join(shellOutMain, '..', 'renderer', 'index.html')).href };
         const wcEvents = new Map();
         const winRef = this;
         this.webContents = {
           id: this.id * 10,
           mainFrame,
+          getURL: () => mainFrame.url,
           _windowOpenHandler: null,
           _wcEvents: wcEvents,
           on: (evt, fn) => {
@@ -134,8 +135,11 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
       emit(evt, ...args) {
         for (const fn of this._events.get(evt) ?? []) fn(...args);
       }
-      loadFile() { return Promise.resolve(); }
-      loadURL() { return Promise.resolve(); }
+      loadFile(path) { return this.loadURL(pathToFileURL(path).href); }
+      loadURL(url) {
+        this.webContents.mainFrame.url = url;
+        return Promise.resolve();
+      }
       isDestroyed() { return this._destroyed; }
       isMinimized() { return this._minimized; }
       isMaximized() { return this._maximized; }
@@ -192,7 +196,8 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
       screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1920, height: 1080 } }) },
       session: {
         defaultSession: {
-          setPermissionRequestHandler: () => {},
+          setPermissionRequestHandler: (handler) => handler,
+          setPermissionCheckHandler: () => true,
           webRequest: { onBeforeRequest: () => {} },
           getCacheSize: async () => 0,
           clearCache: async () => {},
@@ -689,7 +694,7 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
       return res;
     };
 
-    // (i) 批准放行一次 + 对同一 approvalId 二次裁决返回 409 already decided
+    // (i) P03-W50 A0969：同一裁决幂等，相反裁决返回 409。
     const pApprId1 = waitNextApprovalId();
     const pCall1 = runGatedFakeTool(gate);
     const apprId1 = await pApprId1;
@@ -701,9 +706,12 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     assert.equal(fakeExecCount, 1, 'approved call executes exactly once');
 
     const replayDecideRes = await rtPost(`/v1/approvals/${apprId1}`, { decision: 'allow' });
-    assert.equal(replayDecideRes.status, 409, 're-adjudicating same approvalId returns 409');
-    assert.ok(String(replayDecideRes.body?.message ?? '').includes('already decided'), '409 body carries already decided');
-    assert.equal(fakeExecCount, 1, '409 replay does not re-execute tool');
+    assert.equal(replayDecideRes.status, 200, '相同裁决当作幂等重试');
+    assert.deepEqual(replayDecideRes.body, allowRes.body, '相同裁决回原终态');
+    const conflictingDecision = await rtPost(`/v1/approvals/${apprId1}`, { decision: 'deny' });
+    assert.equal(conflictingDecision.status, 409, '相反裁决返回 409');
+    assert.ok(String(conflictingDecision.body?.message ?? '').includes('already decided'), '409 body carries already decided');
+    assert.equal(fakeExecCount, 1, '两种重试均不触发工具二次执行');
 
     // (ii) 同回合第二次请求必须产生全新待批项（不能消费第一次批准），拒绝时不执行
     const pApprId2 = waitNextApprovalId();
@@ -1152,8 +1160,13 @@ section('P07-W01', '案件工作台底座与笔记空间（三本+双链+知识�
     const caseId2 = case2.body.case.id;
     const del2 = await cases('/cases/delete', { id: caseId2 });
     assert.equal(del2.status, 200, '无关联测试案删除: ' + JSON.stringify(del2.body));
-    const gone = await cases('/cases/get?id=' + encodeURIComponent(caseId2));
-    assert.equal(gone.status, 404, '删除后按 ID 查 404');
+    // 主审补充（K0461）：软删后归档可读，普通列表滤除。
+    assert.equal(del2.body.trashed, true);
+    assert.ok((await cases('/cases/trash')).body.cases.some((row) => row.id === caseId2));
+    assert.ok(!(await cases('/cases')).body.cases.some((row) => row.id === caseId2));
+    const archived2 = await cases('/cases/get?id=' + encodeURIComponent(caseId2));
+    assert.equal(archived2.status, 200);
+    assert.equal(archived2.body.case_status, 'archived');
 
     /* ===== 预期2（K0046）：case.yaml / AGENTS.md 首次生成、转义、已有不覆盖 ===== */
     const toolRow = await rig.tool('case_workspace_init', { case_id: caseId1 }, 'juscite.bridge.juscite-workspace');
@@ -1161,7 +1174,9 @@ section('P07-W01', '案件工作台底座与笔记空间（三本+双链+知识�
     const caseDir = join(rig.root, 'files', caseId1);
     assert.ok(existsSync(caseDir), '案卷目录存在: ' + caseDir);
     const yamlText = readFileSync(join(caseDir, 'case.yaml'), 'utf8');
-    assert.ok(yamlText.startsWith('title: '), 'case.yaml 首次生成');
+    const yamlTitle = yamlText.split('\n').find((line) => line.startsWith('title: '));
+    assert.ok(yamlTitle, 'case.yaml 首次生成 title 字段');
+    assert.equal(JSON.parse(yamlTitle.slice('title: '.length)), case1.body.case.title, 'case.yaml 首次生成保留标题原值');
     assert.ok(yamlText.includes('"'), 'YAML 值双引号包裹（冒号/换行安全）');
     assert.ok(yamlText.split('\n').length >= 6, '多行标题已转义为 \\n（未裸露换行断行）');
     const agentsText = readFileSync(join(caseDir, 'AGENTS.md'), 'utf8');
@@ -1285,31 +1300,86 @@ section('P07-W01', '案件工作台底座与笔记空间（三本+双链+知识�
     const afterFailRead = await notes('/get?id=' + encodeURIComponent(linkNote.body.id));
     assert.equal(afterFailRead.status, 200, 'KB 操作后原笔记始终可读');
 
-    /* ===== 预期6：默认删案清本案笔记；显式保留动作转自定义本后删案；无孤儿 ===== */
+    // 2026-12-12 主审改口（K0461）：删除入回收站；彻底删除清除笔记子表。
+    /* ===== 预期6：软删保留、恢复原状态、彻底删除无孤儿 ===== */
     const orphanCase = await cases('/workbench/save', { title: '保留笔记案', party: '乙', case_type: 'civil_first', our_role: '代理人', case_status: 'draft', amount_cents: 0 });
     const orphanCaseId = orphanCase.body.case.id;
-    const orphanNote = await notes('/create', { notebookId: 'nb_' + orphanCaseId, title: '要保留的笔记', contentJson: docJson('案删笔记留') });
-    await cases('/cases/delete', { id: caseId1 });
+    const orphanNote = await notes('/create', { notebookId: 'nb_' + orphanCaseId, caseId: orphanCaseId, title: '要保留的笔记', contentJson: docJson('案删笔记留') });
+    const purgeNote = await notes('/create', { notebookId: caseNb.id, caseId: caseId1, title: '合成回收站原稿', contentJson: docJson('合成回收站原稿') });
+    assert.equal(purgeNote.status, 200);
+    const mixedCaseNote = await notes('/create', {
+      notebookId: caseNb.id, caseId: orphanCaseId, title: '异案旧笔记', contentJson: docJson('归属另一合成案件'),
+    });
+    assert.equal(mixedCaseNote.status, 200);
+    let originalStatus;
+    let originalCounts;
+    const noteTables = ['notes', 'notebooks'];
+    const countRows = (db, table) => table === 'notes'
+      ? db.prepare('SELECT COUNT(*) AS n FROM notes WHERE case_id = ? OR notebook_id = ?').get(caseId1, caseNb.id).n
+      : db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE case_id = ?`).get(caseId1).n;
     {
       const db = openDb();
-      const orphanCount = db.prepare('SELECT COUNT(*) AS n FROM notes WHERE case_id = ?').get(caseId1).n
-        + db.prepare('SELECT COUNT(*) AS n FROM notebooks WHERE case_id = ?').get(caseId1).n;
-      assert.equal(orphanCount, 0, '默认删案清本案笔记与案本（无孤儿）');
+      originalStatus = db.prepare('SELECT case_status FROM cases WHERE id = ?').get(caseId1).case_status;
+      originalCounts = noteTables.map((table) => countRows(db, table));
+      assert.ok(originalCounts.every((count) => count > 0), '合成案含笔记与案本');
+      db.prepare('INSERT INTO case_notes (id, case_id, body, created_at) VALUES (?, ?, ?, ?)').run('legacy_synth_purge', caseId1, '合成旧案笔记', 1);
+      db.prepare('INSERT INTO case_note_versions (note_id, seq, body, edited_at) VALUES (?, ?, ?, ?)').run(purgeNote.body.id, 1, '合成旧版', 1);
+      db.prepare('INSERT INTO case_note_materials (note_id, material_id, bound_at) VALUES (?, ?, ?)').run(linkNote.body.id, 'synth_material', 1);
+      assert.equal(db.prepare('SELECT case_id FROM notes WHERE id = ?').get(linkNote.body.id).case_id, null);
+      db.close();
+    }
+    assert.equal((await cases('/cases/delete', { id: caseId1 })).body.trashed, true);
+    const trash = await cases('/cases/trash');
+    assert.equal(trash.status, 200);
+    const trashRow = trash.body.cases.find((row) => row.id === caseId1);
+    assert.ok(trashRow, '软删案列入回收站');
+    {
+      const db = openDb();
+      const archived = db.prepare('SELECT case_status, deleted_at FROM cases WHERE id = ?').get(caseId1);
+      assert.equal(archived.case_status, 'archived');
+      assert.ok(archived.deleted_at, '软删有时间戳');
+      assert.deepEqual(noteTables.map((table) => countRows(db, table)), originalCounts, '软删保留本案笔记与案本');
       const ftsOrphan = db.prepare('SELECT COUNT(*) AS n FROM note_fts WHERE note_id NOT IN (SELECT id FROM notes)').get().n;
       assert.equal(ftsOrphan, 0, 'FTS 无孤儿行');
       db.close();
     }
-    await cases('/cases/delete', { id: orphanCaseId, keepNotes: true });
+    assert.equal((await cases('/cases/delete', { id: orphanCaseId, keepNotes: true })).body.trashed, true);
     {
       const db = openDb();
-      const keptRow = db.prepare('SELECT id, notebook_id, case_id FROM notes WHERE id = ?').get(orphanNote.body.id);
-      assert.ok(keptRow, '显式保留动作：笔记仍在');
-      assert.equal(keptRow.case_id, null, '保留笔记解除案件关联');
-      const keptNb = db.prepare('SELECT kind, case_id FROM notebooks WHERE id = ?').get(keptRow.notebook_id);
-      assert.equal(keptNb.kind, 'custom', '案件笔记本转自定义本');
-      assert.equal(keptNb.case_id, null, '笔记本解除 caseId');
-      const keptLegacy = db.prepare('SELECT COUNT(*) AS n FROM case_notes WHERE case_id = ?').get(orphanCaseId).n;
-      assert.equal(keptLegacy, 0, '旧迁移行随案解除/删除');
+      const keptRow = db.prepare('SELECT case_id FROM notes WHERE id = ?').get(orphanNote.body.id);
+      assert.equal(keptRow?.case_id, orphanCaseId, '旧参数仍执行软删，笔记保留原案件关联');
+      db.close();
+    }
+    const restored = await cases('/cases/restore', { id: caseId1, expectedRevision: trashRow.revision });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.case_status, originalStatus);
+    assert.ok(!restored.body.deleted_at, '恢复清空删除时间');
+    assert.equal((await cases('/cases/delete', { id: caseId1 })).body.trashed, true);
+    const blockedPurge = await cases('/cases/purge', { id: caseId1 });
+    assert.equal(blockedPurge.status, 409, JSON.stringify(blockedPurge.body));
+    assert.equal(blockedPurge.body.code, 'conflict');
+    {
+      const db = openDb();
+      assert.ok(db.prepare('SELECT deleted_at FROM cases WHERE id = ?').get(caseId1)?.deleted_at);
+      assert.deepEqual(noteTables.map((table) => countRows(db, table)), originalCounts, '冲突清除完整回滚');
+      assert.equal(countRows(db, 'case_notes'), 1, '旧案笔记删除一并回滚');
+      assert.equal(db.prepare('SELECT case_id FROM notes WHERE id = ?').get(mixedCaseNote.body.id)?.case_id, orphanCaseId);
+      db.prepare('UPDATE notes SET notebook_id = ? WHERE id = ?').run('nb_' + orphanCaseId, mixedCaseNote.body.id);
+      db.close();
+    }
+    const purged = await cases('/cases/purge', { id: caseId1 });
+    assert.equal(purged.status, 200, JSON.stringify(purged.body));
+    assert.equal((await cases('/cases/get?id=' + encodeURIComponent(caseId1))).status, 404);
+    {
+      const db = openDb();
+      assert.deepEqual(noteTables.map((table) => countRows(db, table)), [0, 0]);
+      assert.equal(countRows(db, 'case_notes'), 0);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM notes n LEFT JOIN notebooks b ON b.id = n.notebook_id WHERE b.id IS NULL').get().n, 0);
+      assert.equal(db.prepare('SELECT case_id FROM notes WHERE id = ?').get(mixedCaseNote.body.id)?.case_id, orphanCaseId);
+      for (const table of ['note_fts', 'case_note_versions', 'case_note_materials']) {
+        const orphan = db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE note_id NOT IN (SELECT id FROM notes)`).get().n;
+        assert.equal(orphan, 0, table + ' 无孤儿行');
+      }
       db.close();
     }
 
@@ -1382,5 +1452,525 @@ section('P07-W01', '案件工作台底座与笔记空间（三本+双链+知识�
     if (savedCasesDbEnv === undefined) delete process.env.JUSCITE_CASES_DB;
     else process.env.JUSCITE_CASES_DB = savedCasesDbEnv;
     await rig.close();
+  }
+});
+
+section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { default: Module, createRequire } = await import('node:module');
+  const { createServer } = await import('node:http');
+  const { once } = await import('node:events');
+  const { mkdir, mkdtemp, readFile, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createHash, randomUUID } = await import('node:crypto');
+  const require = createRequire(import.meta.url);
+  const work = await mkdtemp(join(tmpdir(), 'juscite-p07-w10-'));
+  const app = { getVersion: () => '1.2.0-beta.3', getPath: () => work, isPackaged: true, quit: () => { quitCalls += 1; } };
+  let quitCalls = 0;
+  const launches = [];
+  const ipcHandlers = new Map();
+  const mainFrame = { url: new URL('../shell-source/out/renderer/index.html', import.meta.url).href };
+  const window = { id: 1, webContents: { mainFrame } };
+  const ipcEvent = { sender: window.webContents, senderFrame: mainFrame };
+  const electron = {
+    app,
+    shell: { openPath: async (path) => { launches.push(path); return ''; } },
+    net: { fetch(url, options) {
+      assert.equal(new URL(url).hostname, '127.0.0.1', '更新夹具只访问 loopback');
+      return fetch(url, options);
+    } },
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: (value) => Buffer.from(value).map((byte) => byte ^ 0xab),
+      decryptString: (value) => value.map((byte) => byte ^ 0xab).toString(),
+    },
+    ipcMain: { handle: (key, fn) => ipcHandlers.set(key, fn), on() {}, removeAllListeners() {} },
+    BrowserWindow: { fromWebContents: (contents) => contents === window.webContents ? window : null },
+  };
+  const originalLoad = Module._load;
+  const servers = [];
+  const supervisors = [];
+  const shellPaths = [
+    'updater', 'runtime-client', 'keychain-bridge', 'secure-store', 'diagnostics', 'settings', 'ipc',
+  ].map((name) => require.resolve('../shell-source/out/main/' + name + '.js'));
+  const listen = async (handler) => {
+    const server = createServer(handler);
+    servers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return server.address().port;
+  };
+  const supervise = (appRoot, port = 0, onChildMessage) => {
+    const log = [];
+    const client = new RuntimeSupervisor({
+      appRoot, preferredPort: port, dataDir: join(appRoot, 'runtime-data'),
+      provider: () => ({ baseUrl: '' }), onChildMessage, onLog: (line) => log.push(line),
+    });
+    supervisors.push(client);
+    return { client, log };
+  };
+  let RuntimeSupervisor;
+  try {
+    for (const path of shellPaths) delete require.cache[path];
+    Module._load = function (id, ...args) {
+      return id === 'electron' ? electron : originalLoad.call(this, id, ...args);
+    };
+    const [{ Updater, compareVersions }, runtime, bridge, { SecretStore }, diagnostics, { SettingsStore }, { registerIpc }] =
+      shellPaths.map((path) => require(path));
+    RuntimeSupervisor = runtime.RuntimeSupervisor;
+    Module._load = originalLoad;
+
+    // K0016/K0323: bytes only, synthetic installers never launched.
+    let manifest = { version: '1.2.0-beta.10', target: 'windows-x64' };
+    let mode = 'normal';
+    let assetRequests = 0;
+    let downloadStarted = () => {};
+    let asset;
+    const feedPort = await listen((req, res) => {
+      if (req.url.startsWith('/latest.json')) {
+        if (mode === 'timeout') return;
+        if (mode === 'offline') return req.socket.destroy();
+        res.end(JSON.stringify(manifest));
+        return;
+      }
+      assetRequests += 1;
+      if (mode === 'cancel') {
+        res.write('incomplete');
+        downloadStarted();
+        return;
+      }
+      res.end(asset);
+    });
+    const feed = 'http://127.0.0.1:' + feedPort;
+    const stagingDir = join(work, 'updates');
+    const updater = new Updater({ baseUrl: () => feed, stagingDir, channel: () => 'stable', broadcast() {}, log() {} });
+    const current = app.getVersion();
+    asset = 'synthetic installer bytes';
+    const manifestWithAsset = (patch = {}) => ({
+      version: '1.2.0-beta.10', target: 'windows-x64', url: feed + '/synthetic.exe',
+      sha512: createHash('sha512').update(asset).digest('hex'), ...patch,
+    });
+    assert.equal(compareVersions(' V1.2.0-beta.10 ', '1.2.0-beta.2'), 1);
+    manifest = manifestWithAsset();
+    const available = await updater.check();
+    assert.equal(available.hasUpdate, true);
+    assert.equal(available.releaseUrl, feed + '/synthetic.exe');
+    manifest = manifestWithAsset({ version: '1.2.0-beta.2' });
+    assert.equal((await updater.check()).hasUpdate, false);
+    assert.equal((await updater.download()).code, 'download_failed');
+    manifest = manifestWithAsset({ target: 'darwin-x64' });
+    assert.equal((await updater.check()).code, 'unsupported_platform');
+    assert.equal((await updater.download()).code, 'unsupported_platform');
+    manifest = manifestWithAsset({ url: undefined });
+    assert.match((await updater.check()).message, /missing version or url/);
+    manifest = manifestWithAsset({ version: 'not-a-version' });
+    assert.match((await updater.check()).message, /update_version_invalid/);
+    assert.match((await updater.download()).message, /update_version_invalid/);
+    assert.equal(assetRequests, 0, '非法、旧版和其他平台均未访问安装包');
+    mode = 'timeout';
+    const beforeTimeout = Date.now();
+    const timedOut = await updater.check();
+    const elapsed = Date.now() - beforeTimeout;
+    assert.equal(timedOut.ok, false);
+    assert.equal(timedOut.candidateCause, 'timeout');
+    assert.match(timedOut.message, /update check failed/);
+    assert.ok(elapsed >= 7_900 && elapsed < 9_000, '8 秒请求预算，实测 ' + elapsed + ' ms');
+    console.log('P07-W10 更新清单超时实测 ' + elapsed + ' ms');
+    mode = 'offline';
+    assert.equal((await updater.check()).currentVersion, current);
+    assert.equal((await updater.install()).code, 'install_failed');
+
+    mode = 'cancel';
+    manifest = manifestWithAsset();
+    const started = new Promise((resolve) => { downloadStarted = resolve; });
+    const canceled = updater.download();
+    await Promise.race([started, canceled.then((result) => assert.fail(JSON.stringify(result)))]);
+    updater.cancel();
+    assert.match((await canceled).message, /download canceled/);
+    assert.equal((await updater.install()).code, 'install_failed');
+    mode = 'normal';
+    assert.equal((await updater.download()).ok, true);
+    assert.equal(await readFile(join(stagingDir, 'Juscite-1.2.0-beta.10-setup.exe'), 'utf8'), asset);
+    assert.deepEqual(launches, []);
+    assert.equal(quitCalls, 0, '检查、下载、失败与取消不会发起安装退出');
+    assert.equal((await updater.install()).ok, true);
+    assert.deepEqual(launches, [join(stagingDir, 'Juscite-1.2.0-beta.10-setup.exe')]);
+    await delay(850);
+    assert.equal(quitCalls, 1);
+
+    // K0191: real process lifecycles, only synthetic localhost endpoints.
+    const childRoot = join(work, 'supervised');
+    const entryDir = join(childRoot, 'juscite', 'boot');
+    await mkdir(entryDir, { recursive: true });
+    const entry = join(entryDir, 'serve-entry.js');
+    await writeFile(entry, 'process.exit(27)');
+    const early = supervise(childRoot);
+    await assert.rejects(early.client.start(), { code: 'runtime_child_exit' });
+    assert.equal(early.client.status().ready, false);
+    await writeFile(entry, 'setInterval(() => {}, 1000)');
+    const silent = supervise(childRoot);
+    await assert.rejects(silent.client.start(), /no READY line/);
+    assert.equal(silent.client.status().ready, false);
+    const childScript = (healthCode) => [
+      "const http = require('node:http');",
+      "const server = http.createServer((req, res) => {",
+      "  if (req.url === '/health') { res.writeHead(" + healthCode + "); res.end('health'); return; }",
+      "  res.end('{\"items\":[\"synthetic case\"]}');",
+      "});",
+      "server.listen(0, '127.0.0.1', () => {",
+      "  console.log('JUSCITE_READY ' + JSON.stringify({port:server.address().port}));",
+      "});",
+    ].join('\n');
+    await writeFile(entry, childScript(503));
+    const unhealthy = supervise(childRoot);
+    await assert.rejects(unhealthy.client.start(), /no passing \/health.*HTTP 503/);
+    assert.equal(unhealthy.client.status().ready, false);
+    await writeFile(entry, childScript(200));
+    const healthy = supervise(childRoot);
+    await healthy.client.start();
+    assert.ok(healthy.log.findIndex((line) => line.includes('READY from this child')) < healthy.log.findIndex((line) => line.includes('runtime ready')));
+    assert.equal(healthy.client.status().ready, true);
+    const caseList = '/v1/dsh/plugin-api/api/juscite-cases/workbench/list';
+    assert.equal(JSON.parse((await healthy.client.request(caseList, 'GET')).body).items[0], 'synthetic case');
+    await healthy.client.stop();
+    await assert.rejects(healthy.client.request(caseList, 'GET'), { code: 'runtime_offline' });
+    await healthy.client.reconnect();
+    assert.equal(healthy.client.status().generation, 2);
+    assert.equal((await healthy.client.request(caseList, 'GET')).status, 200);
+    await healthy.client.stop();
+
+    // K0507/K0190/K0506: actual HTTP response/stream decoding.
+    let streamResponse;
+    let replayRequest;
+    let readCount = 0;
+    let postCount = 0;
+    let runtimeAuthorization;
+    const port = await listen((req, res) => {
+      if (req.url.includes('/events')) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.flushHeaders();
+        if (req.url.includes('since_seq')) {
+          replayRequest = req.url;
+          res.end('id: 2\nevent: next\ndata: after disconnect\n\n');
+        } else {
+          streamResponse = res;
+        }
+        return;
+      }
+      if (req.method === 'POST') {
+        postCount += 1;
+        // Read the submission before severing the transport so replay would be observable.
+        req.resume();
+        req.on('end', () => req.socket.destroy());
+        return;
+      }
+      if (req.url === '/retry' && ++readCount === 1) {
+        return;
+      }
+      runtimeAuthorization = req.headers.authorization;
+      if (req.url === '/business') res.statusCode = 422;
+      if (req.url === '/unauthorized') res.statusCode = 401;
+      res.end(res.statusCode === 200 ? 'raw response' : 'raw application error');
+    });
+    const { client } = supervise(childRoot, port);
+    // Keep HTTP fault injection on the actual shell client without restarting the
+    // dedicated server on its intentionally broken request paths.
+    client.port = port;
+    client.ready = true;
+    client.token = 'synth-loopback-private-token';
+    const primary = join(work, 'primary');
+    const other = join(work, 'other');
+    await Promise.all([mkdir(primary), mkdir(other)]);
+    const settings = new SettingsStore(primary);
+    settings.prepareSecrets();
+    const hub = new diagnostics.DiagnosticsHub({ getAppVersion: app.getVersion, productName: 'Synthetic' });
+    let protectedAccess = false;
+    client.protectionConfigured = () => true;
+    client.checkAccess = async (stepUp) => ({
+      ok: !stepUp || protectedAccess,
+      error: 'access_step_up_required',
+    });
+    app.isPackaged = false;
+    registerIpc({
+      runtime: client, settings, logs: { append() {} }, diagnostics: hub,
+      mainWindowId: window.id, getMainWindow: () => window,
+    });
+    const ipc = (key, payload) => ipcHandlers.get(key)(ipcEvent, payload);
+    const request = (path, method = 'GET', body) => ipc('runtime:request', { path, method, body });
+    assert.deepEqual(await request(caseList), { ok: true, status: 200, body: 'raw response' });
+    assert.deepEqual(await request('/business'), { ok: false, status: 422, body: 'raw application error' });
+    const denied = await request('/unauthorized');
+    assert.equal(denied.status, 401);
+    assert.equal(runtimeAuthorization, 'Bearer ' + client.token);
+    assert.ok(!JSON.stringify(denied).includes(client.token));
+    const retryStarted = Date.now();
+    assert.equal((await request('/retry')).status, 200);
+    assert.equal(readCount, 2);
+    assert.ok(Date.now() - retryStarted >= 14_900, '实际等待首个 GET 读超时才重试');
+    await assert.rejects(request('/post', 'POST', '{"synth":1}'), /socket hang up/);
+    assert.equal(postCount, 1);
+    client.ready = false;
+    await assert.rejects(request(caseList), { code: 'runtime_offline' });
+    client.ready = true;
+    const frames = [];
+    const errors = [];
+    await client.startSse('stream', 'synth thread', undefined, {
+      onEvent: (frame) => frames.push(frame), onError: (error) => errors.push(error), onEnd() {},
+    });
+    for (let i = 0; i < 20 && !streamResponse; i += 1) await delay(10);
+    assert.ok(streamResponse);
+    for (const byte of Buffer.from('id: 1\r\nevent: delta\r\ndata: 合成\r\ndata: second\r\n\r\n')) {
+      streamResponse.write(Buffer.from([byte]));
+      await delay(1);
+    }
+    for (let i = 0; i < 20 && !frames.length; i += 1) await delay(10);
+    assert.deepEqual(frames, [{ id: '1', event: 'delta', data: '合成\nsecond' }]);
+    // Default group regression advances only the idle callback on a live socket.
+    // A targeted wall-clock run leaves the same timer to expire naturally.
+    const timers = [];
+    const nativeSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      const timer = nativeSetTimeout(fn, ms, ...args);
+      if (ms === 120_000) timers.push({ fn, timer });
+      return timer;
+    };
+    try {
+      const wallClockIdle = process.env.JUSCITE_P07_W10_WALL_IDLE === '1';
+      streamResponse.write(': heartbeat\r\n\r\n');
+      for (let i = 0; i < 20 && !timers.length; i += 1) await delay(10);
+      if (wallClockIdle) await delay(30_000);
+      streamResponse.write(': heartbeat 2\r\n\r\n');
+      for (let i = 0; i < 20 && timers.length < 2; i += 1) await delay(10);
+      assert.equal(timers.length, 2, '两次心跳分别重置空闲窗口');
+      assert.equal(timers[0].timer._destroyed, true);
+      assert.equal(errors.length, 0);
+      if (wallClockIdle) {
+        await delay(121_000);
+        console.log('P07-W10 SSE 已实等 30 秒心跳周期与 121 秒静默');
+      } else timers[1].fn();
+      for (let i = 0; i < 20 && !errors.length; i += 1) await delay(10);
+      assert.ok(errors.some(({ message }) => message.includes('sse_idle_timeout')));
+    } finally {
+      globalThis.setTimeout = nativeSetTimeout;
+    }
+    await new Promise((resolve, reject) => {
+      client.startSse('stream', 'synth thread', Number(frames[0].id), {
+        onEvent: (frame) => frames.push(frame), onError: reject, onEnd: resolve,
+      }).catch(reject);
+    });
+    assert.equal(replayRequest, '/v1/threads/synth%20thread/events?since_seq=1');
+    assert.deepEqual(frames.map(({ id }) => id), ['1', '2']);
+    assert.equal(postCount, 1, '断开 GET 订阅未向服务端发出取消请求');
+
+    // K0335/K0527: isolated synthetic stores, projection and diagnostics.
+    const name = 'runtime.juscite.test.' + randomUUID();
+    const value = 'synth-key-' + randomUUID();
+    const primaryStore = new SecretStore(primary);
+    const otherStore = new SecretStore(other);
+    otherStore.set(name, 'other-store-synthetic');
+    const otherBefore = await readFile(otherStore.path);
+    const wire = (op, key = name) => ({ jusciteKeychain: 1, id: 1, op, name: key });
+    assert.equal(bridge.isRuntimeKeychainRequest(wire('get', 'no-prefix')), false);
+    assert.equal(bridge.isRuntimeKeychainRequest(wire('unsupported')), false);
+    assert.equal((await bridge.handleRuntimeKeychainRequest(wire('set'), primaryStore)).ok, false);
+    assert.equal((await bridge.handleRuntimeKeychainRequest({ ...wire('set'), value }, primaryStore)).ok, true);
+    const reopenedStore = new SecretStore(primary);
+    assert.equal((await bridge.handleRuntimeKeychainRequest(wire('get'), reopenedStore)).value, value);
+    await writeFile(entry, childScript(200) + '\n' + [
+      'let unexpectedReply = false;',
+      'process.on("message", (message) => {',
+      '  if (message.type === "juscite-runtime-started") {',
+      '    process.send(' + JSON.stringify({ ...wire('get', 'no-prefix'), id: 8 }) + ');',
+      '    process.send(' + JSON.stringify({ ...wire('unsupported'), id: 9 }) + ');',
+      '    process.send(' + JSON.stringify(wire('get')) + ');',
+      '  } else if (message.id === 1) {',
+      '    console.log("SYNTH_KEYCHAIN_READ " + (!unexpectedReply && message.ok && message.value === ' + JSON.stringify(value) + '));',
+      '  } else {',
+      '    unexpectedReply = true;',
+      '  }',
+      '});',
+    ].join('\n'));
+    const keychainChild = supervise(childRoot, 0, (msg) => bridge.isRuntimeKeychainRequest(msg)
+      ? bridge.handleRuntimeKeychainRequest(msg, reopenedStore)
+      : Promise.resolve(null));
+    await keychainChild.client.start();
+    for (let i = 0; i < 50 && !keychainChild.log.some((line) => line.includes('SYNTH_KEYCHAIN_READ')); i += 1) await delay(20);
+    assert.ok(keychainChild.log.some((line) => line.includes('SYNTH_KEYCHAIN_READ true')), '重启后合成子进程经私有 IPC 取回合成键');
+    assert.ok(!keychainChild.log.some((line) => line.includes(value)));
+    await keychainChild.client.stop();
+    const bundle = diagnostics.buildDiagnosticExport(hub);
+    assert.equal(bundle.zip.includes(Buffer.from(value)), false);
+    assert.equal((await bridge.handleRuntimeKeychainRequest(wire('delete'), reopenedStore)).ok, true);
+    assert.equal((await bridge.handleRuntimeKeychainRequest(wire('get'), reopenedStore)).value, null);
+    assert.deepEqual(await readFile(otherStore.path), otherBefore);
+    const prior = settings.get();
+    const changed = { agents: { juscite: { apiKey: value, autoStart: !prior.agents.juscite.autoStart } } };
+    await assert.rejects(ipc('settings:set', changed), /access_step_up_required/);
+    assert.equal(settings.get().agents.juscite.apiKey, prior.agents.juscite.apiKey);
+    protectedAccess = true;
+    await ipc('settings:set', changed);
+    protectedAccess = false;
+    const snapshot = await ipc('settings:get');
+    assert.ok(!JSON.stringify(snapshot).includes(value));
+    await ipc('settings:set', { agents: { juscite: { apiKey: snapshot.agents.juscite.apiKey } } });
+    const persisted = new SettingsStore(primary);
+    persisted.prepareSecrets();
+    assert.equal(persisted.get().agents.juscite.autoStart, !prior.agents.juscite.autoStart);
+    assert.equal(persisted.get().agents.juscite.port, prior.agents.juscite.port);
+    assert.equal(persisted.get().agents.juscite.apiKey, value);
+    assert.ok(!JSON.stringify(persisted.rendererSnapshot(false)).includes(value));
+
+    // U0247 and K0418: the real turn manager and Pi Agent with a fixed model stream.
+    const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+    const { PiDelegate, createPiModels } = await import('../runtime/dist/delegate/pi-delegate.js');
+    const { EventBus } = await import('../runtime/dist/server/events.js');
+    const { resolveModelCatalog } = await import('../runtime/dist/server/model-face.js');
+    const { EMPTY_TURN_ATTACHMENTS } = await import('../runtime/dist/attachments/attachment-turn.js');
+    const { openStore } = await import('../runtime/dist/store/db.js');
+    const chats = openStore(join(work, 'chats'));
+    const bus = new EventBus(chats);
+    const thread = (id) => chats.createThread({ id, title: '合成对话 ' + id, status: 'idle', mode: 'agent' });
+    const hold = new Map();
+    const seen = [];
+    const controlled = new TurnManager(chats, bus, {
+      name: 'synthetic-held-turns',
+      async execute(input) {
+        seen.push(input.prompt);
+        if (input.prompt === 'failure') throw new Error('synthetic_delegate_failed');
+        if (input.prompt === 'hold' || input.prompt === 'interrupt') {
+          await new Promise((resolve) => {
+            hold.set(input.prompt, resolve);
+            input.signal.addEventListener('abort', resolve, { once: true });
+          });
+        }
+      },
+      async abort() {},
+    });
+    const turnDone = async (ref) => {
+      const until = Date.now() + 5000;
+      do {
+        const state = chats.getTurn(ref.turnId);
+        if (state && !['running', 'queued'].includes(state.status)) return state;
+        await delay(10);
+      } while (Date.now() < until);
+      assert.fail('合成回合未进入终态: ' + ref.turnId);
+    };
+    thread('synth-queue');
+    thread('synth-parallel');
+    const first = controlled.startTurn('synth-queue', { prompt: 'hold' });
+    assert.throws(() => controlled.startTurn('synth-queue', { prompt: 'busy' }), { code: 'turn_in_progress', status: 409 });
+    const next = controlled.startTurn('synth-queue', { prompt: 'failure' }, { queue: true, clientRequestId: 'synth-stable-id' });
+    const last = controlled.startTurn('synth-queue', { prompt: 'last' }, { queue: true });
+    const itemCount = chats.listItemsOfThread('synth-queue').length;
+    assert.deepEqual(controlled.startTurn('synth-queue', { prompt: 'failure' }, { queue: true, clientRequestId: 'synth-stable-id' }), { ...next, duplicate: true });
+    assert.equal(chats.listItemsOfThread('synth-queue').length, itemCount);
+    assert.equal(chats.getTurn(next.turnId).status, 'queued');
+    assert.equal(chats.getTurn(last.turnId).status, 'queued');
+    const parallel = controlled.startTurn('synth-parallel', { prompt: 'parallel' });
+    assert.equal((await turnDone(parallel)).status, 'completed');
+    hold.get('hold')();
+    assert.equal((await turnDone(first)).status, 'completed');
+    assert.equal((await turnDone(next)).error, 'synthetic_delegate_failed');
+    assert.equal((await turnDone(last)).status, 'completed');
+    assert.deepEqual(seen, ['hold', 'parallel', 'failure', 'last']);
+    const interrupted = controlled.startTurn('synth-queue', { prompt: 'interrupt' });
+    controlled.interruptTurn('synth-queue', interrupted.turnId);
+    assert.equal((await turnDone(interrupted)).status, 'aborted');
+    const after = controlled.startTurn('synth-queue', { prompt: 'after interrupt' }, { queue: true });
+    assert.equal((await turnDone(after)).status, 'completed');
+
+    let answerMode = 'answer';
+    const providerCalls = [];
+    const { createAssistantMessageEventStream } = await import('../runtime/node_modules/@earendil-works/pi-ai/dist/index.js');
+    const model = 'synth-chat';
+    const modelSettings = { model, apiKey: 'synthetic-key', baseUrl: 'http://127.0.0.1:1/v1', endpointFormat: 'chat_completions' };
+    const savedImageInput = process.env.JUSCITE_IMAGE_INPUT;
+    process.env.JUSCITE_IMAGE_INPUT = '1';
+    let pi;
+    try {
+      const modelCatalog = resolveModelCatalog(model, {});
+      const bundle = createPiModels(modelSettings, modelCatalog);
+      bundle.streamFn = (modelFace, transcript) => {
+        providerCalls.push(structuredClone(transcript));
+        const stream = createAssistantMessageEventStream();
+        const reason = answerMode === 'error' ? 'error' : answerMode === 'truncated' ? 'length' : 'stop';
+        const text = answerMode === 'answer' ? '合成单轮回答' : answerMode === 'truncated' ? '合成截断正文' : '';
+        const reply = {
+          role: 'assistant', content: text ? [{ type: 'text', text }] : [],
+          api: modelFace.api, provider: modelFace.provider, model: modelFace.id,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          stopReason: reason, timestamp: Date.now(),
+          ...(reason === 'error' ? { errorMessage: 'synthetic provider refusal' } : {}),
+        };
+        if (text) {
+          stream.push({ type: 'start', partial: { ...reply, content: [] } });
+          stream.push({ type: 'text_start', contentIndex: 0, partial: reply });
+          stream.push({ type: 'text_delta', contentIndex: 0, delta: text, partial: reply });
+          stream.push({ type: 'text_end', contentIndex: 0, content: text, partial: reply });
+        }
+        stream.push(reason === 'error' ? { type: 'error', reason, error: reply } : { type: 'done', reason, message: reply });
+        return stream;
+      };
+      pi = new PiDelegate(bundle, { settings: modelSettings, modelCatalog }, chats);
+      const image = {
+        id: 'att_synth_image', name: 'synthetic.png', mimeType: 'image/png',
+        dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTLoAAAAASUVORK5CYII=',
+      };
+      const imageResolve = async ({ attachmentIds }) => ({
+        ...EMPTY_TURN_ATTACHMENTS, ids: attachmentIds, imageInput: true,
+        imageAttachments: attachmentIds.includes(image.id) ? [image] : [],
+      });
+      const chat = new TurnManager(chats, bus, pi, 'auto', undefined, imageResolve);
+      thread('synth-normal');
+      thread('synth-image');
+      thread('synth-refusal');
+      thread('synth-truncated');
+      thread('synth-empty');
+      const send = (threadId, prompt, attachmentIds) => chat.startTurn(threadId, { prompt, model, toolPolicy: 'none', attachmentIds });
+      const text = send('synth-normal', '合成独立文本问题');
+      assert.equal((await turnDone(text)).status, 'completed');
+      assert.ok(chats.latestAssistantText('synth-normal').includes('合成单轮回答'));
+      const picture = send('synth-image', '合成独立图片问题', [image.id]);
+      assert.equal((await turnDone(picture)).status, 'completed');
+      assert.equal(providerCalls.length, 2);
+      assert.equal(providerCalls[1].messages.filter(({ role }) => role === 'user').length, 1);
+      const imageRequest = JSON.stringify(providerCalls[1].messages);
+      assert.ok(imageRequest.includes('合成独立图片问题') && imageRequest.includes(image.dataBase64));
+      assert.ok(!imageRequest.includes('合成独立文本问题'));
+      answerMode = 'error';
+      const refused = await turnDone(send('synth-refusal', '合成拒答'));
+      assert.equal(refused.status, 'failed');
+      assert.match(refused.error, /synthetic provider refusal/);
+      answerMode = 'truncated';
+      const truncated = await turnDone(send('synth-truncated', '合成截断'));
+      assert.equal(truncated.status, 'completed');
+      assert.ok(chats.latestAssistantText('synth-truncated').includes('合成截断正文'));
+      assert.ok(chats.eventsSince('synth-truncated', 0).some((event) => event.stage === 'response_received' && event.details?.stopReason === 'length'));
+      const oneShot = { model, messages: [{ role: 'user', content: '合成严格单次文本调用' }] };
+      await assert.rejects(pi.completeText(oneShot), /model_text_length/);
+      answerMode = 'empty';
+      const empty = await turnDone(send('synth-empty', '合成空输出'));
+      assert.equal(empty.status, 'completed');
+      assert.ok(!chats.latestAssistantText('synth-empty'));
+      await assert.rejects(pi.completeText(oneShot), /model_text_empty/);
+    } finally {
+      if (savedImageInput === undefined) delete process.env.JUSCITE_IMAGE_INPUT;
+      else process.env.JUSCITE_IMAGE_INPUT = savedImageInput;
+      clearInterval(pi?.evictTimer);
+    }
+  } finally {
+    Module._load = originalLoad;
+    for (const supervisor of supervisors) await supervisor.stop();
+    await Promise.all(servers.map((server) => new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    })));
+    for (const path of shellPaths) delete require.cache[path];
+    await rm(work, { recursive: true, force: true }).catch((error) => {
+      if (error.code !== 'EPERM' && error.code !== 'EBUSY') throw error;
+      console.error('P07-W10 合成 SQLite 句柄未释放，临时目录保留: ' + work);
+    });
   }
 });

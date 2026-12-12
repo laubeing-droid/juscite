@@ -766,6 +766,11 @@ export class RuntimeSupervisor {
     if (this.accessCookie) headers['cookie'] = this.accessCookie;
 
     let closedByUs = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const resetIdle = (): void => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => req.destroy(new Error('sse_idle_timeout')), 120_000);
+    };
     // PIT #82 (RV-35): per-connection cleanup, guarded by instance identity -
     // the two maps drop their entries only while they still point at THIS
     // connection, so a same-id re-subscribe's younger request survives the
@@ -774,8 +779,10 @@ export class RuntimeSupervisor {
     // stream entry was gone).
     const stopFlag = (): void => {
       closedByUs = true;
+      clearTimeout(idleTimer);
     };
     const finish = (): void => {
+      clearTimeout(idleTimer);
       if (this.sseStreams.get(streamId) !== req) return;
       this.sseStreams.delete(streamId);
       this.sseStopFlags.delete(streamId);
@@ -798,16 +805,18 @@ export class RuntimeSupervisor {
           return;
         }
         let buffer = '';
+        resetIdle();
         res.setEncoding('utf8');
         res.on('data', (chunk: string) => {
-          buffer += chunk.replace(/\r\n/g, '\n');
-          let boundary = buffer.indexOf('\n\n');
-          while (boundary >= 0) {
-            const rawFrame = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
+          resetIdle();
+          buffer += chunk;
+          let separator = /\r?\n\r?\n/.exec(buffer);
+          while (separator) {
+            const rawFrame = buffer.slice(0, separator.index);
+            buffer = buffer.slice(separator.index + separator[0].length);
             const frame = parseSseFrame(rawFrame);
             if (frame) handlers.onEvent(frame);
-            boundary = buffer.indexOf('\n\n');
+            separator = /\r?\n\r?\n/.exec(buffer);
           }
         });
         res.on('end', () => {
@@ -857,7 +866,8 @@ export function parseSseFrame(raw: string): { id?: string; event?: string; data:
   let id: string | undefined;
   let event: string | undefined;
   const dataParts: string[] = [];
-  for (const line of raw.split('\n')) {
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.replace(/\r$/, '');
     if (!line || line.startsWith(':')) continue;
     const colon = line.indexOf(':');
     const field = colon === -1 ? line : line.slice(0, colon);

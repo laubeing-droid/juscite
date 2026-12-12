@@ -32,6 +32,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+WINDOWS_NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 MARKER = "JUSCITE_DOCUMENT_UNSUPPORTED"
 TARGET_EXTENSIONS = {".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx"}
 
@@ -101,6 +103,7 @@ def _probe_stdout(command: list[str]) -> str:
             text=True,
             errors="replace",
             timeout=PROBE_COMMAND_TIMEOUT_SECONDS,
+            creationflags=WINDOWS_NO_CONSOLE,
             check=False,
         )
         return completed.stdout or ""
@@ -297,11 +300,12 @@ def candidates() -> list[Candidate]:
         started = time.monotonic()
         try:
             completed = subprocess.run(
-                [path, "--version"],
+                [path, "--headless", "--version"],
                 capture_output=True,
                 text=True,
                 errors="replace",
                 timeout=VERSION_TIMEOUT_SECONDS,
+                creationflags=WINDOWS_NO_CONSOLE,
                 check=False,
             )
         except subprocess.TimeoutExpired:
@@ -376,10 +380,14 @@ def cmd_convert(args: argparse.Namespace) -> None:
             with tempfile.TemporaryDirectory(prefix="juscite-office-convert-") as temp_dir:
                 temp = Path(temp_dir)
                 completed = subprocess.run(
-                    [executable, "--headless", "--convert-to", target_ext.lstrip("."), "--outdir", str(temp), str(src)],
+                    [
+                        executable, "--headless", f"-env:UserInstallation={(temp / 'lo-profile').as_uri()}",
+                        "--convert-to", target_ext.lstrip("."), "--outdir", str(temp), str(src),
+                    ],
                     capture_output=True,
                     text=True,
                     timeout=120,
+                    creationflags=WINDOWS_NO_CONSOLE,
                     check=False,
                 )
                 generated = temp / f"{src.stem}{target_ext}"

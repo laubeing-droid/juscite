@@ -12,6 +12,7 @@ export type GuiUpdateFailureCode =
   | 'not_configured'
   | 'unsupported'
   | 'download_failed'
+  | 'unsupported_platform'
   | 'install_failed'
   | 'github_repo_not_found'
   | 'github_forbidden'

@@ -2618,6 +2618,14 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - **改口记录（相对施工单原文的两处执行差异）**：①施工单 materials.mjs 头部写 `import { normalizeKsConfig } from '../ks-host.mjs'`，materials.mjs 实际与 ks-host.mjs 同目录，按最直接等价写法改 `./ks-host.mjs`；②commitIndex 首版按每文档 indexVersion 建向量代次目录，会让同案向量分散多代而检索只读 active 单代——按 fixed storage_paths（generation 是 case 级 server-generated id）改为 case 级共享活跃代：commitIndex 增量写 active 目录、无活跃代才登记新代，rebuildVectors 仍每 rebuild 建新代全量回填后切指针。
 - 本包改过的原文件一律不加文件头来源声明（成品代码零污染）；来源登记以本节为准。
 
+## P07-W10 壳系统面 B
+
+- `modify_existing`。更新器沿用 P13-W36 已接入的清单请求与策略入口，使用壳内已声明的 semver 7.8.6；新增清单请求 8 秒预算、目标平台拒绝和下载版本预检。
+- `runtime-client.ts` 在原 SSE 客户端修复跨块换行，按响应读取重置 120 秒空闲窗口；本包探针追加在 P07 套件末尾。
+- K0461 主审改口：`cases/registry.js` 在物理删除事务清理 `case_note_versions` 与 `case_note_materials`；限名 P07-W01 软删、恢复、清除及 P07-W09 夹具/审批旧断言依裁定更新。
+- 经主审授权，`ipc.ts` 的 P14-W64 处理器延迟调用已存在的代理初始化逻辑。
+- 以上均属本仓代码修改或既有依赖复用。本包没有复制外部文件、引入资产或变更来源许可证。
+
 ## P01-W53 入站邮件：短码会话路由与 S/MIME 签名邮件解析（A0517/A0538；2026-12-10；来源=自家代码 modify_existing + 随包二进制资产，无外部源码原件复制）
 
 - **来源登记（主审集中令 2026-12-10：登记集中本档，成品代码零文件头来源声明）**：
