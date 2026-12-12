@@ -96,3 +96,45 @@ subscriptionUiModel）与 `src/panels/` 全部渲染面（client 半）+ `test/`
 #15 交付探针联动零回归（probe-b6-g6-rich-copy.mjs 复跑）；导出面消费接线
 （renderer 经工具通道调用守卫）属后续票（#22 document_anchor 消费接线
 先例同款）。
+
+## 法律研究编排与三分区来源（P05-W06）
+
+本插件新增法律咨询 RAG 编排（`legal_consult`，门控→三路并行→草拟→卡片）、
+深度研究四动作（`legal_research_start/status/report/cancel`，14 项分流表命中
+改走现有入口不建任务）与联邦上下文三分区（`legal_context_assemble`）。
+边界照既有 LCCC 口径：法条路只读唯一法源镜像（不建数据库、不检索全库、
+不联网读取镜像内容，也不生成 WJBS 或判断效力——效力窗口签注只按镜像行
+字段计算，未签现行）。咨询调用 workspace 已有的 `web_search` 工具，
+凭据由 workspace 管理。类案和公开网络检索使用律师确认的检索词并经过隐私审查。
+仅附件模式关闭三路检索。咨询返回本地草稿和引用卡，当前 Pi 会话可据此继续撰写。
+
+**三分区来源（A1187）**：
+
+| 分区 | 来源 | 口径 |
+|---|---|---|
+| `official` | 现镜像检索面 `GET /v1/juscite.law.library/search`（scope=articles） | 只用响应 `articles` 数组；同响应 `items` 是文档元数据命中，不拿来填空——官方 empty 不被 items 冒充。回执如实记入口/scope/限制/结果计数/可用 WJBS；没有 legal-sidecar release_id/query_plan，不造。镜像不可达 = `unavailable`，不等同 `empty`。 |
+| `user_private` | 无（A1186 未取） | 默认 `disabled`；明确请求 → `unavailable`（private_library_not_adopted），如实说明私库未取，不伪装本机私库。 |
+| `agent_interpretation` | 用户选定的本机解释结果 | 默认 `disabled`；启用时只接用户选定、有原解释来源定位（sourceRef）的条目，逐条标 `agent_derived`、`legal_authority=false`；缺合法来源拒收而非补写；普通知识库页未验证解释出处不能入解释栏。 |
+
+- **常规知识资料不得改标**：政策参考资料（reference-materials）与知识库普通
+  页面不得改标成官方法源或解释栏合格来源；`lcccEncoded=false` 的资料不冒
+  LCCC 编码法条。
+- **非案情确认不等于检测**：`confirm_no_case_data=true` 只是调用方声明确认，
+  不记成自动 DLP、不触发任何案情检测；组装件零存储零出站（唯一网络面 =
+  注入的 requestLawSearch），query 不写研究记录、不送云。
+- **回执能力差**：现镜像检索面没有私库发行回执与 Vault query_plan/audit_head，
+  原真实三路检索的这些能力不宣称具备，回执按实际能力出具。
+
+**新鲜度路由（A0724）**：`requiresWebSearch`/`buildWebSearchQuery` 取
+upstream-doc-tools 原纯函数（`upstream/upstream-doc-tools/`，PolyForm-NC，见该目录 SOURCE.md
+与 PROVENANCE.md），**只在用户启动的法律咨询中决定公开网络路**（legal_consult）——普通 Pi 聊天不因该 helper 存在宣称全局强制联网；
+显式不联网 / 专用源优先按原函数 optsOut/dedicatedSource 分支语义；原模块
+「配置商业源即免法律核验」分支不采用（not_adopted，原件保留备读）。
+
+**深度研究（C023）**：start/status/report/cancel 四动作落 `legal/deep-research-runs.json`
+（重启恢复：报告/草稿重开可读）；未给辖区不建任务、最多三域；断网与无命中
+分开记账；必需来源不可用不标完整；仅成功终态发布带法源/时点/条款原文锚点
+的报告；取消中断并丢草稿。同会话续问追加版本。工具按宿主线程读取，
+HTTP 报告读面使用发起时返回的读取凭证。
+14 项分流（原文/单件摘要/统计/计算/预测/起草/人物查询/未覆盖域/超三域/
+布尔/执行/穷举结果/案由/穷举事实）命中即改走现有适用入口，不假装 Westlaw。

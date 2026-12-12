@@ -3186,3 +3186,9 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   - `packaging/assets-src/skills/legal_document_formatting/requirements.txt`（modify）：文件末尾追加可选源叶子依赖 playwright==1.65.2 与 httpx==0.28.1（注释标明仅供 legal weike 可选 DOM 源、不重复分发 Chromium、浏览器走受管端点）。
   - `probes/absorb-P05.suite.mjs`（modify，共享文件按共享序）：末尾追加 P05-W04 段（只追加，不改别的包段）。
 - **来源义务**：被复制目录无 LICENSE/NOTICE 随行（原目录未带）；doc-worker/doc-heuristics两家无许可文件＝未授予复制权——不得把由其改成的文件标成 MIT 或其他宽许可，对外发布前由业主掌握；element-templates MIT 原件照搬后许可条款照记。改过的原文件（weike client/search/document）一律不加文件头来源声明（本档集中登记）。
+
+## legal 包 P05-W06 法律咨询、深度研究与联邦上下文
+
+- upstream-doc-tools 提交 `c3b0dc6c536825f099d984b2ab13db308f9e38dc` 的 `apps/desktop-upstream-doc-tools/upstream-doc-tools/src/loop/{fact-verification,legal-research-workflow}.ts` 转写到 `legal/upstream/upstream-doc-tools/` 的同名 ESM 文件。剥离 TypeScript 类型，法源优先分支保留备读，活动入口只使用新鲜度判定和检索词构造。许可证为 PolyForm-Noncommercial-1.0.0，源仓许可证全文随附，经营性使用须另获授权。
+- cn-doc 方法仅依据 A0938 记录卡撰写 `packaging/assets-src/skills/cn-doc-legal-consult/SKILL.md`。未取得上游复制许可，资产目录记录取材口径。
+- `legal/research.js`、`legal/federated-context.mjs` 和 `legal/deep-research.js` 的 P05-W06 段按 A0938、A1187、C023 实现。保留 P02-W16 的原挂载入口。外部检索用确认后的检索词及现有隐私审查，联邦上下文查询只发往本机法规镜像。

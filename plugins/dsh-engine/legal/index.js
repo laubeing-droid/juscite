@@ -70,11 +70,18 @@ import {
   runJudgeCaseResearch,
   runOpposingCompanyResearch,
 } from './research-parties.js'
+// P05-W06：法律咨询 RAG 编排链（A0938）+ 深度研究四动作与 14 项分流（C023）+
+// 联邦上下文三分区（A1187）；新鲜度路由取 upstream upstream-doc-tools 原函数（A0724）。
+import { runLegalConsult, consultError } from './research.js'
+import { buildWebSearchQuery } from './upstream/upstream-doc-tools/fact-verification.mjs'
+import {
+  startDeepResearch, getDeepResearchStatus, getDeepResearchReport, cancelDeepResearch,
+} from './deep-research.js'
+import { assembleLegalContext } from './federated-context.mjs'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-legal'
 
-/** Existing tool plus the #144 read-only official policy reference face. */
 export const inject = ['tools', 'connection']
 
 const lawError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
@@ -1003,6 +1010,481 @@ function saveCaseResearchRuns(runs) {
   writeFileSync(file, JSON.stringify(runs), 'utf8')
 }
 
+/** 深度研究 run 落盘（legal dataDir deep-research-runs.json；重启恢复读面）。 */
+const deepResearchRunsFile = (dataDir) => join(dataDir, 'legal', 'deep-research-runs.json')
+function loadDeepResearchRuns() {
+  try {
+    const parsed = JSON.parse(readFileSync(deepResearchRunsFile(process.env.JUSCITE_DATA_DIR), 'utf8'))
+    if (!Array.isArray(parsed)) throw new Error('not-array')
+    return parsed
+  } catch {
+    return []
+  }
+}
+function saveDeepResearchRuns(runs) {
+  const file = deepResearchRunsFile(process.env.JUSCITE_DATA_DIR)
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, JSON.stringify(runs), 'utf8')
+}
+
+/** 咨询结果落盘（legal dataDir consults/<id>.json；GET consults 读取键）。 */
+const consultDir = () => {
+  const base = process.env.JUSCITE_DATA_DIR
+  if (!base) throw lawError('law_storage_unavailable', '数据目录未配置（JUSCITE_DATA_DIR 缺失），咨询结果无法落盘', 503)
+  return join(base, 'legal', 'consults')
+}
+
+/**
+ * P05-W06 法律研究编排挂载（legal_consult / legal_research_start|status|report|
+ * cancel / legal_context_assemble 六工具 + consults/research-runs 读取路由）。
+ *
+ * 三路并行：法条路=现镜像 statute 链（sxx=all 不默认排掉已废止历史法；asOf 时点
+ * 透传引证闸，top15 预算/top5 附条文）；类案路=现 P05-W04 runCaseSearch（案例源
+ * 只认目录已配置源；超时/401 具名失败不当零命中）；网络路=新鲜度路由（A0724
+ * upstream 原函数）命中才发起，出站先过 P05-W07 reviewOutboundPayload，再走现
+ * workspace web-search provider 档位（lazy 解析：就地 → staged 副本，同
+ * mountResearchProvider 两条路，取不到具名不可用）。检索事件经 P05-W16 研究记录
+ * 侧车（lazy 解析 research-record.js，同一 dataDir 主档不开第二 DB；侧车不可用
+ * 只具名 recordError，不炸已成功的咨询）。
+ *
+ * requestLawSearch（A1187 注入口）：businessRequest 纯运输段形状（照
+ * cases/leads.js），GET /v1/juscite.law.library/search（q/scope/limit）。
+ * 读面路由：consults 与 research-runs 均按 exact 路由表无参数段约束走 query
+ * 参数 id（laws/documents 同款记法），形状照 reference-materials.js。
+ * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
+ */
+function mountLegalResearch(ctx) {
+  const dataDir = process.env.JUSCITE_DATA_DIR
+  if (!dataDir) throw lawError('law_storage_unavailable', '数据目录未配置（JUSCITE_DATA_DIR 缺失），法律研究编排无法落盘', 503)
+  const requestHeadersSafe = () => {
+    try { return ctx.connection.requestHeaders?.() ?? {} } catch { return {} }
+  }
+  /** MCP 目录解析（GET /v1/runtime/mcp/catalog；同 mountCaseResearch 形状）。 */
+  const listCatalogTools = async () => {
+    const catalog = await mirrorRequest('/v1/runtime/mcp/catalog', requestHeadersSafe())
+    return Array.isArray(catalog?.tools) ? catalog.tools : []
+  }
+  /** 纯运输段（POST /v1/runtime/mcp/call；loopback + cookie/token + threadId，照 makeCallTool）。 */
+  const consultMcpCall = async (toolId, args, { threadId, turnId, signal } = {}) => {
+    if (!process.env.JUSCITE_RUNTIME_URL) throw lawError('law_external_unavailable', '外部法源运输未接通（本机 runtime 接口未配置）', 503)
+    if (!threadId) throw lawError('law_external_unavailable', '外部法源调用缺线程上下文（threadId），具名拒绝', 503)
+    const url = new URL('/v1/runtime/mcp/call', process.env.JUSCITE_RUNTIME_URL)
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw lawError('law_external_unavailable', '外部法源请求仅允许本机127.0.0.1', 503)
+    const headers = { 'content-type': 'application/json' }
+    const cookie = new Headers(requestHeadersSafe()).get('cookie')
+    if (cookie) headers.cookie = cookie
+    if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+    const response = await fetch(url, { method: 'POST', headers, signal: signal ?? undefined, redirect: 'error', body: JSON.stringify({ toolId, threadId, turnId, arguments: args ?? {} }) })
+    if (response.status === 401 || response.status === 403) throw lawError('MCP_UNAUTHORIZED', '授权已失效，需要重新授权', response.status)
+    const result = await response.json()
+    if (!response.ok) throw lawError(result.code || 'law_external_unavailable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `外部法源 HTTP ${response.status}`, response.status)
+    return result
+  }
+  /** requestLawSearch（A1187）：businessRequest 纯运输形状 GET 检索面。 */
+  const requestLawSearch = async ({ q, scope, limit }, { signal } = {}) => {
+    if (!process.env.JUSCITE_RUNTIME_URL) throw lawError('law_runtime_unreachable', '本机法规接口未接通', 503)
+    const url = new URL('/v1/juscite.law.library/search', process.env.JUSCITE_RUNTIME_URL)
+    url.searchParams.set('q', String(q ?? ''))
+    url.searchParams.set('scope', String(scope ?? 'articles'))
+    url.searchParams.set('limit', String(Number(limit) || 5))
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw lawError('law_runtime_unreachable', '法规请求仅允许本机127.0.0.1', 503)
+    const headers = {}
+    const cookie = new Headers(requestHeadersSafe()).get('cookie')
+    if (cookie) headers.cookie = cookie
+    if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+    const response = await fetch(url, { method: 'GET', headers, signal: signal ?? undefined, redirect: 'error' })
+    const result = await response.json()
+    if (!response.ok) {
+      throw lawError(result.code || 'law_runtime_unreachable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `法规接口 HTTP ${response.status}`, response.status)
+    }
+    return result
+  }
+  /** P05-W16 研究记录侧车 lazy 解析（同 dataDir 主档，不开第二研究 DB）。 */
+  let recordStorePromise = null
+  const resolveRecordStore = () => {
+    if (!recordStorePromise) {
+      recordStorePromise = (async () => {
+        try { return (await import('../workspace/research-record.js')).createResearchRecordStore({ dataDir }) } catch { /* staged 模式走② */ }
+        const stagedRoot = join(dataDir, 'dsh-plugins', 'staged')
+        let entries = []
+        try { entries = readdirSync(stagedRoot) } catch { /* 无 staged 目录 */ }
+        for (const candidate of entries.filter((name) => name.startsWith('juscite-dsh-workspace-') && existsSync(join(stagedRoot, name, 'research-record.js'))).sort()) {
+          try { return (await import(pathToFileURL(join(stagedRoot, candidate, 'research-record.js')).href)).createResearchRecordStore({ dataDir }) } catch { /* 换下一个候选 */ }
+        }
+        throw consultError('research_record_unavailable', 'workspace 研究记录模块不可用（workspace 插件未挂载或未拷贝 research-record.js）', 503)
+      })().catch((error) => { recordStorePromise = null; throw error })
+    }
+    return recordStorePromise
+  }
+
+  // ── 三路 ports（真实链）：法条=镜像 statute 链；类案=P05-W04 runCaseSearch；网络=web-search 档位 ──
+  const consultPorts = {
+    statutes: {
+      sourceId: 'local-law-mirror',
+      search: async ({ query, asOf }) => {
+        const snap = await resolveMirror(requestHeadersSafe())
+        const result = await searchLaws(snap.root, { query, filters: { sxx: 'all' }, pageSize: 15 })
+        const citations = []
+        // top15 初始预算；top5 逐条定位版本与效力窗口（并附首条条文）。
+        const top = result.items.slice(0, 5)
+        for (const hit of top) {
+          const row = await findDocumentByKey(snap.root, hit.WJBS)
+          if (!row) continue
+          const gate = citationGateFromRow(row, asOf ?? null)
+          let article = null
+          try {
+            const detail = await readLawDetailArticles(snap.root, (row.WJBS ?? '').trim(), { limit: 200 })
+            if (detail.articles.length) article = { articleNo: detail.articles[0].contentCode, snippet: detail.articles[0].text.slice(0, 160) }
+          } catch { /* 条文载体缺失：引用保留元数据，不编造条文 */ }
+          citations.push({
+            route: 'statutes',
+            sourceId: 'local-law-mirror',
+            wjbs: (row.WJBS ?? '').trim(),
+            title: row.BT ?? hit.BT,
+            statusLabel: EFFECT_CODES[(row.SXX ?? '').trim()] ?? gate.status_label,
+            inForceWindow: gate.in_force_window,
+            unverifiedCurrent: gate.decision !== 'ALLOWED',
+            legalAuthority: true,
+            ...(article ?? {}),
+          })
+        }
+        for (const hit of result.items.slice(5, 15)) {
+          citations.push({ route: 'statutes', sourceId: 'local-law-mirror', wjbs: hit.WJBS, title: hit.BT, statusLabel: hit.status, inForceWindow: 'unknown', unverifiedCurrent: true, legalAuthority: true })
+        }
+        return { citations, applicableDate: asOf ?? null }
+      },
+    },
+    cases: {
+      sourceId: 'consult-case-sources',
+      search: async ({ query, asOf, signal, threadId }) => {
+        const reviewed = await reviewOutboundPayload({ confirmed_terms: [query], ...(asOf ? { key_dates: [asOf] } : {}) })
+        if (reviewed.status !== 'allowed') {
+          throw consultError(reviewed.code ?? 'search_privacy_blocked', '类案检索词未通过隐私审查', 403)
+        }
+        signal?.throwIfAborted()
+        const catalog = await listCatalogTools()
+        signal?.throwIfAborted()
+        const sources = catalog
+          .filter((t) => CASE_LIST_TOOL_NAMES.has(t.toolName) && t.transport !== 'plugin')
+          .map((t) => ({ toolId: t.toolId, label: `${t.serverId}:${t.toolName}` }))
+        const outcome = await runCaseSearch(
+          { query, sources, signal },
+          {
+            callSourceTool: async (toolId, callArgs, ownSignal) => {
+              const result = await consultMcpCall(toolId, callArgs, { threadId, signal: ownSignal })
+              return { data: result.result, isError: result.isError === true, rawText: JSON.stringify(result.result ?? ''), callId: null }
+            },
+            allowedSourceTools: new Set(sources.map((source) => source.toolId)),
+            loadRuns: loadCaseResearchRuns,
+            saveRuns: saveCaseResearchRuns,
+            newId: () => `cs_${randomUUID()}`,
+          },
+        )
+        if (outcome.status === 'failed') {
+          throw consultError('case_route_failed', outcome.failures.map((f) => f.message).join('；') || '类案路来源调用失败', 502)
+        }
+        const citations = (outcome.cases ?? []).map((item) => ({
+          route: 'cases',
+          sourceId: item.toolId ?? 'consult-case-sources',
+          caseNumber: item.caseNumber ?? null,
+          title: item.title ?? item.caseNumber ?? '类案命中',
+          court: item.court ?? null,
+          legalAuthority: true,
+        }))
+        return {
+          citations,
+          applicableDate: asOf ?? null,
+          ...(outcome.status === 'partial_results' ? { note: `类案路部分来源失败：${outcome.failures.map((f) => f.message).join('；')}` } : {}),
+          ...(outcome.status === 'empty' ? { note: '类案路空命中：是本次来源与本次查询为空，不是世上无类案' } : {}),
+        }
+      },
+    },
+    web: {
+      sourceId: 'web-search',
+      search: async ({ query, signal, threadId, turnId }) => {
+        const reviewed = await reviewOutboundPayload({ confirmed_terms: [query] })
+        if (reviewed.status !== 'allowed') {
+          throw consultError(reviewed.code ?? 'search_privacy_blocked', `网络路出站被隐私审查阻止：${(reviewed.findings ?? []).join('；') || reviewed.note || '本次载荷不外发'}`, 403)
+        }
+        const { result } = await consultMcpCall('juscite-dsh/web_search', { query }, { signal, threadId, turnId })
+        if (result?.error_code || typeof result?.content !== 'string' || !result.content.trim()) {
+          throw consultError(result?.error_code ?? 'web_route_unavailable', result?.error ?? '网络检索未返回可引用结果', 503)
+        }
+        const text = result.content
+        return {
+          citations: [{ route: 'web', sourceId: 'web-search', title: 'web_search 公开网页结果（预算内）', text: String(text ?? ''), freshnessUnverified: true, legalAuthority: false }],
+          applicableDate: null,
+          note: '公开网页内容：时效未核、不具法律权威',
+        }
+      },
+    },
+  }
+
+  // ── legal_consult（A0938 编排链；三路 stub/真实链均走 runLegalConsult）──
+  ctx.tools.register(defineTool({
+    name: 'legal_consult',
+    description:
+      '法律咨询 RAG 编排链（门控→三路并行→生成→卡片）：按已选案件行为时点查适用法'
+      + '（法条路不默认排掉已废止历史法，效力窗口逐条签注）；类案路走专用案例源；网络路'
+      + '先过新鲜度路由（仅附件/显式不联网=零出站）再经隐私审查与现 web_search 档位。'
+      + '每路保来源ID/适用日期/成败；缺一路远端源仍用本地材料草拟并明列未取得源；'
+      + '同一材料引用按引用键去重；取消真实中止在途子请求；top15/5 是初始显示/预算'
+      + '不是全量核查完成证据。',
+    parameters: {
+      question: { type: 'string', required: true, description: '咨询问题（可信用户任务文本；新鲜度路由只看它）。' },
+      case_id: { type: 'string', description: '已选案件 id（行为时点归属）。' },
+      attachments_only: { type: 'boolean', description: '仅附件模式，关闭三路检索。' },
+      confirmed_search_terms: { type: 'array', description: '律师已确认可提交隐私审查的检索词。', items: { type: 'string' } },
+      as_of: { type: 'string', description: '案件行为时点 YYYYMMDD/YYYY-MM-DD（透传法条路与类案路）。' },
+      sources: { type: 'array', description: '每路来源指定 [{route,sourceId}]；缺省用链路默认源。', items: { type: 'object', additionalProperties: true } },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const confirmedTerms = () => {
+        const terms = (args?.confirmed_search_terms ?? []).map((term) => term.trim()).filter(Boolean).join(' ')
+        if (!terms) throw consultError('search_terms_confirmation_required', '外部检索需要律师确认检索词', 403)
+        return terms
+      }
+      const result = await runLegalConsult(
+        { question: args?.question, caseId: args?.case_id, asOf: args?.as_of, sources: args?.sources, signal: exec?.signal, attachmentsOnly: args?.attachments_only },
+        {
+          ...consultPorts,
+          web: {
+            ...consultPorts.web,
+            search: (input) => consultPorts.web.search({ ...input, query: buildWebSearchQuery(confirmedTerms()), threadId: exec?.threadId, turnId: exec?.turnId }),
+          },
+          cases: {
+            ...consultPorts.cases,
+            search: (input) => consultPorts.cases.search({ ...input, query: confirmedTerms(), threadId: exec?.threadId }),
+          },
+        },
+      )
+      let recordError = null
+      let recordId = null
+      try {
+        const records = await resolveRecordStore()
+        const created = records.createResearchRecord({ kind: 'legal_consult', asOf: result.asOf }, result.caseId ?? '')
+        recordId = created.id
+        records.appendResearchEvent(created.id, { kind: 'consult_fanout', routes: result.routes.map(({ route, sourceId, ok }) => ({ route, sourceId, ok })), citationCount: result.citations.length, missingSources: result.missingSources.map(({ route, sourceId }) => ({ route, sourceId })) })
+      } catch (error) {
+        recordError = String(error?.message ?? error) // 侧车不可用具名注记，不炸已成功的咨询
+      }
+      const consultId = `lc_${randomUUID()}`
+      const dir = consultDir()
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, `${consultId}.json`), JSON.stringify({ id: consultId, createdAt: new Date().toISOString(), ...result }), 'utf8')
+      return {
+        ok: true,
+        consultId,
+        question: result.question,
+        caseId: result.caseId,
+        asOf: result.asOf,
+        webRequired: result.webRequired,
+        routes: result.routes,
+        citations: result.citations,
+        missingSources: result.missingSources,
+        draft: result.draft,
+        researchRecordId: recordId,
+        ...(recordError ? { recordError } : {}),
+        consultQuery: `/api/juscite-legal/consults?id=${encodeURIComponent(consultId)}`,
+      }
+    },
+    presentCall: () => ({ card: 'generic', title: '法律咨询编排', kind: 'read' }),
+  }))
+
+  // ── legal_research_start / status / report / cancel（C023 四动作；run 落盘重启恢复）──
+  const deepPorts = () => ({ loadRuns: loadDeepResearchRuns, saveRuns: saveDeepResearchRuns, now: () => new Date().toISOString() })
+  const readThreadRun = (args, exec) => {
+    const id = String(args?.run_id ?? '')
+    if (!exec?.threadId || !loadDeepResearchRuns().some((run) => run.runId === id && run.threadId === exec.threadId)) {
+      throw lawError('not_found', '当前会话没有该研究任务', 404)
+    }
+    return id
+  }
+  /** 研究检索面（retrieve 端口）：逐域走现镜像 statute 检索，来源带条款原文锚点；
+   * 镜像不可达=抛错（断网记账），空命中=空 sources（无命中记账）——两者分开。 */
+  const deepRetrieve = async ({ domains, asOf, signal }) => {
+    signal?.throwIfAborted()
+    const snap = await resolveMirror(requestHeadersSafe())
+    const sources = []
+    for (const domain of domains) {
+      signal?.throwIfAborted()
+      const result = await searchLaws(snap.root, { query: domain, filters: { sxx: 'all' }, pageSize: 10 })
+      const top = result.items.slice(0, 5)
+      for (const hit of top) {
+        const row = await findDocumentByKey(snap.root, hit.WJBS)
+        if (!row) continue
+        const gate = citationGateFromRow(row, asOf ?? null)
+        let excerpt = null
+        let contentCode = null
+        try {
+          const detail = await readLawDetailArticles(snap.root, (row.WJBS ?? '').trim(), { limit: 200 })
+          if (detail.articles.length) {
+            contentCode = detail.articles[0].contentCode
+            excerpt = detail.articles[0].text.slice(0, 160)
+          }
+        } catch { /* 条文载体缺失：锚点保留元数据，不编造原文 */ }
+        sources.push({
+          sourceId: `local-law-mirror:${(row.WJBS ?? '').trim()}`,
+          ok: true,
+          title: row.BT ?? hit.BT,
+          wjbs: (row.WJBS ?? '').trim(),
+          ...(contentCode ? { contentCode } : {}),
+          ...(excerpt ? { excerpt } : {}),
+          ...(asOf ? { applicableDate: asOf } : {}),
+          effectivity: { statusLabel: EFFECT_CODES[(row.SXX ?? '').trim()] ?? gate.status_label, inForceWindow: gate.in_force_window, decision: gate.decision },
+        })
+      }
+    }
+    return { sources, requiredSourceIds: [] }
+  }
+  ctx.tools.register(defineTool({
+    name: 'legal_research_start',
+    description:
+      '发起本地深度研究任务（start）：未给司法辖区先问辖区不建任务；最多三域；'
+      + '14 类问题（原文/单件摘要/统计/计算/预测/起草/人物查询/未覆盖域/超三域/布尔/'
+      + '执行/穷举结果/案由/穷举事实）命中即改走现有适用入口不建研究任务；'
+      + '同会话续问带原 run_id 追加新报告版本，原稿不覆盖。',
+    parameters: {
+      question: { type: 'string', required: true, description: '研究问题（自然语言框定）。' },
+      jurisdiction: { type: 'string', description: '司法辖区；未给不建任务。' },
+      as_of: { type: 'string', description: '研究时点 YYYYMMDD/YYYY-MM-DD。' },
+      domains: { type: 'array', required: true, description: '研究域（1-3 个）。', items: { type: 'string' } },
+      run_id: { type: 'string', description: '续问：原研究任务 run id。' },
+    },
+    policy: 'on-request',
+    async execute(args, exec) {
+      const outcome = await startDeepResearch(
+        { question: args?.question, jurisdiction: args?.jurisdiction, asOf: args?.as_of, domains: args?.domains, runId: args?.run_id, signal: exec?.signal, threadId: exec?.threadId },
+        { ...deepPorts(), retrieve: deepRetrieve },
+      )
+      return { ok: true, ...outcome }
+    },
+    presentCall: () => ({ card: 'generic', title: '发起深度研究', kind: 'other' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal_research_status',
+    description: '读取深度研究任务状态：阶段、已取得来源计数与清单；断网与无命中分开显示。',
+    parameters: { run_id: { type: 'string', required: true, description: '研究任务 run id。' } },
+    policy: 'auto',
+    async execute(args, exec) {
+      return { ok: true, ...getDeepResearchStatus(readThreadRun(args, exec), deepPorts()) }
+    },
+    presentCall: () => ({ card: 'generic', title: '深度研究状态', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal_research_report',
+    description:
+      '读取深度研究报告：仅成功终态发布（带法源/时点/条款原文锚点）；续问历史报告'
+      + '按 version 回读，原稿不覆盖；取消/失败/未完成不返回报告（具名原因）。',
+    parameters: {
+      run_id: { type: 'string', required: true, description: '研究任务 run id。' },
+      version: { type: 'integer', description: '报告版本号；缺省=最新版。' },
+    },
+    policy: 'auto',
+    async execute(args, exec) {
+      const version = typeof args?.version === 'number' && Number.isSafeInteger(args.version) ? args.version : undefined
+      return { ok: true, ...getDeepResearchReport(readThreadRun(args, exec), deepPorts(), version === undefined ? {} : { version }) }
+    },
+    presentCall: () => ({ card: 'generic', title: '深度研究报告', kind: 'read' }),
+  }))
+  ctx.tools.register(defineTool({
+    name: 'legal_research_cancel',
+    description: '取消深度研究任务：真实中断在途检索并丢弃草稿；取消后无报告。',
+    parameters: { run_id: { type: 'string', required: true, description: '研究任务 run id。' } },
+    policy: 'on-request',
+    async execute(args, exec) {
+      return { ok: true, ...cancelDeepResearch(readThreadRun(args, exec), deepPorts()) }
+    },
+    presentCall: () => ({ card: 'generic', title: '取消深度研究', kind: 'other' }),
+  }))
+
+  // ── legal_context_assemble（A1187 三分区只读组合件；仅严格 true 才请求宿主检索）──
+  ctx.tools.register(defineTool({
+    name: 'legal_context_assemble',
+    description:
+      '联邦法律上下文三分区（official/user_private/agent_interpretation）只读组装：'
+      + '仅 confirm_no_case_data 严格布尔 true 才可请求（缺省/false/字符串 true 全拒且'
+      + '请求计数为零）；official 栏走现镜像检索面只用 articles 数组（empty 不被 items '
+      + '冒充；镜像不可达=unavailable 不等同 empty）；user_private 默认 disabled（明确'
+      + '请求=unavailable 说明私库未取）；解释栏默认 disabled，启用时只接用户选定、有'
+      + '原解释来源定位的本机解释结果，逐条 agent_derived、legal_authority=false；'
+      + '分栏前后不做交叉替换，不合并排名。',
+    parameters: {
+      query: { type: 'string', required: true, description: '检索问句（仅本机镜像 official 栏使用，不送云不写研究记录）。' },
+      limit: { type: 'integer', description: '每分区条数上限（至多 5）。' },
+      confirm_no_case_data: { type: 'boolean', required: true, description: '无案情数据确认：必须布尔严格 true（字符串 true 拒绝）。' },
+      include_private: { type: 'boolean', description: 'true=请求私库栏（将得到 unavailable 说明）。' },
+      include_agent_interpretation: { type: 'boolean', description: 'true=启用解释栏（须随选 selected_interpretations）。' },
+      selected_interpretations: { type: 'array', description: '用户选定解释 [{sourceRef,text?,title?}]；sourceRef=原解释来源定位，缺定位拒收。', items: { type: 'object', additionalProperties: true } },
+    },
+    policy: 'on-request',
+    async execute(args) {
+      return assembleLegalContext(
+        {
+          query: args?.query,
+          limit: args?.limit,
+          confirm_no_case_data: args?.confirm_no_case_data,
+          include_private: args?.include_private,
+          include_agent_interpretation: args?.include_agent_interpretation,
+          selectedInterpretations: args?.selected_interpretations,
+        },
+        requestLawSearch,
+      )
+    },
+    presentCall: () => ({ card: 'generic', title: '三分区上下文组装', kind: 'read' }),
+  }))
+
+  // ── 读面路由：consults 与 research-runs（exact 路由表无参数段 → query 参数 id；
+  // 形状照 reference-materials.js：单参校验、具名 404、HEAD 同形状零体）──
+  const readRoute = (path, read) => ctx.effect(() => ctx.connection.fetch.register({
+    path, methods: ['GET', 'HEAD'], requestBody: 'buffered',
+    fetch: async request => {
+      let status = 200, value
+      try { value = read(new URL(request.url).searchParams) }
+      catch (error) { status = error.status || 500; value = { ok: false, error: error.code || 'legal_research_read_failed', message: error.message } }
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify(value), {
+        status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      })
+    },
+  }), `juscite-legal: ${path}`)
+
+  readRoute('/api/juscite-legal/consults', (query) => {
+    if ([...query.keys()].some((key) => key !== 'id' || query.getAll(key).length !== 1)) {
+      throw lawError('consult_query_invalid', '咨询读取只接受单一 id 参数', 400)
+    }
+    const id = query.get('id')
+    if (!id || !/^lc_[A-Za-z0-9-]+$/.test(id)) throw lawError('validation_error', '咨询 id 形态非法（lc_…）', 400)
+    let raw
+    try {
+      raw = readFileSync(join(consultDir(), `${id}.json`), 'utf8')
+    } catch {
+      throw lawError('not_found', `未找到该咨询结果（可能未生成或已清理）：${id}`, 404)
+    }
+    return { ok: true, consult: JSON.parse(raw) }
+  })
+
+  readRoute('/api/juscite-legal/research-runs', (query) => {
+    if ([...query.keys()].some((key) => !['id', 'version', 'token'].includes(key) || query.getAll(key).length !== 1)) {
+      throw lawError('research_run_query_invalid', '研究读取只接受 id、token 与可选 version', 400)
+    }
+    const id = query.get('id')
+    if (!id || !/^dr_[A-Za-z0-9-]+$/.test(id)) throw lawError('validation_error', '研究任务 id 形态非法（dr_…）', 400)
+    const runs = loadDeepResearchRuns()
+    const run = runs.find((item) => item.runId === id)
+    if (!run?.readToken || query.get('token') !== run.readToken) throw lawError('not_found', '未找到该研究任务', 404)
+    const ports = deepPorts()
+    if (run.status !== 'completed') {
+      throw lawError('report_unavailable', run.status === 'cancelled' ? '任务已取消：无报告' : `任务未完成（${run.status}）：仅成功终态发布报告`, 409)
+    }
+    const versionRaw = query.get('version')
+    const version = versionRaw === null ? undefined : Number(versionRaw)
+    if (versionRaw !== null && (!Number.isSafeInteger(version) || version < 1)) throw lawError('validation_error', `version 须为正整数，收到：${versionRaw}`, 400)
+    const report = getDeepResearchReport(id, ports, version === undefined ? {} : { version })
+    return { ok: true, run: { runId: run.runId, question: run.question, jurisdiction: run.jurisdiction, asOf: run.asOf, domains: run.domains, status: run.status }, report }
+  })
+}
+
 /**
  * Register the CSV export guard tool.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
@@ -1015,6 +1497,7 @@ export function apply(ctx) {
   // 研究主方法仍归 legal，不接 CMA SDK。──
   mountDeepResearch(ctx)
   mountCaseResearch(ctx) // ── P05-W04：类案检索/来源硬约束/对手·法官研究（六工具）──
+  mountLegalResearch(ctx) // ── P05-W06：咨询 RAG 编排/深度研究四动作/三分区上下文（六工具+两读面路由）──
   ctx.tools.register(defineTool({
     name: 'csv_export_guard',
     description:

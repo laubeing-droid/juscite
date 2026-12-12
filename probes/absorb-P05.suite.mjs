@@ -2576,3 +2576,159 @@ section('P05-W04', '类案检索引擎与对手/法官分析（来源硬约束�
     try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
   }
 });
+
+section('P05-W06', '法律咨询、深度研究与三分区来源', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { runLegalConsult, dedupeCitations } = await import('../plugins/dsh-engine/legal/research.js');
+  const { startDeepResearch, getDeepResearchStatus, getDeepResearchReport, cancelDeepResearch } =
+    await import('../plugins/dsh-engine/legal/deep-research.js');
+  const { assembleLegalContext } = await import('../plugins/dsh-engine/legal/federated-context.mjs');
+  let requests = 0;
+  let mirrorOnline = true;
+  const rig = await absorbRig({
+    plugins: ['legal'], domain: 'legal', toolOwner: 'juscite.bridge.juscite-legal',
+    extra: (_req, res, url) => {
+      if (url.pathname !== '/v1/juscite.law.library/search') return false;
+      requests += 1;
+      assert.equal(url.searchParams.get('scope'), 'articles');
+      assert.equal(url.searchParams.get('limit'), '5');
+      assert.equal(url.searchParams.get('q'), '合成检索问句');
+      res.writeHead(mirrorOnline ? 200 : 503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ articles: [], items: [{ title: '仅文档元数据' }] }));
+      return true;
+    },
+  });
+  try {
+    const citation = { title: '合成历史规范', wjbs: 'SYN-OLD', articleNo: '第1条', statusLabel: '已废止', inForceWindow: 'yes' };
+    const calls = [];
+    const question = '查询最新法规及合成历史时点';
+    const consult = await runLegalConsult({ question, asOf: '2019-05-01' }, {
+      statutes: { search: async ({ asOf }) => { calls.push('statutes'); assert.equal(asOf, '20190501'); return { citations: [citation] }; } },
+      cases: { search: async ({ asOf }) => { calls.push('cases'); assert.equal(asOf, '20190501'); throw new Error('合成超时'); } },
+      web: { search: async () => { calls.push('web'); throw new Error('HTTP 401'); } },
+    });
+    assert.deepEqual(calls.sort(), ['cases', 'statutes', 'web']);
+    assert.equal(consult.citations[0].applicableDate, '20190501');
+    assert.match(consult.draft.text, /已废止.*当时有效/);
+    assert.deepEqual(consult.missingSources.map(({ error }) => error), ['合成超时', 'HTTP 401']);
+    assert.equal(consult.draft.status, 'drafted');
+    assert.equal(dedupeCitations([{ ...citation, route: 'statutes' }, { ...citation, route: 'cases' }]).length, 1);
+
+    const callsBefore = calls.length;
+    const unexpected = { search: async () => { calls.push('unexpected'); throw new Error('仅附件错误出站'); } };
+    const offline = await runLegalConsult({ question: '仅附件。最新法规' }, { statutes: unexpected, cases: unexpected, web: unexpected });
+    assert.equal(calls.length, callsBefore, '仅附件不启动任何检索子请求');
+    assert.equal(offline.draft.freshnessUnverified, true);
+    assert.equal(offline.draft.status, 'UNKNOWN');
+
+    const controller = new AbortController();
+    let consultSignal;
+    const consultPending = runLegalConsult({ question, signal: controller.signal }, {
+      statutes: { search: ({ signal }) => {
+        consultSignal = signal;
+        return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      } },
+    });
+    controller.abort();
+    await assert.rejects(consultPending, { code: 'cancelled' });
+    assert.equal(consultSignal.aborted, true);
+
+    let saved = '[]';
+    const ports = { loadRuns: () => JSON.parse(saved), saveRuns: (runs) => { saved = JSON.stringify(runs); } };
+    const input = { question: '合成问题的权利义务', jurisdiction: '合成辖区', asOf: '2019-05-01', domains: ['劳动', '合同', '侵权'], threadId: 'synthetic' };
+    assert.equal((await startDeepResearch({ ...input, jurisdiction: undefined }, ports)).need_jurisdiction, true);
+    const redirects = [
+      ['法规原文', 'full_text', 'statute_lookup'],
+      ['总结这份合同', 'single_summary', 'document_get'],
+      ['统计案件', 'statistics', 'calc_calculate'],
+      ['计算利息', 'computation', 'calc_calculate'],
+      ['胜诉率', 'prediction', 'legal_consult'],
+      ['起草起诉状', 'drafting', 'document_create'],
+      ['调查律师背景', 'party_lookup', 'opponent_research'],
+      ['法规库没有', 'domain_not_covered', 'legal_consult'],
+      ['劳动合同侵权婚姻', 'over_three_domains', 'legal_research_start'],
+      ['布尔检索', 'boolean_query', 'pkulaw_search'],
+      ['执行记录', 'enforcement', 'opponent_research'],
+      ['穷举案例', 'exhaustive_results', 'pkulaw_search'],
+      ['本案案由', 'cause_of_action', 'case_search'],
+      ['梳理全部事实', 'exhaustive_facts', 'legal_consult'],
+    ];
+    for (const [question, key, redirect] of redirects) {
+      const result = await startDeepResearch({ ...input, question }, ports);
+      assert.deepEqual([result.created, result.key, result.redirect], [false, key, redirect], question);
+    }
+    assert.equal(saved, '[]', '无辖区及分流均未建任务');
+
+    const anchored = { ...ports, retrieve: async ({ domains, asOf }) => ({
+      sources: domains.map(domain => ({
+        ok: true, sourceId: domain, title: '合成规范', wjbs: 'SYN-OLD', contentCode: '1', excerpt: '合成原文', applicableDate: asOf,
+      })), requiredSourceIds: domains,
+    }) };
+    const { runId, reportQuery } = await startDeepResearch(input, anchored);
+    assert.equal(getDeepResearchStatus(runId, ports).status, 'completed');
+    const original = getDeepResearchReport(runId, ports);
+    assert.equal(original.anchors.length, 3);
+    assert.deepEqual(original.anchors[0], { sourceId: '劳动', title: '合成规范', wjbs: 'SYN-OLD', contentCode: '1', excerpt: '合成原文', applicableDate: '20190501' });
+    await assert.rejects(startDeepResearch({ ...input, runId, threadId: 'different-synthetic-thread' }, anchored), { code: 'not_found' });
+    await startDeepResearch({ ...input, runId, question: '合成研究的续问' }, anchored);
+    assert.equal(getDeepResearchReport(runId, ports).version, 2);
+    assert.deepEqual(getDeepResearchReport(runId, ports, { version: 1 }), original);
+
+    let researchSignal;
+    const pending = await startDeepResearch(input, { ...ports, retrieve: ({ signal }) => {
+      researchSignal = signal;
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    } });
+    assert.equal(getDeepResearchStatus(pending.runId, ports).phase, 'retrieval');
+    assert.equal(cancelDeepResearch(pending.runId, ports).status, 'cancelled');
+    assert.equal(researchSignal.aborted, true);
+    assert.throws(() => getDeepResearchReport(pending.runId, ports), { code: 'report_unavailable' });
+
+    const failed = await startDeepResearch(input, { ...ports, retrieve: async () => ({ sources: [], requiredSourceIds: ['required'] }) });
+    assert.equal(getDeepResearchStatus(failed.runId, ports).complete, false);
+    assert.throws(() => getDeepResearchReport(failed.runId, ports), { code: 'report_unavailable' });
+    const disconnected = await startDeepResearch(input, { ...ports, retrieve: async () => { throw new Error('合成断网'); } });
+    assert.equal(getDeepResearchStatus(disconnected.runId, ports).networkError, true);
+    const empty = await startDeepResearch(input, { ...ports, retrieve: async () => ({ sources: [] }) });
+    assert.equal(getDeepResearchStatus(empty.runId, ports).noHits, true);
+    assert.equal(getDeepResearchStatus(empty.runId, ports).networkError, false);
+
+    const query = '合成检索问句';
+    for (const confirmation of [undefined, false, 'true']) {
+      const denied = await assembleLegalContext({ query, confirm_no_case_data: confirmation }, () => { requests += 1; });
+      assert.deepEqual([denied.error, denied.requests], ['confirmation_required', 0]);
+    }
+    assert.equal(requests, 0);
+    const assemble = () => rig.tool('legal_context_assemble', {
+      query, confirm_no_case_data: true, limit: 100, include_private: true, include_agent_interpretation: true,
+      selected_interpretations: [{ text: '合成解释', sourceRef: 'local:interpretation#1' }, { text: '缺失来源' }],
+    });
+    const context = await assemble();
+    assert.equal(requests, 1);
+    assert.deepEqual(Object.keys(context.partitions), ['official', 'user_private', 'agent_interpretation']);
+    const { official, user_private: privateLibrary, agent_interpretation: interpretations } = context.partitions;
+    assert.deepEqual([official.status, official.results.length, official.receipt.resultCount], ['empty', 0, 0]);
+    assert.deepEqual([privateLibrary.status, privateLibrary.receipt.reason], ['unavailable', 'private_library_not_adopted']);
+    assert.deepEqual(interpretations.results, [{ text: '合成解释', sourceRef: 'local:interpretation#1', agent_derived: true, legal_authority: false }]);
+    assert.equal(interpretations.receipt.rejected[0].reason, 'missing_source_ref');
+    mirrorOnline = false;
+    assert.equal((await assemble()).partitions.official.status, 'unavailable');
+    assert.equal(requests, 2);
+
+    const draft = await rig.tool('legal_consult', { question: '仅附件。合成本机草稿', attachments_only: true });
+    const draftFile = join(rig.root, 'runtime', 'legal', 'consults', draft.consultId + '.json');
+    assert.equal(requests, 2, '工具入口仅附件不访问镜像');
+    assert.equal(readFileSync(draftFile, 'utf8').includes(query), false);
+    writeFileSync(join(rig.root, 'runtime', 'legal', 'deep-research-runs.json'), saved);
+    await rig.reopen();
+    assert.equal((await rig.request('/research-runs?id=' + runId)).status, 404);
+    const persisted = await rig.api(reportQuery.replace('/api/juscite-legal', '') + '&version=1');
+    assert.deepEqual(persisted.report.anchors, original.anchors);
+    assert.equal((await rig.api('/consults?id=' + draft.consultId)).consult.draft.text, draft.draft.text);
+  } finally {
+    await rig.close();
+  }
+});
