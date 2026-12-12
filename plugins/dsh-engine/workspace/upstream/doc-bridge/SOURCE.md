@@ -1,0 +1,13 @@
+# upstream/doc-bridge — 公网运输原件（P13-W10）来源登记
+
+| 来源仓库 | 许可 | 取材方式 | 落点 |
+|---|---|---|---|
+| doc-bridge（20261206_克隆，`af35c33d57f2d559584040d1ab7b68596a7ed8c4`，2026-12-05，package.json version 0.7.0） | AGPL-3.0 | 取复制原件 | `apps/buddy/platform/network/publicWebTransport.ts`（逐字复制，唯一改动见下）、`apps/buddy/platform/network/LICENSE.txt`（仓根 LICENSE 全文，原目录无许可文件） |
+| doc-bridge（同上） | AGPL-3.0 | 复制后适配（接线到现 fetch 与现出站闸） | 副本 `workspace/web-network.mjs`（本仓新写，内部复用原件 publicWebUrl/readResponseBytes/WebError 三导出）、`workspace/index.js`（registerVideo 装配处 fetchExternal 换 guardedFetch） |
+
+## 明细与唯一适配
+
+- `apps/buddy/platform/network/publicWebTransport.ts`：`doc-bridge/apps/buddy/platform/network/publicWebTransport.ts` 逐字复制；**唯一改动**=删除原仓内部包 import `import { WebError } from '../../shared/network/webProtocol'`（施工单点名），WebError 定义（webProtocol.ts 123–133，去掉 zod 的 WebErrorCode 联合类型、code 放宽为 string）随迁本文件并 export（原件里该类本就是导出面）。node 内置 import（node:buffer/node:net）保留；`publicWebUrl`/`readResponseBytes` 函数体零改动（diff 实测：适配块后所有行与原件逐字节全同）。node v26 原生剥类型直接 import（产品已有先例：workspace-client.js→voice/audio.ts、memory/legacy-memory.js→legacy/*.ts）。
+- 采纳的原件 guard 语义（对外行为注记）：域名 URL 仅放行 http(s)、无凭据、端口 80/443、公网地址面（私网/保留段/无点名全拒，具名 WEB_URL_BLOCKED 原样传播）；loopback/私网字面量按施工单走 web-network.mjs 私网策略分支（白名单=127.0.0.1 的 R/P 端口，同 client/workspace-client.js localPrivacyUrl「只放行 127.0.0.1」口径）。
+- 错误名面（web-network.mjs 新增面，产品小写 snake 风格同 web-research.mjs）：`web_url_blocked`（scheme/凭据/伪造 Host 头）、`web_private_blocked`（非白名单 loopback/私网/重绑定，建连前拒绝）、`web_response_too_large`（>8MiB，由原件 WEB_RESPONSE_TOO_LARGE 换名）、`web_dns_failed`、`web_redirect_blocked`（3xx 不跟随，redirect:'error' 契约）、`web_body_unsupported`、`web_cancelled`。
+- 许可义务：AGPL-3.0 强著佐权——对外分发或联网提供服务须以同一许可公开相应源码或另获授权；`LICENSE.txt`（仓根 LICENSE 全文）随本目录保留；不得标成 MIT 或其他宽许可。

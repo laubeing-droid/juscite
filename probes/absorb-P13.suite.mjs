@@ -2089,3 +2089,87 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
     await rig.close();
   }
 });
+
+section('P13-W10', '出站网络防线：per-host 授权运输与 DNS 重绑定防护', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createServer } = await import('node:http');
+  const { guardedFetch, createWebNetwork } = await import('../plugins/dsh-engine/workspace/web-network.mjs');
+  const { withVideoContext } = await import('../plugins/dsh-engine/workspace/video/context.js');
+  const { createSanitizedLlm, HumanMessage } = await import('../plugins/dsh-engine/workspace/video/adapters.js');
+
+  // 合成材料：rig 面（R/P 业务路由共用端口）另挂 1KB / 9MiB / vision provider 三种合成体；
+  // 白名单口径=JUSCITE_RUNTIME_URL 端口（rig base，guardedFetch 默认白名单同源）；
+  // leak 服务器必须零命中（拒绝发生在建连前）；pinned 服务器只吃 allowPrivate 受权直连。
+  const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const rig = await absorbRig({ plugins: ['workspace'], domain: 'workspace', extra: async (req, res, url) => {
+    if (!url.pathname.startsWith('/__wn__/')) return false;
+    if (url.pathname === '/__wn__/kb1') { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end('k'.repeat(1024)); return true; }
+    if (url.pathname === '/__wn__/mb9') { res.writeHead(200); res.end('z'.repeat(9 * 1024 * 1024)); return true; }
+    if (url.pathname === '/__wn__/vision') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ choices: [{ message: { content: 'synthetic-vision-ok' } }] })); return true; }
+    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, host: req.headers.host })); return true;
+  } });
+  const leakHits = [];
+  const leakServer = createServer(() => { leakHits.push('LEAK'); });
+  const pinnedSeen = {};
+  const pinnedServer = createServer((req, res) => { pinnedSeen.host = req.headers.host; pinnedSeen.remoteAddress = req.socket.remoteAddress; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, host: req.headers.host })); });
+  await listen(leakServer);
+  await listen(pinnedServer);
+  const leakPort = leakServer.address().port;
+  const pinnedPort = pinnedServer.address().port;
+  const rigPort = new URL(rig.base).port;
+  try {
+    // 预期 1a：白名单 loopback 请求成功且体完整（1KB 合成体全量到达）
+    const r1 = await guardedFetch('http://127.0.0.1:' + rigPort + '/__wn__/kb1');
+    const body1 = Buffer.from(await r1.arrayBuffer());
+    assert.ok(r1.status === 200 && body1.length === 1024, '白名单 loopback 请求成功且体完整（status=200，1KB 全量）');
+    // 预期 1b：非白名单 loopback 端口具名拒绝（web_private_blocked）
+    await assert.rejects(guardedFetch('http://127.0.0.1:' + leakPort + '/__wn__/leak'), error => error.code === 'web_private_blocked', '非白名单 loopback 端口具名 web_private_blocked');
+    // 预期 1c：拒绝发生在建连前，未发出任何字节（leak 服务器零命中）
+    assert.equal(leakHits.length, 0, '非白名单拒绝未发出任何字节（合成服务器零命中）');
+    // 预期 1d：私网 10.0.0.1（allowPrivate=false）具名拒绝（误配不静默放行）
+    await assert.rejects(guardedFetch('http://10.0.0.1:80/__wn__/private'), error => error.code === 'web_private_blocked', '私网 10.0.0.1 具名 web_private_blocked（allowPrivate=false 不静默放行）');
+    // 必补场景 A：DNS 重绑定——公网名解析后换到 loopback，按已解析 IP 拒绝
+    const rebind = createWebNetwork({ resolve: async () => ['127.0.0.1'] });
+    await assert.rejects(rebind.fetch('http://rebind.example/'), error => error.code === 'web_private_blocked', 'DNS 重绑定（解析后换 IP 到私网/loopback）按已解析 IP 具名拒绝');
+    // 预期 2：按已解析 IP 建连、Host 头用原主机名（受权私网字面量直连 pinned 服务器）
+    const pinned = createWebNetwork({ allowPrivate: true });
+    const r5 = await pinned.fetch('http://127.0.0.1:' + pinnedPort + '/__wn__/pinned', { method: 'POST', body: JSON.stringify({ probe: 'p13-w10' }), headers: { 'content-type': 'application/json' } });
+    const j5 = await r5.json();
+    assert.ok(r5.status === 200 && j5.host === '127.0.0.1:' + pinnedPort && pinnedSeen.remoteAddress === '127.0.0.1' && pinnedSeen.host === '127.0.0.1:' + pinnedPort, '受权主机按已解析 IP 建连（remoteAddress=127.0.0.1）且 Host 头为原主机名（POST body 完整送达）');
+    // 预期 2b：伪造 Host 头具名拒绝
+    await assert.rejects(guardedFetch('http://127.0.0.1:' + rigPort + '/__wn__/forged', { headers: { host: 'evil.example' } }), error => error.code === 'web_url_blocked', '伪造 Host 头具名拒绝（web_url_blocked）');
+    // 预期 3：9MiB 体被 readResponseBytes 截为 web_response_too_large（8MiB 上限内即抛，不占满内存）
+    await assert.rejects(guardedFetch('http://127.0.0.1:' + rigPort + '/__wn__/mb9'), error => error.code === 'web_response_too_large', '9MiB 体被 readResponseBytes 截为 web_response_too_large');
+    // 预期 4：registerVideo 既有授权闸不变——未授权 provider 仍在闸处拒绝，运输零调用
+    const gateCalls = [];
+    let transportCalls = 0;
+    const denyContext = { dataDir: rig.root, config: { vision: { endpoint: 'http://blocked.example/v1', model: 'synthetic-vlm' } }, jobId: 'w10-gate', allowExternal: true,
+      authorizeExternal: ({ provider }) => { gateCalls.push(provider); throw new Error('GATE_DENY_assertOutbound:' + provider); },
+      fetchExternal: (url, init) => { transportCalls++; return guardedFetch(url, init); } };
+    await assert.rejects(withVideoContext(denyContext, () => createSanitizedLlm().invoke([new HumanMessage('合成帧描述请求')])), /GATE_DENY_assertOutbound/, '未授权 provider 仍在 assertOutbound 处拒绝');
+    assert.ok(gateCalls.length === 1 && transportCalls === 0, '闸先于运输：assertOutbound 命中一次、fetchExternal（guardedFetch）零调用');
+    // 动作 6：registerVideo 外呼链对合成 provider 走通（loopback 白名单端口合成 vision face）
+    const okContext = { dataDir: rig.root, config: { vision: { endpoint: 'http://127.0.0.1:' + rigPort + '/__wn__/vision', model: 'synthetic-vlm' } }, jobId: 'w10-ok', allowExternal: true,
+      authorizeExternal: async () => {}, fetchExternal: guardedFetch };
+    const value = await withVideoContext(okContext, () => createSanitizedLlm().invoke([new HumanMessage('合成帧描述请求')]));
+    assert.equal(value.content, 'synthetic-vision-ok', 'registerVideo 外呼链对合成 provider 可用（loopback 白名单端口 vision face 全链返回）');
+    // 预期 5：loopback R/P 业务请求照常可用（真实挂载的 workspace 插件 capabilities + video 装配面）
+    const capabilities = await rig.api('/capabilities');
+    assert.ok(capabilities.ok === true, 'loopback R/P 业务请求照常可用（capabilities 面 ok=true）');
+    const environment = await rig.api('/video/environment');
+    assert.equal(environment.cloud?.status, 'owner-connected', 'registerVideo 装配保留 authorizeExternal+fetchExternal 双依赖（cloud=owner-connected）');
+    // 预期（公网用例，仅显式 NET=1）：真实公网域名 TLS 握手成功 ⇔ 建连 IP=DNS 解析、SNI/证书校验用原主机名
+    if (process.env.NET === '1') {
+      const r11 = await guardedFetch('https://example.com/');
+      const text11 = await r11.text();
+      assert.ok(r11.status === 200 && text11.length > 0, '公网域名（NET=1）请求成功：SNI/证书校验用原主机名（IP 直连将证书失败）');
+    } else {
+      console.log('P13-W10: 公网用例未跑（仅显式 NET=1 时运行）');
+    }
+  } finally {
+    leakServer.close();
+    pinnedServer.close();
+    await rig.close();
+  }
+});

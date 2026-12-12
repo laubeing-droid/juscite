@@ -44,6 +44,7 @@ import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes } from './intake.js'
 import { officeRuntime } from './intake-document.js'
 import { registerVideo } from './video.js'
+import { guardedFetch } from './web-network.mjs'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobsService } from './material-jobs.js'
@@ -734,7 +735,9 @@ export function apply(ctx, config = {}) {
     authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
     async fetchExternal(url, init) {
       ctx.connection.assertOutbound(new URL(url).hostname)
-      return fetch(url, { ...init, redirect: 'error' })
+      // P13-W10（K0311/U0193）：授权闸不变，运输换 web-network.mjs 的 guardedFetch
+      //（URL 规整/私网策略/DNS 解析后固定 IP 建连防重绑定/8MiB 读体上限）。
+      return guardedFetch(url, init)
     },
   })
   mountVoiceRoutes(ctx, { dataDir, video: config.video })

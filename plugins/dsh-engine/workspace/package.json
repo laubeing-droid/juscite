@@ -39,11 +39,13 @@
     "backup-worker.py",
     "extract.mjs",
     "web-research.mjs",
+    "web-network.mjs",
     "web-search.js",
     "docx-redact.mjs",
     "parsing/doc-worker/**",
     "vendor/doc-worker-worker/**",
     "upstream/opencontracts/**",
+    "upstream/doc-bridge/**",
     "vendor",
     "cordis.patch.yml",
     "README.md"
