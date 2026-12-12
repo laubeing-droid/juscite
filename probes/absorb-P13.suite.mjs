@@ -3422,3 +3422,375 @@ section('P13-W25', '模型接入薄补：provider 并发准入、并发探测、
     }
   }
 });
+
+section('P13-W26', '工具预算、只读并行、风暴熔断及无效调用修复', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const rig = await absorbRig({ plugins: ['docs'] });
+  const { createServer } = await import('node:http');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { once } = await import('node:events');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { createPiModels, PiDelegate } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const { registerExternalToolNames } = await import('../runtime/dist/server/tool-allowlist.js');
+  const { buildExec } = await import('../runtime/dist/host/dsh/wire/translate.js');
+  const { createPiToolCatalog } = await import('../runtime/dist/tools/pi-tool-catalog.js');
+  const model = 'synthetic-w26';
+  const key = 'synthetic-w26-token';
+  const catalog = { primary: model, entries: [model] };
+  const executions = [], received = [], delegates = [];
+  let plan = [], step = 0, active = 0, peak = 0, writes = 0, mockCommands = 0, transient = 0;
+  let firstReadAt = 0, lastReadAt = 0;
+  let started, paused = false, refusesTools = false;
+  let http;
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks));
+    received.push(body);
+    if (refusesTools && body.tools?.length) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'synthetic endpoint does not support tools', type: 'invalid_request_error' } }));
+      return;
+    }
+    const calls = plan[step++] ?? [];
+    const emit = (event, body) => res.write((event ? 'event: ' + event + '\n' : '') + 'data: ' + JSON.stringify(body) + '\n\n');
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (req.url.includes(':streamGenerateContent')) {
+      const parts = [{ text: 'synthetic retained draft' }, ...calls.map(call => ({
+        functionCall: { name: call.name, args: call.args },
+      }))];
+      emit('', { candidates: [{ index: 0, content: { role: 'model', parts }, finishReason: 'STOP' }] });
+    } else if (req.url.includes('/messages')) {
+      const event = (type, body = {}) => emit(type, { type, ...body });
+      event('message_start', { message: { id: 'w26', type: 'message', role: 'assistant', model, content: [], usage: { input_tokens: 1 } } });
+      event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'synthetic retained draft' } });
+      event('content_block_stop', { index: 0 });
+      calls.forEach((call, i) => {
+        const index = i + 1;
+        event('content_block_start', { index, content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} } });
+        event('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.args) } });
+        event('content_block_stop', { index });
+      });
+      event('message_delta', { delta: { stop_reason: calls.length ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 1 } });
+      event('message_stop');
+    } else {
+      const frame = (delta, finish_reason, usage) => emit('', {
+        id: 'w26', object: 'chat.completion.chunk', created: 1, model,
+        choices: [{ index: 0, delta, finish_reason }], usage,
+      });
+      frame({ role: 'assistant', content: 'synthetic retained draft' }, null);
+      if (paused) { started?.(); return; }
+      calls.forEach((call, index) => frame({ tool_calls: [{
+        index, id: call.id, type: 'function', function: { name: call.name, arguments: call.raw ?? JSON.stringify(call.args) },
+      }] }, null));
+      frame({}, calls.length ? 'tool_calls' : 'stop', { prompt_tokens: 1, completion_tokens: 8, completion_tokens_details: { reasoning_tokens: 3 } });
+      res.write('data: [DONE]\n\n');
+    }
+    res.end();
+  });
+  const read = 'synthetic_read_w26', write = 'synthetic_write_w26';
+  const unknown = 'synthetic_unknown_w26', command = 'synthetic_command_w26';
+  const open = 'synthetic_open_arguments_w26';
+  registerExternalToolNames([read, write, unknown, command, open]);
+  const object = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
+  const string = { type: 'string' };
+  const readParams = object({ doc: string, revision: { type: 'integer' }, page: { type: 'integer' }, mode: { enum: ['ok', 'hard', 'retry', 'denied'] } }, ['doc']);
+  const gate = new ApprovalGate(rig.store, new EventBus(rig.store));
+  const userInputGate = new UserInputGate();
+  const decls = [{
+    name: read, description: 'synthetic read', readonlyParallel: true, parameters: readParams,
+    execute: async (id, args, signal) => {
+      executions.push({ id, args, name: read });
+      peak = Math.max(peak, ++active);
+      firstReadAt ||= performance.now();
+      try { await delay(100, undefined, { signal }); } finally { active--; lastReadAt = performance.now(); }
+      if (args.mode === 'hard') return { content: 'deterministic failure', details: { code: 'not_found' }, isError: true };
+      if (args.mode === 'retry' && ++transient === 1) return { content: 'transient failure', details: { code: 'ETIMEDOUT' }, isError: true };
+      if (args.mode === 'denied') return { content: 'refused', details: { error: 'tool synthetic_read_w26 not approved (deny) - approval synthetic' }, isError: true };
+      return { content: 'receipt for ' + args.doc + ' from ' + id };
+    },
+  }, ...[write, unknown].map(name => ({
+    name, description: 'synthetic update or unknown', parameters: object({ doc: string }, ['doc']),
+    execute: async (id, args) => {
+      executions.push({ id, args, name });
+      peak = Math.max(peak, ++active);
+      const before = writes;
+      await delay(100);
+      writes = before + 1;
+      active--;
+      return { content: 'mock mutation committed' };
+    },
+  })), {
+    name: command, description: 'synthetic command recorder, no process execution', parameters: object({ command: string }, ['command']),
+    execute: async (id, args) => { mockCommands++; executions.push({ id, args, name: command }); return { content: 'mock approved' }; },
+  }, {
+    name: open, description: 'synthetic passthrough for open business arguments',
+    parameters: { type: 'object', properties: {}, additionalProperties: true },
+    execute: async (id, args) => { executions.push({ id, args, name: open }); return { content: 'mock open arguments' }; },
+  }];
+  const id = (name, suffix, args) => ({ name, id: 'w26_' + suffix, args });
+  const readId = (suffix, doc, extras) => id(read, suffix, { doc, ...extras });
+  const setPlan = batches => { plan = batches; step = 0; peak = 0; };
+  const bus = new EventBus(rig.store);
+  const thread = name => rig.store.createThread({ id: name, title: name, mode: 'agent', status: 'idle' });
+  const finished = async turn => {
+    for (let spin = 0; spin < 700; spin++) {
+      const row = rig.store.getTurn(turn.turnId);
+      if (row && !['running', 'queued'].includes(row.status)) return row;
+      await delay(10);
+    }
+    assert.fail('turn did not settle: ' + turn.turnId);
+  };
+  const items = row => rig.store.listItemsOfTurn(row.id);
+  const receipts = row => items(row).filter(item => item.kind === 'tool_result');
+  const run = async (manager, name, batches, budget) => {
+    setPlan(batches);
+    if (!rig.store.getThread(name)) thread(name);
+    return finished(manager.startTurn(name, { prompt: 'synthetic prompt ' + name, budget }));
+  };
+  try {
+    upstream.listen(0, '127.0.0.1');
+    await once(upstream, 'listening');
+    const url = 'http://127.0.0.1:' + upstream.address().port;
+    const make = endpointFormat => {
+      const settings = { apiKey: key, model, endpointFormat, baseUrl: url + (endpointFormat === 'google' ? '/v1beta' : '') };
+      const delegate = new PiDelegate(createPiModels(settings, catalog), {
+        settings, modelCatalog: catalog, approvalGate: gate, userInputGate, tools: decls,
+      }, rig.store);
+      delegates.push(delegate);
+      return new TurnManager(rig.store, bus, delegate);
+    };
+    const turns = make('chat_completions');
+    const parallel = await run(turns, 'w26-parallel', [[readId('p1', 'A'), readId('p2', 'B', { mode: 'hard' }), readId('p3', 'C')]]);
+    const parallelMs = lastReadAt - firstReadAt;
+    assert.ok(parallelMs >= 90 && parallelMs < 240);
+    assert.equal(peak, 3, 'three confirmed reads overlap');
+    assert.deepEqual(receipts(parallel).map(row => [row.callId, row.isError]), [['w26_p1', false], ['w26_p2', true], ['w26_p3', false]]);
+    for (const [index, tool] of [write, unknown].entries()) {
+      const serialStart = performance.now();
+      const serial = await run(turns, 'w26-serial-' + index, [[readId('s' + index, 'A'), id(tool, 'm' + index, { doc: 'B' }), id(write, 'z' + index, { doc: 'C' })]]);
+      assert.equal(serial.status, 'completed');
+      assert.equal(peak, 1, 'write or registered unknown forces native batch serial ordering');
+      assert.ok(performance.now() - serialStart >= 280);
+    }
+    assert.equal(writes, 4);
+    console.log('W26 parallel execution wall ms=' + Math.round(parallelMs));
+
+    const beforeRepeat = executions.length;
+    const duplicate = await run(turns, 'w26-repeat', [
+      [readId('a0', 'A', { revision: 1, page: 1 }), id(read, 'a1', { page: 1, revision: 1, doc: 'A' })],
+      [readId('a2', 'A', { revision: 1, page: 1 }), readId('b', 'B', { revision: 1, page: 1 }), readId('v2', 'A', { revision: 2, page: 1 }), readId('page', 'A', { revision: 1, page: 2 })],
+      [readId('hard1', 'H', { mode: 'hard' }), readId('retry1', 'R', { mode: 'retry' }), readId('deny1', 'D', { mode: 'denied' })],
+      [readId('hard2', 'H', { mode: 'hard' }), readId('retry2', 'R', { mode: 'retry' }), readId('deny2', 'D', { mode: 'denied' })],
+      [readId('retry3', 'R', { mode: 'retry' })],
+    ]);
+    assert.deepEqual(executions.slice(beforeRepeat).map(row => row.id),
+      ['w26_a0', 'w26_b', 'w26_v2', 'w26_page', 'w26_hard1', 'w26_retry1', 'w26_deny1', 'w26_retry2', 'w26_deny2']);
+    const repeat = Object.fromEntries(receipts(duplicate).map(row => [row.callId, row]));
+    assert.equal(repeat.w26_a0.output, repeat.w26_a1.output);
+    assert.equal(repeat.w26_a0.output, repeat.w26_a2.output);
+    assert.equal(repeat.w26_hard2.isError, true);
+    assert.equal(repeat.w26_retry2.output, repeat.w26_retry3.output);
+    const next = await run(turns, 'w26-repeat', [[readId('new', 'A', { revision: 1, page: 1 })]]);
+    assert.equal(next.status, 'completed');
+    const context = received.findLast(body => body.messages?.some(message => message.tool_call_id === 'w26_a1'));
+    const toolCalls = context.messages.flatMap(message => message.tool_calls ?? []).map(call => call.id);
+    for (const message of context.messages.filter(message => message.role === 'tool')) {
+      assert.equal(toolCalls.filter(value => value === message.tool_call_id).length, 1);
+    }
+    const instruction = body => body.messages.find(message => message.role === 'system')?.content;
+    assert.ok(JSON.stringify(instruction(received[0])).includes('Use tools within the turn budget'));
+    assert.deepEqual(instruction(received[0]), instruction(received.at(-1)));
+
+    for (const [field, limit, batches, expected] of [
+      ['maxModelSteps', 1, [[id(write, 'step', { doc: 'A' })]], 'w26_step'],
+      ['maxReasoningTokens', 2, [[id(write, 'reason', { doc: 'A' })]], 'w26_reason'],
+      ['maxSameArguments', 1, [[readId('same1', 'A')], [readId('same2', 'A'), id(write, 'same3', { doc: 'A' })]], 'w26_same2'],
+      ['maxToolCalls', 6, [[1, 2, 3, 4, 5, 6].map(n => readId('allow' + n, 'A' + n)), [id(write, 'max7', { doc: 'A' })]], 'w26_max7'],
+      ['maxModelSteps', 32, Array.from({ length: 32 }, (_, index) => [index < 31 ? readId('long' + index, 'same') : id(write, 'step32', { doc: 'A' })]), 'w26_step32'],
+    ]) {
+      const beforeWrites = writes;
+      const row = await run(turns, 'w26-budget-' + expected, batches, { [field]: limit });
+      assert.equal(row.status, 'failed');
+      assert.match(row.error, new RegExp('budget-exhausted.*' + field + '.*remaining'));
+      const result = receipts(row).find(item => item.callId === expected);
+      assert.ok(result?.isError);
+      assert.match(result.output, /budget-exhausted/);
+      assert.ok(items(row).some(item => item.kind === 'assistant_text' && /retained draft/.test(item.text)));
+      assert.equal(writes, beforeWrites);
+      assert.equal(userInputGate.pendingOfTurn(row.id), false);
+      assert.deepEqual(items(row).find(item => item.kind === 'user_message').budget, { [field]: limit });
+    }
+    assert.equal((await run(turns, 'w26-plain', [[]], { maxModelSteps: 1 })).status, 'completed');
+
+    const commandRow = await run(turns, 'w26-arguments', [[
+      id(command, 'cmd1', {}), id(command, 'cmd2', { command: ' ' }),
+      id(command, 'cmd3', { command: {} }), id(command, 'cmd4', { command: 18 }),
+      id(read, 'missing', {}), id(read, 'enum', { doc: 'A', mode: 'invalid' }), id(read, 'type', { doc: [] }),
+      { ...readId('badjson', 'A'), raw: '{"doc":' },
+      id(read, 'envelope', { arguments: '{"doc":"unchanged-command-word","revision":"2"}' }),
+      id(write, 'oversize', { doc: 'X'.repeat(1024 * 1024 + 1) }),
+    ]]);
+    assert.equal(mockCommands, 0);
+    const failures = receipts(commandRow);
+    assert.equal(failures.length, 10);
+    assert.equal(failures.filter(row => row.isError).length, 9);
+    assert.ok(failures.slice(0, 4).every(row => /invalid_tool_command.*non-empty command string/.test(row.output)));
+    assert.match(failures.find(row => row.callId === 'w26_badjson').output, /invalid arguments.*json/i);
+    assert.match(failures.find(row => row.callId === 'w26_oversize').output, /tool_arguments_too_large/);
+    assert.deepEqual(executions.find(row => row.id === 'w26_envelope').args, { doc: 'unchanged-command-word', revision: 2 });
+    const businessArguments = { arguments: '{"doc":"this is a business field"}' };
+    const openRow = await run(turns, 'w26-open-arguments', [[id(open, 'open', businessArguments)]]);
+    assert.equal(receipts(openRow)[0].isError, false);
+    assert.deepEqual(executions.find(row => row.id === 'w26_open').args, businessArguments);
+    const rawCommand = 'synthetic {"arguments":{"command":"preserve literally"}}';
+    await run(turns, 'w26-command-correction', [[id(command, 'cmd-valid', { command: rawCommand })]]);
+    assert.equal(mockCommands, 1);
+    assert.equal(executions.find(row => row.id === 'w26_cmd-valid').args.command, rawCommand);
+
+    setPlan([]);
+    thread('w26-cancel');
+    paused = true;
+    const ready = new Promise(resolve => { started = resolve; });
+    const stopping = turns.startTurn('w26-cancel', { prompt: 'synthetic cancel' });
+    await Promise.race([ready, delay(2000).then(() => assert.fail('cancel fixture did not start'))]);
+    turns.interruptTurn('w26-cancel', stopping.turnId);
+    assert.equal((await finished(stopping)).status, 'aborted');
+    paused = false;
+    assert.equal((await run(turns, 'w26-cancel', [[readId('after-cancel', 'A')]])).status, 'completed');
+
+    for (const format of ['messages', 'google']) {
+      const row = await run(make(format), 'w26-format-' + format, [[readId(format, 'provider fixture')]]);
+      assert.equal(row.status, 'completed', format);
+      assert.equal(receipts(row).length, 1, format);
+      assert.equal(receipts(row)[0].isError, false, format);
+      assert.equal(step, 2);
+    }
+
+    refusesTools = true;
+    const beforeUnsupported = received.length;
+    const unsupported = await run(turns, 'w26-unsupported', [[]]);
+    assert.equal(unsupported.status, 'failed');
+    assert.match(unsupported.error, /endpoint does not support tools/);
+    assert.equal(received.length - beforeUnsupported, 1);
+    const oneShot = await finished(turns.startTurn('w26-unsupported', { prompt: 'synthetic explicit single mode', toolPolicy: 'none' }));
+    assert.equal(oneShot.status, 'completed');
+    assert.equal(received.length - beforeUnsupported, 2);
+    assert.equal(received.at(-1).tools?.length ?? 0, 0);
+    refusesTools = false;
+
+    http = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: rig.root, insecure: false, token: key, startedAt: new Date() },
+      store: rig.store, bus, turns, servedModel: model, modelCatalog: catalog, gate, userInputGate,
+    });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    thread('w26-http');
+    for (const budget of [null, [], { maxToolCalls: 0 }, { maxModelSteps: 1.5 }, { maxReasoningTokens: '1' }, { typo: 1 }]) {
+      const response = await fetch('http://127.0.0.1:' + http.address().port + '/v1/threads/w26-http/turns', {
+        method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'synthetic budget validation', budget }),
+      });
+      assert.equal(response.status, 400);
+    }
+    thread('w26-queue');
+    paused = true;
+    const queueReady = new Promise(resolve => { started = resolve; });
+    setPlan([]);
+    const activeTurn = turns.startTurn('w26-queue', { prompt: 'synthetic turn ahead of queued one' });
+    await Promise.race([queueReady, delay(2000).then(() => assert.fail('queue fixture did not start'))]);
+    const queued = turns.startTurn('w26-queue', { prompt: 'synthetic queued budget', budget: { maxModelSteps: 1 } }, { queue: true });
+    assert.equal(queued.queued, true);
+    paused = false;
+    setPlan([[id(write, 'queue-write', { doc: 'A' })]]);
+    const beforeQueuedWrites = writes;
+    turns.interruptTurn('w26-queue', activeTurn.turnId);
+    const queuedResult = await finished(queued);
+    assert.match(queuedResult.error, /budget-exhausted.*maxModelSteps/);
+    assert.equal(writes, beforeQueuedWrites);
+
+    const owner = new AbortController().signal;
+    const first = buildExec('docx_read', {}, { turnId: 'synthetic-turn', signal: owner });
+    const second = buildExec('docx_read', {}, { turnId: 'synthetic-turn', signal: owner });
+    assert.notEqual(first.signal, second.signal);
+    assert.equal(first.turnSignal, second.turnSignal);
+    assert.equal(buildExec('docx_read', { turnSignal: 'forged' }, {}).turnSignal, undefined);
+    const tools = createPiToolCatalog({
+      store: rig.store, bus, gate, userInputGate, approvalPolicy: 'auto', officeFallback: { isEligible: () => false },
+      dshToolCatalogRecords: () => rig.host.dshToolCatalogRecords(),
+      dshRunTool: (...args) => rig.host.runPluginTool(...args),
+    });
+    const directory = await tools.liveDirectory({ threadId: 'w26-http', turnId: 'synthetic-turn', signal: owner, mode: 'agent' });
+    assert.equal(directory.find(entry => entry.name === 'docx_read').readonlyParallel, true);
+    assert.equal(directory.find(entry => entry.name === 'docx_edit').readonlyParallel, undefined);
+
+    const { createRequire, syncBuiltinESMExports } = await import('node:module');
+    const { join } = await import('node:path');
+    const { default: fs } = await import('node:fs');
+    const JSZip = createRequire(join(rig.repo, 'shell-source/package.json'))('jszip');
+    const fixture = async text => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + text + '</w:t></w:r></w:p></w:body></w:document>');
+      return zip.generateAsync({ type: 'base64' });
+    };
+    rig.store.createTurn({ id: 'synthetic-turn', thread_id: 'w26-http', status: 'running' });
+    const { document } = await rig.api('/docx/import', { filename: 'w26-synthetic.docx', contentBase64: await fixture('original synthetic clause') }, 'docs');
+    let originalReads = 0;
+    const readFileSync = fs.readFileSync;
+    const current = await rig.api('/docx/open?documentId=' + document.id, undefined, 'docs');
+    const countedPaths = new Set([current.document.attachment_path]);
+    fs.readFileSync = function (file, ...args) {
+      if (countedPaths.has(file)) originalReads++;
+      return readFileSync.call(this, file, ...args);
+    };
+    syncBuiltinESMExports();
+    try {
+      const readDocx = (signal, suffix) => rig.host.runPluginTool('docx_read', { document_id: document.id }, {
+        threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', callId: 'docx-' + suffix, signal,
+      });
+      const values = await Promise.all([readDocx(owner, 'a'), readDocx(owner, 'b')]);
+      assert.deepEqual(values[0].result, values[1].result);
+      assert.match(values[0].result.text, /original synthetic clause/);
+      assert.equal(originalReads, 1, 'same trusted turn/id/version only reads original once');
+      const edit = await rig.host.runPluginTool('docx_edit', {
+        document_id: document.id, expected_revision: document.revision,
+        edits: [{ find: 'missing synthetic text', replace: 'unused' }],
+      }, { threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', signal: owner });
+      assert.equal(edit.result.status, 'not_applied');
+      assert.equal(originalReads, 1, 'edit reuses the authorized original bytes, not a prior edit result');
+      const other = await readDocx(new AbortController().signal, 'other');
+      assert.equal(other.result.revision, document.revision);
+      assert.equal(originalReads, 2, 'different trusted turn signal gets its own read');
+      const updated = await rig.api('/docx/save', {
+        documentId: document.id, expectedRevision: document.revision, contentBase64: await fixture('updated synthetic clause'),
+      }, 'docs');
+      countedPaths.add(updated.document.attachment_path);
+      const later = await readDocx(owner, 'later');
+      assert.equal(later.result.revision, document.revision + 1);
+      assert.match(later.result.text, /updated synthetic clause/);
+      assert.equal(originalReads, 3, 'latest lookup observes a newer version and reads again');
+      await assert.rejects(rig.host.runPluginTool('docx_edit', {
+        document_id: document.id, expected_revision: document.revision, edits: [{ find: 'synthetic', replace: 'stale' }],
+      }, { threadId: 'w26-http', turnId: 'synthetic-turn', mode: 'agent', signal: owner }), /新版本/);
+    } finally {
+      fs.readFileSync = readFileSync;
+      syncBuiltinESMExports();
+    }
+  } finally {
+    for (const delegate of delegates) clearInterval(delegate.evictTimer);
+    for (const server of [http, upstream]) {
+      if (!server?.listening) continue;
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+    await rig.close();
+  }
+});

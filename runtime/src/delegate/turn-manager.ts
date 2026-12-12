@@ -17,12 +17,13 @@ import type { Store } from '../store/db.js';
 import type { GuiPlanTurnContext, StartTurnResponse, TurnItem, TurnRecord } from '../contract/types.js';
 import { RuntimeApiError } from '../contract/types.js';
 import { requestCredentials } from '../server/request-context.js';
-import type { TurnDelegate } from './types.js';
+import type { TurnBudget, TurnDelegate } from './types.js';
 import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.js';
 import { validateQuotedRefs, type QuotedRef } from '../shared/quoted-ref.js';
 import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
 export interface StartTurnParams {
+  budget?: TurnBudget;
   prompt: string;
   /** P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
    * toolId 白名单；形状在此门校验（非空 string 数组），排队/重开按持久化
@@ -125,6 +126,13 @@ export class TurnManager {
         allow.every((id) => typeof id === 'string' && id.trim() !== '' && !/\s/.test(id));
       if (!valid) throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
     }
+    const budget = params.budget;
+    if (budget !== undefined && (
+      !budget || typeof budget !== 'object' || Array.isArray(budget)
+      || !Object.entries(budget).every(([key, value]) =>
+        ['maxModelSteps', 'maxReasoningTokens', 'maxSameArguments', 'maxToolCalls'].includes(key)
+        && Number.isSafeInteger(value) && value > 0)
+    )) throw new RuntimeApiError('validation_error', 'budget fields must be positive safe integers', 400);
     if (params.toolPolicy === 'none' && ((params.mode ?? thread.mode) === 'plan' || params.guiPlan)) throw new RuntimeApiError('validation_error', 'toolPolicy none requires an agent turn without a plan context', 400);
     // A9: the reserved plan context validates at the door (original
     // GuiPlanContextSchema on StartTurnRequest) - an invalid context is a 400,
@@ -210,6 +218,7 @@ export class TurnManager {
         text: params.prompt,
         displayText: params.displayText ?? params.prompt,
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
+        ...(budget ? { budget } : {}),
         // #101: quote blocks persist on the item (single truth - what the
         // door validated is what the wire face echoes and what the delegates
         // inject at session assembly).
@@ -281,6 +290,7 @@ export class TurnManager {
         const params: StartTurnParams = {
           prompt: userItem.text ?? '',
           ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
+          ...(userItem.budget ? { budget: userItem.budget } : {}),
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
           ...(userItem.attachmentIds?.length ? { attachmentIds: userItem.attachmentIds } : {}),
           ...(userItem.quoted?.length ? { quoted: userItem.quoted } : {}),
@@ -455,6 +465,7 @@ export class TurnManager {
         threadId: turn.thread_id,
         turnId: turn.id,
         prompt: params.prompt,
+        ...(params.budget ? { budget: params.budget } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
         // A9 计划模式: the effective mode (per-turn override, else thread) +

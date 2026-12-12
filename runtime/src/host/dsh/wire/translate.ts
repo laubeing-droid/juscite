@@ -56,6 +56,7 @@ export interface DshToolExec {
   agent: undefined;
   /** 每次工具调用的 AbortSignal（进程内无人中止；上游取消面收敛具名残项）。 */
   signal: AbortSignal;
+  turnSignal?: AbortSignal;
   callId?: string;
   /** G7（批7-03）：PTC 嵌套溯源——非空=嵌套子调用/传输子派发。主仓无 PTC
    * 面 → 恒 undefined（非嵌套同形；P1 §2.4 `exec.parent` 根调用语义）。 */
@@ -262,6 +263,7 @@ export function buildExec(toolName: string, args: Record<string, unknown>, jctx:
   return {
     agent: undefined,
     signal,
+    ...(jctx.turnId && jctx.signal ? { turnSignal: jctx.signal } : {}),
     callId: jctx.callId,
     parent: undefined,
     rootCallId: jctx.callId,

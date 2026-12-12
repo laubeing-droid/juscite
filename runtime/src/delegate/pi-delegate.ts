@@ -28,7 +28,7 @@
  *    语义与常量原样保留）。
  */
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentEvent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
+import type { Agent, AgentEvent, AgentMessage, AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type {
   Api,
   AssistantMessage,
@@ -41,6 +41,7 @@ import type {
   TranscriptContext,
 } from '@earendil-works/pi-ai';
 import type { TurnDelegate, DelegateTurnInput } from './types.js';
+import { createToolStormGuard, toolArgumentKey } from './tool-storm.js';
 import type { Store } from '../store/db.js';
 import type { TurnItem, TurnRecord } from '../contract/types.js';
 import { itemText } from '../server/thread-ops.js';
@@ -471,6 +472,7 @@ const PIPELINE_STAGE_LABELS: Record<string, string> = {
 /** S2 工具缝（声明面；真实登记目录的接线=S3 串案步）。declared = 已过
  * allowlist/技能收窄的名面。 */
 export interface PiToolDeclaration {
+  readonlyParallel?: true;
   name: string;
   description: string;
   parameters: object;
@@ -503,6 +505,7 @@ interface LiveTurn {
   };
   /** Pi 模型步计数（input_received/response_received 的 stepIndex 面） */
   stepNo: number;
+  reasoningTokens: number;
   responseStageStep: number;
   /** 最终 assistant 消息（turn_end/agent_end 落账；结算判 stopReason 用） */
   finalAssistant?: AssistantMessage;
@@ -660,17 +663,23 @@ export class PiDelegate implements TurnDelegate {
             admissionObserver: { start() { if (step) step.admitted = true; }, end() {} },
           });
         },
-        toolExecution: 'sequential',
+        toolExecution: 'parallel',
         sessionId: threadId,
-        initialState: {
-          model,
-          ...(this.opts.systemGuidance && this.opts.systemGuidance.length > 0
-            ? { systemPrompt: this.opts.systemGuidance.join('\n') }
-            : {}),
-        },
+        initialState: { model },
       });
       entry = { agent, lastUsed: Date.now() };
       this.agents.set(threadId, entry);
+    }
+    if (entry.agent.signal) {
+      let stopWaiting!: () => void;
+      const cancelled = new Promise<void>(resolve => { stopWaiting = resolve; });
+      signal.addEventListener('abort', stopWaiting, { once: true });
+      try {
+        if (!signal.aborted) await Promise.race([entry.agent.waitForIdle(), cancelled]);
+        if (signal.aborted) return undefined;
+      } finally {
+        signal.removeEventListener('abort', stopWaiting);
+      }
     }
     // Idle HTTP compaction commits outside this Agent's request hooks. A warm
     // Agent must adopt that same committed boundary before its next prompt.
@@ -702,9 +711,10 @@ export class PiDelegate implements TurnDelegate {
    *  - error/approval/user_input 等非会话内容与 reasoning（引擎专有签名）不入。
    */
   projectThreadMessages(threadId: string, excludeTurnId?: string): AgentMessage[] {
-    const systemMessages: AgentMessage[] = this.opts.systemGuidance?.length
-      ? [{ role: 'system', content: this.opts.systemGuidance.join('\n'), timestamp: 0 }]
-      : [];
+    const guidance = [...(this.opts.systemGuidance ?? []),
+      'Use tools within the turn budget. Combine independent reads where possible. Reuse a full document read while its revision stays unchanged. Describe what remains when work is incomplete.',
+    ];
+    const systemMessages: AgentMessage[] = [{ role: 'system', content: guidance.join('\n'), timestamp: 0 }];
     const store = this.store;
     if (!store) return systemMessages;
     const settings = this.opts.settings;
@@ -1063,6 +1073,7 @@ export class PiDelegate implements TurnDelegate {
       toolItems: new Map(),
       usageEmitted: new Set(),
       stepNo: 0,
+      reasoningTokens: 0,
       responseStageStep: -1,
       finished: false,
       steerAccepted: 0,
@@ -1122,7 +1133,16 @@ export class PiDelegate implements TurnDelegate {
             signal: input.signal,
           })
       : async () => this.toolDecls;
-    const narrowedAgentTools = async (): Promise<{ name: string }[]> => {
+    const storm = createToolStormGuard();
+    const budget = input.budget;
+    const signatureCounts = new Map<string, number>();
+    let toolCalls = 0;
+    let guardError: Error | undefined;
+    const budgetStop = (field: keyof NonNullable<typeof budget>) => {
+      guardError ??= new Error(`budget-exhausted (${field}); turn incomplete: remaining work and pending tool requests require a new turn`);
+      return { block: true, reason: guardError.message, terminate: true };
+    };
+    const narrowedAgentTools = async (): Promise<AgentTool[]> => {
       if (input.toolPolicy === 'none') return [];
       // P05-W16：allow 白名单形态（none | {allow:[真实toolId]}）。形状解析失败
       // 抛具名错误拒绝该回合，不回退全工具；目录与现静态权限上限（isAllowedToolId）
@@ -1147,9 +1167,9 @@ export class PiDelegate implements TurnDelegate {
           if (decl.name === 'mcp_call' || bareToolName(decl.name) === 'mcp_call') return false;
           return allow.has(decl.name) || allow.has(bareToolName(decl.name));
         })
-        .map((decl) => this.wrapDeclaration(decl, agent));
+        .map((decl) => this.wrapDeclaration(decl, storm));
     };
-    agent.state.tools = (await narrowedAgentTools()) as typeof agent.state.tools;
+    agent.state.tools = await narrowedAgentTools();
     // #165 S4.2 ⑪：忙时手动/工具压缩意图 + 自动空间检查在本回合首个模型请求
     // 前的安全边界执行（已提交前缀；独立预算/信号；成功后把 Agent 上下文重写
     // 为投影=摘要+尾段）。失败/中止保留最后有效视图（不阻断回合）。
@@ -1173,6 +1193,9 @@ export class PiDelegate implements TurnDelegate {
     // 请求上下文。
     agent.prepareNextTurnWithContext = async (context) => {
       if (live.finished) return undefined;
+      if (budget?.maxModelSteps !== undefined && live.stepNo >= budget.maxModelSteps) budgetStop('maxModelSteps');
+      if (budget?.maxReasoningTokens !== undefined && live.reasoningTokens >= budget.maxReasoningTokens) budgetStop('maxReasoningTokens');
+      if (guardError) throw guardError;
       const refreshed = await narrowedAgentTools();
       const current = context.context.tools ?? [];
       const names = (tools: { name: string }[]): string => tools.map((t) => t.name).sort().join('\u0000');
@@ -1208,6 +1231,34 @@ export class PiDelegate implements TurnDelegate {
 
     try {
       if (input.signal.aborted) return;
+      agent.beforeToolCall = async ({ toolCall, args, context }) => {
+        if (guardError) return { block: true, reason: guardError.message, terminate: true };
+        const key = toolArgumentKey(toolCall.name, args);
+        if (budget?.maxModelSteps !== undefined && live.stepNo >= budget.maxModelSteps) return budgetStop('maxModelSteps');
+        if (budget?.maxReasoningTokens !== undefined && live.reasoningTokens >= budget.maxReasoningTokens) return budgetStop('maxReasoningTokens');
+        if (budget?.maxSameArguments !== undefined) {
+          const count = (signatureCounts.get(key) ?? 0) + 1;
+          if (count > budget.maxSameArguments) return budgetStop('maxSameArguments');
+          signatureCounts.set(key, count);
+        }
+        const admit = () => {
+          if (budget?.maxToolCalls !== undefined && toolCalls >= budget.maxToolCalls) return false;
+          toolCalls += 1;
+          return true;
+        };
+        const tool = context.tools?.find(candidate => candidate.name === toolCall.name);
+        // docx_read resolves the current revision under its own read contract.
+        const parallel = tool?.executionMode === 'parallel';
+        const allowed = parallel && toolCall.name !== 'docx_read' ? storm.gate(key, toolCall.id, admit) : admit();
+        if (!allowed) return budgetStop('maxToolCalls');
+        if (!parallel) storm.clear();
+        return undefined;
+      };
+      agent.afterToolCall = async ({ toolCall, result, isError }) => {
+        storm.settle(toolCall.id, result, isError);
+        return undefined;
+      };
+      agent.finishTurn = async () => guardError ? { action: 'end' } : undefined;
       this.stage(live, 'input_received', { stepIndex: live.stepNo });
       const attachmentDetails = input.attachments?.pipelineDetails ?? {};
       this.stage(live, 'pre_send', Object.keys(attachmentDetails).length > 0 ? attachmentDetails : undefined);
@@ -1229,6 +1280,7 @@ export class PiDelegate implements TurnDelegate {
       // abortSettle 已赢（用户中止/护栏）——静默返回，TurnManager 以信号收敛
       // aborted 终态（委托不抢唯一终态归属）。
       if (live.finished || input.signal.aborted) return;
+      if (guardError) throw guardError;
       const final = live.finalAssistant;
       if (final?.stopReason === 'error') {
         // 具名失败：throw → TurnManager error 事件 + failed 终态（唯一终态出
@@ -1236,6 +1288,11 @@ export class PiDelegate implements TurnDelegate {
         throw new Error(final.errorMessage || 'model request failed (stopReason=error)');
       }
     } finally {
+      storm.clear();
+      agent.beforeToolCall = undefined;
+      agent.afterToolCall = undefined;
+      agent.finishTurn = undefined;
+      agent.prepareNextTurnWithContext = undefined;
       if (input.signal.aborted && live.pricedStep && !live.pricedStep.accounted) {
         const reported = live.pricedStep.reported;
         this.emitModelUsage(live, reported ? { ...reported, stopReason: 'aborted' } : undefined);
@@ -1266,25 +1323,45 @@ export class PiDelegate implements TurnDelegate {
 
   /** PiToolDeclaration → AgentTool（execute 包装：run 信号=agent 运行信号；
    * isError 具名结构化失败透传——模型与工具卡同读一份真值）。 */
-  private wrapDeclaration(decl: PiToolDeclaration, agent: Agent): {
-    name: string;
-    description: string;
-    label: string;
-    parameters: object;
-    execute: (toolCallId: string, params: unknown, onUpdate?: unknown) => Promise<{
-      content: { type: 'text'; text: string }[];
-      details: unknown;
-      isError?: boolean;
-    }>;
-  } {
+  private wrapDeclaration(decl: PiToolDeclaration, storm: ReturnType<typeof createToolStormGuard>): AgentTool {
+    const schema = decl.parameters as { type?: string; additionalProperties?: boolean; properties?: Record<string, unknown> };
+    const properties = schema.properties ?? {};
+    const hasCommand = Object.hasOwn(properties, 'command');
     return {
       name: decl.name,
       description: decl.description,
       label: decl.name,
       parameters: decl.parameters,
-      execute: async (toolCallId: string, params: any, onUpdate?: any) => {
-        void onUpdate;
-        const result = await decl.execute(toolCallId, params as Record<string, unknown>, agent.signal);
+      executionMode: decl.readonlyParallel ? 'parallel' : 'sequential',
+      prepareArguments: (raw) => {
+        let args = raw;
+        if (!hasCommand && schema.type === 'object' && schema.additionalProperties === false
+            && raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+            && Object.keys(raw).length === 1 && Object.hasOwn(raw, 'arguments')
+            && !Object.hasOwn(properties, 'arguments')) {
+          args = (raw as { arguments: unknown }).arguments;
+        }
+        if (!hasCommand && schema.type === 'object' && typeof args === 'string') {
+          try { args = JSON.parse(args); } catch { throw new Error('invalid_tool_arguments: provide a JSON object'); }
+        }
+        if (hasCommand) {
+          const command = (args as { command?: unknown } | null)?.command;
+          if (typeof command !== 'string' || !command.trim() || command.trim() === '{}') {
+            throw new Error('invalid_tool_command: provide a non-empty command string as specified by the tool schema');
+          }
+        }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) {
+          throw new Error('invalid_tool_arguments: provide a JSON object');
+        }
+        if (Buffer.byteLength(JSON.stringify(args)) > 1024 * 1024) {
+          throw new Error('tool_arguments_too_large: argument payload exceeds 1 MiB');
+        }
+        return args;
+      },
+      execute: async (toolCallId, params, signal) => {
+        const reused = storm.reuse(toolCallId);
+        if (reused) return reused;
+        const result = await decl.execute(toolCallId, params as Record<string, unknown>, signal);
         return {
           content: [{ type: 'text' as const, text: result.content }],
           details: result.details ?? result.content,
@@ -1436,6 +1513,7 @@ export class PiDelegate implements TurnDelegate {
         // id/时间戳碰撞被吞）。
         if (!live.usageEmitted.has(msg)) {
           live.usageEmitted.add(msg);
+          live.reasoningTokens += msg.usage.reasoning ?? 0;
           this.emitModelUsage(live, msg);
         }
         this.responseReceived(live, msg.stopReason);

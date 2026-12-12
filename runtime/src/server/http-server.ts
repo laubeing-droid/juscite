@@ -1246,6 +1246,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
           model: turnModel,
           mode: typeof body?.mode === 'string' ? body.mode : undefined,
           ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
+          ...(body?.budget !== undefined ? { budget: body.budget } : {}),
           // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan
           // context on the turn body (AppShell startTurn body.guiPlan: operation/
           // workspaceRoot/relativePath/planId/sourceRequest?/title?). Validated at

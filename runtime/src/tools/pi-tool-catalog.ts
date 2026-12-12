@@ -90,6 +90,11 @@ export interface PiToolCatalogDeps {
 }
 
 const OFFICE_FALLBACK_TOOL = 'request_office_fallback';
+const PARALLEL_STATIC_READS = new Set([
+  'attachment_get',
+  'attachment_read_content',
+  'knowledge_writing_style',
+]);
 
 /** 具名冲突 stderr（不静默合并）。 */
 function conflictNote(kind: string, name: string, winner: string): void {
@@ -152,6 +157,7 @@ export class PiToolCatalog {
   private staticDeclaration(def: ToolDef, turn: PiTurnToolContext): PiToolDeclaration {
     return {
       name: def.name,
+      ...(PARALLEL_STATIC_READS.has(def.name) ? { readonlyParallel: true as const } : {}),
       description: def.description,
       parameters: def.inputSchema,
       execute: async (toolCallId, args, signal) => {
@@ -231,6 +237,7 @@ export class PiToolCatalog {
   private dshDeclaration(record: DshCatalogToolRecord, turn: PiTurnToolContext): PiToolDeclaration {
     return {
       name: record.name,
+      ...(record.module === 'juscite.bridge.juscite-docs' && record.name === 'docx_read' ? { readonlyParallel: true as const } : {}),
       description: record.description,
       parameters: record.inputSchema,
       execute: async (toolCallId, args, signal) => {

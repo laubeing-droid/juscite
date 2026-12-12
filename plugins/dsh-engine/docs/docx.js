@@ -198,6 +198,26 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     if (bytes.length > MAX_BYTES) fail('原件超过64MiB', 413)
     return bytes
   }
+  const turnOriginals = new WeakMap()
+  const original = (document, revision, exec) => {
+    const signal = exec.turnSignal
+    const version = revision === undefined ? document.revision : Number(revision)
+    let originals
+    if (signal && !signal.aborted) {
+      originals = turnOriginals.get(signal)
+      if (!originals) {
+        originals = new Map()
+        turnOriginals.set(signal, originals)
+      }
+      const prior = originals.get(document.id)
+      if (prior?.version === version) return prior
+    }
+    const bytes = readAttachmentBytes(document, revision)
+    const paragraphs = extractDocxParagraphs(bytes)
+    const source = { bytes, paragraphs, version }
+    originals?.set(document.id, source)
+    return source
+  }
   const readBytes = (document, revision) => {
     const bytes = readAttachmentBytes(document, revision)
     extractDocxParagraphs(bytes)
@@ -504,12 +524,20 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     //   editScope             supported 边界说明（A0130）：超链接/域/图片等
     //                         不可定向写的对象照常读取，写入逐项具名拒绝；
     //                         sections 投影字段名留给 P03-W06，本包不占名。
-    async read(input) {
-      const document = documentOf(input.document_id), bytes = readBytes(document, input.revision)
-      const [trackedChangeIds, editableCoordinates] = await Promise.all([
-        extractTrackedChangeIds(bytes), readDocxParagraphTexts(bytes)])
-      return { document, revision: input.revision === undefined ? document.revision : Number(input.revision), paragraphs: extractDocxParagraphs(bytes),
-        text: plainText(bytes), trackedChangeIds, editableCoordinates,
+    async read(input, exec = {}) {
+      const document = documentOf(input.document_id)
+      const source = original(document, input.revision, exec)
+      source.scope ??= Promise.all([extractTrackedChangeIds(source.bytes), readDocxParagraphTexts(source.bytes)])
+      let trackedChangeIds, editableCoordinates
+      try {
+        [trackedChangeIds, editableCoordinates] = await source.scope
+      } catch (error) {
+        const originals = turnOriginals.get(exec.turnSignal)
+        if (originals?.get(document.id) === source) originals.delete(document.id)
+        throw error
+      }
+      return { document, revision: source.version, paragraphs: source.paragraphs,
+        text: source.paragraphs.map(value => value.text).join('\n'), trackedChangeIds, editableCoordinates,
         editScope: '原件正文及表格中的段落（含替换、整段插入/删除与字体修改，皆写原生修订）；应用编辑器提供版式和其他受支持对象编辑；超链接、域、图片等对象不可定向写——此类内容照常读取，写入会逐项具名拒绝，不删读到的内容冒充已齐' }
     },
     save,
@@ -589,7 +617,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
             if (typeof value.find !== 'string' || typeof value.replace !== 'string') fail('每条修改都需要find/replace文本')
           }
         })
-        const result = await applyDocxEdits(readBytes(document), input.edits, { author: input.author || 'Juscite Agent' })
+        const result = await applyDocxEdits(original(document, undefined, exec).bytes, input.edits, { author: input.author || 'Juscite Agent' })
         if (exec.signal?.aborted) return { ok: true, document, revision: document.revision, status: 'cancelled', changes: [], errors: [] }
         if (!result.changes.length) return { ok: true, document, revision: document.revision, status: 'not_applied', changes: [], errors: result.errors }
         // 引擎路径的 changes 不带 paragraphIndex（只有 legacyApply 路径自带）——按
@@ -675,7 +703,7 @@ export function mountDocx(ctx, options) {
   // docx_edit（patchId+expected_revision 绑定，基线过期具名 409）。
   apiRoute('/docx/patch/prepare', ['POST'], async request => json(await service.preparePatch(await request.json())))
   for (const [name, description, parameters, run] of [
-    ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。', { document_id: { type: 'string', required: true } }, args => service.read(args)],
+    ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。', { document_id: { type: 'string', required: true } }, (args, exec) => service.read(args, exec)],
     ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {
       document_id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true }, author: { type: 'string' },
       edits: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {

@@ -13,7 +13,15 @@ import type { GuiPlanContext } from '../shared/gui-plan.js';
 import type { QuotedRef } from '../shared/quoted-ref.js';
 import type { TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
+export interface TurnBudget {
+  maxModelSteps?: number;
+  maxReasoningTokens?: number;
+  maxSameArguments?: number;
+  maxToolCalls?: number;
+}
+
 export interface DelegateTurnInput {
+  budget?: TurnBudget;
   threadId: string;
   turnId: string;
   prompt: string;

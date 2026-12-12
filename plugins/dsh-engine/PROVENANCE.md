@@ -3251,3 +3251,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - redline `23b848b43c15d718209a6598f0acfaf31efdefa1` 的 `services/engine/src/model-concurrency.ts` 队列、对应范围的 429 等待、取消及一次释放规则适配至 `runtime/src/delegate/model-admission.ts`。Promise 与 AbortSignal 替代 Effect；Pi SDK 保留自己的重试权。
 - 同版 `services/engine/src/concurrency-test.ts` 的固定合成输入、并发观察器及结果聚合适配至 `runtime/src/delegate/model-probe.ts`。`redline/lib/model-concurrency-presets.ts` 仅为取值范围参考，保留现有 Juscite 环境变量默认值 4。
 - GPL-3.0 全文与关联记录见 `plugins/dsh-engine/docs/upstream/redline/LICENSE.txt` 和 `SOURCE.md`。Google 原生客户端复用钉扎的 Pi SDK 1.7.0。
+
+## P13-W26 Pi 工具循环治理
+
+- A0619 的行为规格参考 doc-worker 261205 v1.3.7 的 `out-tests/main/services/ai-assistant/graph/toolStormBreaker.shared.js`、`toolBreakerAdapters.shared.js`、`toolBreakerWrapper.shared.js`。来源未授予复制权。Juscite 独立实现 `runtime/src/delegate/tool-storm.ts`，接现有 Pi SDK 1.7.0 的参数准备、校验与工具钩子。
+- A0632 参考 mike `backend/src/modules/chat/engine/prompts.ts:6–14` 和 `shared.ts`（施工单登记 MIT）。A0638 参考 workflow-schema `backend/src/lib/llm/toolInputValidation.ts` 与 `docs/tool-call-validation.md`。沿用 Pi 参数校验和现 docs 的文书 ID、版本与定向编辑契约。本包未引入第三方原件或随包资产。
