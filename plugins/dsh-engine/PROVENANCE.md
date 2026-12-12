@@ -3218,3 +3218,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
   - `plugins/dsh-engine/docs/client/docs-client.js`：只追加本包三组件与挂载点（renderContextPanel/renderPreviewPanel/renderSourceDocumentPanel + DocsPage 内对应状态/动作；前包组件零改动；export default 补三名）。
   - 探针：`probes/absorb-P01.suite.mjs` 末尾 P01-W14 段（只追加，不改别的包的段）。
 - 本包改过的原文件一律不加文件头来源声明（成品代码零污染）；来源登记以本节为准。
+
+## 内置脱敏文本通道（P10-W62，2026-12-13）
+
+- 自写来源：本包施工单及主审补充。落点为 dsh-bundle 四件、引擎公开入口的两个 PDF 视觉导出、内置 staging 与合成验收段。
+- 同仓分发副本：dsh-bundle/vendor/packages/engine/{dist,lib} 和 dsh-bundle/vendor/python 由 P10-W60 引擎对应三棵目录逐字节复制，含 P10-W62 的视觉导出。LegalTech CC 原件的来源与 MIT 义务仍见 vendor/python/lcc/SOURCE.md 与同目录 LICENSE.txt，两个文件随树原样带入。无新增外部取材。

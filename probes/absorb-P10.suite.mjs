@@ -600,3 +600,160 @@ section('P10-W60', '内置脱敏引擎底座：doctor/rules 四负例/review 全
     assert.equal(readiness.modelOrigin, 'none');
   }
 });
+
+section('P10-W62', '内置脱敏文本路由、复核与还原、批量及 PDF 视觉涂黑', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const rig = await absorbRig({ prefix: 'p10-w62-' });
+  const asset = join(rig.repo, 'packaging/assets-src/anonymizer-runtime');
+  const bundle = process.env.JUSCITE_W62_BUNDLE || join(asset, 'dsh-bundle');
+  const vaultDir = join(rig.root, 'vault');
+  const hadPython = process.env.JUSCITE_PYTHON;
+  const python = process.env.JUSCITE_PYTHON = join(rig.repo, 'packaging/assets-src/office-runtime/python/python.exe');
+  const request = async (path, data) => {
+    const r = await fetch(rig.base + '/v1/dsh/plugin-api/api/legal-cn-anonymizer/' + path, {
+      ...(data === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) }),
+      signal: AbortSignal.timeout(65_000),
+    });
+    return [r.status, await r.json()];
+  };
+  const ok = async (...args) => {
+    const [status, body] = await request(...args);
+    assert.equal(status, 200, args[0] + ': ' + JSON.stringify(body));
+    assert.equal(body.ok, true);
+    return body;
+  };
+  const panelApi = (url, path) => new URL(path, url);
+  const pending = new Set();
+  const shutdown = async url => {
+    const r = await fetch(panelApi(url, '/api/shutdown'), { method: 'POST', headers: { 'x-lca-review': '1' }, signal: AbortSignal.timeout(5000) });
+    assert.equal((await r.json()).ok, true);
+    pending.delete(url);
+  };
+  const env = { ...process.env, LCA_VAULT_ROOT: vaultDir };
+  const run = (program, args) => {
+    const r = spawnSync(program, args, { encoding: 'utf8', windowsHide: true, timeout: 30_000, env });
+    assert.equal(r.status, 0, r.error?.message ?? r.stderr);
+    return r.stdout;
+  };
+  try {
+    const report = await rig.host.mountPackage(bundle, { config: { vaultDir } });
+    assert.equal(report[0]?.status, 'started', JSON.stringify(report));
+    assert.deepEqual(rig.host.connectionFetchRoutesList().map(r => r.path).sort(),
+      ['rehydrate', 'scrub', 'state'].map(p => '/api/legal-cn-anonymizer/' + p));
+    assert.deepEqual(await ok('state'), { ok: true, configured: true, engine: 'local' });
+    const safe = '这是合成材料，仅用于排版验证。';
+    const complete = result => {
+      assert.match(result.jobId, /^job_[A-Za-z0-9_-]+$/);
+      assert.equal(result.status, 'done');
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.mapHandle, result.jobId + '.map.json');
+      assert.equal(result.reportHandle, result.jobId + '.report.md');
+    };
+    const clean = await ok('scrub', { text: safe });
+    complete(clean);
+    assert.equal(clean.sanitizedText, safe);
+    console.log('P10-W62 staged host: state and zero-candidate direct delivery');
+    const phone = '13905921234';
+    const source = '甲方（委托人）：星辰科技（厦门）股份有限公司，联系人电话 ' + phone + '。';
+    const review = async () => {
+      const job = await ok('scrub', { text: source });
+      const url = new URL(job.reviewUrl);
+      pending.add(job.reviewUrl);
+      assert.match(job.jobId, /^job_[A-Za-z0-9_-]+$/);
+      assert.deepEqual([job.status, job.deliveryAvailable, url.protocol, url.hostname, url.search], ['review_required', false, 'http:', '127.0.0.1', '']);
+      return job;
+    };
+    const job = await review();
+    const page = await (await fetch(job.reviewUrl)).text();
+    const csrf = page.match(/csrf-token" content="([^"]+)"/)?.[1];
+    assert.ok(csrf);
+    const state = await (await fetch(panelApi(job.reviewUrl, '/api/state'))).json();
+    assert.ok(state.spans.some(span => span.text === phone));
+    const sid = new URL(job.reviewUrl).pathname.split('/').pop();
+    const applied = await (await fetch(panelApi(job.reviewUrl, '/api/apply/' + sid), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: new URL(job.reviewUrl).origin, 'x-contract-token': csrf },
+      body: JSON.stringify({ enabled_types: [...new Set(state.spans.map(span => span.type))], items: state.spans.map(({ type, offset }) => ({ type, offset })) }),
+    })).json();
+    assert.equal(applied.ok, true, JSON.stringify(applied));
+    let delivered;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const [status, result] = await request('scrub', { jobId: job.jobId });
+      if (status === 200) { delivered = result; break; }
+      assert.equal(result.code, 'privacy_review_contract_invalid');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(delivered, 'review result was not delivered');
+    pending.delete(job.reviewUrl);
+    complete(delivered);
+    assert.equal(delivered.jobId, job.jobId);
+    assert.ok(!delivered.sanitizedText.includes(phone));
+    const unsigned = await review();
+    assert.deepEqual(await request('scrub', { jobId: unsigned.jobId }), [503, { ok: false, code: 'privacy_review_contract_invalid' }]);
+    await shutdown(unsigned.reviewUrl);
+    console.log('P10-W62 review panel: real button HTTP request applies, unsigned collect rejected');
+    for (const partial of [false, true]) {
+      const unknown = partial ? '[电话号码#999]' : '';
+      const restored = await ok('rehydrate', { text: delivered.sanitizedText + unknown, mapHandle: delivered.mapHandle });
+      assert.deepEqual([restored.status, restored.exitCode, restored.leftoverCount], partial ? ['partial', 6, 1] : ['done', 0, 0]);
+      assert.ok(restored.restoredChars > 0);
+      const r = await fetch(restored.restoreUrl);
+      assert.equal(r.status, 200);
+      assert.equal(await r.text(), source + unknown);
+      await assert.rejects(fetch(restored.restoreUrl, { signal: AbortSignal.timeout(5000) }), { name: 'TypeError' });
+    }
+    for (const [path, input, expected] of [['scrub', {}, 'text_required'],
+      ['rehydrate', { text: 'x', mapHandle: '../x.map.json' }, 'map_handle_invalid']]) {
+      const [status, body] = await request(path, input);
+      assert.deepEqual([status, body.ok, body.code, body.reason], [400, false, 'invalid_request', expected]);
+    }
+    assert.equal((await ok('state')).configured, true);
+    console.log('P10-W62 restoration: done, partial, one-shot URL, and invalid input');
+    const input = join(rig.root, 'batch-in'), output = join(rig.root, 'batch-out');
+    mkdirSync(input);
+    writeFileSync(join(input, 'contract.txt'), source);
+    const cli = join(asset, 'packages/engine/dist/cli/lca.js');
+    const batch = JSON.parse(run(process.execPath, [cli, 'batch', '--in', input, '--out', output]));
+    assert.equal(batch.results[0]?.status, 'done');
+    for (const name of ['contract.mapping.json', 'contract.report.csv', 'contract.report.html',
+      'contract.report.json', 'contract.report.md', 'contract.selection.json', 'contract_脱敏.txt']) {
+      assert.ok(existsSync(join(output, name)), name);
+    }
+    assert.ok(existsSync(join(output, 'contract_脱敏.txt.mapping.json')), 'W60 native mapping sidecar');
+    assert.ok(!readFileSync(join(output, 'contract_脱敏.txt'), 'utf8').includes(phone));
+    console.log('P10-W62 batch: exit 0, seven required files and existing native mapping sidecar');
+    const pdf = join(rig.root, 'visual.pdf');
+    run(python, ['-X', 'utf8', '-c', [
+      'import sys', 'from reportlab.pdfgen import canvas', 'c=canvas.Canvas(sys.argv[1], pagesize=(400,300))',
+      "c.drawString(100,200,'VISIBLE FIRST PAGE')", 'c.showPage()', "c.drawString(100,200,'VISIBLE SECOND PAGE')", 'c.showPage()', 'c.save()',
+    ].join('\n'), pdf]);
+    const { renderVisualPage, rebuildVisualPdf } = await import('../packaging/assets-src/anonymizer-runtime/packages/engine/dist/index.js');
+    const original = readFileSync(pdf).toString('base64');
+    const before = await renderVisualPage({ pdfBase64: original, page: 1, scale: 2 });
+    assert.deepEqual([before.width, before.height], [800, 600]);
+    const burned = await rebuildVisualPdf({ pdfBase64: original, scale: 2, boxes: [{ page: 0, x: 90, y: 190, w: 210, h: 40 }] });
+    assert.equal(burned.pages, 2);
+    for (const [name, pixels] of [['before', before.pngBase64], ['burned0', (await renderVisualPage({ ...burned, page: 0, scale: 2 })).pngBase64],
+      ['burned1', (await renderVisualPage({ ...burned, page: 1, scale: 2 })).pngBase64]]) {
+      writeFileSync(join(rig.root, name + '.png'), Buffer.from(pixels, 'base64'));
+    }
+    run(python, ['-X', 'utf8', '-c', [
+      'import pathlib,sys', 'from PIL import Image,ImageChops', 'root=pathlib.Path(sys.argv[1])',
+      "before=Image.open(root/'before.png').convert('L')", "page0=Image.open(root/'burned0.png').convert('L')", "page1=Image.open(root/'burned1.png').convert('L')",
+      'assert page0.crop((190,150,580,210)).getextrema()[1] < 16', 'assert page0.crop((20,20,80,80)).getextrema()[0] > 240',
+      'assert before.getextrema()[0] < 16 and page1.getextrema()[0] < 16',
+      'assert sum(i*n for i,n in enumerate(ImageChops.difference(before,page1).histogram())) / (800*600) < 2',
+    ].join('\n'), rig.root]);
+    assert.ok(existsSync(join(bundle, 'vendor/python/lcc/LICENSE.txt')));
+    console.log('P10-W62 visual: 800x600 PNG, 2 PDF pages, black box and unaffected second-page text');
+  } finally {
+    await Promise.allSettled([...pending].map(shutdown));
+    await rig.close();
+    if (hadPython === undefined) delete process.env.JUSCITE_PYTHON;
+    else process.env.JUSCITE_PYTHON = hadPython;
+  }
+});

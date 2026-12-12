@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Offline staging of the independent public anonymizer package and its locked Windows runtime dependencies.
- * Reads only declared public package files; never builds/installs in the source project or copies its vault/models.
+ * Reads only declared public package files; never builds/installs in the source project or copies its vault/models. --builtin stages the repository-owned engine from packaging/assets-src/anonymizer-runtime.
  */
 import{cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,writeFileSync}from'node:fs';
 import{dirname,join,relative,resolve,sep}from'node:path';import{fileURLToPath}from'node:url';
@@ -21,6 +21,7 @@ function closure(engine){
  return{engine:{name:root.name,version:root.version},packages:[...found.values()].sort((a,b)=>a.key.localeCompare(b.key))};
 }
 function removeOwned(path,parent){const absolute=resolve(path),base=resolve(parent);if(!absolute.startsWith(base+sep)||absolute===base)throw Error('anonymizer_stage_path_escape');if(existsSync(absolute)){if(!existsSync(join(absolute,marker)))throw Error('anonymizer_unowned_stage_exists');rmSync(absolute,{recursive:true,force:true})}}
+const copy=(from,to,filter)=>cpSync(from,to,{recursive:true,dereference:true,...(filter?{filter}:{})});
 if(source){
  const input=resolve(source),engine=join(input,'packages/engine'),bundle=json(join(input,'dsh-bundle/package.json'));
  if(bundle.name!=='@legal-cn-anonymizer/dsh-bundle'||bundle.license!=='Apache-2.0'||!readFileSync(join(input,'LICENSE'),'utf8').includes('Apache License'))throw Error('anonymizer_public_package_license_mismatch');
@@ -28,7 +29,6 @@ if(source){
  if(record)writeFileSync(lockPath,JSON.stringify(inventory,null,2)+'\n');else if(JSON.stringify(json(lockPath))!==JSON.stringify(inventory))throw Error('anonymizer_runtime_lock_drift');
  mkdirSync(dirname(cache),{recursive:true});const staging=mkdtempSync(join(dirname(cache),'anonymizer-stage-'));
  writeFileSync(join(staging,marker),JSON.stringify(inventory,null,2)+'\n');
- const copy=(from,to,filter)=>cpSync(from,to,{recursive:true,dereference:true,...(filter?{filter}:{})});
  for(const file of['LICENSE','NOTICE','THIRD_PARTY_NOTICES.md'])copy(join(input,file),join(staging,file));
  for(const file of['package.json','index.js','client/client.js','cordis.patch.yml','README.md'])copy(join(input,'dsh-bundle',file),join(staging,'dsh-bundle',file));
  for(const file of['package.json','dist','dsh','rules','licenses','THIRD_PARTY_NOTICES.md'])copy(join(engine,file),join(staging,'packages/engine',file),(path)=>{const rel=relative(engine,path).replaceAll('\\','/');return !rel.startsWith('dist/release')&&!rel.split('/').includes('__pycache__')&&!rel.endsWith('.pyc')});
@@ -38,6 +38,19 @@ if(source){
  for(const name of ['manifest.json',...Object.keys(fontManifest.files)])copy(join(font,name),join(staging,'models/pdf-font-noto-sans-sc',name));
  removeOwned(cache,join(repo,'vendor'));renameSync(staging,cache);
  console.log('PASS source read-only staging: '+inventory.packages.length+' locked runtime packages; private NER/OCR weights excluded');
+}
+if(process.argv.includes('--builtin')){
+ const input=join(repo,'packaging/assets-src/anonymizer-runtime'),bundle=json(join(input,'dsh-bundle/package.json')),engine=json(join(input,'packages/engine/package.json'));
+ const inventory={version:1,source:'builtin:packaging/assets-src/anonymizer-runtime',publicBundle:{name:bundle.name,version:bundle.version,license:'MIT'},engine:{name:engine.name,version:engine.version},packages:[],excluded:['none: builtin engine ships only repository sources and MIT-licensed LegalTech CC originals']};
+ if(record)writeFileSync(lockPath,JSON.stringify(inventory,null,2)+'\n');else if(JSON.stringify(json(lockPath))!==JSON.stringify(inventory))throw Error('anonymizer_runtime_lock_drift');
+ mkdirSync(dirname(cache),{recursive:true});const staging=mkdtempSync(join(dirname(cache),'anonymizer-stage-'));
+ writeFileSync(join(staging,marker),JSON.stringify(inventory,null,2)+'\n');
+ copy(join(input,'dsh-bundle'),join(staging,'dsh-bundle'));
+ const clean=(path)=>{const rel=relative(input,path).replaceAll('\\','/');return !rel.split('/').includes('__pycache__')&&!rel.endsWith('.pyc')};
+ copy(join(input,'packages/engine'),join(staging,'packages/engine'),clean);copy(join(input,'python'),join(staging,'python'),clean);
+ copy(join(input,'python/lcc/LICENSE.txt'),join(staging,'LICENSE'));
+ removeOwned(cache,join(repo,'vendor'));renameSync(staging,cache);
+ console.log('PASS builtin staging: juscite builtin anonymizer (no external project, no model weights)');
 }
 if(!existsSync(join(cache,marker)))throw Error('anonymizer_runtime_not_staged: run with --source-root <approved public project> --record-source');
 const expected=json(lockPath),receipt=json(join(cache,marker));if(JSON.stringify(expected)!==JSON.stringify(receipt))throw Error('anonymizer_staged_lock_mismatch');

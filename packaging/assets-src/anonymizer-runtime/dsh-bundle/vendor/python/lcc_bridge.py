@@ -1,0 +1,344 @@
+"""内置脱敏引擎的 Python 桥：只调用 lcc/ 目录里 LegalTech CC 原件的函数，不改原件。
+约定：参数走 argv，复杂输入走 stdin（JSON），结果走 stdout（一行 JSON），回执与人读信息走 stderr；退出码 0＝成功。
+子命令：doctor / check-pattern / serve / text-restore / doc-restore / batch-one / pdf-render / pdf-burn
+改了什么：本产品新写；主审改口 2026-12-09 三处缺陷修正——cmd_batch_one 对检出类型全量脱敏（补 types 实参，零检出不调 redact_file）、cmd_text_restore substitute 按 used.get 取序（修首个占位符 KeyError）。
+"""
+import argparse, base64, glob, io, json, os, re, shutil, sys, threading, time, urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LCC = os.path.join(HERE, 'lcc')
+sys.path.insert(0, LCC)
+sys.stdout.reconfigure(encoding='utf-8')
+sys.stderr.reconfigure(encoding='utf-8')
+STOCK_RULES = os.path.join(LCC, '脱敏规则清单.md')
+
+
+def emit(obj, code=0):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + '\n')
+    sys.stdout.flush()
+    sys.exit(code)
+
+
+def stdin_json():
+    raw = sys.stdin.read()
+    return json.loads(raw) if raw.strip() else {}
+
+
+def rules_path_for(store, work):
+    """产品规则库 JSON → LCC 规则 Markdown（内置规则全文在前，产品自定义规则与黑名单值加在规则表末尾）。没有自定义规则时返回 None（用内置默认）。"""
+    doc = {}
+    if store and os.path.exists(store):
+        with open(store, encoding='utf-8') as handle:
+            doc = json.load(handle)
+    rules = [rule for rule in doc.get('rules', []) if rule.get('enabled', True) and rule.get('pattern')]
+    blacklist = [value for value in doc.get('blacklist', []) if isinstance(value, str) and value]
+    if not rules and not blacklist:
+        return None
+    with open(STOCK_RULES, encoding='utf-8') as handle:
+        lines = handle.read().rstrip('\n').split('\n')
+    rows = ['| juscite_r%d | 中 | 自定义规则：%s | replacement=[已脱敏] | 是 | %s |' % (n, str(rule.get('label') or rule['id']).replace('|', '／'), str(rule['pattern']).replace('|', '\\|')) for n, rule in enumerate(rules)]
+    rows += ['| juscite_blacklist_%d | 高 | 黑名单值 | replacement=[已脱敏] | 是 | %s |' % (n, re.escape(value)) for n, value in enumerate(blacklist)]
+    os.makedirs(work, exist_ok=True)
+    out = os.path.join(work, 'effective-rules.md')
+    with open(out, 'w', encoding='utf-8') as handle:
+        handle.write('\n'.join(lines + rows) + '\n')
+    return out
+
+
+def scan(path, rules_md, whitelist):
+    """识别一份文件，返回 (settings, doc, report)。调用次序与 contract_app_server._run_detector 相同。"""
+    import contract_sensitive_detector as D
+    with D.RULES_LOCK:
+        settings = D.load_settings(rules_md, min_confidence=0.5, min_severity='low')
+        settings.allowlist.update(whitelist or [])
+        doc = D.load_document(path, include_headers=True)
+        if not doc.blocks:
+            raise RuntimeError('没有可提取文字，请先检查文件或进行OCR')
+        report = D.build_report(doc, D.DetectorEngine(settings).scan_document(doc), settings)
+    return settings, doc, report
+
+
+def write_report_md(report, path):
+    items = report.get('items', [])
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write('# 识别报告\n\n| 类型 | 处数 |\n|---|---|\n' + ''.join('| %s | %d |\n' % (item.get('label', item.get('type')), len(item.get('occurrences', []))) for item in items))
+
+
+def cmd_doctor(_):
+    import platform
+    missing, ok = [], True
+    for mod in ('docx', 'lxml', 'reportlab', 'pypdfium2', 'PIL'):
+        try:
+            __import__(mod)
+        except Exception:
+            missing.append(mod); ok = False
+    for mod in ('pdfplumber', 'pypdf'):
+        try:
+            __import__(mod)
+        except Exception:
+            missing.append(mod)
+    try:
+        import contract_sensitive_detector, contract_redactor, contract_app_server, contract_app_ui, docx_text, native_files  # noqa: F401
+    except Exception as exc:
+        emit({'ok': False, 'python': {'ok': True, 'version': platform.python_version()}, 'missing': missing, 'error': str(exc)[:300]}, 1)
+    emit({'ok': ok, 'python': {'ok': True, 'version': platform.python_version()}, 'missing': missing}, 0 if ok else 1)
+
+
+def cmd_check_pattern(_):
+    doc = stdin_json()
+    bad = []
+    for rule in doc.get('rules', []):
+        try:
+            re.compile(rule.get('pattern') or '')
+        except re.error:
+            bad.append(rule.get('id'))
+    emit({'ok': not bad, 'bad': bad}, 0 if not bad else 3)
+
+
+def cmd_serve(a):
+    import contract_app_server as S
+    import contract_sensitive_detector as D
+    D.enforce_loopback_only()
+    os.makedirs(a.work, exist_ok=True)
+    state = S.AppState(a.work)
+    rules_md = rules_path_for(a.rules, a.work)
+    _settings, doc, report = scan(a.in_, rules_md, a.whitelist)
+    sid = 'm' + re.sub(r'[^A-Za-z0-9_-]', '', a.matter)[:60]
+    safe = S._safe_filename(os.path.basename(a.in_))
+    mapping_path = os.path.join(a.work, safe + '.mapping.json')
+    D.write_mapping(report, mapping_path)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    write_report_md(report, a.out + '.report.md')
+    if a.auto_when_empty and not report['items']:
+        shutil.copyfile(a.in_, a.out)
+        with open(a.out + '.mapping.json', 'w', encoding='utf-8') as handle:
+            handle.write('{}')
+        sys.stdout.write('review panel: none\n'); sys.stdout.flush()
+        sys.exit(0)
+    full_raw = '\n'.join(block.text.rstrip('\n') for block in doc.blocks)
+    state.new_session(sid, {'sid': sid, 'filename': safe, 'input_path': a.in_, 'original_path': a.in_, 'mode': 'redact', 'report': report, 'doc': doc,
+                            'full_raw': full_raw, 'review_payload': S._build_review_payload(report, doc.blocks), 'mapping_path': mapping_path,
+                            'sibling_mapping': mapping_path, 'looks_redacted': S._looks_like_redacted(a.in_),
+                            'counts': {'types': len(report['items']), 'occurrences': report['summary']['occurrences']}, 'outputs': {}})
+    entries = [{'type': item['type'], 'offset': list(occurrence['offset']), 'text': occurrence.get('text', '')} for item in report['items'] for occurrence in item['occurrences']]
+    kept, done, applied = set(), threading.Event(), {}
+
+    def review_state():
+        return {'schemaVersion': 'review-state-v0', 'matterId': a.matter, 'text': full_raw, 'eventCount': len(kept),
+                'spans': [{'index': n, 'type': entry['type'], 'offset': entry['offset'], 'text': entry['text'], 'keep': n in kept} for n, entry in enumerate(entries)]}
+
+    original = S.redact_file
+
+    def hooked(*args, **kwargs):
+        selection = dict(kwargs.get('selection') or {})
+        if kept:
+            drop = {(entries[n]['type'], tuple(entries[n]['offset'])) for n in kept}
+            base = selection.get('items') if isinstance(selection.get('items'), list) else [{'type': entry['type'], 'offset': entry['offset']} for entry in entries]
+            selection['items'] = [want for want in base if (want.get('type'), tuple(want.get('offset') or ())) not in drop]
+        kwargs['selection'] = selection
+        result = original(*args, **kwargs)
+        applied['result'] = result
+        done.set()
+        return result
+    S.redact_file = hooked
+    Base = S._make_handler(state)
+
+    class Handler(Base):
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path.rstrip('/').endswith('/api/state'):
+                if not self._valid_request():
+                    return
+                return self._send_json(review_state())
+            match = re.match(r'^/m/([A-Za-z0-9_-]+)$', path)
+            if match:
+                if not self._valid_request():
+                    return
+                info = state.get(match.group(1))
+                if not info:
+                    return self._send_html(S.build_expired_page())
+                return self._send_html(S.build_workspace_body(match.group(1), info))
+            return super().do_GET()
+
+        def do_POST(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path.rstrip('/').endswith('/api/shutdown') and self.headers.get('x-lca-review') == '1':
+                self._send_json({'ok': True})
+                done.set()
+                return
+            if path.rstrip('/').endswith('/api/decision'):
+                if not self._valid_request():
+                    return
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)).decode('utf-8') or '{}')
+                except Exception:
+                    return self._send_json({'ok': False, 'error': 'invalid json'}, 400)
+                index = body.get('index')
+                if body.get('op') != 'annotate' or body.get('action') != 'keep' or not isinstance(index, int) or not 0 <= index < len(entries):
+                    return self._send_json({'ok': False, 'error': 'decision_invalid'}, 400)
+                kept.add(index)
+                return self._send_json(review_state())
+            return super().do_POST()
+
+    server = S.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    sys.stdout.write('review panel: http://127.0.0.1:%d/m/%s\n' % (server.server_address[1], sid))
+    sys.stdout.flush()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    done.wait(a.timeout)
+    time.sleep(3.0)  # 让“应用脱敏”的响应和面板随后的下载请求先走完
+    server.shutdown()
+    server.server_close()
+    result = applied.get('result')
+    if not result or not result.get('output'):
+        sys.exit(3)
+    shutil.copyfile(result['output'], a.out)
+    if result.get('mapping'):
+        shutil.copyfile(result['mapping'], a.out + '.mapping.json')
+    sys.exit(0)
+
+
+def cmd_text_restore(a):
+    import contract_redactor as R
+    import contract_sensitive_detector as D
+    mapping = a.mapping
+    if not mapping:
+        found = sorted(glob.glob(os.path.join(a.work, 'sanitized*.mapping.json')))
+        mapping = found[0] if found else None
+    sequences = R.load_mapping_sequences(mapping) if mapping else {}
+    with open(a.in_, encoding='utf-8') as handle:
+        text = handle.read()
+    used, count, leftover = {}, [0], []
+
+    def substitute(match):
+        name, sequence = match.group(0), sequences.get(match.group(0))
+        index = used.get(name, 0)
+        if sequence and index < len(sequence):
+            value = sequence[index]
+            used[name] = index + 1
+            count[0] += 1
+            return value
+        leftover.append(name)
+        return name
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, 'w', encoding='utf-8') as handle:
+        handle.write(D.PLACEHOLDER_RE.sub(substitute, text))
+    sys.stderr.write(json.dumps({'schemaVersion': 'restore-receipt-v0', 'restored': count[0], 'leftover': sorted(set(leftover))}, ensure_ascii=False) + '\n')
+    sys.exit(0)
+
+
+def cmd_doc_restore(a):
+    import contract_redactor as R
+    import contract_sensitive_detector as D
+    import docx_text
+    result = R.restore_file(source=a.in_, mapping_path=a.mapping, out_path=a.out, write_log=False)
+    sequences = R.load_mapping_sequences(a.mapping)
+    body = '\n'.join(docx_text.paragraph_map(paragraph)[0] for _, paragraph in docx_text.DocxText(a.in_).entries)
+    seen = {}
+    for match in D.PLACEHOLDER_RE.finditer(body):
+        seen[match.group(0)] = seen.get(match.group(0), 0) + 1
+    under = [name for name, sequence in sequences.items() if len(sequence) > seen.get(name, 0)]  # A0675：映射比文书里的占位符多也拒绝
+    if under:
+        if os.path.exists(a.out):
+            os.remove(a.out)
+        sys.stderr.write('restore_sequence_underflow: ' + ', '.join(under[:5]) + '\n')
+        sys.exit(4)
+    sys.stderr.write(json.dumps({'schemaVersion': 'restore-receipt-v0', 'restored': result.get('applied'), 'leftover': result.get('missing') or []}, ensure_ascii=False) + '\n')
+    sys.exit(0)
+
+
+def cmd_batch_one(_):
+    import contract_redactor as R
+    job = stdin_json()
+    source, out_dir = job['input'], job['outDir']
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        stem, ext = os.path.splitext(os.path.basename(source))
+        rules_md = rules_path_for(job.get('rules'), out_dir)
+        _settings, _doc, report = scan(source, rules_md, job.get('whitelist') or [])
+        output = os.path.join(out_dir, stem + '_脱敏' + (ext.lower() or '.txt'))
+        detected_types = sorted({item['type'] for item in report['items']})
+        if detected_types:
+            result = R.redact_file(source=source, out_path=output, types=detected_types, rules_path=rules_md, min_confidence=0.5, min_severity='low', allowlist=set(job.get('whitelist') or []), restore_mode=True, export_mode='external', write_log=False)
+            shutil.copyfile(result['mapping'], os.path.join(out_dir, stem + '.mapping.json'))
+        else:
+            result = {'applied': [], 'skipped': []}
+        items = report['items']
+        dump = lambda name, value: json.dump(value, open(os.path.join(out_dir, stem + name), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        dump('.report.json', report)
+        dump('.selection.json', {'schema': 'juscite-selection/v1', 'source': os.path.basename(source), 'status': 'pending-human-review',
+                                 'items': [{'type': item['type'], 'label': item['label'], 'offset': occurrence['offset'], 'text': occurrence.get('text', '')} for item in items for occurrence in item['occurrences']]})
+        write_report_md(report, os.path.join(out_dir, stem + '.report.md'))
+        with open(os.path.join(out_dir, stem + '.report.csv'), 'w', encoding='utf-8-sig', newline='') as handle:
+            handle.write('type,label,start,end\n')
+            for item in items:
+                for occurrence in item['occurrences']:
+                    handle.write('%s,%s,%d,%d\n' % (item['type'], item['label'], occurrence['offset'][0], occurrence['offset'][1]))
+        with open(os.path.join(out_dir, stem + '.report.html'), 'w', encoding='utf-8') as handle:
+            handle.write('<!doctype html><meta charset="utf-8"><title>' + stem + '</title><table border="1"><tr><th>类型</th><th>处数</th></tr>' + ''.join('<tr><td>%s</td><td>%d</td></tr>' % (item['label'], len(item['occurrences'])) for item in items) + '</table>')
+        emit({'ok': True, 'output': output, 'applied': result.get('applied'), 'skipped': result.get('skipped')})
+    except Exception as exc:
+        emit({'ok': False, 'error': str(exc)[:300]})
+
+
+def cmd_pdf_render(_):
+    import pypdfium2 as pdfium
+    job = stdin_json()
+    pdf = pdfium.PdfDocument(io.BytesIO(base64.b64decode(job['pdfBase64'])))
+    image = pdf[int(job['page'])].render(scale=float(job.get('scale') or 2)).to_pil()
+    buffer = io.BytesIO()
+    image.save(buffer, format='PNG')
+    emit({'page': int(job['page']), 'width': image.width, 'height': image.height, 'pngBase64': base64.b64encode(buffer.getvalue()).decode('ascii')})
+
+
+def cmd_pdf_burn(_):
+    import pypdfium2 as pdfium
+    from PIL import ImageDraw
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+    job = stdin_json()
+    pdf = pdfium.PdfDocument(io.BytesIO(base64.b64decode(job['pdfBase64'])))
+    scale = float(job.get('scale') or 2)
+    out = io.BytesIO()
+    sheet = canvas.Canvas(out)
+    for number in range(len(pdf)):
+        page = pdf[number]
+        width, height = page.get_size()
+        image = page.render(scale=scale).to_pil().convert('RGB')
+        draw = ImageDraw.Draw(image)
+        for box in job.get('boxes', []):
+            if int(box['page']) != number:
+                continue
+            left, top = box['x'] * scale, (height - box['y'] - box['h']) * scale
+            draw.rectangle([left, top, left + box['w'] * scale, top + box['h'] * scale], fill=(0, 0, 0))
+        buffer = io.BytesIO()
+        image.save(buffer, format='JPEG', quality=95)
+        buffer.seek(0)
+        sheet.setPageSize((width, height))
+        sheet.drawImage(ImageReader(buffer), 0, 0, width, height)
+        sheet.showPage()
+    sheet.save()
+    emit({'pdfBase64': base64.b64encode(out.getvalue()).decode('ascii'), 'pages': len(pdf)})
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='lcc_bridge.py')
+    sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('doctor').set_defaults(fn=cmd_doctor)
+    sub.add_parser('check-pattern').set_defaults(fn=cmd_check_pattern)
+    p = sub.add_parser('serve'); p.set_defaults(fn=cmd_serve)
+    for flag in ('--matter', '--in', '--out', '--work'):
+        p.add_argument(flag, dest=flag[2:] if flag != '--in' else 'in_', required=True)
+    p.add_argument('--rules'); p.add_argument('--whitelist', nargs='*', default=[]); p.add_argument('--timeout', type=int, default=86400); p.add_argument('--auto-when-empty', action='store_true')
+    p = sub.add_parser('text-restore'); p.set_defaults(fn=cmd_text_restore)
+    p.add_argument('--in', dest='in_', required=True); p.add_argument('--out', required=True); p.add_argument('--work', required=True); p.add_argument('--mapping')
+    p = sub.add_parser('doc-restore'); p.set_defaults(fn=cmd_doc_restore)
+    p.add_argument('--in', dest='in_', required=True); p.add_argument('--out', required=True); p.add_argument('--mapping', required=True)
+    sub.add_parser('batch-one').set_defaults(fn=cmd_batch_one)
+    sub.add_parser('pdf-render').set_defaults(fn=cmd_pdf_render)
+    sub.add_parser('pdf-burn').set_defaults(fn=cmd_pdf_burn)
+    args = parser.parse_args()
+    args.fn(args)
+
+
+if __name__ == '__main__':
+    main()
