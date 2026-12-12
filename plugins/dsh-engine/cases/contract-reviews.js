@@ -7,6 +7,7 @@ import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {NamedApiError} from './index.js'
 import {businessRequest} from './leads.js'
+import {createPlaybooksService} from './playbooks.js'
 const invalid=message=>new NamedApiError('invalid_request',message,400)
 const parse=value=>JSON.parse(value)
 
@@ -243,6 +244,10 @@ export function mountContractReviews(ctx,workspace,cases) {
     -- P04-W52（A0147）：对手方变更分诊留档（raw_json 存模型原文；status=final/raw）。
     CREATE TABLE IF NOT EXISTS review_triages(id TEXT PRIMARY KEY,review_id TEXT NOT NULL DEFAULT '',change_id TEXT NOT NULL,verdict TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',raw_json TEXT NOT NULL DEFAULT '{}',status TEXT NOT NULL DEFAULT 'final',created_at INTEGER NOT NULL)`)
+  // P03-W10（A0144）：卡片质量反馈与内部策略备注留档——内部备注/反馈是 cases/doc
+  // review 私有字段，不进外发 DOCX/ZIP（外发剥离由 P03-W52 打包面执行）。
+  db.exec(`CREATE TABLE IF NOT EXISTS contract_review_notes(id TEXT PRIMARY KEY, review_id TEXT NOT NULL, proposal_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL, rating TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)`)
   // P04-W01：strategy_json/inputs_json/paragraph_span 三列（cases/index.js evidence.sha256
   // 同款 PRAGMA table_info 补列写法，旧库原位迁移，不动既有行）。
   // P04-W02：nonlit_reviews 再补 profile_json（专项 profile {key,representedParty}）。
@@ -642,6 +647,49 @@ export function mountContractReviews(ctx,workspace,cases) {
   // 任何列（last_export 不动）。
   const ISSUE_PRIORITY={critical:4,high:3,medium:2,low:1,unknown:0}
   const ISSUE_RATING={critical:'阻断（须签署前解决）',high:'高（须谈判）',medium:'中（可控关切）',low:'低（仅供参考）',unknown:'待核'}
+  // P03-W10（A0144/A0153）：卡片质量反馈、内部策略备注与红线沉淀回 playbook——
+  // 施工单 exact 路径 /api/juscite-cases/contract-reviews/*（不带 /nonlit 前缀），
+  // 故按 mountNonlit 的 register 样板直接 ctx.connection.fetch.register 注册
+  //（DSH-REAL-01：fetch 只有 register）；既有 route() 行零改动。
+  // 反馈与状态选择完全独立：dislike 不自动 reject 原件、不自动改 playbook/训练；
+  // 失败（写库异常）向客户端传播真实错误——界面显示未保存，不假 noted。
+  const exactRoute=(path,handler)=>ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-cases/contract-reviews'+path,methods:['POST'],requestBody:'buffered',async fetch(request){
+    try {
+      if(request.signal.aborted)throw invalid('操作已取消，未保存')
+      let input
+      try { input=await request.json() } catch(error) { if(error instanceof SyntaxError)throw invalid('JSON请求格式错误（未保存）');throw error }
+      if(!input || typeof input!=='object' || Array.isArray(input))throw invalid('请提供资料对象（未保存）')
+      return Response.json({ok:true,...await handler(request,input)},{headers:{'cache-control':'no-store'}})
+    } catch(error) {return Response.json({ok:false,code:error.code||'internal_error',message:error.message},{status:error.status||500})}
+  }}))
+  exactRoute('/feedback',(request,input)=>{
+    const reviewId=typeof input.reviewId==='string'?input.reviewId.trim():''
+    const proposalId=typeof input.proposalId==='string'?input.proposalId.trim():''
+    if(!reviewId||!proposalId)throw invalid('请给出 reviewId 与 proposalId（反馈未保存）')
+    if(!['like','dislike'].includes(input.rating))throw invalid('rating 只允许 like/dislike（反馈未保存）')
+    const note=typeof input.note==='string'?input.note.trim():''
+    const id=`note_${randomUUID()}`
+    db.prepare('INSERT INTO contract_review_notes(id,review_id,proposal_id,kind,rating,note,created_at) VALUES(?,?,?,?,?,?,?)')
+      .run(id,reviewId,proposalId,'feedback',input.rating,note,Date.now())
+    return {saved:true,id,reviewId,proposalId,rating:input.rating}
+  })
+  // 内部策略备注——留 cases/doc review 私有字段（本表），不进外发 DOCX/ZIP
+  //（P03-W52 打包时按 kind='internal_note' 剥离）；失败同样传播真实错误不假 noted。
+  exactRoute('/internal-note',(request,input)=>{
+    const reviewId=typeof input.reviewId==='string'?input.reviewId.trim():''
+    const note=typeof input.note==='string'?input.note.trim():''
+    if(!reviewId||!note)throw invalid('请给出 reviewId 与备注内容（备注未保存）')
+    if(note.length>20000)throw invalid('内部备注不超过20000字符（备注未保存）')
+    const id=`note_${randomUUID()}`
+    db.prepare('INSERT INTO contract_review_notes(id,review_id,proposal_id,kind,rating,note,created_at) VALUES(?,?,?,?,?,?,?)')
+      .run(id,reviewId,'','internal_note','',note,Date.now())
+    return {saved:true,id,reviewId}
+  })
+  // 红线沉淀回 playbook——cases playbook 单条原子追加（appendToPlaybook 传编辑后最终
+  // 文本；同 clauseId 同文本幂等；来源 ID/版随条目保存，不默认为组织批准范本）。
+  // docs 面 /clauses/append-playbook 经回环转发到此。
+  const playbooks=createPlaybooksService({db})
+  exactRoute('/append-playbook',(request,input)=>playbooks.appendToPlaybook(input))
   route('/reviews/issues-docx',['POST'],async(request,input,headers)=>{
     const value=await detail(input.id,headers,request.signal);revision(value.review,input.expectedRevision)
     if(value.review.status==='running')throw invalid('请先等待审查结束或取消，再生成 issues 清单')

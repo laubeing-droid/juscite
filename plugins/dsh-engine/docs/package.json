@@ -62,7 +62,10 @@
     "client/vendor/dompurify",
     "client/vendor/docxodus",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "clauses.js",
+    "contract-reviews.js",
+    "contract-history.js"
   ],
   "dependencies": {
     "@docx-editor.dev/core": "2.37.0",

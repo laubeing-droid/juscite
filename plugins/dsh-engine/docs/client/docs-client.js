@@ -585,6 +585,14 @@
     const [crForm, setCrForm] = useState({ reviewer: '', scope: '', category: '实质', note: '' }), [crPending, setCrPending] = useState([])
     const [negForm, setNegForm] = useState({ dealId: '', contractId: '', clauseKey: '', status: 'proposed', actor: '', source: 'lawyer', basis: '' })
     const [negRows, setNegRows] = useState([]), [negContracts, setNegContracts] = useState([]), [negCandidate, setNegCandidate] = useState(null)
+    // P03-W10（A0144/U0298）：可交互 redline 卡状态——卡内建议编辑值（按 proposalId
+    // 分键：重生成/其他卡动作不覆盖律师编辑）、质量反馈保存态（saved/unsaved，失败
+    // 显示未保存不假 noted）、内部备注输入、条款保存回执、梯级插入忙碌态。
+    const [redlineEdits, setRedlineEdits] = useState({})
+    const [redlineFeedback, setRedlineFeedback] = useState({})
+    const [cardNote, setCardNote] = useState({})
+    const [clauseSaved, setClauseSaved] = useState(null)
+    const [ladderBusy, setLadderBusy] = useState(false)
     const salvageSnapshot = async () => {
       salvageTimer.current = null
       if (!editor.current || !dirtyRef.current || !documentRef.current) return
@@ -1136,6 +1144,141 @@
       if (outcome.status !== 'inserted') throw new Error(outcome.reason || '落批注未完成')
       if (alive.current) setNotice('已落批注：回复批注 #' + outcome.id + '（线程 #' + (outcome.thread ?? '?') + '）· 版本 r' + (outcome.revision ?? '?'))
     })
+    // ===== P03-W10（A0144/A0182/A0153/U0298）：可交互 redline 卡动作组 --------
+    const proposalIdOf = row => row.proposalId || row.id
+    const editedAfterOf = row => redlineEdits[proposalIdOf(row)] ?? after(row) ?? ''
+    // A0182：红线应用——applyRedline 先做 head/tail 全范围复核（Unicode 相等比较，
+    // 未唯一定位/复核不通过一律不发写入），通过后经 docx_edit 写独立修订（onAskAgent
+    // 通道，applySelectionRewrite 同款请求文本；expected_revision 绑定当前版本，等待
+    // 期间 baseline 变更由 docx_edit 409 具名拒旧版）。
+    const applyProposalRedline = row => act(async () => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (typeof onAskAgent !== 'function') throw new Error('当前工作台尚未接入文书对话（docx_edit 通道未接线），未写入')
+      const quote = before(row)
+      if (!quote) throw new Error('该卡没有原文锚（插入类修订请用插入面），未写入')
+      const revisionBefore = documentRef.current.revision
+      const applied = await applyRedline(
+        { quote, replacement: editedAfterOf(row), clauseName: row.author || '条款', expectedRevision: revisionBefore,
+          ...(row.contextBefore ? { contextBefore: row.contextBefore } : {}), ...(row.contextAfter ? { contextAfter: row.contextAfter } : {}) },
+        { native: () => editor.current?.nativeApi,
+          apply: async (edit, revision) => {
+            const request = [
+              '【红线建议·应用】（用户已显式确认；写入独立 Word 原生修订，可在修订审阅中拒绝恢复）',
+              '文书 ' + documentRef.current.id + '@r' + revision,
+              '用 docx_edit 写一条独立修订：author=juscite、expected_revision=' + revision + '，find 必须唯一命中后整段替换：',
+              'find：' + JSON.stringify(edit.find),
+              'replace：' + JSON.stringify(edit.replace),
+              edit.context_before ? 'context_before：' + JSON.stringify(edit.context_before) : '',
+              edit.context_after ? 'context_after：' + JSON.stringify(edit.context_after) : '',
+            ].filter(Boolean).join('\n')
+            const reply = await onAskAgent(request)
+            const payload = reply && typeof reply === 'object' ? (reply.payload && typeof reply.payload === 'object' ? reply.payload : reply) : null
+            if (!payload || payload.revision === undefined) throw new Error('docx_edit 通道未返回真实版本（未确认写入；请在修订审阅核对）')
+            return payload
+          } })
+      await refreshTracked()
+      if (alive.current) setNotice('建议已提交 docx_edit（r' + (applied?.revision ?? '?') + '）：写入独立原生修订，仍待决直到真接受/拒绝')
+      return applied
+    })
+    // U0298：逐条重生成——只更新本卡草稿（redlineEdits 按 proposalId 分键），其他卡
+    // 律师已编辑值不受影响（重生成不覆盖律师编辑）。
+    const regenProposal = row => act(async () => {
+      if (typeof onAskAgent !== 'function') throw new Error('当前工作台尚未接入文书对话，无法重生成')
+      const quote = before(row)
+      if (!quote) throw new Error('该卡没有原文锚，无法重生成')
+      const edited = editedAfterOf(row)
+      const request = [
+        '【建议重生成】（只产出新建议文本，不写原件；应用仍须用户显式点击）',
+        '文书 ' + (documentRef.current?.id ?? '未记录') + '@r' + (documentRef.current?.revision ?? '?'),
+        '原文：' + JSON.stringify(quote),
+        edited ? '律师已手改当前建议（重生成请参考其意图，不直接沿用旧建议）：' + JSON.stringify(edited) : '当前无手改建议。',
+        '输出契约：rewrite{before,after,reason}（契约全文见 docx_clause_fix/references/selection-tools.md）',
+      ].join('\n')
+      const reply = await onAskAgent(request)
+      const payload = reply && typeof reply === 'object' ? (reply.payload && typeof reply.payload === 'object' ? reply.payload : reply) : null
+      if (!payload || typeof payload.after !== 'string') throw new Error('重生成未返回结构结果（结构结果卡经 Agent 会话面回传后在此显示；本卡草稿未改动）')
+      if (alive.current) setRedlineEdits(state => ({ ...state, [proposalIdOf(row)]: payload.after }))
+      if (alive.current) setNotice('已重生成本卡建议草稿：其他卡的律师编辑不受影响；应用仍须显式点击')
+    })
+    // U0298：定位走 W07 findRanges——按原文锚定位（歧义/未找到具名提示，不选首项）。
+    const locateProposalText = row => act(() => {
+      if (!editor.current?.nativeApi) throw new Error('先打开文书')
+      const quote = before(row)
+      if (!quote) throw new Error('该卡没有原文锚，无法定位')
+      const query = quote.length > 255 || /[\r\n]/.test(quote) ? headWindow(quote.split(/\r\n|\r|\n/)[0] ?? quote) : quote
+      const located = findRanges(editor.current.nativeApi, query)
+      if (located.status !== 'found') {
+        const reason = located.status === 'ambiguous' ? '原文出现 ' + located.candidates.length + ' 处，未唯一定位（不选首项）' : '原文未找到（可能已被其他修订改动）'
+        if (alive.current) setNotice('定位失败：' + reason + '——只出意见卡，不写入')
+        return { status: located.status }
+      }
+      if (typeof located.range?.Select === 'function') located.range.Select()
+      if (alive.current) setNotice('已定位到原文（' + (located.scope || 'body') + '）')
+      return { status: 'found' }
+    })
+    // A0144：SaveAsClause——把卡当前（可编辑后）文本显式存入 docs 条款库
+    //（docx_clauses），来源 ID/版冻结；不自动进 playbook（回执卡另给显式按钮）。
+    const saveAsClauseCard = row => act(async () => {
+      const body = editedAfterOf(row)
+      if (!body || !body.trim()) throw new Error('卡内建议文本为空，未保存')
+      const result = await api('clauses/create', { title: (documentRef.current?.title || '条款') + ' · ' + new Date().toISOString().slice(0, 10),
+        body, sourceDocumentId: documentRef.current?.id ?? '', sourceRevision: documentRef.current?.revision ?? null })
+      if (alive.current) setClauseSaved(result)
+      if (alive.current) setNotice('已存条款库：' + result.clauseKey + '（可再显式追加 playbook）')
+      return result
+    })
+    const appendClauseToPlaybook = clause => act(async () => {
+      if (!clause?.id) throw new Error('先保存条款再追加 playbook')
+      const result = await apiCases('contract-reviews/append-playbook', { clauseId: clause.id, clauseKey: clause.clauseKey,
+        edited: clause.body, priority: clause.priority === 'dealBreaker' ? 'dealBreaker' : 'fallback',
+        sourceDocumentId: clause.sourceDocumentId ?? '', sourceRevision: clause.sourceRevision ?? null })
+      if (alive.current) setNotice('已追加 playbook（' + result.appended + ' 条新增' + (result.skipped ? '，' + result.skipped + ' 条重复跳过' : '') + '）：来源与版本已随条目保存')
+      return result
+    })
+    // A0144：质量反馈——👍/👎 只反馈，与接受/拒绝完全独立（dislike 不自动 reject）；
+    // 失败把该卡反馈态置 unsaved（卡内显示未保存，不假 noted）。
+    const sendCardFeedback = async (row, rating) => {
+      const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      if (!reviewId) { if (alive.current) setRedlineFeedback(state => ({ ...state, [proposalIdOf(row)]: 'unsaved' })); throw new Error('当前没有关联审查任务（先在 cases 发起审查）；反馈未保存') }
+      try {
+        const result = await apiCases('contract-reviews/feedback', { reviewId, proposalId: proposalIdOf(row), rating, note: cardNote[proposalIdOf(row)] ?? '' })
+        if (alive.current) setRedlineFeedback(state => ({ ...state, [proposalIdOf(row)]: 'saved' }))
+        return result
+      } catch (failure) {
+        if (alive.current) setRedlineFeedback(state => ({ ...state, [proposalIdOf(row)]: 'unsaved' }))
+        throw failure
+      }
+    }
+    // A0144：内部策略备注——cases 私有字段（不进外发 DOCX/ZIP，P03-W52 打包剥离）；
+    // 失败显示未保存。
+    const saveCardNote = async row => {
+      const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
+      const note = (cardNote[proposalIdOf(row)] ?? '').trim()
+      if (!reviewId || !note) { if (alive.current) setRedlineFeedback(state => ({ ...state, [proposalIdOf(row) + ':note']: 'unsaved' })); throw new Error(!reviewId ? '当前没有关联审查任务；备注未保存' : '备注内容为空，未保存') }
+      try {
+        const result = await apiCases('contract-reviews/internal-note', { reviewId, note: '【' + proposalIdOf(row) + '】' + note })
+        if (alive.current) setRedlineFeedback(state => ({ ...state, [proposalIdOf(row) + ':note']: 'saved' }))
+        return result
+      } catch (failure) {
+        if (alive.current) setRedlineFeedback(state => ({ ...state, [proposalIdOf(row) + ':note']: 'unsaved' }))
+        throw failure
+      }
+    }
+    // A0153：梯级插入——richInsert 把选中梯级写为独立 native 待决修订（可单独拒绝）；
+    // 锚=当前精确选区（A0153：预览后插入当前精确选区/条款位置）；dealBreaker 在
+    // ladderCard 已灰置不触发。
+    const insertRung = clause => act(async rung => {
+      if (!documentRef.current) throw new Error('先打开文书')
+      if (!rung?.text) throw new Error('梯级文本为空，未插入')
+      const selection = useSelectionSafe(editor.current?.nativeApi, documentRef.current)
+      if (!selection?.text) throw new Error('先在正文中选中插入锚段（梯级插入锚定当前选区），未插入')
+      setLadderBusy(true)
+      try {
+        const result = await richInsert(editor.current?.nativeApi, { name: clause.title || '条款', body: rung.text, anchor: selection.text }, { save: save })
+        if (alive.current) setNotice('梯级已插入为独立原生修订（' + result.inserted + ' 段）：仍待决，可在修订审阅单独拒绝')
+        return result
+      } finally { if (alive.current) setLadderBusy(false) }
+    })
     // P03-W07：Agent 会话面回传的结构结果卡（同 changePreview prop 通道形态；
     // 宿主接线归 Agent 会话面——本包只接 prop 渲染，不建第二模型/路由）。
     useEffect(() => {
@@ -1591,12 +1734,54 @@
     }
     // P03-W05（A0069）：作者筛选只改可见集合，不隐式处置任何修订。
     const visibleReviewRows = authorFilter === '' ? reviewRows : reviewRows.filter(row => (row.author || '未记作者') === authorFilter)
-    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-author': row.author || '未记作者', 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '' }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, resolved ? row.decision === 'accept' ? '已接受' : '已拒绝' : '待审阅'), triageBadgeFor(row)),
+    // P03-W10（A0144/U0298）：可交互 redline 卡——卡清分「已应用待审阅」（建议已经
+    // docx_edit 写入、原生修订仍待决）与「已接受（原生）」（asc_AcceptChanges 完成）
+    // 两态；卡内建议文本可编辑（编辑后应用用编辑后文本）；定位走 W07 findRanges；
+    // 逐条重生成只更新本卡草稿；内部备注与质量反馈落 cases 面（失败显示未保存）。
+    const proposalKeyOf = row => row.proposalId || row.id
+    const stateLabelOf = (row, resolved) => {
+      if (!resolved) return '待审阅'
+      if (row.proposalId !== undefined) return row.decision === 'accept' ? '已接受（原生）' : '已拒绝（原生）'
+      return row.decision === 'accept' ? '已应用待审阅' : '已拒绝'
+    }
+    const feedbackMarkOf = row => {
+      const marks = []
+      if (redlineFeedback[proposalKeyOf(row)] === 'saved') marks.push(h('span', { key: 'fb', 'data-feedback-saved': '1' }, '· 反馈已保存'))
+      if (redlineFeedback[proposalKeyOf(row)] === 'unsaved') marks.push(h('span', { key: 'fb', 'data-feedback-unsaved': '1', style: { color: 'var(--ds-danger)' } }, '· 反馈未保存'))
+      if (redlineFeedback[proposalKeyOf(row) + ':note'] === 'saved') marks.push(h('span', { key: 'nt', 'data-note-saved': '1' }, '· 备注已保存'))
+      if (redlineFeedback[proposalKeyOf(row) + ':note'] === 'unsaved') marks.push(h('span', { key: 'nt', 'data-note-unsaved': '1', style: { color: 'var(--ds-danger)' } }, '· 备注未保存'))
+      return marks
+    }
+    const card = (row, resolved) => h('article', { className: 'jd-change', key: row.id, 'data-change-id': row.id, 'data-author': row.author || '未记作者', 'data-paragraph-index': row.paragraphIndex ?? '', 'data-base-revision': row.baseRevision ?? current?.revision ?? '', 'data-card-state': stateLabelOf(row, resolved) }, h('div', { className: 'jd-change-meta' }, h('strong', null, row.author || '原文修订'), h('span', null, stateLabelOf(row, resolved)), triageBadgeFor(row), ...feedbackMarkOf(row)),
       cardLocation(row) && h('div', { className: 'jd-change-loc' }, cardLocation(row)),
       // P03-W04（G012）：四字段明细行——author/type/text(date 由行带) 缺失显示未记录。
       (row.author || row.type || row.date) && h('div', { className: 'jd-change-detail' }, '作者 ' + (row.author || '未记录') + ' · ' + ({ ins: '插入', del: '删除', insertion: '插入', deletion: '删除', formatting: '格式' }[row.type] || (row.type || '类型未记录')) + ' · 日期 ' + (row.date || '未记录')),
-      h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, before(row) || (row.type === 'insert' ? '（插入）' : '（格式或结构修订）'))), h('div', { className: 'jd-after' }, h('small', null, '修改后'), h('p', null, after(row) || (row.type === 'delete' ? '（删除）' : row.excerpt || '（格式或结构修订）'))),
-      !resolved && h('div', { className: 'jd-actions' }, button('定位', () => act(() => editor.current.locate(row.nativeIds?.at(-1) || row.id))), button('接受', () => act(() => decide(row, 'accept'))), button('拒绝', () => act(() => decide(row, 'reject')))))
+      h('div', { className: 'jd-before' }, h('small', null, '修改前'), h('p', null, before(row) || (row.type === 'insert' ? '（插入）' : '（格式或结构修订）'))),
+      // P03-W10（U0298）：修改后建议可编辑（textarea；编辑值按卡分键保存，编辑后
+      // 应用用编辑后文本；重生成不覆盖律师编辑——重生成只写本卡键）。
+      h('div', { className: 'jd-after' }, h('small', null, '修改后（可编辑建议）'),
+        resolved ? h('p', null, after(row) || (row.type === 'delete' ? '（删除）' : row.excerpt || '（格式或结构修订）'))
+          : h('textarea', { 'data-proposal-edit': proposalKeyOf(row), value: redlineEdits[proposalKeyOf(row)] ?? after(row) ?? '',
+            rows: Math.min(6, Math.max(2, Math.ceil(((redlineEdits[proposalKeyOf(row)] ?? after(row) ?? '').length || 1) / 40))),
+            onChange: event => setRedlineEdits(state => ({ ...state, [proposalKeyOf(row)]: event.target.value })),
+            style: { width: '100%', font: 'inherit', padding: 6 } })),
+      // P03-W10（A0144）：内部备注输入与质量反馈（👍/👎 只反馈不处置；dislike 不自动
+      // reject 原件；保存失败显示未保存）。
+      !resolved && h('div', { className: 'jd-cr-row' },
+        h('input', { type: 'text', 'data-card-note': proposalKeyOf(row), placeholder: '内部备注（不进外发件）', value: cardNote[proposalKeyOf(row)] ?? '',
+          onChange: event => setCardNote(state => ({ ...state, [proposalKeyOf(row)]: event.target.value })), style: { flex: 1 } }),
+        h('button', { type: 'button', disabled: busy, 'data-card-note-save': '1', onClick: () => act(() => saveCardNote(row)) }, '存备注'),
+        h('button', { type: 'button', disabled: busy, 'data-card-feedback-like': '1', title: '质量反馈（不改变修订状态）', onClick: () => act(() => sendCardFeedback(row, 'like')) }, '👍'),
+        h('button', { type: 'button', disabled: busy, 'data-card-feedback-dislike': '1', title: '质量反馈（不改变修订状态；不自动拒绝）', onClick: () => act(() => sendCardFeedback(row, 'dislike')) }, '👎')),
+      !resolved && h('div', { className: 'jd-actions' },
+        button('定位', () => act(() => { if (before(row)) return locateProposalText(row); return editor.current.locate(row.nativeIds?.at(-1) || row.id) })),
+        button('改后应用（写独立修订）', () => applyProposalRedline(row), { 'data-card-apply-redline': '1' }),
+        button('重生成建议', () => regenProposal(row), { 'data-card-regen': '1' }),
+        button('存为条款', () => saveAsClauseCard(row), { 'data-card-save-clause': '1' }),
+        button('接受', () => act(() => decide(row, 'accept'))), button('拒绝', () => act(() => decide(row, 'reject')))),
+      !resolved && clauseSaved && row === visibleReviewRows[0] && h('div', { className: 'jd-cr-row', 'data-clause-saved': clauseSaved.clauseKey || '1' },
+        h('span', { className: 'jd-muted' }, '已存条款 ' + (clauseSaved.clauseKey || '') + '（r' + (clauseSaved.sourceRevision ?? '?') + '）'),
+        h('button', { type: 'button', disabled: busy, 'data-clause-append-playbook': '1', onClick: () => appendClauseToPlaybook(clauseSaved) }, '追加 playbook')))
     return h('main', { className: 'jd-page' }, h('header', { className: 'jd-header' }, h('div', null, h('h1', null, '文书起草'), h('p', null, current ? current.title + ' · 版本 ' + current.revision + (dirty ? ' · 尚未保存' : ' · 已保存') : '打开 DOCX，在原文中编辑并逐项审阅 Agent 修改。')),
       h('div', { className: 'jd-actions' }, button('导入 DOCX/DOC', () => fileInput.current.click()), button('保存', () => act(save), { disabled: busy || !current }),
         h('input', { type: 'text', value: downloadAs, disabled: busy || !current, placeholder: '本次下载名（可选）', 'aria-label': '本次下载名', style: { width: 160 }, onChange: event => setDownloadAs(event.target.value) }),
@@ -3064,6 +3249,109 @@
     return { ok: true, inserted: created.length, numbered: Boolean(numbering), font, tracked: true, anchorScope: 'body', html: buildDraftHtml({ name, body: bodyText }) }
   }
 
+  // ===== P03-W10（A0182/A0153）：红线应用复核族与让步梯级卡 ----------------
+  // 来源：ms-word-addin（Apache-2.0）src/office/redline.ts（headWindow/tailWindow/
+  // locateClauseRange/applyVerifiedRedline）+ src/features/playbook/LadderCard.tsx
+  // （Rung/LadderCard），按业主 2026-12-08 取材方式复制后适配：Word.run/range 换
+  // 现仓 OnlyOffice native 面（findRanges/serializeTrackChanges）；anchorMatches 原
+  // `[^a-z0-9]+` 归一把中文全剥成空串恒等（空串==空串假通过），按卡修复为保
+  // \p{L}\p{N}（Unicode）且归一结果为空一律不通过；实际 apply 经注入通道走 P03-W04
+  // docx_edit（expected_revision CAS，baseline 变更具名 409 拒旧版）。登记见
+  // plugins/dsh-engine/PROVENANCE.md「docs 包 P03-W10」节。
+
+  // Word 的 search 上限复用 A0132 的 WORD_SEARCH_LIMIT（同值 255 常数）：短单行条款
+  // 一搜定位；更长或跨段条款按 head+tail 窗口各搜唯一，最终整段复核交给 apply 通道
+  //（docx_edit 严格唯一命中）。
+  // 首个可搜片段：<=255 字符、词边界截断（原文 headWindow 同款）。
+  function headWindow(s) {
+    const t = String(s ?? '').trim()
+    if (t.length <= WORD_SEARCH_LIMIT) return t
+    const slice = t.slice(0, WORD_SEARCH_LIMIT)
+    const lastSpace = slice.lastIndexOf(' ')
+    return lastSpace > 40 ? slice.slice(0, lastSpace) : slice
+  }
+  // 末个可搜片段：<=255 字符、词边界截断（原文 tailWindow 同款）。
+  function tailWindow(s) {
+    const t = String(s ?? '').trim()
+    if (t.length <= WORD_SEARCH_LIMIT) return t
+    const slice = t.slice(t.length - WORD_SEARCH_LIMIT)
+    const firstSpace = slice.indexOf(' ')
+    return firstSpace >= 0 && firstSpace < slice.length - 40 ? slice.slice(firstSpace + 1) : slice
+  }
+  // 修复版复核：保 Unicode 字母/数字（\p{L}\p{N}）归一比较；任一侧归一为空一律
+  // 不通过——中文原文改一个汉字不得因「空串==空串」假通过（原 anchorMatches 缺陷）。
+  function anchorMatches(found, expected) {
+    const norm = x => String(x ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+    const a = norm(found), b = norm(expected)
+    if (!a || !b) return false
+    return a === b
+  }
+  // 本地定位（原文 locateClauseRange 适配）：简单锚（<=255 无换行）一搜唯一；否则
+  // head/tail 窗口各唯一。歧义/未找到具名分型（anchor_ambiguous/anchor_not_found），
+  // 不选首项（未唯一定位只出意见卡，不写）。
+  function locateClauseRangeLocal(native, query, clauseName) {
+    const api = typeof native === 'function' ? native() : native
+    if (!api || typeof api.GetDocument !== 'function') throw officeError('unsupported', '编辑器未就绪')
+    const ambiguous = located => officeError('anchor_ambiguous', '「' + (clauseName || '条款') + '」原文出现 ' + located.candidates.length + ' 处，未唯一定位（不选首项）；请人工定位后处置')
+    const missing = reason => officeError('anchor_not_found', '未能在文档中定位「' + (clauseName || '条款') + '」原文（' + reason + '）；未写入，请人工处理')
+    const simple = query.length <= WORD_SEARCH_LIMIT && !/[\r\n]/.test(query)
+    if (simple) {
+      const located = findRanges(api, query)
+      if (located.status === 'ambiguous') throw ambiguous(located)
+      if (located.status !== 'found') throw missing('全文检索未命中')
+      return located
+    }
+    const lines = query.split(/\r\n|\r|\n/).map(line => line.trim()).filter(Boolean)
+    const head = headWindow(lines[0] ?? query), tail = tailWindow(lines[lines.length - 1] ?? query)
+    const heads = findRanges(api, head)
+    if (heads.status === 'ambiguous') throw ambiguous(heads)
+    if (heads.status !== 'found') throw missing('head 窗口未命中')
+    const tails = findRanges(api, tail)
+    if (tails.status === 'ambiguous') throw ambiguous(tails)
+    if (tails.status !== 'found') throw missing('tail 窗口未命中')
+    // head/tail 各自唯一即候选成立；head 命中文本回读复核（范围完整性由 apply 通道
+    // 的严格唯一命中承担——pinned 面无 expandTo，不伪造整段读回）。
+    return heads
+  }
+  // A0182 applyRedline：先 headWindow/tailWindow 全范围复核（Unicode 相等比较），
+  // 通过后经注入 apply 通道（P03-W04 docx_edit 写面）写独立修订；apply 通道绑定
+  // expectedRevision 做 CAS——等待期间 baseline 变更（文书已升版）具名 409 拒旧版。
+  // apply 通道未接线/复核不通过时绝不发写入。
+  async function applyRedline(proposal, { native, apply } = {}) {
+    const query = String(proposal?.quote ?? '').trim()
+    if (!query) throw officeError('anchor_not_found', '该建议没有锚定原文（quote 为空），未写入')
+    const located = locateClauseRangeLocal(native, query, proposal?.clauseName)
+    // 简单锚回读逐字复核（search 容差可能命中形近变体——归一后仍须与原文一致）。
+    if (typeof located.range?.GetText === 'function') {
+      const spanText = safeRangeText(located.range)
+      if (!anchorMatches(spanText, query)) throw officeError('anchor_not_found', '定位区间与建议原文不一致（head/tail 复核未通过），未写入')
+    }
+    if (typeof apply !== 'function') throw new Error('缺少应用通道（docx_edit 未接线），复核已通过但未写入')
+    const edit = { find: query, replace: String(proposal?.replacement ?? ''),
+      ...(proposal?.contextBefore ? { context_before: proposal.contextBefore } : {}),
+      ...(proposal?.contextAfter ? { context_after: proposal.contextAfter } : {}) }
+    return await apply(edit, proposal?.expectedRevision)
+  }
+  // A0153 ladderCard：让步梯级卡（preferred/fallback/dealBreaker 分级展示）。
+  // 选梯级→onInsert(rung)（DocsPage 接 richInsert 插入为独立 native 待决修订）；
+  // dealBreaker 只呈现不插入（按钮灰置，insertable=false 原语义）。
+  function ladderCard(clause, { onInsert, busy } = {}) {
+    const rungs = Array.isArray(clause?.rungs) ? clause.rungs : []
+    const priorityBadge = priority => ({ preferred: ['首选', '#277244'], fallback: ['让步位', '#8a6d3b'], dealBreaker: ['底线·不得低于', 'var(--ds-danger)'] }[priority] || [priority || '未分级', 'var(--ds-border)'])
+    return h('article', { className: 'jd-change', 'data-ladder-card': clause?.id || '', 'data-ladder-priority': clause?.priority || '' },
+      h('div', { className: 'jd-change-meta' }, h('strong', null, clause?.title || '未命名条款'),
+        h('span', null, (priorityBadge(clause?.priority))[0] + (clause?.clauseKey ? ' · ' + clause.clauseKey : ''))),
+      !rungs.length && h('p', { className: 'jd-muted' }, '该条款还没有让步梯级。'),
+      rungs.map((rung, index) => {
+        const [label, tone] = priorityBadge(rung.priority)
+        const insertable = rung.priority !== 'dealBreaker' && typeof onInsert === 'function'
+        return h('div', { className: 'jd-rung', key: index, 'data-rung-priority': rung.priority || 'fallback', 'data-rung-insertable': insertable ? '1' : '0', style: { borderTop: '1px solid var(--ds-border)', paddingTop: 8, marginTop: 8 } },
+          h('div', { className: 'jd-change-meta' }, h('span', { style: { color: tone } }, '梯级 ' + (index + 1) + ' · ' + label),
+            insertable ? h('button', { type: 'button', disabled: Boolean(busy), 'data-rung-insert': String(index), onClick: () => onInsert(rung) }, '插入（写为独立修订）')
+              : h('button', { type: 'button', disabled: true, title: '底线只呈现，不提供正文插入' }, '底线（不可插入）')),
+          h('p', null, rung.text || '')) }))
+  }
+
   // ---- A0064：placeholder tracked 填值（applyFills 转录适配）。逐 token 全 scope
   //（body/页眉/页脚/脚注/尾注）精确替换（matchCase+回读逐字复核，不走 findRanges
   // 容差梯——占位符是逐字唯一 token，容差会错填变体）；替换=Delete+AddText 成对
@@ -3372,7 +3660,7 @@
           : '文书内无谈判投影部件。'))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

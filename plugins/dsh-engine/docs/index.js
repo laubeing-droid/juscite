@@ -122,8 +122,13 @@ import { createBlocksService, mountBlocksRoutes } from './blocks.js'
 // P04-W11：Playbook 编译导入/编辑共享/审查运行与规则簿生成（/playbooks/*、
 // /rulebooks/* 路由与 run_playbook 工具；来源登记见 PROVENANCE.md「docs 包
 // P04-W11」节）。
-import { createPlaybooksService, completeViaPi } from './playbooks.js'
+import { createPlaybooksService, completeViaPi, businessRequest } from './playbooks.js'
 import { createRulebooksService } from './rulebooks.js'
+// P03-W10（A0144/A0153/A0094/A0177）：条款库（SaveAsClause 沉淀+让步梯级）、合同
+// Track Changes 审查流水线与合同修订条款级追溯服务（接线位=P03-W09 变更请求流之后）。
+import { createClausesService } from './clauses.js'
+import { createDocContractReviews } from './contract-reviews.js'
+import { createContractHistoryService } from './contract-history.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2842,6 +2847,29 @@ export function apply(ctx, config) {
   apiRoute('/change-requests/approve', ['POST'], async request => json(changeRequests.approve(await request.json())))
   apiRoute('/change-requests/reject', ['POST'], async request => json(changeRequests.reject(await request.json())))
   apiRoute('/change-requests/pending', ['GET', 'HEAD'], async request => json(changeRequests.listPending(Object.fromEntries(new URL(request.url).searchParams))))
+  // ===== P03-W10（A0144/A0153/A0094/A0177）：条款库 + 合同 Track Changes 审查流水线
+  // + 合同修订条款级追溯。服务落点：clauses（SaveAsClause 沉淀/rungs 幂等追加）、
+  // contractReviews（20 段批处理任务/逐条定位接受/同 revision 成套导出）、
+  // contractHistory（输入组装/双模式 trace，冲突并列不自动断控制）。审查回合执行器
+  // 由挂载路由按需注入（现 Pi 通道归调用方）；append-playbook 经 businessRequest
+  // 纯运输段（DSH-REAL-01）转投 cases 面实际追加（playbook 主档在 cases 域）。
+  const clauses = createClausesService({ db, docs })
+  const contractReviews = createDocContractReviews({ db, docs, docx: docxService })
+  const contractHistory = createContractHistoryService({ db, docs })
+  apiRoute('/clauses/create', ['POST'], async request => json(clauses.create((await request.json()) ?? {})))
+  apiRoute('/clauses', ['GET', 'HEAD'], async () => json({ ok: true, clauses: clauses.list() }))
+  apiRoute('/clauses/update', ['POST'], async request => json(clauses.update((await request.json()) ?? {})))
+  apiRoute('/clauses/rung', ['POST'], async request => json(clauses.appendRung((await request.json()) ?? {})))
+  apiRoute('/clauses/append-playbook', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const clause = clauses.list().find(item => item.id === String(body.clauseId ?? ''))
+    if (!clause) return json({ ok: false, error: 'not_found', message: '条款不存在，未追加 playbook' }, 404)
+    return json(await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/contract-reviews/append-playbook',
+      { playbookId: body.playbookId, clauseId: clause.id, clauseKey: clause.clauseKey, edited: clause.body,
+        priority: clause.priority, sourceDocumentId: clause.sourceDocumentId, sourceRevision: clause.sourceRevision }))
+  })
+  apiRoute('/contract-history/input', ['POST'], async request => json(contractHistory.buildAmendmentInput((await request.json()) ?? {})))
+  apiRoute('/contract-history/trace', ['POST'], async request => json(contractHistory.indexTrace((await request.json()) ?? {})))
   // P02-W54：按段对照翻译草稿面（/translations/*；translate 未注入=模型会话未配置，
   // translateSegments 具名 503 translation_session_unavailable，fail closed）。
   mountTranslation(ctx, { db, docx: docxService, apiRoute, json })

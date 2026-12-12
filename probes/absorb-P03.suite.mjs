@@ -3764,3 +3764,337 @@ section('P03-W09', '审查状态存 DOCX（DMS 属性/审查快照/谈判状态/
     await rig.close();
   }
 });
+
+section('P03-W10', 'redline 卡交互、红线应用复核、条款沉淀、让步梯级、条款级追溯与 Track Changes 审查流水线', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { readFileSync, mkdirSync } = await import('node:fs');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellRequire = createRequire(join(repo, 'shell-source/package.json'));
+  const JSZip = shellRequire('jszip');
+  const step = label => console.log('P03W10::' + label);
+
+  const rig = await absorbRig({
+    prefix: 'abs-p03-w10-',
+    plugins: ['cases', 'docs'],
+    domain: 'docs',
+    toolOwner: 'juscite.bridge.juscite-docs',
+  });
+  try {
+    const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const para = (t, extra = '') => `<w:p>${extra}<w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+    const xmlPart = async (bytes, name) => await (await JSZip.loadAsync(bytes)).file(name).async('string');
+    const openBytes = async (id, revision) => Buffer.from((await rig.request('/docx/open?documentId=' + encodeURIComponent(id) + '&revision=' + revision)).body.contentBase64, 'base64');
+
+    // ===== 合成合同 DOCX：四处「100 万元」（两处同段）+两个全中文长段（相互只差一个
+    // 汉字）+13/14/15 编号段+既有批注 =====
+    const longA = '甲方应在合同生效之日起十日内一次性支付全部合同价款，并配合完成标的物交付与验收手续，逾期支付的按照未付部分每日千分之一支付违约金，且甲方有权暂停后续服务并留存追究责任的权利。';
+    const longB = '甲方应在合同生效之日起十日内一次性支付全部合同价款，并配合完成标的物交付与验收手续，逾期支付的按照未付部分每日千分之二支付违约金，且甲方有权暂停后续服务并留存追究责任的权利。'; // 与 longA 只差「一/二」一个汉字
+    const makeContract = async () => {
+      const zip = new JSZip();
+      const body =
+        para('首部条款：双方确认本合同为设备采购合同，合同总额为人民币 100 万元。')
+        + para('特别条款：本条为重复文本校验行，金额 100 万元。（一）')
+        + para('特别条款：本条为重复文本校验行，金额 100 万元。（二）')
+        + para('长段甲：' + longA)
+        + para('长段乙：' + longB)
+        + para('13. 保密条款：双方对本合同内容与商业信息负有保密义务。')
+        + para('14. 违约条款：任何一方违约应赔偿对方实际损失。')
+        + para('15. 争议条款：争议由被告所在地法院管辖。')
+        + '<w:p><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentRangeStart w:id="9"/><w:r><w:t>批注锚段：</w:t></w:r><w:commentRangeEnd w:id="9"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="9"/></w:r></w:p>'
+        + '<w:sectPr/>';
+      zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="' + R + '/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="' + R + '/settings" Target="settings.xml"/><Relationship Id="rIdC1" Type="' + R + '/comments" Target="comments.xml"/></Relationships>');
+      zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}" xmlns:r="${R}"><w:body>${body}</w:body></w:document>`);
+      zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="character" w:styleId="CommentReference"><w:name w:val="annotation reference"/></w:style></w:styles>`);
+      zip.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W}"/>`);
+      zip.file('word/comments.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}"><w:comment w:id="9" w:author="既有审查人" w:date="2026-12-01T00:00:00Z"><w:p><w:r><w:t>既有批注：请核对付款节点。</w:t></w:r></w:p></w:comment></w:comments>`);
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    const contract = (await rig.request('/docx/import', { filename: '红线卡合成合同.docx', contentBase64: (await makeContract()).toString('base64') })).body.document;
+    assert.equal(contract.revision, 1, '合成合同导入应为版本 1');
+
+    // ===== 动作1（A0144/U0298）：改写一条建议后应用/接受；重复原文两处各自独立处置 =====
+    step('1 改写建议后应用与重复原文独立处置');
+    const edit1 = await rig.tool('docx_edit', { document_id: contract.id, expected_revision: 1, author: 'juscite',
+      edits: [{ find: '金额 100 万元', replace: '金额 200 万元', context_before: '重复文本校验行，', context_after: '。（一）' }] });
+    assert.equal(edit1.status, 'applied', '第一处建议应用成功（context 独立定位）');
+    const edit2 = await rig.tool('docx_edit', { document_id: contract.id, expected_revision: 2, author: 'juscite',
+      edits: [{ find: '金额 100 万元', replace: '金额 200 万元', context_before: '重复文本校验行，', context_after: '。（二）' }] });
+    assert.equal(edit2.status, 'applied', '第二处建议应用成功（另一处独立处置，不混同）');
+    assert.equal(edit2.revision, 3, '两处各自独立写为独立修订（版本推进到 3）');
+    const pending = (await rig.request('/docx/tracked-changes?documentId=' + encodeURIComponent(contract.id))).body.items;
+    assert.ok(pending.map(row => String(row.id)).length >= 4, '应用后原生修订仍待决（tracked-changes 列出新增 w:id）');
+    const rev3Xml = await xmlPart(await openBytes(contract.id, 3), 'word/document.xml');
+    // accepted 视图纯文本：先移除 w:del 块（delText 是被删内容），再剥标签连拼。
+    const plainOf = xml => xml.replace(/<w:del [^>]*>[\s\S]*?<\/w:del>/g, '').replace(/<[^>]+>/g, '');
+    assert.ok(rev3Xml.includes('w:ins ') && rev3Xml.includes('w:del ') && plainOf(rev3Xml).includes('金额 200 万元'),
+      '改写后文本 200 万元以 w:ins/w:del 原生修订落盘（word 级 diff：剥标签后连续可读）');
+    // 改写建议后应用、保存条款、追加规则均为同一最终文本
+    const finalText = '金额 200 万元。（一）';
+    const clause1 = (await rig.request('/clauses/create', { title: '付款条款', body: finalText,
+      sourceDocumentId: contract.id, sourceRevision: 3 })).body;
+    assert.ok(clause1.clauseKey && clause1.body === finalText, '条款保存用改写后最终文本（200 万元）');
+    const append1 = (await rig.request('/contract-reviews/append-playbook', { clauseId: clause1.id, clauseKey: clause1.clauseKey,
+      edited: finalText, sourceDocumentId: contract.id, sourceRevision: 3 }, 'cases')).body;
+    assert.equal(append1.appended, 1, '追加 playbook 成功');
+    assert.equal(append1.items.at(-1).text, finalText, 'playbook 条目文本=同一最终文本（不沉淀旧建议 100）');
+    assert.equal(append1.items.at(-1).source.revision, 3, 'playbook 条目保存来源 ID/版');
+    // 幂等：重复点击追加不重复
+    const appendAgain = (await rig.request('/contract-reviews/append-playbook', { clauseId: clause1.id, clauseKey: clause1.clauseKey,
+      edited: finalText, sourceDocumentId: contract.id, sourceRevision: 3 }, 'cases')).body;
+    assert.equal(appendAgain.appended, 0, '第二次追加因幂等跳过（appended=0）');
+    assert.equal(appendAgain.items.length, append1.items.length, '重复追加后条目数不变');
+    // 真接受一处：原生修订才固化（此前始终待决）
+    const decideRes = await rig.api('/docx/decide', { document_id: contract.id, expected_revision: 3, action: 'accept', change_ids: edit1.changes[0].wIds.map(String) });
+    assert.equal(decideRes.revision, 4, '真接受升版到 4');
+    const rev4Xml = await xmlPart(await openBytes(contract.id, 4), 'word/document.xml');
+    assert.ok(!rev4Xml.includes(`w:id="${edit1.changes[0].wIds[0]}"`), '被接受组 w:id 固化消失');
+
+    // ===== 动作2（A0182）：全中文长段 head/tail 复核（正确与错误各一次）+ CAS 拒旧版 =====
+    step('2 head/tail 复核与 baseline CAS');
+    const { build } = shellRequire('esbuild');
+    const clientDir = join(repo, 'plugins', 'dsh-engine', 'docs', 'client');
+    mkdirSync(join(repo, 'shell-source', 'out', 'probes'), { recursive: true });
+    const bundlePath = join(repo, 'shell-source', 'out', 'probes', 'p03-w10-docs-client.cjs');
+    await build({ entryPoints: [join(clientDir, 'docs-client.js')], outfile: bundlePath, bundle: true, format: 'cjs',
+      platform: 'browser', target: 'es2022', jsx: 'automatic', logLevel: 'silent',
+      external: ['react', 'react/jsx-runtime', 'react-dom'], define: { 'process.env.NODE_ENV': '"production"' } });
+    const client = shellRequire(bundlePath).default;
+    for (const fn of ['applyRedline', 'headWindow', 'tailWindow', 'anchorMatches', 'locateClauseRangeLocal', 'ladderCard']) {
+      assert.ok(client[fn] !== undefined, '构建产物应导出本包函数：' + fn);
+    }
+    assert.equal(client.anchorMatches(longA, longB), false, '两个全中文长段只改一个汉字：anchorMatches 不得通过（Unicode 修复）');
+    assert.equal(client.anchorMatches('——！…', '。。，'), false, '归一后空串两侧不得通过（原缺陷：空串==空串假通过）');
+    assert.equal(client.anchorMatches('Payment, terms;', 'payment terms'), true, '英文原语义（标点/大小写归一相等）保持通过');
+    assert.ok(client.headWindow(longA).length <= 255, 'headWindow 截断不超 255');
+    // 错误 headtail：search 命中但回读文本与原文只差一个汉字 → 具名拒绝且应用通道零调用
+    const wrongRange = { GetText: () => longB };
+    const fakeApi = { GetDocument: () => ({ Search: () => [wrongRange] }) };
+    let applyCalls = 0;
+    await assert.rejects(() => client.applyRedline({ quote: longA, replacement: '改写稿', clauseName: '长段甲', expectedRevision: 4 },
+      { native: () => fakeApi, apply: async () => { applyCalls += 1; return { revision: 5 } } }),
+      /复核未通过|anchor_not_found/, '错误 headtail（只差一个汉字）应具名拒绝');
+    assert.equal(applyCalls, 0, '复核未通过时应用通道零调用（不写）');
+    // 正确段落：applyRedline 注入真实 docx_edit 通道 → 独立修订可单独拒绝还原
+    //（fake 命中 range 回读文本=命中的查询文本本身 → search 命中即复核通过）
+    const rightApi = { GetDocument: () => ({ Search: needle => [{ GetText: () => String(needle) }] }) };
+    const realApply = async (edit, revision) => await rig.tool('docx_edit', { document_id: contract.id,
+      expected_revision: revision, author: 'juscite', edits: [edit] });
+    const appliedOk = await client.applyRedline({ quote: '15. 争议条款：争议由被告所在地法院管辖。', replacement: '15. 争议条款：争议由合同签订地法院管辖。', clauseName: '争议条款', expectedRevision: 4 },
+      { native: () => rightApi, apply: realApply });
+    assert.equal(appliedOk.status, 'applied', '正确段落经复核后写入独立修订');
+    const rev5Xml = await xmlPart(await openBytes(contract.id, 5), 'word/document.xml');
+    assert.ok(rev5Xml.includes('w:ins ') && plainOf(rev5Xml).includes('争议由合同签订地法院管辖'), '写独立修订（被告→合同签订地）');
+    const rejRes = await rig.api('/docx/decide', { document_id: contract.id, expected_revision: 5, action: 'reject', change_ids: appliedOk.changes[0].wIds.map(String) });
+    assert.equal(rejRes.revision, 6, '拒绝该修订升版到 6');
+    const rev6Xml = await xmlPart(await openBytes(contract.id, 6), 'word/document.xml');
+    assert.ok(plainOf(rev6Xml).includes('争议由被告所在地法院管辖') && !plainOf(rev6Xml).includes('合同签订地'), '拒绝后还原（原文恢复，修订消失）');
+    // 等待期间 baseline 变更：CAS 拒旧版（以旧 expected_revision 应用 → 具名 409，不写）
+    await assert.rejects(() => client.applyRedline({ quote: '14. 违约条款：任何一方违约应赔偿对方实际损失。', replacement: '14. 违约条款：任何一方违约应赔偿对方全部实际损失。', clauseName: '违约条款', expectedRevision: 4 },
+      { native: () => rightApi, apply: realApply }), error => { console.log('P03W10::CAS actual:', error && error.message); return /新版本|409/.test(error && error.message); }, 'baseline 变更后旧 expected_revision 应用被拒');
+    const revAfterCas = (await rig.request('/docx/open?documentId=' + encodeURIComponent(contract.id))).body.revision;
+    assert.equal(revAfterCas, 6, 'CAS 拒绝后版本不变（旧版未写）');
+
+    // ===== 动作3（A0153）：条款库中文唯一化、梯级幂等、不半保存、dealBreaker 与梯级卡 =====
+    step('3 条款库与让步梯级');
+    const zh1 = (await rig.request('/clauses/create', { title: '保密条款', body: '保密条款文本甲。' })).body;
+    const zh2 = (await rig.request('/clauses/create', { title: '担保条款', body: '担保条款文本乙。' })).body;
+    assert.notEqual(zh1.clauseKey, zh2.clauseKey, '中文两不同条款 clauseKey 不碰撞');
+    assert.equal(zh1.clauseKey, '保密条款', '中文标题保留进 clauseKey（不折成 clause）');
+    // rung 数组两条一次追加（事务）；重复点击同文本幂等跳过；空文本条目整体拒绝不半保存
+    const rungs1 = (await rig.request('/clauses/rung', { clauseId: zh1.id,
+      rung: [{ text: '保密让步一：保密期缩短为两年。', priority: 'fallback' }, { text: '保密让步二：仅限指定项目内保密。', priority: 'fallback' }] })).body;
+    assert.equal(rungs1.appended, 2, '两梯级一次追加成功');
+    const rungs2 = (await rig.request('/clauses/rung', { clauseId: zh1.id, rung: { text: '保密让步一：保密期缩短为两年。', priority: 'fallback' } })).body;
+    assert.equal(rungs2.appended, 0, '重复点击追加幂等跳过（不重复）');
+    const badRung = await rig.request('/clauses/rung', { clauseId: zh1.id,
+      rung: [{ text: '半保存探针梯级。', priority: 'fallback' }, { text: '   ', priority: 'fallback' }] });
+    assert.ok(badRung.status === 400, '含空文本梯级的批量追加具名拒绝（400）');
+    const afterBad = (await rig.request('/clauses', {})).body.clauses.find(row => row.id === zh1.id);
+    assert.ok(!afterBad.rungs.some(rung => rung.text.includes('半保存探针梯级')), '批量追加失败不半保存（第一条未落库）');
+    const dealRung = (await rig.request('/clauses/rung', { clauseId: zh2.id, rung: { text: '底线：无保密义务不接受。', priority: 'dealBreaker' } })).body;
+    assert.ok(dealRung.rungs.some(rung => rung.priority === 'dealBreaker'), 'dealBreaker 梯级可沉淀为底线展示位');
+    // ladderCard 渲染：preferred/dealBreaker 分级，dealBreaker 不可插入
+    const walk = (node, visit) => {
+      if (Array.isArray(node)) { for (const child of node) walk(child, visit); return; }
+      if (!node || typeof node !== 'object') return;
+      visit(node);
+      const children = node.props?.children;
+      for (const child of Array.isArray(children) ? children : (children ? [children] : [])) walk(child, visit);
+    };
+    const ladderTree = client.ladderCard({ id: zh2.id, title: '担保条款', clauseKey: zh2.clauseKey, priority: 'preferred',
+      rungs: [{ text: '首选位文本。', priority: 'preferred' }, { text: '底线：无保密义务不接受。', priority: 'dealBreaker' }] }, { onInsert: () => {} });
+    const rungNodes = [];
+    walk(ladderTree, node => { if (node.props && node.props['data-rung-priority']) rungNodes.push(node.props) });
+    assert.equal(rungNodes.length, 2, '梯级卡渲染两条 rung');
+    assert.equal(rungNodes.find(props => props['data-rung-priority'] === 'dealBreaker')['data-rung-insertable'], '0', 'dealBreaker 梯级渲染为不可插入（灰置）');
+    assert.equal(rungNodes.find(props => props['data-rung-priority'] === 'preferred')['data-rung-insertable'], '1', '首选梯级渲染为可插入');
+
+    // ===== 动作4（A0144）：质量反馈与内部备注（失败未保存；dislike 不 reject；外发无备注） =====
+    step('4 质量反馈与内部备注');
+    const fbLike = (await rig.request('/contract-reviews/feedback', { reviewId: 'review_synthetic_w10', proposalId: clause1.id, rating: 'like', note: '建议可用' }, 'cases')).body;
+    assert.equal(fbLike.saved, true, '质量反馈 like 存一次成功');
+    const fbDislike = (await rig.request('/contract-reviews/feedback', { reviewId: 'review_synthetic_w10', proposalId: clause1.id, rating: 'dislike', note: '理由不足' }, 'cases')).body;
+    assert.equal(fbDislike.saved, true, '质量反馈 dislike 存一次成功');
+    const noRating = await rig.request('/contract-reviews/feedback', { reviewId: 'review_synthetic_w10', proposalId: clause1.id }, 'cases');
+    assert.equal(noRating.status, 400, '缺 rating 具名 400（客户端显示未保存，不假 noted）');
+    // dislike 不自动 reject 原件：反馈通道零处置副作用（无 nonlit_reviews 写面、无 triage 落档）
+    const docsReviews = (await rig.request('/documents/get?id=' + encodeURIComponent(contract.id))).body.document;
+    assert.ok(docsReviews && !JSON.stringify(docsReviews).includes('理由不足'), '反馈文本不出现在 docs 文书行（外发面无反馈内容）');
+    const noteSave = (await rig.request('/contract-reviews/internal-note', { reviewId: 'review_synthetic_w10', note: '内部底价：200 万元以下可让。' }, 'cases')).body;
+    assert.equal(noteSave.saved, true, '内部备注存一次成功');
+    const emptyNote = await rig.request('/contract-reviews/internal-note', { reviewId: 'review_synthetic_w10', note: '  ' }, 'cases');
+    assert.equal(emptyNote.status, 400, '空备注具名 400（显示未保存）');
+
+    // ===== 动作5（A0094/INH-15）：contract-history 对基础协议+3 份补充协议 =====
+    step('5 条款级追溯');
+    const baseText = ['第一条 保密条款：双方对合作内容与商业信息负有保密义务，保密期五年。', '第二条 付款条款：合同签订后十日内支付 100 万元。', '第三条 担保条款：乙方以自有设备提供履约担保。'].join('\n');
+    const amend1 = ['第一条 保密条款：双方对合作内容与商业信息负有保密义务，保密期五年。', '第二条 付款条款：合同签订后十日内支付 150 万元。', '第三条 担保条款：乙方以自有设备提供履约担保。', '第四条 通知条款：变更须经双方书面确认。'].join('\n');
+    // 第二份未改目标条款（付款条款保持 150 万元原文照抄，只改无关行）
+    const amend2 = ['第一条 保密条款：双方对合作内容与商业信息负有保密义务，保密期五年。', '第二条 付款条款：合同签订后十日内支付 150 万元。', '第三条 担保条款：乙方以自有设备提供履约担保。', '第四条 通知条款：变更须经双方书面确认并留存记录。'].join('\n');
+    // 第三份试改已删除条款（担保条款改写重现）+与第二份同日
+    const amend3 = ['第一条 保密条款：双方对合作内容与商业信息负有保密义务，保密期三年。', '第二条 付款条款：合同签订后十日内支付 150 万元。', '第三条 担保条款：乙方以其全部资产提供履约担保。', '第四条 通知条款：变更须经双方书面确认并留存记录。'].join('\n');
+    const createTextDoc = async (title, content) => (await rig.request('/documents/create', { title, content })).body.document;
+    const dBase = await createTextDoc('基础协议', baseText);
+    const dA1 = await createTextDoc('补充协议一', amend1);
+    const dA2 = await createTextDoc('补充协议二', amend2);
+    const dA3 = await createTextDoc('补充协议三', amend3);
+    const dates = { [dA1.id]: '2026-01-10', [dA2.id]: '2026-02-01', [dA3.id]: '2026-02-01' };
+    const historyInput = (await rig.request('/contract-history/input', { contractIds: [dBase.id, dA1.id, dA2.id, dA3.id], orderDates: dates })).body;
+    assert.equal(historyInput.documents.length, 4, '输入组装读取 4 份选定材料版本');
+    assert.equal(historyInput.orderConflicts.length, 1, '两份同日无先后证明 → orderConflicts 并列一条');
+    assert.ok(historyInput.orderConflicts[0].note.includes('不自动断最后一份控制'), '同日冲突并列明确不自动断控制');
+    const trace = (await rig.request('/contract-history/trace', { contractIds: [dBase.id, dA1.id, dA2.id, dA3.id], orderDates: dates, provision: '付款条款' })).body;
+    assert.equal(trace.mode, 'provision_trace', '指定条款走 provision trace 模式');
+    assert.ok(trace.changes.length >= 1, 'trace 列出触及目标条款的修订');
+    const textOf = { [dBase.id]: baseText, [dA1.id]: amend1, [dA2.id]: amend2, [dA3.id]: amend3 };
+    const quotesLocated = trace.changes.every(change => (change.was ? textOf[change.was.file].includes(change.was.quote) : true)
+      && textOf[change.now.file].includes(change.now.quote) && Number.isSafeInteger(change.now.paragraph));
+    assert.equal(quotesLocated, true, 'trace 每处双引逐字可定位原文件和段落');
+    const summaryTrace = (await rig.request('/contract-history/trace', { contractIds: [dBase.id, dA1.id, dA2.id, dA3.id], orderDates: dates })).body;
+    assert.equal(summaryTrace.mode, 'summary', '无条款名走 summary 模式');
+    assert.ok(summaryTrace.summary.counts.unchanged > 0 && summaryTrace.summary.unchangedCovered === true, '未改条款 summary 覆盖（unchanged 计数+unchangedCovered）');
+    const touchingA2InTrace = trace.changes.some(change => change.to && change.to.file === dA2.id);
+    assert.equal(touchingA2InTrace, false, '第二份未改目标条款：provision trace 跳过该文件（无触及付款条款的变更行）');
+    const a2ChangedElsewhere = summaryTrace.steps.some(entry => (entry.modified.length || entry.added.length || entry.deleted.length) && entry.to.contractId === dA2.id);
+    assert.equal(a2ChangedElsewhere, true, '第二份的无关条款变更仍被 summary 覆盖（跳过≠未盘点）');
+    assert.ok(summaryTrace.watch.some(item => item.kind === 'revive_deleted_provision'), '试改已删除条款入 watch（revive_deleted_provision）');
+    const conflictTrace = (await rig.request('/contract-history/trace', { contractIds: [dBase.id, dA1.id, dA3.id],
+      orderDates: { [dA1.id]: '2026-02-01', [dA3.id]: '2026-02-01' }, provision: '保密条款' })).body;
+    assert.equal(conflictTrace.orderConflicts.length, 1, '同日冲突并列原文（controlling 未知不自动断）');
+
+    // ===== A0177/U0231：审查流水线（直接 import 服务 + 注入驱动；批执行器合成） =====
+    step('6 Track Changes 审查流水线（20 段批处理）');
+    const { createDocContractReviews, REVIEW_BATCH_PARAGRAPHS } = await import('../plugins/dsh-engine/docs/contract-reviews.js');
+    assert.equal(REVIEW_BATCH_PARAGRAPHS, 20, '20 段批处理常数在位');
+    const { DatabaseSync } = await import('node:sqlite');
+    const memDb = new DatabaseSync(':memory:');
+    const docIdOf = 'synthetic-doc-w10';
+    const paragraphs44 = Array.from({ length: 44 }, (_, index) => `第${index + 1}段：金额 100 万元之${index % 2 === 0 ? '甲' : '乙'}项条款文本，双方权利义务照旧。`);
+    paragraphs44[7] = paragraphs44[7].replace('之甲项', '之甲项（重复锚一）');
+    paragraphs44[9] = paragraphs44[9].replace('之乙项', '之乙项（重复锚二）');
+    // 注入面版本=镜像真实 contract 文书版本（每次服务调用前 refreshRev 刷新，两处 CAS
+    // 同一版本空间）；baseline 演练时用 staleRev 故意传旧值（不再刷新）。
+    let baseRealRev = (await rig.request('/docx/open?documentId=' + encodeURIComponent(contract.id))).body.revision;
+    const refreshRev = async () => { baseRealRev = (await rig.request('/docx/open?documentId=' + encodeURIComponent(contract.id))).body.revision; return baseRealRev; };
+    const injectedDocs = { getDocument: id => (id === docIdOf ? { id: docIdOf, title: '44 段合成审查件', revision: baseRealRev } : null) };
+    const injectedDocx = {
+      read: async () => ({ paragraphs: paragraphs44 }),
+      edit: input => rig.tool('docx_edit', { document_id: contract.id, expected_revision: input.expected_revision,
+        author: input.author || 'Juscite Review', edits: input.edits }),
+    };
+    const reviews = createDocContractReviews({ db: memDb, docs: injectedDocs, docx: injectedDocx });
+    let batchRuns = 0, batch1Failed = false;
+    const okExecute = ({ batch }) => {
+      batchRuns += 1;
+      if (batch.partNo === 1 && !batch1Failed) { batch1Failed = true; throw new Error('注入的批失败（模拟模型回合失败）'); }
+      return batch.startPara === 0
+        ? [{ quote: '之甲项（重复锚一）', replacement: '之甲项（已复核）', reason: '重复锚一需人工复核', severity: 'medium' }]
+        : [{ quote: `第${batch.startPara + 1}段`, replacement: '', reason: '编号行格式提示', severity: 'low' }];
+    };
+    const run1 = await reviews.runReview({ documentId: docIdOf, revision: await refreshRev(), stance: 'C', depth: 'Full', checks: ['PIPL', '三观'], execute: okExecute });
+    assert.equal(run1.created, true, '审查任务创建成功');
+    assert.equal(run1.batches.length, 3, '44 段按 20 段切分为三批');
+    assert.deepEqual(run1.batches.map(batch => batch.endPara - batch.startPara), [20, 20, 4], '三批覆盖 20/20/4');
+    assert.equal(run1.status, 'partial', '一批失败 → 任务 partial');
+    assert.equal(run1.batches[1].status, 'failed', '失败批具名 failed');
+    assert.ok(run1.batches[1].error.includes('注入的批失败'), '失败原因落档');
+    assert.ok(run1.issues.length >= 2, '成功批意见保留（partial 不丢已取得意见）');
+    assert.ok(run1.issues.every(issue => issue.quote && typeof issue.replacement === 'string' && issue.reason), '意见三件套（原文/建议/依据）齐全');
+    // 重跑只跑未完成批（不重复计费段）
+    const runsBefore = batchRuns;
+    const run2 = await reviews.resume({ reviewId: run1.id, execute: okExecute });
+    assert.equal(batchRuns - runsBefore, 1, '重跑只跑未完成批（已完成批不重跑，不重复计费段）');
+    assert.equal(run2.status, 'completed', '补跑后任务 completed');
+    // 返回格式错按失败计（不显示零风险）
+    const run3 = await reviews.runReview({ documentId: docIdOf, revision: await refreshRev(), stance: 'D', depth: 'Light', checks: [],
+      execute: () => ({ notIssues: true }) });
+    assert.equal(run3.status, 'partial', '返回格式错 → 该批按失败计（不显示零风险）');
+    assert.ok(run3.batches[0].error.includes('按失败计'), '格式错具名原因');
+    // 立场/尺度 schema 校验
+    await assert.rejects(() => reviews.runReview({ documentId: docIdOf, revision: baseRealRev, stance: 'X', depth: 'Full' }), /立场只允许 C\/D/, '立场闭集 C/D');
+    await assert.rejects(() => reviews.runReview({ documentId: docIdOf, revision: baseRealRev, stance: 'C', depth: 'Deep' }), /Light\/Standard\/Full/, '尺度闭集 Light/Standard/Full');
+    // 重复锚独立定位接受（acceptProposal 走真实 docx_edit 引擎；CAS 以注入面 revision
+    // =镜像真实版本）。重复文本取长段甲乙同文（动作 1 未触及），context_before=长段前缀区分。
+    const dupQuote = '甲方应在合同生效之日起十日内一次性支付全部合同价款，并配合完成标的物交付与验收手续';
+    const dupAfter = '甲方应在合同生效之日起十五日内一次性支付全部合同价款，并配合完成标的物交付与验收手续';
+    const anchorReview = await reviews.runReview({ documentId: docIdOf, revision: await refreshRev(), stance: 'C', depth: 'Standard', checks: [],
+      execute: ({ batch }) => (batch.partNo === 0 ? [
+        { quote: dupQuote, replacement: dupAfter, reason: '重复锚一处（千分之一段）', contextBefore: '长段甲：', contextAfter: '，逾期支付的按照未付部分每日千分之一', severity: 'high' },
+        { quote: dupQuote, replacement: dupAfter, reason: '重复锚二处（千分之二段）', contextBefore: '长段乙：', contextAfter: '，逾期支付的按照未付部分每日千分之二', severity: 'high' },
+      ] : []) });
+    assert.equal(anchorReview.issues.length, 2, '重复原文两条建议入库（context 区分两处）');
+    const accepted1 = await reviews.acceptProposal({ reviewId: anchorReview.id, proposalId: anchorReview.issues[0].id, expectedRevision: baseRealRev });
+    assert.ok(accepted1.ok && accepted1.changeIds.length > 0, '第一条建议接受成功（真实引擎写独立修订）');
+    const realRevAfter = (await rig.request('/docx/open?documentId=' + encodeURIComponent(contract.id))).body.revision;
+    assert.equal(realRevAfter, baseRealRev + 1, '真实文书随第一条接受升版');
+    // baseline 变更后旧版拒绝：以旧 expectedRevision（卡基线）接受第二条 → 真实引擎 CAS 409 拒旧版
+    await assert.rejects(() => reviews.acceptProposal({ reviewId: anchorReview.id, proposalId: anchorReview.issues[1].id, expectedRevision: baseRealRev }),
+      /已升版|拒绝旧版|新版本/, '等待期间 baseline 变更 → CAS 拒绝旧版 apply');
+    // 同 revision 成套导出：全部 skipped 仍入意见书
+    const failReview = await reviews.runReview({ documentId: docIdOf, revision: await refreshRev(), stance: 'C', depth: 'Light', checks: [],
+      execute: ({ batch }) => { if (batch.partNo === 0) throw new Error('整批跳过演练'); return []; } });
+    const exported = reviews.exportReviewSet({ reviewId: failReview.id });
+    assert.equal(exported.revision, failReview.baseRevision, '成套导出冻结同 revision');
+    assert.ok(exported.deliverables.opinion.skippedInOpinion.length === 1, '全部 skipped 批仍入意见书（具名说明，不假零风险）');
+    assert.ok(Array.isArray(exported.deliverables.edits) && Array.isArray(exported.deliverables.opinion.rows), '成套含意见书与修订 edits 清单');
+    assert.ok(exported.deliverables.derivedCopyNote.includes('派生副本'), '清洁稿派生副本声明在位');
+    // 批量实际成功/失败数量可见（不自动全接）
+    const anchorReview2 = await reviews.runReview({ documentId: docIdOf, revision: await refreshRev(), stance: 'C', depth: 'Standard', checks: [],
+      execute: ({ batch }) => (batch.partNo === 0 ? [
+        { quote: '合同总额为人民币 100 万元', replacement: '合同总额为人民币 110 万元', reason: '批量演练一（应成功）', severity: 'low' },
+        { quote: '不存在的引文xyz', replacement: 'x', reason: '批量演练二（应失败）', severity: 'low' },
+      ] : []) });
+    const batchResult = await reviews.acceptProposals({ reviewId: anchorReview2.id, proposalIds: [anchorReview2.issues[0].id, anchorReview2.issues[1].id], expectedRevision: baseRealRev });
+    assert.equal(batchResult.successCount, 1, '批量实际成功数量可见');
+    assert.ok(batchResult.failureCount >= 1 && batchResult.failedProposalIds.includes(anchorReview2.issues[1].id), '失败项具名保留（不自动按 AI 结论全接）');
+
+    // ===== U0298/A0144 卡片行为（源静态断言：两态标签/编辑分键/反馈未保存） =====
+    step('7 redline 卡交互行为标记');
+    const clientSource = readFileSync(join(clientDir, 'docs-client.js'), 'utf8');
+    for (const marker of ['已应用待审阅', '已接受（原生）', 'data-card-apply-redline', 'data-card-regen', 'data-card-save-clause',
+      'data-card-feedback-dislike', 'data-card-note', 'data-proposal-edit', 'data-feedback-unsaved', 'data-clause-append-playbook',
+      '重生成不覆盖律师编辑', '反馈未保存', '不自动拒绝']) {
+      assert.ok(clientSource.includes(marker), '客户端源应含本包卡片标记：' + marker);
+    }
+    const builtClient = readFileSync(join(clientDir, 'index.js'), 'utf8');
+    const escapedLiteral = text => text.replace(/[^\x00-\x7F]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    for (const marker of ['data-card-apply-redline', 'data-card-regen', 'data-clause-append-playbook', 'data-rung-insert', 'anchor_not_found']) {
+      assert.ok(builtClient.includes(marker) || builtClient.includes(escapedLiteral(marker)), '构建产物应含本包标记：' + marker);
+    }
+    // 检查入口：node --check 四文件
+    const { spawnSync } = await import('node:child_process');
+    for (const file of ['plugins/dsh-engine/docs/clauses.js', 'plugins/dsh-engine/docs/contract-reviews.js', 'plugins/dsh-engine/docs/contract-history.js', 'plugins/dsh-engine/cases/playbooks.js']) {
+      const check = spawnSync(process.execPath, ['--check', join(repo, file)], { encoding: 'utf8' });
+      assert.equal(check.status, 0, file + ' node --check 通过');
+    }
+  } finally {
+    await rig.close();
+  }
+});
