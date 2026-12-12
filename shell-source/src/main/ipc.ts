@@ -600,6 +600,12 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       id: taskId, expectedRevision: input.expectedRevision, clientRunId: `shell-${Date.now()}`,
     });
   });
+  // P14-W64 D015：claw:task:create-from-text 活跃死调用接通——此前通道已声明
+  // （channels.ts）且 preload createClawTaskFromText 已包装而主进程无 handler；
+  // 补同款薄转发（data-compliance:submit 形状）：渲染端 {text,...} 只转发到
+  // schedule-links 插件只读候选路由（零建单），确认建单由期限页走既有
+  // /scheduled-jobs/create，壳侧不写任何调度/消息算法。
+  put('claw:task:create-from-text', proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/jobs/prepare-from-text'));
   // P01-W01 D012：旧占位通道接通——薄转发到 workspace 插件的 intake/document-text
   // 异步作业（POST 开作业 → 轮询 jobs → completed 后整形为旧 UI 兼容回包），解析
   // 逻辑全在插件内，壳只做转发与取消传递。渲染端传 timeoutMs 时超时 abort 并调

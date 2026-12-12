@@ -54,7 +54,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountBoardFace, REMINDER_CATEGORIES } from './board.js'
-import { createScheduledJobsService } from './scheduled-jobs.js'
+import { createScheduledJobsService, prepareFromText } from './scheduled-jobs.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-schedule-links'
@@ -1595,5 +1595,20 @@ export function apply(ctx, config) {
   apiRoute('/scheduled-jobs/session/admit', ['POST'], async (request) => {
     // admit：只收当次已认证 Request 的 cookie/authorization 两头存调度器进程闭包
     return json(scheduler.admitSession(request))
+  })
+
+  // P14-W64（claw:task:create-from-text）：文本建单候选入口——只读：调
+  // scheduled-jobs.js 纯函数 prepareFromText 生成可编辑候选（歧义时间保待
+  // 填），零写库/零建单/零外写；确认建单走上方既有 /scheduled-jobs/create，
+  // 本包不新增创建路由。本路由无 ctx.schedule 依赖（原 claw 死调用的无效
+  // 依赖已迁掉）；缺入参的报错文案沿本文件 listScheduleTasks 的具名中文
+  // 降级文案形状（不静默、不裸抛英文）。
+  apiRoute('/jobs/prepare-from-text', ['POST'], async (request) => {
+    const body = await readBody(request)
+    const text = typeof body?.text === 'string' ? body.text : ''
+    if (text.trim() === '') {
+      throw scheduleLinksError('缺少待解析文本 text；请输入一句带时间/范围/目标任务的话', 400)
+    }
+    return json({ ok: true, ...prepareFromText(text, Date.now()) })
   })
 }

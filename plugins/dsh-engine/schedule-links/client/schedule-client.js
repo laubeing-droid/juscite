@@ -1103,6 +1103,8 @@ function ScheduledJobsTab() {
       ),
       h("div", { className: "juscite-schedule-actions" }, button("\u65B0\u5EFA\u5B9A\u65F6\u4EFB\u52A1", () => edit(), { className: "juscite-schedule-button primary", disabled: busy }))
     ),
+    // P14-W64：文本建单候选入口挂载点（只追加；onCreated 复用本页既有 load 刷新）
+    h(TextToJobPanel, { models, onCreated: load }),
     data?.runtimeStatus === "auth_paused" && h("p", { role: "status", className: "notice" }, "\u540E\u53F0\u767B\u5F55\u5DF2\u6682\u505C\uFF08401/403\uFF09\uFF1A\u5DF2\u505C\u53D1\u65B0\u4EFB\u52A1\uFF1B\u91CD\u65B0\u8FDB\u5165\u5E94\u7528\u767B\u5F55\u540E\u5C06\u81EA\u52A8\u8865\u6700\u8FD1\u4E00\u8F6E\u3002"),
     error && h("p", { role: "alert", className: "error" }, error),
     notice && h("p", { role: "status", className: "notice" }, notice),
@@ -1175,6 +1177,96 @@ function ScheduledJobsTab() {
         )))
       )
     )
+  );
+}
+var toLocalInput = (iso) => {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+};
+function TextToJobPanel({ models, onCreated }) {
+  const [text, setText] = useState(""), [parsed, setParsed] = useState(null), [drafts, setDrafts] = useState([]);
+  const [created, setCreated] = useState({}), [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+  const editDraft = (index, patch) => setDrafts((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
+  const parse = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setCreated({});
+    try {
+      const value = await request("/jobs/prepare-from-text", { text });
+      setParsed(value);
+      setDrafts((value.candidates || []).map((candidate) => ({ title: candidate.title, dueAtLocal: candidate.dueAt ? toLocalInput(candidate.dueAt) : "", workspaceRoot: "", modelId: "" })));
+      if ((value.candidates || []).length === 0) setNotice((value.ambiguities || []).join(" ") || "\u672A\u4ECE\u6587\u672C\u89E3\u6790\u51FA\u4EFB\u52A1\u5019\u9009\u3002");
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const confirmJob = async (index) => {
+    const draft = drafts[index] || {};
+    if (!draft.title?.trim() || !draft.modelId || !draft.workspaceRoot.trim()) {
+      setError("\u8BF7\u5148\u8865\u5168\u4EFB\u52A1\u76EE\u6807\u3001\u6A21\u578B\u4E0E\u5DE5\u4F5C\u533A\u76EE\u5F55\uFF0C\u518D\u786E\u8BA4\u5EFA\u5355");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const value = await request("/scheduled-jobs/create", {
+        title: draft.title,
+        prompt: draft.title,
+        workspaceRoot: draft.workspaceRoot.trim(),
+        modelId: draft.modelId,
+        mode: "agent",
+        schedule: draft.dueAtLocal ? { kind: "at", at: new Date(draft.dueAtLocal).toISOString() } : { kind: "manual" }
+      });
+      const job = value.job || {};
+      setCreated((current) => ({ ...current, [index]: job }));
+      setNotice("\u5DF2\u5EFA\u5355\uFF1A" + job.id + " \xB7 \u4E0B\u6B21\u8FD0\u884C " + (job.nextRunAt ? new Date(job.nextRunAt).toLocaleString("zh-CN") : "\u624B\u52A8\u8282\u594F\uFF0C\u65E0\u4E0B\u6B21\u8FD0\u884C"));
+      onCreated?.();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const candidates = parsed?.candidates || [];
+  return h(
+    "section",
+    { className: "juscite-schedule-detail", "aria-label": "\u4ECE\u6587\u672C\u5EFA\u4EFB\u52A1\uFF08\u5019\u9009\u786E\u8BA4\u540E\u624D\u5EFA\u5355\uFF09" },
+    h("h2", null, "\u4ECE\u6587\u672C\u5EFA\u4EFB\u52A1"),
+    h("p", { className: "muted" }, "\u7C98\u8D34\u4E00\u53E5\u5E26\u65F6\u95F4/\u8303\u56F4/\u76EE\u6807\u4EFB\u52A1\u7684\u8BDD\uFF1B\u5148\u751F\u6210\u53EF\u7F16\u8F91\u5019\u9009\uFF0C\u6B67\u4E49\u65F6\u95F4\u4FDD\u5F85\u586B\uFF08\u9AD8\u4EAE\uFF09\uFF0C\u9010\u6761\u786E\u8BA4\u540E\u624D\u771F\u6B63\u5EFA\u5355\uFF1B\u51C6\u5907\u8FC7\u7A0B\u96F6\u6A21\u578B\u5916\u5199\u3001\u96F6\u81EA\u52A8\u63D0\u4EA4\u3002"),
+    h(
+      "form",
+      { onSubmit: parse },
+      h("textarea", { required: true, rows: 2, value: text, onChange: (event) => setText(event.target.value), "aria-label": "\u5F85\u89E3\u6790\u4EFB\u52A1\u6587\u672C", placeholder: "\u4F8B\uFF1A\u4E0B\u5468\u4E09 10 \u70B9\u63D0\u9192\u6211\u63D0\u4EA4\u7B54\u8FA9", style: { width: "100%", maxWidth: 880 } }),
+      h("div", { className: "juscite-schedule-actions" }, h("button", { type: "submit", className: "juscite-schedule-button primary", disabled: busy || !text.trim() }, busy ? "\u89E3\u6790\u4E2D\u2026" : "\u751F\u6210\u5019\u9009"))
+    ),
+    error && h("p", { role: "alert", className: "error" }, error),
+    notice && h("p", { role: "status", className: "notice" }, notice),
+    (parsed?.ambiguities || []).length > 0 && candidates.length > 0 && h("ul", { className: "muted" }, parsed.ambiguities.map((line, i) => h("li", { key: i }, line))),
+    candidates.length ? h("ol", null, candidates.map((candidate, index) => {
+      const draft = drafts[index] || {}, receipt = created[index];
+      return h(
+        "li",
+        { key: index, "data-candidate-index": index },
+        h(
+          "div",
+          { className: "juscite-schedule-grid" },
+          h("label", null, "\u4EFB\u52A1\u76EE\u6807\uFF08\u53EF\u7F16\u8F91\uFF09", h("input", { value: draft.title || "", onChange: (event) => editDraft(index, { title: event.target.value }) })),
+          h("label", null, "\u8FD0\u884C\u65F6\u95F4", h("input", { type: "datetime-local", className: candidate.dueAt ? void 0 : "juscite-schedule-due-pending", value: draft.dueAtLocal || "", "aria-label": candidate.dueAt ? "\u8FD0\u884C\u65F6\u95F4" : "\u8FD0\u884C\u65F6\u95F4\uFF08\u5F85\u586B\uFF09", placeholder: candidate.dueAt ? "" : "\u65F6\u95F4\u5F85\u586B\uFF1A\u4EBA\u5DE5\u786E\u8BA4\u540E\u9009\u62E9", onChange: (event) => editDraft(index, { dueAtLocal: event.target.value }) })),
+          h("label", null, "\u6A21\u578B", h("select", { "aria-label": "\u6A21\u578B", value: draft.modelId || "", onChange: (event) => editDraft(index, { modelId: event.target.value }) }, h("option", { value: "" }, models.length ? "\u8BF7\u9009\u62E9\u6A21\u578B" : "\u6A21\u578B\u76EE\u5F55\u8BFB\u53D6\u4E2D\u2026"), models.map((id) => h("option", { key: id, value: id }, id)))),
+          h("label", null, "\u5DE5\u4F5C\u533A\u76EE\u5F55", h("input", { value: draft.workspaceRoot || "", placeholder: "\u672C\u673A\u5DE5\u4F5C\u533A\u7EDD\u5BF9\u8DEF\u5F84", onChange: (event) => editDraft(index, { workspaceRoot: event.target.value }) }))
+        ),
+        h("p", { className: "muted" }, "\u8BC6\u522B\u7247\u6BB5\uFF1A" + (candidate.range || "\u2014") + " \xB7 \u7F6E\u4FE1\uFF1A" + (candidate.confidence === "high" ? "\u9AD8\uFF08\u65E5\u671F\u4E0E\u65F6\u70B9\u660E\u786E\uFF09" : "\u4F4E\uFF08\u5F85\u4EBA\u5DE5\u786E\u8BA4\uFF09")),
+        receipt ? h("p", { role: "status", className: "notice", "data-created-job-id": receipt.id }, "\u5DF2\u5EFA\u5355\uFF1A" + receipt.id + " \xB7 \u4E0B\u6B21\u8FD0\u884C " + (receipt.nextRunAt ? new Date(receipt.nextRunAt).toLocaleString("zh-CN") : "\u624B\u52A8\u8282\u594F\uFF0C\u65E0\u4E0B\u6B21\u8FD0\u884C")) : h("div", { className: "juscite-schedule-actions" }, h("button", { type: "button", className: "juscite-schedule-button primary", disabled: busy || !draft.title?.trim() || !draft.modelId || !draft.workspaceRoot?.trim(), onClick: () => {
+          void confirmJob(index);
+        } }, busy ? "\u5EFA\u5355\u4E2D\u2026" : "\u786E\u8BA4\u5EFA\u5355"))
+      );
+    })) : null
   );
 }
 var caseScheduleKinds = { motion: "\u52A8\u8BAE", evidence: "\u8BC1\u636E", deadline: "\u671F\u9650\u8DDF\u8E2A", external: "\u7B49\u5F85\u5916\u90E8", meeting: "\u4F1A\u8BBF", other: "\u5176\u4ED6\u529E\u6848\u4E8B\u9879" };
@@ -1398,6 +1490,8 @@ var css = `
     .juscite-schedule-editor,.juscite-schedule-detail{border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface-card);padding:18px;margin:18px 0}.juscite-schedule-editor h2{font-size:17px;margin:0 0 16px}.juscite-schedule-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:880px}.juscite-schedule-grid label,.juscite-schedule-filters label{display:flex;flex-direction:column;gap:6px;font-size:12px;min-width:0}.juscite-schedule-grid .wide{grid-column:1/-1}.juscite-schedule-grid label.inline{flex-direction:row;align-items:center}.juscite-schedule-page input,.juscite-schedule-page select,.juscite-schedule-page textarea{font:inherit;padding:8px 10px;min-height:36px;border:1px solid var(--ds-border);border-radius:6px;background:var(--ds-surface-card);color:var(--ds-text);max-width:100%}.juscite-schedule-page input[type=checkbox]{min-height:0}.juscite-schedule-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.juscite-schedule-confirm{display:flex;align-items:center;gap:8px;margin:14px 0;font-size:13px}.juscite-schedule-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:20px 0 14px}.juscite-schedule-filters label{min-width:135px}.juscite-schedule-calculation{margin:16px 0;padding:14px;background:var(--ds-accent-soft);border-radius:6px;font-size:13px;line-height:1.7}.juscite-schedule-calculation h3{margin:0 0 10px;font-size:16px}.juscite-schedule-calculation p{margin:7px 0}.juscite-schedule-calculation small{display:block;color:var(--ds-text-muted)}.juscite-schedule-calculation a{color:var(--ds-accent)}.juscite-schedule-history{padding:10px 0;border-top:1px solid var(--ds-border)}.juscite-schedule-page summary{cursor:pointer;line-height:1.8;font-size:13px}
     .juscite-schedule-table-wrap{border:1px solid var(--ds-border);border-radius:8px;overflow:auto;background:var(--ds-surface-card)}.juscite-schedule-page table{border-collapse:collapse;width:100%;font-size:13px;min-width:760px}.juscite-schedule-page th,.juscite-schedule-page td{text-align:left;vertical-align:top;padding:13px 12px;border-bottom:1px solid var(--ds-border-muted)}.juscite-schedule-page th{font-weight:500;color:var(--ds-text-muted);white-space:nowrap}.juscite-schedule-page tr:last-child td{border-bottom:0}.juscite-schedule-page td small{display:block;margin-top:5px;color:var(--ds-text-muted);font-size:11px}.juscite-schedule-page td .juscite-schedule-actions{margin:0;min-width:210px}.juscite-schedule-page td button{font-size:11px;padding:4px 7px;min-height:29px}.juscite-schedule-empty{padding:28px 16px;text-align:center;color:var(--ds-text-muted);font-size:13px}.juscite-schedule-footer{display:flex;justify-content:space-between;gap:12px;align-items:center;color:var(--ds-text-muted);font-size:12px;padding-top:4px}.juscite-schedule-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}
     @media(max-width:640px){.juscite-schedule-page{padding:16px}.juscite-schedule-heading{align-items:flex-start}.juscite-schedule-grid{grid-template-columns:1fr}.juscite-schedule-grid .wide{grid-column:auto}.juscite-schedule-filters{display:grid;grid-template-columns:1fr 1fr}.juscite-schedule-filters label{min-width:0}.juscite-schedule-page table{min-width:0}.juscite-schedule-page thead{display:none}.juscite-schedule-page tr{display:block;border-bottom:1px solid var(--ds-border);padding:10px 12px}.juscite-schedule-page td{display:block;padding:5px 0;border:0}.juscite-schedule-page td:before{content:attr(data-label);display:inline-block;min-width:85px;font-size:11px;color:var(--ds-text-muted)}.juscite-schedule-page td small{display:inline-block;margin:0 0 0 8px}.juscite-schedule-page td .juscite-schedule-actions{min-width:0;margin-top:5px}}
+    /* P14-W64 \u6587\u672C\u5EFA\u5355\u5019\u9009\uFF1A\u65F6\u95F4\u5F85\u586B\u9879\u9AD8\u4EAE */
+    .juscite-schedule-due-pending{border-color:var(--ds-accent);background:var(--ds-accent-soft);box-shadow:inset 0 0 0 1px var(--ds-accent)}
   `;
 var calendarCss = `
     .juscite-calendar-page{max-width:1540px}.juscite-calendar-clock{font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:1px}.juscite-calendar-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:18px 0}.juscite-calendar-toolbar [aria-pressed=true],.juscite-calendar-tabs [aria-selected=true]{color:var(--ds-accent);border-color:var(--ds-accent);background:var(--ds-accent-soft)}.juscite-calendar-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}.juscite-calendar-monthnav{display:flex;align-items:center;gap:12px;margin:8px 0 14px}.juscite-calendar-monthnav h2{font-size:18px;font-weight:550;margin:0 4px}.juscite-calendar-grid{border:1px solid var(--ds-border);border-radius:8px;overflow:hidden;background:var(--ds-surface-card)}.juscite-calendar-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.juscite-calendar-week [role=columnheader]{text-align:center;font-size:12px;color:var(--ds-text-muted);padding:10px 0;background:var(--ds-surface-hover)}.juscite-calendar-day{font:inherit;min-width:0;min-height:90px;text-align:left;padding:9px 7px;background:var(--ds-surface-card);border:0;border-top:1px solid var(--ds-border-muted);border-right:1px solid var(--ds-border-muted);color:var(--ds-text);cursor:pointer;position:relative}.juscite-calendar-day:nth-child(7){border-right:0}.juscite-calendar-day:hover{background:var(--ds-surface-hover)}.juscite-calendar-day[aria-selected=true]{background:var(--ds-accent-soft);box-shadow:inset 0 0 0 2px var(--ds-accent)}.juscite-calendar-day[aria-current=date] .juscite-calendar-date{font-weight:700;color:var(--ds-accent)}.juscite-calendar-day.outside{color:var(--ds-text-muted);background:var(--ds-surface-hover)}.juscite-calendar-date{display:flex;align-items:center;justify-content:space-between;font-variant-numeric:tabular-nums}.juscite-calendar-day em{font-size:10px;font-style:normal;padding:1px 3px;border-radius:3px}.juscite-calendar-day .holiday{color:var(--ds-danger);background:var(--ds-surface-hover)}.juscite-calendar-day .makeup{color:var(--ds-accent);background:var(--ds-accent-soft)}.juscite-calendar-day small{font-size:10px;display:block;margin:5px 0;color:var(--ds-text-muted)}.juscite-calendar-badges{display:flex;flex-wrap:wrap;gap:3px}.juscite-calendar-badges i{font-style:normal;font-size:9px;white-space:nowrap;color:var(--ds-accent);background:var(--ds-accent-soft);padding:1px 3px;border-radius:3px}.juscite-calendar-daypanel{float:none;width:auto;padding:16px;border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface-card);max-height:710px;overflow:auto}.juscite-calendar-daypanel h2{font-size:14px}.juscite-calendar-item{padding:12px 0;border-bottom:1px solid var(--ds-border-muted);font-size:12px;line-height:1.7;overflow-wrap:anywhere}.juscite-calendar-item:last-child{border:0}.juscite-calendar-item strong{font-weight:550}.juscite-calendar-item p{color:var(--ds-text-muted);margin:4px 0}.juscite-calendar-item button{font-size:11px;padding:4px 7px;min-height:28px}.juscite-calendar-bottom{align-items:start;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin-top:20px}.juscite-calendar-culture,.juscite-calendar-weekpanel{padding:18px;border:1px solid var(--ds-border);border-radius:8px;background:var(--ds-surface-card);font-size:12px;line-height:1.8}.juscite-calendar-bottom h2{font-size:16px;font-weight:550;margin:0 0 12px}.juscite-calendar-bottom h3{font-size:14px;font-weight:550}.juscite-calendar-weekpanel{max-height:650px;overflow:auto}.juscite-calendar-culture a{color:var(--ds-accent)}.juscite-calendar-search{display:flex;flex-direction:column;gap:8px;font-size:12px;max-width:500px;margin:18px 0}.juscite-calendar-tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}.juscite-calendar-sort{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;white-space:nowrap}.juscite-calendar-page table{min-width:1100px}.juscite-calendar-page td .juscite-schedule-actions{min-width:260px}

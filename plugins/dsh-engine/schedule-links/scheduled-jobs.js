@@ -803,3 +803,114 @@ export function createScheduledJobsService({ db, clock, transport }) {
     tick, recoverRuns, admitSession, close,
   }
 }
+
+/* ------------------------------------------------- 文本建单候选（P14-W64） */
+
+/** P14-W64 任务意图词闭集：无任何意图词的文本视为纯闲聊，不建任务候选。 */
+const TASK_INTENT_RE = /提醒|记得|安排|创建任务|建任务|提交|完成|办理|处理|跟踪|发送|递交|会见|开会|会议|归档|整理|汇报|回复|回电话|审查|出具|起草|缴费/
+
+/** P14-W64 法院/通知方字样闭集：命中即不因文本出现日期自动安排，时间一律保
+ * 待填（「答辩/举证」是律师自身动作、不在此列，「提交答辩」照常按明确时间出候选）。 */
+const COURT_TERMS = /法院|开庭|庭审|传票|宣判|送达|合议庭/
+
+/** P14-W64 歧义时间词闭集：不指向具体时点的相对词，候选 dueAt 保待填（null）。 */
+const AMBIGUOUS_TIME_RE = /(尽快|尽早|稍后|近期|月底前|月底|月初|年底前|年底|年内|下班前|周末前|过两天|改天)/
+
+/** P14-W64 相对日期词→日偏移（本地时区按 now 锚推算）。 */
+const RELATIVE_DAYS = { 今天: 0, 明天: 1, 后天: 2, 大后天: 3 }
+
+/** P14-W64 周几名称闭集（周一=1…周六=6、周日=7）。 */
+const WEEKDAY_NAMES = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 }
+
+/**
+ * P14-W64（claw:task:create-from-text）从一句任务文本拟建定时任务候选——纯
+ * 函数：只做本地字符串解析，零写库/零建单/零网络外写；候选须经用户确认
+ * 时间/范围/目标后走既有 /scheduled-jobs/create 才真正建单（本函数不碰
+ * createScheduledJobsService 的任何状态）。时间解析口径：日期与时点都明确
+ * 才给 dueAt（本地时区 ISO，如「下周三 10 点」「明天 15 点」「2026-12-20
+ * 9 点」）；只含「尽快/月底前」一类相对词、只有日期缺时点、或文本含法院
+ * 字样时 dueAt 一律保待填（null）并在 ambiguities 说明，不猜具体时点；含
+ * 法院字样即使日期明确也不给 dueAt（绝不因文本出现日期就自动安排发法院）。
+ * 无任务意图词（纯闲聊）或空文本返回空 candidates 与说明。
+ * @param {string} text 用户输入的一句任务文本。
+ * @param {number} [now] 解析锚点毫秒时间戳（默认 Date.now()；注入以便纯函数可测）。
+ * @returns {{ candidates: Array<{title: string, dueAt: string|null, range: string,
+ *   confidence: 'high'|'low'}>, ambiguities: string[] }}
+ */
+export function prepareFromText(text, now = Date.now()) {
+  const raw = typeof text === 'string' ? text.trim() : ''
+  if (raw === '' || !TASK_INTENT_RE.test(raw)) {
+    return { candidates: [], ambiguities: [raw === ''
+      ? '未提供文本；请输入一句带时间/范围/目标任务的话，例如「下周三 10 点提醒我提交答辩」。'
+      : '未从文本解析出目标任务或时间（例如「下周三 10 点提醒我提交答辩」）；纯闲聊不建任务候选。'] }
+  }
+  const anchor = new Date(now)
+  const atStartOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  // 时点（本地时区）：[时段] HH 点/时 [:MM 分]；HH:MM；无时点返回 null。
+  const readTime = (source) => {
+    const matched = /(上午|早上|凌晨|下午|傍晚|晚上)?\s*(\d{1,2})\s*[点时](?::\s*(\d{1,2})\s*分?)?|(\d{1,2})[:：](\d{2})/.exec(source)
+    if (!matched) return null
+    const meridiem = matched[1] || ''
+    let hour = Number(matched[2] ?? matched[4])
+    const minute = Number(matched[3] ?? matched[5] ?? 0)
+    if (!Number.isInteger(hour) || hour > 24 || !Number.isInteger(minute) || minute > 59) return null
+    if ((meridiem === '下午' || meridiem === '傍晚' || meridiem === '晚上') && hour < 12) hour += 12
+    if (meridiem === '凌晨' && hour === 12) hour = 0
+    if (hour === 24) hour = 0
+    return { hour, minute, text: matched[0].trim() }
+  }
+  // 日期（本地时区）：YYYY-MM-DD、YYYY年M月D日、M月D日、相对词（今天/明天/
+  // 后天/大后天/下周X/周X）；无日期返回 null。「下周X」只在该日尚未过时才
+  // 另加一周（已过时下一个该日即下周）。
+  const readDate = (source) => {
+    const absolute = /(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?|(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(source)
+    if (absolute) {
+      const year = absolute[1] !== undefined ? Number(absolute[1]) : anchor.getFullYear()
+      const month = Number(absolute[2] ?? absolute[4])
+      const day = Number(absolute[3] ?? absolute[5])
+      const date = new Date(year, month - 1, day)
+      if (Number.isNaN(date.getTime()) || date.getMonth() !== month - 1 || date.getDate() !== day) return null
+      return { date, text: absolute[0] }
+    }
+    const relative = /(今天|明天|后天|大后天)|(下?)周([一二三四五六日天])/.exec(source)
+    if (relative) {
+      const date = atStartOfDay(anchor)
+      if (relative[1]) { date.setDate(date.getDate() + RELATIVE_DAYS[relative[1]]); return { date, text: relative[1] } }
+      const weekday = WEEKDAY_NAMES[relative[3]]
+      const todayIndex = date.getDay() === 0 ? 7 : date.getDay()
+      const delta = (weekday - todayIndex + 7) % 7
+      const offset = delta === 0 ? (relative[2] === '下' ? 7 : 0)
+        : relative[2] === '下' && todayIndex < weekday ? delta + 7 : delta
+      date.setDate(date.getDate() + offset)
+      return { date, text: relative[0] }
+    }
+    return null
+  }
+  const hasCourt = COURT_TERMS.test(raw)
+  const ambiguous = AMBIGUOUS_TIME_RE.exec(raw)
+  const datePart = readDate(raw)
+  const timePart = readTime(raw)
+  const matchedSpans = [datePart?.text, timePart?.text, ambiguous?.[1]].filter(Boolean)
+  // 目标短语：原文移去识别出的时间片段与前导客套词后即为标题；全空回落原文。
+  let title = raw
+  for (const span of matchedSpans) title = title.replace(span, ' ')
+  title = title.replace(/^[，。！？,.\s]*(请|麻烦|帮忙|帮我|帮我一下|记得|提醒我?)+/u, '').replace(/[，。！？,.\s]+/gu, ' ').trim()
+  if (title === '') title = raw.replace(/[，。！？,.\s]+/gu, ' ').trim()
+  const ambiguities = []
+  let dueAt = null
+  let confidence = 'low'
+  if (datePart !== null && timePart !== null && !hasCourt) {
+    dueAt = new Date(datePart.date.getFullYear(), datePart.date.getMonth(), datePart.date.getDate(), timePart.hour, timePart.minute).toISOString()
+    confidence = 'high'
+  } else if (hasCourt) {
+    ambiguities.push('文本含法院/诉讼事项：不因文本出现日期自动安排；请按法院通知人工确认时间后填写再建单。')
+    if (datePart !== null) ambiguities.push(`识别到日期「${datePart.text}」但已保待填（dueAt=null）。`)
+  } else if (ambiguous !== null) {
+    ambiguities.push(`时间短语「${ambiguous[1]}」不指向具体时点，保留待填（dueAt=null）；请人工确认后填写。`)
+  } else if (datePart !== null) {
+    ambiguities.push(`只识别到日期「${datePart.text}」、未指定时点，保留待填（dueAt=null）。`)
+  } else {
+    ambiguities.push('未识别到时间或范围；候选已保待填（dueAt=null），请人工确认时间后填写再建单。')
+  }
+  return { candidates: [{ title, dueAt, range: matchedSpans.join(' ') || '', confidence }], ambiguities }
+}

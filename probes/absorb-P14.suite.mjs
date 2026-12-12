@@ -534,3 +534,118 @@ section('P14-W71', '知识库小口：语料库投票反馈与 sink 受权写契
     await rig.close();
   }
 });
+
+section('P14-W64', '定时任务文本建单入口（claw:task:create-from-text）', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { prepareFromText } = await import('../plugins/dsh-engine/schedule-links/scheduled-jobs.js');
+
+  const rig = await absorbRig({ plugins: ['schedule-links'] });
+  try {
+    const asciiEscaped = (text) => Array.from(text).map((ch) => (ch.codePointAt(0) > 126 ? '\\u' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : ch)).join('');
+    const listTotal = async () => {
+      const response = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/list');
+      assert.equal(response.status, 200);
+      return (await response.json()).total;
+    };
+
+    // ── 预期：明时间文本生成完整候选（纯函数直接 import；合成锚 2026-12-12 周六 UTC 02:00）──
+    const anchor = Date.parse('2026-12-12T02:00:00.000Z');
+    const clear = prepareFromText('下周三 10 点提醒我提交答辩', anchor);
+    assert.equal(clear.candidates.length, 1, 'clear-time text yields exactly one candidate');
+    const candidate = clear.candidates[0];
+    assert.ok(candidate.title.includes('答辩'), 'candidate title keeps the goal phrase: ' + candidate.title);
+    assert.ok(typeof candidate.dueAt === 'string' && Number.isFinite(Date.parse(candidate.dueAt)), 'candidate dueAt is a valid ISO string');
+    const due = new Date(candidate.dueAt);
+    assert.ok(due.getTime() > anchor, 'candidate dueAt is in the future');
+    assert.equal(due.getDay(), 3, 'candidate dueAt lands on Wednesday (local)');
+    assert.equal(due.getHours(), 10, 'candidate dueAt lands on 10 oclock (local)');
+    const diffDays = (due.getTime() - new Date(anchor).setHours(0, 0, 0, 0)) / 86400000;
+    assert.ok(diffDays >= 3 && diffDays <= 9, 'next Wednesday within 3..9 days: ' + diffDays);
+    assert.ok(candidate.range.includes('下周三'), 'candidate range quotes the recognized time phrase');
+    assert.equal(candidate.confidence, 'high', 'clear date+time candidate is high confidence');
+
+    // ── 预期：歧义时间保待填不猜 ──
+    for (const text of ['尽快提醒我回电话', '月底前提交证据清单']) {
+      const ambiguous = prepareFromText(text, anchor);
+      assert.equal(ambiguous.candidates.length, 1, 'ambiguous text still yields one editable candidate: ' + text);
+      assert.equal(ambiguous.candidates[0].dueAt, null, 'ambiguous time stays to-be-filled (dueAt=null): ' + text);
+      assert.equal(ambiguous.candidates[0].confidence, 'low', 'ambiguous candidate is low confidence');
+      assert.ok(ambiguous.ambiguities.length > 0 && ambiguous.ambiguities.join('').includes('待填'), 'ambiguity note explains the to-be-filled field');
+    }
+
+    // ── 预期：含法院字样绝不因文本出现日期就自动安排（日期明确也保待填）──
+    const court = prepareFromText('法院通知 2026-12-20 9 点开庭，记得安排', anchor);
+    assert.equal(court.candidates.length, 1, 'court-flavored text yields an editable candidate only');
+    assert.equal(court.candidates[0].dueAt, null, 'court date is never auto-scheduled');
+    assert.ok(court.ambiguities.join('').includes('法院'), 'ambiguity note names the court discipline');
+
+    // ── 预期：纯闲聊返回空候选与说明 ──
+    const chat = prepareFromText('今天天气真不错啊', anchor);
+    assert.deepEqual(chat.candidates, [], 'pure smalltalk yields no candidates');
+    assert.ok(chat.ambiguities.length > 0, 'smalltalk returns an explanation');
+
+    // ── rig 挂载面：候选路由合成请求（只读不建单：prepare 前后 total 不变）──
+    const totalBefore = await listTotal();
+    const prepared = await rig.request('/jobs/prepare-from-text', { text: '明天 15 点跟踪执行款到账' }, 'schedule-links');
+    assert.equal(prepared.status, 200, 'candidate route answers on the mounted plugin');
+    assert.equal(prepared.body.ok, true);
+    assert.equal(prepared.body.candidates.length, 1);
+    assert.ok(prepared.body.candidates[0].dueAt, 'route returns a concrete dueAt for a clear time');
+    assert.equal(await listTotal(), totalBefore, 'prepare-from-text never creates a job on its own (zero auto-submit)');
+
+    // ── 确认建单走既有创建路由：同一任务 ID 与下次运行可见 ──
+    const dueAt = prepared.body.candidates[0].dueAt;
+    const createResponse = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/create', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: '跟踪执行款到账', prompt: '跟踪执行款到账', workspaceRoot: join(rig.root, 'synth-ws'), modelId: 'synthetic-model', schedule: { kind: 'at', at: dueAt } }),
+    });
+    const created = await createResponse.json();
+    assert.equal(createResponse.status, 200);
+    assert.ok(String(created.job?.id || '').startsWith('job_'), 'explicit confirmation creates exactly one job and returns its id');
+    assert.equal(created.job.nextRunAt, dueAt, 'nextRunAt equals the confirmed at time');
+    assert.equal(await listTotal(), totalBefore + 1, 'list grows by exactly one after explicit confirmation');
+    const detailResponse = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/get?id=' + encodeURIComponent(created.job.id));
+    const detail = await detailResponse.json();
+    assert.equal(detail.job?.id, created.job.id, 'same task id readable from the task manager data');
+    assert.equal(detail.job?.nextRunAt, dueAt, 'next run visible in the task manager data');
+
+    // ── 预期：缺平台依赖时显式不可用文案（调度器未 admit：手动运行具名 409）──
+    const runResponse = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/run', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: created.job.id, expectedRevision: created.job.revision, clientRunId: 'synthetic-run' }),
+    });
+    const runBody = await runResponse.json();
+    assert.equal(runResponse.status, 409);
+    assert.ok(String(runBody.error || '').includes('本机业务会话未接通'), 'named unavailable message: ' + runBody.error);
+
+    // ── 必补场景：重启恢复（同 owner 持久记录：reopen 后同一任务仍在）──
+    await rig.reopen();
+    const restartedResponse = await fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-schedule-links/scheduled-jobs/get?id=' + encodeURIComponent(created.job.id));
+    assert.equal(restartedResponse.status, 200);
+    const restarted = await restartedResponse.json();
+    assert.equal(restarted.job?.id, created.job.id, 'job restored from the same-owner persistent store after restart');
+    assert.equal(restarted.job?.nextRunAt, dueAt, 'nextRunAt survives the restart');
+
+    // ── 通道接线静态断言：ipc.ts 薄转发在位、channels.ts 通道已声明 ──
+    const ipcSource = readFileSync(join(rig.repo, 'shell-source/src/main/ipc.ts'), 'utf8');
+    assert.ok(ipcSource.includes("put('claw:task:create-from-text', proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/jobs/prepare-from-text'))"), 'ipc.ts registers the thin proxy for the dead channel');
+    const channelsSource = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8');
+    assert.ok(channelsSource.includes("'claw:task:create-from-text'"), 'channel stays declared in INVOKE_CHANNELS');
+
+    // ── UI 断言：期限页定时任务子页含「从文本建任务」入口、时间待填高亮、既有创建动作 ──
+    const clientSource = readFileSync(join(rig.repo, 'plugins/dsh-engine/schedule-links/client/schedule-client-source.js'), 'utf8');
+    assert.ok(clientSource.includes('从文本建任务'), 'deadline page has the create-from-text entry');
+    assert.ok(clientSource.includes('/jobs/prepare-from-text'), 'entry calls the candidate route');
+    assert.ok(clientSource.includes('/scheduled-jobs/create'), 'confirmation reuses the existing create action');
+    assert.ok(clientSource.includes('juscite-schedule-due-pending'), 'to-be-filled time input is highlighted');
+    const clientBundle = readFileSync(join(rig.repo, 'plugins/dsh-engine/schedule-links/client/schedule-client.js'), 'utf8');
+    assert.ok(clientBundle.includes('/jobs/prepare-from-text'), 'built bundle carries the candidate route');
+    assert.ok(clientBundle.includes('从文本建任务') || clientBundle.includes(asciiEscaped('从文本建任务')), 'built bundle carries the entry title');
+    assert.ok(clientBundle.includes('juscite-schedule-due-pending'), 'built bundle keeps the highlight class');
+  } finally {
+    await rig.close();
+  }
+});
