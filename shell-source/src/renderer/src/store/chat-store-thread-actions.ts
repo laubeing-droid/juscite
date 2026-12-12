@@ -463,6 +463,13 @@ export function createThreadActions(
     const overrideModel = overrides?.model?.trim()
     const composerModel =
       queued?.model ?? overrideModel ?? (get().route === 'claw' && clawModel ? clawModel : get().composerModel.trim())
+    const { route, composerProviderId, composerModelGroups } = get();
+    const scopedSelection = route !== 'claw' && !queued && !overrideModel && composerProviderId && composerModel && composerModel !== 'auto';
+    if (scopedSelection && !composerModelGroups.some(group => group.providerId === composerProviderId && group.modelIds.includes(composerModel))) {
+      set({ error: '所选模型已失效，请重新选择模型或选择自动。', runtimeErrorDetail: null });
+      return false;
+    }
+    const wireModel = scopedSelection ? `${composerProviderId}::${composerModel}` : composerModel;
     const reasoningEffort = queued?.reasoningEffort ?? overrides?.reasoningEffort?.trim()
     const userModelChip =
       queued?.modelLabel ?? overrides?.modelLabel ?? optimisticUserModelLabel(composerModel, threadSnap?.model)
@@ -600,7 +607,7 @@ export function createThreadActions(
       const runtimeDisplayText = channel ? displayText : userDisplayText
       const { turnId, userMessageItemId } = await p.sendUserMessage(activeThreadId, runtimeText, {
         mode,
-        ...(composerModel ? { model: composerModel } : {}),
+        ...(wireModel ? { model: wireModel } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
         ...(runtimeDisplayText ? { displayText: runtimeDisplayText } : {}),
         ...((queued?.guiPlan ?? overrides?.guiPlan) ? { guiPlan: queued?.guiPlan ?? overrides?.guiPlan } : {}),

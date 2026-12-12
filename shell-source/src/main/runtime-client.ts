@@ -140,7 +140,7 @@ interface SupervisorOptions {
    * snapshot would capture ciphertext and fail the provider with 401).
    * Values travel ONLY in the child process environment - never logged.
    */
-  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string; imageInput?: boolean; searchMode?: string; pricing?: string };
+  provider: () => { apiKey: string; baseUrl: string; model: string; endpointFormat: string; profileId?: string; models?: string[]; imageInput?: boolean; searchMode?: string; pricing?: string };
   /**
    * 批2-03（issue #14）壳↔runtime 密文桥：父子 IPC 消息 handler。在位时子进程
    * 以第 4 stdio 通道 'ipc' spawn（缺省保持原三通道，spawn 形态不变），本类只
@@ -434,6 +434,8 @@ export class RuntimeSupervisor {
       providerEnv.JUSCITE_BASE_URL = prov.baseUrl || '';
       providerEnv.JUSCITE_MODEL = prov.model || '';
       providerEnv.JUSCITE_ENDPOINT_FORMAT = prov.endpointFormat || '';
+      providerEnv.JUSCITE_MODEL_PROFILE_ID = prov.profileId || '';
+      if (prov.models) providerEnv.JUSCITE_MODEL_PROFILE_MODELS = prov.models.join('\n');
       // P05-W21（A0625）：网络搜索档位（Off 缺省；provider-native/existing-tool）。
       providerEnv.JUSCITE_SEARCH_MODE = prov.searchMode || '';
       providerEnv.JUSCITE_MODEL_PRICING = prov.pricing || '';
@@ -772,7 +774,7 @@ export class RuntimeSupervisor {
    * Shape and timeouts mirror the artifact's `runtimeRequestViaHost`:
    *   - returns `{ ok, status, body: <raw text> }`
    *   - `Accept: application/json`, `Content-Type` only when a body is present
-   *   - timeout 60s for POST, 15s otherwise
+   *   - 60s for POST (100s for model concurrency reports), 15s otherwise
    *   - a failed GET retries ONCE after a runtime ensure (the artifact did the
    *     same, because a suspended runtime can answer late)
    * Non-2xx is NOT an exception: the renderer renders runtime error codes
@@ -796,7 +798,8 @@ export class RuntimeSupervisor {
         method: verb,
         headers,
         ...(hasBody ? { body: body as string } : {}),
-        timeoutMs: verb === 'POST' ? 60_000 : 15_000,
+        timeoutMs: verb === 'POST' && path === '/v1/juscite.settings.book/model-concurrency-test'
+          ? 100_000 : verb === 'POST' ? 60_000 : 15_000,
         onSetCookie: cookies => {
           for (const cookie of cookies) {
             const pair = cookie.split(';')[0] || '';

@@ -1,5 +1,4 @@
 import type i18next from 'i18next'
-import { DEFAULT_JUSCITE_MODEL } from '@shared/app-settings'
 import type { AppSettingsV1 } from '@shared/app-settings'
 import type { ModelProviderModelGroup } from '@shared/ds-gui-api'
 import { rendererRuntimeClient } from '../agent/runtime-client'
@@ -46,8 +45,6 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
     get,
     i18n,
     persistComposerModel,
-    readStoredComposerModel,
-    mergeComposerPickList,
     getComposerModelLoadPromise,
     setComposerModelLoadPromise,
     applyTheme,
@@ -107,7 +104,7 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
             // providerId 变更（凭据域换厂商：端点/密钥经 spawn env 进子进程）
             // 才显式强制重启；与点击重连的健康优先语义分道——绝不因读取/健康
             // 请求重启健康进程。
-            if (settings.agents.juscite.providerId !== providerId) {
+            if (settings.agents.juscite.providerId !== providerId || !get().composerModelGroups.some(group => group.providerId === providerId && group.modelIds.includes(settings.agents.juscite.model))) {
               await rendererRuntimeClient.reconnectRuntime({ forceRestart: true })
             }
           }
@@ -135,32 +132,18 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
       const task = (async () => {
         const settings = await rendererRuntimeClient.getSettings()
         const jusciteRuntime = settings.agents.juscite
-        // A04 ChatGPT 账号登录面砍除（2026-11-24 #100）：原 authMode==='chatgpt'
-        // 的 ChatGPT 模型分支（getCodexAuthStatus 拉账号模型表）随登录面退役，
-        // composer 恒走 API provider 模型目录。
-        const res = await window.dsGui.fetchUpstreamModels()
-        const pick = mergeComposerPickList(res.ok, res.ok ? res.modelIds : [])
-        const groups = res.ok ? res.modelGroups ?? [] : []
-        const allowed = new Set(pick)
-        set((state) => {
-          let model = state.composerModel
-          if (model !== '' && !allowed.has(model)) {
-            model = readStoredComposerModel(pick)
-          }
-          if (model !== '' && !allowed.has(model)) model = ''
-          // 默认不再是"自动"：没存过、或存的已不可用时，落到明确的
-          // deepseek-flash。'auto' 仍可在选择器里手动选。
-          if (model === '' && allowed.has(DEFAULT_JUSCITE_MODEL)) {
-            model = DEFAULT_JUSCITE_MODEL
-          }
-          if (model !== state.composerModel) persistComposerModel(model)
-          return {
-            composerPickList: pick,
-            composerModel: model,
-            composerProviderId: jusciteRuntime.providerId,
-            composerModelGroups: groups
-          }
-        })
+        const groups: ModelProviderModelGroup[] = settings.provider.providers.flatMap((profile, index) => {
+          const configured = settings.credentialStatus?.[`provider.providers[${index}].apiKey`]?.configured ?? Boolean(profile.apiKey.trim());
+          if (!configured || !profile.baseUrl.trim() || !profile.models.length) return [];
+          return [{ providerId: profile.id, label: profile.name, modelIds: profile.models }];
+        });
+        const pick = [...new Set(groups.flatMap(group => group.modelIds))];
+        set(state => ({
+          composerPickList: pick,
+          composerModel: state.composerModel || jusciteRuntime.model,
+          composerProviderId: state.composerProviderId || jusciteRuntime.providerId,
+          composerModelGroups: groups,
+        }));
       })().finally(() => {
         setComposerModelLoadPromise(null)
       })

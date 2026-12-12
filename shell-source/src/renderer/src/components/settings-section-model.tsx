@@ -5,6 +5,7 @@ import {
   type ModelProviderProfileV1
 } from '@shared/app-settings'
 import { modelProviderProfilePatch } from './settings-utils'
+import { rendererRuntimeClient } from '../agent/runtime-client'
 import { SecretInput } from './settings-controls'
 import { McpSettingsSection } from './settings-section-mcp'
 import { SlotOutlet, useSlotEntries } from '../slots/SlotOutlet'
@@ -16,6 +17,8 @@ const pricingFields = [
   ['cacheReadPerMillion', '缓存读取单价（可选）'], ['unitTokens', '计价令牌数'],
   ['source', '价目来源'], ['version', '价目版本'],
 ] as const
+const modelProbeRoute = '/v1/juscite.settings.book/model-concurrency-test'
+type ProbeResult = { count: number; succeeded: number; failed: number; peak: number; errors: Record<string, number> }
 const blankPrice = {
   currency: 'USD', inputPerMillion: '', outputPerMillion: '', cacheReadPerMillion: '',
   unitTokens: '1000000', source: '', version: '',
@@ -48,6 +51,19 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
   const [defaultModel, setDefaultModel] = useState<string>(active.id === selected ? juscite.model : '')
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(''), [error, setError] = useState('')
   const [pricing, setPricing] = useState(blankPrice)
+  const [probeResult, setProbeResult] = useState<ProbeResult | null>(null)
+  async function testConcurrency(): Promise<void> {
+    const state = await rendererRuntimeClient.runtimeRequest(modelProbeRoute, 'GET')
+    if (!state.ok) throw new Error('运行配置不可用，请先连接运行时。')
+    const { limit, running } = JSON.parse(state.body) as { limit: number; running: boolean }
+    if (running) throw new Error('已有一轮并发测试正在运行。')
+    const reply = await rendererRuntimeClient.runtimeRequest(modelProbeRoute, 'POST', JSON.stringify({ count: limit }))
+    if (!reply.ok) {
+      const labels: Record<number, string> = { 409: '并发测试正在运行或有效限额已变更。', 503: '模型未配置或运行时处于离线模式。' }
+      throw new Error(labels[reply.status] ?? '并发测试没有完成。')
+    }
+    setProbeResult(JSON.parse(reply.body) as ProbeResult)
+  }
   const savedPrice = draft.pricing?.modelId === defaultModel && draft.pricing.baseUrlKey === draft.baseUrl.trim().replace(/\/+$/, '')
     ? draft.pricing : undefined
   useEffect(() => {
@@ -94,7 +110,7 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     }
     const next = await ctx.saveModelSettings(patch, activate || stopPrevious)
     setDraft(editable(selected, next))
-    setNotice(stopPrevious ? '密钥已删除，旧模型连接已停用。' : activate ? '模型设置已应用，已重新连接。访问保护开启时请重新登录。' : '已保存在本机。点击第三步应用后，对话使用新配置。')
+    setNotice(stopPrevious ? '密钥已删除，旧模型连接已停用。' : activate ? '模型设置已应用，已重新连接。访问保护开启时请重新登录。' : '配置已保存、运行配置待应用。')
   }
   async function savePrice(): Promise<void> {
     const value = normalizeModelPricing({
@@ -150,11 +166,21 @@ export function ModelSettingsSection({ ctx }: { ctx: Record<string, any> }): Rea
     <section aria-label="连接配置"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">2 · 配置连接</h2>{providerHelp[selected] && <a className="mb-3 inline-block text-[13px] underline text-ds-muted" href={providerHelp[selected]} target="_blank" rel="noreferrer">{local ? 'Ollama 官方使用文档' : '官方密钥申请与接入文档'}</a>}
       {local ? <p className="mb-3 text-[13px] leading-6 text-ds-muted">连接你已启动的本机 Ollama；本地兼容接口忽略密钥，使用固定占位值。模型从本机服务拉取，不提供或自动下载模型。</p> : <label className="mb-4 block text-[13px] text-ds-ink">API Key<SecretInput value={draft.apiKey} visible={showApiKey} onToggleVisibility={() => setShowApiKey((value: boolean) => !value)} onChange={apiKey => change({ apiKey })} placeholder={preset?.apiKeyPlaceholder || '填写服务密钥'} autoComplete="off" showLabel="显示密钥" hideLabel="隐藏密钥" /></label>}
       <label className="mb-4 block text-[13px] text-ds-ink">接口地址<input aria-label="接口地址" className={'mt-2 ' + inputClass} value={draft.baseUrl} placeholder={selected === 'custom' ? 'https://你的服务地址/v1' : preset?.baseUrl} onChange={event => change({ baseUrl: event.target.value })} /></label>
-      <details className="mb-4 text-[13px] text-ds-muted"><summary className="cursor-pointer">协议与图像能力</summary><label className="mt-3 block">接口协议<select aria-label="接口协议" className={'mt-2 ' + inputClass} value={draft.endpointFormat || 'chat_completions'} onChange={event => change({ endpointFormat: event.target.value })}><option value="chat_completions">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="messages">Anthropic Messages</option></select></label><label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={draft.imageInput === true} onChange={event => change({ imageInput: event.target.checked })} />此厂商所选模型支持图像输入</label><p className="mt-2 leading-6">默认关闭；仅在实际支持时开启。图片仍须单独确认，远程发送仍受隐私保护约束。</p><label className="mt-3 block">网络搜索档位<select aria-label="网络搜索档位" className={'mt-2 ' + inputClass} value={draft.searchMode || 'off'} onChange={event => change({ searchMode: event.target.value })}><option value="off">关闭（Off，默认）</option><option value="provider-native">供应商原生搜索（provider-native）</option><option value="existing-tool">现有检索工具（existing-tool）</option></select></label><p className="mt-2 leading-6">P05-W21：provider-native 表示搜索由模型服务商在其服务端执行（查询离机、按该 API key 计费；仅 OpenAI Responses 与 Anthropic Messages 协议实际支持，其他协议此项不可用并回退现有检索工具）；existing-tool 表示只用本机配置的检索工具；Off 表示该厂商模型不联网搜索。搜索词外发前仍须经你确认。</p>{draft.searchMode === 'provider-native' && !(draft.endpointFormat || 'chat_completions').match(/^(responses|messages)$/) && <p role="status" className="mt-1 text-[12px] text-ds-muted">当前协议不支持供应商原生搜索，保存后按不可用处理（不会偷偷换成其他服务）。</p>}</details>
+      <details className="mb-4 text-[13px] text-ds-muted"><summary className="cursor-pointer">协议与图像能力</summary><label className="mt-3 block">接口协议<select aria-label="接口协议" className={'mt-2 ' + inputClass} value={draft.endpointFormat || 'chat_completions'} onChange={event => change({ endpointFormat: event.target.value })}><option value="chat_completions">OpenAI Chat Completions</option><option value="responses">OpenAI Responses</option><option value="messages">Anthropic Messages</option><option value="google">Google Gemini 原生</option></select></label><label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={draft.imageInput === true} onChange={event => change({ imageInput: event.target.checked })} />此厂商所选模型支持图像输入</label><p className="mt-2 leading-6">默认关闭；仅在实际支持时开启。图片仍须单独确认，远程发送仍受隐私保护约束。</p><label className="mt-3 block">网络搜索档位<select aria-label="网络搜索档位" className={'mt-2 ' + inputClass} value={draft.searchMode || 'off'} onChange={event => change({ searchMode: event.target.value })}><option value="off">关闭（Off，默认）</option><option value="provider-native">供应商原生搜索（provider-native）</option><option value="existing-tool">现有检索工具（existing-tool）</option></select></label><p className="mt-2 leading-6">P05-W21：provider-native 表示搜索由模型服务商在其服务端执行（查询离机、按该 API key 计费；仅 OpenAI Responses 与 Anthropic Messages 协议实际支持，其他协议此项不可用并回退现有检索工具）；existing-tool 表示只用本机配置的检索工具；Off 表示该厂商模型不联网搜索。搜索词外发前仍须经你确认。</p>{draft.searchMode === 'provider-native' && !(draft.endpointFormat || 'chat_completions').match(/^(responses|messages)$/) && <p role="status" className="mt-1 text-[12px] text-ds-muted">当前协议不支持供应商原生搜索，保存后按不可用处理（不会偷偷换成其他服务）。</p>}</details>
       <div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} disabled={busy} onClick={() => void act(test)}>{busy ? '处理中…' : '测试连接并拉取清单'}</button><button type="button" className={buttonClass} disabled={busy} onClick={() => void act(() => save(draft))}>保存密钥</button>{!local && <button type="button" className={buttonClass} disabled={busy || !draft.apiKey} onClick={() => void act(async () => { await save({ ...draft, apiKey: '' }, false, selected === active.id); setModels([]) })}>{selected === active.id ? '删除并停用' : '删除密钥'}</button>}</div>
+    </section>
+    <section aria-label="模型并发测试">
+      <button type="button" className={buttonClass} disabled={busy} onClick={() => void act(testConcurrency)}>测试当前并发</button>
+      <p className="mt-2 text-[12px] text-ds-muted">使用当前运行配置发送固定测试句，可能产生模型用量。</p>
+      {probeResult && <p role="status" className="mt-2 text-[13px] text-ds-muted">请求 {probeResult.count} · 成功 {probeResult.succeeded} · 失败 {probeResult.failed} · 超时 {probeResult.errors.timeout} · 本地并发峰值 {probeResult.peak}</p>}
     </section>
     <section aria-label="选择默认模型"><h2 className="mb-3 text-[16px] font-semibold text-ds-ink">3 · 选择默认对话模型</h2>
       <select aria-label="默认对话模型" className={inputClass} value={defaultModel} disabled={busy || !options.length} onChange={event => setDefaultModel(event.target.value)}><option value="">{options.length ? '请选择清单中的模型' : '先测试连接，读取实际清单'}</option>{options.map(model => <option key={model} value={model}>{model}</option>)}</select>
+      <button type="button" className={'mt-2 ' + buttonClass} disabled={busy || !defaultModel || !options.includes(defaultModel)} onClick={() => void act(async () => {
+        await save({ ...draft, models: draft.models.filter(model => model !== defaultModel) })
+        setModels(current => current.filter(model => model !== defaultModel))
+        setDefaultModel('')
+      })}>从本机目录移除所选模型</button>
       <p className="mt-2 text-[12px] leading-6 text-ds-muted">{models.length ? '正在显示服务实际返回的清单。' : '已有项为本机保存清单，是否可用须重新测试。'} 应用将重新连接，进行中的模型任务会中止；访问保护开启时需重新登录。</p>
       {defaultModel && <fieldset className="mt-4 rounded-md border border-ds-border p-3" disabled={busy}>
         <legend className="px-1 text-[13px] font-medium text-ds-ink">单价（可选）</legend>

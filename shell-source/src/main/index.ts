@@ -193,13 +193,15 @@ const runtime = new RuntimeSupervisor({
   provider: () => {
     const snapshot = settings.get(), profiles = snapshot.provider.providers;
     const activeProfile = Array.isArray(profiles)
-      ? profiles.find((profile: { id?: string }) => profile.id === snapshot.agents.juscite.providerId) as { searchMode?: string; pricing?: unknown } | undefined
+      ? profiles.find((profile: { id?: string }) => profile.id === snapshot.agents.juscite.providerId) as { searchMode?: string; pricing?: unknown; models?: string[] } | undefined
       : undefined;
     const pricing = normalizeModelPricing(activeProfile?.pricing);
     return {
       apiKey: snapshot.agents.juscite.apiKey ?? '',
       baseUrl: snapshot.agents.juscite.baseUrl ?? '',
       model: snapshot.agents.juscite.model ?? '',
+      profileId: snapshot.agents.juscite.providerId ?? '',
+      models: activeProfile?.models ?? [],
       endpointFormat: snapshot.agents.juscite.endpointFormat ?? '',
       imageInput: Array.isArray(profiles) && profiles.some((profile: { id?: string; imageInput?: boolean }) => profile.id === snapshot.agents.juscite.providerId && profile.imageInput === true),
       // P05-W21（A0625）：网络搜索档位沿现 provider profile 快照通道透传。

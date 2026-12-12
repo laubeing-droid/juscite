@@ -101,10 +101,8 @@ export function FloatingComposerModelPicker({
       const normalized = id.trim()
       if (normalized) ordered.add(normalized)
     }
-    const current = composerModel.trim()
-    if (current) ordered.add(current)
     return [...ordered]
-  }, [composerModel, composerPickList])
+  }, [composerPickList])
   const providerMenuGroups = useMemo<ComposerModelMenuGroup[]>(() => {
     const groupedModelIds = new Set<string>()
     const groups = composerModelGroups
@@ -139,7 +137,10 @@ export function FloatingComposerModelPicker({
   const currentReasoning = normalizeComposerReasoningEffort(composerReasoningEffort)
   const currentReasoningLabel = t(reasoningLabelKey(currentReasoning))
   const displayModel = resolveComposerDisplayModel(composerModel, composerPickList, composerModelGroups)
-  const modelLabel = fullModelLabel(displayModel, t('autoLabel'))
+  const selectionUnavailable = Boolean(composerModel.trim()) && composerModel !== 'auto'
+    && !providerMenuGroups.some(group => (!composerProviderId || group.providerId === composerProviderId)
+      && group.modelIds.includes(composerModel.trim()))
+  const modelLabel = selectionUnavailable ? `${displayModel}（已失效，请重选）` : fullModelLabel(displayModel, t('autoLabel'))
   const currentBrand = brandForModel(displayModel, composerModelGroups)
   const controlsTitle = reasoningEnabled
     ? `${modelLabel} / ${currentReasoningLabel}`

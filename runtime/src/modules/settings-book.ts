@@ -42,6 +42,8 @@
  * /v1/juscite.settings.book/。
  */
 import { randomUUID } from 'node:crypto';
+import { MODEL_STREAM_CONCURRENCY } from '../delegate/model-admission.js';
+import { MODEL_PROBE_TIMEOUT_MS, type ModelProbeResult } from '../delegate/model-probe.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
@@ -264,7 +266,11 @@ export type SettingsKeychain = {
   set(name: string, value: string): Promise<void>;
 };
 
-export function createSettingsBookModule(deps: { dbPath: string }): SettingsModuleHandle {
+type SettingsBookDeps = { dbPath: string; probe?: (count: number, signal: AbortSignal) => Promise<ModelProbeResult> };
+
+export function createSettingsBookModule(deps: SettingsBookDeps): SettingsModuleHandle {
+  let running = false;
+  let lastResult: ModelProbeResult | null = null;
   const store = new SettingsStore(deps.dbPath);
   let auditAppend: SettingsAuditAppend | null = null;
   let isOffline: SettingsIsOffline = () => false;
@@ -285,6 +291,39 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
         scope: 'ui',
         policy: 'auto',
         state: { status: 'available', enabled: true },
+      });
+
+      const probePath = '/v1/juscite.settings.book/model-concurrency-test';
+      ctx.routes.register({
+        method: 'GET',
+        path: probePath,
+        handler: () => ({ limit: MODEL_STREAM_CONCURRENCY, running, lastResult }),
+      });
+      ctx.routes.register({
+        method: 'POST',
+        path: probePath,
+        handler: async (_req, _match, body, res) => {
+          const count = (body as { count?: number } | undefined)?.count;
+          if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100) {
+            throw new RuntimeApiError('validation_error', 'count must be an integer from 1 to 100', 400);
+          }
+          if (count !== MODEL_STREAM_CONCURRENCY || running) {
+            throw new RuntimeApiError('conflict', running ? 'model_probe_running' : 'model_probe_limit_mismatch', 409);
+          }
+          if (!deps.probe) throw new RuntimeApiError('capability_unavailable', 'model_not_configured', 503);
+          if (isOffline()) throw new RuntimeApiError('capability_unavailable', 'model_probe_offline', 503);
+          const cancellation = new AbortController();
+          const onClose = (): void => cancellation.abort();
+          res.once('close', onClose);
+          running = true;
+          try {
+            lastResult = await deps.probe(count, AbortSignal.any([cancellation.signal, AbortSignal.timeout(MODEL_PROBE_TIMEOUT_MS)]));
+            return lastResult;
+          } finally {
+            res.off('close', onClose);
+            running = false;
+          }
+        },
       });
 
       const requireKeychain = (): void => {
@@ -489,7 +528,7 @@ export function createSettingsBookModule(deps: { dbPath: string }): SettingsModu
 /** 宿主装配：追加序由 http-server 装配段决定（I-1 追加）。失败即抛。 */
 export function mountSettingsBookModule(
   router: Router,
-  deps: { dbPath: string },
+  deps: SettingsBookDeps,
 ): {
   host: ModuleHost;
   store: SettingsStore;

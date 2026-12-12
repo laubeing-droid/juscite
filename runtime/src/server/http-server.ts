@@ -123,6 +123,7 @@ export interface ServerConfig {
 }
 
 export interface RuntimeContext {
+  modelConcurrencyProbe?: (count: number, signal: AbortSignal) => Promise<import('../delegate/model-probe.js').ModelProbeResult>;
   /** Optional owner policy, after transport authentication and before business/SSE dispatch. */
   authorizeRequest?: (request: IncomingMessage) => Promise<Response | undefined>;
   config: ServerConfig;
@@ -624,7 +625,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 【批6-04（issue #18）E5 退役：mountWeixinLinkModule（M15 juscite.weixin.link，
   // 原挂本位 chats 与 settings 之间）已撤——业主圈定砍（issue #7 评论
   // 7046307247），复建保障=git 历史+跑路版三处在档；生态 iLink 插件承接。】
-  const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME) });
+  const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME), probe: effectiveCtx.modelConcurrencyProbe });
   settingsMounted.setAuditAppend((input) => auditMounted.store.append(input));
   settingsMounted.setIsOffline(() => airplaneMounted.store.isOffline());
 
@@ -1071,9 +1072,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // concrete selection (pro/flash token or a served catalog id); the "auto"
     // SELECTION persists as "auto" (original thread-service stores
     // request.model verbatim, Kun dist/services/thread-service.js:51) so each
-    // turn keeps routing independently; unknown shell preset ids
-    // (glm-4.5/glm-4-air/kimi-k2...) clamp to the primary - the kernel never
-    // receives an id outside the catalog (FIX-15/BH-15 caliber).
+    // turn keeps routing independently; explicit selections outside the active
+    // catalog fail before creating a thread.
     const resolvedModel =
       selection.toLowerCase() === 'auto'
         ? 'auto'

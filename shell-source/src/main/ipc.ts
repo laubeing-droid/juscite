@@ -1609,30 +1609,36 @@ async function fetchModelsForEndpoint(
   if (!key) return { ok: false, message: 'Missing API key; cannot query upstream /v1/models.' };
   const base = baseUrl.trim();
   if (!base) return { ok: false, message: 'Missing base URL; cannot query upstream /v1/models.' };
-  const headers: Record<string, string> = { accept: 'application/json', ...options.headers, authorization: `Bearer ${key}` };
-  if (options.endpointFormat?.trim() === 'messages' || options.providerId?.trim() === 'claude') {
+  const google = options.endpointFormat?.trim() === 'google';
+  const headers: Record<string, string> = { accept: 'application/json', ...options.headers };
+  if (google) headers['x-goog-api-key'] = key;
+  else headers.authorization = `Bearer ${key}`;
+  if (!google && (options.endpointFormat?.trim() === 'messages' || options.providerId?.trim() === 'claude')) {
     headers['x-api-key'] = key;
     headers['anthropic-version'] = '2023-06-01';
   }
   try {
-    await assertOutbound(base);
-    const res = await fetch(upstreamOpenAiModelsUrl(base), { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(UPSTREAM_MODELS_TIMEOUT_MS) });
+    const url = google ? `${base.replace(/\/+$/, '')}/models` : upstreamOpenAiModelsUrl(base);
+    await assertOutbound(url);
+    const res = await fetch(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(UPSTREAM_MODELS_TIMEOUT_MS) });
     const text = await res.text();
-    if (!res.ok) return { ok: false, message: `Models request failed (${res.status}): ${text.replaceAll(key, '[REDACTED]').slice(0, 400)}` };
+    if (!res.ok) return { ok: false, message: `Models request failed (${res.status})` };
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
       return { ok: false, message: 'Upstream /v1/models returned non-JSON body.' };
     }
-    const data = (parsed as Record<string, unknown>)['data'];
-    if (!Array.isArray(data)) return { ok: false, message: 'Upstream /v1/models JSON missing data[] array.' };
+    const data = (parsed as Record<string, unknown> | null)?.[google ? 'models' : 'data'];
+    if (!Array.isArray(data)) return { ok: false, message: 'Upstream model list is missing.' };
     const ids = new Set<string>();
     for (const row of data) {
-      if (row && typeof row === 'object' && typeof (row as Record<string, unknown>)['id'] === 'string') {
-        const id = ((row as Record<string, unknown>)['id'] as string).trim();
-        if (id) ids.add(id);
-      }
+      if (!row || typeof row !== 'object') continue;
+      if (google && (!Array.isArray(row.supportedGenerationMethods) || !row.supportedGenerationMethods.includes('generateContent'))) continue;
+      const value = google ? row.name : row.id;
+      if (typeof value !== 'string') continue;
+      const id = (google ? value.replace(/^models\//, '') : value).trim();
+      if (id) ids.add(id);
     }
     const sorted = [...ids].filter((id) => isSelectableConversationModel(id)).sort((a, b) => a.localeCompare(b));
     if (sorted.length === 0) return { ok: false, message: 'Upstream returned an empty model list.' };

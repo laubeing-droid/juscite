@@ -39,7 +39,23 @@ const anthropicFields = (source) => reported({
   cacheWrite: `${source}.cache_creation_input_tokens`,
 });
 
+const googleFields = reported({
+  input: 'chunk.usageMetadata.promptTokenCount',
+  output: 'chunk.usageMetadata.candidatesTokenCount',
+  cacheRead: 'chunk.usageMetadata.cachedContentTokenCount',
+  cacheWrite: 'undefined',
+});
+
 const patches = {
+  'api/google-generative-ai.js': [
+    ['                        reasoning: chunk.usageMetadata.thoughtsTokenCount || 0,',
+      '                        reasoning: Number.isFinite(chunk.usageMetadata.thoughtsTokenCount) ? chunk.usageMetadata.thoughtsTokenCount : undefined,'],
+    ['                    };\n                    calculateCost(model, output.usage);', `                    };
+                    output.usage.usageFields = ${googleFields};
+                    output.usage.usageKnown = Object.values(output.usage.usageFields).some(Boolean)
+                        || Number.isFinite(chunk.usageMetadata.thoughtsTokenCount);
+                    calculateCost(model, output.usage);`],
+  ],
   'types.d.ts': [
     ['export interface Usage {', `export interface Usage {
     /** At least one token count was present in the provider response. */

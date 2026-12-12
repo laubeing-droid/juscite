@@ -2,6 +2,7 @@
  * CLI entry - spawned by the Electron shell with the packaged private Node.
  * Contract: docs/spec-shim-runtime.md §1 (args/env/readiness/health).
  */
+import { probeModelConcurrency } from '../delegate/model-probe.js';
 import { parseArgs } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { openStore } from '../store/db.js';
 import { EventBus } from '../server/events.js';
 import { StubDelegate } from '../delegate/types.js';
 import { TurnManager } from '../delegate/turn-manager.js';
-import { PiDelegate, createPiModels, resolvePiModelSettings } from '../delegate/pi-delegate.js';
+import { PiDelegate, createPiModels, normalizeEndpointFormat, resolvePiModelSettings } from '../delegate/pi-delegate.js';
 import { createHttpServer, type ServerConfig } from '../server/http-server.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
 import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
@@ -286,7 +287,8 @@ function main(): void {
     );
   }
   // A2 惯例：mirror 恒真值（clamp 后的模型；未配置态也保留镜像面壳稳定）
-  config.model = piSettings?.model ?? (process.env.JUSCITE_MODEL?.trim() || 'glm-5.3-flash');
+  const googleProtocol = normalizeEndpointFormat(process.env.JUSCITE_ENDPOINT_FORMAT) === 'google';
+  config.model = piSettings?.model ?? (process.env.JUSCITE_MODEL?.trim() || (googleProtocol ? '' : 'glm-5.3-flash'));
   const modelCatalog = resolveModelCatalog(config.model);
   // A4: GUI tool context registry - the delegate records goal/todo/create_plan
   // tool part sightings; the MCP server resolves the owning thread through
@@ -420,7 +422,7 @@ function main(): void {
     // 显示具名未配置——方案 §3.2「缺配置以具名错误显示」）。
     const unconfiguredReason = piSettings
       ? undefined
-      : 'model_not_configured: no provider credentials in settings (JUSCITE_API_KEY empty - configure a model provider in the app settings)';
+      : 'model_not_configured: configure an endpoint, credential and model in the app settings';
     piBundle = piSettings ? createPiModels(piSettings, modelCatalog) : undefined;
     mcpFace = new McpFaceMonitor({
       // S2 换核：MCP/工具可用面从当前真实登记工具查询（EXACT-NAME 注册面 +
@@ -714,6 +716,7 @@ function main(): void {
     // #165 S2：活面真源 = Pi 集合（providersFace）；旧 kernelWarm/codexModels
     // 投影随旧核退役。未配置态活面缺席 = 路由报诚实空面。
     modelCatalog,
+    ...(piBundle ? { modelConcurrencyProbe: (count, signal) => probeModelConcurrency(piBundle!, count, signal) } : {}),
     ...(piDelegate
       ? {
           modelsProviders: () => Promise.resolve(piDelegate!.providersFace()),

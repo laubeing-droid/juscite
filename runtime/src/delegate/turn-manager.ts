@@ -63,11 +63,6 @@ export type AttachmentTurnResolver = (input: {
 const SILENCE_MS = Number(process.env.JUSCITE_TURN_SILENCE_MS) || 150_000;
 const HARD_CAP_MS = Number(process.env.JUSCITE_TURN_HARD_CAP_MS) || 30 * 60_000;
 const EVENT_CAP = 10_000;
-/** #165 S4.1 ⑦：候选默认 4 路模型流并发（压测起点；按供应商额度与测量确定
- * 正式值）。按实际供应商请求/流占用计——处于 runTurn（委托流在途）的回合占
- * 一路；超额接纳转排队（queue:true）或具名 409。 */
-const MODEL_STREAM_CONCURRENCY = Number(process.env.JUSCITE_MODEL_STREAM_CONCURRENCY) || 4;
-
 /** startTurn 排队/幂等接纳选项（#165 S4.1 ①）。 */
 export interface StartTurnOptions {
   /** 桌面忙时普通发送显式申请排队：忙线程不再 409 而是落 queued 接纳。 */
@@ -78,7 +73,7 @@ export interface StartTurnOptions {
 
 export class TurnManager {
   private aborts = new Map<string, AbortController>();
-  /** 当前占模型流名额的回合（runTurn 在途）——并发额度按实际流占用计。 */
+  /** In-flight turn lifetimes used for shutdown and cancellation. */
   private readonly activeRuns = new Set<string>();
   /** FIFO 调度重入守卫（同线程并发 finish 只触发一次派发扫描）。 */
   private readonly dispatching = new Set<string>();
@@ -178,19 +173,14 @@ export class TurnManager {
         };
       }
     }
-    // #165 S4.1 ②：忙判定 = 严格活跃（running）∪ FIFO pending（queued）∪
-    // 模型流并发额度占满。忙时：queue:true → 落 queued 接纳；未明确排队 →
-    // 保留 409 语义（具名区分三种忙因）。
+    // Only running and pending turns on this thread participate in its FIFO.
     const running = this.store.runningTurnOfThread(threadId);
     const pending = this.store.pendingTurnsOfThread(threadId);
-    const capacityFull = this.activeRuns.size >= MODEL_STREAM_CONCURRENCY;
-    const busy = Boolean(running) || pending.length > 0 || capacityFull;
+    const busy = Boolean(running) || pending.length > 0;
     if (busy && options.queue !== true) {
       const reason = running
         ? `thread ${threadId} already has a running turn`
-        : pending.length > 0
-          ? `thread ${threadId} has ${pending.length} queued turn(s) pending (resend with queue:true to enqueue)`
-          : `model stream concurrency at capacity (${MODEL_STREAM_CONCURRENCY}); resend with queue:true to enqueue`;
+        : `thread ${threadId} has ${pending.length} queued turn(s) pending (resend with queue:true to enqueue)`;
       throw new RuntimeApiError('turn_in_progress', reason, 409);
     }
 
@@ -267,7 +257,6 @@ export class TurnManager {
     // Wake every eligible thread when a global slot frees; never auto-run a
     // recovered queue just because a different thread completed.
     for (const turnId of this.queuedCookies.keys()) {
-      if (this.activeRuns.size >= MODEL_STREAM_CONCURRENCY) return;
       const next = this.store.getTurn(turnId);
       if (!next || next.status !== 'queued') { this.queuedCookies.delete(turnId); continue; }
       const threadId = next.thread_id;

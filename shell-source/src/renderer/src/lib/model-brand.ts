@@ -28,6 +28,8 @@ export function modelBrandGlyph(brand: ModelBrand): string {
       return 'K'
     case 'kimi-code':
       return 'K'
+    case 'google':
+      return 'G'
     case 'openai':
       return 'GPT'
     case 'claude':

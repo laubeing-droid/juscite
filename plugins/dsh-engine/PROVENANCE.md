@@ -3245,3 +3245,9 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - desktop-helpers阅卷 v1.1.13 的 `electron/renderer-unresponsive-watch.cjs`、`electron/diagnostics/crash-dumps.cjs`、`electron/diagnostics/journal.cjs` 与 `electron/diagnostics/index.cjs` 是施工单的行为来源线索。来源未授予代码复制权。本包按主审 2026-12-13 改口独立实现，使用 Juscite 现有 Electron 主窗、原生对话框、LogSink 与诊断闭集，无第三方原件或界面随包。
 - A0580 的来源线索为workspace-sync AI `src/main.js:595–605`，本包没有引入其源码、界面或资产。真实桌面截图验收记为 `not_run`。
+
+## P13-W25 模型生成准入、探测与本地目录
+
+- redline `23b848b43c15d718209a6598f0acfaf31efdefa1` 的 `services/engine/src/model-concurrency.ts` 队列、对应范围的 429 等待、取消及一次释放规则适配至 `runtime/src/delegate/model-admission.ts`。Promise 与 AbortSignal 替代 Effect；Pi SDK 保留自己的重试权。
+- 同版 `services/engine/src/concurrency-test.ts` 的固定合成输入、并发观察器及结果聚合适配至 `runtime/src/delegate/model-probe.ts`。`redline/lib/model-concurrency-presets.ts` 仅为取值范围参考，保留现有 Juscite 环境变量默认值 4。
+- GPL-3.0 全文与关联记录见 `plugins/dsh-engine/docs/upstream/redline/LICENSE.txt` 和 `SOURCE.md`。Google 原生客户端复用钉扎的 Pi SDK 1.7.0。

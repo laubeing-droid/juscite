@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
+import { SETTINGS_CHANGED_EVENT } from '../lib/keyboard-shortcut-settings'
 import { parseClawCommand } from '@shared/claw-commands'
 import { DEFAULT_CLAW_MODEL } from '@shared/app-settings'
 import {
@@ -1027,6 +1028,14 @@ export function Workbench(): ReactElement {
     return entries
   }
 
+  useEffect(() => {
+    const refresh = (): void => {
+      void loadComposerModels().catch(error => setError(error instanceof Error ? error.message : String(error)))
+    }
+    window.addEventListener(SETTINGS_CHANGED_EVENT, refresh)
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, refresh)
+  }, [loadComposerModels, setError])
+
   const handleSend = (): void => {
     void handleSendAsync()
   }
@@ -1056,6 +1065,11 @@ export function Workbench(): ReactElement {
     const quoted = route === 'chat' ? wireQuotedRefs(composerQuotedRefs) : []
     const reasoningEffort = composerReasoningEffortRequestValue(composerReasoningEffort)
     if (!v && attachmentIds.length === 0 && fileReferences.length === 0 && quoted.length === 0) return
+    if (route !== 'claw' && composerProviderId && composerModel && composerModel !== 'auto'
+      && !composerModelGroups.some(group => group.providerId === composerProviderId && group.modelIds.includes(composerModel))) {
+      setError('所选模型已失效，请重新选择模型或选择自动。')
+      return
+    }
     const quotedOnly = !v && quoted.length > 0
     const emptyPrompt =
       fileReferences.length > 0 && attachmentIds.length > 0

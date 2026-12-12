@@ -33,10 +33,13 @@
  * with JUSCITE_MODEL_PRO / JUSCITE_MODEL_FLASH (see serve-entry).
  */
 
+import { RuntimeApiError } from '../contract/types.js';
+
 /** The model catalog this runtime serves (primary + pro + flash entries). */
 export interface ModelCatalog {
   /** The resolved primary served model (existing servedModel env chain). */
   primary: string;
+  profileId?: string;
   /** /model pro target (default glm-5.3 - upstream verified 2026-11-16). */
   pro: string;
   /** /model flash target (default glm-5.3-flash - SPEC §10 default). */
@@ -50,9 +53,15 @@ export interface ModelCatalog {
  * `env` defaults to process.env (serve-entry passes the same process.env it
  * already resolved the primary from). */
 export function resolveModelCatalog(primary: string, env: Record<string, string | undefined> = process.env): ModelCatalog {
-  const pro = env.JUSCITE_MODEL_PRO?.trim() || 'glm-5.3';
-  const flash = env.JUSCITE_MODEL_FLASH?.trim() || 'glm-5.3-flash';
-  return { primary, pro, flash, entries: [...new Set([primary, pro, flash])] };
+  const profileId = env.JUSCITE_MODEL_PROFILE_ID?.trim();
+  const models = env.JUSCITE_MODEL_PROFILE_MODELS;
+  const google = env.JUSCITE_ENDPOINT_FORMAT?.trim().toLowerCase() === 'google';
+  if (google && !primary) return { primary, pro: '', flash: '', entries: [] };
+  const scoped = models !== undefined || google;
+  const saved = models?.split('\n').map(model => model.trim()).filter(Boolean) ?? [];
+  const pro = env.JUSCITE_MODEL_PRO?.trim() || (scoped ? primary : 'glm-5.3');
+  const flash = env.JUSCITE_MODEL_FLASH?.trim() || (scoped ? primary : 'glm-5.3-flash');
+  return { primary, pro, flash, ...(profileId ? { profileId } : {}), entries: [...new Set([primary, pro, flash, ...saved])] };
 }
 
 /**
@@ -144,19 +153,26 @@ export interface KernelModelRef {
  * routed over a prompt - use routeAutoModel for that leg; passing "auto" here
  * (e.g. a thread row that persisted the selection) resolves to the
  * deterministic flash tier, which is the original heuristic's base case.
- * Unknown ids (shell preset ids like glm-4.5/kimi-k2 the provider does not
- * serve) clamp to the primary - the kernel never receives an unconfigured id
- * (FIX-15/BH-15 caliber: shell preset ids never reach the wire).
+ * An explicit selection resolves only within the active configured model set.
  */
 export function resolveSelectionModel(token: string | undefined, catalog: ModelCatalog): KernelModelRef['modelID'] {
-  const value = token?.trim() ?? '';
+  let value = token?.trim() ?? '';
   if (!value) return catalog.primary;
+  const separator = value.indexOf('::');
+  if (separator > 0) {
+    if (value.slice(0, separator) !== catalog.profileId || !catalog.entries.includes(value.slice(separator + 2))) {
+      throw new RuntimeApiError('conflict', 'model_selection_unavailable', 409);
+    }
+    return value.slice(separator + 2);
+  }
+  if (catalog.entries.includes(value)) return value;
   const lower = value.toLowerCase();
   if (lower === 'pro' || lower === 'deepseek-v4-pro') return catalog.pro;
   if (lower === 'flash' || lower === 'deepseek-flash' || lower === 'deepseek-v4-flash') return catalog.flash;
   if (lower === 'auto') return routeAutoModel('', catalog);
   const entry = catalog.entries.find((m) => m.toLowerCase() === lower);
-  return entry ?? catalog.primary;
+  if (!entry) throw new RuntimeApiError('conflict', 'model_selection_unavailable', 409);
+  return entry;
 }
 
 /**

@@ -47,3 +47,7 @@ Docxodus 比较面）。许可与逐文件来源如下；改了什么（宿主�
 - redline（GPL-3.0）：强著佐权——对外分发须以同一许可公开相应源码，或另获作者授权。
 - 结构修订纯闭包原件（来源仓库无许可文件）：照搬须自有授权或另获授权。
 - docxodus（MIT）：保留包内 LICENSE 与版权声明即随分发。
+
+## P13-W25 Runtime 适配
+
+redline 提交 `23b848b43c15d718209a6598f0acfaf31efdefa1` 的 `services/engine/src/model-concurrency.ts` 和 `services/engine/src/concurrency-test.ts` 分别适配至 `runtime/src/delegate/model-admission.ts` 和 `runtime/src/delegate/model-probe.ts`，改动见 `plugins/dsh-engine/PROVENANCE.md`。上述适配对应本目录 `LICENSE.txt` 的 GPL-3.0 全文。

@@ -2989,3 +2989,436 @@ section('P13-W34', '渲染看门狗、崩溃转储治理与本地诊断 journal'
     await fs.rm(checked, { recursive: true, force: true });
   }
 });
+
+section('P13-W25', '模型接入薄补：provider 并发准入、并发探测、本地目录与 Google 原生协议', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { once, EventEmitter } = await import('node:events');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createServer } = await import('node:http');
+  const { mkdtempSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { readFileSync } = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const { runInNewContext } = await import('node:vm');
+  const { fileURLToPath } = await import('node:url');
+  const { createModelAdmission, MODEL_STREAM_CONCURRENCY } = await import('../runtime/dist/delegate/model-admission.js');
+  const { probeModelConcurrency, MODEL_PROBE_TIMEOUT_MS } = await import('../runtime/dist/delegate/model-probe.js');
+  const { createPiModels, PiDelegate, resolvePiModelSettings } = await import('../runtime/dist/delegate/pi-delegate.js');
+  const { resolveModelCatalog, resolveSelectionModel } = await import('../runtime/dist/server/model-face.js');
+  const { createSettingsBookModule } = await import('../runtime/dist/modules/settings-book.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const { registerExternalToolNames } = await import('../runtime/dist/server/tool-allowlist.js');
+  const { normalizeContext } = await import('../runtime/node_modules/@earendil-works/pi-ai/dist/index.js');
+  const root = mkdtempSync(join(process.cwd(), 'probes/out', 'p13-w25-'));
+  const model = 'synthetic-local';
+  const ctx = normalizeContext({ messages: [{ role: 'user', content: 'synthetic isolated model test', timestamp: 1 }] });
+  const catalog = resolveModelCatalog(model, { JUSCITE_MODEL_PROFILE_ID: 'profile-a', JUSCITE_MODEL_PROFILE_MODELS: model });
+  const signal = new AbortController().signal;
+  const success = { stopReason: 'stop', content: [{ type: 'text', text: 'synthetic' }] };
+  const mockBundle = (limit, reply = async () => { await delay(12); return success; }) => {
+    const admission = createModelAdmission(limit);
+    return {
+      catalogModels: [{ id: model }], providerId: 'test', ensureModels: async () => {},
+      streamFn: async (_model, context, options) => {
+        assert.equal(context.messages.length, 1);
+        assert.match(context.messages[0].content, /weather/);
+        assert.equal(context.tools?.length ?? 0, 0);
+        const release = await admission.acquire(model, options.signal, options.admissionObserver);
+        const result = Promise.resolve().then(() => reply(options.signal)).finally(release);
+        return { result: () => result };
+      },
+    };
+  };
+
+  for (const count of [1, 4, 100]) {
+    const result = await probeModelConcurrency(mockBundle(count), count, signal);
+    assert.deepEqual([result.count, result.succeeded, result.peak, result.failed], [count, count, count, 0]);
+  }
+  for (const [message, kind] of [['401 invalid synthetic token', 'auth'], ['429', 'rate_limit'], ['404', 'model'], ['503', 'unavailable']]) {
+    const result = await probeModelConcurrency(mockBundle(1, async () => ({ stopReason: 'error', errorMessage: message })), 1, signal);
+    assert.equal(result.errors[kind], 1);
+  }
+  assert.equal((await probeModelConcurrency(mockBundle(1, async () => ({ stopReason: 'stop', content: [] })), 1, signal)).errors.empty, 1);
+  const routes = new Map();
+  const register = spec => routes.set(spec.method + ' ' + spec.path, spec.handler);
+  const where = '/v1/juscite.settings.book/model-concurrency-test';
+  const loadRoutes = handle => handle.module.apply({ routes: { register }, capabilities: { register() {} } });
+  loadRoutes(createSettingsBookModule({ dbPath: join(root, 'unconfigured.sqlite') }));
+  const post = (count, res = new EventEmitter()) => routes.get('POST ' + where)({}, {}, { count }, res);
+  const status = () => routes.get('GET ' + where)();
+  const expectHttpError = (status, message) => error => error.status === status && error.message.includes(message);
+  await assert.rejects(post(MODEL_STREAM_CONCURRENCY), expectHttpError(503, 'model_not_configured'));
+  let calls = 0;
+  const deadlineMock = mockBundle(MODEL_STREAM_CONCURRENCY, async signal => {
+    await delay(1000, null, { signal }); return success;
+  });
+  const settings = createSettingsBookModule({ dbPath: join(root, 'configured.sqlite'), probe: (count, signal) => {
+    calls++;
+    return probeModelConcurrency(deadlineMock, count, signal);
+  } });
+  loadRoutes(settings);
+  assert.equal(status().running, false);
+  assert.equal(calls, 0);
+  settings.setIsOffline(() => true);
+  await assert.rejects(post(MODEL_STREAM_CONCURRENCY), expectHttpError(503, 'model_probe_offline'));
+  assert.equal(calls, 0);
+  settings.setIsOffline(() => false);
+  await assert.rejects(post(MODEL_STREAM_CONCURRENCY === 1 ? 2 : 1), expectHttpError(409, 'model_probe_limit_mismatch'));
+  const timeout = AbortSignal.timeout;
+  try {
+    AbortSignal.timeout = ms => {
+      assert.equal(ms, 90_000);
+      assert.equal(ms, MODEL_PROBE_TIMEOUT_MS);
+      return timeout(30);
+    };
+    const pending = post(MODEL_STREAM_CONCURRENCY);
+    assert.equal(status().running, true);
+    await assert.rejects(post(MODEL_STREAM_CONCURRENCY), expectHttpError(409, 'model_probe_running'));
+    const timedOut = await pending;
+    assert.equal(timedOut.errors.timeout, MODEL_STREAM_CONCURRENCY);
+    assert.deepEqual(status().lastResult, timedOut);
+  } finally {
+    AbortSignal.timeout = timeout;
+  }
+  const connection = new EventEmitter();
+  const pending = post(MODEL_STREAM_CONCURRENCY, connection);
+  connection.emit('close');
+  assert.equal((await pending).errors.cancelled, MODEL_STREAM_CONCURRENCY);
+  assert.equal(status().running, false);
+  const providerA = routes.get('POST /v1/juscite.settings.book/providers/custom')({}, {}, { label: 'synthetic custom', baseUrl: 'http://127.0.0.1:1' });
+  const customModels = routes.get('GET /v1/juscite.settings.book/providers/custom/:id/models');
+  const match = { params: { id: providerA.id } };
+  let listCalls = 0;
+  for (const shape of ['data', 'models']) {
+    settings.setFetcher(async () => { listCalls++; return { status: 200, bodyText: JSON.stringify({ [shape]: [{ id: model }] }) }; });
+    assert.deepEqual((await customModels({}, match)).models, [{ id: model }]);
+  }
+  settings.setFetcher(async () => { listCalls++; return { status: 200, bodyText: 'synthetic invalid JSON' }; });
+  await assert.rejects(customModels({}, match), expectHttpError(502, 'non-JSON'));
+  settings.setIsOffline(() => true);
+  await assert.rejects(customModels({}, match), expectHttpError(503, 'airplane mode'));
+  assert.equal(listCalls, 3);
+
+  const admission = createModelAdmission(1);
+  const release = await admission.acquire('a');
+  const controller = new AbortController();
+  const cancelled = admission.acquire('a', controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  let admitted = false;
+  const queued = admission.acquire('a').then(finish => { admitted = true; return finish; });
+  admission.defer('a', '1');
+  const other = admission.acquire('b');
+  release(); release();
+  const releaseOther = await other;
+  assert.equal(admitted, false, '429 cooling applies only to its scope');
+  releaseOther();
+  (await queued)();
+  assert.equal(resolveSelectionModel('profile-a::' + model, catalog), model);
+  const sameNameOther = resolveModelCatalog(model, { JUSCITE_MODEL_PROFILE_ID: 'profile-b', JUSCITE_MODEL_PROFILE_MODELS: model });
+  assert.equal(resolveSelectionModel('profile-b::' + model, sameNameOther), model);
+  for (const token of ['profile-b::' + model, 'profile-a::removed', 'removed']) {
+    assert.throws(() => resolveSelectionModel(token, catalog), /model_selection_unavailable/);
+  }
+  assert.equal(resolvePiModelSettings({ JUSCITE_ENDPOINT_FORMAT: 'google', JUSCITE_MODEL: model, DEEPSEEK_API_KEY: 'synthetic-legacy' }), undefined);
+  assert.equal(resolvePiModelSettings({ JUSCITE_ENDPOINT_FORMAT: 'google', JUSCITE_API_KEY: 'synthetic', JUSCITE_BASE_URL: 'http://127.0.0.1:1' }), undefined);
+  assert.deepEqual(resolveModelCatalog('', { JUSCITE_ENDPOINT_FORMAT: 'google' }).entries, []);
+
+  const shellRoot = fileURLToPath(new URL('../shell-source/', import.meta.url));
+  const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+  const { buildSync } = shellRequire('esbuild');
+  const { text: shellCode } = buildSync({
+    stdin: {
+      contents: "export {createAppActions} from './src/renderer/src/store/chat-store-app-actions'; export {rendererRuntimeClient} from './src/renderer/src/agent/runtime-client';",
+      resolveDir: shellRoot, loader: 'ts',
+    },
+    write: false, platform: 'node', bundle: true, format: 'cjs', tsconfig: shellRoot + 'tsconfig.web.json',
+    external: ['react', 'react-dom', 'react-i18next'],
+  }).outputFiles[0];
+  const module = { exports: {} };
+  let settingsSnapshot = {
+    provider: { providers: [
+      { id: 'profile-a', name: '第一合成厂商', models: [model], baseUrl: 'http://127.0.0.1:1', apiKey: '' },
+      { id: 'profile-b', name: '第二合成厂商', models: [model], baseUrl: 'http://127.0.0.1:2', apiKey: '' },
+    ] },
+    credentialStatus: {
+      'provider.providers[0].apiKey': { configured: true },
+      'provider.providers[1].apiKey': { configured: true },
+    },
+    agents: { juscite: { providerId: 'profile-a', model } },
+  };
+  let forbiddenFetches = 0;
+  runInNewContext(shellCode, {
+    module, exports: module.exports, require: shellRequire,
+    window: { dsGui: {
+      getSettings: async () => settingsSnapshot,
+      fetchUpstreamModels: async () => { forbiddenFetches++; throw Error('opening local catalog must not reach provider'); },
+    } },
+    console, setTimeout, clearTimeout,
+  });
+  let shellState = { composerModel: '', composerProviderId: '' };
+  let loadingModels = null;
+  const appActions = module.exports.createAppActions({
+    set: patch => { shellState = { ...shellState, ...(typeof patch === 'function' ? patch(shellState) : patch) }; },
+    get: () => shellState,
+    getComposerModelLoadPromise: () => loadingModels,
+    setComposerModelLoadPromise: value => { loadingModels = value; },
+  });
+  const snapshot = value => JSON.parse(JSON.stringify(value));
+  await appActions.loadComposerModels();
+  assert.deepEqual(snapshot(shellState.composerModelGroups.map(group => [group.providerId, group.modelIds])), [
+    ['profile-a', [model]], ['profile-b', [model]],
+  ]);
+  settingsSnapshot = {
+    ...settingsSnapshot, provider: { providers: [{ ...settingsSnapshot.provider.providers[0], models: [] }, settingsSnapshot.provider.providers[1]] },
+  };
+  module.exports.rendererRuntimeClient.invalidateSettings();
+  await appActions.loadComposerModels();
+  assert.deepEqual(snapshot(shellState.composerModelGroups.map(group => group.providerId)), ['profile-b']);
+  assert.deepEqual([shellState.composerProviderId, shellState.composerModel, forbiddenFetches], ['profile-a', model, 0]);
+  const onboardingPicker = readFileSync(join(shellRoot, 'src/renderer/src/components/settings-model-list-picker.tsx'), 'utf8');
+  assert.equal(onboardingPicker.match(/void fetchModels\(\)/g)?.length, 1);
+  assert.match(onboardingPicker, /onClick=\{\(\) => void fetchModels\(\)\}/);
+
+
+  const syntheticKey = 'synthetic-not-a-real-key';
+  let mode = 'missing';
+  let noticeStarted;
+  let held = [];
+  const requests = [];
+  let inFlight = 0;
+  let networkPeak = 0;
+  const upstream = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    const path = req.url;
+    requests.push({ path, body, googleKey: req.headers['x-goog-api-key'] });
+    if (mode === '429') {
+      res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' });
+      res.end(JSON.stringify({ error: { message: 'synthetic rate limit', status: 'RESOURCE_EXHAUSTED', code: 429 } }));
+      return;
+    }
+    const emit = data => res.write('data: ' + JSON.stringify(data) + '\n\n');
+    inFlight++;
+    networkPeak = Math.max(networkPeak, inFlight);
+    res.once('close', () => inFlight--);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (path.includes(':streamGenerateContent')) {
+      const metadata = ['missing', 'cancel-unknown'].includes(mode) ? undefined
+        : mode === 'zero' ? { promptTokenCount: 0, candidatesTokenCount: 0, cachedContentTokenCount: 0, thoughtsTokenCount: 0, totalTokenCount: 0 }
+          : mode === 'partial' ? { promptTokenCount: 7 }
+            : { promptTokenCount: 7, candidatesTokenCount: 2, cachedContentTokenCount: 1, thoughtsTokenCount: 1, totalTokenCount: 10 };
+      const candidate = { index: 0, content: { role: 'model', parts: [{ text: 'synthetic Gemini output' }] } };
+      if (mode.startsWith('cancel')) {
+        res.flushHeaders();
+        emit({ usageMetadata: metadata });
+        await delay(15);
+        emit({ candidates: [candidate], usageMetadata: metadata });
+        noticeStarted?.();
+        return;
+      }
+      emit({ candidates: [{ ...candidate, finishReason: 'STOP' }], usageMetadata: metadata });
+    } else {
+      if (mode === 'hold') await new Promise(resolve => { held.push(resolve); res.once('close', resolve); });
+      const last = body.messages.at(-1);
+      const parent = body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('launch synthetic child'));
+      const tool = parent && !body.messages.some(message => message.role === 'tool') && last.role === 'user';
+      const frame = (delta, finish_reason) => emit({
+        id: 'synthetic-w25', object: 'chat.completion.chunk', created: 1, model,
+        choices: [{ index: 0, delta, finish_reason }],
+      });
+      await delay(45);
+      if (res.destroyed) return;
+      if (tool) {
+        frame({ role: 'assistant', tool_calls: [{ index: 0, id: 'synthetic_child', type: 'function', function: { name: 'synthetic_w25_child', arguments: '{}' } }] }, null);
+      } else {
+        frame({ role: 'assistant', content: 'synthetic ' }, null);
+        frame({ content: 'local result' }, null);
+      }
+      frame({}, tool ? 'tool_calls' : 'stop');
+      res.write('data: [DONE]\n\n');
+    }
+    res.end();
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const url = 'http://127.0.0.1:' + upstream.address().port;
+  const store = openStore(join(root, 'turns'));
+  const bus = new EventBus(store);
+  const delegates = [];
+  let runtime;
+  const finished = async ({ turnId }) => {
+    for (let index = 0; index < 400; index++) {
+      const row = store.getTurn(turnId);
+      if (row && !['running', 'queued'].includes(row.status)) return row;
+      await delay(12);
+    }
+    assert.fail('synthetic turn did not settle: ' + turnId);
+  };
+  const makeThread = id => store.createThread({ id, title: id, status: 'idle', mode: 'agent', case_id: 'synthetic-case' });
+  const beforePricing = process.env.JUSCITE_MODEL_PRICING;
+  try {
+    const googleSettings = { baseUrl: url + '/v1beta', apiKey: syntheticKey, model, endpointFormat: 'google', profileId: 'profile-a' };
+    const google = createPiModels(googleSettings, catalog);
+    const googleDelegate = new PiDelegate(google, { settings: googleSettings, modelCatalog: catalog }, store);
+    delegates.push(googleDelegate);
+    const googleTurns = new TurnManager(store, bus, googleDelegate);
+    process.env.JUSCITE_MODEL_PRICING = JSON.stringify({
+      modelId: model, baseUrlKey: googleSettings.baseUrl, version: 'synthetic-v1', source: 'synthetic',
+      unitTokens: 1000000, currency: 'USD', effectiveAt: '2026-12-13T00:00:00Z',
+      inputPerMillion: '1', outputPerMillion: '2', cacheReadPerMillion: '0.5',
+    });
+    for (const scenario of ['missing', 'zero', 'partial', 'full', 'cancel', 'cancel-unknown']) {
+      mode = scenario;
+      const id = 'google-' + scenario;
+      makeThread(id);
+      const start = new Promise(resolve => { noticeStarted = resolve; });
+      const turn = googleTurns.startTurn(id, { model: 'profile-a::' + model, prompt: 'synthetic Gemini usage', toolPolicy: 'none' });
+      if (scenario.startsWith('cancel')) {
+        await Promise.race([start, delay(3000).then(() => { assert.fail('Google request was not started'); })]);
+        for (let spin = 0; spin < 100 && !store.eventsSince(id, 0).some(event => event.kind === 'assistant_text_delta'); spin++) await delay(10);
+        assert.ok(store.eventsSince(id, 0).some(event => event.kind === 'assistant_text_delta'), 'Google partial SSE reached the turn');
+        googleTurns.interruptTurn(id, turn.turnId);
+      }
+      await finished(turn);
+      for (let attempt = 0; attempt < 100 && !store.usageEvents(id).length; attempt++) await delay(10);
+      const rows = store.usageEvents(id);
+      assert.equal(rows.length, 1, 'Google ledger is one row per step: ' + scenario);
+      const row = rows[0];
+      assert.equal(row.usageKnown, !['missing', 'cancel-unknown'].includes(scenario), scenario);
+      assert.equal(row.usagePartial, ['partial', 'cancel'].includes(scenario), scenario);
+      assert.equal(row.usage.promptTokens, ['missing', 'cancel-unknown'].includes(scenario) ? null : scenario === 'zero' ? 0 : scenario === 'partial' ? 7 : 6);
+      assert.equal(row.usage.completionTokens, ['missing', 'partial', 'cancel-unknown'].includes(scenario) ? null : scenario === 'zero' ? 0 : 3);
+      assert.equal(row.usage.reasoningTokens, ['full', 'cancel'].includes(scenario) ? 1 : scenario === 'zero' ? 0 : null);
+      assert.equal(row.outcome, scenario.startsWith('cancel') ? 'aborted' : 'stop');
+      assert.equal(row.cost, scenario === 'full' ? 0.0000125 : scenario === 'zero' ? 0 : null);
+    }
+    assert.equal(requests.length, 6);
+    for (const request of requests) {
+      assert.match(request.path, /\/v1beta\/models\/synthetic-local:streamGenerateContent\?alt=sse/);
+      assert.equal(request.path.includes(syntheticKey), false);
+      assert.equal(request.googleKey, syntheticKey);
+    }
+    mode = '429';
+    const limited = await probeModelConcurrency(google, 1, AbortSignal.timeout(3000));
+    assert.equal(limited.errors.rate_limit, 1);
+    assert.equal(requests.length, 7, 'explicit Google probe does not retry 429');
+    mode = 'missing';
+    await delay(25);
+    networkPeak = 0;
+    const openAiSettings = { ...googleSettings, baseUrl: url, endpointFormat: 'chat_completions' };
+    const openAi = createPiModels(openAiSettings, catalog);
+    registerExternalToolNames(['synthetic_w25_child']);
+    let parentsEntered = 0;
+    let turns;
+    const delegate = new PiDelegate(openAi, {
+      settings: openAiSettings, modelCatalog: catalog,
+      toolDirectory: async ({ threadId }) => threadId.startsWith('parent') ? [{
+        name: 'synthetic_w25_child', description: 'synthetic nested turn', parameters: { type: 'object', properties: {} },
+        execute: async () => {
+          parentsEntered++;
+          const childId = 'child-of-' + threadId;
+          makeThread(childId);
+          const child = await finished(turns.startTurn(childId, { model, prompt: 'synthetic child prompt', toolPolicy: 'none' }));
+          assert.equal(child.status, 'completed');
+          return { content: 'synthetic child receipt' };
+        },
+      }] : [],
+    }, store);
+    delegates.push(delegate);
+    turns = new TurnManager(store, bus, delegate);
+    const parents = Array.from({ length: MODEL_STREAM_CONCURRENCY }, (_, index) => {
+      const id = 'parent-' + index;
+      makeThread(id);
+      return finished(turns.startTurn(id, { model, prompt: 'launch synthetic child' }));
+    });
+    const [parentResults, summary, probe] = await Promise.all([
+      Promise.all(parents),
+      delegate.summarizeItems([], AbortSignal.timeout(8000)),
+      probeModelConcurrency(openAi, MODEL_STREAM_CONCURRENCY, AbortSignal.timeout(8000)),
+    ]);
+    assert.equal(parentsEntered, MODEL_STREAM_CONCURRENCY);
+    assert.ok(parentResults.every(row => row.status === 'completed'));
+    assert.match(summary.summary, /synthetic local result/);
+    assert.equal(probe.succeeded, MODEL_STREAM_CONCURRENCY);
+    assert.ok(probe.peak <= MODEL_STREAM_CONCURRENCY);
+    assert.ok(networkPeak <= MODEL_STREAM_CONCURRENCY, 'turn, compaction, and probe must fit one shared limit');
+    mode = 'hold';
+    const blockers = Array.from({ length: MODEL_STREAM_CONCURRENCY }, () =>
+      openAi.streamFn(openAi.catalogModels[0], ctx, { signal: AbortSignal.timeout(6000) }));
+    for (let spin = 0; spin < 100 && held.length < MODEL_STREAM_CONCURRENCY; spin++) await delay(10);
+    assert.equal(held.length, MODEL_STREAM_CONCURRENCY);
+    const beforeCancel = requests.length;
+    makeThread('cancel-while-queued');
+    const waiting = turns.startTurn('cancel-while-queued', { model, prompt: 'synthetic must never dispatch', toolPolicy: 'none' });
+    await delay(60);
+    turns.interruptTurn('cancel-while-queued', waiting.turnId);
+    assert.equal((await finished(waiting)).status, 'aborted');
+    assert.equal(store.usageEvents('cancel-while-queued').length, 0);
+    assert.equal(requests.length, beforeCancel, 'cancelling a queued permit must never make a provider request');
+    held.splice(0).forEach(unblock => unblock());
+    await Promise.all(blockers.map(async pending => (await pending).result()));
+    mode = 'missing';
+    makeThread('continuation');
+    for (const prompt of ['synthetic first', '继续', '继续']) {
+      const row = await finished(turns.startTurn('continuation', { model: 'profile-a::' + model, prompt, toolPolicy: 'none' }));
+      assert.equal(row.status, 'completed');
+    }
+    assert.deepEqual(requests.slice(-3).map(request => request.body.model), [model, model, model]);
+    for (const format of ['chat_completions', 'responses', 'messages', 'google']) {
+      const gated = createPiModels({ ...googleSettings, baseUrl: 'https://must-be-blocked.invalid', endpointFormat: format }, catalog);
+      let called = 0;
+      gated.setOutboundGate(domain => { called++; throw Error('policy_blocked:' + domain); });
+      const stream = await gated.streamFn(gated.catalogModels[0], ctx);
+      const result = await stream.result();
+      assert.equal(called, 1);
+      assert.match(result.errorMessage, new RegExp('policy_blocked.*' + format));
+    }
+    runtime = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: root, insecure: false, token: syntheticKey, startedAt: new Date() },
+      store, bus, turns, servedModel: model, modelCatalog: catalog,
+      gate: new ApprovalGate(store, bus), userInputGate: new UserInputGate(),
+      modelConcurrencyProbe: (count, signal) => probeModelConcurrency(openAi, count, signal),
+    });
+    runtime.listen(0, '127.0.0.1');
+    await once(runtime, 'listening');
+    const runtimeUrl = 'http://127.0.0.1:' + runtime.address().port;
+    const request = (path, body) => fetch(runtimeUrl + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { authorization: 'Bearer ' + syntheticKey, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const beforeBrowse = requests.length;
+    const current = await request(where);
+    assert.equal(current.status, 200);
+    assert.deepEqual(await current.json(), { limit: MODEL_STREAM_CONCURRENCY, running: false, lastResult: null });
+    assert.equal(requests.length, beforeBrowse);
+    const info = await request('/v1/runtime/info');
+    assert.deepEqual((await info.json()).models.entries, [model]);
+    const denied = await request('/v1/threads/continuation/turns', { prompt: 'synthetic rejected', model: 'profile-b::' + model });
+    assert.equal(denied.status, 409);
+    assert.equal(requests.length, beforeBrowse);
+    const report = await request(where, { count: MODEL_STREAM_CONCURRENCY });
+    assert.equal(report.status, 200);
+    assert.equal((await report.json()).succeeded, MODEL_STREAM_CONCURRENCY);
+    const unreachable = createPiModels({ ...openAiSettings, baseUrl: 'http://127.0.0.1:1' }, catalog);
+    const failed = await (await unreachable.streamFn(unreachable.catalogModels[0], ctx, { maxRetries: 0, signal: AbortSignal.timeout(3000) })).result();
+    assert.equal(failed.stopReason, 'error');
+    assert.ok(failed.errorMessage);
+  } finally {
+    for (const delegate of delegates) clearInterval(delegate.evictTimer);
+    if (beforePricing === undefined) delete process.env.JUSCITE_MODEL_PRICING;
+    else process.env.JUSCITE_MODEL_PRICING = beforePricing;
+    for (const server of [runtime, upstream]) {
+      if (!server?.listening) continue;
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+});

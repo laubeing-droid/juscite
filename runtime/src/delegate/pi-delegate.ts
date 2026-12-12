@@ -60,6 +60,7 @@ import { isLegalResearchWorkflowPrompt, legalResearchStageInstruction } from '..
 import { routeAutoModel, resolveSelectionModel, clampProviderModel, providerIdentityForBaseUrl, type ModelCatalog } from '../server/model-face.js';
 // P05-W21（A0625）provider 原生搜索档位：纯载荷/事件转换（provider-native-search.ts，
 // mike TurnSearch 复制适配），streamFn 只接 SDK 公开 onPayload/onProviderStreamEvent。
+import { createModelAdmission, type ModelAdmissionObserver } from './model-admission.js';
 import { createProviderNativeSearch, PROVIDER_MAX_SEARCHES, type NativeTurnToolEvent } from './provider-native-search.js';
 
 // ---------------------------------------------------------------------------
@@ -67,7 +68,7 @@ import { createProviderNativeSearch, PROVIDER_MAX_SEARCHES, type NativeTurnToolE
 // ---------------------------------------------------------------------------
 
 /** 三协议（壳设置 endpointFormat 字面域，shared/model-providers.ts 同名）。 */
-export type PiEndpointFormat = 'chat_completions' | 'responses' | 'messages';
+export type PiEndpointFormat = 'chat_completions' | 'responses' | 'messages' | 'google';
 
 /** P05-W21（A0625）：网络搜索档位（Off 默认；沿 provider profile 保存通道）。 */
 export type PiSearchMode = 'off' | 'provider-native' | 'existing-tool';
@@ -79,6 +80,7 @@ export function nativeSearchKindFor(format: PiEndpointFormat): 'openai' | 'anthr
       return 'openai';
     case 'messages':
       return 'anthropic';
+    case 'google':
     case 'chat_completions':
       // Chat Completions 无 provider 原生搜索（OpenAI 搜索仅在 Responses API）。
       return undefined;
@@ -94,6 +96,7 @@ export function normalizeSearchMode(raw: string | undefined): PiSearchMode {
 export interface PiModelSettings {
   baseUrl: string;
   apiKey: string;
+  profileId?: string;
   /** 实际服务的默认模型 id（A1 residue clamp 后的真值）。 */
   model: string;
   endpointFormat: PiEndpointFormat;
@@ -111,10 +114,12 @@ export function piApiForEndpointFormat(format: PiEndpointFormat): Api {
       return 'openai-responses';
     case 'messages':
       return 'anthropic-messages';
+    case 'google':
+      return 'google-generative-ai';
   }
 }
 
-const ENDPOINT_FORMATS: readonly PiEndpointFormat[] = ['chat_completions', 'responses', 'messages'];
+const ENDPOINT_FORMATS: readonly PiEndpointFormat[] = ['chat_completions', 'responses', 'messages', 'google'];
 
 export function normalizeEndpointFormat(raw: string | undefined): PiEndpointFormat {
   const value = raw?.trim().toLowerCase();
@@ -145,19 +150,23 @@ export function resolvePiModelSettings(env: NodeJS.ProcessEnv): PiModelSettings 
     return t ? t : undefined;
   };
   const shellKey = nonEmpty(env.JUSCITE_API_KEY);
-  const deepseekKey = nonEmpty(env.DEEPSEEK_API_KEY);
+  const endpointFormat = normalizeEndpointFormat(env.JUSCITE_ENDPOINT_FORMAT);
+  const deepseekKey = endpointFormat === 'google' ? undefined : nonEmpty(env.DEEPSEEK_API_KEY);
   const apiKey = shellKey ?? deepseekKey;
   if (!apiKey) return undefined;
   const deepseekChannel = !shellKey && Boolean(deepseekKey);
   const baseUrl =
     nonEmpty(env.JUSCITE_BASE_URL) ??
-    (deepseekChannel ? 'https://api.deepseek.com' : 'https://open.bigmodel.cn/api/coding/paas/v4');
-  const modelRaw = nonEmpty(env.JUSCITE_MODEL) ?? (deepseekChannel ? 'deepseek-flash' : 'glm-5.3-flash');
+    (endpointFormat === 'google' ? 'https://generativelanguage.googleapis.com/v1beta'
+      : deepseekChannel ? 'https://api.deepseek.com' : 'https://open.bigmodel.cn/api/coding/paas/v4');
+  const configuredModel = nonEmpty(env.JUSCITE_MODEL);
+  if (endpointFormat === 'google' && !configuredModel) return undefined;
+  const modelRaw = configuredModel ?? (deepseekChannel ? 'deepseek-flash' : 'glm-5.3-flash');
   // A1 residue clamp（providerIdentityForBaseUrl 主机表）：已知厂商当前模型集
   // 之外的 id 收敛到该厂商已验证默认（具名 stderr 由 serve-entry 打）。
   const identity = providerIdentityForBaseUrl(baseUrl);
   const { model } = clampProviderModel(modelRaw, identity);
-  return { baseUrl, apiKey, model, endpointFormat: normalizeEndpointFormat(env.JUSCITE_ENDPOINT_FORMAT), searchMode: normalizeSearchMode(env.JUSCITE_SEARCH_MODE) };
+  return { baseUrl, apiKey, model, profileId: nonEmpty(env.JUSCITE_MODEL_PROFILE_ID), endpointFormat, searchMode: normalizeSearchMode(env.JUSCITE_SEARCH_MODE) };
 }
 
 /** 服务目录（primary + pro + flash，model-face.resolveModelCatalog 同族）→
@@ -190,7 +199,7 @@ export interface PiModelsBundle {
   catalogModels: readonly Model<Api>[];
   ensureModels(): Promise<MutableModels>;
   /** 供应商流入口（StreamFn）：飞行模式闸在此接（捕获后放行 models.streamSimple）。 */
-  streamFn: StreamFn;
+  streamFn: (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions & { admissionObserver?: ModelAdmissionObserver }) => ReturnType<StreamFn>;
   providerId: string;
   /** #165 S2：M21 飞行模式闸回接（http-server 宿主装配后注入；对话流与摘要
    * 请求同走供应商流入口=同一闸）。 */
@@ -200,6 +209,7 @@ export interface PiModelsBundle {
 }
 
 export type PiOutboundGate = (domain: string) => void;
+type ModelUsageMessage = Pick<AssistantMessage, 'responseModel' | 'provider' | 'model' | 'stopReason' | 'usage'>;
 
 /**
  * 构造 Pi 供应商集合：一个显式 provider（id=juscite-pi），模型=服务目录全
@@ -210,6 +220,8 @@ export type PiOutboundGate = (domain: string) => void;
 export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog): PiModelsBundle {
   const providerId = 'juscite-pi';
   const chatModels = piCatalogModels(settings, catalog);
+  const admission = createModelAdmission();
+  const admissionScope = (model: Model<Api>) => JSON.stringify([settings.profileId ?? providerId, model.id, settings.endpointFormat]);
   let outboundGate: PiOutboundGate | undefined;
   let modelsPromise: Promise<MutableModels> | undefined;
   const ensureModels = (): Promise<MutableModels> => modelsPromise ??= (async () => {
@@ -222,6 +234,8 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
           return (await import('@earendil-works/pi-ai/api/openai-responses.lazy')).openAIResponsesApi();
         case 'messages':
           return (await import('@earendil-works/pi-ai/api/anthropic-messages.lazy')).anthropicMessagesApi();
+        case 'google':
+          return (await import('@earendil-works/pi-ai/api/google-generative-ai.lazy')).googleGenerativeAIApi();
       }
     })();
     const isLoopbackEndpoint = (value: string): boolean => {
@@ -256,7 +270,9 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
         if (!isLoopbackEndpoint(url)) outboundGate?.(`model:${providerId}:${settings.endpointFormat}`);
         // Recheck the actual SDK request (including retries); a local endpoint may
         // never redirect a prompt or credential to another destination.
-        return globalThis.fetch(input, { ...init, redirect: 'error' });
+        const response = await globalThis.fetch(input, { ...init, redirect: 'error' });
+        if (response.status === 429) admission.defer(admissionScope(model), response.headers.get('retry-after'));
+        return response;
       });
     };
     const provider = createProvider({
@@ -290,8 +306,36 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
   // 在 provider-native-search.ts）。
   let nativeSearchSink: PiNativeSearchSink | undefined;
   const nativeKind = settings.searchMode === 'provider-native' ? nativeSearchKindFor(settings.endpointFormat) : undefined;
-  const streamFn: StreamFn = async (model, context: TranscriptContext, options?: SimpleStreamOptions) => {
+  const streamFn: PiModelsBundle['streamFn'] = async (model, context, options) => {
     const models = await ensureModels();
+    const { admissionObserver, ...sdkOptions } = options ?? {};
+    const scope = admissionScope(model);
+    let release: (() => void) | undefined;
+    try {
+      release = await admission.acquire(scope, sdkOptions.signal, admissionObserver);
+    } catch (error) {
+      if (!sdkOptions.signal?.aborted) throw error;
+      const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai');
+      const stream = createAssistantMessageEventStream();
+      const aborted: AssistantMessage = {
+        role: 'assistant', content: [], api: model.api, provider: model.provider, model: model.id,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: 'aborted', timestamp: Date.now(),
+      };
+      stream.push({ type: 'error', reason: 'aborted', error: aborted });
+      stream.end(aborted);
+      return stream;
+    }
+    try {
+      const stream = await admittedStream(model, context, sdkOptions, models);
+      void stream.result().then(release, release);
+      return stream;
+    } catch (error) {
+      release();
+      throw error;
+    }
+  };
+  const admittedStream = async (model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions, models: MutableModels) => {
     if (!nativeKind) {
       // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
       return models.streamSimple(model, context, options);
@@ -448,11 +492,13 @@ interface LiveTurn {
   /** 每条 assistant 消息的 usage 只发一次（按消息对象身份去重） */
   usageEmitted: Set<AssistantMessage>;
   pricedStep?: {
+    reported?: ModelUsageMessage;
     startedAt: number;
     firstTextAt?: number;
     baseUrl: string;
     modelId: string;
     prices: PricingSnapshot[];
+    admitted: boolean;
     accounted: boolean;
   };
   /** Pi 模型步计数（input_received/response_received 的 stepIndex 面） */
@@ -607,7 +653,13 @@ export class PiDelegate implements TurnDelegate {
       const primary = catalog.entries.includes(settings.model) ? settings.model : catalog.primary;
       const model = models.getModel(this.bundle.providerId, primary) ?? models.getModels(this.bundle.providerId)[0]!;
       const agent = new Agent({
-        streamFn: this.bundle.streamFn,
+        streamFn: (model, context, options) => {
+          const step = [...this.live.values()].reverse().find(turn => turn.input.threadId === threadId)?.pricedStep;
+          return this.bundle!.streamFn(model, context, {
+            ...options,
+            admissionObserver: { start() { if (step) step.admitted = true; }, end() {} },
+          });
+        },
         toolExecution: 'sequential',
         sessionId: threadId,
         initialState: {
@@ -998,7 +1050,8 @@ export class PiDelegate implements TurnDelegate {
       input.model?.trim().toLowerCase() === 'auto'
         ? routeAutoModel(input.prompt, catalog)
         : resolveSelectionModel(input.model, catalog);
-    const model = models.getModel(this.bundle.providerId, modelId) ?? models.getModels(this.bundle.providerId)[0]!;
+    const model = models.getModel(this.bundle.providerId, modelId);
+    if (!model) throw new Error('model_selection_unavailable');
     agent.state.model = model;
 
     const live: LiveTurn = {
@@ -1183,7 +1236,10 @@ export class PiDelegate implements TurnDelegate {
         throw new Error(final.errorMessage || 'model request failed (stopReason=error)');
       }
     } finally {
-      if (input.signal.aborted && live.pricedStep && !live.pricedStep.accounted) this.emitModelUsage(live);
+      if (input.signal.aborted && live.pricedStep && !live.pricedStep.accounted) {
+        const reported = live.pricedStep.reported;
+        this.emitModelUsage(live, reported ? { ...reported, stopReason: 'aborted' } : undefined);
+      }
       // 终态收尾（唯一终态出自 TurnManager；此处只做委托面收拢）：关订阅、
       // 隔离迟到帧、结束工具上下文登记、丢弃装配窗 steer、收敛 parked 审批/
       // 追问（A6/A7 惯例——无审批/追问可越过其回合生存）。#165 S3：office
@@ -1245,10 +1301,10 @@ export class PiDelegate implements TurnDelegate {
     this.stage(live, 'response_received', { stopReason, toolCallCount: live.toolItems.size });
   }
 
-  private emitModelUsage(live: LiveTurn, message?: AssistantMessage): void {
+  private emitModelUsage(live: LiveTurn, message?: ModelUsageMessage): void {
     const step = live.pricedStep;
-    if (step?.accounted) return;
-    if (step) step.accounted = true;
+    if (!step?.admitted || step.accounted) return;
+    step.accounted = true;
     const reported = message?.usage;
     const fields = reported?.usageFields;
     const usageKnown = reported?.usageKnown === true;
@@ -1335,6 +1391,7 @@ export class PiDelegate implements TurnDelegate {
           baseUrl: live.agent.state.model?.baseUrl ?? '',
           modelId: live.agent.state.model?.id ?? '',
           prices: parsePricingSnapshot(process.env.JUSCITE_MODEL_PRICING),
+          admitted: false,
           accounted: false,
         };
         this.stage(live, 'input_received', { stepIndex: live.stepNo - 1 });
@@ -1350,6 +1407,11 @@ export class PiDelegate implements TurnDelegate {
         if (ev.message.role !== 'assistant') break;
         const partial = ev.message;
         const ae = ev.assistantMessageEvent;
+        if (live.pricedStep && partial.api === 'google-generative-ai' && partial.usage.usageKnown === true) {
+          const { responseModel, provider, model, usage, stopReason } = partial;
+          live.pricedStep.reported = { responseModel, provider, model, stopReason,
+            usage: { ...usage, usageFields: usage.usageFields && { ...usage.usageFields }, cost: { ...usage.cost } } };
+        }
         if (ae.type === 'text_start' || ae.type === 'text_delta' || ae.type === 'text_end') {
           if (live.pricedStep && (ae.type === 'text_delta' ? ae.delta : ae.type === 'text_end' ? ae.content : '')) {
             live.pricedStep.firstTextAt ??= Date.now();

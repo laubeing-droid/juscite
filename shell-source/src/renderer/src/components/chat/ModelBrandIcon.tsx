@@ -17,6 +17,7 @@ const MODEL_BRAND_LOGOS: Record<ModelBrand, string> = {
   kimi: kimiLogo,
   'kimi-code': kimiLogo,
   openai: openaiLogo,
+  google: customLogo,
   claude: anthropicLogo,
   glm: glmLogo,
   minimax: minimaxLogo,

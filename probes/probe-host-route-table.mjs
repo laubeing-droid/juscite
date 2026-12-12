@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// #175 current anchor:120 R routes=prior162−42; core52,append68. Historical notes retain their dates.
+// P13-W25 current anchor: 122 R routes; core52, append70. Historical notes retain their dates.
 /**
  * probe-host-route-table — C1 路由快照门（docs/module-contract-20261117.md §5 不变量
  * I-1；验收规格 = port-plan-modular-20261117.md §5.1.4 的 C1-a 适配版）。
@@ -421,7 +421,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', '120 R routes = prior162 minus #175 redaction17/privacy16/compliance9; workspace P owns the same behavior', recorded.length === 120);
+check('core/count', '122 R routes including the P13-W25 settings probe pair', recorded.length === 122);
 const coreLines = lines.slice(0, 52);
 check('core/sha', `前 52 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（技能域搬迁 D2 四条 core 行退役后重锚，2026-11-25；此前 T08 review 三桩退役重锚 #103）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -613,7 +613,9 @@ const B3_C3D_REST2 = [
   // 原在 chats 与 settings 之间 [246..250]）随 E5 圈定砍（issue #7 评论
   // 7046307247，2026-11-21）移除，其段位由 settings 段接替；复建保障=git
   // 历史+跑路版三处在档，微信场景走生态 iLink 插件承接。】
-  // settings 13（M16 providers 元数据 + secrets keychain fail-closed）
+  // settings 15（M16 providers 元数据、secrets keychain + P13-W25 显式探测）
+  'GET /v1/juscite.settings.book/model-concurrency-test',
+  'POST /v1/juscite.settings.book/model-concurrency-test',
   'POST /v1/juscite.settings.book/secrets/:name',
   'GET /v1/juscite.settings.book/secrets/:name',
   'GET /v1/juscite.settings.book/secrets',
@@ -639,8 +641,8 @@ const expectedAppend = [
   ...B3_C3D_REST2, ...B5_M14_APPEND_TAIL, ...B5A_APPEND_TAIL,
   ...B4_CLIENT_BUNDLES_APPEND_TAIL, ...B122_PLUGIN_API_APPEND_TAIL,
 ];
-check('core/append-tail', '存续追加段68条逐项逐位逐动词一致；四个脱敏段精确归零',
-  expectedAppend.length === 68 && lines.slice(52).length === expectedAppend.length
+check('core/append-tail', '存续追加段70条逐项逐位逐动词一致；四个脱敏段精确归零',
+  expectedAppend.length === 70 && lines.slice(52).length === expectedAppend.length
     && expectedAppend.every((line, index) => lines[52 + index] === line)
     && [C3B_APPEND_TAIL, B5_M06_APPEND_TAIL, C3B2_APPEND_TAIL, B5_B4B_APPEND_TAIL].every(rows => rows.length === 0),
   JSON.stringify(lines.slice(52)));

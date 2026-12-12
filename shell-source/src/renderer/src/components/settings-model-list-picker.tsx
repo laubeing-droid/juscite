@@ -5,7 +5,6 @@ import { InlineNoticeView } from './settings-controls'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-const FETCH_DEBOUNCE_MS = 800
 const MENU_GAP = 8
 const MENU_MARGIN = 12
 const MENU_MIN_HEIGHT = 220
@@ -133,17 +132,13 @@ export function ModelListPicker({
     }
   }
 
-  // Auto-fetch whenever the credentials change (debounced).
+  // Keep fetched results tied to the credentials used for an explicit refresh.
   useEffect(() => {
     requestSeq.current += 1
     setFetchedIds([])
     setError(null)
     setLoading(false)
     setFilter('')
-    if (!apiKey.trim() || !baseUrl.trim()) return
-    const timer = setTimeout(() => void fetchModels(), FETCH_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [providerId, endpointFormat, baseUrl, apiKey])
 
   // Close the dropdown on outside click.
