@@ -2,8 +2,8 @@ import {createElement as h,useEffect,useRef,useState} from 'react'
 import {QRCodeSVG} from 'qrcode.react'
 
 const row=(...children)=>h('div',{style:{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBlock:8}},...children)
-const label={feishu:'飞书 / Lark',weixin:'微信',qq:'QQ 机器人'}
-const states={ready:'已启用',disabled:'未启用',needs_reconnect:'需重新连接',starting:'正在申请二维码',waiting:'等待扫码',applying:'正在保存凭据',expired:'二维码已过期',cancelled:'已取消',error:'配对失败',unknown:'发送结果未知，请先在平台核对',pending:'待审批',candidate:'待处理来件',sent:'平台已收件',failed:'失败',rejected:'已拒绝',sending:'发送中'}
+const label={feishu:'飞书 / Lark',weixin:'微信 iLink 机器人账号',qq:'QQ 机器人'}
+const states={turned:'已转回合',replaced:'已另建待核件',partial:'部分完成',ready:'已启用',disabled:'未启用',needs_reconnect:'需重新连接',starting:'正在申请二维码',waiting:'等待扫码',applying:'正在保存凭据',expired:'二维码已过期',cancelled:'已取消',error:'配对失败',unknown:'发送结果未知，请先在平台核对',pending:'待审批',candidate:'待处理来件',sent:'平台已收件',failed:'失败',rejected:'已拒绝',sending:'发送中'}
 async function call(path,input){
   const res=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/channels/'+path,
     input?'POST':'GET',input?JSON.stringify(input):undefined)
@@ -82,7 +82,7 @@ export function ChannelInstall({activeThreadId:threadId,onSelectThread}){
   })
   return h('section',{style:{borderBlock:'1px solid #8885',paddingBlock:10},'aria-label':'会话渠道'},
     h('h3',null,'会话渠道与逐件外发审核'),
-    h('p',null,'配对后默认关闭。绑定当前案件会话后可手动取件。来件只作候选，不自动执行。'),
+    h('p',null,'配对后默认关闭。绑定当前案件会话后可手动取件。来件默认只作候选。微信仅限明确配对的 iLink 机器人账号，不读取个人历史，不承诺群聊支持。'),
     row(h('select',{'aria-label':'选择平台',disabled:busy,value:provider,onChange:e=>{cancel();choose(e.target.value);setJob(null)}},
       Object.entries(label).map(([key,name])=>h('option',{key,value:key},name))),
       provider==='feishu'&&h('label',null,h('input',{type:'checkbox',checked:lark,disabled:busy||waiting,onChange:e=>region(e.target.checked)}),'国际版 Lark'),
@@ -109,8 +109,15 @@ export function ChannelInstall({activeThreadId:threadId,onSelectThread}){
       selected.status==='ready'&&row(h('span',null,'案件 '+selected.caseId+' · 会话 '+selected.threadBinding+' · 目标 '+selected.peer),
         button('停用渠道',()=>act('disable')),bound&&selected.provider!=='qq'&&button('收取待处理消息',()=>act('receive')))),
     bound&&box&&h('div',null,
-      selected.provider!=='weixin'&&h('fieldset',{disabled:busy},h('legend',null,'本轮明确选件'),
-        [...(selected.provider==='feishu'?box.files:[]),...box.texts].map(item=>h('label',{style:{display:'block'},key:item.selectionId||item.messageId},
+      selected.provider==='weixin'&&h('div',null,
+        h('p',null,'本人单聊 · '+selected.peer+' → '+threadId+' · '+(box.mode==='direct'?'手动收件后生成无工具回合':'仅存草稿')),
+        box.mode==='direct'?button('改为仅存草稿',()=>act('bindings',{mode:'draft',confirmed:true,chatType:'private',chatId:selected.peer,sender:selected.peer})):
+          button('授权本人来件转回合',()=>{
+            if(window.confirm('确认此微信号属于本人。今后主动收取的本人文字将交给当前案件会话的模型拟稿，不使用工具，不自动回复。'))
+              return act('bindings',{mode:'direct',confirmed:true,chatType:'private',chatId:selected.peer,sender:selected.peer})
+          })),
+      h('fieldset',{disabled:busy},h('legend',null,'本轮明确选件'),
+        [...(selected.provider!=='qq'?box.files:[]),...box.texts].map(item=>h('label',{style:{display:'block'},key:item.selectionId||item.messageId},
           h('input',{type:'checkbox',checked:items.includes(item),onChange:e=>pick(e.target.checked?[...items,item]:items.filter(i=>i!==item))}),
           item.title,item.revision&&' · '+item.revision)),
         button('提交逐件审核',()=>act('mirror',{items}),!items.length)),
@@ -118,11 +125,18 @@ export function ChannelInstall({activeThreadId:threadId,onSelectThread}){
         h('strong',null,states[m.status]||m.status),' · ',m.summary.title||m.summary.author,
         m.summary.file&&' · '+m.summary.file,m.summary.revision&&' · '+m.summary.revision,
         m.summary.size&&' · '+m.summary.size+' 字节',m.summary.error,m.externalMsgId&&' · '+m.externalMsgId,
-        m.direction==='inbox'&&h('div',null,h('pre',null,m.summary.text,m.summary.truncated?'…':''),button('打开关联会话',()=>onSelectThread(threadId),!onSelectThread)),
+        m.summary.receipt==='accepted'&&h('span',null,'平台已受理，未返回消息编号'),
+        m.status==='failed'&&m.direction==='outbox'&&button('重新提交本件审核',()=>act('outbox',{action:'retry',id:m.id})),
+        m.direction==='inbox'&&h('div',null,h('pre',{style:{whiteSpace:'pre-wrap'}},m.summary.text,m.summary.truncated?'…':''),
+          m.turnId&&h('span',null,'回合 '+m.turnId),
+          !m.turnId&&m.inboundStatus&&m.summary.text?.trim()&&button('转回合拟稿',()=>{
+            if(window.confirm('将这条来件提交给绑定会话的模型拟稿？不启用工具，不自动外发。'))return act('inbox',{sourceId:m.id,confirmed:true})
+          }),
+          button('打开关联会话',()=>onSelectThread(threadId),!onSelectThread)),
         m.status==='pending'&&row(h('span',null,'原件将发往 '+selected.peer+'，请确认内容与版本。'),
           button('核对本件',()=>act('decide',{ids:[m.id],action:'preview'})),
           preview?.id===m.id&&(preview.bytes?h('a',{download:preview.title,href:'data:application/octet-stream;base64,'+preview.bytes},'下载核对 '+preview.title):h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},preview.text)),
-          button('批准并发送本件',()=>act('decide',{ids:[m.id],action:'approve'}),preview?.id!==m.id),button('拒绝本件',()=>act('decide',{ids:[m.id],action:'reject'})))))),
+          button('批准并发送本件',()=>act('outbox',{ids:[m.id],action:'approve'}),preview?.id!==m.id),button('拒绝本件',()=>act('decide',{ids:[m.id],action:'reject'})))))),
     results.map((r,i)=>h('p',{key:i,role:'status'},(r.title||r.id||'')+' · '+(states[r.status]||r.status)+' '+(r.error||r.externalMsgId||''))),
     error&&h('p',{role:'alert'},'渠道操作未完成 · '+error))
 }

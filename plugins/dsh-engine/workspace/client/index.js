@@ -1085,8 +1085,8 @@ init_define_import_meta_env();
 var import_react5 = require("react");
 var import_qrcode = require("qrcode.react");
 var row2 = (...children) => (0, import_react5.createElement)("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBlock: 8 } }, ...children);
-var label = { feishu: "\u98DE\u4E66 / Lark", weixin: "\u5FAE\u4FE1", qq: "QQ \u673A\u5668\u4EBA" };
-var states = { ready: "\u5DF2\u542F\u7528", disabled: "\u672A\u542F\u7528", needs_reconnect: "\u9700\u91CD\u65B0\u8FDE\u63A5", starting: "\u6B63\u5728\u7533\u8BF7\u4E8C\u7EF4\u7801", waiting: "\u7B49\u5F85\u626B\u7801", applying: "\u6B63\u5728\u4FDD\u5B58\u51ED\u636E", expired: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F", cancelled: "\u5DF2\u53D6\u6D88", error: "\u914D\u5BF9\u5931\u8D25", unknown: "\u53D1\u9001\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5148\u5728\u5E73\u53F0\u6838\u5BF9", pending: "\u5F85\u5BA1\u6279", candidate: "\u5F85\u5904\u7406\u6765\u4EF6", sent: "\u5E73\u53F0\u5DF2\u6536\u4EF6", failed: "\u5931\u8D25", rejected: "\u5DF2\u62D2\u7EDD", sending: "\u53D1\u9001\u4E2D" };
+var label = { feishu: "\u98DE\u4E66 / Lark", weixin: "\u5FAE\u4FE1 iLink \u673A\u5668\u4EBA\u8D26\u53F7", qq: "QQ \u673A\u5668\u4EBA" };
+var states = { turned: "\u5DF2\u8F6C\u56DE\u5408", replaced: "\u5DF2\u53E6\u5EFA\u5F85\u6838\u4EF6", partial: "\u90E8\u5206\u5B8C\u6210", ready: "\u5DF2\u542F\u7528", disabled: "\u672A\u542F\u7528", needs_reconnect: "\u9700\u91CD\u65B0\u8FDE\u63A5", starting: "\u6B63\u5728\u7533\u8BF7\u4E8C\u7EF4\u7801", waiting: "\u7B49\u5F85\u626B\u7801", applying: "\u6B63\u5728\u4FDD\u5B58\u51ED\u636E", expired: "\u4E8C\u7EF4\u7801\u5DF2\u8FC7\u671F", cancelled: "\u5DF2\u53D6\u6D88", error: "\u914D\u5BF9\u5931\u8D25", unknown: "\u53D1\u9001\u7ED3\u679C\u672A\u77E5\uFF0C\u8BF7\u5148\u5728\u5E73\u53F0\u6838\u5BF9", pending: "\u5F85\u5BA1\u6279", candidate: "\u5F85\u5904\u7406\u6765\u4EF6", sent: "\u5E73\u53F0\u5DF2\u6536\u4EF6", failed: "\u5931\u8D25", rejected: "\u5DF2\u62D2\u7EDD", sending: "\u53D1\u9001\u4E2D" };
 async function call2(path, input) {
   const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
     "/v1/dsh/plugin-api/api/juscite-workspace/channels/" + path,
@@ -1196,7 +1196,7 @@ function ChannelInstall({ activeThreadId: threadId, onSelectThread }) {
     "section",
     { style: { borderBlock: "1px solid #8885", paddingBlock: 10 }, "aria-label": "\u4F1A\u8BDD\u6E20\u9053" },
     (0, import_react5.createElement)("h3", null, "\u4F1A\u8BDD\u6E20\u9053\u4E0E\u9010\u4EF6\u5916\u53D1\u5BA1\u6838"),
-    (0, import_react5.createElement)("p", null, "\u914D\u5BF9\u540E\u9ED8\u8BA4\u5173\u95ED\u3002\u7ED1\u5B9A\u5F53\u524D\u6848\u4EF6\u4F1A\u8BDD\u540E\u53EF\u624B\u52A8\u53D6\u4EF6\u3002\u6765\u4EF6\u53EA\u4F5C\u5019\u9009\uFF0C\u4E0D\u81EA\u52A8\u6267\u884C\u3002"),
+    (0, import_react5.createElement)("p", null, "\u914D\u5BF9\u540E\u9ED8\u8BA4\u5173\u95ED\u3002\u7ED1\u5B9A\u5F53\u524D\u6848\u4EF6\u4F1A\u8BDD\u540E\u53EF\u624B\u52A8\u53D6\u4EF6\u3002\u6765\u4EF6\u9ED8\u8BA4\u53EA\u4F5C\u5019\u9009\u3002\u5FAE\u4FE1\u4EC5\u9650\u660E\u786E\u914D\u5BF9\u7684 iLink \u673A\u5668\u4EBA\u8D26\u53F7\uFF0C\u4E0D\u8BFB\u53D6\u4E2A\u4EBA\u5386\u53F2\uFF0C\u4E0D\u627F\u8BFA\u7FA4\u804A\u652F\u6301\u3002"),
     row2(
       (0, import_react5.createElement)(
         "select",
@@ -1260,11 +1260,20 @@ function ChannelInstall({ activeThreadId: threadId, onSelectThread }) {
     bound && box && (0, import_react5.createElement)(
       "div",
       null,
-      selected.provider !== "weixin" && (0, import_react5.createElement)(
+      selected.provider === "weixin" && (0, import_react5.createElement)(
+        "div",
+        null,
+        (0, import_react5.createElement)("p", null, "\u672C\u4EBA\u5355\u804A \xB7 " + selected.peer + " \u2192 " + threadId + " \xB7 " + (box.mode === "direct" ? "\u624B\u52A8\u6536\u4EF6\u540E\u751F\u6210\u65E0\u5DE5\u5177\u56DE\u5408" : "\u4EC5\u5B58\u8349\u7A3F")),
+        box.mode === "direct" ? button11("\u6539\u4E3A\u4EC5\u5B58\u8349\u7A3F", () => act("bindings", { mode: "draft", confirmed: true, chatType: "private", chatId: selected.peer, sender: selected.peer })) : button11("\u6388\u6743\u672C\u4EBA\u6765\u4EF6\u8F6C\u56DE\u5408", () => {
+          if (window.confirm("\u786E\u8BA4\u6B64\u5FAE\u4FE1\u53F7\u5C5E\u4E8E\u672C\u4EBA\u3002\u4ECA\u540E\u4E3B\u52A8\u6536\u53D6\u7684\u672C\u4EBA\u6587\u5B57\u5C06\u4EA4\u7ED9\u5F53\u524D\u6848\u4EF6\u4F1A\u8BDD\u7684\u6A21\u578B\u62DF\u7A3F\uFF0C\u4E0D\u4F7F\u7528\u5DE5\u5177\uFF0C\u4E0D\u81EA\u52A8\u56DE\u590D\u3002"))
+            return act("bindings", { mode: "direct", confirmed: true, chatType: "private", chatId: selected.peer, sender: selected.peer });
+        })
+      ),
+      (0, import_react5.createElement)(
         "fieldset",
         { disabled: busy },
         (0, import_react5.createElement)("legend", null, "\u672C\u8F6E\u660E\u786E\u9009\u4EF6"),
-        [...selected.provider === "feishu" ? box.files : [], ...box.texts].map((item) => (0, import_react5.createElement)(
+        [...selected.provider !== "qq" ? box.files : [], ...box.texts].map((item) => (0, import_react5.createElement)(
           "label",
           { style: { display: "block" }, key: item.selectionId || item.messageId },
           (0, import_react5.createElement)("input", { type: "checkbox", checked: items.includes(item), onChange: (e) => pick(e.target.checked ? [...items, item] : items.filter((i) => i !== item)) }),
@@ -1284,12 +1293,23 @@ function ChannelInstall({ activeThreadId: threadId, onSelectThread }) {
         m.summary.size && " \xB7 " + m.summary.size + " \u5B57\u8282",
         m.summary.error,
         m.externalMsgId && " \xB7 " + m.externalMsgId,
-        m.direction === "inbox" && (0, import_react5.createElement)("div", null, (0, import_react5.createElement)("pre", null, m.summary.text, m.summary.truncated ? "\u2026" : ""), button11("\u6253\u5F00\u5173\u8054\u4F1A\u8BDD", () => onSelectThread(threadId), !onSelectThread)),
+        m.summary.receipt === "accepted" && (0, import_react5.createElement)("span", null, "\u5E73\u53F0\u5DF2\u53D7\u7406\uFF0C\u672A\u8FD4\u56DE\u6D88\u606F\u7F16\u53F7"),
+        m.status === "failed" && m.direction === "outbox" && button11("\u91CD\u65B0\u63D0\u4EA4\u672C\u4EF6\u5BA1\u6838", () => act("outbox", { action: "retry", id: m.id })),
+        m.direction === "inbox" && (0, import_react5.createElement)(
+          "div",
+          null,
+          (0, import_react5.createElement)("pre", { style: { whiteSpace: "pre-wrap" } }, m.summary.text, m.summary.truncated ? "\u2026" : ""),
+          m.turnId && (0, import_react5.createElement)("span", null, "\u56DE\u5408 " + m.turnId),
+          !m.turnId && m.inboundStatus && m.summary.text?.trim() && button11("\u8F6C\u56DE\u5408\u62DF\u7A3F", () => {
+            if (window.confirm("\u5C06\u8FD9\u6761\u6765\u4EF6\u63D0\u4EA4\u7ED9\u7ED1\u5B9A\u4F1A\u8BDD\u7684\u6A21\u578B\u62DF\u7A3F\uFF1F\u4E0D\u542F\u7528\u5DE5\u5177\uFF0C\u4E0D\u81EA\u52A8\u5916\u53D1\u3002")) return act("inbox", { sourceId: m.id, confirmed: true });
+          }),
+          button11("\u6253\u5F00\u5173\u8054\u4F1A\u8BDD", () => onSelectThread(threadId), !onSelectThread)
+        ),
         m.status === "pending" && row2(
           (0, import_react5.createElement)("span", null, "\u539F\u4EF6\u5C06\u53D1\u5F80 " + selected.peer + "\uFF0C\u8BF7\u786E\u8BA4\u5185\u5BB9\u4E0E\u7248\u672C\u3002"),
           button11("\u6838\u5BF9\u672C\u4EF6", () => act("decide", { ids: [m.id], action: "preview" })),
           preview?.id === m.id && (preview.bytes ? (0, import_react5.createElement)("a", { download: preview.title, href: "data:application/octet-stream;base64," + preview.bytes }, "\u4E0B\u8F7D\u6838\u5BF9 " + preview.title) : (0, import_react5.createElement)("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, preview.text)),
-          button11("\u6279\u51C6\u5E76\u53D1\u9001\u672C\u4EF6", () => act("decide", { ids: [m.id], action: "approve" }), preview?.id !== m.id),
+          button11("\u6279\u51C6\u5E76\u53D1\u9001\u672C\u4EF6", () => act("outbox", { ids: [m.id], action: "approve" }), preview?.id !== m.id),
           button11("\u62D2\u7EDD\u672C\u4EF6", () => act("decide", { ids: [m.id], action: "reject" }))
         )
       ))

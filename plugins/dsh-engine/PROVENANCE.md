@@ -3920,3 +3920,7 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 
 - workspace-syncAI/juscite-workspace-syncAI-261206-v1.2.3/source/src/localshell.js（decodeOutput、makeTailSink、describe、_killTree、run）、browser.js（open、act、closeAll）、snapshot.js（收集、引用、分页）对照开发命令与浏览器行为。该项目 package.json 为 UNLICENSED。仅参照行为，基于本仓 runtime/src/tools、workspace/browser.js 与 browser/cdp-proxy.mjs 独立实现，无复制或新增分发其源码。另参考 https://github.com/sindresorhus/execa 和 https://github.com/microsoft/playwright-mcp 的命令参数与独立浏览器上下文设计，不引入代码或依赖。
 - new-litigation-visualization 3.1.0，viz，AGPL-3.0-only，plugins/viz-viz-dsh/index.js 与 lib/{run,env,python}.js 用于核对运行与产物协议。viz/upstream/viz 及高级脚本界面为本仓独立实现。技能沿用 PREP-02 的 7 份随包资产及许可。课件技能只保留具名未安装提示。修改 viz-fact-chronology-master 的 scripts/check_base.py 和 scripts/build_page.py 跨盘比较，来源、修改说明与原许可见该资产目录及 SOURCE.md，未更改原权利声明。
+
+## P12-W80 微信 iLink 收件、绑定、回合与逐件回稿
+- A1302。沿 P14-W52 channels.js、channels/store.js、channels/worker.js 和 client/channel-install.js 扩展，另加 channels/inbound.js 与 inbound.cjs。仅参考 hermes 渠道 a58c96e gateway/platforms/base.py 的入件与取消行为，以及 upstream-doc-tools（PolyForm-Noncommercial-1.0.0）兼容标记约束。未移入上述代码、调度器、SDK 或提示词。
+- A1304。协议对照 hermes-official-plugins 4dd02de3c380f04ec8980f18dd3df14fbfb4028c（MIT）weixin/adapter.py 的二维码、消息、上传与文件项格式，以及 Tencent/openclaw-weixin src/api/types.ts。独立 Node 实现，使用内置 crypto 处理协议指定的 AES-128-ECB、base64(hex) 和明文 MD5，摘要只作协议字段。无额外运行时或第三方资产。账号凭据与上下文只交原 keychain，消息进程不接收账号凭据。默认草稿；仅主动收取且明确授权的本人单聊可在绑定案件会话产生无工具回合。音频按文件，不宣称原生语音、普通群/历史或真实平台送达。

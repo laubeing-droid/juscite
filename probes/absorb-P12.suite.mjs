@@ -1768,7 +1768,7 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
     await api('/profile',{...profile,avatar},'workspace')
     const patch={customize:{preferences:'合成偏好'}}
     const changed=await api('/profile',patch,'workspace')
-    assert.deepEqual(changed.profile,profile);assert.equal(changed.avatar,avatar)
+    assert.deepEqual(changed.profile,{...profile,jurisdiction:'unknown',timeEffectiveness:'unknown'});assert.equal(changed.avatar,avatar)
     assert.deepEqual((await api('/profile',patch,'workspace')).changes,[])
     await api('/profile',{...profile,city:'合成地区'},'workspace')
     assert.deepEqual(changed.changes,[{field:'preferences',from:'',to:'合成偏好',source:'customize',reviewed:false}])
@@ -1777,5 +1777,314 @@ section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
   }finally{
     await rig?.close()
     for(const [k,v] of saved)if(v===undefined)delete process.env[k];else process.env[k]=v
+  }
+})
+
+section('P12-W80','iLink 收件、授权绑定、逐件回执和中断恢复',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {mkdirSync,writeFileSync,readFileSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {createDecipheriv}=await import('node:crypto')
+  const {createRequire}=await import('node:module')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const {Socket}=await import('node:net')
+  const dispatcher=getGlobalDispatcher(),sandbox=new MockAgent(),connect=Socket.prototype.connect,original=globalThis.fetch
+  async function crashChannelOwner(){
+    const {createChannelsService}=await import(process.env.CHANNEL_MODULE)
+    const {DatabaseSync,StatementSync}=await import('node:sqlite')
+    const {ChildProcess}=await import('node:child_process')
+    const {join}=await import('node:path')
+    const {root,stage}=JSON.parse(process.env.CHANNEL_CHECKPOINT)
+    const path=join(root,'modules/channels.sqlite')
+    const peer='synthetic-80'
+    const service=createChannelsService({dataDir:root,
+      authorize:async()=>'local',access:{authorizeRequest:async()=>({ok:true})},
+      keychain:{get:async()=>JSON.stringify({peer})},
+      materials:{scope:async threadId=>({caseId:'c',threadId})},
+      sessions:{perform:async()=>({meta:{},thread:{caseId:'c'}})},
+      requestOwner:async(url,{body})=>{
+        if(url.endsWith('/access/check'))return {allowed:true,caseId:'c'}
+        if(!url.endsWith('/turns')||body.toolPolicy!=='none')throw Error('unexpected request')
+        const db=new DatabaseSync(path)
+        try{
+          db.prepare('INSERT OR IGNORE INTO accepted VALUES(?)').run(body.clientRequestId)
+        }finally{db.close()}
+        if(stage==='after_turn')process.kill(process.pid,'SIGKILL')
+        return {threadId:'t',turnId:'turn80'}
+      },
+      worker:{weixin:{receive:async(secret,p,signal,cursor)=>({cursor:'stored',events:cursor==='stored'?[]:[{id:'one',author:peer,text:'合成来件'}]})}}
+    })
+    const db=new DatabaseSync(path)
+    try{
+      db.exec('CREATE TABLE IF NOT EXISTS accepted(key TEXT PRIMARY KEY)')
+      db.prepare("INSERT OR IGNORE INTO channel_accounts VALUES('a',?,'weixin','test','ready','fake','t','c',?,'',1,0)").run(JSON.stringify(['local','local']),peer)
+      db.prepare("INSERT OR IGNORE INTO channel_bindings VALUES('weixin','a','private',?,?,'t',1,'direct')").run(peer,peer)
+    }finally{db.close()}
+    const spawn=ChildProcess.prototype.spawn
+    ChildProcess.prototype.spawn=function(options){
+      const result=spawn.call(this,options)
+      const send=this.send
+      this.send=function(message,...rest){
+      if(message?.events&&stage==='raw_child')return this.kill()
+      if(message?.stored&&stage==='ack_child')return this.kill()
+      if(message?.stored&&stage==='ack_owner')return process.kill(process.pid,'SIGKILL')
+        return send.call(this,message,...rest)
+      }
+      return result
+    }
+    const run=StatementSync.prototype.run
+    StatementSync.prototype.run=function(...args){
+      if(this.sourceSQL.startsWith('UPDATE channel_accounts SET cursor=')){
+        if(stage==='before_cursor')return process.kill(process.pid,'SIGKILL')
+        const result=run.apply(this,args)
+        if(stage==='after_cursor')return process.kill(process.pid,'SIGKILL')
+        return result
+      }
+      return run.apply(this,args)
+    }
+    try{
+      await service.handle('receive',{accountId:'a',caseId:'c',threadId:'t'},new Request('http://127.0.0.1/',{method:'POST'}))
+    }catch(error){
+      if(!['raw_child','ack_child'].includes(stage)||error.message!=='channel_worker_interrupted')throw error
+      process.exitCode=41
+    }finally{
+      ChildProcess.prototype.spawn=spawn
+      StatementSync.prototype.run=run
+      service.close()
+    }
+  }
+  async function crashes(root){
+    const {spawn}=await import('node:child_process')
+    const module=new URL('../plugins/dsh-engine/workspace/channels.js',import.meta.url).href
+    async function run(dir,stage){
+      const job=spawn(process.execPath,['--input-type=module','-e','await ('+crashChannelOwner.toString()+')()'],{
+        windowsHide:true,timeout:20000,stdio:['ignore','ignore','pipe'],env:{SystemRoot:process.env.SystemRoot,
+          CHANNEL_MODULE:module,CHANNEL_CHECKPOINT:JSON.stringify({root:dir,stage})}})
+      let error=''
+      job.stderr.on('data',chunk=>{error+=chunk})
+      const [code,signal]=await new Promise((resolve,reject)=>{
+        job.once('error',reject)
+        job.once('close',(code,signal)=>resolve([code,signal]))
+      })
+      assert.equal(error,'')
+      if(stage==='normal')assert.equal(code,0)
+      else if(stage.endsWith('_child'))assert.equal(code,41)
+      else {assert.notEqual(code,0);assert.notEqual(signal,'SIGTERM')}
+    }
+    for(const stage of ['raw_child','ack_child','ack_owner','before_cursor','after_cursor','after_turn']){
+      const dir=join(root,stage)
+      await run(dir,stage)
+      const db=new DatabaseSync(join(dir,'modules/channels.sqlite'))
+      try{
+        const count=()=>db.prepare("SELECT count(*) AS n FROM channel_inbound").get().n
+        const cursor=()=>db.prepare("SELECT cursor FROM channel_accounts").get().cursor
+        const accepted=()=>db.prepare('SELECT count(*) AS n FROM accepted').get().n
+        assert.equal(count(),stage==='raw_child'?0:1,stage)
+        assert.equal(cursor(),['after_cursor','after_turn'].includes(stage)?'stored':'',stage)
+        assert.equal(accepted(),stage==='after_turn'?1:0,stage)
+        await run(dir,'normal')
+        await run(dir,'normal')
+        assert.equal(count(),1,stage)
+        assert.equal(accepted(),1,stage)
+        assert.equal(cursor(),'stored',stage)
+        assert.equal(db.prepare('SELECT turnId FROM channel_inbound').get().turnId,'turn80')
+        console.log('W80 restart PASS',stage)
+      }finally{db.close()}
+    }
+  }
+  const old=process.env.JUSCITE_CASES_DB,vault=new Map(),turns=new Map(),delivery=[],cursors=[],domains=[]
+  let rig,failContext=false,expired=false,seq=0,batch=1,error='',upload,tracked,block,started
+  const threadId='thread80',caseId='case80',peer='synthetic-owner',fileBytes='%PDF-1.4\nsynthetic 80'
+  const keychain={get:async k=>vault.get(k),delete:async k=>vault.delete(k),set:async(k,v)=>{
+    if(failContext&&JSON.parse(v).context)throw Error('write denied')
+    vault.set(k,v)
+  }}
+  try{
+    sandbox.disableNetConnect()
+    setGlobalDispatcher(sandbox)
+    Socket.prototype.connect=function(...args){
+      const first=Array.isArray(args[0])?args[0][0]:args[0]
+      const {host,port}=typeof first==='object'?first:{host:args[1],port:first}
+      if(!rig||host!=='127.0.0.1'||String(port)!==new URL(rig.base).port)throw Error('blocked')
+      return connect.apply(this,args)
+    }
+    globalThis.fetch=async(input,init)=>{
+      const u=new URL(input.url||input)
+      if(rig&&u.origin===rig.base)return original(input,{...init,dispatcher,redirect:'error'})
+      if(!rig||!['ilinkai.weixin.qq.com','test.ilinkai.weixin.qq.com','novac2c.cdn.weixin.qq.com'].includes(u.hostname))throw Error('blocked')
+      assert.equal(init.redirect,'error')
+      if(u.pathname.endsWith('/get_bot_qrcode'))return Response.json({qrcode:'SYNTHETIC'+(++seq),qrcode_img_content:'https://example.invalid/qr'})
+      if(u.pathname.endsWith('/get_qrcode_status'))return Response.json(expired?{status:'expired'}:
+        {status:'confirmed',baseurl:'https://test.ilinkai.weixin.qq.com',ilink_user_id:peer,ilink_bot_id:'bot'+seq,bot_token:'private-synthetic-'+seq})
+      if(u.pathname.endsWith('/getupdates')){
+        const token=init.headers.Authorization.split('-').at(-1)
+        cursors.push(JSON.parse(init.body).get_updates_buf)
+        if(error==='token')return Response.json({ret:-14})
+        if(block){
+          started()
+          await new Promise((_,reject)=>init.signal.addEventListener('abort',()=>{block=false;reject(init.signal.reason)},{once:true}))
+        }
+        const msg=id=>({message_id:id,from_user_id:peer,message_type:1,context_token:'context-private-'+token,
+          item_list:[{text_item:{text:'同一正文'}},{type:4,file_item:{file_name:'入件.pdf',len:'8'}}]})
+        return Response.json({ret:0,get_updates_buf:'page'+batch,msgs:[msg('a'+batch),msg('a'+batch),msg('b'+batch),
+          {...msg('outside'),from_user_id:'stranger'},{...msg('group'),group_id:'group'}]})
+      }
+      if(u.pathname.endsWith('/getuploadurl')){
+        upload=JSON.parse(init.body)
+        return Response.json({upload_param:'mock'})
+      }
+      if(u.hostname==='novac2c.cdn.weixin.qq.com'){
+        assert.ok(!init.headers.Authorization)
+        const key=Buffer.from(upload.aeskey,'hex')
+        const decoder=createDecipheriv('aes-128-ecb',key,null)
+        tracked=Buffer.concat([decoder.update(init.body),decoder.final()]).toString()
+        return new Response('',{headers:{'x-encrypted-param':'mock-receipt'}})
+      }
+      assert.ok(u.pathname.endsWith('/sendmessage'))
+      const {msg}=JSON.parse(init.body)
+      delivery.push(msg)
+      if(error==='timeout')throw new DOMException('missing acknowledgement','TimeoutError')
+      if(error==='file'&&msg.item_list[0].file_item)return Response.json({ret:5})
+      return Response.json({ret:0,message_id:'platform-'+delivery.length})
+    }
+    rig=await absorbRig({plugins:['workspace'],domain:'workspace',keychain,assertOutbound:host=>domains.push(host),
+      async extra(req,res,url){
+        const send=data=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+        if(url.pathname==='/v1/threads/'+threadId)return send({id:threadId,caseId,turns:[{id:'one',status:'completed',
+          items:[{id:'m1',kind:'assistant_text',text:'第一件'},{id:'m2',kind:'user_message',text:'第三件'},{id:'long',kind:'user_message',text:'文'.repeat(800)}]}]})
+        if(url.pathname==='/v1/threads/'+threadId+'/turns'){
+          const bytes=[]
+          for await(const chunk of req)bytes.push(chunk)
+          const body=JSON.parse(Buffer.concat(bytes))
+          assert.equal(body.toolPolicy,'none')
+          assert.match(body.clientRequestId,/^inbox:/)
+          assert.doesNotMatch(body.prompt,/private-|入件\.pdf/)
+          if(!turns.has(body.clientRequestId))turns.set(body.clientRequestId,'turn-'+turns.size)
+          return send({threadId,turnId:turns.get(body.clientRequestId)})
+        }
+        if(url.pathname.endsWith('/workbench/case'))return send({case:{id:caseId}})
+        if(url.pathname.endsWith('/access/check'))return send({caseId,allowed:true})
+        return false
+      }})
+    const root=join(rig.root,'case80')
+    mkdirSync(root)
+    process.env.JUSCITE_CASES_DB=join(rig.root,'case80.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    try{
+      db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成案',root)
+    }finally{db.close()}
+    writeFileSync(join(root,'合成.pdf'),fileBytes)
+    const api=(path,body)=>rig.api('/channels/'+path,body)
+    const post=(path,body)=>rig.request('/channels/'+path,body)
+    const {createChannelWorker}=await import('../plugins/dsh-engine/workspace/channels/worker.js')
+    const local=createChannelWorker({assertOutbound:()=>{},fetchImpl:async()=>Response.json({
+      status:'confirmed',ilink_bot_id:'synthetic',ilink_user_id:'owner',bot_token:'local',baseurl:'https://untrusted.invalid'
+    })})
+    await assert.rejects(local.weixin.poll({code:'mock',host:'https://ilinkai.weixin.qq.com'},new AbortController().signal),/channel_host_rejected/)
+    await assert.rejects(local.weixin.send({peer},peer,{bytes:{length:50*1024*1024+1}},new AbortController().signal),/channel_file_size/)
+    const setup=async()=>{
+      const {job}=await api('install/qr',{provider:'weixin'})
+      const result=await api('install/poll',{provider:'weixin',jobId:job.id})
+      return result.job
+    }
+    expired=true
+    assert.equal((await setup()).status,'expired')
+    expired=false
+    const a={accountId:(await setup()).accountId,caseId,threadId}
+    const b={accountId:(await setup()).accountId,caseId,threadId}
+    const enable=q=>({...q,conversation:peer,sourceVersion:1,confirmed:true})
+    await api('enable',enable(a))
+    await api('enable',enable(b))
+    assert.equal((await post('enable',{...enable(a),sourceVersion:2})).body.error,'channel_busy')
+    const mode={...a,confirmed:true,mode:'direct',sender:peer,chatType:'private',chatId:peer,sourceVersion:2}
+    assert.notEqual((await post('bindings',{...mode,chatType:'group'})).status,200)
+    await api('bindings',mode)
+    failContext=true
+    assert.equal((await post('receive',a)).body.error,'channel_context_retry')
+    failContext=false
+    assert.equal((await api('receive',a)).received,2)
+    assert.deepEqual(cursors,['',''])
+    assert.equal(turns.size,2)
+    assert.equal((await api('receive',a)).received,0)
+    assert.equal(turns.size,2)
+    assert.equal((await api('receive',b)).received,2)
+    assert.equal(turns.size,2)
+    const inbox=scope=>api('inbox?'+new URLSearchParams(scope))
+    const draft=await inbox(b)
+    assert.equal(draft.mode,'draft')
+    assert.equal(draft.messages[0].summary.attachments[0].name,'入件.pdf')
+    assert.ok(!JSON.stringify(draft).includes('context-private'))
+    const one={...b,confirmed:true,sourceId:draft.messages[0].id}
+    assert.equal((await api('inbox',one)).turnId,(await api('inbox',one)).turnId)
+    assert.equal(turns.size,3)
+    await rig.reopen()
+    assert.equal((await inbox(a)).mode,'direct')
+    assert.equal((await api('receive',a)).received,0)
+    assert.equal(cursors.at(-1),'page1')
+    assert.equal(turns.size,3)
+    const {selection}=await rig.api('/presentations/item',{threadId,action:'select',kind:'pdf',sourceId:'合成.pdf'})
+    const file={selectionId:selection.selectionId,revision:selection.revision}
+    const mirror=async(scope,items)=>(await api('outbox',{...scope,action:'propose',items})).results
+    const approve=async(scope,items)=>api('outbox',{...scope,action:'approve',ids:items.map(i=>i.id)})
+    assert.equal((await mirror(a,[{...file,text:'SEND_FILE: '+join(root,'其他.pdf')}]))[0].status,'failed')
+    const cards=await mirror(a,[{messageId:'m1'},file,{messageId:'m2'}])
+    assert.equal(delivery.length,0)
+    error='file'
+    const mixed=await approve(a,cards)
+    assert.equal(mixed.status,'partial')
+    assert.deepEqual(mixed.results.map(r=>r.status),['sent','failed','sent'])
+    assert.equal(tracked,fileBytes)
+    const f=delivery[1].item_list[0]
+    assert.equal(f.type,4)
+    assert.equal(f.file_item.file_name,'合成.pdf')
+    assert.equal(Buffer.from(f.file_item.media.aes_key,'base64').toString(),upload.aeskey)
+    assert.ok(delivery.every(m=>m.context_token==='context-private-2'))
+    error=''
+    const retry=await api('outbox',{...a,id:cards[1].id,action:'retry'})
+    assert.equal((await approve(a,retry.results)).status,'sent')
+    assert.equal((await post('outbox',{...a,id:cards[1].id,action:'retry'})).status,409)
+    const long=await mirror(b,[{messageId:'long'}])
+    assert.equal(long.length,2)
+    assert.equal((await approve(b,long)).status,'sent')
+    assert.equal(delivery.at(-1).context_token,'context-private-3')
+    error='timeout'
+    const unknown=await mirror(a,[file])
+    assert.equal((await approve(a,unknown)).status,'unknown')
+    assert.equal((await post('outbox',{...a,id:unknown[0].id,action:'retry'})).status,409)
+    assert.equal((await api('outbox',{provider:'graph'})).status,'unsupported')
+    assert.ok(domains.includes('test.ilinkai.weixin.qq.com')&&domains.includes('novac2c.cdn.weixin.qq.com'))
+    error='token'
+    assert.equal((await post('receive',a)).body.error,'channel_token_expired')
+    assert.equal((await api('accounts')).accounts.find(r=>r.id===a.accountId).status,'needs_reconnect')
+    error=''
+    const wait=Promise.withResolvers()
+    started=wait.resolve;block=true
+    const polling=post('receive',b)
+    await wait.promise
+    assert.equal((await post('receive',b)).status,409)
+    await api('disable',{...b,sourceVersion:2})
+    assert.notEqual((await polling).status,200)
+    assert.equal(block,false)
+    await api('enable',{...enable(b),sourceVersion:3})
+    const again=await api('receive',b)
+    assert.equal(again.received,0)
+    assert.equal(cursors.at(-1),'page1')
+    assert.equal((await inbox(b)).mode,'draft')
+    await api('disable',{...b,sourceVersion:4})
+    assert.ok(!readFileSync(join(rig.root,'runtime/modules/channels.sqlite')).includes('private-'))
+    await crashes(rig.root)
+    console.log('W80 PASS two identities, cursor, draft, idempotence, selected-only, AES, cancel, partial, unknown')
+  }finally{
+    try{await rig?.close()}finally{
+      if(old===undefined)delete process.env.JUSCITE_CASES_DB
+      else process.env.JUSCITE_CASES_DB=old
+      Socket.prototype.connect=connect
+      globalThis.fetch=original
+      setGlobalDispatcher(dispatcher)
+      await sandbox.close()
+    }
   }
 })

@@ -142,8 +142,9 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1280 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1280 &&
+  check('M6/计算HTTP面', '14 包 1283 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1283 &&
+    ['bindings','inbox','outbox'].every(path => host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-workspace/channels/'+path).length===1) &&
     ['start','status','cancel','artifact'].every(part => host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-viz/viz/'+part).length===1) &&
     ['question','corrections','speech-models','speech/open','speech/chunk','speech/close','speech/events'].every(path =>
       host.connectionFetchRoutesList().filter(r => r.path === '/api/juscite-workspace/video/'+path).length === 1) &&
