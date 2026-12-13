@@ -3373,3 +3373,9 @@ redline 23b848b43c15d718209a6598f0acfaf31efdefa1 的 services/ingest/src/workflo
 ## P12-W04 预置角色与方法
 
 redline 23b848b43c15 redline/agent、skill（GPL-3.0-only）原角色、构建转换、法域提示。doc-bridge 20261206 BuddiesService.ts（AGPL-3.0）原件仅留追溯，personas.js 改写为隔离本地服务。agentor-ref v3.0.6 skills-BP2rcEQb.js 静态专家卡、product-skills 系列办公方法，billing-ref 13 元数据及近似归组摘编，未确认复制或分发授权。legal-sidecar knowledge-os 与 diligence（Apache-2.0）补充权限说明、四份参考。具体路径与许可见 skills/upstream 各目录及 packaging/assets-src/skills 对应 SOURCE.md 与 LICENSE.txt。未核法律内容，对外发布前须确认授权及对应源码义务。
+
+## P04-W50 规则评估、多专家审阅与草稿撤回
+
+case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0，根 LICENSE，未见独立 NOTICE），backend/src/modules/compliance/compliance.analysis.ts:17–22,74–75,85,276,317 与 compliance.routes.ts:17,23–28，service、review/run/source.repository、types 仅作接口参考。workspace/compliance.js 用 JS 常量映射结果结构、逐项保存和预算/评分，接当前 Pi、docs、butler/tasks.js；未复制其源码文件。对外发布或联网服务前复核 AGPL 源码义务或另获授权。
+
+vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370（MIT，刘勇，见 workspace/upstream/vendor-registry/LICENSE.txt 与 SOURCE.md）。app/review/agents.py、review_collaboration.py、app/core/text.py → review_agents.py；工作进程只执行规则及来源核验，原协调器就绪批次、DB、检索、模型和持久化职责迁入 workspace/research.js、research-record.js、intake-document*，不复制独立数据库、记忆及模型后端。app/api/routes/chat.py _stream_failure/_stream_done、frontend/src/lib/stream.ts → 研究与合同客户端、Pi 适配器和 cases/contract-reviews.js 的撤回语义。未见独立 NOTICE。

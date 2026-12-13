@@ -89,7 +89,9 @@ async function readSseEvents(path, onData, signal) {
           if (!line.startsWith('data:')) continue
           const raw = line.slice(5).trim()
           if (!raw) continue
-          try { onData(JSON.parse(raw)) } catch { /* 坏帧跳过，不断流 */ }
+          let decoded
+          try { decoded = JSON.parse(raw) } catch { continue }
+          for (const event of Array.isArray(decoded) ? decoded : [decoded]) onData(event)
         }
       }
     }
@@ -146,6 +148,8 @@ export async function completeTurn(input = {}) {
       signal: abort.signal,
     })
     controller.turnId = turn.turnId ?? turn.id
+    input.onTurn?.({threadId:thread.id,turnId:controller.turnId})
+    let lastSeq = -1, itemId
     const toolInputs = new Map()
     let idleTimer = null
     let idleFired = false
@@ -160,11 +164,25 @@ export async function completeTurn(input = {}) {
     try {
       resetIdle()
       await readSseEvents(`/v1/threads/${thread.id}/events?since_seq=0`, (event) => {
+        if (abort.signal.aborted) return
         if (event.turnId && controller.turnId && event.turnId !== controller.turnId) return
-        const data = event.data ?? {}
+        if (event.threadId && event.threadId !== thread.id) return
+        if (Number.isSafeInteger(event.seq)) {
+          if (event.seq <= lastSeq) return
+          lastSeq = event.seq
+        }
+        const data = event.data ?? event
+        if (typeof data.modelId==='string') controller.modelId=data.modelId
         if (event.kind === 'assistant_text_delta') {
           const text = data.item?.text
-          if (typeof text === 'string' && text.trim()) { controller.text = text; resetIdle() }
+          if (typeof text === 'string' && text) {
+            const nextId = data.item.id ?? event.itemId
+            if (itemId !== nextId) controller.text = ''
+            itemId = nextId
+            controller.text += text
+            input.onDelta?.({text:controller.text,seq:event.seq,itemId})
+            resetIdle()
+          }
           return
         }
         if (event.kind === 'item_created' && data.item?.kind === 'tool_call') {

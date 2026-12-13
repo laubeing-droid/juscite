@@ -38,7 +38,8 @@ async function runOcrWorker(request,{signal}={}){
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
  if(citation&&!existsSync(runtime.python))throw failure('citation_python_missing','引文解析所需的 Office Python 未安装',503)
- if(!citation&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ if(request.mode==='law-review'&&!existsSync(runtime.python))throw failure('review_python_missing','本机规则审阅 Python 未安装',503)
+ if(!citation&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=request.source
@@ -104,7 +105,8 @@ export function pdfPageRecognizer(bytes,{signal}={}){
  }
 }
 
-export async function extractIntakeDocument(input,{signal}={}) {
+export async function extractIntakeDocument(input,{signal,mode}={}) {
+ if(mode==='law-review')return (await runOcrWorker({...input,mode},{signal})).output
  if(!input||typeof input.name!=='string'||typeof input.dataBase64!=='string'||!input.dataBase64.length||input.dataBase64.length>Math.ceil(MAX_EXTRACT_BYTES/3)*4||input.dataBase64.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(input.dataBase64))throw failure('intake_document_invalid','请选择20MiB以内的本机文档或图片')
  const extension=extname(input.name).toLowerCase(),bytes=Buffer.from(input.dataBase64,'base64')
  if(!INTAKE_DOCUMENT_EXTENSIONS.includes(extension)||!bytes.length||bytes.length>MAX_EXTRACT_BYTES)throw failure('intake_document_invalid','文档类型不支持、为空或超过20MiB')

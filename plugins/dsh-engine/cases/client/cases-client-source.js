@@ -1,4 +1,5 @@
 /* Plugin-owned case application; uses the existing shell bridge and page slot. */
+  import { ProvisionalStream } from '../../workspace/client/research-client.js'
   const React = require('react')
   const h = React.createElement
   const { useState, useEffect, useRef } = React
@@ -1365,7 +1366,8 @@
         ...(routing.companySide.trim()?{companySide:routing.companySide.trim()}:{}),
         dataRole:routing.dataRole||'unknown',
         ...(hasRules?{clientRules:{clientId:routing.clientRules.clientId,revision:Number(routing.clientRules.revision)||1,text:routing.clientRules.text}}:{})}:undefined
-      const result=await api('/nonlit/reviews/create',{project_id:projectId,title:form.title,stance:form.stance,text:form.text,
+      if(form.text.length>500000)throw Error('合同正文 '+form.text.length+' 字符，超过 500000 字符上限')
+      const result=await api('/nonlit/reviews/create',{reviewType:form.reviewType,project_id:projectId,title:form.title,stance:form.stance,text:form.text,
         contractStrategy:{reviewScale:form.contractStrategy.reviewScale,...(form.contractStrategy.ourPartyLabel.trim()?{ourPartyLabel:form.contractStrategy.ourPartyLabel.trim()}:{})},
         draftSessionId:form.draftSessionId,...(form.profile.key?{profile:{key:form.profile.key,representedParty:form.profile.representedParty.trim()}}:{}),...(targets.length?{targets,primaryIndex:form.primaryIndex}:{}),...(routingPayload?{routing:routingPayload}:{}),
         ...(form.routing.playbookId?{playbookId:form.routing.playbookId}:{})})
@@ -1481,9 +1483,14 @@
               h('label',null,'客户',h('select',{'aria-label':'客户规则客户',value:form.routing.clientRules.clientId,onChange:e=>{const client=clients.find(row=>row.id===e.target.value);setForm({...form,routing:{...form.routing,clientRules:{...form.routing.clientRules,clientId:e.target.value}}})}},h('option',{value:''},'不并入客户规则'),clients.map(row=>h('option',{key:row.id,value:row.id},row.name)))),
               h('label',null,'规则文本',h('textarea',{'aria-label':'客户规则文本',rows:4,placeholder:'客户已审定的 standing rules 全文',value:form.routing.clientRules.text,onChange:e=>setForm({...form,routing:{...form.routing,clientRules:{...form.routing.clientRules,text:e.target.value}}})})),
               h('p',{className:'nonlit-muted'},'规则版本 rev '+(form.routing.clientRules.revision||'1')+'（只读，随审查冻结；冲突项出具名待决定，不由模型静默取舍）')))),
-        h('label',null,'读取UTF-8合同文本',h('input',{'aria-label':'读取UTF-8合同文本',type:'file',accept:'.txt,.md',onChange:e=>{const file=e.target.files?.[0];if(file)run(async()=>{const text=await file.text();if(text.length>500000)throw Error('合同超过500000字符，请按独立合同处理，不能截断');setForm(current=>({...current,text}))})}})),
+        h('label',null,'读取UTF-8合同文本',h('input',{'aria-label':'读取UTF-8合同文本',type:'file',accept:'.txt,.md',onChange:e=>{const file=e.target.files?.[0];if(file)run(async()=>{const text=await file.text();if(text.length>500000)throw Error('合同 '+text.length+' 字符，超过500000字符，请按独立合同处理，不能截断');setForm(current=>({...current,text}))})}})),
+        button('用 Pi 识别类型（首 6000 字）',()=>run(async()=>{
+          const result=await api('/nonlit/reviews/classify',{text:form.text})
+          setForm(current=>current&&current.text===form.text&&current.reviewType===form.reviewType?{...current,reviewType:result.reviewType}:current)
+        }),busy||!form.text),
+        h('label',null,'合同类型（可覆盖）',h('input',{value:form.reviewType??form.text.match(/(?:买卖|租赁|劳动|服务|借款|保密)(?:合同|协议)/)?.[0]??'',onChange:e=>setForm({...form,reviewType:e.target.value})})),
         h('label',null,'合同全文',h('textarea',{'aria-label':'合同全文',required:true,rows:14,value:form.text,onChange:e=>setForm({...form,text:e.target.value})})),h('p',{className:'nonlit-muted'},`${form.text.length}字符。导出为文本合同的Word修订副本；保留换行，不继承来源Word的版式。原始文件只读。`),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存审查任务'),button('取消审查草稿',()=>{setForm(null);setNotice('草稿已取消，未创建审查任务')},busy))):
-      value?h('div',null,h('div',{className:'nonlit-actions'},button('返回审查列表',()=>{setValue(null);setError('');list()},busy),h('strong',null,value.review.title),h('span',{'aria-label':'合同审查状态'},states[value.review.status]),value.review.status==='running'?button('取消正在进行的审查',cancel,busy):value.review.status==='needs_decision'?button('继续常规审查（已知晓命中）',continueReview,busy,{'data-review-continue':true,style:primaryControl}):value.review.status!=='completed'&&button(value.review.status==='draft'?'开始审查':'重试未完成审查',start,busy,{style:primaryControl}),
+      value?h('div',null,value.steps?.filter(s=>s.stream&&s.turn_id&&s.status!=='queued'&&s.status!=='completed').map(s=>h(ProvisionalStream,{key:value.review.id+s.turn_id,stream:s.stream})),value.review.status==='completed'&&h('p',null,'原文定位已核验 · 法律适用待核'),h('div',{className:'nonlit-actions'},button('返回审查列表',()=>{setValue(null);setError('');list()},busy),h('strong',null,value.review.title),h('span',{'aria-label':'合同审查状态'},states[value.review.status]),value.review.status==='running'?button('取消正在进行的审查',cancel,busy):value.review.status==='needs_decision'?button('继续常规审查（已知晓命中）',continueReview,busy,{'data-review-continue':true,style:primaryControl}):value.review.status!=='completed'&&button(value.review.status==='draft'?'开始审查':'重试未完成审查',start,busy,{style:primaryControl}),
         // P04-W03（A0030）：vendor 路由的任务在开始按钮旁提示先跑 dealbreaker 预查。
         value.routing?.route==='vendor'&&value.review.status!=='needs_decision'&&value.review.status!=='completed'?h('span',{'data-review-precheck-hint':true,className:'nonlit-muted'},'先跑 dealbreaker 预查'):null),
         value.review.error&&h('p',{style:{color:color.danger}},value.review.error),

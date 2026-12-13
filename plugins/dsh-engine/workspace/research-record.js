@@ -170,6 +170,9 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
 
     /** A0308 appendResearchEvent：input 为 object 时同步存完整原 JSON 字符串
      *（raw），图片附件只存 ID。工具保存失败向上抛（调用方记 recordError 门槛）。 */
+    appendReviewRecord({rrId,node,input,...result}) {
+      return this.appendResearchEvent(rrId,{tool:'law-review/'+node,input,output:result})
+    },
     appendResearchEvent(runId, event) {
       const directory = recordDirectory(root, runId)
       const eventId = randomUUID()

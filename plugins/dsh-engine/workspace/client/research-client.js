@@ -32,6 +32,74 @@
     return value
   }
   const css = `.juscite-research{max-width:1200px;margin:auto;padding:24px;color:var(--ds-text);font:inherit}.juscite-research h1{font-size:24px;margin:6px 0}.juscite-research h2{font-size:16px;margin:10px 0}.juscite-research p,.juscite-research li{font-size:13px;line-height:1.7}.juscite-research button,.juscite-research input,.juscite-research select,.juscite-research textarea{font:inherit;font-size:13px;background:var(--ds-surface-card);color:inherit;border:1px solid var(--ds-border);border-radius:5px;padding:8px 11px}.juscite-research button{cursor:pointer}.juscite-research button:disabled{opacity:.45;cursor:default}.juscite-research label{display:flex;flex-direction:column;gap:6px;font-size:12px}.juscite-research .jr-check{flex-direction:row;align-items:center;gap:8px}.juscite-research .jr-check input{width:15px;height:15px}.juscite-research .jr-panel{padding:18px;border:1px solid var(--ds-border);border-radius:7px;margin:14px 0}.juscite-research .jr-scope{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0}.juscite-research .jr-error{color:var(--ds-danger)}.juscite-research .jr-muted{color:var(--ds-text-muted)}.juscite-research pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--ds-surface-subtle);padding:12px;border-radius:6px;max-height:420px;overflow:auto}.juscite-research .jr-gaps{padding-left:18px}.juscite-research .jr-gaps li{margin:4px 0}.juscite-research :focus-visible{outline:2px solid var(--ds-text);outline-offset:3px}`
+  export function subscribeDraft(bridge,stream,update) {
+    let sinceSeq=stream.seq??0,text=stream.seq?stream.text||'':'',itemId=stream.itemId
+    let streamId,timer,closed=false
+    const open=()=>{
+      streamId=crypto.randomUUID()
+      const id=streamId
+      bridge.startSse(stream.threadId,sinceSeq,id).catch(()=>retry({streamId:id}))
+    }
+    const retry=event=>{
+      if(closed||event.streamId!==streamId)return
+      void bridge.stopSse(streamId)
+      streamId=null
+      timer=setTimeout(open,750)
+    }
+    const off=bridge.onSseEvent(event=>{
+      if(closed||!streamId||event.streamId!==streamId)return
+      for(const e of Array.isArray(event.data)?event.data:[event.data]){
+        if(!e||!Number.isSafeInteger(e.seq)||e.seq<=sinceSeq||e.turnId!==stream.turnId||e.threadId&&e.threadId!==stream.threadId)continue
+        sinceSeq=e.seq
+        const item=e.item??e.data?.item
+        if(e.kind!=='assistant_text_delta'||typeof item?.text!=='string')continue
+        const nextId=item.id??e.itemId
+        if(itemId!==nextId)text=''
+        itemId=nextId
+        text+=item.text
+        update({text,seq:sinceSeq,itemId})
+      }
+    })
+    const end=bridge.onSseEnd(retry),error=bridge.onSseError(retry)
+    open()
+    return ()=>{closed=true;clearTimeout(timer);off();end();error();if(streamId)void bridge.stopSse(streamId)}
+  }
+
+  export function ProvisionalStream({stream}){
+    const [live,setLive]=useState(stream)
+    useEffect(()=>{
+      if(stream.status==='provisional'&&stream.threadId&&stream.turnId&&window.dsGui?.startSse)return subscribeDraft(window.dsGui,stream,setLive)
+    },[stream.threadId,stream.turnId,stream.status])
+    const draft=stream.status==='provisional'&&live.seq>(stream.seq??0)?live.text:stream.text||live.text
+    if(stream.status==='validated')return h('p',{role:'status'},'已通过原文核验 · 法律适用待核')
+    return h('aside',{'data-stream':stream.status,style:{borderLeft:'3px solid #bf832d',paddingLeft:12}},
+      h('strong',null,stream.status==='provisional'?'流式草稿 · 未核验':'已撤回发布 · '+(stream.reason||'引文未通过')),
+      stream.status==='provisional'?h('pre',{style:{whiteSpace:'pre-wrap'}},draft):h('textarea',{'aria-label':'可编辑的撤回草稿',rows:6,defaultValue:draft,style:{width:'100%'}}))
+  }
+
+  export function LawReviewPanel({run,setRun,setError}){
+    const [docs,setDocs]=useState([]),[ids,setIds]=useState([])
+    const review=run.review
+    async function start(documentIds){
+      try{
+        const {run:next}=await researchApi('run',{mode:'multi-expert',runId:run.id,documentIds})
+        if(next.available)setDocs(next.available)
+        else setRun(next)
+      }catch(error){setError(error.message)}
+    }
+    if(!run.caseId||!run.rrId||run.scope?.caseMaterials===false)return null
+    return h('section',null,h('h3',null,'多专家审阅'),
+      h('p',null,'受限模式 · 尚未启用严格跨案记忆隔离，敏感材料请勿启动。规则启发待核，候选待人工采纳。'),
+      h('button',{disabled:review?.status==='running',onClick:()=>start([])},'选择本案材料'),
+      docs.map(d=>h('label',{key:d.id},h('input',{type:'checkbox',checked:ids.includes(d.id),onChange:e=>setIds(e.target.checked?[...ids,d.id]:ids.filter(id=>id!==d.id))}),d.title+' v'+d.revision)),
+      !!ids.length&&h('button',{disabled:review?.status==='running',onClick:()=>start(ids)},'启动多阶段审阅 / 重试未完成节点'),
+      review&&h('div',null,h('p',null,review.status+' '+(review.error||'')),
+        Object.entries(review.steps).map(([key,s])=>h('details',{key},h('summary',null,key+' · '+s.status+' '+(s.error||'')),
+          h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify(s.output,null,2)))),
+        h('h4',null,'审阅附录 · 冻结原页'),
+        review.contexts.map((p,i)=>h('details',{key:i},h('summary',null,'资料'+(i+1)+' · '+p.name+' v'+p.revision+' 第'+p.page_no+'页'),h('pre',{style:{whiteSpace:'pre-wrap'}},p.quote)))))
+  }
+
   function ResearchPage(props = {}) {
     const [caseId, setCaseId] = useState(props?.caseId || props?.navigationTarget?.caseId || '')
     const [request, setRequest] = useState('')
@@ -91,16 +159,16 @@
         const next = value.run ?? {}
         // A0909 尾帧断：只有真实终态（收到已完成/已保存的 run.status）才终态展示。
         if (next.replacedFrame) handleReplaceFrame(next.replacedFrame)
-        scheduleFlush(() => setRun(next))
+        scheduleFlush(() => setRun(current=>current?.id===runId?next:current))
         return next
       } catch (failure) { setError(failure.message); return null }
     }, [handleReplaceFrame, scheduleFlush])
     useEffect(() => {
-      if (!run?.id || !['running', 'stopping'].includes(run.status)) return
+      if (!run?.id || run.review?.status!=='running'&&!['running', 'stopping'].includes(run.status)) return
       let live = true
-      const timer = setInterval(async () => { const next = await poll(run.id); if (live && next && !['running', 'stopping'].includes(next.status)) clearInterval(timer) }, 1500)
+      const timer = setInterval(async () => { const next = await poll(run.id); if (live && next && next.review?.status!=='running'&&!['running', 'stopping'].includes(next.status)) clearInterval(timer) }, 1500)
       return () => { live = false; clearInterval(timer) }
-    }, [run?.id, run?.status, poll])
+    }, [run?.id, run?.status, run?.review?.status, poll])
     const loadEvents = useCallback(async (runId) => {
       try {
         let offset = 0
@@ -138,7 +206,7 @@
     }
     const readiness = run?.caseReadiness
     const gaps = run?.quality?.gaps ?? []
-    const running = ['running', 'stopping'].includes(run?.status ?? '')
+    const running = run?.review?.status==='running'||['running', 'stopping'].includes(run?.status ?? '')
     // P02-W16（A0906）：研究问题区改写（chat surface；预览/应用不覆盖在改正文）。
     const improve = useImprovePrompt('chat')
     const applyImprove = () => {
@@ -184,6 +252,8 @@
       run && h('section', { className: 'jr-panel', 'data-research-run': '' },
         h('h2', null, '当前任务'),
         h('p', { role: 'status' }, '状态：' + (statusLabels[run.status] ?? run.status) + ' · runId ' + run.id + (run.rrId ? ' · 记录 ' + run.rrId : '')),
+        run.stream&&h(props.ProvisionalStream||ProvisionalStream,{key:run.stream.turnId,stream:run.stream}),
+        !['running','stopping'].includes(run.status)&&h(props.LawReviewPanel||LawReviewPanel,{key:run.id,run,setRun,setError}),
         run.reportDocId && h('p', null, '报告已写入文书：' + run.reportDocId),
         run.scope && h('p', { className: 'jr-muted' }, '本次范围（已冻结）：'
           + ['caseMaterials: ' + (run.scope.caseMaterials ? '开' : '关'), 'localKnowledge: ' + (run.scope.localKnowledge ? '开' : '关'), 'web: ' + (run.scope.web ? '开' : '关'),
@@ -266,8 +336,8 @@
     async stop(runId) { return researchApi('stop', { runId }) },
     async resume(runId) { return normalizeResearchJob((await researchApi('run', { resumeRunId: runId })).run) },
   }
-  function registerResearchPage(ctx) {
+  function registerResearchPage(ctx,components={}) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
-    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-legal-research', id: 'juscite-legal-research', scope: 'application', category: 'cases', label: '法规深研', order: 20 }, props => h(ResearchPage, props))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-legal-research', id: 'juscite-legal-research', scope: 'application', category: 'cases', label: '法规深研', order: 20 }, props => h(ResearchPage, {...props,...components}))
   }
 export { registerResearchPage, useImprovePrompt, researchJobClient }

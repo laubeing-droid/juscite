@@ -645,6 +645,95 @@ async function researchApi(action, body) {
   return value;
 }
 var css2 = `.juscite-research{max-width:1200px;margin:auto;padding:24px;color:var(--ds-text);font:inherit}.juscite-research h1{font-size:24px;margin:6px 0}.juscite-research h2{font-size:16px;margin:10px 0}.juscite-research p,.juscite-research li{font-size:13px;line-height:1.7}.juscite-research button,.juscite-research input,.juscite-research select,.juscite-research textarea{font:inherit;font-size:13px;background:var(--ds-surface-card);color:inherit;border:1px solid var(--ds-border);border-radius:5px;padding:8px 11px}.juscite-research button{cursor:pointer}.juscite-research button:disabled{opacity:.45;cursor:default}.juscite-research label{display:flex;flex-direction:column;gap:6px;font-size:12px}.juscite-research .jr-check{flex-direction:row;align-items:center;gap:8px}.juscite-research .jr-check input{width:15px;height:15px}.juscite-research .jr-panel{padding:18px;border:1px solid var(--ds-border);border-radius:7px;margin:14px 0}.juscite-research .jr-scope{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0}.juscite-research .jr-error{color:var(--ds-danger)}.juscite-research .jr-muted{color:var(--ds-text-muted)}.juscite-research pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--ds-surface-subtle);padding:12px;border-radius:6px;max-height:420px;overflow:auto}.juscite-research .jr-gaps{padding-left:18px}.juscite-research .jr-gaps li{margin:4px 0}.juscite-research :focus-visible{outline:2px solid var(--ds-text);outline-offset:3px}`;
+function subscribeDraft(bridge, stream, update) {
+  let sinceSeq = stream.seq ?? 0, text = stream.seq ? stream.text || "" : "", itemId = stream.itemId;
+  let streamId, timer, closed = false;
+  const open = () => {
+    streamId = crypto.randomUUID();
+    const id = streamId;
+    bridge.startSse(stream.threadId, sinceSeq, id).catch(() => retry({ streamId: id }));
+  };
+  const retry = (event) => {
+    if (closed || event.streamId !== streamId) return;
+    void bridge.stopSse(streamId);
+    streamId = null;
+    timer = setTimeout(open, 750);
+  };
+  const off = bridge.onSseEvent((event) => {
+    if (closed || !streamId || event.streamId !== streamId) return;
+    for (const e of Array.isArray(event.data) ? event.data : [event.data]) {
+      if (!e || !Number.isSafeInteger(e.seq) || e.seq <= sinceSeq || e.turnId !== stream.turnId || e.threadId && e.threadId !== stream.threadId) continue;
+      sinceSeq = e.seq;
+      const item = e.item ?? e.data?.item;
+      if (e.kind !== "assistant_text_delta" || typeof item?.text !== "string") continue;
+      const nextId = item.id ?? e.itemId;
+      if (itemId !== nextId) text = "";
+      itemId = nextId;
+      text += item.text;
+      update({ text, seq: sinceSeq, itemId });
+    }
+  });
+  const end = bridge.onSseEnd(retry), error = bridge.onSseError(retry);
+  open();
+  return () => {
+    closed = true;
+    clearTimeout(timer);
+    off();
+    end();
+    error();
+    if (streamId) void bridge.stopSse(streamId);
+  };
+}
+function ProvisionalStream({ stream }) {
+  const [live, setLive] = useState3(stream);
+  useEffect3(() => {
+    if (stream.status === "provisional" && stream.threadId && stream.turnId && window.dsGui?.startSse) return subscribeDraft(window.dsGui, stream, setLive);
+  }, [stream.threadId, stream.turnId, stream.status]);
+  const draft = stream.status === "provisional" && live.seq > (stream.seq ?? 0) ? live.text : stream.text || live.text;
+  if (stream.status === "validated") return h2("p", { role: "status" }, "\u5DF2\u901A\u8FC7\u539F\u6587\u6838\u9A8C \xB7 \u6CD5\u5F8B\u9002\u7528\u5F85\u6838");
+  return h2(
+    "aside",
+    { "data-stream": stream.status, style: { borderLeft: "3px solid #bf832d", paddingLeft: 12 } },
+    h2("strong", null, stream.status === "provisional" ? "\u6D41\u5F0F\u8349\u7A3F \xB7 \u672A\u6838\u9A8C" : "\u5DF2\u64A4\u56DE\u53D1\u5E03 \xB7 " + (stream.reason || "\u5F15\u6587\u672A\u901A\u8FC7")),
+    stream.status === "provisional" ? h2("pre", { style: { whiteSpace: "pre-wrap" } }, draft) : h2("textarea", { "aria-label": "\u53EF\u7F16\u8F91\u7684\u64A4\u56DE\u8349\u7A3F", rows: 6, defaultValue: draft, style: { width: "100%" } })
+  );
+}
+function LawReviewPanel({ run, setRun, setError }) {
+  const [docs, setDocs] = useState3([]), [ids, setIds] = useState3([]);
+  const review = run.review;
+  async function start(documentIds) {
+    try {
+      const { run: next } = await researchApi("run", { mode: "multi-expert", runId: run.id, documentIds });
+      if (next.available) setDocs(next.available);
+      else setRun(next);
+    } catch (error) {
+      setError(error.message);
+    }
+  }
+  if (!run.caseId || !run.rrId || run.scope?.caseMaterials === false) return null;
+  return h2(
+    "section",
+    null,
+    h2("h3", null, "\u591A\u4E13\u5BB6\u5BA1\u9605"),
+    h2("p", null, "\u53D7\u9650\u6A21\u5F0F \xB7 \u5C1A\u672A\u542F\u7528\u4E25\u683C\u8DE8\u6848\u8BB0\u5FC6\u9694\u79BB\uFF0C\u654F\u611F\u6750\u6599\u8BF7\u52FF\u542F\u52A8\u3002\u89C4\u5219\u542F\u53D1\u5F85\u6838\uFF0C\u5019\u9009\u5F85\u4EBA\u5DE5\u91C7\u7EB3\u3002"),
+    h2("button", { disabled: review?.status === "running", onClick: () => start([]) }, "\u9009\u62E9\u672C\u6848\u6750\u6599"),
+    docs.map((d) => h2("label", { key: d.id }, h2("input", { type: "checkbox", checked: ids.includes(d.id), onChange: (e) => setIds(e.target.checked ? [...ids, d.id] : ids.filter((id) => id !== d.id)) }), d.title + " v" + d.revision)),
+    !!ids.length && h2("button", { disabled: review?.status === "running", onClick: () => start(ids) }, "\u542F\u52A8\u591A\u9636\u6BB5\u5BA1\u9605 / \u91CD\u8BD5\u672A\u5B8C\u6210\u8282\u70B9"),
+    review && h2(
+      "div",
+      null,
+      h2("p", null, review.status + " " + (review.error || "")),
+      Object.entries(review.steps).map(([key, s]) => h2(
+        "details",
+        { key },
+        h2("summary", null, key + " \xB7 " + s.status + " " + (s.error || "")),
+        h2("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(s.output, null, 2))
+      )),
+      h2("h4", null, "\u5BA1\u9605\u9644\u5F55 \xB7 \u51BB\u7ED3\u539F\u9875"),
+      review.contexts.map((p, i) => h2("details", { key: i }, h2("summary", null, "\u8D44\u6599" + (i + 1) + " \xB7 " + p.name + " v" + p.revision + " \u7B2C" + p.page_no + "\u9875"), h2("pre", { style: { whiteSpace: "pre-wrap" } }, p.quote)))
+    )
+  );
+}
 function ResearchPage(props = {}) {
   const [caseId, setCaseId] = useState3(props?.caseId || props?.navigationTarget?.caseId || "");
   const [request4, setRequest] = useState3("");
@@ -703,7 +792,7 @@ function ResearchPage(props = {}) {
       const value = await researchApi("run?id=" + encodeURIComponent(runId));
       const next = value.run ?? {};
       if (next.replacedFrame) handleReplaceFrame(next.replacedFrame);
-      scheduleFlush(() => setRun(next));
+      scheduleFlush(() => setRun((current) => current?.id === runId ? next : current));
       return next;
     } catch (failure) {
       setError(failure.message);
@@ -711,17 +800,17 @@ function ResearchPage(props = {}) {
     }
   }, [handleReplaceFrame, scheduleFlush]);
   useEffect3(() => {
-    if (!run?.id || !["running", "stopping"].includes(run.status)) return;
+    if (!run?.id || run.review?.status !== "running" && !["running", "stopping"].includes(run.status)) return;
     let live = true;
     const timer = setInterval(async () => {
       const next = await poll(run.id);
-      if (live && next && !["running", "stopping"].includes(next.status)) clearInterval(timer);
+      if (live && next && next.review?.status !== "running" && !["running", "stopping"].includes(next.status)) clearInterval(timer);
     }, 1500);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [run?.id, run?.status, poll]);
+  }, [run?.id, run?.status, run?.review?.status, poll]);
   const loadEvents = useCallback(async (runId) => {
     try {
       let offset = 0;
@@ -785,7 +874,7 @@ function ResearchPage(props = {}) {
   }
   const readiness = run?.caseReadiness;
   const gaps = run?.quality?.gaps ?? [];
-  const running = ["running", "stopping"].includes(run?.status ?? "");
+  const running = run?.review?.status === "running" || ["running", "stopping"].includes(run?.status ?? "");
   const improve = useImprovePrompt("chat");
   const applyImprove = () => {
     const value = improve.improveResult;
@@ -860,6 +949,8 @@ function ResearchPage(props = {}) {
       { className: "jr-panel", "data-research-run": "" },
       h2("h2", null, "\u5F53\u524D\u4EFB\u52A1"),
       h2("p", { role: "status" }, "\u72B6\u6001\uFF1A" + (statusLabels[run.status] ?? run.status) + " \xB7 runId " + run.id + (run.rrId ? " \xB7 \u8BB0\u5F55 " + run.rrId : "")),
+      run.stream && h2(props.ProvisionalStream || ProvisionalStream, { key: run.stream.turnId, stream: run.stream }),
+      !["running", "stopping"].includes(run.status) && h2(props.LawReviewPanel || LawReviewPanel, { key: run.id, run, setRun, setError }),
       run.reportDocId && h2("p", null, "\u62A5\u544A\u5DF2\u5199\u5165\u6587\u4E66\uFF1A" + run.reportDocId),
       run.scope && h2("p", { className: "jr-muted" }, "\u672C\u6B21\u8303\u56F4\uFF08\u5DF2\u51BB\u7ED3\uFF09\uFF1A" + [
         "caseMaterials: " + (run.scope.caseMaterials ? "\u5F00" : "\u5173"),
@@ -950,14 +1041,14 @@ function useImprovePrompt(surface) {
   }, []);
   return { improveState, improveResult, improveError, improve, cancelImprove };
 }
-function registerResearchPage(ctx) {
+function registerResearchPage(ctx, components = {}) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css2;
     document.head.append(style);
     return () => style.remove();
   }, void 0, "application");
-  ctx.slots.register({ name: "sidebar.pages", key: "juscite-legal-research", id: "juscite-legal-research", scope: "application", category: "cases", label: "\u6CD5\u89C4\u6DF1\u7814", order: 20 }, (props) => h2(ResearchPage, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "juscite-legal-research", id: "juscite-legal-research", scope: "application", category: "cases", label: "\u6CD5\u89C4\u6DF1\u7814", order: 20 }, (props) => h2(ResearchPage, { ...props, ...components }));
 }
 
 // plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
@@ -3576,8 +3667,167 @@ function PrivacyPage({ navigationTarget } = {}) {
 }
 async function complianceRequest(action, body) {
   const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/compliance/" + action, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body)), value = JSON.parse(response.body);
-  if (!response.ok || value.ok === false) throw Error(privacyMessages[value.error] || { compliance_not_configured: "\u5C1A\u672A\u63A5\u5165\u672C\u4EA7\u54C1\u7684\u5408\u89C4\u8D44\u6E90\u4E0E\u79C1\u6709 Python\u3002", compliance_runtime_missing: "\u5408\u89C4\u8FD0\u884C\u8D44\u6E90\u7F3A\u5931\uFF0C\u8BF7\u4FEE\u590D\u672C\u673A\u5B89\u88C5\u3002", compliance_current_review_required: "\u8FD9\u662F\u4E00\u6761\u5386\u53F2\u8BB0\u5F55\uFF0C\u987B\u4F7F\u7528\u5F53\u524D\u5F15\u64CE\u91CD\u65B0\u590D\u6838\u3002", compliance_task_not_found: "\u672A\u627E\u5230\u6B64\u5408\u89C4\u4EFB\u52A1\u3002", compliance_worker_failed: "\u672C\u673A\u5BA1\u67E5\u672A\u5B8C\u6210\u3002\u539F\u59CB\u5F02\u5E38\u672A\u5199\u5165\u5DE5\u5177\u6216\u65E5\u5FD7\uFF0C\u8BF7\u6838\u5BF9\u672C\u673A\u8D44\u6E90\u540E\u91CD\u65B0\u63D0\u4EA4\u3002" }[value.error] || "\u5408\u89C4\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u6838\u5BF9\u5F53\u524D\u72B6\u6001\u3002");
+  if (!response.ok || value.ok === false) throw Error(privacyMessages[value.error] || { compliance_not_configured: "\u5C1A\u672A\u63A5\u5165\u672C\u4EA7\u54C1\u7684\u5408\u89C4\u8D44\u6E90\u4E0E\u79C1\u6709 Python\u3002", compliance_runtime_missing: "\u5408\u89C4\u8FD0\u884C\u8D44\u6E90\u7F3A\u5931\uFF0C\u8BF7\u4FEE\u590D\u672C\u673A\u5B89\u88C5\u3002", compliance_current_review_required: "\u8FD9\u662F\u4E00\u6761\u5386\u53F2\u8BB0\u5F55\uFF0C\u987B\u4F7F\u7528\u5F53\u524D\u5F15\u64CE\u91CD\u65B0\u590D\u6838\u3002", compliance_task_not_found: "\u672A\u627E\u5230\u6B64\u5408\u89C4\u4EFB\u52A1\u3002", compliance_worker_failed: "\u672C\u673A\u5BA1\u67E5\u672A\u5B8C\u6210\u3002\u539F\u59CB\u5F02\u5E38\u672A\u5199\u5165\u5DE5\u5177\u6216\u65E5\u5FD7\uFF0C\u8BF7\u6838\u5BF9\u672C\u673A\u8D44\u6E90\u540E\u91CD\u65B0\u63D0\u4EA4\u3002" }[value.error] || value.error || "\u5408\u89C4\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u6838\u5BF9\u5F53\u524D\u72B6\u6001\u3002");
   return value;
+}
+function AssessmentEditor({ tasks, initialCase, load }) {
+  const [caseId, setCase] = useState7(initialCase || ""), [docs, setDocs] = useState7([]), [ids, setIds] = useState7([]);
+  const [id, setId] = useState7(""), [a, set] = useState7(null), [error, setError] = useState7(""), [busy, setBusy] = useState7(false);
+  const [draft, setDraft] = useState7(null), [executing, setExecuting] = useState7(false), [source, setSource] = useState7(null);
+  useEffect8(() => {
+    if (!executing) return;
+    let live = true;
+    const timer = setInterval(async () => {
+      try {
+        const value = await complianceRequest("assessment", { id, action: "get" });
+        if (live && value.assessment.running) set(value.assessment);
+      } catch (e) {
+        if (live) setError(e.message);
+      }
+    }, 1e3);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [id, executing]);
+  const openSource = async (m) => {
+    try {
+      const { document: document2 } = await homeRequest("juscite-docs/documents/get?" + new URLSearchParams({ id: m.id, ...m.revision ? { revision: m.revision } : {} }));
+      if (document2.case_id !== caseId) throw Error("\u6587\u4E66\u4E0D\u5C5E\u4E8E\u5F53\u524D\u6848\u4EF6");
+      setSource(document2);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const button = (label, click, disabled = busy || !!draft) => h3("button", { type: "button", onClick: click, disabled }, label);
+  const call = async (action, extra = {}) => {
+    if (action === "execute") setExecuting(true);
+    if (action === "get" || action === "create") setSource(null);
+    setBusy(true);
+    setError("");
+    try {
+      const { assessment: value } = await complianceRequest("assessment", { action, id, ...extra });
+      if (action === "stop") return;
+      set(value);
+      setCase(value.caseId);
+      setId(value.id || extra.id || id);
+      setIds(value.materials.map((m) => m.id));
+      if (["get", "create"].includes(action)) await load();
+      return true;
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      if (action !== "stop") setBusy(false);
+      if (action === "execute") setExecuting(false);
+    }
+  };
+  const choose = async () => {
+    if (!caseId.trim()) return setError("\u8BF7\u586B\u5199\u6848\u4EF6\u7F16\u53F7");
+    try {
+      setDocs((await homeRequest("juscite-docs/documents?limit=200&caseId=" + encodeURIComponent(caseId))).documents);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const edit = (kind, row) => setDraft({ action: "upsert", kind, itemId: row?.id, text: row?.text || "", documentIds: row ? row.materials.map((m) => m.id) : ids });
+  const remedy = (row) => setDraft({ action: "remedy", kind: row.kind, itemId: row.id, text: "", owner: "", due: "", evidenceId: "", opinion: "" });
+  const field = (key, label, type = "text", required = true) => h3("label", null, label, h3(type === "textarea" ? "textarea" : "input", {
+    "aria-label": label,
+    name: key,
+    required,
+    disabled: busy,
+    value: draft[key],
+    onChange: (e) => setDraft({ ...draft, [key]: e.target.value }),
+    ...type === "textarea" ? { rows: 3, autoFocus: key === "text" } : { type }
+  }));
+  const form = draft && h3(
+    "form",
+    { "aria-label": "\u7F16\u8F91\u8BC4\u4F30\u6761\u76EE", onSubmit: async (event) => {
+      event.preventDefault();
+      if (await call(draft.action, draft)) setDraft(null);
+    }, onKeyDown: (e) => {
+      if (e.key === "Escape" && !busy) setDraft(null);
+    } },
+    draft.action === "remedy" ? h3(
+      React3.Fragment,
+      null,
+      field("text", "\u6574\u6539\u63AA\u65BD", "textarea"),
+      field("owner", "\u8D1F\u8D23\u4EBA"),
+      field("due", "\u622A\u6B62\u65E5\u671F", "date"),
+      field("evidenceId", "\u5B9E\u9645\u5B8C\u6210\u8BC1\u636E\u6587\u4E66 ID\uFF08\u9009\u586B\uFF09", "text", false),
+      field("opinion", "\u590D\u6838\u610F\u89C1", "textarea", false)
+    ) : h3(
+      React3.Fragment,
+      null,
+      field("text", draft.kind === "rules" ? "\u89C4\u5219\u6761\u6B3E" : "\u5F85\u56DE\u7B54\u95EE\u9898", "textarea"),
+      a.materials.map((m, i) => h3("label", { key: m.id }, h3("input", {
+        type: "checkbox",
+        disabled: busy || i === 0,
+        checked: draft.documentIds.includes(m.id),
+        onChange: (e) => setDraft({ ...draft, documentIds: e.target.checked ? [...draft.documentIds, m.id] : draft.documentIds.filter((k) => k !== m.id) })
+      }), m.title + " v" + m.revision))
+    ),
+    h3("button", { type: "submit", disabled: busy }, draft.action === "remedy" ? "\u786E\u8BA4\u52A0\u5165\u672C\u6848\u5F85\u529E" : "\u4FDD\u5B58\u6761\u76EE"),
+    button("\u53D6\u6D88\u7F16\u8F91", () => setDraft(null), busy)
+  );
+  return h3(
+    "section",
+    null,
+    h3("h2", null, "\u89C4\u5219\u8BC4\u4F30\u4E0E\u6574\u6539"),
+    form,
+    h3(
+      "select",
+      { value: id, disabled: busy || !!draft, "aria-label": "\u8BC4\u4F30\u4F5C\u4E1A", onChange: (e) => {
+        setDocs([]);
+        setIds([]);
+        set(null);
+        setId(e.target.value);
+        if (e.target.value) void call("get", { id: e.target.value });
+      } },
+      h3("option", { value: "" }, "\u65B0\u5EFA\u8BC4\u4F30"),
+      tasks.filter((t) => t.product_type === "assessment").map((t) => h3("option", { key: t.id, value: t.id }, t.id + " \xB7 " + t.created_at))
+    ),
+    h3("input", { "aria-label": "\u6848\u4EF6\u7F16\u53F7", placeholder: "\u6848\u4EF6\u7F16\u53F7", value: caseId, disabled: !!id || busy, onChange: (e) => {
+      setCase(e.target.value);
+      setDocs([]);
+      setIds([]);
+    } }),
+    button("\u8BFB\u53D6\u672C\u6848\u6587\u4E66", choose),
+    docs.length > 0 && h3(
+      "div",
+      null,
+      h3("p", null, "\u9996\u9009\u4E3A\u4E3B\u6587\u4EF6\uFF0C\u540E\u9009\u4E3A\u652F\u6491\u6587\u4EF6\u3002\u66F4\u65B0\u6750\u6599\u540E\u53EF\u52FE\u9009\u5B50\u96C6\u7F16\u8F91\u6761\u6B3E\u3002"),
+      docs.map((d) => h3("label", { key: d.id }, h3("input", { type: "checkbox", checked: ids.includes(d.id), onChange: (e) => setIds(e.target.checked ? [...ids, d.id] : ids.filter((k) => k !== d.id)) }), d.title + " v" + d.revision + (ids[0] === d.id ? "\uFF08\u4E3B\u6587\u4EF6\uFF09" : ""))),
+      button(id ? "\u66F4\u65B0\u6750\u6599\u53CA\u7248\u672C" : "\u521B\u5EFA\u8BC4\u4F30", () => call(id ? "materials" : "create", { caseId, documentIds: ids }), busy || !!draft || !ids.length)
+    ),
+    error && h3("p", { role: "alert" }, error),
+    a && h3(
+      "div",
+      null,
+      h3("p", null, "\u5206\u6790\uFF1A" + (a.analysis === "completed" ? "\u5DF2\u5B8C\u6210" : "\u90E8\u5206\u5B8C\u6210 / \u5F85\u6838") + " \uFF5C \u89C4\u5219\u7B26\u5408\u5019\u9009\u5F97\u5206\uFF1A" + (a.score ?? "\u672A\u77E5") + " \uFF5C \u6CD5\u5F8B\u9002\u7528\u6838\u9A8C\uFF1AUNKNOWN"),
+      button("\u65B0\u589E\u89C4\u5219", () => edit("rules")),
+      button("\u65B0\u589E\u95EE\u9898", () => edit("questions")),
+      button("\u6267\u884C\u5F85\u67E5\u9879", () => call("execute")),
+      executing && button("\u505C\u6B62\u8BC4\u4F30", () => call("stop"), false),
+      button("\u5237\u65B0", () => call("get")),
+      button("\u751F\u6210\u9636\u6BB5\u62A5\u544A", () => call("report")),
+      a.reportId && button("\u6253\u5F00\u9636\u6BB5\u62A5\u544A", () => openSource({ id: a.reportId })),
+      source && h3("aside", null, h3("h3", null, source.title + " v" + source.revision), button("\u5173\u95ED\u539F\u6587", () => setSource(null)), h3("pre", { style: { whiteSpace: "pre-wrap" } }, source.content)),
+      [...a.rules, ...a.questions].map((row) => h3(
+        "article",
+        { key: row.id },
+        h3("strong", null, (row.kind === "rules" ? "\u89C4\u5219" : "\u95EE\u9898") + " v" + row.version + " " + row.text),
+        h3("p", null, row.materials.map((m) => h3("button", { type: "button", key: m.id, onClick: () => openSource(m) }, m.title + " v" + m.revision))),
+        h3("p", null, row.stale ? "\u5DF2\u8FC7\u671F \xB7 \u5F85\u91CD\u67E5" : row.result?.status === "failed" ? "\u5931\u8D25 \xB7 " + (row.result.error || "\u539F\u6587\u672A\u5339\u914D") : row.result?.answer || ({ compliant: "\u7B26\u5408\u5019\u9009", non_compliant: "\u4E0D\u7B26\u5019\u9009", partial: "\u90E8\u5206\u7B26\u5408\u5019\u9009" }[row.result?.statusCandidate] || "\u5F85\u5206\u6790")),
+        h3("p", null, row.result?.summary, " ", row.result?.reasoning),
+        button("\u7F16\u8F91", () => edit(row.kind, row)),
+        button("\u5220\u9664", () => call("remove", { kind: row.kind, itemId: row.id })),
+        button("\u91CD\u8DD1", () => call("execute", { kind: row.kind, itemId: row.id })),
+        row.result?.status === "done" && !row.stale && button("\u9009\u62E9\u6574\u6539\u884C\u52A8", () => remedy(row))
+      )),
+      h3("details", null, h3("summary", null, "\u9010\u6761\u5386\u53F2\u3001\u5F15\u6587\u56DE\u9A8C\u4E0E\u6574\u6539\u8BB0\u5F55"), h3("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify({ history: a.history, actions: a.actions }, null, 2)))
+    )
+  );
 }
 function CompliancePage({ navigationTarget } = {}) {
   const [mode, setMode] = useState7("review"), [inputMode, setInputMode] = useState7("text"), [text, setText] = useState7(""), [files, setFiles] = useState7([]), [name, setName] = useState7(""), [reviewType, setReviewType] = useState7("document"), [format, setFormat] = useState7("md");
@@ -3675,6 +3925,7 @@ function CompliancePage({ navigationTarget } = {}) {
         h3("p", { className: "juscite-privacy-help" }, mode === "review" ? "\u672C\u673A worker \u53EF\u8C03\u7528\u5F53\u524D\u4F1A\u8BDD\u6240\u6388\u6743\u7684\u6A21\u578B\uFF1B\u5F00\u542F\u9690\u79C1\u4FDD\u62A4\u4F1A\u7531\u540C\u4E00\u51FA\u7AD9\u95F8\u62D2\u7EDD\u6A21\u578B\u8BF7\u6C42\u3002\u515C\u5E95\u7ED3\u679C\u4F1A\u660E\u786E\u6807\u6CE8\uFF0C\u4E0D\u5192\u5145\u5B8C\u6574\u5BA1\u67E5\u3002" : "\u8131\u654F\u590D\u7528\u5F53\u524D\u672C\u673A\u5F15\u64CE\u548C\u540C\u4E00\u89C4\u5219\u62E5\u6709\u8005\uFF0C\u4E0D\u91C7\u7528\u65E7 worker \u7684\u672A\u7B7E\u8131\u654F\u8F93\u51FA\u3002\u7F3A\u5C11 NER \u65F6\u80FD\u590D\u6838\u4F46\u4E0D\u80FD\u7B7E\u7F72\u4EA4\u4ED8\u3002"),
         h3("button", { type: "submit", className: "juscite-privacy-button primary", disabled: busy || (inputMode === "text" ? !text.trim() : !files.length) || mode === "review" && !environment?.configured }, busy ? "\u6B63\u5728\u63D0\u4EA4\u2026" : "\u63D0\u4EA4\u672C\u673A\u5904\u7406")
       )),
+      h3(AssessmentEditor, { tasks, initialCase: navigationTarget?.caseId, load }),
       h3("section", null, h3("h2", null, "\u5F53\u524D\u4EFB\u52A1"), !selected ? h3("p", { className: "juscite-privacy-empty" }, "\u63D0\u4EA4\u65B0\u6750\u6599\uFF0C\u6216\u4ECE\u4E0B\u65B9\u9009\u62E9\u5DF2\u6709\u4EFB\u52A1\u3002") : h3(React3.Fragment, null, h3("h3", { "aria-live": "polite" }, labels4[selected.task.status] || "\u72B6\u6001\u672A\u786E\u8BA4"), h3("p", null, selected.task.document_name), h3("p", { className: "juscite-privacy-job" }, selected.task.id), selected.task.partial && h3("p", { role: "alert" }, "\u5F53\u524D\u662F\u672C\u673A\u515C\u5E95\u5BA1\u67E5\uFF0C\u672A\u5B8C\u6210\u5B8C\u6574\u5BA1\u67E5\u6D41\u6C34\u7EBF\uFF1B\u8BF7\u6838\u5BF9\u62A5\u544A\u4E2D\u7684\u9650\u5236\u3002"), selected.task.error && h3("p", { role: "alert" }, "\u672C\u8F6E\u5904\u7406\u672A\u5B8C\u6210\uFF1A" + selected.task.error), selected.task.legacy ? h3("p", null, "\u5386\u53F2\u72B6\u6001\u53EA\u8BFB\uFF0C\u4E0D\u4F5C\u4E3A\u5F53\u524D\u7B7E\u7F72\u8BC1\u660E\u3002\u8BF7\u91CD\u65B0\u63D0\u4EA4\u539F\u4EF6\u5230\u5F53\u524D\u672C\u673A\u590D\u6838\u3002") : h3(
         React3.Fragment,
         null,
@@ -5066,7 +5317,7 @@ function ElectronicMaterialsPreview({ navigationTarget }) {
 }
 var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(ctx) {
   registerVideoPage(ctx);
-  registerResearchPage(ctx);
+  registerResearchPage(ctx, { LawReviewPanel, ProvisionalStream });
   ctx.slots.register({ name: "conversation.input.activity", id: "juscite-workspace-voice", scope: "session", order: 0 }, (props) => h3(VoiceActivity, props));
   ctx.effect(() => {
     const style = document.createElement("style");

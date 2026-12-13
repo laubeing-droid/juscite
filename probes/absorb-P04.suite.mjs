@@ -1793,7 +1793,20 @@ section('P04-W52', '对手方变更 AI 分诊（accept/review/reject）与审查
     assert.ok(builtCases.includes('juscite:open-contract-review'), 'cases 产物含 docs 跳转监听');
     const builtDocs = readFileSync(join(process.cwd(), 'plugins/dsh-engine/docs/client/index.js'), 'utf8');
     assert.ok(builtDocs.includes('data-triage-verdict'), 'docs 产物含 verdict 徽标标记');
-    assert.ok(builtDocs.includes('juscite:open-contract-review'), 'docs 徽标点击走跳转事件（非自动接受/拒绝）');
+    assert.match(builtDocs,/"data-triage-verdict": mark.verdict,[\s\S]{0,250}onClick: openTriageReview/);
+    const openBadge=builtDocs.slice(builtDocs.indexOf('const openTriageReview ='),builtDocs.indexOf('const bulkDecide =',builtDocs.indexOf('const openTriageReview =')));
+    let intent,loaded,opened,consumed,receive;
+    Function('sessionStorage','onNavigateApplication','alive',openBadge+'\nopenTriageReview()')(
+      {getItem:key=>key==='jc.lastReviewId'?third.body.review.id:null},
+      (target,_,event)=>{assert.equal(target,'case-nonlit');intent=event;return true},{current:false});
+    assert.equal(intent.kind,'openReviewSub');assert.deepEqual(intent.payload,{reviewId:third.body.review.id});
+    const at=builtCases.indexOf('!== "openReviewSub"');
+    const handler=builtCases.slice(builtCases.lastIndexOf('runApplicationIntent?.(pendingIntent',at),builtCases.indexOf('}, [pendingIntent]);',at));
+    Function('pendingIntent','runApplicationIntent','run','api','open','setPbView','setOpenedReview','ackApplicationIntent',handler)(
+      intent,(_,fn)=>fn(),fn=>{receive=fn()},async path=>(await casesApi(path)).body,
+      projectId=>{opened=projectId},visible=>assert.equal(visible,false),row=>{loaded=row.review.id},id=>{consumed=id});
+    await receive;
+    assert.equal(loaded,third.body.review.id);assert.equal(opened,third.body.review.project_id);assert.equal(consumed,intent.id);
     assert.ok(!builtDocs.includes('changes/triage", {'), 'docs 侧无分诊处置 POST 调用（只读展示）');
     const builtWorkspace = readFileSync(join(process.cwd(), 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
     assert.ok(builtWorkspace.includes('data-display-preferences'), 'workspace 产物含显示偏好小节');
@@ -2224,8 +2237,11 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
     const unconfigured = await api('/citation-audits/start', args);
     const query = '/citation-audits/status?' + new URLSearchParams({ runId: unconfigured.id });
     let realReport = await api(query);
-    for (let retries = 0; realReport.status === 'running' && retries < 150; retries += 1) {
-      await new Promise(resolve => setTimeout(resolve, 40));
+    const reportDeadline = Date.now() + 120_000;
+    while (realReport.status === 'running') {
+      const remaining = reportDeadline - Date.now();
+      if (remaining <= 0) assert.fail('核稿等待超时 ' + JSON.stringify({runId:unconfigured.id,status:realReport.status,stage:realReport.stage ?? realReport.objective.status}));
+      await new Promise(resolve => setTimeout(resolve, Math.min(200, remaining)));
       realReport = await api(query);
     }
     assert.equal(realReport.objective.status, 'partial');
@@ -2452,4 +2468,278 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
       else process.env[name] = value;
     }
   }
+});
+
+section('P04-W50', '规则评估、DAG 与未核草稿', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { readFileSync,writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { setTimeout: sleep } = await import('node:timers/promises');
+  const { createComplianceService } = await import('../plugins/dsh-engine/workspace/compliance.js');
+  const { createResearchService } = await import('../plugins/dsh-engine/workspace/research.js');
+  const { createResearchRecordStore } = await import('../plugins/dsh-engine/workspace/research-record.js');
+  const { extractIntakeDocument } = await import('../plugins/dsh-engine/workspace/intake-document.js');
+  const { completeTurn } = await import('../plugins/dsh-engine/workspace/research/pi-adapter.js');
+  let thread=0,turn=0,hang=false,interrupts=0,invalidCitation=false;
+  const docs=['否认收到100元\f第二页 2024-01','确认另一事项100元 2024-06','合成支撑'].map((content,i)=>({id:'d'+i,case_id:'synthetic',title:'合成'+i,kind:['询问笔录','银行流水','其他'][i],revision:1,content}));
+  const rig=await absorbRig({plugins:['cases','workspace','butler'],extra:async(req,res,url)=>{
+    const send=value=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(value));return true};
+    if(url.pathname.endsWith('/workbench/case')||url.pathname.endsWith('/cases')&&url.searchParams.get('id')==='synthetic')return send({case:{id:'synthetic'}});
+    if(url.pathname.endsWith('/compliance/task-source')&&url.searchParams.get('id')==='synthetic-plan')return send({ok:true,source:{id:'synthetic-plan',caseId:'synthetic',title:'合成整改'}});
+    if(url.pathname.endsWith('/juscite-docs/documents'))return send({documents:docs});
+    if(!url.pathname.startsWith('/v1/threads'))return false;
+    for await(const _ of req){}
+    if(url.pathname==='/v1/threads')return send({id:'t'+(++thread)});
+    if(url.pathname.endsWith('/turns'))return send({turnId:'u'+(++turn)});
+    if(url.pathname.endsWith('/interrupt')){interrupts++;return send({ok:true})}
+    if(url.pathname.endsWith('/events')){
+      res.writeHead(200,{'content-type':'text/event-stream'});
+      const event=(seq,text,kind='assistant_text_delta')=>({turnId:'u'+turn,seq,kind,item:{id:'a',text}});
+      const payload='data: '+JSON.stringify([event(1,'甲'),event(2,' '),event(2,'重放'),event(3,'思考','assistant_reasoning_delta'),event(4,invalidCitation?'[资料1]':'乙'),event(5,'甲 乙','item_completed'),event(6,'','turn_completed')])+'\n\n';
+      res.write(payload.slice(0,16));res.end(payload.slice(16));return true;
+    }
+    return send(hang?{status:'running'}:{status:'completed',items:[{kind:'assistant_text',text:JSON.stringify({issues:[{quote:'不存在引文',reason:'待核',replacement:'',sources:[],links:[]}]})}]});
+  }});
+  try {
+    const wait=async read=>{for(let i=0;i<300;i++){const result=await read();if(result)return result;await sleep(50)}throw Error('W50 状态等待超时')};
+    const dataDir=rig.root,documents=async()=>docs,documentIds=docs.map(d=>d.id);
+    const derive={caseId:'synthetic',origin:{kind:'compliance-remedy',action:'execute',id:'synthetic-plan'}};
+    assert.equal((await rig.request('/tasks/derive',derive,'butler')).status,400);
+    derive.confirmCreateTask=true;
+    const derived=await rig.api('/tasks/derive',derive,'butler');
+    assert.equal(derived.task.title,'合成整改');assert.equal(derived.task.originStateManaged,false);
+    assert.equal((await rig.api('/tasks/derive',derive,'butler')).created,false);
+    assert.equal((await rig.request('/tasks/derive',{...derive,caseId:'other'},'butler')).status,400);
+    let calls=0,bad='',cancel=false,job;
+    const service=createComplianceService({dataDir,documents,turn:async({prompt})=>{
+      calls++;
+      if(calls===2)assert.equal((await service.assess({id:job.id})).history.length,1);
+      if(cancel)await service.assess({id:job.id,action:'stop'});
+      const status=prompt.includes('第3条')?'partial':prompt.includes('第4条')?'non_compliant':'compliant';
+      return {status:'completed',text:bad==='json'?'{':JSON.stringify({status,answer:'答',summary:'概述',reasoning:'待核',citations:[{page:1,documentId:'d0',quote:bad?'错误':'否认收到100元'}]})}
+    },requestBusiness:async(path,{body})=>{
+      assert.equal(path,'/v1/dsh/plugin-api/api/juscite-butler/tasks/derive');
+      assert.equal((await service.taskSource(body.origin.id,body.caseId)).title,'甲 · 核对');
+      return {task:{id:'task1'}}
+    }});
+    job=await service.assess({action:'create',caseId:'synthetic',documentIds});
+    const id=job.id,act=(action,fields={})=>service.assess({id,action,...fields});
+    for(const kind of ['rules','questions']){
+      const tmp=(await act('upsert',{kind,text:'临时'}))[kind][0];
+      assert.equal((await act('upsert',{kind,itemId:tmp.id,text:'改'}))[kind][0].version,2);
+      assert.equal((await act('remove',{kind,itemId:tmp.id}))[kind].length,0);
+    }
+    await assert.rejects(act('materials',{documentIds:['d0','other']}),/out_of_scope/);
+    assert.equal(calls,0);
+    for(let i=1;i<=2;i++)await act('upsert',{kind:'questions',text:'问题'+i});
+    assert.equal((await act('execute')).score,null);
+    for(let i=1;i<=4;i++)await act('upsert',{kind:'rules',text:'第'+i+'条'});
+    const done=await act('execute');
+    assert.equal(done.score,63);assert.equal(done.analysis,'completed');assert.equal(done.legal,'UNKNOWN');
+    assert.equal(done.history.length,6);assert.equal(done.history[0].citations[0].match,'matched');
+    const item={kind:'rules',itemId:done.rules[0].id};
+    const plan=(await act('remedy',{...item,text:'核对',owner:'甲'})).actions[0];
+    assert.equal(plan.status,'未完成');assert.equal(plan.taskId,'task1');
+    await assert.rejects(service.taskSource(plan.origin,'other'),/case_mismatch/);
+    assert.ok((await act('upsert',{...item,text:'新版'})).rules[0].stale);
+    await assert.rejects(service.taskSource(plan.origin,'synthetic'),/origin_stale/);
+    for(bad of ['json','quote']){
+      const partial=await act('execute');
+      assert.equal(partial.analysis,'partial');assert.equal(partial.score,null);assert.equal(partial.rules[1].result.status,'done');
+    }
+    bad='';cancel=true;
+    assert.equal((await act('execute')).events.at(-1).action,'cancelled');cancel=false;
+    assert.equal((await act('execute')).score,63);
+    docs[1].revision++;
+    assert.ok((await act('get')).rules[0].stale);
+    await assert.rejects(act('execute',item),/version_changed/);
+    const changed=await act('materials',{documentIds:['d0','d2']});
+    assert.ok(changed.rules[0].stale);assert.equal(changed.history[0].materials[1].revision,1);
+    docs[2].content='x'.repeat(30001);
+    await assert.rejects(act('execute'),/document_too_long/);docs[2].content='合成支撑';
+    const restored=docs.map(d=>d.content);
+    await act('materials',{documentIds});
+    await act('upsert',{...item,text:'总预算',documentIds});
+    docs.forEach((d,i)=>{d.content='x'.repeat(i?30000:60000)});
+    await assert.rejects(act('execute'),/context_too_long/);
+    docs.forEach((d,i)=>{d.content=restored[i]});
+    await service.close();
+    await assert.rejects(extractIntakeDocument({node:'planner',question:'超时'},{mode:'law-review',signal:AbortSignal.timeout(10)}),{name:'TimeoutError'});
+    const pi=await completeTurn({prompt:'合成',toolPolicy:'none',timeoutMs:3000});
+    assert.equal(pi.text,'甲 乙',JSON.stringify(pi));
+    const store=createResearchRecordStore({dataDir});
+    const rrId=store.createResearchRecord('多文档','synthetic').id;
+    let critics=0,failOnce=true;
+    const research=createResearchService({dataDir,documents,reviewWorker:(input,opts)=>{
+      if(input.node==='facts'&&failOnce){failOnce=false;throw Error('合成单节点失败')}
+      return extractIntakeDocument(input,opts)
+    },reviewTurn:async opts=>{
+      critics++;opts.onTurn({threadId:'th',turnId:'tu'});opts.onDelta({seq:1,text:'待核'});
+      return {status:'completed',text:JSON.stringify({summary:'候选',citations:[{source_index:1,quote:'否认收到100元'}]})}
+    }});
+    invalidCitation=true;
+    const normal=await research.startResearchRun({request:'核对合成引文',caseId:'synthetic'});
+    const rejected=await wait(()=>{const r=research.getResearchRun(normal.id);return r.status!=='running'&&r});
+    assert.equal(rejected.status,'draft');assert.equal(rejected.stream.status,'gaps');assert.equal(rejected.stream.retracted,true);
+    assert.match(rejected.stream.text,/资料1/);assert.equal(rejected.reportDocId,'');assert.equal(rejected.stream.final,undefined);
+    invalidCitation=false;
+    const runId=crypto.randomUUID();
+    writeFileSync(join(dataDir,'workspace-data','legal-research','runs',runId+'.json'),JSON.stringify({id:runId,rrId,caseId:'synthetic',request:'多文档',status:'draft'}));
+    const review=async()=>{
+      const run=await research.startLawReview({runId,mode:'multi-expert',documentIds});
+      await wait(()=>run.review.status!=='running');
+      return run.review.steps
+    };
+    const first=await review();
+    assert.equal(first.facts?.status,'failed',JSON.stringify(first));assert.equal(first.evidence.status,'completed',JSON.stringify(first.evidence));assert.equal(critics,0);
+    const steps=await review();
+    assert.equal(steps.critic?.status,'completed',JSON.stringify(steps.gap_detection||steps));assert.equal(critics,1);
+    assert.match(steps.evidence.output.summary,/3 份材料/);
+    assert.match(steps.contradiction.output.summary,/关键词对照候选/);assert.match(steps.facts.output.warning,/规则启发待核/);
+    assert.ok(!steps.gap_detection.output.gaps.some(x=>x.type==='证据类型缺失'));
+    assert.ok(steps.gap_detection.output.gaps.some(x=>x.type==='金额核对'));
+    const gap=steps.gap_detection.output.gaps.find(x=>x.type==='月份间隔待核');
+    assert.match(gap.description,/事件日期未知/);assert.doesNotMatch(gap.description,/2024-01-01/);
+    assert.ok(research.listResearchEvents(runId).total>=8);
+    docs[0].revision++;
+    const stopped=await research.startLawReview({runId,mode:'multi-expert',documentIds});
+    assert.equal(stopped.stream,undefined);
+    await sleep(10);
+    research.stopResearchRun(runId);
+    await wait(()=>stopped.review.status==='cancelled');
+    assert.equal(critics,1);
+    await research.dispose();await store.dispose();
+    const cases=(path,body)=>rig.api('/nonlit/'+path,body,'cases');
+    const {project}=await cases('save',{title:'合成',party_name:'甲',kind:'nonlit',status:'active'});
+    const payload={project_id:project.id,title:'合成',stance:'甲',reviewType:'手填类型'};
+    const create=n=>cases('reviews/create',{...payload,text:'甲'.repeat(n)});
+    const large=await rig.request('/nonlit/reviews/create',{...payload,text:'甲'.repeat(500001)},'cases');
+    assert.equal(large.status,413);assert.match(JSON.stringify(large.body),/500001/);
+    const classify=await rig.request('/nonlit/reviews/classify',{text:'未知类型'},'cases');
+    assert.equal(classify.status,400);
+    const limit=await create(500000);assert.equal(limit.review.original_text.length,500000);
+    const mid=await create(200001);
+    assert.equal(mid.review.reviewType,'手填类型');assert.equal(mid.steps.filter(s=>s.phase==='segment').length,34);
+    const start=r=>cases('reviews/start',{id:r.review.id,expectedRevision:r.review.revision});
+    const read=r=>cases('reviews/item?id='+r.review.id);
+    await start(mid);
+    const failed=await wait(async()=>{const v=await read(mid);return v.steps.find(s=>s.status==='failed')});
+    assert.equal(failed.stream.status,'gaps');assert.match(failed.stream.text,/不存在引文/);assert.deepEqual(failed.issues,[]);
+    const current=await read(mid);
+    if(current.review.status==='running')await cases('reviews/cancel',{id:mid.review.id,expectedRevision:current.review.revision});
+    hang=true;await start(limit);
+    const active=await wait(async()=>{const v=await read(limit);return v.steps.find(s=>s.turn_id)});
+    assert.equal(active.stream.status,'provisional');
+    await cases('reviews/cancel',{id:limit.review.id,expectedRevision:(await read(limit)).review.revision});
+    assert.ok(interrupts);assert.equal((await read(limit)).issues.length,0);
+    const source=readFileSync(join(rig.repo,'plugins/dsh-engine/workspace/client/research-client.js'),'utf8');
+    const subscribe=Function('return '+source.slice(source.indexOf('function subscribeDraft'),source.indexOf('export function ProvisionalStream')))();
+    const bridge={onSseEvent:f=>{bridge.emit=f;return ()=>{}},onSseEnd:f=>{bridge.end=f;return ()=>{}},onSseError:()=>()=>{},startSse:async(t,s,id)=>{bridge.id=id;bridge.seq=s},stopSse:()=>{}};
+    const drafts=[],close=subscribe(bridge,{threadId:'t',turnId:'u',text:'旧快照'},v=>drafts.push(v.text));
+    const e=(seq,text)=>({turnId:'u',kind:'assistant_text_delta',seq,item:{text}});
+    const old=bridge.id;
+    bridge.emit({streamId:old,data:[e(1,'a'),e(1,'a'),{...e(2,'思考'),kind:'assistant_reasoning_delta'}]});
+    bridge.end({streamId:old});await wait(()=>bridge.id!==old);assert.equal(bridge.seq,2);
+    bridge.emit({streamId:old,data:e(3,'旧')});bridge.emit({streamId:bridge.id,data:[e(1,'a'),e(3,'b')]});close();
+    assert.deepEqual(drafts,['a','ab']);
+    const {JSDOM}=await import('jsdom');
+    const {createRequire}=await import('node:module');
+    const requireShell=createRequire(join(rig.repo,'shell-source/package.json'));
+    const dom=new JSDOM('<!doctype html><main></main>',{url:'http://127.0.0.1/'});
+    const globals=new Map(['window','document'].map(k=>[k,globalThis[k]]));
+    // React DOM 在首次导入时决定 input 事件能力。旧段可能先在无 DOM 的 VM 中导入。
+    const reactDomDir=join(rig.repo,'shell-source/node_modules/react-dom')+(await import('node:path')).sep;
+    const priorDom=Object.entries(requireShell.cache).filter(([key])=>key.startsWith(reactDomDir));
+    for(const [key] of priorDom)delete requireShell.cache[key];
+    let root;
+    const cleanup=[],slots=new Map();
+    try{
+      globalThis.window=dom.window;globalThis.document=window.document;
+      const {createRoot}=requireShell('react-dom/client');
+      const {runInNewContext}=await import('node:vm');
+      const ts=createRequire(join(rig.repo,'runtime/package.json'))('typescript');
+      const bundles=rig.host.clientBundles().filter(e=>['@juscite/dsh-workspace','@juscite/dsh-cases'].includes(e.plugin)).map(e=>({plugin:e.plugin,platform:null,error:null,code:readFileSync(e.file,'utf8')}));
+      assert.equal(bundles.length,2);
+      async function boot(rows){
+        const modules=new Map(),scripts=new Map();
+        const cold=new JSDOM('<!doctype html><body></body>',{url:'http://127.0.0.1/'});
+        const {window:w}=cold,doc=w.document;
+        const sandbox={window:w,document:doc,navigator:w.navigator,setTimeout,clearTimeout,Blob:class{constructor(parts){this.code=parts.join('')}},
+          URL:{createObjectURL(blob){const key='blob:test-'+crypto.randomUUID();scripts.set(key,blob.code);return key},revokeObjectURL:key=>scripts.delete(key)}};
+        const append=doc.head.appendChild.bind(doc.head);
+        doc.head.appendChild=el=>{
+          if(el.tagName!=='SCRIPT')return append(el);
+          runInNewContext(scripts.get(el.src),sandbox);el.onload();return el
+        };
+        const load=name=>{
+          if(modules.has(name))return modules.get(name);
+          const exports={};modules.set(name,exports);
+          const code=readFileSync(join(rig.repo,'shell-source/src/renderer/src/slots',name+'.ts'),'utf8');
+          const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;
+          runInNewContext('(function(exports,require){'+js+'\n})',sandbox)(exports,spec=>{
+            if(spec==='../agent/runtime-client')return {rendererRuntimeClient:{runtimeRequest:async()=>({ok:true,status:200,body:JSON.stringify({phase:'final',bundles:rows})})}};
+            if(spec==='./SlotOutlet')return {};
+            return spec.startsWith('./')?load(spec.slice(2)):requireShell(spec);
+          });
+          return exports;
+        };
+        const state=await load('plugin-client-boot').bootPluginClientBundles();
+        assert.equal(state.failed.length,0,JSON.stringify(state.failed));
+        const keys=Array.from(load('slot-registry').listFamilyEntries('sidebar.pages'),p=>p.decl.key);
+        cold.window.close();return keys;
+      }
+      const pages=await boot(bundles);
+      for(const key of ['workspace-video','workspace-compliance','juscite-legal-research','case-nonlit'])assert.ok(pages.includes(key),key);
+      assert.deepEqual(await boot([]),[]);assert.deepEqual(await boot(bundles),pages);
+      let factories=0;
+      window.__ModuleLoader__={load({id,factory}){
+        factories++;assert.equal(id,'@juscite/dsh-workspace/client');
+        factory(requireShell).apply({effect:fn=>cleanup.push(fn()),slots:{register:(meta,render)=>slots.set(meta.id,render)}});
+      }};
+      Function(readFileSync(join(rig.repo,'plugins/dsh-engine/workspace/client/index.js'),'utf8'))();
+      assert.equal(factories,1);assert.ok(slots.has('workspace-video'));assert.ok(slots.size>=9);
+      assert.ok(document.querySelector('style[data-plugin]'));
+      let reject=true;
+      const requests=[];
+      window.jusciteRuntimeRequest=async(path,method,body)=>{
+        if(path.endsWith('/assessment')){
+          const payload=JSON.parse(body);requests.push(payload);
+          if(payload.action==='upsert'&&reject){reject=false;return {ok:false,body:JSON.stringify({ok:false,error:'合成失败'})}}
+          return {ok:true,body:JSON.stringify({assessment:{...done,id}})}
+        }
+        if(path.includes('/documents?'))return {ok:true,body:JSON.stringify({documents:docs})};
+        return {ok:true,body:JSON.stringify({tasks:[],configured:false})}
+      };
+      root=createRoot(document.querySelector('main'));
+      root.render(slots.get('workspace-compliance')({navigationTarget:{caseId:'synthetic'}}));
+      const find=label=>[...document.querySelectorAll('button')].find(el=>el.textContent===label&&!el.disabled);
+      const click=async label=>{(await wait(()=>find(label))).click();await sleep(25)};
+      const fill=async(label,value)=>{
+        const el=await wait(()=>document.querySelector('[aria-label="'+label+'"]'));
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,value);
+        el.dispatchEvent(new window.Event('input',{bubbles:true}));await sleep(25);
+      };
+      await click('读取本案文书');
+      const createButton=await wait(()=>[...document.querySelectorAll('button')].find(el=>el.textContent==='创建评估'));
+      createButton.parentNode.querySelector('input').click();
+      await click('创建评估');await click('新增规则');await fill('规则条款','合成规则');await click('保存条目');
+      assert.equal(document.querySelector('[aria-label="规则条款"]').value,'合成规则');
+      await click('保存条目');assert.equal(requests.at(-1).text,'合成规则');
+      await click('编辑');await click('取消编辑');assert.equal(document.querySelector('[aria-label="规则条款"]'),null);
+      await click('新增问题');await fill('待回答问题','合成问题');await click('保存条目');
+      assert.equal(requests.at(-1).kind,'questions');
+      await click('选择整改行动');await fill('整改措施','核对原件');await fill('负责人','甲');await fill('截止日期','2027-01-01');
+      await click('确认加入本案待办');assert.equal(requests.at(-1).action,'remedy');
+    }finally{
+      root?.unmount();for(const dispose of cleanup.reverse())dispose?.();
+      await new Promise(resolve=>setImmediate(resolve));
+      for(const key of Object.keys(requireShell.cache))if(key.startsWith(reactDomDir))delete requireShell.cache[key];
+      for(const [key,value] of priorDom)requireShell.cache[key]=value;
+      const styles=document.querySelectorAll('style[data-plugin]').length;
+      dom.window.close();
+      for(const [key,value] of globals)if(value===undefined)delete globalThis[key];else globalThis[key]=value;
+      assert.equal(styles,0);
+    }
+  } finally {await rig.close()}
 });

@@ -77,6 +77,13 @@ def citation_extract(request):
 
 def main():
     request = json.load(sys.stdin)
+    if request.get('mode') == 'law-review':
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from upstream.vendor-registry.review_agents import LawReviewCoordinator
+        try:
+            return {'ok': True, 'output': LawReviewCoordinator(request.get('caseType')).run(request)}
+        except Exception as exc:
+            return {'ok': False, 'code': 'review_node_failed', 'message': str(exc)}
     if request.get('mode') == 'citation_extract':
         if 'texts' in request:
             results = [citation_extract(dict(request, text=text)) for text in request['texts']]

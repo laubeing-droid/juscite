@@ -255,13 +255,17 @@ const providerCaseRead = (config, caseId, request) => providerRead(config, `${PR
 
 async function readTaskOrigin(config, origin, caseId, request) {
   if (!origin || typeof origin.id !== 'string' || !origin.id.trim()) throw new TasksApiError('validation_error', '派生待办需要稳定来源标识')
+  const remedy = origin.kind === 'compliance-remedy' && origin.action === 'execute'
   const obligation = origin.kind === 'contract-obligation' && origin.action === 'execute'
-  if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute') && !obligation) {
+  if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute') && !obligation && !remedy) {
     throw new TasksApiError('task_origin_action_unavailable', '来源尚无实际已接通的待办动作', 409)
   }
   if (origin.kind === 'case-node' && (typeof caseId !== 'string' || !caseId.trim())) throw new TasksApiError('validation_error', '程序节点派生待办必须指定所属案件')
   let path
-  if (obligation) {
+  if (remedy) {
+    if (!caseId) throw new TasksApiError('validation_error', '整改待办需要关联案件')
+    path = '/v1/dsh/plugin-api/api/juscite-workspace/compliance/task-source?' + new URLSearchParams({id:origin.id,caseId})
+  } else if (obligation) {
     const anchor = /^(dctr_[\da-f-]+):(\d+):(\d+)$/.exec(origin.id)
     if (!anchor || typeof caseId !== 'string' || !caseId.trim()) throw new TasksApiError('validation_error', '派生义务待办需要同案合同、表版本及义务行')
     path = '/v1/dsh/plugin-api/api/juscite-cases/contracts/obligations/task-source?' +
@@ -273,9 +277,10 @@ async function readTaskOrigin(config, origin, caseId, request) {
   const source = await providerRead(config, path, request)
   if (source.status === 401 || source.status === 403) throw new TasksApiError('access_login_required', '请先登录再核对来源', source.status)
   if (source.status === 404) throw new TasksApiError('not_found', '派生来源不存在', 404)
+  if (remedy && source.status === 409) throw new TasksApiError('revision_conflict', '整改来源已变化', 409)
   if (obligation && source.status === 409) throw new TasksApiError('revision_conflict', '义务版本已经变化，请先复核原待办', 409)
   if (source.status !== 200 || source.body?.ok === false) throw new TasksApiError('capability_unavailable', '派生来源暂不可读取', 503)
-  if (obligation) {
+  if (obligation || remedy) {
     const row = source.body.source
     if (row?.id !== origin.id || row.caseId !== caseId || typeof row.title !== 'string' || !row.title.trim()) {
       throw new TasksApiError('validation_error', '已确认义务与关联案件不一致')
@@ -348,6 +353,7 @@ export function createTasksBoardService(db, deps = {}) {
         db.prepare(`INSERT INTO tasks(id,title,status,due,case_id,source,priority,origin_kind,origin_id,origin_action,created_at,updated_at)
           VALUES(?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(id, input.title, input.due ?? null, input.caseId,
           'derived', input.priority ?? 'normal', kind, originId, action, now, now)
+        if (kind==='compliance-remedy') db.prepare('UPDATE tasks SET state_managed=0 WHERE id=?').run(id)
         auditAppend({ kind: 'task.derive', subject: id, payload: { origin: input.origin, caseId: input.caseId } })
         const task = this.get(id)
         db.exec('COMMIT')
@@ -679,6 +685,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
 
   tasksRoute('/tasks/derive', ['POST'], async request => {
     const input = await readBody(request), origin = input?.origin
+    if (origin?.kind === 'compliance-remedy' && (input.confirmCreateTask !== true || input.title !== undefined)) throw new TasksApiError('validation_error', '请确认整改待办，标题由来源读取')
     const obligation = origin?.kind === 'contract-obligation'
     if (obligation && (input.confirmCreateTask !== true || input.due || input.title !== undefined)) {
       throw new TasksApiError('validation_error', '请人工确认义务待办；标题由义务原行读取，推演日期不写入')

@@ -2,7 +2,7 @@
 import { registerVideoPage } from './video-client.js'
 import { ConversationBranches } from './ConversationBranches.tsx'
 /* P05-W16：法规深研页（A0307 界面；四开关/质量门缺口/replace 流式修正就绪）。 */
-import { registerResearchPage } from './research-client.js'
+import { registerResearchPage,LawReviewPanel,ProvisionalStream } from './research-client.js'
 /* P01-W61：语音输入族（A1045）与电子数据只读查看器（U0366）。组件源见各文件来源头。 */
 import { DataViewer } from './electronic-data-viewer.tsx'
 import { VoiceInput } from './voice/VoiceInput.tsx'
@@ -685,8 +685,86 @@ import { Recording } from './voice/audio.ts'
   }
   async function complianceRequest(action,body){
     const response=await(window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/compliance/'+action,body===undefined?'GET':'POST',body===undefined?undefined:JSON.stringify(body)),value=JSON.parse(response.body)
-    if(!response.ok||value.ok===false)throw Error(privacyMessages[value.error]||({compliance_not_configured:'尚未接入本产品的合规资源与私有 Python。',compliance_runtime_missing:'合规运行资源缺失，请修复本机安装。',compliance_current_review_required:'这是一条历史记录，须使用当前引擎重新复核。',compliance_task_not_found:'未找到此合规任务。',compliance_worker_failed:'本机审查未完成。原始异常未写入工具或日志，请核对本机资源后重新提交。'}[value.error])||'合规操作未完成，请核对当前状态。')
+    if(!response.ok||value.ok===false)throw Error(privacyMessages[value.error]||({compliance_not_configured:'尚未接入本产品的合规资源与私有 Python。',compliance_runtime_missing:'合规运行资源缺失，请修复本机安装。',compliance_current_review_required:'这是一条历史记录，须使用当前引擎重新复核。',compliance_task_not_found:'未找到此合规任务。',compliance_worker_failed:'本机审查未完成。原始异常未写入工具或日志，请核对本机资源后重新提交。'}[value.error])||value.error||'合规操作未完成，请核对当前状态。')
     return value
+  }
+  function AssessmentEditor({tasks,initialCase,load}){
+    const [caseId,setCase]=useState(initialCase||''),[docs,setDocs]=useState([]),[ids,setIds]=useState([])
+    const [id,setId]=useState(''),[a,set]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+    const [draft,setDraft]=useState(null),[executing,setExecuting]=useState(false),[source,setSource]=useState(null)
+    useEffect(()=>{
+      if(!executing)return
+      let live=true
+      const timer=setInterval(async()=>{
+        try{const value=await complianceRequest('assessment',{id,action:'get'});if(live&&value.assessment.running)set(value.assessment)}
+        catch(e){if(live)setError(e.message)}
+      },1000)
+      return ()=>{live=false;clearInterval(timer)}
+    },[id,executing])
+    const openSource=async m=>{
+      try{
+        const {document}=await homeRequest('juscite-docs/documents/get?'+new URLSearchParams({id:m.id,...(m.revision?{revision:m.revision}:{})}))
+        if(document.case_id!==caseId)throw Error('文书不属于当前案件')
+        setSource(document)
+      }catch(e){setError(e.message)}
+    }
+    const button=(label,click,disabled=busy||!!draft)=>h('button',{type:'button',onClick:click,disabled},label)
+    const call=async(action,extra={})=>{
+      if(action==='execute')setExecuting(true)
+      if(action==='get'||action==='create')setSource(null)
+      setBusy(true);setError('')
+      try{
+        const {assessment:value}=await complianceRequest('assessment',{action,id,...extra})
+        if(action==='stop')return
+        set(value);setCase(value.caseId);setId(value.id||extra.id||id);setIds(value.materials.map(m=>m.id))
+        if(['get','create'].includes(action))await load()
+        return true
+      }catch(e){setError(e.message)}finally{if(action!=='stop')setBusy(false);if(action==='execute')setExecuting(false)}
+    }
+    const choose=async()=>{
+      if(!caseId.trim())return setError('请填写案件编号')
+      try{setDocs((await homeRequest('juscite-docs/documents?limit=200&caseId='+encodeURIComponent(caseId))).documents)}
+      catch(e){setError(e.message)}
+    }
+    const edit=(kind,row)=>setDraft({action:'upsert',kind,itemId:row?.id,text:row?.text||'',documentIds:row?row.materials.map(m=>m.id):ids})
+    const remedy=row=>setDraft({action:'remedy',kind:row.kind,itemId:row.id,text:'',owner:'',due:'',evidenceId:'',opinion:''})
+    const field=(key,label,type='text',required=true)=>h('label',null,label,h(type==='textarea'?'textarea':'input',{
+      'aria-label':label,name:key,required,disabled:busy,value:draft[key],onChange:e=>setDraft({...draft,[key]:e.target.value}),
+      ...(type==='textarea'?{rows:3,autoFocus:key==='text'}:{type})
+    }))
+    const form=draft&&h('form',{'aria-label':'编辑评估条目',onSubmit:async event=>{
+      event.preventDefault()
+      if(await call(draft.action,draft))setDraft(null)
+    },onKeyDown:e=>{if(e.key==='Escape'&&!busy)setDraft(null)}},
+      draft.action==='remedy'?h(React.Fragment,null,field('text','整改措施','textarea'),field('owner','负责人'),field('due','截止日期','date'),
+        field('evidenceId','实际完成证据文书 ID（选填）','text',false),field('opinion','复核意见','textarea',false)):
+        h(React.Fragment,null,field('text',draft.kind==='rules'?'规则条款':'待回答问题','textarea'),
+          a.materials.map((m,i)=>h('label',{key:m.id},h('input',{type:'checkbox',disabled:busy||i===0,checked:draft.documentIds.includes(m.id),
+            onChange:e=>setDraft({...draft,documentIds:e.target.checked?[...draft.documentIds,m.id]:draft.documentIds.filter(k=>k!==m.id)})}),m.title+' v'+m.revision))),
+      h('button',{type:'submit',disabled:busy},draft.action==='remedy'?'确认加入本案待办':'保存条目'),button('取消编辑',()=>setDraft(null),busy))
+    return h('section',null,h('h2',null,'规则评估与整改'),
+      form,
+      h('select',{value:id,disabled:busy||!!draft,'aria-label':'评估作业',onChange:e=>{setDocs([]);setIds([]);set(null);setId(e.target.value);if(e.target.value)void call('get',{id:e.target.value})}},
+        h('option',{value:''},'新建评估'),tasks.filter(t=>t.product_type==='assessment').map(t=>h('option',{key:t.id,value:t.id},t.id+' · '+t.created_at))),
+      h('input',{'aria-label':'案件编号',placeholder:'案件编号',value:caseId,disabled:!!id||busy,onChange:e=>{setCase(e.target.value);setDocs([]);setIds([])}}),
+      button('读取本案文书',choose),
+      docs.length>0&&h('div',null,h('p',null,'首选为主文件，后选为支撑文件。更新材料后可勾选子集编辑条款。'),
+        docs.map(d=>h('label',{key:d.id},h('input',{type:'checkbox',checked:ids.includes(d.id),onChange:e=>setIds(e.target.checked?[...ids,d.id]:ids.filter(k=>k!==d.id))}),d.title+' v'+d.revision+(ids[0]===d.id?'（主文件）':''))),
+        button(id?'更新材料及版本':'创建评估',()=>call(id?'materials':'create',{caseId,documentIds:ids}),busy||!!draft||!ids.length)),
+      error&&h('p',{role:'alert'},error),a&&h('div',null,
+        h('p',null,'分析：'+(a.analysis==='completed'?'已完成':'部分完成 / 待核')+' ｜ 规则符合候选得分：'+(a.score??'未知')+' ｜ 法律适用核验：UNKNOWN'),
+        button('新增规则',()=>edit('rules')),button('新增问题',()=>edit('questions')),button('执行待查项',()=>call('execute')),
+        executing&&button('停止评估',()=>call('stop'),false),button('刷新',()=>call('get')),button('生成阶段报告',()=>call('report')),
+        a.reportId&&button('打开阶段报告',()=>openSource({id:a.reportId})),
+        source&&h('aside',null,h('h3',null,source.title+' v'+source.revision),button('关闭原文',()=>setSource(null)),h('pre',{style:{whiteSpace:'pre-wrap'}},source.content)),
+        [...a.rules,...a.questions].map(row=>h('article',{key:row.id},
+          h('strong',null,(row.kind==='rules'?'规则':'问题')+' v'+row.version+' '+row.text),
+          h('p',null,row.materials.map(m=>h('button',{type:'button',key:m.id,onClick:()=>openSource(m)},m.title+' v'+m.revision))),
+          h('p',null,row.stale?'已过期 · 待重查':row.result?.status==='failed'?'失败 · '+(row.result.error||'原文未匹配'):row.result?.answer||({compliant:'符合候选',non_compliant:'不符候选',partial:'部分符合候选'}[row.result?.statusCandidate]||'待分析')),
+          h('p',null,row.result?.summary,' ',row.result?.reasoning),
+          button('编辑',()=>edit(row.kind,row)),button('删除',()=>call('remove',{kind:row.kind,itemId:row.id})),button('重跑',()=>call('execute',{kind:row.kind,itemId:row.id})),
+          row.result?.status==='done'&&!row.stale&&button('选择整改行动',()=>remedy(row)))),
+        h('details',null,h('summary',null,'逐条历史、引文回验与整改记录'),h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify({history:a.history,actions:a.actions},null,2)))))
   }
   function CompliancePage({navigationTarget}={}){
     const[mode,setMode]=useState('review'),[inputMode,setInputMode]=useState('text'),[text,setText]=useState(''),[files,setFiles]=useState([]),[name,setName]=useState(''),[reviewType,setReviewType]=useState('document'),[format,setFormat]=useState('md')
@@ -715,6 +793,7 @@ import { Recording } from './voice/audio.ts'
         mode==='review'&&h(React.Fragment,null,h('label',null,'审查类型',h('select',{style:control,value:reviewType,onChange:event=>setReviewType(event.target.value)},h('option',{value:'document'},'文档'),h('option',{value:'code'},'代码'))),h('label',null,'期望产物格式',h('select',{style:control,value:format,onChange:event=>setFormat(event.target.value)},['md','docx','pdf','txt'].map(value=>h('option',{key:value,value},value))))),
         h('p',{className:'juscite-privacy-help'},mode==='review'?'本机 worker 可调用当前会话所授权的模型；开启隐私保护会由同一出站闸拒绝模型请求。兜底结果会明确标注，不冒充完整审查。':'脱敏复用当前本机引擎和同一规则拥有者，不采用旧 worker 的未签脱敏输出。缺少 NER 时能复核但不能签署交付。'),
         h('button',{type:'submit',className:'juscite-privacy-button primary',disabled:busy||(inputMode==='text'?!text.trim():!files.length)||(mode==='review'&&!environment?.configured)},busy?'正在提交…':'提交本机处理'))),
+      h(AssessmentEditor,{tasks,initialCase:navigationTarget?.caseId,load}),
       h('section',null,h('h2',null,'当前任务'),!selected?h('p',{className:'juscite-privacy-empty'},'提交新材料，或从下方选择已有任务。'):h(React.Fragment,null,h('h3',{'aria-live':'polite'},labels[selected.task.status]||'状态未确认'),h('p',null,selected.task.document_name),h('p',{className:'juscite-privacy-job'},selected.task.id),selected.task.partial&&h('p',{role:'alert'},'当前是本机兜底审查，未完成完整审查流水线；请核对报告中的限制。'),selected.task.error&&h('p',{role:'alert'},'本轮处理未完成：'+selected.task.error),selected.task.legacy?h('p',null,'历史状态只读，不作为当前签署证明。请重新提交原件到当前本机复核。'):h(React.Fragment,null,
         button('刷新当前任务',async()=>setSelected(await complianceRequest('task?id='+selected.task.id))),selected.task.product_type==='desensitize'&&button('核验签署并领取材料',async()=>{const value=await complianceRequest('collect',{id:selected.task.id});setSelected(value);setNotice(value.task.deliveryAvailable?'全部材料已签署，可逐份本机领取。':'尚有未签署材料，不能交付。')}),
         selected.reviews?.map(item=>h('div',{key:item.source.id},h('h3',null,item.source.displayName),h('p',null,labels[item.review?.status]||item.review?.status||'尚未复核'),item.review?.reviewUrl&&button('打开本机复核 '+item.source.displayName,()=>openPrivacyUrl(item.review.reviewUrl)))),selected.deliveries?.map(item=>h('div',{key:item.source.id},h('p',null,item.source.displayName),item.delivery.downloadUrl&&button('领取 '+item.source.displayName,()=>openPrivacyUrl(item.delivery.downloadUrl)))),
@@ -1224,7 +1303,7 @@ import { Recording } from './voice/audio.ts'
   }
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
     registerVideoPage(ctx)
-    registerResearchPage(ctx)
+    registerResearchPage(ctx,{LawReviewPanel,ProvisionalStream})
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))

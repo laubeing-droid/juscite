@@ -1483,6 +1483,7 @@ export function apply(ctx, config = {}) {
       return json({ ok: true, run: researchService.getResearchRun(url.searchParams.get('id') ?? '') })
     }
     const body = (await request.json()) ?? {}
+    if(body.mode==='multi-expert')return json({ok:true,run:await researchService.startLawReview({...body,requestHeaders:request.headers})})
     // 断流/重启恢复：同 runId 同 rrId 同原始问题续做（不重复已完成查询）。
     if (str(body.resumeRunId ?? body.resume_run_id) !== '') {
       const run = await researchService.resumeResearchRun(body.resumeRunId ?? body.resume_run_id)
