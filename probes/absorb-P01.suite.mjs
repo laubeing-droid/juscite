@@ -5862,3 +5862,312 @@ assert validate_map.check('map.json')[0]
     }
   }
 })
+
+section('P01-W60','OCR 队列、选页、摄入与会话回执',async()=>{
+ const {absorbRig}=await import('./absorb-rig.mjs')
+ const {default:assert}=await import('node:assert/strict')
+ const {DatabaseSync}=await import('node:sqlite')
+ const {join}=await import('node:path')
+ const {readFileSync,mkdirSync,writeFileSync}=await import('node:fs')
+ const {spawnSync}=await import('node:child_process')
+ const {setTimeout:wait}=await import('node:timers/promises')
+ const {createOcrQueue}=await import('../plugins/dsh-engine/workspace/material-jobs.js')
+ const {createMaterialOcrService}=await import('../plugins/dsh-engine/workspace/material-ocr.js')
+ const {runOcrWorker,officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+ const saved=process.env.JUSCITE_CASES_DB,layout=process.env.JUSCITE_LAYOUT_HOME
+ const keys=new Map()
+ const keychain={has:k=>keys.has(k),set:(k,v)=>keys.set(k,v),get:k=>keys.get(k),delete:k=>keys.delete(k)}
+ const rig=await absorbRig({plugins:['cases','workspace'],domain:'workspace',keychain,assertOutbound(){throw Error('unexpected_external')}})
+ try{
+  if(process.env.JUSCITE_PROBE_LAYOUT_HOME)process.env.JUSCITE_LAYOUT_HOME=process.env.JUSCITE_PROBE_LAYOUT_HOME
+  const {createSpeechSessionHost}=await import('../plugins/dsh-engine/workspace/video/speech-sessions.js')
+  const order=[],events=[],late=Promise.withResolvers(),started=Promise.withResolvers()
+  const q=createOcrQueue({persist:job=>events.push(job.id+':'+job.status),
+   async runner(j,{update,shouldAbort}){
+    order.push(j.id)
+    if(j.id==='old'){started.resolve();await late.promise;assert.ok(shouldAbort());update({status:'wrong'})}
+    if(j.id==='bad')throw Object.assign(Error('synthetic'),{code:'test_failed'})
+    return {status:'completed'}
+   }})
+  const push=(id,priority='background',materialId=id)=>q.enqueue({id,priority,materialId,revision:'v1'})
+  q.setForegroundBusy(true)
+  const b=push('b'),c=push('c'),pendingStop=push('never')
+  assert.equal(push('again','background','b'),b)
+  const a=push('a');assert.equal(push('promote','user-active','a'),a)
+  const parse=push('parse','parse-waiting')
+  q.stop('never')
+  await Promise.all([a.promise,parse.promise,pendingStop.promise])
+  assert.deepEqual(order,['parse','a'])
+  q.setForegroundBusy(false)
+  await Promise.all([b.promise,c.promise])
+  assert.deepEqual(order,['parse','a','b','c'])
+  const old=push('old')
+  await started.promise
+  q.stop('old')
+  const fresh=push('fresh','background','old')
+  late.resolve()
+  await Promise.all([old.promise,fresh.promise])
+  assert.ok(events.includes('old:stopped')&&!events.some(v=>v==='old:wrong'||v==='old:completed'))
+  await Promise.all([assert.rejects(push('bad').promise,/synthetic/),push('after').promise])
+  assert.ok(events.includes('after:completed'))
+  const busy=[]
+  const speech=createSpeechSessionHost({dataDir:rig.root,models:{model:async()=>{throw Error('missing')}},onBusy:b=>busy.push(b)})
+  await assert.rejects(speech.open('synthetic'))
+  await speech.dispose()
+  assert.deepEqual(busy,[true,false])
+  console.log('PASS ordering, wakeup, cancellation epochs, speech release')
+
+  const {api,request}=rig
+  const {id:caseId}=await api('/cases',{title:'合成 OCR 卷宗'},'cases')
+  const root=join(rig.root,'selected')
+  mkdirSync(root)
+  process.env.JUSCITE_CASES_DB=join(rig.root,'ocr.db')
+  const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+  try{
+   db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+   db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成',root)
+  }finally{db.close()}
+  const py=officeRuntime().python
+  const fixture=spawnSync(py,['-I','-B','-X','utf8','-c',`
+from reportlab.pdfgen.canvas import Canvas
+from PIL import Image, ImageDraw, ImageFont
+from docx import Document
+from pathlib import Path
+import struct
+data=bytearray(512*11)
+def pack(fmt,off,*vals):struct.pack_into('<'+fmt,data,off,*vals)
+data[:8]=bytes.fromhex('d0cf11e0a1b11ae1')
+pack('HHHH',26,3,65534,9,6)
+pack('II',44,1,1);pack('I',60,0xfffffffe);pack('II',68,0xfffffffe,0);pack('I',76,0)
+pack('6I',512,0xfffffffd,0xfffffffe,0xfffffffe,0xfffffffe,0xfffffffe,0xfffffffe)
+for i,name in enumerate(('WordDocument','0Table')):
+    pos=1024+128*i
+    raw=(name+'\\0').encode('utf-16le')
+    data[pos:pos+len(raw)]=raw;pack('HB',pos+64,len(raw),2)
+    pack('II',pos+116,i+2,512)
+raw='原告主张已交付。'.encode('utf-16le')
+data[1568:1568+len(raw)]=raw
+pack('II',1536+418,0,21)
+pack('BIII',2048,2,16,0,len(raw)//2);pack('I',2063,32)
+Path('same.doc').write_bytes(data)
+im=Image.new("RGB",(900,240),"white")
+ImageDraw.Draw(im).text((115,95),"TEST 12345",font=ImageFont.truetype("C:/Windows/Fonts/arial.ttf",72),fill="black")
+im.save("scan.png")
+im.rotate(90,expand=True).save("rotated.png")
+d=Document()
+d.add_paragraph("TEST DOCX 12345")
+d.save("normal.docx")
+for name,steps in [("mix","TSR"),("four","TSTS"),("other","MVB"),("long","T"*51)]:
+ c=Canvas(name+".pdf",pagesize=(216,216))
+ for s in steps:
+  if s in "TM":
+   c.drawString(16,190,"1234")
+   c.drawString(16,155,"TEXT 12345")
+   c.drawString(90,5,"- 8 -")
+  if s in "SM":c.drawImage("scan.png",0,158.4,216,57.6)
+  if s=="R":c.drawImage("rotated.png",70,0,57.6,216)
+  if s=="V":c.rect(44,44,20,20)
+  c.showPage()
+ c.save()
+`],{cwd:root,windowsHide:true,encoding:'utf8',timeout:30000})
+ assert.equal(fixture.status,0,fixture.stderr)
+ writeFileSync(join(root,'broken.pdf'),'broken')
+ const paths=['mix.pdf','four.pdf','other.pdf','normal.docx','scan.png','broken.pdf','scan.png']
+ const summary=await api('/intake/probe',{caseId,paths,waived:['scan.png']})
+ console.log('probe',JSON.stringify(summary.sources.map(s=>[s.name,s.error,s.pages.map(p=>p.status)])))
+ assert.equal(summary.sources.length,6)
+ const [mix,four,other,doc,image,broken]=summary.sources
+ assert.deepEqual(mix.pages.map(p=>p.status),['text','scanned','scanned'])
+ assert.deepEqual(four.pages.map(p=>p.status),['text','scanned','text','scanned'])
+ assert.deepEqual(other.pages.map(p=>p.status),['mixed','unknown','unknown'])
+ assert.match(mix.pages[0].text,/1234/)
+ assert.doesNotMatch(mix.pages[0].text,/- 8 -/)
+ assert.ok(mix.pages[1].preview&&mix.pages[1].dpi===150)
+ assert.equal(doc.readStatus,'read')
+ assert.equal(image.readStatus,'waived')
+ assert.ok(broken.error)
+ assert.deepEqual([summary.read,summary.waived,summary.unread],[1,1,4])
+ assert.notEqual((await request('/intake/probe',{caseId,paths:['../outside.txt']})).status,200)
+ const engines=await api('/materials/ocr/engines')
+ assert.equal(engines.defaultEngine,'local')
+ const options={dpi:300,crop:{x:80,y:65,width:715,height:160,unit:'px'},language:'chi_sim+eng',psm:6}
+ const start=async(path,ocr)=>(await api('/materials/jobs',{caseId,paths:[path],ocr})).job
+ const get=async id=>(await api('/materials/job?'+new URLSearchParams({id,caseId}))).job
+ const done=async job=>{
+  for(let i=0;i<6000;i++){
+   if(!['queued','running'].includes(job.status))return job
+   await wait(100)
+   job=await get(job.id)
+  }
+  assert.fail('OCR worker timeout')
+ }
+ const job=await done(await start('mix.pdf',{...options,pages:[2]}))
+ console.log('OCR',job.status,job.error,job.pages[0]?.text,job.pages[0]?.error)
+ assert.equal(job.status,'completed')
+ assert.deepEqual(job.selected,[2])
+ assert.equal(job.total,3)
+ assert.deepEqual(job.pages.map(p=>p.page),[2])
+ const row=job.pages[0]
+ assert.match(row.text,/TEST 12345/)
+ assert.equal(row.text.match(/12345/g).length,1)
+ assert.ok(row.bbox[0].bbox[0]>100&&row.bbox[0].bbox[1]>90&&row.confidence>0)
+ assert.equal(row.dpi,300)
+ assert.deepEqual(row.crop,options.crop)
+ const legacy=await api('/intake/probe',{caseId,paths:['same.doc']})
+ assert.equal(legacy.sources[0].pages[0].text,'原告主张已交付。')
+ assert.equal(legacy.read,1)
+ const runtime=officeRuntime()
+ const missingLang=spawnSync(py,['-I','-B','-X','utf8',join(rig.repo,'plugins/dsh-engine/workspace/intake-document-worker.py')],{
+   cwd:root,windowsHide:true,timeout:15000,encoding:'utf8',input:JSON.stringify({mode:'ocr_pages',source:join(root,'scan.png'),
+    engine:'local',language:'chi_sim+eng',documentRoot:runtime.document,tessdata:join(root,'absent'),executable:'unavailable'})})
+ assert.equal(missingLang.status,1,missingLang.stderr)
+ assert.equal(JSON.parse(missingLang.stdout.trim().split('\n').at(-1)).code,'ocr_language_unavailable')
+ if(engines.engines.find(e=>e.id==='pp-ocrv6').available){
+  const pp=await done(await start('scan.png',{...options,engine:'pp-ocrv6'}))
+  assert.equal(pp.status,'completed',JSON.stringify(pp))
+  assert.equal(pp.pages[0].engine,'pp-ocrv6')
+  assert.match(pp.pages[0].text,/TEST\s*12345/)
+  console.log('PASS installed PP-OCRv6 override')
+ }else{
+  const unavailable=await request('/materials/jobs',{caseId,paths:['scan.png'],ocr:{engine:'pp-ocrv6'}})
+  assert.equal(unavailable.status,503)
+  assert.match(unavailable.body.error,/ocr_v6_unavailable/)
+ }
+ const scan=await done(await start('scan.png',options))
+ assert.equal(scan.pages[0].engine,'local')
+ assert.match(scan.pages[0].text,/TEST 12345/)
+ assert.equal((await done(await start('long.pdf',{}))).error,'ocr_split_at_50_pages')
+ const refused=await request('/materials/jobs',{caseId,paths:['mix.pdf'],ocr:{engine:'user-endpoint'}})
+ assert.equal(refused.status,403)
+ const original=readFileSync(join(root,'mix.pdf'))
+ const received=[],abort=new AbortController()
+ await assert.rejects(runOcrWorker({...options,crop:undefined,mode:'ocr_pages',source:join(root,'mix.pdf'),
+   engine:'local',pages:[2,3]},{signal:abort.signal,onPage:info=>{
+     if(info.page){received.push(info.page);abort.abort()}
+   }}),e=>e.name==='AbortError')
+ assert.deepEqual(received,[2])
+ const registration=await api('/interviews/files',{caseId,actor:'owner',session:'ocr60',files:[
+    {name:'mix.pdf',materialOrDocId:'mix.pdf',dataBase64:original.toString('base64'),mime:'application/pdf'}]},'cases')
+ const receipt=(id,revision=registration.revision)=>'/interviews/ocr-result?'+new URLSearchParams({id,actor:'owner',session:'ocr60',number:registration.files[0].number,revision})
+ assert.equal((await request(receipt(job.id,1),undefined,'cases')).status,409)
+ assert.equal((await api(receipt(job.id),undefined,'cases')).updated,true)
+ assert.equal((await api('/interviews/files?session=ocr60&actor=owner',undefined,'cases')).files[0].meta.ocr.pages[0].page,2)
+ assert.deepEqual(readFileSync(join(root,'mix.pdf')),original)
+ const cancelJob=await start('mix.pdf',{pages:[2,3]})
+ const cancelled=(await api('/materials/cancel',{id:cancelJob.id,caseId})).job
+ assert.equal(cancelled.status,'stopped')
+ assert.equal((await api(receipt(cancelled.id),undefined,'cases')).updated,false)
+ assert.equal((await api('/interviews/files?session=ocr60&actor=owner',undefined,'cases')).files[0].meta.ocr.id,job.id)
+ const preview=await api('/intake/probe',{caseId,paths:['mix.pdf'],previewPage:2,dpi:300,revision:job.revision})
+ assert.ok(preview.image.startsWith('iVBOR'))
+ assert.equal((await request('/intake/probe',{caseId,paths:['mix.pdf'],previewPage:2,revision:'expired'})).status,409)
+ console.log('PASS DOC, missing language, worker stop, cancelled session and preview revision')
+ console.log('PASS local selected, bbox, preflight, original and session')
+  const {createServer}=await import('node:http')
+  const {randomUUID}=await import('node:crypto')
+  const token='only-synthetic-'+randomUUID(),reqs=[],authorized=[]
+  let httpError=0,blockHost='',missing=3,allowPoll=true
+  const server=createServer(async(req,res)=>{
+   const chunks=[]
+   for await(const chunk of req)chunks.push(chunk)
+   const bytes=Buffer.concat(chunks),path=req.url
+   const json=value=>res.end(JSON.stringify(value))
+   reqs.push({path,method:req.method,bearer:req.headers.authorization,bytes:bytes.length})
+   if(path==='/submit'){
+    if(httpError){res.statusCode=httpError;return json({})}
+    const page=JSON.parse(bytes).pageIndex
+    return json({uploadUrl:'https://upload.invalid/image/'+page,pollUrl:'https://engine.invalid/status/'+page})
+   }
+   if(path.startsWith('/image/'))return json({saved:true})
+   if(path.startsWith('/status/'))return json(allowPoll?{status:'done',resultUrl:'https://cdn.invalid/result/'+path.split('/').at(-1)}:{status:'pending'})
+   if(path==='/v1/images:annotate')return json({responses:[{fullTextAnnotation:{text:'GOOGLE TEST',pages:[]}}]})
+   const n=Number(path.split('/').at(-1))
+   return json({pageIndex:n,text:n===missing?'':'HEADER\npage '+n+'\nFOOTER',confidence:.85,bbox:[]})
+  })
+  await new Promise(r=>server.listen(0,'127.0.0.1',r))
+  const env={dataDir:join(rig.root,'queue'),keychain,media:{owner:async()=>true},
+   authorizeExternal({provider}){authorized.push(provider);if(provider===blockHost)throw Object.assign(Error('denied'),{code:'ocr_external_unavailable'})},
+   fetchExternal(url,init){
+    const address=new URL(url)
+    assert.equal(authorized.at(-1),address.hostname)
+    assert.equal(init.redirect,'error')
+    assert.ok(init.signal)
+    return fetch('http://127.0.0.1:'+server.address().port+address.pathname,init)
+   },readWorkspacePath(){return {root}},resolveInside:(r,p)=>join(r,p)}
+  const call=(body={})=>new Request('http://127.0.0.1/',{method:'POST',body:JSON.stringify(body)})
+  let service=createMaterialOcrService(env)
+  const current=id=>service.get(call(),caseId,id)
+  const finish=async job=>{
+   for(let i=0;i<600;i++){
+    if(!['queued','running'].includes(job.status))return job
+    await wait(50)
+    job=await current(job.id)
+   }
+   assert.fail('synthetic HTTP OCR timeout')
+  }
+  const run=(pages,extra={})=>service.start(call(),{caseId,paths:['mix.pdf'],ocr:{pages,allowExternal:true,removeHeaders:true,...extra}})
+  try{
+   const config=await service.configure(call({defaultEngine:'user-endpoint',endpoint:'https://engine.invalid/submit',token}))
+   assert.ok(!JSON.stringify(config).includes(token))
+   await assert.rejects(run([2],{allowExternal:false}),/ocr_external_unavailable/)
+   assert.equal(reqs.length,0)
+   const first=await finish(await run([1,2,3]))
+   assert.equal(first.status,'partial',JSON.stringify(first))
+   assert.deepEqual(first.missing,[3])
+   assert.equal(first.pages[1].text,'HEADER\npage 2\nFOOTER')
+   assert.equal(reqs.length,12)
+   assert.equal(reqs.filter(r=>r.bearer).length,6)
+   assert.ok(reqs.filter(r=>r.path.startsWith('/image/')).every(r=>!r.bearer&&r.bytes>50&&r.method==='PUT'))
+   missing=0
+   const retry=await finish(await service.start(call(),{caseId,id:first.id,page:3,allowExternal:true},true))
+   assert.equal(retry.status,'completed')
+   assert.equal(retry.pages[1].text,'page 2')
+   assert.deepEqual(retry.pages[1].removed,['1 HEADER','3 FOOTER'])
+   assert.deepEqual(reqs.slice(12).map(r=>r.path),['/submit','/image/3','/status/3','/result/3'])
+   assert.ok(!readFileSync(join(env.dataDir,'workspace-data/material-jobs/ocr',retry.id+'.json'),'utf8').includes(token))
+   assert.equal((await finish(await run([2],{engine:'local'}))).pages[0].engine,'local')
+   for(const code of [401,422]){
+    httpError=code
+    const before=reqs.length
+    assert.equal((await finish(await run([2]))).error,'ocr_http_'+code)
+    assert.equal(reqs.length,before+1)
+   }
+   httpError=0
+   for(const [domain,expected] of [['engine.invalid',0],['upload.invalid',1],['cdn.invalid',3]]){
+    blockHost=domain
+    const before=reqs.length
+    assert.equal((await finish(await run([2]))).status,'failed')
+    assert.equal(reqs.length-before,expected)
+   }
+   blockHost=''
+   allowPoll=false
+   const live=await run([2])
+   for(let n=0;n<100&&reqs.at(-1)?.path!=='/status/2';n++)await wait(50)
+   await service.cancel(call(),{caseId,id:live.id})
+   assert.equal((await current(live.id)).status,'stopped')
+   service.close()
+   service=createMaterialOcrService(env)
+   assert.equal((await current(live.id)).status,'stopped')
+   const defaultState=await service.configure(call({defaultEngine:'local',token:'',googleKey:token}))
+   assert.equal(defaultState.tokenConfigured,false)
+   const blank={crop:{x:0,y:0,width:70,height:50,unit:'px'}}
+   const before=reqs.length
+   assert.equal((await finish(await run([2],blank))).status,'failed')
+   assert.equal(reqs.length,before)
+   const google=await finish(await run([2],{...blank,allowGoogle:true}))
+   assert.equal(google.pages[0].text,'GOOGLE TEST')
+   assert.equal(reqs.at(-1).path,'/v1/images:annotate')
+   blockHost='vision.googleapis.com'
+   assert.equal((await finish(await run([2],{...blank,allowGoogle:true}))).status,'failed')
+   assert.equal(reqs.length,before+1)
+   console.log('PASS HTTP stages, retries, secrets, policy, persisted stop, explicit fallback')
+  }finally{service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
+
+ }finally{
+  if(layout===undefined)delete process.env.JUSCITE_LAYOUT_HOME
+  else process.env.JUSCITE_LAYOUT_HOME=layout
+  if(saved===undefined)delete process.env.JUSCITE_CASES_DB
+  else process.env.JUSCITE_CASES_DB=saved
+  await rig.close()
+ }
+})

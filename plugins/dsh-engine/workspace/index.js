@@ -55,6 +55,7 @@ import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes } from './intake.js'
 import { officeRuntime } from './intake-document.js'
+import {createMaterialOcrService} from './material-ocr.js'
 import { registerVideo } from './video.js'
 import { guardedFetch, guardedBackupFetch } from './web-network.mjs'
 import { mountComposerRefineRoutes } from './composer-refine.js'
@@ -837,7 +838,20 @@ export function apply(ctx, config = {}) {
   const durationDb = new DatabaseSync(join(materialJobsDir, 'duration.db'))
   ctx.effect(() => () => { try { durationDb.close() } catch { /* 已关闭可重复释放 */ } })
   const sampler = createTaskDurationSampler(durationDb)
+  const ocr=createMaterialOcrService({
+    dataDir,readWorkspacePath,resolveInside,keychain:ctx.keychain,media:materialVideo.ocrMedia,vision:config.video?.vision,
+    authorizeExternal:({provider})=>ctx.connection.assertOutbound(provider),
+    fetchExternal(url,init,local){
+      const host=new URL(url).hostname
+      ctx.connection.assertOutbound(host)
+      if(local&&['127.0.0.1','[::1]','localhost'].includes(host))return fetch(url,init)
+      return guardedFetch(url,init)
+    }
+  })
+  materialVideo.ocrMedia.onBusy=ocr.setForegroundBusy
+  ctx.effect(()=>()=>ocr.close())
   const materialJobs = createMaterialJobsService({
+    queueOcr:ocr.parse,
     dataDir,
     sampler,
     extractDetailed: extractFileDetailed,
@@ -1803,19 +1817,26 @@ export function apply(ctx, config = {}) {
       return json({ok:false,error:code,code},error.status||error.workspaceStatus||400)
     }
   })
+  apiRoute('/intake/probe',['POST'],materialRoute(async request=>json({ok:true,...await ocr.probe(request,await request.json())})))
+  apiRoute('/materials/ocr/engines',['GET','POST'],materialRoute(async request=>
+    json({ok:true,...await (request.method==='POST'?ocr.configure(request):ocr.engines(request))})))
   apiRoute('/materials/jobs', ['GET', 'HEAD', 'POST'], materialRoute(async (request) => {
     if (request.method === 'POST') {
       const body = (await request.json()) ?? {}
+      if(body.ocr)return json({ok:true,job:await ocr.start(request,body)})
       const result = await materialJobs.submit({ caseId: body.caseId ?? body.case_id, paths: body.paths,
         configVersion: body.configVersion ?? (process.env.JUSCITE_LAYOUT_HOME ? 'ppstructure-v3.6.0' : undefined) })
       return json({ ok: true, reused: result.reused === true, job: result.job })
     }
     const url = new URL(request.url)
-    return json({ ok: true, ...materialJobs.list(url.searchParams.get('caseId') ?? undefined) })
+    const caseId=url.searchParams.get('caseId')??undefined
+    const ocrJobs=await ocr.list(request,caseId)
+    return json({ ok: true, ...materialJobs.list(caseId), ocrJobs })
   }))
   apiRoute('/materials/job', ['GET', 'HEAD'], materialRoute(async (request) => {
     const id = new URL(request.url).searchParams.get('id')
     if (!id) throw workspaceError('缺少作业 id', 400)
+    if(id.startsWith('ocr-'))return json({ok:true,job:await ocr.get(request,new URL(request.url).searchParams.get('caseId'),id)})
     return json({ ok: true, ...materialJobs.status(id) })
   }))
   apiRoute('/materials/source-page', ['POST'], materialRoute(async (request) => {
@@ -1864,12 +1885,14 @@ export function apply(ctx, config = {}) {
   }))
   apiRoute('/materials/retry', ['POST'], materialRoute(async (request) => {
     const body = (await request.json()) ?? {}
+    if(body.id?.startsWith('ocr-'))return json({ok:true,job:await ocr.start(request,body,true)})
     const result = await materialJobs.retry(body)
     return json({ ok: true, reused: result.reused === true, job: result.job })
   }))
   apiRoute('/materials/cancel', ['POST'], materialRoute(async (request) => {
     const body = (await request.json()) ?? {}
     const caseId = body.caseId ?? body.case_id
+    if(body.id?.startsWith('ocr-'))return json({ok:true,job:await ocr.cancel(request,body)})
     const result = caseId ? await materialJobs.caseCancel(String(caseId)) : await materialJobs.cancel(body.id)
     return json({ ok: true, ...result })
   }))

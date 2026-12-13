@@ -19,7 +19,7 @@ OCR Router - OCR 路由器
 
 from pathlib import Path
 from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import os
 import re
@@ -214,6 +214,11 @@ def _paddle_model_options(model_dirs: Dict[str, str]) -> Dict[str, Any]:
     options: Dict[str, Any] = dict(model_dirs)
     det_dir = model_dirs.get("text_detection_model_dir")
     rec_dir = model_dirs.get("text_recognition_model_dir")
+    if det_dir and rec_dir and Path(det_dir).name == "PP-OCRv6_medium_det":
+        options.update(text_detection_model_name=Path(det_dir).name,
+                       text_recognition_model_name=Path(rec_dir).name,
+                       use_doc_orientation_classify=False, use_doc_unwarping=False,
+                       use_textline_orientation=False)
     if (
         det_dir
         and rec_dir
@@ -557,12 +562,13 @@ class TesseractAdapter(BaseOCRAdapter):
             lang = lang_map.get(lang, lang)
 
             # 自适应语言：如果 chi_sim 不可用，回退到 eng
-            if "chi_sim" in lang and not self._check_chinese_lang():
+            if not kwargs.get("strict_language") and "chi_sim" in lang and not self._check_chinese_lang():
                 lang = "eng"
                 print("[Tesseract] 中文语言包不可用，回退到英文")
 
+            config = " ".join(f"--{key} {int(kwargs[key])}" for key in ("psm", "dpi") if key in kwargs)
             data = pytesseract.image_to_data(
-                img, lang=lang, output_type=pytesseract.Output.DICT
+                img, lang=lang, config=config, output_type=pytesseract.Output.DICT
             )
 
             blocks = []
@@ -753,6 +759,8 @@ class OCRRouter:
         3. 全部不可用时返回空结果 + 错误信息
         """
         profile = self.profiles.get(profile_name, self.profiles["fast_local_ocr"])
+        if "language" in kwargs:
+            profile = replace(profile, lang=kwargs.pop("language"), fallback_engines=[])
         path = Path(file_path)
         is_pdf = path.suffix.lower() == ".pdf"
 

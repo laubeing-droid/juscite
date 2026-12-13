@@ -194,7 +194,7 @@ export function ocrIndexPriorityForParse(route) {
  *   resolveCaseRoot?: (caseId: string) => { caseId?: string, root: string },
  *   itemTimeoutMs?: number }} dependencies
  */
-export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed, sampler, resolveCaseRoot, itemTimeoutMs = 90_000 } = {}) {
+export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed, sampler, resolveCaseRoot, queueOcr, itemTimeoutMs = 90_000 } = {}) {
   if (typeof extractDetailed !== 'function') fail('material_jobs_dependency_missing', '材料解析器（extractDetailed）未接线', 503)
   if (!isAbsolute(dataDir ?? '')) fail('material_jobs_storage_unavailable', '作业存储目录尚未配置', 503)
   const root = join(dataDir, 'workspace-data', 'material-jobs')
@@ -420,7 +420,11 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       if (!item.cached) sampler?.begin({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId)
       let recognized
       try {
-        recognized = await withItemBudget(signal, (itemSignal) => recognize(missing, itemSignal), job.limits.perItemBudgetMs)
+        const run = itemSignal => recognize(missing, itemSignal)
+        recognized = await withItemBudget(signal, itemSignal => queueOcr
+          ? queueOcr({caseId:job.caseId, materialId:item.materialId, revision:item.revision,
+              priority:ocrIndexPriorityForParse(item.route), configVersion:job.configVersion},itemSignal,run)
+          : run(itemSignal),job.limits.perItemBudgetMs)
         if (signal.aborted) throw signal.reason
       } catch (error) {
         if (!item.cached) sampler?.end({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId, { accepted: false, kind: 'material-ocr', format: item.extension, terminalStatus: signal.aborted ? 'cancelled' : 'failed' })
@@ -1609,4 +1613,81 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
     for(const entry of running)entry.controller?.abort()
     await Promise.allSettled(running.map(entry=>entry.task))
   }}
+}
+
+/** 同一材料与配置只有一个活动代次。用对象身份隔离取消后晚到的页。 */
+export function createOcrQueue({runner,persist}) {
+  const ranks = {'parse-waiting':0,'user-active':1,background:2}
+  const entries = new Map()
+  let busy = false, draining = false
+  const schedule = () => {
+    if (!draining) queueMicrotask(drain)
+  }
+  async function drain() {
+    if (draining) return
+    draining = true
+    try {
+      for (;;) {
+        let next
+        for (const entry of entries.values()) {
+          if (busy && entry.job.priority === 'background') continue
+          if (!next || ranks[entry.job.priority] < ranks[next.job.priority]) next = entry
+        }
+        if (!next) return
+        const {key,job,controller} = next
+        const shouldAbort = () => entries.get(key) !== next
+        const update = patch => {
+          if (shouldAbort()) return
+          Object.assign(job,patch)
+          persist(job)
+        }
+        try {
+          update({status:'running'})
+          const result = await runner(job,{signal:controller.signal,shouldAbort,update})
+          if (job.id.startsWith('parse-')) update({status:'completed'})
+          else update(result)
+          next.resolve(result)
+        } catch (error) {
+          update({status:'failed',error:error.code || 'ocr_failed'})
+          next.reject(error)
+        } finally {
+          if (!shouldAbort()) entries.delete(key)
+        }
+      }
+    } finally { draining = false }
+  }
+  return {
+    enqueue(job) {
+      const key = JSON.stringify([job.caseId,job.materialId,job.revision,job.configVersion])
+      const existing = entries.get(key)
+      if (existing) {
+        if (ranks[job.priority] < ranks[existing.job.priority]) {
+          existing.job.priority = job.priority
+          persist(existing.job)
+          schedule()
+        }
+        return existing
+      }
+      const entry = {...Promise.withResolvers(),controller:new AbortController(),job,key}
+      job.status = 'queued'
+      persist(job)
+      entries.set(key,entry)
+      schedule()
+      return entry
+    },
+    stop(id) {
+      for (const [key,entry] of entries) {
+        if (id && entry.job.id !== id) continue
+        entries.delete(key)
+        entry.controller.abort()
+        entry.job.status = 'stopped'
+        persist(entry.job)
+        entry.resolve({status:'stopped'})
+      }
+    },
+    setForegroundBusy(value) {
+      busy = value
+      if (!busy) schedule()
+    }
+  }
 }

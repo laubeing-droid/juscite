@@ -228,7 +228,266 @@
      路径选择用现 window.dsGui.getLocalFilePath 桥，不新增 IPC。 */
   const WAPI = '/v1/dsh/plugin-api/api/juscite-workspace'
   const itemStatusNames = { queued: '排队', parsing: '解析中', recognizing: '识别中', done: '完成', partial: '部分完成', rejected: '拒绝', failed: '失败', cancelled: '已取消', interrupted: '已中断' }
+  const ocrState = { queued: '排队中', running: '识别中', stopped: '已停止', completed: '完成', partial: '部分完成', failed: '失败' }
+  const engineNames = { local: '本机 Tesseract', 'pp-ocrv6': '本机 PP-OCRv6', 'user-endpoint': '自设服务', vision: '本机视觉模型' }
+  const ocrRow = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '8px 0' }
+  const ocrText = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 270, overflow: 'auto' }
+  const runningOcr = job => ['queued', 'running'].includes(job.status)
+  const relativeMaterial = path => path && !/^(?:[\\/])|:|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)
+  function ocrPages(value) {
+    if (!value.trim()) return undefined
+    const pages = new Set()
+    for (const item of value.split(/[,，、]/)) {
+      const match = item.trim().match(/^([1-9]\d*)(?:\s*-\s*([1-9]\d*))?$/)
+      if (!match) throw new Error('页码请用 1,3-5，留空识别全部页。')
+      const first = Number(match[1]), last = Number(match[2] || first)
+      if (!Number.isSafeInteger(last) || last > 1000000 || last < first || last - first >= 50) throw new Error('请按正序填写页码，每批最多 50 页。')
+      for (let page = first; page <= last; page++) pages.add(page)
+      if (pages.size > 50) throw new Error('请分批，每批最多 50 页。')
+    }
+    return [...pages].sort((a, b) => a - b)
+  }
+  function OcrPage({ job, page, result, retry, disabled, caseId, wcall }) {
+    const [image, setImage] = useState(''), [size, setSize] = useState(null), [error, setError] = useState(''), [loading, setLoading] = useState(false)
+    const { text = '', engine, dpi, crop, confidence, bbox = [], removed = [] } = result || {}
+    const missing = job.missing.includes(page)
+    const preview = async () => {
+      if (image) { setImage(''); setSize(null); return }
+      setLoading(true); setError('')
+      try {
+        const data = await wcall('/intake/probe', { caseId, paths: [job.path], previewPage: page, revision: job.revision, dpi: dpi || job.options.dpi })
+        if (!data.image) throw new Error('没有可用原图')
+        setImage('data:image/png;base64,' + data.image)
+      } catch (e) { setError(e.message) } finally { setLoading(false) }
+    }
+    const download = format => {
+      const json = format === 'json'
+      const content = json ? JSON.stringify({ page, path: job.path, missing, text, engine, dpi, crop, confidence, bbox, removed, error: result.error }, null, 2) : text
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([content], { type: (json ? 'application/json' : 'text/plain') + ';charset=utf-8' }))
+      link.download = job.path.split(/[\\/]/).pop() + '-第' + page + '页.' + format
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    }
+    return h('article', { style: { borderTop: '1px solid ' + color.border } },
+      h('div', { style: ocrRow },
+        h('strong', null, '第 ' + page + ' 页'),
+        missing ? '缺页' : result ? engine + ' · ' + dpi + ' dpi' : '尚无结果',
+        confidence != null && '置信度 ' + confidence,
+        crop && '裁剪 (px) ' + [crop.x, crop.y, crop.width, crop.height].join(', '),
+        button(image ? '收起原图' : '原图与识别框', preview, loading),
+        missing && retry && button('重试第 ' + page + ' 页', () => retry(page), disabled),
+        result && button('下载 JSON', () => download('json')),
+        text && button('下载文本', () => download('txt'))),
+      (error || result?.error) && h('p', { role: 'alert' }, error || result.error),
+      image && h('div', { style: { position: 'relative' } },
+        h('img', { src: image, alt: '第 ' + page + ' 页原图', style: { width: '100%', display: 'block' },
+          onLoad: e => setSize([e.target.naturalWidth, e.target.naturalHeight]),
+          onError: () => { setImage(''); setError('原图加载失败') } }),
+        size && h('svg', { viewBox: '0 0 ' + size.join(' '), style: { position: 'absolute', inset: 0, width: '100%', height: '100%' } },
+          bbox.map(({ bbox: [x, y, right, bottom], text }, i) =>
+            h('rect', { key: i, x, y, width: right - x, height: bottom - y, stroke: '#0072cf', vectorEffect: 'non-scaling-stroke', fill: '#0072cf15' }, h('title', null, text))))),
+      text && h('pre', { style: ocrText }, text),
+      !!bbox.length && h('details', null, h('summary', null, '原页识别框 · ' + bbox.length),
+        h('pre', { style: ocrText }, bbox.map(b => '[' + b.bbox.join(', ') + '] ' + b.text + ' · ' + (b.confidence ?? '—')).join('\n'))),
+      !!removed.length && h('details', null, h('summary', null, '已移除的页眉页脚'), h('pre', { style: ocrText }, removed.join('\n'))))
+  }
+
+  function CaseOcr({ caseId, wcall, initial }) {
+    const [config, setConfig] = useState(null), [endpoint, setEndpoint] = useState('')
+    const [paths, setPaths] = useState(''), [chosen, setChosen] = useState(''), [waived, setWaived] = useState([]), [report, setReport] = useState(null)
+    const [loaded, setLoaded] = useState(false)
+    const [jobs, setJobs] = useState([]), [id, setId] = useState(''), [busy, setBusy] = useState(false)
+    const [notice, setNotice] = useState(''), [error, setError] = useState(''), [pollError, setPollError] = useState('')
+    const [params, setParams] = useState({ engine: 'default', pages: '', dpi: 300, language: 'chi_sim+eng', psm: 6, priority: 'user-active', removeHeaders: false, crop: false, x: 0, y: 0, width: '', height: '' })
+    const token = useRef(null), google = useRef(null), generation = useRef(0)
+    const [consent, setConsent] = useState(''), [retryConsent, setRetryConsent] = useState('')
+    const names = [...new Set(paths.split(/\r?\n/).map(p => p.trim()).filter(Boolean))]
+    const path = names.includes(chosen) ? chosen : names[0]
+    const job = jobs.find(j => j.id === id) || jobs[0]
+    const suggestions = [...new Set([...(initial?.jobs || []).flatMap(j => (j.items || []).map(i => i.path)), ...jobs.map(j => j.path)].filter(relativeMaterial))]
+    const engines = '/materials/ocr/engines'
+    const applyConfig = value => { setConfig(value); setEndpoint(value.endpoint || '') }
+    const reset = () => { setConsent(''); setRetryConsent('') }
+    useEffect(() => {
+      let active = true
+      wcall(engines).then(data => { if (active) applyConfig(data) }).catch(() => { if (active) setError('无法读取 OCR 引擎配置') })
+      return () => { active = false; generation.current++ }
+    }, [])
+    useEffect(() => {
+      if (initial) { setJobs((initial.ocrJobs || []).filter(j => j.caseId === caseId)); setLoaded(true) }
+    }, [initial])
+    useEffect(() => {
+      const pending = jobs.filter(runningOcr)
+      if (!pending.length || busy) return
+      const seq = generation.current
+      const poll = async () => {
+        const replies = await Promise.allSettled(pending.map(j => wcall('/materials/job?id=' + encodeURIComponent(j.id) + '&caseId=' + encodeURIComponent(caseId))))
+        if (seq !== generation.current) return
+        if (replies.some(r => [401, 403].includes(r.reason?.status))) {
+          setJobs([]); setReport(null); setLoaded(false); setConfig(null); reset()
+          setPollError('当前无权读取 OCR 作业，请重新取得授权后刷新。')
+          return
+        }
+        const updates = new Map(), notes = []
+        replies.forEach((reply, i) => {
+          const item = reply.value?.job
+          if (item?.caseId !== caseId || item.id !== pending[i].id) return
+          updates.set(item.id, item)
+          if (!runningOcr(item)) notes.push(item.path + ' · ' + ocrState[item.status] + ' · 缺页 ' + item.missing.length)
+        })
+        setPollError(updates.size === pending.length ? '' : '进度更新失败，正在重试')
+        if (notes.length) setNotice(notes.join('；'))
+        setJobs(old => old.map(j => updates.get(j.id) || j))
+      }
+      const timer = setTimeout(poll, 1200)
+      return () => { clearTimeout(timer); generation.current++ }
+    }, [jobs, busy])
+    const run = async (action, secret = false) => {
+      generation.current++; setBusy(true); setError(''); setNotice(''); setPollError(''); reset()
+      try { await action() } catch (e) { setError(secret ? '引擎配置未保存，请检查权限、服务地址与凭据。' : e.message) }
+      finally { setBusy(false) }
+    }
+    const reload = () => run(async () => {
+      applyConfig(await wcall(engines))
+      const list = await wcall('/materials/jobs?caseId=' + encodeURIComponent(caseId))
+      setJobs((list.ocrJobs || []).filter(j => j.caseId === caseId))
+      setLoaded(true)
+    })
+    const save = change => run(async () => {
+      token.current.value = google.current.value = ''
+      await wcall(engines, { ...change, version: config.version })
+      applyConfig(await wcall(engines))
+      setNotice('引擎配置已保存')
+    }, true)
+    const effective = engine => engine === 'default' ? config?.defaultEngine : engine
+    const engine = effective(params.engine), retryEngine = effective(job?.options?.engine)
+    const remote = name => ['vision', 'user-endpoint'].includes(name)
+    const available = name => config?.engines.find(e => e.id === name)?.available
+    const acceptJob = item => {
+      if (!item || item.caseId !== caseId) throw new Error('作业与案件不匹配')
+      setJobs(old => [item, ...old.filter(j => j.id !== item.id)])
+      setId(item.id); setNotice(item.path + ' · ' + ocrState[item.status])
+    }
+    const start = () => run(async () => {
+      const { pages, dpi, crop, x, y, width, height, psm, language, ...rest } = params
+      if (!relativeMaterial(path)) throw new Error('请选择案卷内的相对路径')
+      if (!Number.isInteger(+dpi) || +dpi < 72 || +dpi > 600) throw new Error('分辨率需为 72 至 600 的整数')
+      const ocr = { ...rest, version: config.version, pages: ocrPages(pages), dpi: +dpi, psm: +psm, language: engine === 'pp-ocrv6' ? 'chi_sim+eng' : language,
+        allowExternal: remote(engine) && consent === 'external', allowGoogle: !remote(engine) && consent === 'google' }
+      if (crop) {
+        if (![x, y, width, height].every(n => n !== '' && Number.isSafeInteger(+n) && +n >= 0 && +n <= 40000) || !+width || !+height) throw new Error('裁剪坐标需要非负整数，宽和高必须大于 0，最大 40000。')
+        ocr.crop = { x: +x, y: +y, width: +width, height: +height, unit: 'px' }
+      }
+      acceptJob((await wcall('/materials/jobs', { caseId, paths: [path], ocr })).job)
+    })
+    const retry = page => run(async () => {
+      acceptJob((await wcall('/materials/retry', { caseId, id: job.id, page, version: config.version,
+        allowExternal: remote(retryEngine) && retryConsent === 'external', allowGoogle: !remote(retryEngine) && retryConsent === 'google' })).job)
+    })
+    const probe = () => run(async () => {
+      setReport(null)
+      if (!names.every(relativeMaterial)) throw new Error('仅支持本案相对路径')
+      setReport(await wcall('/intake/probe', { caseId, paths: names, waived }))
+    })
+    const field = (key, title, options, attrs = {}) => {
+      const props = { 'aria-label': title, value: params[key], style: { ...control, maxWidth: '100%' },
+        onChange: e => { reset(); setParams({ ...params, [key]: e.target.value }) }, ...attrs }
+      return h('label', { key }, title + ' ', options ? h('select', props, options) : h('input', props))
+    }
+    const option = (value, title = value, disabled = false) => h('option', { key: value, value, disabled }, title)
+    const toggle = (title, checked, update, disabled = false) => h('label', null,
+      h('input', { type: 'checkbox', checked, disabled, onChange: e => update(e.target.checked) }), ' ' + title)
+    const authorize = (name, isRetry) => {
+      const external = remote(name), type = external ? 'external' : 'google'
+      const destination = name === 'user-endpoint' ? config?.endpoint : name === 'vision' ? '本机视觉模型' : 'Google Vision'
+      return toggle((isRetry ? '本次重试' : '本次识别') + (external ? '允许外发至 ' : '允许本机失败后回退至 ') + destination,
+        (isRetry ? retryConsent : consent) === type, checked => (isRetry ? setRetryConsent : setConsent)(checked ? type : ''),
+        !external && !config?.googleConfigured)
+    }
+    const choices = config?.engines.map(e => option(e.id, engineNames[e.id] + (e.available ? '' : '（不可用）'), !e.available))
+    const changePaths = value => { setPaths(value); setReport(null); setWaived([]); setChosen(''); reset() }
+    const canRetry = job && ['partial', 'failed', 'stopped'].includes(job.status)
+    const retryDisabled = busy || !available(retryEngine) || (remote(retryEngine) && retryConsent !== 'external')
+    const count = value => Array.isArray(value) ? value.length : value ?? '—'
+    const number = { type: 'number', min: 0, step: 1, style: { ...control, width: 90 } }
+    const password = (key, label, ref, configured) => h('div', { style: ocrRow },
+      h('label', null, label + (configured ? '（已配置）' : '（未配置）'),
+        h('input', { style: control, ref, type: 'password', autoComplete: 'off', 'aria-label': label })),
+      button('保存' + label, () => { if (ref.current.value) save({ [key]: ref.current.value }); else setError('请先填写' + label) }, busy),
+      button('删除' + label, () => save({ [key]: '' }), busy || !configured))
+    return h('section', { 'data-case-ocr': true, style: { margin: '12px 0', overflowWrap: 'anywhere' } },
+      h('div', { role: 'status', 'aria-live': 'polite' }, notice && 'OCR · ' + notice, pollError),
+      h('details', null, h('summary', { style: { cursor: 'pointer' } }, '逐页 OCR 与摄入探测'),
+        h('fieldset', { disabled: busy, style: { border: 0, minWidth: 0, margin: 0, padding: 0 } },
+          h('div', { style: ocrRow },
+            h('textarea', { rows: 2, 'aria-label': '案卷相对路径', placeholder: '案卷内相对路径，每行一件，如 证据/扫描件.pdf',
+              style: { ...control, flex: '1 1 240px' }, value: paths, onChange: e => changePaths(e.target.value) }),
+            !!suggestions.length && h('select', { style: { ...control, maxWidth: '100%' }, 'aria-label': '添加已有材料', value: '',
+              onChange: e => changePaths([...new Set([...names, e.target.value])].join('\n')) },
+              option('', '添加已有材料', true), suggestions.map(p => option(p)))),
+          h('details', null, h('summary', null, '本机摄入探测 · ' + names.length + ' 件'),
+            h('p', null, '已豁免的材料不计入已读或未读。'),
+            names.map(p => h('div', { key: p }, toggle('豁免 ' + p, waived.includes(p), value => {
+              setReport(null); setWaived(value ? [...waived, p] : waived.filter(n => n !== p))
+            }))),
+            button('摄入探测', probe, busy || !names.length),
+            report && h('div', null,
+              h('p', null, '已读 ' + count(report.read) + ' · 未读 ' + count(report.unread) + ' · 豁免 ' + count(report.waived)),
+              report.cancelled && h('p', { role: 'alert' }, '探测已取消，仅列出已处理的材料。'),
+              report.visualPages != null && h('p', null, '待看图核验 ' + report.visualPages + ' 页'),
+              report.sources.map(s => h('details', { key: s.sourceId || s.name },
+                h('summary', null, s.name + ' · ' + s.readStatus + ' · ' + (s.sourceId || '')),
+                s.error && h('p', { role: 'alert' }, s.error),
+                s.pages.map(p => h('div', { key: p.page }, '第 ' + p.page + ' 页 · ' + p.status + ' · ' + p.readStatus + (p.dpi ? ' · ' + p.dpi + ' dpi' : ''),
+                  p.preview && h('img', { alt: '摄入预览第 ' + p.page + ' 页', loading: 'lazy', style: { display: 'block', maxWidth: '100%' }, src: 'data:image/png;base64,' + p.preview }),
+                  p.text && h('pre', { style: ocrText }, p.text))))))),
+          config && h('details', { style: { marginTop: 10 } }, h('summary', null, '全局引擎与凭据 · ' + engineNames[config.defaultEngine]),
+            h('div', { style: ocrRow }, h('label', null, '全局默认引擎 ',
+              h('select', { style: control, 'aria-label': '全局默认引擎', value: config.defaultEngine, onChange: e => save({ defaultEngine: e.target.value }) }, choices)),
+              button('恢复本机默认', () => save({ defaultEngine: 'local' }), busy)),
+            config.engines.map(e => h('div', { key: e.id }, engineNames[e.id] + ' · ' + (e.available ? '可用' : '不可用') + ' ' + (e.message || ''))),
+            h('div', { style: ocrRow },
+              h('input', { style: { ...control, flex: '1 1 240px' }, value: endpoint, autoComplete: 'off', placeholder: 'HTTPS 服务地址', 'aria-label': '服务地址',
+                onChange: e => { reset(); setEndpoint(e.target.value) } }),
+              button('保存地址', () => /[?#@]/.test(endpoint) ? setError('服务地址不能包含凭据、参数或片段') : save({ endpoint: endpoint.trim() }), busy || !endpoint.trim()),
+              button('删除地址', () => save({ endpoint: '' }), busy || !config.endpoint)),
+            password('token', '服务令牌', token, config.tokenConfigured), password('googleKey', 'Google 密钥', google, config.googleConfigured)),
+          button('刷新引擎与作业', reload, busy, { style: { ...control, marginTop: 8 } }),
+          h('div', { style: ocrRow },
+            h('label', null, '识别材料 ', h('select', { style: { ...control, maxWidth: '100%' }, 'aria-label': '识别材料', value: path || '',
+              onChange: e => { setChosen(e.target.value); reset() } }, names.length ? names.map(p => option(p)) : option('', '请先选择材料'))),
+            field('engine', '单件引擎', [option('default', '跟随默认 · ' + (engineNames[config?.defaultEngine] || '—')), choices]),
+            button('恢复跟随默认', () => { reset(); setParams({ ...params, engine: 'default' }) }, params.engine === 'default')),
+          h('div', { style: ocrRow },
+            field('pages', '识别页码', null, { placeholder: '全部或 1,3-5', style: { ...control, width: 130 } }),
+            field('dpi', '分辨率', null, { ...number, min: 72, max: 600 }), 'dpi',
+            field('language', '语言', ['chi_sim+eng', 'chi_sim', 'eng'].map(v => option(v)), engine === 'pp-ocrv6' ? { value: 'chi_sim+eng', disabled: true } : {}),
+            field('psm', 'Tesseract PSM', [3,4,5,6,7,8,9,10,11,13].map(v => option(v)), { disabled: engine !== 'local' }),
+            field('priority', '优先级', [option('user-active', '前台'), option('background', '后台')]),
+            toggle('移除页眉页脚', params.removeHeaders, v => { reset(); setParams({ ...params, removeHeaders: v }) }),
+            toggle('裁剪区域（像素）', params.crop, v => { reset(); setParams({ ...params, crop: v }) })),
+          params.crop && h('div', { style: ocrRow }, field('x', '左', null, number), field('y', '上', null, number),
+            field('width', '宽', null, { ...number, min: 1 }), field('height', '高', null, { ...number, min: 1 })),
+          h('div', { style: ocrRow }, authorize(engine, false),
+            button('开始 OCR', start, !loaded || busy || !path || !available(engine) || (remote(engine) && consent !== 'external')),
+            config && !available(engine) && '引擎不可用，请检查全局配置。')),
+        error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+        job && h('div', null,
+          h('div', { style: ocrRow },
+            h('select', { style: { ...control, maxWidth: '100%' }, value: job.id, 'aria-label': 'OCR 作业', disabled: busy,
+              onChange: e => { reset(); setId(e.target.value) } },
+              jobs.map(j => option(j.id, j.path + ' · ' + ocrState[j.status] + ' · ' + j.id))),
+            runningOcr(job) && button('取消 OCR', () => run(async () => acceptJob((await wcall('/materials/cancel', { caseId, id: job.id })).job)), busy),
+            canRetry && authorize(retryEngine, true), canRetry && button('重试缺页', () => retry(), retryDisabled)),
+          h('p', null, ocrState[job.status] + ' · 原件 ' + (job.total ?? '待核') + ' 页 · 已选 ' + (job.selected.join(', ') || '全部') + ' · 缺页 ' + (job.missing.join(', ') || (runningOcr(job) ? '待核' : '无'))),
+          job.error && h('p', { role: 'alert' }, job.error),
+          job.selected.map(page => h(OcrPage, { key: job.id + ':' + page, page, job, result: job.pages.find(p => p.page === page),
+            retry: canRetry ? retry : null, disabled: retryDisabled, caseId, wcall })))))
+  }
+
   function CaseMaterialJobs({ caseId }) {
+    const [ocrList, setOcrList] = useState(null)
     const [paths, setPaths] = useState([]), [folder, setFolder] = useState('')
     const [job, setJob] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
     const pollRef = useRef(null), seqRef = useRef(0)
@@ -236,7 +495,7 @@
       const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(WAPI + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
       let result
       try { result = JSON.parse(response.body || '{}') } catch { throw new Error('未收到可读取的响应，请重试') }
-      if (!response.ok) { const e = new Error(typeof result.error === 'string' ? result.error : result.error?.message || result.message || '操作未完成'); e.payload = result; throw e }
+      if (!response.ok) { const e = new Error(typeof result.error === 'string' ? result.error : result.error?.message || result.message || '操作未完成'); e.payload = result; e.status = response.status; throw e }
       return result
     }
     const stopPoll = () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null } }
@@ -259,6 +518,7 @@
       let active = true
       wcall('/materials/jobs?caseId=' + encodeURIComponent(caseId)).then((value) => {
         if (!active) return
+        setOcrList({ caseId, ...value })
         const latest = (value.jobs || [])[0]
         if (latest) { setJob(latest); if (['queued', 'running'].includes(latest.status)) poll(latest.id) }
       }).catch(() => { /* 作业面不可用不影响证据材料区其他功能 */ })
@@ -320,6 +580,7 @@
         button('重试失败', retryFailed, busy || !job),
         button('刷新扫描', refresh, busy),
         button('重链目录', relink, busy || !folder.trim())),
+      h(CaseOcr, { key: caseId, caseId, wcall, initial: ocrList?.caseId === caseId ? ocrList : null }),
       paths.length > 0 && h('p', { style: { color: color.muted, margin: '6px 0 0' } }, `已选 ${paths.length} 件：${paths.map(shortPath).join('、')}`),
       error && h('p', { role: 'alert', style: { color: color.danger, margin: '6px 0 0' } }, error),
       notice && h('p', { role: 'status', style: { color: color.muted, margin: '6px 0 0' } }, notice),

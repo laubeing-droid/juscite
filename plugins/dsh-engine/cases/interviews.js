@@ -42,6 +42,8 @@ import { fileURLToPath } from 'node:url'
 import { NamedApiError } from './index.js'
 import {mountCollaboration} from './interview-collaboration.js'
 import {mountGuest} from './interview-guest.js'
+import {businessRequest} from './leads.js'
+import {createHash} from 'node:crypto'
 
 const workerPath = fileURLToPath(new URL('./interview-worker.py', import.meta.url))
 
@@ -547,6 +549,36 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineT
     const lease = leaseRow(session)
     cases?.appendAudit?.('interview.lease', session, { actor, revision, until: lease.lease_until })
     return { ok: true, lease: { actor: lease.actor, leaseUntil: lease.lease_until, revision: lease.revision } }
+  })
+
+  route('/interviews/ocr-result', ['GET'], async request=>{
+    const query=new URL(request.url).searchParams
+    const session=strField(query.get('session'),'session'), actor=actorOf(request,null)
+    const id=strField(query.get('id'),'id'), revision=Number(query.get('revision'))
+    const row=filesOf(session).find(file=>file.number===Number(query.get('number')))
+    if(!row||row.owner!==actor||!row.case_id)throw new NamedApiError('not_found','未找到可用的会话原件',404)
+    leaseGate(session,actor,revision)
+    const params=new URLSearchParams({caseId:row.case_id,id})
+    const {job}=await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/materials/job?'+params,undefined,request.headers,request.signal)
+    if(job.id!==id||job.caseId!==row.case_id||job.path!==row.material_or_doc_id)
+      throw new NamedApiError('interview_ocr_mismatch','不是同一份材料',409)
+    const receipt={id,status:job.status,revision:job.revision,total:job.total,options:job.options,
+      missing:job.missing,pages:job.pages,error:job.error}
+    if(!['partial','completed'].includes(job.status)||!job.pages.some(page=>page.text))return {ok:true,updated:false,receipt}
+    const opened=await runWorker({op:'open',session,sessionDir:sessionDirOf(session),number:row.number,files:fileRowsPayload(session)})
+    if(!opened.ok||!opened.dataBase64||createHash('sha256').update(Buffer.from(opened.dataBase64,'base64')).digest('hex').slice(0,16)!==job.revision)
+      throw new NamedApiError('interview_ocr_mismatch','原件版本已改变',409)
+    request.signal.throwIfAborted()
+    transaction(()=>{
+      leaseGate(session,actor,revision)
+      const current=filesOf(session).find(file=>file.number===row.number)
+      if(!current||current.owner!==actor||current.revision!==row.revision||current.material_or_doc_id!==row.material_or_doc_id)
+        throw new NamedApiError('interview_ocr_mismatch','文件映射已改变',409)
+      const meta={...fileMeta(current).meta,ocr:receipt}
+      db.prepare('UPDATE interview_files SET meta_json=? WHERE session_id=? AND number=? AND revision=?')
+        .run(JSON.stringify(meta),session,row.number,row.revision)
+    })
+    return {ok:true,updated:true,receipt}
   })
 
   // ── GET/POST /interviews/files：登记 / 总表 ──

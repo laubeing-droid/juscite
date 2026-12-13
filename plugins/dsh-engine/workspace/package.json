@@ -65,6 +65,8 @@
     "material-jobs.js",
     "intake-document.js",
     "intake-document-worker.py",
+    "chronicle-intake.py",
+    "material-ocr.js",
     "video.js",
     "video",
     "client",

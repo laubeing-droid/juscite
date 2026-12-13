@@ -30729,7 +30729,500 @@ var PARTY_ROLES = [["CLIENT", "\u59D4\u6258\u65B9"], ["OPPOSING_PARTY", "\u5BF9\
 var fresh = () => ({ title: "", party: "", caseNo: "", owner: "", case_type: "civil_first", cause: "", court: "", procedure_code: "", our_role: "", opponent: "", amount: "", agency_fee: "", opened_on: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE"), closed_on: "", case_status: "draft", conflictReviewed: false, conflictReason: "", firstNote: "" });
 var WAPI = "/v1/dsh/plugin-api/api/juscite-workspace";
 var itemStatusNames = { queued: "\u6392\u961F", parsing: "\u89E3\u6790\u4E2D", recognizing: "\u8BC6\u522B\u4E2D", done: "\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", rejected: "\u62D2\u7EDD", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", interrupted: "\u5DF2\u4E2D\u65AD" };
+var ocrState = { queued: "\u6392\u961F\u4E2D", running: "\u8BC6\u522B\u4E2D", stopped: "\u5DF2\u505C\u6B62", completed: "\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25" };
+var engineNames = { local: "\u672C\u673A Tesseract", "pp-ocrv6": "\u672C\u673A PP-OCRv6", "user-endpoint": "\u81EA\u8BBE\u670D\u52A1", vision: "\u672C\u673A\u89C6\u89C9\u6A21\u578B" };
+var ocrRow = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "8px 0" };
+var ocrText = { whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 270, overflow: "auto" };
+var runningOcr = (job) => ["queued", "running"].includes(job.status);
+var relativeMaterial = (path) => path && !/^(?:[\\/])|:|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path);
+function ocrPages(value) {
+  if (!value.trim()) return void 0;
+  const pages = /* @__PURE__ */ new Set();
+  for (const item of value.split(/[,，、]/)) {
+    const match = item.trim().match(/^([1-9]\d*)(?:\s*-\s*([1-9]\d*))?$/);
+    if (!match) throw new Error("\u9875\u7801\u8BF7\u7528 1,3-5\uFF0C\u7559\u7A7A\u8BC6\u522B\u5168\u90E8\u9875\u3002");
+    const first = Number(match[1]), last = Number(match[2] || first);
+    if (!Number.isSafeInteger(last) || last > 1e6 || last < first || last - first >= 50) throw new Error("\u8BF7\u6309\u6B63\u5E8F\u586B\u5199\u9875\u7801\uFF0C\u6BCF\u6279\u6700\u591A 50 \u9875\u3002");
+    for (let page = first; page <= last; page++) pages.add(page);
+    if (pages.size > 50) throw new Error("\u8BF7\u5206\u6279\uFF0C\u6BCF\u6279\u6700\u591A 50 \u9875\u3002");
+  }
+  return [...pages].sort((a, b) => a - b);
+}
+function OcrPage({ job, page, result, retry, disabled, caseId, wcall }) {
+  const [image, setImage] = useState6(""), [size, setSize] = useState6(null), [error, setError] = useState6(""), [loading, setLoading] = useState6(false);
+  const { text = "", engine, dpi, crop, confidence, bbox = [], removed = [] } = result || {};
+  const missing = job.missing.includes(page);
+  const preview = async () => {
+    if (image) {
+      setImage("");
+      setSize(null);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const data = await wcall("/intake/probe", { caseId, paths: [job.path], previewPage: page, revision: job.revision, dpi: dpi || job.options.dpi });
+      if (!data.image) throw new Error("\u6CA1\u6709\u53EF\u7528\u539F\u56FE");
+      setImage("data:image/png;base64," + data.image);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const download = (format) => {
+    const json = format === "json";
+    const content = json ? JSON.stringify({ page, path: job.path, missing, text, engine, dpi, crop, confidence, bbox, removed, error: result.error }, null, 2) : text;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([content], { type: (json ? "application/json" : "text/plain") + ";charset=utf-8" }));
+    link.download = job.path.split(/[\\/]/).pop() + "-\u7B2C" + page + "\u9875." + format;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 3e4);
+  };
+  return h6(
+    "article",
+    { style: { borderTop: "1px solid " + color.border } },
+    h6(
+      "div",
+      { style: ocrRow },
+      h6("strong", null, "\u7B2C " + page + " \u9875"),
+      missing ? "\u7F3A\u9875" : result ? engine + " \xB7 " + dpi + " dpi" : "\u5C1A\u65E0\u7ED3\u679C",
+      confidence != null && "\u7F6E\u4FE1\u5EA6 " + confidence,
+      crop && "\u88C1\u526A (px) " + [crop.x, crop.y, crop.width, crop.height].join(", "),
+      button2(image ? "\u6536\u8D77\u539F\u56FE" : "\u539F\u56FE\u4E0E\u8BC6\u522B\u6846", preview, loading),
+      missing && retry && button2("\u91CD\u8BD5\u7B2C " + page + " \u9875", () => retry(page), disabled),
+      result && button2("\u4E0B\u8F7D JSON", () => download("json")),
+      text && button2("\u4E0B\u8F7D\u6587\u672C", () => download("txt"))
+    ),
+    (error || result?.error) && h6("p", { role: "alert" }, error || result.error),
+    image && h6(
+      "div",
+      { style: { position: "relative" } },
+      h6("img", {
+        src: image,
+        alt: "\u7B2C " + page + " \u9875\u539F\u56FE",
+        style: { width: "100%", display: "block" },
+        onLoad: (e) => setSize([e.target.naturalWidth, e.target.naturalHeight]),
+        onError: () => {
+          setImage("");
+          setError("\u539F\u56FE\u52A0\u8F7D\u5931\u8D25");
+        }
+      }),
+      size && h6(
+        "svg",
+        { viewBox: "0 0 " + size.join(" "), style: { position: "absolute", inset: 0, width: "100%", height: "100%" } },
+        bbox.map(({ bbox: [x, y, right, bottom], text: text2 }, i) => h6("rect", { key: i, x, y, width: right - x, height: bottom - y, stroke: "#0072cf", vectorEffect: "non-scaling-stroke", fill: "#0072cf15" }, h6("title", null, text2)))
+      )
+    ),
+    text && h6("pre", { style: ocrText }, text),
+    !!bbox.length && h6(
+      "details",
+      null,
+      h6("summary", null, "\u539F\u9875\u8BC6\u522B\u6846 \xB7 " + bbox.length),
+      h6("pre", { style: ocrText }, bbox.map((b) => "[" + b.bbox.join(", ") + "] " + b.text + " \xB7 " + (b.confidence ?? "\u2014")).join("\n"))
+    ),
+    !!removed.length && h6("details", null, h6("summary", null, "\u5DF2\u79FB\u9664\u7684\u9875\u7709\u9875\u811A"), h6("pre", { style: ocrText }, removed.join("\n")))
+  );
+}
+function CaseOcr({ caseId, wcall, initial }) {
+  const [config, setConfig] = useState6(null), [endpoint, setEndpoint] = useState6("");
+  const [paths, setPaths] = useState6(""), [chosen, setChosen] = useState6(""), [waived, setWaived] = useState6([]), [report, setReport] = useState6(null);
+  const [loaded, setLoaded] = useState6(false);
+  const [jobs, setJobs] = useState6([]), [id, setId] = useState6(""), [busy, setBusy] = useState6(false);
+  const [notice, setNotice] = useState6(""), [error, setError] = useState6(""), [pollError, setPollError] = useState6("");
+  const [params, setParams] = useState6({ engine: "default", pages: "", dpi: 300, language: "chi_sim+eng", psm: 6, priority: "user-active", removeHeaders: false, crop: false, x: 0, y: 0, width: "", height: "" });
+  const token = useRef5(null), google = useRef5(null), generation = useRef5(0);
+  const [consent, setConsent] = useState6(""), [retryConsent, setRetryConsent] = useState6("");
+  const names = [...new Set(paths.split(/\r?\n/).map((p) => p.trim()).filter(Boolean))];
+  const path = names.includes(chosen) ? chosen : names[0];
+  const job = jobs.find((j) => j.id === id) || jobs[0];
+  const suggestions = [...new Set([...(initial?.jobs || []).flatMap((j) => (j.items || []).map((i) => i.path)), ...jobs.map((j) => j.path)].filter(relativeMaterial))];
+  const engines = "/materials/ocr/engines";
+  const applyConfig = (value) => {
+    setConfig(value);
+    setEndpoint(value.endpoint || "");
+  };
+  const reset = () => {
+    setConsent("");
+    setRetryConsent("");
+  };
+  useEffect6(() => {
+    let active = true;
+    wcall(engines).then((data) => {
+      if (active) applyConfig(data);
+    }).catch(() => {
+      if (active) setError("\u65E0\u6CD5\u8BFB\u53D6 OCR \u5F15\u64CE\u914D\u7F6E");
+    });
+    return () => {
+      active = false;
+      generation.current++;
+    };
+  }, []);
+  useEffect6(() => {
+    if (initial) {
+      setJobs((initial.ocrJobs || []).filter((j) => j.caseId === caseId));
+      setLoaded(true);
+    }
+  }, [initial]);
+  useEffect6(() => {
+    const pending = jobs.filter(runningOcr);
+    if (!pending.length || busy) return;
+    const seq = generation.current;
+    const poll = async () => {
+      const replies = await Promise.allSettled(pending.map((j) => wcall("/materials/job?id=" + encodeURIComponent(j.id) + "&caseId=" + encodeURIComponent(caseId))));
+      if (seq !== generation.current) return;
+      if (replies.some((r) => [401, 403].includes(r.reason?.status))) {
+        setJobs([]);
+        setReport(null);
+        setLoaded(false);
+        setConfig(null);
+        reset();
+        setPollError("\u5F53\u524D\u65E0\u6743\u8BFB\u53D6 OCR \u4F5C\u4E1A\uFF0C\u8BF7\u91CD\u65B0\u53D6\u5F97\u6388\u6743\u540E\u5237\u65B0\u3002");
+        return;
+      }
+      const updates = /* @__PURE__ */ new Map(), notes = [];
+      replies.forEach((reply, i) => {
+        const item = reply.value?.job;
+        if (item?.caseId !== caseId || item.id !== pending[i].id) return;
+        updates.set(item.id, item);
+        if (!runningOcr(item)) notes.push(item.path + " \xB7 " + ocrState[item.status] + " \xB7 \u7F3A\u9875 " + item.missing.length);
+      });
+      setPollError(updates.size === pending.length ? "" : "\u8FDB\u5EA6\u66F4\u65B0\u5931\u8D25\uFF0C\u6B63\u5728\u91CD\u8BD5");
+      if (notes.length) setNotice(notes.join("\uFF1B"));
+      setJobs((old) => old.map((j) => updates.get(j.id) || j));
+    };
+    const timer = setTimeout(poll, 1200);
+    return () => {
+      clearTimeout(timer);
+      generation.current++;
+    };
+  }, [jobs, busy]);
+  const run = async (action, secret = false) => {
+    generation.current++;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setPollError("");
+    reset();
+    try {
+      await action();
+    } catch (e) {
+      setError(secret ? "\u5F15\u64CE\u914D\u7F6E\u672A\u4FDD\u5B58\uFF0C\u8BF7\u68C0\u67E5\u6743\u9650\u3001\u670D\u52A1\u5730\u5740\u4E0E\u51ED\u636E\u3002" : e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reload = () => run(async () => {
+    applyConfig(await wcall(engines));
+    const list = await wcall("/materials/jobs?caseId=" + encodeURIComponent(caseId));
+    setJobs((list.ocrJobs || []).filter((j) => j.caseId === caseId));
+    setLoaded(true);
+  });
+  const save = (change) => run(async () => {
+    token.current.value = google.current.value = "";
+    await wcall(engines, { ...change, version: config.version });
+    applyConfig(await wcall(engines));
+    setNotice("\u5F15\u64CE\u914D\u7F6E\u5DF2\u4FDD\u5B58");
+  }, true);
+  const effective = (engine2) => engine2 === "default" ? config?.defaultEngine : engine2;
+  const engine = effective(params.engine), retryEngine = effective(job?.options?.engine);
+  const remote = (name) => ["vision", "user-endpoint"].includes(name);
+  const available = (name) => config?.engines.find((e) => e.id === name)?.available;
+  const acceptJob = (item) => {
+    if (!item || item.caseId !== caseId) throw new Error("\u4F5C\u4E1A\u4E0E\u6848\u4EF6\u4E0D\u5339\u914D");
+    setJobs((old) => [item, ...old.filter((j) => j.id !== item.id)]);
+    setId(item.id);
+    setNotice(item.path + " \xB7 " + ocrState[item.status]);
+  };
+  const start = () => run(async () => {
+    const { pages, dpi, crop, x, y, width, height, psm, language, ...rest } = params;
+    if (!relativeMaterial(path)) throw new Error("\u8BF7\u9009\u62E9\u6848\u5377\u5185\u7684\u76F8\u5BF9\u8DEF\u5F84");
+    if (!Number.isInteger(+dpi) || +dpi < 72 || +dpi > 600) throw new Error("\u5206\u8FA8\u7387\u9700\u4E3A 72 \u81F3 600 \u7684\u6574\u6570");
+    const ocr = {
+      ...rest,
+      version: config.version,
+      pages: ocrPages(pages),
+      dpi: +dpi,
+      psm: +psm,
+      language: engine === "pp-ocrv6" ? "chi_sim+eng" : language,
+      allowExternal: remote(engine) && consent === "external",
+      allowGoogle: !remote(engine) && consent === "google"
+    };
+    if (crop) {
+      if (![x, y, width, height].every((n) => n !== "" && Number.isSafeInteger(+n) && +n >= 0 && +n <= 4e4) || !+width || !+height) throw new Error("\u88C1\u526A\u5750\u6807\u9700\u8981\u975E\u8D1F\u6574\u6570\uFF0C\u5BBD\u548C\u9AD8\u5FC5\u987B\u5927\u4E8E 0\uFF0C\u6700\u5927 40000\u3002");
+      ocr.crop = { x: +x, y: +y, width: +width, height: +height, unit: "px" };
+    }
+    acceptJob((await wcall("/materials/jobs", { caseId, paths: [path], ocr })).job);
+  });
+  const retry = (page) => run(async () => {
+    acceptJob((await wcall("/materials/retry", {
+      caseId,
+      id: job.id,
+      page,
+      version: config.version,
+      allowExternal: remote(retryEngine) && retryConsent === "external",
+      allowGoogle: !remote(retryEngine) && retryConsent === "google"
+    })).job);
+  });
+  const probe = () => run(async () => {
+    setReport(null);
+    if (!names.every(relativeMaterial)) throw new Error("\u4EC5\u652F\u6301\u672C\u6848\u76F8\u5BF9\u8DEF\u5F84");
+    setReport(await wcall("/intake/probe", { caseId, paths: names, waived }));
+  });
+  const field2 = (key2, title, options, attrs = {}) => {
+    const props = {
+      "aria-label": title,
+      value: params[key2],
+      style: { ...control, maxWidth: "100%" },
+      onChange: (e) => {
+        reset();
+        setParams({ ...params, [key2]: e.target.value });
+      },
+      ...attrs
+    };
+    return h6("label", { key: key2 }, title + " ", options ? h6("select", props, options) : h6("input", props));
+  };
+  const option = (value, title = value, disabled = false) => h6("option", { key: value, value, disabled }, title);
+  const toggle = (title, checked, update, disabled = false) => h6(
+    "label",
+    null,
+    h6("input", { type: "checkbox", checked, disabled, onChange: (e) => update(e.target.checked) }),
+    " " + title
+  );
+  const authorize = (name, isRetry) => {
+    const external = remote(name), type = external ? "external" : "google";
+    const destination = name === "user-endpoint" ? config?.endpoint : name === "vision" ? "\u672C\u673A\u89C6\u89C9\u6A21\u578B" : "Google Vision";
+    return toggle(
+      (isRetry ? "\u672C\u6B21\u91CD\u8BD5" : "\u672C\u6B21\u8BC6\u522B") + (external ? "\u5141\u8BB8\u5916\u53D1\u81F3 " : "\u5141\u8BB8\u672C\u673A\u5931\u8D25\u540E\u56DE\u9000\u81F3 ") + destination,
+      (isRetry ? retryConsent : consent) === type,
+      (checked) => (isRetry ? setRetryConsent : setConsent)(checked ? type : ""),
+      !external && !config?.googleConfigured
+    );
+  };
+  const choices = config?.engines.map((e) => option(e.id, engineNames[e.id] + (e.available ? "" : "\uFF08\u4E0D\u53EF\u7528\uFF09"), !e.available));
+  const changePaths = (value) => {
+    setPaths(value);
+    setReport(null);
+    setWaived([]);
+    setChosen("");
+    reset();
+  };
+  const canRetry = job && ["partial", "failed", "stopped"].includes(job.status);
+  const retryDisabled = busy || !available(retryEngine) || remote(retryEngine) && retryConsent !== "external";
+  const count = (value) => Array.isArray(value) ? value.length : value ?? "\u2014";
+  const number = { type: "number", min: 0, step: 1, style: { ...control, width: 90 } };
+  const password = (key2, label, ref, configured) => h6(
+    "div",
+    { style: ocrRow },
+    h6(
+      "label",
+      null,
+      label + (configured ? "\uFF08\u5DF2\u914D\u7F6E\uFF09" : "\uFF08\u672A\u914D\u7F6E\uFF09"),
+      h6("input", { style: control, ref, type: "password", autoComplete: "off", "aria-label": label })
+    ),
+    button2("\u4FDD\u5B58" + label, () => {
+      if (ref.current.value) save({ [key2]: ref.current.value });
+      else setError("\u8BF7\u5148\u586B\u5199" + label);
+    }, busy),
+    button2("\u5220\u9664" + label, () => save({ [key2]: "" }), busy || !configured)
+  );
+  return h6(
+    "section",
+    { "data-case-ocr": true, style: { margin: "12px 0", overflowWrap: "anywhere" } },
+    h6("div", { role: "status", "aria-live": "polite" }, notice && "OCR \xB7 " + notice, pollError),
+    h6(
+      "details",
+      null,
+      h6("summary", { style: { cursor: "pointer" } }, "\u9010\u9875 OCR \u4E0E\u6444\u5165\u63A2\u6D4B"),
+      h6(
+        "fieldset",
+        { disabled: busy, style: { border: 0, minWidth: 0, margin: 0, padding: 0 } },
+        h6(
+          "div",
+          { style: ocrRow },
+          h6("textarea", {
+            rows: 2,
+            "aria-label": "\u6848\u5377\u76F8\u5BF9\u8DEF\u5F84",
+            placeholder: "\u6848\u5377\u5185\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u6BCF\u884C\u4E00\u4EF6\uFF0C\u5982 \u8BC1\u636E/\u626B\u63CF\u4EF6.pdf",
+            style: { ...control, flex: "1 1 240px" },
+            value: paths,
+            onChange: (e) => changePaths(e.target.value)
+          }),
+          !!suggestions.length && h6(
+            "select",
+            {
+              style: { ...control, maxWidth: "100%" },
+              "aria-label": "\u6DFB\u52A0\u5DF2\u6709\u6750\u6599",
+              value: "",
+              onChange: (e) => changePaths([.../* @__PURE__ */ new Set([...names, e.target.value])].join("\n"))
+            },
+            option("", "\u6DFB\u52A0\u5DF2\u6709\u6750\u6599", true),
+            suggestions.map((p) => option(p))
+          )
+        ),
+        h6(
+          "details",
+          null,
+          h6("summary", null, "\u672C\u673A\u6444\u5165\u63A2\u6D4B \xB7 " + names.length + " \u4EF6"),
+          h6("p", null, "\u5DF2\u8C41\u514D\u7684\u6750\u6599\u4E0D\u8BA1\u5165\u5DF2\u8BFB\u6216\u672A\u8BFB\u3002"),
+          names.map((p) => h6("div", { key: p }, toggle("\u8C41\u514D " + p, waived.includes(p), (value) => {
+            setReport(null);
+            setWaived(value ? [...waived, p] : waived.filter((n) => n !== p));
+          }))),
+          button2("\u6444\u5165\u63A2\u6D4B", probe, busy || !names.length),
+          report && h6(
+            "div",
+            null,
+            h6("p", null, "\u5DF2\u8BFB " + count(report.read) + " \xB7 \u672A\u8BFB " + count(report.unread) + " \xB7 \u8C41\u514D " + count(report.waived)),
+            report.cancelled && h6("p", { role: "alert" }, "\u63A2\u6D4B\u5DF2\u53D6\u6D88\uFF0C\u4EC5\u5217\u51FA\u5DF2\u5904\u7406\u7684\u6750\u6599\u3002"),
+            report.visualPages != null && h6("p", null, "\u5F85\u770B\u56FE\u6838\u9A8C " + report.visualPages + " \u9875"),
+            report.sources.map((s) => h6(
+              "details",
+              { key: s.sourceId || s.name },
+              h6("summary", null, s.name + " \xB7 " + s.readStatus + " \xB7 " + (s.sourceId || "")),
+              s.error && h6("p", { role: "alert" }, s.error),
+              s.pages.map((p) => h6(
+                "div",
+                { key: p.page },
+                "\u7B2C " + p.page + " \u9875 \xB7 " + p.status + " \xB7 " + p.readStatus + (p.dpi ? " \xB7 " + p.dpi + " dpi" : ""),
+                p.preview && h6("img", { alt: "\u6444\u5165\u9884\u89C8\u7B2C " + p.page + " \u9875", loading: "lazy", style: { display: "block", maxWidth: "100%" }, src: "data:image/png;base64," + p.preview }),
+                p.text && h6("pre", { style: ocrText }, p.text)
+              ))
+            ))
+          )
+        ),
+        config && h6(
+          "details",
+          { style: { marginTop: 10 } },
+          h6("summary", null, "\u5168\u5C40\u5F15\u64CE\u4E0E\u51ED\u636E \xB7 " + engineNames[config.defaultEngine]),
+          h6(
+            "div",
+            { style: ocrRow },
+            h6(
+              "label",
+              null,
+              "\u5168\u5C40\u9ED8\u8BA4\u5F15\u64CE ",
+              h6("select", { style: control, "aria-label": "\u5168\u5C40\u9ED8\u8BA4\u5F15\u64CE", value: config.defaultEngine, onChange: (e) => save({ defaultEngine: e.target.value }) }, choices)
+            ),
+            button2("\u6062\u590D\u672C\u673A\u9ED8\u8BA4", () => save({ defaultEngine: "local" }), busy)
+          ),
+          config.engines.map((e) => h6("div", { key: e.id }, engineNames[e.id] + " \xB7 " + (e.available ? "\u53EF\u7528" : "\u4E0D\u53EF\u7528") + " " + (e.message || ""))),
+          h6(
+            "div",
+            { style: ocrRow },
+            h6("input", {
+              style: { ...control, flex: "1 1 240px" },
+              value: endpoint,
+              autoComplete: "off",
+              placeholder: "HTTPS \u670D\u52A1\u5730\u5740",
+              "aria-label": "\u670D\u52A1\u5730\u5740",
+              onChange: (e) => {
+                reset();
+                setEndpoint(e.target.value);
+              }
+            }),
+            button2("\u4FDD\u5B58\u5730\u5740", () => /[?#@]/.test(endpoint) ? setError("\u670D\u52A1\u5730\u5740\u4E0D\u80FD\u5305\u542B\u51ED\u636E\u3001\u53C2\u6570\u6216\u7247\u6BB5") : save({ endpoint: endpoint.trim() }), busy || !endpoint.trim()),
+            button2("\u5220\u9664\u5730\u5740", () => save({ endpoint: "" }), busy || !config.endpoint)
+          ),
+          password("token", "\u670D\u52A1\u4EE4\u724C", token, config.tokenConfigured),
+          password("googleKey", "Google \u5BC6\u94A5", google, config.googleConfigured)
+        ),
+        button2("\u5237\u65B0\u5F15\u64CE\u4E0E\u4F5C\u4E1A", reload, busy, { style: { ...control, marginTop: 8 } }),
+        h6(
+          "div",
+          { style: ocrRow },
+          h6("label", null, "\u8BC6\u522B\u6750\u6599 ", h6("select", {
+            style: { ...control, maxWidth: "100%" },
+            "aria-label": "\u8BC6\u522B\u6750\u6599",
+            value: path || "",
+            onChange: (e) => {
+              setChosen(e.target.value);
+              reset();
+            }
+          }, names.length ? names.map((p) => option(p)) : option("", "\u8BF7\u5148\u9009\u62E9\u6750\u6599"))),
+          field2("engine", "\u5355\u4EF6\u5F15\u64CE", [option("default", "\u8DDF\u968F\u9ED8\u8BA4 \xB7 " + (engineNames[config?.defaultEngine] || "\u2014")), choices]),
+          button2("\u6062\u590D\u8DDF\u968F\u9ED8\u8BA4", () => {
+            reset();
+            setParams({ ...params, engine: "default" });
+          }, params.engine === "default")
+        ),
+        h6(
+          "div",
+          { style: ocrRow },
+          field2("pages", "\u8BC6\u522B\u9875\u7801", null, { placeholder: "\u5168\u90E8\u6216 1,3-5", style: { ...control, width: 130 } }),
+          field2("dpi", "\u5206\u8FA8\u7387", null, { ...number, min: 72, max: 600 }),
+          "dpi",
+          field2("language", "\u8BED\u8A00", ["chi_sim+eng", "chi_sim", "eng"].map((v) => option(v)), engine === "pp-ocrv6" ? { value: "chi_sim+eng", disabled: true } : {}),
+          field2("psm", "Tesseract PSM", [3, 4, 5, 6, 7, 8, 9, 10, 11, 13].map((v) => option(v)), { disabled: engine !== "local" }),
+          field2("priority", "\u4F18\u5148\u7EA7", [option("user-active", "\u524D\u53F0"), option("background", "\u540E\u53F0")]),
+          toggle("\u79FB\u9664\u9875\u7709\u9875\u811A", params.removeHeaders, (v) => {
+            reset();
+            setParams({ ...params, removeHeaders: v });
+          }),
+          toggle("\u88C1\u526A\u533A\u57DF\uFF08\u50CF\u7D20\uFF09", params.crop, (v) => {
+            reset();
+            setParams({ ...params, crop: v });
+          })
+        ),
+        params.crop && h6(
+          "div",
+          { style: ocrRow },
+          field2("x", "\u5DE6", null, number),
+          field2("y", "\u4E0A", null, number),
+          field2("width", "\u5BBD", null, { ...number, min: 1 }),
+          field2("height", "\u9AD8", null, { ...number, min: 1 })
+        ),
+        h6(
+          "div",
+          { style: ocrRow },
+          authorize(engine, false),
+          button2("\u5F00\u59CB OCR", start, !loaded || busy || !path || !available(engine) || remote(engine) && consent !== "external"),
+          config && !available(engine) && "\u5F15\u64CE\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u5168\u5C40\u914D\u7F6E\u3002"
+        )
+      ),
+      error && h6("p", { role: "alert", style: { color: color.danger } }, error),
+      job && h6(
+        "div",
+        null,
+        h6(
+          "div",
+          { style: ocrRow },
+          h6(
+            "select",
+            {
+              style: { ...control, maxWidth: "100%" },
+              value: job.id,
+              "aria-label": "OCR \u4F5C\u4E1A",
+              disabled: busy,
+              onChange: (e) => {
+                reset();
+                setId(e.target.value);
+              }
+            },
+            jobs.map((j) => option(j.id, j.path + " \xB7 " + ocrState[j.status] + " \xB7 " + j.id))
+          ),
+          runningOcr(job) && button2("\u53D6\u6D88 OCR", () => run(async () => acceptJob((await wcall("/materials/cancel", { caseId, id: job.id })).job)), busy),
+          canRetry && authorize(retryEngine, true),
+          canRetry && button2("\u91CD\u8BD5\u7F3A\u9875", () => retry(), retryDisabled)
+        ),
+        h6("p", null, ocrState[job.status] + " \xB7 \u539F\u4EF6 " + (job.total ?? "\u5F85\u6838") + " \u9875 \xB7 \u5DF2\u9009 " + (job.selected.join(", ") || "\u5168\u90E8") + " \xB7 \u7F3A\u9875 " + (job.missing.join(", ") || (runningOcr(job) ? "\u5F85\u6838" : "\u65E0"))),
+        job.error && h6("p", { role: "alert" }, job.error),
+        job.selected.map((page) => h6(OcrPage, {
+          key: job.id + ":" + page,
+          page,
+          job,
+          result: job.pages.find((p) => p.page === page),
+          retry: canRetry ? retry : null,
+          disabled: retryDisabled,
+          caseId,
+          wcall
+        }))
+      )
+    )
+  );
+}
 function CaseMaterialJobs({ caseId }) {
+  const [ocrList, setOcrList] = useState6(null);
   const [paths, setPaths] = useState6([]), [folder, setFolder] = useState6("");
   const [job, setJob] = useState6(null), [error, setError] = useState6(""), [notice, setNotice] = useState6(""), [busy, setBusy] = useState6(false);
   const pollRef = useRef5(null), seqRef = useRef5(0);
@@ -30744,6 +31237,7 @@ function CaseMaterialJobs({ caseId }) {
     if (!response.ok) {
       const e = new Error(typeof result.error === "string" ? result.error : result.error?.message || result.message || "\u64CD\u4F5C\u672A\u5B8C\u6210");
       e.payload = result;
+      e.status = response.status;
       throw e;
     }
     return result;
@@ -30777,6 +31271,7 @@ function CaseMaterialJobs({ caseId }) {
     let active = true;
     wcall("/materials/jobs?caseId=" + encodeURIComponent(caseId)).then((value) => {
       if (!active) return;
+      setOcrList({ caseId, ...value });
       const latest = (value.jobs || [])[0];
       if (latest) {
         setJob(latest);
@@ -30867,6 +31362,7 @@ function CaseMaterialJobs({ caseId }) {
       button2("\u5237\u65B0\u626B\u63CF", refresh, busy),
       button2("\u91CD\u94FE\u76EE\u5F55", relink, busy || !folder.trim())
     ),
+    h6(CaseOcr, { key: caseId, caseId, wcall, initial: ocrList?.caseId === caseId ? ocrList : null }),
     paths.length > 0 && h6("p", { style: { color: color.muted, margin: "6px 0 0" } }, `\u5DF2\u9009 ${paths.length} \u4EF6\uFF1A${paths.map(shortPath).join("\u3001")}`),
     error && h6("p", { role: "alert", style: { color: color.danger, margin: "6px 0 0" } }, error),
     notice && h6("p", { role: "status", style: { color: color.muted, margin: "6px 0 0" } }, notice),

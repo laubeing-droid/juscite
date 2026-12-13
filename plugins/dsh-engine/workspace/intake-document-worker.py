@@ -115,6 +115,18 @@ def electronic_csv(request):
 def main():
     request = json.load(sys.stdin)
     mode = request.get("mode")
+    if mode in ('intake_probe', 'ocr_pages'):
+        import runpy
+        run = runpy.run_path(str(Path(__file__).with_name("chronicle-intake.py")))["run"]
+        try:
+            return run(request)
+        except Exception as exc:
+            code = str(exc) if re.fullmatch(r"(?:ocr|intake)_[a-z0-9_]+", str(exc)) else "intake_probe_failed"
+            return {"ok": False, "code": code, "message": {
+                "ocr_split_at_50_pages": "每批最多识别 50 页，请分批选择",
+                "ocr_language_unavailable": "缺少所选语言包，未切换语言",
+                "intake_split_required": "超过十万字，请拆分材料",
+            }.get(code, "处理未完成，请检查选件、页码和本机引擎")}
     if mode == 'document_page':
         import base64
         import pypdfium2 as pdfium

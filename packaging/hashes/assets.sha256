@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 10061 files, 952485496 bytes
+# 10061 files, 952485343 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -63,7 +63,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/asse
 3a3fc75c9c44478c0d50eee8b664d440059c6f1c4ac38fcd6615d27bc6a73ecf  packaging/assets-src/document/ldir/builder.py
 dc0ad8ddd2a3c1f40d3ec04a49def3d05d16a10a8d47e811f32cbc8def13e9a9  packaging/assets-src/document/ldir/schema.json
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/ocr/__init__.py
-e11c0631b49ad5f46a05dd553d907d07b41c54f47db709a70b75f2983fc0638e  packaging/assets-src/document/ocr/router.py
+5790df427520fd0bc8c227d96378b582cf3e4e1598a35ad5f7e61c43a5b58795  packaging/assets-src/document/ocr/router.py
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/document/parser/__init__.py
 a8a202d0a418f3d3ea66f3b3e9f4642e66eb6d47b64a0aafe54af6abeb808111  packaging/assets-src/document/parser/mineru_adapter.py
 9f431f96af36f5e1f9d75bb1378a8bffde5b0c303d03f135ec7f373a815cb614  packaging/assets-src/document/pipeline.py

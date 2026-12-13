@@ -3981,3 +3981,9 @@ new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。沿 PREP-02 两个技
 - A1083 对照 case-access-ref fdb81bc0e66b 的 backend/src/modules/retrieval 来源状态和重试行为，根 LICENSE 为 GNU Affero GPL v3。独立实现位于 knowledge/sources.js，逐案逐库核权并限定登记主体。U0174 仅接收用户选择的来源信息，效力 UNKNOWN。
 - 以上三种外部来源本次均未复制实现、模型或原始文档。沿用已随 KS 配套的 fflate 0.8.3、@xmldom/xmldom 0.9.12（MIT）、pdfjs-dist 6.5.438（Apache-2.0），以及知识插件已声明的 onnxruntime-node 1.24.3、@xenova/transformers 2.17.2 的 tokenizer 入口。许可原文留在原有依赖目录。仅从 KS 数据目录 models/granite-english-384/ 读取 tokenizer.json、tokenizer_config.json、model_quantized.onnx，不触发下载。模型权重未随本包提供，模型授权及业务效果需单独核验。
 - 巡检与 KS 的 PDF 读取由本项目 ks/pdf-source-worker.mjs 隔离进独立 Node 工作线程，继续使用同一份 6.5.438，避免宿主内其他 PDF.js 版本的全局 worker 串用。
+
+## P01-W60 · 逐页 OCR 和摄入
+
+- A0967 doc-heuristics 0.3.24 out/main/index.js 13373–13492（无复制授权）仅核对去重、提级、代次隔离等行为。workspace/material-jobs.js 用请求对象身份、AbortController 和 Promise.withResolvers 独立实现，接已有解析和前台语音。A1161、A1274 新写 material-ocr.js 和案件 UI，正文与识别框分开保存。沿用自有 intake-document.js、intake-document-worker.py 与随包 document/ocr/router.py，适配 Tesseract 页参数和本地 PP-OCRv6，未新增模型、在线下载或随包云 SDK。
+- A0791、A0796 实核 new-litigation-visualization（AGPL-3.0-only）viz-chronicle-master/scripts/ingest.py 的 probe、read_plain、reconcile，按功能独立编写 chronicle-intake.py，使用随包 PDFium、Pillow 及现文字提取。旧 DOC 原样调用 P01-W56 viz-timeline-master/scripts/read_doc.py，已有许可见技能目录 LICENSE.txt、SOURCE.md。PDF 的 150 dpi 预览缩图用于人工核对，混合页未自动标已读，非分页文本只报估算。
+- U0333 按 docassemble tasks.py OCR 回收语义独立实现 interviews.js 消费自有公开回执，未复制 Flask、Celery 或服务器任务。只更新同版本文件的派生字段，不改原件。用户端点为约定四步 JSONL 协议，Google 仅每次手工勾选后，视觉端点仅接受媒体面已实测支持图片的本机服务。外部账号及识别准确率未验收。

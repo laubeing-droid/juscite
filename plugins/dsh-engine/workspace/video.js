@@ -246,7 +246,7 @@ export function registerVideo(ctx, options) {
   const ledger=createLedgerHost({dataDir:options.dataDir,videoService:service})
   ctx.effect(()=>()=>ledger.close())
   const models=createSpeechModelManager(options)
-  const sessions=createSpeechSessionHost({dataDir:options.dataDir,models})
+  const sessions=createSpeechSessionHost({dataDir:options.dataDir,models,onBusy:value=>service.ocrMedia?.onBusy?.(value)})
   const speechOwner=async request=>(await media.owner(request))||'local-owner'
   ctx.effect(()=>async()=>{await models.close();await sessions.dispose()})
   const conversation=videoConversation({service,media,headers:()=>ctx.connection.requestHeaders()})
@@ -342,5 +342,6 @@ export function registerVideo(ctx, options) {
     presentCall: () => ({ card: 'generic', title: '本机视频提取', kind: 'other' }),
   }))
   ctx.effect(() => () => service.close())
+  service.ocrMedia={owner:media.owner,snapshot:media.snapshot}
   return service
 }

@@ -1,8 +1,9 @@
 /** #142 local document-to-text; reuse workspace extraction and the Office OCR router. */
 import {spawn} from 'node:child_process'
-import {existsSync} from 'node:fs'
+import {existsSync,readFileSync} from 'node:fs'
 import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises'
-import {tmpdir} from 'node:os'
+import {tmpdir,homedir} from 'node:os'
+import {locks} from 'node:worker_threads'
 import {dirname,extname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {EXTRACTABLE_EXTENSIONS,MAX_EXTRACT_BYTES,extractFile,extractFileDetailed} from './extract.mjs'
@@ -35,7 +36,24 @@ export function officeRuntime() {
 
 /** Spawn the bundled OCR worker once; request may carry pages (原页号数组) for PDF page-level routing. */
 const contractModes=new Set(['validate_review_answer','parse_answerability','validate_grounding','build_collaboration'])
-export async function runOcrWorker(request,{signal}={}){
+export function paddleAssets(){
+ const home=process.env.JUSCITE_LAYOUT_HOME
+ const root=process.env.JUSCITE_PADDLEOCR_MODEL_ROOT||join(homedir(),'.paddlex','official_models')
+ const python=home&&join(home,'venv','Scripts','python.exe')
+ const packages=process.env.JUSCITE_OCR_V6_PACKAGES
+ if(!python||!existsSync(python))return
+ const site=packages||join(home,'venv','Lib','site-packages')
+ for(const [task,kind] of [['text_detection','det'],['text_recognition','rec']]){
+  const list=join(site,'paddlex','modules',task,'model_list.py')
+  if(!existsSync(list)||!readFileSync(list,'utf8').includes('PP-OCRv6_medium_'+kind))return
+ }
+ if(['det','rec'].every(kind=>existsSync(join(root,'PP-OCRv6_medium_'+kind,'inference.pdiparams'))))return {python,root,packages}
+}
+
+export async function runOcrWorker(request,{signal,onPage}={}){
+ const streaming=request.mode==='ocr_pages'
+ const inspecting=request.mode==='intake_probe'
+ signal?.throwIfAborted()
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
  const render=request.mode==='document_page'
@@ -47,14 +65,19 @@ export async function runOcrWorker(request,{signal}={}){
  const electronic=['profile','rows','search'].includes(request.mode)
  if(electronic&&!existsSync(runtime.python))throw failure('electronic_python_missing','电子表格读取所需的随包 Python 未安装',503)
  if(request.mode==='watermark'&&!existsSync(runtime.python))throw failure('material_watermark_unavailable','水印处理组件未装配',503)
- if(!render&&!contract&&!citation&&!electronic&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ if(!streaming&&!inspecting&&!render&&!contract&&!citation&&!electronic&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
-  const source=request.source
+  const paddle=streaming&&request.engine==='pp-ocrv6'
+  const assets=paddle&&paddleAssets()
+  if(paddle&&!assets)throw failure('ocr_v6_unavailable','本机未安装 PP-OCRv6 模型及运行环境',503)
+  if(streaming&&request.engine==='local'&&!existsSync(executable))throw failure('intake_ocr_unavailable','本机 OCR 组件未安装',503)
   const allowed=new Set(['systemroot','windir','path','pathext','comspec'])
   const environment={...Object.fromEntries(Object.entries(process.env).filter(([key])=>allowed.has(key.toLowerCase()))),TEMP:directory,TMP:directory,PYTHONDONTWRITEBYTECODE:'1',PYTHONIOENCODING:'utf-8'}
-  const value=await new Promise((resolve,reject)=>{
-   const child=spawn(runtime.python,['-I','-B','-X','utf8',worker],{stdio:['pipe','pipe','ignore'],windowsHide:true,env:environment,cwd:directory})
+  if(paddle)Object.assign(environment,{JUSCITE_OCR_V6_PACKAGES:assets.packages,USERPROFILE:directory,LOCALAPPDATA:directory,APPDATA:directory,JUSCITE_PADDLEOCR_MODEL_ROOT:assets.root,PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True',
+    PADDLE_PDX_CACHE_HOME:directory,PADDLE_HOME:directory,HF_HUB_OFFLINE:'1',FLAGS_allocator_strategy:'auto_growth',OMP_NUM_THREADS:'1'})
+  const run=()=>new Promise((resolve,reject)=>{
+   const child=spawn(paddle?assets.python:runtime.python,['-I','-B','-X','utf8',worker],{stdio:['pipe','pipe','ignore'],windowsHide:true,env:environment,cwd:directory})
    let stdout='',startError,stopping,timedOut=false
    const stop=()=>{
     if(child.exitCode!==null||child.signalCode!==null)return
@@ -67,10 +90,26 @@ export async function runOcrWorker(request,{signal}={}){
     })
     else{child.kill();stopping=Promise.resolve()}
    }
-   const timeout=setTimeout(()=>{timedOut=true;stop()},90000)
+   const timeout=setTimeout(()=>{timedOut=true;stop()},streaming?600000:90000)
    signal?.addEventListener('abort',stop,{once:true})
    child.on('error',error=>{startError=error})
-   child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{stdout+=chunk;if(stdout.length>2*1024*1024)stop()})
+   const limit=streaming||inspecting?32*1024*1024:2*1024*1024
+   let summary
+   child.stdout.setEncoding('utf8')
+   child.stdout.on('data',chunk=>{
+    if(stopping||signal?.aborted)return
+    stdout+=chunk
+    if(stdout.length>limit){startError=failure('intake_split_required','输出过大，请缩小范围后分批处理',413);stop();return}
+    if(!streaming)return
+    let end
+    try{
+     while((end=stdout.indexOf('\n'))!==-1&&!signal?.aborted){
+      const row=JSON.parse(stdout.slice(0,end));stdout=stdout.slice(end+1)
+      if('ok' in row)summary=row
+      else onPage?.(row)
+     }
+    }catch(error){startError=error;stop()}
+   })
    child.on('close',async code=>{
     clearTimeout(timeout);signal?.removeEventListener('abort',stop)
     if(stopping)await stopping
@@ -79,9 +118,10 @@ export async function runOcrWorker(request,{signal}={}){
      reject(failure(timedOut?'review_contract_timeout':'review_worker_failed',timedOut?'引用契约校验超时':'引用契约进程启动失败或输出异常',timedOut?504:502));return
     }
     if(timedOut){reject(failure('intake_ocr_timeout','本机OCR超时，请拆分文档后重试；原文未替换',504));return}
+    if(startError?.status){reject(startError);return}
     if(startError){reject(failure('intake_ocr_unavailable','随包本机OCR运行环境无法启动，请修复安装',503));return}
     let result
-    try{result=JSON.parse(stdout)}catch{if(contract){reject(failure('review_worker_failed','引用契约进程输出异常',502));return}reject(failure('intake_ocr_failed','本机OCR未正常完成，请核对文档或缩小文件后重试',502));return}
+    try{result=streaming&&summary?summary:JSON.parse(stdout)}catch{if(contract){reject(failure('review_worker_failed','引用契约进程输出异常',502));return}reject(failure('intake_ocr_failed','本机OCR未正常完成，请核对文档或缩小文件后重试',502));return}
     if(code!==0||!result.ok){reject(failure(result.code||'intake_ocr_failed',result.message||'本机OCR未完成，原文未替换',422));return}
     resolve(result)
    })
@@ -89,6 +129,7 @@ export async function runOcrWorker(request,{signal}={}){
    child.stdin.end(JSON.stringify({...request,documentRoot:runtime.document,executable,tessdata:join(runtime.office,'tesseract','tessdata'),...(citation?{eyeCiteRoot:join(runtime.office,'addons','eyecite','py311-site')}: {})}))
    if(signal?.aborted)stop()
   })
+  const value=await (paddle?locks.request('juscite:ppstructure:gpu0',{signal},run):run())
   if(render)value.image=await readFile(join(directory,'page.png'),'base64')
   return value
  }finally{await rm(directory,{recursive:true,force:true})}
@@ -216,4 +257,42 @@ export async function recognizeImageDocument(bytes,{signal}={},extension='.png')
   await writeFile(source,bytes,{mode:0o600})
   return await runOcrWorker({source},{signal})
  }finally{await rm(directory,{recursive:true,force:true})}
+}
+
+/** 仅读本地选件。已确认的文字页和需人工复核的图层分别记账。 */
+export async function probeFiles(inputs,{signal,waived=[]}={}) {
+ const sources=[], skipped=new Set(waived), seen=new Set()
+ const result={sources,read:0,unread:0,waived:0,visualPages:0}
+ for(const {name,sourceId,load} of inputs){
+  if(seen.has(sourceId))continue
+  seen.add(sourceId)
+  if(signal?.aborted){result.cancelled=true;break}
+  const source={name,sourceId,pages:[],readStatus:'unread'}
+  sources.push(source)
+  let dir
+  try{
+   const bytes=await load()
+   const ext=extname(name).toLowerCase()
+   if(!INTAKE_DOCUMENT_EXTENSIONS.includes(ext)||!bytes.length)throw failure('intake_document_invalid','类型不支持或为空')
+   if(bytes.length>MAX_EXTRACT_BYTES)throw failure('intake_split_required','单件超过 20MiB，请拆分')
+   dir=await mkdtemp(join(tmpdir(),'juscite-probe-file-'))
+   const options={mode:'intake_probe',source:join(dir,'source'+ext),waived:skipped.has(sourceId)}
+   if(ext==='.doc')options.docReader=join(officeRuntime().document,'..','skills','viz-timeline-master','scripts','read_doc.py')
+   else if(ext!=='.pdf'&&EXTRACTABLE_EXTENSIONS.includes(ext)){
+    const parsed=await extractIntakeDocument({name},{signal,stage:'local',original:bytes})
+    if(parsed.document.truncated||parsed.sourceText.length>100000)throw failure('intake_split_required','文字超限，请拆分')
+    options.text=parsed.sourceText
+   }
+   await writeFile(options.source,bytes,{mode:0o600,signal})
+   const {pages,visualPages}=await runOcrWorker(options,{signal})
+   source.pages=pages
+   source.readStatus=options.waived?'waived':visualPages?'unread':'read'
+   result.visualPages+=visualPages
+  }catch(error){
+   source.error=signal?.aborted?'intake_cancelled':error.code||'intake_probe_failed'
+   if(signal?.aborted)result.cancelled=true
+  }finally{if(dir)await rm(dir,{recursive:true,force:true})}
+  result[source.readStatus]++
+ }
+ return result
 }

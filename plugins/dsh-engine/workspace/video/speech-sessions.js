@@ -5,7 +5,7 @@ import {existsSync,mkdirSync,readFileSync} from 'node:fs'
 import {atomic,failure} from './speech-models.js'
 
 const script=new URL('./vendor/speech-sidecar/worker.cjs',import.meta.url)
-export function createSpeechSessionHost({dataDir,models,spawn=fork,decodeMs=30000,closeMs=5000}){
+export function createSpeechSessionHost({dataDir,models,spawn=fork,decodeMs=30000,closeMs=5000,onBusy}){
   const dir=join(dataDir,'video','speech-sessions')
   mkdirSync(dir,{recursive:true})
   const path=id=>join(dir,id+'.json')
@@ -85,7 +85,7 @@ export function createSpeechSessionHost({dataDir,models,spawn=fork,decodeMs=3000
       s.reply?.({type:'fault',error:'speech_cancelled'})
       await kill(s)
       s.log.state=state;s.log.error=error
-      if(live===s)live=null
+      if(live===s){live=null;onBusy?.(false)}
       save(s)
       return {state,error}
     })
@@ -128,6 +128,7 @@ export function createSpeechSessionHost({dataDir,models,spawn=fork,decodeMs=3000
       const s=live={log:{owner,id:randomUUID(),generation:randomUUID(),state:'opening',events:[]},
         cursor:0,queue:[],seq:0,consumed:0,failures:0,floor:0}
       try{
+        onBusy?.(true)
         save(s)
         s.path=await models.model()
         if(s.stopping)failure('speech_cancelled')
