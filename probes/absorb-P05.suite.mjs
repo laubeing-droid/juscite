@@ -5918,3 +5918,252 @@ section('P05-W12','知识库问答、引用定位与多库作答',async()=>{
 
   }finally{await rig.close()}
 })
+
+section('P05-W13','知识检索状态、同库诊断与离线评估',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const {join}=await import('node:path')
+  const {readFileSync,readdirSync,writeFileSync,existsSync}=await import('node:fs')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  let rig,dir,received=0
+  const allowed=port=>!!rig&&(String(port)===new URL(rig.base).port||dir&&existsSync(dir)&&readdirSync(dir).some(f=>f.startsWith('.ks-ready-')&&String(port)===readFileSync(join(dir,f),'utf8').trim()))
+  const old=new Map(['JUSCITE_KS_NODE'].map(k=>[k,process.env[k]]))
+  function guard(...args){
+    const a=Array.isArray(args[0])?args[0][0]:args[0]
+    if(a?.host!=='127.0.0.1'||!allowed(a.port))throw Error('K13 blocked')
+    return connect.apply(this,args)
+  }
+  try{
+    mock.disableNetConnect();setGlobalDispatcher(mock);Socket.prototype.connect=guard
+    globalThis.fetch=(url,init)=>{
+      const u=new URL(url.url||url)
+      if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||!allowed(u.port))throw Error('K13 blocked')
+      return original(url,{...init,dispatcher,redirect:'error'})
+    }
+    assert.equal(getGlobalDispatcher(),mock)
+    assert.throws(()=>globalThis.fetch('https://synthetic.invalid'),/blocked/)
+    assert.throws(()=>guard({host:'192.0.2.1',port:1}),/blocked/)
+    console.log('K13 pre-mount isolation verified')
+    const {absorbRig}=await import('./absorb-rig.mjs')
+    process.env.JUSCITE_KS_NODE=process.execPath
+  rig=await absorbRig({prefix:'diagnostics-',plugins:[],domain:'knowledge',
+    toolOwner:'juscite.bridge.juscite-knowledge',assertOutbound(domain){assert.equal(domain,'127.0.0.1')},
+    async extra(req,res,url){
+      if(url.pathname==='/v1/chat/completions'){
+        received++;let raw=''
+        for await(const part of req)raw+=part
+        const {messages,stream}=JSON.parse(raw)
+        const label=messages.at(-1).content.includes('合成甲条款')?'甲':'乙'
+        const content=messages[0].content.includes('knowledge base analyst')?'合成条款提取方案':
+          '<<<FILE path="wiki/sources/'+(label==='甲'?'a':'b')+'.md">>>\n---\ntype: source\ntitle: 合成页'+label+'\nsources: ["'+label+'.txt"]\n---\n\nALPHA130 证据目录 第十条 合成'+label+'条款。'+(label==='甲'?' ONLYA130 [[b]]':'')+'\n<<<END>>>'
+        const reply={id:'local',model:'synthetic',created:1,choices:[{index:0,finish_reason:'stop',
+          [stream?'delta':'message']:{role:'assistant',content}}],usage:{prompt_tokens:10,completion_tokens:60,total_tokens:70}}
+        res.setHeader('content-type',stream?'text/event-stream':'application/json')
+        res.end(stream?'data: '+JSON.stringify(reply)+'\n\ndata: [DONE]\n\n':JSON.stringify(reply))
+        return true
+      }
+      return false
+    }})
+    const {api,request,tool}=rig
+    dir=join(process.env.DSH_HOME,'data','dsh-plugins','knowledge','data')
+    const mount=async(ragEnabled=true)=>{
+      const mounted=await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/knowledge'),{config:{
+        ragEnabled,llm:{baseUrl:rig.base+'/v1',model:'synthetic',apiKey:'fake'}}})
+      assert.equal(mounted[0].status,'started',JSON.stringify(mounted))
+    }
+    const disabledQuery={query:'ALPHA130'}
+    await mount(false)
+    assert.equal((await api('/search',disabledQuery)).meta.state,'rag_disabled')
+    assert.equal((await tool('knowledge_search',disabledQuery)).state,'rag_disabled')
+    await rig.reopen()
+    await mount()
+    const diagnostic='/diagnostics/retrieve',compare='/diagnostics/compare'
+    assert.equal((await api(diagnostic,disabledQuery)).state,'wiki_not_ready')
+    assert.equal((await request('/search',disabledQuery)).body.state,'rag_disabled')
+    await assert.rejects(tool('knowledge_search',disabledQuery),/knowledge_wiki_not_initialized/)
+    assert.equal((await api('/status',{})).wiki,null)
+    assert.equal((await request('/status',{wiki_id:''})).status,400)
+
+    const ks=async(path,body)=>{
+      const ready=readdirSync(dir).find(f=>f.startsWith('.ks-ready-'))
+      const port=Number(readFileSync(join(dir,ready),'utf8'))
+      const r=await fetch('http://127.0.0.1:'+port+'/v3/wiki/'+path,{method:'POST',
+        headers:{'content-type':'application/json','x-tdai-service-id':'juscite'},body:JSON.stringify({team_id:'local',...body})})
+      const result=await r.json()
+      assert.equal(result.code,0,JSON.stringify(result))
+      return result.data
+    }
+    const files=['甲','乙'].map(label=>({filename:label+'.txt',content:('第十条 合成'+label+'条款。').repeat(90),encoding:'utf8'}))
+    const uploaded=await api('/upload',{files})
+    assert.equal(uploaded.uploaded,2)
+    assert.ok(uploaded.wiki_id&&!uploaded.jobId&&('queued' in uploaded))
+    const {wiki_id}=uploaded
+    let state
+    for(let i=0;i<80;i++){
+      state=(await api('/status',{})).wiki
+      if(['failed','error','ready'].includes(state?.status))break
+      await delay(100)
+    }
+    assert.equal(state?.status,'ready',JSON.stringify(state))
+    const {DatabaseSync}=await import('node:sqlite')
+    const graph=(await ks('create',{name:'只含本地派生物'})).wiki_id
+    const pending=(await ks('create',{name:'排队'})).wiki_id
+    await ks('page/write',{wiki_id:graph,pages:[{ref:'a',content:'图跳入口 NODE130 [[b]]'},{ref:'b',content:'图跳之外不应命中'}]})
+    const registry=new DatabaseSync(join(dir,'knowledge.db'))
+    try{
+      const set=registry.prepare("UPDATE knowledge_wiki SET status=? WHERE wiki_id=?")
+      set.run('pending',pending);set.run('ready',graph)
+    }finally{registry.close()}
+    await rig.reopen()
+    await mount()
+    assert.equal((await api('/status',{})).wiki.status,'ready')
+    const query={wiki_id,query:'ALPHA130',limit:8,hop:0}
+    const direct=await api('/search',query)
+    const defaultResult=await api('/search',{query:query.query})
+    assert.equal(defaultResult.wiki_id,wiki_id)
+    assert.deepEqual(defaultResult.results,direct.results)
+    assert.equal(direct.state,'ready')
+    const paths=direct.results.map(v=>v.path)
+    assert.ok(paths.length>=2&&paths.length<=8)
+    assert.ok(paths.some(p=>p.includes('合成页甲')))
+    const match=await tool('knowledge_search',query)
+    assert.deepEqual(match.results,direct.results)
+    assert.deepEqual(match.links,direct.links)
+    const page=await api('/pages/read',{wiki_id,refs:[paths.find(p=>p.includes('合成页甲'))]})
+    assert.match(page.items[0].content,/合成甲条款/)
+    const source=await api('/raw/read',{wiki_id,filenames:['甲.txt']})
+    assert.equal(Buffer.from(source.items[0].content,'base64').toString(),files[0].content)
+    for(const [test,expected] of [[{...query,wiki_id:pending},'index_pending'],[{...query,query:'notpresentZZ000'},'ready_no_hits']]){
+      const ui=await api('/search',test),response=await tool('knowledge_search',test)
+      assert.equal(ui.meta.state,expected);assert.equal(response.state,expected)
+      assert.deepEqual(response.results,[]);assert.equal(response.count,0)
+      assert.equal(response.hint,ui.hint)
+    }
+    assert.equal((await tool('knowledge_status',{wiki_id:pending})).state,'index_pending')
+    assert.equal((await api(diagnostic,{...query,wiki_id:pending})).state,'wiki_not_ready')
+    assert.equal((await api(diagnostic,{...query,wiki_id:'missing'})).state,'wiki_not_ready')
+    assert.equal((await request('/search',{query:' '})).status,400)
+    assert.equal((await request('/search',{...query,wiki_id:'missing'})).status,400)
+    assert.equal((await request(diagnostic,{...query,hop:6})).status,400)
+    assert.equal((await request(diagnostic,{...query,query:''})).body.state,'invalid_query')
+    const diag=await api(diagnostic,query)
+    assert.deepEqual(diag.forwarded,{limit:8,hop:0})
+    assert.equal(diag.hitCount,paths.length)
+    assert.equal(diag.rejectionReasons,'不可得')
+    assert.doesNotMatch(JSON.stringify(diag),/ALPHA130|snippet/)
+    const cmp={wiki_id:graph,query:'NODE130',limit:8}
+    const result=await api(compare,cmp)
+    console.log('graph',JSON.stringify(result))
+    assert.ok(result.comparable&&result.noImmutableSnapshot)
+    assert.deepEqual(result.plans.map(p=>p.hop),[0,2])
+    assert.equal(result.plans[0].paths.length,1)
+    assert.equal(result.plans[1].only.length,1)
+    assert.deepEqual(result.intersection,result.plans[0].paths)
+    assert.deepEqual(await api(compare,cmp),result)
+    assert.equal((await request(compare,{...cmp,plans:[{hop:0},{hop:0}]})).status,400)
+    assert.deepEqual((await api(compare,{...cmp,query:'nothingzz000'})).intersection,[])
+    const safe=globalThis.fetch
+    let sent=[]
+    try{
+      globalThis.fetch=(url,opts)=>{
+        if(new URL(url).pathname==='/v3/wiki/search'){
+          const command=JSON.parse(opts.body)
+          sent.push(command)
+          if(command.hop===2)return Promise.resolve(Response.json({code:503,message:'synthetic_secret'},{status:503}))
+        }
+        return safe(url,opts)
+      }
+      const fault=await api(compare,cmp)
+      assert.deepEqual(sent,[0,2].map(hop=>({team_id:'local',...cmp,hop})))
+      assert.equal(fault.comparable,false)
+      assert.equal(fault.failedBranch,2)
+      assert.ok(!('intersection' in fault))
+      assert.doesNotMatch(JSON.stringify(fault),/synthetic_secret/)
+    }finally{globalThis.fetch=safe}
+
+    const {spawnSync}=await import('node:child_process')
+    const {mkdirSync}=await import('node:fs')
+    const cli=join(rig.repo,'plugins/dsh-engine/knowledge/source-free-eval.mjs')
+    const jsonl=join(rig.root,'checks.jsonl'),out=join(rig.root,'reports'),report=join(out,'metrics.json')
+    mkdirSync(out)
+    const questions=[
+      {id:'first',query:query.query,expected_paths:[paths[0]]},
+      {id:'second',query:query.query,expected_paths:[paths[1]]},
+      {id:'empty',query:'NORESULT13Z',expected_empty:true},
+      {id:'forbidden',query:query.query,forbidden_paths:[paths[0]]},
+      {id:'miss',query:'NORESULT13Z',expected_paths:[paths[0]]}
+    ]
+    const doEval=(rows,expectedError,id=wiki_id,limit=8)=>{
+      writeFileSync(jsonl,typeof rows==='string'?rows:rows.map(v=>JSON.stringify(v)).join('\n'))
+      const allowed=[cli,jsonl,out,join(dir,'knowledge.db'),join(dir,'juscite','local',id,'index.db')]
+      const proc=spawnSync(process.execPath,['--permission',...allowed.map(f=>'--allow-fs-read='+f),'--allow-fs-write='+out,
+        cli,'--data-dir',dir,'--cases',jsonl,'--wiki',id,'--limit',String(limit),'--report',report],{
+        windowsHide:true,shell:false,timeout:20000,encoding:'utf8',env:{SystemRoot:process.env.SystemRoot,TEMP:rig.root,TMP:rig.root}})
+      if(proc.error)throw proc.error
+      if(expectedError){
+        assert.equal(proc.status,1,proc.stderr);assert.ok(proc.stderr.includes('source_free_eval:'+expectedError),proc.stderr)
+        return
+      }
+      assert.equal(proc.status,0,proc.stderr)
+      return JSON.parse(readFileSync(report,'utf8'))
+    }
+    const previous=received
+    const scored=doEval(questions)
+    assert.deepEqual(scored.cases[0].paths,paths)
+    assert.deepEqual(scored.cases.map(row=>row.rank),[1,2,null,null,null])
+    assert.deepEqual(scored.summary,{total:5,ranked:3,retrievalRate:.8,constraintRate:.8,passRate:.6,hitAt1:1/3,mrr:.5})
+    assert.doesNotMatch(JSON.stringify(scored),/ALPHA130|snippet|合成甲条款/)
+    assert.deepEqual(doEval(questions),scored)
+    console.log('KS rank and offline read-only',scored.summary)
+    const cjk=(await api('/search',{...query,query:'证据目录'})).results.map(r=>r.path)
+    assert.ok(cjk.length>0)
+    assert.deepEqual(doEval([{id:'cjk',query:'证据目录',expected_paths:cjk}]).cases[0].paths,cjk)
+    const success=readFileSync(report,'utf8')
+    doEval('{','invalid_json_line_1')
+    doEval('','empty_cases')
+    doEval([questions[0],questions[0]],'duplicate_id')
+    doEval([{id:'no',query:'no'}],'missing_assertion')
+    doEval([{...questions[0],expected_empty:true}],'contradictory_assertions')
+    doEval(questions,'invalid_limit',wiki_id,101)
+    doEval(questions,'wiki_not_ready',pending)
+    doEval(questions.slice(-1),'anchor_lost')
+    writeFileSync(report+'.lock','in progress')
+    doEval(questions,'report_busy')
+    assert.equal(readFileSync(report,'utf8'),success)
+    assert.equal(received,previous)
+    const readme=readFileSync(join(rig.repo,'plugins/dsh-engine/knowledge/README.md'),'utf8')
+    for(const word of ['检索档案','语义发现边界','没有安装 Qdrant','train','activate','rollback','ONNX','交叉编码重排'])assert.ok(readme.includes(word))
+    const {evaluate}=await import('../plugins/dsh-engine/knowledge/source-free-eval.mjs')
+    let checks=0
+    assert.throws(()=>evaluate([{id:'one',query:'q',expected:['a'],forbidden:[]}],()=>++checks===3?[]:['a'],()=>1),/anchor_lost/)
+    const online=await tool('knowledge_status',{wiki_id})
+    assert.ok(online.ks.ok&&online.ks.pid>1&&online.ks.pid!==process.pid)
+    assert.ok(allowed(online.ks.port))
+    process.kill(online.ks.pid)
+    await delay(200)
+    const offline=await request('/search',query)
+    assert.equal(offline.status,503)
+    assert.equal(offline.body.meta.state,'ks_unavailable')
+    assert.doesNotMatch(JSON.stringify(offline.body),/port=|ECONN|127\.0\.0\.1/)
+    const stopped=await api(diagnostic,query)
+    assert.equal(stopped.state,'ks_unavailable')
+    assert.doesNotMatch(JSON.stringify(stopped),/port=|ECONN|127\.0\.0\.1/)
+    await assert.rejects(tool('knowledge_search',query),/knowledge_unreachable: ks_unavailable/)
+    assert.equal((await tool('knowledge_status',{})).state,'ks_unavailable')
+
+
+  }finally{
+    try{await rig?.close()}
+    finally{
+      for(const [name,value] of old)if(value===undefined)delete process.env[name];else process.env[name]=value
+      globalThis.fetch=original;Socket.prototype.connect=connect;setGlobalDispatcher(dispatcher);await mock.close()
+      assert.equal(getGlobalDispatcher(),dispatcher)
+      assert.equal(globalThis.fetch,original)
+      assert.equal(Socket.prototype.connect,connect)
+      console.log('K13 restored')
+    }
+  }
+})

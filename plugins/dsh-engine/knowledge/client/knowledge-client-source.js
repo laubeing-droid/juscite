@@ -89,6 +89,7 @@ export function verifyQuote(value, quote, candidate = false) {
           var parsed = null;
           try { parsed = result && result.body ? JSON.parse(result.body) : null; } catch (e) { parsed = null; }
           if (!result || !result.ok) {
+            if(parsed?.state)throw Object.assign(new Error(parsed.hint||parsed.state),{state:parsed.state});
             throw new Error((parsed && parsed.error) || (result && result.body) || ('请求失败：' + (result && result.status)));
           }
           return parsed;
@@ -273,6 +274,7 @@ export function verifyQuote(value, quote, candidate = false) {
       var st = props.status; // null | {ksOk, wikiStatus, pageCount}
       var text; var color;
       if (!st) { text = '状态…'; color = C.muted; }
+      else if(st.state&&st.state!=='ready'){text=st.hint;color=st.ksOk?C.muted:C.danger;}
       else if (!st.ksOk) { text = '服务不可达'; color = C.danger; }
       else if (!st.wikiStatus) { text = '空库'; color = C.muted; }
       else { text = String(st.wikiStatus) + (st.pageCount != null ? ' · ' + st.pageCount + ' 页' : ''); color = st.wikiStatus === 'ready' ? C.accent : (st.wikiStatus === 'failed' ? C.danger : C.muted); }
@@ -685,7 +687,9 @@ export function verifyQuote(value, quote, candidate = false) {
             wikiIdRef.current = data.wiki.wiki_id;
             setWikiId(data.wiki.wiki_id); // P14-W71 追加：渲染态镜像，供投票行使用。
           }
-          setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+          setStatus({ state:data.state,hint:data.hint,ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+          if(!data.wiki){wikiIdRef.current=null;setWikiId(null);}
+          return data;
         });
       }, []);
 
@@ -696,7 +700,7 @@ export function verifyQuote(value, quote, candidate = false) {
       }, []);
 
       useEffect(function () {
-        refreshStatus().then(function () { return refreshPages(); }).catch(function (err) {
+        refreshStatus().then(function (data) { if(data?.wiki)return refreshPages(); setPages([]); }).catch(function (err) {
           setError(String(err && err.message ? err.message : err));
         });
       }, [refreshStatus, refreshPages]);
@@ -709,7 +713,7 @@ export function verifyQuote(value, quote, candidate = false) {
           if (!liveRef.current) return;
           tries += 1;
           api('/status', {}).then(function (data) {
-            setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+            setStatus({ state:data.state,hint:data.hint,ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
             var st = data && data.wiki ? data.wiki.status : null;
             if (st === 'ready') { setDistill('蒸馏完成'); refreshPages().catch(function () {}); return; }
             if (st === 'failed') { setDistill('蒸馏失败' + (data.wiki && data.wiki.error ? '：' + data.wiki.error : '')); return; }
@@ -882,6 +886,18 @@ export function verifyQuote(value, quote, candidate = false) {
       }, [feedback, fbForm]);
 
       // ---- 检索 ----
+      const [diagnostic,setDiagnostic]=useState(null),[devWiki,setDevWiki]=useState('')
+      useEffect(()=>{setDiagnostic(null)},[query,devWiki,wikiId])
+      const [devLimit,setDevLimit]=useState(8),[devHop,setDevHop]=useState(0)
+      async function inspectSearch(mode){
+        const id=devWiki.trim()||wikiId||undefined
+        setBusy(true);setError('');setDiagnostic(null)
+        try{
+          const result=await api('/diagnostics/'+mode,{wiki_id:id,query:query.trim(),limit:Number(devLimit),
+            ...(mode==='retrieve'?{hop:Number(devHop)}:{})})
+          if(liveRef.current)setDiagnostic(result)
+        }catch(e){setError(e.message)}finally{if(liveRef.current)setBusy(false)}
+      }
       var doSearch = useCallback(function () {
         var q = query.trim();
         if (!q || busy) return;
@@ -889,9 +905,9 @@ export function verifyQuote(value, quote, candidate = false) {
         setFeedback(null); // P12-W19 追加：新搜索发出后旧回执按钮立即禁用。
         api('/search', { query: q, limit: 20 }).then(function (data) {
           setResults(data || { count: 0, results: [] });
-          issueFeedbackForResults(data); // P12-W19 追加：对当次结果签发反馈回执。
+          if(data?.results?.length)issueFeedbackForResults(data); // P12-W19 追加：对当次结果签发反馈回执。
         }).catch(function (err) {
-          setResults({ count: 0, results: [] });
+          setResults({ count: 0, results: [],state:err.state,hint:err.state?err.message:"检索未完成" });
           setError(String(err && err.message ? err.message : err));
         }).finally(function () { if (liveRef.current) setBusy(false); });
       }, [query, busy, issueFeedbackForResults]);
@@ -941,6 +957,7 @@ export function verifyQuote(value, quote, candidate = false) {
           attempt = attempt || 0;
           dlog({ step: 'search', attempt: attempt, count: data && data.count, hits: data && data.results ? data.results.length : null });
           if ((data && data.count) > 0) return data;
+          if(data?.state&&data.state!=='ready_no_hits')throw new Error(data.hint||data.state);
           if (!(data && data.results) || attempt >= 3) return data;
           return new Promise(function (r) { setTimeout(r, 3000); }).then(function () {
             return api('/search', { query: q, limit: 8 }).then(function (d2) { return searchWithRetry(d2, attempt + 1); });
@@ -959,7 +976,7 @@ export function verifyQuote(value, quote, candidate = false) {
             var parts = items.map(function (it) { return pageTextOf(it).slice(0, 1600); }).filter(Boolean);
             contextText = parts.join('\n\n---\n\n').slice(0, 4000) || contextText;
             citations = top.map(function (s, i) {
-              return '[来源 ' + (i + 1) + '] ' + String(s.title || s.path) + '（' + String(s.path) + '，相关度 ' + Math.round((s.score || 0) * 100) + '%）';
+              return '[来源 ' + (i + 1) + '] ' + String(s.title || s.path) + '（' + String(s.path) + (s.score!=null?'，本次检索分 '+s.score:'')+'）';
             }).join('\n') || citations;
             return null;
           });
@@ -1143,14 +1160,14 @@ export function verifyQuote(value, quote, candidate = false) {
       var resultRows = null;
       if (results) {
         var hits = results.results || [];
-        resultRows = h('div', { 'data-kb-search-results': '', style: { paddingBottom: 8 } },
-          h('div', { style: { fontSize: 11, color: C.muted, padding: '0 2px 4px' } }, '检索命中 ' + (results.count || hits.length) + ' 条'),
-          hits.length === 0 ? h('div', { style: { fontSize: 11.5, color: C.muted, padding: '2px 2px 6px' } }, '无命中。可先在上方上传资料并等蒸馏完成。') : null,
+        resultRows = h('div', { 'data-kb-search-results': '', 'data-kb-state':results.state, style: { paddingBottom: 8 } },
+          hits.length>0&&h('div', { style: { fontSize: 11, color: C.muted, padding: '0 2px 4px' } }, '检索命中 ' + (results.count || hits.length) + ' 条'),
+          hits.length === 0 ? h('div', { style: { fontSize: 11.5, color: C.muted, padding: '2px 2px 6px' } }, results.hint||'本次未返回结果，知识库状态未确认') : null,
           hits.map(function (s, i) {
             return h(Row, {
               key: 'r' + i, tag: 'search', icon: svg(I_DOC, 13),
               title: String(s.title || s.path || ('结果 ' + (i + 1))),
-              subtitle: (s.score != null ? '相关度 ' + Math.round(s.score * 100) + '% · ' : '') + String(s.snippet || s.path || '').slice(0, 60),
+              subtitle: (s.score != null ? '本次检索分 ' + s.score + ' · ' : '') + String(s.snippet || s.path || '').slice(0, 60),
               onClick: function () { openPage(String(s.path), String(s.title || s.path)); }
             });
           }),
@@ -1184,6 +1201,22 @@ export function verifyQuote(value, quote, candidate = false) {
       var libraryView = h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', flex: 1 } },
         uploadBlock,
         searchBlock,
+        !expanded&&h('details',{'data-kb-dev':'',style:{paddingBottom:8}},
+          h('summary',null,'开发者模式 · 只读检索诊断'),
+          h('p',null,'采用上方查询词，仅查本机，不创建知识库或保存诊断词。下方显示最近一次结果。'),
+          h('label',null,'知识库 ID ',h('input',{value:devWiki,placeholder:wikiId||'当前默认库',onChange:e=>setDevWiki(e.target.value)})),
+          h('label',null,' 返回上限 ',h('input',{type:'number',min:1,max:100,value:devLimit,onChange:e=>setDevLimit(e.target.value)})),
+          h('label',null,' 图跳数 ',h('input',{type:'number',min:0,max:5,value:devHop,onChange:e=>setDevHop(e.target.value)})),
+          h('button',{type:'button',disabled:busy||!query.trim(),onClick:()=>inspectSearch('retrieve')},'诊断本次检索'),
+          h('button',{type:'button',disabled:busy||!query.trim()||!(devWiki.trim()||wikiId),onClick:()=>inspectSearch('compare')},'对照 0 跳与 2 跳'),
+          diagnostic&&h('div',{role:'status','data-kb-diagnostic':diagnostic.state},
+            diagnostic.wiki_id&&h('p',null,'目标库 '+diagnostic.wiki_id),
+            h('p',null,diagnostic.hint,' ',diagnostic.notice||''),
+            diagnostic.forwarded&&h('p',null,'实际转发上限 '+diagnostic.forwarded.limit+'，图跳数 '+diagnostic.forwarded.hop+'，命中 '+(diagnostic.hitCount??'未知')+'。候选拒绝原因不可得。'),
+            diagnostic.comparable===false&&h('p',null,'不可比较，失败分支 '+diagnostic.failedBranch),
+            diagnostic.plans?.map(plan=>h('section',{key:plan.hop},h('strong',null,plan.hop+' 跳，返回上限 '+plan.limit+'，命中 '+plan.hitCount),
+              h('ol',null,plan.paths.map((path,i)=>h('li',{key:i},path))),h('p',null,'独有页 '+(plan.only.join('、')||'无')))),
+            diagnostic.intersection&&h('p',null,'共同页 '+(diagnostic.intersection.join('、')||'无')))),
         advancedBlock,
         resultRows,
         h(CapsulePanel,{results}),

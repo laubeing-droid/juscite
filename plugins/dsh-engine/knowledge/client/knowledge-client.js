@@ -497,6 +497,7 @@ function rt(path, method, body) {
       parsed = null;
     }
     if (!result || !result.ok) {
+      if (parsed?.state) throw Object.assign(new Error(parsed.hint || parsed.state), { state: parsed.state });
       throw new Error(parsed && parsed.error || result && result.body || "\u8BF7\u6C42\u5931\u8D25\uFF1A" + (result && result.status));
     }
     return parsed;
@@ -679,6 +680,9 @@ function StatusPill(props) {
   if (!st) {
     text = "\u72B6\u6001\u2026";
     color = C.muted;
+  } else if (st.state && st.state !== "ready") {
+    text = st.hint;
+    color = st.ksOk ? C.muted : C.danger;
   } else if (!st.ksOk) {
     text = "\u670D\u52A1\u4E0D\u53EF\u8FBE";
     color = C.danger;
@@ -1224,7 +1228,12 @@ function KnowledgeApp({ navigationTarget } = {}) {
         wikiIdRef.current = data.wiki.wiki_id;
         setWikiId(data.wiki.wiki_id);
       }
-      setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+      setStatus({ state: data.state, hint: data.hint, ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+      if (!data.wiki) {
+        wikiIdRef.current = null;
+        setWikiId(null);
+      }
+      return data;
     });
   }, []);
   var refreshPages = useCallback(function() {
@@ -1233,8 +1242,9 @@ function KnowledgeApp({ navigationTarget } = {}) {
     });
   }, []);
   useEffect2(function() {
-    refreshStatus().then(function() {
-      return refreshPages();
+    refreshStatus().then(function(data) {
+      if (data?.wiki) return refreshPages();
+      setPages([]);
     }).catch(function(err) {
       setError(String(err && err.message ? err.message : err));
     });
@@ -1246,7 +1256,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       if (!liveRef.current) return;
       tries += 1;
       api("/status", {}).then(function(data) {
-        setStatus({ ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
+        setStatus({ state: data.state, hint: data.hint, ksOk: Boolean(data && data.ks && data.ks.ok), wikiStatus: data && data.wiki ? data.wiki.status : null, pageCount: data && data.wiki ? data.wiki.page_count : null });
         var st = data && data.wiki ? data.wiki.status : null;
         if (st === "ready") {
           setDistill("\u84B8\u998F\u5B8C\u6210");
@@ -1446,6 +1456,30 @@ function KnowledgeApp({ navigationTarget } = {}) {
       setFeedback(Object.assign({}, feedback, { busy: false, error: String(err && err.message ? err.message : err) }));
     });
   }, [feedback, fbForm]);
+  const [diagnostic, setDiagnostic] = useState2(null), [devWiki, setDevWiki] = useState2("");
+  useEffect2(() => {
+    setDiagnostic(null);
+  }, [query, devWiki, wikiId]);
+  const [devLimit, setDevLimit] = useState2(8), [devHop, setDevHop] = useState2(0);
+  async function inspectSearch(mode) {
+    const id = devWiki.trim() || wikiId || void 0;
+    setBusy(true);
+    setError("");
+    setDiagnostic(null);
+    try {
+      const result = await api("/diagnostics/" + mode, {
+        wiki_id: id,
+        query: query.trim(),
+        limit: Number(devLimit),
+        ...mode === "retrieve" ? { hop: Number(devHop) } : {}
+      });
+      if (liveRef.current) setDiagnostic(result);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      if (liveRef.current) setBusy(false);
+    }
+  }
   var doSearch = useCallback(function() {
     var q = query.trim();
     if (!q || busy) return;
@@ -1455,9 +1489,9 @@ function KnowledgeApp({ navigationTarget } = {}) {
     setFeedback(null);
     api("/search", { query: q, limit: 20 }).then(function(data) {
       setResults(data || { count: 0, results: [] });
-      issueFeedbackForResults(data);
+      if (data?.results?.length) issueFeedbackForResults(data);
     }).catch(function(err) {
-      setResults({ count: 0, results: [] });
+      setResults({ count: 0, results: [], state: err.state, hint: err.state ? err.message : "\u68C0\u7D22\u672A\u5B8C\u6210" });
       setError(String(err && err.message ? err.message : err));
     }).finally(function() {
       if (liveRef.current) setBusy(false);
@@ -1510,6 +1544,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       attempt = attempt || 0;
       dlog({ step: "search", attempt, count: data && data.count, hits: data && data.results ? data.results.length : null });
       if ((data && data.count) > 0) return data;
+      if (data?.state && data.state !== "ready_no_hits") throw new Error(data.hint || data.state);
       if (!(data && data.results) || attempt >= 3) return data;
       return new Promise(function(r) {
         setTimeout(r, 3e3);
@@ -1536,7 +1571,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
         }).filter(Boolean);
         contextText = parts.join("\n\n---\n\n").slice(0, 4e3) || contextText;
         citations = top.map(function(s, i) {
-          return "[\u6765\u6E90 " + (i + 1) + "] " + String(s.title || s.path) + "\uFF08" + String(s.path) + "\uFF0C\u76F8\u5173\u5EA6 " + Math.round((s.score || 0) * 100) + "%\uFF09";
+          return "[\u6765\u6E90 " + (i + 1) + "] " + String(s.title || s.path) + "\uFF08" + String(s.path) + (s.score != null ? "\uFF0C\u672C\u6B21\u68C0\u7D22\u5206 " + s.score : "") + "\uFF09";
         }).join("\n") || citations;
         return null;
       });
@@ -1826,16 +1861,16 @@ function KnowledgeApp({ navigationTarget } = {}) {
     var hits = results.results || [];
     resultRows = h2(
       "div",
-      { "data-kb-search-results": "", style: { paddingBottom: 8 } },
-      h2("div", { style: { fontSize: 11, color: C.muted, padding: "0 2px 4px" } }, "\u68C0\u7D22\u547D\u4E2D " + (results.count || hits.length) + " \u6761"),
-      hits.length === 0 ? h2("div", { style: { fontSize: 11.5, color: C.muted, padding: "2px 2px 6px" } }, "\u65E0\u547D\u4E2D\u3002\u53EF\u5148\u5728\u4E0A\u65B9\u4E0A\u4F20\u8D44\u6599\u5E76\u7B49\u84B8\u998F\u5B8C\u6210\u3002") : null,
+      { "data-kb-search-results": "", "data-kb-state": results.state, style: { paddingBottom: 8 } },
+      hits.length > 0 && h2("div", { style: { fontSize: 11, color: C.muted, padding: "0 2px 4px" } }, "\u68C0\u7D22\u547D\u4E2D " + (results.count || hits.length) + " \u6761"),
+      hits.length === 0 ? h2("div", { style: { fontSize: 11.5, color: C.muted, padding: "2px 2px 6px" } }, results.hint || "\u672C\u6B21\u672A\u8FD4\u56DE\u7ED3\u679C\uFF0C\u77E5\u8BC6\u5E93\u72B6\u6001\u672A\u786E\u8BA4") : null,
       hits.map(function(s, i) {
         return h2(Row, {
           key: "r" + i,
           tag: "search",
           icon: svg(I_DOC, 13),
           title: String(s.title || s.path || "\u7ED3\u679C " + (i + 1)),
-          subtitle: (s.score != null ? "\u76F8\u5173\u5EA6 " + Math.round(s.score * 100) + "% \xB7 " : "") + String(s.snippet || s.path || "").slice(0, 60),
+          subtitle: (s.score != null ? "\u672C\u6B21\u68C0\u7D22\u5206 " + s.score + " \xB7 " : "") + String(s.snippet || s.path || "").slice(0, 60),
           onClick: function() {
             openPage(String(s.path), String(s.title || s.path));
           }
@@ -1877,6 +1912,33 @@ function KnowledgeApp({ navigationTarget } = {}) {
     { style: { display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto", flex: 1 } },
     uploadBlock,
     searchBlock,
+    !expanded && h2(
+      "details",
+      { "data-kb-dev": "", style: { paddingBottom: 8 } },
+      h2("summary", null, "\u5F00\u53D1\u8005\u6A21\u5F0F \xB7 \u53EA\u8BFB\u68C0\u7D22\u8BCA\u65AD"),
+      h2("p", null, "\u91C7\u7528\u4E0A\u65B9\u67E5\u8BE2\u8BCD\uFF0C\u4EC5\u67E5\u672C\u673A\uFF0C\u4E0D\u521B\u5EFA\u77E5\u8BC6\u5E93\u6216\u4FDD\u5B58\u8BCA\u65AD\u8BCD\u3002\u4E0B\u65B9\u663E\u793A\u6700\u8FD1\u4E00\u6B21\u7ED3\u679C\u3002"),
+      h2("label", null, "\u77E5\u8BC6\u5E93 ID ", h2("input", { value: devWiki, placeholder: wikiId || "\u5F53\u524D\u9ED8\u8BA4\u5E93", onChange: (e) => setDevWiki(e.target.value) })),
+      h2("label", null, " \u8FD4\u56DE\u4E0A\u9650 ", h2("input", { type: "number", min: 1, max: 100, value: devLimit, onChange: (e) => setDevLimit(e.target.value) })),
+      h2("label", null, " \u56FE\u8DF3\u6570 ", h2("input", { type: "number", min: 0, max: 5, value: devHop, onChange: (e) => setDevHop(e.target.value) })),
+      h2("button", { type: "button", disabled: busy || !query.trim(), onClick: () => inspectSearch("retrieve") }, "\u8BCA\u65AD\u672C\u6B21\u68C0\u7D22"),
+      h2("button", { type: "button", disabled: busy || !query.trim() || !(devWiki.trim() || wikiId), onClick: () => inspectSearch("compare") }, "\u5BF9\u7167 0 \u8DF3\u4E0E 2 \u8DF3"),
+      diagnostic && h2(
+        "div",
+        { role: "status", "data-kb-diagnostic": diagnostic.state },
+        diagnostic.wiki_id && h2("p", null, "\u76EE\u6807\u5E93 " + diagnostic.wiki_id),
+        h2("p", null, diagnostic.hint, " ", diagnostic.notice || ""),
+        diagnostic.forwarded && h2("p", null, "\u5B9E\u9645\u8F6C\u53D1\u4E0A\u9650 " + diagnostic.forwarded.limit + "\uFF0C\u56FE\u8DF3\u6570 " + diagnostic.forwarded.hop + "\uFF0C\u547D\u4E2D " + (diagnostic.hitCount ?? "\u672A\u77E5") + "\u3002\u5019\u9009\u62D2\u7EDD\u539F\u56E0\u4E0D\u53EF\u5F97\u3002"),
+        diagnostic.comparable === false && h2("p", null, "\u4E0D\u53EF\u6BD4\u8F83\uFF0C\u5931\u8D25\u5206\u652F " + diagnostic.failedBranch),
+        diagnostic.plans?.map((plan2) => h2(
+          "section",
+          { key: plan2.hop },
+          h2("strong", null, plan2.hop + " \u8DF3\uFF0C\u8FD4\u56DE\u4E0A\u9650 " + plan2.limit + "\uFF0C\u547D\u4E2D " + plan2.hitCount),
+          h2("ol", null, plan2.paths.map((path, i) => h2("li", { key: i }, path))),
+          h2("p", null, "\u72EC\u6709\u9875 " + (plan2.only.join("\u3001") || "\u65E0"))
+        )),
+        diagnostic.intersection && h2("p", null, "\u5171\u540C\u9875 " + (diagnostic.intersection.join("\u3001") || "\u65E0"))
+      )
+    ),
     advancedBlock,
     resultRows,
     h2(CapsulePanel, { results }),

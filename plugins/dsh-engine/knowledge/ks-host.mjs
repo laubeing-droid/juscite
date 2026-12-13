@@ -61,6 +61,7 @@ export function normalizeKsConfig(config = {}) {
   const port = Number.isInteger(c.port) && c.port >= 0 ? c.port : 0; // 0 = OS 临时端口（具名偏差，见文件头）
   return {
     port,
+    ragEnabled:c.ragEnabled!==false,
     dataDir,
     dbPath: typeof c.dbPath === 'string' && c.dbPath.trim() ? c.dbPath.trim() : join(dataDir, 'knowledge.db'),
     logLevel: typeof c.logLevel === 'string' && c.logLevel.trim() ? c.logLevel.trim() : 'warn',

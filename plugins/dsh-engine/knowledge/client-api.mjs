@@ -20,7 +20,8 @@
  */
 
 import { businessRequest } from './materials-owner.mjs';
-import { DEFAULT_WIKI_NAME, KS_SERVICE_ID } from './ks-host.mjs';
+import { retrieve, retrievalStatus } from './retrieval-state.mjs';
+import { KS_SERVICE_ID } from './ks-host.mjs';
 import { runKnowledgePatrol } from './patrol.mjs';
 import { createSearchFeedbackStore } from './search-feedback.mjs';
 import { homedir } from 'node:os';
@@ -98,16 +99,15 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts) {
   });
 
   /** BM25 + 图多跳检索（语义同 knowledge_search 工具）。 */
-  const search = guard(async (request) => {
-    const body = await readBody(request);
-    const query = typeof body.query === 'string' ? body.query.trim() : '';
-    if (!query) return json({ ok: false, error: 'knowledge_client_api: query 必填' }, 400);
-    const wikiId = await locateWiki(ks, body.wiki_id);
-    const ksBody = { team_id: 'local', wiki_id: wikiId, query };
-    if (Number.isInteger(body.limit)) ksBody.limit = body.limit;
-    if (Number.isInteger(body.hop)) ksBody.hop = body.hop;
-    const data = await ks.call('/wiki/search', ksBody);
-    return json({ ok: true, query, wiki_id: wikiId, count: data.count ?? (data.results?.length ?? 0), results: data.results ?? [], links: data.links ?? [] });
+  const search = guard(async request => {
+    const result=await retrieve(ks,await readBody(request));
+    const code=result.state==='ks_unavailable'?503:result.error?400:200;
+    return json({ok:code===200,...result,meta:{state:result.state}},code);
+  });
+  const diagnostic=mode=>guard(async request=>{
+    const result=await retrieve(ks,await readBody(request),mode);
+    const valid=result.state!=='invalid_query';
+    return json({ok:valid,...result},valid?200:400);
   });
 
   /** 读 wiki 页全文（语义同 knowledge_read_page 工具；refs=search 结果 path）。 */
@@ -139,22 +139,10 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts) {
   });
 
   /** KS 存活/库状态/摄取进度（语义同 knowledge_status 工具）。 */
-  const status = guard(async (request) => {
-    await readBody(request).catch(() => ({}));
-    const sidecar = await ks.probe();
-    let wiki = null;
-    if (sidecar.ok) {
-      const list = await ks.call('/wiki/list', { team_id: 'local', limit: 100 });
-      const row = (list.items ?? []).find((w) => w.name === DEFAULT_WIKI_NAME);
-      wiki = row ? {
-        wiki_id: row.wiki_id,
-        name: row.name,
-        status: row.status,
-        page_count: row.page_count ?? null,
-        ...(row.sync_error ? { error: row.sync_error } : {}),
-      } : null;
-    }
-    return json({ ok: true, ks: sidecar, wiki });
+  const status = guard(async request=>{
+    const body=await readBody(request).catch(()=>({}));
+    const result=await retrievalStatus(ks,body.wiki_id);
+    return json({ok:result.state!=='invalid_query',...result},result.state==='invalid_query'?400:200);
   });
 
   const route = (suffix, handler) => ({
@@ -397,6 +385,8 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts) {
     })),
     route('/upload', upload),
     route('/search', search),
+    route('/diagnostics/retrieve',diagnostic('retrieve')),
+    route('/diagnostics/compare',diagnostic('compare')),
     route('/pages/read', pagesRead),
     route('/pages/list', pagesList),
     route('/raw/read', rawRead),

@@ -109,3 +109,40 @@ legal-sidecar Golden 命令仅作对照，本产品不提供同名命令行。�
 关联回执时填写会话、回合和输出，系统从运行时查询实际回合状态，仅留输出摘要。同一身份、胶囊、会话、回合和输出字节重复登记只存一份。记录有效只表示摘要、来源及保存的快照可核对，不能证明模型使用了这些页，也不证明输出正确。运行时未给的结束时间和用量保留为空。
 
 读工具不创建缺省库。上传返回库号和排队状态，待状态就绪再检索。没有逐项作业恢复、取消、断点续传或七步编译协议。没有独立的 packet、explain 接口、生命周期 hook 自动写回、知识 MCP 服务、外置 extractor 或 reranker 进程。
+
+## 检索档案和本机诊断
+
+普通 `/search` 使用当前 KS 实例，保留 `query`、`limit`、`hop` 及 `results`、`links`。空查询返回 400。库默认按本地团队的 juscite-kb 查找，读操作不为诊断创建库。显式指定库时不会回退。按插件受信配置 `ragEnabled: false` 可关闭本知识页检索。没有配置向量模型不影响已建的本机全文索引。
+
+打开知识库页的「开发者模式 · 只读检索诊断」可检查上方关键词。本面不另存查询、不调用模型。状态同时见搜索响应的 `meta.state` 与工具结果或具名错误。
+
+| 状态 | 含义 |
+|---|---|
+| rag_disabled | 检索关闭，或没有可用的目标库。未建默认库报 knowledge_wiki_not_initialized。 |
+| index_pending | 库尚未就绪。检查摄取进度和失败状态。 |
+| ready_no_hits | 已就绪但本次查询未命中。 |
+| ready | 库已就绪，或本次已有命中。 |
+| ks_unavailable | 本机服务不可用。knowledge_search 抛出 knowledge_unreachable，不能解读为查询无结果。 |
+
+`POST /diagnostics/retrieve` 说明请求的库与参数、实际转发参数和命中数。未就绪报 wiki_not_ready，无效查询或参数报 invalid_query。没有候选拒绝原因、历史 trace、Capsule 校验或排名证明。`POST /diagnostics/compare` 需要明确的 wiki_id，按同库、同查询、同上限先执行 0 跳，再执行 2 跳。展示各自有序路径、独有页和交集。分支出错时只报不可比较和失败分支。没有不可变快照，不能据此判断性能、相关度或法律权威。
+
+开发者可用 Node 26 评估**已建且已就绪的合成测试库**。只读派生库，禁用网络也可运行。显式给出测试 data 目录，或将 DSH_HOME 指向隔离测试根。不要指向真实资料。CLI 使用相同的 FTS5 分词与排序，只评分 0 跳。报告放在索引目录外已存在的测试输出目录中。示例命令从仓库根目录运行。
+
+```text
+node plugins/dsh-engine/knowledge/source-free-eval.mjs --data-dir <绝对测试data路径> --cases <用例.jsonl> --wiki <测试库id> --limit 8 --report <报告.json>
+```
+
+JSONL 每行一个对象，包含唯一 id、query 和至少一条明确断言。expected_paths 与 forbidden_paths 是匹配 KS 实际路径的数组，expected_empty 为布尔值。预期为空与预期命中互斥。默认第一条有预期路径的用例是锚点，也可用 `--anchor-id` 指定。评估前后必须命中同一锚，缺锚或索引发生可检测的变化会中止。limit 为 1–100，默认 20。每案记有序路径、预期路径首位次、禁止命中与判定，不输出原文、查询词、摘要或条文回执。通过率按全部用例计算。hit@1 和 MRR 仅计有 expected_paths 的用例，未命中的倒数贡献为 0。写报告以同名 .lock 排他，失败不替换已有报告。
+
+本产品没有排名档案的 train、evaluate、activate、rollback。调整查询参数不会训练模型，上述离线评估也不会切换档案。若以后重开，首先应证明唯一检索服务确实按同一档案排序，并分别满足以下条件。
+
+- train 拒绝空、重复、超过 500 条或无效反馈。仅生成排序候选，保持当前档案不变。
+- evaluate 用指定候选报告召回、无关比与禁入命中，形成可核对的门禁报告。
+- activate 拒绝未通过、内容校验失败或错配的报告。需另核版本时效，成功后才切换。
+- rollback 只回到已验证前档，无前档时退回默认，不回滚正文或权威资格。
+
+## 语义发现边界
+
+当前 KS 在本机用 BM25 全文匹配和图多跳扩展。没有安装 Qdrant，不宣称 dense 与 BM25 双路 RRF 或相同排序。命中页须经 pages/read 与 raw/read 回查来源。无命中和关联页排序均不能证明语义发现成功。
+
+未引入另一套可选 ONNX discovery 模型、下载器、向量索引双写或交叉编码重排。原发现方案仅产出非权威候选，未含第二重排模型。材料派生索引另由 P05-W09/W10 承担。本知识页检索没有发现模型的 setup、status、build、verify 或 search 管线。

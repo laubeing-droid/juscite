@@ -3618,6 +3618,7 @@ section('P01-W58', '知识材料摄取失败调和与 Source IR 读面边界', a
       call: async (path, body) => {
         if (path === '/wiki/list') return { items: [{ wiki_id: 'wiki-synth-w58', name: DEFAULT_WIKI_NAME }], total: 1 };
         assert.equal(body.wiki_id, 'wiki-synth-w58', path);
+        if (path === '/wiki/get') return { wiki_id: body.wiki_id, team_id: 'local', name: DEFAULT_WIKI_NAME, status: 'ready' };
         if (path === '/wiki/search') return { count: 1, results: [{ path: '/sources/合成材料.md', title: '合成材料', score: 3.14 }], links: [] };
         if (path === '/wiki/page/read') return { items: [{ path: '/sources/合成材料.md', title: '合成材料', content: rawText }] };
         if (path === '/wiki/page/ls') return { items: [{ path: '/pages/整理页.md', title: '整理页' }] }; // 真实 KS page/ls 只列知识页
@@ -3636,6 +3637,7 @@ section('P01-W58', '知识材料摄取失败调和与 Source IR 读面边界', a
     const searched = await callRoute('/search', { query: UNIQUE });
     assert.equal(searched.status, 200, '预期4：现 search 面 200');
     assert.equal(searched.body.ok, true, '预期4：现 search ok');
+    assert.equal(searched.body.state, 'ready', '预期4：已有库已就绪');
     assert.equal(searched.body.results?.[0]?.path, '/sources/合成材料.md', '预期4：现 search 命中来源页');
     const rawRead = await callRoute('/raw/read', { filenames: ['合成材料.md'] });
     assert.ok(String(rawRead.body.items?.[0]?.content ?? '').includes(UNIQUE), '预期4：raw/read 回读原始材料实际文本（含独有短语）');

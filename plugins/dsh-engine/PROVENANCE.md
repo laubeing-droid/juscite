@@ -3967,3 +3967,9 @@ viz/client-source.js 和 viz/upstream/viz/index.js 接入本地时间轴工作�
 ## P01-W56 · 2026-12-14
 
 new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。沿 PREP-02 两个技能 viz-timeline-master、viz-litigation-visual-redraw 的 SOURCE.md 及 LICENSE.txt 追溯。接入 viz/upstream/viz 与现有客户端、Workbench 草稿附件，新增本地读源任务与引用校验。参考 https://github.com/pypdfium2-team/pypdfium2 的渲染比例接口，复用随包 Office 与 browser_local，无新增模型或第三方二进制。
+
+## P05-W13 · 知识检索诊断与离线评估（2026-12-14）
+
+- A0857、A0858、C093 由本包独立实现。沿用现知识库的 KsHost、client-api.mjs、tools.mjs 和 knowledge-client-source.js，新增 retrieval-state.mjs 做同一检索状态判定、0/2 跳两计划及引用集合比较。legal-sidecar 和 case-access-ref 仅作需求差异线索，没有移入其引擎、源文件或 Qdrant。
+- A1184 的 source-free-eval.mjs 为开发工具，不注册产品路由，不打入常驻服务。查询按现有 TencentCloud/TencentDB-Agent-Memory 2.0.4（083c64b11a6748b49278c15f3f0dc77dfd5a99fa）知识服务构建件 knowledge/ks/dist/server.mjs 中的 tokenize、ftsSearch 和 searchInternal 的 0 跳语义适配，沿用同目录上级 knowledge/LICENSE 的腾讯原 MIT 声明。只读现有登记和派生索引，查询与过滤不取摘要或原始卷宗。排名指标核对过 NIST [trec_eval 的 reciprocal rank 实现](https://github.com/usnistgov/trec_eval/blob/main/m_recip_rank.c)，未复制其代码。
+- A1192、A1195 的范围和独立重开验收见 knowledge/README.md。无新训练模型、排名档案、发现模型或另一份文档索引。

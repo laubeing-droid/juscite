@@ -18,6 +18,7 @@
  * update-meta 等）不经本工具面（ingest 链内部的 ensureWiki 幂等 create 除外）。
  */
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { retrieve, retrievalStatus } from './retrieval-state.mjs';
 import { DEFAULT_WIKI_NAME } from './ks-host.mjs';
 
 /** 6 工具 EXACT-NAME 名单（探针/策略对表口径）。 */
@@ -92,7 +93,7 @@ function knowledgeSearch(ks) {
     description:
       '检索法律知识库（BM25 全文 + 知识图谱多跳扩展）：按关键词找相关 wiki 页，'
       + '返回页引用（path/title/snippet/score）列表。命中后用 knowledge_read_page 取全文'
-      + '作[来源 N]引用支撑。中文分词（jieba）原生支持。',
+      + '作[来源 N]引用支撑。rag_disabled 表示未配置库或已关闭，index_pending 表示尚未就绪，ready_no_hits 仅表示就绪无命中，ks_unavailable 表示服务不可达。',
     parameters: {
       query: { type: 'string', required: true, description: '检索关键词/短语（中文即可，无需预处理）。' },
       limit: { type: 'integer', description: '返回条数上限（缺省 20）。' },
@@ -100,18 +101,9 @@ function knowledgeSearch(ks) {
       wiki_id: { type: 'string', description: '目标知识库 id（缺省缺省库）。' },
     },
     async execute(args) {
-      const wikiId = await locateWiki(ks, args.wiki_id);
-      const body = { team_id: 'local', wiki_id: wikiId, query: String(args.query) };
-      if (Number.isInteger(args.limit)) body.limit = args.limit;
-      if (Number.isInteger(args.hop)) body.hop = args.hop;
-      const data = await ks.call('/wiki/search', body);
-      return {
-        query: String(args.query),
-        wiki_id: wikiId,
-        count: data.count ?? (data.results?.length ?? 0),
-        results: data.results ?? [],
-        links: data.links ?? [],
-      };
+      const result=await retrieve(ks,args);
+      if(result.error)throw Object.assign(new Error(result.error),{state:result.state});
+      return result;
     },
   });
 }
@@ -166,26 +158,12 @@ function knowledgeStatus(ks) {
     description:
       '查看知识服务状态：sidecar 进程存活（pid/port）、缺省知识库蒸馏状态'
       + '（draft/pending/processing/ready/failed）、页面数与摄取错误——'
-      + 'knowledge_ingest 返回后用它轮询到 ready。',
+      + 'knowledge_ingest 返回后用它轮询到 ready。区分未配置或关闭 rag_disabled、摄取未完成 index_pending、服务不可达 ks_unavailable。',
     parameters: {
       wiki_id: { type: 'string', description: '目标知识库 id（缺省缺省库）。' },
     },
     async execute(args) {
-      const sidecar = await ks.probe();
-      let wiki = null;
-      if (sidecar.ok) {
-        const wikiId = typeof args.wiki_id === 'string' ? args.wiki_id : undefined;
-        const list = await ks.call('/wiki/list', { team_id: 'local', limit: 100 });
-        const row = (list.items ?? []).find((w) => wikiId ? w.wiki_id === wikiId : w.name === DEFAULT_WIKI_NAME);
-        wiki = row ? {
-          wiki_id: row.wiki_id,
-          name: row.name,
-          status: row.status,
-          page_count: row.page_count ?? null,
-          ...(row.sync_error ? { error: row.sync_error } : {}),
-        } : null;
-      }
-      return { ks: sidecar, wiki };
+      return retrievalStatus(ks,args.wiki_id);
     },
   });
 }
