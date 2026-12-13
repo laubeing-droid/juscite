@@ -90,3 +90,6 @@ If the table was saved somewhere, confirm it arrived: the rows are present, the 
 ## Out of scope
 
 This does not give advice; it reports what a court has published. It cannot see chambers preferences, which are unpublished and bind anyway — call the clerk on the assigned judge the week of filing. Absence is never proven, only confirmed against the current published edition on a date, and the table must say it in those words. This is not a subscription and not a list. It is run by the person filing, on their matter, the week they file, which is the only thing that makes it current.
+
+## Juscite 执行边界
+仅在现有 Pi 侧会话按当前业务页明确选定的资源执行。用 legal_context_assemble 分栏，按需调用 case_search、statute_lookup、statute_verify 及获准的 web_research 和 read_webpage。限定本次法院、法官和单一主题，逐层核对官方原文，第三方仅作线索。法官现页不可得、效力或原文未核均记 UNKNOWN，不推断沉默义或截止日。结构化结果由 legal 的 rule_table_run 保存，重跑用 rule_table_diff 比较，版本与导出交 docs。先调用 rule_table_run 取得字段要求，再在同一回合提交 rows，禁止递归启动侧会话。

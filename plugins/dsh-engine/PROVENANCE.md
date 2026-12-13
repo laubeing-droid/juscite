@@ -3406,3 +3406,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 主审追加的 W12 基线修复沿用本仓 packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py。legacy_office_worker.py 和 pdf_worker.py native-export 的启动仅需标准库，保留随包解释器定位、版本及失败处理。未引入第三方资产。
+
+## P05-W08 法域资料与拘束规则表
+
+- redline 23b848b43c15d718209a6598f0acfaf31efdefa1，GPL-3.0。redline/jurisdiction/ 原件及许可见 legal/upstream/redline/jurisdiction/。redline/lib/jurisdiction.ts 的加载、校验及多法域读取适配为 legal/jurisdictions.js，Node fs 与显式案件绑定。发行时保留 GPL 条款及相应源码义务。
+- mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1，MIT。assistant-workflows/{ai,any}-rule-catcher/SKILL.md 沿用 P06-W56 全文，增补产品执行边界。diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，Apache-2.0。CLAUDE.md 与 privacy-legal/skills/dsar-response/SKILL.md 原件及管辖假设段说明见 cfl-work-methods。三处来源与许可均在 packaging/assets-src/skills 对应目录。

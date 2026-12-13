@@ -36,3 +36,4 @@ ai-governance-legal/skills/customize/SKILL.md → ai-customize-source.md
 ai-governance-legal/CLAUDE.md → ai-practice-CLAUDE.md
 product-legal/skills/is-this-a-problem/SKILL.md → is-this-a-problem-source.md
 product-legal/CLAUDE.md → product-practice-CLAUDE.md
+P05-W08 · diligence 4a6c651889c97cc9140580363c73e0eb17379c2b (Apache-2.0) CLAUDE.md → references/root-CLAUDE.md，privacy-legal/skills/dsar-response/SKILL.md → references/privacy-dsar-source.md，均为全文原件。入口追加法域假设说明。

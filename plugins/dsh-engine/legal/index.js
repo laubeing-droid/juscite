@@ -41,6 +41,7 @@ import { mountSourceSettingsRoutes } from './source-settings.js'
 import { sourceProfiles } from './client/pkulaw-claim.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
 // 远端退避仅配置远端时启用；仅完成时呈现原版本报告）。
+import { assembleJurisdictionContext, getJurisdictionProfile, listJurisdictions, buildRuleTable } from './jurisdictions.js'
 import { mountDeepResearch } from './deep-research.js'
 import {
   searchLaws, listFacets, findDocumentByKey, readMirrorArticles, readLawDetailArticles,
@@ -1423,6 +1424,45 @@ function mountLegalResearch(ctx) {
     presentCall: () => ({ card: 'generic', title: '取消深度研究', kind: 'other' }),
   }))
 
+  const scopeFields = {
+    caseId: {type:'string',description:'案件 ID；省略 codes 时读取该案显式法域。'},
+    codes: {type:'array',items:{type:'string'},description:'仅限本次人工选定的法域代码。'},
+    assumptions: {type:'array',items:{type:'string'},description:'逐条法域假设（含无资料包法域），不从城市推断。'},
+    summary: {type:'string',description:'材料摘要，不作为权威正文。'},
+  }
+  const scopeOf = (args, signal) => assembleJurisdictionContext(args, id =>
+    mirrorRequest('/v1/dsh/plugin-api/api/juscite-cases/asset-bindings?assetType=jurisdiction&caseId='+encodeURIComponent(id),requestHeadersSafe(),{signal}))
+  ctx.tools.register(defineTool({
+    name:'jurisdiction_list',description:'本机法域资料目录，非准据法认定。',parameters:{},policy:'auto',
+    execute:async()=>({packs:listJurisdictions()}),
+  }))
+  ctx.tools.register(defineTool({
+    name:'jurisdiction_get',description:'只读所选法域的分层权威与引用资料，待核。',policy:'auto',
+    parameters:{code:{type:'string',required:true,description:'法域代码'}},
+    execute:async args=>getJurisdictionProfile(args.code),
+  }))
+  ctx.tools.register(defineTool({
+    name:'rule_table_run',description:'在当前侧会话先不传 rows 获取单主题四层采集指令，按指令加载技能、读取原文后同回合提交 rows，存为文书版本。',policy:'on-request',
+    parameters:{...scopeFields,caseId:{...scopeFields.caseId,required:true},
+      court:{type:'string',required:true,description:'法院、法官和提交事项标识'},
+      topic:{type:'string',required:true,description:'单主题，如 AI、期限、字数'},
+      rows:{type:'array',items:{type:'object',additionalProperties:true},description:'逐行提交采集结果，字段见首次调用。'}},
+    async execute(args,exec) {
+      const scope = await scopeOf(args,exec.signal)
+      const result = await buildRuleTable(args,scope,async()=>{
+        const thread = await mirrorRequest('/v1/threads/'+encodeURIComponent(exec.threadId),requestHeadersSafe(),{signal:exec.signal})
+        return thread.turns.find(t=>t.id===exec.turnId)?.items ?? []
+      })
+      if (!result.rows) return result
+      return mirrorRequest('/v1/dsh/plugin-api/api/juscite-docs/rule-tables/run',requestHeadersSafe(),{body:result,signal:exec.signal})
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name:'rule_table_diff',description:'逐行比较同一规则表家族的两个归档版本及运行日期。',policy:'on-request',
+    parameters:{familyId:{type:'string',required:true,description:'文书家族 ID'},runA:{type:'integer',required:true,description:'旧版'},runB:{type:'integer',required:true,description:'新版'}},
+    execute:async (body,exec)=>mirrorRequest('/v1/dsh/plugin-api/api/juscite-docs/rule-tables/diff',requestHeadersSafe(),{body,signal:exec.signal}),
+  }))
+
   // ── legal_context_assemble（A1187 三分区只读组合件；仅严格 true 才请求宿主检索）──
   ctx.tools.register(defineTool({
     name: 'legal_context_assemble',
@@ -1435,6 +1475,7 @@ function mountLegalResearch(ctx) {
       + '原解释来源定位的本机解释结果，逐条 agent_derived、legal_authority=false；'
       + '分栏前后不做交叉替换，不合并排名。',
     parameters: {
+      ...scopeFields,
       query: { type: 'string', required: true, description: '检索问句（仅本机镜像 official 栏使用，不送云不写研究记录）。' },
       limit: { type: 'integer', description: '每分区条数上限（至多 5）。' },
       confirm_no_case_data: { type: 'boolean', required: true, description: '无案情数据确认：必须布尔严格 true（字符串 true 拒绝）。' },
@@ -1443,8 +1484,9 @@ function mountLegalResearch(ctx) {
       selected_interpretations: { type: 'array', description: '用户选定解释 [{sourceRef,text?,title?}]；sourceRef=原解释来源定位，缺定位拒收。', items: { type: 'object', additionalProperties: true } },
     },
     policy: 'on-request',
-    async execute(args) {
-      return assembleLegalContext(
+    async execute(args,exec) {
+      const scope = args?.confirm_no_case_data === true && args.query?.trim() ? await scopeOf(args,exec.signal) : null
+      const context = await assembleLegalContext(
         {
           query: args?.query,
           limit: args?.limit,
@@ -1455,6 +1497,8 @@ function mountLegalResearch(ctx) {
         },
         requestLawSearch,
       )
+      if (scope) context.partitions.official = { scope, ...context.partitions.official }
+      return context
     },
     presentCall: () => ({ card: 'generic', title: '三分区上下文组装', kind: 'read' }),
   }))
@@ -1473,6 +1517,7 @@ function mountLegalResearch(ctx) {
     },
   }), `juscite-legal: ${path}`)
 
+  readRoute('/api/juscite-legal/jurisdictions', () => ({packs:listJurisdictions()}))
   readRoute('/api/juscite-legal/consults', (query) => {
     if ([...query.keys()].some((key) => key !== 'id' || query.getAll(key).length !== 1)) {
       throw lawError('consult_query_invalid', '咨询读取只接受单一 id 参数', 400)

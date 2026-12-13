@@ -14,6 +14,8 @@
   },
   "files": [
     "index.js",
+    "jurisdictions.js",
+    "upstream/redline",
     "law-reader.js",
     "verify/lawVerificationService.shared.js",
     "verify/lawReferenceExtractor.shared.js",

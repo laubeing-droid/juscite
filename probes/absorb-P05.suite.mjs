@@ -197,7 +197,7 @@ section('P05-W61', '法规库阅读页与法源读取（CSV 镜像、facets/效�
     globalThis.fetch = nativeFetch;
     delete globalThis.window;
     delete globalThis.__lawViewHtml;
-    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise(r => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+    if (rig.server.listening) await rig.close();
   }
 });
 
@@ -232,7 +232,7 @@ section('P05-W16', '法规深研：单代理/严格编排、研究记录、质�
   ] });
   const goodReport = '# 法规深研报告\n\n## 一、结论与适用前提\n\n依据《测试管理条例》第一条，合成结论成立。\n\n适用前提：主体为合成主体。';
   const fakeReport99 = '# 法规深研报告\n\n依据 [资料99] 与《不存在条例》作出结论。';
-  const sseFrame = (turnId, seq, kind, data) => `data: ${JSON.stringify({ seq, kind, data, threadId: 'thread-synth', turnId })}\n\n`;
+  const sseFrame = (turnId, seq, kind, data) => `data: ${JSON.stringify({ seq, kind, data, threadId: capturedTurns.find(t => t.turnId === turnId).threadId, turnId })}\n\n`;
   const scenes = {
     normal: (turnId, attempt = 0) => [
       { kind: 'item_created', data: { item: { kind: 'tool_call', callId: 'c1', toolName: 'search_laws_batch', arguments: { queries: ['测试管理条例'] } } } },
@@ -301,8 +301,9 @@ section('P05-W16', '法规深研：单代理/严格编排、研究记录、质�
     }
     const eventMatch = /^\/v1\/threads\/([^/]+)\/events$/.exec(p);
     if (eventMatch && req.method === 'GET') {
-      const turn = capturedTurns[capturedTurns.length - 1];
-      streamScenes(res, turn?.turnId ?? 'turn-synth-0');
+      const turn = capturedTurns.findLast(t => t.threadId === eventMatch[1]);
+      if (!turn) { sendJsonRaw(res, 404, { message: '合成线程无回合' }); return true }
+      streamScenes(res, turn.turnId);
       return true;
     }
     const interruptMatch = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(p);
@@ -491,7 +492,7 @@ section('P05-W16', '法规深研：单代理/严格编排、研究记录、质�
     assert.ok(tRun.status !== 'running', '长研究不因无母本订阅阻塞（就绪门不可达仍推进到终态）');
   } finally {
     globalThis.fetch = nativeFetch;
-    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise(r => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+    await rig.close();
   }
 });
 
@@ -585,8 +586,19 @@ section('P05-W21', '网络检索：预算/隐私确认/provider 注册限流/pro
     sendSearch: async (query) => synthResults,
   });
 
+  const { default: dns } = await import('node:dns/promises');
+  const lookup = dns.lookup;
   const rig = await absorbRig({ plugins: ['workspace'] });
   try {
+    // 只合成 DNS 应答。实际地址检查仍在生产实现里，HTTP 全部发往上面的回环服务。
+    dns.lookup = async (name, options) => {
+      assert.equal(options.all, true);
+      const publicAnswer = { address: '93.184.216.34', family: 4 };
+      if (name === 'example.com') return [publicAnswer];
+      if (name === 'mixed.invalid') return [publicAnswer, { address: '127.0.0.1', family: 4 }];
+      throw Object.assign(new Error('synthetic DNS: ' + name), { code: 'ENOTFOUND' });
+    };
+    await assert.rejects(wr.validateWebUrl('https://mixed.invalid/'), /blocked network address/);
     // ═══════════ A0995 预算组 ═══════════
     const webResearch = makeWebResearch(async () => true);
     const newCall = (name, input, i) => ({ name, id: 'call_' + i, input });
@@ -1030,10 +1042,11 @@ section('P05-W21', '网络检索：预算/隐私确认/provider 注册限流/pro
       }
     }
   } finally {
+    dns.lookup = lookup;
     synth.closeAllConnections();
-    await new Promise((r) => synth.close(r));
-    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch { /* rig 已释放 */ }
     globalThis.fetch = nativeFetch;
+    await new Promise((r) => synth.close(r));
+    await rig.close();
   }
 });
 
@@ -1757,7 +1770,7 @@ section('P05-W01', '法条核验与文书内法规引用核查（版本/时点 f
   } finally {
     delete process.env.JUSCITE_LAW_LOOKUP_TIMEOUT_MS;
     globalThis.fetch = nativeFetch;
-    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+    await rig.close();
   }
 });
 
@@ -2052,7 +2065,7 @@ section('P05-W07', '检索查询确认链、Provider fail-closed、响应字段�
   } finally {
     searchPrivacy.registerPrivacyReviewer(null);
     globalThis.fetch = nativeFetch;
-    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+    await rig.close();
   }
 });
 
@@ -2574,7 +2587,7 @@ section('P05-W04', '类案检索引擎与对手/法官分析（来源硬约束�
     stub.mode = 'cases';
   } finally {
     globalThis.fetch = nativeFetch;
-    try { if (rig.server.listening) { rig.server.closeAllConnections(); await new Promise((r) => rig.server.close(r)); } await rig.host.disposeAllAsync(); } catch {}
+    await rig.close();
   }
 });
 
@@ -3969,4 +3982,112 @@ section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查�
     } finally { await mcp.close() }
     console.log('P05-W02 受管 DOCX 固定发布、证据段摘要与回执、正反向资产完整性、计划与义务、真实工具取消和重挂通过；原装 MCP 独立预装环境待验。')
   } finally { await rig.close() }
+})
+
+section('P05-W08', '法域包与四层拘束规则', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { mkdirSync, writeFileSync, readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { getJurisdictionProfile } = await import('../plugins/dsh-engine/legal/jurisdictions.js')
+  const { sendJson } = await import('../runtime/dist/server/http-server.js')
+  let items=[], searches=0
+  const rig = await absorbRig({ plugins:['cases','docs','legal','workspace'],domain:'cases',toolOwner:'juscite.bridge.juscite-legal',
+    extra(req,res,url) {
+      if (url.pathname.startsWith('/v1/threads/')) {
+        sendJson(res,200,{turns:[{id:'turn_'+url.pathname.split('/').at(-1),items}]})
+        return true
+      }
+      if (url.pathname==='/v1/juscite.law.library/search') { searches++;sendJson(res,200,{articles:[]});return true }
+      return false
+    } })
+  try {
+    const {tool,api}=rig
+    const {packs}=await tool('jurisdiction_list',{})
+    assert.equal(packs.length,30)
+    for(const pack of packs) {
+      const data=await tool('jurisdiction_get',{code:pack.code})
+      const file=join(rig.repo,'plugins/dsh-engine/legal/upstream/redline/jurisdiction',pack.code)
+      assert.equal(data.prompt,readFileSync(join(file,'prompt.md'),'utf8'))
+      assert.equal(data.citationStyle,JSON.parse(readFileSync(join(file,'profile.json'),'utf8')).citationStyle)
+    }
+    assert.equal(packs.find(p=>p.code==='AE').citationStyle,'OSCOLA')
+    await assert.rejects(tool('jurisdiction_get',{code:'../AE'}),/invalid_jurisdiction_code/)
+    mkdirSync(join(rig.root,'AE'))
+    const fixture=code=>writeFileSync(join(rig.root,'AE','profile.json'),JSON.stringify({code,name:'合成',citationStyle:'合成'}))
+    fixture('HK');assert.throws(()=>getJurisdictionProfile('AE',rig.root),/invalid_jurisdiction_profile/)
+    fixture('AE');assert.throws(()=>getJurisdictionProfile('AE',rig.root),/jurisdiction_prompt_missing/)
+    const ids=[]
+    for(const title of ['甲案','乙案'])ids.push((await api('/workbench/save',{title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id)
+    const [caseId,other]=ids
+    const bind=(codes,source='manual')=>({caseId,codes,source,assetType:'jurisdiction'})
+    assert.equal((await rig.request('/asset-bindings',bind(['HK'],'CourtListener'))).status,400)
+    assert.equal((await rig.request('/asset-bindings',bind(['../HK']))).status,400)
+    const {DatabaseSync}=await import('node:sqlite')
+    const db=new DatabaseSync(join(rig.root,'registry.db'))
+    try {db.prepare("INSERT INTO case_asset_bindings VALUES(?,'synthetic','playbook','2026-01-01')").run(caseId)} finally {db.close()}
+    await api('/asset-bindings',bind(['HK','US-CA']))
+    assert.deepEqual((await api('/asset-bindings?caseId='+caseId)).bindings.map(i=>i.assetId),['synthetic'])
+    assert.equal(searches,0)
+    const context=async(id,extra={})=>(await tool('legal_context_assemble',{caseId:id,query:'合成',confirm_no_case_data:true,...extra})).partitions.official.scope
+    const scope=await context(caseId,{summary:'材料',assumptions:['中国大陆','香港']})
+    assert.deepEqual(scope.packs.map(p=>[p.code,p.version]),[['HK','23b848b43c15'],['US-CA','23b848b43c15']])
+    assert.equal(scope.governingLaw,'UNKNOWN');assert.equal(scope.legalConclusion,'UNKNOWN');assert.equal(scope.summary,'材料')
+    assert.deepEqual(scope.assumptions.slice(-2).map(r=>[r.jurisdiction,r.status,r.timeEffectiveness]),[['中国大陆','assumed','UNKNOWN'],['香港','assumed','UNKNOWN']])
+    const profile=(await api('/profile',undefined,'workspace')).profile
+    const saved=(await api('/profile',{...profile,city:'合成城市',jurisdiction:'香港',timeEffectiveness:'unknown'},'workspace')).profile
+    assert.deepEqual([saved.city,saved.jurisdiction,saved.timeEffectiveness],['合成城市','香港','unknown'])
+    assert.deepEqual((await context(other)).assumptions,[])
+    const cfl=readFileSync(join(rig.repo,'packaging/assets-src/skills/cfl-work-methods/SKILL.md'),'utf8')
+    assert.match(cfl,/GDPR 与美国范例不得转为中国法结论/)
+    const base={caseId,court:'合成法院一庭',topic:'AI'}
+    const run=(topic,rows,extras)=>tool('rule_table_run',{...base,topic,rows,...extras})
+    assert.equal((await run('AI')).skill,'ai-rule-catcher')
+    await assert.rejects(run('AI',[]),/rule_skill_not_loaded/)
+    const load=skill=>({kind:'tool_result',toolName:'load_skill',callId:skill,output:{name:skill,instructions:'合成测试'}})
+    const url='https://synthetic.uscourts.gov/rule'
+    const page={kind:'tool_result',toolName:'read_webpage',callId:'page',output:{event:{type:'web_read',url},content:'Web page: '+url+'\n未规定。未声明即否认。未声明即违规。现任。撤回。提案。修改。新增。管辖性。程序性。允许协议。2026-01-01'}}
+    items=[load('ai-rule-catcher'),page]
+    const row=(layer,key,operativeQuote,silenceMeaning,status='current')=>({key,layer,url,authorityType:key,status,operativeQuote,silenceMeaning,effectiveDate:'2026-01-01'})
+    const rows=[row('national','立法','未规定','no_rule'),row('court','全院规则','未声明即否认','denial'),
+      {...row('judge','法官','未声明即违规','violation'),currentPageUrl:url,currentPageQuote:'现任'},
+      row('clerk_bar','书记官','未规定'),row('court','standing order','撤回',null,'withdrawn'),row('national','草案','提案',null,'proposal'),
+      {...row('judge','线索','未规定','no_rule'),url:'https://tracker.invalid/',verified:true}]
+    const first=await run('AI',rows)
+    assert.deepEqual(first.rows.slice(0,2).map(r=>r.status),['withdrawn','proposal'])
+    assert.deepEqual(first.rows.slice(2,5).map(r=>r.silenceMeaning),['no_rule','denial','violation'])
+    assert.deepEqual(first.rows.slice(2,6).map(r=>r.authorityType),['立法','全院规则','法官','书记官'])
+    assert.equal(first.rows.at(-1).status,'UNKNOWN');assert.equal(first.rows.at(-1).operativeQuote,null)
+    assert.equal(first.rows[2].callId,'page');assert.equal(first.rows[2].effectiveDate,'2026-01-01')
+    const rerun=[{...rows[0],operativeQuote:'修改'},...rows.slice(1,3),...rows.slice(4),row('clerk_bar','律师协会','新增')]
+    const second=await run('AI',rerun,{title:'改名',format:'docx'})
+    assert.equal(first.familyId,second.familyId)
+    assert.deepEqual(['added','removed','changed'].map(k=>second.diff[k].length),[1,1,1])
+    assert.equal(second.diff.from,first.runDate);assert.equal(second.diff.to,second.runDate)
+    const read=async r=>JSON.parse((await api('/documents/get?id='+r.familyId+'&revision='+r.run,undefined,'docs')).document.content)
+    assert.equal((await read(first)).rows[2].operativeQuote,'未规定')
+    assert.deepEqual((await read(second)).diff,second.diff)
+    assert.equal((await read(second)).rows[2].url,url)
+    assert.equal((await read(second)).scope.packs[0].code,'HK')
+    assert.ok((await read(second)).gaps.some(g=>g.includes('judge_current_page')))
+    items=[load('any-rule-catcher'),page]
+    const deadline={partyAgreement:true,triggerDocument:'合成通知',period:'十日',computationRule:'自然日',localVariation:'合成',dateBasis:'2026-01-01',classification:'jurisdictional',classificationQuote:'管辖性',extensionQuote:'允许协议'}
+    const due=await run('期限',[{...rows[0],deadline},{...rows[1],deadline:{...deadline,serviceRule:'邮寄',classification:'procedural',classificationQuote:'程序性'}}])
+    assert.deepEqual(due.rows[0].deadline.missing,['serviceRule'])
+    assert.equal(due.rows[0].deadline.status,'gap');assert.equal(due.rows[0].deadline.extension,'UNKNOWN')
+    assert.equal(due.rows[1].deadline.extension,'basis_for_review');assert.ok(!JSON.stringify(due).includes('confirmedDeadline'))
+    assert.deepEqual((await run('字数')).layers,['national','court','judge','clerk_bar'])
+    await assert.rejects(run('字数',[{...rows[0],topic:'期限'}]),/invalid_rule_row/)
+    const count=await run('字数',rows.slice(0,4)),next=await run('字数',rerun)
+    assert.equal(new Set([count.familyId,due.familyId,first.familyId]).size,3)
+    assert.equal(next.diff.changed.length,1)
+    await rig.reopen()
+    assert.equal((await read(count)).rows.length,4)
+    assert.deepEqual((await tool('rule_table_diff',{familyId:first.familyId,runA:first.run,runB:second.run})).diff,second.diff)
+    assert.equal((await context(caseId)).packs.length,2)
+    await api('/asset-bindings',bind([]))
+    assert.deepEqual((await context(caseId)).packs,[])
+    assert.equal((await api('/asset-bindings?caseId='+caseId)).bindings[0].assetId,'synthetic')
+    console.log('P05-W08 30 packs, isolation, errors, profile, four layers, dated docs diff, deadlines, topic and restart OK')
+  } finally {await rig.close()}
 })

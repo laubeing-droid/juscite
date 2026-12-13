@@ -600,6 +600,42 @@
         data.rows.map(row=>h('div',{key:row.kind+row.id,'data-source-key':row.sourceKey},button(row.due+' · '+names[row.kind]+' · '+row.caseTitle+' · '+row.title,()=>onJump(row),busy))),
         data.remaining>0&&button('其余 '+data.remaining+' 条',more,loading)))
   }
+  function JurisdictionSelectRegion({caseId,onAskAgent}) {
+    const [packs,setPacks]=useState([]),[codes,setCodes]=useState([]),[busy,setBusy]=useState(true)
+    const [topic,setTopic]=useState('AI'),[court,setCourt]=useState(''),[error,setError]=useState('')
+    useEffect(()=>{
+      let live=true
+      Promise.all([api('/asset-bindings?assetType=jurisdiction&caseId='+encodeURIComponent(caseId)),
+        (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-legal/jurisdictions','GET')
+      ]).then(([data,res])=>{
+        if(!live)return
+        if(!res.ok)throw new Error('法域目录不可用')
+        setPacks(JSON.parse(res.body).packs);setCodes(data.bindings.map(row=>row.assetId));setBusy(false)
+      }).catch(e=>{if(live)setError(e.message)})
+      return ()=>{live=false}
+    },[caseId])
+    const save=async next=>{
+      setBusy(true);setError('')
+      try{await api('/asset-bindings',{caseId,assetType:'jurisdiction',source:'manual',codes:next});setCodes(next)}
+      catch(e){setError(e.message)}finally{setBusy(false)}
+    }
+    const ask=async()=>{
+      const skill=topic.trim().toUpperCase()==='AI'?'ai-rule-catcher':'any-rule-catcher'
+      try{
+        await onAskAgent('$'+skill+' 请用 search_skills、load_skill 加载该技能，未获授权则停止。调用 rule_table_run 获取四层采集要求并按要求回填，逐条展示来源、缺口和版本差异。仅使用已授权资源，外查不得送案情。案件和范围参数：'+JSON.stringify({caseId,codes,court:court.trim(),topic:topic.trim()}))
+      }catch(e){setError(e.message)}
+    }
+    return h('details',null,h('summary',null,'法域假设（待核） · '+(codes.join(' / ')||'未选')),
+      h('p',null,'选择不确定准据法。仅授权侧会话后才执行检索。'),
+      packs.map(row=>h('label',{key:row.code,style:{display:'block'}},
+        h('input',{type:'checkbox',disabled:busy,checked:codes.includes(row.code),onChange:e=>save(e.target.checked?[...codes,row.code]:codes.filter(c=>c!==row.code))}),
+        row.code+' · '+row.name+' · '+row.citationStyle+' · '+row.version)),
+      button('清空法域',()=>save([]),busy||!codes.length),
+      h('input',{style:control,placeholder:'法院、法官及提交事项',value:court,onChange:e=>setCourt(e.target.value)}),
+      h('input',{style:control,placeholder:'单一主题，如 AI、期限或字数',value:topic,onChange:e=>setTopic(e.target.value)}),
+      button('侧会话核查拘束规则',ask,busy||!onAskAgent||!court.trim()||!topic.trim()),
+      error&&h('span',{role:'alert'},error))
+  }
   function CasePlaybook({caseId}) {
     const [rows,setRows]=useState([]),[current,setCurrent]=useState(''),[busy,setBusy]=useState(true),[error,setError]=useState('')
     useEffect(()=>{
@@ -607,7 +643,7 @@
       Promise.all([api('/asset-bindings?caseId='+encodeURIComponent(caseId)),(window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-skills/assets?type=playbook','GET')]).then(([data,res])=>{
         if(!live)return
         if(!res.ok)throw new Error('无法读取办案剧本目录')
-        setRows(JSON.parse(res.body).assets);setCurrent(data.bindings[0]?.assetId||'');setBusy(false)
+        setRows(JSON.parse(res.body).assets);setCurrent(data.bindings.find(row=>row.assetType==='playbook')?.assetId||'');setBusy(false)
       }).catch(e=>{if(live)setError(e.message)})
       return ()=>{live=false}
     },[caseId])
@@ -917,6 +953,7 @@
               id: crypto.randomUUID(), kind: 'checkCitations', payload: { caseId }
             })) setError('案件引文材料入口不可用')
           }, busy),
+          h(JurisdictionSelectRegion,{key:'jurisdiction-'+selected.case.id,caseId:selected.case.id,onAskAgent}),
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),

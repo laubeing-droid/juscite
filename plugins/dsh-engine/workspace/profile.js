@@ -4,7 +4,7 @@ import { isAbsolute, join, dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 export const PROFILE_ROLES = ['执业律师', '实习律师', '法律工作者', '法务', '其他']
-export const PROFILE_FIELDS = ['name', 'role', 'firm', 'license', 'phone', 'city', 'email', 'wechat']
+export const PROFILE_FIELDS = ['name', 'role', 'firm', 'license', 'phone', 'city', 'jurisdiction', 'timeEffectiveness', 'email', 'wechat']
 export function profilePath(dataDir = process.env.JUSCITE_DATA_DIR) {
   if (!dataDir || !isAbsolute(dataDir)) throw new Error('profile_data_root_missing: 未取得工作台数据根')
   return join(dataDir, 'modules', 'juscite.profile.json')
@@ -45,6 +45,10 @@ export function saveProfessionalProfile(input, dataDir) {
     input={...readProfessionalProfile(dataDir).profile,...input}
   }
   for (const key of PROFILE_FIELDS) {
+    if (['jurisdiction', 'timeEffectiveness'].includes(key) && input[key] === undefined) {
+      profile[key] = saved[key] || 'unknown'
+      continue
+    }
     if (typeof input[key] !== 'string') throw new Error(`资料字段 ${key} 须为文本`)
     profile[key] = input[key].trim()
   }

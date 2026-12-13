@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8884 files, 366128302 bytes
+# 8886 files, 366157316 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -5728,13 +5728,13 @@ e3689ba60337b17e49ba3ddd7c1c1dc2ec634dac9f84033dfe3c829d56ffafe4  packaging/asse
 47dbcbe0979d7f475c88e816494ffa2cc6c1b818c3c999428d902bf1a578fce2  packaging/assets-src/skills/adversarial-legal-review/SKILL.md
 4401231fd31a25f7e993d27b1561790853f5f77e676155ae836be999e38842eb  packaging/assets-src/skills/adversarial-legal-review/SOURCE.md
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/ai-rule-catcher/LICENSE.txt
-009a7a70a21713efb45abd2147eacebd3f1ec986e144e4effac511efdbd74940  packaging/assets-src/skills/ai-rule-catcher/SKILL.md
-d98a7dab05c1994ae3b09b7318228ca1c755e4df215d8985eeb2fb012917e9ef  packaging/assets-src/skills/ai-rule-catcher/SOURCE.md
+51b6753ca148ceb57e9f5b45a60d4a2c05c02b2a07c118ae62d7c6b573185052  packaging/assets-src/skills/ai-rule-catcher/SKILL.md
+9de9dbfc001031e2d114165ea9f9b9a3706c9bbc4845250113774d47d0f399fd  packaging/assets-src/skills/ai-rule-catcher/SOURCE.md
 ef9ca9d2a2616668c9f323f586e7ac05013807f861cb3d15118ee92d06e538bf  packaging/assets-src/skills/analogical_reasoning/SKILL.md
 695cf0ccd695fcb4f4c7d3421013b729efb4ed102d2d983aab8d605913331da5  packaging/assets-src/skills/analogical_reasoning/skill.json
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/any-rule-catcher/LICENSE.txt
-3d6c6d6df6647b434e54fac93b2a04897f918f2238c31d308ef8e54c902f0ffa  packaging/assets-src/skills/any-rule-catcher/SKILL.md
-63a0c17bcee79f3b64ebb16f8255fd0b3a469b836db86b39738acb319e5713d1  packaging/assets-src/skills/any-rule-catcher/SOURCE.md
+852138b8eb1b9f4dac7d7a2759b86d0c33b90cff7c39e59eb94e3f5eabb7cd7e  packaging/assets-src/skills/any-rule-catcher/SKILL.md
+e686fce2676a1533a7f0874f1a81bbd2aa36796e2ae6ee508d0a71cccd0fe1ad  packaging/assets-src/skills/any-rule-catcher/SOURCE.md
 960d57b9cce0b8b06d9b1f3a4323a34b5a4c3be426b52a8914747b8a1731d758  packaging/assets-src/skills/argument_chain_construction/SKILL.md
 c92457bc3aebea9d04459f156db4c1f32c195b5f92cb03ddda1fad48f36e17d1  packaging/assets-src/skills/argument_chain_construction/skill.json
 db3f0e712f7fef2d3afe308cd86fbf817d4918e07ea9621f82ce45bbbf421a74  packaging/assets-src/skills/argument_strength_evaluation/SKILL.md
@@ -7010,13 +7010,15 @@ df29d5f338ebad2ffa7840febf03c7cd9c7dda6a6ca54aadcc36b27c0ce704b7  packaging/asse
 871855256368a37ac586212fe171bc07d768be2dc1575a45370513d282aba674  packaging/assets-src/skills/case_retrieval/SKILL.md
 b4eb6262d63d51809b3923abeb6b0fea466aaf23a4a596b946549cdb713f5273  packaging/assets-src/skills/case_retrieval/skill.json
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/cfl-work-methods/LICENSE.txt
-28498863fa3a484cbc65e62117a546ca5a6a7f6b3307602e12850d8f3a759890  packaging/assets-src/skills/cfl-work-methods/SKILL.md
-06c023a7bd38d036d07b6208195a8c1ef427e033f4e7d063217081ae1075a313  packaging/assets-src/skills/cfl-work-methods/SOURCE.md
+6c6894143d4f38122bba557923ead0d2bef9486bfb3bb83e754c8c68e6058b62  packaging/assets-src/skills/cfl-work-methods/SKILL.md
+a5ed4dd8928119c933d0857a03493a159aee962bc29981dddaf248bf5fb1017f  packaging/assets-src/skills/cfl-work-methods/SOURCE.md
 7668accaa74de788cee5ac37382dae58a0c8002cc0eeccb2a52cd94a1f494f52  packaging/assets-src/skills/cfl-work-methods/references/ai-customize-source.md
 f276e9168247c5f96e37693b115098599f6043d317d636c85c089c297ebf3fea  packaging/assets-src/skills/cfl-work-methods/references/ai-practice-CLAUDE.md
 c934454a3cc30c4ef105ed000ad4b2a194e5da2a1ce96298b808cb2b660caea8  packaging/assets-src/skills/cfl-work-methods/references/builder-practice-CLAUDE.md
 9b09b2aedd7dc3ac0325da30eba0dcab5373d2ff6c1a3466d04d6c1f30b19575  packaging/assets-src/skills/cfl-work-methods/references/is-this-a-problem-source.md
+8bc98823379e6279a2aaa00d668b3344bc469495685c9a2b2857c2c62aba9152  packaging/assets-src/skills/cfl-work-methods/references/privacy-dsar-source.md
 0dd097161bc8fb2e4eb75e0aaa6c255f80369aca79c7a5bb63f527a54627a111  packaging/assets-src/skills/cfl-work-methods/references/product-practice-CLAUDE.md
+5797099c8a65d1318df36d996b0799a9f48e1254c0cbb908482b7e8983f26756  packaging/assets-src/skills/cfl-work-methods/references/root-CLAUDE.md
 920e3ed0f88e4e7fbd39118e8692560d3f2130ae91a19ac89ddde9dfb56bc998  packaging/assets-src/skills/cfl-work-methods/references/skill-installer-source.md
 cc356eb56931cf954f7387472d36e81db9611550568871f24a2799c584015c0d  packaging/assets-src/skills/cfl-work-methods/references/skill-manager-source.md
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/china-pipl-pack/LICENSE.txt

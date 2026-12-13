@@ -30534,6 +30534,65 @@ function AttentionStrip({ caseId, asOf, onFilter, onJump, busy }) {
     )
   );
 }
+function JurisdictionSelectRegion({ caseId, onAskAgent }) {
+  const [packs, setPacks] = useState3([]), [codes, setCodes] = useState3([]), [busy, setBusy] = useState3(true);
+  const [topic, setTopic] = useState3("AI"), [court, setCourt] = useState3(""), [error, setError] = useState3("");
+  useEffect3(() => {
+    let live = true;
+    Promise.all([
+      api("/asset-bindings?assetType=jurisdiction&caseId=" + encodeURIComponent(caseId)),
+      (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-legal/jurisdictions", "GET")
+    ]).then(([data, res]) => {
+      if (!live) return;
+      if (!res.ok) throw new Error("\u6CD5\u57DF\u76EE\u5F55\u4E0D\u53EF\u7528");
+      setPacks(JSON.parse(res.body).packs);
+      setCodes(data.bindings.map((row) => row.assetId));
+      setBusy(false);
+    }).catch((e) => {
+      if (live) setError(e.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [caseId]);
+  const save = async (next) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/asset-bindings", { caseId, assetType: "jurisdiction", source: "manual", codes: next });
+      setCodes(next);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ask = async () => {
+    const skill = topic.trim().toUpperCase() === "AI" ? "ai-rule-catcher" : "any-rule-catcher";
+    try {
+      await onAskAgent("$" + skill + " \u8BF7\u7528 search_skills\u3001load_skill \u52A0\u8F7D\u8BE5\u6280\u80FD\uFF0C\u672A\u83B7\u6388\u6743\u5219\u505C\u6B62\u3002\u8C03\u7528 rule_table_run \u83B7\u53D6\u56DB\u5C42\u91C7\u96C6\u8981\u6C42\u5E76\u6309\u8981\u6C42\u56DE\u586B\uFF0C\u9010\u6761\u5C55\u793A\u6765\u6E90\u3001\u7F3A\u53E3\u548C\u7248\u672C\u5DEE\u5F02\u3002\u4EC5\u4F7F\u7528\u5DF2\u6388\u6743\u8D44\u6E90\uFF0C\u5916\u67E5\u4E0D\u5F97\u9001\u6848\u60C5\u3002\u6848\u4EF6\u548C\u8303\u56F4\u53C2\u6570\uFF1A" + JSON.stringify({ caseId, codes, court: court.trim(), topic: topic.trim() }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u6CD5\u57DF\u5047\u8BBE\uFF08\u5F85\u6838\uFF09 \xB7 " + (codes.join(" / ") || "\u672A\u9009")),
+    h3("p", null, "\u9009\u62E9\u4E0D\u786E\u5B9A\u51C6\u636E\u6CD5\u3002\u4EC5\u6388\u6743\u4FA7\u4F1A\u8BDD\u540E\u624D\u6267\u884C\u68C0\u7D22\u3002"),
+    packs.map((row) => h3(
+      "label",
+      { key: row.code, style: { display: "block" } },
+      h3("input", { type: "checkbox", disabled: busy, checked: codes.includes(row.code), onChange: (e) => save(e.target.checked ? [...codes, row.code] : codes.filter((c) => c !== row.code)) }),
+      row.code + " \xB7 " + row.name + " \xB7 " + row.citationStyle + " \xB7 " + row.version
+    )),
+    button("\u6E05\u7A7A\u6CD5\u57DF", () => save([]), busy || !codes.length),
+    h3("input", { style: control, placeholder: "\u6CD5\u9662\u3001\u6CD5\u5B98\u53CA\u63D0\u4EA4\u4E8B\u9879", value: court, onChange: (e) => setCourt(e.target.value) }),
+    h3("input", { style: control, placeholder: "\u5355\u4E00\u4E3B\u9898\uFF0C\u5982 AI\u3001\u671F\u9650\u6216\u5B57\u6570", value: topic, onChange: (e) => setTopic(e.target.value) }),
+    button("\u4FA7\u4F1A\u8BDD\u6838\u67E5\u62D8\u675F\u89C4\u5219", ask, busy || !onAskAgent || !court.trim() || !topic.trim()),
+    error && h3("span", { role: "alert" }, error)
+  );
+}
 function CasePlaybook({ caseId }) {
   const [rows, setRows] = useState3([]), [current, setCurrent] = useState3(""), [busy, setBusy] = useState3(true), [error, setError] = useState3("");
   useEffect3(() => {
@@ -30542,7 +30601,7 @@ function CasePlaybook({ caseId }) {
       if (!live) return;
       if (!res.ok) throw new Error("\u65E0\u6CD5\u8BFB\u53D6\u529E\u6848\u5267\u672C\u76EE\u5F55");
       setRows(JSON.parse(res.body).assets);
-      setCurrent(data.bindings[0]?.assetId || "");
+      setCurrent(data.bindings.find((row) => row.assetType === "playbook")?.assetId || "");
       setBusy(false);
     }).catch((e) => {
       if (live) setError(e.message);
@@ -31183,6 +31242,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             payload: { caseId }
           })) setError("\u6848\u4EF6\u5F15\u6587\u6750\u6599\u5165\u53E3\u4E0D\u53EF\u7528");
         }, busy),
+        h3(JurisdictionSelectRegion, { key: "jurisdiction-" + selected.case.id, caseId: selected.case.id, onAskAgent }),
         h3(CasePlaybook, { key: "playbook-" + selected.case.id, caseId: selected.case.id }),
         h3(CaseThreads, { key: selected.case.id, caseId: selected.case.id, activeThreadId, onSelectThread }),
         h3("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),

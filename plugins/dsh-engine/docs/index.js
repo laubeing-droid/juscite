@@ -3032,6 +3032,51 @@ export function apply(ctx, config) {
     })
     return json({ ok: true, documents, count: documents.length })
   })
+  // Family identity is independent of the document's display title and format.
+  const compareRuleRows = (before, after) => {
+    const old = new Map(before.rows.map(row => [row.key, row]))
+    const added = [], removed = [], changed = []
+    for (const row of after.rows) {
+      const prior = old.get(row.key)
+      if (!prior) added.push(row)
+      else if (row.status === 'withdrawn' && prior.status !== row.status) removed.push(row)
+      else {
+        const facts = ({ verifiedDate, callId, ...rest }) => JSON.stringify(rest)
+        if (facts(prior) !== facts(row)) changed.push({ before: prior, after: row })
+      }
+      old.delete(row.key)
+    }
+    return { from: before.runDate, to: after.runDate, added, removed: removed.concat([...old.values()]), changed }
+  }
+  const diffRuleTable = (familyId, runA, runB) => {
+    const current = docs.getDocument(familyId)
+    const read = revision => {
+      const row = revision === current.revision ? current :
+        db.prepare('SELECT content FROM doc_versions WHERE document_id=? AND revision=?').get(familyId,revision)
+      if (!row) throw docsError('规则表版本不存在',404)
+      const snapshot = JSON.parse(row.content)
+      if (snapshot.type !== 'rule_table') throw docsError('非规则表版本',400)
+      return snapshot
+    }
+    return compareRuleRows(read(runA),read(runB))
+  }
+  apiRoute('/rule-tables/diff', ['POST'], async request => {
+    const {familyId,runA,runB} = await request.json()
+    return json({familyId,runA,runB,diff:diffRuleTable(familyId,runA,runB)})
+  })
+  apiRoute('/rule-tables/run', ['POST'], async request => {
+    const { caseId, topic, court, scope, rows, gaps, method } = await request.json()
+    if (!caseId || !topic || !court || !Array.isArray(rows)) throw docsError('规则表缺少案件、法院、主题或行',400)
+    const key = JSON.stringify(['rule_table',court,topic,scope.packs.map(p=>p.code).sort()])
+    const prior = db.prepare("SELECT id,revision,content FROM documents WHERE case_id=? AND source_of=? AND deleted_at=''").get(caseId,key)
+    const snapshot = { type:'rule_table', runDate:nowIso(), caseId, court, topic, scope, method, gaps, rows }
+    if (prior) snapshot.diff = compareRuleRows(JSON.parse(prior.content),snapshot)
+    const content = JSON.stringify(snapshot,null,2)
+    const doc = prior ? docs.updateDocument(prior.id,{expected_revision:prior.revision,content,note:'规则表重跑'}) :
+      docs.createDocument({title:court+' · '+topic+' 拘束规则',caseId,kind:'rule_table',artifact_role:'deliverable',source_of:key,content})
+    return json({familyId:doc.id,run:doc.revision,...snapshot})
+  })
+
   apiRoute('/documents/get', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
     const document = docs.getDocument(url.searchParams.get('id') ?? '')
