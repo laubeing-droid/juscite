@@ -8,6 +8,11 @@ import { orderTextItemLines, type TextItemGeometry } from '../../lib/pdf-text-or
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
 const PDF_RENDER_TIMEOUT_MS = 20000
+const TEXT_LAYER_ROTATION: Partial<Record<number, string>> = {
+  90: 'rotate(90deg) translateY(-100%)',
+  180: 'rotate(180deg) translate(-100%, -100%)',
+  270: 'rotate(270deg) translateX(-100%)'
+}
 const PDFJS_ASSET_BASE_URL = new URL('pdfjs/', window.location.href).toString()
 
 type PdfRenderedPage = {
@@ -37,6 +42,9 @@ export type PdfTextSelection = {
   text: string
   pageNumber: number
 }
+
+type CitationMatch = { status: string; charStart?: number; charEnd?: number }
+type PdfCitation = { quote: string; verify: (text: string, quote: string) => CitationMatch }
 
 type PdfTextContent = NonNullable<PdfRenderedPage['textContent']>
 
@@ -78,33 +86,87 @@ function readingOrderedTextContent(textContent: PdfTextContent, viewport: PdfRen
 function PdfSelectablePage({
   page,
   fileName,
-  onAskAI
+  onAskAI,
+  citation
 }: {
   page: PdfRenderedPage
   fileName: string
   onAskAI?: (selection: PdfTextSelection) => void
+  citation?: PdfCitation
 }): ReactElement {
   const pageRef = useRef<HTMLDivElement>(null)
   const textLayerRef = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<PdfPageSelection | null>(null)
   const [highlights, setHighlights] = useState<Array<{ id: number; rects: PdfHighlightRect[] }>>([])
 
+  const [citationRects, setCitationRects] = useState<PdfHighlightRect[]>([])
+  const [citationStatus, setCitationStatus] = useState('unavailable')
+
   useEffect(() => {
     const container = textLayerRef.current
     if (!container) return
     container.replaceChildren()
     if (!page.textContent) return
+    container.style.setProperty('--total-scale-factor', String(page.viewport.scale * page.viewport.userUnit))
+    container.style.setProperty('--scale-round-x', '1px')
+    container.style.setProperty('--scale-round-y', '1px')
+    container.style.transform = TEXT_LAYER_ROTATION[page.viewport.rotation] ?? ''
     const textLayer = new pdfjsLib.TextLayer({
       textContentSource: readingOrderedTextContent(page.textContent, page.viewport),
       container,
       viewport: page.viewport
     })
-    void textLayer.render()
+    let alive = true
+    let observer: ResizeObserver | undefined
+    void textLayer.render().then(() => {
+      const pageElement = pageRef.current
+      if (!alive || !citation || !pageElement) return
+      const spans = textLayer.textDivs.flatMap((span) => {
+        const node = span.firstChild
+        return node instanceof Text ? [node] : []
+      })
+      const text = spans.map(node => node.data).join('')
+      const match = citation.verify(text, citation.quote)
+      if (match.status !== 'exact' || match.charStart == null || match.charEnd == null) {
+        setCitationStatus(match.status)
+        return
+      }
+      let offset = 0
+      const start = match.charStart
+      const end = match.charEnd
+      const ranges: Range[] = []
+      for (const node of spans) {
+        const from = Math.max(0, start - offset)
+        const to = Math.min(node.length, end - offset)
+        if (from < to) {
+          const range = document.createRange()
+          range.setStart(node, from)
+          range.setEnd(node, to)
+          ranges.push(range)
+        }
+        offset += node.length
+      }
+      const measure = (): void => {
+        const bounds = pageElement.getBoundingClientRect()
+        const rects = ranges.flatMap(range => Array.from(range.getClientRects()))
+          .filter(rect => rect.width > 0 && rect.height > 0)
+          .map(rect => ({ left: rect.left - bounds.left, top: rect.top - bounds.top, width: rect.width, height: rect.height }))
+        setCitationRects(rects)
+        setCitationStatus(rects.length ? 'exact' : 'unavailable')
+      }
+      measure()
+      observer = new ResizeObserver(measure)
+      observer.observe(pageElement)
+    }).catch(() => {
+      if (alive && citation) setCitationStatus('unavailable')
+    })
     return () => {
+      alive = false
+      observer?.disconnect()
       textLayer.cancel()
       container.replaceChildren()
     }
-  }, [page])
+  }, [page, citation])
 
   const captureSelection = (): void => {
     window.setTimeout(() => {
@@ -189,6 +251,9 @@ function PdfSelectablePage({
           draggable={false}
         />
         <div className="pointer-events-none absolute inset-0 z-[1]" aria-hidden="true">
+          {citationRects.map((rect, index) => (
+            <span key={index} data-pdf-citation-highlight className="absolute rounded-sm bg-green-400/40 mix-blend-multiply" style={rect} />
+          ))}
           {highlights.flatMap((highlight) => highlight.rects.map((rect, index) => (
             <span
               key={`${highlight.id}_${index}`}
@@ -230,6 +295,12 @@ function PdfSelectablePage({
       </div>
       <figcaption className="mt-2 text-center text-[11px] text-[var(--ds-muted)]">
         第 {page.pageNumber} 页
+        {citation ? <span role="status" data-pdf-citation={citationStatus}
+          className={citationStatus === 'candidate' ? 'bg-yellow-300/30' : undefined}>
+          {citationStatus === 'exact' ? ' · 已核对逐字引文' : citationStatus === 'ambiguous'
+            ? ' · 引文在本页多处重复' : citationStatus === 'mismatch' ? ' · 原页未匹配引文'
+              : citationStatus === 'candidate' ? ' · 定位候选（非逐字）' : ' · 原页文字未核'}
+        </span> : null}
       </figcaption>
     </figure>
   )
@@ -301,12 +372,14 @@ type Props = {
   base64Content: string
   fileName: string
   onAskAI?: (selection: PdfTextSelection) => void
+  pageNumber?: number
+  citation?: PdfCitation
 }
 
-export function PdfJsPreview({ base64Content, fileName, onAskAI }: Props): ReactElement {
+export function PdfJsPreview({ base64Content, fileName, onAskAI, pageNumber: selectedPage, citation }: Props): ReactElement {
   const containerRef = useRef<HTMLDivElement>(null)
-  const renderKeyRef = useRef<string>('')
   const renderWidthRef = useRef(480)
+  const [selectedWidth, setSelectedWidth] = useState(0)
   const [pages, setPages] = useState<PdfRenderedPage[]>([])
   const [loading, setLoading] = useState(false)
   const [renderingMore, setRenderingMore] = useState(false)
@@ -321,6 +394,7 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI }: Props): React
       const width = Math.floor(element.clientWidth)
       if (width <= 0) return
       renderWidthRef.current = Math.min(Math.max(width - 32, 280), 960)
+      if (selectedPage !== undefined) setSelectedWidth(renderWidthRef.current)
     }
     updateWidth()
     const observer = new ResizeObserver(updateWidth)
@@ -328,17 +402,14 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI }: Props): React
     return () => {
       observer.disconnect()
     }
-  }, [])
+  }, [selectedPage])
 
   useEffect(() => {
     let cancelled = false
     const renderPdf = async (): Promise<void> => {
       if (!base64Content) return
-      const w = renderWidthRef.current
+      const w = selectedPage === undefined ? renderWidthRef.current : selectedWidth
       if (w <= 0) return
-      const renderKey = `${base64Content.length}:${w}`
-      if (renderKeyRef.current === renderKey) return
-      renderKeyRef.current = renderKey
       setLoading(true)
       setRenderingMore(false)
       setError(null)
@@ -356,9 +427,13 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI }: Props): React
           PDF_RENDER_TIMEOUT_MS,
           'PDF 加载超时'
         )
-        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        if (selectedPage !== undefined && (selectedPage < 1 || selectedPage > pdf.numPages || !Number.isInteger(selectedPage))) {
+          throw new Error('原 PDF 没有此页')
+        }
+        const firstPage = selectedPage ?? 1
+        for (let pageNumber = firstPage; pageNumber <= (selectedPage ?? pdf.numPages); pageNumber += 1) {
           if (cancelled) break
-          if (pageNumber > 1) {
+          if (pageNumber > firstPage) {
             setLoading(false)
             setRenderingMore(true)
           }
@@ -420,7 +495,7 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI }: Props): React
     return () => {
       cancelled = true
     }
-  }, [base64Content])
+  }, [base64Content, selectedPage, selectedWidth])
 
   return (
     <div ref={containerRef} className="min-h-full bg-[var(--ds-main)]">
@@ -445,6 +520,7 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI }: Props): React
               page={page}
               fileName={fileName}
               onAskAI={onAskAI}
+              citation={citation}
             />
           ))}
           {renderingMore ? (

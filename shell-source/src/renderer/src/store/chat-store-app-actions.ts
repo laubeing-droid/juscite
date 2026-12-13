@@ -66,6 +66,11 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
       set({ route: 'chat', applicationPage: pageId, navigationTarget: target ? {
         ...(typeof target.sourceId === 'string' ? { sourceId: target.sourceId } : {}),
         ...(typeof target.caseId === 'string' ? { caseId: target.caseId } : {}),
+        ...(pageId === 'juscite-knowledge' && typeof target.materialAnchor?.revision === 'string'
+          && Number.isSafeInteger(target.materialAnchor.page) && target.materialAnchor.page > 0 ? {
+            materialAnchor: { revision: target.materialAnchor.revision, page: target.materialAnchor.page,
+              candidate: target.materialAnchor.candidate === true }
+          } : {}),
         ...(target.section === 'history' ? { section: 'history' as const } : {}),
         ...(target.filters ? { filters: {
           ...(typeof target.filters.court === 'string' ? { court: target.filters.court } : {}),

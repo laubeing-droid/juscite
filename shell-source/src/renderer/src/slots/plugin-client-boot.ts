@@ -54,6 +54,11 @@ export interface SlotsBootDebug {
 }
 
 const injectedPlugins = new Set<string>()
+export function installPdfPreview(load: () => Promise<typeof import('../components/knowledge-base/PdfJsPreview')>): void {
+  installModuleLoader({
+    'juscite/pdf-preview': React.lazy(async () => ({ default: (await load()).PdfJsPreview }))
+  })
+}
 
 /** 成功插件的会话生命周期句柄（session slot 移除 + 默认 effect disposer；逆序消费
  * ——PIT #84：原实现 effect 清理函数只收集从不执行、slot 移除句柄不收集，

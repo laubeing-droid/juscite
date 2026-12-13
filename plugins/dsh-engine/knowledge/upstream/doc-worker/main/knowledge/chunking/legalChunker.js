@@ -42,10 +42,22 @@ export class LegalChunker {
         try {
             if (!doc.content?.trim())
                 return this.empty('文档内容为空');
+            doc = { ...doc, content: doc.content.replace(/\r\n?/gu, '\n') };
             const sections = this.analyzeStructure(doc);
             const chunks = this.options.chunkingStrategy === 'parent_child'
                 ? this.createParentChildChunks(doc, sections)
                 : this.createFlatChunks(doc, sections);
+            const offsets = new Map();
+            for (const chunk of chunks) {
+                const first = chunk.sourceBlocks[0];
+                const last = chunk.sourceBlocks.at(-1);
+                if (!Number.isSafeInteger(first?.charStart) || !Number.isSafeInteger(last?.charEnd)) continue;
+                const key = `${first.charStart}:${last.charEnd}:${Boolean(chunk.isParent)}`;
+                const start = doc.content.indexOf(chunk.content, offsets.get(key) ?? first.charStart);
+                if (start < 0 || start + chunk.content.length > last.charEnd) continue;
+                chunk.metadata.charStart = start;
+                offsets.set(key, start + chunk.content.length);
+            }
             this.linkChunks(chunks.filter((c) => !c.isParent || this.options.chunkingStrategy === 'flat'));
             return this.buildResult(chunks);
         }
@@ -88,30 +100,35 @@ export class LegalChunker {
         };
     }
     analyzeStructure(doc) {
-        const blocks = doc.contentBlocks?.length
-            ? doc.contentBlocks
-            : doc.content.split('\n').map((content, index) => ({
-                index,
-                type: 'line',
-                content,
-                charStart: 0,
-                charEnd: content.length,
-                positionRef: { lineStart: index, lineEnd: index }
-            }));
+        let offset = 0;
+        const blocks = doc.contentBlocks?.length ? doc.contentBlocks : doc.content.split('\n').map((content, index) => {
+            const charStart = offset;
+            offset += content.length + 1;
+            return { index, type: 'line', content, charStart, charEnd: offset - 1,
+                positionRef: { lineStart: index, lineEnd: index } };
+        });
+        let headingPath = [];
         const sections = [];
         let current = null;
         for (let i = 0; i < blocks.length; i++) {
-            const block = blocks[i];
-            const text = block.content.trim();
+            const source = blocks[i];
+            const text = source.content.trim();
             if (!text)
                 continue;
+            const markdown = /^(#{1,6})\s+(.+)$/u.exec(text);
+            const section = /^第[零〇一二两三四五六七八九十百千0-9]+([编篇章节])\s*(.*)$/u.exec(text);
+            const headingLevel = markdown ? markdown[1].length : section
+                ? ({ 编: 1, 篇: 1, 章: 1, 节: 2 })[section[1]]
+                : /^本院认为[：:]?$/u.test(text) ? 1 : 0;
+            if (headingLevel) headingPath = [...headingPath.slice(0, headingLevel - 1), markdown?.[2] ?? text];
+            const block = { ...source, headingPath: source.headingPath ?? headingPath };
             const articleMode = doc.articleMode === true;
-            const articleId = block.articleId ?? doc.articleId;
+            const articleId = block.articleNumber ?? block.articleId ?? doc.articleId;
             const clauseNumber = articleMode
                 ? (articleId && articleId !== current?.clauseNumber ? articleId
                     : articleId ? null : text.match(ARTICLE_HEAD)?.[0] ?? null)
-                : this.matchClausePattern(text);
-            const type = articleMode && current && !clauseNumber ? null : clauseNumber
+                : ARTICLE_HEAD.exec(text)?.[0] ?? this.matchClausePattern(text);
+            const type = headingLevel ? 'header' : articleMode && current && !clauseNumber ? null : clauseNumber
                 ? 'clause'
                 : this.matchPattern(text, EVIDENCE_PATTERNS)
                     ? 'evidence'
@@ -164,14 +181,15 @@ export class LegalChunker {
         let chunkIndex = 0;
         let pending = null;
         const flushPending = () => {
-            if (doc.articleMode && pending) flushPending();
             if (!pending)
                 return;
             chunks.push(this.createChunk(chunkIndex++, pending.content, pending.blocks, doc, this.toChunkType(pending.type), pending.clauseNumber, pending.type === 'table'));
             pending = null;
         };
         for (const section of sections) {
-            const forceSingle = !doc.articleMode && ['header', 'evidence', 'attachment', 'table'].includes(section.type);
+            if (pending && (doc.articleMode || section.clauseNumber ||
+                JSON.stringify(pending.blocks[0].headingPath) !== JSON.stringify(section.blocks[0].headingPath))) flushPending();
+            const forceSingle = section.type === 'header' || !doc.articleMode && ['evidence', 'attachment', 'table'].includes(section.type);
             if (forceSingle) {
                 flushPending();
                 chunks.push(this.createChunk(chunkIndex++, section.content, section.blocks, doc, this.toChunkType(section.type), section.clauseNumber, section.type === 'table'));
@@ -274,6 +292,8 @@ export class LegalChunker {
             isTable,
             sourceBlockIndices: blocks.map((b) => b.index),
             clauseNumber,
+            headingPath: blocks[0]?.headingPath,
+            articleNumber: clauseNumber?.match(ARTICLE_HEAD)?.[0] ?? null,
             ...(doc.articleMode ? { articleId: clauseNumber ?? null, authority: doc.authority ?? null } : {})
         };
         return {

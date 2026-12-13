@@ -836,6 +836,39 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       return { caseRoot: newRoot, materials: Object.keys(manifest.materials).length, previousRoot: previous }
     },
 
+    readSourcePage({ caseId, document, revision, page }, resolvePath, signal) {
+      if (typeof document !== 'string' || !document || typeof revision !== 'string' || !revision ||
+          !Number.isSafeInteger(page) || page < 1) fail('material_source_invalid', '需明确材料、版本与页号', 422)
+      const manifest = loadManifest(caseId)
+      const registered = Object.hasOwn(manifest.materials, document) && manifest.materials[document]
+      if (!registered || registered.revision !== revision) fail('material_source_unavailable', '材料原件无源或已换版', 404)
+      const item = listJobs(caseId)
+        .filter(job => job.stages.publish === 'completed')
+        .flatMap(job => job.items)
+        .find(item => item.materialId === document && item.revision === revision)
+      const actualPage = item?.pages.find(row => row.page === page)
+      if (!actualPage) fail('material_page_unavailable', '原页未收录', 404)
+      if (!manifest.caseRoot) fail('material_source_unavailable', '材料原件无登记目录', 404)
+      const target = resolvePath(manifest.caseRoot, registered.path)
+      signal?.throwIfAborted()
+      let bytes
+      try {
+        const info = statSync(target)
+        if (!info.isFile() || info.size > MAX_MATERIAL_BYTES) fail('material_source_unavailable', '材料原件不可读', 404)
+        bytes = readFileSync(target)
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code)) throw error
+        fail('material_source_unavailable', '材料原件无源或不可读', 404)
+      }
+      if (bytes.length > MAX_MATERIAL_BYTES || revisionKey(bytes) !== revision) {
+        fail('material_source_unavailable', '材料原件已经换版', 409)
+      }
+      signal?.throwIfAborted()
+      const isPdf = item.extension === '.pdf' && bytes.subarray(0, 5).toString('ascii') === '%PDF-'
+      return { document, revision, page, title: item.name, source: actualPage.source,
+        ...(isPdf ? { pdfBase64: bytes.toString('base64') } : { content: actualPage.text ?? '' }) }
+    },
+
     /** U0364 阅卷消费端数据面：只读页卡覆盖/缺页定位/来源版本（不含正文）。 */
     pageState(caseId, materialIds = []) {
       const job = listJobs(caseId)[0]

@@ -901,6 +901,7 @@ import { Recording } from './voice/audio.ts'
   function MaterialSearch({caseId,onNavigate}) {
     const [scope,setScope]=useState('current_case'),[query,setQuery]=useState(''),[result,setResult]=useState(null)
     const [error,setError]=useState(''),[busy,setBusy]=useState(false)
+    const [scenario,setScenario]=useState('')
     const [cases,setCases]=useState(null),[chosenCase,setChosenCase]=useState('')
     const activeCase=caseId||chosenCase
     const revision=useRef(0)
@@ -917,7 +918,8 @@ import { Recording } from './voice/audio.ts'
       setBusy(true);setError('');setResult(null)
       try {
         const payload=await homeRequest('juscite-knowledge/materials/search',{
-          query, scope, ...(scope==='current_case'?{caseId:activeCase}:{}), pageDiversity:true
+          query, scope, ...(scope==='current_case'?{caseId:activeCase}:{}), pageDiversity:true,
+          ...(scenario ? { scenario } : {})
         })
         if(id===revision.current)setResult(payload)
       } catch(failure) {
@@ -942,18 +944,31 @@ import { Recording } from './voice/audio.ts'
             h('option',{value:''},'选择案件'),
             cases.map(row=>h('option',{key:row.id,value:row.id},row.title)))),
         h('label',null,'检索词',h('input',{required:true,value:query,maxLength:1000,onChange:event=>setQuery(event.target.value)})),
+        h('label',null,'扩词场景',h('select',{value:scenario,onChange:event=>{
+          revision.current++;setScenario(event.target.value);setResult(null);setBusy(false);setError('')
+        }},h('option',{value:''},'普通检索'),h('option',{value:'criminal-finance'},'刑事融资'))),
         h('button',{type:'submit',disabled:busy||!query.trim()||scope==='current_case'&&!activeCase},busy?'检索中…':'检索')),
       scope==='current_case'&&cases?.length===0&&h('p',null,'没有可供检索的案件。'),
       error&&h('p',{role:'alert'},error),
       result?.meta.degradedPaths.length>0&&h('p',{role:'status'},'当前不可用通路：'+result.meta.degradedPaths.join('、')),
+      result?.applied&&h('p',{role:'status'},'附加召回：'+result.expandedQuery),
       result?.items.length===0&&h('p',null,'没有符合条件的材料。'),
       result?.items.length>0&&h('ul',null,result.items.map(hit=>
         h('li',{key:hit.chunkId||hit.type+hit.sourceDocumentId},
           hit.caseId&&hit.domain!=='legal'&&hit.domain!=='precedent'||hit.type==='contact'
             ?h('button',{type:'button',onClick:()=>open(hit)},hit.documentTitle):h('strong',null,hit.documentTitle),
-          hit.position?.pageNumber!=null&&h('span',null,' · 第 '+hit.position.pageNumber+' 页'),
+          hit.type==='document'&&(hit.page == null
+            ? h('span',{role:'status'},' · 页索引缺失')
+            : hit.domain==='case'&&hit.document&&hit.revision
+              ? h('button',{type:'button','data-material-page-anchor':hit.page,onClick:()=>onNavigate('juscite-knowledge',{
+                caseId:hit.caseId,sourceId:hit.chunkId,
+                materialAnchor:{revision:hit.revision,page:hit.page,candidate:hit.candidate}
+              })},'第 '+hit.page+' 页')
+              : h('span',null,' · 第 '+hit.page+' 页')),
           hit.sourceRevision&&h('span',null,' · 版本 '+hit.sourceRevision),
-          hit.candidateOrigin==='neighbor'&&h('span',null,' · 邻页'),
+          hit.adjacent&&h('span',null,' · 邻页'),
+          hit.candidate&&!hit.adjacent&&h('span',null,' · 定位候选'),
+          hit.rankingExplanation?.exactAmountCents.length>0&&h('span',null,' · 精确金额匹配'),
           hit.content&&h('p',null,hit.content)))))
   }
 

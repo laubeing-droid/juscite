@@ -1,3 +1,25 @@
+import { normalizeQuoteText } from '../../flow/quote-back.mjs';
+
+export function verifyQuote(value, quote, candidate = false) {
+  const needle = normalizeQuoteText(quote);
+  if (!needle) return { status: 'fabricated' };
+  if (typeof value !== 'string' || !value.trim()) return { status: 'unavailable' };
+  let text = '';
+  const spans = [];
+  for (let offset = 0; offset < value.length;) {
+    const character = String.fromCodePoint(value.codePointAt(offset));
+    const folded = normalizeQuoteText(character);
+    for (let i = 0; i < folded.length; i++) spans.push([offset, offset + character.length]);
+    text += folded;
+    offset += character.length;
+  }
+  const start = text.indexOf(needle);
+  if (start < 0) return { status: 'mismatch' };
+  if (text.indexOf(needle, start + 1) >= 0) return { status: 'ambiguous' };
+  if (candidate) return { status: 'candidate' };
+  return { status: 'exact', charStart: spans[start][0], charEnd: spans[start + needle.length - 1][1] };
+}
+
 /**
  * Juscite knowledge — 壳 client 半端（#121 批6）。
  *
@@ -49,7 +71,7 @@
 
     /** 后端六条 G2 路由基座（client-api.mjs 挂 /api/juscite-knowledge/*）。 */
     var API = '/v1/dsh/plugin-api/api/juscite-knowledge';
-    var SLOT_DECL = { name: 'sidebar.pages', key: 'juscite-knowledge', id: 'knowledge-page', order: 20, label: '知识库' };
+    var SLOT_DECL = { name: 'sidebar.pages', key: 'juscite-knowledge', id: 'knowledge-page', scope: 'application', category: 'materials', order: 20, label: '知识库' };
 
     // ------------------------------------------------------------------
     // transport（壳 IPC 代理；RuntimeRequestResult {ok,status,body}）
@@ -489,7 +511,7 @@
      * 页体主组件（sidebar.pages keyed slot 工厂目标）。owner props =
      * { activeThreadId }（宿主注入；本页不消费会话上下文）。
      */
-    function KnowledgeApp() {
+    function KnowledgeApp({ navigationTarget } = {}) {
       var tabState = useState('library');
       var tab = tabState[0], setTab = tabState[1];
       var stState = useState(null);
@@ -522,6 +544,33 @@
       var chatError = chatErrState[0], setChatError = chatErrState[1];
       var srcViewState = useState(null); // {title, content} | null
       var sourceView = srcViewState[0], setSourceView = srcViewState[1];
+      var materialAnchor = navigationTarget?.materialAnchor;
+      var sourceGeneration = useRef(0);
+      useEffect(function () {
+        if (!materialAnchor) return;
+        var generation = ++sourceGeneration.current;
+        var { caseId, sourceId: chunkId } = navigationTarget;
+        var { revision, page, candidate } = materialAnchor;
+        setSourceView({ title: '材料原页', pending: true });
+        api('/materials/source-page', { caseId, chunkId, revision, page }).then(function (item) {
+          if (generation !== sourceGeneration.current) return;
+          if (item.chunkId !== chunkId || item.revision !== revision || item.page !== page) {
+            setSourceView({ title: '材料原页', match: { status: 'unavailable' } });
+            return;
+          }
+          var quote = item.quote;
+          var tentative = candidate || item.source !== 'text-layer';
+          var match = item.pdfBase64
+            ? { status: !normalizeQuoteText(quote) ? 'fabricated' : item.source === 'missing' ? 'unavailable' : 'pdf' }
+            : verifyQuote(item.content, quote, tentative);
+          var citation = match.status === 'pdf'
+            ? { quote, verify: (text, passage) => verifyQuote(text, passage, tentative) } : undefined;
+          setSourceView({ ...item, match, citation });
+        }).catch(function () {
+          if (generation === sourceGeneration.current) setSourceView({ title: '材料原页', match: { status: 'unavailable' } });
+        });
+        return function () { sourceGeneration.current++; };
+      }, [navigationTarget, materialAnchor]);
       var threadIdRef = useRef(null);
       var fileInputRef = useRef(null);
       var folderInputRef = useRef(null);
@@ -1075,21 +1124,46 @@
         )
       );
 
+      var sourceMatch = sourceView?.match;
+      var sourceStatus = sourceMatch && {
+        exact: '已核对逐字引文', candidate: '定位候选（非逐字）', mismatch: '原页未匹配引文',
+        ambiguous: '引文在本页多处重复', fabricated: '缺少逐字引文', unavailable: '无源或原页不可读取'
+      }[sourceMatch.status];
+      var sourceContent = sourceView?.content;
+      if (sourceMatch?.status === 'exact') {
+        sourceContent = [
+          sourceContent.slice(0, sourceMatch.charStart),
+          h('mark', { key: 'quote', 'data-kb-char-start': sourceMatch.charStart,
+            style: { background: 'rgba(58, 200, 123, .32)', color: 'inherit' } },
+            sourceContent.slice(sourceMatch.charStart, sourceMatch.charEnd)),
+          sourceContent.slice(sourceMatch.charEnd)
+        ];
+      }
+      if (sourceView?.pdfBase64) {
+        var PdfPreview = window.__ModuleLoader__.require('juscite/pdf-preview');
+        sourceContent = h(React.Suspense, { fallback: h('div', { role: 'status' }, '正在加载 PDF…') },
+          h(PdfPreview, { base64Content: sourceView.pdfBase64, fileName: sourceView.title,
+            pageNumber: sourceView.page, citation: sourceView.citation }));
+      }
       var sourceOverlay = sourceView ? h('div', {
         'data-kb-source-view': '',
         style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--ds-bg, inherit)', padding: 6, boxSizing: 'border-box', zIndex: 5 }
       },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 } },
           h('button', {
-            type: 'button', 'data-kb-source-back-btn': '', onClick: function () { setSourceView(null); },
+            type: 'button', 'data-kb-source-back-btn': '', onClick: function () { sourceGeneration.current++; setSourceView(null); },
             style: { display: 'flex', alignItems: 'center', gap: 2, fontSize: 12, color: C.muted, background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 4px' }
           }, svg(I_BACK, 13), '返回'),
           h('span', { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 } }, '来源 · ' + sourceView.title)
         ),
+        sourceView.pending && h('div', { role: 'status' }, '正在读取原页…'),
+        sourceStatus && h('div', { role: 'status', 'data-kb-quote-status': sourceMatch.status,
+          'data-kb-source-page': sourceView.page,
+          style: sourceMatch.status === 'candidate' ? { background: 'rgba(248, 196, 60, .28)' } : undefined }, sourceStatus),
         h('div', {
           'data-kb-source-content': '',
           style: { fontSize: 12, lineHeight: 1.6, color: C.ink, whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowY: 'auto', flex: 1, minHeight: 0, background: C.card, border: '1px solid ' + C.borderSoft, borderRadius: 9, padding: '8px 10px' }
-        }, sourceView.content)
+        }, sourceContent)
       ) : null;
 
       return h('div', {

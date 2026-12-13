@@ -20,9 +20,75 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // plugins/dsh-engine/knowledge/client/knowledge-client-source.js
 var knowledge_client_source_exports = {};
 __export(knowledge_client_source_exports, {
-  default: () => knowledge_client_source_default
+  default: () => knowledge_client_source_default,
+  verifyQuote: () => verifyQuote
 });
 module.exports = __toCommonJS(knowledge_client_source_exports);
+
+// plugins/dsh-engine/flow/quote-back.mjs
+var QUOTE_BACK_SEVERITY = Object.freeze({ pass: 0, unclear: 1, mismatch: 2, fabricated: 3 });
+var PUNCT_FOLD = /* @__PURE__ */ new Map([
+  ["\uFF0C", ","],
+  ["\u3001", ","],
+  ["\u3002", "."],
+  ["\uFF1B", ";"],
+  ["\uFF1A", ":"],
+  ["\uFF08", "("],
+  ["\uFF09", ")"],
+  ["\uFF01", "!"],
+  ["\uFF1F", "?"],
+  ["\u300A", "<"],
+  ["\u300B", ">"],
+  ["\u3010", "["],
+  ["\u3011", "]"],
+  ["\u3014", "["],
+  ["\u3015", "]"],
+  ["\u300C", '"'],
+  ["\u300D", '"'],
+  ["\u300E", '"'],
+  ["\u300F", '"'],
+  ["\u201C", '"'],
+  ["\u201D", '"'],
+  ["\u2018", "'"],
+  ["\u2019", "'"],
+  ["\uFF0D", "-"],
+  ["\uFF5E", "~"],
+  ["\u3000", ""]
+]);
+function normalizeQuoteText(text) {
+  let s = String(text ?? "");
+  let out = "";
+  for (const ch of s) {
+    const code = ch.codePointAt(0);
+    let c = ch;
+    if (PUNCT_FOLD.has(ch)) c = PUNCT_FOLD.get(ch);
+    else if (code >= 65281 && code <= 65374) c = String.fromCharCode(code - 65248);
+    if (/\s/u.test(c)) continue;
+    out += c;
+  }
+  return out;
+}
+
+// plugins/dsh-engine/knowledge/client/knowledge-client-source.js
+function verifyQuote(value, quote, candidate = false) {
+  const needle = normalizeQuoteText(quote);
+  if (!needle) return { status: "fabricated" };
+  if (typeof value !== "string" || !value.trim()) return { status: "unavailable" };
+  let text = "";
+  const spans = [];
+  for (let offset = 0; offset < value.length; ) {
+    const character = String.fromCodePoint(value.codePointAt(offset));
+    const folded = normalizeQuoteText(character);
+    for (let i = 0; i < folded.length; i++) spans.push([offset, offset + character.length]);
+    text += folded;
+    offset += character.length;
+  }
+  const start = text.indexOf(needle);
+  if (start < 0) return { status: "mismatch" };
+  if (text.indexOf(needle, start + 1) >= 0) return { status: "ambiguous" };
+  if (candidate) return { status: "candidate" };
+  return { status: "exact", charStart: spans[start][0], charEnd: spans[start + needle.length - 1][1] };
+}
 var React = require("react");
 var h = React.createElement;
 var useState = React.useState;
@@ -30,7 +96,7 @@ var useEffect = React.useEffect;
 var useRef = React.useRef;
 var useCallback = React.useCallback;
 var API = "/v1/dsh/plugin-api/api/juscite-knowledge";
-var SLOT_DECL = { name: "sidebar.pages", key: "juscite-knowledge", id: "knowledge-page", order: 20, label: "\u77E5\u8BC6\u5E93" };
+var SLOT_DECL = { name: "sidebar.pages", key: "juscite-knowledge", id: "knowledge-page", scope: "application", category: "materials", order: 20, label: "\u77E5\u8BC6\u5E93" };
 function rt(path, method, body) {
   var dsGui = typeof window !== "undefined" && window.dsGui ? window.dsGui : null;
   if (!dsGui || typeof dsGui.runtimeRequest !== "function") {
@@ -547,7 +613,7 @@ function VoteBlock(props) {
     voteError ? h("div", { "data-kb-vote-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, voteError) : null
   );
 }
-function KnowledgeApp() {
+function KnowledgeApp({ navigationTarget } = {}) {
   var tabState = useState("library");
   var tab = tabState[0], setTab = tabState[1];
   var stState = useState(null);
@@ -580,6 +646,32 @@ function KnowledgeApp() {
   var chatError = chatErrState[0], setChatError = chatErrState[1];
   var srcViewState = useState(null);
   var sourceView = srcViewState[0], setSourceView = srcViewState[1];
+  var materialAnchor = navigationTarget?.materialAnchor;
+  var sourceGeneration = useRef(0);
+  useEffect(function() {
+    if (!materialAnchor) return;
+    var generation = ++sourceGeneration.current;
+    var { caseId, sourceId: chunkId } = navigationTarget;
+    var { revision, page, candidate } = materialAnchor;
+    setSourceView({ title: "\u6750\u6599\u539F\u9875", pending: true });
+    api("/materials/source-page", { caseId, chunkId, revision, page }).then(function(item) {
+      if (generation !== sourceGeneration.current) return;
+      if (item.chunkId !== chunkId || item.revision !== revision || item.page !== page) {
+        setSourceView({ title: "\u6750\u6599\u539F\u9875", match: { status: "unavailable" } });
+        return;
+      }
+      var quote = item.quote;
+      var tentative = candidate || item.source !== "text-layer";
+      var match = item.pdfBase64 ? { status: !normalizeQuoteText(quote) ? "fabricated" : item.source === "missing" ? "unavailable" : "pdf" } : verifyQuote(item.content, quote, tentative);
+      var citation = match.status === "pdf" ? { quote, verify: (text, passage) => verifyQuote(text, passage, tentative) } : void 0;
+      setSourceView({ ...item, match, citation });
+    }).catch(function() {
+      if (generation === sourceGeneration.current) setSourceView({ title: "\u6750\u6599\u539F\u9875", match: { status: "unavailable" } });
+    });
+    return function() {
+      sourceGeneration.current++;
+    };
+  }, [navigationTarget, materialAnchor]);
   var threadIdRef = useRef(null);
   var fileInputRef = useRef(null);
   var folderInputRef = useRef(null);
@@ -1272,6 +1364,44 @@ function KnowledgeApp() {
       }, svg(I_SEND, 14))
     )
   );
+  var sourceMatch = sourceView?.match;
+  var sourceStatus = sourceMatch && {
+    exact: "\u5DF2\u6838\u5BF9\u9010\u5B57\u5F15\u6587",
+    candidate: "\u5B9A\u4F4D\u5019\u9009\uFF08\u975E\u9010\u5B57\uFF09",
+    mismatch: "\u539F\u9875\u672A\u5339\u914D\u5F15\u6587",
+    ambiguous: "\u5F15\u6587\u5728\u672C\u9875\u591A\u5904\u91CD\u590D",
+    fabricated: "\u7F3A\u5C11\u9010\u5B57\u5F15\u6587",
+    unavailable: "\u65E0\u6E90\u6216\u539F\u9875\u4E0D\u53EF\u8BFB\u53D6"
+  }[sourceMatch.status];
+  var sourceContent = sourceView?.content;
+  if (sourceMatch?.status === "exact") {
+    sourceContent = [
+      sourceContent.slice(0, sourceMatch.charStart),
+      h(
+        "mark",
+        {
+          key: "quote",
+          "data-kb-char-start": sourceMatch.charStart,
+          style: { background: "rgba(58, 200, 123, .32)", color: "inherit" }
+        },
+        sourceContent.slice(sourceMatch.charStart, sourceMatch.charEnd)
+      ),
+      sourceContent.slice(sourceMatch.charEnd)
+    ];
+  }
+  if (sourceView?.pdfBase64) {
+    var PdfPreview = window.__ModuleLoader__.require("juscite/pdf-preview");
+    sourceContent = h(
+      React.Suspense,
+      { fallback: h("div", { role: "status" }, "\u6B63\u5728\u52A0\u8F7D PDF\u2026") },
+      h(PdfPreview, {
+        base64Content: sourceView.pdfBase64,
+        fileName: sourceView.title,
+        pageNumber: sourceView.page,
+        citation: sourceView.citation
+      })
+    );
+  }
   var sourceOverlay = sourceView ? h(
     "div",
     {
@@ -1285,16 +1415,24 @@ function KnowledgeApp() {
         type: "button",
         "data-kb-source-back-btn": "",
         onClick: function() {
+          sourceGeneration.current++;
           setSourceView(null);
         },
         style: { display: "flex", alignItems: "center", gap: 2, fontSize: 12, color: C.muted, background: "transparent", border: "none", cursor: "pointer", padding: "2px 4px" }
       }, svg(I_BACK, 13), "\u8FD4\u56DE"),
       h("span", { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 } }, "\u6765\u6E90 \xB7 " + sourceView.title)
     ),
+    sourceView.pending && h("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u539F\u9875\u2026"),
+    sourceStatus && h("div", {
+      role: "status",
+      "data-kb-quote-status": sourceMatch.status,
+      "data-kb-source-page": sourceView.page,
+      style: sourceMatch.status === "candidate" ? { background: "rgba(248, 196, 60, .28)" } : void 0
+    }, sourceStatus),
     h("div", {
       "data-kb-source-content": "",
       style: { fontSize: 12, lineHeight: 1.6, color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word", overflowY: "auto", flex: 1, minHeight: 0, background: C.card, border: "1px solid " + C.borderSoft, borderRadius: 9, padding: "8px 10px" }
-    }, sourceView.content)
+    }, sourceContent)
   ) : null;
   return h(
     "div",

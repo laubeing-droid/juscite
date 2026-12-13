@@ -317,6 +317,7 @@ export function knowledgeClientRoutes(ks, materials) {
   return [
     ...(materials ? [
       route('/materials/search', materialRoute((body, hook) => materials.search(body, hook))),
+      route('/materials/source-page', materialRoute((body, hook) => materials.readSourcePage(body, hook))),
       route('/embedding/dense', materialRoute(async ({ texts }, hook) => {
         const { modelId, dimensions, rows, durationMs } = await materials.encode({ texts, kind: 'dense' }, hook);
         return { modelId, dimensions, vectors: rows.map(row => row.dense), durationMs };

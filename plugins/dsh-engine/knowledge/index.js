@@ -39,7 +39,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createMaterialService } from './materials.mjs';
-import { authorizeMaterialSearch } from './materials-owner.mjs';
+import { authorizeMaterialSearch, readOwnerMaterialPage } from './materials-owner.mjs';
 import { KsHost, normalizeKsConfig } from './ks-host.mjs';
 import { knowledgeTools } from './tools.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
@@ -66,7 +66,7 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => ks.stop());
   const materials = createMaterialService({
     ...normalizeKsConfig(config), embeddingModelDir: config?.materialEmbedding?.modelDir,
-    authorizeSearch: authorizeMaterialSearch,
+    authorizeSearch: authorizeMaterialSearch, readSourcePage: readOwnerMaterialPage,
   });
   ctx.effect(() => () => materials.close());
   ctx.tools.register(defineTool({

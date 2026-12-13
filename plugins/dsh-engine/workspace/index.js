@@ -50,7 +50,7 @@ import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobsService } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
-import { createResearchService, createResearchJobs } from './research.js'
+import { createResearchService, createResearchJobs, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
 import { registerWebSearch, createWebSearchSender } from './web-search.js'
 
@@ -1550,6 +1550,21 @@ export function apply(ctx, config = {}) {
     const id = new URL(request.url).searchParams.get('id')
     if (!id) throw workspaceError('缺少作业 id', 400)
     return json({ ok: true, ...materialJobs.status(id) })
+  }))
+  apiRoute('/materials/source-page', ['POST'], materialRoute(async (request) => {
+    const body = (await request.json()) ?? {}
+    if (typeof body.caseId !== 'string' || !body.caseId) throw workspaceError('缺少案件 id', 400)
+    const owner = await loopback('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?' +
+      new URLSearchParams({ id: body.caseId }), { requestHeaders: request.headers, signal: request.signal })
+    if (owner.case?.id !== body.caseId) throw workspaceError('案件归属不符', 403)
+    request.signal.throwIfAborted()
+    const found = readWorkspacePath(owner.case.id)
+    const value = materialJobs.readSourcePage({ ...body, caseId: found.caseId }, (root, path) => {
+      if (realpathSync(root) !== realpathSync(found.root)) throw workspaceError('材料登记目录与案卷目录不一致', 409)
+      return resolveInside(found.root, path)
+    }, request.signal)
+    request.signal.throwIfAborted()
+    return json({ ok: true, ...value })
   }))
   apiRoute('/materials/retry', ['POST'], materialRoute(async (request) => {
     const body = (await request.json()) ?? {}

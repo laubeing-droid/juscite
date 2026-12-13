@@ -59,12 +59,14 @@ function researchError(message, status = 400) {
 }
 
 /** cases/leads.js businessRequest 的纯运输段（loopback only + token bearer）。 */
-async function loopback(path, { method = 'GET', body, signal } = {}) {
+export async function loopback(path, { method = 'GET', body, signal, requestHeaders } = {}) {
   const base = process.env.JUSCITE_RUNTIME_URL
   if (!base) throw researchError('本机业务接口未接通（JUSCITE_RUNTIME_URL 缺失）', 503)
   const url = new URL(path, base)
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw researchError('业务请求仅允许本机127.0.0.1', 503)
   const headers = { 'content-type': 'application/json' }
+  const cookie = requestHeaders?.get('cookie')
+  if (cookie) headers.cookie = cookie
   if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
   let response
   try {

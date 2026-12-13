@@ -169,6 +169,7 @@ export type SidePanelState = {
 export type ApplicationNavigationTarget = {
   sourceId?: string
   caseId?: string
+  materialAnchor?: { revision: string; page: number; candidate?: boolean }
   filters?: { court?: string; ourRole?: string }
   section?: 'history'
 }

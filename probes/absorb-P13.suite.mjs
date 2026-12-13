@@ -5358,3 +5358,346 @@ section('P13-W31', '审批闸加固：后台任务、风险与先判后调', asy
     store.close();
   }
 });
+
+section('P13-W43', '材料检索页锚、场景扩词、条号与原页回验', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const ui = new Map();
+  let deniedCase;
+  const rig = await absorbRig({ plugins: ['knowledge', 'cases', 'workspace'], domain: 'knowledge',
+    extra(_request, response, url) {
+      if (deniedCase && url.pathname.endsWith('/juscite-cases/workbench/case') && url.searchParams.get('id') === deniedCase) {
+        response.writeHead(403,{ 'content-type':'application/json' });
+        response.end(JSON.stringify({ code:'forbidden' }));
+        return true;
+      }
+      const asset = ui.get(url.pathname);
+      if (!asset) return false;
+      response.writeHead(200,{ 'content-type':asset[0] });
+      response.end(asset[1]);
+      return true;
+    }
+  });
+  let service;
+  const originalCasesDb = process.env.JUSCITE_CASES_DB;
+  process.env.JUSCITE_CASES_DB = process.env.JUSCITE_CASES_REGISTRY_DB;
+  try {
+    const { mkdirSync, readFileSync, writeFileSync, unlinkSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { DatabaseSync } = await import('node:sqlite');
+    const { createMaterialService, openMaterialsDatabase, queryExpand } = await import('../plugins/dsh-engine/knowledge/materials.mjs');
+    const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
+    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/chunking/legalChunker.js');
+    const { createRequire } = await import('node:module');
+    const originalRequire = globalThis.require;
+    let verifyQuote;
+    try {
+      globalThis.require = createRequire(new URL('../shell-source/package.json', import.meta.url));
+      ({ verifyQuote } = await import('../plugins/dsh-engine/knowledge/client/knowledge-client-source.js'));
+    } finally {
+      if (originalRequire === undefined) delete globalThis.require;
+      else globalThis.require = originalRequire;
+    }
+    const { orderTextItemLines } = await import('../shell-source/src/renderer/src/lib/pdf-text-order.ts');
+    const { getDocument } = await import('../plugins/dsh-engine/workspace/vendor/unpdf/pdfjs.mjs');
+
+    const fields = { case_type:'civil_first', our_role:'原告', case_status:'draft', amount_cents:0 };
+    const courtCase = await rig.api('/workbench/save', { ...fields, title:'合成材料案', party:'合成甲' }, 'cases');
+    const caseId = courtCase.case.id;
+    const other = await rig.api('/workbench/save', { ...fields, title:'隔离对照案', party:'合成乙' }, 'cases');
+    const directory = join(rig.root, 'synthetic-case');
+    mkdirSync(directory);
+    const cases = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB);
+    if (!cases.prepare('PRAGMA table_info(cases)').all().some(row => row.name === 'workspace_path')) {
+      cases.exec('ALTER TABLE cases ADD COLUMN workspace_path TEXT');
+    }
+    cases.prepare('UPDATE cases SET workspace_path=? WHERE id=?').run(directory, caseId);
+    cases.close();
+
+    const lines = Array.from({ length: 10 }, (_, index) => [
+      'SYNTHETIC SOURCE PAGE ' + (index + 1),
+      index === 2 ? 'DEPOSIT exact evidence line for checking'
+        : index === 6 ? 'SURETY alternative evidence line for checking'
+        : 'Synthetic document filler line for page alignment'
+    ]);
+    const objects = ['', '<< /Type /Catalog /Pages 2 0 R >>', '',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+    const pageRefs = [];
+    for (let i = 0; i < lines.length; i++) {
+      const pageRef = objects.length;
+      pageRefs.push(pageRef + ' 0 R');
+      const ops = 'BT /F1 12 Tf 72 680 Td (' + lines[i][1] + ') Tj ET\n' +
+        'BT /F1 12 Tf 72 720 Td (' + lines[i][0] + ') Tj ET\n';
+      objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ' +
+        '/Resources << /Font << /F1 3 0 R >> >> /Contents ' + (pageRef + 1) + ' 0 R >>');
+      objects.push('<< /Length ' + Buffer.byteLength(ops) + ' >>\nstream\n' + ops + 'endstream');
+    }
+    objects[2] = '<< /Type /Pages /Kids [' + pageRefs.join(' ') + '] /Count 10 >>';
+    let pdfText = '%PDF-1.4\n';
+    const offsets = ['0000000000 65535 f'];
+    for (let i = 1; i < objects.length; i++) {
+      offsets.push(String(Buffer.byteLength(pdfText)).padStart(10,'0') + ' 00000 n');
+      pdfText += i + ' 0 obj\n' + objects[i] + '\nendobj\n';
+    }
+    const xref = Buffer.byteLength(pdfText);
+    pdfText += 'xref\n0 ' + offsets.length + '\n' + offsets.map(value => value + ' \n').join('') +
+      'trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+    const pdfPath = join(directory, 'synthetic.pdf');
+    writeFileSync(pdfPath, pdfText, 'ascii');
+    await rig.api('/materials/refresh', { caseId }, 'workspace');
+    const submission = await rig.api('/materials/jobs', { caseId, paths:[pdfPath] }, 'workspace');
+    const jobId = submission.job.id;
+    let job;
+    for (let i = 0; i < 100; i++) {
+      job = (await rig.api('/materials/job?id=' + jobId, undefined, 'workspace')).job;
+      if (['completed','partial','cancelled','interrupted'].includes(job.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(job.status, 'completed', JSON.stringify(job));
+    const source = job.items[0];
+    const dataDir = normalizeKsConfig().dataDir;
+    service = createMaterialService({ dataDir, resolveSourceRevision: (_, value) => value });
+    const publish = (options) => service.commitIndex({ caseId, ...options });
+    await publish({ documentId:'pdf-index', sourceDocumentId:source.materialId, sourceRevision:source.revision,
+      chunks:[{ id:'pdf-chunk', content:lines[2].join('\n') }],
+      positions:[{ chunkIndex:0, pageNumber:3 }] });
+    await publish({ documentId:'chinese-index', sourceDocumentId:'chinese-fid', sourceRevision:'v1',
+      chunks:[
+        { id:'direct', content:'第3页为合成文本：100万元保证金。' },
+        { id:'neighbor', content:'第4页为合成邻页。' },
+        { id:'expanded', content:'第7页同义改述：已退还100万元担保款。' }
+      ], positions:[3,4,7].map((pageNumber, chunkIndex) => ({ pageNumber, chunkIndex })) });
+    await publish({ documentId:'unlocated', sourceDocumentId:'unknown-fid', sourceRevision:'v1',
+      chunks:[{ id:'missing', content:'RAG-01 是材料编号。' }] });
+    const search = (query, extra = {}) => rig.api('/materials/search', { caseId, query, ...extra });
+    const direct = await search('保证金');
+    assert.deepEqual(direct.items.map(row => [row.document,row.revision,row.page,row.adjacent,row.candidate]),
+      [['chinese-fid','v1',3,false,false]]);
+    const neighborhood = await search('保证金', { pageDiversity:true });
+    assert.ok(neighborhood.items.some(row => row.page === 4 && row.adjacent && row.candidate));
+    assert.ok(neighborhood.items.every(row => row.page !== 7));
+    const ordinary = await search('100万元保证金');
+    const expanded = await search('100万元保证金', { scenario:'criminal-finance' });
+    assert.equal(ordinary.applied, false);
+    assert.equal(expanded.applied, true);
+    assert.equal(expanded.query, ordinary.query);
+    assert.match(expanded.expandedQuery, /担保款/u);
+    assert.deepEqual(ordinary.items.map(row => row.chunkId), ['direct']);
+    assert.deepEqual(expanded.items.map(row => [row.chunkId,row.page,row.candidate]), [['direct',3,false],['expanded',7,true]]);
+    assert.deepEqual(expanded.items[0].rankingExplanation.exactAmountCents, ['100000000']);
+    const absent = await search('RAG-01', { scenario:'criminal-finance' });
+    assert.deepEqual([absent.query,absent.expandedQuery,absent.applied,absent.degraded,absent.items[0].page],
+      ['RAG-01','RAG-01',false,'page-index-missing',null]);
+    assert.equal(queryExpand('租赁纠纷', 'criminal-finance').applied, false);
+
+    const law = '第一章 总则\r\n第一节 程序\r\n  第十条之一 合成条文。\r\n相同正文。\r\n第十一条 相邻条文。\r\n相同正文。';
+    const normalized = law.replaceAll('\r\n','\n');
+    const chunked = createLegalChunker({ maxChars:10 }).chunk({ articleMode:true, content:law });
+    assert.equal(chunked.success, true, chunked.error);
+    await publish({ caseId:'legal-owner', documentId:'synthetic-statute', sourceDocumentId:'law-fid',
+      sourceType:'statute', sourceRevision:'law-v1', chunks:chunked.chunks,
+      positions:chunked.chunks.map((_,chunkIndex) => ({ pageNumber:1,chunkIndex })) });
+    const statute = { documentId:'synthetic-statute', revision:'law-v1' };
+    const byArticle = await service.findChunkByArticle({ ...statute, articleNumber:'第十条之一' });
+    const byHeading = await service.findChunkByHeading({ ...statute, headingPath:['第一章 总则','第一节 程序'] });
+    assert.ok(byArticle.length > 1);
+    assert.ok(byArticle.every(chunk => byHeading.some(row => row.chunkId === chunk.chunkId)));
+    for (const chunk of byHeading) assert.equal(normalized.slice(chunk.charStart,chunk.charStart + chunk.quote.length), chunk.quote);
+    assert.equal(new Set(byHeading.map(chunk => chunk.charStart)).size, byHeading.length);
+
+    const anchor = { caseId, chunkId:'pdf-chunk', revision:source.revision, page:3 };
+    const page = await rig.api('/materials/source-page', { ...anchor, quote:'客户端伪造' });
+    assert.deepEqual([page.document,page.revision,page.page,page.quote],
+      [source.materialId,source.revision,3,lines[2].join('\n')]);
+    assert.deepEqual(Buffer.from(page.pdfBase64,'base64'), readFileSync(pdfPath));
+    deniedCase = caseId;
+    try {
+      const directOwner = await rig.request('/materials/source-page', { caseId, document:source.materialId, revision:source.revision, page:3 }, 'workspace');
+      assert.equal(directOwner.status,403);
+    } finally { deniedCase = undefined; }
+    assert.equal((await rig.request('/materials/source-page', { ...anchor, caseId:other.case.id })).status,404);
+    assert.equal((await rig.request('/materials/source-page', { ...anchor, page:7 })).status,404);
+    assert.equal((await rig.request('/materials/source-page', { ...anchor, revision:'wrong-version' })).status,404);
+
+
+    const shellRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+    const { build } = shellRequire('esbuild');
+    const { runInNewContext } = await import('node:vm');
+    const shellSrc = join(rig.repo, 'shell-source', 'src', 'renderer', 'src');
+    const hostBuild = await build({ stdin: { contents:
+      "export * from './slots/plugin-client-boot'; export * from './slots/slot-registry'; " +
+      "export * from './store/chat-store-app-actions';",
+      resolveDir:shellSrc, loader:'ts' }, bundle:true, format:'cjs', platform:'node', packages:'external', write:false });
+    const shellModule = { exports:{} };
+    const bundleRows = [
+      ['knowledge','knowledge-client.js'],
+      ['workspace','index.js']
+    ].map(([plugin,file]) => ({ plugin, error:null, code:readFileSync(join(rig.repo,'plugins','dsh-engine',plugin,'client',file),'utf8') }));
+    const rendererWindow = { dsGui: { runtimeRequest: async () => ({
+      ok:true, status:200, body:JSON.stringify({ phase:'final',bundles:bundleRows })
+    }) } };
+    const shellContext = { module:shellModule, exports:shellModule.exports, require:shellRequire,
+      window:rendererWindow, Blob, URL, setInterval:() => 1, clearInterval:() => {}, setTimeout, clearTimeout,
+      document: { createElement: () => ({ dataset:{}, remove() {} }),
+        head:{ append() {}, appendChild(element) {
+          if (!element.src) return;
+          void fetch(element.src).then(response => response.text()).then(code => {
+            runInNewContext(code,shellContext);
+            element.onload();
+          }).catch(element.onerror);
+        } } } };
+    runInNewContext(hostBuild.outputFiles[0].text,shellContext);
+    const shell = shellModule.exports;
+    shell.installPdfPreview(() => { throw new Error('PDF component must stay lazy during client boot'); });
+    const boot = await shell.bootPluginClientBundles();
+    assert.equal(boot.failed.length, 0, JSON.stringify(boot.failed));
+    assert.equal(boot.applied.length,2);
+    assert.ok(rendererWindow.__ModuleLoader__.require('juscite/pdf-preview'));
+    const pages = shell.listFamilyEntries('sidebar.pages');
+    assert.ok(pages.some(row => row.decl.key === 'workspace-home'));
+    assert.ok(pages.some(row => row.decl.key === 'juscite-knowledge' && row.decl.scope === 'application'));
+    let state;
+    const actions = shell.createAppActions({ set: next => { state = next; } });
+    assert.equal(actions.openApplicationPage('juscite-knowledge', {
+      caseId, sourceId:'pdf-chunk', materialAnchor:{ revision:source.revision, page:3, quote:'伪造' }
+    }),true);
+    assert.deepEqual(JSON.parse(JSON.stringify(state.navigationTarget)), {
+      caseId, sourceId:'pdf-chunk', materialAnchor:{ revision:source.revision, page:3, candidate:false }
+    });
+    shell.resetClientSession();
+    assert.ok(shell.listFamilyEntries('sidebar.pages').some(row => row.decl.key === 'juscite-knowledge'));
+
+
+    if (process.env.W43_HEADLESS_CHROMIUM) {
+      const { spawn } = await import('node:child_process');
+      const { readdirSync } = await import('node:fs');
+      const rendererRoot = join(rig.repo,'shell-source');
+      const css = readdirSync(join(rendererRoot,'out/renderer/assets')).find(name => /^index-.*\.css$/u.test(name));
+      ui.set('/w43/',['text/html; charset=utf-8',
+        '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/w43/style.css">' +
+        '<div id="root" style="position:relative;height:850px;display:flex"></div><script type="module" src="/w43/app.js"></script>']);
+      ui.set('/w43/style.css',['text/css',readFileSync(join(rendererRoot,'out/renderer/assets',css))]);
+      ui.set('/w43/worker.mjs',['text/javascript',readFileSync(join(rendererRoot,'node_modules/pdfjs-dist/build/pdf.worker.mjs'))]);
+      for (const name of readdirSync(join(rendererRoot,'node_modules/pdfjs-dist/standard_fonts'))) {
+        ui.set('/w43/pdfjs/standard_fonts/'+name,['application/octet-stream',readFileSync(join(rendererRoot,'node_modules/pdfjs-dist/standard_fonts',name))]);
+      }
+      const script = [
+        "import React from 'react'; import { createRoot } from 'react-dom/client';",
+        "import { bootPluginClientBundles, installPdfPreview } from './slots/plugin-client-boot'; import { listFamilyEntries } from './slots/slot-registry';",
+        "import { createAppActions } from './store/chat-store-app-actions';",
+        "window.dsGui = { runtimeRequest: async (path,method,body) => {",
+        " if(path==='/v1/dsh/client-bundles') return {ok:true,status:200,body:"+JSON.stringify(JSON.stringify({phase:'final',bundles:bundleRows}))+"};",
+        " const r=await fetch(path,{method:method||'GET',...(body===undefined?{}:{body,headers:{'content-type':'application/json'}})});",
+        " return {ok:r.ok,status:r.status,body:await r.text()}; } };",
+        "const root=createRoot(document.getElementById('root'));",
+        "installPdfPreview(() => import('./components/knowledge-base/PdfJsPreview')); await bootPluginClientBundles();",
+        "const owner=listFamilyEntries('sidebar.pages').find(row=>row.decl.key==='juscite-knowledge');",
+        "const actions=createAppActions({ set: state=> root.render(owner.component({navigationTarget:state.navigationTarget})) });",
+        "window.showAnchor = (candidate=false) => actions.openApplicationPage('juscite-knowledge', {",
+        "caseId:"+JSON.stringify(caseId)+",sourceId:'pdf-chunk',materialAnchor:{revision:"+JSON.stringify(source.revision)+",page:3,candidate}});",
+        "window.showAnchor();"
+      ].join('\n');
+      const browserBuild = await build({ stdin:{ contents:script, resolveDir:shellSrc, loader:'ts' },
+        bundle:true, format:'esm', platform:'browser', jsx:'automatic', write:false,
+        plugins:[{ name:'w43-worker-fixture', setup(build) {
+          build.onResolve({ filter:/pdf\.worker\.mjs\?url$/ }, () => ({ path:'pdf-worker',namespace:'w43' }));
+          build.onLoad({ filter:/^pdf-worker$/, namespace:'w43' }, () => ({ contents:"export default '/w43/worker.mjs'" }));
+        } }] });
+      ui.set('/w43/app.js',['text/javascript',browserBuild.outputFiles[0].text]);
+      const code = [
+        'import sys',
+        'from playwright.sync_api import sync_playwright',
+        'with sync_playwright() as pw:',
+        '  browser = pw.chromium.launch(headless=True, executable_path=sys.argv[1], args=["--disable-background-networking","--disable-component-update","--no-first-run"])',
+        '  try:',
+        '    context = browser.new_context(viewport={"width":820,"height":900})',
+        '    context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(sys.argv[2]+"/") or route.request.url.startswith(("blob:", "data:")) else route.abort())',
+        '    page = context.new_page()',
+        '    page.on("pageerror", lambda error: print("pageerror",error,flush=True))',
+        '    page.goto(sys.argv[2]+"/w43/")',
+        '    page.locator("[data-pdf-citation=exact]").wait_for(timeout=10000)',
+        '    boxes = page.locator("[data-pdf-citation-highlight]").evaluate_all("(nodes)=>nodes.map(n=>n.getBoundingClientRect().toJSON())")',
+        '    assert len(boxes)==2 and all(box["width"]>0 and box["height"]>0 for box in boxes), boxes',
+        '    assert boxes[0]["top"]<boxes[1]["top"], boxes',
+        '    assert page.locator("figure img").get_attribute("alt").endswith("第 3 页")',
+        '    page.set_viewport_size({"width":610,"height":900})',
+        '    page.wait_for_timeout(1000)',
+        '    print("resize geometry",boxes,page.locator("[data-pdf-citation-highlight]").evaluate_all("(nodes)=>nodes.map(n=>[n.getBoundingClientRect().toJSON(), n.closest(\\\'figure\\\').firstElementChild.offsetWidth,n.closest(\\\'[data-kb-source-content]\\\').clientWidth,innerWidth])"),flush=True)',
+        '    page.wait_for_function("([width])=>{const box=document.querySelector(\'[data-pdf-citation-highlight]\');return box && box.getBoundingClientRect().width<width-1}",arg=[boxes[0]["width"]],timeout=8000)',
+        '    page.evaluate("window.showAnchor(true)")',
+        '    page.locator("[data-pdf-citation=candidate]").wait_for(timeout=10000)',
+        '    assert page.locator("[data-pdf-citation-highlight]").count()==0',
+        '    print("Chromium original-page selection, two measured text ranges, resize, and candidate-only pass",flush=True)',
+        '  finally:',
+        '    browser.close()'
+      ].join('\n');
+      await new Promise((resolve, reject) => {
+        const child = spawn('py',['-B','-X','utf8','-c',code,process.env.W43_HEADLESS_CHROMIUM,rig.base],
+          { windowsHide:true, stdio:'inherit', signal:AbortSignal.timeout(45000) });
+        child.on('error',reject);
+        child.on('exit',status => status === 0 ? resolve() : reject(new Error('headless Chromium exit '+status)));
+      });
+    }
+
+    const pdfTask = getDocument({ data:new Uint8Array(Buffer.from(page.pdfBase64,'base64')) });
+    const pdf = await pdfTask.promise;
+    try {
+      assert.equal(pdf.numPages, 10);
+      const actual = await pdf.getPage(page.page);
+      const textItems = (await actual.getTextContent()).items;
+      const drawOrder = textItems.map(item => item.str).filter(Boolean);
+      assert.deepEqual(drawOrder, [...lines[2]].reverse());
+      for (const scale of [0.75,1.5]) {
+        const viewport = actual.getViewport({ scale });
+        const geometry = textItems.map(item => {
+          const [x,y] = viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+          return { x,y:-y,w:item.width * viewport.scale,h:item.height * viewport.scale };
+        });
+        const text = orderTextItemLines(geometry).flat().map(index => textItems[index].str).join('\n');
+        assert.deepEqual(verifyQuote(text,page.quote), { status:'exact',charStart:0,charEnd:page.quote.length });
+        assert.ok(geometry.every(row => row.x > 0 && row.x < viewport.width && -row.y > 0 && -row.y < viewport.height));
+        assert.equal(verifyQuote(text,lines[6].join('\n'),true).status,'mismatch');
+        assert.deepEqual(verifyQuote(text, lines[2][1], true), { status:'candidate' });
+        assert.deepEqual(verifyQuote(text, lines[2][0], true), { status:'candidate' });
+      }
+    } finally { await pdfTask.destroy(); }
+    assert.equal(verifyQuote('该值为　Ａ，Ｂ。\n','A,B.').status,'exact');
+    assert.equal(verifyQuote('重复句，重复句。','重复句').status,'ambiguous');
+    assert.equal(verifyQuote('任何正文','').status,'fabricated');
+    assert.equal(verifyQuote('原文','错引').status,'mismatch');
+    assert.equal(verifyQuote('','需查原件').status,'unavailable');
+    unlinkSync(pdfPath);
+    assert.equal((await rig.request('/materials/source-page', anchor)).status,404);
+
+
+    const legacyDir = join(rig.root,'legacy-materials');
+    let legacy = openMaterialsDatabase({ dataDir:legacyDir });
+    legacy.prepare("INSERT INTO knowledge_documents (id,case_id,title,source_type,created_at,updated_at) VALUES('old','case','old','file',0,0)").run();
+    legacy.prepare("INSERT INTO knowledge_chunks (id,document_id,case_id,chunk_index,content,chunk_type,created_at) VALUES('old-chunk','old','case',0,'合成旧行','general',0)").run();
+    for (const name of ['heading_path','article_number','char_start']) legacy.exec('ALTER TABLE knowledge_chunks DROP COLUMN '+name);
+    legacy.close();
+    legacy = openMaterialsDatabase({ dataDir:legacyDir });
+    try {
+      const preserved = legacy.prepare('SELECT content,heading_path,article_number,char_start FROM knowledge_chunks WHERE id=?').get('old-chunk');
+      assert.deepEqual(Object.values(preserved), ['合成旧行',null,null,null]);
+    } finally { legacy.close(); }
+
+    let release, entered;
+    const active = new Promise(resolve => { entered = resolve; });
+    const blocked = new Promise(resolve => { release = resolve; });
+    const cancellable = createMaterialService({ dataDir, async authorizeSearch() { entered(); await blocked; return {}; } });
+    try {
+      const cancellation = new AbortController();
+      const pending = cancellable.search({ caseId, query:'保证金' }, { signal:cancellation.signal });
+      await active;
+      cancellation.abort();
+      release();
+      await assert.rejects(pending, { name:'AbortError' });
+    } finally { await cancellable.close(); }
+  } finally {
+    if (originalCasesDb === undefined) delete process.env.JUSCITE_CASES_DB;
+    else process.env.JUSCITE_CASES_DB = originalCasesDb;
+    await service?.close();
+    await rig.close();
+  }
+});

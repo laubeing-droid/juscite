@@ -3292,3 +3292,10 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - doc-worker 快照无公开许可文件。以上新增和适配件仅限业主 2026-12-08 决议授权的本地候选范围；根包现有 MIT 元数据与 KS 的 MIT 声明均未向这些件授予权利。对外分发授权未核验，源标识及嵌套 `SOURCE.md`、`LICENSE.txt` 保留。
 - vendor-registry `law-review-local/app/retrieval/rag.py` 的按页/邻页/来源占比规则适配至现 `knowledge/upstream/vendor-registry/retrieval-delta.mjs`；RRF k=60 走 doc-worker 同一实现，OpenContracts 可插拔 rerank 的保序回退规则折入同一路由，无远端服务和额外分发资产。cases `leads.js` 仅复用 businessRequest 纯运输段至 `knowledge/materials-owner.mjs`，经现案件及联系人公开读面核对。
 - BGE 本机测试读取方案已登记的 `aapot/bge-m3-onnx@76a603396f5eb9f03ed51bbab8f4893fcea7b2fe` 资源目录。测试数据均合成。模型权重作为本地可选条件，候选仓未加入该权重或新增独立分发资产。
+
+## P13-W43 · 材料原页、引文与条号（K0480 / K0481 / K0257 / K0156）
+
+- 材料检索继续使用 P05-W09/W10 的派生 SQLite、FTS 与向量召回。K0480 页锚取已发布 chunk 真实归属、位置、来源 FID 和修订版；额外邻页与刑事融资扩词结果保候选来源。K0481 只把命中的金额担保、辩解与审批同组词送进补充召回，原查询与金额/案域约束照常流过现有检索。
+- K0257 在同一 chunk 表补标题路径、条号和可回读的归一文本偏移。现 doc-worker 派生 `knowledge/chunking/legalChunker.js` 以原文位置核对偏移并保条边界，既有 doc-worker 来源及许可见其 `upstream/doc-worker/SOURCE.md` 和 `LICENSE.txt`。旧行的新增列为空。
+- K0156 引文判据直接复用本仓 `flow/quote-back.mjs` 的 T40 归一函数。PDF 继续复用 P01-W55/U0092 的 `pdf-text-order.ts`、同一个宿主 `PdfJsPreview` 与原 Vite worker；DOM 范围只从来自实际页的唯一文字匹配测量。排序器的 workflow-schema AGPL-3.0 来源沿 P01-W55 登记，此包未取新的外部原件。
+- 原件读取经现 knowledge→workspace/cases owner 回环，按案卷、活跃 chunk、FID、修订版及实际页关联，通过已登记案卷目录和现路径限制读取，使用现材料版本算法核对原件。工作台与知识库客户端使用既有 PREP-01 构建产物。生产摄取归 P05-W15。

@@ -43,8 +43,8 @@ import { setPausedStateDatabase, MATERIAL_INDEX_STATE_DDL } from './upstream/doc
 import { setIndexingCompletionStateWriter } from './upstream/doc-worker/main/indexing/indexingCompletionNotifier.js';
 import { createLanceDBAdapter } from './upstream/doc-worker/main/vectorStore/lancedb.js';
 import { hybridSearch } from './upstream/doc-worker/main/knowledge/retrieval/hybridSearch.js';
-import { amountIdentifiers, articleIdentifiers, materialScope } from './upstream/doc-worker/main/knowledge/retrieval/retrievalFilter.shared.js';
-import { listChunksInScope } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.js';
+import { FROM, amountIdentifiers, articleIdentifiers, materialScope } from './upstream/doc-worker/main/knowledge/retrieval/retrievalFilter.shared.js';
+import { listChunkPositions, listChunksInScope } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.js';
 import { buildEmbeddingBatches, buildModelIdentity } from './upstream/vendor-registry/retrieval-delta.mjs';
 
 /** 固定模型标识（storage_paths.model_id） */
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS knowledge_chunks(
  id TEXT PRIMARY KEY,document_id TEXT NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
  case_id TEXT NOT NULL,index_version TEXT,chunk_index INTEGER NOT NULL,content TEXT NOT NULL,chunk_type TEXT NOT NULL,
  parent_chunk_id TEXT,is_parent INTEGER NOT NULL DEFAULT 0,prev_chunk_id TEXT,next_chunk_id TEXT,token_count INTEGER,
- metadata TEXT,created_at INTEGER NOT NULL);
+ metadata TEXT,created_at INTEGER NOT NULL,heading_path TEXT,article_number TEXT,char_start INTEGER);
 CREATE INDEX IF NOT EXISTS idx_chunks_document_version ON knowledge_chunks(document_id,index_version);
 CREATE INDEX IF NOT EXISTS idx_chunks_case_id ON knowledge_chunks(case_id);
 CREATE TABLE IF NOT EXISTS knowledge_chunk_positions(
@@ -121,6 +121,25 @@ CREATE TABLE IF NOT EXISTS material_vector_generations(
  root_path TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(case_id,generation));
 CREATE TABLE IF NOT EXISTS material_active_vectors(case_id TEXT PRIMARY KEY,generation TEXT NOT NULL);
 `;
+
+const CRIMINAL_FINANCE_TERMS = [
+    [/保证金|押金|担保款|[万萬亿億]?[元圆圓]/u, ['保证金', '押金', '担保款']],
+    [/辩解|辩称|供述/u, ['辩解', '辩称', '供述']],
+    [/审批|批准|授权/u, ['审批', '批准', '授权']],
+];
+
+export function queryExpand(query, scenario) {
+    const additions = scenario === 'criminal-finance'
+        ? CRIMINAL_FINANCE_TERMS.flatMap(([pattern, terms]) => pattern.test(query) ? terms.filter(term => !query.includes(term)) : [])
+        : [];
+    return { query, expandedQuery: additions.length ? [query, ...additions].join(' ') : query, applied: additions.length > 0 };
+}
+
+function chunkPage(positions = []) {
+    const pages = new Set(positions.filter(Boolean).map(position => position.pageNumber));
+    const [page] = pages;
+    return pages.size === 1 && Number.isSafeInteger(page) && page > 0 ? page : null;
+}
 
 /** 具名错误构造（code 挂在 Error 上，HTTP 面按 code 映射状态码） */
 function namedError(code, message, status) {
@@ -162,6 +181,18 @@ export function openMaterialsDatabase(config = {}) {
     mkdirSync(dataDir, { recursive: true });
     const db = new DatabaseSync(resolve(dataDir, 'material-index.db'));
     db.exec(PROPOSED_DDL);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+        const columns = new Set(db.prepare('PRAGMA table_info(knowledge_chunks)').all().map(row => row.name));
+        for (const [name, type] of [['heading_path', 'TEXT'], ['article_number', 'TEXT'], ['char_start', 'INTEGER']]) {
+            if (!columns.has(name)) db.exec(`ALTER TABLE knowledge_chunks ADD COLUMN ${name} ${type}`);
+        }
+        db.exec('COMMIT');
+    } catch (error) {
+        db.exec('ROLLBACK');
+        db.close();
+        throw error;
+    }
     db.exec(FTS_DDL);
     db.exec(MATERIAL_INDEX_STATE_DDL);
     db.exec(MATERIAL_JOBS_DDL);
@@ -355,8 +386,8 @@ export function createMaterialService(options = {}) {
     function stageChunks(db, { documentId, caseId, indexVersion, chunks, positions, nowMs }) {
         const insertChunk = db.prepare(`INSERT INTO knowledge_chunks
             (id,document_id,case_id,index_version,chunk_index,content,chunk_type,parent_chunk_id,
-             is_parent,prev_chunk_id,next_chunk_id,token_count,metadata,created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+             is_parent,prev_chunk_id,next_chunk_id,token_count,metadata,created_at,heading_path,article_number,char_start)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
         const insertPosition = db.prepare(`INSERT INTO knowledge_chunk_positions
             (id,chunk_id,document_id,index_version,locator_type,page_number,paragraph_index,
              line_start,line_end,sheet_name,cell_range,anchor_text,preview_text,bbox,content_source,
@@ -368,10 +399,14 @@ export function createMaterialService(options = {}) {
             const chunk = chunks[index];
             const chunkId = chunk.id ?? generateId();
             stagedChunkIds.push(chunkId);
+            const metadata = chunk.metadata ?? {};
+            const article = metadata.articleNumber ?? metadata.articleId ?? metadata.clauseNumber;
             insertChunk.run(chunkId, documentId, caseId, indexVersion, chunk.chunkIndex ?? index,
                 chunk.content, chunk.chunkType ?? 'general', chunk.parentChunkId ?? null,
                 chunk.isParent ? 1 : 0, chunk.prevChunkId ?? null, chunk.nextChunkId ?? null,
-                chunk.tokenCount ?? null, chunk.metadata ? JSON.stringify(chunk.metadata) : null, nowMs);
+                chunk.tokenCount ?? null, chunk.metadata ? JSON.stringify(chunk.metadata) : null, nowMs,
+                Array.isArray(metadata.headingPath) ? JSON.stringify(metadata.headingPath) : null,
+                typeof article === 'string' ? article : null, metadata.charStart ?? null);
             const chunkPositions = (positions ?? []).filter((p) => p.chunkIndex === index || p.chunkId === chunkId);
             for (const position of chunkPositions) {
                 insertPosition.run(position.id ?? generateId(), chunkId, documentId, indexVersion,
@@ -682,6 +717,58 @@ export function createMaterialService(options = {}) {
     /**
      * 已发布、已授权材料的三路检索。
      */
+    async function findChunks(input, predicate, args, hook) {
+        if (!input.documentId || !input.revision) return [];
+        assertOpen();
+        const signal = materialSignal(hook);
+        signal?.throwIfAborted();
+        const rows = getDb().prepare(`SELECT kd.source_type AS sourceType,kd.case_id AS caseId
+            FROM knowledge_documents kd WHERE kd.id=? AND kd.source_revision=?`).get(input.documentId, input.revision);
+        if (!rows) return [];
+        const scope = /^(legal|statute)$/u.test(rows.sourceType) ? 'legal'
+            : /^(precedent|case_law)$/u.test(rows.sourceType) ? 'precedent' : 'case';
+        if (scope === 'case' && input.caseId !== rows.caseId) return [];
+        const auth = await beforeMaterialAbort(options.authorizeSearch?.({ scope, caseId: rows.caseId }, { ...hook, signal }), signal);
+        signal?.throwIfAborted();
+        const criteria = materialScope({ scope, caseId: rows.caseId, query: '', currentDocumentId: input.documentId,
+            filter: { sourceRevision: input.revision }, authorizedCaseIds: auth?.authorizedCaseIds });
+        const db = getDb();
+        const chunks = db.prepare(`SELECT kc.id AS chunkId,kc.content AS quote,kc.char_start AS charStart
+            ${FROM} WHERE ${criteria.where} AND (${predicate}) ORDER BY kc.chunk_index,kc.id`).all(...criteria.params, ...args);
+        const positions = listChunkPositions(db, new Set(chunks.map(row => row.chunkId)));
+        return chunks.map(row => ({ ...row, page: chunkPage(positions.get(row.chunkId)) }));
+    }
+
+    async function readSourcePage({ chunkId, revision, page, caseId } = {}, hook = {}) {
+        assertOpen();
+        const signal = materialSignal(hook);
+        signal?.throwIfAborted();
+        if (typeof chunkId !== 'string' || !chunkId || typeof revision !== 'string' || !revision ||
+            typeof caseId !== 'string' || !caseId || !Number.isSafeInteger(page) || page < 1) {
+            throw namedError('material_source_invalid', '需明确案卷、材料、版本和页号', 422);
+        }
+        const auth = await beforeMaterialAbort(options.authorizeSearch?.({ scope: 'case', caseId }, { ...hook, signal }), signal);
+        if (!auth?.authorizedCaseIds?.includes(caseId) || !options.readSourcePage) {
+            throw namedError('material_source_unavailable', '材料原件无源', 404);
+        }
+        const criteria = materialScope({ scope: 'case', caseId, query: '', filter: { sourceRevision: revision } });
+        const db = getDb();
+        const locate = db.prepare(`SELECT kd.source_document_id AS document,kc.content AS quote,kc.index_version AS indexVersion
+            ${FROM} JOIN knowledge_chunk_positions kp ON kp.chunk_id=kc.id
+            AND kp.document_id=kd.id AND kp.index_version=kd.current_index_version
+            WHERE ${criteria.where} AND kc.id=? AND kp.page_number=? AND kd.source_document_id<>'' LIMIT 1`);
+        const lookup = () => locate.get(...criteria.params, chunkId, page);
+        const source = lookup();
+        if (!source) throw namedError('material_source_unavailable', '原页无源或已换版', 404);
+        const { document, quote, indexVersion } = source;
+        const value = await beforeMaterialAbort(options.readSourcePage({ document, revision, page, caseId }, { ...hook, signal }), signal);
+        signal?.throwIfAborted();
+        if (lookup()?.indexVersion !== indexVersion || value.document !== document || value.revision !== revision || value.page !== page) {
+            throw namedError('material_source_unavailable', '原页无源或已换版', 409);
+        }
+        return { ...value, chunkId, quote };
+    }
+
     async function search(input = {}, hook = {}) {
         assertOpen();
         const signal = materialSignal(hook);
@@ -724,12 +811,35 @@ export function createMaterialService(options = {}) {
             allowed.add(row.chunkId);
             allowedByCase.set(row.caseId, allowed);
         }
-        let queryEncoding;
-        const work = hybridSearch(parsed, { db, signal, eligible, allowedByCase,
-            adapter: createLanceDBAdapter(), locations: getVectorLocation,
-            embeddings: () => queryEncoding ??= encode({ texts: [query], kind: 'both' }, { signal }).then(({ rows }) => rows[0]),
-            rerank: options.rerank, rerankTimeoutMs: options.rerankTimeoutMs });
-        const result = await beforeMaterialAbort(work, signal);
+        const expansion = queryExpand(input.query, field ? undefined : input.scenario);
+        const recall = params => {
+            let encoding;
+            return hybridSearch(params, { db, signal, eligible, allowedByCase,
+                adapter: createLanceDBAdapter(), locations: getVectorLocation,
+                embeddings: () => encoding ??= encode({ texts: [params.query], kind: 'both' }, { signal }).then(({ rows }) => rows[0]),
+                rerank: options.rerank, rerankTimeoutMs: options.rerankTimeoutMs });
+        };
+        const result = await beforeMaterialAbort(recall(parsed), signal);
+        if (expansion.applied && result.items.length < topK) {
+            const extra = await beforeMaterialAbort(recall({ ...parsed, query: expansion.expandedQuery,
+                constraintsOnly: false, pageDiversity: false }), signal);
+            const seen = new Set(result.items.map(hit => hit.chunkId));
+            const candidates = extra.items.filter(hit => !seen.has(hit.chunkId)).map(hit => ({ ...hit, candidateOrigin: 'expansion' }));
+            result.items = [...result.items, ...candidates].slice(0, topK);
+        }
+        signal?.throwIfAborted();
+        Object.assign(result, expansion);
+        result.items = result.items.map(hit => {
+            const adjacent = hit.candidateOrigin === 'neighbor';
+            const page = chunkPage(adjacent ? [hit.position] : hit.positions);
+            const candidate = adjacent || hit.candidateOrigin === 'expansion' ||
+                (!field && !hit.content.includes(query) && !parsed.constraintsOnly);
+            return { ...hit, document: hit.sourceDocumentId || null, revision: hit.sourceRevision || null,
+                page, quote: hit.content, adjacent, candidate,
+                ...(criteria.amounts.length ? { rankingExplanation: { exactAmountCents: criteria.amounts } } : {}) };
+        });
+        if (result.items.some(hit => hit.page === null)) result.degraded = 'page-index-missing';
+        result.meta.effectiveTopK = result.items.length;
         if (records.length) {
             result.items = [...result.items, ...records].slice(0, topK);
             result.meta.effectiveTopK = result.items.length;
@@ -1012,6 +1122,13 @@ export function createMaterialService(options = {}) {
 
     const service = {
         search,
+        readSourcePage,
+        findChunkByHeading: (input, hook = {}) => {
+            if (!Array.isArray(input.headingPath) || !input.headingPath.length) return Promise.resolve([]);
+            const predicates = input.headingPath.map((_, index) => `json_extract(kc.heading_path,'$[${index}]')=?`);
+            return findChunks(input, predicates.join(' AND '), input.headingPath, hook);
+        },
+        findChunkByArticle: (input, hook = {}) => findChunks(input, 'kc.article_number=?', [input.articleNumber], hook),
         encode,
         commitIndex,
         rebuildVectors,

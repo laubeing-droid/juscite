@@ -49,6 +49,10 @@ export async function authorizeMaterialSearch({ scope, caseId, field, topK = 20 
     }
     return { authorizedCaseIds, records: records.slice(0, topK) };
 }
+export function readOwnerMaterialPage(anchor, { headers, signal }) {
+    return businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/materials/source-page', anchor, headers, signal);
+}
+
 function caseResult(row) {
     return { type: 'case', owner: 'cases', sourceDocumentId: row.id, caseId: row.id,
         sourceRevision: row.revision ?? row.updated_at ?? null, documentTitle: row.title, positions: [], position: null };

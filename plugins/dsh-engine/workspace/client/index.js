@@ -4066,6 +4066,7 @@ async function onboardingRequest(tail, body) {
 function MaterialSearch({ caseId, onNavigate }) {
   const [scope, setScope] = useState6("current_case"), [query, setQuery] = useState6(""), [result, setResult] = useState6(null);
   const [error, setError] = useState6(""), [busy, setBusy] = useState6(false);
+  const [scenario, setScenario] = useState6("");
   const [cases, setCases] = useState6(null), [chosenCase, setChosenCase] = useState6("");
   const activeCase = caseId || chosenCase;
   const revision = useRef7(0);
@@ -4100,7 +4101,8 @@ function MaterialSearch({ caseId, onNavigate }) {
         query,
         scope,
         ...scope === "current_case" ? { caseId: activeCase } : {},
-        pageDiversity: true
+        pageDiversity: true,
+        ...scenario ? { scenario } : {}
       });
       if (id === revision.current) setResult(payload);
     } catch (failure) {
@@ -4142,19 +4144,33 @@ function MaterialSearch({ caseId, onNavigate }) {
         )
       ),
       h3("label", null, "\u68C0\u7D22\u8BCD", h3("input", { required: true, value: query, maxLength: 1e3, onChange: (event) => setQuery(event.target.value) })),
+      h3("label", null, "\u6269\u8BCD\u573A\u666F", h3("select", { value: scenario, onChange: (event) => {
+        revision.current++;
+        setScenario(event.target.value);
+        setResult(null);
+        setBusy(false);
+        setError("");
+      } }, h3("option", { value: "" }, "\u666E\u901A\u68C0\u7D22"), h3("option", { value: "criminal-finance" }, "\u5211\u4E8B\u878D\u8D44"))),
       h3("button", { type: "submit", disabled: busy || !query.trim() || scope === "current_case" && !activeCase }, busy ? "\u68C0\u7D22\u4E2D\u2026" : "\u68C0\u7D22")
     ),
     scope === "current_case" && cases?.length === 0 && h3("p", null, "\u6CA1\u6709\u53EF\u4F9B\u68C0\u7D22\u7684\u6848\u4EF6\u3002"),
     error && h3("p", { role: "alert" }, error),
     result?.meta.degradedPaths.length > 0 && h3("p", { role: "status" }, "\u5F53\u524D\u4E0D\u53EF\u7528\u901A\u8DEF\uFF1A" + result.meta.degradedPaths.join("\u3001")),
+    result?.applied && h3("p", { role: "status" }, "\u9644\u52A0\u53EC\u56DE\uFF1A" + result.expandedQuery),
     result?.items.length === 0 && h3("p", null, "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6750\u6599\u3002"),
     result?.items.length > 0 && h3("ul", null, result.items.map((hit) => h3(
       "li",
       { key: hit.chunkId || hit.type + hit.sourceDocumentId },
       hit.caseId && hit.domain !== "legal" && hit.domain !== "precedent" || hit.type === "contact" ? h3("button", { type: "button", onClick: () => open(hit) }, hit.documentTitle) : h3("strong", null, hit.documentTitle),
-      hit.position?.pageNumber != null && h3("span", null, " \xB7 \u7B2C " + hit.position.pageNumber + " \u9875"),
+      hit.type === "document" && (hit.page == null ? h3("span", { role: "status" }, " \xB7 \u9875\u7D22\u5F15\u7F3A\u5931") : hit.domain === "case" && hit.document && hit.revision ? h3("button", { type: "button", "data-material-page-anchor": hit.page, onClick: () => onNavigate("juscite-knowledge", {
+        caseId: hit.caseId,
+        sourceId: hit.chunkId,
+        materialAnchor: { revision: hit.revision, page: hit.page, candidate: hit.candidate }
+      }) }, "\u7B2C " + hit.page + " \u9875") : h3("span", null, " \xB7 \u7B2C " + hit.page + " \u9875")),
       hit.sourceRevision && h3("span", null, " \xB7 \u7248\u672C " + hit.sourceRevision),
-      hit.candidateOrigin === "neighbor" && h3("span", null, " \xB7 \u90BB\u9875"),
+      hit.adjacent && h3("span", null, " \xB7 \u90BB\u9875"),
+      hit.candidate && !hit.adjacent && h3("span", null, " \xB7 \u5B9A\u4F4D\u5019\u9009"),
+      hit.rankingExplanation?.exactAmountCents.length > 0 && h3("span", null, " \xB7 \u7CBE\u786E\u91D1\u989D\u5339\u914D"),
       hit.content && h3("p", null, hit.content)
     )))
   );

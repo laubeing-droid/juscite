@@ -6,7 +6,7 @@ import {
 } from 'react'
 import { useChatStore } from './store/chat-store'
 import { supportsDesktopTitleBar, WindowsTitleBar } from './components/WindowsTitleBar'
-import { bootPluginClientBundles, resetClientSession } from './slots/plugin-client-boot'
+import { bootPluginClientBundles, installPdfPreview, resetClientSession } from './slots/plugin-client-boot'
 import { AccessBoundary } from './components/AccessBoundary'
 import { installRuntimeAccess } from './agent/runtime-request'
 import { LegalConsentBoundary } from './components/settings-section-legal'
@@ -57,6 +57,7 @@ export default function AppShell(): React.ReactElement {
   useEffect(() => {
     if (slotsBootRef.current) return
     slotsBootRef.current = true
+    installPdfPreview(() => import('./components/knowledge-base/PdfJsPreview'))
     void bootPluginClientBundles()
     const unsubThread = useChatStore.subscribe((state, prev) => {
       if (state.activeThreadId !== prev.activeThreadId) resetClientSession()
