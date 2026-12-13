@@ -3353,3 +3353,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 ## P13-W39 跨页意图与快速入口
 
 复用 Juscite 原有 chat-store navigation、Workbench sidebar.pages、三插件客户端和壳主窗 IPC。本次快窗及窄 preload 为自有实现，Electron BrowserWindow、contextBridge 和快捷键沿公开 API，未复制外部文件。快速入口不启动模型或会话；案件审查意图复用既有只读审查打开路径。
+
+## P13-W50 案件工作台、提醒与结案预检
+
+K0098、K0100、K0371、K0381、K0508、K0556 以施工单的行为差异为依据。沿用 Juscite cases 的 workbench、registry、证据登记与邮件库，workspace 的 HomePage 和 W39 导航意图，复用 runtime 线程主档以及 butler、schedule-links、calc 的只读接口。仅自有实现，未复制外部代码、资源或许可文件。

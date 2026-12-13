@@ -30402,7 +30402,92 @@ function CaseMailPanel({ caseId, owner }) {
     items.length === 0 ? h2("p", { style: { color: color.muted } }, "\u672C\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u56DE\u90AE\u8349\u7A3F\u3002") : h2("ul", null, items.map(IncomingItem))
   );
 }
-function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
+function AttentionStrip({ caseId, asOf, onFilter, onJump, busy }) {
+  const [data, setData] = useState2(null), [error, setError] = useState2(""), [loading, setLoading] = useState2(false);
+  const path = "/workbench/attention?" + new URLSearchParams({ asOf, caseId: caseId || "" });
+  useEffect2(() => {
+    let active = true;
+    api(path).then((value) => {
+      if (active) setData(value);
+    }).catch((e) => {
+      if (active) setError(e.message);
+    });
+    return () => {
+      active = false;
+    };
+  }, [path]);
+  const more = async () => {
+    setLoading(true);
+    try {
+      const rows = [...data.rows];
+      let page = 1, remaining = data.remaining;
+      while (remaining) {
+        const next = await api(path + "&page=" + ++page);
+        if (next.total !== data.total || Object.keys(next.partial).join() !== Object.keys(data.partial).join()) throw new Error("\u63D0\u9192\u5DF2\u53D8\u52A8\uFF0C\u8BF7\u5237\u65B0");
+        rows.push(...next.rows);
+        remaining = next.remaining;
+      }
+      setData({ ...data, rows, remaining: 0 });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  if (error) return h2("p", { role: "alert" }, "\u5173\u6CE8\u4E8B\u9879\u672A\u6838\uFF1A" + error);
+  if (!data) return h2("p", null, "\u6B63\u5728\u8BFB\u53D6\u5173\u6CE8\u4E8B\u9879\u2026");
+  const names = { node: "\u5DE5\u4F5C\u8282\u70B9", deadline: "\u6CD5\u5F8B\u671F\u9650", hearing: "\u5EAD\u671F" };
+  return h2(
+    "section",
+    { "aria-label": "\u8FD1\u671F\u5173\u6CE8\u4E8B\u9879" },
+    h2("strong", null, caseId ? "\u672C\u6848\u5173\u6CE8\u4E8B\u9879" : "\u5DE5\u4F5C\u8282\u70B9 \xB7 " + data.asOf),
+    !caseId && data.counts && Object.entries({ overdue: "\u903E\u671F", today: "\u4ECA\u65E5", next7: "\u4E03\u65E5\u5185" }).map(([key, label]) => button(label + " " + data.counts[key], () => onFilter({ dueWindow: key, asOf: data.asOf }), busy, { key })),
+    data.counts && h2("small", null, " \u672A\u767B\u8BB0\u6216\u65E0\u6548\u65E5\u671F " + data.missingDueDate + " \u9879" + (caseId ? "" : "\u3002\u6CD5\u5F8B\u671F\u9650\u4E0E\u5EAD\u671F\u8BF7\u8FDB\u5355\u6848\u590D\u6838\u3002")),
+    Object.entries(data.partial).map(([key, reason]) => h2("p", { key, role: "alert" }, names[key] + "\u672A\u6838\uFF1A" + reason)),
+    h2(
+      "details",
+      null,
+      h2("summary", null, "\u53EF\u6838\u63D0\u9192 " + data.total + " \u6761"),
+      data.rows.map((row) => h2("div", { key: row.kind + row.id, "data-source-key": row.sourceKey }, button(row.due + " \xB7 " + names[row.kind] + " \xB7 " + row.caseTitle + " \xB7 " + row.title, () => onJump(row), busy))),
+      data.remaining > 0 && button("\u5176\u4F59 " + data.remaining + " \u6761", more, loading)
+    )
+  );
+}
+function CaseThreads({ caseId, activeThreadId, onSelectThread }) {
+  const [threads, setThreads] = useState2([]), [title, setTitle] = useState2(""), [error, setError] = useState2(""), [busy, setBusy] = useState2(false);
+  const load = async (action, row) => {
+    setBusy(true);
+    setError("");
+    try {
+      if (action) await api("/threads/" + action, { caseId, threadId: row?.thread_id || activeThreadId, expectedRevision: row?.revision, ...action === "bind" && title.trim() ? { title: title.trim() } : {} });
+      setThreads((await api("/threads/list?kind=case&caseId=" + encodeURIComponent(caseId))).threads);
+      if (action === "bind") setTitle("");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect2(() => {
+    void load();
+  }, [caseId]);
+  return h2(
+    "section",
+    { "aria-label": "\u672C\u6848\u4F1A\u8BDD" },
+    h2("h3", null, "\u4F1A\u8BDD"),
+    h2("input", { value: title, placeholder: "\u4EBA\u5DE5\u6807\u9898\uFF08\u9009\u586B\uFF09", style: control, onChange: (e) => setTitle(e.target.value) }),
+    button("\u7ED1\u5B9A\u5F53\u524D\u4F1A\u8BDD", () => load("bind"), busy || !activeThreadId),
+    error && h2("p", { role: "alert" }, error),
+    threads.map((row) => h2(
+      "div",
+      { key: row.id },
+      button((row.archived ? "\u5DF2\u5F52\u6863 \xB7 " : "") + (row.title || row.thread_id), () => onSelectThread(row.thread_id), !onSelectThread || busy, { "aria-current": row.thread_id === activeThreadId }),
+      !row.archived && button("\u5F52\u6863", () => load("archive", row), busy),
+      button("\u89E3\u7ED1", () => load("unbind", row), busy)
+    ))
+  );
+}
+function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState2([]), [procedures, setProcedures] = useState2({});
   const [query, setQuery] = useState2(""), [status, setStatus] = useState2("");
   const [courtFilter, setCourtFilter] = useState2(""), [roleFilter, setRoleFilter] = useState2("");
@@ -30428,7 +30513,22 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   };
   const targetNodeRef = useRef2(null);
   const targetEvidenceRef = useRef2(null);
-  const targetNodeId = selected?.case.id === navigationTarget?.caseId ? navigationTarget?.sourceId || "" : "";
+  const [filters, setFilters] = useState2({ sort: "updated", order: "desc", asOf: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE") });
+  const [applied, setApplied] = useState2(null), [receipts, setReceipts] = useState2([]), [localNode, setLocalNode] = useState2("");
+  const listSeq = useRef2(0);
+  const filterCases = (next) => {
+    viewRequest.current++;
+    setSelected(null);
+    setForm(null);
+    setTrashRows(null);
+    setLinks(null);
+    setQuery("");
+    setStatus("");
+    setCourtFilter("");
+    setRoleFilter("");
+    setFilters({ sort: filters.sort, order: filters.order, asOf: filters.asOf, ...next });
+  };
+  const targetNodeId = localNode || (selected?.case.id === navigationTarget?.caseId ? navigationTarget?.sourceId || "" : "");
   useEffect2(() => {
     if (targetNodeId) targetNodeRef.current?.scrollIntoView({ block: "center" });
   }, [targetNodeId, selected?.case.id]);
@@ -30436,16 +30536,21 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     if (targetNodeId) targetEvidenceRef.current?.scrollIntoView({ block: "center" });
   }, [targetNodeId, selected?.case.id, tab]);
   const refresh = async () => {
-    const result = await api("/workbench/cases");
-    setRows(result.cases);
+    const seq = ++listSeq.current;
+    const result = await api("/workbench/cases?" + new URLSearchParams(filters));
+    if (seq === listSeq.current) {
+      setRows(result.cases);
+      setApplied(result.applied);
+    }
   };
   useEffect2(() => {
     let active = true;
-    Promise.all([api("/workbench/meta"), api("/workbench/cases")]).then(([meta, result]) => {
+    setRows([]);
+    setApplied(null);
+    Promise.all([api("/workbench/meta"), refresh()]).then(([meta]) => {
       if (active) {
         setProcedures(meta.procedures);
-        setRows(result.cases);
-        if (runRequest.current === 0) setBusy(false);
+        setBusy(false);
       }
     }).catch((e) => {
       if (active) {
@@ -30455,8 +30560,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     });
     return () => {
       active = false;
+      listSeq.current++;
     };
-  }, []);
+  }, [filters]);
   const run = async (fn) => {
     const intent = navigationTarget, runId = ++runRequest.current;
     setBusy(true);
@@ -30477,6 +30583,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   const open = async (id, nodeId) => {
     if (navigationRef.current !== navigationTarget) throw superseded();
     const seq = ++viewRequest.current;
+    setLocalNode(nodeId || "");
+    setReceipts([]);
+    setSource("");
     setSelected(null);
     setForm(null);
     setLinks(null);
@@ -30496,7 +30605,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     if (seq !== viewRequest.current) throw superseded();
     setSelected({ ...detail, closure, conflicts: aggregate?.conflicts || [] });
     setParties(detail.parties);
-    setEvidence(files.items || files.evidence || []);
+    setEvidence(aggregate.evidence || actualFiles);
     setForm(null);
     const associated = await caseRequest("/workbench/links?caseId=" + encodeURIComponent(id));
     if (seq !== viewRequest.current) throw superseded();
@@ -30524,6 +30633,10 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
       const { id, kind, payload } = pendingIntent;
       void run(async () => {
         try {
+          if (kind === "filterCases") {
+            filterCases({ dueWindow: payload.dueWindow || "", month: payload.month || "", monthField: payload.monthField || "", asOf: payload.asOf });
+            return;
+          }
           if (kind !== "checkCitations") throw new Error("\u6848\u4EF6\u9875\u4E0D\u652F\u6301\u6B64\u52A8\u4F5C");
           if (typeof payload.caseId !== "string" || !payload.caseId) throw new Error("\u7F3A\u5C11\u6848\u4EF6\u7F16\u53F7");
           await open(payload.caseId, payload.sourceId);
@@ -30537,6 +30650,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   }, [pendingIntent]);
   useEffect2(() => {
     if (navigationTarget?.filters) {
+      setFilters((f) => ({ sort: f.sort, order: f.order, asOf: f.asOf }));
       viewRequest.current++;
       if (runRequest.current > 0) {
         runRequest.current++;
@@ -30553,7 +30667,34 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
       setError("");
     }
   }, [navigationTarget]);
+  const registerFiles = (paths) => run(async () => {
+    const id = selected.case.id, seq = viewRequest.current, results = [];
+    for (const fromPath of paths) {
+      if (viewRequest.current !== seq) throw superseded();
+      try {
+        const row = await caseRequest("/evidence", { caseId: id, fromPath, name: fromPath.split(/[\\/]/).at(-1) });
+        results.push({ fromPath, row });
+      } catch (e) {
+        if (e.code === "view_superseded") throw e;
+        results.push({ fromPath, error: e.message });
+      }
+    }
+    if (viewRequest.current !== seq) throw superseded();
+    setEvidence((old) => [...results.filter((x) => x.row).map((x) => x.row), ...old]);
+    setReceipts((old) => [...results, ...old.filter((r) => !paths.includes(r.fromPath))]);
+    setSource("");
+  });
   const save = () => run(async () => {
+    if (form.id && ["closed", "archived"].includes(form.case_status)) {
+      const seq = viewRequest.current, report = await caseRequest("/workbench/closure-preflight?id=" + encodeURIComponent(form.id));
+      if (seq !== viewRequest.current || report.caseId !== form.id) throw superseded();
+      const lines = Object.entries({ tasks: "\u5F85\u529E", deadlines: "\u671F\u9650", hearings: "\u5EAD\u671F", fees: "\u8D39\u7528", mail: "\u672A\u8BFB\u90AE\u4EF6" }).map(([key, label]) => {
+        const check = report.checks[key];
+        return label + " \xB7 " + (check.available ? check.total + " \u9879\n" + check.items.map((r) => (r.overdue ? "\u903E\u671F " : "") + r.id + " " + (r.title || "")).join("\n") : "\u672A\u6838\uFF1A" + check.reason);
+      });
+      if (form.agency_fee === "") lines.push("\u7EA6\u5B9A\u4EE3\u7406\u8D39\u5C1A\u672A\u786E\u8BA4\uFF0C\u4E0D\u81EA\u52A8\u5165\u8D26\u3002");
+      if (!window.confirm(["\u7ED3\u6848\u9884\u68C0", ...lines, report.scope, "\u786E\u8BA4\u4FDD\u5B58\uFF1F"].join("\n"))) return;
+    }
     if (!form.id && (form.firstNote || "").trim()) {
       const bundled = await caseRequest("/cases/bundle", { title: form.title, party: form.party, opponent: form.opponent, firstNote: form.firstNote });
       await refresh();
@@ -30694,6 +30835,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
       h2(
         "div",
         { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 } },
+        ...Object.entries({ created: "\u6309\u521B\u5EFA\u65F6\u95F4", updated: "\u6309\u66F4\u65B0\u65F6\u95F4" }).map(([sort, label]) => button(label + (filters.sort === sort ? filters.order === "asc" ? " \u2191" : " \u2193" : ""), () => setFilters({ ...filters, sort, order: filters.sort === sort && filters.order === "desc" ? "asc" : "desc" }), busy, { key: sort })),
+        (applied?.dueWindow || applied?.month) && button("\u6E05\u9664\u7B5B\u9009 \xB7 " + (applied.month ? applied.month + (applied.monthField === "closed" ? "\u7ED3\u6848" : "\u65B0\u6536") : { all: "\u5173\u6CE8\u8282\u70B9", overdue: "\u903E\u671F", today: "\u4ECA\u65E5", next7: "\u4E03\u65E5\u5185", none: "\u65E0\u65E5\u671F" }[applied.dueWindow]), () => filterCases({}), busy),
         h2("input", { "aria-label": "\u6309\u53D7\u8BC9\u6CD5\u9662\u7CBE\u786E\u7B5B\u9009", placeholder: "\u53D7\u8BC9\u6CD5\u9662\uFF08\u7CBE\u786E\uFF09", value: courtFilter, onChange: (e) => setCourtFilter(e.target.value), style: control }),
         h2("input", { "aria-label": "\u6309\u6211\u65B9\u89D2\u8272\u7CBE\u786E\u7B5B\u9009", placeholder: "\u6211\u65B9\u89D2\u8272\uFF08\u7CBE\u786E\uFF09", value: roleFilter, onChange: (e) => setRoleFilter(e.target.value), style: control }),
         (courtFilter || roleFilter) && button("\u6E05\u9664\u6CD5\u9662\u4E0E\u89D2\u8272\u7B5B\u9009", () => {
@@ -30709,14 +30852,18 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           setNotice("");
         }), busy, { "data-open-trash": true, "aria-label": "\u6253\u5F00\u56DE\u6536\u7AD9" })
       ),
+      !trashRows && h2(AttentionStrip, { key: (selected?.case.id || "all") + filters.asOf + listSeq.current, caseId: selected?.case.id, asOf: filters.asOf, busy, onFilter: filterCases, onJump: (row) => {
+        if (row.kind === "node") run(() => open(row.caseId, row.id));
+        else if (!onNavigateApplication?.(row.kind === "deadline" ? "butler-deadlines" : "hearing-calendar", { caseId: row.caseId, sourceId: row.id })) setError("\u6765\u6E90\u5165\u53E3\u4E0D\u53EF\u7528");
+      } }),
       trashRows === null ? h2(
         React2.Fragment,
         null,
         h2("div", { style: { overflowX: "auto" } }, h2(
           "table",
           { style: { width: "100%", borderCollapse: "collapse" } },
-          h2("thead", null, h2("tr", null, ["\u6848\u540D / \u6848\u53F7", "\u59D4\u6258\u4EBA", "\u7A0B\u5E8F / \u673A\u5173", "\u6807\u7684\u989D\uFF08\u5143\uFF09", "\u72B6\u6001", "\u64CD\u4F5C"].map(th))),
-          h2("tbody", null, visible.map((r) => h2("tr", { key: r.id }, td(h2("div", null, h2("strong", { style: { fontWeight: 500 } }, r.title), h2("div", { style: { color: color.muted, marginTop: 4 } }, r.caseNo || "\u5C1A\u65E0\u6848\u53F7"))), td(r.party || "\u5F85\u8865\u5145"), td(h2("div", null, procedures[r.case_type] || "\u5F85\u786E\u8BA4\u7A0B\u5E8F", h2("div", { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(statusNames[r.case_status] || "\u5F85\u786E\u8BA4"), td(button("\u6253\u5F00", () => run(() => open(r.id)), busy)))))
+          h2("thead", null, h2("tr", null, ["\u6848\u540D / \u6848\u53F7", "\u59D4\u6258\u4EBA", "\u7A0B\u5E8F / \u673A\u5173", "\u6807\u7684\u989D\uFF08\u5143\uFF09", "\u547D\u4E2D\u8282\u70B9", "\u72B6\u6001", "\u64CD\u4F5C"].map(th))),
+          h2("tbody", null, visible.map((r) => h2("tr", { key: r.id }, td(h2("div", null, h2("strong", { style: { fontWeight: 500 } }, r.title), h2("div", { style: { color: color.muted, marginTop: 4 } }, r.caseNo || "\u5C1A\u65E0\u6848\u53F7"))), td(r.party || "\u5F85\u8865\u5145"), td(h2("div", null, procedures[r.case_type] || "\u5F85\u786E\u8BA4\u7A0B\u5E8F", h2("div", { style: { color: color.muted } }, r.court))), td(money(r.amount_cents)), td(r.attentionCount), td(statusNames[r.case_status] || "\u5F85\u786E\u8BA4"), td(button("\u6253\u5F00", () => run(() => open(r.id)), busy)))))
         )),
         visible.length === 0 && h2("p", { style: { padding: "28px 0", color: color.muted } }, rows.length ? "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6848\u4EF6\uFF0C\u8C03\u6574\u7B5B\u9009\u540E\u91CD\u8BD5\u3002" : "\u8FD8\u6CA1\u6709\u6848\u4EF6\u3002\u70B9\u51FB\u201C\u65B0\u5EFA\u6848\u4EF6\u201D\u5EFA\u7ACB\u7B2C\u4E00\u4EFD\u6848\u5377\u3002")
       ) : h2(
@@ -30918,6 +31065,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             payload: { caseId }
           })) setError("\u6848\u4EF6\u5F15\u6587\u6750\u6599\u5165\u53E3\u4E0D\u53EF\u7528");
         }, busy),
+        h2(CaseThreads, { key: selected.case.id, caseId: selected.case.id, activeThreadId, onSelectThread }),
         h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(
           "div",
@@ -31006,14 +31154,24 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           )
         )) : h2("p", { style: { color: color.muted } }, "\u6682\u65E0\u5355\u72EC\u767B\u8BB0\u7684\u5F53\u4E8B\u4EBA\uFF1B\u59D4\u6258\u4EBA\u5DF2\u4FDD\u5B58\u5728\u6848\u4EF6\u4E3B\u6863\u3002")),
         tab === "schedule" && h2("div", null, h2("p", { style: { color: color.muted } }, "\u6309\u516D\u7C7B\u8BB0\u5F55\u672C\u6848\u529E\u6848\u5F85\u529E\uFF08\u52A8\u8BAE/\u8BC1\u636E/\u671F\u9650\u8DDF\u8E2A/\u7B49\u5F85\u5916\u90E8/\u4F1A\u8BBF/\u5176\u4ED6\u529E\u6848\u4E8B\u9879\uFF09\uFF1B\u6765\u6E90\u63D0\u53D6\u7684\u5019\u9009\u5148\u5F85\u786E\u8BA4\uFF0C\u62DF\u529E\u4E0D\u8FDB\u771F\u5B9E\u671F\u9650/\u5EAD\u671F\u7EDF\u8BA1\u3002"), button("\u6253\u5F00\u672C\u6848\u529E\u6848\u65E5\u7A0B", () => navigateCaseLink("butler-deadlines", { caseId: selected.case.id, view: "case-schedule" }), busy)),
-        tab === "evidence" && h2("div", null, h2("form", { onSubmit: (e) => {
-          e.preventDefault();
-          run(async () => {
-            await caseRequest("/evidence", { caseId: selected.case.id, fromPath: source, name: source.split(/[\\/]/).at(-1) });
-            setSource("");
-            await open(selected.case.id);
-          });
-        }, style: { display: "flex", gap: 8 } }, h2("input", { required: true, value: source, onChange: (e) => setSource(e.target.value), placeholder: "\u672C\u673A\u539F\u4EF6\u7684\u5B8C\u6574\u8DEF\u5F84", "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", style: { ...control, flex: 1 } }), h2("button", { type: "submit", disabled: busy, style: control }, "\u767B\u8BB0\u539F\u4EF6")), evidence.map((item) => h2("p", { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 }, `${item.name || item.fileName} \xB7 ${item.size} \u5B57\u8282${item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""}`)), h2(CaseMaterialJobs, { caseId: selected.case.id }), h2(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+        tab === "evidence" && h2(
+          "div",
+          null,
+          h2("textarea", { "aria-label": "\u8BC1\u636E\u539F\u4EF6\u8DEF\u5F84", placeholder: "\u6BCF\u884C\u586B\u5199\u4E00\u6761\u672C\u673A\u539F\u4EF6\u5B8C\u6574\u8DEF\u5F84", value: source, onChange: (e) => setSource(e.target.value), style: control }),
+          button("\u767B\u8BB0\u539F\u4EF6", () => registerFiles(source.split(/\r?\n/).map((p) => p.trim()).filter(Boolean)), busy || !source.trim()),
+          button("\u590D\u6838\u6765\u6E90", () => run(() => open(selected.case.id)), busy),
+          receipts.map((r, i) => h2("p", { key: i, style: r.error ? { color: color.danger } : void 0 }, r.fromPath + " \xB7 " + (r.error || r.row.id + " \xB7 " + r.row.size + " \u5B57\u8282"), r.error && button("\u91CD\u8BD5", () => registerFiles([r.fromPath]), busy))),
+          evidence.map((item) => h2(
+            "p",
+            { key: item.id, "data-case-evidence-id": item.id, ref: targetNodeId === item.id ? targetEvidenceRef : null, style: targetNodeId === item.id ? { background: "var(--ds-accent-soft)", padding: 8 } : void 0 },
+            item.name + " \xB7 " + item.id + " \xB7 " + item.sourcePath + " \xB7 " + item.size + " \u5B57\u8282" + (item.sha256 ? " \xB7 \u5B8C\u6574\u6027\u5DF2\u8BB0\u5F55" : ""),
+            item.sourceAvailable === false && h2("span", null, "\u6765\u6E90\u4E0D\u53EF\u7528\u3002\u8BF7\u5728\u767B\u8BB0\u6846\u586B\u5199\u4E00\u6761\u65B0\u8DEF\u5F84\u3002", button("\u590D\u6838\u6062\u590D", () => {
+              if (window.confirm("\u4FDD\u7559\u539F\u8BB0\u5F55 " + item.id + "\uFF0C\u4ECE\u4EE5\u4E0B\u65B0\u8DEF\u5F84\u53E6\u884C\u767B\u8BB0\u6750\u6599\uFF1F\n" + source.trim())) registerFiles([source.trim()]);
+            }, busy || !source.trim() || source.trim().includes("\n")))
+          )),
+          h2(CaseMaterialJobs, { caseId: selected.case.id }),
+          h2(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })
+        ),
         tab === "interview" && h2(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
         /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
         tab === "mail" && h2(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner }),

@@ -610,7 +610,7 @@ export function caseFieldDiff(before, after, fields) {
   return changed
 }
 
-function rowToCase(r) {
+export function rowToCase(r) {
   return {
     id: r.id, title: r.title, caseNo: r.case_no, party: r.party, owner: r.owner,
     stage: r.stage, summary: r.summary, strategies: r.strategies, risk: r.risk,
@@ -843,6 +843,11 @@ export class CasesRegistryStore {
         manifest_json TEXT NOT NULL,
         manifest_hash TEXT NOT NULL,
         created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS case_threads(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,thread_id TEXT NOT NULL,case_id TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'case',title TEXT NOT NULL DEFAULT '',archived INTEGER NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(thread_id,case_id)
       );
       CREATE TABLE IF NOT EXISTS audit_events (
         id TEXT PRIMARY KEY,
@@ -2076,7 +2081,10 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       roster: () => clients.list({ limit: 500 }).map((c) => c.name),
       tasksByCase: () => tasks ?? [],
       scheduleByCase: () => [],
-      evidenceByCase,
+      evidenceByCase:caseId=>evidenceByCase(caseId).map(item=>{
+        try{return {...item,sourceAvailable:!!item.sourcePath&&!!statSync(item.sourcePath,{throwIfNoEntry:false})?.isFile()}}
+        catch(error){return {...item,sourceAvailable:false,sourceError:error.message}}
+      }),
       ...(tasks === null ? { pendingModules: ['juscite.documents(M04)', 'tasks 读面回环缺 env（JUSCITE_RUNTIME_URL）', 'schedule caseId 维度', 'ai_artifacts', 'redaction_source'] } : {}),
     })
   })
@@ -2547,6 +2555,42 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   })
 
   // ---- 插件域审计账统一读出口（cases 库 + 证据库两账合并，倒序截断）----
+  regRoute('/threads/list',['GET','HEAD'],async request=>{
+    const id=q(request,'caseId'),kind=q(request,'kind')
+    const threads=cases.db.prepare('SELECT * FROM case_threads WHERE (? IS NULL OR case_id=?) AND (? IS NULL OR kind=?) ORDER BY updated_at DESC,id').all(id,id,kind,kind)
+    return {threads,total:threads.length}
+  })
+  for(const action of ['bind','archive','unbind'])regRoute('/threads/'+action,['POST'],async request=>{
+    const b=await readBody(request),id=assertSafeCaseId(b?.caseId),thread=b.threadId,kind=b.kind??'case',db=cases.db
+    if(typeof thread!=='string'||!thread.trim()||!['case','project'].includes(kind)||(b.title!==undefined&&typeof b.title!=='string'))throw new NamedApiError('validation_error','请指定真实会话、归属类型与文字标题')
+    if(action==='bind'){
+      const current=await businessRequest('/v1/threads/'+encodeURIComponent(thread),undefined,ctx.connection.requestHeaders?.()??{},request.signal)
+      if(current.id!==thread)throw new NamedApiError('not_found','会话不存在',404)
+    }
+    request.signal.throwIfAborted()
+    db.exec('BEGIN IMMEDIATE')
+    try{
+      if(!(kind==='case'?cases.get(id):db.prepare('SELECT id FROM nonlit_projects WHERE id=?').get(id)))throw new NamedApiError('not_found','所属案件或项目不存在',404)
+      const prior=db.prepare('SELECT * FROM case_threads WHERE thread_id=? AND case_id=?').get(thread,id)
+      if(prior&&prior.kind!==kind)throw new NamedApiError('validation_error','会话归属类型不匹配')
+      if(action!=='bind'&&!prior)throw new NamedApiError('not_found','不存在本案会话关联',404)
+      const now=Date.now()
+      let result
+      if(action==='bind'){
+        result=db.prepare('INSERT INTO case_threads(thread_id,case_id,kind,title,created_at,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(thread_id,case_id) DO UPDATE SET title=excluded.title,archived=0,revision=revision+1,updated_at=excluded.updated_at RETURNING *')
+          .get(thread,id,kind,b.title??prior?.title??'',now,now)
+      }else if(action==='archive'){
+        if(!Number.isSafeInteger(b.expectedRevision)||prior.revision!==b.expectedRevision)throw new NamedApiError('revision_conflict','会话关联已变更，请刷新',409)
+        result=db.prepare('UPDATE case_threads SET archived=1,revision=revision+1,updated_at=? WHERE id=? AND revision=? RETURNING *').get(now,prior.id,b.expectedRevision)
+      }else{
+        db.prepare('DELETE FROM case_threads WHERE id=?').run(prior.id)
+        result={unbound:true}
+      }
+      cases.appendAudit('case.thread.'+action,'thread:'+thread,{caseId:id,kind})
+      db.exec('COMMIT')
+      return result
+    }catch(error){db.exec('ROLLBACK');throw error}
+  })
   regRoute('/audit-events', ['GET', 'HEAD'], async (request) => {
     const kind = q(request, 'kind') ?? undefined
     const limitRaw = q(request, 'limit')

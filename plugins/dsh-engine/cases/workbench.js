@@ -1,6 +1,7 @@
 /** #143/#167: case workbench on the existing registry DB and stage table. */
 import { randomUUID } from 'node:crypto'
 import { NamedApiError } from './index.js'
+import { rowToCase } from './registry.js'
 import { businessRequest } from './leads.js'
 
 export const CASE_COLUMNS = {
@@ -51,6 +52,11 @@ export function requireCalendarDate(value, label) {
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) throw invalid(`${label} 不是有效日期`)
   return value
 }
+const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value
+const today=()=>new Date().toLocaleDateString('sv-SE')
+const endOfWindow=asOf=>new Date(Date.parse(asOf+'T00:00:00Z')+7*86400000).toISOString().slice(0,10)
+const windowOf=(due,asOf,end)=>!validDate(due)?'':due<asOf?'overdue':due===asOf?'today':due<=end?'next7':'later'
+const activeNodes="SELECT n.*,c.title case_title FROM case_stage_events n JOIN cases c ON c.id=n.case_id WHERE c.deleted_at=''"
 function validate(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('请填写案件信息')
   for (const key of ['title', 'party', 'case_type', 'our_role']) {
@@ -111,10 +117,20 @@ export function createCaseWorkbench(cases, clients) {
   }
   return {
     detail,
-    list({ query = '', status = '', court = '', our_role = '' } = {}) {
+    list({ query = '', status = '', court = '', our_role = '', sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today() } = {}) {
       const needle = query.trim().toLowerCase()
-      const rows = db.prepare('SELECT id FROM cases ORDER BY updated_at DESC, id').all().map((r) => cases.get(r.id))
-      return rows.filter((r) => (!status || r.case_status === status) && (!court || r.court === court) && (!our_role || r.our_role === our_role) && (!needle || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v ?? '').toLowerCase().includes(needle))))
+      const key=sort==='created'?'created_at':'updated_at',direction=order==='asc'?'ASC':'DESC'
+      const rows=db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY "+key+' '+direction+', id').all().map(rowToCase)
+      const counts=new Map(),dated=new Set(),end=endOfWindow(asOf)
+      for(const node of db.prepare(activeNodes+" AND n.status='open'").all()){
+        const bucket=windowOf(node.due_date,asOf,end)
+        if(!bucket)continue
+        dated.add(node.case_id)
+        if(bucket!=='later'&&(!dueWindow||dueWindow==='all'||dueWindow===bucket))counts.set(node.case_id,(counts.get(node.case_id)||0)+1)
+      }
+      const fields=monthField==='opened'?['opened_on']:monthField==='closed'?['closed_on']:['opened_on','closed_on']
+      for(const row of rows)row.attentionCount=counts.get(row.id)||0
+      return rows.filter(r=>(!month||fields.some(k=>validDate(r[k])&&r[k]<=asOf&&r[k].startsWith(month)))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0))).filter((r) => (!status || r.case_status === status) && (!court || r.court === court) && (!our_role || r.our_role === our_role) && (!needle || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v ?? '').toLowerCase().includes(needle))))
     },
     save(input) {
       validate(input)
@@ -242,10 +258,65 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
-    const rows = service.list({ query: q.get('q') || '', status: q.get('status') || '', court: q.get('court') || '', our_role: q.get('our_role') || '' })
-    return { cases: rows, count: rows.length }
+    const applied={sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
+      dueWindow:['overdue','today','next7','none','all'].includes(q.get('dueWindow'))?q.get('dueWindow'):'',
+      month:/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month'))?q.get('month'):'',
+      monthField:['opened','closed'].includes(q.get('monthField'))?q.get('monthField'):'',asOf:requireCalendarDate(q.get('asOf')||today(),'汇总日期')}
+    const rows = service.list({ ...applied, query: q.get('q') || '', status: q.get('status') || '', court: q.get('court') || '', our_role: q.get('our_role') || '' })
+    return { cases: rows, count: rows.length, applied }
   })
   route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
+  const openItems=(kind,rows)=>rows.filter(row=>kind==='hearings'?['planned','confirmed'].includes(row.status):!['done','cancelled','completed'].includes(row.status))
+  route('/attention',['GET','HEAD'],async(request,signal)=>{
+    const q=new URL(request.url).searchParams,caseId=q.get('caseId'),asOf=requireCalendarDate(q.get('asOf')||today(),'汇总日期'),windowEnd=endOfWindow(asOf)
+    const caseTitle=caseId?service.detail(caseId).case.title:''
+    const rows=[],partial={},counts={overdue:0,today:0,next7:0},requestHeaders=headers()
+    let missingDueDate=0
+    try{
+      for(const n of cases.db.prepare(activeNodes+" AND n.status='open'"+(caseId?' AND n.case_id=?':'')).all(...(caseId?[caseId]:[]))){
+        const key=windowOf(n.due_date,asOf,windowEnd)
+        if(!key){missingDueDate++;continue}
+        if(key==='later')continue
+        counts[key]++
+        rows.push({id:n.id,kind:'node',title:n.name,due:n.due_date,caseId:n.case_id,caseTitle:n.case_title,sourceKey:'node:'+(n.template_key||'')})
+      }
+    }catch(error){partial.node=error.message}
+    if(caseId)for(const kind of ['deadline','hearing']){
+      try{
+        const domain=kind+'s',items=openItems(domain,await ownerRows(domain,caseId,requestHeaders,signal))
+        for(const row of items){
+          const due=kind==='deadline'?row.dueDate:row.date||row.start?.slice(0,10)
+          if(validDate(due)&&due<=windowEnd)rows.push({kind,id:row.id,title:row.title,due,caseId,caseTitle,sourceKey:kind+':'+row.id})
+        }
+      }catch(error){signal.throwIfAborted();partial[kind]=error.message}
+    }
+    rows.sort((a,b)=>a.due.localeCompare(b.due)||a.id.localeCompare(b.id))
+    const page=Math.max(1,parseInt(q.get('page'),10)||1)
+    return {rows:rows.slice((page-1)*12,page*12),total:rows.length,remaining:Math.max(0,rows.length-page*12),counts:partial.node?null:counts,missingDueDate,asOf,windowEnd,partial,caseId}
+  })
+  route('/closure-preflight',['GET','HEAD'],async(request,signal)=>{
+    const caseId=new URL(request.url).searchParams.get('id'),row=service.detail(caseId).case,checks={},requestHeaders=headers(),asOf=today()
+    for(const kind of ['tasks','deadlines','hearings','fees','mail']){
+      signal.throwIfAborted()
+      try{
+        let items
+        if(kind==='fees'){
+          const {records}=await businessRequest('/v1/dsh/plugin-api/api/juscite-calc/fees?case_id='+encodeURIComponent(caseId),undefined,requestHeaders,signal)
+          if(!Array.isArray(records)||records.some(r=>!r.id||r.case_id!==caseId))throw invalid('费用来源无效或异案')
+          items=records.filter(r=>r.status==='pending').map(r=>({id:r.id,title:r.name,status:r.status}))
+        }else if(kind==='mail'){
+          items=cases.db.prepare('SELECT m.id FROM case_mail_messages m JOIN case_mail_threads t ON t.id=m.thread_id WHERE t.case_id=? AND m.business_read=0 ORDER BY m.id').all(caseId)
+        }else{
+          items=openItems(kind,await ownerRows(kind,caseId,requestHeaders,signal)).map(r=>{
+            const due=r.due||r.dueDate||r.date||r.start?.slice(0,10)
+            return {id:r.id,title:r.title,status:r.status,due,overdue:validDate(due)&&due<asOf}
+          }).sort((a,b)=>Number(b.overdue)-Number(a.overdue))
+        }
+        checks[kind]={available:true,total:items.length,items:items.slice(0,20)}
+      }catch(error){signal.throwIfAborted();checks[kind]={available:false,reason:kind==='fees'?'费用台账不可读，可人工填「未核」继续':error.message}}
+    }
+    return {caseId,checks,agencyFeeUnconfirmed:row.agency_fee_cents==='',scope:'预检只读。保存结案不会自动完成待办、日程或标记邮件已读，法律期限独立保留。'}
+  })
   route('/links',['GET','HEAD'],async(request,signal)=>{
     const requestHeaders=headers(),caseId=new URL(request.url).searchParams.get('caseId');service.detail(caseId)
     const available={},partial={},value={};await Promise.all(['tasks','deadlines','hearings'].map(async kind=>{try{value[kind]=await ownerRows(kind,caseId,requestHeaders,signal);available[kind]=true}catch(error){value[kind]=null;available[kind]=false;partial[kind]=error.message}}))
@@ -329,13 +400,13 @@ export function mountCaseDashboard(ctx,{cases},leads) {
       const monthOf=index=>`${String(Math.floor(index/12)).padStart(4,'0')}-${String(index%12+1).padStart(2,'0')}`
       const fromMonth=q.get('fromMonth')||monthOf(monthIndex-5)
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(fromMonth)||fromMonth>asOf.slice(0,7))throw invalid('起始月份须为不晚于汇总日期的YYYY-MM')
-      const rows=cases.db.prepare('SELECT * FROM cases').all(),nodes=cases.db.prepare('SELECT n.* FROM case_stage_events n JOIN cases c ON c.id=n.case_id').all()
-      const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value
+      const rows=cases.db.prepare("SELECT * FROM cases WHERE deleted_at=''").all(),nodes=cases.db.prepare(activeNodes).all()
+
       const byStatus=Object.fromEntries(['draft','active','closed','archived'].map(status=>[status,rows.filter(row=>row.case_status===status).length]))
       const group=field=>Object.entries(rows.reduce((all,row)=>{if(row[field])all[row[field]]=(all[row[field]]||0)+1;return all},Object.create(null))).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN'))
       const monthly=[],firstIndex=Number(fromMonth.slice(0,4))*12+Number(fromMonth.slice(5,7))-1
       for(let index=firstIndex;index<=monthIndex;index++){const month=monthOf(index);monthly.push({month,opened:rows.filter(row=>validDate(row.opened_on)&&row.opened_on<=asOf&&row.opened_on.startsWith(month)).length,closed:rows.filter(row=>validDate(row.closed_on)&&row.closed_on<=asOf&&row.closed_on.startsWith(month)).length})}
-      const open=nodes.filter(row=>row.status==='open'),dated=open.filter(row=>validDate(row.due_date)),last=new Date(asOf+'T00:00:00Z');last.setUTCDate(last.getUTCDate()+7);const windowEnd=last.toISOString().slice(0,10)
+      const open=nodes.filter(row=>row.status==='open'),dated=open.filter(row=>validDate(row.due_date)),windowEnd=endOfWindow(asOf)
       const attention={overdue:dated.filter(row=>row.due_date<asOf).length,today:dated.filter(row=>row.due_date===asOf).length,next7:dated.filter(row=>row.due_date>asOf&&row.due_date<=windowEnd).length,windowEnd};attention.total=attention.overdue+attention.today+attention.next7
       const leadStats=leads.statistics({asOf}),activeLeads=leads.list().filter(row=>['lead','prospect'].includes(row.status))
       const partial={cases:{missingOpenedOn:rows.filter(row=>!row.opened_on).length,invalidOpenedOn:rows.filter(row=>row.opened_on&&!validDate(row.opened_on)).length,missingClosedOn:rows.filter(row=>['closed','archived'].includes(row.case_status)&&!row.closed_on).length,invalidClosedOn:rows.filter(row=>row.closed_on&&!validDate(row.closed_on)).length,missingCourt:rows.filter(row=>!row.court).length,missingOurRole:rows.filter(row=>!row.our_role).length,missingCaseType:rows.filter(row=>!row.case_type).length,unknownStatus:rows.filter(row=>!Object.hasOwn(byStatus,row.case_status)).length},nodes:{missingDueDate:open.filter(row=>!row.due_date).length,invalidDueDate:open.filter(row=>row.due_date&&!validDate(row.due_date)).length},leads:{missingNextFollowUp:activeLeads.filter(row=>!row.next_follow_up).length}}

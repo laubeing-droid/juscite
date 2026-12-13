@@ -6330,3 +6330,194 @@ section('P13-W39', '真实插件页意图、独立快速入口与缩放回执', 
     console.log('P13-W39 十意图真实 bundle 与宿主分派、重复与迟到回执、假 Electron 窄 IPC、主窗 ACK 与缩放通过。')
   } finally { await rig.close() }
 })
+
+section('P13-W50','案件排序、关注窗、会话、材料和结案预检',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {mkdirSync,writeFileSync,renameSync,readFileSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  let fail='',foreign='',writes=0
+  const rig=await absorbRig({plugins:['cases'],domain:'cases',extra(req,res,url){
+    const reply=(value,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));return true}
+    if(url.pathname.startsWith('/v1/threads/')){
+      const thread=rig.store.getThread(url.pathname.split('/').at(-1))
+      return thread?reply(thread):reply({message:'合成线程不存在'},404)
+    }
+    const kind={'/api/juscite-butler/tasks/board':'tasks','/api/juscite-schedule-links/deadlines':'deadlines','/api/juscite-schedule-links/hearings':'hearings','/api/juscite-calc/fees':'fees'}[url.pathname.replace('/v1/dsh/plugin-api','')]
+    if(!kind)return false
+    if(req.method!=='GET')writes++
+    if(fail===kind)return reply({message:'合成来源不可读'},503)
+    const caseId=foreign===kind?'other':url.searchParams.get(kind==='fees'?'case_id':'caseId')
+    const id=kind+'-'+caseId
+    if(kind==='fees')return reply({records:[{case_id:caseId,id,name:'待收',status:'pending'}]})
+    const row={id,caseId,title:'合成'+kind,status:'queued',...({tasks:{due:'2001-01-01'},deadlines:{dueDate:'2026-12-03'},hearings:{start:'2026-12-05T09:00',status:'planned'}}[kind])}
+    return reply({[kind]:[row],total:1,page:1})
+  }})
+  const {api,request}=rig
+  const db=new DatabaseSync(join(rig.root,'registry.db'))
+  try{
+    const input={title:'合成甲',party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''}
+    const ids=[]
+    for(const title of ['甲','乙','丙'])ids.push((await api('/workbench/save',{...input,title,opened_on:title==='丙'?'':'2026-12-01'})).case.id)
+    const [a,b,c]=ids,asOf='2026-12-04'
+    db.prepare('UPDATE cases SET created_at=CASE WHEN id=? THEN 1 ELSE 2 END, updated_at=CASE WHEN id=? THEN 2 ELSE 1 END').run(c,c)
+    for(let i=0;i<13;i++)db.prepare('INSERT INTO case_stage_events(id,case_id,name,due_date,created_at) VALUES(?,?,?,?,?)').run('w50-'+i,ids[i%2],'合成'+i,i<5?'2026-12-03':i<8?asOf:'2026-12-11',i)
+    const list=async query=>(await api('/workbench/cases?asOf='+asOf+'&'+query)).cases
+    for(const sort of ['updated','created'])for(const order of ['asc','desc']){
+      const query='sort='+sort+'&order='+order,pair=[a,b].sort(),expected=(sort==='created')===(order==='asc')?[c,...pair]:[...pair,c]
+      for(let i=0;i<2;i++)assert.deepEqual((await list(query)).map(r=>r.id),expected)
+    }
+    db.prepare("UPDATE cases SET deleted_at='2026-12-04' WHERE id=?").run(b)
+    assert.equal((await api('/dashboard-summary?asOf='+asOf)).nodes.attention.total,7)
+    assert.equal((await list('dueWindow=all')).length,1)
+    assert.equal((await api('/workbench/attention?asOf='+asOf)).total,7)
+    db.prepare("UPDATE cases SET deleted_at='' WHERE id=?").run(b)
+    const attention=extra=>api('/workbench/attention?asOf='+asOf+extra)
+    const head=await attention(''),tail=await attention('&page=2'),summary=await api('/dashboard-summary?asOf='+asOf)
+    assert.deepEqual([head.total,head.rows.length,head.remaining,tail.rows.length],[13,12,1,1])
+    assert.equal(new Set([...head.rows,...tail.rows].map(r=>r.id)).size,13)
+    assert.equal(head.missingDueDate,summary.partial.nodes.missingDueDate)
+    assert.deepEqual((await list('dueWindow=none')).map(r=>r.id),[c])
+    assert.equal((await list('month=2026-12&monthField=opened')).length,2)
+    for(const [key,count] of Object.entries({overdue:5,today:3,next7:5})){
+      const rows=await list('dueWindow='+key)
+      assert.equal(rows.length,2);assert.equal(rows.reduce((n,r)=>n+r.attentionCount,0),count)
+      assert.equal(summary.nodes.attention[key],count);assert.equal(head.counts[key],count)
+    }
+    for(const id of [a,b]){
+      const detail=await attention('&caseId='+id)
+      assert.ok(detail.rows.every(r=>r.caseId===id))
+      assert.deepEqual([...new Set(detail.rows.map(r=>r.kind))].sort(),['deadline','hearing','node'])
+      assert.ok(detail.rows.some(r=>r.id==='deadlines-'+id))
+    }
+    fail='deadlines'
+    const partial=await attention('&caseId='+a)
+    assert.match(partial.partial.deadline,/不可读/);assert.ok(partial.rows.every(r=>r.kind!=='deadline'));assert.ok(partial.rows.some(r=>r.kind==='hearing'));fail=''
+    for(const threadId of ['one','two']){
+      rig.store.createThread({id:threadId,title:threadId,status:'idle',mode:'agent'})
+      rig.store.createTurn({id:'turn-'+threadId,thread_id:threadId,status:'completed'})
+      await api('/threads/bind',{caseId:a,threadId,title:'人工'+threadId})
+    }
+    const link={caseId:a,threadId:'one'}
+    assert.equal((await request('/threads/bind',{...link,threadId:'missing'})).status,404)
+    const rebound=await api('/threads/bind',link)
+    assert.equal(rebound.title,'人工one')
+    const race=await Promise.all([1,2].map(()=>request('/threads/archive',{...link,expectedRevision:rebound.revision})))
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+    await rig.reopen()
+    const saved=await api('/threads/list?caseId='+a)
+    assert.equal(saved.total,2);assert.equal(saved.threads.find(r=>r.thread_id==='one').archived,1)
+    assert.equal((await api('/threads/list?caseId='+b)).total,0)
+    for(const id of ['one','two'])assert.equal(rig.store.listTurnsOfThread(id)[0].id,'turn-'+id)
+    await api('/threads/unbind',link);assert.equal(rig.store.getThread('one').id,'one')
+    for(const id of [a,b]){
+      db.prepare("INSERT INTO case_mail_threads(id,account_id,root_message_id,subject,case_id,created_at,updated_at) VALUES(?,'acc',?,'邮件',?,1,1)").run(id,id,id)
+      db.prepare("INSERT INTO case_mail_messages(id,thread_id,account_id,direction,source_type,message_id,subject,sender,recipients,content_json,raw_eml,status,business_read,created_at,updated_at) VALUES(?,?,'acc','inbound','manual_eml',?,'邮件','a','b','{}',X'01','received',0,1,1)").run('mail-'+id,id,id)
+    }
+    const read=id=>api('/workbench/closure-preflight?id='+id)
+    for(const id of [a,b]){
+      const {checks}=await read(id)
+      for(const key of ['tasks','deadlines','hearings','fees','mail'])assert.deepEqual(checks[key].items.map(r=>r.id),[key+'-'+id])
+      assert.equal(checks.tasks.items[0].overdue,true)
+    }
+    for(const kind of ['tasks','deadlines','hearings','fees']){
+      fail=kind
+      const {checks}=await read(a)
+      assert.deepEqual(Object.keys(checks).filter(k=>!checks[k].available),[kind]);assert.equal(checks[kind].total,undefined)
+      if(kind==='fees')assert.match(checks.fees.reason,/费用台账不可读/)
+      fail='';foreign=kind;assert.equal((await read(a)).checks[kind].available,false);foreign=''
+    }
+    const route=rig.host.connectionFetchResolve('/api/juscite-cases/workbench/closure-preflight')
+    const abort=AbortSignal.abort()
+    assert.equal((await route.fetch(new Request('http://127.0.0.1/?id='+a,{signal:abort}))).status,400)
+    const current=(await api('/workbench/case?id='+a)).case
+    assert.equal(current.case_status,'draft');assert.equal(writes,0)
+    const closed=await api('/workbench/save',{...input,id:a,expectedRevision:current.revision,case_status:'closed',closed_on:asOf})
+    assert.equal(closed.case.agency_fee_cents,'');assert.equal(writes,0)
+    assert.deepEqual((await list('month=2026-12&monthField=closed')).map(r=>r.id),[a])
+    assert.equal((await api('/dashboard-summary?asOf='+asOf)).cases.monthly.at(-1).closed,1)
+    const after=await read(a)
+    for(const key of ['tasks','deadlines','mail'])assert.equal(after.checks[key].items[0].id,key+'-'+a)
+    const files=[]
+    for(const dir of ['甲','乙']){
+      mkdirSync(join(rig.root,dir));const fromPath=join(rig.root,dir,'同名.txt')
+      writeFileSync(fromPath,dir);files.push(await api('/evidence',{caseId:a,fromPath,name:'同名.txt'}))
+    }
+    assert.notEqual(files[0].id,files[1].id);assert.notEqual(files[0].sourcePath,files[1].sourcePath)
+    assert.ok((await request('/evidence',{caseId:a,fromPath:join(rig.root,'缺失.txt')})).status>=400)
+    const moved=join(rig.root,'移走.txt');renameSync(files[0].sourcePath,moved)
+    const evidence=(await api('/cases/detail?id='+a)).evidence
+    assert.equal(evidence.length,2);assert.equal(evidence.find(r=>r.id===files[0].id).sourceAvailable,false)
+    assert.equal(readFileSync(moved,'utf8'),'甲');assert.equal(readFileSync(files[1].sourcePath,'utf8'),'乙')
+
+    // Mount the current client factories with one isolated React host. All case calls use the mounted owner.
+    const {createRequire}=await import('node:module')
+    const {JSDOM}=createRequire(import.meta.url)('jsdom')
+    const shell=join(rig.repo,'shell-source'),esbuild=createRequire(join(shell,'package.json'))('esbuild')
+    const dom=new JSDOM('<div id="root"></div>',{url:rig.base,runScripts:'outside-only',pretendToBeVisual:true})
+    const win=dom.window,doc=win.document,slots=new Map(),navigations=[],dialogs=[],errors=[]
+    try{
+      win.addEventListener('error',event=>errors.push(event.message))
+      win.HTMLElement.prototype.scrollIntoView=function(){this.dataset.scrolled='yes'}
+      win.eval(esbuild.buildSync({stdin:{resolveDir:shell,contents:"window.modules={react:require('react'),'react/jsx-runtime':require('react/jsx-runtime'),'react-dom':require('react-dom'),'qrcode.react':require('qrcode.react')};window.root=require('react-dom/client').createRoot(document.getElementById('root'))"},write:false,bundle:true,platform:'browser',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles[0].text)
+      win.__ModuleLoader__={load({factory}){factory(id=>win.modules[id]).apply({effect:fn=>fn(),slots:{register:(meta,render)=>slots.set(meta.key,render)}})}}
+      for(const file of ['workspace/client/index.js','cases/client/cases-client.js'])win.eval(readFileSync(join(rig.repo,'plugins/dsh-engine',file),'utf8'))
+      win.jusciteRuntimeRequest=async(path,method,body)=>{
+        if(path.endsWith('/dashboard'))return {ok:true,body:JSON.stringify({asOf,sources:{cases:{state:'available',data:await api('/dashboard-summary?asOf='+asOf)}}})}
+        const res=await fetch(rig.base+path,{method,body})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      }
+      let accept=false
+      win.confirm=message=>{dialogs.push(message);return accept}
+      const until=async fn=>{
+        for(let n=0;n<200;n++){
+          if(errors.length)throw Error(errors.join('; '))
+          if(fn())return
+          await new Promise(r=>setTimeout(r,25))
+        }
+        throw Error('UI timeout '+fn+' '+doc.body.textContent.slice(0,380))
+      }
+      const find=label=>[...doc.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.includes(label))
+      const click=async label=>{await until(()=>find(label));find(label).click()}
+      const props={onNavigateApplication:(...args)=>{navigations.push(args);return true},runApplicationIntent:(_,fn)=>fn(),ackApplicationIntent:()=>{}}
+      win.root.render(slots.get('workspace-home')(props))
+      await click('需关注工作节点')
+      const [page,,pendingIntent]=navigations.at(-1)
+      assert.equal(page,'juscite-cases-workbench');assert.equal(pendingIntent.payload.asOf,asOf)
+      win.root.render(slots.get(page)({...props,pendingIntent}))
+      await until(()=>find('清除筛选 · 关注节点')&&doc.querySelectorAll('tbody tr').length===2)
+      await click('逾期 5')
+      await until(()=>find('清除筛选 · 逾期')&&doc.querySelectorAll('tbody tr').length===2)
+      await click('其余 1 条')
+      await until(()=>doc.querySelectorAll('[data-source-key]').length===13)
+      await click('工作节点 · 合成甲 · 合成0')
+      await until(()=>doc.querySelector('[data-case-node-id="w50-0"][data-scrolled]'))
+      await click('法律期限 · 合成甲')
+      assert.equal(navigations.at(-1)[0],'butler-deadlines')
+      assert.deepEqual({...navigations.at(-1)[1]},{caseId:a,sourceId:'deadlines-'+a})
+      doc.querySelector('[role=tablist] button[role=tab]:nth-child(7)').click()
+      await until(()=>doc.body.textContent.includes('来源不可用'))
+      const area=doc.querySelector('[aria-label="证据原件路径"]')
+      Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype,'value').set.call(area,moved)
+      area.dispatchEvent(new win.Event('input',{bubbles:true}))
+      await click('复核恢复')
+      assert.equal(dialogs.length,1);assert.equal((await api('/evidence?caseId='+a)).count,2)
+      accept=true;await click('复核恢复')
+      await until(()=>doc.querySelectorAll('[data-case-evidence-id]').length===3)
+      assert.equal(readFileSync(moved,'utf8'),'甲')
+      await click('编辑')
+      await until(()=>doc.querySelector('select[aria-label="状态"]'))
+      const status=doc.querySelector('select[aria-label="状态"]')
+      status.value='archived';status.dispatchEvent(new win.Event('change',{bubbles:true}))
+      accept=false;fail='fees';await click('保存案件')
+      await until(()=>dialogs.length===3)
+      assert.match(dialogs.at(-1),/未核：费用台账不可读/);assert.ok(dialogs.at(-1).includes('tasks-'+a))
+      assert.equal((await api('/workbench/case?id='+a)).case.case_status,'closed')
+      accept=true;await click('保存案件')
+      await until(()=>doc.body.textContent.includes('案件已保存'))
+      assert.equal((await api('/workbench/case?id='+a)).case.case_status,'archived')
+      assert.equal(writes,0);assert.deepEqual(errors,[])
+    }finally{win.root?.unmount();win.close()}
+  }finally{db.close();await rig.close()}
+})
