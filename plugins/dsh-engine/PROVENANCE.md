@@ -3365,3 +3365,7 @@ K0329 沿 P05-W07 的 legal-reasoning legal_research 原件、stdio worker 与�
 ## P12-W91 芬兰法源核验与依据详情
 
 A0645 复用 P06-W56 已引入的 mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1（MIT）assistant-workflows/finnish-law-pack/finnish-legal-research/SKILL.md。仅追加本仓接线，来源与许可见 packaging/assets-src/skills/finnish-law-pack/{SOURCE.md,LICENSE.txt}。K0408 沿用 legal 镜像详情与引证闸，导航仅含官方入口。M010 只调整凭据措辞，未复制 upstream-doc-tools 实现。
+
+## P12-W03 方法工坊、研究方法与办案剧本
+
+redline 23b848b43c15d718209a6598f0acfaf31efdefa1 的 services/ingest/src/workflow.ts 保留名和名称正则复制至 skills/assets.js，GPL-3.0 原许可及范围见 skills/upstream/redline/{LICENSE.txt,SOURCE.md}。doc-heuristics v0.3.24 out/main/index.js 无许可文件，未授予复制权，只参照显式采纳、版本冲突和部分重试行为，未复制原代码。复用既有本机技能、模板暂存、研究回合和视频任务接口。未核实分发授权。

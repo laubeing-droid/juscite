@@ -579,7 +579,8 @@ async function loadSkillPackage(root, allowLegacy, source) {
         assets,
         priority: manifest.priority,
         legacy: false,
-        sourceVersion: installManifest?.source_version,
+        ...(installManifest?.assetType && (installManifest.active === false || installManifest.scope === 'corpus') ? { restricted:true,enabled:false } : {}),
+    sourceVersion: installManifest?.source_version,
         availability: installManifest?.availability,
         scripts: installManifest?.scripts,
         source,
@@ -626,6 +627,7 @@ async function loadSkillPackage(root, allowLegacy, source) {
     assets: legacyAssets(root),
     priority: 0,
     legacy: true,
+    ...(installManifest?.assetType && (installManifest.active === false || installManifest.scope === 'corpus') ? { restricted:true,enabled:false } : {}),
     sourceVersion: installManifest?.source_version,
     availability: installManifest?.availability,
     scripts: installManifest?.scripts,
@@ -937,7 +939,9 @@ export class SkillsCatalog {
    * + 共享资产位根（P02-W56：一经存在且未在同根列表才并入——打包态/探针 env
    * 已含同一树时不重复扫描，避免同源 duplicate id 校验错误）。 */
   roots() {
-    const roots = [...this.config.roots]
+    const roots = [...new Set(this.config.roots.map(root=>resolve(root)))]
+    const installed = this.config.managedMethodRoot
+    if (installed && existsSync(installed) && !roots.includes(resolve(installed))) roots.push(resolve(installed))
     const userRoot = resolve(this.config.userSkillRoot)
     if (existsSync(userRoot) && !roots.includes(userRoot)) roots.push(userRoot)
     const assetsRoot = this.config.assetsSkillRoot
@@ -973,7 +977,7 @@ export class SkillsCatalog {
     writeFileSync(this.activationPath + '.tmp', JSON.stringify({ version: 1, disabled: [...disabled].sort() }) + '\n', { encoding: 'utf8', mode: 0o600 })
     renameSync(this.activationPath + '.tmp', this.activationPath)
     this.disabled = disabled
-    if (enabled) delete skill.enabled; else skill.enabled = false
+    if (enabled && !skill.restricted) delete skill.enabled; else skill.enabled = false
   }
 
   /** A0044（P12-W01）：隐藏/恢复——写法照抄 setEnabled 的 tmp+renameSync 原子
@@ -1078,6 +1082,10 @@ export class SkillsCatalog {
     const skillName = basename(resolvedSource)
     const userSkillRoot = resolve(this.config.userSkillRoot)
     const targetPath = join(userSkillRoot, skillName)
+    if (this.config.managedMethodRoot && existsSync(join(this.config.managedMethodRoot, skillName, 'manifest.json'))) {
+      const installed = JSON.parse(readFileSync(join(this.config.managedMethodRoot, skillName, 'manifest.json'), 'utf8'))
+      if (installed.assetType) throw new NamedApiError('asset_managed', '不可覆盖已管理的方法资产', 409)
+    }
     if (existsSync(targetPath) && !overwrite) {
       throw new Error(`Skill '${skillName}' is already installed. Use overwrite: true to replace it.`)
     }
@@ -1740,7 +1748,8 @@ export function mountCatalogFace(ctx, service, json) {
       throw new NamedApiError('validation_error', '请提供技能编号与启用状态', 400)
     }
     await service.catalog.ensureLoaded()
-    service.catalog.setEnabled(input.id, input.enabled)
+    if (service.guardAsset) await service.guardAsset(input.id, input.enabled, ctx.connection.requestHeaders?.()??request.headers, request.signal)
+    else service.catalog.setEnabled(input.id, input.enabled)
     await notifyCatalogChanged('refresh_skills')
     return listBody(service.catalog.diagnostics())
   })

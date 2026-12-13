@@ -110,7 +110,127 @@ import React from 'react'
         ? h('p', { role: 'alert', style: { fontSize: 12 } }, previewName + '：' + previewError)
         : previewText !== null && h('pre', { style: { fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: 'var(--ds-surface-card)', padding: 8, marginTop: 8 } }, previewName + ' 预览（前 2000 字符）：\n' + previewText)))
   }
-  function SkillsPanel() {
+  function Methods({sessionId,insertApplicationDraft,refresh,state,showHidden}) {
+    const [rows,setRows]=useState([]),[type,setType]=useState('skill'),[edit,setEdit]=useState(null)
+    const [meta,setMeta]=useState('{}'),[files,setFiles]=useState('[]'),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
+    const [stages,setStages]=useState([]),[selected,setSelected]=useState([]),[area,setArea]=useState(''),[counts,setCounts]=useState(null)
+    const [docQuery,setDocQuery]=useState(''),[documents,setDocuments]=useState([])
+    const [token,setToken]=useState(''),[original,setOriginal]=useState(''),[refs,setRefs]=useState('')
+    const [drafts,setDrafts]=useState([]),[pack,setPack]=useState(''),[packPath,setPackPath]=useState('')
+    const packs=[...new Set(rows.map(r=>r.packId).filter(Boolean))]
+    let config
+    try{config=JSON.parse(meta)}catch{config=null}
+    if(!config||typeof config!=='object'||Array.isArray(config)||['tools','steps','requiredConnectors','templateIds'].some(k=>config[k]!==undefined&&!Array.isArray(config[k]))||config.steps?.some(step=>!step))config=null
+    const patch=change=>setMeta(JSON.stringify({...config,...change},null,2))
+    const stepEdit=(i,change)=>patch({steps:config.steps.map((s,n)=>n===i?{...s,...change}:s)})
+    useEffect(()=>{
+      let live=true
+      Promise.all([skillsApi('assets'),skillsApi('method-counts?areas='+encodeURIComponent(area))]).then(([r,c])=>{
+        if(live){setRows(r.assets);setCounts(c)}
+      }).catch(e=>{if(live)setNotice(e.message)})
+      return ()=>{live=false}
+    },[state,area])
+    const act=async work=>{setBusy(true);setNotice('');try{await work()}catch(e){setNotice(e.message)}finally{setBusy(false)}}
+    const button=(text,work,disabled=false)=>h('button',{type:'button',style:control,disabled:busy||disabled,onClick:()=>act(work)},text)
+    const field=(title,value,change,multi=false,disabled=false)=>h('label',{style:{display:'grid',gap:4}},title,h(multi?'textarea':'input',{value:value||'',rows:multi?5:undefined,disabled,onChange:e=>change(e.target.value),style:control}))
+    const stageList=async()=>setStages((await docsApi('templates/stage?session_id='+encodeURIComponent(sessionId))).items)
+    const open=async row=>{
+      const asset=row?(await skillsApi('assets?id='+encodeURIComponent(row.assetId)+(pack?'&pack='+encodeURIComponent(pack):''))).asset:{assetType:type,body:''}
+      const {assetId,assetType,title,body,revision,readOnly,enabled,hidden,source,description,workshop,updatedAt,installedAt,documentBindings,...details}=asset
+      if(!row&&type==='workflow')details.steps=[{assetId:rows.find(r=>r.enabled&&r.assetType==='agent')?.assetId||''}]
+      setOriginal(body||'');setRefs('');setDocuments([]);setDocQuery('')
+      if(!row)details.practiceAreaIds=[];setMeta(JSON.stringify(details,null,2));setFiles('[]');setSelected([]);setStages([])
+      setEdit({assetId,assetType,title,body,documentBindings,expectedRevision:revision,readOnly,draftId:crypto.randomUUID()})
+      if(sessionId)await stageList()
+    }
+    const save=async adopt=>{
+      if(!config)throw new Error('请检查配置 JSON 中的列表及步骤')
+      const input={...config,...edit}
+      if(adopt)Object.assign(input,{files:JSON.parse(files),stageIds:selected,sessionId})
+      const out=await skillsApi('assets/'+(adopt?'adopt-workshop-draft':edit.expectedRevision?'update':'create'),input)
+      if(out.partial){
+        setNotice('方法和 '+out.adopted.length+' 项模板已采纳，模板待重试 '+out.retry.map(r=>r.id+' '+r.reason).join('、'))
+        setEdit({...edit,expectedRevision:out.asset.revision,retry:true})
+      }else{setDrafts(drafts.filter(d=>d.edit.draftId!==edit.draftId));setEdit(null);setNotice('已保存 '+out.asset.assetId+' · v'+out.asset.revision)}
+      await refresh()
+    }
+    return h('details',{style:{marginBlock:16,padding:12,border:'1px solid var(--ds-border)',borderRadius:8}},
+      h('summary',null,'方法工坊 · 本机可用 '+(counts?.totalCount??'…')+' · 未归类 '+(counts?.unclassified??'…')),
+      h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',marginBlock:12}},
+        h('select',{style:control,value:type,'aria-label':'方法类型',onChange:e=>setType(e.target.value)},...Object.entries({skill:'技能与提示词',agent:'代理',workflow:'工作流',playbook:'办案剧本'}).map(([k,v])=>h('option',{key:k,value:k},v))),
+        h('select',{style:control,'aria-label':'工作流包',value:pack,onChange:e=>{setPack(e.target.value);setType('workflow');setEdit(null)}},h('option',{value:''},'全部包'),...packs.map(id=>h('option',{key:id,value:id},id))),
+        button('新建方法',()=>open()),token&&button('恢复上次删除',async()=>{await skillsApi('restore',{token});setToken('');await refresh()}),
+        h('select',{style:control,value:area,'aria-label':'执业领域',onChange:e=>setArea(e.target.value)},h('option',{value:''},'全部领域'),...(counts?.matchedAreas||[]).map(a=>h('option',{key:a.id,value:a.id},a.id+' · '+a.count)))),
+      h('details',null,h('summary',null,'导入本机工作流包'),field('本机 -pack 目录',packPath,setPackPath),
+        button('确认导入',async()=>{const result=await skillsApi('assets/create',{packPath});await refresh();setPack(result.packId);setType('workflow');setPackPath('')},!packPath)),
+      counts?.partial?.length>0&&h('p',null,'目录有未读取项目 '+counts.partial.join('、')),
+      h('div',{style:{display:'flex',flexWrap:'wrap',gap:6,maxHeight:180,overflow:'auto'}},
+        ...rows.filter(r=>(!pack||r.packId===pack)&&r.assetType===type&&(!r.hidden||showHidden)&&(!area||r.practiceAreaIds?.includes(area))).map(r=>h('span',{key:r.assetId},button(r.title+' · '+r.assetId+' v'+r.revision+(r.enabled?'':'（停用）'),()=>open(r))))),
+      area&&h('p',null,'匹配 '+(counts?.matchedCount||0)+' 项 ',...(counts?.sampleMethods||[]).map(r=>h('span',{key:r.assetId},button(r.title,()=>open(r))))),
+      drafts.length>0&&h('div',{style:{color:'var(--ds-text-muted)'}},'本会话未采纳 ',...drafts.map(d=>h('span',{key:d.edit.draftId},button(d.edit.title||d.edit.assetId,async()=>{
+        setEdit(d.edit);setMeta(d.meta);setFiles(d.files);setSelected(d.selected);setOriginal(d.original);await stageList()
+      })))),
+      notice&&h('p',{role:'status'},notice),
+      edit&&h('fieldset',{disabled:busy,style:{display:'grid',gap:8,marginTop:12}},h('legend',null,edit.assetType+' · '+(edit.expectedRevision?'v'+edit.expectedRevision:'草稿')),
+        field('稳定编号',edit.assetId,v=>setEdit({...edit,assetId:v}),false,!!edit.expectedRevision),
+        field('标题',edit.title,v=>setEdit({...edit,title:v}),false,edit.readOnly||edit.retry),
+        field('正文',edit.body,v=>setEdit({...edit,body:v}),true,edit.readOnly||edit.retry),
+        !edit.readOnly&&!edit.retry&&config&&h('div',null,
+          edit.assetType==='agent'&&h('div',null,
+            h('select',{style:control,'aria-label':'范围',value:config.scope||'global',onChange:e=>patch({scope:e.target.value})},h('option',{value:'global'},'全局'),h('option',{value:'corpus'},'指定资料库')),
+            config.scope==='corpus'&&field('资料库编号',config.scopeId,v=>patch({scopeId:v})),
+            field('工具白名单（英文逗号分隔）',(config.tools||[]).join(','),v=>patch({tools:v.split(',').filter(Boolean)})),
+            field('偏好模型',config.preferredLlm,v=>patch({preferredLlm:v})),
+            h('details',null,h('summary',null,'默认文档角色 · 升版后须重新选择并保存'),
+              (edit.bindDocuments??edit.documentBindings??[]).map(b=>h('p',{key:b.documentId},b.documentId+' · 文档 v'+b.documentRevision+' · 角色 '+(b.roleRevision?'v'+b.roleRevision:'待确认'))),
+              field('文档标题',docQuery,setDocQuery),button('查找文档',async()=>setDocuments((await docsApi('documents?query='+encodeURIComponent(docQuery))).documents)),
+              button('解除全部绑定',()=>setEdit({...edit,bindDocuments:[]})),
+              ...documents.map(r=>h('label',{key:r.id},h('input',{type:'checkbox',checked:edit.bindDocuments?.some(b=>b.documentId===r.id)||false,
+                onChange:e=>{const next=(edit.bindDocuments||[]).filter(b=>b.documentId!==r.id)
+                  if(e.target.checked)next.push({documentId:r.id,documentRevision:r.revision,caseId:r.case_id})
+                  setEdit({...edit,bindDocuments:next})
+                }}),r.title+' · '+r.id+' v'+r.revision)),
+              edit.bindDocuments&&h('p',null,'本次保存将仅绑定以上勾选文档。'))),
+          edit.assetType==='skill'&&h('label',null,'用途 ',h('select',{style:control,value:config.type||'skill',onChange:e=>patch({type:e.target.value})},
+            h('option',{value:'skill'},'通用技能'),h('option',{value:'prompt'},'提示词'),h('option',{value:'transcript_correction'},'转写纠词提示词')),
+            config.type==='transcript_correction'&&h('span',null,'在配置的 replacementRules 列表填写 find、replace、caseSensitive')),
+          edit.assetType==='workflow'&&h('div',null,...(config.steps||[]).map((step,i)=>h('div',{key:i},'步骤 '+(i+1),
+            h('select',{style:control,value:step.assetId,onChange:e=>stepEdit(i,{assetId:e.target.value})},h('option',{value:''},'选择启用代理'),...rows.filter(r=>r.enabled&&r.assetType==='agent').map(r=>h('option',{key:r.assetId,value:r.assetId},r.title+' · '+r.assetId))),
+            field('指令',step.instructions,v=>stepEdit(i,{instructions:v})),button('移除步骤',()=>patch({steps:config.steps.filter((s,n)=>n!==i)})))),
+            button('新增步骤',()=>patch({steps:[...(config.steps||[]),{assetId:''}]})))),
+        config?.requiredConnectors?.length>0&&h('p',null,'未核实连接器 '+config.requiredConnectors.join('、')),
+        config?.templateIds?.map(id=>h('span',{key:id},button('从模板生成副本 '+id,async()=>{
+          const result=await skillsApi('assets/instantiate-template',{assetId:edit.assetId,templateId:id,packId:config.packId})
+          setNotice('已生成独立副本 '+result.render.id+(result.missing.length?'，待补 '+result.missing.join('、'):''))
+        }))),
+        field('配置 JSON · steps 引用 assetId，tools 仅声明，practiceAreaIds 为领域编号',meta,setMeta,true,edit.readOnly||edit.retry),
+        h('details',null,h('summary',null,'预览差异'),h('pre',{style:{whiteSpace:'pre-wrap'}},'原稿\n'+original+'\n草稿\n'+edit.body+'\n附档变更\n'+files)),
+        field('待引用的材料编号',refs,setRefs),
+        edit.readOnly?button('复制到个人草稿',()=>{
+          const {availability,packId,packVersion,packSource,packMembers,...personal}=config
+          setMeta(JSON.stringify(personal,null,2));setEdit({...edit,assetId:'',expectedRevision:undefined,readOnly:false})
+        }):
+          sessionId&&!edit.retry&&h('div',null,
+            field('会话附档变更 JSON · path 为 references/文件.md，填写 content 或 remove',files,setFiles,true),
+            h('label',null,'暂存 DOCX 模板 ',h('input',{type:'file',accept:'.docx',onChange:event=>act(async()=>{
+              const file=event.target.files[0];if(!file)return
+              let binary='';for(const b of new Uint8Array(await file.arrayBuffer()))binary+=String.fromCharCode(b)
+              await docsApi('templates/stage',{session_id:sessionId,filename:file.name,contentBase64:btoa(binary)});setSelected([]);await stageList()
+            })})),button('刷新暂存',stageList),...stages.filter(r=>r.status!=='committed').map(r=>h('label',{key:r.id},h('input',{type:'checkbox',checked:selected.includes(r.id),onChange:e=>setSelected(e.target.checked?[...selected,r.id]:selected.filter(id=>id!==r.id))}),(r.file_name||r.filename)+' '+r.status))),
+        h('div',null,
+          !edit.readOnly&&!edit.retry&&sessionId&&button('暂存本会话',()=>setDrafts([...drafts.filter(d=>d.edit.draftId!==edit.draftId),{edit,meta,files,selected,original}])),
+          !edit.readOnly&&!edit.retry&&button('保存方法',()=>save(false),files!=='[]'||selected.length>0),
+          !edit.readOnly&&sessionId&&button(edit.retry?'重试未采纳模板':'采纳会话草稿',()=>save(true)),
+          edit.expectedRevision&&insertApplicationDraft&&button('只填入对话框',async()=>{
+            const result=await skillsApi('assets/prepare-role-turn',{assetId:edit.assetId})
+            insertApplicationDraft('$'+result.assetId+(refs.trim()?'\n材料引用 '+refs.trim():''))
+          }),
+          edit.expectedRevision&&!edit.readOnly&&button('移入回收站',async()=>{
+            if(!window.confirm('删除 '+edit.assetId+'？'))return
+            setToken((await skillsApi('assets/delete',edit)).token);setEdit(null);await refresh()
+          }),button('关闭草稿',()=>setEdit(null)))))
+  }
+  function SkillsPanel({insertApplicationDraft,activeThreadId}={}) {
     const [data, setData] = useState(null), [installed, setInstalled] = useState(null), [query, setQuery] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [showHidden, setShowHidden] = useState(false), [mode, setMode] = useState('on'), [materialsOpen, setMaterialsOpen] = useState(null)
     const load = async () => {
       const [list, state] = await Promise.all([api('list'), skillsApi('state')])
@@ -124,6 +244,7 @@ import React from 'react'
     const skills = (data?.skills || []).filter(skill => [skill.name, skill.id, skill.description].some(value => String(value || '').toLowerCase().includes(query.toLowerCase())))
       .filter(skill => showHidden || skill.hidden !== true)
     return h('section', { 'data-skills-panel': '', style: { font: 'inherit', color: 'var(--ds-text)', maxWidth: 960, margin: 'auto', padding: 24 } },
+      h(Methods,{key:activeThreadId,sessionId:activeThreadId,insertApplicationDraft,refresh:load,state:installed,showHidden}),
       h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'center' } }, h('div', null, h('h2', { style: { fontSize: 18, margin: '0 0 8px' } }, '本机技能'), h('p', { style: { fontSize: 13, color: 'var(--ds-text-muted)', margin: 0 } }, '启停沿同一技能目录生效。关闭后不会自动注入，也不能由加载工具重新启用。')),
         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 } },
           h('label', { style: { display: 'flex', gap: 4, alignItems: 'center', fontSize: 13 } }, '注入模式',
@@ -253,7 +374,7 @@ import React from 'react'
           h('div', { style: { marginTop: 12 } }, h('button', { type: 'button', style: control, onClick: () => setPicking(null) }, '取消')))))
   }
   export default { name: 'juscite-skills-client', inject: ['slots'], apply(ctx) {
-    ctx.slots.register({ name: 'sidebar.pages', key: 'skills-catalog', id: 'skills-catalog', scope: 'application', category: 'knowledge', label: '本机技能', order: 40 }, () => h(SkillsPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'skills-catalog', id: 'skills-catalog', scope: 'application', category: 'knowledge', label: '本机技能', order: 40 }, props => h(SkillsPanel,props))
     // P02-W56（A0630）：快捷动作面板新挂载点（独立 sidebar 页；owner props 含
     // 宿主 onAskAgent——同一 factory 打回原 client.js，不加第二 React/新加载器）。
     ctx.slots.register({ name: 'sidebar.pages', key: 'skills-quick-actions', id: 'skills-quick-actions', scope: 'application', category: 'knowledge', label: '快捷动作', order: 41 }, props => h(QuickActionsPanel, props))

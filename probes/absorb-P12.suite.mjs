@@ -1310,3 +1310,292 @@ section('P12-W91','芬兰法源方法、依据时点和凭据措辞',async()=>{
     if(rig)await rig.close()
   }
 })
+
+section('P12-W03','方法资产、工坊、案件绑定与研究注入',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {writeZipEntries}=await import('../plugins/dsh-engine/skills/zipWrite.mjs')
+  const {createRequire}=await import('node:module')
+  const {readFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync}=await import('node:fs')
+  const {join,delimiter}=await import('node:path')
+  const {fileURLToPath}=await import('node:url')
+  const repo=fileURLToPath(new URL('..',import.meta.url))
+  const box=mkdtempSync(join(repo,'probes/out/asset03-'))
+  const saved=new Map()
+  for(const name of ['USER_SKILL_ROOT','SKILLS_DIR','SKILL_MARKET','SKILL_TRASH','SKILLS_CUSTOM_ROOT','SKILLS_TRASH_ROOT','SKILL_ROOTS','NATIVE_SKILL_ROOTS','ASSETS_SKILL_ROOT']){
+    const key='JUSCITE_'+name
+    saved.set(key,process.env[key]);process.env[key]=join(box,name)
+  }
+  const native=join(box,'SKILL_ROOTS','builtin-demo'),installed=join(box,'SKILLS_DIR')
+  mkdirSync(native,{recursive:true})
+  writeFileSync(join(native,'SKILL.md'),'---\nname: builtin-demo\ndescription: read only\n---\n\n内置原文')
+  const until=async check=>{
+    for(let i=0;i<300;i++){const value=await check();if(value)return value;await new Promise(r=>setTimeout(r,50))}
+    throw new Error('等待超时 '+String(check).slice(0,150))
+  }
+  const turns=[]
+  let rig
+  try {
+    const plugins=['skills','cases','docs','workspace']
+    rig=await absorbRig({prefix:'methods-',plugins,domain:'skills',toolOwner:'juscite.bridge.juscite-skills',
+      async extra(req,res,url){
+        if(!url.pathname.startsWith('/v1/threads'))return false
+        if(url.pathname.endsWith('/events')){
+          res.writeHead(200,{'content-type':'text/event-stream'})
+          for(const event of [{kind:'assistant_text_delta',data:{item:{text:'合成研究结果'}}},{kind:'turn_completed'}])res.write('data: '+JSON.stringify({...event,turnId:'method-turn'})+'\n\n')
+          res.end();return true
+        }
+        if(url.pathname.endsWith('/turns')){
+          const chunks=[];for await(const chunk of req)chunks.push(chunk)
+          turns.push(JSON.parse(Buffer.concat(chunks)))
+        }
+        res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:'method-thread',turnId:'method-turn'}));return true
+      }})
+    const {request,api,tool}=rig
+    const list=async()=> (await api('/assets')).assets
+    const create=(assetId,assetType,fields={})=>api('/assets/create',{assetId,assetType,body:'合成指令 '+assetId,title:'合成方法',...fields})
+    const remove=(assetId,expectedRevision=1)=>api('/assets/delete',{assetId,expectedRevision})
+    const code=async(path,body,expected,domain)=>{
+      const r=await request(path,body,domain)
+      assert.ok(r.status>=400&&JSON.stringify(r.body).includes(expected),JSON.stringify(r))
+      return r.status
+    }
+    assert.equal((await list()).filter(r=>r.assetId==='builtin-demo').length,1)
+    await code('/assets/create',{assetId:'builtin-demo',body:'覆盖'},'asset_exists')
+    await code('/assets/update',{assetId:'builtin-demo',body:'覆盖'},'asset_read_only')
+    rig.host.opts.gate.opts={timeoutMs:10000}
+    rig.host.opts.approvalPolicy='on-request'
+    const denied=assert.rejects(tool('asset_create_agent',{assetId:'denied',fields:{body:'不得落盘'}}),/decision=deny/)
+    const gate=rig.host.opts.gate,entry=await until(()=>gate.pendingEntriesOfTurn('turn_patent-probe-1')[0])
+    assert.equal(gate.decide(entry.id,'deny'),true);await denied
+    assert.ok(!existsSync(join(installed,'denied')))
+    rig.host.opts.approvalPolicy='auto'
+    await tool('asset_create_agent',{assetId:'agent-one',fields:{body:'代理指令',tools:['synthetic-tool'],permissionRequiredTools:['synthetic-tool']}})
+    assert.ok(!rig.names.includes('synthetic-tool'))
+    await code('/assets/create',{assetId:'workflow-bad',assetType:'workflow',steps:[{assetId:'none'}],body:'坏引用'},'asset_dependency_missing')
+    await create('workflow-one','workflow',{steps:[{assetId:'agent-one'},{assetId:'agent-one'}]})
+    await create('book-one','playbook',{steps:[1,2,3].map(n=>({title:'步骤'+n}))})
+    await create('prompt-one','skill',{type:'transcript_correction',replacementRules:[{find:'abc',replace:'纠词',caseSensitive:false}],practiceAreaIds:['labor','labor'],moduleScope:'other'})
+    for(const [type,id] of Object.entries({agent:'agent-one',workflow:'workflow-one',playbook:'book-one',skill:'prompt-one'})){
+      assert.ok((await api('/assets?type='+type)).assets.some(r=>r.assetId===id))
+      const responses=await Promise.all(['甲','乙'].map(v=>request('/assets/update',{assetId:id,expectedRevision:1,body:'新版方法 '+id+v})))
+      assert.deepEqual(responses.map(r=>r.status).sort(),[200,409],JSON.stringify(responses))
+      assert.match(JSON.stringify(responses.find(r=>r.status===409)),/asset_revision_conflict/)
+    }
+    await code('/disable',{name:'agent-one',enabled:false},'asset_in_use')
+    await code('/activation',{id:'agent-one',enabled:false},'asset_in_use','skills-catalog')
+    await code('/assets/delete',{assetId:'agent-one',expectedRevision:2},'asset_in_use')
+    await code('/uninstall',{name:'agent-one'},'asset_')
+    await code('/save-custom',{name:'agent-one',instruction:'绕过'},'asset_')
+    const override=join(box,'source','agent-one')
+    mkdirSync(override,{recursive:true})
+    writeFileSync(join(override,'catalog.json'),JSON.stringify({channel:'controlled'}))
+    writeFileSync(join(override,'SKILL.md'),'---\nname: agent-one\ndescription: sample\n---\n\n覆写')
+    await code('/install',{path:override,overwrite:true},'asset_managed')
+    assert.match(JSON.stringify(await tool('install_skill',{source_path:override,overwrite:true})),/不可覆盖已管理/)
+    assert.equal((await api('/assets?id=agent-one')).asset.revision,2)
+    await create('restricted-one','skill',{scope:'corpus',scopeId:'A'})
+    await code('/assets/prepare-role-turn',{assetId:'restricted-one',scopeId:'B'},'asset_scope_mismatch')
+    assert.equal((await api('/assets/prepare-role-turn',{assetId:'restricted-one',scopeId:'A'})).status,'prepared')
+    assert.match(JSON.stringify(await tool('load_skill',{skill_id:'restricted-one'})),/"found":false/)
+    await api('/assets/update',{assetId:'restricted-one',active:false,expectedRevision:1,scope:'global'})
+    assert.match(JSON.stringify(await tool('load_skill',{skill_id:'restricted-one'})),/"found":false/)
+    const packPath=join(box,'demo-pack'),members=['demo-first','demo-second']
+    const pack={id:'demo',members,version:'1.2.3',source:'synthetic'}
+    for(const id of members){
+      const dir=join(packPath,id)
+      mkdirSync(dir,{recursive:true})
+      writeFileSync(join(dir,'SKILL.md'),'---\nname: '+id+'\ndescription: sample\n---\n\n合成包正文')
+      writeFileSync(join(dir,'manifest.json'),JSON.stringify({availability:'add-on',required_connectors:id===members[0]?['unavailable']:[]}))
+    }
+    for(const invalid of [{id:'wrong'},{version:'invalid'},{members:['demo-first']}]){
+      writeFileSync(join(packPath,'manifest.json'),JSON.stringify({...pack,...invalid}))
+      await code('/assets/create',{packPath},'asset_pack_invalid')
+    }
+    writeFileSync(join(packPath,'manifest.json'),JSON.stringify(pack))
+    assert.deepEqual((await api('/assets/create',{packPath})).members.sort(),members)
+    await code('/assets/create',{packPath},'asset_pack_invalid')
+    await code('/assets?id=demo-first&pack=other',undefined,'asset_not_found')
+    await code('/assets/prepare-role-turn',{assetId:'demo-first'},'asset_connector_unavailable')
+    assert.equal((await api('/assets?id=demo-second&pack=demo')).asset.packSource,'synthetic')
+    const columns=[{title:'合成审查列',prompt:'审查问题'}]
+    assert.deepEqual((await create('table-demo','workflow',{type:'tabular',columns})).asset.columns,columns)
+    await code('/assets/prepare-role-turn',{assetId:'table-demo'},'asset_tabular_required')
+    console.log('W03 真实审批拒绝、四类型、范围与 CAS 通过')
+    const cases=(path,body)=>api(path,body,'cases')
+    const ids=[]
+    for(const title of ['合成甲','合成乙'])ids.push((await cases('/workbench/save',{title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id)
+    const [a,b]=ids,db=new DatabaseSync(join(rig.root,'registry.db'))
+    try{
+      for(const id of ['shared','project'])rig.store.createThread({id,title:'同名',status:'idle',mode:'agent'})
+      for(const id of ids){
+        await cases('/asset-bindings',{caseId:id,assetId:'book-one'})
+        db.prepare("INSERT INTO case_threads(thread_id,case_id,kind,created_at,updated_at) VALUES('shared',?,'case',1,1)").run(id)
+      }
+      db.prepare("INSERT INTO case_threads(thread_id,case_id,kind,created_at,updated_at) VALUES('project',?,'project',1,1)").run(a)
+      await code('/assets/delete',{assetId:'book-one',expectedRevision:2},'asset_in_use')
+      await cases('/cases/delete',{id:a})
+      const rev=(await cases('/cases/trash')).cases.find(r=>r.id===a).revision
+      await cases('/cases/restore',{id:a,expectedRevision:rev})
+      assert.equal((await cases('/asset-bindings?caseId='+a)).bindings[0].assetId,'book-one')
+      await cases('/cases/delete',{id:a});await cases('/cases/purge',{id:a})
+      assert.deepEqual((await cases('/asset-bindings?assetId=book-one')).bindings.map(r=>r.caseId),[b])
+      assert.deepEqual(db.prepare('SELECT thread_id FROM case_threads ORDER BY thread_id').all().map(r=>r.thread_id),['project','shared'])
+      assert.ok(rig.store.getThread('shared'))
+      await cases('/asset-bindings',{caseId:b})
+    }finally{db.close()}
+    console.log('W03 案件绑定、恢复及同线程隔离通过')
+  const buildDocx = (paragraphs) => {
+    const escapeXml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const entries = [
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+      ['word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+        + paragraphs.map((text) => `<w:p><w:r><w:t>${escapeXml(text)}</w:t></w:r></w:p>`).join('')
+        + '<w:sectPr/></w:body></w:document>'],
+    ];
+    return writeZipEntries(entries.map(([relative,content])=>({relative,data:Buffer.from(content)})))
+  }
+    const docs=(path,body)=>api(path,body,'docs')
+    const upload=async(session_id,contentBase64,status)=>{
+      const {staged}=await docs('/templates/stage',{session_id,filename:'合成模板.docx',contentBase64})
+      return until(async()=> (await docs('/templates/stage?session_id='+session_id)).items.find(r=>r.id===staged.id&&r.status===status))
+    }
+    const ready=await upload('session-a',buildDocx(['民事起诉状','原告：合成甲','被告：合成乙','诉讼请求：合成','事实与理由：合成材料']).toString('base64'),'ready')
+    const draft={assetId:'prompt-one',expectedRevision:2,sessionId:'session-a',draftId:'edit',stageIds:[ready.id],body:'采纳新稿',files:[{path:'references/a.md',content:'附档'}]}
+    const adopt='/assets/adopt-workshop-draft'
+    await code(adopt,{...draft,sessionId:'other'},'asset_template_unavailable')
+    assert.ok(!existsSync(join(installed,'prompt-one','references/a.md')))
+    const result=await api(adopt,draft)
+    assert.equal(result.partial,false,JSON.stringify(result));assert.equal(result.adopted.length,1)
+    assert.equal((await api(adopt,draft)).asset.revision,3)
+    await api('/assets/update',{assetId:'prompt-one',expectedRevision:3,body:'合成冻结指令'})
+    assert.equal(readFileSync(join(installed,'prompt-one','references/a.md'),'utf8'),'附档')
+    const templateId=result.adopted[0].templateId
+    assert.ok(templateId)
+    await create('template-instance','skill',{templateIds:[templateId]})
+    const instance=()=>api('/assets/instantiate-template',{assetId:'template-instance',templateId})
+    const firstCopy=await instance(),secondCopy=await instance()
+    assert.ok(firstCopy.render.id&&firstCopy.render.id!==secondCopy.render.id&&firstCopy.render.id!==templateId)
+    await code('/assets/instantiate-template',{assetId:'prompt-one',templateId},'asset_template_unavailable')
+    const bad=await upload('session-b',Buffer.from('broken').toString('base64'),'error')
+    const retry={...draft,assetId:'broken-one',expectedRevision:undefined,sessionId:'session-b',stageIds:[bad.id]}
+    const partial=await api(adopt,retry)
+    assert.ok(partial.partial&&partial.retry.length===1);assert.equal((await api(adopt,retry)).asset.revision,1)
+    console.log('W03 工坊真实暂存、采纳与部分重试通过')
+    const research=fields=>api('/research/run',{request:'合成研究',...fields},'workspace')
+    const miss=await research({requiredSkillIds:['prompt-one','missing-method']})
+    assert.ok(miss.draftKept&&miss.missing.some(r=>r.skillId==='missing-method'));assert.equal(turns.length,0)
+    await create('too-long','skill',{body:'字'.repeat(9000)})
+    const cut=await research({requiredSkillIds:['too-long']})
+    assert.ok(cut.draftKept&&cut.receipts[0].status==='truncated'&&turns.length===0)
+    const {run}=await research({manifest:{requiredSkillIds:['prompt-one','workflow-one']}})
+    const receipt=await until(async()=>(await api('/research/run?id='+run.id,undefined,'workspace')).run.receipts.find(r=>r.turnId))
+    assert.equal(receipt.turnId,'method-turn')
+    const prepared=await api('/assets/prepare-role-turn',{assetId:'prompt-one'})
+    assert.equal(receipt.injectedBytes,Buffer.byteLength(prepared.instructions))
+    assert.ok(turns[0].prompt.includes(prepared.instructions))
+    assert.equal(turns[0].toolPolicy,'none')
+    assert.equal(run.receipts[1].roles[0].revision,2)
+    const {applyReplacementRules}=await import('../plugins/dsh-engine/workspace/video/adapters.js')
+    const raw=[{startMs:7,endMs:13,text:'X合成AbC'}],id='abcdef123456',jobs=join(rig.root,'runtime/video/jobs',id)
+    assert.equal(applyReplacementRules('a',[]).corrected,'a')
+    assert.equal(applyReplacementRules('A.b',[{find:'.',replace:'$',caseSensitive:true}]).corrected,'A$b')
+    mkdirSync(jobs,{recursive:true})
+    writeFileSync(join(jobs,'job.json'),JSON.stringify({id,artifacts:{digest:'digest.json'}}))
+    writeFileSync(join(jobs,'digest.json'),JSON.stringify({audio:{segments:raw}}))
+    await code('/video/correct-transcript',{id,assetId:'prompt-one',expectedRevision:3},'asset_revision_conflict','workspace')
+    const corrected=await api('/video/correct-transcript',{id,assetId:'prompt-one',expectedRevision:4},'workspace')
+    assert.deepEqual(corrected.corrected,[{startMs:7,endMs:13,text:'X合成纠词'}])
+    assert.equal(corrected.sourceVersion,4);assert.deepEqual(corrected.raw,raw)
+    assert.deepEqual(JSON.parse(readFileSync(join(jobs,'digest.json'))).audio.segments,raw)
+    console.log('W03 方法缺失、真实回合请求与纠词副本通过')
+    const shell=join(repo,'shell-source'),esbuild=createRequire(join(shell,'package.json'))('esbuild')
+    const {JSDOM}=createRequire(import.meta.url)('jsdom')
+    const dom=new JSDOM('<main></main>',{url:rig.base,runScripts:'outside-only',pretendToBeVisual:true})
+    const win=dom.window,doc=win.document,slots=new Map(),copies=[],external=[],errors=[]
+    try{
+      win.addEventListener('error',e=>errors.push(e.message))
+      win.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+      win.HTMLDialogElement.prototype.close=function(){this.open=false}
+      win.navigator.clipboard={writeText:async text=>copies.push(text)}
+      win.dsGui={openExternal:url=>external.push(url)}
+      win.eval(esbuild.buildSync({stdin:{resolveDir:shell,contents:"window.modules={react:require('react'),'react/jsx-runtime':require('react/jsx-runtime'),'react-dom':require('react-dom'),'qrcode.react':require('qrcode.react')};window.root=require('react-dom/client').createRoot(document.querySelector('main'))"},write:false,bundle:true,platform:'browser',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles[0].text)
+      win.__ModuleLoader__={load({factory}){factory(id=>win.modules[id]).apply({effect:fn=>fn(),slots:{register:(meta,render)=>slots.set(meta.key,render)}})}}
+      win.eval(readFileSync(join(repo,'plugins/dsh-engine/skills/client.js'),'utf8'))
+      win.jusciteRuntimeRequest=async(path,method,body)=>{
+        const res=await fetch(rig.base+path,{method,body})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      }
+      win.root.render(slots.get('skills-catalog')({activeThreadId:'session-ui',insertApplicationDraft:text=>copies.push(text),onAskAgent:()=>external.push('send')}))
+      const click=async text=>(await until(()=>[...doc.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.includes(text)))).click()
+      await click('prompt-one v4')
+      await click('只填入对话框')
+      await until(()=>copies.length)
+      assert.deepEqual(copies,['$prompt-one']);assert.deepEqual(external,[])
+      await click('暂存本会话')
+      await until(()=>doc.body.textContent.includes('本会话未采纳'))
+      assert.equal((await api('/assets?id=prompt-one')).asset.revision,4)
+      assert.deepEqual(errors,[])
+    }finally{win.root.unmount();win.close()}
+    const {document}=await docs('/documents/create',{title:'合成默认角色文档',content:'私有正文不入资产'})
+    const documentId=document.id,bindDocuments=[{documentId,documentRevision:document.revision}]
+    const prep='/assets/prepare-role-turn'
+    await create('default-document-agent','agent',{tools:['workspace_search']})
+    assert.equal((await api(prep,{documentId})).selection,'global')
+    const race=await Promise.all(['role-first','role-second'].map(assetId=>request('/assets/create',{
+      assetId,assetType:'agent',bindDocuments,tools:['case_files_list','workspace_search','mcp_call'],permissionRequiredTools:['workspace_search'],scope:'corpus',scopeId:'owned',body:'文档代理'
+    })))
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409],JSON.stringify(race))
+    const role=race.find(r=>r.status===200).body.asset
+    assert.ok(!readFileSync(join(installed,role.assetId,'manifest.json'),'utf8').includes('私有正文'))
+    const roleInput={documentId,scopeId:'owned'}
+    assert.equal((await api(prep,roleInput)).selection,'document')
+    await code(prep,{documentId,scopeId:'other'},'asset_scope_mismatch')
+    await code(prep,{...roleInput,caseId:'other'},'asset_document_owner')
+    await code('/assets/delete',{assetId:role.assetId,expectedRevision:1},'asset_in_use')
+    const previous=turns.length
+    const selected=await research({manifest:roleInput})
+    assert.equal(selected.run.receipts[0].selection,'document')
+    assert.equal(selected.run.receipts[0].documentRevision,document.revision)
+    await until(()=>turns.length>previous)
+    assert.deepEqual(turns[previous].toolPolicy,{allow:['case_files_list']})
+    await api('/disable',{name:role.assetId,enabled:false})
+    const blocked=await research({manifest:roleInput})
+    assert.ok(blocked.draftKept&&blocked.missing.length)
+    assert.equal((await api(prep,{documentId,assetId:'default-document-agent'})).selection,'explicit')
+    await api('/disable',{name:role.assetId,enabled:true})
+    await api('/assets/update',{assetId:role.assetId,expectedRevision:1,title:'重命名'})
+    await code(prep,roleInput,'asset_binding_stale')
+    await api('/assets/update',{assetId:role.assetId,expectedRevision:2,bindDocuments})
+    assert.equal((await api(prep,roleInput)).revision,3)
+    await remove('book-one',2)
+    await create('book-one','playbook')
+    await api('/assets/update',{assetId:'book-one',expectedRevision:1,body:'绑定服务离线'})
+    const counts=await api('/method-counts?areas=labor')
+    assert.equal(counts.matchedCount,1);assert.ok(counts.unclassified>0)
+    const {token}=await remove('prompt-one',4)
+    assert.equal((await api('/method-counts?areas=labor')).matchedCount,0)
+    await api('/restore',{token})
+    process.env.JUSCITE_SKILL_ROOTS+=delimiter+installed
+    plugins.splice(1,3,'docs')
+    await rig.reopen()
+    assert.equal((await list()).filter(r=>r.assetId==='prompt-one').length,1)
+    assert.equal((await api('/state')).methodCounts.totalCount,counts.totalCount)
+    assert.equal((await api('/assets?pack=demo')).assets.length,2)
+    assert.equal((await api(prep,roleInput)).revision,3)
+    await docs('/documents/update',{id:documentId,expected_revision:document.revision,content:'文档升版'})
+    await code(prep,roleInput,'asset_binding_stale')
+    await code('/assets/update',{assetId:role.assetId,expectedRevision:3,bindDocuments},'asset_binding_stale')
+    await api('/assets/update',{assetId:role.assetId,expectedRevision:3,bindDocuments:[]})
+    await remove(role.assetId,4)
+    assert.equal((await api(prep,roleInput)).selection,'global')
+    console.log('W03 文档 owner、绑定互斥、作用域、冻结权限、停用与双向失效通过')
+    for(const id of ['workflow-one','agent-one'])await remove(id,2)
+    await code('/assets/delete',{assetId:'book-one',expectedRevision:2},'synthetic route missing')
+  }finally{
+    await rig?.close()
+    for(const [k,v] of saved)if(v===undefined)delete process.env[k];else process.env[k]=v
+  }
+})

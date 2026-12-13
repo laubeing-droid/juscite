@@ -1,4 +1,6 @@
 /** Video is a workspace business plugin. Runtime supplies only the existing HTTP/tool host. */
+import { applyReplacementRules } from './video/adapters.js'
+import { loopback } from './research.js'
 import { randomBytes } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, join } from 'node:path'
@@ -132,6 +134,18 @@ export function registerVideo(ctx, options) {
     ['environment', ['GET', 'HEAD'], () => service.environment()], ['jobs', ['GET', 'HEAD'], () => service.list()],
     ['start', ['POST'], async request => service.start(await request.json())], ['status', ['GET', 'HEAD'], request => service.status(new URL(request.url).searchParams.get('id'))],
     ['cancel', ['POST'], async request => service.cancel((await request.json()).id)], ['retry', ['POST'], async request => service.retry((await request.json()).id)],
+    ['correct-transcript',['POST'],async request=>{
+      const {id,assetId,expectedRevision}=await request.json()
+      const raw=JSON.parse(readFileSync(service.artifact(id,'digest').path,'utf8')).audio?.segments
+      if(!raw?.length)fail('video_transcript_missing','没有已完成的语音转写')
+      const asset=await loopback('/v1/dsh/plugin-api/api/juscite-skills/assets/prepare-role-turn',{
+        method:'POST',body:{assetId},requestHeaders:new Headers(ctx.connection.requestHeaders?.()??request.headers),signal:request.signal,
+      })
+      if(asset?.revision!==expectedRevision)fail('asset_revision_conflict','纠词方法已更新，请重选预览',409)
+      if(!asset?.replacementRules?.length||asset.replacementRules.some(r=>!r.find))fail('video_rules_missing','请选择有纠词规则的提示词')
+      const corrected=raw.map(segment=>({...segment,text:applyReplacementRules(segment.text,asset.replacementRules).corrected}))
+      return {id,assetId,sourceVersion:asset.revision,raw,corrected,reviewStatus:'unverified'}
+    }],
     ['bind-source', ['POST'], async request => service.bindSource(await request.json())],
     ['frame-data', ['GET', 'HEAD'], async request => { const url = new URL(request.url), file = await service.frame(url.searchParams.get('id'), Number(url.searchParams.get('timeMs'))); return { contentBase64: readFileSync(file.path).toString('base64'), mimeType: file.type, fileName: file.fileName } }],
     ['artifacts', ['GET', 'HEAD'], request => service.artifacts(new URL(request.url).searchParams.get('id'))],

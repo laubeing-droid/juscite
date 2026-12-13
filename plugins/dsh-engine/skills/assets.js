@@ -1,3 +1,4 @@
+// P12-W03 引入 redline 23b848b services/ingest/src/workflow.ts 的名称约束，适配本机目录。见 upstream/redline/SOURCE.md。
 /**
  * P06-W56 方法资产运行面（assets run/status；挂载于 skills 插件 apply()）。
  *
@@ -42,8 +43,8 @@
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 // P02-W56（U0110/U0101）：DOCX 模板资产的最小 ZIP 容器判定与 skills 包同一读取器
 // （zip.mjs 单一真源，不另起解析）。
 import { readZipEntries } from './zip.mjs'
@@ -678,4 +679,288 @@ export function installAssets(targetRoot, files) {
     written.push(String(file.relative))
   }
   return written
+}
+
+// P12-W03. Persistence stays in saveCustom and the existing recycle bin.
+const RESERVED_NAMES = ["auto", "build", "plan", "general", "explore", "summary", "title", "compaction", "triage"]
+const NAME_RE = /^(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$)[a-z0-9][a-z0-9-]*$/
+const assetFields = ['assetType','scope','scopeId','tools','permissionRequiredTools','instructionsMode','preferredLlm','columns','language','practice','jurisdictions','practiceAreaIds','moduleScope','steps','sourceVersion','type','systemPrompt','parameters','menuGroup','replacementRules','templateIds','requiredConnectors','availability','packId','packVersion','packSource','packMembers','active','workshop']
+const metadataOf = row => Object.fromEntries(assetFields.filter(key=>row[key]!==undefined).map(key=>[key,row[key]]))
+const bodyOf = raw => raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/,'').trim()
+export function createAssetsService({catalog, customBin, installed, skillsDisabledByConfig, readManifest, saveCustom, moveToTrash, packageView, validateMikeMetadata, semver, NamedApiError}) {
+  const fail = (code,message,status=400) => { throw new NamedApiError(code,message,status) }
+  const path = '/v1/dsh/plugin-api/api/juscite-'
+  const writing = new Set()
+  const list = async () => {
+    await catalog.ensureLoaded()
+    const rows = new Map()
+    for (const skill of catalog.skills) {
+      if (skill.id.startsWith('juscite-method-')) continue
+      const local = dirname(skill.root)===resolve(installed)
+      const mf = local ? readManifest(skill.root) : null
+      if (local && !existsSync(join(skill.root,'SKILL.md'))) continue
+      if(local && !mf && existsSync(join(skill.root,'manifest.json')))fail('asset_manifest_invalid','无法读取本机资产清单 '+skill.id,503)
+      const meta = mf || {}
+      rows.set(skill.id, {
+        ...metadataOf(meta),documentBindings:meta.documentBindings,assetId:skill.id,assetType:meta.assetType||'skill',title:meta.title||skill.name,
+        description:skill.description||'',revision:meta.version||skill.version||1,enabled:!skillsDisabledByConfig()&&!catalog.disabled.has(skill.id)&&meta.active!==false,
+        readOnly:!local||meta.source!=='custom',hidden:!!skill.hidden,source:meta.source||skill.source,
+        sourceVersion:meta.sourceVersion||skill.sourceVersion||skill.version,availability:meta.availability||skill.availability,
+        updatedAt:meta.updatedAt,installedAt:meta.installedAt,
+      })
+    }
+    for (const custom of customBin.list()) {
+      if (!custom.createdAt || rows.has(custom.id)) continue
+      rows.set(custom.id,{assetId:custom.id,title:custom.title,assetType:'skill',revision:custom.createdAt,enabled:false,readOnly:true,source:'custom-bin'})
+    }
+    return rows
+  }
+  const find = (rows,id) => {
+    const row = rows.get(id)
+    if (!row) fail('asset_not_found','未找到本机资产 '+id,404)
+    return row
+  }
+  const detail = row => {
+    const loaded = catalog.load(row.assetId,true)
+    const raw = loaded?.entry ?? readFileSync(join(customBin.customRoot,row.assetId,'SKILL.md'),'utf8')
+    return {...row,body:bodyOf(raw)}
+  }
+  const read = async (type,id,pack) => {
+    const rows = await list()
+    if(id) {
+      const row=find(rows,id)
+      if ((type&&row.assetType!==type)||(pack&&row.packId!==pack)) fail('asset_not_found','资产不属于指定类型或包',404)
+      if(pack&&row.packMembers?.some(member=>!rows.get(member)?.enabled||rows.get(member).packId!==pack))fail('asset_pack_incomplete','包成员缺失或已停用')
+      if (pack&&!row.enabled) fail('asset_disabled','包成员已停用')
+      if (writing.has(id)) fail('asset_busy','资产正在更新',409)
+      return {asset:detail(row)}
+    }
+    return {assets:[...rows.values()].filter(r=>(!type||r.assetType===type)&&(!pack||r.packId===pack))}
+  }
+  const dependencies = row => (row.steps||[]).map(step=>step.assetId).filter(Boolean)
+  function assertDependencies(row,rows,seen=new Set()) {
+    if (seen.has(row.assetId)) fail('asset_dependency_missing','检测到循环引用 '+row.assetId)
+    const chain=new Set([...seen,row.assetId])
+    for(const id of dependencies(row)){
+      const target=rows.get(id)
+      if(!target?.enabled||writing.has(id)||row.assetType==='workflow'&&target.assetType!=='agent') fail('asset_dependency_missing','缺少已启用的可用资产 '+id)
+      assertDependencies(target,rows,chain)
+    }
+  }
+  async function guard(id,enabled,headers,signal,rows) {
+    rows ||= await list()
+    if(enabled) {
+      if(rows.has(id))assertDependencies(rows.get(id),rows)
+      return
+    }
+    const referring=[...rows.values()].find(row=>dependencies(row).includes(id))
+    if(referring)fail('asset_in_use','正在被 '+referring.assetId+' 引用',409)
+    if(rows.get(id)?.assetType==='playbook'){
+      const {bindings}=await businessRequest(path+'cases/asset-bindings?assetId='+encodeURIComponent(id),undefined,headers,signal)
+      if(!Array.isArray(bindings))fail('asset_binding_unavailable','绑定关系未核',503)
+      if(bindings.length)fail('asset_in_use','已有案件绑定此剧本',409)
+    }
+  }
+  const methodCounts=async areas=>{
+    const rows=[...(await list()).values()].filter(r=>r.enabled)
+    const counts=new Map(),matched=[]
+    let unclassified=0
+    for(const row of rows){
+      const ids=new Set(row.practiceAreaIds||[])
+      if(!ids.size)unclassified++
+      for(const id of ids)counts.set(id,(counts.get(id)||0)+1)
+      if(!areas.length||areas.some(a=>ids.has(a)))matched.push({assetId:row.assetId,title:row.title})
+    }
+    return {totalCount:rows.length,matchedCount:matched.length,unclassified,matchedAreas:[...counts].map(([id,count])=>({id,count})),sampleMethods:matched.slice(0,12),partial:catalog.validationErrors.map(e=>e.message)}
+  }
+  function prepare(row,rows,input,roles=[]) {
+    if(row.assetType==='workflow'&&row.columns?.length)fail('asset_tabular_required','列配置只能交给表格审查入口')
+    if(row.assetType==='agent')roles.push({assetId:row.assetId,revision:row.revision,tools:row.tools||[],permissionRequiredTools:row.permissionRequiredTools||[]})
+    if(!row.enabled||writing.has(row.assetId))fail('asset_disabled','方法停用或正在修改')
+    if(row.scope==='corpus'&&(!row.scopeId||row.scopeId!==input.scopeId))fail('asset_scope_mismatch','资料库范围不符',403)
+    if(row.requiredConnectors?.length)fail('asset_connector_unavailable','尚未核实连接器 '+row.requiredConnectors.join('、'))
+    if(row.preferredLlm)fail('asset_model_unavailable','指定模型尚未核实可用性：'+row.preferredLlm)
+    assertDependencies(row,rows)
+    const loaded=catalog.load(row.assetId,true)
+    if(!loaded)fail('asset_dependency_missing','目录中没有可用指令')
+    const instructions=[catalog.instructionsOf(loaded)]
+    for(const [index,step] of (row.steps||[]).entries()){
+      instructions.push('步骤 '+(index+1)+' '+(step.instructions||step.title||''))
+      if(step.assetId)instructions.push(prepare(find(rows,step.assetId),rows,input,roles).instructions)
+    }
+    return {assetId:row.assetId,revision:row.revision,roles,...(row.type==='transcript_correction'?{replacementRules:row.replacementRules||[]}:{}),instructions:instructions.join('\n'),status:'prepared'}
+  }
+  async function importPack(directory) {
+    const rows=await list()
+    if(!isAbsolute(directory)||!basename(directory).endsWith('-pack'))fail('asset_pack_invalid','请选择本机 -pack 目录')
+    const load=(root,name)=>{
+      const file=join(root,name)
+      if(!lstatSync(file).isFile())fail('asset_pack_invalid','包成员须为普通文件')
+      return JSON.parse(readFileSync(file,'utf8'))
+    }
+    const pack=load(directory,'manifest.json')
+    const members=readdirSync(directory,{withFileTypes:true}).filter(r=>r.isDirectory()).map(r=>r.name)
+    if(!NAME_RE.test(pack.id)||pack.id+'-pack'!==basename(directory)||typeof pack.version!=='string'||!semver.test(pack.version)
+       ||!members.length||!Array.isArray(pack.members)||members.length!==pack.members.length||members.some(id=>!pack.members.includes(id)))
+      fail('asset_pack_invalid','包编号、语义版本或成员目录与清单不符')
+    const entries=members.map(id=>{
+      if(!NAME_RE.test(id)||RESERVED_NAMES.includes(id)||id.startsWith('juscite-method-')||writing.has(id)||rows.has(id)||existsSync(join(installed,id)))fail('asset_pack_invalid','成员名称不可用 '+id)
+      const root=join(directory,id),mf=load(root,'manifest.json')
+      if(mf.availability!=='add-on'||mf.active===false||!lstatSync(join(root,'SKILL.md')).isFile())fail('asset_pack_invalid','成员须为已启用 add-on '+id)
+      const view=packageView(root,'manual')
+      if(view.name!==id)fail('asset_pack_invalid','成员编号不符 '+id)
+      const mike=validateMikeMetadata(view)
+      const connectors=[pack.required_connectors??[],mf.required_connectors??[]]
+      if(connectors.some(arr=>!Array.isArray(arr)||arr.some(c=>typeof c!=='string'||!c.trim())))fail('asset_pack_invalid','连接器声明无效')
+      const metadata={...metadataOf(mf),assetType:'workflow',type:mf.columns?.length?'tabular':'assistant',availability:'add-on',
+        sourceVersion:mike?.sourceVersion||pack.version,packVersion:pack.version,packSource:pack.source,packId:pack.id,packMembers:members,
+        requiredConnectors:[...new Set(connectors.flat())],practice:mf.practice??pack.practice,jurisdictions:mf.jurisdictions??pack.jurisdictions}
+      delete metadata.workshop
+      if(metadata.scope==='corpus'&&!metadata.scopeId||metadata.columns?.length&&(metadata.steps?.length||metadata.templateIds?.length))fail('asset_pack_invalid','成员范围或类型有误')
+      assertDependencies({...metadata,assetId:id},rows)
+      return {input:{assetId:id,name:mf.title||id,description:view.description,instruction:bodyOf(view.content)},metadata}
+    })
+    const written=[]
+    try{
+      for(const entry of entries){
+        saveCustom(entry.input,entry.metadata)
+        written.push(entry.input.assetId)
+        writing.add(entry.input.assetId)
+      }
+      await catalog.refresh()
+      return {ok:true,packId:pack.id,members:written}
+    }catch(error){
+      for(const id of written)rmSync(join(installed,id),{recursive:true})
+      throw error
+    }finally{for(const id of written)writing.delete(id)}
+  }
+  const bindingWrites=new Set()
+  async function documentOwner(id,headers,signal) {
+    const value=await businessRequest(path+'docs/documents/get?id='+encodeURIComponent(id),undefined,headers,signal)
+    if(!value.document||value.document.id!==id)fail('asset_document_missing','文书不存在或已不可用')
+    return value.document
+  }
+  async function execute(action,input,headers,signal) {
+    const rows=await list(),id=input.assetId
+    if(action==='prepare-role-turn'){
+      if(!input.documentId)return prepare(find(rows,id),rows,input)
+      const document=await documentOwner(input.documentId,headers,signal)
+      if((input.caseId??'')!==document.case_id)fail('asset_document_owner','文书不属于本次研究的案件',403)
+      const latest=await list()
+      if(bindingWrites.has(document.id))fail('asset_busy','默认角色正在修改',409)
+      const bound=[...latest.values()].filter(r=>r.documentBindings?.some(b=>b.documentId===document.id))
+      if(!id&&bound.length>1)fail('asset_binding_conflict','文书有多个默认角色',409)
+      const role=find(latest,id||bound[0]?.assetId||'default-document-agent')
+      if(role.assetType!=='agent')fail('asset_role_invalid','当前方法不是代理角色')
+      const selection=id?'explicit':bound.length?'document':'global'
+      if(selection==='document'){
+        const binding=role.documentBindings.find(b=>b.documentId===document.id)
+        if(binding.documentRevision!==document.revision||binding.roleRevision!==role.revision)
+          fail('asset_binding_stale','文书或默认角色已升版，请重新确认绑定',409)
+      }
+      return {...prepare(role,latest,input),selection,documentId:document.id,documentRevision:document.revision}
+    }
+    if(action==='instantiate-template'){
+      const row=find(rows,id)
+      if(row.packId!==input.packId||!row.enabled||!row.templateIds?.includes(input.templateId)||row.columns?.length)fail('asset_template_unavailable','无权使用该模板或模板类型不匹配',403)
+      prepare(row,rows,input)
+      if(input.packId)await read(null,id,input.packId)
+      return businessRequest(path+'docs/render',{templateId:input.templateId,caseId:input.caseId,vars:input.vars||{}},headers,signal)
+    }
+    if(typeof id!=='string'||!NAME_RE.test(id)||RESERVED_NAMES.includes(id)||id.startsWith('juscite-method-'))fail('asset_name_invalid','资产编号不合法或为保留名')
+    if(writing.has(id))fail('asset_revision_conflict','资产正在修改',409)
+    writing.add(id)
+    const locked=[]
+    try {
+      const prior=rows.get(id)
+      const adopt=action==='adopt-workshop-draft'
+      const key=adopt&&input.sessionId&&input.draftId?JSON.stringify([input.sessionId,input.draftId]):null
+      if(adopt&&!key)fail('asset_draft_invalid','必须指定会话和草稿')
+      const repeated=adopt&&prior?.workshop?.key===key
+      if(!prior&&existsSync(join(installed,id)))fail('asset_exists','同编号目录已存在，需先核实',409)
+      if(action==='create'&&prior)fail('asset_exists','同编号资产已存在',409)
+      if(!prior&&!adopt&&action!=='create')find(rows,id)
+      if(prior?.readOnly)fail('asset_read_only','系统资产只读，请复制副本',403)
+      if(!repeated&&prior&&input.expectedRevision!==prior.revision)fail('asset_revision_conflict','资产版本已变化',409)
+      if(action==='delete'){
+        if(prior.documentBindings?.length)fail('asset_in_use','请先解除默认文档绑定',409)
+        await guard(id,false,headers,signal,rows)
+        const token=moveToTrash(id,true)
+        await catalog.refresh()
+        return {ok:true,token}
+      }
+      if(prior&&input.assetType&&input.assetType!==prior.assetType)fail('asset_type_invalid','不允许变更资产类型')
+      const old=prior?detail(prior):{}
+      const row={...old,...metadataOf(input),assetId:id,assetType:prior?.assetType||input.assetType||'skill'}
+      if(['packId','packMembers','packSource','packVersion'].some(k=>input[k]!==undefined&&JSON.stringify(input[k])!==JSON.stringify(prior?.[k])))fail('asset_pack_invalid','请按包目录导入')
+      if(!['skill','agent','workflow','playbook'].includes(row.assetType))fail('asset_type_invalid','不支持的资产类型')
+      if(!['global','corpus'].includes(row.scope??'global')||row.scope==='corpus'&&!row.scopeId)fail('asset_scope_invalid','请指定有效资料库')
+      for(const field of ['tools','permissionRequiredTools','practiceAreaIds','requiredConnectors','templateIds']){
+        if(row[field]!==undefined&&(!Array.isArray(row[field])||row[field].some(v=>typeof v!=='string'||!v.trim())))fail('asset_field_invalid',field+' 须为编号列表')
+      }
+      if(row.availability==='system'&&prior?.availability!=='system')fail('asset_field_invalid','个人方法不能声明为系统预置')
+      if(row.replacementRules!==undefined&&(!Array.isArray(row.replacementRules)||row.replacementRules.some(r=>typeof r?.find!=='string'||typeof r.replace!=='string')))fail('asset_field_invalid','纠词规则需要 find 和 replace 字符串')
+      if(row.steps!==undefined&&(!Array.isArray(row.steps)||row.steps.some(step=>!step||typeof step!=='object'||(row.assetType==='workflow'&&!step.assetId))))fail('asset_dependency_missing','步骤需指定有效引用')
+      if(row.assetType==='workflow'&&(row.type==='tabular'||row.columns?.length)){
+        if(!Array.isArray(row.columns)||!row.columns.length||row.steps?.length||row.templateIds?.length)fail('asset_tabular_invalid','表格须提供列配置，不能混用代理或文书模板')
+        row.type='tabular'
+      }else if(row.assetType==='workflow'&&row.type!=='assistant'&&!row.steps?.length)fail('asset_dependency_missing','工作流缺少代理步骤')
+      if(input.active===false&&prior)await guard(id,false,headers,signal,rows)
+      assertDependencies(row,rows)
+      let stageRows=[],selected=[]
+      if(adopt){
+        selected=repeated?prior.workshop.selected:[...new Set(input.stageIds||[])]
+        if(selected.length){
+          const response=await businessRequest(path+'docs/templates/stage?session_id='+encodeURIComponent(input.sessionId),undefined,headers,signal)
+          stageRows=response.items.filter(r=>r.session_id===input.sessionId&&selected.includes(r.id))
+          if(stageRows.length!==selected.length)fail('asset_template_unavailable','有模板不属于此会话',403)
+        }
+      }
+      let documentBindings=prior?.documentBindings
+      if(input.bindDocuments!==undefined&&!repeated){
+        if(row.assetType!=='agent'||!Array.isArray(input.bindDocuments))fail('asset_binding_invalid','必须为代理指定文档列表')
+        documentBindings=[]
+        for(const requested of input.bindDocuments){
+          const docId=requested?.documentId
+          if(!docId||bindingWrites.has(docId))fail('asset_binding_conflict','文档编号缺失、重复或正在绑定',409)
+          bindingWrites.add(docId);locked.push(docId)
+          const document=await documentOwner(docId,headers,signal)
+          if(document.revision!==requested.documentRevision||document.case_id!==(requested.caseId??''))
+            fail('asset_binding_stale','文档归属或版本与选择时不符',409)
+          documentBindings.push({documentId:docId,documentRevision:document.revision,roleRevision:(prior?.revision??0)+1})
+        }
+        const current=await list()
+        if([...current.values()].some(r=>r.assetId!==id&&r.documentBindings?.some(b=>locked.includes(b.documentId))))
+          fail('asset_binding_conflict','文书已有其他默认角色',409)
+        assertDependencies(row,current)
+      }
+      row.workshop=adopt?{key,selected}:prior?.workshop
+      if(!repeated){
+        if(adopt&&selected.length)assertDependencies(row,await list())
+        const instruction=input.body??input.promptMd??input.instruction??old.body
+        saveCustom({assetId:id,name:input.title??input.name??old.title??id,description:input.description??old.description,instruction},{...metadataOf(row),documentBindings},adopt?input.files:[])
+        await catalog.refresh()
+      }
+      const result=await list()
+      const adopted=[],retry=[]
+      for(const item of stageRows){
+        try{
+          if(item.status==='committed'){adopted.push({id:item.id});continue}
+          if(item.status==='error')await businessRequest(path+'docs/templates/stage/retry',{id:item.id},headers,signal)
+          const committed=await businessRequest(path+'docs/templates/stage/commit',{id:item.id},headers,signal)
+          adopted.push({id:item.id,templateId:committed.template.id})
+        }catch(error){retry.push({id:item.id,reason:error.message})}
+      }
+      return {ok:true,asset:detail(find(result,id)),...(adopt?{adopted,retry,partial:retry.length>0,repeated:!!repeated}:{})}
+    }finally{writing.delete(id);for(const docId of locked)bindingWrites.delete(docId)}
+  }
+  async function setEnabled(id,enabled,headers,signal) {
+    if(writing.has(id))fail('asset_busy','资产正在修改',409)
+    writing.add(id)
+    try {
+      await guard(id,enabled,headers,signal)
+      catalog.setEnabled(id,enabled)
+    } finally {writing.delete(id)}
+  }
+  return {read,execute,setEnabled,methodCounts,importPack}
 }

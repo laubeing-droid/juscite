@@ -599,6 +599,24 @@
         data.rows.map(row=>h('div',{key:row.kind+row.id,'data-source-key':row.sourceKey},button(row.due+' · '+names[row.kind]+' · '+row.caseTitle+' · '+row.title,()=>onJump(row),busy))),
         data.remaining>0&&button('其余 '+data.remaining+' 条',more,loading)))
   }
+  function CasePlaybook({caseId}) {
+    const [rows,setRows]=useState([]),[current,setCurrent]=useState(''),[busy,setBusy]=useState(true),[error,setError]=useState('')
+    useEffect(()=>{
+      let live=true
+      Promise.all([api('/asset-bindings?caseId='+encodeURIComponent(caseId)),(window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-skills/assets?type=playbook','GET')]).then(([data,res])=>{
+        if(!live)return
+        if(!res.ok)throw new Error('无法读取办案剧本目录')
+        setRows(JSON.parse(res.body).assets);setCurrent(data.bindings[0]?.assetId||'');setBusy(false)
+      }).catch(e=>{if(live)setError(e.message)})
+      return ()=>{live=false}
+    },[caseId])
+    return h('label',null,'办案剧本 ',h('select',{style:control,disabled:busy,value:current,onChange:async e=>{
+      const assetId=e.target.value
+      setBusy(true);setError('')
+      try{await api('/asset-bindings',{caseId,assetId});setCurrent(assetId)}catch(e){setError(e.message)}finally{setBusy(false)}
+    }},h('option',{value:''},'未绑定'),current&&!rows.some(r=>r.assetId===current)&&h('option',{value:current},current+'（已缺失）'),
+      ...rows.map(r=>h('option',{key:r.assetId,value:r.assetId,disabled:!r.enabled},r.title+' · '+r.assetId+' v'+r.revision+(r.enabled?'':'（停用）')))),error&&h('span',{role:'alert'},error))
+  }
   function CaseThreads({caseId,activeThreadId,onSelectThread}){
     const [threads,setThreads]=useState([]),[title,setTitle]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
     const load=async(action,row)=>{
@@ -898,6 +916,7 @@
               id: crypto.randomUUID(), kind: 'checkCitations', payload: { caseId }
             })) setError('案件引文材料入口不可用')
           }, busy),
+          h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
           h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),

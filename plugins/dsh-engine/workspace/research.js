@@ -77,7 +77,7 @@ export async function loopback(path, { method = 'GET', body, signal, requestHead
   }
   let payload = null
   try { payload = await response.json() } catch { /* 非 JSON 按空体 */ }
-  if (!response.ok) throw researchError(String(payload?.message ?? payload?.error?.message ?? `业务接口HTTP ${response.status}`), response.status)
+  if (!response.ok) throw researchError(String(payload?.message ?? payload?.error?.message ?? (typeof payload?.error === "string" ? payload.error : undefined) ?? `业务接口HTTP ${response.status}`), response.status)
   return payload
 }
 
@@ -267,7 +267,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
 
   /** 普通模式（A0307 单代理）：首轮/恢复提示词原样；一次 Pi 回合 + 质量门 +
    * 一次性 fallback；工具事件实时落研究记录。 */
-  async function startAgentManagedRun(run, { request, resume }) {
+  async function startAgentManagedRun(run, { request, resume, methods=[] }) {
     const controller = new AbortController()
     controllers.set(run.id, controller)
     const reopened = resume ? records.reopenResearchRecord(run.rrId, request) : undefined
@@ -309,7 +309,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
     const turnUsage = (result) => ({ turnId: result.turnId ?? '', threadId: result.threadId ?? '', usage: result.usage ?? null, at: new Date().toISOString() })
     try {
       const firstResult = await completeTurn({
-        prompt: reopened ? resumePrompt : firstPrompt,
+        prompt: reopened ? resumePrompt : [...methods,firstPrompt].join('\n'),
         // 空 allow 就是零工具：显式 toolPolicy:'none'，不回退全工具。
         ...(run.policy === 'none' ? { toolPolicy: 'none' } : { tools: run.policy.allow ?? [] }),
         ...(run.threadId ? { threadId: run.threadId } : {}),
@@ -333,6 +333,9 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
       run.turns = [...(run.turns ?? []), turnUsage(firstResult)]
       run.threadId = firstResult.threadId ?? run.threadId
       run.turnId = firstResult.turnId ?? run.turnId
+      if(methods.length && firstResult.turnId && firstResult.status==='completed'){
+        run.receipts=run.receipts.map((r,i)=>({...r,status:'injected',turnId:firstResult.turnId,injectedBytes:Buffer.byteLength(methods[i])}))
+      }
       let report = typeof firstResult.text === 'string' ? firstResult.text.trim() : ''
       // A0903 applyModelFallbackOnce：主回答确因引用/来源格式契约拒收且律师已
       // 配置 served catalog 内 fallbackModelId → 同 frozen 输入再发一次 turn，
@@ -343,7 +346,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
       if (contract.rejected && !controller.signal.aborted && typeof run.fallbackModelId === 'string' && run.fallbackModelId.trim() !== '') {
         retriedOnce = true
         const fallbackResult = await completeTurn({
-          prompt: `${firstPrompt}\n\n[\u5F15\u7528\u5951\u7EA6\u62D2\u6536\u540E\u7684\u540C\u4EFB\u52A1\u91CD\u53D1]\u4E0A\u4E00\u6B21\u56DE\u7B54\u56E0\u5F15\u7528/\u6765\u6E90\u683C\u5F0F\u5951\u7EA6\u88AB\u62D2\uFF1A${contract.rejections.slice(0, 6).join('；')}。\u4EFB\u52A1\u8303\u56F4\u3001\u5DF2\u8BFB\u53D6\u6765\u6E90\u3001\u5DE5\u5177\u8303\u56F4\u4E0E\u9A8C\u8BC1\u5668\u4E0D\u53D8\uFF0C\u91CD\u65B0\u8F93\u51FA\u5B8C\u6574 Markdown \u62A5\u544A\uFF1B\u4E0D\u5F97\u51ED\u8BB0\u5FC6\u65B0\u589E\u672A\u8BFB\u53D6\u7684\u6CD5\u6E90\u3002`,
+          prompt: `${[...methods,firstPrompt].join('\n')}\n\n[\u5F15\u7528\u5951\u7EA6\u62D2\u6536\u540E\u7684\u540C\u4EFB\u52A1\u91CD\u53D1]\u4E0A\u4E00\u6B21\u56DE\u7B54\u56E0\u5F15\u7528/\u6765\u6E90\u683C\u5F0F\u5951\u7EA6\u88AB\u62D2\uFF1A${contract.rejections.slice(0, 6).join('；')}。\u4EFB\u52A1\u8303\u56F4\u3001\u5DF2\u8BFB\u53D6\u6765\u6E90\u3001\u5DE5\u5177\u8303\u56F4\u4E0E\u9A8C\u8BC1\u5668\u4E0D\u53D8\uFF0C\u91CD\u65B0\u8F93\u51FA\u5B8C\u6574 Markdown \u62A5\u544A\uFF1B\u4E0D\u5F97\u51ED\u8BB0\u5FC6\u65B0\u589E\u672A\u8BFB\u53D6\u7684\u6CD5\u6E90\u3002`,
           ...(run.policy === 'none' ? { toolPolicy: 'none' } : { tools: run.policy.allow ?? [] }),
           modelId: run.fallbackModelId,
           threadId: run.threadId || undefined,
@@ -496,14 +499,47 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
       if (request === '') throw researchError('缺少研究问题（request）', 400)
       if (caseId !== '' && typeof readWorkspacePath === 'function') readWorkspacePath(caseId)
       const mode = input.mode === 'strict' ? 'strict' : 'normal'
+      const methods=[], missing=[], receipts=[]
+      const required=[input.requiredSkillIds??[],input.manifest?.requiredSkillIds??[]]
+      if(required.some(ids=>!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id.trim())))throw researchError('必需方法应为编号列表')
+      const {documentId,roleId,scopeId}=input.manifest??{}
+      const selections=[...new Set(required.flat())].map(assetId=>({assetId}))
+      if(documentId||roleId)selections.unshift({documentId,assetId:roleId,caseId})
+      for(const selection of selections){
+        if(selection.assetId&&receipts.some(r=>r.assetId===selection.assetId))continue
+        try {
+          const result=await loopback('/v1/dsh/plugin-api/api/juscite-skills/assets/prepare-role-turn',{
+            method:'POST',body:{...selection,scopeId},requestHeaders:input.requestHeaders,signal:input.signal,
+          })
+          const assetId=result?.assetId
+          if(!result?.instructions||!assetId||selection.assetId&&assetId!==selection.assetId)throw researchError('未取得方法正文')
+          if(mode==='strict')throw researchError('严格分阶段回合无法逐项确认方法注入')
+          if(Buffer.byteLength([...methods,result.instructions].join('\n'))>=24*1024){
+            receipts.push({assetId,revision:result.revision,status:'truncated',injectedBytes:0})
+            throw researchError('方法超出注入预算，未发送')
+          }
+          methods.push(result.instructions)
+          receipts.push({assetId,revision:result.revision,roles:result.roles,selection:result.selection,documentId:result.documentId,documentRevision:result.documentRevision,status:'prepared',injectedBytes:0})
+         }catch(error){
+          if(error.name==='AbortError')throw error
+          missing.push({skillId:selection.assetId||'document-default',reason:error.message})
+        }
+      }
+      if(missing.length)return {ok:false,missing,draftKept:true,receipts}
       const lawLibraryAvailable = await probeLawLibrary()
       const scope = resolveResearchScope(input.scope ?? DEFAULT_SCOPE, lawLibraryAvailable)
-      const policy = scopeToToolPolicy(scope)
+      let policy = scopeToToolPolicy(scope)
+      for(const role of receipts.flatMap(r=>r.roles)){
+        if(policy==='none')break
+        const allow=policy.allow.filter(id=>role.tools.includes(id)&&!role.permissionRequiredTools.includes(id))
+        policy=allow.length?{allow}:'none'
+      }
       // A0395：案例请求前读就绪门；结果原样记入 run 并进最终报告。
       const caseReadiness = await readCaseReadiness()
       const runId = randomUUID()
       const run = {
         id: runId,
+        ...(receipts.length?{receipts}:{}),
         caseId,
         request,
         rrId: '',
@@ -523,7 +559,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
       runs.set(runId, run)
       persistRun(run)
       // 异步执行；HTTP 立即返回 runId（状态经 research_status / GET run?id= 轮询）。
-      const job = mode === 'strict' ? startStrictRun(run, { request, resume: false }) : startAgentManagedRun(run, { request, resume: false })
+      const job = mode === 'strict' ? startStrictRun(run, { request, resume: false }) : startAgentManagedRun(run, { request, resume: false, methods })
       job.catch(() => { /* start*Run 内部已收敛 run.status；此处只防未处理 rejection */ })
       return { ...run }
     },
@@ -555,6 +591,7 @@ export function createResearchService({ dataDir, readWorkspacePath, readResearch
     /** 恢复：同 runId 同 rrId 同原始问题续做，不重复已完成查询。 */
     async resumeResearchRun(runId) {
       const run = loadRun(runId)
+      if (run.receipts?.some(r=>r.status!=='injected'))throw researchError('方法注入未确认，请从原问题重新发起',409)
       if (run.status === 'running') throw researchError('研究仍在进行，不能重复恢复', 409)
       run.status = 'running'
       run.error = ''

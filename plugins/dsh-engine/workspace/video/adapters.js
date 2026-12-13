@@ -102,3 +102,19 @@ export const transcriptionService = { async transcribeForChat(params) {
     return params.signal?.aborted ? { status: 'cancelled' } : { status: 'error', message: error.message }
   }
 } }
+
+export function applyReplacementRules(text,rules) {
+  let corrected=text
+  if(!rules?.length||rules.some(r=>!r.find))return {text,corrected}
+  for(const {find,replace,caseSensitive} of rules){
+    if(caseSensitive!==false){corrected=corrected.replaceAll(find,()=>replace);continue}
+    const needle=find.toLocaleLowerCase()
+    let next=''
+    for(let i=0;i<corrected.length;){
+      if(corrected.slice(i,i+find.length).toLocaleLowerCase()===needle){next+=replace;i+=find.length}
+      else next+=corrected[i++]
+    }
+    corrected=next
+  }
+  return {text,corrected}
+}

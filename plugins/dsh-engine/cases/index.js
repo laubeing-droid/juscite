@@ -88,6 +88,7 @@ import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { openCaseDatabase, createCaseService } from './upstream/index.js'
+import { createCaseAssetBindings, mountCaseAssetBindings } from './asset-bindings.js'
 import { mountRegistryFace } from './registry.js'
 import { mountCaseWorkbench, mountCaseDashboard } from './workbench.js'
 import { mountLeadWorkspace } from './leads.js'
@@ -230,6 +231,7 @@ export function apply(ctx, config) {
   ctx.effect(() => () => evidenceStore.close())
   mountEvidenceBoard(ctx, config, { store: evidenceStore })
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
+  mountCaseAssetBindings(ctx, createCaseAssetBindings(registry.cases.db))
   const workbench = mountCaseWorkbench(ctx, registry)
   const mail=mountMail(ctx,registry,config)
   const intake=mountIntake(ctx,registry,workbench)

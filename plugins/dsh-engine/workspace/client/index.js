@@ -79,6 +79,71 @@ function saveBlob(bytes, name, type) {
   setTimeout(() => URL.revokeObjectURL(href), 1e3);
 }
 var busyStates = ["pending", "running", "cancelling"];
+function TranscriptPreview({ job }) {
+  const [choices, setChoices] = useState([]), [preview, setPreview] = useState(null), [message, setMessage] = useState(""), [busy, setBusy] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  async function confirmExport() {
+    setBusy(true);
+    try {
+      const current = await api("correct-transcript", { id: job.id, assetId: preview.assetId, expectedRevision: preview.sourceVersion });
+      if (!live.current) return;
+      if (JSON.stringify(current) !== JSON.stringify(preview)) throw new Error("\u539F\u7A3F\u6216\u89C4\u5219\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8");
+      saveBlob(new TextEncoder().encode(JSON.stringify(preview, null, 2)), job.fileName + "-\u7EA0\u8BCD\u5019\u9009.json", "application/json");
+    } catch (error) {
+      setPreview(null);
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function select(event) {
+    const assetId = event.target.value;
+    setPreview(null);
+    setMessage("");
+    if (!assetId) return;
+    setBusy(true);
+    try {
+      setPreview(await api("correct-transcript", { id: job.id, assetId, expectedRevision: choices.find((r) => r.assetId === assetId).revision }));
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function load() {
+    try {
+      const reply = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-skills/assets?type=skill", "GET");
+      if (!reply.ok) throw new Error("\u7EA0\u8BCD\u65B9\u6CD5\u76EE\u5F55\u4E0D\u53EF\u7528");
+      const list = JSON.parse(reply.body).assets.filter((r) => r.enabled && !r.hidden && r.type === "transcript_correction" && r.replacementRules?.length);
+      setChoices(list);
+      setMessage(list.length ? "" : "\u8BF7\u5148\u5728\u65B9\u6CD5\u5DE5\u574A\u914D\u7F6E\u63D0\u793A\u8BCD\u7EA0\u8BCD\u89C4\u5219");
+    } catch (error) {
+      setMessage(error.message);
+    }
+  }
+  return h(
+    "details",
+    { onToggle: (event) => {
+      if (event.currentTarget.open) load();
+    } },
+    h("summary", null, "\u8BED\u97F3\u7EA0\u8BCD \xB7 \u4FDD\u7559\u539F\u7A3F"),
+    message && h("p", null, message),
+    h("select", { "aria-label": "\u9009\u62E9\u7EA0\u8BCD\u63D0\u793A\u8BCD", onChange: select, disabled: busy }, h("option", { value: "" }, "\u9009\u62E9\u7EA0\u8BCD\u63D0\u793A\u8BCD"), ...choices.map((r) => h("option", { key: r.assetId, value: r.assetId }, r.title + " \xB7 " + r.assetId))),
+    preview && h(
+      "div",
+      null,
+      h("p", null, preview.assetId + " v" + preview.sourceVersion + " \xB7 \u5019\u9009\u7A3F\uFF0C\u5C1A\u672A\u6838\u9A8C"),
+      h("div", { style: { maxHeight: 320, overflow: "auto" } }, ...preview.raw.map((r, i) => h("p", { key: i }, timecode(r.startMs) + " \u539F\u7A3F " + r.text, h("br"), "\u7EA0\u8BCD " + preview.corrected[i].text))),
+      h("button", { type: "button", disabled: busy, onClick: confirmExport }, "\u786E\u8BA4\u5BFC\u51FA\u5019\u9009\u7A3F")
+    )
+  );
+}
 function VideoPage() {
   const [environment, setEnvironment] = useState(null), [jobs, setJobs] = useState([]), [selected, setSelected] = useState(null);
   const [file, setFile] = useState(null), [path, setPath] = useState(""), [asrProvider, setAsrProvider] = useState("local-whisper"), [visualJudge, setVisualJudge] = useState(false), [allowExternal, setAllowExternal] = useState(false);
@@ -249,6 +314,7 @@ function VideoPage() {
         React.Fragment,
         null,
         h("div", { className: "video-result-heading" }, h("div", null, h("h2", null, selected.fileName), h("p", { role: "status" }, (labels[selected.status] || selected.status) + " \xB7 \u7B2C " + selected.attempts.length + " \u6B21\u5904\u7406")), busyStates.includes(selected.status) ? button("\u505C\u6B62\u5E76\u4FDD\u7559\u6210\u679C", () => run(() => api("cancel", { id: selected.id }))) : button("\u91CD\u8BD5\u672A\u5B8C\u6210\u90E8\u5206", () => run(() => api("retry", { id: selected.id })), { disabled: busy || running })),
+        digest?.audio?.segments?.length > 0 && h(TranscriptPreview, { key: selected.id + selected.updatedAt, job: selected }),
         selected.message && h("p", null, selected.message),
         selected.error && h("p", { className: "video-error" }, selected.error),
         h("progress", { max: 100, value: selected.progress?.percent || 0, "aria-label": "\u89C6\u9891\u5904\u7406\u8FDB\u5EA6" }),

@@ -30453,6 +30453,43 @@ function AttentionStrip({ caseId, asOf, onFilter, onJump, busy }) {
     )
   );
 }
+function CasePlaybook({ caseId }) {
+  const [rows, setRows] = useState2([]), [current, setCurrent] = useState2(""), [busy, setBusy] = useState2(true), [error, setError] = useState2("");
+  useEffect2(() => {
+    let live = true;
+    Promise.all([api("/asset-bindings?caseId=" + encodeURIComponent(caseId)), (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-skills/assets?type=playbook", "GET")]).then(([data, res]) => {
+      if (!live) return;
+      if (!res.ok) throw new Error("\u65E0\u6CD5\u8BFB\u53D6\u529E\u6848\u5267\u672C\u76EE\u5F55");
+      setRows(JSON.parse(res.body).assets);
+      setCurrent(data.bindings[0]?.assetId || "");
+      setBusy(false);
+    }).catch((e) => {
+      if (live) setError(e.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [caseId]);
+  return h2("label", null, "\u529E\u6848\u5267\u672C ", h2(
+    "select",
+    { style: control, disabled: busy, value: current, onChange: async (e) => {
+      const assetId = e.target.value;
+      setBusy(true);
+      setError("");
+      try {
+        await api("/asset-bindings", { caseId, assetId });
+        setCurrent(assetId);
+      } catch (e2) {
+        setError(e2.message);
+      } finally {
+        setBusy(false);
+      }
+    } },
+    h2("option", { value: "" }, "\u672A\u7ED1\u5B9A"),
+    current && !rows.some((r) => r.assetId === current) && h2("option", { value: current }, current + "\uFF08\u5DF2\u7F3A\u5931\uFF09"),
+    ...rows.map((r) => h2("option", { key: r.assetId, value: r.assetId, disabled: !r.enabled }, r.title + " \xB7 " + r.assetId + " v" + r.revision + (r.enabled ? "" : "\uFF08\u505C\u7528\uFF09")))
+  ), error && h2("span", { role: "alert" }, error));
+}
 function CaseThreads({ caseId, activeThreadId, onSelectThread }) {
   const [threads, setThreads] = useState2([]), [title, setTitle] = useState2(""), [error, setError] = useState2(""), [busy, setBusy] = useState2(false);
   const load = async (action, row) => {
@@ -31065,6 +31102,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             payload: { caseId }
           })) setError("\u6848\u4EF6\u5F15\u6587\u6750\u6599\u5165\u53E3\u4E0D\u53EF\u7528");
         }, busy),
+        h2(CasePlaybook, { key: "playbook-" + selected.case.id, caseId: selected.case.id }),
         h2(CaseThreads, { key: selected.case.id, caseId: selected.case.id, activeThreadId, onSelectThread }),
         h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(

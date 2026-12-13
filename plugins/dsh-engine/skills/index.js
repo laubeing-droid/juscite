@@ -108,12 +108,12 @@ import { load as loadYaml } from './vendor/js-yaml/dist/js-yaml.mjs'
 // （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
 // /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型工具 EXACT-NAME 出线）。
-import { createSkillsCatalogService, managedMethodActive, mountCatalogFace, registerCatalogTools } from './catalog.js'
+import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, managedMethodActive, mountCatalogFace, registerCatalogTools } from './catalog.js'
 // P06-W56（U0077）：方法资产运行面——mike run_playbook 的 prompt/validator/稳定 ID 形状
 // 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
 // P02-W56（U0110/U0101）：validateSkillPackage（ZIP 导入边界的 DOCX 校验）与
 // installAssets（安装落盘统一写面，原 writePackageFiles 并入）。
-import { mountSkillsAssets, validateSkillPackage, installAssets } from './assets.js'
+import { createAssetsService, mountSkillsAssets, validateSkillPackage, installAssets } from './assets.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-skills'
@@ -746,7 +746,11 @@ function skillView(skillName) {
   }
 }
 
-function moveToTrash(skillName) {
+function protectAsset(dir) {
+  if (readManifest(dir)?.assetType) throw new NamedApiError('asset_managed', '请通过方法资产入口按版本操作', 409)
+}
+function moveToTrash(skillName, managed = false) {
+  if (!managed) protectAsset(join(SKILLS_DIR, skillName))
   const target = join(SKILLS_DIR, skillName)
   if (!existsSync(target)) throw new Error(`技能未安装：${skillName}`)
   const token = `${skillName}--${Date.now()}`
@@ -763,7 +767,7 @@ function uninstall(skillName) {
 function restore(token) {
   const value = str(token)
   if (!/^[a-z0-9-]+--\d{13}$/.test(value)) throw new Error('恢复凭据无效')
-  const [skillName] = value.split('--')
+  const skillName = value.slice(0,-15)
   if (skillName.startsWith('juscite-method-')) throw new Error('请在记忆库重新发布已批准方法')
   const source = join(TRASH_DIR, value)
   if (!existsSync(source)) throw new Error('可恢复的技能不存在')
@@ -774,49 +778,56 @@ function restore(token) {
   return skillView(skillName)
 }
 
-function saveCustom(input) {
+function saveCustom(input, metadata, files = []) {
   const displayName = str(input?.name)
   const instruction = str(input?.instruction)
   if (displayName === '') throw new Error('技能名不能为空')
   if (instruction === '') throw new Error('SKILL.md 指令不能为空')
-  const slug = displayName
+  const slug = metadata ? input.assetId : displayName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || `custom-${Date.now().toString(36)}`
   validateName(slug)
   if (Buffer.byteLength(instruction, 'utf8') > 900 * 1024) throw new Error('SKILL.md 不能超过 900KB')
   let content = instruction
-  if (!/^---/.test(instruction)) {
+  if (metadata || !/^---/.test(instruction)) {
     const description = str(input?.description)
       || (instruction.split(/\r?\n/).map((line) => line.trim())
         .find((line) => line !== '' && !line.startsWith('#')) ?? '自定义技能')
-    content = `---\nname: ${slug}\ndescription: ${String(description).slice(0, 200)}\n---\n\n${instruction}\n`
+    content = `---\nname: ${slug}\ndescription: ${JSON.stringify(String(description).replace(/[\r\n]+/g, ' ').slice(0, 200))}\n---\n\n${instruction}\n`
   }
   parseFrontmatter(content)
   const target = join(SKILLS_DIR, slug)
   const previous = readManifest(target)
+  if (!metadata) protectAsset(target)
   if (existsSync(target) && (previous === null || previous.source !== 'custom')) {
     throw new Error(`同名技能已存在且不是自定义技能：${slug}`)
   }
   const staging = join(SKILLS_DIR, `.${slug}.${randomUUID()}.installing`)
-  ensureDir(staging)
-  writeFileSync(join(staging, 'SKILL.md'), content, 'utf8')
-  const view = packageView(staging, 'custom')
-  writeFileSync(join(staging, 'manifest.json'), `${JSON.stringify({
-    name: view.name,
-    title: displayName,
-    source: 'custom',
-    category: str(input?.category) || '我的技能',
-    version: (Number(previous?.version) || 0) + 1,
-    contentHash: view.contentHash,
-    installedAt: previous?.installedAt ?? nowIso(),
-    updatedAt: nowIso(),
-    fileCount: view.fileCount,
-    sizeBytes: view.sizeBytes,
-  }, null, 2)}\n`, 'utf8')
-  if (existsSync(target)) rmSync(target, { recursive: true, force: true })
-  renameSync(staging, target)
-  return skillView(view.name)
+  const backup = staging + '.previous'
+  try {
+    ensureDir(staging)
+    if (metadata && previous) cpSync(target, staging, { recursive: true })
+    for (const file of files) {
+      if (!/^(?:references|templates)\/[a-zA-Z0-9_\u4e00-\u9fff -]+\.(md|txt)$/i.test(file.path)) throw new NamedApiError('asset_file_invalid', '仅可在资料或模板目录修改文本文件')
+      const path = join(staging, file.path)
+      if (file.remove) rmSync(path)
+      else { ensureDir(dirname(path)); writeFileSync(path, file.content, 'utf8') }
+    }
+    writeFileSync(join(staging, 'SKILL.md'), content, 'utf8')
+    const view = packageView(staging, 'custom')
+    if (view.name !== slug) throw new Error('技能编号与目录不一致')
+    writeFileSync(join(staging, 'manifest.json'), JSON.stringify({
+      ...metadata, name: slug, title: displayName, source: 'custom', category: str(input?.category) || '我的技能',
+      version: (Number(previous?.version) || 0) + 1, contentHash: view.contentHash,
+      installedAt: previous?.installedAt ?? nowIso(), updatedAt: nowIso(), fileCount: view.fileCount, sizeBytes: view.sizeBytes,
+    }, null, 2) + '\n', 'utf8')
+    if (previous) renameSync(target, backup)
+    try { renameSync(staging, target) }
+    catch (error) { if (previous) renameSync(backup, target); throw error }
+    if (previous) rmSync(backup, { recursive: true })
+    return skillView(slug)
+  } finally { rmSync(staging, { recursive: true, force: true }) }
 }
 
 function normalizeZipPath(rawName) {
@@ -1275,7 +1286,7 @@ export function apply(ctx, config = {}) {
       path: { type: 'string', description: '本地技能包目录的绝对路径（与 name 二选一）.' },
       overwrite: { type: 'boolean', description: '已安装时覆盖（原包进回收站，可恢复）.' },
     },
-    execute: async (args) => ({ ok: true, skill: installInput(args ?? {}) }),
+    execute: async (args) => refreshed(installInput(args ?? {})),
     output: {
       schema: {
         type: 'object',
@@ -1292,7 +1303,7 @@ export function apply(ctx, config = {}) {
     parameters: {
       name: { type: 'string', required: true, description: '技能名.' },
     },
-    execute: async (args) => ({ ...uninstall(str(args?.name)) }),
+    execute: async (args) => uninstallAndRefresh(str(args?.name)),
     output: {
       schema: {
         type: 'object',
@@ -1312,7 +1323,7 @@ export function apply(ctx, config = {}) {
     parameters: {
       token: { type: 'string', required: true, description: 'skill_uninstall 返回的恢复凭据.' },
     },
-    execute: async (args) => ({ ok: true, skill: restore(str(args?.token)) }),
+    execute: async (args) => refreshed(restore(str(args?.token))),
     output: {
       schema: {
         type: 'object',
@@ -1334,7 +1345,7 @@ export function apply(ctx, config = {}) {
       const file = resolve(str(args?.path))
       if (!existsSync(file)) throw new Error(`技能包不存在：${file}`)
       if (!file.toLowerCase().endsWith('.zip')) throw new Error('请选择 .zip 技能包')
-      return { ok: true, skill: installFromZip(readFileSync(file), { overwrite: args?.overwrite === true }) }
+      return refreshed(installFromZip(readFileSync(file), { overwrite: args?.overwrite === true }))
     },
     output: {
       schema: {
@@ -1357,7 +1368,7 @@ export function apply(ctx, config = {}) {
       description: { type: 'string', description: '没有 frontmatter 时用的描述.' },
       category: { type: 'string', description: '分类，默认「我的技能」.' },
     },
-    execute: async (args) => ({ ok: true, skill: saveCustom(args ?? {}) }),
+    execute: async (args) => refreshed(saveCustom(args ?? {})),
     output: {
       schema: {
         type: 'object',
@@ -1393,12 +1404,52 @@ export function apply(ctx, config = {}) {
       try {
         return await handler(request)
       } catch (error) {
-        return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400)
+        return json({ ok: false, code: error.code, ...(error.code?.startsWith("asset_")?{assetCode:error.code}:{}), error: error instanceof Error ? error.message : String(error) }, error.status || 400)
       }
     },
   }))
 
-  apiRoute('/state', ['GET', 'HEAD'], async () => json({ ok: true, ...catalog() }))
+  async function refreshed(skill) {
+    await skillsCatalog.catalog.refresh()
+    return {ok:true,skill}
+  }
+  async function uninstallAndRefresh(name) {
+    const result=uninstall(name)
+    await skillsCatalog.catalog.refresh()
+    return result
+  }
+  const assets = createAssetsService({ catalog: skillsCatalog.catalog, customBin: skillsCatalog.bin,
+    installed: SKILLS_DIR, skillsDisabledByConfig, readManifest, saveCustom, moveToTrash, packageView, validateMikeMetadata, semver:new RegExp(MIKE_METADATA_SCHEMA.properties.metadata.properties.version.pattern), NamedApiError })
+  skillsCatalog.guardAsset = assets.setEnabled
+  apiRoute('/state', ['GET', 'HEAD'], async () => json({ ok: true, ...catalog(), methodCounts: await assets.methodCounts([]) }))
+  apiRoute('/assets', ['GET','HEAD'], async request => {
+    const q = new URL(request.url).searchParams
+    return json({ ok:true, ...await assets.read(q.get('type'), q.get('id'), q.get('pack')) })
+  })
+  apiRoute('/method-counts',['GET','HEAD'], async request => json(await assets.methodCounts((new URL(request.url).searchParams.get('areas')||'').split(',').filter(Boolean))))
+  for (const action of ['create','update','delete','prepare-role-turn','adopt-workshop-draft','instantiate-template']) {
+    apiRoute('/assets/'+action, ['POST'], async request => {
+      const headers = ctx.connection.requestHeaders?.() ?? request.headers
+      const body=await request.json()
+      if(action==='create'&&body.packPath)return json(await assets.importPack(body.packPath))
+      return json(await assets.execute(action, body, headers, request.signal))
+    })
+  }
+  for (const type of ['skill','workflow','agent','playbook']) for (const action of ['list','get','create','update']) {
+    ctx.tools.register(defineTool({
+      name: 'asset_'+action+'_'+type, policy:'on-request',
+      description: '本机方法资产 '+action+' '+type+'。写入需审批，不执行工作流或授予权限。',
+      parameters: {
+        assetId:{type:'string',required:action!=='list',description:'稳定资产编号'},
+        expectedRevision:{type:'integer',required:action==='update',description:'编辑前版本'},
+        fields:{type:'object',additionalProperties:true,description:'标题 title、正文 body 及本类型元数据'},
+      },
+      async execute(args,exec) {
+        if(action==='list'||action==='get')return assets.read(type, action==='get'?args.assetId:null)
+        return assets.execute(action,{...args.fields,assetType:type,assetId:args.assetId,expectedRevision:args.expectedRevision},ctx.connection.requestHeaders?.()??{},exec?.signal)
+      },
+    }))
+  }
   apiRoute('/skill', ['GET', 'HEAD'], async (request) => {
     const skillName = str(new URL(request.url).searchParams.get('name'))
     if (skillName === '') return json({ ok: false, error: '缺少技能名' }, 400)
@@ -1407,38 +1458,38 @@ export function apply(ctx, config = {}) {
   })
   apiRoute('/install', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    return json({ ok: true, skill: installInput(body) })
+    return json(await refreshed(installInput(body)))
   })
   apiRoute('/uninstall', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    return json({ ok: true, ...uninstall(str(body.name)) })
+    return json(await uninstallAndRefresh(str(body.name)))
   })
   apiRoute('/restore', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    return json({ ok: true, skill: restore(body.token) })
+    return json(await refreshed(restore(body.token)))
   })
   apiRoute('/save-custom', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    return json({ ok: true, skill: saveCustom(body) })
+    return json(await refreshed(saveCustom(body)))
   })
   apiRoute('/import', ['POST'], async (request) => {
     const type = request.headers.get('content-type') ?? ''
     if (type.includes('application/zip') || type.includes('application/octet-stream')) {
       const buffer = Buffer.from(await request.arrayBuffer())
-      return json({ ok: true, skill: installFromZip(buffer, {
+      return json(await refreshed(installFromZip(buffer, {
         overwrite: request.headers.get('x-overwrite') === '1',
         // A0609/A1085：授权走显式头（面板「脚本授权」开关确认后随导入发送）。
         scriptsAuthorized: request.headers.get('x-scripts-authorized') === '1',
-      }) })
+      })))
     }
     const body = (await request.json()) ?? {}
     const file = resolve(str(body.path))
     if (!existsSync(file)) return json({ ok: false, error: `技能包不存在：${file}` }, 400)
     if (!file.toLowerCase().endsWith('.zip')) return json({ ok: false, error: '请选择 .zip 技能包' }, 400)
-    return json({ ok: true, skill: installFromZip(readFileSync(file), {
+    return json(await refreshed(installFromZip(readFileSync(file), {
       overwrite: body.overwrite === true,
       scriptsAuthorized: body.scriptsAuthorized === true,
-    }) })
+    })))
   })
   apiRoute('/trash', ['GET', 'HEAD'], async () => json({ ok: true, trash: listTrash() }))
   // ---- P12-W01 六条具名路由（照现 apiRoute 写法）----
@@ -1459,6 +1510,7 @@ export function apply(ctx, config = {}) {
     validateName(skillName)
     const dir = join(SKILLS_DIR, skillName)
     if (!existsSync(dir)) throw new Error(`技能未安装：${skillName}`)
+    protectAsset(dir)
     const manifest = readManifest(dir) ?? {}
     writeFileSync(join(dir, 'manifest.json'), `${JSON.stringify({ ...manifest, title }, null, 2)}\n`, 'utf8')
     return json({ ok: true, skill: skillView(skillName) })
@@ -1493,7 +1545,7 @@ export function apply(ctx, config = {}) {
     validateName(skillName)
     if (!existsSync(join(SKILLS_DIR, skillName))) throw new Error(`技能未安装：${skillName}`)
     const id = await catalogIdOf(skillName)
-    skillsCatalog.catalog.setEnabled(id, body.enabled === true)
+    await assets.setEnabled(id, body.enabled === true, ctx.connection.requestHeaders?.()??request.headers, request.signal)
     return json({ ok: true, skill: skillView(skillName), enabled: body.enabled === true })
   })
   // A0044：隐藏/恢复——catalog setHidden（隐藏不删文件、不改变启停；显式 ID 仍可 load）。

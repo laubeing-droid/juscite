@@ -1278,11 +1278,15 @@ export function apply(ctx, config = {}) {
         type: 'object', additionalProperties: true,
         description: '检索杠杆：{caseMaterials, localKnowledge, web, jurisdiction} 各自独立冻结.',
       },
+      requiredSkillIds: { type:'array', items:{type:'string'}, description:'研究必需的方法编号' },
+      manifest: { type:'object', additionalProperties:true, description:'方法清单与资料库范围' },
       fallback_model_id: { type: 'string', description: 'A0903 引用契约拒收后的一次性 fallback 模型（served catalog 内 id，可选）.' },
     },
     output: { schema: { type: 'object', additionalProperties: true } },
-    async execute(args) {
+    async execute(args,exec) {
       return researchService.startResearchRun({
+        requiredSkillIds:args.requiredSkillIds, manifest:args.manifest, signal:exec?.signal,
+        requestHeaders:new Headers(ctx.connection.requestHeaders?.()??{}),
         caseId: str(args?.case_id),
         request: str(args?.request),
         mode: args?.mode,
@@ -1485,13 +1489,15 @@ export function apply(ctx, config = {}) {
       return json({ ok: true, run })
     }
     const run = await researchService.startResearchRun({
+      requiredSkillIds:body.requiredSkillIds, manifest:body.manifest, signal:request.signal,
+      requestHeaders:new Headers(ctx.connection.requestHeaders?.()??request.headers),
       caseId: body.caseId ?? body.case_id ?? '',
       request: str(body.request),
       mode: body.mode,
       scope: body.scope,
       fallbackModelId: body.fallbackModelId ?? body.fallback_model_id,
     })
-    return json({ ok: true, run })
+    return json(run.ok===false ? run : { ok: true, run })
   })
   apiRoute('/research/stop', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
