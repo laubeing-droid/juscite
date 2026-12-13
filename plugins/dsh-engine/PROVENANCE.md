@@ -3330,3 +3330,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - `core/memory/l2/l2.ts`、`core/memory/l3/l3.ts`、`core/skill/skill.ts` 在原持久化缝点复核来源快照；复用原 `core/storage/repos/kv.ts`，在 `core/pipeline/memory-core.ts` 对 Juscite 装配。原轻量态照旧，Juscite 没有权威版本的高级派生来源按闭合处理。
 - 本仓 `cases/leads.js` 回环运输段 → `memory/legal-experience.js`。Skills 使用现安装和撤销路径，点名受管方法时由 Memory 的现角色与来源记录裁定授权。
 - 打包形态由 `packaging/scripts/repack-lite.mjs`、`packaging/scripts/b9x-repack.mjs` 镜像插件池至 `juscite/plugins/dsh-engine`。W03 runtime 验收加载候选 vendor 的实际 dist；安装包实跑不在本轮候选验收。
+
+## P04-W14 核稿与 legal-sidecar 法源侧车
+
+- legal-sidecar（Eysn0130/legal-sidecar @ 5990687918e7b017e40da00a2c258267bc41e7f5，Apache-2.0），固定引用 `src/legal-sidecar/cli.py` 法律 build/search 叶及 `src/legal-sidecar/review_overlay.py`，随 `legal/upstream/legal-sidecar/` 保持相对路径、LICENSE、THIRD_PARTY_NOTICES.md 与项目元数据。JS 包装限制发布输入和核稿权限，Python 原件保持原样。不装可选 MinerU/Torch，不启自主库。
+- mike-workflows @ 20bed20（MIT），`assistant-workflows/legal-verification-pack/{output-scoring,adversarial-legal-review}/SKILL.md` → `packaging/assets-src/skills/{output-scoring,adversarial-legal-review}/`。保留原方法正文并追加 Juscite 执行范围，许可证和取材说明随各资产。

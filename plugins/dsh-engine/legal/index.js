@@ -35,6 +35,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
+import { mountCitationAudit } from './citation-audit.js'
+import { createlegal-sidecarService } from './legal-sidecar.js'
 import { mountSourceSettingsRoutes } from './source-settings.js'
 import { sourceProfiles } from './client/pkulaw-claim.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
@@ -1495,6 +1497,7 @@ function mountLegalResearch(ctx) {
  */
 export function apply(ctx) {
   mountReferenceMaterials(ctx)
+  mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal-sidecarService, reviewOutboundPayload })
   mountSourceSettingsRoutes(ctx)
   ctx.tools.register(defineTool({
     name: 'source_console_open',

@@ -689,6 +689,10 @@ export function mountDocx(ctx, options) {
   // P01-W12：import 改 async（.doc 工作副本转换），路由面随 /docx/decide 同款加 await。
   apiRoute('/docx/import', ['POST'], async request => json(await service.import(await request.json())))
   apiRoute('/docx/open', ['GET'], async request => json(service.open(input(request))))
+  apiRoute('/docx/read', ['GET'], async request => {
+    const { document, revision, text } = await service.read(input(request), { signal: request.signal })
+    return json({ document_id: document.id, revision, text })
+  })
   apiRoute('/docx/save', ['POST'], async request => json(service.save(await request.json(), { signal: request.signal })))
   apiRoute('/docx/changes', ['GET'], async request => json(service.changes(input(request))))
   apiRoute('/docx/changes/ack', ['POST'], async request => json(service.ack(await request.json())))

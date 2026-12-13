@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:legal-sidecar:schema:law-support-output:v4",
+  "title": "legal-sidecarSupportOutputV4",
+  "type": "object",
+  "oneOf": [
+    {"$ref": "urn:legal-sidecar:schema:law-support-output:v3"},
+    {"$ref": "urn:legal-sidecar:schema:law-release-info:v3"},
+    {"$ref": "https://legal-sidecar.dev/contracts/segment-evidence-capabilities.v1.schema.json"},
+    {"$ref": "https://legal-sidecar.dev/contracts/authoritative-challenge-trace.v1.schema.json"},
+    {"$ref": "https://legal-sidecar.dev/contracts/authoritative-challenge-replay.v1.schema.json"}
+  ]
+}

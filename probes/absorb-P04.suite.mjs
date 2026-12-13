@@ -486,6 +486,7 @@ section('P04-W02', 'mike 代表方专项审查 profile 族：十份注入快照�
 
   try {
     skillRoot = join(rig.root, 'skills'); emptyRoot = join(rig.root, 'empty-skills');
+    mkdirSync(join(rig.root, 'packaging', 'out', 'app-dir', 'resources', 'skills'), { recursive: true });
     mkdirSync(emptyRoot, { recursive: true });
     for (const key of PROFILE_KEYS) { mkdirSync(join(skillRoot, key), { recursive: true }); writeFileSync(join(skillRoot, key, 'SKILL.md'), anchorOf(key) + '\n', 'utf8'); }
 
@@ -744,6 +745,7 @@ section('P04-W03', '审查统一入口判边、Contract Intake 分诊与商业/�
 
   try {
     skillRoot = join(rig.root, 'skills'); emptyRoot = join(rig.root, 'empty-skills');
+    mkdirSync(join(rig.root, 'packaging', 'out', 'app-dir', 'resources', 'skills'), { recursive: true });
     mkdirSync(emptyRoot, { recursive: true });
     for (const key of NEW_KEYS) { mkdirSync(join(skillRoot, key), { recursive: true }); writeFileSync(join(skillRoot, key, 'SKILL.md'), anchorOf(key) + (key === 'claude-commercial-nda-triage' ? '\n' + ndaTriageAnchor : '') + '\n', 'utf8'); }
 
@@ -2167,5 +2169,279 @@ section('P04-W04', 'playbook 立场规则集库：五套原件入库、rung CAS�
     for (const marker of ['data-playbook-library', 'data-fit-jurisdiction-hint', '不自动插入 Delaware/EW 或 GBP', '仅新样本再达标才重提', 'data-rung-form', 'data-extract-preview', 'data-proposal-accept', 'data-playbooks-tab', '立场规则', '内置']) assert.ok(inBuild(marker), '客户端产物含标记：' + marker);
   } finally {
     await rig.close();
+  }
+});
+
+section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createHash } = await import('node:crypto');
+  const { cp, mkdir, mkdtemp, readFile, readdir, rename, symlink, writeFile } = await import('node:fs/promises');
+  const { resolve, join } = await import('node:path');
+  const { SkillsCatalog } = await import('../plugins/dsh-engine/skills/catalog.js');
+  const { createCitationAuditService } = await import('../plugins/dsh-engine/legal/citation-audit.js');
+  const { createlegal-sidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js');
+  const { createRequire } = await import('node:module');
+  const JSZip = createRequire(resolve('shell-source/package.json'))('jszip');
+  const scope = await mkdtemp(resolve('probes/out/abs-p04-w14-skills-'));
+  const variables = ['JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_TRASH', 'JUSCITE_SKILL_MARKET',
+    'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_SKILL_ROOTS', 'JUSCITE_NATIVE_SKILL_ROOTS', 'JUSCITE_ASSETS_SKILL_ROOT',
+    'JUSCITE_SKILLS_CUSTOM_ROOT', 'JUSCITE_SKILLS_TRASH_ROOT'];
+  const saved = new Map(variables.map(name => [name, process.env[name]]));
+  for (const name of variables) process.env[name] = join(scope, name);
+  const methods = ['output-scoring', 'adversarial-legal-review'];
+  const assets = process.env.JUSCITE_ASSETS_SKILL_ROOT;
+  await mkdir(assets, { recursive: true });
+  for (const method of methods) {
+    await cp(resolve('packaging/assets-src/skills', method), join(assets, method), { recursive: true });
+    await cp(resolve('packaging/assets-src/skills/legal-verification-pack', method),
+      join(assets, 'legal-verification-pack', method), { recursive: true });
+  }
+
+  let rig;
+  try {
+    rig = await absorbRig({ prefix: 'abs-p04-w14-', plugins: ['legal', 'docs'], domain: 'legal', toolOwner: 'juscite.bridge.juscite-legal' });
+    const api = (path, body, domain) => rig.api(path, body, domain);
+    const textRows = ['《合成甲条例》第一条“应即时通告。”', '《合成甲条例》第二条“经书面认可。”', '《合成甲条例》第三条“材料应归档。”'];
+    const docx = async rows => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      zip.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        rows.map(row => '<w:p><w:r><w:t>' + row + '</w:t></w:r></w:p>').join('') + '</w:body></w:document>');
+      return zip.generateAsync({ type: 'nodebuffer' });
+    };
+    const inputBytes = await docx(textRows);
+    const imported = (await api('/docx/import', { filename: '合成备忘录.docx', contentBase64: inputBytes.toString('base64') }, 'docs')).document;
+    const args = { documentId: imported.id, revision: imported.revision, sourceRefs: ['fixture-r1'] };
+    const pinnedRead = async (id, revision) => {
+      const body = await api('/docx/read?' + new URLSearchParams({ document_id: id, revision }), undefined, 'docs');
+      assert.deepEqual(Object.keys(body).sort(), ['document_id', 'revision', 'text']);
+      return { id: body.document_id, revision: body.revision, content: body.text };
+    };
+    assert.equal((await pinnedRead(imported.id, imported.revision)).content, textRows.join('\n'));
+    assert.equal((await rig.request('/citation-audits/start', { ...args, mode: 'adversarial' })).body.error, 'isolated_pi_unavailable');
+    const unconfigured = await api('/citation-audits/start', args);
+    const realReport = await api('/citation-audits/status?' + new URLSearchParams({ runId: unconfigured.id }));
+    assert.match(realReport.objective.message, /核对面未配置/);
+    assert.equal(realReport.allGreen, false);
+    assert.equal((await api('/citation-audits/capabilities')).adversarial, false);
+
+    const serviceData = join(rig.root, 'audit-service');
+    const selectedLaw = new Map([['第二条', '经口头认可。'], ['第三条', '材料应归档。']]);
+    const checks = ({ document }) => {
+      return { sourceVersion: 'fixture-r1', findings: [...document.content.matchAll(/《合成甲条例》(第.条)“([^”]+)”/g)]
+        .map(([text, article, original]) => {
+          const observed = selectedLaw.get(article);
+          return { category: observed === undefined ? 'unverified' : observed === original ? 'matched' : 'mismatch',
+            original, observed, occurrence: { text, article }, sourceLocation: observed && '合成甲条例 ' + article };
+        }) };
+    };
+    const wait = async predicate => {
+      for (let count = 0; count < 150; count++) {
+        const result = await predicate();
+        if (result) return result;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      assert.fail('等待合成状态超时');
+    };
+    const calls = [];
+    let hang;
+    let interruptions = 0;
+    const fakePi = { isolatedSubthreads: true, start: async options => {
+      calls.push(options);
+      if (!hang || options.role !== '反对方') return {
+        result: Promise.resolve({ score: options.round, candidate: '候选' + options.round, suggestions: [options.role] }),
+        interrupt: async () => assert.fail('中断已完成子任务'),
+      };
+      let done;
+      const result = new Promise(resolve => { done = resolve; });
+      return { result, interrupt: async () => { interruptions++; done({ score: 5, candidate: '停止后的结果' }); } };
+    } };
+    const audits = createCitationAuditService({ dataDir: serviceData, readDocument: pinnedRead, checkCitations: checks, pi: fakePi,
+      score: async () => Array.from({ length: 5 }, () => ({ score: 5, reason: '合成评分', hidden: 'discarded' })) });
+    const waitAudit = id => wait(() => { const run = audits.auditStatus(id); return run.status !== 'running' && run; });
+    const score = await waitAudit((await audits.startAudit(args)).id);
+    assert.deepEqual(score.objective.counts, { matched: 1, unverified: 1, mismatch: 1 });
+    assert.equal(score.objective.sourceVersion, 'fixture-r1');
+    assert.equal(score.objective.findings[1].observed, '经口头认可。');
+    assert.equal(score.subjective.scores.length, 5);
+    assert.equal(score.subjective.recommendation, 'verify');
+    assert.ok(score.subjective.scores.every(row => row.score === 5 && row.hidden === undefined));
+    assert.equal(score.allGreen, false);
+    assert.deepEqual(audits.auditStatus(score.id), score);
+    assert.deepEqual(await readdir(join(serviceData, 'citation-audits')), [score.id + '.json']);
+    const started = await audits.startAudit({ ...args, mode: 'adversarial' });
+    const completed = await waitAudit(started.id);
+    assert.equal(completed.limit, 'round_limit');
+    assert.equal(completed.bestCandidate.candidate, '候选3');
+    assert.equal(completed.calls, 12);
+    assert.ok(calls.every(call => call.freshThread && call.tools === 'none' && call.memoryPolicy === 'none'));
+    assert.ok(calls.filter(call => call.role === '独立审查').every(call => call.sourceRefs.length === 0));
+    assert.ok(calls.filter(call => call.role !== '独立审查').every(call => call.sourceRefs[0] === 'fixture-r1'));
+    assert.equal((await waitAudit((await audits.startAudit({ ...args, mode: 'adversarial', budget: 2 })).id)).limit, 'budget_limit');
+    hang = true;
+    const toStop = await audits.startAudit({ ...args, mode: 'adversarial' });
+    await wait(() => calls.at(-1).role === '反对方' && audits.auditStatus(toStop.id).rounds[0]?.results.length === 1);
+    const cancelled = await audits.cancelAudit(toStop.id);
+    assert.equal(interruptions, 1);
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.rounds[0].results.length, 1);
+    const cancelPath = join(serviceData, 'citation-audits', toStop.id + '.json');
+    const savedReport = await readFile(cancelPath, 'utf8');
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.equal(await readFile(cancelPath, 'utf8'), savedReport);
+    assert.equal((await pinnedRead(imported.id, imported.revision)).content, textRows.join('\n'));
+    assert.equal((await api('/docx/open?' + new URLSearchParams({ documentId: imported.id, revision: imported.revision }), undefined, 'docs')).contentBase64,
+      inputBytes.toString('base64'));
+    assert.throws(() => audits.reviewFinding(score.id, 2, 'accept', null), { code: 'human_review_required' });
+    assert.equal(audits.reviewFinding(score.id, 2, 'reject', '合成操作员').decisions.at(-1).decision, 'reject');
+
+    const dataDir = join(process.env.JUSCITE_DATA_DIR, 'legal');
+    const home = join(dataDir, 'legal-sidecar');
+    const inbox = join(home, 'inbox', 'synthetic');
+    const sources = join(inbox, 'sources');
+    await mkdir(sources, { recursive: true });
+    const documents = [];
+    for (const index of [1, 2, 3, 4, 5]) {
+      const path = 'fixture-' + index + '.docx';
+      const bytes = await docx(['合成验证条例 ' + index, '第一条 合成法源原句与发布证据。' + '合成测试条款记录验证范围及样本摘要。'.repeat(20), '第二条 指定法源用于核对原文与权限。']);
+      await writeFile(join(sources, path), bytes);
+      documents.push({ path, title: '合成验证条例 ' + index, byteSize: bytes.length, format: 'DOCX',
+        sha256: createHash('sha256').update(bytes).digest('hex'), officialSource: 'https://fixture.invalid/law/' + index,
+        documentType: 'law', status: 'unverified_current' });
+    }
+    await writeFile(join(inbox, 'manifest.json'), JSON.stringify({ package: { name: '合成法源', documentCount: documents.length }, documents }));
+    const badData = join(rig.root, 'sidecar-link-test');
+    const badHome = join(badData, 'legal-sidecar');
+    const outsideRelease = join(rig.root, 'outside-sidecar');
+    await cp(inbox, join(badHome, 'inbox', 'synthetic'), { recursive: true });
+    await mkdir(outsideRelease);
+    await symlink(outsideRelease, join(badHome, 'releases'), process.platform === 'win32' ? 'junction' : 'dir');
+    await assert.rejects(createlegal-sidecarService({ dataDir: badData }).build({ inputId: 'synthetic' }),
+      { code: 'legal-sidecar_path_invalid' });
+    assert.deepEqual(await readdir(outsideRelease), []);
+    const sidecarBuild = await rig.request('/legal-sidecar/build', { inputId: 'synthetic' });
+    assert.equal(sidecarBuild.status, 200, JSON.stringify(sidecarBuild.body));
+    const build = sidecarBuild.body;
+    assert.match(build.releaseId, /^lawrel_[a-f0-9]{32}$/);
+    assert.equal(build.changes.length, 5);
+    const active = await api('/legal-sidecar/activate', { inputId: 'synthetic', releaseId: build.releaseId });
+    assert.equal(active.status, 'active');
+    assert.equal((await api('/legal-sidecar/query?query=' + encodeURIComponent('合成法源'))).releaseId, build.releaseId);
+    const pointer = join(home, 'ACTIVE');
+    const prior = await readFile(pointer, 'utf8');
+    const source = join(sources, documents[0].path);
+    const original = await readFile(source);
+    await writeFile(source, Buffer.from('同名换字节'));
+    assert.equal((await rig.request('/legal-sidecar/activate', { inputId: 'synthetic', releaseId: build.releaseId })).body.error,
+      'legal-sidecar_source_hash_mismatch');
+    assert.equal(await readFile(pointer, 'utf8'), prior);
+    await writeFile(source, original);
+    await rename(source, join(inbox, 'held.docx'));
+    assert.deepEqual((await api('/legal-sidecar/build', { inputId: 'synthetic' })).missing, [documents[0].path]);
+    await rename(join(inbox, 'held.docx'), source);
+    const requested = { releaseId: build.releaseId, sourceSha256: documents[0].sha256, basis: '合成依据',
+      validFrom: '2026-01-01', validTo: '2027-01-01', reviewerKind: 'human', actor: '自称人类' };
+    const proof = Symbol('合成确认');
+    const sidecar = createlegal-sidecarService({ dataDir, verifyOperator: async (input, context) =>
+      input.operation === 'admission' && context === proof ? { actor: '合成操作员', date: '2026-12-13' } : null });
+    const ai = await sidecar.review(requested);
+    assert.equal(ai.current[0].admission, 'unverified');
+    assert.equal(ai.current[0].actor, null);
+    const human = await sidecar.review(requested, proof);
+    assert.equal(human.current[0].admission, 'verified');
+    assert.equal(human.history[1].actor, '合成操作员');
+    assert.equal(human.history[1].reviewDate, '2026-12-13');
+    assert.equal((await sidecar.query({ asOf: '2027-01-02' })).current[0].admission, 'unverified');
+    const overlay = { schemaVersion: 'legal-sidecar.review-overlay/v1',
+      package: { reviewedAsOf: '2026-12-13', reviewerKind: 'ai_precheck', reviewScope: '合成预检', temporalStatus: 'requires_human_review',
+        redistributionStatus: 'not_assessed' },
+      documents: [{ sourceSha256: documents[0].sha256, path: documents[0].path, title: '合成修订标题', status: 'unverified_current', documentType: 'law', issuer: '合成机构',
+        authorityRank: 50, canonicalAuthorityUrl: 'https://fixture.invalid/law/1', retrievalSourceUrl: 'https://fixture.invalid/law/1',
+        sourceReviewStatus: 'ai_prechecked', temporalReviewStatus: 'unreviewed', extractionReviewStatus: 'unreviewed',
+        redistributionStatus: 'not_assessed', statusAsOf: '2026-12-13', evidenceUrls: ['https://fixture.invalid/law/1'], relations: [] }] };
+    await writeFile(join(inbox, 'overlay.json'), JSON.stringify(overlay));
+    const revised = await api('/legal-sidecar/build', { inputId: 'synthetic' });
+    assert.notEqual(revised.releaseId, build.releaseId);
+    assert.equal(revised.changes[0].after.title, '合成修订标题');
+    assert.equal(await readFile(pointer, 'utf8'), prior);
+    overlay.documents[0].text = '不得替换正文';
+    await writeFile(join(inbox, 'overlay.json'), JSON.stringify(overlay));
+    assert.equal((await rig.request('/legal-sidecar/build', { inputId: 'synthetic' })).body.error, 'legal-sidecar_leaf_failed');
+
+    const catalog = new SkillsCatalog({ roots: [assets], nativeRoots: [assets], legacySkillMd: true,
+      customRoot: process.env.JUSCITE_SKILLS_CUSTOM_ROOT, userSkillRoot: process.env.JUSCITE_USER_SKILL_ROOT, assetsSkillRoot: assets });
+    const catalogState = await catalog.refresh();
+    for (const [index, method] of methods.entries()) {
+      const id = 'juscite-audit-' + method;
+      const skill = catalog.load(id);
+      assert.equal(skill.root, join(assets, method));
+      assert.match(skill.entry, index ? /每角色使用独立子任务/ : /客观结果与主观五维评分分栏/);
+      assert.ok(!catalogState.validationErrors.some(error => error.message.includes(id)));
+    }
+    const { runInNewContext } = await import('node:vm');
+    const requireShell = createRequire(resolve('shell-source/package.json'));
+    const ts = createRequire(resolve('runtime/package.json'))('typescript');
+    const { renderToStaticMarkup } = requireShell('react-dom/server');
+    const entry = rig.host.clientBundles().find(item => item.plugin === '@juscite/dsh-legal');
+    assert.ok(entry, '宿主客户端清单登记 legal');
+    const clientCode = await readFile(entry.file, 'utf8');
+    const slotsDir = resolve('shell-source/src/renderer/src/slots');
+    const sourcesByName = Object.fromEntries(await Promise.all(['slot-registry', 'dsh-module-loader', 'plugin-client-boot']
+      .map(async name => [name, await readFile(join(slotsDir, name + '.ts'), 'utf8')])));
+    async function bootLegal(rows) {
+      const registered = new Map();
+      const blobs = new Map();
+      const window = {};
+      const sandbox = { window, setTimeout, clearTimeout,
+        Blob: class { constructor(parts) { this.code = parts[0]; } },
+        URL: { createObjectURL: blob => {
+          const key = 'isolated:' + blobs.size;
+          blobs.set(key, blob.code);
+          return key;
+        }, revokeObjectURL: key => blobs.delete(key) },
+        document: { createElement: tag => ({ tag, dataset: {} }), head: { appendChild(element) {
+          if (element.tag !== 'script') return;
+          runInNewContext(blobs.get(element.src), sandbox);
+          element.onload();
+        } } },
+      };
+      const load = name => {
+        if (registered.has(name)) return registered.get(name);
+        const exports = {};
+        const transpiled = ts.transpileModule(sourcesByName[name], {
+          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+        });
+        const compile = runInNewContext('(function(exports,require){' + transpiled.outputText + '\n})', sandbox);
+        compile(exports, spec => {
+          if (spec === '../agent/runtime-client') return { rendererRuntimeClient: { runtimeRequest: async () => ({
+            ok: true, status: 200, body: JSON.stringify({ phase: 'final', bundles: rows }),
+          }) } };
+          if (spec === './SlotOutlet') return {};
+          return spec.startsWith('./') ? load(spec.slice(2)) : requireShell(spec);
+        });
+        registered.set(name, exports);
+        return exports;
+      };
+      const state = await load('plugin-client-boot').bootPluginClientBundles();
+      const pages = load('slot-registry').listFamilyEntries('sidebar.pages');
+      assert.equal(state.failed.length, 0, JSON.stringify(state.failed));
+      return Object.fromEntries(pages.filter(page => ['legal-audit', 'legal-legal-sidecar'].includes(page.decl.key))
+        .map(page => [page.decl.key, renderToStaticMarkup(page.component({}))]));
+    }
+    const clientRow = { plugin: entry.plugin, platform: null, code: clientCode, error: null };
+    const rendered = await bootLegal([clientRow]);
+    assert.match(rendered['legal-audit'] ?? '', /data-citation-audit/, JSON.stringify(rendered));
+    assert.match(rendered['legal-legal-sidecar'], /data-legal-sidecar-release/);
+    assert.deepEqual(await bootLegal([]), {}, '冷启动禁用清单没有 legal 页面');
+    assert.deepEqual(await bootLegal([clientRow]), rendered, '重新启用后同真客户端构件接入两页面');
+    console.log('P04-W14 真实 DOCX 指定版本与隔离 Office Python DOCX 法源闭环；客观核对面、四角色 transport、人工身份合成。');
+  } finally {
+    if (rig) await rig.close();
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
 });

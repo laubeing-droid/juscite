@@ -132,6 +132,161 @@ function SourceConsolePage(props) {
     h(SourceConsoleToolbar, { sourceConsole }), h(LawLibraryView, props))
 }
 
+const button = 'rounded-md border border-ds-border px-2 py-1 disabled:opacity-60'
+const field = 'rounded-md border border-ds-border bg-ds-surface px-2 py-1'
+async function auditRequest(path, body) {
+  const response = await runtimeRequest('/v1/dsh/plugin-api/api/juscite-' + path,
+    body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
+  const value = JSON.parse(response.body || '{}')
+  if (!response.ok) throw new Error(value.message || value.error || '请求失败')
+  return value
+}
+
+function CitationAuditPanel() {
+  const [documents, setDocuments] = React.useState([])
+  const [capabilities, setCapabilities] = React.useState({})
+  const [documentId, setDocumentId] = React.useState('')
+  const [revision, setRevision] = React.useState('')
+  const [mode, setMode] = React.useState('score')
+  const [sourceRefs, setSourceRefs] = React.useState('')
+  const [model, setModel] = React.useState('')
+  const [budget, setBudget] = React.useState(12)
+  const [scoreConsent, setScoreConsent] = React.useState(false)
+  const [report, setReport] = React.useState(null)
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState('')
+  React.useEffect(() => {
+    let active = true
+    Promise.all([auditRequest('docs/documents?limit=100'), auditRequest('legal/citation-audits/capabilities')])
+      .then(([value, available]) => { if (active) { setDocuments(value.documents); setCapabilities(available) } })
+      .catch(error => { if (active) setError(error.message) })
+    return () => { active = false }
+  }, [])
+  React.useEffect(() => {
+    if (report?.status !== 'running') return
+    let active = true
+    const timer = setTimeout(() => {
+      auditRequest('legal/citation-audits/status?' + new URLSearchParams({ runId: report.id }))
+        .then(value => { if (active) setReport(value) })
+        .catch(error => { if (active) setError(error.message) })
+    }, 800)
+    return () => { active = false; clearTimeout(timer) }
+  }, [report])
+  const command = async (name, body) => {
+    setBusy(true)
+    setError('')
+    try { setReport(await auditRequest('legal/citation-audits/' + name, body)) }
+    catch (error) { setError(error.message) }
+    finally { setBusy(false) }
+  }
+  const counts = report?.objective.counts
+  return h('section', { className: 'space-y-3 p-4', 'aria-label': '法律核稿', 'data-citation-audit': true },
+    h('h1', { className: 'text-lg font-semibold' }, '法律核稿'),
+    h('form', { className: 'flex flex-wrap items-end gap-3', onSubmit: event => {
+      event.preventDefault()
+      void command('start', { documentId, revision: Number(revision), mode, model, scoreConsent, budget: Number(budget),
+        sourceRefs: sourceRefs.split(',').map(value => value.trim()).filter(Boolean) })
+    } },
+    h('label', null, '文稿 ', h('select', { required: true, className: field, value: documentId, onChange: event => {
+      const id = event.target.value
+      setDocumentId(id)
+      setRevision(documents.find(item => item.id === id)?.revision ?? '')
+      setScoreConsent(false)
+    } }, h('option', { value: '' }, '选择文稿'), ...documents.map(item => h('option', { key: item.id, value: item.id }, item.title)))),
+    h('label', null, '版本 ', h('input', { type: 'number', min: 1, required: true, className: field, value: revision,
+      onChange: event => { setRevision(event.target.value); setScoreConsent(false) } })),
+    h('label', null, '模式 ', h('select', { className: field, value: mode, onChange: event => setMode(event.target.value) },
+      h('option', { value: 'score' }, '两层评分'),
+      h('option', { value: 'adversarial', disabled: !capabilities.adversarial }, '深入核稿'))),
+    h('label', null, '模型 ', h('input', { className: field, value: model, onChange: event => { setModel(event.target.value); setScoreConsent(false) } })),
+    h('label', null, '调用预算 ', h('input', { type: 'number', min: 1, max: 12, required: true, className: field,
+      value: budget, onChange: event => setBudget(event.target.value) })),
+    h('label', null, '法源版本引用 ', h('input', { className: field, placeholder: '用逗号分隔', value: sourceRefs, onChange: event => setSourceRefs(event.target.value) })),
+    h('label', null, h('input', { type: 'checkbox', checked: scoreConsent, onChange: event => setScoreConsent(event.target.checked) }),
+      '允许将所选文稿版本提交给该评分模型'),
+    h('button', { className: button, disabled: busy || report?.status === 'running' }, '开始核稿')),
+    !capabilities.adversarial && h('p', { className: 'text-ds-muted' }, '深入核稿不可用（P10-W04 隔离子任务未接入）'),
+    error && h('p', { role: 'alert' }, error),
+    report && h('div', { className: 'space-y-3', 'aria-live': 'polite' },
+      h('p', null, '报告 ', report.id, ' · 版本 ', report.revision, ' · ', ({
+        running: '核稿中', completed: '核稿完成', failed: '核稿失败', cancelled: '已停止', interrupted: '运行已中断',
+      })[report.status], report.limit === 'round_limit' ? ' · 已达三轮上限' : report.limit === 'budget_limit' ? ' · 调用预算耗尽' : ''),
+      report.status === 'running' && h('button', { className: button, disabled: busy,
+        onClick: () => void command('cancel', { runId: report.id }) }, '停止核稿'),
+      h('div', { className: 'grid gap-4 md:grid-cols-2' },
+        h('section', { 'aria-label': '客观核对' }, h('h2', null, '客观核对'),
+          h('p', { className: report.objective.status === 'unavailable' || counts?.unverified || counts?.mismatch ? 'border-l-4 border-red-600 pl-2' : '' },
+            report.objective.message || (report.objective.status === 'checked'
+              ? '已实际核对 ' + counts.matched + ' · 无法核对 ' + counts.unverified + ' · 不匹配 ' + counts.mismatch : '等待核对')),
+          ...report.objective.findings.map(row => h('article', { key: row.id, className: 'border-b border-ds-border py-1' },
+            h('p', null, ({ matched: '已实际核对', unverified: '无法核对', mismatch: '不匹配' })[row.category], ' · ', row.reason),
+            h('p', null, row.original || row.occurrence?.text, ' → ', row.observed, ' ', row.sourceLocation),
+            ...[['accept', '采纳'], ['reject', '驳回']].map(([decision, label]) => h('button', { key: decision, className: button,
+              disabled: busy || !capabilities.humanReviewAvailable || report.status === 'running',
+              onClick: () => void command('review', { runId: report.id, findingId: row.id, decision }) }, label)))),
+          report.objective.findings.length > 0 && !capabilities.humanReviewAvailable && h('p', null, '请使用文书改动卡裁定。')),
+        h('section', { 'aria-label': '主观评分' }, h('h2', null, '主观评分'),
+          report.subjective.message && h('p', null, report.subjective.message),
+          report.subjective.recommendation && h('p', null, '平均分 ', report.subjective.average, '/5 · ', ({
+            verify: '建议补充核验', revise: '建议修订', ready_for_review: '建议提交律师审阅',
+          })[report.subjective.recommendation]),
+          ...report.subjective.scores.map(row => h('p', { key: row.dimension }, row.dimension, ' ', row.score, '/5 · ', row.reason)),
+          ...report.rounds.flatMap(round => round.results.map(row => h('p', { key: round.round + row.role },
+            '第 ', round.round, ' 轮 · ', row.role, ' · ', row.error || row.suggestions?.join('；')))),
+          report.bestCandidate && h('details', null, h('summary', null, '最佳候选'), h('p', { className: 'whitespace-pre-wrap' }, report.bestCandidate.candidate))))))
+}
+
+function legal-sidecarPanel() {
+  const [inputs, setInputs] = React.useState([])
+  const [selected, setSelected] = React.useState('')
+  const [built, setBuilt] = React.useState(null)
+  const [active, setActive] = React.useState(null)
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState('')
+  const load = () => Promise.all([auditRequest('legal/legal-sidecar/inputs'), auditRequest('legal/legal-sidecar/query')])
+  React.useEffect(() => {
+    let present = true
+    load().then(([list, state]) => { if (present) { setInputs(list.inputs); setActive(state) } })
+      .catch(error => { if (present) setError(error.message) })
+    return () => { present = false }
+  }, [])
+  const publish = async (operation) => {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await auditRequest('legal/legal-sidecar/' + operation, {
+        inputId: selected, ...(operation === 'activate' ? { releaseId: built.releaseId } : {}),
+      })
+      setBuilt(result)
+      if (operation === 'activate') setActive(await auditRequest('legal/legal-sidecar/query'))
+    } catch (error) { setError(error.message) }
+    finally { setBusy(false) }
+  }
+  return h('section', { className: 'space-y-3 p-4', 'aria-label': 'legal-sidecar 法源侧车', 'data-legal-sidecar-release': true },
+    h('h1', { className: 'text-lg font-semibold' }, 'legal-sidecar 法源侧车'),
+    h('p', null, active?.releaseId ? '当前版本 ' + active.releaseId : '尚未激活法源'),
+    !active?.humanReviewAvailable && h('p', null, '人工审查身份入口未配置。当前条目的预检记录不能提升为已验证。'),
+    h('label', null, '已登记法源包 ', h('select', { className: field, value: selected,
+      onChange: event => { setSelected(event.target.value); setBuilt(null) } },
+    h('option', { value: '' }, inputs.length ? '选择法源包' : '无已登记法源包'),
+    ...inputs.map(input => h('option', { key: input, value: input }, input)))),
+    h('button', { className: button, disabled: !selected || busy, onClick: () => void publish('build') }, '构建'),
+    h('button', { className: button, disabled: !built?.releaseId || busy, onClick: () => void publish('activate') }, '激活该版本'),
+    error && h('p', { role: 'alert' }, error),
+    built?.status === 'partial' && h('p', { role: 'alert' }, '法源不完整 · 缺少 ', built.missing.join('、')),
+    built?.releaseId && h('p', null, '所选版本 ', built.releaseId, ' · 清单 ', built.manifestSha256),
+    ...((built?.changes ?? []).map(change => h('details', { key: change.path },
+      h('summary', null, change.path), h('dl', null, ...Object.entries(change.after)
+        .filter(([key, value]) => value !== change.before[key]).map(([key, value]) => h('div', { key },
+          h('dt', null, key), h('dd', null, change.before[key] ?? '未登记', ' → ', value ?? '未登记'))))))),
+    ...((active?.current ?? []).map(row => h('article', { key: row.sourceSha256 },
+      h('p', null, row.sourceSha256, ' · ', row.admission === 'verified' ? '已验证' : '未验证'),
+      h('p', null, row.actor || '无人工身份凭证', ' · ', row.reviewDate || '无人工审查日期', ' · ', row.basis)))),
+    active?.history?.length > 0 && h('details', null, h('summary', null, '审查记录'),
+      ...active.history.map((row, index) => h('p', { key: index }, row.sourceSha256, ' · ', row.actor || 'AI 预检', ' · ',
+        row.reviewDate || row.recordedAt, ' · ', row.validFrom, ' 至 ', row.validTo, ' · ', row.basis))))
+}
+
 const plugin = {
   name: 'juscite-legal-client',
   inject: ['slots'],
@@ -141,6 +296,8 @@ const plugin = {
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-research', id: 'legal-research', scope: 'application', category: 'knowledge', label: '法规核验', order: 26 }, props => h(ResearchLibraryView, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-map', id: 'legal-case-map', scope: 'application', category: 'knowledge', label: '案例地图', order: 27 }, props => h(CaseMapHub, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-comparison', id: 'legal-case-comparison', scope: 'application', category: 'knowledge', label: '比较矩阵', order: 28 }, props => h(CaseComparisonRegion, { ...props, lawApi }))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-audit', id: 'legal-audit', scope: 'application', category: 'knowledge', label: '法律核稿', order: 29 }, () => h(CitationAuditPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal-sidecar', id: 'legal-legal-sidecar', scope: 'application', category: 'knowledge', label: 'legal-sidecar 法源', order: 30 }, () => h(legal-sidecarPanel))
   },
 }
 

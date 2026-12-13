@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8482 files, 350687234 bytes
+# 8488 files, 350704064 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -5411,6 +5411,9 @@ eb3ccb8942a791757a9692f10e5f4051488da6503c1c360dca8ab774bb7ee077  packaging/asse
 a0a4f9c5ea3a217e4ebf7b826ec606ef3c167e343d57dd8697976e6ba9ff354f  packaging/assets-src/skills/README-workflow-host.md
 4741b7779d4eed9ad4d8c2c663597c7e6e768b90ac20b56a916ccc45f786c512  packaging/assets-src/skills/administrative_value_judgment/SKILL.md
 e3689ba60337b17e49ba3ddd7c1c1dc2ec634dac9f84033dfe3c829d56ffafe4  packaging/assets-src/skills/administrative_value_judgment/skill.json
+770abb98b51e2f45c19581c92782da309b269fa129720a8d0b8d353d17118329  packaging/assets-src/skills/adversarial-legal-review/LICENSE.txt
+47dbcbe0979d7f475c88e816494ffa2cc6c1b818c3c999428d902bf1a578fce2  packaging/assets-src/skills/adversarial-legal-review/SKILL.md
+4401231fd31a25f7e993d27b1561790853f5f77e676155ae836be999e38842eb  packaging/assets-src/skills/adversarial-legal-review/SOURCE.md
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/ai-rule-catcher/LICENSE.txt
 009a7a70a21713efb45abd2147eacebd3f1ec986e144e4effac511efdbd74940  packaging/assets-src/skills/ai-rule-catcher/SKILL.md
 d98a7dab05c1994ae3b09b7318228ca1c755e4df215d8985eeb2fb012917e9ef  packaging/assets-src/skills/ai-rule-catcher/SOURCE.md
@@ -7959,6 +7962,9 @@ b1dd1cf05bb856bccdd43cd7ca5a3e51d47efff066acbbafe668691567ccf825  packaging/asse
 160f0d1bf81f9b4ed0d382c470dbd1750f5437a671b688fe8693df290f58ea07  packaging/assets-src/skills/open-kimi-ppt/tests/test_skill_runner.py
 de8e8a5d81ef5d43fe33994608f6ebb813908130e4993286fe5e4f95afb6164f  packaging/assets-src/skills/other_legal_retrieval/SKILL.md
 0a1dd395dc5b77628e2d4872bccaf1cd4dac62553cdc7d1af011a88db9d7e5b1  packaging/assets-src/skills/other_legal_retrieval/skill.json
+770abb98b51e2f45c19581c92782da309b269fa129720a8d0b8d353d17118329  packaging/assets-src/skills/output-scoring/LICENSE.txt
+37ec1d3318677e2c7a26268b278a3ac8a0051043868f78469eb92d7f7c2dae69  packaging/assets-src/skills/output-scoring/SKILL.md
+055c1de6129b4ca8be25770e3cac466951f781df240e2c152b57375cfc49fa10  packaging/assets-src/skills/output-scoring/SOURCE.md
 16f9769f8ad36cc744917e614474d0e5c191bf16850736df6dd1e5183430ab96  packaging/assets-src/skills/packs/china-pipl-pack/SOURCE.md
 4e78e6aed7890fc30c4da747e00bffd11884677be51aa13d7054d6e7b4b59178  packaging/assets-src/skills/packs/china-pipl-pack/pack.yaml
 5034905726922b20a4ff89852adcad3e54c1b2b9b0e3af3312287d097cef3b57  packaging/assets-src/skills/packs/china-pipl-pack/pipl-cross-border-triage/SKILL.md
