@@ -3095,12 +3095,15 @@ function Profile() {
 }
 function TeamPanel() {
   const [data, setData] = useState9(null), [message, setMessage] = useState9(""), [busy, setBusy] = useState9(false);
+  const [plan, setPlan] = useState9(null), [history, setHistory] = useState9([]);
   const [once, setOnce] = useState9(""), [audit, setAudit] = useState9([]), [models, setModels] = useState9([]);
   const [target, setTarget] = useState9({ kind: "case", resourceId: "" }), [acl, setAcl] = useState9(null);
   const call = (path, body) => homeRequest("juscite-workspace/team/" + path, body);
   async function reload() {
     const status = await access("status");
     if (!status.authenticated) {
+      setHistory([]);
+      setPlan(null);
       setData(null);
       setOnce("");
       setAudit([]);
@@ -3114,17 +3117,22 @@ function TeamPanel() {
       setData({ disabled: true });
       return;
     }
+    if (data?.prefs?.principalId !== prefs2.principalId) {
+      setPlan(null);
+      setHistory([]);
+    }
     const admin2 = ["owner", "admin"].includes(prefs2.role);
     const [{ members: members2 }, { requests: requests2 }, { keys: keys2 }, { invites: invites2 }, { events }, { resources: resources2 }, { groups: groups2 }] = await Promise.all([
       call("members"),
       call("access-requests"),
       call("api-keys"),
-      admin2 ? call("invites") : { invites: [] },
+      admin2 ? call("sharing/invites") : { invites: [] },
       admin2 ? call("audit") : { events: [] },
       call("grants"),
       admin2 ? call("groups") : { groups: [] }
     ]);
-    setData({ prefs: prefs2, admin: admin2, members: members2, requests: requests2, keys: keys2, invites: invites2, resources: resources2, groups: groups2 });
+    const applications2 = admin2 ? (await call("sharing/requests")).requests : [];
+    setData({ prefs: prefs2, admin: admin2, members: members2, requests: requests2, keys: keys2, invites: invites2, resources: resources2, groups: groups2, applications: applications2 });
     setAudit(events);
     if (admin2) {
       const res = await window.dsGui.runtimeRequest("/v1/runtime/models", "GET");
@@ -3147,6 +3155,8 @@ function TeamPanel() {
   }
   useEffect10(() => {
     const clear = () => {
+      setPlan(null);
+      setHistory([]);
       setData(null);
       setOnce("");
       setAudit([]);
@@ -3160,6 +3170,14 @@ function TeamPanel() {
     if (value.secret) setOnce(value.secret);
     if (value.token) setOnce(JSON.stringify({ organizationId: value.organizationId, inviteId: value.inviteId, token: value.token, expiresAt: value.expiresAt }));
     await reload();
+    if (value.delivery === "queued" || value.delivery === "failed") {
+      setMessage(value.delivery === "queued" ? "queued \xB7 \u9080\u8BF7\u901A\u77E5\u5DF2\u5B58\u4E3A\u8349\u7A3F\uFF0C\u672A\u53D1\u9001\uFF0C\u8BF7\u53E6\u884C\u5B89\u5168\u4EA4\u4ED8\u4EE4\u724C\u3002" : "failed \xB7 \u8349\u7A3F\u672A\u4FDD\u5B58\uFF0C\u9080\u8BF7\u6750\u6599\u4ECD\u5F85\u6295\u9012\u3002");
+      return;
+    }
+    if (path === "sharing/requests") {
+      setMessage("\u7533\u8BF7\u5DF2\u63D0\u4EA4\uFF0C\u90AE\u7BB1\u672A\u6838\u9A8C\uFF0C\u7B49\u5F85\u7BA1\u7406\u5458\u5BA1\u6838\u3002");
+      return;
+    }
     setMessage(value.token ? "\u9080\u8BF7\u5F85\u624B\u52A8\u6295\u9012\uFF0C\u8BF7\u901A\u8FC7\u5B89\u5168\u6E20\u9053\u4EA4\u7ED9\u6307\u5B9A\u6536\u4EF6\u4EBA\u3002" : "\u5DF2\u4FDD\u5B58");
   });
   const button3 = (text, fn) => h5("button", { type: "button", style: control2, onClick: fn, disabled: busy }, text);
@@ -3185,7 +3203,21 @@ function TeamPanel() {
   );
   const roles = [["member", "\u6210\u5458"], ["admin", "\u7BA1\u7406\u5458"], ["owner", "\u6240\u6709\u8005"]];
   const rights = [["viewer", "\u53EA\u8BFB"], ["editor", "\u7F16\u8F91"], ["owner", "\u7BA1\u7406\u6388\u6743"], ["deny", "\u62D2\u7EDD"]];
-  const { admin, prefs, members, requests, invites, resources, groups, keys } = data ?? {};
+  const { admin, prefs, members, requests, invites, resources, groups, keys, applications } = data ?? {};
+  const archives = async () => setHistory((await call("departures/preview", { history: true })).plans);
+  const depart = (action, input) => perform(async () => {
+    if (action === "execute" && !window.confirm("\u786E\u8BA4\u505C\u7528\u79BB\u5C97\u8D26\u6237\u5E76\u6309\u6E05\u5355\u79FB\u4EA4\uFF1F\u8DE8\u6A21\u5757\u9879\u76EE\u9700\u5355\u72EC\u786E\u8BA4\u3002")) return;
+    if (action === "sweep" && !window.confirm("\u53EA\u6E05\u9664\u5DF2\u6062\u590D\u6216\u5DF2\u653E\u5F03\u4E14\u65E0\u5F15\u7528\u7684\u6863\u6848\u8BB0\u5F55\u3002\u786E\u8BA4\u7EE7\u7EED\uFF1F")) return;
+    const result = await call("departures/" + action, input);
+    if (action === "preview") {
+      setPlan(input.planId ? { ...result, items: [...plan.items, ...result.items] } : result);
+      return;
+    }
+    setPlan(null);
+    await archives();
+    await reload();
+    setMessage(action === "sweep" ? "\u5DF2\u6E05\u7406 " + result.removed + " \u6761\u6863\u6848\u8BB0\u5F55" : result.status === "pending" ? "\u56E2\u961F\u6743\u9650\u5DF2\u5904\u7406\uFF0C\u8DE8\u6A21\u5757\u79FB\u4EA4\u5F85\u56DE\u6267\u3002" : "\u5DF2\u5904\u7406");
+  });
   const owner = prefs?.role === "owner";
   const enrollment = [
     field("displayName", "\u59D3\u540D"),
@@ -3215,6 +3247,28 @@ function TeamPanel() {
     button3("\u67E5\u770B\u6216\u5237\u65B0\u56E2\u961F", () => perform(reload)),
     message && h5("p", { role: "status" }, message),
     once && h5("div", null, h5("strong", null, "\u4EC5\u672C\u6B21\u663E\u793A\uFF0C\u8BF7\u7ACB\u5373\u59A5\u5584\u4FDD\u5B58"), h5("textarea", { value: once, readOnly: true, onFocus: (e) => e.target.select() }), button3("\u9690\u85CF", () => setOnce(""))),
+    !data && h5(
+      "details",
+      null,
+      h5("summary", null, "\u7533\u8BF7\u52A0\u5165\u6216\u63A5\u53D7\u9080\u8BF7"),
+      form("\u7533\u8BF7\u52A0\u5165\u56E2\u961F", (v) => submit("sharing/requests", v), ...enrollment, field("message", "\u7533\u8BF7\u7406\u7531")),
+      form("\u6838\u5BF9\u9080\u8BF7\u5E76\u52A0\u5165", (v) => {
+        try {
+          const { token, organizationId, inviteId } = JSON.parse(v.invite);
+          submit("sharing/invites/accept", { ...v, token, organizationId, inviteId });
+        } catch {
+          setMessage("\u8BF7\u7C98\u8D34\u5B8C\u6574\u7684\u9080\u8BF7\u6750\u6599\u3002");
+        }
+      }, field("invite", "\u9080\u8BF7\u6750\u6599"), ...enrollment),
+      form("\u62D2\u7EDD\u9080\u8BF7", (v) => {
+        try {
+          const { token, organizationId, inviteId } = JSON.parse(v.invite);
+          submit("sharing/invites/decline", { email: v.email, token, organizationId, inviteId });
+        } catch {
+          setMessage("\u8BF7\u7C98\u8D34\u5B8C\u6574\u7684\u9080\u8BF7\u6750\u6599\u3002");
+        }
+      }, field("invite", "\u9080\u8BF7\u6750\u6599"), field("email", "\u90AE\u7BB1", "email"))
+    ),
     !data && h5("p", null, "\u8BF7\u5148\u767B\u5F55\u8BBF\u95EE\u4FDD\u62A4\u8D26\u6237\uFF0C\u518D\u67E5\u770B\u56E2\u961F\u3002"),
     data?.disabled && h5(
       "div",
@@ -3229,32 +3283,66 @@ function TeamPanel() {
       members.map((m) => h5(
         "div",
         { key: m.id },
-        m.displayName + " \xB7 " + m.emailNorm + " ",
+        m.displayName + " \xB7 " + m.emailNorm + (m.emailVerified === false ? " \uFF08\u90AE\u7BB1\u672A\u6838\u5B9E\uFF09 " : " "),
         m.disabledAt ? "\u5DF2\u505C\u7528" : admin ? select("role", roles, m.role, (e) => submit("members", { action: "role", principalId: m.id, role: e.target.value })) : m.role,
         admin && m.id !== prefs.principalId && button3(m.disabledAt ? "\u91CD\u65B0\u542F\u7528" : "\u505C\u7528", () => submit("members", { action: m.disabledAt ? "enable" : "disable", principalId: m.id }))
       )),
       owner && form("\u767B\u8BB0\u8D26\u6237", (v) => submit("members", { ...v, action: "register" }), ...enrollment, select("role", roles)),
-      h5(
-        "details",
-        null,
-        h5("summary", null, "\u63A5\u53D7\u56E2\u961F\u9080\u8BF7"),
-        form("\u6838\u5BF9\u9080\u8BF7\u5E76\u52A0\u5165", (v) => {
-          try {
-            const { token, organizationId, inviteId } = JSON.parse(v.invite);
-            submit("invites/accept", { ...v, token, organizationId, inviteId });
-          } catch {
-            setMessage("\u8BF7\u7C98\u8D34\u5B8C\u6574\u7684\u9080\u8BF7\u6750\u6599\u3002");
-          }
-        }, field("invite", "\u9080\u8BF7\u6750\u6599"), ...enrollment)
-      ),
-      admin && form("\u751F\u6210\u9080\u8BF7", (v) => submit("invites", { ...v, action: "create" }), field("email", "\u6536\u4EF6\u90AE\u7BB1", "email"), select("role", roles.slice(0, owner ? 2 : 1))),
+      admin && form("\u751F\u6210\u9080\u8BF7", (v) => submit("sharing/invites", v), field("email", "\u6536\u4EF6\u90AE\u7BB1", "email"), select("role", roles.slice(0, owner ? 2 : 1))),
       invites.map((i) => h5(
-        "p",
+        "div",
         { key: i.id },
-        i.emailNorm + " \xB7 " + (i.status === "pending" ? "\u5F85\u6295\u9012\u6216\u5F85\u786E\u8BA4" : i.status) + " \xB7 \u5230\u671F " + new Date(i.expiresAt).toLocaleString(),
-        i.status === "pending" && button3("\u91CD\u53D1\u6750\u6599", () => submit("invites", { action: "resend", inviteId: i.id })),
-        i.status === "pending" && button3("\u64A4\u9500", () => submit("invites", { action: "revoke", inviteId: i.id }))
+        i.emailNorm + " \xB7 " + ({ pending: "\u5F85\u6295\u9012\u6216\u5F85\u786E\u8BA4", accepted: "\u5DF2\u63A5\u53D7", revoked: "\u5DF2\u64A4\u9500", expired: "\u5DF2\u8FC7\u671F", declined: "\u5DF2\u62D2\u7EDD" }[i.status] || i.status) + " \xB7 \u5230\u671F " + new Date(i.expiresAt).toLocaleString(),
+        ["pending", "expired"].includes(i.status) && button3("\u91CD\u53D1\u6750\u6599", () => submit("sharing/invites/resend", { inviteId: i.id })),
+        i.status === "pending" && button3("\u64A4\u9500", () => submit("sharing/invites/revoke", { inviteId: i.id })),
+        owner && i.status === "pending" && form("\u53D1\u9001\u9080\u8BF7\u90AE\u4EF6\uFF08\u4EC5\u751F\u6210\u901A\u77E5\u8349\u7A3F\uFF09", (v) => submit("sharing/invites/draft", { inviteId: i.id, ...v }), field("accountId", "\u5DF2\u914D\u7F6E\u90AE\u7BB1 ID"))
       )),
+      admin && h5("h4", null, "\u5F85\u5BA1\u52A0\u5165\u7533\u8BF7\uFF08\u6279\u51C6\u524D\u8BF7\u5148\u590D\u6838\u8EAB\u4EFD\uFF09"),
+      applications.map((r) => h5(
+        "div",
+        { key: r.id },
+        r.displayName + " \xB7 " + r.emailNorm + " \uFF08\u90AE\u7BB1\u672A\u6838\u5B9E\uFF09 " + [r.kind, r.resourceId, r.message].filter(Boolean).join(" \xB7 "),
+        form("\u6279\u51C6", (v) => {
+          if (window.confirm("\u90AE\u7BB1\u6743\u5C5E\u672A\u6838\u5B9E\uFF0C\u8BF7\u786E\u8BA4\u5DF2\u6838\u5BF9\u7533\u8BF7\u4EBA\u53CA\u7533\u8BF7\u5BF9\u8C61\u3002")) submit("sharing/requests/review", { id: r.id, decision: "approve", confirmUnverified: true, ...v });
+        }, select("role", roles.slice(0, owner ? 2 : 1))),
+        button3("\u62D2\u7EDD", () => submit("sharing/requests/review", { id: r.id, decision: "reject" }))
+      )),
+      owner && h5(
+        "div",
+        null,
+        h5("h4", null, "\u79BB\u5C97\u79FB\u4EA4 \xB7 \u8BF7\u5148\u590D\u6838\u8EAB\u4EFD"),
+        form("\u9884\u89C8\u79FB\u4EA4", (v) => depart("preview", v), "\u79BB\u5C97\u6210\u5458", select("principalId", current), "\u7EE7\u4EFB\u6210\u5458", select("successorPrincipalId", current)),
+        plan && h5(
+          "div",
+          null,
+          "\u81EA\u6709 " + plan.counts.owned + " \xB7 \u5171\u4EAB " + plan.counts.shared + " \xB7 \u4F1A\u8BDD\u6750\u6599 " + plan.counts.dependencies + " \xB7 \u53C2\u4E0E " + plan.counts.participation,
+          plan.items.map((i) => h5(
+            "div",
+            { key: i.key },
+            i.key + (i.shared ? " \xB7 \u5171\u4EAB" : "") + (i.participation ? " \xB7 \u53C2\u4E0E" : ""),
+            i.dependencies.map((r) => h5("p", { key: r.resourceId }, r.kind + " \xB7 " + r.resourceId)),
+            i.owned ? select("action", [["transfer", "\u79FB\u4EA4"], ["archive", "\u5F52\u6863"], ["keep", "\u539F\u5730\u4FDD\u7559"]], i.action, (e) => setPlan({ ...plan, items: plan.items.map((r) => r === i ? { ...i, action: e.target.value } : r) })) : "\u4FDD\u7559\u539F\u4EF6\uFF0C\u79FB\u9664\u79BB\u5C97\u4EBA\u5458\u6743\u9650"
+          )),
+          plan.cursor !== null ? button3("\u4E0B\u4E00\u9875", () => depart("preview", { planId: plan.planId, cursor: plan.cursor })) : button3("\u786E\u8BA4\u6267\u884C", () => depart("execute", { planId: plan.planId, items: plan.items.map(({ key: key2, action }) => ({ key: key2, action })) }))
+        ),
+        button3("\u67E5\u770B\u6863\u6848\u548C\u5F85\u529E", () => perform(archives)),
+        history.map((record) => h5(
+          "section",
+          { key: record.id },
+          new Date(record.executedAt).toLocaleString() + " \xB7 " + record.leavingPrincipalId,
+          record.status === "pending" && button3("\u91CD\u8BD5\u5F85\u529E", () => depart("execute", { planId: record.id })),
+          record.items.map((i) => h5(
+            "div",
+            { key: i.itemId },
+            i.kind + " \xB7 " + i.resourceId + " \xB7 " + ({ pending: "\u5F85\u8DE8\u6A21\u5757\u56DE\u6267", archived: "\u5F52\u6863", restored: "\u5DF2\u6062\u590D", kept: "\u4FDD\u7559", abandoned: "\u5DF2\u653E\u5F03", done: "\u5DF2\u5904\u7406" }[i.status] || i.status),
+            i.status === "archived" && form("\u6062\u590D\u7ED9\u7EE7\u4EFB\u8005", (v) => depart("restore", { planId: record.id, itemIds: [i.itemId], ...v }), select("successorPrincipalId", current)),
+            i.status === "archived" && button3("\u653E\u5F03\u6062\u590D", () => {
+              if (window.confirm("\u786E\u8BA4\u653E\u5F03\u8BE5\u9879\u6062\u590D\uFF1F")) depart("restore", { planId: record.id, itemIds: [i.itemId], abandon: true });
+            })
+          ))
+        )),
+        button3("\u6E05\u626B\u6863\u6848", () => depart("sweep", { confirm: true }))
+      ),
       owner && form("\u5EFA\u7ACB\u7EC4", (v) => submit("groups", { ...v, action: "create" }), field("name", "\u7EC4\u540D")),
       owner && groups.length > 0 && form("\u66F4\u65B0\u7EC4\u5458", (v) => submit("groups", v), select("groupId", groups.map((g) => [g.id, g.name])), select("principalId", current), select("action", [["add", "\u52A0\u5165"], ["remove", "\u79FB\u9664"]])),
       h5("h4", null, "\u5BF9\u8C61\u6388\u6743"),
@@ -3281,6 +3369,10 @@ function TeamPanel() {
         )),
         !acl.inherited && form("\u4FDD\u5B58\u6388\u6743", (v) => submit("grants", { ...target, ...v, action: "grant" }), select("principalId", [...current, ...groups.map((g) => [g.id, "\u7EC4 \xB7 " + g.name])]), select("role", rights))
       ),
+      form("\u6309\u90AE\u7BB1\u5206\u4EAB", (v) => perform(async () => {
+        const r = await call("sharing/shares", { ...target, ...v });
+        setMessage(r.status === "pending_invitation" ? "\u6536\u4EF6\u4EBA\u5C1A\u672A\u6838\u9A8C\uFF0C\u8BF7\u5148\u9080\u8BF7\u6216\u6309\u6210\u5458\u8EAB\u4EFD\u6388\u6743\u3002" : "\u5DF2\u6388\u4E88\u5BF9\u8C61\u6743\u9650");
+      }), field("email", "\u90AE\u7BB1", "email"), select("role", rights.slice(0, 3))),
       h5("p", null, "\u5F53\u524D\u53EF\u89C1\u5BF9\u8C61 " + resources.length + " \u9879"),
       requests.filter((r) => r.status === "pending").map((r) => h5(
         "div",

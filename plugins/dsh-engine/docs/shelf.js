@@ -342,6 +342,7 @@ export function createShelfService(config = {}) {
   const db = new DatabaseSync(dbPath)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec(`
+    CREATE TABLE IF NOT EXISTS shelf_deletion_events(id TEXT PRIMARY KEY, docId TEXT NOT NULL, eventType TEXT NOT NULL, occurredAt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS document (
       id TEXT PRIMARY KEY,
       case_id TEXT,
@@ -521,12 +522,17 @@ export function createShelfService(config = {}) {
     },
 
     trashDocument(id) {
-      const cur = getRow(id)
-      if (!cur) throw new NamedApiError('not_found', `document not found: ${id}`, 404)
-      db.prepare('UPDATE document SET deleted_at = ?, updated_at = ? WHERE id = ?').run(Date.now(), Date.now(), id)
-      const trashed = getRow(id, { includeTrashed: true })
-      auditAppend({ kind: 'document_trashed', subject: trashed.id, payload: { title: trashed.title } })
-      return { trashed: true, id: trashed.id, deletedAt: trashed.deletedAt }
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const cur = getRow(id)
+        if (!cur) throw new NamedApiError('not_found', `document not found: ${id}`, 404)
+        db.prepare('UPDATE document SET deleted_at = ?, updated_at = ? WHERE id = ?').run(Date.now(), Date.now(), id)
+        const trashed = getRow(id, { includeTrashed: true })
+        auditAppend({ kind: 'document_trashed', subject: trashed.id, payload: { title: trashed.title } })
+        db.prepare("INSERT INTO shelf_deletion_events VALUES(?,?,'trash',?)").run(randomUUID(),id,new Date().toISOString())
+        db.exec('COMMIT')
+        return { trashed: true, id: trashed.id, deletedAt: trashed.deletedAt }
+      } catch(error) { db.exec('ROLLBACK'); throw error }
     },
 
     restoreDocument(id) {

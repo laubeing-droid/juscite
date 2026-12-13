@@ -42,6 +42,8 @@ import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
 import { mountAccessRoutes } from './access.js'
+import { mountSharingRoutes } from './sharing.js'
+import { mountDepartureRoutes } from './departure.js'
 import { createTeamAccessService, mountTeamRoutes } from './team-access.js'
 import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
@@ -756,6 +758,8 @@ export function apply(ctx, config = {}) {
       return response
     } } : {}) })
   mountTeamRoutes(ctx,team,access)
+  mountSharingRoutes(ctx,team,access,loopback)
+  mountDepartureRoutes(ctx,team,access,loopback)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
   registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode })

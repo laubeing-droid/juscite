@@ -3699,3 +3699,7 @@ A0374、A0377 参照 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 dili
 
 - OpenContracts 20261206_克隆，opencontractserver/document_imports/models.py 的 ChunkedUploadSession 与 ChunkedUploadPart（59–150）。Django 会话与分片生命周期按本机 Node 和既有 JSON 桥重写至 workspace/uploads.js，锁内复核状态、显式重领失败任务、原件归档与解析分离。MIT 许可沿 workspace/upstream/opencontracts/LICENSE.txt 原文。
 - workspace/material-jobs.js 与 intake-document.js、intake.js 把逐件状态接到现有本机抽取器。K0157、K0445、K0554、U0245、U0328 仅按差异约束落实本机重试、预览和草稿契约，未引入另一个模型服务或远程上传平台。版本摘要用于续传、原件重试和解析代际绑定，文本可读不代表向量、预览或案件事实已核。
+
+## P14-W04 · 邀请、申请、对象分享与离岗
+
+case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0）工作区成员原件、授权声明和改写路径见 workspace/upstream/prism-sharing/。workspace/team-access.js、sharing.js、departure.js、client/workspace-client.js 与 docs/shelf.js 同时参考 mike 72266139d777（MIT）backend/src/lib/orgs.ts、modules/orgs/orgs.retention.ts、backend/schema.sql 与 workflow-schema a2a520710e7f（AGPL-3.0）backend/src/lib/orgs.ts、modules/orgs/orgs.retention.ts 和 orgs.routes.ts。二者根许可沿用 workspace/upstream/mike/、workspace/upstream/workflow-schema/。原始资料保留在原模块，档案不自动销毁，跨模块未确认的交接保留待办。对外发行或联网前核对 AGPL 对应源码及同许可义务或另取授权。

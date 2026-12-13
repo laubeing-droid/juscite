@@ -252,23 +252,26 @@ import { Recording } from './voice/audio.ts'
   }
   function TeamPanel() {
     const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+    const [plan,setPlan]=useState(null),[history,setHistory]=useState([])
     const [once,setOnce]=useState(''),[audit,setAudit]=useState([]),[models,setModels]=useState([])
     const [target,setTarget]=useState({kind:'case',resourceId:''}),[acl,setAcl]=useState(null)
     const call=(path,body)=>homeRequest('juscite-workspace/team/'+path,body)
     async function reload(){
       const status=await access('status')
-      if(!status.authenticated){setData(null);setOnce('');setAudit([]);return}
+      if(!status.authenticated){setHistory([]);setPlan(null);setData(null);setOnce('');setAudit([]);return}
       const prefs=await call('prefs').catch(error=>{
         if(error.code==='team_not_configured'||error.payload?.error?.code==='team_not_configured')return null
         throw error
       })
       if(!prefs){setData({disabled:true});return}
+      if(data?.prefs?.principalId!==prefs.principalId){setPlan(null);setHistory([])}
       const admin=['owner','admin'].includes(prefs.role)
       const [{members},{requests},{keys},{invites},{events},{resources},{groups}]=await Promise.all([
-        call('members'),call('access-requests'),call('api-keys'),admin?call('invites'):{invites:[]},
+        call('members'),call('access-requests'),call('api-keys'),admin?call('sharing/invites'):{invites:[]},
         admin?call('audit'):{events:[]},call('grants'),admin?call('groups'):{groups:[]},
       ])
-      setData({prefs,admin,members,requests,keys,invites,resources,groups})
+      const applications=admin?(await call('sharing/requests')).requests:[]
+      setData({prefs,admin,members,requests,keys,invites,resources,groups,applications})
       setAudit(events)
       if(admin){
         const res=await window.dsGui.runtimeRequest('/v1/runtime/models','GET')
@@ -281,7 +284,7 @@ import { Recording } from './voice/audio.ts'
       try{await fn()}catch(error){setMessage(error.message)}finally{setBusy(false)}
     }
     useEffect(()=>{
-      const clear=()=>{setData(null);setOnce('');setAudit([]);setAcl(null)}
+      const clear=()=>{setPlan(null);setHistory([]);setData(null);setOnce('');setAudit([]);setAcl(null)}
       window.addEventListener(accessExpiredEvent,clear)
       return ()=>window.removeEventListener(accessExpiredEvent,clear)
     },[])
@@ -290,6 +293,11 @@ import { Recording } from './voice/audio.ts'
       if(value.secret)setOnce(value.secret)
       if(value.token)setOnce(JSON.stringify({organizationId:value.organizationId,inviteId:value.inviteId,token:value.token,expiresAt:value.expiresAt}))
       await reload()
+      if(value.delivery==='queued'||value.delivery==='failed'){
+        setMessage(value.delivery==='queued'?'queued · 邀请通知已存为草稿，未发送，请另行安全交付令牌。':'failed · 草稿未保存，邀请材料仍待投递。')
+        return
+      }
+      if(path==='sharing/requests'){setMessage('申请已提交，邮箱未核验，等待管理员审核。');return}
       setMessage(value.token?'邀请待手动投递，请通过安全渠道交给指定收件人。':'已保存')
     })
     const button=(text,fn)=>h('button',{type:'button',style:control,onClick:fn,disabled:busy},text)
@@ -301,7 +309,21 @@ import { Recording } from './voice/audio.ts'
       ...children,h('button',{type:'submit',style:control,disabled:busy},title))
     const roles=[['member','成员'],['admin','管理员'],['owner','所有者']]
     const rights=[['viewer','只读'],['editor','编辑'],['owner','管理授权'],['deny','拒绝']]
-    const {admin,prefs,members,requests,invites,resources,groups,keys}=data??{}
+    const {admin,prefs,members,requests,invites,resources,groups,keys,applications}=data??{}
+    const archives=async()=>setHistory((await call('departures/preview',{history:true})).plans)
+    const depart=(action,input)=>perform(async()=>{
+      if(action==='execute'&&!window.confirm('确认停用离岗账户并按清单移交？跨模块项目需单独确认。'))return
+      if(action==='sweep'&&!window.confirm('只清除已恢复或已放弃且无引用的档案记录。确认继续？'))return
+      const result=await call('departures/'+action,input)
+      if(action==='preview'){
+        setPlan(input.planId?{...result,items:[...plan.items,...result.items]}:result)
+        return
+      }
+      setPlan(null)
+      await archives()
+      await reload()
+      setMessage(action==='sweep'?'已清理 '+result.removed+' 条档案记录':result.status==='pending'?'团队权限已处理，跨模块移交待回执。':'已处理')
+    })
     const owner=prefs?.role==='owner'
     const enrollment=[field('displayName','姓名'),field('email','邮箱','email'),field('username','登录名'),
       field('password','口令','password'),field('confirmPassword','确认口令','password')]
@@ -312,26 +334,51 @@ import { Recording } from './voice/audio.ts'
       h('h3',null,'团队协作'),button('查看或刷新团队',()=>perform(reload)),
       message&&h('p',{role:'status'},message),
       once&&h('div',null,h('strong',null,'仅本次显示，请立即妥善保存'),h('textarea',{value:once,readOnly:true,onFocus:e=>e.target.select()}),button('隐藏',()=>setOnce(''))),
+      !data&&h('details',null,h('summary',null,'申请加入或接受邀请'),
+        form('申请加入团队',v=>submit('sharing/requests',v),...enrollment,field('message','申请理由')),
+        form('核对邀请并加入',v=>{
+          try {
+            const {token,organizationId,inviteId}=JSON.parse(v.invite)
+            submit('sharing/invites/accept',{...v,token,organizationId,inviteId})
+          } catch {setMessage('请粘贴完整的邀请材料。')}
+        },field('invite','邀请材料'),...enrollment),
+        form('拒绝邀请',v=>{
+          try {const {token,organizationId,inviteId}=JSON.parse(v.invite);submit('sharing/invites/decline',{email:v.email,token,organizationId,inviteId})}
+          catch {setMessage('请粘贴完整的邀请材料。')}
+        },field('invite','邀请材料'),field('email','邮箱','email'))),
       !data&&h('p',null,'请先登录访问保护账户，再查看团队。'),
       data?.disabled&&h('div',null,h('p',null,'未启用团队协作。请先在访问保护中完成身份复核。'),
         form('启用本机团队',values=>submit('enable',values),field('email','所有者邮箱','email'))),
       prefs&&h('fieldset',{disabled:busy},
         h('legend',null,roles.find(([id])=>id===prefs.role)?.[1]+' · 团队成员'),
-        members.map(m=>h('div',{key:m.id},m.displayName+' · '+m.emailNorm+' ',
+        members.map(m=>h('div',{key:m.id},m.displayName+' · '+m.emailNorm+(m.emailVerified===false?' （邮箱未核实） ':' '),
           m.disabledAt?'已停用':admin?select('role',roles,m.role,e=>submit('members',{action:'role',principalId:m.id,role:e.target.value})):m.role,
           admin&&m.id!==prefs.principalId&&button(m.disabledAt?'重新启用':'停用',()=>submit('members',{action:m.disabledAt?'enable':'disable',principalId:m.id})))),
         owner&&form('登记账户',v=>submit('members',{...v,action:'register'}),...enrollment,select('role',roles)),
-        h('details',null,h('summary',null,'接受团队邀请'),
-          form('核对邀请并加入',v=>{
-            try {
-              const {token,organizationId,inviteId}=JSON.parse(v.invite)
-              submit('invites/accept',{...v,token,organizationId,inviteId})
-            } catch {setMessage('请粘贴完整的邀请材料。')}
-          },field('invite','邀请材料'),...enrollment)),
-        admin&&form('生成邀请',v=>submit('invites',{...v,action:'create'}),field('email','收件邮箱','email'),select('role',roles.slice(0,owner?2:1))),
-        invites.map(i=>h('p',{key:i.id},i.emailNorm+' · '+(i.status==='pending'?'待投递或待确认':i.status)+' · 到期 '+new Date(i.expiresAt).toLocaleString(),
-          i.status==='pending'&&button('重发材料',()=>submit('invites',{action:'resend',inviteId:i.id})),
-          i.status==='pending'&&button('撤销',()=>submit('invites',{action:'revoke',inviteId:i.id})))),
+        admin&&form('生成邀请',v=>submit('sharing/invites',v),field('email','收件邮箱','email'),select('role',roles.slice(0,owner?2:1))),
+        invites.map(i=>h('div',{key:i.id},i.emailNorm+' · '+({pending:'待投递或待确认',accepted:'已接受',revoked:'已撤销',expired:'已过期',declined:'已拒绝'}[i.status]||i.status)+' · 到期 '+new Date(i.expiresAt).toLocaleString(),
+          ['pending','expired'].includes(i.status)&&button('重发材料',()=>submit('sharing/invites/resend',{inviteId:i.id})),
+          i.status==='pending'&&button('撤销',()=>submit('sharing/invites/revoke',{inviteId:i.id})),
+          owner&&i.status==='pending'&&form('发送邀请邮件（仅生成通知草稿）',v=>submit('sharing/invites/draft',{inviteId:i.id,...v}),field('accountId','已配置邮箱 ID')))),
+        admin&&h('h4',null,'待审加入申请（批准前请先复核身份）'),
+        applications.map(r=>h('div',{key:r.id},r.displayName+' · '+r.emailNorm+' （邮箱未核实） '+[r.kind,r.resourceId,r.message].filter(Boolean).join(' · '),
+          form('批准',v=>{if(window.confirm('邮箱权属未核实，请确认已核对申请人及申请对象。'))submit('sharing/requests/review',{id:r.id,decision:'approve',confirmUnverified:true,...v})},select('role',roles.slice(0,owner?2:1))),
+          button('拒绝',()=>submit('sharing/requests/review',{id:r.id,decision:'reject'})))),
+        owner&&h('div',null,h('h4',null,'离岗移交 · 请先复核身份'),
+          form('预览移交',v=>depart('preview',v),'离岗成员',select('principalId',current),'继任成员',select('successorPrincipalId',current)),
+          plan&&h('div',null,'自有 '+plan.counts.owned+' · 共享 '+plan.counts.shared+' · 会话材料 '+plan.counts.dependencies+' · 参与 '+plan.counts.participation,
+            plan.items.map(i=>h('div',{key:i.key},i.key+(i.shared?' · 共享':'')+(i.participation?' · 参与':''),
+              i.dependencies.map(r=>h('p',{key:r.resourceId},r.kind+' · '+r.resourceId)),
+              i.owned?select('action',[['transfer','移交'],['archive','归档'],['keep','原地保留']],i.action,e=>setPlan({...plan,items:plan.items.map(r=>r===i?{...i,action:e.target.value}:r)})):'保留原件，移除离岗人员权限')),
+            plan.cursor!==null?button('下一页',()=>depart('preview',{planId:plan.planId,cursor:plan.cursor})):
+              button('确认执行',()=>depart('execute',{planId:plan.planId,items:plan.items.map(({key,action})=>({key,action}))}))),
+          button('查看档案和待办',()=>perform(archives)),
+          history.map(record=>h('section',{key:record.id},new Date(record.executedAt).toLocaleString()+' · '+record.leavingPrincipalId,
+            record.status==='pending'&&button('重试待办',()=>depart('execute',{planId:record.id})),
+            record.items.map(i=>h('div',{key:i.itemId},i.kind+' · '+i.resourceId+' · '+({pending:'待跨模块回执',archived:'归档',restored:'已恢复',kept:'保留',abandoned:'已放弃',done:'已处理'}[i.status]||i.status),
+              i.status==='archived'&&form('恢复给继任者',v=>depart('restore',{planId:record.id,itemIds:[i.itemId],...v}),select('successorPrincipalId',current)),
+              i.status==='archived'&&button('放弃恢复',()=>{if(window.confirm('确认放弃该项恢复？'))depart('restore',{planId:record.id,itemIds:[i.itemId],abandon:true})}))))),
+          button('清扫档案',()=>depart('sweep',{confirm:true}))),
         owner&&form('建立组',v=>submit('groups',{...v,action:'create'}),field('name','组名')),
         owner&&groups.length>0&&form('更新组员',v=>submit('groups',v),select('groupId',groups.map(g=>[g.id,g.name])),select('principalId',current),select('action',[['add','加入'],['remove','移除']])) ,
         h('h4',null,'对象授权'),
@@ -344,6 +391,10 @@ import { Recording } from './voice/audio.ts'
           acl.grants.map(g=>h('p',{key:g.principalId},(current.find(([id])=>id===g.principalId)?.[1]??g.principalId)+' · '+g.role,
             !acl.inherited&&button('撤销授权',()=>submit('grants',{...target,principalId:g.principalId,action:'revoke'})))),
           !acl.inherited&&form('保存授权',v=>submit('grants',{...target,...v,action:'grant'}),select('principalId',[...current,...groups.map(g=>[g.id,'组 · '+g.name])]),select('role',rights))),
+        form('按邮箱分享',v=>perform(async()=>{
+          const r=await call('sharing/shares',{...target,...v})
+          setMessage(r.status==='pending_invitation'?'收件人尚未核验，请先邀请或按成员身份授权。':'已授予对象权限')
+        }),field('email','邮箱','email'),select('role',rights.slice(0,3))),
         h('p',null,'当前可见对象 '+resources.length+' 项'),
         requests.filter(r=>r.status==='pending').map(r=>h('div',{key:r.id},r.kind+' · '+r.resourceId+' · '+r.principalId,
           form('批准',v=>submit('access-requests',{...v,id:r.id,action:'approve'}),select('role',rights.slice(0,2))),

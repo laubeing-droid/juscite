@@ -26,6 +26,9 @@ export function createTeamAccessService({dataDir}) {
   const directory = join(resolve(dataDir),'modules')
   const file = join(directory,'team-access.sqlite')
   let db, keys, closed = false
+  const extensions=new Map()
+  const context=()=>({disableAccount,get,all,run,member,register,audit,resource,roleFor,allowed,grant,required,emailOf,fail,
+    schema:sql=>db.exec(sql), objectOf})
   function open(create=false) {
     if (closed) fail('team_unavailable',503)
     if (db) return true
@@ -128,6 +131,15 @@ export function createTeamAccessService({dataDir}) {
     audit(actor,'grant',row,before,{principalId:target,role})
     return {principalId:target,role}
   }
+  function disableAccount(id){
+    run('UPDATE principals SET disabledAt=? WHERE id=?',Date.now(),id)
+    run('DELETE FROM group_members WHERE principalId=?',id)
+    run('DELETE FROM resource_acls WHERE principalId=?',id)
+    run('UPDATE api_keys SET revokedAt=? WHERE principalId=?',Date.now(),id)
+    run("UPDATE access_requests SET status='revoked' WHERE principalId=? AND status='pending'",id)
+    run("UPDATE invites SET status='revoked' WHERE issuedBy=? AND status='pending'",id)
+    run("UPDATE private_opens SET closedAt=? WHERE principalId=? AND closedAt IS NULL",Date.now(),id)
+  }
   function dispatch(route,method,input,session,account) {
     if (route==='enable' && (!session.localOwner || !session.stepUp)) fail('access_step_up_required',403)
     if (!open(route==='enable')) fail('team_not_configured',404)
@@ -145,6 +157,8 @@ export function createTeamAccessService({dataDir}) {
       }
       if (!prefs) fail('team_not_configured',404)
       if (input.organizationId!==undefined && input.organizationId!==prefs.organizationId) fail('team_not_found',404)
+      if (extensions.has(route)) return extensions.get(route)({input,session,account,prefs,write,
+        actor:session?member(session.principalId):null})
       if (route==='invites/accept') {
         const invite = get('SELECT * FROM invites WHERE tokenHash=?',keyDigest(required(input.token)))
         if (!invite || invite.emailNorm!==emailOf(input.email) || invite.expiresAt<=Date.now() ||
@@ -155,6 +169,7 @@ export function createTeamAccessService({dataDir}) {
         if (issuer.role!=='owner' && !(issuer.role==='admin' && invite.role==='member')) fail('team_invite_invalid',403)
         const joined = register(account.id,input.displayName,invite.emailNorm,invite.role,account)
         run("UPDATE invites SET status='accepted',acceptedBy=? WHERE id=?",joined.id,invite.id)
+        if (extensions.has('invite-scope')) extensions.get('invite-scope')({invite,issuer,joined})
         audit(joined,'join')
         return {id:joined.id,status:'accepted'}
       }
@@ -208,7 +223,11 @@ export function createTeamAccessService({dataDir}) {
           allowMemberExports:!!policy.allowMemberExports,allowMemberDeletes:!!policy.allowMemberDeletes}
       }
       if (route==='members' || route==='principals') {
-        if (!write) return {members:all(memberQuery+' ORDER BY p.createdAt')}
+        if (!write) {
+          const unverified=new Set(get("SELECT 1 FROM sqlite_master WHERE name='team_applications'")?
+            all('SELECT principalId FROM team_applications WHERE principalId IS NOT NULL').map(d=>d.principalId):[])
+          return {members:all(memberQuery+' ORDER BY p.createdAt').map(m=>unverified.has(m.id)?{...m,emailVerified:false}:m)}
+        }
         if (input.action==='register') {
           elevated()
           manage(input.role)
@@ -233,11 +252,8 @@ export function createTeamAccessService({dataDir}) {
               get(memberQuery+" WHERE m.role='owner' AND p.disabledAt IS NULL AND p.id<>?",user.id)===undefined) fail('team_last_owner',409)
           if (disable) {
             if (user.id===prefs.localAccount) fail('team_local_account_required',409)
-            run('UPDATE principals SET disabledAt=? WHERE id=?',Date.now(),user.id)
-            run('DELETE FROM group_members WHERE principalId=?',user.id)
-            run('DELETE FROM resource_acls WHERE principalId=?',user.id)
-            run('UPDATE api_keys SET revokedAt=? WHERE principalId=?',Date.now(),user.id)
-            run("UPDATE access_requests SET status='revoked' WHERE principalId=? AND status='pending'",user.id)
+            extensions.get('before-disable')?.({actor,user})
+            disableAccount(user.id)
           } else run('UPDATE memberships SET role=? WHERE principalId=?',input.role,user.id)
           run("UPDATE invites SET status='revoked' WHERE issuedBy=? AND status='pending'",user.id)
         }
@@ -264,9 +280,10 @@ export function createTeamAccessService({dataDir}) {
       }
       if (route==='invites') {
         if (!manager) fail('team_forbidden',403)
-        if (!write) return {invites:all('SELECT id,emailNorm,role,generation,status,expiresAt,createdAt FROM invites ORDER BY createdAt DESC')}
+        if (!write) return {invites:all('SELECT id,emailNorm,role,generation,status,expiresAt,createdAt FROM invites ORDER BY createdAt DESC')
+          .map(i=>i.status==='pending' && i.expiresAt<=Date.now()?{...i,status:'expired'}:i)}
         const now=Date.now(), expiresAt=now+14*86400000
-        const token=randomBytes(24).toString('base64url')
+        const token=randomBytes(32).toString('base64url')
         let id
         if (input.action==='create') {
           manage(input.role)
@@ -281,6 +298,8 @@ export function createTeamAccessService({dataDir}) {
           const invite=get("SELECT * FROM invites WHERE id=? AND status='pending'",id)
           if (!invite) fail('team_not_found',404)
           manage(invite.role)
+          if(input.action==='resend' && invite.issuedBy!==actor.id &&
+            get("SELECT 1 FROM sqlite_master WHERE name='invite_scopes'") && get("SELECT 1 FROM invite_scopes WHERE inviteId=?",id))fail('team_forbidden',403)
           if (input.action==='revoke') {
             run("UPDATE invites SET status='revoked' WHERE id=?",id)
             audit(actor,'invite.revoke',{},null,{id})
@@ -288,6 +307,10 @@ export function createTeamAccessService({dataDir}) {
           }
           if (input.action!=='resend') fail('team_action_invalid')
           run('UPDATE invites SET tokenHash=?,generation=generation+1,expiresAt=?,issuedBy=? WHERE id=?',keyDigest(token),expiresAt,actor.id,id)
+        }
+        if(input.action==='create' && input.resourceScope!==undefined){
+          if(!extensions.has('scope-invite')) fail('team_scope_invalid')
+          extensions.get('scope-invite')({actor,id,scope:input.resourceScope})
         }
         audit(actor,'invite.'+input.action,{},null,{id})
         return {inviteId:id,organizationId:prefs.organizationId,token,expiresAt,delivery:'manual_pending'}
@@ -340,6 +363,8 @@ export function createTeamAccessService({dataDir}) {
           return {id:actor.id}
         }
         const target=input.email?get('SELECT id FROM principals WHERE emailNorm=?',emailOf(input.email))?.id:required(input.principalId)
+        if(input.email && get("SELECT 1 FROM sqlite_master WHERE name='team_applications'") &&
+          get("SELECT 1 FROM team_applications WHERE principalId=?",target??null))fail('team_not_found',404)
         if (!target) fail('team_not_found',404)
         if (input.action==='grant' && !Object.hasOwn(actions,input.role)) fail('team_role_invalid')
         return grant(actor,row,target,input.action==='revoke'?null:input.role)
@@ -372,6 +397,11 @@ export function createTeamAccessService({dataDir}) {
 
   return {
     dispatch, config,
+    extend(factory) {
+      const handlers=factory(context())
+      for(const [name,handler] of Object.entries(handlers)) extensions.set(name,handler)
+      return handlers
+    },
     checkInvite(input) {
       const prefs=config()
       if (!prefs || prefs.organizationId!==input.organizationId ||
@@ -409,7 +439,12 @@ export function mountTeamRoutes(ctx,service,access) {
     grants:['GET','POST'], authorize:['POST'], audit:['GET'], prefs:['GET','POST'],
     policy:['GET','POST'], scope:['POST'], 'api-keys':['GET','POST'], login:['POST'], logout:['POST'], 'step-up':['POST'],
   }
-  const reply = (body,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}})
+  mountTeamEndpoints(ctx,service,access,routes)
+  ctx.effect(()=>()=>service.close())
+}
+
+export function mountTeamEndpoints(ctx,service,access,routes,after) {
+  const reply = (body,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store','referrer-policy':'no-referrer'}})
   for (const [route,methods] of Object.entries(routes)) ctx.effect(()=>ctx.connection.fetch.register({
     path:prefix+route,methods,requestBody:'buffered',
     async fetch(request) {
@@ -427,10 +462,15 @@ export function mountTeamRoutes(ctx,service,access) {
           return access.handle(new Request(new URL('/api/juscite-workspace/access/'+route,url),
             {method:'POST',headers:request.headers,body:await request.text()}))
         }
-        const accepting=route==='invites/accept'
-        let identity=key || (accepting ? null : await access.authorizeRequest(request))
-        if (!accepting && !key && !identity?.authenticated) fail('access_login_required',401)
-        const input=write ? await request.json() : Object.fromEntries(url.searchParams)
+        const accepting=['invites/accept','sharing/invites/accept','sharing/invites/by-id/accept'].includes(route)
+        const receipt=accepting || ['sharing/invites/view','sharing/invites/decline','sharing/invites/by-id/decline'].includes(route)
+        const applying=write && route==='sharing/requests'
+        let identity=key || (receipt ? null : await access.authorizeRequest(request))
+        if (applying && (!service.config() || identity?.status===503))fail('team_unavailable',503)
+        if (applying && identity?.authenticated) fail('team_already_joined',409)
+        if (!receipt && !applying && !key && !identity?.authenticated) fail('access_login_required',401)
+        if (applying) identity=null
+        let input=write ? await request.json() : Object.fromEntries(url.searchParams)
         if (!input || typeof input!=='object' || Array.isArray(input)) fail('team_input_invalid')
         if (input.scope==='personal' && route!=='scope') fail('team_scope_invalid')
         if (route==='invites' && Array.isArray(input.emails)) {
@@ -443,15 +483,30 @@ export function mountTeamRoutes(ctx,service,access) {
         }
         const enrolling=write && (route==='members' || route==='principals') && input.action==='register'
         if (enrolling && (identity.teamRole!=='owner'||!identity.stepUp)) fail('team_forbidden',403)
+        let target=route
+        if(receipt && route.startsWith('sharing/')) {
+          const invite=service.dispatch('sharing/invites/view','POST',input,null)
+          if (route.includes('/by-id/') && !input.inviteId) fail('invite_invalid',403)
+          input={...input,inviteId:invite.inviteId,organizationId:invite.organizationId}
+          if(accepting) target='invites/accept'
+        }
         if (accepting) service.checkInvite(input)
-        const account=accepting || enrolling ? await access.prepareMember(input) : undefined
-        if (!accepting && !key && write) {
+        const account=applying || accepting || enrolling ? await access.prepareMember(input) : undefined
+        if (!receipt && !applying && !key && write) {
           const live=await access.authorizeRequest(request)
           if (!live.authenticated || live.principalId!==identity.principalId) fail('access_login_required',401)
           identity=live
         }
         request.signal.throwIfAborted()
-        const result=service.dispatch(route,request.method,input,identity,account)
+        if(route==='sharing/invites') {
+          target='invites'
+          if(write) input={...input,role:input.role??'member',action:'create'}
+        } else if(['sharing/invites/revoke','sharing/invites/resend'].includes(route)){
+          target='invites'
+          input={...input,action:route.split('/').at(-1)}
+        }
+        const result=service.dispatch(target,request.method,input,identity,account)
+        if(after) await after(route,result,request)
         if (result.denied) fail('team_not_found',404)
         if (write && (route==='members'||route==='principals') && input.action==='disable') access.revokePrincipal(result.id)
         return reply({ok:true,...result})
@@ -461,5 +516,4 @@ export function mountTeamRoutes(ctx,service,access) {
       }
     },
   }))
-  ctx.effect(()=>()=>service.close())
 }
