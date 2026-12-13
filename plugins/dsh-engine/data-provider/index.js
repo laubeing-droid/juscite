@@ -49,7 +49,7 @@
  * 的关联域 = @juscite/dsh-schedule-links（links/reminders 自有库），聚合不在
  * 本件范围。
  *
- * 只读纪律：本包零存储、零写路由；上游读路由的写面（POST/PATCH/DELETE）不桥接。
+ * 原聚合路由只读；单独登记的权威源入口通过案件原件面持久化。
  *
  * @module @juscite/dsh-data-provider
  */
@@ -57,10 +57,9 @@
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-data-provider'
 
-/** The authenticated API channel (G2). No model tools: the catalog stays at the
- * 步4 baseline (41 juscite-dsh records) - the read face is for plugin/IPC
- * consumers, not the model. */
-export const inject = ['connection']
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { mountAuthority } from './authority.js'
+export const inject = ['connection','tools']
 
 // #124 案件域搬迁批1b：cases 上游=插件承接面（经 plugin-api 分派行；形状零变）。
 const CASES_SOURCE = '/v1/dsh/plugin-api/api/juscite-cases'
@@ -181,6 +180,7 @@ export async function dashboardProjection(readOwner,now=new Date()) {
 export function apply(ctx, config) {
   /** Base is resolved lazily per request (see resolveRuntimeBase comment). */
   const base = () => resolveRuntimeBase(config)
+  mountAuthority(ctx,defineTool,base)
 
   /**
    * Register one read-only JSON route on the shared API channel. The G2

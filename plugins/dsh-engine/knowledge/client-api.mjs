@@ -335,6 +335,30 @@ export function knowledgeClientRoutes(ks, materials) {
           pid: (await ks.probe()).pid });
       },
     },
+    route('/authority-source', guard(async request => {
+      const {caseId,ids} = await readBody(request)
+      if (typeof caseId !== 'string' || !caseId.trim() || !Array.isArray(ids) || !ids.length || ids.length > 2 ||
+          ids.some(id => typeof id !== 'string' || !/^ev_[0-9a-f-]{36}$/.test(id))) throw new Error('authority_source_invalid')
+      const url = new URL('/v1/dsh/plugin-api/api/juscite-cases/evidence',process.env.JUSCITE_RUNTIME_URL)
+      if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw new Error('authority_loopback_required')
+      url.searchParams.set('caseId',caseId)
+      const headers = {cookie:request.headers.get('cookie') || ''}
+      if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = 'Bearer '+process.env.JUSCITE_RUNTIME_TOKEN
+      const response = await fetch(url,{headers,redirect:'error',signal:request.signal})
+      if (!response.ok) throw new Error('authority_source_unavailable')
+      const {evidence} = await response.json()
+      const files = ids.map(id => {
+        const row = evidence.find(r => r.id === id && r.caseId === caseId)
+        if (!row || !/^authority:(?:usc-\d+:[\da-z-]+@\d+\/\d+|cfr-\d+:\d+\.[\da-z-]+@\d{4}-\d\d-\d\d|fedreg:\d+\.\d+@\d{4}-\d+)$/i.test(row.tag))
+          throw new Error('authority_source_mismatch')
+        return {filename:id+'.txt',encoding:'utf8',content:JSON.stringify({
+          originalId:id,caseId,source:row.tag,sha256:row.sha256,status:'unknown',verified:false,
+        })}
+      })
+      const wiki_id = await ks.ensureWiki()
+      await ks.call('/wiki/raw/write',{team_id:'local',wiki_id,files})
+      return json({ok:true,ids,wiki_id,ingested:false})
+    })),
     route('/upload', upload),
     route('/search', search),
     route('/pages/read', pagesRead),
