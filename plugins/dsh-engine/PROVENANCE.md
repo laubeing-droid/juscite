@@ -3703,3 +3703,8 @@ A0374、A0377 参照 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 dili
 ## P14-W04 · 邀请、申请、对象分享与离岗
 
 case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0）工作区成员原件、授权声明和改写路径见 workspace/upstream/prism-sharing/。workspace/team-access.js、sharing.js、departure.js、client/workspace-client.js 与 docs/shelf.js 同时参考 mike 72266139d777（MIT）backend/src/lib/orgs.ts、modules/orgs/orgs.retention.ts、backend/schema.sql 与 workflow-schema a2a520710e7f（AGPL-3.0）backend/src/lib/orgs.ts、modules/orgs/orgs.retention.ts 和 orgs.routes.ts。二者根许可沿用 workspace/upstream/mike/、workspace/upstream/workflow-schema/。原始资料保留在原模块，档案不自动销毁，跨模块未确认的交接保留待办。对外发行或联网前核对 AGPL 对应源码及同许可义务或另取授权。
+
+## P14-W07 · 集成目录、消息渠道与组织 Webhook
+
+- A0551 / A0552 · response-schema/response-schema @ a3fcaaf5a08baf1fc1cbd1fca8898f11e1ec2e02（AGPL-3.0），lib/response-schema_doc/{integrations,webhooks}、workers/webhook_worker.ex。核对 provider、事件、HMAC 与投递生命周期，独立编写 workspace/integrations.js、webhooks.js 及目录，来源详情及原许可随 workspace/assets 打包。
+- A0655 · agentor-ref 3.0.6 的 messaging-BN7xedfa.js、webhooks-C4jtPQxR.js 仅观察交互行为，未移植其程序、图标或依赖。workspace/client/integrations-client.js 使用宿主 React 和同一注册表。未接入厂商服务或其他模型。

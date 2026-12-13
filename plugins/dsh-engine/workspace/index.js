@@ -688,6 +688,14 @@ const RESEARCH_SCHEMA = {
  * Register the workspace plugin: the tools and the HTTP API.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
+import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
+import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
+
+let integrations, hooks
+export const registerHandler = (provider, handler) => integrations.registerHandler(provider, handler)
+export const receiveIntegrationEvent = (provider, event, profileId) => integrations.inbound(provider, event, profileId)
+export const webhookEmitter = (event, payload) => hooks.emitEvent(event, payload)
+
 export function apply(ctx, config = {}) {
   // 重启恢复：loadMaterialStates 内部已处理读写失败（不 reject），不阻塞插件注册
   void loadMaterialStates()
@@ -762,6 +770,19 @@ export function apply(ctx, config = {}) {
   mountDepartureRoutes(ctx,team,access,loopback)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
+  const connection = { dataDir, keychain:ctx.keychain, assertOutbound:domain => ctx.connection.assertOutbound(domain) }
+  const authorize = integrationAccess(team, access)
+  const registry = createIntegrationsService({ ...connection, currentScope:() => team.config()?.organizationId || 'personal' })
+  const webhooks = createWebhooksService({ ...connection, registry })
+  integrations = registry
+  hooks = webhooks
+  mountIntegrationsRoutes(ctx, { service:registry, authorize })
+  mountWebhookRoutes(ctx, { service:webhooks, authorize })
+  ctx.effect(() => () => {
+    if (hooks === webhooks) hooks = integrations = undefined
+    webhooks.close()
+    registry.close()
+  })
   registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode })
   const privacyService = mountPrivacyRoutes(ctx, { documentReview })
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })

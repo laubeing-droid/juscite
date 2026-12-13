@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "providers": [
+    {
+      "provider": "slack",
+      "label": "Slack",
+      "category": "communication",
+      "configSchema": {
+        "bot_token": "secret",
+        "signing_secret": "secret"
+      },
+      "events": [
+        "document.signed",
+        "document.created"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "docusign",
+      "label": "DocuSign",
+      "category": "document_management",
+      "configSchema": {
+        "client_id": "public",
+        "client_secret": "secret",
+        "redirect_uri": "secret"
+      },
+      "events": [
+        "envelope.signed",
+        "envelope.sent"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "documenso",
+      "label": "Documenso",
+      "category": "document_management",
+      "configSchema": {
+        "token": "secret"
+      },
+      "events": [
+        "envelope.signed",
+        "envelope.sent"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "okta",
+      "label": "Okta",
+      "category": "authentication",
+      "configSchema": {
+        "domain": "public",
+        "client_id": "public",
+        "api_token": "secret",
+        "client_secret": "secret"
+      },
+      "events": [
+        "user.created",
+        "user.deactivated"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "google_drive",
+      "label": "Google Drive",
+      "category": "file_sharing",
+      "configSchema": {
+        "client_id": "public",
+        "client_secret": "secret",
+        "redirect_uri": "secret"
+      },
+      "events": [],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "zapier",
+      "label": "Zapier",
+      "category": "automation",
+      "configSchema": {
+        "webhook_url": "secret",
+        "api_key": "secret"
+      },
+      "events": [
+        "document.created",
+        "document.updated",
+        "document.signed"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    }
+  ],
+  "channels": [
+    {
+      "provider": "dingtalk",
+      "label": "钉钉",
+      "category": "channel",
+      "configSchema": {
+        "app_id": "public",
+        "app_secret": "secret"
+      },
+      "events": [
+        "message.received"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "wecom",
+      "label": "企业微信",
+      "category": "channel",
+      "configSchema": {
+        "corp_id": "public",
+        "secret": "secret"
+      },
+      "events": [
+        "message.received"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    },
+    {
+      "provider": "feishu",
+      "label": "飞书",
+      "category": "channel",
+      "configSchema": {
+        "app_id": "public",
+        "app_secret": "secret"
+      },
+      "events": [
+        "message.received"
+      ],
+      "capabilities": {
+        "authorize": false,
+        "refresh": false,
+        "revoke": false
+      },
+      "handlerImplemented": false
+    }
+  ]
+}

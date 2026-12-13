@@ -17,7 +17,10 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "assets",
     "index.js",
+    "integrations.js",
+    "webhooks.js",
     "profile.js",
     "composer-refine.js",
     "sessions.js",

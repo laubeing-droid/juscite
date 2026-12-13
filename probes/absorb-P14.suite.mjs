@@ -1259,3 +1259,330 @@ section('P14-W04','团队邀请、申请、权限回收与离岗档案',async()=
     assert.equal(drafts.length,2)
   } finally {db?.close();shelf?.close();await rig.close()}
 })
+
+section('P14-W07','集成目录、渠道配对与组织 Webhook 投递账',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module'),{join}=await import('node:path')
+  const {readFileSync,existsSync}=await import('node:fs')
+  const {createServer}=await import('node:http'),{createHmac}=await import('node:crypto')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {createIntegrationsService,integrationAccess}=await import('../plugins/dsh-engine/workspace/integrations.js')
+  const {createWebhooksService,webhookBody}=await import('../plugins/dsh-engine/workspace/webhooks.js')
+  const rig=await absorbRig({plugins:['workspace']})
+  let hooks,registry,receiver
+  try {
+    const api=async(path,input)=>(await rig.api(path,input,'workspace')).data
+    const items=await api('/integrations/list')
+    assert.equal(items.length,9)
+    assert.equal(items.filter(p=>p.category==='channel').length,3)
+    assert.ok(items.every(p=>!p.enabled&&p.status==='not_implanted'))
+    assert.deepEqual((await api('/webhooks/list')).hooks,[])
+    assert.equal((await rig.request('/webhooks/emit',{event:'document.created'},'workspace')).status,403)
+
+    const team={config:()=>({organizationId:'org'}),verify:()=>undefined}
+    let identity={ok:true,enabled:false,authenticated:false}
+    const authorize=integrationAccess(team,{authorizeRequest:async()=>identity})
+    await assert.rejects(authorize({},true),/team_forbidden/)
+    identity={ok:true,authenticated:true,teamRole:'member'}
+    await assert.rejects(authorize({},true),/team_forbidden/)
+    identity.teamRole='owner'
+    assert.equal(await authorize({},true),'org')
+    for (const {provider,events} of items) {
+      assert.equal((await api('/integrations/enable',{provider})).status,'not_implanted')
+      if(events.length) assert.deepEqual((await api('/integrations/subscribe',{provider,enabled:true,event:events[0]})).subscriptions,[events[0]])
+      assert.equal((await api('/integrations/refresh',{provider})).lastError,'refresh_not_implemented')
+      assert.equal((await api('/integrations/disable',{provider})).enabled,false)
+    }
+    assert.equal((await rig.request('/integrations/subscribe',{provider:'slack',event:'invalid',enabled:true},'workspace')).status,400)
+    const scope={caseIds:['case-1','case-2'],fields:['caseId','status']}, event='document.created'
+    const initial={scope,events:[event],url:'https://example.invalid/secret'}
+    assert.equal((await rig.request('/webhooks/create',initial,'workspace')).status,503)
+    const memory=new Map(), keychain={get:async k=>memory.get(k),set:async(k,v)=>memory.set(k,v),delete:async k=>memory.delete(k)}
+    let tenant='personal',mode='ok',refreshCount=0,scenario='expired',aborts=0,polls=0
+    const dataDir=join(rig.root,'synthetic-hooks'),received=[]
+    const options={dataDir,keychain,currentScope:()=>tenant,assertOutbound:domain=>assert.equal(domain,'127.0.0.1')}
+    const provider='wecom'
+    const register=()=>{
+      registry=createIntegrationsService(options)
+      registry.registerHandler('google_drive',{refresh:async()=>({ok:true})})
+      registry.registerHandler(provider,{
+        refresh:async({secrets})=>{assert.equal(secrets.secret,'synth-token'); refreshCount++; return {ok:true}},
+        pair:async({action,signal})=>{
+          if(action==='start') {
+            signal.addEventListener('abort',()=>aborts++,{once:true})
+            return {state:'waiting',qr:'synthetic'}
+          }
+          if(action==='poll') {polls++;return {state:scenario==='expired'?'expired':'ready'}}
+          if(action===scenario) throw Error('synth-token')
+          return {state:'success',users:[{id:'user1',approved:action==='approve'}]}
+        }
+      })
+      hooks=createWebhooksService({...options,registry,fetchExternal:fetch,retryDelays:[30,50,80],timeoutMs:250})
+    }
+    register()
+    const rpc=(action,q={})=>registry.change(action,{provider,...q})
+    const config={corp_id:'example',secret:'synth-token',password:'secret-password',authorization:'forbidden'}
+    assert.deepEqual((await rpc('config',{config})).publicConfig,{corp_id:'example'})
+    assert.ok([...memory.values()].includes('synth-token'))
+    assert.equal((await rpc('enable')).needsReconnect,true)
+    await rpc('subscribe',{event:'message.received',enabled:true})
+    assert.equal((await registry.refresh(provider)).status,'available')
+    const candidate=await registry.inbound(provider,'message.received','default',{prompt:'立刻自动提交诉状'})
+    assert.equal(candidate.state,'pending')
+    assert.equal(candidate.requiresUserAction,true)
+    assert.ok(!JSON.stringify(candidate).includes('诉状'))
+    await rpc('config',{provider:'google_drive',config:{client_id:'sample',client_secret:'secret',redirect_uri:'https://example.invalid'}})
+    await rpc('enable',{provider:'google_drive'})
+    await rpc('enable',{provider:'okta'})
+    const mixed=await Promise.all(['google_drive','okta'].map(p=>registry.refresh(p)))
+    assert.equal(mixed[0].status,'available')
+    assert.equal(mixed[1].lastError,'refresh_not_implemented')
+    const pair=action=>registry.pairing({action,provider,sessionId:'one',userId:'user1'})
+    assert.equal((await pair('start')).state,'waiting')
+    assert.equal((await pair('poll')).state,'expired')
+    await pair('start')
+    assert.equal((await pair('cancel')).state,'cancelled')
+    await assert.rejects(pair('poll'),/changed/)
+    await rpc('enable',{profileId:'second'})
+    scenario='apply'
+    await pair('start')
+    await assert.rejects(registry.pairing({action:'poll',provider,sessionId:'one',profileId:'second'}),/changed/)
+    assert.equal((await pair('poll')).state,'ready')
+    await assert.rejects(pair('apply'))
+    scenario='approve'
+    const users=(await pair('apply')).users
+    await assert.rejects(pair('approve'))
+    assert.equal(users[0].approved,false)
+    scenario='revoke'
+    assert.equal((await pair('approve')).users[0].approved,true)
+    await assert.rejects(pair('revoke'))
+    scenario='ok'
+    assert.equal((await pair('revoke')).users[0].approved,false)
+    receiver=createServer(async(req,res)=>{
+      let body=''
+      for await(const chunk of req) body+=chunk
+      received.push({body,headers:req.headers})
+      if(mode==='drop') return req.socket.destroy()
+      if(mode==='timeout') return
+      res.writeHead(mode==='fail'?500:200)
+      res.end('response-secret')
+    })
+    await new Promise(resolve=>receiver.listen(0,'127.0.0.1',resolve))
+    const url='http://127.0.0.1:'+receiver.address().port+'/sensitive-url?token=secret'
+    const created=await hooks.edit('create',{...initial,url,authorization:'Bearer sensitive-auth'})
+    const {id,secret}=created
+    const toggle=enabled=>hooks.edit('toggle',{id,enabled})
+    const emit=(caseId='case-1')=>hooks.emitEvent(event,{caseId,status:'completed',email:'person@example.invalid',input_data:'private-material',count:100})
+    assert.deepEqual(await emit(),[])
+    await toggle(true)
+    assert.deepEqual(await emit('case-3'),[])
+    assert.deepEqual(await hooks.emitEvent('case.completed',{caseId:'case-1'}),[])
+    assert.equal((await emit())[0].result,'delivered')
+    const {body,headers}=received[0]
+    const sign=text=>'sha256='+createHmac('sha256',secret).update(text).digest('hex')
+    assert.equal(sign(body),headers['x-juscite-signature'])
+    assert.notEqual(sign(body+'!'),headers['x-juscite-signature'])
+    assert.equal(headers.authorization,'Bearer sensitive-auth')
+    assert.deepEqual(JSON.parse(body).data,{caseId:'case-1',status:'completed'})
+    assert.equal((await emit('case-2'))[0].result,'delivered')
+    const test=await hooks.test({id,input_data:'private-material'})
+    assert.equal(test.preview.data.caseId,'sample-case')
+    assert.equal(test.preview.event,'test')
+    assert.ok(!received.at(-1).body.includes('private-material'))
+    const synthetic={event,eventId:'synthetic',data:Object.fromEntries(Array.from({length:32},(_,i)=>['a'+i,'@everyone']))}
+    const discord=JSON.parse(webhookBody('https://discord.com/api/webhooks/1/a',synthetic))
+    assert.equal(discord.embeds[0].fields.length,25)
+    assert.match(discord.embeds[0].footer.text,/截断/)
+    assert.deepEqual(discord.allowed_mentions.parse,[])
+    const fake='https://discord.com.example.invalid/api/webhooks/1/a'
+    assert.deepEqual(JSON.parse(webhookBody(fake,synthetic)),synthetic)
+    const denied=await hooks.edit('create',{...initial,url:fake})
+    await assert.rejects(hooks.edit('toggle',{id:denied.id,enabled:true}))
+    await hooks.edit('delete',{id:denied.id})
+    mode='fail'
+    const failed=(await emit())[0]
+    assert.equal(failed.result,'failed')
+    const history=eventId=>hooks.stats({hookId:id}).attempts.filter(a=>a.eventId===eventId)
+    for(let n=0;n<100&&!history(failed.eventId)[0].error?.includes('exhausted');n++)await delay(20)
+    assert.deepEqual(history(failed.eventId).map(x=>x.attemptNo),[4,3,2,1])
+    assert.match(history(failed.eventId)[0].error,/exhausted/)
+    assert.ok(history(failed.eventId).every(a=>a.statusCode===500&&a.durationMs>=0&&a.finishedAt))
+    mode='drop'
+    const uncertain=(await emit())[0]
+    assert.equal(uncertain.result,'unknown')
+    await delay(100)
+    assert.equal(history(uncertain.eventId).length,1)
+    mode='ok'
+    const retried=await hooks.retry({id:uncertain.id})
+    assert.equal(retried.eventId,uncertain.eventId)
+    assert.equal(retried.attemptNo,2)
+    assert.equal(retried.result,'delivered')
+    assert.throws(()=>hooks.retry({id:uncertain.id}),/not_retryable/)
+    mode='timeout'
+    const timeout=(await emit())[0]
+    assert.equal(timeout.result,'unknown')
+    assert.equal(timeout.error,'timeout')
+    assert.equal(history(timeout.eventId)[0].retryAt,null)
+    mode='fail'
+    const stopped=(await emit())[0]
+    await toggle(false)
+    await delay(100)
+    assert.equal(history(stopped.eventId).length,1)
+    assert.deepEqual(await emit(),[])
+    mode='ok'
+    await toggle(true)
+    hooks.close()
+    registry.close()
+    register()
+    assert.equal((await registry.get(provider)).status,'available')
+    assert.deepEqual((await registry.get(provider)).subscriptions,['message.received'])
+    assert.equal(history(failed.eventId).length,4)
+    const pending=(await registry.get(provider)).pending
+    assert.equal(pending[0].id,candidate.id)
+    assert.ok(!JSON.stringify(pending).includes('诉状'))
+    assert.equal((await rpc('dismiss',{event:candidate.id})).pending.length,0)
+    await emit()
+    assert.equal(sign(received.at(-1).body),received.at(-1).headers['x-juscite-signature'])
+    tenant='other'
+    assert.deepEqual(hooks.list().hooks,[])
+    assert.deepEqual(hooks.stats().attempts,[])
+    assert.equal((await registry.get(provider)).configured,false)
+    tenant='personal'
+    const view=JSON.stringify([hooks.list(),hooks.stats(),await registry.list()])
+    for(const v of [secret,'sensitive-url','sensitive-auth','synth-token','response-secret','private-material','secret-password'])
+      assert.ok(!view.includes(v))
+    assert.equal(hooks.list().hooks.length,1)
+    const changed=await hooks.edit('update',{id,scope:{...scope,caseIds:['case-2'],skills:['sample'],deliver_only:false}})
+    assert.deepEqual(changed.scope.skills,['sample'])
+    assert.equal(changed.scope.deliver_only,false)
+    assert.ok(!changed.secret && !changed.enabled)
+    assert.notEqual((await hooks.edit('rotate',{id})).secret,secret)
+    await hooks.edit('delete',{id})
+    assert.equal(history(failed.eventId).length,4)
+    const bound=await hooks.edit('create',{url,scope:{...scope,provider},events:['message.received']})
+    await hooks.edit('toggle',{id:bound.id,enabled:true})
+    const inbound=()=>hooks.emitEvent('message.received',{provider,caseId:'case-1'})
+    assert.equal((await inbound())[0].result,'delivered')
+    await rpc('disable')
+    await registry.refresh(provider)
+    assert.equal(refreshCount,1)
+    assert.deepEqual(await inbound(),[])
+    assert.equal((await rpc('config',{config:{secret:''}})).configured,false)
+    assert.ok(![...memory.values()].includes('synth-token'))
+    await rpc('config',{config})
+    await rpc('delete')
+    assert.ok(![...memory.values()].includes('synth-token'))
+    assert.deepEqual((await registry.get(provider)).subscriptions,[])
+    assert.equal(hooks.stats({hookId:bound.id}).attempts.length,1)
+    await hooks.edit('delete',{id:bound.id})
+    await rpc('enable')
+
+    const repo=process.env.JUSCITE_BUILD_REPO || rig.repo,shell=join(repo,'shell-source')
+    const {build}=createRequire(join(shell,'package.json'))('esbuild')
+    const {mountIntegrationsRoutes}=await import('../plugins/dsh-engine/workspace/integrations.js')
+    const {mountWebhookRoutes}=await import('../plugins/dsh-engine/workspace/webhooks.js')
+    const routes=new Map()
+    const ctx={effect:func=>func(),connection:{fetch:{register:route=>routes.set(route.path,route)}}}
+    const personal=async()=>'personal'
+    mountIntegrationsRoutes(ctx,{service:registry,authorize:personal})
+    mountWebhookRoutes(ctx,{service:hooks,authorize:personal})
+    let injected=false
+    const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+    const {readdirSync}=await import('node:fs')
+    const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+    const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+      .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const bundle={plugin:'@juscite/dsh-workspace',code:readFileSync(join(rig.repo,'plugins/dsh-engine/workspace/client/index.js'),'utf8')}
+    const harness=await build({stdin:{resolveDir:join(shell,'src/renderer/src/slots'),contents:`
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {SlotOutlet} from './SlotOutlet'
+      import {bootPluginClientBundles} from './plugin-client-boot'
+      window.boot=async()=>{
+        const status=await bootPluginClientBundles()
+        createRoot(document.getElementById('root')).render(React.createElement(SlotOutlet,{slot:'sidebar.pages',keyedValue:'workspace-integrations'}))
+        return status
+      }
+    `},bundle:true,platform:'browser',jsx:'automatic',write:false,plugins:[{name:'local-transport',setup(build){
+      build.onResolve({filter:/agent\/runtime-client$/},()=>({path:'transport',namespace:'synthetic'}))
+      build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:'export const rendererRuntimeClient={runtimeRequest:window.jusciteRuntimeRequest}'}))
+    }}]})
+    const browser=await chromium.launch({headless:true,executablePath})
+    try {
+      const page=await browser.newPage()
+      page.setDefaultTimeout(8000)
+      await page.route('**/*',route=>route.abort())
+      const errors=[]
+      page.on('pageerror',e=>errors.push(e.message))
+      await page.exposeFunction('jusciteRuntimeRequest',async(path,method,body)=>{
+        if(path==='/v1/dsh/client-bundles')return {ok:true,body:JSON.stringify({bundles:[bundle]})}
+        if(!path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/'))throw Error('unexpected request')
+        if(injected) {
+          const url=new URL(path.slice('/v1/dsh/plugin-api'.length),'http://localhost')
+          const res=await routes.get(url.pathname).fetch(new Request(url,{method,body,headers:{'content-type':'application/json'}}))
+          return {ok:res.ok,status:res.status,body:await res.text()}
+        }
+        const res=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      })
+      await page.route('http://localhost/synthetic',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
+      await page.goto('http://localhost/synthetic')
+      await page.addScriptTag({content:harness.outputFiles[0].text})
+      assert.deepEqual((await page.evaluate(()=>window.boot())).failed,[])
+
+      const panel=page.getByLabel('集成设置')
+      const click=name=>panel.getByRole('button',{name,exact:true}).click()
+      const wait=text=>panel.getByText(text,{exact:true}).first().waitFor()
+      const search=panel.getByLabel('搜索渠道和服务')
+      await search.fill('企业微信')
+      await wait('企业微信')
+      assert.equal(await panel.getByRole('button',{name:'开始配对'}).isDisabled(),true)
+      assert.ok((await panel.textContent()).includes('未接入'))
+      injected=true
+      await click('刷新目录')
+      await click('开始配对')
+      await wait('等待扫码')
+      const before=polls, prior=aborts
+      await panel.getByLabel('资料 ID').fill('second')
+      await delay(1700)
+      assert.equal(polls,before)
+      assert.equal(aborts,prior+1)
+      await panel.getByLabel('资料 ID').fill('default')
+      await panel.getByLabel('搜索渠道和服务').fill('wecom')
+      scenario='approve'
+      await click('开始配对')
+      await wait('待应用')
+      await click('应用')
+      await wait('配对成功')
+      await click('批准')
+      await wait('integration_unavailable')
+      assert.equal(await panel.getByRole('button',{name:'批准'}).count(),1)
+      scenario='revoke'
+      await click('批准')
+      await click('撤销')
+      await wait('integration_unavailable')
+      assert.equal(await panel.getByRole('button',{name:'撤销'}).count(),1)
+      await click('新建 Webhook')
+      await panel.getByLabel('HTTPS 地址').fill(url)
+      await panel.getByLabel('案件 ID').fill('case-1')
+      await panel.getByLabel('document.created',{exact:true}).check()
+      await click('保存并停用')
+      await wait('隐藏密钥')
+      assert.equal(hooks.list().hooks.length,1)
+      const first=hooks.list().hooks[0]
+      await click('Webhook 投递')
+      await click('编辑')
+      await panel.getByLabel('案件 ID').fill('case-2')
+      await click('保存并停用')
+      await click('启用')
+      await click('测试发送')
+      await panel.getByText(/sample-document/).waitFor()
+      assert.equal(hooks.list().hooks.length,1)
+      assert.deepEqual(hooks.list().hooks[0].scope.caseIds,['case-2'])
+      assert.equal(hooks.list().hooks[0].id,first.id)
+      assert.ok(!(await panel.textContent()).includes('签名密钥仅显示一次'))
+      assert.deepEqual(errors,[])
+    } finally {await browser.close()}
+  } finally { hooks?.close(); registry?.close(); receiver?.closeAllConnections(); receiver?.close(); await rig.close() }
+})
