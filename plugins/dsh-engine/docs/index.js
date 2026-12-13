@@ -123,6 +123,7 @@ import { createBlocksService, mountBlocksRoutes } from './blocks.js'
 // P04-W11：Playbook 编译导入/编辑共享/审查运行与规则簿生成（/playbooks/*、
 // /rulebooks/* 路由与 run_playbook 工具；来源登记见 PROVENANCE.md「docs 包
 // P04-W11」节）。
+import { verifyDocumentCitations } from './citations.js'
 import { createPlaybooksService, completeViaPi, businessRequest } from './playbooks.js'
 import { createRulebooksService } from './rulebooks.js'
 import { mountContext } from './context.js'
@@ -200,7 +201,8 @@ const VERSION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    id: { type: 'string', required: true, description: '版本 id.' },
+    id: { type: 'string', required: true, description: '含当前版本的恢复选择值.' },
+    version_id: { type: 'string', description: '原始历史版本 ID.' },
     document_id: { type: 'string', required: true, description: '所属文书 id.' },
     revision: { type: 'integer', required: true, description: '版本号（被替换前的那一版）.' },
     title: { type: 'string', required: true, description: '当时的标题.' },
@@ -1744,21 +1746,29 @@ export function createDocsService(db, dbPath) {
      * @param {string} id - document id.
      * @param {string} versionId - version id from `listVersions`.
      */
-    restoreVersion(id, versionId) {
+    restoreVersion(id, versionId, expectedRevision) {
       const documentId = str(id)
       const versionKey = str(versionId)
       if (documentId === '') throw docsError('缺少文书 id', 400)
       if (versionKey === '') throw docsError('缺少版本 id', 400)
-      const existing = this.getDocument(documentId)
-      const version = toVersion(db.prepare(`${versionSelect} WHERE id = ? AND document_id = ?`).get(versionKey, documentId))
-      if (version === undefined || version === null) throw docsError(`版本不存在: ${versionKey}`, 404)
-      snapshotDocument(existing, `restore r${version.revision}`)
-      db.prepare(`UPDATE documents SET title = ?, kind = ?, content = ?, attachment_path = ?, revision = ?, updated_at = ?
-        WHERE id = ?`).run(
-        version.title || existing.title, version.kind, version.content, version.attachment_path || '',
-        existing.revision + 1, nowIso(), documentId,
-      )
-      return getDocumentRow(documentId)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const existing = this.getDocument(documentId)
+        if(expectedRevision!==undefined&&(!Number.isSafeInteger(expectedRevision)||existing.revision!==expectedRevision)){
+          throw docsError('文书版本已变化，请重新列出版本后选择',409)
+        }
+        const version = toVersion(db.prepare(`${versionSelect} WHERE id = ? AND document_id = ?`).get(versionKey, documentId))
+        if (version === undefined || version === null) throw docsError(`版本不存在: ${versionKey}`, 404)
+        snapshotDocument(existing, `restore r${version.revision}`)
+        db.prepare(`UPDATE documents SET title = ?, kind = ?, content = ?, attachment_path = ?, revision = ?, updated_at = ?
+          WHERE id = ?`).run(
+          version.title || existing.title, version.kind, version.content, version.attachment_path || '',
+          existing.revision + 1, nowIso(), documentId,
+        )
+        const restored=getDocumentRow(documentId)
+        db.exec("COMMIT")
+        return restored
+      }catch(error){db.exec('ROLLBACK');throw error}
     },
 
     /**
@@ -2347,7 +2357,8 @@ export function apply(ctx, config) {
       const id = str(args?.id)
       if (id === '') throw new Error('缺少文书 id')
       const document = docs.getDocument(id)
-      return Promise.resolve({ document, versions: docs.listVersions(id, { limit: args?.limit }) })
+      const versions=docs.listVersions(id,{limit:args?.limit}).map(v=>({...v,version_id:v.id,id:v.id+'@r'+document.revision}))
+      return Promise.resolve({ document, versions })
     },
     presentCall: () => ({ card: 'generic', title: '文书版本', kind: 'read' }),
   }))
@@ -2359,7 +2370,8 @@ export function apply(ctx, config) {
       + '用户说「回到上一版」「用 r2 那稿」时使用；版本 id 来自 document_versions。',
     parameters: {
       id: { type: 'string', required: true, description: '文书 id.' },
-      version_id: { type: 'string', required: true, description: '版本 id，来自 document_versions.' },
+      version_id: { type: 'string', required: true, description: 'document_versions 返回的版本选择值，或原始版本 ID 与 expected_revision 同传.' },
+      expected_revision: { type: 'integer', description: '查询时当前文书的 revision，原始版本 ID 必填.' },
     },
     output: {
       schema: {
@@ -2375,7 +2387,13 @@ export function apply(ctx, config) {
     execute(args) {
       const id = str(args?.id)
       if (id === '') throw new Error('缺少文书 id')
-      return Promise.resolve({ document: docs.restoreVersion(id, args?.version_id) })
+      const key=str(args.version_id)
+      const selected=/^([^@]+)@r([1-9]\d*)$/.exec(key)
+      const expected=selected?Number(selected[2]):args.expected_revision
+      if(!Number.isSafeInteger(expected)||expected<1||(args.expected_revision!==undefined&&expected!==args.expected_revision)){
+        throw docsError('恢复凭据缺失或版本不一致，请重新列出版本',409)
+      }
+      return Promise.resolve({ document: docs.restoreVersion(id,selected?.[1]??key,expected) })
     },
     presentCall: () => ({ card: 'generic', title: '恢复版本', kind: 'other' }),
   }))
@@ -2692,6 +2710,39 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  apiRoute('/citations/verify',['POST'],async request=>{
+    const input=await request.json()
+    const call=(path,body)=>businessRequest('/v1/dsh/plugin-api/api/'+path,body,request.headers,request.signal)
+    const read=async entry=>{
+      const {sourceID,document_id,revision}=entry
+      if(entry.kind==='law'){
+        const law=await call('juscite-legal/laws/documents?'+new URLSearchParams({id:sourceID,asOf:entry.asOf??''}))
+        if(!law.ok||!law.id||law.id!==sourceID||revision!==law.id)return {reason:'citation_revision_mismatch'}
+        const matches=law.articles.filter(a=>a.articleNo && a.articleNo===entry.articleNo)
+        const article=matches.length===1?matches[0]:null
+        return {status:'read',sourceID,revision,title:law.title,text:article?.content,format:'law',
+          articleValid:article?true:law.capped||law.contentAvailability!=='full_text'?'not_assessed':false,
+          legalEffect:entry.asOf?law.citation?.decision??'UNKNOWN':'UNKNOWN'}
+      }
+      if(!document_id){
+        const body={caseId:input.caseId,relPath:sourceID,revision,readForLocator:true,
+          preview:input.preview===true,readForVerification:!!(input.threadId||input.turnId),threadId:input.threadId,turnId:input.turnId}
+        return call('juscite-workspace/citations/verify',body)
+      }
+      if(!Number.isSafeInteger(Number(revision))||Number(revision)<1)return {reason:'citation_revision_required'}
+      const document=await readCaseDocument(document_id,[input.caseId],request.signal)
+      if(!document||document.deleted_at||(input.caseId && document.case_id!==input.caseId))return {reason:'citation_case_denied'}
+      const row=document.revision===Number(revision)?document:db.prepare('SELECT title,revision,attachment_path,content FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1').get(document_id,Number(revision))
+      if(!row)return {reason:'historical_revision_unavailable'}
+      let text=row.content
+      if(row.attachment_path){
+        const opened=docxService.open({documentId:document_id,revision:row.revision})
+        text=extractDocxCitationStories(Buffer.from(opened.contentBase64,'base64')).filter(s=>s.story==='body').map(s=>s.text).join('\n')
+      }
+      return {status:'read',sourceID:document_id,revision:row.revision,title:row.title,text,format:row.attachment_path?'docx':'txt'}
+    }
+    return json(await verifyDocumentCitations(input,read,request.signal))
+  })
   // P04-W11：Playbook 编译导入/编辑共享/审查运行 + 规则簿生成（接线位=mountDocx
   // 之后，施工单第三节；json 包装与 docsStatus 错误映射沿既有 apiRoute catch 样板，
   // 挂载异常 JSON 带现 error.code 不换协议；路由全部传 request.signal 取消面；
@@ -3124,7 +3175,10 @@ export function apply(ctx, config) {
   })
   apiRoute('/documents/restore-version', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    return json({ ok: true, document: docs.restoreVersion(body.id, body.version_id ?? body.versionId) })
+    if(body.expected_revision!==undefined&&body.expectedRevision!==undefined&&body.expectedRevision!==body.expected_revision)
+      throw docsError('恢复版本条件不一致',409)
+    const expected=body.expected_revision!==undefined?body.expected_revision:body.expectedRevision
+    return json({ ok: true, document: docs.restoreVersion(body.id, body.version_id ?? body.versionId,expected) })
   })
   apiRoute('/documents/trash', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)

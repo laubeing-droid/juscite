@@ -6,6 +6,7 @@ import { useChatStore } from '../../store/chat-store'
 import { useTimelineStores } from './use-timeline-stores'
 import { useTimelineScroll } from './use-timeline-scroll'
 import { useQuoteTrace } from './use-quote-trace'
+import { citationBody } from '../../lib/citation-content'
 import { deriveTurnSections } from './derive-turn-sections'
 import { MessageTimelineEmptyHero, ThreadForkBanner, ThreadForkPoint } from './message-timeline-empty'
 import { MessageBubble } from './message-timeline-bubbles'
@@ -404,7 +405,7 @@ function MessageTurn({
       ))}
 
       {showLiveAssistant ? (
-        <MessageBubble block={{ kind: 'assistant', id: 'live-assistant', text: liveContent }} />
+        <MessageBubble block={{ kind: 'assistant', id: 'live-assistant', ...citationBody(turn.blocks,liveContent) }} />
       ) : null}
 
       {reviewBlocks.map((review) => (

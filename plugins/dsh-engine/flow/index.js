@@ -127,12 +127,20 @@ export function apply(ctx) {
   const refSchema = {
     type:'array',items:{type:'object',additionalProperties:false,properties:{
       ref:{type:'integer',required:true,description:'文中引用编号 1 到 50'},
+      document_id:{type:'string',description:'文书原件稳定 ID，配合 revision 和 locator.kind 使用'},
+      title:{type:'string',description:'待核对标题'},
+      kind:{type:'string',description:'document、law、case 或 knowledge'},
+      articleNo:{type:'string',description:'法条原始编号'},
+      asOf:{type:'string',description:'适用日期，未指定不判断效力'},
       sourceID:{type:'string',description:'本案卷内相对路径，以 / 分隔，禁止只按同名文件推断'},
       revision:{type:'string',description:'原件字节版本，复检须带原值'},
       quote:{type:'string',required:true,description:'逐字引语，跨页以 [[PAGE_BREAK]] 分隔'},
       tier:{type:'string',required:true,description:'tool、model 或 user'},
       knowledge:{type:'string',description:'模型知识标签 settled、verify 或 verify-pinpoint'},
       locator:{type:'object',additionalProperties:false,properties:{
+        kind:{type:'string',description:'page、sheet-cell 或 unpaginated。定位引用先调用 cite_sources 再按 [编号] 撰写正文'},
+        sheet:{type:'string',description:'工作表原名'},cell:{type:'string',description:'A1 地址或范围'},
+        printPage:{type:'integer',description:'印刷页，仅作标签'},
         page:{type:'integer',description:'PDF 从 1 开始的顺序页'},
         endPage:{type:'integer',description:'跨页引文的相邻第二页'},
       }},
@@ -193,6 +201,17 @@ export function apply(ctx) {
           if (tier!=='tool' || (name==='quote_back_check' && !revision)) {
             return {...base,verifyStatus:'unverified',reason:tier==='tool'?'citation_revision_required':'citation_not_tool_read'}
           }
+          if (locator.kind || locator.sheet || locator.cell || locator.printPage!==undefined || entry.document_id || entry.kind==='law') {
+            try {
+              const result=await api('/v1/dsh/plugin-api/api/juscite-docs/citations/verify',{caseId,threadId,turnId,refs:[entry]})
+              const row=result.refs[0]
+              if(!row.sourceRead && row.reason==='citation_case_denied')return {ref,verifyStatus:'unverified',reason:row.reason}
+              return {...base,...row}
+            } catch(error){
+              signal?.throwIfAborted()
+              return {...base,verifyStatus:'unverified',reason:'citation_read_failed'}
+            }
+          }
           const checked=await verifyDocumentCitationAnnotation(base,readSourceText,signal)
           if (checked.reason==='citation_case_denied') return {ref,verifyStatus:'unverified',reason:checked.reason}
           if (checked.verified && Number.isSafeInteger(checked.start_char)) {
@@ -208,7 +227,7 @@ export function apply(ctx) {
           return {caseId,refs,missing,notice:missing.length?unrecordedMarkersNotice(missing):undefined}
         }
         return createCitationRecorder({getTurnRefs:()=>getTurnRefs(turn,caseId),
-          setTurnRefs:result=>({caseId,...result}),verify})({...args,answer})
+          setTurnRefs:result=>({caseId,citationProtocol:'CITATIONS',...result}),verify})({...args,answer})
       },
       presentCall:()=>({card:'generic',title:'引文来源核验',kind:'read'}),
     }))

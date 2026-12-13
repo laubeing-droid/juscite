@@ -29,6 +29,24 @@ export type RuntimeChildMetadata = {
   childSeq: number
 }
 
+export type DocumentCitationSource = {
+  ref: number
+  kind: 'document' | 'law' | 'case' | 'knowledge' | 'unknown'
+  sourceId: string
+  revision?: string | number
+  document_id?: string
+  caseId?: string
+  title?: string
+  articleNo?: string
+  asOf?: string
+  locator: {kind: 'page'|'sheet-cell'|'unpaginated'|'unknown'; page?: number; endPage?: number; printPage?: number; sheet?: string; cell?: string; mergedRange?: string}
+  quote?: string
+  sourceRead?: boolean
+  verifyStatus?: string
+  reason?: string
+  legalEffect?: string
+}
+
 export type WebCitationSource = {
   sourceId?: string
   url?: string
@@ -58,6 +76,7 @@ export type RuntimeDisclosureMetadata = {
   skillInjectionBytes?: number
   child?: RuntimeChildMetadata
   sources?: WebCitationSource[]
+  refs?: DocumentCitationSource[]
   quoted?: QuotedRef[]
 }
 
@@ -179,7 +198,7 @@ export type ToolBlock = {
   /** Resolved file path for file_change items, when known */
   filePath?: string
   /** Optional structured metadata, e.g. { exit_code, duration_ms, command } */
-  meta?: Record<string, unknown>
+  meta?: Record<string, unknown> & {refs?: DocumentCitationSource[]}
   /**
    * For error tool results, the runtime error code (e.g. read_before_edit_required).
    * Lets the UI render self-correctable guard errors as warnings instead of red.
@@ -244,7 +263,7 @@ export type ChatBlock =
       managedBy?: 'claw'
       meta?: RuntimeDisclosureMetadata
     }
-  | { kind: 'assistant'; id: string; createdAt?: string; text: string }
+  | { kind: 'assistant'; id: string; createdAt?: string; text: string; rawBody?: string; cleanBody?: string; refs?: DocumentCitationSource[] }
   | { kind: 'reasoning'; id: string; createdAt?: string; text: string }
   | ToolBlock
   | CompactionBlock

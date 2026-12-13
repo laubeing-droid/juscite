@@ -145,7 +145,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   // P03-W13（A0165）：restore 入口同样查锁（版本恢复在锁稿后具名拒绝不升版）；
   // 解锁后原未决修订仍在（docx_changes 行不因锁/解锁变动）。
   const restoreVersionWithLock = docs.restoreVersion.bind(docs)
-  docs.restoreVersion = (id, versionId) => { assertNotLocked(String(id || '')); return restoreVersionWithLock(id, versionId) }
+  docs.restoreVersion = (id, versionId, expectedRevision) => { assertNotLocked(String(id || '')); return restoreVersionWithLock(id, versionId, expectedRevision) }
   const decode = value => {
     if (typeof value !== 'string' || !value || value.length > Math.ceil(MAX_BYTES / 3) * 4) fail('请选择不超过64MiB的DOCX原文件', 413)
     const bytes = Buffer.from(value, 'base64')

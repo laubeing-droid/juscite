@@ -4486,3 +4486,273 @@ section('P05-W19','引文锚定、逐页核验与引用来源分层',async()=>{
     await rig.close()
   }
 })
+
+section('P05-W57','引用呈现、双寻址与文书落引',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {mkdirSync,writeFileSync,readFileSync}=await import('node:fs')
+  const {createRequire}=await import('node:module')
+  const {spawnSync}=await import('node:child_process')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {toContractTurn}=await import('../runtime/dist/store/db.js')
+  const {forkThread,resumeThread}=await import('../runtime/dist/server/thread-ops.js')
+  const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const caseId='q57',threadId='thread57',turnId='turn57'
+  let allowed=true,lawAvailable=false
+  const rig=await absorbRig({plugins:['docs','flow','workspace'],domain:'docs',extra(req,res,url){
+    if(url.pathname==='/v1/threads/'+threadId){
+      res.end(JSON.stringify({id:threadId,caseId,turns:rig.store.listTurnsOfThread(threadId).map(t=>toContractTurn(t,rig.store.listItemsOfTurn(t.id)))}))
+    }else if(url.pathname.endsWith('/juscite-cases/workbench/case')){
+      res.end(JSON.stringify({case:{id:allowed?caseId:'other'}}))
+    }else if(url.pathname.endsWith('/juscite-legal/laws/documents')){
+      if(!lawAvailable)res.writeHead(404)
+      res.end(JSON.stringify({ok:lawAvailable,id:'law57',title:'合成条例',articles:[{articleNo:'第九条',content:'合成条款甲'}],
+        citation:{decision:'UNKNOWN'},contentAvailability:'full_text'}))
+    }else return false
+    return true
+  }})
+  const old=process.env.JUSCITE_CASES_DB
+  try {
+    const root=join(rig.root,'originals')
+    mkdirSync(root)
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+    db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成',root)
+    db.close()
+    const generate=spawnSync(officeRuntime().python,['-I','-B','-X','utf8','-c',[
+      'from reportlab.pdfgen import canvas',
+      'import docx,openpyxl',
+      'for name,text in [("old","逐字引文甲"),("new","同名相反乙")]:',
+      ' d=docx.Document();d.add_paragraph(text);d.add_table(rows=1,cols=1).cell(0,0).text="保留表格";d.save(name+".docx")',
+      'for key in ["Alpha","Delta"]:',
+      ' c=canvas.Canvas(key+".pdf",pageCompression=0,invariant=1)',
+      ' for line in [key+" range 3-7","Beta printed 9 tail"]:c.drawString(40,710,line);c.showPage()',
+      ' c.save()',
+      'c=canvas.Canvas("blank.pdf");c.rect(10,10,20,20);c.showPage();c.save()',
+      'w=openpyxl.Workbook();s=w.active;s.title="甲";s.merge_cells("A1:C1");s["A1"]="合并标题";s["B2"]="甲金额";s["C2"]="末格";t=w.create_sheet("乙");t["A1"]="甲金额";t["B2"]="另一数值";w.save("grid.xlsx")'
+    ].join('\n')],{cwd:root,windowsHide:true,encoding:'utf8'})
+    assert.equal(generate.status,0,generate.stderr)
+    const bytes=name=>readFileSync(join(root,name))
+    assert.equal(bytes('Alpha.pdf').length,bytes('Delta.pdf').length)
+    writeFileSync(join(root,'bad.pdf'),'no file')
+    const prefix='相同前缀'.repeat(10)
+    writeFileSync(join(root,'text.txt'),'中文ＡＢ重复重复 数字3–7 '+prefix+'甲 '+prefix+'乙')
+    const importDoc=name=>rig.api('/docx/import',{caseId,filename:'同名.docx',contentBase64:bytes(name+'.docx').toString('base64')})
+    const id=(await importDoc('old')).document.id
+    const other=(await importDoc('new')).document.id
+    const verify=(refs,options={})=>rig.api('/citations/verify',{caseId,refs,...options})
+    const row=async(ref,options)=>(await verify([ref],options)).refs[0]
+    const doc={ref:1,document_id:id,revision:1,title:'同名.docx',locator:{kind:'unpaginated'},quote:'逐字引文甲'}
+    assert.equal((await row(doc)).quoteSupported,true)
+    const opposite=await row({...doc,document_id:other})
+    assert.equal(opposite.titleMatched,true)
+    assert.equal(opposite.quoteSupported,false)
+    assert.equal(opposite.reason,'citation_not_found')
+    assert.equal((await verify([])).valid,false)
+    assert.equal((await verify([{...doc,citationID:'fake'}])).valid,false)
+    assert.equal((await verify([{...doc,document_id:'missing'}])).valid,false)
+    assert.equal((await verify([doc],{draft:'文字[1-3]'})).valid,false)
+    assert.equal((await verify([doc],{draft:'原引[1]'})).semanticReview,'not_assessed')
+    const save=await rig.api('/docx/save',{documentId:id,expectedRevision:1,contentBase64:bytes('new.docx').toString('base64')})
+    assert.equal(save.revision??save.document.revision,2)
+    assert.equal((await row(doc)).verified,true)
+    assert.equal((await row({...doc,revision:2})).quoteSupported,false)
+    assert.equal((await row({...doc,revision:99})).reason,'historical_revision_unavailable')
+    assert.equal((await rig.request('/docx/save',{documentId:id,expectedRevision:1,contentBase64:bytes('old.docx').toString('base64')})).status,409)
+    assert.equal((await rig.api('/docx/open?documentId='+id+'&revision=1')).contentBase64,bytes('old.docx').toString('base64'))
+    const docsTool=(name,args)=>rig.tool(name,args,'juscite.bridge.juscite-docs')
+    const listVersions=async()=> (await docsTool('document_versions',{id})).versions
+    const choice=(await listVersions())[0]
+    assert.equal(choice.id,choice.version_id+'@r2')
+    const restore=(version_id,extra={})=>docsTool('document_restore_version',{id,version_id,...extra})
+    await assert.rejects(restore(choice.version_id),/版本|凭据/)
+    await assert.rejects(restore(choice.id,{expected_revision:3}),/版本/)
+    await rig.api('/docx/save',{documentId:id,expectedRevision:2,contentBase64:bytes('old.docx').toString('base64')})
+    await assert.rejects(restore(choice.id),/版本/)
+    assert.equal((await rig.request('/documents/restore-version',{id,versionId:choice.version_id,expectedRevision:2})).status,409)
+    assert.equal((await rig.api('/docx/open?documentId='+id)).revision,3)
+    const refreshed=(await listVersions()).find(v=>v.revision===2)
+    assert.equal((await restore(refreshed.id)).document.revision,4)
+    assert.equal((await rig.api('/docx/open?documentId='+id)).contentBase64,bytes('new.docx').toString('base64'))
+    const pdf={ref:2,sourceID:'Alpha.pdf',locator:{kind:'page',page:2,printPage:9},quote:'Beta printed 9'}
+    const page=await row(pdf,{preview:true})
+    assert.equal(page.pageValid,true)
+    assert.equal(page.spans[0].page,2)
+    assert.equal(page.locator.printPage,9)
+    assert.equal(page.pdfBase64,bytes('Alpha.pdf').toString('base64'))
+    const delta=await row({...pdf,sourceID:'Delta.pdf'},{preview:true})
+    assert.notEqual(page.pdfBase64,delta.pdfBase64)
+    assert.notEqual(page.revision,delta.revision)
+    assert.equal((await row({...pdf,locator:{kind:'page',page:9}})).pageValid,false)
+    assert.equal((await row({...pdf,sourceID:'blank.pdf'})).reason,'citation_needs_ocr')
+    const blank=await row({...pdf,sourceID:'blank.pdf',locator:{kind:'page',page:1}},{preview:true})
+    assert.equal(blank.pdfBase64,bytes('blank.pdf').toString('base64'))
+    assert.equal(blank.quoteSupported,false)
+    assert.equal(blank.reason,'citation_needs_ocr')
+    assert.equal((await row({...pdf,sourceID:'bad.pdf'})).reason,'citation_read_failed')
+    const cross={...pdf,locator:{kind:'page',page:1,endPage:2},quote:'Alpha[[PAGE_BREAK]]Beta'}
+    assert.deepEqual((await row(cross)).spans.map(s=>s.page),[1,2])
+    assert.equal((await row(cross)).quoteSupported,false)
+    assert.equal((await row({...cross,quote:'range 3-7[[PAGE_BREAK]]Beta'})).quoteSupported,true)
+    assert.equal((await row({...cross,locator:{kind:'page',page:1,endPage:3}})).verified,undefined)
+    const cell=(sheet,cell,quote='甲金额')=>({ref:3,sourceID:'grid.xlsx',locator:{kind:'sheet-cell',sheet,cell},quote})
+    const grid=await row(cell('甲','A1','合并标题'))
+    assert.equal(grid.locator.mergedRange,'A1:C1',JSON.stringify(grid))
+    assert.equal(grid.locator.cell,'A1')
+    assert.equal((await row(cell('甲','B1','合并标题'))).reason,'citation_merged_anchor_required')
+    assert.equal((await row(cell('乙','B2'))).quoteSupported,false)
+    assert.equal((await row(cell('甲','B2:C2','末格'))).spans[0].cell,'C2')
+    const txt={ref:4,sourceID:'text.txt',locator:{kind:'unpaginated'},quote:'中文ＡＢ'}
+    assert.equal((await row(txt)).locator.page,undefined)
+    assert.equal((await row({...txt,quote:'重复'})).reason,'citation_ambiguous')
+    assert.equal((await row({...txt,quote:'中文AB'})).reason,'citation_width_candidate')
+    assert.equal((await row({...txt,quote:'数字37'})).quoteSupported,false)
+    assert.equal((await row({...txt,quote:prefix+'丙'})).quoteSupported,false)
+    assert.equal((await row({...txt,quote:prefix+'乙'})).quoteSupported,true)
+    assert.equal((await row({...txt,quote:''})).quoteSupported,false)
+    assert.equal((await row({...txt,kind:'case'})).verifyStatus,'unverified')
+    allowed=false
+    assert.equal((await row(pdf)).reason,'citation_case_denied')
+    allowed=true
+    const law={kind:'law',sourceID:'law57',revision:'law57',locator:{kind:'unpaginated'},articleNo:'第九条',quote:'合成条款甲'}
+    assert.equal((await row(law)).articleValid,'not_assessed')
+    lawAvailable=true
+    const statute=await row(law)
+    assert.equal(statute.articleValid,true)
+    assert.equal(statute.legalEffect,'UNKNOWN')
+    assert.equal((await row({...law,articleNo:'第三条'})).articleValid,false)
+
+    rig.store.createThread({id:threadId,title:'回放',workspace:root,case_id:caseId,status:'idle',mode:'agent'})
+    rig.store.updateThread(threadId,{case_id:caseId})
+    rig.store.createTurn({id:'history57',thread_id:threadId,status:'completed'})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    const turnApi=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-flow').find(d=>d.name==='cite_sources')
+    const args={caseId,refs:[doc,pdf,cell('甲','B2'),txt].map(r=>({...r,revision:r.revision?.toString(),tier:'tool'}))}
+    const result=await turnApi.run(args,{threadId,turnId,callId:'anchor57',mode:'agent'})
+    assert.equal(result.recorded,true,JSON.stringify(result))
+    assert.deepEqual(result.refs.map(r=>r.quoteSupported),[true,true,true,true],JSON.stringify(result))
+    const base={turnId,threadId,createdAt:new Date().toISOString(),toolName:'cite_sources',callId:'anchor57',toolKind:'tool_call',status:'completed'}
+    rig.store.createItem({...base,id:'call57',role:'assistant',kind:'tool_call',arguments:args})
+    const item={...base,id:'result57',role:'tool',kind:'tool_result',output:JSON.stringify(result),isError:false}
+    rig.store.createItem(item)
+    const bus={emit(){}}
+    const fork=await forkThread(rig.store,bus,threadId,{beforeTurnId:turnId})
+    assert.notEqual(fork.id,threadId)
+    assert.equal(fork.turns.length,1)
+    assert.equal(rig.store.listTurnsOfThread(threadId).length,2)
+    const resumed=await resumeThread(rig.store,bus,threadId,{})
+    assert.equal(rig.store.getThread(resumed.thread_id).workspace,root)
+    await assert.rejects(forkThread(rig.store,bus,threadId,{beforeTurnId:'missing'}))
+    const req=createRequire(join(rig.repo,'shell-source/package.json'))
+    const esbuild=req('esbuild')
+    const shell=join(rig.repo,'shell-source/src/renderer/src')
+    const build=esbuild.buildSync({stdin:{contents:"export * from './lib/citation-content.ts';export {chatBlockFromItem} from './agent/juscite-mapper.ts'",resolveDir:shell},
+      alias:{'@shared':join(rig.repo,'shell-source/src/shared')},platform:'node',format:'cjs',write:false,bundle:true})
+    const mod={exports:{}}
+    Function('module','exports','require',build.outputFiles[0].text)(mod,mod.exports,req)
+    const {parseCitationTail,stripCitationTags,citationBody,chatBlockFromItem,locatePageQuote,markerLinks}=mod.exports
+    const block=chatBlockFromItem(item)
+    assert.equal(block.meta.refs.length,4)
+    assert.equal(block.meta.refs[0].revision,1)
+    assert.equal(block.meta.refs[0].legalEffect,'UNKNOWN')
+    const clean='正文[资料1] [2]',tail='<CITATIONS>[{"ref":1,"doc_id":"fake","quote":"不要显示"}]</CITATIONS>'
+    let state
+    for(const ch of clean+tail){
+      state=parseCitationTail(ch,state)
+      assert.ok(clean.startsWith(state.cleanBody))
+    }
+    assert.equal(state.rawBody,clean+tail)
+    assert.equal(state.cleanBody,clean)
+    assert.equal(citationBody([block],state.rawBody).refs[0].sourceId,id)
+    assert.equal(citationBody([],state.rawBody).text,state.rawBody)
+    for(const bad of ['<CIT','<CITATIONS>{bad','<CITATIONS>[]',tail]){
+      assert.equal(stripCitationTags(clean+bad,true),clean)
+      assert.equal(citationBody([block],clean+bad).text,clean)
+      assert.equal(stripCitationTags(clean+bad),clean+bad)
+    }
+    const tree={type:'root',children:[{type:'text',value:clean},{type:'code',value:'[1]'}]}
+    markerLinks(block.meta.refs)()(tree)
+    assert.deepEqual(tree.children.filter(n=>n.type==='link').map(n=>n.url),['#juscite-ref-1','#juscite-ref-2'])
+    assert.equal(tree.children.at(-1).value,'[1]')
+    assert.equal(locatePageQuote('中文ＡＢ','中文AB').status,'candidate')
+    assert.equal(locatePageQuote('重复重复','重复').status,'ambiguous')
+    assert.equal(locatePageQuote('3–7','37').status,'mismatch')
+    assert.equal(locatePageQuote(prefix+'甲 '+prefix+'乙',prefix+'乙').charStart,prefix.length+2)
+    const source=readFileSync(join(rig.repo,'plugins/dsh-engine/docs/client/index.js'),'utf8')
+    let client
+    Function('window',source)({__ModuleLoader__:{load:({factory})=>{client=factory(req)}}})
+    const paragraphs=[],notes=[],comments=[],insertions=[]
+    let selected=true
+    const outer={GetPosInParent:()=>2,GetClassType:()=> 'table',GetParentTable:()=>null}
+    const p={GetParentTable:()=>({GetParentTable:()=>outer})}
+    const range={GetText:()=> '选中',GetAllParagraphs:()=>[p],AddComment:text=>comments.push(text)}
+    const docApi={GetRangeBySelect:()=>selected?range:null,GetElement:()=>outer,
+      AddFootnote:()=>({GetElement:()=>({AddText:text=>notes.push(text)})}),
+      AddElement:(index,p)=>insertions.push([index,p.text]),InsertContent:ps=>paragraphs.push(ps[0].text)}
+    const callbacks={}
+    const native={Mo:false,GetDocument:()=>docApi,Cursor_MoveRight:()=>{selected=false},CreateParagraph:()=>({AddText(text){this.text=text}}),
+      asc_registerCallback:(key,fn)=>{callbacks[key]=fn},asc_unregisterCallback:key=>{delete callbacks[key]},
+      asc_findText:settings=>settings.text==='多处'?2:0,asc_StartTextAroundSearch:()=>{
+        callbacks.asc_onGetTextAroundSearchPack([[3,['甲','多处','乙']],[4,['丙','多处','丁']]])
+        callbacks.asc_onEndTextAroundSearch()
+      }}
+    const editor={nativeApi:()=>native,searchSettings:()=>({put_Text(text){this.text=text},put_MatchCase(){}})}
+    assert.equal((await client.locateCitation(editor,'多处'))[1].context,'丙多处丁')
+    await assert.rejects(client.locateCitation(editor,'未找到'),/未命中/)
+    assert.deepEqual(callbacks,{})
+    assert.throws(()=>client.insertCitationFootnote(native,opposite),/逐字核验/)
+    client.insertCitationFootnote(native,statute,'comment')
+    client.insertCitationTable(native,[{title:'Z 案',kind:'case'},{title:'A 案',kind:'case'}])
+    assert.equal(insertions[0][0],3)
+    assert.match(insertions[0][1],/静态/)
+    assert.match(insertions[1][1],/A 案.*未核/)
+    client.insertCitationFootnote(native,statute)
+    client.insertCitationFootnote(native,result.refs[0])
+    assert.equal(notes.length,2)
+    assert.match(notes[0],/合成条例.*第九条.*law57/)
+    assert.ok(notes[1].includes(id))
+    client.insertCitationFootnote(native,statute,'body')
+    assert.ok(paragraphs[0].includes('合成条款甲'))
+    assert.equal(comments.length,1)
+    // Native API contract above, then a synthetic Word package from those payloads.
+    // This exercises storage and story extraction independently of the desktop layout engine.
+    const docsReq=createRequire(join(rig.repo,'plugins/dsh-engine/docs/package.json'))
+    const {unzipSync,zipSync,strFromU8,strToU8}=docsReq('fflate')
+    const {extractDocxCitationStories}=await import('../plugins/dsh-engine/docs/index.js')
+    const zip=unzipSync(bytes('old.docx'))
+    const body=strFromU8(zip['word/document.xml'])
+    const word='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    const xml=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    const para=t=>'<w:p><w:r><w:t>'+xml(t)+'</w:t></w:r></w:p>'
+    const markers=notes.map((_,i)=>'<w:r><w:footnoteReference w:id="'+(i+1)+'"/></w:r>').join('')
+    zip['word/document.xml']=strToU8(body.replace('</w:tbl>','</w:tbl>'+insertions.map(([,line])=>para(line)).join('')+para(paragraphs[0])+'<w:p>'+markers+'</w:p>'))
+    zip['word/footnotes.xml']=strToU8('<w:footnotes xmlns:w="'+word+'">'+notes.map((t,i)=>'<w:footnote w:id="'+(i+1)+'">'+para(t)+'</w:footnote>').join('')+'</w:footnotes>')
+    zip['[Content_Types].xml']=strToU8(strFromU8(zip['[Content_Types].xml']).replace('</Types>','<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>'))
+    zip['word/_rels/document.xml.rels']=strToU8(strFromU8(zip['word/_rels/document.xml.rels']).replace('</Relationships>','<Relationship Id="rId57" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>'))
+    const exported=Buffer.from(zipSync(zip)).toString('base64')
+    await rig.api('/docx/save',{documentId:other,expectedRevision:1,contentBase64:exported})
+    const reopened=await rig.api('/docx/open?documentId='+other)
+    assert.equal(reopened.contentBase64,exported)
+    const docBytes=Buffer.from(reopened.contentBase64,'base64')
+    const stories=extractDocxCitationStories(docBytes)
+    assert.deepEqual(stories.filter(s=>s.story==='footnote').map(s=>s.text),notes)
+    assert.ok(stories.some(s=>s.text===paragraphs[0]))
+    const roundTrip=strFromU8(unzipSync(docBytes)['word/document.xml'])
+    assert.equal(roundTrip.match(/<w:tbl>.*?<\/w:tbl>/s)[0],body.match(/<w:tbl>.*?<\/w:tbl>/s)[0])
+    assert.ok(roundTrip.indexOf('引证目录')>roundTrip.indexOf('</w:tbl>'))
+    const snapshot=result.refs[1]
+    writeFileSync(join(root,'Alpha.pdf'),bytes('Delta.pdf'))
+    assert.equal((await row(snapshot)).reason,'historical_revision_unavailable')
+    await rig.reopen()
+    const replay=toContractTurn(rig.store.listTurnsOfThread(threadId).find(t=>t.id===turnId),rig.store.listItemsOfTurn(turnId))
+    const reloaded=chatBlockFromItem(replay.items.find(i=>i.kind==='tool_result'))
+    assert.deepEqual(reloaded.meta.refs,block.meta.refs)
+    assert.equal((await row(doc)).verified,true)
+  }finally{
+    if(old===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=old
+    await rig.close()
+  }
+})

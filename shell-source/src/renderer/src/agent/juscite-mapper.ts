@@ -214,6 +214,8 @@ const TOOL_KIND_BY_NAME: ReadonlyMap<string, ToolBlock['toolKind']> = new Map([
   ['create_plan', 'file_change']
 ])
 
+import { resolveCitationRefs } from '../lib/citation-content'
+
 function payloadFor(item: CoreTurnItemJson): Record<string, unknown> {
   if (item.kind === 'tool_result') {
     return item.output && typeof item.output === 'object'
@@ -430,6 +432,20 @@ function toolBlockFromItem(item: CoreTurnItemJson, child?: CoreChildRuntimeMetad
   applyRuntimeDisclosureMeta(meta, item, child)
   const sources = extractToolSources(item)
   if (sources) meta.sources = sources
+  if(item.kind==='tool_result'&&!item.isError){
+    const trusted=item.toolName==='cite_sources'||item.toolName==='quote_back_check'
+    let output:unknown=item.output
+    if(typeof output==='string'&&trusted){
+      try { output=JSON.parse(output) }
+      catch(error){if(!(error instanceof SyntaxError))throw error;output=null}
+    }
+    if(output && typeof output==='object'){
+      const value=output as Record<string,unknown>
+      if(item.toolName==='cite_sources'&&value.recorded===true)meta.citationProtocol='CITATIONS'
+      const refs=resolveCitationRefs(value.refs??value.sources??value.citations,typeof value.caseId==='string'?value.caseId:undefined,trusted)
+      if(refs.length)meta.refs=refs
+    }
+  }
   const presentation = inferToolPresentation(item)
   if (presentation.command) meta.command = presentation.command
   if (presentation.toolKind === 'command_execution') applyCommandResultMeta(meta, item)

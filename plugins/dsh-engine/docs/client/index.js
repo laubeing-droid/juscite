@@ -3965,6 +3965,7 @@ async function createDocxEditor({ element, toolbar, bytes, filename, assetBase: 
     frame,
     nativeApi,
     refreshChanges,
+    searchSettings: () => new (inner()).AscCommon.CSearchSettings(),
     // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
     // 工作副本，'PDF' 走 OnlyOffice/x2t 原链出普通 PDF（原件保真路径）。
     async save(targetExt = "DOCX") {
@@ -6646,6 +6647,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         // applySelectionRewrite（冲突具名提示不误写）。P03-W08：explain「落批注」
         // 接线 applySelectionComment（回复接口未就绪=无当前文书时不传 handler，
         // 面板按钮保持置灰提示）。
+        current && h3(CitationPanel, { key: current.id + ":" + current.revision, editor, changed, caseId: current.case_id, busy }),
         selectionTools({
           selection: selectionLive,
           state: selectionTool,
@@ -8870,8 +8872,172 @@ function renderNegotiationPanel({ busy, hasCurrent, form, onForm, rows, contract
     )
   );
 }
+function citationText(row) {
+  const loc = row.locator ?? {};
+  const address = loc.page ? "\u987A\u5E8F\u9875 " + loc.page + (loc.endPage ? "\u2013" + loc.endPage : "") + (loc.printPage ? "\uFF08\u5370\u5237\u9875 " + loc.printPage + "\uFF09" : "") : loc.sheet ? loc.sheet + "!" + (loc.mergedRange || loc.cell) : "\u65E0\u9875\u7801";
+  return [
+    row.title || row.sourceID,
+    row.articleNo,
+    row.asOf,
+    "\u7248\u672C " + (row.revision ?? "\u672A\u77E5"),
+    row.sourceID,
+    address,
+    row.quote,
+    row.quoteSupported && row.verified ? "\u9010\u5B57\u5DF2\u6838" : "\u672A\u6838",
+    "\u6548\u529B " + (row.legalEffect || "UNKNOWN")
+  ].filter(Boolean).join(" \xB7 ");
+}
+function insertCitationFootnote(native, row, action = "footnote") {
+  if (!row?.verified || !row.quoteSupported) throw new Error("\u8BF7\u5148\u56DE\u8BFB\u539F\u4EF6\u9010\u5B57\u6838\u9A8C\u5F15\u6587");
+  if (native.Mo !== false || documentProtectionState(native)) throw new Error("\u5F53\u524D\u6587\u4E66\u4E0D\u53EF\u5199");
+  const doc = native.GetDocument(), range = doc.GetRangeBySelect();
+  const text2 = citationText(row);
+  if (action === "comment") {
+    if (!range?.GetText()?.trim() || !range.AddComment(text2, "Juscite")) throw new Error("\u8BF7\u9009\u62E9\u8981\u6279\u6CE8\u7684\u6587\u5B57");
+    return;
+  }
+  if (range) {
+    native.Cursor_MoveRight();
+    if (doc.GetRangeBySelect()) throw new Error("\u9009\u533A\u65E0\u6CD5\u6536\u8D77\uFF0C\u672A\u63D2\u5165\u5F15\u6587");
+  }
+  if (action === "body") {
+    const paragraph2 = native.CreateParagraph();
+    paragraph2.AddText(text2);
+    if (doc.InsertContent([paragraph2]) === false) throw new Error("\u6B63\u6587\u63D2\u5165\u5931\u8D25");
+    return;
+  }
+  const note = doc.AddFootnote();
+  const paragraph = note?.GetElement(0);
+  if (!paragraph || paragraph.AddText(" " + text2) === false) throw new Error("\u811A\u6CE8\u6B63\u6587\u672A\u80FD\u5199\u5165\uFF0C\u8BF7\u5728\u7F16\u8F91\u5668\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
+}
+function insertCitationTable(native, rows) {
+  if (native.Mo !== false || documentProtectionState(native)) throw new Error("\u5F53\u524D\u6587\u4E66\u4E0D\u53EF\u5199");
+  const doc = native.GetDocument(), range = doc.GetRangeBySelect();
+  const selected = range?.GetAllParagraphs();
+  let anchor = selected?.at(-1);
+  if (!anchor) throw new Error("\u8BF7\u5148\u9009\u4E2D\u6B63\u6587\u6216\u8868\u683C\u4E2D\u7684\u6587\u5B57\u4F5C\u4E3A\u63D2\u5165\u4F4D\u7F6E");
+  for (let depth = 0; depth < 32; depth++) {
+    const parent = anchor.GetParentTable();
+    if (!parent) break;
+    anchor = parent;
+    if (depth === 31) throw new Error("\u65E0\u6CD5\u786E\u5B9A\u6700\u5916\u5C42\u8868\u683C");
+  }
+  const position = anchor.GetPosInParent();
+  if (!Number.isInteger(position) || position < 0 || doc.GetElement(position)?.GetClassType() !== anchor.GetClassType()) throw new Error("\u4EC5\u652F\u6301\u6B63\u6587\u548C\u6B63\u6587\u5185\u8868\u683C");
+  const lines = ["\u5F15\u8BC1\u76EE\u5F55\uFF08\u9759\u6001\uFF0C\u6539\u9875\u540E\u8BF7\u91CD\u65B0\u6838\u5BF9\uFF09", ...[...rows].sort((a, b) => String(a.title || a.sourceID).localeCompare(String(b.title || b.sourceID), "zh-CN")).map(citationText)];
+  const paragraphs = lines.map((text2) => {
+    const p = native.CreateParagraph();
+    p.AddText(text2);
+    return p;
+  });
+  paragraphs.forEach((p, i) => {
+    if (doc.AddElement(position + i + 1, p) === false) throw new Error("\u76EE\u5F55\u672A\u5B8C\u6574\u63D2\u5165\uFF0C\u8BF7\u6838\u5BF9\u5E76\u6309\u9700\u64A4\u9500");
+  });
+}
+function locateCitation(editor, query) {
+  const native = editor.nativeApi(), settings = editor.searchSettings();
+  if (!query?.trim()) throw new Error("\u8BF7\u8F93\u5165\u5B9A\u4F4D\u539F\u6587");
+  settings.put_Text(query);
+  settings.put_MatchCase(true);
+  return new Promise((resolve, reject) => {
+    const hits = [];
+    const pack = (items) => {
+      for (const [id, parts] of items) if (parts) hits.push({ id, context: parts.join("") });
+    };
+    const finish = (error) => {
+      clearTimeout(timer);
+      native.asc_unregisterCallback("asc_onGetTextAroundSearchPack", pack);
+      native.asc_unregisterCallback("asc_onEndTextAroundSearch", end);
+      if (error) reject(error);
+      else if (!hits.length) reject(new Error("\u539F\u6587\u672A\u547D\u4E2D"));
+      else resolve(hits);
+    };
+    const end = () => finish();
+    const timer = setTimeout(() => finish(new Error("\u5B9A\u4F4D\u8D85\u65F6\uFF0C\u8BF7\u91CD\u8BD5")), 1e4);
+    native.asc_registerCallback("asc_onGetTextAroundSearchPack", pack);
+    native.asc_registerCallback("asc_onEndTextAroundSearch", end);
+    try {
+      if (!native.asc_findText(settings, true)) return finish(new Error("\u539F\u6587\u672A\u547D\u4E2D"));
+      native.asc_StartTextAroundSearch();
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+function CitationPanel({ editor, caseId, busy, changed }) {
+  const [input, setInput] = useState3(""), [rows, setRows] = useState3([]), [notice, setNotice] = useState3("");
+  const [hits, setHits] = useState3([]), [pending, setPending] = useState3(false), [query, setQuery] = useState3("");
+  const run = async (fn) => {
+    setPending(true);
+    setNotice("");
+    try {
+      await fn();
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      setPending(false);
+    }
+  };
+  const verify = async () => {
+    const payload = JSON.parse(input);
+    if (caseId && payload.caseId && caseId !== payload.caseId) throw new Error("\u5F15\u7528\u6848\u4EF6\u4E0D\u5339\u914D");
+    const result = await api("citations/verify", { caseId: caseId || payload.caseId, refs: payload.refs });
+    if (!result.refs?.length) throw new Error("\u672A\u627E\u5230\u5F15\u7528");
+    setRows(result.refs);
+    return result.refs;
+  };
+  const insert = (action, index) => run(async () => {
+    const target = editor.current;
+    const checked = await verify();
+    if (!target || target !== editor.current) throw new Error("\u6587\u4E66\u5DF2\u66F4\u6362\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9");
+    if (!window.confirm(action === "table" ? "\u5728\u9009\u4E2D\u6BB5\u843D\u6216\u6700\u5916\u5C42\u8868\u683C\u4E4B\u540E\u63D2\u5165\u9759\u6001\u76EE\u5F55\uFF1F" : "\u786E\u8BA4\u5728\u5F53\u524D\u9009\u533A\u843D\u5F15\uFF1F\u9010\u5B57\u547D\u4E2D\u4E0D\u4EE3\u8868\u6CD5\u5F8B\u7ED3\u8BBA\u5DF2\u6838\u3002")) return;
+    await serializeTrackChanges(target.nativeApi, null, () => {
+      if (target !== editor.current) throw new Error("\u7F16\u8F91\u5668\u5DF2\u5207\u6362");
+      if (action === "table") insertCitationTable(target.nativeApi(), checked);
+      else insertCitationFootnote(target.nativeApi(), checked[index], action);
+      changed();
+      setNotice("\u5DF2\u5199\u5165\u7F16\u8F91\u5668\uFF0C\u8BF7\u6838\u5BF9\u5E76\u4FDD\u5B58 DOCX");
+    });
+  });
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u5F15\u8BC1\u6838\u9A8C\u4E0E\u843D\u5F15"),
+    h3(
+      "fieldset",
+      { disabled: busy || pending },
+      h3("textarea", { value: input, placeholder: "\u7C98\u8D34\u804A\u5929\u5F15\u7528\u6570\u636E", onChange: (e) => {
+        setInput(e.target.value);
+        setRows([]);
+      } }),
+      h3("button", { type: "button", onClick: () => run(verify) }, "\u56DE\u8BFB\u539F\u4EF6\u6838\u9A8C"),
+      rows.map((r, i) => h3(
+        "div",
+        { key: i },
+        h3("p", null, citationText(r)),
+        r.reason && h3("p", null, r.reason),
+        [["footnote", "\u811A\u6CE8"], ["comment", "\u6279\u6CE8"], ["body", "\u6B63\u6587"]].map(([a, label]) => h3("button", { key: a, type: "button", disabled: !r.verified, onClick: () => insert(a, i) }, label)),
+        h3("button", { type: "button", onClick: () => {
+          setQuery(r.quote || "");
+          setHits([]);
+        } }, "\u9009\u4F5C\u5B9A\u4F4D\u6587\u5B57")
+      )),
+      rows.length > 0 && h3("button", { type: "button", onClick: () => insert("table") }, "\u63D2\u5165\u9759\u6001\u5F15\u8BC1\u76EE\u5F55"),
+      h3("input", { placeholder: "\u5728\u672C\u7248\u67E5\u627E\u9010\u5B57\u539F\u6587", value: query, onChange: (e) => {
+        setQuery(e.target.value);
+        setHits([]);
+      } }),
+      h3("button", { type: "button", onClick: () => run(async () => {
+        setHits([]);
+        setHits(await locateCitation(editor.current, query));
+      }) }, "\u67E5\u627E\u4E0A\u4E0B\u6587"),
+      hits.map((hit) => h3("button", { type: "button", key: hit.id, onClick: () => run(() => editor.current.nativeApi().asc_SelectSearchElement(hit.id)) }, hit.context)),
+      h3("p", { role: "status" }, notice)
+    )
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

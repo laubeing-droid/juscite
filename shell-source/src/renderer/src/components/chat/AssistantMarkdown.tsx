@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactElement, type ReactNode } from 'react'
+import type { DocumentCitationSource } from '../../agent/types'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { remarkRepairInlineEmphasis } from '../../lib/remark-repair-inline-emphasis'
@@ -55,16 +56,19 @@ class AssistantMarkdownErrorBoundary extends Component<BoundaryProps, BoundarySt
 export function AssistantMarkdown({
   text,
   streaming,
+  refs, onCitation,
   className
 }: {
   text: string
   streaming: boolean
+  refs?: DocumentCitationSource[]
+  onCitation?: (ref: DocumentCitationSource)=>void
   className?: string
 }): ReactElement {
   return (
     <AssistantMarkdownErrorBoundary text={text} className={className}>
       <Suspense fallback={<MarkdownFallback text={text} className={className} />}>
-        <LazyStreamdownAssistant text={text} streaming={streaming} className={className} />
+        <LazyStreamdownAssistant refs={refs} onCitation={onCitation} text={text} streaming={streaming} className={className} />
       </Suspense>
     </AssistantMarkdownErrorBoundary>
   )

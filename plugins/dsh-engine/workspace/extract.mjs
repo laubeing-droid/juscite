@@ -333,6 +333,7 @@ function workerPayloadToDetailed(payload, extension, buffer) {
     ? metadata.sheets.map((sheet) => ({
       name: sheet.name,
       rows: Array.isArray(sheet.rows) ? sheet.rows : [],
+      merges: Array.isArray(sheet.merges) ? sheet.merges : [],
       cells: Array.isArray(sheet.cells) ? sheet.cells : undefined,
       rowCount: sheet.rowCount,
       colCount: sheet.colCount,

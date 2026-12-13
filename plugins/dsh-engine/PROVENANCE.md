@@ -3711,3 +3711,10 @@ case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0）工作区�
 
 ## P13-W01 · 会话管理与引用
 doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0，路径、许可及适配说明见 workspace/upstream/doc-bridge/{SOURCE.md,LICENSE.txt}。session-library.js、sessions.js、composer-refine.js 与客户端、运行时和壳接线沿已有数据层实现。doc-worker 未见准许复制的许可，不复制其源码；游标、标签、范围与列表检索依据验收行为独立实现。发布或联网部署前复核 AGPL 义务。
+
+## P05-W57 · 引用呈现、双寻址、文书落引
+
+review-anchor c49b6d09（AGPL-3.0）流缓冲与 parseCitations → shell-source 的 citation-content.ts、消息映射和呈现。upstream-doc-tools c3b0dc6c（PolyForm Noncommercial 1.0.0）引文标记、参考条目和逐条汇总 → docs/citations.js。mike 72266139（MIT）格址 → docs/citations.js、flow 与 workspace 既有原件读面。ms-word-addin 0740ec39（Apache-2.0）脚注、表后锚点与目录排序语义 → docs/client/docs-client.js。完整版本、修改说明、许可原文及 NOTICE 见 docs/upstream/citations/。本段来源不得依外层 MIT 标记放宽授权，商业集成或分发前须另获 upstream-doc-tools 授权，联网或分发前核实 AGPL 相应源码义务。
+
+Required Notice: Copyright (c) 2026 upstream-doc-tools Contributors
+Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Copyright (c) 2026 xingyu

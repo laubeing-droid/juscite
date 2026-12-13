@@ -1,4 +1,6 @@
 import type { ComponentPropsWithRef, MouseEvent, ReactElement } from 'react'
+import type { DocumentCitationSource } from '../../agent/types'
+import { markerLinks } from '../../lib/citation-content'
 import { Streamdown, type AnimateOptions, type StreamdownProps } from 'streamdown'
 import remarkGfm from 'remark-gfm'
 import { harden } from 'rehype-harden'
@@ -152,12 +154,19 @@ type Props = {
    * fast char-level fade so the output feels responsive without the heavy blur.
    */
   streaming: boolean
+  refs?: DocumentCitationSource[]
+  onCitation?: (ref: DocumentCitationSource)=>void
   className?: string
 }
 
-export function StreamdownAssistant({ text, streaming, className }: Props): ReactElement {
+export function StreamdownAssistant({ text, streaming, className, refs, onCitation }: Props): ReactElement {
   const animated = streaming && shouldAnimateStreamingText(text) ? STREAMING_ANIMATED : false
   const isAnimating = animated !== false
+  const link = (props: StreamdownLinkProps) => {
+    const row = refs?.find(r=>props.href==='#juscite-ref-'+r.ref)
+    if(row && onCitation)return <sup><button type="button" onClick={()=>onCitation(row)}>{props.children}</button></sup>
+    return <StreamdownLink {...props}/>
+  }
 
   return (
     <Streamdown
@@ -166,9 +175,9 @@ export function StreamdownAssistant({ text, streaming, className }: Props): Reac
       parseIncompleteMarkdown={streaming}
       isAnimating={isAnimating}
       animated={animated}
-      remarkPlugins={[remarkGfm, remarkRepairInlineEmphasis]}
+      remarkPlugins={[remarkGfm, remarkRepairInlineEmphasis, ...(refs?.length?[markerLinks(refs)]:[])]}
       rehypePlugins={rehypePlugins}
-      components={components}
+      components={refs?.length?{...components,a:link}:components}
     >
       {text}
     </Streamdown>

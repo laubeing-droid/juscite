@@ -255,7 +255,7 @@
       throw Object.assign(new Error(classified.detail), { code: classified.code, detail: classified.detail })
     }
     return {
-      frame, nativeApi, refreshChanges,
+      frame, nativeApi, refreshChanges, searchSettings: () => new (inner().AscCommon.CSearchSettings)(),
       // P01-W12：targetExt 沿 client/index.js:104 原 document:save 通道——'DOCX' 保存
       // 工作副本，'PDF' 走 OnlyOffice/x2t 原链出普通 PDF（原件保真路径）。
       async save(targetExt = 'DOCX') { const result = await send('document:save', { targetExt }); return new Uint8Array(await result.file.arrayBuffer()) },
@@ -2296,6 +2296,7 @@
           // applySelectionRewrite（冲突具名提示不误写）。P03-W08：explain「落批注」
           // 接线 applySelectionComment（回复接口未就绪=无当前文书时不传 handler，
           // 面板按钮保持置灰提示）。
+          current && h(CitationPanel,{key:current.id+':'+current.revision,editor,changed,caseId:current.case_id,busy}),
           selectionTools({ selection: selectionLive, state: selectionTool, onRun: runSelectionTool, onApply: applySelectionRewrite, onCancel: cancelSelectionTool,
             onComment: documentRef.current ? applySelectionComment : undefined }),
           // P03-W02：结构提案区与双版本比较侧栏（结构卡与仅文本卡区分展示）。
@@ -4059,8 +4060,128 @@
           ? '回稿候选（只读不覆盖本地）：' + Object.entries(candidate.state.status).map(([key, state]) => key + '=' + state).join('、')
           : '文书内无谈判投影部件。'))
   }
+  function citationText(row) {
+    const loc=row.locator??{}
+    const address=loc.page?'顺序页 '+loc.page+(loc.endPage?'–'+loc.endPage:'')+(loc.printPage?'（印刷页 '+loc.printPage+'）':''):
+      loc.sheet?loc.sheet+'!'+(loc.mergedRange||loc.cell):'无页码'
+    return [row.title||row.sourceID,row.articleNo,row.asOf,'版本 '+(row.revision??'未知'),row.sourceID,address,
+      row.quote,row.quoteSupported&&row.verified?'逐字已核':'未核','效力 '+(row.legalEffect||'UNKNOWN')].filter(Boolean).join(' · ')
+  }
+
+  function insertCitationFootnote(native,row,action='footnote'){
+    if(!row?.verified||!row.quoteSupported)throw new Error('请先回读原件逐字核验引文')
+    if(native.Mo!==false||documentProtectionState(native))throw new Error('当前文书不可写')
+    const doc=native.GetDocument(),range=doc.GetRangeBySelect()
+    const text=citationText(row)
+    if(action==='comment'){
+      if(!range?.GetText()?.trim()||!range.AddComment(text,'Juscite'))throw new Error('请选择要批注的文字')
+      return
+    }
+    if(range){
+      native.Cursor_MoveRight()
+      if(doc.GetRangeBySelect())throw new Error('选区无法收起，未插入引文')
+    }
+    if(action==='body'){
+      const paragraph=native.CreateParagraph()
+      paragraph.AddText(text)
+      if(doc.InsertContent([paragraph])===false)throw new Error('正文插入失败')
+      return
+    }
+    const note=doc.AddFootnote()
+    const paragraph=note?.GetElement(0)
+    if(!paragraph||paragraph.AddText(' '+text)===false)throw new Error('脚注正文未能写入，请在编辑器核对并按需撤销')
+  }
+
+  function insertCitationTable(native,rows){
+    if(native.Mo!==false||documentProtectionState(native))throw new Error('当前文书不可写')
+    const doc=native.GetDocument(),range=doc.GetRangeBySelect()
+    const selected=range?.GetAllParagraphs()
+    let anchor=selected?.at(-1)
+    if(!anchor)throw new Error('请先选中正文或表格中的文字作为插入位置')
+    for(let depth=0;depth<32;depth++){
+      const parent=anchor.GetParentTable()
+      if(!parent)break
+      anchor=parent
+      if(depth===31)throw new Error('无法确定最外层表格')
+    }
+    const position=anchor.GetPosInParent()
+    if(!Number.isInteger(position)||position<0||doc.GetElement(position)?.GetClassType()!==anchor.GetClassType())throw new Error('仅支持正文和正文内表格')
+    const lines=['引证目录（静态，改页后请重新核对）',...[...rows].sort((a,b)=>
+      String(a.title||a.sourceID).localeCompare(String(b.title||b.sourceID),'zh-CN')).map(citationText)]
+    const paragraphs=lines.map(text=>{const p=native.CreateParagraph();p.AddText(text);return p})
+    paragraphs.forEach((p,i)=>{if(doc.AddElement(position+i+1,p)===false)throw new Error('目录未完整插入，请核对并按需撤销')})
+  }
+
+  function locateCitation(editor,query){
+    const native=editor.nativeApi(),settings=editor.searchSettings()
+    if(!query?.trim())throw new Error('请输入定位原文')
+    settings.put_Text(query)
+    settings.put_MatchCase(true)
+    return new Promise((resolve,reject)=>{
+      const hits=[]
+      const pack=items=>{for(const [id,parts] of items)if(parts)hits.push({id,context:parts.join('')})}
+      const finish=error=>{
+        clearTimeout(timer)
+        native.asc_unregisterCallback('asc_onGetTextAroundSearchPack',pack)
+        native.asc_unregisterCallback('asc_onEndTextAroundSearch',end)
+        if(error)reject(error)
+        else if(!hits.length)reject(new Error('原文未命中'))
+        else resolve(hits)
+      }
+      const end=()=>finish()
+      const timer=setTimeout(()=>finish(new Error('定位超时，请重试')),10000)
+      native.asc_registerCallback('asc_onGetTextAroundSearchPack',pack)
+      native.asc_registerCallback('asc_onEndTextAroundSearch',end)
+      try{
+        if(!native.asc_findText(settings,true))return finish(new Error('原文未命中'))
+        native.asc_StartTextAroundSearch()
+      }catch(error){finish(error)}
+    })
+  }
+
+  function CitationPanel({editor,caseId,busy,changed}){
+    const [input,setInput]=useState(''),[rows,setRows]=useState([]),[notice,setNotice]=useState('')
+    const [hits,setHits]=useState([]),[pending,setPending]=useState(false),[query,setQuery]=useState('')
+    const run=async fn=>{
+      setPending(true);setNotice('')
+      try{await fn()}catch(error){setNotice(error.message)}finally{setPending(false)}
+    }
+    const verify=async()=>{
+      const payload=JSON.parse(input)
+      if(caseId&&payload.caseId&&caseId!==payload.caseId)throw new Error('引用案件不匹配')
+      const result=await api('citations/verify',{caseId:caseId||payload.caseId,refs:payload.refs})
+      if(!result.refs?.length)throw new Error('未找到引用')
+      setRows(result.refs)
+      return result.refs
+    }
+    const insert=(action,index)=>run(async()=>{
+      const target=editor.current
+      const checked=await verify()
+      if(!target||target!==editor.current)throw new Error('文书已更换，请重新核对')
+      if(!window.confirm(action==='table'?'在选中段落或最外层表格之后插入静态目录？':'确认在当前选区落引？逐字命中不代表法律结论已核。'))return
+      await serializeTrackChanges(target.nativeApi,null,()=>{
+        if(target!==editor.current)throw new Error('编辑器已切换')
+        if(action==='table')insertCitationTable(target.nativeApi(),checked)
+        else insertCitationFootnote(target.nativeApi(),checked[index],action)
+        changed()
+        setNotice('已写入编辑器，请核对并保存 DOCX')
+      })
+    })
+    return h('details',null,h('summary',null,'引证核验与落引'),
+      h('fieldset',{disabled:busy||pending},
+        h('textarea',{value:input,placeholder:'粘贴聊天引用数据',onChange:e=>{setInput(e.target.value);setRows([])}}),
+        h('button',{type:'button',onClick:()=>run(verify)},'回读原件核验'),
+        rows.map((r,i)=>h('div',{key:i},h('p',null,citationText(r)),r.reason&&h('p',null,r.reason),
+          [['footnote','脚注'],['comment','批注'],['body','正文']].map(([a,label])=>h('button',{key:a,type:'button',disabled:!r.verified,onClick:()=>insert(a,i)},label)),
+          h('button',{type:'button',onClick:()=>{setQuery(r.quote||'');setHits([])}},'选作定位文字'))),
+        rows.length>0&&h('button',{type:'button',onClick:()=>insert('table')},'插入静态引证目录'),
+        h('input',{placeholder:'在本版查找逐字原文',value:query,onChange:e=>{setQuery(e.target.value);setHits([])}}),
+        h('button',{type:'button',onClick:()=>run(async()=>{setHits([]);setHits(await locateCitation(editor.current,query))})},'查找上下文'),
+        hits.map(hit=>h('button',{type:'button',key:hit.id,onClick:()=>run(()=>editor.current.nativeApi().asc_SelectSearchElement(hit.id))},hit.context)),
+        h('p',{role:'status'},notice)))
+  }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

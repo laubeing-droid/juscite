@@ -1,3 +1,4 @@
+import { citationBody } from '../../lib/citation-content'
 import type { ChatBlock, ToolBlock } from '../../agent/types'
 import {
   extractDiffFilePath,
@@ -64,12 +65,13 @@ export function deriveTurnSections({
 
   for (const [index, block] of turn.blocks.entries()) {
     if (block.kind === 'assistant') {
-      const split = splitThink(block.text)
+      const body = citationBody(turn.blocks, block.text)
+      const split = splitThink(body.text)
       if (split.think) {
         processBlocks.push({ kind: 'reasoning', id: `${block.id}-think`, text: split.think })
       }
       if (split.content.trim()) {
-        const contentBlock: TurnAssistantBlock = { ...block, text: split.content }
+        const contentBlock: TurnAssistantBlock = { ...block, ...body, text: split.content }
         latestAssistantContentBlock = contentBlock
         if (isProcessing) {
           processBlocks.push(contentBlock)
@@ -109,7 +111,7 @@ export function deriveTurnSections({
       processBlocks.push({
         kind: 'assistant',
         id: 'live-assistant',
-        text: liveContent
+        ...citationBody(turn.blocks,liveContent)
       } satisfies TurnAssistantBlock)
     }
   }

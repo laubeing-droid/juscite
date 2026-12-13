@@ -8,7 +8,7 @@ const rejected = (reason, fields) => ({ ...fields, status:'unverified', reason }
 const unsupported = new Set(['Document could not be read.', 'Document not found.'])
 
 export function createCitationsService({ readWorkspacePath, extractDetailed = extractFileDetailed }) {
-  async function readSource(caseId, relPath, revision, signal) {
+  async function readSource(caseId, relPath, revision, signal, locatorRead) {
     signal?.throwIfAborted()
     if (!caseId || typeof relPath !== 'string' || !relPath || isAbsolute(relPath) ||
         /[:\0]/.test(relPath) || relPath.split(/[/\\]/).some(part=>!part || part==='.' || part==='..')) {
@@ -41,11 +41,16 @@ export function createCitationsService({ readWorkspacePath, extractDetailed = ex
       signal?.throwIfAborted()
       const pages = ext === '.pdf' ? parsed.pages : []
       const text = pages.length ? pages.map(p=>p.text).join('\n\n') : parsed.text
+      if (!text?.trim()&&locatorRead==='preview'&&ext==='.pdf'){
+        return {...meta,status:'read',format:'pdf',pages,pdfBase64:bytes.toString('base64'),text:''}
+      }
       if (!text?.trim()) return rejected(ext==='.pdf'?'citation_needs_ocr':'citation_empty',meta)
       if (text.length > 2_000_000 || parsed.truncated) return rejected('citation_text_limit',meta)
       if (unsupported.has(text.trim()) || text.includes('[[PAGE_BREAK]]')) return rejected('citation_unreadable',meta)
       const degradedExtraction = degradedExtractions(parsed)
-      return {...meta,status:'read',text,pages,degradedExtraction,quality:degradedExtraction?'degraded':'not_evaluated'}
+      const addressed = locatorRead ? {sheets:parsed.sheets,format:ext.slice(1),
+        ...(locatorRead==='preview'&&ext==='.pdf'?{pdfBase64:bytes.toString('base64')}:{})} : {}
+      return {...meta,...addressed,status:'read',text,pages,degradedExtraction,quality:degradedExtraction?'degraded':'not_evaluated'}
     } catch {
       signal?.throwIfAborted()
       return rejected('citation_read_failed')

@@ -1411,8 +1411,9 @@ export function apply(ctx, config = {}) {
       signal?.throwIfAborted()
       return denied
     }
-    if (!exec && action==='verify' && args.readForVerification === true) {
-      return citationsService.readSource(caseId,relPath,revision,signal)
+    if (!exec && action==='verify' && (args.readForVerification === true || args.readForLocator === true)) {
+      return citationsService.readSource(caseId,relPath,revision,signal,
+        args.readForLocator===true ? (args.preview===true?'preview':'verify') : undefined)
     }
     const method = action==='anchor' ? 'anchorQuote' : 'verifyQuote'
     return citationsService[method](caseId,relPath,quote,{near,occurrence,revision},signal)

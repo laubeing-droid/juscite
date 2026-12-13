@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react'
+import { lazy, Suspense } from 'react'
+import type { DocumentCitationSource } from '../../agent/types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -604,6 +606,7 @@ function RuntimeMetaChips({
   const activeSkillIds = metaStringArray(meta, 'activeSkillIds')
   const injectedMemoryIds = metaStringArray(meta, 'injectedMemoryIds')
   const sources = metaSources(meta)
+  const citations=Array.isArray(meta?.refs)?meta.refs.filter(r=>r?.locator&&typeof r.sourceId==='string'&&typeof r.ref==='number') as DocumentCitationSource[]:[]
   const child = meta?.child && typeof meta.child === 'object' ? meta.child as Record<string, unknown> : null
   const childLabel =
     typeof child?.childLabel === 'string' && child.childLabel.trim()
@@ -615,7 +618,7 @@ function RuntimeMetaChips({
     (hideAttachments || attachmentIds.length === 0) &&
     activeSkillIds.length === 0 &&
     injectedMemoryIds.length === 0 &&
-    sources.length === 0 &&
+    citations.length === 0 && sources.length === 0 &&
     !childLabel
   ) {
     return null
@@ -643,6 +646,9 @@ function RuntimeMetaChips({
           {t('toolChildAgent')} <span className="max-w-28 truncate font-mono text-ds-muted">{childLabel}</span>
         </span>
       ) : null}
+      {citations.map((r,i)=><span key={i} className={chipClass}>[{r.ref}] {citationTypes[r.kind]??'来源'} {r.sourceId}
+        {' · '+String(r.revision??'版本未知')+' · '+(r.sourceRead?'已读取':'UNKNOWN')+' · 逐字 '+(r.verifyStatus==='verified'?'命中':'UNKNOWN')+' · 效力 '+(r.legalEffect??'UNKNOWN')+' · 结论 UNKNOWN'}
+      </span>)}
       {sources.slice(0, 4).map((source, index) =>
         source.url ? (
           <a
@@ -1166,6 +1172,73 @@ function formatMessageDateTime(input: string, locale: string): string {
   }).format(date)
 }
 
+const CitationPdf = lazy(()=>import('../knowledge-base/PdfJsPreview').then(m=>({default:m.PdfJsPreview})))
+type CitationPreview = DocumentCitationSource & { pdfBase64?:string; preview?:{cell?:string;text:string}[] }
+const citationTypes={document:'材料',case:'判例',law:'法规',knowledge:'知识库',unknown:'未知来源'}
+const reasons:Record<string,string>={
+  citation_read_failed:'提取失败',citation_extraction_failed:'提取失败',citation_needs_ocr:'缺文字层，定位不可用',
+  citation_not_found:'指定位置未找到引文',citation_ambiguous:'引文多处重复，需人工选择',
+  historical_revision_unavailable:'该版本已不可读，未按新版替换',citation_width_candidate:'仅宽窄字符近似',
+  citation_noncontiguous:'两页命中不连续，未按逐字引文确认',citation_case_denied:'材料不可用',citation_cell_invalid:'格址无效',citation_sheet_missing:'工作表不存在'
+}
+function CitationAnswer({block,text,streaming}:{block:Extract<ChatBlock,{kind:'assistant'}>;text:string;streaming:boolean}):ReactElement{
+  const [selected,setSelected]=useState<CitationPreview>()
+  const [notice,setNotice]=useState('')
+  const request=useRef(0)
+  const refs=block.refs??[]
+  const payload=(r:DocumentCitationSource)=>({...r,sourceID:r.sourceId})
+  const open=async(r:DocumentCitationSource)=>{
+    const sequence=++request.current
+    setSelected(undefined)
+    if(!r.sourceId||!r.revision){setNotice('未绑定材料版本，不能定位');return}
+    setNotice('正在回读指定版本…')
+    try{
+      const response=await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-docs/citations/verify','POST',
+        JSON.stringify({caseId:r.caseId,refs:[payload(r)],preview:true}))
+      if(sequence!==request.current)return
+      const row=JSON.parse(response.body).refs?.[0]
+      if(!response.ok||!row?.sourceRead)throw new Error(reasons[row?.reason]??'材料版本不可用')
+      setSelected({...r,...row})
+      setNotice(row.reason?reasons[row.reason]??row.reason:'已读取该版本，法律结论未核')
+    }catch(error){if(sequence===request.current)setNotice(error instanceof Error?error.message:'读取失败')}
+  }
+  function download(){
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
+    a.download='答复.md'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  }
+  return <>
+    <AssistantMarkdown text={text} streaming={streaming} refs={refs} onCitation={open}/>
+    {refs.length>0&&<section aria-label="引文核对" className="mt-3 text-sm">
+      {Object.entries(citationTypes).map(([kind,label])=>{
+        const group=refs.filter(r=>r.kind===kind)
+        return group.length?<details open key={kind}><summary>{label} · {group.length}</summary>
+          {group.map((r,i)=><div key={JSON.stringify([r.sourceId,r.revision,r.ref,i])} className="my-2 border-l pl-3">
+            <button type="button" className="underline" onClick={()=>void open(r)}>[{r.ref}] {r.title||r.sourceId||'未绑定'} · {r.revision??'版本未知'}
+              {r.locator.page?' · 顺序页 '+r.locator.page+(r.locator.printPage?'（印刷页 '+r.locator.printPage+'）':''):''}
+              {r.locator.sheet?' · '+r.locator.sheet+'!'+(r.locator.mergedRange||r.locator.cell):''}</button>
+            <p>{r.quote}</p>
+            <p>来源 {r.sourceRead?'已读取':'UNKNOWN'} · 逐字 {r.verifyStatus==='verified'?'命中':'UNKNOWN'} · 法源效力 {r.legalEffect} · 法律结论 UNKNOWN</p>
+            {r.reason&&<p>{reasons[r.reason]??r.reason}</p>}
+          </div>)}
+        </details>:null
+      })}
+      <p role="status">{notice}</p>
+      {selected&&<div>
+        {selected.preview?.map((p,i)=><pre key={i} className="whitespace-pre-wrap">{p.cell} {p.text}</pre>)}
+        {selected.pdfBase64&&<Suspense fallback="载入原页…"><CitationPdf key={JSON.stringify([selected.sourceId,selected.revision])}
+          sourceId={selected.sourceId} revision={selected.revision} fileName={selected.sourceId} base64Content={selected.pdfBase64}
+          initialPage={selected.locator.page} endPage={selected.locator.endPage} initialQuote={selected.quote}/></Suspense>}
+      </div>}
+      {!streaming&&<><button type="button" onClick={download}>导出正文</button>
+        <CopyFeedbackButton text={JSON.stringify({caseId:refs[0]?.caseId,refs:refs.map(payload)})}/>
+        <span>复制引用到文书引证面板</span></>}
+    </section>}
+  </>
+}
+
 export function MessageBubble({ block, nested = false }: { block: ChatBlock; nested?: boolean }): ReactElement {
   const { t, i18n } = useTranslation('common')
   const resolveApproval = useChatStore((s) => s.resolveApproval)
@@ -1181,12 +1254,12 @@ export function MessageBubble({ block, nested = false }: { block: ChatBlock; nes
     return (
       <div data-message-anchor={streaming ? undefined : block.id} className="group/message flex min-w-0 max-w-full flex-col">
         <div className="ds-markdown ds-chat-answer min-w-0 max-w-full text-ds-ink">
-          <AssistantMarkdown text={displayText} streaming={streaming} />
+          <CitationAnswer block={block} text={displayText} streaming={streaming} />
         </div>
         {!streaming ? (
           <div className="mt-1 flex min-h-5 min-w-0 items-center justify-between gap-3 text-[11.5px] text-ds-faint opacity-0 transition duration-150 group-hover/message:opacity-100">
             <span className="min-w-0 truncate">{createdAtLabel ?? ''}</span>
-            <CopyFeedbackButton text={block.text} />
+            <CopyFeedbackButton text={displayText} />
           </div>
         ) : null}
       </div>

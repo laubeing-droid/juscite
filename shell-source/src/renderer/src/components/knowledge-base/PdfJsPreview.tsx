@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { locatePageQuote } from '../../lib/citation-content'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import { FileText, Highlighter, Loader2, MessageSquareText } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
@@ -106,6 +107,8 @@ function PdfSelectablePage({
     const container = textLayerRef.current
     if (!container) return
     container.replaceChildren()
+    setCitationRects([])
+    setCitationStatus('unavailable')
     if (!page.textContent) return
     container.style.setProperty('--total-scale-factor', String(page.viewport.scale * page.viewport.userUnit))
     container.style.setProperty('--scale-round-x', '1px')
@@ -127,7 +130,7 @@ function PdfSelectablePage({
       })
       const text = spans.map(node => node.data).join('')
       const match = citation.verify(text, citation.quote)
-      if (match.status !== 'exact' || match.charStart == null || match.charEnd == null) {
+      if (!['exact','candidate'].includes(match.status) || match.charStart == null || match.charEnd == null) {
         setCitationStatus(match.status)
         return
       }
@@ -152,7 +155,7 @@ function PdfSelectablePage({
           .filter(rect => rect.width > 0 && rect.height > 0)
           .map(rect => ({ left: rect.left - bounds.left, top: rect.top - bounds.top, width: rect.width, height: rect.height }))
         setCitationRects(rects)
-        setCitationStatus(rects.length ? 'exact' : 'unavailable')
+        setCitationStatus(rects.length ? match.status : 'unavailable')
       }
       measure()
       observer = new ResizeObserver(measure)
@@ -299,7 +302,7 @@ function PdfSelectablePage({
           className={citationStatus === 'candidate' ? 'bg-yellow-300/30' : undefined}>
           {citationStatus === 'exact' ? ' · 已核对逐字引文' : citationStatus === 'ambiguous'
             ? ' · 引文在本页多处重复' : citationStatus === 'mismatch' ? ' · 原页未匹配引文'
-              : citationStatus === 'candidate' ? ' · 定位候选（非逐字）' : ' · 原页文字未核'}
+              : citationStatus === 'candidate' ? ' · 定位候选（非逐字）' : ' · 定位不可用，原页文字未核'}
         </span> : null}
       </figcaption>
     </figure>
@@ -369,6 +372,11 @@ export async function extractPdfTextFromBase64(base64Content: string, maxChars =
 }
 
 type Props = {
+  sourceId?: string
+  revision?: string | number
+  initialPage?: number
+  initialQuote?: string
+  endPage?: number
   base64Content: string
   fileName: string
   onAskAI?: (selection: PdfTextSelection) => void
@@ -376,7 +384,9 @@ type Props = {
   citation?: PdfCitation
 }
 
-export function PdfJsPreview({ base64Content, fileName, onAskAI, pageNumber: selectedPage, citation }: Props): ReactElement {
+export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation,initialPage,initialQuote,endPage,sourceId,revision}: Props): ReactElement {
+  const selectedPage = initialPage ?? pageNumber
+  const targets=useMemo(()=>initialQuote?.split('[[PAGE_BREAK]]').map(quote=>({quote,verify:locatePageQuote})),[initialQuote])
   const containerRef = useRef<HTMLDivElement>(null)
   const renderWidthRef = useRef(480)
   const [selectedWidth, setSelectedWidth] = useState(0)
@@ -430,8 +440,11 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI, pageNumber: sel
         if (selectedPage !== undefined && (selectedPage < 1 || selectedPage > pdf.numPages || !Number.isInteger(selectedPage))) {
           throw new Error('原 PDF 没有此页')
         }
+        if(targets && (!selectedPage || targets.length>2 || (targets.length===2 && (endPage!==selectedPage+1 || endPage>pdf.numPages)))){
+          throw new Error('定位不可用，请核对原件顺序页范围')
+        }
         const firstPage = selectedPage ?? 1
-        for (let pageNumber = firstPage; pageNumber <= (selectedPage ?? pdf.numPages); pageNumber += 1) {
+        for (let pageNumber = firstPage; pageNumber <= (targets?.length===2?firstPage+1:selectedPage ?? pdf.numPages); pageNumber += 1) {
           if (cancelled) break
           if (pageNumber > firstPage) {
             setLoading(false)
@@ -495,7 +508,7 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI, pageNumber: sel
     return () => {
       cancelled = true
     }
-  }, [base64Content, selectedPage, selectedWidth])
+  }, [base64Content, selectedPage, selectedWidth, sourceId, revision, targets, endPage])
 
   return (
     <div ref={containerRef} className="min-h-full bg-[var(--ds-main)]">
@@ -516,11 +529,11 @@ export function PdfJsPreview({ base64Content, fileName, onAskAI, pageNumber: sel
         <div className="flex flex-col items-center gap-4 p-4">
           {pages.map((page) => (
             <PdfSelectablePage
-              key={page.pageNumber}
+              key={JSON.stringify([sourceId,revision,page.pageNumber])}
               page={page}
               fileName={fileName}
               onAskAI={onAskAI}
-              citation={citation}
+              citation={targets?.[page.pageNumber-(selectedPage??1)]??citation}
             />
           ))}
           {renderingMore ? (

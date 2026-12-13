@@ -17,6 +17,8 @@
   "files": [
     "index.js",
     "shelf.js",
+    "citations.js",
+    "upstream/citations/**",
     "tools.js",
     "review.js",
     "review-worker.py",
