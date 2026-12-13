@@ -648,6 +648,7 @@ async function attachmentReadContent(args: Record<string, unknown>, ctx: { threa
   const qs = new URLSearchParams();
   if (ctx.threadId) qs.set('thread_id', ctx.threadId);
   if (ctx.workspace) qs.set('workspace', ctx.workspace);
+  if (mode !== 'base64') qs.set('extract', 'text');
   const res = await attachmentFace(`/v1/attachments/${encodeURIComponent(id)}/content?${qs.toString()}`);
   if (res.status === 403) {
     // scope miss - the model can name it, but the bytes never leave the store
@@ -672,8 +673,9 @@ async function attachmentReadContent(args: Record<string, unknown>, ctx: { threa
     }
     return { attachment: { id: attachment.id, name: attachment.name, mimeType: attachment.mimeType, byteSize: attachment.byteSize }, mode, dataBase64 };
   }
-  const text = data.toString('utf8');
-  if (!attachmentMimeLooksTextual(String(attachment.mimeType ?? '')) && data.subarray(0, 4096).includes(0)) {
+  const extracted = typeof res.body?.extractedText === 'string';
+  const text: string = extracted ? res.body.extractedText : data.toString('utf8');
+  if (!extracted && !attachmentMimeLooksTextual(String(attachment.mimeType ?? '')) && data.subarray(0, 4096).includes(0)) {
     return new ToolResultIsError({
       error: `attachment ${attachment.name} is binary (${attachment.mimeType}); use mode="base64" for the raw bytes (bounded) or the document map for extracted text.`,
       mimeType: attachment.mimeType,
@@ -694,6 +696,7 @@ async function attachmentReadContent(args: Record<string, unknown>, ctx: { threa
       query,
       totalLines: allLines.length,
       matches,
+      ...(extracted ? { coverage: 'matched_lines_only' } : {}),
       truncated: allLines.length > 0 && matches.length >= 50,
     };
   }
@@ -718,6 +721,7 @@ async function attachmentReadContent(args: Record<string, unknown>, ctx: { threa
     content,
     start_line: offset,
     end_line: endLine,
+    ...(extracted ? { coverage: offset === 1 && !truncated ? 'all_extracted_lines' : 'partial_extracted_lines' } : {}),
     total_lines: allLines.length,
     truncated,
     ...(truncated ? { note: `[showing lines ${offset}-${endLine} of ${allLines.length}. Use offset=${endLine + 1} to continue reading.]` } : {}),

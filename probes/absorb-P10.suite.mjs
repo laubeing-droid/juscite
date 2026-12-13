@@ -452,14 +452,21 @@ section('P10-W60', '内置脱敏引擎底座：doctor/rules 四负例/review 全
   const rulesFile = join(out, 'rules.json');
   const legalChange = { revision: 0, add: [{ id: 'r_phone', label: '手机号', pattern: '1[3-9][0-9]{9}', enabled: true, scope: 'global', track: 'entity' }], blacklist: { add: ['13800138000'] }, whitelist: { add: ['110101199003070011'] } };
 
-  // ① doctor：schemaVersion/engine.mode/缺 pdfplumber pypdf 只进 missing
+  // ① doctor：随包两库实装；隔离缺库仅列入 missing
   {
     const r = run(['doctor']);
     assert.equal(r.status, 0, 'doctor 退出 0');
     const report = JSON.parse(r.stdout);
     assert.equal(report.schemaVersion, 'doctor-report-v0');
     assert.equal(report.engine.mode, 'offline-rules');
-    assert.deepEqual(report.missing.filter(m => m === 'pdfplumber' || m === 'pypdf'), ['pdfplumber', 'pypdf']);
+    assert.deepEqual(report.missing ?? [], []);
+    const absent = join(out, 'without-pdf');
+    mkdirSync(absent);
+    for (const name of ['pdfplumber', 'pypdf']) writeFileSync(join(absent, name + '.py'), 'raise ImportError("synthetic unavailable")\n');
+    const isolated = run(['doctor'], { windowsHide:true, env:{...process.env, JUSCITE_PYTHON:PYTHON,
+      LCA_VAULT_ROOT:join(out,'vault'), PYTHONPATH:absent, PYTHONNOUSERSITE:'1'} });
+    assert.equal(isolated.status, 0, isolated.stderr);
+    assert.deepEqual(JSON.parse(isolated.stdout).missing, ['pdfplumber', 'pypdf']);
     assert.equal(report.nerModel.integrity, 'rules-only');
   }
 

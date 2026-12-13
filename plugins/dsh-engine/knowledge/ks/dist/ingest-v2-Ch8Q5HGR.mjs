@@ -1,3 +1,4 @@
+import { assessExtractionQuality } from "./extraction-quality.mjs";
 import { i as toSourceText, r as loadTemplate } from "./template-h6m9g0ZZ.mjs";
 import { t as createLogger } from "./logger-IL64b_Vc.mjs";
 import { n as slugify, t as dirForType } from "./slug-DXTeQSS-.mjs";
@@ -729,10 +730,11 @@ async function extractSource(projectPath, sourcePath, llmConfig, existingPages, 
 		bytes: readFileSync(sourcePath),
 		filename: sourceName
 	});
-	if (!sourceText.trim()) throw new Error(`源文件内容为空: ${sourceName}`);
+	const quality = assessExtractionQuality(sourceText, {format: "text"});
+	if (quality.status === "no_readable_text") throw Object.assign(new Error(`源文件无可读正文: ${sourceName}`), {code:"no_readable_text",quality});
 	const llm = options.llm ?? createLlmClient(llmConfig);
 	const template = loadTemplate(projectPath);
-	const systemPrompt = buildSystemPrompt(template);
+	const systemPrompt = [buildSystemPrompt(template), quality.warning].filter(Boolean).join("\n");
 	const mode = options.mode ?? "two-stage";
 	const chunks = sourceText.length > SOURCE_CHAR_BUDGET ? chunkText(sourceText, { targetChars: SOURCE_CHAR_BUDGET }) : [sourceText];
 	log.info("extractSource 开始", {
@@ -744,7 +746,7 @@ async function extractSource(projectPath, sourcePath, llmConfig, existingPages, 
 		templateCustomized: template.customized
 	});
 	const candidates = /* @__PURE__ */ new Map();
-	const warnings = [];
+	const warnings = quality.warning ? [quality.warning] : [];
 	for (let i = 0; i < chunks.length; i++) {
 		const chunkLabel = chunks.length > 1 ? `${sourceName} (chunk ${i + 1}/${chunks.length})` : sourceName;
 		const tag = chunks.length > 1 ? `${sourceName}#${i + 1}` : sourceName;
@@ -824,7 +826,9 @@ async function extractSource(projectPath, sourcePath, llmConfig, existingPages, 
 				warnings.push(`跳过结构性文件: ${canonicalPath}`);
 				continue;
 			}
-			candidates.set(canonicalPath, ensureSources(f.content, sourceName));
+			const page = parseFrontmatter(ensureSources(f.content, sourceName));
+			const body = quality.warning ? "> " + quality.warning + "\n\n" + page.body : page.body;
+			candidates.set(canonicalPath, buildPage({...page.frontmatter, extraction_quality:quality.status}, body));
 		}
 	}
 	if (candidates.size === 0) {
@@ -894,6 +898,14 @@ async function commitCandidates(projectPath, allCandidates, llm, options) {
 					continue;
 				}
 				mkdirSync(dirname(fullPath), { recursive: true });
+				const incoming = parseFrontmatter(entry.content).frontmatter.extraction_quality;
+				const previous = existing && parseFrontmatter(existing).frontmatter.extraction_quality;
+				if (incoming === "degraded" || previous === "degraded") {
+					const page = parseFrontmatter(decision.content);
+					const warning = "提取可能不完整或有乱码，不能据此认定缺少条款，请核对原件。";
+					decision.content = buildPage({...page.frontmatter, extraction_quality:"degraded"},
+						page.body.includes(warning) ? page.body : "> " + warning + "\n\n" + page.body);
+				}
 				writeFileSync(fullPath, decision.content, "utf-8");
 				existing = decision.content;
 				if (!written.includes(relPath)) written.push(relPath);
@@ -969,6 +981,7 @@ function walk(baseDir, dir, out) {
 					relPath: rel,
 					title: typeof frontmatter.title === "string" ? frontmatter.title : basename(entry, ".md"),
 					type: frontmatter.type,
+					extraction_quality: frontmatter.extraction_quality ?? "unknown",
 					description: typeof frontmatter.description === "string" ? frontmatter.description : void 0
 				});
 			} catch {}

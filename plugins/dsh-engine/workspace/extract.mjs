@@ -23,6 +23,8 @@
  * @module @juscite/dsh-workspace/extract
  */
 
+import { layoutPageText } from './pdf-text-order.mjs'
+import { assessExtractionQuality } from './upstream/redline/extraction-quality.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { fork } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -169,20 +171,22 @@ export async function extractFileDetailed(buffer, filename, options = {}) {
       throw error
     }
     const remote = await remoteBackendParse(options.backend, buffer, String(filename), options)
-    return { ...base, ...remote }
+    return withQuality({ ...base, ...remote }, buffer)
   }
 
   if (extension === '.pdf') {
     const result = await extractPdfDetailed(buffer, options)
-    return { ...base, ...result }
+    return withQuality({ ...base, ...result }, buffer)
   }
   if (WORKER_EXTENSIONS.has(extension)) {
-    return { ...base, ...(await extractWithWorker(buffer, extension, options)) }
+    const parsed = await extractWithWorker(buffer, extension, options)
+    if (extension === '.docx' && !docxToText(buffer) && !parsed.footnotes.length) parsed.text = ''
+    return withQuality({ ...base, ...parsed }, buffer)
   }
   // 兜底走现 extractFile（json/xml 等纯文本类型，保持现行为与编码契约）
   const fallback = await extractFile(buffer, filename)
   if (fallback.available === false) throw Object.assign(new Error('解析组件不可用'), { code: fallback.reason })
-  return { ...base, ...fallback, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
+  return withQuality({ ...base, ...fallback, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }, buffer)
 }
 
 /** A1320：远程解析后端分派（全部 fetch 走注入的出站授权通道）. */
@@ -222,88 +226,162 @@ async function remoteBackendParse(backend, buffer, filename, options) {
   }
 }
 
-/**
- * K0080/K0443/K0478：PDF 页级路由。同一 getDocumentProxy 会话逐页取文本层；
- * 无文本层或文本层不足（<24 字，K0478 语义：每页 <24 字触发 OCR）的页交给注入的
- * 本机 OCR 并按原页号合并；OCR 结果替换该页文本（隐藏层文字不重复计数）；空页保留页码。
- */
-const OCR_MIN_PAGE_CHARS = 24
+const MAX_PROJECTION = 5_000_000
+const TRUNCATED = '[文本超出提取上限，已截断]'
+
+function cleanLayer(text) {
+  // Bare amounts, account numbers and dates are evidence, even on separate lines.
+  return text.split(/\r?\n/).filter(line=>!/^(?:(?:由\s*)?扫描全能王(?:\s*扫描)?|(?:scanned\s+(?:by|with)\s+)?camscanner|第\s*\d+\s*页(?:\s*共\s*\d+\s*页)?|page\s+\d+(?:\s*of\s*\d+)?)$/iu.test(line.trim())).join('\n').trim()
+    .replace(/^(?:[-–—]\s*\d+\s*[-–—]|\d{1,3}\s*\/\s*\d{1,3})$/u, '')
+}
+
+const usableLayer = /(?:[\p{L}\p{N}][^\p{L}\p{N}]*){10}/u
+export function hasUsablePdfTextLayer(text) {
+  return usableLayer.test(cleanLayer(text))
+}
 
 async function extractPdfDetailed(buffer, options) {
+  const { signal, pdfMode = 'auto', startPage = 1, endPage } = options
+  if (!['auto', 'off', 'native', 'local'].includes(pdfMode)) {
+    throw Object.assign(new Error('不支持的 PDF 识别方式'), {code:'pdf_mode_unsupported'})
+  }
   const pdf = await loadPdf()
   const doc = await pdf.getDocumentProxy(new Uint8Array(buffer))
   try {
-    const pageCount = doc.numPages
-    const pages = []
-    const emptyPageNumbers = []
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      const page = await doc.getPage(pageNumber)
-      const textContent = await page.getTextContent()
-      let pageText = ''
-      const lines = []
+    const total = doc.numPages, end = endPage ?? total
+    if (total > 500) throw Object.assign(new Error('PDF 超过 500 页，请拆分后再读取'), {code:'pdf_page_limit'})
+    if (!Number.isInteger(startPage) || !Number.isInteger(end) || startPage < 1 || startPage > end || end > total) {
+      throw Object.assign(new Error('所选页超出 PDF 实际范围'), {code:'pdf_page_range'})
+    }
+    const pages = [], riskPages = [], candidates = [], coverage = []
+    let projected = 0, truncated = false
+    for (let number = startPage; number <= end; number++) {
+      // PDF.js may resolve an entire document through microtasks. Yield for cancellation.
+      if (signal && (number-startPage)%8 === 7) await new Promise(resolve=>setImmediate(resolve))
+      signal?.throwIfAborted()
+      const page = await doc.getPage(number)
+      const { items } = await page.getTextContent()
+      signal?.throwIfAborted()
+      const raw = layoutPageText(items)
+      const layer = cleanLayer(raw)
+      const usable = usableLayer.test(layer)
+      const risk = layer.replace(/\s/gu,'').length < 80
+      if (risk) riskPages.push(number)
+      if (pdfMode === 'local' ? risk : pdfMode === 'auto' && !usable) candidates.push(number)
       const [left, bottom, right, top] = page.view
-      for (const item of textContent.items) {
-        if ('str' in item) {
-          const [a,b,c,d,x,y] = item.transform
-          const rect = a>0 && d>0 && b===0 && c===0 && item.width>0 && item.height>0
-            ? {x:x-left,y:top-y-item.height,width:item.width,height:item.height,pageWidth:right-left,pageHeight:top-bottom,
-              rotation:page.rotate,space:'pdf'} : null
-          if (item.str.trim()) lines.push({text:item.str,rect})
-          pageText += item.str
-          if ('hasEOL' in item && item.hasEOL) pageText += '\n'
-        }
+      const lines = []
+      for (const item of items) {
+        if (!item.str?.trim()) continue
+        const [a,b,c,d,x,y] = item.transform
+        const rect = a>0 && d>0 && b===0 && c===0 && item.width>0 && item.height>0
+          ? {x:x-left,y:top-y-item.height,width:item.width,height:item.height,pageWidth:right-left,pageHeight:top-bottom,
+            rotation:page.rotate,space:'pdf'} : null
+        lines.push({text:item.str,rect})
       }
-      pageText = pageText.replace(/[ \t]+\n/g, '\n').trim()
-      if (pageText.length < OCR_MIN_PAGE_CHARS) emptyPageNumbers.push(pageNumber)
-      pages.push({ page: pageNumber, text: pageText, lines })
+      const source = usable ? 'text-layer' : 'missing'
+      coverage.push({page:number, source, ...(!usable && {reason: layer ? 'short_text' : 'no_body'})})
+      pages.push({page:number, text:usable ? layer : '', lines, ...(!usable || raw !== layer ? {rawLayer:raw} : {})})
+      page.cleanup?.()
+      if (usable) projected += layer.length + (projected ? 2 : 0)
+      if (projected >= MAX_PROJECTION) {
+        truncated = projected > MAX_PROJECTION || number < end
+        break
+      }
     }
-    // 页级路由：候选集（无文本层/<24 字）交给本机 OCR（不补造文字），其余为文本层
-    const candidates = new Set(emptyPageNumbers)
-    const coverage = pages.map((page) => ({ page: page.page, source: candidates.has(page.page) ? 'ocr' : 'text-layer' }))
-    let needsOcr = false
-    if (emptyPageNumbers.length > 0 && typeof options.recognizePages === 'function') {
-      let recognized = []
+    if (candidates.length && options.recognizePages) {
+      signal?.throwIfAborted()
+      let results
       try {
-        recognized = await options.recognizePages(emptyPageNumbers, options.signal)
+        results = await options.recognizePages(candidates, signal, pdfMode)
       } catch (error) {
-        // 取消照常传播；OCR 通道失败（引擎缺失/个别页无字）按 K0080/K0471 逐页如实
-        // 标 missing（明细在 coverage），不中断其余文本页的解析，也不补造文字
-        if (options.signal?.aborted) throw error
-        console.error(`[extract] 页级 OCR 通道失败（页 ${emptyPageNumbers.join('、')} 标 missing）：${error.message}`)
+        if (signal?.aborted || error.name === 'AbortError') throw error
+        results = candidates.map(page => ({page, error:error.code || 'intake_ocr_failed'}))
       }
-      const byPage = new Map(recognized.map((row) => [Number(row.page), row]))
-      for (const pageNumber of emptyPageNumbers) {
-        const row = byPage.get(pageNumber)
-        const page = pages[pageNumber - 1]
-        if (row && typeof row.text === 'string' && row.text.trim() !== '') {
-          // OCR 结果替换文本层投影（隐藏层文字不重复计数）
-          page.text = row.text
+      signal?.throwIfAborted()
+      const byPage = new Map(results.map(r => [Number(r.page), r]))
+      for (const number of candidates) {
+        const row = byPage.get(number), info = coverage[number-startPage], page = pages[number-startPage]
+        const recognized = cleanLayer(row?.text ?? '')
+        const barePageNumber = recognized === String(number) && recognized === page.rawLayer?.trim()
+        if (pdfMode === 'local') {
+          page.candidates = {native:page.rawLayer ?? page.text, tesseract:row?.text ?? '', confidence:row?.confidence ?? null, dpi:row?.dpi, language:row?.language}
+          info.review = !recognized || recognized !== cleanLayer(page.candidates.native)
+        }
+        if (recognized && info.review && cleanLayer(page.candidates.native) && !page.text) {
+          info.reason = 'native_ocr_conflict'
+          continue
+        }
+        if (!recognized || barePageNumber) info.error = row?.error ?? 'intake_ocr_empty'
+        else if (!page.text) {
+          page.text = recognized
           if (row.layout) page.layout = row.layout
-          coverage[pageNumber - 1].source = 'ocr'
-        } else {
-          coverage[pageNumber - 1].source = 'missing'
-          if (row?.error) coverage[pageNumber - 1].error = row.error
-          needsOcr = true
+          info.source = 'ocr'
         }
       }
-    } else if (emptyPageNumbers.length > 0) {
-      for (const pageNumber of emptyPageNumbers) coverage[pageNumber - 1].source = 'missing'
-      needsOcr = true
     }
-    const text = pages.map((page) => page.text).filter((pageText) => pageText !== '').join('\n\n')
+    const parts = []
+    let chars = 0
+    for (const [i,page] of pages.entries()) {
+      signal?.throwIfAborted()
+      if (!page.text) continue
+      const before = chars + (parts.length ? 2 : 0)
+      chars = before + page.text.length
+      if (chars > MAX_PROJECTION) {
+        const room = Math.max(0, MAX_PROJECTION - before)
+        page.text = page.text.slice(0, room).replace(/[\uD800-\uDBFF]$/, '')
+        coverage[i].partial = truncated = true
+        coverage.length = pages.length = i + 1
+      }
+      if (page.text) parts.push(page.text)
+      if (chars > MAX_PROJECTION) break
+    }
     return {
-      kind: 'pdf',
-      text,
-      pages,
-      sheets: [],
-      footnotes: [],
-      truncated: false,
-      coverage,
-      needs_ocr: needsOcr,
+      kind:'pdf', text:parts.join('\n\n'), pages, sheets:[], footnotes:[], coverage,
+      page_count:total, riskPages, truncated, total_chars:chars,
+      total_chars_exact:!truncated && startPage === 1 && end === total,
+      covered_pages:coverage.filter(r=>r.source !== 'missing' && !r.partial).map(r=>r.page),
+      ...((truncated || end < total) && {next_page:truncated ? pages.at(-1).page + (coverage.at(-1).partial ? 0 : 1) : end+1}),
+      needs_ocr:coverage.some(r=>r.source === 'missing')
     }
   } finally {
-    try { await doc.destroy() } catch {}
+    await doc.loadingTask.destroy()
   }
+}
+
+function workbookFacts(buffer, parsed) {
+  const facts = {format:'workbook', cells:0, formulasWithoutValue:0, sheets:[]}
+  for (const [name, bytes] of readZip(buffer)) {
+    if (!/^xl\/worksheets\/[^/]+\.xml$/.test(name)) continue
+    let cells = 0, formulasWithoutValue = 0
+    for (const [,content] of bytes.toString('utf8').matchAll(/<c\b[^>]*(?<!\/)>([\s\S]*?)<\/c>/gu)) {
+      const formula = /<f\b/.test(content)
+      const value = /<v\b[^>]*(?<!\/)>\s*[^<\s]|<is\b/.test(content)
+      if (formula || value) cells++
+      if (formula && !value) formulasWithoutValue++
+    }
+    facts.cells += cells
+    facts.formulasWithoutValue += formulasWithoutValue
+    facts.sheets.push({path:name,cells,formulasWithoutValue})
+  }
+  facts.read = parsed.sheets.map(s=>({name:s.name, range:s.range, rows:s.rows.length, partial:s.rowsTruncated}))
+  facts.unread = parsed.sheets.length ? facts.sheets.slice(parsed.sheets.length).map(s=>s.path) : facts.sheets.slice(1).map(s=>s.path)
+  return facts
+}
+
+function withQuality(parsed, buffer) {
+  if (parsed.text.length > MAX_PROJECTION) {
+    parsed.total_chars = parsed.text.length
+    parsed.text = parsed.text.slice(0, MAX_PROJECTION).replace(/[\uD800-\uDBFF]$/, '')
+    parsed.truncated = true
+  }
+  const facts = parsed.kind === 'pdf' ? {format:'pdf', pages:parsed.page_count ?? parsed.pages.length}
+    : parsed.kind === 'xlsx' && buffer.readUInt16LE(0) === 0x4b50 ? workbookFacts(buffer, parsed)
+    : {format:parsed.kind}
+  const partial = parsed.needs_ocr || parsed.truncated || parsed.degraded || facts.unread?.length ||
+    parsed.coverage.some(c=>c.review || c.error) || parsed.total_chars_exact === false
+  parsed.quality = assessExtractionQuality(parsed.text, facts, partial)
+  if (parsed.truncated) parsed.notice = TRUNCATED
+  return parsed
 }
 
 /**
@@ -480,7 +558,7 @@ export function docxToText(buffer) {
   const entries = readZip(buffer)
   const document = entries.get('word/document.xml')
   if (document === undefined) throw new Error('docx 结构不完整（缺少 word/document.xml）')
-  const xml = document.toString('utf8')
+  const xml = document.toString('utf8').replace(/<w:(del|moveFrom)\b[^>]*(?<!\/)>[\s\S]*?<\/w:\1>/g, '')
   const paragraphs = []
   for (const chunk of xml.split(/<w:p[ >]/).slice(1)) {
     const runs = [...chunk.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)].map((match) => unescapeXml(match[1]))
@@ -540,16 +618,10 @@ async function loadPdf() {
 }
 
 /** Extract text from a PDF via the vendored unpdf/pdfjs. */
-export async function pdfToText(buffer) {
-  const pdf = await loadPdf()
-  const doc = await pdf.getDocumentProxy(new Uint8Array(buffer))
-  try {
-    const result = await pdf.extractText(doc, { mergePages: true })
-    const text = Array.isArray(result.text) ? result.text.join('\n\n') : String(result.text ?? '')
-    return { text: text.replace(/[ \t]+\n/g, '\n').trim(), pages: Number(result.totalPages ?? 0) }
-  } finally {
-    try { await doc.destroy() } catch {}
-  }
+export async function pdfToText(buffer, options = {}) {
+  if (buffer.length > MAX_EXTRACT_BYTES) throw Object.assign(new Error('PDF 超过 20 MiB'), {code:'pdf_size_limit'})
+  const {pages, ...result} = withQuality(await extractPdfDetailed(buffer, options), buffer)
+  return {...result, pages:result.page_count}
 }
 
 /**
@@ -593,7 +665,7 @@ export async function extractFile(buffer, filename, options) {
   if (!config.available) return config
   if (Object.hasOwn(mimeRules,filename)) filename = 'input' + config.extension
   if (options && (config.extension === '.pdf' || (config.parser === 'local' && WORKER_EXTENSIONS.has(config.extension)))) {
-    const parsed = await extractFileDetailed(buffer, filename, { signal: options.signal })
+    const parsed = await extractFileDetailed(buffer, filename, options)
     if (parsed.degraded) return {available:false,reason:'material_component_unavailable'}
     return parsed
   }
@@ -608,11 +680,7 @@ export async function extractFile(buffer, filename, options) {
     throw new Error('老 .doc 暂不支持解析：请在 Word/WPS 里另存为 .docx 后重试')
   }
   if (extension === '.pdf') {
-    const result = await pdfToText(buffer)
-    if (result.text === '') {
-      return { kind: 'pdf', text: '', pages: result.pages, needs_ocr: true, bytes: buffer.length }
-    }
-    return { kind: 'pdf', text: result.text, pages: result.pages, bytes: buffer.length }
+    return { ...(await pdfToText(buffer)), bytes:buffer.length }
   }
   if (extension === '.docx') {
     return { kind: 'docx', text: docxToText(buffer), bytes: buffer.length }

@@ -28,6 +28,9 @@
  *
  * @module @juscite/dsh-workspace/material-jobs
  */
+import { freemem } from 'node:os'
+import { assessExtractionQuality } from './upstream/redline/extraction-quality.js'
+import { evaluateBatch, evaluateImport, evaluateScanFile } from './admission.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -232,6 +235,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
   const itemDto = (item) => ({
     materialId: item.materialId, name: item.name, path: item.path, extension: item.extension,
     revision: item.revision ?? '', size: item.size ?? 0, status: item.status,
+    quality:item.quality, reading:item.reading, admission:item.admission,
     route: item.route, encryption: item.encryption, cached: item.cached === true,
     view: item.view ?? 'accepted', extractorVersion: item.extractorVersion ?? '',
     pages: (item.pages ?? []).map((row) => ({ page: row.page, source: row.source, ...(row.layout ? { layoutAvailable: true } : {}), ...(row.error ? { error: row.error } : {}) })),
@@ -369,6 +373,9 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       if (!item.pages.length && ['.docx','.txt'].includes(item.extension) && detailed.text) {
         item.documentText={text:detailed.text,blocks:detailed.contentBlocks??[]}
       }
+      item.quality = detailed.quality
+      item.reading = evaluateScanFile({...item, chars:detailed.text?.trim().length,
+        needs_ocr:detailed.needs_ocr, truncated:detailed.truncated, pageCount:detailed.page_count})
       item.extractorVersion = detailed.extractorVersion ?? ''
       item.route = refineRouteByCoverage(item.route, detailed.coverage ?? [])
       if (item.route.mode !== 'await-ocr') {
@@ -469,15 +476,18 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         for (const item of job.items) {
           if (signal.aborted) throw signal.reason
           if (item.status !== 'queued') continue
-          const buffer = readFileSync(item.absolutePath)
-          item.size = buffer.length
-          if (buffer.length > MAX_MATERIAL_BYTES) {
-            item.revision = 'over-limit:' + String(buffer.length)
+          item.size = statSync(item.absolutePath).size
+          item.admission = evaluateImport(item,{freeMemBytes:freemem()})
+          if (item.size > MAX_MATERIAL_BYTES) {
+            item.reading = evaluateScanFile(item)
+            item.revision = 'over-limit:' + String(item.size)
             item.route = { mode: 'reject', reason: 'size-limit' }
             item.status = 'rejected'
             item.error = { code: rejectCode('size-limit'), message: rejectMessage(item.route) }
             continue
           }
+          if (!item.admission.parse) continue
+          const buffer = readFileSync(item.absolutePath)
           item.revision = revisionKey(buffer)
           item.encryption = await probeEncryption(buffer, item.extension)
           item.route = classifyForParse({ extension: item.extension, encryption: item.encryption })
@@ -497,8 +507,23 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
           if (!RERUN_ITEM_STATES.has(item.status)) continue
           let buffer
           try {
+            item.size = statSync(item.absolutePath).size
+            item.admission = evaluateImport(item,{freeMemBytes:freemem()})
+            if (!item.admission.parse) fail(item.admission.code,item.admission.notice)
             buffer = readFileSync(item.absolutePath)
+            if (!item.encryption) {
+              item.revision = revisionKey(buffer)
+              item.encryption = await probeEncryption(buffer,item.extension)
+              item.route = classifyForParse({extension:item.extension,encryption:item.encryption})
+              if (item.route.mode === 'reject') fail(rejectCode(item.route.reason),rejectMessage(item.route))
+            }
             await parseAndRecognize(job, item, buffer, signal)
+            if (item.route.mode === 'await-ocr') {
+              const needs_ocr = item.status !== 'done' || item.missing?.length > 0
+              const text = item.pages.map(p=>p.text).join('\n\n')
+              item.quality = assessExtractionQuality(text,{format:item.extension.slice(1),pages:item.pages.length},needs_ocr)
+              item.reading = evaluateScanFile({...item,needs_ocr})
+            }
           } catch (error) {
             if (closeAbort() || signal.aborted) throw signal.reason ?? error
             if (error?.code === 'material_item_timeout') {
@@ -1395,6 +1420,22 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
     if(authorize(b.target)!==b.location)fail('material_target_changed','目标已变化',403)
     return b
   }
+  function quota(owner,target,location,except) {
+    let caseFileCount=0,occupiedTextChars=0
+    for(const id of readdirSync(root)) {
+      if(!/^[a-f0-9-]{36}$/.test(id)||!existsSync(manifest(id))||lstatSync(join(root,id)).isSymbolicLink())continue
+      const saved=JSON.parse(readFileSync(manifest(id),'utf8'))
+      if(saved.owner!==owner||saved.target!==target||saved.location!==location)continue
+      for(const row of saved.items)if(row.itemId!==except){
+        caseFileCount++
+        occupiedTextChars+=row.characters??0
+      }
+    }
+    return {caseFileCount,occupiedTextChars,freeMemBytes:freemem()}
+  }
+  function preview(files,owner,target,location) {
+    return evaluateBatch(files,quota(owner,target,location))
+  }
   function batch(id,owner,target,location){
     if(id!==undefined){
       if(read(id,owner).target!==target)fail('upload_target_changed','不能切换材料目标',403)
@@ -1449,21 +1490,27 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       try{
         signal.throwIfAborted()
         if(item.size>MAX_MATERIAL_BYTES)fail('intake_document_too_large','解析超过20MiB请先拆分')
+        const admission=evaluateImport({...item,name:item.fileName},{freeMemBytes:freemem()})
+        if(!admission.parse)fail(admission.code,admission.notice)
         const bytes=readFileSync(original(b,item))
         if(!config.available)fail('intake_format_unavailable','解析器不可用')
-        const value=await extractIntakeDocument({name:item.fileName},{signal,original:bytes,config})
+        const value=await extractIntakeDocument({name:item.fileName},{signal,original:bytes,config,renderScale:admission.scale})
         signal.throwIfAborted()
         await verify(b,item,signal)
         const text=value.sourceText
         if(!text?.trim())fail('intake_document_empty','未抽出文字')
-        storeMaterial(join(root,b.batchId,item.itemId+'.parsed.json'),{generation:next,text})
+        const {quality,coverage,needs_ocr,truncated}=value.document
+        const reading=evaluateScanFile({name:item.fileName,size:item.size,chars:text.length,quality,needs_ocr,truncated},
+          quota(b.owner,b.target,b.location,item.itemId))
+        storeMaterial(join(root,b.batchId,item.itemId+'.parsed.json'),{generation:next,text,quality,coverage,reading})
         return put(b,item,{status:'parsed',phase:'parsed',readiness:'outstanding',textReady:true,vectorReady:false,
-          preview:value.preview||unavailable,characters:text.length,truncated:value.document?.truncated===true})
+          quality,coverage,reading,preview:value.preview||unavailable,characters:text.length,truncated:truncated===true})
       }catch(error){
         if(error.code==='material_version_changed')throw error
         return put(b,item,{status:signal.aborted?'cancelled':'saved',phase:'saved',textReady:false,preview:unavailable,
           readiness:signal.aborted?'unavailable':'failed',error:signal.aborted?'intake_cancelled':
-            /^intake_[a-z_]+$/.test(error.code)?error.code:'intake_parse_failed'})
+            /^(?:(?:intake|material|pdf)_[a-z0-9_]+|no_readable_text)$/.test(error.code)?error.code:'intake_parse_failed',
+          quality:error.quality,coverage:error.coverage,reading:{status:'not_read',indexAllowed:false}})
       }finally{jobs.delete(item.itemId)}
     })
     jobs.set(item.itemId,{controller,task})
@@ -1476,12 +1523,18 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       if(existing.version!==version)versionChanged()
       return existing
     }
-    const item={itemId:meta.uploadId,materialId:meta.uploadId,fileName:meta.fileName,size:meta.totalSize,mtime:meta.mtime,
+    const admission=evaluateImport({name:meta.fileName,size:statSync(temp).size,archiveOnly:meta.archiveOnly},
+      quota(b.owner,b.target,b.location))
+    if(admission.kind==='confirm-archive'||admission.code==='material_case_limit')fail(admission.code,admission.notice)
+    const item={admission,itemId:meta.uploadId,materialId:meta.uploadId,fileName:meta.fileName,size:meta.totalSize,mtime:meta.mtime,
       version,sourceRevision:version,status:'saved',originalSaved:true,phase:'saved',preview:unavailable,readiness:'outstanding',
       ...(source?{localPath:source}:{})}
+    if(!admission.parse)Object.assign(item,{error:admission.code,readiness:'deferred',textReady:false,
+      reading:{status:'not_read',indexAllowed:false},vectorReady:false})
     renameSync(temp,original(b,item))
     b.items.push(item)
     saveBatch(b)
+    if(!admission.parse)return item
     enqueue(b,item,configFor(item)).catch(error=>{
       if(error.code!=='material_version_changed')jobs.set(item.itemId,{error:'material_storage_failed'})
     })
@@ -1607,7 +1660,7 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       return visible(item)
     })
   }
-  return {batch,save,retryMaterialItem,cancel,download,watermark,list,async close(){
+  return {preview,batch,save,retryMaterialItem,cancel,download,watermark,list,async close(){
     previews.clear()
     const running=[...jobs.values(),...pendingMarks.values()]
     for(const entry of running)entry.controller?.abort()

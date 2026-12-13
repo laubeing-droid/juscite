@@ -225,43 +225,28 @@ def main():
         from document.ocr.router import OCRRouter
         router = OCRRouter()
         # K0080 页级路由：request.pages（原页号数组，1-based）给出时只跑所选页——
-        # 用 pypdfium2 把所选页拆成临时 PDF 再走现 OCRRouter（接口按页适配，引擎不动），
-        # 返回体按原页号合并。
-        pages = request.get('pages')
         source = request['source']
-        selected_pages = None
-        if pages and Path(source).suffix.lower() == '.pdf':
-            numbers = sorted({int(number) for number in pages if int(number) >= 1})
-            if numbers:
-                import pypdfium2 as pdfium
-                document = pdfium.PdfDocument(source)
-                total = len(document)
-                in_range = [number for number in numbers if number <= total]
-                if not in_range:
-                    return {'ok': False, 'code': 'intake_ocr_pages_out_of_range', 'message': '所选页超出 PDF 实际页数；未识别'}
-                reduced = pdfium.PdfDocument.new()
-                reduced.import_pages(document, pages=[number - 1 for number in in_range])
-                temp_source = str(Path(source).with_name('selected-pages.pdf'))
-                reduced.save(temp_source)
-                reduced.close()
-                document.close()
-                source = temp_source
-                selected_pages = in_range
-        result = router.process(source, profile_name='browser_local')
-    if not result.text.strip():
+        selected_pages = request.get('pages') if Path(source).suffix.lower() == '.pdf' else None
+        options = {}
+        if selected_pages is not None:
+            if not selected_pages or len(selected_pages) > 500 or any(type(n) is not int or n < 1 for n in selected_pages):
+                return {'ok': False, 'code': 'intake_ocr_pages_out_of_range', 'message': '所选页超出 PDF 实际范围'}
+            selected_pages = sorted(set(selected_pages))
+            options = {'pages': selected_pages, 'language': 'chi_sim+eng',
+                       'dpi': 300 if request.get('pdfMode') == 'local' else
+                       (150 if request.get('renderScale') == 1.5 else 200)}
+        result = router.process(source, profile_name='browser_local', **options)
+    if not result.text.strip() and not (selected_pages and result.pages):
         return {'ok': False, 'code': 'intake_ocr_empty', 'message': '本机OCR未识别到可用文字，请核对清晰度、方向和语言后重试；原文未替换'}
     if len(result.text) > 100000:
         return {'ok': False, 'code': 'intake_document_text_too_long', 'message': '提取文字超过10万字，请拆分文档后重试；原文未替换'}
     if selected_pages is not None:
-        # 页级返回体：router 结果的 page_number 是拆后序号，映射回原页号；
-        # 逐页文本从 blocks 拼（router 的 pages[].blocks 带 text）。
-        page_results = [{'page': selected_pages[index] if index < len(selected_pages) else index + 1,
+        page_results = [{'page': page['page_number'],
                          'text': '\n'.join(str(block.get('text', '')) for block in page.get('blocks', [])).strip(),
-                         'engine': result.engine}
-                        for index, page in enumerate(result.pages or [])]
+                         'confidence': page.get('confidence'), 'dpi': page.get('dpi'), 'language': page.get('language'),
+                         'error': page.get('error'), 'engine': result.engine}
+                        for page in result.pages]
         merged_text = '\n\n'.join(page['text'] for page in page_results if page['text'])
-        if not merged_text.strip():
-            return {'ok': False, 'code': 'intake_ocr_empty', 'message': '所选页本机OCR未识别到可用文字，请核对清晰度、方向和语言后重试；原文未替换'}
         return {'ok': True, 'text': merged_text, 'engine': result.engine,
                 'pages': len(selected_pages), 'pages_detail': page_results,
                 'pages_structure': result.pages, 'parser_version': parserVersion(result)}

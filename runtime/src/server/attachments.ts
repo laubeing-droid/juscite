@@ -41,7 +41,7 @@ import {
   type AttachmentIssue,
 } from '../attachments/contracts.js';
 import { FileAttachmentStore, detectImage } from '../attachments/attachment-store.js';
-import { resolveTurnAttachments } from '../attachments/attachment-turn.js';
+import { authorizedAttachmentText, resolveTurnAttachments } from '../attachments/attachment-turn.js';
 import type { Store } from '../store/db.js';
 
 export type { FileAttachmentStore };
@@ -138,6 +138,7 @@ export interface AttachmentContentResponse {
   /** metadata without the binary (data: undefined marker, original wire). */
   attachment: AttachmentMetadata & { data?: undefined };
   dataBase64: string;
+  extractedText?: string;
 }
 
 /** Original getAttachmentContent: resolveContent under the query scope; the
@@ -155,7 +156,10 @@ export async function getAttachmentContentFace(
       threadId: query.get('thread_id') ?? undefined,
       workspace: query.get('workspace') ?? undefined,
     });
+    const derived = query.get('extract') === 'text' && !/^(image|text)\//i.test(attachment.mimeType)
+      ? await authorizedAttachmentText(s, attachment) : undefined;
     return {
+      ...(derived?.text.trim() ? { extractedText: derived.text.trim() } : {}),
       attachment: { ...attachment, data: undefined },
       dataBase64: attachment.data.toString('base64'),
     };

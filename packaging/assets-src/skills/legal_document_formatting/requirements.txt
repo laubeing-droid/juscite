@@ -21,3 +21,10 @@ docxcompose==2.2.0
 # 仅供该可选源叶子使用；不重复分发 Chromium，浏览器走受管端点（connect_over_cdp）。
 playwright==1.65.2
 httpx==0.28.1
+# P01-W02 / P10-W08: PDF text, word boxes and encrypted documents
+pypdf==6.11.0
+pdfplumber==0.11.10
+pdfminer.six==20260107
+cryptography==50.0.2
+cffi==2.1.1
+pycparser==3.12

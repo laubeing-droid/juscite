@@ -31,6 +31,8 @@
  * model would ship bytes the endpoint may reject, guessing text-only is the
  * safe side of the same uncertainty.
  */
+import { readFile, writeFile, rename, rm, lstat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { extractDocumentText } from '../knowledge/text-extractor.js';
 import { buildDocumentMap, renderDocumentMapText, type DocumentMap } from './document-map.js';
 import { attachmentOcrInstruction, extractImageAttachmentOcr, shouldRunAttachmentOcr, type OcrResult } from './attachment-ocr.js';
@@ -83,6 +85,7 @@ export interface TurnDocumentMapEntry {
   status: 'extracted' | 'empty' | 'unavailable';
   localFilePath?: string;
   text?: string;
+  extractionReused?: boolean;
   truncated?: boolean;
   totalLines?: number;
   totalChars?: number;
@@ -163,7 +166,7 @@ export async function resolveTurnAttachments(input: {
         localFilePath: attachment.localFilePath,
       });
       if (!attachment.mimeType.toLowerCase().startsWith('image/')) {
-        const extracted = await extractAttachmentDocumentMap(attachment);
+        const extracted = await extractAttachmentDocumentMap(input.store, attachment);
         documentMaps.push(extracted);
       }
     }
@@ -267,16 +270,52 @@ function buildTextAttachmentFallback(attachment: {
   };
 }
 
-async function extractAttachmentDocumentMap(attachment: {
-  id: string;
-  name: string;
-  localFilePath?: string;
-}): Promise<TurnDocumentMapEntry> {
+type AuthorizedAttachment = Awaited<ReturnType<FileAttachmentStore['resolveContent']>>;
+type TextResult = { text: string; reused: boolean };
+const parsing = new Map<string,Promise<TextResult>>();
+
+// Both callers resolveContent under the current scope before consulting derived text.
+export async function authorizedAttachmentText(store: FileAttachmentStore, attachment: AuthorizedAttachment): Promise<TextResult> {
+  const { id, name, hash, mimeType, localFilePath } = attachment;
+  const target = store.contentPath(id) + '.text-v1';
+  const prior = parsing.get(target);
+  if (prior) return prior;
+  const task = (async () => {
+    try {
+      if ((await lstat(target)).isFile()) {
+        const cached = JSON.parse(await readFile(target, 'utf8'));
+        if (cached.id === id && cached.hash === hash && cached.mimeType === mimeType && cached.name === name &&
+            typeof cached.text === 'string' && cached.text.trim()) return { text: cached.text, reused: true };
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT')
+        return { text: (await extractDocumentText(localFilePath)).text, reused: false };
+    }
+    const text = (await extractDocumentText(localFilePath)).text;
+    if (text.trim()) {
+      const temp = target + '.' + randomUUID();
+      try {
+        await writeFile(temp, JSON.stringify({ id, name, hash, mimeType, text }), { flag: 'wx', mode: 0o600 });
+        const metadata = await store.get(id);
+        if (metadata && !('orphanedAt' in metadata)) await rename(temp, target);
+        else await rm(temp, { force: true });
+      } catch {
+        // Storage failure must not suppress the successful current extraction.
+        await rm(temp, { force: true }).catch(() => undefined);
+      }
+    }
+    return { text, reused: false };
+  })();
+  parsing.set(target, task);
+  try { return await task; } finally { parsing.delete(target); }
+}
+
+async function extractAttachmentDocumentMap(store: FileAttachmentStore, attachment: AuthorizedAttachment): Promise<TurnDocumentMapEntry> {
   if (!attachment.localFilePath) {
     return { id: attachment.id, name: attachment.name, status: 'unavailable' };
   }
   try {
-    const result = await extractDocumentText(attachment.localFilePath);
+    const result = await authorizedAttachmentText(store, attachment);
     const text = result.text.trim();
     if (!text) return { id: attachment.id, name: attachment.name, status: 'empty' };
     const bounded = text.slice(0, MAX_ATTACHMENT_DOCUMENT_TEXT_CHARS);
@@ -287,6 +326,7 @@ async function extractAttachmentDocumentMap(attachment: {
       status: 'extracted',
       localFilePath: attachment.localFilePath,
       text: bounded,
+      extractionReused: result.reused,
       ...(text.length > MAX_ATTACHMENT_DOCUMENT_TEXT_CHARS ? { truncated: true } : {}),
       totalLines: map.totalLines,
       totalChars: map.totalChars,
@@ -354,6 +394,11 @@ function attachmentDocumentMapInstruction(entries: TurnDocumentMapEntry[]): stri
     '- 若文档开头是扫描噪声页（页眉/页码/乱码），以结构索引行号和定位为准，不要以开头几行判断内容或选题。',
   ];
   for (const entry of entries) {
+    if (entry.status === 'extracted' && entry.extractionReused) {
+      lines.push('ALREADY_INDEXED_SUMMARY ' + JSON.stringify({attachmentId:entry.id, mapLines:entry.totalLines,
+        mapTruncated:!!entry.truncated, readCoverage:'UNKNOWN'}) + ' 已复用提取文本，未证明通读。全文任务请用 attachment_read_content 从首行连续读到末行。');
+      continue;
+    }
     if (entry.status === 'extracted' && entry.headText) {
       const map: DocumentMap = {
         totalLines: entry.totalLines ?? 0,

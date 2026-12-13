@@ -42,13 +42,13 @@ export function createCitationsService({ readWorkspacePath, extractDetailed = ex
       const pages = ext === '.pdf' ? parsed.pages : []
       const text = pages.length ? pages.map(p=>p.text).join('\n\n') : parsed.text
       if (!text?.trim()&&locatorRead==='preview'&&ext==='.pdf'){
-        return {...meta,status:'read',format:'pdf',pages,pdfBase64:bytes.toString('base64'),text:''}
+        return {...meta,status:'read',format:'pdf',extractionQuality:parsed.quality,pages,pdfBase64:bytes.toString('base64'),text:''}
       }
       if (!text?.trim()) return rejected(ext==='.pdf'?'citation_needs_ocr':'citation_empty',meta)
       if (text.length > 2_000_000 || parsed.truncated) return rejected('citation_text_limit',meta)
       if (unsupported.has(text.trim()) || text.includes('[[PAGE_BREAK]]')) return rejected('citation_unreadable',meta)
       const degradedExtraction = degradedExtractions(parsed)
-      const addressed = locatorRead ? {sheets:parsed.sheets,format:ext.slice(1),
+      const addressed = locatorRead ? {extractionQuality:parsed.quality,sheets:parsed.sheets,format:ext.slice(1),
         ...(locatorRead==='preview'&&ext==='.pdf'?{pdfBase64:bytes.toString('base64')}:{})} : {}
       return {...meta,...addressed,status:'read',text,pages,degradedExtraction,quality:degradedExtraction?'degraded':'not_evaluated'}
     } catch {

@@ -146,15 +146,15 @@ export async function extractDocumentCitations(input,{signal}={}){
  return runOcrWorker({mode:'citation_extract',jurisdiction,...(Array.isArray(texts)?{texts}:{text})},{signal})
 }
 
-export function pdfPageRecognizer(bytes,{signal}={}){
- return async (pageNumbers,abortSignal)=>{
+export function pdfPageRecognizer(bytes,{signal,renderScale}={}){
+ return async (pageNumbers,abortSignal,pdfMode)=>{
   const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
   if(!existsSync(runtime.python)||!existsSync(executable))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
   const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
   try{
    const source=join(directory,'source.pdf')
    await writeFile(source,bytes,{mode:0o600})
-   const result=await runOcrWorker({source,pages:pageNumbers},{signal:abortSignal??signal})
+   const result=await runOcrWorker({source,pages:pageNumbers,pdfMode,renderScale},{signal:abortSignal??signal})
    return result.pages_detail??(Array.isArray(result.pages)?result.pages:[])
   }finally{await rm(directory,{recursive:true,force:true})}
  }
@@ -190,7 +190,7 @@ export async function extractIntakeDocument(input,options={}) {
  }
 }
 
-async function extractIntakeBody(input,{signal,mode,stage,model,config,original}={}) {
+async function extractIntakeBody(input,{signal,mode,stage,model,config,original,renderScale}={}) {
  if(stage!==undefined&&!['local','model'].includes(stage))throw failure('intake_stage_invalid','抽取阶段无效')
  if(stage==='model'){
   signal?.throwIfAborted()
@@ -221,20 +221,29 @@ async function extractIntakeBody(input,{signal,mode,stage,model,config,original}
   signal?.throwIfAborted()
   if(parsed.available===false)throw failure(parsed.reason,'解析组件不可用')
   const pages=Array.isArray(parsed.pages)?parsed.pages:[]
-  return {sourceText:parsed.text,pageTexts:pages,document:{pages:pages.length||Number(parsed.pages)||1,truncated:parsed.truncated===true}}
+  return {sourceText:parsed.text,pageTexts:pages,document:{pages:pages.length||Number(parsed.pages)||1,truncated:parsed.truncated===true,
+   quality:parsed.quality,coverage:parsed.coverage,riskPages:parsed.riskPages,needs_ocr:parsed.needs_ocr}}
  }
  if(EXTRACTABLE_EXTENSIONS.includes(extension)||extension==='.doc'){
   // K0066/K0080：统一走 extractFileDetailed（.doc 走 worker 的 word-extractor，不再走
   // extractFile 的拒绝分支；PDF 逐页文本层 + 无文本页转本机 OCR 按原页号合并；
   // needs_ocr 逐页覆盖，有任一文字页不再整体跳过）。
-  const detailed=await extractFileDetailed(bytes,input.name,{signal,recognizePages:extension==='.pdf'&&config?.options?.ocr!==false?pdfPageRecognizer(bytes,{signal}):undefined})
+  const pdfMode=input.pdfMode??config?.options?.pdfMode??'auto'
+  const detailed=await extractFileDetailed(bytes,input.name,{signal,pdfMode,recognizePages:extension==='.pdf'&&config?.options?.ocr!==false?pdfPageRecognizer(bytes,{signal,renderScale}):undefined})
   signal?.throwIfAborted()
   const pageTexts=Array.isArray(detailed.pages)?detailed.pages:[]
-  const fullText=pageTexts.length?pageTexts.map(page=>page.text).filter(text=>text.trim()).join('\n\n'):detailed.text
+  const fullText=detailed.text
   if(fullText.length>100000)throw failure('intake_document_text_too_long','提取文字超过10万字，请拆分文档后重试')
+  if(detailed.quality.status==='no_readable_text'){
+   const reason=detailed.coverage.find(row=>row.error)?.error
+   throw Object.assign(failure(reason??'no_readable_text','没有可读正文，请核对原件或识别设置',422),
+    {quality:detailed.quality,coverage:detailed.coverage,needs_ocr:detailed.needs_ocr})
+  }
   if(fullText.trim()){
    const ocrPages=detailed.coverage?.filter(row=>row.source==='ocr').length??0
    return{sourceText:fullText,document:{name:input.name,kind:detailed.kind,truncated:detailed.truncated===true,method:ocrPages>0?'text-layer+local-ocr':'text-layer',pages:pageTexts.length||detailed.pages,coverage:detailed.coverage,
+    quality:detailed.quality,riskPages:detailed.riskPages,needs_ocr:detailed.needs_ocr,covered_pages:detailed.covered_pages,
+    ...(pdfMode==='local'&&{candidates:pageTexts.filter(p=>p.candidates).map(p=>({page:p.page,...p.candidates}))}),
     perPage:(detailed.coverage??[]).map(row=>({page:row.page,kind:row.source==='ocr'?'ocr':row.source==='missing'?'needs-ocr':'text'})),local:true,manualReviewRequired:true}}
   }
   if(!detailed.needs_ocr)throw failure('intake_document_empty','文档没有可读取的文字，请核对源文件')

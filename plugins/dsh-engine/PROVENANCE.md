@@ -3998,3 +3998,20 @@ new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。沿 PREP-02 两个技
 
 - A1091、C025、D017–D023 仅对照 upstream-doc-tools 20261206 原件的可观察行为（PolyForm Noncommercial 1.0.0）。参考 desktop-upstream-doc-tools 下的 upstream-doc-tools/src/loop/ima-knowledge-router.ts、ima-knowledge-base-cache.ts、scripts/ima-mcp-server.py 的选库阈值及 src/main/ima-auth-manager.ts 的状态名。本产品独立实现，未引入原代码、私有鉴权、服务、凭据或依赖。
 - 官方只读目录与问答契约未核，发行版本不开放资料源。仅经原生壳批准的只读适配方可生效，用户自填连接、同名服务和第三方封装均不被视为官方。仅本机合成端验证协议与边界，真实云认证和结果质量未验证。
+
+## P01-W02 · PDF 阅读序、文字质量和材料准入
+
+- A1002 复用 mike 20261206 上游 backend/src/lib/pdfTextOrder.ts、pdfText.ts 的 layoutPageText 与 packages/pdf-text-order/cases.json。现有 shell-source/src/renderer/src/lib/pdf-text-order.ts 为同版布局算法。工作区提供去类型的 ESM 及真实 PDF.js 测试，11 个几何样例不变。MIT 原许可随 workspace/upstream/mike/LICENSE.txt。
+- A0768 使用 redline 20261206 services/ingest/src/extraction-quality.ts 与 pdf.ts 的每页字符阈值。去类型、减少大文本的缓冲区分配、增加诊断和告警。workspace 与独立 KS 进程同源，许可证在 workspace/upstream/redline/LICENSE.txt 和 knowledge/ks/dist/redline-LICENSE.txt，GPL-3.0，未改授许可。
+- A0615、A0727、A0892、A1182 按准入、清洗、字符范围和双候选行为独立实现。沿用原 video/shared/admissionLimits.js 的数值、现有上传授权、Office 的本机 Tesseract 与 PDFium。未复制 doc-worker 无许可代码、upstream-doc-tools 非商业材料或外部模型，不安装 A1203 入口。加密文档和模型服务的权利边界不变。
+
+- P01-W02 U0240、U0249、A0727（围栏）。按施工单及三张记录中关于 models.py、utils.py 与 escapeFencedText 的行为约束，复用本品原有 Pi 回合、intake.js 的姓名替换、草稿契约与 workspace-client.js 的核对界面，独立实现。公开参考 https://github.com/google/langextract/blob/main/langextract/extraction.py 。未搬入上游函数、模型依赖、LiteLLM 或外部资产，未另授许可。原材料不经围栏转义后回写。
+
+### P01-W02 · A0622
+参考 doc-worker 261205 v1.3.7 的行为，原件位置为 <local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/doc-worker/juscite-doc-worker-261205-v1.3.7/source/out-tests/main/api/ai-assistant/aiSendMessageAlreadyIndexed.shared.js。source 根目录未查到可核实的再分发许可，许可 UNKNOWN。未复制原件、代码、提示词或其他资源。
+Juscite 独立实现。runtime/src/attachments 在鉴权后按附件及提取版本复用正文，server/attachments、tools/juscite-gui-tools 保留原件字节和文本分段回读。plugins/dsh-engine/workspace/already-indexed.js 按案件、会话、选择项、来源和版本汇总已交付的提取文本范围。documents、selected-materials、research 和 client/context-tabs.js 分别接入范围记录、当前版复查、澄清后复读和手工添加指针。无新增第三方依赖。
+
+
+### P01-W02 · A1060
+仅复用随包 packaging/assets-src/anonymizer-runtime/python/lcc/contract_sensitive_detector.py 的 WordBox、Block、_build_from_pdfplumber、extract_pdf、build_report 和 contract_redactor.py 的 PdfRedactor。LegalTech CC v1.4.1 既有取材记录在同目录 SOURCE.md。MIT，Copyright (c) 2026 whatcccup，保留 LICENSE.txt 原文，核得 SHA-256 7f89c91796da1dd007ab42ae8909390894d24a5a72889712cc90deb492c79dcc。核对 vendor 的检测器和许可一致。没有改动上述原件，未新增第三方源码。公开接口参考 https://github.com/jsvine/pdfplumber 。
+Juscite 在既有 packages/engine/lib/batch.mjs、python/lcc_bridge.py 接入 PDF 候选报告和缺框/需 OCR 提示，dsh-bundle/vendor 保持相同字节。OCR 复验沿用 workspace/intake-document.js 的本机 pdfPageRecognizer，未将识别文本伪装成原生坐标。Office 两库及其依赖的轮包与许可由同包主审登记。

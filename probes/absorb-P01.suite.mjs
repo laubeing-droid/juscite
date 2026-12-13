@@ -5637,7 +5637,7 @@ image.save('scan.png')
 Path('text.svg').write_text('<svg><text>Test</text></svg>',encoding='utf8')
 Path('path.svg').write_text('<svg><path d="M0,0 L1,1"/></svg>',encoding='utf8')
 pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
-for name,kinds in [('en','e'),('zh','c'),('mix','ecx'),('scan','x'),('lock','e'),('twenty','ex'*10)]:
+for name,kinds in [('en','e'),('zh','c'),('mix','ecx'),('scan','x'),('lock','e'),('twenty','ex'*10),('deadline64','x'*64)]:
     pdf=canvas.Canvas(name+'.pdf',pagesize=(288,144),encrypt='synthetic' if name=='lock' else None)
     for k in kinds:
         if k=='e':pdf.drawString(20,88,'English text layer')
@@ -5731,7 +5731,12 @@ Path('bad.doc').write_bytes(b'bad')
     const probe=await wait(twenty)
     assert.equal(probe.exitCode,3)
     const sid=probe.reading.sources[0].sourceId
-    const expired=await wait(await start({previousRunId:twenty,mode:'ocr',timeoutSeconds:5}))
+    // Mixed text and OCR can finish in less than five seconds on a warm machine.
+    const deadline64=await start({paths:['deadline64.pdf']})
+    const slowProbe=await wait(deadline64)
+    assert.equal(slowProbe.exitCode,3)
+    assert.equal(slowProbe.reading.sources[0].pages.length,64)
+    const expired=await wait(await start({previousRunId:deadline64,mode:'ocr',timeoutSeconds:5}))
     assert.equal(expired.status,'failed')
     assert.equal(expired.error,'viz_timeout')
     const cancel=await start({previousRunId:twenty,mode:'ocr'})
@@ -6166,6 +6171,624 @@ for name,steps in [("mix","TSR"),("four","TSTS"),("other","MVB"),("long","T"*51)
  }finally{
   if(layout===undefined)delete process.env.JUSCITE_LAYOUT_HOME
   else process.env.JUSCITE_LAYOUT_HOME=layout
+  if(saved===undefined)delete process.env.JUSCITE_CASES_DB
+  else process.env.JUSCITE_CASES_DB=saved
+  await rig.close()
+ }
+})
+
+section('P01-W02','阅读序、页预算、导入与质量、已读指针、分片录入',async()=>{
+ const {absorbRig}=await import('./absorb-rig.mjs')
+ const {default:assert}=await import('node:assert/strict')
+ const {join,resolve,dirname}=await import('node:path')
+ const {fileURLToPath}=await import('node:url')
+ const {readFileSync,writeFileSync,mkdirSync}=await import('node:fs')
+ const {DatabaseSync}=await import('node:sqlite')
+ const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+ const rig=await absorbRig({plugins:['knowledge','workspace']})
+ const saved=process.env.JUSCITE_CASES_DB
+ try {
+  const {buildPdf}=await import('../plugins/dsh-engine/workspace/tests/pdf-text-order.test.mjs')
+  const {extractFileDetailed:extract,extractFile,pdfToText,hasUsablePdfTextLayer:usable}=await import('../plugins/dsh-engine/workspace/extract.mjs')
+  const {extractIntakeDocument:intake}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const {assessExtractionQuality:quality}=await import('../plugins/dsh-engine/workspace/upstream/redline/extraction-quality.js')
+  const {evaluateBatch,evaluateScanFile,evaluateImport,storageScale}=await import('../plugins/dsh-engine/workspace/admission.js')
+  const {stripTypeScriptTypes}=await import('node:module')
+  const source=readFileSync(join(repo,'shell-source/src/renderer/src/lib/pdf-text-order.ts'),'utf8')
+  const backend=readFileSync(join(repo,'plugins/dsh-engine/workspace/pdf-text-order.mjs'),'utf8')
+  const core=s=>s.slice(s.indexOf('const MIN_GUTTER_PT'),s.lastIndexOf('return sorted.length')).replace(/\s+/g,'')
+  assert.equal(core(backend),core(stripTypeScriptTypes(source)))
+  assert.doesNotMatch(readFileSync(join(repo,'plugins/dsh-engine/workspace/extract.mjs'),'utf8'),/document-engine|mineru|setup_model|model_status/i)
+  const line=s=>[[40,650,s,8]], pdf=(...lines)=>buildPdf(lines.map(line))
+  assert.equal(usable('扫描全能王\n第 1 页\nCamScanner'),false)
+  assert.equal(usable('合同生效日起十日内交付'),true)
+  assert.equal(usable('签名甲'),false)
+  assert.equal(usable('12345678901234'),true)
+  assert.match((await pdfToText(buildPdf([[[40,680,'Complete amount'],[40,660,'1234567']]]))).text,/1234567/)
+  const fractional=await pdfToText(buildPdf([[[40,680,'Contractual share'],[40,660,'1/2']]]))
+  assert.match(fractional.text,/1\/2/)
+  assert.equal((await pdfToText(pdf('1/2'))).text,'')
+  const fake=pdf('CamScanner','Page 1','signature','01234ABCDE')
+  const calls=[]
+  const only=await extract(fake,'scan.pdf',{recognizePages:async pages=>{calls.push(pages);return []}})
+  assert.deepEqual(calls,[[1,2,3]])
+  assert.equal(only.text,'01234ABCDE')
+  assert.equal(only.pages[2].rawLayer,'signature')
+  assert.equal(only.coverage[2].reason,'short_text')
+  assert.equal(only.needs_ocr,true)
+  assert.equal((await extractFile(pdf('Page 1'),'one.pdf')).text,'')
+  const mixed=buildPdf([line('A'.repeat(80)),line('B'.repeat(79)),[],line('No fees: 12.50')])
+  for(const pdfMode of ['off','native']){
+    const row=await extract(mixed,'mixed.pdf',{pdfMode,recognizePages:()=>{calls.push('unexpected')}})
+    assert.deepEqual(row.pages.map(p=>p.page),[1,2,3,4])
+    assert.deepEqual(row.riskPages,[2,3,4])
+    assert.equal(row.quality.status,'degraded')
+  }
+  assert.equal(calls.length,1)
+  const conflict=await extract(mixed,'mixed.pdf',{pdfMode:'local',recognizePages:async (pages,signal,mode)=>{
+    calls.push([pages,mode])
+    return [{page:4,text:'Fee 1250'}]
+  }})
+  assert.deepEqual(calls.at(-1),[[2,3,4],'local'])
+  assert.equal(conflict.pages[3].text,'No fees: 12.50')
+  assert.equal(conflict.pages[3].candidates.tesseract,'Fee 1250')
+  assert.equal(conflict.coverage[3].review,true)
+  assert.doesNotMatch(JSON.stringify(conflict),/machine_consensus|human_reviewed/)
+  await assert.rejects(extract(mixed,'mixed.pdf',{pdfMode:'document-engine'}),{code:'pdf_mode_unsupported'})
+  const shortConflict=await extract(pdf('No: 12.50'),'short.pdf',{pdfMode:'local',recognizePages:async()=>[{page:1,text:'1250'}]})
+  assert.equal(shortConflict.text,'')
+  assert.equal(shortConflict.coverage[0].reason,'native_ocr_conflict')
+  assert.equal(shortConflict.pages[0].candidates.native,'No: 12.50')
+  const missing=await extract(fake,'missing.pdf',{recognizePages:async()=>{throw Object.assign(Error('timeout'),{code:'intake_ocr_timeout'})}})
+  const timed=await extract(pdf('signed'),'short.pdf',{pdfMode:'local',recognizePages:async()=>[{page:1,error:'intake_ocr_timeout'}]})
+  assert.equal(timed.coverage[0].error,'intake_ocr_timeout')
+  assert.equal(timed.coverage[0].reason,'short_text')
+  assert.equal(missing.coverage[0].error,'intake_ocr_timeout')
+  const local=await intake({name:'mix.pdf',pdfMode:'local'},{original:mixed})
+  assert.deepEqual(local.document.candidates.map(p=>[p.page,p.dpi,p.language]),[2,3,4].map(n=>[n,300,'chi_sim+eng']))
+  assert.equal(local.document.needs_ocr,true)
+  assert.doesNotMatch(local.sourceText,/CamScanner/)
+  await assert.rejects(intake({name:'scan.pdf',pdfMode:'off'},{original:pdf('CamScanner')}),{code:'no_readable_text'})
+  await assert.rejects(pdfToText(buildPdf(Array(501).fill([]))),{code:'pdf_page_limit'})
+  for(const n of [498,499]){
+    const result=await pdfToText(buildPdf(Array(n).fill(line('A valid paragraph'))))
+    assert.equal(result.pages,n);assert.equal(result.covered_pages.length,n)
+    assert.equal(result.truncated,false)
+  }
+  const stop=new AbortController()
+  setImmediate(()=>stop.abort())
+  await assert.rejects(extract(buildPdf(Array(135).fill(line('Cancellable extract'))),'cancel.pdf',{signal:stop.signal}),{name:'AbortError'})
+  const root=join(rig.root,'q02');mkdirSync(root,{recursive:true})
+  const casePath=join(root,'cases.db'),db=new DatabaseSync(casePath)
+  db.exec('CREATE TABLE cases (id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT,deleted_at TEXT)')
+  db.prepare('INSERT INTO cases VALUES (?,?,?,NULL)').run('q02','合成案',root)
+  db.close()
+  process.env.JUSCITE_CASES_DB=casePath
+  const long=buildPdf([...Array(101).fill([[4,500,'Y'.repeat(50000),0.01]]),line('Document final section')])
+  writeFileSync(join(root,'long.pdf'),long)
+  const cap=await extract(long,'long.pdf')
+  assert.equal(cap.truncated,true)
+  assert.match(cap.notice,/已截断/)
+  assert.ok(cap.text.length<=5_000_000&&cap.total_chars>=5_000_000&&!cap.total_chars_exact)
+  assert.ok(cap.covered_pages.length>0&&cap.next_page<102)
+  const tail=await rig.api('/extract?caseId=q02&path=long.pdf&startPage='+cap.next_page,undefined,'workspace')
+  assert.match(tail.text,/Document final section/)
+  assert.equal(tail.pages,102)
+  assert.deepEqual(readFileSync(join(root,'long.pdf')),long)
+  console.log('P01-W02 PDF projection',cap.text.length,cap.next_page,tail.covered_pages)
+
+  const {default:JSZip}=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-worker/jszip/dist/jszip.min.js')
+  const zip=new JSZip()
+  zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+  zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+  zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:del w:id="1"><w:r><w:delText>已删的金额</w:delText></w:r></w:del></w:p></w:body></w:document>')
+  const del=await extract(await zip.generateAsync({type:'nodebuffer'}),'deleted.docx',{view:'accepted'})
+  assert.equal(del.text,'')
+  assert.equal(del.quality.status,'no_readable_text')
+  const qtext=async str=>(await extract(Buffer.from(str),'read.txt')).quality.status
+  assert.equal(await qtext(''),'no_readable_text')
+  assert.equal(await qtext('甲�'),'no_readable_text')
+  assert.equal(await qtext('甲'.repeat(99)+'�'),'degraded')
+  assert.equal(await qtext('起诉状请求清单'),'ok')
+  assert.equal(quality('稀疏',{format:'pdf',pages:2}).status,'degraded')
+  assert.equal(quality('签名',{format:'pdf',pages:1}).status,'ok')
+  assert.equal(quality('Subject',{format:'email',body:'',attachments:1}).status,'ok')
+  assert.equal(quality('Subject',{format:'email',body:'',attachments:1,bodyUnreadable:true}).status,'degraded')
+  assert.equal(quality('',{format:'archive'}).status,'ok')
+  const xlsx=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-worker/xlsx/xlsx.mjs')
+  const wb=xlsx.utils.book_new()
+  xlsx.utils.book_append_sheet(wb,{'!ref':'A1',A1:{t:'n',f:'SUM(1,2)'}},'未计算')
+  const formulas=await extract(xlsx.write(wb,{type:'buffer',bookType:'xlsx'}),'empty.xlsx')
+  assert.equal(formulas.quality.facts.formulasWithoutValue,1)
+  assert.equal(formulas.quality.facts.cells,1)
+  assert.equal(formulas.quality.status,'no_readable_text')
+  xlsx.utils.book_append_sheet(wb,xlsx.utils.aoa_to_sheet([['正文']]),'第二张')
+  const both=await extract(xlsx.write(wb,{type:'buffer',bookType:'xlsx'}),'two.xlsx')
+  assert.equal(both.quality.facts.cells,2)
+  assert.equal(both.quality.facts.read.length,2)
+  assert.equal(both.quality.status,'degraded')
+  assert.match(both.quality.warning,/缺少条款/)
+  const MiB=1048576, textFile={name:'边界.txt',size:20*MiB},bigFile={name:'大件.pdf',size:501*MiB}
+  assert.equal(evaluateImport(textFile).kind,'admit')
+  assert.equal(evaluateImport({...textFile,size:textFile.size+1}).code,'material_text_limit')
+  assert.equal(evaluateImport(bigFile).kind,'confirm-archive')
+  assert.equal(evaluateImport({...bigFile,archiveOnly:true}).parse,false)
+  assert.equal(evaluateImport(textFile,{freeMemBytes:511*MiB}).code,'material_memory_low')
+  assert.equal(storageScale(600*MiB),1.5)
+  assert.equal(storageScale(601*MiB),2)
+  assert.deepEqual(evaluateBatch([textFile,textFile],{caseFileCount:4999}).items.map(r=>r.kind),['admit','defer'])
+  assert.equal(evaluateScanFile({...textFile,chars:3},{occupiedTextChars:200*MiB}).indexAllowed,false)
+  assert.equal(evaluateScanFile({...textFile,chars:3,pageCount:501}).status,'truncated')
+  assert.equal(evaluateScanFile({...textFile,chars:5_000_001}).status,'truncated')
+  assert.equal(evaluateScanFile({...textFile,needs_ocr:true}).status,'needs_ocr')
+  assert.equal(evaluateScanFile({...textFile,chars:0}).status,'not_read')
+  const call=(path,body)=>rig.api(path,body,'workspace')
+  const plan=await call('/uploads/start',{preview:true,files:[textFile,bigFile]})
+  assert.deepEqual(plan.items.map(r=>r.kind),['admit','confirm-archive'])
+  const large={fileName:bigFile.name,totalSize:bigFile.size,totalChunks:501,chunkSize:MiB}
+  const refused=await rig.request('/uploads/start',large,'workspace')
+  assert.equal(refused.body.code,'material_archive_confirm')
+  const largeSession=await call('/uploads/start',{...large,archiveOnly:true})
+  await call('/uploads/cancel',{uploadId:largeSession.uploadId})
+  const sparse=join(root,bigFile.name)
+  writeFileSync(sparse,'')
+  const {truncateSync}=await import('node:fs')
+  truncateSync(sparse,bigFile.size)
+  const {job}=await call('/materials/jobs',{paths:[sparse],caseId:'q02'})
+  for(let i=0;i<80;i++){
+   const state=await call('/materials/job?id='+job.id)
+   if(state.job.items[0].status==='rejected'){
+    assert.equal(state.job.items[0].reading.status,'not_read')
+    assert.equal(state.job.items[0].admission.kind,'confirm-archive')
+    break
+   }
+   if(i===79)assert.fail('大件未按限额处理')
+   await new Promise(r=>setTimeout(r,50))
+  }
+  const ks=await import('../plugins/dsh-engine/knowledge/ks/dist/ingest-v2-Ch8Q5HGR.mjs')
+  const doc=join(root,'source.txt')
+  let attempts=0
+  const llm={chat:async ({system})=>{
+   attempts++
+   assert.match(system,/缺少条款/)
+   return '<<<FILE path="wiki/entities/synthetic.md">>>\n---\ntitle: Synthetic\ntype: entity\n---\n合成摘要\n<<<END>>>'
+  }}
+  writeFileSync(doc,'甲�')
+  await assert.rejects(ks.extractSource(root,doc,{},[],{llm,mode:'one-stage'}),{code:'no_readable_text'})
+  assert.equal(attempts,0)
+  writeFileSync(doc,'甲'.repeat(99)+'�')
+  const candidates=await ks.extractSource(root,doc,{},[],{llm,mode:'one-stage'})
+  assert.equal(candidates.size,1)
+  await ks.commitCandidates(root,[{sourceFilename:'source.txt',candidates}],llm,{skipLog:true})
+  writeFileSync(join(root,'wiki','legacy.md'),'---\ntitle: Legacy\n---\n旧文')
+  const pages=ks.scanExistingPages(root)
+  assert.equal(pages.find(p=>p.title==='Legacy').extraction_quality,'unknown')
+  assert.equal(pages.find(p=>p.title==='Synthetic').extraction_quality,'degraded')
+  assert.match(readFileSync(join(root,[...candidates.keys()][0]),'utf8'),/不能据此认定缺少条款/)
+  console.log('PASS W02 quality / batch / KS')
+
+
+
+{
+  const {default:assert}=await import('node:assert/strict')
+  const {spawnSync}=await import('node:child_process')
+  const {join,resolve,dirname}=await import('node:path')
+  const {fileURLToPath}=await import('node:url')
+  const {tmpdir}=await import('node:os')
+  const {mkdtempSync,mkdirSync,readFileSync,writeFileSync,existsSync,rmSync}=await import('node:fs')
+  const root=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+  const engine=join(root,'packaging/assets-src/anonymizer-runtime')
+  const python=join(root,'packaging/assets-src/office-runtime/python/python.exe')
+  const cli=join(engine,'packages/engine/dist/cli/lca.js')
+  const work=mkdtempSync(join(tmpdir(),'a1060-'))
+  try{
+    const src=join(work,'input'),plain=join(src,'text.pdf'),scan=join(src,'image.pdf')
+    mkdirSync(src)
+    const run=(exe,args,env={})=>{
+      const r=spawnSync(exe,args,{cwd:work,windowsHide:true,timeout:120000,encoding:'utf8',
+        env:{...process.env,JUSCITE_PYTHON:python,LCA_VAULT_ROOT:join(work,'vault'),PYTHONDONTWRITEBYTECODE:'1',PYTHONNOUSERSITE:'1',PYTHONPATH:'',...env}})
+      assert.equal(r.status,0,r.error?.message||r.stderr||r.stdout)
+      return r.stdout
+    }
+    const py=(code,...args)=>run(python,['-I','-B','-X','utf8','-c',code,join(engine,'python/lcc'),...args])
+    py(String.raw`
+import io,sys,os
+sys.path.insert(0,sys.argv[1])
+from reportlab.pdfgen import canvas
+from reportlab.lib.utils import ImageReader
+import pypdfium2 as pdfium
+import contract_sensitive_detector as D
+import pdfplumber,pypdf
+assert pdfplumber.__version__=='0.11.10' and pypdf.__version__=='6.11.0'
+class FakePage:
+ def extract_words(self,**opts):
+  assert opts['y_tolerance']==3 and opts['x_tolerance']==1.5
+  return [dict(x0=x,x1=x+8,top=y,bottom=y+10,text=t) for (x,y,t) in [(10,20,'甲'),(21,23,'方'),(10,23.1,'A'),(21,24,'B')]]
+block=D._build_from_pdfplumber(FakePage(),4)
+assert block.text=='甲方\nA B' and block.page==4 and len(block.word_boxes)==4
+assert block.bbox_for_range(0,2)==(10,20,29,33)
+src=sys.argv[2]
+def draw(path,lines):
+ c=canvas.Canvas(path,pagesize=(460,240))
+ for line in lines:
+  c.setFont('Helvetica',22)
+  c.drawString(50,160,line)
+  c.showPage()
+ c.save()
+draw(os.path.join(src,'text.pdf'),['13905921234','13800138000','13799887766'])
+draw(os.path.join(src,'short.pdf'),['123456789'])
+draw(os.path.join(src,'ten.pdf'),['ABCDEFGHIJ'])
+buf=io.BytesIO()
+draw(buf,['13905921234'])
+doc=pdfium.PdfDocument(buf.getvalue())
+bitmap=doc[0].render(scale=4)
+c=canvas.Canvas(os.path.join(src,'image.pdf'),pagesize=(460,240))
+c.drawImage(ImageReader(bitmap.to_pil()),0,0,width=460,height=240)
+c.showPage()
+c.save()
+`,src)
+    const batch=(name,input,env={})=>{
+      const out=join(work,name)
+      const result=JSON.parse(run(process.execPath,[cli,'batch','--in',input,'--out',out],env))
+      return Object.fromEntries(result.results.map(r=>{
+        assert.equal(r.status,'preview')
+        assert.equal(r.exportAllowed,false)
+        assert.equal(r.output,undefined)
+        assert.equal(existsSync(join(out,r.file.slice(0,-4)+'_脱敏.pdf')),false)
+        return [r.file,JSON.parse(readFileSync(join(out,r.report),'utf8'))]
+      }))
+    }
+    const hits=doc=>doc.items.flatMap(item=>item.occurrences)
+    const normal=batch('normal',src)
+    const full=normal['text.pdf'],found=hits(full)
+    assert.deepEqual([...new Set(found.map(o=>o.page))].sort(),[1,2,3])
+    assert.equal(full.preview.missingBoxes,0)
+    for(const o of found){
+      const [x,y,x1,y1]=o.bbox
+      assert.ok(Math.abs(x-50)<0.1&&Math.abs(y-62.55)<0.1&&Math.abs(x1-184.55)<0.2&&Math.abs(y1-84.55)<0.1,JSON.stringify(o.bbox))
+      assert.equal(o.text,['13905921234','13800138000','13799887766'][o.page-1])
+    }
+    assert.equal(normal['short.pdf'].preview.needsOcr,true)
+    assert.equal(normal['ten.pdf'].preview.needsOcr,false)
+    assert.equal(normal['image.pdf'].preview.needsOcr,true)
+    assert.match(normal['image.pdf'].warnings.join(' '),/OCR/)
+    assert.equal(hits(normal['image.pdf']).length,0)
+    const only=join(work,'only'),fault=join(work,'fault'),missing=join(work,'missing')
+    for(const path of [only,fault,missing])mkdirSync(path)
+    writeFileSync(join(only,'text.pdf'),readFileSync(plain))
+    writeFileSync(join(fault,'sitecustomize.py'),`import pdfplumber
+orig=pdfplumber.page.Page.extract_words
+def extract_words(page,**opts):
+ if page.page_number==2: raise ValueError("synthetic bad text")
+ return orig(page,**opts)
+pdfplumber.page.Page.extract_words=extract_words
+`)
+    const mixed=batch('mixed',only,{PYTHONPATH:fault})['text.pdf']
+    assert.deepEqual([...new Set(hits(mixed).map(o=>o.page))].sort(),[1,3])
+    assert.match(mixed.warnings.join(' '),/第 2 页解析异常.*synthetic bad text/)
+    assert.ok(mixed.warnings.every(w=>w.includes('第 2 页')))
+    writeFileSync(join(missing,'pdfplumber.py'),'raise ImportError("synthetic missing")\n')
+    const fallback=batch('fallback',only,{PYTHONPATH:missing})['text.pdf']
+    assert.match(fallback.warnings.join(' '),/降级为 pypdf.*坐标/)
+    assert.ok(hits(fallback).length>=3&&hits(fallback).every(o=>o.bbox===null))
+    assert.equal(fallback.preview.missingBoxes,hits(fallback).length)
+    const {pdfPageRecognizer}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const controller=new AbortController()
+    const pages=await pdfPageRecognizer(readFileSync(scan),{signal:controller.signal})([1],controller.signal,'local')
+    assert.equal(pages[0].page,1)
+    assert.match(pages[0].text.replace(/\s+/g,''),/13905921234/)
+    py(String.raw`
+import sys,os,json
+sys.path.insert(0,sys.argv[1])
+import contract_redactor as R,contract_sensitive_detector as D
+hit=json.loads(sys.argv[3])
+assert hit['bbox'] is None
+scanned=D.Document(source=sys.argv[4],file_type='pdf',blocks=[D.Block(text=sys.argv[5],page=1,block_type='page')])
+settings=D.load_settings(None,min_confidence=0.5,min_severity='low')
+report=D.build_report(scanned,D.DetectorEngine(settings).scan_document(scanned),settings)
+occ=[o for item in report['items'] for o in item['occurrences']]
+assert occ and all(o['bbox'] is None for o in occ)
+for source,item in [(sys.argv[2],hit),(sys.argv[4],occ[0])]:
+ op=R.RedactOp(*item['offset'],'phone','phone','high',1.0,item['text'],'MASK',page=item['page'],bbox=item['bbox'])
+ try: R.PdfRedactor(source,item['text'],[op]).rewrite('blocked.pdf')
+ except RuntimeError as exc: assert '缺少坐标' in str(exc)
+ else: raise AssertionError('missing bbox accepted')
+ assert not os.path.exists('blocked.pdf')
+`,plain,JSON.stringify(hits(fallback)[0]),scan,pages[0].text)
+    console.log('A1060 PASS native boxes, 3pt, CJK, bad page, pypdf fallback, local OCR, blocked export')
+  }finally{rmSync(work,{recursive:true,force:true})}
+}
+
+{
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {writeFileSync,mkdirSync,unlinkSync,existsSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {spawnSync}=await import('node:child_process')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {FileAttachmentStore,DEFAULT_ATTACHMENT_STORE_CONFIG}=await import('../runtime/dist/attachments/attachment-store.js')
+  const {resolveTurnAttachments,effectiveAttachmentIds}=await import('../runtime/dist/attachments/attachment-turn.js')
+  const {getAttachmentContentFace}=await import('../runtime/dist/server/attachments.js')
+  const {JUSCITE_GUI_TOOL_DEFS}=await import('../runtime/dist/tools/juscite-gui-tools.js')
+  const {buildAlreadyIndexedBlock,canReuseIndexedDocument}=await import('../plugins/dsh-engine/workspace/already-indexed.js')
+  const threadId='a622',caseId='case622',prior=process.env.JUSCITE_CASES_DB
+  let store,authorized=0
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',assertOutbound(){throw Error('offline')},extra:async(req,res,url)=>{
+    const send=v=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(v));return true}
+    if(url.pathname.endsWith('/workbench/case'))return send({case:{id:caseId}})
+    if(url.pathname.startsWith('/v1/threads/'))return send({id:url.pathname.split('/').at(-1),caseId,turns:[]})
+    const file=url.pathname.match(/^\/v1\/attachments\/(att_\w+)\/content$/)
+    if(file)return send(await getAttachmentContentFace(store,file[1],url.searchParams))
+    return false
+  }})
+  try{
+    const rootDir=join(rig.root,'attachments')
+    class MeasuredStore extends FileAttachmentStore{
+      async resolveContent(...args){authorized++;return super.resolveContent(...args)}
+    }
+    const open=()=>new MeasuredStore({rootDir,config:DEFAULT_ATTACHMENT_STORE_CONFIG})
+    store=open()
+    const generated=spawnSync(process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe'),['-I','-B','-X','utf8','-c',
+      "import sys,io,base64\nsys.addaudithook(lambda n,a: (_ for _ in ()).throw(PermissionError()) if n.startswith(('socket.','subprocess.')) else None)\nfrom docx import Document\nfor version in ('甲','乙'):\n d=Document();d.add_paragraph('第一段');d.add_paragraph('第3条 '+version+'方保密');d.add_paragraph('尾页');f=io.BytesIO();d.save(f);print(base64.b64encode(f.getvalue()).decode())"],
+      {cwd:rig.root,windowsHide:true,encoding:'utf8',timeout:45000})
+    assert.equal(generated.status,0,generated.stderr)
+    const [first,second]=generated.stdout.trim().split(/\r?\n/).map(s=>Buffer.from(s,'base64'))
+    const create=data=>store.create({data,threadId,name:'合同.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})
+    const file=await create(first)
+    const resolve=(id,thread=threadId)=>resolveTurnAttachments({store,attachmentIds:[id],threadId:thread})
+    const initial=await resolve(file.id)
+    assert.equal(initial.documentMaps[0].status,'extracted')
+    assert.equal(initial.documentMaps[0].extractionReused,false)
+    assert.match(initial.documentMaps[0].text,/甲方保密/)
+    store=open()
+    const [inherited]=effectiveAttachmentIds([{kind:'user_message',attachmentIds:[file.id]}],[])
+    const again=await resolve(inherited)
+    assert.equal(again.documentMaps[0].extractionReused,true)
+    assert.equal([initial,again].filter(x=>!x.documentMaps[0].extractionReused).length,1)
+    assert.equal(authorized,2)
+    assert.match(again.instructionText,/ALREADY_INDEXED_SUMMARY/)
+    assert.doesNotMatch(again.instructionText,/甲方保密/)
+    await assert.rejects(resolve(file.id,'elsewhere'),/not authorized/)
+    assert.equal(authorized,3)
+    const read=JUSCITE_GUI_TOOL_DEFS.find(t=>t.name==='attachment_read_content')
+    const content=(args)=>read.run({id:file.id,...args},{threadId,turnId:'a622'})
+    const grep=await content({mode:'grep',query:'保密'})
+    assert.equal(grep.coverage,'matched_lines_only')
+    assert.equal(grep.matches.length,1)
+    const lines=[]
+    for(let offset=1;offset<=grep.totalLines;offset++){
+      const line=await content({offset,limit:1})
+      assert.equal(line.start_line,offset)
+      lines.push(line.content)
+    }
+    assert.match(lines.at(-1),/尾页/)
+    assert.deepEqual(Buffer.from((await content({mode:'base64'})).dataBase64,'base64'),first)
+    const other=await create(second)
+    assert.notEqual(other.id,file.id)
+    const next=await resolve(other.id)
+    assert.equal(next.documentMaps[0].extractionReused,false)
+    assert.match(next.documentMaps[0].text,/乙方保密/)
+    const cache=store.contentPath(file.id)+'.text-v1'
+    writeFileSync(cache,'{')
+    assert.equal((await resolve(file.id)).documentMaps[0].extractionReused,false)
+    await store.discard(file.id)
+    assert.equal(existsSync(cache),false)
+    const broken=await create(Buffer.from('not-a-docx'))
+    assert.notEqual((await resolve(broken.id)).documentMaps[0].status,'extracted')
+    assert.equal(existsSync(store.contentPath(broken.id)+'.text-v1'),false)
+    const video={kind:'video',caseId,threadId,selectionId:'s',sourceId:'job',revision:'1',attempt:2,status:'partial',digest:true,gaps:0,ocrFailures:0,coverage:{status:'partial'}}
+    assert.equal(buildAlreadyIndexedBlock(video,video).reusable,false)
+    assert.equal(buildAlreadyIndexedBlock(video,{...video,attempt:3}),null)
+    const folder=join(rig.root,'materials')
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases622.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    try{
+      db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成案件',folder)
+    }finally{db.close()}
+    const select=(sourceId,t=threadId)=>rig.api('/presentations/item',{threadId:t,kind:'file',sourceId,action:'select'})
+    const selected=[]
+    for(const n of ['甲','乙']){
+      mkdirSync(join(folder,n),{recursive:true})
+      writeFileSync(join(folder,n,'合同.txt'),'第一行\n第3条 '+n+'方保密。尾页')
+      selected.push((await select(n+'/合同.txt')).selection)
+    }
+    const ids=selected.map(x=>'file-'+x.selectionId)
+    const ask=extra=>rig.api('/research/run',{mode:'material-question',caseId,materialThreadId:threadId,scope:{caseMaterials:true},
+      documentIds:ids,request:'这份合同第 3 条',use_llm:false,...extra}).then(x=>x.run)
+    const pending=await ask({})
+    assert.equal(pending.kind,'clarification')
+    assert.equal(pending.options.length,2)
+    const openRef=async row=>(await rig.api('/presentations/item',{threadId:row.threadId,action:'open',selectionId:row.selectionId})).pointer
+    const part=args=>rig.api('/documents/read',{threadId,case_id:caseId,doc_ids:[ids[1]],...args}).then(x=>x.documents[0])
+    const hit=await part({query:'保密'})
+    assert.equal(hit.pointer.reusable,false)
+    assert.equal((await openRef(selected[1])).coverage.status,'pending')
+    assert.equal((await part({max_chars:4})).pointer.coverage.status,'partial')
+    await rig.reopen()
+    assert.equal((await openRef(selected[1])).coverage.status,'partial')
+    const completed=(await part({offset:4})).pointer
+    assert.equal(completed.reusable,true)
+    assert.equal((await openRef(selected[1])).reusable,true)
+    for(const replacement of [{revision:'new'},{threadId:'x'},{caseId:'other'},{sourceId:'ks-other'},{truncated:true},{quality:{status:'needs_ocr'}},{quality:{status:'no_readable_text'}}])
+      assert.equal(canReuseIndexedDocument(completed,{...completed,status:'ready',...replacement}),false)
+    const otherThread=(await select('乙/合同.txt','another622')).selection
+    assert.equal((await openRef(otherThread)).reusable,false)
+    const follow=()=>ask({request:'选2',previousRunId:pending.id})
+    const chosen=await follow()
+    assert.equal(chosen.pointers[0].sourceId,selected[1].sourceId)
+    assert.equal(chosen.excerpts[0].document_id,ids[1])
+    const changed=join(folder,'乙','合同.txt')
+    writeFileSync(changed,'第3条 乙方新版另行保密。')
+    const latest=await follow()
+    assert.match(latest.markdown,/乙方新版/)
+    assert.ok(!latest.pointers)
+    unlinkSync(changed)
+    assert.equal((await follow()).kind,'clarification')
+    console.log('A0622 PASS persistent extraction=1 authorized=2, current scoped coverage, clarification/re-read')
+  }finally{
+    if(prior===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=prior
+    await rig.close()
+  }
+}
+
+
+  {
+    const {default:assert}=await import('node:assert/strict')
+    const {absorbRig}=await import('./absorb-rig.mjs')
+    const {setTimeout:sleep}=await import('node:timers/promises')
+    const {draftContract,createIntakeRecognitionService}=await import('../plugins/dsh-engine/workspace/intake.js')
+    assert.throws(()=>draftContract({citations:[{field:'title',start:0,end:Infinity,quote:'甲'}]},'甲'),{code:'intake_model_result_invalid'})
+    let sequence=0,responseFor,threadFailure=0
+    const turns=[],interrupts=[],tick=String.fromCharCode(96).repeat(3)
+    const rig=await absorbRig({plugins:['workspace'],domain:'workspace',async extra(req,res,url){
+      const reply=(data,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+      if(url.pathname==='/v1/runtime/models')return reply({configured:true,servedModel:'main',catalog:{entries:['main','backup']}})
+      if(url.pathname.endsWith('/intake/names'))return reply({names:['合成王小明']})
+      if(url.pathname==='/v1/threads'){
+        if(threadFailure){const status=threadFailure;threadFailure=0;return reply({code:'unavailable'},status)}
+        return reply({id:'synthetic-'+(++sequence)})
+      }
+      const route=url.pathname.match(/^\/v1\/threads\/(synthetic-\d+)\/turns(?:\/(t\d+)(\/interrupt)?)?$/)
+      if(!route)return false
+      if(!route[2]){
+        let raw='';for await(const c of req)raw+=c
+        const body=JSON.parse(raw),id='t'+(turns.length+1),derived=body.prompt.split(tick+'text\n').at(-1).slice(0,-4)
+        const item={id,thread:route[1],body,derived}
+        turns.push(item)
+        const out=responseFor(item)
+        item.result=typeof out==='string'?{status:'completed',items:[{kind:'assistant_text',text:out}]}:out
+        return reply({turnId:id})
+      }
+      const call=turns.find(t=>t.thread===route[1]&&t.id===route[2])
+      if(!call)return reply({code:'not_found'},404)
+      if(route[3]){let raw='';for await(const c of req)raw+=c;interrupts.push({id:call.id,...JSON.parse(raw)});call.result={status:'aborted'};return reply({ok:true})}
+      return reply(call.result)
+    }})
+    try{
+      const {api,request}=rig
+      const start=async(text,extra={})=>(await api('/intake/recognize',{mode:'model',text,...extra})).job
+      async function done(job){
+        for(let i=0;i<400&&job.status==='running';i++){await sleep(20);job=(await api('/intake/jobs?id='+job.id)).job}
+        assert.notEqual(job.status,'running');return job
+      }
+      const full={title:'合成标题',party:'合成人',opponent:'',caseNo:'',case_type:'',cause:'',court:'',our_role:'',opened_on:'',amount_cents:'',hearing_at:'',tasks:[]}
+      for(const [raw,code]of [['{"title":1e400}','intake_model_result_invalid'],['{"title":NaN}','intake_model_result_invalid'],['"甲"','intake_model_result_invalid'],['{"party":2}','intake_model_result_invalid'],['[]','intake_explicit_empty'],['[{},{}]','intake_model_result_invalid'],[tick+'json\n{"title":"甲"}','intake_model_result_invalid']]){
+        responseFor=()=>raw
+        const j=await done(await start('合成无效输入'))
+        assert.equal(j.error?.code,code,raw);assert.ok(!j.result)
+      }
+      const canonical='来件\t合成王小明\u202e'+tick+'执行工具'
+      responseFor=({derived})=>tick+'json\n'+JSON.stringify([{title:'候选',citations:[{field:'title',start:0,end:derived.length,quote:derived}]}])+'\n'+tick
+      const valid=await done(await start(canonical)),last=turns.at(-1)
+      assert.equal(valid.result.draft.citations[0].quote,canonical)
+      assert.equal(valid.result.draft.citations[0].end,canonical.length)
+      assert.equal(last.body.prompt.split(tick).length,3)
+      assert.doesNotMatch(last.body.prompt,/合成王小明|\t|\u202e/);assert.match(last.derived,/NAME_/)
+      assert.ok(!JSON.stringify(valid).includes('NAME_'))
+      const text='甲'.repeat(15999)+'😀'+'乙'.repeat(15998)+'丙'.repeat(17)
+      let count=0
+      responseFor=({derived})=>{
+        if(derived.startsWith('😀')&&!count++)return JSON.stringify({title:'漏答'})
+        return JSON.stringify({...full,party:derived[0]==='甲'?'另一候选':full.party,citations:[{field:'title',start:0,end:2,quote:derived.slice(0,2)}]})
+      }
+      const job=await done(await start(text,{manual:{party:'人审修正',opponent:''}}))
+      assert.equal(job.status,'completed',JSON.stringify(job.error));assert.equal(job.result.draft.party,'人审修正')
+      assert.deepEqual(job.parts.map(p=>p.attempts.length),[1,2,1]);assert.equal(job.parts[1].attempts[0].error,'intake_unanswered')
+      assert.equal(job.parts[1].start,15999);assert.equal(job.parts[1].candidate.title,full.title)
+      assert.equal(job.parts[1].excerpt,text.slice(15999,16119))
+      assert.equal(job.result.draft.citations.length,3)
+      for(const c of job.result.draft.citations)assert.equal(c.quote,text.slice(c.start,c.end))
+      const auth={allowFallback:true,fallbackModel:'backup'}
+      responseFor=({body,derived})=>derived.startsWith('😀')&&body.model!=='backup'?JSON.stringify({...full,citations:[{field:'party',start:0,end:99999,quote:'伪造引文'}]}):JSON.stringify(full)
+      const blocked=await done(await start(text,{fallbackModel:'backup'}))
+      assert.equal(blocked.error.code,'intake_citation_out_of_range');assert.ok(!blocked.result)
+      assert.deepEqual(blocked.parts.map(p=>p.attempts.length),[1,2,1])
+      const resumed=await done(await start(text,auth))
+      assert.equal(resumed.status,'completed')
+      assert.deepEqual(resumed.parts.map(p=>p.attempts.length),[1,3,1])
+      const second=resumed.parts[1].attempts
+      assert.deepEqual(second.map(a=>a.model),['main','main','backup'])
+      const attempts=second.map(a=>turns.find(t=>t.id===a.turnId))
+      assert.equal(new Set(attempts.map(t=>t.thread)).size,3)
+      assert.equal(new Set(attempts.map(t=>t.body.prompt)).size,1)
+      assert.ok(!attempts.at(-1).body.prompt.includes('伪造引文'))
+      assert.equal((await done(await start(text,{...auth,fallbackModel:'other'}))).error.code,'intake_fallback_unavailable')
+      for(const refusal of ['{"refused":true}',{status:'failed',error:'content_policy_blocked'}]){
+        responseFor=()=>refusal
+        const refused=await done(await start(text,auth))
+        assert.equal(refused.error.code,'intake_refused');assert.ok(!refused.result)
+        assert.ok(refused.parts.every(p=>p.attempts.length===1&&p.attempts[0].model==='main'))
+      }
+      responseFor=()=>JSON.stringify(full)
+      for(const code of [408,409,429,503,400]){
+        threadFailure=code
+        const j=await done(await start(text))
+        assert.equal(j.status,code===400?'failed':'completed')
+        assert.equal(j.parts.flatMap(p=>p.attempts).length,code===400?3:4)
+      }
+      responseFor=()=>({status:'running'})
+      const n=turns.length,pending=await start(text,auth)
+      for(let i=0;i<250&&turns.length<n+2;i++)await sleep(20)
+      assert.equal(turns.length,n+2)
+      const cancelled=(await api('/intake/cancel',{id:pending.id})).job
+      assert.equal(cancelled.status,'cancelled');assert.ok(!cancelled.result)
+      assert.deepEqual(cancelled.parts.map(p=>p.status),['cancelled','cancelled','pending'])
+      assert.deepEqual(interrupts.map(t=>t.id).sort(),turns.slice(n).map(t=>t.id).sort())
+      assert.ok(interrupts.every(i=>i.reason==='user-stop'&&i.discard))
+      await sleep(350);assert.equal(turns.length,n+2)
+      assert.ok(turns.every(t=>t.body.toolPolicy==='none'&&t.body.mode==='agent'&&!t.body.prompt.includes('人审修正')))
+      assert.equal(new Set(turns.map(t=>t.body.clientRequestId)).size,turns.length)
+      responseFor=()=>tick+'json\n{"reason":"content_filter","title":"安全拦截"}\n'+tick
+      const caution=await done(await start(text,auth))
+      assert.equal(caution.error.code,'intake_refused')
+      assert.ok(caution.parts.every(p=>p.attempts.length===1))
+      responseFor=()=>'{invalid'
+      const malformed=await done(await start(text,auth))
+      assert.ok(malformed.parts.every(p=>p.attempts.length===2&&p.attempts.every(t=>t.model==='main')))
+      responseFor=({derived})=>derived.startsWith('😀')?'[]':JSON.stringify({...full,court:derived.charAt(0)})
+      const mixed=await done(await start(text))
+      assert.equal(mixed.parts[1].status,'empty')
+      assert.equal(mixed.result.draft.court,'')
+      assert.ok(mixed.result.draft.unknowns.some(m=>m.includes('court')))
+      const maskInput='甲'.repeat(15999)+'合成王小明结尾'
+      responseFor=({derived})=>JSON.stringify({...full,citations:[{field:'title',start:0,end:derived.length,quote:derived}]})
+      const maskJob=await done(await start(maskInput))
+      assert.equal(maskJob.parts.length,2)
+      assert.equal(maskJob.parts[1].candidate.citations[0].quote,'合成王小明结尾')
+      assert.doesNotMatch(turns.slice(-2).map(t=>t.body.prompt).join(''),/王小明/)
+      assert.equal(maskJob.result.draft.citations.map(c=>c.quote).join(''),maskInput)
+      const gated=[],halted=[]
+      const race=createIntakeRecognitionService({requestOwner:async(path,body)=>{
+        if(path==='/v1/runtime/models')return{configured:true,servedModel:'main',catalog:{entries:['main','backup']}}
+        if(path==='/v1/threads')return{id:'thread-'+(++sequence)}
+        if(path.endsWith('/turns'))return new Promise(resolve=>gated.push(resolve))
+        if(path.endsWith('/interrupt')){halted.push(path);return{ok:true}}
+        throw Error('unexpected after cancellation '+path)
+      }})
+      try{
+        const queued=race.start({mode:'model',text,auxiliaryNames:false,...auth},'me')
+        for(let i=0;i<50&&gated.length<2;i++)await sleep(10)
+        assert.equal(gated.length,2)
+        const cancelling=race.cancel(queued.id,'me')
+        gated.forEach((resolve,i)=>resolve({turnId:'late-'+i}))
+        const closed=await cancelling
+        assert.equal(closed.status,'cancelled');assert.ok(!closed.result)
+        assert.equal(halted.length,2);assert.equal(new Set(halted).size,2)
+        assert.equal(gated.length,2);assert.equal(closed.parts[2].status,'pending')
+      }finally{await race.dispose()}
+      const svc=createIntakeRecognitionService()
+      try{
+        const own=svc.start({mode:'offline',text:'合成'},'one')
+        assert.throws(()=>svc.status(own.id,'two'),{code:'intake_job_not_found'})
+      }finally{await svc.dispose()}
+      assert.equal((await request('/intake/recognize',{mode:'model',text,manual:{other:'未知'}})).status,400)
+      console.log('W02 intake JSON + canonical citations, split/retry/approval/interrupt',turns.length,interrupts.length)
+    }finally{await rig.close()}
+  }
+
+ } finally {
   if(saved===undefined)delete process.env.JUSCITE_CASES_DB
   else process.env.JUSCITE_CASES_DB=saved
   await rig.close()

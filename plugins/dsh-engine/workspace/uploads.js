@@ -45,15 +45,23 @@ export function createUploadJobs({dataDir,materials,authorize,localSource}) {
   }
   function createUploadSession(input,actor) {
     const {fileName,totalSize,chunkSize,totalChunks,target='intake',mtime=0}=input
+    if(input.preview===true){
+      if(!Array.isArray(input.files)||!input.files.length||input.files.length>5000||
+        input.files.some(f=>!f||typeof f.name!=='string'||!Number.isSafeInteger(f.size)||f.size<=0||f.size>maxTotal))fail('upload_invalid_batch')
+      return materials.preview(input.files.map(({name,size})=>({name,size})),actor,target,authorize(target))
+    }
     if(totalSize>maxTotal)fail('upload_total_too_large',413)
     if(!Number.isSafeInteger(totalSize)||totalSize<=0||chunkSize!==CHUNK_SIZE||totalChunks!==Math.ceil(totalSize/CHUNK_SIZE))fail('upload_invalid_math')
     if(typeof fileName!=='string'||!fileName.trim()||fileName.length>250||/[\\/:*\x00-\x1f]/.test(fileName)||['.','..'].includes(fileName)||!Number.isSafeInteger(mtime))fail('upload_file_invalid')
     const location=authorize(target)
+    const archiveOnly=input.archiveOnly===true
+    const [row]=materials.preview([{name:fileName,size:totalSize,archiveOnly}],actor,target,location).items
+    if(row.kind==='confirm-archive'||row.code==='material_case_limit')fail(row.code,409)
     accessSync(root,constants.W_OK)
     const batchId=materials.batch(input.batchId,actor,target,location)
     const uploadId=randomUUID(),dir=join(root,uploadId)
     mkdirSync(join(dir,'parts'),{recursive:true})
-    const meta={uploadId,batchId,fileName,totalSize,totalChunks,chunkSize,target,location,mtime,owner:actor,status:'PENDING',createdAt:Date.now()}
+    const meta={uploadId,batchId,fileName,totalSize,archiveOnly,totalChunks,chunkSize,target,location,mtime,owner:actor,status:'PENDING',createdAt:Date.now()}
     write(dir,meta)
     return describe(dir,meta)
   }
@@ -130,7 +138,7 @@ export function createUploadJobs({dataDir,materials,authorize,localSource}) {
       write(dir,meta)
     }catch(error){
       meta.status='FAILED'
-      meta.error=signal.aborted?'upload_cancelled':error.code==='material_version_changed'?error.code:'upload_assembly_failed'
+      meta.error=signal.aborted?'upload_cancelled':['material_version_changed','material_case_limit','material_archive_confirm'].includes(error.code)?error.code:'upload_assembly_failed'
       write(dir,meta)
       atomicJson(join(dir,'error.json'),{code:meta.error})
       rmSync(temp,{force:true})

@@ -19,7 +19,7 @@
  *  - on-disk layout {rootDir}/{id}.bin + {id}.json + files/{id}/{safe name}.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, normalize, resolve } from 'node:path';
 import type {
@@ -155,9 +155,13 @@ export class FileAttachmentStore {
   async discard(id: string): Promise<void> {
     const metadata = await this.get(id);
     if (!metadata) return;
-    if ((metadata as AttachmentMetadata & { orphanedAt?: string }).orphanedAt) return;
+    if ((metadata as AttachmentMetadata & { orphanedAt?: string }).orphanedAt) {
+      await rm(this.contentPath(id) + '.text-v1', { force: true });
+      return;
+    }
     const next = { ...metadata, orphanedAt: this.options.nowIso?.() ?? new Date().toISOString() } as AttachmentMetadata;
     await writeFile(this.metadataPath(id), JSON.stringify(next, null, 2), 'utf8');
+    await rm(this.contentPath(id) + '.text-v1', { force: true });
   }
 
   /** Content read under scope authorization (original resolveContent). */

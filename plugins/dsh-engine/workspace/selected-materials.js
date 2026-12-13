@@ -1,3 +1,4 @@
+import {initializeCoverage,coveragePointer} from './already-indexed.js'
 import { readRegistryWorkspace } from './browser/registry.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -50,7 +51,8 @@ export function mapTaskFile(record){
   }
   return result
 }
-export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside,video}){
+export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside,video,db}){
+  initializeCoverage(db)
   const file=join(dataDir,'selected-materials.json')
   const load=()=>{
     try{return JSON.parse(readFileSync(file,'utf8'))}
@@ -196,7 +198,15 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
     if(input.action==='open'){
       const current=await inspect(s,row.kind,row.sourceId,true,row.storage)
       if(current.revision!==row.revision)return {state:'changed',currentRevision:current.revision,status:current.status}
-      return {state:'available',selection:row,...current}
+      if(!load().some(r=>s.matches(r)&&r.selectionId===row.selectionId&&(r.selected||r.presentedAt)))fail('present_target_missing',404)
+      const live={...row,status:current.status}
+      if(row.kind==='video'){
+        const {job}=video.status(row.sourceId)
+        if(String(job.updatedAt)!==row.revision)fail('present_version_changed',409)
+        Object.assign(live,{attempt:job.attempts?.at(-1)?.number,digest:job.artifacts?.some(a=>a.key==='digest'),
+          stages:job.stages,gaps:job.counts?.gaps,ocrFailures:job.counts?.ocrFailures})
+      }
+      return {state:'available',selection:row,...current,pointer:coveragePointer(db,live)}
     }
     if(input.action==='remove'){row.selected=false;row.pin=false}
     else if(input.action==='pin'&&row.selected)row.pin=!row.pin
@@ -207,7 +217,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
   function saveBrowser(s,input,{source,targetId,at}){
     return save(s,input,false,{storage:'registry',capture:{source,targetId,at}})
   }
-  return {readWorkspacePath,scope,save,saveBrowser,list,update,resolveLocator}
+  return {readWorkspacePath,scope,save,saveBrowser,list,update,resolveLocator,inspect}
 }
 
 export function registerPresentTool(ctx,materials,{defineTool,apiRoute,json}){

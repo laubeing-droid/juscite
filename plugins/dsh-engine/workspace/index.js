@@ -611,7 +611,7 @@ async function loadMaterialStates() {
  * r2）时，r1 的迟到结果只记 superseded 历史，不覆盖 r2。
  * @returns {{ applied: boolean, casConflict: boolean }}
  */
-async function recordMaterialState(materialPath, revision, status, { extractorVersion, error } = {}) {
+async function recordMaterialState(materialPath, revision, status, { extractorVersion, error, quality } = {}) {
   const key = String(materialPath).split(sep).join('/')
   const existing = materialStates.get(key)
   const entry = {
@@ -619,6 +619,7 @@ async function recordMaterialState(materialPath, revision, status, { extractorVe
     revision,
     status,
     extractorVersion: extractorVersion ?? doc-worker_EXTRACTOR_VERSION,
+    ...(quality && {quality}),
     ...(error ? { error } : {}),
     updatedAt: new Date().toISOString(),
   }
@@ -1071,6 +1072,8 @@ export function apply(ctx, config = {}) {
       case_id: { type: 'string', required: true, description: '案件 id.' },
       path: { type: 'string', required: true, description: '相对案卷目录的文件路径（来自 case_files_list）.' },
       max_chars: { type: 'integer', description: '返回正文 text 投影的字符上限，默认 120000，最大 400000；pages 原样保留.' },
+      start_page: {type:'integer', description:'从指定 PDF 页（1 起）继续读取。'},
+      end_page: {type:'integer', description:'读到指定 PDF 页（含）。'},
     },
     output: {
       schema: {
@@ -1082,6 +1085,10 @@ export function apply(ctx, config = {}) {
           bytes: { type: 'integer', required: true },
           chars: { type: 'integer', required: true, description: '抽取正文的字符数（截断前）.' },
           page_count: { type: 'integer', required: true, description: 'PDF 页数；非 PDF 为 0.' },
+          quality: {type:'object',additionalProperties:true},
+          total_chars: {type:'integer'}, total_chars_exact: {type:'boolean'},
+          notice: {type:'string'}, next_page: {type:'integer'},
+          covered_pages: {type:'array',items:{type:'integer'}},
           page_texts: {
             type: 'array', required: true, description: '逐页文本（PDF 1..N，含空页页码）.',
             items: {
@@ -1119,11 +1126,11 @@ export function apply(ctx, config = {}) {
       },
       render: (_args, value) => [{
         type: 'text',
-        text: value.needs_ocr
+        text: value.quality?.status==='no_readable_text' ? '没有可读正文，请核对原件或使用本机 OCR。' : value.needs_ocr
           ? `${value.path} 有无文本层的页（coverage 标 missing），缺少可用的本机 OCR 引擎；请提示用户需要 OCR 或手工录入，不要编造内容。`
           : `# ${value.path}（${value.kind}${value.page_count > 0 ? ` · ${value.page_count} 页` : ''}`
             + ` · ${value.chars} 字${value.encoding === '' ? '' : ` · ${value.encoding}`}`
-            + `${value.truncated ? ' · text 已截断' : ''}）\n\n${value.text}`,
+            + `${value.truncated ? ' · text 已截断' : ''}）\n${value.quality?.warning??''}\n${value.notice??''}\n${value.text}`,
       }],
     },
     async execute(args, exec) {
@@ -1139,27 +1146,32 @@ export function apply(ctx, config = {}) {
       await recordMaterialState(materialPath, bufferRevision, 'processing')
       let extracted
       try {
-        extracted = await extractFileDetailed(buffer, target, { signal: exec?.signal })
+        extracted = await extractFileDetailed(buffer, target, { signal: exec?.signal, startPage:args.start_page, endPage:args.end_page })
       } catch (error) {
         await recordMaterialState(materialPath, bufferRevision, 'failed', {
           error: error instanceof Error ? error.message : String(error),
         })
         throw workspaceError(error instanceof Error ? error.message : String(error), 400)
       }
-      const status = extracted.needs_ocr === true ? 'needs_ocr' : 'ready'
+      const status = extracted.needs_ocr === true ? 'needs_ocr' : extracted.quality.status === 'no_readable_text' ? 'failed'
+        : extracted.truncated || extracted.total_chars_exact===false ? 'partial' : 'ready'
       await recordMaterialState(materialPath, extracted.revision, status, {
-        extractorVersion: extracted.extractorVersion,
+        extractorVersion: extracted.extractorVersion, quality:extracted.quality,
         ...(status === 'needs_ocr' ? { error: '存在无文本层且缺 OCR 引擎的页' } : {}),
       })
       const limit = Math.min(Math.max(Number(args?.max_chars) || 120000, 1000), 400000)
-      const truncated = extracted.text.length > limit
+      const truncated = extracted.truncated || extracted.text.length > limit
       const text = truncated ? extracted.text.slice(0, limit) : extracted.text
       return {
         path: materialPath,
         kind: extracted.kind,
         bytes: extracted.bytes,
         chars: extracted.text.length,
-        page_count: extracted.pages?.length ?? 0,
+        page_count: extracted.page_count ?? extracted.pages?.length ?? 0,
+        quality:extracted.quality, total_chars:extracted.total_chars??extracted.text.length,
+        total_chars_exact:extracted.total_chars_exact??true, covered_pages:extracted.covered_pages??[],
+        ...(extracted.next_page && {next_page:extracted.next_page}),
+        ...(truncated && {notice:extracted.notice??'[文本超出提取上限，已截断]'}),
         page_texts: extracted.pages ?? [],
         sheets: extracted.sheets ?? [],
         footnotes: extracted.footnotes ?? [],
@@ -1444,7 +1456,7 @@ export function apply(ctx, config = {}) {
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
 
-  const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo })
+  const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo, db:sessions.db })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
   registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,dataDir,controllers:config.browserControllers,network:config.browserNetwork})
   registerComputerUse(ctx, { apiRoute, json, access })
@@ -1595,6 +1607,9 @@ export function apply(ctx, config = {}) {
     let extracted
     try {
       extracted = await extractFileDetailed(buffer, target, {
+        signal:request.signal,
+        startPage:url.searchParams.has('startPage')?Number(url.searchParams.get('startPage')):undefined,
+        endPage:url.searchParams.has('endPage')?Number(url.searchParams.get('endPage')):undefined,
         backend: url.searchParams.get('backend') ?? undefined,
         fetchExternal: (chosen, init) => {
           ctx.connection.assertOutbound(new URL(chosen).hostname)
@@ -1607,20 +1622,25 @@ export function apply(ctx, config = {}) {
       })
       throw workspaceError(error instanceof Error ? error.message : String(error), 400)
     }
-    const status = extracted.needs_ocr === true ? 'needs_ocr' : 'ready'
+    const status = extracted.needs_ocr === true ? 'needs_ocr' : extracted.quality.status === 'no_readable_text' ? 'failed'
+      : extracted.truncated || extracted.total_chars_exact===false ? 'partial' : 'ready'
     await recordMaterialState(materialPath, extracted.revision, status, {
-      extractorVersion: extracted.extractorVersion,
+      extractorVersion: extracted.extractorVersion, quality:extracted.quality,
       ...(status === 'needs_ocr' ? { error: '存在无文本层且缺 OCR 引擎的页' } : {}),
     })
     const limit = Math.min(Math.max(Number(url.searchParams.get('maxChars')) || 120000, 1000), 400000)
-    const truncated = extracted.text.length > limit
+    const truncated = extracted.truncated || extracted.text.length > limit
     return json({
       ok: true,
       path: materialPath,
       kind: extracted.kind,
       bytes: extracted.bytes,
       chars: extracted.text.length,
-      pages: extracted.pages?.length ?? 0,
+      pages: extracted.page_count ?? extracted.pages?.length ?? 0,
+      quality:extracted.quality, total_chars:extracted.total_chars??extracted.text.length,
+      total_chars_exact:extracted.total_chars_exact??true, covered_pages:extracted.covered_pages??[],
+      ...(extracted.next_page && {next_page:extracted.next_page}),
+      ...(truncated && {notice:extracted.notice??'[文本超出提取上限，已截断]'}),
       page_texts: extracted.pages ?? [],
       sheets: extracted.sheets ?? [],
       footnotes: extracted.footnotes ?? [],

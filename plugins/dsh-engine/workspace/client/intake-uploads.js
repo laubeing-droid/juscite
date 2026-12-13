@@ -41,6 +41,9 @@ export function UploadItem({item,retry,download,cancel,apply,call,refresh}){
   const changed=item.previousGeneration&&item.readiness==='unavailable'
   return h('li',null,h('strong',null,item.fileName),' · ',
     h('span',null,item.originalSaved?'已保存':'未保存'),' · ',
+    item.quality?.warning&&h('p',null,item.quality.warning),
+    item.reading?.notice&&h('p',null,item.reading.notice),
+    item.readiness==='deferred'&&h('p',null,item.admission.notice),
     item.textReady&&!changed&&h('span',null,item.truncated?'已解析（截断，非全文） · ':'已解析 · '),
     !item.preview.ready&&h('span',null,'预览未就绪 · '),
     item.status==='pending'?'解析中':item.status==='cancelled'?'已取消':item.readiness==='failed'?'解析失败':'',
@@ -50,12 +53,13 @@ export function UploadItem({item,retry,download,cancel,apply,call,refresh}){
     item.originalSaved&&/\.pdf$/i.test(item.fileName)&&h(WatermarkPanel,{item,call,refresh,download}),
     item.textReady&&!changed&&h('button',{type:'button',onClick:apply},'载入已解析文字'),
     item.status==='pending'&&h('button',{type:'button',onClick:cancel},'取消解析'),
-    (!changed||item.error==='material_config_changed')&&item.error&&h('button',{type:'button',onClick:retry},item.error==='material_config_changed'?'按新配置解析':'仅重试失败阶段'))
+    (item.readiness!=='deferred'||item.error==='material_memory_low')&&(!changed||item.error==='material_config_changed')&&item.error&&h('button',{type:'button',onClick:retry},item.error==='material_config_changed'?'按新配置解析':'仅重试失败阶段'))
 }
 export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
   const [items,setItems]=useState([]),[target,setTarget]=useState(caseId||''),[message,setMessage]=useState('')
   const [active,setActive]=useState(false),[pending,setPending]=useState(()=>JSON.parse(localStorage.getItem(key)||'null'))
   const [batches,setBatches]=useState(()=>JSON.parse(localStorage.getItem(key+':batches')||'[]'))
+  const [plan,setPlan]=useState(null)
   const controller=useRef(null)
   const call=(path,body)=>request('juscite-workspace'+path,body)
   const invoke=async fn=>{try{setMessage('');await fn()}catch(e){setMessage(e.code==='material_version_changed'?'原件已更新，结果待重算，请取消旧上传后重新选择。':e.code||'intake_upload_interrupted')}}
@@ -81,7 +85,18 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
     const timer=setTimeout(()=>void invoke(()=>refresh()),700)
     return()=>clearTimeout(timer)
   },[items])
-  async function transfer(files,loadText=false){
+  async function transfer(files,loadText=false,approved=false){
+    if(!files.length)return
+    if(!pending&&!approved){
+      setActive(true)
+      try{
+        const rows=files.map(({name,size})=>({name,size}))
+        const result=await call('/uploads/start',{preview:true,files:rows,target:target.trim()||'intake'})
+        setPlan({...result,files,loadText})
+      }finally{setActive(false)}
+      return
+    }
+    setPlan(null)
     const abort=new AbortController()
     controller.current=abort
     setActive(true)
@@ -91,7 +106,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
         abort.signal.throwIfAborted()
         const [fileName,totalSize,mtime]=identity(file)
         const session=pending&&pending.fileName===fileName?pending:await call('/uploads/start',{
-          fileName,totalSize,mtime,chunkSize,totalChunks:Math.ceil(totalSize/chunkSize),target:target.trim()||'intake',batchId})
+          fileName,totalSize,mtime,chunkSize,archiveOnly:approved&&totalSize>500*chunkSize,totalChunks:Math.ceil(totalSize/chunkSize),target:target.trim()||'intake',batchId})
         remember(session)
         batchId=session.batchId
         if(!ids.includes(batchId)){
@@ -116,7 +131,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
   }
   useEffect(()=>{
     batchPicker.current=file=>{
-      if(active||pending&&pending.fileName!==file.name)throw Error('请先完成或取消当前上传')
+      if(active||plan||pending&&pending.fileName!==file.name)throw Error('请先完成或取消当前上传')
       return invoke(()=>transfer([file],true))
     }
     return()=>{batchPicker.current=null}
@@ -136,12 +151,19 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
   return h('section',{className:'juscite-home-card','aria-label':'可续传材料批次'},
     h('h2',null,'批量保存原件与断点续传'),
     h('p',null,'每件最多 512 MiB，20 MiB 以内可尝试本机解析。超限仍可保存、取回原件。'),
-    h('label',null,'案卷编号（留空存入个人来件区）',h('input',{value:target,disabled:active||!!pending,onChange:e=>setTarget(e.target.value)})),
-    h('input',{type:'file',multiple:!pending,disabled:disabled||active,onChange:e=>{
+    h('label',null,'案卷编号（留空存入个人来件区）',h('input',{value:target,disabled:active||!!pending||!!plan,onChange:e=>setTarget(e.target.value)})),
+    h('input',{type:'file',multiple:!pending,disabled:disabled||active||!!plan,onChange:e=>{
       const files=Array.from(e.target.files);e.target.value=''
       if(pending&&files[0]?.name!==pending.fileName){setMessage('请选择原来的文件，或取消此次上传');return}
       void invoke(()=>transfer(files))
     }}),
+    plan&&h('div',{'aria-label':'导入前核对'},
+      h('p',null,'预计解析约 ',plan.estimateSeconds,' 秒，累计 ',plan.caseFileCount,' 份，约 ',plan.occupiedTextChars,' 字。'),
+      h('ol',null,plan.items.map((row,i)=>h('li',{key:i},row.name,' · ',row.notice||'可解析',' · 累计 ',row.caseFileCount,' 份'))),
+      h('button',{type:'button',disabled:disabled||active||!plan.items.some(r=>r.code!=='material_case_limit'),
+        onClick:()=>void invoke(()=>transfer(plan.files.filter((_,i)=>plan.items[i].code!=='material_case_limit'),plan.loadText,true))},
+        plan.items.some(r=>r.kind==='confirm-archive')?'确认大件仅归档并导入可接收项':'导入可接收项'),
+      h('button',{type:'button',onClick:()=>setPlan(null)},'取消导入')),
     pending&&h('p',null,'待续传 ',pending.fileName,' · 重选同一版本继续 ',
       h('button',{type:'button',onClick:()=>void invoke(async()=>{
         controller.current?.abort()

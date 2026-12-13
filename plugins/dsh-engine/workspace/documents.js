@@ -1,3 +1,4 @@
+import {coveragePointer} from './already-indexed.js'
 import {runOcrWorker} from './intake-document.js'
 
 function fail(code,status=400){
@@ -35,14 +36,16 @@ export async function currentDocument(get,caseId,id){
   const {document:d}=await get('/v1/dsh/plugin-api/api/juscite-docs/documents/get?'+new URLSearchParams({id,caseId}))
   if(d?.case_id!==caseId||d.id!==id)fail('材料不属于本案',403)
   if(!Number.isSafeInteger(d.revision)||d.revision<1)fail('document_revision_unavailable',409)
-  let content=d.content
+  let content=d.content,quality=d.quality??'not_evaluated',truncated=!!d.truncated
   if(d.has_docx_original||/\.docx$/i.test(d.attachment_path||'')){
     const read=await get('/v1/dsh/plugin-api/api/juscite-docs/docx/read?'+new URLSearchParams({document_id:id,revision:d.revision,caseId}))
     if(read.document_id!==id||Number(read.revision)!==d.revision)fail('document_version_changed',409)
     content=read.text
+    quality=read.quality??quality
+    truncated ||= !!read.truncated
   }
   if(typeof content!=='string'||content.length>2000000)fail('document_text_unavailable',413)
-  return {id,title:d.title,revision:d.revision,kind:d.kind,content,quality:'not_evaluated'}
+  return {id,title:d.title,revision:d.revision,kind:d.kind,content,quality,truncated}
 }
 
 export function registerDocumentTools(ctx,{materials,sessions,citationsService,defineTool,apiRoute,json,loopback,createCitationsService}){
@@ -79,15 +82,23 @@ export function registerDocumentTools(ctx,{materials,sessions,citationsService,d
         }
         const src=await reader.readSource(caseId,source.sourceId,undefined,signal,'preview')
         if(src.status!=='read')fail(src.reason||'document_read_failed',404)
-        doc={id,title:item.title,kind:src.format,revision:src.revision,quality:src.quality||'needs_ocr',
+        doc={id,title:item.title,kind:src.format,revision:src.revision,quality:src.degradedExtraction?'degraded':src.extractionQuality??src.quality??'needs_ocr',
+          truncated:!!src.truncated,
           content:src.pages.length?src.pages.map(p=>p.text).join('\f'):src.text,
           pages:src.pages.length?src.pages.map(p=>p.text):undefined,
           ...(visual?{pdf:src.pdfBase64}:{})}
       }
       if(!materials.list(s).selections.some(r=>r.selectionId===source.selectionId))fail('document_scope_changed',403)
-      return {...doc,slug,selectionId:source.selectionId,changed:String(doc.revision)!==String(item.revision)}
+      const live={...source,revision:doc.revision,status:'ready',quality:doc.quality,truncated:doc.truncated}
+      return {...doc,slug,selectionId:source.selectionId,changed:String(doc.revision)!==String(item.revision),
+        pointer:coveragePointer(db,live)}
     }
-    return {items,read}
+    async function describe(item){
+      const {id,source,slug}=item
+      const current=await materials.inspect(s,source.kind,source.sourceId,false,source.storage)
+      return {id,slug,title:current.title,kind:item.kind,revision:current.revision}
+    }
+    return {items,read,describe}
   }
   async function execute(action,input,headers,signal,exec){
     const {case_id,doc_ids=[],max_chars=12000,offset=0,query='',visual_page}=input
@@ -109,7 +120,7 @@ export function registerDocumentTools(ctx,{materials,sessions,citationsService,d
       return item
     })
     let remaining=max_chars,image
-    const documents=[]
+    const documents=[],segments=[]
     for(const item of requests){
       signal?.throwIfAborted()
       if(item.status){documents.push(item);continue}
@@ -141,7 +152,10 @@ export function registerDocumentTools(ctx,{materials,sessions,citationsService,d
           image=await pageImage(doc.pdf,visual_page,signal)
           row.visual={page:visual_page,status:'rendered',modelSeen:'UNKNOWN'}
         }
-        documents.push({...row,text:chars.slice(start,end).join(''),hits,span:[start,end],ranges,unread,
+        if(action==='read'&&!query&&end>start)segments.push({row:documents.length,
+          live:{...item.source,revision:doc.revision,status:'ready',quality:doc.quality,truncated:doc.truncated},
+          segment:{start,end,total:chars.length,missingPages:row.missingPages}})
+        documents.push({...row,pointer:doc.pointer,text:chars.slice(start,end).join(''),hits,span:[start,end],ranges,unread,
           truncated:!!unread.length||!!row.missingPages.length})
       }catch(error){
         signal?.throwIfAborted()
@@ -149,6 +163,8 @@ export function registerDocumentTools(ctx,{materials,sessions,citationsService,d
         documents.push({...summary(item),status:'read_failed',reason:error.workspaceStatus?error.message:'document_unavailable'})
       }
     }
+    signal?.throwIfAborted()
+    for(const {row,live,segment} of segments)documents[row].pointer=coveragePointer(db,live,segment)
     const output={case_id,documents,limited:action==='list'&&items.length>requests.length,
       combinedText:documents.filter(d=>d.text).map(d=>'--- '+d.title.replace(/[\r\n]/g,' ')+' ('+d.slug+') ---\n'+d.text).join('\n\n')}
     return image?{content:[{type:'text',text:JSON.stringify(output)},image]}:output

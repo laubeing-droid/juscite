@@ -70,7 +70,7 @@ def rules_path_for(store, work, forced=()):
     return out
 
 
-def scan(path, rules_md, whitelist, forced=()):
+def scan(path, rules_md, whitelist, forced=(), *, preview_pdf=False):
     """识别一份文件，返回设置、文档、报告与用于产物的同次识别候选。调用次序与 contract_app_server._run_detector 相同。"""
     import contract_sensitive_detector as D
     with D.RULES_LOCK:
@@ -78,7 +78,7 @@ def scan(path, rules_md, whitelist, forced=()):
         settings.allowlist.update(whitelist or [])
         settings.force_enabled.update(forced)
         doc = D.load_document(path, include_headers=True)
-        if not doc.blocks:
+        if not doc.blocks and not (preview_pdf and doc.file_type == 'pdf'):
             raise RuntimeError('没有可提取文字，请先检查文件或进行OCR')
         candidates = D.DetectorEngine(settings).scan_document(doc)
         report = D.build_report(doc, candidates, settings)
@@ -357,7 +357,23 @@ def cmd_batch_one(_):
         stem, ext = os.path.splitext(os.path.basename(source))
         forced = _forced_types(job.get('rules'))
         rules_md = rules_path_for(job.get('rules'), out_dir, forced)
-        _settings, doc, report, candidates = scan(source, rules_md, job.get('whitelist') or [], forced)
+        preview = ext.lower() == '.pdf'
+        _settings, doc, report, candidates = scan(source, rules_md, job.get('whitelist') or [], forced, preview_pdf=preview)
+        if preview:
+            # PDF 批量只作本地候选预览。零检出、坏页、缺框均不能生成脱敏副本。
+            import math
+            def located(hit):
+                box = hit.get('bbox')
+                return (hit.get('page') and box and len(box) == 4 and all(map(math.isfinite, box))
+                        and box[0] < box[2] and box[1] < box[3])
+            missing = sum(1 for item in report['items'] for hit in item['occurrences'] if not located(hit))
+            needs_ocr = any('OCR' in warning for warning in doc.warnings)
+            report['preview'] = {'exportAllowed': False, 'missingBoxes': missing, 'needsOcr': needs_ocr,
+                                 'coordinateSystem': 'pdf_points_top_left', 'pageBase': 1}
+            destination = os.path.join(out_dir, stem + '.report.json')
+            with open(destination, 'w', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as handle:
+                json.dump(report, handle, ensure_ascii=False, allow_nan=False, indent=1)
+            emit({'ok': True, 'preview': report['preview']})
         output = os.path.join(out_dir, stem + '_脱敏' + (ext.lower() or '.txt'))
         detected_types = sorted({item['type'] for item in report['items']})
         if detected_types:

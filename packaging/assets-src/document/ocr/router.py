@@ -648,33 +648,36 @@ class TesseractAdapter(BaseOCRAdapter):
         page_confidences = []
 
         try:
-            for page_num in range(len(doc)):
-                page = doc[page_num]
-                image = page.render(scale=200 / 72).to_pil()
-                img_path = os.path.join(
-                    tempfile.gettempdir(),
-                    f"legalclaw_tess_page_{page_num}.png"
-                )
-                image.save(img_path)
-
-                output = self.recognize(img_path, lang=lang)
+            from math import ceil
+            dpi = kwargs.get("dpi", 200)
+            numbers = kwargs.get("pages") or range(1, len(doc) + 1)
+            if dpi not in (150, 200, 300) or len(numbers) > 500 or any(n < 1 or n > len(doc) for n in numbers):
+                raise ValueError("invalid OCR page range or resolution")
+            for number in numbers:
+                page = doc[number - 1]
+                try:
+                    width, height = (ceil(v * dpi / 72) for v in page.get_size())
+                    if width <= 0 or height <= 0 or width * height > 32_000_000:
+                        pages.append({"page_number": number, "blocks": [], "error": "ocr_pixel_limit"})
+                        continue
+                    bitmap = page.render(scale=dpi / 72)
+                    try:
+                        with tempfile.TemporaryDirectory(prefix="ocr-page-") as folder:
+                            img_path = str(Path(folder) / "page.png")
+                            bitmap.to_pil().save(img_path)
+                            output = self.recognize(img_path, lang=lang, dpi=dpi)
+                    finally:
+                        bitmap.close()
+                finally:
+                    page.close()
                 if output.text:
-                    all_texts.append(f"--- Page {page_num + 1} ---\n{output.text}")
+                    all_texts.append(f"--- Page {number} ---\n{output.text}")
                 all_blocks.extend(output.blocks)
                 page_confidences.append(output.confidence)
-
                 pages.append({
-                    "page_number": page_num + 1,
-                    "width": image.width,
-                    "height": image.height,
-                    "blocks": output.blocks,
-                    "confidence": output.confidence,
+                    "page_number": number, "width": width, "height": height,
+                    "blocks": output.blocks, "confidence": output.confidence, "dpi": dpi, "language": lang,
                 })
-
-                try:
-                    os.remove(img_path)
-                except OSError:
-                    pass
 
             avg_confidence = (
                 sum(page_confidences) / len(page_confidences)
@@ -784,7 +787,7 @@ class OCRRouter:
                 print(f"[OCR] 引擎 {engine_name} 执行失败: {e}，尝试下一个")
                 continue
 
-            if result.text:
+            if result.text or (kwargs.get("pages") and result.pages):
                 result.profile = profile_name
                 return result
             else:

@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, extname, join, relative } from 'node:path'
 import { ensureDir, runBridge } from './vault.mjs'
-const OK = ['.docx', '.txt', '.md']
+const OK = ['.docx', '.txt', '.md', '.pdf']
 export async function batch({ in: dir, out, rules }) {
   if (!dir || !existsSync(dir) || !out) { process.stderr.write('privacy_batch_arguments_invalid\n'); return 2 }
   ensureDir(out)
@@ -25,8 +25,12 @@ export async function batch({ in: dir, out, rules }) {
       results.push({ file: name, status: 'failed', reason: 'privacy_batch_item_failed' })
       continue
     }
-    results.push({ file: name, status: 'done', output: value.output,
-      report: relative(out, join(directory, stem + '.report.json')).replaceAll('\\', '/'),
+    const report = relative(out, join(directory, stem + '.report.json')).replaceAll('\\', '/')
+    if (extname(name).toLowerCase() === '.pdf') {
+      results.push({ file: name, status: 'preview', report, ...value.preview })
+      continue
+    }
+    results.push({ file: name, status: 'done', output: value.output, report,
       selection: relative(out, join(directory, stem + '.selection.json')).replaceAll('\\', '/') })
   }
   const manifest = { schemaVersion: 'batch-report/v1', results }

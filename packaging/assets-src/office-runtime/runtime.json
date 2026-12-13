@@ -1,7 +1,7 @@
 {
   "target": "win-x64",
   "pythonLine": "3.11",
-  "requirementsSha256": "c386833ac2ba34de01659e5d797f537dc2eed2a8cc0f6fd5be7b3a1eca567f3e",
+  "requirementsSha256": "d99eb55cc1bd208d35b8d1a4677bc59617437a6fbc65700f647d1b3c01aa2b52",
   "dataComplianceReady": false,
   "sourceRepository": "astral-sh/python-build-standalone",
   "sourceRelease": "20260901",
@@ -16,6 +16,12 @@
     "reportlab",
     "docxtpl",
     "jinja2",
-    "markupsafe"
+    "markupsafe",
+    "pypdf",
+    "pdfplumber",
+    "pdfminer",
+    "cryptography",
+    "cffi",
+    "pycparser"
   ]
 }

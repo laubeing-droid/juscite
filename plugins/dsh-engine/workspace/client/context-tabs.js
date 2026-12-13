@@ -102,11 +102,11 @@ export function MaterialPanel({threadId,request,onNavigateApplication,insertAppl
       const refs=[]
       for(const ref of data.selections){
         const current=await item({action:'open',selectionId:ref.selectionId})
-        if(current.state!=='available'||!['ready','completed'].includes(current.status))throw Error('材料有变动或尚未处理完成，请逐项核对。')
+        if(current.state!=='available'||!current.selection.selected||!(['ready','completed'].includes(current.status)||ref.kind==='video'&&current.status==='partial'))throw Error('材料有变动或尚未处理完成，请逐项核对。')
         const position=positions[ref.selectionId]
         const receipt=position&&['pdf','video'].includes(ref.kind)?
           (await item({action:'reference',selectionId:ref.selectionId,[ref.kind==='pdf'?'page':'timeMs']:Number(position)})).locator:ref
-        refs.push({selectionId:receipt.selectionId,kind:ref.kind,sourceId:ref.sourceId,revision:ref.revision,
+        refs.push({selectionId:receipt.selectionId,kind:ref.kind,sourceId:ref.sourceId,revision:ref.revision,pointer:current.pointer,
           ...(receipt.page?{page:receipt.page}:{}),...(receipt.timeMs!==undefined?{timeMs:receipt.timeMs}:{})})
       }
       if(!live.current)return
