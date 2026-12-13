@@ -32,3 +32,7 @@
 
 - 来源仓库无 LICENSE 文件可复制，故本目录不设 LICENSE.txt（义务条款见上）。
 - 这些文件引用的跨目录模块（`../services/*`、`../ai/*`、`../vectorStore/*`、`../db/schema/*`、`../../shared/*`、`../knowledge-engine/*`、`./sparseEmbedding*.js`、`./documentReconciliation.shared.js`、`./jobExecutor/*` 等）未随本包落位；在 P05 材料派生索引包接线前，直接 import 本目录多数文件会因缺依赖失败——隔离探针以合成依赖注入验证（见 `probes/absorb-P12.suite.mjs` P12-W19 段）。
+
+## P05-W10 材料检索
+
+P05-W10 从同版本 `source/out-tests/main/knowledge/retrieval/` 取 RRF、降级状态、元数据过滤与三通路同名件，复用 `knowledge/chunking/` 条文分块件和 `knowledge-engine/parsing/documentMetadata.shared.js`。检索边界改为宿主现 SQLite/LanceDB、本地 BGE 和显式 callback。完整文件映射见 `plugins/dsh-engine/PROVENANCE.md` 的 P05-W10。仅限已登记业主授权的本地候选，根包 MIT 不涵盖该来源，未核验对外分发。

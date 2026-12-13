@@ -204,3 +204,22 @@ export function computeChangeFingerprint(text, dimensions = 384) {
     }
     return values;
 }
+
+export function selectPagesWithDiversity(candidates, limit) {
+  const pages = new Set();
+  const chosen = [];
+  const counts = new Map();
+  const cap = limit === 1 ? 1 : Math.max(1, Math.floor(limit * 0.6));
+  for (const candidate of candidates) {
+    const page = candidate.position?.pageNumber;
+    const pageKey = JSON.stringify([candidate.documentId, page ?? candidate.chunkId]);
+    const count = counts.get(candidate.documentId) ?? 0;
+    if (pages.has(pageKey) || count >= cap) continue;
+    pages.add(pageKey);
+    chosen.push(candidate);
+    counts.set(candidate.documentId, count + 1);
+    if (chosen.length === limit) break;
+  }
+  return { items: chosen, partial: chosen.length < limit, singleResultException: limit === 1,
+    sourceShare: Object.fromEntries([...counts].map(([id, count]) => [id, count / chosen.length])) };
+}

@@ -3285,3 +3285,10 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - 复用随包 LegalTech CC v1.4.1：`_support/tool/contract_redactor.py:475-495`、`contract_sensitive_detector.py:2144-2226`、`contract_app_server.py:127`、`docx_text.py:54`。受控源 SHA、逐段逐次写回、边界 XML 读取及已脱敏提示经现有桥接入。版本与许可见资产 `python/lcc/SOURCE.md` 和原样保留的 `LICENSE.txt`。
 - workspace 来源与复核面、桥/CLI/批量接线均为本仓适配，未新增外部取材。
+
+## P05-W10 材料派生索引检索与重排
+
+- doc-worker 本地快照 `juscite-doc-worker-261205-v1.3.7/source/out-tests/main/`。原样取 `knowledge/retrieval/{fusion,hybridSearch.shared,metadataFilter.shared,retrievalStatus.shared}.js`、`knowledge/chunking/{chunkLabelTypes,chunkTypes}.js`、`knowledge-engine/parsing/documentMetadata.shared.js`。原 `retrieval/{hybridSearch,vectorSearch,sparseSearch,textSearch,retrievalFilter.shared,rerankService}.js` 的三路调度、扩召、BM25、RRF 和重排回退在同名目标中接现本地服务与固定 SQLite 投影。复制 `knowledge/chunking/legalChunker.js` 后加 owner 指定条文模式、行首边界和 Unicode 切分。原 W09 Lance 只改检索过滤、只读路径及缺 sparse 状态。
+- doc-worker 快照无公开许可文件。以上新增和适配件仅限业主 2026-12-08 决议授权的本地候选范围；根包现有 MIT 元数据与 KS 的 MIT 声明均未向这些件授予权利。对外分发授权未核验，源标识及嵌套 `SOURCE.md`、`LICENSE.txt` 保留。
+- vendor-registry `law-review-local/app/retrieval/rag.py` 的按页/邻页/来源占比规则适配至现 `knowledge/upstream/vendor-registry/retrieval-delta.mjs`；RRF k=60 走 doc-worker 同一实现，OpenContracts 可插拔 rerank 的保序回退规则折入同一路由，无远端服务和额外分发资产。cases `leads.js` 仅复用 businessRequest 纯运输段至 `knowledge/materials-owner.mjs`，经现案件及联系人公开读面核对。
+- BGE 本机测试读取方案已登记的 `aapot/bge-m3-onnx@76a603396f5eb9f03ed51bbab8f4893fcea7b2fe` 资源目录。测试数据均合成。模型权重作为本地可选条件，候选仓未加入该权重或新增独立分发资产。

@@ -218,12 +218,13 @@ async function migrateSparseColumnIfNeeded(table, caseId) {
  * @param resolvedRoot 向量目录绝对路径（fixed rootPath）
  * @param generation 代次标识（materials 的 SQLite generation id）
  */
-async function getOrCreateTable(caseId, resolvedRoot, generation) {
+async function getOrCreateTable(caseId, resolvedRoot, generation, readOnly = false) {
     const cacheKey = tableCacheKey(resolvedRoot, caseId, generation);
     // 检查表缓存（复合键，不同 root/generation 不串）
     if (_tables.has(cacheKey)) {
         return _tables.get(cacheKey);
     }
+    if (readOnly && !existsSync(resolvedRoot)) throw new Error('VECTOR_INDEX_UNAVAILABLE');
     const db = await getOrCreateConnection(resolvedRoot);
     const tableName = 'vectors';
     const vectorDim = getEmbeddingDimensions();
@@ -236,6 +237,7 @@ async function getOrCreateTable(caseId, resolvedRoot, generation) {
         console.info('[vectorStore/lancedb] 已打开现有向量表，案件：', caseId, '代次：', generation ?? 'default');
     }
     else {
+        if (readOnly) throw new Error('VECTOR_INDEX_UNAVAILABLE');
         // 表不存在，创建新表
         // LanceDB 要求至少一条数据来推断 Schema（这里用显式 schema，占位行仅用于建表）
         const initData = await buildVectorTableData(buildLanceInitRecord(vectorDim), vectorDim);
@@ -259,7 +261,7 @@ async function getOrCreateTable(caseId, resolvedRoot, generation) {
     }
     // 旧表（占位记录推断出的 FixedSizeList[1]）在这里原地迁移为变长列表；
     // 迁移会置空历史 sparse 值，缓存里的行随之失效
-    if (await migrateSparseColumnIfNeeded(table, caseId)) {
+    if (!readOnly && await migrateSparseColumnIfNeeded(table, caseId)) {
         invalidateSparseRowCache(resolvedRoot, caseId, generation);
     }
     _tables.set(cacheKey, table);
@@ -346,8 +348,16 @@ export class LanceDBAdapter {
         if (!caseId || !rootPath) {
             throw new Error('LanceDB 未初始化且未指定 caseId/rootPath');
         }
-        const table = await getOrCreateTable(caseId, rootPath, generation);
-        const results = await table.vectorSearch(queryVector).limit(topK).toArray();
+        const allowed = filter?.allowedChunkIds;
+        if (allowed?.size === 0) return [];
+        const table = await getOrCreateTable(caseId, rootPath, generation, filter?.readOnly);
+        let query = table.vectorSearch(queryVector);
+        if (allowed) {
+            const ids = [...allowed];
+            validateChunkIds(ids);
+            query = query.where(`chunkId IN (${ids.map(id => `'${id}'`).join(',')})`);
+        }
+        const results = await query.limit(topK).toArray();
         return results.map((r) => ({
             chunkId: r.chunkId,
             // LanceDB 返回 L2 距离，转换为相似度分数（越大越相似）
@@ -361,7 +371,8 @@ export class LanceDBAdapter {
         if (!caseId || !rootPath) {
             throw new Error('LanceDB 未初始化且未指定 caseId/rootPath');
         }
-        const table = await getOrCreateTable(caseId, rootPath, generation);
+        if (filter?.allowedChunkIds?.size === 0) return [];
+        const table = await getOrCreateTable(caseId, rootPath, generation, filter?.readOnly);
         const cacheKey = sparseRowCacheKey(rootPath, caseId, generation);
         // LanceDB 0.27.x 无原生 sparse vector search API，采用内存点积计算
         // 整表扫描与 topK 无关，同一案件反复检索时完全重复，故按复合键缓存行数组
@@ -397,9 +408,11 @@ export class LanceDBAdapter {
             rows = scanned;
         }
         // sparse 列全为 null 时返回空数组（无 sparse 数据的表，不抛错）
-        const hasAnySparse = rows.some((r) => r.sparseVector !== null && r.sparseIndices !== null);
-        if (!hasAnySparse) {
-            return [];
+        const allowed = filter?.allowedChunkIds;
+        const hasAnySparse = rows.some(row => (!allowed || allowed.has(row.chunkId)) &&
+            row.sparseVector !== null && row.sparseIndices !== null);
+        if (!hasAnySparse && filter?.readOnly) {
+            throw Object.assign(new Error('sparse index unavailable'), {code: 'SPARSE_INDEX_UNAVAILABLE'});
         }
         return rankSparseRows(querySparse, queryIndices, rows, topK, filter?.allowedChunkIds);
     }

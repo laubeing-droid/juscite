@@ -1243,8 +1243,9 @@ section('P05-W09', '材料派生索引与向量工作器（material-index.db、e
     nmDb.close();
     await svcNoModel.close();
 
-    // 预期15：materials.search 未接线时抛 search_unavailable 而非空结果
-    await assert.rejects(svc.search({ caseId: 'case-w09-a', query: '借款' }), (e) => String(e.message).includes('search_unavailable') && e.status === 503, 'search 未接线抛 search_unavailable');
+    // 预期15：W10 接通后只返回当前案已发布 r2，旧版与暂存均不进入结果。
+    const w10Published = await svc.search({ caseId:'case-w09-a', query:'解除劳动合同' });
+    assert.deepEqual(w10Published.items.map(hit => [hit.caseId,hit.sourceDocumentId,hit.sourceRevision,hit.indexVersion]), [['case-w09-a','srcA','r2','gen-r2']]);
 
     // 预期16：关闭重开后数据保持（重启恢复的库面语义）
     const genBefore = db.prepare("SELECT generation FROM material_active_vectors WHERE case_id = 'case-w09-a'").get().generation;
@@ -2729,6 +2730,232 @@ section('P05-W06', '法律咨询、深度研究与三分区来源', async () => 
     assert.deepEqual(persisted.report.anchors, original.anchors);
     assert.equal((await rig.api('/consults?id=' + draft.consultId)).consult.draft.text, draft.draft.text);
   } finally {
+    await rig.close();
+  }
+});
+
+section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createMaterialService } = await import('../plugins/dsh-engine/knowledge/materials.mjs');
+  const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
+  const { reciprocalRankFusion } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/retrieval/fusion.js');
+  const { rerankChunks } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/retrieval/rerankService.js');
+  const modelDir = '<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/BGE-M3真实稀疏原件';
+  let probeCaseId, watchOwner;
+  let nativeHttp;
+  const rig = await absorbRig({ plugins: ['cases', 'knowledge'], domain: 'knowledge',
+    async extra(req, res, url) {
+      if (!watchOwner || url.pathname !== '/v1/dsh/plugin-api/api/juscite-cases/workbench/case' ||
+          url.searchParams.get('id') !== probeCaseId || req.headers.cookie !== 'w10-cancel=1') return false;
+      const state = watchOwner;
+      await new Promise(resolve => {
+        res.once('close', () => { state.disconnected(); resolve(); });
+        state.entered();
+      });
+      return true;
+    },
+  });
+  const services = [];
+  const service = options => { const svc = createMaterialService(options); services.push(svc); return svc; };
+  try {
+    const fixtures = [{name:'vector', ids:['X','Y']}, {name:'text',ids:['Y']}, {name:'sparse_vector',ids:['X']}];
+    const fused = reciprocalRankFusion(fixtures.map(({name,ids}) => ({
+      name, hits:ids.map((chunkId,chunkIndex) => ({chunkId,chunkIndex})), getScore: () => 1
+    })), 2);
+    assert.deepEqual(fused.map(row => [row.chunkId,row.scores.fused]), [['X',2/61],['Y',1/62+1/61]]);
+    const caseFields = {case_type:'civil_first',our_role:'原告',case_status:'draft',amount_cents:0};
+    const a = (await rig.api('/workbench/save', {...caseFields,title:'甲案', party:'合成甲', caseNo:'合成字101号'}, 'cases')).case.id;
+    const b = (await rig.api('/workbench/save', {...caseFields,title:'乙案', party:'合成乙', caseNo:'合成字102号'}, 'cases')).case.id;
+    const dataDir = normalizeKsConfig().dataDir;
+    let onRevision = (_, revision) => revision;
+    const svc = service({ dataDir, resolveSourceRevision: (...args) => onRevision(...args) });
+    const publish = (caseId, documentId, sourceRevision, content, extra = {}, hook) => svc.commitIndex({
+      caseId, documentId, sourceDocumentId:'owner-' + documentId, sourceRevision,
+      indexVersion:documentId + '-' + sourceRevision, title:documentId+'.txt',
+      chunks:[{ chunkIndex:0, content, chunkType:'legal' }],
+      positions:[{ chunkIndex:0, pageNumber:2, paragraphIndex:7, lineStart:4, lineEnd:6, bbox:[1,2,3,4] }],
+      ...extra,
+    }, hook);
+    const search = (query, options = {}) => rig.api('/materials/search', { caseId:a, query, ...options });
+    await publish(a,'doc-a','5','本案借款10000元，单据已提交。');
+    await publish(b,'doc-b','1','乙案借款100000元。');
+    await publish('legal-owner','law','v1','第188条 合成条文；依第22条参照。', {
+      sourceType:'statute', chunks:[{chunkIndex:0,content:'第188条 合成条文；依第22条参照。', metadata:{articleId:'第188条',authority:'合成机关'},chunkType:'legal'}]
+    });
+    await publish('legal-owner','law-sub','v2','第188条之一 合成子条。', {
+      sourceType:'statute', chunks:[{chunkIndex:0,content:'第188条之一 合成子条。', metadata:{articleId:'第188条之一',authority:'合成机关'},chunkType:'legal'}]
+    });
+    await publish('precedent-owner','judgment','p1','合成裁判内容。', {sourceType:'precedent'});
+    await publish(a,'derived','1','借款10000元', {sourceType:'report'});
+    const first = await search('借款');
+    assert.deepEqual(first.items.map(item => [item.caseId,item.sourceDocumentId,item.sourceRevision]),[[a,'owner-doc-a','5']]);
+    const pos = first.items[0].position;
+    assert.deepEqual([pos.pageNumber,pos.paragraphIndex,pos.lineStart,pos.lineEnd,JSON.parse(pos.bbox)],[2,7,4,6,[1,2,3,4]]);
+    assert.deepEqual(first.meta.degradedPaths,['vector','sparse_vector']);
+    assert.deepEqual((await search('10万', { scope:'all', caseId:undefined })).items.map(hit=>hit.caseId),[b]);
+    assert.deepEqual((await search('第188条', { scope:'legal', filter:{authority:'合成机关'} })).items.map(hit=>hit.articleId),['第188条']);
+    assert.equal((await search('第22条', {scope:'legal'})).items.length,0);
+    assert.equal((await search('合成裁判', {scope:'precedent'})).items[0].sourceDocumentId,'owner-judgment');
+    assert.deepEqual((await search('filename:doc-*')).items.map(hit=>hit.documentId),['doc-a']);
+    assert.deepEqual((await search('caseNo:"合成字101号"', {scope:'all',caseId:undefined})).items.map(hit=>[hit.type,hit.caseId]),[['case',a]]);
+    assert.equal((await rig.request('/materials/search',{caseId:'fake-case',query:'借款'})).status,404);
+    assert.deepEqual((await search('借款',{filter:{documentIds:[]}})).items,[]);
+    assert.deepEqual((await search('借款',{filter:{documentIds:[]}})).meta.degradedPaths,[]);
+    assert.equal((await rig.request('/embedding/dense',{texts:Array(17).fill('合成')})).status,422);
+    assert.equal((await rig.request('/embedding/dense',{texts:['合成']})).status,503);
+    assert.equal((await rig.request('/embedding/dense',{texts:['合成'],deadlineAt:Date.now()-1})).status,408);
+    await assert.rejects(publish(a,'doc-a','5','覆盖已发布行'), {code:'material_revision_conflict'});
+    let release;
+    let entered;
+    const enteredRevision = new Promise(resolve => { entered=resolve; });
+    onRevision = (_,revision) => revision === '6' ? new Promise(resolve => { release=()=>resolve(revision); entered(); }) : revision;
+    const ac = new AbortController();
+    const pending = publish(a,'doc-a','6','解除劳动合同',{}, {signal:ac.signal});
+    const cancelled = assert.rejects(pending, { name:'AbortError' });
+    await enteredRevision;
+    assert.equal((await search('解除劳动')).items.length,0);
+    assert.equal((await search('借款')).items[0].sourceRevision,'5');
+    ac.abort(); release(); await cancelled;
+    assert.equal((await search('借款')).items[0].sourceRevision,'5');
+    const reached = new Promise(resolve => { entered=resolve; });
+    onRevision = (_,revision) => revision === '7' ? new Promise(resolve => { release=()=>resolve(revision); entered(); }) : revision;
+    const stale = publish(a,'doc-a','7','旧并发素材');
+    const conflict = assert.rejects(stale, {code:'material_revision_conflict'});
+    await reached;
+    await publish(a,'doc-a','8','解除劳动合同');
+    release(); await conflict;
+    assert.equal((await search('解除劳动')).items[0].sourceRevision,'8');
+    assert.equal((await search('借款')).items.length,0);
+    const person = await rig.api('/clients',{name:'合成联系人甲'},'cases');
+    const profile = (await search('contact:"合成联系人甲"', {scope:'all',caseId:undefined})).items[0];
+    assert.deepEqual([profile.type,profile.owner,profile.sourceDocumentId],['contact','cases',person.id]);
+    assert.equal((await rig.api('/clients/profile?id='+profile.sourceDocumentId,undefined,'cases')).client.id,person.id);
+    const { once } = await import('node:events');
+    const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+    const { EventBus } = await import('../runtime/dist/server/events.js');
+    const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+    const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+    const bus = new EventBus(rig.store);
+    const token = process.env.JUSCITE_RUNTIME_TOKEN;
+    nativeHttp = createHttpServer({
+      config:{host:'127.0.0.1',port:0,dataDir:rig.root,insecure:false,token,
+        approvalPolicy:'auto',startedAt:new Date()}, store:rig.store,bus,turns:{},servedModel:'synthetic-w10',
+      gate:new ApprovalGate(rig.store,bus),userInputGate:new UserInputGate(),
+      dshPluginApi:{
+        connectionResolve:path=>rig.host.connectionFetchResolve(path),
+        requestRejection:headers=>rig.host.connectionRequestRejection(headers),
+        webServerResolve:(method,path)=>rig.host.webServerResolve(method,path),
+      },
+    });
+    nativeHttp.listen(0,'127.0.0.1');
+    await once(nativeHttp,'listening');
+    const nativeUrl = 'http://127.0.0.1:'+nativeHttp.address().port+'/v1/dsh/plugin-api/api/juscite-knowledge/materials/search';
+    const nativeOptions = {method:'POST', headers:{'authorization':'Bearer '+token,'content-type':'application/json'},
+      body:JSON.stringify({caseId:a,query:'解除劳动'})};
+    const normal = await fetch(nativeUrl,nativeOptions);
+    assert.equal(normal.status,200);
+    assert.equal((await normal.json()).items[0].sourceRevision,'8');
+    const enteredOwner = Promise.withResolvers();
+    const disconnectedOwner = Promise.withResolvers();
+    probeCaseId = a;
+    watchOwner = {entered:enteredOwner.resolve,disconnected:disconnectedOwner.resolve};
+    const disconnect = new AbortController();
+    const nativePending = assert.rejects(fetch(nativeUrl,{...nativeOptions,signal:disconnect.signal,
+      headers:{...nativeOptions.headers,cookie:'w10-cancel=1'}}),{name:'AbortError'});
+    await Promise.race([enteredOwner.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('owner not called')),3000).unref())]);
+    disconnect.abort();
+    await nativePending;
+    await Promise.race([disconnectedOwner.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('owner work not cancelled')),3000).unref())]);
+    watchOwner = null;
+    assert.equal((await search('解除劳动')).items[0].sourceRevision,'8');
+
+    const db = new DatabaseSync(join(dataDir,'material-index.db'));
+    try {
+      db.exec('ALTER TABLE knowledge_chunks_fts_cjk RENAME TO w10_missing_fts');
+      const unavailable = await rig.request('/materials/search',{caseId:a,query:'解除劳动'});
+      assert.equal(unavailable.status,503);
+      assert.equal(unavailable.body.code,'search_unavailable');
+      assert.deepEqual(new Set(unavailable.body.degradedPaths),new Set(['vector','text','sparse_vector']));
+    } finally {
+      db.exec('ALTER TABLE w10_missing_fts RENAME TO knowledge_chunks_fts_cjk');
+      db.close();
+    }
+    const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/chunking/legalChunker.js');
+    const chunked = createLegalChunker({maxChars:22}).chunk({articleMode:true,authority:'合成机关',
+      content:'第188条 短条正文。\n依第22条查合成事实。\n第188条之一 '+ '合成文字'.repeat(30)});
+    assert.ok(chunked.success);
+    assert.deepEqual(new Set(chunked.chunks.map(chunk=>chunk.metadata.articleId)),new Set(['第188条','第188条之一']));
+    assert.ok(chunked.chunks.every(chunk=>chunk.metadata.authority==='合成机关' && [...chunk.content].length<=22));
+    assert.ok(chunked.chunks.some(chunk=>chunk.content.includes('依第22条')));
+    const { selectPagesWithDiversity } = await import('../plugins/dsh-engine/knowledge/upstream/vendor-registry/retrieval-delta.mjs');
+    const makePages = (doc,n) => Array.from({length:n},(_,i)=>({
+      documentId:doc,chunkId:doc+'-'+i,position:{pageNumber:i+1},candidateOrigin:i===n-1?'neighbor':'direct'
+    }));
+    const picked = selectPagesWithDiversity([...makePages('one',6),...makePages('two',7)],10);
+    assert.equal(picked.items.length,10);
+    assert.deepEqual(picked.sourceShare,{one:0.6,two:0.4});
+    assert.ok(picked.items.some(item=>item.candidateOrigin==='neighbor'));
+    const partial = selectPagesWithDiversity(makePages('one',9),10);
+    assert.equal(partial.items.length,6);
+    assert.equal(partial.partial,true);
+    assert.equal(selectPagesWithDiversity(makePages('one',1),1).singleResultException,true);
+
+    const candidates = [{chunkId:'X'}, {chunkId:'Y'}];
+    assert.equal((await rerankChunks({query:'合成',chunks:candidates})).degradationReason,'not_configured');
+    for (const ranked of [[{index:0,score:1},{index:0,score:2}], [{index:9,score:1}], [{index:0,score:NaN}]]) {
+      const invalid = await rerankChunks({query:'合成',chunks:candidates,rerank: async () => ranked});
+      assert.deepEqual(invalid.chunks,candidates);
+      assert.equal(invalid.degradationReason,'invalid_rerank_result');
+    }
+    const alive = setTimeout(() => {}, 1000);
+    try {
+      const timed = await rerankChunks({query:'合成',chunks:candidates,timeoutMs:20,
+        rerank: () => new Promise(resolve=>setTimeout(()=>resolve([{index:1,score:1}]),80))});
+      assert.deepEqual(timed.chunks,candidates);
+      assert.equal(timed.degradationReason,'rerank_timeout');
+    } finally { clearTimeout(alive); }
+    await assert.rejects(rerankChunks({query:'合成',chunks:candidates,strict:true}),{code:'rerank_unavailable'});
+    const fixture = service({ dataDir:join(rig.root,'fixture-vectors'), embeddingModelDir:modelDir, encoder: async () => ({
+      dense:Array.from({length:1024},(_,i)=>i===0?1:0), indices:[123], values:[1]
+    })});
+    await fixture.commitIndex({caseId:a,documentId:'fixture',sourceDocumentId:'original-fixture',sourceRevision:'1',
+      chunks:[{chunkIndex:0,chunkType:'legal',content:'合成向量验证'}]});
+    const three = await fixture.search({caseId:a,query:'合成向量验证'});
+    assert.deepEqual(three.meta.pathCounts,{vector:1,text:1,sparse_vector:1});
+    assert.deepEqual(three.meta.degradedPaths,[]);
+    assert.equal(three.items[0].scores.fused,3/61);
+    if (process.env.REAL_MODEL === '1') {
+      const real = service({dataDir:join(rig.root,'real-bge'), embeddingModelDir:modelDir});
+      const output = await real.encode({texts:['本案借款一万元，双方签署借条。'],kind:'both'},{deadlineAt:Date.now()+40000});
+      const row = output.rows[0];
+      assert.equal(row.dense.length,1024);
+      assert.ok(Math.abs(Math.hypot(...row.dense)-1)<1e-4);
+      assert.ok(row.sparseIndices.length>0 && row.sparseIndices.every((id,index)=>index===0||id>row.sparseIndices[index-1]));
+      assert.ok(row.sparseValues.every(value=>value>0));
+      const { readFileSync } = await import('node:fs');
+      const { getOnnxInferenceClient } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge-engine/worker/onnxWorkerClient.js');
+      const baseline = JSON.parse(readFileSync(join(modelDir,'forward-probe.json'),'utf8'));
+      const raw = await getOnnxInferenceClient().runEncode({
+        modelId:'bge-m3-sparse', modelPath:join(modelDir,'model.onnx'), inputIds:baseline.synthetic_input_ids,
+        attentionMask:baseline.synthetic_attention_mask, specialIds:baseline.special_ids,kind:'both',
+        signal:AbortSignal.timeout(12000),
+      });
+      assert.deepEqual(raw.indices,[...Object.keys(baseline.lexical_weights).map(Number)].sort((a,b)=>a-b));
+      const maxSparseDifference = Math.max(...raw.indices.map((id,i)=>Math.abs(raw.values[i]-baseline.lexical_weights[id])));
+      assert.ok(maxSparseDifference<1e-5);
+      console.log('W10 REAL_BGE Python sparse reference maxAbsoluteDifference=%d',maxSparseDifference);
+      console.log('W10 REAL_BGE dimensions=%d sparseCount=%d durationMs=%d',row.dense.length,row.sparseIndices.length,output.durationMs);
+    }
+  } finally {
+    if (nativeHttp?.listening) {
+      const closed = new Promise(resolve=>nativeHttp.close(resolve));
+      nativeHttp.closeAllConnections();
+      await closed;
+    }
+    for (const svc of services.reverse()) await svc.close();
     await rig.close();
   }
 });

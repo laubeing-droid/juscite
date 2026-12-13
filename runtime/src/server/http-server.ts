@@ -744,13 +744,30 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         sendJson(res, 405, { code: 'validation_error', message: `dsh plugin api: method ${method} not declared for ${suffix} (declared: ${g2.methods.join(', ')})` });
         return;
       }
-      const response = await g2.fetch(new Request(new URL(`${url.pathname}${url.search}`, `http://${String(req.headers.host ?? '127.0.0.1')}`).href, {
-        method,
-        headers: Object.fromEntries(Object.entries(req.headers as Record<string, string | string[] | undefined>).filter(([k]) => k !== 'host' && k !== 'connection' && k !== 'content-length').map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])),
-        ...(method === 'GET' || method === 'HEAD' || body === undefined ? {} : { body: JSON.stringify(body) }),
-      }));
-      auditOperation(g2.pluginId, g2.path, response instanceof Response ? response.status : 502);
-      await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g2.pluginId, outcome));
+      const controller = new AbortController();
+      const abortRequest = () => controller.abort();
+      const abortResponse = () => { if (!res.writableFinished) controller.abort(); };
+      req.once('aborted', abortRequest);
+      res.once('close', abortResponse);
+      if (req.aborted) abortRequest();
+      if (res.destroyed) abortResponse();
+      try {
+        if (controller.signal.aborted) return;
+        const response = await g2.fetch(new Request(new URL(`${url.pathname}${url.search}`, `http://${String(req.headers.host ?? '127.0.0.1')}`).href, {
+          method,
+          signal: controller.signal,
+          headers: Object.fromEntries(Object.entries(req.headers as Record<string, string | string[] | undefined>).filter(([k]) => k !== 'host' && k !== 'connection' && k !== 'content-length').map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')])),
+          ...(method === 'GET' || method === 'HEAD' || body === undefined ? {} : { body: JSON.stringify(body) }),
+        }));
+        if (controller.signal.aborted) return;
+        auditOperation(g2.pluginId, g2.path, response instanceof Response ? response.status : 502);
+        await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g2.pluginId, outcome));
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        req.off('aborted', abortRequest);
+        res.off('close', abortResponse);
+      }
       return;
     }
     const g1 = dshApi.webServerResolve(method, suffix);

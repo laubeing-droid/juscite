@@ -37,6 +37,9 @@
  * @module @juscite/dsh-knowledge
  */
 
+import { defineTool } from '@deepseek-ai/dsh-tools';
+import { createMaterialService } from './materials.mjs';
+import { authorizeMaterialSearch } from './materials-owner.mjs';
 import { KsHost, normalizeKsConfig } from './ks-host.mjs';
 import { knowledgeTools } from './tools.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
@@ -60,12 +63,35 @@ export async function apply(ctx, config) {
   const ks = new KsHost(normalizeKsConfig(config), domain => ctx.connection.assertOutbound(domain));
   console.error(`[juscite-knowledge-phase] start-before at=${Date.now()} pid=${process.pid}`);
   await ks.start();
+  ctx.effect(() => () => ks.stop());
+  const materials = createMaterialService({
+    ...normalizeKsConfig(config), embeddingModelDir: config?.materialEmbedding?.modelDir,
+    authorizeSearch: authorizeMaterialSearch,
+  });
+  ctx.effect(() => () => materials.close());
+  ctx.tools.register(defineTool({
+    name: 'knowledge_materials_search',
+    policy: 'auto',
+    description: '检索本地已发布的材料，返回原始位置、来源版本和可用通路。',
+    parameters: {
+      query: { type: 'string', required: true, description: '检索词' },
+      caseId: { type: 'string', description: '当前案卷 ID' },
+      scope: { type: 'string', description: 'current_case、legal、precedent 或用户明确选择的 all' },
+      currentDocumentId: { type: 'string', description: '限定材料的索引 ID' },
+      topK: { type: 'integer', description: '结果上限' },
+    },
+    async execute(args, exec) {
+      if (args.scope === 'all') {
+        throw new Error('materials_scope_requires_user: 全库范围须在工作台显式选择');
+      }
+      return materials.search(args, { signal: exec?.signal, headers: ctx.connection.requestHeaders?.() });
+    },
+  }));
   for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
   // client-bundles 装载后，其上传/检索/列表/原文跳转全走这六条 G2 路由——
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
-  for (const route of knowledgeClientRoutes(ks)) {
+  for (const route of knowledgeClientRoutes(ks, materials)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
-  ctx.effect(() => () => ks.stop());
 }

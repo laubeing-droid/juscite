@@ -6,8 +6,7 @@
  *   + material_index_state（暂停状态），路径 = resolve(normalizeKsConfig(config).dataDir,
  *   'material-index.db')；现 KS knowledge.db / wiki 与用户自办法律 DB 不改。
  * - createMaterialService → {search,encode,commitIndex,rebuildVectors,status,close}：
- *   本包落 encode/commitIndex/rebuildVectors/status/close 五个；search 保留唯一入口，
- *   未接 P05-W10 检索链前抛 search_unavailable。
+ *   检索和写入共享同一个派生索引。
  * - encode：1..16 条、512 token 上限（513 探测 422）、单 CPU forward 私有队列并发 1，
  *   一次 forward 只拉 dense_vecs+sparse_vecs 两个命名输出（不算/不回传 ColBERT）。
  * - commitIndex：generation_publish_sequence——staging chunks/positions/FTS →
@@ -43,6 +42,9 @@ import { setMaterialsService } from './upstream/doc-worker/main/indexing/sparseE
 import { setPausedStateDatabase, MATERIAL_INDEX_STATE_DDL } from './upstream/doc-worker/main/indexing/indexingPausedState.js';
 import { setIndexingCompletionStateWriter } from './upstream/doc-worker/main/indexing/indexingCompletionNotifier.js';
 import { createLanceDBAdapter } from './upstream/doc-worker/main/vectorStore/lancedb.js';
+import { hybridSearch } from './upstream/doc-worker/main/knowledge/retrieval/hybridSearch.js';
+import { amountIdentifiers, articleIdentifiers, materialScope } from './upstream/doc-worker/main/knowledge/retrieval/retrievalFilter.shared.js';
+import { listChunksInScope } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.js';
 import { buildEmbeddingBatches, buildModelIdentity } from './upstream/vendor-registry/retrieval-delta.mjs';
 
 /** 固定模型标识（storage_paths.model_id） */
@@ -128,6 +130,30 @@ function namedError(code, message, status) {
         error.status = status;
     }
     return error;
+}
+
+function materialSignal({ signal, deadlineAt }) {
+    if (deadlineAt == null) return signal;
+    if (typeof deadlineAt !== 'number' || !Number.isFinite(deadlineAt)) {
+        throw namedError('materials_deadline_invalid', 'deadlineAt 须为毫秒时间戳', 422);
+    }
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 0) throw namedError('materials_deadline_exceeded', '检索时限已到', 408);
+    const timeout = AbortSignal.timeout(Math.min(Math.ceil(remaining), 2147483647));
+    return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+async function beforeMaterialAbort(work, signal) {
+    if (!signal) return work;
+    let abort;
+    try {
+        return await Promise.race([work, new Promise((_, reject) => {
+            abort = () => reject(signal.reason);
+            if (signal.aborted) abort();
+            else signal.addEventListener('abort', abort, { once: true });
+        })]);
+    } finally {
+        signal.removeEventListener('abort', abort);
+    }
 }
 
 /** 打开（或创建）material-index.db：proposed_ddl + FTS + 暂停状态表 */
@@ -271,8 +297,9 @@ export function createMaterialService(options = {}) {
         if (!['dense', 'sparse', 'both'].includes(kind)) {
             throw namedError('embedding_kind_invalid', `kind 必须是 dense|sparse|both，收到 ${kind}`, 422);
         }
+        hook = { signal: materialSignal(hook) };
         const startedAt = clock().getTime();
-        return queue.run(async () => {
+        return beforeMaterialAbort(queue.run(async () => {
             hook.signal?.throwIfAborted();
             // 本地分词 + 513 探测（超长拒绝在 API 层，不在 tokenizer 内静默截断丢后半文）
             const tokenize = await getTokenizer();
@@ -303,6 +330,7 @@ export function createMaterialService(options = {}) {
                         specialIds: [0, 2, 1, 3, 250001],
                         kind
                     }, hook);
+                    hook.signal?.throwIfAborted();
                     const row = { tokenCount: item.inputIds.length };
                     if (kind === 'dense' || kind === 'both') {
                         row.dense = output.dense;
@@ -320,7 +348,7 @@ export function createMaterialService(options = {}) {
                 rows,
                 durationMs: clock().getTime() - startedAt
             };
-        });
+        }), hook.signal);
     }
 
     /** 写 staging chunks/positions/FTS（行同带 index_version，读侧 join active 才可见） */
@@ -404,7 +432,12 @@ export function createMaterialService(options = {}) {
         }
         let tokenizedOutput;
         try {
-            tokenizedOutput = await encode({ texts: chunks.map((chunk) => chunk.content), kind: 'both' }, hook);
+            const rows = [];
+            for (const batch of buildEmbeddingBatches(chunks, ENCODE_MAX_TEXTS)) {
+                const output = await encode({ texts: batch.map(chunk => chunk.content), kind: 'both' }, hook);
+                rows.push(...output.rows);
+            }
+            tokenizedOutput = { rows };
         }
         catch (error) {
             // 模型缺失/未配置：明确降级（FTS 照常发布，status 报 unavailablePaths），不冒充健康
@@ -463,9 +496,13 @@ export function createMaterialService(options = {}) {
         // 1. staging：chunks/positions/FTS（可重建缓存，不可见不发布）
         db.exec('BEGIN');
         let previousIndexVersion = null;
+        let previousSourceRevision = '';
         let existingStatus = 'pending';
         try {
-            const existing = db.prepare('SELECT id,current_index_version,status FROM knowledge_documents WHERE id = ?').get(documentId);
+            const existing = db.prepare('SELECT id,case_id,current_index_version,status,source_revision FROM knowledge_documents WHERE id = ?').get(documentId);
+            if (existing && (existing.case_id !== caseId || existing.current_index_version === indexVersion)) {
+                throw namedError('material_revision_conflict', '案卷或索引版本冲突', 409);
+            }
             if (!existing) {
                 db.prepare(`INSERT INTO knowledge_documents
                     (id,case_id,title,source_type,status,current_index_version,chunk_count,
@@ -476,9 +513,12 @@ export function createMaterialService(options = {}) {
             }
             const row = db.prepare('SELECT current_index_version,status FROM knowledge_documents WHERE id = ?').get(documentId);
             previousIndexVersion = row?.current_index_version ?? null;
+            previousSourceRevision = existing?.source_revision ?? sourceRevision ?? '';
             existingStatus = row?.status ?? 'pending';
+            const staged = db.prepare('SELECT id FROM knowledge_chunks WHERE document_id=? AND index_version=? LIMIT 1')
+                .get(documentId, indexVersion);
+            if (staged) throw namedError('material_revision_conflict', '暂存索引版本已存在，请以新版本重试', 409);
             // 真空文档：发布空版本并撤旧命中；否则 staging 全量行
-            deleteDocumentVersion(db, { documentId, indexVersion: indexVersion });
             stageChunks(db, { documentId, caseId, indexVersion, chunks, positions, nowMs });
             db.exec('COMMIT');
         }
@@ -501,44 +541,40 @@ export function createMaterialService(options = {}) {
         hook.signal?.throwIfAborted();
         // 4. 重读 canonical sourceRevision；不符 409 不发布
         const canonicalRevision = await resolveSourceRevision(sourceDocumentId, sourceRevision);
+        hook.signal?.throwIfAborted();
         if (sourceRevision !== undefined && canonicalRevision !== sourceRevision) {
             throw namedError('material_revision_conflict', `来源版本已变更（期望 ${sourceRevision}，当前 ${canonicalRevision}），不发布`, 409);
         }
         // 5. 短 SAVEPOINT：CAS 更新 current_index_version/status/chunk_count/source_revision
         db.exec('BEGIN');
         try {
-            const current = db.prepare('SELECT source_revision FROM knowledge_documents WHERE id = ?').get(documentId);
             // CAS：source_revision 必须仍等于读到的先前本地值； vacuum/并发发布竞态时 changes=0 → 409
             const update = db.prepare(`UPDATE knowledge_documents
                 SET current_index_version = ?, status = 'indexed', chunk_count = ?,
                     source_revision = ?, indexed_at = ?, updated_at = ?
-                WHERE id = ? AND source_revision = ?`);
+                WHERE id = ? AND source_revision = ? AND current_index_version IS ?`);
             const result = update.run(indexVersion, chunks.length, sourceRevision ?? canonicalRevision ?? '',
-                nowMs, clock().getTime(), documentId, current?.source_revision ?? '');
+                nowMs, clock().getTime(), documentId, previousSourceRevision, previousIndexVersion);
             if (Number(result.changes) === 0) {
                 throw namedError('material_revision_conflict', '文档版本并发变更，CAS 不发布', 409);
+            }
+            const active = readActiveGeneration(caseId);
+            if (active !== (vectorGeneration.existed ? vectorGeneration.generation : null)) {
+                throw namedError('material_revision_conflict', '向量代次并发变更，CAS 不发布', 409);
+            }
+            if (!vectorGeneration.existed || vectorsStatus === 'ready') {
+                db.prepare('UPDATE material_vector_generations SET status=? WHERE case_id=? AND generation=?')
+                    .run(vectorsStatus === 'unavailable' ? 'degraded' : 'ready', caseId, vectorGeneration.generation);
+            }
+            if (!vectorGeneration.existed) {
+                db.prepare('INSERT INTO material_active_vectors(case_id,generation) VALUES (?,?)')
+                    .run(caseId, vectorGeneration.generation);
             }
             db.exec('COMMIT');
         }
         catch (error) {
             db.exec('ROLLBACK');
             throw error;
-        }
-        // RELEASE 后：该 case 尚无活跃向量代次时把本次代登记为 active（发布成功之后才切）
-        if (!vectorGeneration.existed) {
-            db.exec('BEGIN');
-            try {
-                db.prepare(`UPDATE material_vector_generations SET status = ? WHERE case_id = ? AND generation = ?`)
-                    .run(vectorsStatus === 'unavailable' ? 'degraded' : 'ready', caseId, vectorGeneration.generation);
-                db.prepare(`INSERT INTO material_active_vectors(case_id,generation) VALUES (?,?)
-                    ON CONFLICT(case_id) DO UPDATE SET generation=excluded.generation`)
-                    .run(caseId, vectorGeneration.generation);
-                db.exec('COMMIT');
-            }
-            catch (error) {
-                db.exec('ROLLBACK');
-                throw error;
-            }
         }
         // RELEASE 后清理：旧版本只按该文档旧 index_version 定向删除（指针切换成功之后）
         if (previousIndexVersion && previousIndexVersion !== indexVersion) {
@@ -644,10 +680,72 @@ export function createMaterialService(options = {}) {
     }
 
     /**
-     * search 保留唯一入口；未接 P05-W10 检索链前抛 search_unavailable（绝不返回空结果冒充健康）。
+     * 已发布、已授权材料的三路检索。
      */
-    async function search() {
-        throw namedError('search_unavailable', 'search_unavailable: retrieval chain not wired', 503);
+    async function search(input = {}, hook = {}) {
+        assertOpen();
+        const signal = materialSignal(hook);
+        signal?.throwIfAborted();
+        const scope = input.scope ?? 'current_case';
+        const topK = input.topK ?? 20;
+        const query = typeof input.query === 'string' ? input.query.trim() : '';
+        if (!['current_case','case','legal','precedent','all'].includes(scope) ||
+            !Number.isSafeInteger(topK) || topK < 1 || topK > 100 || !query || query.length > 1000 ||
+            (['case','current_case'].includes(scope) && !input.caseId)) {
+            throw namedError('materials_search_invalid', '请指定检索范围、查询和 1–100 条结果上限', 422);
+        }
+        const fieldQuery = query.match(/^(filename|caseNo|contact):\s*(.+)$/u);
+        if (/^[A-Za-z]+:/u.test(query) && !fieldQuery) {
+            throw namedError('materials_search_field_invalid', '检索字段无效', 422);
+        }
+        const field = fieldQuery && {
+            name: fieldQuery[1],
+            mode: /^".+"$/u.test(fieldQuery[2]) ? 'exact' : fieldQuery[2].includes('*') ? 'wildcard' : 'contains',
+            value: fieldQuery[2].replace(/^"(.+)"$/u, '$1')
+        };
+        const authorization = options.authorizeSearch
+            ? await options.authorizeSearch({ ...input, scope, query, field }, { ...hook, signal }) : {};
+        signal?.throwIfAborted();
+        const { authorizedCaseIds, records = [] } = authorization;
+        const terms = query.replace(/第\s*[零〇一二两三四五六七八九十百千0-9]+\s*[条條](?:\s*之\s*[零〇一二两三四五六七八九十百千0-9]+)?/gu, '')
+            .replace(/(?:人民币\s*)?\d+(?:[,，]\d{3})*(?:\.\d+)?\s*[万萬亿億]?\s*[元圆圓]/gu, '');
+        const parsed = { ...input, scope, query, field, topK, authorizedCaseIds,
+            constraintsOnly: Boolean((articleIdentifiers(query).length || amountIdentifiers(query).length) &&
+                (!/[\p{L}\p{N}]/u.test(terms) || /^\d+(?:\.\d+)?[万萬亿億]$/u.test(terms.trim()))),
+            recallTopK: input.pageDiversity || options.rerank ? Math.min(256, topK * 4) : topK };
+        const db = getDb();
+        const criteria = materialScope(parsed);
+        const rows = field && field.name !== 'filename' ? [] : listChunksInScope(db, criteria).filter(criteria.matches);
+        const eligible = new Set();
+        const allowedByCase = new Map();
+        for (const row of rows) {
+            eligible.add(row.chunkId);
+            const allowed = allowedByCase.get(row.caseId) ?? new Set();
+            allowed.add(row.chunkId);
+            allowedByCase.set(row.caseId, allowed);
+        }
+        let queryEncoding;
+        const work = hybridSearch(parsed, { db, signal, eligible, allowedByCase,
+            adapter: createLanceDBAdapter(), locations: getVectorLocation,
+            embeddings: () => queryEncoding ??= encode({ texts: [query], kind: 'both' }, { signal }).then(({ rows }) => rows[0]),
+            rerank: options.rerank, rerankTimeoutMs: options.rerankTimeoutMs });
+        const result = await beforeMaterialAbort(work, signal);
+        if (records.length) {
+            result.items = [...result.items, ...records].slice(0, topK);
+            result.meta.effectiveTopK = result.items.length;
+        }
+        return result;
+    }
+
+    function getVectorLocation(caseId) {
+        const location = getDb().prepare(`SELECT p.case_id AS caseId,g.root_path AS rootPath,g.generation,
+            g.model_id AS modelId,g.dimensions FROM material_active_vectors p
+            JOIN material_vector_generations g ON g.case_id=p.case_id AND g.generation=p.generation
+            WHERE p.case_id=? AND g.status='ready'`).get(caseId);
+        if (!location || location.dimensions !== MATERIAL_DIMENSIONS || location.modelId !== modelIdentity()) {
+            throw namedError('vector_index_unavailable', '当前向量索引不可用', 503);
+        }
+        return { ...location, rootPath: resolve(location.rootPath), readOnly: true };
     }
 
     /** close：释放本插件 worker 与 DB（不动 KS 子进程） */

@@ -25,6 +25,7 @@
     "tools.mjs",
     "client-api.mjs",
     "materials.mjs",
+    "materials-owner.mjs",
     "upstream",
     "client",
     "ks",

@@ -898,6 +898,65 @@ import { Recording } from './voice/audio.ts'
     if (!r.ok) throw Object.assign(new Error(value.message || '引导清单操作未完成'), { status: r.status, code: value.code })
     return value
   }
+  function MaterialSearch({caseId,onNavigate}) {
+    const [scope,setScope]=useState('current_case'),[query,setQuery]=useState(''),[result,setResult]=useState(null)
+    const [error,setError]=useState(''),[busy,setBusy]=useState(false)
+    const [cases,setCases]=useState(null),[chosenCase,setChosenCase]=useState('')
+    const activeCase=caseId||chosenCase
+    const revision=useRef(0)
+    useEffect(()=>{revision.current++;setResult(null);setBusy(false);return()=>{revision.current++}},[activeCase])
+    useEffect(()=>{
+      if(caseId||scope!=='current_case'||cases)return
+      let live=true
+      privacyCases().then(rows=>{if(live)setCases(rows)}).catch(failure=>{if(live)setError(failure.message)})
+      return()=>{live=false}
+    },[caseId,scope,cases])
+    const search=async event=>{
+      event.preventDefault()
+      const id=++revision.current
+      setBusy(true);setError('');setResult(null)
+      try {
+        const payload=await homeRequest('juscite-knowledge/materials/search',{
+          query, scope, ...(scope==='current_case'?{caseId:activeCase}:{}), pageDiversity:true
+        })
+        if(id===revision.current)setResult(payload)
+      } catch(failure) {
+        if(id===revision.current)setError(failure.message)
+      } finally {
+        if(id===revision.current)setBusy(false)
+      }
+    }
+    const open=hit=>{
+      if(hit.type==='contact')return onNavigate('case-parties',{sourceId:hit.sourceDocumentId})
+      return onNavigate('juscite-cases-workbench',{caseId:hit.caseId,
+        ...(hit.type==='document'?{sourceId:hit.sourceDocumentId,view:'evidence'}:{})})
+    }
+    return h('section',{className:'juscite-home-card','aria-label':'材料检索'},
+      h('h2',null,'材料检索'),
+      h('form',{onSubmit:search},
+        h('label',null,'范围',h('select',{value:scope,onChange:event=>{
+          revision.current++;setScope(event.target.value);setResult(null);setBusy(false);setError('')
+        }},h('option',{value:'current_case'},'本案件'),h('option',{value:'all'},'全部资料'))),
+        scope==='current_case'&&!caseId&&cases?.length>0&&h('label',null,'案件',
+          h('select',{value:chosenCase,onChange:event=>setChosenCase(event.target.value)},
+            h('option',{value:''},'选择案件'),
+            cases.map(row=>h('option',{key:row.id,value:row.id},row.title)))),
+        h('label',null,'检索词',h('input',{required:true,value:query,maxLength:1000,onChange:event=>setQuery(event.target.value)})),
+        h('button',{type:'submit',disabled:busy||!query.trim()||scope==='current_case'&&!activeCase},busy?'检索中…':'检索')),
+      scope==='current_case'&&cases?.length===0&&h('p',null,'没有可供检索的案件。'),
+      error&&h('p',{role:'alert'},error),
+      result?.meta.degradedPaths.length>0&&h('p',{role:'status'},'当前不可用通路：'+result.meta.degradedPaths.join('、')),
+      result?.items.length===0&&h('p',null,'没有符合条件的材料。'),
+      result?.items.length>0&&h('ul',null,result.items.map(hit=>
+        h('li',{key:hit.chunkId||hit.type+hit.sourceDocumentId},
+          hit.caseId&&hit.domain!=='legal'&&hit.domain!=='precedent'||hit.type==='contact'
+            ?h('button',{type:'button',onClick:()=>open(hit)},hit.documentTitle):h('strong',null,hit.documentTitle),
+          hit.position?.pageNumber!=null&&h('span',null,' · 第 '+hit.position.pageNumber+' 页'),
+          hit.sourceRevision&&h('span',null,' · 版本 '+hit.sourceRevision),
+          hit.candidateOrigin==='neighbor'&&h('span',null,' · 邻页'),
+          hit.content&&h('p',null,hit.content)))))
+  }
+
   function HomePage({onNavigateApplication,navigationTarget}={}) {
     const [snapshot,setSnapshot]=useState(null),[clock,setClock]=useState(new Date()),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[editor,setEditor]=useState(null),[mail,setMail]=useState(null),[confirmed,setConfirmed]=useState(false)
     // P13-W112（K0218）：过期横条状态——expired 存统一 401 广播带来的 message；
@@ -948,6 +1007,7 @@ import { Recording } from './voice/audio.ts'
         h('p',null,'未保存的文书可先另存；本页业务请求已停止，不做任何自动清缓存动作。'+(expired&&expired!==accessErrors.access_login_required?'（'+expired+'）':'')),
         h('button',{type:'button',className:'juscite-home-button',onClick:()=>window.dispatchEvent(new Event('juscite:access-changed'))},'去登录')),
       accessUnavailable&&h('p',{role:'status','data-access-unavailable':'',className:'juscite-home-muted'},'访问保护服务暂不可用，请稍后重试。登录状态未改变。'),
+      !expired&&h(MaterialSearch,{caseId:navigationTarget?.caseId,onNavigate:navigate}),
       !guideDismissed&&h('section',{className:'juscite-home-card','data-onboarding-guide':'',style:{marginBottom:18}},
         h('header',{className:'juscite-home-row'},h('h2',null,'开始使用'),button('跳过引导',dismissGuide)),
         h('p',{className:'juscite-home-muted'},'三项能力按真实就绪状态显示；实际可用后自动登记引导进度，随时可跳过，不再打扰。'),

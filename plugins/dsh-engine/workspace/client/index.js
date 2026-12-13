@@ -4063,6 +4063,102 @@ async function onboardingRequest(tail, body) {
   if (!r.ok) throw Object.assign(new Error(value.message || "\u5F15\u5BFC\u6E05\u5355\u64CD\u4F5C\u672A\u5B8C\u6210"), { status: r.status, code: value.code });
   return value;
 }
+function MaterialSearch({ caseId, onNavigate }) {
+  const [scope, setScope] = useState6("current_case"), [query, setQuery] = useState6(""), [result, setResult] = useState6(null);
+  const [error, setError] = useState6(""), [busy, setBusy] = useState6(false);
+  const [cases, setCases] = useState6(null), [chosenCase, setChosenCase] = useState6("");
+  const activeCase = caseId || chosenCase;
+  const revision = useRef7(0);
+  useEffect7(() => {
+    revision.current++;
+    setResult(null);
+    setBusy(false);
+    return () => {
+      revision.current++;
+    };
+  }, [activeCase]);
+  useEffect7(() => {
+    if (caseId || scope !== "current_case" || cases) return;
+    let live = true;
+    privacyCases().then((rows) => {
+      if (live) setCases(rows);
+    }).catch((failure) => {
+      if (live) setError(failure.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [caseId, scope, cases]);
+  const search = async (event) => {
+    event.preventDefault();
+    const id = ++revision.current;
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      const payload = await homeRequest("juscite-knowledge/materials/search", {
+        query,
+        scope,
+        ...scope === "current_case" ? { caseId: activeCase } : {},
+        pageDiversity: true
+      });
+      if (id === revision.current) setResult(payload);
+    } catch (failure) {
+      if (id === revision.current) setError(failure.message);
+    } finally {
+      if (id === revision.current) setBusy(false);
+    }
+  };
+  const open = (hit) => {
+    if (hit.type === "contact") return onNavigate("case-parties", { sourceId: hit.sourceDocumentId });
+    return onNavigate("juscite-cases-workbench", {
+      caseId: hit.caseId,
+      ...hit.type === "document" ? { sourceId: hit.sourceDocumentId, view: "evidence" } : {}
+    });
+  };
+  return h3(
+    "section",
+    { className: "juscite-home-card", "aria-label": "\u6750\u6599\u68C0\u7D22" },
+    h3("h2", null, "\u6750\u6599\u68C0\u7D22"),
+    h3(
+      "form",
+      { onSubmit: search },
+      h3("label", null, "\u8303\u56F4", h3("select", { value: scope, onChange: (event) => {
+        revision.current++;
+        setScope(event.target.value);
+        setResult(null);
+        setBusy(false);
+        setError("");
+      } }, h3("option", { value: "current_case" }, "\u672C\u6848\u4EF6"), h3("option", { value: "all" }, "\u5168\u90E8\u8D44\u6599"))),
+      scope === "current_case" && !caseId && cases?.length > 0 && h3(
+        "label",
+        null,
+        "\u6848\u4EF6",
+        h3(
+          "select",
+          { value: chosenCase, onChange: (event) => setChosenCase(event.target.value) },
+          h3("option", { value: "" }, "\u9009\u62E9\u6848\u4EF6"),
+          cases.map((row) => h3("option", { key: row.id, value: row.id }, row.title))
+        )
+      ),
+      h3("label", null, "\u68C0\u7D22\u8BCD", h3("input", { required: true, value: query, maxLength: 1e3, onChange: (event) => setQuery(event.target.value) })),
+      h3("button", { type: "submit", disabled: busy || !query.trim() || scope === "current_case" && !activeCase }, busy ? "\u68C0\u7D22\u4E2D\u2026" : "\u68C0\u7D22")
+    ),
+    scope === "current_case" && cases?.length === 0 && h3("p", null, "\u6CA1\u6709\u53EF\u4F9B\u68C0\u7D22\u7684\u6848\u4EF6\u3002"),
+    error && h3("p", { role: "alert" }, error),
+    result?.meta.degradedPaths.length > 0 && h3("p", { role: "status" }, "\u5F53\u524D\u4E0D\u53EF\u7528\u901A\u8DEF\uFF1A" + result.meta.degradedPaths.join("\u3001")),
+    result?.items.length === 0 && h3("p", null, "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u6750\u6599\u3002"),
+    result?.items.length > 0 && h3("ul", null, result.items.map((hit) => h3(
+      "li",
+      { key: hit.chunkId || hit.type + hit.sourceDocumentId },
+      hit.caseId && hit.domain !== "legal" && hit.domain !== "precedent" || hit.type === "contact" ? h3("button", { type: "button", onClick: () => open(hit) }, hit.documentTitle) : h3("strong", null, hit.documentTitle),
+      hit.position?.pageNumber != null && h3("span", null, " \xB7 \u7B2C " + hit.position.pageNumber + " \u9875"),
+      hit.sourceRevision && h3("span", null, " \xB7 \u7248\u672C " + hit.sourceRevision),
+      hit.candidateOrigin === "neighbor" && h3("span", null, " \xB7 \u90BB\u9875"),
+      hit.content && h3("p", null, hit.content)
+    )))
+  );
+}
 function HomePage({ onNavigateApplication, navigationTarget } = {}) {
   const [snapshot, setSnapshot] = useState6(null), [clock, setClock] = useState6(/* @__PURE__ */ new Date()), [error, setError] = useState6(""), [notice, setNotice] = useState6(""), [busy, setBusy] = useState6(false), [editor, setEditor] = useState6(null), [mail, setMail] = useState6(null), [confirmed, setConfirmed] = useState6(false);
   const [expired, setExpired] = useState6(""), [accessUnavailable, setAccessUnavailable] = useState6("");
@@ -4252,6 +4348,7 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
       h3("button", { type: "button", className: "juscite-home-button", onClick: () => window.dispatchEvent(new Event("juscite:access-changed")) }, "\u53BB\u767B\u5F55")
     ),
     accessUnavailable && h3("p", { role: "status", "data-access-unavailable": "", className: "juscite-home-muted" }, "\u8BBF\u95EE\u4FDD\u62A4\u670D\u52A1\u6682\u4E0D\u53EF\u7528\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002\u767B\u5F55\u72B6\u6001\u672A\u6539\u53D8\u3002"),
+    !expired && h3(MaterialSearch, { caseId: navigationTarget?.caseId, onNavigate: navigate }),
     !guideDismissed && h3(
       "section",
       { className: "juscite-home-card", "data-onboarding-guide": "", style: { marginBottom: 18 } },

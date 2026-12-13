@@ -65,7 +65,7 @@ async function readBody(request) {
  * @param {import('./ks-host.mjs').KsHost} ks KS sidecar 托管柄。
  * @returns {Array<{path: string, methods: string[], requestBody: 'buffered', fetch: (request: Request) => Promise<Response>}>}
  */
-export function knowledgeClientRoutes(ks) {
+export function knowledgeClientRoutes(ks, materials) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -300,7 +300,28 @@ export function knowledgeClientRoutes(ks) {
     return json({ ok: true, corpus_id: wikiId, up: data.up, down: data.down, score: data.score, note: '使用反馈，不代表权威或现行有效' });
   });
 
+  const materialRoute = handler => async request => {
+    try {
+      const body = await readBody(request);
+      const value = await handler(body, { signal: request.signal, deadlineAt: body.deadlineAt, headers: request.headers });
+      request.signal.throwIfAborted();
+      return json({ ok: true, ...value });
+    } catch (error) {
+      const cancelled = request.signal.aborted || error.name === 'AbortError';
+      const code = cancelled ? 'cancelled' : error.name === 'TimeoutError' ? 'materials_deadline_exceeded'
+        : error.code ?? (error.message.startsWith('knowledge_client_api:') ? 'invalid_request' : 'materials_unavailable');
+      const status = cancelled ? 499 : error.name === 'TimeoutError' ? 408 : error.status ?? (code === 'invalid_request' ? 400 : 503);
+      return json({ ok: false, code, error: code, ...(error.degradedPaths ? { degradedPaths: error.degradedPaths } : {}) }, status);
+    }
+  };
   return [
+    ...(materials ? [
+      route('/materials/search', materialRoute((body, hook) => materials.search(body, hook))),
+      route('/embedding/dense', materialRoute(async ({ texts }, hook) => {
+        const { modelId, dimensions, rows, durationMs } = await materials.encode({ texts, kind: 'dense' }, hook);
+        return { modelId, dimensions, vectors: rows.map(row => row.dense), durationMs };
+      })),
+    ] : []),
     {
       path: `${BASE}/backup-scope`, methods: ['GET', 'HEAD'], requestBody: 'buffered',
       fetch: async () => {
