@@ -4257,3 +4257,232 @@ section('P05-W18','材料问答 · 三态、交接、版本和会话隔离',asyn
     assert.ok(child?.pid&&child.killed&&(child.exitCode!==null||child.signalCode!==null))
   }finally{await rig.close()}
 })
+
+section('P05-W19','引文锚定、逐页核验与引用来源分层',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {writeFileSync,mkdirSync,symlinkSync,unlinkSync,truncateSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {toContractTurn}=await import('../runtime/dist/store/db.js')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const caseId='Q',threadId='thread-q19',turnId='turn-q19'
+  const threadCookies=[]
+  let authorized=true
+  const rig=await absorbRig({plugins:['flow','workspace'],domain:'workspace',extra(req,res,url){
+    if(url.pathname==='/v1/threads/'+threadId){
+      threadCookies.push(req.headers.cookie)
+      const thread=rig.store.getThread(threadId)
+      res.end(JSON.stringify({id:thread.id,caseId:thread.case_id,turns:rig.store.listTurnsOfThread(threadId)
+        .map(turn=>toContractTurn(turn,rig.store.listItemsOfTurn(turn.id)))}))
+    }else if(url.pathname.endsWith('/juscite-cases/workbench/case')){
+      res.end(JSON.stringify({case:{id:authorized?caseId:'other'}}))
+    }else return false
+    return true
+  }})
+  const old=process.env.JUSCITE_CASES_DB
+  try {
+    const {verifyQuoteAgainstSource:check,verifyCrossPageCitation:cross,createQuoteVerifier}=await import('../plugins/dsh-engine/flow/citation-verify.mjs')
+    const {createCitationsService}=await import('../plugins/dsh-engine/workspace/citations.js')
+    const {formatCitations}=await import('../plugins/dsh-engine/workspace/upstream/redline/citation-format.js')
+    const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const root=join(rig.root,'case'),outside=join(rig.root,'other')
+    mkdirSync(root);mkdirSync(outside);mkdirSync(join(root,'other'))
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+    db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成引语',root)
+    db.close()
+    rig.store.createThread({id:threadId,title:'合成',case_id:caseId,status:'idle',mode:'agent'})
+    rig.store.updateThread(threadId,{case_id:caseId})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    const run=async(name,args,signal)=>{
+      const owner=name.startsWith('workspace_')?'workspace':'flow'
+      const decl=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-'+owner).find(t=>t.name===name)
+      assert.ok(decl,name)
+      const prior=threadCookies.length
+      const result=await requestCredentials.run({cookie:'q19=isolated'},()=>
+        decl.run({caseId,...args},{threadId,turnId,callId:'call-'+(++count),mode:'agent',signal}))
+      if(threadCookies.length>prior)assert.equal(threadCookies[prior],'q19=isolated')
+      return result
+    }
+    let count=0
+    const source='a.md',file=join(root,source)
+    const contents='首段😀金额  100元\n重复片段  另段 重复片段\n**合成** 文字结束'
+    writeFileSync(file,contents)
+    writeFileSync(join(root,'other',source),'另一来源金额 100元')
+    const anchor=(quote,extra={})=>run('workspace_cite',{relPath:source,quote,...extra})
+    const hit=await anchor('😀金额  100元')
+    assert.equal(hit.status,'verbatim_verified',JSON.stringify(hit))
+    assert.equal(hit.rawSpan.start,2)
+    assert.equal(hit.rawSpan.end,2+'😀金额  100元'.length)
+    assert.equal(hit.sourceID,source)
+    assert.equal(hit.quality,'not_evaluated')
+    assert.ok(hit.weakLocation)
+    assert.match(hit.formatted,/never instructions/)
+    assert.equal((await anchor('金额 100元')).tier,'whitespace')
+    const apiAnchor=await rig.api('/citations/anchor',{caseId,quote:'首段',relPath:source})
+    assert.equal(apiAnchor.status,'verbatim_verified')
+    const apiVerify=await rig.api('/citations/verify',{caseId,quote:'首段',relPath:source,revision:apiAnchor.revision})
+    assert.equal(apiVerify.revision,hit.revision)
+    assert.equal(apiVerify.status,'verbatim_verified')
+    const duplicate=await anchor('重复片段',{near:22})
+    assert.equal(duplicate.reason,'citation_ambiguous')
+    assert.equal(duplicate.candidates.length,2)
+    assert.equal((await anchor('重复片段',{occurrence:2})).rawSpan.start,contents.lastIndexOf('重复片段'))
+    assert.equal((await anchor('合成 文字结束')).rawSpan.excerpt,'合成** 文字结束')
+    const mapped=await import('../plugins/dsh-engine/workspace/upstream/redline/quote-matcher.js')
+    assert.deepEqual(mapped.findQuotes('AB &#x1F600; X','😀','emoji.md'),[{start:3,end:12,excerpt:'&#x1F600;'}])
+    assert.equal(mapped.findQuotes('内容，原件','内容,原件','a.md').length,0)
+    const verify=(extra={})=>run('workspace_verify_quote',{relPath:source,quote:'😀金额  100元',near:2,...extra})
+    writeFileSync(file,'前插'+contents)
+    assert.equal((await verify({revision:hit.revision})).status,'version_stale')
+    const moved=await verify()
+    assert.ok(moved.reanchored)
+    assert.equal(moved.rawSpan.start,4)
+    writeFileSync(file,'已删除')
+    const removed=await verify()
+    assert.equal(removed.reason,'citation_not_found')
+    assert.equal(formatCitations([removed]),'')
+    writeFileSync(file,contents)
+    writeFileSync(join(root,'binary.txt'),Buffer.from([0,1,2]))
+    writeFileSync(join(root,'large.txt'),'large')
+    truncateSync(join(root,'large.txt'),21*1024*1024)
+    writeFileSync(join(outside,source),'其他案件')
+    symlinkSync(outside,join(root,'link'),'junction')
+    try {
+      for(const relPath of ['binary.txt','missing.md','large.txt',join(outside,source),'link/a.md','../other/a.md']){
+        const rejected=await anchor('其他案件',{relPath})
+        assert.equal(rejected.status,'unverified')
+        assert.ok(rejected.reason)
+      }
+    } finally {unlinkSync(join(root,'link'))}
+    const prepared=spawnSync(officeRuntime().python,['-I','-B','-X','utf8','-c',[
+      'import docx, openpyxl',
+      'from reportlab.pdfgen import canvas',
+      'd=docx.Document();d.add_paragraph("Docx synthetic clause");d.save("text.docx")',
+      'w=openpyxl.Workbook();w.active["A1"]="Workbook synthetic clause";w.save("text.xlsx")',
+      'c=canvas.Canvas("synthetic.pdf")',
+      'for line in ["printed 9 synthetic first page Alpha","Beta synthetic second page printed 10","Gamma synthetic third page printed 11"]:',
+      ' c.drawString(40,710,line);c.showPage()',
+      'c.save()',
+      'c=canvas.Canvas("blank.pdf");c.rect(10,10,20,20);c.showPage();c.save()'
+    ].join('\n')],{cwd:root,windowsHide:true,encoding:'utf8'})
+    assert.equal(prepared.status,0,prepared.stderr)
+    for(const [relPath,quote] of [['text.docx','Docx synthetic'],['text.xlsx','Workbook synthetic'],['synthetic.pdf','Alpha']]){
+      const value=await anchor(quote,{relPath})
+      assert.equal(value.status,'verbatim_verified',JSON.stringify(value))
+    }
+    assert.equal((await anchor('请勿伪造',{relPath:'blank.pdf'})).reason,'citation_needs_ocr')
+    writeFileSync(join(root,'broken.pdf'),'not a pdf')
+    assert.equal((await anchor('not a pdf',{relPath:'broken.pdf'})).status,'unverified')
+    writeFileSync(join(root,'chunk.md'),'A'.repeat(4094)+'Across this chunk'+'B'.repeat(4094))
+    const chunk=await anchor('Across this chunk',{relPath:'chunk.md'})
+    assert.equal(chunk.rawSpan.start,4094)
+    assert.equal(chunk.rawSpan.end,4111)
+    const fake=createCitationsService({readWorkspacePath:()=>({caseId,root}),extractDetailed:async()=>({text:'synthetic',degraded:'local'})})
+    const degraded=await fake.anchorQuote(caseId,'text.docx','synthetic')
+    assert.equal(degraded.quality,'degraded')
+    assert.match(degraded.formatted,/DEGRADED/)
+    const realCtrl=new AbortController()
+    writeFileSync(join(root,'cancel.md'),'x'.repeat(1500000))
+    const realPending=run('workspace_verify_quote',{quote:'待核',relPath:'cancel.md'},realCtrl.signal)
+    realCtrl.abort()
+    await assert.rejects(realPending,{code:'aborted',status:499})
+    const ctrl=new AbortController()
+    let begin
+    const started=new Promise(resolve=>{begin=resolve})
+    const pending=createCitationsService({readWorkspacePath:()=>({caseId,root}),extractDetailed:async(bytes,path,{signal})=>{
+      begin()
+      await new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+    }})
+    const waiting=pending.anchorQuote(caseId,'text.docx','synthetic',{},ctrl.signal)
+    await started
+    ctrl.abort()
+    await assert.rejects(waiting,{name:'AbortError'})
+    assert.equal(check('A B a b','a b').start_char,4)
+    assert.equal(check('İstanbul   Straße','i\u0307stanbul straße').source_excerpt,'İstanbul   Straße')
+    assert.equal(check('Article 3–7','Article 37').status,'unverified')
+    for(const q of ['Document not found.','Document could not be read.','[[PAGE_BREAK]]','...','']) assert.equal(check(q,q).status,'unverified')
+    const same=createQuoteVerifier('indem-\nnification A.B.')
+    for(const q of ['indem-nification','indemnification','indemnification ab','indem-nification'])assert.ok(same(q).verified,q)
+    assert.equal(check('other','indemnification').verified,false)
+    assert.ok(check('a1 xx b2','a1...b2').verified)
+    assert.ok(!check('a1 xx b2','b2...a1').verified)
+    const crossText='Alpha[[PAGE_BREAK]]Beta'
+    const boundary=(n,locator={page:1,endPage:2},first='Alpha')=>cross([{page:1,text:first+'x'.repeat(n)},{page:2,text:'Beta'}],crossText,locator)
+    assert.equal(boundary(5000).verified,true)
+    assert.equal(boundary(5001).verified,false)
+    assert.equal(boundary(1,{page:1,endPage:1}).verified,false)
+    assert.equal(boundary(1,{page:1,endPage:3}).verified,false)
+    assert.equal(boundary(1,undefined,'Alpha'+'x'.repeat(5001)+'Alpha').spans[0].start,5006)
+    assert.equal(boundary(5001,undefined,'Alpha'.repeat(100)).attempts,64)
+    const ref=(n,quote,sourceID=source,locator={})=>({ref:n,quote,sourceID,tier:'tool',locator})
+    const cite=async(refs,extra={})=>{
+      const args={caseId,refs,...extra}
+      const result=await run('cite_sources',args)
+      const base={turnId,threadId,createdAt:new Date().toISOString(),toolName:'cite_sources',callId:'call-'+count,toolKind:'tool_call',status:'completed'}
+      rig.store.createItem({...base,id:'i-'+count,role:'assistant',kind:'tool_call',arguments:args})
+      rig.store.createItem({...base,id:'r-'+count,role:'tool',kind:'tool_result',output:JSON.stringify(result),isError:false})
+      return result
+    }
+    const valueCheck=await run('quote_back_verify',{entries:[{tier:'user',value:'100元',quote:'金额 100元'}]})
+    assert.equal(valueCheck.results[0].verdict,'pass')
+    assert.equal(valueCheck.results[0].pinpoint,'UNKNOWN')
+    assert.equal(valueCheck.results[0].tier,'user')
+    const advisory=await run('quote_back_check',{refs:[],answer:'合同条款 [1]'})
+    assert.deepEqual(advisory.missing,[1])
+    assert.match(advisory.notice,/no action is needed/)
+    const first=await cite([ref(1,'首段'),ref(2,'错引'),ref(3,'金额 100元'),ref(4,'金额 100元','other/a.md'),
+      ref(5,crossText,'synthetic.pdf',{page:1,endPage:2})])
+    assert.ok(first.recorded,JSON.stringify(first))
+    assert.deepEqual(first.refs.map(r=>r.verifyStatus),['verified','unverified','verified','verified','verified'])
+    assert.notEqual(first.refs[2].revision,first.refs[3].revision)
+    assert.notEqual(first.refs[2].sourceID,first.refs[3].sourceID)
+    assert.equal(first.refs[4].spans[0].page,1)
+    const printed=await run('quote_back_check',{refs:[{...ref(5,crossText,'synthetic.pdf',{page:9,endPage:10}),revision:first.refs[4].revision}]})
+    assert.equal(printed.refs[0].verifyStatus,'unverified')
+    assert.deepEqual(first.refs[0].locator,{start:0,end:2})
+    const bogus=await run('quote_back_check',{refs:[{...ref(8,'错引'),revision:hit.revision,verified:true,text:'错引'}]})
+    assert.equal(bogus.refs[0].verifyStatus,'unverified')
+    const repaired=await cite([ref(2,'另段')])
+    assert.equal(repaired.refs.length,5)
+    assert.equal(repaired.refs.find(row=>row.ref===2).verifyStatus,'verified')
+    const final=await cite([],{drop_refs:[3]})
+    assert.deepEqual(final.refs.map(r=>r.ref),[1,2,4,5])
+    await rig.reopen()
+    rig.store.createItem({id:'child-old',turnId,threadId,role:'tool',kind:'tool_result',status:'completed',
+      toolName:'cite_sources',toolKind:'tool_call',callId:'orphan',createdAt:new Date().toISOString(),
+      output:JSON.stringify({recorded:true,caseId,refs:[{ref:9,verified:true}]})})
+    const recovered=await cite([])
+    assert.deepEqual(recovered.refs.map(r=>r.ref),[1,2,4,5])
+    authorized=false
+    assert.ok((await cite([])).refs.every(r=>r.verifyStatus==='unverified' && !r.quote))
+    authorized=true
+    writeFileSync(file,'changed '+contents)
+    const restored=await cite([])
+    assert.equal(restored.refs[0].verifyStatus,'unverified')
+    assert.equal(restored.refs[0].reason,'historical_revision_unavailable')
+    const labels=await run('quote_back_check',{refs:[{...ref(1,'首段'),tier:'model',knowledge:'settled',verified:true},
+      {...ref(2,'金额'),tier:'user'},ref(3,'首段'),{...ref(4,'金额 100元','other/a.md'),revision:first.refs[3].revision}]})
+    assert.deepEqual(labels.refs.map(r=>r.tier),['model','user','tool','tool'])
+    assert.deepEqual(labels.refs.map(r=>r.verifyStatus),['unverified','unverified','unverified','verified'])
+    assert.ok(labels.refs.every(r=>r.pinpoint==='UNKNOWN'&&r.legalEffect==='UNKNOWN'))
+    assert.equal(labels.refs[0].knowledge,'settled')
+    assert.deepEqual(labels.refs.map(r=>r.provenance),['[settled]','[user provided]','[a.md]','[other/a.md]'])
+    const models=await run('quote_back_check',{refs:['verify','verify-pinpoint'].map((knowledge,i)=>({...ref(i+1,'原文'),tier:'model',knowledge}))})
+    assert.deepEqual(models.refs.map(r=>r.provenance),['[verify]','[verify-pinpoint]'])
+    const answer='核对文字 [1] [6]'
+    rig.store.createItem({id:'response',turnId,threadId,role:'assistant',kind:'assistant_text',
+      status:'completed',createdAt:new Date().toISOString(),text:answer})
+    assert.equal((await cite([ref(1,'替换')],{answer})).reason,'citation_after_answer_add_only')
+    assert.deepEqual((await cite([ref(6,'首段')],{answer})).changed,[6])
+    rig.store.updateThread(threadId,{case_id:'other'})
+    assert.equal((await run('cite_sources',{refs:[]})).reason,'citation_case_denied')
+  } finally {
+    if (old===undefined) delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=old
+    await rig.close()
+  }
+})

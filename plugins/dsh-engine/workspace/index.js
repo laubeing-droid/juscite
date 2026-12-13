@@ -33,6 +33,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerWorkspaceCommandTools } from './commands.js'
+import { createCitationsService } from './citations.js'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
@@ -1348,6 +1349,52 @@ export function apply(ctx, config = {}) {
       }
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
+
+  const citationsService = createCitationsService({ readWorkspacePath })
+  async function citationRequest(action,args,signal,headers,exec) {
+    signal?.throwIfAborted()
+    const { caseId,relPath,quote,revision,occurrence,near } = args
+    const denied = {status:'unverified',reason:'citation_case_denied'}
+    if (!caseId || typeof caseId !== 'string') return denied
+    try {
+      if (exec || args.readForVerification === true) {
+        const {threadId,turnId} = exec ?? args
+        if (!threadId || !turnId) return denied
+        const thread = await loopback('/v1/threads/'+encodeURIComponent(threadId),{signal,requestHeaders:headers})
+        if (thread.id !== threadId || thread.caseId !== caseId ||
+            !thread.turns?.some(t=>t.id===turnId && t.threadId===threadId && !t.background && t.status==='running')) return denied
+      }
+      const owner = await loopback('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?'+new URLSearchParams({id:caseId}),
+        {signal,requestHeaders:headers})
+      if (owner.case?.id !== caseId) return denied
+    } catch {
+      signal?.throwIfAborted()
+      return denied
+    }
+    if (!exec && action==='verify' && args.readForVerification === true) {
+      return citationsService.readSource(caseId,relPath,revision,signal)
+    }
+    const method = action==='anchor' ? 'anchorQuote' : 'verifyQuote'
+    return citationsService[method](caseId,relPath,quote,{near,occurrence,revision},signal)
+  }
+  for (const [action,tool] of [['anchor','workspace_cite'],['verify','workspace_verify_quote']]) {
+    apiRoute('/citations/'+action,['POST'],async request =>
+      json(await citationRequest(action,await request.json(),request.signal,request.headers)))
+    ctx.tools.register(defineTool({
+      name:tool,
+      description:(action==='anchor'?'报告放置前锚定':'独立复核')+'本案原件逐字引语。仅 verbatim_verified 可引用，歧义须明确选择，不判断法律效果。',
+      parameters:{
+        caseId:{type:'string',required:true,description:'当前会话绑定的案件'},
+        relPath:{type:'string',required:true,description:'案卷相对路径'},
+        quote:{type:'string',required:true,description:'原文逐字引语'},
+        revision:{type:'string',description:'复检旧版时必须传入原有版本，缺版不通过'},
+        near:{type:'integer',description:'原 UTF16 偏移，仅用于候选排序'},
+        occurrence:{type:'integer',description:'明选第几次出现，从 1 开始'},
+      },
+      execute:(args,exec)=>citationRequest(action,args,exec?.signal,new Headers(ctx.connection.requestHeaders()),exec??{}),
+      presentCall:()=>({card:'generic',title:'案卷引语核验',kind:'read'}),
+    }))
+  }
 
   apiRoute('/diagnostics/health', ['GET'], () => {
     const started = performance.now()

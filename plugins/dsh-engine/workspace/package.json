@@ -49,6 +49,8 @@
     "research-record.js",
     "review-context.js",
     "research/**",
+    "citations.js",
+    "upstream/redline/**",
     "upstream/vendor-registry/**",
     "web-research.mjs",
     "web-network.mjs",

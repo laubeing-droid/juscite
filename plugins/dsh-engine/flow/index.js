@@ -26,6 +26,8 @@
  * @module @juscite/dsh-flow
  */
 
+import { createCitationRecorder, getTurnRefs, unrecordedMarkerRefs, unrecordedMarkersNotice } from './citation-recorder.js'
+import { verifyDocumentCitationAnnotation } from './citation-verify.mjs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { severityRank, verifyQuoteBack } from './quote-back.mjs'
 
@@ -33,7 +35,7 @@ import { severityRank, verifyQuoteBack } from './quote-back.mjs'
 export const name = 'juscite-flow'
 
 /** The tool registry is the only service this row needs (无 HTTP 面). */
-export const inject = ['tools']
+export const inject = ['tools', 'connection']
 
 /**
  * Register the quote-back tools.
@@ -57,6 +59,7 @@ export function apply(ctx) {
           additionalProperties: false,
           properties: {
             value: { type: 'string', required: true, description: '待回验的抽取值（非空字符串）。' },
+            tier: { type: 'string', description: '材料来源声明 model、tool 或 user，仅供标注。' },
             quote: { type: 'string', description: '该值出处的逐字引文；缺/空/纯空白 → fabricated（按编造处理）。' },
           },
         },
@@ -78,6 +81,8 @@ export function apply(ctx) {
               properties: {
                 value: { type: 'string', description: '原值原样回带。' },
                 verdict: { type: 'string', description: 'pass / mismatch / fabricated。' },
+                tier: { type: 'string', description: '来源声明' },
+                pinpoint: { type: 'string', description: '此工具不核原文位置' },
                 severity: { type: 'integer', description: '严重度档位（severityRank 全序）。' },
                 reason: { type: 'string', description: '判定理由（中文具名）。' },
               },
@@ -95,7 +100,10 @@ export function apply(ctx) {
     },
     execute(args) {
       const entries = Array.isArray(args?.entries) ? args.entries : []
-      return Promise.resolve(verifyQuoteBack(entries.map((e) => ({ value: e?.value, quote: e?.quote }))))
+      return Promise.resolve(verifyQuoteBack(entries.map((e) => ({
+        value: e?.value, quote: e?.quote,
+        ...(['model','tool','user'].includes(e?.tier) ? { tier:e.tier,pinpoint:'UNKNOWN' } : {}),
+      }))))
     },
     presentCall: () => ({ card: 'generic', title: '引文回验', kind: 'read' }),
   }))
@@ -115,4 +123,94 @@ export function apply(ctx) {
     },
     presentCall: () => ({ card: 'generic', title: '严重度档位', kind: 'read' }),
   }))
+
+  const refSchema = {
+    type:'array',items:{type:'object',additionalProperties:false,properties:{
+      ref:{type:'integer',required:true,description:'文中引用编号 1 到 50'},
+      sourceID:{type:'string',description:'本案卷内相对路径，以 / 分隔，禁止只按同名文件推断'},
+      revision:{type:'string',description:'原件字节版本，复检须带原值'},
+      quote:{type:'string',required:true,description:'逐字引语，跨页以 [[PAGE_BREAK]] 分隔'},
+      tier:{type:'string',required:true,description:'tool、model 或 user'},
+      knowledge:{type:'string',description:'模型知识标签 settled、verify 或 verify-pinpoint'},
+      locator:{type:'object',additionalProperties:false,properties:{
+        page:{type:'integer',description:'PDF 从 1 开始的顺序页'},
+        endPage:{type:'integer',description:'跨页引文的相邻第二页'},
+      }},
+    }},
+  }
+  for (const name of ['cite_sources','quote_back_check']) {
+    ctx.tools.register(defineTool({
+      name,
+      description:name==='cite_sources'
+        ? '先引后答。正文前逐条登记 refs，错引按原编号更正，drop_refs 删除。空数组重新读本回合的原件。正文后只补漏号。'
+        : '独立复检本案成稿引用，必须给出原件版本。只核文字，不判断法律效力。',
+      parameters:{
+        caseId:{type:'string',required:true,description:'当前绑定案件'},
+        refs:{...refSchema,required:true,description:'各引用的来源、版本、位置、引语'},
+        ...(name==='cite_sources'?{drop_refs:{type:'array',items:{type:'integer'},description:'撤销的引用编号'}}:{}),
+        answer:{type:'string',description:'需要检查未登记标记的已作答文字'},
+      },
+      async execute(args,exec) {
+        const {caseId}=args
+        const {threadId,turnId,signal}=exec??{}
+        const denied={recorded:false,status:'unverified',reason:'citation_case_denied'}
+        if (!threadId || !turnId || !caseId) return denied
+        const api=async(path,body)=>{
+          const url=new URL(path,process.env.JUSCITE_RUNTIME_URL)
+          if (url.hostname!=='127.0.0.1'||url.protocol!=='http:'||!process.env.JUSCITE_RUNTIME_TOKEN) throw Error('citation_loopback_required')
+          const cookie = new Headers(ctx.connection.requestHeaders()).get('cookie')
+          const response=await fetch(url,{signal,redirect:'error',method:body?'POST':'GET',
+            headers:{authorization:'Bearer '+process.env.JUSCITE_RUNTIME_TOKEN,'content-type':'application/json',...(cookie ? {cookie} : {})},
+            body:body?JSON.stringify(body):undefined})
+          if (!response.ok) throw Error('citation_read_failed')
+          return response.json()
+        }
+        let thread
+        try {
+          thread=await api('/v1/threads/'+encodeURIComponent(threadId))
+        } catch {
+          signal?.throwIfAborted()
+          return denied
+        }
+        const turn=thread.turns?.find(t=>t.id===turnId && t.threadId===threadId && !t.background && t.status==='running')
+        if (thread.id!==threadId || thread.caseId!==caseId || !turn) return denied
+        const answer=turn.items.filter(i=>i.kind==='assistant_text' && !i.background).map(i=>i.text).join('\n') || args.answer || ''
+        // Reuse only the last document within this single tool call, never across turns.
+        let lastSource
+        const readSourceText=async(sourceID,revision)=>{
+          if (lastSource?.sourceID===sourceID && (revision===undefined || revision===lastSource.revision)) return lastSource
+          const doc=await api('/v1/dsh/plugin-api/api/juscite-workspace/citations/verify',
+            {caseId,threadId,turnId,relPath:sourceID,revision,readForVerification:true})
+          lastSource=doc.status==='read'?doc:undefined
+          return doc
+        }
+        async function verify(entry) {
+          const {ref,sourceID,revision,quote,tier,locator={},knowledge}=entry
+          const base={ref,sourceID,revision,quote,tier,locator,pinpoint:'UNKNOWN',legalEffect:'UNKNOWN'}
+          if (!['model','tool','user'].includes(tier)) return {ref,verifyStatus:'unverified',reason:'citation_tier_invalid'}
+          if (tier==='model') base.knowledge=['settled','verify','verify-pinpoint'].includes(knowledge)?knowledge:'verify'
+          base.provenance=tier==='model'?'['+base.knowledge+']':tier==='user'?'[user provided]':'['+(sourceID||'tool')+']'
+          if (tier!=='tool' || (name==='quote_back_check' && !revision)) {
+            return {...base,verifyStatus:'unverified',reason:tier==='tool'?'citation_revision_required':'citation_not_tool_read'}
+          }
+          const checked=await verifyDocumentCitationAnnotation(base,readSourceText,signal)
+          if (checked.reason==='citation_case_denied') return {ref,verifyStatus:'unverified',reason:checked.reason}
+          if (checked.verified && Number.isSafeInteger(checked.start_char)) {
+            base.locator={...locator,start:checked.start_char,end:checked.end_char}
+          }
+          return {...base,...checked,verifyStatus:checked.status}
+        }
+        if (name==='quote_back_check') {
+          if (!Array.isArray(args.refs) || args.refs.length>50) return {status:'unverified',reason:'citation_invalid_refs'}
+          const refs=[]
+          for (const row of args.refs) refs.push(await verify(row))
+          const missing=unrecordedMarkerRefs(answer,refs.map(r=>r.ref))
+          return {caseId,refs,missing,notice:missing.length?unrecordedMarkersNotice(missing):undefined}
+        }
+        return createCitationRecorder({getTurnRefs:()=>getTurnRefs(turn,caseId),
+          setTurnRefs:result=>({caseId,...result}),verify})({...args,answer})
+      },
+      presentCall:()=>({card:'generic',title:'引文来源核验',kind:'read'}),
+    }))
+  }
 }

@@ -3676,3 +3676,9 @@ SOFTWARE.
 - K0320 对照 doc-bridge af35c33d（AGPL-3.0）的 ComposerDraftService / commitComposerDraft 设计，按现有 threadId、SQLite 版本和受控输入重写。详见 workspace/upstream/doc-bridge/SOURCE.md。文件标签沿用壳现有预览，启动不自动激活。
 - K0113 仅按 doc-worker v1.3.7 的功能记录独立编写，未复制无许可源码。调用本机 Pi 的 modelText 纯文本服务，不创建消息或转接工具。
 - K0306 用自有 UserInputGate 及 R thread/items 回读已答正文，P 只保存引用和回执。宿主普通文件复制限并发，不变更插件信任边界。
+
+## P05-W19 引语锚定和来源核验
+
+- redline 23b848b43c15d718209a6598f0acfaf31efdefa1，GPL-3.0。redline/lib/extract.ts、quote-verify.ts 的读取规则、位置映射与匹配闭包转写到 workspace/upstream/redline/quote-matcher.js。redline/lib/citations.ts、untrusted.ts 的摘录格式和两条不可信文本提示进入同目录 citation-format.js。redline/plugin/legal/citations.ts 的放置前核验采用 workspace/citations.js 的实时案内读取、版本、歧义和失败结果。完整许可见 workspace/upstream/redline/LICENSE.txt。对外分发须处理对应源码和许可条件，不作为 MIT 代码发布。
+- mike 72266139d777539ca8404b815402b87b19760d92，MIT，Copyright (c) 2026 Open Legal Products, Inc.。backend/src/modules/chat/engine/verifyCitations.ts 与 tools/documentOps.ts 的分层定位函数、索引和行尾处理进入 flow/citation-verify.mjs，修正 Unicode 扩长、页界和有序回溯。citeSources.ts:33、prompts.ts:32 的先引后答协议与 citeSources.ts 的标记检查、补录、更正及撤回规则进入 flow/citation-recorder.js 和 flow/index.js，采用原回合记录重建，不接云供应商或新数据库。许可见 flow/upstream/mike/LICENSE.txt。
+- diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，Apache-2.0。来源分层的素材和边界见 cfl-work-methods/SOURCE.md，法域、现行性与法律效果不由引语字符判定。
