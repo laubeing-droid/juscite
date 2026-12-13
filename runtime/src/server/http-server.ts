@@ -22,6 +22,7 @@ import { GuiToolContext, mcpContextToolNameOf, ATTACHMENT_TOOL_NAMES, FIRST_PART
 import { LEGAL_TOOL_NAMES, OFFICECLI_TOOL_IDS, externalToolNames } from './tool-allowlist.js';
 import { McpFaceMonitor, stubMcpFace } from './mcp-face.js';
 import { MCP_PROXY_TOOL_NAMES, validateMcpArguments, validateSearchArguments } from '../mcp/tool-search.js';
+import { loadMcpConfig } from '../mcp/config.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { ApprovalGate } from './approval-gate.js';
 import { runToolWithApproval } from './approval-gate.js';
@@ -2075,6 +2076,15 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     }
     if (!ctx.mcpProvider) {
       throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
+    }
+    if (body?.action === 'stop-disabled') {
+      const id = body.serverId;
+      const saved = loadMcpConfig({ dataDir: config.dataDir });
+      if (typeof id !== 'string' || saved.error || saved.config.servers[id]?.enabled !== false) {
+        throw new RuntimeApiError('forbidden', 'mcp_disable_not_confirmed', 403);
+      }
+      await ctx.mcpProvider.stopDisabledServer(id);
+      return { stopped: id };
     }
     if (body?.action === 'exposure' || body?.action === 'set-exposure') {
       if (body.action === 'set-exposure' && !ctx.mcpProvider.setExposure(body.serverId, body.toolName, body.exposure)) {

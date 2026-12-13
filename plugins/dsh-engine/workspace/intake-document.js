@@ -1,7 +1,7 @@
 /** #142 local document-to-text; reuse workspace extraction and the Office OCR router. */
 import {spawn} from 'node:child_process'
 import {existsSync} from 'node:fs'
-import {mkdtemp,rm,writeFile} from 'node:fs/promises'
+import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname,extname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -38,14 +38,16 @@ const contractModes=new Set(['validate_review_answer','parse_answerability','val
 export async function runOcrWorker(request,{signal}={}){
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
+ const render=request.mode==='document_page'
  const contract=contractModes.has(request.mode)
+ if(render&&!existsSync(runtime.python))throw failure('document_page_unavailable','选页渲染需要随包 Office Python',503)
  if(contract&&!existsSync(runtime.python))throw failure('review_python_missing','材料问答所需的 Office Python 未安装',503)
  if(citation&&!existsSync(runtime.python))throw failure('citation_python_missing','引文解析所需的 Office Python 未安装',503)
  if(request.mode==='law-review'&&!existsSync(runtime.python))throw failure('review_python_missing','本机规则审阅 Python 未安装',503)
  const electronic=['profile','rows','search'].includes(request.mode)
  if(electronic&&!existsSync(runtime.python))throw failure('electronic_python_missing','电子表格读取所需的随包 Python 未安装',503)
  if(request.mode==='watermark'&&!existsSync(runtime.python))throw failure('material_watermark_unavailable','水印处理组件未装配',503)
- if(!contract&&!citation&&!electronic&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ if(!render&&!contract&&!citation&&!electronic&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=request.source
@@ -58,7 +60,7 @@ export async function runOcrWorker(request,{signal}={}){
     if(child.exitCode!==null||child.signalCode!==null)return
     if(stopping)return
     // The pure contract worker never forks. Terminate it immediately, without waiting for taskkill startup.
-    if(contract){child.kill();stopping=Promise.resolve();return}
+    if(contract||render){child.kill();stopping=Promise.resolve();return}
     if(process.platform==='win32'&&child.pid)stopping=new Promise(done=>{
      const killer=spawn(join(process.env.SystemRoot||'C:/Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
      killer.on('error',error=>{startError=error;child.kill();done()});killer.on('close',()=>done())
@@ -87,6 +89,7 @@ export async function runOcrWorker(request,{signal}={}){
    child.stdin.end(JSON.stringify({...request,documentRoot:runtime.document,executable,tessdata:join(runtime.office,'tesseract','tessdata'),...(citation?{eyeCiteRoot:join(runtime.office,'addons','eyecite','py311-site')}: {})}))
    if(signal?.aborted)stop()
   })
+  if(render)value.image=await readFile(join(directory,'page.png'),'base64')
   return value
  }finally{await rm(directory,{recursive:true,force:true})}
 }

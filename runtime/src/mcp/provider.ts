@@ -679,6 +679,7 @@ export class McpToolProvider {
 
   /** 出站过闸（O4 唯一入口）：闭链抛 policy_blocked = 离线具名拒绝。 */
   private gateOutbound(serverId: string, transport: string): void {
+    if (this.config.servers[serverId]?.enabled === false) throw new Error('mcp_server_disabled');
     this.assertOutbound?.(mcpOutboundDomain(serverId, transport));
   }
 
@@ -796,10 +797,10 @@ export class McpToolProvider {
         // M21 O4：建连出站过闸（离线 → 闭链 policy_blocked → 诊断具名收敛）
         this.gateOutbound(serverId, candidate.transport);
         client = await this.clientFactory(serverId, candidate);
-        if (this.closing) { await closeMcpClient(client); return; }
+        if (this.closing || !server.enabled) { await closeMcpClient(client); return; }
         this.connectingClients.add(client);
         const listed = await listAllTools(client, candidate.timeoutMs);
-        if (this.closing) { await closeMcpClient(client); return; }
+        if (this.closing || !server.enabled) { await closeMcpClient(client); return; }
         const state: ConnectedState = {
           serverId,
           candidates,
@@ -840,6 +841,7 @@ export class McpToolProvider {
       }
     }
     this.lastProviderError = lastError ?? `MCP server ${serverId} has no usable connection candidate`;
+    if (!server.enabled) return;
     this.diagnostics.set(serverId, {
       id: serverId,
       enabled: true,
@@ -1077,6 +1079,7 @@ export class McpToolProvider {
         // M21 O4：已连 server 的重列仍是出站请求（离线具名拒绝，不静默用旧目录）
         this.gateOutbound(state.serverId, state.server.transport);
         const listed = await listAllTools(state.client, state.server.timeoutMs);
+        if (!this.states.has(state.serverId)) continue;
         state.listed = listed;
         if (state.lastCalls?.size) {
           const names = new Set(listed.map(tool => tool.name));
@@ -1191,6 +1194,7 @@ export class McpToolProvider {
         // client——「不同会话的读重试不能无记录地关闭另一个仍在使用的在途
         // 写连接」）。
         const client = await this.reconnect(state);
+        this.gateOutbound(record.serverId, state.server.transport);
         const retried = await this.callTracked(state, client, { name: record.toolName, arguments: args }, { signal: options.signal, timeout });
         return redactMcpPayload(retried, servers);
       } catch (retryError) {
@@ -1265,7 +1269,7 @@ export class McpToolProvider {
         this.gateOutbound(state.serverId, candidate.transport);
         client = await this.clientFactory(state.serverId, candidate);
         this.connectingClients.add(client);
-        if (this.closing) throw new Error('MCP provider is closing');
+        if (this.closing || !this.states.has(state.serverId)) throw new Error('MCP server stopped');
         state.server = candidate;
         state.activeCandidateIndex = index;
         state.client = client;
@@ -1274,7 +1278,7 @@ export class McpToolProvider {
         state.lastConnectedAt = this.nowIso();
         state.lastError = undefined;
         const listed = await listAllTools(client, candidate.timeoutMs);
-        if (this.closing) throw new Error('MCP provider is closing');
+        if (this.closing || !this.states.has(state.serverId)) throw new Error('MCP server stopped');
         state.listed = listed;
         const previousRecordFingerprint = catalogFingerprint(this.records.map((record) => record.toolId));
         this.records = [...this.states.values()].flatMap((connected) => this.recordsFor(connected));
@@ -1300,6 +1304,7 @@ export class McpToolProvider {
         if (client) this.connectingClients.delete(client);
       }
     }
+    if (!this.states.has(state.serverId)) throw new Error('MCP server stopped');
     const safeError = redactMcpErrorMessage(
       lastError ?? new Error(`MCP server ${state.serverId}: all connection candidates failed`),
       [...state.candidates, ...this.candidateSecrets()],
@@ -1312,6 +1317,27 @@ export class McpToolProvider {
       lastError: safeError,
     });
     throw redactedMcpError(lastError ?? new Error(safeError), [...state.candidates, ...this.candidateSecrets()]);
+  }
+
+  async stopDisabledServer(serverId: string): Promise<void> {
+    const server = this.config.servers[serverId];
+    if (!Object.hasOwn(this.config.servers, serverId) || !server) return;
+    server.enabled = false;
+    const state = this.states.get(serverId);
+    this.states.delete(serverId);
+    this.records = this.records.filter(record => record.serverId !== serverId);
+    this.diagnostics.set(serverId, { id: serverId, transport: server.transport, trustScope: server.trustScope,
+      enabled: false, status: 'disabled', available: false, toolCount: 0 });
+    this.publishCatalogNames();
+    this.onCatalogChanged?.({ reason: 'refresh', serverId });
+    const reconnect = this.reconnectsInFlight.get(serverId);
+    if (reconnect) {
+      // Reconnect owns the old client and closes a replacement if the state
+      // has already been detached. Wait for that cleanup before confirming.
+      const [attempt] = await Promise.allSettled([reconnect]);
+      if (attempt.status === 'fulfilled') await attempt.value.close();
+    } else if (state) await state.client.close();
+    await this.lazyConnects.get(serverId);
   }
 
   async close(): Promise<void> {

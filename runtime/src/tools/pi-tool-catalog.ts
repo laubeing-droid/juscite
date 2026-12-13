@@ -46,7 +46,7 @@ import type { McpToolProvider } from '../mcp/provider.js';
 import type { McpCatalogRecord } from '../mcp/tool-search.js';
 import type { ToolDiscoveryScope } from '../server/tool-allowlist.js';
 import { createScriptTool } from './script-tool.js';
-import { boundToolPayloadText } from './output-guard.js';
+import { boundToolPayloadText, truncateToolText } from './output-guard.js';
 import { createToolStream, finalizeToolStream, JUSCITE_GUI_TOOL_DEFS, type ToolDef } from './juscite-gui-tools.js';
 import { ToolResultIsError } from './tool-result.js';
 import {
@@ -63,6 +63,23 @@ import type { PiToolDeclaration } from '../delegate/pi-delegate.js';
 import type { GuiPlanContext } from '../shared/gui-plan.js';
 
 /** 进程内执行臂的回合绑定上下文（pi-delegate 每 execute() 构造一次）。 */
+// Keep the established JSON contract for ordinary tools. Image bytes must
+// never pass through the JSON text truncator or the transcript.
+function toolContent(value: unknown): Awaited<ReturnType<PiToolDeclaration['execute']>>['content'] {
+  const blocks = (value as { content?: unknown })?.content;
+  if (!Array.isArray(blocks) || !blocks.some(block => block?.type === 'image')) return boundToolPayloadText(value);
+  const result: Exclude<ReturnType<typeof toolContent>, string> = [];
+  for (const block of blocks) {
+    if (block?.type === 'image' && typeof block.data === 'string' && typeof block.mimeType === 'string') {
+      result.push({ type: 'image', data: block.data, mimeType: block.mimeType });
+    } else {
+      result.push({ type: 'text', text: block?.type === 'text' && typeof block.text === 'string'
+        ? truncateToolText(block.text) : '[unsupported_tool_content]' });
+    }
+  }
+  return result;
+}
+
 export interface PiTurnToolContext {
   threadId: string;
   turnId: string;
@@ -318,7 +335,7 @@ export class PiToolCatalog {
           void module;
           const isError = Boolean(result && typeof result === 'object' && (result as Record<string, unknown>).isError === true);
           return {
-            content: boundToolPayloadText(result),
+            content: toolContent(result),
             ...(isError ? { isError: true } : {}),
           };
         } catch (err) {
@@ -372,7 +389,7 @@ export class PiToolCatalog {
           }, () => this.deps.mcp!.callTool(record.toolId, args, { signal: callSignal }), { signal: callSignal });
           const isError = Boolean(result && typeof result === 'object' && (result as Record<string, unknown>).isError === true);
           return {
-            content: boundToolPayloadText(result),
+            content: toolContent(result),
             ...(isError ? { isError: true } : {}),
           };
         } catch (err) {
@@ -391,7 +408,7 @@ export class PiToolCatalog {
 
   private proxyQuartetDeclarations(turn: PiTurnToolContext): PiToolDeclaration[] {
     const mcp = this.deps.mcp!;
-    const search = (name: string, description: string, parameters: Record<string, unknown>, run: (args: Record<string, unknown>, toolCallId: string, signal: AbortSignal | undefined) => Promise<{ content: string; isError?: boolean }>): PiToolDeclaration => ({
+    const search = (name: string, description: string, parameters: Record<string, unknown>, run: (args: Record<string, unknown>, toolCallId: string, signal: AbortSignal | undefined) => ReturnType<PiToolDeclaration['execute']>): PiToolDeclaration => ({
       name,
       description,
       parameters,

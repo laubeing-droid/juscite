@@ -33,6 +33,47 @@ function Model({row,act}) {
     loggedIn&&line(h('select',{'aria-label':'测试模型',value:model,onChange:e=>select(e.target.value)},h('option',{value:''},'选择模型'),
       models.map(id=>h('option',{key:id,value:id},id))),button('发送 “Reply OK.” 测试（可能计费）',()=>perform('test',{model}),!models.includes(model))))
 }
+function ComputerUse() {
+  const [state,setState]=useState({})
+  const [notice,setNotice]=useState('')
+  const [busy,setBusy]=useState(false)
+  async function inspect() {
+    const read=async path=>{
+      const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)(path,'GET')
+      const body=JSON.parse(response.body)
+      if(!response.ok) throw Error(body.error||'状态不可用')
+      return body
+    }
+    const preset=await read('/v1/dsh/plugin-api/api/juscite-workspace/computer-use/status')
+    const catalog=await read('/v1/runtime/mcp/catalog')
+    const server=catalog.servers.find(row=>row.id==='cua-driver')
+    const tools=catalog.tools.filter(row=>row.serverId==='cua-driver').map(row=>row.toolName)
+    setState({preset,server,tools})
+  }
+  async function update(enabled) {
+    setBusy(true)
+    setNotice('')
+    try {
+      if(typeof enabled==='boolean'){
+        await window.dsGui.setDeepseekConfigFile({preset:'cua-driver',enabled})
+        setNotice(enabled?'配置已保存。重启应用后按需连接。':'已停用。请核实已经发出的操作是否生效，勿重复提交。')
+      }
+      await inspect()
+    } catch(error){setNotice(error.message)}
+    finally{setBusy(false)}
+  }
+  const labels={connected:'已连接',disabled:'已停用',deferred:'等待首次调用',connecting:'连接中',error:'连接失败'}
+  return h('section',{'aria-label':'本机桌面操作'},
+    h('h3',null,'本机桌面操作'),
+    h('p',null,'每次操作前请确认应用和目标窗口。锁屏、窗口切换或目标失效时请停止操作并重新选择。最终提交由你完成。'),
+    line(button('查看桌面状态',()=>update(),busy),
+      state.preset&&button('启用本机驱动',()=>update(true),busy||!!state.server?.enabled),
+      button('人工接手并停用',()=>update(false),busy||!window.dsGui?.setDeepseekConfigFile)),
+    state.preset&&h('p',null,'目标驱动 · ',state.preset.command,' · ',labels[state.server?.status]||'未在当前运行时启用'),
+    state.tools?.length>0&&h('details',null,h('summary',null,'当前已发现 '+state.tools.length+' 个工具'),state.tools.join('、')),
+    notice&&h('p',{role:'status'},notice))
+}
+
 export function ConnectorSettings() {
   const [rows,setRows]=useState(null),[models,setModels]=useState(null),[hint,setHint]=useState(''),[page,setPage]=useState(0)
   const [logs,setLogs]=useState([]),[waiting,setWaiting]=useState(''),[result,setResult]=useState(null)
@@ -99,6 +140,7 @@ export function ConnectorSettings() {
       h('h3',null,'审计记录'),
       logs.map(l=>h('div',{key:l.id},new Date(l.createdAt).toLocaleString(),' · ',l.connectorId.slice(0,8),' · ',l.action,' ',l.tool,' · ',l.status,' · ',l.durationMs,' ms · ',l.bytes,' B')),
       line(button('上一页',()=>setPage(page-1),page===0),page+1,button('下一页',()=>setPage(page+1),logs.length<20))),
+    h(ComputerUse),
     h('h3',null,'模型凭据'),
     models===false&&h('p',null,'请先配置 Pi 模型与 API 密钥，并确认桌面密文存储和访问权限可用。'),
     models&&models.map(row=>h(Model,{key:row.providerId,row,act})))

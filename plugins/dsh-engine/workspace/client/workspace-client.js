@@ -1,3 +1,4 @@
+import { BrowserControls } from './browser-controls.js'
 import { SharingPanel } from './SharingPanel.js'
 import { PublicUploadPage } from './public-upload.js'
 import { FinanceSortPage, ReportsPage } from './finance-pages.js'
@@ -1601,6 +1602,7 @@ import { Recording } from './voice/audio.ts'
         id: crypto.randomUUID(), kind: 'openTool', payload: { toolId: 'case-intake' }
       })) navigate('case-intake')
     }))),
+    activeThreadId&&h(BrowserControls,{key:'browser-'+activeThreadId,threadId:activeThreadId,request:homeRequest}),
     h(MaterialPanel,{key:'materials-'+activeThreadId,threadId:activeThreadId,request:homeRequest,onNavigateApplication,insertApplicationDraft}),
     h(DraftList,{key:activeThreadId,activeThreadId,openDraftThread,call:composerRequest}),
     h('section', { 'aria-label': '待确认的工作台输入' },

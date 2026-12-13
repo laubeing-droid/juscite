@@ -28,7 +28,7 @@
   async function researchApi(action, body) {
     const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(prefix + action, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
     const value = JSON.parse(response.body)
-    if (!response.ok || value.ok === false) throw new Error(value.message || value.error?.message || (value.code === 'record_changed' ? '研究记录已被另一窗口更新（record_changed），请刷新后合并两稿。' : '法规深研操作未完成'))
+    if (!response.ok || value.ok === false) throw new Error(value.message || value.error?.message || (typeof value.error==='string'&&value.error) || (value.code === 'record_changed' ? '研究记录已被另一窗口更新（record_changed），请刷新后合并两稿。' : '法规深研操作未完成'))
     return value
   }
   const css = `.juscite-research{max-width:1200px;margin:auto;padding:24px;color:var(--ds-text);font:inherit}.juscite-research h1{font-size:24px;margin:6px 0}.juscite-research h2{font-size:16px;margin:10px 0}.juscite-research p,.juscite-research li{font-size:13px;line-height:1.7}.juscite-research button,.juscite-research input,.juscite-research select,.juscite-research textarea{font:inherit;font-size:13px;background:var(--ds-surface-card);color:inherit;border:1px solid var(--ds-border);border-radius:5px;padding:8px 11px}.juscite-research button{cursor:pointer}.juscite-research button:disabled{opacity:.45;cursor:default}.juscite-research label{display:flex;flex-direction:column;gap:6px;font-size:12px}.juscite-research .jr-check{flex-direction:row;align-items:center;gap:8px}.juscite-research .jr-check input{width:15px;height:15px}.juscite-research .jr-panel{padding:18px;border:1px solid var(--ds-border);border-radius:7px;margin:14px 0}.juscite-research .jr-scope{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0}.juscite-research .jr-error{color:var(--ds-danger)}.juscite-research .jr-muted{color:var(--ds-text-muted)}.juscite-research pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--ds-surface-subtle);padding:12px;border-radius:6px;max-height:420px;overflow:auto}.juscite-research .jr-gaps{padding-left:18px}.juscite-research .jr-gaps li{margin:4px 0}.juscite-research :focus-visible{outline:2px solid var(--ds-text);outline-offset:3px}`
@@ -107,10 +107,24 @@
     const [picked,setPicked]=useState([])
     const [route,setRoute]=useState('自动')
     const [follow,setFollow]=useState(false)
+    const [offline,setOffline]=useState(false)
+    const [useThread,setUseThread]=useState(false)
+    const [location,setLocation]=useState(null)
+    const materialThreadId=useThread?props.activeThreadId:undefined
+    useEffect(()=>{setPicked([]);setMaterials([]);setFollow(false);setRun(null);setLocation(null);setEvents([])},[caseId,materialThreadId])
+    async function locate(index){
+      setBusy(true);setError('');setLocation(null)
+      try{
+        const response=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)(
+          '/v1/dsh/plugin-api/api/juscite-workspace/documents/locate','POST',JSON.stringify({caseId,runId:run.id,index}))
+        if(!response.ok)throw new Error('原件无法访问，请核对授权和案件。旧稿保留。')
+        setLocation(JSON.parse(response.body))
+      }catch(error){setError(error.message)}finally{setBusy(false)}
+    }
     async function listMaterials(){
       setBusy(true);setError('')
       try{
-        const {run:list}=await researchApi('run',{mode:'material-question',caseId,scope,listOnly:true})
+        const {run:list}=await researchApi('run',{mode:'material-question',caseId,scope,materialThreadId,listOnly:true})
         setMaterials(list.available);setPicked([]);setFollow(false)
         setNotice(list.possiblyLimited?'仅列出最近 200 份，请确认所选范围。':'请选择本轮材料。')
       }catch(e){setError(e.message)}finally{setBusy(false)}
@@ -196,15 +210,17 @@
       } catch (failure) { setError(failure.message) }
     }, [])
     useEffect(() => { if (run?.id && run.rrId) void loadEvents(run.id) }, [run?.id, run?.rrId, loadEvents])
-    async function start() {
+    async function start(choiceId) {
+      setLocation(null)
       setBusy(true); setError(''); setNotice('')
       try {
         draftRef.current = { revision: 0, text: '', sources: [] }
         const value = await researchApi('run', { caseId, request, mode, scope,
-          ...(mode==='material-question'?{documentIds:picked,route,previousRunId:follow?run?.id:undefined}:{}), fallbackModelId: fallbackModelId.trim() || undefined })
+          ...(picked.length&&mode!=='strict'?{documentIds:picked,materialThreadId}:{}),
+          ...(mode==='material-question'?{route,choiceId,use_llm:!offline,previousRunId:follow||choiceId?run?.id:undefined}:{}), fallbackModelId: fallbackModelId.trim() || undefined })
         setRun(value.run)
-        setFollow(false)
-        if(mode==='material-question'){setNotice(value.run.notice||'已开始材料问答，回答与引用均需律师复核。');return}
+        setFollow(value.run.kind==='clarification')
+        if(mode==='material-question'){setNotice(value.run.kind||value.run.notice?'':'已开始材料问答，回答与引用均需律师复核。');return}
         setNotice('研究已发起（runId ' + value.run.id + '）。工具结果完整落在同一研究记录，可分页回看。')
       } catch (failure) { setError(failure.message) } finally { setBusy(false) }
     }
@@ -241,14 +257,18 @@
         h('h2', null, '发起研究'),
         h('div', { style: { display: 'grid', gap: 10, maxWidth: 760 } },
           h('label', null, '案件 id（可选）', h('input', { value: caseId, onChange: (event) => {setCaseId(event.target.value);setMaterials([]);setPicked([]);setFollow(false)}, disabled: busy||running, 'aria-label': '案件 id' })),
-          mode==='material-question'&&h('fieldset',{disabled:running||busy},
-            h('legend',null,'材料问答 · 仅所选材料可作为证据'),
+          mode!=='strict'&&h('fieldset',{disabled:running||busy},
+            h('legend',null,mode==='material-question'?'材料问答 · 仅所选材料可作为证据':'普通研究 · 未勾选时按下方案卷开关授权，勾选后限所选片段'),
+            props.activeThreadId&&h('label',{className:'jr-check'},h('input',{type:'checkbox',checked:useThread,
+              onChange:e=>setUseThread(e.target.checked)}),'限当前会话已选附件（含案卷文件、PDF 与文书）'),
+            mode==='material-question'&&h('label',{className:'jr-check'},h('input',{type:'checkbox',checked:offline,
+              onChange:e=>setOffline(e.target.checked)}),'离线规则摘要，不调用模型'),
             h('button',{type:'button',disabled:!caseId||!scope.caseMaterials,onClick:listMaterials},'读取本案文档列表'),
-            h('label',null,'问题路由',h('select',{value:route,onChange:e=>setRoute(e.target.value)},
+            mode==='material-question'&&h('label',null,'问题路由',h('select',{value:route,onChange:e=>setRoute(e.target.value)},
               ['自动','目录统计','事实检索','多文档对比','知识库+卷宗'].map(v=>h('option',{key:v},v)))),
             materials.map(d=>h('label',{key:d.id,className:'jr-check'},h('input',{type:'checkbox',checked:picked.includes(d.id),
               onChange:e=>{setFollow(false);setPicked(e.target.checked?[...picked,d.id]:picked.filter(id=>id!==d.id))}}),d.title+' v'+d.revision)),
-            run?.envelope?.decision&&run.caseId===caseId&&JSON.stringify(run.documentIds)===JSON.stringify(picked)&&
+            mode==='material-question'&&(run?.envelope?.decision||['clarification','rule_digest'].includes(run?.kind))&&run.caseId===caseId&&JSON.stringify(run.documentIds)===JSON.stringify(picked)&&
               h('label',{className:'jr-check'},h('input',{type:'checkbox',checked:follow,onChange:e=>setFollow(e.target.checked)}),'接上轮追问，重新检索最新版本')),
           h('label', null, '研究问题', h('textarea', { value: request, rows: 3, onChange: (event) => setRequest(event.target.value), disabled: running, 'aria-label': '研究问题' }),
             h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
@@ -272,16 +292,33 @@
             h('label', null, '法域过滤（可空）', h('input', { value: scope.jurisdiction, onChange: (event) => setScope((s) => ({ ...s, jurisdiction: event.target.value })), disabled: running, placeholder: '如：福建', 'aria-label': '法域过滤' })),
             h('label', null, 'fallback 模型（可选，A0903）', h('input', { value: fallbackModelId, onChange: (event) => setFallbackModelId(event.target.value), disabled: running, placeholder: 'served catalog 内 id', 'aria-label': 'fallback 模型' }))),
           h('div', { style: { display: 'flex', gap: 10 } },
-            h('button', { type: 'button', onClick: start, disabled: busy || running || request.trim() === '' }, running ? '研究进行中…' : '发起研究'),
+            h('button', { type: 'button', onClick: ()=>start(), disabled: busy || running || request.trim() === '' || mode==='material-question'&&!picked.length }, running ? '研究进行中…' : '发起研究'),
             run?.id && running && h('button', { type: 'button', onClick: stop, disabled: busy }, '停止（真实终结后台回合）'),
             run?.mode!=='material-question'&&run?.id && !running && ['failed', 'cancelled'].includes(run.status) && h('button', { type: 'button', onClick: resume, disabled: busy }, '按同一记录续做')))),
       run && h('section', { className: 'jr-panel', 'data-research-run': '' },
         h('h2', null, '当前任务'),
         h('p', { role: 'status' }, '状态：' + (run.mode==='material-question'&&run.status==='succeeded'?'已交付 · 待律师复核':statusLabels[run.status] ?? run.status) + ' · runId ' + run.id + (run.rrId ? ' · 记录 ' + run.rrId : '')),
+        run.manifest&&h('section',null,h('h3',null,'本次授权与片段覆盖 · '+run.caseId),
+          run.manifest.map(row=>h('details',{key:row.documentId},h('summary',null,row.filename+' v'+row.revision+' · 文本 '+row.covered+'/'+row.totalChars+' 字 · 未读 '+row.remaining+' 字 · '+row.imageStatus),
+            h('p',null,'共 '+row.totalPages+' 页，空白或需识别页 '+(row.missingPages.join('、')||'无')),
+            row.ranges.map(r=>h('p',{key:r.page+'-'+r.span[0]},'第 '+r.page+' 页 · '+r.span.join('–'))))),
+          run.excerpts?.map((c,i)=>h('button',{type:'button',key:i,disabled:busy||running||caseId!==run.caseId,onClick:()=>locate(i)},
+            '回原页 · '+c.name+' 第'+c.page_no+'页')),
+          location&&h('div',{role:'status'},location.gap||h('div',null,
+            h('strong',null,(location.state==='reanchored'?'重新定位 · ':'当前版本 · ')+location.filename+' v'+location.revision+' 第'+location.page+'页'),
+            h('pre',{style:{maxHeight:360,overflow:'auto',whiteSpace:'pre-wrap'}},
+              [...location.text].slice(0,location.span[0]).join(''),h('mark',null,[...location.text].slice(...location.span).join('')),
+              [...location.text].slice(location.span[1]).join(''))))),
         run.mode==='material-question'&&h('article',null,
           h('h3',null,run.plan.mode+' · '+run.request),
-          h('p',null,run.notice||run.error||'仅核对引用格式、范围与来源，语义和金额未核验。'),
-          run.plan.options?.map(d=>h('p',{key:d.id},d.title)),
+          h('p',null,run.notice||run.error||(run.kind==='rule_digest'?'规则检索摘要，模型未调用，需回原页':'仅核对引用格式、范围与来源，语义和金额未核验。')),
+          run.kind==='insufficient_evidence'&&h('strong',{role:'status'},'资料不足 · 未形成结论'),
+          run.kind==='clarification'&&run.options.map((d,i)=>h('button',{type:'button',key:d.id,
+            disabled:busy||running||mode!=='material-question'||JSON.stringify(run.documentIds)!==JSON.stringify(picked),
+            onClick:()=>start(d.id)},(i+1)+' · '+d.title+' v'+d.revision+' · '+d.id.slice(-6))),
+          run.kind==='rule_digest'&&h('div',null,
+            h('a',{download:'规则摘要.md',href:'data:text/markdown;charset=utf-8,'+encodeURIComponent(run.markdown)},'下载 Markdown 草稿'),
+            h('pre',{style:{whiteSpace:'pre-wrap'}},run.markdown)),
           run.lawCandidates&&h('p',null,'法库目录候选（未核条文）：'+(run.lawCandidates.map(l=>l.title).join('、')||'无匹配')),
           run.envelope?.decision&&h('div',null,
             h('strong',null,({supported:'有材料支持（待核）',unrelated:'无关',insufficient:'资料不足'})[run.envelope.decision]),

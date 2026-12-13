@@ -115,6 +115,26 @@ def electronic_csv(request):
 def main():
     request = json.load(sys.stdin)
     mode = request.get("mode")
+    if mode == 'document_page':
+        import base64
+        import pypdfium2 as pdfium
+        try:
+            with pdfium.PdfDocument(base64.b64decode(request['data'], validate=True)) as pdf:
+                number = request['page']
+                if not 1 <= number <= len(pdf):
+                    raise ValueError('page out of range')
+                with contextlib.closing(pdf[number - 1]) as page:
+                    width, height = page.get_size()
+                    if not (0 < width and 0 < height):
+                        raise ValueError('invalid page dimensions')
+                    scale = min(2, 1400 / max(width, height))
+                    with contextlib.closing(page.render(scale=scale)) as bitmap:
+                        bitmap.to_pil().save('page.png')
+            if Path('page.png').stat().st_size > 2 * 1024 * 1024:
+                return {'ok': False, 'code': 'document_image_limit', 'message': '选页图像超过 2 MiB'}
+            return {'ok': True}
+        except (ValueError, OSError, pdfium.PdfiumError):
+            return {'ok': False, 'code': 'document_page_invalid', 'message': '无法渲染所选 PDF 页面'}
     if mode == 'watermark':
         sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor' / 'watermark'))
         try:

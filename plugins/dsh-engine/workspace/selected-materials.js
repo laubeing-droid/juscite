@@ -1,3 +1,4 @@
+import { readRegistryWorkspace } from './browser/registry.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { open,realpath } from 'node:fs/promises'
@@ -64,9 +65,15 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
     const caseId=thread.caseId
     const result=await get('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?'+new URLSearchParams({id:caseId}))
     if(result.case?.id!==caseId)fail('workspace_scope_denied',403)
-    return {caseId,threadId,get,signal,thread,matches:r=>r.caseId===caseId&&r.threadId===threadId}
+    const registry=async()=>{
+      const grant=await loopback('/v1/dsh/plugin-api/api/juscite-cases/access/check',{method:'POST',requestHeaders,signal,
+        body:{caseId,resourceId:caseId,resourceType:'case',action:'view'}})
+      if(!grant.allowed||grant.caseId!==caseId)fail('workspace_scope_denied',403)
+      return readRegistryWorkspace(caseId)
+    }
+    return {caseId,threadId,get,registry,signal,thread,matches:r=>r.caseId===caseId&&r.threadId===threadId}
   }
-  async function inspect(s,kind,sourceId,preview=false){
+  async function inspect(s,kind,sourceId,preview=false,storage){
     if(typeof sourceId!=='string'||!sourceId.trim())fail('present_target_missing',404)
     try{
       if(kind==='document'){
@@ -74,7 +81,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
         if(document?.id!==sourceId||document.case_id!==s.caseId||!Number.isSafeInteger(document.revision))fail('present_target_missing',404)
         return {ownerId:'docs',revision:String(document.revision),title:document.title,status:'ready'}
       }
-      const found=readWorkspacePath(s.caseId)
+      const found=storage==='registry'?await s.registry():readWorkspacePath(s.caseId)
       if(found.caseId!==s.caseId)fail('workspace_scope_denied',403)
       if(kind==='video'){
         const {job}=video.status(sourceId)
@@ -106,16 +113,16 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
       fail('present_target_missing',404)
     }
   }
-  async function save(s,{kind,sourceId,revision},present=false){
-    const current=await inspect(s,kind,sourceId)
+  async function save(s,{kind,sourceId,revision},present=false,receipt){
+    const current=await inspect(s,kind,sourceId,false,receipt?.storage)
     if((present||revision!=null)&&String(revision)!==current.revision)
       throw Object.assign(new Error('present_version_changed'),{workspaceStatus:409,code:'present_version_changed',revision:current.revision})
     if(present&&!['ready','completed'].includes(current.status))fail('present_target_not_ready',409)
     s.signal?.throwIfAborted()
     const rows=load()
-    let record=rows.find(r=>s.matches(r)&&!r.locator&&r.kind===kind&&r.sourceId===sourceId&&r.revision===current.revision)
+    let record=rows.find(r=>s.matches(r)&&!r.locator&&r.storage===receipt?.storage&&r.kind===kind&&r.sourceId===sourceId&&r.revision===current.revision)
     if(!record){
-      record={selectionId:randomUUID(),caseId:s.caseId,threadId:s.threadId,kind,sourceId,addedAt:new Date().toISOString(),...current}
+      record={selectionId:randomUUID(),caseId:s.caseId,threadId:s.threadId,kind,sourceId,addedAt:new Date().toISOString(),...current,...receipt}
       rows.push(record)
     }
     if(present)record.presentedAt??=new Date().toISOString()
@@ -152,7 +159,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
   async function resolveLocator(s,selectionId){
     const row=load().find(r=>s.matches(r)&&r.selectionId===selectionId)
     if(!row)fail('present_target_missing',404)
-    const current=await inspect(s,row.kind,row.sourceId,true)
+    const current=await inspect(s,row.kind,row.sourceId,true,row.storage)
     if(current.revision!==row.revision)return {state:'stale',reason:'source_revision_changed'}
     return {state:'available',selection:row,locator:mapTaskFile(row),...current}
   }
@@ -165,7 +172,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
     if(!row)fail('present_target_missing',404)
     if(input.action==='reference'){
       if(!row.selected||!['pdf','video'].includes(row.kind))fail('present_target_missing',404)
-      const current=await inspect(s,row.kind,row.sourceId)
+      const current=await inspect(s,row.kind,row.sourceId,false,row.storage)
       if(current.revision!==row.revision)fail('present_version_changed',409)
       const locator=row.kind==='pdf'?{page:input.page}:{timeMs:input.timeMs}
       if(row.kind==='video'&&input.quote){
@@ -177,7 +184,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
         locator.quote={mediaId,subtitleId,sourceRevision,first,last,from,to,text,start,end}
       }
       const ref={selectionId:randomUUID(),caseId:s.caseId,threadId:s.threadId,kind:row.kind,
-        sourceId:row.sourceId,revision:row.revision,title:row.title,locator}
+        sourceId:row.sourceId,revision:row.revision,title:row.title,storage:row.storage,locator}
       const mapped=mapTaskFile(ref)
       const latest=load()
       if(!latest.some(r=>s.matches(r)&&r.selectionId===row.selectionId&&r.selected))fail('present_target_missing',404)
@@ -187,7 +194,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
       return {locator:mapped}
     }
     if(input.action==='open'){
-      const current=await inspect(s,row.kind,row.sourceId,true)
+      const current=await inspect(s,row.kind,row.sourceId,true,row.storage)
       if(current.revision!==row.revision)return {state:'changed',currentRevision:current.revision,status:current.status}
       return {state:'available',selection:row,...current}
     }
@@ -197,7 +204,10 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
     atomicJson(file,rows)
     return list(s)
   }
-  return {readWorkspacePath,scope,save,list,update,resolveLocator}
+  function saveBrowser(s,input,{source,targetId,at}){
+    return save(s,input,false,{storage:'registry',capture:{source,targetId,at}})
+  }
+  return {readWorkspacePath,scope,save,saveBrowser,list,update,resolveLocator}
 }
 
 export function registerPresentTool(ctx,materials,{defineTool,apiRoute,json}){

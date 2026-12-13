@@ -146,6 +146,7 @@ export async function runScript(
             if (ended.aborted || combined.aborted) throw new Error('script already ended');
             assertAdmission();
             if (receipt.isError) return fail('script_tool_refused');
+            if (typeof receipt.content !== 'string') return fail('script_tool_requires_text');
             try {
               return JSON.parse(receipt.content) as unknown;
             } catch {

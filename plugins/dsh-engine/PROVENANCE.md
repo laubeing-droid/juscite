@@ -3859,3 +3859,21 @@ K0406/F104、K0407/F105 仅取行为定义，按本仓 calc/arithmetic.js 的 pa
 - A0302 将 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 employment-legal/skills/wage-hour-qa/SKILL.md 问答及分类核查框架适配在 packaging/assets-src/skills/contract-domain-labor/references/wage-hour-qa.md。Apache-2.0，改动与许可见资产相邻 SOURCE.md、LICENSE.txt。工资差额算术沿 calc 现有分数口径实现，未核定法域、赔偿或时效。
 - A0439 仅核对 case-ref 231b281ae50d01828acc7bc07cee4f50664584f9 的 src/modules/tools/lib/lawyerFee.ts 所示报价行为，原件 PolyForm Noncommercial 1.0.0，另指向 lawtools.top，未核独立授权。A0532 与 A1281 仅对照 court-directory-org 06446b7b07cea9877f6c50fa1a7ef568b849c4d1 的 FeeScaleCalculator、FeeScale/Bracket 和计算插件行为（AGPL-3.0）。两者均未并入源码、文字或资源。calc/calculators.js、fee-scales.js 和 service.js 利用本仓 BigInt、现有分段算术、SQLite 与受控 DSH 分派独立实现；报价模板为可编辑示例，非收费依据。
 - A0817 依据国务院令第 481 号第十三条的费用结构自行实现参数化试算，不取许可未明来源。K0174 沿本仓原 RPC 及可选同源目录，绝不按名称推算；A0819 裸 N 与本仓 runtime/src/modules/legal-calc.ts 的 serviceHalfMonths 对齐，A0818 原交通/人伤核不改。所有个案法律适用为 UNKNOWN。
+
+## P01-W08 A1043 浏览器工具
+
+- 仅对照 upstream-doc-tools 20261206_克隆 upstream-doc-tools/skills/web-access/scripts/cdp-proxy.mjs 的操作覆盖范围。原 LICENSE 为 PolyForm Noncommercial 1.0.0，Required Notice: Copyright (c) 2026 upstream-doc-tools Contributors。未采用原件、原文或服务端入口。
+- 对照 agentor-ref 3.0.6 发布件 runtime/app/resources/runtime/_internal/tools 下 browser_supervisor.py、browser_dialog_tool.py、browser_extension_router.py、browser_camofox.py、browser_lightpanda.py 的弹窗、跨框架、已绑定控制器和会话行为。施工卡列 MIT，发布件 source/package.json 未标此许可，未引入其中代码和资源。
+- workspace/browser.js、browser/、client/browser-controls.js 独立实现，CDP 通信依据 [ChromeDevTools protocol](https://github.com/ChromeDevTools/devtools-protocol/tree/master/pdl/domains)。私有管道复用，无监听，授权来源内的 GET 走现 web-network 出站控制。未开放页面任意代码、任意本地文件设置、凭据和签署操作。扩展、Camofox、Lightpanda 需宿主显式配置具备授权隔离的控制器，未打包浏览器或扩展服务。网页源与下载登记到当前案卷的 registry 文件区，selected-materials.js 以 storage 区别旧 workspace 文件，图片走宿主附件通道。
+
+## P01-W08 · 文档侧 A0873 / A0879 / A0902 / A1230 / A1245 / U0284
+
+取材根为竞品情报工作区/产品/juscite线/2-观察。以下只作设计行为核对，新增代码由 Juscite 独立实现，无外部代码、提示词或资产拷入。
+
+- review-anchor/20261206_克隆/review-anchor，根 LICENSE 为 GNU AGPL v3。实读 backend/src/lib/chatTools.ts 的内部标签、对象映射、字符回查、批量读取和上下文构建段（97–133、459–474、590、1207–1229、1298–1361、1497–1516、2463–2625），以及 backend/src/routes/projectChat.ts 入口。对应 workspace/documents.js、research.js、index.js。只按选择回执与本轮授权读取，不采纳历史替代原文或直接传输整份 PDF 的做法。
+- vendor-registry/20261206_克隆/law-review-local，根 LICENSE 为 MIT，Copyright (c) 2026 刘勇。实读 app/review/context.py 579–928、970–1003、1039–1088、app/review/chat.py 51–69、app/core/text.py 7–17。对应 workspace/review-context.js、research.js 和 client/research-client.js，在现有材料问答和历史核对链增加明确指代、双提示、规则摘要及重锚。沿用仓内已归源的问答 worker，不增加 Python 解析入口。
+- 复用本仓 selected-materials.js、session-library.js、citations.js（extractFile 和 extractFileDetailed）、docs/docx.js、现有 unpdf 文本提取及 intake-document-worker.py 隔离调用随包 PDFium 与 Pillow 生成授权选页。仅浏览器专属 registry 回执按本包 browser/registry.js 映射；其余仍沿用旧目录约束。图像只报告已渲染，送达以宿主实际内容块为准。
+
+## P01-W08 • A1044 — desktop preset and Pi tool image support
+
+The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from trycua/cua, cua-driver-rs-v0.20.0, bb8c86049cad1bf0853c6d25c03c14875d0d047f (MIT). Original release contents, license and source link are colocated. Only the native MCP configuration owner installs the opt-in lazy server. No installer, external agent configuration changes, or automatic update. Status and settings use the existing workspace plugin, shell bridge and runtime catalog. Takeover retires a server only after its disabled configuration is confirmed. Images reuse the existing scoped attachment store and Pi message projection. Tool receipts contain references, never inline base64. Tool, credential and delivery permissions are not inferred from the presence of the files.

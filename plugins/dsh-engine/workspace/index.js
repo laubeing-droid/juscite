@@ -37,6 +37,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
 import { registerWorkspaceCommandTools } from './commands.js'
 import {mountWorkspaceGovernance} from './confirmations.js'
+import {registerDocumentTools} from './documents.js'
 import { createSelectedMaterials, registerPresentTool } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
 import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
@@ -695,6 +696,8 @@ const RESEARCH_SCHEMA = {
  * Register the workspace plugin: the tools and the HTTP API.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
+import { registerBrowserTool } from './browser.js'
+import { registerComputerUse } from './computer-use.js'
 import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
@@ -852,7 +855,9 @@ export function apply(ctx, config = {}) {
   // ── P05-W16 法规深研（A0307 单代理/A0346 严格编排/A0308 记录侧车/A0395 就绪门
   // A0309 质量门/A0903 一次性回退/A0907 四开关）：run 服务 + 真实 Pi 回合 +
   // 就绪门/质量门；dispose 中断本插件未完 turn（真实 interrupt，非只停 SSE）。──
+  let documentTools
   const researchService = createResearchService({
+    catalog:(...args)=>documentTools.catalog(...args),
     modelText:ctx.modelText,
     dataDir,
     readWorkspacePath,
@@ -1364,8 +1369,14 @@ export function apply(ctx, config = {}) {
       run_id: { type: 'string', required: true, description: '研究 run id.' },
     },
     output: { schema: { type: 'object', additionalProperties: true } },
-    async execute(args) {
-      return researchService.getResearchRun(str(args?.run_id))
+    async execute(args,exec) {
+      const run=researchService.getResearchRun(str(args?.run_id))
+      if(run.manifest||run.mode==='material-question'){
+        const scope=await materials.scope(exec.threadId,new Headers(ctx.connection.requestHeaders()),exec.signal,exec.turnId)
+        if(scope.caseId!==run.caseId||run.materialThreadId&&scope.threadId!==run.materialThreadId)
+          throw workspaceError('document_scope_denied',403)
+      }
+      return run
     },
     presentCall: () => ({ card: 'generic', title: '法规深研状态', kind: 'read' }),
   }))
@@ -1417,8 +1428,13 @@ export function apply(ctx, config = {}) {
 
   const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
+  registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,controllers:config.browserControllers,network:config.browserNetwork})
+  registerComputerUse(ctx, { apiRoute, json, access })
   mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})
   const citationsService = createCitationsService({ readWorkspacePath })
+  apiRoute('/documents/locate',['POST'],async request=>json(await researchService.locateExcerpt(
+    await request.json(),new Headers(ctx.connection.requestHeaders?.()??request.headers),request.signal)))
+  documentTools=registerDocumentTools(ctx,{materials,sessions,citationsService,defineTool,apiRoute,json,loopback,createCitationsService})
   async function citationRequest(action,args,signal,headers,exec) {
     signal?.throwIfAborted()
     const { caseId,relPath,quote,revision,occurrence,near } = args
@@ -1668,10 +1684,16 @@ export function apply(ctx, config = {}) {
     // exact 路由唯一：GET 读状态 / POST 发起（含 resumeRunId 恢复分支）同 path 分方法。
     if (request.method === 'GET' || request.method === 'HEAD') {
       const url = new URL(request.url)
-      return json({ ok: true, run: researchService.getResearchRun(url.searchParams.get('id') ?? '') })
+      const run=researchService.getResearchRun(url.searchParams.get('id') ?? '')
+      if(run.manifest||run.mode==='material-question'){
+        const owner=await loopback('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(run.caseId),
+          {requestHeaders:new Headers(ctx.connection.requestHeaders?.()??request.headers),signal:request.signal})
+        if(owner.case?.id!==run.caseId)throw workspaceError('document_scope_denied',403)
+      }
+      return json({ok:true,run})
     }
     const body = (await request.json()) ?? {}
-    if(body.mode==='material-question')return json({ok:true,run:await researchService.startMaterialQuestion(body,new Headers(ctx.connection.requestHeaders?.()??request.headers),request.signal)})
+    if(body.mode==='material-question'||body.use_llm===false||body.offline===true)return json({ok:true,run:await researchService.startMaterialQuestion(body,new Headers(ctx.connection.requestHeaders?.()??request.headers),request.signal)})
     if(body.mode==='multi-expert')return json({ok:true,run:await researchService.startLawReview({...body,requestHeaders:request.headers})})
     // 断流/重启恢复：同 runId 同 rrId 同原始问题续做（不重复已完成查询）。
     if (str(body.resumeRunId ?? body.resume_run_id) !== '') {
@@ -1684,6 +1706,7 @@ export function apply(ctx, config = {}) {
       return json({ok:true,run,runId:run.id})
     }
     const run = await researchService.startResearchRun({
+      documentIds:body.documentIds,materialThreadId:body.materialThreadId,
       requiredSkillIds:body.requiredSkillIds, manifest:body.manifest, signal:request.signal,
       requestHeaders:new Headers(ctx.connection.requestHeaders?.()??request.headers),
       caseId: body.caseId ?? body.case_id ?? '',

@@ -4482,3 +4482,726 @@ for name,clip in [('original',frames),('mirror',[cv2.flip(f,1) for f in frames[1
     }finally{await close()}
   }
 })
+
+async function browserAcceptance(){
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createServer}=await import('node:http')
+  const {join}=await import('node:path')
+  const {readFileSync}=await import('node:fs')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {createWebNetwork}=await import('../plugins/dsh-engine/workspace/web-network.mjs')
+  const {getActiveResourcesInfo}=process
+  const requestLog=[],assertions=[],threads=new Map()
+  let root,other,revoked=false,controllerCalls=0,disconnected,attempts=0
+  const server=createServer((req,res)=>{
+    requestLog.push(req.url)
+    if(req.url==='/hang'){attempts++;return}
+    if(req.url==='/download.txt'){res.end('合成文件');return}
+    res.setHeader('content-type','text/html;charset=utf-8')
+    if(req.url==='/iframe')return res.end('<button type=button onclick="alert(8)">iframe alert</button><a href="/next">next</a>')
+    if(req.url==='/next')return res.end('<p>第二页</p>')
+    res.end(`<main><p>浏览器合成页</p><input aria-label="name" oninput="document.getElementById('mark').innerText=this.value">
+      <button type=button onclick="document.getElementById('mark').innerText='clicked'">click</button><span id=mark></span>
+      <button type=button onclick="alert('first');confirm('second')">two</button>
+      <button type=button onclick="document.getElementById('mark').innerText=prompt('prompt')">ask</button>
+      <button type=button>提交</button><a href="/download.txt">download</a>
+      <a href="/next">next</a><iframe src="http://cross.example.org/iframe"></iframe><div style="height:3000px"></div></main>`)
+  })
+  const frameServer=createServer(server.listeners('request')[0])
+  const start=async server=>{
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+    return 'http://127.0.0.1:'+server.address().port
+  }
+  const netBefore=getActiveResourcesInfo().filter(a=>a==='TCPServerWrap').length
+  await import('../plugins/dsh-engine/workspace/browser/cdp-proxy.mjs')
+  assert.equal(getActiveResourcesInfo().filter(a=>a==='TCPServerWrap').length,netBefore)
+  const previous=process.env.JUSCITE_CASES_DB
+  const rig=await absorbRig({plugins:['cases','docs'],domain:'workspace',assertOutbound:domain=>{assertions.push(domain);if(domain==='deny.invalid')throw new Error('browser_outbound_denied')},
+    async extra(req,res,url){
+      if(revoked&&url.pathname==='/v1/dsh/plugin-api/api/juscite-cases/access/check'){
+        res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({allowed:false}));return true
+      }
+      if(!url.pathname.startsWith('/v1/threads/'))return false
+      const thread=threads.get(url.pathname.slice('/v1/threads/'.length))
+      res.writeHead(thread?200:404,{'content-type':'application/json'});res.end(JSON.stringify(thread??{}));return true
+    }})
+  try{
+    root=await start(server);other=await start(frameServer)
+    const {readRegistryWorkspace}=await import('../plugins/dsh-engine/workspace/browser/registry.js')
+    assert.throws(()=>readRegistryWorkspace('../browser'),/browser_registry_unavailable/)
+    await assert.rejects(createWebNetwork({loopbackPorts:new Set()}).fetch(root),/web_private_blocked/)
+    assert.equal(requestLog.length,0)
+    const port=Number(new URL(other).port)
+    const cross='http://cross.example.org'
+    const local=createWebNetwork({loopbackPorts:new Set([port,Number(new URL(root).port)])})
+    const browserNetwork={fetch(url,init){
+      const u=new URL(url)
+      assert.ok([root,cross].includes(u.origin))
+      return local.fetch((u.origin===cross?other:root)+u.pathname,init)
+    }}
+    const mockProvider={async open({scope,origins,backend}){
+      assert.deepEqual(origins,[root,cross])
+      const result={scope,isolated:true,enforcesOrigins:true,close(){},onDisconnect(cb){disconnected=cb}}
+      if(backend==='extension')return {...result,laneRegistered:true,targetId:'synthetic-user-tab',async dispatch({targetId,input,scope:current}){
+        controllerCalls++;assert.equal(current,scope);assert.equal(targetId,'synthetic-user-tab')
+        if(input.action==='click')throw new Error('synthetic_extension_denied')
+        return {targetId,scope}
+      }}
+      if(backend==='lightpanda')return {...result,transport:await fakeTransport()}
+      return {...result,request:async(path,opts)=>{
+        const body=opts.body&&JSON.parse(opts.body)
+        if(path==='/tabs')return Response.json({tabId:body.userId})
+        const [,type,id]=path.split('/')
+        if(opts.method==='DELETE'){assert.equal(type,'sessions');return new Response(null,{status:204})}
+        assert.equal(type,'tabs')
+        assert.equal(id,body?.userId??new URL(path,root).searchParams.get('userId'))
+        return Response.json({path,method:opts.method})
+      }}
+    }}
+    async function fakeTransport(){
+      const {EventEmitter}=await import('node:events')
+      const channel=new EventEmitter()
+      channel.send=message=>{
+        const {method,id}=JSON.parse(message)
+        const value={'Target.createTarget':{targetId:'lp'},'Target.attachToTarget':{sessionId:'lp1'},
+          'Page.getFrameTree':{frameTree:{frame:{id:'lpFrame',url:root}}}}
+        queueMicrotask(()=>channel.emit('message',{id,result:value[method]??{}}))
+      }
+      channel.close=()=>channel.emit('disconnect')
+      return channel
+    }
+    const mount=async()=>{
+      const result=await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/workspace'),{config:{browserNetwork,
+        browserControllers:{extension:mockProvider,camofox:mockProvider,lightpanda:mockProvider}}})
+      assert.equal(result[0].status,'started',JSON.stringify(result))
+    }
+    await mount()
+    const caseId=(await rig.api('/workbench/save',{title:'合成浏览器',caseNo:'B08',party:'合成',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',
+      opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    const folder=join(process.env.JUSCITE_CASES_REGISTRY_ROOT,caseId)
+    const first='browser08a',second='browser08b'
+    for(const id of [first,second]){
+      rig.store.createThread({id,title:id,status:'idle',mode:'agent',case_id:caseId})
+      rig.store.createTurn({id:'turn_'+id,thread_id:id,status:'running'})
+      threads.set(id,{id,caseId,turns:[{id:'turn_'+id,threadId:id,status:'running'}]})
+    }
+    let count=0
+    const run=async(id,action,args={},signal)=>{
+      const tool=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').find(t=>t.name==='browser_action')
+      assert.ok(tool)
+      const result=await tool.run({action,...args},{threadId:id,turnId:'turn_'+id,callId:'browser-'+(++count),mode:'agent',signal})
+      const value=typeof result==='string'?JSON.parse(result):result
+      assert.ok(value.content,JSON.stringify(value).slice(0,200))
+      const details=JSON.parse(value.content[0].text)
+      assert.ok(Date.parse(details.at))
+      return {...details,image:value.content[1]}
+    }
+    const task=(action,args,signal)=>run(first,action,args,signal)
+    const config=(threadId,action,backend='cdp')=>rig.api('/browser',{action,threadId,backend,origins:[root,cross]})
+    await assert.rejects(task('info'),/browser_not_bound/)
+    assert.equal((await rig.request('/browser',{threadId:first,action:'bind',origins:['https://deny.invalid']})).status,400)
+    await Promise.all([config(first,'bind'),config(second,'bind')])
+    await assert.rejects(task('navigate',{url:'file:///site'}),/browser_invalid_url/)
+    await assert.rejects(task('navigate',{url:'https://deny.invalid'}),/browser_origin_denied/)
+    const [a,b]=await Promise.all([task('navigate',{url:root}),run(second,'navigate',{url:root})])
+    assert.notEqual(a.targetId,b.targetId)
+    const snap=await task('snapshot')
+    assert.match(snap.text,/合成页/)
+    console.log('PASS launch',a.targetId,b.targetId,snap.frames)
+    const ref=(snap,label)=>{const found=snap.elements.find(e=>e.label===label);assert.ok(found,label);return found.ref}
+    await assert.rejects(task('info',{targetId:b.targetId}),/browser_target_mismatch/)
+    await assert.rejects(task('info',{backend:'edge'}),/browser_backend_mismatch/)
+    await assert.rejects(run(second,'click',{ref:ref(snap,'click')}),/browser_stale_element/)
+    await task('click',{ref:ref(snap,'click')})
+    const after=await task('visionMap')
+    assert.match(after.text,/clicked/)
+    await assert.rejects(task('click',{ref:ref(snap,'click')}),/browser_stale_element/)
+    await task('type',{ref:ref(after,'name'),text:'合成姓名'})
+    await task('press',{key:'ArrowLeft'})
+    assert.match((await task('snapshot')).text,/合成姓名/)
+    assert.doesNotMatch((await run(second,'snapshot')).text,/合成姓名/)
+    const png=await task('screenshot')
+    assert.equal(png.targetId,a.targetId)
+    assert.equal(png.image.type,'image')
+    assert.equal(png.image.mimeType,'image/png')
+    assert.equal(Buffer.from(png.image.data,'base64').subarray(1,4).toString(),'PNG')
+    assert.ok((await task('scroll',{deltaY:200})).scrollY>0)
+    await task('scroll',{deltaY:-200})
+    const page=await task('save_page')
+    assert.match(readFileSync(join(folder,page.material.sourceId),'utf8'),/合成页/)
+    const main=await task('snapshot')
+    const download=await task('download',{ref:ref(main,'download')})
+    assert.equal(readFileSync(join(folder,download.material.sourceId),'utf8'),'合成文件')
+    const selected=await rig.api('/presentations?threadId='+first)
+    assert.equal(selected.selections.length,2)
+    const row=selected.selections.find(r=>r.sourceId===download.material.sourceId)
+    assert.equal(row.storage,'registry')
+    assert.equal(row.capture.at,download.at)
+    assert.equal(row.capture.targetId,a.targetId)
+    const item={action:'open',threadId:first,selectionId:row.selectionId}
+    const reopened=await rig.api('/presentations/item',item)
+    assert.equal(Buffer.from(reopened.bytes,'base64').toString(),'合成文件')
+    assert.equal((await rig.request('/presentations/item',{...item,threadId:second})).status,404)
+    const docs={case_id:caseId,threadId:first,doc_ids:['file-'+row.selectionId]}
+    const doc=await rig.api('/documents/read',docs)
+    assert.equal(doc.documents[0].text,'合成文件')
+    assert.equal((await rig.request('/documents/read',{...docs,threadId:second})).status,403)
+    assert.equal((await rig.api('/presentations?threadId='+second)).selections.length,0)
+    revoked=true
+    await assert.rejects(task('snapshot'),/browser_access_denied/)
+    assert.equal((await rig.request('/presentations/item',item)).status,403)
+    revoked=false
+    threads.get(first).turns[0].background=true
+    await assert.rejects(task('info'),/browser_inactive_turn/)
+    threads.get(first).turns[0].background=false
+    await assert.rejects(task('click',{ref:ref(main,'提交')}),/browser_manual_required/)
+    console.log('PASS click, fill, snapshot, keys, screenshot, scroll, exact material bytes and receipts')
+    const dialog=(await task('click',{ref:ref(main,'two')})).dialogs[0]
+    assert.equal(dialog.type,'alert')
+    await assert.rejects(task('respond_to_dialog',{dialogId:'wrong',accept:true}),/browser_stale_dialog/)
+    await assert.rejects(task('snapshot'),/browser_dialog_pending/)
+    const next=(await task('respond_to_dialog',{dialogId:dialog.dialogId,accept:true})).dialogs[0]
+    assert.equal(next.type,'confirm')
+    await task('respond_to_dialog',{dialogId:next.dialogId,accept:false})
+    await assert.rejects(task('respond_to_dialog',{dialogId:dialog.dialogId,accept:true}),/browser_stale_dialog/)
+    const prompt=(await task('click',{ref:ref(main,'ask')})).dialogs[0]
+    assert.equal(prompt.type,'prompt')
+    await task('respond_to_dialog',{dialogId:prompt.dialogId,accept:true,text:'合成提示'})
+    const updated=await task('snapshot')
+    assert.match(updated.text,/合成提示/)
+    const frame=updated.frames.find(f=>f.url===cross+'/iframe')
+    assert.ok(frame,JSON.stringify(updated.frames))
+    assert.notEqual(frame.sessionId,updated.frames.find(f=>f.frameId===updated.top).sessionId)
+    const {frameId}=frame
+    const child=await task('snapshot',{frameId})
+    const alert=(await task('click',{frameId,ref:ref(child,'iframe alert')})).dialogs[0]
+    assert.equal(alert.frameId,frameId)
+    assert.equal(alert.frameSessionId,frame.sessionId)
+    await task('respond_to_dialog',{frameId,dialogId:alert.dialogId,accept:true})
+    await task('click',{frameId,ref:ref(child,'next')})
+    await assert.rejects(task('click',{frameId,ref:ref(child,'next')}),/browser_stale_element|browser_frame_missing/)
+    await assert.rejects(task('snapshot',{frameId:'bad'}),/browser_frame_missing/)
+    await task('click',{ref:ref(updated,'next')})
+    assert.match((await task('snapshot')).text,/第二页/)
+    await task('back')
+    assert.match((await task('snapshot')).text,/合成页/)
+    console.log('PASS dialogs, OOPIF, frame navigation, old tokens and back')
+    await config(first,'pause')
+    await assert.rejects(task('info'),/browser_manual_takeover/)
+    await config(first,'resume')
+    const controller=new AbortController()
+    const pending=task('navigate',{url:root+'/hang'},controller.signal)
+    for(let i=0;i<100&&!attempts;i++)await delay(30)
+    assert.equal(attempts,1)
+    await assert.rejects(task('info'),/browser_busy/)
+    controller.abort()
+    await assert.rejects(pending,/browser_cancelled_result_unknown|AbortError|aborted/)
+    await assert.rejects(task('info'),/browser_disconnected/)
+    assert.equal(attempts,1)
+    assert.equal((await run(second,'info')).targetId,b.targetId)
+    await run(second,'close')
+    await config(first,'release')
+    await config(first,'bind','extension')
+    assert.equal((await task('info')).targetId,'synthetic-user-tab')
+    await assert.rejects(task('click',{ref:'123'}),/synthetic_extension_denied/)
+    assert.equal(controllerCalls,2)
+    disconnected()
+    await assert.rejects(task('info'),/browser_disconnected/)
+    await config(first,'release')
+    await config(first,'bind','camofox')
+    assert.match((await task('navigate',{url:root})).path,/navigate$/)
+    assert.match((await task('snapshot')).path,/snapshot\?userId=/)
+    await task('close')
+    await config(first,'bind','lightpanda')
+    assert.equal((await task('navigate',{url:root})).targetId,'lp')
+    await task('close')
+    assert.ok(assertions.includes('cross.example.org'))
+    console.log('PASS manual handoff, cancellation, no replay, no cross-thread close, 3 optional controller contracts')
+  async function browserUI(rig,remount){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{activeThreadId:"browser08a"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(3)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     await remount()
+     assert.deepEqual(await launch(3),first)
+     await legacy()
+     const click=name=>page.getByRole('button',{name,exact:true}).click()
+
+     await mount('workspace-home')
+     await page.getByText('本会话浏览器',{exact:true}).click()
+     await page.getByText('未授权',{exact:true}).first().waitFor()
+     await page.getByLabel('网站来源，每行一个').fill(root)
+     await click('仅授权这些网站')
+     await page.getByText(/等待首次操作/).first().waitFor()
+     await click('转人工处理')
+     await page.getByText(/已交由人工处理/).first().waitFor()
+     await click('恢复控制')
+     await page.getByText(/等待首次操作/).first().waitFor()
+     await click('解除授权并关闭')
+     await page.getByText('未授权',{exact:true}).first().waitFor()
+     assert.deepEqual(errors,[])
+     console.log('PASS real loader 3-0-3, user bind, pause, resume and release')
+   }finally{await browser.close()}
+  }
+  await browserUI(rig,mount)
+
+  }finally{for(const s of [frameServer,server]){s.closeAllConnections();s.close()}if(previous===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=previous;await rig.close()}
+}
+
+async function testDocumentTools(){
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {mkdirSync,writeFileSync,unlinkSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {resolveQuestion,conciseRuleDigest}=await import('../plugins/dsh-engine/workspace/review-context.js')
+  const {findOriginal}=await import('../plugins/dsh-engine/workspace/documents.js')
+  const threadId='thread08',turnId='turn08',caseId='case08'
+  let calls=0,failTransport=false,lastPrompt
+  const owner='juscite.bridge.juscite-workspace'
+  const rig=await absorbRig({plugins:['workspace','docs'],domain:'workspace',toolOwner:owner,extra:async(req,res,url)=>{
+    const send=body=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(body));return true}
+    if(url.pathname.endsWith('/workbench/case'))return send({case:{id:caseId}})
+    if(url.pathname==='/v1/threads/'+threadId)return send({id:threadId,caseId,turns:[{id:turnId,status:'running'}]})
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    if(url.pathname==='/v1/threads'){
+      calls++
+      if(failTransport){res.writeHead(503);res.end('{}');return true}
+      return send({id:'answer08'})
+    }
+    if(url.pathname.endsWith('/turns')){
+      let body=''
+      for await(const chunk of req)body+=chunk
+      lastPrompt=JSON.parse(body).prompt
+      assert.equal(JSON.parse(body).toolPolicy,'none')
+      return send({turnId:'response08'})
+    }
+    const text=lastPrompt?.includes('channel Agent')?'合成研究报告 doc-2':JSON.stringify({decision:'supported',reason:'原件已定位',findings:[{text:'第3条不得披露',sources:[1]}]})
+    if(url.pathname.endsWith('/events')){
+      res.writeHead(200,{'content-type':'text/event-stream'})
+      const frame=(seq,kind)=>({threadId:'answer08',turnId:'response08',seq,kind,data:{item:{id:'response08',text}}})
+      res.end('data: '+JSON.stringify([frame(1,'assistant_text_delta'),frame(2,'turn_completed')])+'\n\n')
+      return true
+    }
+    return send({id:'answer08',caseId,turns:[{id:'response08',threadId:'answer08',status:'completed',items:[{kind:'assistant_text',text}]}]})
+  }})
+  const saved=process.env.JUSCITE_CASES_DB,python=process.env.JUSCITE_OFFICE_PYTHON
+  try{
+    process.env.JUSCITE_OFFICE_PYTHON=join(rig.repo,'packaging','assets-src','office-runtime','python','python.exe')
+    const root=join(rig.root,'material08')
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases08.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    try{
+      db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成案件',root)
+    }finally{db.close()}
+    for(const name of ['甲','乙'])mkdirSync(join(root,name),{recursive:true})
+    writeFileSync(join(root,'甲/合同.txt'),'第3条 甲方收取价款。')
+    const second=join(root,'乙/合同.txt')
+    writeFileSync(second,'第3条 未经许可不得披露，原文 doc-1。')
+    writeFileSync(join(root,'笔记.md'),'材料原文🙂İ B  C')
+    function pdf(count){
+      const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids ['+
+        Array.from({length:count},(_,i)=>(4+i*2)+' 0 R').join(' ')+'] /Count '+count+' >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+      for(let page=1;page<=count;page++){
+        const line=page===12?'0 0 80 40 re f':'BT /F1 10 Tf 10 710 Td ('+(page===20?'ENDCLAUSE':'synthetic page '+page)+' synthetic data) Tj ET'
+        objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents '+(objects.length+2)+' 0 R /Resources << /Font << /F1 3 0 R >> >> >>',
+          '<< /Length '+line.length+' >>\nstream\n'+line+'\nendstream')
+      }
+      let raw='%PDF-1.4\n',xref='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n'
+      objects.forEach((body,n)=>{xref+=String(raw.length).padStart(10,'0')+' 00000 n \n';raw+=(n+1)+' 0 obj\n'+body+'\nendobj\n'})
+      return raw+xref+'trailer\n<< /Size '+(objects.length+1)+' /Root 1 0 R >>\nstartxref\n'+raw.length+'\n%%EOF'
+    }
+    writeFileSync(join(root,'短.pdf'),pdf(1))
+    writeFileSync(join(root,'长.pdf'),pdf(20))
+    const create=async id=>(await rig.api('/documents/create',{case_id:id,title:'拟稿',content:'初稿'},'docs')).document.id
+    const id=await create(caseId),outside=await create('caseB')
+    await rig.api('/documents/update',{id,expected_revision:1,content:'第二版已重读'},'docs')
+    const select=async(kind,sourceId)=>rig.api('/presentations/item',{threadId,kind,sourceId,action:'select'})
+    for(const name of ['甲/合同.txt','乙/合同.txt','笔记.md','短.pdf'])await select(name.endsWith('.pdf')?'pdf':'file',name)
+    await select('document',id)
+    await select('pdf','长.pdf')
+    rig.store.createThread({id:threadId,title:threadId,status:'idle',mode:'agent'})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    let n=0
+    const tool=async(action,args={})=>{
+      const d=rig.host.moduleHost().toolsOf(owner).find(d=>d.name==='case_documents_'+action)
+      assert.ok(d)
+      return d.run({case_id:caseId,...args},{threadId,turnId,callId:'call08_'+(++n),mode:'agent'})
+    }
+    const input={threadId,case_id:caseId}
+    const listed=await tool('list')
+    assert.equal(listed.documents?.length,6,JSON.stringify(listed).slice(0,300))
+    const ids=listed.documents.map(d=>d.id)
+    assert.ok(!ids.includes(outside))
+    const batch=await tool('read',{doc_ids:ids.slice(0,5)})
+    assert.equal(batch.documents.length,5)
+    assert.equal(batch.documents[4].revision,2)
+    assert.match(batch.combinedText,/第二版已重读/)
+    assert.match(batch.combinedText,/--- 笔记.md \(doc-3\) ---/)
+    assert.match(batch.documents[3].text,/synthetic page/)
+    assert.ok(batch.documents.every(d=>d.sourceRef?.caseId===caseId&&d.sourceRef.revision===d.revision))
+    assert.deepEqual((await tool('read',{doc_ids:['doc-2']})).documents[0],batch.documents[1])
+    assert.deepEqual((await tool('read',{doc_ids:['笔记.md']})).documents[0],batch.documents[2])
+    const clipped=await tool('read',{doc_ids:ids.slice(0,5),max_chars:4})
+    assert.ok(clipped.documents.every(d=>d.truncated&&d.unread.length))
+    assert.equal((await tool('read',{doc_ids:['合同.txt']})).documents[0].candidates.length,2)
+    for(const key of [outside,'../甲/合同.txt'])assert.equal((await rig.request('/documents/read',{...input,doc_ids:[key]})).status,403)
+    assert.equal((await rig.request('/documents/list',{...input,case_id:'caseB'})).status,403)
+    assert.deepEqual(findOriginal('🙂İ B  C','bc'),[[3,7]])
+    const tail=(await rig.api('/documents/find',{...input,doc_ids:[ids[5]],query:'end clause',max_chars:9})).documents[0]
+    assert.equal(tail.ranges[0].page,20)
+    assert.ok(tail.missingPages.includes(12))
+    assert.match((await tool('read',{doc_ids:[ids[5]],offset:tail.span[0]})).documents[0].text,/ENDCLAUSE/)
+    const image=await tool('read',{doc_ids:[ids[5]],visual_page:12,max_chars:40})
+    assert.equal(image.content[1].type,'image')
+    assert.ok(image.content[1].data.startsWith('iVBOR'))
+    assert.equal(JSON.parse(image.content[0].text).documents[0].visual.modelSeen,'UNKNOWN')
+    const ask=async overrides=>{
+      let {run}=await rig.api('/research/run',{mode:'material-question',caseId,materialThreadId:threadId,scope:{caseMaterials:true},documentIds:ids.slice(0,2),request:'这份合同第 3 条是什么',...overrides})
+      for(let i=0;i<200&&run.status==='running';i++){await new Promise(r=>setTimeout(r,60));run=(await rig.api('/research/run?id='+run.id)).run}
+      return run
+    }
+    const pending=await ask({})
+    assert.equal(pending.kind,'clarification')
+    const it=await ask({request:'它'})
+    assert.equal(it.options.length,2)
+    const byOrdinal=await ask({request:'选2，保密',previousRunId:it.id,use_llm:false})
+    assert.equal(byOrdinal.excerpts[0].document_id,ids[1])
+    assert.equal(byOrdinal.llm_used,false)
+    const absent=await ask({request:'云计算服务税率是多少'})
+    assert.equal(absent.kind,'insufficient_evidence')
+    assert.doesNotMatch(absent.notice,/资料\d+/)
+    assert.ok(!absent.rrId&&!absent.envelope)
+    const digest=await ask({request:'选2',previousRunId:pending.id,use_llm:false})
+    assert.equal(digest.kind,'rule_digest')
+    assert.equal(digest.llm_used,false)
+    assert.match(digest.markdown,/未经许可不得披露，原文 doc-1/)
+    assert.match(digest.markdown,/原页 1/)
+    assert.deepEqual(digest.plan.basisMessageIDs,[pending.id])
+    assert.equal((await ask({request:'保密',use_llm:false})).kind,'rule_digest')
+    const tailDraft=await ask({request:'ENDCLAUSE',documentIds:[ids[5]],use_llm:false})
+    assert.equal(tailDraft.excerpts[0].page_no,20)
+    assert.ok(tailDraft.manifest[0].remaining>0)
+    const locate=()=>rig.api('/documents/locate',{runId:digest.id,index:0,caseId})
+    assert.equal((await locate()).state,'current')
+    writeFileSync(second,'新增\n第3条 未经许可不得披露，原文 doc-1。')
+    assert.equal((await locate()).state,'reanchored')
+    assert.equal(calls,0)
+    const actual=await ask({previousRunId:pending.id,choiceId:ids[1]})
+    assert.equal(actual.status,'succeeded',JSON.stringify(actual).slice(-500))
+    assert.match(lastPrompt,/新增/)
+    assert.match(lastPrompt,/内部句柄/)
+    assert.match(lastPrompt,/manifest/)
+    assert.doesNotMatch(lastPrompt,/甲方收取/)
+    let {run:report}=await rig.api('/research/run',{mode:'normal',caseId,materialThreadId:threadId,
+      scope:{caseMaterials:true,localKnowledge:false},documentIds:[ids[0],ids[1],id],request:'摘要'})
+    for(let i=0;i<200&&report.status==='running';i++){await new Promise(r=>setTimeout(r,60));report=(await rig.api('/research/run?id='+report.id)).run}
+    assert.equal(report.manifest.length,3)
+    assert.equal(report.manifest[2].revision,2)
+    assert.match(lastPrompt,/第二版已重读/)
+    assert.ok(!lastPrompt.includes(outside))
+    assert.ok(report.reportDocId,JSON.stringify(report).slice(-600))
+    const {document}=await rig.api('/documents/get?id='+report.reportDocId,undefined,'docs')
+    assert.match(document.content,/本轮材料覆盖/)
+    assert.match(document.content,/合成研究报告 合同/)
+    assert.doesNotMatch(document.content,/doc-2/)
+    assert.match(document.content,/拟稿 · 版本 2/)
+    writeFileSync(second,'无关文字')
+    assert.equal((await locate()).state,'stale')
+    assert.equal((await rig.api('/research/run?id='+digest.id)).run.markdown,digest.markdown)
+    failTransport=true
+    const failed=await ask({request:'价款'})
+    assert.equal(failed.status,'failed')
+    assert.ok(!failed.markdown)
+    unlinkSync(second)
+    const deleted=await ask({request:'选2',previousRunId:pending.id})
+    assert.equal(deleted.kind,'clarification')
+    assert.equal((await ask({request:'它',previousRunId:deleted.id})).kind,'clarification')
+    assert.equal((await locate()).state,'missing')
+    const mixed=await tool('read',{doc_ids:ids.slice(0,2)})
+    assert.equal(mixed.documents[0].status,'read')
+    assert.equal(mixed.documents[1].status,'read_failed')
+    const corrected=resolveQuestion('不是甲，改看乙',{turns:[{turnId:'old',sources:[{id:'a'}]}]},[{title:'甲',id:'a'},{title:'乙',id:'b'}])
+    assert.deepEqual(corrected.documentIds,['b'])
+    assert.deepEqual(corrected.basisMessageIDs,['old'])
+    const contexts=Array.from({length:8},(_,i)=>({...digest.excerpts[0],document_id:String(i)}))
+    assert.equal(conciseRuleDigest(contexts,true).excerpts.length,5)
+    assert.equal(conciseRuleDigest(contexts,false).excerpts.length,4)
+  }finally{
+    if(python===undefined)delete process.env.JUSCITE_OFFICE_PYTHON
+    else process.env.JUSCITE_OFFICE_PYTHON=python
+    if(saved===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=saved
+    await rig.close()
+  }
+}
+
+async function checkNativePreset08(rig) {
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync}=await import('node:fs')
+  const {createRequire}=await import('node:module')
+  const ts=createRequire(import.meta.url)('../shell-source/node_modules/typescript')
+  const {parseMcpConfig}=await import('../runtime/dist/mcp/config.js')
+  const src=join(rig.repo,'shell-source/src/main')
+  const mask=readFileSync(join(src,'settings.ts'),'utf8').match(/export const SECRET_MASK = '[^']+';/)[0]
+  const source=readFileSync(join(src,'mcp-configuration.ts'),'utf8').replace("import { SECRET_MASK } from './settings.js';",mask)
+  const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText
+  const {McpConfigurationOwner}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'))
+  const path=join(rig.root,'synthetic-mcp.json')
+  const owner=new McpConfigurationOwner(path,join(rig.repo,'plugins/dsh-engine/workspace'))
+  const other={transport:'stdio',command:'synthetic-other',env:{secret:'synthetic-value'}}
+  owner.set(JSON.stringify({enabled:true,servers:{other}}))
+  const first=owner.get()
+  assert.ok(!first.content.includes(other.env.secret))
+  owner.set(JSON.stringify({enabled:true,servers:{other,third:{...other,command:'later'}}}))
+  owner.setComputerUse(true)
+  const saved=JSON.parse(readFileSync(path,'utf8'))
+  assert.deepEqual(saved.servers.other,other)
+  assert.equal(saved.servers.third.command,'later')
+  const driver=parseMcpConfig(saved).servers['cua-driver']
+  assert.deepEqual(driver.args,['mcp'])
+  assert.equal(driver.prewarm,false)
+  assert.equal(driver.enabled,true)
+  assert.equal(driver.command,join(rig.repo,'plugins/dsh-engine/workspace/computer-use/bin/win32-x64/cua-driver.exe'))
+  owner.setComputerUse(false)
+  const stopped=JSON.parse(readFileSync(path,'utf8'))
+  assert.equal(stopped.servers['cua-driver'].enabled,false)
+  assert.deepEqual(stopped.servers.other,other)
+  writeFileSync(path,JSON.stringify({enabled:false,servers:{other}}))
+  assert.throws(()=>owner.setComputerUse(true),/MCP/)
+  owner.set(JSON.stringify({enabled:true,servers:{'cua-driver':other}}))
+  assert.throws(()=>owner.setComputerUse(true),/conflict/)
+  console.log('PASS fixed native preset and late merge, disabled peers and name collision')
+}
+
+async function checkToolImages08(rig) {
+  const { default: assert } = await import('node:assert/strict')
+  const { createServer } = await import('node:http')
+  const { once } = await import('node:events')
+  const { join } = await import('node:path')
+  const { writeFile } = await import('node:fs/promises')
+  const { FileAttachmentStore, DEFAULT_ATTACHMENT_STORE_CONFIG } = await import('../runtime/dist/attachments/attachment-store.js')
+  const { createPiModels, PiDelegate } = await import('../runtime/dist/delegate/pi-delegate.js')
+  const { PiToolCatalog } = await import('../runtime/dist/tools/pi-tool-catalog.js')
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  const { registerExternalToolNames } = await import('../runtime/dist/server/tool-allowlist.js')
+  const model = 'synthetic-image-w08', modelCatalog = { primary: model, entries: [model] }
+  const store = new FileAttachmentStore({rootDir:join(rig.root,'tool-images'),config:DEFAULT_ATTACHMENT_STORE_CONFIG})
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const result = { content:[{type:'text',text:'synthetic screen'},{type:'image',data,mimeType:'image/png'}] }
+  const name = 'synthetic_tool_image_08', inputSchema={type:'object',properties:{}}
+  const requests=[], bus=new EventBus(rig.store), gate=new ApprovalGate(rig.store,bus)
+  let ask=false, calls=0, active=store
+  const server=createServer(async(req,res)=>{
+    let body=''
+    for await(const chunk of req)body+=chunk
+    requests.push(JSON.parse(body))
+    res.writeHead(200,{'content-type':'text/event-stream'})
+    const frame=(delta,finish_reason=null)=>res.write('data: '+JSON.stringify({id:'w08',object:'chat.completion.chunk',created:1,model,choices:[{index:0,delta,finish_reason}]})+'\n\n')
+    frame({role:'assistant',content:'synthetic'})
+    if(ask)frame({tool_calls:[{index:0,id:'img'+requests.length,type:'function',function:{name,arguments:'{}'}}]})
+    frame({},ask?'tool_calls':'stop')
+    ask=false
+    res.end('data: [DONE]\n\n')
+  })
+  const old=process.env.JUSCITE_IMAGE_INPUT
+  try{
+    process.env.JUSCITE_IMAGE_INPUT='1'
+    server.listen(0,'127.0.0.1')
+    await once(server,'listening')
+    const settings={model,baseUrl:'http://127.0.0.1:'+server.address().port,endpointFormat:'chat_completions',apiKey:'synthetic'}
+    registerExternalToolNames([name])
+    const catalog=new PiToolCatalog({store:rig.store,bus,gate,approvalPolicy:'auto',
+      dshRunTool:async()=>({module:'synthetic',result}),
+      mcp:{assertToolOutbound:()=>{},callTool:async()=>{calls++;return result}}})
+    const dsh=catalog.dshDeclaration({name,inputSchema,description:name},{signal:new AbortController().signal})
+    assert.deepEqual((await dsh.execute('dsh',{})).content,result.content)
+    const make=()=>{
+      const pi=new PiDelegate(createPiModels(settings,modelCatalog),{
+        settings,modelCatalog,attachmentStore:()=>active,approvalGate:gate,userInputGate:new UserInputGate(),
+        toolDirectory:async turn=>[catalog.externalDeclaration({serverId:'synthetic',normalizedName:name,toolName:name,
+          toolId:'synthetic/'+name,inputSchema,description:name,annotations:{readOnlyHint:true},policy:'auto'},turn)]
+      },rig.store)
+      return new TurnManager(rig.store,bus,pi)
+    }
+    const threadId='w08-tool-images'
+    rig.store.createThread({id:threadId,title:'synthetic',status:'idle',mode:'agent',workspace:rig.root})
+    async function run(manager){
+      const {turnId}=manager.startTurn(threadId,{prompt:'synthetic '+requests.length})
+      for(let i=0;i<500&&['queued','running'].includes(rig.store.getTurn(turnId)?.status);i++)await new Promise(r=>setTimeout(r,10))
+      const row=rig.store.getTurn(turnId)
+      assert.equal(row.status,'completed',JSON.stringify(row).slice(-500))
+      return rig.store.listItemsOfTurn(turnId)
+    }
+    const visual=()=>requests.at(-1).messages.some(m=>Array.isArray(m.content)&&m.content.some(b=>b.type==='image_url'&&b.image_url.url==='data:image/png;base64,'+data))
+    ask=true
+    const items=await run(make())
+    assert.equal(calls,1,JSON.stringify(items.filter(i=>i.kind==='tool_result').map(i=>i.output))+' '+JSON.stringify(requests[0].tools?.map(t=>t.function.name)))
+    assert.equal(visual(),true,JSON.stringify(requests.at(-1).messages).slice(-600))
+    assert.ok(!JSON.stringify(items).includes(data))
+    const output=items.find(i=>i.kind==='tool_result').output
+    assert.equal(output.text,'synthetic screen')
+    const [id]=output.imageAttachmentIds
+    await assert.rejects(store.resolveContent(id,{threadId:'unrelated',workspace:rig.root}),/authorized/)
+    const restored=make()
+    await run(restored)
+    assert.ok(visual(),'reopened thread restores image blocks')
+    process.env.JUSCITE_IMAGE_INPUT='0'
+    await run(restored)
+    assert.ok(!visual())
+    assert.match(JSON.stringify(requests.at(-1).messages),/model_image_input_unavailable/)
+    process.env.JUSCITE_IMAGE_INPUT='1'
+    active=undefined
+    await run(make())
+    assert.ok(!visual())
+    assert.match(JSON.stringify(requests.at(-1).messages),/attachments_disabled/)
+    active=store
+    await writeFile(store.contentPath(id),'corrupt')
+    await run(make())
+    assert.ok(!visual())
+    assert.match(JSON.stringify(requests.at(-1).messages),/tool_image_unavailable/)
+    assert.equal(calls,1,'history never replays a tool')
+    console.log('PASS image request, thread replay, downgrade, disabled, corruption and isolation')
+  }finally{
+    if(old===undefined)delete process.env.JUSCITE_IMAGE_INPUT
+    else process.env.JUSCITE_IMAGE_INPUT=old
+    server.closeAllConnections()
+    await new Promise(done=>server.close(done))
+  }
+}
+
+async function checkTakeover08() {
+  const {default:assert}=await import('node:assert/strict')
+  const {McpToolProvider}=await import('../runtime/dist/mcp/provider.js')
+  const {parseMcpConfig}=await import('../runtime/dist/mcp/config.js')
+  for (const phase of ['connected','pending','reconnect','unknown-write']) {
+    let opens=0, writes=0, closes=0
+    const enter=Promise.withResolvers(), unblock=Promise.withResolvers()
+    const provider=new McpToolProvider({
+      config:parseMcpConfig({enabled:true,servers:{desk:{transport:'stdio',command:'synthetic',prewarm:false},other:{transport:'stdio',command:'local'}}}),
+      clientFactory:async id=>{
+        if(id==='desk') {
+          opens++
+          if(phase==='pending'||phase==='reconnect'&&opens===2){ enter.resolve(); await unblock.promise }
+        }
+        return {
+          listTools:async()=>({tools:[{name:'state',annotations:{readOnlyHint:true}},{name:'write'}]}),
+          callTool:async ({name})=>{
+            if(name==='write'){writes++;throw new Error('lost after send')}
+            if(phase==='reconnect'&&id==='desk')throw new Error('connection lost')
+            return {content:[{type:'text',text:'synthetic'}]}
+          },
+          close:async()=>{if(id==='desk')closes++}
+        }
+      }
+    })
+    try{
+      await provider.startInitialization()
+      assert.equal(opens,0)
+      let stopped
+      const action=provider.callTool('desk/'+(phase==='unknown-write'?'write':'state'),{})
+      if(phase==='pending'||phase==='reconnect'){
+        await enter.promise
+        stopped=provider.stopDisabledServer('desk')
+        unblock.resolve()
+        await assert.rejects(action,/unknown MCP tool|not connected|stopped|disabled/)
+      }else if(phase==='unknown-write'){
+        await assert.rejects(action,/MCP_WRITE_RESULT_UNKNOWN/)
+        assert.equal(writes,1)
+      }else await action
+      await (stopped??provider.stopDisabledServer('desk'))
+      await provider.refreshCatalog()
+      await assert.rejects(provider.callTool('desk/state',{}),/unknown MCP tool|disabled/)
+      assert.ok(provider.catalogSnapshot().tools.every(t=>t.serverId==='other'))
+      assert.equal((await provider.callTool('other/state',{})).content[0].text,'synthetic')
+      assert.equal(opens,closes)
+      console.log('PASS stop',phase,'opens',opens,'closes',closes)
+    }finally{unblock.resolve();await provider.close()}
+  }
+}
+
+
+section('P01-W08', '按案读取、受控浏览器、桌面接手及图片重开', async () => {
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const rig=await absorbRig({plugins:[]})
+  try {
+    await checkNativePreset08(rig)
+    await checkToolImages08(rig)
+    await checkTakeover08()
+  } finally { await rig.close() }
+  await testDocumentTools()
+  await browserAcceptance()
+})

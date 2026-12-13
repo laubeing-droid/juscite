@@ -27,7 +27,8 @@
  *    逐字节同族（withXxxInjection 家族随 OpenCodeDelegate 退役迁入本文件，
  *    语义与常量原样保留）。
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { detectImage, type FileAttachmentStore } from '../attachments/attachment-store.js';
 import type { Agent, AgentEvent, AgentMessage, AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type {
   Api,
@@ -490,7 +491,7 @@ export interface PiToolDeclaration {
   description: string;
   parameters: object;
   execute: (toolCallId: string, args: Record<string, unknown>, signal: AbortSignal | undefined, assertAdmission?: () => void) => Promise<{
-    content: string;
+    content: string | ToolResultMessage['content'];
     details?: unknown;
     isError?: boolean;
   }>;
@@ -594,6 +595,7 @@ export class PiDelegate implements TurnDelegate {
        * 同款键序——chip 关联按父回合×调用键精确配对）。 */
       delegation?: { childOfCall(callId: string, parentTurnId?: string): object | undefined };
       tools?: PiToolDeclaration[];
+      attachmentStore?: () => FileAttachmentStore | undefined;
       /** #165 S3 请求级真实权限目录（pi-tool-catalog.liveDirectory）：每回合
        * 开始与 Pi prepareNextTurn 逐请求刷新（DSH/外部目录动态、office
        * fallback 资格、MCP 结算可见）。 */
@@ -826,12 +828,15 @@ export class PiDelegate implements TurnDelegate {
               { type: 'toolCall', id: callId, name: toolName, arguments: (item.arguments ?? {}) as import('@earendil-works/pi-ai').JsonObject },
             ]),
           );
-          const outputText = typeof result.output === 'string' ? result.output : JSON.stringify(result.output ?? '');
+          const imageOutput = result.output as { text?: string; imageAttachmentIds?: string[] } | undefined;
+          const hasImages = Array.isArray(imageOutput?.imageAttachmentIds) && typeof imageOutput.text === 'string';
+          const outputText = hasImages ? imageOutput.text! : typeof result.output === 'string' ? result.output : JSON.stringify(result.output ?? '');
           const toolResult: ToolResultMessage = {
             role: 'toolResult',
             toolCallId: callId,
             toolName,
             content: [{ type: 'text', text: outputText }],
+            ...(hasImages ? { details: imageOutput } : {}),
             isError: result.isError === true,
             timestamp: ts(result.createdAt),
           };
@@ -1105,6 +1110,7 @@ export class PiDelegate implements TurnDelegate {
     const model = models.getModel(this.bundle.providerId, modelId);
     if (!model) throw new Error('model_selection_unavailable');
     agent.state.model = model;
+    await this.restoreToolImages(agent.state.messages, input.threadId, modelId);
 
     const live: LiveTurn = {
       input,
@@ -1249,7 +1255,7 @@ export class PiDelegate implements TurnDelegate {
           if (!allow) return true;
           return allow.has(decl.name) || allow.has(bareToolName(decl.name));
         })
-        .map((decl) => this.wrapDeclaration(decl, storm, input.signal));
+        .map((decl) => this.wrapDeclaration(decl, storm, input, modelId));
     };
     agent.state.tools = await narrowedAgentTools();
     // #165 S4.2 ⑪：忙时手动/工具压缩意图 + 自动空间检查在本回合首个模型请求
@@ -1261,6 +1267,7 @@ export class PiDelegate implements TurnDelegate {
         const ok = await this.opts.compaction.runPending(input.threadId).catch(() => false);
         if (ok && !input.signal.aborted) {
           agent.state.messages = this.projectThreadMessages(input.threadId, input.turnId);
+          await this.restoreToolImages(agent.state.messages, input.threadId, modelId);
         }
       }
     }
@@ -1289,7 +1296,9 @@ export class PiDelegate implements TurnDelegate {
       if (this.opts.compaction?.pendingIntent(input.threadId)) {
         const ok = await this.opts.compaction.runPending(input.threadId).catch(() => false);
         if (ok) {
-          nextContext = { ...nextContext, messages: this.projectThreadMessages(input.threadId, input.turnId) };
+          const messages = this.projectThreadMessages(input.threadId, input.turnId);
+          await this.restoreToolImages(messages, input.threadId, modelId);
+          nextContext = { ...nextContext, messages };
           changed = true;
         }
       }
@@ -1391,9 +1400,39 @@ export class PiDelegate implements TurnDelegate {
     });
   }
 
+  // Projected history and a warm Agent both recheck the current turn's scope
+  // and model. Never keep the previous model's visual access on a downgrade.
+  private async restoreToolImages(messages: AgentMessage[], threadId: string, modelId: string): Promise<void> {
+    const store = this.opts.attachmentStore?.();
+    for (const message of messages) {
+      if (message.role !== 'toolResult') continue;
+      const details = message.details as { text?: string; imageAttachmentIds?: string[] } | undefined;
+      if (!details?.imageAttachmentIds?.length || typeof details.text !== 'string') continue;
+      message.content = details.text ? [{ type: 'text', text: details.text }] : [];
+      for (const id of details.imageAttachmentIds) {
+        if (!store || !modelImageInput(modelId)) {
+          message.content.push({ type: 'text', text: store ? '[model_image_input_unavailable]' : '[attachments_disabled]' });
+          continue;
+        }
+        try {
+          const file = await store.resolveContent(id, { threadId });
+          if (!file.threadIds.includes(threadId) || file.data.length > store.config.maxImageBytes ||
+              detectImage(file.data)?.mimeType !== file.mimeType ||
+              createHash('sha256').update(file.data).digest('hex') !== file.hash) {
+            throw new Error('tool_image_scope_or_content_invalid');
+          }
+          message.content.push({ type: 'image', mimeType: file.mimeType, data: file.data.toString('base64') });
+        } catch {
+          message.content.push({ type: 'text', text: '[tool_image_unavailable]' });
+        }
+      }
+    }
+  }
+
   /** PiToolDeclaration → AgentTool（execute 包装：run 信号=agent 运行信号；
    * isError 具名结构化失败透传——模型与工具卡同读一份真值）。 */
-  private wrapDeclaration(decl: PiToolDeclaration, storm: ReturnType<typeof createToolStormGuard>, turnSignal: AbortSignal): AgentTool {
+  private wrapDeclaration(decl: PiToolDeclaration, storm: ReturnType<typeof createToolStormGuard>, input: DelegateTurnInput, modelId: string): AgentTool {
+    const turnSignal = input.signal;
     const schema = decl.parameters as { type?: string; additionalProperties?: boolean; properties?: Record<string, unknown> };
     const properties = schema.properties ?? {};
     const hasCommand = Object.hasOwn(properties, 'command');
@@ -1432,6 +1471,45 @@ export class PiDelegate implements TurnDelegate {
         const reused = storm.reuse(toolCallId);
         if (reused) return reused;
         const result = await decl.execute(toolCallId, params as Record<string, unknown>, signal ? AbortSignal.any([turnSignal, signal]) : turnSignal);
+        if (Array.isArray(result.content)) {
+          const store = this.opts.attachmentStore?.();
+          const content: ToolResultMessage['content'] = [];
+          const imageAttachmentIds: string[] = [];
+          const text: string[] = [];
+          for (const block of result.content) {
+            if (block.type === 'text') {
+              text.push(block.text);
+              content.push(block);
+              continue;
+            }
+            let issue: string | undefined;
+            if (!store) issue = 'attachments_disabled';
+            else {
+              const { maxImageBytes, maxImageDimension } = store.config;
+              const data = Buffer.byteLength(block.data, 'base64') <= maxImageBytes ? Buffer.from(block.data, 'base64') : undefined;
+              const image = data && detectImage(data);
+              if (!data || !image || image.mimeType !== block.mimeType ||
+                  Math.max(image.width ?? 0, image.height ?? 0) > maxImageDimension) {
+                issue = 'tool_image_invalid_or_too_large';
+              } else {
+                try {
+                  const file = await store.create({ threadId: input.threadId,
+                    name: 'tool-image.' + image.mimeType.split('/')[1], data, mimeType: image.mimeType });
+                  imageAttachmentIds.push(file.id);
+                  if (modelImageInput(modelId)) content.push(block);
+                  else issue = 'model_image_input_unavailable';
+                } catch {
+                  issue = 'tool_image_store_failed';
+                }
+              }
+            }
+            if (issue) {
+              content.push({ type: 'text', text: '[' + issue + ']' });
+              if (issue !== 'model_image_input_unavailable') text.push('[' + issue + ']');
+            }
+          }
+          return { content, details: { text: text.join('\n'), imageAttachmentIds }, isError: !!result.isError };
+        }
         return {
           content: [{ type: 'text' as const, text: result.content }],
           details: result.details ?? result.content,
@@ -1633,7 +1711,9 @@ export class PiDelegate implements TurnDelegate {
           toolName: ev.toolName,
           callId: ev.toolCallId,
           toolKind: 'tool_call',
-          output: isError ? truncateToolText(recordedText || 'tool error') : boundToolOutput(recordedText),
+          output: Array.isArray(raw?.details?.imageAttachmentIds) && raw.details.imageAttachmentIds.length
+            ? { text: truncateToolText(raw.details.text), imageAttachmentIds: raw.details.imageAttachmentIds }
+            : isError ? truncateToolText(recordedText || 'tool error') : boundToolOutput(recordedText),
           isError,
         };
         const child = this.opts.delegation?.childOfCall(ev.toolCallId, input.turnId);

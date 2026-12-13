@@ -471,6 +471,7 @@ function main(): void {
         ...(unconfiguredReason ? { unconfiguredReason } : {}),
         ...(piSettings ? { settings: piSettings } : {}),
         modelCatalog,
+        attachmentStore: () => attachmentStore,
         guiTools,
         approvalGate: gate,
         userInputGate,

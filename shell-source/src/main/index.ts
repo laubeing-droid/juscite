@@ -163,7 +163,8 @@ const files = new WorkspaceFiles(
 // main must too (first packaged-boot exposure of this path).
 const appRoot = app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked') : join(__dirname, '..', '..');
 const runtimeDataDir = resolveRuntimeDataDir(settings.get().agents.juscite.dataDir, dataRoot.runtimeDir);
-const mcpConfiguration = new McpConfigurationOwner(resolve(appRoot, process.env.JUSCITE_MCP_CONFIG || join(runtimeDataDir, 'mcp.json')));
+const mcpConfiguration = new McpConfigurationOwner(resolve(appRoot, process.env.JUSCITE_MCP_CONFIG || join(runtimeDataDir, 'mcp.json')),
+  join(appRoot, app.isPackaged ? 'juscite/plugins/dsh-engine/workspace' : '../plugins/dsh-engine/workspace'));
 const officePython = app.isPackaged ? join(process.resourcesPath, 'office-runtime/python/python.exe') : process.env.JUSCITE_OFFICE_PYTHON || 'py';
 const pluginConfiguration = new PluginManifestOwner({ dataDir: runtimeDataDir,
   bundledPath: app.isPackaged ? join(appRoot, 'juscite', 'plugins', 'dsh-engine', 'plugins.json') : join(appRoot, '..', 'plugins', 'dsh-engine', 'plugins.json'),

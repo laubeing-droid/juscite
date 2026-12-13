@@ -122,7 +122,7 @@ export interface DsGuiApi {
   getAnonymizerConfiguration(): Promise<unknown>;
   setAnonymizerConfiguration(patch: unknown): Promise<unknown>;
   pickAnonymizerDirectory(defaultPath?: string): Promise<unknown>;
-  setDeepseekConfigFile(content: string): Promise<unknown>;
+  setDeepseekConfigFile(content: string | { preset: 'cua-driver'; enabled: boolean }): Promise<unknown>;
   openDeepseekConfigDir(): Promise<unknown>;
   installOptionalMcpPackage(packageId: string): Promise<unknown>;
 

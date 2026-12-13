@@ -1,6 +1,6 @@
 /** Native owner of the runtime's existing mcp.json configuration file. */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { SECRET_MASK } from './settings.js';
 type Document = Record<string, unknown> & { servers: Record<string, Record<string, unknown>> };
 function parse(content: string): Document {
@@ -22,7 +22,26 @@ function parse(content: string): Document {
 }
 const identity = (server: Record<string, unknown>): string => JSON.stringify([server.transport || 'stdio', server.url || '', server.command || '', server.args || []]);
 export class McpConfigurationOwner {
-  constructor(readonly path: string) {}
+  constructor(readonly path: string, private readonly workspacePlugin?: string) {}
+  setComputerUse(enabled: boolean): void {
+    if (!this.workspacePlugin || process.platform !== 'win32' || process.arch !== 'x64') throw new Error('computer_use_unsupported');
+    const bin = join(this.workspacePlugin, 'computer-use', 'bin', 'win32-x64');
+    const command = join(bin, 'cua-driver.exe');
+    if (enabled && !['cua-driver.exe','cua-driver-uia.exe','cua_driver_sdk.dll'].every(f => existsSync(join(bin, f)))) throw new Error('computer_use_driver_missing');
+    // Read after step-up and synchronously merge only this key. A stale settings
+    // page cannot replace intervening edits to another server.
+    const value = this.read();
+    const existing = value.servers['cua-driver'];
+    if (existing && (existing.command !== command || existing.transport !== 'stdio' ||
+        JSON.stringify(existing.args) !== '["mcp"]')) throw new Error('computer_use_server_conflict');
+    if (enabled && value.enabled !== true && Object.entries(value.servers).some(([key, server]) => key !== 'cua-driver' && server.enabled !== false)) {
+      throw new Error('请先在 MCP 设置确认其他服务器并启用 MCP。');
+    }
+    if (enabled) value.enabled = true;
+    value.servers['cua-driver'] = { enabled, transport: 'stdio', command, args: ['mcp'], prewarm: false,
+      env: { CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_HOME: join(dirname(this.path), 'computer-use') } };
+    this.set(JSON.stringify(value));
+  }
   ensure(): string { if (!existsSync(this.path)) this.set(JSON.stringify({ enabled: false, servers: {} })); return this.path; }
   private read(): Document { return existsSync(this.path) ? parse(readFileSync(this.path, 'utf8')) : { enabled: false, servers: {} }; }
   get(reveal = false): { path: string; content: string; exists: boolean } {

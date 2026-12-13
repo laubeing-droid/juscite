@@ -204,7 +204,14 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
     const permission = await ctx.runtime.checkAccess(true);
     if (!permission.ok) throw new Error(permission.error || 'access_step_up_required');
-    ctx.mcpConfiguration.set(requireString(payload, 'content'));
+    if (payload && typeof payload === 'object' && 'preset' in payload && payload.preset === 'cua-driver' &&
+        'enabled' in payload && typeof payload.enabled === 'boolean') {
+      ctx.mcpConfiguration.setComputerUse(payload.enabled);
+      if (!payload.enabled) {
+        const stopped = await ctx.runtime.request('/v1/runtime/mcp/refresh', 'POST', JSON.stringify({ action: 'stop-disabled', serverId: 'cua-driver' }));
+        if (!stopped.ok || JSON.parse(stopped.body).stopped !== 'cua-driver') throw new Error('已保存停用配置，但未能确认当前连接停止。请立即取消当前任务并退出应用。');
+      }
+    } else ctx.mcpConfiguration.set(requireString(payload, 'content'));
     return { ok: true, path: ctx.mcpConfiguration.path, nativeAudit: await recordNative('shell.mcp-configuration.changed', 'mcp') };
   });
   put('deepseek:config:open-dir', async () => {
