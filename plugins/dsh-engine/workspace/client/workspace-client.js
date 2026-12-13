@@ -1,4 +1,5 @@
 import { BrowserControls } from './browser-controls.js'
+import {SecurityEvents} from './security-forensics.js'
 import { SharingPanel } from './SharingPanel.js'
 import { PublicUploadPage } from './public-upload.js'
 import { FinanceSortPage, ReportsPage } from './finance-pages.js'
@@ -175,6 +176,7 @@ import { Recording } from './voice/audio.ts'
       !state?.enabled && state && view === 'summary' && button('设置访问保护', () => { setForm({}); setView('setup') }),
       state?.authenticated && view === 'summary' && h(React.Fragment, null,
         h('p', { style: { marginTop: 12 } }, '当前账户：' + state.username + ' · ' + (state.stepUp ? '提权有效' : '敏感操作须重新验证')),
+        state.stepUp&&(state.teamRole?['admin','owner'].includes(state.teamRole):state.localOwner)&&h(SecurityEvents,{request:homeRequest,expiresAt:state.stepUpExpiresAt,key:state.stepUpExpiresAt}),
         button('账户与安全', () => { setView('account'); setForm({}) }), button('重新验证敏感操作', () => { setView('stepup'); setForm({}) }), button('退出登录', () => run('logout', {}))),
       view === 'setup' || view === 'recover' ? button('返回', () => { setView('summary'); setForm({}); setChallenge(null) }) : null,
       view !== 'summary' && view !== 'account' && h('label', { style: { display: 'block', marginTop: 12 } }, h('input', { type: 'checkbox', checked: showPassword, onChange: e => setShowPassword(e.target.checked) }), ' 显示本次输入的口令'))
@@ -917,6 +919,29 @@ import { Recording } from './voice/audio.ts'
     const [caseId,setCase]=useState(initialCase||''),[docs,setDocs]=useState([]),[ids,setIds]=useState([])
     const [id,setId]=useState(''),[a,set]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false)
     const [draft,setDraft]=useState(null),[executing,setExecuting]=useState(false),[source,setSource]=useState(null)
+    const [reconnecting,setReconnecting]=useState(false)
+    useEffect(()=>{
+      if(!a?.run||!a.running||!id)return
+      let live=true,timer,cursor=a.run.sequence
+      async function poll(){
+        try{
+          const value=await complianceRequest('assessment',{id,action:'reconnect',runId:a.run.runId,afterSequence:cursor})
+          if(!live)return
+          const {events,run}=value.assessment
+          if(events.length||run.status!=='running'){
+            const latest=await complianceRequest('assessment',{id,action:'get'})
+            if(!live)return
+            cursor=latest.assessment.run.sequence
+            set(latest.assessment)
+          }
+          setReconnecting(false);setError('')
+          if(run.status!=='running')return
+        }catch(e){if(!live)return;setReconnecting(true);setError(e.message)}
+        timer=setTimeout(poll,1000)
+      }
+      void poll()
+      return()=>{live=false;clearTimeout(timer)}
+    },[id,a?.run?.runId,a?.running])
     useEffect(()=>{
       if(!executing)return
       let live=true
@@ -940,7 +965,7 @@ import { Recording } from './voice/audio.ts'
       setBusy(true);setError('')
       try{
         const {assessment:value}=await complianceRequest('assessment',{action,id,...extra})
-        if(action==='stop')return
+        if(action==='stop'){setBusy(false);set((await complianceRequest('assessment',{id,action:'get'})).assessment);return}
         set(value);setCase(value.caseId);setId(value.id||extra.id||id);setIds(value.materials.map(m=>m.id))
         if(['get','create'].includes(action))await load()
         return true
@@ -978,8 +1003,12 @@ import { Recording } from './voice/audio.ts'
         button(id?'更新材料及版本':'创建评估',()=>call(id?'materials':'create',{caseId,documentIds:ids}),busy||!!draft||!ids.length)),
       error&&h('p',{role:'alert'},error),a&&h('div',null,
         h('p',null,'分析：'+(a.analysis==='completed'?'已完成':'部分完成 / 待核')+' ｜ 规则符合候选得分：'+(a.score??'未知')+' ｜ 法律适用核验：UNKNOWN'),
-        button('新增规则',()=>edit('rules')),button('新增问题',()=>edit('questions')),button('执行待查项',()=>call('execute')),
-        executing&&button('停止评估',()=>call('stop'),false),button('刷新',()=>call('get')),button('生成阶段报告',()=>call('report')),
+        button('新增规则',()=>edit('rules')),button('新增问题',()=>edit('questions')),button('执行待查项',()=>call('start',{requestKey:crypto.randomUUID()}),busy||a.running||!!draft),
+        a.run&&h('section',{'aria-label':'逐项运行记录'},
+          h('p',null,'事件序号 '+a.run.sequence+' · '+a.run.status+' · 已完成 '+a.run.done+'/'+a.run.total+' · 失败 '+a.run.failed+(reconnecting?' · 断线重连中':'')),
+          a.run.details.map(r=>h('p',{key:r.id},r.id+' · '+r.status+(r.error?' · '+r.error:''))),
+          ['interrupted','partial','cancelled'].includes(a.run.status)&&button('仅重试未完成项',()=>call('retry',{runId:a.run.runId,sourceRevision:a.run.sourceRevision}))),
+        (executing||a.running)&&button('停止评估',()=>call('stop',{runId:a.run?.runId}),false),button('刷新',()=>call('get')),button('生成阶段报告',()=>call('report')),
         a.reportId&&button('打开阶段报告',()=>openSource({id:a.reportId})),
         source&&h('aside',null,h('h3',null,source.title+' v'+source.revision),button('关闭原文',()=>setSource(null)),h('pre',{style:{whiteSpace:'pre-wrap'}},source.content)),
         [...a.rules,...a.questions].map(row=>h('article',{key:row.id},

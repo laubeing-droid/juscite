@@ -35,7 +35,7 @@
     "selected-materials.js",
     "documents.js",
     "profile-preferences.js",
-    "access.js",
+    "access.js", "security-events.js",
     "commands.js",
     "code-execution.js",
     "code/**",

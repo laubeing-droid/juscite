@@ -9088,3 +9088,407 @@ section('P13-W180', '日期间隔、金额普通读法和财务大写', async ()
     assert.equal(result.failed,0,JSON.stringify(result))
   }finally{await rig.close()}
 })
+
+section('P13-W101','安全账、媒体取证与合规续跑',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync,mkdirSync,truncateSync,statSync,readdirSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  async function until(get,test,limit=30000){
+    const deadline=Date.now()+limit
+    let value
+    do{value=await get();if(test(value))return value;await delay(60)}while(Date.now()<deadline)
+    throw Error('X101 timeout '+JSON.stringify(value).slice(0,500))
+  }
+  let denied=false,n=0,interrupts=0,turns=[],docId,hang=true,bad=false
+  const rig=await absorbRig({plugins:['cases','workspace','docs'],domain:'workspace',async extra(req,res,url){
+    if(denied&&url.pathname==='/v1/dsh/plugin-api/api/juscite-cases/access/check'){
+      res.writeHead(200,{'content-type':'application/json'});res.end('{"allowed":false}');return true
+    }
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    const parts=url.pathname.split('/')
+    const send=data=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+    if(parts.length===3)return send({id:'assessment-'+(++n)})
+    if(parts.at(-1)==='interrupt'){interrupts++;return send({ok:true})}
+    if(parts.at(-1)==='turns'){
+      const chunks=[];for await(const chunk of req)chunks.push(chunk)
+      const input=JSON.parse(Buffer.concat(chunks))
+      assert.equal(input.toolPolicy,'none')
+      turns.push(input.prompt)
+      return send({turnId:'t'+n})
+    }
+    if(parts.at(-1)==='events'){
+      res.writeHead(200,{'content-type':'text/event-stream'})
+      res.write(': connected\n\n')
+      if(hang&&turns.length===3)return true
+      const text=bad?'invalid':JSON.stringify({status:'compliant',summary:'合成',reasoning:'合成依据',citations:[{quote:'合成原文',page:1,documentId:docId}]})
+      const emit=(kind,data,seq)=>res.write('data: '+JSON.stringify({threadId:parts[3],turnId:'t'+n,kind,data,seq})+'\n\n')
+      emit('assistant_text_delta',{item:{id:'output',text}},1);emit('turn_completed',{},2);res.end();return true
+    }
+    return false
+  }})
+  try{
+    const api=(path,body)=>rig.api(path,body)
+    const root=rig.root
+    const caseId=(await rig.api('/workbench/save',{title:'合成案不得入账',caseNo:'X101',party:'合成',our_role:'原告代理人',
+      case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    const {pathToFileURL}=await import('node:url')
+    const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const ocrOwner=join(rig.repo,'plugins/dsh-engine/workspace')
+    const workerRoot=join(rig.root,'slow-ocr');mkdirSync(workerRoot)
+    const adapter=readFileSync(join(ocrOwner,'intake-document.js'),'utf8').replace("from './extract.mjs'","from '"+pathToFileURL(join(ocrOwner,'extract.mjs')).href+"'")
+      .replace("from './material-jobs.js'","from '"+pathToFileURL(join(ocrOwner,'material-jobs.js')).href+"'")
+    writeFileSync(join(workerRoot,'intake-document.mjs'),adapter)
+    writeFileSync(join(workerRoot,'intake-document-worker.py'),'import sys,time\nsys.stdin.read()\ntime.sleep(115)\n')
+    const orig=join(workerRoot,'original.txt')
+    writeFileSync(orig,'合成原文不得替换')
+    const currentPython=process.env.JUSCITE_OFFICE_PYTHON
+    process.env.JUSCITE_OFFICE_PYTHON=officeRuntime().python
+    const {runOcrWorker}=await import(pathToFileURL(join(workerRoot,'intake-document.mjs')))
+    const begin=Date.now()
+    const slow=runOcrWorker({mode:'ocr',source:orig}).then(()=>({success:true}),e=>({error:e.code,elapsed:Date.now()-begin}))
+    if(currentPython===undefined)delete process.env.JUSCITE_OFFICE_PYTHON;else process.env.JUSCITE_OFFICE_PYTHON=currentPython
+    const documentIds=[]
+    for(let i=0;i<3;i++)documentIds.push((await rig.api('/documents/create',{caseId,title:'合成'+i,content:'合成原文'+i},'docs')).document.id)
+    docId=documentIds[0]
+    const path='/compliance/assessment'
+    const submit=async body=>(await api(path,body)).assessment
+    const {id}=await submit({action:'create',caseId,documentIds})
+    const assess=(action,extra={})=>submit({action,id,...extra})
+    for(let i=1;i<=3;i++)await assess('upsert',{kind:'rules',text:'规则'+i})
+    const key={requestKey:'synthetic-101'}
+    const [first,second]=await Promise.all([assess('start',key),assess('start',key)])
+    const runId=first.run.runId
+    assert.equal(runId,second.run.runId)
+    assert.equal((await rig.request(path,{id,action:'start',requestKey:'other-key'})).status,409)
+    assert.equal((await rig.request(path,{id,action:'start',project_id:'x',workspace_id:'y'})).status,400)
+    const seen=await until(()=>assess('reconnect',{runId}),v=>v.run.done===2&&turns.length===3)
+    assert.equal(seen.events.filter(e=>e.action==='done').length,2)
+    assert.equal(new Set(seen.events.map(e=>e.sequence)).size,seen.events.length)
+    assert.equal((await assess('reconnect',{runId,afterSequence:seen.sequence})).events.length,0)
+    assert.equal((await assess('start',key)).duplicate,true)
+    await assess('stop',{runId})
+    assert.equal(interrupts,1)
+    denied=true
+    for(const action of ['get','retry','reconnect'])assert.equal((await rig.request(path,{id,action,runId})).status,403)
+    denied=false
+    const cancelled=await assess('reconnect',{runId,afterSequence:seen.sequence})
+    assert.deepEqual(cancelled.events.map(e=>e.action),['cancelled'])
+    assert.equal(cancelled.run.status,'cancelled')
+    assert.equal(cancelled.run.done,2)
+    assert.equal(turns.length,3)
+    await rig.reopen()
+    hang=false;bad=true
+    await assess('retry',{runId})
+    const partial=await until(()=>assess('reconnect',{runId}),v=>v.run.status!=='running')
+    assert.deepEqual([partial.run.status,partial.run.done,partial.run.failed,partial.run.total],['partial',2,1,3])
+    assert.equal(turns.length,4)
+    assert.equal((await rig.request(path,{id,action:'retry',runId,sourceRevision:'obsolete'})).status,409)
+    assert.equal((await assess('execute',key)).duplicate,true)
+    assert.equal(turns.length,4)
+    bad=false
+    await assess('retry',{runId})
+    const done=await until(()=>assess('reconnect',{runId}),v=>v.run.status==='completed')
+    assert.equal(done.run.done,3)
+    assert.equal(turns.length,5)
+    assert.equal(turns.filter(v=>v.includes('规则1')).length,1)
+    assert.equal(turns.filter(v=>v.includes('规则2')).length,1)
+    const response=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-workspace/compliance/progress?'+new URLSearchParams({id,runId,afterSequence:seen.sequence}))
+    assert.equal(response.status,200)
+    const seqs=[...(await response.text()).matchAll(/^id: (\d+)/gm)].map(m=>Number(m[1]))
+    assert.deepEqual(seqs,done.events.filter(e=>e.sequence>seen.sequence).map(e=>e.sequence))
+    assert.equal((await assess('start',key)).duplicate,true)
+    assert.equal(turns.length,5)
+    console.log('PASS durable review, Pi interrupted, 2 checkpoints, partial, retry, exact SSE replay, calls='+turns.length)
+    const videoRoot=join(rig.repo,'plugins/dsh-engine/workspace/video')
+    const ffmpeg=join(videoRoot,'vendor/ffmpeg/win32-x64/ffmpeg.exe')
+    const make=(source,args,file)=>{
+      const result=spawnSync(ffmpeg,['-nostdin','-y','-v','error','-f','lavfi','-i',source,...args,join(root,file)],
+        {windowsHide:true,encoding:'utf8',timeout:60000})
+      assert.equal(result.status,0,result.stderr)
+      return join(root,file)
+    }
+    const image=make('color=green:s=64x64',['-frames:v','1'],'图像.png')
+    const audio=make('sine=frequency=300:duration=1',[],'声音.wav')
+    const video=make('testsrc2=s=64x64:r=10:d=1.2',['-vf','setpts=if(lt(N\\,6)\\,N\\,6+(N-6)*2)/(10*TB)','-fps_mode','vfr','-c:v','mpeg4'],'变速.mp4')
+    const big=make('color=blue:size=16x16:rate=60',['-frames:v','90000','-c:v','mpeg4','-threads','1'],'九万帧.mp4')
+
+    const route='/video/forensics/'
+    const start=async(kind,filePath,frames=6)=>{
+      const reply=await rig.request(route+'start',{kind,filePath,frames})
+      assert.equal(reply.status,202,JSON.stringify(reply.body))
+      assert.equal(reply.body.job.status,'running')
+      const {runId}=reply.body
+      assert.deepEqual(readFileSync(join(process.env.JUSCITE_DATA_DIR,'forensics',runId,reply.body.job.source.file)),readFileSync(filePath))
+      return runId
+    }
+    const status=async id=>(await api(route+'status?id='+id)).job
+    const finish=id=>until(()=>status(id),job=>job.status!=='running')
+    for(const [kind,size,ext] of [['audio',50,'wav'],['image',20,'png'],['video',200,'mp4']]){
+      const filePath=join(root,'limit.'+ext)
+      writeFileSync(filePath,'')
+      truncateSync(filePath,size*1024*1024+1)
+      assert.equal((await rig.request(route+'start',{kind,filePath,frames:6})).body.error,'forensic_size_limit')
+    }
+    for(const frames of [0,7,96,240,'6'])assert.equal((await rig.request(route+'start',{kind:'video',filePath:video,frames})).body.error,'forensic_sample_invalid')
+    const pair=await Promise.all([start('video',video),start('audio',audio,12)])
+    const full=await rig.request(route+'start',{kind:'image',filePath:image})
+    assert.equal(full.status,409)
+    const [v,audioRun]=await Promise.all(pair.map(finish))
+    const img=await finish(await start('image',image,24))
+    for(const job of [v,audioRun,img]){
+      assert.equal(job.error,'model_missing',JSON.stringify(job))
+      assert.equal(job.status,'failed')
+      assert.equal(job.source.derived,false)
+      assert.ok(job.artifacts.length>0)
+      for(const item of job.artifacts){assert.equal(item.derived,true);assert.equal(item.source,job.source.href)}
+    }
+    assert.deepEqual(v.artifacts.map(a=>a.frameIndex),[0,2,4,7,9,11])
+    assert.deepEqual(v.artifacts.map(a=>Math.round(a.timeMs)),[0,200,400,800,1200,1600])
+    const jpg=await api(route+'file?id='+v.runId+'&index=0&offset=0')
+    assert.equal(Buffer.from(jpg.data,'base64').subarray(0,2).toString('hex'),'ffd8')
+    assert.equal((await finish(await start('video',big))).error,'forensic_frame_limit')
+    const cancelledId=await start('video',video,12)
+    const stopped=(await api(route+'cancel',{id:cancelledId})).job
+    assert.equal(stopped.status,'cancelled')
+    await delay(250)
+    assert.deepEqual((await status(cancelledId)).artifacts,stopped.artifacts)
+    const dir=join(process.env.JUSCITE_DATA_DIR,'forensics')
+    const broken='1'.repeat(24)
+    mkdirSync(join(dir,broken));writeFileSync(join(dir,broken,'job.json'),'{broken')
+    assert.equal((await api(route+'jobs')).jobs.find(r=>r.runId===broken).error,'forensic_record_corrupt')
+    const {createVideoService}=await import('../plugins/dsh-engine/workspace/video.js')
+    const runDetector=async(opts)=>{
+      const service=createVideoService({dataDir:join(root,'isolated-'+crypto.randomUUID()),video:opts})
+      try{
+        const {runId}=await service.forensics.start({kind:'image',filePath:image})
+        return await until(()=>service.forensics.read(runId),job=>job.status!=='running')
+      }finally{await service.close()}
+    }
+    assert.equal((await runDetector({forensicTimeoutMs:1})).error,'forensic_timeout')
+    let entered=false
+    const slowModel=await runDetector({forensicTimeoutMs:12000,forensicInference:async()=>{entered=true;return new Promise(()=>{})}})
+    assert.ok(entered)
+    assert.equal(slowModel.error,'forensic_timeout')
+    assert.equal((await runDetector({forensicInference:async()=>({status:'completed',verified:false,scores:[.1]})})).error,'model_output_invalid')
+    assert.equal((await runDetector({forensicInference:async({samples})=>({status:'completed',verified:true,scores:samples.map(()=>.2)})})).status,'completed')
+    console.log('PASS media 3 kinds, size and index bounds, VFR',v.artifacts.map(x=>x.timeMs),'missing model, synthetic inference, cancel, two slots, 90k frames and timeout')
+    const statePath=join(process.env.JUSCITE_DATA_DIR,'data-compliance/tasks',id,'task_state.json')
+    const mediaState=join(dir,v.runId,'job.json')
+    const state=JSON.parse(readFileSync(statePath,'utf8'))
+    state.status='running';state.assessment.running=true;state.assessment.run.status='running'
+    writeFileSync(statePath,JSON.stringify(state))
+    writeFileSync(mediaState,JSON.stringify({...v,status:'running'}))
+    await rig.reopen()
+    assert.equal((await status(v.runId)).status,'interrupted')
+    assert.equal((await status(v.runId)).artifacts.length,6)
+    assert.equal((await assess('reconnect',{runId})).run.status,'interrupted')
+    assert.equal(turns.length,5)
+    await assess('retry',{runId})
+    await until(()=>assess('reconnect',{runId}),v=>v.run.status==='completed')
+    assert.equal(turns.length,5)
+    assert.equal((await rig.request('/compliance/tasks',{mode:'review',file:{name:'limit.txt',dataBase64:Buffer.alloc(20*1024*1024+1).toString('base64')}})).body.error,'compliance_file_invalid')
+    const {completeTurn}=await import('../plugins/dsh-engine/workspace/research/pi-adapter.js')
+    for(let i=0;i<31;i++)assert.equal((await completeTurn({prompt:'合成轮'+i,toolPolicy:'none',timeoutMs:5000})).status,'completed')
+    for(let i=0;i<3;i++){await delay(500);assert.equal((await assess('reconnect',{runId})).run.done,3)}
+    console.log('PASS interrupted staging, no automatic replay, 20MiB+1 refusal, 31 local turns and 500ms polls')
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(3)
+     const grants=async (path,body,cookie)=>{
+       const route=rig.host.connectionFetchResolve('/api/juscite-workspace/access/'+path)
+       const res=await route.fetch(new Request('http://127.0.0.1/api/juscite-workspace/access/'+path,{method:'POST',body:JSON.stringify(body),
+       headers:{'content-type':'application/json',...(cookie?{cookie}:{})}}))
+       assert.equal(res.status,200,await res.text())
+       return res.headers.get('set-cookie')?.split(';')[0]
+     }
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+
+     assert.deepEqual(await launch(3),first)
+     await legacy()
+     const click=name=>page.getByRole('button',{name,exact:true}).click()
+
+
+     await page.getByText('取证检测',{exact:true}).click()
+     await page.getByLabel('采样帧').selectOption({label:'12'})
+     await page.getByText(/model_missing/).first().waitFor()
+     await mount('workspace-compliance')
+     await page.getByLabel('评估作业').selectOption(id)
+     await page.getByText(/事件序号.*completed/).first().waitFor()
+     const password='SyntheticUi-101'
+     const token=await grants('setup',{username:'security-ui',password,confirmPassword:password})
+     await grants('step-up',{currentPassword:password},token)
+     await page.route('**/api/juscite-workspace/**',async route=>{
+       const u=new URL(route.request().url())
+       const path=u.pathname.replace('/v1/dsh/plugin-api','')
+       if(path.endsWith('/access/status')||path.endsWith('/security-events')){
+         const res=await rig.host.connectionFetchResolve(path).fetch(new Request(u,{headers:{cookie:token}}))
+         return route.fulfill({status:res.status,json:await res.json()})
+       }
+       return route.fallback()
+     })
+     await mount('juscite-workspace-profile')
+     await page.getByText('安全事件',{exact:true}).click()
+     await page.getByText('access.step-up',{exact:true}).first().waitFor()
+     await grants('disable',{currentPassword:password},token)
+     assert.deepEqual(errors,[])
+     console.log('PASS real loader 3-0-3, security, forensic and assessment views')
+   }finally{await browser.close()}
+  }
+  await lifecycle(rig)
+    const {createWalls}=await import('../plugins/dsh-engine/cases/walls.js')
+    const prefix='/api/juscite-workspace/'
+    const call=async(path,body,cookie)=>{
+      const route=rig.host.connectionFetchResolve(prefix+path.split('?')[0])
+      assert.ok(route,path)
+      const response=await route.fetch(new Request('http://127.0.0.1'+prefix+path,{
+        headers:{'content-type':'application/json',...(cookie?{cookie}:{})},method:body?'POST':'GET',body:body&&JSON.stringify(body)}))
+      return {code:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]}
+    }
+    const ok=async(path,body,cookie)=>{
+      const reply=await call(path,body,cookie)
+      assert.equal(reply.code,200,path+' '+(reply.data.error||reply.data.code))
+      return reply
+    }
+    const password='Synthetic#101x'
+    const login={username:'owner101',password,confirmPassword:password}
+    assert.equal((await call('security-events')).code,403)
+    const owner=await ok('access/setup',login)
+    const cookie=owner.cookie
+    assert.equal((await call('security-events',null,cookie)).code,403)
+    await ok('access/step-up',{currentPassword:password},cookie)
+    const readEvents=async(q='')=>(await ok('security-events'+q,null,cookie)).data
+    assert.equal((await call('access/login',{username:login.username,password:'NEVER_STORE_101'})).code,401)
+    assert.ok((await readEvents()).events.some(e=>e.event_type==='access.login'&&e.outcome==='denied'))
+    const ownerId=(await ok('access/status',null,cookie)).data.principalId
+    const team=(path,body)=>ok('team/'+path,body,cookie)
+    await team('enable',{email:'synthetic-owner@example.invalid'})
+    const member={action:'register',role:'member',email:'synthetic-member@example.invalid',displayName:'合成成员',username:'member101',password,confirmPassword:password}
+    const created=await team('members',member)
+    const userId=created.data.id
+    const memberCookie=(await ok('access/login',member)).cookie
+    await ok('access/step-up',{currentPassword:password},memberCookie)
+    assert.equal((await call('security-events',null,memberCookie)).code,403)
+    const resource={kind:'case',resourceId:caseId}
+    await team('grants',{...resource,action:'register'})
+    await team('grants',{...resource,action:'grant',principalId:userId,role:'viewer'})
+    const ledger=new DatabaseSync(join(process.env.JUSCITE_DATA_DIR,'modules/team-access.sqlite'))
+    const registry=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      const {write,breakGlass,active}=createWalls(registry)
+      const actor={admin:true,stepUp:true,local:false,principalId:ownerId}
+      const input={caseId,insiders:[userId],reason:'这是绝不可进安全账的合成破窗理由'}
+      write(actor,input,'set')
+      const decline=()=>ledger.exec("CREATE TRIGGER refuse BEFORE INSERT ON security_events BEGIN SELECT RAISE(ABORT,'synthetic');END;")
+      decline()
+      const file=join(process.env.JUSCITE_DATA_DIR,'access-protection/account.json')
+      const before=readFileSync(file)
+      const attempted=await call('access/password',{currentPassword:password,password:'NewPassword-101',confirmPassword:'NewPassword-101'},cookie)
+      assert.equal(attempted.data.error,'security_event_write_failed')
+      assert.deepEqual(readFileSync(file),before)
+      assert.throws(()=>breakGlass(actor,input),/security_event_write_failed/)
+      assert.equal(active(caseId,ownerId),undefined)
+      const revoke={...resource,principalId:userId,action:'revoke'}
+      const rejected=await call('team/grants',revoke,cookie)
+      assert.equal(rejected.data.code,'security_event_write_failed')
+      assert.equal(ledger.prepare('SELECT role FROM resource_acls WHERE principalId=?').get(userId).role,'viewer')
+      ledger.exec('DROP TRIGGER refuse')
+      registry.exec("CREATE TRIGGER fail_wall BEFORE INSERT ON walls_audit BEGIN SELECT RAISE(ABORT,'failed-wall');END")
+      assert.throws(()=>breakGlass(actor,input),/failed-wall/)
+      assert.equal(active(caseId,ownerId),undefined)
+      assert.ok(!(await readEvents()).events.some(e=>e.event_type==='wall.break-glass'))
+      registry.exec('DROP TRIGGER fail_wall')
+      breakGlass(actor,input)
+      assert.ok(active(caseId,ownerId)>Date.now())
+      write(actor,input,'revoke')
+      await team('grants',revoke)
+      assert.equal(ledger.prepare('SELECT role FROM resource_acls WHERE principalId=?').get(userId),undefined)
+      assert.equal(registry.prepare('DELETE FROM cases WHERE id=?').run(caseId).changes,1)
+      const selected=await readEvents('?caseId='+caseId)
+      assert.ok(selected.events.every(e=>e.case_ref===caseId))
+      for(const kind of ['wall.break-glass','wall.revoke','team.revoke'])assert.ok(selected.events.some(e=>e.event_type===kind),kind)
+      assert.doesNotMatch(JSON.stringify((await readEvents()).events),/合成案|合成原文|破窗理由|NEVER_STORE|Synthetic#|member101|owner101|example.invalid/)
+      assert.equal((await call('security-events?before=bad',null,cookie)).code,400)
+      ledger.exec('ALTER TABLE security_events RENAME TO missing_security_events')
+      assert.equal((await call('security-events',null,cookie)).data.error,'security_event_read_failed')
+      ledger.exec('ALTER TABLE missing_security_events RENAME TO security_events')
+      console.log('PASS security login, step-up, role, credentials, grant, rollback, break glass and delete')
+    }finally{ledger.close();registry.close()}
+    const ocr=await slow
+    assert.equal(ocr.error,'intake_ocr_timeout',JSON.stringify(ocr))
+    assert.ok(ocr.elapsed>=89000)
+    assert.equal(readFileSync(orig,'utf8'),'合成原文不得替换')
+    console.log('PASS 90s worker timeout and original retained, ms='+ocr.elapsed)
+
+  }finally{await rig.close()}
+})

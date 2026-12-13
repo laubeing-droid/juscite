@@ -45,6 +45,7 @@ import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
+import {createSecurityEvents,mountSecurityEventRoutes} from './security-events.js'
 import { mountAccessRoutes } from './access.js'
 import { mountSharingRoutes, mountExchange } from './sharing.js'
 import { mountDepartureRoutes } from './departure.js'
@@ -765,7 +766,8 @@ export function apply(ctx, config = {}) {
   // 未配置时不传 sendSms（access.js 具名 access_sms_unavailable）。token 取自 keychain。
   const accessSms = config.accessSms
   const team = createTeamAccessService({dataDir:process.env.JUSCITE_DATA_DIR})
-  const access = mountAccessRoutes(ctx, { team, dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain,
+  const securityEvents=createSecurityEvents({team})
+  const access = mountAccessRoutes(ctx, { team, securityEvents, dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain,
     ...(accessSms?.endpoint ? { sendSms: async (phone, text) => {
       ctx.connection.assertOutbound(new URL(accessSms.endpoint).hostname)
       const token = await ctx.keychain.get('workspace.access.sms.token')
@@ -776,6 +778,7 @@ export function apply(ctx, config = {}) {
       return response
     } } : {}) })
   mountTeamRoutes(ctx,team,access)
+  mountSecurityEventRoutes(ctx,securityEvents,access,team)
   mountSharingRoutes(ctx,team,access,loopback)
   mountDepartureRoutes(ctx,team,access,loopback)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)

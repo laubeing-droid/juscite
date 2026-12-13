@@ -25,7 +25,7 @@ function objectOf(input) {
 export function createTeamAccessService({dataDir}) {
   const directory = join(resolve(dataDir),'modules')
   const file = join(directory,'team-access.sqlite')
-  let db, keys, closed = false
+  let db, keys, securityRecorder, securityRoute, closed = false
   const extensions=new Map()
   const context=()=>({disableAccount,get,all,run,member,register,audit,resource,roleFor,allowed,grant,required,emailOf,fail,
     schema:sql=>db.exec(sql), objectOf, transaction})
@@ -87,6 +87,12 @@ export function createTeamAccessService({dataDir}) {
     return member(id)
   }
   function audit(actor,action,details={},before=null,after=null,result='ok') {
+    if(securityRecorder&&/^(enable|disable|role|register|grant|leave|policy|private\.(permit|open|close)|key\.(create|revoke|delete)|invite\.revoke|guest\.(issue|revoke)|group\.(add|remove|delete))$/.test(action)){
+      const revoke=action==='grant'&&!after?.role
+      securityRecorder({eventType:'team.'+(revoke?'revoke':action),actor:actor.id,route:securityRoute,
+        resourceId:details.resourceId??before?.id??after?.id??after?.principalId,
+        caseId:details.kind==='case'?details.resourceId:details.caseId})
+    }
     run('INSERT INTO audit_events VALUES(NULL,?,?,?,?,?,?,?,?,?)',action,details.kind??null,details.resourceId??null,
       actor.id,typeof details.declaredAuthor==='string'?details.declaredAuthor.slice(0,128):null,
       JSON.stringify(before),JSON.stringify(after),result,Date.now())
@@ -145,6 +151,7 @@ export function createTeamAccessService({dataDir}) {
     if (route==='enable' && (!session.localOwner || !session.stepUp)) fail('access_step_up_required',403)
     if (!open(route==='enable')) fail('team_not_configured',404)
     return transaction(()=>{
+      securityRoute=route
       const prefs = config()
       const write = method==='POST'
       if (route==='enable') {
@@ -401,6 +408,8 @@ export function createTeamAccessService({dataDir}) {
 
   return {
     dispatch, config,
+    securityConnection() { open(true);return db },
+    securityRecorder(record) { securityRecorder=record },
     extend(factory) {
       const handlers=factory(context())
       for(const [name,handler] of Object.entries(handlers)) extensions.set(name,handler)

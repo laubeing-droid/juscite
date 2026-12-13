@@ -3902,3 +3902,9 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 - upstream-doc-tools 20261206_克隆/upstream-doc-tools/apps/desktop-upstream-doc-tools/src/main/claw-runtime.ts 940–976 和 claw-runtime-helpers.ts 325–343 仅比对产物发送意图。根 LICENSE 为 PolyForm Noncommercial 1.0.0，未取代码。workspace/channels.js 只取明确选择的当前版本与绑定消息，禁止回捞历史附件。
 - workspace/channels/feishu.js 独立对接注册与 IM 字段。参考 https://github.com/larksuite/cli/blob/main/internal/auth/app_registration.go 与 paths.go（MIT）、https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/list 及同目录消息与文件协议。
 - workspace/channels/worker.js 仅参照 https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md 与 https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md 的协议。微信收件，QQ 机器人凭据授权后发文本，飞书收件与逐件文本及附件发送。默认关闭，需逐项人工同意。协议核对与合成回执不代表生产可用。
+
+## P13-W101 本机安全事件、取证运行与规则评估
+
+- A0214 对照 vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370 的 app/storage/db.py record_security_event（MIT，刘勇 2026）。workspace/security-events.js 保留最少安全事件字段、独立表和无级联语义，授权变更写入失败时拒绝操作。在现 team-access、access、cases/walls.js 事务处独立实现，文件与密钥写失败沿原服务回滚，不保证跨文件断电原子。
+- A0262 对照 legal-reasoning e387a4f7b6b219a276e4b65fcb1deac7619f1cc1 的 backend/app/api/local_forensics.py、services/forensic_runs.py 与 aigc_sampling.py。未见仓库级授权，THIRD-PARTY-NOTICE.md 另列特定模型和示范素材限制。workspace/video/forensics/runs.js、aigc_sampling.py 依现 Node、FFmpeg、OpenCV 与视频 worker 独立实现，未并入上游代码、模型、样例。P07-W12 权重、标签及推理须另验；缺模型明示 model_missing。
+- A0323 对照 case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a 的 backend/src/modules/compliance/compliance.routes.ts 与 compliance.service.ts（AGPL-3.0）的开始、重连、停止和互斥范围语义。沿本仓 workspace/compliance.js、completeTurn 与逐项报告独立实现，无外部代码。A0631 对照 mike 72266139d777539ca8404b815402b87b19760d92 的 backend/src/app.ts（MIT），仅回归本机限速与既有资源阈值，未引入远端分道、密钥或存储服务。

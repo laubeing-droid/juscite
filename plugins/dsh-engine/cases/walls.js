@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { NamedApiError } from './index.js'
 
 const missing = () => new NamedApiError('not_found','案件不存在',404)
@@ -29,8 +31,13 @@ export function createWalls(db) {
     if (actor.local) throw new NamedApiError('local_single_user','单人模式不提供人员隔离',409)
     if (!actor.admin || !actor.stepUp) throw deny()
     const {caseId,reason,insiders}=input, id=actor.principalId
-    db.exec('BEGIN IMMEDIATE')
+    const ledger=process.env.JUSCITE_DATA_DIR&&join(process.env.JUSCITE_DATA_DIR,'modules','team-access.sqlite')
+    const eventError=()=>new NamedApiError('security_event_write_failed','security_event_write_failed',503)
+    if(!ledger||!existsSync(ledger))throw eventError()
+    try{db.prepare('ATTACH DATABASE ? AS auth_ledger').run(ledger)}
+    catch{throw eventError()}
     try {
+      db.exec('BEGIN IMMEDIATE')
       const previous=wall(caseId)
       if (!previous && action!=='set') throw missing()
       if (typeof reason!=='string' || [...reason.trim()].length<(action==='break-glass'?10:4)) throw new NamedApiError('validation_error','破窗理由至少十字，其他管理理由至少四字')
@@ -48,11 +55,16 @@ export function createWalls(db) {
         } else db.prepare('DELETE FROM case_walls WHERE case_id=?').run(caseId)
         db.prepare('UPDATE wall_grants SET revoked_at=? WHERE case_id=? AND revoked_at IS NULL').run(Date.now(),caseId)
       }
+      try{
+        db.prepare('INSERT INTO auth_ledger.security_events VALUES(NULL,?,?,?,?,?,?,?,?)')
+          .run('wall.'+action,'ok',id,caseId,caseId,Date.now(),'/api/juscite-cases/walls/'+action,null)
+      }catch{throw eventError()}
       db.prepare('INSERT INTO walls_audit(case_id,actor,action,expires_at,stamp,before_json,after_json) VALUES(?,?,?,?,?,?,?)')
         .run(caseId,id,action,expiresAt,Date.now(),previous?.insider_principals_json??null,wall(caseId)?.insider_principals_json??null)
       db.exec('COMMIT')
       return {caseId,expiresAt,audit:'walls_audit'}
-    } catch(error) {db.exec('ROLLBACK');throw error}
+    } catch(error) {if(db.isTransaction)db.exec('ROLLBACK');throw error}
+    finally{db.exec('DETACH DATABASE auth_ledger')}
   }
   // Compare the underlying parties, not the display label or a caller's old scan.
   function facts(id) {

@@ -1,4 +1,5 @@
 /** Video is a workspace business plugin. Runtime supplies only the existing HTTP/tool host. */
+import {createForensicRuns} from './video/forensics/runs.js'
 import {mediaSettings} from './video/media-settings.js'
 import {audioTypes,imageTypes,processAudio,processImage,testVision} from './video/media-jobs.js'
 import { createLedgerHost } from './video/ledger-host.js'
@@ -143,8 +144,9 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
     if (activeStates.has(task.status)) { task.status = 'interrupted'; task.message = '上次进程已中断；已有产物保留，可重试'; task.updatedAt = now(); const attempt = task.attempts.at(-1); if (attempt?.status === 'running') { attempt.status = 'interrupted'; attempt.finishedAt = task.updatedAt } write(task) }
   }
   const comparison = createVideoComparison({read, write, directory, checkSource, active, fail, closed:()=>closed})
+  const forensics=createForensicRuns({dataDir,video,acceptVideo:isSupportedVideoExt,fail})
   const service = {
-    comparison,
+    comparison,forensics,
     environment,
     list: () => ({ jobs: readdirSync(jobsDir).filter(id => idPattern.test(id)).map(id => dto(read(id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }),
     status: id => ({ job: dto(read(id)) }),
@@ -206,7 +208,7 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
     source(id) { const task = read(id), info = checkSource(task); return { path: task.sourcePath, fileName: task.fileName, type: audioTypes[extname(task.fileName).toLowerCase()]||imageTypes[extname(task.fileName).toLowerCase()]||videoMimeTypeOf(extname(task.fileName)), size: info.size } },
     bindSource(input) { const task = read(input.id); if (typeof input.filePath !== 'string' || !isAbsolute(input.filePath)) fail('video_source_required', '请手动重新选择原视频'); const path = realpathSync(input.filePath), normalize = value => process.platform === 'win32' ? value.toLowerCase() : value; if (normalize(path) !== normalize(task.sourcePath)) fail('video_source_mismatch', '所选文件不是该任务的原视频；请选择同一路径下的原件', 409); checkSource(task); return { job: dto(task) } },
     async frame(id, timeMs) { const task = read(id); if(task.kind&&task.kind!=='video')fail('video_frame_unsupported','音频或单图不抽取视频帧'); checkSource(task); if (!Number.isFinite(timeMs) || timeMs < 0) fail('video_time_invalid', '视频时间无效'); const path = join(directory(id), 'preview-' + Math.round(timeMs) + '.jpg'); if (!existsSync(path)) await withVideoContext(contextFor(task), () => extractFrameAt({ filePath: task.sourcePath, outputPath: path, timeMs })); return { path, type: 'image/jpeg', fileName: 'frame-' + formatTimecode(timeMs).replaceAll(':', '-') + '.jpg' } },
-    async close() { closed = true; for (const operation of active.values()) operation.controller.abort(); await Promise.all([...active.values()].map(operation => operation.promise)) },
+    async close() { closed = true; await forensics.close(); for (const operation of active.values()) operation.controller.abort(); await Promise.all([...active.values()].map(operation => operation.promise)) },
   }
   return service
 }
@@ -220,6 +222,14 @@ export function registerVideo(ctx, options) {
   const routes = [
     ...ledger.routes,
     ...media.routes,
+    ['forensics/start',['POST'],async request=>service.forensics.start(await request.json())],
+    ['forensics/jobs',['GET'],()=>service.forensics.list()],
+    ['forensics/status',['GET'],request=>({job:service.forensics.read(new URL(request.url).searchParams.get('id'))})],
+    ['forensics/cancel',['POST'],async request=>service.forensics.cancel((await request.json()).id)],
+    ['forensics/file',['GET'],request=>{
+      const q=new URL(request.url).searchParams
+      return service.forensics.file(q.get('id'),q.get('index'),q.get('offset'))
+    }],
     ['vision/test',['POST'],async request=>{
       const {allowExternal}=await request.json()
       const snapshot=await media.snapshot(request,{visualJudge:true,allowExternal,testing:true})
@@ -248,7 +258,9 @@ export function registerVideo(ctx, options) {
     ...comparison.routes,
   ]
   for (const [path, methods, handler] of routes) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods, requestBody: 'buffered', async fetch(request) {
-    try { if(options.access)await media.owner(request); if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) fail('video_origin_rejected', '请求来源无效', 403); return Response.json({ ok: true, ...await handler(request) }, { headers: { 'cache-control': 'no-store' } }) }
+    try { if(options.access)await media.owner(request); if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) fail('video_origin_rejected', '请求来源无效', 403); const result=await handler(request)
+      if(path==='forensics/file')return result
+      return Response.json({ ok: true, ...result }, { status:path==='forensics/start'?202:200, headers: { 'cache-control': 'no-store' } }) }
     catch (error) { return Response.json({ ok: false, error: error.code || 'video_operation_failed', message: error.message }, { status: error.status || 400 }) }
   } }))
   for (const path of ['artifact', 'source', 'frame']) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods: ['GET', 'HEAD'], requestBody: 'buffered', async fetch(request) {

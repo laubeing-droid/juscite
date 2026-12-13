@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join,basename,dirname,resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { openStore } from '../runtime/dist/store/db.js'
 import { EventBus } from '../runtime/dist/server/events.js';
 import { ApprovalGate } from '../runtime/dist/server/approval-gate.js';
 import { UserInputGate } from '../runtime/dist/server/user-input-gate.js';
@@ -26,6 +27,7 @@ for (const key of ['JUSCITE_CASES_REGISTRY_ROOT', 'JUSCITE_EVIDENCE_ROOT', 'JUSC
 }
 // Prefer the existing development Python explicitly; no keys or real data roots.
 process.env.JUSCITE_OFFICE_PYTHON = process.env.JUSCITE_TEST_PYTHON || 'py';
+openStore(root).close()
 const db = new DatabaseSync(join(root, 'juscite.db'));
 db.exec("CREATE TABLE synthetic(id TEXT PRIMARY KEY, body TEXT); INSERT INTO synthetic VALUES('one','合成内容')");
 db.close();
@@ -62,10 +64,16 @@ const waitJob = async id => {
   }
   throw new Error('synthetic backup job timeout');
 };
+let primary
 try {
   await host.mountPackage(fileURLToPath(new URL('../plugins/dsh-engine/workspace', import.meta.url)));
-  check('five backup routes mounted through existing workspace package', () =>
-    assert.equal(host.connectionFetchRoutesList().filter(r => r.path.includes('/backup/')).length, 5));
+  check('five backup routes plus seven configured exit and sync routes mounted', () => {
+    const prefix='/api/juscite-workspace/backup/'
+    const names=host.connectionFetchRoutesList().filter(r=>r.path.startsWith(prefix))
+      .map(r=>r.path.slice(prefix.length)+':'+[...r.methods].sort().join(',')).sort()
+    assert.deepEqual(names,['export:POST','prepare:POST','status:GET,HEAD','cancel:POST','rollback:GET,HEAD',
+      'exit-config:GET,POST','exit:POST','sync/config:GET,POST','sync/list:POST','sync/upload:POST','sync/download:POST','sync/cancel:POST'].sort())
+  })
   const exported = await call('export', {});
   check('export returns async 202 with job and Documents target', () => {
     assert.equal(exported.status, 202); assert.match(exported.data.job, /^backup_/);
@@ -115,7 +123,17 @@ try {
   // Wait for process exit and terminal job persistence before deleting the fixture.
   await new Promise(resolve => setTimeout(resolve, 500));
   console.log(`probe-164-backup-jobs PASS ${checks}/${checks}`);
+} catch(error) {
+  primary=error
+  throw error
 } finally {
-  await host.disposeAll();
-  rmSync(root, { recursive: true, force: true });
+  try {
+    await host.disposeAllAsync()
+    assert.equal(dirname(resolve(root)),resolve(tmpdir()))
+    assert.ok(basename(root).startsWith('juscite-backup-jobs-'))
+    rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100})
+  } catch(error) {
+    if(!primary)throw error
+    console.error('cleanup failed',error)
+  }
 }

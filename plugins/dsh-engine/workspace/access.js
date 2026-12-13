@@ -107,7 +107,7 @@ export function verifyOtpChallenge(challenges, key, code, now) {
   return { expiresAt: entry.expiresAt }
 }
 
-export function createAccessService({ dataDir, keychain, sendSms, team, now = Date.now }) {
+export function createAccessService({ dataDir, keychain, sendSms, team, securityEvents, now = Date.now }) {
   if (!dataDir) throw new Error('access_data_dir_required')
   const directory = join(resolve(dataDir), 'access-protection')
   const accountPath = accessAccountPath(dataDir)
@@ -251,12 +251,18 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
     const path = new URL(request.url).pathname.replace(/^\/v1\/dsh\/plugin-api/, '')
     if (!path.startsWith(PREFIX) || !ACCESS_ROUTES.includes(path.slice(PREFIX.length))) return null
     const action = path.slice(PREFIX.length)
+    let account
+    const secure=(actor,commit,undo)=>securityEvents?
+      securityEvents.change({eventType:'access.'+action,actor},commit,undo):commit()
+    const persist=updated=>secure(updated.id,()=>save(updated),()=>{
+      if(!updated.member){if(account)save(account);else unlinkSync(accountPath)}
+    })
     const methods = ['status', 'authorize'].includes(action) ? ['GET', 'HEAD'] : ['POST']
     if (!methods.includes(request.method)) return new Response(null, { status: 405, headers: { allow: methods.join(', ') } })
     try {
       if ((request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin)
         || request.headers.get('sec-fetch-site') === 'cross-site') fail('access_origin_rejected', 403)
-      let account = ['login','sms-verify','recover','recovery-challenge','setup'].includes(action) ? read() : sessionAccount(request)
+      account = ['login','sms-verify','recover','recovery-challenge','setup'].includes(action) ? read() : sessionAccount(request)
       if (account?.member && !['status','authorize','logout','password','step-up','totp-start','totp-confirm','totp-disable'].includes(action)) fail('team_forbidden',403)
       if (action==='disable' && team?.config()) fail('team_enabled',409)
       if (action === 'status') return request.method === 'HEAD' ? new Response(null, { headers: { 'cache-control': 'no-store' } }) : json({ ok: true, ...publicState(request, account) })
@@ -280,7 +286,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         const created = { version: 1, id, enabled: true, username, password, questions: [],
           totpEnabled: false, lastTotpCounter: -1, recoveryPolicy: 'offline',
           recoveryHashes: recoveryCodes.map(code => hash(id + ':' + recoveryCode(code))) }
-        save(created)
+        persist(created)
         const logged = login(request, created)
         return json({ ok: true, ...publicState(new Request(request.url, { headers: { cookie: logged.setCookie.split(';')[0] } }), created), recoveryCodes }, 200, logged.setCookie)
       }
@@ -304,6 +310,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
           catch (error) { challenges.delete(key); throw error }
           return json({ ok: true, smsRequired: true, challengeId, expiresAt: issued.expiresAt })
         }
+        securityEvents?.recordSecurityEvent({eventType:'access.'+action,actor:account.id})
         const logged = login(request, account)
         return json({ ok: true, authenticated: true, username: account.username, sessionExpiresAt: logged.expiresAt }, 200, logged.setCookie)
       }
@@ -313,6 +320,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         if (typeof body.challengeId !== 'string' || body.challengeId.length > 128) fail('access_otp_invalid', 401)
         verifyOtpChallenge(challenges, hash(account.id + ':login:' + body.challengeId), body.smsCode, now())
         failures = 0
+        securityEvents?.recordSecurityEvent({eventType:'access.'+action,actor:account.id})
         const logged = login(request, account)
         return json({ ok: true, authenticated: true, username: account.username, sessionExpiresAt: logged.expiresAt }, 200, logged.setCookie)
       }
@@ -348,20 +356,21 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
           counter = totpCounter(stored, body.totpCode, now(), counter)
         }
         const updated = { ...account, password: await makeHash(passwordFields(body)), recoveryHashes: hashes, lastTotpCounter: counter }
-        save(updated)
+        persist(updated)
         sessions.clear(); challenges.clear(); failures = 0
         const logged = login(request, updated, true)
         return json({ ok: true, authenticated: true, recoveryCodesRemaining: hashes.length, stepUpExpiresAt: now() + STEP_UP_TTL }, 200, logged.setCookie)
       }
       const current = requireSession(request, account)
       if (action === 'logout') {
-        sessions.delete(current.id)
+        secure(account.id,()=>sessions.delete(current.id),()=>sessions.set(current.id,current))
         return json({ ok: true }, 200, cookie(request, '', 0))
       }
       if (action === 'step-up') {
         // Always reverify the password AND active TOTP, even if already elevated.
         await credential(account, body, null)
-        sessions.get(current.id).stepUpUntil = now() + STEP_UP_TTL
+        const before=current.stepUpUntil
+        secure(account.id,()=>{sessions.get(current.id).stepUpUntil=now()+STEP_UP_TTL},()=>{sessions.get(current.id).stepUpUntil=before})
         failures = 0
         return json({ ok: true, stepUpExpiresAt: now() + STEP_UP_TTL })
       }
@@ -384,13 +393,13 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         const pendingPhone = await secret('get', 'workspace.access.sms.pending.' + elevated.id)
         if (typeof body.phone !== 'string' || body.phone.trim() !== String(pendingPhone ?? '')) fail('access_sms_phone_mismatch')
         verifyOtpChallenge(challenges, hash(account.id + ':sms-setup'), body.smsCode, now())
-        save({ ...account, smsMfaEnabled: true, smsPhone: String(pendingPhone) })
+        persist({ ...account, smsMfaEnabled: true, smsPhone: String(pendingPhone) })
         await secret('delete', 'workspace.access.sms.pending.' + elevated.id)
         return json({ ok: true, smsMfaEnabled: true })
       }
       if (action === 'sms-disable') {
         const elevated = requireSession(request, account, true)
-        save({ ...account, smsMfaEnabled: false, smsPhone: '' })
+        persist({ ...account, smsMfaEnabled: false, smsPhone: '' })
         challenges.delete(hash(account.id + ':sms-setup'))
         await secret('delete', 'workspace.access.sms.pending.' + elevated.id)
         return json({ ok: true, smsMfaEnabled: false })
@@ -399,13 +408,13 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         const username = usernameField(body.username)
         if (team?.account('username',username)) fail('team_username_in_use',409)
         await credential(account, body, current, false)
-        save({ ...account, username })
+        persist({ ...account, username })
         return json({ ok: true, username })
       }
       if (action === 'password') {
         const next = passwordFields(body)
         await credential(account, body, current)
-        save({ ...account, password: await makeHash(next) })
+        persist({ ...account, password: await makeHash(next) })
         revokeOthers(current)
         return json({ ok: true })
       }
@@ -416,7 +425,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
           || new Set(body.questions.map(q => q.question.trim().toLowerCase())).size !== 3) fail('access_questions_invalid')
         await credential(account, body, current)
         const questions = await Promise.all(body.questions.map(async q => ({ question: q.question.trim(), answer: await makeHash(answer(q.answer)) })))
-        save({ ...account, questions })
+        persist({ ...account, questions })
         return json({ ok: true, questions: questions.map(q => q.question) })
       }
       requireSession(request, account, true)
@@ -424,7 +433,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         if (!RECOVERY_POLICIES.includes(body.policy)) fail('access_recovery_policy_invalid')
         if (body.policy !== 'offline' && account.questions.length !== 3) fail('access_questions_required', 409)
         if (body.policy.includes('totp') && !account.totpEnabled) fail('access_totp_not_enabled', 409)
-        save({ ...account, recoveryPolicy: body.policy })
+        persist({ ...account, recoveryPolicy: body.policy })
         revokeOthers(current); challenges.clear()
         return json({ ok: true, recoveryPolicy: body.policy })
       }
@@ -446,7 +455,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         await secret('set', secretName(account), value)
         try {
           await secret('delete', secretName(account) + '.pending')
-          save({ ...account, totpEnabled: true, lastTotpCounter: counter })
+          persist({ ...account, totpEnabled: true, lastTotpCounter: counter })
         } catch (error) {
           try { await secret('delete', secretName(account)); await secret('set', secretName(account) + '.pending', value) }
           catch { fail('access_rollback_failed', 503) }
@@ -465,8 +474,8 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
         }
         try {
           if (stored) await secret('delete', secretName(account))
-          if (action === 'disable') unlinkSync(accountPath)
-          else save({ ...account, totpEnabled: false, lastTotpCounter: -1 })
+          if (action === 'disable') secure(account.id,()=>unlinkSync(accountPath),()=>save(account))
+          else persist({ ...account, totpEnabled: false, lastTotpCounter: -1 })
         } catch (error) {
           if (stored) { try { await secret('set', secretName(account), stored) } catch { fail('access_rollback_failed', 503) } }
           throw error
@@ -480,7 +489,11 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
       const status = error instanceof AccessError ? error.status : 503
       if ((status === 401 && ['access_credentials_invalid', 'access_totp_required', 'access_recovery_challenge_invalid', 'access_otp_invalid', 'access_otp_expired'].includes(error.message))
         || error.message === 'access_sms_send_failed') { failures++; if (failures >= 5) blockedUntil = now() + 30_000 }
-      return json({ ok: false, error: error instanceof AccessError ? error.message : 'access_operation_failed',
+      if(securityEvents&&status===401&&['login','sms-verify','recover','step-up'].includes(action)){
+        try{securityEvents.recordSecurityEvent({eventType:'access.'+action,actor:action==='login'?null:account?.id,outcome:'denied',reason:error.message})}
+        catch(failure){return json({ok:false,error:failure.code},503)}
+      }
+      return json({ ok: false, error: error instanceof AccessError ? error.message : error.code==='security_event_write_failed'?error.code:'access_operation_failed',
         ...(status === 429 ? { retryAfter: Math.ceil((blockedUntil - now()) / 1000) } : {}) }, status)
     }
   }

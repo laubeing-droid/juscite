@@ -1,3 +1,4 @@
+import {Forensics} from './security-forensics.js'
 import {MediaSettings,MediaDraft} from './media-panel.js'
 import { VideoComparison } from './video-comparison.js'
 /* Independent page, composed by the existing workspace client entry. No native IPC is added. */
@@ -139,6 +140,7 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
     const gaps = digest?.ledger?.gaps || []
     return h('main', { className: 'juscite-video', 'aria-label': '本机视频提取' },
       h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), button('刷新', () => run(async () => { setEnvironment(await api('environment')); await refresh() }))),
+      h(Forensics,{api}),
       error && h('p', { role: 'alert', className: 'video-error' }, error), notice && h('p', { role: 'status' }, notice),
       h(MediaSettings,{api,setProvider:setAsrProvider,disabled:busy||running}),
       h('section', { className: 'video-intake' }, h('h2', null, '手动选择音频、视频或单图'), h('label', null, '本机视频文件', h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,video/*,audio/*,.ogv,.oga,.opus,.mkv,.wmv,.flv,.ts', onChange: choose, disabled: busy || running })), file && h('p', null, file.name + ' · ' + (file.size / 1024 / 1024).toFixed(1) + ' MB'),
