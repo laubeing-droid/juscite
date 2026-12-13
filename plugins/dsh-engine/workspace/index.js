@@ -48,7 +48,7 @@ import { registerVideo } from './video.js'
 import { guardedFetch } from './web-network.mjs'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
-import { createMaterialJobsService } from './material-jobs.js'
+import { createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 import { createResearchService, createResearchJobs, loopback } from './research.js'
@@ -1547,6 +1547,8 @@ export function apply(ctx, config = {}) {
       throw error
     }
   }
+  const pageJobs = mountMaterialJobExtensions({ctx,dataDir,materialJobs,apiRoute,json,loopback,readWorkspacePath,resolveInside})
+  mountParseSettingsRoutes(pageJobs)
   apiRoute('/materials/jobs', ['GET', 'HEAD', 'POST'], materialRoute(async (request) => {
     if (request.method === 'POST') {
       const body = (await request.json()) ?? {}

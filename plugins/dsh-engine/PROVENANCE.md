@@ -3422,3 +3422,9 @@ vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370，MIT�
 ### P09-W04 案件图、人审与五视图
 
 case-ref case-board 231b281ae50d01828acc7bc07cee4f50664584f9，PolyForm Noncommercial 1.0.0。Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。原件与适配说明见 viz/upstream/case-ref/{LICENSE.txt,NOTICE,SOURCE.md}。未获单独商业授权，不声明可商用。React 沿宿主，图件构建依赖与版本见 viz/package-lock.json。
+
+## P13-W08 材料作业
+
+- A0800、A0801、A0281 的流程参考为billing-ref 2026-10-31 R5 受控会话 openapi.json 的 pipeline、extractor 与 #/paths/~1api~1evidence~1organize-case（批量整理案件证据材料，支持断点续传）。原目录未附复制许可，未收入接口文档、外部脚本或应用资源。case-ref 仅参考案件排队与任务取消行为，未复制实现。其声明为 Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)，PolyForm Noncommercial 1.0.0。
+- A1250 参考 OpenContracts 20261206 克隆的 opencontractserver/documents/models.py 中 PipelineSettings 单例和 MIME 选择规则（MIT，Copyright (c) 2026 John Scrudato IV）。在 workspace/extract.mjs、material-jobs.js 中按本机静态解析能力另写，未移入 Django 模型、API 或嵌入器。密钥依赖宿主系统加密桥。
+- 本包的队列、检查点、恢复、设置与客户端采用 Juscite 已登记的作业、案卷和 Pi 接口。A0717 仅合成验证现有 compliance.js，不分发引擎或动态安装器。

@@ -6950,3 +6950,247 @@ section('P13-W09', '案卷授权隔离、沙箱协议、撤销及缺原生件拒
   } finally { await rig.close() }
 })
 
+section('P13-W08', '材料抽取三轮调度、案卷页检查点及解析设置', async () => {
+  const {absorbRig} = await import('./absorb-rig.mjs')
+  const {default:assert} = await import('node:assert/strict')
+  const {join} = await import('node:path')
+  const {writeFileSync,readFileSync,mkdirSync,existsSync} = await import('node:fs')
+  const {setTimeout:delay} = await import('node:timers/promises')
+  const {DatabaseSync} = await import('node:sqlite')
+  const rig = await absorbRig({plugins:['workspace'],domain:'workspace',extra(req,res,url) {
+    if (url.pathname.endsWith('/juscite-cases/workbench/case')) {
+      res.end(JSON.stringify({case:{id:'M'}}))
+    } else if (url.pathname === '/model') {
+      res.statusCode = Number(url.searchParams.get('status'))
+      res.end('合成页卡')
+    } else return false
+    return true
+  }})
+  const old = process.env.JUSCITE_CASES_DB
+  let service,compliance
+  try {
+    const {createMaterialPageJobs,mountParseSettingsRoutes} = await import('../plugins/dsh-engine/workspace/material-jobs.js')
+    const {probeIntakeDocuments,officeRuntime,summarizeTabularText} = await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const {extractFile,resolveParserOptions} = await import('../plugins/dsh-engine/workspace/extract.mjs')
+    const {createComplianceService} = await import('../plugins/dsh-engine/workspace/compliance.js')
+    const wait = async fn=>{
+      for(let i=0;i<500;i++){const result=await fn();if(result)return result;await delay(10)}
+      throw Error('材料作业状态超时')
+    }
+    const caseId='M', folder=join(rig.root,'synthetic'), path=join(folder,'synthetic.txt')
+    mkdirSync(folder)
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY, title TEXT,workspace_path TEXT)')
+    db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成',folder)
+    db.close()
+    writeFileSync(path,'synthetic local material')
+    const post=(action,body={})=>rig.api('/material-jobs/'+action,{caseId,...body})
+    await rig.api('/materials/refresh',{caseId})
+    const sourceId=(await rig.api('/materials/jobs',{caseId,paths:[path]})).job.id
+    const source=await wait(async()=>{const {job}=await rig.api('/materials/job?id='+sourceId);return job.status==='completed'&&job})
+    const selection={sourceId,materialIds:[source.items[0].materialId]}
+    const started=await post('extract',selection)
+    assert.ok(started.taskId)
+    const first=await wait(async()=>{const [job]=(await post('list')).jobs;return job.state==='partial'&&job})
+    assert.equal(first.items[0].pages[0].text,'synthetic local material')
+    assert.equal(first.items[0].pages[0].error,'material_model_unavailable')
+    assert.equal((await post('extract',selection)).taskId,started.taskId)
+    await post('settings',{settings:{parser:'native',table:true}})
+    await post('settings',{settings:{ocr:false}})
+    await post('volume',selection)
+    const [second,original]=(await post('list')).jobs
+    assert.equal(second.config.configVersion,3)
+    assert.equal(second.config.parser,'native')
+    assert.equal(original.config.configVersion,1)
+    assert.equal(original.config.options.ocr,true)
+    await wait(async()=>(await post('list')).jobs[0].state==='partial')
+    writeFileSync(path,'new local revision')
+    assert.equal((await rig.request('/material-jobs/resume',{caseId,taskId:started.taskId})).body.error,'material_stale')
+    assert.equal((await rig.request('/material-jobs/corpus-key',{caseId,enabled:true,key:'dummy'})).body.error,'material_keychain_unavailable')
+    assert.equal((await rig.request('/material-jobs/list',{caseId:'other'})).status,403)
+    assert.equal((await rig.request('/material-jobs/settings',{caseId,settings:{apiKey:'not-allowed'}})).body.error,'material_settings_invalid')
+    assert.equal(resolveParserOptions('text/csv').extension,'.csv')
+    assert.equal((await extractFile(Buffer.from('local'),'text/plain',{parser:'native'})).text,'local')
+    assert.equal((await extractFile(Buffer.from('x'),'x.pdf',{parser:'missing'})).reason,'material_component_unavailable')
+    assert.ok(Object.isFrozen(resolveParserOptions('x.csv',{options:{ocr:false}}).options))
+    assert.equal(resolveParserOptions('x.unknown').reason,'material_mime_unsupported')
+    assert.equal(resolveParserOptions('x.txt',{thumbnailer:'missing'}).reason,'material_component_unavailable')
+    assert.deepEqual(summarizeTabularText('a,b\n1,2'),{rows:2,columns:2})
+    assert.equal((await probeIntakeDocuments([{name:'x.txt',dataBase64:Buffer.from('合成').toString('base64')}]))[0].textable,true)
+    const dataDir=join(rig.root,'page-test')
+    const material=(id,n=1)=>({materialId:String(id),revision:'r1',name:id+'.pdf',pages:Array.from({length:n},(_,i)=>({page:i+1}))})
+    let changed=false,maxLocal=0,activeLocal=0,maxPaid=0,paid=0
+    const calls=[],counts=new Map()
+    const options={dataDir,checkSource(){if(changed)throw Object.assign(Error('changed'),{code:'material_stale'})},
+      async local(r,signal,job){
+        const id=r.materialId
+        activeLocal++;maxLocal=Math.max(maxLocal,activeLocal)
+        try {
+          calls.push([job.caseId,id,r.page,'local',r.config.configVersion])
+          await delay(id==='timeout'?200:5,null,{signal})
+          if (id==='net'&&r.phaseAttempts.local===1)throw Object.assign(Error('network'),{code:'ECONNRESET'})
+          return {text:Number(id)>=10?'':'本机'+id}
+        } finally {activeLocal--}
+      },
+      async ocr(r,signal,job){
+        paid++;maxPaid=Math.max(paid,maxPaid)
+        calls.push([job.caseId,r.materialId,r.page,'ocr'])
+        await delay(5,null,{signal}).finally(()=>paid--)
+        return {text:''}
+      },
+      async model({caseId,materialId:id,page,signal,memoryPolicy}){
+        calls.push([caseId,id,page,'model'])
+        assert.equal(memoryPolicy,'none')
+        const k=[caseId,id,page].join('/')
+        const attempt=(counts.get(k)||0)+1
+        counts.set(k,attempt)
+        const status=caseId==='M'?({1:attempt===1?429:200,2:attempt<3?503:200,3:400,4:422}[id]||200):
+          caseId==='V'&&id==='b'&&page===2&&attempt===1?400:
+          ['401','403'].includes(caseId)?Number(caseId):200
+        paid++;maxPaid=Math.max(paid,maxPaid)
+        try {
+          await delay(caseId==='A'||caseId==='restart'||(caseId==='stop'&&page===2)?500:25,null,{signal})
+          const result=await fetch(rig.base+'/model?status='+status,{signal})
+          if (!result.ok) throw Object.assign(Error('synthetic'),{status:result.status})
+          return result.text()
+        } finally {paid--}
+      }}
+    service=createMaterialPageJobs(options)
+    const start=(id,volumes,allowModel=true)=>service.startCaseExtraction('volume',{caseId:id,allowModel},volumes)
+    const done=id=>wait(()=>{const [job]=service.list(id);return !['running','queued','pausing','cancelling'].includes(job.state)&&job})
+    const matrix=Array.from({length:12},(_,i)=>material(i+1))
+    start('M',matrix)
+    const {items}=await done('M')
+    assert.equal(maxLocal,8)
+    assert.equal(maxPaid,1)
+    assert.deepEqual(items.slice(0,5).map(i=>i.pages[0].phaseAttempts.model),[2,3,1,1,1])
+    assert.deepEqual(items.slice(0,5).map(i=>i.state),['done','done','failed','failed','done'])
+    assert.ok(items.slice(-3).every(i=>i.state==='partial'&&i.pages[0].error==='material_text_missing'))
+    for(const id of ['401','403']){
+      start(id,matrix)
+      const result=await done(id)
+      assert.equal(calls.filter(c=>c[0]===id&&c[3]==='model').length,1)
+      assert.ok(result.items.slice(0,9).every(i=>i.pages[0].text))
+    }
+    start('none',matrix,false)
+    assert.ok((await done('none')).items.every(i=>i.state==='partial'))
+    start('network',[material('net')])
+    assert.equal((await done('network')).items[0].pages[0].phaseAttempts.local,2)
+    const a=start('A',[material('a')])
+    assert.equal(start('A',[material('a')]).taskId,a.taskId)
+    assert.throws(()=>start('A',[material('b')]),{code:'material_case_busy'})
+    const b=start('B',[material(10)])
+    await wait(()=>calls.find(c=>c[0]==='A'&&c[3]==='model'))
+    service.control('cancel',{caseId:'B',...b})
+    assert.equal((await done('B')).state,'cancelled')
+    assert.equal(calls.filter(c=>c[0]==='B').length,0)
+    assert.equal(service.list('A')[0].taskId,a.taskId)
+    start('B',[material('c')])
+    service.control('cancel',{caseId:'A',...a})
+    assert.equal((await done('A')).state,'cancelled')
+    assert.equal((await done('B')).state,'done')
+    const v={...start('V',[material('a'),material('b',2),material('c')]),caseId:'V',allowModel:true}
+    const failed=await done('V')
+    assert.equal(failed.items[1].pages[1].state,'failed')
+    assert.throws(()=>service.control('memo',v),{code:'material_cards_incomplete'})
+    service.configure({parser:'native'})
+    service.configure({table:true})
+    const before=calls.length
+    service.control('recover-failed-pages',v)
+    const complete=await done('V')
+    assert.equal(complete.state,'done')
+    assert.equal(complete.config.configVersion,1)
+    assert.deepEqual(calls.slice(before),[['V','b',2,'model']])
+    assert.throws(()=>service.control('memo',{...v,cardRevision:'other'}),{code:'material_cards_incomplete'})
+    assert.equal(service.control('memo',{...v,cardRevision:complete.cardRevision}).memo.cardRevision,complete.cardRevision)
+    assert.throws(()=>service.control('resume',{...v,force:'true'}),{code:'material_no_pending_pages'})
+    changed=true
+    assert.throws(()=>service.control('resume',{...v,force:true}),{code:'material_stale'})
+    changed=false
+    service.control('resume',{...v,force:true})
+    const rerun=await done('V')
+    assert.notEqual(rerun.cardRevision,complete.cardRevision)
+    assert.equal(rerun.memo,undefined)
+    assert.equal(counts.get('V/a/1'),2)
+    const stop={...start('stop',[material('a',3)]),caseId:'stop'}
+    await wait(()=>counts.get('stop/a/2'))
+    service.control('cancel',stop)
+    const stopped=await done('stop')
+    assert.equal(stopped.state,'cancelled')
+    assert.equal(stopped.items[0].pages[0].state,'done')
+    assert.equal(stopped.items[0].pages[1].state,'cancelled')
+    assert.equal(counts.has('stop/a/3'),false)
+    const paused={...start('pause',[material('a',3)]),caseId:'pause',allowModel:true}
+    await wait(()=>calls.some(c=>c[0]==='pause'&&c[3]==='model'))
+    service.control('pause',paused)
+    assert.equal((await done('pause')).items[0].pages[0].state,'done')
+    const restart={...start('restart',[material('b')]),caseId:'restart',allowModel:true}
+    await wait(()=>calls.some(c=>c[0]==='restart'&&c[3]==='model'))
+    await service.close()
+    const crash=new DatabaseSync(join(dataDir,'workspace-data/material-jobs/pages.db'))
+    crash.prepare("UPDATE material_runs SET body=json_set(body,'$.state','running') WHERE id=?").run(restart.taskId)
+    crash.close()
+    service=createMaterialPageJobs(options)
+    assert.equal(service.list('restart')[0].state,'interrupted')
+    assert.equal(service.list('pause')[0].state,'paused')
+    service.control('resume',paused)
+    assert.equal((await done('pause')).state,'done')
+    assert.equal(counts.get('pause/a/1'),1)
+    service.control('resume',restart)
+    assert.equal((await done('restart')).state,'done')
+    assert.equal(calls.filter(c=>c[0]==='restart'&&c[3]==='local').length,1)
+    const secret='synthetic-key-marker'
+    const keys=new Map()
+    let handler
+    const route=(name,fn)=>{if(name==='corpus-key')handler=fn}
+    mountParseSettingsRoutes({service,route,keychain:keys})
+    assert.equal((await handler({caseId,enabled:true,key:secret})).enabled,true)
+    assert.equal((await handler({caseId,enabled:false})).enabled,false)
+    assert.equal((await handler({caseId,enabled:true,key:secret})).enabled,true)
+    mountParseSettingsRoutes({service,route,keychain:{get(){},delete(){},set(){throw Error(secret)}}})
+    await assert.rejects(handler({caseId,enabled:true,key:secret}),e=>e.code==='material_keychain_unprotected'&&!e.message.includes(secret))
+    assert.throws(()=>service.configure({key:secret}),{code:'material_settings_invalid'})
+    assert.ok(!JSON.stringify([service.settings(),service.list('M')]).includes(secret))
+    await service.close()
+    assert.ok(!readFileSync(join(dataDir,'workspace-data/material-jobs/pages.db')).includes(secret))
+    service=createMaterialPageJobs({...options,timeoutMs:40})
+    start('timeout',[material('timeout')])
+    const timeout=(await done('timeout')).items[0]
+    assert.equal(timeout.pages[0].error,'material_page_timeout')
+    assert.equal(timeout.attempts,1)
+    compliance=createComplianceService({dataDir})
+    assert.equal(compliance.environment().error,'compliance_not_configured')
+    await compliance.close()
+    const webRoot=join(dataDir,'synthetic-worker')
+    mkdirSync(webRoot)
+    compliance=createComplianceService({dataDir,compliance:{webRoot,pythonExecutable:join(webRoot,'missing')}})
+    assert.equal(compliance.environment().error,'compliance_runtime_missing')
+    await compliance.close()
+    const pythonExecutable=officeRuntime().python
+    assert.ok(existsSync(pythonExecutable))
+    writeFileSync(join(webRoot,'compliance_worker.py'),'import time, pathlib, os\npathlib.Path(str(os.getpid())).touch()\ntime.sleep(8)\nraise RuntimeError("synthetic")')
+    compliance=createComplianceService({dataDir,compliance:{webRoot,pythonExecutable}})
+    const launch=()=>compliance.create({mode:'review',inputText:'synthetic'},new Request(rig.base))
+    const one=await launch(),two=await launch()
+    const {readdirSync}=await import('node:fs')
+    await wait(()=>readdirSync(webRoot).filter(name=>/^\d+$/.test(name)).length===2)
+    const pids=readdirSync(webRoot).filter(name=>/^\d+$/.test(name)).map(Number)
+    const alive=pid=>{try{process.kill(pid,0);return true}catch(error){if(error.code==='ESRCH')return false;throw error}}
+    assert.equal(pids.filter(alive).length,2)
+    await compliance.delete(one.task_id)
+    assert.equal(pids.filter(alive).length,1)
+    assert.equal((await compliance.task(two.task_id)).task.status,'running')
+    await compliance.delete(two.task_id)
+    writeFileSync(join(webRoot,'compliance_worker.py'),'raise RuntimeError("synthetic")')
+    const broken=await launch()
+    await wait(async()=>(await compliance.task(broken.task_id)).task.status==='failed')
+    assert.equal((await compliance.task(broken.task_id)).task.error,'compliance_worker_failed')
+  } finally {
+    if(old===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=old
+    await compliance?.close()
+    await service?.close()
+    await rig.close()
+  }
+})

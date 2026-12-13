@@ -5,7 +5,7 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {dirname,extname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {EXTRACTABLE_EXTENSIONS,MAX_EXTRACT_BYTES,extractFileDetailed} from './extract.mjs'
+import {EXTRACTABLE_EXTENSIONS,MAX_EXTRACT_BYTES,extractFile,extractFileDetailed} from './extract.mjs'
 import {probeEncryption} from './material-jobs.js'
 
 export const INTAKE_DOCUMENT_EXTENSIONS=[...EXTRACTABLE_EXTENSIONS,'.doc','.png','.jpg','.jpeg','.webp','.bmp','.tif','.tiff']
@@ -113,9 +113,32 @@ export function pdfPageRecognizer(bytes,{signal}={}){
  }
 }
 
-export async function extractIntakeDocument(input,{signal,mode}={}) {
- if(mode==='law-review')return (await runOcrWorker({...input,mode},{signal})).output
- if(contractModes.has(mode??input?.mode)){
+export function summarizeTabularText(text) {
+ const rows=text.trim().split(/\r?\n/).filter(row=>row.trim())
+ return {rows:rows.length,columns:rows.reduce((n,row)=>Math.max(n,row.split(/[\t,]/).length),0)}
+}
+
+export async function probeIntakeDocuments(inputs,{signal}={}) {
+ return Promise.all(inputs.map(async input=>{
+  try {
+   const result=await extractIntakeDocument(input,{signal,stage:'local'})
+   return {name:input.name,pages:result.document.pages,textable:!!result.sourceText.trim()}
+  } catch(error) {
+   signal?.throwIfAborted()
+   return {name:input?.name,pages:0,textable:false,error:error.code??'intake_probe_failed'}
+  }
+ }))
+}
+
+export async function extractIntakeDocument(input,{signal,mode,stage,model,config}={}) {
+ if(stage!==undefined&&!['local','model'].includes(stage))throw failure('intake_stage_invalid','抽取阶段无效')
+ if(stage==='model'){
+  signal?.throwIfAborted()
+  if(typeof model!=='function'||!input?.text?.trim()||Buffer.byteLength(input.text)>MAX_EXTRACT_BYTES)throw failure('material_model_unavailable','材料模型或页文不可用')
+  return model({...input,signal})
+ }
+ if(!stage&&mode==='law-review')return (await runOcrWorker({...input,mode},{signal})).output
+ if(!stage&&contractModes.has(mode??input?.mode)){
   signal?.throwIfAborted()
   const response=await runOcrWorker({...input.payload,mode:mode??input.mode},{signal})
   return {ok:true,contract:response.result}
@@ -131,6 +154,14 @@ export async function extractIntakeDocument(input,{signal,mode}={}) {
   throw Object.assign(failure(encryption.state==='locked'?'intake_encryption_locked':'intake_encryption_unsupported',
    encryption.state==='locked'?'材料已加密（'+(encryption.reason??'locked')+'），请先解锁原件或提供可读副本；未进入解析与识别，未调用联网模型'
     :'材料加密格式不受支持（'+(encryption.reason??'unsupported')+'），未进入解析与识别',422),{state:encryption.state,reason:encryption.reason??''})
+ }
+ if(stage==='local'){
+  if(!EXTRACTABLE_EXTENSIONS.includes(extension)&&extension!=='.doc')return {sourceText:'',document:{pages:1}}
+  const parsed=await extractFile(bytes,input.name,{...config,signal})
+  signal?.throwIfAborted()
+  if(parsed.available===false)throw failure(parsed.reason,'解析组件不可用')
+  const pages=Array.isArray(parsed.pages)?parsed.pages:[]
+  return {sourceText:parsed.text,pageTexts:pages,document:{pages:pages.length||Number(parsed.pages)||1,truncated:parsed.truncated===true}}
  }
  if(EXTRACTABLE_EXTENSIONS.includes(extension)||extension==='.doc'){
   // K0066/K0080：统一走 extractFileDetailed（.doc 走 worker 的 word-extractor，不再走

@@ -178,6 +178,7 @@ export async function extractFileDetailed(buffer, filename, options = {}) {
   }
   // 兜底走现 extractFile（json/xml 等纯文本类型，保持现行为与编码契约）
   const fallback = await extractFile(buffer, filename)
+  if (fallback.available === false) throw Object.assign(new Error('解析组件不可用'), { code: fallback.reason })
   return { ...base, ...fallback, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
 }
 
@@ -314,6 +315,7 @@ async function extractWithWorker(buffer, extension, options) {
     if (workerError.code === 'extract_worker_CORRUPTED_FILE' || workerError.code === 'extract_worker_PASSWORD_PROTECTED') throw workerError
     try {
       const fallback = await extractFile(buffer, `source${extension}`)
+      if (fallback.available === false) throw workerError
       return { ...fallback, degraded: `worker 路径失败，已降级内置解析：${workerError.message}`, pages: [], sheets: [], footnotes: [], truncated: false, coverage: [] }
     } catch {
       throw workerError
@@ -525,7 +527,47 @@ export async function pdfToText(buffer) {
  * @returns {Promise<{ kind: string, text: string, encoding?: string, pages?: number,
  *   needs_ocr?: boolean, bytes: number }>}
  */
-export async function extractFile(buffer, filename) {
+const mimeRules = {
+  'application/pdf': '.pdf', 'application/msword': '.doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'text/csv': '.csv', 'text/plain': '.txt', 'application/json': '.json',
+  'text/html': '.html', 'text/markdown': '.md', 'application/xml': '.xml',
+  'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/tiff': '.tif', 'image/bmp': '.bmp',
+}
+export const parseDefaults = Object.freeze({ parser: 'local', configVersion: 1, thumbnailer: null,
+  enrichers: Object.freeze([]), options: Object.freeze({ ocr: true }), mime: Object.freeze(mimeRules) })
+
+export function resolveParserOptions(filename, jobOverrides = {}) {
+  const ext = Object.hasOwn(mimeRules, filename) ? mimeRules[filename] : extname(String(filename)).toLowerCase()
+  const image = ['.jpg','.jpeg','.png','.webp','.bmp','.tiff','.tif'].includes(ext)
+  const parser = jobOverrides.parser ?? parseDefaults.parser
+  const enrichers = jobOverrides.enrichers ?? parseDefaults.enrichers
+  if (!image && !EXTRACTABLE_EXTENSIONS.includes(ext) && !WORKER_EXTENSIONS.has(ext)) {
+    return { available: false, reason: 'material_mime_unsupported' }
+  }
+  if (!['local','native'].includes(parser) || (parser === 'native' && !EXTRACTABLE_EXTENSIONS.includes(ext)) ||
+      jobOverrides.thumbnailer != null || !Array.isArray(enrichers) || enrichers.some(name => name !== 'table')) {
+    return { available: false, reason: 'material_component_unavailable' }
+  }
+  return Object.freeze({ available: true, parser, extension: ext, thumbnailer: null,
+    configVersion: jobOverrides.configVersion ?? parseDefaults.configVersion,
+    options: Object.freeze({ ocr: jobOverrides.options?.ocr !== false }),
+    enrichers: Object.freeze(['.xlsx','.xlsm','.csv','.xls'].includes(ext) && enrichers.includes('table') ? ['table'] : []) })
+}
+
+export async function extractFile(buffer, filename, options) {
+  const config = resolveParserOptions(filename, options)
+  if (!config.available) return config
+  if (Object.hasOwn(mimeRules,filename)) filename = 'input' + config.extension
+  if (options && (config.extension === '.pdf' || (config.parser === 'local' && WORKER_EXTENSIONS.has(config.extension)))) {
+    const parsed = await extractFileDetailed(buffer, filename, { signal: options.signal })
+    if (parsed.degraded) return {available:false,reason:'material_component_unavailable'}
+    return parsed
+  }
+  if (!EXTRACTABLE_EXTENSIONS.includes(config.extension) && config.extension !== '.doc') {
+    return { available: false, reason: 'material_component_unavailable' }
+  }
   if (buffer.length > MAX_EXTRACT_BYTES) {
     throw new Error(`文件过大（${(buffer.length / 1024 / 1024).toFixed(1)} MB，上限 20 MB）`)
   }

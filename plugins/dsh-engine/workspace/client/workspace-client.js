@@ -923,6 +923,81 @@ import { Recording } from './voice/audio.ts'
     if (!r.ok || value.ok === false) throw new Error(value.message || '材料摄取任务状态未取得')
     return value
   }
+  function MaterialPagePanel({source}) {
+    const [jobs,setJobs] = useState([]), [selected,setSelected] = useState([])
+    const [config,setConfig] = useState(null), [parser,setParser] = useState('')
+    const [notice,setNotice] = useState(''), [busy,setBusy] = useState(false)
+    const keyInput = useRef(null)
+    const [open,setOpen] = useState(false)
+    const call = async (action,body={}) => {
+      const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        '/v1/dsh/plugin-api/api/juscite-workspace/material-jobs/'+action,'POST',JSON.stringify({...body,caseId:source.caseId}))
+      const value = JSON.parse(r.body)
+      if (!r.ok || !value.ok) throw new Error(value.message || value.error || '作业请求失败')
+      return value
+    }
+    useEffect(()=>{
+      if (!open) return
+      let live=true,timer
+      const read=async()=>{
+        try {
+          const data=await call('list')
+          if(live)setJobs(data.jobs)
+        } catch(error){ if(live)setNotice(error.message) }
+        if(live)timer=setTimeout(read,1800)
+      }
+      call('settings').then(data=>{if(live)setConfig(data.settings)},error=>{if(live)setNotice(error.message)})
+      read()
+      return ()=>{live=false;clearTimeout(timer)}
+    },[source.caseId,open])
+    const act=async (action,body={})=>{
+      if (['extract','volume','resume','recover-failed-pages'].includes(action)) {
+        body.allowModel=window.confirm('允许将所选待处理页原文发送给已配置模型生成待核页卡吗？选择取消将仅在本机提取文字。')
+      }
+      setBusy(true)
+      try {
+        const value=await call(action,body)
+        if(value.settings)setConfig(value.settings)
+        setNotice(action==='corpus-key' ? value.enabled?'系统密钥已启用':'系统密钥已停用' : value.reused?'已复用作业':'已受理')
+        setJobs((await call('list')).jobs)
+      } catch(error){setNotice(error.message)} finally {setBusy(false)}
+    }
+    const start=type=>act(type,{sourceId:source.id,materialIds:selected,overrides:parser?{parser}:{}})
+    const choices=source.items.filter(i=>i.path&&['done','partial'].includes(i.status))
+    return h('details',{onToggle:event=>setOpen(event.currentTarget.open)},h('summary',null,'材料作业 · '+source.caseId+' · '+source.createdAt),
+      h('p',null,'按勾选顺序分卷。模型页卡仅供核对，扫描页可能缺字。'),
+      !choices.length&&h('p',null,'本批次没有已登记的案卷相对路径。请先刷新案卷目录，再摄取材料。'),
+      choices.map(i=>h('label',{key:i.materialId},h('input',{type:'checkbox',checked:selected.includes(i.materialId),
+        onChange:e=>setSelected(e.target.checked?[...selected,i.materialId]:selected.filter(id=>id!==i.materialId))}),i.name)),
+      h('label',null,'仅本次覆盖 ',h('select',{value:parser,onChange:e=>setParser(e.target.value)},
+        h('option',{value:''},'沿用默认'),h('option',{value:'local'},'本机详细'),h('option',{value:'native'},'内置简析'))),
+      ['extract','volume'].map(type=>button(type==='volume'?'启动选卷':'启动抽取',()=>start(type),{key:type,disabled:busy||!selected.length})),
+      config&&h('details',null,h('summary',null,'全局解析设置 v'+config.configVersion+' · '+config.parser),
+        h('p',null,'PDF 按页读取，Office 默认使用本机详细解析，可改用内置简析。图片仅支持本机识别。'),
+        button('默认本机详细',()=>act('settings',{settings:{parser:'local'}}),{disabled:busy}),
+        button('默认内置简析',()=>act('settings',{settings:{parser:'native'}}),{disabled:busy}),
+        button(config.options.ocr?'关本机 OCR':'开本机 OCR',()=>act('settings',{settings:{ocr:!config.options.ocr}}),{disabled:busy}),
+        button(config.enrichers.length?'关表格摘要':'开表格摘要',()=>act('settings',{settings:{table:!config.enrichers.length}}),{disabled:busy}),
+        h('input',{ref:keyInput,type:'password',autoComplete:'off',placeholder:'本案语料库密钥'}),
+        button('保存至系统密钥库',()=>{const key=keyInput.current.value;keyInput.current.value='';act('corpus-key',{enabled:true,key})},{disabled:busy}),
+        button('查询密钥状态',()=>act('corpus-key'),{disabled:busy}),
+        button('删除密钥',()=>{if(window.confirm('删除本案保存的密钥？'))act('corpus-key',{enabled:false})},{disabled:busy})),
+      h('p',{role:'status'},notice),
+      jobs.map(job=>{
+        const run=(name,options)=>act(name,{taskId:job.taskId,...options})
+        return h('details',{key:job.taskId},h('summary',null,job.type+' · '+job.state+' · v'+job.config.configVersion+' · '+job.createdAt),
+          ['running','queued'].includes(job.state)&&button('暂停',()=>run('pause'),{disabled:busy}),
+          ['running','queued','paused','interrupted','pausing'].includes(job.state)&&button('取消',()=>run('cancel'),{disabled:busy}),
+          ['paused','interrupted','partial','failed'].includes(job.state)&&button('恢复缺页',()=>run('resume'),{disabled:busy}),
+          ['done','partial','failed'].includes(job.state)&&button('强制重扫',()=>{if(window.confirm('清除本作业页卡并重扫全部页？'))run('resume',{force:true})},{disabled:busy}),
+          job.cardRevision&&button('整理本版页卡',()=>run('memo',{cardRevision:job.cardRevision}),{disabled:busy}),
+          job.memo&&h('pre',null,job.memo.text),
+          job.items.map(item=>h('details',{key:item.materialId},h('summary',null,item.name+' · '+item.state+' · 尝试 '+item.attempts),
+            item.state==='failed'&&button('仅重试失败页',()=>run('recover-failed-pages',{materialId:item.materialId}),{disabled:busy}),
+            item.pages.map(row=>h('details',{key:row.page},h('summary',null,'页 '+row.page+' · '+row.state+' '+(row.error||'')),
+              h('pre',null,row.text),row.table&&h('p',null,row.table.rows+' 行 · '+row.table.columns+' 列'),h('pre',null,row.card))))))
+      }))
+  }
   function MaterialJobsPanel() {
     const [jobs, setJobs] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
     const reload = async () => { const value = await materialJobsRequest('/jobs'); setJobs(value.jobs.slice(0, 5)); return value }
@@ -937,6 +1012,7 @@ import { Recording } from './voice/audio.ts'
     const troubleItems = job => (job.items || []).filter(item => ['failed', 'partial', 'rejected'].includes(item.status))
     return h('section', { 'data-material-jobs': '', className: 'juscite-home-card', 'aria-label': '材料摄取任务' },
       h('h2', null, '材料摄取任务'),
+      jobs?.filter(job=>['completed','partial'].includes(job.status)).map(source=>h(MaterialPagePanel,{key:source.id,source})),
       h('p', { className: 'juscite-home-muted' }, '摄取失败原样显示阶段与错误码；已成功材料保留，重试只跑失败段。整理与命中不表示原文已核验。'),
       error && h('p', { role: 'alert', className: 'juscite-home-error' }, error),
       !jobs ? h('p', { className: 'juscite-home-muted' }, '正在读取摄取任务…')
