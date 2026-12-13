@@ -288,6 +288,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   // 共同变化。不加 hash 协议、不引入第二引擎。
   const save = (input, exec = {}) => {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) fail('保存需要读取时的文书版本')
+    exec.authorizeWrite?.()
     // P03-W13（A0165）：锁稿后写面具名拒绝不升版（save 是 save/edit/decide 的统一写入口）
     assertNotLocked(input.documentId)
     const bytes = decode(input.contentBase64), path = writeBlob(bytes)
@@ -681,7 +682,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
             changeIds: Array.isArray(change.wIds) && change.wIds.length ? change.wIds : [change.delId, change.insId].filter(Boolean),
             contextBefore: change.contextBefore, contextAfter: change.contextAfter,
             paragraphIndex: change.paragraphIndex ?? (Array.isArray(change.wIds) ? change.wIds.map(id => paraOfWId.get(String(id))).find(value => value !== undefined) : undefined) ?? null,
-            reason: change.reason, callId: exec.callId, turnId: exec.turnId })) })
+            reason: change.reason, callId: exec.callId, turnId: exec.turnId })) }, exec)
         return { ...saved, status: result.errors.length ? 'partial' : 'applied', changes: result.changes, errors: result.errors }
       })
     },

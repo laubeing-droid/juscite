@@ -44,7 +44,7 @@ import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
 import { mountAccessRoutes } from './access.js'
-import { mountSharingRoutes } from './sharing.js'
+import { mountSharingRoutes, mountExchange } from './sharing.js'
 import { mountDepartureRoutes } from './departure.js'
 import { createTeamAccessService, mountTeamRoutes } from './team-access.js'
 import { mountPrivacyRoutes } from './privacy.js'
@@ -68,7 +68,7 @@ import { registerWebSearch, createWebSearchSender } from './web-search.js'
 export const name = 'juscite-workspace'
 
 /** The tool registry and the authenticated API channel are the two services this row needs. */
-export const inject = ['tools', 'connection', 'keychain', 'modelText']
+export const inject = ['tools', 'connection', 'keychain', 'modelText', 'threadRead']
 
 /** Directory entries skipped by both listing and search. */
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea', '.vscode'])
@@ -751,7 +751,6 @@ export function apply(ctx, config = {}) {
       }
     },
   }))
-  mountIntakeRoutes(ctx, config)
   // ── P14-W01（A0456）：短信第二步的发送通道按 config.accessSms={endpoint} 注入；
   // 未配置时不传 sendSms（access.js 具名 access_sms_unavailable）。token 取自 keychain。
   const accessSms = config.accessSms
@@ -787,7 +786,9 @@ export function apply(ctx, config = {}) {
   const strictSelection=config.strictSelection===true || process.env.JUSCITE_TEAM_MODE==='1'
   const commands=registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode, strictSelection })
   registerCodeExecution(ctx, { dataDir, defineTool, commands, strictSelection })
-  const privacyService = mountPrivacyRoutes(ctx, { documentReview })
+  const privacyService = mountPrivacyRoutes(ctx, { documentReview, team, access })
+  const intake = mountIntakeRoutes(ctx, config, { team, access, loopback })
+  mountExchange(ctx, { team, access, privacyService, intake, dataDir, resolveInside })
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
   registerComplianceTool(ctx, complianceService, { dataDir, defineTool })

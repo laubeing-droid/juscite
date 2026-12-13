@@ -3801,3 +3801,12 @@ mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815
 - legal-reasoning e387a4f7b6b219a276e4b65fcb1deac7619f1cc1，backend/app/services/{video_comparison,aigc_sampling,forensic_runs}.py。未确认复制授权，仅参考技术候选、采样覆盖和追溯需求，未移入材料或模型。workspace/video/forensics 独立实现，DCT 感知哈希、ORB 与仿射一致性检验仅作为抽样技术线索。无双模型权重时不报告检出率。
 - billing-ref水印审计接口及二进制仅作需求线索，未执行、未复制。结构处理、淡彩掩膜与正片叠底三个 MIT 来源、版本、改动和原许可见 workspace/vendor/watermark/{SOURCE.md,LICENSE.txt}。保留原件、原版本和处理记录。派生文件可能仍含未引用的对象，不用于安全涂销。
 - packaging/scripts/stage-watermark.py 按明确版本装配来自 PyPI 的 Windows x64 原轮子。numpy 2.4.6、Pillow 13.0.0 沿用离线库，新增 lxml 6.2.1、packaging 26.4、pikepdf 10.11.0、opencv-python-headless 5.0.0.93。各轮保留 dist-info 内许可和第三方声明，分发时保留依赖内所有原文。未采用 PyMuPDF。
+
+## P14-W05 协作者、会话快照、私有访问与对外交换
+
+以下只取行为约束。独立实现于 workspace/sharing.js、session-snapshot.js、share-download.js、upload-links.js 与客户端，使用本项目的团队权限、案件隔离、文书原生修订、去敏任务及运行时路由。未移入第三方源码、图标或模板。
+
+- response-schema a3fcaaf5a08baf1fc1cbd1fca8898f11e1ec2e02（AGPL-3.0），资源级受邀人、修订/只读及撤销。
+- mike 72266139d777539ca8404b815402b87b19760d92（MIT），会话只读投影及私有对象权限。workflow-schema a2a520710e7fd3412fd50c10db500acd8645fd41（AGPL-3.0），私有内容授权、打开与审计记录。
+- case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0），确认去敏副本、下载时限与撤销。
+- element-templates element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596，backend/apps/message_hub 内 models/upload_link.py、services/client_upload_service.py、api/public_upload_api.py。许可含 2026-11-29 附加限制，非普通 MIT。仅参考客户上传与交付清单行为。

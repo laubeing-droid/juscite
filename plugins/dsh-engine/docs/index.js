@@ -79,6 +79,7 @@ import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
 import { createExchangesService } from './exchanges.js'
 import { createClauseHistoryService } from './history.js'
 import { createMarkupService } from './markup.js'
+import { registerShareDocuments } from './share-access.js'
 import { mountProposals, mountProposalsService } from './proposals.js'
 // P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置服务（/reviews/{lock,undo,precheck}）。
 import { createReviewsService } from './reviews.js'
@@ -2838,6 +2839,7 @@ export function apply(ctx, config) {
   const exchanges = createExchangesService({ db, docs, docx: docxService, adapter: exchangesAdapter })
   const clauseHistory = createClauseHistoryService({ db, docx: docxService })
   const markup = createMarkupService({ db, docs, docx: docxService })
+  if (ctx.connection.bindSharedDocuments) ctx.effect(() => registerShareDocuments(ctx.connection, { db, docs, docx: docxService, createMarkupService }))
   const proposalsRegistry = mountProposalsService(ctx, { db, docs, docx: docxService, apiRoute, json })
   apiRoute('/exchanges-prepare', ['POST'], async request => json(exchanges.prepareDownload(await request.json())))
   apiRoute('/exchanges-sent', ['POST'], async request => json(exchanges.registerSent(await request.json())))

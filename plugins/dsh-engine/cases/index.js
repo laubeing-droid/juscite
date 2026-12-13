@@ -79,11 +79,11 @@ export class NamedApiError extends Error {
 
 import { createHash, randomUUID } from 'node:crypto'
 import {
-  createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  closeSync, openSync, realpathSync, lstatSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { dirname, extname, join } from 'node:path'
+import { dirname, extname, join, relative } from 'node:path'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -246,6 +246,128 @@ export function apply(ctx, config) {
   registry.access.mount()
   mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access })
   mountCaseAssetBindings(ctx, createCaseAssetBindings(registry.cases.db))
+  // The upload plugin authorizes the team account. Neither a principal nor a path
+  // from the HTTP body is an authority. Consume only its short-lived database ticket.
+  apiRoute('/upload-exchange',['POST'],async request=>{
+    const {ticket}=await request.json()
+    const denied=()=>new NamedApiError('upload_denied','无有效材料委托',403)
+    if(!process.env.JUSCITE_DATA_DIR||typeof ticket!=='string'||!/^[a-zA-Z0-9_-]{43}$/.test(ticket))throw denied()
+    const modules=join(process.env.JUSCITE_DATA_DIR,'modules')
+    const file=join(modules,'upload-links.sqlite'),teamFile=join(modules,'team-access.sqlite')
+    const confined=path=>relative(path,realpathSync(path))===''&&!lstatSync(path).isSymbolicLink()
+    if(!confined(modules)||![file,teamFile].every(path=>existsSync(path)&&confined(path)&&lstatSync(path).isFile()))throw denied()
+    const db=evidenceStore.db,created=[]
+    const attached=[],timeout=db.prepare('PRAGMA busy_timeout').get().timeout
+    try {
+      db.exec('PRAGMA busy_timeout=4000')
+      db.prepare('ATTACH DATABASE ? AS upl').run(file)
+      attached.push('upl')
+      db.prepare('ATTACH DATABASE ? AS upl_team').run(teamFile)
+      attached.push('upl_team')
+      db.exec('BEGIN IMMEDIATE')
+      const permit=db.prepare('DELETE FROM upl.upload_permits WHERE digest=? AND expiresAt>? RETURNING *')
+        .get(createHash('sha256').update(ticket).digest('hex'),Date.now())
+      if(!permit)throw denied()
+      const {caseId,principalId,organizationId,operation,files,note,linkId,tokenHash,fids,packId}=JSON.parse(permit.command)
+      // Workspace granted a short-lived permit. Re-check the principal and
+      // effective case grant under the same lock as the single-use redemption.
+      const owner=db.prepare(`SELECT 1 FROM upl_team.principals p
+        JOIN upl_team.memberships m ON m.principalId=p.id
+        JOIN upl_team.team_prefs pref ON pref.id=1
+        JOIN upl_team.resources r ON r.kind='case' AND r.resourceId=? AND COALESCE(r.caseId,'') IN ('',r.resourceId)
+        WHERE p.id=? AND p.disabledAt IS NULL AND m.role='owner' AND pref.organizationId=?`).get(caseId,principalId,organizationId)
+      const rights=db.prepare(`SELECT role FROM upl_team.resource_acls WHERE kind='case' AND resourceId=?
+        AND (principalId=? OR principalId IN (SELECT groupId FROM upl_team.group_members WHERE principalId=?))`)
+        .all(caseId,principalId,principalId).map(r=>r.role)
+      if(!owner||rights.includes('deny')||!rights.includes('owner'))throw denied()
+      registry.access.requireUploadOwner({principalId,organizationId},caseId,['publish','download','info'].includes(operation))
+      const link=linkId&&db.prepare('SELECT * FROM upl.upload_links WHERE id=? AND enabled=1 AND expiresAt>? AND ownerPrincipalId=? AND organizationId=? AND caseId=? AND tokenHash=?')
+        .get(linkId,Date.now(),principalId,organizationId,caseId,tokenHash)
+      if(!link&&operation!=='catalog')throw denied()
+      const catalog=()=>evidenceStore.listByCase(caseId).filter(r=>r.sha256&&r.size<=64*1024*1024)
+        .map(r=>({fid:r.id,name:r.name,revision:r.sha256,bytes:r.size}))
+      const folder=()=>{
+        let dir=evPaths.caseRoot
+        mkdirSync(dir,{recursive:true})
+        if(!confined(dir))throw denied()
+        for(const part of ['cases',assertSafeSegment(caseId,'caseId'),'evidence']){
+          dir=join(dir,part)
+          if(!existsSync(dir))mkdirSync(dir)
+          const stat=lstatSync(dir)
+          if(!stat.isDirectory()||stat.isSymbolicLink())throw denied()
+        }
+        return dir
+      }
+      const verify=(path,item)=>{
+        const stat=lstatSync(path)
+        if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||stat.size!==item.bytes||stat.size>64*1024*1024)throw denied()
+        const bytes=readFileSync(path)
+        if(createHash('sha256').update(bytes).digest('hex')!==item.revision)throw denied()
+        return bytes
+      }
+      let result
+      if(operation==='catalog')result={materials:catalog()}
+      else if(operation==='receive'){
+        const bytes=files.reduce((sum,item)=>sum+item.bytes,0)
+        if(!db.prepare('UPDATE upl.upload_links SET usedBytes=usedBytes+?,usedPacks=usedPacks+1 WHERE id=? AND quotaBytes-usedBytes>=? AND usedPacks<quotaPacks')
+          .run(bytes,linkId,bytes).changes)throw new NamedApiError('quota_exhausted','剩余额度不足',409)
+        if(!confined(join(modules,'upload-stage')))throw denied()
+        const dir=folder(),now=Date.now(),items=[]
+        for(const item of files){
+          request.signal.throwIfAborted()
+          const content=verify(join(modules,'upload-stage',assertSafeSegment(item.key,'key')),item)
+          const id='ev_'+randomUUID(),fileName=randomUUID()+extname(item.name)
+          const path=join(dir,fileName)
+          const fd=openSync(path,'wx',0o600)
+          created.push(path)
+          try{writeFileSync(fd,content)}finally{closeSync(fd)}
+          evidenceStore.insert({id,caseId,name:item.name,fileName,sourcePath:null,tag:'客户提交 · 待核',size:item.bytes,
+            sha256:item.revision,createdAt:now,updatedAt:now})
+          evidenceStore.appendAudit('evidence_registered',id,{caseId,linkId,packId,principalId,size:item.bytes,sha256:item.revision})
+          db.prepare("INSERT INTO upl.upload_items VALUES(?,?,?,?,?,?,?,'received',?)")
+            .run(randomUUID(),linkId,packId,item.name,item.bytes,id,note,now)
+          items.push({name:item.name,bytes:item.bytes,status:'received'})
+        }
+        result={items,packId}
+      } else if(operation==='publish'||operation==='download'){
+        const available=catalog(),published=JSON.parse(link.results)
+        const items=fids.map(({fid,revision})=>{
+          const item=available.find(r=>r.fid===fid&&r.revision===revision)
+          if(!item||operation==='download'&&!published.some(r=>r.fid===fid&&r.revision===revision))throw denied()
+          const row=evidenceStore.get(fid)
+          if(!/^[\w-]+(?:\.[\w-]+)?$/.test(row.fileName))throw denied()
+          const content=verify(join(folder(),row.fileName),item)
+          if(operation==='download')return {...item,base64:content.toString('base64')}
+          return item
+        })
+        if(operation==='publish')db.prepare('UPDATE upl.upload_links SET results=? WHERE id=?').run(JSON.stringify(items),linkId)
+        evidenceStore.appendAudit('upload_'+operation,linkId,{caseId,principalId,fids})
+        result={items}
+      } else if(operation==='info'){
+        const available=catalog()
+        result={items:JSON.parse(link.results).filter(p=>available.some(r=>r.fid===p.fid&&r.revision===p.revision))}
+      } else throw denied()
+      request.signal.throwIfAborted()
+      if(permit.expiresAt<=Date.now()||link&&link.expiresAt<=Date.now())throw denied()
+      const response=json({ok:true,...result})
+      db.exec('COMMIT')
+      return response
+    } catch(error){
+      if(attached.length&&db.isTransaction)db.exec('ROLLBACK')
+      for(const path of created){
+        try{if(confined(path))rmSync(path,{force:true})}
+        catch{process.emitWarning('upload_rollback_cleanup_failed')}
+      }
+      return json({ok:false,message:error instanceof NamedApiError?error.message:'材料存储失败'},error.status||500)
+    } finally {
+      for(const alias of attached.reverse()){
+        try{db.exec('DETACH DATABASE '+alias)}
+        catch{process.emitWarning('upload_detach_failed')}
+      }
+      try{db.exec('PRAGMA busy_timeout='+timeout)}
+      catch{process.emitWarning('upload_timeout_restore_failed')}
+    }
+  })
   const workbench = mountCaseWorkbench(ctx, registry)
   const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
   const mail=mountMail(ctx,registry,config,comms)

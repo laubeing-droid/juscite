@@ -2109,3 +2109,565 @@ section('P14-W56','案件邮件、共享授权、传真、通知与讨论',async
     } finally {await browser.close()}
   }finally{while(dispose.length)await dispose.pop()();db?.close();smtp?.close();await rig.close()}
 })
+
+section('P14-W05','受邀协作、快照、私有访问、客户上传与去敏下载',async()=>{
+  async function setupUploadOwner(rig){
+    const credentials=username=>({username,password:'synthetic-pass-'+username,confirmPassword:'synthetic-pass-'+username})
+    let owner=''
+    const call=async(path,body=null,cookie=owner,status=200,domain='workspace')=>{
+      const response=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-'+domain+'/'+path,{
+        headers:{cookie,'content-type':'application/json'},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined})
+      const result=await response.json()
+      assert.equal(response.status,status,path+' '+(result.code||''))
+      return {...result,cookie:response.headers.get('set-cookie')?.split(';')[0]}
+    }
+    owner=(await call('access/setup',credentials('chief'))).cookie
+    owner=(await call('access/step-up',{currentPassword:credentials('chief').password})).cookie||owner
+    await call('team/enable',{email:'chief@example.invalid'})
+    const {case:record}=await call('workbench/save',{title:'合成上传案件',party:'模拟委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},owner,200,'cases')
+    const caseId=record.id
+    return {owner,call,credentials,caseId}
+  }
+  async function testUploadLinks({rig,publicBase,owner,call,caseId}) {
+    const {DatabaseSync}=await import('node:sqlite')
+    const {join}=await import('node:path')
+    const {execFile}=await import('node:child_process')
+    const {existsSync,readFileSync,readdirSync,mkdirSync,renameSync,symlinkSync,unlinkSync,writeFileSync}=await import('node:fs')
+    const {createHash}=await import('node:crypto')
+    const db=new DatabaseSync(join(rig.root,'runtime/modules/upload-links.sqlite'))
+    const ev=new DatabaseSync(join(rig.root,'evidence.db'))
+    const registry=new DatabaseSync(join(rig.root,'registry.db'))
+    const route='intake/links',base=publicBase+'/share/material-link'
+    const create=(opts={})=>call(route+'/create',{scope:{caseId},...opts})
+    const get=(token,path='/info')=>fetch(base+path,{headers:{'x-upload-token':token}})
+    const submit=(token,parts)=>{
+      const form=new FormData()
+      for(const [name,data] of parts)form.append('files',new Blob([data]),name)
+      form.append('note','合成备注')
+      return fetch(base+'/files',{method:'POST',headers:{'x-upload-token':token},body:form})
+    }
+    const list=async()=>(await call(route+'?caseId='+caseId))
+    const publish=(link,item,status=200)=>call(route+'/publish',{caseId,linkId:link.id,fids:[item],confirm:true},owner,status)
+    const result=item=>'/result-file?'+new URLSearchParams({fid:item.fid,revision:item.revision})
+    const usage=id=>db.prepare('SELECT usedBytes,usedPacks FROM upload_links WHERE id=?').get(id)
+    try{
+      await call(route+'/create',{scope:{caseId},principalId:'owner'},'',401)
+      await call('upload-exchange',{ticket:'X'.repeat(43)},owner,403,'cases')
+      const link=await create({quotaBytes:50*1024*1024+4,quotaPacks:2,label:'合成一'}),other=await create({label:'合成二'})
+      assert.equal(link.token.length,43)
+      assert.equal(db.prepare('SELECT tokenHash FROM upload_links WHERE id=?').get(link.id).tokenHash,createHash('sha256').update(link.token).digest('hex'))
+      assert.ok(!JSON.stringify(await list()).includes(link.token))
+      assert.equal((await get('x'.repeat(43))).status,403)
+      assert.equal((await fetch(base+'/info?token=invalid')).status,401)
+      const worker=[
+        "let token='';for await(const chunk of process.stdin)token+=chunk",
+        "const form=new FormData();form.append('files',new Blob([Buffer.alloc(50*1024*1024,65)]),'大件.txt')",
+        "const response=await fetch(process.argv[1],{method:'POST',headers:{'x-upload-token':token},body:form})",
+        "if(response.status!==200)throw Error('upload '+response.status+' '+(await response.text()).slice(0,100))"
+      ].join('\n')
+      await new Promise((resolve,reject)=>{
+        const child=execFile(process.execPath,['--input-type=module','-e',worker,base+'/files'],{windowsHide:true,timeout:120000},(err,_out,stderr)=>err?reject(Error(stderr)):resolve())
+        child.stdin.on('error',reject);child.stdin.end(link.token)
+      })
+      assert.equal(usage(link.id).usedBytes,50*1024*1024)
+      const parallel=await Promise.all(['A','B'].map(x=>submit(link.token,[[x+'.txt','abcd']])))
+      assert.deepEqual(parallel.map(r=>r.status).sort(),[200,409],(await Promise.all(parallel.map(r=>r.text()))).join(' '))
+      assert.equal(usage(link.id).usedPacks,2)
+      assert.equal((await (await get(link.token)).json()).remainingBytes,0)
+      assert.equal((await submit(other.token,[['../越界.txt','x']])).status,400)
+      assert.equal((await submit(other.token,[['恶意.zip','x']])).status,400)
+      assert.equal((await submit(other.token,[['正常.txt','xyz'],['无效.xlsx','bad']])).status,400)
+      assert.equal((await fetch(base+'/files',{method:'POST',headers:{'x-upload-token':other.token,'content-type':'multipart/form-data; boundary=test'},body:'malformed'})).status,400)
+      assert.equal(usage(other.id).usedPacks,0)
+      const publicRoute=rig.host.connectionFetchResolve('/api/juscite-workspace/share-public')
+      for(const [reason,status] of [['AbortError',409],['TimeoutError',408]]){
+        const form=new FormData(),controller=new AbortController()
+        form.append('files',new Blob(['abort']),'中断.txt')
+        const promise=publicRoute.fetch(new Request(base+'/files',{method:'POST',headers:{'x-upload-token':other.token},body:form,signal:controller.signal}))
+        controller.abort(new DOMException('synthetic',reason))
+        assert.equal((await promise).status,status)
+        assert.equal(usage(other.id).usedBytes,0)
+      }
+      const count=()=>ev.prepare('SELECT count(*) n FROM evidence WHERE case_id=?').get(caseId).n
+      const start=count()
+      const stage=join(rig.root,'runtime/modules/upload-stage'),evidenceDir=join(rig.root,'evidence','cases',caseId,'evidence')
+      const beforeFiles=readdirSync(evidenceDir).sort()
+      assert.deepEqual(readdirSync(stage),[])
+      const outside=join(rig.root,'outside-upload')
+      mkdirSync(outside)
+      writeFileSync(join(outside,'original.txt'),'protected')
+      renameSync(stage,stage+'.saved')
+      try{
+        symlinkSync(outside,stage,'junction')
+        try{
+          assert.notEqual((await submit(other.token,[['越界.txt','synthetic']])).status,200)
+          assert.deepEqual(readdirSync(outside),['original.txt'])
+          assert.equal(readFileSync(join(outside,'original.txt'),'utf8'),'protected')
+        }finally{unlinkSync(stage)}
+      }finally{renameSync(stage+'.saved',stage)}
+      assert.equal(usage(other.id).usedBytes,0)
+      ev.exec("CREATE TRIGGER synthetic_upload_disk BEFORE INSERT ON evidence WHEN NEW.name='故障.txt' BEGIN SELECT RAISE(ABORT,'disk full'); END")
+      try{
+        const failure=await submit(other.token,[['先写.txt','abc'],['故障.txt','def']])
+        assert.equal(failure.status,502)
+        assert.equal((await failure.json()).code,'upload_storage_failed')
+      }
+      finally{ev.exec('DROP TRIGGER synthetic_upload_disk')}
+      assert.equal(count(),start)
+      assert.deepEqual(readdirSync(stage),[])
+      assert.deepEqual(readdirSync(evidenceDir).sort(),beforeFiles)
+      assert.equal(usage(other.id).usedBytes,0)
+      assert.equal((await submit(other.token,[['第二家.txt','client two']])).status,200)
+      const listed=await list()
+      const material=(ref,size)=>listed.materials.find(m=>m.bytes===size&&listed.links.find(l=>l.id===ref.id).items.some(i=>i.materialFid===m.fid))
+      const one=material(link,4),two=material(other,10),large=material(link,50*1024*1024)
+      assert.ok(one&&two&&large)
+      const source=ev.prepare('SELECT file_name FROM evidence WHERE id=?').get(large.fid)
+      const disk=join(rig.root,'evidence','cases',caseId,'evidence',source.file_name)
+      assert.ok(existsSync(disk))
+      assert.equal(createHash('sha256').update(readFileSync(disk)).digest('hex'),large.revision)
+      assert.deepEqual((await (await get(other.token)).json()).results,[])
+      await publish(other,{...two,revision:'old'},403)
+      await publish(link,one);await publish(other,two)
+      for(const [ref,item,forbidden,text] of [[link,one,two,'abcd'],[other,two,one,'client two']]){
+        const info=await (await get(ref.token)).json()
+        assert.deepEqual(info.results,[item])
+        assert.equal(await (await get(ref.token,result(item))).text(),text)
+        assert.equal((await get(ref.token,result(forbidden))).status,403)
+        assert.equal((await get(ref.token,result({...item,revision:'old'}))).status,403)
+      }
+      const isolated=(await call('workbench/save',{title:'外案不共享',party:'另一模拟委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},owner,200,'cases')).case.id
+      const isolatedLink=await create({scope:{caseId:isolated}})
+      await call(route+'/publish',{caseId:isolated,linkId:isolatedLink.id,fids:[two],confirm:true},owner,403)
+      assert.equal((await get(isolatedLink.token,result(two))).status,403)
+      assert.deepEqual((await (await get(isolatedLink.token)).json()).results,[])
+      registry.prepare("INSERT INTO case_clearance(case_id,status,snapshot,revision) VALUES(?,'pending','stale',1)").run(caseId)
+      try{
+        for(const path of ['/info',result(two)]){
+          const response=await get(other.token,path)
+          assert.notEqual(response.status,200)
+          const body=await response.text()
+          assert(!body.includes(two.fid)&&!body.includes(two.name)&&!body.includes(two.revision))
+        }
+      }finally{registry.prepare('DELETE FROM case_clearance WHERE case_id=?').run(caseId)}
+      const team=new DatabaseSync(join(rig.root,'runtime/modules/team-access.sqlite'))
+      try{
+        const actor=db.prepare('SELECT ownerPrincipalId,organizationId,tokenHash FROM upload_links WHERE id=?').get(other.id)
+        const ticket='Q'.repeat(43),digest=createHash('sha256').update(ticket).digest('hex')
+        db.prepare('INSERT INTO upload_permits VALUES(?,?,?)').run(digest,JSON.stringify({operation:'info',principalId:actor.ownerPrincipalId,
+          organizationId:actor.organizationId,linkId:other.id,tokenHash:actor.tokenHash,caseId}),Date.now()+30000)
+        team.prepare('UPDATE principals SET disabledAt=1 WHERE id=?').run(actor.ownerPrincipalId)
+        try{
+          assert.equal((await get(other.token)).status,403)
+          await call('upload-exchange',{ticket},owner,403,'cases')
+        }finally{
+          team.prepare('UPDATE principals SET disabledAt=NULL WHERE id=?').run(actor.ownerPrincipalId)
+          db.prepare('DELETE FROM upload_permits WHERE digest=?').run(digest)
+        }
+      }finally{team.close()}
+      await call(route+'/publish',{caseId,linkId:other.id,fids:[],confirm:true})
+      assert.deepEqual((await (await get(other.token)).json()).results,[])
+      assert.equal((await get(other.token,result(two))).status,403)
+      await publish(other,two)
+      const rotated=await call(route+'/rotate',{caseId,linkId:link.id})
+      for(const path of ['/info',result(one)])assert.equal((await get(link.token,path)).status,403)
+      assert.equal((await get(rotated.token)).status,200)
+      const until=db.prepare('SELECT expiresAt FROM upload_links WHERE id=?').get(other.id).expiresAt
+      db.prepare('UPDATE upload_links SET expiresAt=? WHERE id=?').run(Date.now()-1,other.id)
+      for(const path of ['/info',result(two)])assert.equal((await get(other.token,path)).status,403)
+      db.prepare('UPDATE upload_links SET expiresAt=? WHERE id=?').run(until,other.id)
+      await call(route+'/revoke',{caseId,linkId:link.id})
+      for(const path of ['/info',result(one)])assert.equal((await get(rotated.token,path)).status,403)
+      assert.ok(existsSync(disk))
+      assert.equal(count(),start+1)
+      registry.prepare('UPDATE case_grants SET revoked_at=1 WHERE case_id=?').run(caseId)
+      try{assert.equal((await get(other.token)).status,403)}
+      finally{registry.prepare('UPDATE case_grants SET revoked_at=NULL WHERE case_id=? AND revoked_at=1').run(caseId)}
+      assert.equal((await get(other.token)).status,200)
+      // Simulate only a failed cleanup of a newly staged synthetic file.
+      const {syncBuiltinESMExports}=await import('node:module')
+      const {default:fs}=await import('node:fs')
+      const {dirname}=await import('node:path')
+      const cleanupLink=await create({quotaPacks:1})
+      const remove=fs.rmSync
+      let retained
+      try{
+        fs.rmSync=(path,...args)=>{
+          if(!retained&&typeof path==='string'&&dirname(path)===stage){
+            retained=path
+            throw Object.assign(new Error('synthetic staging failure'),{code:'EBUSY'})
+          }
+          return remove(path,...args)
+        }
+        syncBuiltinESMExports()
+        const receipt=await submit(cleanupLink.token,[['已提交.txt','keep'],['仍清理.txt','clean']])
+        assert.equal(receipt.status,200)
+        assert.equal((await receipt.json()).items.length,2)
+        assert.equal(usage(cleanupLink.id).usedPacks,1)
+        assert.equal(usage(cleanupLink.id).usedBytes,9)
+        assert.equal(readdirSync(stage).length,1)
+        assert.equal(readFileSync(retained,'utf8'),'keep')
+      }finally{
+        fs.rmSync=remove
+        syncBuiltinESMExports()
+        if(retained&&dirname(retained)===stage)remove(retained,{force:true})
+      }
+      assert.equal((await submit(cleanupLink.token,[['重复.txt','again']])).status,409)
+      await call(route+'/revoke',{caseId,linkId:cleanupLink.id})
+      const {createRequire}=await import('node:module')
+      // readdirSync is shared with the storage rollback assertions.
+      const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+      const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+      const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+      const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+        .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+      const browser=await chromium.launch({headless:true,executablePath})
+      try{
+        const page=await browser.newPage()
+        page.setDefaultTimeout(10000)
+        const errors=[],seen=[]
+        page.on('pageerror',e=>errors.push(e.message))
+        await page.route('**/*',r=>{
+          const req=r.request(),url=new URL(req.url())
+          seen.push({fragment:!!url.hash,query:url.search.includes(other.token),cookie:!!req.headers().cookie})
+          return url.origin===new URL(base).origin?r.continue():r.abort()
+        })
+        const html=await page.goto(base+'#'+other.token)
+        assert.equal(html.status(),200)
+        assert.equal(await html.headerValue('referrer-policy'),'no-referrer')
+        await page.getByRole('button',{name:'下载',exact:true}).waitFor()
+        assert.equal(page.url(),base)
+        await page.getByLabel('选择文件').setInputFiles({name:'浏览器.txt',mimeType:'text/plain',buffer:Buffer.from('合成浏览器')})
+        await page.getByLabel('备注').fill('合成备注')
+        await page.getByRole('button',{name:'确认上传'}).click()
+        await page.getByText('浏览器.txt · 已收',{exact:true}).waitFor()
+        assert.ok(seen.every(r=>!r.cookie&&!r.fragment&&!r.query))
+        assert.deepEqual(errors,[])
+      }finally{await browser.close()}
+      const limited=await create({label:'限流'})
+      let denied=0
+      for(let i=0;i<21;i++){
+        const result=await publicRoute.fetch(new Request(base+'/files',{method:'POST',headers:{'x-upload-token':limited.token},body:'synthetic'}))
+        if(result.status===429)denied++
+        else assert.equal(result.status,415)
+      }
+      assert.equal(denied,1)
+      assert.equal(usage(limited.id).usedPacks,0)
+      await call(route+'/revoke',{caseId,linkId:limited.id})
+      return async()=>{
+        assert.equal((await get(rotated.token)).status,403)
+        assert.equal((await get(other.token)).status,200)
+        assert.equal(await (await get(other.token,result(two))).text(),'client two')
+      }
+    }finally{db.close();ev.close();registry.close()}
+  }
+  async function testSharePrivacy(root){
+    const {createPrivacyService,PRIVACY_PREFIX}=await import('../plugins/dsh-engine/workspace/privacy.js')
+    const {createShareDownloadService}=await import('../plugins/dsh-engine/workspace/share-download.js')
+    const {join}=await import('node:path')
+    const {mkdirSync,mkdtempSync,writeFileSync}=await import('node:fs')
+    const dir=mkdtempSync(join(root,'privacy-copy-')),engine=join(dir,'packages/engine/dist')
+    mkdirSync(join(engine,'cli'),{recursive:true})
+    // Fixed synthetic output exercises ownership and delivery, never a real redaction or signature.
+    writeFileSync(join(dir,'package.json'),'{"type":"module"}')
+    writeFileSync(join(engine,'index.js'),'export function createLocalAnonymizerService(){return {close(){}}}')
+    writeFileSync(join(engine,'cli/lca.js'),"import {writeFileSync} from 'node:fs';writeFileSync(process.argv[process.argv.indexOf('--out')+1],'synthetic reviewed copy')")
+    let now=Date.now()
+    let role='owner',id='A',enabled=true
+    const privacy=createPrivacyService({
+      requestOwner:()=>async()=>({enabled:true}),
+      team:{config:()=>enabled,role:actor=>actor==='A'?role:'owner'},
+      access:{authorizeRequest:async()=>({authenticated:!!id,principalId:id})},
+      documentReview:{anonymizerRoot:dir,vaultDir:dir,rulesFile:join(dir,'unused.json')}
+    })
+    const call=async(action,input,status=200)=>{
+      const res=await privacy.handle(new Request('http://127.0.0.1'+PRIVACY_PREFIX+action,input?{method:'POST',body:JSON.stringify(input)}:{}))
+      assert.equal(res.status,status,action)
+      return res.json()
+    }
+    const dbFile=join(dir,'downloads.db'),open=()=>createShareDownloadService({dbFile,now:()=>now,
+      readCopy:(fid,actor)=>privacy.reviewedCopy(fid,actor),canRedeem:actor=>actor==='A'&&role==='owner'})
+    let service=open()
+    const data={fileName:'合成.txt',contentBase64:Buffer.from('synthetic input').toString('base64'),principalId:'B'}
+    try{
+      id=null
+      await call('review-submit',data,401)
+      enabled=false
+      const local=await call('review-submit',data)
+      enabled=true;id='A'
+      assert.throws(()=>privacy.reviewedCopy(local.documentId,'A'),/privacy_document_not_found/)
+      const {documentId}=await call('review-submit',data)
+      let state
+      for(let i=0;i<150;i++){
+        state=await call('document-status',{documentId})
+        if(['failed','done'].includes(state.status))break
+        await new Promise(resolve=>setTimeout(resolve,100))
+      }
+      assert.equal(state.status,'done')
+      id='B'
+      assert.deepEqual((await call('state')).documents.tasks,[])
+      for(const action of ['document-status','document-cancel','document-collect'])await call(action,{documentId},404)
+      assert.throws(()=>service.preview(id,documentId),/privacy_document_not_found/)
+      id='A'
+      const prepare=()=>{
+        const {previewId,base64}=service.preview(id,documentId)
+        assert.equal(Buffer.from(base64,'base64').toString(),'synthetic reviewed copy')
+        return {previewId,confirmed:true,ttlMinutes:1}
+      }
+      const input=prepare()
+      assert.throws(()=>service.issue('B',input),/share_no_confirmed_copy/)
+      const token=value=>value.url.split('/').pop(),first=token(service.issue(id,input)),second=token(service.issue(id,prepare()))
+      service.close();service=open()
+      role='member'
+      assert.throws(()=>service.verify(first),/share_download_unavailable/)
+      role='owner'
+      assert.throws(()=>service.verify(first),/share_download_unavailable/)
+      assert.equal(Buffer.from(service.verify(second).copy).toString(),'synthetic reviewed copy')
+      assert.throws(()=>service.verify(second),/share_download_unavailable/)
+      const expired=token(service.issue(id,prepare()))
+      now+=60001
+      assert.throws(()=>service.verify(expired),/share_download_unavailable/)
+      const revoked=service.issue(id,prepare())
+      assert.throws(()=>service.verify('bad'+token(revoked)),/share_download_unavailable/)
+      service.revoke(id,revoked.id)
+      assert.throws(()=>service.verify(token(revoked)),/share_download_unavailable/)
+      const previous=token(service.issue(id,prepare())),pending=prepare()
+      service.withdraw(id)
+      assert.throws(()=>service.issue(id,pending),/share_no_confirmed_copy/)
+      service.close();service=open()
+      assert.throws(()=>service.verify(previous),/share_download_unavailable/)
+    }finally{service.close();await privacy.close()}
+  }
+
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const {sendDshPluginResponse,shareDelegateFor}=await import('../runtime/dist/server/http-server.js')
+  const {execFileSync}=await import('node:child_process')
+  const {join}=await import('node:path')
+  const {writeFileSync,mkdirSync}=await import('node:fs')
+  const prior={JUSCITE_TEAM_MODE:process.env.JUSCITE_TEAM_MODE,JUSCITE_SHARING_ENABLED:process.env.JUSCITE_SHARING_ENABLED}
+  process.env.JUSCITE_TEAM_MODE='1'
+  process.env.JUSCITE_SHARING_ENABLED='1'
+  let rig
+  try{
+    rig=await absorbRig({prefix:'team-share-',plugins:['cases','docs','workspace'],domain:'workspace',async extra(req,res,url,current){
+      if(url.pathname.startsWith('/share/')){
+        const shared=await shareDelegateFor(path=>current().connectionFetchResolve(path))(req,url)
+        if(shared){await sendDshPluginResponse(res,shared);return true}
+      }
+      const route=current().connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''))
+      if(!route)return false
+      const parts=[]
+      for await(const chunk of req)parts.push(chunk)
+      const headers=new Headers()
+      for(const key of ['content-type','cookie','origin'])if(req.headers[key])headers.set(key,req.headers[key])
+      const request=new Request(url.href,{headers,method:req.method,body:parts.length?Buffer.concat(parts):undefined})
+      await sendDshPluginResponse(res,await requestCredentials.run({cookie:req.headers.cookie||''},()=>route.fetch(request)))
+      return true
+    }})
+    await testSharePrivacy(rig.root)
+    console.log('PASS private copy downloads')
+    const {call,owner,caseId,credentials}=await setupUploadOwner(rig)
+    const restoreUploads=await testUploadLinks({rig,publicBase:rig.base,owner,call,caseId})
+    console.log('PASS upload links, ACL, publication, browser')
+    const register=(kind,resourceId)=>call('team/grants',{action:'register',kind,resourceId})
+    const {store}=rig,threadId='visible'
+    store.createThread({id:threadId,title:'合成',mode:'agent',status:'idle'})
+    store.createTurn({id:'st',thread_id:threadId,status:'completed'})
+    for(const [id,role,kind,text] of [['u','user','user_message','甲 C:\\private\\example.docx'],['think','assistant','assistant_reasoning','不可见'],['ans','assistant','assistant_text','合成答复']]){
+      store.createItem({id,turnId:'st',threadId,kind,role,text,status:'completed',createdAt:new Date().toISOString(),
+        ...(id==='u'?{quoted:[{sourceThread:'ref',sourceSeq:2,text:'引用 /home/secret/data'}]}:{})})
+    }
+    await register('chat',threadId)
+    const preview=await call('team/snapshot',{threadId,include:['u','ans']})
+    assert.equal(preview.counts.citations,1)
+    assert.doesNotMatch(JSON.stringify(preview),/private|secret|不可见/)
+    const issue=async(kind,resourceId,role,options={})=>{
+      const previewVersion=kind==='chat'?(await call('team/snapshot',{threadId:resourceId,include:options.include})).previewVersion:undefined
+      return call('team/guest',{action:'issue',kind,resourceId,role,previewVersion,expiresAt:Date.now()+60000,...options})
+    }
+    await call('team/guest',{action:'issue',kind:'chat',resourceId:threadId,role:'viewer',expiresAt:Date.now()+60000,include:['u']},owner,409)
+    const guest=async(route,token,body={},status=200)=>{
+      const response=await fetch(rig.base+'/share/guest/'+route,{method:'POST',headers:{'content-type':'application/json','x-share-token':token},body:JSON.stringify(body)})
+      const result=await response.json()
+      assert.equal(response.status,status,route+':'+JSON.stringify(result).slice(0,130))
+      return result
+    }
+    const {createHttpServer}=await import('../runtime/dist/server/http-server.js')
+    const config={host:'127.0.0.1',port:0,dataDir:rig.root,insecure:false,token:'synthetic-server-only',startedAt:new Date()}
+    for(const enabled of [false,true]){
+      const server=createHttpServer({config,store:rig.store,bus:rig.bus,servedModel:'synthetic',
+        shareDelegate:enabled?shareDelegateFor(path=>rig.host.connectionFetchResolve(path)):undefined})
+      await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
+      try{
+        const base='http://127.0.0.1:'+server.address().port
+        for(const path of ['/v1/threads','/share/unknown','/share/guest/read/other'])
+          assert.equal((await fetch(base+path,{headers:{cookie:owner}})).status,401)
+        assert.equal((await fetch(base+'/share/guest')).status,enabled?200:401)
+        if(!enabled)continue
+        const {createRequire}=await import('node:module')
+        const {readdirSync,existsSync}=await import('node:fs')
+        const {repo}=rig
+        const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+      const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+      const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+        .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+      const browser=await chromium.launch({headless:true,executablePath})
+      try{
+        const shell=join(repo,'shell-source')
+        const {build}=createRequire(join(shell,'package.json'))('esbuild')
+        const bundle=await build({stdin:{resolveDir:repo,contents:`
+          import React from 'react'
+          import {createRoot} from 'react-dom/client'
+          import {SharingPanel} from './plugins/dsh-engine/workspace/client/SharingPanel.js'
+          createRoot(document.body).render(React.createElement(SharingPanel,{prefs:{role:'owner'},members:[],call:window.teamCall}))
+        `},nodePaths:[join(shell,'node_modules')],write:false,bundle:true,define:{'process.env.NODE_ENV':'"production"'}})
+        const panel=await browser.newPage()
+        panel.setDefaultTimeout(10000)
+        await panel.exposeFunction('teamCall',(route,input)=>call('team/'+route,input))
+        await panel.addScriptTag({content:bundle.outputFiles[0].text})
+        await panel.getByLabel('分享对象').selectOption('chat')
+        await panel.getByLabel('对象标识',{exact:true}).fill(threadId)
+        await panel.getByText('读取可选消息').click()
+        await panel.getByRole('checkbox',{name:/合成答复/}).check()
+        await panel.getByText('预览快照').click()
+        await panel.getByText('确认并另存 JSON').waitFor()
+        await panel.getByText('生成单次邀请').click()
+        const link=await panel.locator('input[readonly]').inputValue()
+        assert.match(link,/^\/share\/guest#[\w-]{43}$/)
+        const guestPage=await browser.newPage()
+        guestPage.setDefaultTimeout(10000)
+        await guestPage.goto(base+link)
+        assert.equal(guestPage.url(),base+'/share/guest')
+        await guestPage.getByText('打开受邀内容').click()
+        await guestPage.getByText('合成答复').waitFor()
+        assert.doesNotMatch(await guestPage.innerText('body'),/不可见|example.docx|private/)
+        await panel.getByRole('button',{name:'撤销',exact:true}).first().click()
+        await guestPage.getByText('权限已变化或连接已关闭。').waitFor()
+        assert.doesNotMatch(await guestPage.innerText('body'),/合成答复/)
+        console.log('PASS default closed, real owner selection, guest token exchange and active browser revoke')
+      }finally{await browser.close()}
+      }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+    }
+    const share=await issue('chat',threadId,'viewer',{include:['ans']})
+    const {credential}=await guest('exchange',share.token)
+    await guest('exchange',share.token,{},403)
+    const chat={action:'read',kind:'chat',resourceId:threadId}
+    const projected=await guest('read',credential,chat)
+    assert.deepEqual(projected.snapshot.messages.map(m=>m.id),['ans'])
+    await guest('read',credential,{...chat,resourceId:'other'},403)
+    await guest('write',credential,{...chat,action:'tool'},403)
+    await call('team/guest',{action:'revoke',id:share.id})
+    await guest('read',credential,chat,403)
+    console.log('PASS selective projection and revoke')
+    const bytes=execFileSync(join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe'),['-I','-B','-c',"from docx import Document;import sys,io;d=Document();d.add_paragraph('synthetic payment clause');f=io.BytesIO();d.save(f);sys.stdout.buffer.write(f.getvalue())"],{windowsHide:true})
+    const imported=await call('docx/import',{filename:'测试分享.docx',contentBase64:bytes.toString('base64')},owner,200,'docs')
+    const docId=imported.document.id
+    await register('document',docId)
+    const granted=await issue('document',docId,'viewer')
+    const session=await guest('exchange',granted.token)
+    const read={kind:'document',resourceId:docId,action:'read'}
+    const source=await guest('read',session.credential,read)
+    assert.equal(source.revision,1)
+    const edit={...read,baseRevision:1,action:'suggest',find:'payment',replace:'service',author:'forged',role:'editor'}
+    await guest('write',session.credential,edit,403)
+    await call('team/guest',{action:'role',id:granted.id,role:'suggestor'})
+    assert.equal((await guest('write',session.credential,edit)).revision,2)
+    const revised=await guest('read',session.credential,read)
+    assert.ok(revised.revisions.length)
+    assert.ok(revised.revisions.every(c=>c.author!=='forged'))
+    console.log('PASS native guest suggest')
+    const changeId=revised.revisions[0].id
+    const write=(action,baseRevision,opts={},status=200)=>guest('write',session.credential,{...read,action,baseRevision,...opts},status)
+    await write('accept',2,{changeId},403)
+    await write('save',2,{contentBase64:source.contentBase64},403)
+    assert.equal((await write('comment',2,{changeId,comment:'合成批注'})).revision,3)
+    const marked=await guest('read',session.credential,read)
+    assert.ok(marked.comments.some(c=>c.text.includes('合成批注')))
+    await call('team/guest',{action:'role',id:granted.id,role:'editor'})
+    await write('save',2,{contentBase64:source.contentBase64},409)
+    const accepted=await write('accept',3,{changeId:marked.revisions[0].id})
+    assert.equal(accepted.revision,4)
+    const rest=await guest('read',session.credential,read)
+    if(rest.revisions.length)assert.equal((await write('reject',4,{changeId:rest.revisions[0].id})).revision,5)
+    const last=await guest('read',session.credential,read)
+    assert.equal((await write('save',last.revision,{contentBase64:source.contentBase64})).revision,last.revision+1)
+    console.log('PASS comment, decision, editor CAS and save')
+    const {DatabaseSync}=await import('node:sqlite')
+    const pending=await issue('chat',threadId,'viewer',{include:['ans']})
+    await call('team/guest',{id:pending.id,action:'revoke'})
+    await guest('exchange',pending.token,{},403)
+    const active=await issue('chat',threadId,'viewer',{include:['ans']})
+    const acceptedChat=await guest('exchange',active.token)
+    const stream=await fetch(rig.base+'/share/guest/events',{headers:{'x-share-token':acceptedChat.credential},signal:AbortSignal.timeout(8000)})
+    assert.equal(stream.status,200)
+    const reader=stream.body.getReader()
+    assert.ok(!(await reader.read()).done)
+    await call('team/guest',{id:active.id,action:'role',role:'suggestor'})
+    let frame=await reader.read()
+    while(!frame.done)frame=await reader.read()
+    await guest('read',acceptedChat.credential,chat)
+    const expiryDb=new DatabaseSync(join(process.env.JUSCITE_DATA_DIR,'modules','team-access.sqlite'))
+    try{expiryDb.prepare('UPDATE guest_grants SET expiresAt=? WHERE id=?').run(Date.now(),active.id)}
+    finally{expiryDb.close()}
+    await guest('read',acceptedChat.credential,chat,403)
+    const files=join(process.env.JUSCITE_CASES_REGISTRY_ROOT,caseId)
+    mkdirSync(files,{recursive:true})
+    writeFileSync(join(files,'first.txt'),'first file')
+    writeFileSync(join(files,'second.txt'),'second file')
+    const sharedFile=await issue('attachment','first.txt','editor',{caseId})
+    const fileLogin=await guest('exchange',sharedFile.token)
+    const fileRead={kind:'attachment',resourceId:'first.txt',action:'read'}
+    assert.equal(Buffer.from((await guest('read',fileLogin.credential,fileRead)).base64,'base64').toString(),'first file')
+    await guest('read',fileLogin.credential,{...fileRead,resourceId:'second.txt'},403)
+    writeFileSync(join(files,'first.txt'),'replacement content')
+    await guest('read',fileLogin.credential,fileRead,409)
+    const finalDoc=await call('docx/import',{filename:'已定稿.docx',contentBase64:bytes.toString('base64')},owner,200,'docs')
+    const finalId=finalDoc.document.id
+    await register('document',finalId)
+    await call('lock',{documentId:finalId,by:'合成签发人'},owner,200,'docs')
+    const locked=await issue('document',finalId,'editor')
+    const lockedSession=await guest('exchange',locked.token)
+    await guest('write',lockedSession.credential,{...edit,resourceId:finalId},423)
+    console.log('PASS role stream close, expiry, pending, isolated file, locked doc')
+    const admin=await call('team/members',{...credentials('reader'),email:'reader@example.invalid',role:'admin',displayName:'审查人',action:'register'})
+    const login=async()=>(await call('access/login',credentials('reader'))).cookie
+    const asAdmin=await login()
+    await call('team/private',null,asAdmin,403)
+    await call('team/private',{action:'permit',principalId:admin.id,enabled:true})
+    const directory=await call('team/private',null,asAdmin)
+    assert.ok(directory.items.some(r=>r.resourceId===docId))
+    assert.ok(directory.items.every(r=>!('content' in r)&&!('title' in r)))
+    const target={kind:'document',resourceId:docId}
+    const privateCall=(action,status=200)=>call('team/private',{...target,action},asAdmin,status)
+    await privateCall('read',403)
+    const db=new DatabaseSync(join(process.env.JUSCITE_DATA_DIR,'modules','team-access.sqlite'))
+    try{
+      db.exec("CREATE TRIGGER stop_open BEFORE INSERT ON audit_events WHEN NEW.action='private.open' BEGIN SELECT RAISE(ABORT,'fixture'); END;")
+      await privateCall('open',503)
+      assert.equal(db.prepare('SELECT count(*) n FROM private_opens WHERE closedAt IS NULL').get().n,0)
+      db.exec('DROP TRIGGER stop_open')
+    }finally{db.close()}
+    await privateCall('open')
+    assert.ok((await privateCall('read')).contentBase64)
+    await call('team/private',{kind:'chat',resourceId:threadId,action:'read',include:['ans']},asAdmin,403)
+    await privateCall('close')
+    await privateCall('read',403)
+    await privateCall('open')
+    await call('team/members',{action:'role',principalId:admin.id,role:'member'})
+    await privateCall('read',403)
+    await call('team/members',{action:'role',principalId:admin.id,role:'admin'})
+    await privateCall('read',403)
+    console.log('PASS private directory, atomic audit, explicit open, revoke, demotion')
+    await rig.reopen()
+    await restoreUploads()
+    await guest('read',credential,chat,403)
+    await guest('read',session.credential,read)
+    console.log('PASS reopen and token states')
+  }finally{
+    try{await rig?.close()}finally{
+      for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v}
+    }
+  }
+})

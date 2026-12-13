@@ -38,6 +38,7 @@
     "exchanges.js",
     "history.js",
     "markup.js",
+    "share-access.js",
     "word-bridge.js",
     "context.js",
     "preview.js",

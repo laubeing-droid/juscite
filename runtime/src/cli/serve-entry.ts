@@ -14,7 +14,7 @@ import { EventBus } from '../server/events.js';
 import { StubDelegate } from '../delegate/types.js';
 import { TurnManager } from '../delegate/turn-manager.js';
 import { PiDelegate, createPiModels, normalizeEndpointFormat, resolvePiModelSettings } from '../delegate/pi-delegate.js';
-import { createHttpServer, teamDelegateFor, teamMemberCaseRoute, type ServerConfig } from '../server/http-server.js';
+import { createHttpServer, shareDelegateFor, teamDelegateFor, teamMemberCaseRoute, type ServerConfig } from '../server/http-server.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
 import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
@@ -687,6 +687,8 @@ function main(): void {
   const dshClientBundlesPhase = (): 'mounting' | 'final' => dshMountPhase;
 
   const server = createHttpServer({
+    shareDelegate: process.env.JUSCITE_SHARING_ENABLED === '1'
+      ? shareDelegateFor(path => dshHostRef.current?.connectionFetchResolve(path)) : undefined,
     teamDelegate: teamDelegateFor(path => dshHostRef.current?.connectionFetchResolve(path)),
     authorizeRequest: async request => {
       const path = new URL(request.url || '/', 'http://127.0.0.1').pathname;

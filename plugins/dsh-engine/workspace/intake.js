@@ -176,7 +176,10 @@ export function createIntakeRecognitionService({requestOwner,now=()=>Date.now(),
  }
 }
 
-export function mountIntakeRoutes(ctx,config={}) {
+import {createUploadLinkService} from './upload-links.js'
+export {createUploadLinkService}
+
+export function mountIntakeRoutes(ctx,config={},dependencies) {
  const readFor=request=>{
   const cookie=request.headers.get('cookie')||ctx.connection.requestHeaders?.().cookie||''
   return{cookie,read:async(path,body)=>{
@@ -200,6 +203,16 @@ export function mountIntakeRoutes(ctx,config={}) {
   ['/jobs',['GET','HEAD'],request=>({ok:true,job:service.status(new URL(request.url).searchParams.get('id'),readFor(request).cookie)})],
   ['/cancel',['POST'],async request=>({ok:true,job:await service.cancel((await request.json()).id,readFor(request).cookie)})],
  ])ctx.effect(()=>ctx.connection.fetch.register({path:prefix+path,methods,requestBody:'buffered',fetch:async request=>{try{return Response.json(await handler(request),{headers:{'cache-control':'no-store'}})}catch(error){return Response.json({ok:false,error:/^(?:intake|access)_[a-z_]+$/.test(error.code)?error.code:'intake_input_invalid'},{status:error.status||400,headers:{'cache-control':'no-store'}})}}}))
+ if(dependencies){
+  const links=createUploadLinkService({dataDir:process.env.JUSCITE_DATA_DIR,...dependencies})
+  for(const action of ['links','create','rotate','revoke','publish']){
+   const path=prefix+'/links'+(action==='links'?'':'/'+action)
+   ctx.effect(()=>ctx.connection.fetch.register({path,methods:[action==='links'?'GET':'POST'],requestBody:'buffered',
+    fetch:request=>links.ownerHandler(request,action)}))
+  }
+  service.publicHandler=links.publicHandler
+  ctx.effect(()=>()=>links.close())
+ }
  ctx.effect(()=>()=>service.dispose())
  return service
 }

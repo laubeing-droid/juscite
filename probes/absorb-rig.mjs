@@ -12,7 +12,10 @@ import {UserInputGate} from '../runtime/dist/server/user-input-gate.js'
 import {DshPluginHost} from '../runtime/dist/host/dsh/host.js'
 import {sendDshPluginResponse,sendJson} from '../runtime/dist/server/http-server.js'
 export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOwner='juscite.bridge.juscite-patent',modelTextComplete,assertOutbound,keychain,extra=()=>false}={}){
- const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),root=mkdtempSync(join(repo,'probes/out',prefix));console.log('ARTIFACTS='+root)
+ const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+ const dataRoot=process.env.JUSCITE_PROBE_DATA_ROOT||join(repo,'probes/out')
+ mkdirSync(dataRoot,{recursive:true})
+ const root=mkdtempSync(join(dataRoot,prefix));console.log('ARTIFACTS='+root)
  const environment={DSH_HOME:join(root,'dsh'),JUSCITE_DATA_DIR:join(root,'runtime'),JUSCITE_CASES_DIR:join(root,'engine'),JUSCITE_CASES_REGISTRY_DB:join(root,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(root,'files'),JUSCITE_CLIENTS_BOOK_DB:join(root,'clients.db'),JUSCITE_EVIDENCE_DB:join(root,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(root,'evidence'),JUSCITE_PATENT_DB:join(root,'patent.db'),JUSCITE_DOCS_DB:join(root,'docs.db'),JUSCITE_RUNTIME_TOKEN:'synthetic-abs',JUSCITE_SKIP_LOCAL_ENV:'1'},saved=new Map([...Object.keys(environment),'JUSCITE_RUNTIME_URL'].map(k=>[k,process.env[k]]));Object.assign(process.env,environment)
  // P05-W08 只移动合成宿主临时装载区。原插件从候选树重新挂载，保留每次独立副本。
  const stage=join(environment.JUSCITE_DATA_DIR,'dsh-plugins','staged')

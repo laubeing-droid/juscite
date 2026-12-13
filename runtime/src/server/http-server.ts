@@ -127,6 +127,7 @@ export interface RuntimeContext {
   modelConcurrencyProbe?: (count: number, signal: AbortSignal) => Promise<import('../delegate/model-probe.js').ModelProbeResult>;
   /** Optional owner policy, after transport authentication and before business/SSE dispatch. */
   authorizeRequest?: (request: IncomingMessage) => Promise<Response | undefined>;
+  shareDelegate?: (request: IncomingMessage, url: URL) => Promise<Response | undefined>;
   teamDelegate?: (request: IncomingMessage, url: URL) => Promise<Response>;
   config: ServerConfig;
   /** The one model this runtime actually serves (resolved provider model). */
@@ -459,6 +460,56 @@ export function teamMemberCaseRoute(method: string | undefined, path: string): b
   if (!path.startsWith(prefix)) return false;
   const route = path.slice(prefix.length);
   return method === 'GET' ? memberCaseReads.has(route) : method === 'POST' && memberCaseWrites.has(route);
+}
+
+// Public credentials grant access only to these owner-verified operations.
+export function shareDelegateFor(
+  resolveShare: (path: string) => { fetch: (request: Request) => unknown } | undefined,
+): NonNullable<RuntimeContext['shareDelegate']> {
+  let uploads = 0;
+  const routes = new Map([
+    ['/share/material-link', 'GET'], ['/share/material-link/info', 'GET'],
+    ['/share/material-link/files', 'POST'], ['/share/material-link/result-file', 'GET'],
+    ['/share/guest', 'GET'], ['/share/guest/exchange', 'POST'], ['/share/guest/read', 'POST'],
+    ['/share/guest/write', 'POST'], ['/share/guest/events', 'GET'],
+  ]);
+  return async (request, url) => {
+    const path = url.pathname;
+    const expected = routes.get(path) ?? (/^\/share\/download\/[A-Za-z0-9_-]{43}$/.test(path) ? 'GET' : undefined);
+    if (!expected) return undefined;
+    const fail = (status: number, code: string) => Response.json({ ok: false, code }, { status });
+    if (request.method !== expected) return fail(405, 'share_method_not_allowed');
+    const origin = request.headers.origin;
+    if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host)
+      return fail(403, 'share_origin_denied');
+    const route = resolveShare('/api/juscite-workspace/share-public');
+    if (!route) return fail(503, 'share_unavailable');
+    const headers = new Headers();
+    for (const name of ['x-upload-token', 'x-share-token', 'content-type']) {
+      const value = request.headers[name];
+      if (typeof value === 'string') headers.set(name, value);
+    }
+    const upload = path === '/share/material-link/files';
+    if (expected === 'POST' && !headers.has(upload ? 'x-upload-token' : 'x-share-token'))
+      return fail(401, 'share_credential_required');
+    if (upload) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(headers.get('x-upload-token')!)) return fail(401, 'share_credential_invalid');
+      if (uploads >= 2) return fail(429, 'share_upload_busy');
+      uploads++;
+    }
+    try {
+      const controller = new AbortController();
+      request.once('aborted', () => controller.abort());
+      const body = expected === 'POST' ? await readBodyWithPolicy(request, {
+        maxBytes: upload ? 64 * 1024 * 1024 : 2 * 1024 * 1024, idleTimeoutMs: 30_000, allowTransferEncoding: false,
+      }) : undefined;
+      const response = await route.fetch(new Request('http://127.0.0.1' + path + url.search,
+        { method: expected, headers, body: body && new Uint8Array(body), signal: controller.signal }));
+      return response instanceof Response ? response : fail(503, 'share_unavailable');
+    } finally {
+      if (upload) uploads--;
+    }
+  };
 }
 
 export function teamDelegateFor(
@@ -892,6 +943,11 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
   if (ctx.teamDelegate && url.pathname.startsWith('/api/juscite-workspace/team/')) {
     await sendDshPluginResponse(res, await ctx.teamDelegate(req, url));
     return;
+  }
+
+  if (ctx.shareDelegate && url.pathname.startsWith('/share/')) {
+    const shared = await ctx.shareDelegate(req, url);
+    if (shared) { await sendDshPluginResponse(res, shared); return; }
   }
 
   if (ctx.authorizeRequest && isAuthorized(ctx, req.headers)) {

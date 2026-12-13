@@ -53,6 +53,7 @@ export const DSH_SERVICE_KEY_MAP = {
   keychain: { serviceKey: null, quality: 'host keychain bridge; per-plugin namespace; unavailable bridge fails closed (#134)' },
   commands: { serviceKey: null, quality: 'shim-local registry（调用面=具名残项）' },
   webServer: { serviceKey: null, quality: '柜台自持（G1 路由表 exact/prefix/最长前缀/405；counter.ts；真实 HTTP 接线=挂载票残项）' },
+  threadRead: { serviceKey: 'store', quality: 'workspace 只读会话投影' },
   connection: { serviceKey: null, quality: '柜台自持（G2 fetch.register exact 路由 + requestRejection Host 栅栏；counter.ts；认证面=serve-entry 接线残项）' },
   storageDomain: { serviceKey: null, quality: '柜台自持（G5 域存储 KvTable/写链/原子落盘/changed 回调；counter.ts）' },
   workingDirectory: { serviceKey: null, quality: '柜台自持（G8 每线程 cwd get/ensure/set；counter.ts；原始项目目录字段=具名残项）' },
@@ -104,7 +105,19 @@ export interface DshQuestionsAnswer {
 }
 
 /** 宿主装配的服务实现闭包（threadId 由 ctx.callScope 绑定后随调用传入）。 */
+type ShareCase = (actor: { principalId: string; organizationId: string }, id: string, purpose: 'export' | 'private') => object;
+interface ThreadRead {
+  getThread(id: string): { id: string; status: string; case_id?: string | null } | undefined;
+  listItemsOfThread(id: string): { id: string; turnId: string; kind: string; text: string;
+    quoted?: Array<{ sourceThread: string; sourceSeq: number; text: string }> }[];
+}
+
 export interface DshContextServices {
+  bindShareCase?: (read: ShareCase) => () => void;
+  shareCase?: ShareCase;
+  bindSharedDocuments?: (owner: object) => () => void;
+  sharedDocuments?: () => object | undefined;
+  threadRead?: ThreadRead;
   keychain?: HostKeychainFace;
   emitProgress?: (threadId: string, fields: Record<string, unknown>) => void;
   toolsRegister: (definition: unknown) => () => void;
@@ -470,8 +483,20 @@ export class DshPluginContext {
           this.auditSync('webServer', 'register', () => o.services.webServerRegister(route), () => typeof (route as { path?: unknown })?.path === 'string' ? (route as { path: string }).path : undefined),
       };
     }
+    if (injected.has('threadRead')) {
+      const reader = o.services.threadRead;
+      if (!reader) throw new DshBridgeError('bridge_unsupported_service', 'threadRead requires the workspace owner');
+      holder.threadRead = {
+        getThread: (id: string) => this.auditSync('threadRead', 'getThread', () => reader.getThread(id)),
+        listItemsOfThread: (id: string) => this.auditSync('threadRead', 'listItemsOfThread', () => reader.listItemsOfThread(id)),
+      };
+    }
     if (injected.has('connection')) {
       holder.connection = {
+        ...(o.services.bindShareCase && { bindShareCase: o.services.bindShareCase }),
+        ...(o.services.shareCase && { shareCase: o.services.shareCase }),
+        ...(o.services.bindSharedDocuments && { bindSharedDocuments: o.services.bindSharedDocuments }),
+        ...(o.services.sharedDocuments && { sharedDocuments: o.services.sharedDocuments }),
         fetch: {
           register: (route: unknown) =>
             this.auditSync('connection', 'fetch.register', () => o.services.connectionFetchRegister(route), () => typeof (route as { path?: unknown })?.path === 'string' ? (route as { path: string }).path : undefined),
@@ -550,7 +575,12 @@ interface DshServiceHolder {
   webServer?: { register: (route: unknown) => () => void };
   /** G2（批7-03）：connection 柜台（fetch.register exact 路由 + requestRejection
    * 栅栏；上游 open-in-app 官方范式=webServer 路由开头先 requestRejection）。 */
+  threadRead?: ThreadRead;
   connection?: {
+    bindShareCase?: (read: ShareCase) => () => void;
+    shareCase?: ShareCase;
+    bindSharedDocuments?: (owner: object) => () => void;
+    sharedDocuments?: () => object | undefined;
     fetch: { register: (route: unknown) => () => void };
     requestRejection: (headers: unknown) => 403 | 401 | undefined;
     requestHeaders: () => Record<string, string>;

@@ -245,12 +245,15 @@ function createDocumentReviews(configuration) {
     }
   }
   return {
-    state() {
-      const tasks = [...jobs.values()].map(snapshot)
+    requireTask(id,actor) {
+      if(get(id).submittedBy!==actor) fail('privacy_document_not_found',404)
+    },
+    state(actor) {
+      const tasks = [...jobs.values()].filter(task=>task.submittedBy===actor).map(snapshot)
       try { runtime(); return { configured: true, readiness: 'unverified_until_submit', supportedExtensions: [...PRIVACY_DOCUMENT_EXTENSIONS], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
       catch (error) { return { configured: false, reason: error instanceof PrivacyError ? error.code : 'privacy_document_unavailable', supportedExtensions: [], maxFileBytes: MAX_DOCUMENT_BYTES, tasks } }
     },
-    async submit(input, textReview = false, rulesSnapshot) {
+    async submit(input, textReview = false, rulesSnapshot, submittedBy) {
       const requestedExtension = typeof input.fileName === 'string' ? extname(input.fileName).toLowerCase() : ''
       if (!(textReview ? PRIVACY_TEXT_EXTENSIONS : PRIVACY_DOCUMENT_EXTENSIONS).includes(requestedExtension)) fail('privacy_document_format_unsupported', 415)
       const extension = textReview ? '.txt' : requestedExtension
@@ -274,7 +277,7 @@ function createDocumentReviews(configuration) {
       const id = 'privacy-' + randomUUID(), visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
       const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
-      const task = { id, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
+      const task = { id, submittedBy, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
         ruleLineage:rulesSnapshot?.lineage,
         output: join(work, 'sanitized' + outputExtension), exited: false, exitCode: null, cancelled: false, url: '', reason: '', pendingLine: '' }
       const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'JUSCITE_PYTHON', 'PYTHONUTF8', 'PYTHONIOENCODING', 'PYTHONDONTWRITEBYTECODE'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
@@ -338,6 +341,13 @@ function createDocumentReviews(configuration) {
     },
     reviewState:id=>reviewRequest(id),
     keep:(id,index)=>reviewRequest(id,{op:'annotate',index,action:'keep'}),
+    reviewedCopy(id,actor) {
+      const task=get(id)
+      if(!actor||task.submittedBy!==actor)fail('privacy_document_not_found',404)
+      if(!snapshot(task).deliveryAvailable)fail('share_no_confirmed_copy',409)
+      owned(task.output)
+      return {fileName:'sanitized'+task.outputExtension,bytes:readFileSync(task.output)}
+    },
     async collect(id) {
       const task = get(id), value = snapshot(task)
       if (!value.deliveryAvailable) return value
@@ -408,7 +418,14 @@ function createDocumentReviews(configuration) {
 }
 
 /** No business state is duplicated here; every request reads the authoritative gate and engine. */
-export function createPrivacyService({ requestOwner = privacyRequestOwner, documentReview } = {}) {
+export function createPrivacyService({ requestOwner = privacyRequestOwner, documentReview, team, access } = {}) {
+  // Jobs from personal mode cannot be claimed when a team is enabled later.
+  async function principal(request) {
+    if (!team?.config()) return null
+    const session = await access.authorizeRequest(request)
+    if (!session.authenticated || !session.principalId || !team.role(session.principalId)) fail('access_login_required',401)
+    return session.principalId
+  }
   const documents = createDocumentReviews(documentReview)
   let readinessPromise, readinessResult
   const readiness = (refresh = false) => {
@@ -424,7 +441,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
     if (typeof state?.enabled !== 'boolean') fail('privacy_gate_contract_invalid', 503)
     return state
   }
-  const state = async owner => {
+  const state = async (owner, actor) => {
     let gate, engine, gateError, engineError
     try { gate = await gateState(owner) } catch (error) { gateError = error instanceof PrivacyError ? error.code : 'privacy_gate_unavailable' }
     try { engine = await owner(ENGINE + 'state') } catch (error) { engineError = publicReason(error instanceof PrivacyError ? error.code : '') }
@@ -436,7 +453,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
       manualReviewRequired: true, localRestoreOnly: true,
       supportedExtensions: [...PRIVACY_TEXT_EXTENSIONS], maxFileBytes: PRIVACY_MAX_FILE_BYTES, maxChars: MAX_CHARS,
       outputFormat: 'txt', preservesDocumentLayout: false,
-      documents: { ...documents.state(), readiness: readinessResult ?? { deliveryPrerequisitesAvailable: false, nerAvailable: null, reason: 'privacy_engine_not_checked', readiness: 'unverified' } },
+      documents: { ...documents.state(actor), readiness: readinessResult ?? { deliveryPrerequisitesAvailable: false, nerAvailable: null, reason: 'privacy_engine_not_checked', readiness: 'unverified' } },
       scope: ['pi-model-provider', 'runtime-mcp-provider', 'runtime-gated-law-updates', 'runtime-gated-model-probes', 'runtime-gated-support', 'runtime-plugin-fetch', 'desktop-network', 'knowledge-model-provider', 'compliance-model-provider'],
       excludes: ['arbitrary-process-network', 'os-network', 'already-dispatched-requests', 'automatic-human-signature', 'automatic-original-chat-backfill'] }
   }
@@ -461,10 +478,11 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
   }
   return {
     readiness,
-    async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot)},
-    async reviewState(id,request){await requireOffline(requestOwner(request));return documents.reviewState(id)},
-    async keepReviewSpan(id,index,request){await requireOffline(requestOwner(request));return documents.keep(id,index)},
+    async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot,await principal(request))},
+    async reviewState(id,request){await requireOffline(requestOwner(request));documents.requireTask(id,await principal(request));return documents.reviewState(id)},
+    async keepReviewSpan(id,index,request){await requireOffline(requestOwner(request));documents.requireTask(id,await principal(request));return documents.keep(id,index)},
     cancelReview:id=>documents.cancel(id),
+    reviewedCopy:(id,actor)=>documents.reviewedCopy(id,actor),
     async handle(request) {
       try {
         const origin = request.headers.get('origin')
@@ -474,7 +492,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
         if (!(action === 'state' ? ['GET', 'HEAD'] : ['POST']).includes(request.method)) fail('privacy_method_invalid', 405)
         const owner = requestOwner(request)
         let value
-        if (action === 'state') value = await state(owner)
+        if (action === 'state') value = await state(owner,await principal(request))
         else {
           let input
           try { input = await request.json() } catch { fail('privacy_request_invalid') }
@@ -484,10 +502,13 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
             if (typeof input.enabled !== 'boolean') fail('privacy_enabled_required')
             await owner(GATE, { enabled: input.enabled, reason: 'local-privacy-customer-action' })
             if ((await gateState(owner)).enabled !== input.enabled) fail('privacy_gate_change_unconfirmed', 503)
-            value = await state(owner)
+            value = await state(owner,await principal(request))
           } else if (action === 'review-submit' || action.startsWith('document-')) {
             if (!['document-status', 'document-cancel'].includes(action)) await requireOffline(owner)
-            if (action === 'review-submit' || action === 'document-submit') value = await documents.submit(input, action === 'review-submit')
+            const actor = await principal(request)
+            const submitting = action === 'review-submit' || action === 'document-submit'
+            if (!submitting) documents.requireTask(input.documentId, actor)
+            if (submitting) value = await documents.submit(input, action === 'review-submit', undefined, actor)
             else if (action === 'document-status') value = await documents.status(input.documentId,input.retryCleanup)
             else if (action === 'document-collect') value = await documents.collect(input.documentId)
             else if (action === 'document-restore') value = await documents.restore(input.documentId, input.text)

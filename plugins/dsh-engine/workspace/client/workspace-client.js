@@ -1,3 +1,5 @@
+import { SharingPanel } from './SharingPanel.js'
+import { PublicUploadPage } from './public-upload.js'
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
 import { MaterialPanel } from './context-tabs.js'
@@ -411,6 +413,8 @@ import { Recording } from './voice/audio.ts'
           acl.grants.map(g=>h('p',{key:g.principalId},(current.find(([id])=>id===g.principalId)?.[1]??g.principalId)+' · '+g.role,
             !acl.inherited&&button('撤销授权',()=>submit('grants',{...target,principalId:g.principalId,action:'revoke'})))),
           !acl.inherited&&form('保存授权',v=>submit('grants',{...target,...v,action:'grant'}),select('principalId',[...current,...groups.map(g=>[g.id,'组 · '+g.name])]),select('role',rights))),
+        h(SharingPanel,{key:prefs.principalId,prefs,members,call}),
+        owner&&h(PublicUploadPage,{key:'links-'+prefs.principalId}),
         form('按邮箱分享',v=>perform(async()=>{
           const r=await call('sharing/shares',{...target,...v})
           setMessage(r.status==='pending_invitation'?'收件人尚未核验，请先邀请或按成员身份授权。':'已授予对象权限')

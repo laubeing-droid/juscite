@@ -290,6 +290,13 @@ export function createCaseAccess(db,registry,ctx) {
     return walls.write(actor,b,action)
   }
   function mount() {
+    if(ctx.connection.bindShareCase)ctx.effect(()=>ctx.connection.bindShareCase((actor,id,purpose)=>{
+      if(purpose==='export')requireUploadOwner(actor,id,true)
+      else if(purpose!=='private'||!team||!belongs(id,actor)||walls.hiddenCaseIds(actor.principalId).has(id))throw missing()
+      const row=db.prepare("SELECT id,title,party,case_no,case_status FROM cases WHERE id=? AND deleted_at='' AND case_status<>'archived'").get(id)
+      if(!row)throw missing()
+      return row
+    }))
     for(const path of ['/access/preview','/access/check','/access/batch','/access/grants','/org/teams','/org/members','/org/case-grants',
       '/walls/status','/walls/set','/walls/remove','/walls/break-glass','/walls/revoke','/walls/scan','/walls/decide','/walls/declare']) {
       const methods=path==='/access/preview'||path==='/walls/status'?['GET']:['/org/teams','/org/members'].includes(path)?['GET','POST']:['POST']
@@ -306,5 +313,9 @@ export function createCaseAccess(db,registry,ctx) {
         }}))
     }
   }
-  return {team,state,asActor,must,visible,visibleCaseIds,canAccessCase,created,route,mount,walls,org,clipHits,clip,ownsCheck,recordCheck,ownerCaseOf}
+  function requireUploadOwner(actor,caseId,exporting) {
+    if(!team||!belongs(caseId,actor)||!grants(actor).some(r=>r.id===caseId&&r.role==='owner'))throw missing()
+    if(exporting)walls.clearanceGate(caseId)
+  }
+  return {team,state,asActor,must,requireUploadOwner,visible,visibleCaseIds,canAccessCase,created,route,mount,walls,org,clipHits,clip,ownsCheck,recordCheck,ownerCaseOf}
 }

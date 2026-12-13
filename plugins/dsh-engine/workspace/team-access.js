@@ -28,7 +28,7 @@ export function createTeamAccessService({dataDir}) {
   let db, keys, closed = false
   const extensions=new Map()
   const context=()=>({disableAccount,get,all,run,member,register,audit,resource,roleFor,allowed,grant,required,emailOf,fail,
-    schema:sql=>db.exec(sql), objectOf})
+    schema:sql=>db.exec(sql), objectOf, transaction})
   function open(create=false) {
     if (closed) fail('team_unavailable',503)
     if (db) return true
@@ -132,6 +132,7 @@ export function createTeamAccessService({dataDir}) {
     return {principalId:target,role}
   }
   function disableAccount(id){
+    extensions.get('withdraw-downloads')?.(id)
     run('UPDATE principals SET disabledAt=? WHERE id=?',Date.now(),id)
     run('DELETE FROM group_members WHERE principalId=?',id)
     run('DELETE FROM resource_acls WHERE principalId=?',id)
@@ -254,7 +255,10 @@ export function createTeamAccessService({dataDir}) {
             if (user.id===prefs.localAccount) fail('team_local_account_required',409)
             extensions.get('before-disable')?.({actor,user})
             disableAccount(user.id)
-          } else run('UPDATE memberships SET role=? WHERE principalId=?',input.role,user.id)
+          } else {
+            if(user.role==='owner'&&input.role!=='owner')extensions.get('withdraw-downloads')?.(user.id)
+            run('UPDATE memberships SET role=? WHERE principalId=?',input.role,user.id)
+          }
           run("UPDATE invites SET status='revoked' WHERE issuedBy=? AND status='pending'",user.id)
         }
         audit(actor,input.action,{}, {id:user.id,role:user.role}, {role:input.role??null})

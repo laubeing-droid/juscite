@@ -207,6 +207,8 @@ export class DshPluginHost {
   private toolAudit?: (event: { kind: string; threadId: string; subject: string; payload: { tool: string; phase: 'returned' | 'threw' } }) => void;
   private readonly opts: DshPluginHostOptions;
   private readonly services: ServiceRegistry;
+  private sharedDocuments?: object;
+  private sharedCase?: DshContextServices['shareCase'];
   private readonly host: ModuleHost;
   /** 每模块的 shim 级 disposer（bus 旁听 tap 等；ModuleHost 不知的资源面）。 */
   private readonly shimDisposers = new Map<string, Array<() => void>>();
@@ -251,7 +253,23 @@ export class DshPluginHost {
       emit: (threadId: string, kind: Parameters<EventBus['emit']>[1], fields?: Record<string, unknown>, o?: { turnId?: string; itemId?: string }) => opts.bus.emit(threadId, kind, fields, o),
     });
     this.services.provide('attachments', { put: async () => { throw new RuntimeApiError('capability_unavailable', 'attachments narrow service not wired for DSH plugins in this batch', 501); } });
-    this.services.provide('store', {});
+    this.services.provide('store', {
+      getThread(id: string) {
+        const record = opts.store.getThread(id);
+        if (record) return { id: record.id, case_id: record.case_id, status: record.status };
+        return undefined;
+      },
+      listItemsOfThread(id: string) {
+        return opts.store.listItemsOfThread(id)
+          .filter(item => item.threadId === id && item.status === 'completed' && !item.background &&
+            ((item.kind === 'user_message' && item.role === 'user') ||
+             (item.kind === 'assistant_text' && item.role === 'assistant')))
+          .map(({ id, turnId, kind, text, displayText, quoted }) => ({
+            id, turnId, kind, text: displayText ?? text ?? '',
+            quoted: quoted?.map(({ sourceThread, sourceSeq, text }) => ({ sourceThread, sourceSeq, text })),
+          }));
+      },
+    } satisfies NonNullable<DshContextServices['threadRead']>);
     // P15-W01（MEM-TEXT-API-01）：modelText 窄实现=serve-entry 惰性 callback；
     // callback 未提供时调用侧具名 fail-closed（preflight 只要 available 即可，挂载不受影响）。
     this.services.provide('modelText', {
@@ -669,6 +687,21 @@ export class DshPluginHost {
   private buildServices(pluginId: string, notes: string[], rowState: { module?: ModuleContext }): DshContextServices {
     const host = this;
     return {
+      bindShareCase: pluginId === 'juscite.bridge.juscite-cases' ? read => {
+        this.sharedCase = read;
+        return () => { if (this.sharedCase === read) this.sharedCase = undefined; };
+      } : undefined,
+      shareCase: pluginId === 'juscite.bridge.juscite-workspace' ? (actor, id, purpose) => {
+        if (!this.sharedCase) throw new DshBridgeError('bridge_unsupported_service', 'case sharing unavailable');
+        return this.sharedCase(actor, id, purpose);
+      } : undefined,
+      bindSharedDocuments: pluginId === 'juscite.bridge.juscite-docs' ? owner => {
+        this.sharedDocuments = owner;
+        return () => { if (this.sharedDocuments === owner) this.sharedDocuments = undefined; };
+      } : undefined,
+      sharedDocuments: pluginId === 'juscite.bridge.juscite-workspace' ? () => this.sharedDocuments : undefined,
+      threadRead: pluginId === 'juscite.bridge.juscite-workspace'
+        ? this.services.get('store') as DshContextServices['threadRead'] : undefined,
       keychain: this.opts.keychain,
       emitProgress: (threadId, fields) => {
         if (!this.opts.store.getThread(threadId)) throw new DshBridgeError('bridge_bad_decl', 'event target thread does not exist');
