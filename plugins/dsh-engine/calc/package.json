@@ -25,6 +25,9 @@
     "README.md",
     "client/",
     "finance.js",
+    "dunning.js",
+    "invoices.js",
+    "upstream/court-directory/**",
     "transport.js"
   ],
   "license": "MIT",

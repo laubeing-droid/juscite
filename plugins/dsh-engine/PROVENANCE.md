@@ -3731,3 +3731,9 @@ Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Co
 - doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4（AGPL-3.0-only）与 P13-W09 共用命令入口，窗口隐藏、单回合写授权、只读缩权、独立命名的 Rust 双组件、WSL 路径与 helper 来源及变更详见 workspace/upstream/doc-bridge/SOURCE.md、LICENSE.txt、NOTICE。
 - agentor-ref 3.0.6 原备份的 Nous Research 计算 runner（MIT）按两段文件与标准输入输出协议适配，见 workspace/code/SOURCE.md、LICENSE.txt。无其他代理、未许可 SSH 模块或第二 Pi。
 - workflow-schema 72266139d777539ca8404b815402b87b19760d92 的 desktop/src/local/supervisor.js 仅作启停检查参考。shell-source/src/main/runtime-client.ts 沿现私有 Node 单飞启动及管道收尾，增加停机等待、旧重启和健康探针失效处理，未复制外部 supervisor。
+
+## P02-W55 · 分级催告和内部账单
+
+A0529、A0530 行为参照 court-directoryorg/court-directory-org @ 06446b7b07cea9877f6c50fa1a7ef568b849c4d1（AGPL-3.0），上游原许可与逐文件位置见 calc/upstream/court-directory/{LICENSE.txt,SOURCE.md}。按现有 calc 服务独立编写 dunning.js、invoices.js 和客户端两面板，在 finance.js、index.js 接入同库、访问检查和工具。上游许可不受插件元数据影响，对外发布或联网服务前复核对应源码义务。
+
+P02-W55 随包催告文书依赖修复：补入 P02-W01 锁定 docxtpl 0.20.2（LGPL-2.1-only）原版 wheel 与源码，复用 Jinja2 3.1.6、MarkupSafe 3.0.4 原 wheel。版本、来源和许可对应见 packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/SOURCE.md 及三件 dist-info/licenses/LICENSE.txt。

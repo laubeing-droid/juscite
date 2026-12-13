@@ -840,6 +840,11 @@ section('P02-W57', '对话工具件（create_text_card 只读复制卡 + ask_inp
   const sharedAliasPlugin = {
     name: 'shared-alias',
     setup(build) {
+      build.onLoad({ filter: /pdf\.worker\.mjs$/ }, args => {
+        if (args.suffix !== '?url') return;
+        assert.ok(existsSync(args.path));
+        return { contents: 'export default ' + JSON.stringify(pathToFileURL(args.path).href), loader: 'js' };
+      });
       build.onResolve({ filter: /^@shared\// }, (args) => {
         const base = join(sharedDir, args.path.slice('@shared/'.length));
         for (const candidate of [base, `${base}.ts`, `${base}.js`, join(base, 'index.ts')]) {
@@ -2044,10 +2049,11 @@ section('P02-W56', '技能快捷动作与技能资产补齐（动作 CRUD/权限
     ]));
     const realImport = await skillsFace('/import', { path: realZipPath });
     assert.equal(realImport.status, 200, '真实 DOCX 附件技能 ZIP 导入成功');
-    const installedAsset = join(rig.root, 'dsh', 'skills', 'p02w56-docx-skill', 'assets', 'template.docx');
+    const installedRoot = process.env.JUSCITE_SKILLS_DIR ?? join(rig.root, 'dsh', 'skills');
+    const installedAsset = join(installedRoot, 'p02w56-docx-skill', 'assets', 'template.docx');
     assert.ok(existsSync(installedAsset), '安装时复制原二进制附件（installAssets 落盘）');
     assert.equal(sha(readFileSync(installedAsset)), sha(realDocx), '安装后附件逐字节原样（不改写不解码）');
-    const manifestOf = JSON.parse(readFileSync(join(rig.root, 'dsh', 'skills', 'p02w56-docx-skill', 'manifest.json'), 'utf8'));
+    const manifestOf = JSON.parse(readFileSync(join(installedRoot, 'p02w56-docx-skill', 'manifest.json'), 'utf8'));
     assert.equal(manifestOf.assetReferences, undefined, '包内引用全解析时 manifest 不带 assetReferences 字段');
 
     // ── ⑦ 六份模板：目标路径逐字节 diff + legacy assets 发现（不再恒 []）──
@@ -2176,6 +2182,7 @@ section('P02-W07', '导出成品与 PDF 转换（native-export --refresh-toc / r
   const PDF_WORKER = join(SCRIPTS, 'pdf_worker.py');
   const py = spawnSync('py', ['-X', 'utf8', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim();
   assert.ok(py && existsSync(py), 'py launcher 可用（worker 直跑前置）');
+  const prior = { JUSCITE_SKILL_ROOTS: process.env.JUSCITE_SKILL_ROOTS, JUSCITE_OFFICE_PYTHON: process.env.JUSCITE_OFFICE_PYTHON };
   process.env.JUSCITE_SKILL_ROOTS = join(repo, 'packaging', 'assets-src', 'skills');
   process.env.JUSCITE_OFFICE_PYTHON = py;
   const work = join(repo, 'probes', 'out', 'abs-p02w07-' + Date.now());
@@ -2423,7 +2430,13 @@ section('P02-W07', '导出成品与 PDF 转换（native-export --refresh-toc / r
       60_000, exportedDocxPath);
     assert.ok(docxTextState.paras.some(t => t.includes('起草标题')) && docxTextState.cells.some(t => t.includes('合成标的物')),
       '导出 DOCX 中文标题/表格内容可读（中文/表格导出真实可打开）');
-  } finally { await rig.close(); }
+  } finally {
+    try { await rig.close(); } finally {
+      for (const [key, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    }
+  }
 });
 
 section('P02-W10', '文书编辑边界与提案（DOCX 校验预算/HTML 导入净化/提案去重/Word 桥防迟到/外发脱敏）', async () => {
@@ -3934,3 +3947,257 @@ section('P02-W02', '模板对象与字段建模（内容类型三层建模/表�
     if (savedOfficePython === undefined) delete process.env.JUSCITE_OFFICE_PYTHON; else process.env.JUSCITE_OFFICE_PYTHON = savedOfficePython;
   }
 });
+
+section('P02-W55','催告阶段、收费账单编号与原件隔离',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {createRequire}=await import('node:module')
+  const {readFileSync,existsSync}=await import('node:fs')
+  let reducedScope,mail
+  const rig=await absorbRig({extra:async(_req,res,url)=>{
+    if(mail&&/\/juscite-cases\/mail\/(jobs|message)$/.test(url.pathname)){
+      res.writeHead(200,{'content-type':'application/json'})
+      res.end(JSON.stringify({ok:true,...mail}))
+      return true
+    }
+    if(!reducedScope||!url.pathname.endsWith('/juscite-cases/access/preview'))return false
+    res.writeHead(200,{'content-type':'application/json'})
+    res.end(JSON.stringify({ok:true,caseIds:[reducedScope],identity_basis:'local_single_user',principalId:'local'}))
+    return true
+  },plugins:['cases','docs','calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc'})
+  const priorPython=process.env.JUSCITE_OFFICE_PYTHON
+  const saved=process.env.JUSCITE_SKILL_ROOTS
+  const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+  const packagedPython=join(repo,'packaging/assets-src/office-runtime/python/python.exe')
+  process.env.JUSCITE_OFFICE_PYTHON=packagedPython
+  process.env.JUSCITE_SKILL_ROOTS=join(repo,'packaging/assets-src/skills')
+  try {
+    assert.ok(existsSync(packagedPython),'随包 Office Python 必须可用')
+    console.log('P02-W55 Office Python',packagedPython)
+    const {api,request}=rig
+    const long='（合成）'+('长案号'.repeat(18))+'001'
+    const create=async title=>(await api('/workbench/save',{title,caseNo:title==='中文合成案件'?long:'其他合成号',party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    const caseId=await create('中文合成案件'),other=await create('不可混入')
+    const fee=(await api('/fees/save',{name:'合成代理费',amount_cents:'135000',kind:'income',status:'pending',occurred_on:'2026-11-01',case_id:caseId,source_type:'case'})).record
+    assert.ok(fee.id)
+    const data=await api('/finance/setup')
+    assert.equal(data.principal,'local')
+    assert.ok(data.fees.some(item=>item.id===fee.id))
+    const base={caseId,ledgerId:fee.id}
+    const stages=[]
+    for(let i=1;i<=3;i++)stages.push((await api('/dunning/stages',{name:'阶段'+i,sequence:i,period:5,charge_cents:'99',triggersDefault:i===2,
+      template:'请核对 {{name}} 的账面金额 {{amount}}。'})).stage)
+    const read=at=>api('/dunning/status?'+new URLSearchParams({...base,at}))
+    const draft=async stage=>(await api('/dunning/draft',{...base,stageId:stage.id,stageRevision:stage.revision})).draft
+    const initial=await draft(stages[0])
+    assert.ok(initial.document_id)
+    const file=await api('/docx/open?'+new URLSearchParams({documentId:initial.document_id,revision:initial.revision}),undefined,'docs')
+    assert.ok(file.contentBase64.startsWith('UEs'))
+    assert.equal((await read('2026-12-01')).status.lastStage,null)
+
+    const record=(row,id,sentDate)=>({...base,draftId:row.id,operationId:id,sentDate,channel:'paper',confirm:true,revision:row.revision})
+    const first=record(initial,'first','2026-11-01')
+    assert.equal((await request('/dunning/events',{...first,confirm:false})).status,400)
+    assert.equal((await request('/dunning/events',{...first,channel:'mail'})).status,409)
+    assert.equal((await read('2026-11-10')).status.sentStages.length,0)
+    for(const result of [true,false,false])assert.equal((await api('/dunning/events',first)).created,result)
+    const second=await draft(stages[1]),third=await draft(stages[2])
+    await api('/dunning/events',record(second,'second','2026-11-09'))
+    await api('/dunning/events',record(third,'future','2099-11-15'))
+    assert.equal((await read('2026-11-06')).status.lastStageOverdue,false)
+    assert.equal((await read('2026-11-07')).status.lastStageOverdue,true)
+    const past=(await read('2026-11-14')).status
+    assert.equal(past.lastStage.name,'阶段2')
+    assert.equal(past.nextStage.name,'阶段3')
+    assert.equal(past.sentStages.length,2)
+    assert.equal(past.claimBalance,'UNKNOWN')
+    assert.equal(past.periodBasis,'UNKNOWN')
+    assert.equal(past.legalDefault,'UNKNOWN')
+    assert.equal(past.lastStage.charge.booked,false)
+    assert.equal(past.lastStage.reviews.length,0)
+    const verify={...base,operationId:'second',date:'2026-11-15',confirm:true,basis:'合成复核记录'}
+    for(const kind of ['charge','receipt','interest'])await api('/dunning/review',{...verify,kind})
+    assert.equal((await read('2026-11-15')).status.lastStage.reviews.length,3)
+    assert.equal((await read('2026-11-14')).status.lastStage.reviews.length,0)
+    assert.equal((await api('/fees?case_id='+caseId)).records.length,1)
+    const disable={...stages[1],expectedRevision:1,enabled:false,name:'已停用'}
+    await api('/dunning/stages',disable)
+    assert.equal((await request('/dunning/stages',disable)).status,409)
+    const historical=(await read('2026-11-16')).status.lastStage
+    assert.equal(historical.name,'阶段2')
+    assert.equal(historical.documentId,second.document_id)
+    assert.equal((await read('2026-11-08')).status.nextStage.name,'阶段3')
+    assert.equal((await request('/dunning/status?'+new URLSearchParams({...base,caseId:other}))).status,404)
+    assert.equal((await rig.tool('calc_dunning_status',{...base,at:'2026-11-16'})).status.lastStage.documentId,second.document_id)
+    const outgoing=await draft(stages[2])
+    const track={...record(outgoing,'mail','2026-11-12'),channel:'mail',jobId:'synthetic'}
+    mail={job:{operation:'send',status:'running',message_id:'m'},message:{caseId,status:'pending',draft:{
+      attachments:[{id:outgoing.document_id,revision:outgoing.revision}]}}}
+    assert.equal((await api('/dunning/events',track)).state,'pending')
+    mail.job.status='failed'
+    mail.message.status='unknown'
+    assert.equal((await api('/dunning/events',track)).state,'unknown')
+    assert.equal((await request('/dunning/events',{...track,jobId:'retry'})).status,409)
+    assert.equal((await request('/dunning/events',record(outgoing,'alternate','2026-11-12'))).status,409)
+    assert.equal((await read('2026-11-16')).status.sentStages.length,2)
+    mail.message.status='failed'
+    assert.equal((await api('/dunning/events',track)).state,'failed')
+    mail.job.status='completed'
+    mail.message.status='sent'
+    const retry={...track,jobId:'retry'}
+    assert.equal((await request('/dunning/events',retry)).status,409)
+    mail.message.server_accepted_at=new Date('2026-11-20T12:00:00').getTime()
+    assert.equal((await api('/dunning/events',retry)).event.sentDate,'2026-11-20')
+    assert.equal((await api('/dunning/events',retry)).created,false)
+    const delivered=(await read('2026-11-21')).status.lastStage
+    assert.equal(delivered.stageId,stages[2].id)
+    assert.deepEqual(delivered.reviews,[])
+    mail=undefined
+
+    const sample=await api('/invoices/preview?pattern=ZZ-yy-m-d-nnn&issuedOn=2026-01-01&startIndex=57')
+    assert.equal(sample.examples[0],'ZZ-26-1-1-057')
+    const pools=[]
+    for(const prefix of ['甲','乙'])pools.push((await api('/invoices/pools',{name:prefix,pattern:prefix+'-yyyy-mm-dd-nnnn'})).pool)
+    const template=(await api('/invoices/templates',{name:'按时收费',unit_cents:'10001',taxNote:'合成说明'})).template
+    const item={caseId,confirm:true,positions:[{templateId:template.id,revision:1,numerator:'3',denominator:'2'}],issuedOn:'2026-11-07'}
+    const number=(p,i)=>({...item,poolId:p.id,poolRevision:1,operationId:p.id+'-'+i})
+    const grant=revoke=>api('/invoices/grant',{poolId:pools[0].id,principal:'local',revoke})
+    await grant(true)
+    const denied=await request('/invoices/next',{...number(pools[0],0),principalId:'admin'})
+    assert.equal(denied.status,403)
+    assert.match(denied.body.error.message,/pool_access_denied/)
+    await grant(false)
+    for(const p of pools)for(let i=0;i<3;i++){
+      const preview=await api('/invoices/preview?poolId='+p.id+'&issuedOn=2026-11-07')
+      assert.equal(preview.examples.length,12)
+      assert.equal(preview.nextIndex,1)
+      assert.equal(preview.examples[0],p.name+'-2026-11-07-0001')
+    }
+    const issued=await Promise.all(pools.flatMap(p=>Array.from({length:20},(_,i)=>api('/invoices/next',number(p,i)))))
+    for(const p of pools){
+      const numbers=issued.map(r=>r.invoice).filter(r=>r.pool_id===p.id)
+      assert.equal(new Set(numbers.map(r=>r.number)).size,20)
+      assert.deepEqual(numbers.map(r=>r.seq).sort((a,b)=>a-b),Array.from({length:20},(_,i)=>i+1))
+      assert.ok(numbers.every(r=>r.amount_cents==='15002'))
+    }
+    const bill=issued[0].invoice
+    assert.equal((await api('/invoices/next',number(pools[0],0))).created,false)
+    await api('/invoices/state',{id:bill.id,status:'void',expectedRevision:1,reason:'合成更正'})
+    const next=await rig.tool('calc_invoice_next',number(pools[0],20))
+    assert.equal(next.invoice.seq,21)
+    assert.notEqual(next.invoice.number,bill.number)
+    const saved=next.invoice
+    const original={id:saved.id,taxNo:'00123456789012345678',base64:Buffer.from('合成原件 00123456789012345678').toString('base64'),filename:'合成税票.txt',expectedRevision:1}
+    const attached=await api('/invoices/tax',original)
+    assert.equal(attached.invoice.tax.tax_no,original.taxNo)
+    assert.equal(attached.invoice.number,saved.number)
+    assert.equal((await request('/invoices/tax',{...original,taxNo:'99999999999999999999'})).status,409)
+    assert.equal((await api('/invoices/original?id='+saved.id)).base64,original.base64)
+    const paid={id:saved.id,status:'paid',expectedRevision:1,reason:'模拟回单',paidOn:'2026-11-10'}
+    assert.equal((await request('/invoices/state',{...paid,expectedRevision:9})).status,409)
+    await api('/invoices/state',paid)
+    const otherBill=await api('/invoices/next',{...number(pools[0],21),caseId:other})
+    assert.equal(otherBill.invoice.case_id,other)
+    reducedScope=caseId
+    assert.equal((await api('/invoices')).count,41)
+    assert.equal((await api('/invoices/export')).items.length,41)
+    assert.equal((await request('/invoices/state',{...paid,id:otherBill.invoice.id})).status,404)
+    assert.equal((await api('/invoices?q='+encodeURIComponent('不可混入'))).count,0)
+    reducedScope=undefined
+    const filter=new URLSearchParams({q:long,from:'2026-11-01',to:'2026-11-30',limit:'3'})
+    const listed=await api('/invoices?'+filter),exported=await api('/invoices/export?'+filter)
+    assert.equal(listed.count,41)
+    assert.equal(listed.items[0].case_no,long)
+    assert.equal((await api('/invoices?q='+encodeURIComponent('中文合成'))).count,41)
+    assert.equal(listed.items.length,3)
+    assert.equal(exported.items.length,41)
+    assert.ok(exported.items.every(r=>r.case_id===caseId))
+    assert.deepEqual(listed.summary,exported.summary)
+    assert.equal(listed.summary.void.count,1)
+    assert.equal(listed.summary.issued.count,39)
+    assert.equal(listed.total_cents,String(40*15002))
+    assert.equal((await api('/invoices?'+filter+'&status=paid')).count,1)
+    assert.equal((await api('/invoices?q='+original.taxNo)).count,1)
+    const patch={id:template.id,expectedRevision:1,name:'修改后',unit_cents:'30000'}
+    await api('/invoices/templates',patch)
+    assert.equal((await request('/invoices/templates',patch)).status,409)
+    assert.equal((await request('/invoices/next',number(pools[0],22))).status,409)
+    await rig.reopen()
+    assert.equal((await api('/invoices/preview?poolId='+pools[0].id)).nextIndex,23)
+    const reopened=(await api('/invoices?q='+original.taxNo)).items[0]
+    assert.equal(reopened.positions[0].unit_cents,'10001')
+    assert.equal(reopened.positions[0].tax_note,'合成说明')
+    assert.equal(reopened.tax.tax_no,original.taxNo)
+    assert.equal(reopened.number,saved.number)
+    assert.equal((await read('2026-11-16')).status.lastStage.name,'阶段2')
+    assert.equal((await api('/finance/setup')).stages.find(s=>s.id===stages[1].id).revision,2)
+    const shell=join(repo,'shell-source'),{build}=createRequire(join(shell,'package.json'))('esbuild')
+    let enabled=true
+    const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+    const {readdirSync}=await import('node:fs')
+    const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+    const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+      .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const bundle={plugin:'@juscite/dsh-calc',code:readFileSync(join(rig.repo,'plugins/dsh-engine/calc/client/calc-client.js'),'utf8')}
+    const harness=await build({stdin:{resolveDir:join(shell,'src/renderer/src/slots'),contents:`
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {SlotOutlet} from './SlotOutlet'
+      import {bootPluginClientBundles} from './plugin-client-boot'
+      window.boot=async()=>{
+        const status=await bootPluginClientBundles()
+        createRoot(document.getElementById('root')).render(React.createElement(SlotOutlet,{slot:'sidebar.pages',keyedValue:location.hash.slice(1)||'calc-invoices'}))
+        return status
+      }
+    `},bundle:true,platform:'browser',jsx:'automatic',write:false,plugins:[{name:'local-transport',setup(build){
+      build.onResolve({filter:/agent\/runtime-client$/},()=>({path:'transport',namespace:'synthetic'}))
+      build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:'export const rendererRuntimeClient={runtimeRequest:window.jusciteRuntimeRequest}'}))
+    }}]})
+    const browser=await chromium.launch({headless:true,executablePath})
+    try {
+      const page=await browser.newPage()
+      page.setDefaultTimeout(8000)
+      await page.route('**/*',route=>route.abort())
+      const errors=[]
+      page.on('pageerror',e=>errors.push(e.message))
+      await page.exposeFunction('jusciteRuntimeRequest',async(path,method,body)=>{
+        if(path==='/v1/dsh/client-bundles')return {ok:true,body:JSON.stringify({bundles:enabled?[bundle]:[]})}
+        if(!path.startsWith('/v1/dsh/plugin-api/api/juscite-calc/'))throw Error('unexpected')
+        const res=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      })
+      await page.route('http://localhost/synthetic',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}))
+      await page.goto('http://localhost/synthetic')
+      await page.addScriptTag({content:harness.outputFiles[0].text})
+      assert.deepEqual((await page.evaluate(()=>window.boot())).failed,[])
+      const invoice=page.getByRole('main',{name:'内部账单'})
+      await invoice.getByRole('combobox',{name:'编号池',exact:true}).selectOption(pools[0].id)
+      await invoice.getByText('编号池和收费项目',{exact:true}).click()
+      await invoice.getByRole('button',{name:'预览规则',exact:true}).click()
+      await invoice.getByText(/示例（不占号） J-/).waitFor()
+      await invoice.getByRole('button',{name:'预览下一批编号'}).click()
+      await invoice.getByText(/示例（不占号） 甲-/).waitFor()
+      assert.equal((await api('/invoices/preview?poolId='+pools[0].id)).nextIndex,23)
+      for(enabled of [false,true]){
+        await page.goto('http://localhost/synthetic#calc-dunning')
+        await page.reload()
+        await page.addScriptTag({content:harness.outputFiles[0].text})
+        const result=await page.evaluate(()=>window.boot())
+        assert.deepEqual(result.failed,[])
+        if(!enabled)assert.deepEqual(result.applied,[])
+      }
+      const panel=page.getByRole('main',{name:'分级催告'})
+      await panel.getByLabel('复算截止日').fill('2026-11-16')
+      await panel.getByRole('combobox',{name:'来源费用'}).selectOption(fee.id)
+      await panel.getByText(/最近发出 阶段2/).waitFor()
+      assert.deepEqual(errors,[])
+    } finally {await browser.close()}
+  } finally {
+    if(saved===undefined)delete process.env.JUSCITE_SKILL_ROOTS
+    else process.env.JUSCITE_SKILL_ROOTS=saved
+    if(priorPython===undefined)delete process.env.JUSCITE_OFFICE_PYTHON
+    else process.env.JUSCITE_OFFICE_PYTHON=priorPython
+    await rig.close()
+  }
+})

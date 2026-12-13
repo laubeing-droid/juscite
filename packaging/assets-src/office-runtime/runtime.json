@@ -13,6 +13,9 @@
     "pptx",
     "lxml",
     "PIL",
-    "reportlab"
+    "reportlab",
+    "docxtpl",
+    "jinja2",
+    "markupsafe"
   ]
 }

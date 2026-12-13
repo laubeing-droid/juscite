@@ -1,4 +1,6 @@
 /** Sole product fee ledger, in the existing calc database. Case records stay in cases. */
+import { createDunningService } from './dunning.js'
+import { createInvoicesService } from './invoices.js'
 import { randomUUID } from 'node:crypto'
 import { calcError, centsToYuanString, isoOf, parseDateStrict } from './arithmetic.js'
 
@@ -127,6 +129,85 @@ export function mountFinanceFace(db, route, runtimeJson) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw calcError('请提供费用资料对象')
     return input
   }
+  // Only the admitted session can establish actor and visibility. Never accept identity or case labels from forms.
+  function transaction(write){
+    db.exec('BEGIN IMMEDIATE')
+    try {const result=write();db.exec('COMMIT');return result}
+    catch(e){db.exec('ROLLBACK');throw e}
+  }
+  const invoices=createInvoicesService(db,{transaction,today}),dunning=createDunningService(db,{transaction,today})
+  async function financialActor(signal,headers){
+    const call=(path,body)=>runtimeJson('/v1/dsh/plugin-api/api/juscite-'+path,body,signal,headers)
+    const identity=await call('cases/access/preview')
+    const personal=identity.identity_basis==='local_single_user'&&process.env.JUSCITE_TEAM_MODE!=='1'
+    const prefs=personal?{organizationId:'local',principalId:'local'}:await call('workspace/team/prefs')
+    if(!prefs.organizationId||!identity.principalId||identity.principalId!==prefs.principalId)throw calcError('账户身份不可核实',403)
+    const visible=new Set(identity.caseIds)
+    const authorized=(await cases(signal,headers)).filter(row=>visible.has(row.id))
+    const check=async(caseId,action)=>{
+      if(!visible.has(caseId))throw calcError('案件不可见',404)
+      const result=await call('cases/access/check',{caseId,resourceType:'case',resourceId:caseId,action})
+      if(!result.allowed||result.caseId!==caseId)throw calcError('案件访问被拒绝',403)
+    }
+    return {id:identity.principalId,org:prefs.organizationId,manager:personal||identity.admin&&prefs.stepUp===true,
+      cases:authorized,call,check}
+  }
+  function face(name,write,execute){
+    route(name,write?['POST']:['GET','HEAD'],async(request,headers)=>{
+      const url=new URL(request.url)
+      if(request.headers.get('sec-fetch-site')==='cross-site'||request.headers.has('origin')&&request.headers.get('origin')!==url.origin)
+        throw calcError('请求来源无效',403)
+      if(write&&!/^application\/json\b/i.test(request.headers.get('content-type')||''))throw calcError('需要 JSON 请求',415)
+      const q=write?await readInput(request):Object.fromEntries(url.searchParams)
+      const actor=await financialActor(request.signal,headers)
+      const data=await execute(q,actor)
+      return request.method==='HEAD'?new Response(null,{headers:{'cache-control':'no-store'}}):json({ok:true,...data})
+    })
+  }
+  face('finance/setup',false,(_,a)=>{
+    const visible=new Set(a.cases.map(item=>item.id))
+    return {principal:a.id,manager:a.manager,cases:a.cases.map(({id,title})=>({id,title})),
+      fees:all().filter(f=>visible.has(f.case_id)).map(({id,name,case_id,revision})=>({id,name,case_id,revision})),
+      stages:dunning.stages(a),...invoices.setup(a)}
+  })
+  face('dunning/original',false,async(q,a)=>{
+    await a.check(q.caseId,'export')
+    return dunning.original(q,a)
+  })
+  face('dunning/stages',true,dunning.stageConfigSave)
+  for(const [name,fn] of [['status',dunning.getStatusAt],['draft',dunning.draft],['events',dunning.register],['review',dunning.review]]){
+    face('dunning/'+name,name!=='status',async(q,a)=>{
+      await a.check(q.caseId,name==='status'?'view':'edit')
+      return fn(q,a)
+    })
+  }
+  face('invoices/pools',true,invoices.poolSave)
+  face('invoices/grant',true,async(q,a)=>{
+    if(!q.revoke&&q.principal!==a.id){
+      const members=a.org==='local'?[]:(await a.call('workspace/team/members')).members
+      if(!members.some(p=>p.id===q.principal&&!p.disabledAt))throw calcError('未找到有效团队成员',404)
+    }
+    return invoices.poolGrant(q,a)
+  })
+  face('invoices/templates',true,invoices.templateSave)
+  face('invoices/preview',false,invoices.numberPreview)
+  face('invoices/next',true,async(q,a)=>{
+    await a.check(q.caseId,'edit')
+    return invoices.numberNext(q,a)
+  })
+  for(const [name,fn] of [['tax',invoices.invoiceImport],['state',invoices.change],['original',invoices.original]]){
+    face('invoices/'+name,name!=='original',async(q,a)=>{
+      await a.check(invoices.selected(q,a).case_id,name==='original'?'export':'edit')
+      return fn(q,a)
+    })
+  }
+  face('invoices',false,invoices.list)
+  face('invoices/export',false,async(q,a)=>{
+    // Export also enforces each case's clearance gate; never silently broaden a filtered list.
+    const result=invoices.list(q,a,true)
+    for(const caseId of new Set(result.items.map(item=>item.case_id)))await a.check(caseId,'export')
+    return result
+  })
   route('fees', ['GET', 'HEAD'], async (request) => {
     const id = new URL(request.url).searchParams.get('case_id'), rows = all()
     return json({ ok: true, records: id === null ? rows : rows.filter((row) => row.case_id === id) })

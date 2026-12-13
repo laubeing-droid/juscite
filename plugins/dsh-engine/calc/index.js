@@ -5,6 +5,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { runtimeJson } from './transport.js'
 import { registerCalculatorFace } from './service.js'
 import { calculatePure, PURE_METHODS, CALCULATOR_GROUPS, LEGACY_METHODS } from './calculators.js'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp, percentToRational, gcd, reduce, fractionToDecimalString, fractionToRoundedString, parseDateStrict, isoOf, addDays, addMonths, servicePeriod } from './arithmetic.js'
@@ -466,6 +467,23 @@ function runConvert(args = {}) {
  */
 export function apply(ctx, config) {
   const calculate = registerCalculatorFace(ctx, config, calculateArithmetic)
+  for (const write of [false,true]) {
+    ctx.tools.register(defineTool({
+      name:write?'calc_invoice_next':'calc_dunning_status',
+      description:write?'仅在用户逐项核对并明确确认后，为指定案件取内部账单号。不会开具税务发票。':'按已登记事件和截止日查询催告阶段，不判定违约或送达。',
+      parameters:write?{
+        caseId:{type:'string',required:true},poolId:{type:'string',required:true},poolRevision:{type:'integer',required:true},
+        positions:{type:'array',required:true,items:{type:'object',additionalProperties:true}},
+        operationId:{type:'string',required:true},confirm:{type:'boolean',required:true},
+      }:{caseId:{type:'string',required:true},ledgerId:{type:'string',required:true},at:{type:'string',required:true}},
+      output:{schema:{type:'object',additionalProperties:true},render:(_,result)=>[{type:'text',text:JSON.stringify(result)}]},
+      execute(args,exec){
+        const path=write?'invoices/next':'dunning/status?'+new URLSearchParams(args)
+        return runtimeJson('/v1/dsh/plugin-api/api/juscite-calc/'+path,write?args:undefined,exec.signal,ctx.connection.requestHeaders?.())
+      },
+      presentCall:()=>({card:'generic',title:write?'登记内部账单':'复算催告状态',kind:write?'write':'read'}),
+    }))
+  }
   ctx.tools.register(defineTool({
     name: 'formula_lookup',
     description:

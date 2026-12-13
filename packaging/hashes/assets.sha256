@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8889 files, 366184151 bytes
+# 8944 files, 366799790 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -1427,6 +1427,19 @@ ef433be47168ef2769aa621d663915ef5d66bb2aec04676be1666c705dd85496  packaging/asse
 caeafcc5ee50be34282da55827feac16e29c5740534e43090bb8fb7a15a04efe  packaging/assets-src/office-runtime/python/Lib/site-packages/docx/text/run.py
 6c937df06596db67f84aa8347506f251c9ee3a7eb97c7b0d66e086b30234dff7  packaging/assets-src/office-runtime/python/Lib/site-packages/docx/text/tabstops.py
 0609d79514beae83da345d696d05f864ed401ea2088c837ba8cc0071a0e78921  packaging/assets-src/office-runtime/python/Lib/site-packages/docx/types.py
+fd8dda7e86a2e459d6064745f8542227cc487f59bd510796e3455f232a8bf090  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/METADATA
+9327597b0f29c5cf3d29d24e73a6c66231143a118431b9e990c58b380bcf34ed  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/RECORD
+8ba6faa37a918068cfd47b8049ea7aa62e3c65c6fcc319a23052aefd0f45fcab  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/SOURCE.md
+22e224df06da127147d5cc7be623364750a6962448ddd14b5d36d16a482f8054  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/WHEEL
+e8e62005c2f21425207aa2e09ef332389c4f096ce0cbbb1ee2b2cf2ad3689ccb  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/entry_points.txt
+9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/licenses/LICENSE.txt
+43d36b83ee320341d2afddbb6f7a6dc96ead440a4a215519686e8a0746753b26  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__init__.py
+6a898b831b0c7ff845a218c1ecd99d63ef433287678dccc7acdb9d821ca3724e  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/__main__.py
+7b0f24180bbccfeaec2cdcda3dba053acdcb9ad3e67b783f7ca9c8767da2f278  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/inline_image.py
+328b6cdcf2caf68859a1a2ab903c0bc34d93a1d2397fa8768504be2c37d468c4  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/listing.py
+ae623f0e40cd9f176e10a6689ba791be218fde1883274d5786b98c0db3dd29bb  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/richtext.py
+a20872bb6a03f06110e3237b0b81378faa5fc26d202ac94e2a75e7984c223478  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/subdoc.py
+05c18c6f7856e833e978fa3548c9ec0ea8da8cbeeb52f38ef245a23d9f96a853  packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl/template.py
 7f038029ea5463605dd2278d300099a381bce9e90dda83ccab2042346b6c8107  packaging/assets-src/office-runtime/python/Lib/site-packages/et_xmlfile-2.0.0.dist-info/AUTHORS.txt
 ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508  packaging/assets-src/office-runtime/python/Lib/site-packages/et_xmlfile-2.0.0.dist-info/INSTALLER
 4ccdaaebc0f44b83720ec0399bb7ab329adce067dd62f73c5535a2dc05628ab2  packaging/assets-src/office-runtime/python/Lib/site-packages/et_xmlfile-2.0.0.dist-info/LICENCE.python
@@ -1438,6 +1451,37 @@ df8fbbe1de4d3404604ec3f108cb5ae68dbc5e904d992374882661b66c76164f  packaging/asse
 010e3fd9c354132507947a3e63719debef12ffa7b229de798d83b87a1db7507c  packaging/assets-src/office-runtime/python/Lib/site-packages/et_xmlfile/__init__.py
 957e154ad7f350d2b48edad5b2fb213c436eec4ff3422ae0964c91b73183c048  packaging/assets-src/office-runtime/python/Lib/site-packages/et_xmlfile/incremental_tree.py
 e9077106ad8fd027f7e51fa8c978cb979c0e22d7c9278632e8094817d457ec18  packaging/assets-src/office-runtime/python/Lib/site-packages/et_xmlfile/xmlfile.py
+68c5548fb67c4132a13898d9b31ec50c6bea2abdd915d921f214355c3a6499c8  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/METADATA
+2e9f60b12e1a436c1ac6fdbded6090b6b791eb8d6753935c49941846e05a294d  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/RECORD
+ff6a3334508b59cf776cae1628708ef9e0d410d0e5a3e76073d714deaa2460ee  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/WHEEL
+38bf39818535783f1cb8f9629227c59e05e97818dac65eab209f0a902ff7afe2  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/entry_points.txt
+3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2-3.1.6.dist-info/licenses/LICENSE.txt
+c717a93bd8bb0c7b2a910ae004476e2ed7e8cf6402b93ebf81b2f85d237585b5  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/__init__.py
+ff361cb4d2b346a964fe6bab4cd973ae3bb514524bed56bf223aaa77b8a2da55  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/_identifier.py
+bcaf8f76cba8ace3275929c4913de25094489139d880ed93e8c9c6c43807239a  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/async_utils.py
+821d2ab3daee9675e8d0f857e634c9cb6507cc8f3016743ade8fefc3b9e1cd18  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/bccache.py
+f51a42425e57f3c0479652623ec1cf876f791e1d2e029bf0149350baeb542de3  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/compiler.py
+18ca05c9d045fe476969128fa0ce5c97932f8aab9544b57266d7e9e7ed7a8e0d  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/constants.py
+0a71ea0831ddf81546bed8bff19b13a259d7361037102b18fba9ffda9c14f07c  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/debug.py
+6e805c4b0efc87e969db461b697489b2a900236b8dfe60ff4ed0b27697aae705  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/defaults.py
+f6786b3fb0a1f8d6c65f4d30bf2af8cb2fae84d1ead8e09ceb48201ab9e2fdf9  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/environment.py
+8a81de1eb5b009635a5d7d629c798755b96f73885a3bb017b230a9dc67d6bf1d  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/exceptions.py
+e4f1797877e1f265c02315c71d1076c576d7a218bca44de71d23b16baeae4bb1  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/ext.py
+3d0fc481df67f634a0b671906321782b98f69d8c21508ba584f9f28a691dafe9  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/filters.py
+fa5979948a7bde930bdc4ad46222098fbb5d996c5c1ff2250efdf203f862658a  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/idtracking.py
+2d88988a8e9bafe4dea7d9cf72ea565ec3c4b6396ec37a75994fa534155151f9  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/lexer.py
+c08ae7c63bdc6ea8795705b6f0d4a47e8b620eaf2a342c4839215b1948922c1e  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/loaders.py
+3930cf91a16f5361e0bf1fba6a4cfbd79e05f012166919af25c045bf0a291f0c  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/meta.py
+ec620600b54981dc8bf34a1925d4146947f04ade6ada549265b5edd1d35ffcce  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/nativetypes.py
+9b50eecdcafaaa1648f0943a57226050d8a78c07f96d0ce28d29839ccb2f531f  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/nodes.py
+ac99c246543ba59b04126321b100e00bfa4ac831f13f94cf4bacd53c6b2072ef  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/optimizer.py
+94b385cb7b0498773921a1074621f5b1056721dda6a14433872789653b5d637d  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/parser.py
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/py.typed
+80393e1af76b8895ea82c19b1e0adc2933f4629eb33d7ce1ceb2290851f78c05  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/runtime.py
+330d9a8ad958d88f256bb15885c5f6606f41b5461c2e70f41a1ddddbd7035ab6  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/sandbox.py
+54bb018551675a0f8fc52073d4c8519cd5a03f5a2f5e4de778ed452d031e0bd4  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/tests.py
+ad1a77a3d7bb64a4b87f2ad645b10bc8b729b8655315c9e8a1a39ad6ac7f1489  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/utils.py
+11c9cbd4f2307ffe1154238cc6c44db91f005c76d2d6a7c074c384da780a273e  packaging/assets-src/office-runtime/python/Lib/site-packages/jinja2/visitor.py
 ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508  packaging/assets-src/office-runtime/python/Lib/site-packages/lxml-6.1.3.dist-info/INSTALLER
 4038f4e4decac1c15eb5fd883abf1370f2df9b176b53bd172dd709d4542e2a48  packaging/assets-src/office-runtime/python/Lib/site-packages/lxml-6.1.3.dist-info/METADATA
 226834ed63eee0b4236e499f80b290c6d2b27e2c73b1b6bf3f34a51702d34199  packaging/assets-src/office-runtime/python/Lib/site-packages/lxml-6.1.3.dist-info/RECORD
@@ -1618,6 +1662,17 @@ b09ba61046e4b91faf8f6bc3004f2f0ef6e3061833b7f2d15fe2304111602d35  packaging/asse
 893d52ec2068d9d067d7dcbddba92dc0f800286442e56167460ae7700e86c293  packaging/assets-src/office-runtime/python/Lib/site-packages/lxml/xpath.pxi
 35ba78819618ae998447f428332d920239ffa07d7170d40f812701922f9d1ce4  packaging/assets-src/office-runtime/python/Lib/site-packages/lxml/xslt.pxi
 b322a4988e8633013f7fe5cf602f2b1855c9e45f4a7908a0c73e760ac6c5e0f0  packaging/assets-src/office-runtime/python/Lib/site-packages/lxml/xsltext.pxi
+08fa79954ab288d778b0fee4f0e6c7dbc869e545a415747d1324622465d3b08d  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/METADATA
+4781a37b4165e1fbfd2064b1b3afac24cecad5939d37d15df829703031bc258c  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/RECORD
+55ad5e704e1a425731c9b664712be1d8578dd7f0e50bc21a24d249b02258123d  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/WHEEL
+4631ec0db5fd90a547e336817264c6798214338146f8ac94b4a57f96ee8c9ec4  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/licenses/LICENSE.txt
+ab2d0f9637b9209bafb020637a32728430a310075c0cb2bfd9a81571ec7c67a5  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe-3.0.4.dist-info/top_level.txt
+f16b1936306299dc0ed098d142949dd00c2979dab90125cabeda5e09a5383f33  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/__init__.py
+da9b64278d3209ca7d92adcbd4daa98237e9641fa86e789828514a50e9078784  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_native.py
+79f73a6b3739d166cac523629f1578ae4b485f6c7359f2ac2ef9dc0bc67723fc  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_speedups.c
+79d6891d23e7bb5acfae0ab87b2c8d59431450724999e9cfc3deb8877e1f4cb9  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_speedups.cp311-win_amd64.pyd
+2d20e65d839e7c7e07569017b8bf2c97b02db4bc34a178759e3568559a76c2a4  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/_speedups.pyi
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  packaging/assets-src/office-runtime/python/Lib/site-packages/markupsafe/py.typed
 ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508  packaging/assets-src/office-runtime/python/Lib/site-packages/openpyxl-3.1.5.dist-info/INSTALLER
 0c84bb42f5d367e5ebf9fc2dde35b16141df5ee0fdc189250858bc6c5560f69e  packaging/assets-src/office-runtime/python/Lib/site-packages/openpyxl-3.1.5.dist-info/LICENCE.rst
 23f80ca9830dd89435da1710f26deda8f81e5409287e74540210c72627a4ad96  packaging/assets-src/office-runtime/python/Lib/site-packages/openpyxl-3.1.5.dist-info/METADATA
@@ -4833,7 +4888,7 @@ b463b366f139ddf7fed31f34c6d2341f9f27845a1a358011dfc801e1333b1828  packaging/asse
 d61c11087a59d29c71304790167714d176ed859c968799297f9993c3af5ea0cc  packaging/assets-src/office-runtime/python/tcl/tkstub86.lib
 d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066  packaging/assets-src/office-runtime/python/vcruntime140.dll
 1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f  packaging/assets-src/office-runtime/python/vcruntime140_1.dll
-e4e8eb423bd81b4d6d1b4b5cbc343bf241ca3736054dcea70288657b93c26ff1  packaging/assets-src/office-runtime/runtime.json
+c7e7dfe748abe049018970ea2f7c7b2cf57549daefd855faa7dd5bbbf3a5dd6c  packaging/assets-src/office-runtime/runtime.json
 76d43b04971621d196451044536a25d8f449558f47b111979bca72e9ad48a0df  packaging/assets-src/office-runtime/tesseract/Lerc.dll
 80ca89114ab08f943558e7a79b9d740c29ae64e15d782f0e701b511de256aa01  packaging/assets-src/office-runtime/tesseract/SOURCE.json
 f12e834e8e19dbbe77b6916170460a8c6257e65173dd9b16edbdfc2d82f92f7a  packaging/assets-src/office-runtime/tesseract/archive.dll

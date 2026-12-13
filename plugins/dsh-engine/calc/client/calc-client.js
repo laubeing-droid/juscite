@@ -550,8 +550,340 @@ function StatisticsPage({ navigationTarget } = {}) {
     )
   );
 }
+var financeRow = (...children) => h("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "end", gap: 10, marginBlock: 12 } }, ...children);
+var localDate = () => (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE");
+function useFinance(initial) {
+  const [setup, load] = useState({ cases: [], fees: [], stages: [], pools: [], templates: [] });
+  const [state, set] = useState(initial), [error, report] = useState(""), [busy, lock] = useState(false);
+  const change = (key, v) => set((s) => ({ ...s, [key]: v }));
+  const run = async (task) => {
+    report("");
+    lock(true);
+    try {
+      await task();
+    } catch (e) {
+      report(e.message);
+    } finally {
+      lock(false);
+    }
+  };
+  const refresh = async () => load(await call("finance/setup"));
+  useEffect(() => {
+    run(refresh);
+  }, []);
+  const field = (key, label, type = "text") => h(
+    "label",
+    null,
+    label,
+    h(type === "textarea" ? "textarea" : "input", { type, value: state[key] ?? "", onChange: (e) => change(key, e.target.value) })
+  );
+  const select = (key, label, items) => h(
+    "label",
+    null,
+    label,
+    h(
+      "select",
+      { value: state[key] || "", onChange: (e) => change(key, e.target.value) },
+      h("option", { value: "" }, "\u8BF7\u9009\u62E9"),
+      ...items.map((it) => h("option", { key: it.id, value: it.id }, it.name || it.title || it.id))
+    )
+  );
+  const act = (title, fn, disabled = false) => button(title, () => run(fn), busy || disabled);
+  const page = (title, ...children) => h(
+    "main",
+    { className: "jc-calc", "aria-label": title },
+    h("style", null, style + financeStyle),
+    h("h1", null, title),
+    error && h("p", { role: "alert" }, error),
+    ...children
+  );
+  return { setup, field, select, act, page, state, set, change, refresh, run };
+}
+function saveFinanceFile(name, bytes) {
+  const url = URL.createObjectURL(new Blob([bytes]));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1e3);
+}
+function DunningPanel() {
+  const { setup, field, select, act, page, state: s, set, change, refresh, run } = useFinance({ at: localDate(), date: localDate(), period: "7", sequence: "1", charge_cents: "0" });
+  const [result, display] = useState(null), [preview, show] = useState(null);
+  const ledger = setup.fees.find((item) => item.id === s.ledgerId);
+  const stage = setup.stages.find((item) => item.id === s.stageId);
+  const base = { caseId: ledger?.case_id, ledgerId: s.ledgerId };
+  const read = async () => display(await call("dunning/status?" + new URLSearchParams({ ...base, at: s.at })));
+  useEffect(() => {
+    display(null);
+    show(null);
+    if (ledger) run(read);
+  }, [s.ledgerId, s.at]);
+  const edit = (row) => set((prev) => ({
+    ...prev,
+    editing: row.id,
+    version: row.revision,
+    name: row.name,
+    period: row.period,
+    sequence: row.sequence,
+    charge_cents: row.charge_cents,
+    template: row.template,
+    templateId: row.templateId,
+    triggersDefault: row.triggersDefault
+  }));
+  const save = async () => {
+    await call("dunning/stages", {
+      name: s.name,
+      id: s.editing,
+      expectedRevision: s.version,
+      sequence: Number(s.sequence),
+      period: Number(s.period),
+      template: s.template,
+      templateId: s.templateId,
+      charge_cents: s.charge_cents,
+      triggersDefault: s.triggersDefault
+    });
+    change("editing", void 0);
+    await refresh();
+  };
+  const register = async (row, channel) => {
+    const operationId = row.operations[0]?.id || row.id;
+    await call("dunning/events", { ...base, operationId, channel, draftId: row.id, revision: row.revision, sentDate: s.date, jobId: s.jobId, confirm: true });
+    await read();
+  };
+  const review = async (event, kind) => {
+    await call("dunning/review", { ...base, operationId: event.operationId, kind, date: s.date, basis: s.basis, confirm: true });
+    await read();
+  };
+  const status = result?.status;
+  return page(
+    "\u5206\u7EA7\u50AC\u544A",
+    h("p", null, "\u4EC5\u4F9D\u636E\u8D39\u7528\u8BB0\u5F55\u62DF\u7A3F\u3002\u503A\u6743\u4F59\u989D\u3001\u671F\u95F4\u4F9D\u636E\u548C\u8FDD\u7EA6\u8BA4\u5B9A\u5747\u5F85\u6838\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u5BC4\u9001\u6216\u5165\u8D26\u3002"),
+    setup.manager && h(
+      "details",
+      null,
+      h("summary", null, "\u9636\u6BB5\u8BBE\u7F6E"),
+      financeRow(field("name", "\u9636\u6BB5\u540D\u79F0"), field("sequence", "\u5E8F\u53F7", "number"), field("period", "\u671F\u95F4\u5929\u6570", "number"), field("charge_cents", "\u5EFA\u8BAE\u8D39\u7528\uFF08\u5206\uFF09")),
+      financeRow(
+        field("template", "\u6587\u7A3F\u6B63\u6587\uFF08\u53EF\u7528 {{name}}\u3001{{amount}}\u3001{{period}}\uFF09", "textarea"),
+        field("templateId", "\u6587\u4E66\u6A21\u677F ID\uFF08\u4F18\u5148\uFF0C\u53EF\u9009\uFF09"),
+        h("label", null, h("input", { type: "checkbox", checked: !!s.triggersDefault, onChange: (e) => change("triggersDefault", e.target.checked) }), "\u63D0\u51FA\u8D77\u606F\u590D\u6838"),
+        act(s.editing ? "\u4FDD\u5B58\u65B0\u7248\u672C" : "\u65B0\u589E\u9636\u6BB5", save),
+        s.editing && button("\u53D6\u6D88\u7F16\u8F91", () => change("editing", void 0))
+      ),
+      ...setup.stages.map((item) => h("div", { key: item.id }, financeRow(
+        item.sequence + " \xB7 " + item.name + " v" + item.revision,
+        item.enabled ? "\u542F\u7528" : "\u505C\u7528",
+        button("\u7F16\u8F91", () => edit(item)),
+        act(item.enabled ? "\u505C\u7528" : "\u6062\u590D", async () => {
+          await call("dunning/stages", { ...item, expectedRevision: item.revision, enabled: !item.enabled });
+          await refresh();
+        })
+      )))
+    ),
+    financeRow(
+      select("ledgerId", "\u6765\u6E90\u8D39\u7528", setup.fees.map((f) => ({ ...f, name: (setup.cases.find((c) => c.id === f.case_id)?.title || f.case_id) + " / " + f.name }))),
+      field("at", "\u590D\u7B97\u622A\u6B62\u65E5", "date"),
+      act("\u590D\u7B97", read, !ledger)
+    ),
+    status && h("p", { role: "status" }, "\u6700\u8FD1\u53D1\u51FA " + (status.lastStage?.name || "\u65E0") + " \xB7 " + (status.lastStageOverdue ? "\u8D85\u8FC7\u8BBE\u7F6E\u671F\u95F4" : "\u672A\u8D85\u8BBE\u7F6E\u671F\u95F4") + " \xB7 \u4E0B\u4E00\u9636\u6BB5 " + (status.nextStage?.name || "\u65E0") + " \xB7 \u503A\u6743\u4F59\u989D " + status.claimBalance),
+    financeRow(select("stageId", "\u62DF\u7A3F\u9636\u6BB5", setup.stages.filter((i) => i.enabled)), act("\u751F\u6210 DOCX \u8349\u7A3F", async () => {
+      const r = await call("dunning/draft", { ...base, stageId: stage.id, stageRevision: stage.revision });
+      show(r.draft.content);
+      await read();
+    }, !stage || !ledger)),
+    preview && h("pre", { style: { whiteSpace: "pre-wrap" } }, preview),
+    financeRow(field("date", "\u7EB8\u4EF6\u53D1\u51FA\u6216\u590D\u6838\u65E5\u671F", "date"), field("jobId", "\u5DF2\u786E\u8BA4\u53D1\u4FE1\u4EFB\u52A1 ID"), field("basis", "\u7B7E\u6536\u6216\u590D\u6838\u4F9D\u636E")),
+    ...(result?.drafts || []).map((d) => h("section", { key: d.id }, financeRow(
+      d.stage.name,
+      d.document_id + " r" + d.revision,
+      d.operations[0]?.state || "\u8349\u7A3F",
+      act("\u4E0B\u8F7D\u8BE5\u7248\u672C", async () => {
+        const file = await call("dunning/original?" + new URLSearchParams({ ...base, draftId: d.id }));
+        saveFinanceFile(d.stage.name + "-r" + d.revision + ".docx", Uint8Array.from(atob(file.contentBase64), (c) => c.charCodeAt(0)));
+      }),
+      !d.operations.length && act("\u786E\u8BA4\u7EB8\u4EF6\u5DF2\u53D1\u51FA", () => register(d, "paper")),
+      d.operations[0]?.state !== "sent" && act("\u6838\u5BF9\u53D1\u4FE1\u8BB0\u5F55", () => register(d, "mail"), !s.jobId)
+    ))),
+    h("h2", null, "\u53D1\u51FA\u4E0E\u590D\u6838\u5386\u53F2"),
+    ...(status?.sentStages || []).map((e) => h(
+      "section",
+      { key: e.id },
+      financeRow(
+        e.sentDate,
+        e.name,
+        e.channel,
+        "\u8BBE\u7F6E\u5230\u671F\u65E5 " + e.dueDate,
+        "\u5EFA\u8BAE\u8D39\u7528 " + e.charge_cents + " \u5206",
+        "\u6CD5\u5F8B\u6548\u679C UNKNOWN"
+      ),
+      financeRow(...["receipt", "charge", "interest"].filter((k) => k === "receipt" || (k === "charge" ? e.charge : e.triggersDefault)).map((k) => {
+        const note = e.reviews.find((n) => n.kind === k);
+        const label = { receipt: "\u7B7E\u6536", charge: "\u8D39\u7528\u5EFA\u8BAE", interest: "\u8D77\u606F\u5EFA\u8BAE" }[k];
+        return note ? h("span", { key: k }, label + " \xB7 " + note.recorded_on + " \xB7 " + note.basis) : act("\u767B\u8BB0" + label, () => review(e, k), !s.basis);
+      }))
+    ))
+  );
+}
+function InvoicePanel() {
+  const { setup, field, select, act, page, state: s, set, change, refresh, run } = useFinance({
+    pattern: "J-yyyymm-nnnn",
+    issuedOn: localDate(),
+    paidOn: localDate(),
+    numerator: "1",
+    denominator: "1",
+    startIndex: "1"
+  });
+  const [preview, show] = useState(null), [result, display] = useState(null), [positions, cart] = useState([]);
+  const [operation, renew] = useState(() => crypto.randomUUID());
+  const pool = setup.pools.find((p) => p.id === s.poolId);
+  const template = setup.templates.find((t) => t.id === s.templateId);
+  const filter = () => new URLSearchParams({ q: s.q || "", status: s.status || "", from: s.from || "", to: s.to || "", caseId: s.filterCase || "" });
+  const list = async (offset = 0) => display({ ...await call("invoices?" + filter() + "&offset=" + offset), offset });
+  useEffect(() => {
+    run(list);
+  }, []);
+  const grant = async (revoke) => {
+    await call("invoices/grant", { poolId: pool.id, principal: s.principal, revoke });
+    await refresh();
+  };
+  const status = async (row, status2) => {
+    await call("invoices/state", { id: row.id, status: status2, reason: s.reason, paidOn: s.paidOn, expectedRevision: row.revision });
+    await list();
+  };
+  const download = async (row) => {
+    const file = await call("invoices/original?id=" + row.id);
+    saveFinanceFile(file.filename, Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0)));
+  };
+  const issue = async () => {
+    const payload = { caseId: s.caseId, poolId: pool.id, poolRevision: pool.revision, positions, operationId: operation, issuedOn: s.issuedOn, confirm: true };
+    await call("invoices/next", payload);
+    renew(crypto.randomUUID());
+    cart([]);
+    show(null);
+    await refresh();
+    await list();
+  };
+  return page(
+    "\u5185\u90E8\u8D26\u5355",
+    h("p", null, "\u5185\u90E8\u53D6\u53F7\u4E0D\u4EE3\u8868\u5F00\u5177\u7A0E\u52A1\u53D1\u7968\u3002\u767B\u8BB0\u4ED8\u6B3E\u4EE5\u5B9E\u9645\u56DE\u5355\u4E3A\u51C6\uFF0C\u7A0E\u7968\u4EC5\u652F\u6301\u6309\u539F\u4EF6\u5BFC\u5165\u3002"),
+    setup.manager && h(
+      "details",
+      null,
+      h("summary", null, "\u7F16\u53F7\u6C60\u548C\u6536\u8D39\u9879\u76EE"),
+      financeRow(
+        field("poolName", "\u6C60\u540D\u79F0"),
+        field("pattern", "\u7F16\u53F7\u89C4\u5219"),
+        field("startIndex", "\u8D77\u59CB\u5E8F\u53F7", "number"),
+        act("\u9884\u89C8\u89C4\u5219", async () => show(await call("invoices/preview?" + new URLSearchParams({ pattern: s.pattern, startIndex: s.startIndex, issuedOn: s.issuedOn, poolId: s.editPool || "" })))),
+        act(s.editPool ? "\u4FDD\u5B58\u7F16\u53F7\u89C4\u5219" : "\u65B0\u5EFA\u7F16\u53F7\u6C60", async () => {
+          const r = await call("invoices/pools", { name: s.poolName, pattern: s.pattern, startIndex: Number(s.startIndex), id: s.editPool, expectedRevision: s.poolVersion });
+          set({ ...s, poolId: r.pool.id, editPool: void 0 });
+          await refresh();
+        }),
+        s.editPool && button("\u53D6\u6D88\u7F16\u8F91\u7F16\u53F7\u89C4\u5219", () => change("editPool", void 0))
+      ),
+      h("small", null, "yyyy \u5E74 \xB7 mm \u6708 \xB7 dd \u65E5 \xB7 nnn \u8D77\u8FDE\u7EED\u5E8F\u53F7 \xB7 r \u968F\u673A\u6570\u5B57 \xB7 c \u968F\u673A\u5B57\u6BCD"),
+      financeRow(
+        field("itemName", "\u6536\u8D39\u9879\u76EE"),
+        field("unit", "\u5355\u4EF7\uFF08\u5206\uFF09"),
+        field("taxNote", "\u7A0E\u7387\u8BF4\u660E"),
+        act(s.editTemplate ? "\u66F4\u65B0\u6536\u8D39\u9879\u76EE" : "\u65B0\u589E\u6536\u8D39\u9879\u76EE", async () => {
+          const r = await call("invoices/templates", { name: s.itemName, unit_cents: s.unit, taxNote: s.taxNote, id: s.editTemplate, expectedRevision: s.itemVersion });
+          set({ ...s, templateId: r.template.id, editTemplate: void 0 });
+          await refresh();
+        }),
+        s.editTemplate && button("\u53D6\u6D88\u7F16\u8F91\u9879\u76EE", () => change("editTemplate", void 0))
+      )
+    ),
+    financeRow(
+      select("poolId", "\u7F16\u53F7\u6C60", setup.pools),
+      field("issuedOn", "\u5F00\u5355\u65E5", "date"),
+      act("\u9884\u89C8\u4E0B\u4E00\u6279\u7F16\u53F7", async () => show(await call("invoices/preview?" + new URLSearchParams({ poolId: pool.id, issuedOn: s.issuedOn }))), !pool)
+    ),
+    preview && h("p", { role: "status" }, "\u793A\u4F8B\uFF08\u4E0D\u5360\u53F7\uFF09 " + preview.examples.join(" \xB7 ")),
+    pool && setup.manager && financeRow(
+      button("\u7F16\u8F91\u89C4\u5219", () => set({ ...s, editPool: pool.id, poolVersion: pool.revision, poolName: pool.name, pattern: pool.pattern })),
+      "\u5DF2\u6388\u6743 " + pool.grants.join("\u3001"),
+      field("principal", "\u6210\u5458 ID"),
+      act("\u6388\u6743\u53D6\u53F7", () => grant(false)),
+      act("\u64A4\u9500\u6388\u6743", () => grant(true))
+    ),
+    financeRow(
+      select("caseId", "\u5173\u8054\u6848\u4EF6", setup.cases),
+      select("templateId", "\u6536\u8D39\u6A21\u677F", setup.templates),
+      template && setup.manager && button("\u7F16\u8F91\u9879\u76EE", () => set({ ...s, editTemplate: template.id, itemVersion: template.revision, itemName: template.name, unit: template.unit_cents, taxNote: template.tax_note }))
+    ),
+    financeRow(
+      field("numerator", "\u6570\u91CF\u5206\u5B50"),
+      field("denominator", "\u6570\u91CF\u5206\u6BCD"),
+      button("\u52A0\u5165\u660E\u7EC6", () => cart([...positions, {
+        templateId: template.id,
+        name: template.name,
+        unit: template.unit_cents,
+        revision: template.revision,
+        numerator: s.numerator,
+        denominator: s.denominator
+      }]), !template)
+    ),
+    ...positions.map((p, i) => h("div", { key: i }, financeRow(
+      p.name + " v" + p.revision,
+      p.unit + " \u5206 \xD7 " + p.numerator + "/" + p.denominator,
+      button("\u79FB\u9664", () => cart(positions.filter((_, n) => n !== i)))
+    ))),
+    act("\u786E\u8BA4\u51FA\u8D26\u5E76\u53D6\u53F7", issue, !pool || !s.caseId || !positions.length || !pool.grants.includes(setup.principal)),
+    h("h2", null, "\u8D26\u5355\u68C0\u7D22\u4E0E\u6C47\u603B"),
+    financeRow(
+      select("filterCase", "\u7B5B\u9009\u6848\u4EF6", setup.cases),
+      field("q", "\u6848\u53F7\u3001\u540D\u79F0\u6216\u7968\u53F7"),
+      select("status", "\u72B6\u6001", ["issued", "paid", "void"].map((id, i) => ({ id, name: ["\u5DF2\u51FA\u8D26", "\u5DF2\u4ED8\u6B3E", "\u5DF2\u4F5C\u5E9F"][i] }))),
+      field("from", "\u8D77\u59CB\u65E5", "date"),
+      field("to", "\u622A\u6B62\u65E5", "date"),
+      act("\u67E5\u8BE2\u8D26\u5355", () => list()),
+      act("\u5BFC\u51FA\u7B5B\u9009\u7ED3\u679C", async () => saveFinanceFile("\u5185\u90E8\u8D26\u5355.json", JSON.stringify(await call("invoices/export?" + filter()), null, 2)))
+    ),
+    result && financeRow(
+      result.count + " \u7B14 \xB7 \u6709\u6548\u91D1\u989D " + result.total_cents + " \u5206",
+      ...Object.entries(result.summary).map(([key, x]) => key + " " + x.count + " \u7B14 " + x.amount_cents + " \u5206"),
+      act("\u4E0A\u4E00\u9875", () => list(result.offset - 30), !result.offset),
+      act("\u4E0B\u4E00\u9875", () => list(result.offset + 30), result.offset + 30 >= result.count)
+    ),
+    financeRow(field("reason", "\u4ED8\u6B3E\u6216\u4F5C\u5E9F\u4F9D\u636E"), field("paidOn", "\u5B9E\u6536\u65E5\u671F", "date"), field("taxNo", "\u7A0E\u7968\u539F\u4EF6\u53F7\u7801\uFF0820 \u4F4D\uFF09")),
+    ...(result?.items || []).map((row) => h(
+      "article",
+      { key: row.id },
+      financeRow(
+        h("strong", null, row.number),
+        row.case_title,
+        row.case_no,
+        row.issued_on,
+        row.amount_cents + " \u5206",
+        row.status,
+        row.change?.reason,
+        row.status === "issued" && act("\u767B\u8BB0\u5DF2\u4ED8\u6B3E", () => status(row, "paid"), !s.reason),
+        row.status === "issued" && act("\u4F5C\u5E9F\u4FDD\u53F7", () => status(row, "void"), !s.reason),
+        row.tax ? act("\u4E0B\u8F7D\u7A0E\u7968 " + row.tax.tax_no, () => download(row)) : row.status !== "void" && h("label", null, "\u5BFC\u5165\u7A0E\u7968\u539F\u4EF6 ", h("input", {
+          type: "file",
+          disabled: !/^\d{20}$/.test(s.taxNo || ""),
+          onChange: (e) => {
+            const file = e.target.files[0];
+            if (file) run(async () => {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              let raw = "";
+              for (let i = 0; i < bytes.length; i += 32768) raw += String.fromCharCode(...bytes.subarray(i, i + 32768));
+              await call("invoices/tax", { id: row.id, taxNo: s.taxNo, filename: file.name, base64: btoa(raw), expectedRevision: row.revision });
+              change("taxNo", "");
+              await list();
+            });
+          }
+        }))
+      ),
+      ...row.positions.map((p, i) => h("p", { key: i }, p.name + " v" + p.revision + " \xB7 " + p.unit_cents + " \u5206 \xD7 " + p.numerator + "/" + p.denominator + " \xB7 " + p.tax_note))
+    ))
+  );
+}
 var calc_client_source_default = { name: "juscite-calc-client", inject: ["slots"], apply(ctx) {
-  for (const [key, id, label, category, order, component] of [["juscite-calculators", "calculators", "\u6CD5\u5F8B\u8BA1\u7B97\u5668", "deadlines", 20, CalculatorPage], ["juscite-revenue", "revenue", "\u8425\u6536\u5206\u6790", "deadlines", 10, RevenuePage], ["juscite-statistics", "statistics", "\u4E1A\u52A1\u7EDF\u8BA1", "cases", 30, StatisticsPage]]) ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key, id, scope: "application", category, order, label }, (ownerProps) => h(component, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
+  for (const [key, id, label, category, order, component] of [["juscite-calculators", "calculators", "\u6CD5\u5F8B\u8BA1\u7B97\u5668", "deadlines", 20, CalculatorPage], ["juscite-revenue", "revenue", "\u8425\u6536\u5206\u6790", "deadlines", 10, RevenuePage], ["juscite-statistics", "statistics", "\u4E1A\u52A1\u7EDF\u8BA1", "cases", 30, StatisticsPage], ["calc-dunning", "calc-dunning", "\u5206\u7EA7\u50AC\u544A", "cases", 32, DunningPanel], ["calc-invoices", "calc-invoices", "\u5185\u90E8\u8D26\u5355", "cases", 33, InvoicePanel]]) ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key, id, scope: "application", category, order, label }, (ownerProps) => h(component, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
 } };
 
 const __plugin=module.exports.default??module.exports;return __plugin;}});
