@@ -19,6 +19,8 @@
   "files": [
     "index.js",
     "profile.js",
+    "composer-refine.js",
+    "sessions.js",
     "profile-preferences.js",
     "access.js",
     "commands.js",

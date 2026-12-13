@@ -47,6 +47,7 @@ import { mountIntakeRoutes } from './intake.js'
 import { officeRuntime } from './intake-document.js'
 import { registerVideo } from './video.js'
 import { guardedFetch } from './web-network.mjs'
+import { mountComposerRefineRoutes } from './composer-refine.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
@@ -60,7 +61,7 @@ import { registerWebSearch, createWebSearchSender } from './web-search.js'
 export const name = 'juscite-workspace'
 
 /** The tool registry and the authenticated API channel are the two services this row needs. */
-export const inject = ['tools', 'connection', 'keychain']
+export const inject = ['tools', 'connection', 'keychain', 'modelText']
 
 /** Directory entries skipped by both listing and search. */
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', '__pycache__', '.idea', '.vscode'])
@@ -769,6 +770,7 @@ export function apply(ctx, config = {}) {
     },
   })
   mountVoiceRoutes(ctx, { dataDir, video: config.video })
+  mountComposerRefineRoutes(ctx, {dataDir})
   mountElectronicDataRoutes(ctx, { dataDir })
   // P01-W03 材料批处理作业：ocrRunner= intake-document 现本机 OCR 链（PDF 逐页 + 图片整件），
   // extractDetailed = P01-W01 extractFileDetailed；C005 采样落 workspace 自己的 duration.db

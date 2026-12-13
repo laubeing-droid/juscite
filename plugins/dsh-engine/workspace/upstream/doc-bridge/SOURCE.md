@@ -19,3 +19,7 @@
 - apps/buddy/service/src/sandbox/SandboxDirectoryPermissions.ts、shared/permissions/permissionMode.ts → directory-permissions.js。保留四档、真实路径及设备和文件 ID，以案件、会话、回合和目录限定只读授权，原子替换，产品策略只收紧权限。
 - apps/buddy/platform/process/{shellPrograms,supervisedShellProcess,windowsSandboxProcess}.ts、service/src/sandbox/backends/windows/{createPolicy,runWindowsSandbox}.ts → windows-sandbox.js 和 workspace/commands.js。限定 PowerShell、只读目录、私有临时目录、拒绝网络转发，校验原生进程和启动身份，按信号关闭并消费回收回执。宿主维护仅允许三项固定只读查询，同走原生隔离。
 - apps/buddy/native/host/src/shell_sandbox/{process,setup}.rs、shell_sandbox.rs 与 Cargo.toml 为 A1100 协议参考。按原锁文件在 apps/buddy/native 执行 cargo build --locked --release -p lexora-buddy-host --bin lexora-buddy-sandbox --bin lexora-buddy-process-control。P13-W03 负责产品身份、两件 vendor/native、受信安装目录与服务联验；原 doc-bridge 安装实例不能替用，未就绪不得执行。
+
+## P13-W14 草稿版本与作用域
+
+doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0。对照 apps/buddy/service/src/chat/ComposerDraftService.ts 的 scope 和提交事件，以及 apps/buddy/service/src/storage/commitComposerDraft.ts 的 expectedRevision 冲突处理。合成为 workspace/sessions.js 按 threadId 的 SQLite 条件提交，不引入原存储或消息库。许可全文沿用本目录 LICENSE.txt。

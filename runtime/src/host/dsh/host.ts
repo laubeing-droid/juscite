@@ -1086,10 +1086,11 @@ function sanitizeSegment(raw: string): string {
  * b2-a4-threadops 门禁同因挂红）。仍不用 fs.cp/promises.cp：cpSync 中文路径
  * 崩溃的 C++ 递归实现面不碰；目录检查仍在 JS 逐项完成，只有普通文件交给
  * 标量 copyFile，避免每件都读入 JS 再打开写出；
- * 排除/具名拒装/拷贝完成序不变，不调用有中文路径崩溃记录的递归 cp。
+ * 排除与具名拒装不变，同目录普通文件限并发，失败等在途结束再退出，不调用有中文路径崩溃记录的递归 cp。
  * 符号链接/特殊项 = 具名拒绝（评审 F3：不做静默跳过——插件包内软链会让
  * staging 静默缺文件，比挂载失败更危险）。 */
 async function copyDirRecursive(src: string, dest: string, isPkgRoot = true): Promise<void> {
+  const files: string[] = [];
   for (const entry of await readdirAsync(src, { withFileTypes: true })) {
     const s = join(src, entry.name);
     const d = join(dest, entry.name);
@@ -1106,10 +1107,15 @@ async function copyDirRecursive(src: string, dest: string, isPkgRoot = true): Pr
       mkdirSync(d, { recursive: true });
       await copyDirRecursive(s, d, false);
     } else if (entry.isFile()) {
-      await copyFileAsync(s, d);
+      files.push(entry.name);
     } else {
       throw new DshBridgeError('bridge_bad_manifest', `package entry ${JSON.stringify(entry.name)} under ${src} is a ${entry.isSymbolicLink() ? 'symlink' : 'special file'} - staging copies regular files only (named refusal, not silent absence)`);
     }
+  }
+  for (let i = 0; i < files.length; i += 8) {
+    const batch = await Promise.allSettled(files.slice(i, i + 8).map(name =>
+      copyFileAsync(join(src, name), join(dest, name))));
+    for (const result of batch) if (result.status === 'rejected') throw result.reason;
   }
 }
 

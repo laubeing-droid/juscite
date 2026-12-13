@@ -3,8 +3,8 @@
  * U1 票面 §teardown 4.1 收敛口径）。
  *
  * 纪律边界：
- * - tab 纯内存态、不持久化——重启后从启动页（launcher）开始（方案 §5 U1 行
- *   「重启的标签从初始界面开始」）；宽度与开合偏好仍由 workbench-layout 持久。
+ * - 重启仍从启动页开始。P13-W14 只恢复同会话的文件标签，选中后才读取文件。
+ *   其余标签只保留在内存中，宽度与开合由 workbench-layout 持久化。
  * - workspace 作用域过滤：tab 记录其归属 workspaceRoot，切到另一工作区时仅
  *   显示该工作区的 tab（另一案件的同名材料/产物不串栏）。
  * - 不新立注册机制（DSH 铁律 1）：插件面入口复用既有 slots sidebar.pages。
@@ -50,6 +50,22 @@ export const LAUNCHER_DUAL_COLUMN_BREAKPOINT_PX = LAUNCHER_DUAL_COLUMN_BREAKPOIN
 
 export function launcherColumnsForWidth(containerWidthPx: number): 1 | 2 {
   return containerWidthPx >= LAUNCHER_DUAL_COLUMN_BREAKPOINT_PX ? 2 : 1
+}
+
+/** Only file locations survive a restart. Never replay a browser or side task. */
+export function restoreFileTabs(raw: string | null, workspace: string): RightPanelTabsState {
+  let paths: unknown
+  try {
+    paths = JSON.parse(raw || '[]')
+  } catch {
+    paths = []
+  }
+  const files = Array.isArray(paths) ? paths.filter((path): path is string =>
+    typeof path === 'string' && !!path.trim() && !path.includes('\0')) : []
+  return {
+    tabs: [...new Set(files)].map(filePath => createTab('file', workspace, { filePath })),
+    activeTabId: null
+  }
 }
 
 let tabSeq = 0

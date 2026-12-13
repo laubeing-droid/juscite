@@ -12,6 +12,7 @@ import {
   closeTab,
   createTab,
   normalizeWorkspaceKey,
+  restoreFileTabs,
   openTab,
   type RightPanelTab,
   type RightPanelTabType,
@@ -180,8 +181,30 @@ export function useWorkbenchLayout({
   workspaceRoot: string
 }) {
   const workspaceKey = normalizeWorkspaceKey(workspaceRoot)
-  const [rightPanelTabs, setRightPanelTabs] = useState<RightPanelTabsState>({ tabs: [], activeTabId: null })
+  const tabKey = workspaceKey && activeThreadId
+    ? 'juscite.layout.fileTabs.' + JSON.stringify([workspaceKey, activeThreadId])
+    : ''
+  const [scope, setScope] = useState(tabKey)
+  const readFiles = () => restoreFileTabs(tabKey ? readBrowserStorageItem(tabKey) : null, workspaceKey)
+  const [rightPanelTabs, setRightPanelTabs] = useState<RightPanelTabsState>(readFiles)
   const [filePreviewTarget, setFilePreviewTarget] = useState<WorkspaceFileTarget | null>(null)
+  if (scope !== tabKey) {
+    setScope(tabKey)
+    const loaded = readFiles()
+    setRightPanelTabs(state => {
+      const retained = state.tabs.filter(tab => tab.type !== 'file' && tab.workspace === workspaceKey)
+      return { tabs: [...retained, ...loaded.tabs],
+        activeTabId: retained.find(tab => tab.id === state.activeTabId)?.id ?? null }
+    })
+    setFilePreviewTarget(null)
+  }
+  useEffect(() => {
+    if (!tabKey) return
+    const files = rightPanelTabs.tabs
+      .filter(tab => tab.type === 'file' && tab.workspace === workspaceKey && tab.filePath)
+      .map(tab => tab.filePath)
+    writeBrowserStorageItem(tabKey, JSON.stringify(files))
+  }, [tabKey, workspaceKey, rightPanelTabs.tabs])
   const [preferredLeftWidth, setLeftSidebarWidth] = useState(() =>
     readStoredWidth(LEFT_PANEL_WIDTH_KEY, LEFT_PANEL_DEFAULT)
   )
@@ -439,7 +462,9 @@ export function useWorkbenchLayout({
     containerWidth,
     closeRightPanel,
     closeRightPanelTab,
-    filePreviewTarget,
+    filePreviewTarget: activeTab?.type === 'file' && activeTab.filePath && activeTab.filePath !== filePreviewTarget?.path
+      ? { path: activeTab.filePath, workspaceRoot }
+      : filePreviewTarget,
     leftSidebarCollapsed,
     leftSidebarWidth,
     openDevPreview,

@@ -689,6 +689,7 @@ export function createMaintenanceActions(
     const block = blocks.find((b) => b.id === blockId)
     if (!block || block.kind !== 'user_input' || block.status !== 'pending') return
     const p = getProvider()
+    const originalThreadId = get().activeThreadId
     try {
       if (action.kind === 'submit') {
         const state = get()
@@ -752,6 +753,16 @@ export function createMaintenanceActions(
         )
       }))
     } catch (e) {
+      // A lost response or a duplicate submission must not enqueue another turn.
+      if (originalThreadId && typeof p.getThreadDetail === 'function') {
+        const detail = await p.getThreadDetail(originalThreadId).catch(() => null)
+        if (get().activeThreadId !== originalThreadId) return
+        const item = detail?.blocks.find(b => b.kind === 'user_input' && b.requestId === block.requestId)
+        if (item?.kind === 'user_input' && (item.status === 'submitted' || item.status === 'cancelled')) {
+          set(s => ({ blocks: s.blocks.map(b => b.id === blockId ? { ...item, id: b.id } : b) }))
+          return
+        }
+      }
       const msg = formatRuntimeError(e)
       void window.dsGui.logError('user-input', `Failed to resolve user input: ${msg}`, {
         blockId

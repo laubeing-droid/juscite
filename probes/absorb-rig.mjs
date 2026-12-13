@@ -11,7 +11,7 @@ import {ApprovalGate} from '../runtime/dist/server/approval-gate.js'
 import {UserInputGate} from '../runtime/dist/server/user-input-gate.js'
 import {DshPluginHost} from '../runtime/dist/host/dsh/host.js'
 import {sendDshPluginResponse,sendJson} from '../runtime/dist/server/http-server.js'
-export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOwner='juscite.bridge.juscite-patent',extra=()=>false}={}){
+export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOwner='juscite.bridge.juscite-patent',modelTextComplete,extra=()=>false}={}){
  const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..'),root=mkdtempSync(join(repo,'probes/out',prefix));console.log('ARTIFACTS='+root)
  const environment={DSH_HOME:join(root,'dsh'),JUSCITE_DATA_DIR:join(root,'runtime'),JUSCITE_CASES_DIR:join(root,'engine'),JUSCITE_CASES_REGISTRY_DB:join(root,'registry.db'),JUSCITE_CASES_REGISTRY_ROOT:join(root,'files'),JUSCITE_CLIENTS_BOOK_DB:join(root,'clients.db'),JUSCITE_EVIDENCE_DB:join(root,'evidence.db'),JUSCITE_EVIDENCE_ROOT:join(root,'evidence'),JUSCITE_PATENT_DB:join(root,'patent.db'),JUSCITE_DOCS_DB:join(root,'docs.db'),JUSCITE_RUNTIME_TOKEN:'synthetic-abs',JUSCITE_SKIP_LOCAL_ENV:'1'},saved=new Map([...Object.keys(environment),'JUSCITE_RUNTIME_URL'].map(k=>[k,process.env[k]]));Object.assign(process.env,environment)
  // P05-W08 只移动合成宿主临时装载区。原插件从候选树重新挂载，保留每次独立副本。
@@ -26,7 +26,7 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
    symlinkSync(join(scratch,'staged'),stage,'junction')
  }
  const store=openStore(environment.JUSCITE_DATA_DIR),bus=new EventBus(store),names=[],policies=[];let host
- const makeHost=()=>new DshPluginHost({dataDir:environment.JUSCITE_DATA_DIR,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto',registerToolNames:values=>names.push(...values),registerToolPolicies:values=>policies.push(...values)})
+ const makeHost=()=>new DshPluginHost({modelTextComplete,dataDir:environment.JUSCITE_DATA_DIR,store,bus,gate:new ApprovalGate(store,bus),userInputGate:new UserInputGate(),approvalPolicy:'auto',registerToolNames:values=>names.push(...values),registerToolPolicies:values=>policies.push(...values)})
  host=makeHost();const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://127.0.0.1');if(await extra(req,res,url,()=>host))return
  const route=host.connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''));if(!route)return sendJson(res,404,{message:'synthetic route missing'});const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=Buffer.concat(chunks);return sendDshPluginResponse(res,await route.fetch(new Request(url.href,{method:req.method,...(body.length?{body,headers:{'content-type':'application/json'}}:{})})))
  }catch(error){sendJson(res,error.status||500,{message:error.message})}})

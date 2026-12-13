@@ -1,4 +1,5 @@
 /* Business settings remain in the existing workspace plugin. */
+import { ComposerActivity, DraftList } from './composer.js'
 import { registerVideoPage } from './video-client.js'
 import { ConversationBranches } from './ConversationBranches.tsx'
 /* P05-W16：法规深研页（A0307 界面；四开关/质量门缺口/replace 流式修正就绪）。 */
@@ -1270,7 +1271,8 @@ import { Recording } from './voice/audio.ts'
           hit.content&&h('p',null,hit.content)))))
   }
 
-  function HomePage({onNavigateApplication,navigationTarget,pendingIntent,ackApplicationIntent,runApplicationIntent,insertApplicationDraft}={}) {
+  const composerRequest = (path,body) => homeRequest('juscite-workspace/'+path,body)
+  function HomePage({activeThreadId,openDraftThread,onNavigateApplication,navigationTarget,pendingIntent,ackApplicationIntent,runApplicationIntent,insertApplicationDraft}={}) {
     const [intentDraft,setIntentDraft]=useState('')
     const [intentFailure,setIntentFailure]=useState('')
     const [questionDraft,setQuestionDraft]=useState('')
@@ -1349,6 +1351,7 @@ import { Recording } from './voice/audio.ts'
         id: crypto.randomUUID(), kind: 'openTool', payload: { toolId: 'case-intake' }
       })) navigate('case-intake')
     }))),
+    h(DraftList,{key:activeThreadId,activeThreadId,openDraftThread,call:composerRequest}),
     h('section', { 'aria-label': '待确认的工作台输入' },
       intentFailure && h('p', { role: 'alert' }, intentFailure),
       intentDraft && h('div', null,
@@ -1522,6 +1525,8 @@ import { Recording } from './voice/audio.ts'
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
     registerVideoPage(ctx)
     registerResearchPage(ctx,{LawReviewPanel,ProvisionalStream})
+    ctx.slots.register({name:'conversation.input.activity',id:'juscite-workspace-composer',scope:'session',order:1},
+      props => props.threadId && props.getText ? h(ComposerActivity,{...props,key:props.threadId,call:composerRequest}) : null)
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))

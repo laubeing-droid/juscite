@@ -1447,6 +1447,15 @@ export function FloatingComposer({
     return true
   }, [activeThreadId, input, setInput, draft.textareaRef])
 
+  const currentInput = useRef({ input, activeThreadId })
+  currentInput.current = { input, activeThreadId }
+  const replaceIfUnchanged = (before: string, after: string): boolean => {
+    const el = draft.textareaRef.current
+    if (!el || el.value !== before || currentInput.current.input !== before ||
+      currentInput.current.activeThreadId !== activeThreadId || useChatStore.getState().activeThreadId !== activeThreadId) return false
+    setInput(after)
+    return true
+  }
   const [voiceActivity, setVoiceActivity] = useState(false)
 
   return (
@@ -2084,6 +2093,11 @@ export function FloatingComposer({
                   mode,
                   threadId: activeThreadId ?? '',
                   locked: busy,
+                  composerModel,
+                  providerId: composerProviderId,
+                  input,
+                  getText: () => draft.textareaRef.current?.value ?? '',
+                  replaceIfUnchanged,
                   inputActions: {
                     captureInsertion: captureVoiceInsertion,
                     insertText: insertVoiceText

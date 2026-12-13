@@ -344,13 +344,26 @@ export function Workbench(): ReactElement {
       sidePanel: s.sidePanel
     }))
   )
-  const [input, setInput] = useState('')
+  const [inputs, setInputs] = useState<Map<string, string>>(() => new Map())
+  const inputKey = activeThreadId ?? ''
+  const input = inputs.get(inputKey) ?? ''
+  const setInput = useCallback((value: string | ((current: string) => string)) => {
+    setInputs(previous => {
+      const text = typeof value === 'function' ? value(previous.get(inputKey) ?? '') : value
+      const next = new Map(previous)
+      if (text) next.set(inputKey, text)
+      else next.delete(inputKey)
+      return next
+    })
+  }, [inputKey])
   const deliveredQuickDrafts = useRef(new Set<string>())
+  const latestInput = useRef(setInput)
+  latestInput.current = setInput
   useEffect(() => window.dsGui?.onQuickEntryDeliver?.(({ id, text }) => {
     if (typeof id !== 'string' || typeof text !== 'string' || !text.trim()) return
     const previous = deliveredQuickDrafts.current
     if (!previous.has(id)) {
-      flushSync(() => setInput(draft => draft ? draft + '\n' + text : text))
+      flushSync(() => latestInput.current(draft => draft ? draft + '\n' + text : text))
       previous.add(id)
     }
     void window.dsGui.acknowledgeQuickEntry(id)
@@ -454,6 +467,10 @@ export function Workbench(): ReactElement {
           ackApplicationIntent: (id: string) => useChatStore.getState().ackApplicationIntent(id, key),
           runApplicationIntent: (intent: typeof pendingIntent, handle: () => void) => {
             if (intent && useChatStore.getState().claimApplicationIntent(intent.id, key)) handle()
+          },
+          openDraftThread: (id: string) => {
+            setApplicationPage(null)
+            if (id !== activeThreadId) openThread(id)
           },
           insertApplicationDraft: (text: string) => {
             if (!text.trim()) return

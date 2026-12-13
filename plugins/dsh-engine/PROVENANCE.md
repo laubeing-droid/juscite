@@ -3670,3 +3670,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## P13-W14 输入草稿、润色和提问回执
+
+- K0320 对照 doc-bridge af35c33d（AGPL-3.0）的 ComposerDraftService / commitComposerDraft 设计，按现有 threadId、SQLite 版本和受控输入重写。详见 workspace/upstream/doc-bridge/SOURCE.md。文件标签沿用壳现有预览，启动不自动激活。
+- K0113 仅按 doc-worker v1.3.7 的功能记录独立编写，未复制无许可源码。调用本机 Pi 的 modelText 纯文本服务，不创建消息或转接工具。
+- K0306 用自有 UserInputGate 及 R thread/items 回读已答正文，P 只保存引用和回执。宿主普通文件复制限并发，不变更插件信任边界。

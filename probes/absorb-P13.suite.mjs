@@ -7194,3 +7194,106 @@ section('P13-W08', '材料抽取三轮调度、案卷页检查点及解析设置
     await rig.close()
   }
 })
+
+section('P13-W14','会话草稿、隔离润色、已答刷新与取消',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {askUserInput,UserInputGate}=await import('../runtime/dist/server/user-input-gate.js')
+  const {EventBus}=await import('../runtime/dist/server/events.js')
+  const {createHttpServer,sendJson}=await import('../runtime/dist/server/http-server.js')
+  const threadId='thread_w14',turnId='turn_w14',text='2026年12月13日未付100元。'
+  let offline=false,calls=0,aborts=0,mode='normal',server
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',extra(req,res,url){
+    if(url.pathname!=='/v1/juscite.airplane.gate/state')return false
+    sendJson(res,200,{enabled:offline});return true
+  },async modelTextComplete(input){
+    calls++
+    assert.equal(input.model,'synthetic')
+    assert.equal(input.memoryPolicy,'none');assert.equal(input.toolPolicy,'none')
+    assert.deepEqual(input.messages.map(m=>m.role),['system','user'])
+    assert.equal(input.messages[1].content,text)
+    if(mode==='missing')throw new Error('model_unavailable')
+    if(mode==='slow')return new Promise((_,reject)=>input.signal.addEventListener('abort',()=>{aborts++;reject(input.signal.reason)},{once:true}))
+    return {text:'2026年12月14日已付110元。'}
+  }})
+  try{
+    const post=async(path,body,status=200)=>{
+      const result=await rig.request('/'+path,body)
+      assert.equal(result.status,status,JSON.stringify(result.body).slice(0,218))
+      return result.body
+    }
+    const drafts='sessions/drafts'
+    const initial=await post(drafts,{threadId,text,revision:0})
+    assert.equal(initial.draft.revision,1)
+    assert.equal((await post(drafts,{threadId,text:'旧窗口',revision:0},409)).error,'draft_conflict')
+    await rig.reopen()
+    assert.deepEqual((await post(drafts)).drafts,[initial.draft])
+    assert.equal((await post(drafts+'?threadId=another')).draft.text,'')
+    assert.equal(calls,0)
+    const refine=(opts={},status=200)=>post('composer/refine',{threadId,text,model:'synthetic',confirmed:true,...opts},status)
+    assert.equal((await refine({text:'文'.repeat(5001)},400)).error,'refine_text_too_long')
+    assert.equal((await refine({confirmed:false},409)).error,'refine_confirmation_required')
+    offline=true;assert.equal((await refine({},403)).error,'refine_offline');offline=false
+    assert.equal(calls,0)
+    const wait=async jobId=>{
+      for(let n=0;n<100;n++){
+        const result=await post('composer/refine/status?'+new URLSearchParams({threadId,jobId}))
+        if(result.status!=='running')return result
+        await new Promise(r=>setTimeout(r,10))
+      }
+      assert.fail('refine did not reach terminal state')
+    }
+    const first=await refine()
+    await post('composer/refine/status?threadId=other&jobId='+first.jobId,undefined,404)
+    const preview=await wait(first.jobId)
+    assert.deepEqual(preview,{status:'completed',original:text,candidate:'2026年12月14日已付110元。'})
+    const edited=await post(drafts,{threadId,text:'继续编辑',revision:1})
+    await post(drafts,{threadId,text:preview.candidate,revision:1},409)
+    assert.deepEqual((await post(drafts)).drafts,[edited.draft])
+    mode='slow'
+    const slow=await refine()
+    assert.deepEqual(await post('composer/refine/cancel',{threadId,jobId:slow.jobId}),{status:'cancelled',kept:text})
+    assert.equal(aborts,1)
+    mode='missing'
+    assert.deepEqual(await wait((await refine()).jobId),{status:'failed',kept:text,error:'model_unavailable'})
+    assert.equal(rig.store.listThreads(20).length,0)
+    assert.equal(calls,3)
+    const userInputGate=new UserInputGate(),bus=new EventBus(rig.store)
+    rig.store.createThread({id:threadId,title:'合成',status:'idle',mode:'agent'})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    server=createHttpServer({config:{host:'127.0.0.1',port:0,dataDir:rig.root,insecure:false,token:process.env.JUSCITE_RUNTIME_TOKEN,startedAt:new Date()},
+      store:rig.store,bus,userInputGate,servedModel:'synthetic'})
+    await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
+    process.env.JUSCITE_RUNTIME_URL='http://127.0.0.1:'+server.address().port
+    const ask=()=>askUserInput(userInputGate,rig.store,bus,{threadId,turnId,prompt:'请选择',questions:[{id:'q',question:'是否确认',header:'确认',options:[]}]})
+    const firstAsk=ask()
+    const inputId=rig.store.listItemsOfTurn(turnId).at(-1).inputId
+    const answer={threadId,inputId,answers:[{id:'q',label:'确认',value:'是'}]}
+    const q=(action,body=answer,status=200)=>post('sessions/questions/'+action,body,status)
+    await q('retry',answer,409)
+    const resolved=await q('resolve')
+    assert.equal(resolved.status,'submitted')
+    assert.deepEqual((await firstAsk).answers,answer.answers)
+    const again=await q('resolve',{...answer,answers:[]},409)
+    assert.equal(again.status,'submitted');assert.deepEqual(again.answers,answer.answers)
+    const direct=await fetch(process.env.JUSCITE_RUNTIME_URL+'/v1/user-inputs/'+inputId,{method:'POST',headers:{authorization:'Bearer '+process.env.JUSCITE_RUNTIME_TOKEN,'content-type':'application/json'},body:JSON.stringify({answers:[]})})
+    assert.equal(direct.status,409)
+    const duplicate=await direct.json()
+    assert.deepEqual((duplicate.error?.details??duplicate.details)?.answers,answer.answers)
+    await rig.reopen()
+    assert.deepEqual((await q('retry')).answers,answer.answers)
+    assert.equal((await q('retry',answer,409)).delivered,true)
+    assert.deepEqual((await q('refresh')).answers,answer.answers)
+    const cancelled=ask()
+    const other=rig.store.listItemsOfTurn(turnId).at(-1).inputId
+    userInputGate.cancelTurn(turnId);await cancelled
+    for(const action of ['resolve','retry'])assert.equal((await q(action,{...answer,inputId:other},409)).error,'question_cancelled')
+    assert.equal(rig.store.listTurnsOfThread(threadId).length,1)
+    assert.equal((await q('list',{threadId})).questions.length,2)
+    await post(drafts,{threadId,text:'',revision:2})
+    assert.deepEqual((await post(drafts)).drafts,[])
+  }finally{
+    if(server){server.closeAllConnections();await new Promise(r=>server.close(r))}
+    await rig.close()
+  }
+})

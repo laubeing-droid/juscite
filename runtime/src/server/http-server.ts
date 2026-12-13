@@ -1644,7 +1644,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const pending = ctx.userInputGate.get(inputId);
     if (!pending) throw new RuntimeApiError('not_found', `user input not found: ${inputId}`, 404);
     if (!ctx.userInputGate.resolve(inputId, parsed.resolution)) {
-      throw new RuntimeApiError('conflict', `user input already resolved: ${inputId}`, 409);
+      throw new RuntimeApiError('conflict', `user input already resolved: ${inputId}`, 409, {
+        inputId, threadId: pending.threadId, status: pending.status, resolvedAt: pending.resolvedAt,
+        ...(pending.status === 'submitted' ? { answers: pending.answers, skipped: pending.skipped } : { code: 'question_cancelled' }),
+      });
     }
     return {
       inputId,
