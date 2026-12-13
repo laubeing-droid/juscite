@@ -4792,11 +4792,28 @@ section('P13-W30', '工具渐进发现与当前案卷脚本沙箱', async () => 
     delete process.env.JUSCITE_PROGRESSIVE_TOOLS;
     fakeRecords = Array.from({length: 24}, (_, i) => record(i));
     registerExternalToolNames(fakeRecords.map(row => row.name));
-    const warmSmall = (await catalog.liveDirectory({...context, discovery: {...discovery, loadedOwners: new Set()}}));
+    // Pin the permitted set. New workspace tools must not change the 24/60/61 fixtures.
+    const visibleSynthetic = async count => {
+      const names = new Set(fakeRecords.slice(0, count).map(row => row.name));
+      const allows = name => names.has(name) && discovery.allows(name);
+      assert.equal([...names].filter(allows).length, count);
+      return catalog.liveDirectory({...context, discovery: {...discovery, allows, loadedOwners: new Set()}});
+    };
+    const warmSmall = await visibleSynthetic(24);
     assert.ok(warmSmall.some(tool => tool.name === fakeRecords[0].name));
     assert.ok(!warmSmall.some(tool => tool.name === 'load_tools'));
     fakeRecords = Array.from({length: 61}, (_, i) => record(i));
     registerExternalToolNames(fakeRecords.map(row => row.name));
+    const boundary = await visibleSynthetic(60);
+    assert.ok(fakeRecords.slice(0,60).every(row => boundary.some(tool => tool.name === row.name)));
+    assert.ok(!boundary.some(tool => tool.name === 'load_tools'));
+    const above = await visibleSynthetic(61);
+    assert.ok(above.some(tool => tool.name === 'load_tools'));
+    assert.ok(!above.some(tool => tool.name === fakeRecords[0].name));
+    const activeCount = dshToolCatalogRecords().filter(row => discovery.allows(row.name) && row.policy !== 'never').length;
+    const complete = await catalog.liveDirectory({...context,discovery:{...discovery,loadedOwners:new Set()}});
+    assert.equal(complete.some(tool => tool.name === 'load_tools'), activeCount > 60);
+    console.log('[P13-W30] permitted tools', activeCount-61, '+ 24 in original fixture; verified 24/60/61 and full directory');
     fakeRecords.push({ ...record(999), module: 'disallowed-owner' });
     fakeRecords.push({ ...record(1000), module: 'never-owner', policy: 'never' });
     registerExternalToolNames(['w30_synthetic_1000']);
@@ -8077,6 +8094,112 @@ section('P13-W03','命令边界、代码计算、权限与停机竞争',async()=
     else process.env.API_TOKEN=envToken
     await kernels?.dispose()
     await supervisor?.stop()
+    await rig.close()
+  }
+})
+
+section('P13-W12','产物交付、材料版本、跨案及工具目录',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {mkdirSync,writeFileSync,unlinkSync}=await import('node:fs')
+  const threadId='thread12',turnId='turn12',caseId='scope12',owner='juscite.bridge.juscite-workspace'
+  let revision=1,authorized=true
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',extra(req,res,url){
+    let reply
+    if(url.pathname==='/v1/threads/'+threadId)reply={id:threadId,caseId,turns:[{id:turnId,status:'running'}]}
+    else if(url.pathname.endsWith('/juscite-cases/workbench/case'))reply={case:{id:authorized?caseId:'other'}}
+    else if(url.pathname.endsWith('/juscite-docs/documents/get')&&url.searchParams.get('id')==='doc12')
+      reply={document:{id:'doc12',title:'合成文书',revision,case_id:caseId,content:'第一稿'}}
+    else return false
+    res.writeHead(200,{'content-type':'application/json'})
+    res.end(JSON.stringify(reply))
+    return true
+  }})
+  const old=process.env.JUSCITE_CASES_DB
+  try{
+    const root=join(rig.root,'files12')
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases12.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+    db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合同案',root)
+    db.close()
+    for(const name of ['甲','乙']){
+      mkdirSync(join(root,name),{recursive:true})
+      writeFileSync(join(root,name,'同名.pdf'),'%PDF-1.4\n'+name+'\n%%EOF')
+    }
+    rig.store.createThread({id:threadId,title:'测试',case_id:caseId,status:'idle',mode:'agent'})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    const tool=()=>rig.host.moduleHost().toolsOf(owner).find(t=>t.name==='workspace_present')
+    const run=args=>tool().run(args,{threadId,turnId,mode:'agent',callId:'call-'+crypto.randomUUID()})
+    const list=()=>rig.api('/presentations?threadId='+threadId)
+    const item=data=>rig.api('/presentations/item',{threadId,...data})
+    const doc={kind:'document',sourceId:'doc12',revision:'1',title:'冒名'}
+    const receipt=await run(doc)
+    assert.equal(receipt.present.title,'合成文书')
+    assert.ok(receipt.present.presentedAt)
+    await assert.rejects(run({...doc,sourceId:'missing'}),/present_target_missing/)
+    await assert.rejects(run({...doc,revision:'2'}),/present_version_changed/)
+    assert.equal((await list()).presentations.length,1)
+    const open=selectionId=>item({action:'open',selectionId})
+    assert.equal((await open(receipt.present.selectionId)).state,'available')
+    revision++
+    const changed=await open(receipt.present.selectionId)
+    assert.equal(changed.state,'changed');assert.equal(changed.currentRevision,'2')
+    const select=async name=>(await item({action:'select',kind:'pdf',sourceId:name+'/同名.pdf'})).selection
+    const a=await select('甲'),b=await select('乙')
+    assert.notEqual(a.selectionId,b.selectionId)
+    assert.equal((await select('甲')).selectionId,a.selectionId)
+    for(const [record,name] of [[a,'甲'],[b,'乙']])
+      assert.ok(Buffer.from((await open(record.selectionId)).bytes,'base64').toString().includes(name))
+    await item({action:'pin',selectionId:b.selectionId})
+    assert.equal((await list()).selections[0].selectionId,b.selectionId)
+    await run({kind:'pdf',sourceId:a.sourceId,revision:a.revision})
+    unlinkSync(join(root,a.sourceId))
+    const denied=async(id,code)=>{
+      const result=await rig.request('/presentations/item',{threadId,action:'open',selectionId:id})
+      assert.equal(result.status,code)
+    }
+    await denied(a.selectionId,404)
+    assert.equal((await list()).presentations.find(r=>r.sourceId===a.sourceId).revision,a.revision)
+    authorized=false
+    await denied(b.selectionId,403)
+    authorized=true
+    const {statSync}=await import('node:fs')
+    const video=join(root,'合成.mp4')
+    writeFileSync(video,'fixture-only')
+    const info=statSync(video)
+    for(const [id,status] of [['aaaaaaaaaaaa','running'],['bbbbbbbbbbbb','failed'],['cccccccccccc','partial']]){
+      const dir=join(process.env.JUSCITE_DATA_DIR,'video','jobs',id)
+      mkdirSync(dir,{recursive:true})
+      writeFileSync(join(dir,'job.json'),JSON.stringify({id,fileName:'合成.mp4',sourcePath:video,
+        sourceSize:info.size,sourceMtimeMs:info.mtimeMs,createdAt:'2026-12-01',updatedAt:'2026-12-02',status,attempts:[{status}],
+        error:status==='failed'?'synthetic_failure':undefined}))
+    }
+    const jobs=(await item({action:'choices',kind:'video'})).choices
+    assert.equal(jobs.length,3)
+    assert.equal(jobs.find(r=>r.sourceId==='bbbbbbbbbbbb').error,'synthetic_failure')
+    for(const job of jobs){
+      await assert.rejects(run({kind:'video',sourceId:job.sourceId,revision:job.revision}),/present_target_not_ready/)
+    }
+    const guard=rig.host.guardsList().find(g=>g.pluginId===owner).guard
+    assert.equal(guard({name:'workspace_shell',arguments:{}}),'tool_not_registered')
+    assert.equal(guard({name:'workspace_present_more',arguments:{}},{name:'workspace_present',module:owner,registered:true,caseId}),'tool_not_registered')
+    const read=rig.host.moduleHost().toolsOf(owner).find(t=>t.name==='case_files_list')
+    await assert.rejects(read.run({case_id:'other'},{threadId,turnId,mode:'agent',callId:'cross12'}),/workspace_scope_denied/)
+    await rig.reopen()
+    assert.ok(tool())
+    assert.equal(rig.host.guardsList().filter(g=>g.pluginId===owner).length,1)
+    const restored=await item({action:'choices',kind:'video'})
+    assert.equal(restored.choices.find(r=>r.sourceId==='aaaaaaaaaaaa').status,'interrupted')
+    assert.equal((await list()).selections.length,2)
+    await item({action:'remove',selectionId:a.selectionId})
+    assert.equal((await list()).selections.length,1)
+    assert.equal((await list()).presentations.length,2)
+  }finally{
+    if(old===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=old
     await rig.close()
   }
 })

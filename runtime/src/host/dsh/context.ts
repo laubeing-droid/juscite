@@ -90,7 +90,9 @@ export interface WaterfallEntry {
 /** G6 tools.guard（上游 ToolGuard 同形：contracts.ts:391）——单调拒绝终审：
  * 返回拒绝理由字符串=拒（后续监听器/审批无法翻案），undefined=放行。宿主管线
  * 在 pre-execute waterfall 与审批解决之后、execute 之前逐个求值（首个理由即拒）。 */
-export type DshToolGuard = (exec: Readonly<DshToolExec>) => string | undefined;
+export type DshToolGuard = (exec: Readonly<DshToolExec>, origin: Readonly<{
+  module: string; name: string; registered: boolean; caseId?: string
+}>) => string | undefined;
 
 /** 审计点（柜台每键每次服务调用回调一次；存储簿=DshAuditLog）。 */
 export type DshCounterAudit = (key: string, op: string, outcome: 'ok' | 'error', detail?: string) => void;

@@ -36,6 +36,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
 import { registerWorkspaceCommandTools } from './commands.js'
+import { createSelectedMaterials, installToolGuard, registerPresentTool } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
@@ -791,7 +792,7 @@ export function apply(ctx, config = {}) {
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
   registerComplianceTool(ctx, complianceService, { dataDir, defineTool })
-  registerVideo(ctx, { dataDir, defineTool, video: config.video,
+  const materialVideo = registerVideo(ctx, { dataDir, defineTool, video: config.video,
     authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
     async fetchExternal(url, init) {
       ctx.connection.assertOutbound(new URL(url).hostname)
@@ -1393,6 +1394,9 @@ export function apply(ctx, config = {}) {
     },
   }), `juscite-workspace: /api/juscite-workspace${path}`)
 
+  const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo })
+  registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
+  installToolGuard(ctx,materials)
   const citationsService = createCitationsService({ readWorkspacePath })
   async function citationRequest(action,args,signal,headers,exec) {
     signal?.throwIfAborted()

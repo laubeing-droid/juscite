@@ -3737,3 +3737,6 @@ Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Co
 A0529、A0530 行为参照 court-directoryorg/court-directory-org @ 06446b7b07cea9877f6c50fa1a7ef568b849c4d1（AGPL-3.0），上游原许可与逐文件位置见 calc/upstream/court-directory/{LICENSE.txt,SOURCE.md}。按现有 calc 服务独立编写 dunning.js、invoices.js 和客户端两面板，在 finance.js、index.js 接入同库、访问检查和工具。上游许可不受插件元数据影响，对外发布或联网服务前复核对应源码义务。
 
 P02-W55 随包催告文书依赖修复：补入 P02-W01 锁定 docxtpl 0.20.2（LGPL-2.1-only）原版 wheel 与源码，复用 Jinja2 3.1.6、MarkupSafe 3.0.4 原 wheel。版本、来源和许可对应见 packaging/assets-src/office-runtime/python/Lib/site-packages/docxtpl-0.20.2.dist-info/SOURCE.md 及三件 dist-info/licenses/LICENSE.txt。
+
+## P13-W12 · 产物交付、材料身份和工具注册
+K0300、K0305、K0115、K0004、K0333、U0013 按施工记录可观察行为独立实现。未引入上游 SPA、SDK 或第三方素材。workspace/selected-materials.js 与 client/context-tabs.js 复用本产品 W01 会话标识、文书版本、案卷 readWorkspacePath/resolveInside、视频任务与 atomicJson，DSH guard 通过宿主传入的精确登记和线程归属核案，不将引用写入系统提示。

@@ -49,14 +49,14 @@
         h('div',{style:{maxHeight:320,overflow:'auto'}},...preview.raw.map((r,i)=>h('p',{key:i},timecode(r.startMs)+' 原稿 '+r.text,h('br'),'纠词 '+preview.corrected[i].text))),
         h('button',{type:'button',disabled:busy,onClick:confirmExport},'确认导出候选稿')))
   }
-  function VideoPage() {
+  function VideoPage({navigationTarget}={}) {
     const [environment, setEnvironment] = useState(null), [jobs, setJobs] = useState([]), [selected, setSelected] = useState(null)
     const [file, setFile] = useState(null), [path, setPath] = useState(''), [asrProvider, setAsrProvider] = useState('local-whisper'), [visualJudge, setVisualJudge] = useState(false), [allowExternal, setAllowExternal] = useState(false)
     const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [digest, setDigest] = useState(null), [candidates, setCandidates] = useState([]), [query, setQuery] = useState(''), [limit, setLimit] = useState(100), [frame, setFrame] = useState(null)
     const player = useRef(null)
     useEffect(() => () => { if (frame?.url) URL.revokeObjectURL(frame.url) }, [frame?.url])
     const refresh = async () => { const value = await api('jobs'); setJobs(value.jobs); setSelected(previous => previous ? value.jobs.find(job => job.id === previous.id) || null : value.jobs[0] || null) }
-    useEffect(() => { let live = true; Promise.all([api('environment'), api('jobs')]).then(([env, result]) => { if (live) { setEnvironment(env); setJobs(result.jobs); setSelected(result.jobs[0] || null) } }).catch(error => { if (live) setError(error.message) }); return () => { live = false } }, [])
+    useEffect(() => { let live = true; Promise.all([api('environment'), api('jobs')]).then(([env, result]) => { if (live) { setEnvironment(env); setJobs(result.jobs); const target=navigationTarget?.jobId;const job=target?result.jobs.find(j=>j.id===target):result.jobs[0];if(target&&(!job||String(job.updatedAt)!==navigationTarget.revision)){setError('视频定位失败或版本已变化');setSelected(null)}else setSelected(job||null) } }).catch(error => { if (live) setError(error.message) }); return () => { live = false } }, [navigationTarget?.jobId,navigationTarget?.revision])
     useEffect(() => {
       if (!jobs.some(job => busyStates.includes(job.status))) return
       let live = true
@@ -96,9 +96,9 @@
         !['local-whisper', 'none'].includes(asrProvider) && h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: allowExternal, onChange: event => setAllowExternal(event.target.checked) }), '我确认允许将此视频音轨送至所选服务，并知悉可能按用量计费；仍须通过当前出站策略。'),
         button('开始提取', () => run(start), { disabled: busy || running || !path || (!['local-whisper', 'none'].includes(asrProvider) && !allowExternal) }),
         h('details', null, h('summary', null, '处理环境与可选能力'), environment ? h('dl', { className: 'video-environment' }, ['ffmpeg', 'ocr', 'asr', 'vision'].map(key => h(React.Fragment, { key }, h('dt', null, ({ ffmpeg: '视频组件', ocr: '本机文字识别', asr: '本机语音转写', vision: '可选视觉结构' })[key] + ' · ' + (labels[environment[key].status] || environment[key].status)), h('dd', null, environment[key].message))), h('dt', null, '可选云端转写'), h('dd', null, environment.cloud.message + '。当前：' + (labels[environment.cloud.status] || environment.cloud.status))) : h('p', null, '正在读取本机环境…'))),
-      h('div', { className: 'video-layout' }, h('aside', { 'aria-label': '视频任务记录' }, h('h2', null, '任务记录'), jobs.length ? jobs.map(job => button(job.fileName + ' · ' + (labels[job.status] || job.status), () => setSelected(job), { key: job.id, className: selected?.id === job.id ? 'is-current' : '', 'aria-pressed': selected?.id === job.id })) : h('p', null, '尚未手动创建任务。')),
+      h('div', { className: 'video-layout' }, h('aside', { 'aria-label': '视频任务记录' }, h('h2', null, '任务记录'), jobs.length ? jobs.map(job => button(job.fileName + ' · ' + job.id.slice(-6) + ' · ' + (labels[job.status] || '状态未知'), () => setSelected(job), { key: job.id, className: selected?.id === job.id ? 'is-current' : '', 'aria-pressed': selected?.id === job.id })) : h('p', null, '尚未手动创建任务。')),
         h('section', { className: 'video-results' }, selected ? h(React.Fragment, null,
-          h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || selected.status) + ' · 第 ' + selected.attempts.length + ' 次处理')), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : button('重试未完成部分', () => run(() => api('retry', { id: selected.id })), { disabled: busy || running })),
+          h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || '状态未知') + ' · 第 ' + selected.attempts.length + ' 次处理')), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : button('重试未完成部分', () => run(() => api('retry', { id: selected.id })), { disabled: busy || running })),
           digest?.audio?.segments?.length>0&&h(TranscriptPreview,{key:selected.id+selected.updatedAt,job:selected}),
           selected.message && h('p', null, selected.message), selected.error && h('p', { className: 'video-error' }, selected.error),
           h('progress', { max: 100, value: selected.progress?.percent || 0, 'aria-label': '视频处理进度' }), h('p', { className: 'video-muted' }, (selected.progress?.title || '') + ' ' + (selected.progress?.detail || '')),
@@ -118,4 +118,4 @@
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-video', id: 'workspace-video', scope: 'application', category: 'materials', label: '视频提取', order: 7 }, props => h(VideoPage, props))
   }
-export { registerVideoPage }
+export { registerVideoPage, labels as videoLabels }

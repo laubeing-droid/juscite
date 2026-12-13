@@ -853,8 +853,14 @@ export class DshPluginHost {
       // 架-3 ④: tools.guard 单调拒绝终审（G6，批7-03；上游同序：guard 在
       // pre-execute policy 与审批解决之后、dispatch 之前求值，首个理由即拒，
       // 后续监听器/审批无法翻案——单调）
+      const origin = Object.freeze({
+        module: pluginId, name: definition.name,
+        registered: this.activeCtx.get(pluginId)?.dsh === dshCtx &&
+          this.host.toolsOf(pluginId).some(tool => tool.name === definition.name),
+        caseId: this.opts.store.getThread(jctx.threadId)?.case_id ?? undefined,
+      });
       for (const g of this.guards) {
-        const reason = g.guard(exec);
+        const reason = g.guard(exec, origin);
         if (reason !== undefined) {
           throw new RuntimeApiError('forbidden', `tool ${definition.name} denied by tools.guard (monotonic; registered by ${g.pluginId}): ${reason}`, 403);
         }

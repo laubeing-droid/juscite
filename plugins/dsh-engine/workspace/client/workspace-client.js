@@ -1,5 +1,6 @@
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
+import { MaterialPanel } from './context-tabs.js'
 import { SessionLibrary } from './session-library.js'
 import { ComposerActivity, DraftList } from './composer.js'
 import { registerVideoPage } from './video-client.js'
@@ -1428,6 +1429,7 @@ import { Recording } from './voice/audio.ts'
         id: crypto.randomUUID(), kind: 'openTool', payload: { toolId: 'case-intake' }
       })) navigate('case-intake')
     }))),
+    h(MaterialPanel,{key:'materials-'+activeThreadId,threadId:activeThreadId,request:homeRequest,onNavigateApplication,insertApplicationDraft}),
     h(DraftList,{key:activeThreadId,activeThreadId,openDraftThread,call:composerRequest}),
     h('section', { 'aria-label': '待确认的工作台输入' },
       intentFailure && h('p', { role: 'alert' }, intentFailure),
