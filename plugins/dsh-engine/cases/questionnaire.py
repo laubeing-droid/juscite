@@ -232,7 +232,22 @@ def run(iv, events, language="zh"):
                     u['i'] = index
                 continue
             stack.append((s.question, u.get('i')))
-            if event['op'] == 'action':
+            if event['op'] == 'table':
+                group = u['parties']
+                if event['kind'] == 'delete':
+                    handle_action(s, u, {'remove':event['index']}, answers, locations)
+                else:
+                    if event['kind'] == 'edit':
+                        person = group.elements[event['index']]
+                        person.name.text = event['name']
+                        person.address.address = event['address']
+                    else:
+                        group._reorder(*[(old,new) for new,old in enumerate(event['indices'])])
+                    for index, person in enumerate(group.elements):
+                        answers[f'parties[{index}].name.text'] = person.name.text
+                        answers[f'parties[{index}].address.address'] = person.address.address
+                stack.clear()
+            elif event['op'] == 'action':
                 row = screen['review'][event['row']]
                 forced = handle_action(s, u, row, answers, locations)
                 if 'remove' in row:
@@ -279,7 +294,38 @@ def localized(iv, answers):
     return info
 
 
+def export_table(data):
+    import csv
+    import base64
+    from io import BytesIO, StringIO
+    header = ['姓名或单位全称', '详细地址（中国）']
+    rows = [[str(row[k]) if row.get(k) not in (None,'') else '未填'
+             for k in ('name','address')] for row in data['rows']]
+    if data['format'] == 'csv':
+        out = StringIO()
+        writer = csv.writer(out)
+        for row in [header,*rows]:
+            writer.writerow(["'" + s if s.lstrip().startswith(('=', '+', '-', '@')) else s for s in row])
+        raw = out.getvalue().encode('utf-8-sig')
+        mime = 'text/csv;charset=utf-8'
+    else:
+        from docx import Document
+        doc = Document()
+        table = doc.add_table(rows=0, cols=2)
+        table.style = 'Table Grid'
+        for row in [header,*rows]:
+            for cell, value in zip(table.add_row().cells, row):
+                cell.text = value
+        out = BytesIO()
+        doc.save(out)
+        raw = out.getvalue()
+        mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    return {'base64':base64.b64encode(raw).decode(), 'filename':'当事人.'+data['format'], 'contentType':mime}
+
+
 def process_request(root, op, data):
+    if op == 'table_export':
+        return export_table(data)
     name = data['definition']
     if name not in ('facts', 'parties', 'declaration'):
         raise ValueError('非内置问卷')

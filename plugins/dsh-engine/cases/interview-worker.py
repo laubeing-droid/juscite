@@ -494,6 +494,26 @@ OPS = {
 
 
 def main():
+    if sys.argv[1:] == ['--questionnaire-ml']:
+        def offline(event, args):
+            if event in ('socket.connect', 'socket.getaddrinfo', 'subprocess.Popen', 'os.system', 'os.startfile'):
+                raise PermissionError('本地分类禁止联网和调用外部程序')
+        sys.addaudithook(offline)
+        sys.path.insert(0, HERE)
+        from upstream.docassemble.machinelearning import classify
+        for line in sys.stdin:
+            ident = None
+            try:
+                request = json.loads(line)
+                ident = request['id']
+                if request['op'] != 'classify':
+                    raise ValueError('本入口仅支持分类')
+                result = classify(request['payload'])
+                reply = json.dumps(dict(id=ident, ok=True, result=result), ensure_ascii=False, allow_nan=False)
+            except Exception as exc:
+                reply = json.dumps(dict(id=ident, ok=False, error=f'{type(exc).__name__}: {exc}'[:800]))
+            print(reply, flush=True)
+        return
     if sys.argv[1:] == ['--questionnaire']:
         sys.path.insert(0, HERE)
         from questionnaire import process

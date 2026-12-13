@@ -57,6 +57,7 @@
     "questionnaire.py",
     "translation.py",
     "questionnaire.js",
+    "questionnaire-tools.js",
     "question-types.js",
     "interview-collaboration.js",
     "interview-channels.js",

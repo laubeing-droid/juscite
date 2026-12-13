@@ -1,5 +1,6 @@
 import {many,media,validate} from '../question-types.js'
 import {daNewEditor,daStartNewSearch,undo} from './vendor/docassemble/cm6.js'
+import {InterviewTablePanel,MlTrainingPanel} from './questionnaire-tools.js'
 const React=require('react')
 const {useState,useEffect}=React
 const h=React.createElement
@@ -158,7 +159,10 @@ export function InterviewsPanel({api,button,caseId,download,evidence}){
       h('h4',null,screen.title),screen.subtitle&&h('p',{style:{whiteSpace:'pre-wrap'}},screen.subtitle),
       screen.fields.map(f=>h('div',{key:f.key,style:row},h('span',null,(f.label||screen.title)+(f.required?' *':'')),
         h(FieldControl,{f,value:answers[f.key],set:v=>A(a=>({...a,[f.key]:v})),error}))),
-      screen.review&&h(ReviewList,{items:screen.review,act:token=>update('action',{token}),button:btn}),
+      current.table?h(InterviewTablePanel,{current,btn,update,run,post,download,busy,requestKey}):screen.review&&h(ReviewList,{items:screen.review,act:token=>update('action',{token}),button:btn}),
+      current.deleted?.length>0&&h('details',null,h('summary',null,'查看已删除原行'),current.deleted.map(r=>
+        h('p',{key:r.rowItemId},'删除前 v'+r.revision+' · '+r.name+' · '+r.address))),
+      h(MlTrainingPanel,{current,btn,busy,post,run,update,download,requestKey,R,answers}),
       h('div',{style:row},btn('回退',()=>update('back'),!current.canBack),
         !screen.complete&&btn(screen.kind==='review'?(screen.resume?'继续访谈':'确认完成'):'保存并继续',send),
         screen.complete&&btn('下载事实表',()=>run(async()=>download(await post('sessions/download')))),

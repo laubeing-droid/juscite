@@ -31,3 +31,9 @@ node --input-type=module -e "import {stageInterviewRuntime} from './packaging/sc
 沿用 W11 同一公开提交，不改 upstream/docassemble/base/language。离线装配从 packaging/pip-wheels 的 et_xmlfile 2.0.0 和 openpyxl 3.1.5 纯 Python wheel 安装 XLSX 能力。锁定文件名和 SHA256 见 unpack-interview.py，原许可保留在各自 dist-info/LICENCE.rst 及 et_xmlfile 的 LICENCE.python。没有引入 Flask、在线翻译或本机 Python。
 
 问卷作者区从同提交 docassemble_webapp/static 路径下的 cm6.js 适配，完整仓库相对路径为 docassemble_webapp/docassemble/webapp/static/app/cm6.js。原 MIT 及 CodeMirror、Lezer、键位和工具包许可见 licenses/docassemble-editor/LICENSE.txt。原分发文件未列内嵌依赖的精确版本，附带 webapp、Replit 键位、CodeMirror search/basic-setup 上游许可与 shell 已有对应模块的 LICENSE，不推断确切版本。
+
+## P06-W09 本地学习（2026-12-14）
+
+沿用 docassemble 1.10.18 上游 docassemble_webapp/pyproject.toml 的固定版本。PyPI 官方 Win64 CPython 3.12 或通用 wheel，按 PyPI 版本 JSON 的 SHA256 校验。narwhals 2.29.0、joblib 1.6.0、numpy 2.5.5、pandas 3.1.1、scikit-learn 1.9.1、scipy 1.18.1、threadpoolctl 3.8.0、cloudpickle 3.1.3（joblib 依赖，不接收 pickle）。原件在 packaging/pip-wheels/interview，sources.json 逐件列来源与摘要，许可、NOTICE 随原 wheel 内 dist-info 一并解包，含科学计算库嵌入组件。无安装脚本、运行时下载或在线推理。
+
+[LIBSVM v322](https://github.com/cjlin1/libsvm/tree/v322) 来自补读源码/libsvm-v322/libsvm-322/windows/libsvm.dll（x64，259072 字节），原 COPYRIGHT 见 licenses/libsvm/LICENSE.txt。stage 复制到 site/docassemble_pattern/vector/svm/windows/libsvm-3.22/libsvm.dll。沿 W11 的 Docassemble-Pattern 3.6.7 原 sdist，在 unpack-interview.py 解包时修 vector/__init__.py 的 LIBSVM 概率映射，严格按 M.get_labels() 与 p[2][0] 配对。stage 通过 interview-worker.py --questionnaire-ml 执行三算法合成训练和预测。

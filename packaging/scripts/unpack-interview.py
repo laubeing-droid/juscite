@@ -64,3 +64,13 @@ for name in ['sources.json', 'requirements.txt', 'SOURCE.md', '.gitattributes']:
 shutil.copytree(sources / 'upstream', target / 'upstream')
 (target / 'python312._pth').write_bytes(b'python312.zip\n.\nsite\nupstream\n')
 
+
+vector = site / 'docassemble_pattern/vector'
+dll = vector / 'svm/windows/libsvm-3.22/libsvm.dll'
+dll.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(sources / 'libsvm.dll', dll)
+module = vector / '__init__.py'
+code = module.read_bytes()
+start = code.index(b'            try:',code.index(b'if self._type == CLASSIFICATION and probability:\n'))
+end = code.index(b'        if self._type == CLASSIFICATION:',start)
+module.write_bytes(code[:start] + b'            return Probabilities(self, defaultdict(float, ((H3[label], w) for label, w in zip(M.get_labels(), p[2][0], strict=True))))\n' + code[end:])

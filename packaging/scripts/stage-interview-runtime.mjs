@@ -25,6 +25,16 @@ export function stageInterviewRuntime(resources) {
       .trim().split('\n').map(line=>JSON.parse(line))
     if(replies.length!==3 || replies.some(r=>!r.ok || !r.result?.screen?.fields?.length))
       throw Error('问卷运行时自检失败 '+JSON.stringify(replies))
+    const exercises=['knn','svm','rf'].map(algorithm=>{
+      const samples=Array.from({length:16},(_,i)=>({label:i%2?'借款':'离婚',
+        input:algorithm==='rf'?{x:i%2}:{0:'离婚协议子女抚养',1:'借款偿还本金'}[i%2]}))
+      return JSON.stringify({id:algorithm,op:'classify',payload:{algorithm,samples}})
+    })
+    const trained=execFileSync(python,[...args,worker,'--questionnaire-ml'],
+      {...opts,input:exercises.join('\n')+'\n',encoding:'utf8'}).trim().split('\n').map(line=>JSON.parse(line))
+    if(trained.length!==3||trained.some(r=>!r.ok||r.result?.prediction!=='离婚'))
+      throw Error('分类自检失败 '+JSON.stringify(trained))
+    console.log('interview-runtime: trained',trained.map(r=>r.id))
     writeFileSync(join(staging,'available.json'),JSON.stringify({engine:'docassemble-1.10.18',checked:replies.map(r=>r.id)}))
     if(existsSync(target)) renameSync(target,old)
     try {renameSync(staging,target)}

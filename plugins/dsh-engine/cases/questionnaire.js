@@ -7,6 +7,8 @@ import {reject} from './communication.js'
 import {transaction} from './intake-requests.js'
 import {validate,types,media} from './question-types.js'
 
+import {operations,tableRows,tableChange,learning} from './questionnaire-tools.js'
+
 const da='docassemble-1.10.18', finite='definition-v1'
 const builtin=[
   {id:'basic',title:'案件基本信息',engine:finite,version:1,fields:[
@@ -92,7 +94,7 @@ function checkValues(screen,values){
 function invoke(root,request,signal){
   return new Promise((resolve,fail)=>{
     const worker=fileURLToPath(new URL('./interview-worker.py',import.meta.url))
-    const child=spawn(join(root,'python.exe'),['-I','-B','-X','utf8',worker,'--questionnaire'],
+    const child=spawn(join(root,'python.exe'),['-I','-B','-X','utf8',worker,request.op==='classify'?'--questionnaire-ml':'--questionnaire'],
       {windowsHide:true,stdio:['pipe','pipe','pipe'],signal,timeout:45000})
     let output='',error
     child.stdout.setEncoding('utf8')
@@ -117,6 +119,7 @@ function invoke(root,request,signal){
 
 export function createInterviewService(comms){
   const {db}=comms, jobs=new Map(), grants=new Map()
+  const classify=learning(db)
   let tail=Promise.resolve()
   db.exec("CREATE TABLE IF NOT EXISTS case_questionnaires(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,actor TEXT NOT NULL,definition TEXT NOT NULL,engine TEXT NOT NULL,revision INTEGER NOT NULL,modified INTEGER NOT NULL);"+
     "CREATE TABLE IF NOT EXISTS case_question_revisions(session TEXT,revision INTEGER,definition TEXT NOT NULL,snapshot TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(session,revision));"+
@@ -134,7 +137,7 @@ export function createInterviewService(comms){
   }
   async function execute(op,q,a,signal,tool=false){
     if(!q.caseId||typeof q.caseId!=='string')bad('需要案件')
-    const permission=['sessions','definitions','templates','history','suggest','source'].includes(op)?'view':['download','file','translation_export'].includes(op)?'export':'edit'
+    const permission=['sessions','definitions','templates','history','suggest','source','ml/groups'].includes(op)?'view':['download','file','translation_export','ml/export','table/export'].includes(op)?'export':'edit'
     await comms.access.must(q.caseId,permission)
     const owner=JSON.stringify([a.organizationId,a.principalId])
     const again=async()=>{
@@ -219,7 +222,10 @@ export function createInterviewService(comms){
     if(start&&def.engine===da)def=latest(def.id)
     const state=start?{}:JSON.parse(saved.snapshot)
     const present=(s,revision)=>({sessionId:id,caseId:q.caseId,definition:def.id,version:def.version,title:def.title,engine:def.engine,
-      locale:s.locale,screen:s.screen,answers:s.answers,files:db.prepare('SELECT id,name,field FROM case_question_files WHERE session=?').all(id)
+      sampleKeys:Object.keys(s.answers).filter(k=>def.engine===finite
+        ?def.fields.some(f=>f.key===k&&!media(f.datatype)&&f.datatype!=='password')
+        :/^(?:parties\[\d+\]\.(?:name\.text|address\.address)|category|channel|area_code)$/.test(k)),
+      table:def.id==='parties'?tableRows(s,id,revision):undefined,deleted:s.deleted,locale:s.locale,screen:s.screen,answers:s.answers,files:db.prepare('SELECT id,name,field FROM case_question_files WHERE session=?').all(id)
         .filter(f=>[s.answers[f.field]].flat().includes(f.id)),projection:s.projection,canBack:s.canBack,revision,source:s.source,evidence:s.evidence,
       documents:db.prepare('SELECT basis,document_id,revision FROM case_question_documents WHERE session=?').all(id)
         .map(d=>({...d,stale:d.basis!==Math.max(head.revision,revision)}))})
@@ -242,6 +248,7 @@ export function createInterviewService(comms){
     if(q.expectedRevision!==head.revision)conflict()
     const revision=head.revision+1
     function snapshotSave(next,files=[]){
+      learningVersion?.()
       if(state.evidence&&!next.evidence)next.evidence=state.evidence
       next.screen.review?.forEach(row=>{
         if(row.edit||row.remove!=null)row.extras={action:randomUUID()}
@@ -255,6 +262,32 @@ export function createInterviewService(comms){
       })
     }
     if(jobs.has('save:'+id))conflict()
+    let tableEvent,learningVersion
+    const table=def.id==='parties'?tableRows(state,id,basis):undefined
+    if(op.startsWith('table/')){
+      if(tool||!table||q.listPath!=='parties')bad('请在当事人列表操作')
+      if(op==='table/export'){
+        if(!['csv','docx'].includes(q.format))bad('导出格式无效')
+        return worker('table_export',{rows:table.rows,format:q.format},file=>{
+          if(db.prepare('SELECT revision FROM case_questionnaires WHERE id=?').get(id)?.revision!==basis)conflict()
+          return file
+        })
+      }
+      tableEvent=tableChange(op,q,table)
+    }
+    if(op.startsWith('ml/')){
+      if(tool)missing()
+      if(q.answerKey){
+        const f=def.fields?.find(item=>item.key===q.answerKey)
+        if(def.engine!==finite||!f||media(f.datatype)||f.datatype==='password')bad('请手动选择可用的文本答案')
+      }
+      await again()
+      const result=classify({op,q,id,state,basis,worker})
+      if(op!=='ml/confirm'||!q.token)return result
+      learningVersion=()=>{if(db.prepare('SELECT version FROM case_question_learning WHERE session=? AND algorithm=?').get(id,q.algorithm)?.version!==q.version)conflict()}
+      op='answer'
+      q={...q,values:{...q.values,[result.key]:result.value},evidence:undefined}
+    }
     if(op==='migrate'){
       if(!def.id.startsWith('case_form:'))bad('仅支持模板表单迁移')
       const updated=await definitionGet(def.id)
@@ -274,6 +307,7 @@ export function createInterviewService(comms){
       def=updated
       return snapshotSave(finiteStep(def,{answers,index:def.fields.findIndex(f=>visible(f,answers)&&!Object.hasOwn(answers,f.key))}))
     }
+    if(tool&&def.id==='parties'&&op==='action')bad('删除当事人须律师确认')
     if(tool&&def.id.startsWith('case_form:')&&!['suggest','start'].includes(op))bad('模板表单由律师逐项操作')
     if(op==='source'){
       const anchor=state.source?.[q.key]
@@ -361,7 +395,8 @@ export function createInterviewService(comms){
     }
     const files=[]
     let event
-    if(op==='answer'){
+    if(tableEvent)event=tableEvent
+    else if(op==='answer'){
       if(tool&&state.screen.fields.some(f=>media(f.datatype)))bad('文件只接受手动选择')
       const values={...q.values}
       for(const f of state.screen.fields.filter(f=>media(f.datatype))){
@@ -393,8 +428,20 @@ export function createInterviewService(comms){
     if(def.engine===da){
       const events=start?[]:event?[...state.events,event]:state.events
       const language=op==='set_language'||start?q.language:state.locale?.language
-      return worker(start?'assemble':op,{events,language,definition:def.id,translations:def.translations},result=>{
+      return worker(start||tableEvent?'assemble':op,{events,language,definition:def.id,translations:def.translations},result=>{
         if(jobs.has('save:'+id))conflict()
+        if(def.id==='parties'){
+          let ids=table?.rows.map(r=>r.rowItemId)??state.rowIds??[]
+          const removed=tableEvent?.kind==='delete'?event.index:event?.op==='action'?state.screen.review[event.row]?.remove:null
+          result.deleted=state.deleted??[]
+          if(removed!=null){
+            result.deleted.push({...table.rows[removed],revision:basis})
+            ids.splice(removed,1)
+          }
+          if(tableEvent?.indices)ids=event.indices.map(i=>ids[i])
+          const count=result.screen.review.filter(r=>r.remove!=null).length
+          result.rowIds=count?Array.from({length:count},(_,i)=>ids[i]??randomUUID()):ids
+        }
         return snapshotSave({...result,events})
       })
     }
@@ -413,7 +460,7 @@ export function createInterviewService(comms){
 export function mountQuestionnaires(ctx,comms,defineTool){
   const service=createInterviewService(comms)
   ctx.effect(()=>()=>service.close())
-  for(const op of ['definitions','sessions','history','templates','start','answer','action','back','stop','download','file','source','migrate','suggest','accept','party','save','set_language','translation_export','translation_import','author','definitions/save']){
+  for(const op of [...operations,'definitions','sessions','history','templates','start','answer','action','back','stop','download','file','source','migrate','suggest','accept','party','save','set_language','translation_export','translation_import','author','definitions/save']){
     comms.route('/interviews/'+(op==='start'?'sessions/start':op==='sessions'?'sessions/list':op==='download'?'sessions/download':op),
       ['definitions','sessions','history','templates'].includes(op)?'GET':'POST',
       (q,a,signal)=>service.execute(op,q,a,signal))
