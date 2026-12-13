@@ -12,6 +12,56 @@
   const primaryControl = { ...control, background: 'var(--ds-accent)', color: 'var(--ds-accent-foreground)', borderColor: 'var(--ds-accent)' }
   const leadCell = { padding: '12px 8px', textAlign: 'left', borderBottom: '1px solid var(--ds-border)', verticalAlign: 'top' }
   const button = (label, onClick, disabled = false, more = {}) => h('button', { type: 'button', onClick, disabled, style: { ...control, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? .55 : 1 }, ...more }, label)
+  function AnalysisTools({refresh}) {
+    const [health,setHealth]=useState(null),[folder,setFolder]=useState(''),[plan,setPlan]=useState(null)
+    const [preview,setPreview]=useState(null),[model,setModel]=useState(''),[result,setResult]=useState(null)
+    const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState('')
+    async function action(task,fn){
+      setBusy(task);setError('');setMessage('')
+      try{await fn()}catch(e){setError(e.message)}finally{setBusy('')}
+    }
+    const analyze='/analysis/reaggregate'
+    return h('details',{style:{margin:'12px 0'}},
+      h('summary',null,'案件工具 · 目录导入、数据体检与画像重聚合'),
+      h('p',null,'先查看文件清单，确认后才复制材料、新建案件。'),
+      h('input',{style:control,placeholder:'本机材料目录',value:folder,disabled:!!busy,onChange:e=>{setFolder(e.target.value);setPlan(null)}}),
+      button('预览导入',()=>action('plan',async()=>{
+        setPlan(null)
+        setPlan(await api('/import/plan',{folderPath:folder.trim()}))
+      }),!!busy||!folder.trim()),
+      plan&&h('div',null,h('p',null,plan.folderPath+' · '+plan.count+' 个文件'),
+        h('ul',{style:{maxHeight:160,overflow:'auto'}},plan.names.map((name,i)=>h('li',{key:i},name))),
+        plan.warnings.map((note,i)=>h('p',{key:i},typeof note==='string'?note:JSON.stringify(note))),
+        button('确认导入并建案',()=>action('import',async()=>{
+          const value=await api('/import/commit',{folderPath:plan.folderPath,planToken:plan.planToken})
+          setMessage((value.alreadyCommitted?'已导入，未重复建案':'导入成功')+' · '+value.caseId)
+          setPlan(null)
+          await refresh()
+        }),!!busy)),
+      h('hr'),button('数据体检',()=>action('read',async()=>{setHealth(null);setHealth(await api('/analysis/db-health'))}),!!busy),
+      health&&h('div',null,h('p',null,health.scope),h('ul',null,Object.entries(health.tables).map(([name,n])=>h('li',{key:name},name+' · '+(n??'未建表'))))),
+      button('全案重聚合',()=>action('preview',async()=>{
+        setResult(null);setPreview(null)
+        const value=await api(analyze,{})
+        if(!value.available)throw Error(value.reason)
+        setPreview(value)
+      }),!!busy),
+      preview&&h('div',null,
+        h('p',null,preview.cases+' 件可访问在办案。将对其中 '+preview.willCallModel+' 件调用模型，可能发送案件材料至服务商并产生费用。'),
+        h('input',{style:control,placeholder:'确认使用的模型 ID',disabled:!!busy,value:model,onChange:e=>setModel(e.target.value)}),
+        button('确认调用模型',()=>action('batch',async()=>{
+          const value=await api(analyze,{caseIds:preview.caseIds,confirm:true,model:model.trim()})
+          if(!value.available)throw Error(value.reason)
+          setResult(value);setPreview(null)
+        }),!!busy||!model.trim()||!preview.cases),
+        busy==='batch'&&button('停止重聚合',async()=>{
+          try{await api(analyze,{cancel:true});setMessage('停止请求已发送，等待结果')}catch(e){setError(e.message)}
+        })),
+      result&&h('div',null,h('p',null,(result.cancelled?'已停止':'已结束')+' · '+result.results.length+'/'+result.total+' 件，完成 '+result.done+' 件，失败 '+result.failed+' 件'),
+        h('ul',null,result.results.map(row=>h('li',{key:row.id},row.caseId+' · '+({done:'完成',failed:'失败',aborted:'取消',draft:'草稿'}[row.status])+
+          (row.error?' · '+row.error:'')+' · 费用 '+(row.cost==null?'未知':JSON.stringify(row.cost)))))),
+      message&&h('p',{role:'status'},message),error&&h('p',{role:'alert'},error))
+  }
   async function api(path, body) {
     const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(API + path, body === undefined ? 'GET' : 'POST', body === undefined ? undefined : JSON.stringify(body))
     let result
@@ -910,6 +960,7 @@
         h('div', { style: { display: 'flex', gap: 8 } }, button('刷新', () => run(async()=>{await refresh();if(selected&&!form)await open(selected.case.id)}), busy), button('新建案件', () => { setForm(fresh()); setConflictCheck(null);setError(''); setNotice('') }, busy))),
       error && h('div', { role: 'alert', style: { color: color.danger, marginBottom: 12 } }, error),
       notice && h('div', { role: 'status', style: { marginBottom: 12 } }, notice),
+      h(AnalysisTools,{refresh}),
       h(AccessPanel,{caseId:selected?.case.id,refresh}),
       h(WallsPanel,{key:selected?.case.id||'outside',caseId:selected?.case.id,refresh:async()=>{setSelected(null);await refresh()}}),
       conflictCheck&&h(ConflictFindings,{check:conflictCheck}),
@@ -2195,11 +2246,11 @@
           h('p',{className:'mail-muted'},'关联案件：'+(cases.find(row=>row.id===selected.thread.case_id)?.title||'未关联')+' · 线程ID '+selected.thread.id),selected.thread.case_id&&button('查看关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.thread.case_id}))setError('案件入口暂不可用，请刷新应用入口。')},busy),
           link!==null&&h('form',{onSubmit:e=>{e.preventDefault();run(async()=>{await api('/mail/threads/update',{id:selected.thread.id,expectedRevision:selected.thread.revision,case_id:link});await openThread(selected.thread.id,messageId);await load();setNotice('邮件案件关联已保存。')})},className:'mail-fields'},chooseCase(link,setLink,'线程关联案件'),h('div',{className:'mail-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存邮件案件关联'),button('取消邮件关联',()=>setLink(null),busy))),
           h('div',{className:'mail-actions',style:{marginTop:14}},selected.messages.map(row=>button((row.business_read?'':'未读 · ')+(row.subject||'未命名邮件')+' · '+(names[row.status]||row.status),()=>setMessageId(row.id),busy,{'aria-label':'打开邮件 '+row.id,'aria-pressed':messageId===row.id}))),
-          current&&h('article',{'data-mail-message':current.id,ref:targetRef,style:{marginTop:16}},h('h3',null,current.subject||'未命名邮件'),h('p',null,'发件人：'+current.sender),h('p',null,'收件人：'+current.recipients),h('p',{className:'mail-muted'},'状态：'+names[current.status]+' · 来源：'+({imap:'认证邮箱UID导入',manual_eml:'手工EML（身份未核）',draft:'本地草稿'}[current.source_type]||current.source_type)+' · 原信时间：'+(current.content.date_header||'未登记')),h('p',{className:'mail-muted'},'阅读正文不会自动标记业务已读，通知已读另行管理。服务器接纳不代表送达或阅读。'),h('pre',{className:'mail-original'},current.content.text),current.content.attachments.map((row,index)=>button('下载附件 '+row.name,()=>run(()=>download('/mail/attachment?id='+current.id+'&index='+index)),busy)),h('div',{className:'mail-actions',style:{marginTop:18}},button('导出此邮件EML',()=>run(()=>download('/mail/export?id='+current.id)),busy),current.direction==='inbound'&&button(current.business_read?'标为业务未读':'标为业务已读',()=>run(async()=>{await api('/mail/messages/read',{id:current.id,expectedRevision:current.revision,read:!current.business_read});await openThread(selected.thread.id,current.id);await load();setNotice('邮件业务已读状态已保存。')}),busy),current.direction==='inbound'&&button('回复此邮件',()=>compose(current,true),busy),current.direction==='outbound'&&button(['draft','failed'].includes(current.status)?'编辑此草稿':'另存新草稿',()=>compose(current),busy),current.direction==='outbound'&&['draft','failed','partially_sent'].includes(current.status)&&button(current.status==='partially_sent'?'重试被拒收件人':'核对并发送',()=>setConfirm({message:current}),busy||live,{style:primaryControl})),current.status==='unknown'&&h('p',{role:'note',style:{color:color.danger}},'接纳状态未知。请核对服务器后再决定，系统不自动重发；另存草稿将产生新的邮件。'),current.rejected.length>0&&h('p',null,'服务器拒收：'+current.rejected.map(row=>row.address+' ('+row.code+')').join('、')))):
+          current&&h('article',{'data-mail-message':current.id,ref:targetRef,style:{marginTop:16}},h('h3',null,current.subject||'未命名邮件'),h('p',null,'发件人：'+current.sender),h('p',null,'收件人：'+current.recipients),h('p',{className:'mail-muted'},'状态：'+names[current.status]+' · 来源：'+({imap:'认证邮箱UID导入',manual_eml:'手工EML（身份未核）',draft:'本地草稿'}[current.source_type]||current.source_type)+' · 原信时间：'+(current.content.date_header||'未登记')),h('p',{className:'mail-muted'},'阅读正文不会自动标记业务已读，通知已读另行管理。服务器接纳不代表送达或阅读。'),h('pre',{className:'mail-original'},current.content.text),current.content.attachments.map((row,index)=>button('下载附件 '+(index+1)+' · '+row.name+(row.verified===false?'（签名未核）':'')+(row.note?' · '+row.note:''),()=>run(()=>download('/mail/attachment?id='+current.id+'&index='+index)),busy)),h('div',{className:'mail-actions',style:{marginTop:18}},button('导出此邮件EML',()=>run(()=>download('/mail/export?id='+current.id)),busy),current.direction==='inbound'&&button(current.business_read?'标为业务未读':'标为业务已读',()=>run(async()=>{await api('/mail/messages/read',{id:current.id,expectedRevision:current.revision,read:!current.business_read});await openThread(selected.thread.id,current.id);await load();setNotice('邮件业务已读状态已保存。')}),busy),current.direction==='inbound'&&button('回复此邮件',()=>compose(current,true),busy),current.direction==='outbound'&&button(['draft','failed'].includes(current.status)?'编辑此草稿':'另存新草稿',()=>compose(current),busy),current.direction==='outbound'&&['draft','failed','partially_sent'].includes(current.status)&&button(current.status==='partially_sent'?'重试被拒收件人':'核对并发送',()=>setConfirm({message:current}),busy||live,{style:primaryControl})),current.status==='unknown'&&h('p',{role:'note',style:{color:color.danger}},'接纳状态未知。请核对服务器后再决定，系统不自动重发；另存草稿将产生新的邮件。'),current.rejected.length>0&&h('p',null,'服务器拒收：'+current.rejected.map(row=>row.address+' ('+row.code+')').join('、')))):
         threads.length?h('table',{'aria-label':'邮件线程表',style:{width:'100%',borderCollapse:'collapse',marginTop:16}},h('thead',null,h('tr',null,['主题','往来 / 状态','案件 / 未读'].map(text=>h('th',{key:text,style:leadCell},text)))),h('tbody',null,threads.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.subject||'未命名邮件',()=>run(()=>openThread(row.id)),busy)),h('td',{style:leadCell},row.last?.sender,h('div',{className:'mail-muted'},names[row.last?.status]||row.last?.status)),h('td',{style:leadCell},cases.find(value=>value.id===row.case_id)?.title||'未关联',h('div',{className:'mail-muted'},`${row.messages}封 · ${row.unread}未读`)))))):
         h('p',{className:'mail-muted',style:{marginTop:24}},'当前范围没有邮件，可写草稿、收取邮件或导入EML原件。')),
       confirm&&h('div',{role:'dialog','aria-label':confirm.disable?'确认停用邮箱':'确认发信',className:'mail-card',style:{borderColor:'var(--ds-accent)'}},confirm.disable?h(React.Fragment,null,h('p',null,'停用邮箱并清理密钥链中的此账号密码？历史邮件保留。'),button('确认停用并清理密码',()=>run(async()=>{const value=await api('/mail/accounts/disable',{id:confirm.disable.id,expectedRevision:confirm.disable.revision});setConfirm(null);await load();setNotice(value.partial?.credentials||'邮箱已停用，密码已清理。')}),busy),button('取消停用邮箱',()=>setConfirm(null),busy)):h(React.Fragment,null,h('h2',null,'确认发送此邮件'),h('p',null,'主题：'+confirm.message.subject),h('p',null,'本次收件人：'+(confirm.message.status==='partially_sent'?confirm.message.rejected.map(row=>row.address):confirm.message.content.recipients).join('、')),h('p',null,'确认后将连接邮箱服务器并提交原件。部分拒收重试只发送给此前被拒收的地址。'),h('div',{className:'mail-actions'},button('确认发送邮件',()=>run(async()=>{const value=await api('/mail/send',{id:confirm.message.id,expectedRevision:confirm.message.revision,confirm_send:true});setConfirm(null);setJobs(rows=>[value.job,...rows]);await refreshSelected();setNotice('发送任务已提交，请等待服务器回执。')}),busy,{style:primaryControl}),button('取消发送邮件',()=>setConfirm(null),busy)))),
-      jobs.length>0&&h('details',{open:live,style:{marginTop:24}},h('summary',null,'收发任务与回执（'+jobs.length+'）'),jobs.slice(0,30).map(row=>h('div',{key:row.id,className:'mail-card'},h('div',{className:'mail-actions'},h('strong',null,({receive:'收取邮件',send:'发送邮件',smtp_verify:'验证SMTP',imap_verify:'验证IMAP'}[row.operation]||row.operation)+' · '+names[row.status]),h('span',{className:'mail-muted'},new Date(row.created_at).toLocaleString()),row.status==='running'&&button('取消任务 '+row.id,()=>run(async()=>{await api('/mail/jobs/cancel',{id:row.id});await load();await refreshSelected();setNotice('任务已停止，已接纳或已导入的内容保留。')}),busy),['failed','partial','cancelled'].includes(row.status)&&row.operation!=='send'&&button('重试任务 '+row.id,()=>startJob(row.operation==='receive'?'receive':'accounts/verify',row.operation==='receive'?{account_id:row.account_id}:{id:row.account_id,channel:row.operation.startsWith('smtp')?'smtp':'imap'}),busy||live)),row.error&&h('p',null,row.error),row.operation==='receive'&&h('p',{className:'mail-muted'},'本次实际导入 '+row.imported+' 封；UID重试不重复导入。')))))
+      jobs.length>0&&h('details',{open:live,style:{marginTop:24}},h('summary',null,'收发任务与回执（'+jobs.length+'）'),jobs.slice(0,30).map(row=>h('div',{key:row.id,className:'mail-card'},h('div',{className:'mail-actions'},h('strong',null,({receive:'收取邮件',send:'发送邮件',smtp_verify:'验证SMTP',imap_verify:'验证IMAP'}[row.operation]||row.operation)+' · '+names[row.status]),h('span',{className:'mail-muted'},new Date(row.created_at).toLocaleString()),row.scope&&h('span',{className:'mail-muted'},row.scope),row.status==='running'&&button('取消任务 '+row.id,()=>run(async()=>{await api('/mail/jobs/cancel',{id:row.id});await load();await refreshSelected();setNotice('任务已停止，已接纳或已导入的内容保留。')}),busy),['failed','partial','cancelled'].includes(row.status)&&row.operation!=='send'&&button('重试任务 '+row.id,()=>startJob(row.operation==='receive'?'receive':'accounts/verify',row.operation==='receive'?{account_id:row.account_id}:{id:row.account_id,channel:row.operation.startsWith('smtp')?'smtp':'imap'}),busy||live)),row.error&&h('p',null,row.error),row.operation==='receive'&&h('p',{className:'mail-muted'},'本次实际导入 '+row.imported+' 封；UID重试不重复导入。')))))
   }
   function CourierApplication({navigationTarget,onNavigateApplication}={}){
     const labels={preparing:'待寄送',in_transit:'已寄出/跟进中',delivered:'已签收',exception:'异常待处理',cancelled:'已撤销'},[rows,setRows]=useState([]),[cases,setCases]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[materials,setMaterials]=useState([])

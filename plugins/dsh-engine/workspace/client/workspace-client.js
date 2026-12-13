@@ -1282,6 +1282,60 @@ import { Recording } from './voice/audio.ts'
             ['interrupted', 'partial', 'failed', 'cancelled'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6 }, 'data-material-retry': '', disabled: busy, onClick: () => act('/retry', { id: job.id }) }, '重试失败段'),
             ['running', 'queued'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6, marginLeft: 8 }, disabled: busy, onClick: () => act('/cancel', { id: job.id }) }, '取消摄取')))))
   }
+  function IntakeExtraction({row,api,button,run,dirty,accept}){
+    const [materials,setMaterials]=useState([{name:row.title,text:row.text}])
+    const [checked,setChecked]=useState([]),[override,setOverride]=useState(false)
+    const [feedback,setFeedback]=useState(null),[failed,setFailed]=useState(null)
+    const plan=row.plan,latest=useRef(null)
+    latest.current={row,dirty,accept}
+    useEffect(()=>()=>{latest.current=null},[])
+    function update(i,key,value){
+      setMaterials(materials.map((m,n)=>n===i?{...m,[key]:value}:m))
+      setFailed(null)
+    }
+    function submit(extract){
+      if(dirty||row.mode==='offline'&&extract)return
+      if(extract&&!window.confirm('将把下列材料的名称和每份前 3000 字发送给当前模型，可能产生费用。确认已获授权？'))return
+      const request={id:row.id,expectedRevision:row.revision}
+      setFailed(null)
+      run(async()=>{
+        let value
+        try{
+          value=extract?await api('/extract',{...request,materials,confirm:true}):
+            await api('/apply-plan',{...request,fields:checked,override,planHash:plan.planHash})
+        }catch(e){if(e.payload?.readRanges)setFailed(e.payload);throw e}
+        const now=latest.current
+        if(!now||now.dirty||now.row!==row)throw Error('来件已变动，结果已保存。请重新打开来件核对，当前编辑未覆盖。')
+        setChecked([]);setOverride(false);setFeedback(extract?null:value)
+        await now.accept(value)
+      })
+    }
+    const coverage=failed||plan
+    return h('details',{className:'juscite-intake-receipt'},
+      h('summary',null,'材料抽取 · 逐项复核后写入草稿'),
+      dirty&&h('p',null,'请先保存来件及人审草稿。'),
+      row.mode==='offline'?h('p',null,'纯离线模式不会发送材料。'):h('fieldset',null,
+        h('legend',null,'最多 8 份，每份只读前 3000 字。仅在确认后调用模型。'),
+        materials.map((m,i)=>h('div',{key:i},
+          h('label',null,'材料名称 '+(i+1),h('input',{value:m.name,onChange:e=>update(i,'name',e.target.value)})),
+          h('label',null,'材料正文 '+(i+1),h('textarea',{value:m.text,onChange:e=>update(i,'text',e.target.value)})),
+          i>0&&button('移除材料 '+(i+1),()=>setMaterials(materials.filter((_,n)=>i!==n))))),
+        materials.length<8&&button('添加材料',()=>setMaterials([...materials,{name:'',text:''}])),
+        !dirty&&button('抽取候选',()=>submit(true))),
+      coverage&&h('div',null,h('strong',null,failed?'本次失败，以下为送读范围':'已保存计划的送读范围'),
+        coverage.readRanges.map(m=>h('p',{key:m.name},m.name+' · '+m.readChars+' 字，范围 '+m.range+'，未读尾部 '+m.omitted+' 字')),
+        coverage.unread.map(m=>h('p',{key:m.name},m.name+' · '+m.reason))),
+      plan&&!failed&&h('fieldset',null,h('legend',null,'候选来自上次抽取，修改上方材料后须重新抽取。'),
+        Object.entries(plan.fields).map(([name,f])=>h('label',{key:name,className:'juscite-intake-inline'},
+          h('input',{type:'checkbox',disabled:!!plan.appliedPlanHash||['client_id','conflictReason'].includes(name),checked:checked.includes(name),
+            onChange:e=>setChecked(e.target.checked?[...checked,name]:checked.filter(k=>k!==name))}),
+          name+' · '+f.value+'（'+f.source+' '+f.range+'）'+(row.draft[name]?' · 已有 '+row.draft[name]:''))),
+        plan.unknowns.length>0&&h('p',null,'未识别或不能定位原文 · '+plan.unknowns.join('、')),
+        plan.appliedPlanHash?h('p',null,'已应用，进一步更改请人工编辑或重新抽取。'):
+          h(React.Fragment,null,h('label',{className:'juscite-intake-inline'},h('input',{type:'checkbox',checked:override,onChange:e=>setOverride(e.target.checked)}),'覆盖已有内容'),
+            checked.length>0&&!dirty&&button('仅更新勾选字段',()=>submit(false)))),
+      feedback&&h('p',{role:'status'},'已写入 '+(feedback.applied.join('、')||'无')+' · 跳过 '+(feedback.skipped.map(f=>f.field+' '+f.reason).join('、')||'无')))
+  }
   function IntakePage({navigationTarget,onNavigateApplication}={}) {
     const [mode,setMode]=useState('smart'),[text,setText]=useState(''),[images,setImages]=useState([]),[capability,setCapability]=useState(null),[auxiliary,setAuxiliary]=useState(true),[imageConsent,setImageConsent]=useState(false)
     const [job,setJob]=useState(null),[draft,setDraft]=useState(null),[row,setRow]=useState(null),[recognition,setRecognition]=useState(null),[entryTitle,setEntryTitle]=useState(''),[due,setDue]=useState(''),[amount,setAmount]=useState('')
@@ -1325,6 +1379,9 @@ import { Recording } from './voice/audio.ts'
       h('h3',null,'待办草稿'),h('p',null,'建档时先写入案件工作节点，再按稳定来源关联既有律师待办。日期未知可留空，不能当作法定期限。'),h('div',{className:'juscite-intake-task-list'},draft.tasks.map((task,index)=>h('div',{key:task.key,className:'juscite-intake-task'},h('label',null,'待办标题 '+(index+1),h('input',{value:task.title,disabled:busy||activeJob||locked,onChange:event=>edit('tasks',draft.tasks.map((row,i)=>i===index?{...row,title:event.target.value}:row))})),h('label',null,'待办日期 '+(index+1),h('input',{type:'date',value:task.due||'',disabled:busy||activeJob||locked,onChange:event=>edit('tasks',draft.tasks.map((row,i)=>i===index?{...row,due:event.target.value}:row))})),h('label',null,'待办优先级 '+(index+1),h('select',{'aria-label':'待办优先级 '+(index+1),value:task.priority,disabled:busy||activeJob||locked,onChange:event=>edit('tasks',draft.tasks.map((row,i)=>i===index?{...row,priority:event.target.value}:row))},[['normal','普通'],['high','高'],['low','低']].map(([value,label])=>h('option',{key:value,value},label)))),button('移除待办 '+(index+1),()=>edit('tasks',draft.tasks.filter((_,i)=>i!==index)),{disabled:busy||activeJob||locked})))),button('添加待办草稿',()=>edit('tasks',[...draft.tasks,{key:'task-'+crypto.randomUUID(),title:'',due:'',priority:'normal'}]),{disabled:busy||activeJob||locked}),h('label',null,'待核事项（每行一项）',h('textarea',{'aria-label':'待核事项（每行一项）',rows:3,value:draft.unknowns.join('\n'),disabled:busy||activeJob||locked,onChange:event=>edit('unknowns',event.target.value.split('\n').filter(Boolean))})),
       draft.case_status==='active'&&h('section',{className:'juscite-intake-conflict'},h('h3',null,'收案专业复核'),h('p',null,'在办状态沿现案件真实冲突闸；名称命中不等于法律上的利益冲突结论。'),conflict&&h('div',{role:'alert'},h('p',null,'命中现有登记线索，尚未建案。请核对当事人身份、代理关系并记录专业判断。'),h('ul',null,(conflict.hitDetail?.hits||[]).map((hit,index)=>h('li',{key:index},hit.name+' · '+(hit.source==='client_roster'?'已登记当事人':'案件主体')+' · 名称线索待核',hit.caseId&&button('核对关联案件',()=>navigate('juscite-cases-workbench',{caseId:hit.caseId}))))),button('到当事人档案核对',()=>navigate('case-parties'))),h('label',{className:'juscite-intake-inline'},h('input',{type:'checkbox',checked:draft.conflictReviewed===true,disabled:busy||activeJob||locked,onChange:event=>edit('conflictReviewed',event.target.checked)}),'我已完成收案专业复核'),field('专业复核理由','conflictReason')),
       !locked&&h(React.Fragment,null,h('label',{className:'juscite-intake-inline'},h('input',{type:'checkbox',checked:confirmed,disabled:busy||activeJob,onChange:event=>setConfirmed(event.target.checked)}),'我已逐项核对原文、身份、日期、标的额与待办，确认按此草稿建档'),h('div',{className:'juscite-intake-actions'},button('登记为待复核来件',()=>save(false),{disabled:busy||activeJob||!text.trim()||!recognition}),button('保存人审并建档',()=>save(true),{disabled:busy||activeJob||!confirmed||!recognition||row?.status==='cancelled'||row?.archived}))),
+      row&&row.status==='pending'&&!row.archived&&h(IntakeExtraction,{key:row.id,row,api,button,run,
+        dirty:entryTitle!==row.title||text!==row.text||due!==row.due||mode!==row.mode||amount!==intakeYuan(row.draft.amount_cents)||JSON.stringify(draft)!==JSON.stringify(row.draft),
+        accept:async value=>{load(value);await refreshList()}}),
       row&&h('section',{className:'juscite-intake-receipt','aria-label':'来件处理回执'},h('h3',null,locked?'已关联真实案件':'来件已登记'),h('p',null,'来源状态：'+({pending:'待复核',converted:'已建档',cancelled:'已取消'})[row.status]+(row.archived?' · 已归档':'')),locked&&button('打开关联案件',()=>navigate('juscite-cases-workbench',{caseId:row.case_id})),row.task_links?.length>0&&h('ul',null,row.task_links.map(link=>h('li',{key:link.key},(draft.tasks.find(task=>task.key===link.key)?.title||'既有工作节点')+' · '+(link.task_id?'已关联律师待办':'尚待同步'),link.task_id&&button('查看待办',()=>navigate('butler-tasks',{sourceId:link.task_id,caseId:row.case_id})),link.error&&h('p',null,'待办拥有者暂未完成，请重试既有来源。')))),detail?.pendingTasks>0&&button('重试既有待办同步',()=>run(async()=>{const value=await api('/convert',{id:row.id,expectedRevision:row.revision,confirm_review:true});load(value);emit();await refreshList();setNotice(value.pendingTasks?'仍有待办尚待同步，已保留原案件与来源节点。':'既有待办已关联；未重复建案或工作节点。')})),detail?.partial?.hearing&&h('p',null,detail.partial.hearing,button('到开庭日历核对',()=>navigate('hearing-calendar',{caseId:row.case_id}))),h('div',{className:'juscite-intake-actions'},row.status!=='converted'&&button(row.status==='cancelled'?'恢复待复核':'取消来件',()=>changeState({status:row.status==='cancelled'?'pending':'cancelled'})),button(row.archived?'恢复归档来件':'归档来件',()=>changeState({archived:!row.archived}))))))))
   }
   const intakeCss=`.juscite-intake{padding:28px;max-width:1440px;margin:auto;color:var(--ds-text);font:inherit}.juscite-intake h1{font-size:25px;margin:0 0 8px;font-weight:600}.juscite-intake h2{font-size:16px;margin:0 0 14px;font-weight:600}.juscite-intake h3{font-size:14px;margin:20px 0 10px;font-weight:600}.juscite-intake p{font-size:12px;line-height:1.75;color:var(--ds-text-muted);margin:8px 0}.juscite-intake small{font-size:11px;color:var(--ds-text-muted)}.juscite-intake-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;margin-top:24px}.juscite-intake aside{border-right:1px solid var(--ds-border);padding-right:20px;min-width:0}.juscite-intake label{display:flex;flex-direction:column;gap:7px;font-size:12px;margin:13px 0;min-width:0}.juscite-intake input,.juscite-intake textarea,.juscite-intake select{font:inherit;color:inherit;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;padding:8px;min-width:0;width:100%;box-sizing:border-box}.juscite-intake textarea{resize:vertical;line-height:1.7}.juscite-intake :disabled{opacity:.55;cursor:default}.juscite-intake :focus-visible{outline:2px solid var(--ds-text);outline-offset:2px}.juscite-intake fieldset{border:1px solid var(--ds-border);padding:5px 12px;display:flex;flex-wrap:wrap;gap:14px;font-size:12px}.juscite-intake .juscite-intake-inline{display:flex;flex-direction:row;align-items:center;gap:7px;line-height:1.7}.juscite-intake-inline input{width:15px;flex-shrink:0;accent-color:#555}.juscite-intake-samples,.juscite-intake-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.juscite-intake-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.juscite-intake-work>.juscite-home-card{margin-bottom:20px}.juscite-intake-records{list-style:none;padding:0;margin:15px 0}.juscite-intake-records li{padding:12px 0;border-bottom:1px solid var(--ds-border);display:flex;flex-direction:column;gap:6px}.juscite-intake-records button{text-align:left;border:0;padding-left:0;overflow-wrap:anywhere}.juscite-intake-records [aria-pressed=true]{font-weight:600;text-decoration:underline}.juscite-intake-task{display:grid;grid-template-columns:minmax(150px,1fr) 150px 90px auto;gap:9px;align-items:end;padding:8px 0;border-bottom:1px solid var(--ds-border)}.juscite-intake-task label{margin:0}.juscite-intake-task button{margin-bottom:1px}.juscite-intake-notice,.juscite-intake-limitation,.juscite-intake-conflict{padding:12px 15px;border-left:3px solid var(--ds-text-muted);background:var(--ds-surface-subtle)}.juscite-intake .juscite-home-error{color:var(--ds-danger)}.juscite-intake-images{list-style:none;padding:0}.juscite-intake-images li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:12px;gap:10px}.juscite-intake-receipt{margin-top:20px;padding-top:4px;border-top:1px solid var(--ds-border)}.juscite-intake-receipt li{font-size:12px;line-height:1.8;margin:8px 0}.juscite-intake-receipt button{margin-left:8px}@media(max-width:1000px){.juscite-intake-layout{grid-template-columns:210px minmax(0,1fr)}.juscite-intake-task{grid-template-columns:minmax(0,1fr) 120px}.juscite-intake-task>label:first-child{grid-column:1/-1}}@media(max-width:720px){.juscite-intake{padding:18px}.juscite-intake-layout{grid-template-columns:1fr;gap:18px}.juscite-intake aside{border-right:0;padding:0;border-bottom:1px solid var(--ds-border);padding-bottom:16px}.juscite-intake-records{max-height:220px;overflow:auto}.juscite-intake-fields{grid-template-columns:1fr}.juscite-intake-filters{display:grid;grid-template-columns:1fr 1fr;gap:12px}.juscite-intake-task{grid-template-columns:minmax(0,1fr) 100px}.juscite-intake fieldset{gap:6px 14px}}`

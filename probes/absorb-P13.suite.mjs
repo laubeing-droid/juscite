@@ -8430,3 +8430,251 @@ section('P13-W15','退出归档、旧库迁移、WebDAV 传输及逐项维护',a
     await rig.close()
   }
 })
+
+section('P13-W22','建案材料、人审、重聚合、增量邮件与两步导入',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {join}=await import('node:path')
+  const {writeFileSync,mkdirSync}=await import('node:fs')
+  const vault=new Map()
+  let prompt='',badJson=false,hold=false,interrupted=false,profileSource,profileCase
+  const rig=await absorbRig({async extra(req,res,url){
+    const answer=value=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(value));return true}
+    if(url.pathname==='/v1/threads')return answer({id:'synthetic'})
+    if(url.pathname==='/v1/threads/synthetic'){
+      if(req.method==='PATCH'){
+        let text=''
+        for await(const chunk of req)text+=chunk
+        profileCase=JSON.parse(text).caseId
+        return answer({id:'synthetic',caseId:profileCase})
+      }
+      return answer({id:'synthetic',turns:[]})
+    }
+    if(url.pathname==='/v1/threads/synthetic/turns'){
+      let text=''
+      for await(const chunk of req)text+=chunk
+      const body=JSON.parse(text)
+      assert.equal(body.toolPolicy,'none')
+      prompt=body.prompt
+      return answer({turnId:'turn1'})
+    }
+    if(url.pathname==='/v1/threads/synthetic/turns/turn1/interrupt'){interrupted=true;return answer({ok:true})}
+    if(profileSource&&url.pathname==='/v1/threads/synthetic/turns/turn1')return answer({id:'turn1',threadId:'synthetic',status:'completed',
+      items:[{kind:'assistant_text',text:JSON.stringify({report:'待核',gaps:[],table:[{key:'court',value:'合成法院',quote:'合成法院',materialId:profileSource,page:1,block:1}]})}]})
+    if(hold&&url.pathname==='/v1/threads/synthetic/turns/turn1')return answer({status:'running'})
+    if(url.pathname==='/v1/threads/synthetic/turns/turn1')return answer({id:'turn1',threadId:'synthetic',status:'completed',
+      items:[{kind:'assistant_text',text:badJson?'bad':JSON.stringify({fields:{title:{value:'甲',source:'材料1',range:'0-1'},party:{value:'乙丙',source:'材料0',range:'2-4'},court:{value:'不存在',source:'材料5',range:'0-3'}}})}]})
+    return false
+  },plugins:['cases'],domain:'cases',keychain:{get:k=>vault.get(k),set:(k,v)=>vault.set(k,v),delete:k=>vault.delete(k)},assertOutbound:h=>assert.equal(h,'127.0.0.1')})
+  const {api}=rig
+  try{
+
+    const folder=join(rig.root,'案卷甲')
+    mkdirSync(folder)
+    writeFileSync(join(folder,'a.txt'),'甲')
+    const counts=async()=>api('/analysis/db-health')
+    const old=await counts()
+    assert.match(old.scope,/不等价/)
+    const plan=()=>api('/import/plan',{folderPath:folder})
+    const commit=p=>rig.request('/import/commit',p)
+    const before=await plan()
+    assert.equal((await counts()).caseCount,old.caseCount)
+    writeFileSync(join(folder,'b.txt'),'乙')
+    assert.equal((await commit(before)).status,409)
+    const prev=await plan()
+    writeFileSync(join(folder,'b.txt'),'丙')
+    assert.equal((await commit(prev)).status,409)
+    const fresh=await plan()
+    const applied=await commit(fresh)
+    assert.equal(applied.status,200,JSON.stringify(applied.body))
+    assert.equal(applied.body.files.length,2)
+    await rig.reopen()
+    const repeated=await commit(fresh)
+    assert.equal(repeated.body.alreadyCommitted,true,JSON.stringify(repeated.body))
+    assert.equal(repeated.body.caseId,applied.body.caseId)
+    assert.equal((await counts()).caseCount,old.caseCount+1)
+    const dry=await api('/analysis/reaggregate',{caseIds:[applied.body.caseId]})
+    assert.equal(dry.willCallModel,1)
+    const caseId=applied.body.caseId
+    const fromPath=join(folder,'a.txt')
+    profileSource=(await api('/evidence',{caseId,fromPath,name:'a.txt'})).id
+    await api('/evidence/text',{evidenceId:profileSource,text:'合成法院'})
+    const actual=await api('/analysis/reaggregate',{caseIds:[caseId],confirm:true,model:'synthetic'})
+    assert.equal(actual.done,1,JSON.stringify(actual))
+    assert.equal(profileCase,caseId)
+    assert.match(JSON.stringify(await api('/extraction/profile?caseId='+caseId)),/合成法院/)
+    profileSource=null
+    const {intake}=await api('/intake/save',{title:'来件',text:'原文',recognition:{used:'offline',modelConfigured:false,recognitionVersion:'v1'},
+      mode:'smart',draft:{title:'人工写入',tasks:[],unknowns:[]}})
+    const materials=Array.from({length:8},(_,i)=>({name:'材料'+i,text:'甲😀乙丙'+'字'.repeat(3000)}))
+    const payload={id:intake.id,expectedRevision:intake.revision,budget:15000,materials,confirm:true}
+    const candidate=await api('/intake/extract',payload)
+    assert.equal(candidate.unread.length,3)
+    assert.equal(candidate.readRanges.length,5)
+    assert.equal(candidate.readRanges[0].readChars,3000)
+    assert.equal(candidate.readRanges[0].omitted,4)
+    assert.ok(!candidate.fields.court)
+    assert(!prompt.includes('材料5'))
+    assert.equal((await rig.request('/intake/apply-plan',{id:intake.id,expectedRevision:candidate.intake.revision,fields:['title'],planHash:'unknown'})).status,409)
+    await rig.reopen()
+    const cmd={id:intake.id,expectedRevision:candidate.intake.revision,planHash:candidate.planHash,fields:['title','party','x']}
+    const both=await Promise.all([1,2].map(()=>rig.request('/intake/apply-plan',cmd)))
+    assert.deepEqual(both.map(r=>r.status).sort(),[200,400],JSON.stringify(both))
+    const saved=both.find(r=>r.status===200).body
+    assert.deepEqual(saved.applied,['party'])
+    assert.equal(saved.intake.draft.title,'人工写入')
+    assert.equal(saved.intake.draft.party,'乙丙')
+    assert.equal(saved.intake.recognition.planSource.party.range,'2-4')
+    assert.deepEqual(saved.extra,['x'])
+    assert.equal(saved.skipped[0].field,'title')
+    assert.equal((await rig.request('/intake/apply-plan',{...cmd,expectedRevision:saved.intake.revision})).status,400)
+    badJson=true
+    const bad=await rig.request('/intake/extract',{...payload,expectedRevision:saved.intake.revision})
+    assert.equal(bad.status,400)
+    assert.equal(bad.body.readRanges.length,5)
+    console.log('PASS plan integrity and single-apply, real health, extraction coverage and preservation')
+
+
+    const again=await api('/intake/save',{...saved.intake,expectedRevision:saved.intake.revision,draft:{...saved.intake.draft,title:'复核'}})
+    assert.equal(again.intake.recognition.planSource.party.range,'2-4')
+    const changed=await api('/intake/save',{...again.intake,expectedRevision:again.intake.revision,text:'变更'})
+    assert.equal(changed.intake.plan,null)
+    assert.equal(changed.intake.recognition.planSource,undefined)
+    const {DatabaseSync}=await import('node:sqlite')
+    const {mountExtractionHealth}=await import('../plugins/dsh-engine/cases/extraction-health.js')
+    const {mountIntake}=await import('../plugins/dsh-engine/cases/intake.js')
+    const db=new DatabaseSync(':memory:')
+    const routes=new Map(),clean=[]
+    const ctx={effect(fn){clean.push(fn())},connection:{fetch:{register({path,fetch}){routes.set(path.replace('/api/juscite-cases',''),fetch)}}}}
+    const cases={db,appendAudit(){},get:id=>({id}),createAiRequest(kind,{caseId}){
+      db.prepare("INSERT INTO case_ai_requests(id,kind,status) VALUES(?,?,'running')").run(caseId,kind)
+      return {id:caseId}
+    }}
+    const access={asActor:(_,cb)=>cb({principalId:'owner'}),must:async()=>true,state:()=>({})}
+    const call=(path,body)=>routes.get(path)(new Request('http://127.0.0.1'+path,body?{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+    }:{}))
+    try{
+      mountIntake(ctx,{cases},null,{extractTimeout:450})
+      const local=(await (await call('/intake/save',{title:'来件',text:'原文',mode:'smart',recognition:{used:'offline',modelConfigured:false,recognitionVersion:'v1'},draft:{tasks:[],unknowns:[]}})).json()).intake
+      assert.ok(local?.id)
+      hold=true
+      const timed=await call('/intake/extract',{...payload,id:local.id})
+      assert.equal(timed.status,504,JSON.stringify(await timed.json()))
+      assert.equal(interrupted,true)
+      assert.equal(db.prepare('SELECT plan_json FROM case_intakes').get().plan_json,'')
+      db.exec('CREATE TABLE case_ai_requests(id TEXT PRIMARY KEY,kind,status,error_code,result,updated_at)')
+      const mount=profileExtract=>mountExtractionHealth(ctx,{cases,access},{apiRoute:(path,methods,run)=>routes.set(path,run),profileExtract})
+      mount()
+      const run=body=>call('/analysis/reaggregate',body)
+      assert.equal((await (await run({})).json()).available,false)
+      const seen=[]
+      mount(async(id,signal)=>{
+        seen.push(id)
+        if(id==='B')throw new Error('合成失败')
+        if(id==='D'){
+          assert.equal((await run({confirm:true,caseIds:['E'],model:'mock'})).status,409)
+          assert.equal((await (await run({cancel:true})).json()).stopping,true)
+          signal.throwIfAborted()
+        }
+        return {status:id==='C'?'draft':'done',cost:0}
+      })
+      const data={caseIds:['A','A','B','C','D','E'],model:'mock'}
+      assert.equal((await (await run(data)).json()).cases,5)
+      assert.deepEqual(seen,[])
+      const summary=await (await run({...data,confirm:true})).json()
+      assert.deepEqual(seen,['A','B','C','D'])
+      assert.equal(summary.cancelled,true)
+      assert.equal(summary.results[1].error,'合成失败')
+      assert.equal(summary.done,1)
+      assert.equal(summary.failed,1)
+      assert.deepEqual(db.prepare('SELECT status FROM case_ai_requests ORDER BY id').all().map(r=>r.status),['done','failed','draft','aborted'])
+      db.close()
+      const broken=await call('/analysis/db-health')
+      assert.equal(broken.status,500)
+      assert.equal((await broken.json()).ok,false)
+      console.log('PASS interrupted timeout, bad handle, unavailable, cancelled serial batch preserves each result')
+    }finally{for(const dispose of clean)await dispose?.();if(db.isOpen)db.close()}
+
+  const {mailFixture}=await import('./mail-synthetic-fixture.mjs')
+  const fixture=await mailFixture()
+  try{
+    const account=(await api('/mail/accounts/save',fixture.config)).account
+    const account_id=account.id
+    const {wire,state}=fixture
+    const wait=async id=>{
+      for(let k=0;k<300;k++){
+        const {job}=await api('/mail/jobs?id='+id)
+        if(job.status!=='running')return job
+        await new Promise(r=>setTimeout(r,50))
+      }
+      throw Error('mail timeout')
+    }
+    const receive=async()=>wait((await api('/mail/receive',{account_id})).job.id)
+    const message=id=>Buffer.from('From: test@example.invalid\r\nTo: local@example.invalid\r\nSubject: Item '+id+'\r\nMessage-ID: <item'+id+'@example.invalid>\r\n\r\nBody '+id+'\r\n')
+    for(let n=10;n>0;n--)state.messages.set(String(n),message(n))
+    const fetchCount=()=>wire.imapCommands.filter(x=>x==='UID FETCH').length
+    const first=await receive()
+    assert.equal(first.imported,10,JSON.stringify(first))
+    assert.match(first.scope,/回补/)
+    assert.equal(fetchCount(),10)
+    await rig.reopen()
+    const second=await receive()
+    assert.equal(second.imported,0)
+    assert.match(second.scope,/UID 11/)
+    assert.equal(fetchCount(),10)
+    for(const n of [13,12,11])state.messages.set(String(n),message(n))
+    state.failUid='12'
+    const partial=await receive()
+    assert.equal(partial.imported,1)
+    assert.equal(partial.status,'partial')
+    assert.equal(fetchCount(),12)
+    state.failUid=''
+    assert.equal((await receive()).imported,2)
+    assert.equal(fetchCount(),14)
+    state.validity='6002'
+    state.messages.clear()
+    state.messages.set('1',message(111))
+    const replacement=await receive()
+    assert.match(replacement.scope,/UIDVALIDITY 代变化/)
+    assert.equal(replacement.imported,1)
+    const raw=Buffer.from(['From: synthetic@example.invalid','Message-ID: <signed@example.invalid>','Subject: files',
+      'MIME-Version: 1.0','Content-Type: multipart/signed; boundary="s"; protocol="application/pkcs7-signature"','',
+      '--s','Content-Type: multipart/mixed; boundary="b"','','--b','Content-Type: text/plain','','plain',
+      '--b','Content-Type: application/octet-stream','Content-Disposition: attachment; filename="same.bin"','','one',
+      '--b','Content-Type: message/rfc822','Content-Disposition: attachment; filename="nested.eml"','','Subject: nested',
+      'Content-Type: multipart/mixed; boundary="c"','','--c','Content-Type: text/plain','','deep','--c',
+      'Content-Type: application/octet-stream','Content-Disposition: attachment; filename="same.bin"','','two','--c--',
+      '--b','Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="sealed.p7m"','Content-Transfer-Encoding: base64','','YWJj','--b--',
+      '--s','Content-Type: application/pkcs7-signature; name="signature.p7s"','','signature','--s--',''].join('\r\n')).toString('base64')
+    const {message:mail}=await api('/mail/import',{account_id,raw_base64:raw})
+    const parts=mail.content.attachments
+    const same=parts.filter(p=>p.name==='same.bin')
+    assert.equal(same.length,2)
+    assert.notEqual(same[0].index,same[1].index)
+    assert.equal(parts.find(p=>p.name==='signature.p7s').verified,false)
+    const read=async p=>Buffer.from((await api('/mail/attachment?id='+mail.id+'&index='+p.index)).base64,'base64').toString()
+    assert.equal(await read(same[0]),'one')
+    assert.equal(await read(same[1]),'two')
+    const sealed=parts.find(p=>p.name==='sealed.p7m')
+    assert.match(sealed.note,/未解密/)
+    assert.equal(await read(sealed),'abc')
+    assert.equal(await read(sealed),'abc')
+    assert.equal((await api('/mail/export?id='+mail.id)).base64,raw)
+    const {message:draft}=await api('/mail/drafts/save',{account_id,to:'target@example.invalid',cc:'',bcc:'',subject:'draft',text:'local'})
+    const send={id:draft.id,expectedRevision:draft.revision}
+    assert.equal((await rig.request('/mail/send',send)).status,400)
+    assert.equal(wire.smtpConnections,0)
+    assert.equal((await api('/mail/accounts')).sender_identity,'UNVERIFIED')
+    state.dropAck=true
+    const lost=await wait((await api('/mail/send',{...send,confirm_send:true})).job.id)
+    assert.equal(lost.payload_attempted,1)
+    const current=(await api('/mail/message?id='+draft.id)).message
+    assert.equal(current.status,'unknown')
+    assert.equal((await rig.request('/mail/send',{...send,confirm_send:true,expectedRevision:current.revision})).status,400)
+    assert.equal(wire.dataMessages.length,1)
+    console.log('PASS IMAP, generation change, MIME and SMTP')
+  }finally{await fixture.close()}
+
+  }finally{await rig.close()}
+})

@@ -28,6 +28,7 @@
     "assessments.js",
     "compliance.js",
     "extraction.js",
+    "extraction-health.js",
     "entity-compliance.js",
     "entity-report.py",
     "contracts.js",

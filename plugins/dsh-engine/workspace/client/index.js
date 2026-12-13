@@ -7718,6 +7718,93 @@ function MaterialJobsPanel() {
     )))
   );
 }
+function IntakeExtraction({ row: row6, api: api2, button: button9, run, dirty, accept }) {
+  const [materials, setMaterials] = useState16([{ name: row6.title, text: row6.text }]);
+  const [checked, setChecked] = useState16([]), [override, setOverride] = useState16(false);
+  const [feedback, setFeedback] = useState16(null), [failed, setFailed] = useState16(null);
+  const plan = row6.plan, latest = useRef15(null);
+  latest.current = { row: row6, dirty, accept };
+  useEffect15(() => () => {
+    latest.current = null;
+  }, []);
+  function update(i, key2, value) {
+    setMaterials(materials.map((m, n) => n === i ? { ...m, [key2]: value } : m));
+    setFailed(null);
+  }
+  function submit(extract) {
+    if (dirty || row6.mode === "offline" && extract) return;
+    if (extract && !window.confirm("\u5C06\u628A\u4E0B\u5217\u6750\u6599\u7684\u540D\u79F0\u548C\u6BCF\u4EFD\u524D 3000 \u5B57\u53D1\u9001\u7ED9\u5F53\u524D\u6A21\u578B\uFF0C\u53EF\u80FD\u4EA7\u751F\u8D39\u7528\u3002\u786E\u8BA4\u5DF2\u83B7\u6388\u6743\uFF1F")) return;
+    const request5 = { id: row6.id, expectedRevision: row6.revision };
+    setFailed(null);
+    run(async () => {
+      let value;
+      try {
+        value = extract ? await api2("/extract", { ...request5, materials, confirm: true }) : await api2("/apply-plan", { ...request5, fields: checked, override, planHash: plan.planHash });
+      } catch (e) {
+        if (e.payload?.readRanges) setFailed(e.payload);
+        throw e;
+      }
+      const now = latest.current;
+      if (!now || now.dirty || now.row !== row6) throw Error("\u6765\u4EF6\u5DF2\u53D8\u52A8\uFF0C\u7ED3\u679C\u5DF2\u4FDD\u5B58\u3002\u8BF7\u91CD\u65B0\u6253\u5F00\u6765\u4EF6\u6838\u5BF9\uFF0C\u5F53\u524D\u7F16\u8F91\u672A\u8986\u76D6\u3002");
+      setChecked([]);
+      setOverride(false);
+      setFeedback(extract ? null : value);
+      await now.accept(value);
+    });
+  }
+  const coverage = failed || plan;
+  return h13(
+    "details",
+    { className: "juscite-intake-receipt" },
+    h13("summary", null, "\u6750\u6599\u62BD\u53D6 \xB7 \u9010\u9879\u590D\u6838\u540E\u5199\u5165\u8349\u7A3F"),
+    dirty && h13("p", null, "\u8BF7\u5148\u4FDD\u5B58\u6765\u4EF6\u53CA\u4EBA\u5BA1\u8349\u7A3F\u3002"),
+    row6.mode === "offline" ? h13("p", null, "\u7EAF\u79BB\u7EBF\u6A21\u5F0F\u4E0D\u4F1A\u53D1\u9001\u6750\u6599\u3002") : h13(
+      "fieldset",
+      null,
+      h13("legend", null, "\u6700\u591A 8 \u4EFD\uFF0C\u6BCF\u4EFD\u53EA\u8BFB\u524D 3000 \u5B57\u3002\u4EC5\u5728\u786E\u8BA4\u540E\u8C03\u7528\u6A21\u578B\u3002"),
+      materials.map((m, i) => h13(
+        "div",
+        { key: i },
+        h13("label", null, "\u6750\u6599\u540D\u79F0 " + (i + 1), h13("input", { value: m.name, onChange: (e) => update(i, "name", e.target.value) })),
+        h13("label", null, "\u6750\u6599\u6B63\u6587 " + (i + 1), h13("textarea", { value: m.text, onChange: (e) => update(i, "text", e.target.value) })),
+        i > 0 && button9("\u79FB\u9664\u6750\u6599 " + (i + 1), () => setMaterials(materials.filter((_, n) => i !== n)))
+      )),
+      materials.length < 8 && button9("\u6DFB\u52A0\u6750\u6599", () => setMaterials([...materials, { name: "", text: "" }])),
+      !dirty && button9("\u62BD\u53D6\u5019\u9009", () => submit(true))
+    ),
+    coverage && h13(
+      "div",
+      null,
+      h13("strong", null, failed ? "\u672C\u6B21\u5931\u8D25\uFF0C\u4EE5\u4E0B\u4E3A\u9001\u8BFB\u8303\u56F4" : "\u5DF2\u4FDD\u5B58\u8BA1\u5212\u7684\u9001\u8BFB\u8303\u56F4"),
+      coverage.readRanges.map((m) => h13("p", { key: m.name }, m.name + " \xB7 " + m.readChars + " \u5B57\uFF0C\u8303\u56F4 " + m.range + "\uFF0C\u672A\u8BFB\u5C3E\u90E8 " + m.omitted + " \u5B57")),
+      coverage.unread.map((m) => h13("p", { key: m.name }, m.name + " \xB7 " + m.reason))
+    ),
+    plan && !failed && h13(
+      "fieldset",
+      null,
+      h13("legend", null, "\u5019\u9009\u6765\u81EA\u4E0A\u6B21\u62BD\u53D6\uFF0C\u4FEE\u6539\u4E0A\u65B9\u6750\u6599\u540E\u987B\u91CD\u65B0\u62BD\u53D6\u3002"),
+      Object.entries(plan.fields).map(([name, f]) => h13(
+        "label",
+        { key: name, className: "juscite-intake-inline" },
+        h13("input", {
+          type: "checkbox",
+          disabled: !!plan.appliedPlanHash || ["client_id", "conflictReason"].includes(name),
+          checked: checked.includes(name),
+          onChange: (e) => setChecked(e.target.checked ? [...checked, name] : checked.filter((k) => k !== name))
+        }),
+        name + " \xB7 " + f.value + "\uFF08" + f.source + " " + f.range + "\uFF09" + (row6.draft[name] ? " \xB7 \u5DF2\u6709 " + row6.draft[name] : "")
+      )),
+      plan.unknowns.length > 0 && h13("p", null, "\u672A\u8BC6\u522B\u6216\u4E0D\u80FD\u5B9A\u4F4D\u539F\u6587 \xB7 " + plan.unknowns.join("\u3001")),
+      plan.appliedPlanHash ? h13("p", null, "\u5DF2\u5E94\u7528\uFF0C\u8FDB\u4E00\u6B65\u66F4\u6539\u8BF7\u4EBA\u5DE5\u7F16\u8F91\u6216\u91CD\u65B0\u62BD\u53D6\u3002") : h13(
+        React8.Fragment,
+        null,
+        h13("label", { className: "juscite-intake-inline" }, h13("input", { type: "checkbox", checked: override, onChange: (e) => setOverride(e.target.checked) }), "\u8986\u76D6\u5DF2\u6709\u5185\u5BB9"),
+        checked.length > 0 && !dirty && button9("\u4EC5\u66F4\u65B0\u52FE\u9009\u5B57\u6BB5", () => submit(false))
+      )
+    ),
+    feedback && h13("p", { role: "status" }, "\u5DF2\u5199\u5165 " + (feedback.applied.join("\u3001") || "\u65E0") + " \xB7 \u8DF3\u8FC7 " + (feedback.skipped.map((f) => f.field + " " + f.reason).join("\u3001") || "\u65E0"))
+  );
+}
 function IntakePage({ navigationTarget, onNavigateApplication } = {}) {
   const [mode, setMode] = useState16("smart"), [text, setText] = useState16(""), [images, setImages] = useState16([]), [capability, setCapability] = useState16(null), [auxiliary, setAuxiliary] = useState16(true), [imageConsent, setImageConsent] = useState16(false);
   const [job, setJob] = useState16(null), [draft, setDraft] = useState16(null), [row6, setRow] = useState16(null), [recognition, setRecognition] = useState16(null), [entryTitle, setEntryTitle] = useState16(""), [due, setDue] = useState16(""), [amount, setAmount] = useState16("");
@@ -8034,6 +8121,18 @@ function IntakePage({ navigationTarget, onNavigateApplication } = {}) {
           h13("label", null, "\u5F85\u6838\u4E8B\u9879\uFF08\u6BCF\u884C\u4E00\u9879\uFF09", h13("textarea", { "aria-label": "\u5F85\u6838\u4E8B\u9879\uFF08\u6BCF\u884C\u4E00\u9879\uFF09", rows: 3, value: draft.unknowns.join("\n"), disabled: busy || activeJob || locked, onChange: (event) => edit("unknowns", event.target.value.split("\n").filter(Boolean)) })),
           draft.case_status === "active" && h13("section", { className: "juscite-intake-conflict" }, h13("h3", null, "\u6536\u6848\u4E13\u4E1A\u590D\u6838"), h13("p", null, "\u5728\u529E\u72B6\u6001\u6CBF\u73B0\u6848\u4EF6\u771F\u5B9E\u51B2\u7A81\u95F8\uFF1B\u540D\u79F0\u547D\u4E2D\u4E0D\u7B49\u4E8E\u6CD5\u5F8B\u4E0A\u7684\u5229\u76CA\u51B2\u7A81\u7ED3\u8BBA\u3002"), conflict && h13("div", { role: "alert" }, h13("p", null, "\u547D\u4E2D\u73B0\u6709\u767B\u8BB0\u7EBF\u7D22\uFF0C\u5C1A\u672A\u5EFA\u6848\u3002\u8BF7\u6838\u5BF9\u5F53\u4E8B\u4EBA\u8EAB\u4EFD\u3001\u4EE3\u7406\u5173\u7CFB\u5E76\u8BB0\u5F55\u4E13\u4E1A\u5224\u65AD\u3002"), h13("ul", null, (conflict.hitDetail?.hits || []).map((hit, index) => h13("li", { key: index }, hit.name + " \xB7 " + (hit.source === "client_roster" ? "\u5DF2\u767B\u8BB0\u5F53\u4E8B\u4EBA" : "\u6848\u4EF6\u4E3B\u4F53") + " \xB7 \u540D\u79F0\u7EBF\u7D22\u5F85\u6838", hit.caseId && button9("\u6838\u5BF9\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: hit.caseId }))))), button9("\u5230\u5F53\u4E8B\u4EBA\u6863\u6848\u6838\u5BF9", () => navigate("case-parties"))), h13("label", { className: "juscite-intake-inline" }, h13("input", { type: "checkbox", checked: draft.conflictReviewed === true, disabled: busy || activeJob || locked, onChange: (event) => edit("conflictReviewed", event.target.checked) }), "\u6211\u5DF2\u5B8C\u6210\u6536\u6848\u4E13\u4E1A\u590D\u6838"), field4("\u4E13\u4E1A\u590D\u6838\u7406\u7531", "conflictReason")),
           !locked && h13(React8.Fragment, null, h13("label", { className: "juscite-intake-inline" }, h13("input", { type: "checkbox", checked: confirmed, disabled: busy || activeJob, onChange: (event) => setConfirmed(event.target.checked) }), "\u6211\u5DF2\u9010\u9879\u6838\u5BF9\u539F\u6587\u3001\u8EAB\u4EFD\u3001\u65E5\u671F\u3001\u6807\u7684\u989D\u4E0E\u5F85\u529E\uFF0C\u786E\u8BA4\u6309\u6B64\u8349\u7A3F\u5EFA\u6863"), h13("div", { className: "juscite-intake-actions" }, button9("\u767B\u8BB0\u4E3A\u5F85\u590D\u6838\u6765\u4EF6", () => save(false), { disabled: busy || activeJob || !text.trim() || !recognition }), button9("\u4FDD\u5B58\u4EBA\u5BA1\u5E76\u5EFA\u6863", () => save(true), { disabled: busy || activeJob || !confirmed || !recognition || row6?.status === "cancelled" || row6?.archived }))),
+          row6 && row6.status === "pending" && !row6.archived && h13(IntakeExtraction, {
+            key: row6.id,
+            row: row6,
+            api: api2,
+            button: button9,
+            run,
+            dirty: entryTitle !== row6.title || text !== row6.text || due !== row6.due || mode !== row6.mode || amount !== intakeYuan(row6.draft.amount_cents) || JSON.stringify(draft) !== JSON.stringify(row6.draft),
+            accept: async (value) => {
+              load(value);
+              await refreshList();
+            }
+          }),
           row6 && h13("section", { className: "juscite-intake-receipt", "aria-label": "\u6765\u4EF6\u5904\u7406\u56DE\u6267" }, h13("h3", null, locked ? "\u5DF2\u5173\u8054\u771F\u5B9E\u6848\u4EF6" : "\u6765\u4EF6\u5DF2\u767B\u8BB0"), h13("p", null, "\u6765\u6E90\u72B6\u6001\uFF1A" + { pending: "\u5F85\u590D\u6838", converted: "\u5DF2\u5EFA\u6863", cancelled: "\u5DF2\u53D6\u6D88" }[row6.status] + (row6.archived ? " \xB7 \u5DF2\u5F52\u6863" : "")), locked && button9("\u6253\u5F00\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: row6.case_id })), row6.task_links?.length > 0 && h13("ul", null, row6.task_links.map((link) => h13("li", { key: link.key }, (draft.tasks.find((task) => task.key === link.key)?.title || "\u65E2\u6709\u5DE5\u4F5C\u8282\u70B9") + " \xB7 " + (link.task_id ? "\u5DF2\u5173\u8054\u5F8B\u5E08\u5F85\u529E" : "\u5C1A\u5F85\u540C\u6B65"), link.task_id && button9("\u67E5\u770B\u5F85\u529E", () => navigate("butler-tasks", { sourceId: link.task_id, caseId: row6.case_id })), link.error && h13("p", null, "\u5F85\u529E\u62E5\u6709\u8005\u6682\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5\u65E2\u6709\u6765\u6E90\u3002")))), detail2?.pendingTasks > 0 && button9("\u91CD\u8BD5\u65E2\u6709\u5F85\u529E\u540C\u6B65", () => run(async () => {
             const value = await api2("/convert", { id: row6.id, expectedRevision: row6.revision, confirm_review: true });
             load(value);

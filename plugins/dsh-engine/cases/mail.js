@@ -44,6 +44,9 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
     CREATE UNIQUE INDEX IF NOT EXISTS case_mail_source_uid ON case_mail_messages(account_id,imap_key) WHERE imap_key<>'';
     CREATE INDEX IF NOT EXISTS case_mail_thread_messages ON case_mail_messages(thread_id,created_at);
+    CREATE TABLE IF NOT EXISTS case_mail_watermarks(
+      account_id TEXT NOT NULL,source_key TEXT NOT NULL,mailbox TEXT NOT NULL,uidvalidity TEXT NOT NULL,
+      last_uid INTEGER NOT NULL,updated_at INTEGER NOT NULL,PRIMARY KEY(account_id,source_key,mailbox,uidvalidity));
     CREATE TABLE IF NOT EXISTS case_mail_jobs(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,message_id TEXT NOT NULL,operation TEXT NOT NULL,status TEXT NOT NULL,
     error_code TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',payload_attempted INTEGER NOT NULL DEFAULT 0,imported INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
@@ -61,6 +64,7 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     for(const [name,value] of Object.entries(fields))if(!known.has(name))
       db.exec('ALTER TABLE '+table+' ADD COLUMN '+name+" TEXT NOT NULL DEFAULT '"+value+"'")
   }
+  columns('case_mail_jobs',{scope:''})
   columns('case_mail_accounts',{transport:'smtp',graph_tenant:'',graph_client_id:'',graph_user:'',organization_id:'local'})
   columns('case_mail_messages',{html:'',template_id:'',template_revision:'',context_snapshot:'{}',attachment_revisions:'[]'})
   db.exec("CREATE TABLE IF NOT EXISTS mailbox_acl(account_id TEXT,principal TEXT,group_id TEXT,perm TEXT,granted_by TEXT,revoked_at INTEGER,PRIMARY KEY(account_id,principal,group_id,perm));"+
@@ -188,19 +192,30 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     }
     return null
   })
-  const importMessage=(accountId,mail,{source,sourceKey='',authenticatedAt=null,caseId='',sourceAccount}={})=>{
+  const importMessage=(accountId,mail,{source,sourceKey='',authenticatedAt=null,caseId='',sourceAccount,imapSource}={})=>{
     const outcome=transaction(()=>{
-      if(sourceKey){const prior=db.prepare('SELECT * FROM case_mail_messages WHERE account_id=? AND imap_key=?').get(accountId,sourceKey);if(prior)return{message:mailDto(prior),created:false}}
+      const advance=()=>{
+        if(!imapSource)return
+        db.prepare(`INSERT INTO case_mail_watermarks VALUES(?,?,?,?,?,?)
+          ON CONFLICT(account_id,source_key,mailbox,uidvalidity) DO UPDATE SET
+          last_uid=MAX(last_uid,excluded.last_uid),updated_at=excluded.updated_at`)
+          .run(accountId,imapSource,sourceAccount.mailbox,sourceAccount.uidvalidity,Number(sourceAccount.uid),Date.now())
+      }
+      if(sourceKey){
+        const prior=db.prepare('SELECT * FROM case_mail_messages WHERE account_id=? AND imap_key=?').get(accountId,sourceKey)
+        if(prior){advance();return{message:mailDto(prior),created:false}}
+      }
       const owner=getThreadFor(accountId,mail,caseId),id=uid('mail'),now=Date.now(),{raw_base64,...content}=mail
       if(source==='manual_eml'&&owner.case_id!==caseId)throw invalid('原件线程与所选案件不符')
       if(sourceAccount)content.source_account=sourceAccount
       db.prepare(`INSERT INTO case_mail_messages(id,thread_id,account_id,direction,source_type,imap_key,message_id,subject,sender,recipients,content_json,raw_eml,status,business_read,authenticated_at,created_at,updated_at)
         VALUES(?,?,?,'inbound',?,?,?,?,?,?,?,?,'received',0,?,?,?)`).run(id,owner.id,accountId,source,sourceKey,mail.message_id||'',mail.subject||'',mail.from||'',mail.to||'',JSON.stringify(content),Buffer.from(raw_base64,'base64'),authenticatedAt,now,now)
       db.prepare('UPDATE case_mail_threads SET updated_at=? WHERE id=?').run(now,owner.id)
+      advance()
       cases.appendAudit('mail.import',id,{source,accountId,caseId:owner.case_id,authenticatedMailbox:!!authenticatedAt})
       return{message:mailDto(message(id)),created:true}
     })
-    routeIncoming(accountId,mail,outcome.message.id)
+    if(outcome.created)routeIncoming(accountId,mail,outcome.message.id)
     return outcome
   }
   const start=(operation,accountId,messageId='',options={})=>{
@@ -239,7 +254,13 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
         if(typeof password!=='string'||!password)throw new NamedApiError('credential_missing','此账号的密钥链密码缺失，请重新设置并验证',503)
         ensureOpen();if(control.cancelled)throw new NamedApiError('mail_cancelled','邮件操作已取消',409)
         const input={operation,account:Object.fromEntries(['smtp_host','smtp_port','smtp_username','smtp_security','imap_host','imap_port','imap_username','imap_security','mailbox'].map(key=>[key,current[key]])),password,openssl_root:opensslRoot()}
-        if(operation==='receive')input.known=db.prepare("SELECT imap_key FROM case_mail_messages WHERE account_id=? AND source_type='imap'").all(accountId).filter(row=>row.imap_key.startsWith(current.imap_source_key+':'+current.mailbox+':')).map(row=>row.imap_key.split(':').slice(-2).join(':'))
+        if(operation==='receive'&&!api){
+          const wm=db.prepare(`SELECT uidvalidity,last_uid FROM case_mail_watermarks
+            WHERE account_id=? AND source_key=? AND mailbox=? ORDER BY updated_at DESC,rowid DESC LIMIT 1`)
+            .get(accountId,current.imap_source_key,current.mailbox)
+          const sinceDate=new Date(Math.max(current.created_at,Date.now()-90*86400000)).toISOString().slice(0,10)
+          input.watermark={uidvalidity:wm?.uidvalidity??'',sinceUid:wm?.last_uid??0,sinceDate}
+        }
         if(source){const content=JSON.parse(source.content_json),rejected=JSON.parse(source.rejected_json);input.message={...content,raw_base64:Buffer.from(source.raw_eml).toString('base64'),...(source.status==='partially_sent'?{recipients:rejected.map(item=>item.address)}:{})}}
         const attempt=()=>db.prepare('UPDATE case_mail_jobs SET payload_attempted=1,updated_at=? WHERE id=?').run(Date.now(),id)
         if(api){
@@ -265,9 +286,12 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
           if(closing)return
           if(frame.event===channel+'_authenticated'){authenticatedAt=Date.now();db.prepare(`UPDATE case_mail_accounts SET ${channel}_verified_at=? WHERE id=?`).run(authenticatedAt,accountId)}
           else if(frame.event==='smtp_payload_attempt')db.prepare('UPDATE case_mail_jobs SET payload_attempted=1,updated_at=? WHERE id=?').run(Date.now(),id)
+          else if(frame.event==='scope')db.prepare('UPDATE case_mail_jobs SET scope=? WHERE id=?').run(frame.scope,id)
           else if(frame.event==='received'){
+            controller.signal.throwIfAborted()
+            assertMailbox(accountId,permission,who)
             if(!authenticatedAt)throw new Error('mail import has no authenticated mailbox')
-            const imported=importMessage(accountId,frame.message,{source:'imap',sourceKey:current.imap_source_key+':'+frame.mailbox+':'+frame.uidvalidity+':'+frame.uid,authenticatedAt,sourceAccount:{address:current.address,host:current.imap_host,username:current.imap_username,mailbox:frame.mailbox,uid:frame.uid,uidvalidity:frame.uidvalidity,authenticatedAt}})
+            const imported=importMessage(accountId,frame.message,{source:'imap',imapSource:current.imap_source_key,sourceKey:current.imap_source_key+':'+frame.mailbox+':'+frame.uidvalidity+':'+frame.uid,authenticatedAt,sourceAccount:{address:current.address,host:current.imap_host,username:current.imap_username,mailbox:frame.mailbox,uid:frame.uid,uidvalidity:frame.uidvalidity,authenticatedAt}})
             if(imported.created)db.prepare('UPDATE case_mail_jobs SET imported=imported+1,updated_at=? WHERE id=?').run(Date.now(),id)
           }
         }})

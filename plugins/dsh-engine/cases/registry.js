@@ -64,7 +64,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path'
 import { createCaseAccess } from './access.js'
@@ -643,9 +643,9 @@ function rowToConflict(r) {
 function rowToAiRequest(r) {
   return {
     id: r.id,
-    kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || r.kind === 'recognizeContract' ? r.kind : 'autoFill'),
+    kind: (r.kind === 'autoFill' || r.kind === 'analyzeImportFolder' || ['recognizeContract','reaggregate','case_profile_extract'].includes(r.kind) ? r.kind : 'autoFill'),
     caseId: r.case_id, targetPath: r.target_path,
-    status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || r.status === 'error' ? r.status : 'pending',
+    status: r.status === 'bridge_missing' || r.status === 'running' || r.status === 'done' || ['error','failed','aborted','stale'].includes(r.status) ? r.status : 'pending',
     errorCode: r.error_code,
     result: r.result ? JSON.parse(r.result) : null,
     createdAt: r.created_at, updatedAt: r.updated_at,
@@ -1536,6 +1536,44 @@ export class CasesRegistryStore {
   // ---- B4 后续·目录导入 4 通道 ----
 
   /** #14 scanImportFolder：只读扫描，不落库不动源目录。 */
+  importPlan(folderPath) {
+    const source=realpathSync(resolveImportSource(folderPath)),warnings=[]
+    const files=scanImportFolder(source,warnings,{skipDirs:CASE_DIR_SUBDIRS})
+    const hash=createHash('sha256').update(source)
+    for(const file of files){
+      if(realpathSync(file.src)!==file.src)throw new NamedApiError('conflict','材料路径含链接，请选择真实文件',409)
+      const bytes=readFileSync(file.src)
+      hash.update(JSON.stringify([file.src,file.name,bytes.length])).update(bytes)
+    }
+    const planToken=hash.update(JSON.stringify(warnings)).digest('hex')
+    return {ok:true,planToken,folderPath:source,count:files.length,names:files.map(f=>f.name),warnings,action:'create-case-from-folder'}
+  }
+
+  commitImport({folderPath,planToken,owner}) {
+    const plan=this.importPlan(folderPath)
+    if(planToken!==plan.planToken)throw new NamedApiError('conflict','目录内容已变化，请重新生成导入计划',409)
+    const id='case_'+randomUUID(),dir=this.caseDir(id)
+    if(!dir||existsSync(dir))throw new NamedApiError('conflict','没有可用的案件文件区',409)
+    this.db.exec('BEGIN IMMEDIATE')
+    try{
+      const prior=this.db.prepare("SELECT payload_json FROM audit_events WHERE kind='case.import.commit' AND subject=?").get(planToken)
+      if(prior){
+        this.db.exec('COMMIT')
+        return {ok:true,alreadyCommitted:true,caseId:JSON.parse(prior.payload_json).caseId}
+      }
+      const result=this.createFromFolder(plan.folderPath,{owner,id},e=>this.appendAudit(e.kind,e.subject,e.payload))
+      if(this.importPlan(folderPath).planToken!==planToken)throw new NamedApiError('conflict','复制时材料已变化，请重新生成导入计划',409)
+      const files=result.import?.files??[]
+      this.appendAudit('case.import.commit',planToken,{caseId:id,files:files.length})
+      this.db.exec('COMMIT')
+      return {ok:true,caseId:id,alreadyCommitted:false,files,warnings:result.import?.warnings??plan.warnings}
+    }catch(error){
+      this.db.exec('ROLLBACK')
+      if(this.caseDir(id)===dir&&existsSync(dir))rmSync(dir,{recursive:true,force:true})
+      throw error
+    }
+  }
+
   scanFolder(folderPath) {
     const sourceDir = resolveImportSource(folderPath)
     const warnings = []
@@ -1565,7 +1603,7 @@ export class CasesRegistryStore {
     const scanned = scanImportFolder(sourceDir, warnings, { skipDirs: CASE_DIR_SUBDIRS })
     const title = basename(sourceDir) || '导入案件'
     const created = this.create({
-      title,
+      title, id: opts.id,
       ...(typeof opts.owner === 'string' && opts.owner.trim() ? { owner: opts.owner.trim() } : {}),
     })
     const imported = scanned.length > 0 ? this.importMaterials(created.id, scanned, warnings) : null
@@ -2384,6 +2422,9 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const b = await readBody(request)
     return cases.scanFolder(b?.folderPath)
   })
+
+  regRoute('/import/plan',['POST'],async request=>cases.importPlan((await readBody(request))?.folderPath))
+  regRoute('/import/commit',['POST'],async request=>cases.commitImport(await readBody(request)??{}))
 
   regRoute('/import/default-folder', ['GET', 'HEAD'], async () => ({ base: cases.caseRoot }))
 

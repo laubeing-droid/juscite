@@ -119,6 +119,7 @@ import { createInvestigationsService, mountInvestigations } from './investigatio
 import { createDataRightsService, mountDataRights } from './data-rights.js'
 // P02-W16（A1168）：案件画像抽取（extraction/{start,status,profile,overrides,apply,reaggregate}）。
 import { mountCaseExtraction } from './extraction.js'
+import { mountExtractionHealth } from './extraction-health.js'
 // P04-W07：用工与合规事项方法族结构化状态面（assessments/*，五类 kind 共表）。
 import { mountAssessments } from './assessments.js'
 
@@ -430,7 +431,9 @@ export function apply(ctx, config) {
   mountDataRights(ctx, createDataRightsService({ cases: registry.cases }))
   // ── P02-W16（A1168）：案件画像抽取六路由（注入现 registry.cases：db/get/mutateCase/
   // appendAudit 同一实例；报告经同一 documents/create→docx/save 链落 docs）。──
-  mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore })
+  const profiles=mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore })
+  mountExtractionHealth(ctx,registry,{apiRoute,profileExtract:(caseId,signal,{model,scope})=>
+    profiles.extract(caseId,{model,confirm:true},{...scope,signal})})
   const registerRoute = (path, action, execute) => {
     const write = action === 'edit'
     const report = path === '/compliance/report'

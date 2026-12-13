@@ -5,7 +5,8 @@ worker never interprets message text as instructions, executes a model, or logs
 protocol traffic. Python's standard clients own the actual protocol.
 """
 import base64
-from datetime import timezone
+from datetime import date, timezone
+import calendar
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -130,7 +131,8 @@ def cms_verify(data, root=None):
             inner = os.path.join(folder, "inner-%d.eml" % index)
             try:
                 outcome = subprocess.run([command, "cms", "-verify", "-inform", "DER", *options, "-in", source, "-out", inner],
-                                         capture_output=True, timeout=30)
+                                         capture_output=True, timeout=30,
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except (OSError, subprocess.TimeoutExpired):
                 return None, "cms_decoder_unavailable" if index == 0 else "cms_verify_failed"
             if outcome.returncode == 0:
@@ -159,6 +161,33 @@ def part_paths(root):
     return paths
 
 
+def attachment_leaves(body):
+    leaves = []
+    paths = part_paths(body)
+
+    def visit(item, attached=False):
+        kind = item.get_content_type()
+        signature = kind in ('application/pgp-signature', 'application/pkcs7-signature', 'application/x-pkcs7-signature')
+        opaque = kind in ('application/pkcs7-mime', 'application/x-pkcs7-mime')
+        if attached or item.is_attachment() or opaque or signature:
+            if not item.is_multipart() or item.get_content_maintype() == 'message':
+                content = attachment_bytes(item)
+                entry = dict(index=len(leaves), name=item.get_filename() or "附件", content_type=kind,
+                             partPath=paths.get(id(item), ""), bytes=len(content), content=content)
+                if signature:
+                    entry['verified'] = False
+                if opaque:
+                    entry.update(opaque=True, verified=False, note="未解密，保留原包装")
+                leaves.append(entry)
+        if item.is_multipart():
+            attachments = {id(part) for part in item.iter_attachments()}
+            for part in item.iter_parts():
+                visit(part, id(part) in attachments)
+
+    visit(body)
+    return leaves
+
+
 def plain_parse(raw, headers, parts=None):
     body = parts if parts is not None else headers
     part = body.get_body(preferencelist=("plain",))
@@ -169,12 +198,7 @@ def plain_parse(raw, headers, parts=None):
         reader = TextOnly()
         reader.feed(html.get_content() if html else "")
         text = "".join(reader.parts)
-    paths = part_paths(body)
-    attachments = []
-    for index, item in enumerate(body.iter_attachments()):
-        content = attachment_bytes(item)
-        attachments.append({"index": index, "name": item.get_filename() or "附件", "content_type": item.get_content_type(),
-                            "partPath": paths.get(id(item), ""), "bytes": len(content)})
+    attachments = [{k: v for k, v in entry.items() if k != 'content'} for entry in attachment_leaves(body)]
     date = None
     if headers.get("Date"):
         try:
@@ -394,10 +418,12 @@ def main(request):
     if operation == "parse":
         return parse_mail(base64.b64decode(request["raw_base64"], validate=True), root=openssl_root)
     if operation == "attachment":
-        attachments = list(parts_tree(base64.b64decode(request["raw_base64"], validate=True), openssl_root).iter_attachments())
-        item = attachments[request["index"]]
-        content = attachment_bytes(item)
-        return {"base64": base64.b64encode(content).decode("ascii"), "name": item.get_filename() or "附件", "content_type": item.get_content_type()}
+        leaves = attachment_leaves(parts_tree(base64.b64decode(request["raw_base64"], validate=True), openssl_root))
+        index = request["index"]
+        if type(index) is not int or not 0 <= index < len(leaves):
+            raise ValueError("invalid_operation")
+        leaf = leaves[index]
+        return {"base64": base64.b64encode(leaf["content"]).decode("ascii"), "name": leaf["name"], "content_type": leaf["content_type"]}
     if operation in ("smtp_verify", "send"):
         client = smtp_connect(request)
         try:
@@ -426,15 +452,26 @@ def main(request):
         if not validity or not validity[0] or not validity[0].isdigit():
             raise imaplib.IMAP4.error("uidvalidity_unavailable")
         validity = validity[0].decode("ascii")
-        status, values = client.uid("search", None, "ALL")
+        watermark = request['watermark']
+        same = validity == watermark['uidvalidity']
+        last = watermark['sinceUid'] if same else 0
+        if same:
+            search = ('UID', f'{last + 1}:*')
+            scope = f'增量自 UID {last + 1}'
+        else:
+            cutoff = date.fromisoformat(watermark['sinceDate'])
+            search = ('SINCE', f'{cutoff.day:02}-{calendar.month_abbr[cutoff.month]}-{cutoff.year}')
+            reason = 'UIDVALIDITY 代变化' if watermark['uidvalidity'] else '新邮箱'
+            scope = f'{reason}，回补自 {cutoff.isoformat()}'
+        emit("event", event="scope", scope=scope, uidvalidity=validity, mailbox=mailbox)
+        status, values = client.uid("search", None, *search)
         if status != "OK":
             raise imaplib.IMAP4.error("search_failed")
-        known = set(request.get("known", []))
         count = 0
-        for uid in (values[0] or b"").split():
-            uid = uid.decode("ascii")
-            if f"{validity}:{uid}" in known:
+        for value in sorted(set(map(int, (values[0] or b"").split()))):
+            if value <= last:
                 continue
+            uid = str(value)
             status, fetched = client.uid("fetch", uid, "(BODY.PEEK[] FLAGS)")
             if status != "OK":
                 raise imaplib.IMAP4.error("fetch_failed")
@@ -443,7 +480,7 @@ def main(request):
                 raise imaplib.IMAP4.error("message_missing")
             emit("event", event="received", uid=uid, uidvalidity=validity, mailbox=mailbox, message=parse_mail(raw))
             count += 1
-        return {"imported": count, "uidvalidity": validity}
+        return {"imported": count, "uidvalidity": validity, "scope": scope}
     finally:
         client.shutdown()
 

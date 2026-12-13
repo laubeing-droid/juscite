@@ -29651,6 +29651,92 @@ var control = { font: "inherit", color: color.text, background: color.card, bord
 var primaryControl = { ...control, background: "var(--ds-accent)", color: "var(--ds-accent-foreground)", borderColor: "var(--ds-accent)" };
 var leadCell = { padding: "12px 8px", textAlign: "left", borderBottom: "1px solid var(--ds-border)", verticalAlign: "top" };
 var button = (label, onClick, disabled = false, more = {}) => h3("button", { type: "button", onClick, disabled, style: { ...control, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.55 : 1 }, ...more }, label);
+function AnalysisTools({ refresh }) {
+  const [health, setHealth] = useState3(null), [folder, setFolder] = useState3(""), [plan, setPlan] = useState3(null);
+  const [preview, setPreview] = useState3(null), [model, setModel] = useState3(""), [result, setResult] = useState3(null);
+  const [error, setError] = useState3(""), [message, setMessage] = useState3(""), [busy, setBusy] = useState3("");
+  async function action(task, fn) {
+    setBusy(task);
+    setError("");
+    setMessage("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
+  const analyze = "/analysis/reaggregate";
+  return h3(
+    "details",
+    { style: { margin: "12px 0" } },
+    h3("summary", null, "\u6848\u4EF6\u5DE5\u5177 \xB7 \u76EE\u5F55\u5BFC\u5165\u3001\u6570\u636E\u4F53\u68C0\u4E0E\u753B\u50CF\u91CD\u805A\u5408"),
+    h3("p", null, "\u5148\u67E5\u770B\u6587\u4EF6\u6E05\u5355\uFF0C\u786E\u8BA4\u540E\u624D\u590D\u5236\u6750\u6599\u3001\u65B0\u5EFA\u6848\u4EF6\u3002"),
+    h3("input", { style: control, placeholder: "\u672C\u673A\u6750\u6599\u76EE\u5F55", value: folder, disabled: !!busy, onChange: (e) => {
+      setFolder(e.target.value);
+      setPlan(null);
+    } }),
+    button("\u9884\u89C8\u5BFC\u5165", () => action("plan", async () => {
+      setPlan(null);
+      setPlan(await api("/import/plan", { folderPath: folder.trim() }));
+    }), !!busy || !folder.trim()),
+    plan && h3(
+      "div",
+      null,
+      h3("p", null, plan.folderPath + " \xB7 " + plan.count + " \u4E2A\u6587\u4EF6"),
+      h3("ul", { style: { maxHeight: 160, overflow: "auto" } }, plan.names.map((name, i) => h3("li", { key: i }, name))),
+      plan.warnings.map((note, i) => h3("p", { key: i }, typeof note === "string" ? note : JSON.stringify(note))),
+      button("\u786E\u8BA4\u5BFC\u5165\u5E76\u5EFA\u6848", () => action("import", async () => {
+        const value = await api("/import/commit", { folderPath: plan.folderPath, planToken: plan.planToken });
+        setMessage((value.alreadyCommitted ? "\u5DF2\u5BFC\u5165\uFF0C\u672A\u91CD\u590D\u5EFA\u6848" : "\u5BFC\u5165\u6210\u529F") + " \xB7 " + value.caseId);
+        setPlan(null);
+        await refresh();
+      }), !!busy)
+    ),
+    h3("hr"),
+    button("\u6570\u636E\u4F53\u68C0", () => action("read", async () => {
+      setHealth(null);
+      setHealth(await api("/analysis/db-health"));
+    }), !!busy),
+    health && h3("div", null, h3("p", null, health.scope), h3("ul", null, Object.entries(health.tables).map(([name, n]) => h3("li", { key: name }, name + " \xB7 " + (n ?? "\u672A\u5EFA\u8868"))))),
+    button("\u5168\u6848\u91CD\u805A\u5408", () => action("preview", async () => {
+      setResult(null);
+      setPreview(null);
+      const value = await api(analyze, {});
+      if (!value.available) throw Error(value.reason);
+      setPreview(value);
+    }), !!busy),
+    preview && h3(
+      "div",
+      null,
+      h3("p", null, preview.cases + " \u4EF6\u53EF\u8BBF\u95EE\u5728\u529E\u6848\u3002\u5C06\u5BF9\u5176\u4E2D " + preview.willCallModel + " \u4EF6\u8C03\u7528\u6A21\u578B\uFF0C\u53EF\u80FD\u53D1\u9001\u6848\u4EF6\u6750\u6599\u81F3\u670D\u52A1\u5546\u5E76\u4EA7\u751F\u8D39\u7528\u3002"),
+      h3("input", { style: control, placeholder: "\u786E\u8BA4\u4F7F\u7528\u7684\u6A21\u578B ID", disabled: !!busy, value: model, onChange: (e) => setModel(e.target.value) }),
+      button("\u786E\u8BA4\u8C03\u7528\u6A21\u578B", () => action("batch", async () => {
+        const value = await api(analyze, { caseIds: preview.caseIds, confirm: true, model: model.trim() });
+        if (!value.available) throw Error(value.reason);
+        setResult(value);
+        setPreview(null);
+      }), !!busy || !model.trim() || !preview.cases),
+      busy === "batch" && button("\u505C\u6B62\u91CD\u805A\u5408", async () => {
+        try {
+          await api(analyze, { cancel: true });
+          setMessage("\u505C\u6B62\u8BF7\u6C42\u5DF2\u53D1\u9001\uFF0C\u7B49\u5F85\u7ED3\u679C");
+        } catch (e) {
+          setError(e.message);
+        }
+      })
+    ),
+    result && h3(
+      "div",
+      null,
+      h3("p", null, (result.cancelled ? "\u5DF2\u505C\u6B62" : "\u5DF2\u7ED3\u675F") + " \xB7 " + result.results.length + "/" + result.total + " \u4EF6\uFF0C\u5B8C\u6210 " + result.done + " \u4EF6\uFF0C\u5931\u8D25 " + result.failed + " \u4EF6"),
+      h3("ul", null, result.results.map((row) => h3("li", { key: row.id }, row.caseId + " \xB7 " + { done: "\u5B8C\u6210", failed: "\u5931\u8D25", aborted: "\u53D6\u6D88", draft: "\u8349\u7A3F" }[row.status] + (row.error ? " \xB7 " + row.error : "") + " \xB7 \u8D39\u7528 " + (row.cost == null ? "\u672A\u77E5" : JSON.stringify(row.cost)))))
+    ),
+    message && h3("p", { role: "status" }, message),
+    error && h3("p", { role: "alert" }, error)
+  );
+}
 async function api(path, body) {
   const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(API2 + path, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body));
   let result;
@@ -31107,6 +31193,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     ),
     error && h3("div", { role: "alert", style: { color: color.danger, marginBottom: 12 } }, error),
     notice && h3("div", { role: "status", style: { marginBottom: 12 } }, notice),
+    h3(AnalysisTools, { refresh }),
     h3(AccessPanel, { caseId: selected?.case.id, refresh }),
     h3(WallsPanel, { key: selected?.case.id || "outside", caseId: selected?.case.id, refresh: async () => {
       setSelected(null);
@@ -34317,7 +34404,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
           });
         }, className: "mail-fields" }, chooseCase(link, setLink, "\u7EBF\u7A0B\u5173\u8054\u6848\u4EF6"), h3("div", { className: "mail-actions" }, h3("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u90AE\u4EF6\u6848\u4EF6\u5173\u8054"), button("\u53D6\u6D88\u90AE\u4EF6\u5173\u8054", () => setLink(null), busy))),
         h3("div", { className: "mail-actions", style: { marginTop: 14 } }, selected.messages.map((row) => button((row.business_read ? "" : "\u672A\u8BFB \xB7 ") + (row.subject || "\u672A\u547D\u540D\u90AE\u4EF6") + " \xB7 " + (names[row.status] || row.status), () => setMessageId(row.id), busy, { "aria-label": "\u6253\u5F00\u90AE\u4EF6 " + row.id, "aria-pressed": messageId === row.id }))),
-        current && h3("article", { "data-mail-message": current.id, ref: targetRef, style: { marginTop: 16 } }, h3("h3", null, current.subject || "\u672A\u547D\u540D\u90AE\u4EF6"), h3("p", null, "\u53D1\u4EF6\u4EBA\uFF1A" + current.sender), h3("p", null, "\u6536\u4EF6\u4EBA\uFF1A" + current.recipients), h3("p", { className: "mail-muted" }, "\u72B6\u6001\uFF1A" + names[current.status] + " \xB7 \u6765\u6E90\uFF1A" + ({ imap: "\u8BA4\u8BC1\u90AE\u7BB1UID\u5BFC\u5165", manual_eml: "\u624B\u5DE5EML\uFF08\u8EAB\u4EFD\u672A\u6838\uFF09", draft: "\u672C\u5730\u8349\u7A3F" }[current.source_type] || current.source_type) + " \xB7 \u539F\u4FE1\u65F6\u95F4\uFF1A" + (current.content.date_header || "\u672A\u767B\u8BB0")), h3("p", { className: "mail-muted" }, "\u9605\u8BFB\u6B63\u6587\u4E0D\u4F1A\u81EA\u52A8\u6807\u8BB0\u4E1A\u52A1\u5DF2\u8BFB\uFF0C\u901A\u77E5\u5DF2\u8BFB\u53E6\u884C\u7BA1\u7406\u3002\u670D\u52A1\u5668\u63A5\u7EB3\u4E0D\u4EE3\u8868\u9001\u8FBE\u6216\u9605\u8BFB\u3002"), h3("pre", { className: "mail-original" }, current.content.text), current.content.attachments.map((row, index) => button("\u4E0B\u8F7D\u9644\u4EF6 " + row.name, () => run(() => download("/mail/attachment?id=" + current.id + "&index=" + index)), busy)), h3("div", { className: "mail-actions", style: { marginTop: 18 } }, button("\u5BFC\u51FA\u6B64\u90AE\u4EF6EML", () => run(() => download("/mail/export?id=" + current.id)), busy), current.direction === "inbound" && button(current.business_read ? "\u6807\u4E3A\u4E1A\u52A1\u672A\u8BFB" : "\u6807\u4E3A\u4E1A\u52A1\u5DF2\u8BFB", () => run(async () => {
+        current && h3("article", { "data-mail-message": current.id, ref: targetRef, style: { marginTop: 16 } }, h3("h3", null, current.subject || "\u672A\u547D\u540D\u90AE\u4EF6"), h3("p", null, "\u53D1\u4EF6\u4EBA\uFF1A" + current.sender), h3("p", null, "\u6536\u4EF6\u4EBA\uFF1A" + current.recipients), h3("p", { className: "mail-muted" }, "\u72B6\u6001\uFF1A" + names[current.status] + " \xB7 \u6765\u6E90\uFF1A" + ({ imap: "\u8BA4\u8BC1\u90AE\u7BB1UID\u5BFC\u5165", manual_eml: "\u624B\u5DE5EML\uFF08\u8EAB\u4EFD\u672A\u6838\uFF09", draft: "\u672C\u5730\u8349\u7A3F" }[current.source_type] || current.source_type) + " \xB7 \u539F\u4FE1\u65F6\u95F4\uFF1A" + (current.content.date_header || "\u672A\u767B\u8BB0")), h3("p", { className: "mail-muted" }, "\u9605\u8BFB\u6B63\u6587\u4E0D\u4F1A\u81EA\u52A8\u6807\u8BB0\u4E1A\u52A1\u5DF2\u8BFB\uFF0C\u901A\u77E5\u5DF2\u8BFB\u53E6\u884C\u7BA1\u7406\u3002\u670D\u52A1\u5668\u63A5\u7EB3\u4E0D\u4EE3\u8868\u9001\u8FBE\u6216\u9605\u8BFB\u3002"), h3("pre", { className: "mail-original" }, current.content.text), current.content.attachments.map((row, index) => button("\u4E0B\u8F7D\u9644\u4EF6 " + (index + 1) + " \xB7 " + row.name + (row.verified === false ? "\uFF08\u7B7E\u540D\u672A\u6838\uFF09" : "") + (row.note ? " \xB7 " + row.note : ""), () => run(() => download("/mail/attachment?id=" + current.id + "&index=" + index)), busy)), h3("div", { className: "mail-actions", style: { marginTop: 18 } }, button("\u5BFC\u51FA\u6B64\u90AE\u4EF6EML", () => run(() => download("/mail/export?id=" + current.id)), busy), current.direction === "inbound" && button(current.business_read ? "\u6807\u4E3A\u4E1A\u52A1\u672A\u8BFB" : "\u6807\u4E3A\u4E1A\u52A1\u5DF2\u8BFB", () => run(async () => {
           await api("/mail/messages/read", { id: current.id, expectedRevision: current.revision, read: !current.business_read });
           await openThread(selected.thread.id, current.id);
           await load();
@@ -34337,7 +34424,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
       await refreshSelected();
       setNotice("\u53D1\u9001\u4EFB\u52A1\u5DF2\u63D0\u4EA4\uFF0C\u8BF7\u7B49\u5F85\u670D\u52A1\u5668\u56DE\u6267\u3002");
     }), busy, { style: primaryControl }), button("\u53D6\u6D88\u53D1\u9001\u90AE\u4EF6", () => setConfirm(null), busy)))),
-    jobs.length > 0 && h3("details", { open: live, style: { marginTop: 24 } }, h3("summary", null, "\u6536\u53D1\u4EFB\u52A1\u4E0E\u56DE\u6267\uFF08" + jobs.length + "\uFF09"), jobs.slice(0, 30).map((row) => h3("div", { key: row.id, className: "mail-card" }, h3("div", { className: "mail-actions" }, h3("strong", null, ({ receive: "\u6536\u53D6\u90AE\u4EF6", send: "\u53D1\u9001\u90AE\u4EF6", smtp_verify: "\u9A8C\u8BC1SMTP", imap_verify: "\u9A8C\u8BC1IMAP" }[row.operation] || row.operation) + " \xB7 " + names[row.status]), h3("span", { className: "mail-muted" }, new Date(row.created_at).toLocaleString()), row.status === "running" && button("\u53D6\u6D88\u4EFB\u52A1 " + row.id, () => run(async () => {
+    jobs.length > 0 && h3("details", { open: live, style: { marginTop: 24 } }, h3("summary", null, "\u6536\u53D1\u4EFB\u52A1\u4E0E\u56DE\u6267\uFF08" + jobs.length + "\uFF09"), jobs.slice(0, 30).map((row) => h3("div", { key: row.id, className: "mail-card" }, h3("div", { className: "mail-actions" }, h3("strong", null, ({ receive: "\u6536\u53D6\u90AE\u4EF6", send: "\u53D1\u9001\u90AE\u4EF6", smtp_verify: "\u9A8C\u8BC1SMTP", imap_verify: "\u9A8C\u8BC1IMAP" }[row.operation] || row.operation) + " \xB7 " + names[row.status]), h3("span", { className: "mail-muted" }, new Date(row.created_at).toLocaleString()), row.scope && h3("span", { className: "mail-muted" }, row.scope), row.status === "running" && button("\u53D6\u6D88\u4EFB\u52A1 " + row.id, () => run(async () => {
       await api("/mail/jobs/cancel", { id: row.id });
       await load();
       await refreshSelected();

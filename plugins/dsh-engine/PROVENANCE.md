@@ -3810,3 +3810,7 @@ mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815
 - mike 72266139d777539ca8404b815402b87b19760d92（MIT），会话只读投影及私有对象权限。workflow-schema a2a520710e7fd3412fd50c10db500acd8645fd41（AGPL-3.0），私有内容授权、打开与审计记录。
 - case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0），确认去敏副本、下载时限与撤销。
 - element-templates element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596，backend/apps/message_hub 内 models/upload_link.py、services/client_upload_service.py、api/public_upload_api.py。许可含 2026-11-29 附加限制，非普通 MIT。仅参考客户上传与交付清单行为。
+
+## P13-W22 建案计划与材料流入
+
+以本仓 cases/intake.js、registry.js、mail.js、mail-worker.py、extraction.js 与 workspace 和 cases 客户端为基础编写。按 代码精读-20261206 / 分包施工 / 施工包 / P13-W22 同号记录复核行为。K0049（court-directory 建案）与 U0091 只取字段及人审保护语义，未导入上游代理、SQL 或迁移；K0374 采用先预览后提交，不删除旧案；A0820 复用原画像抽取与授权，计数不等于库完整性。K0179、U0352 用 Python 标准库 imaplib 与 email 实现增量、嵌套附件枚举，K0546 复验发送确认与不明状态，不授予自动发信。没有新增外部源码、二进制或授权，所列原项目许可不变。
