@@ -1,0 +1,53 @@
+modules:
+  - docassemble.base.util
+---
+include:
+  - financial.yml
+---
+objects:
+  - client: Person
+  - company: Person
+  - wages: Income
+---
+mandatory: True
+code: |
+  client.name.text
+  client.address.address
+  client.address.country = "CN"
+  company.name.text
+  amount
+  frequency
+  annual
+  fee
+  draft
+  accepted
+  final
+---
+question: 基本情况
+fields:
+  - 姓名: client.name.text
+    maxlength: 120
+    validate: |
+      lambda v: bool(v.strip())
+  - 地址（中国）: client.address.address
+---
+question: 单位
+fields:
+  - 单位全称: company.name.text
+---
+question: 复核已填信息
+review:
+  - 姓名: client.name.text
+  - 地址: client.address.address
+  - 单位: company.name.text
+  - 收入: amount
+  - 周期: frequency
+  - 费用: fee
+continue button field: accepted
+---
+event: final
+question: 事实表已生成
+subquestion: |
+  ${client.name.text}（${client.address.country}，${client.address.address}）
+  ${company.name.text}
+  ${draft}

@@ -3939,3 +3939,7 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 
 - 对照 legal-reasoning backend/app/services 下 aigc_detector、aigc_preprocessing、aigc_comparison、local_audio、forensic_runs、forensic_pdf 与 app/api/content_matters、local_forensics 的工作方式。未确认许可的源码和文案只作行为参照，独立编写。接续 P13-W101 的抽样、持久化、取消和本地下载，使用原有 Office Python、Pillow、NumPy、ReportLab、中文字体及 FFmpeg。三份场景索引仅用于提示核对，不主张案例结论。
 - 五个模型及新增 CPU 运行库在 packaging/assets-src/office-runtime/forensics，具体来源、版本、拆包方式和许可逐项见该处 SOURCE.md 及两份 manifest.json。真实检测与人工记录分列，原件、派生件和结果均有独立摘要。摘要用于发现本地文件变化，不能证明原件取得过程，亦非独立第三方签名或存证。
+
+## cases P02-W11 · 要素式问卷与访谈生成
+
+A1258、A1259、A1261、A1262、A1263、A1323、A1324、A1325 通过 cases/interview-worker.py 与 questionnaire.py 调用 [docassemble.base 1.10.18](https://github.com/jhpyle/docassemble/tree/12332fcfe7bc992cff96c4b4ab993949bb632412/docassemble_base/docassemble/base)。原包、MIT 许可、逐文件改动、词形组件和解释器依赖见 packaging/assets-src/interview-runtime/SOURCE.md、sources.json 及 upstream/docassemble/LICENSE.txt。独立运行目录保留 P01-W52 会话文件投影。A1327 只对照 Falldaten 的表单安装、版本差异和候选确认行为，自编 cases/questionnaire.js、question-types.js、client/questionnaire-panel.js。模板与文书由 docs 只读接口提供，原子事实 FID 等待 A0795，未复制第三方 Java、Groovy 或外部表单执行器。

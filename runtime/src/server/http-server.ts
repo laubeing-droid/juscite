@@ -447,12 +447,16 @@ const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 const memberCaseReads = new Set([
   '/intake/requests', '/intake/requests/get', '/intake/messages', '/intake/stats', '/intake/search', '/intake/agent/runs',
   '/interviews/forms', '/interviews/monitor',
+  '/interviews/definitions', '/interviews/sessions/list', '/interviews/history', '/interviews/templates',
   '/cases', '/cases/get', '/cases/search', '/parties/list', '/workbench/cases', '/workbench/attention',
   '/dashboard-summary', '/notification-sources', '/evidence', '/evidence/search', '/conflicts', '/conflicts/item',
   '/conflicts/records', '/audit-events', '/walls/status', '/org/teams', '/org/members', '/access/preview',
 ]);
 const memberCaseWrites = new Set([
   '/intake/requests/create', '/intake/commands', '/intake/seen', '/intake/assign',
+  '/interviews/sessions/start', '/interviews/answer', '/interviews/action', '/interviews/back', '/interviews/stop',
+  '/interviews/sessions/download', '/interviews/file', '/interviews/source', '/interviews/migrate', '/interviews/suggest',
+  '/interviews/accept', '/interviews/party', '/interviews/save',
   '/interviews/forms/create', '/interviews/sessions', '/interviews/sessions/answer', '/interviews/participants',
   '/interviews/presence', '/interviews/chat', '/interviews/complete', '/interviews/stash', '/interviews/stash/consume',
   '/interviews/stash/extend', '/interviews/upload', '/interviews/download', '/interviews/request-control',

@@ -1,0 +1,38 @@
+modules:
+  - docassemble.base.util
+---
+objects:
+  - parties: |
+      DAList.using(object_type=Person, minimum_number=2, there_are_any=True, complete_attribute=['name.text', 'address.address'])
+---
+mandatory: True
+code: |
+  parties.gather()
+  for person in parties:
+    person.address.country = 'CN'
+  checked
+  final
+---
+question: 第 ${ i + 1 } 位当事人
+fields:
+  - 姓名或单位全称: parties[i].name.text
+    maxlength: 120
+---
+question: 第 ${ i + 1 } 位当事人的地址
+fields:
+  - 详细地址（中国）: parties[i].address.address
+---
+question: 还有其他当事人吗？
+yesno: parties.there_is_another
+---
+question: 当事人核对
+review:
+  - 当事人: parties
+continue button field: checked
+---
+event: final
+question: 当事人登记完成
+subquestion: |
+  % for person in parties:
+  ${ person.name.text }　${ person.address.address }
+  % endfor

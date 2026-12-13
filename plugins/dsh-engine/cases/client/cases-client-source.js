@@ -1,5 +1,6 @@
 /* Plugin-owned case application; uses the existing shell bridge and page slot. */
   import { IntakeBoard } from './intake-board.js'
+  import { InterviewsPanel } from './questionnaire-panel.js'
   import { InterviewRunner } from './interview-runner.js'
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
   const React = require('react')
@@ -1123,6 +1124,7 @@
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
               },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { caseId: selected.case.id }), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+          tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
           tab === 'mail' && h(React.Fragment,{key:selected.case.id},

@@ -100,6 +100,8 @@ const resolveWorkerPython = () => {
   return workerPythonPromise
 }
 
+import {mountQuestionnaires} from './questionnaire.js'
+
 /**
  * 挂载问卷会话文件面：两（+快照）表、原子租约、授权下载、AJAX token 幂等。
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
@@ -107,7 +109,8 @@ const resolveWorkerPython = () => {
  *   db=cases registry 同库句柄；apiRoute/json=cases/index.js apply() 现惯例；
  *   cases=registry store（caseRoot 定位会话文件区、get 校验案件、appendAudit 审计）。
  */
-export function mountInterviews(ctx, { db, apiRoute, json, cases, comms }) {
+export function mountInterviews(ctx, { db, apiRoute, json, cases, comms, defineTool }) {
+  if(comms&&defineTool)mountQuestionnaires(ctx,comms,defineTool)
   db.exec(`
     CREATE TABLE IF NOT EXISTS interview_files (
       session_id TEXT NOT NULL,

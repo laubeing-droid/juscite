@@ -1,0 +1,68 @@
+modules:
+  - docassemble.base.util
+---
+mandatory: True
+code: |
+  consent
+  no_conflict
+  verified
+  disputed
+  category
+  channel
+  area_code
+  proof
+  acknowledged
+---
+question: 同意登记吗？
+yesno: consent
+---
+question: 存在利益冲突吗？
+noyes: no_conflict
+---
+question: 金额经过核验吗？
+yesnomaybe: verified
+---
+question: 争议是否已解决？
+noyesmaybe: disputed
+---
+question: 案件类型
+field: category
+choices:
+  - 合同: contract
+  - 其他: other
+---
+question: 联系方式
+field: channel
+dropdown:
+  - 电话: tel
+  - 邮件: mail
+---
+question: 所在地区
+field: area_code
+combobox:
+  - 上海: SH
+  - 北京: BJ
+---
+question: 证据情况
+fields:
+  - 证据: proof
+    datatype: checkboxes
+    choices:
+      - 合同: contract
+      - 发票: invoice
+---
+question: 确认提交
+field: acknowledged
+---
+id: declaration_review
+event: declaration_review
+question: 复核申报
+review:
+  - 同意: consent
+  - 核验: verified
+  - 类型: category
+---
+mandatory: True
+question: 申报完成
+subquestion: |
+  ${category} / ${channel} / ${area_code}

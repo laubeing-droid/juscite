@@ -72,6 +72,8 @@ execFileSync(p('packaging', 'assets-src', 'office-runtime', 'python', 'python.ex
     '--wheels', p('packaging', 'pip-wheels'), '--resources', APP_RES],
   { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
 
+await import('./stage-interview-runtime.mjs').then(m => m.stageInterviewRuntime(APP_RES));
+
 // #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
 const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
   ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()

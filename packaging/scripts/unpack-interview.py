@@ -1,0 +1,60 @@
+"""Unpack the approved Win64 interview closure without installing or running setup."""
+import hashlib
+import json
+import shutil
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+sources, packages, target = map(Path, sys.argv[1:])
+site = target / 'site'
+pure = {'docassemble-pattern': 'docassemble_pattern', 'pylatex': 'pylatex', 'docopt': 'docopt.py', 'titlecase': 'titlecase'}
+
+
+def copy(src, root, name):
+    if any(c in name for c in ':\\') or any(part in ('', '..', '.') for part in name.split('/')):
+        raise ValueError(name)
+    file = root / name
+    file.parent.mkdir(exist_ok=True, parents=True)
+    with file.open('xb') as out:
+        shutil.copyfileobj(src, out)
+
+
+for item in json.loads((sources / 'sources.json').read_text('utf8')):
+    archive = packages / item['file']
+    pkg = item['name']
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != item['sha256']:
+        raise ValueError(archive)
+    if pkg in pure:
+        with tarfile.open(archive) as tar:
+            for entry in tar:
+                if not entry.isfile():
+                    continue
+                name = entry.name.split('/', 1)[1]
+                if name.split('/')[0] == pure[pkg]:
+                    copy(tar.extractfile(entry), site, name)
+                elif name.lower().startswith(('license', 'copying', 'notice', 'authors', 'pkg-info')):
+                    copy(tar.extractfile(entry), target / 'licenses' / pkg, name)
+        continue
+    with zipfile.ZipFile(archive) as z:
+        for entry in z.infolist():
+            if entry.is_dir():
+                continue
+            name = entry.filename
+            if name.split('/')[0].endswith('.data'):
+                parts = name.split('/', 2)
+                if parts[1] not in ('purelib', 'platlib'):
+                    continue
+                name = parts[2]
+            with z.open(entry) as stream:
+                copy(stream, target if pkg == 'cpython' else site, name)
+shutil.copytree(sources / 'licenses', target / 'licenses', dirs_exist_ok=True)
+english = site / 'docassemble_pattern/text/en/__init__.py'
+english.write_bytes(english.read_bytes().replace(b'from docassemble_pattern.text.en import wordnet', b''))
+shutil.copytree(sources / 'questions', target / 'questions')
+for name in ['sources.json', 'requirements.txt', 'SOURCE.md', '.gitattributes']:
+    shutil.copyfile(sources / name, target / name)
+shutil.copytree(sources / 'upstream', target / 'upstream')
+(target / 'python312._pth').write_bytes(b'python312.zip\n.\nsite\nupstream\n')
+

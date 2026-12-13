@@ -382,7 +382,7 @@ export function apply(ctx, config) {
   mountLeaveRegister(ctx, registry)
   // P01-W52 问卷会话文件面（DAFile 三形态；租约/授权下载/answer 快照）。
   const requests=mountIntakeRequests(comms,mail)
-  const interviews=mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases, comms })
+  const interviews=mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases, comms, defineTool })
   const sms=createInterviewChannels(comms.db,interviews)
   const channels=mountChannels(ctx,comms,requests,mail,sms)
   mountIntakeAgent(ctx,defineTool,comms,requests,channels,mail)

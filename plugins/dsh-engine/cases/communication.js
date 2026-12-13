@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {basename,join,relative} from 'node:path'
 import {readFileSync,realpathSync} from 'node:fs'
 import {businessRequest} from './leads.js'
@@ -93,5 +94,18 @@ export function communication(ctx,registry,{apiRoute,evidenceStore,evPaths,confi
     try {return await ctx.keychain[op](name,...(value===undefined?[]:[value]))}
     catch {reject('keychain_unavailable','系统密钥链不可用',503)}
   }
-  return {actor,route,internal,recheck,document,attachment,processFile,http,key,db:cases.db,access,cases,apiRoute}
+  async function interviewEvidence(caseId,ref,download=false){
+    await access.must(caseId,download?'export':'view')
+    const item=evidenceStore.get(ref.id)
+    if(!item||item.caseId!==caseId||!item.sha256||ref.sha256!==item.sha256||basename(item.fileName)!==item.fileName)
+      reject('evidence_changed','本案材料缺失或版本已变更',409)
+    const root=realpathSync(evPaths.caseRoot)
+    const local=join('cases',caseId,'evidence',item.fileName)
+    const path=realpathSync(join(root,local))
+    if(relative(root,path)!==local||item.size>16*1024*1024)reject('evidence_unavailable','材料不可用或超过 16 MiB',409)
+    const bytes=readFileSync(path)
+    if(createHash('sha256').update(bytes).digest('hex')!==ref.sha256)reject('evidence_changed','归档件已变更',409)
+    return {id:item.id,sha256:item.sha256,name:item.name,...download?{filename:basename(item.name),contentType:'application/octet-stream',base64:bytes.toString('base64')}:{}}
+  }
+  return {actor,route,internal,recheck,document,attachment,processFile,http,key,db:cases.db,access,cases,apiRoute,interviewEvidence}
 }

@@ -4730,3 +4730,372 @@ pdf.save()
   await mediaProbe()
   await layoutProbe()
 })
+
+section('P02-W11','要素式问卷与访谈生成',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {readFileSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {randomUUID}=await import('node:crypto')
+  const {setTimeout:wait}=await import('node:timers/promises')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const rig=await absorbRig({prefix:'d11-',plugins:['cases','docs','workspace'],domain:'cases',toolOwner:'juscite.bridge.juscite-cases',extra:async(req,res,url,getHost)=>{
+      if(!req.headers.cookie||!url.pathname.startsWith('/v1/dsh/plugin-api/'))return false
+      const chunks=[]
+      for await(const chunk of req)chunks.push(chunk)
+      const route=getHost().connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''))
+      const result=await requestCredentials.run({cookie:req.headers.cookie},()=>route.fetch(new Request(url,{method:req.method,headers:req.headers,body:Buffer.concat(chunks).toString()||undefined})))
+      res.writeHead(result.status,{'content-type':'application/json'})
+      res.end(await result.text())
+      return true
+    }})
+  const originalRuntime=process.env.JUSCITE_INTERVIEW_RUNTIME
+  if(originalRuntime===undefined)process.env.JUSCITE_INTERVIEW_RUNTIME=join(rig.repo,'packaging/out/app-dir/resources/interview-runtime')
+  try{
+    const {api,request}=rig
+    const newCase=async title=>(await api('/workbench/save',{title,caseNo:title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await newCase('合成问卷')
+    const post=(name,q)=>api('/interviews/'+name,{caseId,requestId:randomUUID(),...q})
+    const get=(name,q={})=>api('/interviews/'+name+'?'+new URLSearchParams({caseId,...q}))
+    const start=definition=>post('sessions/start',{definition,expectedRevision:0})
+    const ref=s=>({sessionId:s.sessionId,expectedRevision:s.revision})
+    const reply=(s,...values)=>post('answer',{...ref(s),values:Object.fromEntries(s.screen.fields.map((f,i)=>[f.key,values[i]]))})
+    const act=(s,row)=>post('action',{...ref(s),token:s.screen.review[row].extras.action})
+    const back=s=>post('back',ref(s))
+    const invalid=async(name,q,status=400)=>assert.equal((await request('/interviews/'+name,{caseId,...q})).status,status)
+    assert.equal((await get('definitions')).items.length,4)
+    let s=await start('basic')
+    s=await reply(s,'张某')
+    assert.equal(s.answers.name,'张某')
+    console.log('D11 first ok')
+
+    const {execFileSync}=await import('node:child_process')
+    const dir=join(rig.repo,'plugins/dsh-engine/cases')
+    const {pathToFileURL}=await import('node:url')
+    const {types,validate,media,many}=await import(pathToFileURL(join(dir,'question-types.js')).href)
+    for(const datatype of types){
+      const f={datatype,key:'test',required:true}
+      let [good,bad]=({integer:['1','0.5'],currency:['11111000000000.10','-1'],range:['2','3.01'],number:['0.1','NaN'],
+        email:['a@example.org','abc'],date:['2024-02-29','2025-02-29'],time:['17:55','25:58'],datetime:['2026-12-11T13:45','2026-12-11T15:99'],
+        threestate:[null,'null'],boolean:[false,'false'],settrue:[true,false]})[datatype]||['有效',{}]
+      if(['range','currency','number'].includes(datatype))Object.assign(f,{min:'0',step:'0.1'})
+      if(media(datatype)){good=many(datatype)?['file']: 'file';bad=many(datatype)?[{}]:{}}
+      else if(datatype.startsWith('object')||many(datatype)||['radio','dropdown','combobox'].includes(datatype)){
+        f.choices=[{value:'id'}];good=many(datatype)?['id']:'id';bad=many(datatype)?['x()']:'x()'
+      }
+      assert.doesNotThrow(()=>validate(f,good),datatype)
+      assert.throws(()=>validate(f,bad),datatype)
+      assert.throws(()=>validate(f,undefined),datatype)
+      assert.equal(validate({...f,required:false},''),null)
+    }
+    const python=join(process.env.JUSCITE_INTERVIEW_RUNTIME,'python.exe')
+    const result=execFileSync(python,['-I','-X','utf8','-B','-',dir,rig.root],{windowsHide:true,timeout:75000,encoding:'utf8',input:"import sys\nfrom pathlib import Path\nsys.path.insert(0,sys.argv[1])\nimport questionnaire as q\nfrom docassemble.base.util import Individual, PeriodicValue\nfrom docassemble.base.thread_context import global_context,empty_globals\nfrom docassemble.base.pattern import pattern_en,pattern_it,pattern_de,pattern_es,pattern_nl,pattern_fr\nfrom decimal import Decimal\ndef load(name,y):\n    path=Path(sys.argv[2])/(name+'.yml')\n    path.write_bytes(y.encode())\n    return q.handle_load_definition(path)\ndef answer(**kw):\n    return dict(op='answer',values=kw)\ndef fails(name,y,expected,events=[]):\n    try:\n        q.run(load(name,y),events)\n    except Exception as e:\n        print(name,type(e).__name__,str(e)[:220])\n        if name==\"circular\":assert \"loop499\" in str(e),str(e)\n        assert expected in str(e),str(e)\n        return\n    raise AssertionError(name)\nwith global_context(empty_globals()):\n    for package in [pattern_en,pattern_it,pattern_de,pattern_es,pattern_nl,pattern_fr]:\n        assert package.pluralize('test')\n    x=Individual('x')\n    x.name.first='Jean'\n    x.name.last='Dupont'\n    x.birthdate='1990-09-22'\n    assert x.name.firstlast()=='Jean Dupont' and x.name.full()=='Jean Dupont'\n    assert x.name.lastfirst()=='Dupont, Jean'\n    assert x.age_in_years(as_of='2026-09-21')==35\n    pay=PeriodicValue('pay')\n    assert not hasattr(pay,'exists')\n    pay.exists=False\n    assert pay.amount()==0\n    pay.exists=True\n    pay.value='1000.10'\n    pay.period=26\n    assert pay.amount()==Decimal('26002.60')\n    iv=load('person',\"\"\"modules:\n  - docassemble.base.util\n---\nobjects:\n  - person: Individual\n---\nmandatory: True\ncode: |\n  output = person.name.first + ' 终稿'\n---\nmandatory: True\nquestion: |\n  ${output}\n---\ngeneric object: Individual\nquestion: 请填姓名\nfields:\n  - 名字: x.name.first\n\"\"\")\n    assert q.run(iv,[])['screen']['title']=='请填姓名'\n    assert '张 终稿' in q.run(iv,[answer(**{'x.name.first':'张'})])['screen']['title']\n    fails('unknown','mandatory: True\\nquestion: Demo\\nbad-directive: 1','unknown.yml:1')\n    fails('bad','question: [','bad.yml:')\n    fails('missing','mandatory: True\\nquestion: \"${unanswered}\"','unanswered')\n    loop='mandatory: True\\nquestion: \"${loop0}\"\\n'+''.join('---\\ncode: |\\n  loop%d = loop%d\\n'%(i,i+1) for i in range(510))\n    loop+='---\\ncode: |\\n  loop510 = loop0'\n    sys.setrecursionlimit(5000)\n    fails('circular',loop,'loop')\n    iv=load('nested',\"\"\"mandatory: True\nquestion: |\n  ${side}\n---\nquestion: 选择类别\nchoices:\n  - 民事:\n      question: 选择诉讼地位\n      field: side\n      choices:\n        - 原告: plaintiff\n        - 被告: defendant\n  - 其他:\n      question: 其他身份\n      fields:\n        - 身份: side\n\"\"\")\n    start=q.run(iv,[])['screen']\n    print('nested',start)\n    first=answer(_choice=start['fields'][0]['choices'][0]['value'])\n    assert q.run(iv,[first])['screen']['title']=='选择诉讼地位'\n    assert q.run(iv,[first,answer(side='plaintiff')])['screen']['title']=='plaintiff'\n    iv=load('prevent',\"\"\"mandatory: True\ncode: |\n  a\n  b\n---\nquestion: A\nfields:\n  - 甲: a\n---\nquestion: B\nprevent going back: True\nfields:\n  - 乙: b\n\"\"\")\n    assert q.run(iv,[answer(a='甲')])['canBack']==False\n    facts=q.handle_load_definition(Path(sys.executable).parent/'questions/facts.yml')\n    first=answer(**{'client.name.text':'张','client.address.address':'地址'})\n    second=answer(**{'company.name.text':'单位'})\n    third=answer(amount=None,frequency=12)\n    prior=q.run(facts,[first,second,third,dict(op='back'),dict(op='back')])\n    assert prior['screen']['fields'][0]['value']=='单位'\n    assert prior['answers']['amount'] is None\n    assert not q.run(facts,[first,second,third,dict(op='back'),dict(op='back'),dict(op='back')])['canBack']\n    fails('change',\"\"\"mandatory: True\nquestion: |\n  ${a}\n---\nquestion: A\nfields:\n  - 甲: a\n---\non change:\n  a: |\n    raise ValueError('broken')\n\"\"\",'broken',[answer(a='甲'),dict(op='back'),answer(a='乙')])\n    iv=load('indexed',\"\"\"modules:\n  - docassemble.base.util\n---\nobjects:\n  - items: DAList.using(object_type=DAObject, there_are_any=True, minimum_number=1)\n---\nmandatory: True\ncode: |\n  items[0].amount\n  items[0].fee\n  accepted\n---\nquestion: 收入\nfields:\n  - 收入: items[i].amount\n    datatype: currency\n---\nquestion: 费用\nfields:\n  - 费用: items[i].fee\n    datatype: currency\ndepends on: items[i].amount\n---\nquestion: 核对\nreview:\n  - 收入: items[0].amount\n  - 费用: items[0].fee\ncontinue button field: accepted\n\"\"\")\n    print('index',iv.invalidation_todo)\n    first=answer(**{'items[0].amount':'2.00'})\n    second=answer(**{'items[0].fee':'1.00'})\n    out=q.run(iv,[first,second,dict(op='action',row=0),answer(**{'items[0].amount':'3.00'})])\n    print('index',out)\n    assert out['screen']['title']=='费用'\nprint('worker contracts pass')\n"})
+    assert.match(result,/worker contracts pass/)
+    console.log('Typed controls and isolated worker',types.length,result)
+
+    await invalid('answer',{...ref(s),caseId:await newCase('合成他案'),values:{address:'甲'}},404)
+    const race=await Promise.all(['甲','乙'].map(address=>request('/interviews/answer',{caseId,...ref(s),values:{address}})))
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+    s=race.find(r=>r.status===200).body
+    const address=s.answers.address
+    s=await reply(s,'')
+    assert.equal(s.answers.income,null)
+    const file={name:'测试.txt',base64:Buffer.from('手选文件').toString('base64')}
+    s=await reply(s,[file])
+    const fileRevision=s.revision,fileId=s.answers.file[0]
+    await invalid('action',{...ref(s),token:'random'})
+    s=await act(s,0)
+    assert.equal(s.screen.fields[0].value,'张某')
+    s=await reply(s,'李某')
+    assert.equal(s.answers.address,address)
+    const {writeFileSync}=await import('node:fs')
+    const fromPath=join(rig.root,'合成锚点.txt')
+    writeFileSync(fromPath,'合成锚点')
+    const material=await api('/evidence',{caseId,name:'合成锚点.txt',fromPath})
+    await invalid('answer',{...ref(s),values:{},evidence:{id:material.id,sha256:'obsolete'}},409)
+    s=await post('answer',{...ref(s),values:{},evidence:{id:material.id,sha256:material.sha256}})
+    assert.equal(Buffer.from((await post('file',{...ref(s),evidenceId:material.id})).base64,'base64').toString(),'合成锚点')
+    writeFileSync(join(rig.root,'evidence','cases',caseId,'evidence',material.fileName),'换版')
+    await invalid('file',{...ref(s),evidenceId:material.id},409)
+    assert.equal((await post('file',{...ref(s),fileId,revision:fileRevision})).base64,file.base64)
+    assert.match((await post('sessions/download',ref(s))).text,/李某/)
+    const saved=await post('save',{...ref(s),confirm:true})
+    assert.equal((await post('save',{...ref(s),confirm:true})).document.id,saved.document.id)
+    s=await back(s)
+    assert.equal(s.documents[0].stale,true)
+    assert.equal((await get('history',{...ref(s),revision:2})).answers.name,'张某')
+    const env=process.env.JUSCITE_INTERVIEW_RUNTIME
+    try{
+      process.env.JUSCITE_INTERVIEW_RUNTIME=join(rig.root,'unavailable')
+      assert.equal((await get('definitions')).items.find(i=>i.id==='facts').available,false)
+      await invalid('sessions/start',{definition:'facts',expectedRevision:0},503)
+      assert.equal((await start('basic')).engine,'definition-v1')
+    }finally{
+      if(env===undefined)delete process.env.JUSCITE_INTERVIEW_RUNTIME
+      else process.env.JUSCITE_INTERVIEW_RUNTIME=env
+    }
+    const q=await rig.tool('interview_definitions',{caseId})
+    assert.match(JSON.stringify(q),/definition-v1/)
+    console.log('finite, files, revisions, availability OK')
+    const form=await api('/templates/create',{name:'合成合同',body:'{{单位}} {{价款}}',placeholders:['单位','价款'],field_schema:{价款:{datatype:'currency',min:0,step:'0.01'}}},'docs')
+    const docs=[]
+    for(const [title,content] of [['一','单位：甲公司'],['二','价款：1000.10']]){
+      const {document}=await api('/documents/create',{title,case_id:caseId,content},'docs')
+      docs.push({id:document.id,revision:document.revision})
+    }
+    const otherId=await newCase('跨案')
+    const otherDoc=(await api('/documents/create',{title:'跨案文书',case_id:otherId,content:'单位：跨案'},'docs')).document
+    const definition='case_form:'+form.template.id
+    let f=await start(definition)
+    assert.notEqual((await request('/interviews/suggest',{caseId,...ref(f),documents:[docs[0],otherDoc]})).status,200)
+    const suggestions=await post('suggest',{...ref(f),documents:docs,shareCandidates:true})
+    assert.ok(suggestions.token)
+    await invalid('suggest',{...ref(f),documents:[docs[0],{...docs[1],revision:0}]},409)
+    const ask=token=>rig.tool('interview_suggest',{caseId,...ref(f),token})
+    const response=JSON.stringify(await ask(suggestions.token))
+    assert.match(response,/甲公司/)
+    await assert.rejects(()=>ask(suggestions.token))
+    const declined=await post('suggest',{...ref(f),documents:docs,shareCandidates:true})
+    assert.equal((await post('stop',{token:declined.token})).stopped,true)
+    await assert.rejects(()=>ask(declined.token))
+    await invalid('accept',{...ref(f),documents:docs,...suggestions.candidates[0],confirm:false})
+    assert.equal(suggestions.candidates.length,2)
+    for(const c of suggestions.candidates)f=await post('accept',{...ref(f),documents:docs,...c,confirm:true})
+    assert.equal((await post('source',{...ref(f),key:'单位'})).text,'单位：甲公司')
+    assert.equal(f.answers.价款,'1000.10')
+    assert.equal(f.source.单位.documentId,docs[0].id)
+    await api('/templates/update',{id:form.template.id,body:'{{单位}} {{地址}}',placeholders:['单位','地址'],field_schema:{单位:'integer'}},'docs')
+    const migration=await post('migrate',ref(f))
+    assert.equal(migration.diff.length,2)
+    await invalid('migrate',{sessionId:f.sessionId,expectedRevision:0,confirmVersion:migration.version},409)
+    const migrated=await post('migrate',{...ref(f),confirmVersion:migration.version})
+    assert.equal(migrated.version,migration.version)
+    assert.deepEqual(migrated.answers,{})
+    assert.deepEqual((await get('history',{sessionId:f.sessionId,revision:f.revision})).answers,f.answers)
+    console.log('case_form migration OK')
+
+    s=await start('facts')
+    assert.equal(s.canBack,false)
+    await invalid('back',ref(s))
+    const requestId=randomUUID()
+    const pending=request('/interviews/answer',{caseId,requestId,...ref(s),values:{'client.name.text':'取消','client.address.address':'地址'}})
+    await wait(200)
+    assert.equal((await post('stop',{requestId})).stopped,true)
+    assert.equal((await pending).status,409)
+    assert.equal((await get('sessions/list',ref(s))).revision,1)
+    s=await reply(s,'姓名甲','上海')
+    s=await reply(s,'单位甲')
+    await rig.reopen()
+    assert.equal((await get('sessions/list',ref(s))).screen.fields[0].key,'amount')
+    for(const values of [{amount:'0.001',frequency:12},{amount:'1',frequency:0},{amount:'1',frequency:'1.2'}])await invalid('answer',{...ref(s),values})
+    s=await reply(s,'1000.10',12)
+    assert.equal(s.projection.annual,'12001.20')
+    s=await reply(s,'2.00')
+    const previousToken=s.screen.review[0].extras.action
+    s=await act(s,0)
+    assert.equal(s.screen.fields[0].value,'姓名甲')
+    s=await reply(s,'姓名乙','上海')
+    await invalid('action',{...ref(s),token:previousToken})
+    assert.equal(s.answers.fee,'2.00')
+    s=await act(s,3)
+    s=await reply(s,'1000.10',12)
+    assert.equal(s.screen.kind,'review')
+    s=await act(s,3)
+    s=await reply(s,'1000.10',26)
+    assert.equal(s.projection.annual,'26002.60')
+    assert.equal(s.screen.fields[0].key,'fee')
+    assert.equal(s.answers.fee,undefined)
+    s=await reply(s,'3.00')
+    s=await reply(s)
+    assert.match(s.screen.subtitle,/姓名乙.*CN/)
+    assert.match(s.screen.subtitle,/26002.60/)
+    console.log('DA answer/review/CAS/cancel/reopen OK')
+
+    const added=await post('party',{...ref(s),key:'client.name.text',role:'party',confirm:true})
+    assert.equal(added.party.name,'姓名乙')
+    await invalid('party',{...ref(s),key:'client.name.text',role:'party',confirm:true},409)
+    s=await start('parties')
+    for(const value of ['甲','甲地址','乙','乙地址'])s=await reply(s,value)
+    assert.equal(s.screen.kind,'yesno')
+    s=await reply(s,true)
+    await rig.reopen()
+    s=await get('sessions/list',ref(s))
+    assert.match(s.screen.title,/3/)
+    s=await reply(await reply(s,'丙'),'丙地址')
+    s=await reply(s,false)
+    assert.equal(s.screen.review.length,3)
+    s=await act(s,2)
+    if(s.screen.kind==='yesno')s=await reply(s,false)
+    s=await act(s,0)
+    assert.match(s.screen.title,/2/)
+    s=await reply(await reply(s,'丁'),'丁地址')
+    s=await reply(s,false)
+    assert.match(s.screen.review[0].value,/乙.*CN/)
+    console.log('minimum, complete_attribute, there_is_another, delete OK')
+    s=await start('declaration')
+    for(const value of [true,false,null,true,'contract','tel','SH',['contract'],true])s=await reply(s,value)
+    assert.deepEqual(s.answers,{consent:true,no_conflict:false,verified:null,disputed:true,category:'contract',channel:'tel',area_code:'SH',proof:['contract'],acknowledged:true})
+    assert.equal(s.screen.resume,true)
+    assert.equal((await reply(s)).screen.complete,true)
+    const formId=(await post('forms/create',{title:'原协作问卷',retentionHours:2,questions:[{id:'q',type:'text',label:'留言'}],expiresAt:Date.now()+360000})).id
+    assert.ok((await post('sessions',{formId})).sessionId)
+    console.log('DA all choice groups and W57 collaborative route OK')
+
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'问卷文件'}).click()
+     const panel=page.getByRole('region',{name:'要素式问卷'})
+     const click=name=>panel.getByRole('button',{name,exact:true}).click()
+     await click('案件基本信息')
+     await panel.getByLabel('当事人姓名或单位全称').fill('界面姓名')
+     await click('保存并继续')
+     await panel.getByLabel('地址（中国）').fill('合成地址')
+     await click('保存并继续')
+     await panel.getByLabel('收入（元）').fill('3.001')
+     await click('保存并继续')
+     await panel.getByText(/不符合步长/).waitFor()
+     await panel.getByLabel('收入（元）').fill('3.00')
+     await click('保存并继续')
+     await panel.locator('input[type=file]').setInputFiles({name:'合成.txt',mimeType:'text/plain',buffer:Buffer.from('合成材料')})
+     await click('保存并继续')
+     await panel.getByText('逐项复核',{exact:true}).waitFor()
+     await panel.getByRole('button',{name:'修改'}).first().click()
+     assert.equal(await panel.getByLabel('当事人姓名或单位全称').inputValue(),'界面姓名')
+     assert.deepEqual(errors,[])
+     console.log('UI 4-0-4, case questionnaire OK')
+   }finally{await browser.close()}
+  }
+  await lifecycle(rig)
+
+    {
+      const prior=process.env.JUSCITE_TEAM_MODE
+      try{
+        const call=async(domain,path,body,cookie,status=200)=>{
+          const full='/api/juscite-'+domain+'/'+path
+          const route=rig.host.connectionFetchResolve(full.split('?')[0])
+          assert.ok(route,full)
+          const r=await requestCredentials.run({cookie:cookie||''},()=>route.fetch(new Request(rig.base+full,{method:body?'POST':'GET',
+            headers:{'content-type':'application/json',...(cookie?{cookie}:{})},body:body?JSON.stringify(body):undefined})))
+          const data=await r.json()
+          assert.equal(r.status,status,full+' '+JSON.stringify(data).slice(0,260))
+          return {data,cookie:r.headers.get('set-cookie')?.split(';')[0]}
+        }
+        process.env.JUSCITE_TEAM_MODE='1'
+        await rig.reopen()
+        const auth=(op,q,c)=>call('workspace','access/'+op,q,c)
+        const password='Synthetic#d11'
+        const owner=(await auth('setup',{username:'owner011',password,confirmPassword:password})).cookie
+        await auth('step-up',{currentPassword:password},owner)
+        const team=(op,q)=>call('workspace','team/'+op,q,owner)
+        await team('enable',{email:'owner011@example.invalid'})
+        const creds={action:'register',role:'member',email:'member011@example.invalid',displayName:'问卷协作者',username:'member011',password,confirmPassword:password}
+        const principalId=(await team('members',creds)).data.id
+        const member=(await auth('login',creds)).cookie
+        await auth('step-up',{currentPassword:password},member)
+        const {teamMemberCaseRoute}=await import('../runtime/dist/server/http-server.js')
+        const prefix='/v1/dsh/plugin-api/api/juscite-cases/interviews/'
+        for(const [method,ops] of [['GET','definitions sessions/list history templates'],['POST','sessions/start answer action back stop sessions/download file source migrate suggest accept party save']]){
+          for(const op of ops.split(' ')){
+            assert.equal(teamMemberCaseRoute(method,prefix+op),true,op)
+            assert.equal(teamMemberCaseRoute(method,prefix+op+'/other'),false,op)
+            assert.equal(teamMemberCaseRoute(method==='GET'?'POST':'GET',prefix+op),false,op)
+          }
+        }
+        const ca=(path,q,cookie=owner,status=200)=>call('cases',path,q,cookie,status).then(r=>r.data)
+        const teamCase=(await ca('workbench/save',{title:'合成团队',party:'甲方',case_type:'civil_first',case_status:'draft',opened_on:'2026-01-01',our_role:'原告',amount_cents:0})).case.id
+        const grant=(role,revoke=false)=>ca('access/grants',{caseId:teamCase,principalId,role,revoke})
+        await grant('viewer')
+        const args={caseId:teamCase,expectedRevision:0}
+        const local=await ca('interviews/sessions/start',args)
+        await ca('interviews/sessions/start',args,member,404)
+        await ca('interviews/sessions/list?caseId='+teamCase+'&sessionId='+local.sessionId,null,member,404)
+        await grant('assistant')
+        const own=await ca('interviews/sessions/start',args,member)
+        await ca('interviews/suggest',{caseId:teamCase,...ref(local),principalId:'owner011'},member,404)
+        await ca('interviews/answer',{caseId:teamCase,...ref(own),values:{name:'成员甲'}},owner,404)
+        await grant('assistant',true)
+        await ca('interviews/answer',{caseId:teamCase,...ref(own),values:{name:'成员甲'}},member,404)
+        await ca('interviews/sessions/list?caseId='+teamCase,null,member,404)
+        console.log('team routes, cross-principal isolation, viewer and revocation OK')
+      }finally{
+        if(prior===undefined)delete process.env.JUSCITE_TEAM_MODE
+        else process.env.JUSCITE_TEAM_MODE=prior
+      }
+    }
+
+
+  }finally{if(originalRuntime===undefined)delete process.env.JUSCITE_INTERVIEW_RUNTIME;else process.env.JUSCITE_INTERVIEW_RUNTIME=originalRuntime;await rig.close()}
+})

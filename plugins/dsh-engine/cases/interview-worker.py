@@ -494,6 +494,11 @@ OPS = {
 
 
 def main():
+    if sys.argv[1:] == ['--questionnaire']:
+        sys.path.insert(0, HERE)
+        from questionnaire import process
+        process()
+        return
     global SESSION, SESSION_DIR, START_NUMBER
     raw = sys.stdin.read()
     job = json.loads(raw)
