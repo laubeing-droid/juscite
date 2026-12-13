@@ -12,6 +12,7 @@ import React from 'react'
 import { LawLibraryView } from './law-library-view.js'
 import { ResearchLibraryView } from './research-library.js'
 import { createLawApi } from './law-api.js'
+import { CaseMapHub, CaseComparisonRegion } from './case-map.tsx'
 
 const h = React.createElement
 
@@ -24,6 +25,8 @@ const plugin = {
     const lawApi = createLawApi(runtimeRequest)
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-library', id: 'legal-library', scope: 'application', category: 'knowledge', label: '法律法规', order: 25 }, props => h(LawLibraryView, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-research', id: 'legal-research', scope: 'application', category: 'knowledge', label: '法规核验', order: 26 }, props => h(ResearchLibraryView, { ...props, lawApi }))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-map', id: 'legal-case-map', scope: 'application', category: 'knowledge', label: '案例地图', order: 27 }, props => h(CaseMapHub, { ...props, lawApi }))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-comparison', id: 'legal-case-comparison', scope: 'application', category: 'knowledge', label: '比较矩阵', order: 28 }, props => h(CaseComparisonRegion, { ...props, lawApi }))
   },
 }
 

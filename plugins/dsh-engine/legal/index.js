@@ -1,3 +1,4 @@
+import { mountCaseMap } from './case-map-routes.js'
 /**
  * Juscite legal — Host half (批7-05，主仓 issue #23)。
  *
@@ -82,7 +83,7 @@ import { assembleLegalContext } from './federated-context.mjs'
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-legal'
 
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'modelText']
 
 const lawError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
 
@@ -697,6 +698,7 @@ function mountCaseResearch(ctx) {
         text: typeof item.output === 'string' ? item.output : item.output == null ? '' : JSON.stringify(item.output),
       }))
   }
+  mountCaseMap(ctx, defineTool, { getTurnToolResults, configuredCaseSources })
   /** 结构化评分通道（DSH-SCHEMA-PAYLOAD-02 runtime 侧串行实装；本包只消费）。
    * 实装前不接 modelText（inject 未含该键），评分步骤具名 unverified，不做无
    * schema 猜分；实装后由接线方把 attemptStructuredScore 换成真调用。 */

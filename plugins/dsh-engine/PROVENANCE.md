@@ -3299,3 +3299,9 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - K0257 在同一 chunk 表补标题路径、条号和可回读的归一文本偏移。现 doc-worker 派生 `knowledge/chunking/legalChunker.js` 以原文位置核对偏移并保条边界，既有 doc-worker 来源及许可见其 `upstream/doc-worker/SOURCE.md` 和 `LICENSE.txt`。旧行的新增列为空。
 - K0156 引文判据直接复用本仓 `flow/quote-back.mjs` 的 T40 归一函数。PDF 继续复用 P01-W55/U0092 的 `pdf-text-order.ts`、同一个宿主 `PdfJsPreview` 与原 Vite worker；DOM 范围只从来自实际页的唯一文字匹配测量。排序器的 workflow-schema AGPL-3.0 来源沿 P01-W55 登记，此包未取新的外部原件。
 - 原件读取经现 knowledge→workspace/cases owner 回环，按案卷、活跃 chunk、FID、修订版及实际页关联，通过已登记案卷目录和现路径限制读取，使用现材料版本算法核对原件。工作台与知识库客户端使用既有 PREP-01 构建产物。生产摄取归 P05-W15。
+
+## P05-W60 案例地图与比较矩阵（A1222 / A1223）
+
+- legal-reasoning 本地克隆 e387a4f7b6b219a276e4b65fcb1deac7619f1cc1 的 frontend/components/CaseMapHub.tsx、CaseMapExplorer.tsx 和 backend/app/services/case_map_updates.py 提供分区、主题、更新类型及游标的参考规格。legal/case-map.js、legal/case-map-routes.js 和 legal/client/case-map.tsx 在现有 Juscite 样式和客户端注册结构内独立实现。没有采用 Next 应用、原竞品视觉或静态案例记录。
+- A1223 继续调用本候选已有的 P05-W07 upstream/legal-reasoning/case_comparison 四件 Python 原件及 providers/legal-reasoning-worker.py。源码路径、资产来源和许可状态沿该目录的 SOURCE.md 和本文件 P05-W07 节。P05-W60 没有新增外部复制、随包资产或分发授权。legal-reasoning 克隆缺少许可文件，本地候选取材沿业主 2026-12-08 决议，对外分发授权未核验。
+- W04 的 case-source-guard.js 只消费真实当前回合详情工具的证据，工作区及案件所有者路由读取选中的实际材料页，workspace/web-network.mjs 约束资料源连接，docs/index.js 的 /write/export 产出 DOCX。比较矩阵的来源锁定、人工字段、版本状态和比较页独立实现。

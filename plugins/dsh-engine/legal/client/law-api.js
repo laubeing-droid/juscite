@@ -52,6 +52,12 @@ export function citationText(doc, gate, asOf) {
 export function createLawApi(runtimeRequest) {
   const request = (path, method, body) => call(runtimeRequest, path, method, body)
   return {
+    caseMapList: (params = {}) => request(API + '/case-map/list' + qs(params)),
+    caseMapRefresh: () => request(API + '/case-map/refresh', 'POST', {}),
+    caseComparisonRun: body => request(API + '/case-map/compare', 'POST', body),
+    caseComparisonGet: params => request(API + '/case-map/matrix' + qs(params)),
+    caseComparisonEdit: body => request(API + '/case-map/edit', 'POST', body),
+    caseComparisonExport: body => request(API + '/case-map/export', 'POST', body),
     /** 镜像安装/更新状态（缺镜像时 available=false + 真实失败信息）。 */
     status: () => request(`${API}/laws/status`),
     /** 分面（服务端 scope='all'|'filtered' 明确口径；categories=文件类型原码，未核）。 */

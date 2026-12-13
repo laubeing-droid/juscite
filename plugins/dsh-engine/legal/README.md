@@ -138,3 +138,10 @@ upstream-doc-tools 原纯函数（`upstream/upstream-doc-tools/`，PolyForm-NC�
 HTTP 报告读面使用发起时返回的读取凭证。
 14 项分流（原文/单件摘要/统计/计算/预测/起草/人物查询/未覆盖域/超三域/
 布尔/执行/穷举结果/案由/穷举事实）命中即改走现有适用入口，不假装 Westlaw。
+
+### 案例地图与比较矩阵
+
+- 部署方在 JUSCITE_CASE_MAP_SOURCES 配置已授权的 JSON 来源数组。每一项填写稳定的 id、url，jurisdiction 可固定为 CN、US、UK、DE、EU 或 Europe。未固定时读取每条记录的 jurisdiction。只有明确配置 detailServerId 并能从当前回合读取该连接器的 yuandian_rh_case_details 结果时，案例案号才可经 case_map_verify 仓内核验。
+- 资料端点返回 items 数组和可选 cursor。每条记录提供 id 或 itemId、title、topic、kind、judgmentDate、court、caseNumber、date、updatedAt、sourceUrl、excerpt 或 detail。kind 闭集为 regulatory、procedure、analysis、holding 和 evidence。端点若返回 cursor，下一次人工刷新携带 after。HTTP 只允许当前 Runtime 本机受控入口。HTTPS 受现出站闸和 workspace 网络守卫约束。
+- 法律页比较矩阵选取案例及同一案卷的材料 ID、修订版、页号。只传选中的材料摘录并先过 W07 隐私门，当前 Pi 接口以 JSON 文本传输，随后调用现 Python 校验器。未安装出站审查回调时明确拒绝并且不调模型。当前 workspace PDF 原页路由只返回 PDF 内容，无法取得已选页的文本时矩阵明确拒绝该引用。
+- 矩阵按版本保存律师判断。来源修订后可重开历史结果并导出明确指定的当前保存版本，DOCX 标注来源已变。比较工具的模型参数无法代替法律页中的人工确认。

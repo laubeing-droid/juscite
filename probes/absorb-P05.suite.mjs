@@ -2959,3 +2959,251 @@ section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', asy
     await rig.close();
   }
 });
+
+section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite、现 Python 校验与 docs 导出）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { sendJson } = await import('../runtime/dist/server/http-server.js')
+  const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js')
+  const originalMount = DshPluginHost.prototype.mountPackage
+  const { readdirSync, readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const modelCalls = []
+  const networkCalls = []
+  const caseNo = '(2024)京01民初12号'
+  let revision = 'fact-v1', feedRevision = 1, unavailable = false, badJson = false, mutateFact = false, badMetadata = false, pause = null
+  const owner = 'juscite.bridge.juscite-legal'
+  const routes = {
+    '/v1/dsh/plugin-api/api/juscite-cases/workbench/case': (req, res, url) => sendJson(res,
+      url.searchParams.get('id') === 'synthetic-case' ? 200 : 403,
+      url.searchParams.get('id') === 'synthetic-case' ? { case: { id: 'synthetic-case' } } : { code: 'case_forbidden' }),
+    async '/v1/dsh/plugin-api/api/juscite-workspace/materials/source-page'(req, res) {
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const anchor = JSON.parse(Buffer.concat(chunks).toString())
+      sendJson(res, anchor.revision === revision && anchor.caseId === 'synthetic-case' ? 200 : 409,
+        { ...anchor, content: '本案合成事实页，不含真实案情。' })
+    },
+    '/v1/runtime/mcp/catalog': (req, res) => sendJson(res, 200, { tools: [
+      { toolName: 'yuandian_rh_case_details', serverId: 'case-details', toolId: 'synthetic-detail' },
+    ] }),
+  }
+  DshPluginHost.prototype.mountPackage = function (...args) {
+    bindPorts(this)
+    return originalMount.apply(this, args)
+  }
+  const rig = await absorbRig({ plugins: ['legal', 'workspace', 'docs'], domain: 'legal', toolOwner: owner,
+    async extra(req, res, url) {
+      if (routes[url.pathname]) { await routes[url.pathname](req, res, url); return true }
+      if (url.pathname.startsWith('/v1/threads/')) {
+        const id = url.pathname.split('/').at(-1)
+        sendJson(res, 200, { turns: [{ id: 'turn_' + id, items: [{ kind: 'tool_result', callId: 'detail-call',
+          toolId: 'synthetic-detail', toolName: 'yuandian_rh_case_details', output: caseNo + '　合成详情；案号已定位。' }] }] })
+        return true
+      }
+      if (!url.pathname.startsWith('/case-map-fixture/')) return false
+      const source = url.pathname.split('/').at(-1)
+      networkCalls.push([source, url.searchParams.get('after')])
+      if (pause) await pause
+      if (unavailable && source === 'beta') { sendJson(res, 503, { offline: true }); return true }
+      const items = Array.from({ length: 6 }, (_, index) => ({
+        id: String(index), jurisdiction: source === 'beta' ? (index === 1 ? 'EU' : 'US') : 'CN',
+        kind: 'holding', topic: index === 0 ? '合同' : '程序',
+        title: source + ' 合成案例 ' + index + (source === 'alpha' && index === 0 ? '/v' + feedRevision : ''),
+        court: index === 1 ? null : ' 虚构法院 ' + source + ' ',
+        caseNumber: source === 'alpha' && index === 0 ? caseNo : source + '-RAW-' + index,
+        judgmentDate: index === 1 ? null : '2024年3月1日',
+        date: '2020-01-01', updatedAt: '2026-12-0' + (source === 'alpha' && index === 0 ? feedRevision : 1),
+        ...(index === 1 ? {} : { detail: '授权合成摘要 ' + source + index }),
+        sourceUrl: 'https://example.invalid/cases/' + source + '/' + index,
+        verified: index === 0 ? 'false' : true,
+      }))
+      items.push({ ...items[0], id: 'not-allowed', kind: 'unknown' })
+      sendJson(res, 200, { items, cursor: source + ':' + feedRevision })
+      return true
+    },
+  }).finally(() => { DshPluginHost.prototype.mountPackage = originalMount })
+  const previous = process.env.JUSCITE_CASE_MAP_SOURCES
+  const nativeFetch = globalThis.fetch
+  globalThis.fetch = (url, options) => {
+    assert.match(String(url), /^http:\/\/127\.0\.0\.1:/)
+    return nativeFetch(url, options)
+  }
+  process.env.JUSCITE_CASE_MAP_SOURCES = JSON.stringify(['alpha', 'beta'].map(id => ({
+    id, url: rig.base + '/case-map-fixture/' + id, ...(id === 'alpha' ? { detailServerId: 'case-details' } : {}),
+  })))
+  function bindPorts(host) {
+    host.opts.assertOutbound = domain => assert.equal(domain, '127.0.0.1')
+    host.opts.modelTextComplete = async input => {
+      modelCalls.push(input)
+      if (badJson) return { text: '{bad JSON' }
+      const payload = JSON.parse(input.messages[1].content)
+      const rows = payload.abstract_facts.map(JSON.parse).filter(row => row.citation_id)
+      const result = rows.map((row, index) => ({
+        citation_id: row.citation_id, source_record_id: row.source_record_id, issue_id: row.issue_id,
+        case_name: row.source.case_name, case_number: badMetadata ? '伪造案号' : row.source.case_number,
+        court: row.source.court_name, judgment_date: row.source.judgment_date,
+        similarity: row.evidenceScope === 'unavailable' ? {} : { similar_facts: ['合成相似点 ' + index] },
+        difference: row.evidenceScope === 'unavailable' ? {} : { key_fact_differences: ['合成差异 ' + index] },
+        legal_value: row.legal_treatment === 'unknown' ? ['supporting', 'adverse', 'distinguished'][index] : row.legal_treatment,
+        risk: { applicability_limits: [row.evidenceScope + '，仅用于比较研究'] },
+      }))
+      if (mutateFact) revision = 'fact-v2'
+      return { text: JSON.stringify({ items: result,
+        disclaimer: '类案比较仅用于审查相似点、差异点和适用风险，不是裁判预测，不是胜诉概率，也不是自动法律意见。' }) }
+    }
+  }
+  const stage = join(process.env.JUSCITE_DATA_DIR, 'dsh-plugins', 'staged')
+  const legalStage = join(stage, readdirSync(stage).find(name => name.startsWith('juscite-dsh-legal-')))
+  const privacy = await import(pathToFileURL(join(legalStage, 'search-privacy.js')).href)
+  try {
+    const list = opts => rig.api('/case-map/list' + (opts ? '?' + new URLSearchParams(opts) : ''))
+    const before = await list()
+    assert.equal(before.cursor, 0)
+    assert.equal(networkCalls.length, 0, '打开目录无刷新、无后台轮询')
+    const toolList = await rig.tool('case_map_list', { region: 'CN' })
+    assert.equal(toolList.output?.cursor ?? toolList.cursor, 0)
+    const initial = await rig.api('/case-map/refresh', {})
+    assert.equal(initial.groups.unverified.length, 6)
+    assert.equal(initial.groups.foreign.length, 6)
+    assert.equal(initial.groups.verified.length, 0, '外部布尔/字符串无权签 verified')
+    assert.equal(initial.groups.unverified[0].itemId, initial.groups.foreign[0].itemId)
+    assert.deepEqual((await list({ region: 'Europe', topic: '程序' })).groups.foreign.map(item => item.itemId), ['1'])
+    assert.equal((await list({ region: 'CN', topic: '合同' })).groups.unverified.length, 1)
+
+    const verify = await rig.tool('case_map_verify', { sourceId: 'alpha', itemId: '0', callId: 'detail-call', version: initial.groups.unverified[0].version })
+    assert.equal(verify.output?.verification ?? verify.verification, 'verified', JSON.stringify(verify))
+    assert.equal((await list()).groups.verified.length, 1)
+    assert.equal((await list()).groups.verified[0].detailText, undefined)
+    unavailable = true
+    const offline = await rig.api('/case-map/refresh', {})
+    assert.equal(offline.groups.foreign.length, 6)
+    const oldBeta = initial.sources.find(source => source.sourceId === 'beta')
+    const failedBeta = offline.sources.find(source => source.sourceId === 'beta')
+    assert.deepEqual([failedBeta.updatedAt, failedBeta.sourceCursor, failedBeta.error.code],
+      [oldBeta.updatedAt, oldBeta.sourceCursor, 'case_map_source_http'])
+    assert.ok(networkCalls.some(([id, after]) => id === 'alpha' && after === 'alpha:1'), '上次来源游标用于下一次手动刷新')
+    feedRevision = 2
+    const late = await rig.api('/case-map/refresh', {})
+    const changes = await list({ cursor: offline.cursor })
+    assert.equal(changes.groups.unverified.length, 1)
+    assert.equal(changes.groups.unverified[0].eventDate, '2020-01-01')
+    assert.match(changes.groups.unverified[0].title, /\/v2$/)
+    assert.equal(late.groups.verified.length, 0, '来源换订清除旧核验')
+
+    const requestBody = {
+      caseId: 'synthetic-case', model: 'synthetic-pi', outboundApproved: true,
+      factRefs: [{ document: 'synthetic-material', revision: 'fact-v1', page: 2 }],
+      caseIds: [{ sourceId: 'alpha', itemId: '0' }, { sourceId: 'beta', itemId: '0' }, { sourceId: 'alpha', itemId: '1' }],
+    }
+    await assert.rejects(() => rig.tool('case_comparison_run', requestBody), /请在法律页/)
+    const compare = body => rig.request('/case-map/compare', { ...requestBody, ...body })
+    assert.equal((await compare({ caseId: 'different-case' })).status, 403)
+    assert.equal((await compare({ outboundApproved: false })).body.error, 'matrix_outbound_not_approved')
+    assert.equal((await compare()).body.error, 'search_privacy_reviewer_unavailable')
+    assert.equal(modelCalls.length, 0)
+    privacy.registerPrivacyReviewer(async payload => {
+      assert.deepEqual(Object.keys(payload), ['abstract_facts'])
+      assert.match(payload.abstract_facts[0], /synthetic-material.*fact-v1.*合成事实页/)
+      return { ok: true }
+    })
+    const { status, body: first } = await compare()
+    assert.equal(status, 200, JSON.stringify(first))
+    assert.equal(modelCalls.length, 1)
+    assert.deepEqual([first.transport, first.transportLimitation], ['json_text', 'schema_transport_unavailable'])
+    assert.deepEqual(first.rows.map(row => [row.caseNumber, row.court, row.judgmentDate, row.evidenceScope, row.model.legal_value]), [
+      [caseNo, ' 虚构法院 alpha ', '2024年3月1日', 'summary', 'supporting'],
+      ['beta-RAW-0', ' 虚构法院 beta ', '2024年3月1日', 'summary', 'adverse'],
+      ['alpha-RAW-1', null, null, 'unavailable', 'distinguished'],
+    ])
+    badJson = true
+    assert.equal((await compare({ matrixId: first.id, version: 1 })).body.error, 'matrix_invalid_json')
+    badJson = false
+    badMetadata = true
+    const invalid = await compare({ matrixId: first.id, version: 1 })
+    assert.equal(invalid.status, 422, JSON.stringify(invalid.body))
+    assert.match(invalid.body.message, /修改了来源字段/)
+    badMetadata = false
+
+    const edited = await rig.api('/case-map/edit', {
+      id: first.id, version: 1, sourceId: 'alpha', itemId: '0', relation: 'neutral', reason: '合成人工理由保留',
+    })
+    assert.deepEqual([edited.version, edited.rows[0].manualRelation], [2, 'neutral'])
+    feedRevision = 3
+    const cursorBeforeCancel = (await list()).cursor
+    const cancel = new AbortController()
+    let release
+    pause = new Promise(resolve => { release = resolve })
+    const route = rig.host.connectionFetchResolve('/api/juscite-legal/case-map/refresh')
+    const cancelWork = route.fetch(new Request(rig.base + '/api/juscite-legal/case-map/refresh',
+      { method: 'POST', body: '{}', signal: cancel.signal }))
+    cancel.abort()
+    assert.equal((await cancelWork).status, 499)
+    release()
+    pause = null
+    assert.equal((await list()).cursor, cursorBeforeCancel, '真实取消不推进目录游标')
+    await rig.api('/case-map/refresh', {})
+    const get = () => rig.api('/case-map/matrix?id=' + first.id)
+    const stale = await get()
+    assert.deepEqual([stale.status, stale.version, stale.rows[0].manualReason], ['matrix_stale', 2, '合成人工理由保留'])
+    mutateFact = true
+    assert.equal((await compare({ matrixId: first.id, version: 2 })).body.error, 'matrix_stale')
+    mutateFact = false
+    assert.equal((await get()).version, 2, '事实页换版时不提交新矩阵')
+    revision = 'fact-v1'
+    const rerun = await compare({ matrixId: first.id, version: 2 })
+    assert.equal(rerun.status, 200, JSON.stringify(rerun.body))
+    assert.deepEqual([rerun.body.version, rerun.body.rows[0].manualReason, rerun.body.rows[0].model.legal_value],
+      [3, '合成人工理由保留', 'neutral'])
+    revision = 'fact-v2'
+    assert.deepEqual([(await get()).status, (await get()).staleReason], ['matrix_stale', 'fact_source_changed'])
+    const rendered = await rig.api('/case-map/export', { id: first.id, version: 3 })
+    assert.deepEqual([rendered.version, rendered.source.revision, rendered.mime],
+      [3, 3, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
+    const zip = Buffer.from(rendered.contentBase64, 'base64')
+    assert.equal(zip.subarray(0, 2).toString(), 'PK')
+    const { extractDocxParagraphs } = await import('../plugins/dsh-engine/docs/index.js')
+    const text = extractDocxParagraphs(zip).map(paragraph => paragraph.text).join('\n')
+    for (const expected of ['案例比较矩阵 · 版本 3', '来源已变更', '合成人工理由保留', caseNo, '正文不可用', '中性']) {
+      assert.ok(text.includes(expected), 'DOCX 内容包含 ' + expected)
+    }
+    writeFileSync(join(rig.root, 'case-comparison-v3.docx'), zip)
+    assert.equal((await rig.request('/case-map/export', { id: first.id, version: 2 })).status, 409)
+    const storedCursor = (await list()).cursor
+    await rig.reopen()
+    assert.equal((await list()).cursor, storedCursor)
+    assert.deepEqual([(await get()).version, (await get()).rows[0].manualReason], [3, '合成人工理由保留'])
+    assert.match(readFileSync(join(process.env.JUSCITE_DATA_DIR, 'legal', 'case-map.sqlite')).subarray(0, 16).toString(), /^SQLite format 3/)
+
+    const source = readFileSync(join(legalStage, 'client', 'index.js'), 'utf8')
+    const { runInNewContext } = await import('node:vm')
+    const { createRequire } = await import('node:module')
+    const requireHost = createRequire(join(rig.repo, 'shell-source', 'package.json'))
+    const { renderToStaticMarkup } = requireHost('react-dom/server')
+    const pages = new Map(), styles = []
+    let factory
+    const window = { __ModuleLoader__: { load(definition) { assert.equal(definition.id, '@juscite/dsh-legal/client'); factory = definition.factory } } }
+    const document = { createElement: () => ({ dataset: {}, remove() { styles.splice(styles.indexOf(this), 1) } }),
+      head: { appendChild: style => styles.push(style) } }
+    runInNewContext(source, { window, document })
+    const external = new Set(), cleanup = []
+    const client = factory(id => { external.add(id); return requireHost(id) })
+    const context = { slots: { register: (slot, render) => pages.set(slot.id, render) }, effect: effect => cleanup.push(effect()) }
+    client.apply(context)
+    assert.deepEqual([...pages.keys()], ['legal-library', 'legal-research', 'legal-case-map', 'legal-case-comparison'])
+    assert.match(renderToStaticMarkup(pages.get('legal-case-map')({})), /案例地图.*刷新来源/s)
+    assert.match(renderToStaticMarkup(pages.get('legal-case-comparison')({})), /案例比较矩阵.*外发|案例比较矩阵.*隐私审查/s)
+    assert.deepEqual([...external].sort(), ['react', 'react/jsx-runtime'])
+    assert.match(styles[0].textContent, /juscite-law-library/)
+    cleanup.pop()()
+    assert.equal(styles.length, 0)
+    console.log('W60: synthetic map=12, groups/cursors/offline/cancel/reopen; compare=verified worker + JSON errors + case/fact authority; DOCX=v3; Electron/EXE=not_run')
+  } finally {
+    privacy.registerPrivacyReviewer(null)
+    globalThis.fetch = nativeFetch
+    if (previous === undefined) delete process.env.JUSCITE_CASE_MAP_SOURCES
+    else process.env.JUSCITE_CASE_MAP_SOURCES = previous
+    await rig.close()
+  }
+})

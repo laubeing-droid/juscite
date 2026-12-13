@@ -33,7 +33,7 @@ __export(legal_client_exports, {
   default: () => legal_client_default
 });
 module.exports = __toCommonJS(legal_client_exports);
-var import_react = __toESM(require("react"), 1);
+var import_react2 = __toESM(require("react"), 1);
 
 // plugins/dsh-engine/legal/client/law-library-view.js
 var o = __toESM(require("react"), 1);
@@ -1006,6 +1006,12 @@ ${tail}`;
 function createLawApi(runtimeRequest2) {
   const request = (path, method, body) => call(runtimeRequest2, path, method, body);
   return {
+    caseMapList: (params = {}) => request(API + "/case-map/list" + qs(params)),
+    caseMapRefresh: () => request(API + "/case-map/refresh", "POST", {}),
+    caseComparisonRun: (body) => request(API + "/case-map/compare", "POST", body),
+    caseComparisonGet: (params) => request(API + "/case-map/matrix" + qs(params)),
+    caseComparisonEdit: (body) => request(API + "/case-map/edit", "POST", body),
+    caseComparisonExport: (body) => request(API + "/case-map/export", "POST", body),
     /** 镜像安装/更新状态（缺镜像时 available=false + 真实失败信息）。 */
     status: () => request(`${API}/laws/status`),
     /** 分面（服务端 scope='all'|'filtered' 明确口径；categories=文件类型原码，未核）。 */
@@ -1135,8 +1141,357 @@ function ResearchLibraryView({ lawApi }) {
   );
 }
 
+// plugins/dsh-engine/legal/client/case-map.tsx
+var import_react = require("react");
+var import_jsx_runtime = require("react/jsx-runtime");
+var labels = { unverified: "\u5F85\u6838", foreign: "\u5883\u5916\u6CD5 \xB7 \u4EC5\u4F9B\u6BD4\u8F83\u7814\u7A76", verified: "\u5DF2\u6838\u6848\u53F7" };
+var relationships = { supporting: "\u6709\u5229", adverse: "\u4E0D\u5229", distinguished: "\u53EF\u533A\u5206", neutral: "\u4E2D\u6027" };
+var scopes = { detail: "\u8BE6\u60C5\u5DF2\u53D6\u5F97", summary: "\u4EC5\u6458\u8981", unavailable: "\u6B63\u6587\u4E0D\u53EF\u7528" };
+var unknown = "\u672A\u77E5";
+var itemKey = (item) => JSON.stringify([item.sourceId, item.itemId]);
+function CaseMapHub({ lawApi }) {
+  const [data, setData] = (0, import_react.useState)(null);
+  const [region, setRegion] = (0, import_react.useState)("");
+  const [topic, setTopic] = (0, import_react.useState)("");
+  const [busy, setBusy] = (0, import_react.useState)(false);
+  const [error, setError] = (0, import_react.useState)("");
+  (0, import_react.useEffect)(() => {
+    let active = true;
+    lawApi.caseMapList({ region, topic }).then(
+      (value) => {
+        if (active) setData(value);
+      },
+      (failure) => {
+        if (active) setError(failure.message);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [lawApi, region, topic]);
+  async function refresh() {
+    setBusy(true);
+    setError("");
+    try {
+      await lawApi.caseMapRefresh();
+      setData(await lawApi.caseMapList({ region, topic }));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", { className: "juscite-law-library", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "\u6848\u4F8B\u5730\u56FE" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      "\u6CD5\u57DF ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { disabled: busy, value: region, onChange: (event) => {
+        setRegion(event.target.value);
+        setTopic("");
+      }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u5168\u90E8" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "CN", children: "\u4E2D\u56FD" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "US", children: "\u7F8E\u56FD" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "Europe", children: "\u6B27\u6D32" })
+      ] })
+    ] }),
+    " ",
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      "\u4E3B\u9898 ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { disabled: busy, value: topic, onChange: (event) => setTopic(event.target.value), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u5168\u90E8" }),
+        data?.topics.map((name) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { children: name }, name))
+      ] })
+    ] }),
+    " ",
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: busy, onClick: refresh, children: busy ? "\u6B63\u5728\u5237\u65B0\u2026" : "\u5237\u65B0\u6765\u6E90" }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "alert", children: error }),
+    data?.sources.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { "aria-label": "\u6765\u6E90\u5237\u65B0\u72B6\u6001", children: data.sources.map((source) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+      source.sourceId,
+      " \xB7 \u6700\u8FD1\u6210\u529F ",
+      source.updatedAt ? new Date(source.updatedAt).toLocaleString() : unknown,
+      source.error && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { role: "status", children: [
+        " \xB7 ",
+        source.error.code,
+        " \xB7 ",
+        source.error.message
+      ] })
+    ] }, source.sourceId)) }),
+    data && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CaseMapExplorer, { groups: data.groups, openSource: lawApi.openSource })
+  ] });
+}
+function CaseMapExplorer({ groups, openSource }) {
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { children: Object.entries(groups).map(([group, items]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", { children: [
+      labels[group],
+      "\uFF08",
+      items.length,
+      "\uFF09"
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", { children: item.title }),
+      " \xB7 ",
+      item.region,
+      " \xB7 ",
+      item.topic,
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        "\u6848\u53F7 ",
+        item.caseNumber ?? unknown,
+        " \xB7 \u6CD5\u9662 ",
+        item.court ?? unknown,
+        " \xB7 \u88C1\u5224\u65E5\u671F ",
+        item.judgmentDate ?? unknown
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        item.sourceId,
+        " \xB7 ",
+        scopes[item.evidenceScope],
+        " \xB7 \u6765\u6E90\u7248\u672C ",
+        item.version,
+        " ",
+        item.url && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => openSource(item), children: "\u6253\u5F00\u6765\u6E90" })
+      ] }),
+      item.excerpt && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: item.excerpt })
+    ] }, itemKey(item))) })
+  ] }, group)) });
+}
+var emptyFact = () => ({ document: "", revision: "", page: 1 });
+var factors = (fields) => Object.values(fields).flat().join("\uFF1B") || "\u2014";
+function ComparisonRow({ row, disabled, save, openSource }) {
+  const [relation, setRelation] = (0, import_react.useState)(row.manualRelation ?? "");
+  const [reason, setReason] = (0, import_react.useState)(row.manualReason);
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("th", { scope: "row", children: [
+      row.title,
+      row.url && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => openSource(row), children: "\u6765\u6E90" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", { children: [
+      row.caseNumber ?? unknown,
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+      row.court ?? unknown,
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+      row.judgmentDate ?? unknown
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", { children: [
+      labels[row.verification],
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+      scopes[row.evidenceScope],
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+      row.sourceId,
+      " \xB7 v",
+      row.sourceVersion
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row.model.similarity) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row.model.difference) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row.model.risk) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: relationships[row.model.legal_value] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { "aria-label": row.title + " \u4EBA\u5DE5\u5224\u65AD", value: relation, onChange: (event) => setRelation(event.target.value), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u672A\u786E\u5B9A" }),
+        Object.entries(relationships).map(([value, label]) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value, children: label }, value))
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { "aria-label": row.title + " \u4EBA\u5DE5\u7406\u7531", value: reason, onChange: (event) => setReason(event.target.value) }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled, onClick: () => save(row, relation || null, reason), children: "\u4FDD\u5B58\u4EBA\u5DE5\u5224\u65AD" })
+    ] })
+  ] });
+}
+function CaseComparisonRegion({ lawApi }) {
+  const [items, setItems] = (0, import_react.useState)([]);
+  const [selected, setSelected] = (0, import_react.useState)([]);
+  const [facts, setFacts] = (0, import_react.useState)([emptyFact()]);
+  const [caseId, setCaseId] = (0, import_react.useState)("");
+  const [model, setModel] = (0, import_react.useState)("");
+  const [approved, setApproved] = (0, import_react.useState)(false);
+  const [matrixId, setMatrixId] = (0, import_react.useState)("");
+  const [matrix, setMatrix] = (0, import_react.useState)(null);
+  const [busy, setBusy] = (0, import_react.useState)(false);
+  const [error, setError] = (0, import_react.useState)("");
+  (0, import_react.useEffect)(() => {
+    let active = true;
+    lawApi.caseMapList().then(
+      (data) => {
+        if (active) setItems(Object.values(data.groups).flat());
+      },
+      (failure) => {
+        if (active) setError(failure.message);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [lawApi]);
+  async function run(action) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function load(value) {
+    setMatrix(value);
+    setMatrixId(value.id);
+    setCaseId(value.caseId);
+    setModel(value.model);
+    setSelected(value.rows.map(itemKey));
+    setFacts(value.factRefs);
+    setApproved(false);
+  }
+  function generate(event) {
+    event.preventDefault();
+    run(async () => load(await lawApi.caseComparisonRun({
+      caseId,
+      model,
+      factRefs: facts,
+      outboundApproved: approved,
+      caseIds: selected.map((key) => {
+        const [sourceId, itemId] = JSON.parse(key);
+        return { sourceId, itemId };
+      }),
+      ...matrix ? { matrixId: matrix.id, version: matrix.version } : {}
+    })));
+  }
+  const editFact = (index, key, value) => {
+    setApproved(false);
+    setFacts((current) => current.map((fact, position) => position === index ? { ...fact, [key]: value } : fact));
+  };
+  function save(row, relation, reason) {
+    run(async () => setMatrix(await lawApi.caseComparisonEdit({
+      id: matrix.id,
+      version: matrix.version,
+      itemId: row.itemId,
+      sourceId: row.sourceId,
+      relation,
+      reason
+    })));
+  }
+  async function exportDoc() {
+    const file = await lawApi.caseComparisonExport({ id: matrix.id, version: matrix.version });
+    const bytes = Uint8Array.from(atob(file.contentBase64), (char) => char.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: file.mime }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "\u6848\u4F8B\u6BD4\u8F83\u77E9\u9635-v" + file.version + ".docx";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("main", { className: "juscite-law-library", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", { children: "\u6848\u4F8B\u6BD4\u8F83\u77E9\u9635" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        "\u5DF2\u5B58\u77E9\u9635 ID ",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: matrixId, onChange: (event) => setMatrixId(event.target.value) })
+      ] }),
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: busy || !matrixId.trim(), onClick: () => run(async () => load(await lawApi.caseComparisonGet({ id: matrixId }))), children: "\u6253\u5F00\u77E9\u9635" }),
+      " ",
+      matrix && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: busy, onClick: () => {
+        setMatrix(null);
+        setMatrixId("");
+        setApproved(false);
+      }, children: "\u65B0\u5EFA\u77E9\u9635" })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("form", { onSubmit: generate, children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: busy, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: "\u9009\u62E9\u6BD4\u8F83\u8303\u56F4" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        "\u6848\u5377 ID ",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { required: true, disabled: Boolean(matrix), value: caseId, onChange: (event) => {
+          setCaseId(event.target.value);
+          setApproved(false);
+        } })
+      ] }),
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        "\u6A21\u578B ID ",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { required: true, value: model, onChange: (event) => {
+          setModel(event.target.value);
+          setApproved(false);
+        } })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: "\u6848\u4F8B\uFF08\u6700\u591A 12 \u4E2A\uFF09" }),
+        items.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { style: { display: "block" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)(
+            "input",
+            {
+              type: "checkbox",
+              disabled: selected.length >= 12 && !selected.includes(itemKey(item)),
+              checked: selected.includes(itemKey(item)),
+              onChange: (event) => {
+                const key = itemKey(item);
+                setSelected((current) => event.target.checked ? [...current, key] : current.filter((value) => value !== key));
+                setApproved(false);
+              }
+            }
+          ),
+          item.title,
+          " \xB7 ",
+          item.sourceId,
+          " \xB7 ",
+          labels[item.verification]
+        ] }, itemKey(item)))
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: "\u672C\u6848\u6750\u6599\u9875\u5F15\u7528" }),
+        facts.map((fact, index) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+            "\u6750\u6599 ID ",
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { required: true, value: fact.document, onChange: (event) => editFact(index, "document", event.target.value) })
+          ] }),
+          " ",
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+            "\u7248\u672C ",
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { required: true, value: fact.revision, onChange: (event) => editFact(index, "revision", event.target.value) })
+          ] }),
+          " ",
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+            "\u9875\u53F7 ",
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "number", min: 1, required: true, value: fact.page, onChange: (event) => editFact(index, "page", Number(event.target.value)) })
+          ] }),
+          " ",
+          facts.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => {
+            setFacts(facts.filter((_, row) => row !== index));
+            setApproved(false);
+          }, children: "\u79FB\u9664" })
+        ] }, index)),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", disabled: facts.length >= 12, onClick: () => {
+          setFacts([...facts, emptyFact()]);
+          setApproved(false);
+        }, children: "\u6DFB\u52A0\u6750\u6599\u9875" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "checkbox", checked: approved, onChange: (event) => setApproved(event.target.checked) }),
+        " \u786E\u8BA4\u5C06\u6240\u9009\u6848\u4F8B\u4E0E\u6750\u6599\u9875\u6458\u5F55\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B\uFF0C\u5185\u5BB9\u987B\u901A\u8FC7\u9690\u79C1\u5BA1\u67E5"
+      ] }),
+      " ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !approved || !selected.length, children: matrix ? "\u91CD\u65B0\u751F\u6210" : "\u751F\u6210\u77E9\u9635" })
+    ] }) }),
+    error && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "alert", children: error }),
+    matrix && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", { children: [
+        "\u5DF2\u5B58\u77E9\u9635 \xB7 \u7248\u672C ",
+        matrix.version
+      ] }),
+      matrix.status === "matrix_stale" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: "\u6765\u6E90\u5DF2\u53D8\u66F4\uFF0C\u987B\u91CD\u65B0\u6838\u5BF9\u3002\u5F53\u524D\u5C55\u793A\u5386\u53F2\u7ED3\u679C\u53CA\u4EBA\u5DE5\u5224\u65AD\u3002" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: matrix.disclaimer }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { disabled: busy, onClick: () => run(exportDoc), children: [
+        "\u5BFC\u51FA\u7248\u672C ",
+        matrix.version,
+        "\uFF08DOCX\uFF09"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { overflowX: "auto" }, children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tr", { children: ["\u6848\u4F8B", "\u6848\u53F7 / \u6CD5\u9662 / \u65E5\u671F", "\u6765\u6E90", "\u76F8\u4F3C\u70B9", "\u533A\u522B", "\u9002\u7528\u9650\u5236", "\u6A21\u578B\u5224\u65AD", "\u4EBA\u5DE5\u5224\u65AD\u4E0E\u7406\u7531"].map((label) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", { scope: "col", children: label }, label)) }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children: matrix.rows.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ComparisonRow, { row, disabled: busy, save, openSource: lawApi.openSource }, itemKey(row) + ":" + matrix.version)) })
+      ] }) })
+    ] })
+  ] });
+}
+
 // plugins/dsh-engine/legal/client/legal-client.js
-var h2 = import_react.default.createElement;
+var h2 = import_react2.default.createElement;
 var runtimeRequest = (...args) => (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(...args);
 var plugin = {
   name: "juscite-legal-client",
@@ -1145,6 +1500,8 @@ var plugin = {
     const lawApi = createLawApi(runtimeRequest);
     ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h2(LawLibraryView, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-research", id: "legal-research", scope: "application", category: "knowledge", label: "\u6CD5\u89C4\u6838\u9A8C", order: 26 }, (props) => h2(ResearchLibraryView, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-case-map", id: "legal-case-map", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u5730\u56FE", order: 27 }, (props) => h2(CaseMapHub, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-case-comparison", id: "legal-case-comparison", scope: "application", category: "knowledge", label: "\u6BD4\u8F83\u77E9\u9635", order: 28 }, (props) => h2(CaseComparisonRegion, { ...props, lawApi }));
   }
 };
 var legal_client_default = plugin;

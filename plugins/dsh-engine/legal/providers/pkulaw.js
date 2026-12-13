@@ -265,8 +265,8 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
 
     /** validate-comparison（供 P05-W60 消费）：原件 validate_comparison；ID 边界
      * int→稳定 str 在 worker 输出折算。 */
-    async validateComparison(response, context) {
-      const validated = await runLexflowWorker({ mode: 'validate-comparison', payload: { response, context } }, { timeoutMs: workerTimeoutMs })
+    async validateComparison(response, context, { signal } = {}) {
+      const validated = await runLexflowWorker({ mode: 'validate-comparison', payload: { response, context } }, { signal, timeoutMs: workerTimeoutMs })
       return assertWorkerOk(validated)
     },
   }
