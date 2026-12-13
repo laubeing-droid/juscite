@@ -445,11 +445,17 @@ const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 
 // Only these owner-checked case operations may be delegated to an authenticated team member.
 const memberCaseReads = new Set([
+  '/intake/requests', '/intake/requests/get', '/intake/messages', '/intake/stats', '/intake/search', '/intake/agent/runs',
+  '/interviews/forms', '/interviews/monitor',
   '/cases', '/cases/get', '/cases/search', '/parties/list', '/workbench/cases', '/workbench/attention',
   '/dashboard-summary', '/notification-sources', '/evidence', '/evidence/search', '/conflicts', '/conflicts/item',
   '/conflicts/records', '/audit-events', '/walls/status', '/org/teams', '/org/members', '/access/preview',
 ]);
 const memberCaseWrites = new Set([
+  '/intake/requests/create', '/intake/commands', '/intake/seen', '/intake/assign',
+  '/interviews/forms/create', '/interviews/sessions', '/interviews/sessions/answer', '/interviews/participants',
+  '/interviews/presence', '/interviews/chat', '/interviews/complete', '/interviews/stash', '/interviews/stash/consume',
+  '/interviews/stash/extend', '/interviews/upload', '/interviews/download', '/interviews/request-control',
   '/cases', '/cases/update', '/workbench/save', '/parties/add', '/parties/update', '/conflicts', '/conflicts/resolve',
   '/access/check', '/access/batch', '/access/grants', '/org/teams', '/org/members', '/org/case-grants',
   '/walls/set', '/walls/remove', '/walls/break-glass', '/walls/revoke', '/walls/scan', '/walls/decide', '/walls/declare',
@@ -468,6 +474,7 @@ export function teamMemberCaseRoute(method: string | undefined, path: string): b
 export function shareDelegateFor(
   resolveShare: (path: string) => { fetch: (request: Request) => unknown } | undefined,
 ): NonNullable<RuntimeContext['shareDelegate']> {
+  const questionnaireLimits = new Map<string,{at:number;count:number}>();
   let uploads = 0;
   const routes = new Map([
     ['/share/material-link', 'GET'], ['/share/material-link/info', 'GET'],
@@ -477,13 +484,34 @@ export function shareDelegateFor(
   ]);
   return async (request, url) => {
     const path = url.pathname;
-    const expected = routes.get(path) ?? (/^\/share\/download\/[A-Za-z0-9_-]{43}$/.test(path) ? 'GET' : undefined);
+    const interview = path === '/share/questionnaire';
+    const intake = /^\/share\/intake\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(path);
+    const expected = intake ? 'POST' : interview ? request.method==='GET'?'GET':'POST' : routes.get(path) ?? (/^\/share\/download\/[A-Za-z0-9_-]{43}$/.test(path) ? 'GET' : undefined);
     if (!expected) return undefined;
     const fail = (status: number, code: string) => Response.json({ ok: false, code }, { status });
     if (request.method !== expected) return fail(405, 'share_method_not_allowed');
     const origin = request.headers.origin;
     if (origin && origin !== 'http://' + request.headers.host && origin !== 'https://' + request.headers.host)
       return fail(403, 'share_origin_denied');
+    if (intake || interview) {
+      if (url.search || request.headers['sec-fetch-site']==='cross-site' && request.method==='POST') return fail(403,'share_origin_denied');
+      const now=Date.now();
+      const peer=request.socket.remoteAddress || 'unknown';
+      for(const [key,value] of questionnaireLimits) if(value.at+60000<=now) questionnaireLimits.delete(key);
+      const limit=questionnaireLimits.get(peer) || {at:now,count:0};
+      if (++limit.count>180 || questionnaireLimits.size>10000) return fail(429,'share_rate_limit');
+      questionnaireLimits.set(peer,limit);
+      const route=resolveShare('/api/juscite-cases/interviews/'+(intake?'sms/callback':'guest'));
+      if (!route) return fail(503,'interview_unavailable');
+      const headers=new Headers();
+      for (const key of intake ? ['content-type','x-juscite-timestamp','x-juscite-signature','x-slack-signature','x-slack-request-timestamp','x-twilio-signature','authorization'] : ['content-type','x-interview-token']) {
+        const value=request.headers[key];
+        if(typeof value==='string') headers.set(key,value);
+      }
+      const bytes=expected==='POST'?await readBodyWithPolicy(request,{maxBytes:1048576,idleTimeoutMs:15000,allowTransferEncoding:false}):undefined;
+      const response=await route.fetch(new Request('http://127.0.0.1'+path,{method:expected,headers,body:bytes?new Uint8Array(bytes):undefined}));
+      return response instanceof Response ? response : fail(503,'interview_unavailable');
+    }
     const route = resolveShare('/api/juscite-workspace/share-public');
     if (!route) return fail(503, 'share_unavailable');
     const headers = new Headers();

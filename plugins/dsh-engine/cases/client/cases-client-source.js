@@ -1,4 +1,6 @@
 /* Plugin-owned case application; uses the existing shell bridge and page slot. */
+  import { IntakeBoard } from './intake-board.js'
+  import { InterviewRunner } from './interview-runner.js'
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
   const React = require('react')
   const h = React.createElement
@@ -2913,6 +2915,8 @@
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-nonlit', id: 'case-nonlit', scope: 'application', category: 'cases', order: 30, label: '非诉与顾问' }, (ownerProps) => h(NonlitApplication, ownerProps)))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-parties', id: 'case-parties', scope: 'application', category: 'cases', order: 40, label: '当事人' }, (ownerProps) => h(ContactApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'contract-tables', id: 'contract-tables', scope: 'application', category: 'cases', order: 49, label: '合同子表' }, () => h(ContractTablesPanel)))
+    ctx.effect(() => ctx.slots.register({ name:'sidebar.pages',key:'case-intake-board',id:'case-intake-board',scope:'application',category:'cases',order:7,label:'接案台账' }, props=>h(IntakeBoard,{...props,api})))
+    ctx.effect(() => ctx.slots.register({ name:'sidebar.pages',key:'case-interviews',id:'case-interviews',scope:'application',category:'cases',order:8,label:'协作问卷' }, props=>h(InterviewRunner,{...props,api})))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-mail', id: 'case-mail', scope: 'application', category: 'cases', order: 50, label: '邮件' }, (ownerProps) => h(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-couriers', id: 'case-couriers', scope: 'application', category: 'cases', order: 60, label: '快递寄收' }, (ownerProps) => h(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
   } }

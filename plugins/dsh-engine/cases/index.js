@@ -110,6 +110,10 @@ import { mountCouriers } from './couriers.js'
 import { mountNotes } from './notes.js'
 import { mountIntake } from './intake.js'
 import { mountLeaveRegister } from './leave-register.js'
+import {mountIntakeRequests} from './intake-requests.js'
+import {mountIntakeAgent} from './intake-agent.js'
+import {mountChannels} from './upstream/intake-channels/index.js'
+import {createInterviewChannels} from './interview-channels.js'
 import { mountInterviews } from './interviews.js'
 import { createContractsService, mountContracts, mountCaseContracts } from './contracts.js'
 // P04-W03（A0021）：合同请求 intake 分诊面（挂 /api/juscite-cases/contracts*）——与上行
@@ -377,8 +381,28 @@ export function apply(ctx, config) {
   // businessRequest 投 butler tasks）。
   mountLeaveRegister(ctx, registry)
   // P01-W52 问卷会话文件面（DAFile 三形态；租约/授权下载/answer 快照）。
-  mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases })
-  const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources,intakeSources:intake.notificationSources})
+  const requests=mountIntakeRequests(comms,mail)
+  const interviews=mountInterviews(ctx, { db: registry.cases.db, apiRoute, json, cases: registry.cases, comms })
+  const sms=createInterviewChannels(comms.db,interviews)
+  const channels=mountChannels(ctx,comms,requests,mail,sms)
+  mountIntakeAgent(ctx,defineTool,comms,requests,channels,mail)
+  const intakeSources=()=>{
+    const current=intake.notificationSources()
+    const principal=registry.access.state()?.actor || (!registry.access.team && {organizationId:'local',principalId:'local'})
+    if(!principal)return current
+    const match=scope=>{
+      const [org,caseId,person]=JSON.parse(scope)
+      return principal.organizationId===org && (caseId?registry.access.visible(caseId):person===principal.principalId)
+    }
+    for(const r of comms.db.prepare("SELECT * FROM legal_service_requests WHERE state IN ('new','waiting') AND target_date!=''").all()){
+      if(match(r.scope))current.intake.push({id:r.id,title:r.subject,caseId:r.case_id,due:r.target_date,route:'case-intake-board'})
+    }
+    for(const r of comms.db.prepare("SELECT f.*,s.id AS session_id FROM interview_forms f JOIN interview_sessions s ON f.id=s.form_id WHERE s.state='active' AND f.expires_at>? AND f.owner=?").all(Date.now(),principal.principalId)){
+      if(match(r.scope))current.intake.push({id:r.session_id,title:r.title,caseId:r.case_id,due:new Date(r.expires_at).toISOString().slice(0,10),route:'case-interviews'})
+    }
+    return current
+  }
+  const leads=mountLeadWorkspace(ctx, registry, workbench,{mailSources:mail.notificationSources,intakeSources})
   mountCaseDashboard(ctx,registry,leads)
   mountConsultations(ctx, registry)
   mountCompliance(ctx, createComplianceService({ cases: registry.cases }))

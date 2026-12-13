@@ -572,7 +572,30 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     for(const worker of workers)worker.cancel()
     await Promise.all([...jobs.values()].map(control=>control.promise));await Promise.all([...workers].map(worker=>worker.exited));await Promise.all([...requests])
   })
-  return {notificationSources(){
+  return {
+    intakeMailAccounts:()=>intakeMailAccounts(db,permitted,accountDto),
+    intakeDelivery(caseId,{draftId,messageId}){
+      if(!messageId)return 'unknown'
+      const rows=db.prepare("SELECT m.status,m.server_accepted_at,m.account_id,m.id FROM case_mail_messages m JOIN case_mail_threads t ON t.id=m.thread_id WHERE m.direction='outbound' AND m.message_id=? AND t.case_id=?").all(messageId,caseId)
+      if(rows.length!==1||rows[0].id!==draftId||!permitted(db.prepare('SELECT * FROM case_mail_accounts WHERE id=?').get(rows[0].account_id),'read'))return 'unknown'
+      const {status,server_accepted_at}=rows[0]
+      if(['sent','provider_accepted','partially_sent'].includes(status))return server_accepted_at?status:'unknown'
+      return status==='draft'?'draft':'unknown'
+    },
+    async intakeDraft(input,signal){
+      const request={signal,headers:new Headers({'content-type':'application/json'})}
+      await checkRequest('/drafts/save',request,input)
+      const {message}=await saveDraft(request,input)
+      return {draftId:message.id,messageId:message.message_id,revision:message.revision,status:message.status}
+    },
+    async intakeBatch(accountId,caseId){
+      assertMailbox(accountId,'read')
+      if(caseId)await access.must(caseId,'edit')
+      const rows=db.prepare("SELECT m.* FROM case_mail_messages m JOIN case_mail_threads t ON m.thread_id=t.id WHERE m.account_id=? AND m.source_type='imap' AND m.authenticated_at IS NOT NULL AND m.direction='inbound' AND t.case_id=? ORDER BY m.created_at,m.id").all(accountId,caseId)
+      return rows.map(m=>({messageId:m.id,threadKey:m.thread_id,sender:m.sender,subject:m.subject,
+        body:JSON.parse(m.content_json).text||'',attachments:[{name:m.subject+'.eml',mime:'message/rfc822',bytes:m.raw_eml}]}))
+    },
+    notificationSources(){
     if(access.team&&!access.state()?.actor)return {available:false,mail:[],partial:{status:'PARTIAL',reason:'mailbox_identity_required'}}
     const mail=db.prepare(`SELECT m.id,m.subject,m.sender,m.thread_id,t.case_id,a.label,a.id AS account_id FROM case_mail_messages m JOIN case_mail_threads t ON t.id=m.thread_id JOIN case_mail_accounts a ON a.id=m.account_id
       WHERE m.source_type IN ('imap','graph') AND m.authenticated_at IS NOT NULL AND m.business_read=0 AND t.archived=0 AND a.status='active' ORDER BY m.created_at,m.id`).all().filter(row=>permitted(account(row.account_id),'read')&&(!access.team||access.visible(row.case_id))).map(row=>({id:row.id,title:row.subject||'未命名邮件',detail:row.sender+' · '+row.label,caseId:row.case_id,threadId:row.thread_id,route:'case-mail',identityBasis:'authenticated_mailbox_import',senderIdentity:'UNVERIFIED'}))
@@ -580,4 +603,8 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     const unverified=db.prepare("SELECT COUNT(*) AS n FROM case_mail_messages WHERE direction='inbound' AND authenticated_at IS NULL").get().n,verified=db.prepare("SELECT COUNT(*) AS n FROM case_mail_accounts WHERE status='active' AND imap_verified_at IS NOT NULL").get().n
     return {available:!!verified||mail.length>0,mail,partial:{status:unverified||!verified?'PARTIAL':'COMPLETE',unverified_imports:Number(unverified),authenticated_accounts:Number(verified),identity_basis:'邮箱协议认证与真实UID导入；不表示发件人法律身份认证'}}
   }}
+}
+
+export function intakeMailAccounts(db,permitted,dto){
+  return db.prepare("SELECT * FROM case_mail_accounts WHERE status='active' AND imap_verified_at IS NOT NULL").all().filter(row=>permitted(row,'read')).map(dto)
 }

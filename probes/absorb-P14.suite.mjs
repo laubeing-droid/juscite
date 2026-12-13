@@ -3039,3 +3039,453 @@ section('P14-W51','连接器与模型凭据',async()=>{
     await rig.close()
   }
 })
+
+section('P14-W57','接案登记与问卷协作',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {createHmac,generateKeyPairSync,sign}=await import('node:crypto')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {shareDelegateFor,sendDshPluginResponse,teamMemberCaseRoute}=await import('../runtime/dist/server/http-server.js')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {createIntakeRequestsService}=await import('../plugins/dsh-engine/cases/intake-requests.js')
+  const {createChannels,verifyTeams,verifySlack,verifyGateway}=await import('../plugins/dsh-engine/cases/upstream/intake-channels/index.js')
+  const {createAgent,planFromInbound,deliveryState}=await import('../plugins/dsh-engine/cases/intake-agent.js')
+  const {createInterviewsService}=await import('../plugins/dsh-engine/cases/interview-collaboration.js')
+  const {createInterviewChannels,twilioSignature}=await import('../plugins/dsh-engine/cases/interview-channels.js')
+  let shared
+  const rig=await absorbRig({plugins:['cases','docs'],domain:'cases',async extra(req,res,url,getHost){
+    if(!url.pathname.startsWith('/share/'))return false
+    shared??=shareDelegateFor(path=>getHost().connectionFetchResolve(path))
+    const response=await shared(req,url)
+    if(!response)return false
+    await sendDshPluginResponse(res,response);return true
+  }})
+  const file=join(rig.root,'synthetic-intake.sqlite')
+  let db=new DatabaseSync(file)
+  try{
+    assert.ok(rig.names.flat().includes('intake_plan_step'))
+    const create={subject:'测试来件',requester:'申请人',commandKey:'new'}
+    const {request:r}=await rig.api('/intake/requests/create',create)
+    assert.equal((await rig.api('/intake/requests/create',create)).request.id,r.id)
+    assert.equal((await rig.request('/intake/requests/create',{...create,subject:'不同'})).status,409)
+    assert.equal((await rig.request('/intake/commands',{id:r.id,action:'cancel',commandKey:'cancel',expectedVersion:0})).status,409)
+    assert.equal((await rig.api('/intake/requests/get?id='+r.id)).events.length,1)
+    const form={title:'中文问卷',questions:[{id:'ok',label:'确认',type:'boolean'}],retentionHours:1,allowAnonymous:true,expiresAt:Date.now()+86400000}
+    const published=await rig.api('/interviews/forms/create',form)
+    const guest=async(data,token='',status=200)=>{
+      const reply=await fetch(rig.base+'/share/questionnaire',{method:'POST',headers:{'content-type':'application/json','x-interview-token':token},body:JSON.stringify(data)})
+      assert.equal(reply.status,status,JSON.stringify([data.op,status,reply.status]))
+      return reply.json()
+    }
+    const page=await fetch(rig.base+'/share/questionnaire')
+    assert.ok((await page.text()).includes('保存本题'))
+    assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/)
+    const a=await guest({op:'start',formId:published.id}),b=await guest({op:'start',formId:published.id})
+    const read={op:'monitor',sessionId:a.sessionId}
+    await guest(read,b.token,403)
+    await guest({...read,op:'answer',expectedRevision:1,value:false},a.token)
+    assert.equal((await guest(read,a.token)).answers.ok,false)
+    for(const op of ['case','docs','thread','lease','participants'])await guest({...read,op},a.token,403)
+    assert.equal((await rig.request('/interviews/leases',{session:a.sessionId,actor:'forged'})).status,403)
+    await rig.reopen()
+    assert.equal((await guest(read,a.token)).answers.ok,false)
+    assert.equal((await rig.api('/intake/requests/get?id='+r.id)).request.id,r.id)
+    const caseId=(await rig.api('/workbench/save',{title:'合成案',party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const registry=new DatabaseSync(join(rig.root,'registry.db'))
+    try{
+      const {request}=await rig.api('/intake/requests/create',{...create,caseId})
+      const original='synthetic-original'
+      const scope=registry.prepare('SELECT scope FROM legal_service_requests WHERE id=?').get(request.id).scope
+      registry.prepare("INSERT INTO intake_originals VALUES(?,?,?,'来件.txt','text/plain',?,1)").run(original,scope,'ref',Buffer.from('合成来件'))
+      registry.prepare("INSERT INTO intake_messages VALUES(?,'synthetic','1','user','body',?,1)").run(request.id,JSON.stringify([{id:original,revision:1}]))
+      const archive={caseId,id:request.id,original,revision:1,confirm:true}
+      assert.equal((await rig.request('/intake/archive',{...archive,revision:2})).status,403)
+      assert.notEqual((await rig.request('/intake/archive',{...archive,caseId:''})).status,200)
+      const saved=await rig.api('/intake/archive',archive)
+      assert.ok(saved.document&&saved.revision===1)
+      assert.equal((await rig.api('/intake/archive',archive)).document,saved.document)
+      const {document}=await rig.api('/documents/get?id='+saved.document,undefined,'docs')
+      const {readFileSync}=await import('node:fs')
+      assert.equal(readFileSync(document.attachment_path,'utf8'),'合成来件')
+      assert.equal(document.case_id,caseId)
+      registry.prepare("INSERT INTO intake_replies VALUES(?,'command','{}','draft',?)").run(request.id,JSON.stringify({draftId:'missing',messageId:'<missing@example.invalid>'}))
+      assert.equal((await rig.api('/intake/requests/get?id='+request.id+'&caseId='+caseId)).replies[0].delivery,'unknown')
+      assert.equal((await rig.api('/intake/requests/get?id='+request.id+'&caseId='+caseId)).handoffs.length,1)
+    }finally{registry.close()}
+    console.log('W57 mounted intake, anonymous role, shared boundary and restart OK')
+    let clock=Date.parse('2026-12-06T15:59:00Z')
+    const now=()=>clock,scope='["org","","first"]',second='["org","","second"]',actor='first'
+    let req=createIntakeRequestsService(db,{now})
+    const command=(r,action,fields={})=>req.command(scope,actor,{id:r.id,expectedVersion:r.revision,commandKey:r.id+':'+r.revision,action,...fields}).request
+    const rows=Array.from({length:30},(_,i)=>req.command(i<20?scope:second,actor,{action:'create',subject:'合成'+i,requester:'客户',commandKey:'req'+i,targetDate:'2026-12-06'}).request)
+    assert.equal(req.list(scope).total,20)
+    assert.equal(req.list(second).total,10)
+    const first=req.list(scope,{limit:5}),next=req.list(scope,{cursor:first.cursor})
+    assert.equal(new Set([...first.items,...next.items].map(x=>x.id)).size,20)
+    assert.throws(()=>req.get(scope,rows[20].id))
+    const assigned=command(rows[0],'assign',{assignee:'person'})
+    const moved=command(assigned,'reschedule',{targetDate:'2027-01-01'})
+    assert.equal(req.list(scope,{assignee:'person'}).items[0].id,moved.id)
+    assert.throws(()=>command(moved,'reschedule',{targetDate:'2027-02-29'}))
+    command(rows[1],'wait')
+    command(rows[2],'cancel')
+    const decided=command(rows[3],'resolve',{resolution:'合成内部策略'})
+    const reopened=command(decided,'reopen')
+    const again=command(reopened,'resolve')
+    command(again,'close')
+    const cross=command(command(rows[4],'resolve'),'reopen')
+    assert.equal(req.stats(scope).resolved,2)
+    assert.equal(req.stats(scope).weeks[0].count,2)
+    clock+=61000
+    const solved=command(cross,'resolve')
+    clock+=20000
+    command(rows[5],'resolve')
+    for(const days of [7,30,90,365]){
+      const summary=req.stats(scope,{days})
+      assert.deepEqual(summary.weeks.map(w=>w.count),[2,2])
+      assert.equal(summary.resolved,3)
+      assert.equal(summary.medianMs,71000)
+      assert.equal(summary.overdue,req.list(scope,{overdue:1}).total)
+      assert.deepEqual(Object.keys(summary.counts).sort(),['cancelled','closed','new','resolved','waiting'])
+    }
+    const message={channel:'mock',threadKey:'example',messageId:'1',sender:'客户',body:'请联系'}
+    const {id}=req.inbox(scope,message)
+    const seenAt=req.get(scope,id).latest
+    req.inbox(scope,{...message,messageId:'2'})
+    assert.ok(req.seen(scope,{id,seenAt}).request.newReply)
+    assert.equal(req.seen(scope,{id,seenAt:req.get(scope,id).latest}).request.newReply,false)
+    const matter='["org","case1",""]'
+    const source=req.command(matter,actor,{...create,action:'create'}).request
+    const final=req.command(matter,actor,{id:source.id,action:'resolve',commandKey:'done',expectedVersion:1,resolution:'内部策略'}).request
+    const out={id:source.id,expectedVersion:2,confirm:true,to:'synthetic@example.invalid',accountId:'out',text:'请确认名称',commandKey:'draft',
+      documents:[{id:'D',revision:7,selected:true},{id:'E',revision:5,selected:false}]}
+    const drafts=[]
+    for(let i=0;i<2;i++)await req.reply(matter,out,async payload=>{drafts.push(payload);return {draftId:'mail1'}})
+    assert.equal(drafts.length,1)
+    assert.doesNotMatch(JSON.stringify(drafts),/内部策略/)
+    assert.deepEqual(drafts[0].attachments,[{id:'D',revision:7}])
+    assert.equal(req.command(matter,actor,{id:source.id,action:'reopen',commandKey:'reopen',expectedVersion:final.revision}).request.case_id,'case1')
+    console.log('W57 ledger, keyset, Taipei, distinct weeks, median, seen and reply handoff OK')
+    const keys=new Map(),key=async(op,k,v)=>op==='get'?keys.get(k):op==='set'?keys.set(k,v):keys.delete(k)
+    const secret='synthetic-sign',gatewayKey='synthetic-gateway',gateway='https://synthetic.invalid'
+    const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048})
+    const jwk={...publicKey.export({format:'jwk'}),kid:'synthetic'}
+    const teams={id:'T',type:'message',text:'需要协助',channelData:{tenant:{id:'tenant'}},channelId:'msteams',conversation:{id:'chat'},serviceUrl:'https://teams.invalid',from:{id:'U'}}
+    const jwt=aud=>{
+      const enc=o=>Buffer.from(JSON.stringify(o)).toString('base64url')
+      const head=enc({alg:'RS256',kid:jwk.kid})+'.'+enc({iss:'https://api.botframework.com',aud,nbf:clock/1000-1,exp:clock/1000+120,serviceurl:teams.serviceUrl})
+      return 'Bearer '+head+'.'+sign('RSA-SHA256',Buffer.from(head),privateKey).toString('base64url')
+    }
+    const signed=(c,raw,extra={})=>{
+      const stamp=String(clock/1000),url=gateway+'/share/intake/'+c.id
+      return new Headers({'x-juscite-timestamp':stamp,'x-juscite-signature':createHmac('sha256',gatewayKey).update(stamp+'\n'+url+'\n').update(raw).digest('hex'),
+        'x-slack-request-timestamp':stamp,'x-slack-signature':'v0='+createHmac('sha256',secret).update('v0:'+stamp+':').update(raw).digest('hex'),...extra})
+    }
+    let lost=true,hits=0,offline=false,expireGraph=true,expireGmail=true,block
+    const http=async url=>{
+      hits++
+      if(offline)throw Error('offline')
+      if(block)await block.promise
+      const u=new URL(url)
+      if(u.hostname==='login.botframework.com')return Response.json({keys:[jwk]})
+      if(u.hostname==='files.slack.com')return new Response('original')
+      if(u.pathname.endsWith('/profile'))return Response.json({historyId:'123'})
+      if(u.pathname.endsWith('/history')){
+        if(expireGmail){expireGmail=false;return new Response(null,{status:404})}
+        return Response.json({historyId:'125',history:[{messagesAdded:[{message:{id:'G2'}}]}]})
+      }
+      if(u.hostname==='gmail.googleapis.com'){
+        if(u.pathname.endsWith('/messages'))return Response.json({messages:[{id:'G1'}]})
+        return Response.json({id:u.pathname.split('/').at(-1),threadId:'G',labelIds:['INBOX'],payload:{headers:[{name:'From',value:'client@example.invalid'}]},snippet:'hello'})
+      }
+      if(u.pathname.endsWith('/resume')&&expireGraph){expireGraph=false;return new Response(null,{status:410})}
+      const base={conversationId:'Graph',from:{emailAddress:{address:'client@example.invalid'}},bodyPreview:'graph'}
+      return Response.json({value:[{...base,id:'one'},{...base,id:'auto',internetMessageHeaders:[{name:'Auto-Submitted',value:'auto-replied'}]},
+        {...base,id:'self',from:{emailAddress:{address:'me'}}}],'@odata.deltaLink':'https://graph.microsoft.com/resume'})
+    }
+    const createChannelsFixture=()=>createChannels({db,requests:req,http,key,now,gateway,afterInsert:()=>{if(lost){lost=false;throw Error('lost_ack')}}})
+    let channels=createChannelsFixture()
+    const register=async(kind,options={})=>channels.configure(scope,{kind,secret,gatewayKey,self:'me',teamId:'team',tenant:'tenant',audience:'app',clientState:'C',record:true,clarify:true,rules:['合同'],botToken:'synthetic-bot',...options})
+    const slack=await register('slack'),team=await register('teams'),graph=await register('graph'),gmail=await register('gmail')
+    const event=async(c,data,options={})=>{
+      const raw=Buffer.from(JSON.stringify(data))
+      return channels.gatewayEvent(c.id,signed(c,raw,options),raw)
+    }
+    const body={team_id:'team',type:'event_callback',event:{type:'message',user:'u',text:'您好',ts:'01',channel:'c',files:[{name:'memo',url_private:'https://files.slack.com/x'}]}}
+    await assert.rejects(event(slack,body,{'x-slack-signature':'bad'}))
+    await assert.rejects(event(slack,body),/lost_ack/)
+    assert.equal(channels.list(scope).find(c=>c.id===slack.id).pending.length,1)
+    await event(slack,body)
+    await assert.rejects(event(slack,body),/重放/)
+    await event(slack,{...body,event:{...body.event,type:'app_mention'}})
+    assert.equal(db.prepare('SELECT count(*) n FROM intake_originals').get().n,1)
+    const inbound=db.prepare('SELECT * FROM intake_inbound WHERE channel=?').get(slack.id)
+    assert.equal(req.detail(scope,inbound.request_id).messages.length,1)
+    assert.equal(req.detail(scope,inbound.request_id).messages[0].attachments[0].revision,1)
+    await assert.rejects(event(team,teams,{authorization:jwt('wrong')}))
+    await assert.rejects(event(team,{...teams,channelData:{tenant:{id:'bad'}}},{authorization:jwt('app')}))
+    await event(team,teams,{authorization:jwt('app')})
+    await assert.rejects(event(graph,{value:[{clientState:'wrong'}]}))
+    await event(graph,{value:[{clientState:'C'}]})
+    await channels.poll(scope,graph.id)
+    await channels.poll(scope,gmail.id)
+    offline=true
+    await assert.rejects(channels.poll(scope,gmail.id))
+    assert.equal(channels.get(gmail.id).cursor,'123')
+    offline=false
+    await channels.poll(scope,gmail.id);await channels.poll(scope,gmail.id)
+    assert.equal(channels.get(gmail.id).cursor,'125')
+    assert.equal(db.prepare('SELECT count(*) n FROM intake_inbound WHERE channel=?').get(gmail.id).n,2)
+    assert.equal(db.prepare('SELECT count(*) n FROM intake_inbound WHERE channel=?').get(graph.id).n,1)
+    block=Promise.withResolvers()
+    const slow=channels.poll(scope,graph.id)
+    await assert.rejects(channels.poll(scope,graph.id),/拉取/)
+    await channels.configure(scope,{id:graph.id})
+    block.resolve();block=null
+    await assert.rejects(slow)
+    const prior=hits
+    await assert.rejects(channels.poll(scope,graph.id))
+    assert.equal(hits,prior)
+    const noGateway=createChannels({db,requests:req,http,key,now,gateway:''})
+    assert.equal((await noGateway.configure(second,{kind:'slack',secret,self:'me',teamId:'team',gatewayKey})).status,'gateway_unavailable')
+    console.log('W57 Slack, Teams, Graph, Gmail, lost acknowledgement, cursor recovery and disable OK')
+    const cases=[
+      ['reply',{text:'请提供合同日期。'},{text:''}],
+      ['record_request',{subject:'请求律师人工审查'},{subject:''}],
+      ['update_request',{targetDate:'2027-01-01'},{targetDate:'2027-02-29'}],
+      ['choose_rule',{rule:'合同'},{rule:'超范围'}]
+    ]
+    for(const [action,value,bad] of cases){
+      assert.equal(planFromInbound(action,value,['合同']).review,'required')
+      assert.throws(()=>planFromInbound(action,bad,['合同']))
+    }
+    assert.throws(()=>planFromInbound('update_request',{lawyer_notes:'不许写'},[]))
+    let planned=0,operator,hold,activated,which=0
+    const call=async(path,input,signal)=>{
+      if(path==='/v1/threads')return {id:'thread-'+(++planned)}
+      if(path.endsWith('/interrupt'))return {ok:true}
+      if(!input)return {status:'completed'}
+      assert.deepEqual(input.toolPolicy,{allow:['intake_plan_step']})
+      const threadId=path.split('/')[3],turnId='turn-'+threadId
+      if(hold){activated.resolve();await hold.promise}
+      const [action,value]=cases[which]
+      operator.step({action,data:JSON.stringify(value)},{threadId,turnId,callId:'step',signal})
+      return {turnId}
+    }
+    const makeAgent=()=>createAgent({db,requests:req,channels,now,call})
+    operator=makeAgent()
+    const proposal=(id,extra={})=>({channel:slack.id,messageId:id,confirmModel:true,...extra})
+    const incoming=(messageId,body,threadKey='c:01')=>channels.accept(channels.get(slack.id),{messageId,threadKey,sender:'u',body})
+    const nextMessage=incoming('law','能否直接解除合同？')
+    assert.equal(nextMessage.requestId,inbound.request_id)
+    hold=Promise.withResolvers();activated=Promise.withResolvers()
+    const pending=operator.plan(scope,proposal('c:01'))
+    await activated.promise
+    await assert.rejects(operator.plan(scope,proposal('law')),/前一条/)
+    hold.resolve();hold=null
+    const firstPlan=await pending
+    assert.equal(firstPlan.status,'review')
+    assert.equal(JSON.parse(firstPlan.input).attachments.length,1)
+    assert.throws(()=>operator.step({action:'reply',data:'{}'},{threadId:firstPlan.pi_thread,turnId:firstPlan.pi_turn}))
+    const review={runId:firstPlan.id,callId:'step',decision:'approve',accountId:'mail',to:'client@example.invalid',confirm:true}
+    assert.equal((await operator.review(scope,review,actor,async v=>{drafts.push(v);return {draftId:'draft-only'}})).status,'draft')
+    await assert.rejects(operator.review(scope,review,actor,async()=>assert.fail('replay')))
+    assert.equal(drafts.length,2)
+    which=1
+    const law=await operator.plan(scope,proposal('law'))
+    assert.equal(JSON.parse(law.plan)[0].action,'record_request')
+    await operator.review(scope,{...review,runId:law.id,decision:'reject'},actor)
+    assert.equal(drafts.length,2)
+    which=2
+    incoming('newer','材料补充')
+    const edited=await operator.plan(scope,proposal('newer'))
+    command(req.get(scope,inbound.request_id),'note',{note:'策略草案'})
+    await assert.rejects(operator.review(scope,{...review,runId:edited.id},actor),/律师/)
+    incoming('fourth','你好')
+    assert.equal(JSON.parse((await operator.plan(scope,proposal('fourth'))).plan)[0].action,'record_request')
+    assert.equal(planned,3)
+    which=3
+    incoming('rule','不明确','rule')
+    assert.equal(JSON.parse((await operator.plan(scope,proposal('rule'))).plan)[0].action,'choose_rule')
+    incoming('off','待人工','zero')
+    assert.equal((await operator.plan(scope,proposal('off',{confirmModel:false}))).status,'unassigned')
+    assert.equal(planned,4)
+    db.prepare("INSERT INTO intake_agent_claims VALUES(?,?,?,?)").run(slack.id,'zero',clock-1,'dead')
+    const afterLease=await operator.plan(scope,proposal('off'))
+    assert.equal(afterLease.status,'review')
+    assert.equal(deliveryState('teams','a',[{text:'请补充'},{text:'请补充'}]),'unknown')
+    for(const kind of ['gmail','graph'])assert.equal(deliveryState(kind,'stable',[{id:'stable'}]),'accepted')
+    const stopped=command(req.get(scope,inbound.request_id),'stop_asking')
+    incoming('fifth','再次请求')
+    await assert.rejects(operator.plan(scope,proposal('fifth')),/停止/)
+    assert.equal(req.get(scope,stopped.id).lawyer_notes,'策略草案')
+    operator.close();channels.close()
+    db.close();db=new DatabaseSync(file);req=createIntakeRequestsService(db,{now});channels=createChannelsFixture();operator=makeAgent()
+    assert.equal((await operator.plan(scope,proposal('c:01'))).id,firstPlan.id)
+    assert.equal(planned,5)
+    const abandoned=incoming('lease','超时线程','lease')
+    let release=Promise.withResolvers(),entered=Promise.withResolvers()
+    const staleAgent=createAgent({db,requests:req,channels,now,call:async()=>{entered.resolve();await release.promise;return {id:'obsolete'}}})
+    const staleWork=staleAgent.plan(scope,proposal('lease'))
+    await entered.promise
+    clock+=91000
+    const recovered=await operator.plan(scope,proposal('lease'))
+    release.resolve()
+    await assert.rejects(staleWork)
+    assert.equal(operator.runs(scope,abandoned.requestId)[0].plan,recovered.plan)
+    assert.equal(recovered.status,'review')
+    const interrupted=incoming('stop','请求中止','stop')
+    release=Promise.withResolvers();entered=Promise.withResolvers()
+    const job=staleAgent.plan(scope,proposal('stop'))
+    await entered.promise
+    command(req.get(scope,interrupted.requestId),'stop_asking')
+    release.resolve()
+    assert.equal((await job).status,'unassigned')
+    staleAgent.close()
+    console.log('W57 four plan actions, saved receipts, lease recovery, thread ordering, no legal auto-send OK')
+    let sessions=createInterviewsService(db,{now})
+    const owner={id:'owner',scope},formInput={...form,expiresAt:clock+86400000,questions:[
+      {id:'text',type:'text',label:'说明'},{id:'n',type:'number',label:'数量'},{id:'b',type:'boolean',label:'是否'},
+      {id:'items',type:'list',label:'事项'},{id:'hidden',type:'text',role:'party2',hidden:true,label:'专属题'},
+      {id:'private',type:'text',sensitive:true,role:'lawyer',label:'律师题'}]}
+    const formId=sessions.publish(scope,'owner',formInput).id
+    const {sessionId,token}=sessions.start(formId)
+    const person={token}
+    const invite=role=>sessions.participants(owner,{sessionId,role})
+    const other=invite('party2'),monitor=invite('observer')
+    const view=(who=owner)=>sessions.monitorState(sessionId,who)
+    const answer=(value,who=person,more={})=>sessions.answer(who,{sessionId,value,expectedRevision:view(who).revision,...more})
+    assert.equal(view().partners,0)
+    answer('');answer(null,person,{action:'withdraw',id:'text'});answer('中文')
+    sessions.presence(person,{sessionId,share:true,id:'n',value:1})
+    assert.equal(view(monitor).transient[0].transient,true)
+    answer(0);answer(false);answer(['甲','乙'])
+    assert.equal(view(monitor).answers.b,false)
+    assert.equal(view(monitor).transient.length,0)
+    assert.equal(view(monitor).current,null)
+    assert.doesNotMatch(JSON.stringify(view(monitor)),/专属题|律师题/)
+    assert.throws(()=>answer('越权'))
+    assert.throws(()=>answer('越权',monitor))
+    assert.throws(()=>sessions.chat(monitor,{sessionId}))
+    assert.throws(()=>sessions.createStash(monitor,{sessionId}))
+    const say=(who,mode,body,recipient)=>sessions.chat(who,{sessionId,scope:mode,body,recipient})
+    say(owner,'lawyers','保密')
+    say(owner,'direct','定向',other.principal)
+    say(person,'all','公开')
+    const initial=sessions.chat(other,{sessionId})
+    assert.deepEqual(initial.items.map(m=>m.body),['定向','公开'])
+    assert.deepEqual(sessions.chat(person,{sessionId}).items.map(m=>m.body),['公开'])
+    say(owner,'all','后续')
+    assert.deepEqual(sessions.chat(other,{sessionId,after:initial.after}).items.map(m=>m.body),['后续'])
+    const stash=sessions.createStash(person,{sessionId})
+    const consume=(value=stash)=>sessions.consumeStash(person,{sessionId,...value})
+    assert.throws(()=>consume({...stash,secret:'bad'}))
+    const before=db.prepare('SELECT * FROM interview_stash').get()
+    assert.doesNotMatch(JSON.stringify(before),new RegExp(stash.secret+'|中文'))
+    db.prepare('UPDATE interview_stash SET tag=zeroblob(16)').run()
+    assert.throws(()=>consume())
+    db.prepare('UPDATE interview_stash SET tag=?').run(before.tag)
+    clock+=60000
+    assert.equal(view(monitor).stale,true)
+    assert.equal(view().partners,0)
+    assert.ok(sessions.consumeStash(person,{sessionId,...stash},true).expires>stash.expires)
+    db.close();db=new DatabaseSync(file);sessions=createInterviewsService(db,{now})
+    const concurrent=await Promise.allSettled([1,2].map(()=>Promise.resolve().then(()=>consume())))
+    assert.equal(concurrent.filter(r=>r.status==='fulfilled').length,1)
+    assert.deepEqual(concurrent.find(r=>r.status==='fulfilled').value.answers,{text:'中文',n:0,b:false,items:['甲','乙']})
+    assert.throws(()=>sessions.consumeStash(person,{sessionId,...stash},true))
+    const expiring=sessions.createStash(person,{sessionId})
+    clock+=3600001
+    assert.throws(()=>consume(expiring))
+    answer('当事人二',other)
+    answer('律师答复',owner)
+    assert.doesNotMatch(JSON.stringify(view(person)),/律师答复|当事人二/)
+    const old=sessions.createStash(other,{sessionId})
+    sessions.participants(owner,{sessionId,action:'remove',principal:other.principal})
+    assert.throws(()=>view(other))
+    assert.throws(()=>sessions.chat(other,{sessionId}))
+    assert.throws(()=>sessions.consumeStash(other,{sessionId,...old}))
+    const temporary=view(person).principal
+    sessions.participants(owner,{sessionId,action:'upgrade',principal:temporary,account:'newUser'})
+    assert.throws(()=>view(person))
+    assert.equal(sessions.chat({scope,id:'newUser'},{sessionId}).items[0].sender_principal,temporary)
+    assert.equal(view().history[0].value,'')
+    assert.equal(view().history[1].withdrawn,true)
+    sessions.complete(owner,{sessionId,expectedRevision:view().revision})
+    assert.equal(view().snapshot.verified,false)
+    assert.equal(view().snapshot.definitionRevision,1)
+    assert.throws(()=>answer('禁止',owner))
+    assert.throws(()=>sessions.start(sessions.publish(scope,'owner',{...formInput,allowAnonymous:false}).id))
+    const expiredForm=sessions.publish(scope,'owner',{...formInput,expiresAt:clock+10}).id
+    clock+=1000
+    assert.throws(()=>sessions.start(expiredForm))
+    console.log('W57 questionnaire access, chat, role change, observer projection, stash crypto + restart OK')
+    const extraSession=sessions.start(formId)
+    const supplement={sessionId:extraSession.sessionId,expectedRevision:1,action:'supplement',label:'需要补充何种材料'}
+    assert.throws(()=>sessions.complete({token:extraSession.token},supplement))
+    const extraQuestion=sessions.complete(owner,supplement)
+    assert.throws(()=>sessions.complete(owner,supplement))
+    assert.equal(sessions.monitorState(extraSession.sessionId,{token:extraSession.token}).questions.at(-1).id,extraQuestion.id)
+    assert.equal(view().questions.length,formInput.questions.length)
+    const vector=new URLSearchParams({Digits:'1234',To:'+18005551212',From:'+14158675310',Caller:'+14158675310',CallSid:'CA1234567890ABCDE'})
+    assert.equal(twilioSignature('https://example.com/myapp.php?foo=1&bar=2',vector,'12345'),'L/OH5YylLD5NRKLltdqwSvS0BnU=')
+    assert.equal(twilioSignature(gateway,new URLSearchParams('Z=2&Z=1&Z=2'),'k'),createHmac('sha1','k').update(gateway+'Z1Z2').digest('base64'))
+    const slackVector=Buffer.from('token=xyzz0WbapA4vBCDEFasx0q6G&team_id=T1DC2JH3J&team_domain=testteamnow&channel_id=G8PSS9T3V&channel_name=foobar&user_id=U2CERLKJA&user_name=roadrunner&command=%2Fwebhook-collect&text=&response_url=https%3A%2F%2Fhooks.slack.com%2Fcommands%2FT1DC2JH3J%2F397700885554%2F96rGlfmibIGlgcZRskXaIFfN&trigger_id=398738663015.47445629121.803a0bc887a14d10d2c447fce8b6703c')
+    const slackHeaders=new Headers({'x-slack-signature':'v0=a2114d57b48eac39b9ad189dd8316235a7b4a8d21a10bd27519666489c69b503','x-slack-request-timestamp':'1531420618'})
+    const verifyVector=(raw,offset=0)=>verifySlack(slackHeaders,raw,'8f742231b10e8888abcd99yyyzzz85a5',1531420618000+offset)
+    verifyVector(slackVector)
+    assert.throws(()=>verifyVector(Buffer.concat([slackVector,Buffer.from(' ')])))
+    assert.throws(()=>verifyVector(slackVector,301000))
+    const phoneForm=sessions.publish(scope,'owner',{...formInput,questions:[
+      {id:'n',type:'number',label:'数量'},{id:'b',type:'boolean',label:'确认'},{id:'d',type:'date',label:'日期'},
+      {id:'file',type:'file',label:'资料'},{id:'sig',type:'signature',label:'签署'}]}).id
+    const sms=createInterviewChannels(db,sessions,{now})
+    for(const kind of ['sms','whatsapp']){
+      const prefix=kind==='sms'?'':'whatsapp:'
+      const c={id:kind,kind,config:{accountSid:'ACx',number:prefix+'+1800',formId:phoneForm},scope}
+      const url=gateway+'/share/intake/'+kind
+      let reads=0
+      const send=async(sid,text,fields={},options={})=>{
+        const params=new URLSearchParams({To:c.config.number,From:prefix+'+1234',Body:text,MessageSid:sid,AccountSid:'ACx',NumMedia:'0',...fields})
+        const headers=new Headers({'content-type':'application/x-www-form-urlencoded','x-twilio-signature':twilioSignature(options.url||url,params,options.key||secret),'x-juscite-timestamp':String(Math.floor(clock/1000)+(options.delta||0))})
+        return (await sms.receive(c,url,headers,Buffer.from(params.toString()),secret,async()=>{reads++;return Buffer.from('synthetic')})).text()
+      }
+      await assert.rejects(send('s0','help',{}, {url:url+'?q=1'}))
+      await assert.rejects(send('s0','help',{}, {key:'wrong'}))
+      await assert.rejects(send('s0','help',{AccountSid:'ACy'}))
+      const before=db.prepare('SELECT count(*) n FROM interview_sessions').get().n
+      db.exec("CREATE TRIGGER abort_receipt BEFORE INSERT ON sms_inbound BEGIN SELECT RAISE(ABORT,'synthetic rollback');END")
+      await assert.rejects(send('s0','help'),/synthetic rollback/)
+      db.exec('DROP TRIGGER abort_receipt')
+      assert.equal(db.prepare('SELECT count(*) n FROM interview_sessions').get().n,before)
+      const response=await send('s0','help')
+      assert.match(response,/back/)
+      assert.equal(await send('s0','help'),response)
+      await assert.rejects(send('s0','0'))
+      assert.match(await send('s1','0'),/确认/)
+      assert.match(await send('s2','false'),/日期/)
+      assert.match(await send('s3','back'),/确认/)
+      assert.match(await send('s4','?'),/确认/)
+      assert.match(await send('s5','true',{}, {delta:-30}),/未推进/)
+      assert.match(await send('s6','否'),/日期/)
+      assert.match(await send('s7','2026-02-29'),/重试/)
+      assert.match(await send('s8','2026-02-28'),/资料/)
+      await assert.rejects(send('s9','',{NumMedia:'1',MediaUrl0:'https://example.invalid/ME1'}))
+      assert.equal(reads,0)
+      const path='https://api.twilio.com/2010-04-01/Accounts/ACx/Messages/s9/Media/ME'
+      const files={NumMedia:'2',MediaUrl0:path+'1',MediaUrl1:path+'2',MediaContentType0:'image/png',MediaContentType1:'image/jpeg'}
+      assert.match(await send('s9','',files),/网页端/)
+      await send('s9','',files)
+      assert.equal(reads,2)
+      const phoneSession=db.prepare('SELECT session_id FROM sms_sessions WHERE channel=?').get(c.id).session_id
+      const saved=sessions.monitorState(phoneSession,owner)
+      assert.equal(saved.answers.n,0);assert.equal(saved.answers.b,false);assert.equal(saved.answers.file.length,2)
+      const ref=saved.answers.file[0]
+      assert.throws(()=>sessions.download(owner,{sessionId,fileId:ref.id,revision:ref.revision}))
+      assert.match(await send('s10','exit'),/退出/)
+      assert.throws(()=>sessions.monitorState(phoneSession,owner))
+      assert.match(await send('s11','skip'),/确认/)
+    }
+    console.log('W57 supplemental questions, official vectors, SMS/WhatsApp, MMS binding + stale replay OK')
+  }finally{db.close();await rig.close()}
+})

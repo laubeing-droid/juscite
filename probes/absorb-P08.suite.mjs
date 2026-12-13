@@ -770,9 +770,9 @@ section('P08-W06', '案件域复查与三份方法迁移（缺失日程复查/�
     for (const needle of ['data-case-coverage', 'data-renewal-window', 'data-leave-register', 'data-docket-watch']) {
       assert.ok(built.includes(needle), `新区块进产物：${needle}`);
     }
-    assert.equal(built.split('register({ name: "sidebar.pages"').length - 1, 9, '案件既有 9 个入口不增减');
+    assert.equal(built.split('register({ name: "sidebar.pages"').length - 1, 11, '案件既有 11 个入口不增减');
     assert.deepEqual([...built.matchAll(/register\(\{ name: "sidebar.pages", key: "([^"]+)"/g)].map(m => m[1]),
-      ['juscite-cases-workbench', 'case-notes', 'case-leads', 'case-consultations', 'case-nonlit', 'case-parties', 'contract-tables', 'case-mail', 'case-couriers']);
+      ['juscite-cases-workbench', 'case-notes', 'case-leads', 'case-consultations', 'case-nonlit', 'case-parties', 'contract-tables', 'case-intake-board', 'case-interviews', 'case-mail', 'case-couriers']);
     for (const needle of ['calendar-coverage', 'renewals/grade', '/leave/remind', 'deadline-leads/confirm']) {
       assert.ok(built.includes(needle), `客户端调用 ${needle} 进产物`);
     }

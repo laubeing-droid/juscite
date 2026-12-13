@@ -135,15 +135,15 @@ console.log('[p113] M 挂载段');
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
   check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 7, calcTools.sort().join(','));
-  check('M4/出线面', 'calc 七工具名称唯一，14 包共 217 个工具',
-    [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 217 && new Set(externalNames).size === 217,
+  check('M4/出线面', 'calc 七工具名称唯一，14 包共 218 个工具',
+    [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 218 && new Set(externalNames).size === 218,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1202 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1202 &&
+  check('M6/计算HTTP面', '14 包 1237 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1237 &&
     ['documents/list', 'documents/read', 'documents/find', 'documents/locate', 'browser', 'computer-use/status'].every((path) =>
       host.connectionFetchRoutesList().some((r) => r.path === '/api/juscite-workspace/' + path)) && calcRoutes.length === 43 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources',
       'finance/setup', 'dunning/original', 'dunning/stages', 'dunning/status', 'dunning/draft', 'dunning/events', 'dunning/review', 'invoices/pools', 'invoices/grant', 'invoices/templates', 'invoices/next', 'invoices/tax', 'invoices/state', 'invoices/original', 'invoices', 'invoices/export', 'bank/import/preview', 'invoices/preview', 'finance/import/cancel', 'bank/import/confirm', 'invoices/confirm', 'bank/txns', 'bank/writeoff/propose', 'bank/apply', 'bank/writeoff/confirm', 'fee-scales', 'fee-scales/save', 'tools-catalog'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),

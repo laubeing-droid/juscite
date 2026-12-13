@@ -40,6 +40,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NamedApiError } from './index.js'
+import {mountCollaboration} from './interview-collaboration.js'
+import {mountGuest} from './interview-guest.js'
 
 const workerPath = fileURLToPath(new URL('./interview-worker.py', import.meta.url))
 
@@ -105,7 +107,7 @@ const resolveWorkerPython = () => {
  *   db=cases registry 同库句柄；apiRoute/json=cases/index.js apply() 现惯例；
  *   cases=registry store（caseRoot 定位会话文件区、get 校验案件、appendAudit 审计）。
  */
-export function mountInterviews(ctx, { db, apiRoute, json, cases }) {
+export function mountInterviews(ctx, { db, apiRoute, json, cases, comms }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS interview_files (
       session_id TEXT NOT NULL,
@@ -384,6 +386,11 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases }) {
    * 与 evRoute/intake 同惯例。 */
   const route = (path, methods, handler) => apiRoute(path, methods, async (request) => {
     try {
+      if (comms && path.startsWith('/interviews/')) {
+        const session = request.method==='POST' ? (await request.clone().json())?.session : new URL(request.url).searchParams.get('session')
+        if (typeof session==='string' && db.prepare('SELECT 1 FROM interview_sessions WHERE id=?').get(session.trim()))
+          throw new NamedApiError('interview_forbidden','协作问卷须使用本人角色凭据',403)
+      }
       const value = await handler(request)
       return value instanceof Response ? value : json(value)
     } catch (error) {
@@ -813,9 +820,12 @@ export function mountInterviews(ctx, { db, apiRoute, json, cases }) {
     return { ok: true, id: row.id, status: 'rejected', revision: leaseRow(row.session_id)?.revision ?? null }
   })
 
+  const service=comms && mountCollaboration(comms)
+  if(service)mountGuest(apiRoute,service)
   ctx.effect(() => () => {
     for (const job of jobs.values()) {
       try { job.child.kill() } catch { /* 已退出 */ }
     }
   })
+  return service
 }
