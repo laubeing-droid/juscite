@@ -22558,6 +22558,47 @@ function createWikiRoutes(deps) {
 function createCorpusVoteRoutes(deps) {
 	const app = new Hono();
 	const { raw, wikiService } = deps;
+	raw.exec(`CREATE TABLE IF NOT EXISTS wiki_group(
+		id TEXT PRIMARY KEY,service_id TEXT NOT NULL,tenant TEXT NOT NULL,creator TEXT NOT NULL,
+		name TEXT NOT NULL,note TEXT NOT NULL,created_at INTEGER NOT NULL);
+		CREATE TABLE IF NOT EXISTS wiki_group_member(group_id TEXT NOT NULL,wiki_id TEXT NOT NULL,
+		PRIMARY KEY(group_id,wiki_id));`);
+	app.post("/wiki-groups", async c => {
+		const service = extractServiceId(c.req.header("x-tdai-service-id"));
+		const {tenant,principal,action,id,name,note,add,remove} = await c.req.json();
+		if (!service || !tenant || !principal) return c.json(wrapError(400,"identity required"),400);
+		if (action === "catalog") {
+			const rows = raw.prepare(`SELECT wiki_id,name,status,version,source_type FROM knowledge_wiki
+				WHERE service_id=? AND team_id='local' AND deleted_at IS NULL
+				AND (visibility='team' OR owner_user_id=?) ORDER BY wiki_id`).all(service,principal);
+			return c.json(wrapOk({items:rows.map(row=>({...row,indexReady:deps.wikiMgr.get(row.wiki_id)?.status==="ready"}))}));
+		}
+		const members = raw.prepare("SELECT wiki_id FROM wiki_group_member WHERE group_id=? ORDER BY wiki_id");
+		if (action === "list") {
+			const rows = raw.prepare("SELECT id,name,note,creator FROM wiki_group WHERE service_id=? AND tenant=? ORDER BY created_at").all(service,tenant);
+			return c.json(wrapOk({groups:rows.map(row=>({id:row.id,name:row.name,note:row.note,editable:row.creator===principal,
+				members:members.all(row.id).map(item=>item.wiki_id)}))}));
+		}
+		if (action === "create") {
+			raw.prepare("INSERT INTO wiki_group VALUES(?,?,?,?,?,?,?)").run(id,service,tenant,principal,name,note,Date.now());
+		} else {
+			const group = raw.prepare("SELECT id FROM wiki_group WHERE id=? AND service_id=? AND tenant=? AND creator=?").get(id,service,tenant,principal);
+			if (!group) return c.json(wrapError(403,"group unavailable"),403);
+			raw.exec("BEGIN IMMEDIATE");
+			try {
+				if (action === "rename") raw.prepare("UPDATE wiki_group SET name=?,note=? WHERE id=?").run(name,note,id);
+				else if (action === "delete") {
+					raw.prepare("DELETE FROM wiki_group_member WHERE group_id=?").run(id);
+					raw.prepare("DELETE FROM wiki_group WHERE id=?").run(id);
+				} else if (action === "members") {
+					for (const wiki of remove) raw.prepare("DELETE FROM wiki_group_member WHERE group_id=? AND wiki_id=?").run(id,wiki);
+					for (const wiki of add) raw.prepare("INSERT OR IGNORE INTO wiki_group_member VALUES(?,?)").run(id,wiki);
+				} else throw new Error("unknown wiki group operation");
+				raw.exec("COMMIT");
+			} catch (error) { raw.exec("ROLLBACK");throw error; }
+		}
+		return c.json(wrapOk({id}));
+	});
 	const VOTE_VALUES = new Set(["up", "down"]);
 	const voteIds = (c, principal, wikiId) => {
 		const serviceId = extractServiceId(c.req.header("x-tdai-service-id"));
@@ -24687,7 +24728,7 @@ function createApp() {
 		publicBaseUrl: config.publicBaseUrl
 	}));
 	// P14-W71: corpus votes（同 KS DB 小表 corpus_votes；挂载无 prefix 同 auto-sync 形）。
-	api.route("/", createCorpusVoteRoutes({ raw, wikiService: knowledgeModule.wikiService }));
+	api.route("/", createCorpusVoteRoutes({ raw, wikiService: knowledgeModule.wikiService, wikiMgr: knowledgeModule.wikiMgr }));
 	api.route("/code-graph", createCodeGraphRoutes({
 		cgService: knowledgeModule.cgService,
 		instancePool: knowledgeModule.instancePool,

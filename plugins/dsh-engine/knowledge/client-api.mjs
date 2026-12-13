@@ -66,7 +66,8 @@ async function readBody(request) {
  * @param {import('./ks-host.mjs').KsHost} ks KS sidecar 托管柄。
  * @returns {Array<{path: string, methods: string[], requestBody: 'buffered', fetch: (request: Request) => Promise<Response>}>}
  */
-export function knowledgeClientRoutes(ks, materials) {
+import {library} from './qa/groups.js';
+export function knowledgeClientRoutes(ks, materials, qa) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -301,9 +302,11 @@ export function knowledgeClientRoutes(ks, materials) {
     return json({ ok: true, corpus_id: wikiId, up: data.up, down: data.down, score: data.score, note: '使用反馈，不代表权威或现行有效' });
   });
 
-  const materialRoute = handler => async request => {
+  const materialRoute = (handler, enforceOrigin=false) => async request => {
     try {
       const body = await readBody(request);
+      if(enforceOrigin&&request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
+        return json({ok:false,error:'origin_rejected'},403);
       const value = await handler(body, { signal: request.signal, deadlineAt: body.deadlineAt, headers: request.headers });
       request.signal.throwIfAborted();
       return json({ ok: true, ...value });
@@ -316,6 +319,13 @@ export function knowledgeClientRoutes(ks, materials) {
     }
   };
   return [
+    ...(qa ? [
+      route('/qa',materialRoute(qa,true)),
+      route('/citations/detail',materialRoute((input,hook)=>qa({...input,action:'detail'},hook),true)),
+      route('/groups',materialRoute((input,hook)=>library(ks,input,hook),true)),
+      route('/groups/members',materialRoute((input,hook)=>library(ks,input,hook,'members'),true)),
+      route('/groups/search',materialRoute((input,hook)=>library(ks,input,hook,'search'),true))
+    ] : []),
     ...(materials ? [
       route('/materials/calr',materialRoute(async (body,hook)=>{
         let tenant='local';

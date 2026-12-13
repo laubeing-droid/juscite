@@ -84,12 +84,29 @@ function readingOrderedTextContent(textContent: PdfTextContent, viewport: PdfRen
   return { ...textContent, items: order.map((index) => items[index]!) }
 }
 
+type SourceRect = { x:number; y:number; width:number; height:number; pageWidth:number; pageHeight:number; space:'image'|'pdf' }
+
+export function sourceOverlay(r:SourceRect, viewport:PdfRenderedPage['viewport']): React.CSSProperties {
+  const [left,bottom,right,top] = viewport.viewBox
+  // 版面识别使用已按页旋转的原图像素。数字文本框来自未旋转 PDF 原页左上角。
+  const x=(v:number)=>left+v*(right-left)/r.pageWidth
+  const y=(v:number)=>top-v*(top-bottom)/r.pageHeight
+  const [x1,y1,x2,y2]=r.space==='image'
+    ? [r.x*viewport.width/r.pageWidth,r.y*viewport.height/r.pageHeight,
+      (r.x+r.width)*viewport.width/r.pageWidth,(r.y+r.height)*viewport.height/r.pageHeight]
+    : viewport.convertToViewportRectangle([x(r.x),y(r.y),x(r.x+r.width),y(r.y+r.height)])
+  return {position:'absolute',background:'#ffc10755',outline:'1px solid #cd7600',
+    left:Math.min(x1,x2)*100/viewport.width+'%',top:Math.min(y1,y2)*100/viewport.height+'%',
+    width:Math.abs(x2-x1)*100/viewport.width+'%',height:Math.abs(y2-y1)*100/viewport.height+'%'}
+}
+
 function PdfSelectablePage({
   page,
   fileName,
   onAskAI,
-  citation
+  citation, rects
 }: {
+  rects?: SourceRect[]
   page: PdfRenderedPage
   fileName: string
   onAskAI?: (selection: PdfTextSelection) => void
@@ -257,6 +274,7 @@ function PdfSelectablePage({
           {citationRects.map((rect, index) => (
             <span key={index} data-pdf-citation-highlight className="absolute rounded-sm bg-green-400/40 mix-blend-multiply" style={rect} />
           ))}
+          {rects?.map((r,i)=><div key={i} data-source-rect="" style={sourceOverlay(r,page.viewport)} />)}
           {highlights.flatMap((highlight) => highlight.rects.map((rect, index) => (
             <span
               key={`${highlight.id}_${index}`}
@@ -374,6 +392,7 @@ export async function extractPdfTextFromBase64(base64Content: string, maxChars =
 type Props = {
   sourceId?: string
   revision?: string | number
+  rects?: SourceRect[]
   initialPage?: number
   initialQuote?: string
   endPage?: number
@@ -384,7 +403,7 @@ type Props = {
   citation?: PdfCitation
 }
 
-export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation,initialPage,initialQuote,endPage,sourceId,revision}: Props): ReactElement {
+export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation,initialPage,initialQuote,endPage,sourceId,revision,rects}: Props): ReactElement {
   const selectedPage = initialPage ?? pageNumber
   const targets=useMemo(()=>initialQuote?.split('[[PAGE_BREAK]]').map(quote=>({quote,verify:locatePageQuote})),[initialQuote])
   const containerRef = useRef<HTMLDivElement>(null)
@@ -416,6 +435,9 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
 
   useEffect(() => {
     let cancelled = false
+    let task: ReturnType<typeof pdfjsLib.getDocument> | undefined
+    let painting: ReturnType<pdfjsLib.PDFPageProxy['render']> | undefined
+    let surface: HTMLCanvasElement | undefined
     const renderPdf = async (): Promise<void> => {
       if (!base64Content) return
       const w = selectedPage === undefined ? renderWidthRef.current : selectedWidth
@@ -427,13 +449,14 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
       let pdf: pdfjsLib.PDFDocumentProxy | null = null
       const textLayerPromises: Promise<void>[] = []
       try {
-        pdf = await withTimeout(
-          pdfjsLib.getDocument({
+        task = pdfjsLib.getDocument({
             data: base64ToBytes(base64Content),
             cMapUrl: `${PDFJS_ASSET_BASE_URL}cmaps/`,
             cMapPacked: true,
             standardFontDataUrl: `${PDFJS_ASSET_BASE_URL}standard_fonts/`
-          }).promise,
+          })
+        pdf = await withTimeout(
+          task.promise,
           PDF_RENDER_TIMEOUT_MS,
           'PDF 加载超时'
         )
@@ -451,6 +474,7 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
             setRenderingMore(true)
           }
           const page = await withTimeout(pdf.getPage(pageNumber), PDF_RENDER_TIMEOUT_MS, `第 ${pageNumber} 页读取超时`)
+          if (cancelled) break
           const baseViewport = page.getViewport({ scale: 1 })
           const scale = w / baseViewport.width
           const viewport = page.getViewport({ scale })
@@ -463,8 +487,10 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
           canvas.style.width = `${viewport.width}px`
           canvas.style.height = `${viewport.height}px`
           context.setTransform(ratio, 0, 0, ratio, 0, 0)
+          surface = canvas
+          painting = page.render({ canvas, canvasContext: context, viewport })
           await withTimeout(
-            page.render({ canvas, canvasContext: context, viewport }).promise,
+            painting.promise,
             PDF_RENDER_TIMEOUT_MS,
             `第 ${pageNumber} 页渲染超时`
           )
@@ -478,6 +504,7 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
             textContent: null,
             viewport
           }
+          canvas.width=canvas.height=0
           setPages((prev) => [...prev, renderedPage])
           setLoading(false)
 
@@ -499,7 +526,9 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
         if (!cancelled) setError(err instanceof Error ? err.message : 'PDF 预览渲染失败')
       } finally {
         await Promise.allSettled(textLayerPromises)
-        if (pdf) void pdf.destroy()
+        if(surface)surface.width=surface.height=0
+        if (!cancelled) void task?.destroy()
+        task=undefined
         if (!cancelled) setLoading(false)
         if (!cancelled) setRenderingMore(false)
       }
@@ -507,6 +536,8 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
     void renderPdf()
     return () => {
       cancelled = true
+      painting?.cancel()
+      void task?.destroy()
     }
   }, [base64Content, selectedPage, selectedWidth, sourceId, revision, targets, endPage])
 
@@ -532,6 +563,7 @@ export function PdfJsPreview({base64Content,fileName,onAskAI,pageNumber,citation
               key={JSON.stringify([sourceId,revision,page.pageNumber])}
               page={page}
               fileName={fileName}
+              rects={rects}
               onAskAI={onAskAI}
               citation={targets?.[page.pageNumber-(selectedPage??1)]??citation}
             />

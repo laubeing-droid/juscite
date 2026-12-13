@@ -5418,3 +5418,503 @@ section('P05-W11','本案检索扩展、一次审阅、取消与分区缺口',as
     await svc.close()
   }
 })
+
+section('P05-W12','知识库问答、引用定位与多库作答',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync,readdirSync,mkdirSync,unlinkSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {setTimeout:wait}=await import('node:timers/promises')
+  const seen=[],gates=[]
+  let mode='ok',cancelled=false,denyAction=''
+  const rig=await absorbRig({prefix:'k12-',plugins:['cases','workspace','knowledge','docs'],domain:'knowledge',toolOwner:'juscite.bridge.juscite-knowledge',
+    assertOutbound:domain=>{assert.equal(domain,'pi-model-provider');gates.push(domain)},
+    modelTextComplete:async input=>{
+      seen.push(input)
+      if(mode==='fail')throw Error('synthetic')
+      if(mode==='hang')return new Promise((_,reject)=>input.signal.addEventListener('abort',()=>{cancelled=true;reject(input.signal.reason)},{once:true}))
+      return {text:mode==='miss'?'自拟意见「凭据已修订」[来源1]':'合成结论「凭据已收讫」[来源1]，推断待核',usage:{totalTokens:13},model:input.model}
+    },extra:async(req,res,url)=>{
+      if((denyAction&&url.pathname.endsWith('juscite-cases/access/check'))||req.headers.cookie&&url.pathname.startsWith('/v1/dsh/plugin-api/')){
+        const chunks=[]
+        for await(const data of req)chunks.push(data)
+        const body=Buffer.concat(chunks).toString()
+        if(denyAction&&JSON.parse(body||'{}').action===denyAction){
+          res.writeHead(403,{'content-type':'application/json'});res.end(JSON.stringify({error:'access_denied'}));return true
+        }
+        const route=rig.host.connectionFetchResolve(url.pathname.slice('/v1/dsh/plugin-api'.length))
+        const r=await route.fetch(new Request(url,{method:req.method,headers:req.headers,body:body||undefined}))
+        res.writeHead(r.status,{'content-type':'application/json'})
+        res.end(await r.text())
+        return true
+      }
+      if(!url.pathname.startsWith('/v1/threads/'))return false
+      const thread=rig.store.getThread(url.pathname.split('/').at(-1))
+      res.writeHead(200,{'content-type':'application/json'})
+      res.end(JSON.stringify({id:thread.id,caseId:thread.case_id,turns:rig.store.listTurnsOfThread(thread.id)}))
+      return true
+    }})
+  try{
+    const {api,request}=rig
+    const make=async title=>(await api('/workbench/save',{case_type:'civil_first',our_role:'原告',case_status:'draft',amount_cents:0,title,party:'合成甲'},'cases')).case.id
+    const caseId=await make('合成甲案'),other=await make('合成乙案')
+    const qa=(action,fields={})=>api('/qa',{caseId,action,...fields})
+    const folder=join(process.env.JUSCITE_CASES_REGISTRY_ROOT,caseId)
+    mkdirSync(folder,{recursive:true})
+    const register=async(name,text,profile)=>{
+      writeFileSync(join(folder,name),text)
+      const info=(await qa('refresh')).items.find(i=>i.title===name)
+      assert.ok(info)
+      const job=await qa('parse',info)
+      for(let n=0;n<240;n++){
+        const ready=(await qa('list')).items.find(i=>i.document===info.document&&i.revision===info.revision)
+        if(ready)return {info,...await qa('publish',{...ready,profile})}
+        const status=await api('/materials/job?id='+job.jobId,undefined,'workspace')
+        if(['failed','partial','cancelled'].includes(status.job?.status))assert.fail(JSON.stringify(status).slice(-1000))
+        await wait(200)
+      }
+      assert.fail('publication timeout')
+    }
+    const first=await register('合成.txt',Array.from({length:150},(_,i)=>i?'第'+i+'项支付明细':'原告张三，凭据已收讫。').join('\n'))
+    assert.equal(first.indexedChunks,150)
+    const documentIds=[first.documentId]
+    const preview=async(fields={})=>(await qa('preview',{query:'凭据',model:'synthetic',documentIds,...fields})).message
+    const start=message=>qa('start',{messageId:message.id,messages:message.messages,model:message.model,ticket:message.ticket,confirmed:true})
+    const draft=await preview()
+    assert.ok(draft.ticket,JSON.stringify(draft).slice(0,1100))
+    const answer=(await start(draft)).message
+    assert.equal(answer.status,'completed',JSON.stringify(answer).slice(-800))
+    assert.equal(answer.binding.quotes[0].verified,true)
+    console.log('PASS real owner, indexing, reviewed prompt and exact quote')
+
+
+    assert.deepEqual(seen[0].messages,draft.messages)
+    assert.equal(gates.length,1)
+    assert.equal(seen[0].toolPolicy,'none')
+    assert.equal(seen[0].memoryPolicy,'none')
+    assert.doesNotMatch(JSON.stringify(seen[0].messages),/张三|合成乙案|未选他案/)
+    assert.match(JSON.stringify(draft.messages),/姓名-1/)
+    assert.equal(answer.usage.totalTokens,13)
+    await assert.rejects(start(draft),/qa_review_required/)
+    assert.equal(seen.length,1)
+    assert.equal((await preview({query:'星际量子光子'})).status,'no_hits')
+    assert.equal((await request('/qa',{caseId:other,action:'get',messageId:answer.id})).status,404)
+    const db=new DatabaseSync(join(process.env.DSH_HOME,'data','dsh-plugins','knowledge','data','material-index.db'))
+    try{
+      db.prepare("INSERT INTO knowledge_documents(id,case_id,title,status,source_type,created_at,updated_at)VALUES(?,?,?,'pending','file',1,1)").run('unready',caseId,'待处理')
+      const pending=await preview({documentIds:['unready']})
+      assert.equal(pending.status,'indexing')
+      assert.equal(pending.ticket,undefined)
+      db.prepare("INSERT INTO knowledge_chunks(id,document_id,case_id,index_version,chunk_index,content,chunk_type,created_at) VALUES('staged',?,?,'unused',998,'未发布','file',1)").run(first.documentId,caseId)
+    }finally{db.close()}
+    const p1=await qa('scan',{documentIds})
+    assert.equal(p1.items.length,120)
+    assert.equal(p1.coverage.complete,false)
+    const p2=await qa('scan',{cursor:p1.cursor})
+    assert.equal(p2.coverage.complete,true)
+    assert.equal(p2.coverage.consumed,150)
+    assert.equal(new Set([...p1.items,...p2.items].map(i=>i.chunkId)).size,150)
+    assert.deepEqual(await qa('scan',{cursor:p1.cursor}),p2)
+    await assert.rejects(qa('scan',{cursor:'forged'}),/scope_cursor_invalid/)
+    mode='miss'
+    const missed=(await start(await preview())).message
+    assert.equal(missed.binding.quotes[0].verified,false)
+    assert.match(missed.binding.label,/待核/)
+    assert.match(missed.answer,/自拟意见/)
+    assert.equal((await qa('save',{messageId:missed.id,answer:'空「」[来源1]'})).message.binding.quotes[0].verified,false)
+    mode='fail'
+    const failed=(await start(await preview())).message
+    assert.equal(failed.status,'failed')
+    assert.ok(failed.error&&failed.sources[0].text)
+    mode='hang'
+    const stopped=await preview()
+    await qa('save',{messageId:stopped.id,answer:'合成原草稿'})
+    const before=seen.length
+    const attempt=start(stopped)
+    for(let i=0;i<300&&seen.length===before;i++)await wait(20)
+    await qa('stop',{messageId:stopped.id})
+    const ended=(await attempt).message
+    assert.ok(cancelled)
+    assert.equal(ended.status,'cancelled')
+    assert.equal(ended.answer,'合成原草稿')
+    mode='ok'
+    const approval=await preview()
+    await assert.rejects(start({...approval,messages:[]}),/qa_review_required/)
+    const args={query:'凭据',caseId,scope:'selected',documentIds}
+    const owner='juscite.bridge.juscite-knowledge'
+    const declaration=rig.host.moduleHost().toolsOf(owner).find(t=>t.name==='agent_current_case_retrieval')
+    rig.store.createThread({id:'ks_q_thread',title:'合成测试',status:'idle',mode:'agent',case_id:caseId})
+    rig.store.createTurn({id:'ks_q_turn',thread_id:'ks_q_thread',status:'running'})
+    const execute=arg=>declaration.run(arg,{threadId:'ks_q_thread',turnId:'ks_q_turn',callId:'ks_q_call',mode:'agent'})
+    const retrieved=await execute(args)
+    assert.doesNotMatch(JSON.stringify(retrieved),/张三/)
+    assert.ok(retrieved.routes.pathCounts)
+    assert.ok(retrieved.items[0].revision)
+    assert.equal(retrieved.items[0].documentId,first.documentId)
+    await assert.rejects(execute({...args,caseId:other}))
+    assert.equal((await api('/materials/search',{caseId:other,query:'凭据',scope:'current_case'})).items.length,0)
+    const detail=m=>api('/citations/detail',{caseId,messageId:m.id,citationId:m.sources[0].id})
+    assert.match((await detail(answer)).content,/凭据已收讫/)
+    const second=await register('合成.txt','第二版凭据已收讫。')
+    assert.equal(second.documentId,first.documentId)
+    await assert.rejects(qa('scan',{cursor:p1.cursor}),/scope_revision_changed/)
+    await assert.rejects(start(approval),/scope_revision_changed/)
+    const newAnswer=(await start(await preview())).message
+    assert.match((await detail(newAnswer)).content,/第二版/)
+    assert.doesNotMatch((await detail(answer)).content,/第二版/)
+    assert.notEqual(answer.sources[0].sourceRevision,newAnswer.sources[0].sourceRevision)
+    console.log('PASS access, cancellation, model errors, cross-thread, scope cursor and two revisions')
+
+
+    const dir=join(process.env.DSH_HOME,'data','dsh-plugins','knowledge','data')
+    const ks=async(path,body)=>{
+      const ready=readdirSync(dir).find(f=>f.startsWith('.ks-ready-'))
+      const port=Number(readFileSync(join(dir,ready),'utf8'))
+      const r=await fetch('http://127.0.0.1:'+port+'/v3/wiki/'+path,{method:'POST',
+        headers:{'content-type':'application/json','x-tdai-service-id':'juscite'},body:JSON.stringify({team_id:'local',...body})})
+      const result=await r.json()
+      assert.equal(result.code,0,JSON.stringify(result))
+      return result.data
+    }
+    const books=[]
+    for(const title of ['专著甲','评论乙','尚未蒸馏','空库']){
+      const {wiki_id}=await ks('create',{name:title})
+      books.push(wiki_id)
+      if(books.length<=2){
+        await ks('raw/write',{wiki_id,files:[{filename:'book.txt',encoding:'utf8',content:'合成原文'+title+'第十七页'}]})
+        await ks('page/write',{wiki_id,pages:[{ref:'a',content:'---\ntitle: 同名资料\nbook: '+title+'\nauthor: 合成作者\npage: 17\nedition: 第一版\nkind: 观点\nsources: ["book.txt"]\n---\n\n证据调查 证据调查 ALPHA107 [[b]]'},
+          {ref:'b',content:'---\ntitle: 关联页\n---\n\n盘点'}]})
+      }else if(books.length===4)await ks('page/write',{wiki_id,pages:[{ref:'empty',content:'隔离材料'}]})
+    }
+    const change=(sql,...args)=>{const db=new DatabaseSync(join(dir,'knowledge.db'));try{return db.prepare(sql).run(...args)}finally{db.close()}}
+    for(const i of [0,1,3])change("UPDATE knowledge_wiki SET status='ready',version=7 WHERE wiki_id=?",books[i])
+    await rig.reopen()
+    const failedLib=(await ks('create',{name:'断开的合成索引'})).wiki_id
+    change("UPDATE knowledge_wiki SET status='ready' WHERE wiki_id=?",failedLib)
+    const query='ALPHA107'
+    const mixed=await api('/groups/search',{wikiIds:[books[0],failedLib],query})
+    assert.equal(mixed.collections[0].state,'matched')
+    assert.equal(mixed.collections[1].state,'failed')
+    assert.equal(mixed.complete,false)
+    const q={wiki_id:books[0],query,hop:0,limit:5}
+    const direct=await api('/search',q),deep=await api('/search',{...q,hop:1})
+    console.log('KS counts',direct.results.map(v=>v.path),deep.results.map(v=>v.path))
+    assert.equal(direct.results.length,1)
+    assert.ok(deep.results.some(v=>v.path===direct.results[0].path&&v.hop===0))
+    assert.ok(deep.results.some(v=>v.hop===1))
+    const tool=await rig.tool('knowledge_search',q)
+    assert.deepEqual(tool.results,direct.results)
+    const pages=await api('/pages/read',{wiki_id:books[0],refs:[direct.results[0].path,'missing']})
+    assert.match(pages.items[0].content,/合成作者/)
+    assert.equal(pages.items[1].not_found,true)
+    const raw=await api('/raw/read',{wiki_id:books[0],filenames:['book.txt','none.txt']})
+    assert.match(Buffer.from(raw.items[0].content,'base64').toString('utf8'),/专著甲/)
+    assert.equal(raw.items[1].not_found,true)
+    const {id:groupId}=await api('/groups',{action:'create',name:'合成组',note:'本机范围'})
+    await api('/groups/members',{groupId,add:books})
+    const groupQuery={groupId,query,priority:[books[1]]}
+    const {collections}=await api('/groups/search',groupQuery)
+    console.log('GROUPS',collections.map(c=>[c.name,c.state,c.hits[0]?.book]))
+    assert.equal(collections[0].name,'评论乙')
+    assert.equal(collections.filter(c=>c.state==='matched').length,2)
+    assert.equal(collections.find(c=>c.wiki_id===books[2]).state,'unindexed')
+    assert.equal(collections.find(c=>c.wiki_id===books[3]).state,'empty')
+    assert.equal(collections[0].hits[0].page,'17')
+    assert.equal(collections[0].hits[0].author,'合成作者')
+    const byTool=await rig.tool('wiki_group',{query,groupId})
+    assert.equal(byTool.collections.length,4)
+    const wiki=(await qa('preview',{query,groupId,documentIds:[]})).message
+    assert.equal(wiki.sources.length,2)
+    for(const s of wiki.sources){
+      const source=await api('/citations/detail',{caseId,messageId:wiki.id,citationId:s.id})
+      assert.ok(source.originals[0].content.includes(s.book))
+    }
+    change("UPDATE knowledge_wiki SET visibility='private',owner_user_id='elsewhere' WHERE wiki_id=?",books[1])
+    const narrowed=await api('/groups/search',groupQuery)
+    assert.equal(narrowed.collections.length,3)
+    assert.ok(!JSON.stringify(narrowed).includes(books[1]))
+    assert.equal((await request('/qa',{caseId,action:'get',messageId:wiki.id})).status,403)
+    const visible=(await api('/groups',{action:'list'})).groups[0]
+    assert.equal(visible.members.length,3)
+    assert.equal(Object.hasOwn(visible,'count'),false)
+    await api('/groups/members',{groupId,remove:[books[3]]})
+    assert.equal((await request('/groups/members',{groupId,remove:[books[1]]})).status,403)
+    await api('/groups',{action:'rename',groupId,name:'新组'})
+    change("UPDATE knowledge_wiki SET visibility='team' WHERE wiki_id=?",books[1])
+    assert.ok((await api('/groups',{action:'list'})).groups[0].members.includes(books[1]))
+    await ks('raw/write',{wiki_id:books[0],files:[{filename:'book.txt',encoding:'utf8',content:'换版待核'}]})
+    await assert.rejects(api('/citations/detail',{caseId,messageId:wiki.id,citationId:wiki.sources.find(s=>s.wiki_id===books[0]).id}),/wiki_version_unavailable|wiki_unavailable/)
+    await api('/groups',{action:'delete',groupId})
+    assert.equal((await api('/groups',{action:'list'})).groups.length,0)
+    assert.deepEqual((await api('/search',q)).results,direct.results)
+    console.log('PASS KS hop, raw and pages, collections, group isolation and changes')
+
+
+    assert.match((await detail(answer)).content,/凭据已收讫/)
+    await qa('forget',{messageId:answer.id,citationId:answer.sources[0].id})
+    await assert.rejects(detail(answer),/citation_unavailable/)
+    unlinkSync(join(folder,'合成.txt'))
+    await assert.rejects(detail(newAnswer))
+    assert.equal((await api('/materials/search',{query:'凭据',caseId})).items.length,0)
+    console.log('PASS restart, historical deletion, no silent redirect or deleted material recall')
+
+
+    function pdfSample(color,count=50){
+      // 内嵌 ToUnicode 映射。合成中文页不依赖网络字体，视觉校对用同页小色块。
+      const objects=['<< /Type /Catalog /Pages 2 0 R >>','',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 4 0 R >>']
+      const stream=data=>'<< /Length '+Buffer.byteLength(data)+' >>\nstream\n'+data+'\nendstream'
+      objects.push(stream('begincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n4 beginbfchar\n<41> <5408>\n<42> <6210>\n<43> <6587>\n<44> <672C>\nendbfchar\nendcmap'))
+      const pages=[]
+      for(let n=0;n<count;n++){
+        const id=objects.length+1
+        pages.push(id+' 0 R')
+        objects.push('<< /Type /Page /Parent 2 0 R /Rotate '+[90,180,270][n%3]+' /MediaBox [0 0 400 600] /Resources << /Font << /F 3 0 R >> >> /Contents '+(id+1)+' 0 R >>')
+        const lines=Array.from({length:60},(_,i)=>'BT /F 8 Tf 24 '+(560-i*8)+' Td ('+'ABCD'.repeat(10)+') Tj ET')
+        objects.push(stream(color+' rg 20 20 100 100 re f 0 0 0 rg\n'+lines.join('\n')))
+      }
+      objects[1]='<< /Type /Pages /Kids ['+pages.join(' ')+'] /Count '+count+' >>'
+      let text='%PDF-1.4\n',xref='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n'
+      objects.forEach((o,i)=>{xref+=String(text.length).padStart(10,'0')+' 00000 n \n';text+=(i+1)+' 0 obj\n'+o+'\nendobj\n'})
+      return Buffer.from(text+xref+'trailer\n<< /Size '+(objects.length+1)+' /Root 1 0 R >>\nstartxref\n'+text.length+'\n%%EOF')
+    }
+
+
+    const {createRequire}=await import('node:module')
+    const JSZip=createRequire(join(rig.repo,'shell-source/package.json'))('jszip')
+    const zip=new JSZip()
+    zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>支付条款</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/><w:t>证据第二段落</w:t></w:r></w:p></w:body></w:document>')
+    const docx=await register('段落.docx',await zip.generateAsync({type:'nodebuffer'}))
+    const word=await preview({documentIds:[docx.documentId],query:'证据'})
+    assert.equal(word.sources[0].positions[0].page,null)
+    assert.equal(word.sources[0].positions[0].precision,'paragraph')
+    assert.match((await detail(word)).content,/证据第二段落/)
+    const red=pdfSample('1 0 0'),blue=pdfSample('0 0 1')
+    assert.equal(red.length,blue.length)
+    const pdf=await register('旋转.pdf',red)
+    assert.equal(pdf.indexedChunks,150)
+    const pdfIds=[pdf.documentId]
+    let batch=await qa('scan',{documentIds:pdfIds})
+    let pending=0
+    for(;;){
+      assert.ok(batch.items.reduce((n,i)=>n+i.content.length,0)<=12000)
+      assert.equal(batch.coverage.start,pending)
+      pending=batch.coverage.consumed
+      if(!batch.cursor)break
+      batch=await qa('scan',{cursor:batch.cursor})
+    }
+    assert.ok(batch.coverage.complete&&pending===150)
+    const paper=await preview({query:'合成文本',documentIds:pdfIds})
+    assert.equal(paper.sources[0].precision,'box')
+    assert.equal((await detail(paper)).pdfBase64,red.toString('base64'))
+    console.log('PASS true PDF (150 chunks), two-page DOCX and live source anchors')
+
+
+    const published=[]
+    for(const kind of ['法规','判例','观点','企业制度','培训建议','律师参考清单','制度目录','员工档案','个人稿','观点','观点']){
+      const subject='合成'+kind+published.length
+      const text=kind==='制度目录'?'合成手册目录':kind==='观点'?'评议条款，建议修订':kind+'条款仅供本案使用'
+      const record=await register(subject+'.txt',text,{kind,maintainer:'合成维护人',jurisdiction:'本机示例',purpose:'教学',checkedAt:'2026-12-14'})
+      published.push(record.documentId)
+    }
+    const legal=await preview({query:'条款',documentIds:published})
+    assert.equal(legal.sources.filter(s=>s.type==='观点').length,3)
+    assert.ok(legal.sources.find(s=>s.type==='法规').fields.effectiveDate==='未载明')
+    assert.ok(legal.sources.find(s=>s.type==='判例').fields.court==='未载明')
+    assert.ok(legal.sources.find(s=>s.type==='观点').fields.author==='未载明')
+    const directory=await preview({query:'手册',documentIds:[published[6]]})
+    assert.equal(directory.status,'full_text_required')
+    assert.match(directory.answer,/提供制度全文/)
+    assert.equal(directory.ticket,undefined)
+    writeFileSync(join(folder,'外部反驳.txt'),'评议条款，不建议修订')
+    assert.ok((await qa('refresh')).items.some(i=>i.title==='外部反驳.txt'))
+    assert.ok(!(await qa('list')).documents.some(d=>d.title==='外部反驳.txt'))
+    assert.deepEqual((await qa('get',{messageId:legal.id})).message.binding,legal.binding)
+    const selected=[legal.sources.find(s=>s.type==='企业制度').id]
+    const release=entries=>qa('local-package',{messageId:legal.id,reviewed:true,selected:entries})
+    const pkg=await release(selected)
+    assert.equal(pkg.shared,false)
+    assert.equal(pkg.delivery,'local_only')
+    assert.equal(pkg.entries.length,1)
+    assert.equal(pkg.entries[0].maintainer,'合成维护人')
+    assert.doesNotMatch(JSON.stringify(pkg),/员工档案|个人稿|培训|合成乙案/)
+    await assert.rejects(release([]),/qa_selection_required/)
+    await assert.rejects(release([legal.sources.find(s=>s.type==='员工档案').id]),/qa_release_unavailable/)
+    denyAction='export'
+    await assert.rejects(release(selected))
+    await assert.rejects(start(legal))
+    denyAction='view'
+    await assert.rejects(detail(legal))
+    assert.equal((await api('/materials/search',{caseId,query:'条款'})).items.length,0)
+    denyAction=''
+    const allowed=await api('/materials/search',{caseId,query:'条款'})
+    assert.ok(allowed.items.length)
+    console.log('PASS WP4.4/8.5 field boundaries, explicit local export, revocation and unselected files')
+
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles,installPdfPreview} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access"}}/>)
+     import {PdfJsPreview} from './components/knowledge-base/PdfJsPreview'
+     installPdfPreview(async()=>({PdfJsPreview}))
+     window.pdf=props=>root.render(<PdfJsPreview {...props}/>)
+     window.boot=bootPluginClientBundles()
+   `},plugins:[{name:'worker-url',setup(b){
+       b.onResolve({filter:/pdf\.worker\.mjs\?url$/},()=>({path:'url',namespace:'pdf'}))
+       b.onLoad({filter:/.*/,namespace:'pdf'},()=>({contents:'export default "/worker.mjs"'}))
+     }}],bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>rig.host.clientBundles().filter(b=>/dsh-(knowledge|docs|workspace)$/.test(b.plugin)).map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/worker.mjs')return r.fulfill({contentType:'text/javascript',body:readFileSync(join(shell,'node_modules/pdfjs-dist/build/pdf.worker.mjs'))})
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<style>.relative{position:relative}.absolute{position:absolute}.inset-0{inset:0}.w-full{width:100%}.h-full{height:100%}figure{margin:0}</style><main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(3)
+
+     await legacy()
+     await mount('juscite-knowledge')
+     await page.getByLabel('问答案卷').selectOption(caseId)
+     await page.getByText(/历史回答 · [1-9]/).waitFor()
+     const selectPdf=async(color,initialPage,width=510)=>{
+       const props={base64Content:color==='r'?red.toString('base64'):blue.toString('base64'),sourceId:color,revision:color,
+         initialPage,fileName:color+'.pdf',rects:[
+           {space:'pdf',pageWidth:400,pageHeight:600,x:20,y:30,width:80,height:60},
+           {space:'image',pageWidth:800,pageHeight:400,x:40,y:80,width:160,height:80}]}
+       await page.evaluate(({props,width})=>{document.querySelector('main').style.width=width+'px';window.pdf(props)},{props,width})
+     }
+     const source=async(name,n)=>page.locator('img[alt="'+name+'.pdf 第 '+n+' 页"]').waitFor()
+     await selectPdf('r',50)
+     await selectPdf('b',3)
+     await source('b',3)
+     const blueSrc=await page.locator('img').first().getAttribute('src')
+     await selectPdf('r',3)
+     await source('r',3)
+     assert.notEqual(await page.locator('img').first().getAttribute('src'),blueSrc)
+     for(const width of [430,830]) for(const n of [1,2,3]){
+       await selectPdf('b',n,width)
+       await source('b',n)
+       await page.waitForFunction(width=>Math.abs(document.querySelector('figure img')?.width-(width-32))<2,width)
+       const rects=await page.locator('[data-source-rect]').evaluateAll(els=>els.map(e=>[e.style.left,e.style.top,e.style.width,e.style.height].map(parseFloat)))
+       const expected=[[85,5,10,20],[75,85,20,10],[5,75,10,20]][n-1]
+       assert.ok(rects[0].every((v,i)=>Math.abs(v-expected[i])<0.01),JSON.stringify(rects))
+       assert.deepEqual(rects[1],[5,20,20,20])
+     }
+     await selectPdf('r',50)
+     await mount('juscite-knowledge')
+     await page.getByLabel('问答案卷').selectOption(other)
+     assert.equal(await page.locator('figure img').count(),0)
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(3),first)
+     await legacy()
+     assert.deepEqual(errors,[])
+     console.log('PASS boot 3-0-3, UI PDF 90/180/270, OCR and digital boxes, width, same length, 50→3 and case switch')
+   }finally{await browser.close()}
+  }
+  await lifecycle(rig)
+
+
+    {
+    const prefix='/api/juscite-workspace/'
+    const call=async(path,body,cookie)=>{
+      const route=rig.host.connectionFetchResolve(prefix+path.split('?')[0])
+      assert.ok(route,path)
+      const response=await route.fetch(new Request('http://127.0.0.1'+prefix+path,{
+        headers:{'content-type':'application/json',...(cookie?{cookie}:{})},method:body?'POST':'GET',body:body&&JSON.stringify(body)}))
+      return {code:response.status,data:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]}
+    }
+    const ok=async(path,body,cookie)=>{
+      const reply=await call(path,body,cookie)
+      assert.equal(reply.code,200,path+' '+(reply.data.error||reply.data.code))
+      return reply
+    }
+    const password='Synthetic#101x'
+    const login={username:'owner101',password,confirmPassword:password}
+    const owner=await ok('access/setup',login)
+    const cookie=owner.cookie
+    await ok('access/step-up',{currentPassword:password},cookie)
+    const ownerId=(await ok('access/status',null,cookie)).data.principalId
+    const team=(path,body)=>ok('team/'+path,body,cookie)
+    await team('enable',{email:'synthetic-owner@example.invalid'})
+    const member={action:'register',role:'member',email:'synthetic-member@example.invalid',displayName:'合成成员',username:'member101',password,confirmPassword:password}
+    const created=await team('members',member)
+    const userId=created.data.id
+    const memberCookie=(await ok('access/login',member)).cookie
+    await ok('access/step-up',{currentPassword:password},memberCookie)
+
+    for(const resourceId of books.slice(0,2)){
+      const resource={kind:'wiki',resourceId}
+      await team('grants',{...resource,action:'register'})
+      await team('grants',{...resource,action:'grant',principalId:userId,role:'viewer'})
+    }
+    const as=async(path,input,token=cookie)=>{
+      const r=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-knowledge/'+path,{method:'POST',headers:{cookie:token,'content-type':'application/json'},body:JSON.stringify(input)})
+      const data=await r.json()
+      assert.equal(r.status,200,JSON.stringify(data).slice(0,200))
+      return data
+    }
+    const {id}=await as('groups',{action:'create',name:'团队共享'})
+    await as('groups/members',{groupId:id,add:books.slice(0,2)})
+    assert.equal((await as('groups/search',{query,groupId:id},memberCookie)).collections.length,2)
+    await team('grants',{kind:'wiki',resourceId:books[1],action:'revoke',principalId:userId})
+    const after=await as('groups/search',{query,groupId:id,principalId:ownerId},memberCookie)
+    assert.equal(after.collections.length,1)
+    assert.ok(!JSON.stringify(after).includes(books[1]))
+    console.log('PASS real team principal, group membership and live ACL revocation')
+    }
+
+
+  }finally{await rig.close()}
+})

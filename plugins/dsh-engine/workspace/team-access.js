@@ -6,7 +6,7 @@ import { createApiKeyService, fail, keyDigest } from './api-keys.js'
 
 const prefix = '/api/juscite-workspace/team/'
 const actions = {viewer:['read','export'], editor:['read','write','export'], owner:['read','write','export','manage','delete'], deny:[]}
-const kinds = ['case','document','chat','skill','tabular_review','questionnaire','calendar','mailbox','invoicePool','schedule-link','calc']
+const kinds = ['case','document','chat','skill','tabular_review','questionnaire','calendar','mailbox','invoicePool','schedule-link','calc','wiki']
 const memberRoles = ['owner','admin','member']
 const required = (value, limit=128) => {
   if (typeof value !== 'string' || !value.trim() || value.length>limit || value.includes('\0')) fail('team_input_invalid')

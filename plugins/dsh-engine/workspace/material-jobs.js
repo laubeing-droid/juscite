@@ -29,8 +29,8 @@
  * @module @juscite/dsh-workspace/material-jobs
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { runOcrWorker, extractIntakeDocument, summarizeTabularText, pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 import { completeTurn } from './research/pi-adapter.js'
@@ -365,7 +365,10 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         if (!freshStored) sampler?.end({ id: job.id, attempt: job.attempt }, 'parse:' + item.materialId, { accepted: false, kind: 'material-parse', format: item.extension, terminalStatus: signal.aborted ? 'cancelled' : 'failed' })
         throw error
       }
-      item.pages = (detailed.pages ?? []).map((page) => ({ page: page.page, text: page.text, source: 'text-layer' }))
+      item.pages = (detailed.pages ?? []).map((page) => ({ page: page.page, text: page.text, source: 'text-layer', lines:page.lines }))
+      if (!item.pages.length && ['.docx','.txt'].includes(item.extension) && detailed.text) {
+        item.documentText={text:detailed.text,blocks:detailed.contentBlocks??[]}
+      }
       item.extractorVersion = detailed.extractorVersion ?? ''
       item.route = refineRouteByCoverage(item.route, detailed.coverage ?? [])
       if (item.route.mode !== 'await-ocr') {
@@ -736,14 +739,16 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     },
 
     /** 扫描刷新（case-ref refresh_case_files 语义）：保守唯一移动识别；权限失败子目录不删旧登记。 */
-    async refresh(input = {}) {
+    async refresh(input = {}, authorizedRoot) {
       const caseId = String(input.caseId ?? '').trim()
       if (!caseId) fail('material_case_required', '缺少案件 id')
-      const found = resolveCaseRoot ? resolveCaseRoot(caseId) : undefined
+      const found = authorizedRoot ?? (resolveCaseRoot ? resolveCaseRoot(caseId) : undefined)
       const caseRoot = input.root ? String(input.root) : found?.root
       if (!caseRoot || !isAbsolute(caseRoot) || !existsSync(caseRoot)) fail('material_case_root_unavailable', '案件目录未就绪或不存在', 503)
       const manifest = loadManifest(caseId)
       const previousRoot = manifest.caseRoot
+      if(authorizedRoot&&previousRoot&&resolve(previousRoot)!==resolve(authorizedRoot.root))
+        fail('citation_root_mismatch','材料登记目录与当前案卷不一致，请先核对登记',409)
       manifest.caseRoot = caseRoot
       const warnings = []
       const failedDirs = []
@@ -757,7 +762,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
           return
         }
         for (const entry of entries) {
-          if (entry.name.startsWith('.')) continue
+          if (entry.name.startsWith('.') || (authorizedRoot && entry.isSymbolicLink())) continue
           const target = join(directory, entry.name)
           if (entry.isDirectory()) { walk(target, depth + 1); continue }
           const extension = extname(entry.name).toLowerCase()
@@ -812,6 +817,9 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         const id = pathMaterialId(row.absolutePath)
         manifest.materials[id] = { path: row.rel, name: row.name, revision: row.revision, size: row.size }
       }
+      if(authorizedRoot)for(const old of deleted) {
+        if(!moved.some(entry=>entry.id===old.id))delete manifest.materials[old.id]
+      }
       manifest.warnings = warnings
       saveManifest(caseId, manifest)
       return {
@@ -847,17 +855,38 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       if(!item)fail('material_source_unavailable','批次或原件版本不可用',409)
       return service.readSourcePage({caseId,document:materialId,revision,page:1},resolvePath,signal,{...item,jobId})
     },
-    readSourcePage({ caseId, document, revision, page, layoutJob }, resolvePath, signal, financeItem) {
+    citationFiles(caseId,root) {
+      const manifest=loadManifest(caseId)
+      if(!manifest.caseRoot || resolve(root)!==resolve(manifest.caseRoot))fail('citation_root_mismatch','请刷新当前案卷材料',409)
+      return Object.entries(manifest.materials).map(([document,r])=>({document,revision:r.revision,title:r.name,path:r.path}))
+    },
+    publishedMaterials(caseId,root) {
+      const manifest=loadManifest(caseId)
+      if(!manifest.caseRoot || resolve(root)!==resolve(manifest.caseRoot))return []
+      const items=new Map()
+      for(const job of listJobs(caseId)) {
+        if(job.stages.publish!=='completed')continue
+        for(const item of job.items) {
+          if(item.status!=='done'||items.has(item.materialId)||manifest.materials[item.materialId]?.revision!==item.revision)continue
+          if(item.pages.length||item.documentText) items.set(item.materialId,{document:item.materialId,revision:item.revision,title:item.name})
+        }
+      }
+      return [...items.values()]
+    },
+    readSourcePage({ caseId, document, revision, page, layoutJob, citationAction, archiveId }, resolvePath, signal, financeItem) {
       if (typeof document !== 'string' || !document || typeof revision !== 'string' || !revision ||
           !Number.isSafeInteger(page) || page < 1) fail('material_source_invalid', '需明确材料、版本与页号', 422)
       const manifest = loadManifest(caseId)
       const registered = Object.hasOwn(manifest.materials, document) && manifest.materials[document]
-      if (!registered || registered.revision !== revision) fail('material_source_unavailable', '材料原件无源或已换版', 404)
+      const historical = citationAction === 'resolve' || citationAction === 'forget'
+      if ((historical && !/^[0-9a-f]{32}$/.test(archiveId)) || (citationAction && layoutJob)) fail('citation_invalid','无效引用',400)
+      if (!registered || (!historical && registered.revision !== revision)) fail('material_source_unavailable', '材料原件无源或已换版', 404)
       const item = listJobs(caseId)
         .filter(job => job.stages.publish === 'completed' && (!layoutJob || job.id === layoutJob))
         .flatMap(job => job.items)
         .find(item => item.materialId === document && item.revision === revision)
-      const actualPage = item?.pages.find(row => row.page === page)
+      const actualPage = item?.pages.find(row => row.page === page) ??
+        (page===1&&item?.documentText?{...item.documentText,source:'document'}:null)
       if (!actualPage && !financeItem) fail('material_page_unavailable', '原页未收录', 404)
       if (!manifest.caseRoot) fail('material_source_unavailable', '材料原件无登记目录', 404)
       const target = resolvePath(manifest.caseRoot, registered.path)
@@ -871,10 +900,32 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         if (!['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(error.code)) throw error
         fail('material_source_unavailable', '材料原件无源或不可读', 404)
       }
-      if (bytes.length > MAX_MATERIAL_BYTES || revisionKey(bytes) !== revision) {
+      if (bytes.length > MAX_MATERIAL_BYTES || revisionKey(bytes) !== registered.revision) {
         fail('material_source_unavailable', '材料原件已经换版', 409)
       }
       signal?.throwIfAborted()
+      if(citationAction==='publish'||citationAction==='check') {
+        if(item?.status!=='done')fail('citation_unavailable','材料未发布',409)
+        return {document,revision,title:item.name,extension:item.extension,
+          ...(citationAction==='publish'?{pages:item.pages,documentText:item.documentText}:{})}
+      }
+      if (historical || citationAction === 'pin') {
+        // 原件版本只归材料登记持有。即使旧版仍在，也必须先复核当前登记和案卷根。
+        const id = historical ? archiveId : randomBytes(16).toString('hex')
+        const path = manifestPath(caseId) + '.' + Buffer.from(document).toString('hex') + '.' + id + '.revision'
+        if (historical) {
+          if (!existsSync(path)) fail('citation_deleted','原版本已删除',404)
+          bytes = readFileSync(path)
+          if (revisionKey(bytes) !== revision) fail('citation_unavailable','原版本无法核对',409)
+          if (citationAction === 'forget') {
+            unlinkSync(path)
+            return { deleted:true }
+          }
+        } else {
+          writeFileSync(path, bytes, { flag:'wx', mode:0o600 })
+          return { archiveId:id, document, revision, page }
+        }
+      }
       if(financeItem){
         const parsed=readResult(financeItem)
         const text=parsed?.revision===revision?parsed.text||parsed.pages?.map(p=>p.text).join('\n'):''

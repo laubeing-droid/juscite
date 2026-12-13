@@ -24,6 +24,7 @@
     "ks-host.mjs",
     "tools.mjs",
     "client-api.mjs",
+    "qa",
     "materials.mjs",
     "retrieval-plan.mjs",
     "capsules.mjs",

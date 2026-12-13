@@ -1825,8 +1825,30 @@ export function apply(ctx, config = {}) {
       new URLSearchParams({ id: body.caseId }), { requestHeaders: request.headers, signal: request.signal })
     if (owner.case?.id !== body.caseId) throw workspaceError('案件归属不符', 403)
     request.signal.throwIfAborted()
-    const found = readWorkspacePath(owner.case.id)
     let original
+    if (body.citationAction) {
+      if (!['list','refresh','parse','publish','check','pin','resolve','forget'].includes(body.citationAction) || body.action || body.layoutJob)
+        throw workspaceError('引用操作无效',400)
+      const grant = await loopback('/v1/dsh/plugin-api/api/juscite-cases/access/check', {
+        method:'POST', requestHeaders: request.headers, signal:request.signal,
+        body:{caseId:body.caseId, resourceType:'case', resourceId:body.caseId,
+          action:['forget','refresh','parse'].includes(body.citationAction)?'edit':'view'}
+      })
+      if (!grant.allowed || grant.caseId !== body.caseId) throw workspaceError('材料引用不可用',403)
+    }
+    const found=body.citationAction ? (await import('./browser/registry.js')).readRegistryWorkspace(body.caseId) : readWorkspacePath(owner.case.id)
+    if(body.citationAction==='refresh'){
+      const {scan}=await materialJobs.refresh({caseId:found.caseId},found)
+      return json({ok:true,scan,items:materialJobs.citationFiles(found.caseId,found.root)})
+    }
+    if(body.citationAction==='parse'){
+      const item=materialJobs.citationFiles(found.caseId,found.root).find(i=>i.document===body.document&&i.revision===body.revision)
+      if(!item) throw workspaceError('材料已变更',409)
+      const path=resolveInside(found.root,item.path)
+      const {job}=await materialJobs.submit({caseId:found.caseId,paths:[path]})
+      return json({ok:true,jobId:job.id,status:job.status})
+    }
+    if(body.citationAction==='list')return json({ok:true,items:materialJobs.publishedMaterials(found.caseId,found.root)})
     const value = materialJobs.readSourcePage({ ...body, caseId: found.caseId }, (root, path) => {
       if (realpathSync(root) !== realpathSync(found.root)) throw workspaceError('材料登记目录与案卷目录不一致', 409)
       original = resolveInside(found.root, path)

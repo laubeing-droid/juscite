@@ -240,15 +240,22 @@ async function extractPdfDetailed(buffer, options) {
       const page = await doc.getPage(pageNumber)
       const textContent = await page.getTextContent()
       let pageText = ''
+      const lines = []
+      const [left, bottom, right, top] = page.view
       for (const item of textContent.items) {
         if ('str' in item) {
+          const [a,b,c,d,x,y] = item.transform
+          const rect = a>0 && d>0 && b===0 && c===0 && item.width>0 && item.height>0
+            ? {x:x-left,y:top-y-item.height,width:item.width,height:item.height,pageWidth:right-left,pageHeight:top-bottom,
+              rotation:page.rotate,space:'pdf'} : null
+          if (item.str.trim()) lines.push({text:item.str,rect})
           pageText += item.str
           if ('hasEOL' in item && item.hasEOL) pageText += '\n'
         }
       }
       pageText = pageText.replace(/[ \t]+\n/g, '\n').trim()
       if (pageText.length < OCR_MIN_PAGE_CHARS) emptyPageNumbers.push(pageNumber)
-      pages.push({ page: pageNumber, text: pageText })
+      pages.push({ page: pageNumber, text: pageText, lines })
     }
     // 页级路由：候选集（无文本层/<24 字）交给本机 OCR（不补造文字），其余为文本层
     const candidates = new Set(emptyPageNumbers)

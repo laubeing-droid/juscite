@@ -43,6 +43,10 @@ import { createMaterialService } from './materials.mjs';
 import { authorizeMaterialSearch, readOwnerMaterialPage } from './materials-owner.mjs';
 import { KsHost, normalizeKsConfig } from './ks-host.mjs';
 import { knowledgeTools } from './tools.mjs';
+import { createQA } from './qa/service.js';
+import { library,fail,call } from './qa/groups.js';
+import { retrieve } from './qa/sources.js';
+import { businessRequest } from './materials-owner.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
 
 /** Stable Cordis plugin name; matches the profile patch row id（juscite.bridge.juscite-knowledge）。 */
@@ -73,6 +77,7 @@ export async function apply(ctx, config) {
       assertOutbound: domain => ctx.connection.assertOutbound(domain),
     }),
     authorizeSearch: authorizeMaterialSearch, readSourcePage: readOwnerMaterialPage,
+    checkPublished:(row,hook)=>readOwnerMaterialPage({...row,page:1,citationAction:'check'},hook),
   });
   ctx.effect(() => () => materials.close());
   ctx.tools.register(defineTool({
@@ -93,11 +98,63 @@ export async function apply(ctx, config) {
       return materials.search({...args, review:undefined, cancel:false}, { fromTool:true, signal: exec?.signal, headers: ctx.connection.requestHeaders?.() });
     },
   }));
+  const qa = createQA(ctx,ks,materials);
+  const current = exec => ({ signal:exec?.signal, headers:ctx.connection.requestHeaders() });
+  ctx.tools.register(defineTool({
+    name:'agent_current_case_retrieval',policy:'auto',description:'仅在绑定的当前案卷内检索已发布的材料。返回候选和版本，不能据此断定法律效力。',
+    parameters:{
+      caseId:{type:'string',required:true,description:'当前案卷 ID'},
+      query:{type:'string',required:true,description:'关键词'},
+      scope:{type:'string',required:true,description:'current_case 或 selected'},
+      documentIds:{type:'array',items:{type:'string'},description:'选定索引 ID'}
+    },
+    async execute(input,exec){
+      const hook=current(exec)
+      if(!exec?.threadId||!exec.turnId)fail('qa_thread_required',403)
+      const thread=await businessRequest('/v1/threads/'+encodeURIComponent(exec.threadId),undefined,hook.headers,hook.signal)
+      if(thread.id!==exec.threadId||!thread.caseId||thread.caseId!==input.caseId||
+        !thread.turns?.some(t=>t.id===exec.turnId&&t.status==='running'&&!t.background))fail('qa_case_denied',403)
+      const {items,meta,degraded,query}=await retrieve(materials,input,hook)
+      const texts=[input.caseId,input.query,query,...items.flatMap(row=>[row.documentTitle,row.content])]
+      const preview=await call('workspace/privacy/preflight',{texts},hook)
+      if(!preview.ok||preview.texts?.length!==texts.length)fail('privacy_unavailable',503)
+      const [caseLabel,question,expanded,...sanitized]=preview.texts
+      return {caseLabel,question,expanded,review:'unreviewed',routes:meta,degraded,
+        items:items.map(({documentId,revision,chunkId,page,positions},i)=>({
+          documentId,revision,chunkId,page,documentTitle:sanitized[2*i],content:sanitized[2*i+1],
+          positions:positions?.map(({pageNumber,paragraphIndex,lineStart,lineEnd,bbox})=>({pageNumber,paragraphIndex,lineStart,lineEnd,bbox}))
+        }))}
+
+    }
+  }))
+  ctx.tools.register(defineTool({
+    name:'wiki_group',policy:'auto',description:'在指定组内逐库检索当前可见资料。wiki 归纳不作原件。',
+    parameters:{groupId:{type:'string',required:true,description:'库组 ID'},query:{type:'string',required:true,description:'检索词'},
+      limit:{type:'integer',description:'逐库上限'},hop:{type:'integer',description:'0 至 2 跳'}},
+    async execute(input,exec){
+      if(!input.groupId)fail('wiki_group_required')
+      const hook=current(exec)
+      const result=await library(ks,input,hook,'search')
+      const slots=[]
+      function visit(value){
+        for(const [key,item] of Object.entries(value)){
+          if(typeof item==='string')slots.push([value,key])
+          else if(item&&typeof item==='object')visit(item)
+        }
+      }
+      visit(result)
+      const texts=slots.map(([row,key])=>row[key])
+      const checked=await call('workspace/privacy/preflight',{texts},hook)
+      if(!checked.ok||checked.texts?.length!==texts.length)fail('privacy_unavailable',503)
+      slots.forEach(([row,key],i)=>{row[key]=checked.texts[i]})
+      return {...result,review:'unreviewed'}
+    }
+  }))
   for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
   // client-bundles 装载后，其上传/检索/列表/原文跳转全走这六条 G2 路由——
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
-  for (const route of knowledgeClientRoutes(ks, materials)) {
+  for (const route of knowledgeClientRoutes(ks, materials, qa)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }

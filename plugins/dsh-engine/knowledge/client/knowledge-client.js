@@ -1,7 +1,9 @@
 window.__ModuleLoader__.load({id:"juscite-knowledge-client",factory:(require)=>{var module={exports:{}},exports=module.exports;
+var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -15,6 +17,14 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // plugins/dsh-engine/knowledge/client/knowledge-client-source.js
@@ -69,6 +79,381 @@ function normalizeQuoteText(text) {
   return out;
 }
 
+// plugins/dsh-engine/knowledge/client/qa-panel.js
+var import_react = __toESM(require("react"), 1);
+var h = import_react.default.createElement;
+var labels = {
+  draft: "\u5F85\u6838\u8349\u7A3F",
+  completed: "\u5DF2\u751F\u6210",
+  full_text_required: "\u4EC5\u6709\u76EE\u5F55",
+  indexing: "\u7B49\u5F85\u7D22\u5F15",
+  no_hits: "\u672A\u547D\u4E2D",
+  running: "\u6B63\u5728\u751F\u6210",
+  interrupted: "\u5DF2\u4E2D\u65AD",
+  failed: "\u5931\u8D25",
+  cancelled: "\u5DF2\u505C\u6B62",
+  timeout: "\u5DF2\u8D85\u65F6",
+  unindexed: "\u672A\u84B8\u998F",
+  empty: "\u672A\u547D\u4E2D",
+  matched: "\u6709\u547D\u4E2D",
+  privacy_unavailable: "\u8131\u654F\u9884\u89C8\u4E0D\u53EF\u7528\uFF0C\u4EC5\u53EF\u672C\u5730\u6838\u5BF9",
+  model_unavailable: "\u6A21\u578B\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u6765\u6E90\u548C\u8349\u7A3F",
+  box: "\u539F\u5757\u6846",
+  page: "\u539F\u9875",
+  paragraph: "\u6BB5\u843D",
+  line: "\u884C",
+  document: "\u6587\u6863",
+  summary: "\u5F52\u7EB3\u9875"
+};
+var label = (v) => labels[v] || v;
+var button = (label2, onClick, disabled = false) => h("button", { type: "button", onClick, disabled }, label2);
+var pre = (text) => h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 330, overflow: "auto", padding: 8 } }, text);
+var field = (value, set, placeholder) => h("input", { value, placeholder, "aria-label": placeholder, onChange: (e) => set(e.target.value) });
+var toggle = (xs, set, id) => h("input", { type: "checkbox", checked: xs.includes(id), onChange: () => set(xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]) });
+function Questions({ api: api2, initialCase }) {
+  const [cases, setCases] = (0, import_react.useState)([]), [id, select] = (0, import_react.useState)(initialCase || ""), [error, report] = (0, import_react.useState)("");
+  (0, import_react.useEffect)(() => {
+    let live = true;
+    if (initialCase) select(initialCase);
+    api2("/qa", { action: "cases" }).then((r) => {
+      if (live) setCases(r.cases);
+    }, (e) => {
+      if (live) report(e.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [initialCase]);
+  return h(
+    "section",
+    { "data-kb-questions": "", style: { padding: "10px 4px", lineHeight: 1.8, overflowWrap: "anywhere" } },
+    h("strong", null, "\u6848\u5377\u95EE\u7B54\u4E0E\u591A\u5E93\u5F15\u6587"),
+    error && h("p", { role: "alert" }, error),
+    h(
+      "select",
+      { "aria-label": "\u95EE\u7B54\u6848\u5377", value: id, onChange: (e) => select(e.target.value) },
+      h("option", { value: "" }, "\u9009\u62E9\u672C\u6848"),
+      cases.map((c) => h("option", { key: c.id, value: c.id }, c.title + " \xB7 " + c.id))
+    ),
+    id && h(Panel, { api: api2, key: id, caseId: id })
+  );
+}
+function Panel({ api: api2, caseId }) {
+  const [library, setLibrary] = (0, import_react.useState)({ items: [], groups: [] }), [wikiIds, setWiki] = (0, import_react.useState)([]), [priority, setPriority] = (0, import_react.useState)([]);
+  const [groupId, setGroup] = (0, import_react.useState)(""), [name, setName] = (0, import_react.useState)(""), [note, setNote] = (0, import_react.useState)("");
+  const [data, setData] = (0, import_react.useState)({ items: [], documents: [], history: [] }), [ids, setIds] = (0, import_react.useState)([]), [files, setFiles] = (0, import_react.useState)([]);
+  const [query, setQuery] = (0, import_react.useState)(""), [model, setModel] = (0, import_react.useState)(""), [message, setMessage] = (0, import_react.useState)(null);
+  const [profile, setProfile] = (0, import_react.useState)({}), [filter, setFilter] = (0, import_react.useState)(""), [selected, setSelected] = (0, import_react.useState)([]);
+  const [answer, setAnswer] = (0, import_react.useState)(""), [detail, setDetail] = (0, import_react.useState)(null), [scan, setScan] = (0, import_react.useState)(null);
+  const [error, report] = (0, import_react.useState)(""), [busy, setBusy] = (0, import_react.useState)(false), [running, setRunning] = (0, import_react.useState)(false);
+  const [confirmed, confirm] = (0, import_react.useState)(false), [hop, setHop] = (0, import_react.useState)(0);
+  const epoch = (0, import_react.useRef)(0), flight = (0, import_react.useRef)(null);
+  const qa = (action, body) => api2("/qa", { caseId, action, ...body });
+  const group = library.groups.find((g) => g.id === groupId);
+  function show(msg) {
+    confirm(false);
+    setSelected([]);
+    setMessage(msg);
+    setAnswer(msg?.answer || "");
+    setDetail(null);
+  }
+  function act(fn) {
+    const token = ++epoch.current;
+    setBusy(true);
+    report("");
+    Promise.resolve().then(fn).then((done) => {
+      if (epoch.current === token) done?.();
+    }, (e) => {
+      if (epoch.current === token) {
+        report(e.message);
+        setDetail(null);
+        if (/denied|unavailable|login/.test(e.message)) show(null);
+      }
+    }).finally(() => {
+      if (epoch.current === token) setBusy(false);
+    });
+  }
+  function refresh() {
+    act(async () => {
+      const [next2, libs] = await Promise.all([qa("list"), api2("/groups", { action: "list" })]);
+      return () => {
+        setData(next2);
+        setLibrary(libs);
+        show(null);
+        setIds([]);
+        setScan(null);
+        setWiki([]);
+        setGroup("");
+        setPriority([]);
+      };
+    });
+  }
+  (0, import_react.useEffect)(() => {
+    refresh();
+    return () => {
+      epoch.current++;
+      if (flight.current) qa("stop", { messageId: flight.current }).catch((e) => console.warn(e.message));
+    };
+  }, []);
+  const changeGroup = (action) => act(async () => {
+    if (action === "members") await api2("/groups/members", { groupId, add: wikiIds, remove: group.members.filter((i) => !wikiIds.includes(i)) });
+    else await api2("/groups", { action, groupId, name, note });
+    return refresh;
+  });
+  const next = (cursor) => act(async () => {
+    const result = await qa("scan", cursor ? { cursor } : { documentIds: ids });
+    return () => setScan(result);
+  });
+  const ask = () => act(async () => {
+    const result = await qa("preview", { documentIds: ids, query, model, groupId, wikiIds, priority, hop });
+    return () => show(result.message);
+  });
+  const submit = () => act(async () => {
+    const { id: messageId, messages, ticket, model: model2 } = message;
+    setRunning(true);
+    flight.current = messageId;
+    confirm(false);
+    try {
+      const result = await qa("start", { messageId, messages, ticket, model: model2, confirmed: true });
+      return () => show(result.message);
+    } finally {
+      flight.current = null;
+      setRunning(false);
+    }
+  });
+  const view = (s) => act(async () => {
+    setDetail(null);
+    const result = await api2("/citations/detail", { caseId, messageId: message.id, citationId: s.id });
+    return () => setDetail(result);
+  });
+  const row = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" };
+  return h(
+    "div",
+    null,
+    h(
+      "fieldset",
+      { disabled: busy },
+      h("legend", null, "1 \xB7 \u660E\u786E\u9009\u62E9\u6750\u6599\u548C\u8D44\u6599\u5E93"),
+      button("\u5237\u65B0\u6E05\u5355", refresh),
+      button("\u626B\u63CF\u672C\u6848\u6587\u4EF6", () => act(async () => {
+        const r = await qa("refresh");
+        return () => setFiles(r.items);
+      })),
+      files.map((f) => h("div", { key: f.document }, f.path, " \xB7 ", f.revision, button("\u89E3\u6790", () => act(async () => {
+        const r = await qa("parse", f);
+        return () => report("\u4F5C\u4E1A " + r.jobId + " \xB7 " + r.status + "\uFF0C\u5B8C\u6210\u540E\u8BF7\u5237\u65B0\u6E05\u5355");
+      })))),
+      h(
+        "details",
+        null,
+        h("summary", null, "\u672C\u6B21\u767B\u8BB0\u4FE1\u606F\uFF08\u4EBA\u5DE5\u586B\u5199\uFF0C\u7F3A\u5931\u5B57\u6BB5\u7559\u7A7A\uFF09"),
+        h(
+          "div",
+          { style: row },
+          h(
+            "select",
+            { "aria-label": "\u6750\u6599\u6027\u8D28", value: profile.kind || "", onChange: (e) => setProfile({ ...profile, kind: e.target.value }) },
+            h("option", { value: "" }, "\u5F85\u5206\u7C7B"),
+            ["\u6CD5\u89C4", "\u5224\u4F8B", "\u89C2\u70B9", "\u4F01\u4E1A\u5236\u5EA6", "\u5236\u5EA6\u76EE\u5F55", "\u57F9\u8BAD\u5EFA\u8BAE", "\u5F8B\u5E08\u53C2\u8003\u6E05\u5355", "\u4E2A\u4EBA\u7A3F", "\u5458\u5DE5\u6863\u6848"].map((v) => h("option", { key: v }, v))
+          ),
+          Object.entries({ purpose: "\u7528\u9014", jurisdiction: "\u6CD5\u57DF", maintainer: "\u7EF4\u62A4\u4EBA", checkedAt: "\u6838\u9A8C\u65E5\u671F", source: "\u6765\u6E90\u6216\u5916\u90E8\u94FE\u63A5", author: "\u4F5C\u8005", number: "\u6587\u53F7\u6216\u6848\u53F7", effectiveDate: "\u65BD\u884C\u65E5\u671F", court: "\u6CD5\u9662", topic: "\u89C2\u70B9\u4E3B\u9898" }).map(([key, label2]) => h("label", { key }, field(profile[key] || "", (v) => setProfile({ ...profile, [key]: v }), label2)))
+        )
+      ),
+      data.items.map((i) => h("div", { key: i.document }, i.title, " \xB7 ", i.revision, button("\u767B\u8BB0\u5230\u95EE\u7B54", () => act(async () => {
+        await qa("publish", { ...i, profile });
+        setProfile({});
+        return refresh;
+      })))),
+      field(filter, (v) => {
+        setFilter(v);
+        setIds([]);
+        setScan(null);
+        show(null);
+      }, "\u7B5B\u9009\u6765\u6E90\u3001\u7528\u9014\u3001\u6CD5\u57DF\u3001\u7EF4\u62A4\u4EBA\u3001\u7248\u672C\u6216\u65E5\u671F"),
+      data.documents.filter((d) => [d.title, d.revision, ...Object.values(d.profile)].join(" ").includes(filter)).map((d) => h("div", { key: d.id }, h(
+        "label",
+        null,
+        toggle(ids, (x) => {
+          setIds(x);
+          setScan(null);
+          show(null);
+        }, d.id),
+        d.title,
+        " \xB7 ",
+        Object.values(d.profile).join(" / "),
+        " \xB7 ",
+        d.revision,
+        " \xB7 ",
+        d.status,
+        " \xB7 ",
+        d.chunks,
+        " \u5757"
+      ))),
+      button("\u8FDE\u7EED\u8BFB\u9009\u4EF6", () => next(), !ids.length),
+      scan && h(
+        "div",
+        null,
+        scan.coverage.consumed + "/" + scan.coverage.total + " \u5757 \xB7 " + (scan.coverage.complete ? "\u5DF2\u8BFB\u81F3\u672B\u5C3E" : "\u672A\u5B8C\u6574"),
+        pre(scan.items.map((i) => i.title + " @ " + i.sourceRevision + " \xB7 " + i.seq + "\n" + i.content).join("\n")),
+        scan.cursor && button("\u4E0B\u4E00\u6279", () => next(scan.cursor))
+      ),
+      h("p", null, "\u672C\u673A KS \xB7 \u591A\u5E93\u6216\u7EC4\u68C0\u7D22\u3002\u4F18\u5148\u7EA7\u53EA\u5F71\u54CD\u68C0\u7D22\u987A\u5E8F\u3002"),
+      h("select", { value: groupId, "aria-label": "\u8D44\u6599\u5E93\u7EC4", onChange: (e) => {
+        const g = library.groups.find((i) => i.id === e.target.value);
+        setGroup(g?.id || "");
+        setWiki(g?.members || []);
+        setName(g?.name || "");
+        setNote(g?.note || "");
+        show(null);
+      } }, h("option", { value: "" }, "\u76F4\u63A5\u9009\u62E9\u8D44\u6599\u5E93"), library.groups.map((g) => h("option", { key: g.id, value: g.id }, g.name))),
+      library.items.map((i) => h(
+        "div",
+        { key: i.wiki_id },
+        h("label", null, toggle(wikiIds, (x) => {
+          setWiki(x);
+          show(null);
+        }, i.wiki_id), i.name, " \xB7 ", i.status),
+        h("label", null, toggle(priority, setPriority, i.wiki_id), "\u4F18\u5148")
+      )),
+      h(
+        "div",
+        { style: row },
+        field(name, setName, "\u7EC4\u540D"),
+        field(note, setNote, "\u8BF4\u660E"),
+        button("\u65B0\u5EFA\u7A7A\u7EC4", () => changeGroup("create"), !!group),
+        group?.editable && button("\u6539\u540D\u4E0E\u8BF4\u660E", () => changeGroup("rename")),
+        group?.editable && button("\u66F4\u65B0\u7EC4\u6210\u5458", () => changeGroup("members")),
+        group?.editable && button("\u5220\u9664\u7EC4", () => {
+          if (window.confirm("\u4EC5\u5220\u9664\u6B64\u7EC4\uFF0C\u4FDD\u7559\u5404\u8D44\u6599\u5E93\uFF1F")) changeGroup("delete");
+        })
+      ),
+      group && h("p", null, "\u68C0\u7D22\u91C7\u7528\u5DF2\u4FDD\u5B58\u7684\u7EC4\u6210\u5458\u53CA\u5F53\u524D\u6743\u9650\u3002\u53D8\u66F4\u540E\u8BF7\u5148\u66F4\u65B0\u7EC4\u6210\u5458\u3002")
+    ),
+    h(
+      "fieldset",
+      { disabled: busy },
+      h("legend", null, "2 \xB7 \u672C\u5730\u63D0\u95EE\u4E0E\u5BA1\u9605"),
+      h(
+        "div",
+        { style: row },
+        field(query, (q) => {
+          setQuery(q);
+          show(null);
+        }, "\u8F93\u5165\u95EE\u9898"),
+        field(model, (m) => {
+          setModel(m);
+          show(null);
+        }, "\u6A21\u578B ID\uFF08\u7559\u7A7A\u4EC5\u672C\u5730\uFF09"),
+        h("select", { value: hop, onChange: (e) => setHop(Number(e.target.value)) }, [0, 1, 2].map((n) => h("option", { key: n, value: n }, n ? n + " \u8DF3" : "\u7EAF\u5173\u952E\u8BCD"))),
+        button("\u68C0\u7D22\u5E76\u9884\u89C8", ask, !query.trim() || !(ids.length || wikiIds.length || group))
+      ),
+      h(
+        "details",
+        null,
+        h("summary", null, "\u5386\u53F2\u56DE\u7B54 \xB7 " + data.history.length),
+        data.history.map((m) => h("div", { key: m.id }, button(new Date(m.updated).toLocaleString(), () => act(async () => {
+          const r = await qa("get", { messageId: m.id });
+          return () => show(r.message);
+        }))))
+      )
+    ),
+    error && h("p", { role: "alert" }, error),
+    message && h(
+      "div",
+      null,
+      h("p", null, label(message.status), " \xB7 ", label(message.warning || message.error) || message.binding.label),
+      h("p", null, message.query, " \xB7 \u4EC5\u6240\u9009\u8303\u56F4\uFF0C\u5019\u9009\u4E0D\u8868\u793A\u5DF2\u67E5\u5168\u6216\u6CD5\u5F8B\u610F\u89C1\u3002"),
+      message.collections.map((c) => h("p", { key: c.wiki_id }, c.name + " @ " + c.version + " \xB7 " + label(c.state) + " \xB7 " + c.hits.length + " \u6761")),
+      message.sources.map((s, i) => h(
+        "details",
+        { key: s.id },
+        h("summary", null, "\u6765\u6E90 " + (i + 1) + " \xB7 " + s.title + " @ " + s.sourceRevision + " \xB7 " + label(s.precision)),
+        s.kind === "wiki" && h(
+          "p",
+          null,
+          [s.collection, s.book, s.author, s.page, s.edition, s.type, s.maintainer, s.path].filter(Boolean).join(" \xB7 "),
+          " \xB7 wiki \u5F52\u7EB3\uFF0C\u4E0D\u4EE3\u8868\u4F5C\u8005\u672C\u4EBA\u3002\u6548\u529B\u672A\u77E5\uFF0C\u65F6\u70B9\u5F85\u67E5\uFF0C\u89C2\u70B9\u5F85\u6838\u3002"
+        ),
+        s.profile && h("p", null, [
+          s.type,
+          s.maintainer,
+          s.profile.jurisdiction,
+          s.profile.purpose,
+          s.profile.source,
+          ...Object.values(s.fields || {}),
+          s.versionStatus === "updated_or_deleted" ? "\u65E7\u7248 \xB7 \u5F15\u7528\u5F85\u590D\u6838" : ""
+        ].filter(Boolean).join(" \xB7 ")),
+        pre(s.text),
+        s.archiveId && ["\u6CD5\u89C4", "\u5224\u4F8B", "\u4F01\u4E1A\u5236\u5EA6", "\u5F8B\u5E08\u53C2\u8003\u6E05\u5355"].includes(s.type) && s.maintainer && s.profile.checkedAt && h("label", null, toggle(selected, setSelected, s.id), "\u6B64\u6761\u5DF2\u4EBA\u5DE5\u5BA1\u5B9A\uFF0C\u9009\u5165\u672C\u673A\u5305"),
+        button("\u56DE\u5230\u539F\u4EF6", () => view(s), busy),
+        s.archiveId && button("\u5220\u9664\u6B64\u7248\u5F15\u7528\u7559\u5B58", () => {
+          if (window.confirm("\u5220\u9664\u6B64\u56DE\u7B54\u5F15\u7528\u7684\u539F\u7248\u672C\uFF1F\u540C\u7248\u5F15\u6587\u5C06\u65E0\u6CD5\u56DE\u8DF3\u3002")) act(async () => {
+            await qa("forget", { messageId: message.id, citationId: s.id });
+            const r = await qa("get", { messageId: message.id });
+            return () => show(r.message);
+          });
+        }, busy)
+      )),
+      selected.length > 0 && button("\u5BFC\u51FA\u9009\u5B9A\u5BA1\u5B9A\u6761\u76EE\uFF08\u4EC5\u672C\u673A\uFF0C\u4E0D\u5171\u4EAB\uFF09", () => act(async () => {
+        const pkg = await qa("local-package", { messageId: message.id, selected, reviewed: true });
+        return () => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" }));
+          a.download = "\u5BA1\u5B9A\u6761\u76EE.json";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
+        };
+      }), busy),
+      message.ticket && h(
+        "div",
+        null,
+        h("strong", null, "\u5F85\u4EBA\u5DE5\u5BA1\u9605 \xB7 " + message.model + " \xB7 \u81EA\u52A8\u66FF\u6362\u53EF\u80FD\u9057\u6F0F"),
+        pre(JSON.stringify(message.messages, null, 2)),
+        h("label", null, h("input", { type: "checkbox", checked: confirmed, disabled: busy, onChange: (e) => confirm(e.target.checked) }), "\u5DF2\u5BA1\u9605\u4EE5\u4E0A\u5168\u90E8\u5185\u5BB9\uFF0C\u540C\u610F\u672C\u6B21\u53D1\u9001"),
+        button("\u6309\u9884\u89C8\u53D1\u9001", submit, busy || !confirmed)
+      ),
+      running && button("\u505C\u6B62\u751F\u6210", () => qa("stop", { messageId: message.id }).catch((e) => report(e.message))),
+      h("textarea", { value: answer, disabled: busy, style: { width: "100%", minHeight: 90 }, placeholder: "\u4FDD\u7559\u8349\u7A3F\uFF0C\u53EF\u5728\u6B64\u8865\u5199", onChange: (e) => setAnswer(e.target.value) }),
+      button("\u4FDD\u5B58\u5E76\u6838\u5BF9\u5F15\u6587", () => act(async () => {
+        const r = await qa("save", { messageId: message.id, answer });
+        return () => show({ ...r.message, ticket: message.ticket });
+      }), busy),
+      message.binding.quotes.map((q, i) => h("div", { key: i }, button("\u300C" + q.quote + "\u300D \xB7 " + (q.verified ? "\u5B57\u9762\u4E00\u81F4" : "\u5F85\u6838"), () => view(message.sources.find((s) => s.id === q.source)), busy || !q.source)))
+    ),
+    detail && h(Original, { detail, ask: (text) => {
+      setQuery(text);
+      show(null);
+    } })
+  );
+}
+function Original({ detail, ask }) {
+  const s = detail.source, p = s.positions?.[0];
+  const pdf = detail.pdfBase64 && window.__ModuleLoader__.require("juscite/pdf-preview");
+  return h(
+    "article",
+    null,
+    h("strong", null, s.title + " @ " + s.sourceRevision),
+    h("p", null, p?.paragraph != null ? "\u539F\u6BB5\u843D " + p.paragraph : p?.line != null ? "\u539F\u884C " + p.line : p?.precision === "box" ? "\u539F\u63D0\u53D6\u5757\u4F4D\u7F6E" : s.kind === "wiki" ? "wiki \u5F52\u7EB3\u4E0E\u539F\u4EF6\u5206\u5217" : "\u4EC5\u80FD\u5B9A\u4F4D\u539F\u9875\u6216\u539F\u6587\uFF0C\u65E0\u53EF\u6838\u5BF9\u6846"),
+    !pdf && s.text && h("blockquote", null, "\u5F15\u6587\u6240\u5728\u539F\u6587\u5757 \xB7 ", s.text),
+    pdf ? h(import_react.default.Suspense, { fallback: "\u52A0\u8F7D\u539F\u9875\u2026" }, h(pdf, {
+      key: s.id,
+      sourceId: s.sourceDocId,
+      revision: s.sourceRevision,
+      base64Content: detail.pdfBase64,
+      fileName: s.title,
+      initialPage: s.page,
+      rects: p?.rects,
+      onAskAI: (selection) => ask(selection.text)
+    })) : h("pre", { style: { maxHeight: 320, overflow: "auto", whiteSpace: "pre-wrap" } }, (() => {
+      const text = detail.content || "";
+      const start = text.indexOf(s.text);
+      if (start < 0 || start !== text.lastIndexOf(s.text)) return text;
+      return [text.slice(0, start), h("mark", { key: "match", ref: (el) => el?.scrollIntoView({ block: "nearest" }) }, s.text), text.slice(start + s.text.length)];
+    })()),
+    detail.originals?.map((o) => h("div", { key: o.filename }, o.filename, o.not_found ? " \xB7 \u539F\u4EF6\u7F3A\u5931" : o.binary ? " \xB7 \u4E8C\u8FDB\u5236\uFF0C\u8BF7\u4ECE\u77E5\u8BC6\u5E93\u539F\u4EF6\u5165\u53E3\u67E5\u9605" : pre(o.content)))
+  );
+}
+
 // plugins/dsh-engine/knowledge/client/knowledge-client-source.js
 function verifyQuote(value, quote, candidate = false) {
   const needle = normalizeQuoteText(quote);
@@ -89,12 +474,12 @@ function verifyQuote(value, quote, candidate = false) {
   if (candidate) return { status: "candidate" };
   return { status: "exact", charStart: spans[start][0], charEnd: spans[start + needle.length - 1][1] };
 }
-var React = require("react");
-var h = React.createElement;
-var useState = React.useState;
-var useEffect = React.useEffect;
-var useRef = React.useRef;
-var useCallback = React.useCallback;
+var React2 = require("react");
+var h2 = React2.createElement;
+var useState2 = React2.useState;
+var useEffect2 = React2.useEffect;
+var useRef2 = React2.useRef;
+var useCallback = React2.useCallback;
 var API = "/v1/dsh/plugin-api/api/juscite-knowledge";
 var SLOT_DECL = { name: "sidebar.pages", key: "juscite-knowledge", id: "knowledge-page", scope: "application", category: "materials", order: 20, label: "\u77E5\u8BC6\u5E93" };
 function rt(path, method, body) {
@@ -198,7 +583,7 @@ function isTextFile(name) {
   });
 }
 function svg(paths, size) {
-  return h("svg", {
+  return h2("svg", {
     viewBox: "0 0 24 24",
     width: size || 14,
     height: size || 14,
@@ -231,7 +616,7 @@ var C = {
   danger: "var(--ds-danger, #d05656)"
 };
 function Row(props) {
-  return h(
+  return h2(
     "div",
     {
       onClick: props.onClick,
@@ -251,14 +636,14 @@ function Row(props) {
         boxSizing: "border-box"
       }
     },
-    h("span", { style: { color: C.muted, marginTop: 1 } }, props.icon || svg(I_DOC)),
-    h(
+    h2("span", { style: { color: C.muted, marginTop: 1 } }, props.icon || svg(I_DOC)),
+    h2(
       "div",
       { style: { minWidth: 0, flex: 1 } },
-      h("div", {
+      h2("div", {
         style: { fontSize: 12.5, color: C.ink, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
       }, props.title),
-      props.subtitle ? h("div", {
+      props.subtitle ? h2("div", {
         style: { fontSize: 11, color: C.muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
       }, props.subtitle) : null
     )
@@ -266,7 +651,7 @@ function Row(props) {
 }
 function TabButton(props) {
   var active = props.active;
-  return h("button", {
+  return h2("button", {
     type: "button",
     onClick: props.onClick,
     "data-kb-tab": props.tag,
@@ -304,7 +689,7 @@ function StatusPill(props) {
     text = String(st.wikiStatus) + (st.pageCount != null ? " \xB7 " + st.pageCount + " \u9875" : "");
     color = st.wikiStatus === "ready" ? C.accent : st.wikiStatus === "failed" ? C.danger : C.muted;
   }
-  return h("span", {
+  return h2("span", {
     "data-kb-wiki-status": "",
     style: {
       fontSize: 10.5,
@@ -352,11 +737,11 @@ function renderPatrolPanel(patrol) {
   var draftText = (result.draftSteps || []).map(function(s) {
     return "- " + s.instruction + " :: " + s.standard + "  \uFF08\u6765\u6E90\uFF1A" + s.source.path + "\uFF09";
   }).join("\n") || "";
-  return h(
+  return h2(
     "div",
     { "data-kb-patrol-panel": "", style: { display: "flex", flexDirection: "column", gap: 6, padding: "6px 2px" } },
-    h("div", { style: { fontSize: 11, color: C.muted } }, "\u9884\u7B97\uFF1A" + patrolBudgetLine(result.budgets)),
-    (result.degradedPaths || []).length > 0 ? h(
+    h2("div", { style: { fontSize: 11, color: C.muted } }, "\u9884\u7B97\uFF1A" + patrolBudgetLine(result.budgets)),
+    (result.degradedPaths || []).length > 0 ? h2(
       "div",
       { "data-kb-patrol-degraded": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } },
       "\u8BFB\u53D6\u5931\u8D25\uFF1A" + result.degradedPaths.map(function(d) {
@@ -364,12 +749,12 @@ function renderPatrolPanel(patrol) {
       }).join("\u3001")
     ) : null,
     // 区 1：结果与预算
-    h(
+    h2(
       "div",
       { "data-kb-patrol-results": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
-      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u7ED3\u679C\u4E0E\u9884\u7B97\uFF08" + (result.results || []).length + " \u6761\uFF09"),
+      h2("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u7ED3\u679C\u4E0E\u9884\u7B97\uFF08" + (result.results || []).length + " \u6761\uFF09"),
       (result.results || []).map(function(r, i) {
-        return h(
+        return h2(
           "div",
           { key: "pr" + i, style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
           (r.truncated ? "\u3010\u5DF2\u622A\u65AD\u3011" : "") + (r.title || r.path) + " \xB7 " + r.chars + " \u5B57\u7B26 \xB7 \u6765\u6E90 " + (r.sources || []).length + " \u4E2A"
@@ -377,13 +762,13 @@ function renderPatrolPanel(patrol) {
       })
     ),
     // 区 2：待复核关系
-    h(
+    h2(
       "div",
       { "data-kb-patrol-conflicts": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
-      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u5F85\u590D\u6838\u5173\u7CFB\uFF08" + needsReview.length + "\uFF09"),
-      needsReview.length === 0 ? h("div", { style: { fontSize: 11, color: C.muted } }, "\u65E0\u5F85\u590D\u6838\u5173\u7CFB\u3002") : null,
+      h2("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u5F85\u590D\u6838\u5173\u7CFB\uFF08" + needsReview.length + "\uFF09"),
+      needsReview.length === 0 ? h2("div", { style: { fontSize: 11, color: C.muted } }, "\u65E0\u5F85\u590D\u6838\u5173\u7CFB\u3002") : null,
       needsReview.map(function(c, i) {
-        return h(
+        return h2(
           "div",
           { key: "pc" + i, "data-kb-patrol-needs-review": "", style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
           "\u3010needs_review\u3011" + c.relation + "\uFF1A" + c.source.path + " \u21C4 " + c.target.path + "\uFF08\u4E24\u6761\u8BC1\u636E\u5E76\u5217\uFF0C\u5F85\u4EBA\u5DE5\u590D\u6838\uFF09"
@@ -391,12 +776,12 @@ function renderPatrolPanel(patrol) {
       })
     ),
     // 区 3：缺口
-    h(
+    h2(
       "div",
       { "data-kb-patrol-gaps": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
-      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u7F3A\u53E3"),
+      h2("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u7F3A\u53E3"),
       gapGroups.map(function(group) {
-        return group.items.length === 0 ? null : h(
+        return group.items.length === 0 ? null : h2(
           "div",
           { key: group.key, "data-kb-patrol-gap": group.key, style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
           group.label + "\uFF08" + group.items.length + "\uFF09\uFF1A" + group.items.map(group.fmt).join("\uFF1B")
@@ -404,19 +789,19 @@ function renderPatrolPanel(patrol) {
       })
     ),
     // 区 4：步骤草稿（只有复制按钮）
-    h(
+    h2(
       "div",
       { "data-kb-patrol-drafts": "", style: { display: "flex", flexDirection: "column", gap: 3 } },
-      h("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u6B65\u9AA4\u8349\u7A3F\uFF08" + (result.draftSteps || []).length + "\uFF0C\u4EC5\u9884\u89C8\u4E0D\u5B89\u88C5\uFF09"),
-      (result.draftSteps || []).length === 0 ? h("div", { style: { fontSize: 11, color: C.muted } }, "\u672A\u53D1\u73B0\u663E\u6027\u53EF\u6838\u5BF9\u6B65\u9AA4\u3002") : null,
+      h2("div", { style: { fontSize: 12, fontWeight: 600, color: C.ink } }, "\u6B65\u9AA4\u8349\u7A3F\uFF08" + (result.draftSteps || []).length + "\uFF0C\u4EC5\u9884\u89C8\u4E0D\u5B89\u88C5\uFF09"),
+      (result.draftSteps || []).length === 0 ? h2("div", { style: { fontSize: 11, color: C.muted } }, "\u672A\u53D1\u73B0\u663E\u6027\u53EF\u6838\u5BF9\u6B65\u9AA4\u3002") : null,
       (result.draftSteps || []).map(function(s, i) {
-        return h(
+        return h2(
           "div",
           { key: "pd" + i, style: { fontSize: 11.5, color: C.ink, wordBreak: "break-all" } },
           i + 1 + ". " + s.instruction + " => " + s.standard + "\uFF08" + s.source.path + "\uFF09"
         );
       }),
-      draftText ? h("button", {
+      draftText ? h2("button", {
         type: "button",
         "data-kb-patrol-copy": "",
         onClick: function() {
@@ -446,22 +831,22 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
       setFbForm(Object.assign({}, fbForm, { [key]: e.target.value }));
     };
   };
-  return h(
+  return h2(
     "div",
     { "data-kb-feedback": "", style: { display: "flex", flexDirection: "column", gap: 4, padding: "4px 2px" } },
-    h("button", {
+    h2("button", {
       type: "button",
       "data-kb-feedback-btn": "",
       disabled,
       onClick: toggling,
       style: { alignSelf: "flex-start", fontSize: 11, padding: "3px 10px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: disabled ? C.faint : C.ink, cursor: disabled ? "default" : "pointer" }
     }, feedback.done ? "\u5DF2\u63D0\u4EA4\u53CD\u9988" : "\u53CD\u9988"),
-    feedback.duplicate ? h("div", { "data-kb-feedback-duplicate": "", style: { fontSize: 11, color: C.muted } }, "\u8BE5\u56DE\u6267\u5DF2\u63D0\u4EA4\u8FC7\u53CD\u9988\uFF0C\u4E0D\u4F1A\u91CD\u590D\u8BB0\u5F55\u3002") : null,
-    feedback.error ? h("div", { "data-kb-feedback-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, feedback.error) : null,
-    feedback.open && !feedback.done ? h(
+    feedback.duplicate ? h2("div", { "data-kb-feedback-duplicate": "", style: { fontSize: 11, color: C.muted } }, "\u8BE5\u56DE\u6267\u5DF2\u63D0\u4EA4\u8FC7\u53CD\u9988\uFF0C\u4E0D\u4F1A\u91CD\u590D\u8BB0\u5F55\u3002") : null,
+    feedback.error ? h2("div", { "data-kb-feedback-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, feedback.error) : null,
+    feedback.open && !feedback.done ? h2(
       "div",
       { "data-kb-feedback-form": "", style: { display: "flex", flexDirection: "column", gap: 4, padding: 6, border: "1px solid " + C.borderSoft, borderRadius: 8 } },
-      h("input", {
+      h2("input", {
         value: fbForm.outcome,
         "data-kb-feedback-outcome": "",
         onChange: function(e) {
@@ -470,7 +855,7 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
         placeholder: "\u7ED3\u679C\u5982\u4F55\uFF08\u6709\u5E2E\u52A9/\u65E0\u5E2E\u52A9/\u90E8\u5206\u6709\u5E2E\u52A9\u2026\uFF09",
         style: { height: 26, fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "0 6px" }
       }),
-      h("textarea", {
+      h2("textarea", {
         value: linesValue("observation"),
         "data-kb-feedback-observation": "",
         onChange: setLines("observation"),
@@ -478,7 +863,7 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
         rows: 2,
         style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
       }),
-      h("textarea", {
+      h2("textarea", {
         value: linesValue("missing_knowledge"),
         "data-kb-feedback-missing-knowledge": "",
         onChange: setLines("missing_knowledge"),
@@ -486,7 +871,7 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
         rows: 2,
         style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
       }),
-      h("textarea", {
+      h2("textarea", {
         value: linesValue("missing_sources"),
         "data-kb-feedback-missing-sources": "",
         onChange: setLines("missing_sources"),
@@ -494,7 +879,7 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
         rows: 2,
         style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
       }),
-      h("textarea", {
+      h2("textarea", {
         value: linesValue("incorrect_relations"),
         "data-kb-feedback-incorrect-relations": "",
         onChange: setLines("incorrect_relations"),
@@ -502,7 +887,7 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
         rows: 2,
         style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
       }),
-      h("textarea", {
+      h2("textarea", {
         value: linesValue("budget_failures"),
         "data-kb-feedback-budget-failures": "",
         onChange: setLines("budget_failures"),
@@ -510,7 +895,7 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
         rows: 2,
         style: { fontSize: 11.5, borderRadius: 6, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "4px 6px", resize: "vertical" }
       }),
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-feedback-submit": "",
         disabled: feedback.busy,
@@ -522,15 +907,15 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
 }
 function VoteBlock(props) {
   var wikiId = props.wikiId;
-  var sumState = useState(null);
+  var sumState = useState2(null);
   var sum = sumState[0], setSum = sumState[1];
-  var mineState = useState(null);
+  var mineState = useState2(null);
   var mine = mineState[0], setMine = mineState[1];
-  var busyState = useState(false);
+  var busyState = useState2(false);
   var voteBusy = busyState[0], setVoteBusy = busyState[1];
-  var errState = useState("");
+  var errState = useState2("");
   var voteError = errState[0], setVoteError = errState[1];
-  var liveRefSum = useRef(true);
+  var liveRefSum = useRef2(true);
   var refresh = useCallback(function() {
     if (!wikiId) return;
     api("/votes/summary", { wiki_id: wikiId }).then(function(d) {
@@ -544,7 +929,7 @@ function VoteBlock(props) {
       if (liveRefSum.current) setMine(null);
     });
   }, [wikiId]);
-  useEffect(function() {
+  useEffect2(function() {
     liveRefSum.current = true;
     refresh();
     return function() {
@@ -569,13 +954,13 @@ function VoteBlock(props) {
   }, [wikiId, voteBusy, refresh]);
   if (!wikiId) return null;
   var mineText = mine === "up" ? "\u6211\u7684\u7968\uFF1A\u8D5E\u6210" : mine === "down" ? "\u6211\u7684\u7968\uFF1A\u53CD\u5BF9" : "\u672A\u6295\u7968";
-  return h(
+  return h2(
     "div",
     { "data-kb-vote-block": "", style: { display: "flex", flexDirection: "column", gap: 4, paddingBottom: 8 } },
-    h(
+    h2(
       "div",
       { style: { display: "flex", alignItems: "center", gap: 6 } },
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-vote-up": "",
         disabled: voteBusy,
@@ -584,7 +969,7 @@ function VoteBlock(props) {
         },
         style: { fontSize: 12, padding: "4px 10px", borderRadius: 8, border: "1px solid " + (mine === "up" ? C.accent : C.borderSoft), background: mine === "up" ? "color-mix(in srgb, " + C.accent + " 12%, transparent)" : C.card, color: mine === "up" ? C.accent : C.ink, cursor: voteBusy ? "default" : "pointer" }
       }, "\u8D5E\u6210"),
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-vote-down": "",
         disabled: voteBusy,
@@ -593,7 +978,7 @@ function VoteBlock(props) {
         },
         style: { fontSize: 12, padding: "4px 10px", borderRadius: 8, border: "1px solid " + (mine === "down" ? C.danger : C.borderSoft), background: mine === "down" ? "color-mix(in srgb, " + C.danger + " 12%, transparent)" : C.card, color: mine === "down" ? C.danger : C.ink, cursor: voteBusy ? "default" : "pointer" }
       }, "\u53CD\u5BF9"),
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-vote-withdraw": "",
         disabled: voteBusy || !mine,
@@ -602,32 +987,32 @@ function VoteBlock(props) {
         },
         style: { fontSize: 12, padding: "4px 10px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: mine ? C.ink : C.faint, cursor: mine && !voteBusy ? "pointer" : "default" }
       }, "\u64A4\u7968"),
-      h("span", { "data-kb-vote-mine": "", style: { fontSize: 11, color: C.muted } }, mineText)
+      h2("span", { "data-kb-vote-mine": "", style: { fontSize: 11, color: C.muted } }, mineText)
     ),
-    h(
+    h2(
       "div",
       { "data-kb-vote-summary": "", style: { fontSize: 11, color: C.muted } },
       sum ? "\u5408\u8BA1\uFF1A\u8D5E\u6210 " + sum.up + " \xB7 \u53CD\u5BF9 " + sum.down + " \xB7 \u5F97\u5206 " + sum.score : "\u5408\u8BA1\uFF1A\u2014"
     ),
-    h("span", { "data-kb-vote-disclaimer": "", style: { fontSize: 10.5, color: C.faint } }, "\u4F7F\u7528\u53CD\u9988\uFF0C\u4E0D\u4EE3\u8868\u6743\u5A01\u6216\u73B0\u884C\u6709\u6548"),
-    voteError ? h("div", { "data-kb-vote-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, voteError) : null
+    h2("span", { "data-kb-vote-disclaimer": "", style: { fontSize: 10.5, color: C.faint } }, "\u4F7F\u7528\u53CD\u9988\uFF0C\u4E0D\u4EE3\u8868\u6743\u5A01\u6216\u73B0\u884C\u6709\u6548"),
+    voteError ? h2("div", { "data-kb-vote-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, voteError) : null
   );
 }
 function KnowledgeApp({ navigationTarget } = {}) {
-  var tabState = useState("library");
+  var tabState = useState2("library");
   var tab = tabState[0], setTab = tabState[1];
-  var stState = useState(null);
+  var stState = useState2(null);
   var status = stState[0], setStatus = stState[1];
-  var pagesState = useState([]);
+  var pagesState = useState2([]);
   var pages = pagesState[0], setPages = pagesState[1];
-  var busyState = useState(false);
+  var busyState = useState2(false);
   var busy = busyState[0], setBusy = busyState[1];
-  var errState = useState("");
+  var errState = useState2("");
   var error = errState[0], setError = errState[1];
-  var uploadState = useState(null);
+  var uploadState = useState2(null);
   var uploading = uploadState[0], setUploading = uploadState[1];
-  const [source, setSource] = useState({ caseId: "", materialId: "" }), [preview, setPreview] = useState(null);
-  const [reading, setReading] = useState(false), readingRef = useRef(null);
+  const [source, setSource] = useState2({ caseId: "", materialId: "" }), [preview, setPreview] = useState2(null);
+  const [reading, setReading] = useState2(false), readingRef = useRef2(null);
   async function readStructured() {
     const request = { ...source, requestId: crypto.randomUUID() };
     readingRef.current = request;
@@ -659,36 +1044,36 @@ function KnowledgeApp({ navigationTarget } = {}) {
       if (readingRef.current === request) setPreview({ error: error2.message });
     }
   }
-  useEffect(() => () => {
+  useEffect2(() => () => {
     if (readingRef.current) {
       const request = readingRef.current;
       readingRef.current = null;
       api("/extract/cancel", request).catch(() => console.warn("\u89E3\u6790\u5DF2\u7ED3\u675F\u6216\u53D6\u6D88\u672A\u786E\u8BA4"));
     }
   }, []);
-  var uploadMsgState = useState("");
+  var uploadMsgState = useState2("");
   var uploadMsg = uploadMsgState[0], setUploadMsg = uploadMsgState[1];
-  var distillState = useState("");
+  var distillState = useState2("");
   var distill = distillState[0], setDistill = distillState[1];
-  var detailState = useState(null);
+  var detailState = useState2(null);
   var detail = detailState[0], setDetail = detailState[1];
-  var qState = useState("");
+  var qState = useState2("");
   var query = qState[0], setQuery = qState[1];
-  var resultsState = useState(null);
+  var resultsState = useState2(null);
   var results = resultsState[0], setResults = resultsState[1];
-  var msgsState = useState([]);
+  var msgsState = useState2([]);
   var messages = msgsState[0], setMessages = msgsState[1];
-  var inputState = useState("");
+  var inputState = useState2("");
   var input = inputState[0], setInput = inputState[1];
-  var sendingState = useState(false);
+  var sendingState = useState2(false);
   var sending = sendingState[0], setSending = sendingState[1];
-  var chatErrState = useState("");
+  var chatErrState = useState2("");
   var chatError = chatErrState[0], setChatError = chatErrState[1];
-  var srcViewState = useState(null);
+  var srcViewState = useState2(null);
   var sourceView = srcViewState[0], setSourceView = srcViewState[1];
   var materialAnchor = navigationTarget?.materialAnchor;
-  var sourceGeneration = useRef(0);
-  useEffect(function() {
+  var sourceGeneration = useRef2(0);
+  useEffect2(function() {
     if (!materialAnchor) return;
     var generation = ++sourceGeneration.current;
     var { caseId, sourceId: chunkId } = navigationTarget;
@@ -712,21 +1097,21 @@ function KnowledgeApp({ navigationTarget } = {}) {
       sourceGeneration.current++;
     };
   }, [navigationTarget, materialAnchor]);
-  var threadIdRef = useRef(null);
-  var fileInputRef = useRef(null);
-  var folderInputRef = useRef(null);
-  var liveRef = useRef(true);
-  var onFilesChosenRef = useRef(null);
-  var wikiIdRef = useRef(null);
-  var wikiIdState = useState(null);
+  var threadIdRef = useRef2(null);
+  var fileInputRef = useRef2(null);
+  var folderInputRef = useRef2(null);
+  var liveRef = useRef2(true);
+  var onFilesChosenRef = useRef2(null);
+  var wikiIdRef = useRef2(null);
+  var wikiIdState = useState2(null);
   var wikiId = wikiIdState[0], setWikiId = wikiIdState[1];
-  var patrolState = useState({ busy: false, error: "", result: null });
+  var patrolState = useState2({ busy: false, error: "", result: null });
   var patrol = patrolState[0], setPatrol = patrolState[1];
-  var feedbackState = useState(null);
+  var feedbackState = useState2(null);
   var feedback = feedbackState[0], setFeedback = feedbackState[1];
-  var fbFormState = useState({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
+  var fbFormState = useState2({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
   var fbForm = fbFormState[0], setFbForm = fbFormState[1];
-  useEffect(function() {
+  useEffect2(function() {
     liveRef.current = true;
     return function() {
       liveRef.current = false;
@@ -746,7 +1131,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       setPages(data && data.items || []);
     });
   }, []);
-  useEffect(function() {
+  useEffect2(function() {
     refreshStatus().then(function() {
       return refreshPages();
     }).catch(function(err) {
@@ -1114,37 +1499,37 @@ function KnowledgeApp({ navigationTarget } = {}) {
       target = target.parentNode;
     }
   };
-  var statusPill = h(StatusPill, { status });
-  var header = h(
+  var statusPill = h2(StatusPill, { status });
+  var header = h2(
     "div",
     { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "2px 2px 6px" } },
-    h(
+    h2(
       "div",
       { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } },
-      h("span", { style: { color: C.accent, display: "flex" } }, svg(I_BOOK, 15)),
-      h("span", { style: { fontSize: 13, fontWeight: 600, color: C.ink } }, "\u77E5\u8BC6\u5E93")
+      h2("span", { style: { color: C.accent, display: "flex" } }, svg(I_BOOK, 15)),
+      h2("span", { style: { fontSize: 13, fontWeight: 600, color: C.ink } }, "\u77E5\u8BC6\u5E93")
     ),
     statusPill
   );
-  var tabs = h(
+  var tabs = h2(
     "div",
     { style: { display: "flex", gap: 6, paddingBottom: 8 } },
-    h(TabButton, { tag: "library", active: tab === "library", onClick: function() {
+    h2(TabButton, { tag: "library", active: tab === "library", onClick: function() {
       setTab("library");
       setSourceView(null);
     }, icon: svg(I_FOLDER, 13), label: "\u5E93\u9762" }),
-    h(TabButton, { tag: "chat", active: tab === "chat", onClick: function() {
+    h2(TabButton, { tag: "chat", active: tab === "chat", onClick: function() {
       setTab("chat");
       setDetail(null);
     }, icon: svg(I_CHAT, 13), label: "\u95EE\u7B54" })
   );
-  var uploadBlock = h(
+  var uploadBlock = h2(
     "div",
     { style: { display: "flex", flexDirection: "column", gap: 4, paddingBottom: 8 } },
-    h(
+    h2(
       "div",
       { style: { display: "flex", gap: 6 } },
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-upload-btn": "",
         onClick: function() {
@@ -1152,7 +1537,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
         },
         style: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", fontSize: 12, borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" }
       }, svg(I_UPLOAD, 13), "\u4E0A\u4F20\u6587\u4EF6"),
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-upload-folder-btn": "",
         onClick: function() {
@@ -1161,7 +1546,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
         style: { flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 5, padding: "6px 0", fontSize: 12, borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" }
       }, svg(I_FOLDER, 13), "\u4E0A\u4F20\u6587\u4EF6\u5939")
     ),
-    h("input", {
+    h2("input", {
       ref: function(el) {
         fileInputRef.current = el;
         if (el) el.onchange = function(e) {
@@ -1174,7 +1559,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       accept: TEXT_EXTS.join(","),
       style: { display: "none" }
     }),
-    h("input", {
+    h2("input", {
       ref: function(el) {
         folderInputRef.current = el;
         if (el) el.onchange = function(e) {
@@ -1188,37 +1573,38 @@ function KnowledgeApp({ navigationTarget } = {}) {
       directory: "true",
       style: { display: "none" }
     }),
-    h(
+    h2(Questions, { api, initialCase: navigationTarget?.caseId }),
+    h2(
       "details",
       null,
-      h("summary", null, "\u9884\u8BFB\u672C\u6848\u5DF2\u767B\u8BB0\u6750\u6599"),
-      ["caseId", "materialId"].map((key) => h(
+      h2("summary", null, "\u9884\u8BFB\u672C\u6848\u5DF2\u767B\u8BB0\u6750\u6599"),
+      ["caseId", "materialId"].map((key) => h2(
         "label",
         { key },
         key === "caseId" ? "\u6848\u4EF6\u7F16\u53F7" : "\u6750\u6599\u7F16\u53F7",
-        h("input", { value: source[key], disabled: reading, onChange: (e) => {
+        h2("input", { value: source[key], disabled: reading, onChange: (e) => {
           setPreview(null);
           setSource({ ...source, [key]: e.target.value });
         } })
       )),
-      h("button", { disabled: !source.caseId || !source.materialId, onClick: reading ? cancelStructured : readStructured }, reading ? "\u53D6\u6D88\u89E3\u6790" : "\u89E3\u6790\u9884\u89C8"),
-      preview && h(
+      h2("button", { disabled: !source.caseId || !source.materialId, onClick: reading ? cancelStructured : readStructured }, reading ? "\u53D6\u6D88\u89E3\u6790" : "\u89E3\u6790\u9884\u89C8"),
+      preview && h2(
         "div",
         null,
         preview.error || [preview.truncated ? "\u5DF2\u622A\u65AD" : "", preview.needs_ocr ? "\u9700\u8865\u5145 OCR" : "", ...(preview.warnings || []).map((w) => w.message)].join(" "),
-        h("pre", { style: { maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" } }, preview.text)
+        h2("pre", { style: { maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" } }, preview.text)
       )
     ),
-    uploading ? h(
+    uploading ? h2(
       "div",
       { "data-kb-upload-status": "", style: { fontSize: 11, color: C.muted } },
       "\u4E0A\u4F20\u4E2D " + uploading.done + "/" + uploading.total + "\u2026"
     ) : null,
-    uploadMsg ? h("div", { "data-kb-upload-skip": "", style: { fontSize: 11, color: C.muted, wordBreak: "break-all" } }, uploadMsg) : null,
-    distill ? h("div", { "data-kb-distill-status": "", style: { fontSize: 11, color: distill.indexOf("\u5931\u8D25") >= 0 ? C.danger : distill === "\u84B8\u998F\u5B8C\u6210" ? C.accent : C.muted } }, distill) : null
+    uploadMsg ? h2("div", { "data-kb-upload-skip": "", style: { fontSize: 11, color: C.muted, wordBreak: "break-all" } }, uploadMsg) : null,
+    distill ? h2("div", { "data-kb-distill-status": "", style: { fontSize: 11, color: distill.indexOf("\u5931\u8D25") >= 0 ? C.danger : distill === "\u84B8\u998F\u5B8C\u6210" ? C.accent : C.muted } }, distill) : null
   );
-  const [expanded, setExpanded] = useState(false), [purpose, setPurpose] = useState("verify");
-  const [retrieval, setRetrieval] = useState(null), pending = useRef(null);
+  const [expanded, setExpanded] = useState2(false), [purpose, setPurpose] = useState2("verify");
+  const [retrieval, setRetrieval] = useState2(null), pending = useRef2(null);
   function cancelSearch() {
     const requestId = pending.current;
     pending.current = null;
@@ -1226,7 +1612,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       if (liveRef.current) setError("\u53D6\u6D88\u68C0\u7D22\u672A\u83B7\u786E\u8BA4 " + err.message);
     });
   }
-  useEffect(() => {
+  useEffect2(() => {
     setRetrieval(null);
     return () => {
       if (pending.current) {
@@ -1262,59 +1648,59 @@ function KnowledgeApp({ navigationTarget } = {}) {
   }
   const plan = retrieval?.plan;
   const retrievalStatus = (on, used) => used ? "\u5DF2\u91C7\u7528" : on ? "\u672A\u91C7\u7528" : "\u672A\u542F\u7528";
-  const advancedBlock = h(
+  const advancedBlock = h2(
     "div",
     { style: { paddingBottom: 8, overflowWrap: "anywhere" } },
-    h("label", null, h("input", { type: "checkbox", checked: expanded, onChange: (e) => {
+    h2("label", null, h2("input", { type: "checkbox", checked: expanded, onChange: (e) => {
       setExpanded(e.target.checked);
       setResults(null);
       setFeedback(null);
     } }), "\u6269\u5C55\u68C0\u7D22\uFF08\u672C\u6848\u5DF2\u53D1\u5E03\u6750\u6599\uFF09"),
-    expanded && h(
+    expanded && h2(
       "div",
       null,
-      h("input", { "aria-label": "\u68C0\u7D22\u6848\u4EF6\u7F16\u53F7", placeholder: "\u6848\u4EF6\u7F16\u53F7", value: source.caseId, disabled: reading, onChange: (e) => {
+      h2("input", { "aria-label": "\u68C0\u7D22\u6848\u4EF6\u7F16\u53F7", placeholder: "\u6848\u4EF6\u7F16\u53F7", value: source.caseId, disabled: reading, onChange: (e) => {
         setPreview(null);
         setSource({ ...source, caseId: e.target.value });
       } }),
-      h(
+      h2(
         "select",
         { "aria-label": "\u68C0\u7D22\u76EE\u7684", value: purpose, onChange: (e) => setPurpose(e.target.value) },
-        [["verify", "\u6838\u5BF9"], ["quote", "\u5F15\u7528"], ["timeline", "\u65F6\u95F4\u7EBF"]].map(([value, label]) => h("option", { key: value, value }, label))
+        [["verify", "\u6838\u5BF9"], ["quote", "\u5F15\u7528"], ["timeline", "\u65F6\u95F4\u7EBF"]].map(([value, label2]) => h2("option", { key: value, value }, label2))
       ),
-      pending.current && h("button", { onClick: () => {
+      pending.current && h2("button", { onClick: () => {
         cancelSearch();
         setBusy(false);
       } }, "\u53D6\u6D88\u68C0\u7D22"),
-      retrieval && h(
+      retrieval && h2(
         "div",
         { "aria-live": "polite" },
-        !plan ? h("p", null, "\u5B57\u6BB5\u67E5\u8BE2\u4EC5\u4F7F\u7528\u539F\u8BCD") : h(
+        !plan ? h2("p", null, "\u5B57\u6BB5\u67E5\u8BE2\u4EC5\u4F7F\u7528\u539F\u8BCD") : h2(
           "div",
           null,
-          h("p", null, "\u539F\u67E5\u8BE2 " + plan.queries[0] + " \xB7 " + plan.mode + " \xB7 \u5DF2\u6267\u884C\u6269\u5C55 " + (plan.executed?.slice(1).join("\u3001") || "\u65E0")),
-          h("p", null, "\u8BED\u4E49 " + retrievalStatus(plan.semanticEnabled, plan.semanticApplied) + " \xB7 \u7CBE\u6392 " + retrievalStatus(plan.rerankEnabled, plan.rerankApplied) + " \xB7 \u6A21\u578B\u7528\u91CF " + (plan.usage?.totalTokens ?? "\u65E0\u8BB0\u5F55")),
-          h("p", null, "\u672A\u8BFB " + plan.unread.count + " \u5757 " + plan.unread.documents.join("\u3001")),
-          plan.reasons.length > 0 && h("p", null, "\u4FDD\u7559\u672C\u5730\u7ED3\u679C \xB7 " + plan.reasons.join("\u3001")),
-          plan.reasons.includes("review_required") && h("button", { onClick: () => searchMaterials({ preview: true }) }, "\u9884\u89C8\u8131\u654F\u51FA\u7AD9\u5185\u5BB9"),
-          plan.preview && h(
+          h2("p", null, "\u539F\u67E5\u8BE2 " + plan.queries[0] + " \xB7 " + plan.mode + " \xB7 \u5DF2\u6267\u884C\u6269\u5C55 " + (plan.executed?.slice(1).join("\u3001") || "\u65E0")),
+          h2("p", null, "\u8BED\u4E49 " + retrievalStatus(plan.semanticEnabled, plan.semanticApplied) + " \xB7 \u7CBE\u6392 " + retrievalStatus(plan.rerankEnabled, plan.rerankApplied) + " \xB7 \u6A21\u578B\u7528\u91CF " + (plan.usage?.totalTokens ?? "\u65E0\u8BB0\u5F55")),
+          h2("p", null, "\u672A\u8BFB " + plan.unread.count + " \u5757 " + plan.unread.documents.join("\u3001")),
+          plan.reasons.length > 0 && h2("p", null, "\u4FDD\u7559\u672C\u5730\u7ED3\u679C \xB7 " + plan.reasons.join("\u3001")),
+          plan.reasons.includes("review_required") && h2("button", { onClick: () => searchMaterials({ preview: true }) }, "\u9884\u89C8\u8131\u654F\u51FA\u7AD9\u5185\u5BB9"),
+          plan.preview && h2(
             "details",
             null,
-            h("summary", null, "\u9010\u9879\u5BA1\u9605\u51FA\u7AD9\u5185\u5BB9\uFF08\u4E24\u5206\u949F\u5185\u6709\u6548\uFF09"),
-            h("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(plan.preview.payload, null, 2)),
-            h("button", { onClick: () => searchMaterials({ ticket: plan.preview.ticket, confirm: true }) }, "\u6211\u5DF2\u6838\u5BF9\uFF0C\u53D1\u9001\u672C\u6B21\u5185\u5BB9")
+            h2("summary", null, "\u9010\u9879\u5BA1\u9605\u51FA\u7AD9\u5185\u5BB9\uFF08\u4E24\u5206\u949F\u5185\u6709\u6548\uFF09"),
+            h2("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(plan.preview.payload, null, 2)),
+            h2("button", { onClick: () => searchMaterials({ ticket: plan.preview.ticket, confirm: true }) }, "\u6211\u5DF2\u6838\u5BF9\uFF0C\u53D1\u9001\u672C\u6B21\u5185\u5BB9")
           ),
-          plan.capsule && h("ol", null, plan.capsule.parts.filter((p) => p.text).map((p) => h("li", { key: p.chunkId }, p.assessment.day, " ", p.text, " \xB7 ", p.chunkId, " ", p.assessment.gaps.join("\u3001"))))
+          plan.capsule && h2("ol", null, plan.capsule.parts.filter((p) => p.text).map((p) => h2("li", { key: p.chunkId }, p.assessment.day, " ", p.text, " \xB7 ", p.chunkId, " ", p.assessment.gaps.join("\u3001"))))
         ),
-        h("p", null, "\u5019\u9009 " + retrieval.items.length + " \u6761\uFF0C\u8BF7\u56DE\u539F\u6587\u6838\u5BF9"),
-        retrieval.items.map((item) => h("details", { key: item.chunkId || item.id }, h("summary", null, item.documentTitle || item.title || item.chunkId, " \xB7 ", item.page || "\u9875\u7801\u5F85\u6838", " \xB7 ", item.revision), item.quote || item.content))
+        h2("p", null, "\u5019\u9009 " + retrieval.items.length + " \u6761\uFF0C\u8BF7\u56DE\u539F\u6587\u6838\u5BF9"),
+        retrieval.items.map((item) => h2("details", { key: item.chunkId || item.id }, h2("summary", null, item.documentTitle || item.title || item.chunkId, " \xB7 ", item.page || "\u9875\u7801\u5F85\u6838", " \xB7 ", item.revision), item.quote || item.content))
       )
     )
   );
-  var searchBlock = h(
+  var searchBlock = h2(
     "div",
     { style: { display: "flex", gap: 6, paddingBottom: 8 } },
-    h("input", {
+    h2("input", {
       value: query,
       "data-kb-search-input": "",
       onChange: function(e) {
@@ -1326,7 +1712,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       placeholder: "\u68C0\u7D22\u77E5\u8BC6\u5E93\u2026",
       style: { flex: 1, minWidth: 0, height: 30, fontSize: 12.5, borderRadius: 8, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "0 8px", outline: "none", boxSizing: "border-box" }
     }),
-    h("button", {
+    h2("button", {
       type: "button",
       "data-kb-search-btn": "",
       onClick: expanded ? () => searchMaterials() : doSearch,
@@ -1337,13 +1723,13 @@ function KnowledgeApp({ navigationTarget } = {}) {
   var resultRows = null;
   if (results) {
     var hits = results.results || [];
-    resultRows = h(
+    resultRows = h2(
       "div",
       { "data-kb-search-results": "", style: { paddingBottom: 8 } },
-      h("div", { style: { fontSize: 11, color: C.muted, padding: "0 2px 4px" } }, "\u68C0\u7D22\u547D\u4E2D " + (results.count || hits.length) + " \u6761"),
-      hits.length === 0 ? h("div", { style: { fontSize: 11.5, color: C.muted, padding: "2px 2px 6px" } }, "\u65E0\u547D\u4E2D\u3002\u53EF\u5148\u5728\u4E0A\u65B9\u4E0A\u4F20\u8D44\u6599\u5E76\u7B49\u84B8\u998F\u5B8C\u6210\u3002") : null,
+      h2("div", { style: { fontSize: 11, color: C.muted, padding: "0 2px 4px" } }, "\u68C0\u7D22\u547D\u4E2D " + (results.count || hits.length) + " \u6761"),
+      hits.length === 0 ? h2("div", { style: { fontSize: 11.5, color: C.muted, padding: "2px 2px 6px" } }, "\u65E0\u547D\u4E2D\u3002\u53EF\u5148\u5728\u4E0A\u65B9\u4E0A\u4F20\u8D44\u6599\u5E76\u7B49\u84B8\u998F\u5B8C\u6210\u3002") : null,
       hits.map(function(s, i) {
-        return h(Row, {
+        return h2(Row, {
           key: "r" + i,
           tag: "search",
           icon: svg(I_DOC, 13),
@@ -1358,34 +1744,34 @@ function KnowledgeApp({ navigationTarget } = {}) {
       renderFeedbackButtons(feedback, fbForm, setFbForm, submitFeedbackAction, toggleFeedbackForm)
     );
   }
-  var pageRows = h(
+  var pageRows = h2(
     "div",
     { "data-kb-pages-list": "", style: { paddingBottom: 8 } },
-    h("div", { style: { fontSize: 11, color: C.muted, padding: "0 2px 4px" } }, "\u5E93\u5185\u9875\u9762 " + pages.length),
-    pages.length === 0 && !busy ? h("div", { style: { fontSize: 11.5, color: C.muted, padding: "2px 2px 6px" } }, "\u5E93\u4E3A\u7A7A\u3002\u4E0A\u4F20 md/txt \u7B49\u6587\u672C\u6587\u4EF6\u540E\u81EA\u52A8\u84B8\u998F\u6210\u9875\u3002") : null,
+    h2("div", { style: { fontSize: 11, color: C.muted, padding: "0 2px 4px" } }, "\u5E93\u5185\u9875\u9762 " + pages.length),
+    pages.length === 0 && !busy ? h2("div", { style: { fontSize: 11.5, color: C.muted, padding: "2px 2px 6px" } }, "\u5E93\u4E3A\u7A7A\u3002\u4E0A\u4F20 md/txt \u7B49\u6587\u672C\u6587\u4EF6\u540E\u81EA\u52A8\u84B8\u998F\u6210\u9875\u3002") : null,
     pages.map(function(p, i) {
       var path = String(p.path || p.ref || "");
       var title = String(p.title || path || "\u9875 " + (i + 1));
-      return h(Row, { key: "p" + i, tag: "page", icon: svg(I_DOC, 13), title, subtitle: path, onClick: function() {
+      return h2(Row, { key: "p" + i, tag: "page", icon: svg(I_DOC, 13), title, subtitle: path, onClick: function() {
         openPage(path, title);
       } });
     })
   );
-  var patrolBlock = h(
+  var patrolBlock = h2(
     "div",
     { "data-kb-patrol-block": "", style: { display: "flex", flexDirection: "column", gap: 4, paddingBottom: 8 } },
-    h("button", {
+    h2("button", {
       type: "button",
       "data-kb-patrol-btn": "",
       disabled: patrol.busy,
       onClick: runPatrol,
       style: { alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 4, fontSize: 12, padding: "5px 12px", borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: patrol.busy ? C.faint : C.ink, cursor: patrol.busy ? "default" : "pointer" }
     }, svg(I_SEARCH, 13), patrol.busy ? "\u5DE1\u68C0\u4E2D\u2026" : "\u5DE1\u68C0\u6B64\u5E93"),
-    patrol.error ? h("div", { "data-kb-patrol-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, patrol.error) : null,
-    patrol.busy ? h("div", { style: { fontSize: 11, color: C.muted } }, "\u5355\u6B21\u53EA\u8BFB\u5DE1\u68C0\u8FDB\u884C\u4E2D\uFF08\u9875\u9762\u5173\u95ED\u5373\u7ED3\u675F\uFF09\u3002") : null,
+    patrol.error ? h2("div", { "data-kb-patrol-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, patrol.error) : null,
+    patrol.busy ? h2("div", { style: { fontSize: 11, color: C.muted } }, "\u5355\u6B21\u53EA\u8BFB\u5DE1\u68C0\u8FDB\u884C\u4E2D\uFF08\u9875\u9762\u5173\u95ED\u5373\u7ED3\u675F\uFF09\u3002") : null,
     renderPatrolPanel(patrol)
   );
-  var libraryView = h(
+  var libraryView = h2(
     "div",
     { style: { display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto", flex: 1 } },
     uploadBlock,
@@ -1393,17 +1779,17 @@ function KnowledgeApp({ navigationTarget } = {}) {
     advancedBlock,
     resultRows,
     pageRows,
-    h(VoteBlock, { wikiId }),
+    h2(VoteBlock, { wikiId }),
     // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
     patrolBlock
   );
-  var detailView = detail ? h(
+  var detailView = detail ? h2(
     "div",
     { "data-kb-page-view": "", style: { display: "flex", flexDirection: "column", minHeight: 0, flex: 1 } },
-    h(
+    h2(
       "div",
       { style: { display: "flex", alignItems: "center", gap: 4, paddingBottom: 6 } },
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-back-btn": "",
         onClick: function() {
@@ -1411,19 +1797,19 @@ function KnowledgeApp({ navigationTarget } = {}) {
         },
         style: { display: "flex", alignItems: "center", gap: 2, fontSize: 12, color: C.muted, background: "transparent", border: "none", cursor: "pointer", padding: "2px 4px" }
       }, svg(I_BACK, 13), "\u8FD4\u56DE"),
-      h("span", { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 } }, detail.title)
+      h2("span", { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 } }, detail.title)
     ),
-    h("div", {
+    h2("div", {
       "data-kb-page-content": "",
       onClick: onSourceClick,
       dangerouslySetInnerHTML: { __html: renderMarkdown(detail.content || "\uFF08\u7A7A\u9875\uFF09") },
       style: { fontSize: 12.5, lineHeight: 1.6, color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word", overflowY: "auto", flex: 1, minHeight: 0, background: C.card, border: "1px solid " + C.borderSoft, borderRadius: 9, padding: "8px 10px" }
     }),
-    detail.sources && detail.sources.length > 0 ? h(
+    detail.sources && detail.sources.length > 0 ? h2(
       "div",
       { style: { display: "flex", flexWrap: "wrap", gap: 4, paddingTop: 6 } },
       detail.sources.map(function(name) {
-        return h("button", {
+        return h2("button", {
           key: name,
           type: "button",
           "data-kb-raw-link": "",
@@ -1435,23 +1821,23 @@ function KnowledgeApp({ navigationTarget } = {}) {
       })
     ) : null
   ) : null;
-  var chatView = h(
+  var chatView = h2(
     "div",
     { style: { display: "flex", flexDirection: "column", minHeight: 0, flex: 1 } },
-    h(
+    h2(
       "div",
       {
         "data-kb-chat-messages": "",
         onClick: onSourceClick,
         style: { flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8, padding: "2px 0 6px" }
       },
-      messages.length === 0 ? h("div", { style: { fontSize: 11.5, color: C.muted, padding: "8px 2px" } }, "\u5C31\u5E93\u5185\u8D44\u6599\u63D0\u95EE\uFF08\u81EA\u52A8\u68C0\u7D22\u5E76\u5F15\u7528 [\u6765\u6E90 N]\uFF0C\u70B9\u6765\u6E90\u8DF3\u539F\u6587\uFF09\u3002") : null,
+      messages.length === 0 ? h2("div", { style: { fontSize: 11.5, color: C.muted, padding: "8px 2px" } }, "\u5C31\u5E93\u5185\u8D44\u6599\u63D0\u95EE\uFF08\u81EA\u52A8\u68C0\u7D22\u5E76\u5F15\u7528 [\u6765\u6E90 N]\uFF0C\u70B9\u6765\u6E90\u8DF3\u539F\u6587\uFF09\u3002") : null,
       messages.map(function(m, i) {
         var isUser = m.role === "user";
-        return h(
+        return h2(
           "div",
           { key: "m" + i, style: { display: "flex", justifyContent: isUser ? "flex-end" : "flex-start" } },
-          h(
+          h2(
             "div",
             {
               "data-kb-message": isUser ? "user" : "assistant",
@@ -1468,12 +1854,12 @@ function KnowledgeApp({ navigationTarget } = {}) {
                 color: C.ink
               }
             },
-            h("div", { dangerouslySetInnerHTML: { __html: renderMarkdown(m.content) } }),
-            !isUser && m.sources && m.sources.length > 0 ? h(
+            h2("div", { dangerouslySetInnerHTML: { __html: renderMarkdown(m.content) } }),
+            !isUser && m.sources && m.sources.length > 0 ? h2(
               "div",
               { "data-kb-source-chips": "", style: { display: "flex", flexWrap: "wrap", gap: 4, paddingTop: 6 } },
               m.sources.map(function(s) {
-                return h("button", {
+                return h2("button", {
                   key: s.n,
                   type: "button",
                   "data-kb-source-chip": "",
@@ -1489,11 +1875,11 @@ function KnowledgeApp({ navigationTarget } = {}) {
         );
       })
     ),
-    chatError ? h("div", { "data-kb-chat-error": "", style: { fontSize: 11, color: C.danger, padding: "0 2px 4px", wordBreak: "break-all" } }, chatError) : null,
-    h(
+    chatError ? h2("div", { "data-kb-chat-error": "", style: { fontSize: 11, color: C.danger, padding: "0 2px 4px", wordBreak: "break-all" } }, chatError) : null,
+    h2(
       "div",
       { style: { display: "flex", gap: 6, paddingBottom: 2 } },
-      h("input", {
+      h2("input", {
         value: input,
         "data-kb-chat-input": "",
         onChange: function(e) {
@@ -1509,7 +1895,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
         disabled: sending,
         style: { flex: 1, minWidth: 0, height: 32, fontSize: 12.5, borderRadius: 10, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "0 9px", outline: "none", boxSizing: "border-box" }
       }),
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-chat-send": "",
         onClick: function() {
@@ -1533,7 +1919,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
   if (sourceMatch?.status === "exact") {
     sourceContent = [
       sourceContent.slice(0, sourceMatch.charStart),
-      h(
+      h2(
         "mark",
         {
           key: "quote",
@@ -1547,10 +1933,10 @@ function KnowledgeApp({ navigationTarget } = {}) {
   }
   if (sourceView?.pdfBase64) {
     var PdfPreview = window.__ModuleLoader__.require("juscite/pdf-preview");
-    sourceContent = h(
-      React.Suspense,
-      { fallback: h("div", { role: "status" }, "\u6B63\u5728\u52A0\u8F7D PDF\u2026") },
-      h(PdfPreview, {
+    sourceContent = h2(
+      React2.Suspense,
+      { fallback: h2("div", { role: "status" }, "\u6B63\u5728\u52A0\u8F7D PDF\u2026") },
+      h2(PdfPreview, {
         base64Content: sourceView.pdfBase64,
         fileName: sourceView.title,
         pageNumber: sourceView.page,
@@ -1558,16 +1944,16 @@ function KnowledgeApp({ navigationTarget } = {}) {
       })
     );
   }
-  var sourceOverlay = sourceView ? h(
+  var sourceOverlay = sourceView ? h2(
     "div",
     {
       "data-kb-source-view": "",
       style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", background: "var(--ds-bg, inherit)", padding: 6, boxSizing: "border-box", zIndex: 5 }
     },
-    h(
+    h2(
       "div",
       { style: { display: "flex", alignItems: "center", gap: 4, paddingBottom: 6 } },
-      h("button", {
+      h2("button", {
         type: "button",
         "data-kb-source-back-btn": "",
         onClick: function() {
@@ -1576,21 +1962,21 @@ function KnowledgeApp({ navigationTarget } = {}) {
         },
         style: { display: "flex", alignItems: "center", gap: 2, fontSize: 12, color: C.muted, background: "transparent", border: "none", cursor: "pointer", padding: "2px 4px" }
       }, svg(I_BACK, 13), "\u8FD4\u56DE"),
-      h("span", { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 } }, "\u6765\u6E90 \xB7 " + sourceView.title)
+      h2("span", { style: { fontSize: 12.5, fontWeight: 600, color: C.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flex: 1 } }, "\u6765\u6E90 \xB7 " + sourceView.title)
     ),
-    sourceView.pending && h("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u539F\u9875\u2026"),
-    sourceStatus && h("div", {
+    sourceView.pending && h2("div", { role: "status" }, "\u6B63\u5728\u8BFB\u53D6\u539F\u9875\u2026"),
+    sourceStatus && h2("div", {
       role: "status",
       "data-kb-quote-status": sourceMatch.status,
       "data-kb-source-page": sourceView.page,
       style: sourceMatch.status === "candidate" ? { background: "rgba(248, 196, 60, .28)" } : void 0
     }, sourceStatus),
-    h("div", {
+    h2("div", {
       "data-kb-source-content": "",
       style: { fontSize: 12, lineHeight: 1.6, color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word", overflowY: "auto", flex: 1, minHeight: 0, background: C.card, border: "1px solid " + C.borderSoft, borderRadius: 9, padding: "8px 10px" }
     }, sourceContent)
   ) : null;
-  return h(
+  return h2(
     "div",
     {
       "data-kb-app": "",
@@ -1609,7 +1995,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
     },
     header,
     tabs,
-    error ? h("div", { "data-kb-error": "", style: { fontSize: 11.5, color: C.danger, padding: "0 2px 6px", wordBreak: "break-all" } }, error) : null,
+    error ? h2("div", { "data-kb-error": "", style: { fontSize: 11.5, color: C.danger, padding: "0 2px 6px", wordBreak: "break-all" } }, error) : null,
     tab === "library" ? detail ? detailView : libraryView : chatView,
     sourceOverlay
   );
@@ -1618,7 +2004,7 @@ var keepAliveTimers = [];
 var registeredDisposers = [];
 function registerOnce(ctx) {
   var dispose = ctx.slots.register(SLOT_DECL, function(props) {
-    return h(KnowledgeApp, props || {});
+    return h2(KnowledgeApp, props || {});
   });
   registeredDisposers.push(dispose);
   return dispose;

@@ -61,6 +61,7 @@ export function verifyQuote(value, quote, candidate = false) {
  * 探针诊断面（非产品功能，probe-b14 消费）：window.__JUSCITE_KB_DEBUG__ =
  * {version, markSourceReferences, renderMarkdown, sources}；DOM 钩子全 data-kb-*。
  */
+    import Questions from './qa-panel.js';
     var React = require('react');
 
     var h = React.createElement;
@@ -1002,6 +1003,7 @@ export function verifyQuote(value, quote, candidate = false) {
           type: 'file', multiple: true, 'data-kb-upload-folder-input': '',
           webkitdirectory: 'true', directory: 'true', style: { display: 'none' }
         }),
+        h(Questions,{api,initialCase:navigationTarget?.caseId}),
         h('details',null,h('summary',null,'预读本案已登记材料'),
           ['caseId','materialId'].map(key=>h('label',{key},key==='caseId'?'案件编号':'材料编号',
             h('input',{value:source[key],disabled:reading,onChange:e=>{setPreview(null);setSource({...source,[key]:e.target.value})}}))),

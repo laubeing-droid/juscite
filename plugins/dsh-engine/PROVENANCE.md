@@ -3928,3 +3928,9 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 ## P05-W11 检索计划与目的排序
 - A0974、A0987、精排。doc-worker 1.3.7 本地比对 out-tests/main/services/ai-assistant/retrievalQueryExpander.js（143、189、237）和 dynamicRetrievalPlanner.js（251、388），以及 main/knowledge/retrieval/rerankService.js（79、117、177）。未确认分发许可，仅按规则扩展、相似度阈值、计划限制、保序回退等行为独立实现，无外部提示词或模型资产。knowledge/retrieval-plan.mjs 复用本项目现有 rerankChunks、materials-owner 与工作区 preflight，调用地址取配置完整 URL，发送内容在确认前可审阅。
 - U0253。legal-sidecar 本地 20261206 克隆 src/legal-sidecar/retrieval/query_v6.py（Apache-2.0，实核 _candidate_score 第 518 行、_duty_reports 第 1454 行）。knowledge/capsules.mjs 按用途、词重叠、精确标识及义务缺口语义独立编写，未复制 Python 代码、索引或数据库。A1202 不承诺旧版协议。证据为检索候选，仍需核验原文、时效和矛盾。
+
+### P05-W12 · 案卷问答、引用位置与库组
+
+- A0975、A0976。对照 juscite-doc-worker-261205-v1.3.7 中 out-tests/main 下 services/knowledgeQaService.js、citationService.js 及 knowledge/retrieval/{scopeScan,contextAssembly}.js、knowledge/citation/bindCitations.js、knowledge/positioning/buildPositionRefs.js 的问答行为和 120 块、12000 字边界。根目录和 source 未见许可证，未引入源代码、提示词或新模型核。knowledge/qa 与工作台原件版本管理独立实现，复用本仓材料、隐私预检、Pi 文本与 PdfJsPreview。PDF 文字块按 pdf.js viewport 变换，OCR 仅用已有版面图像和块关系。
+- A0939。参照 juscite-cn-doc-261205-v0.3.17 的 skills/fengxiaoqing-expert-generate/SKILL.md 中多库并查与分段展示行为。未见复制许可，未纳入原文、书本、外部服务或人物身份。
+- A0449。OpenContracts 86e7653463ea06edb1732d38c07da24e1dbd30e6，MIT，Copyright (c) 2026 John Scrudato IV。opencontractserver/corpuses/models.py:2922 与 services/corpus_groups.py 的实时授权交集仅供行为对照，无代码迁入。已有 KS 许可仍适用，ks/dist/server.mjs 在原服务连接增加 wiki_group、wiki_group_member 和受限目录/组操作。调用方在 knowledge/qa/groups.js 按实际会话与 team ACL 过滤。K0256 保留原 search、page、raw 协议，team_id=local 不表示多租户隔离。WP4.4 和 WP8.5 验收样本使用合成文本，手选本机清单不代替团队发布。

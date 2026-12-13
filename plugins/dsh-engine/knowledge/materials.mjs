@@ -579,7 +579,7 @@ export function createMaterialService(options = {}) {
         // 3. 取消检查：取消即不发布（staging 残留在可重建缓存，不污染 active 检索）
         hook.signal?.throwIfAborted();
         // 4. 重读 canonical sourceRevision；不符 409 不发布
-        const canonicalRevision = await resolveSourceRevision(sourceDocumentId, sourceRevision);
+        const canonicalRevision = await (hook.readRevision ?? resolveSourceRevision)(sourceDocumentId, sourceRevision);
         hook.signal?.throwIfAborted();
         if (sourceRevision !== undefined && canonicalRevision !== sourceRevision) {
             throw namedError('material_revision_conflict', `来源版本已变更（期望 ${sourceRevision}，当前 ${canonicalRevision}），不发布`, 409);
@@ -827,7 +827,28 @@ export function createMaterialService(options = {}) {
                 (!/[\p{L}\p{N}]/u.test(terms) || /^\d+(?:\.\d+)?[万萬亿億]$/u.test(terms.trim()))),
             recallTopK: input.pageDiversity || options.rerank ? Math.min(256, topK * 4) : topK };
         const db = getDb();
+        const omitted=[];
+        if (options.checkPublished && ['case','current_case','all'].includes(scope)) {
+            const allowed=scope==='all'?authorizedCaseIds:[input.caseId];
+            const rows=db.prepare(`SELECT id, case_id AS caseId,source_document_id AS document,source_revision AS revision
+                FROM knowledge_documents WHERE id LIKE 'qa-%' AND case_id IN (SELECT value FROM json_each(?))
+                AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))`).all(JSON.stringify(allowed??[]),
+                    parsed.filter?.documentIds?1:null,JSON.stringify(parsed.filter?.documentIds??[]));
+            for (const row of rows) {
+                if (input.currentDocumentId && input.currentDocumentId!==row.id) continue;
+                try { await options.checkPublished(row,{...hook,signal}); }
+                catch (error) {
+                    signal?.throwIfAborted();
+                    if (![401,403,404,409].includes(error.status)) throw error;
+                    omitted.push(row.id);
+                }
+            }
+        }
         const criteria = materialScope(parsed);
+        if(omitted.length){
+            criteria.where+=' AND kd.id NOT IN (SELECT value FROM json_each(?))';
+            criteria.params.push(JSON.stringify(omitted));
+        }
         const rows = field && field.name !== 'filename' ? [] : listChunksInScope(db, criteria).filter(criteria.matches);
         const eligible = new Set();
         const allowedByCase = new Map();
@@ -929,6 +950,7 @@ export function createMaterialService(options = {}) {
                 page, quote: hit.content, adjacent, candidate,
                 ...(criteria.amounts.length ? { rankingExplanation: { exactAmountCents: criteria.amounts } } : {}) };
         });
+        if(omitted.length) result.meta.coverage='restricted_or_unavailable';
         if (result.items.some(hit => hit.page === null)) result.degraded = 'page-index-missing';
         result.meta.effectiveTopK = result.items.length;
         if (records.length) {
@@ -1295,6 +1317,66 @@ export function createMaterialService(options = {}) {
         },
         search,
         readSourcePage,
+        qaHistory(owner, caseId, id, record) {
+            const db=getDb();
+            db.exec(`CREATE TABLE IF NOT EXISTS knowledge_qa_message(
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, case_id TEXT NOT NULL, updated INTEGER NOT NULL, attachment TEXT NOT NULL)`);
+            if (record) {
+                const result=db.prepare(`INSERT INTO knowledge_qa_message VALUES(?,?,?,?,?)
+                    ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,attachment=excluded.attachment
+                    WHERE owner=excluded.owner AND case_id=excluded.case_id`).run(id,owner,caseId,Date.now(),JSON.stringify(record));
+                if (!result.changes) throw namedError('qa_unavailable','消息不可用',404);
+                return;
+            }
+            if (!id) return db.prepare('SELECT id,updated FROM knowledge_qa_message WHERE owner=? AND case_id=? ORDER BY updated DESC').all(owner,caseId);
+            const row=db.prepare('SELECT attachment FROM knowledge_qa_message WHERE owner=? AND case_id=? AND id=?').get(owner,caseId,id);
+            if (!row) throw namedError('qa_unavailable','消息不可用',404);
+            return JSON.parse(row.attachment);
+        },
+        async publishedScope({ caseId, documentIds, metadataOnly, pin, offset = 0, char = 0 }, hook) {
+            assertOpen();
+            const auth = await options.authorizeSearch({ scope:'case', caseId }, hook);
+            hook.signal?.throwIfAborted();
+            if (!auth?.authorizedCaseIds?.includes(caseId)) throw namedError('material_scope_forbidden','案卷不可用',403);
+            const db = getDb();
+            const documents = db.prepare(`SELECT id,title,status,current_index_version AS indexVersion,source_revision AS revision,
+                source_document_id AS sourceDocId,chunk_count AS chunks,
+                (SELECT json_extract(c.metadata,'$.profile') FROM knowledge_chunks c WHERE c.document_id=knowledge_documents.id
+                  AND c.index_version=knowledge_documents.current_index_version AND c.chunk_index=0 AND json_valid(c.metadata) LIMIT 1)
+                  AS metadata FROM knowledge_documents
+                WHERE case_id=? AND source_type IN ('file','case','document','evidence') AND
+                 (? IS NULL OR id IN (SELECT value FROM json_each(?))) ORDER BY id`)
+                .all(caseId,documentIds ? 1 : null,JSON.stringify(documentIds ?? []));
+            for(const document of documents) {
+                document.profile=JSON.parse(document.metadata||'{}');
+                delete document.metadata;
+            }
+            if (documentIds && documents.length !== documentIds.length) throw namedError('material_unavailable','选件已变更',404);
+            if (pin && JSON.stringify(documents)!==JSON.stringify(pin)) throw namedError('scope_revision_changed','材料已换版，请重新固定范围',409);
+            if(metadataOnly)return {documents};
+            const { where, params } = materialScope({scope:'case',caseId,query:'',filter:{documentIds}});
+            const total = db.prepare(`SELECT count(*) AS n ${FROM} WHERE ${where}`).get(...params).n;
+            const rows = db.prepare(`SELECT kd.id AS documentId,kd.title,kd.source_revision AS sourceRevision,
+                kd.source_document_id AS sourceDocId,kc.id AS chunkId,kc.chunk_index AS seq,kc.content
+                ${FROM} WHERE ${where} ORDER BY kd.id,kc.chunk_index,kc.id LIMIT 120 OFFSET ?`).iterate(...params,offset);
+            const items = [];
+            let remaining=12000;
+            for (const row of rows) {
+                const text=row.content.slice(char);
+                if (items.length && text.length>remaining) break;
+                let end=char+Math.min(remaining,text.length);
+                if (/[\uD800-\uDBFF]/u.test(row.content[end-1]) && end<row.content.length) end--;
+                items.push({...row,content:row.content.slice(char,end),start:char,end});
+                if (end<row.content.length) { char=end; break; }
+                remaining-=text.length;
+                offset++;
+                char=0;
+                if (!remaining) break;
+            }
+            const positions=listChunkPositions(db,new Set(items.map(row=>row.chunkId)));
+            for(const row of items) row.positions=positions.get(row.chunkId)??[];
+            return {documents,total,items,offset,char};
+        },
         findChunkByHeading: (input, hook = {}) => {
             if (!Array.isArray(input.headingPath) || !input.headingPath.length) return Promise.resolve([]);
             const predicates = input.headingPath.map((_, index) => `json_extract(kc.heading_path,'$[${index}]')=?`);
