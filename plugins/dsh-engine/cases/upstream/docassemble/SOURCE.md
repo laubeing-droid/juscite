@@ -25,3 +25,9 @@
 session file map、SavedFile 本机投影、PDF 页数探测失败保 unknown）、
 `cases/interviews.js`（interview_files/interview_leases 两表与授权下载面）——
 登记见 plugins/dsh-engine/PROVENANCE.md。
+
+## 邮件与传真
+
+P14-W56 / A0518、A0523。docassemble 12332fcfe7bc992cff96c4b4ab993949bb632412 的 docassemble_webapp/docassemble/webapp/mail/{helpers,azure_mail,mailgun_mail,sendgrid_mail}.py 与 fax/{telnyx,clicksend}.py。MIT 许可原文见 LICENSE.txt。
+
+后端分派、邮件地址与附件转换、传真请求和回执验证在 cases/mail.js、mail-graph.js、mail-worker.py、fax.js 中适配。不依赖 Flask、Celery 或另一个发件队列。Graph 采用 OAuth2 客户端凭据，202 只表示通道接纳。传真需部署者配置 faxMedia.url 的 HTTPS 限时媒体端点，接收二进制 PDF 与 x-expires-in 秒数，返回同源 url 和 expires_at 时间，最长十分钟。未配置时拒绝发送，无本地文件路径或临时目录发布。

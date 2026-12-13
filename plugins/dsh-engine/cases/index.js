@@ -101,6 +101,10 @@ import { createComplianceService, mountCompliance } from './compliance.js'
 import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
+import { communication } from './communication.js'
+import { mountDiscussions } from './discussions.js'
+import { mountFax } from './fax.js'
+import { mountCaseNotifications } from './notifications.js'
 import { mountCouriers } from './couriers.js'
 import { mountNotes } from './notes.js'
 import { mountIntake } from './intake.js'
@@ -242,7 +246,8 @@ export function apply(ctx, config) {
   mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access })
   mountCaseAssetBindings(ctx, createCaseAssetBindings(registry.cases.db))
   const workbench = mountCaseWorkbench(ctx, registry)
-  const mail=mountMail(ctx,registry,config)
+  const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
+  const mail=mountMail(ctx,registry,config,comms)
   const intake=mountIntake(ctx,registry,workbench)
   // P08-W06（A0333）：休假决策点登记（顾问事项休假业务；提醒只在用户明确创建时经
   // businessRequest 投 butler tasks）。
@@ -291,6 +296,9 @@ export function apply(ctx, config) {
   mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
+  mountDiscussions(ctx,comms)
+  mountFax(ctx,comms,config)
+  mountCaseNotifications(ctx,comms)
   mountNotes(ctx, registry)
   // ── P02-W14 非诉项目方法族：交割后整合/披露清单（deals）、内部调查（investigations）、
   //    DSAR（data-requests）三组新路由与工具；扩张子记录组挂 nonlit（mountNonlit 内）。

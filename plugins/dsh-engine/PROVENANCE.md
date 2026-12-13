@@ -3718,3 +3718,10 @@ review-anchor c49b6d09（AGPL-3.0）流缓冲与 parseCitations → shell-source
 
 Required Notice: Copyright (c) 2026 upstream-doc-tools Contributors
 Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Copyright (c) 2026 xingyu
+
+## P14-W56 · 案件对外通信与内部讨论
+
+- A0523、A0518 以 docassemble 12332fcfe7bc992cff96c4b4ab993949bb632412（MIT）邮件与传真接线为基础，取分派、请求与附件映射，详见 cases/upstream/docassemble。18 件 MJML 模板来自 response-schema a3fcaaf5a08baf1fc1cbd1fca8898f11e1ec2e02（AGPL-3.0），原件、许可、适配与重建方法见 cases/upstream/mail-templates。
+- A0479 参考 element-templatesHybridSystem v27.30.9（2026-11-28）325f757f1ceab8acab1f8831ccfae5e10ab30080（MIT）转写群聊适配，见 cases/upstream/element-templates-chat。
+- A0524、A0539、A0540、A0542 核对 court-directory-org 06446b7b07cea9877f6c50fa1a7ef568b849c4d1（AGPL-3.0）MessagingService.java、SecurityService.java、MassMailPanel.java、EmailService.java 的业务规则，仅参考接口与行为，在现 cases 独立实现。Graph 方法遵循 https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0 。
+- K0561 复用 cases 现有草稿、SMTP、附件与持久任务，保持逐件确认。

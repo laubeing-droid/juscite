@@ -246,7 +246,7 @@ def compose(request):
     if len(sender) != 1 or not to + cc + bcc:
         raise ValueError("invalid_address")
     message = EmailMessage(policy=policy.SMTP)
-    for header, key in (("From", "from"), ("To", "to"), ("Cc", "cc"), ("Subject", "subject"), ("Message-ID", "message_id"), ("Date", "date_header")):
+    for header, key in (("Reply-To", "reply_to"), ("From", "from"), ("To", "to"), ("Cc", "cc"), ("Subject", "subject"), ("Message-ID", "message_id"), ("Date", "date_header")):
         value = source.get(key, "")
         if "\r" in value or "\n" in value:
             raise ValueError("invalid_header")
@@ -257,6 +257,8 @@ def compose(request):
     if source.get("in_reply_to"):
         message["In-Reply-To"] = source["in_reply_to"]
     message.set_content(source["text"], subtype="plain", charset="utf-8", cte="base64")
+    if source.get("html"):
+        message.add_alternative(source["html"], subtype="html", charset="utf-8", cte="base64")
     for item in source.get("attachments", []):
         content = base64.b64decode(item["base64"], validate=True)
         if len(content) > MAX_MAIL_BYTES:
@@ -268,7 +270,7 @@ def compose(request):
     recipients = list(dict.fromkeys(to + cc + bcc))
     utf8 = any(not value.isascii() for value in sender + recipients)
     raw = message.as_bytes(policy=policy.SMTP.clone(utf8=utf8))
-    return {**parse_mail(raw), "envelope_from": sender[0], "recipients": recipients, "bcc": source.get("bcc", ""), "requires_smtputf8": utf8}
+    return {**parse_mail(raw), "envelope_from": sender[0], "recipients": recipients, "bcc": source.get("bcc", ""), "requires_smtputf8": utf8, "address_lists": {"to": to, "cc": cc, "bcc": bcc, "reply_to": addresses(source.get("reply_to", ""))}}
 
 
 def plain_peer(connection, mode):
@@ -339,9 +341,54 @@ def imap_connect(request):
     return client
 
 
+def outbound_copy(encoded):
+    import io
+    import zipfile
+    from xml.etree import ElementTree as ET
+
+    source = io.BytesIO(base64.b64decode(encoded, validate=True))
+    result = io.BytesIO()
+    # Never silently accept tracked changes or include embedded objects in a client copy.
+    with zipfile.ZipFile(source) as archive, zipfile.ZipFile(result, "w", zipfile.ZIP_DEFLATED) as target:
+        if sum(i.file_size for i in archive.infolist()) > MAX_MAIL_BYTES:
+            raise ValueError("mail_too_large")
+        for item in archive.infolist():
+            name = item.filename
+            if name.startswith(("docProps/", "customXml/")):
+                continue
+            if name.startswith(("word/comments", "word/embeddings/", "word/people", "word/vbaProject", "_xmlsignatures/")):
+                raise ValueError("review_required")
+            data = archive.read(item)
+            if name.endswith((".xml", ".rels")):
+                if b"<!DOCTYPE" in data:
+                    raise ValueError("invalid_attachment")
+                root = ET.fromstring(data)
+                if name.endswith(".rels") or name == "[Content_Types].xml":
+                    changed = False
+                    for child in list(root):
+                        link = child.get("Target", child.get("PartName", "")).lstrip("/")
+                        if link.startswith(("docProps/", "customXml/", "../customXml/")):
+                            root.remove(child)
+                            changed = True
+                        elif child.get("TargetMode") == "External" and not child.get("Type", "").endswith("/hyperlink"):
+                            raise ValueError("review_required")
+                    if changed:
+                        data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                elif any(e.tag.split("}")[-1] in ("ins", "del", "moveFrom", "moveTo", "vanish", "commentReference", "dataBinding") for e in root.iter()):
+                    raise ValueError("review_required")
+            target.writestr(name, data)
+    return {"base64": base64.b64encode(result.getvalue()).decode("ascii")}
+
+
 def main(request):
     operation = request["operation"]
     openssl_root = request.get("openssl_root") or None
+    if operation == "outbound_copy":
+        return outbound_copy(request["base64"])
+    if operation == "pdf_pages":
+        import pypdfium2
+        with pypdfium2.PdfDocument(base64.b64decode(request["base64"], validate=True)) as pdf:
+            return {"pages": len(pdf)}
     if operation == "compose":
         return compose(request)
     if operation == "parse":

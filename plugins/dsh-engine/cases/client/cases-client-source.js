@@ -1069,7 +1069,9 @@
               },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { caseId: selected.case.id }), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
-          tab === 'mail' && h(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner }),
+          tab === 'mail' && h(React.Fragment,{key:selected.case.id},
+            h(DiscussionPanel,{caseId:selected.case.id}),h(FaxPage,{caseId:selected.case.id}),h(ChatPage,{caseId:selected.case.id}),
+            h(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner })),
           tab === 'notes' && h('div', null, selected.notes.map((n) => { const extra = noteExtras[n.id]; return h('div', { key: n.id, style: { padding: '8px 0', borderBottom: '1px solid var(--ds-border)' } },
             h('p', { style: { whiteSpace: 'pre-wrap' } }, n.body),
             button('版本与材料', () => { setNotePanel(notePanel === n.id ? null : n.id); setNoteBody(n.body); setNoteMaterial(''); setError(''); setNotice('') }, busy, { 'data-note-versions': n.id, 'aria-label': '版本与材料 ' + (n.body || '').split('\n')[0].slice(0, 20) }),
@@ -2002,6 +2004,145 @@
       h('div',null,h('div',{className:'client-actions'},h('input',{'aria-label':'搜索当事人档案',placeholder:'姓名、识别号、电话或档案字段',value:query,onChange:e=>{setQuery(e.target.value);setPage(1)},style:{...control,flex:'1 1 240px'}}),...['category','entityType'].map(key=>h('select',{key,'aria-label':key==='category'?'筛选档案类别':'筛选主体类型',value:key==='category'?category:entity,onChange:e=>{(key==='category'?setCategory:setEntity)(e.target.value);setPage(1)},style:control},h('option',{value:''},key==='category'?'全部类别':'全部主体类型'),Object.entries(meta.fields.find(field=>field.key===key)?.options||{}).map(([value,label])=>h('option',{key:value,value},label)))),button('导出当事人CSV',()=>exportRows('csv'),busy),button('导出当事人JSON',()=>exportRows('json'),busy)),
         rows.length?h('div',{style:{overflowX:'auto',marginTop:16}},h('table',{'aria-label':'当事人档案表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['姓名或名称 / 主体ID','类型 / 类别','识别信息','联系方式'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,rows.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.name,()=>run(()=>open(row.id)),busy),h('div',{className:'client-muted'},row.id)),h('td',{style:leadCell},profileLabel('entityType',row.profile.entityType),h('div',{className:'client-muted'},profileLabel('category',row.profile.category))),h('td',{style:leadCell},row.profile.idNumber||row.profile.creditCode||'未登记'),h('td',{style:leadCell},row.profile.phone||row.contact||'未登记')))))):h('p',{className:'client-muted',style:{marginTop:24}},'当前范围还没有当事人档案，可点击“新建当事人”登记。'),h('div',{className:'client-actions',style:{marginTop:16}},button('上一页当事人',()=>setPage(page-1),busy||page<=1),h('span',null,`第${page}页 · 共${total}份档案`),button('下一页当事人',()=>setPage(page+1),busy||page*50>=total))))
   }
+  const commLine=(...children)=>h('div',{style:{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBlock:8}},...children)
+  function useCommunication(initial={}){
+    const [fields,set]=useState(initial),[error,report]=useState(''),[busy,lock]=useState(false)
+    const value=(name,v)=>set(prev=>({...prev,[name]:v}))
+    const input=(name,label,type='text')=>h('label',{key:name},label+' ',
+      h(type==='textarea'?'textarea':'input',{style:control,type,value:fields[name]??'',autoComplete:type==='password'?'new-password':'off',
+        onChange:e=>value(name,e.target.value)}))
+    const select=(name,label,options)=>h('label',null,label+' ',h('select',{style:control,value:fields[name]||'',onChange:e=>value(name,e.target.value)},
+      ...options.map(id=>h('option',{key:id,value:id},id))))
+    const run=async fn=>{report('');lock(true);try{await fn()}catch(e){report(e.message)}finally{lock(false)}}
+    const act=(label,fn,disabled=false)=>button(label,()=>run(fn),busy||disabled)
+    return {input,select,run,act,fields,value,error:error&&h('p',{role:'alert'},error)}
+  }
+  const listValues=s=>String(s||'').split(/[,，\s]+/).filter(Boolean)
+  function DiscussionPanel({caseId}){
+    const {input,fields,run,act,error,value}=useCommunication()
+    const [result,set]=useState({members:[],items:[]}),[document,open]=useState(null)
+    const refresh=async()=>set(await api('/discussions?'+new URLSearchParams({case_id:caseId})))
+    useEffect(()=>{run(refresh)},[caseId])
+    return h('details',null,h('summary',null,'案件讨论与提及'),error,
+      commLine(input('body','讨论正文','textarea'),h('label',null,'提及成员 ',h('select',{multiple:true,value:fields.principals||[],
+        onChange:e=>value('principals',[...e.target.selectedOptions].map(o=>o.value))},
+        ...result.members.map(m=>h('option',{key:m.id,value:m.id},m.displayName+' · '+m.id))))),
+      commLine(input('document_id','文书 ID（可选）'),input('revision','版本','number'),input('locator','定位'),
+        act('发表讨论',async()=>{await api('/discussions/post',{...fields,case_id:caseId});value('body','');await refresh()}),act('刷新讨论',refresh)),
+      ...result.items.map(m=>h('article',{key:m.id},h('p',null,m.sender_principal+' · '+m.body),
+        m.document_id&&act('查看 '+m.document_id+' r'+m.revision+' '+m.locator,async()=>{
+          const res=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-docs/documents/get?'+new URLSearchParams({id:m.document_id,revision:m.revision,caseId}),'GET')
+          if(!res.ok)throw Error('无权访问或原版本不存在')
+          open(JSON.parse(res.body).document)
+        }),
+        ...m.mentions.map(n=>h('span',{key:n.id},' @'+n.mentionee_principal+' · '+n.state+' ',
+          act(n.state==='done'?'重开':'办结',async()=>{await api('/discussions/mentions/done',{id:n.id,reopen:n.state==='done'});await refresh()}))))),
+      document&&h('section',null,commLine(document.title+' r'+document.revision,button('关闭',()=>open(null))),h('pre',{style:{whiteSpace:'pre-wrap'}},document.content)))
+  }
+  function FaxPage({caseId}){
+    const {input,select,fields,run,act,error,value}=useCommunication({provider:'telnyx',kind:'document'})
+    const [jobs,set]=useState([])
+    const refresh=async()=>set((await api('/fax?case_id='+encodeURIComponent(caseId))).items)
+    useEffect(()=>{run(refresh)},[caseId])
+    return h('details',null,h('summary',null,'传真与渠道回执'),error,
+      commLine(select('provider','线路',['telnyx','clicksend','twilio']),input('from','发件号码'),input('token','密钥','password')),
+      fields.provider==='twilio'?'Twilio Fax 服务已停用':fields.provider==='telnyx'?
+        commLine(input('connection_id','连接 ID'),input('public_key','Ed25519 公钥')):
+        commLine('仅限已开通传真线路的老账号',input('username','用户名'),input('from_email','发件邮箱'),input('country','国家'),
+          h('label',null,h('input',{type:'checkbox',checked:!!fields.legacy,onChange:e=>value('legacy',e.target.checked)}),'已开通')),
+      act('保存传真线路',async()=>{await api('/fax/config',fields);value('token','')},fields.provider==='twilio'),
+      commLine(input('recipient','收件人'),input('to_number','收件号码'),select('kind','来源',['document','evidence']),input('id','文书或证据 ID'),
+        input('revision','版本或证据更新时间','number'),act('预览页数',async()=>{
+          const {recipient,to_number,provider,id,revision,kind}=fields
+          await api('/fax/preview',{case_id:caseId,recipient,to_number,provider,artifact:{id,revision:Number(revision),kind}})
+          await refresh()
+        }),act('刷新传真记录',refresh)),
+      ...jobs.map(job=>h('article',{key:job.id},commLine(job.provider,job.recipient,job.to_number,job.artifact_id+' r'+job.revision,job.pages+' 页',job.status,job.error_code,
+        job.status==='queued'&&act('确认发送传真',async()=>{await api('/fax/send',{id:job.id,revision:job.revision,confirm:true});await refresh()}),
+        job.status==='unknown'&&['delivered','failed'].map(status=>act('已核实为 '+status,async()=>{await api('/fax/resolve',{id:job.id,status,checked:true});await refresh()})),
+        job.provider==='clicksend'&&job.job_ref&&act('查验回执',async()=>{await api('/fax/callback/clicksend',{id:job.id});await refresh()})),
+        h('small',null,job.events.map(e=>e.source+' · '+e.status).join(' → ')))))
+  }
+  function ChatPage({caseId}){
+    const {input,select,fields,run,act,error,value}=useCommunication({provider:'wecom'})
+    const [targets,set]=useState([])
+    const refresh=async()=>set((await api('/chat?case_id='+encodeURIComponent(caseId))).items)
+    useEffect(()=>{run(refresh)},[caseId])
+    const bind=async create=>{
+      const {provider,account,target,token,threadId,owner,members,robotCode}=fields
+      await api('/chat/bind',{case_id:caseId,provider,account,target,token,threadId,owner,members:listValues(members),robotCode,confirm:true,create})
+      value('token','');await refresh()
+    }
+    return h('details',null,h('summary',null,'案件群聊与通知'),error,
+      commLine(select('provider','平台',['wecom','dingtalk','feishu','telegram','wechat_personal']),input('account','账号标识'),input('target','群 ID'),input('token','访问令牌','password')),
+      fields.provider==='telegram'?commLine('话题在所选超级群范围内可见。',input('threadId','话题 ID')):
+        fields.provider==='wechat_personal'?'Windows 个人微信只支持导出后手发':commLine(input('owner','群主 ID'),input('members','成员 ID（逗号分隔）'),fields.provider==='dingtalk'&&input('robotCode','机器人编码')),
+      commLine(act('确认绑定现有目标',()=>bind(false)),act('确认新建群或话题',()=>bind(true),fields.provider==='wechat_personal'),act('刷新目标',refresh)),
+      commLine(input('text','消息正文','textarea'),input('refs','文书附件 ID:版本（逗号分隔）')),
+      ...targets.map(d=>h('section',{key:d.id},commLine(d.name,d.account,d.provider,d.target,d.thread_id,d.binding,
+        act('生成投递预览',async()=>{await api('/chat/preview',{destination_id:d.id,text:fields.text,attachments:listValues(fields.refs).map(ref=>{
+          const [id,v]=ref.split(':');return {id,revision:Number(v)}
+        })});await refresh()},d.binding==='revoked'),
+        act('断开',async()=>{await api('/chat/disconnect',{id:d.id});await refresh()},d.binding==='revoked')),
+        ...d.deliveries.map(row=>h('div',{key:row.id},h('p',null,row.preview+' · '+row.status),
+          ...row.results.map((r,i)=>h('div',{key:i},(i?r.fid+' r'+r.revision:'正文')+' · '+r.status+' '+(r.platform_message_id||r.code||''))),
+          d.binding==='manual'?commLine(act('导出投递包',async()=>{
+            const pack=await api('/chat/manual',{id:row.id})
+            downloadContractFile({filename:'手发投递包.json',text:JSON.stringify(pack,null,2)});await refresh()
+          }),act('记录已手发',async()=>{await api('/chat/manual',{id:row.id,confirmManual:true});await refresh()})):
+          d.binding==='confirmed'&&['queued','partial'].includes(row.status)&&act(row.status==='partial'?'只重试失败附件':'确认向此目标投递',async()=>{
+            await api('/chat/'+(row.status==='partial'?'retry':'send'),{id:row.id,destination_id:d.id,confirm:true});await refresh()
+          },row.status==='partial'&&!row.results.some(r=>r.status==='failed')))))))
+  }
+  function MailTools({account,caseId}){
+    const {input,select,fields,act,error}=useCommunication({perm:'read'})
+    const [grants,list]=useState([]),[campaign,set]=useState(null),[history,remember]=useState([]),[folders,show]=useState(null)
+    const query={account_id:account.id}
+    const load=async id=>set(await api('/mail/campaigns/preview?id='+encodeURIComponent(id)))
+    const grant=async revoke=>list((await api('/mail/accounts/grant',{...query,perm:fields.perm,principal:fields.principal,revoke})).items)
+    return h('section',null,error,
+      account.transport==='graph'&&commLine(act('读取 Graph 文件夹',async()=>show(await api('/mail/graph/folders?'+new URLSearchParams(query)))),
+        folders&&folders.items.map(f=>h('span',{key:f.id},f.displayName+' · '+f.id)),folders?.error),
+      h('details',null,h('summary',null,'共享邮箱授权'),
+        commLine(input('principal','成员 ID'),select('perm','权限',['read','receive','send','manage']),
+          act('授予',()=>grant(false)),act('撤销',()=>grant(true)),
+          act('查看授权',async()=>list((await api('/mail/accounts/acl?'+new URLSearchParams(query))).items))),
+        ...grants.map(g=>h('p',{key:g.principal+g.group_id+g.perm},(g.principal||g.group_id)+' · '+g.perm))),
+      h('details',null,h('summary',null,'群发 · 逐人确认'),
+        commLine(input('contacts','每行填联系人 ID、邮箱、姓名，用逗号分隔','textarea'),input('subject','群发主题'),input('text','正文（姓名用 {{name}}）','textarea')),
+        commLine(act('生成逐人预览',async()=>{
+          const contacts=fields.contacts.split('\n').filter(Boolean).map(line=>{
+            const [id,email,name]=line.split(/[,，]/).map(s=>s.trim());return {id,email,name}
+          })
+          set(await api('/mail/campaigns/create',{...query,case_id:caseId,contacts,subject:fields.subject,text:fields.text}))
+        }),act('查看历史批次',async()=>remember((await api('/mail/campaigns')).items.filter(i=>i.account_id===account.id))),
+        ...history.map(i=>act(i.id,()=>load(i.id)))),
+        campaign&&h('div',null,commLine(campaign.dedupe,JSON.stringify(campaign.counts),act('刷新群发结果',()=>load(campaign.id))),
+          ...campaign.items.map(item=>{
+            const apply=async action=>set(await api('/mail/campaigns/'+action,{id:campaign.id,recipient_id:item.id,expectedRevision:item.revision,confirm_send:action!=='cancel'}))
+            return h('article',{key:item.id},commLine(item.contact_id,item.email,item.subject,item.status,item.reason),
+              h('p',{style:{whiteSpace:'pre-wrap'}},item.text),
+              item.attachments?.map(a=>h('span',{key:a.id},a.name+' r'+a.revision)),
+              item.status==='ready'&&commLine(act('确认此件',()=>apply('confirm')),act('取消此件',()=>apply('cancel'))),
+              item.status==='failed'&&act('核对后重试此件',()=>apply('retry')))
+          }))))
+  }
+  function DraftVersion({draft,setDraft}){
+    const {input,fields,act,error}=useCommunication()
+    const [templates,set]=useState([])
+    const [templateError,report]=useState('')
+    useEffect(()=>{api('/mail/templates').then(r=>set(r.items.filter(t=>!t.referenceOnly))).catch(e=>report(e.message))},[])
+    return h('details',null,h('summary',null,'固定文书版本与事务模板'),error,templateError,
+      commLine(input('id','文书 ID'),input('revision','文书版本','number'),act('添加固定版本',()=>{
+        setDraft({...draft,attachments:[...draft.attachments,{id:fields.id,revision:Number(fields.revision),name:fields.id+' r'+fields.revision}]})
+      },!draft.case_id||!fields.id||!fields.revision)),
+      h('label',null,'事务模板 ',h('select',{value:draft.template_id||'',onChange:e=>setDraft({...draft,template_id:e.target.value,context_snapshot:{}})},
+        h('option',{value:''},'普通邮件'),...templates.map(t=>h('option',{key:t.id,value:t.id},t.title)))),
+      templates.filter(t=>t.id===draft.template_id).map(t=>h('div',{key:t.id},
+        ...[...t.fields,t.url,'expires_at'].filter(Boolean).map(name=>h('label',{key:name},name+' ',
+          h('input',{style:control,value:draft.context_snapshot?.[name]||'',onChange:e=>setDraft({...draft,context_snapshot:{...draft.context_snapshot,[name]:e.target.value}})}))),
+        act('预览模板',async()=>{const r=await api('/mail/templates/preview',{template_id:t.id,context:draft.context_snapshot});setDraft({...draft,subject:r.subject,text:r.text})}))))
+  }
   function MailApplication({navigationTarget,onNavigateApplication}={}) {
     const [accounts,setAccounts]=useState([]),[cases,setCases]=useState([]),[threads,setThreads]=useState([]),[jobs,setJobs]=useState([])
     const [accountId,setAccountId]=useState(''),[caseId,setCaseId]=useState(''),[query,setQuery]=useState(''),[archive,setArchive]=useState('active')
@@ -2009,7 +2150,7 @@
     const [link,setLink]=useState(null),[confirm,setConfirm]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
     const current=selected?.messages.find(row=>row.id===messageId),account=accounts.find(row=>row.id===accountId),live=jobs.some(row=>row.status==='running'),targetRef=useRef(null),selectedRef=useRef(null),filtersRef=useRef(null),loadVersion=useRef(0)
     selectedRef.current=selected;filtersRef.current={accountId,caseId,query,archive}
-    const names={draft:'草稿',sending:'发送中',sent:'服务器已接纳',partially_sent:'部分收件人被拒',received:'已收取',failed:'未完成',unknown:'接纳状态未知',running:'进行中',completed:'已完成',partial:'部分完成',cancelled:'已取消'}
+    const names={provider_accepted:'服务商已接纳（非送达）',draft:'草稿',sending:'发送中',sent:'服务器已接纳',partially_sent:'部分收件人被拒',received:'已收取',failed:'未完成',unknown:'接纳状态未知',running:'进行中',completed:'已完成',partial:'部分完成',cancelled:'已取消'}
     const load=async()=>{
       const {accountId,caseId,query,archive}=filtersRef.current,version=++loadVersion.current
       const [a,t,j,c]=await Promise.all([api('/mail/accounts'),api('/mail/threads?'+new URLSearchParams({...(accountId?{account_id:accountId}:{}),...(caseId?{caseId}:{}),q:query,archive})),api('/mail/jobs'+(accountId?'?account_id='+encodeURIComponent(accountId):'')),api('/workbench/cases')])
@@ -2036,11 +2177,17 @@
       h('style',null,'.mail-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.mail-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.mail-fields label{display:grid;gap:5px}.mail-fields input,.mail-fields select,.mail-fields textarea{font:inherit;padding:8px;border-radius:6px;border:1px solid var(--ds-border);background:var(--ds-panel);color:var(--ds-text);box-sizing:border-box;width:100%}.mail-muted{color:var(--ds-text-muted)}.mail-original{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font:inherit}.mail-card{padding:16px;border:1px solid var(--ds-border);border-radius:8px;margin-top:12px}'),
       h('header',{className:'mail-actions',style:{justifyContent:'space-between',marginBottom:18}},h('div',null,h('h1',{style:{fontSize:22,margin:0}},'邮件'),h('p',{className:'mail-muted'},'办案往来、草稿与原件')),h('div',{className:'mail-actions'},button('写邮件',()=>compose(),busy||!accounts.some(row=>row.status==='active'),{style:primaryControl}),button('新建邮箱账号',()=>editAccount(),busy),button('刷新邮件',()=>run(async()=>{await load();await refreshSelected()}),busy))),
       error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status'},notice),
-      accountForm?h('form',{'aria-label':'邮箱账号表单',onSubmit:e=>{e.preventDefault();run(async()=>{const value=await api('/mail/accounts/save',{...accountForm,...(accountForm.id?{expectedRevision:accountForm.revision}:{})});setAccountForm(null);setAccountId(value.account.id);await load();setNotice(value.partial?.credentials||'邮箱账号已保存，密码仅存入桌面密钥链。')})}},h('h2',null,accountForm.id?'编辑邮箱账号':'新建邮箱账号'),h('div',{className:'mail-fields'},field('邮箱名称','label',accountForm,setAccountForm),field('邮箱地址','address',accountForm,setAccountForm),...['smtp','imap'].map(channel=>h('fieldset',{key:channel,style:{border:'1px solid var(--ds-border)',padding:12,minWidth:0}},h('legend',null,channel.toUpperCase()),h('div',{className:'mail-fields'},field(channel.toUpperCase()+'服务器',channel+'_host',accountForm,setAccountForm),field(channel.toUpperCase()+'端口',channel+'_port',accountForm,setAccountForm,'number'),field(channel.toUpperCase()+'登录账号',channel+'_username',accountForm,setAccountForm),h('label',null,channel.toUpperCase()+'加密方式',h('select',{'aria-label':channel.toUpperCase()+'加密方式',value:accountForm[channel+'_security'],onChange:e=>setAccountForm({...accountForm,[channel+'_security']:e.target.value})},h('option',{value:'tls'},'TLS'),h('option',{value:'starttls'},'STARTTLS'),h('option',{value:'plain'},'明文（仅本机合成测试）'))),field(channel.toUpperCase()+'密码或授权码',channel+'_password',accountForm,setAccountForm,'password'),channel==='imap'&&field('IMAP文件夹','mailbox',accountForm,setAccountForm))))),h('p',{className:'mail-muted'},'已有密码留空则保留。远程邮箱必须使用TLS或STARTTLS；保存配置不验证账号、不发送邮件。'),h('div',{className:'mail-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存邮箱账号'),button('取消邮箱编辑',()=>{setAccountForm(null);setNotice('已取消，账号修改未保存。')},busy))):
-      draft?h('form',{'aria-label':'邮件草稿表单',onSubmit:e=>{e.preventDefault();saveDraft()}},h('h2',null,draft.id?'编辑草稿':'写邮件'),h('div',{className:'mail-fields'},h('label',null,'发信邮箱',h('select',{'aria-label':'发信邮箱',value:draft.account_id,disabled:!!draft.id||!!draft.thread_id,onChange:e=>setDraft({...draft,account_id:e.target.value})},accounts.filter(row=>row.status==='active').map(row=>h('option',{key:row.id,value:row.id},row.label+' · '+row.address)))),chooseCase(draft.case_id,id=>setDraft({...draft,case_id:id}),'草稿关联案件'),...['to','cc','bcc','subject'].map(key=>field({to:'收件人',cc:'抄送',bcc:'密送',subject:'邮件主题'}[key],key,draft,setDraft)),h('label',{style:{gridColumn:'1/-1'}},'邮件正文',h('textarea',{'aria-label':'邮件正文',rows:12,value:draft.text,onChange:e=>setDraft({...draft,text:e.target.value})})),h('label',null,'添加附件',h('input',{'aria-label':'添加附件',type:'file',multiple:true,onChange:e=>{const files=[...e.target.files];run(async()=>{const additions=[];for(const file of files){if(file.size>64*1024*1024)throw Error('附件超过64MiB处理边界');const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));additions.push({name:file.name,content_type:file.type||'application/octet-stream',base64:btoa(binary)})}setDraft(value=>({...value,attachments:[...value.attachments,...additions]}))})}}))),draft.attachments.map((row,index)=>h('p',{key:index},row.name,' ',button('移除附件 '+row.name,()=>setDraft({...draft,attachments:draft.attachments.filter((_,i)=>i!==index)}),busy))),h('p',{className:'mail-muted'},'先保存草稿，再核对并确认发送。草稿不会发信。'),h('div',{className:'mail-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存邮件草稿'),button('取消邮件编辑',()=>{setDraft(null);setNotice('已取消，本次草稿修改未保存。')},busy))):
+      accountForm?h('form',{'aria-label':'邮箱账号表单',onSubmit:e=>{e.preventDefault();run(async()=>{const value=await api('/mail/accounts/save',{...accountForm,...(accountForm.id?{expectedRevision:accountForm.revision}:{})});setAccountForm(null);setAccountId(value.account.id);await load();setNotice(value.partial?.credentials||'邮箱账号已保存，密码仅存入桌面密钥链。')})}},h('h2',null,accountForm.id?'编辑邮箱账号':'新建邮箱账号'),h('div',{className:'mail-fields'},field('邮箱名称','label',accountForm,setAccountForm),field('邮箱地址','address',accountForm,setAccountForm),
+          h('label',null,'发信渠道',h('select',{value:accountForm.transport||'smtp',onChange:e=>setAccountForm({...accountForm,transport:e.target.value})},
+            ...['smtp','graph','mailgun','sendgrid'].map(id=>h('option',{key:id,value:id},id)))),
+          accountForm.transport==='graph'&&h(React.Fragment,null,field('租户','graph_tenant',accountForm,setAccountForm),field('应用 ID','graph_client_id',accountForm,setAccountForm),field('Graph 用户','graph_user',accountForm,setAccountForm)),
+          ...['smtp','imap'].map(channel=>h('fieldset',{key:channel,style:{border:'1px solid var(--ds-border)',padding:12,minWidth:0}},h('legend',null,channel.toUpperCase()),h('div',{className:'mail-fields'},field(channel.toUpperCase()+'服务器',channel+'_host',accountForm,setAccountForm),field(channel.toUpperCase()+'端口',channel+'_port',accountForm,setAccountForm,'number'),field(channel.toUpperCase()+'登录账号',channel+'_username',accountForm,setAccountForm),h('label',null,channel.toUpperCase()+'加密方式',h('select',{'aria-label':channel.toUpperCase()+'加密方式',value:accountForm[channel+'_security'],onChange:e=>setAccountForm({...accountForm,[channel+'_security']:e.target.value})},h('option',{value:'tls'},'TLS'),h('option',{value:'starttls'},'STARTTLS'),h('option',{value:'plain'},'明文（仅本机合成测试）'))),field(channel==='smtp'&&accountForm.transport&&accountForm.transport!=='smtp'?'服务密钥':channel.toUpperCase()+'密码或授权码',channel+'_password',accountForm,setAccountForm,'password'),channel==='imap'&&field('IMAP文件夹','mailbox',accountForm,setAccountForm))))),h('p',{className:'mail-muted'},'已有密码留空则保留。远程邮箱必须使用TLS或STARTTLS；保存配置不验证账号、不发送邮件。'),h('div',{className:'mail-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存邮箱账号'),button('取消邮箱编辑',()=>{setAccountForm(null);setNotice('已取消，账号修改未保存。')},busy))):
+      draft?h('form',{'aria-label':'邮件草稿表单',onSubmit:e=>{e.preventDefault();saveDraft()}},h('h2',null,draft.id?'编辑草稿':'写邮件'),h('div',{className:'mail-fields'},h('label',null,'发信邮箱',h('select',{'aria-label':'发信邮箱',value:draft.account_id,disabled:!!draft.id||!!draft.thread_id,onChange:e=>setDraft({...draft,account_id:e.target.value})},accounts.filter(row=>row.status==='active').map(row=>h('option',{key:row.id,value:row.id},row.label+' · '+row.address)))),chooseCase(draft.case_id,id=>setDraft({...draft,case_id:id}),'草稿关联案件'),h(DraftVersion,{draft,setDraft}),...['to','cc','bcc','reply_to','subject'].map(key=>field({reply_to:'回复地址',to:'收件人',cc:'抄送',bcc:'密送',subject:'邮件主题'}[key],key,draft,setDraft)),h('label',{style:{gridColumn:'1/-1'}},'邮件正文',h('textarea',{'aria-label':'邮件正文',rows:12,value:draft.text,onChange:e=>setDraft({...draft,text:e.target.value})})),h('label',null,'添加附件',h('input',{'aria-label':'添加附件',type:'file',multiple:true,onChange:e=>{const files=[...e.target.files];run(async()=>{const additions=[];for(const file of files){if(file.size>64*1024*1024)throw Error('附件超过64MiB处理边界');const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));additions.push({name:file.name,content_type:file.type||'application/octet-stream',base64:btoa(binary)})}setDraft(value=>({...value,attachments:[...value.attachments,...additions]}))})}}))),draft.attachments.map((row,index)=>h('p',{key:index},row.name,' ',button('移除附件 '+row.name,()=>setDraft({...draft,attachments:draft.attachments.filter((_,i)=>i!==index)}),busy))),h('p',{className:'mail-muted'},'先保存草稿，再核对并确认发送。草稿不会发信。'),h('div',{className:'mail-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存邮件草稿'),button('取消邮件编辑',()=>{setDraft(null);setNotice('已取消，本次草稿修改未保存。')},busy))):
       h(React.Fragment,null,
         h('div',{className:'mail-fields'},h('label',null,'筛选邮箱',h('select',{'aria-label':'筛选邮箱',value:accountId,onChange:e=>{setAccountId(e.target.value);setSelected(null)}},h('option',{value:''},'全部邮箱'),accounts.map(row=>h('option',{key:row.id,value:row.id},row.label+(row.status==='disabled'?'（停用）':''))))),chooseCase(caseId,id=>{setCaseId(id);setSelected(null)},'筛选邮件案件'),h('label',null,'搜索邮件',h('input',{'aria-label':'搜索邮件',placeholder:'主题、正文或往来地址',value:query,onChange:e=>setQuery(e.target.value)})),h('label',null,'邮件归档范围',h('select',{'aria-label':'邮件归档范围',value:archive,onChange:e=>setArchive(e.target.value)},h('option',{value:'active'},'未归档'),h('option',{value:'archived'},'已归档'),h('option',{value:'all'},'全部')))),
-        account&&h('div',{className:'mail-card'},h('div',{className:'mail-actions'},h('strong',null,account.label),h('span',null,account.address),button('编辑当前邮箱',()=>editAccount(account),busy),button('验证SMTP',()=>startJob('accounts/verify',{id:account.id,channel:'smtp'}),busy||live||account.status!=='active'||!account.smtp_host),button('验证IMAP',()=>startJob('accounts/verify',{id:account.id,channel:'imap'}),busy||live||account.status!=='active'||!account.imap_host),button('收取邮件',()=>startJob('receive',{account_id:account.id}),busy||live||account.status!=='active'||!account.imap_host),button('停用当前邮箱',()=>setConfirm({disable:account}),busy||live||account.status==='disabled')),h('p',{className:'mail-muted'},'密码：SMTP '+(account.smtp_password_configured?'已配置':'未配置')+' · IMAP '+(account.imap_password_configured?'已配置':'未配置')+'；邮箱认证不等同于发件人法律身份认证。'),account.credential_cleanup_pending>0&&button('重试清理旧密码',()=>run(async()=>{const value=await api('/mail/accounts/clean-credentials',{id:account.id});await load();setNotice(value.partial?.credentials||'旧密码已清理。')}),busy),h('label',null,'导入EML原件 ',h('input',{'aria-label':'导入EML原件',type:'file',accept:'.eml,message/rfc822',disabled:busy,onChange:e=>{importFile(e.target.files?.[0]);e.target.value=''}}))),
+        account&&h(MailTools,{key:account.id+caseId,account,caseId}),
+        account&&h('div',{className:'mail-card'},h('div',{className:'mail-actions'},h('strong',null,account.label),h('span',null,account.address),button('编辑当前邮箱',()=>editAccount(account),busy),button('验证SMTP',()=>startJob('accounts/verify',{id:account.id,channel:'smtp'}),busy||live||account.status!=='active'||!account.smtp_host),button('验证IMAP',()=>startJob('accounts/verify',{id:account.id,channel:'imap'}),busy||live||account.status!=='active'||!account.imap_host),button('收取邮件',()=>startJob('receive',{account_id:account.id}),busy||live||account.status!=='active'||(!account.imap_host&&account.transport!=='graph')),account.transport==='graph'&&jobs.find(j=>j.account_id===account.id&&j.operation==='receive')?.cursor&&button('继续收取下一页',()=>startJob('receive',{account_id:account.id,cursor:jobs.find(j=>j.account_id===account.id&&j.operation==='receive').cursor}),busy||live),
+          button('停用当前邮箱',()=>setConfirm({disable:account}),busy||live||account.status==='disabled')),h('p',{className:'mail-muted'},'密码：SMTP '+(account.smtp_password_configured?'已配置':'未配置')+' · IMAP '+(account.imap_password_configured?'已配置':'未配置')+'；邮箱认证不等同于发件人法律身份认证。'),account.credential_cleanup_pending>0&&button('重试清理旧密码',()=>run(async()=>{const value=await api('/mail/accounts/clean-credentials',{id:account.id});await load();setNotice(value.partial?.credentials||'旧密码已清理。')}),busy),h('label',null,'导入EML原件 ',h('input',{'aria-label':'导入EML原件',type:'file',accept:'.eml,message/rfc822',disabled:busy,onChange:e=>{importFile(e.target.files?.[0]);e.target.value=''}}))),
         !accounts.length?h('div',{className:'mail-card'},h('p',null,'还没有邮箱账号。先保存配置，再验证通道；草稿和手工导入均保留来源。'),button('配置第一个邮箱',()=>editAccount(),busy)):
         selected?h('div',{className:'mail-card'},h('div',{className:'mail-actions'},button('返回邮件列表',()=>{setSelected(null);setConfirm(null)},busy),h('h2',{style:{margin:0}},selected.thread.subject||'未命名邮件'),button(selected.thread.archived?'恢复未归档':'归档邮件线程',()=>run(async()=>{await api('/mail/threads/update',{id:selected.thread.id,expectedRevision:selected.thread.revision,archived:!selected.thread.archived});await openThread(selected.thread.id,messageId);await load();setNotice('邮件归档状态已保存。')}),busy),button('关联邮件案件',()=>setLink(selected.thread.case_id),busy)),
           h('p',{className:'mail-muted'},'关联案件：'+(cases.find(row=>row.id===selected.thread.case_id)?.title||'未关联')+' · 线程ID '+selected.thread.id),selected.thread.case_id&&button('查看关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.thread.case_id}))setError('案件入口暂不可用，请刷新应用入口。')},busy),

@@ -31495,7 +31495,14 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         ),
         tab === "interview" && h3(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
         /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */
-        tab === "mail" && h3(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner }),
+        tab === "mail" && h3(
+          React3.Fragment,
+          { key: selected.case.id },
+          h3(DiscussionPanel, { caseId: selected.case.id }),
+          h3(FaxPage, { caseId: selected.case.id }),
+          h3(ChatPage, { caseId: selected.case.id }),
+          h3(CaseMailPanel, { caseId: selected.case.id, owner: selected.case.owner })
+        ),
         tab === "notes" && h3("div", null, selected.notes.map((n) => {
           const extra = noteExtras[n.id];
           return h3(
@@ -33736,6 +33743,327 @@ function ContactApplication({ navigationTarget, onNavigateApplication } = {}) {
     )
   );
 }
+var commLine = (...children) => h3("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBlock: 8 } }, ...children);
+function useCommunication(initial = {}) {
+  const [fields, set] = useState3(initial), [error, report] = useState3(""), [busy, lock] = useState3(false);
+  const value = (name, v) => set((prev) => ({ ...prev, [name]: v }));
+  const input = (name, label, type = "text") => h3(
+    "label",
+    { key: name },
+    label + " ",
+    h3(type === "textarea" ? "textarea" : "input", {
+      style: control,
+      type,
+      value: fields[name] ?? "",
+      autoComplete: type === "password" ? "new-password" : "off",
+      onChange: (e) => value(name, e.target.value)
+    })
+  );
+  const select = (name, label, options) => h3("label", null, label + " ", h3(
+    "select",
+    { style: control, value: fields[name] || "", onChange: (e) => value(name, e.target.value) },
+    ...options.map((id) => h3("option", { key: id, value: id }, id))
+  ));
+  const run = async (fn) => {
+    report("");
+    lock(true);
+    try {
+      await fn();
+    } catch (e) {
+      report(e.message);
+    } finally {
+      lock(false);
+    }
+  };
+  const act = (label, fn, disabled = false) => button(label, () => run(fn), busy || disabled);
+  return { input, select, run, act, fields, value, error: error && h3("p", { role: "alert" }, error) };
+}
+var listValues = (s) => String(s || "").split(/[,，\s]+/).filter(Boolean);
+function DiscussionPanel({ caseId }) {
+  const { input, fields, run, act, error, value } = useCommunication();
+  const [result, set] = useState3({ members: [], items: [] }), [document2, open] = useState3(null);
+  const refresh = async () => set(await api("/discussions?" + new URLSearchParams({ case_id: caseId })));
+  useEffect3(() => {
+    run(refresh);
+  }, [caseId]);
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u6848\u4EF6\u8BA8\u8BBA\u4E0E\u63D0\u53CA"),
+    error,
+    commLine(input("body", "\u8BA8\u8BBA\u6B63\u6587", "textarea"), h3("label", null, "\u63D0\u53CA\u6210\u5458 ", h3(
+      "select",
+      {
+        multiple: true,
+        value: fields.principals || [],
+        onChange: (e) => value("principals", [...e.target.selectedOptions].map((o) => o.value))
+      },
+      ...result.members.map((m) => h3("option", { key: m.id, value: m.id }, m.displayName + " \xB7 " + m.id))
+    ))),
+    commLine(
+      input("document_id", "\u6587\u4E66 ID\uFF08\u53EF\u9009\uFF09"),
+      input("revision", "\u7248\u672C", "number"),
+      input("locator", "\u5B9A\u4F4D"),
+      act("\u53D1\u8868\u8BA8\u8BBA", async () => {
+        await api("/discussions/post", { ...fields, case_id: caseId });
+        value("body", "");
+        await refresh();
+      }),
+      act("\u5237\u65B0\u8BA8\u8BBA", refresh)
+    ),
+    ...result.items.map((m) => h3(
+      "article",
+      { key: m.id },
+      h3("p", null, m.sender_principal + " \xB7 " + m.body),
+      m.document_id && act("\u67E5\u770B " + m.document_id + " r" + m.revision + " " + m.locator, async () => {
+        const res = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-docs/documents/get?" + new URLSearchParams({ id: m.document_id, revision: m.revision, caseId }), "GET");
+        if (!res.ok) throw Error("\u65E0\u6743\u8BBF\u95EE\u6216\u539F\u7248\u672C\u4E0D\u5B58\u5728");
+        open(JSON.parse(res.body).document);
+      }),
+      ...m.mentions.map((n) => h3(
+        "span",
+        { key: n.id },
+        " @" + n.mentionee_principal + " \xB7 " + n.state + " ",
+        act(n.state === "done" ? "\u91CD\u5F00" : "\u529E\u7ED3", async () => {
+          await api("/discussions/mentions/done", { id: n.id, reopen: n.state === "done" });
+          await refresh();
+        })
+      ))
+    )),
+    document2 && h3("section", null, commLine(document2.title + " r" + document2.revision, button("\u5173\u95ED", () => open(null))), h3("pre", { style: { whiteSpace: "pre-wrap" } }, document2.content))
+  );
+}
+function FaxPage({ caseId }) {
+  const { input, select, fields, run, act, error, value } = useCommunication({ provider: "telnyx", kind: "document" });
+  const [jobs, set] = useState3([]);
+  const refresh = async () => set((await api("/fax?case_id=" + encodeURIComponent(caseId))).items);
+  useEffect3(() => {
+    run(refresh);
+  }, [caseId]);
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u4F20\u771F\u4E0E\u6E20\u9053\u56DE\u6267"),
+    error,
+    commLine(select("provider", "\u7EBF\u8DEF", ["telnyx", "clicksend", "twilio"]), input("from", "\u53D1\u4EF6\u53F7\u7801"), input("token", "\u5BC6\u94A5", "password")),
+    fields.provider === "twilio" ? "Twilio Fax \u670D\u52A1\u5DF2\u505C\u7528" : fields.provider === "telnyx" ? commLine(input("connection_id", "\u8FDE\u63A5 ID"), input("public_key", "Ed25519 \u516C\u94A5")) : commLine(
+      "\u4EC5\u9650\u5DF2\u5F00\u901A\u4F20\u771F\u7EBF\u8DEF\u7684\u8001\u8D26\u53F7",
+      input("username", "\u7528\u6237\u540D"),
+      input("from_email", "\u53D1\u4EF6\u90AE\u7BB1"),
+      input("country", "\u56FD\u5BB6"),
+      h3("label", null, h3("input", { type: "checkbox", checked: !!fields.legacy, onChange: (e) => value("legacy", e.target.checked) }), "\u5DF2\u5F00\u901A")
+    ),
+    act("\u4FDD\u5B58\u4F20\u771F\u7EBF\u8DEF", async () => {
+      await api("/fax/config", fields);
+      value("token", "");
+    }, fields.provider === "twilio"),
+    commLine(
+      input("recipient", "\u6536\u4EF6\u4EBA"),
+      input("to_number", "\u6536\u4EF6\u53F7\u7801"),
+      select("kind", "\u6765\u6E90", ["document", "evidence"]),
+      input("id", "\u6587\u4E66\u6216\u8BC1\u636E ID"),
+      input("revision", "\u7248\u672C\u6216\u8BC1\u636E\u66F4\u65B0\u65F6\u95F4", "number"),
+      act("\u9884\u89C8\u9875\u6570", async () => {
+        const { recipient, to_number, provider, id, revision, kind } = fields;
+        await api("/fax/preview", { case_id: caseId, recipient, to_number, provider, artifact: { id, revision: Number(revision), kind } });
+        await refresh();
+      }),
+      act("\u5237\u65B0\u4F20\u771F\u8BB0\u5F55", refresh)
+    ),
+    ...jobs.map((job) => h3(
+      "article",
+      { key: job.id },
+      commLine(
+        job.provider,
+        job.recipient,
+        job.to_number,
+        job.artifact_id + " r" + job.revision,
+        job.pages + " \u9875",
+        job.status,
+        job.error_code,
+        job.status === "queued" && act("\u786E\u8BA4\u53D1\u9001\u4F20\u771F", async () => {
+          await api("/fax/send", { id: job.id, revision: job.revision, confirm: true });
+          await refresh();
+        }),
+        job.status === "unknown" && ["delivered", "failed"].map((status) => act("\u5DF2\u6838\u5B9E\u4E3A " + status, async () => {
+          await api("/fax/resolve", { id: job.id, status, checked: true });
+          await refresh();
+        })),
+        job.provider === "clicksend" && job.job_ref && act("\u67E5\u9A8C\u56DE\u6267", async () => {
+          await api("/fax/callback/clicksend", { id: job.id });
+          await refresh();
+        })
+      ),
+      h3("small", null, job.events.map((e) => e.source + " \xB7 " + e.status).join(" \u2192 "))
+    ))
+  );
+}
+function ChatPage({ caseId }) {
+  const { input, select, fields, run, act, error, value } = useCommunication({ provider: "wecom" });
+  const [targets, set] = useState3([]);
+  const refresh = async () => set((await api("/chat?case_id=" + encodeURIComponent(caseId))).items);
+  useEffect3(() => {
+    run(refresh);
+  }, [caseId]);
+  const bind = async (create) => {
+    const { provider, account, target, token, threadId, owner, members, robotCode } = fields;
+    await api("/chat/bind", { case_id: caseId, provider, account, target, token, threadId, owner, members: listValues(members), robotCode, confirm: true, create });
+    value("token", "");
+    await refresh();
+  };
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u6848\u4EF6\u7FA4\u804A\u4E0E\u901A\u77E5"),
+    error,
+    commLine(select("provider", "\u5E73\u53F0", ["wecom", "dingtalk", "feishu", "telegram", "wechat_personal"]), input("account", "\u8D26\u53F7\u6807\u8BC6"), input("target", "\u7FA4 ID"), input("token", "\u8BBF\u95EE\u4EE4\u724C", "password")),
+    fields.provider === "telegram" ? commLine("\u8BDD\u9898\u5728\u6240\u9009\u8D85\u7EA7\u7FA4\u8303\u56F4\u5185\u53EF\u89C1\u3002", input("threadId", "\u8BDD\u9898 ID")) : fields.provider === "wechat_personal" ? "Windows \u4E2A\u4EBA\u5FAE\u4FE1\u53EA\u652F\u6301\u5BFC\u51FA\u540E\u624B\u53D1" : commLine(input("owner", "\u7FA4\u4E3B ID"), input("members", "\u6210\u5458 ID\uFF08\u9017\u53F7\u5206\u9694\uFF09"), fields.provider === "dingtalk" && input("robotCode", "\u673A\u5668\u4EBA\u7F16\u7801")),
+    commLine(act("\u786E\u8BA4\u7ED1\u5B9A\u73B0\u6709\u76EE\u6807", () => bind(false)), act("\u786E\u8BA4\u65B0\u5EFA\u7FA4\u6216\u8BDD\u9898", () => bind(true), fields.provider === "wechat_personal"), act("\u5237\u65B0\u76EE\u6807", refresh)),
+    commLine(input("text", "\u6D88\u606F\u6B63\u6587", "textarea"), input("refs", "\u6587\u4E66\u9644\u4EF6 ID:\u7248\u672C\uFF08\u9017\u53F7\u5206\u9694\uFF09")),
+    ...targets.map((d) => h3(
+      "section",
+      { key: d.id },
+      commLine(
+        d.name,
+        d.account,
+        d.provider,
+        d.target,
+        d.thread_id,
+        d.binding,
+        act("\u751F\u6210\u6295\u9012\u9884\u89C8", async () => {
+          await api("/chat/preview", { destination_id: d.id, text: fields.text, attachments: listValues(fields.refs).map((ref) => {
+            const [id, v] = ref.split(":");
+            return { id, revision: Number(v) };
+          }) });
+          await refresh();
+        }, d.binding === "revoked"),
+        act("\u65AD\u5F00", async () => {
+          await api("/chat/disconnect", { id: d.id });
+          await refresh();
+        }, d.binding === "revoked")
+      ),
+      ...d.deliveries.map((row) => h3(
+        "div",
+        { key: row.id },
+        h3("p", null, row.preview + " \xB7 " + row.status),
+        ...row.results.map((r, i) => h3("div", { key: i }, (i ? r.fid + " r" + r.revision : "\u6B63\u6587") + " \xB7 " + r.status + " " + (r.platform_message_id || r.code || ""))),
+        d.binding === "manual" ? commLine(act("\u5BFC\u51FA\u6295\u9012\u5305", async () => {
+          const pack = await api("/chat/manual", { id: row.id });
+          downloadContractFile({ filename: "\u624B\u53D1\u6295\u9012\u5305.json", text: JSON.stringify(pack, null, 2) });
+          await refresh();
+        }), act("\u8BB0\u5F55\u5DF2\u624B\u53D1", async () => {
+          await api("/chat/manual", { id: row.id, confirmManual: true });
+          await refresh();
+        })) : d.binding === "confirmed" && ["queued", "partial"].includes(row.status) && act(row.status === "partial" ? "\u53EA\u91CD\u8BD5\u5931\u8D25\u9644\u4EF6" : "\u786E\u8BA4\u5411\u6B64\u76EE\u6807\u6295\u9012", async () => {
+          await api("/chat/" + (row.status === "partial" ? "retry" : "send"), { id: row.id, destination_id: d.id, confirm: true });
+          await refresh();
+        }, row.status === "partial" && !row.results.some((r) => r.status === "failed"))
+      ))
+    ))
+  );
+}
+function MailTools({ account, caseId }) {
+  const { input, select, fields, act, error } = useCommunication({ perm: "read" });
+  const [grants, list] = useState3([]), [campaign, set] = useState3(null), [history, remember] = useState3([]), [folders, show] = useState3(null);
+  const query = { account_id: account.id };
+  const load = async (id) => set(await api("/mail/campaigns/preview?id=" + encodeURIComponent(id)));
+  const grant = async (revoke) => list((await api("/mail/accounts/grant", { ...query, perm: fields.perm, principal: fields.principal, revoke })).items);
+  return h3(
+    "section",
+    null,
+    error,
+    account.transport === "graph" && commLine(
+      act("\u8BFB\u53D6 Graph \u6587\u4EF6\u5939", async () => show(await api("/mail/graph/folders?" + new URLSearchParams(query)))),
+      folders && folders.items.map((f) => h3("span", { key: f.id }, f.displayName + " \xB7 " + f.id)),
+      folders?.error
+    ),
+    h3(
+      "details",
+      null,
+      h3("summary", null, "\u5171\u4EAB\u90AE\u7BB1\u6388\u6743"),
+      commLine(
+        input("principal", "\u6210\u5458 ID"),
+        select("perm", "\u6743\u9650", ["read", "receive", "send", "manage"]),
+        act("\u6388\u4E88", () => grant(false)),
+        act("\u64A4\u9500", () => grant(true)),
+        act("\u67E5\u770B\u6388\u6743", async () => list((await api("/mail/accounts/acl?" + new URLSearchParams(query))).items))
+      ),
+      ...grants.map((g) => h3("p", { key: g.principal + g.group_id + g.perm }, (g.principal || g.group_id) + " \xB7 " + g.perm))
+    ),
+    h3(
+      "details",
+      null,
+      h3("summary", null, "\u7FA4\u53D1 \xB7 \u9010\u4EBA\u786E\u8BA4"),
+      commLine(input("contacts", "\u6BCF\u884C\u586B\u8054\u7CFB\u4EBA ID\u3001\u90AE\u7BB1\u3001\u59D3\u540D\uFF0C\u7528\u9017\u53F7\u5206\u9694", "textarea"), input("subject", "\u7FA4\u53D1\u4E3B\u9898"), input("text", "\u6B63\u6587\uFF08\u59D3\u540D\u7528 {{name}}\uFF09", "textarea")),
+      commLine(
+        act("\u751F\u6210\u9010\u4EBA\u9884\u89C8", async () => {
+          const contacts = fields.contacts.split("\n").filter(Boolean).map((line) => {
+            const [id, email, name] = line.split(/[,，]/).map((s) => s.trim());
+            return { id, email, name };
+          });
+          set(await api("/mail/campaigns/create", { ...query, case_id: caseId, contacts, subject: fields.subject, text: fields.text }));
+        }),
+        act("\u67E5\u770B\u5386\u53F2\u6279\u6B21", async () => remember((await api("/mail/campaigns")).items.filter((i) => i.account_id === account.id))),
+        ...history.map((i) => act(i.id, () => load(i.id)))
+      ),
+      campaign && h3(
+        "div",
+        null,
+        commLine(campaign.dedupe, JSON.stringify(campaign.counts), act("\u5237\u65B0\u7FA4\u53D1\u7ED3\u679C", () => load(campaign.id))),
+        ...campaign.items.map((item) => {
+          const apply = async (action) => set(await api("/mail/campaigns/" + action, { id: campaign.id, recipient_id: item.id, expectedRevision: item.revision, confirm_send: action !== "cancel" }));
+          return h3(
+            "article",
+            { key: item.id },
+            commLine(item.contact_id, item.email, item.subject, item.status, item.reason),
+            h3("p", { style: { whiteSpace: "pre-wrap" } }, item.text),
+            item.attachments?.map((a) => h3("span", { key: a.id }, a.name + " r" + a.revision)),
+            item.status === "ready" && commLine(act("\u786E\u8BA4\u6B64\u4EF6", () => apply("confirm")), act("\u53D6\u6D88\u6B64\u4EF6", () => apply("cancel"))),
+            item.status === "failed" && act("\u6838\u5BF9\u540E\u91CD\u8BD5\u6B64\u4EF6", () => apply("retry"))
+          );
+        })
+      )
+    )
+  );
+}
+function DraftVersion({ draft, setDraft }) {
+  const { input, fields, act, error } = useCommunication();
+  const [templates, set] = useState3([]);
+  const [templateError, report] = useState3("");
+  useEffect3(() => {
+    api("/mail/templates").then((r) => set(r.items.filter((t) => !t.referenceOnly))).catch((e) => report(e.message));
+  }, []);
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u56FA\u5B9A\u6587\u4E66\u7248\u672C\u4E0E\u4E8B\u52A1\u6A21\u677F"),
+    error,
+    templateError,
+    commLine(input("id", "\u6587\u4E66 ID"), input("revision", "\u6587\u4E66\u7248\u672C", "number"), act("\u6DFB\u52A0\u56FA\u5B9A\u7248\u672C", () => {
+      setDraft({ ...draft, attachments: [...draft.attachments, { id: fields.id, revision: Number(fields.revision), name: fields.id + " r" + fields.revision }] });
+    }, !draft.case_id || !fields.id || !fields.revision)),
+    h3("label", null, "\u4E8B\u52A1\u6A21\u677F ", h3(
+      "select",
+      { value: draft.template_id || "", onChange: (e) => setDraft({ ...draft, template_id: e.target.value, context_snapshot: {} }) },
+      h3("option", { value: "" }, "\u666E\u901A\u90AE\u4EF6"),
+      ...templates.map((t) => h3("option", { key: t.id, value: t.id }, t.title))
+    )),
+    templates.filter((t) => t.id === draft.template_id).map((t) => h3(
+      "div",
+      { key: t.id },
+      ...[...t.fields, t.url, "expires_at"].filter(Boolean).map((name) => h3(
+        "label",
+        { key: name },
+        name + " ",
+        h3("input", { style: control, value: draft.context_snapshot?.[name] || "", onChange: (e) => setDraft({ ...draft, context_snapshot: { ...draft.context_snapshot, [name]: e.target.value } }) })
+      )),
+      act("\u9884\u89C8\u6A21\u677F", async () => {
+        const r = await api("/mail/templates/preview", { template_id: t.id, context: draft.context_snapshot });
+        setDraft({ ...draft, subject: r.subject, text: r.text });
+      })
+    ))
+  );
+}
 function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
   const [accounts, setAccounts] = useState3([]), [cases, setCases] = useState3([]), [threads, setThreads] = useState3([]), [jobs, setJobs] = useState3([]);
   const [accountId, setAccountId] = useState3(""), [caseId, setCaseId] = useState3(""), [query, setQuery] = useState3(""), [archive, setArchive] = useState3("active");
@@ -33744,7 +34072,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
   const current = selected?.messages.find((row) => row.id === messageId), account = accounts.find((row) => row.id === accountId), live = jobs.some((row) => row.status === "running"), targetRef = useRef3(null), selectedRef = useRef3(null), filtersRef = useRef3(null), loadVersion = useRef3(0);
   selectedRef.current = selected;
   filtersRef.current = { accountId, caseId, query, archive };
-  const names = { draft: "\u8349\u7A3F", sending: "\u53D1\u9001\u4E2D", sent: "\u670D\u52A1\u5668\u5DF2\u63A5\u7EB3", partially_sent: "\u90E8\u5206\u6536\u4EF6\u4EBA\u88AB\u62D2", received: "\u5DF2\u6536\u53D6", failed: "\u672A\u5B8C\u6210", unknown: "\u63A5\u7EB3\u72B6\u6001\u672A\u77E5", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" };
+  const names = { provider_accepted: "\u670D\u52A1\u5546\u5DF2\u63A5\u7EB3\uFF08\u975E\u9001\u8FBE\uFF09", draft: "\u8349\u7A3F", sending: "\u53D1\u9001\u4E2D", sent: "\u670D\u52A1\u5668\u5DF2\u63A5\u7EB3", partially_sent: "\u90E8\u5206\u6536\u4EF6\u4EBA\u88AB\u62D2", received: "\u5DF2\u6536\u53D6", failed: "\u672A\u5B8C\u6210", unknown: "\u63A5\u7EB3\u72B6\u6001\u672A\u77E5", running: "\u8FDB\u884C\u4E2D", completed: "\u5DF2\u5B8C\u6210", partial: "\u90E8\u5206\u5B8C\u6210", cancelled: "\u5DF2\u53D6\u6D88" };
   const load = async () => {
     const { accountId: accountId2, caseId: caseId2, query: query2, archive: archive2 } = filtersRef.current, version = ++loadVersion.current;
     const [a, t, j, c] = await Promise.all([api("/mail/accounts"), api("/mail/threads?" + new URLSearchParams({ ...accountId2 ? { account_id: accountId2 } : {}, ...caseId2 ? { caseId: caseId2 } : {}, q: query2, archive: archive2 })), api("/mail/jobs" + (accountId2 ? "?account_id=" + encodeURIComponent(accountId2) : "")), api("/workbench/cases")]);
@@ -33897,13 +34225,25 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
         await load();
         setNotice(value.partial?.credentials || "\u90AE\u7BB1\u8D26\u53F7\u5DF2\u4FDD\u5B58\uFF0C\u5BC6\u7801\u4EC5\u5B58\u5165\u684C\u9762\u5BC6\u94A5\u94FE\u3002");
       });
-    } }, h3("h2", null, accountForm.id ? "\u7F16\u8F91\u90AE\u7BB1\u8D26\u53F7" : "\u65B0\u5EFA\u90AE\u7BB1\u8D26\u53F7"), h3("div", { className: "mail-fields" }, field("\u90AE\u7BB1\u540D\u79F0", "label", accountForm, setAccountForm), field("\u90AE\u7BB1\u5730\u5740", "address", accountForm, setAccountForm), ...["smtp", "imap"].map((channel) => h3("fieldset", { key: channel, style: { border: "1px solid var(--ds-border)", padding: 12, minWidth: 0 } }, h3("legend", null, channel.toUpperCase()), h3("div", { className: "mail-fields" }, field(channel.toUpperCase() + "\u670D\u52A1\u5668", channel + "_host", accountForm, setAccountForm), field(channel.toUpperCase() + "\u7AEF\u53E3", channel + "_port", accountForm, setAccountForm, "number"), field(channel.toUpperCase() + "\u767B\u5F55\u8D26\u53F7", channel + "_username", accountForm, setAccountForm), h3("label", null, channel.toUpperCase() + "\u52A0\u5BC6\u65B9\u5F0F", h3("select", { "aria-label": channel.toUpperCase() + "\u52A0\u5BC6\u65B9\u5F0F", value: accountForm[channel + "_security"], onChange: (e) => setAccountForm({ ...accountForm, [channel + "_security"]: e.target.value }) }, h3("option", { value: "tls" }, "TLS"), h3("option", { value: "starttls" }, "STARTTLS"), h3("option", { value: "plain" }, "\u660E\u6587\uFF08\u4EC5\u672C\u673A\u5408\u6210\u6D4B\u8BD5\uFF09"))), field(channel.toUpperCase() + "\u5BC6\u7801\u6216\u6388\u6743\u7801", channel + "_password", accountForm, setAccountForm, "password"), channel === "imap" && field("IMAP\u6587\u4EF6\u5939", "mailbox", accountForm, setAccountForm))))), h3("p", { className: "mail-muted" }, "\u5DF2\u6709\u5BC6\u7801\u7559\u7A7A\u5219\u4FDD\u7559\u3002\u8FDC\u7A0B\u90AE\u7BB1\u5FC5\u987B\u4F7F\u7528TLS\u6216STARTTLS\uFF1B\u4FDD\u5B58\u914D\u7F6E\u4E0D\u9A8C\u8BC1\u8D26\u53F7\u3001\u4E0D\u53D1\u9001\u90AE\u4EF6\u3002"), h3("div", { className: "mail-actions" }, h3("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u90AE\u7BB1\u8D26\u53F7"), button("\u53D6\u6D88\u90AE\u7BB1\u7F16\u8F91", () => {
+    } }, h3("h2", null, accountForm.id ? "\u7F16\u8F91\u90AE\u7BB1\u8D26\u53F7" : "\u65B0\u5EFA\u90AE\u7BB1\u8D26\u53F7"), h3(
+      "div",
+      { className: "mail-fields" },
+      field("\u90AE\u7BB1\u540D\u79F0", "label", accountForm, setAccountForm),
+      field("\u90AE\u7BB1\u5730\u5740", "address", accountForm, setAccountForm),
+      h3("label", null, "\u53D1\u4FE1\u6E20\u9053", h3(
+        "select",
+        { value: accountForm.transport || "smtp", onChange: (e) => setAccountForm({ ...accountForm, transport: e.target.value }) },
+        ...["smtp", "graph", "mailgun", "sendgrid"].map((id) => h3("option", { key: id, value: id }, id))
+      )),
+      accountForm.transport === "graph" && h3(React3.Fragment, null, field("\u79DF\u6237", "graph_tenant", accountForm, setAccountForm), field("\u5E94\u7528 ID", "graph_client_id", accountForm, setAccountForm), field("Graph \u7528\u6237", "graph_user", accountForm, setAccountForm)),
+      ...["smtp", "imap"].map((channel) => h3("fieldset", { key: channel, style: { border: "1px solid var(--ds-border)", padding: 12, minWidth: 0 } }, h3("legend", null, channel.toUpperCase()), h3("div", { className: "mail-fields" }, field(channel.toUpperCase() + "\u670D\u52A1\u5668", channel + "_host", accountForm, setAccountForm), field(channel.toUpperCase() + "\u7AEF\u53E3", channel + "_port", accountForm, setAccountForm, "number"), field(channel.toUpperCase() + "\u767B\u5F55\u8D26\u53F7", channel + "_username", accountForm, setAccountForm), h3("label", null, channel.toUpperCase() + "\u52A0\u5BC6\u65B9\u5F0F", h3("select", { "aria-label": channel.toUpperCase() + "\u52A0\u5BC6\u65B9\u5F0F", value: accountForm[channel + "_security"], onChange: (e) => setAccountForm({ ...accountForm, [channel + "_security"]: e.target.value }) }, h3("option", { value: "tls" }, "TLS"), h3("option", { value: "starttls" }, "STARTTLS"), h3("option", { value: "plain" }, "\u660E\u6587\uFF08\u4EC5\u672C\u673A\u5408\u6210\u6D4B\u8BD5\uFF09"))), field(channel === "smtp" && accountForm.transport && accountForm.transport !== "smtp" ? "\u670D\u52A1\u5BC6\u94A5" : channel.toUpperCase() + "\u5BC6\u7801\u6216\u6388\u6743\u7801", channel + "_password", accountForm, setAccountForm, "password"), channel === "imap" && field("IMAP\u6587\u4EF6\u5939", "mailbox", accountForm, setAccountForm))))
+    ), h3("p", { className: "mail-muted" }, "\u5DF2\u6709\u5BC6\u7801\u7559\u7A7A\u5219\u4FDD\u7559\u3002\u8FDC\u7A0B\u90AE\u7BB1\u5FC5\u987B\u4F7F\u7528TLS\u6216STARTTLS\uFF1B\u4FDD\u5B58\u914D\u7F6E\u4E0D\u9A8C\u8BC1\u8D26\u53F7\u3001\u4E0D\u53D1\u9001\u90AE\u4EF6\u3002"), h3("div", { className: "mail-actions" }, h3("button", { type: "submit", style: primaryControl, disabled: busy }, "\u4FDD\u5B58\u90AE\u7BB1\u8D26\u53F7"), button("\u53D6\u6D88\u90AE\u7BB1\u7F16\u8F91", () => {
       setAccountForm(null);
       setNotice("\u5DF2\u53D6\u6D88\uFF0C\u8D26\u53F7\u4FEE\u6539\u672A\u4FDD\u5B58\u3002");
     }, busy))) : draft ? h3("form", { "aria-label": "\u90AE\u4EF6\u8349\u7A3F\u8868\u5355", onSubmit: (e) => {
       e.preventDefault();
       saveDraft();
-    } }, h3("h2", null, draft.id ? "\u7F16\u8F91\u8349\u7A3F" : "\u5199\u90AE\u4EF6"), h3("div", { className: "mail-fields" }, h3("label", null, "\u53D1\u4FE1\u90AE\u7BB1", h3("select", { "aria-label": "\u53D1\u4FE1\u90AE\u7BB1", value: draft.account_id, disabled: !!draft.id || !!draft.thread_id, onChange: (e) => setDraft({ ...draft, account_id: e.target.value }) }, accounts.filter((row) => row.status === "active").map((row) => h3("option", { key: row.id, value: row.id }, row.label + " \xB7 " + row.address)))), chooseCase(draft.case_id, (id) => setDraft({ ...draft, case_id: id }), "\u8349\u7A3F\u5173\u8054\u6848\u4EF6"), ...["to", "cc", "bcc", "subject"].map((key) => field({ to: "\u6536\u4EF6\u4EBA", cc: "\u6284\u9001", bcc: "\u5BC6\u9001", subject: "\u90AE\u4EF6\u4E3B\u9898" }[key], key, draft, setDraft)), h3("label", { style: { gridColumn: "1/-1" } }, "\u90AE\u4EF6\u6B63\u6587", h3("textarea", { "aria-label": "\u90AE\u4EF6\u6B63\u6587", rows: 12, value: draft.text, onChange: (e) => setDraft({ ...draft, text: e.target.value }) })), h3("label", null, "\u6DFB\u52A0\u9644\u4EF6", h3("input", { "aria-label": "\u6DFB\u52A0\u9644\u4EF6", type: "file", multiple: true, onChange: (e) => {
+    } }, h3("h2", null, draft.id ? "\u7F16\u8F91\u8349\u7A3F" : "\u5199\u90AE\u4EF6"), h3("div", { className: "mail-fields" }, h3("label", null, "\u53D1\u4FE1\u90AE\u7BB1", h3("select", { "aria-label": "\u53D1\u4FE1\u90AE\u7BB1", value: draft.account_id, disabled: !!draft.id || !!draft.thread_id, onChange: (e) => setDraft({ ...draft, account_id: e.target.value }) }, accounts.filter((row) => row.status === "active").map((row) => h3("option", { key: row.id, value: row.id }, row.label + " \xB7 " + row.address)))), chooseCase(draft.case_id, (id) => setDraft({ ...draft, case_id: id }), "\u8349\u7A3F\u5173\u8054\u6848\u4EF6"), h3(DraftVersion, { draft, setDraft }), ...["to", "cc", "bcc", "reply_to", "subject"].map((key) => field({ reply_to: "\u56DE\u590D\u5730\u5740", to: "\u6536\u4EF6\u4EBA", cc: "\u6284\u9001", bcc: "\u5BC6\u9001", subject: "\u90AE\u4EF6\u4E3B\u9898" }[key], key, draft, setDraft)), h3("label", { style: { gridColumn: "1/-1" } }, "\u90AE\u4EF6\u6B63\u6587", h3("textarea", { "aria-label": "\u90AE\u4EF6\u6B63\u6587", rows: 12, value: draft.text, onChange: (e) => setDraft({ ...draft, text: e.target.value }) })), h3("label", null, "\u6DFB\u52A0\u9644\u4EF6", h3("input", { "aria-label": "\u6DFB\u52A0\u9644\u4EF6", type: "file", multiple: true, onChange: (e) => {
       const files = [...e.target.files];
       run(async () => {
         const additions = [];
@@ -33929,7 +34269,19 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
         setCaseId(id);
         setSelected(null);
       }, "\u7B5B\u9009\u90AE\u4EF6\u6848\u4EF6"), h3("label", null, "\u641C\u7D22\u90AE\u4EF6", h3("input", { "aria-label": "\u641C\u7D22\u90AE\u4EF6", placeholder: "\u4E3B\u9898\u3001\u6B63\u6587\u6216\u5F80\u6765\u5730\u5740", value: query, onChange: (e) => setQuery(e.target.value) })), h3("label", null, "\u90AE\u4EF6\u5F52\u6863\u8303\u56F4", h3("select", { "aria-label": "\u90AE\u4EF6\u5F52\u6863\u8303\u56F4", value: archive, onChange: (e) => setArchive(e.target.value) }, h3("option", { value: "active" }, "\u672A\u5F52\u6863"), h3("option", { value: "archived" }, "\u5DF2\u5F52\u6863"), h3("option", { value: "all" }, "\u5168\u90E8")))),
-      account && h3("div", { className: "mail-card" }, h3("div", { className: "mail-actions" }, h3("strong", null, account.label), h3("span", null, account.address), button("\u7F16\u8F91\u5F53\u524D\u90AE\u7BB1", () => editAccount(account), busy), button("\u9A8C\u8BC1SMTP", () => startJob("accounts/verify", { id: account.id, channel: "smtp" }), busy || live || account.status !== "active" || !account.smtp_host), button("\u9A8C\u8BC1IMAP", () => startJob("accounts/verify", { id: account.id, channel: "imap" }), busy || live || account.status !== "active" || !account.imap_host), button("\u6536\u53D6\u90AE\u4EF6", () => startJob("receive", { account_id: account.id }), busy || live || account.status !== "active" || !account.imap_host), button("\u505C\u7528\u5F53\u524D\u90AE\u7BB1", () => setConfirm({ disable: account }), busy || live || account.status === "disabled")), h3("p", { className: "mail-muted" }, "\u5BC6\u7801\uFF1ASMTP " + (account.smtp_password_configured ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E") + " \xB7 IMAP " + (account.imap_password_configured ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E") + "\uFF1B\u90AE\u7BB1\u8BA4\u8BC1\u4E0D\u7B49\u540C\u4E8E\u53D1\u4EF6\u4EBA\u6CD5\u5F8B\u8EAB\u4EFD\u8BA4\u8BC1\u3002"), account.credential_cleanup_pending > 0 && button("\u91CD\u8BD5\u6E05\u7406\u65E7\u5BC6\u7801", () => run(async () => {
+      account && h3(MailTools, { key: account.id + caseId, account, caseId }),
+      account && h3("div", { className: "mail-card" }, h3(
+        "div",
+        { className: "mail-actions" },
+        h3("strong", null, account.label),
+        h3("span", null, account.address),
+        button("\u7F16\u8F91\u5F53\u524D\u90AE\u7BB1", () => editAccount(account), busy),
+        button("\u9A8C\u8BC1SMTP", () => startJob("accounts/verify", { id: account.id, channel: "smtp" }), busy || live || account.status !== "active" || !account.smtp_host),
+        button("\u9A8C\u8BC1IMAP", () => startJob("accounts/verify", { id: account.id, channel: "imap" }), busy || live || account.status !== "active" || !account.imap_host),
+        button("\u6536\u53D6\u90AE\u4EF6", () => startJob("receive", { account_id: account.id }), busy || live || account.status !== "active" || !account.imap_host && account.transport !== "graph"),
+        account.transport === "graph" && jobs.find((j) => j.account_id === account.id && j.operation === "receive")?.cursor && button("\u7EE7\u7EED\u6536\u53D6\u4E0B\u4E00\u9875", () => startJob("receive", { account_id: account.id, cursor: jobs.find((j) => j.account_id === account.id && j.operation === "receive").cursor }), busy || live),
+        button("\u505C\u7528\u5F53\u524D\u90AE\u7BB1", () => setConfirm({ disable: account }), busy || live || account.status === "disabled")
+      ), h3("p", { className: "mail-muted" }, "\u5BC6\u7801\uFF1ASMTP " + (account.smtp_password_configured ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E") + " \xB7 IMAP " + (account.imap_password_configured ? "\u5DF2\u914D\u7F6E" : "\u672A\u914D\u7F6E") + "\uFF1B\u90AE\u7BB1\u8BA4\u8BC1\u4E0D\u7B49\u540C\u4E8E\u53D1\u4EF6\u4EBA\u6CD5\u5F8B\u8EAB\u4EFD\u8BA4\u8BC1\u3002"), account.credential_cleanup_pending > 0 && button("\u91CD\u8BD5\u6E05\u7406\u65E7\u5BC6\u7801", () => run(async () => {
         const value = await api("/mail/accounts/clean-credentials", { id: account.id });
         await load();
         setNotice(value.partial?.credentials || "\u65E7\u5BC6\u7801\u5DF2\u6E05\u7406\u3002");

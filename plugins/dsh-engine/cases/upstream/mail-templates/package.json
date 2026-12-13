@@ -1,0 +1,10 @@
+{
+  "name": "cases-mail-templates",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "mjml": "4.16.1"
+  }
+}

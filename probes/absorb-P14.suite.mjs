@@ -1586,3 +1586,526 @@ section('P14-W07','集成目录、渠道配对与组织 Webhook 投递账',async
     } finally {await browser.close()}
   } finally { hooks?.close(); registry?.close(); receiver?.closeAllConnections(); receiver?.close(); await rig.close() }
 })
+
+section('P14-W56','案件邮件、共享授权、传真、通知与讨论',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {randomUUID,generateKeyPairSync,sign}=await import('node:crypto')
+  const {createRequire}=await import('node:module')
+  const {readFileSync,existsSync}=await import('node:fs')
+  const {AsyncLocalStorage}=await import('node:async_hooks')
+  const {mountMail}=await import('../plugins/dsh-engine/cases/mail.js')
+  const {communication}=await import('../plugins/dsh-engine/cases/communication.js')
+  const {mountFax}=await import('../plugins/dsh-engine/cases/fax.js')
+  const {mountDiscussions}=await import('../plugins/dsh-engine/cases/discussions.js')
+  const {mountCaseNotifications}=await import('../plugins/dsh-engine/cases/notifications.js')
+  const {createGraphClient,renderMailTemplate,templateList}=await import('../plugins/dsh-engine/cases/mail-graph.js')
+  const {NamedApiError}=await import('../plugins/dsh-engine/cases/index.js')
+  const rig=await absorbRig({plugins:['cases','docs'],domain:'cases'})
+  const dispose=[]
+  let db,smtp
+  try{
+    const case_id=(await rig.api('/workbench/save',{title:'甲案',party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    assert.deepEqual((await rig.api('/mail/accounts')).accounts,[])
+    const post=await rig.api('/discussions/post',{case_id,body:'@local 核对',sender:'forged'})
+    const discussion=(await rig.api('/discussions?case_id='+case_id)).items[0]
+    assert.equal(discussion.id,post.id)
+    assert.equal(discussion.sender_principal,'local')
+    assert.equal((await rig.api('/discussions/count')).count,1)
+    assert.deepEqual((await rig.api('/fax?case_id='+case_id)).items,[])
+    assert.deepEqual((await rig.api('/chat?case_id='+case_id)).items,[])
+    const accountInput={label:'合成',address:'sender@example.invalid',smtp_host:'127.0.0.1',smtp_port:25,smtp_username:'user',smtp_security:'plain',imap_host:'',imap_port:993,imap_username:'',imap_security:'tls',mailbox:'inbox'}
+    assert.equal((await rig.request('/mail/accounts/save',{...accountInput,smtp_password:'synth-token'})).status,503)
+
+    const root=process.env.JUSCITE_BUILD_REPO||rig.repo
+    const JSZip=createRequire(join(root,'shell-source/package.json'))('jszip')
+    const syntheticDoc=async label=>{
+      const zip=new JSZip()
+      zip.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+      zip.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      zip.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+label+'</w:t></w:r></w:p></w:body></w:document>')
+      zip.file('docProps/core.xml','<creator>synthetic-person</creator>')
+      return zip.generateAsync({type:'base64'})
+    }
+    const docx=await rig.api('/docx/import',{filename:'合成.docx',caseId:case_id,contentBase64:await syntheticDoc('合成第一版')},'docs')
+    const documentId=docx.document.id
+    await rig.api('/docx/save',{documentId,expectedRevision:docx.revision,contentBase64:await syntheticDoc('合成第二版')},'docs')
+    const noSecret={...accountInput}
+    const real=(await rig.api('/mail/accounts/save',noSecret)).account
+    const ref={id:documentId,revision:docx.revision}
+    const actualDraft=await rig.api('/mail/drafts/save',{account_id:real.id,case_id,to:'synthetic@example.invalid',cc:'',bcc:'',subject:'合成',text:'仅预览',attachments:[ref]})
+    const archived=actualDraft.message.draft.attachments[0]
+    const checked=await JSZip.loadAsync(archived.base64,{base64:true})
+    assert.equal(checked.file('docProps/core.xml'),null)
+    assert.match(await checked.file('word/document.xml').async('text'),/合成第一版/)
+    await rig.api('/discussions/post',{case_id,document_id:documentId,revision:ref.revision,body:'核对历史稿'})
+    assert.equal((await rig.api('/discussions?'+new URLSearchParams({case_id,document_id:documentId,revision:ref.revision}))).items.length,1)
+    const dbPath=join(rig.root,'communications-probe.db'),routes=new Map(),memory=new Map(),session=new AsyncLocalStorage()
+    const people=['admin','ann','anna','other'].map(id=>({id,displayName:id}))
+    let user='admin',stepUp=true,blocked=false,wire=[],mode='ok',sendCount=0
+    const actor=()=>({organizationId:'org',principalId:user,admin:user==='admin',stepUp})
+    const access={team:true,state:()=>session.getStore(),asActor:(signal,fn)=>session.run({actor:actor(),signal,visible:new Set()},()=>fn(actor())),
+      visibleCaseIds:async()=>new Set(user==='other'?[]:['A','B']),visible:id=>id!=='C'&&user!=='other',
+      canAccessCase:async(a,id)=>id!=='C'&&a.principalId!=='other',
+      must:async(id,permission)=>{if(!['A','B'].includes(id)||user==='other'||permission==='manage'&&user!=='admin')throw new NamedApiError('not_found','not found',404)}}
+    const ctx={keychain:{get:async k=>memory.get(k),set:async(k,v)=>memory.set(k,v),delete:async k=>memory.delete(k)},
+      effect:fn=>{const cleanup=fn();if(typeof cleanup==='function')dispose.push(cleanup)},
+      connection:{assertOutbound:host=>{if(blocked)throw new NamedApiError('policy_blocked','blocked',403);assert.equal(host,'127.0.0.1')},
+        fetch:{register:r=>{routes.set(r.path.replace('/api/juscite-cases',''),r.fetch)}}}}
+    const call=async(path,input,expect=200,headers={})=>{
+      const url=new URL(path,'http://localhost')
+      const res=await routes.get(url.pathname)(new Request(url,{method:input===undefined?'GET':'POST',headers:{'content-type':'application/json',...headers},body:input===undefined?undefined:JSON.stringify(input)}))
+      const value=await res.json()
+      assert.equal(res.status,expect,path+': '+JSON.stringify(value).slice(0,200))
+      return value
+    }
+    const stop=async()=>{while(dispose.length)await dispose.pop()();db?.close();db=null}
+    let transport,realFile,version=1
+    let pdf='%PDF-1.4\n',offsets=[]
+    for(const obj of ['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
+      ...Array(2).fill('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>')]){
+      offsets.push(pdf.length);pdf+=offsets.length+' 0 obj\n'+obj+'\nendobj\n'
+    }
+    pdf+='xref\n0 5\n0000000000 65535 f \n'+offsets.map(i=>String(i).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+pdf.length+'\n%%EOF\n'
+    const pdfBytes=Buffer.from(pdf).toString('base64')
+    const start=()=>{
+      db=new DatabaseSync(dbPath)
+      db.exec('CREATE TABLE IF NOT EXISTS org_members(team_id TEXT,principal TEXT,left_at INTEGER)')
+      const registry={access,cases:{db,get:id=>({id,title:'同名案件'}),appendAudit(){}}}
+      const comms=communication(ctx,registry,{apiRoute:(path,methods,handler)=>routes.set(path,handler)})
+      realFile=comms.processFile
+      Object.assign(comms,{
+        internal:async path=>{assert.equal(path,'workspace/team/members');return {members:people}},
+        document:async(cid,id,rev)=>{if(id!==cid+'-doc'||![1,2].includes(rev))throw new NamedApiError('missing','missing',404)},
+        attachment:async(cid,{id,revision},pdf)=>({id,revision,name:pdf?'source.pdf':'同名.docx',content_type:pdf?'application/pdf':'application/octet-stream',base64:pdf?pdfBytes:Buffer.from(id+'-r'+revision).toString('base64')}),
+        http:async(url,init,before)=>{if(blocked)throw new NamedApiError('policy_blocked','blocked',403);before?.();wire.push({url,init});return transport(url,init)},
+      })
+      mountMail(ctx,registry,{},comms)
+      mountDiscussions(ctx,comms)
+      mountFax(ctx,comms,{faxMedia:{url:'https://media.invalid/fax'}})
+      mountCaseNotifications(ctx,comms)
+    }
+    start()
+
+    const account=async(transport,other={})=>(await call('/mail/accounts/save',{...accountInput,transport,smtp_password:'test-secret',
+      graph_tenant:'synthetic',graph_client_id:'client',graph_user:'sender@example.invalid',...other})).account
+    const graph=await account('graph'),grid=await account('sendgrid'),gun=await account('mailgun')
+    const draft=(owner,extra={})=>call('/mail/drafts/save',{account_id:owner.id,case_id:'A',to:'to@example.invalid',cc:'cc@example.invalid',bcc:'bcc@example.invalid',
+      reply_to:'reply@example.invalid',subject:'邮件',text:'正文',html:'<p>正文</p>',attachments:[{id:'A-doc',revision:1},{id:'A-ref',revision:1}],...extra})
+    const send=async row=>(await call('/mail/send',{id:row.id,expectedRevision:row.revision,confirm_send:true})).job
+    const wait=async id=>{
+      for(let i=0;i<200;i++){
+        const j=(await call('/mail/jobs?id='+id)).job
+        if(j.status!=='running')return j
+        await delay(20)
+      }
+      throw Error('任务未返回 '+id)
+    }
+    const grant=(principal,perm,revoke=false)=>call('/mail/accounts/grant',{account_id:graph.id,principal,perm,revoke})
+    const first=(await draft(graph)).message
+    assert.equal(first.draft.attachments[0].revision,1)
+    assert.equal(wire.length,0)
+    await call('/mail/send',{id:first.id,expectedRevision:first.revision},400)
+    await call('/mail/drafts/save',{account_id:graph.id,case_id:'A',attachments:[{name:'缺失'}]},400)
+    await grant('ann','read')
+    user='ann'
+    assert.deepEqual((await call('/mail/accounts')).accounts.map(m=>m.id),[graph.id])
+    assert.equal((await call('/mail/threads')).count,1)
+    await call('/mail/message?id='+first.id)
+    await call('/mail/send',{principalId:'admin',id:first.id,confirm_send:true,expectedRevision:1},403)
+    await call('/mail/receive',{account_id:graph.id},403)
+    await call('/mail/accounts/save',{id:graph.id},403)
+    user='other'
+    for(const route of ['/mail/message?id=','/mail/export?id=','/mail/attachment?index=0&id='])await call(route+first.id,undefined,403)
+    assert.equal((await call('/mail/threads')).count,0)
+    user='admin';stepUp=false
+    await call('/mail/accounts/grant',{account_id:graph.id,principal:'ann',perm:'send'},403)
+    stepUp=true
+    await grant('ann','send')
+    await grant('ann','send',true)
+    user='ann'
+    await call('/mail/send',{id:first.id,confirm_send:true,expectedRevision:1},403)
+    user='admin'
+    assert.equal(templateList.length,18)
+    for(const t of templateList){
+      const context=Object.fromEntries(t.fields.map(k=>[k,'内容<&>']))
+      if(t.url)context[t.url]='https://example.invalid/grant?a=1&b=2'
+      const rendered=renderMailTemplate(t.id,{...context,expires_at:'2030-01-01'})
+      assert.ok(rendered.text.includes('2030-01-01')&&rendered.html.includes(t.title))
+      assert.ok(!rendered.html.includes('内容<&>'))
+      if(t.url)assert.ok(rendered.html.includes('a=1&amp;b=2'))
+    }
+    await call('/mail/drafts/save',{account_id:graph.id,template_id:'waiting_list_join'},400)
+    const response=(value,status=200)=>Response.json(value,{status})
+    transport=async(url,init)=>{
+      if(url.includes('/oauth2/'))return response({access_token:'synthetic',expires_in:3600})
+      sendCount++
+      if(mode==='timeout')throw Error('no receipt')
+      if(mode==='rejected')return response({},400)
+      if(mode==='stall')return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true}))
+      return url.includes('mailgun')?response({id:'accepted'}):new Response(null,{status:202})
+    }
+    const outbound=transport
+    for(const owner of [graph,grid,gun]){
+      const m=owner===graph?first:(await draft(owner)).message
+      const j=await send(m)
+      const end=await wait(j.id)
+      assert.equal(end.status,'completed',JSON.stringify(end))
+      const current=(await call('/mail/message?id='+m.id)).message
+      assert.equal(current.status,'provider_accepted')
+      assert.equal(current.draft.attachments.length,2)
+      const init=wire.at(-1).init
+      assert.equal(init.method,'POST')
+      const info=owner===gun?JSON.stringify([...init.body.entries()]):init.body
+      for(const addr of ['to','cc','bcc','reply'])assert.ok(info.includes(addr+'@example.invalid'))
+      if(owner===gun)assert.deepEqual(await Promise.all(init.body.getAll('attachment').map(f=>f.text())),['A-doc-r1','A-ref-r1'])
+      else assert.deepEqual((JSON.parse(info).message||JSON.parse(info)).attachments.map(a=>Buffer.from(a.contentBytes||a.content,'base64').toString()),['A-doc-r1','A-ref-r1'])
+      await call('/mail/send',{id:m.id,expectedRevision:current.revision,confirm_send:true},400)
+    }
+    const raw=(await call('/mail/export?id='+first.id)).base64
+    const message=Buffer.from(raw,'base64').toString()
+    assert.ok(message.includes('Reply-To: reply@example.invalid')&&message.includes('text/html'))
+    assert.ok(!message.includes('Bcc:'))
+    let pages=0,tokens=0
+    const graphTransport=async url=>{
+      if(url.includes('oauth2')){tokens++;return response({access_token:'synth',expires_in:3600})}
+      if(url.endsWith('$value'))return new Response(Buffer.from(raw,'base64'))
+      pages++
+      const n=Number(new URL(url).searchParams.get('p')||1)
+      if(n===2&&mode==='rate')return new Response(null,{status:429,headers:{'retry-after':'5'}})
+      if(mode==='unauthorized')return new Response(null,{status:401})
+      return response({value:[{id:'item'+n,displayName:'同名'}],'@odata.nextLink':n<3?url.split('?')[0]+'?p='+(n+1):undefined})
+    }
+    const client=createGraphClient(graph,'synthetic',graphTransport)
+    const folders=await client.listFolders({limit:1})
+    assert.equal(folders.items.length,1)
+    assert.equal((await client.listFolders({cursor:folders.cursor})).items.length,2)
+    assert.equal(tokens,1)
+    await assert.rejects(client.listFolders({cursor:'https://example.invalid/'}))
+    mode='rate'
+    const partial=await client.listMessages('inbox')
+    assert.ok(partial.partial&&partial.code==='graph_throttled'&&partial.items.length===1)
+    mode='unauthorized'
+    await assert.rejects(client.listFolders(),e=>e.code==='graph_unauthorized')
+    mode='ok'
+    transport=graphTransport
+    for(const count of [3,0]){
+      const j=await call('/mail/receive',{account_id:graph.id})
+      const ended=await wait(j.job.id)
+      assert.equal(ended.imported,count,JSON.stringify(ended))
+    }
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM graph_messages').get().n,3)
+    transport=outbound
+    const contacts=Array.from({length:10},(_,i)=>({id:'c'+i,email:'c'+i+'@example.invalid',name:'同名',attachments:[{id:'file'+i,revision:1}]}))
+    contacts[7].email=contacts[1].email.toUpperCase()
+    contacts[8].id=contacts[0].id
+    delete contacts[9].name
+    const before=wire.length
+    const campaign=await call('/mail/campaigns/create',{account_id:graph.id,case_id:'A',contacts,text:'你好 {{name}}',subject:'发给 {{email}}'})
+    assert.deepEqual(campaign.counts,{ready:7,duplicate:2,invalid:1})
+    assert.equal(campaign.items.length,10)
+    assert.equal(wire.length,before)
+    const campaignAction=(i,action,revision=1,expect=200)=>call('/mail/campaigns/'+action,
+      {id:campaign.id,recipient_id:campaign.items[i].id,expectedRevision:revision,confirm_send:true},expect)
+    for(let i=0;i<7;i++){
+      assert.equal(campaign.items[i].attachments[0].id,'file'+i)
+      mode=i===3?'rejected':i===4?'timeout':'ok'
+      const result=await campaignAction(i,i<5?'confirm':'cancel')
+      if(i<5)await wait(result.items[i].job_id)
+    }
+    const getCampaign=()=>call('/mail/campaigns/preview?id='+campaign.id)
+    const totals=(await getCampaign()).counts
+    assert.deepEqual(totals,{provider_accepted:3,failed:1,unknown:1,cancelled:2,duplicate:2,invalid:1})
+    await campaignAction(4,'retry',3,400)
+    mode='ok'
+    const retry=await campaignAction(3,'retry',(await getCampaign()).items[3].revision)
+    await wait(retry.items[3].job_id)
+    assert.equal((await getCampaign()).counts.provider_accepted,4)
+    mode='stall'
+    const suspended=(await draft(graph)).message
+    const running=await send(suspended)
+    for(let n=0;n<100&&!db.prepare('SELECT payload_attempted FROM case_mail_jobs WHERE id=?').get(running.id).payload_attempted;n++)await delay(10)
+    const count=wire.length
+    await stop()
+    start()
+    assert.equal((await call('/mail/message?id='+suspended.id)).message.status,'unknown')
+    assert.equal((await getCampaign()).counts.unknown,1)
+    assert.equal(wire.length,count)
+    assert.ok(!readFileSync(dbPath).includes(Buffer.from('test-secret')))
+    mode='ok'
+    const {createServer}=await import('node:net')
+    const receipts=[]
+    let connections=0
+    smtp=createServer(socket=>{
+      connections++
+      socket.on('error',error=>{if(error.code!=='ECONNRESET')throw error})
+      socket.write('220 local synthetic\r\n')
+      let text='',body='',data=false
+      socket.on('data',chunk=>{
+        text+=chunk.toString()
+        while(text.includes('\r\n')){
+          const index=text.indexOf('\r\n'),line=text.slice(0,index)
+          text=text.slice(index+2)
+          if(data){
+            if(line!=='.'){body+=line+'\r\n';continue}
+            receipts.push(body)
+            data=false
+            if(mode==='stall')continue
+            if(mode==='drop'){socket.destroy();return}
+            socket.write('250 accepted\r\n')
+          }else if(/^EHLO/i.test(line))socket.write('250-synth\r\n250 AUTH PLAIN\r\n')
+          else if(/^AUTH/i.test(line))socket.write('235 authenticated\r\n')
+          else if(/^DATA/i.test(line)){data=true;socket.write('354 data\r\n')}
+          else if(/^QUIT/i.test(line))socket.end('221 bye\r\n')
+          else socket.write('250 ok\r\n')
+        }
+      })
+    })
+    await new Promise(resolve=>smtp.listen(0,'127.0.0.1',resolve))
+    const smtpAccount=await account('smtp',{smtp_port:smtp.address().port})
+    const saved=(await draft(smtpAccount)).message
+    assert.equal(connections,0)
+    blocked=true
+    assert.equal((await wait((await send(saved)).id)).status,'failed')
+    assert.equal(connections,0)
+    blocked=false
+    const next=(await draft(smtpAccount,{attachments:[{id:'A-doc',revision:1},{id:'A-ref',revision:1},{name:'归档.docx',base64:archived.base64}]})).message
+    const receipt=await wait((await send(next)).id)
+    assert.equal(receipt.status,'completed',JSON.stringify(receipt))
+    assert.equal(receipts.length,1)
+    assert.ok(receipts[0].includes('Reply-To: reply@example.invalid')&&!receipts[0].includes('Bcc:'))
+    for(const bytes of ['A-doc-r1','A-ref-r1'])assert.ok(receipts[0].includes(Buffer.from(bytes).toString('base64')))
+    assert.ok(receipts[0].replace(/\r?\n/g,'').includes(archived.base64))
+    mode='drop'
+    const dropped=(await draft(smtpAccount)).message
+    await wait((await send(dropped)).id)
+    assert.equal((await call('/mail/message?id='+dropped.id)).message.status,'unknown')
+    mode='stall'
+    const revoke={account_id:smtpAccount.id,principal:'ann',perm:'send'}
+    await call('/mail/accounts/grant',revoke)
+    const pending=(await draft(smtpAccount)).message
+    user='ann'
+    const active=await send(pending)
+    for(let i=0;i<300&&receipts.length<3;i++)await delay(20)
+    assert.equal(receipts.length,3)
+    user='admin'
+    await call('/mail/accounts/grant',{...revoke,revoke:true})
+    await wait(active.id)
+    assert.equal((await call('/mail/message?id='+pending.id)).message.status,'unknown')
+    user='ann'
+    await call('/mail/send',{id:pending.id,expectedRevision:pending.revision,confirm_send:true},403)
+    user='admin'
+    mode='ok'
+    const {mailFixture}=await import('./mail-synthetic-fixture.mjs')
+    const fixture=await mailFixture()
+    try {
+      fixture.state.messages.set('1',Buffer.from(raw,'base64'))
+      const imap=await account('smtp',fixture.config)
+      for(const n of [1,0]){
+        const j=(await call('/mail/receive',{account_id:imap.id})).job
+        const result=await wait(j.id)
+        assert.equal(result.imported,n,JSON.stringify(result))
+      }
+      const rows=db.prepare('SELECT account_id,source_type FROM case_mail_messages WHERE message_id=?').all(first.message_id)
+      assert.ok(rows.some(r=>r.source_type==='imap'&&r.account_id===imap.id)&&rows.some(r=>r.source_type==='graph'&&r.account_id===graph.id))
+    } finally {await fixture.close()}
+
+    const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+    const tel={provider:'telnyx',token:'fax-secret',connection_id:'synth',from:'+15555551000',public_key:publicKey.export({type:'spki',format:'der'}).subarray(-32).toString('base64')}
+    const input={case_id:'A',recipient:'合成收件人',to_number:'+15555551001',artifact:{id:'A-pdf',kind:'evidence',revision:1}}
+    await call('/fax/config',tel)
+    await call('/fax/preview',{...input,provider:'twilio'},400)
+    const click={provider:'clicksend',username:'synthetic',token:'fax-secret',from:'+15555551000',from_email:'test@example.invalid'}
+    await call('/fax/config',click,400)
+    await call('/fax/config',{...click,legacy:true})
+    const preview=async(provider='telnyx')=>(await call('/fax/preview',{...input,provider})).job
+    const fax=await preview()
+    assert.equal(fax.pages,2)
+    transport=async(url,init)=>{
+      if(url.startsWith('https://media.invalid/')){
+        assert.equal(Buffer.from(init.body).toString('base64'),pdfBytes)
+        return response({url:'https://media.invalid/temporary',expires_at:new Date(Date.now()+60000).toISOString()})
+      }
+      if(mode==='timeout')throw Error('timeout')
+      if(url.includes('receipts/'))return response({data:{message_id:'click-ref',status:'delivered'}})
+      if(url.includes('clicksend'))return response({http_code:200,data:{messages:[{message_id:'click-ref'}]}})
+      assert.equal(JSON.parse(init.body).media_url,'https://media.invalid/temporary')
+      return response({data:{id:'fax-ref'}},202)
+    }
+    const faxSend=(row,confirm=true,expect=200)=>call('/fax/send',{id:row.id,revision:1,confirm},expect)
+    const beforeFax=wire.length
+    await faxSend(fax,false,400)
+    assert.equal(wire.length,beforeFax)
+    assert.equal((await faxSend(fax)).job.job_ref,'fax-ref')
+    await faxSend(fax,true,400)
+    const callback=(event_type,ref,faxId='fax-ref',status=200,forged=false)=>{
+      const data={data:{id:ref,event_type,payload:{fax_id:faxId}}},timestamp=String(Math.floor(Date.now()/1000))
+      const signature=sign(null,Buffer.from(timestamp+'|'+JSON.stringify(data)),privateKey)
+      if(forged)signature[0]^=1
+      return call('/fax/callback/telnyx',data,status,{'telnyx-timestamp':timestamp,'telnyx-signature-ed25519':signature.toString('base64')})
+    }
+    await callback('fax.delivered','wrong','bad',400)
+    await callback('fax.failed','forged','fax-ref',403,true)
+    await callback('fax.sending.started','e1')
+    await callback('fax.delivered','e2')
+    await callback('fax.delivered','e2')
+    await callback('fax.failed','e3')
+    const timeline=(await call('/fax?case_id=A')).items[0]
+    assert.deepEqual(timeline.events.map(e=>e.status),['queued','accepted','sending','delivered'])
+    mode='timeout'
+    const uncertainFax=await preview()
+    assert.equal((await faxSend(uncertainFax)).job.status,'unknown')
+    await faxSend(uncertainFax,true,400)
+    assert.equal((await call('/fax/resolve',{id:uncertainFax.id,checked:true,status:'failed'})).job.status,'failed')
+    mode='ok'
+    const legacy=await preview('clicksend')
+    assert.equal((await faxSend(legacy)).job.job_ref,'click-ref')
+    assert.equal((await call('/fax/callback/clicksend',{id:legacy.id,status:'failed'})).job.status,'delivered')
+    blocked=true
+    assert.equal((await faxSend(await preview())).job.error_code,'policy_blocked')
+    blocked=false
+
+    let sent=0,topic=0
+    transport=async(url,init)=>{
+      if(mode==='denied')return response({ok:false},403)
+      if(mode==='timeout')throw Error('timeout')
+      if(mode==='empty')return new Response('')
+      if(mode==='business')return response({errcode:500,code:500,ok:false})
+      if(url.includes('telegram')){
+        if(url.endsWith('createForumTopic'))return response({ok:true,result:{message_thread_id:++topic}})
+        assert.equal(init.body.get('message_thread_id'),'1')
+        assert.equal(init.body.get('chat_id'),'-101')
+        if(mode==='partial'&&url.endsWith('sendDocument')&&++sent<=2)return response({ok:false,error_code:400,description:'format rejected'},400)
+        return response({ok:true,result:{message_id:randomUUID()}})
+      }
+      if(url.includes('feishu')){
+        if(url.includes('chats?'))return response({code:0,data:{chat_id:'feishu-id'}})
+        if(url.endsWith('files'))return response({code:0,data:{file_key:'file'}})
+        return response({code:0,data:{message_id:randomUUID()}})
+      }
+      if(url.includes('media/upload'))return response({errcode:0,media_id:'file'})
+      if(url.includes('weixin'))return response({errcode:0,errmsg:'ok',chatid:'wx-id'})
+      return response({openConversationId:'ding-id',messageId:randomUUID()})
+    }
+    const binding={account:'account-1',case_id:'A',target:'-101',owner:'admin',members:['admin','ann'],create:true,confirm:true,token:'123456:synthetic'}
+    const chatPreview=async id=>(await call('/chat/preview',{destination_id:id,text:'核对材料',attachments:[1,2,3].map(i=>({id:'fid'+i,revision:i}))})).delivery
+    const chatSend=(d,action='send',status=200)=>call('/chat/'+action,{id:d.id,destination_id:d.destination_id,confirm:true},status)
+    await call('/chat/bind',{...binding,provider:'unknown'},400)
+    for(const provider of ['wecom','feishu','dingtalk','telegram']){
+      const target=(await call('/chat/bind',{...binding,provider})).item
+      const prior=wire.length
+      const item=await chatPreview(target.id)
+      assert.equal(item.results[3].fid,'fid3')
+      await call('/chat/send',{id:item.id,destination_id:target.id},409)
+      assert.equal(wire.length,prior)
+      mode=provider==='telegram'?'partial':'ok'
+      const result=(await chatSend(item)).delivery
+      if(mode==='partial'){
+        assert.equal(result.status,'partial')
+        assert.deepEqual(result.results.map(x=>x.status),['success','failed','failed','success'])
+        const n=wire.length
+        mode='ok'
+        assert.equal((await chatSend(item,'retry')).delivery.status,'success')
+        assert.equal(wire.length,n+2)
+        assert.ok(wire.slice(n).every(r=>r.url.endsWith('sendDocument')))
+      }else assert.equal(result.status,'success')
+      for(const [state,expected] of [['denied','failed'],['business','failed'],['empty','unknown'],['timeout','unknown']]){
+        mode=state
+        const pending=await chatPreview(target.id),n=wire.length
+        assert.equal((await chatSend(pending)).delivery.status,expected)
+        assert.equal(wire.length,n+1)
+        await chatSend(pending,'send',409)
+      }
+      mode='ok'
+      user='ann'
+      await call('/chat/preview',{destination_id:target.id,text:'错误账号'},404)
+      user='admin'
+      const pending=await chatPreview(target.id)
+      await call('/chat/disconnect',{id:target.id})
+      await chatSend(pending,'send',409)
+    }
+    const manual=(await call('/chat/bind',{...binding,provider:'wechat_personal',create:false})).item
+    const pack=await call('/chat/manual',{id:(await chatPreview(manual.id)).id})
+    assert.equal(pack.files.length,3)
+    assert.equal(pack.platformReceipt,false)
+    assert.equal(pack.status,'manual_pending')
+    const discuss={case_id:'A',document_id:'A-doc',revision:1,locator:'p1',sender_principal:'other',body:'@ann @anna person@ann.example'}
+    await call('/discussions/post',{...discuss,case_id:'B'},404)
+    await call('/discussions/post',discuss)
+    await call('/discussions/post',{...discuss,case_id:'B',document_id:'B-doc',body:'person@ann.example'})
+    assert.equal((await call('/discussions?case_id=B')).items[0].mentions.length,0)
+    user='ann'
+    const discussionA=await call('/discussions?case_id=A')
+    assert.equal(discussionA.items[0].sender_principal,'admin')
+    const [ann,anna]=discussionA.items[0].mentions
+    assert.equal(ann.mentionee_principal,'ann')
+    assert.equal(anna.mentionee_principal,'anna')
+    const update=async reopen=>call('/discussions/mentions/done',{ids:[ann.id,anna.id],reopen})
+    assert.equal((await update(false)).results[1].ok,false)
+    assert.equal((await update(true)).results[0].changed,true)
+    assert.equal((await update(true)).results[0].changed,false)
+    const events=await call('/discussions/mentions/since?sinceSeq=0')
+    assert.deepEqual(events.items.map(e=>e.state),['open','done','reopened'])
+    assert.ok(events.items.every((e,i)=>!i||e.seq>events.items[i-1].seq))
+    await stop()
+    start()
+    assert.equal((await call('/discussions/mentions/since?sinceSeq='+events.items[0].seq)).items.length,2)
+    assert.equal((await call('/discussions?case_id=A&document_id=A-doc&revision=2')).items.length,0)
+    user='anna'
+    assert.equal((await call('/discussions/count')).count,1)
+    user='other'
+    assert.equal((await call('/discussions/count')).count,0)
+    assert.deepEqual((await call('/discussions/mentions/since')).items,[])
+    await call('/discussions?case_id=A',undefined,404)
+    user='admin'
+
+    const repo=process.env.JUSCITE_BUILD_REPO || rig.repo,shell=join(repo,'shell-source')
+    const {build}=createRequire(join(shell,'package.json'))('esbuild')
+    const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+    const {readdirSync}=await import('node:fs')
+    const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+    const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+      .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const bundle={plugin:'@juscite/dsh-cases',code:readFileSync(join(rig.repo,'plugins/dsh-engine/cases/client/cases-client.js'),'utf8')}
+    const harness=await build({stdin:{resolveDir:join(shell,'src/renderer/src/slots'),contents:`
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {SlotOutlet} from './SlotOutlet'
+      import {bootPluginClientBundles} from './plugin-client-boot'
+      window.boot=async()=>{
+        const status=await bootPluginClientBundles()
+        createRoot(document.getElementById('root')).render(React.createElement(SlotOutlet,{slot:'sidebar.pages',keyedValue:'case-mail'}))
+        return status
+      }
+    `},bundle:true,platform:'browser',jsx:'automatic',write:false,plugins:[{name:'local-transport',setup(build){
+      build.onResolve({filter:/agent\/runtime-client$/},()=>({path:'transport',namespace:'synthetic'}))
+      build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:'export const rendererRuntimeClient={runtimeRequest:window.jusciteRuntimeRequest}'}))
+    }}]})
+    const browser=await chromium.launch({headless:true,executablePath})
+    try {
+      const page=await browser.newPage()
+      page.setDefaultTimeout(8000)
+      await page.route('**/*',route=>route.abort())
+      const errors=[]
+      page.on('pageerror',e=>errors.push(e.message))
+      await page.exposeFunction('jusciteRuntimeRequest',async(path,method,body)=>{
+        if(path==='/v1/dsh/client-bundles')return {ok:true,body:JSON.stringify({bundles:[bundle]})}
+        if(!path.startsWith('/v1/dsh/plugin-api/api/juscite-cases/'))throw Error('unexpected request')
+        const res=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      })
+      await page.setContent('<div id="root"></div>')
+      await page.addScriptTag({content:harness.outputFiles[0].text})
+      assert.deepEqual((await page.evaluate(()=>window.boot())).failed,[])
+
+      await page.getByRole('button',{name:'新建邮箱账号'}).click()
+      await page.getByLabel('发信渠道').selectOption('graph')
+      await page.getByLabel('Graph 用户').waitFor()
+      assert.equal(await page.getByLabel('服务密钥').getAttribute('type'),'password')
+      assert.deepEqual(errors,[])
+    } finally {await browser.close()}
+  }finally{while(dispose.length)await dispose.pop()();db?.close();smtp?.close();await rig.close()}
+})
