@@ -3959,3 +3959,7 @@ A1258、A1259、A1261、A1262、A1263、A1323、A1324、A1325 通过 cases/inter
 ## P09-W01 时间轴工作台（2026-12-14）
 
 viz/client-source.js 和 viz/upstream/viz/index.js 接入本地时间轴工作台。新增 client/src/timeline-workbench.tsx 与 upstream/viz/timeline-workbench.js 使用原插件工厂、案件权限与任务执行器。试排、渲染和遗漏核对使用viz new-litigation-visualization 3.1.0（AGPL-3.0-only）。原件、许可及修改逐项见 packaging/assets-src/skills 下 viz-timeline-master 和 viz-litigation-visual-redraw 两目录的 SOURCE.md 与 LICENSE.txt。逐项确认记录仅反映操作人核对，不证明原件真实性或法律结论。
+
+## P13-W42 受控上下文与运行回执
+
+对照 legal-sidecar 5990687918e7b017e40da00a2c258267bc41e7f5 的 src/legal-sidecar/context_compiler.py（A0259 预算、来源、逐条淘汰）、knowledge_cli.py:1179–1211、knowledge_feedback.py 和 knowledge_store.py（A0199 登记与复验）。该修订根 LICENSE 为 Apache-2.0，未见根 NOTICE。按行为独立编写 JavaScript，未拷入上游源码、命令或安装器。capsules.mjs 负责预算和重算，receipts.mjs 使用本库从属表和宿主的实际回合查询，qa/groups.js 复用来源解析。tools、client-api 与知识页沿用单个 KsHost。A1194 仅保留真实上传、队列和轮询，不引入 A0867、A1199、A1204 的旁路。

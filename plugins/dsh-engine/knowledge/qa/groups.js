@@ -41,7 +41,7 @@ async function visible(ks,actor,hook) {
   const keys=new Set(items.map(v=>v.wiki_id))
   return {items,groups:groups.map(g=>({...g,members:g.members.filter(id=>keys.has(id))}))}
 }
-function details(content) {
+export function details(content) {
   const header=String(content).match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]||''
   const field=k=>new RegExp('^'+k+':[ \\t]*(.+)$','m').exec(header)?.[1]?.trim().replace(/^["']|["']$/g,'')||null
   const raw=header.match(/^sources:\s*\[([^\]]*)\]/m)?.[1]?.split(',') ||

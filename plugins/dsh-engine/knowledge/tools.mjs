@@ -30,6 +30,18 @@ export const KNOWLEDGE_TOOL_NAMES = [
   'knowledge_migrate',
 ];
 
+export async function locateWiki(ks,wikiId){
+  let offset=0
+  for(;;){
+    const {items,total}=await ks.call('/wiki/list',{team_id:'local',limit:100,offset})
+    const found=items.find(w=>wikiId===undefined?w.name===DEFAULT_WIKI_NAME:w.wiki_id===wikiId)
+    if(found)return found.wiki_id
+    offset+=items.length
+    if(!items.length||!total||offset>=total)break
+  }
+  throw Error(wikiId===undefined?'knowledge_wiki_not_initialized: 缺省知识库尚未创建，请先上传资料':'knowledge_wiki_not_found: 指定知识库不存在')
+}
+
 const WIKI_NOTE = `缺省知识库「${DEFAULT_WIKI_NAME}」（幂等建库）；wiki_id 形参可指名其它库。`;
 
 /** 摄取登记：上传源文件 + 触发 KS 两阶段 LLM 蒸馏（异步 202）。 */
@@ -88,7 +100,7 @@ function knowledgeSearch(ks) {
       wiki_id: { type: 'string', description: '目标知识库 id（缺省缺省库）。' },
     },
     async execute(args) {
-      const wikiId = await ks.ensureWiki(typeof args.wiki_id === 'string' ? args.wiki_id : undefined);
+      const wikiId = await locateWiki(ks, args.wiki_id);
       const body = { team_id: 'local', wiki_id: wikiId, query: String(args.query) };
       if (Number.isInteger(args.limit)) body.limit = args.limit;
       if (Number.isInteger(args.hop)) body.hop = args.hop;
@@ -120,7 +132,7 @@ function knowledgeReadPage(ks) {
       wiki_id: { type: 'string', description: '目标知识库 id（缺省缺省库）。' },
     },
     async execute(args) {
-      const wikiId = await ks.ensureWiki(typeof args.wiki_id === 'string' ? args.wiki_id : undefined);
+      const wikiId = await locateWiki(ks, args.wiki_id);
       const refs = Array.isArray(args.refs) ? args.refs.map(String) : [];
       if (refs.length === 0) throw new Error('knowledge_read_page: refs 需为非空字符串数组');
       const data = await ks.call('/wiki/page/read', { team_id: 'local', wiki_id: wikiId, refs });
@@ -139,7 +151,7 @@ function knowledgeListPages(ks) {
       wiki_id: { type: 'string', description: '目标知识库 id（缺省缺省库）。' },
     },
     async execute(args) {
-      const wikiId = await ks.ensureWiki(typeof args.wiki_id === 'string' ? args.wiki_id : undefined);
+      const wikiId = await locateWiki(ks, args.wiki_id);
       const data = await ks.call('/wiki/page/ls', { team_id: 'local', wiki_id: wikiId });
       return { wiki_id: wikiId, count: data.items?.length ?? 0, items: data.items ?? [] };
     },

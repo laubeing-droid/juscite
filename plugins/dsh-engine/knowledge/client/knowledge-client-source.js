@@ -512,6 +512,67 @@ export function verifyQuote(value, quote, candidate = false) {
      * 页体主组件（sidebar.pages keyed slot 工厂目标）。owner props =
      * { activeThreadId }（宿主注入；本页不消费会话上下文）。
      */
+    function CapsulePanel({results}) {
+      const [selected,choose]=useState([])
+      const [compiled,save]=useState(null)
+      const [verified,showCheck]=useState(null)
+      const [receipts,list]=useState([])
+      const [receipt,show]=useState(null)
+      const [busy,working]=useState(false)
+      const [error,report]=useState('')
+      const [binding,bind]=useState({threadId:'',turnId:'',outcome:''})
+      const hits=results?.results??[]
+      const capsule=compiled?.capsule
+      useEffect(()=>{choose([]);save(null);showCheck(null)},[results])
+      async function run(action){
+        working(true)
+        report('')
+        try{await action()}catch(e){report(e.message)}finally{working(false)}
+      }
+      const button=(label,fn,disabled=false)=>h('button',{type:'button',disabled:busy||disabled,onClick:()=>run(fn)},label)
+      const refresh=async()=>list((await api('/receipts/list')).receipts)
+      const status=value=>value?.record_valid?'记录有效':value?.stale?'来源已变化':'未通过 · '+(value?.reasons||[]).join('、')
+      return h('details',{style:{padding:8,overflowWrap:'anywhere'}},
+        h('summary',null,'受控上下文（Capsule）'),
+        h('p',null,'仅使用选中页面。最多 12 项、正文 12000 字，保留来源版本。知识页为待核摘要。'),
+        !hits.length&&h('p',null,'请先检索，再选择来源。'),
+        ...hits.map(hit=>h('label',{key:hit.path,style:{display:'block'}},
+          h('input',{type:'checkbox',disabled:busy,checked:selected.includes(hit.path),onChange:e=>{
+            choose(e.target.checked?[...selected,hit.path]:selected.filter(p=>p!==hit.path))
+            save(null);showCheck(null)
+          }}),hit.title||hit.path)),
+        button('编译所选来源',async()=>{
+          showCheck(null);save(null)
+          save(await api('/capsules/compile',{wiki_id:results.wiki_id,sources:selected}))
+        },!selected.length),
+        compiled&&h('div',null,
+          h('p',null,'选入 '+capsule.counts.items+' 项 · 正文 '+capsule.counts.chars+' 字 · 估算 '+capsule.counts.tokens+' tokens'),
+          h('code',null,capsule.digest),
+          ...compiled.gaps.map((g,i)=>h('p',{key:i},g.path+' · '+g.reason)),
+          ...capsule.items.map(row=>h('details',{key:row.source_ref.path},
+            h('summary',null,row.source_ref.path),h('p',null,row.text),h('code',null,row.source_ref.revision))),
+          button('复验来源',async()=>showCheck(await api('/capsules/verify',{capsule})),!capsule.items.length),
+          verified&&h('p',{role:'status'},status(verified)),
+          verified?.record_valid&&h('details',null,h('summary',null,'关联实际运行回执'),
+            h('p',null,'按回合核对状态。输出内容只保存摘要，关联不证明模型曾使用全部页面。'),
+            ...Object.entries({threadId:'会话编号',turnId:'回合编号',outcome:'输出内容'}).map(([key,label])=>h('label',{key,style:{display:'block'}},label,
+              h(key==='outcome'?'textarea':'input',{value:binding[key],onChange:e=>bind({...binding,[key]:e.target.value})}))),
+            button('登记回执',async()=>{
+              const row=await api('/receipts/register',{capsule,...binding})
+              bind({...binding,outcome:''})
+              await refresh()
+              show(await api('/receipts/show',{id:row.id}))
+            },Object.values(binding).some(v=>!v.trim())))),
+        h('div',null,button('读取回执',refresh)),
+        ...receipts.map(r=>h('div',{key:r.id},button(r.created_at+' · '+r.turn_id,async()=>{
+          show(null);show(await api('/receipts/show',{id:r.id}))
+        }))),
+        receipt&&h('div',null,h('p',null,status(receipt)+' · 实际回合 '+(receipt.turn?.status||'未知')),
+          h('p',null,receipt.current_source_stale?'当前来源已变化':'以复验时的来源为准'),
+          h('code',null,receipt.outcomeDigest),button('复验回执',async()=>show(await api('/receipts/verify',{id:receipt.id})))),
+        error&&h('p',{role:'alert'},error))
+    }
+
     function KnowledgeApp({ navigationTarget } = {}) {
       var tabState = useState('library');
       var tab = tabState[0], setTab = tabState[1];
@@ -1125,6 +1186,7 @@ export function verifyQuote(value, quote, candidate = false) {
         searchBlock,
         advancedBlock,
         resultRows,
+        h(CapsulePanel,{results}),
         pageRows,
         h(VoteBlock, { wikiId: wikiId }), // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
         patrolBlock

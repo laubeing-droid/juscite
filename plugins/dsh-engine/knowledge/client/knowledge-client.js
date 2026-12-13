@@ -998,6 +998,107 @@ function VoteBlock(props) {
     voteError ? h2("div", { "data-kb-vote-error": "", style: { fontSize: 11, color: C.danger, wordBreak: "break-all" } }, voteError) : null
   );
 }
+function CapsulePanel({ results }) {
+  const [selected, choose] = useState2([]);
+  const [compiled, save] = useState2(null);
+  const [verified, showCheck] = useState2(null);
+  const [receipts, list] = useState2([]);
+  const [receipt, show] = useState2(null);
+  const [busy, working] = useState2(false);
+  const [error, report] = useState2("");
+  const [binding, bind] = useState2({ threadId: "", turnId: "", outcome: "" });
+  const hits = results?.results ?? [];
+  const capsule = compiled?.capsule;
+  useEffect2(() => {
+    choose([]);
+    save(null);
+    showCheck(null);
+  }, [results]);
+  async function run(action) {
+    working(true);
+    report("");
+    try {
+      await action();
+    } catch (e) {
+      report(e.message);
+    } finally {
+      working(false);
+    }
+  }
+  const button2 = (label2, fn, disabled = false) => h2("button", { type: "button", disabled: busy || disabled, onClick: () => run(fn) }, label2);
+  const refresh = async () => list((await api("/receipts/list")).receipts);
+  const status = (value) => value?.record_valid ? "\u8BB0\u5F55\u6709\u6548" : value?.stale ? "\u6765\u6E90\u5DF2\u53D8\u5316" : "\u672A\u901A\u8FC7 \xB7 " + (value?.reasons || []).join("\u3001");
+  return h2(
+    "details",
+    { style: { padding: 8, overflowWrap: "anywhere" } },
+    h2("summary", null, "\u53D7\u63A7\u4E0A\u4E0B\u6587\uFF08Capsule\uFF09"),
+    h2("p", null, "\u4EC5\u4F7F\u7528\u9009\u4E2D\u9875\u9762\u3002\u6700\u591A 12 \u9879\u3001\u6B63\u6587 12000 \u5B57\uFF0C\u4FDD\u7559\u6765\u6E90\u7248\u672C\u3002\u77E5\u8BC6\u9875\u4E3A\u5F85\u6838\u6458\u8981\u3002"),
+    !hits.length && h2("p", null, "\u8BF7\u5148\u68C0\u7D22\uFF0C\u518D\u9009\u62E9\u6765\u6E90\u3002"),
+    ...hits.map((hit) => h2(
+      "label",
+      { key: hit.path, style: { display: "block" } },
+      h2("input", { type: "checkbox", disabled: busy, checked: selected.includes(hit.path), onChange: (e) => {
+        choose(e.target.checked ? [...selected, hit.path] : selected.filter((p) => p !== hit.path));
+        save(null);
+        showCheck(null);
+      } }),
+      hit.title || hit.path
+    )),
+    button2("\u7F16\u8BD1\u6240\u9009\u6765\u6E90", async () => {
+      showCheck(null);
+      save(null);
+      save(await api("/capsules/compile", { wiki_id: results.wiki_id, sources: selected }));
+    }, !selected.length),
+    compiled && h2(
+      "div",
+      null,
+      h2("p", null, "\u9009\u5165 " + capsule.counts.items + " \u9879 \xB7 \u6B63\u6587 " + capsule.counts.chars + " \u5B57 \xB7 \u4F30\u7B97 " + capsule.counts.tokens + " tokens"),
+      h2("code", null, capsule.digest),
+      ...compiled.gaps.map((g, i) => h2("p", { key: i }, g.path + " \xB7 " + g.reason)),
+      ...capsule.items.map((row) => h2(
+        "details",
+        { key: row.source_ref.path },
+        h2("summary", null, row.source_ref.path),
+        h2("p", null, row.text),
+        h2("code", null, row.source_ref.revision)
+      )),
+      button2("\u590D\u9A8C\u6765\u6E90", async () => showCheck(await api("/capsules/verify", { capsule })), !capsule.items.length),
+      verified && h2("p", { role: "status" }, status(verified)),
+      verified?.record_valid && h2(
+        "details",
+        null,
+        h2("summary", null, "\u5173\u8054\u5B9E\u9645\u8FD0\u884C\u56DE\u6267"),
+        h2("p", null, "\u6309\u56DE\u5408\u6838\u5BF9\u72B6\u6001\u3002\u8F93\u51FA\u5185\u5BB9\u53EA\u4FDD\u5B58\u6458\u8981\uFF0C\u5173\u8054\u4E0D\u8BC1\u660E\u6A21\u578B\u66FE\u4F7F\u7528\u5168\u90E8\u9875\u9762\u3002"),
+        ...Object.entries({ threadId: "\u4F1A\u8BDD\u7F16\u53F7", turnId: "\u56DE\u5408\u7F16\u53F7", outcome: "\u8F93\u51FA\u5185\u5BB9" }).map(([key, label2]) => h2(
+          "label",
+          { key, style: { display: "block" } },
+          label2,
+          h2(key === "outcome" ? "textarea" : "input", { value: binding[key], onChange: (e) => bind({ ...binding, [key]: e.target.value }) })
+        )),
+        button2("\u767B\u8BB0\u56DE\u6267", async () => {
+          const row = await api("/receipts/register", { capsule, ...binding });
+          bind({ ...binding, outcome: "" });
+          await refresh();
+          show(await api("/receipts/show", { id: row.id }));
+        }, Object.values(binding).some((v) => !v.trim()))
+      )
+    ),
+    h2("div", null, button2("\u8BFB\u53D6\u56DE\u6267", refresh)),
+    ...receipts.map((r) => h2("div", { key: r.id }, button2(r.created_at + " \xB7 " + r.turn_id, async () => {
+      show(null);
+      show(await api("/receipts/show", { id: r.id }));
+    }))),
+    receipt && h2(
+      "div",
+      null,
+      h2("p", null, status(receipt) + " \xB7 \u5B9E\u9645\u56DE\u5408 " + (receipt.turn?.status || "\u672A\u77E5")),
+      h2("p", null, receipt.current_source_stale ? "\u5F53\u524D\u6765\u6E90\u5DF2\u53D8\u5316" : "\u4EE5\u590D\u9A8C\u65F6\u7684\u6765\u6E90\u4E3A\u51C6"),
+      h2("code", null, receipt.outcomeDigest),
+      button2("\u590D\u9A8C\u56DE\u6267", async () => show(await api("/receipts/verify", { id: receipt.id })))
+    ),
+    error && h2("p", { role: "alert" }, error)
+  );
+}
 function KnowledgeApp({ navigationTarget } = {}) {
   var tabState = useState2("library");
   var tab = tabState[0], setTab = tabState[1];
@@ -1778,6 +1879,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
     searchBlock,
     advancedBlock,
     resultRows,
+    h2(CapsulePanel, { results }),
     pageRows,
     h2(VoteBlock, { wikiId }),
     // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。

@@ -47,6 +47,7 @@ import { createQA } from './qa/service.js';
 import { library,fail,call } from './qa/groups.js';
 import { retrieve } from './qa/sources.js';
 import { businessRequest } from './materials-owner.mjs';
+import { createReceiptService } from './receipts.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
 
 /** Stable Cordis plugin name; matches the profile patch row id（juscite.bridge.juscite-knowledge）。 */
@@ -154,7 +155,9 @@ export async function apply(ctx, config) {
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
   // client-bundles 装载后，其上传/检索/列表/原文跳转全走这六条 G2 路由——
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
-  for (const route of knowledgeClientRoutes(ks, materials, qa)) {
+  const receipts=createReceiptService(ks,normalizeKsConfig(config).dbPath)
+  ctx.effect(()=>()=>receipts.close())
+  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }

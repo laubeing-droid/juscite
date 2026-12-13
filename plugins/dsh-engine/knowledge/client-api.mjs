@@ -67,7 +67,8 @@ async function readBody(request) {
  * @returns {Array<{path: string, methods: string[], requestBody: 'buffered', fetch: (request: Request) => Promise<Response>}>}
  */
 import {library} from './qa/groups.js';
-export function knowledgeClientRoutes(ks, materials, qa) {
+import {locateWiki} from './tools.mjs';
+export function knowledgeClientRoutes(ks, materials, qa, receipts) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -101,7 +102,7 @@ export function knowledgeClientRoutes(ks, materials, qa) {
     const body = await readBody(request);
     const query = typeof body.query === 'string' ? body.query.trim() : '';
     if (!query) return json({ ok: false, error: 'knowledge_client_api: query 必填' }, 400);
-    const wikiId = await ks.ensureWiki(typeof body.wiki_id === 'string' ? body.wiki_id : undefined);
+    const wikiId = await locateWiki(ks, body.wiki_id);
     const ksBody = { team_id: 'local', wiki_id: wikiId, query };
     if (Number.isInteger(body.limit)) ksBody.limit = body.limit;
     if (Number.isInteger(body.hop)) ksBody.hop = body.hop;
@@ -114,7 +115,7 @@ export function knowledgeClientRoutes(ks, materials, qa) {
     const body = await readBody(request);
     const refs = Array.isArray(body.refs) ? body.refs.map(String) : [];
     if (refs.length === 0) return json({ ok: false, error: 'knowledge_client_api: refs 需为非空字符串数组' }, 400);
-    const wikiId = await ks.ensureWiki(typeof body.wiki_id === 'string' ? body.wiki_id : undefined);
+    const wikiId = await locateWiki(ks, body.wiki_id);
     const data = await ks.call('/wiki/page/read', { team_id: 'local', wiki_id: wikiId, refs });
     return json({ ok: true, wiki_id: wikiId, count: data.items?.length ?? 0, items: data.items ?? [] });
   });
@@ -122,7 +123,7 @@ export function knowledgeClientRoutes(ks, materials, qa) {
   /** 列页面清单（语义同 knowledge_list_pages 工具）。 */
   const pagesList = guard(async (request) => {
     const body = await readBody(request);
-    const wikiId = await ks.ensureWiki(typeof body.wiki_id === 'string' ? body.wiki_id : undefined);
+    const wikiId = await locateWiki(ks, body.wiki_id);
     const data = await ks.call('/wiki/page/ls', { team_id: 'local', wiki_id: wikiId });
     return json({ ok: true, wiki_id: wikiId, count: data.items?.length ?? 0, items: data.items ?? [] });
   });
@@ -132,7 +133,7 @@ export function knowledgeClientRoutes(ks, materials, qa) {
     const body = await readBody(request);
     const filenames = Array.isArray(body.filenames) ? body.filenames.map(String) : [];
     if (filenames.length === 0) return json({ ok: false, error: 'knowledge_client_api: filenames 需为非空字符串数组' }, 400);
-    const wikiId = await ks.ensureWiki(typeof body.wiki_id === 'string' ? body.wiki_id : undefined);
+    const wikiId = await locateWiki(ks, body.wiki_id);
     const data = await ks.call('/wiki/raw/read', { team_id: 'local', wiki_id: wikiId, filenames });
     return json({ ok: true, wiki_id: wikiId, count: data.items?.length ?? 0, items: data.items ?? [] });
   });
@@ -400,6 +401,13 @@ export function knowledgeClientRoutes(ks, materials, qa) {
     route('/pages/list', pagesList),
     route('/raw/read', rawRead),
     route('/status', status),
+    ...['capsules/compile','capsules/verify','receipts/register','receipts/list','receipts/show','receipts/verify'].map(action=>
+      route('/'+action,guard(async request=>{
+        if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
+          return json({ok:false,error:'origin_rejected'},403)
+        const result=await receipts.run(action,await readBody(request),{headers:request.headers,signal:request.signal})
+        return json({ok:true,...result})
+      }))),
     route('/patrol', patrol),
     route('/feedback/issue', feedbackIssue),
     route('/feedback', feedbackSubmit),

@@ -2223,7 +2223,7 @@ section('P13-W24', '模型用量、冻结估算与存量兼容', async () => {
     const hasUsage = mode !== 'missing';
     const input = mode === 'zero' ? 0 : 2_000_000;
     const output = mode === 'zero' ? 0 : 100;
-    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'close' });
     res.flushHeaders();
     if (mode === 'hold' || mode === 'aborted') {
       started?.();
@@ -5430,15 +5430,17 @@ section('P13-W43', '材料检索页锚、场景扩词、条号与原页回验', 
     const { normalizeKsConfig } = await import('../plugins/dsh-engine/knowledge/ks-host.mjs');
     const { createLegalChunker } = await import('../plugins/dsh-engine/knowledge/upstream/doc-worker/main/knowledge/chunking/legalChunker.js');
     const { createRequire } = await import('node:module');
-    const originalRequire = globalThis.require;
-    let verifyQuote;
-    try {
-      globalThis.require = createRequire(new URL('../shell-source/package.json', import.meta.url));
-      ({ verifyQuote } = await import('../plugins/dsh-engine/knowledge/client/knowledge-client-source.js'));
-    } finally {
-      if (originalRequire === undefined) delete globalThis.require;
-      else globalThis.require = originalRequire;
-    }
+    const clientRequire = createRequire(new URL('../shell-source/package.json', import.meta.url));
+    const quoteBundle = await clientRequire('esbuild').build({
+      entryPoints:[join(rig.repo,'plugins/dsh-engine/knowledge/client/knowledge-client-source.js')],
+      bundle:true, format:'cjs', platform:'browser', jsx:'automatic', write:false, outfile:'knowledge.js',
+      external:['react','react/jsx-runtime','react-dom','qrcode.react','juscite/mermaid']
+    });
+    const client = {exports:{}};
+    const {compileFunction} = await import('node:vm');
+    compileFunction(quoteBundle.outputFiles.find(f=>f.path.endsWith('.js')).text,
+      ['module','exports','require'])(client,client.exports,clientRequire);
+    const {verifyQuote} = client.exports;
     const { orderTextItemLines } = await import('../shell-source/src/renderer/src/lib/pdf-text-order.ts');
     const { getDocument } = await import('../plugins/dsh-engine/workspace/vendor/unpdf/pdfjs.mjs');
 
@@ -9490,5 +9492,166 @@ section('P13-W101','安全账、媒体取证与合规续跑',async()=>{
     assert.equal(readFileSync(orig,'utf8'),'合成原文不得替换')
     console.log('PASS 90s worker timeout and original retained, ms='+ocr.elapsed)
 
+  }finally{await rig.close()}
+})
+
+section('P13-W42','知识上下文预算、来源复验和运行回执',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {readdirSync,readFileSync}=await import('node:fs')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {toContractTurn}=await import('../runtime/dist/store/db.js')
+  const {compileCapsule,verifyCapsule,capsuleDigest}=await import('../plugins/dsh-engine/knowledge/capsules.mjs')
+  const sources=Array.from({length:13},(_,i)=>({wiki_id:'w',path:'p'+i,revision:'r1',content:'通知甲𠀀'.repeat(500)}))
+  const {capsule:full,gaps}=compileCapsule({sources})
+  assert.equal(full.items.length,12)
+  assert.equal(full.counts.chars,12000)
+  assert.equal(full.counts.tokens,4000)
+  assert.ok(gaps.some(g=>g.path==='p12'&&g.reason==='item_limit'))
+  assert.ok(Buffer.byteLength(JSON.stringify(full))<=65536)
+  assert.ok(verifyCapsule(full,{sources}).record_valid)
+  const long=compileCapsule({sources:[{...sources[0],path:'甲'.repeat(4001)},...sources.slice(1)],providerBytesLimit:12000})
+  assert.equal(long.gaps[0].reason,'source_reference_limit')
+  assert.ok(long.gaps.some(g=>g.reason==='provider_budget'))
+  assert.ok(Buffer.byteLength(JSON.stringify(long.capsule))<=12000)
+  assert.ok(verifyCapsule(long.capsule,{sources}).record_valid)
+  const referenced=sources.map(s=>({...s,references:[{name:s.path,version:1}]}))
+  const limited=compileCapsule({sources:referenced})
+  assert.equal(limited.capsule.counts.refCount,8)
+  assert.equal(limited.gaps.filter(g=>g.reason==='source_reference_limit').length,5)
+  assert.ok(verifyCapsule(limited.capsule,{sources:referenced}).record_valid)
+  const expired=[{...sources[0],expiresAt:2000}]
+  assert.equal(verifyCapsule(compileCapsule({sources:expired,now:1500}).capsule,{sources:expired,now:2000}).record_valid,false)
+  for(const corrupt of [c=>c.counts.chars++,c=>delete c.items[0].source_ref,c=>c.items[0].text+='错',c=>c.items[0].source_ref.revision='wrong']){
+    const {digest,...body}=structuredClone(full)
+    corrupt(body)
+    assert.equal(verifyCapsule({...body,digest:capsuleDigest(body)},{sources}).record_valid,false)
+  }
+  const id='receipt-thread',turn='synthetic-run'
+  const rig=await absorbRig({prefix:'capsule-',plugins:['workspace'],domain:'knowledge',
+    toolOwner:'juscite.bridge.juscite-knowledge',assertOutbound(domain){assert.equal(domain,'127.0.0.1')},
+    async extra(req,res,url){
+      if(url.pathname==='/v1/chat/completions'){
+        let raw=''
+        for await(const part of req)raw+=part
+        const {messages,stream}=JSON.parse(raw)
+        const label=messages.at(-1).content.includes('合成甲条款')?'甲':'乙'
+        const content=messages[0].content.includes('knowledge base analyst')?'合成条款提取方案':
+          '<<<FILE path="wiki/sources/'+(label==='甲'?'a':'b')+'.md">>>\n---\ntype: source\ntitle: 合成页'+label+'\nsources: ["'+label+'.txt"]\n---\n\nALPHA420 第十条 合成'+label+'条款。\n<<<END>>>'
+        const reply={id:'local',model:'synthetic',created:1,choices:[{index:0,finish_reason:'stop',
+          [stream?'delta':'message']:{role:'assistant',content}}],usage:{prompt_tokens:10,completion_tokens:60,total_tokens:70}}
+        res.setHeader('content-type',stream?'text/event-stream':'application/json')
+        res.end(stream?'data: '+JSON.stringify(reply)+'\n\ndata: [DONE]\n\n':JSON.stringify(reply))
+        return true
+      }
+      if(url.pathname!=='/v1/threads/'+id+'/turns/'+turn)return false
+      const row=rig.store.getTurn(turn)
+      res.setHeader('content-type','application/json')
+      res.end(JSON.stringify(toContractTurn(row,rig.store.listItemsOfTurn(turn))))
+      return true
+    }})
+  try{
+    const {api,request,store}=rig
+    const {channel}=await import('node:diagnostics_channel')
+    const spawns=channel('child_process')
+    const mount=async()=>{
+      const launched=[]
+      const observe=({process})=>launched.push(process)
+      spawns.subscribe(observe)
+      try{
+        const result=await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/knowledge'),{
+          config:{llm:{baseUrl:rig.base+'/v1',model:'synthetic',apiKey:'fake'}}})
+        assert.equal(result[0].status,'started',JSON.stringify(result))
+      }finally{spawns.unsubscribe(observe)}
+      assert.equal(launched.length,1,JSON.stringify(launched.map(c=>c.spawnargs)))
+      assert.match(launched[0].spawnargs.at(-1),/win-start\.mjs$/)
+    }
+    await mount()
+    for(const name of ['knowledge_search','knowledge_read_page','knowledge_list_pages']){
+      await assert.rejects(rig.tool(name,{query:'合成',refs:['a']}),/knowledge_wiki_not_initialized/)
+    }
+    const noWiki=await request('/search',{query:'合成'})
+    assert.match(noWiki.body.error,/knowledge_wiki_not_initialized/)
+    assert.equal((await api('/status',{})).wiki,null)
+    const dir=join(process.env.DSH_HOME,'data','dsh-plugins','knowledge','data')
+    const ks=async(path,body)=>{
+      const ready=readdirSync(dir).find(f=>f.startsWith('.ks-ready-'))
+      const port=Number(readFileSync(join(dir,ready),'utf8'))
+      const r=await fetch('http://127.0.0.1:'+port+'/v3/wiki/'+path,{method:'POST',
+        headers:{'content-type':'application/json','x-tdai-service-id':'juscite'},body:JSON.stringify({team_id:'local',...body})})
+      const result=await r.json()
+      assert.equal(result.code,0,JSON.stringify(result))
+      return result.data
+    }
+    const files=['甲','乙'].map(label=>({filename:label+'.txt',content:('第十条 合成'+label+'条款。').repeat(90),encoding:'utf8'}))
+    const uploaded=await api('/upload',{files})
+    assert.equal(uploaded.uploaded,2)
+    assert.ok(uploaded.wiki_id&&!uploaded.jobId&&('queued' in uploaded))
+    const {wiki_id}=uploaded
+    let state
+    for(let i=0;i<80;i++){
+      state=(await api('/status',{})).wiki
+      if(['failed','error','ready'].includes(state?.status))break
+      await delay(100)
+    }
+    assert.equal(state?.status,'ready',JSON.stringify(state))
+    await rig.reopen()
+    await mount()
+    assert.equal((await api('/status',{})).wiki.status,'ready')
+    for(const wrong of ['','missing-library']){
+      await assert.rejects(rig.tool('knowledge_list_pages',{wiki_id:wrong}),/knowledge_wiki_not_found/)
+    }
+    const hits=await rig.tool('knowledge_search',{wiki_id,query:'ALPHA420',hop:0})
+    const paths=hits.results.map(h=>h.path).filter(path=>/合成页[甲乙]/.test(path))
+    assert.equal(new Set(paths).size,2,JSON.stringify(hits.results.map(h=>h.path)))
+    const read=await rig.tool('knowledge_read_page',{refs:paths})
+    assert.equal(read.items.length,2)
+    assert.ok(read.items.every(p=>p.content.includes('第十条')))
+    const raw=await api('/raw/read',{filenames:files.map(f=>f.filename)})
+    assert.equal(raw.items.length,2)
+    for(const named of raw.items){
+      const content=Buffer.from(named.content,'base64').toString('utf8')
+      assert.equal(content,files.find(f=>f.filename===named.filename).content)
+    }
+    const {capsule}=await api('/capsules/compile',{sources:paths,budget:{items:12}})
+    assert.equal(capsule.items.length,2)
+    assert.ok(capsule.items.every(row=>row.source_ref.references[0].version))
+    assert.ok((await api('/capsules/verify',{capsule})).record_valid)
+    const altered=structuredClone(capsule)
+    altered.items[0].text+='改'
+    const rejected=await api('/capsules/verify',{capsule:altered})
+    assert.ok(!rejected.record_valid&&rejected.reasons.length)
+    store.createThread({id,title:'合成',status:'idle',mode:'agent'})
+    store.createTurn({id:turn,thread_id:id,status:'running'})
+    const input={capsule,threadId:id,turnId:turn,outcome:'合成输出',success:true,usage:{input:900}}
+    const a=await api('/receipts/register',input)
+    assert.equal(a.turn.status,'running')
+    assert.equal(a.turn.usage,null)
+    assert.equal((await api('/receipts/register',input)).id,a.id)
+    assert.notEqual((await api('/receipts/register',{...input,outcome:input.outcome+'!'})).id,a.id)
+    const other=await api('/capsules/compile',{sources:paths.slice(0,1)})
+    assert.notEqual((await api('/receipts/register',{...input,capsule:other.capsule})).id,a.id)
+    assert.equal((await api('/receipts/list',{})).receipts.length,3)
+    store.updateTurn(turn,{status:'failed',error:'synthetic'})
+    const checked=await api('/receipts/show',{id:a.id})
+    assert.equal(checked.turn.status,'failed')
+    assert.ok(checked.record_valid&&!checked.current_source_stale)
+    assert.equal((await api('/receipts/verify',{id:a.id,outcome:'篡改'})).record_valid,false)
+    await ks('page/write',{wiki_id,pages:[{ref:paths[0],content:'已替换'}]})
+    await rig.reopen()
+    await mount()
+    const stale=await api('/receipts/verify',{id:a.id})
+    assert.ok(!stale.record_valid&&stale.current_source_stale)
+    assert.equal((await request('/receipts/register',input)).status,400)
+    assert.ok(!rig.names.includes('knowledge_support'))
+    const entry=readFileSync(join(rig.repo,'plugins/dsh-engine/knowledge/index.js'),'utf8')
+    assert.doesNotMatch(entry,/UserPromptSubmit|PreCompact|PostCompact|PostToolUse|SessionEnd|ctx\.(?:on|before|after)\(/)
+    assert.equal((await api('/receipts/list',{})).receipts.length,3)
+    for(const route of ['wiki/compile','packet','explain','jobs/retry','jobs/resume','jobs/cancel',
+      ...['begin','stage','validate','commit','resume','abort','refresh'].map(k=>'compile/'+k)]){
+      assert.ok(!rig.host.connectionFetchResolve('/api/juscite-knowledge/'+route))
+    }
+    console.log('PASS controlled capsule, current revision, receipts, cold read and boundaries')
   }finally{await rig.close()}
 })
