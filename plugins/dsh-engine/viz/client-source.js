@@ -25,7 +25,7 @@ import { ChartDirectory } from './client/src/chart-directory.tsx'
           h('label',{className:'jv-field'},'案件编号',h('input',{name:'caseId',required:true,defaultValue:entered})),
           h('button',{type:'submit'},'打开本案可视化板')),
       h(NlvTimelineSection,{api,key:'workbench-'+props?.activeThreadId,threadId:props?.activeThreadId}),
-      h(TimelineJob,{api,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
+      h(TimelineJob,{api,attachSourcePage:props?.attachSourcePage,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))

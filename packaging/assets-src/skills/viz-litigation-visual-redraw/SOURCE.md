@@ -10,3 +10,7 @@
 ## P09-W01 修改说明（2026-12-14）
 
 Juscite 在 3.1.0 的 AGPL-3.0-only 原件上继续修改，保留作者署名及 LICENSE.txt。scripts/render_points_tall.py 保留日期精度、清理临时文件并拒绝缺失的精确日期。scripts/paper.py 拒绝静默截题。scripts/render_vcolumns.py 与时间轴大师同步单侧泳道和固定纵向工作台入口。scripts/_cli_errors.py 提示修复安装并保留缺失包名。
+
+## P01-W56 · 2026-12-14
+
+适配 scripts/source_check.py 的逐页文字与未知输入判定，沿用退出码 3 等待明确选择。

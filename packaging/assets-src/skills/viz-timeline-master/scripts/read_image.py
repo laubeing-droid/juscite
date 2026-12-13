@@ -48,7 +48,6 @@
 import json
 import os
 import re
-import subprocess
 import sys
 
 
@@ -61,48 +60,58 @@ def _py(script):
 RIMG = _py("read_image.py")
 
 
-def _run(cmd):
-    # poppler 的 pdftotext / pdfinfo 输出 UTF-8。不指定编码时按系统区域设置解码，
-    # 中文 Windows 上是 GBK：中文要么乱码、要么解码报错（与 V4、V5 的 ingest 同一修法）。
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=180,
-                          encoding="utf-8", errors="replace")
+def pdf_pages(path):
+    import pypdfium2 as pdf
+    with pdf.PdfDocument(path) as doc:
+        if not 0<len(doc)<=500:
+            raise RuntimeError("pdf_page_limit")
+        for index in range(len(doc)):
+            page=doc[index]
+            try:
+                text=page.get_textpage()
+                try:
+                    yield text.get_text_bounded()
+                finally:
+                    text.close()
+            finally:
+                page.close()
+
+
+def count_chars(text):
+    return sum(c.isprintable() and not c.isspace() and c not in "\ufffd\u200b" for c in text)
 
 
 def probe(path):
-    """这份 PDF 有没有可用的文字层。返回逐页可读字符数与判定。
-
-    判定不看 `pdffonts` 有没有字体（有反例），而是**逐页量可读字符**。
-    """
-    info = _run(["pdfinfo", path]).stdout
-    m = re.search(r"^Pages:\s*(\d+)", info, re.M)
-    pages = int(m.group(1)) if m else 0
-    per_page = []
-    for i in range(1, pages + 1):
-        t = _run(["pdftotext", "-f", str(i), "-l", str(i), path, "-"]).stdout
-        per_page.append(len(re.sub(r"\s", "", t)))
-    # 印证：每页恰好一张整页图，是扫描件的典型形状
-    img = _run(["pdfimages", "-list", path]).stdout.splitlines()[2:]
-    full_page_imgs = len([l for l in img if l.strip()])
-    readable = sum(1 for n in per_page if n >= 20)
-    return {
-        "pages": pages,
-        "chars_per_page": per_page,
-        "readable_pages": readable,
-        "images": full_page_imgs,
-        # 一页都读不出 → 纯扫描件；部分读得出 → 混合，两条路各走各的
-        "verdict": ("scanned" if readable == 0 else
-                    "mixed" if readable < pages else "text_layer"),
-    }
+    counts=[count_chars(text) for text in pdf_pages(path)]
+    readable=sum(bool(n) for n in counts)
+    return {"pages":len(counts),"chars_per_page":counts,"readable_pages":readable,
+            "verdict":"scanned" if not readable else "text_layer" if readable==len(counts) else "mixed"}
 
 
-def rasterize(path, outdir, dpi=150):
-    """把每页栅格化成 JPEG 供模型看图。150 DPI 是官方 skill 给的档位
-    （约 1600 token/页），足够读清小字与手写。"""
-    os.makedirs(outdir, exist_ok=True)
-    r = _run(["pdftoppm", "-jpeg", "-r", str(dpi), path, os.path.join(outdir, "p")])
-    if r.returncode != 0:
-        raise RuntimeError(f"栅格化失败：{(r.stderr or r.stdout)[:200]}")
-    return sorted(f for f in os.listdir(outdir) if f.endswith(".jpg"))
+def render_page(doc,index,dest,dpi=150):
+    page=doc[index]
+    try:
+        if page.get_width()*page.get_height()*(dpi/72)**2>25000000:
+            raise RuntimeError("pdf_raster_limit")
+        bitmap=page.render(scale=dpi/72)
+        try:
+            bitmap.to_pil().convert("RGB").save(dest,quality=93,dpi=(dpi,dpi))
+        finally:
+            bitmap.close()
+    finally:
+        page.close()
+
+
+def rasterize(path,outdir,dpi=150):
+    import pypdfium2 as pdf
+    os.makedirs(outdir,exist_ok=True)
+    files=[]
+    with pdf.PdfDocument(path) as doc:
+        for index in range(len(doc)):
+            name=f"p-{index+1:04d}.jpg"
+            render_page(doc,index,os.path.join(outdir,name),dpi)
+            files.append(name)
+    return files
 
 
 def check_transcript(decl, totals, total_pages):
@@ -113,13 +122,20 @@ def check_transcript(decl, totals, total_pages):
     totals: {"证据": 10, "维修明细序号": 38}   ← 材料上印着的数，不是算出来的
     """
     errs = []
+    if not 1<=total_pages<=10000:
+        return ['页数超出核验范围']
     seen = set()
     for d in decl:
         p = str(d.get("pages", ""))
         if "-" in p:
             a, b = [int(x) for x in p.split("-")[:2]]
-            seen |= set(range(a, b + 1))
+            if not 1<=a<=b<=total_pages:
+                errs.append('页号范围无效：'+p)
+                continue
+            seen |= set(range(a,b+1))
         elif p.isdigit():
+            if not 1<=int(p)<=total_pages:
+                errs.append('页号超出原件：'+p)
             seen.add(int(p))
     miss = [i for i in range(1, total_pages + 1) if i not in seen]
     if miss:
@@ -129,9 +145,19 @@ def check_transcript(decl, totals, total_pages):
     for d in decl:
         s = d.get("series")
         if s and d.get("from") and d.get("to"):
-            got.setdefault(s, set()).update(range(int(d["from"]), int(d["to"]) + 1))
+            if not 1<=int(d['from'])<=int(d['to'])<=100000:
+                errs.append('印刷编号范围无效：'+s)
+                continue
+            if s not in (totals or {}):
+                errs.append(s+' 缺少独立声明的印刷总数')
+            elif d['to']>totals[s]:
+                errs.append(s+' 印刷编号超出总数')
+            got.setdefault(s,set()).update(range(int(d['from']),int(d['to'])+1))
     for name, total in (totals or {}).items():
-        have = got.get(name, set())
+        if not 1<=int(total)<=100000:
+            errs.append(name+' 印刷总数无效')
+            continue
+        have=got.get(name,set())
         gap = [i for i in range(1, int(total) + 1) if i not in have]
         if gap:
             errs.append(f"{name} 共 {total} 项（材料上印的数），转写稿缺 "
@@ -162,7 +188,7 @@ if __name__ == "__main__":
     if cmd == "probe":
         r = probe(sys.argv[2])
         print(f"共 {r['pages']} 页，可读出文字的 {r['readable_pages']} 页，"
-              f"整页图 {r['images']} 张 → {r['verdict']}")
+              f"判定 → {r['verdict']}")
         print(f"逐页可读字符：{r['chars_per_page']}")
         if r["verdict"] != "text_layer":
             est = r["pages"] * 1600

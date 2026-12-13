@@ -490,6 +490,26 @@ export function Workbench(): ReactElement {
             setApplicationPage(null)
             if (id !== activeThreadId) openThread(id)
           },
+          attachSourcePage: async (thread: string, runId: string, page: string) => {
+            const current = () => key === 'case-visualization' && !!thread && thread === activeThreadId &&
+              thread === useChatStore.getState().activeThreadId && useChatStore.getState().applicationPage === key
+            if (!current() || !/^[a-f0-9-]{36}$/.test(runId) || !/^s[1-9]\d?-p\d{4}\.jpg$/.test(page)) throw Error('请重新核对当前会话和来源页')
+            if (attachingTranscript.current || !attachmentUploadEnabled) throw Error('当前未开启附件功能')
+            const name = '原件读图-' + runId + '-' + page
+            if (composerAttachments.some(item => item.name === name)) throw Error('该页已在当前草稿中')
+            attachingTranscript.current = true
+            try {
+              const query = new URLSearchParams({threadId: thread, runId, name: page, encoding: 'base64', sourcePage: '1'})
+              const response = await window.dsGui.runtimeRequest('/v1/dsh/plugin-api/api/juscite-viz/viz/artifact?' + query, 'GET')
+              if (!response.ok || !current()) throw Error('会话已切换或该页不可导出')
+              const data = JSON.parse(response.body).contentBase64
+              if (typeof data !== 'string' || !data.startsWith('/9j/') || data.length > 12 * 1024 * 1024)
+                throw Error('页图无效或超出附件限制')
+              const file = base64ToFile(data, name, 'image/jpeg')
+              if (!await handlePickAttachments([file], current) || !current()) throw Error('附件未加入或会话已切换')
+              setApplicationPage(null)
+            } finally { attachingTranscript.current = false }
+          },
           attachTranscript: async (thread: string, job: string, ids: number[], text: string) => {
             const current = () => !!thread && thread === activeThreadId && thread === useChatStore.getState().activeThreadId
             if (!current() || key !== 'workspace-video' || useChatStore.getState().applicationPage !== key ||
@@ -992,6 +1012,7 @@ export function Workbench(): ReactElement {
       if (resolvedCapabilities.runtimeInfo) {
         setRuntimeInfo(resolvedCapabilities.runtimeInfo)
       }
+      if (currentThread && !currentThread()) return false
       const attachmentCapabilities = resolvedCapabilities.capabilities
       const uploaded: AttachmentReference[] = []
       for (const file of files) {

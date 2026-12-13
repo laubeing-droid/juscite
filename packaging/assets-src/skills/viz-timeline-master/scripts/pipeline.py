@@ -255,7 +255,7 @@ def stage_read(paths):
     sents, origin, blocks = [], [], {}
     import hashlib
     bindings = _load("sources.json","来源快照") if os.path.exists("sources.json") else {}
-    source_by_path, sources = {}, {}
+    source_by_path, sources, anchors = {}, {}, []
     for path in paths:
         meta = bindings.get(path, {})
         key = meta.get("id") or hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:24]
@@ -266,7 +266,17 @@ def stage_read(paths):
                         "version": meta.get("version") or hashlib.sha256(open(path,"rb").read()).hexdigest()}
     for p in paths:
         try:
-            r = R.read_with_blocks(p)
+            units=sources[source_by_path[p]].get('blocks')
+            if units:
+                sentences=[]
+                for block in units:
+                    for sentence in R.split_sentences(block['derived']):
+                        sentences.append(sentence)
+                        anchors.append({k:block[k] for k in ('sourceId','version','page','block','occurrence','medium','status','unverified')})
+                r={'sentences':sentences}
+            else:
+                r = R.read_with_blocks(p)
+                anchors.extend([None]*len(r['sentences']))
         except R.PdfTextUnavailable as e:
             print(e)
             sys.exit(1)
@@ -283,7 +293,7 @@ def stage_read(paths):
         origin += [source_by_path[p]] * len(r["sentences"])
         for k, (a, b) in (r.get("blocks_sids") or {}).items():
             blocks[f"{source_by_path[p]}:{k}"] = (a + base, b + base)
-    st = {"files": list(sources), "bindings": sources, "source_by_path": source_by_path,
+    st = {"anchors":anchors, "files": list(sources), "bindings": sources, "source_by_path": source_by_path,
           "files_full": list(paths),
           "sentences": sents, "origin": origin, "blocks": blocks}
     _save(st)
@@ -461,12 +471,12 @@ def _ask_style():
         print(f"      {s['use']}")
         print()
     first = PK.round_three()[0]
-    print(f"  不回 = 1（{first['name']}）")
+    print(f"  默认选项为 1（{first['name']}），未答即保留为草稿。")
     print()
     print("把使用者的选择填进去：" + PIPE + " style <编号>")
     print()
     print("同一轮顺带问格式（可多选）：1 SVG　2 PNG　3 PPTX　4 VSDX　5 drawio")
-    print("  不回 = 1,3（SVG + PPTX）；PNG 要本机有转图工具，选了才出。")
+    print("  可明确选 1,3（SVG + PPTX）；PNG 要本机有转图工具，选了才出。")
     print("  使用者要别的就跑：" + PIPE + " formats <编号，如 1,2,3 或 全部>")
 
 
@@ -476,10 +486,11 @@ def stage_style(sel):
     st = _load(STATE, "先跑到 span")
     st.pop("omission_review", None)   # 出图的输入变了：上一张图的未上图确认作废，等 render 重算
     tbl = {s["id"]: s for s in PK.round_three()}
-    # 不回默认第一档（奇川风）—— 照 v1 的「不回 = 1」。
-    if str(sel).strip() in ("", "默认", "d"):
+    if not str(sel).strip():
+        raise ValueError('未指定受众，请明确选择或采用默认')
+    if str(sel).strip() in ('默认','d'):
         chosen = tbl[1]
-        print(f"未指定，按默认：{chosen['name']}")
+        print(f"明确采用默认：{chosen['name']}")
     elif str(sel).strip() == "4":
         # 第四档「让我定」：steps 表与 next 的提示一直写着 `style <1-4>`，
         # 而 round_three() 只有三档，敲 4 会被判成「没有第 4 项」并退出 ——
@@ -495,6 +506,7 @@ def stage_style(sel):
             sys.exit(1)
         print(f"已选：{chosen['name']}　{chosen['look']}")
     st["style"] = chosen["name"]
+    st["style_choice"]=str(sel).strip()
     _save(st)
     print()
     if chosen["name"] != "奇川风":
@@ -938,7 +950,7 @@ def stage_capacity():
                               r"[，,、\s]*", "", _txt)
             print(f"  [{_e['id']}] {_raw}　{_txt[:26]}")
         print()
-        print("  不回 = 由我挑一处并说明理由")
+        print("  未答不强调；经授权可交模型建议，待人工确认")
         print()
         print("  然后跑：" + PIPE + " mark <编号>      # 0 = 不标红")
         print()
@@ -994,7 +1006,7 @@ def stage_mark(sel):
         return
     _ids = {str(e["id"]) for e in sk}
     if _sel not in _ids:
-        print(f"没有第 {_sel} 项。可选：0（不标红）或 {sorted(_ids, key=int)}")
+        print(f"没有第 {_sel} 项。可选：0（不标红）或 {sorted(_ids)}")
         sys.exit(1)
     st["emphasis"] = _sel
     st["emphasis_source"] = "user"
@@ -1060,6 +1072,17 @@ def stage_budget(pick):
 
 
 # ---------------------------------------------------------------- stage render
+def check_adopted_map(mapping):
+    import validate_map
+    with open('adopted-map.json','w',encoding='utf8') as stream:
+        json.dump(mapping,stream,ensure_ascii=False)
+    errors,warnings=validate_map.check('adopted-map.json')
+    for note in warnings:
+        print('待核：'+note)
+    if errors:
+        raise ValueError('采用地图未通过：'+'；'.join(errors))
+
+
 def stage_render(out):
     """代码做：校验模型抽出来的文字，组地图，出图。"""
     import copy
@@ -1127,7 +1150,7 @@ def stage_render(out):
     if _esrc in ("user", "model"):
         for _it in items:
             _it["emphasis"] = (str(_it.get("id")) == str(_emph))
-    elif _esrc == "none":
+    else:
         for _it in items:
             _it.pop("emphasis", None)
 
@@ -1158,6 +1181,7 @@ def stage_render(out):
                 **({"emphasis": True} if it.get("emphasis") else {})})
         if m["spans"]:
             m["axis"] = {"start": m["spans"][0]["from"], "end": m["spans"][-1]["to"]}
+        check_adopted_map(m)
         kind, form, why, wh = RF.deliver(m, out)
         print(f"出图：{kind}·{form}　整幅 {wh[0]:.0f}x{wh[1]:.0f}　{out}")
         _say_why(kind, why)
@@ -1305,6 +1329,7 @@ def stage_render(out):
               f"（事项 {'、'.join(str(e.get('id')) for e in _img_evs)}），"
               f"材料《{'》《'.join(d.get('file', '?') for d in _docs)}》无文字层；"
               f"这些事项未经逐字核验。")
+    check_adopted_map(m)
     kind, form, why, wh = RF.deliver(m, out)
     print(f"出图：{kind}·{form}　整幅 {wh[0]:.0f}x{wh[1]:.0f}　{out}")
     _say_why(kind, why)
@@ -1586,6 +1611,12 @@ def _trace(items, S, st, out, omissions=None):
                          "name": meta["name"], "medium": meta.get("medium", "text"),
                          "locator": meta.get("locator") or _source_of([i], st)["locator"],
                          "quote": S[i]})
+            if st.get('anchors') and st['anchors'][i]:
+                point=st['anchors'][i]
+                original=next(b for b in meta['blocks'] if b['page']==point['page'] and b['block']==point['block'])
+                refs[-1].update(point)
+                refs[-1].update(locator=f"{meta['unit']} {point['page']} · 块 {point['block']} · 第 {point['occurrence']} 次",
+                    raw=original['raw'],derived=S[i],quote=S[i] if S[i] in original['raw'] else original['raw'])
         rows.append({"no": no, "eventId": it["id"], "head": it["head"], "sources": refs})
     numbers = {str(r["eventId"]): r["no"] for r in rows}
     payload = {"title": (st.get("title") or "本图") + "・溯源索引", "rows": rows,
@@ -1929,7 +1960,7 @@ if __name__ == "__main__":
     elif cmd == "span":
         stage_span(sys.argv[2] if len(sys.argv) > 2 else "全部")
     elif cmd == "style":
-        stage_style(sys.argv[2] if len(sys.argv) > 2 else "")   # 不回 = 1（奇川风），与提示一致
+        stage_style(sys.argv[2] if len(sys.argv) > 2 else "")   # 未回答不采用默认
     elif cmd == "scope":
         stage_scope()
     elif cmd == "offer":

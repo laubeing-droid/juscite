@@ -12,7 +12,7 @@
   2. 只要有一个源要靠读图，就打印代价提醒与一句必须问使用者的话，
      并以退出码 3 表示「等使用者回话，不要自行开工」。
 
-判据只看文件本身，不猜：SVG 数 <text> 段；PDF 逐页数可读汉字；其余按扩展名。
+判据只看文件本身，不猜：SVG 数 <text> 段；PDF、PPTX 逐页检查可读文字；其余按扩展名。
 """
 import os
 import re
@@ -23,37 +23,40 @@ BITMAP = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 ORIGINAL = {".pptx", ".ppt", ".vsdx", ".drawio", ".xml", ".fig", ".ai", ".emf", ".wmf"}
 
 
-def _svg_text_runs(path):
-    """数 SVG 里的文字段：<text> 与 <foreignObject> 里的 HTML 文字都算。
+def svg_text(path):
+    from xml.etree import ElementTree as ET
+    root=ET.parse(path).getroot()
+    return [value for tag in root.iter() if tag.tag.split('}')[-1] in ('text','foreignObject')
+            if (value:=''.join(tag.itertext())).strip()]
 
-    真实运行记录：Mermaid 导出的关系图把 56 段文字全放在 foreignObject 里，
-    一个 <text> 都没有，于是被误判成位图、退出码 3 拦下；而那份 SVG 的文字
-    其实是真文字，逐字可抄。"""
-    s = open(path, encoding="utf-8-sig", errors="replace").read()
-    n = len(re.findall(r"<text\b", s))
-    for fo in re.findall(r"<foreignObject\b[\s\S]*?</foreignObject>", s):
-        if re.sub(r"<[^>]+>", "", fo).strip():
-            n += 1
-    return n
+
+def _svg_text_runs(path):
+    return len(svg_text(path))
+
+
+def slides(path):
+    from pptx import Presentation
+    def lines(shapes):
+        for shape in shapes:
+            if shape.has_text_frame:
+                yield shape.text
+            if shape.has_table:
+                for row in shape.table.rows:
+                    yield '\t'.join(c.text for c in row.cells)
+            if hasattr(shape,'shapes'):
+                yield from lines(shape.shapes)
+    return ['\n'.join(lines(slide.shapes)) for slide in Presentation(path).slides]
 
 
 def _pdf_pages_text(path):
-    """逐页可读汉字数。装了 PyMuPDF 或 pypdf 才能判，都没装就返回 None（不瞎猜）。"""
-    pages = None
+    from pathlib import Path
+    scripts=str(Path(__file__).resolve().parents[2]/'viz-timeline-master'/'scripts')
+    sys.path.insert(0,scripts)
     try:
-        try:
-            import pymupdf as _mu
-        except ImportError:
-            import fitz as _mu
-        with _mu.open(path) as doc:
-            pages = [p.get_text() for p in doc]
-    except ImportError:
-        try:
-            import pypdf
-            pages = [(p.extract_text() or "") for p in pypdf.PdfReader(path).pages]
-        except ImportError:
-            return None
-    return [len(re.findall(r"[\u4e00-\u9fff]", t)) for t in pages]
+        from read_image import probe
+        return probe(path)['chars_per_page']
+    finally:
+        sys.path.remove(scripts)
 
 
 def classify(path):
@@ -64,13 +67,18 @@ def classify(path):
         if n:
             return "vector", f"矢量图，{n} 段文字可逐字照录"
         return "bitmap", "SVG 里没有文字段（可能整幅是嵌入位图或已转曲），只能靠读图"
-    if ext == ".pdf":
-        cjk = _pdf_pages_text(path)
-        if cjk is None:
-            return "unknown", "PDF：本机没装 PyMuPDF / pypdf，判不了有没有文字层"
-        if sum(cjk) >= 5 * max(1, len(cjk)):
-            return "pdf_text", f"PDF 有文字层，{len(cjk)} 页共 {sum(cjk)} 个汉字可逐字照录"
-        return "pdf_scan", f"PDF {len(cjk)} 页只有 {sum(cjk)} 个汉字，是扫描件，只能靠读图"
+    if ext in ('.pdf','.pptx'):
+        try:
+            counts=(_pdf_pages_text(path) if ext=='.pdf' else [len(t.strip()) for t in slides(path)])
+        except ImportError as exc:
+            return 'unknown',f'缺少解析器 {exc.name}，请修复安装'
+        except (RuntimeError,ValueError,OSError) as exc:
+            return 'unknown',f'无法读取 {type(exc).__name__}，请检查原件或加密状态'
+        if not counts:
+            return 'unknown','没有可读取页'
+        desc='、'.join(f'{i} 页 '+('text' if n else 'scan') for i,n in enumerate(counts,1))
+        kind='text' if all(counts) else 'mixed' if any(counts) else 'scan'
+        return ext[1:]+'_'+kind,desc
     if ext in BITMAP:
         return "bitmap", "位图，只能靠读图还原"
     if ext in ORIGINAL:
@@ -80,7 +88,7 @@ def classify(path):
 
 def report(paths):
     rows = [(p, *classify(p)) for p in paths]
-    heavy = [r for r in rows if r[1] in ("bitmap", "pdf_scan")]
+    heavy = [r for r in rows if r[1] in ("bitmap","pdf_scan","pdf_mixed","pptx_scan","pptx_mixed","unknown")]
     orig = [r for r in rows if r[1] == "original"]
     out = ["源图预检"]
     for p, kind, why in rows:

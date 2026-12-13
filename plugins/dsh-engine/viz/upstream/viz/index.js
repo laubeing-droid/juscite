@@ -1,3 +1,4 @@
+import {startReading,readResponse,selectedSources} from './source-pages.js'
 import {authorizeWorkbench,createWorkbench,stages,verifyWorkbenchFile} from './timeline-workbench.js'
 import {chartInput,finishChart,registerCharts} from './extra-charts.js'
 import {writeFileSync} from 'node:fs'
@@ -91,6 +92,7 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     if(input.confirmed!==true)fail('viz_confirmation_required',403)
     const binding=await scope(input.threadId,request)
     request.signal.throwIfAborted()
+    if(input.readSources)return startReading(input,binding,{root:chartDir,start,find})
     if(input.workbench)return workbench(input,binding)
     const item=await start(input,binding)
     return {ok:true,runId:item.record.runId}
@@ -99,6 +101,8 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     const input=action==='cancel'?await request.json():Object.fromEntries(new URL(request.url).searchParams)
     const binding=await scope(input.threadId,request)
     const item=find(input.runId,binding)
+    if(input.sourcePage==='1'&&!item.reading)fail('source_page_required',403)
+    if(item.reading)return readResponse(item,binding,action,input,{artifact,cancel})
     if(item.workbench){
       await authorizeWorkbench(binding,action==='artifact')
       if(action==='artifact')verifyWorkbenchFile(item,input.name)
@@ -121,10 +125,10 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     parameters:{runId:{type:'string',required:true}},async execute({runId},exec){
       const binding=await scope(exec.threadId,null,exec)
       const item=find(runId,binding)
-      if(item.workbench)fail('workbench_interactive_only',403)
+      if(item.workbench||item.reading)fail('workbench_interactive_only',403)
       return item.record
     }}))
-  return {scope,artifact,async pipeline(binding,dir,setup,args,signal){
+  return {scope,artifact,selectedSources:(id,binding)=>selectedSources(find(id,binding)),async pipeline(binding,dir,setup,args,signal){
     const item=await start({skill:'viz-timeline-master',script:'scripts/pipeline.py',args},binding,signal,{dir,setup})
     try{await item.done;return item.record}
     finally{runs.delete(item.record.runId)}

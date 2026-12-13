@@ -194,49 +194,16 @@ class PdfTextUnavailable(RuntimeError):
 
 
 def read_pdf(path):
-    """读有文字层的 PDF：逐页抽文字，页与页之间用换行接起来，页码交给 normalise 去清。
-
-    **为什么要有这个函数。** SKILL.md 一直写着支持有文字层的 PDF，而这里原来除了 .docx
-    一律当纯文本打开 —— 喂 PDF 进来，文件头被当成了句子。真实运行里两个外部模型都因此
-    自己写脚本转文字，其中一次花了 6 分钟：它先试 pdftotext，Windows 上那个版本一个汉字
-    都抽不出来，它便以为是劣质扫描件，又去翻源码，最后才换 PyMuPDF 抽成功。
-
-    **抽取工具固定顺序：PyMuPDF，其次 pypdf。** 实测同一份 32 页判决书，两者抽出的
-    汉字数相同、切句都是 344 句；pdftotext 切出 351 句，而且 Windows 版对中文字体经常
-    一个字都抽不出。**换工具会改变句数，也就改变句号**，所以不能「装了哪个用哪个」地
-    随意换 —— 顺序写死，并在读完时打印用的是哪一个。
-    两个都是纯 Python 包，不引系统依赖（本 skill 的口径：缺一样只少一种能力）。
-
-    **文字层太差就明说，不硬读。** 逐页数汉字，整份几乎没有汉字的，是扫描件或照片，
-    抛出 PdfTextUnavailable 并指向读图流程（scripts/read_image.py）。
-    """
-    pages, engine = None, None
+    from read_image import pdf_pages,count_chars
     try:
-        try:
-            import pymupdf as _mu
-        except ImportError:
-            import fitz as _mu
-        with _mu.open(path) as doc:
-            pages = [pg.get_text() for pg in doc]
-        engine = "PyMuPDF"
+        pages=list(pdf_pages(path))
     except ImportError:
-        try:
-            import pypdf
-            pages = [(pg.extract_text() or "") for pg in pypdf.PdfReader(path).pages]
-            engine = "pypdf"
-        except ImportError:
-            raise PdfTextUnavailable(
-                f"读 PDF 需要 PyMuPDF 或 pypdf，当前环境都没装：{path}\n"
-                f"  装一个即可：pip install pymupdf   （或 pip install pypdf）")
-    cjk = [len(re.findall(r"[\u4e00-\u9fff]", t)) for t in pages]
-    # 判据：平均每页不到 5 个汉字。正常判决书一页有五六百字，扫描件抽出来是 0 或零星几个。
-    if sum(cjk) < 5 * max(1, len(pages)):
-        raise PdfTextUnavailable(
-            f"《{os.path.basename(path)}》{len(pages)} 页只抽出 {sum(cjk)} 个汉字，"
-            f"是扫描件或照片，没有可用的文字层。请走读图流程：\n"
-            f"  {_py('read_image.py')} probe \"{path}\"")
-    read_pdf.last_engine = engine
-    read_pdf.last_pages = len(pages)
+        raise PdfTextUnavailable('缺少 pypdfium2，请修复安装') from None
+    missing=[i for i,p in enumerate(pages,1) if not count_chars(p)]
+    if missing:
+        raise PdfTextUnavailable(f"下列页没有可用文字，请先选择 OCR 或校正稿：{missing}")
+    read_pdf.last_engine='pypdfium2'
+    read_pdf.last_pages=len(pages)
     return "\n".join(pages)
 
 
@@ -318,7 +285,7 @@ def read_with_blocks(path):
     paras = paragraphs(text)
     sents = split_sentences(text)
     blks = blocks(paras)
-    return {"path": path, "normalised": text, "paragraphs": paras,
+    return {"path": str(path), "raw": raw, "normalised": text, "paragraphs": paras,
             "sentences": sents, "blocks": blks,
             "blocks_sids": blocks_as_sids(text, blks),
             "normalise_counts": counts}
@@ -457,7 +424,7 @@ class DocxUnavailable(RuntimeError):
     """读 .docx 时缺 python-docx。单独一个类型，好让调用方决定是跳过还是报错。"""
 
 
-def read_docx(path):
+def read_docx(path, block_rows=None):
     """读 .docx：段落按顺序取，**表格单独处理**，不与正文混排。
 
     表格是这条路的关键。判决书与证据目录里的表格，用通用文本抽取（pdftotext 之类）
@@ -473,7 +440,7 @@ def read_docx(path):
     except ModuleNotFoundError:
         raise DocxUnavailable(
             f"读 .docx 需要 python-docx，当前环境没装：{path}\n"
-            f"  装它：pip install python-docx\n"
+            f"  请修复安装中的 Word 解析组件\n"
             f"  或者把这份材料另存为 .txt / .md 再给我 —— 那两种不需要任何库。"
         ) from None
     d = Document(path)
@@ -491,9 +458,12 @@ def read_docx(path):
                     # 这个信号是明确的；按「短且不带句末标点」猜过一版，「证据清单」
                     # 仍然黏在上一句尾部（真材料里出来是「…被告仍未付款。证据清单」），
                     # 因为它长度确实短、但判据落在了猜上。有明确信号时不要猜。
+                    original=d.paragraphs[_p-1].text
                     _sty = (d.paragraphs[_p - 1].style.name or "")
                     if _sty.startswith("Heading") or _sty.startswith("Title"):
                         txt = txt.rstrip("。；：") + "。"
+                    if block_rows is not None:
+                        block_rows.append((original,txt))
                     out.append(txt)
         elif tag == "tbl":
             # 表格前若有一段只是表格的标题（如「证据清单」「附表」），它在 docx 里是
@@ -504,11 +474,15 @@ def read_docx(path):
                 _t += 1
                 cells = [[c.text.strip() for c in r.cells] for r in tb.rows]
                 head = cells[0] if cells else []
-                for r in cells[1:]:
+                if block_rows is not None and head:
+                    block_rows.append(('\t'.join(c.text for c in tb.rows[0].cells),'\t'.join(head)))
+                for ri,r in enumerate(cells[1:],1):
                     # 一行还原成一句，列名带上，避免列与列串位
                     parts = [f"{h}：{v}" for h, v in zip(head, r) if v]
                     if parts:
                         out.append("；".join(parts) + "。")
+                        if block_rows is not None:
+                            block_rows.append(('\t'.join(c.text for c in tb.rows[ri].cells),out[-1]))
     return "\n\n".join(out)
 
 

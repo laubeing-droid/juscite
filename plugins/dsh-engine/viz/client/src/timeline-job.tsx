@@ -1,15 +1,19 @@
+import {SourcePages} from './source-pages'
 import React,{useState,useEffect,useRef} from 'react'
 
 const sheets=['verdicts','parts','skeleton','items']
 const commands=['offer','offer','capacity','render']
 const material=()=>({id:crypto.getRandomValues(new Uint32Array(4)).join('-'),name:'',version:'',medium:'text',locator:'',text:''})
 const format=(x)=>JSON.stringify(x,null,2)
-const numbers=(s)=>s.trim()==='全部'?'all':s.split(/[,，]/).map(Number)
-export function TimelineJob({api,threadId}){
+const numbers=s=>{
+  if(!s.trim())throw Error('请填写序号或明确选择全部')
+  return s.trim()==='全部'?'all':s.split(/[,，]/).map(Number)
+}
+export function TimelineJob({api,threadId,attachSourcePage}){
   const [job,setJob]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
-  const [sources,setSources]=useState(()=>[material()]),[files,setFiles]=useState('全部'),[spans,setSpans]=useState('全部')
-  const [parts,setParts]=useState('全部'),[style,setStyle]=useState(''),[title,setTitle]=useState(''),[mark,setMark]=useState('0')
-  const [formats,setFormats]=useState(['svg']),[model,setModel]=useState(''),[command,setCommand]=useState('offer')
+  const [sources,setSources]=useState(()=>[material()]),[files,setFiles]=useState(''),[spans,setSpans]=useState('')
+  const [parts,setParts]=useState(''),[style,setStyle]=useState(''),[title,setTitle]=useState(''),[mark,setMark]=useState('')
+  const [formats,setFormats]=useState([]),[model,setModel]=useState(''),[command,setCommand]=useState('offer')
   const [sheetsText,setText]=useState({}),[preview,setPreview]=useState(''),[jump,setJump]=useState(null)
   const location=useRef(null),current=useRef(null),stopped=useRef(false)
   const key='viz-timeline:'+threadId
@@ -18,6 +22,9 @@ export function TimelineJob({api,threadId}){
   const latest=job?.runs.at(-1)
   function receive(j){
     const previous=current.current
+    if(previous?.jobId!==j.jobId){
+      setFiles('');setSpans('');setStyle('');setFormats([]);setParts('');setMark('')
+    }
     current.current=j;setJob(j)
     localStorage.setItem(key,j.jobId)
     setText(old=>Object.fromEntries(sheets.map(name=>{
@@ -54,9 +61,10 @@ export function TimelineJob({api,threadId}){
     await step('read')
   }
   async function apply(){
-    await step('pick',{selection:numbers(files)})
-    await step('span',{selection:numbers(spans)})
-    if(style)await step('style',{audience:Number(style)})
+    if(!style||!formats.length)throw Error('请明确选择受众和格式，或选择采用默认')
+    await step('pick',{selection:job.materials.length===1?'all':numbers(files)})
+    await step('span',{selection:current.current.state.pick_r2?.length===1?'all':numbers(spans)})
+    await step('style',{audience:Number(style)})
     await step('formats',{formats})
     await step('scope')
   }
@@ -72,9 +80,14 @@ export function TimelineJob({api,threadId}){
   }
   return <details className="jv-page">
     <summary>材料时间轴 · 逐句核对与溯源</summary>
+    {job?.materials[0]?.readingGaps?.map((gap,i)=><p key={i}>原件缺口 · {gap}</p>)}
     {!threadId&&<p>请先打开已授权的工作区会话。</p>}
     <p>仅所选句经确认后送至指定模型，其余步骤本机执行随包脚本。工作目录和参数受限，脚本没有独立系统沙箱。</p>
     {error&&<p role="alert">{error}</p>}
+    <SourcePages threadId={threadId} api={api} disabled={busy} attachSourcePage={attachSourcePage} adopt={async readRunId=>{
+      receive(await send('start',{readRunId}))
+      await step('read')
+    }}/>
     <details open={!job}><summary>新建任务 · 录入原件版本和原文</summary>
     {sources.map((s,i)=>{
       const change=(field,value)=>setSources(all=>all.map(row=>row.id===s.id?{...row,[field]:value}:row))
@@ -102,13 +115,14 @@ export function TimelineJob({api,threadId}){
         {job.materials.length>1?input('材料序号，以逗号分隔',files,setFiles):'单材料已选'}
         <p>{st.pick_r2?.map(v=>v.id+'. '+v.label).join(' / ')}</p>
         {st.pick_r2?.length===1?'只有一个时间档，默认全选':input('时间档序号，先选材料可查看编号',spans,setSpans)}
-        {btn('先选材料并查看时间档',()=>step('pick',{selection:numbers(files)}))}
+        {btn('先选材料并查看时间档',()=>step('pick',{selection:job.materials.length===1?'all':numbers(files)}))}
         <label>受众<select value={style} onChange={e=>setStyle(e.target.value)}>
           <option value="">未回答 · 草稿</option><option value="1">法庭或内部 · 奇川风（采用默认）</option>
           <option value="2">对外分享 · 歸藏风</option><option value="3">印刷 · 白描</option>
         </select></label>
         {['svg','png','drawio','pptx','vsdx'].map(f=><label key={f}><input type="checkbox" checked={formats.includes(f)}
           onChange={e=>setFormats(e.target.checked?[...formats,f]:formats.filter(k=>k!==f))}/>{f}</label>)}
+        <button type="button" onClick={()=>{setFiles('全部');setSpans('全部');setStyle('1');setFormats(['svg','pptx']);setParts('全部')}}>采用默认选项 · 全部材料、时间和部分，奇川风，SVG 与 PPTX</button>
         {btn('按以上选择执行并列出所选原文',apply)}
         <p>已记录受众风格 {st.style||'未确认'} · {st.formats?.join(' / ')}</p>
       </fieldset>
@@ -126,7 +140,13 @@ export function TimelineJob({api,threadId}){
       <details open><summary>人工核对与更正 · 保留原句号</summary>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,260px),1fr))',gap:16}}>
         <aside style={{whiteSpace:'pre-wrap',maxHeight:'60vh',overflow:'auto'}}>
-          {job.scope.map(i=><p key={i}>{st.bindings[st.origin[i]]?.name} · 句{i} · {st.sentences[i]}</p>)}
+          {job.scope.map(i=>{
+            const loc=st.anchors?.[i],source=st.bindings[st.origin[i]]
+            const block=loc&&source.blocks.find(b=>b.page===loc.page&&b.block===loc.block)
+            return <div key={i}><p>{source?.name} · 句{i} · {st.sentences[i]}</p>
+              {block&&<details><summary>{source.unit} {loc.page} · 块 {loc.block} · 同文第 {loc.occurrence} 次 · {loc.unverified?'读图待核':'原文'}</summary>{block.raw}</details>}
+            </div>
+          })}
         </aside>
         <div>
         {sheets.map((name,i)=><div key={name}>
@@ -136,15 +156,25 @@ export function TimelineJob({api,threadId}){
           {btn('查看 '+name+' 格式',()=>step('shape',{name}))}
           {i===1&&<>
             {btn('律师核对判定和分段，生成清单',()=>step('offer',{checked:true,verdicts:JSON.parse(sheetsText.verdicts),parts:JSON.parse(sheetsText.parts)}))}
-            {input('纳入部分序号',parts,setParts)}
-            {btn('计算预算',()=>step('budget',{selection:numbers(parts)}))}
+            {job.parts.length===1?'仅一部分':input('纳入部分序号（全部或用逗号分隔）',parts,setParts)}
+            <p>只在确认计算预算时采用上述部分选择。</p>
+            {btn('计算预算',()=>step('budget',{selection:job.parts.length===1?'all':numbers(parts)}))}
           </>}
           {i===2&&<>
             {btn('核对时间并计算容量',()=>step('capacity',{checked:true,skeleton:JSON.parse(sheetsText.skeleton)}))}
             <p>每卡上限 {st.cap||'待计算'} · 标题上限 {st.cap_title||'待计算'}</p>
             {input('时间轴标题',title,setTitle)}{btn('确认标题',()=>step('title',{title}))}
-            {st.style==='奇川风'&&<>{input('标红序号，0 为不标',mark,setMark)}
-              {btn('确认标红',()=>step('mark',{selection:mark==='0'?'none':numbers(mark)}))}</>}
+            {st.style==='奇川风'&&<><label>强调事项<select value={mark} onChange={e=>setMark(e.target.value)}><option value="">未回答</option>
+                <option value="0">不强调</option>
+                {job.skeleton.map(row=><option key={row.id} value={row.id}>{row.id} · {row.raw}</option>)}
+              </select></label>
+              {btn('确认强调选择',()=>step('mark',{selection:mark==='0'?'none':mark}))}
+              {input('建议模型 provider/model',model,setModel)}
+              <p>仅发送已选骨架的编号和时间原文。请先检查保密范围，建议要经人工确认。</p>
+              {btn('授权发送以上时间原文，交模型建议强调',()=>step('mark',{generate:true,confirmModel:true,model}))}
+              {job.markProposal&&<p>建议 {job.markProposal.id} · {job.markProposal.reason}
+                {btn('核对后采用强调建议',()=>step('mark',{selection:job.markProposal.id,acceptSuggestion:true}))}</p>}
+              <p>当前强调 · {st.emphasis||'无'} · {st.emphasis_source||'未确认'}</p></>}
           </>}
           {i===3&&btn('核对卡片并生成预览',()=>step('render',{checked:true,items:JSON.parse(sheetsText.items)}))}
         </div>)}
@@ -160,7 +190,8 @@ export function TimelineJob({api,threadId}){
         </div>)}
         {jump&&<aside ref={location} tabIndex={-1} aria-label="引用原文">
           {jump.name} · {jump.sourceId} · {jump.version} · {jump.locator} · {jump.medium!=='text'?'待原件复核':'原文'}
-          <p><mark>{jump.quote}</mark></p></aside>}
+          <p><mark>{jump.quote}</mark></p>
+          {jump.raw&&<><pre style={{whiteSpace:'pre-wrap'}}>{jump.raw}</pre><p>派生句 · {jump.derived}</p></>}</aside>}
         <h3>删减与限制核对</h3>
         <pre style={{whiteSpace:'pre-wrap'}}>{format(job.render.trace.omissions)}</pre>
         {!st.omission_review?.acked&&btn('已逐条核对删减与限制',()=>step('ack',{reviewed:true}))}

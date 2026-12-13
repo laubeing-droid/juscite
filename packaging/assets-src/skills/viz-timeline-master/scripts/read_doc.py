@@ -32,6 +32,10 @@ def _cfb_streams(data):
     """返回 {流名: bytes}。只解需要的部分，不做通用 CFB 库。"""
     if data[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         raise DocReadError("不是 Word 97-2003 的 .doc（文件头对不上）")
+    if len(data)<512:
+        raise DocReadError('corrupt_doc_header')
+    if struct.unpack_from('<HHHH',data,26)!=(3,0xfffe,9,6):
+        raise DocReadError('unsupported_doc_sector_version')
     ssz = 1 << struct.unpack_from("<H", data, 30)[0]          # 扇区大小，通常 512
     mssz = 1 << struct.unpack_from("<H", data, 32)[0]         # 迷你扇区，通常 64
     n_fat = struct.unpack_from("<I", data, 44)[0]
@@ -42,14 +46,25 @@ def _cfb_streams(data):
 
     def sect(i):
         off = 512 + i * ssz
+        if off+ssz>len(data):
+            raise DocReadError('corrupt_doc_sector')
         return data[off:off + ssz]
 
     fat_sects = list(struct.unpack_from("<109I", data, 76))
     nxt = difat_start
+    seen_difat=set()
+    sectors=len(data)//ssz
+    if n_fat>sectors or n_difat>sectors:
+        raise DocReadError('corrupt_doc_fat')
     while n_difat and nxt not in (_ENDOFCHAIN, _FREESECT):
+        if nxt in seen_difat or len(seen_difat)>=n_difat:
+            raise DocReadError('corrupt_doc_difat_cycle')
+        seen_difat.add(nxt)
         blk = sect(nxt)
         fat_sects += list(struct.unpack_from(f"<{ssz // 4 - 1}I", blk, 0))
         nxt = struct.unpack_from("<I", blk, ssz - 4)[0]
+    if len(seen_difat)!=n_difat or len(set(fat_sects[:n_fat]))!=n_fat:
+        raise DocReadError('corrupt_doc_difat_length')
     fat = []
     for s in fat_sects[:n_fat]:
         if s in (_ENDOFCHAIN, _FREESECT):
@@ -62,6 +77,8 @@ def _cfb_streams(data):
             seen.add(cur)
             out.append(cur)
             cur = fat[cur]
+        if cur not in (_ENDOFCHAIN,_FREESECT):
+            raise DocReadError('corrupt_doc_chain')
         return out
 
     dir_data = b"".join(sect(i) for i in chain(dir_start))
@@ -88,11 +105,15 @@ def _cfb_streams(data):
                 seen.add(cur)
                 out.append(cur)
                 cur = mini_fat[cur]
+            if cur not in (_ENDOFCHAIN,_FREESECT) or any(i*mssz>=len(mini_stream) for i in out):
+                raise DocReadError('corrupt_doc_mini_chain')
             return out
     out = {}
     for name, typ, start, size in entries:
-        if typ != 2 or not name:
+        if typ != 2 or name not in ('WordDocument','1Table','0Table'):
             continue
+        if name in out or size>len(data):
+            raise DocReadError('corrupt_doc_stream')
         if size < mini_cut and root:
             raw = b"".join(mini_stream[i * mssz:(i + 1) * mssz] for i in mini_chain(start))
         else:
@@ -113,6 +134,8 @@ def _pieces(wd, table):
         raise DocReadError("片段表结构对不上（可能是加密或损坏的 .doc）")
     lcb = struct.unpack_from("<I", clx, i + 1)[0]
     plc = clx[i + 5:i + 5 + lcb]
+    if len(plc)<16 or (len(plc)-4)%12 or len(plc)>1200004:
+        raise DocReadError('corrupt_doc_piece_table')
     n = (len(plc) - 4) // 12
     cps = list(struct.unpack_from(f"<{n + 1}I", plc, 0))
     out = []
@@ -121,13 +144,18 @@ def _pieces(wd, table):
         comp = bool(fc & 0x40000000)
         off = (fc & 0x3FFFFFFF) // 2 if comp else (fc & 0x3FFFFFFF)
         cch = cps[k + 1] - cps[k]
+        if cch<0 or cps[-1]>len(wd) or off+cch*(1 if comp else 2)>len(wd):
+            raise DocReadError('corrupt_doc_piece_bounds')
         out.append((off, cch, comp))
     return out
 
 
 def read_doc(path):
     """返回正文文本。段落之间用换行分开，域代码与控制字符清掉。"""
-    data = open(path, "rb").read()
+    with open(path,'rb') as source:
+        data=source.read(64*1024*1024+1)
+    if len(data)>64*1024*1024:
+        raise DocReadError('unsupported_doc_size')
     streams = _cfb_streams(data)
     wd = streams.get("WordDocument")
     if not wd:
@@ -141,9 +169,9 @@ def read_doc(path):
     parts = []
     for off, cch, comp in _pieces(wd, table):
         if comp:
-            parts.append(wd[off:off + cch].decode("cp1252", "replace"))
+            raise DocReadError('unsupported_doc_compressed_encoding')
         else:
-            parts.append(wd[off:off + cch * 2].decode("utf-16le", "replace"))
+            parts.append(wd[off:off + cch * 2].decode("utf-16le", "strict"))
     text = "".join(parts)
     text = re.sub(r"\x13[^\x14\x15]*\x14?", "", text)        # 域代码（页码、目录等）
     text = text.replace("\x15", "").replace("\x07", "\n")    # 域结束、表格单元分隔

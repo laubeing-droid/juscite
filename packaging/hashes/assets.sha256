@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 10060 files, 952476056 bytes
+# 10061 files, 952485496 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -9174,7 +9174,7 @@ d4afb6096572860c8ac8e4057426514f445a4ab5e02c3b3b36d8cf5d3df423af  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-litigation-visual-redraw/LICENSE.txt
 c441e25646b89159207d81a679e0290718e364d44127464ab9e3b7a6800bd4e9  packaging/assets-src/skills/viz-litigation-visual-redraw/README.md
 820023e3ca545e70a08bbc5a597f384758cd64a50f81c840938b984ceca798f4  packaging/assets-src/skills/viz-litigation-visual-redraw/SKILL.md
-a359fd657d883475aff342677a51b5d09523a7e7560dda28203a233e7194a1d4  packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md
+1fe380952881b3532fedecc328428e3b966928089cd43dc669af99f54def4847  packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md
 fb10610fddddce6dd0efb6e08f20c124a749eae7aa046e0a9ba2556b6d848136  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/README.md
 b36e55ffb5504e7137298365d596140f4dc764d0cebc70632c5f4ae980a802c7  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/brand/logos/drawio.png
 9a98542278dbbdd3202b00de4e5d8153a414b4de4b1e0a2272e06ff7b0a08205  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/brand/logos/illustrator.png
@@ -9255,7 +9255,7 @@ ab7e3fcd0ac0da902c319f84db6123475d5d7dc170e3f9651f7444593a49a989  packaging/asse
 921194b95bb0fa62d3ea82070f4111d575b2b012874249f3e3e81668888ec611  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_spans.py
 cfcdfa1d2ef9e70853f38b145235046046ab46a0a7ad202cd1bddd763ed6416c  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_tree.py
 d747e87affde679d50809b3505e2a53354b5158ed44b806d9b5960848362df7e  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_vcolumns.py
-7406fcc5eae4dd488c086eef7c7f74da79e6a756fd9b83f35525a0ccdf626d67  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/source_check.py
+6824c295d20213bbfa0182d1005c41384b1be28072b309de8805b99295bbd885  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/source_check.py
 a69f5c8d3f0e1ed912df9494449850f39ba0e539381d775f49a90754a5f74d30  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/verify_pptx.py
 e74fd7f7846c8d68b00063f65762465f86f80b2c6256e25b87b1264ec1407e43  packaging/assets-src/skills/viz-litigation-visual-redraw/tests/arrow_geom_check.py
 5dedccdaebfda2e71c0a42f7be0fb56c8172c0f2ad7050b5186491a67944c325  packaging/assets-src/skills/viz-litigation-visual-redraw/tests/fixtures/edge_baddate.json
@@ -9277,7 +9277,7 @@ fbabf29e21f3b09505a57245f925ccbd706031959f725d3fdf0508a3eaca4cf1  packaging/asse
 13cf715ff94d89f7c15aedce0a8aff69f8dbc6f900953a963651b9fb9e0ea0c7  packaging/assets-src/skills/viz-timeline-master/RELAY-2-mapping.md
 c320c67054f08fd03540d007b33ceebfc0673dcbd354667ebb1393afb6418be0  packaging/assets-src/skills/viz-timeline-master/RELAY-3-retrospective.md
 94f23b0710c6a530a6f988e4411f81a300878eef140cfa0c03a82845657b573d  packaging/assets-src/skills/viz-timeline-master/SKILL.md
-c4b0c7dd0c01ce16e83621e44cbb8eb4782ce7137a691d02646ca025b3f760c9  packaging/assets-src/skills/viz-timeline-master/SOURCE.md
+938b8364e3677f3031658ecd1a0d98675597be72883be978912ac21264a483e5  packaging/assets-src/skills/viz-timeline-master/SOURCE.md
 3e4d0de7e98734d7d28e7b0157c3ef26df5c5617a000b29229db8949bad2098b  packaging/assets-src/skills/viz-timeline-master/assets/README.md
 f3b998c21af3d03654b03b4b8a9579534218bc5429f6d0848cf85a9ca02a6633  packaging/assets-src/skills/viz-timeline-master/assets/longform/01-mathematics.png
 590e629fa6dae53ddcba16ec2e0bf0b20632cc988537bff600d698aa8c364e65  packaging/assets-src/skills/viz-timeline-master/assets/longform/01-mathematics.svg
@@ -9321,19 +9321,20 @@ fb038767ddf2baecb7011665ed37f429d8b396ec209fd7fc898bce654804a08e  packaging/asse
 378a5bba4d866ab6ccbeb8c8b4c9f7a98c4376730750cf0329ad22d2343cb587  packaging/assets-src/skills/viz-timeline-master/scripts/paginate.py
 d74d80c9d8387454cb71207f2cf0367583aa9f7be8d494b64c37c995a5e10b54  packaging/assets-src/skills/viz-timeline-master/scripts/paper.py
 052fc2e2fa61c31fd412a20910d620acd917457a850b8d34d33cff73b67e7543  packaging/assets-src/skills/viz-timeline-master/scripts/pick.py
-7f7bab3d03385a91cb5fce8279a77c455f32dbf7071f4a5d40c6e1948ae764a3  packaging/assets-src/skills/viz-timeline-master/scripts/pipeline.py
+43fdb3fa72135622d0754e2e995fd1c558324d6e29a98d74772c6e24cc3817d8  packaging/assets-src/skills/viz-timeline-master/scripts/pipeline.py
 2c61b45abfc18848c76c1761d9a9ae6686ec84adc0a6cc4b96fc934ca935177c  packaging/assets-src/skills/viz-timeline-master/scripts/propose_layout.py
-5b4f5874bac396b4af2c89779264bde08af6932473912e69cea39239c7bbb559  packaging/assets-src/skills/viz-timeline-master/scripts/read_doc.py
-57514458aa3b3a320e74d2301f262be4f73d1f8f1c0f2eb0406718f143e4a00b  packaging/assets-src/skills/viz-timeline-master/scripts/read_image.py
-4d3b012a74d362b70143f77ee0ec607cd1eb70dff9614047103786edf22c0314  packaging/assets-src/skills/viz-timeline-master/scripts/read_source.py
+10ff1f38ea2a4ae9c4d29f419d7a7cf734c1bd909d74ed99d13584f506542446  packaging/assets-src/skills/viz-timeline-master/scripts/read_doc.py
+8847497b5e9f4acfbac369178f6d32af339ecb0fa05f319d8af3195010dfabf7  packaging/assets-src/skills/viz-timeline-master/scripts/read_image.py
+cfb56ac8bd7ebd28ce4eeefada2822ea90aa0f23ee6baed0b2bcfd66d74c3b8c  packaging/assets-src/skills/viz-timeline-master/scripts/read_source.py
 b7b6e7815d697fea16d12983fd05b8f1cf3dcdbe11cc49bb0c65a655418e70b9  packaging/assets-src/skills/viz-timeline-master/scripts/render_dated_v2.py
 93dee5174f060d5d9db6096351bf43919610aad6efc90eefe98eb7f3faa10013  packaging/assets-src/skills/viz-timeline-master/scripts/render_figure.py
 532c3d27546af150b48eb81058e546d81729ba5fc7d5dc9307a857fc3f675a8c  packaging/assets-src/skills/viz-timeline-master/scripts/render_multiband.py
 3e5533e12a35e74700d16341e13115a9380e2247ac67d9f419aa0aea3a0afdbf  packaging/assets-src/skills/viz-timeline-master/scripts/render_spans_v2.py
 3aec4cecdd9c1fcb72404d9779d6b5785b008ae2eed559ddd1fde13917e77baa  packaging/assets-src/skills/viz-timeline-master/scripts/render_vcolumns.py
 7e26e32278ac5e132314ba6cfa07e469891001bf711c2689d5b03a0e7e12b21f  packaging/assets-src/skills/viz-timeline-master/scripts/render_vertical.py
+66967ce0e3192537535e18e63786b3a265fad05155a322212d36356373254640  packaging/assets-src/skills/viz-timeline-master/scripts/source_pages.py
 ba2cb41cfbf5a9251ca1139f82d4c7e1b236947b990d1aee0e204fbf80c119eb  packaging/assets-src/skills/viz-timeline-master/scripts/trace_index.js
-2b4b0ac9f749e20c12c98072966cd1470d2aab66e52cb2fa2b4fe572d1f3dffb  packaging/assets-src/skills/viz-timeline-master/scripts/validate_map.py
+82fc3414c9eff4e4734f490d814041b9369bfa57ef0727a0506652ceb496339e  packaging/assets-src/skills/viz-timeline-master/scripts/validate_map.py
 8401fa12c9d0bdf7510448b30242b48d182877ab54ac30a8289e18bc6cea5479  packaging/assets-src/skills/viz-timeline-master/scripts/workbench.py
 305d806f9bd27a38980ca33fa994027706869b30dd2f9868246297c1aac10485  packaging/assets-src/skills/viz-timeline-master/tests/check_anonymised.py
 d85fc3717c05bd5d94442e7bb5c0d30abe117e0d05ff12263a520e31d079a994  packaging/assets-src/skills/viz-timeline-master/tests/fixtures/judgment-no-heading.txt

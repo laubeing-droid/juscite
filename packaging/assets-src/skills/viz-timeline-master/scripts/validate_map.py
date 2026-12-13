@@ -13,16 +13,6 @@ Usage:  python3 validate_v2.py <map.json> [<map.json> ...]
 """
 import json, re, sys, os
 
-# 破折号、连接号、各式引号一律禁止；书名号《》与括号不在此列
-FORBIDDEN = {
-    "\u2014": "破折号", "\u2013": "连接号", "\u2015": "破折号",
-    '"': "直双引号", "'": "直单引号",
-    "\u2018": "弯单引号", "\u2019": "弯单引号",
-    "\u201c": "弯双引号", "\u201d": "弯双引号",
-    "\u300c": "直角引号", "\u300d": "直角引号",
-    "\u300e": "直角引号", "\u300f": "直角引号",
-}
-
 # 阶段与受众的有效组合。空的格子不是理论的瑕疵，是落地时必须拦住的错误：
 # 案子还没立就不可能呈报法庭；已经结案分享就不该再交当事人。
 VALID_FRAME = {
@@ -77,17 +67,7 @@ def check(path):
                      f"但本图是摘要图、卡片只画 head —— 这段正文不会上图，"
                      f"出图时会作为「未上图」逐条披露")
 
-    # ---- 禁用标点：破折号与引号 ----
-    for e in events:
-        i = e.get("id", "?")
-        fields = [("head", e.get("head", "")), ("body", e.get("body", "")),
-                  ("date_text", (e.get("time") or {}).get("date_text", ""))]
-        fields += [(f"items[{k}]", it) for k, it in enumerate(e.get("items", []))]
-        for name, txt in fields:
-            for ch, label in FORBIDDEN.items():
-                if ch in (txt or ""):
-                    E.append(f"事件 {i}.{name}: 含{label} {ch!r}")
-
+    # 原始引文标点随来源保留；只校验语义与实际呈现字段。
     # ---- 时间：确定度、来源、锚点 ----
     ids = {e.get("id") for e in events}
     for e in events:
@@ -184,8 +164,18 @@ def check(path):
     # most two sides, because an axis has two sides.
     lanes = m.get("lanes", [])
     if lanes:
-        if len(lanes) > 2:
-            E.append(f"lanes 最多两条（轴只有上下两侧），实为 {len(lanes)} 条")
+        occupied=set()
+        for lane in lanes:
+            side,band=lane.get('side'),lane.get('band')
+            if side is not None and side not in ('up','dn','down'):
+                E.append(f"未知泳道侧 {side}")
+            if side and band is not None:
+                key=('dn' if side=='down' else side,band)
+                if key in occupied:
+                    E.append(f"同侧泳道带重复 {key}")
+                occupied.add(key)
+        if len({v.get('id') for v in lanes})!=len(lanes):
+            E.append('泳道编号重复')
         lids = {l.get("id") for l in lanes}
         for e in events:
             if e.get("lane") and e["lane"] not in lids:
