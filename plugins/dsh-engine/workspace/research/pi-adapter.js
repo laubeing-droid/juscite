@@ -121,6 +121,7 @@ async function readSseEvents(path, onData, signal) {
  */
 export async function completeTurn(input = {}) {
   const { prompt, tools, toolPolicy, modelId, signal, timeoutMs, threadId, onToolResult, stopAfterToolResult } = input
+  signal?.throwIfAborted()
   const abort = new AbortController()
   const onAbort = () => abort.abort()
   signal?.addEventListener('abort', onAbort, { once: true })
@@ -129,7 +130,8 @@ export async function completeTurn(input = {}) {
   // 原版语义：取消/超时先真实终结后台 turn，再把取消结果返回给调用方。
   const finalizeCancel = async (reason) => {
     if (controller.turnId && controller.threadId) {
-      await callJson(`/v1/threads/${controller.threadId}/turns/${controller.turnId}/interrupt`, { method: 'POST', body: { discard: false, reason } }).catch(() => {})
+      try { await callJson(`/v1/threads/${controller.threadId}/turns/${controller.turnId}/interrupt`, { method:'POST', body:{discard:false,reason} }) }
+      catch (error) { controller.interruptError=error.message }
     }
   }
   try {
@@ -145,10 +147,12 @@ export async function completeTurn(input = {}) {
         ...(policy !== undefined ? { toolPolicy: policy } : {}),
         ...(typeof modelId === 'string' && modelId && modelId !== 'auto' ? { model: modelId } : {}),
       },
-      signal: abort.signal,
+      // 等启动回执取到真实 turnId，取消才能真正送达后台。
+      signal: input.awaitStart ? AbortSignal.timeout(30000) : abort.signal,
     })
     controller.turnId = turn.turnId ?? turn.id
     input.onTurn?.({threadId:thread.id,turnId:controller.turnId})
+    if(signal?.aborted) throw signal.reason
     let lastSeq = -1, itemId
     const toolInputs = new Map()
     let idleTimer = null
@@ -198,6 +202,7 @@ export async function completeTurn(input = {}) {
             output: data.item?.output,
             isError: data.item?.isError === true,
           }
+          if(input.captureResult) input.captureResult(toolEvent,data.callId)
           controller.toolEvents.push(toolEvent)
           try { onToolResult?.(toolEvent.tool, toolEvent.output, toolEvent.input, toolEvent.isError) } catch { /* 回调错误不掩盖回合终态 */ }
           if (stopAfterToolResult?.(toolEvent.tool, toolEvent.output, toolEvent.input) === true) {
@@ -236,12 +241,20 @@ export async function completeTurn(input = {}) {
       throw error
     }
     if (controller.status === 'completed') return controller
-    if (controller.status === 'failed' && controller.error === undefined) controller.error = '模型回合失败'
+    if (controller.status === 'failed' && controller.error === undefined) {
+      if(input.awaitStart)await finalizeCancel('disposed')
+      controller.error = '模型回合失败'
+    }
     return controller
   } catch (error) {
     if (signal?.aborted) {
       await finalizeCancel(signal.reason === 'user-stop' ? 'user-stop' : 'disposed')
       controller.status = 'cancelled'
+      return controller
+    }
+    if(input.awaitStart&&controller.turnId&&!error?.stoppedAfterToolResult){
+      await finalizeCancel('disposed')
+      controller.error='回合连接中断'
       return controller
     }
     if (error instanceof ResearchTransportError && error.cancelled) {

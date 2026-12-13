@@ -3682,3 +3682,9 @@ SOFTWARE.
 - redline 23b848b43c15d718209a6598f0acfaf31efdefa1，GPL-3.0。redline/lib/extract.ts、quote-verify.ts 的读取规则、位置映射与匹配闭包转写到 workspace/upstream/redline/quote-matcher.js。redline/lib/citations.ts、untrusted.ts 的摘录格式和两条不可信文本提示进入同目录 citation-format.js。redline/plugin/legal/citations.ts 的放置前核验采用 workspace/citations.js 的实时案内读取、版本、歧义和失败结果。完整许可见 workspace/upstream/redline/LICENSE.txt。对外分发须处理对应源码和许可条件，不作为 MIT 代码发布。
 - mike 72266139d777539ca8404b815402b87b19760d92，MIT，Copyright (c) 2026 Open Legal Products, Inc.。backend/src/modules/chat/engine/verifyCitations.ts 与 tools/documentOps.ts 的分层定位函数、索引和行尾处理进入 flow/citation-verify.mjs，修正 Unicode 扩长、页界和有序回溯。citeSources.ts:33、prompts.ts:32 的先引后答协议与 citeSources.ts 的标记检查、补录、更正及撤回规则进入 flow/citation-recorder.js 和 flow/index.js，采用原回合记录重建，不接云供应商或新数据库。许可见 flow/upstream/mike/LICENSE.txt。
 - diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，Apache-2.0。来源分层的素材和边界见 cfl-work-methods/SOURCE.md，法域、现行性与法律效果不由引语字符判定。
+
+## P13-W60 深研任务与翻译预览
+
+- juscite-channel-261205-v0.4.2 的 main.js 深研段（184255–185200）、抽取的 channel研究原模块/legalResearchGraph.mjs，沿 P05-W16 已有 workspace/research/upstream/legalResearchGraph.mjs、research-runner.js、pi-adapter.js。复用范围、工具证据、矩阵、修补、审计、分节纯函数，不复制另一套。未发现许可授予，发行授权 UNKNOWN。
+- vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370，app/review/agents.py 的 answer_contract 与 validate_review_answer 经现 workspace/upstream/vendor-registry/review_contract.py 和 intake-document.js 使用。failure_diagnostic 与 _citation 的必要字段改写到 workspace/research/durable.js，以本机文书编号、修订和正文区间替代原整数页与 URL。MIT 全文沿 workspace/upstream/vendor-registry/LICENSE.txt。
+- 新编排、落账、工作台、法研面板复用本机研究 API、Pi 与 docs。翻译仅依赖本机无工具无记忆的 modelText.complete，未借用闭源翻译服务。工具真实回执仅在主动登记的研究线程内收取，未获原件不得作为完整记录。引用检查只验证形式与范围，法律效力 UNKNOWN。

@@ -801,6 +801,7 @@ export function apply(ctx, config = {}) {
   // A0309 质量门/A0903 一次性回退/A0907 四开关）：run 服务 + 真实 Pi 回合 +
   // 就绪门/质量门；dispose 中断本插件未完 turn（真实 interrupt，非只停 SSE）。──
   const researchService = createResearchService({
+    modelText:ctx.modelText,
     dataDir,
     readWorkspacePath,
     readResearch,
@@ -1331,6 +1332,17 @@ export function apply(ctx, config = {}) {
 
   /* ------------------------------------------------------------------ HTTP ---- */
 
+  const durable=researchService.durable
+  const runHeaders=()=>new Headers(ctx.connection.requestHeaders?.()??{})
+  for(const [name,description,parameters] of [
+    ['workspace_research_run','分阶段深研，默认单代理，明确指定 strict 才进入严格模式。',{
+      query:{type:'string',required:true},mode:{type:'string'},documentIds:{type:'array',items:{type:'string'}}}],
+    ['workspace_translate','逐段翻译为待核预览，须人工保存。',{
+      targetLang:{type:'string',required:true},model:{type:'string',required:true},segments:{type:'array',items:{type:'string'},required:true},glossary:{type:'string'}}]
+  ])ctx.tools.register(defineTool({name,description,parameters:{...parameters,caseId:{type:'string'},taskId:{type:'string'}},
+    output:{schema:{type:'object',additionalProperties:true}},
+    execute:(args,exec)=>durable.start({...args,mode:name==='workspace_translate'?'translate':args.mode==='strict'?'strict':'single'},runHeaders(),exec?.signal,name),
+    presentCall:()=>({card:'generic',title:description,kind:'other'})}))
   const json = (body, status = 200) => new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -1344,6 +1356,7 @@ export function apply(ctx, config = {}) {
       try {
         return await handler(request)
       } catch (error) {
+        if(error.code&&error.workspaceStatus===409)return json({ok:false,error:error.message,code:error.code,revision:error.revision},409)
         const status = Number(error?.workspaceStatus) || 400
         return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, status)
       }
@@ -1530,6 +1543,23 @@ export function apply(ctx, config = {}) {
   })
   // ── P05-W16 法规深研 HTTP 面（照做清单 5：5 条路由，经现 apiRoute 同款注册；
   // exact 路由与现有 /research GET 不冲突）──
+  apiRoute('/research/runs',['GET'],()=>json({ok:true,runs:durable.list()}))
+  apiRoute('/research/confirm-candidates',['POST'],async req=>json({ok:true,run:await durable.confirm(await req.json(),runHeaders(),req.signal)}))
+  apiRoute('/research/artifact',['GET'],req=>{
+    const q=new URL(req.url).searchParams
+    return json({ok:true,artifact:durable.artifact(q.get('runId'),q.get('artifactId'))})
+  })
+  apiRoute('/research/events',['GET'],req=>{
+    const q=new URL(req.url).searchParams
+    return json({ok:true,...durable.events(q.get('runId'),Number(q.get('after')??0),Number(q.get('limit')??50))})
+  })
+  apiRoute('/translate',['GET','POST'],async req=>{
+    const run=req.method==='GET'?durable.read(new URL(req.url).searchParams.get('jobId')):
+      await durable.start({...await req.json(),mode:'translate'},runHeaders(),req.signal)
+    if(run.mode!=='translate')throw workspaceError('未找到译稿',404)
+    return json({ok:true,jobId:run.id,run})
+  })
+  apiRoute('/translate/save',['POST'],async req=>json({ok:true,run:await durable.save(await req.json(),runHeaders(),req.signal)}))
   apiRoute('/research/run', ['GET', 'HEAD', 'POST'], async (request) => {
     // exact 路由唯一：GET 读状态 / POST 发起（含 resumeRunId 恢复分支）同 path 分方法。
     if (request.method === 'GET' || request.method === 'HEAD') {
@@ -1541,8 +1571,13 @@ export function apply(ctx, config = {}) {
     if(body.mode==='multi-expert')return json({ok:true,run:await researchService.startLawReview({...body,requestHeaders:request.headers})})
     // 断流/重启恢复：同 runId 同 rrId 同原始问题续做（不重复已完成查询）。
     if (str(body.resumeRunId ?? body.resume_run_id) !== '') {
-      const run = await researchService.resumeResearchRun(body.resumeRunId ?? body.resume_run_id)
+      const run = await researchService.resumeResearchRun(body.resumeRunId ?? body.resume_run_id,body,runHeaders(),request.signal)
       return json({ ok: true, run })
+    }
+    if(body.mode==='single'||typeof body.query==='string'){
+      if(body.manifest||body.requiredSkillIds?.length)throw workspaceError('分阶段研究请移除未确认的方法清单',400)
+      const run=await durable.start({...body,mode:body.mode==='strict'?'strict':'single'},runHeaders(),request.signal)
+      return json({ok:true,run,runId:run.id})
     }
     const run = await researchService.startResearchRun({
       requiredSkillIds:body.requiredSkillIds, manifest:body.manifest, signal:request.signal,

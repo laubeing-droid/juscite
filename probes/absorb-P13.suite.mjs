@@ -7297,3 +7297,200 @@ section('P13-W14','会话草稿、隔离润色、已答刷新与取消',async()=
     await rig.close()
   }
 })
+
+section('P13-W60','深研与翻译运行面',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {captureResearchToolResult:capture}=await import('../runtime/dist/delegate/pi-delegate.js')
+  const graph=await import('../plugins/dsh-engine/workspace/research/upstream/legalResearchGraph.mjs')
+  const wait=ms=>new Promise(r=>setTimeout(r,ms))
+  let seq=0,cancelled=false,failOnce=true,docs=[],material='合成摘录',interrupts=0,held=false,lost=false
+  const turns=new Map(),quote='合成规则的逐字连续原句',analysis='这里只使用合成资料作结构性检查，效力待核。'
+  const issue={question:'合成问题',applicabilityFacts:[]},rule={lawId:'L',articleNo:'一',quote,proposition:'合成命题',relationship:'direct'}
+  const row={...issue,issueId:'I1',status:'covered',reason:'合成',rules:[rule]}
+  const section={issueId:'I1',analysis,rules:[{ruleId:'I1R1',analysis}]}
+  const raw={id:'L',title:'合成规则',articles:[['一',quote]],payload:'大'.repeat(10000),nested:[{ok:true}]}
+  const evidence=[{id:'L',title:raw.title,hasFullText:true,status:'unknown',articles:[{articleNo:'一',content:quote}]}]
+  const matrix=(value,sources)=>graph.validateResearchMatrix(JSON.stringify({issues:[value]}),[row],sources)
+  assert.deepEqual(graph.researchOutputSchema('matrix').properties.issues.items.properties.status.enum,['covered','gap','not_applicable'])
+  assert.deepEqual(graph.researchJson('{"a":1,"a":2}'),{})
+  assert.equal(matrix(row,[])[0].status,'gap')
+  const bound=matrix(row,evidence)
+  assert.equal(bound[0].status,'covered');assert.equal(bound[0].rules[0].status,'unknown')
+  assert.equal(matrix({...row,status:'not_applicable'},evidence)[0].status,'gap')
+  assert.deepEqual(graph.parseResearchSections(JSON.stringify({sections:[section,section]}),bound),[])
+  const modelTextComplete=async({messages,signal})=>{
+    const {source,glossary}=JSON.parse(messages[1].content)
+    assert.equal(glossary,'统一术语')
+    if(source==='段31'){
+      held=true
+      await new Promise(resolve=>signal.addEventListener('abort',()=>{cancelled=true;resolve()},{once:true}))
+    }
+    return {text:JSON.stringify({translation:'译'+source,unverified:[]}),model:'synthetic'}
+  }
+  const extra=async(req,res,url)=>{
+    const path=url.pathname
+    if(!path.startsWith('/v1/threads')&&!path.includes('/juscite-docs/documents/'))return false
+    const chunks=[]
+    for await(const chunk of req)chunks.push(chunk)
+    const body=chunks.length?JSON.parse(Buffer.concat(chunks)):{}
+    const reply=value=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(value));return true}
+    if(path.endsWith('/get'))return reply({document:{id:'doc',title:'来源',content:material,revision:1,case_id:''}})
+    if(path.endsWith('/create')){docs.push(body);return reply({document:{id:'saved'+docs.length}})}
+    if(path==='/v1/threads')return reply({id:'thread-'+ ++seq})
+    const threadId=path.split('/')[3],turnId='turn-'+threadId
+    if(path.endsWith('/turns')){turns.set(threadId,body);return reply({turnId})}
+    if(path.endsWith('/interrupt')){interrupts++;return reply({ok:true})}
+    const {prompt,toolPolicy}=turns.get(threadId)
+    res.writeHead(200,{'content-type':'text/event-stream'})
+    const send=(kind,data)=>res.write('data: '+JSON.stringify({threadId,turnId,kind,data})+'\n\n')
+    let output='合成范围',failed=false
+    if(prompt.includes('检索并列出')){
+      if(failOnce){failed=true;failOnce=false;output='失败已有稿'}
+      else {
+        const count=prompt.includes('分页')?51:1
+        for(let n=0;n<count;n++){
+          const callId=turnId+'-'+n,tool='get_law'
+          const entry={threadId,turnId,callId,tool,input:{n},isError:false,recordedText:JSON.stringify(raw)}
+          capture({...entry,threadId:'another'});capture({...entry,turnId:'another'});capture({...entry,tool:'run_script'})
+          if(!lost)capture(entry)
+          send('tool_call_finished',{toolName:tool,callId,item:{output:'仅预览',isError:false}})
+        }
+        output='仅实读合成正文'
+      }
+    } else if(prompt.includes('形成研究草稿'))output='合成摘录[资料1]，请律师复核。'
+    else if(prompt.includes('按原争点编号'))output={issues:[{...row,rules:[{...rule,quote:'错引'}]}],sections:[section]}
+    else if(prompt.includes('只修被拒引用'))output={repairs:[{...rule,analysis,repairId:'I1R1'}],sections:[{issueId:'I1',analysis}]}
+    else if(prompt.includes('逐项审计'))output={issues:[{issueId:'I1',status:'covered',reason:'合成'}],rules:[{ruleId:'I1R1',decision:'supported',proposition:rule.proposition,relationship:'direct',reason:'逐字'}],claims:[],reads:[],searches:[],candidates:[]}
+    else if(!prompt.includes('界定调研范围'))output={branches:[{premise:'合成条件',relationship:'合成关系',queries:['合成检索'],issues:[issue]}]}
+    send('assistant_reasoning_delta',{text:'禁止呈现'})
+    send('assistant_text_delta',{item:{id:'answer',text:typeof output==='string'?output:JSON.stringify(output)}})
+    if(prompt.includes('等待停止'))return true
+    if(prompt.includes('断流合成')){res.end();return true}
+    send(failed?'turn_failed':'turn_completed',{error:'合成失败'})
+    res.end()
+    return true
+  }
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',extra,modelTextComplete})
+  const {api,request}=rig
+  const get=async id=>(await api('/research/run?id='+id)).run
+  const start=async(query,options={})=>(await api('/research/run',{mode:'single',query,...options})).run
+  async function end(id,predicate=run=>run.status!=='running'){
+    for(let i=0;i<400;i++){const run=await get(id);if(predicate(run))return run;await wait(25)}
+    throw Error('超时 '+JSON.stringify((await get(id)).stages.map(s=>s.status)))
+  }
+  const artifact=async(run,artifactId)=>(await api('/research/artifact?runId='+run.id+'&artifactId='+artifactId)).artifact
+  try{
+    const failed=await end((await start('分页',{allow:['get_law','任意工具']})).id)
+    assert.equal(failed.status,'failed',failed.error)
+    const [scope,second]=failed.stages
+    assert.ok(scope.artifactId&&second.error&&!second.fallback,JSON.stringify(failed.stages))
+    assert.ok(!JSON.stringify(failed).includes('禁止呈现'))
+    assert.equal((await artifact(failed,second.failedArtifactId)).text,'失败已有稿')
+    const {createRequire}=await import('node:module')
+    const load=createRequire(new URL('../shell-source/package.json',import.meta.url))
+    const React=load('react'),{JSDOM}=createRequire(import.meta.url)('jsdom')
+    const {buildSync}=load('esbuild')
+    const code=buildSync({entryPoints:['plugins/dsh-engine/workspace/client/research-client.js'],bundle:true,
+      platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text
+    const m={exports:{}}
+    Function('require','module','exports',code)(load,m,m.exports)
+    const dom=new JSDOM('<div id="r"></div>',{url:'http://synthetic.invalid'})
+    const saved=new Map(['window','document','IS_REACT_ACT_ENVIRONMENT'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]))
+    Object.defineProperties(globalThis,{window:{value:dom.window,configurable:true},document:{value:dom.window.document,configurable:true},IS_REACT_ACT_ENVIRONMENT:{value:true,configurable:true}})
+    const root=load('react-dom/client').createRoot(document.querySelector('#r'))
+    try{
+      const pending=[]
+      const call=(path,body)=>{
+        const task=api(path.slice('juscite-workspace'.length),body)
+        pending.push(task)
+        return task
+      }
+      const flush=async()=>{while(pending.length)await pending.shift()}
+      await React.act(async()=>root.render(React.createElement(m.exports.DurableResearch,{request:call})))
+      await React.act(flush)
+      for(const label of ['分页','失败草稿 1']){
+        const button=Array.from(document.querySelectorAll('button')).find(b=>b.textContent===label)
+        assert.ok(button,label)
+        await React.act(async()=>{button.click();await flush()})
+      }
+      const content=document.querySelector('#r').textContent
+      assert.match(content,/失败已有稿/);assert.match(content,/未回退/);assert.match(content,/回合未完整交付/)
+      assert.doesNotMatch(content,/禁止呈现/)
+    }finally{
+      await React.act(async()=>root.unmount())
+      dom.window.close()
+      for(const [key,value]of saved)if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key]
+    }
+    await rig.reopen()
+    const resume=()=>request('/research/run',{resumeRunId:failed.id})
+    const attempts=await Promise.all([resume(),resume()])
+    assert.deepEqual(attempts.map(a=>a.status).sort(),[200,409])
+    assert.equal(attempts.find(a=>a.status===409).body.code,'resume_already_claimed')
+    const done=await end(failed.id)
+    assert.equal(done.status,'draft',JSON.stringify(done.stages))
+    assert.equal(done.stages[0].artifactId,scope.artifactId)
+    assert.deepEqual(done.stages.map(s=>s.turns.length),[1,2,1])
+    assert.deepEqual(turns.get(done.stages[1].threadId).toolPolicy,{allow:['get_law']})
+    assert.equal((await resume()).status,409)
+    const page=await api('/research/events?runId='+done.id+'&limit=50')
+    assert.equal(page.complete,false);assert.equal(page.next_offset,50);assert.equal(page.total,51)
+    assert.deepEqual(page.items[0].output,raw)
+    assert.equal((await api('/research/events?runId='+done.id+'&after=50')).items.length,1)
+    assert.equal(process[Symbol.for('juscite.research.active-turns')].size,0)
+    const sinks=process[Symbol.for('juscite.research.active-turns')]
+    sinks.set('fixture',{allow:new Set(['get_law']),turnId:'turn',capture(){throw Error('synthetic write failure')}})
+    assert.doesNotThrow(()=>capture({threadId:'fixture',turnId:'turn',callId:'failure',tool:'get_law',recordedText:'{}'}))
+    assert.equal(sinks.size,0)
+    const strict=await end((await start('严格合成',{mode:'strict'})).id)
+    assert.equal(strict.status,'draft',JSON.stringify(strict.stages))
+    const stage=i=>artifact(strict,strict.stages[i].artifactId)
+    assert.equal((await stage(2)).rejected.length,1)
+    assert.equal((await stage(3)).repaired,1)
+    assert.equal((await stage(4)).clean,true)
+    assert.equal((await stage(5)).sections.length,1)
+    assert.equal((await request('/research/artifact?runId='+strict.id+'&artifactId='+scope.artifactId)).status,404)
+    const stopping=await end((await start('等待停止')).id,r=>r.stages[0].draft)
+    await api('/research/stop',{runId:stopping.id})
+    const stopped=await end(stopping.id)
+    assert.equal(stopped.status,'partial');assert.equal(interrupts,1)
+    assert.equal((await artifact(stopped,stopped.stages[0].failedArtifactId)).text,'合成范围')
+    const broken=await end((await start('断流合成')).id)
+    assert.equal(broken.status,'failed');assert.equal(interrupts,2)
+    const previous=docs.length
+    const {jobId}=await api('/translate',{model:'synthetic',segments:Array.from({length:100},(_,i)=>'段'+(i+1)),glossary:'统一术语',targetLang:'英文'})
+    await end(jobId,()=>held)
+    await api('/research/stop',{runId:jobId})
+    const translated=await end(jobId)
+    assert.ok(cancelled);assert.equal(translated.status,'partial')
+    assert.equal(translated.segments.filter(s=>s.translation==='译'+s.source).length,30)
+    assert.ok(translated.segments.slice(30).every(s=>!s.translation&&s.unverified.length))
+    assert.equal(docs.length,previous)
+    const save={jobId,sourceRevision:translated.sourceRevision,previewVersion:translated.completedAt}
+    assert.equal((await request('/translate/save',{...save,previewVersion:'wrong'})).status,409)
+    await api('/translate/save',save);assert.equal(docs.length,previous+1)
+    const source=await end((await start('材料',{documentIds:['doc']})).id)
+    assert.equal(source.status,'draft',JSON.stringify(source.stages))
+    assert.equal(source.candidates[0].fid,undefined)
+    const accepted=await api('/research/confirm-candidates',{runId:source.id,id:source.candidates[0].id,decision:'accept'})
+    assert.match(accepted.run.candidates[0].fid,/^FID-/)
+    material+='字节改变'
+    const old=seq,blocked=await request('/research/run',{resumeRunId:source.id})
+    assert.equal(blocked.status,409);assert.equal(blocked.body.code,'source_stale')
+    assert.ok((await get(source.id)).stages.every(s=>s.status==='stale'));assert.equal(seq,old)
+    const confirmed=await api('/research/run',{resumeRunId:source.id,confirmRevision:blocked.body.revision})
+    const fresh=await end(confirmed.run.id)
+    assert.equal(fresh.status,'draft');assert.equal(fresh.candidates[0].status,'pending')
+    assert.notEqual(fresh.sourceRevision,source.sourceRevision)
+    const toolRun=await rig.tool('workspace_research_run',{query:'工具请求'},'juscite.bridge.juscite-workspace')
+    assert.equal((await end(toolRun.id)).status,'draft')
+    const translation=await rig.tool('workspace_translate',{model:'synthetic',targetLang:'英语',glossary:'统一术语',segments:['甲','']},'juscite.bridge.juscite-workspace')
+    assert.equal((await end(translation.jobId)).segments[1].unverified[0],'缺页或空段，未译')
+    lost=true
+    const incomplete=await end((await start('回执缺失')).id)
+    assert.equal(incomplete.status,'partial')
+    assert.equal((await api('/research/events?runId='+incomplete.id)).complete,false)
+    assert.ok((await api('/research/runs')).runs.some(r=>r.id===jobId))
+    console.log('W60 synthetic single/strict, 6 graph checks, resume, stop, 100/30, source bytes, FID, sidecar 51/50')
+  }finally{await rig.close()}
+})

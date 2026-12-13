@@ -33,6 +33,7 @@ export interface ResearchUpdate {
 }
 
 export interface ResearchRecord {
+  runId?: string
   id: string
   query: string
   timestamp: string
@@ -92,6 +93,25 @@ function saveRecords(records: ResearchRecord[]): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
 }
 
+type WorkspaceRun = {
+  id: string; status: string; error?: string; partialReport?: string; reportDocId?: string
+  stages: { name: string; status: string; error?: string; artifactId?: string; turnId?: string; threadId?: string }[]
+}
+type ResearchBridge = (path: string, method: string, body?: string) => Promise<{ ok: boolean; body: string }>
+const workspaceBridge = () => {
+  const host = window as unknown as { jusciteRuntimeRequest?: ResearchBridge; dsGui?: { runtimeRequest?: ResearchBridge } }
+  return host.jusciteRuntimeRequest ?? host.dsGui?.runtimeRequest
+}
+async function workspaceRun(action: string, body?: object): Promise<WorkspaceRun> {
+  const bridge = workspaceBridge()
+  if (!bridge) throw new Error('工作区连接不可用')
+  const response = await bridge('/v1/dsh/plugin-api/api/juscite-workspace/research/' + action,
+    body ? 'POST' : 'GET', body ? JSON.stringify(body) : undefined)
+  const payload = JSON.parse(response.body)
+  if (!response.ok || !payload.ok) throw new Error(payload.error || '工作区操作未完成')
+  return payload.run
+}
+
 export function useLegalResearch() {
   const { t } = useTranslation('common')
   const composerModel = useChatStore((state) => state.composerModel)
@@ -135,8 +155,48 @@ export function useLegalResearch() {
     [t]
   )
 
+  const pollRun = useCallback(async (recordId: string, initial: WorkspaceRun, signal: AbortSignal) => {
+    let run = initial
+    if (signal.aborted) {
+      await workspaceRun('stop', { runId: run.id })
+      return
+    }
+    while (!signal.aborted) {
+      const snapshot = run
+      const steps = run.stages.map((s, i): ResearchStep => ({
+        id: snapshot.id + '-' + i, tool: s.name, input: '', icon: iconForTool(s.name),
+        status: s.status === 'succeeded' ? 'done' : s.status === 'running' ? 'running'
+          : s.status === 'queued' ? 'pending' : 'error',
+        detail: s.status === 'stale' ? '来源已变化' : s.error,
+        meta: { artifactId: s.artifactId, turnId: s.turnId }
+      }))
+      persist(prev => prev.map(r => r.id !== recordId ? r : { ...r,
+        runId: snapshot.id, updatedAt: Date.now(), steps, reasoning: '',
+        summary: snapshot.partialReport || r.summary,
+        status: snapshot.status === 'running' ? 'running' : snapshot.status === 'succeeded' ? 'done' : 'error',
+        error: snapshot.error || (snapshot.status === 'draft' ? '研究草稿待复核' : undefined)
+      }))
+      if (run.status !== 'running') break
+      await new Promise(resolve => window.setTimeout(resolve, 650))
+      if (!signal.aborted) run = await workspaceRun('run?id=' + encodeURIComponent(run.id))
+    }
+  }, [persist])
+  const resumeResearch = useCallback(async () => {
+    if (!activeRecord?.runId || isResearching) return
+    const controller = new AbortController()
+    abortRef.current = controller
+    setIsResearching(true)
+    try {
+      await pollRun(activeRecord.id, await workspaceRun('run', { resumeRunId: activeRecord.runId }), controller.signal)
+    } catch (error) {
+      persist(prev => prev.map(r => r.id === activeRecord.id ? { ...r, status:'error', error:String(error) } : r))
+    } finally {
+      if (abortRef.current === controller) setIsResearching(false)
+    }
+  }, [activeRecord, isResearching, persist, pollRun])
+
   const runResearch = useCallback(
-    async (query: string) => {
+    async (query: string, mode: 'single'|'strict' = 'single') => {
       if (!query.trim() || isResearching) return
 
       const trimmedQuery = query.trim()
@@ -175,6 +235,21 @@ export function useLegalResearch() {
       setActiveRecordId(recordId)
 
       try {
+        if (workspaceBridge()) {
+          let started: WorkspaceRun | undefined
+          try {
+            started = await workspaceRun('run', { query: trimmedQuery, mode })
+          } catch (error) {
+            // Only a failed connection before dispatch may use the legacy single-agent path.
+            if (mode !== 'single' || !/ECONNREFUSED|ERR_CONNECTION_REFUSED/.test(String(error))) throw error
+          }
+          if (started) {
+            await pollRun(recordId, started, signal)
+            if (abortRef.current?.signal === signal) setIsResearching(false)
+            return
+          }
+        } else if (mode === 'strict') throw new Error('工作区不可达，无法启动严格模式')
+        if (signal.aborted) return
         const provider = getProvider()
         const settings = await rendererRuntimeClient.getSettings()
         const researchModel = resolveAgentTaskModel(
@@ -209,8 +284,6 @@ export function useLegalResearch() {
 
         const assistantSegments = new Map<string, ResearchUpdate>()
         const assistantSegmentOrder: string[] = []
-        let reasoningText = ''
-        let capturePlanningReasoning = true
         // 调研规划可能以正文播报形式输出（“收到，开始多源调研。以下是调研规划：
         // 1. …2. …”），而 flushUpdates 会把这些规划消息从阶段播报里过滤掉，导致
         // 规划卡片永远空白。单独累积规划播报文本，供规划卡片从中提取编号列表。
@@ -250,7 +323,7 @@ export function useLegalResearch() {
         function bestAvailableResearchText(): string {
           return bestAvailableLegalResearchText(
             assistantSegmentOrder.map((id) => assistantSegments.get(id)?.text ?? ''),
-            reasoningText
+            ''
           )
         }
         bestAvailableDuringResearch = bestAvailableResearchText
@@ -301,7 +374,6 @@ export function useLegalResearch() {
         const sink: ThreadEventSink = {
           onSeq: () => {},
           onDeltas: (deltas: ThreadDeltaEvent[]) => {
-            let planningReasoningChanged = false
             for (const delta of deltas) {
               if (delta.kind === 'agent_message') {
                 const segmentId = delta.itemId || 'assistant-current'
@@ -328,24 +400,12 @@ export function useLegalResearch() {
                   createdAt: assistantSegments.get(segmentId)?.createdAt,
                   text: assistantSegments.get(segmentId)?.text.trim() ?? ''
                 })
-              } else if (delta.kind === 'agent_reasoning' && capturePlanningReasoning) {
-                reasoningText += delta.text
-                planningReasoningChanged = true
               }
-            }
-            if (planningReasoningChanged && reasoningText.trim()) {
-              upsertBlock({
-                kind: 'reasoning',
-                id: 'reasoning',
-                createdAt: new Date().toISOString(),
-                text: reasoningText.trim()
-              })
             }
             scheduleRecordUpdate({
               updates: flushUpdates(),
               summary: latestReportText(),
-              planning: planningText,
-              ...(planningReasoningChanged ? { reasoning: reasoningText.trim() } : {})
+              planning: planningText
             })
           },
           onUserMessage: (ev) => {
@@ -359,7 +419,6 @@ export function useLegalResearch() {
             scheduleRecordUpdate({})
           },
           onTool: (ev: ToolEventPayload) => {
-            capturePlanningReasoning = false
             completeAssistantUpdates()
             const existing = toolSteps.get(ev.itemId)
             const isError = ev.status === 'error'
@@ -443,9 +502,9 @@ export function useLegalResearch() {
             }
             const partial = bestAvailableResearchText()
             commitRecordUpdate({
-              status: partial ? 'done' : 'error',
+              status: 'error',
               error: partial
-                ? undefined
+                ? '调研未完成，已保留草稿'
                 : surfacedError
                   ? `${t('legalResearchTurnFailed')}${surfacedError}`
                   : t('legalResearchTurnFailed'),
@@ -492,33 +551,20 @@ export function useLegalResearch() {
                   }
                 }
               }
-              const recoveredReasoning = detail.blocks
-                ?.filter((b) => b.kind === 'reasoning')
-                .map((b) => (typeof b.text === 'string' ? b.text : ''))
-                .join('\n')
-                .trim()
-              const recoveredBest = bestAvailableLegalResearchText(
-                recoveredAssistantTexts,
-                recoveredReasoning
-              )
-              if (recovered.length > 0 || recoveredReasoning || recoveredBest) {
+              const recoveredBest = bestAvailableLegalResearchText(recoveredAssistantTexts, '')
+              if (recovered.length > 0 || recoveredBest) {
                 assistantSegmentOrder.length = 0
                 assistantSegments.clear()
                 for (const update of recovered) {
                   assistantSegments.set(update.id, update)
                   assistantSegmentOrder.push(update.id)
                 }
-                if (recoveredReasoning) {
-                  reasoningText = recoveredReasoning
-                  upsertBlock({ kind: 'reasoning', id: 'reasoning', createdAt: new Date().toISOString(), text: recoveredReasoning })
-                }
                 commitRecordUpdate({
-                  status: recoveredBest ? 'done' : 'error',
+                  status: 'error',
                   updates: flushUpdates(),
                   summary: recoveredBest,
                   planning: recoveredPlanning || planningText,
-                  ...(recoveredReasoning ? { reasoning: recoveredReasoning } : {}),
-                  error: recoveredBest ? undefined : t('legalResearchIncompleteReport', {
+                  error: recoveredBest ? '已恢复草稿，回合终态未确认' : t('legalResearchIncompleteReport', {
                     defaultValue: '调研已结束，但没有收到可展示内容。'
                   })
                 })
@@ -531,8 +577,8 @@ export function useLegalResearch() {
           }
           const partial = bestAvailableResearchText()
           commitRecordUpdate({
-            status: partial ? 'done' : 'error',
-            error: partial ? undefined : t('legalResearchStreamEnded'),
+            status: 'error',
+            error: t('legalResearchStreamEnded'),
             updates: flushUpdates(),
             summary: partial
           })
@@ -554,10 +600,10 @@ export function useLegalResearch() {
             return prev.map((r) => (r.id === recordId
               ? {
                   ...r,
-                  status: partial ? 'done' : 'error',
+                  status: 'error',
                   updatedAt: Date.now(),
                   summary: partial || r.summary,
-                  error: partial ? undefined : `调研启动失败：${message}`
+                  error: partial ? '调研未完成，已保留部分草稿' : `调研启动失败：${message}`
                 }
               : r))
           }
@@ -584,10 +630,15 @@ export function useLegalResearch() {
         setIsResearching(false)
       }
     },
-    [isResearching, t, buildResearchPrompt, composerModel, persist]
+    [isResearching, t, buildResearchPrompt, composerModel, persist, pollRun]
   )
 
   const stopResearch = useCallback(() => {
+    if (activeRecord?.runId) {
+      void workspaceRun('stop', { runId: activeRecord.runId }).catch(error => {
+        persist(prev => prev.map(r => r.id === activeRecord.id ? { ...r,error:'停止未确认：'+String(error) } : r))
+      })
+    }
     abortRef.current?.abort()
     abortRef.current = null
     setIsResearching(false)
@@ -596,7 +647,7 @@ export function useLegalResearch() {
         r.id === activeRecordId && r.status === 'running' ? { ...r, status: 'error', updatedAt: Date.now(), error: t('legalResearchStopped') } : r
       )
     )
-  }, [activeRecordId, t, persist])
+  }, [activeRecord, activeRecordId, t, persist])
 
   const deleteRecord = useCallback(
     (id: string) => {
@@ -627,6 +678,7 @@ export function useLegalResearch() {
     setActiveRecordId,
     isResearching,
     runResearch,
+    resumeResearch,
     stopResearch,
     saveEditedSummary,
     deleteRecord,

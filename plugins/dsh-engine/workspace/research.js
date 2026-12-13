@@ -40,7 +40,8 @@ import {
   legalEvidenceTitleMatches,
   minimumLegalDiscoverySearches,
 } from './research/research-runner.js'
-import { createResearchRecordStore } from './research-record.js'
+import { createResearchRecordStore,atomicJson } from './research-record.js'
+import {createDurableResearch} from './research/durable.js'
 import {
   validateResearchMatrix,
   parseResearchSections,
@@ -211,7 +212,7 @@ export async function caseDocuments(caseId,requestHeaders,signal){
   return documents.filter(d=>d.case_id===caseId)
 }
 
-export function createResearchService({ documents=caseDocuments,reviewTurn=completeTurn,reviewWorker=extractIntakeDocument,dataDir, readWorkspacePath, readResearch, saveResearch } = {}) {
+export function createResearchService({ documents=caseDocuments,reviewTurn=completeTurn,reviewWorker=extractIntakeDocument,modelText,dataDir, readWorkspacePath, readResearch, saveResearch } = {}) {
   if (!dataDir) throw researchError('缺少 dataDir', 400)
   const runsDir = join(dataDir, 'workspace-data', 'legal-research', 'runs')
   mkdirSync(runsDir, { recursive: true })
@@ -229,14 +230,23 @@ export function createResearchService({ documents=caseDocuments,reviewTurn=compl
 
   const runPath = (runId) => join(runsDir, `${runId}.json`)
   const persistRun = (run) => {
-    writeFileSync(runPath(run.id), `${JSON.stringify(run, null, 2)}\n`, 'utf8')
+    atomicJson(runPath(run.id),run)
   }
+  const durable=createDurableResearch({runsDir,records,controllers,persistRun,loopback,reviewWorker,readWorkspacePath,modelText,
+    policyFor(scope,requested){
+      const policy=scopeToToolPolicy(resolveResearchScope(scope))
+      if(policy==='none')return policy
+      if(requested!==undefined&&!Array.isArray(requested))throw researchError('工具许可应为列表')
+      const allow=policy.allow.filter(tool=>tool!=='update_research_record'&&(!requested||requested.includes(tool)))
+      return allow.length?{allow}:'none'
+    }})
   const loadRun = (runId) => {
     const key = String(runId ?? '')
     if (!/^[0-9a-f-]{36}$/i.test(key)) throw researchError('runId 无效', 400)
     if (runs.has(key)) return runs.get(key)
     try {
       const run = JSON.parse(readFileSync(runPath(key), 'utf8'))
+      if(run.owner)return durable.read(key)
       runs.set(key, run)
       return run
     } catch {
@@ -730,7 +740,7 @@ export function createResearchService({ documents=caseDocuments,reviewTurn=compl
 
   return {
     /** 发起研究 run。input: {caseId, request, mode?, scope?, fallbackModelId?}。 */
-    startLawReview, startMaterialQuestion,
+    durable, startLawReview, startMaterialQuestion,
     async startResearchRun(input = {}) {
       const caseId = String(input.caseId ?? '').trim()
       const request = String(input.request ?? '').trim()
@@ -804,6 +814,7 @@ export function createResearchService({ documents=caseDocuments,reviewTurn=compl
 
     getResearchRun(runId) {
       const run = loadRun(runId)
+      if(run.owner)return run
       return {
         ...run,
         caseReadinessNote: buildCaseReadinessNote(run.caseReadiness, run.request),
@@ -827,8 +838,9 @@ export function createResearchService({ documents=caseDocuments,reviewTurn=compl
     },
 
     /** 恢复：同 runId 同 rrId 同原始问题续做，不重复已完成查询。 */
-    async resumeResearchRun(runId) {
+    async resumeResearchRun(runId,input,headers,signal) {
       const run = loadRun(runId)
+      if(run.owner)return durable.resume(runId,input??{},headers,signal)
       if(run.mode==='material-question')throw researchError('材料问答须按当前材料重新检索',409)
       if (run.receipts?.some(r=>r.status!=='injected'))throw researchError('方法注入未确认，请从原问题重新发起',409)
       if (controllers.has(runId)||run.status === 'running') throw researchError('研究仍在进行，不能重复恢复', 409)
@@ -866,6 +878,7 @@ export function createResearchService({ documents=caseDocuments,reviewTurn=compl
 
     async dispose() {
       for (const controller of controllers.values()) controller.abort('disposed')
+      await durable.dispose()
       controllers.clear()
       await records.dispose()
     },

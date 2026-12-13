@@ -378,3 +378,79 @@
     ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-legal-research', id: 'juscite-legal-research', scope: 'application', category: 'cases', label: '法规深研', order: 20 }, props => h(ResearchPage, {...props,...components}))
   }
 export { registerResearchPage, useImprovePrompt, researchJobClient }
+
+export function DurableResearch({request}) {
+  const [runs,setRuns]=useState([]),[run,setRun]=useState(),[error,setError]=useState(''),[artifact,setArtifact]=useState()
+  const [form,setForm]=useState({mode:'single',query:'',caseId:'',documents:'',text:'',model:'',targetLang:'英语',glossary:''})
+  const [busy,setBusy]=useState(false),[confirmRevision,setRevision]=useState('')
+  const active=useRef(0)
+  const call=(path,body)=>request('juscite-workspace/'+path,body)
+  const refresh=async()=>setRuns((await call('research/runs')).runs)
+  useEffect(()=>{refresh().catch(e=>setError(e.message));return()=>{active.current++}},[])
+  useEffect(()=>{
+    if(run?.status!=='running'||run.interrupted)return
+    let disposed=false,timer
+    async function poll(){
+      try{
+        const next=(await call('research/run?id='+run.id)).run
+        if(disposed)return
+        setRun(next)
+        if(next.status==='running')timer=setTimeout(poll,600)
+        else await refresh()
+      }catch(e){if(!disposed)setError(e.message)}
+    }
+    timer=setTimeout(poll,300)
+    return()=>{disposed=true;clearTimeout(timer)}
+  },[run?.id,run?.status])
+  async function action(path,body) {
+    const ticket=++active.current
+    setBusy(true);setError('');setArtifact(null);setRevision('')
+    try {
+      const value=await call(path,body)
+      if(active.current!==ticket)return
+      if(value.run)setRun(value.run)
+      if(value.artifact)setArtifact(value.artifact)
+      await refresh()
+    }catch(e){
+      if(active.current!==ticket)return
+      setError(e.message)
+      if(e.code==='source_stale')setRevision(e.payload.revision)
+    }finally{if(active.current===ticket)setBusy(false)}
+  }
+  const field=(key,label,area=false)=>h('label',null,label,h(area?'textarea':'input',{value:form[key],rows:area?4:undefined,
+    onChange:event=>setForm({...form,[key]:event.target.value})}))
+  const button=(label,fn,disabled=false)=>h('button',{type:'button',disabled:busy||disabled,onClick:fn},label)
+  const status=s=>h('strong',{style:{color:({running:'#2878bd',draft:'#667538',failed:'#c04742',partial:'#ad651b',stale:'#9b549c',succeeded:'#287961'})[s]||'inherit'}},
+    ({running:'进行中',draft:'草稿待核',failed:'失败',partial:'部分完成',stale:'来源已变化',queued:'等待',skipped:'跳过',succeeded:'阶段完成'})[s]||s)
+  const mode=form.mode
+  const documentIds=form.documents.split(/[,，\s]+/).filter(Boolean)
+  return h('section',{className:'juscite-research'},h('style',null,css),
+    h('h2',null,'深研任务与法律翻译'),
+    h('div',{className:'jr-scope'},h('select',{'aria-label':'工作模式',value:mode,onChange:e=>setForm({...form,mode:e.target.value})},
+      h('option',{value:'single'},'单代理研究'),h('option',{value:'strict'},'严格模式'),h('option',{value:'translate'},'逐段翻译')),
+      field('caseId','案件编号（可选）')),
+    mode==='translate'?h(React.Fragment,null,
+      h('div',{className:'jr-scope'},field('model','已配置的模型编号'),field('targetLang','目标语言'),field('glossary','术语表')),
+      field('text','每段一行，空行标记未译',true),
+      button('开始翻译并预览',()=>action('translate',{model:form.model,targetLang:form.targetLang,caseId:form.caseId,glossary:form.glossary,segments:form.text.split(/\r?\n/)}),!form.text.trim()||!form.model.trim())):
+      h(React.Fragment,null,field('documents','文书编号（可选，逗号分隔）'),field('query','研究问题',true),
+        button('启动研究',()=>action('research/run',{query:form.query,mode,caseId:form.caseId,documentIds}),!form.query.trim())),
+    error&&h('p',{role:'alert'},error),
+    h('ul',null,runs.map(r=>h('li',{key:r.id},status(r.status),' ',button(r.request,()=>action('research/run?id='+r.id))))),
+    run&&h('article',{className:'jr-panel'},
+      h('h3',null,run.request,' ',status(run.status)),h('p',null,run.error||'材料、译文和法律效力待律师复核。'),
+      run.interrupted&&button('核实中断前费用后，确认恢复',()=>action('research/run',{resumeRunId:run.id,confirmRestart:true})),
+      run.status==='running'&&!run.interrupted&&button('停止作业',()=>action('research/stop',{runId:run.id})),
+      !run.eventFailures.length&&!(run.mode==='translate'&&run.reportDocId)&&(['failed','partial','stale'].includes(run.status)||confirmRevision)&&button(confirmRevision?'确认按新版本重跑（可能产生费用）':'从未完成阶段重试',()=>action('research/run',{resumeRunId:run.id,confirmRevision})),
+      run.stages.map((s,i)=>h('details',{key:i},h('summary',null,s.name,' ',status(s.status)),
+        h('p',null,s.error,' · ',s.fallback?'已回退':'未回退'),
+        s.artifactIds.map((id,n)=>h('div',{key:id},button((s.failedArtifactId===id?'失败草稿':'阶段产物')+' '+(n+1),()=>action('research/artifact?runId='+run.id+'&artifactId='+id)))))),
+      artifact&&h('pre',null,JSON.stringify(artifact,null,2)),
+      run.partialReport&&h('details',null,h('summary',null,'已得草稿'),h('pre',null,run.partialReport)),
+      run.candidates.map(c=>h('article',{key:c.id},h('p',null,c.name,' · ',c.span.join('–'),' · ',c.quote),
+        c.status==='pending'?['accept','reject'].map(decision=>h('span',{key:decision},button(decision==='accept'?'采纳':'驳回',()=>action('research/confirm-candidates',{runId:run.id,id:c.id,decision})))):c.fid||'已驳回')),
+      run.segments&&h('table',null,h('thead',null,h('tr',null,h('th',null,'原文'),h('th',null,'译稿'),h('th',null,'未核项'))),
+        h('tbody',null,run.segments.map(s=>h('tr',{key:s.index},h('td',null,s.index,' ',s.source),h('td',null,s.translation||'未译'),h('td',null,s.unverified.join('、')))))),
+      run.reportDocId?h('p',null,'文书编号 ',run.reportDocId):
+        run.segments&&button('保存到新文书',()=>action('translate/save',{jobId:run.id,sourceRevision:run.sourceRevision,previewVersion:run.completedAt}),run.status==='running'||!run.segments.some(s=>s.translation))))
+}

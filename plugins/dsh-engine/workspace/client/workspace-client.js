@@ -3,7 +3,7 @@ import { ComposerActivity, DraftList } from './composer.js'
 import { registerVideoPage } from './video-client.js'
 import { ConversationBranches } from './ConversationBranches.tsx'
 /* P05-W16：法规深研页（A0307 界面；四开关/质量门缺口/replace 流式修正就绪）。 */
-import { registerResearchPage,LawReviewPanel,ProvisionalStream } from './research-client.js'
+import { registerResearchPage,LawReviewPanel,ProvisionalStream,DurableResearch } from './research-client.js'
 /* P01-W61：语音输入族（A1045）与电子数据只读查看器（U0366）。组件源见各文件来源头。 */
 import { DataViewer } from './electronic-data-viewer.tsx'
 import { VoiceInput } from './voice/VoiceInput.tsx'
@@ -1386,6 +1386,7 @@ import { Recording } from './voice/audio.ts'
               row.id==='model'&&cap==='unknown'&&h('small',{className:'juscite-home-muted'},'模型状态暂不可读取，请稍后重试。'))}),
         h('small',{className:'juscite-home-muted'},'已勾选＝引导清单登记；已配置＝本机能力探测非 unknown；实际可用＝探测为 true。')),
       guideDismissed&&h('p',{style:{margin:'0 0 10px'}},h('button',{type:'button',className:'juscite-home-button',style:{fontSize:11,padding:'4px 8px'},'aria-label':'展开开始使用引导',onClick:expandGuide},'开始使用')),
+      h('details',{className:'juscite-home-sources'},h('summary',null,'深研任务与法律翻译'),h(DurableResearch,{request:homeRequest})),
       h('section',{className:'juscite-home-banner','aria-label':'今日业务概览'},h('div',null,h('h2',null,profile?.firm||'本机法律工作台'),h('p',null,'以当前本地业务记录为准 · '+today),h('div',{className:'juscite-home-banner-counts'},[['在办案件',cases?.cases.byStatus.active],['工作节点',cases?.nodes.open],['登记庭期',schedule?.hearing.total],['今日到期',tasks&&schedule?tasks.totals.today+schedule.deadlines.today:null],['近7日开庭',schedule?.hearing.near7]].map(([label,value])=>h('span',{key:label},label+' ',h('b',null,value??'—'))))),h('div',{className:'juscite-home-lpr'},h('strong',null,'贷款市场报价利率 LPR'),rates?.latest?h(React.Fragment,null,h('p',null,'1年期 '+rates.latest.rates_percent['1y']+'% · 5年期以上 '+rates.latest.rates_percent.over_5y+'%'),h('small',null,'最新已纳入发布日 '+rates.latest.published_on),h('a',{href:rates.latest.source_url,target:'_blank',rel:'noreferrer'},'查看原始来源')):h('p',null,rates?'尚无已纳入数据':'来源暂不可读取'))),
       h('div',{className:'juscite-home-stats four','aria-label':'业务总量'},stat('案件总数',cases?.cases.total,()=>navigate('juscite-cases-workbench')),stat('在办案件',cases?.cases.byStatus.active,()=>navigate('juscite-cases-workbench')),stat('待办任务',tasks?.totals.queued,()=>navigate('butler-tasks')),stat('需关注工作节点',cases?.nodes.attention.total,()=>filterCases({dueWindow:'all'}))),
       h('div',{className:'juscite-home-stats eight','aria-label':'八项业务指标'},stat('待收款（含垫付）',finance?.cards.pending_yuan,()=>navigate('juscite-revenue'),true),stat('逾期法律期限',schedule?.deadlines.overdue,()=>navigate('butler-deadlines')),stat('近7日法律期限',schedule?.deadlines.near7,()=>navigate('butler-deadlines')),stat('近7日开庭',schedule?.hearing.near7,()=>navigate('hearing-calendar')),stat('已结案件',cases?.cases.byStatus.closed,()=>navigate('juscite-cases-workbench')),stat('本月实收',finance?.cards.month_received_yuan,()=>navigate('juscite-revenue'),true),stat('待收费用',finance?.cards.fee_pending_yuan,()=>navigate('juscite-revenue'),true),stat('待回收垫付',finance?.cards.advance_pending_yuan,()=>navigate('juscite-revenue'),true)),

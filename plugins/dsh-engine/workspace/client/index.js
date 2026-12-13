@@ -1337,6 +1337,137 @@ function registerResearchPage(ctx, components = {}) {
   }, void 0, "application");
   ctx.slots.register({ name: "sidebar.pages", key: "juscite-legal-research", id: "juscite-legal-research", scope: "application", category: "cases", label: "\u6CD5\u89C4\u6DF1\u7814", order: 20 }, (props) => h3(ResearchPage, { ...props, ...components }));
 }
+function DurableResearch({ request: request4 }) {
+  const [runs, setRuns] = useState4([]), [run, setRun] = useState4(), [error, setError] = useState4(""), [artifact, setArtifact] = useState4();
+  const [form, setForm] = useState4({ mode: "single", query: "", caseId: "", documents: "", text: "", model: "", targetLang: "\u82F1\u8BED", glossary: "" });
+  const [busy, setBusy] = useState4(false), [confirmRevision, setRevision] = useState4("");
+  const active = useRef3(0);
+  const call = (path, body) => request4("juscite-workspace/" + path, body);
+  const refresh = async () => setRuns((await call("research/runs")).runs);
+  useEffect4(() => {
+    refresh().catch((e) => setError(e.message));
+    return () => {
+      active.current++;
+    };
+  }, []);
+  useEffect4(() => {
+    if (run?.status !== "running" || run.interrupted) return;
+    let disposed = false, timer;
+    async function poll() {
+      try {
+        const next = (await call("research/run?id=" + run.id)).run;
+        if (disposed) return;
+        setRun(next);
+        if (next.status === "running") timer = setTimeout(poll, 600);
+        else await refresh();
+      } catch (e) {
+        if (!disposed) setError(e.message);
+      }
+    }
+    timer = setTimeout(poll, 300);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [run?.id, run?.status]);
+  async function action(path, body) {
+    const ticket = ++active.current;
+    setBusy(true);
+    setError("");
+    setArtifact(null);
+    setRevision("");
+    try {
+      const value = await call(path, body);
+      if (active.current !== ticket) return;
+      if (value.run) setRun(value.run);
+      if (value.artifact) setArtifact(value.artifact);
+      await refresh();
+    } catch (e) {
+      if (active.current !== ticket) return;
+      setError(e.message);
+      if (e.code === "source_stale") setRevision(e.payload.revision);
+    } finally {
+      if (active.current === ticket) setBusy(false);
+    }
+  }
+  const field = (key, label, area = false) => h3("label", null, label, h3(area ? "textarea" : "input", {
+    value: form[key],
+    rows: area ? 4 : void 0,
+    onChange: (event) => setForm({ ...form, [key]: event.target.value })
+  }));
+  const button3 = (label, fn, disabled = false) => h3("button", { type: "button", disabled: busy || disabled, onClick: fn }, label);
+  const status = (s) => h3(
+    "strong",
+    { style: { color: { running: "#2878bd", draft: "#667538", failed: "#c04742", partial: "#ad651b", stale: "#9b549c", succeeded: "#287961" }[s] || "inherit" } },
+    { running: "\u8FDB\u884C\u4E2D", draft: "\u8349\u7A3F\u5F85\u6838", failed: "\u5931\u8D25", partial: "\u90E8\u5206\u5B8C\u6210", stale: "\u6765\u6E90\u5DF2\u53D8\u5316", queued: "\u7B49\u5F85", skipped: "\u8DF3\u8FC7", succeeded: "\u9636\u6BB5\u5B8C\u6210" }[s] || s
+  );
+  const mode = form.mode;
+  const documentIds = form.documents.split(/[,，\s]+/).filter(Boolean);
+  return h3(
+    "section",
+    { className: "juscite-research" },
+    h3("style", null, css2),
+    h3("h2", null, "\u6DF1\u7814\u4EFB\u52A1\u4E0E\u6CD5\u5F8B\u7FFB\u8BD1"),
+    h3(
+      "div",
+      { className: "jr-scope" },
+      h3(
+        "select",
+        { "aria-label": "\u5DE5\u4F5C\u6A21\u5F0F", value: mode, onChange: (e) => setForm({ ...form, mode: e.target.value }) },
+        h3("option", { value: "single" }, "\u5355\u4EE3\u7406\u7814\u7A76"),
+        h3("option", { value: "strict" }, "\u4E25\u683C\u6A21\u5F0F"),
+        h3("option", { value: "translate" }, "\u9010\u6BB5\u7FFB\u8BD1")
+      ),
+      field("caseId", "\u6848\u4EF6\u7F16\u53F7\uFF08\u53EF\u9009\uFF09")
+    ),
+    mode === "translate" ? h3(
+      React3.Fragment,
+      null,
+      h3("div", { className: "jr-scope" }, field("model", "\u5DF2\u914D\u7F6E\u7684\u6A21\u578B\u7F16\u53F7"), field("targetLang", "\u76EE\u6807\u8BED\u8A00"), field("glossary", "\u672F\u8BED\u8868")),
+      field("text", "\u6BCF\u6BB5\u4E00\u884C\uFF0C\u7A7A\u884C\u6807\u8BB0\u672A\u8BD1", true),
+      button3("\u5F00\u59CB\u7FFB\u8BD1\u5E76\u9884\u89C8", () => action("translate", { model: form.model, targetLang: form.targetLang, caseId: form.caseId, glossary: form.glossary, segments: form.text.split(/\r?\n/) }), !form.text.trim() || !form.model.trim())
+    ) : h3(
+      React3.Fragment,
+      null,
+      field("documents", "\u6587\u4E66\u7F16\u53F7\uFF08\u53EF\u9009\uFF0C\u9017\u53F7\u5206\u9694\uFF09"),
+      field("query", "\u7814\u7A76\u95EE\u9898", true),
+      button3("\u542F\u52A8\u7814\u7A76", () => action("research/run", { query: form.query, mode, caseId: form.caseId, documentIds }), !form.query.trim())
+    ),
+    error && h3("p", { role: "alert" }, error),
+    h3("ul", null, runs.map((r) => h3("li", { key: r.id }, status(r.status), " ", button3(r.request, () => action("research/run?id=" + r.id))))),
+    run && h3(
+      "article",
+      { className: "jr-panel" },
+      h3("h3", null, run.request, " ", status(run.status)),
+      h3("p", null, run.error || "\u6750\u6599\u3001\u8BD1\u6587\u548C\u6CD5\u5F8B\u6548\u529B\u5F85\u5F8B\u5E08\u590D\u6838\u3002"),
+      run.interrupted && button3("\u6838\u5B9E\u4E2D\u65AD\u524D\u8D39\u7528\u540E\uFF0C\u786E\u8BA4\u6062\u590D", () => action("research/run", { resumeRunId: run.id, confirmRestart: true })),
+      run.status === "running" && !run.interrupted && button3("\u505C\u6B62\u4F5C\u4E1A", () => action("research/stop", { runId: run.id })),
+      !run.eventFailures.length && !(run.mode === "translate" && run.reportDocId) && (["failed", "partial", "stale"].includes(run.status) || confirmRevision) && button3(confirmRevision ? "\u786E\u8BA4\u6309\u65B0\u7248\u672C\u91CD\u8DD1\uFF08\u53EF\u80FD\u4EA7\u751F\u8D39\u7528\uFF09" : "\u4ECE\u672A\u5B8C\u6210\u9636\u6BB5\u91CD\u8BD5", () => action("research/run", { resumeRunId: run.id, confirmRevision })),
+      run.stages.map((s, i) => h3(
+        "details",
+        { key: i },
+        h3("summary", null, s.name, " ", status(s.status)),
+        h3("p", null, s.error, " \xB7 ", s.fallback ? "\u5DF2\u56DE\u9000" : "\u672A\u56DE\u9000"),
+        s.artifactIds.map((id, n) => h3("div", { key: id }, button3((s.failedArtifactId === id ? "\u5931\u8D25\u8349\u7A3F" : "\u9636\u6BB5\u4EA7\u7269") + " " + (n + 1), () => action("research/artifact?runId=" + run.id + "&artifactId=" + id))))
+      )),
+      artifact && h3("pre", null, JSON.stringify(artifact, null, 2)),
+      run.partialReport && h3("details", null, h3("summary", null, "\u5DF2\u5F97\u8349\u7A3F"), h3("pre", null, run.partialReport)),
+      run.candidates.map((c) => h3(
+        "article",
+        { key: c.id },
+        h3("p", null, c.name, " \xB7 ", c.span.join("\u2013"), " \xB7 ", c.quote),
+        c.status === "pending" ? ["accept", "reject"].map((decision) => h3("span", { key: decision }, button3(decision === "accept" ? "\u91C7\u7EB3" : "\u9A73\u56DE", () => action("research/confirm-candidates", { runId: run.id, id: c.id, decision })))) : c.fid || "\u5DF2\u9A73\u56DE"
+      )),
+      run.segments && h3(
+        "table",
+        null,
+        h3("thead", null, h3("tr", null, h3("th", null, "\u539F\u6587"), h3("th", null, "\u8BD1\u7A3F"), h3("th", null, "\u672A\u6838\u9879"))),
+        h3("tbody", null, run.segments.map((s) => h3("tr", { key: s.index }, h3("td", null, s.index, " ", s.source), h3("td", null, s.translation || "\u672A\u8BD1"), h3("td", null, s.unverified.join("\u3001")))))
+      ),
+      run.reportDocId ? h3("p", null, "\u6587\u4E66\u7F16\u53F7 ", run.reportDocId) : run.segments && button3("\u4FDD\u5B58\u5230\u65B0\u6587\u4E66", () => action("translate/save", { jobId: run.id, sourceRevision: run.sourceRevision, previewVersion: run.completedAt }), run.status === "running" || !run.segments.some((s) => s.translation))
+    )
+  );
+}
 
 // plugins/dsh-engine/workspace/client/electronic-data-viewer.tsx
 init_define_import_meta_env();
@@ -5737,6 +5868,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
       h4("small", { className: "juscite-home-muted" }, "\u5DF2\u52FE\u9009\uFF1D\u5F15\u5BFC\u6E05\u5355\u767B\u8BB0\uFF1B\u5DF2\u914D\u7F6E\uFF1D\u672C\u673A\u80FD\u529B\u63A2\u6D4B\u975E unknown\uFF1B\u5B9E\u9645\u53EF\u7528\uFF1D\u63A2\u6D4B\u4E3A true\u3002")
     ),
     guideDismissed && h4("p", { style: { margin: "0 0 10px" } }, h4("button", { type: "button", className: "juscite-home-button", style: { fontSize: 11, padding: "4px 8px" }, "aria-label": "\u5C55\u5F00\u5F00\u59CB\u4F7F\u7528\u5F15\u5BFC", onClick: expandGuide }, "\u5F00\u59CB\u4F7F\u7528")),
+    h4("details", { className: "juscite-home-sources" }, h4("summary", null, "\u6DF1\u7814\u4EFB\u52A1\u4E0E\u6CD5\u5F8B\u7FFB\u8BD1"), h4(DurableResearch, { request: homeRequest })),
     h4("section", { className: "juscite-home-banner", "aria-label": "\u4ECA\u65E5\u4E1A\u52A1\u6982\u89C8" }, h4("div", null, h4("h2", null, profile?.firm || "\u672C\u673A\u6CD5\u5F8B\u5DE5\u4F5C\u53F0"), h4("p", null, "\u4EE5\u5F53\u524D\u672C\u5730\u4E1A\u52A1\u8BB0\u5F55\u4E3A\u51C6 \xB7 " + today), h4("div", { className: "juscite-home-banner-counts" }, [["\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active], ["\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.open], ["\u767B\u8BB0\u5EAD\u671F", schedule?.hearing.total], ["\u4ECA\u65E5\u5230\u671F", tasks && schedule ? tasks.totals.today + schedule.deadlines.today : null], ["\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7]].map(([label, value]) => h4("span", { key: label }, label + " ", h4("b", null, value ?? "\u2014"))))), h4("div", { className: "juscite-home-lpr" }, h4("strong", null, "\u8D37\u6B3E\u5E02\u573A\u62A5\u4EF7\u5229\u7387 LPR"), rates?.latest ? h4(React4.Fragment, null, h4("p", null, "1\u5E74\u671F " + rates.latest.rates_percent["1y"] + "% \xB7 5\u5E74\u671F\u4EE5\u4E0A " + rates.latest.rates_percent.over_5y + "%"), h4("small", null, "\u6700\u65B0\u5DF2\u7EB3\u5165\u53D1\u5E03\u65E5 " + rates.latest.published_on), h4("a", { href: rates.latest.source_url, target: "_blank", rel: "noreferrer" }, "\u67E5\u770B\u539F\u59CB\u6765\u6E90")) : h4("p", null, rates ? "\u5C1A\u65E0\u5DF2\u7EB3\u5165\u6570\u636E" : "\u6765\u6E90\u6682\u4E0D\u53EF\u8BFB\u53D6"))),
     h4("div", { className: "juscite-home-stats four", "aria-label": "\u4E1A\u52A1\u603B\u91CF" }, stat("\u6848\u4EF6\u603B\u6570", cases?.cases.total, () => navigate("juscite-cases-workbench")), stat("\u5728\u529E\u6848\u4EF6", cases?.cases.byStatus.active, () => navigate("juscite-cases-workbench")), stat("\u5F85\u529E\u4EFB\u52A1", tasks?.totals.queued, () => navigate("butler-tasks")), stat("\u9700\u5173\u6CE8\u5DE5\u4F5C\u8282\u70B9", cases?.nodes.attention.total, () => filterCases({ dueWindow: "all" }))),
     h4("div", { className: "juscite-home-stats eight", "aria-label": "\u516B\u9879\u4E1A\u52A1\u6307\u6807" }, stat("\u5F85\u6536\u6B3E\uFF08\u542B\u57AB\u4ED8\uFF09", finance?.cards.pending_yuan, () => navigate("juscite-revenue"), true), stat("\u903E\u671F\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.overdue, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u6CD5\u5F8B\u671F\u9650", schedule?.deadlines.near7, () => navigate("butler-deadlines")), stat("\u8FD17\u65E5\u5F00\u5EAD", schedule?.hearing.near7, () => navigate("hearing-calendar")), stat("\u5DF2\u7ED3\u6848\u4EF6", cases?.cases.byStatus.closed, () => navigate("juscite-cases-workbench")), stat("\u672C\u6708\u5B9E\u6536", finance?.cards.month_received_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u6536\u8D39\u7528", finance?.cards.fee_pending_yuan, () => navigate("juscite-revenue"), true), stat("\u5F85\u56DE\u6536\u57AB\u4ED8", finance?.cards.advance_pending_yuan, () => navigate("juscite-revenue"), true)),

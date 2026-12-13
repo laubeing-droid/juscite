@@ -47,7 +47,7 @@ function load(file) {
   return JSON.parse(readFileSync(file, 'utf8'))
 }
 
-function atomicJson(file, value) {
+export function atomicJson(file, value) {
   const temporary = `${file}.${randomUUID()}.tmp`
   writeFileSync(temporary, JSON.stringify(value, null, 2), { encoding: 'utf8', flag: 'wx' })
   renameSync(temporary, file)
@@ -193,6 +193,17 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
     appendReviewRecord({rrId,node,input,...result}) {
       return this.appendResearchEvent(rrId,{tool:'law-review/'+node,input,output:result})
     },
+    recordToolEvent(runId,event) {
+      try { return {eventId:this.appendResearchEvent(runId,event),status:'persisted'} }
+      catch(error) { return {status:'unpersisted',reason:error.code||'event_write_failed'} }
+    },
+    readToolEvents(runId,after=0,limit=50) {
+      const rows=eventsOf(recordDirectory(root,runId))
+      if(!Number.isSafeInteger(after)||after<0||!Number.isSafeInteger(limit)||limit<1||limit>100) throw new Error('分页范围无效')
+      const next_offset=after+limit<rows.length?after+limit:null
+      const items=rows.slice(after,after+limit)
+      return {items,next_offset,total:rows.length,complete:after===0&&next_offset===null}
+    },
     appendResearchEvent(runId, event) {
       const directory = recordDirectory(root, runId)
       const eventId = randomUUID()
@@ -203,7 +214,7 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
       })
       const outputText = typeof cleaned.output === 'string' ? cleaned.output : JSON.stringify(cleaned.output ?? null)
       atomicJson(join(directory, `event-${eventId}.json`), {
-        id: eventId,
+        id: eventId, eventId, version:1, timestamp:Date.now(), turnId:event.turnId, isError:event.isError===true,
         at: new Date().toISOString(),
         tool: cleaned.tool,
         input: cleaned.input,

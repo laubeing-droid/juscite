@@ -530,6 +530,21 @@ export interface PiCompactionHooks {
 const controlMode = Symbol('controlMode');
 type ControlMessage = AgentMessage & { [controlMode]: 'steer' | 'follow_up' };
 
+export function captureResearchToolResult(entry:{
+  threadId:string; turnId:string; callId:string; tool:string; input:unknown; recordedText:string; isError:boolean
+}):void {
+  const sinks=(process as unknown as Record<symbol,Map<string,{
+    turnId:string; allow:Set<string>; capture:(entry:unknown)=>void
+  }>>)[Symbol.for('juscite.research.active-turns')];
+  const sink=sinks?.get(entry.threadId);
+  if (!sink || sink.turnId!==entry.turnId || entry.tool==='run_script' || !sink.allow.has(entry.tool))return;
+  try { sink.capture(entry); }
+  catch {
+    // Missing callId is reported as incomplete by the research consumer.
+    sinks.delete(entry.threadId);
+  }
+}
+
 export class PiDelegate implements TurnDelegate {
   readonly name = 'pi';
   /** 活跃线程 → 独立 Agent（会话连续性载体；持久正本仍在 Juscite store）。
@@ -1592,6 +1607,8 @@ export class PiDelegate implements TurnDelegate {
         const recordedText = ev.toolName === 'run_script' && isError && typeof raw?.details !== 'string'
           ? '{"ok":false,"status":"script_request_refused"}'
           : text;
+        captureResearchToolResult({threadId:input.threadId,turnId:input.turnId,callId:ev.toolCallId,
+          tool:ev.toolName,input:tracked.callItem.arguments,recordedText,isError});
         const resultItem: TurnItem = {
           id: `item_${randomUUID()}`,
           turnId: input.turnId,
