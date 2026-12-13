@@ -66,6 +66,12 @@ const byteEqual = (a, b) => Buffer.compare(readFileSync(a), readFileSync(b)) ===
 if (!existsSync(join(ASAR_SRC, 'juscite', 'dist', 'cli', 'serve-entry.js'))) throw new Error('asar-src dist missing');
 if (!existsSync(ASAR_CLI)) throw new Error(`asar CLI not found: ${ASAR_CLI}`);
 
+// Native video/PDF dependencies are separate from the plugin mirror and Office site-packages.
+execFileSync(p('packaging', 'assets-src', 'office-runtime', 'python', 'python.exe'),
+  ['-I', '-B', '-X', 'utf8', p('packaging', 'scripts', 'stage-watermark.py'),
+    '--wheels', p('packaging', 'pip-wheels'), '--resources', APP_RES],
+  { windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'] });
+
 // #122 步2（验收①）：插件池+shim 两树镜像进 asar-src（打包前置，幂等）
 const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
   ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()

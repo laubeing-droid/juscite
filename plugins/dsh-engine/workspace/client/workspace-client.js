@@ -1,6 +1,7 @@
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
 import { MaterialPanel } from './context-tabs.js'
+import { TaskFile } from './task-file.js'
 import { SessionLibrary } from './session-library.js'
 import { ComposerActivity, DraftList } from './composer.js'
 import { registerVideoPage } from './video-client.js'
@@ -1670,6 +1671,7 @@ import { Recording } from './voice/audio.ts'
   }
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
     registerVideoPage(ctx)
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-task-file',id:'workspace-task-file',scope:'application',category:'materials',label:'材料定位',order:8},props=>h(TaskFile,props))
     registerResearchPage(ctx,{LawReviewPanel,ProvisionalStream})
     ctx.slots.register({name:'conversation.input.activity',id:'juscite-workspace-composer',scope:'session',order:1},
       props => (props.draftKey||props.threadId) && props.getText ? h(ComposerActivity,{...props,threadId:props.draftKey||props.threadId,key:props.draftKey||props.threadId,call:composerRequest}) : null)

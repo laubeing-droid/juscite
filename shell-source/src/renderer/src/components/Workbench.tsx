@@ -489,10 +489,12 @@ export function Workbench(): ReactElement {
             setApplicationPage(null)
             if (id !== activeThreadId) openThread(id)
           },
-          insertApplicationDraft: (text: string) => {
-            if (!text.trim()) return
+          insertApplicationDraft: (text: string, expectedThreadId?: string) => {
+            if (!text.trim() || (expectedThreadId !== undefined &&
+              (!expectedThreadId || expectedThreadId !== useChatStore.getState().activeThreadId || expectedThreadId !== activeThreadId))) return false
             setInput(existing => existing ? existing + '\n' + text : text)
             setApplicationPage(null)
+            return true
           },
           onAskAgent: async (text: string) => {
             if (!useChatStore.getState().activeThreadId) {

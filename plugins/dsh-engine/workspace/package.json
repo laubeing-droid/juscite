@@ -32,6 +32,7 @@
     "code-execution.js",
     "code/**",
     "vendor/native/**",
+    "vendor/watermark/**",
     "api-keys.js",
     "departure.js",
     "sharing.js",

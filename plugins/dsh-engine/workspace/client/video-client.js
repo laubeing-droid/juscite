@@ -1,4 +1,7 @@
+import { VideoComparison } from './video-comparison.js'
 /* Independent page, composed by the existing workspace client entry. No native IPC is added. */
+import { resolveReceipt } from './task-file.js'
+import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
   const React = require('react'), h = React.createElement
   const { useState, useEffect, useRef } = React
   const localSources = new Map()
@@ -49,14 +52,40 @@
         h('div',{style:{maxHeight:320,overflow:'auto'}},...preview.raw.map((r,i)=>h('p',{key:i},timecode(r.startMs)+' 原稿 '+r.text,h('br'),'纠词 '+preview.corrected[i].text))),
         h('button',{type:'button',disabled:busy,onClick:confirmExport},'确认导出候选稿')))
   }
-  function VideoPage({navigationTarget}={}) {
+  function VideoPage({navigationTarget,activeThreadId,insertApplicationDraft}={}) {
     const [environment, setEnvironment] = useState(null), [jobs, setJobs] = useState([]), [selected, setSelected] = useState(null)
     const [file, setFile] = useState(null), [path, setPath] = useState(''), [asrProvider, setAsrProvider] = useState('local-whisper'), [visualJudge, setVisualJudge] = useState(false), [allowExternal, setAllowExternal] = useState(false)
     const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [digest, setDigest] = useState(null), [candidates, setCandidates] = useState([]), [query, setQuery] = useState(''), [limit, setLimit] = useState(100), [frame, setFrame] = useState(null)
-    const player = useRef(null)
+    const player = useRef(null),pendingSeek=useRef(null)
+    const [reference,setReference]=useState(null)
     useEffect(() => () => { if (frame?.url) URL.revokeObjectURL(frame.url) }, [frame?.url])
     const refresh = async () => { const value = await api('jobs'); setJobs(value.jobs); setSelected(previous => previous ? value.jobs.find(job => job.id === previous.id) || null : value.jobs[0] || null) }
-    useEffect(() => { let live = true; Promise.all([api('environment'), api('jobs')]).then(([env, result]) => { if (live) { setEnvironment(env); setJobs(result.jobs); const target=navigationTarget?.jobId;const job=target?result.jobs.find(j=>j.id===target):result.jobs[0];if(target&&(!job||String(job.updatedAt)!==navigationTarget.revision)){setError('视频定位失败或版本已变化');setSelected(null)}else setSelected(job||null) } }).catch(error => { if (live) setError(error.message) }); return () => { live = false } }, [navigationTarget?.jobId,navigationTarget?.revision])
+    useEffect(()=>{
+      let live=true
+      setReference(null);pendingSeek.current=null
+      const target=navigationTarget?.jobId
+      if(target)setSelected(null)
+      Promise.all([api('environment'),api('jobs'),target?resolveReceipt(activeThreadId,navigationTarget.selectionId):null])
+        .then(([env,result,receipt])=>{
+          if(!live)return
+          setEnvironment(env);setJobs(result.jobs)
+          const job=target?result.jobs.find(j=>j.id===target):result.jobs[0]
+          if(target){
+            const ref=receipt?.selection
+            if(!job||ref?.kind!=='video'||ref.sourceId!==target||ref.caseId!==navigationTarget.caseId||
+              ref.revision!==navigationTarget.revision||String(job.updatedAt)!==ref.revision||
+              (navigationTarget.timeMs!==undefined&&receipt.locator.timeMs!==navigationTarget.timeMs))
+              throw Error('视频定位失败或版本已变化')
+            setReference(receipt.locator)
+            if(!receipt.locator.quote&&receipt.locator.timeMs!==undefined){
+              pendingSeek.current={jobId:job.id,timeMs:receipt.locator.timeMs}
+              if(!localSources.has(job.id))setNotice('请重新选择同一原件，核对后将定位到 '+timecode(receipt.locator.timeMs))
+            }
+          }
+          setSelected(job||null)
+        }).catch(e=>{if(live){setError(e.message);setSelected(null)}})
+      return ()=>{live=false}
+    },[navigationTarget?.jobId,navigationTarget?.revision,navigationTarget?.selectionId,navigationTarget?.caseId,navigationTarget?.timeMs,activeThreadId])
     useEffect(() => {
       if (!jobs.some(job => busyStates.includes(job.status))) return
       let live = true
@@ -79,34 +108,57 @@
       if (!next) return
       try { const localPath = await window.dsGui.getLocalFilePath(next); if (!localPath) throw new Error('无法取得本机视频路径，请在桌面应用中选择文件'); setPath(localPath) } catch (error) { setError(error.message) }
     }
+    async function watch(){
+      const result=await api('watch',{filePath:path})
+      localSources.set(result.job.id,URL.createObjectURL(file))
+      return result
+    }
     async function start() { const value = await api('start', { filePath: path, asrProvider, visualJudge, allowExternal: !['local-whisper', 'none'].includes(asrProvider) && allowExternal }); localSources.set(value.job.id, URL.createObjectURL(file)); return value }
     async function bindSource(event) { const original = event.target.files?.[0]; if (!original) return; await run(async () => { const filePath = await window.dsGui.getLocalFilePath(original), value = await api('bind-source', { id: selected.id, filePath }); localSources.set(selected.id, URL.createObjectURL(original)); setNotice('已核对并关联原视频，仅本机回看。'); return value }) }
     async function saveArtifact(item) { const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(item.href, 'GET'); if (!response.ok) { const failure = JSON.parse(response.body); throw new Error(failure.message || '产物领取失败') } const markdown = item.key === 'report'; saveBlob(new TextEncoder().encode(response.body), selected.fileName + '-' + item.key + (markdown ? '.md' : '.json'), markdown ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8'); setNotice('已交给本机浏览器保存。') }
     async function viewFrame(row) { const ms = row.source?.representativeTimeMs ?? row.timeMs, value = await api('frame-data?id=' + selected.id + '&timeMs=' + ms), bytes = Uint8Array.from(atob(value.contentBase64), character => character.charCodeAt(0)); setFrame({ ...value, bytes, url: URL.createObjectURL(new Blob([bytes], { type: value.mimeType })), timeMs: ms }) }
-    function seek(ms) { if (!player.current) { setError('请先重新选择原视频用于本机回看。'); return } player.current.currentTime = ms / 1000; player.current.pause(); player.current.focus(); setNotice('已定位原视频 ' + timecode(ms)) }
+    function seekJob(jobId,timeMs){
+      const job=jobs.find(row=>row.id===jobId)
+      if(!job||!Number.isFinite(timeMs)||timeMs<0){setError('没有可定位的授权原件或时间');return}
+      if(selected?.id===jobId&&player.current?.readyState){seek(timeMs);return}
+      pendingSeek.current={jobId,timeMs}
+      setSelected(job)
+      if(!localSources.has(jobId))setNotice('请重新选择同一原件，核对后将定位到 '+timecode(timeMs))
+    }
+    function seek(ms) { if (!player.current) { setError('请先重新选择原视频用于本机回看。'); return } if(Number.isFinite(player.current.duration)&&player.current.duration*1000<ms){setError('所选时间超出原件时长');return} player.current.currentTime = ms / 1000; player.current.pause(); player.current.focus(); setNotice('已定位原视频 ' + timecode(ms)) }
+    useEffect(()=>{
+      if(player.current?.readyState&&pendingSeek.current?.jobId===selected?.id&&selected) {
+        const target=pendingSeek.current;pendingSeek.current=null;seek(target.timeMs)
+      }
+    },[selected?.id,reference])
     const button = (label, onClick, props = {}) => h('button', { type: 'button', onClick, disabled: busy, ...props }, label)
     const running = jobs.some(job => busyStates.includes(job.status)), filtered = candidates.filter(row => !query || row.text.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     const gaps = digest?.ledger?.gaps || []
     return h('main', { className: 'juscite-video', 'aria-label': '本机视频提取' },
       h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), button('刷新', () => run(async () => { setEnvironment(await api('environment')); await refresh() }))),
       error && h('p', { role: 'alert', className: 'video-error' }, error), notice && h('p', { role: 'status' }, notice),
-      h('section', { className: 'video-intake' }, h('h2', null, '手动选择并开始'), h('label', null, '本机视频文件', h('input', { type: 'file', accept: 'video/*,.mkv,.wmv,.flv,.ts', onChange: choose, disabled: busy || running })), file && h('p', null, file.name + ' · ' + (file.size / 1024 / 1024).toFixed(1) + ' MB'),
+      h('section', { className: 'video-intake' }, h('h2', null, '手动选择并开始'), h('label', null, '本机视频文件', h('input', { type: 'file', accept: 'video/*,audio/*,.ogv,.oga,.opus,.mkv,.wmv,.flv,.ts', onChange: choose, disabled: busy || running })), file && h('p', null, file.name + ' · ' + (file.size / 1024 / 1024).toFixed(1) + ' MB'),
         h('div', { className: 'video-options' }, h('label', null, '音轨处理', h('select', { value: asrProvider, onChange: event => setAsrProvider(event.target.value), disabled: busy || running }, h('option', { value: 'local-whisper' }, '本机语音转写（离线）'), h('option', { value: 'none' }, '本次不解析音轨'), environment?.cloud.status === 'owner-connected' && h('option', { value: 'aliyun-funasr' }, '阿里百炼（需自有凭证与出站授权）'), environment?.cloud.status === 'owner-connected' && h('option', { value: 'xfyun-lfasr' }, '讯飞云（需自有凭证与出站授权）'))), h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: visualJudge, disabled: busy || running || environment?.vision.status !== 'configured', onChange: event => setVisualJudge(event.target.checked) }), '使用已配置的本机视觉模型整理结构')),
         h('p', { className: 'video-muted' }, '默认在本机处理，原视频、抽帧和音轨不外发。成功抽帧、逐帧识别与已转写片段会保留，停止后可重试。'),
         !['local-whisper', 'none'].includes(asrProvider) && h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: allowExternal, onChange: event => setAllowExternal(event.target.checked) }), '我确认允许将此视频音轨送至所选服务，并知悉可能按用量计费；仍须通过当前出站策略。'),
+        button('仅播放与引用字幕',()=>run(watch),{disabled:busy||!path}),
         button('开始提取', () => run(start), { disabled: busy || running || !path || (!['local-whisper', 'none'].includes(asrProvider) && !allowExternal) }),
         h('details', null, h('summary', null, '处理环境与可选能力'), environment ? h('dl', { className: 'video-environment' }, ['ffmpeg', 'ocr', 'asr', 'vision'].map(key => h(React.Fragment, { key }, h('dt', null, ({ ffmpeg: '视频组件', ocr: '本机文字识别', asr: '本机语音转写', vision: '可选视觉结构' })[key] + ' · ' + (labels[environment[key].status] || environment[key].status)), h('dd', null, environment[key].message))), h('dt', null, '可选云端转写'), h('dd', null, environment.cloud.message + '。当前：' + (labels[environment.cloud.status] || environment.cloud.status))) : h('p', null, '正在读取本机环境…'))),
       h('div', { className: 'video-layout' }, h('aside', { 'aria-label': '视频任务记录' }, h('h2', null, '任务记录'), jobs.length ? jobs.map(job => button(job.fileName + ' · ' + job.id.slice(-6) + ' · ' + (labels[job.status] || '状态未知'), () => setSelected(job), { key: job.id, className: selected?.id === job.id ? 'is-current' : '', 'aria-pressed': selected?.id === job.id })) : h('p', null, '尚未手动创建任务。')),
         h('section', { className: 'video-results' }, selected ? h(React.Fragment, null,
-          h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || '状态未知') + ' · 第 ' + selected.attempts.length + ' 次处理')), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : button('重试未完成部分', () => run(() => api('retry', { id: selected.id })), { disabled: busy || running })),
+          h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || '状态未知') + ' · 第 ' + selected.attempts.length + ' 次处理')), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : !selected.watchOnly&&button('重试未完成部分', () => run(() => api('retry', { id: selected.id })), { disabled: busy || running })),
+          h(SubtitlePanel,{key:'sub'+selected.id,job:selected,player,seek:ms=>seekJob(selected.id,ms),activeThreadId,
+            quote:reference?.videoJobId===selected.id?reference.quote:null,insertApplicationDraft,bound:localSources.has(selected.id)}),
+          !selected.watchOnly&&h(LedgerPanel,{key:'ledger'+selected.id,job:selected,activeThreadId,api,saveBlob,seek:ms=>seekJob(selected.id,ms)}),
           digest?.audio?.segments?.length>0&&h(TranscriptPreview,{key:selected.id+selected.updatedAt,job:selected}),
           selected.message && h('p', null, selected.message), selected.error && h('p', { className: 'video-error' }, selected.error),
           h('progress', { max: 100, value: selected.progress?.percent || 0, 'aria-label': '视频处理进度' }), h('p', { className: 'video-muted' }, (selected.progress?.title || '') + ' ' + (selected.progress?.detail || '')),
           h('ul', { className: 'video-stages' }, Object.entries(selected.stages).map(([key, value]) => h('li', { key }, (labels[key] || key) + '：' + (labels[value] || value)))),
-          localSources.has(selected.id) ? h('video', { key: selected.id, ref: player, src: localSources.get(selected.id), controls: true, preload: 'metadata', 'aria-label': '原视频回看', onError: () => setError('当前格式无法在内置播放器中回看；可用“查看原帧”核对原分辨率画面。') }) : h('label', { className: 'video-intake' }, '重新选择原视频用于本机回看（文件不会上传）', h('input', { type: 'file', accept: 'video/*,.mkv,.wmv,.flv,.ts', onChange: bindSource }), h('span', null, '历史任务与文字产物仍保留。出于本机文件权限，重启后回看需重新选择同一原件。')),
+          localSources.has(selected.id) ? h('video', { key: selected.id, ref: player, onLoadedMetadata:()=>{const target=pendingSeek.current;if(target?.jobId===selected.id){pendingSeek.current=null;seek(target.timeMs)}}, src: localSources.get(selected.id), controls: true, preload: 'metadata', 'aria-label': '原视频回看', onError: () => setError('当前格式无法在内置播放器中回看；可用“查看原帧”核对原分辨率画面。') }) : h('label', { className: 'video-intake' }, '重新选择原视频用于本机回看（文件不会上传）', h('input', { type: 'file', accept: 'video/*,audio/*,.ogv,.oga,.opus,.mkv,.wmv,.flv,.ts', onChange: bindSource }), h('span', null, '历史任务与文字产物仍保留。出于本机文件权限，重启后回看需重新选择同一原件。')),
           frame && h('figure', null, h('figcaption', null, '原视频代表画面 · ' + timecode(frame.timeMs)), h('img', { src: frame.url, alt: '原视频 ' + timecode(frame.timeMs) + ' 画面', style: { maxWidth: '100%', maxHeight: 600, objectFit: 'contain' } }), button('保存原分辨率画面', () => saveBlob(frame.bytes, frame.fileName, frame.mimeType)), button('关闭画面', () => setFrame(null))),
           selected.counts && h('p', { className: 'video-counts' }, `抽帧 ${selected.counts.frames} · 画面组 ${selected.counts.groups} · 稳定屏 ${selected.counts.stableScreens} · 画面文字 ${selected.counts.screenLines} 行 · 语音 ${selected.counts.audioSegments} 段 · OCR缓存命中 ${selected.counts.ocrCacheHits} · 未覆盖 ${selected.counts.gaps} 段`),
-          h('nav', { className: 'video-artifacts', 'aria-label': '领取本机产物' }, selected.artifacts.map(item => button(({ report: '档案 Markdown', digest: '完整识别 JSON', candidates: '提取候选 JSON', partial: '已完成部分 JSON', frames: '抽帧清单', audioProgress: '语音片段与进度' })[item.key] || item.key, () => run(() => saveArtifact(item)), { key: item.key }))),
+          h(VideoComparison,{key:'compare'+selected.id,job:selected,jobs,api,refresh,seekJob}),
+          h('nav', { className: 'video-artifacts', 'aria-label': '领取本机产物' }, selected.artifacts.map(item => button(({ comparison:'二创比对技术候选 JSON', report: '档案 Markdown', digest: '完整识别 JSON', candidates: '提取候选 JSON', partial: '已完成部分 JSON', frames: '抽帧清单', audioProgress: '语音片段与进度' })[item.key] || item.key, () => run(() => saveArtifact(item)), { key: item.key }))),
           gaps.length > 0 && h('details', { open: true }, h('summary', null, '未覆盖与待核区间 · ' + gaps.length + ' 段'), h('ul', { className: 'video-gaps' }, gaps.map((gap, index) => h('li', { key: index }, button(timecode(gap.startMs) + '–' + timecode(gap.endMs), () => seek(gap.startMs)), h('span', null, gap.detail || ({ vlm_disabled: '本段没有视觉结构判断，不能确定说话方向', ocr_failed: '本段画面文字未完成识别', frame_not_ocr: '本段没有识别出画面文字', blur_guard: '画面过糊，视觉结构未采用', blind_jump: '画面跳转，中间可能有遗漏', vlm_budget: '视觉判断预算已用完' })[gap.reason] || gap.reason))))),
           h('div', { className: 'video-candidate-heading' }, h('h3', null, '提取候选 · 待人工核验'), h('label', null, '筛选文字', h('input', { type: 'search', value: query, onChange: event => { setQuery(event.target.value); setLimit(100) } }))),
           filtered.length ? h(React.Fragment, null, h('p', { className: 'video-muted' }, '当前显示 ' + Math.min(limit, filtered.length) + ' / ' + filtered.length + ' 条。视频时间指画面或语音出现在录制中的位置；聊天时间条不等同于该消息发送时刻。'), h('table', null, h('thead', null, h('tr', null, h('th', null, '来源'), h('th', null, '原视频时间'), h('th', null, '识别文字'))), h('tbody', null, filtered.slice(0, limit).map(row => h('tr', { key: row.id }, h('td', null, row.kind === 'audio_text' ? '音轨' : '画面'), h('td', null, button(timecode(row.timeMs), () => seek(row.source?.representativeTimeMs ?? row.timeMs)), row.kind !== 'audio_text' && button('查看原帧', () => run(() => viewFrame(row)), { style: { display: 'block', marginTop: 6, fontSize: 11 } })), h('td', null, row.text))))), limit < filtered.length && button('继续显示100条', () => setLimit(limit + 100))) : h('p', null, busyStates.includes(selected.status) ? '正在处理。完成的文字会保留；可随时停止。' : '当前没有可展示的文字候选。请查看阶段状态、缺口和已完成产物；不会把空结果记作完整成功。'),

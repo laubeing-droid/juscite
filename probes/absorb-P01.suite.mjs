@@ -1531,10 +1531,18 @@ section('P01-W61', '语音输入族（录音→转写→受控插入＋本地 Pi
       assert.ok(viewer.includes('PREVIEW_ROWS_PER_PAGE = 80') && viewer.includes('PREVIEW_COLUMNS = 24'), '保留 80 行/24 列预览限制');
       assert.ok(viewer.includes('data-viewer-counts') && viewer.includes('已展示') && viewer.includes('总数'), '显示已展示/总数');
       assert.ok(viewer.includes('不是全表穷尽'), '搜索注明上限不称穷尽');
-      assert.ok(viewer.includes("cell?.v ?? ''"), '单元格显示用 ?? 保 0/false');
+      const {createRequire} = await import('node:module');
+      const shellRequire = createRequire(join(repo, 'shell-source', 'package.json'));
+      const {code} = shellRequire('esbuild').transformSync(viewer.replace("import './electronic-data-viewer.css'", ''), {loader:'tsx',format:'cjs'});
+      const compiled = {exports:{}};
+      Function('module','require',code)(compiled,shellRequire);
+      const {displayCell} = compiled.exports;
+      assert.deepEqual([{v:0},{v:false,c:'boolean'},{v:true,c:'boolean'},{v:null},{v:''},undefined].map(displayCell),
+        ['0','FALSE','TRUE','NULL','""','—'], '单元格实际渲染区分 0、布尔值、空值、空串与缺失');
       assert.ok(viewer.includes('loadRows') && viewer.includes('search'), '公开 loadRows/search props');
       const reader = stripComments(read('plugins/dsh-engine/workspace/electronic-data.js'));
-      assert.ok(reader.includes('readOnly: true') && reader.includes('PRAGMA query_only'), 'SQLite 双重只读');
+      assert.ok(/\breadOnly\s*:\s*true\b/.test(reader) && /PRAGMA\s+query_only\s*=\s*ON\b/i.test(reader)
+        && reader.includes('mode=ro&immutable=1'), 'SQLite 只读打开、不可变且禁止写查询');
       assert.ok(!/writeFileSync\((?!temporary)/.test(reader), '读面只写自己的登记 sidecar（sources.json），不写原件路径');
       assert.ok(!reader.includes('分类'), '本读面不写分类候选（由 cases 显式采纳）');
       const bundle = read('plugins/dsh-engine/workspace/client/index.js');
@@ -4058,5 +4066,419 @@ print(json.dumps([missing, wrong_version, modes]))
     assert.deepEqual(JSON.parse(check), [true, true, [true, true, false, false]]);
   } finally {
     await rig.close();
+  }
+})
+
+section('P01-W07','视频字幕、台账、取证比对、PDF 水印副本与导航',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync}=await import('node:fs')
+  const {execFileSync}=await import('node:child_process')
+  const {createHash}=await import('node:crypto')
+  const {python}=officeRuntime()
+  const program="import sys, io, base64\nfrom pathlib import Path\nfolder=Path(sys.argv[1])\nsys.path.insert(0,sys.argv[2])\nimport marked\nfrom marked import pdf,process\nfrom PIL import Image,ImageDraw,ImageFont\nfile=folder/'input.pdf'\ndoc=pdf.Pdf.new()\ndef image(im):\n    obj=doc.make_stream(im.tobytes())\n    obj.Type=pdf.Name.XObject\n    obj.Subtype=pdf.Name.Image\n    obj.Width,obj.Height=im.size\n    obj.ColorSpace=pdf.Name.DeviceRGB\n    obj.BitsPerComponent=8\n    return obj\nlogo=image(Image.new('RGB',(24,24),'cyan'))\nseal=image(Image.new('RGB',(12,12),'red'))\nfor n in (1,2):\n    page=doc.add_blank_page(page_size=(200,200))\n    page.Resources=pdf.Dictionary(XObject=pdf.Dictionary(Logo=logo,Seal=seal),\n        Properties=pdf.Dictionary(WM=pdf.Dictionary(Subtype=pdf.Name.Watermark)))\n    page.Contents=doc.make_stream(b\"\"\"q 30 0 0 30 10 40 cm /Logo Do Q\nq 30 0 0 30 100 40 cm /Seal Do Q\n/Artifact /WM BDC /Span BMC q 1 0 0 rg 1 1 4 4 re f Q EMC EMC\n/P << /Subtype /Watermark >> BDC 0 0 70 20 re f EMC\"\"\")\nfor color in [(175,220,245),(200,200,200),(102,102,102)]:\n    im=Image.new('RGB',(200,200),'white')\n    d=ImageDraw.Draw(im)\n    d.rectangle((5,5,194,194),color)\n    d.line((10,98,191,98),'black',5)\n    d.ellipse((40,40,55,55),fill='red')\n    if color[0]==102:\n        font=ImageFont.truetype(str(Path(sys.executable).resolve().parents[2]/'office-fonts/NotoSerifSC-Regular.ttf'),22)\n        d.rectangle((4,142,196,195),'white')\n        d.text((12,150),'TEST 2026',font=font,fill='black')\n    page=doc.add_blank_page(page_size=(200,200))\n    page.Resources=pdf.Dictionary(XObject=pdf.Dictionary(Scan=image(im)))\n    page.Contents=doc.make_stream(b'q 200 0 0 200 0 0 cm /Scan Do Q')\ndoc.save(file)\nraw=file.read_bytes()\ndef run(action='probe',**kwargs):\n    return process(dict(source=str(file),action=action,page=1,**kwargs))\nresult=run()\nassert result['pages']==5 and result['original']\nrows=result['candidates']\nassert len(rows)==9,rows\nassert rows[0]['pages']==[1,2] and rows[0]['kind']=='image' and rows[2]['kind']=='artifact'\ndef pick(i,**opts):\n    return dict(id=rows[i]['id'],**opts)\nselection=[pick(0),pick(2)]\nassert run('preview',selection=selection)['preview']!=result['original']\ntarget=folder/'derived.pdf'\noutput=run('strip',selection=selection,destination=str(target))\nassert file.read_bytes()==raw and len(output['processed'])==2 and len(output['kept'])==7\nwith pdf.Pdf.open(target) as copy:\n    stream=copy.pages[0].Contents.read_bytes()\n    assert b'/Logo' not in stream and b'/Seal' in stream and b'/Artifact' not in stream and b'/P ' in stream\n    assert b'/Logo' in copy.pages[1].Contents.read_bytes()\ntemplate=io.BytesIO()\nImage.new('RGB',(120,120),(200,200,200)).save(template,'PNG')\nt=base64.b64encode(template.getvalue()).decode()\nroi=[20,20,120,120]\nassert run('preview',selection=[pick(7,method='multiply',roi=roi,template=t)])['status']=='UNSUPPORTED'\nassert run('preview',selection=[pick(8,method='color',roi=roi)])['status']=='UNSUPPORTED'\ntarget=folder/'pixels.pdf'\noutput=run('strip',destination=str(target),selection=[pick(6,method='color',roi=roi),\n pick(7,method='multiply',roi=roi,template=t,confirmedTemplate=True),pick(8,method='color',roi=roi)])\nassert output['status']=='PARTIAL' and len(output['processed'])==2 and len(output['unsupported'])==1,output['status']\nimport numpy as np\nwith pdf.Pdf.open(target) as copy,pdf.Pdf.open(file) as src:\n    for i in [2,3,4]:\n        def raster(page):\n            name=next(op.operands[0] for op in pdf.parse_content_stream(page) if str(op.operator)=='Do')\n            return np.asarray(pdf.PdfImage(page.resources.XObject[name]).as_pil_image())\n        before,after=raster(src.pages[i]),raster(copy.pages[i])\n        changed=(before!=after).any(axis=2)\n        assert not changed[:20].any() and not changed[140:].any() and not changed[:,:20].any() and not changed[:,140:].any()\n        assert not changed[before.min(axis=2)<145].any()\n        assert bool(changed[80,80])==(i!=4)\nassert file.read_bytes()==raw\ndoc=pdf.Pdf.new()\npage=doc.add_blank_page()\npage.Contents=doc.make_stream(b'/Artifact << /Subtype /Watermark >> BDC /Span BMC EMC')\nbroken=folder/'broken.pdf'\ndoc.save(broken)\nassert process(dict(source=str(broken),action='probe'))['code']=='material_stream_invalid'\nprint('PASS selected shared image, tag balance, preserve seal, pixels/ROI, verified multiply template, unsupported and original')\n"
+  async function testWatermark(rig){
+    const {root,repo}=rig
+    const workspace=join(repo,'plugins/dsh-engine/workspace')
+    const run=(args,input)=>execFileSync(python,['-I','-B','-X','utf8',...args],
+      {input,encoding:'utf8',windowsHide:true,maxBuffer:4*1024*1024,timeout:90000})
+    assert.match(run(['-',root,join(workspace,'vendor/watermark')],program),/PASS selected shared image/)
+    const source=join(root,'input.pdf'),bytes=readFileSync(source)
+    const video=JSON.parse(run([join(workspace,'video/video-worker.py'),'watermark'],JSON.stringify({action:'probe',source})))
+    assert.equal(video.candidates.length,9)
+    const start=await rig.api('/uploads/start',{target:'intake',fileName:'合成水印.pdf',totalSize:bytes.length,mtime:1234,
+      chunkSize:1048576,totalChunks:1})
+    const {uploadId,batchId,target}=start
+    await rig.api('/uploads/part',{uploadId,target,index:0,dataBase64:bytes.toString('base64')})
+    const {itemId}=await rig.api('/uploads/complete',{uploadId,target})
+    const sourceRevision=createHash('sha256').update(bytes).digest('hex')
+    const ids={batchId,itemId,sourceRevision}
+    const route='/materials/jobs/watermark'
+    const probe=await rig.api(route,{...ids,action:'probe'})
+    assert.deepEqual(probe.candidates,video.candidates)
+    const selection=probe.candidates.filter(c=>c.page===1&&(c.kind==='artifact'||c.name==='/Logo')).map(({id})=>({id}))
+    const selected={...ids,selection,page:1}
+    const view=await rig.api(route,{...selected,action:'preview'})
+    assert.equal(view.processed.length,2)
+    assert.ok(view.previewId)
+    const command={...selected,action:'strip',confirm:true,previewId:view.previewId}
+    assert.equal((await rig.request(route,{...command,selection:selection.slice(0,1)})).status,409)
+    assert.equal((await rig.request(route,{...command,sourceRevision:'older'})).status,409)
+    const {audit}=await rig.api(route,command)
+    assert.equal(audit.sourceRevision,sourceRevision)
+    assert.equal(audit.processed.length,2)
+    assert.equal(audit.kept.length,7)
+    assert.equal(audit.lineage,'unavailable')
+    assert.equal((await rig.request(route,command)).status,409)
+    await rig.reopen()
+    const {items}=await rig.api('/materials/jobs/list',{batchId})
+    assert.deepEqual(items[0].watermarks,[audit])
+    const original='/materials/jobs/original'
+    const read=async derivedId=>Buffer.from((await rig.api(original,{...ids,derivedId})).dataBase64,'base64')
+    assert.deepEqual(await read(),bytes)
+    assert.notDeepEqual(await read(audit.id),bytes)
+    const unseparable=await rig.api(route,{...ids,page:5,action:'preview',selection:[
+      {id:probe.candidates.find(c=>c.page===5).id,method:'color',roi:[20,20,120,120]}]})
+    assert.equal(unseparable.status,'UNSUPPORTED')
+    assert.equal(unseparable.previewId,undefined)
+    const {pdfPageRecognizer}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const recognized=await pdfPageRecognizer(await read())([5])
+    assert.deepEqual(recognized.map(r=>r.page),[5])
+    assert.match(recognized[0].text,/2026/)
+    const path=join(process.env.JUSCITE_DATA_DIR,'material-jobs',batchId,audit.derivedPath)
+    writeFileSync(path,'stale')
+    assert.equal((await rig.request(original,{...ids,derivedId:audit.id})).status,409)
+    assert.deepEqual(await read(),bytes)
+    console.log('PASS P01-W07 PDF 派生预览、选择、重启与版本保护')
+  }
+  await testLedger()
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace'})
+  try{
+    await testWatermark(rig)
+    await testVideoComparison(rig.root)
+  }finally{await rig.close()}
+
+async function testLedger(){
+  const {readFileSync,writeFileSync,existsSync,mkdirSync,statSync,realpathSync,unlinkSync}=await import('node:fs')
+  const {join}=await import('node:path'),{execFileSync}=await import('node:child_process')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {decodeTrack,activeCueIndex,snapshot,findHits,locateQuote,QuoteSession}=await import('../plugins/dsh-engine/workspace/client/subtitles.js')
+  const {readRows,chunks,parseBatch}=await import('../plugins/dsh-engine/workspace/video/ledger.js')
+  const {createLedgerHost}=await import('../plugins/dsh-engine/workspace/video/ledger-host.js')
+  const {createSelectedMaterials}=await import('../plugins/dsh-engine/workspace/selected-materials.js')
+  const {createVideoService}=await import('../plugins/dsh-engine/workspace/video.js')
+  const cues=decodeTrack('a.srt',Buffer.from('1\n00:00:00,015 --> 00:00:04,050\n甲😀\n\n2\n00:00:01,021 --> 00:00:02,000\n乙乙'))
+  assert.deepEqual([15,1021,2000,4050].map(ms=>activeCueIndex(cues,ms)),[0,1,0,-1])
+  assert.equal(findHits(cues,'乙').length,2)
+  assert.equal(decodeTrack('a.vtt',Buffer.from('WEBVTT\n\n00:01.120 --> 00:03.002 position:0%\n乙'))[0].end,3002)
+  assert.equal(decodeTrack('a.ass',Buffer.from('[Events]\nFormat: Start, End, Text\nDialogue: 0:00:01.20,0:00:02.02,乙\\N丙'))[0].text,'乙\n丙')
+  assert.equal(decodeTrack('a.srt',Buffer.concat([Buffer.from('00:01.02 --> 00:04.01\n'),Buffer.from('d6d0cec4','hex')]))[0].text,'中文')
+  assert.throws(()=>decodeTrack('a.srt',Buffer.from('bad')))
+  const id='0123456789ab',track={mediaId:id,subtitleId:'b.srt',sourceRevision:'a'.repeat(64),cues},quote=snapshot(track,0,1,2,1)
+  assert.deepEqual([quote.text,quote.start,quote.end],['😀\n乙',15,4050])
+  assert.equal(locateQuote(track,quote),15)
+  const altered={...track,sourceRevision:'b'.repeat(64),cues:cues.map(c=>({...c,start:c.start+33}))}
+  assert.equal(locateQuote(altered,quote),48)
+  assert.throws(()=>locateQuote({...altered,cues:[...cues,...cues]},quote))
+  assert.throws(()=>locateQuote({...altered,cues:[cues[0]]},quote))
+  const menu=new QuoteSession(),targets=[]
+  const late=menu.commit('A',quote,async()=>quote,(_,t)=>targets.push(t))
+  menu.close();assert.equal(await late,false);assert.deepEqual(targets,[])
+  let focus='A'
+  const follow=menu.commit(focus,quote,async()=>quote,(_,target)=>{targets.push(target);return true})
+  focus='B';await follow;assert.deepEqual(targets,['A'])
+  const rig=await absorbRig({plugins:['docs','workspace'],domain:'workspace'})
+  try{
+    const dataDir=join(rig.root,'runtime'),jobs=join(dataDir,'video','jobs'),dir=join(jobs,id)
+    const python=join(rig.repo,'packaging','assets-src','office-runtime','python','python.exe')
+    const run=(code,input)=>execFileSync(python,['-I','-B','-X','utf8','-c',code],{input,windowsHide:true,timeout:30000,cwd:rig.root,env:{WINDIR:process.env.WINDIR,SystemRoot:process.env.SystemRoot,TEMP:rig.root,TMP:rig.root}})
+    const image=run("import sys;from PIL import Image;Image.new('RGB',(337,193),'orange').save(sys.stdout.buffer,'JPEG')")
+    for(const ext of 'mp4 m4v webm mov ogv mp3 wav ogg oga opus m4a aac flac'.split(' ')){
+      const filePath=join(rig.root,'test.'+ext)
+      writeFileSync(filePath,'synthetic')
+      const {job}=await rig.api('/video/watch',{filePath})
+      assert.equal(job.watchOnly,true);assert.equal(job.fileName,'test.'+ext)
+    }
+    mkdirSync(dir,{recursive:true})
+    const sourcePath=realpathSync(join(rig.root,'test.mp4')),info=statSync(sourcePath)
+    const revision='2026-12-01T00:00:00Z',job={id,updatedAt:revision,fileName:'test.mp4',sourcePath,sourceMtimeMs:info.mtimeMs,sourceSize:info.size,stages:{vision:'completed'},options:{visualJudge:true},status:'completed',attempts:[{number:1}],artifacts:{digest:'digest.json'}}
+    const rows=['昨天','到达😀','撤回了一条消息','图片','到达😀','发票','今天','待查','明细','结束'].map((text,i)=>({text,timeMs:i*50000,frameIndex:i*100,side:i===7?'右':'左',timeLine:i===0||i===6,messageType:i===3?'image':undefined,state:'text'}))
+    const digest={durationMs:480000,ledger:{rows,gaps:[{startMs:11,endMs:30,reason:'缺口'}]}}
+    writeFileSync(join(dir,'job.json'),JSON.stringify(job))
+    writeFileSync(join(dir,'digest.json'),JSON.stringify(digest))
+    for(const row of [...rows,{timeMs:3900}])writeFileSync(join(dir,'preview-'+row.timeMs+'.jpg'),image)
+    const api=(action,body)=>rig.api('/video/ledger/'+action,body),deny=async(action,body)=>assert.ok((await rig.request('/video/ledger/'+action,body)).status>=400)
+    const base={id,attempt:1,revision,baseSnapshotId:null}
+    let state=await api('organize',base)
+    assert.equal(state.data.messages.length,10)
+    assert.deepEqual([state.data.messages[1].lower,state.data.messages[1].upper],['昨天','今天'])
+    assert.equal(state.data.messages[2].kind,'system')
+    assert.equal(state.data.messages[3].kind,'attachment')
+    assert.equal(state.sheets[2].rows[1][1],'图片')
+    assert.equal(readRows({mergedLines:[{text:'[语音]'}]})[0].kind,'attachment')
+    assert.equal(state.data.messages[7].side,'右');assert.deepEqual(state.data.speakers,{})
+    const first=state.snapshotId
+    base.baseSnapshotId=first
+    const edit={...base,ops:[{type:'edit',id:'m2',text:'已修订'},{type:'point',text:'已到',refs:['m2']},{type:'move',id:'m2',position:0},{type:'add',text:'=仅补录'},{type:'speaker',side:'左',name:'合成甲'},{type:'exclude',id:'m4'}]}
+    const both=await Promise.all([rig.request('/video/ledger/snapshot',edit),rig.request('/video/ledger/snapshot',edit)])
+    assert.deepEqual(both.map(r=>r.status).sort(),[200,409])
+    state=both.find(r=>r.status===200).body
+    assert.equal(state.data.messages.at(-1).start,null)
+    assert.equal(state.data.speakers['左'].source,'人工指定')
+    assert.equal(state.sheets[1].rows[1][2],'已修订')
+    assert.equal(state.sheets[2].rows.length,1)
+    base.baseSnapshotId=state.snapshotId
+    const op=ops=>api('snapshot',{...base,ops})
+    await deny('snapshot',{...base,ops:[{type:'screen',id:'frame-0',included:false},{type:'extra',timeMs:-2}]})
+    assert.equal((await api('state?id='+id)).snapshotId,state.snapshotId)
+    state=await op([{type:'screen',id:'frame-0',included:false},{type:'delete',id:'m2'},{type:'extra',timeMs:3900}])
+    assert.equal(state.data.points.length,0)
+    assert.equal(state.data.screens[0].included,false)
+    base.baseSnapshotId=state.snapshotId
+    state=await op([{type:'screen',id:'frame-0',included:true}])
+    base.baseSnapshotId=state.snapshotId
+    const current=await api('frame',{...base,screenId:'frame-0'})
+    assert.deepEqual(Buffer.from(current.image,'base64'),image)
+    const exportArgs={...base,preview:{'frame-0':current.revision},screenSelectionRevision:state.data.screenSelectionRevision}
+    const names=new Set()
+    for(const grid of [1,2,4,6,9]){
+      const {files}=await api('export',{...exportArgs,grid,format:grid===1?'both':'pdf'})
+      for(const f of files){
+        assert.ok(!names.has(f.name));names.add(f.name)
+        const bytes=Buffer.from(f.contentBase64,'base64')
+        if(f.name.endsWith('.xlsx')){
+          const cells=JSON.parse(run("import sys,io,openpyxl,json;w=openpyxl.load_workbook(io.BytesIO(sys.stdin.buffer.read()));print(json.dumps([[s.title,[[c.value or '' for c in r] for r in s.rows]] for s in w]))",bytes))
+          assert.equal(cells.length,6)
+          assert.deepEqual(cells,state.sheets.map(s=>[s.name,s.rows]))
+        }else{
+          assert.equal(f.pages,Math.ceil(11/grid))
+          assert.equal(f.captions.length,11)
+          assert.equal(f.frameRevisions[0],current.revision)
+          const text=JSON.parse(run("import sys,json,pypdfium2 as p;d=p.PdfDocument(sys.stdin.buffer.read());print(json.dumps([page.get_textpage().get_text_bounded() for page in d]))",bytes))
+          assert.equal(text.length,f.pages)
+          f.captions.forEach((caption,i)=>assert.ok(text[Math.floor(i/grid)].replaceAll(' ','').includes(caption.replaceAll(' ',''))))
+        }
+      }
+    }
+    await deny('export',{...exportArgs,grid:1,format:'both',preview:{'frame-0':'changed'}})
+
+
+    const video=createVideoService({dataDir})
+    const lib=createSelectedMaterials({dataDir,readWorkspacePath:caseId=>({caseId,root:realpathSync(rig.root)}),resolveInside:join,video})
+    const scope={caseId:'A',threadId:'T',matches:r=>r.caseId==='A'&&r.threadId==='T'}
+    const item=await lib.save(scope,{kind:'video',sourceId:id,revision})
+    assert.equal(item.relativePath,'test.mp4')
+    const receipt=async(selectionId,args)=>(await lib.update(scope,{action:'reference',selectionId,...args})).locator
+    const loc=await receipt(item.selectionId,{timeMs:15,quote}),later=await receipt(item.selectionId,{timeMs:2000})
+    assert.equal((await lib.resolveLocator(scope,loc.selectionId)).locator.quote.text,quote.text)
+    assert.equal((await lib.resolveLocator(scope,later.selectionId)).locator.timeMs,2000)
+    await assert.rejects(lib.resolveLocator({...scope,caseId:'B',matches:r=>r.caseId==='B'},loc.selectionId))
+    await assert.rejects(lib.resolveLocator({...scope,threadId:'B',matches:r=>r.threadId==='B'},loc.selectionId))
+    await assert.rejects(lib.resolveLocator(scope,'unregistered'))
+    await assert.rejects(receipt(item.selectionId,{timeMs:-3}))
+    const path=join(rig.root,'test.pdf')
+    writeFileSync(path,'%PDF-synthetic')
+    const pdf=await lib.save(scope,{kind:'pdf',sourceId:'test.pdf'})
+    for(const page of [1,2]){
+      const ref=await receipt(pdf.selectionId,{page})
+      assert.equal((await lib.resolveLocator(scope,ref.selectionId)).locator.page,page)
+    }
+    writeFileSync(path,'%PDF-changed')
+    assert.equal((await lib.resolveLocator(scope,pdf.selectionId)).state,'stale')
+    unlinkSync(path);await assert.rejects(lib.resolveLocator(scope,pdf.selectionId))
+    const raw=readRows(digest),[batch]=chunks(raw)
+    const answer=b=>({messages:b.rows.filter(r=>!r.context&&r.ordinal!==5).map(r=>({text:r.text,kind:r.kind,ordinals:[r.ordinal]})),omitted:b.ownedOrdinals.includes(5)?[{ordinal:5,reason:'duplicate',basis:2}]:[]})
+    const bad=answer(batch);bad.messages.pop()
+    assert.throws(()=>parseBatch(raw,batch,bad),{code:'ledger_unassigned'})
+    bad.messages.push(bad.messages[0])
+    assert.throws(()=>parseBatch(raw,batch,bad),{code:'ledger_overlap'})
+    const many=readRows({ledger:{rows:[...rows,...Array.from({length:1090},(_,i)=>({...rows[9],text:'片段'+i,timeMs:450000+i}))]}})
+    const [a,b]=chunks(many)
+    assert.equal(b.rows.filter(r=>r.context).length,3)
+    const previous=parseBatch(many,a,answer(a)).messages.at(-1),continued=answer(b)
+    continued.messages[0].continuation=true
+    const final=parseBatch(many,b,continued,previous)
+    assert.equal(previous.sourceRowIds.length,2);assert.equal(final.messages.length,b.ownedOrdinals.length-1)
+    const priv=join(rig.root,'model')
+    const modelRequest={...base,baseSnapshotId:null,useModel:true,consent:true,threadId:'T',model:'synthetic'}
+    let mode='retry',calls=0,available=1e9,scopeOk=true
+    const fixture={dataDir:priv,videoService:video,available:()=>available,request:async url=>url.endsWith('/item')?{state:'available',selection:item}:{selections:scopeOk?[item]:[]},
+      modelPort:async({batch,signal})=>{
+        calls++
+        if(mode==='pause')return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+        return mode==='bad'||mode==='retry'&&calls===1?'invalid':answer(batch)
+      }}
+    let host=createLedgerHost(fixture)
+    const db=new DatabaseSync(join(priv,'video','ledger-state.sqlite'))
+    try{
+      let generated=await host.organize(modelRequest)
+      assert.equal(calls,2);assert.equal(generated.data.messages.length,9)
+      assert.equal(generated.data.omitted[0].sourceRowIds[0],'screen-5')
+      modelRequest.baseSnapshotId=generated.snapshotId
+      mode='bad'
+      await assert.rejects(host.organize(modelRequest),{code:'ledger_parse'})
+      assert.equal(calls,4);assert.equal(host.readState(id).snapshotId,generated.snapshotId)
+      scopeOk=false;await assert.rejects(host.organize(modelRequest),{code:'ledger_scope'})
+      scopeOk=true;available=1;await assert.rejects(host.organize(modelRequest),{code:'ledger_low_memory'})
+      available=1e9;mode='pause'
+      const running=host.organize(modelRequest);await new Promise(resolve=>setImmediate(resolve))
+      await assert.rejects(host.organize({...modelRequest,id:'23456789abcd'}),{code:'ledger_busy'})
+      await host.handle('pause',{id});await assert.rejects(running)
+      assert.equal(host.readState(id).status,'paused')
+      mode='ok'
+      db.exec("CREATE TRIGGER fault BEFORE UPDATE OF current_snapshot_id ON ledger_state BEGIN SELECT RAISE(ABORT,'synthetic disk'); END")
+      await assert.rejects(host.organize(modelRequest),/synthetic disk/)
+      assert.equal(host.readState(id).history.length,2)
+      assert.equal(host.readState(id).snapshotId,generated.snapshotId)
+      db.exec("DROP TRIGGER fault; UPDATE ledger_state SET status='running'")
+      host.close();host=createLedgerHost(fixture)
+      assert.equal(host.readState(id).status,'interrupted')
+      const count=calls
+      generated=await host.organize({...modelRequest,resume:true})
+      assert.equal(calls,count)
+      assert.equal(generated.history.length,3)
+      writeFileSync(join(dir,'job.json'),JSON.stringify({...job,updatedAt:'new',options:{visualJudge:false}}))
+      assert.equal((await lib.resolveLocator(scope,loc.selectionId)).state,'stale')
+      await assert.rejects(host.organize({...modelRequest,revision:'new',baseSnapshotId:generated.snapshotId}),{code:'ledger_vision_missing'})
+      assert.equal(host.readState(id).data.visual,false)
+      writeFileSync(join(dir,'job.json'),JSON.stringify(job))
+    }finally{db.close();host.close()}
+    await video.close()
+    unlinkSync(sourcePath)
+    assert.equal((await api('state?id='+id+'&snapshotId='+first)).data.messages[1].text,'到达😀')
+    await deny('frame',{...base,screenId:'frame-0'})
+    writeFileSync(sourcePath,'synthetic')
+    const deleted=await api('delete',{...base,confirm:true})
+    assert.equal(deleted.cache,'retained');assert.equal(deleted.releasedBytes,'unknown')
+    assert.ok(existsSync(sourcePath));assert.ok(existsSync(join(dir,'preview-0.jpg')))
+    assert.equal((await api('state?id='+id)).history.length,0)
+  } finally {await rig.close()}
+}
+  async function testVideoComparison(root) {
+    const {registerVideo,VIDEO_PREFIX}=await import('../plugins/dsh-engine/workspace/video.js')
+    const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const {join}=await import('node:path')
+    const {spawnSync}=await import('node:child_process')
+    const {createHash}=await import('node:crypto')
+    const {mkdirSync,mkdtempSync,readFileSync,writeFileSync,statSync,renameSync}=await import('node:fs')
+    const dir=mkdtempSync(join(root,'画面 合成-'))
+    const script=`import sys
+from pathlib import Path
+resources=Path(sys.executable).resolve().parents[2]
+if resources.name=="assets-src":
+    resources=resources.parent/"out"/"app-dir"/"resources"
+sys.path.insert(0, str(resources/"watermark"/"py311-site"))
+import cv2, numpy as np
+root=Path(sys.argv[1])
+frames=[]
+for k in range(12):
+    rng=np.random.default_rng(550+k)
+    img=np.full((240,360,3), 27, np.uint8)
+    for x,y,r in rng.integers([10,10,3],[350,230,31],size=(58,3)):
+        cv2.circle(img,(int(x),int(y)),int(r),tuple(map(int,rng.integers(60,245,size=3))),-1)
+    cv2.putText(img, str(113+k),(120,144),cv2.FONT_HERSHEY_SIMPLEX,1.6,(255,255,255),3)
+    frames.extend([img]*5)
+for name,clip in [('original',frames),('mirror',[cv2.flip(f,1) for f in frames[10:40]]),('crop',[cv2.resize(f[24:-24,36:-36],(360,240)) for f in frames[15:45]]),('flat',[np.full_like(frames[0],100)]*30),('cut',frames[25:55])]:
+    writer = cv2.VideoWriter(str(root/(name+'.mp4')),cv2.VideoWriter_fourcc(*'mp4v'),10,(360,240))
+    assert writer.isOpened()
+    for img in clip: writer.write(img)
+    writer.release()`
+    const synth=spawnSync(officeRuntime().python,['-I','-B','-X','utf8','-c',script,dir],{encoding:'utf8',windowsHide:true,timeout:45000})
+    assert.equal(synth.status,0,synth.stderr)
+    const refs=['original','mirror','crop','flat','cut'].map((name,i)=>{
+      const id=String(i+1).padStart(12,'0'),sourcePath=join(dir,name+'.mp4'),info=statSync(sourcePath)
+      const location=join(dir,'video/jobs',id),updatedAt=new Date().toISOString()
+      mkdirSync(location,{recursive:true})
+      writeFileSync(join(location,'job.json'),JSON.stringify({id,fileName:name+'.mp4',owner:'juscite-workspace-video-v1',
+        sourcePath,sourceSize:info.size,sourceMtimeMs:info.mtimeMs,status:'completed',createdAt:updatedAt,updatedAt,
+        watchOnly:i===3,attempts:i===3?[]:[{number:1,status:'completed'}],artifacts:{},options:{}}))
+      return {id,updatedAt,attempt:i===3?null:1}
+    })
+    const routes=new Map(),disposers=[]
+    const open=()=>registerVideo({connection:{fetch:{register(route){routes.set(route.path,route)}}},effect(fn){const dispose=fn();if(dispose)disposers.push(dispose)}},{dataDir:dir})
+    const close=async()=>{for(const dispose of disposers.splice(0))await dispose()}
+    const get=(action,body)=>routes.get(VIDEO_PREFIX+action.split('?')[0]).fetch(
+      new Request('http://127.0.0.1'+VIDEO_PREFIX+action,body?{method:'POST',body:JSON.stringify(body)}:{}))
+    const call=async(action,body,status=200)=>{
+      const res=await get(action,body),result=await res.json()
+      assert.equal(res.status,status,action+' '+(result.error||''))
+      return result
+    }
+    const [{id}]=refs, request={source:refs[0],suspects:refs.slice(1),samples:60,includeAi:true}
+    const run=(data=request,status)=>call('forensics/compare',data,status)
+    const state=()=>call('forensics/state?id='+id)
+    const done=async()=>{
+      for(let i=0;i<400;i++){
+        const response=await state()
+        if(response.status!=='running')return response
+        await new Promise(resolve=>setTimeout(resolve,150))
+      }
+      throw Error('comparison timeout')
+    }
+    let service=open()
+    try{
+      assert.equal((await run({...request,suspects:[...request.suspects,refs[2]]},400)).error,'comparison_selection_invalid')
+      await run({...request,suspects:[refs[0]]},400)
+      await run({...request,source:{...refs[0],attempt:2}},409)
+      await run()
+      await run(request,409)
+      await call('cancel',{id})
+      assert.equal((await state()).status,'cancelled')
+      assert.equal((await get('artifact?id='+id+'&key=comparison')).status,404)
+      await run()
+      const receipt=await done()
+      assert.equal(receipt.status,'completed',receipt.message)
+      const {result,sha256}=receipt.envelope
+      assert.equal(sha256,createHash('sha256').update(JSON.stringify(result)).digest('hex'))
+      assert.equal(result.legalFactsDetermined,false)
+      assert.ok(!JSON.stringify(result).includes('侵权'))
+      const [mirror,crop,flat,cut]=result.comparisons
+      assert.equal(result.comparisons.length,4)
+      for(const [row,offset] of [[mirror,1000],[crop,1500],[cut,2500]]){
+        assert.ok(row.matchedMs>=2000&&row.matchedMs<=3000)
+        assert.ok(row.matches.length>=5)
+        assert.ok(row.matches.every(point=>Math.abs(point.sourceMs-point.suspectMs-offset)<=100))
+        assert.equal(row.ai.sampleTimesMs.length,6)
+        assert.equal(row.ai.state,'unavailable')
+        assert.deepEqual(row.ai.models.map(m=>m.state),['missing','missing'])
+      }
+      assert.ok(mirror.matches.every(m=>m.transform==='mirror'))
+      assert.ok(crop.matches.every(m=>m.cropInsetPct>0))
+      assert.equal(flat.matches.length,0)
+      assert.equal(flat.matchedMs,0)
+      assert.ok(flat.asset.excluded.length>0)
+      const revision=service.status(id).job
+      assert.equal(revision.updatedAt,refs[0].updatedAt)
+      assert.equal(revision.attempts.at(-1).number,1)
+      await close();service=open()
+      assert.deepEqual((await state()).envelope,receipt.envelope)
+      const key='artifact?id='+id+'&key=comparison'
+      assert.deepEqual(await (await get(key)).json(),receipt.envelope)
+      const path=service.artifact(id,'comparison').path,bytes=readFileSync(path)
+      writeFileSync(path,bytes.toString().replace('技术候选','错误文本'))
+      assert.equal((await get(key)).status,409)
+      assert.ok((await state()).stale)
+      writeFileSync(path,bytes)
+      const clip=join(dir,'cut.mp4')
+      renameSync(clip,clip+'.off')
+      assert.equal((await get(key)).status,409)
+      assert.ok((await state()).stale)
+      renameSync(clip+'.off',clip)
+      // Match the stored size and mtime after substitution. The content check must still deny export.
+      const {utimesSync}=await import('node:fs')
+      const original=readFileSync(clip),replacement=Buffer.from(original)
+      replacement[replacement.length-1]^=1
+      writeFileSync(clip,replacement)
+      const target=join(dir,'video/jobs',refs[4].id,'job.json')
+      const task=JSON.parse(readFileSync(target))
+      const stamp=new Date(Math.floor(Date.now()/1000)*1000)
+      utimesSync(clip,stamp,stamp)
+      task.sourceMtimeMs=statSync(clip).mtimeMs
+      writeFileSync(target,JSON.stringify(task))
+      assert.ok((await state()).envelope)
+      assert.equal((await call(key,undefined,409)).error,'comparison_stale')
+      writeFileSync(clip,original)
+      utimesSync(clip,stamp,stamp)
+      assert.equal((await get(key)).status,200)
+      const badId='000000000009',bad=join(dir,'broken.mp4'),badJob=join(dir,'video/jobs',badId)
+      mkdirSync(badJob)
+      writeFileSync(bad,'synthetic undecodable')
+      writeFileSync(join(badJob,'job.json'),JSON.stringify({...task,id:badId,sourcePath:bad,fileName:'broken.mp4',
+        sourceSize:statSync(bad).size,sourceMtimeMs:statSync(bad).mtimeMs}))
+      await run({...request,suspects:[{...refs[4],id:badId}]})
+      assert.equal((await done()).status,'failed')
+      assert.deepEqual(await (await get(key)).json(),receipt.envelope)
+      const pendingPath=join(dir,'video/jobs',id,'job.json')
+      await close()
+      const interrupted=JSON.parse(readFileSync(pendingPath))
+      interrupted.comparison.status='running'
+      writeFileSync(pendingPath,JSON.stringify(interrupted))
+      service=open()
+      assert.equal((await state()).status,'interrupted')
+      assert.deepEqual((await state()).envelope,receipt.envelope)
+      return {dir,refs,summary:result.comparisons.map(r=>[r.asset.fileName,r.matchedMs,r.matches.length])}
+    }finally{await close()}
   }
 })

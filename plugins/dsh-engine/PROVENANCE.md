@@ -3792,3 +3792,12 @@ ms-word-addin · https://github.com/Vaquill-AI/ms-word-addin · 0740ec39ffd1e1e1
 mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815402b87b19760d92。MIT，Copyright (c) 2026 Open Legal Products, Inc.。仓根 LICENSE 原文在 LICENSE.txt。
 
 2026-12-13 将 backend/src/lib/courtlistener.ts 的 v4 查询参数、判例压缩、意见页、citation-lookup 和三字段查询改编到 legal/courtlistener.js。参考 backend/schema.sql 的 courtlistener_citation_index、src/modules/user/user.routes.ts / user.courtlistener.ts 的连接器状态和 src/modules/chat/engine/tools/courtlistenerTools.ts 五工具语义。去除 Supabase、R2 和外部缓存。采用宿主钥匙串、本机 SQLite、固定官方域名和 DNS/TLS 限制。只核单项意见文本，不判断法律效力。无附带数据、密钥或服务授权。
+
+## P01-W07 · A0254 / A0293 / K0317
+字幕播放与引用、聊天录屏台账及任务文件回点独立实现。doc-bridge af35c33 的 transcript-player 受 AGPL-3.0-only 约束，doc-worker v1.3.7 录屏台账未核到复制许可，均只取功能需求，未引入其实现或 ArtPlayer。详见 workspace/video/LEDGER-SOURCE.md。复用 W12 材料登记、现有 Pi 同会话、docs 导出及随包 Office Python，无新增第三方依赖。
+
+### A0263 / K0474 / A0284
+
+- legal-reasoning e387a4f7b6b219a276e4b65fcb1deac7619f1cc1，backend/app/services/{video_comparison,aigc_sampling,forensic_runs}.py。未确认复制授权，仅参考技术候选、采样覆盖和追溯需求，未移入材料或模型。workspace/video/forensics 独立实现，DCT 感知哈希、ORB 与仿射一致性检验仅作为抽样技术线索。无双模型权重时不报告检出率。
+- billing-ref水印审计接口及二进制仅作需求线索，未执行、未复制。结构处理、淡彩掩膜与正片叠底三个 MIT 来源、版本、改动和原许可见 workspace/vendor/watermark/{SOURCE.md,LICENSE.txt}。保留原件、原版本和处理记录。派生文件可能仍含未引用的对象，不用于安全涂销。
+- packaging/scripts/stage-watermark.py 按明确版本装配来自 PyPI 的 Windows x64 原轮子。numpy 2.4.6、Pillow 13.0.0 沿用离线库，新增 lxml 6.2.1、packaging 26.4、pikepdf 10.11.0、opencv-python-headless 5.0.0.93。各轮保留 dist-info 内许可和第三方声明，分发时保留依赖内所有原文。未采用 PyMuPDF。

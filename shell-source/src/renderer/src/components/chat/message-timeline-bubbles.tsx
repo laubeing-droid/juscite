@@ -170,6 +170,9 @@ function UserMessageBubble({
   const canEdit = !metaDisplayText
   const showClawInboundCard = route === 'claw' && parsedClawPrompt?.inbound === true
   const quotedRefs = useMemo(() => quotedRefsOf(block.meta), [block.meta])
+  const materialIds = [...new Set([block.text, ...quotedRefs.map(ref => ref.text)].flatMap(value =>
+    [...value.matchAll(/【材料定位:([0-9a-f-]{36})】/g)].map(match => match[1]))) ]
+  const [materialError, setMaterialError] = useState('')
 
   useEffect(() => {
     if (!editing) return
@@ -258,6 +261,13 @@ function UserMessageBubble({
   return (
     <div className="ds-user-message group relative" data-message-anchor={block.id}>
       {quotedRefs.length > 0 ? <QuotedRefCards refs={quotedRefs} /> : null}
+      {materialIds.map((selectionId, index) => (
+        <button key={selectionId} type="button" className="rounded border px-2 py-1" onClick={() => {
+          const ok = useChatStore.getState().openApplicationPage('workspace-task-file', { selectionId })
+          setMaterialError(ok ? '' : '材料定位入口未就绪')
+        }}>核对并打开来源 {index + 1}</button>
+      ))}
+      {materialError && <span role="alert">{materialError}</span>}
       <UserAttachmentPreviews meta={block.meta} />
       {showClawInboundCard && parsedClawPrompt ? (
         <ClawInboundMessageCard display={parsedClawPrompt} text={displayText} />

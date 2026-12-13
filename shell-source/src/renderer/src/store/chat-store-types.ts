@@ -169,6 +169,10 @@ export type SidePanelState = {
 }
 
 export type ApplicationNavigationTarget = {
+  jobId?: string
+  revision?: string
+  timeMs?: number
+  selectionId?: string
   sourceId?: string
   caseId?: string
   materialAnchor?: { revision: string; page: number; candidate?: boolean }

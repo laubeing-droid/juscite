@@ -86,6 +86,12 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
           handledIntents.has(intentKey(pageId, intent.id)))) return true
       set({ route: 'chat', applicationPage: pageId, pendingIntent: intent, navigationTarget: target ? {
         ...(typeof target.sourceId === 'string' ? { sourceId: target.sourceId } : {}),
+        ...((pageId === 'workspace-video' || pageId === 'workspace-task-file') && typeof target.selectionId === 'string'
+          ? { selectionId: target.selectionId } : {}),
+        ...(pageId === 'workspace-video' && typeof target.jobId === 'string' && typeof target.revision === 'string' ? {
+          jobId: target.jobId, revision: target.revision,
+          ...(typeof target.timeMs === 'number' && Number.isSafeInteger(target.timeMs) && target.timeMs >= 0 ? { timeMs: target.timeMs } : {})
+        } : {}),
         ...(typeof target.caseId === 'string' ? { caseId: target.caseId } : {}),
         ...(pageId === 'juscite-knowledge' && typeof target.materialAnchor?.revision === 'string'
           && Number.isSafeInteger(target.materialAnchor.page) && target.materialAnchor.page > 0 ? {

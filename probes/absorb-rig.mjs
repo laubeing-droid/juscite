@@ -23,6 +23,8 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
    // 插件按 import.meta.url 向上查找随包依赖，跨盘也必须指向同一候选的资产。
    mkdirSync(join(scratch,'staged'))
    symlinkSync(join(repo,'packaging','assets-src'),join(scratch,'assets'),'junction')
+   mkdirSync(join(scratch,'packaging'))
+   symlinkSync(join(repo,'packaging','assets-src'),join(scratch,'packaging','assets-src'),'junction')
    symlinkSync(join(scratch,'staged'),stage,'junction')
  }
  const store=openStore(environment.JUSCITE_DATA_DIR),bus=new EventBus(store),names=[],policies=[];let host
@@ -42,6 +44,8 @@ export async function absorbRig({prefix='abs-',plugins=[],domain='patent',toolOw
      for(const[k,v]of saved){if(v===undefined)delete process.env[k];else process.env[k]=v}
      if(scratch){
        unlinkSync(stage)
+       unlinkSync(join(scratch,'packaging','assets-src'))
+       rmdirSync(join(scratch,'packaging'))
        unlinkSync(join(scratch,'assets'))
        rmdirSync(join(scratch,'staged'))
        rmdirSync(scratch)

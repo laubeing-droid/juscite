@@ -1,4 +1,6 @@
 /** Video is a workspace business plugin. Runtime supplies only the existing HTTP/tool host. */
+import { createLedgerHost } from './video/ledger-host.js'
+import { createVideoComparison } from './video/forensics/comparison.js'
 import { applyReplacementRules } from './video/adapters.js'
 import { loopback } from './research.js'
 import { randomBytes } from 'node:crypto'
@@ -28,7 +30,7 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
   const write = task => { const path = join(directory(task.id), 'job.json'); writeFileSync(path + '.tmp', json(task), { mode: 0o600 }); renameSync(path + '.tmp', path) }
   const read = id => { const path = join(directory(id), 'job.json'); if (!existsSync(path)) fail('video_job_not_found', '找不到视频任务', 404); return JSON.parse(readFileSync(path, 'utf8')) }
   const artifactUrl = (id, key) => '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'artifact?id=' + id + '&key=' + key
-  const dto = task => ({ id: task.id, fileName: task.fileName, status: task.status, createdAt: task.createdAt, updatedAt: task.updatedAt, attempts: task.attempts, progress: task.progress, stages: task.stages, options: task.options, counts: task.counts, error: task.error, message: task.message, candidatesAreLegalFacts: false, sourceUrl: '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'source?id=' + task.id, artifacts: Object.keys(task.artifacts || {}).map(key => ({ key, href: artifactUrl(task.id, key) })) })
+  const dto = task => ({ id: task.id, watchOnly:task.watchOnly===true, fileName: task.fileName, status: task.status, createdAt: task.createdAt, updatedAt: task.updatedAt, attempts: task.attempts, progress: task.progress, stages: task.stages, options: task.options, counts: task.counts, error: task.error, message: task.message, candidatesAreLegalFacts: false, sourceUrl: '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'source?id=' + task.id, artifacts: Object.keys(task.artifacts || {}).map(key => ({ key, href: artifactUrl(task.id, key) })) })
   const environment = () => {
     const value = resolveVideoEnvironment(video)
     return { ok: true, ffmpeg: value.ffmpeg, ocr: value.ocr, asr: value.asr, vision: value.vision, network: value.network, cloud: { status: authorizeExternal && fetchExternal ? 'owner-connected' : 'unavailable', providers: ['aliyun-funasr', 'xfyun-lfasr'], message: '原阿里百炼与讯飞适配已保留；须配置自有凭证并通过现有出站授权，默认不外发' }, shadowLayout: { status: 'not_run', message: '原版影子布局对拍模型未安装；不影响OCR、视觉结构或语音转写产物' } }
@@ -96,10 +98,24 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
     const task = read(entry.name)
     if (activeStates.has(task.status)) { task.status = 'interrupted'; task.message = '上次进程已中断；已有产物保留，可重试'; task.updatedAt = now(); const attempt = task.attempts.at(-1); if (attempt?.status === 'running') { attempt.status = 'interrupted'; attempt.finishedAt = task.updatedAt } write(task) }
   }
+  const comparison = createVideoComparison({read, write, directory, checkSource, active, fail, closed:()=>closed})
   const service = {
+    comparison,
     environment,
     list: () => ({ jobs: readdirSync(jobsDir).filter(id => idPattern.test(id)).map(id => dto(read(id))).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) }),
     status: id => ({ job: dto(read(id)) }),
+    watch(input) {
+      if(typeof input.filePath!=='string'||!isAbsolute(input.filePath)||!/[.](mp4|m4v|webm|mov|ogv|mp3|wav|ogg|oga|opus|m4a|aac|flac)$/i.test(input.filePath))
+        fail('video_watch_invalid','请选择可回放的本机音视频')
+      const sourcePath=realpathSync(input.filePath),info=statSync(sourcePath)
+      if(!info.isFile()||info.size>MAX_VIDEO_FILE_SIZE_BYTES)fail('video_file_invalid','媒体不可读取或超过上限')
+      const id=randomBytes(6).toString('hex'),stamp=now()
+      mkdirSync(directory(id))
+      write({id,owner:'juscite-workspace-video-v1',fileName:basename(sourcePath),sourcePath,
+        sourceSize:info.size,sourceMtimeMs:info.mtimeMs,watchOnly:true,status:'completed',createdAt:stamp,
+        updatedAt:stamp,options:{},stages:{},attempts:[],artifacts:{},progress:{title:'仅本机播放，未提取'}})
+      return service.status(id)
+    },
     async start(input) {
       if (closed) fail('video_closed', '视频服务已关闭', 503)
       if (active.size) fail('video_worker_busy', '另一个视频正在处理，请先等待完成或停止该任务', 409)
@@ -115,11 +131,13 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
     async retry(id) {
       if (closed) fail('video_closed', '视频服务已关闭', 503)
       if (active.size) fail('video_worker_busy', '请先等待当前视频处理完成或停止', 409)
-      const task = read(id); checkSource(task); await run(task); return service.status(id)
+      const task = read(id)
+      if(task.watchOnly)fail('video_watch_only','仅回放模式不启动提取')
+      checkSource(task); await run(task); return service.status(id)
     },
     async cancel(id) { const operation = active.get(id); if (operation) { operation.controller.abort(); await operation.promise } return service.status(id) },
     artifacts(id) { const task = read(id); return { job: dto(task), artifacts: dto(task).artifacts } },
-    artifact(id, key) { const task = read(id), name = task.artifacts[key]; if (!name) fail('video_artifact_not_found', '该产物尚未生成', 404); return { path: join(directory(id), name), fileName: basename(name), type: extname(name) === '.md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' } },
+    artifact(id, key) { const task = read(id), name = task.artifacts[key]; if(key==='comparison') comparison.verified(task); if (!name) fail('video_artifact_not_found', '该产物尚未生成', 404); return { path: join(directory(id), name), fileName: basename(name), type: extname(name) === '.md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' } },
     source(id) { const task = read(id), info = checkSource(task); return { path: task.sourcePath, fileName: task.fileName, type: videoMimeTypeOf(extname(task.fileName)), size: info.size } },
     bindSource(input) { const task = read(input.id); if (typeof input.filePath !== 'string' || !isAbsolute(input.filePath)) fail('video_source_required', '请手动重新选择原视频'); const path = realpathSync(input.filePath), normalize = value => process.platform === 'win32' ? value.toLowerCase() : value; if (normalize(path) !== normalize(task.sourcePath)) fail('video_source_mismatch', '所选文件不是该任务的原视频；请选择同一路径下的原件', 409); checkSource(task); return { job: dto(task) } },
     async frame(id, timeMs) { const task = read(id); checkSource(task); if (!Number.isFinite(timeMs) || timeMs < 0) fail('video_time_invalid', '视频时间无效'); const path = join(directory(id), 'preview-' + Math.round(timeMs) + '.jpg'); if (!existsSync(path)) await withVideoContext(contextFor(task), () => extractFrameAt({ filePath: task.sourcePath, outputPath: path, timeMs })); return { path, type: 'image/jpeg', fileName: 'frame-' + formatTimecode(timeMs).replaceAll(':', '-') + '.jpg' } },
@@ -130,7 +148,12 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
 
 export function registerVideo(ctx, options) {
   const service = createVideoService(options)
+  const ledger=createLedgerHost({dataDir:options.dataDir,videoService:service})
+  ctx.effect(()=>()=>ledger.close())
+  const {comparison} = service
   const routes = [
+    ...ledger.routes,
+    ['watch',['POST'],async request=>service.watch(await request.json())],
     ['environment', ['GET', 'HEAD'], () => service.environment()], ['jobs', ['GET', 'HEAD'], () => service.list()],
     ['start', ['POST'], async request => service.start(await request.json())], ['status', ['GET', 'HEAD'], request => service.status(new URL(request.url).searchParams.get('id'))],
     ['cancel', ['POST'], async request => service.cancel((await request.json()).id)], ['retry', ['POST'], async request => service.retry((await request.json()).id)],
@@ -149,6 +172,7 @@ export function registerVideo(ctx, options) {
     ['bind-source', ['POST'], async request => service.bindSource(await request.json())],
     ['frame-data', ['GET', 'HEAD'], async request => { const url = new URL(request.url), file = await service.frame(url.searchParams.get('id'), Number(url.searchParams.get('timeMs'))); return { contentBase64: readFileSync(file.path).toString('base64'), mimeType: file.type, fileName: file.fileName } }],
     ['artifacts', ['GET', 'HEAD'], request => service.artifacts(new URL(request.url).searchParams.get('id'))],
+    ...comparison.routes,
   ]
   for (const [path, methods, handler] of routes) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods, requestBody: 'buffered', async fetch(request) {
     try { if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) fail('video_origin_rejected', '请求来源无效', 403); return Response.json({ ok: true, ...await handler(request) }, { headers: { 'cache-control': 'no-store' } }) }
@@ -156,7 +180,9 @@ export function registerVideo(ctx, options) {
   } }))
   for (const path of ['artifact', 'source', 'frame']) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods: ['GET', 'HEAD'], requestBody: 'buffered', async fetch(request) {
     try {
-      const url = new URL(request.url), id = url.searchParams.get('id'), file = path === 'source' ? service.source(id) : path === 'frame' ? await service.frame(id, Number(url.searchParams.get('timeMs'))) : service.artifact(id, url.searchParams.get('key'))
+      const url = new URL(request.url), id = url.searchParams.get('id')
+      if (path === 'artifact' && url.searchParams.get('key') === 'comparison') return await comparison.download(id,request.signal)
+      const file = path === 'source' ? service.source(id) : path === 'frame' ? await service.frame(id, Number(url.searchParams.get('timeMs'))) : service.artifact(id, url.searchParams.get('key'))
       const headers = { 'content-type': file.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }, size = file.size ?? statSync(file.path).size
       if (path === 'source') {
         headers['accept-ranges'] = 'bytes'

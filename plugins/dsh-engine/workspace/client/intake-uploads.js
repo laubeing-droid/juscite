@@ -1,4 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react'
+import {WatermarkPanel} from './WatermarkPanel.js'
 const h=React.createElement,chunkSize=1048576
 const key='juscite:intake-uploads'
 const identity=file=>[file.name,file.size,file.lastModified]
@@ -36,7 +37,7 @@ export async function transferMaterial(file,session,call,progress,signal){
   signal.throwIfAborted()
   return call('/uploads/complete',input)
 }
-export function UploadItem({item,retry,download,cancel,apply}){
+export function UploadItem({item,retry,download,cancel,apply,call,refresh}){
   const changed=item.previousGeneration&&item.readiness==='unavailable'
   return h('li',null,h('strong',null,item.fileName),' · ',
     h('span',null,item.originalSaved?'已保存':'未保存'),' · ',
@@ -45,7 +46,8 @@ export function UploadItem({item,retry,download,cancel,apply}){
     item.status==='pending'?'解析中':item.status==='cancelled'?'已取消':item.readiness==='failed'?'解析失败':'',
     changed&&h('p',null,item.error==='material_config_changed'?'解析配置已变更，旧结果不可用':'原件已更新，结果待重算'),item.error&&h('code',null,item.error),
     h('div',null,h('small',null,'版本 ',item.generation)),
-    h('button',{type:'button',onClick:download},'下载原件'),
+    h('button',{type:'button',onClick:()=>download()},'下载原件'),
+    item.originalSaved&&/\.pdf$/i.test(item.fileName)&&h(WatermarkPanel,{item,call,refresh,download}),
     item.textReady&&!changed&&h('button',{type:'button',onClick:apply},'载入已解析文字'),
     item.status==='pending'&&h('button',{type:'button',onClick:cancel},'取消解析'),
     (!changed||item.error==='material_config_changed')&&item.error&&h('button',{type:'button',onClick:retry},item.error==='material_config_changed'?'按新配置解析':'仅重试失败阶段'))
@@ -119,16 +121,16 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
     }
     return()=>{batchPicker.current=null}
   })
-  async function download(item){
+  async function download(item,derivedId){
     const chunks=[]
     let offset=0
     do{
-      const value=await call('/materials/jobs/original',{batchId:item.batchId,itemId:item.itemId,offset})
+      const value=await call('/materials/jobs/original',{batchId:item.batchId,itemId:item.itemId,offset,derivedId})
       chunks.push(Uint8Array.from(atob(value.dataBase64),c=>c.charCodeAt(0)))
       offset=value.nextOffset
     }while(offset!==null)
     const link=document.createElement('a')
-    link.href=URL.createObjectURL(new Blob(chunks));link.download=item.fileName
+    link.href=URL.createObjectURL(new Blob(chunks));link.download=derivedId?item.fileName.slice(0,-4)+".净化-"+derivedId.slice(0,8)+".pdf":item.fileName
     link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
   }
   return h('section',{className:'juscite-home-card','aria-label':'可续传材料批次'},
@@ -150,7 +152,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
     h('ul',null,items.map(item=>{
       const ids={itemId:item.itemId,batchId:item.batchId}
       const act=(verb,body={})=>invoke(async()=>{await call('/materials/jobs/'+verb,{...ids,...body});await refresh()})
-      return h(UploadItem,{key:item.itemId,item,download:()=>invoke(()=>download(item)),
+      return h(UploadItem,{key:item.itemId,item,call,refresh,download:id=>invoke(()=>download(item,id)),
         retry:()=>act('retry',{version:item.version,size:item.size,mtime:item.mtime}),
         cancel:()=>act('cancel'),apply:()=>invoke(async()=>{
           if(disabled)return

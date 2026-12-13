@@ -32,7 +32,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { extractIntakeDocument, summarizeTabularText, pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
+import { runOcrWorker, extractIntakeDocument, summarizeTabularText, pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 import { completeTurn } from './research/pi-adapter.js'
 import { revisionKey, resolveParserOptions, parseDefaults } from './extract.mjs'
 
@@ -1304,7 +1304,7 @@ export function mountParseSettingsRoutes({service,route,keychain}) {
 }
 
 import {randomUUID} from 'node:crypto'
-import {createReadStream,lstatSync} from 'node:fs'
+import {createReadStream,lstatSync,rmSync} from 'node:fs'
 import {open as openMaterial} from 'node:fs/promises'
 import {atomicJson as storeMaterial} from './research-record.js'
 import {doc-worker_EXTRACTOR_VERSION} from './extract.mjs'
@@ -1431,6 +1431,68 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
     active.controller.abort()
     return visible(await active.task)
   }
+  const pendingMarks=new Map(),previews=new Map()
+  async function watermark(input,owner){
+    const {b,item}=get(input,owner)
+    const {itemId,version:sourceRevision}=item
+    const {action,page=1,selection}=input
+    if(input.sourceRevision!==sourceRevision)versionChanged()
+    if(action==='cancel'){
+      pendingMarks.get(itemId)?.controller.abort()
+      previews.delete(itemId)
+      return {cancelled:true}
+    }
+    if(pendingMarks.has(itemId))fail('material_busy','正在核对原件',409)
+    if(!['probe','preview','strip'].includes(action)||extname(item.fileName).toLowerCase()!=='.pdf')
+      fail('material_format_invalid','请选择 PDF 材料')
+    if(item.size>MAX_MATERIAL_BYTES)fail('material_too_large','请先拆分超过 20 MiB 的文档')
+    if(action!=='probe'&&(!Array.isArray(selection)||!selection.length||
+      selection.some(row=>typeof row?.id!=='string'||!row.id.startsWith(page+':'))))
+      fail('material_selection_invalid','请仅选择预览页的对象')
+    const signature=()=>revisionKey(Buffer.from(JSON.stringify([sourceRevision,page,selection])))
+    if(action==='strip'){
+      const prior=previews.get(itemId)
+      if(!prior||input.previewId!==prior.id||prior.key!==signature()||input.confirm!==true)
+        fail('material_preview_required','请重新预览确认',409)
+    }
+    previews.delete(itemId)
+    const controller=new AbortController()
+    const {signal}=controller
+    const task=(async()=>{
+      await verify(b,item,signal)
+      const folder=join(root,b.batchId),id=randomUUID()
+      const destination=join(folder,id+'.tmp')
+      const derivedPath=id+'.pdf'
+      const source=original(b,item)
+      let published=false
+      try{
+        const result=await runOcrWorker({mode:'watermark',source,sourceRevision,destination,action,page,selection},{signal})
+        signal.throwIfAborted()
+        await verify(b,item,signal)
+        signal.throwIfAborted()
+        const current=get(input,owner).item
+        if(current.version!==sourceRevision)versionChanged()
+        if(action==='probe'||!result.processed.length)return result
+        if(action==='preview'){
+          previews.set(itemId,{id,key:signature()})
+          return {...result,previewId:id}
+        }
+        const {processed,kept,unsupported,status}=result
+        const audit={id,sourceRevision,page,processed,kept,unsupported,status,derivedPath,
+          derivedRevision:revisionKey(readFileSync(destination)),lineage:'unavailable',createdAt:new Date().toISOString()}
+        renameSync(destination,join(folder,derivedPath))
+        published=true
+        put(b,current,{watermarks:[...current.watermarks??[],audit]})
+        return {audit}
+      }catch(error){
+        if(published)rmSync(join(folder,derivedPath),{force:true})
+        if(signal.aborted)fail('material_cancelled','已取消净化',409)
+        throw error
+      }finally{rmSync(destination,{force:true})}
+    })()
+    pendingMarks.set(itemId,{controller,task})
+    try{return await task}finally{pendingMarks.delete(itemId)}
+  }
   async function download(input,owner) {
     const {b,item}=get(input,owner)
     if(input.generation&&input.generation!==item.generation)fail('material_version_changed','原件已更新，结果待重算',409)
@@ -1443,15 +1505,24 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       return {text:parsed.text}
     }
     const offset=input.offset??0
-    if(!Number.isSafeInteger(offset)||offset<0||offset>=item.size)fail('material_offset_invalid','起始位置错误')
-    const path=original(b,item)
+    let path=original(b,item),size=item.size
+    if(input.derivedId!==undefined){
+      const entry=item.watermarks?.find(r=>r.id===input.derivedId)
+      if(!entry||entry.sourceRevision!==item.version)versionChanged()
+      await verify(b,item)
+      path=join(root,b.batchId,entry.derivedPath)
+      if(!existsSync(path)||!lstatSync(path).isFile())versionChanged()
+      size=statSync(path).size
+      if(revisionKey(readFileSync(path))!==entry.derivedRevision)versionChanged()
+    }
+    if(!Number.isSafeInteger(offset)||offset<0||offset>=size)fail('material_offset_invalid','起始位置错误')
     if(!lstatSync(path).isFile())versionChanged()
     const file=await openMaterial(path,'r')
     try{
-      const bytes=Buffer.alloc(Math.min(item.size-offset,1048576))
+      const bytes=Buffer.alloc(Math.min(size-offset,1048576))
       const count=(await file.read(bytes,0,bytes.length,offset)).bytesRead
       if(count!==bytes.length)versionChanged()
-      return {dataBase64:bytes.toString('base64'),nextOffset:offset+count===item.size?null:offset+count}
+      return {dataBase64:bytes.toString('base64'),nextOffset:offset+count===size?null:offset+count}
     }finally{await file.close()}
   }
   function list(input,owner){
@@ -1464,8 +1535,9 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       return visible(item)
     })
   }
-  return {batch,save,retryMaterialItem,cancel,download,list,async close(){
-    const running=[...jobs.values()]
+  return {batch,save,retryMaterialItem,cancel,download,watermark,list,async close(){
+    previews.clear()
+    const running=[...jobs.values(),...pendingMarks.values()]
     for(const entry of running)entry.controller?.abort()
     await Promise.allSettled(running.map(entry=>entry.task))
   }}

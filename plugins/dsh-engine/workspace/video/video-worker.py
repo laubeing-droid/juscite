@@ -67,7 +67,19 @@ def asr_worker(model_path, audio_path, start_ms=0):
 
 if __name__ == '__main__':
     try:
-        if sys.argv[1] == 'ocr':
+        if sys.argv[1] == 'watermark':
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vendor' / 'watermark'))
+            from marked import process
+            emit(process(json.load(sys.stdin)))
+        elif sys.argv[1] == 'video_comparison':
+            resources = Path(sys.executable).resolve().parents[2]
+            if resources.name == 'assets-src':
+                resources = resources.parent / 'out' / 'app-dir' / 'resources'
+            site = resources / 'watermark' / 'py311-site'
+            sys.path[:0] = [str(site), str(Path(__file__).resolve().parent / 'forensics')]
+            from video_comparison import run
+            emit(run(json.load(sys.stdin)))
+        elif sys.argv[1] == 'ocr':
             ocr_worker(sys.argv[2])
         else:
             asr_worker(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 0)

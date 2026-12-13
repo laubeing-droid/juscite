@@ -1698,7 +1698,7 @@ export function apply(ctx, config = {}) {
     '/uploads/start':uploads.createUploadSession,'/uploads/part':uploads.storeChunk,'/uploads/status':uploads.uploadStatus,
     '/uploads/complete':uploads.completeUpload,'/uploads/retry':uploads.retryFailedUpload,'/uploads/cancel':uploads.cancelUpload,
     '/uploads/local':uploads.local,'/materials/jobs/retry':batches.retryMaterialItem,'/materials/jobs/cancel':batches.cancel,
-    '/materials/jobs/original':batches.download,'/materials/jobs/list':(input,actor)=>({items:batches.list(input,actor)})
+    '/materials/jobs/watermark':batches.watermark,'/materials/jobs/original':batches.download,'/materials/jobs/list':(input,actor)=>({items:batches.list(input,actor)})
   }))apiRoute(path,['POST'],async request=>{
     try{
       authorizeUpload('intake')

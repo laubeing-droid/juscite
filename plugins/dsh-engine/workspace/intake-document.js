@@ -44,7 +44,8 @@ export async function runOcrWorker(request,{signal}={}){
  if(request.mode==='law-review'&&!existsSync(runtime.python))throw failure('review_python_missing','本机规则审阅 Python 未安装',503)
  const electronic=['profile','rows','search'].includes(request.mode)
  if(electronic&&!existsSync(runtime.python))throw failure('electronic_python_missing','电子表格读取所需的随包 Python 未安装',503)
- if(!contract&&!citation&&!electronic&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ if(request.mode==='watermark'&&!existsSync(runtime.python))throw failure('material_watermark_unavailable','水印处理组件未装配',503)
+ if(!contract&&!citation&&!electronic&&request.mode!=='watermark'&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=request.source
@@ -110,7 +111,7 @@ export function pdfPageRecognizer(bytes,{signal}={}){
    const source=join(directory,'source.pdf')
    await writeFile(source,bytes,{mode:0o600})
    const result=await runOcrWorker({source,pages:pageNumbers},{signal:abortSignal??signal})
-   return Array.isArray(result.pages)?result.pages:[]
+   return result.pages_detail??(Array.isArray(result.pages)?result.pages:[])
   }finally{await rm(directory,{recursive:true,force:true})}
  }
 }

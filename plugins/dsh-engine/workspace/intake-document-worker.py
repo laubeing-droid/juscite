@@ -115,6 +115,15 @@ def electronic_csv(request):
 def main():
     request = json.load(sys.stdin)
     mode = request.get("mode")
+    if mode == 'watermark':
+        sys.path.insert(0, str(Path(__file__).resolve().parent / 'vendor' / 'watermark'))
+        try:
+            from marked import process
+            return process(request)
+        except ImportError:
+            return {'ok': False, 'code': 'material_watermark_unavailable', 'message': '水印处理组件未装配'}
+        except (ValueError, KeyError, TypeError, OSError):
+            return {'ok': False, 'code': 'material_watermark_invalid', 'message': '无法读取 PDF 或区域模板'}
     if mode in ("validate_review_answer", "parse_answerability", "validate_grounding", "build_collaboration"):
         try:
             sys.path.insert(0, str(Path(__file__).resolve().parent / "upstream"))
