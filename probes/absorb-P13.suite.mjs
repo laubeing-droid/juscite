@@ -5701,3 +5701,331 @@ section('P13-W43', '材料检索页锚、场景扩词、条号与原页回验', 
     await rig.close();
   }
 });
+
+section('P13-W61', '对话分支画布、真实选中与同案持久关系', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { join } = await import('node:path');
+  const { once } = await import('node:events');
+  const { readFileSync, writeFileSync } = await import('node:fs');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js');
+  const { openStore } = await import('../runtime/dist/store/db.js');
+  const { EventBus } = await import('../runtime/dist/server/events.js');
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js');
+  const { TurnManager } = await import('../runtime/dist/delegate/turn-manager.js');
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js');
+  const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js');
+  const { JSDOM, requestInterceptor } = createRequire(import.meta.url)('jsdom');
+  const rig = await absorbRig({ prefix: 'w61-', plugins: ['workspace'] });
+  let store = rig.store;
+  let runtime, renderer, replacementHost, holdFork;
+  const token = 'synthetic-w61';
+  const data = join(rig.root, 'runtime');
+  const trace = [];
+  const stopRuntime = async () => {
+    if (!runtime?.listening) return;
+    runtime.closeAllConnections();
+    await new Promise(resolve => runtime.close(resolve));
+  };
+  const startRuntime = async (host) => {
+    const bus = new EventBus(store);
+    const gate = new ApprovalGate(store, bus);
+    const userInputGate = new UserInputGate();
+    const turns = new TurnManager(store, bus, {
+      async run() { assert.fail('branch navigation requires no model turn'); },
+      async abort() {}
+    }, 'auto', userInputGate, undefined, undefined, gate);
+    runtime = createHttpServer({
+      config: { host: '127.0.0.1', port: 0, dataDir: data, token, insecure: false, startedAt: new Date() },
+      servedModel: 'deepseek-v4-pro', store, bus, turns, gate, userInputGate,
+      dshClientBundles: () => host.clientBundles(),
+    });
+    runtime.listen(0, '127.0.0.1');
+    await once(runtime, 'listening');
+  };
+  const bridge = async (path, method = 'GET', body) => {
+    trace.push([method, path]);
+    const reply = await fetch('http://127.0.0.1:' + runtime.address().port + path,
+      { method, body, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' } });
+    const text = await reply.text();
+    if (method === 'POST' && path.endsWith('/fork') && holdFork) {
+      const pending = holdFork;
+      holdFork = undefined;
+      pending.landed(JSON.parse(text));
+      await pending.release;
+    }
+    return { status: reply.status, ok: reply.ok, body: text };
+  };
+  const api = async (path, method, body) => {
+    const result = await bridge(path, method, body && JSON.stringify(body));
+    assert.equal(result.status, 200, result.body);
+    return JSON.parse(result.body);
+  };
+  const turn = (threadId, text, status = 'completed', attachment = false) => {
+    const id = 'turn-' + text;
+    store.createTurn({ id, thread_id: threadId, status });
+    store.createItem({
+      id: 'item-' + text, turnId: id, threadId, role: 'user', kind: 'user_message', status: 'completed',
+      text, createdAt: new Date().toISOString(),
+      ...(attachment ? { attachmentIds: ['synthetic-attachment'] } : {}),
+    });
+    return id;
+  };
+  const shells = createRequire(join(rig.repo, 'shell-source/package.json'));
+  const React = shells('react');
+  const { createRoot } = shells('react-dom/client');
+  const { build } = shells('esbuild');
+  try {
+    const shellRoot = join(rig.repo, 'shell-source');
+    const result = await build({
+      stdin: { contents: [
+        'export { SlotOutlet, useSlotEntries } from "./src/renderer/src/slots/SlotOutlet";',
+        'export { bootPluginClientBundles } from "./src/renderer/src/slots/plugin-client-boot";',
+        'export { listFamilyEntries } from "./src/renderer/src/slots/slot-registry";',
+        'export { installRuntimeAccess } from "./src/renderer/src/agent/runtime-request";',
+        'export { filterThreadsForSidebar } from "./src/renderer/src/lib/thread-sidebar-visibility";',
+        'export { useChatStore } from "./src/renderer/src/store/chat-store";',
+      ].join('\n'), resolveDir: shellRoot },
+      write: false, bundle: true, platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic',
+      alias: { '@shared': join(shellRoot, 'src/shared') },
+      define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"test"' },
+    });
+    const openRenderer = async () => {
+      const saved = new Map(['window', 'document', 'localStorage', 'IS_REACT_ACT_ENVIRONMENT']
+        .map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+      const original = URL.createObjectURL;
+      const blobs = new Map();
+      URL.createObjectURL = blob => {
+        const url = 'blob:w61-' + blobs.size;
+        blobs.set(url, blob);
+        return url;
+      };
+      const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+        url: 'http://w61.invalid/', runScripts: 'dangerously', pretendToBeVisual: true,
+        resources: { interceptors: [requestInterceptor(async request => new Response(
+          blobs.has(request.url) ? await blobs.get(request.url).text() : '', { status: blobs.has(request.url) ? 200 : 404 }
+        ))] },
+      });
+      const { window } = dom;
+      Object.assign(globalThis, { window, document: window.document, localStorage: window.localStorage, IS_REACT_ACT_ENVIRONMENT: true });
+      const off = () => () => {};
+      window.dsGui = { runtimeRequest: bridge, startSse: async () => ({}), stopSse: async () => {},
+        onSseEvent: off, onSseError: off, onSseEnd: off };
+      const root = createRoot(window.document.getElementById('root'));
+      const mounted = {
+        document: window.document,
+        async close() {
+          await React.act(async () => root.unmount());
+          window.close();
+          URL.createObjectURL = original;
+          for (const [key, descriptor] of saved) {
+            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+            else delete globalThis[key];
+          }
+        },
+      };
+      renderer = mounted;
+      const compiled = { exports: {} };
+      new Function('require', 'module', 'exports', result.outputFiles[0].text)(shells, compiled, compiled.exports);
+      Object.assign(mounted, compiled.exports);
+      mounted.installRuntimeAccess();
+      mounted.useChatStore.setState({ runtimeConnection: 'ready' });
+      mounted.boot = await mounted.bootPluginClientBundles();
+      const Slot = () => {
+        const activeThreadId = mounted.useChatStore(state => state.activeThreadId);
+        return React.createElement(mounted.SlotOutlet, {
+          slot: 'sidebar.pages', keyedValue: 'workspace-branches',
+          ownerProps: { activeThreadId, onSelectThread: id => void mounted.useChatStore.getState().selectThread(id) },
+        });
+      };
+      await React.act(async () => root.render(React.createElement(Slot)));
+      return mounted;
+    };
+    const node = id => renderer.document.querySelector('[data-thread-id="' + id + '"]');
+    const edges = () => [...renderer.document.querySelectorAll('polyline')];
+    const active = () => renderer.useChatStore.getState().activeThreadId;
+    const select = id => React.act(async () => renderer.useChatStore.getState().selectThread(id));
+    const button = label => [...renderer.document.querySelectorAll('button')].find(button => button.textContent === label);
+    const wait = async (predicate, failure) => {
+      for (let i = 0; i < 100; i++) {
+        let value;
+        await React.act(async () => { await delay(20); value = predicate(); });
+        if (value) return value;
+      }
+      assert.fail(failure + ': ' + renderer.document.body.textContent);
+    };
+    const click = button => React.act(async () => button.click());
+    const path = id => '/v1/threads/' + id;
+    const fork = (id, title, relation = 'fork', beforeTurnId) => api(path(id) + '/fork', 'POST', { title, relation, beforeTurnId });
+    const seed = (id, caseId, extra) => store.createThread({ id, title: id, case_id: caseId, status: 'idle', mode: 'agent', ...extra });
+
+    await startRuntime(rig.host);
+    seed('COMPACTION-THREAD', 'case-one');
+    const first = turn('COMPACTION-THREAD', 'covered-turn-with-tool-pair');
+    await delay(4);
+    const last = turn('COMPACTION-THREAD', 'retained-turn-with-tool-pair');
+    for (const [turnId, name] of [[first, 'covered'], [last, 'retained']]) {
+      for (const kind of ['tool_call', 'tool_result']) {
+        store.createItem({ id: name + '-' + kind, turnId, threadId: 'COMPACTION-THREAD', kind,
+          role: kind === 'tool_call' ? 'assistant' : 'tool', toolName: 'synthetic', callId: name,
+          status: 'completed', createdAt: new Date().toISOString(), arguments: {}, output: 'synthetic result' });
+      }
+    }
+    const compactPath = path('COMPACTION-THREAD') + '/compact';
+    const compact = await api(compactPath, 'POST', { mode: 'force', keepRecent: 1 });
+    assert.ok(compact.replacedTokens > 0);
+    const compaction = (await api(path('COMPACTION-THREAD'))).turns.flatMap(t => t.items).find(i => i.kind === 'compaction');
+    assert.ok(compaction.sourceItemIds.includes('covered-tool_call') && compaction.sourceItemIds.includes('covered-tool_result'));
+    assert.ok(!compaction.sourceItemIds.includes('retained-tool_call') && !compaction.sourceItemIds.includes('retained-tool_result'));
+    assert.deepEqual(compaction.coveredTurnIds, [first]);
+    const ws = await api('/v1/dsh/client-bundles');
+    assert.equal(ws.bundles.length, 1);
+    const built = readFileSync(join(rig.repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8');
+    assert.equal(ws.bundles[0].code, built);
+    assert.equal((built.match(/__ModuleLoader__\.load\(/g) ?? []).length, 1);
+    seed('A', 'case-one');
+    turn('A', 'A-committed', 'completed', true);
+    await delay(4);
+    const anchor = turn('A', 'A-forbidden-by-anchor');
+    turn('A', 'A-inflight', 'queued');
+    const b = await fork('A', 'B', 'fork', anchor);
+    const c = await fork(b.id, 'C');
+    const d = await fork('A', 'D', 'side', anchor);
+    assert.equal(b.caseId, 'case-one');
+    assert.equal(c.forkedFromThreadId, b.id);
+    assert.equal(d.parentThreadId, 'A');
+    assert.equal(d.caseId, 'case-one');
+    assert.deepEqual(b.turns.map(t => t.items[0].text), ['A-committed']);
+    assert.deepEqual(b.turns[0].attachmentIds, ['synthetic-attachment']);
+    turn(b.id, 'B-only');
+    turn(c.id, 'C-only');
+    seed('OTHER-CASE', 'case-two', { parent_thread_id: 'A' });
+    turn('OTHER-CASE', 'forbidden-other-case-text');
+    seed('UNRELATED-SAME-CASE', 'case-one');
+    seed('LEGACY-NO-CASE', undefined, { parent_thread_id: 'A' });
+    const resumed = await api('/v1/sessions/' + c.id + '/resume-thread', 'POST', { mode: 'plan' });
+    const restored = await api(path(resumed.thread_id));
+    assert.equal(restored.caseId, 'case-one');
+    assert.equal(restored.mode, 'plan');
+    assert.ok(restored.turns.some(t => t.items.some(i => i.text === 'C-only')));
+    const ordinary = await api('/v1/threads', 'POST', { title: 'No arbitrary case', caseId: 'case-two' });
+    assert.equal(ordinary.caseId, undefined);
+    assert.equal((await fork(ordinary.id, 'Unassigned child')).caseId, undefined);
+    assert.equal((await fetch('http://127.0.0.1:' + runtime.address().port + '/v1/threads')).status, 401);
+
+    await openRenderer();
+    assert.deepEqual(renderer.boot.failed, []);
+    const slot = renderer.listFamilyEntries('sidebar.pages').filter(e => e.decl.key === 'workspace-branches');
+    assert.equal(slot.length, 1);
+    assert.equal(slot[0].decl.category, 'desktop');
+    assert.ok(renderer.document.querySelector('style[data-plugin="@juscite/dsh-workspace/client"]'));
+    assert.equal(active(), null);
+    await select('A');
+    await wait(() => node(c.id), 'real built slot thread C');
+    assert.ok(node('A').querySelector('button[aria-current=true]'));
+    assert.equal(node(d.id).querySelector('rect').getAttribute('fill'), 'none');
+    assert.equal(node('OTHER-CASE'), null);
+    assert.equal(node('UNRELATED-SAME-CASE'), null);
+    assert.equal(node('LEGACY-NO-CASE'), null);
+    const edge = (from, to) => edges().find(e => e.dataset.parentThreadId === from && e.dataset.childThreadId === to);
+    assert.ok(edge('A', b.id));
+    assert.ok(edge(b.id, c.id));
+    assert.ok(edge('A', d.id));
+    const pos = id => Object.fromEntries(['x', 'y', 'width', 'height'].map(k => [k, Number(node(id).querySelector('rect').getAttribute(k))]));
+    assert.ok(pos('A').y + pos('A').height < pos(b.id).y);
+    assert.ok(pos(b.id).y + pos(b.id).height < pos(c.id).y);
+    assert.ok(pos(b.id).x + pos(b.id).width < pos(d.id).x || pos(d.id).x + pos(d.id).width < pos(b.id).x);
+    for (const line of edges()) {
+      const points = line.getAttribute('points').split(' ').map(p => p.split(','));
+      assert.ok(points.slice(1).every(([x, y], i) => x === points[i][0] || y === points[i][1]));
+    }
+    await click(node(c.id).querySelector('button'));
+    await wait(() => active() === c.id && node(c.id)?.querySelector('button[aria-current=true]'), 'host selected C');
+    const blocks = () => JSON.stringify(renderer.useChatStore.getState().blocks);
+    assert.match(blocks(), /C-only/);
+    assert.doesNotMatch(blocks(), /B-only|forbidden-other-case-text|A-inflight|A-forbidden-by-anchor/);
+    assert.ok(trace.some(([method, p]) => method === 'GET' && p === path(c.id)));
+    assert.ok(!trace.some(([, p]) => p === path('OTHER-CASE')), 'tree never reads other-case details');
+    const traceBeforeFork = trace.length;
+    await click(button('新建分支'));
+    const eId = await wait(() => active() !== c.id && active(), 'host selected new E');
+    await wait(() => node(eId)?.querySelector('button[aria-current=true]'), 'E highlighted');
+    assert.ok(edge(c.id, eId));
+    assert.equal((await api(path(eId))).caseId, 'case-one');
+    assert.deepEqual(trace.slice(traceBeforeFork).filter(([m]) => m === 'POST'), [['POST', path(c.id) + '/fork']]);
+    assert.ok((await api(path('A'))).turns.some(t => t.items.some(i => i.text === 'A-forbidden-by-anchor')));
+    const sidebarThreads = async () => renderer.filterThreadsForSidebar((await api('/v1/threads')).threads, {
+      getThreadDetail: () => assert.fail('synthetic titled threads need no supplementary sidebar lookup'),
+    });
+    assert.ok(!(await sidebarThreads()).some(row => row.id === d.id));
+    await api(path(d.id), 'PATCH', { relation: 'primary' });
+    await click(button('刷新'));
+    await wait(() => node(d.id)?.dataset.relation === 'primary', 'D promoted');
+    assert.notEqual(node(d.id).querySelector('rect').getAttribute('fill'), 'none');
+    assert.ok((await sidebarThreads()).some(row => row.id === d.id));
+    assert.ok(edge('A', d.id));
+    const landed = Promise.withResolvers(), late = Promise.withResolvers();
+    holdFork = { landed: landed.resolve, release: late.promise };
+    await click(button('新建分支'));
+    const lateChild = await landed.promise;
+    await select('OTHER-CASE');
+    assert.equal(active(), 'OTHER-CASE');
+    await React.act(async () => { late.resolve(); await late.promise; });
+    assert.equal(active(), 'OTHER-CASE', 'late fork response must not override another case selection');
+    assert.equal((await api(path(lateChild.id))).caseId, 'case-one');
+
+    await renderer.close();
+    renderer = undefined;
+    await stopRuntime();
+    await rig.host.disposeAllAsync();
+    store.close();
+    store = openStore(data);
+    const bus = new EventBus(store);
+    replacementHost = new DshPluginHost({ dataDir: data, store, bus, gate: new ApprovalGate(store, bus),
+      userInputGate: new UserInputGate(), approvalPolicy: 'auto' });
+    const source = join(rig.repo, 'plugins/dsh-engine/workspace');
+    const manifest = join(rig.root, 'manifest.json');
+    writeFileSync(manifest, JSON.stringify({ version: 1, plugins: [{ source, disabled: true }] }));
+    const disabled = await replacementHost.mountFromManifest(manifest);
+    assert.ok(disabled.skipped.some(row => row.reason === 'manifest entry disabled:true'));
+    await startRuntime(replacementHost);
+    assert.deepEqual((await api('/v1/dsh/client-bundles')).bundles, []);
+    await openRenderer();
+    assert.equal(renderer.listFamilyEntries('sidebar.pages').length, 0);
+    assert.equal(renderer.document.querySelector('[aria-label="分支画布"]'), null);
+    assert.equal(renderer.document.querySelector('style[data-plugin]'), null);
+    await renderer.close();
+    renderer = undefined;
+    writeFileSync(manifest, JSON.stringify({ version: 1, plugins: [{ source }] }));
+    const enabled = await replacementHost.mountFromManifest(manifest);
+    assert.equal(enabled.started[0].status, 'started');
+    await openRenderer();
+    assert.equal(active(), null, 'existing host does not persist the previously opened thread');
+    await select(eId);
+    await wait(() => node(eId)?.querySelector('button[aria-current=true]'), 'persisted E highlighted after actual re-selection');
+    assert.ok(edge('A', b.id) && edge(b.id, c.id) && edge(c.id, eId));
+    assert.equal(node(d.id).dataset.relation, 'primary');
+
+    await delay(6);
+    for (let i = 0; i < 100; i++) seed('PAGE-' + i, 'case-other');
+    await delay(6);
+    const tail = await fork(eId, 'Page tail');
+    await select(tail.id);
+    await wait(() => node(tail.id), 'visible recent child with older parent outside page');
+    assert.match(renderer.document.body.textContent, /只显示最近 100 条/);
+    assert.match(renderer.document.body.textContent, /上级会话不在当前可见范围/);
+    assert.equal(edges().length, 0);
+    assert.equal(node(eId), null);
+    assert.ok(!trace.some(([, p]) => /PAGE-\d/.test(p)), 'no per-thread lookup outside the open case');
+    assert.deepEqual(trace.filter(([, p]) => p.endsWith('/compact')), [['POST', compactPath]],
+      'navigation/fork never opens a second compaction lifecycle');
+  } finally {
+    if (renderer) await renderer.close();
+    await stopRuntime();
+    if (replacementHost) await replacementHost.disposeAllAsync();
+    await rig.close();
+    store.close();
+  }
+});

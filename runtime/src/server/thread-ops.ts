@@ -194,6 +194,7 @@ function cloneThread(
     status: 'idle',
     mode: opts.mode ?? source.mode,
     workspace: opts.workspace ?? source.workspace,
+    case_id: source.case_id,
     model: source.model,
     relation: opts.relation,
     parent_thread_id: opts.parentThreadId ?? null,

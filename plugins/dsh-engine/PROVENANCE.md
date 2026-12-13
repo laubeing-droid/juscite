@@ -3318,3 +3318,8 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - [Open Legal Products Mike Workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1](https://github.com/open-legal-products/mike-workflows/tree/20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1) 的 `assistant-workflows/cp-checklist-draft/SKILL.md` 原样复制到 `packaging/assets-src/skills/cp-checklist-draft/SKILL.md`，同目录携带原 MIT LICENSE。各目录 `SOURCE.md` 登记独立来源。
 - `cases/contracts.js` 复用既有案件与交易合同库、审查技能查找和 Pi 回合，依方法资产新增三张子表。`cases/contract-reviews.js` 按 A0893 的输出约定自写，未复制 ms-word-addin 或 review-anchor 程序代码。单元格通过 legal 拥有者同一 `guardEntries` 与 `csvFormulaGuard`，表格外来文本禁用自产金额豁免。已确认义务经 Butler 既有 `tasks/derive` 按合同行与当前版本幂等关联。
 - `docs/index.js` 复用文书版本库、文书导出及现 worker 入口。`docx_worker.py` 接通横向新文档并与输出副本复用页面几何，`xlsx_worker.py` 增列显式文本输出与受限数据行高亮。
+
+## P13-W61 对话分支画布
+
+- doc-bridge 0.7.0（af35c33d57f2d559584040d1ab7b68596a7ed8c4）两件布局/连线原件的来源、唯一类型适配、AGPL-3.0-only 全文与原 NOTICE 见 workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/SOURCE.md 及同目录许可原件。
+- workspace/client/ConversationBranches.tsx 使用 Juscite 宿主 React、真实线程关系与现有切线程回调构建交互。来源端画布事件总线未引入。

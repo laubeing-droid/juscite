@@ -437,7 +437,7 @@ export function Workbench(): ReactElement {
             ))}
           </div>
         )}
-        <SlotOutlet slot="sidebar.pages" keyedValue={key} ownerProps={{ activeThreadId, navigationTarget: applicationPage === key ? navigationTarget : undefined, onNavigateApplication: setApplicationPage,
+        <SlotOutlet slot="sidebar.pages" keyedValue={key} ownerProps={{ activeThreadId, onSelectThread: openThread, navigationTarget: applicationPage === key ? navigationTarget : undefined, onNavigateApplication: setApplicationPage,
           onAskAgent: async (text: string) => {
             if (!useChatStore.getState().activeThreadId) {
               await useChatStore.getState().createThread()

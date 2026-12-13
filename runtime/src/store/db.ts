@@ -321,11 +321,11 @@ export function openStore(dataDir: string): Store {
         `INSERT INTO threads (id, title, status, mode, workspace, model, opencode_session,
                               relation, parent_thread_id, forked_from_thread_id, forked_from_title,
                               forked_at, forked_from_message_count, forked_from_turn_count,
-                              goal, todos, created_at, updated_at)
+                              goal, todos, case_id, created_at, updated_at)
          VALUES (@id, @title, @status, @mode, @workspace, @model, @opencode_session,
                  @relation, @parent_thread_id, @forked_from_thread_id, @forked_from_title,
                  @forked_at, @forked_from_message_count, @forked_from_turn_count,
-                 @goal, @todos, @created_at, @updated_at)`,
+                 @goal, @todos, @case_id, @created_at, @updated_at)`,
       ).run({
         workspace: null,
         model: null,
@@ -340,6 +340,7 @@ export function openStore(dataDir: string): Store {
         goal: null,
         todos: null,
         ...t,
+        case_id: t.case_id ?? null,
         created_at: ts,
         updated_at: ts,
       });

@@ -1,5 +1,6 @@
 /* Business settings remain in the existing workspace plugin. */
 import { registerVideoPage } from './video-client.js'
+import { ConversationBranches } from './ConversationBranches.tsx'
 /* P05-W16：法规深研页（A0307 界面；四开关/质量门缺口/replace 流式修正就绪）。 */
 import { registerResearchPage } from './research-client.js'
 /* P01-W61：语音输入族（A1045）与电子数据只读查看器（U0366）。组件源见各文件来源头。 */
@@ -1184,6 +1185,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-compliance',id:'workspace-compliance',scope:'application',category:'materials',label:'数据合规审查',order:6},props=>h(CompliancePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'case-intake',id:'case-intake',scope:'application',category:'cases',label:'智能录入建档',order:-5},props=>h(IntakePage,props))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-branches', id: 'workspace-branches', scope: 'application', category: 'desktop', label: '分支画布', order: 7 }, props => h(ConversationBranches, { key: props.activeThreadId, activeThreadId: props.activeThreadId, onSelectThread: props.onSelectThread }))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-home',id:'workspace-home',scope:'application',category:'desktop',label:'工作台首页',order:-10},props=>h(HomePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-backup',id:'workspace-backup',scope:'application',category:'desktop',settingsTab:true,label:'备份与恢复',order:30},props=>h(BackupPage,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '我的资料', order: 0 }, props => props.mode === 'stepup' ? h(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === 'access' ? h(AccessPanel) : h(Profile))

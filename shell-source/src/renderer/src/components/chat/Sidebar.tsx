@@ -286,7 +286,7 @@ export function Sidebar({
       {showPluginPage ? (
         /* 批4-01 SLOT-3 页体：插件整页内容组件（keyed by decl.key） */
         <div data-slot-page="" className="ds-no-drag flex min-h-0 flex-1 flex-col px-2 pt-1">
-          <SlotOutlet slot="sidebar.pages" keyedValue={pluginPageId ?? undefined} ownerProps={{ activeThreadId }} />
+          <SlotOutlet slot="sidebar.pages" keyedValue={pluginPageId ?? undefined} ownerProps={{ activeThreadId, onSelectThread }} />
         </div>
       ) : connectPhoneSidebarOpen ? (
         <ConnectPhoneSidebarPanel
