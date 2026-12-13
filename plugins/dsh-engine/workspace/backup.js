@@ -1,4 +1,7 @@
 /** #161/#164: backup jobs on the existing workspace plugin and owned stores. */
+import { createSyncHub, createWebDavAdapter, savePreferences } from './backup-sync.js'
+import { createMaintenanceService } from './maintenance.js'
+import { statSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -343,6 +346,13 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   const stateDir = join(dataDir, 'backup-jobs')
   const rollbackDirectory = join(dataDir, 'rollback-points')
   const live = new Map()
+  const exitFile = join(stateDir,'exit.json')
+  const settings = () => existsSync(exitFile) ? JSON.parse(readFileSync(exitFile,'utf8')) : {enabled:false}
+  const save = value => {
+    mkdirSync(stateDir,{recursive:true})
+    savePreferences(exitFile,value)
+    return value
+  }
   const captureStores = (shellSettingsSnapshot, owner = requestOwner, mcpSettingsSnapshot) => (manifestPath || process.env.JUSCITE_PLUGINS_MANIFEST)
     ? collectBackupAssets({ dataDir, manifestPath, shellSettingsSnapshot, mcpSettingsSnapshot, requestOwner: owner, baseStores: stores })
     : Promise.resolve(stores)
@@ -397,6 +407,27 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
     stores,
     captureStores,
     rollbackDirectory,
+    stateDir,
+    get exitEnabled() { return settings().enabled === true },
+    settings,
+    enableExitBackup(enabled,dir = settings().dir) {
+      if (typeof enabled !== 'boolean' || enabled && (!isAbsolute(dir || '') || !statSync(dir).isDirectory())) throw errorOf('invalid_request','请选择备份目录。')
+      return save({ ...settings(), enabled, dir: enabled ? realpathSync(dir) : undefined })
+    },
+    recordExit(result) {
+      save({ ...settings(), last:{...result,at:new Date().toISOString()} })
+      return result
+    },
+    current: () => live.values().next().value?.job,
+    async waitForIdle(timeoutMs=30000) {
+      let timer
+      try {
+        return await Promise.race([
+          Promise.all([...live.values()].map(h => h.done)).then(() => ({waited:true})),
+          new Promise(resolve => { timer=setTimeout(() => resolve({waited:false}),timeoutMs) }),
+        ])
+      } finally { clearTimeout(timer) }
+    },
     export(params = {}, owner) {
       if (params.outputDirectory !== undefined && (typeof params.outputDirectory !== 'string' || !isAbsolute(params.outputDirectory))) {
         throw errorOf('invalid_request', '备份输出目录须使用绝对路径。')
@@ -440,14 +471,54 @@ export function createBackupService({ dataDir, documentsDir, python, stores = ba
   }
 }
 
+const exiting = new WeakMap()
+export async function runExitBackup(service,{authorized=false,timeoutMs=30000,owner,...snapshots}={}) {
+  if (!authorized || !service.exitEnabled) return {triggered:false}
+  if (exiting.has(service)) return exiting.get(service)
+  const run = async () => {
+    const previous = service.current()
+    let id = previous?.id
+    try {
+      const dir = service.settings().dir
+      if (!previous) {
+        if (!dir || realpathSync(dir)!==dir || !statSync(dir).isDirectory()) throw errorOf('backup_directory_missing','备份目录不可用')
+        id = service.export({...snapshots,outputDirectory:dir},owner).job
+      }
+      const {waited} = await service.waitForIdle(timeoutMs)
+      if (!waited && !previous && service.current()?.id === id) service.cancel(id)
+      const {job} = service.status(id)
+      const completed = waited && job.operation === 'export' && job.status === 'completed'
+      return service.recordExit({triggered:!previous,reused:!!previous,completed,job:id,
+        error:completed ? undefined : !waited ? 'backup_exit_timeout' : job.code || 'backup_exit_incomplete'})
+    } catch (error) {
+      return service.recordExit({triggered:!previous,completed:false,error:error.code || 'backup_exit_failed'})
+    }
+  }
+  const pending = run()
+  exiting.set(service,pending)
+  try { return await pending } finally { exiting.delete(service) }
+}
+
 export function mountBackupRoutes(ctx, options = {}) {
   let service
   const getService = () => service ??= createBackupService({ dataDir: process.env.JUSCITE_DATA_DIR, ...options })
-  ctx.effect(() => () => service?.dispose())
-  const route = (suffix, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
-    path: `/api/juscite-workspace/backup/${suffix}`, methods, requestBody: 'buffered',
+  let sync
+  const getSync = () => {
+    const s = getService()
+    mkdirSync(s.stateDir,{recursive:true})
+    return sync ??= createSyncHub({dir:s.stateDir,keychain:ctx.keychain,getArchive:id=>s.status(id).job,
+      adapter:createWebDavAdapter({fetch:options.fetchExternal})})
+  }
+  const maintenance = createMaintenanceService({ dataDir:process.env.JUSCITE_DATA_DIR,busy:options.busy })
+  ctx.effect(() => async () => { await sync?.run('cancel'); await service?.dispose() })
+  const route = (suffix, methods, handler, restricted=false) => ctx.effect(() => ctx.connection.fetch.register({
+    path: `/api/juscite-workspace/${suffix.startsWith('maintenance') ? '' : 'backup/'}${suffix}`, methods, requestBody: 'buffered',
     async fetch(request) {
       try {
+        if (restricted) {
+          const identity = await options.access?.authorizeRequest(request)
+          if (!identity?.ok || !identity.authenticated || !identity.localOwner) throw errorOf('backup_login_required','请使用本机所有者登录。',403)
+        }
         const result = await handler(getService(), request)
         return Response.json(result, { status: ['export', 'prepare'].includes(suffix) ? 202 : 200 })
       } catch (error) {
@@ -461,4 +532,20 @@ export function mountBackupRoutes(ctx, options = {}) {
   route('status', ['GET', 'HEAD'], (s, r) => s.status(new URL(r.url).searchParams.get('job') || ''))
   route('cancel', ['POST'], async (s, r) => s.cancel((await r.json()).job))
   route('rollback', ['GET', 'HEAD'], s => s.rollbacks())
+  route('exit-config',['GET','POST'],async (s,r) => {
+    if (r.method === 'POST') {
+      const {enabled,dir} = await r.json()
+      s.enableExitBackup(enabled,dir)
+    }
+    return {ok:true,...s.settings()}
+  },true)
+  route('exit',['POST'],async (s,r) => {
+    const {shellSettingsSnapshot,mcpSettingsSnapshot} = await r.json()
+    return {ok:true,...await runExitBackup(s,{authorized:true,timeoutMs:27500,owner:backupRequestOwner(r),shellSettingsSnapshot,mcpSettingsSnapshot})}
+  },true)
+  route('sync/config',['GET','POST'],async (_,r) => r.method === 'GET' ? getSync().status() : getSync().run('config',await r.json()),true)
+  for (const action of ['list','upload','download','cancel'])
+    route('sync/'+action,['POST'],async (_,r) => getSync().run(action,await r.json()),true)
+  route('maintenance',['GET'],() => maintenance.getDiskUsage(),true)
+  route('maintenance/clean',['POST'],async (_,r) => maintenance.cleanCache((await r.json()).id),true)
 }

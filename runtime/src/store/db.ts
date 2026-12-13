@@ -263,51 +263,55 @@ function parseEventRows(rows: { payload: string }[], what: string): RuntimeEvent
 export function openStore(dataDir: string): Store {
   mkdirSync(dataDir, { recursive: true });
   const db = new Database(join(dataDir, 'juscite.db'));
-  db.pragma('journal_mode = WAL');
-  db.exec(SCHEMA);
-  // threads created before the opencode_session column (A1 session continuity,
-  // improvement-log 2026-11-15): add it in place for pre-existing databases
   try {
-    db.exec(`ALTER TABLE threads ADD COLUMN opencode_session TEXT`);
-  } catch {
-    /* column already exists */
-  }
-  // A4 会话管理 columns (B2): goal/todos/fork lineage on threads created
-  // before this build - same in-place pattern as opencode_session above
-  for (const col of [
-    // A9 计划模式: per-turn effective mode + the reserved plan context
-    `ALTER TABLE turns ADD COLUMN mode TEXT`,
-    `ALTER TABLE turns ADD COLUMN gui_plan TEXT`,
-    // #165 S4.1（方案 §3.4 ①）：排队接纳的最少提交态——稳定请求 ID（幂等接纳）
-    // 与模型选择随回合行持久（重启后接纳记录仍可返回/恢复）
-    `ALTER TABLE turns ADD COLUMN client_request_id TEXT`,
-    `ALTER TABLE turns ADD COLUMN model TEXT`,
-    `ALTER TABLE threads ADD COLUMN relation TEXT`,
-    `ALTER TABLE threads ADD COLUMN parent_thread_id TEXT`,
-    `ALTER TABLE threads ADD COLUMN forked_from_thread_id TEXT`,
-    `ALTER TABLE threads ADD COLUMN forked_from_title TEXT`,
-    `ALTER TABLE threads ADD COLUMN forked_at TEXT`,
-    `ALTER TABLE threads ADD COLUMN forked_from_message_count INTEGER`,
-    `ALTER TABLE threads ADD COLUMN forked_from_turn_count INTEGER`,
-    `ALTER TABLE threads ADD COLUMN goal TEXT`,
-    `ALTER TABLE threads ADD COLUMN todos TEXT`,
-    // C3 剩余·乙批 M11 chats:setCase（port-plan §5.3 M11「PATCH /v1/threads/:id
-    // 新增可选字段 caseId」）：会话↔案件关联列，同幂等 ALTER 模式
-    `ALTER TABLE threads ADD COLUMN case_id TEXT`,
-  ]) {
-    try {
-      db.exec(col);
-    } catch {
-      /* column already exists */
+    db.pragma('journal_mode = WAL');
+    db.exec('BEGIN IMMEDIATE');
+    const old = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+    if (old.length) {
+      db.prepare('SELECT id,title,status,mode,workspace,model,created_at,updated_at FROM threads LIMIT 0');
+      db.prepare('SELECT id,thread_id,status,error,created_at,updated_at FROM turns LIMIT 0');
     }
-  }
+    db.exec(SCHEMA);
+    for (const col of [
+      `ALTER TABLE threads ADD COLUMN opencode_session TEXT`,
+      // A9 计划模式: per-turn effective mode + the reserved plan context
+      `ALTER TABLE turns ADD COLUMN mode TEXT`,
+      `ALTER TABLE turns ADD COLUMN gui_plan TEXT`,
+      // #165 S4.1（方案 §3.4 ①）：排队接纳的最少提交态——稳定请求 ID（幂等接纳）
+      // 与模型选择随回合行持久（重启后接纳记录仍可返回/恢复）
+      `ALTER TABLE turns ADD COLUMN client_request_id TEXT`,
+      `ALTER TABLE turns ADD COLUMN model TEXT`,
+      `ALTER TABLE threads ADD COLUMN relation TEXT`,
+      `ALTER TABLE threads ADD COLUMN parent_thread_id TEXT`,
+      `ALTER TABLE threads ADD COLUMN forked_from_thread_id TEXT`,
+      `ALTER TABLE threads ADD COLUMN forked_from_title TEXT`,
+      `ALTER TABLE threads ADD COLUMN forked_at TEXT`,
+      `ALTER TABLE threads ADD COLUMN forked_from_message_count INTEGER`,
+      `ALTER TABLE threads ADD COLUMN forked_from_turn_count INTEGER`,
+      `ALTER TABLE threads ADD COLUMN goal TEXT`,
+      `ALTER TABLE threads ADD COLUMN todos TEXT`,
+      // C3 剩余·乙批 M11 chats:setCase（port-plan §5.3 M11「PATCH /v1/threads/:id
+      // 新增可选字段 caseId」）：会话↔案件关联列，同幂等 ALTER 模式
+      `ALTER TABLE threads ADD COLUMN case_id TEXT`,
+    ]) {
+      try {
+        db.exec(col);
+      } catch (error) {
+        if (!(error instanceof Error && /^duplicate column name:/i.test(error.message))) throw error;
+      }
+    }
 
-  // R2 迁移序修复（#165 终验冻结项②）：idx_turns_request 引用 client_request_id
-  // 列，而该列在 pre-S4.1 库（0.2.0 时代 turns）须先经上方 ALTER 幂等补列才存在
-  // ——索引创建必须位于 ALTER 循环之后，否则升级库打开即炸
-  // （SqliteError: no such column: client_request_id，见批E 终验
-  // final-accept/logs/upgrade-defect.txt）。全新库 SCHEMA 已带该列，此处幂等。
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_turns_request ON turns(thread_id, client_request_id);`);
+    // R2 迁移序修复（#165 终验冻结项②）：idx_turns_request 引用 client_request_id
+    // 列，而该列在 pre-S4.1 库（0.2.0 时代 turns）须先经上方 ALTER 幂等补列才存在
+    // ——索引创建必须位于 ALTER 循环之后，否则升级库打开即炸
+    // （SqliteError: no such column: client_request_id，见批E 终验
+    // final-accept/logs/upgrade-defect.txt）。全新库 SCHEMA 已带该列，此处幂等。
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_turns_request ON turns(thread_id, client_request_id);`);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.close();
+    throw Object.assign(new Error(String(error), { cause: error }), { code: 'backup_restore_failed' });
+  }
 
   const now = () => Date.now();
   const rowToThread = (r: any): ThreadRecord => ({ ...r });

@@ -3754,3 +3754,13 @@ authority_source_providers/agentic_web_locator_provider.py 的 _run_agent 方法
 - A1162：case-ref 231b281ae50d01828acc7bc07cee4f50664584f9（PolyForm-Noncommercial-1.0.0），原声明与来源见 cases/upstream/case-ref-profile。核对字段和行为，沿既有 extraction.js 独立编写，未引入原程序或原提示词。
 - A0320：open-legal-products/mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1（MIT），方法全文与声明见 packaging/assets-src/skills/gdpr-records-of-processing。沿 cases/compliance.js 现有业务挂载扩展登记。
 - A0327：anthropics/diligence 4a6c651889c97cc9140580363c73e0eb17379c2b（Apache-2.0），五模式方法见 packaging/assets-src/skills/transaction_workflows/references/entity-compliance.md。改动与原许可见同目录 SOURCE.md 和 LICENSE.txt。实体登记使用 cases/entity-compliance.js 和本地表格解析脚本。
+
+## P13-W15 备份与恢复
+
+doc-bridge（https://github.com/QAyong/doc-bridge，0.7.0，af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0），原目录无单独许可，仓根 LICENSE、NOTICE 原样存于 workspace/upstream/doc-bridge/backup-sync/LICENSE.txt 和 NOTICE。2026-12-13 复制后适配与整合如下。
+
+- apps/buddy/platform/sync/SyncAdapter.ts 的 readLimitedResponse 用于有上限的目录响应，归档流式读写。
+- apps/buddy/platform/sync/WebDavAdapter.ts 的 WebDavAdapter 及 apps/buddy/electron/main/sync/SyncHub.ts 的互斥、取消、传输错误处理接入 workspace/backup-sync.js。改为 JS、注入 W10 固定地址运输及本机密钥接口，限定专有 backups/ 目录，临时对象经 MOVE 发布，复用本机完整归档。
+- 沿用 W10 的 workspace/web-network.mjs，仅受控 WebDAV 读档使用流响应。外发授权、HTTPS、私网隔离仍有效。
+- doc-worker 无许可，未复制原件。workspace/maintenance.js 独立依现 video.js、video/adapters.js、video/main/services/video/videoDigestCache.js 明确路径和文件格式实现。退出、迁移及恢复沿 Juscite 原逻辑扩展。
+- 保留 AGPL-3.0 义务，分发与网络服务前核实许可及相应源码提供安排。

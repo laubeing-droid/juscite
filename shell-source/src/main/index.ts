@@ -860,10 +860,15 @@ if (!app.requestSingleInstanceLock()) {
     quitPending = true; isQuitting = true;
     logs.append({ category: 'boot', message: 'quit requested: waiting for native maintenance' });
     void (async () => {
-      try { await maintenance.close(); }
+      let closed = false;
+      try { await maintenance.close(); closed = true; }
       catch (error) { logs.append({ category: 'backup', message: error instanceof Error ? error.message : 'backup_operation_failed' }); }
       logs.append({ category: 'boot', message: 'quit: native maintenance closed; joining runtime boot' });
       await runtimeBoot;
+      if (closed) {
+        try { logs.append({ category: 'backup', message: await maintenance.runExitBackup() }); }
+        catch { logs.append({ category: 'backup', message: 'backup_exit_failed' }); }
+      }
       logs.append({ category: 'boot', message: 'quit: runtime boot joined; stopping runtime' });
       await runtime.stop();
       logs.append({ category: 'boot', message: 'quit: runtime stopped; closing application' });

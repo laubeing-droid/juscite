@@ -5840,6 +5840,87 @@ async function backupAction(payload2) {
   }
   return reply.result;
 }
+function BackupSettings({ button: button6, directory, chooseDirectory, job, restore }) {
+  const [exit, setExit] = useState12({}), [dav, setDav] = useState12({}), [items, setItems] = useState12([]);
+  const [busy, setBusy] = useState12(false), [message, setMessage] = useState12("");
+  const request5 = (path, body) => homeRequest("juscite-workspace/backup/" + path, body);
+  const refresh = async () => {
+    setExit(await request5("exit-config"));
+    setDav(await request5("sync/config"));
+  };
+  useEffect13(() => {
+    refresh().catch(() => setMessage("\u8BF7\u4F7F\u7528\u672C\u673A\u6240\u6709\u8005\u8D26\u53F7\u767B\u5F55\u540E\u8BBE\u7F6E\u3002"));
+  }, []);
+  const act = (path, body) => async () => {
+    setBusy(true);
+    setMessage("\u5904\u7406\u4E2D\u2026");
+    try {
+      const result = await request5(path, body);
+      if (result.archivePath) restore(result.archivePath);
+      if (path === "sync/config") setItems([]);
+      if (result.items) setItems(result.items);
+      await refresh();
+      setMessage(result.archivePath ? "\u5F52\u6863\u5DF2\u4E0B\u8F7D\uFF0C\u8BF7\u5728\u4E0A\u65B9\u6821\u9A8C\u540E\u518D\u786E\u8BA4\u6062\u590D\u3002" : "\u64CD\u4F5C\u5B8C\u6210");
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const field2 = (key2, label, type = "text") => h8("label", null, label, h8("input", { type, value: dav[key2] || "", disabled: busy, autoComplete: "off", onChange: (e) => setDav({ ...dav, dirty: true, [key2]: e.target.value }) }));
+  const ready = dav.state === "ready" && !busy && !dav.dirty;
+  const upload = job?.operation === "export" && job.status === "completed" ? job.id : exit.last?.completed ? exit.last.job : null;
+  return h8(
+    "section",
+    { className: "juscite-backup-card" },
+    h8("h2", null, "\u9000\u51FA\u65F6\u81EA\u52A8\u5907\u4EFD \xB7 " + (exit.enabled ? "\u5DF2\u542F\u7528" : "\u5173\u95ED")),
+    h8("p", null, exit.dir || "\u4EC5\u5728\u672C\u673A\u4FDD\u5B58\uFF0C\u4E0D\u81EA\u52A8\u4E0A\u4F20\u3002"),
+    button6("\u9009\u62E9\u5907\u4EFD\u76EE\u5F55", chooseDirectory, { disabled: busy }),
+    directory && h8("p", null, "\u5F85\u4FDD\u5B58\u76EE\u5F55 \xB7 " + directory),
+    button6("\u542F\u7528\u5E76\u4FDD\u5B58\u76EE\u5F55", act("exit-config", { enabled: true, dir: directory }), { disabled: busy || !directory }),
+    exit.enabled && button6("\u5173\u95ED\u9000\u51FA\u5907\u4EFD", act("exit-config", { enabled: false }), { disabled: busy }),
+    exit.last && h8("p", null, "\u4E0A\u6B21\u9000\u51FA \xB7 " + exit.last.at + " \xB7 " + (exit.last.completed ? "\u5B8C\u6210" : exit.last.error)),
+    h8("h2", null, "WebDAV \xB7 " + ({ disabled: "\u5DF2\u5173\u95ED", ready: "\u51ED\u636E\u5DF2\u4FDD\u5B58", missing: "\u51ED\u636E\u7F3A\u5931", unavailable: "\u51ED\u636E\u4E0D\u53EF\u7528" }[dav.state] || "\u672A\u77E5")),
+    h8("p", null, "\u624B\u52A8\u4E0A\u4F20\u4F1A\u628A\u5B8C\u6574\u5F52\u6863\u53D1\u9001\u5230\u5DF2\u4FDD\u5B58\u7684\u670D\u52A1\uFF0C\u8BF7\u6838\u5BF9\u76EE\u6807\u5E76\u786E\u8BA4\u5DF2\u83B7\u6388\u6743\u3002\u4E0A\u6B21\u540C\u6B65 \xB7 " + (dav.lastSync || "\u6682\u65E0")),
+    h8("div", { className: "juscite-backup-row" }, field2("endpoint", "HTTPS \u5730\u5740"), field2("directory", "\u76EE\u5F55"), field2("username", "\u7528\u6237\u540D"), field2("password", "\u5BC6\u7801", "password")),
+    button6("\u542F\u7528\u5E76\u4FDD\u5B58 WebDAV", act("sync/config", { ...dav, enabled: true }), { disabled: busy }),
+    dav.enabled && button6("\u5173\u95ED\u5E76\u6E05\u9664\u51ED\u636E", act("sync/config", { enabled: false }), { disabled: busy }),
+    button6("\u4E0A\u4F20\u6700\u8FD1\u5DF2\u5B8C\u6210\u7684\u5907\u4EFD", act("sync/upload", { job: upload }), { disabled: !ready || !upload }),
+    button6("\u5217\u51FA\u8FDC\u7AEF\u5F52\u6863", act("sync/list", {}), { disabled: !ready }),
+    button6("\u53D6\u6D88\u540C\u6B65", () => request5("sync/cancel", {}).catch((e) => setMessage(e.message)), { disabled: !busy && !dav.busy }),
+    items.map((key2) => h8("p", { key: key2 }, key2, button6("\u4E0B\u8F7D\u4EE5\u6062\u590D", act("sync/download", { key: key2 }), { disabled: !ready }))),
+    h8("p", { role: "status" }, message)
+  );
+}
+function DiskMaintenance() {
+  const [items, setItems] = useState12([]), [message, setMessage] = useState12(""), [results, setResults] = useState12({});
+  const run = async (id) => {
+    try {
+      if (id) {
+        const { item } = await homeRequest("juscite-workspace/maintenance/clean", { id });
+        setResults((prev) => ({ ...prev, [id]: item }));
+      }
+      setItems((await homeRequest("juscite-workspace/maintenance")).items);
+      setMessage("");
+    } catch (error) {
+      setMessage(error.message);
+    }
+  };
+  return h8(
+    "section",
+    { className: "juscite-home-card" },
+    h8("h2", null, "\u78C1\u76D8\u7EF4\u62A4"),
+    h8("button", { type: "button", className: "juscite-home-button", onClick: () => run() }, "\u6D4B\u91CF\u7F13\u5B58\u5360\u7528"),
+    items.map(({ id, name, bytes, reason }) => h8(
+      "p",
+      { key: id },
+      name + " \xB7 " + (bytes === "unknown" ? "unknown \xB7 " + reason : bytes + " B"),
+      h8("button", { type: "button", className: "juscite-home-button", onClick: () => run(id) }, "\u6E05\u7406\u6B64\u9879"),
+      results[id] && h8("span", { style: { color: { cleaned: "#17804a", skipped: "#b27912", failed: "#ca403c" }[results[id].state] } }, results[id].state + " " + (results[id].reason || ""))
+    )),
+    message && h8("p", { role: "status" }, message)
+  );
+}
 function BackupPage({ mode } = {}) {
   const recovery = mode === "recovery", [maintenance, setMaintenance] = useState12(null), [stateError, setStateError] = useState12(""), [busy, setBusy] = useState12(false), [error, setError] = useState12(""), [notice, setNotice] = useState12(""), [loginRequired, setLoginRequired] = useState12(false);
   const [archive, setArchive] = useState12(""), [restoreMode, setRestoreMode] = useState12("merge"), [directory, setDirectory] = useState12(""), [jobId, setJobId] = useState12(() => localStorage.getItem("juscite.backup.jobId") || ""), [job, setJob] = useState12(null), [prepared, setPrepared] = useState12(null), [points, setPoints] = useState12([]), [confirmation, setConfirmation] = useState12(null), [consent, setConsent] = useState12(false);
@@ -6059,6 +6140,11 @@ function BackupPage({ mode } = {}) {
           setConfirmation(null);
         } }, h8("option", { value: "merge" }, "\u5408\u5E76\uFF1A\u53EA\u8865\u7F3A\u5931\u8D44\u6599"), h8("option", { value: "replace" }, "\u66FF\u6362\uFF1A\u5148\u7559\u56DE\u6EDA\u70B9\u518D\u6062\u590D"))), h8("p", null, restoreMode === "merge" ? "\u5408\u5E76\u4FDD\u7559\u672C\u673A\u5DF2\u6709\u8BB0\u5F55\u4E0E\u539F\u4EF6\uFF0C\u53EA\u8865\u7F3A\u9879\u3002" : "\u66FF\u6362\u4F1A\u66F4\u65B0\u5F53\u524D\u4E1A\u52A1\u8D44\u6599\uFF0C\u6267\u884C\u524D\u5148\u521B\u5EFA\u5B8C\u6574\u56DE\u6EDA\u70B9\u3002"), button6("\u6821\u9A8C\u5E76\u9884\u89C8", () => begin("prepare"), { disabled: !available || working || !archive, className: "juscite-backup-button primary" }))
       ),
+      available && h8(BackupSettings, { button: button6, directory, chooseDirectory, job, restore: (path) => {
+        setArchive(path);
+        setPrepared(null);
+        setConfirmation(null);
+      } }),
       job && h8("section", { className: "juscite-backup-card", "aria-label": "\u5907\u4EFD\u4F5C\u4E1A" }, h8("header", { className: "juscite-backup-row" }, h8("h2", null, (job.operation === "prepare" ? "\u5F52\u6863\u6821\u9A8C" : "\u5907\u4EFD\u5BFC\u51FA") + " \xB7 " + (jobLabels[job.status] || "\u72B6\u6001\u672A\u786E\u8BA4")), job.status === "running" && button6("\u53D6\u6D88\u4F5C\u4E1A", cancel, { disabled: busy || maintenance?.busy })), failed && h8("p", { role: "alert", className: "juscite-backup-error" }, job.status === "interrupted" ? "\u4E0A\u6B21\u4F5C\u4E1A\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u51FA\u6216\u91CD\u65B0\u6821\u9A8C\uFF1B\u672A\u6267\u884C\u6062\u590D\u3002" : backupMessages[job.code] || "\u4F5C\u4E1A\u672A\u5B8C\u6210\uFF0C\u9519\u8BEF\u4EE3\u7801\uFF1A" + (job.code || "backup_operation_failed")), completed && job.operation === "export" && h8(React5.Fragment, null, h8("p", null, "\u5F52\u6863\u5DF2\u5B8C\u6210\u3002" + (Number.isInteger(job.result?.files) ? " \u5171 " + job.result.files + " \u4E2A\u5F52\u6863\u6761\u76EE\u3002" : "")), h8("label", null, "\u5F52\u6863\u4F4D\u7F6E", h8("input", { readOnly: true, value: job.result?.archive || "" }))), completed && job.operation === "prepare" && h8("p", null, ready ? "\u6821\u9A8C\u901A\u8FC7\uFF0C\u53EF\u4EE5\u6838\u5BF9\u4EE5\u4E0B\u9884\u89C8\u3002" : "\u6821\u9A8C\u4F5C\u4E1A\u5DF2\u5B8C\u6210\uFF1B\u8BF7\u91CD\u65B0\u9009\u62E9\u5E76\u6821\u9A8C\u5F52\u6863\uFF0C\u4EE5\u786E\u8BA4\u5F53\u524D\u6062\u590D\u6765\u6E90\u3002")),
       ready && h8("section", { className: "juscite-backup-card", "aria-label": "\u6062\u590D\u9884\u89C8" }, h8("h2", null, "\u6062\u590D\u9884\u89C8"), h8("p", null, "\u5DF2\u6821\u9A8C\u7684\u5F52\u6863\uFF1A" + prepared.archivePath), h8("p", null, "\u6267\u884C\u65B9\u5F0F\uFF1A" + (prepared.mode === "merge" ? "\u5408\u5E76\uFF0C\u53EA\u8865\u7F3A\u9879" : "\u66FF\u6362\uFF0C\u6267\u884C\u524D\u5148\u7559\u56DE\u6EDA\u70B9")), h8("p", null, "\u786E\u8BA4\u540E\u5C06\u6682\u505C\u672C\u673A\u4E1A\u52A1\u670D\u52A1\uFF0C\u4FDD\u7559\u6267\u884C\u524D\u56DE\u6EDA\u70B9\uFF0C\u6062\u590D\u8D44\u6599\u5E76\u5E94\u7528\u53EF\u6062\u590D\u7684\u516C\u5171\u914D\u7F6E\uFF0C\u518D\u91CD\u65B0\u542F\u52A8\u3002\u5F53\u524D\u51ED\u636E\u3001\u6570\u636E\u6839\u4E0E\u5B89\u88C5\u6765\u6E90\u4E0D\u4F1A\u4ECE\u5F52\u6863\u66FF\u6362\u3002"), button6("\u6838\u5BF9\u5E76\u51C6\u5907\u6062\u590D", () => ask({ action: "apply", archivePath: prepared.archivePath, mode: prepared.mode }), { disabled: working || !available, className: "juscite-backup-button primary" })),
       h8("section", { className: "juscite-backup-card", "aria-label": "\u6700\u8FD1\u56DE\u6EDA\u70B9" }, h8("header", { className: "juscite-backup-row" }, h8("h2", null, "\u6700\u8FD13\u4E2A\u56DE\u6EDA\u70B9"), button6("\u5237\u65B0\u56DE\u6EDA\u70B9", () => {
@@ -7025,6 +7111,7 @@ function HomePage({ activeThreadId, openDraftThread, onNavigateApplication, navi
     ),
     error && h8("p", { role: "alert", className: "juscite-home-error" }, error),
     notice && h8("p", { role: "status" }, notice),
+    !expired && h8(DiskMaintenance),
     expired && h8(
       "section",
       { role: "alert", "data-access-expired": "", className: "juscite-home-card", style: { marginBottom: 18, borderColor: "var(--ds-warning)" } },

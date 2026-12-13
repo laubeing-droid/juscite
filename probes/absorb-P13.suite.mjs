@@ -8203,3 +8203,230 @@ section('P13-W12','产物交付、材料版本、跨案及工具目录',async()=
     await rig.close()
   }
 })
+
+section('P13-W15','退出归档、旧库迁移、WebDAV 传输及逐项维护',async()=>{
+  const assert = (await import('node:assert/strict')).default
+  const { createRequire } = await import('node:module')
+  const fs = await import('node:fs')
+  const { join } = await import('node:path')
+  const { createServer } = await import('node:http')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { runExitBackup, createBackupService, runBackupWorker } = await import('../plugins/dsh-engine/workspace/backup.js')
+  const { createSyncHub,createWebDavAdapter } = await import('../plugins/dsh-engine/workspace/backup-sync.js')
+  const { createMaintenanceService } = await import('../plugins/dsh-engine/workspace/maintenance.js')
+  const { guardedBackupFetch } = await import('../plugins/dsh-engine/workspace/web-network.mjs')
+  const rig = await absorbRig({prefix:'u15-',plugins:['workspace'],domain:'workspace'})
+  const {root,repo}=rig
+  let dav,service
+  try {
+    const runtime=createRequire(join(repo,'runtime/package.json')), Database=runtime('better-sqlite3')
+    const {buildSync}=createRequire(join(repo,'shell-source/package.json'))('esbuild')
+    function load(entry) {
+      const outfile=join(root,entry.split('/').at(-1)+'.cjs')
+      buildSync({entryPoints:[join(repo,entry)],outfile,bundle:true,platform:'node',format:'cjs',
+        external:['better-sqlite3'],banner:{js:'const runtimeRequire=require("node:module").createRequire('+JSON.stringify(join(repo,'runtime/package.json'))+');'}})
+      fs.writeFileSync(outfile,fs.readFileSync(outfile,'utf8').replaceAll('require("better-sqlite3")','runtimeRequire("better-sqlite3")'))
+      return runtime(outfile)
+    }
+    const {openStore}=load('runtime/src/store/db.ts')
+    const {importLegacyOpencodeSession}=load('runtime/src/store/opencode-legacy.ts')
+    const {createBackupBridge}=load('shell-source/src/main/backup-bridge.ts')
+    let cookie=''
+    const route=(name,body)=>{
+      const path='/api/juscite-workspace/'+name
+      return rig.host.connectionFetchResolve(path).fetch(new Request(rig.base+path,{headers:{cookie,'content-type':'application/json'},
+        method:body?'POST':'GET',body:body&&JSON.stringify(body)}))
+    }
+    assert.equal((await route('backup/exit',{})).status,403)
+    assert.equal((await route('maintenance')).status,403)
+    const login=await route('access/setup',{username:'chief',password:'synthetic-pass-123',confirmPassword:'synthetic-pass-123'})
+    assert.equal(login.status,200)
+    cookie=login.headers.get('set-cookie').split(';')[0]
+    const call=async(...args)=>{const r=await route(...args);const value=await r.json();assert.equal(r.status,200,JSON.stringify(value));return value}
+    assert.equal((await call('backup/exit-config')).enabled,false)
+    assert.equal((await call('backup/sync/config')).state,'disabled')
+    assert.equal((await call('maintenance')).items.length,2)
+    assert.equal((await call('maintenance/clean',{id:'cases'})).item.state,'skipped')
+    const output=join(root,'output')
+    fs.mkdirSync(output)
+    await call('backup/exit-config',{enabled:true,dir:output})
+    const bridge=createBackupBridge({dataDir:process.env.JUSCITE_DATA_DIR,pluginRoot:join(repo,'plugins/dsh-engine/workspace'),
+      getSettings:()=>({password:'remove-me'}),runtime:{request:async(path,method,body,signal)=>{
+        assert(signal instanceof AbortSignal)
+        assert(!body?.includes('remove-me'))
+        const response=await route(path.split('juscite-workspace/')[1],body&&JSON.parse(body))
+        return {ok:response.ok,status:response.status,body:await response.text()}
+      }}})
+    await bridge.close()
+    assert.equal(await bridge.runExitBackup(),'backup_exit_completed')
+    assert.equal((await call('backup/exit-config')).last.completed,true)
+    await call('backup/exit-config',{enabled:false})
+    assert.equal(await bridge.runExitBackup(),'backup_exit_skipped')
+    const db=(path,sql)=>{
+      const handle=new Database(path)
+      try { return sql.startsWith('SELECT')?handle.prepare(sql).get():void handle.exec(sql) } finally {handle.close()}
+    }
+    const dataDir=join(root,'old'),session=join(dataDir,'juscite.db'),docs=join(dataDir,'documents.db')
+    fs.mkdirSync(dataDir)
+    db(session,"CREATE TABLE threads(id TEXT PRIMARY KEY,title,status,mode,workspace,model,created_at,updated_at);INSERT INTO threads VALUES('T','旧线程','idle','agent',null,null,1,1);CREATE TABLE turns(id TEXT PRIMARY KEY,thread_id,status,error,created_at,updated_at);INSERT INTO turns VALUES('V','T','completed',null,1,1)")
+    for(let pass=0;pass<2;pass++) {
+      const store=openStore(dataDir)
+      try {
+        assert.equal(store.getTurn('V').thread_id,'T')
+        assert.equal(store.getThread('T').title,'旧线程')
+      } finally {store.close()}
+      assert.equal(db(session,"SELECT name FROM sqlite_master WHERE name='idx_turns_request'").name,'idx_turns_request')
+    }
+    const snapshotPath=join(root,'legacy.db')
+    db(session,"UPDATE threads SET opencode_session='owned'")
+    db(snapshotPath,'CREATE TABLE session(id,version,time_compacting);CREATE TABLE message(id,session_id,data,time_created);CREATE TABLE part(id,message_id,session_id,data,time_created);'+
+      "INSERT INTO session VALUES('owned','1.19.5',1);INSERT INTO message VALUES('m','owned','{\"role\":\"user\"}',1);INSERT INTO part VALUES('p','m','owned','{\"type\":\"text\",\"text\":\"合成\"}',2)")
+    const before=fs.readFileSync(snapshotPath)
+    const store=openStore(dataDir)
+    try {
+      const params={store,snapshotPath,sessionId:'owned'}
+      assert.equal(importLegacyOpencodeSession({...params,expectedVersion:'other'}).status,'rejected')
+      assert.equal(importLegacyOpencodeSession(params).status,'imported')
+      assert.equal(importLegacyOpencodeSession(params).status,'duplicate')
+      assert.deepEqual(fs.readFileSync(snapshotPath),before)
+    } finally {store.close()}
+    db(docs,"CREATE TABLE docs(id TEXT PRIMARY KEY,version INTEGER);INSERT INTO docs VALUES('doc',1)")
+    const stores={'session-db':{kind:'database',path:session},'docs-db':{kind:'database',path:docs}}
+    service=createBackupService({dataDir,stores})
+    const go=opts=>runExitBackup(service,{authorized:true,...opts})
+    assert.equal((await go()).triggered,false)
+    service.enableExitBackup(true,output)
+    assert.equal((await runExitBackup(service)).triggered,false)
+    const current=service.export({outputDirectory:output})
+    const reused=await go()
+    assert.equal(reused.job,current.job);assert.equal(reused.reused,true)
+    db(docs,'UPDATE docs SET version=2')
+    db(session,"UPDATE threads SET title='最后写入'")
+    const [one,two]=await Promise.all([go(),go()])
+    assert.equal(one.completed,true,JSON.stringify(one));assert.deepEqual(one,two)
+    const archive=service.status(one.job).job.result.archive
+    const timeout=await go({timeoutMs:0})
+    assert.equal(timeout.error,'backup_exit_timeout')
+    assert.equal(timeout.completed,false)
+    await service.waitForIdle()
+    assert(!fs.existsSync(join(service.status(timeout.job).job.target,'Juscite-backup.zip.part')))
+    const missing=join(root,'missing')
+    fs.mkdirSync(missing);service.enableExitBackup(true,missing);fs.rmdirSync(missing)
+    assert.equal((await go()).completed,false)
+    assert(fs.existsSync(archive))
+    const destination=join(root,'restore')
+    fs.mkdirSync(destination)
+    const restored={'session-db':{kind:'database',path:join(destination,'juscite.db')},'docs-db':{kind:'database',path:join(destination,'docs.db')}}
+    const runtimePid=(await import('node:child_process')).spawnSync(process.execPath,['-e','process.exit(0)'],{windowsHide:true}).pid
+    const rollbackDirectory=join(destination,'rollback')
+    const restore=async(source,mode,scope=restored)=>{
+      const {plan}=await runBackupWorker({operation:'prepare',stores:scope,archive:source,staging:join(destination,crypto.randomUUID()),mode})
+      return runBackupWorker({operation:'apply',stores:scope,plan,runtimePid,rollbackDirectory})
+    }
+    for(const mode of ['replace','replace']){
+      await restore(archive,mode)
+      assert.equal(db(restored['session-db'].path,"SELECT title FROM threads WHERE id='T'").title,'最后写入')
+      assert.equal(db(restored['docs-db'].path,"SELECT version FROM docs WHERE id='doc'").version,2)
+    }
+    const broken=join(root,'broken')
+    fs.mkdirSync(broken)
+    const bad={'session-db':{kind:'database',path:join(broken,'juscite.db')}}
+    db(bad['session-db'].path,'CREATE TABLE threads(id);CREATE TABLE turns(id)')
+    assert.throws(()=>openStore(broken),e=>e.code==='backup_restore_failed'&&/no such column/.test(e.message))
+    const corrupt=await runBackupWorker({operation:'export',stores:bad,target:join(root,'broken-export')})
+    await assert.rejects(restore(corrupt.archive,'replace'),e=>e.code==='backup_restore_failed'&&/no such column/.test(e.message))
+    const audit={kind:'database',path:join(root,'audit.db')}
+    db(audit.path,'CREATE TABLE wrong(id)')
+    db(restored['docs-db'].path,'UPDATE docs SET version=3')
+    const invalidAudit=await runBackupWorker({operation:'export',stores:{...stores,'audit-db':audit},target:join(root,'audit-export')})
+    await assert.rejects(restore(invalidAudit.archive,'replace',{...restored,'audit-db':audit}),{code:'backup_restore_failed_rolled_back'})
+    assert.equal(db(restored['docs-db'].path,'SELECT version FROM docs').version,3)
+    const entries=new Map(),secrets=new Map()
+    let pause,offline=false
+    dav=createServer(async(req,res)=>{
+      const key=req.url.split('/').at(-1)
+      if(!req.url.startsWith('/dav/Juscite/')||!req.headers.authorization){res.writeHead(403).end();return}
+      if(req.method==='MKCOL')return res.writeHead(201).end()
+      if(req.method==='PROPFIND')return res.writeHead(207).end('<d:multistatus xmlns:d="DAV:">'+[...entries.keys(),'../other.zip','fake.zip.part'].map(k=>'<d:href>'+req.url+k+'</d:href>').join('')+'</d:multistatus>')
+      if(req.method==='PUT'){
+        const chunks=[]
+        for await (const chunk of req)chunks.push(chunk)
+        entries.set(key,Buffer.concat(chunks))
+        if(pause){pause();return}
+        return res.writeHead(201).end()
+      }
+      if(req.method==='MOVE'){
+        const target=new URL(req.headers.destination).pathname.split('/').at(-1)
+        entries.set(target,entries.get(key));entries.delete(key);return res.writeHead(201).end()
+      }
+      if(req.method==='DELETE'){entries.delete(key);return res.writeHead(204).end()}
+      if(req.method==='GET'&&entries.has(key))return res.end(entries.get(key))
+      res.writeHead(404).end()
+    })
+    await new Promise(resolve=>dav.listen(0,'127.0.0.1',resolve))
+    const hub=createSyncHub({dir:service.stateDir,getArchive:id=>service.status(id).job,
+      keychain:{get:id=>secrets.get(id),set:(id,v)=>secrets.set(id,v),delete:id=>secrets.delete(id)},
+      adapter:createWebDavAdapter({fetch:(url,init)=>{
+        if(offline)throw new Error('offline')
+        assert.equal(new URL(url).hostname,'backup.invalid')
+        return fetch('http://127.0.0.1:'+dav.address().port+new URL(url).pathname,init)
+      }})})
+    const davSettings={enabled:true,username:'alice',directory:'Juscite',endpoint:'https://backup.invalid/dav/'}
+    await assert.rejects(guardedBackupFetch('https://127.0.0.1/',{method:'GET'}),/web_private_blocked/)
+    await assert.rejects(hub.run('upload',{job:one.job}),{code:'SYNC_CONNECTION_MISSING'})
+    await hub.run('config',{...davSettings,password:'synthetic-key'})
+    assert.equal((await hub.status()).state,'ready')
+    assert(!fs.readFileSync(join(service.stateDir,'webdav.json'),'utf8').includes('synthetic-key'))
+    await assert.rejects(hub.run('config',{...davSettings,endpoint:'https://different.invalid'}),{code:'SYNC_CREDENTIAL_REQUIRED'})
+    const {key}=await hub.run('upload',{job:one.job})
+    assert.deepEqual((await hub.run('list')).items,[key])
+    await assert.rejects(hub.run('download',{key:'../'+key}),{code:'SYNC_INVALID_KEY'})
+    const {archivePath}=await hub.run('download',{key})
+    assert.deepEqual(fs.readFileSync(archivePath),fs.readFileSync(archive))
+    const started=new Promise((resolve,reject)=>{
+      const fail=setTimeout(()=>reject(new Error('synthetic DAV PUT not reached')),10000)
+      pause=()=>{clearTimeout(fail);resolve()}
+    })
+    const cancelled=assert.rejects(hub.run('upload',{job:one.job}),{code:'SYNC_CANCELLED'})
+    await Promise.race([started,cancelled])
+    await hub.run('cancel')
+    await cancelled
+    assert.deepEqual([...entries.keys()],[key])
+    assert.deepEqual((await hub.run('list')).items,[key])
+    offline=true
+    await assert.rejects(hub.run('list'),{code:'SYNC_NETWORK_ERROR'})
+    service.enableExitBackup(true,output)
+    assert.equal((await go()).completed,true)
+    await hub.run('config',{enabled:false})
+    assert.equal(secrets.size,0)
+    const hash='b'.repeat(64),folder=join(dataDir,'video','cache',hash)
+    fs.mkdirSync(folder,{recursive:true})
+    fs.writeFileSync(join(folder,'frames.json'),'{}')
+    let busy=true
+    const maintenance=createMaintenanceService({dataDir,busy:()=>busy})
+    const [frames,audio]=maintenance.getDiskUsage().items
+    assert.equal(frames.bytes,2);assert.equal(audio.bytes,'unknown')
+    assert.equal(createMaintenanceService({dataDir,timeoutMs:0}).getDiskUsage().items[0].reason,'maintenance_timeout')
+    for(const id of ['cases','models','vectors','backup-jobs','jobs',folder,'../','video-frames'])
+      assert.equal(maintenance.cleanCache(id).item.state,'skipped')
+    const denied=createMaintenanceService({dataDir,busy:()=>{throw Object.assign(new Error('denied'),{code:'EACCES'})}})
+    const refusal=denied.cleanCache(frames.id).item
+    assert.equal(refusal.bytes,'unknown')
+    assert.equal(refusal.state,'failed')
+    assert.equal(refusal.reason,'EACCES')
+    busy=false
+    fs.writeFileSync(join(folder,'in-use.tmp'),'x')
+    assert.equal(maintenance.cleanCache(frames.id).item.state,'skipped')
+    fs.unlinkSync(join(folder,'in-use.tmp'))
+    assert.equal(maintenance.cleanCache(frames.id).item.state,'cleaned')
+    assert(!fs.existsSync(folder))
+    assert(fs.existsSync(archive))
+    await rig.reopen()
+    cookie=''
+    assert.equal((await route('backup/exit',{})).status,403)
+  }finally{
+    if(dav){dav.closeAllConnections();await new Promise(resolve=>dav.close(resolve))}
+    await service?.dispose()
+    await rig.close()
+  }
+})

@@ -53,7 +53,7 @@ import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
 import { mountIntakeRoutes } from './intake.js'
 import { officeRuntime } from './intake-document.js'
 import { registerVideo } from './video.js'
-import { guardedFetch } from './web-network.mjs'
+import { guardedFetch, guardedBackupFetch } from './web-network.mjs'
 import { mountComposerRefineRoutes } from './composer-refine.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
@@ -701,7 +701,6 @@ export const webhookEmitter = (event, payload) => hooks.emitEvent(event, payload
 export function apply(ctx, config = {}) {
   // 重启恢复：loadMaterialStates 内部已处理读写失败（不 reject），不阻塞插件注册
   void loadMaterialStates()
-  mountBackupRoutes(ctx, { manifestPath: config.backupManifestPath })
   mountProfileRoutes(ctx)
   mountProfilePreferences(ctx)
   // ── P13-W16（K0072/K0512）引导三态真实就绪检测：只读现状态，不建新状态库。
@@ -799,6 +798,13 @@ export function apply(ctx, config = {}) {
       // P13-W10（K0311/U0193）：授权闸不变，运输换 web-network.mjs 的 guardedFetch
       //（URL 规整/私网策略/DNS 解析后固定 IP 建连防重绑定/8MiB 读体上限）。
       return guardedFetch(url, init)
+    },
+  })
+  mountBackupRoutes(ctx,{manifestPath:config.backupManifestPath,access,
+    busy:()=>materialVideo.list().jobs.some(job=>['running','cancelling'].includes(job.status)),
+    fetchExternal(url,init) {
+      ctx.connection.assertOutbound(new URL(url).hostname)
+      return guardedBackupFetch(url,init)
     },
   })
   mountVoiceRoutes(ctx, { dataDir, video: config.video })

@@ -376,6 +376,12 @@ def extract_entry(archive, entry, target, spec=None):
                 fail("backup_database_corrupt", "备份数据库完整性检查失败")
             if db.execute("PRAGMA user_version").fetchone()[0] != entry["schemaVersion"] or counts(db) != entry["counts"]:
                 fail("backup_database_mismatch", "备份数据库版本或内容摘要与清单不符")
+            if entry["store"] == "session-db":
+                try:
+                    db.execute("SELECT id,title,status,mode,workspace,model,created_at,updated_at FROM threads LIMIT 0")
+                    db.execute("SELECT id,thread_id,status,error,created_at,updated_at FROM turns LIMIT 0")
+                except sqlite3.Error as error:
+                    fail("backup_restore_failed", str(error))
             for table in (spec or {}).get("credentialTables", ()):
                 if table in tables(db) and db.execute("SELECT count(*) FROM " + quote(table)).fetchone()[0]:
                     fail("backup_credentials_present", "备份数据库含凭据，已拒绝恢复")

@@ -1024,6 +1024,70 @@ import { Recording } from './voice/audio.ts'
     if(!reply?.ok||reply.result?.ok===false){const code=reply?.code||reply?.result?.code||'backup_operation_failed';throw Object.assign(new Error(backupMessages[code]||'操作未完成，错误代码：'+code),{code,details:reply?.details})}
     return reply.result
   }
+  function BackupSettings({button,directory,chooseDirectory,job,restore}) {
+    const [exit,setExit]=useState({}),[dav,setDav]=useState({}),[items,setItems]=useState([])
+    const [busy,setBusy]=useState(false),[message,setMessage]=useState('')
+    const request=(path,body)=>homeRequest('juscite-workspace/backup/'+path,body)
+    const refresh=async()=>{
+      setExit(await request('exit-config'))
+      setDav(await request('sync/config'))
+    }
+    useEffect(()=>{refresh().catch(()=>setMessage('请使用本机所有者账号登录后设置。'))},[])
+    const act=(path,body)=>async()=>{
+      setBusy(true);setMessage('处理中…')
+      try {
+        const result=await request(path,body)
+        if(result.archivePath)restore(result.archivePath)
+        if(path==='sync/config')setItems([])
+        if(result.items)setItems(result.items)
+        await refresh()
+        setMessage(result.archivePath?'归档已下载，请在上方校验后再确认恢复。':'操作完成')
+      }catch(error){setMessage(error.message)}
+      finally{setBusy(false)}
+    }
+    const field=(key,label,type='text')=>h('label',null,label,h('input',{type,value:dav[key]||'',disabled:busy,autoComplete:'off',onChange:e=>setDav({...dav,dirty:true,[key]:e.target.value})}))
+    const ready=dav.state==='ready'&&!busy&&!dav.dirty
+    const upload=job?.operation==='export'&&job.status==='completed'?job.id:exit.last?.completed?exit.last.job:null
+    return h('section',{className:'juscite-backup-card'},
+      h('h2',null,'退出时自动备份 · '+(exit.enabled?'已启用':'关闭')),
+      h('p',null,exit.dir||'仅在本机保存，不自动上传。'),
+      button('选择备份目录',chooseDirectory,{disabled:busy}),
+      directory&&h('p',null,'待保存目录 · '+directory),
+      button('启用并保存目录',act('exit-config',{enabled:true,dir:directory}),{disabled:busy||!directory}),
+      exit.enabled&&button('关闭退出备份',act('exit-config',{enabled:false}),{disabled:busy}),
+      exit.last&&h('p',null,'上次退出 · '+exit.last.at+' · '+(exit.last.completed?'完成':exit.last.error)),
+      h('h2',null,'WebDAV · '+({disabled:'已关闭',ready:'凭据已保存',missing:'凭据缺失',unavailable:'凭据不可用'}[dav.state]||'未知')),
+      h('p',null,'手动上传会把完整归档发送到已保存的服务，请核对目标并确认已获授权。上次同步 · '+(dav.lastSync||'暂无')),
+      h('div',{className:'juscite-backup-row'},field('endpoint','HTTPS 地址'),field('directory','目录'),field('username','用户名'),field('password','密码','password')),
+      button('启用并保存 WebDAV',act('sync/config',{...dav,enabled:true}),{disabled:busy}),
+      dav.enabled&&button('关闭并清除凭据',act('sync/config',{enabled:false}),{disabled:busy}),
+      button('上传最近已完成的备份',act('sync/upload',{job:upload}),{disabled:!ready||!upload}),
+      button('列出远端归档',act('sync/list',{}),{disabled:!ready}),
+      button('取消同步',()=>request('sync/cancel',{}).catch(e=>setMessage(e.message)),{disabled:!busy&&!dav.busy}),
+      items.map(key=>h('p',{key},key,button('下载以恢复',act('sync/download',{key}),{disabled:!ready}))),
+      h('p',{role:'status'},message))
+  }
+
+  function DiskMaintenance() {
+    const [items,setItems]=useState([]),[message,setMessage]=useState(''),[results,setResults]=useState({})
+    const run=async id=>{
+      try {
+        if(id){
+          const {item}=await homeRequest('juscite-workspace/maintenance/clean',{id})
+          setResults(prev=>({...prev,[id]:item}))
+        }
+        setItems((await homeRequest('juscite-workspace/maintenance')).items)
+        setMessage('')
+      } catch(error){setMessage(error.message)}
+    }
+    return h('section',{className:'juscite-home-card'},h('h2',null,'磁盘维护'),
+      h('button',{type:'button',className:'juscite-home-button',onClick:()=>run()},'测量缓存占用'),
+      items.map(({id,name,bytes,reason})=>h('p',{key:id},name+' · '+(bytes==='unknown'?'unknown · '+reason:bytes+' B'),
+        h('button',{type:'button',className:'juscite-home-button',onClick:()=>run(id)},'清理此项'),
+        results[id]&&h('span',{style:{color:({cleaned:'#17804a',skipped:'#b27912',failed:'#ca403c'})[results[id].state]}},results[id].state+' '+(results[id].reason||'')))),
+      message&&h('p',{role:'status'},message))
+  }
+
   function BackupPage({mode}={}){
     const recovery=mode==='recovery',[maintenance,setMaintenance]=useState(null),[stateError,setStateError]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loginRequired,setLoginRequired]=useState(false)
     const [archive,setArchive]=useState(''),[restoreMode,setRestoreMode]=useState('merge'),[directory,setDirectory]=useState(''),[jobId,setJobId]=useState(()=>localStorage.getItem('juscite.backup.jobId')||''),[job,setJob]=useState(null),[prepared,setPrepared]=useState(null),[points,setPoints]=useState([]),[confirmation,setConfirmation]=useState(null),[consent,setConsent]=useState(false)
@@ -1054,6 +1118,7 @@ import { Recording } from './voice/audio.ts'
       progress,error&&h('p',{role:'alert',className:'juscite-backup-error'},error),notice&&h('p',{role:'status',className:'juscite-backup-notice'},notice),loginRequired&&h('p',{className:'juscite-backup-notice'},'请重新登录；服务重启后的业务接口401表示需要新会话。'),
       offline?recover:!loginRequired&&h(React.Fragment,null,h('div',{className:'juscite-backup-columns'},h('section',{className:'juscite-backup-card','aria-label':'导出本机备份'},h('h2',null,'导出本机备份'),h('p',null,'导出完整性清单、原件清单CSV及ZIP64归档。作业完成后才会提供归档位置。'),h('label',null,'输出目录',h('input',{readOnly:true,value:directory,placeholder:'使用已配置的默认备份目录'})),h('div',{className:'juscite-backup-actions'},button('选择输出目录',chooseDirectory,{disabled:!available||working}),button('使用默认目录',()=>setDirectory(''),{disabled:!available||working||!directory}),button('开始导出',()=>begin('export'),{disabled:!available||working,className:'juscite-backup-button primary'}))),
         h('section',{className:'juscite-backup-card','aria-label':'从归档恢复'},h('h2',null,'从归档恢复'),h('input',{ref:file,type:'file',accept:'.zip',hidden:true,'aria-label':'选择本机备份ZIP',onChange:chooseArchive}),h('label',null,'备份归档',h('input',{readOnly:true,value:archive,placeholder:'请选择本机备份ZIP'})),button('浏览备份归档',()=>file.current.click(),{disabled:!available||working}),h('label',null,'恢复方式',h('select',{'aria-label':'恢复方式',value:restoreMode,disabled:working,onChange:event=>{setRestoreMode(event.target.value);setPrepared(null);setConfirmation(null)}},h('option',{value:'merge'},'合并：只补缺失资料'),h('option',{value:'replace'},'替换：先留回滚点再恢复'))),h('p',null,restoreMode==='merge'?'合并保留本机已有记录与原件，只补缺项。':'替换会更新当前业务资料，执行前先创建完整回滚点。'),button('校验并预览',()=>begin('prepare'),{disabled:!available||working||!archive,className:'juscite-backup-button primary'}))),
+        available&&h(BackupSettings,{button,directory,chooseDirectory,job,restore:path=>{setArchive(path);setPrepared(null);setConfirmation(null)}}),
         job&&h('section',{className:'juscite-backup-card','aria-label':'备份作业'},h('header',{className:'juscite-backup-row'},h('h2',null,(job.operation==='prepare'?'归档校验':'备份导出')+' · '+(jobLabels[job.status]||'状态未确认')),job.status==='running'&&button('取消作业',cancel,{disabled:busy||maintenance?.busy})),failed&&h('p',{role:'alert',className:'juscite-backup-error'},job.status==='interrupted'?'上次作业已中断，请重新导出或重新校验；未执行恢复。':backupMessages[job.code]||'作业未完成，错误代码：'+(job.code||'backup_operation_failed')),completed&&job.operation==='export'&&h(React.Fragment,null,h('p',null,'归档已完成。'+(Number.isInteger(job.result?.files)?' 共 '+job.result.files+' 个归档条目。':'')),h('label',null,'归档位置',h('input',{readOnly:true,value:job.result?.archive||''}))),completed&&job.operation==='prepare'&&h('p',null,ready?'校验通过，可以核对以下预览。':'校验作业已完成；请重新选择并校验归档，以确认当前恢复来源。')),
         ready&&h('section',{className:'juscite-backup-card','aria-label':'恢复预览'},h('h2',null,'恢复预览'),h('p',null,'已校验的归档：'+prepared.archivePath),h('p',null,'执行方式：'+(prepared.mode==='merge'?'合并，只补缺项':'替换，执行前先留回滚点')),h('p',null,'确认后将暂停本机业务服务，保留执行前回滚点，恢复资料并应用可恢复的公共配置，再重新启动。当前凭据、数据根与安装来源不会从归档替换。'),button('核对并准备恢复',()=>ask({action:'apply',archivePath:prepared.archivePath,mode:prepared.mode}),{disabled:working||!available,className:'juscite-backup-button primary'})),
         h('section',{className:'juscite-backup-card','aria-label':'最近回滚点'},h('header',{className:'juscite-backup-row'},h('h2',null,'最近3个回滚点'),button('刷新回滚点',()=>{void run(async()=>setPoints((await backupAction({action:'rollback-list'})).items||[]),'')},{disabled:working||!available})),points.length?points.slice(0,3).map((path,index)=>h('article',{key:path,className:'juscite-backup-point'},h('strong',null,'回滚点 '+(index+1)),h('p',null,path),button('从此点回滚',()=>ask({action:'rollback',path}),{disabled:working||!available}))):h('p',null,'尚无可用回滚点。执行恢复前由维护拥有者创建。'))),
@@ -1443,6 +1508,7 @@ import { Recording } from './voice/audio.ts'
         })) setIntentFailure('法规深研入口不可用')
       }, !questionDraft.trim())),
       error&&h('p',{role:'alert',className:'juscite-home-error'},error),notice&&h('p',{role:'status'},notice),
+      !expired&&h(DiskMaintenance),
       expired&&h('section',{role:'alert','data-access-expired':'',className:'juscite-home-card',style:{marginBottom:18,borderColor:'var(--ds-warning)'}},
         h('h2',null,'会话已过期，请重新登录'),
         h('p',null,'未保存的文书可先另存；本页业务请求已停止，不做任何自动清缓存动作。'+(expired&&expired!==accessErrors.access_login_required?'（'+expired+'）':'')),

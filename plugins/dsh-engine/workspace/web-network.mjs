@@ -76,7 +76,7 @@ function reconstructedResponse(bytes, status, statusText, headers) {
 }
 
 // 公网/受权私网路径：按已解析 IP 建连，TLS SNI（servername）、证书校验与 Host 头均用原主机名。
-async function pinnedConnect(target, ip, init, limit) {
+async function pinnedConnect(target, ip, init, limit, backupStream) {
   const secure = target.protocol === 'https:'
   const port = target.port ? Number(target.port) : secure ? 443 : 80
   const rawBody = init.body ?? null
@@ -121,12 +121,21 @@ async function pinnedConnect(target, ip, init, limit) {
   const upstream = await new Promise((resolve, reject) => {
     request.on('error', reject)
     request.on('response', resolve)
-    if (pipeSource) Readable.fromWeb(pipeSource).pipe(request)
+    if (pipeSource) {
+      const input = Readable.fromWeb(pipeSource)
+      input.on('error', error => request.destroy(error))
+      request.once('close', () => input.destroy())
+      input.pipe(request)
+    }
     else if (bodyBytes) request.end(bodyBytes)
     else request.end()
   })
-  if (upstream.statusCode >= 300 && upstream.statusCode <= 399 && upstream.headers.location)
+  if (upstream.statusCode >= 300 && upstream.statusCode <= 399 && upstream.headers.location) {
+    upstream.destroy()
     throw namedError('web_redirect_blocked')
+  }
+  if (backupStream && upstream.statusCode === 200 && init.method === 'GET')
+    return new Response(Readable.toWeb(upstream), { headers: upstream.headers })
   const bytes = await readCappedBody({ body: Readable.toWeb(upstream) }, limit, init.signal)
   const responseHeaders = new Headers()
   for (const [key, value] of Object.entries(upstream.headers)) responseHeaders.set(key, Array.isArray(value) ? value.join(', ') : value)
@@ -172,7 +181,11 @@ async function guardedRequest(url, init = {}, options = {}) {
     }
   }
   // (3)+(4) 公网主机或受权私网：按已解析 IP 建连、限 8MiB 读体
-  return pinnedConnect(targetUrl, addresses[0], init, limit)
+  return pinnedConnect(targetUrl, addresses[0], init, limit, options.backupStream)
+}
+
+export function guardedBackupFetch(url, init) {
+  return guardedRequest(url, init, { loopbackPorts: new Set(), backupStream: true })
 }
 
 /** 运输实例工厂：options = { loopbackPorts?: number[], allowPrivate?: boolean, resolve?: (host) => Promise<string[]>, maxResponseBytes?: number } */

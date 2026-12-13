@@ -842,7 +842,8 @@ export class RuntimeSupervisor {
         signal,
         ...(hasBody ? { body: body as string } : {}),
         timeoutMs: verb === 'POST' && path === '/v1/juscite.settings.book/model-concurrency-test'
-          ? 100_000 : verb === 'POST' ? 60_000 : 15_000,
+          ? 100_000 : verb === 'POST' && /^\/v1\/dsh\/plugin-api\/api\/juscite-workspace\/backup\/sync\/(list|upload|download)$/.test(path)
+          ? 130_000 : verb === 'POST' ? 60_000 : 15_000,
         onSetCookie: cookies => {
           for (const cookie of cookies) {
             const pair = cookie.split(';')[0] || '';

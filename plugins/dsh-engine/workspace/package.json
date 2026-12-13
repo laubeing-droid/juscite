@@ -57,6 +57,8 @@
     "video",
     "client",
     "backup.js",
+    "backup-sync.js",
+    "maintenance.js",
     "backup-worker.py",
     "extract.mjs",
     "research.js",

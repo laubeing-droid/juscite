@@ -145,6 +145,23 @@ export function createBackupBridge(options: BackupBridgeOptions) {
   };
   return {
     blocked,
+    async runExitBackup(): Promise<string> {
+      if (blocked() || active || !existsSync(join(options.dataDir,'backup-jobs','exit.json'))) return 'backup_exit_skipped';
+      const signal = AbortSignal.timeout(30000);
+      const post = async () => {
+        const path = '/v1/dsh/plugin-api/api/juscite-workspace/backup/';
+        const config = await options.runtime.request(path + 'exit-config', 'GET', undefined, signal);
+        if (!config.ok || JSON.parse(config.body).enabled !== true) return 'backup_exit_skipped';
+        const result = await options.runtime.request(path + 'exit', 'POST', JSON.stringify({
+          shellSettingsSnapshot: plugin.sanitizeBackupConfiguration(options.getSettings()),
+          mcpSettingsSnapshot: getMcpConfig?.()
+        }), signal);
+        const value = JSON.parse(result.body);
+        return result.ok && value.completed ? 'backup_exit_completed' : value.error || value.code || 'backup_exit_failed';
+      };
+      return Promise.race([post(), new Promise<string>(resolve =>
+        signal.addEventListener('abort', () => resolve('backup_exit_timeout'), { once: true }))]);
+    },
     state: () => ({ busy: !!active, blocked: blocked(), phase, code: lastCode }),
     async offlineRequest(path: string, method: string, body?: string): Promise<RuntimeRequestResult | undefined> {
       if (!blocked() || active) return undefined;
