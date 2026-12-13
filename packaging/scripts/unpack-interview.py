@@ -21,8 +21,14 @@ def copy(src, root, name):
         shutil.copyfileobj(src, out)
 
 
-for item in json.loads((sources / 'sources.json').read_text('utf8')):
-    archive = packages / item['file']
+xlsx = [
+    {'name': 'et_xmlfile', 'file': 'et_xmlfile-2.0.0-py3-none-any.whl',
+     'sha256': '7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa'},
+    {'name': 'openpyxl', 'file': 'openpyxl-3.1.5-py2.py3-none-any.whl',
+     'sha256': '5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2'},
+]
+for item in json.loads((sources / 'sources.json').read_text('utf8')) + xlsx:
+    archive = (packages.parent if item in xlsx else packages) / item['file']
     pkg = item['name']
     if hashlib.sha256(archive.read_bytes()).hexdigest() != item['sha256']:
         raise ValueError(archive)

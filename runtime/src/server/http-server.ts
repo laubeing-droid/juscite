@@ -454,6 +454,7 @@ const memberCaseReads = new Set([
 ]);
 const memberCaseWrites = new Set([
   '/intake/requests/create', '/intake/commands', '/intake/seen', '/intake/assign',
+  '/interviews/set_language',
   '/interviews/sessions/start', '/interviews/answer', '/interviews/action', '/interviews/back', '/interviews/stop',
   '/interviews/sessions/download', '/interviews/file', '/interviews/source', '/interviews/migrate', '/interviews/suggest',
   '/interviews/accept', '/interviews/party', '/interviews/save',

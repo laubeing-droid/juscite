@@ -1,5 +1,6 @@
 # Trusted bundled questions only. No client-supplied YAML, Python, paths or pickle.
 import json
+import locale
 import re
 import sys
 from decimal import Decimal
@@ -41,12 +42,23 @@ pm.register(Local())
 from docassemble.base.error import DASourceError
 
 
-def handle_load_definition(path):
-    source = InterviewSourceFile(path=path.name, filepath=str(path))
+from docassemble.base.language import control
+
+
+def handle_load_definition(path, translations=None):
+    source = InterviewSourceFile(path=path.name, filepath=str(path), translating=True)
     if not source.update():
         raise DASourceError(f'{path.name}:1: 问卷读取失败')
     try:
-        return Interview(source=source)
+        iv = Interview()
+        iv.default_language = 'zh'
+        for language, mapping in (translations or {}).items():
+            iv.translations.append(language)
+            for original, translated in mapping.items():
+                iv.translation_dict.setdefault(original, {}).setdefault('zh', {})[language] = translated
+        iv.read_from(source)
+        iv.cross_reference_dependencies()
+        return iv
     except Exception as exc:
         line = getattr(getattr(exc, 'problem_mark', None), 'line', 0)
         raise DASourceError(f'{path.name}:{line + 1}: {exc}') from exc
@@ -194,10 +206,11 @@ def handle_back(stack):
     return stack.pop()
 
 
-def run(iv, events):
+def run(iv, events, language="zh"):
     u = get_initial_dict()
     answers, locations, stack = {}, {}, []
     with global_context(empty_globals()), user_dict_context(u):
+        handle_set_language(language)
         forced = None
         for event in [*events, None]:
             if forced is None and u.get('acknowledged') and not u.get('_resumed'):
@@ -210,7 +223,7 @@ def run(iv, events):
                 for row in screen['review']:
                     if 'edit' in row:
                         row['edit'] = True
-                return dict(screen=screen, answers=answers, canBack=bool(stack),
+                return dict(screen=screen, answers=answers, canBack=bool(stack), locale=localized(iv, answers),
                             projection={key: u[key] for key in ('annual', 'draft', 'income_changed') if key in u})
             forced = None
             if event['op'] == 'back':
@@ -234,24 +247,83 @@ def run(iv, events):
                 handle_answer(s, u, screen, event['values'], answers, locations)
 
 
+LOCALES = {'en': ('en_US', 'US', 'child'), 'es': ('es_ES', 'ES', 'casa'),
+           'de': ('de_DE', 'DE', 'Kind'), 'zh': ('zh_CN', 'CN', None)}
+
+
+def handle_set_language(language):
+    if language not in LOCALES:
+        raise ValueError('不支持的问卷语言')
+    code, country, noun = LOCALES[language]
+    control.set_language(language)
+    control.set_locale(code)
+    control.set_country(country)
+    locale.setlocale(locale.LC_ALL, code)
+    return noun
+
+
+def localized(iv, answers):
+    language = control.get_language()
+    noun = LOCALES[language][2]
+    info = dict(language=language, country=control.get_country(), locale=control.get_locale(),
+                translated=language == iv.default_language or language in iv.translations)
+    if noun is None:
+        info['fallback'] = '无中文词形资源，保留原文和原始金额'
+    else:
+        info['forms'] = dict(noun=noun, plural=util.noun_plural(noun),
+                             ordinal=util.ordinal(0), ordinalNumber=util.ordinal_number(1),
+                             conjunction=util.comma_and_list(['A', 'B', 'C']))
+    info['amounts'] = {key: dict(raw=answers[key], currency='CNY',
+                                 display=util.currency(answers[key], symbol='CNY') if noun else answers[key] + ' CNY')
+                       for key in ('amount', 'fee') if answers.get(key) is not None}
+    return info
+
+
+def process_request(root, op, data):
+    name = data['definition']
+    if name not in ('facts', 'parties', 'declaration'):
+        raise ValueError('非内置问卷')
+    path = root / (name + '.yml')
+    language = data.get('language', 'zh')
+    if language not in LOCALES:
+        raise ValueError('不支持的问卷语言')
+    translations = data.get('translations', {})
+    iv = handle_load_definition(path, translations)
+    if op == 'load_definition':
+        return {'blocks': len(iv.all_questions)}
+    if op in ('answer', 'back', 'action', 'assemble', 'set_language'):
+        return run(iv, data['events'], language)
+    if op == 'translation_export':
+        from translation import translation_file
+        return {'base64': translation_file(iv, language, translations.get(language, {})),
+                'filename': f'{name}-{language}.xlsx',
+                'contentType': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
+    if op == 'translation_import':
+        from translation import translation_import
+        result, errors = translation_import(iv, language, data['base64'])
+        if errors:
+            return {'errors': errors}
+        updated = {**translations, language: result}
+        compiled = handle_load_definition(path, updated)
+        run(compiled, [], language)
+        return {'translations': updated}
+    if op == 'author':
+        return {'yaml': path.read_text(encoding='utf-8'), 'python': ''}
+    raise ValueError('未知操作')
+
+
 def process():
     sys.setrecursionlimit(max(5000, sys.getrecursionlimit()))
     root = Path(sys.executable).resolve().parent / 'questions'
     for line in sys.stdin:
         request = json.loads(line)
         try:
-            data = request['payload']
-            name = data['definition']
-            if name not in ('facts', 'parties', 'declaration'):
-                raise ValueError('非内置问卷')
-            with global_context(empty_globals()):
-                iv = handle_load_definition(root / (name + '.yml'))
-                if request['op'] == 'load_definition':
-                    result = {'blocks': len(iv.all_questions)}
-                elif request['op'] in ('answer', 'back', 'action', 'assemble'):
-                    result = run(iv, data['events'])
-                else:
-                    raise ValueError('未知操作')
+            previous = locale.setlocale(locale.LC_ALL)
+            try:
+                with global_context(empty_globals()):
+                    result = process_request(root, request['op'], request['payload'])
+            finally:
+                locale.setlocale(locale.LC_ALL, previous)
             reply = {'ok': True, 'result': result}
         except Exception as exc:
             reply = {'ok': False, 'error': f'{type(exc).__name__}: {exc}'[:1200]}

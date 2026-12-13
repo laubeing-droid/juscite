@@ -25,3 +25,9 @@ node --input-type=module -e "import {stageInterviewRuntime} from './packaging/sc
 ```
 
 业务入口为 cases/interview-worker.py --questionnaire。questions 下包含自编可信的中文问卷，输入为隔离 JSON 事件，求值重放无写案、发信或外部程序副作用。生产接口不接受外部任意 YAML、脚本、路径或模块名。Juscite 原有限问卷和会话文件处理仍按各自原有依赖加载。
+
+## P02-W12 问卷翻译和词形
+
+沿用 W11 同一公开提交，不改 upstream/docassemble/base/language。离线装配从 packaging/pip-wheels 的 et_xmlfile 2.0.0 和 openpyxl 3.1.5 纯 Python wheel 安装 XLSX 能力。锁定文件名和 SHA256 见 unpack-interview.py，原许可保留在各自 dist-info/LICENCE.rst 及 et_xmlfile 的 LICENCE.python。没有引入 Flask、在线翻译或本机 Python。
+
+问卷作者区从同提交 docassemble_webapp/static 路径下的 cm6.js 适配，完整仓库相对路径为 docassemble_webapp/docassemble/webapp/static/app/cm6.js。原 MIT 及 CodeMirror、Lezer、键位和工具包许可见 licenses/docassemble-editor/LICENSE.txt。原分发文件未列内嵌依赖的精确版本，附带 webapp、Replit 键位、CodeMirror search/basic-setup 上游许可与 shell 已有对应模块的 LICENSE，不推断确切版本。

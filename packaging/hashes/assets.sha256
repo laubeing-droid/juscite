@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 10514 files, 974002613 bytes
+# 10515 files, 974017770 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -73,7 +73,8 @@ c21ce185082ca7e2858e3ac0a748e8740cbb571fac72299326cbfc8a50952580  packaging/asse
 dffa500895337b006e1e4e16a2b9593689fd994a1d6cac650e2adbc592a06141  packaging/assets-src/document/semantic/entity_extractor.py
 87c6b958dcddb6e668b8df5866b4db8059654887d78ced5695f6b173e0af3792  packaging/assets-src/document/semantic/semantic_layer.py
 705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da  packaging/assets-src/interview-runtime/.gitattributes
-7cc9e77e47165135a01de8699c2287c973dcaa9ad3638083c2332cbc04ce985f  packaging/assets-src/interview-runtime/SOURCE.md
+0fab146c7c48d6f4085688a954cc13f894fa3947797e7d9cb08ca467dc537060  packaging/assets-src/interview-runtime/SOURCE.md
+587cc148ed34ab4b61ee00ab9f5b6d1267bb3d4afccc2c700fbc95d9046a878f  packaging/assets-src/interview-runtime/licenses/docassemble-editor/LICENSE.txt
 9b872a8a070b8ad329c4bd380fb1bf0000f564c75023ec8e1e6803f15364b9e9  packaging/assets-src/interview-runtime/licenses/docxtpl/LICENSE.txt
 d6a43f0bae029b0cea5bd0fffd87f05659dc599a763886027614ad210be1ba3d  packaging/assets-src/interview-runtime/licenses/oauth2client/LICENSE
 0cf8f55f36dc1306b3fe89bf29e29a0c742f279f038d149244319e593ab16ca4  packaging/assets-src/interview-runtime/licenses/ordered-set/LICENSE.txt

@@ -120,6 +120,7 @@ export function createInterviewService(comms){
   let tail=Promise.resolve()
   db.exec("CREATE TABLE IF NOT EXISTS case_questionnaires(id TEXT PRIMARY KEY,case_id TEXT NOT NULL,actor TEXT NOT NULL,definition TEXT NOT NULL,engine TEXT NOT NULL,revision INTEGER NOT NULL,modified INTEGER NOT NULL);"+
     "CREATE TABLE IF NOT EXISTS case_question_revisions(session TEXT,revision INTEGER,definition TEXT NOT NULL,snapshot TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(session,revision));"+
+    "CREATE TABLE IF NOT EXISTS case_question_definitions(case_id TEXT,actor TEXT,definition TEXT,revision INTEGER,draft TEXT,translations TEXT NOT NULL,PRIMARY KEY(case_id,actor,definition,revision));"+
     "CREATE TABLE IF NOT EXISTS case_question_files(id TEXT PRIMARY KEY,session TEXT,field TEXT,name TEXT,content BLOB);"+
     "CREATE TABLE IF NOT EXISTS case_question_documents(session TEXT,basis INTEGER,document_id TEXT,revision INTEGER,PRIMARY KEY(session,basis))")
   async function definitionGet(id){
@@ -133,7 +134,7 @@ export function createInterviewService(comms){
   }
   async function execute(op,q,a,signal,tool=false){
     if(!q.caseId||typeof q.caseId!=='string')bad('需要案件')
-    const permission=['sessions','definitions','templates','history','suggest','source'].includes(op)?'view':['download','file'].includes(op)?'export':'edit'
+    const permission=['sessions','definitions','templates','history','suggest','source'].includes(op)?'view':['download','file','translation_export'].includes(op)?'export':'edit'
     await comms.access.must(q.caseId,permission)
     const owner=JSON.stringify([a.organizationId,a.principalId])
     const again=async()=>{
@@ -154,7 +155,55 @@ export function createInterviewService(comms){
       await job.pending.catch(e=>{if(e.code!=='cancelled'&&e.name!=='AbortError')throw e})
       return {stopped:true}
     }
-    if(op==='definitions')return {items:builtin.map(d=>({...d,available:d.engine!==da||available()}))}
+    const latest=id=>{
+      const base=builtin.find(d=>d.id===id)??missing()
+      if(base.engine!==da)return base
+      const row=db.prepare('SELECT revision,translations FROM case_question_definitions WHERE case_id=? AND actor=? AND definition=? ORDER BY revision DESC LIMIT 1').get(q.caseId,owner,id)
+      return row?{...base,version:row.revision,translations:JSON.parse(row.translations)}:base
+    }
+    async function worker(op,payload,done){
+      if(!available())unavailable()
+      if(!q.requestId||jobs.has(jobKey))conflict()
+      const controller=new AbortController()
+      const stop=signal?AbortSignal.any([controller.signal,signal]):controller.signal
+      const pending=tail.then(()=>{
+        stop.throwIfAborted()
+        return invoke(runtime(),{id:q.requestId,op,payload},stop)
+      })
+      tail=pending.then(()=>undefined,()=>undefined)
+      jobs.set(jobKey,{controller,pending})
+      try{
+        const result=await pending
+        await again()
+        if(stop.aborted)reject('cancelled','已停止',409)
+        return done(result)
+      }finally{jobs.delete(jobKey)}
+    }
+    if(op==='definitions')return {items:builtin.map(d=>({...d,version:latest(d.id).version,available:d.engine!==da||available()}))}
+    if(['author','definitions/save','translation_export','translation_import'].includes(op)){
+      const def=latest(q.definition)
+      if(tool||def.engine!==da)bad('仅支持手动编辑内置问卷的草稿与译文')
+      const args=[q.caseId,owner,def.id]
+      const draft=db.prepare('SELECT draft FROM case_question_definitions WHERE case_id=? AND actor=? AND definition=? AND revision=?').get(...args,def.version)?.draft
+      const reply={definition:def.id,definitionRevision:def.version}
+      const payload={definition:def.id,translations:def.translations,language:q.language}
+      if(op==='author')return draft?{...reply,...JSON.parse(draft)}:worker(op,payload,data=>({...reply,...data}))
+      if(q.expectedDefinitionRevision!==def.version)conflict()
+      const save=(text,translations)=>transaction(db,()=>{
+        if(latest(def.id).version!==def.version)conflict()
+        db.prepare('INSERT INTO case_question_definitions VALUES(?,?,?,?,?,?)')
+          .run(...args,def.version+1,text??null,JSON.stringify(translations??{}))
+        return {...reply,definitionRevision:def.version+1}
+      })
+      if(op==='definitions/save'){
+        if(![q.yaml,q.python].every(t=>typeof t==='string'&&t.length<=100000))bad('每个草稿限十万字')
+        await again()
+        return save(JSON.stringify({yaml:q.yaml,python:q.python}),def.translations)
+      }
+      if(op==='translation_export')return worker(op,payload,file=>({...file,...reply}))
+      if(typeof q.base64!=='string'||!q.base64||q.base64.length>1500000)bad('请提供有效的 XLSX，最多 1 MB')
+      return worker(op,{...payload,base64:q.base64},result=>result.errors?{...reply,errors:result.errors}:save(draft,result.translations))
+    }
     if(op==='templates'){
       const {templates,documents}=await comms.internal('docs/state')
       await again()
@@ -167,9 +216,10 @@ export function createInterviewService(comms){
     const basis=op==='history'||op==='download'||op==='file'?q.revision??head.revision:head.revision
     const saved=start?null:db.prepare('SELECT * FROM case_question_revisions WHERE session=? AND revision=?').get(id,basis)??missing()
     let def=start?await definitionGet(q.definition??'basic'):JSON.parse(saved.definition)
+    if(start&&def.engine===da)def=latest(def.id)
     const state=start?{}:JSON.parse(saved.snapshot)
     const present=(s,revision)=>({sessionId:id,caseId:q.caseId,definition:def.id,version:def.version,title:def.title,engine:def.engine,
-      screen:s.screen,answers:s.answers,files:db.prepare('SELECT id,name,field FROM case_question_files WHERE session=?').all(id)
+      locale:s.locale,screen:s.screen,answers:s.answers,files:db.prepare('SELECT id,name,field FROM case_question_files WHERE session=?').all(id)
         .filter(f=>[s.answers[f.field]].flat().includes(f.id)),projection:s.projection,canBack:s.canBack,revision,source:s.source,evidence:s.evidence,
       documents:db.prepare('SELECT basis,document_id,revision FROM case_question_documents WHERE session=?').all(id)
         .map(d=>({...d,stale:d.basis!==Math.max(head.revision,revision)}))})
@@ -303,7 +353,8 @@ export function createInterviewService(comms){
       }finally{jobs.delete(key)}
     }
 
-    if(!start&&state.screen.complete&&op!=='back')bad('本轮已完成')
+    if(op==='set_language'&&(def.engine!==da||!['en','es','de','zh'].includes(q.language)))bad('无效语言或问卷')
+    if(!start&&state.screen.complete&&op!=='back'&&op!=='set_language')bad('本轮已完成')
     if(op==='answer'&&q.evidence&&!tool){
       if(state.screen.kind!=='review')bad('仅在复核时确认材料')
       state.evidence=await comms.interviewEvidence(q.caseId,q.evidence)
@@ -337,27 +388,15 @@ export function createInterviewService(comms){
     }else if(op==='back'){
       if(!state.canBack)bad('当前不可回退')
       event={op}
-    }else if(!start)bad('未知操作')
+    }else if(!start&&op!=='set_language')bad('未知操作')
     let next
     if(def.engine===da){
-      if(!available())unavailable()
-      if(!q.requestId||jobs.has(jobKey))conflict()
-      const events=start?[]:[...state.events,event]
-      const controller=new AbortController()
-      const stop=signal?AbortSignal.any([controller.signal,signal]):controller.signal
-      const pending=tail.then(()=>{
-        stop.throwIfAborted()
-        return invoke(runtime(),{id:q.requestId,op:start?'assemble':op,payload:{events,definition:def.id}},stop)
-      })
-      tail=pending.then(()=>undefined,()=>undefined)
-      jobs.set(jobKey,{controller,pending})
-      try{
-        next={...await pending,events}
-        await again()
-        if(stop.aborted)reject('cancelled','已停止',409)
+      const events=start?[]:event?[...state.events,event]:state.events
+      const language=op==='set_language'||start?q.language:state.locale?.language
+      return worker(start?'assemble':op,{events,language,definition:def.id,translations:def.translations},result=>{
         if(jobs.has('save:'+id))conflict()
-        return snapshotSave(next)
-      }finally{jobs.delete(jobKey)}
+        return snapshotSave({...result,events})
+      })
     }
     next=finiteStep(def,state,event)
     if(state.source){
@@ -374,7 +413,7 @@ export function createInterviewService(comms){
 export function mountQuestionnaires(ctx,comms,defineTool){
   const service=createInterviewService(comms)
   ctx.effect(()=>()=>service.close())
-  for(const op of ['definitions','sessions','history','templates','start','answer','action','back','stop','download','file','source','migrate','suggest','accept','party','save']){
+  for(const op of ['definitions','sessions','history','templates','start','answer','action','back','stop','download','file','source','migrate','suggest','accept','party','save','set_language','translation_export','translation_import','author','definitions/save']){
     comms.route('/interviews/'+(op==='start'?'sessions/start':op==='sessions'?'sessions/list':op==='download'?'sessions/download':op),
       ['definitions','sessions','history','templates'].includes(op)?'GET':'POST',
       (q,a,signal)=>service.execute(op,q,a,signal))

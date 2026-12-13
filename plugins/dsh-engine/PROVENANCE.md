@@ -4026,3 +4026,9 @@ Juscite 在既有 packages/engine/lib/batch.mjs、python/lcc_bridge.py 接入 PD
 
 - C015 继续采用已有 workspace/video 提取、凭据桥及转写服务。视频 PCM 分片、收费请求受理凭据、双声道转写与界面独立实现。离线两路提示以用户指定的一人一声道 PCM16 WAV 为限，不代替自动说话人分离或身份鉴定。参考 [阿里百炼临时上传](https://help.aliyun.com/zh/model-studio/get-temporary-file-url)、[讯飞标准版接口](https://www.xfyun.cn/doc/asr/ifasr_new/API.html) 及 [NarratoAI 的异步任务流程](https://github.com/linyqh/NarratoAI/blob/main/app/services/fun_asr_subtitle.py)，不复制外部实现。连通性检查不提交音频，讯飞仅查询当前配置已有的授权订单，服务商实际费用与可用性未验证。
 - U0273 未取得 legal-reasoning 项目代码复制授权。单帧入口独立实现，复用 P07-W12 已安装的本机检测、预处理、标签映射、分段清单、权重与 CPU 会话。general 为 SigLIP 60e82406916921b823616bee33397baab38af3f0（Apache-2.0），community 为 CommunityForensics ac6ee457bea904a373065754107451793b56db00（MIT）。源和许可仍见 packaging/assets-src/office-runtime/forensics 下 SOURCE.md、LICENSE.txt、aigc/community/LICENSE 与 aigc/manifest.json。本项无新增模型、第三方依赖或示例媒体。输出是单个抽样帧的未校准分数，不能证明真实性。
+
+## P02-W12 问卷语言和作者编辑器
+
+- docassemble 1.10.18，Jonathan Pyle，MIT，https://github.com/jhpyle/docassemble/tree/12332fcfe7bc992cff96c4b4ab993949bb632412 。同版 webapp/translation/views.py 的 A:H 原表、逐题抽取及相同原文复用、utils/helpers.py 的 mako_parts 与 start_of_line → cases/translation.py。去 Flask / XLIFF / pandas，以 openpyxl 写保护原列，限定可信内置中文问题源，拒绝新增表达式，按行报告错误，编译和渲染沿用 W11 Interview。
+- 同版 static/app/cm6.js → cases/client/vendor/docassemble/cm6.js。移除 IIFE 和全局注册，自动补全改形参，查找和全屏只操作本编辑器，按组件生命周期销毁。React 由宿主提供。来源和许可见 packaging/assets-src/interview-runtime/SOURCE.md、licenses/docassemble-editor/LICENSE.txt。
+- cases/questionnaire.py 调用原语言函数，保留金额原字符串与 CNY，不能作为换汇或事实判断。问卷译本和不执行的作者草稿由 questionnaire.js 按主体、案件与版本隔离，client/questionnaire-panel.js 接入。

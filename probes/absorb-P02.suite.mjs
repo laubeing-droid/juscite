@@ -5099,3 +5099,227 @@ section('P02-W11','要素式问卷与访谈生成',async()=>{
 
   }finally{if(originalRuntime===undefined)delete process.env.JUSCITE_INTERVIEW_RUNTIME;else process.env.JUSCITE_INTERVIEW_RUNTIME=originalRuntime;await rig.close()}
 })
+
+section('P02-W12','问卷语言、翻译回填和本地作者草稿',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {readFileSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {randomUUID}=await import('node:crypto')
+  const rig=await absorbRig({prefix:'d12-',plugins:['cases','docs','workspace'],domain:'cases'})
+  try{
+    const {api,request}=rig
+    const newCase=async title=>(await api('/workbench/save',{title,caseNo:title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await newCase('合成语言甲')
+    const post=(name,q)=>api('/interviews/'+name,{caseId,requestId:randomUUID(),...q})
+    const get=(id,sessionId)=>api('/interviews/sessions/list?'+new URLSearchParams({caseId:id,sessionId}))
+    const ref=s=>({sessionId:s.sessionId,expectedRevision:s.revision,caseId:s.caseId})
+    const reply=(s,...values)=>post('answer',{...ref(s),values:Object.fromEntries(s.screen.fields.map((f,i)=>[f.key,values[i]]))})
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'问卷文件'}).click()
+     const panel=page.getByRole('region',{name:'要素式问卷'})
+     const click=name=>panel.getByRole('button',{name,exact:true}).click()
+     page.setDefaultTimeout(45000)
+     await panel.getByText('案件基本信息',{exact:true}).first().waitFor()
+     console.log('panel ready', (await panel.innerText()).slice(0,160))
+     await click('收入与费用')
+     await panel.getByText('基本情况',{exact:true}).waitFor()
+     await click('问卷作者区')
+     const editor=panel.getByRole('region',{name:'问卷作者区'})
+     const yaml=editor.getByLabel('yaml 草稿'),py=editor.getByLabel('python 草稿')
+     for(const [mode,view,text] of [['yaml',yaml,'question: 中文草稿'],['python',py,'name = "中文草稿"']]){
+       await view.click()
+       await page.keyboard.press('Control+a')
+       await page.keyboard.insertText(text)
+       assert.equal(await view.innerText(),text)
+       await click('撤销 '+mode)
+       assert.notEqual(await view.innerText(),text)
+       await view.click()
+       await page.keyboard.press('Control+a')
+       await page.keyboard.insertText(text)
+       await editor.getByLabel('查找内容').fill('中文草稿')
+       await click('查找 '+mode)
+       assert.equal(await page.evaluate(()=>getSelection().toString()),'中文草稿')
+     }
+     await click('切为只读')
+     await py.click()
+     await page.keyboard.type('X')
+     assert.equal(await py.innerText(),'name = "中文草稿"')
+     await click('恢复编辑')
+     await click('保存草稿')
+     await editor.getByText(/已保存定义/).waitFor()
+     await click('关闭作者区')
+     assert.equal(await page.locator('.cm-editor').count(),0)
+     await click('问卷作者区')
+     assert.equal(await yaml.innerText(),'question: 中文草稿')
+     assert.equal(await py.innerText(),'name = "中文草稿"')
+     await click('关闭作者区')
+     assert.deepEqual(await page.evaluate(()=>[typeof window.daNewEditor,typeof window.daStartNewSearch,document.querySelectorAll('.cm-editor').length]),['undefined','undefined',0])
+     assert.deepEqual(errors,[])
+     console.log('P02-W12 actual boot and editor PASS')
+   }finally{await browser.close()}
+  }
+  await lifecycle(rig)
+    const start=(caseId,language)=>post('sessions/start',{caseId,expectedRevision:0,definition:'facts',language})
+    const language=(s,language)=>post('set_language',{...ref(s),language})
+    const other=await newCase('合成语言乙')
+    let a=await start(caseId,'zh'),b=await start(other,'es')
+    assert.match(a.locale.fallback,/中文词形/)
+    assert.equal(b.locale.translated,false)
+    a=await reply(await reply(await reply(a,'姓名甲','中国地址'),'甲公司'),'1234.50',12)
+    b=await reply(b,'姓名乙','乙地址')
+    for(const [lang,code,plural,ordinal,conjunction,display] of [
+      ['en','en_US','children','first','A, B, and C','CNY1,234.50'],
+      ['es','es_ES','casas','primero','A, B, y C','1.234,50 CNY'],
+      ['de','de_DE','Kinder','erste','A, B und C','1.234,50 CNY']]){
+      const prev=ref(a)
+      a=await language(a,lang)
+      assert.equal(a.locale.locale,code)
+      const f=a.locale.forms
+      assert.deepEqual([f.plural,f.ordinal,f.ordinalNumber,f.conjunction],[plural,ordinal,ordinal,conjunction])
+      assert.deepEqual(a.locale.amounts.amount,{raw:'1234.50',currency:'CNY',display})
+      assert.equal(a.answers['client.name.text'],'姓名甲')
+      assert.equal(a.answers.amount,'1234.50')
+      assert.equal((await request('/interviews/set_language',{...prev,language:'zh'})).status,409)
+      const fresh=await get(other,b.sessionId)
+      assert.equal(fresh.locale.language,'es')
+      assert.equal(fresh.answers['client.name.text'],'姓名乙')
+    }
+    console.log('language originals, case scope and money OK')
+    const {createRequire}=await import('node:module')
+    const XLSX=createRequire(join(rig.repo,'runtime/package.json'))('xlsx')
+    assert.equal(a.version,2)
+    assert.equal(b.version,1)
+    const args={definition:'facts',expectedDefinitionRevision:a.version,language:'es'}
+    const file=await post('translation_export',args)
+    const open=file=>XLSX.read(file.base64,{type:'base64',cellStyles:true})
+    const source=open(file).Sheets.Translation
+    assert.equal(source['!ref'].split(':')[1][0],'H')
+    const list=XLSX.utils.sheet_to_json(source,{header:1,defval:''})
+    assert.deepEqual(list[0],['interview','question_id','index_num','hash','orig_lang','tr_lang','orig_text','tr_text'])
+    assert.deepEqual([...new Set(list.slice(1).map(row=>row[0]))].sort(),['facts.yml','financial.yml'])
+    assert.equal(list.filter(r=>r[6]==='姓名').length,1)
+    assert.ok(list.slice(1).every(r=>r[4]==='zh'&&r[5]==='es'))
+    const book=edit=>{
+      const wb=open(file),s=wb.Sheets.Translation
+      for(let n=2;n<=list.length;n++)s['H'+n]={t:'s',v:'ES '+s['G'+n].v}
+      edit?.(s)
+      return XLSX.write(wb,{type:'base64',bookType:'xlsx'})
+    }
+    const withToken=list.findIndex(r=>r[6].includes('${'))+1
+    assert.ok(withToken>1)
+    const bad=book(s=>{
+      s.H1.v='bad'
+      s.H2.v=''
+      s.G3.v='过期文本'
+      s.H4.v='${extra}'
+      s.F5.v='de'
+      s['H'+withToken].v='丢失占位符'
+    })
+    const errors=(await post('translation_import',{...args,base64:bad})).errors
+    for(const row of [1,2,3,4,5,withToken])assert.ok(errors.some(e=>e.row===row),JSON.stringify(errors))
+    assert.equal((await get(caseId,a.sessionId)).version,2)
+    const base64=book()
+    const imported=await post('translation_import',{...args,base64})
+    assert.equal(imported.definitionRevision,3)
+    assert.equal((await request('/interviews/translation_import',{caseId,...args,base64})).status,409)
+    assert.equal((await request('/interviews/definitions/save',{caseId,...args,yaml:'',python:''})).status,409)
+    await rig.reopen()
+    assert.deepEqual((await get(caseId,a.sessionId)).locale,a.locale)
+    assert.equal((await get(other,b.sessionId)).locale.language,'es')
+    const prior=await language(a,'es')
+    assert.equal(prior.version,2)
+    assert.equal(prior.locale.translated,false)
+    assert.equal(prior.screen.title,'请核对费用')
+    const next=await start(caseId,'es')
+    assert.equal(next.version,3)
+    assert.equal(next.screen.title,'ES 基本情况')
+    assert.equal(next.screen.fields[0].label,'ES 姓名')
+    assert.equal((await start(other,'es')).screen.title,'基本情况')
+    const reused=open(await post('translation_export',{...args,expectedDefinitionRevision:3})).Sheets.Translation
+    assert.equal(reused.H2.v,'ES '+source.G2.v)
+    console.log('translations, stale revision, reopen, isolation and reuse OK')
+    const {execFileSync}=await import('node:child_process')
+    const root=process.env.JUSCITE_INTERVIEW_RUNTIME||join(rig.repo,'packaging/out/app-dir/resources/interview-runtime')
+    const output=execFileSync(join(root,'python.exe'),['-I','-B','-X','utf8','-',join(rig.repo,'plugins/dsh-engine/cases')],{
+      input:"from pathlib import Path\nimport sys, tempfile\nsys.path.insert(0, sys.argv[1])\nfrom questionnaire import *\nfrom translation import *\nfrom openpyxl import load_workbook\n\nwith tempfile.TemporaryDirectory() as tmp, global_context(empty_globals()):\n    first = Path(tmp) / 'entry.yml'\n    first.write_text(\"\"\"include:\n  - part.yml\n---\nmandatory: True\ncode: |\n  姓名 = \"甲\"\n  result\n\"\"\", encoding='utf8')\n    (first.parent / 'part.yml').write_text(\"\"\"id: choose\nquestion: 选择\nsubquestion: |\n  % if 姓名:\n  请确认 ${姓名}\n  % endif\nfield: result\nchoices:\n  - 确认: ok\n  - 否认: no\n---\nquestion: 选择\nfields:\n  - 理由: reason\n    hint: 请说明\n\"\"\", encoding='utf8')\n    iv=handle_load_definition(first)\n    wb=load_workbook(BytesIO(base64.b64decode(translation_file(iv,'es',{}))))\n    sheet=wb.active\n    lines=list(sheet.rows)[1:]\n    print('extracted', [row[6].value for row in lines])\n    assert all(row[6].data_type=='s' and row[6].protection.locked and not row[7].protection.locked for row in lines)\n    assert sheet.protection.sheet and sheet.max_column==8\n    assert [row[6].value for row in lines].count('选择')==1\n    assert {'请说明','确认','否认','理由'} <= {row[6].value for row in lines}\n    for row in lines:\n        row[7].value = row[6].value.replace('请确认','Hola') if '% if' in row[6].value else 'ES '+row[6].value\n    def upload():\n        data=BytesIO()\n        wb.save(data)\n        return translation_import(iv,'es',base64.b64encode(data.getvalue()))\n    mapping,errors=upload()\n    assert not errors, errors\n    compiled=handle_load_definition(first, {'es':mapping})\n    screen=run(compiled, [], 'es')['screen']\n    print(screen)\n    assert screen['title']=='ES 选择' and 'Hola 甲' in screen['subtitle']\n    assert screen['fields'][0]['choices'][0]['label']=='ES 确认'\n    assert screen['fields'][0]['choices'][0]['value']=='ok'\n    cell=next(row[7] for row in lines if '% if' in row[6].value)\n    before=cell.value\n    for bad in (before.replace('% if 姓名:', '% if True:'),before.replace('${姓名}',''),before+'\\n<% x = 1 %>',before+'\\n% if True:', '=1+1'):\n        cell.value=bad\n        assert any(err['row']==cell.row for err in upload()[1])\n    print('translation control, hints and choices PASS')",encoding:'utf8',windowsHide:true,timeout:60000
+    })
+    assert.match(output,/translation control, hints and choices PASS/)
+    console.log(output.trim())
+
+  }finally{await rig.close()}
+})
