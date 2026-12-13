@@ -600,6 +600,83 @@
         data.rows.map(row=>h('div',{key:row.kind+row.id,'data-source-key':row.sourceKey},button(row.due+' · '+names[row.kind]+' · '+row.caseTitle+' · '+row.title,()=>onJump(row),busy))),
         data.remaining>0&&button('其余 '+data.remaining+' 条',more,loading)))
   }
+  function AccessPanel({caseId,refresh}) {
+    const [scope,setScope]=useState(null),[members,setMembers]=useState([]),[teams,setTeams]=useState([])
+    const [target,setTarget]=useState(''),[role,setRole]=useState('viewer'),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+    const [firm,setFirm]=useState(''),[name,setName]=useState(''),[type,setType]=useState('lawyer'),[member,setMember]=useState('')
+    const load=async()=>{
+      const value=await api('/access/preview')
+      setScope(value)
+      if(value.admin){
+        setMembers((await api('/org/members')).members)
+        setTeams((await api('/org/teams')).teams)
+      }
+    }
+    useEffect(()=>{load().catch(e=>setNotice(e.message))},[caseId])
+    const send=async(path,body)=>{
+      setBusy(true);setNotice('')
+      try{await api(path,body);await load();await refresh();setNotice('已按当前授权刷新')}
+      catch(e){setNotice(e.message)}finally{setBusy(false)}
+    }
+    const teamId=target.startsWith('team:')?target.slice(5):''
+    const grant=revoke=>send(teamId?'/org/case-grants':'/access/grants',{caseId,role,revoke,...(teamId?{teamId}:{principalId:target})})
+    const people=members.map(m=>h('option',{key:m.id,value:m.id},m.displayName||m.id))
+    return h('details',null,h('summary',null,'案件访问与组织'),
+      scope&&h('p',null,scope.admin?'团队管理':scope.identity_basis==='team'?'团队成员':'个人模式 · 不提供人员隔离',' · 当前可见 '+scope.caseIds.length+' 案'),
+      h('p',null,scope?.caseIds.join('、')),
+      scope?.admin&&h('div',null,
+        h('input',{style:control,placeholder:'律所名称',value:firm,onChange:e=>setFirm(e.target.value)}),
+        h('input',{style:control,placeholder:'团队名称',value:name,onChange:e=>setName(e.target.value)}),
+        h('select',{value:type,onChange:e=>setType(e.target.value)},h('option',{value:'lawyer'},'律师团队'),h('option',{value:'business'},'业务团队')),
+        button('建立团队',()=>send('/org/teams',{firm,name,type}),busy||!name||!firm),
+        h('p',null,'选择授权对象'),
+        h('select',{style:control,value:target,onChange:e=>setTarget(e.target.value)},h('option',{value:''},'选择成员或团队'),people,teams.map(t=>h('option',{key:t.id,value:'team:'+t.id},t.firm+' / '+t.name+' · '+t.type))),
+        teamId&&h('span',null,h('select',{value:member,onChange:e=>setMember(e.target.value)},h('option',{value:''},'团队成员'),people),
+          ...[false,true].map(remove=>button(remove?'移出':'加入',()=>send('/org/members',{teamId,principalId:member,remove}),busy||!member,{key:String(remove)}))),
+        caseId&&h('div',null,h('select',{style:control,value:role,onChange:e=>setRole(e.target.value)},
+          ...Object.entries({viewer:'仅读',assistant:'查看与编辑',reviewer:'查看与复核',owner:'管理、复核与导出'}).map(([id,label])=>h('option',{key:id,value:id},label))),
+          button('授权本案',()=>grant(false),!target||busy),button('撤销本案授权',()=>grant(true),!target||busy))),
+      notice&&h('p',{role:'status'},notice))
+  }
+  function WallsPanel({caseId,refresh}) {
+    const [state,setState]=useState(null),[input,setInput]=useState(''),[reason,setReason]=useState(''),[members,setMembers]=useState([])
+    const [inside,setInside]=useState([]),[message,setMessage]=useState(''),[now,setNow]=useState(Date.now()),[busy,setBusy]=useState(false)
+    const load=async()=>{
+      const scope=await api('/access/preview')
+      if(scope.admin)setMembers((await api('/org/members')).members)
+      const status=caseId?await api('/walls/status?caseId='+encodeURIComponent(caseId)):{}
+      setState({...scope,...status})
+    }
+    useEffect(()=>{load().catch(e=>setMessage(e.message))},[caseId])
+    useEffect(()=>{
+      if(!state?.expiresAt)return
+      const timer=setInterval(()=>{setNow(Date.now());if(Date.now()>=state.expiresAt){clearInterval(timer);refresh()}},1000)
+      return ()=>clearInterval(timer)
+    },[state?.expiresAt])
+    const send=async(action,extra={})=>{
+      setBusy(true)
+      try{
+        const result=await api('/walls/'+action,{caseId:caseId||input,reason,expectedRevision:state.revision,insiders:inside,...extra})
+        setMessage(result.expiresAt?'临时访问至 '+new Date(result.expiresAt).toLocaleTimeString():'已登记，法律结论仍待核')
+        await refresh();await load()
+      }catch(e){setMessage(e.message)}finally{setBusy(false)}
+    }
+    if(!caseId&&!state?.admin)return null
+    return h('details',null,h('summary',null,caseId?'隔离墙与利冲放行':'申请临时访问'),
+      state&&h('div',null,
+        !caseId&&h('input',{value:input,onChange:e=>setInput(e.target.value),placeholder:'案件 ID',style:control}),
+        h('input',{value:reason,onChange:e=>setReason(e.target.value),style:control,placeholder:'管理理由（破窗至少十字）'}),
+        state.admin&&!caseId&&button('申请破窗 30 分钟',()=>send('break-glass'),busy||!input||reason.trim().length<10),
+        state.admin&&caseId&&h('div',null,h('p',null,state.walled?'隔离中，墙外命中仅显示受限信息':'未建墙'),
+          members.map(m=>h('label',{key:m.id},h('input',{type:'checkbox',checked:inside.includes(m.id),onChange:e=>setInside(e.target.checked?[...inside,m.id]:inside.filter(id=>id!==m.id))}),m.displayName||m.id)),
+          button('保存墙内名单',()=>send('set'),busy||!inside.length),button('撤墙',()=>send('remove'),busy||!state.walled),
+          state.expiresAt&&button('撤销临时访问 · 余 '+Math.max(0,Math.ceil((state.expiresAt-now)/1000))+' 秒',()=>send('revoke'),busy)),
+        caseId&&h('div',null,h('p',null,state.identity_basis==='local_single_user'?'个人模式，仅单人确认，无隔离保证':'团队双人放行',' · '+state.status),
+          button('启用或重跑利冲检查',()=>send('scan'),busy),
+          state.status==='pending'&&['approve','reject'].map(decision=>button(decision==='approve'?'放行':'拒绝',()=>send('decide',{decision}),busy||!reason.trim(),{key:decision})),
+          button('声明继续承办',()=>send('declare',{action:'undertake'}),busy),button('声明对外定稿',()=>send('declare',{action:'finalize'}),busy))),
+      message&&h('p',{role:'status'},message))
+  }
   function JurisdictionSelectRegion({caseId,onAskAgent}) {
     const [packs,setPacks]=useState([]),[codes,setCodes]=useState([]),[busy,setBusy]=useState(true)
     const [topic,setTopic]=useState('AI'),[court,setCourt]=useState(''),[error,setError]=useState('')
@@ -833,6 +910,8 @@
         h('div', { style: { display: 'flex', gap: 8 } }, button('刷新', () => run(async()=>{await refresh();if(selected&&!form)await open(selected.case.id)}), busy), button('新建案件', () => { setForm(fresh()); setConflictCheck(null);setError(''); setNotice('') }, busy))),
       error && h('div', { role: 'alert', style: { color: color.danger, marginBottom: 12 } }, error),
       notice && h('div', { role: 'status', style: { marginBottom: 12 } }, notice),
+      h(AccessPanel,{caseId:selected?.case.id,refresh}),
+      h(WallsPanel,{key:selected?.case.id||'outside',caseId:selected?.case.id,refresh:async()=>{setSelected(null);await refresh()}}),
       conflictCheck&&h(ConflictFindings,{check:conflictCheck}),
       form ? h('form', { onSubmit: (e) => { e.preventDefault(); save() }, style: { maxWidth: 820 } },
         h('h2', { style: { fontSize: 17 } }, form.id ? '编辑案件' : '新建案件'),
@@ -884,7 +963,7 @@
                 h('span', { 'data-conflict-state': row.status === 'resolved' ? 'resolved' : 'open', style: { color: color.muted } }, row.status === 'resolved' ? '已记录处置' : '待核对'),
                 button('查看详情', () => run(async () => { const value = await caseRequest('/conflicts/item?id=' + encodeURIComponent(row.id)); setConflictDetail(value.check); setConflictOpenId(conflictOpenId === row.id ? null : row.id) }), busy)),
               conflictOpenId === row.id && conflictDetail?.id === row.id && h('div', { style: { marginTop: 8 } },
-                (conflictDetail.hitDetail?.hits || []).length ? h('ul', null, conflictDetail.hitDetail.hits.map((hit, index) => h('li', { key: (hit.sourceId || hit.name) + index, style: { margin: '4px 0' } }, `${hit.name} · ${({ BLOCKING: '重点规避', HIGH: '高风险', MEDIUM: '需核实', LOW: '一般提示' })[hit.severity] || hit.severity} · ${hit.reason || ''}${hit.caseTitle ? ' · 命中案件：' + hit.caseTitle : ''}`))) : h('p', { style: { color: color.muted } }, '本次检索未命中已登记的冲突线索。'),
+                (conflictDetail.hitDetail?.hits || []).length ? h('ul', null, conflictDetail.hitDetail.hits.map((hit, index) => hit.restricted?h('li',{key:index},'受限命中 · '+hit.classification+' · '+hit.matchedField):h('li', { key: (hit.sourceId || hit.name) + index, style: { margin: '4px 0' } }, `${hit.name} · ${({ BLOCKING: '重点规避', HIGH: '高风险', MEDIUM: '需核实', LOW: '一般提示' })[hit.severity] || hit.severity} · ${hit.reason || ''}${hit.caseTitle ? ' · 命中案件：' + hit.caseTitle : ''}`))) : h('p', { style: { color: color.muted } }, '本次检索未命中已登记的冲突线索。'),
                 conflictDetail.hitDetail?.review && h('div', { style: { marginTop: 6 } },
                   h('p', null, '处置结论：' + ({ SAME_SUBJECT: '判断为同一主体，需处理风险', DIFFERENT: '判断为不同主体，记录依据', NEED_INFO: '资料不足，继续核实' }[conflictDetail.hitDetail.review.conclusion] || conflictDetail.hitDetail.review.conclusion)),
                   h('p', null, conflictDetail.hitDetail.review.note),
@@ -1824,7 +1903,7 @@
     const basis={registered_client_id:'已登记同一主体ID',identifier_text:'登记识别码文字一致',different_identifier_text:'登记识别码文字不同',different_document_types:'证件类型不同，需复核',name_only:'仅名称匹配，身份未核'}
     const inspect=async hit=>{setBusy(true);setError('');setFacts(null);try{if(hit.caseId){const value=await api('/workbench/case?id='+encodeURIComponent(hit.caseId));setFacts({kind:'案件',title:value.case.title,identity:value.case.id,description:[value.case.caseNo,value.case.party,value.case.case_status].filter(Boolean).join(' · '),parties:value.parties.map(row=>row.name+'（'+row.role+'）').join('；')})}else{const value=await api('/clients/profile?id='+encodeURIComponent(hit.clientId));setFacts({kind:'档案',title:value.client.name,identity:value.client.id,description:[value.client.profile.idType,value.client.profile.idNumber,value.client.profile.creditCode,value.client.profile.phone].filter(Boolean).join(' · ')})}}catch(e){setError(e.message)}finally{setBusy(false)}}
     return h('div',{'data-conflict-findings':true,style:{margin:'16px 0'}},h('p',{className:'client-muted'},'以下为本次检索时的登记快照，来源资料按当前库只读核对。姓名或识别码匹配不代替身份核验及利益冲突的专业判断。'),error&&h('p',{role:'alert',style:{color:color.danger}},error),
-      hits.length?Object.entries(groups).map(([key,label])=>{const rows=hits.filter(hit=>(hit.classification||'unknown')===key);return rows.length?h('section',{key,'aria-label':label,style:{marginTop:18}},h('h3',null,`${label}（${rows.length}）`),rows.map((hit,index)=>h('article',{key:(hit.sourceId||hit.name)+index,'data-conflict-source-id':hit.sourceId||'',style:{padding:'12px 0',borderTop:'1px solid var(--ds-border)'}},h('strong',null,hit.name),h('span',null,' · '+(severity[hit.severity]||hit.severity)+' · '+(hit.source==='client_roster'?'名册关系未核':roleNames[hit.storedRole]||hit.storedRole||'身份未登记')),h('p',null,hit.reason),h('p',{className:'client-muted'},basis[hit.identity?.basis]||'仅名称匹配，身份未核'),h('p',{className:'client-muted'},hit.caseTitle?hit.caseTitle+' · '+hit.caseId:hit.clientId?'主体ID：'+hit.clientId:hit.caseId?'来源案件：'+hit.caseId:'来源为名册名称，未关联稳定主体ID'),(hit.caseId||hit.clientId)&&button('查看来源资料',()=>inspect(hit),busy,{'aria-label':'查看来源资料 '+(hit.sourceId||index)})))):null}):h('p',{'aria-label':'冲突检索未命中'},'未命中已登记的冲突线索；不等同于法律上不存在冲突。'),
+      hits.length?Object.entries(groups).map(([key,label])=>{const rows=hits.filter(hit=>(hit.classification||'unknown')===key);return rows.length?h('section',{key,'aria-label':label,style:{marginTop:18}},h('h3',null,`${label}（${rows.length}）`),rows.map((hit,index)=>hit.restricted?h('p',{key:index},'受限命中 · '+hit.ourParty+' · '+hit.matchedField):h('article',{key:(hit.sourceId||hit.name)+index,'data-conflict-source-id':hit.sourceId||'',style:{padding:'12px 0',borderTop:'1px solid var(--ds-border)'}},h('strong',null,hit.name),h('span',null,' · '+(severity[hit.severity]||hit.severity)+' · '+(hit.source==='client_roster'?'名册关系未核':roleNames[hit.storedRole]||hit.storedRole||'身份未登记')),h('p',null,hit.reason),h('p',{className:'client-muted'},basis[hit.identity?.basis]||'仅名称匹配，身份未核'),h('p',{className:'client-muted'},hit.caseTitle?hit.caseTitle+' · '+hit.caseId:hit.clientId?'主体ID：'+hit.clientId:hit.caseId?'来源案件：'+hit.caseId:'来源为名册名称，未关联稳定主体ID'),(hit.caseId||hit.clientId)&&button('查看来源资料',()=>inspect(hit),busy,{'aria-label':'查看来源资料 '+(hit.sourceId||index)})))):null}):h('p',{'aria-label':'冲突检索未命中'},'未命中已登记的冲突线索；不等同于法律上不存在冲突。'),
       facts&&h('aside',{'aria-label':'冲突来源资料',style:{padding:14,border:'1px solid var(--ds-border)',marginTop:12}},h('div',{className:'client-actions'},h('strong',null,facts.kind+'：'+facts.title),button('关闭来源资料',()=>setFacts(null))),h('p',{className:'client-muted'},facts.identity),h('p',null,facts.description),facts.parties&&h('p',null,facts.parties)))
   }
   function ConflictApplication({initialClientId,initialCheckId,onBack,roles}) {

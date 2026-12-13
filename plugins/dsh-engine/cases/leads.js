@@ -148,12 +148,20 @@ export function mountLeadWorkspace(ctx, registry, workbench, {mailSources,intake
     catch (error) { failure = `案件已保存，委托待办尚未完成：${error.message}；请重试办理委托，不会重复建案。` }
     return { ok: true, ...result, ...service.recordTask(result.lead.id, task, failure), task: task || null, ...(failure ? { partial: { task: failure } } : {}) }
   })
-  route('/notification-sources', ['GET','HEAD'], () => {
+  route('/notification-sources', ['GET','HEAD'], request => registry.access.route('/notification-sources',request,()=>{
     const active = service.list().filter((row) => ['lead','prospect'].includes(row.status)), missing = active.filter((row) => !row.next_follow_up).length
     const incoming=mailSources?.()||{available:false,mail:[],partial:'尚无已认证邮箱导入源'}
     const incomingIntake=intakeSources?.()||{available:false,intake:[],partial:'来件提醒源尚在内部施工'}
+    if(registry.access.team) {
+      const intake=incomingIntake.intake.filter(row=>registry.access.visible(row.caseId))
+      const mail=incoming.mail.filter(row=>registry.access.visible(row.caseId))
+      const lead=active.filter(row=>registry.access.visible(row.case_id)&&row.next_follow_up)
+        .map(row=>({id:row.id,title:row.title,nextFollowUp:row.next_follow_up,caseId:row.case_id,status:row.status,route:'case-leads'}))
+      return {ok:true,available:{intake:incomingIntake.available,mail:!!mail.length,lead:true},intake,mail,lead,
+        partial:{lead:{status:'PARTIAL'},intake:{status:'PARTIAL'},mail:{status:'PARTIAL'}}}
+    }
     return { ok: true, available: { intake: incomingIntake.available, lead: true, mail: incoming.available }, intake: incomingIntake.intake, mail: incoming.mail, lead: active.filter((row) => row.next_follow_up).map((row) => ({ id: row.id, title: row.title, nextFollowUp: row.next_follow_up, caseId: row.case_id, status: row.status, route: 'case-leads' })),
       partial: { lead: { status: missing ? 'PARTIAL' : 'COMPLETE', missing_next_follow_up: missing }, intake: incomingIntake.partial, mail: incoming.partial } }
-  })
+  }))
   return service
 }

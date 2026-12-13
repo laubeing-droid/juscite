@@ -30534,6 +30534,143 @@ function AttentionStrip({ caseId, asOf, onFilter, onJump, busy }) {
     )
   );
 }
+function AccessPanel({ caseId, refresh }) {
+  const [scope, setScope] = useState3(null), [members, setMembers] = useState3([]), [teams, setTeams] = useState3([]);
+  const [target, setTarget] = useState3(""), [role, setRole] = useState3("viewer"), [busy, setBusy] = useState3(false), [notice, setNotice] = useState3("");
+  const [firm, setFirm] = useState3(""), [name, setName] = useState3(""), [type, setType] = useState3("lawyer"), [member, setMember] = useState3("");
+  const load = async () => {
+    const value = await api("/access/preview");
+    setScope(value);
+    if (value.admin) {
+      setMembers((await api("/org/members")).members);
+      setTeams((await api("/org/teams")).teams);
+    }
+  };
+  useEffect3(() => {
+    load().catch((e) => setNotice(e.message));
+  }, [caseId]);
+  const send = async (path, body) => {
+    setBusy(true);
+    setNotice("");
+    try {
+      await api(path, body);
+      await load();
+      await refresh();
+      setNotice("\u5DF2\u6309\u5F53\u524D\u6388\u6743\u5237\u65B0");
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const teamId = target.startsWith("team:") ? target.slice(5) : "";
+  const grant = (revoke) => send(teamId ? "/org/case-grants" : "/access/grants", { caseId, role, revoke, ...teamId ? { teamId } : { principalId: target } });
+  const people = members.map((m) => h3("option", { key: m.id, value: m.id }, m.displayName || m.id));
+  return h3(
+    "details",
+    null,
+    h3("summary", null, "\u6848\u4EF6\u8BBF\u95EE\u4E0E\u7EC4\u7EC7"),
+    scope && h3("p", null, scope.admin ? "\u56E2\u961F\u7BA1\u7406" : scope.identity_basis === "team" ? "\u56E2\u961F\u6210\u5458" : "\u4E2A\u4EBA\u6A21\u5F0F \xB7 \u4E0D\u63D0\u4F9B\u4EBA\u5458\u9694\u79BB", " \xB7 \u5F53\u524D\u53EF\u89C1 " + scope.caseIds.length + " \u6848"),
+    h3("p", null, scope?.caseIds.join("\u3001")),
+    scope?.admin && h3(
+      "div",
+      null,
+      h3("input", { style: control, placeholder: "\u5F8B\u6240\u540D\u79F0", value: firm, onChange: (e) => setFirm(e.target.value) }),
+      h3("input", { style: control, placeholder: "\u56E2\u961F\u540D\u79F0", value: name, onChange: (e) => setName(e.target.value) }),
+      h3("select", { value: type, onChange: (e) => setType(e.target.value) }, h3("option", { value: "lawyer" }, "\u5F8B\u5E08\u56E2\u961F"), h3("option", { value: "business" }, "\u4E1A\u52A1\u56E2\u961F")),
+      button("\u5EFA\u7ACB\u56E2\u961F", () => send("/org/teams", { firm, name, type }), busy || !name || !firm),
+      h3("p", null, "\u9009\u62E9\u6388\u6743\u5BF9\u8C61"),
+      h3("select", { style: control, value: target, onChange: (e) => setTarget(e.target.value) }, h3("option", { value: "" }, "\u9009\u62E9\u6210\u5458\u6216\u56E2\u961F"), people, teams.map((t) => h3("option", { key: t.id, value: "team:" + t.id }, t.firm + " / " + t.name + " \xB7 " + t.type))),
+      teamId && h3(
+        "span",
+        null,
+        h3("select", { value: member, onChange: (e) => setMember(e.target.value) }, h3("option", { value: "" }, "\u56E2\u961F\u6210\u5458"), people),
+        ...[false, true].map((remove) => button(remove ? "\u79FB\u51FA" : "\u52A0\u5165", () => send("/org/members", { teamId, principalId: member, remove }), busy || !member, { key: String(remove) }))
+      ),
+      caseId && h3(
+        "div",
+        null,
+        h3(
+          "select",
+          { style: control, value: role, onChange: (e) => setRole(e.target.value) },
+          ...Object.entries({ viewer: "\u4EC5\u8BFB", assistant: "\u67E5\u770B\u4E0E\u7F16\u8F91", reviewer: "\u67E5\u770B\u4E0E\u590D\u6838", owner: "\u7BA1\u7406\u3001\u590D\u6838\u4E0E\u5BFC\u51FA" }).map(([id, label]) => h3("option", { key: id, value: id }, label))
+        ),
+        button("\u6388\u6743\u672C\u6848", () => grant(false), !target || busy),
+        button("\u64A4\u9500\u672C\u6848\u6388\u6743", () => grant(true), !target || busy)
+      )
+    ),
+    notice && h3("p", { role: "status" }, notice)
+  );
+}
+function WallsPanel({ caseId, refresh }) {
+  const [state, setState] = useState3(null), [input, setInput] = useState3(""), [reason, setReason] = useState3(""), [members, setMembers] = useState3([]);
+  const [inside, setInside] = useState3([]), [message, setMessage] = useState3(""), [now, setNow] = useState3(Date.now()), [busy, setBusy] = useState3(false);
+  const load = async () => {
+    const scope = await api("/access/preview");
+    if (scope.admin) setMembers((await api("/org/members")).members);
+    const status = caseId ? await api("/walls/status?caseId=" + encodeURIComponent(caseId)) : {};
+    setState({ ...scope, ...status });
+  };
+  useEffect3(() => {
+    load().catch((e) => setMessage(e.message));
+  }, [caseId]);
+  useEffect3(() => {
+    if (!state?.expiresAt) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= state.expiresAt) {
+        clearInterval(timer);
+        refresh();
+      }
+    }, 1e3);
+    return () => clearInterval(timer);
+  }, [state?.expiresAt]);
+  const send = async (action, extra = {}) => {
+    setBusy(true);
+    try {
+      const result = await api("/walls/" + action, { caseId: caseId || input, reason, expectedRevision: state.revision, insiders: inside, ...extra });
+      setMessage(result.expiresAt ? "\u4E34\u65F6\u8BBF\u95EE\u81F3 " + new Date(result.expiresAt).toLocaleTimeString() : "\u5DF2\u767B\u8BB0\uFF0C\u6CD5\u5F8B\u7ED3\u8BBA\u4ECD\u5F85\u6838");
+      await refresh();
+      await load();
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!caseId && !state?.admin) return null;
+  return h3(
+    "details",
+    null,
+    h3("summary", null, caseId ? "\u9694\u79BB\u5899\u4E0E\u5229\u51B2\u653E\u884C" : "\u7533\u8BF7\u4E34\u65F6\u8BBF\u95EE"),
+    state && h3(
+      "div",
+      null,
+      !caseId && h3("input", { value: input, onChange: (e) => setInput(e.target.value), placeholder: "\u6848\u4EF6 ID", style: control }),
+      h3("input", { value: reason, onChange: (e) => setReason(e.target.value), style: control, placeholder: "\u7BA1\u7406\u7406\u7531\uFF08\u7834\u7A97\u81F3\u5C11\u5341\u5B57\uFF09" }),
+      state.admin && !caseId && button("\u7533\u8BF7\u7834\u7A97 30 \u5206\u949F", () => send("break-glass"), busy || !input || reason.trim().length < 10),
+      state.admin && caseId && h3(
+        "div",
+        null,
+        h3("p", null, state.walled ? "\u9694\u79BB\u4E2D\uFF0C\u5899\u5916\u547D\u4E2D\u4EC5\u663E\u793A\u53D7\u9650\u4FE1\u606F" : "\u672A\u5EFA\u5899"),
+        members.map((m) => h3("label", { key: m.id }, h3("input", { type: "checkbox", checked: inside.includes(m.id), onChange: (e) => setInside(e.target.checked ? [...inside, m.id] : inside.filter((id) => id !== m.id)) }), m.displayName || m.id)),
+        button("\u4FDD\u5B58\u5899\u5185\u540D\u5355", () => send("set"), busy || !inside.length),
+        button("\u64A4\u5899", () => send("remove"), busy || !state.walled),
+        state.expiresAt && button("\u64A4\u9500\u4E34\u65F6\u8BBF\u95EE \xB7 \u4F59 " + Math.max(0, Math.ceil((state.expiresAt - now) / 1e3)) + " \u79D2", () => send("revoke"), busy)
+      ),
+      caseId && h3(
+        "div",
+        null,
+        h3("p", null, state.identity_basis === "local_single_user" ? "\u4E2A\u4EBA\u6A21\u5F0F\uFF0C\u4EC5\u5355\u4EBA\u786E\u8BA4\uFF0C\u65E0\u9694\u79BB\u4FDD\u8BC1" : "\u56E2\u961F\u53CC\u4EBA\u653E\u884C", " \xB7 " + state.status),
+        button("\u542F\u7528\u6216\u91CD\u8DD1\u5229\u51B2\u68C0\u67E5", () => send("scan"), busy),
+        state.status === "pending" && ["approve", "reject"].map((decision) => button(decision === "approve" ? "\u653E\u884C" : "\u62D2\u7EDD", () => send("decide", { decision }), busy || !reason.trim(), { key: decision })),
+        button("\u58F0\u660E\u7EE7\u7EED\u627F\u529E", () => send("declare", { action: "undertake" }), busy),
+        button("\u58F0\u660E\u5BF9\u5916\u5B9A\u7A3F", () => send("declare", { action: "finalize" }), busy)
+      )
+    ),
+    message && h3("p", { role: "status" }, message)
+  );
+}
 function JurisdictionSelectRegion({ caseId, onAskAgent }) {
   const [packs, setPacks] = useState3([]), [codes, setCodes] = useState3([]), [busy, setBusy] = useState3(true);
   const [topic, setTopic] = useState3("AI"), [court, setCourt] = useState3(""), [error, setError] = useState3("");
@@ -30970,6 +31107,11 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
     ),
     error && h3("div", { role: "alert", style: { color: color.danger, marginBottom: 12 } }, error),
     notice && h3("div", { role: "status", style: { marginBottom: 12 } }, notice),
+    h3(AccessPanel, { caseId: selected?.case.id, refresh }),
+    h3(WallsPanel, { key: selected?.case.id || "outside", caseId: selected?.case.id, refresh: async () => {
+      setSelected(null);
+      await refresh();
+    } }),
     conflictCheck && h3(ConflictFindings, { check: conflictCheck }),
     form ? h3(
       "form",
@@ -31097,7 +31239,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
             conflictOpenId === row.id && conflictDetail?.id === row.id && h3(
               "div",
               { style: { marginTop: 8 } },
-              (conflictDetail.hitDetail?.hits || []).length ? h3("ul", null, conflictDetail.hitDetail.hits.map((hit, index) => h3("li", { key: (hit.sourceId || hit.name) + index, style: { margin: "4px 0" } }, `${hit.name} \xB7 ${{ BLOCKING: "\u91CD\u70B9\u89C4\u907F", HIGH: "\u9AD8\u98CE\u9669", MEDIUM: "\u9700\u6838\u5B9E", LOW: "\u4E00\u822C\u63D0\u793A" }[hit.severity] || hit.severity} \xB7 ${hit.reason || ""}${hit.caseTitle ? " \xB7 \u547D\u4E2D\u6848\u4EF6\uFF1A" + hit.caseTitle : ""}`))) : h3("p", { style: { color: color.muted } }, "\u672C\u6B21\u68C0\u7D22\u672A\u547D\u4E2D\u5DF2\u767B\u8BB0\u7684\u51B2\u7A81\u7EBF\u7D22\u3002"),
+              (conflictDetail.hitDetail?.hits || []).length ? h3("ul", null, conflictDetail.hitDetail.hits.map((hit, index) => hit.restricted ? h3("li", { key: index }, "\u53D7\u9650\u547D\u4E2D \xB7 " + hit.classification + " \xB7 " + hit.matchedField) : h3("li", { key: (hit.sourceId || hit.name) + index, style: { margin: "4px 0" } }, `${hit.name} \xB7 ${{ BLOCKING: "\u91CD\u70B9\u89C4\u907F", HIGH: "\u9AD8\u98CE\u9669", MEDIUM: "\u9700\u6838\u5B9E", LOW: "\u4E00\u822C\u63D0\u793A" }[hit.severity] || hit.severity} \xB7 ${hit.reason || ""}${hit.caseTitle ? " \xB7 \u547D\u4E2D\u6848\u4EF6\uFF1A" + hit.caseTitle : ""}`))) : h3("p", { style: { color: color.muted } }, "\u672C\u6B21\u68C0\u7D22\u672A\u547D\u4E2D\u5DF2\u767B\u8BB0\u7684\u51B2\u7A81\u7EBF\u7D22\u3002"),
               conflictDetail.hitDetail?.review && h3(
                 "div",
                 { style: { marginTop: 6 } },
@@ -33252,7 +33394,7 @@ function ConflictFindings({ check }) {
     error && h3("p", { role: "alert", style: { color: color.danger } }, error),
     hits.length ? Object.entries(groups).map(([key, label]) => {
       const rows = hits.filter((hit) => (hit.classification || "unknown") === key);
-      return rows.length ? h3("section", { key, "aria-label": label, style: { marginTop: 18 } }, h3("h3", null, `${label}\uFF08${rows.length}\uFF09`), rows.map((hit, index) => h3("article", { key: (hit.sourceId || hit.name) + index, "data-conflict-source-id": hit.sourceId || "", style: { padding: "12px 0", borderTop: "1px solid var(--ds-border)" } }, h3("strong", null, hit.name), h3("span", null, " \xB7 " + (severity[hit.severity] || hit.severity) + " \xB7 " + (hit.source === "client_roster" ? "\u540D\u518C\u5173\u7CFB\u672A\u6838" : roleNames[hit.storedRole] || hit.storedRole || "\u8EAB\u4EFD\u672A\u767B\u8BB0")), h3("p", null, hit.reason), h3("p", { className: "client-muted" }, basis[hit.identity?.basis] || "\u4EC5\u540D\u79F0\u5339\u914D\uFF0C\u8EAB\u4EFD\u672A\u6838"), h3("p", { className: "client-muted" }, hit.caseTitle ? hit.caseTitle + " \xB7 " + hit.caseId : hit.clientId ? "\u4E3B\u4F53ID\uFF1A" + hit.clientId : hit.caseId ? "\u6765\u6E90\u6848\u4EF6\uFF1A" + hit.caseId : "\u6765\u6E90\u4E3A\u540D\u518C\u540D\u79F0\uFF0C\u672A\u5173\u8054\u7A33\u5B9A\u4E3B\u4F53ID"), (hit.caseId || hit.clientId) && button("\u67E5\u770B\u6765\u6E90\u8D44\u6599", () => inspect(hit), busy, { "aria-label": "\u67E5\u770B\u6765\u6E90\u8D44\u6599 " + (hit.sourceId || index) })))) : null;
+      return rows.length ? h3("section", { key, "aria-label": label, style: { marginTop: 18 } }, h3("h3", null, `${label}\uFF08${rows.length}\uFF09`), rows.map((hit, index) => hit.restricted ? h3("p", { key: index }, "\u53D7\u9650\u547D\u4E2D \xB7 " + hit.ourParty + " \xB7 " + hit.matchedField) : h3("article", { key: (hit.sourceId || hit.name) + index, "data-conflict-source-id": hit.sourceId || "", style: { padding: "12px 0", borderTop: "1px solid var(--ds-border)" } }, h3("strong", null, hit.name), h3("span", null, " \xB7 " + (severity[hit.severity] || hit.severity) + " \xB7 " + (hit.source === "client_roster" ? "\u540D\u518C\u5173\u7CFB\u672A\u6838" : roleNames[hit.storedRole] || hit.storedRole || "\u8EAB\u4EFD\u672A\u767B\u8BB0")), h3("p", null, hit.reason), h3("p", { className: "client-muted" }, basis[hit.identity?.basis] || "\u4EC5\u540D\u79F0\u5339\u914D\uFF0C\u8EAB\u4EFD\u672A\u6838"), h3("p", { className: "client-muted" }, hit.caseTitle ? hit.caseTitle + " \xB7 " + hit.caseId : hit.clientId ? "\u4E3B\u4F53ID\uFF1A" + hit.clientId : hit.caseId ? "\u6765\u6E90\u6848\u4EF6\uFF1A" + hit.caseId : "\u6765\u6E90\u4E3A\u540D\u518C\u540D\u79F0\uFF0C\u672A\u5173\u8054\u7A33\u5B9A\u4E3B\u4F53ID"), (hit.caseId || hit.clientId) && button("\u67E5\u770B\u6765\u6E90\u8D44\u6599", () => inspect(hit), busy, { "aria-label": "\u67E5\u770B\u6765\u6E90\u8D44\u6599 " + (hit.sourceId || index) })))) : null;
     }) : h3("p", { "aria-label": "\u51B2\u7A81\u68C0\u7D22\u672A\u547D\u4E2D" }, "\u672A\u547D\u4E2D\u5DF2\u767B\u8BB0\u7684\u51B2\u7A81\u7EBF\u7D22\uFF1B\u4E0D\u7B49\u540C\u4E8E\u6CD5\u5F8B\u4E0A\u4E0D\u5B58\u5728\u51B2\u7A81\u3002"),
     facts && h3("aside", { "aria-label": "\u51B2\u7A81\u6765\u6E90\u8D44\u6599", style: { padding: 14, border: "1px solid var(--ds-border)", marginTop: 12 } }, h3("div", { className: "client-actions" }, h3("strong", null, facts.kind + "\uFF1A" + facts.title), button("\u5173\u95ED\u6765\u6E90\u8D44\u6599", () => setFacts(null))), h3("p", { className: "client-muted" }, facts.identity), h3("p", null, facts.description), facts.parties && h3("p", null, facts.parties))
   );

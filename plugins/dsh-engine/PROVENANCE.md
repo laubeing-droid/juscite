@@ -3432,3 +3432,241 @@ case-ref case-board 231b281ae50d01828acc7bc07cee4f50664584f9，PolyForm Noncomme
 ## P14-W02 团队成员、授权与数据政策
 
 workspace/team-access.js、access.js、api-keys.js、index.js 与设置页采用 mike 72266139d777（MIT）及 workflow-schema a2a520710e7f（AGPL-3.0）的成员、邀请与授权语义，按本地 SQLite、现有身份会话和受信调用方改写。来源与许可证见 workspace/upstream/{mike,workflow-schema}/。court-directory、response-schema、docassemble、esign 为成员卡中行为对照，未复制其代码。
+
+## P14-W55 案件授权、信息隔离墙与利冲放行
+
+- element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596，backend/apps/cases/services/case/case_visibility.py 的指派和显式授权并集、backend/apps/organization/models/{team,law_firm}.py 组织关系转写为 cases/access.js 与 assignments.js。无主案、一般管理员均无自动读权。未复制 Django 或身份库。
+- vendor-registry (law-review-local) a962ac9a700952934ba2ca680f2f62f656842370，app/cases/case_walls.py 的 hidden_case_ids、exclusion_clause、set/remove、break_glass；app/cases/conflicts.py 的 visible_hits、enforce_clearance、decide；app/core/security.py 的 has_for_case、require_case_access、_owned_case 转为 cases/walls.js、access.js 和 registry.js。本地 SQLite、现有工作区身份、短期只读、逐次投影。未引入额外服务。
+- element-templatesHybridSystem 的 MIT 文本后另附三项禁止性条款（2026-11-29 起适用），该源仅借鉴组织关系与可见范围思路，独立实现，未搬入源代码。对外分发适用性 UNKNOWN，发布前另审。vendor-registry 为 MIT。两仓许可原文依次如下。
+MIT License
+
+Copyright (c) 2026 HuangSong
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+附加限制条款 · ADDITIONAL RESTRICTIONS
+（2026-11-29 起适用 · 中文为正式文本，英文译本仅供参考）
+================================================================================
+
+上面 MIT 条款的授予，以遵守本节三项禁止性条款为条件。任何取得本软件副本的人
+（个人、律所、公司或其他组织，下称「使用者」）均受其约束。
+
+本文件首部版权声明所载之著作权人，下称「作者」。
+
+--------------------------------------------------------------------------------
+开源的目的（三禁止的立法理由；本节本身不额外增加限制）
+--------------------------------------------------------------------------------
+
+作者公开源码，是为了**推动整个法律行业的技术进步**：让更多律所、更多团队读到、改到、
+用到这套工具，把那些本该交给机器的重复劳动交出去，把时间还给律师。这是本项目开源
+的唯一目的。
+
+作者不打算靠它卖钱——为此才把自己的部署服务费压到只覆盖「踩过的坑和时间」的程度。
+同样地，**任何人也都不应当靠它赚钱**：想靠它盈利、靠它开店、靠它接单发财，正是本节
+要拦下的东西。如果一份副本最终变成某个人的商品，那它就没有再被传播的价值。
+
+如果公开不是为了推动进步，而只是让别人拿去卖——那就不再符合作者提供源码的本意，
+下文三项禁止性条款就是为这件事写的。
+
+一、禁止打包对外提供服务
+
+    使用者不得将本软件（含其修改版、衍生版、裁剪版、二次封装版，以及与其他代码、
+    模型、数据、界面、硬件组合后的产物）打包、封装、部署、托管或镜像化，向使用者
+    自身以外的第三方提供本软件的能力。包括但不限于：
+
+    (1) SaaS / 多租户在线平台、在线工具站、对外开放的 API 或 MCP 服务；
+    (2) 云镜像、一键部署镜像、托管实例（无论是否需要注册、是否免费试用）；
+    (3) 上架应用 / 插件 / 模板市场分发的分发物；
+    (4) 交付给客户的一体机、私有云、内网部署实例或容器编排模板。
+
+二、禁止转售
+
+    使用者不得出售、转让、出租、出借、赠与、分销本软件或其任何副本（含修改版、
+    衍生版、裁剪版、二次封装版）；也不得将其作为独立商品、商品的主要价值成分或
+    主要卖点对外销售——包括与硬件、服务、数据、咨询、培训打包销售，从而实质性地
+    销售本软件的情形。
+
+    其中「出售」指以任何名义、在任何渠道进行的**有偿转让**，包括但不限于：
+
+    (1) 闲鱼、转转、多抓鱼等**任何二手交易平台**上的挂牌、私聊成交、竞价与拍卖；
+    (2) 淘宝、拼多多、京东、Shopee 等电商平台，以及有赞 / 微店 / 公众号商城 /
+        社群接龙等个人店铺；
+    (3) 应用市场、插件市场、模板市场、开发者市场等任何分发渠道；
+    (4) 公众号、知识星球、QQ / 微信群、代码托管平台、网盘里的「付费分享」「付
+        费下载」「付费入群取源码」；
+    (5) 以「代拍」「代下载」「代打包」或「部署服务 + 顺带交付源码 / 仓库镜像」等
+        名义变相出售。
+
+    即使标价低于作者公布的部署服务费，甚至自称「回血价」「甩卖价」「打包价」
+    「清仓价」，只要发生了有偿转让，就属于本节禁止的出售。
+
+三、禁止向他人收费
+
+    使用者不得就本软件本身（含其修改版、衍生版、部署、运维、定制）向任何第三方
+    收取任何费用或等价对价。包括但不限于：软件授权费、订阅费、席位费、使用费、
+    按调用量 / 按案件量 / 按用户数计费；以及以提供本软件功能为对价的实施、部署、
+    迁移、定制开发、运维、代运营、培训、技术支持收费。费用名义、支付方式（金钱、
+    实物、股权、分成、置换、捆绑交易）在所不问。
+
+--------------------------------------------------------------------------------
+下列行为不受上述三项限制（属于明确允许的使用）
+--------------------------------------------------------------------------------
+
+1. 自用：使用者为自己，以及其所属的同一机构内部的成员、员工、同事，下载、
+   安装、编译、修改、私有化部署、内部集成，在本机构自有或租用的服务器 / 终端上
+   使用，且不向外部收取本软件相关的费用。
+
+2. 内部执业与经营：使用者以本软件作为内部工具开展自身业务——包括律师事务
+   所以本软件为当事人提供法律服务、起草文书、办理案件、做内部管理与知识管理。
+   对外提供的是使用者自己的专业服务，不属于「打包本软件对外提供服务」。
+
+3. 学习研究：非商业性的学习、教学、科研、评测、安全审计、技术写作与评论中使
+   用、引用、摘录。
+
+4. 成果使用：对使用本软件产出的文书、报告、数据、结论等成果的使用与处分不
+   受本节限制（成果本身不包含本软件本体）。
+
+5. 第三方组件：本软件使用的第三方依赖与素材各按其自身许可证授权，本节不改变其
+   条款；本节同样不改变已由第三方获得授权的部分。
+
+6. 作者：作者本人，以及持有作者书面授权的合作方，不受上述三项限制。
+
+--------------------------------------------------------------------------------
+效力、终止与例外
+--------------------------------------------------------------------------------
+
+1. 本节条款与前述 MIT 条款冲突时，以本节为准；除此之外，MIT 条款（含须随附版权
+   声明与许可声明、免责担保）继续完全有效。
+
+2. 使用者违反本节任一条款，其依本文件取得的全部权利即时自动终止，须立即停止
+   使用并销毁全部副本（含部署实例、镜像与衍生代码）；已发生的违约行为不因停止使
+   用而免责。
+
+3. 需突破上述限制（商业授权、OEM、对外提供服务、收费分发等）的，须事先取得作者
+   的书面许可；书面许可仅在其载明的范围与期限内有效。
+
+4. 本节不溯及既往：2026-11-29 之前发布的版本，仍按其发布时随附的许可条款授
+   权，不因本节而改变；本节适用于本仓库在该日及之后发布的版本。
+
+5. 本节适用中华人民共和国法律（不含香港特别行政区、澳门特别行政区、台湾地区法
+   律）；因本节产生的争议，由著作权人住所地有管辖权的人民法院管辖。
+
+6. 本文件不构成法律意见；如需将本软件用于前述限制之外的目的，请先取得书面许可。
+   联系方式：微信公众号「element-templates」。
+
+================================================================================
+ENGLISH TRANSLATION — FOR REFERENCE ONLY; THE CHINESE TEXT ABOVE GOVERNS
+================================================================================
+
+The permission granted by the MIT License above is conditioned upon the
+following three restrictions. They bind every person obtaining a copy of the
+Software (an "User"). "Holder" means the copyright holder named in the
+copyright notice at the top of this file.
+
+Purpose of open sourcing. The source is published to advance the state of the
+practice of law — so that more firms and more teams can read, modify and use
+it, and hand repetitive work to machines. It is deliberately not a business:
+nobody, including the User, is meant to make money out of the Software. Use it;
+do not sell it.
+
+1. No packaging for third-party service. The User shall not package, wrap,
+   deploy, host or image the Software (including modified, derivative,
+   trimmed or re-wrapped versions, and any product combining the Software with
+   other code, models, data, interfaces or hardware) so as to make its
+   functionality available to anyone other than the User's own organization.
+   This includes, without limitation: SaaS or multi-tenant platforms, public
+   API or MCP endpoints, cloud / one-click deployment images, hosted instances
+   (free trial or paid), marketplace listings, and appliances, private clouds
+   or intranet deployments delivered to customers.
+
+2. No resale. The User shall not sell, assign, rent, lend, give away or
+   distribute the Software or any copy of it (including modified, derivative,
+   trimmed or re-wrapped versions), nor sell it as a standalone product, as the
+   main value component of a product, or as a primary selling point — including
+   bundling it with hardware, services, data, consulting or training where the
+   effect is a sale of the Software.
+
+   "Sell" means any onerous transfer under any name, on any channel, including
+   without limitation: (a) any second-hand marketplace (Xianyu, Zhuanzhuan and
+   the like), whether listed publicly or closed via direct messages;
+   (b) e-commerce platforms and personal shops (Taobao, Pinduoduo, JD, Shopee,
+   Youzan, Weidian, WeChat group-buying); (c) app, plugin, template or
+   developer marketplaces; (d) "paid sharing" / "paid download" / "pay to join
+   the group for the repo" on social accounts, knowledge communities, chat
+   groups, code hosting platforms or file-sharing drives; (e) disguised sales
+   such as paid re-hosting, paid re-packaging, or "deployment service that
+   happens to include the source code or a repository mirror". A price lower
+   than the Holder's published deployment fee — or a claim that it is merely
+   "recouping costs" or a "clearance price" — does not make a transfer free.
+
+3. No charging others. The User shall not charge any third party any fee or
+   consideration for the Software itself (including its modification,
+   deployment or operation): license fees, subscriptions, seat fees, usage
+   fees, per-call / per-matter / per-user metering, and fees for
+   implementation, deployment, migration, custom development, operations,
+   managed service, training or support provided in exchange for the Software's
+   functionality. The label of the fee and the form of payment (cash, goods,
+   equity, revenue share, barter, bundling) are irrelevant.
+
+Permitted uses (not subject to the three restrictions above): (a) internal use
+by the User and by members, employees and colleagues of the same organization;
+(b) using the Software as an internal tool to run the User's own business,
+including a law firm providing legal services to its own clients — the
+professional service delivered is the User's own, not the Software's
+functionality provided to third parties; (c) non-commercial study, teaching,
+research, evaluation, security auditing, technical writing and commentary;
+(d) use and disposal of outputs produced with the Software; (e) third-party
+dependencies remain under their own licenses; (f) the copyright holder named at
+the top of this file and parties holding the Holder's written authorization are
+not subject to the three restrictions.
+
+Effect and termination: these restrictions prevail over the MIT text where they
+conflict; the remaining MIT terms (copyright and permission notice inclusion,
+warranty disclaimer) stay fully in force. Any breach terminates all rights
+granted under this file immediately, and the User must stop using and destroy
+all copies (including deployments, images and derivative code). Any use beyond
+these restrictions requires the prior written permission of the Holder, valid
+only within its stated scope. These restrictions are not retroactive: versions
+released before 2026-11-29 remain licensed under the terms shipped with them.
+They are governed by the laws of the People's Republic of China (excluding Hong
+Kong SAR, Macao SAR and Taiwan), with disputes subject to the competent court
+at the copyright holder's domicile.
+
+MIT License
+
+Copyright (c) 2026 刘勇
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

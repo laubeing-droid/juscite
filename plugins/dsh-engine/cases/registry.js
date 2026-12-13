@@ -67,6 +67,7 @@ import {
   copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path'
+import { createCaseAccess } from './access.js'
 import { DatabaseSync } from 'node:sqlite'
 
 export { NamedApiError } from './index.js'
@@ -901,13 +902,15 @@ export class CasesRegistryStore {
 
   create(input) {
     const now = Date.now()
-    const id = input.id ?? `case_${randomUUID()}`
+    if (this.access?.team && !this.access.state()?.creating) throw new NamedApiError('forbidden','须经团队注册后建案',403)
+    const id = this.access?.state()?.creating ?? input.id ?? `case_${randomUUID()}`
     this.db
       .prepare(
         `INSERT INTO cases (id, title, case_no, party, owner, stage, summary, strategies, risk, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
       )
       .run(id, input.title, input.caseNo ?? null, input.party ?? null, input.owner ?? null, input.stage ?? 'intake', now, now)
+    this.access?.created(id)
     this.ensureCaseDir(id)
     // P07-W01：notes 主档挂载后随建案生成案件笔记本（nb_<caseId>，kind='case'）
     if (this.notesStore?.onCaseCreated) this.notesStore.onCaseCreated(id, input.title)
@@ -961,12 +964,15 @@ export class CasesRegistryStore {
   }
 
   get(id) {
+    if (this.access && !this.access.visible(id)) return undefined
     const r = this.db.prepare('SELECT * FROM cases WHERE id = ?').get(id)
     return r ? rowToCase(r) : undefined
   }
 
   list(opts = {}) {
     const limit = clampLimit(opts.limit, 200)
+    if (this.access?.team) return this.db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY created_at DESC,id").all()
+      .filter(row=>this.access.visible(row.id)).slice(0,limit).map(rowToCase)
     // P13-W17 K0461：默认滤软删；includeDeleted 显式放开（回收站读面走 /cases/trash 专用路由）。
     const rows = opts.includeDeleted
       ? this.db.prepare('SELECT * FROM cases ORDER BY created_at DESC, id LIMIT ?').all(limit)
@@ -984,8 +990,8 @@ export class CasesRegistryStore {
          WHERE ${opts.includeDeleted ? '' : "deleted_at='' AND "}(title LIKE ? ESCAPE '\\' OR case_no LIKE ? ESCAPE '\\' OR party LIKE ? ESCAPE '\\')
          ORDER BY updated_at DESC, id LIMIT ?`,
       )
-      .all(like, like, like, limit)
-    return rows.map(rowToCase)
+      .all(like, like, like, this.access?.team?-1:limit)
+    return rows.filter(row=>!this.access||this.access.visible(row.id)).slice(0,limit).map(rowToCase)
   }
 
   update(id, patch, expectedRevision) {
@@ -1414,7 +1420,7 @@ export class CasesRegistryStore {
   /** 名称比对（判定核四级匹配）：本库 case_party + 名册。命中与否都写 conflict_checks。 */
   checkConflict(queryName, rosterNames, options = {}) {
     const detailed=options.detailed===true,queryRole=options.queryRole||CasesRegistryStore.CONFLICT_QUERY_ROLE
-    const subjects=rosterNames.map(value=>typeof value==='string'?{name:value}:value)
+    const subjects=(this.access?.team?[]:rosterNames).map(value=>typeof value==='string'?{name:value}:value)
     const subjectsById=new Map(subjects.filter(subject=>subject.id).map(subject=>[subject.id,subject]))
     const identifier=subject=>{const profile=subject?.profile||{},credit=profile.entityType!=='person'&&profile.creditCode;return {value:normalizeIdNumber(credit||profile.idNumber||''),type:credit?'credit_code':profile.idType||''}}
     const queryId=normalizeIdNumber(options.idNumber||''),queryType=options.idType||''
@@ -1430,9 +1436,9 @@ export class CasesRegistryStore {
     }
     const hits = []
     // 腿①：本库 case_party 全行过判定核
-    const partyRows = this.db
-      .prepare('SELECT id,name,case_id,role,client_name,client_id FROM case_parties ORDER BY created_at ASC, id')
-      .all()
+    const partyRows = this.access?.team
+      ? this.db.prepare('SELECT p.* FROM case_parties p JOIN case_organizations o ON p.case_id=o.case_id WHERE o.org=? ORDER BY p.created_at,p.id').all(this.access.state().actor.organizationId)
+      : this.db.prepare('SELECT id,name,case_id,role,client_name,client_id FROM case_parties ORDER BY created_at ASC,id').all()
     for (const row of partyRows) {
       const { storedRole, roleRaw } = CasesRegistryStore.toStoredPartyRole(row.role)
       const matched=match(row.name,row.client_id,subjectsById.get(row.client_id),storedRole,detailed?this.get(row.case_id):null,row.id)
@@ -1483,12 +1489,14 @@ export class CasesRegistryStore {
     this.db
       .prepare('INSERT INTO conflict_checks (id, query_name, hit_party, hit_case_id, hit_source, status, created_at, resolved_at, hit_detail) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)')
       .run(id, queryName, hitParty, hitCaseId, hitSource, 'open', now, hitDetailJson)
+    this.access?.recordCheck(id)
     return this.getConflict(id)
   }
 
   getConflict(id) {
+    if(this.access&&!this.access.ownsCheck(id))return undefined
     const r = this.db.prepare('SELECT * FROM conflict_checks WHERE id = ?').get(id)
-    return r ? rowToConflict(r) : undefined
+    return r ? (this.access?.clip(rowToConflict(r))??rowToConflict(r)) : undefined
   }
 
   listConflicts(opts = {}) {
@@ -1496,7 +1504,7 @@ export class CasesRegistryStore {
     const rows = opts.status
       ? this.db.prepare('SELECT * FROM conflict_checks WHERE status = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.status, limit)
       : this.db.prepare('SELECT * FROM conflict_checks ORDER BY created_at DESC, id LIMIT ?').all(limit)
-    return rows.map(rowToConflict)
+    return rows.filter(row=>!this.access||this.access.ownsCheck(row.id)).map(row=>this.access?this.access.clip(rowToConflict(row)):rowToConflict(row))
   }
 
   resolveConflict(id, decision) {
@@ -1522,7 +1530,7 @@ export class CasesRegistryStore {
 
   listConflictRowsRaw(caseId) {
     const rows = this.db.prepare('SELECT * FROM conflict_checks WHERE hit_case_id = ? ORDER BY created_at ASC, id').all(caseId)
-    return rows.map(rowToConflict)
+    return rows.filter(row=>!this.access||this.access.ownsCheck(row.id)).map(row=>this.access?this.access.clip(rowToConflict(row)):rowToConflict(row))
   }
 
   // ---- B4 后续·目录导入 4 通道 ----
@@ -1873,6 +1881,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   const paths = resolveRegistryPaths(config)
   const cases = new CasesRegistryStore(paths.casesDb, paths.caseRoot)
   const clients = new ClientsBookStore(paths.clientsDb)
+  const access = cases.access = createCaseAccess(cases.db,{cases,clients,evidenceStore:deps.evidenceStore},ctx)
   ctx.effect(() => () => cases.close())
   ctx.effect(() => () => clients.close())
 
@@ -1887,7 +1896,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     requestBody: 'buffered',
     fetch: async (request) => {
       try {
-        return json(await handler(request))
+        return json(await access.route(path,request,()=>handler(request)))
       } catch (error) {
         if (error instanceof NamedApiError) {
           return json({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
@@ -2074,7 +2083,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     // 跨模块软引用包内化：clientOfCase/roster=本包 stores；tasks=runtime 读面回环
     //（env 缺省/失败=空数组+pending 具名）；evidence=本包证据面（原 pending 域转正）。
     const clientName = cases.get(id)?.party ?? null
-    const client = clientName ? clients.list({ limit: 500 }).find((cl) => cl.name === clientName) ?? null : null
+    const client = clientName && !access.team ? clients.list({ limit: 500 }).find((cl) => cl.name === clientName) ?? null : null
     const tasks = await tasksByCaseLoopback(id, ctx.connection.requestHeaders?.() ?? {})
     return cases.detail(id, {
       clientOfCase: () => client,
@@ -2327,6 +2336,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
         for(const key of ['idNumber','idType','clientId','queryRole'])if(b[key]!==undefined&&typeof b[key]!=='string')throw new NamedApiError('validation_error',`冲突检索${key}须为文本`)
         const role=b.queryRole||'OPPOSING_PARTY'
         if(!ROLES.includes(role))throw new NamedApiError('validation_error','冲突检索角色无效')
+        if(access.team&&b.clientId)throw new NamedApiError('not_found','案件不存在',404)
         const client=b.clientId?clients.get(b.clientId):null
         if(b.clientId&&!client)throw new NamedApiError('not_found','检索主体档案不存在',404)
         const profile=client?.profile||{},credit=profile.entityType!=='person'&&profile.creditCode
@@ -2352,7 +2362,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   regRoute('/conflicts/records',['GET','HEAD'],request=>{
     const needle=(q(request,'q')||'').toLocaleLowerCase(),classification=q(request,'classification')||'',page=Number(q(request,'page')||1),pageSize=Number(q(request,'pageSize')||50)
     if(classification&&!['direct','historical','unknown'].includes(classification)||!Number.isSafeInteger(page)||page<1||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>200)throw new NamedApiError('validation_error','冲突历史筛选或页码无效')
-    const records=cases.db.prepare('SELECT * FROM conflict_checks ORDER BY created_at DESC,id').all().map(rowToConflict).filter(row=>(!needle||[row.queryName,row.id,row.hitDetail?.query?.idNumber,row.hitDetail?.review?.note].some(value=>String(value||'').toLocaleLowerCase().includes(needle)))&&(!classification||row.hitDetail?.hits.some(hit=>(hit.classification||'unknown')===classification)))
+    const records=cases.db.prepare('SELECT * FROM conflict_checks ORDER BY created_at DESC,id').all().filter(row=>access.ownsCheck(row.id)).map(row=>access.clip(rowToConflict(row))).filter(row=>(!needle||[row.queryName,row.id,row.hitDetail?.query?.idNumber,row.hitDetail?.review?.note].some(value=>String(value||'').toLocaleLowerCase().includes(needle)))&&(!classification||row.hitDetail?.hits.some(hit=>(hit.classification||'unknown')===classification)))
     return {records:records.slice((page-1)*pageSize,page*pageSize),total:records.length,page,pageSize}
   })
 
@@ -2364,7 +2374,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     if (b.outcome !== undefined && b.outcome !== 'dismissed' && b.outcome !== 'confirmed') {
       throw new NamedApiError('validation_error', "conflict resolve outcome must be 'dismissed' | 'confirmed'")
     }
-    const row = cases.resolveConflict(b.id,b.conclusion===undefined?undefined:{conclusion:b.conclusion,note:b.note,reviewer:b.reviewer,expectedRevision:b.expectedRevision})
+    const row = cases.resolveConflict(b.id,b.conclusion===undefined?undefined:{conclusion:b.conclusion,note:b.note,reviewer:access.team?access.state().actor.principalId:b.reviewer,expectedRevision:b.expectedRevision})
     if (!row) throw new NamedApiError('not_found', `conflict check not found: ${b.id}`, 404)
     return row
   })
@@ -2597,6 +2607,14 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const limit = clampLimit(limitRaw, 200)
     const merge = (rows) => rows.map((r) => ({ ...r, ledger: 'cases' }))
     const evRead = deps.evidenceStore ? deps.evidenceStore.listAudit({ ...(kind ? { kind } : {}), limit }) : []
+    if(access.team) {
+      const events=cases.listAudit({...(kind?{kind}:{}),limit}).flatMap(row=>{
+        if(access.visible(row.subject)) return [{id:row.id,kind:row.kind,subject:row.subject,createdAt:row.createdAt}]
+        if(row.kind==='conflict.professional-review' && access.ownsCheck(row.subject)) return [{kind:row.kind,check:cases.getConflict(row.subject)}]
+        return []
+      })
+      return {events,count:events.length}
+    }
     const events = [
       ...merge(cases.listAudit({ ...(kind ? { kind } : {}), limit })),
       ...evRead.map((r) => ({ ...r, ledger: 'evidence' })),
@@ -2614,7 +2632,7 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     return cases.caseDir(id)
   }
 
-  return { cases, clients, workspaceRoot }
+  return { cases, clients, workspaceRoot, access, ownerCaseOf:access.ownerCaseOf }
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {

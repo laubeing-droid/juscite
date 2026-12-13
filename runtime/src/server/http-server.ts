@@ -440,6 +440,27 @@ export function isAllowedHost(ctx: RuntimeContext, headers: IncomingMessage['hea
 
 const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 
+// Only these owner-checked case operations may be delegated to an authenticated team member.
+const memberCaseReads = new Set([
+  '/cases', '/cases/get', '/cases/search', '/parties/list', '/workbench/cases', '/workbench/attention',
+  '/dashboard-summary', '/notification-sources', '/evidence', '/evidence/search', '/conflicts', '/conflicts/item',
+  '/conflicts/records', '/audit-events', '/walls/status', '/org/teams', '/org/members', '/access/preview',
+]);
+const memberCaseWrites = new Set([
+  '/cases', '/cases/update', '/workbench/save', '/parties/add', '/parties/update', '/conflicts', '/conflicts/resolve',
+  '/access/check', '/access/batch', '/access/grants', '/org/teams', '/org/members', '/org/case-grants',
+  '/walls/set', '/walls/remove', '/walls/break-glass', '/walls/revoke', '/walls/scan', '/walls/decide', '/walls/declare',
+]);
+
+export function teamMemberCaseRoute(method: string | undefined, path: string): boolean {
+  if (process.env.JUSCITE_TEAM_MODE !== '1') return false;
+  if (method === 'GET' && path === '/v1/dsh/plugin-api/api/juscite-docs/documents/get') return true;
+  const prefix = '/v1/dsh/plugin-api/api/juscite-cases';
+  if (!path.startsWith(prefix)) return false;
+  const route = path.slice(prefix.length);
+  return method === 'GET' ? memberCaseReads.has(route) : method === 'POST' && memberCaseWrites.has(route);
+}
+
 export function teamDelegateFor(
   resolveTeam: (path: string) => { fetch: (request: Request) => unknown } | undefined,
 ): NonNullable<RuntimeContext['teamDelegate']> {

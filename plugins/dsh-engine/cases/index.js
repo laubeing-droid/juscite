@@ -186,9 +186,13 @@ export function apply(ctx, config) {
               + `${finding.detail === '' ? '' : `：${finding.detail}`}`).join('\n')),
       }],
     },
-    execute(args) {
+    async execute(args,exec) {
       const caseId = str(args?.case_id)
       if (caseId === '') throw new Error('缺少案件 id')
+      if(registry.access.team) return registry.access.asActor(exec.signal,async()=>{
+        await registry.access.must(caseId)
+        return {risk:cases.caseRisk(caseId)}
+      })
       return Promise.resolve({ risk: cases.caseRisk(caseId) })
     },
     presentCall: () => ({ card: 'generic', title: '案件风险', kind: 'read' }),
@@ -217,6 +221,10 @@ export function apply(ctx, config) {
   apiRoute('/cases/risk', ['GET', 'HEAD'], async (request) => {
     const caseId = new URL(request.url).searchParams.get('id') ?? ''
     if (caseId === '') return json({ ok: false, error: '缺少案件 id' }, 400)
+    if(registry.access.team) {
+      try {await registry.access.asActor(request.signal,()=>registry.access.must(caseId))}
+      catch(error){return json({code:error.code,message:error.message},error.status||403)}
+    }
     if (cases.getCase(caseId) === undefined) return json({ ok: false, error: `案件不存在: ${caseId}` }, 404)
     return json({ ok: true, risk: cases.caseRisk(caseId) })
   })
@@ -229,8 +237,9 @@ export function apply(ctx, config) {
   })
   const evidenceStore = new EvidenceStore(evPaths.dbPath)
   ctx.effect(() => () => evidenceStore.close())
-  mountEvidenceBoard(ctx, config, { store: evidenceStore })
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
+  registry.access.mount()
+  mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access })
   mountCaseAssetBindings(ctx, createCaseAssetBindings(registry.cases.db))
   const workbench = mountCaseWorkbench(ctx, registry)
   const mail=mountMail(ctx,registry,config)
@@ -549,7 +558,7 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
     requestBody: 'buffered',
     fetch: async (request) => {
       try {
-        return json(await handler(request))
+        return json(await deps.access.route(path,request,()=>handler(request)))
       } catch (error) {
         if (error instanceof NamedApiError) {
           return json({ code: error.code, message: error.message, ...(error.extra ?? {}) }, error.status)
@@ -702,7 +711,7 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
   // GET /evidence/search?q= —— 全文检索（files:searchText；LIKE 确定性子串）
   evRoute('/evidence/search', ['GET', 'HEAD'], async (request) => {
     const q = new URL(request.url).searchParams.get('q') ?? ''
-    const hits = store.search(q)
+    const hits = store.search(q).filter(row=>deps.access.visible(row.evidence.caseId))
     return { query: q, hits, count: hits.length }
   })
 

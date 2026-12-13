@@ -827,3 +827,223 @@ section('P14-W02','个人账户、团队角色、对象权限、API 密钥和策
     }
   } finally {await rig.close()}
 })
+
+section('P14-W55','案件授权、隔离墙与利冲放行',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const {sendDshPluginResponse,sendJson}=await import('../runtime/dist/server/http-server.js')
+  const saved=process.env.JUSCITE_TEAM_MODE
+  let user='a',stepUp=true,offline=false,rig,db,ev
+  const remote=new Map(),people=['a','b','c','d'],key=(id,who)=>id+':'+who
+  // W02 合成可信会话。业务插件仍由原宿主挂载，凭据仅从宿主 ALS 注入。
+  async function extra(req,res,url,host) {
+    const path=url.pathname.replace('/v1/dsh/plugin-api','')
+    if(!path.startsWith('/api/'))return false
+    const chunks=[]
+    for await(const chunk of req)chunks.push(chunk)
+    const body=Buffer.concat(chunks)
+    if(path.startsWith('/api/juscite-workspace/team/')) {
+      const principalId=(req.headers.cookie||'').split('=').at(-1)
+      if(offline||!people.includes(principalId)){sendJson(res,403,{code:'denied'});return true}
+      const b=body.length?JSON.parse(body):{}
+      const role=principalId==='a'?'owner':principalId==='b'?'admin':'member'
+      const k=key(b.resourceId,b.principalId||principalId)
+      if(path.endsWith('/prefs'))sendJson(res,200,{ok:true,principalId,organizationId:'firm',role,stepUp})
+      else if(path.endsWith('/members'))sendJson(res,200,{ok:true,members:people.map(id=>({id,displayName:id}))})
+      else if(path.endsWith('/grants')){
+        if(b.action==='revoke')remote.delete(k)
+        else remote.set(k,b.action==='register'?'owner':b.role)
+        sendJson(res,200,{ok:true})
+      }else if(path.endsWith('/authorize')){
+        const grant=remote.get(k),allowed=grant==='owner'||grant==='editor'&&['read','write'].includes(b.action)||grant==='viewer'&&b.action==='read'
+        sendJson(res,200,{ok:true,principalId,allowed})
+      }else sendJson(res,404,{})
+      return true
+    }
+    if(path==='/api/juscite-butler/tasks/board'){
+      const caseId=url.searchParams.get('caseId')
+      sendJson(res,200,{tasks:[{caseId,id:'task-'+caseId}],page:1,total:1})
+      return true
+    }
+    const route=host().connectionFetchResolve(path)
+    if(!route){sendJson(res,404,{});return true}
+    const cookie=req.headers.cookie||(user?'actor='+user:'')
+    const response=await requestCredentials.run({cookie},()=>route.fetch(new Request(url.href,{method:req.method,...(body.length?{body,headers:{'content-type':'application/json'}}:{})})))
+    sendDshPluginResponse(res,response)
+    return true
+  }
+  try {
+    const {teamMemberCaseRoute} = await import('../runtime/dist/server/http-server.js')
+    const prefix = '/v1/dsh/plugin-api/api/juscite-'
+    delete process.env.JUSCITE_TEAM_MODE
+    assert.equal(teamMemberCaseRoute('GET',prefix+'cases/cases'),false)
+    rig=await absorbRig({plugins:['cases','docs'],domain:'cases',extra})
+    const {api,request}=rig
+    const create=async title=>(await api('/workbench/save',{title,party:'合成客户'+title,our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const personal=await create('旧私案'),personal2=await create('合成历史')
+    db=new DatabaseSync(join(rig.root,'registry.db'))
+    ev=new DatabaseSync(join(rig.root,'evidence.db'))
+    const activate=id=>db.prepare("UPDATE cases SET case_status='active' WHERE id=?").run(id)
+    activate(personal2)
+    const party=(caseId,name,role)=>api('/parties/add',{caseId,name,role})
+    await party(personal,'测试争议','OPPOSING_PARTY')
+    await party(personal2,'测试争议','CLIENT')
+    const scan=(caseId,expectedRevision=0)=>api('/walls/scan',{caseId,expectedRevision})
+    const decide=caseId=>({caseId,expectedRevision:1,decision:'approve',reason:'合成核对已完成'})
+    assert.equal((await scan(personal)).status,'pending')
+    assert.equal((await api('/walls/decide',decide(personal))).identity_basis,'local_single_user')
+    assert.equal((await request('/walls/set',{caseId:personal,reason:'本机单人',insiders:['a']})).status,403)
+    process.env.JUSCITE_TEAM_MODE='1'
+    assert.equal(teamMemberCaseRoute('GET',prefix+'cases/cases'),true)
+    assert.equal(teamMemberCaseRoute('GET',prefix+'docs/documents/get'),true)
+    assert.equal(teamMemberCaseRoute('POST',prefix+'cases/workbench/save'),true)
+    for (const [method,path] of [['POST','docs/documents/get'],['POST','docs/documents/create'],['POST','cases/evidence'],['GET','cases/cases/other'],['POST','cases/cases/delete'],['GET','workspace/access/authorize']])
+      assert.equal(teamMemberCaseRoute(method,prefix+path),false)
+    await rig.reopen()
+    const A=await create('甲'),B=await create('乙'),C=await create('丙'),D=await create('丁')
+    const get=id=>request('/cases/get?id='+id)
+    const view=async()=> (await api('/workbench/cases')).cases.map(r=>r.id).sort()
+    const grant=(caseId,principalId,role='viewer',revoke=false)=>api('/access/grants',{caseId,principalId,role,revoke})
+    const authorize=(caseId,action)=>request('/access/check',{caseId,resourceType:'case',resourceId:caseId,action})
+    const missing=await get('absent')
+    assert.equal(missing.status,404)
+    remote.set(key(personal,'a'),'owner')
+    assert.deepEqual(await get(personal),missing)
+    assert.equal((await request('/cases',{id:personal,title:'伪造登记'})).status,400)
+    await grant(A,'c','assistant');await grant(A,'b','owner')
+    await grant(B,'c','viewer');await grant(B,'b','owner')
+    db.prepare("INSERT INTO case_assignments VALUES(?,?,'reviewer')").run(C,'c')
+    remote.set(key(C,'c'),'editor')
+    user='c'
+    assert.deepEqual(await view(),[A,B,C].sort())
+    assert.equal((await get(A)).status,200)
+    assert.deepEqual(await get(D),missing)
+    assert.equal((await authorize(A,'review')).status,404)
+    assert.equal((await authorize(B,'edit')).status,404)
+    assert.equal((await authorize(C,'review')).status,200)
+    assert.equal((await authorize(C,'edit')).status,404)
+    remote.set(key(D,'c'),'owner')
+    assert.equal((await authorize(D,'export')).status,404)
+    assert.equal((await request('/cases',{title:'无权新建'})).status,403)
+    const batch=await api('/access/batch',{items:[A,B,D].map(caseId=>({caseId,title:'批量修改',expectedRevision:1}))})
+    assert.deepEqual(batch.results.map(r=>r.ok),[true,false,false])
+    user='a'
+    const t={firm:'合成律所',name:'同名',type:'lawyer'}
+    const teamId=(await api('/org/teams',t)).id
+    assert.equal((await request('/org/teams',t)).status,409)
+    const business=(await api('/org/teams',{...t,type:'business'})).id
+    const elsewhere=(await api('/org/teams',{...t,firm:'另一所'})).id
+    for(const id of [business,elsewhere]) await api('/org/members',{teamId:id,principalId:'d'})
+    await api('/org/case-grants',{teamId,caseId:D,role:'assistant'})
+    user='d';assert.deepEqual(await view(),[])
+    user='a';await api('/org/members',{teamId,principalId:'d'})
+    user='d';assert.deepEqual(await view(),[D]);assert.equal((await authorize(D,'edit')).status,200)
+    user='a';await api('/org/members',{teamId,principalId:'d',remove:true})
+    user='d';assert.deepEqual(await view(),[]);assert.equal((await authorize(D,'edit')).status,404)
+    user='a'
+    for(const id of [A,B,C])await party(id,'合成共同主体','CLIENT')
+    const doc=async caseId=>(await api('/documents/create',{title:'合成文书',caseId,content:'合成正文'},'docs')).document.id
+    const docA=await doc(A),docB=await doc(B)
+    for(const [id,caseId] of [['ea',A],['eb',B]]) {
+      ev.prepare("INSERT INTO evidence(id,case_id,name,file_name,source_path,tag,size,created_at,updated_at,sha256) VALUES(?,?,?,?,'',NULL,3,0,0,'shared-blob')").run(id,caseId,id,id)
+    }
+    const wall={caseId:B,reason:'利益冲突主动隔离',insiders:['a']}
+    await api('/walls/set',wall)
+    const glass={caseId:B,reason:'合成管理审核需要临时只读检查'}
+    assert.equal((await request('/walls/break-glass',glass)).status,409)
+    assert.equal((await get(B)).status,200)
+    db.prepare("INSERT INTO case_intakes(id,title,text,mode,recognition_json,draft_json,case_id,due,created_at,updated_at) VALUES('protected','秘密标题','','','{}','{}',?,'2026-12-03',0,0)").run(B)
+    ev.prepare("INSERT INTO evidence_text(evidence_id,text,updated_at) VALUES('eb','仅乙秘密',0)").run()
+    user='c';assert.deepEqual(await get(B),missing)
+    assert.ok(!JSON.stringify(await api('/notification-sources')).includes('秘密标题'))
+    assert.equal((await api('/dashboard-summary')).cases.total,2)
+    assert.equal((await api('/evidence/search?q=仅乙秘密')).count,0)
+    assert.equal((await request('/walls/break-glass',{...glass,principalId:'b',admin:true,stepUp:true})).status,403)
+    assert.equal((await api('/cases/search?q=乙')).count,0)
+    assert.ok(!(await view()).includes(B))
+    assert.ok(!JSON.stringify(await api('/workbench/attention')).includes(B))
+    const check=async(resourceType,resourceId,caseId)=>request('/access/check',{resourceType,resourceId,caseId,action:'view'})
+    assert.equal((await check('evidence','ea',A)).status,200)
+    assert.equal((await check('evidence','eb',A)).status,404)
+    assert.equal((await check('task','task-'+B,A)).status,404)
+    assert.equal((await check('task','task-'+A,A)).status,200)
+    assert.equal((await check('document',docB,A)).status,404)
+    assert.equal((await check('document',docA,A)).status,200)
+    assert.equal((await check('report',docB,A)).status,404)
+    assert.equal((await check('report',docA,A)).status,200)
+    const readDoc=(id,caseId)=>request('/documents/get?id='+id+'&caseId='+caseId,undefined,'docs')
+    assert.deepEqual(await readDoc(docB,A),await readDoc('absent',A))
+    const agent=id=>requestCredentials.run({cookie:'actor=c'},()=>rig.tool('document_get',{id},'juscite.bridge.juscite-docs'))
+    assert.equal((await agent(docA)).document.case_id,A)
+    await assert.rejects(agent(docB),/文书不存在/)
+    assert.deepEqual(await request('/evidence?caseId='+B),missing)
+    assert.equal((await api('/evidence?caseId='+A)).evidence[0].id,'ea')
+    user='b'
+    const restricted=(await api('/conflicts',{queryName:'合成共同主体',detailed:true})).check
+    assert.equal(restricted.hitDetail.hits.length,3)
+    assert.ok(!JSON.stringify(restricted).includes(B))
+    for(const path of ['/conflicts/records?export=1','/conflicts','/audit-events']) assert.ok(!JSON.stringify(await api(path)).includes(B))
+    assert.equal((await request('/conflicts/resolve',{id:restricted.id})).status,404)
+    const recheck=async()=> (await api('/conflicts/item?id='+restricted.id)).check
+    assert.ok((await recheck()).hitDetail.hits.some(h=>h.restricted))
+    assert.deepEqual(await get(B),missing)
+    assert.equal((await request('/walls/break-glass',{caseId:B})).status,400)
+    stepUp=false;assert.equal((await request('/walls/break-glass',glass)).status,403);stepUp=true
+    db.exec("CREATE TRIGGER stop_audit BEFORE INSERT ON walls_audit BEGIN SELECT RAISE(ABORT,'synthetic failure');END")
+    assert.notEqual((await request('/walls/break-glass',glass)).status,200)
+    db.exec('DROP TRIGGER stop_audit')
+    assert.deepEqual(await get(B),missing)
+    const opened=await api('/walls/break-glass',glass)
+    assert.ok(Math.abs(opened.expiresAt-Date.now()-1800000)<10000)
+    assert.equal((await get(B)).status,200)
+    assert.ok((await recheck()).hitDetail.hits.some(h=>h.caseId===B))
+    const events=db.prepare("SELECT * FROM walls_audit WHERE action='break-glass'").all()
+    assert.equal(events[0].actor,'b');assert.equal(events[0].expires_at,opened.expiresAt)
+    assert.ok(!JSON.stringify(events).includes(glass.reason))
+    db.prepare('UPDATE wall_grants SET expires_at=0 WHERE case_id=?').run(B)
+    assert.deepEqual(await get(B),missing);assert.ok(!JSON.stringify(await recheck()).includes(B))
+    await api('/walls/break-glass',glass);await api('/walls/revoke',glass)
+    assert.deepEqual(await get(B),missing)
+    user='a';await api('/walls/set',{...wall,insiders:['a','b']})
+    user='b';assert.equal((await get(B)).status,200)
+    user='a';await api('/walls/remove',wall)
+    await grant(B,'b','viewer',true)
+    user='b';assert.ok(!JSON.stringify(await recheck()).includes(B))
+    assert.ok(db.prepare('SELECT hit_detail FROM conflict_checks WHERE id=?').get(restricted.id).hit_detail.includes(B))
+    user='a'
+    activate(B)
+    await party(A,'利冲对象','OPPOSING_PARTY');await party(B,'利冲对象','CLIENT')
+    const declare=()=>request('/walls/declare',{caseId:A,action:'finalize'})
+    assert.equal((await scan(A)).status,'pending')
+    assert.equal((await declare()).body.code,'clearance_required')
+    assert.equal((await request('/walls/decide',decide(A))).status,403)
+    user='b'
+    const attempts=await Promise.all([request('/walls/decide',decide(A)),request('/walls/decide',decide(A))])
+    assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409])
+    assert.equal((await declare()).status,200)
+    const audit=await api('/walls/status?caseId='+A)
+    assert.notEqual(audit.requestedBy,audit.decidedBy)
+    user='a'
+    const target=(await api('/parties/list?caseId='+B)).parties.find(p=>p.name==='利冲对象')
+    await api('/parties/update',{caseId:B,partyId:target.id,name:'更新主体'})
+    assert.equal((await declare()).body.code,'clearance_stale')
+    assert.equal((await scan(A,1)).status,'clear')
+    assert.equal((await declare()).status,200)
+    db.prepare("UPDATE cases SET case_status='archived' WHERE id=?").run(B)
+    await api('/parties/update',{caseId:B,partyId:target.id,name:'利冲对象'})
+    assert.equal((await scan(A,2)).status,'clear')
+    assert.equal((await declare()).status,200)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM clearance_history WHERE case_id=?').get(A).n,2)
+    await grant(A,'c','assistant',true);user='c'
+    assert.deepEqual(await get(A),missing);await assert.rejects(agent(docA),/文书不存在/)
+    offline=true;assert.equal((await request('/cases')).status,403);offline=false
+    user='';assert.equal((await request('/cases')).status,403)
+    console.log('W55 synthetic W02 only: private isolation, scoped reads/writes, role intersection, teams, wall rollback, expiry, projected hits, docs, agent, dual review and stale checks')
+  } finally {
+    db?.close();ev?.close()
+    try{await rig?.close()}finally{if(saved===undefined)delete process.env.JUSCITE_TEAM_MODE;else process.env.JUSCITE_TEAM_MODE=saved}
+  }
+})

@@ -17,6 +17,9 @@
   "files": [
     "index.js",
     "registry.js",
+    "access.js",
+    "assignments.js",
+    "walls.js",
     "asset-bindings.js",
     "workbench.js",
     "leads.js",

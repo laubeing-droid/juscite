@@ -120,7 +120,7 @@ export function createCaseWorkbench(cases, clients) {
     list({ query = '', status = '', court = '', our_role = '', sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today() } = {}) {
       const needle = query.trim().toLowerCase()
       const key=sort==='created'?'created_at':'updated_at',direction=order==='asc'?'ASC':'DESC'
-      const rows=db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY "+key+' '+direction+', id').all().map(rowToCase)
+      const rows=db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY "+key+' '+direction+', id').all().filter(row=>!cases.access||cases.access.visible(row.id)).map(rowToCase)
       const counts=new Map(),dated=new Set(),end=endOfWindow(asOf)
       for(const node of db.prepare(activeNodes+" AND n.status='open'").all()){
         const bucket=windowOf(node.due_date,asOf,end)
@@ -139,6 +139,10 @@ export function createCaseWorkbench(cases, clients) {
       const write = () => {
         const current = isNew ? undefined : cases.get(input.id)
         if (!isNew && !current) throw new NamedApiError('not_found', '案件不存在', 404)
+        if(current && input.case_status==='active' && (current.case_status!=='active'||current.party!==input.party.trim()||current.opponent!==(input.opponent||''))) {
+          cases.access?.walls.clearanceGate(input.id)
+          if(cases.access?.walls.latest(input.id)&&(current.party!==input.party.trim()||current.opponent!==(input.opponent||'')))throw new NamedApiError('clearance_stale','请先修订主体并重查',409)
+        }
         const sameIntake = current?.case_status === 'active' && current.party === input.party.trim() && current.opponent === (input.opponent || '')
         const check = sameIntake ? null : gate(input)
         const row = isNew ? cases.create({ title: input.title.trim(), party: input.party.trim(), caseNo: input.caseNo || null, owner: input.owner || null }) : current
@@ -251,7 +255,7 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     path: `/api/juscite-cases/workbench${path}`, methods, requestBody: 'buffered',
     fetch(request) {
       const controller=new AbortController();controllers.add(controller)
-      const action=(async()=>{try{if(closing)throw new NamedApiError('case_closing','案件服务正在退出',503);if(request.signal.aborted)throw invalid('操作已取消，未继续写入');return json(await handler(request,AbortSignal.any([request.signal,controller.signal])))}catch(error){return json({code:error.code||'internal_error',message:error.message,...(error.extra||{})},error instanceof SyntaxError?400:error.status||500)}})()
+      const action=(async()=>{try{if(closing)throw new NamedApiError('case_closing','案件服务正在退出',503);if(request.signal.aborted)throw invalid('操作已取消，未继续写入');return json(await cases.access.route('/workbench'+path,request,()=>handler(request,AbortSignal.any([request.signal,controller.signal]))))}catch(error){return json({code:error.code||'internal_error',message:error.message,...(error.extra||{})},error instanceof SyntaxError?400:error.status||500)}})()
       requests.add(action);action.finally(()=>{requests.delete(action);controllers.delete(controller)});return action
     },
   }))
@@ -274,6 +278,7 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
     let missingDueDate=0
     try{
       for(const n of cases.db.prepare(activeNodes+" AND n.status='open'"+(caseId?' AND n.case_id=?':'')).all(...(caseId?[caseId]:[]))){
+        if(cases.access&&!cases.access.visible(n.case_id))continue
         const key=windowOf(n.due_date,asOf,windowEnd)
         if(!key){missingDueDate++;continue}
         if(key==='later')continue
@@ -400,7 +405,9 @@ export function mountCaseDashboard(ctx,{cases},leads) {
       const monthOf=index=>`${String(Math.floor(index/12)).padStart(4,'0')}-${String(index%12+1).padStart(2,'0')}`
       const fromMonth=q.get('fromMonth')||monthOf(monthIndex-5)
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(fromMonth)||fromMonth>asOf.slice(0,7))throw invalid('起始月份须为不晚于汇总日期的YYYY-MM')
-      const rows=cases.db.prepare("SELECT * FROM cases WHERE deleted_at=''").all(),nodes=cases.db.prepare(activeNodes).all()
+      const scope=cases.access.team?await cases.access.asActor(request.signal,actor=>cases.access.visibleCaseIds(actor)):null
+      const rows=cases.db.prepare("SELECT * FROM cases WHERE deleted_at=''").all().filter(row=>!scope||scope.has(row.id))
+      const nodes=cases.db.prepare(activeNodes).all().filter(row=>!scope||scope.has(row.case_id))
 
       const byStatus=Object.fromEntries(['draft','active','closed','archived'].map(status=>[status,rows.filter(row=>row.case_status===status).length]))
       const group=field=>Object.entries(rows.reduce((all,row)=>{if(row[field])all[row[field]]=(all[row[field]]||0)+1;return all},Object.create(null))).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN'))
@@ -408,7 +415,7 @@ export function mountCaseDashboard(ctx,{cases},leads) {
       for(let index=firstIndex;index<=monthIndex;index++){const month=monthOf(index);monthly.push({month,opened:rows.filter(row=>validDate(row.opened_on)&&row.opened_on<=asOf&&row.opened_on.startsWith(month)).length,closed:rows.filter(row=>validDate(row.closed_on)&&row.closed_on<=asOf&&row.closed_on.startsWith(month)).length})}
       const open=nodes.filter(row=>row.status==='open'),dated=open.filter(row=>validDate(row.due_date)),windowEnd=endOfWindow(asOf)
       const attention={overdue:dated.filter(row=>row.due_date<asOf).length,today:dated.filter(row=>row.due_date===asOf).length,next7:dated.filter(row=>row.due_date>asOf&&row.due_date<=windowEnd).length,windowEnd};attention.total=attention.overdue+attention.today+attention.next7
-      const leadStats=leads.statistics({asOf}),activeLeads=leads.list().filter(row=>['lead','prospect'].includes(row.status))
+      const leadStats=scope?{status:'unavailable'}:leads.statistics({asOf}),activeLeads=scope?[]:leads.list().filter(row=>['lead','prospect'].includes(row.status))
       const partial={cases:{missingOpenedOn:rows.filter(row=>!row.opened_on).length,invalidOpenedOn:rows.filter(row=>row.opened_on&&!validDate(row.opened_on)).length,missingClosedOn:rows.filter(row=>['closed','archived'].includes(row.case_status)&&!row.closed_on).length,invalidClosedOn:rows.filter(row=>row.closed_on&&!validDate(row.closed_on)).length,missingCourt:rows.filter(row=>!row.court).length,missingOurRole:rows.filter(row=>!row.our_role).length,missingCaseType:rows.filter(row=>!row.case_type).length,unknownStatus:rows.filter(row=>!Object.hasOwn(byStatus,row.case_status)).length},nodes:{missingDueDate:open.filter(row=>!row.due_date).length,invalidDueDate:open.filter(row=>row.due_date&&!validDate(row.due_date)).length},leads:{missingNextFollowUp:activeLeads.filter(row=>!row.next_follow_up).length}}
       return Response.json({ok:true,asOf,fromMonth,realtime:true,cases:{total:rows.length,byStatus,byType:group('case_type'),monthly,courtTop:group('court').slice(0,5),ourRoleTop:group('our_role').slice(0,5),dateBasis:'当前明确登记opened_on/closed_on，不以created_at补日期，不重建历史状态'},nodes:{total:nodes.length,done:nodes.filter(row=>row.status==='done').length,open:open.length,attention,scope:'全部案件的工作清单；仅open且明确有效due_date进入关注窗口，不是法定期限，不因案件结束推定节点完成'},leads:leadStats,partial},{headers:{'cache-control':'no-store'}})
     }catch(error){return json({ok:false,code:error.code||'internal_error',message:error.message},error.status||500)}

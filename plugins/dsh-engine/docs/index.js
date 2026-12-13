@@ -1948,6 +1948,22 @@ export function apply(ctx, config) {
   const dbPath = resolveDbPath(config)
   const db = openDocsDatabase(dbPath)
   const docs = createDocsService(db, dbPath)
+  async function readCaseDocument(id,claimed,signal) {
+    if(process.env.JUSCITE_TEAM_MODE!=='1')return docs.getDocument(id)
+    const row=db.prepare("SELECT case_id,revision FROM documents WHERE id=? AND deleted_at=''").get(id)
+    if (!row?.case_id || claimed.some(value=>value && value!==row.case_id)) throw docsError('文书不存在',404)
+    try {
+      const result=await businessRequest('/v1/dsh/plugin-api/api/juscite-cases/access/check',
+        {resourceType:'case',resourceId:row.case_id,action:'view'},ctx.connection.requestHeaders?.()??{},signal)
+      if (!result.allowed || result.caseId!==row.case_id) throw docsError('文书不存在',404)
+    } catch(error) {
+      if(signal?.aborted)throw error
+      throw docsError('文书不存在',404)
+    }
+    const document=docs.getDocument(id)
+    if(document.case_id!==row.case_id||document.revision!==row.revision)throw docsError('文书不存在',404)
+    return document
+  }
   // P02-W02：模板对象与字段建模服务（同库建表 + doc_templates theme_ref/frame_ref
   // 引用列迁移在 createFormsService 内执行；块库同 db）。
   const formsService = createFormsService({ db })
@@ -2140,10 +2156,10 @@ export function apply(ctx, config) {
         text: `# ${value.document.title}\n\n${value.document.content}`,
       }],
     },
-    execute(args) {
+    async execute(args,exec) {
       const id = str(args?.id)
       if (id === '') throw new Error('缺少文书 id')
-      return Promise.resolve({ document: docs.getDocument(id) })
+      return { document: await readCaseDocument(id,[args.caseId,args.case_id],exec?.signal) }
     },
     presentCall: () => ({ card: 'generic', title: '读取文书', kind: 'read' }),
   }))
@@ -3079,7 +3095,7 @@ export function apply(ctx, config) {
 
   apiRoute('/documents/get', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
-    const document = docs.getDocument(url.searchParams.get('id') ?? '')
+    const document = await readCaseDocument(url.searchParams.get('id') ?? '',[...url.searchParams.getAll('caseId'),...url.searchParams.getAll('case_id')],request.signal)
     if (!url.searchParams.has('revision')) return json({ ok: true, document })
     const revision = Number(url.searchParams.get('revision'))
     if (!Number.isSafeInteger(revision) || revision < 1) throw docsError('版本号无效', 400)
