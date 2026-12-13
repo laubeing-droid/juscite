@@ -143,13 +143,16 @@ try {
   await check('original-23-actual-runner', async () => { const result = await run('calc_crosscheck', { cases: baseline.cases }); assert.equal(result.total, 23); assert.equal(result.failed, 0); assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: baseline.cases }))); writeFileSync(join(root, 'original23.json'), JSON.stringify(result, null, 2)) })
   await check('extended-30-actual-runner', async () => { const result = await run('calc_crosscheck', { cases }); assert.equal(result.total, 30); assert.equal(result.failed, 0); writeFileSync(join(root, 'extended30.json'), JSON.stringify(result, null, 2)) })
   const allCases = [...baseline.cases, ...cases, ...adapterCases,
+    {id:'divorce',target:'court_fee.divorce',input:{base_fee_source:source,rule_source:source,base_fee_yuan:'200',property_division_amount_yuan:'300000',brackets:[{up_to_yuan:'200000',rate_percent:'0'},{up_to_yuan:null,rate_percent:'0.5'}]},expected:{total_yuan:'700.00'}},
+    {id:'rate',target:'regular_rate_overtime',input:{currency:'USD',hourly_nonexcluded:[{category:'工资',component_yuan:'22',hours:'50'}],bonuses:[],ot_hours:'10',paid_posture:'paid',premium_multiplier_percent:'150',multiplier_source:source},expected:{total_yuan:'110.00'}},
+    {id:'scenario',target:'lawyer.quote_scenarios',input:{amount_yuan:'100000',rate_source:source,difficulty:'normal',bands:[{up_to_yuan:'10000',fixed_yuan:'10000'},...['200000','500000','1000000','2500000','5000000','10000000',null].map(up_to_yuan=>({up_to_yuan,rate_percent:'10'}))]},expected:{target_yuan:'18000.00',total_yuan:'13200.00'}},
     { id: 'date-interval', target: 'date.interval', input: { start_date: '2024-03-01', end_date: '2024-02-28' }, expected: { days: -2, direction: 'backward' } },
     { id: 'amount-reading', target: 'amount.reading', input: { amount_yuan: '-320' }, expected: { reading: '负三百二十' } },
   ]
-  await check('all-39-catalog-methods-crosscheck-70-independent-cases', async () => {
-    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 70); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
-    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 39); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
-    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all70-catalog39.json'), JSON.stringify(result, null, 2))
+  await check('all-42-catalog-methods-crosscheck-73-independent-cases', async () => {
+    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 73); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
+    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 42); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
+    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all73-catalog42.json'), JSON.stringify(result, null, 2))
   })
   await check('crosscheck-adapters-never-save-worksheets', async () => assert.equal((await (await api('history')).json()).records.length, 0))
   await check('empty-expected-cannot-pass', async () => assert.equal((await run('calc_crosscheck', { cases: [{ id: 'empty', target: 'date.difference', input: { start_date: '2026-01-01', end_date: '2026-01-02' }, expected: {} }] })).failed, 1))

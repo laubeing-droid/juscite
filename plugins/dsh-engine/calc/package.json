@@ -21,6 +21,7 @@
     "sources.json",
     "service.js",
     "workbook.js",
+    "fee-scales.js",
     "cordis.patch.yml",
     "README.md",
     "client/",

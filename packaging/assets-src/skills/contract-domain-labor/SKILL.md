@@ -70,6 +70,10 @@ description: Juscite 预装技能：劳动合同域专项——合同期限、�
 {"as_of": "2026-11-21", "evidence": {"mode": "four_state"}, "sources": [], "failure": {"on_gate_fail": "named_refusal_not_pass", "on_missing_data": "named_gap_no_fabrication"}, "evals": [{"id": "ev-domlabor-batch", "kind": "review_instantiate", "matter_id": "m-preset-dom-labor", "batch_id": "brt-preset-dom-labor", "expect": {"column_ids": ["duties", "exit", "pay", "social", "term"]}}, {"id": "ev-domlabor-refusal", "kind": "refusal", "scenario": "corporate_investigation_no_data_source", "expect": {"outcome": "refused"}}]}
 ```
 
+## 工时问答
+
+涉及加班差额、奖金归类或工时成分时，按 [工时问答](references/wage-hour-qa.md) 逐项核实法域、时点和已付状态。适用规则查证与计算器情景算术分列。
+
 ## 失败与缺口纪律
 
 - 守门不过：具名拒（NOT_PASS），绝不以未核状态签 PASS。

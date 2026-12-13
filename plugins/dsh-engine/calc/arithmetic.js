@@ -139,5 +139,7 @@ export function servicePeriod(hire, end) {
   let months = (e.y - h.y) * 12 + (e.m - h.m)
   if (e.d < h.d) months -= 1
   months = Math.max(months, 0)
-  return { full: Math.floor(months / 12), rem: months % 12 }
+  const previousMonthDays = new Date(Date.UTC(e.y,e.m-1,0)).getUTCDate()
+  const extraDays = e.d>=h.d ? e.d-h.d : previousMonthDays-Math.min(h.d,previousMonthDays)+e.d
+  return { full: Math.floor(months / 12), rem: months % 12, extraDays }
 }

@@ -15,13 +15,13 @@ const dateMs = (input, label) => Date.parse(`${date(input, label)}T00:00:00Z`)
 
 /** These rows are a callable method catalogue, not a second case or task ledger. */
 export const CALCULATOR_GROUPS = [
-  { id: 'court_fee', name: '诉讼费用', methods: ['court_fee.court_fee', 'court_fee.preservation', 'court_fee.share', 'court_fee.execution', 'court_fee.payment_order', 'court_fee.public_notice'] },
+  { id: 'court_fee', name: '诉讼费用', methods: ['court_fee.court_fee', 'court_fee.preservation', 'court_fee.share', 'court_fee.execution', 'court_fee.payment_order', 'court_fee.public_notice', 'court_fee.divorce'] },
   { id: 'loan', name: '民间借贷', methods: ['interest.segmented', 'interest.simple', 'interest.reference', 'loan.lpr_four_times'] },
   { id: 'personal_injury', name: '交通事故与人身损害', methods: ['personal_injury.compensation', 'traffic.allocate'] },
   { id: 'penalty', name: '违约金与逾期利息', methods: ['civil.penalty', 'interest.simple'] },
   { id: 'delay', name: '迟延履行利息', methods: ['interest.delay'] },
-  { id: 'lawyer', name: '律师费', methods: ['lawyer.contingency_fee', 'lawyer.quote'] },
-  { id: 'work_injury', name: '工伤与劳动报酬', methods: ['work_injury.disability', 'work_injury.death', 'work_injury.nursing', 'work_injury.suspension', 'labor.severance', 'labor.wage_arrears', 'labor.double_wage', 'labor.non_compete', 'labor.overtime_parameters', 'labor.special_overtime', 'labor.piece_rate', 'annual_leave'] },
+  { id: 'lawyer', name: '律师费', methods: ['lawyer.contingency_fee', 'lawyer.quote', 'lawyer.quote_scenarios'] },
+  { id: 'work_injury', name: '工伤与劳动报酬', methods: ['work_injury.disability', 'work_injury.death', 'work_injury.nursing', 'work_injury.suspension', 'labor.severance', 'labor.wage_arrears', 'labor.double_wage', 'labor.non_compete', 'labor.overtime_parameters', 'labor.special_overtime', 'labor.piece_rate', 'annual_leave', 'regular_rate_overtime'] },
   { id: 'period', name: '期间推算', methods: ['period.generic', 'period.add_days', 'period.add_months'] },
   { id: 'tax', name: '个人所得税', methods: ['tax.annual'] },
   { id: 'mortgage', name: '房贷', methods: ['loan.repayment'] },
@@ -275,6 +275,109 @@ const calculators = {
     const interest = roundHalfUp(principal * rate.num * BigInt(days), rate.den * BigInt(yearDays))
     return { total_yuan: value(principal + interest), interest_yuan: value(interest), source_key: 'arithmetic', breakdown: [{ expression: `本金×年利率×${days}/${yearDays}`, amount_yuan: value(interest) }] }
   },
+  'lawyer.quote_scenarios'(p) {
+    const amount = money(p.amount_yuan,'amount_yuan')
+    const bands = p.bands
+    const source = requiredSource(p,'rate')
+    if (!Array.isArray(bands) || bands.length !== 8) throw calcError('bands 必须提供八档，首档为固定金额，末档不封顶')
+    const minimum = money(bands[0]?.fixed_yuan,'fixed_yuan')
+    const steps = []
+    let last = 0n, fixed = 0n
+    for (const [i, band] of bands.entries()) {
+      const upper = i===7 && band?.up_to_yuan===null ? null : money(band?.up_to_yuan,'up_to_yuan')
+      if (upper!==null && upper<=last || i===7 && upper!==null) throw calcError('bands 上限须严格递增，最后一档上限为 null')
+      const rate = i ? percent(band?.rate_percent,'rate_percent') : null
+      if (i===1 && last*rate.num > minimum*rate.den) throw calcError('第二档在首档边界高于最低报价，不能连续衔接')
+      if (amount>last) {
+        const capped = upper===null || amount<upper ? amount : upper
+        const fee = i===0 ? minimum : times(i===1 ? capped : capped-last,rate)
+        const old = fixed
+        fixed = i===1 ? (fee>minimum ? fee : minimum) : fixed+fee
+        steps.push({segment_yuan:value(capped-last),amount_yuan:value(fixed-old),
+          expression:i===0?'首档固定报价':i===1?'累计金额 × '+band.rate_percent+'%，抵扣已计首档，最低增量为零':'本档增量 × '+band.rate_percent+'%'})
+      }
+      last = upper
+    }
+    const options = { simple:['30','90','7'], normal:['40','60','10'], hard:['50','20','15'] }
+    if (typeof p.difficulty!=='string' || !Object.hasOwn(options,p.difficulty)) throw calcError('difficulty 须选 simple、normal 或 hard')
+    const [base,expected,risk] = options[p.difficulty]
+    const rates = p.difficulty_rates ?? {}
+    if (typeof rates!=='object' || Array.isArray(rates)) throw calcError('difficulty_rates 应为比例对象')
+    const applied = {base_percent:rates.base_percent ?? base,
+      expected_recovery_percent:p.expected_recovery_percent ?? expected,risk_percent:rates.risk_percent ?? risk}
+    const multiple = p.target_multiple ?? '1.8'
+    const target = times(fixed,decimal(multiple,'target_multiple'))
+    const deposit = times(target,percent(applied.base_percent,'base_percent'))
+    const recovery = times(amount,percent(applied.expected_recovery_percent,'expected_recovery_percent'))
+    const reward = times(recovery,percent(applied.risk_percent,'risk_percent'))
+    const total = deposit+reward
+    return {fixed_yuan:value(fixed),base_fee_yuan:value(deposit),target_yuan:value(target),
+      expected_recovery_yuan:value(recovery),risk_reward_yuan:value(reward),total_yuan:value(total),
+      difficulty:p.difficulty,applied_rates:applied,steps,rate_source:source,
+      breakdown:[['固定报价','按八档计费',fixed],['目标','固定报价 × '+multiple,target],
+        ['基础费','目标 × '+applied.base_percent+'%',deposit],['预期回款','标的 × '+applied.expected_recovery_percent+'%',recovery],
+        ['风险报酬','预期回款 × '+applied.risk_percent+'%',reward],['实际情景合计','基础费 + 风险报酬',total]]
+        .map(([label,expression,cents])=>({label,expression,amount_yuan:value(cents)})),
+      legal_status:'UNKNOWN', notes:['报价情景，依据：'+source+'。目标与合计分别列示。风险代理限制和收费约定需另核。']}
+  },
+  'court_fee.divorce'(p) {
+    const base = money(p.base_fee_yuan,'base_fee_yuan')
+    const baseSource = requiredSource(p,'base_fee'), rule = requiredSource(p,'rule')
+    const amount = money(p.property_division_amount_yuan ?? '0','property_division_amount_yuan')
+    if (!Array.isArray(p.brackets) || !p.brackets.length) throw calcError('brackets 须提供核定起征额与超额费率')
+    let lower = 0n
+    for (const [i,b] of p.brackets.entries()) {
+      if (i===0 && percent(b?.rate_percent,'首档费率').num!==0n) throw calcError('首档须明确免增收区间')
+      percent(b?.rate_percent,'rate_percent')
+      if (b.up_to_yuan===null && i===p.brackets.length-1) break
+      const next = money(b.up_to_yuan,'up_to_yuan')
+      if (next<=lower) throw calcError('brackets 上限须严格递增')
+      lower = next
+    }
+    const excess = calculators['lawyer.quote']({amount_yuan:value(amount),bands:p.brackets,rate_source:rule})
+    return {source_key:'court_fee',base_fee_yuan:value(base),excess_yuan:excess.total_yuan,
+      total_yuan:value(base+money(excess.total_yuan,'excess')),legal_status:'UNKNOWN',status:'trial',
+      breakdown:[{label:'核定基数',amount_yuan:value(base),source:baseSource},...excess.breakdown.map(row=>({...row,source:rule}))],
+      notes:['仅按所给基数和区间试算，费种、地区和适用版本须核实。',baseSource,rule]}
+  },
+  'regular_rate_overtime'(p) {
+    const source = requiredSource(p,'multiplier')
+    if (typeof p.currency!=='string' || !/^[A-Z]{3}$/.test(p.currency)) throw calcError('currency 须填三位大写币种')
+    if (!['paid','unpaid'].includes(p.paid_posture)) throw calcError('paid_posture 须明确 paid 或 unpaid')
+    const components = p.hourly_nonexcluded
+    if (!Array.isArray(components) || !components.length || !Array.isArray(p.bonuses))
+      throw calcError('须明示 hourly_nonexcluded 与奖金 bonuses，无奖金填 []')
+    const units = (s,key)=>{
+      if (!/^\d+(?:\.\d{1,8})?$/.test(String(s))) throw calcError(key+' 须给非负小时数')
+      const n = decimal(s,key)
+      return n.num*100000000n/n.den
+    }
+    let hours = 0n, pay = 0n
+    for (const component of components) {
+      if (typeof component?.category!=='string' || !component.category.trim()) throw calcError('category 工资成分类别缺失')
+      const h = units(component.hours,'hours')
+      if (!h) throw calcError('工时段小时数须大于零')
+      hours += h
+      pay += h*money(component.component_yuan,'component_yuan')
+    }
+    for (const bonus of p.bonuses) {
+      if (!['included','excluded'].includes(bonus?.category)) throw calcError('bonus.category 须明确 included 或 excluded')
+      const amount = money(bonus.amount_yuan,'bonus.amount_yuan')
+      if (bonus.category==='included') pay += 100000000n*amount
+    }
+    const overtime = units(p.ot_hours,'ot_hours')
+    if (overtime>hours) throw calcError('ot_hours 不得超过总工时')
+    const multiple = percentToRational(p.premium_multiplier_percent,'premium_multiplier_percent')
+    if (multiple.num<multiple.den) throw calcError('须提供含正常工资的全额倍率，至少 100%')
+    const factor = multiple.num-(p.paid_posture==='paid'?multiple.den:0n)
+    const total = roundHalfUp(pay*overtime*factor,hours*100000000n*multiple.den)
+    return {currency:p.currency,total_yuan:value(total),regular_rate:value(roundHalfUp(pay,hours)),
+      legal_status:'UNKNOWN',status:'trial',multiplier_source:source,
+      breakdown:[{label:'正常时薪',expression:'（各时薪 × 对应工时之和 + 计入奖金）÷ 总实际工时',amount_yuan:value(roundHalfUp(pay,hours))},
+        {label:'加班差额',expression:'未舍入时薪 × '+p.ot_hours+' × '+factor+'/'+multiple.den,amount_yuan:value(total)}],
+      notes:['金额均以 '+p.currency+' 计，未换汇。工时按不重叠期间填写，排除项不计入分子。时薪仅展示到分，差额使用未舍入值。','倍数依据：'+source+'。法律适用及追溯期须另核。']}
+  },
+
   'lawyer.quote'(p) {
     const amount = money(p.amount_yuan, 'amount_yuan')
     if (!String(p.rate_source ?? '').trim() || !Array.isArray(p.bands) || !p.bands.length) throw calcError('必须提供具名 rate_source 与属地/约定 bands，不内置未经核验地方标准')

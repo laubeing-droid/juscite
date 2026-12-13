@@ -370,15 +370,16 @@ export function calculateArithmetic(target, input) {
   } else if (target === 'labor.severance_n') {
     const wage = parseYuanToCents(input.monthly_wage_yuan, 'monthly_wage_yuan')
     if (wage < 0n) throw calcError('monthly_wage_yuan 应为非负金额')
-    const { full, rem } = servicePeriod(input.hire_date, input.end_date)
+    const { full, rem, extraDays } = servicePeriod(input.hire_date, input.end_date)
     const nMonths = full + (rem >= 6 ? 1 : 0)
-    const halfMonth = rem >= 1 && rem <= 5
+    const halfMonth = (rem >= 1 && rem <= 5) || (rem === 0 && extraDays > 0)
     const nCents = wage * BigInt(nMonths) + (halfMonth ? roundHalfUp(wage, 2n) : 0n)
     computed = {
       n_yuan: centsToYuanString(nCents),
       full_years: full,
       rem_months: rem,
-      n_months_label: rem === 0 ? `${full} 年整` : rem >= 6 ? `${full} 年 ${rem} 个月（满六个月按一年）` : `${full} 年 ${rem} 个月（加计半个月）`,
+      extra_days: extraDays,
+      n_months_label: rem === 0 && extraDays > 0 ? `${full} 年整＋${extraDays} 天（加计半个月）` : rem === 0 ? `${full} 年整` : rem >= 6 ? `${full} 年 ${rem} 个月（满六个月按一年）` : `${full} 年 ${rem} 个月（加计半个月）`,
       basis: '劳动合同法 47 条年限折算（未做三倍封顶判断——社平工资口径在 Q03 本体）',
     }
   } else if (target === 'labor.overtime_tier') {

@@ -142,9 +142,9 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1193 个入口，calc 原 15 条及财务增量 25 条逐项核对',
-    host.connectionFetchRoutesList().length === 1193 && calcRoutes.length === 40 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources',
-      'finance/setup', 'dunning/original', 'dunning/stages', 'dunning/status', 'dunning/draft', 'dunning/events', 'dunning/review', 'invoices/pools', 'invoices/grant', 'invoices/templates', 'invoices/next', 'invoices/tax', 'invoices/state', 'invoices/original', 'invoices', 'invoices/export', 'bank/import/preview', 'invoices/preview', 'finance/import/cancel', 'bank/import/confirm', 'invoices/confirm', 'bank/txns', 'bank/writeoff/propose', 'bank/apply', 'bank/writeoff/confirm'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '14 包 1196 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1196 && calcRoutes.length === 43 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources',
+      'finance/setup', 'dunning/original', 'dunning/stages', 'dunning/status', 'dunning/draft', 'dunning/events', 'dunning/review', 'invoices/pools', 'invoices/grant', 'invoices/templates', 'invoices/next', 'invoices/tax', 'invoices/state', 'invoices/original', 'invoices', 'invoices/export', 'bank/import/preview', 'invoices/preview', 'finance/import/cancel', 'bank/import/confirm', 'invoices/confirm', 'bank/txns', 'bank/writeoff/propose', 'bank/apply', 'bank/writeoff/confirm', 'fee-scales', 'fee-scales/save', 'tools-catalog'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }

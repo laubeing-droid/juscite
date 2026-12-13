@@ -3853,3 +3853,9 @@ A0995 随同修复。原 web-reader 依赖因 node_modules 忽略规则从干净
 ### P13-W180 日期间隔与金额普通读法
 
 K0406/F104、K0407/F105 仅取行为定义，按本仓 calc/arithmetic.js 的 parseDateStrict、addMonths、parseYuanToCents 实现，未复制外部代码或新增依赖。使用 UTC 日期序差，整月从较早日对齐，目标月无对应日则以月末为准；折合年只按整月除以十二。普通读法分四位组、保留负号和非零小数，不能替代票据。财务大写通过既有 Q03 amount.words 取得，不重复实现舍入。
+
+## P08-W05 计算器与费率表
+
+- A0302 将 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 employment-legal/skills/wage-hour-qa/SKILL.md 问答及分类核查框架适配在 packaging/assets-src/skills/contract-domain-labor/references/wage-hour-qa.md。Apache-2.0，改动与许可见资产相邻 SOURCE.md、LICENSE.txt。工资差额算术沿 calc 现有分数口径实现，未核定法域、赔偿或时效。
+- A0439 仅核对 case-ref 231b281ae50d01828acc7bc07cee4f50664584f9 的 src/modules/tools/lib/lawyerFee.ts 所示报价行为，原件 PolyForm Noncommercial 1.0.0，另指向 lawtools.top，未核独立授权。A0532 与 A1281 仅对照 court-directory-org 06446b7b07cea9877f6c50fa1a7ef568b849c4d1 的 FeeScaleCalculator、FeeScale/Bracket 和计算插件行为（AGPL-3.0）。两者均未并入源码、文字或资源。calc/calculators.js、fee-scales.js 和 service.js 利用本仓 BigInt、现有分段算术、SQLite 与受控 DSH 分派独立实现；报价模板为可编辑示例，非收费依据。
+- A0817 依据国务院令第 481 号第十三条的费用结构自行实现参数化试算，不取许可未明来源。K0174 沿本仓原 RPC 及可选同源目录，绝不按名称推算；A0819 裸 N 与本仓 runtime/src/modules/legal-calc.ts 的 serviceHalfMonths 对齐，A0818 原交通/人伤核不改。所有个案法律适用为 UNKNOWN。

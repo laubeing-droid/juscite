@@ -44,3 +44,7 @@
      VERBATIM-ALL-PASSED：目标正文与源正文逐字节一致）。
 - `LICENSE.txt`（Apache-2.0，P02-W14 已置）原样保留；产品代码落点与登记另见
   `plugins/dsh-engine/PROVENANCE.md` P02-W59 节。
+
+## P08-W05 工时问答
+
+wage-hour-qa.md 来自 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 employment-legal/skills/wage-hour-qa/SKILL.md，Apache-2.0。保留实务核对和问答结构，去掉独立插件触发和专用配置加载，改为当前授权事项与本机计算器，增加适用性及美法假设核验提醒。根 LICENSE 与本目录 LICENSE.txt 相同；该来源根未见 NOTICE。

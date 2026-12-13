@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8950 files, 366848764 bytes
+# 8951 files, 366861582 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -7189,15 +7189,16 @@ d3b1c0d7a0489c30f89480eca18c5122306222f20b012e2c433156bf14c1f532  packaging/asse
 9932c05e4399e2bfc05d4581e4f55ad4ae87df38268e5accc9362cba960c4703  packaging/assets-src/skills/contract-domain-general/skill.json
 b534615d54c3d978ee6d1907adbecdcf40000550848f46e481ca29f93624464c  packaging/assets-src/skills/contract-domain-ip-license/SKILL.md
 4749526855709cc182b3b97fb80997c5cd1d26551e8c55aa25d09af4a114eb79  packaging/assets-src/skills/contract-domain-ip-license/skill.json
-cc5ecd2789bdbc7d5e522ca917bfde7b9d0b59b38252d343ddaf6df547410ebc  packaging/assets-src/skills/contract-domain-labor/SKILL.md
-7ea7739050fc610d85eb0e74d4b8351a575e6fbb3f99fd8a8e730648d064ed46  packaging/assets-src/skills/contract-domain-labor/SOURCE.md
+5e90ffd0636eef6504d946fac49ce69e2834c967b2d385e6cc579d7c47ab1e3b  packaging/assets-src/skills/contract-domain-labor/SKILL.md
+135d28defe5b9853db3dcea547763dd2845955021509b20eb2609d2d85c898ba  packaging/assets-src/skills/contract-domain-labor/SOURCE.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/contract-domain-labor/references/LICENSE.txt
-dd4514501cb442e8debf3799e9122f5a60b1717195d9b20b10d33e2d9fb24002  packaging/assets-src/skills/contract-domain-labor/references/SOURCE.md
+68d0c83e51f6bb9202f3f334b3ad9984f9c366f7da55c670e1f0cc78fb3a3682  packaging/assets-src/skills/contract-domain-labor/references/SOURCE.md
 1ec4db44642c39ec5154e4c183c7c2df01f435347d2e2b02fec989d7e57caf5c  packaging/assets-src/skills/contract-domain-labor/references/hiring-review.md
 8ef9ba631e0ecf07e64ac823574f2bb2413d727e24f14474e458279523566146  packaging/assets-src/skills/contract-domain-labor/references/internal-investigation.md
 86a5ebaf99dc594746b2f5409a4c1570ba799973ca4c4bd0d884a5b5c2ec0aed  packaging/assets-src/skills/contract-domain-labor/references/international-expansion.md
 668151aadeb1bb80a46665f9e6f3dc4ad58a7997e74d599d5880e5666fdf110b  packaging/assets-src/skills/contract-domain-labor/references/leave-tracker.md
 7948098d2bde6862fd1c08c56f156fb15735d69b62d5015650b1a1d5f6ca1c4a  packaging/assets-src/skills/contract-domain-labor/references/policy-drafting.md
+e5fd62d045ee9f4a8a9c8ffdf4634f4aa5fd671ca983175ffa10016b531fc2c0  packaging/assets-src/skills/contract-domain-labor/references/wage-hour-qa.md
 2a19702c8408f7045e3a93d33959130325056b1cbb19132c331fa80599efc371  packaging/assets-src/skills/contract-domain-labor/references/worker-classification.md
 e17d4db713cf844a93988a6eb1e92f291fb8a66ad831449c67bf515086576974  packaging/assets-src/skills/contract-domain-labor/skill.json
 9be3161f32c864c788f70e9acbcf70c6c096ac8261c2b36b3370b5285031ef91  packaging/assets-src/skills/contract-domain-lease/SKILL.md

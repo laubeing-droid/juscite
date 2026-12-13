@@ -770,7 +770,9 @@ section('P08-W06', '案件域复查与三份方法迁移（缺失日程复查/�
     for (const needle of ['data-case-coverage', 'data-renewal-window', 'data-leave-register', 'data-docket-watch']) {
       assert.ok(built.includes(needle), `新区块进产物：${needle}`);
     }
-    assert.equal(built.split('register({ name: "sidebar.pages"').length - 1, 8, '不新增 sidebar key（8 个既有入口不变）');
+    assert.equal(built.split('register({ name: "sidebar.pages"').length - 1, 9, '案件既有 9 个入口不增减');
+    assert.deepEqual([...built.matchAll(/register\(\{ name: "sidebar.pages", key: "([^"]+)"/g)].map(m => m[1]),
+      ['juscite-cases-workbench', 'case-notes', 'case-leads', 'case-consultations', 'case-nonlit', 'case-parties', 'contract-tables', 'case-mail', 'case-couriers']);
     for (const needle of ['calendar-coverage', 'renewals/grade', '/leave/remind', 'deadline-leads/confirm']) {
       assert.ok(built.includes(needle), `客户端调用 ${needle} 进产物`);
     }
@@ -778,3 +780,405 @@ section('P08-W06', '案件域复查与三份方法迁移（缺失日程复查/�
     await rig.close();
   }
 });
+
+section('P08-W05','律师费、诉讼费、工时、费率表和受限计算工具',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {sendJson}=await import('../runtime/dist/server/http-server.js')
+  const {calcRpc}=await import('../runtime/dist/modules/legal-calc.js')
+  const {join}=await import('node:path')
+  const {createRequire}=await import('node:module')
+  const {existsSync,readdirSync,readFileSync,mkdirSync,writeFileSync}=await import('node:fs')
+  const source='合成费用规则 01',toolId='juscite-dsh/calc_pure_sample'
+  const env=['JUSCITE_CAUSE_CATALOG_URL','JUSCITE_APPROVED_CALC_TOOLS','JUSCITE_CALC_DB']
+  const saved=env.map(k=>process.env[k])
+  delete process.env.JUSCITE_CAUSE_CATALOG_URL
+  delete process.env.JUSCITE_CALC_DB
+  process.env.JUSCITE_APPROVED_CALC_TOOLS=toolId+',juscite-dsh/calc_pure_disabled'
+  let online=true,denied=false,browser,rig,owner
+  const {ApprovalGate,askToolApproval}=await import('../runtime/dist/server/approval-gate.js')
+  const {EventBus}=await import('../runtime/dist/server/events.js')
+  const {toContractThread,toContractTurn}=await import('../runtime/dist/store/db.js')
+  let gate,bus
+  const calls=[],executions=[]
+  const threadId='synthetic-active',turnId='synthetic-running'
+  let background=false,scopeCase='',rights=true
+  const tools=['calc_pure_sample','calc_convert','calc_pure_disabled','calc_calculate','calc_invoice_next','calc_pure_unapproved']
+    .map(toolName=>({toolName,toolId:'juscite-dsh/'+toolName,serverId:'juscite-dsh',transport:'plugin',
+      policy:toolName==='calc_pure_disabled'?'never':'on-request',inputSchema:{type:'object',properties:{amount_yuan:{type:'string',description:'试算金额'}}}}))
+  try {
+    rig=await absorbRig({plugins:['calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc',
+      async extra(req,res,url,current){
+        const send=(v,status=200)=>{sendJson(res,status,v);return true}
+        const body=async()=>{const chunks=[];for await(const c of req)chunks.push(c);return JSON.parse(Buffer.concat(chunks))}
+        if (url.pathname==='/v1/juscite.legal.calc/rpc'){
+          const {method,params}=await body()
+          return send(calcRpc(method,params))
+        }
+        if (url.pathname==='/v1/dsh/plugin-api/api/juscite-cases/cause-catalog') return online?
+          send({causeTree:[{id:'p',name:'合同',children:[{id:'p.1',name:'买卖'}]}],courts:[{id:'a',name:'同名'},{id:'b',name:'同名'}]}):send({message:'离线'},503)
+        if (url.pathname==='/v1/runtime/mcp/catalog') return send({enabled:true,tools})
+        if (url.pathname==='/v1/threads/'+threadId) {
+          const row=rig.store.runningTurnOfThread(threadId)
+          return send({...toContractThread(rig.store.getThread(threadId)),caseId:scopeCase,status:'running',runningTurnId:row.id,
+            turns:[{...toContractTurn(row,[]),background}]})
+        }
+        if (url.pathname.endsWith('/access/check')) return send({caseId:scopeCase,allowed:rights})
+        if (url.pathname==='/v1/runtime/mcp/call') {
+          const call=await body()
+          calls.push(call)
+
+          const name=call.toolId.slice('juscite-dsh/'.length)
+          const module=call.toolId===toolId?owner:'juscite.bridge.juscite-calc'
+          const decl=current().moduleHost().toolsOf(module).find(t=>t.name===name)
+          const pending=askToolApproval(gate,rig.store,bus,'on-request',
+            {tool:name,toolPolicy:'on-request',threadId:call.threadId,turnId:call.turnId,callId:call.callId,args:call.arguments})
+          const event=rig.store.eventsSince(threadId,0).at(-1)
+          assert.equal(event.kind,'approval_requested')
+          assert.equal(event.callId,call.callId)
+          assert.ok(gate.decide(event.approvalId,denied?'deny':'allow'))
+          const approved=await pending
+          if (approved.decision!=='allow')return send({message:'合成策略拒绝'},403)
+          executions.push(call.callId)
+          const result=await decl.run(call.arguments,{threadId:call.threadId,turnId:call.turnId,callId:call.callId,mode:'mcp-proxy'})
+          return send({toolId:call.toolId,module,serverId:'juscite-dsh',result})
+        }
+        return false
+      }})
+    bus=new EventBus(rig.store); gate=new ApprovalGate(rig.store,bus,{timeoutMs:3000})
+    rig.store.createThread({id:threadId,title:'合成计算',mode:'agent',status:'idle'})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    const fixture=join(rig.root,'synthetic-calculator')
+    mkdirSync(fixture)
+    writeFileSync(join(fixture,'package.json'),JSON.stringify({name:'@juscite/dsh-synthetic-calculator',version:'1.0.0',
+      type:'module',main:'index.js',exports:{'.':'./index.js','./cordis.patch.yml':'./cordis.patch.yml','./package.json':'./package.json'},
+      dsh:{channel:'public',bundle:{patch:'./cordis.patch.yml'}}}))
+    writeFileSync(join(fixture,'cordis.patch.yml'),"- insert:\n    - id: juscite-synthetic-calculator\n      name: '@juscite/dsh-synthetic-calculator'\n")
+    writeFileSync(join(fixture,'index.js'),`
+      import {defineTool} from '@deepseek-ai/dsh-tools'
+      export const inject=['tools']
+      export function apply(ctx){
+        ctx.tools.register(defineTool({name:'calc_pure_sample',description:'合成数字舍入',parameters:{amount_yuan:{type:'string',required:true}},
+          execute:async ({amount_yuan},exec)=>({cents:String((BigInt(amount_yuan.replace('.',''))+5n)/10n),callId:exec.callId,
+            version:'1.0.0',precision:'half-up-2',rounding:'half-up',source:'synthetic'})}))
+      }`)
+    const [mounted]=await rig.host.mountPackage(fixture)
+    assert.equal(mounted.status,'started',JSON.stringify(mounted))
+    owner=mounted.module
+    const api=rig.api,calculate=(method,params)=>api('/calculate',{method,params}),result=async(...args)=>(await calculate(...args)).result
+    const invalid=async(method,params,status=400)=>{
+      const r=await rig.request('/calculate',{method,params})
+      assert.equal(r.status,status,JSON.stringify(r.body))
+      return r.body
+    }
+    const history=async()=>(await api('/history')).records
+    const catalog=await api('/catalog')
+    assert.match(catalog.directory_note,/手选/)
+    const paramsFor=id=>Object.fromEntries(catalog.methods.find(m=>m.id===id).fields.map(f=>[f.key,f.example]))
+    const quote='lawyer.quote_scenarios',divorce='court_fee.divorce',wages='regular_rate_overtime'
+    const quoteInput=paramsFor(quote)
+    const inputs=[]
+    for (const [boundary,fixed] of [[10000,10000],[100000,10000],[200000,20000],[500000,35000],[1000000,50000],[2500000,110000],[5000000,180000],[10000000,280000]]) {
+      for (const cent of [-1,0,1]) inputs.push({id:'quote-'+boundary+'-'+cent,target:quote,
+        input:{...quoteInput,amount_yuan:((boundary*100+cent)/100).toFixed(2)},expected:{fixed_yuan:fixed+'.00'}})
+    }
+    const cross=await rig.tool('calc_crosscheck',{cases:inputs})
+    assert.equal(cross.failed,0,JSON.stringify(cross.results.filter(r=>!r.pass)))
+    assert.equal((await result(quote,{...quoteInput,amount_yuan:'0'})).total_yuan,'0.00')
+    await invalid(quote,{...quoteInput,amount_yuan:'-0.01'})
+    assert.equal((await result(quote,{...quoteInput,amount_yuan:'10000000000000000.00'})).fixed_yuan,'150000000130000.00')
+    const q=await calculate(quote,quoteInput)
+    assert.equal(q.result.fixed_yuan,'25000.00')
+    assert.equal(q.result.base_fee_yuan,'18000.00')
+    assert.equal(q.result.target_yuan,'45000.00')
+    assert.equal(q.result.risk_reward_yuan,'18000.00')
+    assert.equal(q.result.total_yuan,'36000.00')
+    assert.equal(q.result.legal_status,'UNKNOWN')
+    for (const difficulty of ['simple','normal','hard']) {
+      const next=await result(quote,{...quoteInput,difficulty,difficulty_rates:{risk_percent:'20',base_percent:'20'}})
+      assert.equal(next.total_yuan,'45000.00')
+    }
+    assert.equal((await history()).find(r=>r.id===q.history_id).result.total_yuan,'36000.00')
+    const JSZip=createRequire(join(rig.repo,'shell-source/package.json'))('jszip')
+    const xml=async(id,kind='xlsx')=>{
+      const file=await api('/export?format=base64&type='+kind+'&id='+id)
+      assert.ok(file.filename.endsWith('.'+kind))
+      const archive=await JSZip.loadAsync(Buffer.from(file.base64,'base64'))
+      return archive.file(kind==='xlsx'?'xl/worksheets/sheet1.xml':'word/document.xml').async('string')
+    }
+    for (const type of ['xlsx','docx']) {
+      const report=await xml(q.history_id,type)
+      for(const value of ['36000.00','18000.00','45000.00','预期回款'])assert.ok(report.includes(value))
+    }
+    const fee=paramsFor(divorce)
+    const high=await calculate(divorce,fee)
+    assert.equal(high.result.total_yuan,'700.00')
+    assert.equal(high.result.status,'trial')
+    assert.equal((await result(divorce,{...fee,property_division_amount_yuan:'200000'})).total_yuan,'200.00')
+    assert.equal((await result(divorce,{...fee,base_fee_yuan:'160'})).total_yuan,'660.00')
+    const sheet=await xml(high.history_id)
+    assert.ok(sheet.includes(fee.base_fee_source)&&sheet.includes(fee.rule_source)&&sheet.includes('500.00'))
+    for(const key of ['rule_source','base_fee_source'])assert.match((await invalid(divorce,{...fee,[key]:''})).error,new RegExp(key))
+    await invalid(quote,{...quoteInput,rate_source:''})
+    const hourly=paramsFor(wages)
+    const paid=await calculate(wages,hourly)
+    assert.equal(paid.result.total_yuan,'110.00')
+    assert.equal(paid.result.currency,'USD')
+    assert.match(await xml(paid.history_id),/币种 USD/)
+    assert.equal((await result(wages,{...hourly,paid_posture:'unpaid'})).total_yuan,'330.00')
+    const raised=await result(wages,{...hourly,currency:'CNY',bonuses:[{category:'included',amount_yuan:'100'},{category:'excluded',amount_yuan:'50'}]})
+    assert.equal(raised.total_yuan,'120.00')
+    assert.equal(raised.regular_rate,'24.00')
+    assert.equal(raised.currency,'CNY')
+    for(const patch of [{paid_posture:''},{bonuses:[{amount_yuan:'1'}]},{bonuses:undefined},{multiplier_source:''},{currency:''}])
+      await invalid(wages,{...hourly,...patch})
+    console.log('PASS 24 boundary quotes, large exact cents, snapshots, DOCX and XLSX, divorce and overtime')
+    for(const [start,end,expected] of [['2026-01-01','2026-01-15','500.00'],['2025-01-01','2026-01-02','1500.00'],
+      ['2026-01-01','2026-07-01','1000.00'],['2025-01-01','2026-01-01','1000.00'],['2026-01-31','2026-02-01','500.00']]){
+      const params={hire_date:start,end_date:end,monthly_wage_yuan:'1000'}
+      const main=await result('labor.severance',params)
+      assert.equal(main.n_yuan,expected)
+      const bare=await rig.tool('calc_crosscheck',{cases:[{id:end,target:'labor.severance_n',input:params,expected:{n_yuan:expected}}]})
+      assert.equal(bare.passed,1)
+      if(end==='2026-01-15')assert.match(bare.results[0].computed.n_months_label,/14 天/)
+    }
+    const highWage=await result('labor.severance',{monthly_wage_yuan:'50000',hire_date:'2014-01-01',end_date:'2026-01-02',
+      avg_wage_yuan:'10000',avg_wage_yuan_source:source,multiple:'n+1',notice_wage_yuan:'51000',notice_wage_yuan_source:source})
+    assert.equal(highWage.n_yuan,'360000.00')
+    assert.equal(highWage.total_yuan,'411000.00')
+    const leave=await result('annual_leave',{cumulative_years:20,monthly_wage_yuan:'8700',taken_days:10})
+    assert.equal(leave.total_300_percent_yuan,'6000.00');assert.equal(leave.extra_200_percent_yuan,'4000.00')
+    for(const age of [59,60,75]){
+      const item=await result('personal_injury.compensation',{age,death:true,annual_income_yuan:'50000',annual_income_yuan_source:source,
+        regional_avg_wage_yuan:'6000',regional_avg_wage_yuan_source:source,mental_yuan:'1200'})
+      assert.equal(item.compensation_years,age===75?5:20)
+      assert.equal(item.funeral_yuan,'36000.00')
+      assert.equal(item.total_yuan,age===75?'287200.00':'1037200.00')
+      assert.ok(item.breakdown.some(row=>row.label==='mental_yuan'&&row.amount_yuan==='1200.00'))
+    }
+    const dependency=await result('personal_injury.compensation',{age:50,annual_income_yuan:'0',annual_income_yuan_source:source,
+      annual_living_expense_yuan:'10000',annual_living_expense_yuan_source:source,
+      dependents:[{age:17,providers:1},{age:16,providers:2}]})
+    assert.equal(dependency.dependent_living_expenses_yuan,'15000.00')
+    await invalid('personal_injury.compensation',{age:60,annual_income_yuan:'10000'})
+    const traffic=await calculate('traffic.allocate',{accident_date:'2026-01-01',at_fault:true,responsibility_percent:'50',
+      death_disability_yuan:'200000',medical_yuan:'30000',property_yuan:'4000'})
+    assert.equal(traffic.result.total_yuan,'217000.00')
+    assert.equal(traffic.result.breakdown[2].compulsory_yuan,'2000.00')
+    assert.ok((await xml(traffic.history_id)).includes('217000.00'))
+    console.log('PASS N days and caps, annual leave, funeral, dependency year limits and allocation')
+    const save=async scale=>(await api('/fee-scales/save',scale)).scale
+    const step={kind:'step_increment',as_of:'2026-01-01',expires_on:'2026-12-31',name:'合成表',currency:'CNY',
+      jurisdiction:'合成地区',source,reference:'合成公告',verified:true,minimum_yuan:'12',base_fee_yuan:'10',base_up_to_yuan:'100',
+      brackets:[{from_yuan:'100',up_to_yuan:'200',step_yuan:'50',increment_yuan:'3'}]}
+    const terms=(scale,amount_yuan,date='2026-01-01')=>({amount_yuan,scale_id:scale.id,revision:scale.revision,date})
+    const method='fee_scale.calculate'
+    const savedStep=await save(step)
+    const old=await calculate(method,terms(savedStep,'100.01'))
+    assert.equal((await result(method,terms(savedStep,'100'))).total_yuan,'12.00')
+    assert.equal(old.result.total_yuan,'13.00')
+    assert.equal((await result(method,terms(savedStep,'200','2026-12-31'))).total_yuan,'16.00')
+    for(const values of [terms(savedStep,'200.01'),terms(savedStep,'99','2025-12-31'),terms(savedStep,'99','2027-01-01')]) await invalid(method,values)
+    for(const from_yuan of ['99.99','100.01'])assert.equal((await rig.request('/fee-scales/save',{...step,
+      brackets:[{...step.brackets[0],from_yuan}]})).status,400)
+    const writes=await Promise.all(['11','12'].map(base_fee_yuan=>rig.request('/fee-scales/save',{...savedStep,base_fee_yuan})))
+    assert.deepEqual(writes.map(r=>r.status).sort(),[200,409])
+    await invalid(method,terms(savedStep,'100'),409)
+    const snapshot=(await history()).find(row=>row.id===old.history_id)
+    assert.equal(snapshot.result.scale.revision,1)
+    assert.equal(snapshot.result.scale.base_fee_yuan,'10')
+    const draft=await save({...step,verified:false})
+    await invalid(method,terms(draft,'100'))
+    const fixed=await save({...step,kind:'fixed',base_fee_yuan:'70',brackets:[]})
+    assert.equal((await result(method,terms(fixed,'1000'))).total_yuan,'70.00')
+    const progressive=await save({...step,kind:'progressive_percent',base_fee_yuan:'50',base_up_to_yuan:'10000',
+      brackets:[{from_yuan:'10000',up_to_yuan:'100000',rate_percent:'2.5'},{from_yuan:'100000',up_to_yuan:'200000',rate_percent:'2'}]})
+    for(const amount_yuan of ['10000','100000','200000']){
+      const native=await result('court_fee.court_fee',{amount_yuan})
+      assert.equal((await result(method,terms(progressive,amount_yuan))).total_yuan,native.total_yuan)
+      assert.equal(native.total_yuan,calcRpc('court_fee.court_fee',{amount_yuan}).total_yuan)
+    }
+    assert.equal((await result('court_fee.court_fee',{amount_yuan:'100000',simplified:true})).simplified_half_yuan,'1150.00')
+    assert.equal((await result('court_fee.preservation',{amount_yuan:'10000000'})).total_yuan,'5000.00')
+    const share=await result('court_fee.share',{amount_yuan:'100000',parties:[{name:'甲',amount_yuan:'50000'},{name:'乙',amount_yuan:'50000'}]})
+    assert.equal(share.breakdown[0].share_yuan,'1150.00')
+    console.log('PASS scales fixed/progressive/step, Q03 crosscheck, CAS, validity, verified status and past versions')
+    const ids={amount_yuan:'100000',cause_id:'p.1',court_id:'b'}
+    await invalid('court_fee.court_fee',ids)
+    process.env.JUSCITE_CAUSE_CATALOG_URL='/v1/dsh/plugin-api/api/juscite-cases/cause-catalog'
+    assert.equal((await api('/catalog')).causeTree[0].children[0].id,'p.1')
+    const selected=await result('court_fee.court_fee',ids)
+    assert.equal(selected.directory.court.id,'b')
+    assert.deepEqual(selected.directory.cause_path.map(c=>c.id),['p','p.1'])
+    await invalid('court_fee.court_fee',{...ids,cause_id:'unknown'})
+    online=false
+    assert.match((await api('/catalog')).directory_note,/不可用/)
+    await invalid('court_fee.court_fee',ids)
+    online=true
+    const executable=(await api('/tools-catalog')).tools
+    assert.deepEqual(executable.map(t=>t.toolId),[toolId,'juscite-dsh/calc_convert'])
+    const tiny=await result('regular_rate_overtime',{...hourly,hourly_nonexcluded:[{category:'计时',component_yuan:'0.10',hours:'1'}],
+      bonuses:[{category:'included',amount_yuan:'0.20'}],ot_hours:'1',premium_multiplier_percent:'100',paid_posture:'unpaid'})
+    assert.equal(tiny.total_yuan,'0.30')
+    const cent=await result('regular_rate_overtime',{...hourly,hourly_nonexcluded:[{category:'计时',component_yuan:'0.01',hours:'1'}],ot_hours:'1'})
+    assert.equal(cent.total_yuan,'0.01')
+    const invoke={threadId,turnId,tool_id:toolId,params:{amount_yuan:'0.005'},confirmed:true,tool_version:'forged'}
+    for(const id of ['https://invalid.test/','juscite-dsh/calc_calculate','juscite-dsh/calc_invoice_next',
+      'juscite-dsh/calc_pure_missing','juscite-dsh/calc_pure_disabled','juscite-dsh/calc_pure_unapproved'])
+      await invalid('tool.invoke',{...invoke,tool_id:id},403)
+    await invalid('tool.invoke',{...invoke,confirmed:false})
+    await assert.rejects(()=>rig.tool('calc_calculate',{method:'tool.invoke',params:invoke}))
+    await invalid('tool.invoke',{...invoke,turnId:'wrong'},409)
+    await invalid('tool.invoke',{...invoke,threadId:''},409)
+    const oldTeamMode=process.env.JUSCITE_TEAM_MODE
+    try{
+      process.env.JUSCITE_TEAM_MODE='1'
+      assert.deepEqual((await api('/tools-catalog')).tools,[])
+      await invalid('tool.invoke',invoke,403)
+    }finally{
+      if(oldTeamMode===undefined)delete process.env.JUSCITE_TEAM_MODE
+      else process.env.JUSCITE_TEAM_MODE=oldTeamMode
+    }
+    background=true
+    await invalid('tool.invoke',invoke,409)
+    background=false;scopeCase='other'
+    await invalid('tool.invoke',invoke,403)
+    rights=false
+    assert.equal((await rig.request('/calculate',{case_id:'other',method:'tool.invoke',params:invoke})).status,403)
+    rights=true;scopeCase=''
+    assert.equal(calls.length,0)
+    const invoked=await calculate('tool.invoke',invoke)
+    assert.equal(invoked.result.result.cents,'1')
+    assert.equal(invoked.result.precision,'half-up-2')
+    assert.equal(invoked.result.version,'1.0.0')
+    assert.equal(invoked.result.callId,calls[0].callId)
+    assert.equal(invoked.result.callId,invoked.result.result.callId)
+    assert.equal(invoked.result.threadId,calls[0].threadId)
+    const second=await result('tool.invoke',{...invoke,tool_id:'juscite-dsh/calc_convert',params:{kind:'money',amount_yuan:'10000',unit:'wan'}})
+    assert.equal(second.rounding,'unknown')
+    assert.equal(second.result.result.value_exact,'1')
+    denied=true
+    const count=(await history()).length
+    await invalid('tool.invoke',invoke,403)
+    assert.equal((await history()).length,count)
+    assert.equal(executions.length,2);assert.equal(calls.length,3)
+    denied=false
+    const retained=(await history()).find(h=>h.id===invoked.history_id)
+    assert.deepEqual(retained.result,invoked.result)
+    assert.deepEqual(retained.params.params,invoke.params)
+    console.log('PASS stable cause tree / courts, real DSH callback and provenance, never/refusal/no recursion')
+    {
+const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{activeThreadId:'synthetic-active',attachTranscript:async(...args)=>{window.attached=args},onNavigateApplication:(p,v)=>{window.clicked=[p,v];return true}}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   browser=await chromium.launch({headless:true,executablePath})
+
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles()
+       return rows.map(row=>({plugin:row.plugin,code:readFileSync(row.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname.endsWith('/rates') && url.searchParams.has('refresh'))return r.fulfill({json:await api('/rates')})
+       if(url.pathname.endsWith('/workbench/cases'))return r.fulfill({json:{cases:[]}})
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+          const first=await launch(1)
+     const view=async()=>{
+       await mount('juscite-calculators')
+       await page.getByRole('heading',{name:'法律计算器'}).waitFor()
+       await page.getByLabel('计算项目',{exact:true}).waitFor()
+     }
+     await view()
+     const click=name=>page.getByRole('button',{name,exact:true}).click()
+     const set=(label,value)=>page.getByLabel(label,{exact:true}).fill(value)
+     const choose=(label,value)=>page.getByLabel(label,{exact:true}).selectOption(value)
+     const initialCount=(await history()).length
+     await choose('案由','p.1');await choose('法院','b')
+     await set('诉讼标的额（元）','100000')
+     await click('取消编辑')
+     assert.equal((await history()).length,initialCount)
+     await click('律师费')
+     await choose('计算项目',quote)
+     await set('标的额（元）','300000')
+     await set('报价方案依据','合成报价')
+     await choose('案件难度','normal')
+     await click('载入示例分档（非核定标准）')
+     await click('试算并保存')
+     await page.getByText('36000.00',{exact:true}).first().waitFor()
+     await page.getByText('固定报价分档',{exact:true}).waitFor()
+     await click('费率表')
+     await choose('载入费率表',savedStep.id)
+     await set('试算日期','2026-01-01');await set('计费金额','100.01')
+     await click('按保存版本试算')
+     await page.locator('.jc-result').getByText(/合成表 V2/).first().waitFor()
+     await click('已装计算工具')
+     await choose('已装计算工具',toolId)
+     await set('amount_yuan · 试算金额','0.005')
+     await click('复核参数')
+     await click('取消调用')
+     assert.equal(calls.length,3)
+     await choose('已装计算工具',toolId)
+     await set('amount_yuan · 试算金额','0.005')
+     await click('复核参数');await click('确认调用并保存底稿')
+     await page.getByText(/精度 half-up-2/).waitFor()
+     assert.equal(executions.length,3)
+     assert.equal(calls.length,4)
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(1),first)
+     await view()
+     await click('本机历史')
+     await page.getByText('已装计算工具',{exact:true}).first().waitFor()
+     assert.equal((await api('/fee-scales')).scales.find(s=>s.id===savedStep.id).revision,2)
+     assert.equal((await history()).find(h=>h.id===old.history_id).result.scale.revision,1)
+     assert.deepEqual(errors,[])
+     console.log('PASS boot 1-0-1, cancellation, quote form, scales, confirmation, history on restart')
+    }
+  } finally {
+    await browser?.close()
+    await rig?.close()
+    env.forEach((key,i)=>{if(saved[i]===undefined)delete process.env[key];else process.env[key]=saved[i]})
+  }
+})

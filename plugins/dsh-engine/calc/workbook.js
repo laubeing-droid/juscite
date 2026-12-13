@@ -22,13 +22,21 @@ function zip(parts) {
   return Buffer.concat([...local, ...central, end])
 }
 
-export function calculationWorkbook(record) {
+export function calculationWorkbook(record,word=false) {
   const rows = [['计算底稿', '值', '说明'], ['计算器', record.method, '结果仅为所选规则试算'], ['记录时间', record.created_at, '本机保存'],
-    ['主要结果', record.result.total_yuan ?? record.result.due_date ?? record.result.result?.due ?? '', '金额单位元；日期按结果合同'],
+    ['主要结果', record.result.total_yuan ?? record.result.due_date ?? record.result.result?.due ?? '', record.result.currency ? '币种 '+record.result.currency+'，未换汇' : '金额单位元；日期按结果合同'],
     ['依据', record.result.basis?.name ?? record.result.ref?.source?.name ?? '', record.result.basis?.url ?? ''],
     ['输入', JSON.stringify(record.params), '原始输入，便于复核'], ['完整结果', JSON.stringify(record.result), '包含计算步骤、来源及限制']]
   for (const [index, step] of (record.result.breakdown ?? []).entries()) rows.push([`计算步骤 ${index + 1}`, JSON.stringify(step), ''])
   for (const note of record.result.notes ?? []) rows.push(['说明', note, ''])
+  if (word) {
+    const paragraphs = rows.map(row=>'<w:p><w:r><w:t xml:space="preserve">'+escape(row.join('  '))+'</w:t></w:r></w:p>').join('')
+    return zip({
+      '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      'word/document.xml':'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+paragraphs+'<w:sectPr/></w:body></w:document>'
+    })
+  }
   // Excel limits a cell to 32767 UTF-16 units. Keep full source/result text in
   // continuation rows rather than silently truncate a long amortization table.
   const expanded = rows.flatMap((row) => {

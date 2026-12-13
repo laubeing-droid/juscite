@@ -7,6 +7,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { calcError, parseYuanToCents, centsToYuanString, roundHalfUp } from './arithmetic.js'
 import { CALCULATOR_GROUPS, LEGACY_METHODS, PURE_METHODS, calculatePure, sources } from './calculators.js'
 import { lookupRate, ratesSummary, rateData, fetchOfficialLpr } from './rates.js'
+import { createFeeScales } from './fee-scales.js'
 import { calculationWorkbook } from './workbook.js'
 import { mountFinanceFace } from './finance.js'
 import { runtimeJson } from './transport.js'
@@ -59,10 +60,27 @@ METHOD_FIELDS['work_injury.disability'].push(field('minimum_wage_yuan', '一至�
 METHOD_FIELDS['personal_injury.compensation'].push(field('death', '已确认采用死亡赔偿口径', false, 'boolean'), field('regional_avg_wage_yuan', '丧葬费社平月工资（元）', ''), field('regional_avg_wage_yuan_source', '社平月工资依据', ''), field('annual_living_expense_yuan', '被扶养人生活费年度标准（元）', ''), field('annual_living_expense_yuan_source', '生活费标准依据', ''), field('dependents', '已核被扶养人（age年龄/providers扶养义务人数）', '', 'json'))
 for (const [key, label] of [['nursing_yuan', '护理费'], ['food_yuan', '住院伙食补助'], ['transport_yuan', '交通费'], ['nutrition_yuan', '营养费'], ['accommodation_yuan', '住宿费'], ['assistive_devices_yuan', '残疾辅助器具费'], ['rehabilitation_yuan', '康复费'], ['mental_yuan', '精神损害抚慰金']]) METHOD_FIELDS['personal_injury.compensation'].push(field(key, `${label}（元，已核金额）`, '0.00'))
 
+const quoteBands = [{up_to_yuan:'10000',fixed_yuan:'10000'},...[
+  ['200000','10'],['500000','5'],['1000000','3'],['2500000','4'],['5000000','2.8'],['10000000','2'],[null,'1.5']
+].map(([up_to_yuan,rate_percent])=>({up_to_yuan,rate_percent}))]
+METHOD_FIELDS['lawyer.quote_scenarios'] = [field('amount_yuan','标的额（元）','300000'),
+  field('bands','报价档位（元）',quoteBands,'json'),field('rate_source','报价方案依据','合成报价方案，非法定标准'),
+  field('difficulty','案件难度','normal'),field('difficulty_rates','自定基础费与风险费率（%）',{base_percent:'40',risk_percent:'10'},'json'),
+  field('expected_recovery_percent','预期回款率（%，空白采用难度模板）','60'),field('target_multiple','报价目标倍数','1.8')]
+METHOD_FIELDS['court_fee.divorce'] = [field('base_fee_yuan','核定基数（元）','200'),field('base_fee_source','地区或法院核定依据','合成法院核定基数'),
+  field('property_division_amount_yuan','财产分割额（元）','300000'),field('brackets','财产分档（首档免增收）',
+    [{up_to_yuan:'200000',rate_percent:'0'},{up_to_yuan:null,rate_percent:'0.5'}],'json'),field('rule_source','超额收费规则与版本','合成口径，适用性待核')]
+METHOD_FIELDS.regular_rate_overtime = [field('currency','币种','USD'),
+  field('hourly_nonexcluded','非排除工资，工时不重叠',[{category:'时薪',component_yuan:'22',hours:'50'}],'json'),
+  field('bonuses','奖金及排除项（无则明确选无）',[],'json'),field('ot_hours','加班小时','10'),
+  field('paid_posture','是否已付正常工资','paid'),field('premium_multiplier_percent','全额倍率（%，含正常工资）','150'),
+  field('multiplier_source','法域、期间及倍率依据','合成期间试算参数')]
+
+
 /** Citation pointers only. The laws domain owns the actual local texts. */
 function calculationCitations(method) {
   let refs = []
-  if (method.startsWith('court_fee.')) refs = [{ title: '诉讼费用交纳办法', articles: method === 'court_fee.court_fee' ? '第十三条' : '第十三、十四条', article_codes: method === 'court_fee.court_fee' ? sources.court_fee.local_article_codes['13'] : [...sources.court_fee.local_article_codes['13'], ...sources.court_fee.local_article_codes['14']], url: sources.court_fee.url }]
+  if (method.startsWith('court_fee.')) refs = [{ title: '诉讼费用交纳办法', articles: ['court_fee.court_fee','court_fee.divorce'].includes(method) ? '第十三条' : '第十三、十四条', article_codes: ['court_fee.court_fee','court_fee.divorce'].includes(method) ? sources.court_fee.local_article_codes['13'] : [...sources.court_fee.local_article_codes['13'], ...sources.court_fee.local_article_codes['14']], url: sources.court_fee.url }]
   else if (method.startsWith('work_injury.')) refs = [{ title: '工伤保险条例', articles: sources.work_injury.articles, article_targets: ['第三十三条', '第三十四条', '第三十五条', '第三十六条', '第三十七条', '第三十八条', '第三十九条', '第六十四条'], url: sources.work_injury.url }]
   else if (method === 'annual_leave') refs = [{ title: '职工带薪年休假条例', articles: '第三、五条', article_targets: ['第三条', '第五条'], url: sources.annual_leave.url }, { title: '企业职工带薪年休假实施办法', articles: '第五、十、十一、十二条', article_targets: ['第五条', '第十条', '第十一条', '第十二条'], url: sources.annual_leave.implementation_url }]
   else if (method === 'personal_injury.compensation') refs = [{ title: '最高人民法院关于审理人身损害赔偿案件适用法律若干问题的解释', articles: sources.personal_injury.articles, article_targets: ['第十二条', '第十五条', '第十七条', '第十八条'], url: sources.personal_injury.url }]
@@ -103,6 +121,90 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS calculations (id TEXT PRIMARY KEY, case_id TEXT NOT NULL, method TEXT NOT NULL, params TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS calculations_case ON calculations(case_id,created_at); CREATE TABLE IF NOT EXISTS rate_cache (id TEXT PRIMARY KEY, records TEXT NOT NULL, checked_at TEXT NOT NULL)')
   ctx.effect(() => () => db.close())
+  const scales = createFeeScales(db)
+  async function directory(signal,headers) {
+    const route = config?.causeCatalogUrl ?? process.env.JUSCITE_CAUSE_CATALOG_URL
+    const fallback = {directory_note:'无目录，可手选费用类型'}
+    if (!route) return fallback
+    if (route!=='/v1/dsh/plugin-api/api/juscite-cases/cause-catalog') return {directory_note:'目录路径未获准，可手选费用类型'}
+    try {
+      const {causeTree,courts} = await runtimeJson(route,undefined,signal,headers)
+      const ids = new Set()
+      const rows = (values,type)=>values.map(row=>{
+        const key = type+':'+row.id
+        if (typeof row.id!=='string' || !row.id || typeof row.name!=='string' || !row.name || ids.has(key))
+          throw calcError('目录项标识缺失或重复')
+        ids.add(key)
+        return {id:row.id,name:row.name,...(type==='cause' ? {children:rows(row.children||[],type)} : {})}
+      })
+      return {causeTree:rows(causeTree,'cause'),courts:rows(courts,'court')}
+    } catch (error) {
+      if (signal?.aborted) throw error
+      return {directory_note:'目录不可用，可手选费用类型'}
+    }
+  }
+  async function selectedDirectory(params,signal,headers) {
+    if (!params.cause_id && !params.court_id) return null
+    const catalog = await directory(signal,headers)
+    if (!catalog.causeTree) throw calcError(catalog.directory_note)
+    const find = (rows,path=[])=>{
+      for (const {id,name,children} of rows) {
+        const trail = [...path,{id,name}]
+        if (id===params.cause_id) return trail
+        const child = find(children,trail)
+        if (child) return child
+      }
+    }
+    const cause_path = params.cause_id && find(catalog.causeTree)
+    const court = params.court_id && catalog.courts.find(c=>c.id===params.court_id)
+    if (params.cause_id && !cause_path || params.court_id && !court) throw calcError('未知案由或法院 ID')
+    return {cause_path,court}
+  }
+  async function installed(signal,headers) {
+    const allowed = config?.calculatorTools ?? (process.env.JUSCITE_APPROVED_CALC_TOOLS||'').split(',')
+    if (process.env.JUSCITE_TEAM_MODE==='1') return []
+    const catalog = await runtimeJson('/v1/runtime/mcp/catalog',undefined,signal,headers)
+    if (catalog.enabled!==true) return []
+    return catalog.tools.filter(t=>t.serverId==='juscite-dsh' && t.transport==='plugin' &&
+      t.toolId==='juscite-dsh/'+t.toolName && ['auto','on-request'].includes(t.policy) &&
+      (t.toolName==='calc_convert' || /^calc_pure_[a-z0-9_]+$/.test(t.toolName) &&
+        Array.isArray(allowed) && allowed.includes(t.toolId)))
+      .map(({toolId,toolName,inputSchema,policy,description,version,precision,rounding})=>
+        ({toolId,name:toolName,inputSchema,policy,description,version,precision,rounding}))
+  }
+  async function invoke(input,signal,headers,caseId) {
+    const {tool_id,params,confirmed} = input
+    if (confirmed!==true || !params || typeof params!=='object' || Array.isArray(params))
+      throw calcError('须明确确认所选计算工具及参数')
+    if (process.env.JUSCITE_TEAM_MODE==='1') throw calcError('团队线程归属不可核验，不能调用工具',403)
+    const tool = (await installed(signal,headers)).find(t=>t.toolId===tool_id)
+    if (!tool) throw calcError('计算工具未安装、未获准或策略禁止',403)
+    const callId = randomUUID()
+    const {threadId,turnId} = input
+    if (!threadId || !turnId || typeof threadId!=='string' || typeof turnId!=='string' || ['.','..'].includes(threadId))
+      throw calcError('须在本人当前运行回合复核参数',409)
+    const thread = await runtimeJson('/v1/threads/'+encodeURIComponent(threadId),undefined,signal,headers)
+    const turn = thread.turns?.find(t=>t.id===turnId)
+    if (thread.id!==threadId || thread.status!=='running' || thread.runningTurnId!==turnId ||
+        (thread.relation && thread.relation!=='primary') || thread.parentThreadId || turn?.threadId!==threadId || turn.status!=='running' || turn.background)
+      throw calcError('回合已变化或不是前台运行回合，请返回会话确认',409)
+    if ((thread.caseId||'')!==caseId) throw calcError('当前会话与所选案件不一致',403)
+    if (caseId) {
+      const access = await runtimeJson('/v1/dsh/plugin-api/api/juscite-cases/access/check',
+        {resourceType:'case',resourceId:caseId,action:'edit'},signal,headers)
+      if (access.allowed!==true || access.caseId!==caseId) throw calcError('本案未获授权',403)
+    }
+    const response = await runtimeJson('/v1/runtime/mcp/call',{threadId,turnId,callId,toolId:tool_id,arguments:params},signal,headers)
+    if (response.toolId!==tool_id || response.serverId!=='juscite-dsh' || response.isError ||
+        response.result==null || response.result.isError || response.result.ok===false)
+      throw calcError('计算工具未返回成功回执',502)
+    const result = response.result
+    return {calculator:'tool.invoke',toolId:tool_id,tool_id,threadId,turnId,callId,module:response.module,result,
+      version:tool.version ?? result.version ?? 'unknown',precision:tool.precision ?? result.precision ?? 'unknown',
+      rounding:tool.rounding ?? result.rounding ?? 'unknown',source:result.source ?? response.module ?? tool_id,
+      legal_status:'UNKNOWN',notes:['工具独立计算，未自动入账。精度与舍入以工具声明为准。']}
+  }
+
   const cached = () => db.prepare("SELECT records,checked_at FROM rate_cache WHERE id='lpr'").get()
   const records = () => [...rateData.records.filter((row) => row.era !== 'LPR'), ...(cached() ? JSON.parse(cached().records) : rateData.records.filter((row) => row.era === 'LPR'))]
   const getHistory = (id) => {
@@ -113,8 +215,15 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
   const calculate = async (input, signal, requestHeaders, persist = true) => {
     if (!input || typeof input !== 'object' || !input.params || typeof input.params !== 'object' || Array.isArray(input.params)) throw calcError('请求须提供 method 与 params 对象')
     const { method, params } = input
+    if (typeof method!=='string') throw calcError('method 须为计算器名称')
     let result
-    if (method === 'labor.severance') {
+    const selection = method.startsWith('court_fee.') || method==='fee_scale.calculate'
+      ? await selectedDirectory(params,signal,requestHeaders) : null
+    if (method==='fee_scale.calculate') result = scales.feeScaleCalculate(params)
+    else if (method==='tool.invoke') {
+      if (input.manual !== true) throw calcError('计算工具仅限人工选择',403)
+      result = await invoke(params,signal,requestHeaders,input.case_id ?? '')
+    } else if (method === 'labor.severance') {
       const rpcParams = { ...params }, notes = []
       const plusOne = ['n+1', 'n1'].includes(String(params.multiple))
       for (const key of ['minimum_wage_yuan', 'avg_wage_yuan', ...(plusOne ? ['notice_wage_yuan'] : [])]) {
@@ -173,7 +282,7 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
       const financial = await runtimeJson('/v1/juscite.legal.calc/rpc', { method: 'amount.words', params }, signal, requestHeaders)
       result.words = financial.words
     }
-    result = { ...result, law_references: calculationCitations(method) }
+    result = { ...result, ...(selection ? {directory:selection} : {}), law_references: calculationCitations(method) }
     if (signal?.aborted) throw calcError('计算已取消')
     if (!persist) return { ok: true, result }
     const id = randomUUID(), created_at = new Date().toISOString()
@@ -194,7 +303,7 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
   }
   ctx.tools.register(defineTool({ name: 'calc_calculate', description: '法律工作台计算：先看计算器catalog/formula_lookup，按已选规则与具名数值算金额/日期并保留本机底稿。规则适用、事实、地区数据由调用方确认；不替代律师判断。',
     parameters: { method: { type: 'string', required: true, description: '计算方法（catalog 的 method id）。' }, params: { type: 'json', required: true, description: '该计算方法的完整输入。' }, case_id: { type: 'string', description: '可选案件关联。' } },
-    execute: (input, exec) => calculate(input, exec.signal, { ...(ctx.connection.requestHeaders?.() ?? {}) }), presentCall: () => ({ card: 'generic', title: '法律计算', kind: 'write' }) }))
+    execute: (input, exec) => calculate({...input,manual:false}, exec.signal, { ...(ctx.connection.requestHeaders?.() ?? {}) }), presentCall: () => ({ card: 'generic', title: '法律计算', kind: 'write' }) }))
   ctx.tools.register(defineTool({ name: 'rate_lookup', description: '查询已核发行方LPR与银行公布表候选基准利率；LPR仅一年期和五年以上两档，超出已获取公布日范围拒绝外推，原始发行方核验状态单列。',
     parameters: { era: { type: 'string', enum: ['LPR', 'BENCHMARK'] }, date: { type: 'string' }, tenor: { type: 'string', description: '1y/5y+等实际公布档。' }, candidate: { type: 'boolean', description: '显式审阅未获发行方原文核验的候选；effective=false，禁止当作有效库。' } },
     execute: (input) => Promise.resolve(lookupRate(input, records())), presentCall: () => ({ card: 'generic', title: '利率查询', kind: 'read' }) }))
@@ -206,8 +315,11 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
         : json({ error: { message: error.message } }, status)
     }
   } }))
-  route('catalog', ['GET', 'HEAD'], async () => json({ ok: true, groups: CALCULATOR_GROUPS, methods: [...new Set([...LEGACY_METHODS, ...ARITHMETIC_METHODS, ...PURE_METHODS, 'period.generic', 'court_fee.share', 'court_fee.payment_order'])].map((id) => ({ id, fields: METHOD_FIELDS[id] ?? [], source: LEGACY_METHODS.includes(id) ? 'Q03 existing runtime' : 'calc plugin' })), rates: ratesSummary(records()) }))
-  route('calculate', ['POST'], async (request, requestHeaders) => json(await calculate(await request.json(), request.signal, requestHeaders)))
+  route('fee-scales',['GET','HEAD'],async()=>json({ok:true,scales:scales.list()}))
+  route('fee-scales/save',['POST'],async request=>json({ok:true,scale:scales.save(await request.json())}))
+  route('tools-catalog',['GET','HEAD'],async (request,headers)=>json({ok:true,tools:await installed(request.signal,headers)}))
+  route('catalog', ['GET', 'HEAD'], async (request,headers) => json({ ok: true, ...await directory(request.signal,headers), groups: CALCULATOR_GROUPS, methods: [...new Set([...LEGACY_METHODS, ...ARITHMETIC_METHODS, ...PURE_METHODS, 'period.generic', 'court_fee.share', 'court_fee.payment_order'])].map((id) => ({ id, fields: METHOD_FIELDS[id] ?? [], source: LEGACY_METHODS.includes(id) ? 'Q03 existing runtime' : 'calc plugin' })), rates: ratesSummary(records()) }))
+  route('calculate', ['POST'], async (request, requestHeaders) => json(await calculate({...await request.json(),manual:true}, request.signal, requestHeaders)))
   route('rates', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
     if (url.searchParams.has('date')) return json({ ok: true, quote: lookupRate({ date: url.searchParams.get('date'), era: url.searchParams.get('era') ?? 'LPR', tenor: url.searchParams.get('tenor') ?? '1y', candidate: url.searchParams.get('candidate') === 'true' }, records()) })
@@ -233,7 +345,9 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
   })
   route('export', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url), record = getHistory(url.searchParams.get('id'))
-    const buffer = calculationWorkbook(record), filename = `calculation-${record.id}.xlsx`, mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    const word = url.searchParams.get('type')==='docx'
+    const buffer = calculationWorkbook(record,word), filename = `calculation-${record.id}.${word?'docx':'xlsx'}`
+    const mime = word ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     if (url.searchParams.get('format') === 'base64') return json({ ok: true, filename, mime, base64: buffer.toString('base64') })
     return new Response(buffer, { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"` } })
   })
