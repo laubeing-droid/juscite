@@ -97,7 +97,8 @@ import { mountNonlit } from './nonlit.js'
 // P04-W04（A0104/A0150/A0151/A0152/A0096/A0097）：playbook 立场规则集库（挂
 // /api/juscite-cases/playbooks*，在 W03 的 const nonlit 之后、mountContractReviews 之前调用）。
 import { mountPlaybooks } from './playbooks.js'
-import { createComplianceService, mountCompliance } from './compliance.js'
+import { createComplianceService, mountCompliance, mountCaseCompliance } from './compliance.js'
+import { mountCaseEntityCompliance } from './entity-compliance.js'
 import { mountContractReviews } from './contract-reviews.js'
 import { mountContacts } from './contacts.js'
 import { mountMail } from './mail.js'
@@ -307,7 +308,32 @@ export function apply(ctx, config) {
   mountDataRights(ctx, createDataRightsService({ cases: registry.cases }))
   // ── P02-W16（A1168）：案件画像抽取六路由（注入现 registry.cases：db/get/mutateCase/
   // appendAudit 同一实例；报告经同一 documents/create→docx/save 链落 docs）。──
-  mountCaseExtraction(ctx, registry, { apiRoute, json })
+  mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore })
+  const registerRoute = (path, action, execute) => {
+    const write = action === 'edit'
+    const report = path === '/compliance/report'
+    apiRoute(path, write ? ['POST'] : report ? ['GET','POST'] : ['GET','HEAD'], async request => {
+      try {
+        const post = request.method === 'POST'
+        if (post && (!/^application\/json\b/i.test(request.headers.get('content-type')||'') || request.headers.get('sec-fetch-site')==='cross-site'))
+          throw new NamedApiError('invalid_request','请从当前业务页提交 JSON',400)
+        const input = post ? await request.json() : Object.fromEntries(new URL(request.url).searchParams)
+        if (report && !post && !input.reportId) throw new NamedApiError('invalid_request','请指定历史报告编号',400)
+        if (!input?.caseId) throw new NamedApiError('invalid_request','请选择案件',400)
+        return await registry.access.asActor(request.signal, async actor => {
+          const check = () => registry.access.must(input.caseId,action)
+          await check()
+          const data = await execute(input, { ...registry.access.state(), actor, check })
+          request.signal.throwIfAborted()
+          return Response.json({ ok:true, ...data }, { headers:{'cache-control':'no-store'} })
+        })
+      } catch (error) {
+        return json({ok:false,error:error.message,code:error.code},error.status || (error instanceof SyntaxError ? 400 : 500))
+      }
+    })
+  }
+  mountCaseCompliance(registry.cases, registerRoute)
+  mountCaseEntityCompliance(registry, registerRoute)
   // ── P04-W07：assessments 结构化状态面（A0335/A0338/A0341/A0642/N009 共表；方法执行走
   //    现壳侧会话，本面只登记与闸）。施工单锚点「W05 的 mountCaseAnalysis 之后」——该挂载行
   //    属 P04-W05（共享序在本包之后写本文件，开工时尚未落地），按共享序先挂本行，P04-W05

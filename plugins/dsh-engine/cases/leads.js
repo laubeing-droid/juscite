@@ -14,14 +14,15 @@ const readInput = async (request) => {
 }
 
 /** Fixed loopback only; admitted account cookie is captured once by the caller. */
-export async function businessRequest(path, body, requestHeaders, signal) {
+export async function businessRequest(path, body, requestHeaders, signal, method) {
+  if (method !== undefined && (method !== 'PATCH' || !/^\/v1\/threads\/[A-Za-z0-9_-]+$/.test(path))) throw invalid('会话绑定路径无效')
   if (!process.env.JUSCITE_RUNTIME_URL) throw new NamedApiError('dependency_unavailable', '本机业务接口未接通', 503)
   const url = new URL(path, process.env.JUSCITE_RUNTIME_URL)
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw new NamedApiError('dependency_unavailable', '业务请求仅允许本机127.0.0.1', 503)
   const headers = { 'content-type': 'application/json' }, cookie = new Headers(requestHeaders).get('cookie')
   if (cookie) headers.cookie = cookie
   if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
-  const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal, redirect: 'error' })
+  const response = await fetch(url, { method: method ?? (body === undefined ? 'GET' : 'POST'), headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal, redirect: 'error' })
   const result = await response.json()
   if (!response.ok) throw new NamedApiError(result.code || 'dependency_unavailable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `业务接口HTTP ${response.status}`, response.status)
   return result

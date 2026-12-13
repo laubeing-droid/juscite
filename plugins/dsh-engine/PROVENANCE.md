@@ -3748,3 +3748,9 @@ OpenContracts，https://github.com/Open-Source-Legal/OpenContracts，20261206_�
 2026-12-13，opencontractserver/pipeline 下 base/base_authority_source_provider.py 的 AuthorityRequest 和 BaseAuthoritySourceProvider 形状，authority_source_providers/{us_code_provider,cfr_provider,federal_register_provider}.py 的定位与解析逻辑复制后适配至 data-provider/authority-worker.py。去除 Django、HTTP 及自动关系写入，保留版本与分项、排除注释且保留 tail，关系仅记来源，禁止把摘要视为全文。opencontractserver/enrichment/services/authority_discovery_service.py 的候选顺序适配为静态表，非 direct 映射须等待法律模块受信供给。
 
 authority_source_providers/agentic_web_locator_provider.py 的 _run_agent 方法取公开引文、法域与查页预算语义。data-provider/authority.js 以 Node 内建 HTTPS、现宿主授权与 Pi 工具衔接，固定域名，独立地址校验，无第三方 HTTP 依赖。knowledge/client-api.mjs 只写原件引用元数据，无自动摄取。法律效力一律 UNKNOWN。
+
+## P06-W08 · 画像待核、处理活动与实体申报
+
+- A1162：case-ref 231b281ae50d01828acc7bc07cee4f50664584f9（PolyForm-Noncommercial-1.0.0），原声明与来源见 cases/upstream/case-ref-profile。核对字段和行为，沿既有 extraction.js 独立编写，未引入原程序或原提示词。
+- A0320：open-legal-products/mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1（MIT），方法全文与声明见 packaging/assets-src/skills/gdpr-records-of-processing。沿 cases/compliance.js 现有业务挂载扩展登记。
+- A0327：anthropics/diligence 4a6c651889c97cc9140580363c73e0eb17379c2b（Apache-2.0），五模式方法见 packaging/assets-src/skills/transaction_workflows/references/entity-compliance.md。改动与原许可见同目录 SOURCE.md 和 LICENSE.txt。实体登记使用 cases/entity-compliance.js 和本地表格解析脚本。

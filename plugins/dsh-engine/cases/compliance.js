@@ -342,3 +342,102 @@ export function mountCompliance(ctx, service) {
     presentCall: () => ({ card: 'generic', title: '合规事项更新', kind: 'write' }),
   }))
 }
+
+import { businessRequest } from './leads.js'
+
+const roleFields = {
+  controller: ['controller','jointController','purpose','subjects','dataCategories','recipients','erasure'],
+  processor: ['processor','controllers','processingCategories'],
+}
+const commonFields = ['ownerRole','contact','representative','dpo','transfer','safeguards','security']
+const exceptions = ['risk','regular','special','criminal']
+const signals = [...exceptions,'profiling','largeScaleSpecial','monitoring','contractGap']
+const flag = v => typeof v === 'boolean' ? v : 'unknown'
+function assessActivity(input) {
+  const role = input.role
+  if (!Object.hasOwn(roleFields,role) || !input.activityId?.trim()) throw invalid('请指定活动编号和角色')
+  const fields = {}, states = {}
+  for (const key of [...commonFields,...roleFields[role]]) {
+    const value = input.fields?.[key]?.trim()
+    fields[key] = value || ''
+    states[key] = !value ? 'missing' : /^unknown$|^未知$/i.test(value) ? 'unknown'
+      : input.checked?.includes(key) ? 'checked' : 'unverified'
+  }
+  const checks = Object.fromEntries(signals.map(key => [key,flag(input.checks?.[key])]))
+  const staff = input.staff ?? ''
+  if (staff !== '' && (!Number.isSafeInteger(staff) || staff < 0)) throw invalid('员工人数需要非负整数或留空')
+  const conditions = { atLeast250:staff === '' ? 'unknown' : staff >= 250 }
+  for (const key of exceptions) conditions[key] = checks[key]
+  const flags = Object.values(conditions)
+  const exemption = flags.includes(true) ? 'excluded' : flags.includes('unknown') ? 'unknown' : 'review'
+  const tasks = []
+  if ([checks.risk,checks.profiling,checks.largeScaleSpecial,checks.monitoring].includes(true)) tasks.push('DPIA')
+  if (checks.contractGap === true || (role === 'processor' && checks.contractGap === 'unknown')) tasks.push('DPA')
+  return { activityId:input.activityId.trim(), role, fields, states, staff, checks, conditions, exemption, tasks,
+    status:Object.values(states).every(v=>v==='checked')?'checked':'review' }
+}
+
+export function mountCaseCompliance({db}, route) {
+  db.exec("CREATE TABLE IF NOT EXISTS gdpr_activities(id TEXT PRIMARY KEY,project_id TEXT,case_id TEXT,activity_id TEXT,controller_or_processor TEXT CHECK(controller_or_processor IN ('controller','processor')),snapshot TEXT,status TEXT,revision INTEGER,created_at INTEGER,updated_at INTEGER,UNIQUE(project_id,activity_id,controller_or_processor));"+
+    "CREATE TABLE IF NOT EXISTS gdpr_activity_revisions(id TEXT,revision INTEGER,snapshot TEXT,actor TEXT,created_at INTEGER,PRIMARY KEY(id,revision));"+
+    "CREATE TABLE IF NOT EXISTS gdpr_review_tasks(activity_id TEXT,revision INTEGER,kind TEXT,status TEXT,PRIMARY KEY(activity_id,revision,kind));"+
+    "CREATE TABLE IF NOT EXISTS gdpr_reports(id TEXT PRIMARY KEY,case_id TEXT,project_id TEXT,snapshot TEXT,created_at INTEGER)")
+  const projects = id => db.prepare('SELECT id,title FROM nonlit_projects WHERE case_id=?').all(id)
+  function project(input) {
+    if (!projects(input.caseId).some(p=>p.id===input.projectId)) throw new NamedApiError('not_found','本案无该项目',404)
+  }
+  const list = input => db.prepare('SELECT snapshot FROM gdpr_activities WHERE project_id=? AND case_id=? ORDER BY activity_id,controller_or_processor')
+    .all(input.projectId,input.caseId).map(r=>JSON.parse(r.snapshot))
+  route('/compliance','view', input => {
+    if (input.projectId) project(input)
+    return { projects:projects(input.caseId), activities:input.projectId?list(input):[], commonFields,roleFields,signals,
+      reports:input.projectId?db.prepare('SELECT id,created_at FROM gdpr_reports WHERE case_id=? AND project_id=? ORDER BY created_at DESC').all(input.caseId,input.projectId):[] }
+  })
+  route('/compliance/item','view', input => {
+    project(input)
+    const activity=list(input).find(row=>row.id===input.id)
+    if (!activity) throw new NamedApiError('not_found','活动不存在',404)
+    return {activity,history:db.prepare('SELECT * FROM gdpr_activity_revisions WHERE id=? ORDER BY revision').all(activity.id).map(r=>({...r,snapshot:JSON.parse(r.snapshot)}))}
+  })
+  route('/compliance/activities/save','edit',(input,{actor})=>{
+    project(input)
+    const facts=assessActivity(input)
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const old=list(input).find(row=>row.activityId===facts.activityId&&row.role===facts.role)
+      if ((old?.revision??0)!==input.expectedRevision || (input.id && input.id!==old?.id)) throw new NamedApiError('revision_conflict','活动版本已变更',409)
+      const activity={...facts,id:old?.id??randomUUID(),projectId:input.projectId,revision:input.expectedRevision+1}
+      const {id,revision}=activity, snapshot=JSON.stringify(activity), now=Date.now()
+      db.prepare('INSERT INTO gdpr_activities VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot,status=excluded.status,revision=excluded.revision,updated_at=excluded.updated_at')
+        .run(id,input.projectId,input.caseId,facts.activityId,facts.role,snapshot,facts.status,revision,now,now)
+      db.prepare('INSERT INTO gdpr_activity_revisions VALUES(?,?,?,?,?)').run(id,revision,snapshot,actor.principalId,now)
+      db.prepare("UPDATE gdpr_review_tasks SET status='superseded' WHERE activity_id=? AND status='pending'").run(id)
+      for (const kind of facts.tasks) db.prepare("INSERT INTO gdpr_review_tasks VALUES(?,?,?,'pending')").run(id,revision,kind)
+      db.exec('COMMIT')
+      return {activity}
+    } catch(error) {db.exec('ROLLBACK');throw error}
+  })
+  route('/compliance/report','export',async(input,{headers,signal,check})=>{
+    project(input)
+    const reportId=input.reportId||randomUUID()
+    const prior=input.reportId&&db.prepare('SELECT snapshot FROM gdpr_reports WHERE id=? AND case_id=? AND project_id=?').get(reportId,input.caseId,input.projectId)
+    if (input.reportId&&!prior) throw new NamedApiError('not_found','报告不存在',404)
+    const activities=prior?JSON.parse(prior.snapshot):list(input)
+    if (!activities.length) throw invalid('尚无处理活动')
+    const rows=[['活动','角色','版本','字段','登记值','核验状态','30(5)待核','关联待办']]
+    for (const a of activities) {
+      for (const [key,value] of Object.entries({...a.fields,staff:a.staff,...a.checks,...a.conditions})) {
+        const state=a.states[key]??(value==='unknown'||value===''?'unknown':'recorded')
+        rows.push([a.activityId,a.role,String(a.revision),key,String(value),state,a.exemption,a.tasks.join('、')])
+      }
+    }
+    const markdown=['# 处理活动登记 · 仅核对字段，不认定措施有效或个人实际数据','',...rows.map(row=>'| '+row.map(s=>s.replace(/[\\|<>]/g,'\\$&').replace(/\r?\n/g,' ')).join(' | ')+' |')]
+    markdown.splice(3,0,'|'+rows[0].map(()=>'---').join('|')+'|')
+    const xlsx=await businessRequest('/v1/dsh/plugin-api/api/juscite-docs/write/export',{format:'xlsx',sheets:[{name:'处理活动',rows}]},headers,signal)
+    if (!xlsx.contentBase64) throw new NamedApiError('dependency_unavailable','XLSX 生成失败',502)
+    await check()
+    project(input)
+    if (!prior) db.prepare('INSERT INTO gdpr_reports VALUES(?,?,?,?,?)').run(reportId,input.caseId,input.projectId,JSON.stringify(activities),Date.now())
+    return {reportId,activities,markdown:markdown.join('\n'),contentBase64:xlsx.contentBase64}
+  })
+}

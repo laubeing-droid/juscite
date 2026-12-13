@@ -31387,7 +31387,10 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h3(JurisdictionSelectRegion, { key: "jurisdiction-" + selected.case.id, caseId: selected.case.id, onAskAgent }),
         h3(CasePlaybook, { key: "playbook-" + selected.case.id, caseId: selected.case.id }),
         h3(CaseThreads, { key: selected.case.id, caseId: selected.case.id, activeThreadId, onSelectThread }),
-        h3("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
+        h3("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
+        tab === "processing" && h3(ComplianceRegisterTab, { key: "register-" + selected.case.id, caseId: selected.case.id }),
+        tab === "filings" && h3(EntityComplianceTab, { key: "register-" + selected.case.id, caseId: selected.case.id }),
+        tab === "profile" && h3(ExtractionProfileTab, { key: "register-" + selected.case.id, caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
         tab === "nodes" && h3(
           "div",
           null,
@@ -31551,7 +31554,6 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
       )
     ),
     /* P02-W16（A1168/A0407）：画像待核 tab 与法官原话核查 tab（串行追加；本包组件，不进前包函数体）。 */
-    tab === "profile" && h3(ExtractionProfileTab, { caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),
     tab === "own-words" && h3(OwnWordsPanel, { caseId: selected.case.id, caseTitle: selected.case.title, court: selected.case.court || "" }),
     /* P08-W06（A0399）：来文监查页签——feed 检查记录/文书候选/deadline lead 待核列表。 */
     tab === "docket" && h3(DocketWatchPanel, { caseId: selected.case.id, onChanged: () => open(selected.case.id) }),
@@ -35184,9 +35186,204 @@ function DataRequestPanel({ projectId, caseId }) {
     ) : null
   );
 }
+var registrationFields = {
+  ownerRole: "\u8D23\u4EFB\u5C97\u4F4D",
+  controller: "\u63A7\u5236\u8005",
+  jointController: "\u5171\u540C\u63A7\u5236\u8005",
+  processor: "\u5904\u7406\u8005",
+  controllers: "\u59D4\u6258\u63A7\u5236\u8005\u53CA\u8054\u7CFB\u65B9\u5F0F",
+  purpose: "\u5904\u7406\u76EE\u7684",
+  processingCategories: "\u9010\u63A7\u5236\u8005\u5904\u7406\u7C7B\u522B",
+  contact: "\u8054\u7CFB\u4FE1\u606F",
+  representative: "\u4EE3\u8868",
+  dpo: "\u6570\u636E\u4FDD\u62A4\u5B98",
+  subjects: "\u6570\u636E\u4E3B\u4F53\u7C7B\u522B",
+  dataCategories: "\u4E2A\u4EBA\u6570\u636E\u7C7B\u522B",
+  recipients: "\u63A5\u6536\u65B9\u7C7B\u522B",
+  transfer: "\u4F20\u8F93\u76EE\u7684\u5730",
+  safeguards: "\u9002\u7528\u4FDD\u969C",
+  erasure: "\u5206\u7C7B\u5220\u9664\u671F\u9650",
+  security: "\u5B89\u5168\u63AA\u65BD"
+};
+var registrationChecks = { risk: "\u6743\u5229\u98CE\u9669", regular: "\u7ECF\u5E38\u6027\u5904\u7406", special: "\u7279\u6B8A\u7C7B\u522B", criminal: "\u5211\u4E8B\u8BB0\u5F55", profiling: "\u753B\u50CF\u5206\u6790", largeScaleSpecial: "\u5927\u89C4\u6A21\u7279\u6B8A\u6570\u636E", monitoring: "\u7CFB\u7EDF\u76D1\u6D4B", contractGap: "\u5904\u7406\u5408\u540C\u7F3A\u53E3" };
+function registerFile(name, content, base64 = false) {
+  const url = URL.createObjectURL(new Blob([base64 ? Uint8Array.from(atob(content), (c) => c.charCodeAt(0)) : content]));
+  const a = document.createElement("a");
+  a.download = name;
+  a.href = url;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1e3);
+}
+var entryBox = (label, value, change, type = "text", disabled = false) => h3("label", { key: label }, label, h3("input", { style: control, type, value: value ?? "", disabled, onChange: (e) => change(e.target.value) }));
+var pickOne = (label, value, change, items, disabled = false) => h3("label", { key: label }, label, h3(
+  "select",
+  { style: control, value: value || "", disabled, onChange: (e) => change(e.target.value) },
+  h3("option", { value: "" }, "\u8BF7\u9009\u62E9"),
+  ...items.map(([key, title]) => h3("option", { key, value: key }, title))
+));
+function useRegister() {
+  const [busy, lock] = useState3(false), [error, report] = useState3("");
+  const run = async (cb) => {
+    lock(true);
+    report("");
+    try {
+      await cb();
+    } catch (e) {
+      report(e.message);
+    } finally {
+      lock(false);
+    }
+  };
+  const act = (title, cb, disabled = false) => button(title, () => run(cb), busy || disabled);
+  return { run, act, busy, warning: error && h3("p", { role: "alert" }, error) };
+}
+function ComplianceRegisterTab({ caseId }) {
+  const { run, act, busy, warning } = useRegister();
+  const fresh2 = () => ({ activityId: "", role: "controller", fields: {}, checks: {}, checked: [], staff: "", expectedRevision: 0 });
+  const [projectId, select] = useState3(""), [data, load] = useState3(null), [s, set] = useState3(fresh2), [file, show] = useState3(null);
+  const query = new URLSearchParams({ caseId, projectId });
+  const refresh = async () => load(await api("/compliance?" + query));
+  useEffect3(() => {
+    run(refresh);
+  }, [projectId]);
+  const edit = (item) => set({ ...item, expectedRevision: item.revision, checked: Object.keys(item.states).filter((key) => item.states[key] === "checked") });
+  const save = async () => {
+    const { activity } = await api("/compliance/activities/save", { ...s, caseId, projectId, staff: s.staff === "" ? "" : Number(s.staff) });
+    edit(activity);
+    show(null);
+    await refresh();
+  };
+  const generate = async (reportId) => {
+    show(reportId ? await api("/compliance/report?" + query + "&reportId=" + encodeURIComponent(reportId)) : await api("/compliance/report", { caseId, projectId }));
+    await refresh();
+  };
+  return h3(
+    "section",
+    { "aria-label": "\u5408\u89C4\u767B\u8BB0" },
+    warning,
+    h3("h3", null, "\u5904\u7406\u6D3B\u52A8\u767B\u8BB0 \xB7 \u5F85\u4EBA\u5DE5\u6838\u5BF9"),
+    h3("p", null, "\u7559\u7A7A\u4E3A\u7F3A\u5931\uFF0C\u672A\u77E5\u8BF7\u586B unknown\u3002\u4E0D\u9002\u7528\u9879\u8BF7\u5217\u660E\u4F9D\u636E\u3002\u5B57\u6BB5\u9F50\u5168\u4E0D\u4EE3\u8868\u63AA\u65BD\u6709\u6548\uFF0C\u4E0D\u4EE3\u66FF\u4E2A\u4EBA\u6570\u636E\u68C0\u7D22\u3002"),
+    data && pickOne("\u975E\u8BC9\u9879\u76EE", projectId, (id) => {
+      select(id);
+      set(fresh2());
+      show(null);
+      load(null);
+    }, data.projects.map((p) => [p.id, p.title]), busy),
+    data && !data.projects.length && h3("p", null, "\u8BF7\u5148\u5728\u975E\u8BC9\u9879\u76EE\u4E2D\u5173\u8054\u672C\u6848\u3002"),
+    data && projectId && h3(
+      "div",
+      null,
+      ...data.activities.map((row) => h3(
+        "p",
+        { key: row.id },
+        button(row.activityId + " \xB7 " + row.role + " r" + row.revision, () => edit(row), busy),
+        " 30(5) " + row.exemption + " \xB7 \u5F85\u529E " + (row.tasks.join(" / ") || "\u65E0") + " \xB7 " + Object.entries(row.states).map(([k, v]) => registrationFields[k] + " " + v).join("\u3001")
+      )),
+      button("\u65B0\u6D3B\u52A8", () => set(fresh2()), busy),
+      entryBox("\u6D3B\u52A8\u7F16\u53F7", s.activityId, (v) => set({ ...s, activityId: v }), "text", !!s.id),
+      pickOne("\u767B\u8BB0\u89D2\u8272", s.role, (role) => set({ ...fresh2(), activityId: s.activityId, role: role || "controller" }), [["controller", "\u63A7\u5236\u8005"], ["processor", "\u5904\u7406\u8005"]], !!s.id),
+      h3(
+        "div",
+        { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 10, paddingBlock: 14 } },
+        ...[...data.commonFields, ...data.roleFields[s.role]].map((key) => h3(
+          "div",
+          { key },
+          entryBox(registrationFields[key], s.fields[key], (v) => set({ ...s, fields: { ...s.fields, [key]: v }, checked: s.checked.filter((k) => k !== key) })),
+          h3("label", null, h3("input", {
+            type: "checkbox",
+            checked: s.checked.includes(key),
+            disabled: !s.fields[key] || /^(unknown|未知)$/i.test(s.fields[key]),
+            onChange: (e) => set({ ...s, checked: e.target.checked ? [...s.checked, key] : s.checked.filter((k) => k !== key) })
+          }), "\u5DF2\u6838")
+        ))
+      ),
+      h3("h4", null, "30(5) \u9010\u9879\u68C0\u67E5\u53CA\u5F85\u529E"),
+      entryBox("\u5458\u5DE5\u4EBA\u6570", s.staff, (v) => set({ ...s, staff: v }), "number"),
+      ...data.signals.map((key) => pickOne(
+        registrationChecks[key],
+        String(s.checks[key] ?? "unknown"),
+        (v) => set({ ...s, checks: { ...s.checks, [key]: !v || v === "unknown" ? "unknown" : v === "true" } }),
+        [["unknown", "\u672A\u77E5"], ["true", "\u662F"], ["false", "\u5426"]]
+      )),
+      h3("p", null, act("\u4FDD\u5B58\u6D3B\u52A8\u7248\u672C", save), act("\u751F\u6210\u62A5\u544A", () => generate(), !data.activities.length)),
+      ...data.reports.map((r) => h3("div", { key: r.id }, act("\u5386\u53F2\u62A5\u544A " + new Date(r.created_at).toLocaleString(), () => generate(r.id)))),
+      file && h3(
+        "div",
+        null,
+        h3("code", null, file.reportId),
+        button("\u4E0B\u8F7D XLSX", () => registerFile(file.reportId + ".xlsx", file.contentBase64, true)),
+        button("\u4E0B\u8F7D Markdown", () => registerFile(file.reportId + ".md", file.markdown)),
+        h3("pre", { style: { whiteSpace: "pre-wrap" } }, file.markdown)
+      )
+    )
+  );
+}
+function EntityComplianceTab({ caseId }) {
+  const { run, act, busy, warning } = useRegister();
+  const [data, load] = useState3(null), [s, set] = useState3({}), [filters, filter] = useState3({ dormantYears: 5, certificateMonths: 12 });
+  const query = new URLSearchParams({ caseId, ...filters });
+  const refresh = async () => load(await api("/entity-compliance/health?" + query));
+  useEffect3(() => {
+    run(refresh);
+  }, []);
+  const input = (key, label, type) => entryBox(label, s[key], (v) => set({ ...s, [key]: v }), type);
+  const imported = (file) => run(async () => {
+    const base64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    await api("/entity-compliance/import", { caseId, filename: file.name, base64 });
+    await refresh();
+  });
+  const save = async () => {
+    const old = data.items.find((r) => ["clientId", "jurisdiction", "entityType", "filingType", "period"].every((key) => r[key] === s[key]));
+    if (old && !s.id && !s.candidateId) throw Error("\u8BF7\u6253\u5F00\u5F53\u524D\u8BB0\u5F55\u6838\u5BF9\u7248\u672C\u540E\u518D\u4FEE\u6539");
+    await api("/entity-compliance/filings/save", { ...s, caseId, expectedRevision: s.revision ?? old?.revision ?? 0, confirm: true });
+    set({});
+    await refresh();
+  };
+  const labels = { unknown: "\u672A\u77E5", pending: "\u5F85\u529E\u7406", overdue_unverified: "\u5F85\u6838\u662F\u5426\u5DF2\u62A5", filed: "\u5DF2\u767B\u8BB0\u56DE\u6267" };
+  return h3(
+    "section",
+    { "aria-label": "\u5B9E\u4F53\u5408\u89C4" },
+    warning,
+    h3("h3", null, "\u7533\u62A5\u8DDF\u8E2A \xB7 \u65E5\u671F\u4EC5\u4F9B\u53C2\u8003\uFF0C\u4EE5\u6CE8\u518C\u4EE3\u7406\u4EBA\u65E5\u5386\u4E3A\u51C6\uFF0C\u4E0D\u81EA\u52A8\u7533\u62A5\u6216\u7F34\u8D39"),
+    ...Object.entries({ asOf: "\u68C0\u67E5\u65E5", dormantYears: "\u6C89\u7761\u5E74\u6570", certificateMonths: "\u8BC1\u4E66\u6708\u6570" }).map(([key, label]) => entryBox(label, filters[key], (v) => filter({ ...filters, [key]: v }), key === "asOf" ? "date" : "number")),
+    act("\u68C0\u67E5 30 / 60 / 90 \u5929", refresh),
+    act("\u5BFC\u51FA\u7533\u62A5 CSV", async () => registerFile("\u7533\u62A5.csv", "\uFEFF" + (await api("/entity-compliance/export?" + query)).csv)),
+    data && h3(
+      "div",
+      null,
+      ...data.items.map((r) => h3(
+        "p",
+        { key: r.id },
+        button([r.name, r.jurisdiction, r.entityType, r.filingType, r.period, "r" + r.revision].join(" \xB7 "), () => set({ ...r, candidateId: null })),
+        " " + (r.dueDate || "\u65E5\u671F\u672A\u77E5") + " " + labels[r.status] + " " + (r.window ? r.window + " \u5929\u5185" : "") + " " + r.flags.join("\u3001")
+      )),
+      h3("label", null, "\u4EE3\u7406\u62A5\u544A ", h3("input", { type: "file", disabled: busy, accept: ".pdf,.csv,.xlsx", onChange: (e) => {
+        if (e.target.files[0]) imported(e.target.files[0]);
+      } })),
+      h3("p", null, "\u9996\u884C\u7528 name\u3001registrationNo \u6216 clientId\u3002\u53EF\u5217 jurisdiction\u3001entityType\u3001filingType\u3001period\u3001dueDate\u3001lastFiledOn\u3001evidenceRef\u3001basis\u3002PDF \u987B\u4E3A\u5206\u9694\u7B26\u6587\u5B57\u8868\u3002"),
+      ...data.candidates.map((c) => h3(
+        "p",
+        { key: c.id },
+        c.source + " " + JSON.stringify(c.row),
+        button(c.matchedId ? "\u6838\u5BF9\u5DF2\u5339\u914D\u4E3B\u4F53" : "\u624B\u5DE5\u9009\u62E9\u4E3B\u4F53", () => set({ ...c.row, id: void 0, revision: void 0, candidateId: c.id, clientId: c.matchedId || "" }))
+      )),
+      h3("h4", null, "\u6838\u5BF9\u7533\u62A5\u8BB0\u5F55"),
+      button("\u65B0\u8BB0\u5F55", () => set({})),
+      pickOne("\u672C\u6848\u4E3B\u4F53", s.clientId, (v) => set({ ...s, clientId: v }), data.subjects.map((p) => [p.id, p.name + " " + p.registrationNo])),
+      ...Object.entries({ jurisdiction: "\u7BA1\u8F96\u5730", entityType: "\u5B9E\u4F53\u7C7B\u578B\uFF08\u672A\u77E5\u586B unknown\uFF09", filingType: "\u7533\u62A5\u4E8B\u9879", period: "\u6240\u5C5E\u671F\u95F4", basis: "\u671F\u9650\u4F9D\u636E", feeSource: "\u8D39\u7528\u6765\u6E90", evidenceRef: "\u56DE\u6267\u4F9D\u636E" }).map(([key, label]) => input(key, label)),
+      ...Object.entries({ dueDate: "\u5230\u671F\u65E5", lastFiledOn: "\u5B9E\u62A5\u65E5\u671F", verifiedOn: "\u6838\u5B9E\u65E5", lastActive: "\u6700\u540E\u6D3B\u52A8\u65E5\u671F", certificateDate: "\u8BC1\u4E66\u65E5\u671F" }).map(([key, label]) => input(key, label, "date")),
+      act("\u5DF2\u6838\u5BF9\u5E76\u786E\u8BA4\u767B\u8BB0", save, !s.clientId)
+    )
+  );
+}
 function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
   const [status, setStatus] = useState3(null), [profile, setProfile] = useState3(null), [form, setForm] = useState3(null);
-  const [busy, setBusy] = useState3(false), [error, setError] = useState3(""), [notice, setNotice] = useState3(""), [materialsText, setMaterialsText] = useState3("");
+  const [busy, setBusy] = useState3(false), [error, setError] = useState3(""), [notice, setNotice] = useState3(""), [model, setModel] = useState3(""), [source, showSource] = useState3(null), [extracting, setExtracting] = useState3(false);
   const run = async (fn) => {
     setBusy(true);
     setError("");
@@ -35200,6 +35397,7 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
     }
   };
   const refresh = async () => {
+    showSource(null);
     setStatus(await api("/extraction/status?caseId=" + encodeURIComponent(caseId)));
     const value = await api("/extraction/profile?caseId=" + encodeURIComponent(caseId));
     setProfile(value.present ? value : null);
@@ -35208,33 +35406,53 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
     run(refresh);
   }, [caseId]);
   const startExtraction = () => run(async () => {
-    const materials = materialsText.trim() === "" ? [] : materialsText.split(/\n{2,}/).map((text, index) => ({ materialId: "manual-" + (index + 1), text: text.trim() })).filter((row) => row.text);
-    const value = await api("/extraction/start", { caseId, materials });
-    await refresh();
-    setNotice(value.status === "bridge_missing" ? "\u6A21\u578B\u6267\u884C\u9762\u672A\u63A5\u7EBF\uFF1A\u8BF7\u6C42\u4E0E\u5206\u5757\u5DF2\u5982\u5B9E\u767B\u8BB0\uFF08" + value.chunks + " \u5757\uFF09\uFF0C\u4E0D\u5192\u79F0\u5DF2\u62BD\u53D6\u3002" : "\u62BD\u53D6\u8BF7\u6C42\u5DF2\u53D1\u8D77\uFF08" + value.chunks + " \u5757\uFF09\u3002");
+    setExtracting(true);
+    try {
+      const value = await api("/extraction/start", { caseId, model, confirm: true });
+      setNotice(value.status === "stale" ? "\u6750\u6599\u6216\u4E3B\u6863\u5DF2\u53D8\u5316\uFF0C\u4EC5\u4FDD\u7559\u8FC7\u671F\u8349\u7A3F\u3002" : "\u5DF2\u751F\u6210\u5F85\u6838\u5019\u9009\u3002");
+    } finally {
+      setExtracting(false);
+      await refresh();
+    }
   });
+  const stop = async () => {
+    const current = await api("/extraction/status?caseId=" + encodeURIComponent(caseId));
+    if (current.lastRequest?.status === "running") await api("/extraction/stop", { caseId, requestId: current.lastRequest.id });
+  };
+  const patch = (path, delta) => run(async () => {
+    await api("/extraction/overrides", { caseId, overrides: { [path]: delta }, expectedRevision: profile.effectiveRevision });
+    await refresh();
+  });
+  const locate = (path) => run(async () => showSource(await api("/extraction/source?" + new URLSearchParams({ caseId, path }))));
   const saveOverride = () => run(async () => {
     await api("/extraction/overrides", { caseId, overrides: { [form.path]: { value: form.value, note: form.note || "" } }, expectedRevision: profile.effectiveRevision });
     await refresh();
     setForm(null);
     setNotice("\u4EBA\u5DE5\u5DEE\u91CF\u5DF2\u4FDD\u5B58\uFF08AI \u539F\u503C\u4FDD\u7559\u53EF\u5BF9\u7167\uFF1B\u91CD\u62BD\u4E0D\u8986\u76D6\u624B\u5DE5\uFF09\u3002");
   });
-  const applyField = (fieldKey) => {
-    const target = profile.effective[fieldKey];
+  const applyField = (fieldKey, path) => {
+    const target = profile.effective[path];
     if (!target) return;
     run(async () => {
-      const saved = await api("/extraction/apply", { caseId, fields: { [fieldKey]: target.value }, expectedRevision: caseRevision });
+      const saved = await api("/extraction/apply", { caseId, fields: { [fieldKey]: target.value }, expectedRevision: caseRevision, profileRevision: profile.effectiveRevision });
       await refresh();
       onChanged?.();
-      setNotice("\u5DF2\u6309\u73B0\u4E3B\u6863 CAS \u56DE\u5199 " + fieldKey + "\uFF08\u65B0\u7248\u672C r" + saved.revision + "\uFF09\u3002");
+      setNotice("\u5DF2\u6309\u73B0\u4E3B\u6863 CAS \u56DE\u5199 " + fieldKey + "\uFF08\u65B0\u7248\u672C r" + saved.case.revision + "\uFF09\u3002");
     });
   };
-  if (!status) return h3("p", { className: "muted" }, "\u8BFB\u53D6\u753B\u50CF\u72B6\u6001\u2026");
+  if (!status) return h3("p", { role: error ? "alert" : "status" }, error || "\u8BFB\u53D6\u753B\u50CF\u72B6\u6001\u2026");
   return h3(
     "section",
     { "data-extraction-profile": true },
-    h3("p", { className: "muted" }, "\u753B\u50CF\u4E0E\u62A5\u544A\u662F\u72EC\u7ACB\u9636\u6BB5\u72B6\u6001\uFF1AAI \u539F\u59CB\u8F93\u51FA\u53EA\u8BFB\u4FDD\u5B58\uFF0C\u5F8B\u5E08\u5DEE\u91CF\u6309\u7248\u672C\u5199\u5165\uFF1B\u5B57\u6BB5\u6210\u529F\u4F46\u62A5\u544A\u4FDD\u5B58\u5931\u8D25\u65F6\u4FDD partial \u8349\u7A3F\u53EF\u53D6\u56DE\uFF0C\u91CD\u8BD5\u4FDD\u5B58\u4E0D\u518D\u91CD\u8DD1\u6A21\u578B\u3002"),
-    h3("div", { className: "actions" }, button("\u53D1\u8D77\u753B\u50CF\u62BD\u53D6", startExtraction, busy), h3("textarea", { "aria-label": "\u5408\u6210\u6750\u6599\u6587\u672C\uFF08\u7A7A\u6750\u6599\u53EA\u767B\u8BB0\u8BF7\u6C42\uFF09", placeholder: "\u7559\u7A7A=\u53EA\u767B\u8BB0\u62BD\u53D6\u8BF7\u6C42\uFF1B\u7C98\u8D34\u6750\u6599\u6587\u672C\uFF08\u7A7A\u884C\u5206\u6BB5\uFF09\u5219\u4E00\u5E76\u8FDB\u884C\u5206\u5757", value: materialsText, onChange: (e) => setMaterialsText(e.target.value), style: { ...control, minHeight: 60 } })),
+    h3("p", { className: "muted" }, "\u4EC5\u5904\u7406\u672C\u6848\u5DF2\u767B\u8BB0\u5168\u6587\uFF0C\u672A\u8BFB\u6750\u6599\u4FDD\u7559\u7F3A\u53E3\u3002\u786E\u8BA4\u540E\u7531\u6240\u9009\u6A21\u578B\u5904\u7406\uFF0C\u4E0D\u81EA\u52A8\u6539\u4E3B\u6863\u3001\u5165\u8D26\u6216\u542F\u52A8\u671F\u9650\u3002"),
+    entryBox("\u6A21\u578B ID", model, setModel),
+    button("\u786E\u8BA4\u5E76\u62BD\u53D6\u672C\u6848", startExtraction, busy || !model.trim()),
+    (extracting || status.lastRequest?.status === "running") && button("\u505C\u6B62\u62BD\u53D6", () => stop().catch((e) => setError(e.message))),
+    source && h3("blockquote", null, source.name + " \u7B2C " + source.page + " \u9875\uFF1A" + source.before, h3("mark", null, source.quote), source.after, button("\u6536\u8D77\u539F\u6587", () => showSource(null))),
+    status.lastRequest?.status === "stale" && h3("details", null, h3("summary", null, "\u4EC5\u5B58\u8349\u7A3F \xB7 \u6765\u6E90\u5DF2\u53D8\u5316"), h3("pre", null, JSON.stringify(status.lastRequest.result.profile, null, 2))),
+    profile?.stale && h3("p", { role: "alert" }, "\u4E3B\u6863\u6216\u6750\u6599\u5DF2\u53D8\u5316\uFF0C\u91CD\u62BD\u540E\u624D\u80FD\u56DE\u5199\u3002"),
+    ...(status.lastRequest?.result?.coverage || []).map((d) => h3("p", { key: d.materialId }, d.name + " \u5DF2\u8BFB " + d.used + " / " + d.total + " \u5B57 \xB7 \u672A\u8BFB " + (d.unreadRatio * 100).toFixed(1) + "%")),
+    profile?.report && h3("p", null, "\u6A21\u578B\u6458\u8981\uFF08\u5F85\u6838\uFF09 " + profile.report),
     error && h3("p", { role: "alert", style: { color: color.danger } }, error),
     notice && h3("p", { role: "status", className: "muted" }, notice),
     h3("p", { className: "muted" }, "\u6700\u8FD1\u8BF7\u6C42\uFF1A" + (status.lastRequest ? status.lastRequest.status + "\uFF08" + status.lastRequest.id + "\uFF09" : "\u5C1A\u672A\u53D1\u8D77") + " \xB7 \u753B\u50CF\u7248\u672C\uFF1A" + (status.effectiveRevision ?? "\u2014") + " \xB7 \u62A5\u544A\u6587\u4E66\uFF1A" + (status.reportDocId || "\u672A\u843D\u76D8")),
@@ -35242,37 +35460,42 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
       "table",
       { "aria-label": "\u753B\u50CF\u5DEE\u91CF\u5E76\u6392", style: { width: "100%", borderCollapse: "collapse", marginTop: 10 } },
       h3("thead", null, h3("tr", null, ["\u5B57\u6BB5", "AI \u539F\u503C", "\u4EBA\u5DE5\u503C", "\u51FA\u5904", "\u64CD\u4F5C"].map((label) => h3("th", { key: label, style: leadCell }, label)))),
-      h3("tbody", null, Object.entries(profile.effective).map(([path, entry]) => h3(
+      h3("tbody", null, Object.entries(profile.effective).sort((a, b) => (a[1].order || 0) - (b[1].order || 0)).map(([path, entry]) => entry.hidden ? h3("tr", { key: path }, h3("td", { colSpan: 5 }, path, button("\u6062\u590D\u663E\u793A", () => patch(path, { hidden: false }), busy))) : h3(
         "tr",
         { key: path },
         h3("td", { style: leadCell }, path),
-        h3("td", { style: leadCell }, entry.origin === "ai" ? entry.value : h3("span", { className: "muted" }, "\u2014")),
+        h3("td", { style: leadCell }, profile.diff.ai.find((f) => f.path === path)?.value ?? "\u6765\u6E90\u5F85\u6838"),
         h3("td", { style: leadCell }, entry.origin === "lawyer" ? h3("strong", null, entry.value) : h3("span", { className: "muted" }, "\u2014"), entry.origin === "lawyer" && entry.note ? h3("div", { className: "muted" }, entry.note) : null),
         h3(
           "td",
           { style: leadCell },
           entry.source ? `${entry.source.materialId}${entry.source.page != null ? " p" + entry.source.page : ""} block${entry.source.block ?? ""}` : "\u2014",
-          entry.source?.quote ? h3("div", { className: "muted" }, "\u300C" + String(entry.source.quote).slice(0, 80) + "\u300D") : null
+          entry.source?.quote ? button("\u300C" + String(entry.source.quote).slice(0, 80) + "\u300D", () => locate(path), busy || profile.stale) : null
         ),
         h3(
           "td",
           { style: leadCell },
           button("\u4EBA\u5DE5\u5DEE\u91CF", () => setForm({ path, value: entry.value, note: "" }), busy),
-          ["title", "caseNo", "party", "owner", "stage"].includes(path) ? button("\u56DE\u5199\u4E3B\u6863", () => applyField(path), busy) : null
+          button("\u8FD8\u539F", () => patch(path, null), busy),
+          button("\u9690\u85CF", () => patch(path, { hidden: true }), busy),
+          button("\u7F6E\u9876", () => patch(path, { order: Math.min(0, ...Object.values(profile.effective).map((e) => e.order || 0)) - 1 }), busy),
+          path.split(":")[0].endsWith("amount") && /^\d+(\.\d{1,2})?$/.test(entry.value) && h3("small", null, centsTextOf(entry.value) + " \u5206"),
+          path.startsWith("case_no:") ? button("\u786E\u8BA4\u56DE\u5199\u6848\u53F7", () => applyField("caseNo", path), busy || profile.stale || entry.orphan) : ["title", "caseNo", "party", "owner", "stage"].includes(path) ? button("\u56DE\u5199\u4E3B\u6863", () => applyField(path, path), busy || profile.stale) : null
         )
       ))),
       profile.diff.gaps.length ? h3("tfoot", null, h3("tr", null, h3("td", { colSpan: 5, style: { ...leadCell, color: color.danger } }, "\u672A\u6838\u7F3A\u53E3\uFF1A" + profile.diff.gaps.join("\uFF1B")))) : null
+    ),
+    profile && form && h3(
+      "form",
+      { "aria-label": "\u4EBA\u5DE5\u5DEE\u91CF", onSubmit: (e) => {
+        e.preventDefault();
+        saveOverride();
+      }, style: { padding: 14, border: "1px solid var(--ds-border)", marginTop: 10, display: "grid", gap: 10 } },
+      h3("strong", null, "\u4EBA\u5DE5\u5DEE\u91CF\uFF1A" + form.path),
+      h3("label", null, "\u5F8B\u5E08\u503C ", h3("input", { required: true, value: form.value, onChange: (e) => setForm({ ...form, value: e.target.value }), style: control })),
+      h3("label", null, "\u5907\u6CE8\uFF08\u53EF\u9009\uFF09 ", h3("input", { value: form.note, onChange: (e) => setForm({ ...form, note: e.target.value }), style: control })),
+      h3("div", { className: "actions" }, h3("button", { type: "submit", style: primaryControl, disabled: busy }, "\u6309\u7248\u672C\u4FDD\u5B58\u5DEE\u91CF"), button("\u53D6\u6D88", () => setForm(null), busy))
     )
-  ), profile && form && h3(
-    "form",
-    { "aria-label": "\u4EBA\u5DE5\u5DEE\u91CF", onSubmit: (e) => {
-      e.preventDefault();
-      saveOverride();
-    }, style: { padding: 14, border: "1px solid var(--ds-border)", marginTop: 10, display: "grid", gap: 10 } },
-    h3("strong", null, "\u4EBA\u5DE5\u5DEE\u91CF\uFF1A" + form.path),
-    h3("label", null, "\u5F8B\u5E08\u503C ", h3("input", { required: true, value: form.value, onChange: (e) => setForm({ ...form, value: e.target.value }), style: control })),
-    h3("label", null, "\u5907\u6CE8\uFF08\u53EF\u9009\uFF09 ", h3("input", { value: form.note, onChange: (e) => setForm({ ...form, note: e.target.value }), style: control })),
-    h3("div", { className: "actions" }, h3("button", { type: "submit", style: primaryControl, disabled: busy }, "\u6309\u7248\u672C\u4FDD\u5B58\u5DEE\u91CF"), button("\u53D6\u6D88", () => setForm(null), busy))
   );
 }
 var { buildOwnWordsAppendix: buildOwnWordsAppendix2 } = (init_own_words_shared(), __toCommonJS(own_words_shared_exports));

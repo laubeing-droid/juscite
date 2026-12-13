@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8944 files, 366799790 bytes
+# 8948 files, 366827923 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -7457,6 +7457,9 @@ d25ad13026ba755111789fd878f8c554d09c2aafe1804c24e12d84c55906af01  packaging/asse
 770abb98b51e2f45c19581c92782da309b269fa129720a8d0b8d353d17118329  packaging/assets-src/skills/gdpr-dpia/LICENSE.txt
 914e4cc00635650f4e907028687a36bfa12cbf2cbd3114ec1bae603003a7e023  packaging/assets-src/skills/gdpr-dpia/SKILL.md
 a136507bc604b393d6c86164b82d744ef923e00f0ddce15d0ecca5adcb2fa466  packaging/assets-src/skills/gdpr-dpia/SOURCE.md
+6e7c22106722c151ffc66d0faf2035155eca1ad91931f5679c6773891c08deef  packaging/assets-src/skills/gdpr-records-of-processing/LICENSE.txt
+8b1c52e93ea2427105f26e724044b051802eae4c7256f14eef1f49745046d94b  packaging/assets-src/skills/gdpr-records-of-processing/SKILL.md
+03531d33301aebd8132c79c5704d6c60c3b68458eb48b8090014efa6b5a4e818  packaging/assets-src/skills/gdpr-records-of-processing/SOURCE.md
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/german-liquidity-planning-pack/LICENSE.txt
 64e866a570fae2d0b35ff9d055a668b1124f72fb7be9f1e3ad00e4d3611c1bdb  packaging/assets-src/skills/german-liquidity-planning-pack/README.md
 c4ca7365eb6c0a91ee1df1e76b27cc351b272c02abae83232e1787f02106cf12  packaging/assets-src/skills/german-liquidity-planning-pack/SOURCE.md
@@ -8632,7 +8635,8 @@ daaff7a60a89f69faa4a597c7bac5bcadc1827934e2e740046cefa8444e89c0d  packaging/asse
 363c8d2e0e3e1051d19a25927541df7c7508276ce1e25aacd8e497d4aca56125  packaging/assets-src/skills/trademark-assistant/skill.json
 d5755faa019f179c01cd8cfe053b03b0d27d638711d445fe9e419fa1166443ed  packaging/assets-src/skills/trademark-assistant/templates/导入商品信息.xlsx
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/transaction_workflows/references/LICENSE.txt
-9afedd77a3c5c90ee4fcae99c945e8ea767b591ac3d412369b55d323dc15d02f  packaging/assets-src/skills/transaction_workflows/references/SOURCE.md
+e0d791acc6ac78b51d148c49b9372fa965cc4250c0134dab934152b27821f713  packaging/assets-src/skills/transaction_workflows/references/SOURCE.md
+7c66265a515c1be6d73d7ac7127664725cdbf99ef8942240faaa508149957b1c  packaging/assets-src/skills/transaction_workflows/references/entity-compliance.md
 67e791cc91d1ceb00f3885e2357708f255df68e3c273b8658ef74645ecc4c8f4  packaging/assets-src/skills/transaction_workflows/references/integration-management.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/trial_scheduling_and_deadline_monitoring/LICENSE.txt
 4468d998a24a4eb4b47fdeec03f5ea79674f44c9261361aabc3412359602ae6f  packaging/assets-src/skills/trial_scheduling_and_deadline_monitoring/SKILL.md

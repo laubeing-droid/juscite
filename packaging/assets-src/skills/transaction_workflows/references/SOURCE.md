@@ -20,3 +20,7 @@
 - 结构化状态落点：`plugins/dsh-engine/cases/contracts.js`（deal / pa_definition /
   post_closing_item 行，A0098+A0375 共用）；登记另见
   `plugins/dsh-engine/PROVENANCE.md` P02-W14 节。
+
+## P06-W08 / A0327 · entity-compliance.md
+
+[anthropics/diligence](https://github.com/anthropics/diligence/tree/4a6c651889c97cc9140580363c73e0eb17379c2b) 的 corporate-legal/skills/entity-compliance/SKILL.md，Apache-2.0，同目录 LICENSE.txt 比对一致。2026-12-13 适配说明：自定义管辖规则加实体类型，缺回执不判定逾期违法，名称候选人工核对且未列项目不改状态。五模式留作方法参照，实际记录在案件台账，原文其他产品的路径与命令不执行。

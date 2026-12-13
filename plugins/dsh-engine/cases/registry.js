@@ -1621,7 +1621,7 @@ export class CasesRegistryStore {
 
   listAiRequests(opts = {}) {
     const limit = clampLimit(opts.limit, 200)
-    const where = []
+    const where = ["kind IN ('autoFill','analyzeImportFolder','recognizeContract')"]
     const params = []
     if (opts.kind) { where.push('kind = ?'); params.push(opts.kind) }
     if (opts.caseId) { where.push('case_id = ?'); params.push(opts.caseId) }
