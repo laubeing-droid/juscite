@@ -1,4 +1,5 @@
 import React from 'react'
+import {NlvTimelineSection} from './client/src/timeline-workbench.tsx'
 import {TimelineJob} from './client/src/timeline-job.tsx'
 import {case-ref} from './client/src/casegraph-host.tsx'
 import { ChartDirectory } from './client/src/chart-directory.tsx'
@@ -23,6 +24,7 @@ import { ChartDirectory } from './client/src/chart-directory.tsx'
         h('form',{className:'jv-page',onSubmit:e=>{e.preventDefault();setClosed(null);setEntered(e.currentTarget.elements.caseId.value.trim())}},
           h('label',{className:'jv-field'},'案件编号',h('input',{name:'caseId',required:true,defaultValue:entered})),
           h('button',{type:'submit'},'打开本案可视化板')),
+      h(NlvTimelineSection,{api,key:'workbench-'+props?.activeThreadId,threadId:props?.activeThreadId}),
       h(TimelineJob,{api,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),

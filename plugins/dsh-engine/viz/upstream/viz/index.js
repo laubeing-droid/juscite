@@ -1,3 +1,4 @@
+import {authorizeWorkbench,createWorkbench,stages,verifyWorkbenchFile} from './timeline-workbench.js'
 import {chartInput,finishChart,registerCharts} from './extra-charts.js'
 import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -84,17 +85,25 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     runs.clear()
   })
   registerCharts(ctx,{route,scope,runs,dir:chartDir})
+  const workbench=createWorkbench(chartDir,runs,start)
   route('viz/start',['POST'],async request=>{
     const input=await request.json()
     if(input.confirmed!==true)fail('viz_confirmation_required',403)
     const binding=await scope(input.threadId,request)
     request.signal.throwIfAborted()
+    if(input.workbench)return workbench(input,binding)
     const item=await start(input,binding)
     return {ok:true,runId:item.record.runId}
   })
   for(const action of ['status','artifact','cancel'])route('viz/'+action,[action==='cancel'?'POST':'GET'],async request=>{
     const input=action==='cancel'?await request.json():Object.fromEntries(new URL(request.url).searchParams)
-    const item=find(input.runId,await scope(input.threadId,request))
+    const binding=await scope(input.threadId,request)
+    const item=find(input.runId,binding)
+    if(item.workbench){
+      await authorizeWorkbench(binding,action==='artifact')
+      if(action==='artifact')verifyWorkbenchFile(item,input.name)
+      if(action==='status')return {...item.record,stages:stages(item.record)}
+    }
     if(action==='status')return item.record
     if(action==='cancel')return cancel(item)
     return artifact(item,input)
@@ -110,7 +119,10 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     }}))
   ctx.tools.register(defineTool({name:'viz_status',policy:'on-request',description:'查看本会话可视化任务真实状态、输出与已生成文件，失败时仍需人工核对。',
     parameters:{runId:{type:'string',required:true}},async execute({runId},exec){
-      return find(runId,await scope(exec.threadId,null,exec)).record
+      const binding=await scope(exec.threadId,null,exec)
+      const item=find(runId,binding)
+      if(item.workbench)fail('workbench_interactive_only',403)
+      return item.record
     }}))
   return {scope,artifact,async pipeline(binding,dir,setup,args,signal){
     const item=await start({skill:'viz-timeline-master',script:'scripts/pipeline.py',args},binding,signal,{dir,setup})

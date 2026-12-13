@@ -1,0 +1,111 @@
+import {useState,useEffect} from 'react'
+
+const pretty=value=>JSON.stringify(value,null,2)
+const blank={title:'',sources:[{sid:'s1',document:'',locator:'',quote:''}],
+  events:[{id:'e1',title:'',date:'',note:'',src_sids:['s1'],factualState:'unreviewed'}],spans:[]}
+
+export function NlvTimelineSection({api,threadId}){
+  const [open,toggle]=useState(false),[error,report]=useState(''),[busy,setBusy]=useState(false)
+  const [engine,choose]=useState('auto'),[path,setPath]=useState(''),[text,edit]=useState(pretty(blank))
+  const [planId,plan]=useState(''),[record,show]=useState(null),[previous,remember]=useState(''),[preview,view]=useState('')
+  const [agreed,agree]=useState(false),[checks,check]=useState([])
+  const running=record?.status==='running',result=record?.result
+  const review=result?.review??[],locked=running||busy
+  function reset(clearPlan=true){
+    if(clearPlan)plan('')
+    check([]);report('');view('');show(null);agree(false)
+  }
+  async function run(fn){
+    setBusy(true);report('')
+    try{await fn()}catch(e){report(e.message||String(e))}finally{setBusy(false)}
+  }
+  const query=id=>'?threadId='+encodeURIComponent(threadId)+'&runId='+id
+  const submit=workbench=>api('viz/start',{threadId,workbench,confirmed:true})
+  const source=()=>path?{path}:{map:JSON.parse(text)}
+  async function svg(id){
+    const file=await api('viz/artifact'+query(id)+'&name=timeline.svg&encoding=base64')
+    return 'data:image/svg+xml;base64,'+file.contentBase64
+  }
+  async function launch(action){
+    const {runId}=await submit({action,engine,...source(),planId})
+    reset(action==='plan');show({runId,status:'running'})
+  }
+  async function reopen(id){
+    const entry=await submit({action:'open',id})
+    reset();choose(entry.engine);edit(pretty(entry.map));setPath(entry.path||'')
+    show(entry.record);remember(entry.previous)
+    if(['planned','redo'].includes(entry.record.result.status))plan(entry.record.runId)
+    if(entry.record.files.includes('timeline.svg'))view(await svg(entry.record.runId))
+  }
+  useEffect(()=>{
+    if(!running)return
+    let dead=false,timer
+    async function poll(){
+      try{
+        const next=await api('viz/status'+query(record.runId))
+        if(dead)return
+        show(next)
+        if(next.status==='running'){timer=setTimeout(poll,450);return}
+        if(next.status!=='done')return
+        if(['planned','redo'].includes(next.result.status))plan(next.runId)
+        const entry=await submit({action:'open',id:next.runId})
+        if(dead)return
+        remember(entry.previous)
+        if(next.files.includes('timeline.svg')){
+          const uri=await svg(next.runId)
+          if(!dead)view(uri)
+        }
+      }catch(e){if(!dead){report(e.message);show({...record,status:'unknown'})}}
+    }
+    poll()
+    return ()=>{dead=true;clearTimeout(timer)}
+  },[running,record?.runId])
+  async function deliver(){
+    const ack=await submit({action:'ack',engine,...source(),id:record.runId,checks:review.map(row=>row.id)})
+    show(ack.record)
+  }
+  return <section className="jv-page jv-workbench">
+    <button aria-expanded={open} onClick={()=>toggle(!open)}>时间轴工作台</button>
+    {open&&(!threadId?<p>请先选择已绑定工作区的对话。</p>:<>
+      <p>按材料填写来源和摘录，发生状态核实后填写 occurred。未知日期请留空。双方泳道按原告、被告排序，逐侧填写 id、label、confirmed 和独立来源 sourceSid。</p>
+      <fieldset disabled={locked}>
+        <legend>事实清单与版式</legend>
+        <label className="jv-field">排版脚本<select value={engine} onChange={e=>{reset();choose(e.target.value)}}>
+          <option value="auto">三形态自动 · viz-timeline-master/pipeline.py</option>
+          <option value="vertical">纵向多列 · viz-litigation-visual-redraw/render_vcolumns.py</option>
+        </select></label>
+        <label className="jv-field">工作区 JSON 相对路径（留空时使用下方清单）<input value={path} onChange={e=>{reset();setPath(e.target.value)}}/></label>
+        <label className="jv-field">事实清单 JSON<textarea rows={14} value={text} readOnly={!!path}
+          onChange={e=>{reset(false);edit(e.target.value)}}/></label>
+        <label><input type="checkbox" checked={agreed} onChange={e=>agree(e.target.checked)}/>已核对输入并同意本次运行随包脚本。脚本没有操作系统级沙箱。</label>
+        <div><button disabled={!agreed} onClick={()=>run(()=>launch('plan'))}>计算逐项容量</button>
+          <button disabled={!agreed||!planId} onClick={()=>run(()=>launch('render'))}>按计划渲染</button>
+          <button onClick={()=>run(()=>reopen(undefined))}>重开最近任务</button>
+          {previous&&<button onClick={()=>run(()=>reopen(previous))}>查看此前图件</button>}</div>
+      </fieldset>
+      {(running||record?.status==='unknown')&&<button onClick={()=>run(async()=>show(await api('viz/cancel',{threadId,runId:record.runId})))}>取消排版</button>}
+      {error&&<p role="alert">{error}</p>}
+      {record&&<section><strong role="status">{record.status} · {record.stages?.join(' → ')}</strong>
+        {result&&<><p>{result.plan.kind} · {result.plan.form} {result.plan.cols?'每侧 '+result.plan.cols+' 列':''} {result.plan.estimatedPages?'估计 '+result.plan.estimatedPages+' 页，实际交付为连续 SVG':''}</p>
+          {result.warnings?.filter(warning=>result.status!=='delivered'||!warning.startsWith('checkpoint 未全部确认')).map((warning,i)=><p key={i}>{warning}</p>)}
+          <ul>{Object.entries(result.capacities).map(([id,row])=><li key={id}>{id} · 最多 {row.cap} 字</li>)}</ul>
+          {result.redo.map(row=><p key={row.id} role="alert">{row.id} 已写 {row.length} 字，容量 {row.cap} 字。{row.reason}</p>)}</>}
+        {preview&&<img src={preview} style={{width:'100%'}} alt="当前时间轴"/>}
+        {review.length>0&&<fieldset disabled={busy}><legend>交付前逐项核对未上图内容</legend>
+          <p>图中仅展示所选事项及摘录，请结合原始材料核实。</p>
+          {review.map((row,i)=><div key={row.id}>
+            <strong>{row.id} · {row.head} {row.note}</strong>
+            <blockquote>{row.quote}</blockquote>
+            <p>未上图　{row.omitted.join(' / ')||'无另列片段'}</p>
+            {row.hits.length>0&&<strong>请核实　{row.hits.map(h=>h.join(' ')).join(' / ')}</strong>}
+            <label><input type="checkbox" disabled={result.status==='delivered'} checked={result.status==='delivered'||!!checks[i]}
+              onChange={e=>check(Object.assign([...checks],{[i]:e.target.checked}))}/>已核对 {row.id}</label>
+          </div>)}
+          {result.status==='draft'?<button disabled={!review.every((_,i)=>checks[i])} onClick={()=>run(deliver)}>确认交付</button>:
+            <button onClick={()=>run(async()=>{const link=document.createElement('a');link.download='timeline.svg';link.href=await svg(record.runId);link.click()})}>下载已确认时间轴</button>}
+        </fieldset>}
+        <details><summary>任务日志与完整结果 JSON</summary><pre style={{whiteSpace:'pre-wrap'}}>{pretty(record)}</pre></details>
+      </section>}
+    </>)}
+  </section>
+}

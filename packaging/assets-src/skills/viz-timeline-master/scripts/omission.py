@@ -81,6 +81,8 @@ def align(shown, source):
     n, m = len(a), len(b)
     if m == 0:
         return [(0, n)] if n else []
+    if n * m > 1_000_000:
+        raise ValueError("omission_limit: 原文对齐超过一百万格，请拆分来源后重试")
     INF = 10 ** 9
     # A[i][j]：b[:j] 对进 a[:i]，且 a[i-1] 恰好对上 b[j-1]，所需最少块数
     # B[i][j]：b[:j] 对进 a[:i]，不限 a[i-1] 是否对上

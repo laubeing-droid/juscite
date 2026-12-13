@@ -222,8 +222,7 @@ def title_fit(text, avail_w, text_w, wrap_fn):      # [C5] 图名块
     """标题在给定宽度里怎么放。
 
     返回 (字号, 行列表, 块高)。从最大字号往下试，取**第一个能在两行内放下**的字号。
-    放不下最小字号也返回它并把行数截到两行 —— 但那属于「标题超出容量」，由校验器在
-    出图之前拦住并要求改短，渲染器不做截断（图上不许出现省略号）。
+    超过两行明确要求摘录确认，禁止静默截断。
     """
     ladder = title_ladder()
 
@@ -239,9 +238,7 @@ def title_fit(text, avail_w, text_w, wrap_fn):      # [C5] 图名块
         lines = _wrap(text, fs, avail_w) or [text]
         if len(lines) <= TITLE_MAX_LINES:
             return fs, lines, title_zone_h(fs, len(lines))
-    fs = ladder[-1]
-    lines = (_wrap(text, fs, avail_w) or [text])[:TITLE_MAX_LINES]
-    return fs, lines, title_zone_h(fs, len(lines))
+    raise ValueError("title_capacity_exceeded: 标题超过两行，请律师摘录确认后重试")
 
 
 def title_zone_h(fs, nlines):

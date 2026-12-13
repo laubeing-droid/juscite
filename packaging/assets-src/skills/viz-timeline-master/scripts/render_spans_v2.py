@@ -464,7 +464,7 @@ def render(m, plan_only=False):
     for i, sp in enumerate(spans):
         # 起止日期与它的宽度要**在标签落位之前**算出来：标签的右侧余量必须扣掉日期块
         # 可能占用的宽度。上一版把它算在后面，于是标签落位时 _dw 还不存在。
-        _d0v, _d1v = sp["from"], sp["to"]
+        _d0v, _d1v = sp["from"], sp.get("display_end", sp["to"])
         _dw2 = max(text_w(_d0v, FS_DATE), text_w(_d1v, FS_DATE))
         x0, x1 = X(parse_date(sp["from"])), X(parse_date(sp["to"]))
         cy = plot_top + i * ROW_H + (ROW_H - BAR_H) / 2
@@ -551,7 +551,7 @@ def render(m, plan_only=False):
         # 左侧之后，条下方腾空，日期也不再跨越它并不覆盖的那段时间。
         # 左边放不下就退回条的下方，宁可退回也不撑开左边距 —— 撑开边距会让轴线从
         # 更靠右的地方才开始画，标签底下那一大片纸没有轴。
-        _d0, _d1 = sp["from"], sp["to"]
+        _d0, _d1 = sp["from"], sp.get("display_end", sp["to"])
         # _dw 与落位决策已在标签落位之前算过（见上），这里直接复用。
         if x0 - (_LEFT + PAD_L) >= _dw2 + 10:  # [P14] 起止日期先放左侧
             for _k, _ln in enumerate((_d0, _d1)):

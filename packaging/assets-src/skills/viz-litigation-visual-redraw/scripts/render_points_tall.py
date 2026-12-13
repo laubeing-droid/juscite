@@ -45,8 +45,13 @@ def _adapt(m):
     for e in m.get("events") or []:
         ev = dict(e)
         ev["head"] = e.get("text") or e.get("head") or ""
-        ev["time"] = {"certainty": "exact", "date_text": e.get("date_text", ""),
-                      "date": e.get("date")}
+        if e.get("date"):
+            from datetime import datetime
+            datetime.strptime(e["date"].replace("/", "-"), "%Y-%m-%d")
+        elif (e.get("time") or {}).get("certainty") == "exact" or e.get("certainty") == "exact":
+            raise ValueError("exact_date_required: 日期未明不能标为精确日期")
+        ev["time"] = {"certainty": "exact" if e.get("date") else "order",
+                      "date_text": e.get("date_text", ""), "date": e.get("date")}
         evs.append(ev)
     out["events"] = evs
     return out
@@ -54,7 +59,8 @@ def _adapt(m):
 
 def render(m):
     """与其余渲染器同签名：返回 (svg 文本, 宽, 高)。"""
-    tmp = os.path.join(tempfile.mkdtemp(), "tall.svg")
-    w, h = _VC.render(_adapt(m), tmp)[:2]
-    svg = open(tmp, encoding="utf-8-sig").read()
-    return svg, w, h
+    with tempfile.TemporaryDirectory() as directory:
+        tmp = os.path.join(directory, "tall.svg")
+        w, h = _VC.render(_adapt(m), tmp)[:2]
+        with open(tmp, encoding="utf-8-sig") as stream:
+            return stream.read(), w, h

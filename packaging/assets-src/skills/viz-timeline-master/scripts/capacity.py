@@ -115,11 +115,16 @@ def measured_cap(m, lo=1, hi=140):    # [C7] 容量既是上限也是目标
                 if max(hs) > _one + (_rows_cap(m, _k) - 1) * _MB.LH + 1:
                     return "超行"
             return form
-        except Exception:
+        except Exception as error:
+            if c == first:
+                raise ValueError(f"capacity_first_layout_failed: 首次试排失败，{error}") from error
             return None
         finally:
             os.unlink(tmp.name)
+    first = lo
     base_form = ok(lo)
+    if not base_form or base_form == "超行":
+        raise ValueError("capacity_first_layout_failed: 首次试排失败，无法计算容量")
     best, best_form = lo, base_form
     while lo <= hi:
         mid = (lo + hi) // 2
@@ -365,7 +370,7 @@ if __name__ == "__main__":
 
 
 # ------------------------------------------------------------ 前后端的映射
-def budget(dates, sides=None, has_spans=False, title="", spans=None):
+def budget(dates, sides=None, has_spans=False, title="", spans=None, lanes=None):
     """**只给骨架就问出形态与容量**，不需要先把字写好。
 
     这是前端与后端之间那个映射。此前只有 probe(m)，它要一份完整地图（含已写好的 head）
@@ -391,8 +396,7 @@ def budget(dates, sides=None, has_spans=False, title="", spans=None):
         "events": [],
     }
     if sides:
-        skeleton["lanes"] = [{"id": "P", "label_text": "原告主张"},
-                            {"id": "D", "label_text": "被告主张"}]
+        skeleton["lanes"] = lanes or [{"id": side, "label_text": ""} for side in dict.fromkeys(sides)]
     if has_spans:
         # 期间型读的是 **spans**，不是 events。此前只把 layout 写成 period_gantt 而内容
         # 仍造进 events，路由自然看不到任何期间，退回编号型 —— 声明与内容不一致时，
@@ -424,12 +428,21 @@ def budget(dates, sides=None, has_spans=False, title="", spans=None):
                 "raw": r, "hint": ""}
 
     for i, d in enumerate(dates):
+        time = copy.deepcopy(d) if isinstance(d, dict) else None
+        if isinstance(d, str) and d:
+            from datetime import datetime
+            datetime.strptime(d.replace("/", "-"), "%Y-%m-%d")
+            d = d.replace("-", "/")
+        if time is not None:
+            d = None
         ev = {"id": str(i + 1), "head": "事", "unit_type": "fact",
               "source": {"file": "骨架", "locator": f"句{i}"},
               "time": {"certainty": "exact" if d else "relative",
                        "origin": "extracted", "kind": "occur",
                        "raw": d or "先后可定", "date": d,
                        "date_text": (d.replace("/", ".") if d else "")}}
+        if time:
+            ev["time"] = time
         if sides:
             ev["lane"] = sides[i]
         skeleton["events"].append(ev)

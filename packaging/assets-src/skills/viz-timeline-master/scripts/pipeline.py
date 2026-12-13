@@ -1898,6 +1898,9 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(2)
     cmd = sys.argv[1]
+    if cmd == "workbench":
+        from workbench import main
+        sys.exit(main())
     if cmd == "time":
         stage_time()
         sys.exit(0)

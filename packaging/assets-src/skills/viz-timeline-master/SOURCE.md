@@ -11,3 +11,7 @@
 ## P07-W50 变更（2026-12-14）
 
 原件为 new-litigation-visualization 6dcbfc881999dea7455db87621843ed95cea7d68 的 plugins/viz-viz/skills/viz-timeline-master。延续 AGPL-3.0-only，保留 LICENSE.txt。本次修改 scripts/check_model_output.py 的逐句覆盖、日历与精度检查，scripts/geom.py 的此前锚点排序，scripts/pipeline.py 的同名材料版本、本人技能排序优先、期间图、成品及底稿校验、五列溯源和遗漏复核，以及 references/model-steps.md 的律师核对说明。原 trace_index.js 仍保留，当前流水线采用包内 Markdown 和 JSON，不启动外部 Node。
+
+## P09-W01 修改说明（2026-12-14）
+
+Juscite 在 3.1.0 的 AGPL-3.0-only 原件上继续修改，保留作者署名及 LICENSE.txt。scripts/pipeline.py 增设固定 workbench 入口，新增 scripts/workbench.py 复用原算法试排、核容量、提示遗漏并绘图。scripts/capacity.py 修正首次失败误报容量、保留模糊时间及实际泳道。scripts/omission.py 限制对齐规模。scripts/paper.py 拒绝静默截题。scripts/render_spans_v2.py 保留期间原始末日显示。scripts/render_vcolumns.py 兼容单侧泳道、接固定纵向工作台。

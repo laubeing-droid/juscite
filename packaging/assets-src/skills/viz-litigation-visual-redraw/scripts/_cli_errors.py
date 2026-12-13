@@ -40,7 +40,7 @@ def _hook(kind, err, tb, _orig=sys.excepthook):
     if isinstance(err, ModuleNotFoundError) and err.name:
         pkg = {"PIL": "pillow", "docx": "python-docx", "fitz": "pymupdf"}.get(err.name.split(".")[0],
                                                                             err.name.split(".")[0])
-        _say(f"缺少 Python 包 {err.name.split('.')[0]}：这一步要用它。安装：pip install {pkg}"
+        _say(f"缺少 Python 包 {err.name.split('.')[0]}：这一步要用它。请修复安装（{pkg}）"
              f"（各模块的依赖与缺了会怎样，见 SKILL.md 的「依赖」一节）。", "本机少装了一个包")
     elif isinstance(err, IsADirectoryError):
         _say(f"{err.filename} 是一个文件夹，这里要的是文件。")

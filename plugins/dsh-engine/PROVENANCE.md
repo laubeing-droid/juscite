@@ -3955,3 +3955,7 @@ A1258、A1259、A1261、A1262、A1263、A1323、A1324、A1325 通过 cases/inter
 - 17 种确定性图使用 PREP-02 已带入的 new-litigation-visualization 3.1.0，AGPL-3.0-only。原文、差异和对外发布条件见 packaging/assets-src/skills/viz-legal-chart-master 的 LICENSE.txt 与 SOURCE.md。当前本地验收不授予额外分发权。
 - viz/upstream/viz/extra-charts.js 复用本仓 pi-schema 1.7.0 校验闭包，来源和许可见同目录 pi-schema/SOURCE.md 与 LICENSE.txt。Mermaid 复用 shell-source 原 @streamdown/mermaid 1.0.2 与 mermaid 11.17.2（MIT）及现有 MermaidDiagram.tsx，未拷入第三方无许可产物。壳的模块表惰性提供渲染函数。
 - 地图按 OpenContracts 地图组件和 zoomBands.ts 的 4、6 分档及聚类行为独立实现。Google V3 和 Azure Maps Geocode 仅使用固定协议，不把解析结果当作事实认定。Leaflet 1.9.4 与 Leaflet.markercluster 1.5.3 按锁构建，原文和来源分别见 viz/upstream/leaflet 与 viz/upstream/leaflet.markercluster。
+
+## P09-W01 时间轴工作台（2026-12-14）
+
+viz/client-source.js 和 viz/upstream/viz/index.js 接入本地时间轴工作台。新增 client/src/timeline-workbench.tsx 与 upstream/viz/timeline-workbench.js 使用原插件工厂、案件权限与任务执行器。试排、渲染和遗漏核对使用viz new-litigation-visualization 3.1.0（AGPL-3.0-only）。原件、许可及修改逐项见 packaging/assets-src/skills 下 viz-timeline-master 和 viz-litigation-visual-redraw 两目录的 SOURCE.md 与 LICENSE.txt。逐项确认记录仅反映操作人核对，不证明原件真实性或法律结论。

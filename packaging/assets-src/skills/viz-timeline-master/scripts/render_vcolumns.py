@@ -366,7 +366,7 @@ def render(m, out_path, cols=None, _capture=None, plan_only=False):
     if lanes:
         side_w = k * cw + (k - 1) * COL_GAP
         for lab, lx in ((lanes[0]["label_text"], axis_x - AXIS_GAP - side_w / 2),
-                        (lanes[1]["label_text"], axis_x + AXIS_GAP + side_w / 2)):
+                        (lanes[1]["label_text"] if len(lanes) > 1 else "", axis_x + AXIS_GAP + side_w / 2)):
             # 主张方标注紧贴图形，不贴标题。原来钉在标题区下方 24px，而第一张卡还在
             # 72px 之后，这行字于是浮在标题与图形中间、离图形太远，看起来像标题的
             # 副标题而不是两侧的标识。改成从第一张卡的上沿往上量固定的一点距离。
@@ -459,6 +459,10 @@ if __name__ == "__main__":
             _stream.reconfigure(encoding="utf-8")
         except Exception:
             pass
+    if sys.argv[1:2] == ["workbench"]:
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "viz-timeline-master", "scripts"))
+        from workbench import main
+        sys.exit(main(vertical=sys.modules[__name__]))
     m = json.load(open(sys.argv[1], encoding="utf-8-sig"))
     w, h, k, cw, st, rows = render(m, sys.argv[2])
     print(f"画布 {w}x{h}   每侧 {k} 列   卡宽 {cw:.0f}px   步距 {st:.0f}px   "
