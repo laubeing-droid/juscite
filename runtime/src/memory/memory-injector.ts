@@ -20,6 +20,7 @@ import type { MemoryRecord } from './contracts.js';
 export interface MemoryTurnResolution {
   memories: MemoryRecord[];
   memoryIds: string[];
+  omittedIds?: string[];
   /** One element = the whole instruction block (original memoryInstructions
    * shape); empty when nothing matched (zero prompt change). */
   instructions: string[];
@@ -62,6 +63,7 @@ export function createFileMemoryTurnResolver(store: FileMemoryStore): MemoryTurn
   return {
     async resolveTurn(input): Promise<MemoryTurnResolution> {
       let memories: MemoryRecord[] = [];
+      let omittedIds: string[] = [];
       try {
         const runtimeUrl = process.env.JUSCITE_RUNTIME_URL;
         if (runtimeUrl) {
@@ -82,6 +84,7 @@ export function createFileMemoryTurnResolver(store: FileMemoryStore): MemoryTurn
           const payload = await response.json().catch(() => null);
           if (response.ok && payload && Array.isArray(payload.memories)) {
             memories = payload.memories as MemoryRecord[];
+            omittedIds = Array.isArray(payload.omittedIds) ? payload.omittedIds.filter((id: unknown) => typeof id === "string") : [];
           }
         }
       } catch (error) {
@@ -89,11 +92,13 @@ export function createFileMemoryTurnResolver(store: FileMemoryStore): MemoryTurn
         process.stderr.write(`[juscite runtime] memory injection skipped: ${error instanceof Error ? error.message : String(error)}\n`);
         memories = [];
       }
-      store.setLastInjected(memories.map((memory) => memory.id));
+      const memoryIds = memories.map((memory) => memory.id);
+      store.setLastInjected(memoryIds, input.threadId, input.turnId);
       const instructions = buildMemoryInstructions(memories);
       return {
         memories,
-        memoryIds: memories.map((memory) => memory.id),
+        memoryIds,
+        omittedIds,
         instructions,
         injectionText: instructions.join('\n\n'),
       };

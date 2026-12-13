@@ -1667,7 +1667,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     sendJson(res, 201, { memory });
     return undefined;
   });
-  router.get('/v1/memory/diagnostics', async () => memoryDiagnosticsFace(memoryPluginForwarderOf(ctx), ctx.memoryStore));
+  router.get('/v1/memory/diagnostics', async (_req, m) => memoryDiagnosticsFace(
+    memoryPluginForwarderOf(ctx), ctx.memoryStore, m.query.get('threadId') ?? undefined, m.query.get('turnId') ?? undefined,
+  ));
   router.patch('/v1/memory/:id', async (_req, m, body: unknown) => ({
     memory: await updateMemoryFace(memoryPluginForwarderOf(ctx), ctx.memoryStore, m.params.id!, body),
   }));

@@ -108,7 +108,7 @@ import { load as loadYaml } from './vendor/js-yaml/dist/js-yaml.mjs'
 // （tools/skill-catalog.ts + tools/skill-injection.ts + modules/skills-custombin.ts
 // + server/skills.ts）→ 本包 catalog.js（目录/注入/自定义箱语义逐函数移植；
 // /api/juscite-skills-catalog/* 13 条 exact 路由 + 四模型工具 EXACT-NAME 出线）。
-import { createSkillsCatalogService, mountCatalogFace, registerCatalogTools } from './catalog.js'
+import { createSkillsCatalogService, managedMethodActive, mountCatalogFace, registerCatalogTools } from './catalog.js'
 // P06-W56（U0077）：方法资产运行面——mike run_playbook 的 prompt/validator/稳定 ID 形状
 // 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
 // P02-W56（U0110/U0101）：validateSkillPackage（ZIP 导入边界的 DOCX 校验）与
@@ -764,6 +764,7 @@ function restore(token) {
   const value = str(token)
   if (!/^[a-z0-9-]+--\d{13}$/.test(value)) throw new Error('恢复凭据无效')
   const [skillName] = value.split('--')
+  if (skillName.startsWith('juscite-method-')) throw new Error('请在记忆库重新发布已批准方法')
   const source = join(TRASH_DIR, value)
   if (!existsSync(source)) throw new Error('可恢复的技能不存在')
   const target = join(SKILLS_DIR, skillName)
@@ -1160,7 +1161,8 @@ function installFromZip(buffer, options = {}) {
   return skillView(meta.name)
 }
 
-function skillDetail(skillName) {
+async function skillDetail(skillName, requestHeaders) {
+  if (!await managedMethodActive(skillName, requestHeaders)) throw new Error('记忆方法未获有效批准')
   const dir = join(SKILLS_DIR, skillName)
   if (!existsSync(dir)) throw new Error(`技能未安装：${skillName}`)
   const view = packageView(dir, 'manual')
@@ -1242,7 +1244,7 @@ export function apply(ctx, config = {}) {
       name: { type: 'string', required: true, description: '技能名（lowercase-hyphen）.' },
     },
     execute: async (args) => {
-      const detail = skillDetail(str(args?.name))
+      const detail = await skillDetail(str(args?.name))
       return { ok: true, skill: { ...detail, content: undefined }, content: detail.content }
     },
     output: {
@@ -1378,7 +1380,7 @@ export function apply(ctx, config = {}) {
   // 定位链全链无着落（JUSCITE_DATA_DIR 缺席）= 此处具名抛错（挂载失败不静默
   // ——与 docs shelf/cases registry 同款 fail-closed）；与既有 /api/juscite-skills
   // 管理面互不重叠路径段，既有面零触碰（器官禁令）。
-  const skillsCatalog = createSkillsCatalogService(config)
+  const skillsCatalog = createSkillsCatalogService({ ...config, managedMethodRoot: SKILLS_DIR })
   skillsCatalog.ownedSkillDirectories = { installed: SKILLS_DIR, market: MARKET_DIR, legacyTrash: TRASH_DIR }
   mountCatalogFace(ctx, skillsCatalog, json)
   registerCatalogTools(ctx, skillsCatalog)
@@ -1400,7 +1402,7 @@ export function apply(ctx, config = {}) {
   apiRoute('/skill', ['GET', 'HEAD'], async (request) => {
     const skillName = str(new URL(request.url).searchParams.get('name'))
     if (skillName === '') return json({ ok: false, error: '缺少技能名' }, 400)
-    const detail = skillDetail(skillName)
+    const detail = await skillDetail(skillName, request.headers)
     return json({ ok: true, skill: { ...detail, content: undefined }, content: detail.content })
   })
   apiRoute('/install', ['POST'], async (request) => {

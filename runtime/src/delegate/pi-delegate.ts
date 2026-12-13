@@ -1035,12 +1035,13 @@ export class PiDelegate implements TurnDelegate {
             threadId: input.threadId,
             turnId: input.turnId,
             workspace: input.workspace,
+            signal: input.signal,
           });
           if (memoryResolution.instructions.length > 0) {
             input.emit('pipeline_stage', {
               stage: 'input_remembered',
               label: PIPELINE_STAGE_LABELS['input_remembered'],
-              details: { memoryIds: memoryResolution.memoryIds, instructions: memoryResolution.instructions },
+              details: { memoryIds: memoryResolution.memoryIds, omittedIds: memoryResolution.omittedIds ?? [] },
             });
           }
         }

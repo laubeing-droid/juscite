@@ -72,6 +72,7 @@ export class FileMemoryStore {
    * config.enabled/maxInjectedRecords from it. */
   readonly options: FileMemoryStoreOptions;
   private lastInjectedIds: string[] = [];
+  private readonly injections = new Map<string, { turnId: string; ids: string[] }>();
   /**
    * P15-W02: single-writer chain serializing each read-validate-write mutation.
    * Without it two concurrent CAS updates both read the pre-write revision and
@@ -271,8 +272,18 @@ export class FileMemoryStore {
     };
   }
 
-  setLastInjected(ids: string[]): void {
+  setLastInjected(ids: string[], threadId?: string, turnId?: string): void {
     this.lastInjectedIds = [...ids];
+    if (threadId && turnId) {
+      if (this.injections.size >= 128) this.injections.delete(this.injections.keys().next().value!);
+      this.injections.set(threadId, { turnId, ids: [...ids] });
+    }
+  }
+
+  getLastInjected(threadId?: string, turnId?: string): string[] {
+    if (!threadId) return [...this.lastInjectedIds];
+    const entry = this.injections.get(threadId);
+    return entry && (!turnId || entry.turnId === turnId) ? [...entry.ids] : [];
   }
 
   private async mustGet(id: string): Promise<MemoryRecord> {

@@ -23,7 +23,7 @@
  * @module @juscite/dsh-memory/host-adapter
  */
 
-import { resolveHomeForScope, scopeDirFor, memoryHomeRoot, MemoryScopeError, BINDING_KEY_PREFIX, THREAD_POLICY_KEY_PREFIX, FOREGROUND_DEADLINE_MS } from './scopes.js';
+import { resolveHomeForScope, scopeDirFor, memoryHomeRoot, MemoryScopeError, BINDING_KEY_PREFIX, THREAD_POLICY_KEY_PREFIX, FOREGROUND_DEADLINE_MS, applyInjectionQuota, memoryInjectionLine } from './scopes.js';
 import { createLegacyMemoryFace, MemoryRevisionConflictError } from './legacy-memory.js';
 
 const AGENT_KIND = 'juscite';
@@ -86,8 +86,22 @@ async function verifyCaseExists(caseId, requestHeaders) {
   return response.json().catch(() => ({}));
 }
 
-export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) {
-  const legacy = createLegacyMemoryFace({ acquire });
+export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError, recallApproved, onRecordChanged } = {}) {
+  const snapshots = new Map();
+  const diagnosticsByThread = new Map();
+  let lastInjectedIds = [];
+  let snapshotEpoch = 0;
+  const invalidateSnapshot = (threadId) => {
+    snapshotEpoch++;
+    snapshots.delete(threadId);
+  };
+  const legacy = createLegacyMemoryFace({ acquire, recallApproved, onRecordChanged: async (id) => {
+    snapshotEpoch++;
+    for (const [threadId, snapshot] of snapshots) {
+      if (snapshot.caseId === null) snapshots.delete(threadId);
+    }
+    await onRecordChanged?.(id);
+  } });
   legacy.bindKvAccess(kvAt);
 
   const bindingKey = (threadId) => `${BINDING_KEY_PREFIX}${threadId}`;
@@ -202,27 +216,6 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
     return { userText, agentText, toolCalls };
   }
 
-  /** 命中 → 旧 MemoryRecord 形状投影。 */
-  function projectHit(hit) {
-    return {
-      id: String(hit.refId ?? ''),
-      content: String(hit.snippet ?? ''),
-      scope: 'user',
-      category: 'other',
-      recallPolicy: 'relevant',
-      captureSource: 'legacy',
-      origin: 'agent',
-      evidence: [],
-      tags: [],
-      confidence: typeof hit.score === 'number' ? hit.score : 0,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      state: 'active',
-      tier: hit.tier ?? null,
-      refKind: hit.refKind ?? null,
-    };
-  }
-
   /** 按线程解析召回 home：显式绑定→case home（本案背景+偏好）；未绑定→personal home
    * （unboundRecall=只取已采纳个人偏好并提示未绑定）。 */
   async function resolveRecallHome(threadId) {
@@ -243,12 +236,6 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
     return { caseId: null, home: resolveHomeForScope({ dir: scopeDirFor('thread', String(threadId)) }) };
   }
 
-  function injectionTextOf(records) {
-    return records
-      .map((record) => `- [${record.id}] (${record.scope}) ${record.content}`)
-      .join('\n');
-  }
-
   const routes = [
     {
       path: '/api/juscite-memory/turn/resolve',
@@ -260,25 +247,67 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
         if (!threadId) throw new MemoryScopeError('invalid_argument', 'threadId 必填', 400);
         const prompt = String(body.prompt ?? body.userText ?? '');
         const policy = await readPersonalKv(policyKey(threadId));
-        if (policy === 'none') {
-          return json({ memoryIds: [], memories: [], instructions: [], injectionText: '', captureAllowed: false, reason: 'thread_policy_none' });
+        if (policy === 'none' || (body.audience !== undefined && body.audience !== 'personal')) {
+          invalidateSnapshot(threadId);
+          lastInjectedIds = [];
+          if (diagnosticsByThread.size >= 128) diagnosticsByThread.delete(diagnosticsByThread.keys().next().value);
+          diagnosticsByThread.set(threadId, { turnId: body.turnId ?? null, ids: [] });
+          return json({ memoryIds: [], snapshotIds: [], omittedIds: [], memories: [], instructions: [], injectionText: '', captureAllowed: false, reason: policy === 'none' ? 'thread_policy_none' : 'organization_authority_unavailable' });
         }
         const { caseId, home, bound } = await resolveRecallHome(threadId);
         const deadlineAt = Date.now() + FOREGROUND_DEADLINE_MS;
         const { core, release } = await acquire({ home });
         let records = [];
-        let injectionText = '';
+        let omittedIds = [];
+        let layerBudgets = applyInjectionQuota([]).layerBudgets;
         let degraded = null;
         try {
-          const result = await core.searchMemory({
-            agent: AGENT_KIND,
-            query: prompt,
-            reason: 'turn_start',
-            deadlineAt,
-            contextHints: { threadId, caseId },
-          });
-          records = (result.hits ?? []).map(projectHit);
-          injectionText = injectionTextOf(records);
+          async function readSnapshotRecord(entry) {
+            const trace = await core.getTrace(entry.id);
+            if (!trace) return null;
+            const meta = kvAt.getMeta(core, legacy.metaKeyOf(trace.id));
+            const record = legacy.projectRecord(trace, meta);
+            if (record.state !== 'active') return null;
+            if (!bound && (record.scope !== 'user' || !['profile', 'preference', 'workflow'].includes(record.category)
+              || !['manual', 'explicit', 'confirmed'].includes(record.captureSource))) return null;
+            if (!bound && !await recallApproved(core, record)) return null;
+            return { ...record, confidence: entry.score, tier: entry.tier, refKind: 'trace' };
+          }
+          const day = new Date().toDateString();
+          const snapshot = snapshots.get(threadId);
+          const epoch = snapshotEpoch;
+          let reused = false;
+          if (snapshot?.day === day && snapshot.caseId === caseId) {
+            const checked = await Promise.all(snapshot.entries.map(readSnapshotRecord));
+            if (snapshotEpoch === epoch && checked.every((record, index) => record?.revision === snapshot.entries[index].revision)) {
+              records = checked;
+              omittedIds = snapshot.omittedIds;
+              reused = true;
+            }
+          }
+          if (!reused) {
+            const result = await core.searchMemory({
+              agent: AGENT_KIND, query: prompt, reason: 'turn_start', deadlineAt,
+              contextHints: { threadId, caseId },
+            });
+            const eligible = [];
+            for (const hit of result.hits ?? []) {
+              if (hit.refKind !== 'trace') continue;
+              const record = await readSnapshotRecord({ id: hit.refId, score: hit.score ?? 0, tier: hit.tier ?? null });
+              if (record) eligible.push(record);
+            }
+            ({ memories: records, layerBudgets, omittedIds } = applyInjectionQuota(eligible));
+            if (snapshotEpoch !== epoch) {
+              records = [];
+              omittedIds = [];
+            } else {
+              if (snapshots.size >= 128) snapshots.delete(snapshots.keys().next().value);
+              snapshots.set(threadId, {
+                caseId, day, omittedIds,
+                entries: records.map((record) => ({ id: record.id, revision: record.revision, score: record.confidence, tier: record.tier })),
+              });
+            }
+          }
         } catch (error) {
           // closing/超 3 秒预算：具名 degraded，不阻写稿、不返回伪语义成功。
           degraded = `memory_recall_degraded: ${error instanceof Error ? error.message : String(error)}`;
@@ -286,15 +315,21 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
           release();
         }
         const notice = bound
-          ? '以下是本案与已采纳个人偏好记忆，供本回合参考；与当前案卷冲突时以案卷为准。'
+          ? '以下是本案记忆，供本回合参考；与当前案卷冲突时以案卷为准。'
           : '本线程未绑定案件：以下仅已采纳个人偏好（unboundRecall），案件背景不在召回范围；绑定后本案背景可用。';
+        lastInjectedIds = records.map((record) => record.id);
+        if (diagnosticsByThread.size >= 128) diagnosticsByThread.delete(diagnosticsByThread.keys().next().value);
+        diagnosticsByThread.set(threadId, { turnId: body.turnId ?? null, ids: lastInjectedIds });
         return json({
-          memoryIds: records.map((record) => record.id),
+          memoryIds: lastInjectedIds,
+          snapshotIds: lastInjectedIds,
+          omittedIds,
+          layerBudgets,
           memories: records,
           instructions: records.length > 0
             ? [degraded ?? notice]
             : (degraded ? [degraded] : (bound ? [] : [notice])),
-          injectionText,
+          injectionText: records.map(memoryInjectionLine).join('\n'),
           captureAllowed: true,
           caseId,
           bound,
@@ -318,7 +353,7 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
         }
         const { home } = await resolveCaptureHome(threadId);
         const visible = visibleParts(body);
-        if (!visible.userText && !visible.agentText) {
+        if (!visible.userText.trim()) {
           return json({ ok: true, queued: false, reason: 'no_visible_content' });
         }
         const queued = enqueueCapture({
@@ -348,6 +383,7 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
         const previous = await readPersonalKv(bindingKey(threadId));
         const bindingRevision = Number(previous?.bindingRevision ?? 0) + 1;
         await writePersonalKv(bindingKey(threadId), { caseId, bindingRevision });
+        invalidateSnapshot(threadId);
         return json({ ok: true, threadId, caseId, bindingRevision });
       }),
     },
@@ -364,6 +400,7 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
           throw new MemoryScopeError('invalid_argument', "policy 只允许 'default'|'none'", 400);
         }
         await writePersonalKv(policyKey(threadId), policy);
+        invalidateSnapshot(threadId);
         return json({ ok: true, threadId, policy });
       }),
     },
@@ -384,7 +421,11 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
             return json({ ok: true, memory: record });
           }
           if (q.get('diagnostics') === '1') {
-            return json(legacy.status({ memoryIds: [] }));
+            const threadId = q.get('threadId');
+            const turnId = q.get('turnId');
+            const seen = threadId ? diagnosticsByThread.get(threadId) : null;
+            const ids = threadId ? (seen && (!turnId || turnId === seen.turnId) ? seen.ids : []) : lastInjectedIds;
+            return json({ ...legacy.status({ memoryIds: ids, lastInjectedIds: ids }), ...(threadId && { threadId, turnId: seen?.turnId ?? null }) });
           }
           const page = await legacy.list({
             query: q.get('query') ?? q.get('q') ?? '',
@@ -456,6 +497,7 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError } = {}) 
 
   return {
     routes,
+    invalidateSnapshot,
     legacy,
     memoryHomeRoot,
     /** dispose：先拒新工作，再清队列与去重集（在途任务由 singleflight release → core.shutdown 收口）。 */

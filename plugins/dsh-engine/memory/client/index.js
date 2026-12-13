@@ -33,7 +33,7 @@ var SLOT_DECL = { name: "sidebar.pages", key: "memory-library", id: "memory-libr
 var HOME_TABS = [
   { key: "personal", label: "\u4E2A\u4EBA", hint: "\u4E2A\u4EBA\u504F\u597D\u4E0E\u5199\u4F5C\u4E60\u60EF\uFF08\u8DE8\u6848\u590D\u7528\uFF09" },
   { key: "case", label: "\u5F53\u524D\u6848\u4EF6", hint: "\u7ED1\u5B9A\u6848\u4EF6\u7684\u80CC\u666F\u4E0E\u4E8B\u5B9E\uFF08\u4EC5\u672C\u6848\u53EC\u56DE\uFF09" },
-  { key: "approved-experience", label: "\u5DF2\u6279\u51C6\u7ECF\u9A8C", hint: "\u5F8B\u5E08\u6279\u51C6\u7684\u8DE8\u6848\u65B9\u6CD5\uFF08\u5019\u9009\u7531\u540E\u7EED\u7248\u672C\u63A5\u7EBF\uFF09" },
+  { key: "approved-experience", label: "\u5DF2\u6279\u51C6\u7ECF\u9A8C", hint: "\u5BA1\u9605\u7ECF\u9A8C\u5019\u9009\u4E0E\u5DF2\u6279\u51C6\u65B9\u6CD5" },
   { key: "legacy-unassigned", label: "\u5F85\u5F52\u5C5E", hint: "\u65E7\u7248\u5BFC\u5165\u5F85\u5F52\u6848\u6761\u76EE\uFF1A\u539F\u6587\u53EF\u89C1\uFF0C\u4E0D\u53C2\u52A0\u6A21\u578B\u53EC\u56DE" }
 ];
 var EMPTY_DRAFT = { home: "personal", content: "", category: "preference", recallPolicy: "relevant", tags: "", confidence: "1" };
@@ -90,6 +90,8 @@ function revisionOf(record) {
   return Number(record?.revision ?? 0);
 }
 function adoptionLabel(record) {
+  if (record.sourceActor === "user") return { label: "\u7528\u6237\u9648\u8FF0\uFF08\u5F85\u5F8B\u5E08\u786E\u8BA4\uFF09", byLawyer: false };
+  if (record.sourceActor === "model") return { label: "\u6A21\u578B\u8F93\u51FA\uFF08\u5F85\u5F8B\u5E08\u786E\u8BA4\uFF09", byLawyer: false };
   if (record.captureSource === "manual" || record.captureSource === "explicit" || record.captureSource === "confirmed") {
     return { label: `\u5F8B\u5E08\u786E\u8BA4\uFF08${CAPTURE_SOURCE_LABEL[record.captureSource]}\uFF09`, byLawyer: true };
   }
@@ -104,6 +106,126 @@ function sourceLabel(record) {
   if (record.sourceTurnId) parts.push(`turn ${record.sourceTurnId}`);
   if (record.captureSource === "legacy") parts.push("legacy \u5BFC\u5165");
   return parts.length > 0 ? parts.join(" \xB7 ") : "\u672C\u673A\u5F55\u5165";
+}
+function ExperienceReview({ threadId, inCase }) {
+  const [candidates, setCandidates] = (0, import_react.useState)([]);
+  const [text, setText] = (0, import_react.useState)("");
+  const [kind, setKind] = (0, import_react.useState)("experience");
+  const [method, setMethod] = (0, import_react.useState)("chronology");
+  const [edit, setEdit] = (0, import_react.useState)(null);
+  const [notice, setNotice] = (0, import_react.useState)("");
+  const [busy, setBusy] = (0, import_react.useState)(false);
+  const suffix = threadId ? "?threadId=" + encodeURIComponent(threadId) : "";
+  const refresh = (0, import_react.useCallback)(async () => {
+    const page = await memoryApi("/experience/candidates" + suffix);
+    setCandidates(page.candidates);
+  }, [suffix]);
+  (0, import_react.useEffect)(() => {
+    setEdit(null);
+    setText("");
+    void refresh().catch((error) => setNotice(error.message));
+  }, [refresh]);
+  async function submit(path, payload, completed) {
+    setBusy(true);
+    setNotice("");
+    try {
+      await memoryApi(path, payload);
+      completed?.();
+      await refresh();
+    } catch (error) {
+      if (errorCodeOf(error) === "memory_revision_conflict") {
+        setNotice("\u5019\u9009\u5DF2\u6539\u53D8\u3002\u8BF7\u91CD\u8BFB\u5F53\u524D\u7248\u672C\uFF0C\u539F\u7F16\u8F91\u7A3F\u4ECD\u4FDD\u7559\u3002");
+      } else setNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const candidateThread = (candidate) => candidate.caseId ? threadId : void 0;
+  const statusLabels = { pending: "\u5F85\u5F8B\u5E08\u5BA1\u9605", approved: "\u5F8B\u5E08\u5DF2\u6279\u51C6", rejected: "\u5F8B\u5E08\u5DF2\u62D2\u7EDD", stale: "\u6765\u6E90\u5DF2\u53D8\u5316", withdrawn: "\u5DF2\u64A4\u56DE" };
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { style: cardStyle, "aria-label": "\u7ECF\u9A8C\u5019\u9009", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", { children: "\u7ECF\u9A8C\u5019\u9009" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { style: { color: color.muted }, children: "\u683C\u5F0F\u5B66\u4E60\u5DF2\u5173\u95ED\u3002\u987B\u6709\u4EBA\u5DE5\u63D0\u4EA4\u6765\u6E90\u540E\u624D\u80FD\u5F00\u59CB\uFF0C\u4EC5\u7EDF\u8BA1\u767D\u540D\u5355\u683C\u5F0F\u64CD\u4F5C\u3002" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => void submit("/learning/observe", { action: "clear" }), children: "\u6E05\u7A7A\u89C2\u5BDF\u7F13\u51B2" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      "\u5019\u9009\u6B63\u6587 ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { style: control, value: text, onChange: (event) => setText(event.target.value) })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      "\u7C7B\u578B ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { style: control, value: kind, onChange: (event) => setKind(event.target.value), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "experience", children: "\u7ECF\u9A8C" }),
+        !inCase && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "preference", children: "\u4E2A\u4EBA\u504F\u597D" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "method", children: "\u65B9\u6CD5" })
+      ] })
+    ] }),
+    kind === "method" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      "\u9759\u6001\u65B9\u6CD5 ",
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { style: control, value: method, onChange: (event) => setMethod(event.target.value), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "chronology", children: "\u6574\u7406\u65F6\u95F4\u7EBF" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "issue-checklist", children: "\u5217\u51FA\u5F85\u6838\u5B9E\u4E89\u70B9" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "citation-review", children: "\u6838\u5BF9\u5F15\u7528" })
+      ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy || !text.trim(), onClick: () => void submit("/experience/candidates", {
+      outputId: crypto.randomUUID(),
+      outputRevision: 0,
+      content: text,
+      kind,
+      method,
+      threadId
+    }, () => setText("")), children: "\u6C89\u6DC0\u4E3A\u5019\u9009" }),
+    notice && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: notice }),
+    candidates.map((candidate) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("article", { style: cardStyle, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
+        candidate.sourceKind === "format" ? "\u683C\u5F0F\u89C2\u5BDF" : "\u5F8B\u5E08\u9762\u677F\u63D0\u4EA4",
+        " \xB7 ",
+        candidate.outputId,
+        "@",
+        candidate.outputRevision,
+        " \xB7 ",
+        statusLabels[candidate.status]
+      ] }),
+      candidate.modelSignal && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("small", { children: [
+        "\u6A21\u578B\u4FE1\u53F7 \xB7 ",
+        candidate.modelSignal.validated === true ? "\u6821\u9A8C\u901A\u8FC7" : candidate.modelSignal.validated === false ? "\u6821\u9A8C\u672A\u901A\u8FC7" : "\u65E0\u6821\u9A8C",
+        candidate.modelSignal.score !== null ? " \xB7 " + Math.round(candidate.modelSignal.score * 100) + "%" : ""
+      ] }),
+      candidate.content && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" }, children: candidate.content }),
+      candidate.status === "pending" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => setEdit({ id: candidate.id, revision: candidate.revision, content: candidate.content ?? "" }), children: "\u4FEE\u6539" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => void submit("/experience/decide", {
+          id: candidate.id,
+          expectedRevision: candidate.revision,
+          action: "reject",
+          threadId: candidateThread(candidate)
+        }), children: "\u62D2\u7EDD" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => void submit("/experience/decide", {
+          id: candidate.id,
+          expectedRevision: candidate.revision,
+          action: "approve",
+          threadId: candidateThread(candidate),
+          redacted: candidate.kind === "method"
+        }), children: candidate.kind === "method" ? "\u786E\u8BA4\u8131\u654F\u5E76\u6279\u51C6" : "\u6279\u51C6" })
+      ] }),
+      edit?.id === candidate.id && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { "aria-label": "\u4FEE\u6539\u5019\u9009\u6B63\u6587", style: control, value: edit.content, onChange: (event) => setEdit({ ...edit, content: event.target.value }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => void submit("/experience/decide", {
+          id: candidate.id,
+          expectedRevision: edit.revision,
+          action: "edit",
+          content: edit.content,
+          threadId: candidateThread(candidate)
+        }, () => setEdit(null)), children: "\u4FDD\u5B58\u4FEE\u6539" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => void refresh().then(() => setNotice("\u8BF7\u6BD4\u5BF9\u4E0A\u65B9\u5019\u9009\u6B63\u6587\uFF0C\u518D\u786E\u8BA4\u91C7\u7528\u5F53\u524D\u7248\u672C\u7EE7\u7EED\u7F16\u8F91\u3002")).catch((error) => setNotice(error.message)), children: "\u91CD\u8BFB\u5019\u9009" }),
+        edit.revision !== candidate.revision && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, onClick: () => setEdit({ ...edit, revision: candidate.revision }), children: "\u6309\u5F53\u524D\u7248\u672C\u4FDD\u7559\u8349\u7A3F" })
+      ] }),
+      candidate.status === "approved" && candidate.kind === "method" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", style: control, disabled: busy, onClick: () => void submit("/experience/publish", {
+        id: candidate.id,
+        action: candidate.installed ? "uninstall" : "install",
+        threadId: candidateThread(candidate)
+      }), children: candidate.installed ? "\u5DF2\u5B89\u88C5\u5230\u6280\u80FD\u76EE\u5F55\uFF0C\u64A4\u9500" : "\u5B89\u88C5\u9759\u6001\u65B9\u6CD5" })
+    ] }, candidate.id))
+  ] });
 }
 function MemoryLibraryPage({ activeThreadId, onNavigateApplication } = {}) {
   const [homeTab, setHomeTab] = (0, import_react.useState)("personal");
@@ -182,7 +304,7 @@ function MemoryLibraryPage({ activeThreadId, onNavigateApplication } = {}) {
     void refreshAudit();
   }, [refreshAudit]);
   (0, import_react.useEffect)(() => {
-    runtimeRequest(RUNTIME_DIAGNOSTICS_PATH).then((page) => setLastInjectedIds(Array.isArray(page?.lastInjectedIds) ? page.lastInjectedIds : [])).catch(() => setLastInjectedIds([]));
+    runtimeRequest(RUNTIME_DIAGNOSTICS_PATH + (activeThreadId ? "?threadId=" + encodeURIComponent(activeThreadId) : "")).then((page) => setLastInjectedIds(Array.isArray(page?.lastInjectedIds) ? page.lastInjectedIds : [])).catch(() => setLastInjectedIds([]));
   }, [activeThreadId]);
   const runAction = async (payload, memoryId, successMessage) => {
     setBusyId(memoryId);
@@ -409,6 +531,7 @@ function MemoryLibraryPage({ activeThreadId, onNavigateApplication } = {}) {
         }
       )
     ] }),
+    homeTab === "approved-experience" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ExperienceReview, { threadId: activeThreadId, inCase: binding.bound }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { style: cardStyle, "aria-label": "\u8BB0\u5FC6\u5217\u8868", children: [
       /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }, children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)(

@@ -25,6 +25,7 @@ type MemoryRecallPolicy = 'always' | 'relevant'
 type MemoryCaptureSource = 'automatic' | 'explicit' | 'confirmed' | 'manual' | 'legacy'
 
 type MemoryRecordView = {
+  sourceActor?: 'lawyer' | 'model' | 'user' | 'unknown'
   id: string
   content: string
   scope: MemoryScopeName
@@ -81,7 +82,7 @@ const SLOT_DECL = { name: 'sidebar.pages', key: 'memory-library', id: 'memory-li
 const HOME_TABS: Array<{ key: HomeTab; label: string; hint: string }> = [
   { key: 'personal', label: '个人', hint: '个人偏好与写作习惯（跨案复用）' },
   { key: 'case', label: '当前案件', hint: '绑定案件的背景与事实（仅本案召回）' },
-  { key: 'approved-experience', label: '已批准经验', hint: '律师批准的跨案方法（候选由后续版本接线）' },
+  { key: 'approved-experience', label: '已批准经验', hint: '审阅经验候选与已批准方法' },
   { key: 'legacy-unassigned', label: '待归属', hint: '旧版导入待归案条目：原文可见，不参加模型召回' },
 ]
 
@@ -150,6 +151,8 @@ function revisionOf(record: MemoryRecordView | null | undefined): number {
 /** 律师侧来源（manual/explicit/confirmed）与模型侧（automatic/legacy 分数）分开标注；
  *  模型分数/validated 不冒充律师确认。 */
 function adoptionLabel(record: MemoryRecordView): { label: string; byLawyer: boolean } {
+  if (record.sourceActor === 'user') return { label: '用户陈述（待律师确认）', byLawyer: false }
+  if (record.sourceActor === 'model') return { label: '模型输出（待律师确认）', byLawyer: false }
   if (record.captureSource === 'manual' || record.captureSource === 'explicit' || record.captureSource === 'confirmed') {
     return { label: `律师确认（${CAPTURE_SOURCE_LABEL[record.captureSource]}）`, byLawyer: true }
   }
@@ -165,6 +168,112 @@ function sourceLabel(record: MemoryRecordView): string {
   if (record.sourceTurnId) parts.push(`turn ${record.sourceTurnId}`)
   if (record.captureSource === 'legacy') parts.push('legacy 导入')
   return parts.length > 0 ? parts.join(' · ') : '本机录入'
+}
+
+type ExperienceCandidate = {
+  id: string
+  outputId: string
+  outputRevision: number
+  revision: number
+  content?: string
+  sourceKind: 'panel' | 'format'
+  status: 'pending' | 'approved' | 'rejected' | 'stale' | 'withdrawn'
+  kind: 'preference' | 'method' | 'experience'
+  caseId?: string
+  installed?: boolean
+  modelSignal?: { score: number | null; validated: boolean | null }
+}
+
+function ExperienceReview({ threadId, inCase }: { threadId?: string; inCase: boolean }): ReactElement {
+  const [candidates, setCandidates] = useState<ExperienceCandidate[]>([])
+  const [text, setText] = useState('')
+  const [kind, setKind] = useState<ExperienceCandidate['kind']>('experience')
+  const [method, setMethod] = useState('chronology')
+  const [edit, setEdit] = useState<{ id: string; revision: number; content: string } | null>(null)
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const suffix = threadId ? '?threadId=' + encodeURIComponent(threadId) : ''
+  const refresh = useCallback(async () => {
+    const page = await memoryApi('/experience/candidates' + suffix)
+    setCandidates(page.candidates)
+  }, [suffix])
+  useEffect(() => {
+    setEdit(null)
+    setText('')
+    void refresh().catch((error) => setNotice(error.message))
+  }, [refresh])
+
+  async function submit(path: string, payload: object, completed?: () => void) {
+    setBusy(true)
+    setNotice('')
+    try {
+      await memoryApi(path, payload)
+      completed?.()
+      await refresh()
+    } catch (error) {
+      if (errorCodeOf(error) === 'memory_revision_conflict') {
+        setNotice('候选已改变。请重读当前版本，原编辑稿仍保留。')
+      } else setNotice(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const candidateThread = (candidate: ExperienceCandidate) => candidate.caseId ? threadId : undefined
+  const statusLabels = { pending: '待律师审阅', approved: '律师已批准', rejected: '律师已拒绝', stale: '来源已变化', withdrawn: '已撤回' }
+  return (
+    <section style={cardStyle} aria-label="经验候选">
+      <h3>经验候选</h3>
+      <p style={{ color: color.muted }}>格式学习已关闭。须有人工提交来源后才能开始，仅统计白名单格式操作。</p>
+      <button type="button" style={control} disabled={busy} onClick={() => void submit('/learning/observe', { action: 'clear' })}>清空观察缓冲</button>
+      <label>候选正文 <textarea style={control} value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <label>类型 <select style={control} value={kind} onChange={(event) => setKind(event.target.value as ExperienceCandidate['kind'])}>
+        <option value="experience">经验</option>{!inCase && <option value="preference">个人偏好</option>}<option value="method">方法</option>
+      </select></label>
+      {kind === 'method' && <label>静态方法 <select style={control} value={method} onChange={(event) => setMethod(event.target.value)}>
+        <option value="chronology">整理时间线</option><option value="issue-checklist">列出待核实争点</option><option value="citation-review">核对引用</option>
+      </select></label>}
+      <button type="button" style={control} disabled={busy || !text.trim()} onClick={() => void submit('/experience/candidates', {
+        outputId: crypto.randomUUID(), outputRevision: 0, content: text, kind, method, threadId,
+      }, () => setText(''))}>沉淀为候选</button>
+      {notice && <p role="status">{notice}</p>}
+      {candidates.map((candidate) => (
+        <article key={candidate.id} style={cardStyle}>
+          <small>{candidate.sourceKind === 'format' ? '格式观察' : '律师面板提交'} · {candidate.outputId}@{candidate.outputRevision} · {statusLabels[candidate.status]}</small>
+          {candidate.modelSignal && (
+            <small>模型信号 · {candidate.modelSignal.validated === true ? '校验通过' : candidate.modelSignal.validated === false ? '校验未通过' : '无校验'}{candidate.modelSignal.score !== null ? ' · ' + Math.round(candidate.modelSignal.score * 100) + '%' : ''}</small>
+          )}
+          {candidate.content && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{candidate.content}</p>}
+          {candidate.status === 'pending' && (
+            <div>
+              <button type="button" style={control} disabled={busy} onClick={() => setEdit({ id: candidate.id, revision: candidate.revision, content: candidate.content ?? '' })}>修改</button>
+              <button type="button" style={control} disabled={busy} onClick={() => void submit('/experience/decide', {
+                id: candidate.id, expectedRevision: candidate.revision, action: 'reject', threadId: candidateThread(candidate),
+              })}>拒绝</button>
+              <button type="button" style={control} disabled={busy} onClick={() => void submit('/experience/decide', {
+                id: candidate.id, expectedRevision: candidate.revision, action: 'approve', threadId: candidateThread(candidate), redacted: candidate.kind === 'method',
+              })}>{candidate.kind === 'method' ? '确认脱敏并批准' : '批准'}</button>
+            </div>
+          )}
+          {edit?.id === candidate.id && (
+            <div>
+              <textarea aria-label="修改候选正文" style={control} value={edit.content} onChange={(event) => setEdit({ ...edit, content: event.target.value })} />
+              <button type="button" style={control} disabled={busy} onClick={() => void submit('/experience/decide', {
+                id: candidate.id, expectedRevision: edit.revision, action: 'edit', content: edit.content, threadId: candidateThread(candidate),
+              }, () => setEdit(null))}>保存修改</button>
+              <button type="button" style={control} disabled={busy} onClick={() => void refresh().then(() => setNotice('请比对上方候选正文，再确认采用当前版本继续编辑。')).catch((error) => setNotice(error.message))}>重读候选</button>
+              {edit.revision !== candidate.revision && <button type="button" style={control} onClick={() => setEdit({ ...edit, revision: candidate.revision })}>按当前版本保留草稿</button>}
+            </div>
+          )}
+          {candidate.status === 'approved' && candidate.kind === 'method' && (
+            <button type="button" style={control} disabled={busy} onClick={() => void submit('/experience/publish', {
+              id: candidate.id, action: candidate.installed ? 'uninstall' : 'install', threadId: candidateThread(candidate),
+            })}>{candidate.installed ? '已安装到技能目录，撤销' : '安装静态方法'}</button>
+          )}
+        </article>
+      ))}
+    </section>
+  )
 }
 
 export function MemoryLibraryPage({ activeThreadId, onNavigateApplication }: { activeThreadId?: string; onNavigateApplication?: (page: string, target?: unknown) => boolean } = {}): ReactElement {
@@ -243,7 +352,7 @@ export function MemoryLibraryPage({ activeThreadId, onNavigateApplication }: { a
   useEffect(() => { void refreshAudit() }, [refreshAudit])
   useEffect(() => {
     // 「本轮实际引用」：runtime diagnostics 的 lastInjectedIds（本进程注入槽记录）。
-    runtimeRequest(RUNTIME_DIAGNOSTICS_PATH)
+    runtimeRequest(RUNTIME_DIAGNOSTICS_PATH + (activeThreadId ? '?threadId=' + encodeURIComponent(activeThreadId) : ''))
       .then((page) => setLastInjectedIds(Array.isArray(page?.lastInjectedIds) ? page.lastInjectedIds : []))
       .catch(() => setLastInjectedIds([]))
   }, [activeThreadId])
@@ -502,6 +611,8 @@ export function MemoryLibraryPage({ activeThreadId, onNavigateApplication }: { a
           />
         </section>
       )}
+
+      {homeTab === 'approved-experience' && <ExperienceReview threadId={activeThreadId} inCase={binding.bound} />}
 
       {/* 列表 */}
       <section style={cardStyle} aria-label="记忆列表">

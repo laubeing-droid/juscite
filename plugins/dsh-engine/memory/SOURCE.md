@@ -30,3 +30,10 @@
 
 index.js / scopes.js / host-adapter.js / embedding-provider.js / legacy-memory.js /
 notes.js / package.json / cordis.patch.yml（宿主半八件，见 ../PROVENANCE.md memory 包节）。
+
+## P15-W03 经验审核与来源版本
+
+- 继续使用上述同一 MemOS 钉版。仓根 Apache-2.0 正本保存在 `upstream/MemOS/LICENSE.txt`，子包清单的 MIT 声明原样保留，子包没有独立 LICENSE 或 NOTICE。
+- `core/memory/l2/l2.ts`、`core/memory/l3/l3.ts` 与 `core/skill/skill.ts` 在派生写入前复核来源。共享的复核逻辑在同库 `core/storage/repos/kv.ts`，`core/pipeline/memory-core.ts` 只为 Juscite 启用复核。没有可核来源版本的记录保留待复核，生产维持 lightweight 默认。
+- 客户端随包入口是 `client/index.js`，由 `packaging/scripts/build-dsh-client.mjs` 从 `client/memory-client.tsx` 构建。MemOS 运行入口是 vendor 的 `dist/core/pipeline/memory-core.js`。打包脚本将整个候选插件池镜像到 `juscite/plugins/dsh-engine`，发布前须先构建 MemOS 及客户端。
+- `legal-experience.js` 为本仓实现。回环运输取本仓 `cases/leads.js` 的请求形状，保留 127.0.0.1、cookie 和取消，不复制案件业务。

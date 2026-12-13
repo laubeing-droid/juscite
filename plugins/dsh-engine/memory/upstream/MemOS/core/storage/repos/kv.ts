@@ -84,3 +84,16 @@ export function makeKvRepo(db: StorageDb) {
     },
   };
 }
+
+export function guardDerivationSources(kv: ReturnType<typeof makeKvRepo> | undefined, ids: readonly string[]) {
+  if (!kv?.get("juscite.memory.derivation.guard", false)) return (_ids: readonly string[] = ids) => true;
+  const revision = (id: string) => {
+    const meta = kv.get<{ revision: number; state: string } | null>(`juscite.memory.${id}`, null);
+    return meta?.state === "active" && Number.isSafeInteger(meta.revision) ? meta.revision : null;
+  };
+  const captured = new Map(ids.map((id) => [id, revision(id)]));
+  return (sources: readonly string[] = ids) => sources.length > 0 && sources.every((id) => {
+    const prior = captured.get(id);
+    return prior !== undefined && prior !== null && revision(id) === prior;
+  });
+}

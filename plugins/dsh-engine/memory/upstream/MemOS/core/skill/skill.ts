@@ -21,6 +21,7 @@
  * repo.upsert call that the transaction wrapper keeps atomic.
  */
 
+import { guardDerivationSources } from "../storage/repos/kv.js";
 import type { Embedder } from "../embedding/types.js";
 import type { LlmClient } from "../llm/types.js";
 import type { Logger } from "../logger/types.js";
@@ -131,6 +132,10 @@ export async function runSkill(
     const counterExamples = gatherCounterExamples(decision.policy, repos);
 
     const tCrystallize = nowMs();
+    const sourcesCurrent = guardDerivationSources(repos.kv, [
+      decision.policy.id, ...(decision.policy.sourceTraceIds ?? []), ...decision.policy.sourceEpisodeIds,
+      ...evidence.traces.map((trace) => trace.id), ...(decision.existingSkill?.sourceWorldModelIds ?? []),
+    ]);
     const crystResult = await runCrystallize(
       decision.policy,
       evidence.traces,
@@ -209,6 +214,10 @@ export async function runSkill(
       row.eta = recomputeEta(decision.existingSkill, decision.policy, config);
     }
 
+    if (!sourcesCurrent() || !sourcesCurrent([...row.sourcePolicyIds, ...row.sourceWorldModelIds, ...row.evidenceAnchors])) {
+      warnings.push({ policyId: decision.policy.id, reason: "stale source revision" });
+      continue;
+    }
     repos.skills.upsert(row);
     if (!row.vec && deps.embedder) {
       repos.embeddingRetryQueue.enqueue({

@@ -21,6 +21,7 @@
  * `L3ProcessResult`. No globals.
  */
 
+import { guardDerivationSources } from "../../storage/repos/kv.js";
 import type { Logger } from "../../logger/types.js";
 import type { LlmClient } from "../../llm/index.js";
 import { L3_ABSTRACTION_PROMPT } from "../../llm/prompts/l3-abstraction.js";
@@ -199,6 +200,7 @@ export async function runL3(
     // fall back to the first contributing episode in the cluster so
     // manual / rebuild runs still get a coherent grouping.
     const triggerEpisodeId = input.episodeId ?? episodeIds[0];
+    const sourcesCurrent = guardDerivationSources(repos.kv, cluster.policies.flatMap((p) => [p.id, ...(p.sourceTraceIds ?? []), ...p.sourceEpisodeIds]));
 
     const t0 = Date.now();
     const batchSize = Math.max(1, config.maxPoliciesPerCluster ?? 20);
@@ -256,6 +258,10 @@ export async function runL3(
       continue;
     }
 
+    if (!sourcesCurrent()) {
+      warnings.push({ stage: "insert", message: "stale source revision", detail: { clusterKey: cluster.key } });
+      continue;
+    }
     const t1 = Date.now();
     const candidatesWm = gatherMergeCandidates(cluster, { lookup: repos.worldModel, config });
     const decision = chooseMergeTarget(cluster, candidatesWm, draftRes.draft, {
@@ -272,6 +278,7 @@ export async function runL3(
         episodeIds,
       });
       try {
+        if (!sourcesCurrent([...patch.policyIds, ...patch.sourceEpisodeIds])) continue;
         repos.worldModel.updateBody(decision.target.id, {
           title: patch.title,
           body: patch.body,
@@ -353,6 +360,7 @@ export async function runL3(
       wm.ownerProfileId = owner.ownerProfileId;
       wm.ownerWorkspaceId = owner.ownerWorkspaceId;
       try {
+        if (!sourcesCurrent([...wm.policyIds, ...wm.sourceEpisodeIds])) continue;
         repos.worldModel.insert(wm);
         if (!wm.vec) {
           repos.embeddingRetryQueue.enqueue({

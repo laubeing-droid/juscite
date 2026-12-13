@@ -18,6 +18,7 @@
  * `L2ProcessResult`. No globals.
  */
 
+import { guardDerivationSources } from "../../storage/repos/kv.js";
 import { ERROR_CODES, MemosError } from "../../../agent-contract/errors.js";
 import type { Logger } from "../../logger/types.js";
 import type { LlmClient } from "../../llm/index.js";
@@ -48,7 +49,7 @@ import type {
 } from "./types.js";
 
 export interface RunL2Deps {
-  repos: Pick<Repos, "candidatePool" | "embeddingRetryQueue" | "policies" | "tracePolicyLinks" | "traces">;
+  repos: Pick<Repos, "candidatePool" | "embeddingRetryQueue" | "policies" | "tracePolicyLinks" | "traces"> & Partial<Pick<Repos, "kv">>;
   db: Parameters<typeof makeCandidatePool>[0]["db"];
   llm: LlmClient | null;
   log: Logger;
@@ -217,6 +218,7 @@ export async function runL2(
         continue;
       }
 
+      const sourcesCurrent = guardDerivationSources(repos.kv, [...epIds, ...traces.map((trace) => trace.id)]);
       const draftRes = await induceDraft(
         {
           evidenceTraces: pickOnePerEpisode(traces),
@@ -259,9 +261,14 @@ export async function runL2(
       policy.ownerAgentKind = owner.ownerAgentKind;
       policy.ownerProfileId = owner.ownerProfileId;
       policy.ownerWorkspaceId = owner.ownerWorkspaceId;
+      if (!sourcesCurrent([...(policy.sourceTraceIds ?? []), ...policy.sourceEpisodeIds])) {
+        warnings.push({ stage: "induce.persist", message: "stale source revision", detail: { signature: bucket.signature } });
+        continue;
+      }
       const duplicate = findExistingContentDuplicate(policy, repos);
       if (duplicate) {
         const merged = mergePolicyEvidence(duplicate, policy, input.now ?? Date.now());
+        if (!sourcesCurrent([...(merged.sourceTraceIds ?? []), ...merged.sourceEpisodeIds])) continue;
         repos.policies.upsert(merged);
         pool.promote(bucket.candidateIds, duplicate.id);
         touched.set(duplicate.id, merged);

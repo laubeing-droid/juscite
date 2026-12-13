@@ -429,3 +429,394 @@ section('P15-W02', '记忆面板三作用域与编辑（三作用域列表＋409
     await rig.close();
   }
 });
+
+section('P15-W03', '经验沉淀与注入配额', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { join } = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const { compactThread } = await import('../runtime/dist/server/thread-ops.js');
+  const { FileMemoryStore } = await import('../runtime/dist/memory/memory-store.js');
+  const { createFileMemoryTurnResolver } = await import('../runtime/dist/memory/memory-injector.js');
+  const { pathToFileURL } = await import('node:url');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { existsSync, readFileSync, readdirSync } = await import('node:fs');
+  const { applyInjectionQuota, memoryInjectionLine } = await import('../plugins/dsh-engine/memory/scopes.js');
+  const { setTimeout: pause } = await import('node:timers/promises');
+  const { createLocalEmbeddingProvider } = await import('../plugins/dsh-engine/memory/embedding-provider.js');
+  let dense;
+  const rig = await absorbRig({ plugins: [], domain: 'memory', extra: async (request, response, url) => {
+    if (!dense || url.pathname !== '/v1/dsh/plugin-api/api/juscite-knowledge/embedding/dense') return false;
+    const chunks = [];
+    for await (const data of request) chunks.push(data);
+    const { texts } = JSON.parse(Buffer.concat(chunks).toString());
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ ...dense, vectors: texts.map(() => Array.from({ length: dense.dimensions }, (_x, index) => Number(index === 0))) }));
+    return true;
+  } });
+  const settings = ['JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_TRASH', 'JUSCITE_SKILL_MARKET', 'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_SKILL_ROOTS', 'JUSCITE_NATIVE_SKILL_ROOTS', 'JUSCITE_ASSETS_SKILL_ROOT', 'JUSCITE_SKILLS_CUSTOM_ROOT', 'JUSCITE_SKILLS_TRASH_ROOT'];
+  const previous = settings.map((name) => process.env[name]);
+  const skillDir = join(rig.root, 'skills');
+  for (const [i, directory] of ['skills', 'skill-trash', 'skill-market', 'user-skills', 'configured-skills', 'native-skills', 'asset-skills', 'custom-skills', 'custom-trash'].entries()) process.env[settings[i]] = join(rig.root, directory);
+  const request = rig.request;
+  const api = rig.api;
+  const candidates = (threadId) => api('/experience/candidates' + (threadId ? '?threadId=' + threadId : ''));
+  const create = async (data) => (await api('/experience/candidates', { outputRevision: 0, ...data })).candidate;
+  const decide = async (candidate, action, rest = {}) => (await api('/experience/decide', {
+    id: candidate.id, expectedRevision: candidate.revision, action, ...rest,
+  })).candidate;
+  const observe = (body) => api('/learning/observe', body);
+  const configure = (enabled) => observe({ action: 'configure', workspaceId: 'fixture', enabled });
+  const event = (revision, extra) => ({
+    workspaceId: 'fixture', docId: 'doc-fixture', committedAt: Date.now(), revision,
+    userCommitted: true, formatEvents: [{ kind: 'heading-numbering', count: 1 }], ...extra,
+  });
+  async function mount(name, config) {
+    const reports = await rig.host.mountPackage(join(rig.repo, 'plugins/dsh-engine', name), { config });
+    assert.equal(reports[0].status, 'started', JSON.stringify(reports));
+  }
+  try {
+    await mount('memory', { syntheticFormatObservations: true });
+    await mount('skills');
+    await mount('cases');
+    const caseA = await api('/cases/bundle', { title: '合成案件甲', party: '同名公司' }, 'cases');
+    const caseB = await api('/cases/bundle', { title: '合成案件乙', party: '同名公司' }, 'cases');
+    await Promise.all([
+      api('/thread/bind', { threadId: 'case-thread-a', caseId: caseA.case.id }),
+      api('/thread/bind', { threadId: 'case-thread-b', caseId: caseB.case.id }),
+    ]);
+    const candidateA = await create({ outputId: 'case-A', threadId: 'case-thread-a', content: '合成约定金额50万' });
+    const candidateB = await create({ outputId: 'case-B', threadId: 'case-thread-b', content: '合成约定金额15万' });
+    const [listA, listB] = await Promise.all([candidates('case-thread-a'), candidates('case-thread-b')]);
+    assert.deepEqual(listA.candidates.map((row) => row.id), [candidateA.id]);
+    assert.deepEqual(listB.candidates.map((row) => row.id), [candidateB.id]);
+    assert.equal((await request('/experience/decide', {
+      id: candidateA.id, action: 'reject', expectedRevision: 0, threadId: 'case-thread-b',
+    })).status, 404);
+    assert.deepEqual((await candidates()).candidates, []);
+    assert.equal(candidateA.analysisReference, null);
+    assert.equal(candidateA.analysisReferenceStatus, 'accepted_analysis_provider_unavailable');
+    const capture = (threadId, amount) => api('/turn/capture', {
+      threadId, turnId: threadId + '-capture',
+      messages: [
+        { role: 'user', content: '同名公司，合成履约金额' + amount },
+        { role: 'assistant', content: '同名公司的合成履约金额是' + amount },
+        { role: 'assistant', content: '不得捕获标记', memoryInjected: true },
+      ],
+    });
+    const queued = await Promise.all([capture('case-thread-a', '50万'), capture('case-thread-b', '15万')]);
+    assert.ok(queued.every((result) => result.queued));
+    const readCase = (record) => api('/panel/list?home=case&caseId=' + encodeURIComponent(record.case.id));
+    let caseRows = [];
+    for (let tryNo = 0; tryNo < 25; tryNo++) {
+      caseRows = await Promise.all([readCase(caseA), readCase(caseB)]);
+      if (caseRows.every((entry) => entry.memories.length > 0)) break;
+      await pause(40);
+    }
+    const [trA, trB] = caseRows.map((entry) => entry.memories.at(0));
+    assert.ok(trA?.content.includes('50万') && !trA.content.includes('15万'));
+    assert.ok(trB?.content.includes('15万') && !trB.content.includes('50万'));
+    assert.equal(trA.sourceActor, 'model');
+    assert.ok(!JSON.stringify(caseRows).includes('不得捕获标记'));
+    const bothRecall = () => Promise.all(['case-thread-a', 'case-thread-b'].map((threadId) =>
+      api('/turn/resolve', { threadId, prompt: '同名公司合成履约金额' })));
+    const [caseAHits, caseBHits] = await bothRecall();
+    assert.ok(caseAHits.injectionText.includes('50万') && !caseAHits.injectionText.includes('15万'));
+    assert.ok(caseBHits.injectionText.includes('15万') && !caseBHits.injectionText.includes('50万'));
+    assert.equal((await request('/audit/action', { action: 'update', home: 'case', caseId: caseB.case.id,
+      traceId: trA.id, expectedRevision: trA.revision, content: '不应改到他案' })).status, 404);
+    await api('/audit/action', { action: 'update', home: 'case', caseId: caseA.case.id,
+      traceId: trA.id, expectedRevision: trA.revision, content: '同名公司合成履约金额更正为42万' });
+    const [caseARevised, caseBUntouched] = await bothRecall();
+    assert.ok(caseARevised.injectionText.includes('42万') && !caseARevised.injectionText.includes('50万'));
+    assert.equal(caseBUntouched.injectionText, caseBHits.injectionText);
+    assert.equal((await readCase(caseA)).memories.find((row) => row.id === trA.id).sourceActor, 'lawyer');
+
+    const provider = createLocalEmbeddingProvider();
+    dense = { modelId: 'aapot/bge-m3-onnx@76a603396f5eb9f03ed51bbab8f4893fcea7b2fe', dimensions: 1024 };
+    assert.equal((await provider.embed(['合成短语'], 'query'))[0].length, 1024);
+    dense.modelId = 'wrong-embedding-model';
+    await assert.rejects(provider.embed(['合成短语'], 'query'), /memory_embedding_space_mismatch/);
+    dense = { modelId: 'aapot/bge-m3-onnx@76a603396f5eb9f03ed51bbab8f4893fcea7b2fe', dimensions: 512 };
+    await assert.rejects(provider.embed(['合成短语'], 'query'), /memory_embedding_space_mismatch/);
+    dense = undefined;
+    await provider.close();
+    assert.equal((await configure(true)).enabled, true);
+    assert.equal((await observe(event(1))).candidate, undefined);
+    for (const invalid of [{ userCommitted: false }, { cancelled: true }, { automated: true },
+      { batch: true }, { title: '合成标题' }, { content: '合成事实' }, { purpose: 'contract-review' },
+      { formatEvents: [{ kind: 'document-content', count: 30 }] }]) {
+      assert.equal((await observe(event(9, invalid))).reason, 'ignored');
+    }
+    for (let i = 0; i < 3; i++) assert.equal((await observe(event(1))).reason, 'duplicate');
+    assert.equal((await observe(event(2))).candidate, undefined);
+    const learned = (await observe(event(3))).candidate;
+    assert.equal(learned.sourceKind, 'format');
+    assert.equal((await candidates()).candidates.length, 1);
+    const edited = await decide(learned, 'edit', { content: '使用编号标题写作' });
+    const staleEdit = await request('/experience/decide', { id: learned.id, expectedRevision: learned.revision, action: 'edit', content: '不得覆盖' });
+    assert.equal(staleEdit.status, 409);
+    assert.equal((await candidates()).candidates[0].content, edited.content);
+    const approval = { id: edited.id, expectedRevision: edited.revision, action: 'approve' };
+    const race = await Promise.all([request('/experience/decide', approval), request('/experience/decide', approval)]);
+    assert.deepEqual(race.map((response) => response.status).sort(), [200, 409]);
+    const approved = race.find((response) => response.status === 200).body.candidate;
+    const personal = (await api('/records')).memories.find((row) => row.id === approved.recordId);
+    assert.equal(personal.captureSource, 'confirmed');
+    assert.equal(personal.scope, 'user');
+    assert.equal(personal.evidence[0].sourceKey, approved.id);
+
+    const longText = '长'.repeat(320);
+    const long = await create({ outputId: 'full-draft', content: longText, kind: 'preference' });
+    assert.equal(long.content, longText);
+    assert.deepEqual(await create({ outputId: 'full-draft', content: '重复不另建' }), long);
+    const approvedLong = await decide(long, 'approve');
+    assert.equal((await api('/records?id=' + approvedLong.recordId)).memory.content, longText);
+    const longTurn = await api('/turn/resolve', { threadId: 'long-thread', prompt: longText });
+    assert.ok(longTurn.omittedIds.includes(approvedLong.recordId), JSON.stringify(longTurn));
+    assert.ok(!longTurn.injectionText.includes(longText));
+
+    const reviewed = await create({ outputId: 'paragraphs', content: '正文一\n\n正文二\n\n正文三',
+      modelSignal: { validated: true, score: 0.99 } });
+    assert.equal(reviewed.status, 'pending');
+    assert.deepEqual(reviewed.modelSignal, { validated: true, score: 0.99 });
+    assert.equal(reviewed.embeddingSpace.dimensions, 1024);
+    const partlyEdited = await decide(reviewed, 'edit', { retainedParagraphs: [2, 0] });
+    assert.equal(partlyEdited.content, '正文一\n\n正文三');
+
+    const rejected = await create({ outputId: 'rejected', content: '合成未采纳措辞' });
+    const refusal = await decide(rejected, 'reject');
+    assert.equal(refusal.content, undefined);
+    const rejectedTurn = await api('/turn/resolve', { threadId: 'rejected-thread', prompt: rejected.content, audience: 'team' });
+    assert.ok(!rejectedTurn.injectionText.includes(rejected.content));
+    const assistant = await api('/turn/capture', {
+      threadId: 'assistant-thread', turnId: 'assistant-turn', messages: [{ role: 'assistant', content: '我已记住' }],
+    });
+    assert.equal(assistant.queued, false);
+    assert.equal((await request('/experience/candidates', { outputId: 'sensitive', outputRevision: 0, content: '案号：（2026）试01号，手机号：13900000000' })).status, 400);
+
+    const source = (await request('/records', { content: '合成条件50万', category: 'preference' })).body.memory;
+    const staged = join(rig.root, 'runtime', 'dsh-plugins', 'staged');
+    const packageDir = readdirSync(staged).find((name) => name.startsWith('juscite-dsh-memory-'));
+    const guardModule = join(staged, packageDir, 'upstream', 'MemOS', 'dist', 'core', 'storage', 'repos', 'kv.js');
+    const { guardDerivationSources } = await import(pathToFileURL(guardModule).href);
+    const sameDb = new DatabaseSync(join(rig.root, 'runtime', 'modules', 'juscite-memory', 'personal', 'data', 'memos.db'), { readOnly: true });
+    let sourceGuard;
+    try {
+      const stmt = sameDb.prepare('SELECT value_json FROM kv WHERE key = ?');
+      const kv = { get: (key, fallback) => JSON.parse(stmt.get(key)?.value_json ?? JSON.stringify(fallback)) };
+      assert.equal(kv.get('juscite.memory.derivation.guard', false), true, 'actual staged Core armed the guard');
+      const currentKV = {
+        get(key, fallback) {
+          const db = new DatabaseSync(join(rig.root, 'runtime', 'modules', 'juscite-memory', 'personal', 'data', 'memos.db'), { readOnly: true });
+          try { return JSON.parse(db.prepare('SELECT value_json FROM kv WHERE key = ?').get(key)?.value_json ?? JSON.stringify(fallback)); }
+          finally { db.close(); }
+        },
+      };
+      sourceGuard = guardDerivationSources(currentKV, [source.id]);
+      assert.equal(sourceGuard(), true);
+      assert.equal(guardDerivationSources(kv, ['ep_missing_authority'])(), false);
+      assert.equal(guardDerivationSources(kv, ['policy_missing_authority'])(), false);
+      assert.equal(guardDerivationSources(kv, ['world_missing_authority'])(), false);
+    } finally { sameDb.close(); }
+    const derived = await decide(await create({ outputId: 'derived', content: '合成预算暂列50万', kind: 'preference', recordId: source.id }), 'approve');
+    const method = await create({ outputId: 'method-fixture', content: '合成方法草稿，供律师核对。', kind: 'method', method: 'chronology', recordId: source.id });
+    assert.equal((await request('/experience/publish', { id: method.id })).status, 409);
+    await decide(method, 'approve', { redacted: true });
+    const published = await api('/experience/publish', { id: method.id });
+    const skillFile = join(skillDir, published.name, 'SKILL.md');
+    const installedText = readFileSync(skillFile, 'utf8');
+    assert.ok(installedText.includes('整理事件时间线'));
+    assert.ok(!installedText.includes(method.content));
+    assert.deepEqual(await api('/experience/publish', { id: method.id }), published);
+    assert.deepEqual(readdirSync(skillDir), [published.name]);
+    const skillResolve = (text) => api('/resolve-turn', { prompt: text }, 'skills-catalog');
+    assert.deepEqual((await skillResolve('整理时间线')).activeSkillIds, []);
+    const activated = await skillResolve('/skill:' + published.name);
+    assert.deepEqual(activated.activeSkillIds, [published.name]);
+    assert.equal(activated.allowedToolNames, undefined);
+    assert.equal((await api('/experience/publish', { id: method.id, action: 'uninstall' })).installed, false);
+    assert.equal(existsSync(skillFile), false);
+    assert.deepEqual((await skillResolve('/skill:' + published.name)).activeSkillIds, []);
+    await api('/experience/publish', { id: method.id });
+    assert.equal(existsSync(skillFile), true);
+
+    const turn = { threadId: 'snapshot-thread', prompt: '合成预算暂列50万' };
+    const before = await api('/turn/resolve', turn);
+    assert.ok(before.snapshotIds.includes(derived.recordId), JSON.stringify(before));
+    const same = await api('/turn/resolve', turn);
+    assert.deepEqual(same, before);
+    const other = await api('/turn/resolve', { threadId: 'other-thread', turnId: 'other-turn', prompt: longText });
+    assert.ok(other.omittedIds.includes(approvedLong.recordId));
+    assert.deepEqual((await api('/records?diagnostics=1&threadId=snapshot-thread')).lastInjectedIds, before.snapshotIds);
+    assert.deepEqual((await api('/records?diagnostics=1&threadId=other-thread&turnId=other-turn')).lastInjectedIds, other.snapshotIds);
+
+    rig.store.createThread({ id: turn.threadId, title: '合成压缩边界', status: 'idle', mode: 'agent' });
+    const add = (turnId, id, kind, role, payload) => rig.store.createItem({
+      id, turnId, threadId: turn.threadId, kind, role, status: 'completed', createdAt: new Date().toISOString(), ...payload,
+    });
+    rig.store.createTurn({ id: 'snap-history-1', thread_id: turn.threadId, status: 'completed' });
+    add('snap-history-1', 'snap-call', 'tool_call', 'assistant', { toolName: 'synthetic_tool', callId: 'snap-pair', arguments: {} });
+    add('snap-history-1', 'snap-result', 'tool_result', 'tool', { toolName: 'synthetic_tool', callId: 'snap-pair', output: '合成工具结果' });
+    const bridgeBus = rig.host.opts.bus;
+    assert.equal((await compactThread(rig.store, bridgeBus, turn.threadId, { keepRecent: 1 })).replacedTokens, 0);
+    const alternate = { threadId: turn.threadId, prompt: '使用编号标题写作' };
+    assert.equal((await api('/turn/resolve', alternate)).injectionText, before.injectionText);
+    rig.store.createTurn({ id: 'snap-history-2', thread_id: turn.threadId, status: 'completed' });
+    add('snap-history-2', 'snap-tail', 'user_message', 'user', { text: '合成历史尾项' });
+    let folded = [];
+    const compact = await compactThread(rig.store, bridgeBus, turn.threadId, {
+      keepRecent: 1,
+      summarizer: async (items) => {
+        folded = items.map((item) => item.id);
+        const beforeSummary = await api('/turn/resolve', alternate);
+        assert.ok(beforeSummary.snapshotIds.includes(approved.recordId));
+        return { summary: '合成摘要' };
+      },
+    });
+    assert.ok(compact.replacedTokens > 0);
+    assert.equal(compact.summarySource, 'pi-stream');
+    assert.deepEqual(folded, ['snap-call', 'snap-result']);
+    // Begin another snapshot before testing immediate source correction.
+    const dateTurn = { ...turn, threadId: 'dated-snapshot-thread' };
+    const dateInitial = await api('/turn/resolve', dateTurn);
+    assert.ok(dateInitial.snapshotIds.includes(derived.recordId));
+    const RealDate = globalThis.Date;
+    try {
+      globalThis.Date = class extends RealDate {
+        constructor(...args) { super(...(args.length ? args : [RealDate.now() + 86_400_000])); }
+      };
+      const tomorrow = await api('/turn/resolve', { ...dateTurn, prompt: alternate.prompt });
+      assert.ok(tomorrow.snapshotIds.includes(approved.recordId));
+    } finally { globalThis.Date = RealDate; }
+    const direct = { ...turn, threadId: 'corrected-snapshot-thread' };
+    assert.ok((await api('/turn/resolve', direct)).snapshotIds.includes(derived.recordId));
+    const runtimeStore = new FileMemoryStore({ rootDir: join(rig.root, 'runtime-legacy-disabled'), config: { enabled: true, maxInjectedRecords: 8 } });
+    const runtimeResolver = createFileMemoryTurnResolver(runtimeStore);
+    const resolved = await runtimeResolver.resolveTurn({ ...direct, turnId: 'runtime-visible' });
+    assert.ok(resolved.injectionText.includes('50万'));
+    assert.deepEqual(runtimeStore.getLastInjected(direct.threadId, 'runtime-visible'), resolved.memoryIds);
+    assert.deepEqual(runtimeStore.getLastInjected(direct.threadId, 'other-turn'), []);
+    assert.equal((await api('/records', { _override: 'PATCH', id: source.id, expectedRevision: source.revision, content: '合成条件15万' })).memory.revision, 1);
+    assert.equal(sourceGuard(), false, 'same staged source revision guard rejects edited live Core row');
+    const runtimeNext = await runtimeResolver.resolveTurn({ ...direct, turnId: 'runtime-next' });
+    assert.ok(!runtimeNext.injectionText.includes('50万'));
+    assert.deepEqual(runtimeStore.getLastInjected(direct.threadId, 'runtime-next'), runtimeNext.memoryIds);
+    const after = await api('/turn/resolve', direct);
+    assert.ok(!after.injectionText.includes('50万'));
+    assert.equal(existsSync(skillFile), false);
+    assert.deepEqual((await skillResolve('/skill:' + published.name)).activeSkillIds, []);
+    const readback = (await candidates()).candidates.find((row) => row.id === derived.id);
+    assert.equal(readback.status, 'stale');
+    assert.equal(readback.content, undefined);
+
+    for (const [action, subject] of [['disable', '合成静默规则'], ['purge', '合成忘记规则']]) {
+      const original = (await request('/records', { content: subject + '旧版', category: 'preference' })).body.memory;
+      const child = await decide(await create({
+        outputId: 'derived-' + action, content: subject + '派生', kind: 'preference', recordId: original.id,
+      }), 'approve');
+      const probeTurn = { threadId: 'derived-' + action, prompt: subject + '派生' };
+      assert.ok((await api('/turn/resolve', probeTurn)).snapshotIds.includes(child.recordId));
+      const deleted = action === 'purge';
+      await api('/records', { id: original.id, expectedRevision: original.revision,
+        _override: deleted ? 'DELETE' : 'PATCH', ...(deleted ? { purge: true } : { disabled: true }) });
+      assert.ok(!(await api('/turn/resolve', probeTurn)).snapshotIds.includes(child.recordId));
+      assert.equal((await request('/records?id=' + child.recordId + '&includeInactive=1')).status, 404);
+      assert.equal((await candidates()).candidates.find((row) => row.id === child.id).content, undefined);
+    }
+
+    for (const [confidence, code, message] of [[0.79, 'confirmation_required', /at least 0\.8/], [0.8, 'automatic_capture_disabled', /自动写入记忆未启用/]]) {
+      const blocked = await request('/records', { content: '合成格式规则', category: 'preference', captureSource: 'automatic', confidence });
+      assert.equal(blocked.status, 400);
+      assert.equal(blocked.body.code, code, JSON.stringify(blocked.body));
+      assert.match(blocked.body.error, message);
+    }
+
+    const hits = Array.from({ length: 9 }, (_, id) => ({ id: 'fixture-' + id, scope: 'user', confidence: 1, content: '文'.repeat(200) }));
+    hits.push({ id: 'small', scope: 'user', confidence: 0, content: '短' });
+    const quota = applyInjectionQuota(hits);
+    assert.deepEqual(quota.layerBudgets, { personal: 1600, team: 900, firm: 700 });
+    assert.equal(quota.memories.length, 8);
+    const layered = [];
+    for (const [layer, limit, count] of [['personal', 1600, 8], ['team', 900, 5], ['firm', 700, 4]]) {
+      const rows = [];
+      for (let n = 0; n < count; n++) {
+        const row = { id: layer + '-ok-' + n, scope: 'user', layer, curatorId: 'human-curator',
+          organizationId: 'fixture-org', confidence: 2, content: '' };
+        rows.push(row);
+      }
+      const textBudget = limit - rows.map(memoryInjectionLine).join('\n').length;
+      for (const [index, row] of rows.entries()) {
+        row.content = '规'.repeat(Math.floor(textBudget / count) + Number(index < textBudget % count));
+        layered.push(row);
+      }
+      layered.push({ id: layer + '-overflow', scope: 'user', layer, curatorId: 'human-curator',
+        organizationId: 'fixture-org', confidence: 0, content: '多' });
+    }
+    const uncurated = { ...layered.find((row) => row.layer === 'team'), id: 'team-uncurated', curatorId: null };
+    const unauthorized = { ...layered.find((row) => row.layer === 'firm'), id: 'firm-unauthorized', organizationId: 'other-org' };
+    layered.push(uncurated, unauthorized);
+    const byLayer = applyInjectionQuota(layered, { allowsShared: (_layer, row) => row.organizationId === 'fixture-org' });
+    assert.deepEqual([...byLayer.omittedIds].sort(), ['firm-overflow', 'personal-overflow', 'team-overflow']);
+    for (const [layer, cap] of Object.entries(byLayer.layerBudgets)) {
+      assert.equal(byLayer.memories.filter((row) => row.layer === layer).map(memoryInjectionLine).join('\n').length, cap);
+    }
+    assert.ok(applyInjectionQuota(layered).memories.every((row) => row.layer === 'personal'));
+    assert.equal(quota.memories.at(-1).id, 'small');
+    assert.deepEqual(quota.omittedIds, ['fixture-7', 'fixture-8']);
+    assert.ok(Array.from(quota.memories.map(memoryInjectionLine).join('\n')).length <= 1600);
+
+    const lasting = await create({ outputId: 'lasting-method', content: '合成静态步骤', kind: 'method', method: 'citation-review' });
+    await decide(lasting, 'approve', { redacted: true });
+    const lastingSkill = await api('/experience/publish', { id: lasting.id });
+    assert.ok(existsSync(join(skillDir, lastingSkill.name, 'SKILL.md')));
+    await configure(false);
+    assert.equal((await observe(event(50))).reason, 'disabled');
+    const persistedRoot = process.env.JUSCITE_DATA_DIR;
+    const childEnv = { ...process.env, P15_TEST_DATA: persistedRoot, P15_TEST_SKILL: skillFile,
+      P15_TEST_APPROVED: approved.id, P15_TEST_REJECTED: rejected.id, P15_TEST_ACTIVE: lastingSkill.name };
+    await rig.close();
+    const code = [
+      "import assert from 'node:assert/strict';",
+      "import { existsSync } from 'node:fs';",
+      "import { join } from 'node:path';",
+      "import { absorbRig } from './probes/absorb-rig.mjs';",
+      "const rig = await absorbRig({domain:'memory'});",
+      "try {",
+      "  process.env.JUSCITE_DATA_DIR = process.env.P15_TEST_DATA;",
+      "  for (const name of ['memory','skills']) {",
+      "    const reports = await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine',name));",
+      "    assert.equal(reports[0].status,'started',JSON.stringify(reports));",
+      "  }",
+      "  assert.equal((await rig.api('/learning/observe',{action:'configure',workspaceId:'fixture',enabled:true})).reason,'docs_commit_producer_unavailable');",
+      "  assert.equal((await rig.api('/learning/observe',{workspaceId:'fixture'})).reason,'disabled');",
+      "  const { candidates } = await rig.api('/experience/candidates');",
+      "  assert.equal(candidates.find((row)=>row.id===process.env.P15_TEST_APPROVED).status,'approved');",
+      "  const rejected = candidates.find((row)=>row.id===process.env.P15_TEST_REJECTED);",
+      "  assert.equal(rejected.status,'rejected');",
+      "  assert.equal(rejected.content,undefined);",
+      "  assert.equal(existsSync(process.env.P15_TEST_SKILL),false);",
+      "  const skill = await rig.api('/resolve-turn',{prompt:'/skill:'+process.env.P15_TEST_ACTIVE},'skills-catalog');",
+      "  assert.deepEqual(skill.activeSkillIds,[process.env.P15_TEST_ACTIVE]);",
+      "  console.log('P15-W03 independent restart: same data, default disabled, decisions persisted, revoked skill absent.');",
+      "} finally { await rig.close(); }",
+    ].join('\n');
+    const codeOf = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '--eval', code], {
+        cwd: rig.repo, env: childEnv, windowsHide: true, stdio: ['ignore', 'inherit', 'inherit'],
+      });
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    assert.equal(codeOf, 0, 'independent Windows process restart');
+    console.log('P15-W03: true DSH routes, serialized CAS, explicit approval, stable snapshots, whole-line budgets, source invalidation and Skills restart verified');
+  } finally {
+    try { await rig.close(); }
+    finally {
+      for (const [i, name] of settings.entries()) {
+        if (previous[i] === undefined) delete process.env[name];
+        else process.env[name] = previous[i];
+      }
+    }
+  }
+});

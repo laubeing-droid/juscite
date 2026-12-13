@@ -15,6 +15,8 @@
     "index.js",
     "scopes.js",
     "host-adapter.js",
+    "legal-experience.js",
+    "memory-panel.js",
     "embedding-provider.js",
     "legacy-memory.js",
     "notes.js",

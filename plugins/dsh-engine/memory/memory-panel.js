@@ -278,6 +278,10 @@ async function crossHomeUpdate({ scopes, records }, kind, caseId, args) {
       await core.updateTrace(String(traceId), tracePatch ?? {}, editor);
       const written = core.kvGet(key, null);
       const legacyMerged = { ...(written?.legacy ?? meta?.legacy ?? {}) };
+      if (body !== undefined) {
+        legacyMerged.captureSource = 'confirmed';
+        legacyMerged.origin = 'manual';
+      }
       if (restore === true || disabled === false) legacyMerged.disabledAt = undefined;
       else if (disabled === true) legacyMerged.disabledAt = nowIso;
       legacyMerged.updatedAt = nowIso;

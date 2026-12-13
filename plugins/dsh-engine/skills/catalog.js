@@ -239,6 +239,7 @@ export function resolveCatalogLocations(config = {}) {
     nativeRoots: (nativeRoots.length > 0 ? nativeRoots : roots).map((root) => resolve(root)),
     userSkillRoot: resolve(userSkillRoot),
     legacySkillMd: true,
+    managedMethodRoot: config.managedMethodRoot,
     customRoot: resolve(customRoot),
     trashRoot: resolve(trashRoot),
     ...(assetsSkillRoot ? { assetsSkillRoot: resolve(assetsSkillRoot) } : {}),
@@ -664,10 +665,21 @@ async function discoverSkills(config) {
             return null
           },
         )
-        if (loaded) skills.push(loaded)
+        if (loaded && !loaded.id.startsWith('juscite-method-')) skills.push(loaded)
       }
     }
     await Promise.all(Array.from({ length: Math.min(PARALLEL_LOADS, candidates.length) }, loadWorker))
+  }
+  if (config.managedMethodRoot && existsSync(config.managedMethodRoot)) {
+    for (const entry of await readdir(config.managedMethodRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith('juscite-method-') ) continue
+      const methodPath = join(config.managedMethodRoot, entry.name)
+      const method = await loadSkillPackage(methodPath, true, 'supplemental').catch((error) => {
+        validationErrors.push({ root: methodPath, message: errorMessage(error) })
+        return null
+      })
+      if (method?.id === entry.name && method.allowedTools.length === 0 && method.assets.length === 0) skills.push(method)
+    }
   }
   // 重复 id：native 优先于 supplemental；同源重复=validation error（原
   // discoverSkills 去重契约）
@@ -879,6 +891,23 @@ function skillSearchResult(skill, score, reason) {
 // 目录 + 注入器（原 SkillCatalog / SkillInjector 类的合并移植）
 // ---------------------------------------------------------------------------
 
+export async function managedMethodActive(id, requestHeaders) {
+  if (!id.startsWith('juscite-method-')) return true
+  if (!/^juscite-method-[a-f0-9]{24}$/.test(id) || !process.env.JUSCITE_RUNTIME_URL) return false
+  try {
+    const url = new URL('/v1/dsh/plugin-api/api/juscite-memory/experience/method-authorize', process.env.JUSCITE_RUNTIME_URL)
+    if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') return false
+    const headers = { 'content-type': 'application/json' }
+    const cookie = new Headers(requestHeaders).get('cookie')
+    if (cookie) headers.cookie = cookie
+    if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+    const response = await fetch(url, { method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(3000), body: JSON.stringify({ name: id }) })
+    return response.ok && (await response.json()).allowed === true
+  } catch {
+    return false
+  }
+}
+
 export class SkillsCatalog {
   constructor(config) {
     this.config = config
@@ -968,9 +997,9 @@ export class SkillsCatalog {
   diagnostics() {
     const roots = this.roots()
     return {
-      enabled: roots.length > 0,
+      enabled: roots.length > 0 || this.skills.length > 0,
       roots,
-      skills: this.skills,
+      skills: this.skills.filter((skill) => !skill.id.startsWith('juscite-method-')),
       validationErrors: [...this.validationErrors],
     }
   }
@@ -982,7 +1011,7 @@ export class SkillsCatalog {
     const queryTerms = tokenizeForSkillMatch(query)
     // A0044（P12-W01）：隐藏技能不进 search 结果（load() 不看 hidden——显式
     // ID 仍可加载；本过滤只影响列表/检索面）。
-    const matches = this.skills.filter(skill => skill.enabled !== false && !this.hidden.has(skill.id))
+    const matches = this.skills.filter(skill => skill.enabled !== false && !this.hidden.has(skill.id) && !skill.id.startsWith('juscite-method-'))
       .map((skill) => {
         const explicit = query ? explicitSkillMention(skill, query) : undefined
         if (explicit) return skillSearchResult(skill, 1_000 + skill.priority, explicit)
@@ -1002,13 +1031,13 @@ export class SkillsCatalog {
     return matches.slice(0, limit)
   }
 
-  load(skillId, includeDisabled = false) {
+  load(skillId, includeDisabled = false, allowManaged = false) {
     const normalized = slug(skillId)
     // 插件限定 id（`server:skill`）可能从 connector 目录漏入；只收末段，绝
     // 不模糊匹配
     const terminalId = slug(skillId.split(':').filter(Boolean).at(-1) ?? '')
     return this.skills.find(
-      (candidate) => (includeDisabled || candidate.enabled !== false) && (candidate.id === normalized || candidate.id === skillId || (terminalId.length > 0 && candidate.id === terminalId)),
+      (candidate) => (includeDisabled || candidate.enabled !== false) && (allowManaged || !candidate.id.startsWith('juscite-method-')) && (candidate.id === normalized || candidate.id === skillId || (terminalId.length > 0 && candidate.id === terminalId)),
     )
   }
 
@@ -1281,7 +1310,7 @@ export class SkillsInjector {
     // 显式 load_skill 点名照常可读）；on 走原语义。非法 env 值具名抛错不静默回 on。
     const mode = injectionMode()
     if (mode === 'off') return { ...EMPTY_RESOLUTION }
-    const matches = this.matchSkills(input.prompt, input.filePaths ?? [])
+    const matches = this.matchSkills(input.prompt, input.filePaths ?? [], input.managedMethods ?? [])
     if (mode === 'dry') {
       const activations = matches.slice(0, ACTIVE_SKILL_LIMIT).map(({ skill, reason, score }) => ({ skillId: skill.id, reason, score }))
       this.lastActivations = activations
@@ -1346,11 +1375,11 @@ export class SkillsInjector {
    * 的子字串面）。关键词自动激活被 autoActivateUserSkills=true 门住；本仓配置
    * 面无此旗，忠实缺省 = SUPPLEMENTAL 仅显式（installed 技能不能在回合开始
    * 抢占内建执行器；泛关键词注入防线保持原闭位），死关键词分支不随迁。 */
-  matchSkills(prompt, filePaths) {
+  matchSkills(prompt, filePaths, managedMethods = []) {
     if (!prompt) return []
     // A0044（P12-W01）：隐藏技能不参与自动匹配（显式点名 load_skill 不受限——
     // load() 不看 hidden）。
-    const skills = this.catalog.diagnostics().skills.filter(skill => skill.enabled !== false && skill.hidden !== true)
+    const skills = [...this.catalog.diagnostics().skills, ...managedMethods].filter(skill => skill.enabled !== false && skill.hidden !== true)
     if (skills.length === 0) return []
     const lowerPrompt = prompt.toLowerCase()
     const fileTypes = fileTypesFrom(filePaths, prompt)
@@ -1687,7 +1716,8 @@ export function mountCatalogFace(ctx, service, json) {
     const id = queryOf(request).get('id') ?? ''
     if (skillsDisabledByConfig()) throw new NamedApiError('not_found', `skill ${id} not found`, 404)
     await service.catalog.ensureLoaded()
-    const skill = service.catalog.load(id, true)
+    const allowed = await managedMethodActive(id, request.headers)
+    const skill = allowed && service.catalog.load(id, true, allowed)
     if (!skill) throw new NamedApiError('not_found', `skill ${id} not found`, 404)
     return detailOf(skill)
   })
@@ -1736,7 +1766,14 @@ export function mountCatalogFace(ctx, service, json) {
   route('/resolve-turn', ['POST'], async (request) => {
     const body = (await readBody(request)) ?? {}
     await service.injector.ready()
-    return service.injector.resolveTurn({ prompt: typeof body.prompt === 'string' ? body.prompt : '', filePaths: Array.isArray(body.filePaths) ? body.filePaths : [] })
+    const prompt = typeof body.prompt === 'string' ? body.prompt : ''
+    const selected = new Set(Array.from(prompt.toLowerCase().matchAll(/(?:\$|@|\/skill:)(juscite-method-[a-f0-9]{24})\b/g), (match) => match[1]))
+    const managedMethods = []
+    for (const id of selected) {
+      const skill = service.catalog.load(id, false, true)
+      if (skill && await managedMethodActive(id, request.headers)) managedMethods.push(skill)
+    }
+    return service.injector.resolveTurn({ prompt, managedMethods, filePaths: Array.isArray(body.filePaths) ? body.filePaths : [] })
   })
 
   // 技能资源三读面（firstparty list/read/search_skill_resources 执行器重锚）。
@@ -1870,7 +1907,9 @@ export function registerCatalogTools(ctx, service) {
       // 原 mcp-server ToolError('skill_id is required') 同文案——isError 结果出线
       // （docs tools {output,isError} 宿主约定；throw 会变 500 而非 isError）
       if (!skillId) return { output: { error: 'skill_id is required' }, isError: true }
-      const skill = service.catalog.load(skillId)
+      const terminal = slug(skillId.split(':').filter(Boolean).at(-1) ?? '')
+      const allowed = await managedMethodActive(terminal)
+      const skill = allowed && service.catalog.load(skillId, false, allowed)
       if (!skill) {
         const suggestions = service.catalog.search({ query: skillId, limit: 5 }).map((candidate) => ({ id: candidate.id, name: candidate.name }))
         return {

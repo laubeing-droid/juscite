@@ -74,20 +74,25 @@ function projectRecord(trace, meta, { legacyImportedAt } = {}) {
   const legacy = meta?.legacy ?? {};
   const state = meta?.state === 'disabled' || meta?.state === 'deleted' ? meta.state : 'active';
   const revision = Number(meta?.revision ?? 0);
-  const content = String(trace?.agentText ?? trace?.userText ?? '');
+  const captured = trace?.sessionId?.startsWith('juscite-capture-');
+  const content = String(trace?.agentText || trace?.userText || '');
+  const captureSource = legacy.captureSource ?? (captured ? 'automatic' : 'legacy');
+  const sourceActor = ['confirmed', 'manual', 'explicit'].includes(captureSource) ? 'lawyer'
+    : captured ? (trace.agentText ? 'model' : 'user') : 'unknown';
   const createdAt = legacy.createdAt ?? (trace ? new Date(trace.ts).toISOString() : legacyImportedAt ?? new Date().toISOString());
   const updatedAt = legacy.updatedAt ?? createdAt;
   const record = {
     id: trace?.id ?? '',
     content,
-    scope: legacy.scope ?? 'user',
+    scope: legacy.scope ?? (captured ? 'project' : 'user'),
     category: legacy.category ?? 'other',
     recallPolicy: legacy.recallPolicy ?? 'relevant',
-    captureSource: legacy.captureSource ?? 'manual',
-    origin: legacy.origin ?? 'manual',
+    captureSource,
+    sourceActor,
+    origin: legacy.origin ?? (captured ? 'agent' : 'legacy'),
     evidence: Array.isArray(legacy.evidence) ? legacy.evidence : [],
     tags: Array.isArray(trace?.tags) ? trace.tags : [],
-    confidence: typeof legacy.confidence === 'number' ? legacy.confidence : 1,
+    confidence: typeof legacy.confidence === 'number' ? legacy.confidence : (captured ? 0 : 1),
     createdAt,
     updatedAt,
     state,
@@ -128,7 +133,7 @@ async function writeTraceForContent(core, content) {
   }
 }
 
-export function createLegacyMemoryFace({ acquire }) {
+export function createLegacyMemoryFace({ acquire, recallApproved, onRecordChanged }) {
   /** 在指定作用域 home 上跑一段互斥任务（singleflight acquire → release）。 */
   async function withScope(kind, id, task) {
     const home = resolveHomeForScope({ dir: scopeDirFor(kind, id) });
@@ -158,6 +163,10 @@ export function createLegacyMemoryFace({ acquire }) {
         const rows = await core.listTraces({ q: query || undefined, limit: 500, includeAllNamespaces: true });
         const metas = rows.map((trace) => kvAt.getMeta(core, metaKeyOf(trace.id)));
         let memories = rows.map((trace, i) => projectRecord(trace, metas[i]));
+        if (recallApproved) {
+          const allowed = await Promise.all(memories.map((record) => recallApproved(core, record)));
+          memories = memories.filter((_record, i) => allowed[i]);
+        }
         if (!includeInactive) {
           memories = memories.filter((record) => record.state === 'active');
         } else if (state && MEMORY_STATES.includes(state)) {
@@ -179,7 +188,18 @@ export function createLegacyMemoryFace({ acquire }) {
         const meta = kvAt.getMeta(core, metaKeyOf(trace.id));
         const state = meta?.state === 'disabled' || meta?.state === 'deleted' ? meta.state : 'active';
         if (!includeInactive && state !== 'active') return null;
-        return projectRecord(trace, meta);
+        const record = projectRecord(trace, meta);
+        return !recallApproved || await recallApproved(core, record) ? record : null;
+      });
+    },
+
+    async findCandidateRecord(sourceKey) {
+      return withScope('personal', undefined, async (core) => {
+        for (const trace of await core.listTraces({ limit: 10000, includeAllNamespaces: true })) {
+          const meta = kvAt.getMeta(core, metaKeyOf(trace.id));
+          if (meta?.legacy?.evidence?.some((item) => item.sourceKey === sourceKey)) return projectRecord(trace, meta);
+        }
+        return null;
       });
     },
 
@@ -220,7 +240,7 @@ export function createLegacyMemoryFace({ acquire }) {
         if (!body.trim()) throw new MemoryScopeError('invalid_argument', '记忆正文不能为空', 400);
         assertMemoryContentHasNoSecrets(body);
       }
-      return withScope('personal', undefined, async (core) => {
+      const result = await withScope('personal', undefined, async (core) => {
         const key = metaKeyOf(String(traceId));
         const meta = kvAt.getMeta(core, key);
         const currentRevision = Number(meta?.revision ?? 0);
@@ -280,6 +300,8 @@ export function createLegacyMemoryFace({ acquire }) {
         const trace = await core.getTrace(String(traceId), undefined, { includeInactive: true });
         return projectRecord(trace, authoritative);
       });
+      await onRecordChanged?.(String(traceId));
+      return result;
     },
 
     /**
@@ -291,7 +313,7 @@ export function createLegacyMemoryFace({ acquire }) {
       if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) {
         throw new MemoryScopeError('invalid_argument', 'expectedRevision 须为非负整数', 400);
       }
-      return withScope('personal', undefined, async (core) => {
+      const result = await withScope('personal', undefined, async (core) => {
         const key = metaKeyOf(String(traceId));
         const meta = kvAt.getMeta(core, key);
         const currentRevision = Number(meta?.revision ?? 0);
@@ -312,6 +334,8 @@ export function createLegacyMemoryFace({ acquire }) {
         });
         return { id: String(traceId), deleted: true, purged: false };
       });
+      await onRecordChanged?.(String(traceId));
+      return result;
     },
 
     /** 导入状态查询：某 legacyId 是否已导入（幂等键命中）。 */

@@ -15,6 +15,8 @@
  * @module @juscite/dsh-memory/embedding-provider
  */
 
+export const DENSE_MODEL_ID = 'aapot/bge-m3-onnx@76a603396f5eb9f03ed51bbab8f4893fcea7b2fe';
+export const DENSE_DIMENSIONS = 1024;
 const DENSE_ROUTE = '/v1/dsh/plugin-api/api/juscite-knowledge/embedding/dense';
 
 export function createLocalEmbeddingProvider({ getHeaders } = {}) {
@@ -79,9 +81,16 @@ async function denseRequest(body, requestHeaders, signal) {
       : null;
     throw new Error(`memory_embedding_dense_unavailable: dense 路由 HTTP ${response.status}${message ? `（${message}）` : ''}`);
   }
-  const vectors = payload?.vectors;
+  if (payload?.modelId !== DENSE_MODEL_ID || payload.dimensions !== DENSE_DIMENSIONS) {
+    throw new Error('memory_embedding_space_mismatch: dense 模型或维度与当前索引不兼容');
+  }
+  const vectors = payload.vectors;
   if (!Array.isArray(vectors) || vectors.length !== body.texts.length) {
     throw new Error('memory_embedding_dense_malformed: dense 路由响应缺 vectors 或条数不符');
   }
-  return vectors.map((vector) => (Array.isArray(vector) ? vector.map(Number) : []));
+  if (vectors.some((vector) => !Array.isArray(vector) || vector.length !== DENSE_DIMENSIONS
+    || vector.some((value) => !Number.isFinite(value)))) {
+    throw new Error('memory_embedding_dense_malformed: dense 向量形状不匹配');
+  }
+  return vectors;
 }

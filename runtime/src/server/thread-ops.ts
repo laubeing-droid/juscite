@@ -550,8 +550,6 @@ export async function compactThread(
     bus.emit(threadId, 'compaction_completed', { ...response });
     return response;
   }
-  bus.emit(threadId, 'compaction_started', {});
-
   // item 数切尾 → 外扩到完整回合边界（工具请求与结果不拆开；queued/running
   // 的 items 已被 history 过滤排除）
   const headByItems = keepRecent === 0 ? history : history.slice(0, history.length - keepRecent);
@@ -572,6 +570,7 @@ export async function compactThread(
     return response;
   }
 
+  bus.emit(threadId, 'compaction_started', {});
   const replacedTokens = estimateItems(head);
   const sourceDigest = computeShortHash(stableStringify(head.map(compactionDigestShape)));
   const digestMarker = `<juscite:tool_digest sha256="${sourceDigest.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;

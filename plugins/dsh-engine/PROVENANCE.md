@@ -3323,3 +3323,10 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 
 - doc-bridge 0.7.0（af35c33d57f2d559584040d1ab7b68596a7ed8c4）两件布局/连线原件的来源、唯一类型适配、AGPL-3.0-only 全文与原 NOTICE 见 workspace/upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/SOURCE.md 及同目录许可原件。
 - workspace/client/ConversationBranches.tsx 使用 Juscite 宿主 React、真实线程关系与现有切线程回调构建交互。来源端画布事件总线未引入。
+
+## P15-W03 记忆经验审核与注入
+
+- MemTensor/MemOS `apps/memos-local-plugin` @ `3a16e5fe3048a209f722806f4123fa2e533588fd` 原件延续 P15-W01。沿用仓根 Apache-2.0 正本及原子包 MIT 声明，出处见 `memory/SOURCE.md`。
+- `core/memory/l2/l2.ts`、`core/memory/l3/l3.ts`、`core/skill/skill.ts` 在原持久化缝点复核来源快照；复用原 `core/storage/repos/kv.ts`，在 `core/pipeline/memory-core.ts` 对 Juscite 装配。原轻量态照旧，Juscite 没有权威版本的高级派生来源按闭合处理。
+- 本仓 `cases/leads.js` 回环运输段 → `memory/legal-experience.js`。Skills 使用现安装和撤销路径，点名受管方法时由 Memory 的现角色与来源记录裁定授权。
+- 打包形态由 `packaging/scripts/repack-lite.mjs`、`packaging/scripts/b9x-repack.mjs` 镜像插件池至 `juscite/plugins/dsh-engine`。W03 runtime 验收加载候选 vendor 的实际 dist；安装包实跑不在本轮候选验收。

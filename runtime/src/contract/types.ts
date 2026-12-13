@@ -390,6 +390,8 @@ export const ERROR_CODES = [
   // 插件缺席=503 memory_plugin_unavailable；编辑版本不等=409 memory_revision_conflict。
   'memory_plugin_unavailable',
   'memory_revision_conflict',
+  'confirmation_required',
+  'automatic_capture_disabled',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -433,6 +435,8 @@ export const STATUS_OF_CODE: Record<ErrorCode, number> = {
   // P15-W01：插件缺席 503 / 编辑版本冲突 409（conflict 族）。
   memory_plugin_unavailable: 503,
   memory_revision_conflict: 409,
+  confirmation_required: 400,
+  automatic_capture_disabled: 400,
 };
 
 // 【批6-04（issue #18）H3 退役注记：WorkspaceStatus 接口（GET /v1/workspace/

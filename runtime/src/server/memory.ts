@@ -230,6 +230,8 @@ export async function deleteMemoryFace(
 export async function memoryDiagnosticsFace(
   forwarder: MemoryPluginForwarder | undefined,
   store: FileMemoryStore | undefined,
+  threadId?: string,
+  turnId?: string,
 ): Promise<MemoryDiagnostics> {
   // P15-W01：取 memory 插件真实状态（P status 路由）；lastInjectedIds 仍来自
   // 本进程注入槽的记录源（store.setLastInjected 时点不变）。插件缺席 = 具名 503，
@@ -238,7 +240,7 @@ export async function memoryDiagnosticsFace(
   const result = await forwarder.forward('status', { method: 'GET' });
   if (!result) throw pluginMissing();
   if (result.status !== 200 || result.body?.available !== true) memoryPluginError(result.status, result.body);
-  const lastInjected = store ? (await store.diagnostics()).lastInjectedIds : [];
+  const lastInjected = store?.getLastInjected(threadId, turnId) ?? [];
   return {
     enabled: result.body.enabled === true,
     rootDir: String(result.body.rootDir ?? ''),

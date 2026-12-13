@@ -19,10 +19,11 @@
 import { bootstrapMemoryCore } from './upstream/MemOS/dist/core/pipeline/memory-core.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { createScopedCoreResolver } from './scopes.js';
-import { createLocalEmbeddingProvider } from './embedding-provider.js';
+import { createLocalEmbeddingProvider, DENSE_DIMENSIONS, DENSE_MODEL_ID } from './embedding-provider.js';
 import { createMemoryHostAdapter } from './host-adapter.js';
 import { createNotesFace } from './notes.js';
 import { mountMemoryPanel } from './memory-panel.js';
+import { createLegalExperience, mountLegalExperience } from './legal-experience.js';
 
 /** Stable plugin name（cordis.patch.yml 行 id=juscite-memory 对应）。 */
 export const name = '@juscite/dsh-memory';
@@ -48,7 +49,8 @@ export async function apply(ctx, config) {
       autoRecovery: false,
       initLogging: false,
       embeddingProvider,
-      embeddingDimensions: 1024,
+      embeddingDimensions: DENSE_DIMENSIONS,
+      embeddingModelId: DENSE_MODEL_ID,
     }),
     onIdle: async (core) => {
       // 最后在途操作结束后不保闲置 Core，按原 shutdown 收口（含 15s flush grace / 4s abort wait）。
@@ -62,13 +64,17 @@ export async function apply(ctx, config) {
     delMeta: (core, key) => core.kvDel(key),
   };
 
+  let experience;
   const adapter = createMemoryHostAdapter({
     acquire: resolver.acquire,
     kvAt,
+    recallApproved: (...args) => experience.recallApproved(...args),
+    onRecordChanged: (id) => experience.withdrawStaleMethods(id),
     onCaptureError: (error) => {
       console.error(`[juscite-memory-capture] ${error instanceof Error ? error.message : String(error)}`);
     },
   });
+  ctx.on('compaction_started', (_event, threadId) => adapter.invalidateSnapshot(threadId));
   const notes = createNotesFace({ acquire: resolver.acquire, kvAt });
 
   for (const route of adapter.routes) {
@@ -78,6 +84,10 @@ export async function apply(ctx, config) {
   // P15-W02：面板页面向（审计视图/动作代理/三作用域列表/绑定读与解绑）——
   // 在 P15-W01 基础路由之后合入，除此之外不改原装配。
   mountMemoryPanel(ctx, { scopes: resolver, records: adapter.legacy });
+  experience = createLegalExperience({ scopes: resolver, records: adapter.legacy });
+  const fixture = config?.syntheticFormatObservations === true && process.env.JUSCITE_SKIP_LOCAL_ENV === '1'
+    && process.env.JUSCITE_RUNTIME_TOKEN === 'synthetic-abs';
+  mountLegalExperience(ctx, experience, fixture);
 
   const tools = [
     defineTool({

@@ -119,3 +119,32 @@ export function createScopedCoreResolver({ bootstrap, onIdle }) {
 }
 
 export { FOREGROUND_DEADLINE_MS };
+
+// Augment retrieval's existing per-tier count caps with a budget for the whole line.
+const LAYER_BUDGETS = Object.freeze({ personal: 1600, team: 900, firm: 700 });
+const SINGLE_DIRECT_MAX = 200;
+
+export function memoryInjectionLine(record) {
+  return `- [${record.id}] (${record.scope}) ${record.content}`;
+}
+
+export function applyInjectionQuota(hits, audience = {}) {
+  const memories = [];
+  const omittedIds = [];
+  const used = { personal: 0, team: 0, firm: 0 };
+  // audience is supplied by trusted host authorization, never from request JSON.
+  const sorted = [...hits].sort((a, b) => b.confidence - a.confidence || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const record of sorted) {
+    const layer = record.layer ?? 'personal';
+    if (!Object.hasOwn(LAYER_BUDGETS, layer)) continue;
+    if (layer !== 'personal' && (!record.curatorId || !record.organizationId || audience.allowsShared?.(layer, record) !== true)) continue;
+    const size = Array.from(memoryInjectionLine(record)).length + Number(used[layer] > 0);
+    if (Array.from(record.content).length > SINGLE_DIRECT_MAX || used[layer] + size > LAYER_BUDGETS[layer]) {
+      omittedIds.push(record.id);
+      continue;
+    }
+    used[layer] += size;
+    memories.push(record);
+  }
+  return { memories, omittedIds, layerBudgets: LAYER_BUDGETS };
+}

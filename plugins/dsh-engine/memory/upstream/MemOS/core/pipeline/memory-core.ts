@@ -201,6 +201,7 @@ export interface BootstrapOptions {
   embeddingProvider?: import("../embedding/types.js").EmbeddingProvider | null;
   /** [juscite] P15-W01：传入 embeddingProvider 时的向量维度（固定 1024）。 */
   embeddingDimensions?: number;
+  embeddingModelId?: string;
 }
 
 export interface BootstrapResult {
@@ -377,6 +378,7 @@ export async function bootstrapMemoryCoreFull(
       embedder = createEmbedderWithProvider(
         {
           ...(config.embedding as object),
+          model: options.embeddingModelId ?? config.embedding.model,
           dimensions: options.embeddingDimensions ?? 1024,
           onError: (d: { provider: string; model: string; message: string; code?: string; at?: number }) =>
             recordSystemError("embedding", d),
@@ -586,6 +588,7 @@ export async function bootstrapMemoryCoreFull(
     namespace,
     now: options.now,
   };
+  if (options.agent === "juscite") repos.kv.set("juscite.memory.derivation.guard", true);
   const handle = createPipeline(deps);
 
   const core = createMemoryCore(handle, home, options.pkgVersion ?? "dev", {
