@@ -453,7 +453,10 @@ section('P14-W71', '知识库小口：语料库投票反馈与 sink 受权写契
 
     // ── 预期4（契约：写面必审批；读 auto 直行、untrusted 下仍 park；无 sink/grant 新授权面）──
     const decls = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-knowledge');
-    assert.deepEqual(decls.map((d) => d.name).sort(), ['knowledge_ingest', 'knowledge_list_pages', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_search', 'knowledge_status'], '工具目录=六件闭集（无 knowledge_sink/grant/expire-due）');
+    assert.deepEqual(decls.map((d) => d.name).sort(), ['knowledge_ingest', 'knowledge_list_pages', 'knowledge_materials_search', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_search', 'knowledge_status'], '工具目录=七件闭集（无 knowledge_sink/grant/expire-due）');
+    const search = decls.find(d => d.name === 'knowledge_materials_search')
+    assert.equal(search.policy, 'auto')
+    await assert.rejects(rig.tool('knowledge_materials_search', { query: '合成', scope: 'all' }, 'juscite.bridge.juscite-knowledge'), /materials_scope_requires_user/)
     const policyOf = Object.fromEntries(decls.map((d) => [d.name, d.policy]));
     assert.deepEqual(
       { knowledge_ingest: policyOf.knowledge_ingest, knowledge_migrate: policyOf.knowledge_migrate,
@@ -631,7 +634,7 @@ section('P14-W64', '定时任务文本建单入口（claw:task:create-from-text�
 
     // ── 通道接线静态断言：ipc.ts 薄转发在位、channels.ts 通道已声明 ──
     const ipcSource = readFileSync(join(rig.repo, 'shell-source/src/main/ipc.ts'), 'utf8');
-    assert.ok(ipcSource.includes("put('claw:task:create-from-text', proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/jobs/prepare-from-text'))"), 'ipc.ts registers the thin proxy for the dead channel');
+    assert.ok(ipcSource.includes("put('claw:task:create-from-text', (payload) => proxy('POST', '/v1/dsh/plugin-api/api/juscite-schedule-links/jobs/prepare-from-text')(payload))"), 'ipc.ts registers the thin proxy for the dead channel');
     const channelsSource = readFileSync(join(rig.repo, 'shell-source/src/shared/channels.ts'), 'utf8');
     assert.ok(channelsSource.includes("'claw:task:create-from-text'"), 'channel stays declared in INVOKE_CHANNELS');
 
@@ -649,3 +652,178 @@ section('P14-W64', '定时任务文本建单入口（claw:task:create-from-text�
     await rig.close();
   }
 });
+
+
+section('P14-W02','个人账户、团队角色、对象权限、API 密钥和策略隔离',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {existsSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {sendDshPluginResponse}=await import('../runtime/dist/server/http-server.js')
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',async extra(req,res,url,current){
+    // 默认夹具刻意不转发凭据。只在本段本机回环中透传合成登录 cookie 和 key。
+    const route=current().connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''))
+    if(!route)return false
+    const chunks=[]
+    for await (const chunk of req) chunks.push(chunk)
+    const headers=new Headers()
+    for(const name of ['cookie','x-api-key','content-type','origin'])if(req.headers[name])headers.set(name,req.headers[name])
+    const body=chunks.length?Buffer.concat(chunks):undefined
+    await sendDshPluginResponse(res,await route.fetch(new Request(url,{method:req.method,headers,body})))
+    return true
+  }})
+  try {
+    const file=join(rig.root,'runtime','modules','team-access.sqlite')
+    const call=async(path,body,cookie='',status=200,key)=>{
+      const response=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-workspace/'+path,{
+        headers:{cookie,'content-type':'application/json',...(key===undefined?{}:{'x-api-key':key})},
+        method:body?'POST':'GET',body:body?JSON.stringify(body):undefined})
+      const result=await response.json()
+      assert.equal(response.status,status,path+' '+(result.error||result.code||result.message||''))
+      return {...result,cookie:response.headers.get('set-cookie')?.split(';')[0]}
+    }
+    const credentials=username=>({username,password:'synthetic-pass-'+username,confirmPassword:'synthetic-pass-'+username})
+    const login=async username=>(await call('access/login',credentials(username))).cookie
+    const step=(username,cookie)=>call('access/step-up',{currentPassword:credentials(username).password},cookie)
+    const owner=(await call('access/setup',credentials('chief'))).cookie
+    await call('team/prefs',null,owner,404)
+    assert.equal(existsSync(file),false)
+    await call('team/members',null,'',401)
+    const enable=()=>call('team/enable',{email:'chief@example.invalid'},owner)
+    await call('team/enable',{email:'chief@example.invalid'},owner,403)
+    await step('chief',owner)
+    const {organizationId}=await enable()
+    await call('team/enable',{email:'chief@example.invalid'},owner,409)
+    const add=(name,role)=>call('team/members',{...credentials(name),email:name+'@example.invalid',role,displayName:name,action:'register'},owner)
+    const guest=await add('guest','member'),admin=await add('admin','admin')
+    const a=await login('guest'),b=await login('admin')
+    const prefs=await call('team/prefs',null,owner)
+    assert.equal(prefs.role,'owner')
+    assert.equal((await call('team/prefs',null,a)).principalId,guest.id)
+    assert.equal((await call('team/scope',{scope:'personal'},b)).principalId,admin.id)
+    await call('team/scope',{scope:'personal',principalId:admin.id},a,403)
+    await call('team/scope',{scope:'team',organizationId:'foreign'},a,404)
+    const role=(principalId,role,cookie,status=200)=>call('team/members',{action:'role',principalId,role},cookie,status)
+    await role(prefs.principalId,'admin',owner,409)
+    await role(prefs.principalId,'admin',b,403)
+    await role(admin.id,'owner',b,403)
+    await role(admin.id,'member',a,403)
+    const resourceId='same-id',object=kind=>({kind,resourceId})
+    const check=(kind,action,cookie,status=200,key)=>call('team/authorize',{...object(kind),action,createdBy:admin.id},cookie,status,key)
+    const grant=(kind,role,principalId=guest.id,cookie=owner,status=200)=>call('team/grants',
+      {...object(kind),action:role?'grant':'revoke',principalId,role},cookie,status)
+    for(const kind of ['case','document','skill','calendar','mailbox','invoicePool','questionnaire']) {
+      await call('team/grants',{...object(kind),action:'register'},owner)
+      await check(kind,'read',a,404)
+    }
+    await call('team/grants',{...object('chat'),caseId:resourceId,action:'register'},owner)
+    const req=await call('team/access-requests',{...object('case'),action:'request'},a)
+    for (const invalid of [null,'deny','bogus'])
+      await call('team/access-requests',{action:'approve',id:req.id,role:invalid},owner,400)
+    await call('team/grants',{...object('case'),action:'grant',principalId:guest.id,role:null},owner,400)
+    await call('team/access-requests',{action:'approve',id:req.id,role:'viewer'},owner)
+    await call('team/access-requests',{action:'approve',id:req.id,role:'editor'},owner,404)
+    await check('case','read',a)
+    await check('case','write',a,404)
+    await check('chat','read',a)
+    await grant('chat','editor',guest.id,owner,409)
+    await check('document','read',a,404)
+    await grant('case','editor')
+    await check('chat','write',a)
+    await grant('case','owner',guest.id,a,404)
+    await check('case','export',a,404)
+    const policy=allowMemberExports=>({allowMemberExports,allowMemberDeletes:false})
+    await call('team/policy',policy(true),b,403)
+    await call('team/prefs',{model:'synthetic-model'},b)
+    assert.equal((await call('team/prefs',null,a)).model,'synthetic-model')
+    await call('team/policy',policy(true),owner)
+    await check('case','export',a)
+    await call('team/policy',policy(false),owner)
+    await check('case','export',a,404)
+    const keyInput={action:'create',...object('case'),actions:['read'],expiresAt:Date.now()+60000}
+    const key=await call('team/api-keys',keyInput,a)
+    assert.ok(key.secret.startsWith('jw_'))
+    assert.equal(JSON.stringify(await call('team/api-keys',null,a)).includes(key.secret),false)
+    await check('case','read','',200,key.secret)
+    await check('case','write',owner,404,key.secret)
+    await check('document','read',owner,404,key.secret)
+    await check('case','read',owner,401,'invalid')
+    await grant('case',null)
+    await check('chat','read',a,404)
+    await check('case','read',a,404,key.secret)
+    await call('team/api-keys',{action:'revoke',id:key.id},a)
+    await check('case','read',owner,401,key.secret)
+    const group=await call('team/groups',{action:'create',name:'合成组'},owner)
+    await call('team/groups',{action:'add',groupId:group.id,principalId:guest.id},owner)
+    await grant('calendar','viewer',group.id)
+    await check('calendar','read',a)
+    await check('calendar','write',a,404)
+    await call('team/groups',{action:'remove',groupId:group.id,principalId:guest.id},owner)
+    await check('calendar','read',a,404)
+    const email='third@example.invalid'
+    const inv=await call('team/invites',{email,role:'member',action:'create'},b)
+    const renewed=await call('team/invites',{inviteId:inv.inviteId,action:'resend'},b)
+    const details={email,...credentials('third'),displayName:'第三人'}
+    const accept=(invite,status=200)=>call('team/invites/accept',{...details,...invite},'',status)
+    await accept(inv,403)
+    await accept({...renewed,email:'wrong@example.invalid'},403)
+    const joined=await accept(renewed)
+    assert.equal((await accept(renewed)).id,joined.id)
+    const events=(await call('team/audit',null,owner)).events
+    assert.equal(JSON.stringify(events).includes(key.secret),false)
+    assert.ok(events.some(row=>row.actor===guest.id && row.action==='authorize' && row.result==='denied'))
+    const db=new DatabaseSync(file)
+    try {
+      db.exec("CREATE TRIGGER test_failure BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'synthetic'); END")
+      await call('team/invites',{email:'failed@example.invalid',role:'member',action:'create'},owner,503)
+      assert.equal(db.prepare("SELECT count(*) n FROM invites WHERE emailNorm='failed@example.invalid'").get().n,0)
+      db.exec("DROP TRIGGER test_failure")
+    } finally { db.close() }
+    await call('team/members',{action:'disable',principalId:guest.id},owner)
+    await call('team/grants',null,a,401)
+    await call('access/login',credentials('guest'),'',401)
+    await role(admin.id,'owner',owner)
+    const competing=await Promise.allSettled([role(admin.id,'member',owner),role(prefs.principalId,'member',b)])
+    assert.equal(competing.filter(r=>r.status==='fulfilled').length,1)
+    await rig.reopen()
+    await call('team/prefs',null,b,401)
+    const fresh=await call('team/prefs',null,await login('chief'))
+    assert.equal(fresh.model,'synthetic-model')
+    assert.equal(fresh.organizationId,organizationId)
+    assert.equal(fresh.allowMemberExports,false)
+    const {createHttpServer,teamDelegateFor}=await import('../runtime/dist/server/http-server.js')
+    const token='synthetic-local-'+organizationId
+    const runtime=createHttpServer({
+      config:{host:'127.0.0.1',port:0,dataDir:rig.root,insecure:false,token,startedAt:new Date()},
+      store:rig.store,bus:rig.bus,servedModel:'synthetic',
+      teamDelegate:teamDelegateFor(path=>rig.host.connectionFetchResolve(path))
+    })
+    await new Promise((resolve,reject)=>runtime.once('error',reject).listen(0,'127.0.0.1',resolve))
+    try {
+      const base='http://127.0.0.1:'+runtime.address().port
+      const endpoint=base+'/api/juscite-workspace/team/'
+      const current=await login('chief')
+      for(const path of ['/v1/threads','/v1/threads/test/events','/v1/dsh/plugin-api/api/juscite-workspace/team/prefs']){
+        const response=await fetch(base+path,{headers:{cookie:current}})
+        assert.equal(response.status,401)
+        assert.ok(!(await response.text()).includes(token))
+      }
+      assert.equal((await fetch(endpoint+'members')).status,401)
+      const response=await fetch(endpoint+'prefs',{headers:{cookie:current}})
+      assert.equal(response.status,200)
+      assert.equal((await response.json()).organizationId,organizationId)
+      assert.equal((await fetch(endpoint+'prefs',{headers:{cookie:current,'x-api-key':'bad'}})).status,401)
+      assert.equal((await fetch(endpoint+'policy',{method:'POST',body:'{}',headers:{cookie:current,'content-type':'application/json',origin:'https://other.invalid'}})).status,403)
+      const direct=await fetch(endpoint+'login',{method:'POST',body:JSON.stringify(credentials('chief')),headers:{'content-type':'application/json'}})
+      assert.equal(direct.status,200)
+      assert.match(direct.headers.get('set-cookie'),/HttpOnly/)
+      assert.ok(!(await direct.text()).includes(token))
+      await rig.host.disposeAllAsync()
+      assert.equal((await fetch(endpoint+'members',{headers:{cookie:current}})).status,503)
+    } finally {
+      runtime.closeAllConnections()
+      await new Promise(resolve=>runtime.close(resolve))
+    }
+  } finally {await rig.close()}
+})

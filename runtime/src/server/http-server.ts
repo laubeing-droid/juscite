@@ -127,6 +127,7 @@ export interface RuntimeContext {
   modelConcurrencyProbe?: (count: number, signal: AbortSignal) => Promise<import('../delegate/model-probe.js').ModelProbeResult>;
   /** Optional owner policy, after transport authentication and before business/SSE dispatch. */
   authorizeRequest?: (request: IncomingMessage) => Promise<Response | undefined>;
+  teamDelegate?: (request: IncomingMessage, url: URL) => Promise<Response>;
   config: ServerConfig;
   /** The one model this runtime actually serves (resolved provider model). */
   servedModel: string;
@@ -438,6 +439,27 @@ export function isAllowedHost(ctx: RuntimeContext, headers: IncomingMessage['hea
 }
 
 const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
+
+export function teamDelegateFor(
+  resolveTeam: (path: string) => { fetch: (request: Request) => unknown } | undefined,
+): NonNullable<RuntimeContext['teamDelegate']> {
+  return async (request, url) => {
+    const method = request.method ?? 'GET';
+    if (method !== 'GET' && method !== 'POST') return Response.json({ ok: false, code: 'team_method_not_allowed' }, { status: 405 });
+    const route = resolveTeam(url.pathname);
+    if (!route) return Response.json({ ok: false, code: 'team_unavailable' }, { status: 503 });
+    const headers = new Headers();
+    for (const name of ['content-type', 'cookie', 'x-api-key', 'origin', 'sec-fetch-site']) {
+      const value = request.headers[name];
+      if (typeof value === 'string') headers.set(name, value);
+    }
+    const body = method === 'POST' ? (await readBodyWithPolicy(request,
+      { maxBytes: 65536, idleTimeoutMs: 30000, allowTransferEncoding: false })).toString('utf8') : undefined;
+    const response = await route.fetch(new Request('http://' + request.headers.host + url.pathname + url.search,
+      { method, headers, body }));
+    return response instanceof Response ? response : Response.json({ ok: false, code: 'team_unavailable' }, { status: 503 });
+  };
+}
 
 export function createHttpServer(ctx: RuntimeContext): Server {
   const router = new Router();
@@ -843,6 +865,11 @@ async function handle(ctx: RuntimeContext, router: Router, req: IncomingMessage,
   // /health is unauthenticated; body shape is asserted by the shell
   if (url.pathname === '/health') {
     sendJson(res, 200, { status: 'ok', service: 'juscite', mode: 'serve' });
+    return;
+  }
+
+  if (ctx.teamDelegate && url.pathname.startsWith('/api/juscite-workspace/team/')) {
+    await sendDshPluginResponse(res, await ctx.teamDelegate(req, url));
     return;
   }
 

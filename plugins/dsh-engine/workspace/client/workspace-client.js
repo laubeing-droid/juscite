@@ -246,7 +246,120 @@ import { Recording } from './voice/audio.ts'
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(WebSearchPanel), h(CommandPermissions), h(AccessPanel))
+      h(DisplayPreferences), h(WebSearchPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel))
+  }
+  function TeamPanel() {
+    const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+    const [once,setOnce]=useState(''),[audit,setAudit]=useState([]),[models,setModels]=useState([])
+    const [target,setTarget]=useState({kind:'case',resourceId:''}),[acl,setAcl]=useState(null)
+    const call=(path,body)=>homeRequest('juscite-workspace/team/'+path,body)
+    async function reload(){
+      const status=await access('status')
+      if(!status.authenticated){setData(null);setOnce('');setAudit([]);return}
+      const prefs=await call('prefs').catch(error=>{
+        if(error.code==='team_not_configured'||error.payload?.error?.code==='team_not_configured')return null
+        throw error
+      })
+      if(!prefs){setData({disabled:true});return}
+      const admin=['owner','admin'].includes(prefs.role)
+      const [{members},{requests},{keys},{invites},{events},{resources},{groups}]=await Promise.all([
+        call('members'),call('access-requests'),call('api-keys'),admin?call('invites'):{invites:[]},
+        admin?call('audit'):{events:[]},call('grants'),admin?call('groups'):{groups:[]},
+      ])
+      setData({prefs,admin,members,requests,keys,invites,resources,groups})
+      setAudit(events)
+      if(admin){
+        const res=await window.dsGui.runtimeRequest('/v1/runtime/models','GET')
+        const catalog=res.ok?JSON.parse(res.body):{}
+        setModels((catalog.providers??[]).flatMap(p=>p.models.map(id=>p.id+'/'+id)))
+      }
+    }
+    async function perform(fn){
+      setBusy(true);setMessage('');setOnce('');setAcl(null)
+      try{await fn()}catch(error){setMessage(error.message)}finally{setBusy(false)}
+    }
+    useEffect(()=>{
+      const clear=()=>{setData(null);setOnce('');setAudit([]);setAcl(null)}
+      window.addEventListener(accessExpiredEvent,clear)
+      return ()=>window.removeEventListener(accessExpiredEvent,clear)
+    },[])
+    const submit=(path,body)=>perform(async()=>{
+      const value=await call(path,body)
+      if(value.secret)setOnce(value.secret)
+      if(value.token)setOnce(JSON.stringify({organizationId:value.organizationId,inviteId:value.inviteId,token:value.token,expiresAt:value.expiresAt}))
+      await reload()
+      setMessage(value.token?'邀请待手动投递，请通过安全渠道交给指定收件人。':'已保存')
+    })
+    const button=(text,fn)=>h('button',{type:'button',style:control,onClick:fn,disabled:busy},text)
+    const field=(name,label,type='text')=>h('label',null,label,h('input',{name,type,required:true,style:control,autoComplete:type==='password'?'new-password':'off'}))
+    const select=(name,items,initial,onChange)=>h('select',{name,defaultValue:initial,onChange,style:control,'aria-label':name},
+      items.map(([value,label])=>h('option',{key:value,value},label)))
+    const form=(title,fn,...children)=>h('form',{style:{display:'flex',gap:8,alignItems:'end',flexWrap:'wrap',marginBlock:10},
+      onSubmit:e=>{e.preventDefault();const form=e.currentTarget;fn(Object.fromEntries(new FormData(form)));form.reset()}},
+      ...children,h('button',{type:'submit',style:control,disabled:busy},title))
+    const roles=[['member','成员'],['admin','管理员'],['owner','所有者']]
+    const rights=[['viewer','只读'],['editor','编辑'],['owner','管理授权'],['deny','拒绝']]
+    const {admin,prefs,members,requests,invites,resources,groups,keys}=data??{}
+    const owner=prefs?.role==='owner'
+    const enrollment=[field('displayName','姓名'),field('email','邮箱','email'),field('username','登录名'),
+      field('password','口令','password'),field('confirmPassword','确认口令','password')]
+    const current=members?.filter(m=>!m.disabledAt).map(m=>[m.id,m.displayName])??[]
+    const kinds=[['case','案件'],['document','文书'],['chat','会话'],['skill','技能'],['tabular_review','表格审查'],
+      ['questionnaire','问卷'],['calendar','日历'],['mailbox','邮箱'],['invoicePool','票据池'],['schedule-link','日程链接'],['calc','计算']]
+    return h('section',{'aria-label':'团队协作',style:{marginTop:24}},
+      h('h3',null,'团队协作'),button('查看或刷新团队',()=>perform(reload)),
+      message&&h('p',{role:'status'},message),
+      once&&h('div',null,h('strong',null,'仅本次显示，请立即妥善保存'),h('textarea',{value:once,readOnly:true,onFocus:e=>e.target.select()}),button('隐藏',()=>setOnce(''))),
+      !data&&h('p',null,'请先登录访问保护账户，再查看团队。'),
+      data?.disabled&&h('div',null,h('p',null,'未启用团队协作。请先在访问保护中完成身份复核。'),
+        form('启用本机团队',values=>submit('enable',values),field('email','所有者邮箱','email'))),
+      prefs&&h('fieldset',{disabled:busy},
+        h('legend',null,roles.find(([id])=>id===prefs.role)?.[1]+' · 团队成员'),
+        members.map(m=>h('div',{key:m.id},m.displayName+' · '+m.emailNorm+' ',
+          m.disabledAt?'已停用':admin?select('role',roles,m.role,e=>submit('members',{action:'role',principalId:m.id,role:e.target.value})):m.role,
+          admin&&m.id!==prefs.principalId&&button(m.disabledAt?'重新启用':'停用',()=>submit('members',{action:m.disabledAt?'enable':'disable',principalId:m.id})))),
+        owner&&form('登记账户',v=>submit('members',{...v,action:'register'}),...enrollment,select('role',roles)),
+        h('details',null,h('summary',null,'接受团队邀请'),
+          form('核对邀请并加入',v=>{
+            try {
+              const {token,organizationId,inviteId}=JSON.parse(v.invite)
+              submit('invites/accept',{...v,token,organizationId,inviteId})
+            } catch {setMessage('请粘贴完整的邀请材料。')}
+          },field('invite','邀请材料'),...enrollment)),
+        admin&&form('生成邀请',v=>submit('invites',{...v,action:'create'}),field('email','收件邮箱','email'),select('role',roles.slice(0,owner?2:1))),
+        invites.map(i=>h('p',{key:i.id},i.emailNorm+' · '+(i.status==='pending'?'待投递或待确认':i.status)+' · 到期 '+new Date(i.expiresAt).toLocaleString(),
+          i.status==='pending'&&button('重发材料',()=>submit('invites',{action:'resend',inviteId:i.id})),
+          i.status==='pending'&&button('撤销',()=>submit('invites',{action:'revoke',inviteId:i.id})))),
+        owner&&form('建立组',v=>submit('groups',{...v,action:'create'}),field('name','组名')),
+        owner&&groups.length>0&&form('更新组员',v=>submit('groups',v),select('groupId',groups.map(g=>[g.id,g.name])),select('principalId',current),select('action',[['add','加入'],['remove','移除']])) ,
+        h('h4',null,'对象授权'),
+        select('kind',kinds,target.kind,e=>{setTarget({...target,kind:e.target.value});setAcl(null)}),
+        h('input',{placeholder:'资源 ID',value:target.resourceId,style:control,onChange:e=>{setTarget({...target,resourceId:e.target.value});setAcl(null)}}),
+        owner&&button('登记独立对象',()=>submit('grants',{...target,action:'register'})),
+        button('申请访问',()=>submit('access-requests',{...target,action:'request'})),
+        button('查看授权',()=>perform(async()=>setAcl(await call('grants?'+new URLSearchParams(target))))),
+        acl&&h('div',null,acl.inherited&&h('p',null,'权限继承自案件，请在案件上管理。'),
+          acl.grants.map(g=>h('p',{key:g.principalId},(current.find(([id])=>id===g.principalId)?.[1]??g.principalId)+' · '+g.role,
+            !acl.inherited&&button('撤销授权',()=>submit('grants',{...target,principalId:g.principalId,action:'revoke'})))),
+          !acl.inherited&&form('保存授权',v=>submit('grants',{...target,...v,action:'grant'}),select('principalId',[...current,...groups.map(g=>[g.id,'组 · '+g.name])]),select('role',rights))),
+        h('p',null,'当前可见对象 '+resources.length+' 项'),
+        requests.filter(r=>r.status==='pending').map(r=>h('div',{key:r.id},r.kind+' · '+r.resourceId+' · '+r.principalId,
+          form('批准',v=>submit('access-requests',{...v,id:r.id,action:'approve'}),select('role',rights.slice(0,2))),
+          button('拒绝',()=>submit('access-requests',{id:r.id,action:'reject'})))),
+        h('h4',null,'API 密钥'),
+        form('为当前对象创建密钥',v=>submit('api-keys',{...target,action:'create',actions:[v.action],expiresAt:Date.parse(v.expiry)}),
+          select('action',[['read','读取'],['write','写入'],['export','导出']]),field('expiry','有效期至','datetime-local')),
+        keys.map(k=>h('p',{key:k.id},'••••'+k.last4+' · '+k.scope.kind+' '+k.scope.resourceId+' · '+k.scope.actions.join('/')+' · '+new Date(k.expiresAt).toLocaleString(),
+          k.revokedAt?' 已撤销':button('撤销密钥',()=>submit('api-keys',{id:k.id,action:'revoke'})),
+          button('删除记录',()=>submit('api-keys',{id:k.id,action:'delete'})))),
+        h('h4',null,'模型与数据政策'),
+        h('p',null,'团队默认模型 '+(prefs.model||'未设置')),
+        admin&&form('更新偏好',v=>submit('prefs',{model:v.model||null}),select('model',[['','不设置'],...models.map(m=>[m,m])],prefs.model)),
+        owner&&form('更新政策（须复核身份）',v=>submit('policy',{allowMemberExports:!!v.exports,allowMemberDeletes:!!v.deletes}),
+          h('label',null,h('input',{type:'checkbox',name:'exports',defaultChecked:prefs.allowMemberExports}),'允许成员导出'),
+          h('label',null,h('input',{type:'checkbox',name:'deletes',defaultChecked:prefs.allowMemberDeletes}),'允许成员删除')),
+        admin&&h('details',null,h('summary',null,'授权审计'),audit.map(e=>h('p',{key:e.id},new Date(e.createdAt).toLocaleString()+' · '+e.actor+' · '+e.action+' · '+e.result)),
+          audit.length>0&&button('更早记录',()=>perform(async()=>setAudit((await call('audit?before='+audit.at(-1).id)).events)))) ))
   }
   /* P13-W16（K0245）导入旧画像：粘贴/选择旧画像 JSON → 服务端预览（不落盘）→
      merged/skipped/unrecognized 三列如实展示 → 用户点「确认导入」才落盘；

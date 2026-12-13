@@ -14,7 +14,7 @@ import { EventBus } from '../server/events.js';
 import { StubDelegate } from '../delegate/types.js';
 import { TurnManager } from '../delegate/turn-manager.js';
 import { PiDelegate, createPiModels, normalizeEndpointFormat, resolvePiModelSettings } from '../delegate/pi-delegate.js';
-import { createHttpServer, type ServerConfig } from '../server/http-server.js';
+import { createHttpServer, teamDelegateFor, type ServerConfig } from '../server/http-server.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
 import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
@@ -687,8 +687,11 @@ function main(): void {
   const dshClientBundlesPhase = (): 'mounting' | 'final' => dshMountPhase;
 
   const server = createHttpServer({
+    teamDelegate: teamDelegateFor(path => dshHostRef.current?.connectionFetchResolve(path)),
     authorizeRequest: async request => {
       const path = new URL(request.url || '/', 'http://127.0.0.1').pathname;
+      if (path.startsWith('/v1/') && request.headers['x-api-key'] !== undefined)
+        return Response.json({ ok: false, code: 'team_key_scope' }, { status: 403 });
       if (!path.startsWith('/v1/') || path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/access/')) return;
       // Static plugin code is needed to display the owner-provided login page.
       if (path === '/v1/dsh/client-bundles') return;
@@ -712,7 +715,10 @@ function main(): void {
       }));
       if (!(response instanceof Response)) return unavailable();
       if (!response.ok) return response;
-      const state = await response.json() as { ok?: boolean };
+      const state = await response.json() as { ok?: boolean; localOwner?: boolean; teamRole?: string };
+      const readCatalog = state.teamRole === 'admin' && request.method === 'GET' && path === '/v1/runtime/models';
+      if (state.localOwner === false && !readCatalog && !path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/team/'))
+        return Response.json({ ok: false, code: 'team_resource_not_available' }, { status: 403 });
       return state.ok === true ? undefined : unavailable();
     },
     config,

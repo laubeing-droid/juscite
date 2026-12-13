@@ -107,7 +107,7 @@ export function verifyOtpChallenge(challenges, key, code, now) {
   return { expiresAt: entry.expiresAt }
 }
 
-export function createAccessService({ dataDir, keychain, sendSms, now = Date.now }) {
+export function createAccessService({ dataDir, keychain, sendSms, team, now = Date.now }) {
   if (!dataDir) throw new Error('access_data_dir_required')
   const directory = join(resolve(dataDir), 'access-protection')
   const accountPath = accessAccountPath(dataDir)
@@ -147,6 +147,7 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
     return { smsMfaEnabled: false, smsPhone: '', ...account }
   }
   const save = account => {
+    if (account.member) return team.save(account)
     checkPaths()
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const temporary = join(directory, 'account.' + randomBytes(8).toString('hex') + '.tmp')
@@ -168,6 +169,14 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
     const value = entries[0].slice(ACCESS_COOKIE.length + 1)
     return /^[A-Za-z0-9_-]{43}$/.test(value) ? value : null
   }
+  const sessionAccount = request => {
+    const primary = read()
+    const token = cookieToken(request)
+    const id = token && sessions.get(hash(token))?.accountId
+    if (!primary || !id || id === primary.id) return primary
+    return team?.account('id',id) ?? primary
+  }
+  const identity = account => ({principalId:account.id,localOwner:!account.member,teamRole:team?.role(account.id)})
   const session = (request, account) => {
     const value = cookieToken(request)
     const id = value && hash(value)
@@ -179,7 +188,7 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
     return { ...found, id }
   }
   const authorize = (request, { stepUp = false, enrolledMfa = false } = {}) => {
-    const account = read()
+    const account = sessionAccount(request)
     if (!account) return { ok: true, enabled: false, authenticated: false, stepUp: false }
     const current = session(request, account)
     if (!current) return { ok: false, status: 401, error: 'access_login_required' }
@@ -187,7 +196,7 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
     if ((account.totpEnabled || account.smsMfaEnabled) && enrolledMfa && current.stepUpUntil <= now())
       return { ok: false, status: 403, error: 'access_step_up_required' }
     if (stepUp && current.stepUpUntil <= now()) return { ok: false, status: 403, error: 'access_step_up_required' }
-    return { ok: true, enabled: true, authenticated: true, username: account.username, stepUp: current.stepUpUntil > now() }
+    return { ok: true, enabled: true, authenticated: true, ...identity(account), username: account.username, stepUp: current.stepUpUntil > now() }
   }
   const requireSession = (request, account, stepUp = false) => {
     const current = account && session(request, account)
@@ -196,13 +205,13 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
     return current
   }
   const throttle = () => { if (blockedUntil > now()) fail('access_rate_limited', 429); if (blockedUntil) { failures = 0; blockedUntil = 0 } }
-  const revokeOthers = current => { for (const id of sessions.keys()) if (id !== current.id) sessions.delete(id) }
+  const revokeOthers = current => { for (const [id,s] of sessions) if (s.accountId === current.accountId && id !== current.id) sessions.delete(id) }
   const cookie = (request, value, maxAge) => ACCESS_COOKIE + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + maxAge + (new URL(request.url).protocol === 'https:' ? '; Secure' : '')
   const login = (request, account, elevated = false) => {
     for (const [id, value] of sessions) if (value.expiresAt <= now()) sessions.delete(id)
     while (sessions.size >= 64) sessions.delete(sessions.keys().next().value)
     const value = token(), id = hash(value)
-    sessions.set(id, { accountId: account.id, expiresAt: now() + SESSION_TTL, stepUpUntil: elevated ? now() + STEP_UP_TTL : 0 })
+    sessions.set(id, { accountId: account.id, principalId: account.id, expiresAt: now() + SESSION_TTL, stepUpUntil: elevated ? now() + STEP_UP_TTL : 0 })
     return { setCookie: cookie(request, value, SESSION_TTL / 1000), expiresAt: now() + SESSION_TTL }
   }
   const credential = async (account, supplied, current, requireTotp = true) => {
@@ -229,7 +238,7 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
   const publicState = (request, account) => {
     const current = account && session(request, account)
     return { initialized: !!account, enabled: !!account, authenticated: !!current, stepUp: !!current && current.stepUpUntil > now(),
-      ...(current ? { username: account.username, totpEnabled: account.totpEnabled,
+      ...(current ? { ...identity(account), username: account.username, totpEnabled: account.totpEnabled,
         smsMfaEnabled: !!account.smsMfaEnabled, smsPhone: account.smsMfaEnabled ? account.smsPhone.slice(-4) : '',
         questions: account.questions.map(q => q.question), recoveryPolicy: account.recoveryPolicy,
         recoveryCodesRemaining: account.recoveryHashes.length, sessionExpiresAt: current.expiresAt,
@@ -247,7 +256,9 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
     try {
       if ((request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin)
         || request.headers.get('sec-fetch-site') === 'cross-site') fail('access_origin_rejected', 403)
-      const account = read()
+      let account = ['login','sms-verify','recover','recovery-challenge','setup'].includes(action) ? read() : sessionAccount(request)
+      if (account?.member && !['status','authorize','logout','password','step-up','totp-start','totp-confirm','totp-disable'].includes(action)) fail('team_forbidden',403)
+      if (action==='disable' && team?.config()) fail('team_enabled',409)
       if (action === 'status') return request.method === 'HEAD' ? new Response(null, { headers: { 'cache-control': 'no-store' } }) : json({ ok: true, ...publicState(request, account) })
       if (action === 'authorize') {
         const result = authorize(request, { stepUp: request.headers.get('x-juscite-step-up') === '1',
@@ -276,8 +287,13 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
       if (!account) fail('access_not_initialized', 409)
       if (action === 'login') {
         throttle()
-        if (typeof body.username !== 'string' || body.username.toLowerCase() !== account.username.toLowerCase()) fail('access_credentials_invalid', 401)
+        if (typeof body.username !== 'string') fail('access_credentials_invalid', 401)
+        if (body.username.toLowerCase() !== account.username.toLowerCase()) {
+          account = team?.account('username',body.username)
+          if (!account) fail('access_credentials_invalid',401)
+        }
         await credential(account, { currentPassword: body.password, totpCode: body.totpCode }, null)
+        if (account.member && !team.role(account.id)) fail('access_credentials_invalid',401)
         failures = 0
         // A0456：绑定短信验证后登录改两段——口令通过先发短信挑战，sms-verify 通过才建会话。
         if (account.smsMfaEnabled) {
@@ -381,6 +397,7 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
       }
       if (action === 'username') {
         const username = usernameField(body.username)
+        if (team?.account('username',username)) fail('team_username_in_use',409)
         await credential(account, body, current, false)
         save({ ...account, username })
         return json({ ok: true, username })
@@ -469,6 +486,17 @@ export function createAccessService({ dataDir, keychain, sendSms, now = Date.now
   }
   return {
     accountPath,
+    prepareMember: body => serial(async () => {
+      const username = usernameField(body.username)
+      const owner = read()
+      if (!owner || owner.username.toLowerCase()===username.toLowerCase()) fail('team_username_in_use',409)
+      return {version:1,id:randomBytes(16).toString('hex'),member:true,enabled:true,username,
+        password:await makeHash(passwordFields(body)),questions:[],totpEnabled:false,lastTotpCounter:-1,
+        recoveryPolicy:'offline',recoveryHashes:[],smsMfaEnabled:false,smsPhone:''}
+    }),
+    revokePrincipal: principalId => {
+      for (const [id,s] of sessions) if (s.accountId===principalId) sessions.delete(id)
+    },
     authorizeRequest: (request, options) => serial(() => {
       try { return authorize(request, options) }
       catch (error) { return { ok: false, status: 503, error: error instanceof AccessError ? error.message : 'access_operation_failed' } }

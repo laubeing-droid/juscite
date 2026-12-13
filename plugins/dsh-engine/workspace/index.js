@@ -39,6 +39,7 @@ import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
 import { mountProfilePreferences } from './profile-preferences.js'
 import { mountAccessRoutes } from './access.js'
+import { createTeamAccessService, mountTeamRoutes } from './team-access.js'
 import { mountPrivacyRoutes } from './privacy.js'
 import { mountPrivacyControlRoutes } from './privacy-control.js'
 import { mountComplianceRoutes, registerComplianceTool } from './compliance.js'
@@ -739,7 +740,8 @@ export function apply(ctx, config = {}) {
   // ── P14-W01（A0456）：短信第二步的发送通道按 config.accessSms={endpoint} 注入；
   // 未配置时不传 sendSms（access.js 具名 access_sms_unavailable）。token 取自 keychain。
   const accessSms = config.accessSms
-  mountAccessRoutes(ctx, { dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain,
+  const team = createTeamAccessService({dataDir:process.env.JUSCITE_DATA_DIR})
+  const access = mountAccessRoutes(ctx, { team, dataDir: process.env.JUSCITE_DATA_DIR, keychain: ctx.keychain,
     ...(accessSms?.endpoint ? { sendSms: async (phone, text) => {
       ctx.connection.assertOutbound(new URL(accessSms.endpoint).hostname)
       const token = await ctx.keychain.get('workspace.access.sms.token')
@@ -749,6 +751,7 @@ export function apply(ctx, config = {}) {
       if (!response.ok) throw new Error('access_sms_provider_rejected_' + response.status)
       return response
     } } : {}) })
+  mountTeamRoutes(ctx,team,access)
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
   registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode })

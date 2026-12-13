@@ -3428,3 +3428,7 @@ case-ref case-board 231b281ae50d01828acc7bc07cee4f50664584f9，PolyForm Noncomme
 - A0800、A0801、A0281 的流程参考为billing-ref 2026-10-31 R5 受控会话 openapi.json 的 pipeline、extractor 与 #/paths/~1api~1evidence~1organize-case（批量整理案件证据材料，支持断点续传）。原目录未附复制许可，未收入接口文档、外部脚本或应用资源。case-ref 仅参考案件排队与任务取消行为，未复制实现。其声明为 Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)，PolyForm Noncommercial 1.0.0。
 - A1250 参考 OpenContracts 20261206 克隆的 opencontractserver/documents/models.py 中 PipelineSettings 单例和 MIME 选择规则（MIT，Copyright (c) 2026 John Scrudato IV）。在 workspace/extract.mjs、material-jobs.js 中按本机静态解析能力另写，未移入 Django 模型、API 或嵌入器。密钥依赖宿主系统加密桥。
 - 本包的队列、检查点、恢复、设置与客户端采用 Juscite 已登记的作业、案卷和 Pi 接口。A0717 仅合成验证现有 compliance.js，不分发引擎或动态安装器。
+
+## P14-W02 团队成员、授权与数据政策
+
+workspace/team-access.js、access.js、api-keys.js、index.js 与设置页采用 mike 72266139d777（MIT）及 workflow-schema a2a520710e7f（AGPL-3.0）的成员、邀请与授权语义，按本地 SQLite、现有身份会话和受信调用方改写。来源与许可证见 workspace/upstream/{mike,workflow-schema}/。court-directory、response-schema、docassemble、esign 为成员卡中行为对照，未复制其代码。

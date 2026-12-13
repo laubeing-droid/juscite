@@ -2482,7 +2482,237 @@ function Profile() {
     h3(DisplayPreferences),
     h3(WebSearchPanel),
     h3(CommandPermissions),
-    h3(AccessPanel)
+    h3(AccessPanel),
+    h3(TeamPanel)
+  );
+}
+function TeamPanel() {
+  const [data, setData] = useState7(null), [message, setMessage] = useState7(""), [busy, setBusy] = useState7(false);
+  const [once, setOnce] = useState7(""), [audit, setAudit] = useState7([]), [models, setModels] = useState7([]);
+  const [target, setTarget] = useState7({ kind: "case", resourceId: "" }), [acl, setAcl] = useState7(null);
+  const call = (path, body) => homeRequest("juscite-workspace/team/" + path, body);
+  async function reload() {
+    const status = await access("status");
+    if (!status.authenticated) {
+      setData(null);
+      setOnce("");
+      setAudit([]);
+      return;
+    }
+    const prefs2 = await call("prefs").catch((error) => {
+      if (error.code === "team_not_configured" || error.payload?.error?.code === "team_not_configured") return null;
+      throw error;
+    });
+    if (!prefs2) {
+      setData({ disabled: true });
+      return;
+    }
+    const admin2 = ["owner", "admin"].includes(prefs2.role);
+    const [{ members: members2 }, { requests: requests2 }, { keys: keys2 }, { invites: invites2 }, { events }, { resources: resources2 }, { groups: groups2 }] = await Promise.all([
+      call("members"),
+      call("access-requests"),
+      call("api-keys"),
+      admin2 ? call("invites") : { invites: [] },
+      admin2 ? call("audit") : { events: [] },
+      call("grants"),
+      admin2 ? call("groups") : { groups: [] }
+    ]);
+    setData({ prefs: prefs2, admin: admin2, members: members2, requests: requests2, keys: keys2, invites: invites2, resources: resources2, groups: groups2 });
+    setAudit(events);
+    if (admin2) {
+      const res = await window.dsGui.runtimeRequest("/v1/runtime/models", "GET");
+      const catalog = res.ok ? JSON.parse(res.body) : {};
+      setModels((catalog.providers ?? []).flatMap((p) => p.models.map((id) => p.id + "/" + id)));
+    }
+  }
+  async function perform(fn) {
+    setBusy(true);
+    setMessage("");
+    setOnce("");
+    setAcl(null);
+    try {
+      await fn();
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect8(() => {
+    const clear = () => {
+      setData(null);
+      setOnce("");
+      setAudit([]);
+      setAcl(null);
+    };
+    window.addEventListener(accessExpiredEvent, clear);
+    return () => window.removeEventListener(accessExpiredEvent, clear);
+  }, []);
+  const submit = (path, body) => perform(async () => {
+    const value = await call(path, body);
+    if (value.secret) setOnce(value.secret);
+    if (value.token) setOnce(JSON.stringify({ organizationId: value.organizationId, inviteId: value.inviteId, token: value.token, expiresAt: value.expiresAt }));
+    await reload();
+    setMessage(value.token ? "\u9080\u8BF7\u5F85\u624B\u52A8\u6295\u9012\uFF0C\u8BF7\u901A\u8FC7\u5B89\u5168\u6E20\u9053\u4EA4\u7ED9\u6307\u5B9A\u6536\u4EF6\u4EBA\u3002" : "\u5DF2\u4FDD\u5B58");
+  });
+  const button2 = (text, fn) => h3("button", { type: "button", style: control2, onClick: fn, disabled: busy }, text);
+  const field = (name, label, type = "text") => h3("label", null, label, h3("input", { name, type, required: true, style: control2, autoComplete: type === "password" ? "new-password" : "off" }));
+  const select = (name, items, initial, onChange) => h3(
+    "select",
+    { name, defaultValue: initial, onChange, style: control2, "aria-label": name },
+    items.map(([value, label]) => h3("option", { key: value, value }, label))
+  );
+  const form = (title, fn, ...children) => h3(
+    "form",
+    {
+      style: { display: "flex", gap: 8, alignItems: "end", flexWrap: "wrap", marginBlock: 10 },
+      onSubmit: (e) => {
+        e.preventDefault();
+        const form2 = e.currentTarget;
+        fn(Object.fromEntries(new FormData(form2)));
+        form2.reset();
+      }
+    },
+    ...children,
+    h3("button", { type: "submit", style: control2, disabled: busy }, title)
+  );
+  const roles = [["member", "\u6210\u5458"], ["admin", "\u7BA1\u7406\u5458"], ["owner", "\u6240\u6709\u8005"]];
+  const rights = [["viewer", "\u53EA\u8BFB"], ["editor", "\u7F16\u8F91"], ["owner", "\u7BA1\u7406\u6388\u6743"], ["deny", "\u62D2\u7EDD"]];
+  const { admin, prefs, members, requests, invites, resources, groups, keys } = data ?? {};
+  const owner = prefs?.role === "owner";
+  const enrollment = [
+    field("displayName", "\u59D3\u540D"),
+    field("email", "\u90AE\u7BB1", "email"),
+    field("username", "\u767B\u5F55\u540D"),
+    field("password", "\u53E3\u4EE4", "password"),
+    field("confirmPassword", "\u786E\u8BA4\u53E3\u4EE4", "password")
+  ];
+  const current = members?.filter((m) => !m.disabledAt).map((m) => [m.id, m.displayName]) ?? [];
+  const kinds = [
+    ["case", "\u6848\u4EF6"],
+    ["document", "\u6587\u4E66"],
+    ["chat", "\u4F1A\u8BDD"],
+    ["skill", "\u6280\u80FD"],
+    ["tabular_review", "\u8868\u683C\u5BA1\u67E5"],
+    ["questionnaire", "\u95EE\u5377"],
+    ["calendar", "\u65E5\u5386"],
+    ["mailbox", "\u90AE\u7BB1"],
+    ["invoicePool", "\u7968\u636E\u6C60"],
+    ["schedule-link", "\u65E5\u7A0B\u94FE\u63A5"],
+    ["calc", "\u8BA1\u7B97"]
+  ];
+  return h3(
+    "section",
+    { "aria-label": "\u56E2\u961F\u534F\u4F5C", style: { marginTop: 24 } },
+    h3("h3", null, "\u56E2\u961F\u534F\u4F5C"),
+    button2("\u67E5\u770B\u6216\u5237\u65B0\u56E2\u961F", () => perform(reload)),
+    message && h3("p", { role: "status" }, message),
+    once && h3("div", null, h3("strong", null, "\u4EC5\u672C\u6B21\u663E\u793A\uFF0C\u8BF7\u7ACB\u5373\u59A5\u5584\u4FDD\u5B58"), h3("textarea", { value: once, readOnly: true, onFocus: (e) => e.target.select() }), button2("\u9690\u85CF", () => setOnce(""))),
+    !data && h3("p", null, "\u8BF7\u5148\u767B\u5F55\u8BBF\u95EE\u4FDD\u62A4\u8D26\u6237\uFF0C\u518D\u67E5\u770B\u56E2\u961F\u3002"),
+    data?.disabled && h3(
+      "div",
+      null,
+      h3("p", null, "\u672A\u542F\u7528\u56E2\u961F\u534F\u4F5C\u3002\u8BF7\u5148\u5728\u8BBF\u95EE\u4FDD\u62A4\u4E2D\u5B8C\u6210\u8EAB\u4EFD\u590D\u6838\u3002"),
+      form("\u542F\u7528\u672C\u673A\u56E2\u961F", (values) => submit("enable", values), field("email", "\u6240\u6709\u8005\u90AE\u7BB1", "email"))
+    ),
+    prefs && h3(
+      "fieldset",
+      { disabled: busy },
+      h3("legend", null, roles.find(([id]) => id === prefs.role)?.[1] + " \xB7 \u56E2\u961F\u6210\u5458"),
+      members.map((m) => h3(
+        "div",
+        { key: m.id },
+        m.displayName + " \xB7 " + m.emailNorm + " ",
+        m.disabledAt ? "\u5DF2\u505C\u7528" : admin ? select("role", roles, m.role, (e) => submit("members", { action: "role", principalId: m.id, role: e.target.value })) : m.role,
+        admin && m.id !== prefs.principalId && button2(m.disabledAt ? "\u91CD\u65B0\u542F\u7528" : "\u505C\u7528", () => submit("members", { action: m.disabledAt ? "enable" : "disable", principalId: m.id }))
+      )),
+      owner && form("\u767B\u8BB0\u8D26\u6237", (v) => submit("members", { ...v, action: "register" }), ...enrollment, select("role", roles)),
+      h3(
+        "details",
+        null,
+        h3("summary", null, "\u63A5\u53D7\u56E2\u961F\u9080\u8BF7"),
+        form("\u6838\u5BF9\u9080\u8BF7\u5E76\u52A0\u5165", (v) => {
+          try {
+            const { token, organizationId, inviteId } = JSON.parse(v.invite);
+            submit("invites/accept", { ...v, token, organizationId, inviteId });
+          } catch {
+            setMessage("\u8BF7\u7C98\u8D34\u5B8C\u6574\u7684\u9080\u8BF7\u6750\u6599\u3002");
+          }
+        }, field("invite", "\u9080\u8BF7\u6750\u6599"), ...enrollment)
+      ),
+      admin && form("\u751F\u6210\u9080\u8BF7", (v) => submit("invites", { ...v, action: "create" }), field("email", "\u6536\u4EF6\u90AE\u7BB1", "email"), select("role", roles.slice(0, owner ? 2 : 1))),
+      invites.map((i) => h3(
+        "p",
+        { key: i.id },
+        i.emailNorm + " \xB7 " + (i.status === "pending" ? "\u5F85\u6295\u9012\u6216\u5F85\u786E\u8BA4" : i.status) + " \xB7 \u5230\u671F " + new Date(i.expiresAt).toLocaleString(),
+        i.status === "pending" && button2("\u91CD\u53D1\u6750\u6599", () => submit("invites", { action: "resend", inviteId: i.id })),
+        i.status === "pending" && button2("\u64A4\u9500", () => submit("invites", { action: "revoke", inviteId: i.id }))
+      )),
+      owner && form("\u5EFA\u7ACB\u7EC4", (v) => submit("groups", { ...v, action: "create" }), field("name", "\u7EC4\u540D")),
+      owner && groups.length > 0 && form("\u66F4\u65B0\u7EC4\u5458", (v) => submit("groups", v), select("groupId", groups.map((g) => [g.id, g.name])), select("principalId", current), select("action", [["add", "\u52A0\u5165"], ["remove", "\u79FB\u9664"]])),
+      h3("h4", null, "\u5BF9\u8C61\u6388\u6743"),
+      select("kind", kinds, target.kind, (e) => {
+        setTarget({ ...target, kind: e.target.value });
+        setAcl(null);
+      }),
+      h3("input", { placeholder: "\u8D44\u6E90 ID", value: target.resourceId, style: control2, onChange: (e) => {
+        setTarget({ ...target, resourceId: e.target.value });
+        setAcl(null);
+      } }),
+      owner && button2("\u767B\u8BB0\u72EC\u7ACB\u5BF9\u8C61", () => submit("grants", { ...target, action: "register" })),
+      button2("\u7533\u8BF7\u8BBF\u95EE", () => submit("access-requests", { ...target, action: "request" })),
+      button2("\u67E5\u770B\u6388\u6743", () => perform(async () => setAcl(await call("grants?" + new URLSearchParams(target))))),
+      acl && h3(
+        "div",
+        null,
+        acl.inherited && h3("p", null, "\u6743\u9650\u7EE7\u627F\u81EA\u6848\u4EF6\uFF0C\u8BF7\u5728\u6848\u4EF6\u4E0A\u7BA1\u7406\u3002"),
+        acl.grants.map((g) => h3(
+          "p",
+          { key: g.principalId },
+          (current.find(([id]) => id === g.principalId)?.[1] ?? g.principalId) + " \xB7 " + g.role,
+          !acl.inherited && button2("\u64A4\u9500\u6388\u6743", () => submit("grants", { ...target, principalId: g.principalId, action: "revoke" }))
+        )),
+        !acl.inherited && form("\u4FDD\u5B58\u6388\u6743", (v) => submit("grants", { ...target, ...v, action: "grant" }), select("principalId", [...current, ...groups.map((g) => [g.id, "\u7EC4 \xB7 " + g.name])]), select("role", rights))
+      ),
+      h3("p", null, "\u5F53\u524D\u53EF\u89C1\u5BF9\u8C61 " + resources.length + " \u9879"),
+      requests.filter((r) => r.status === "pending").map((r) => h3(
+        "div",
+        { key: r.id },
+        r.kind + " \xB7 " + r.resourceId + " \xB7 " + r.principalId,
+        form("\u6279\u51C6", (v) => submit("access-requests", { ...v, id: r.id, action: "approve" }), select("role", rights.slice(0, 2))),
+        button2("\u62D2\u7EDD", () => submit("access-requests", { id: r.id, action: "reject" }))
+      )),
+      h3("h4", null, "API \u5BC6\u94A5"),
+      form(
+        "\u4E3A\u5F53\u524D\u5BF9\u8C61\u521B\u5EFA\u5BC6\u94A5",
+        (v) => submit("api-keys", { ...target, action: "create", actions: [v.action], expiresAt: Date.parse(v.expiry) }),
+        select("action", [["read", "\u8BFB\u53D6"], ["write", "\u5199\u5165"], ["export", "\u5BFC\u51FA"]]),
+        field("expiry", "\u6709\u6548\u671F\u81F3", "datetime-local")
+      ),
+      keys.map((k) => h3(
+        "p",
+        { key: k.id },
+        "\u2022\u2022\u2022\u2022" + k.last4 + " \xB7 " + k.scope.kind + " " + k.scope.resourceId + " \xB7 " + k.scope.actions.join("/") + " \xB7 " + new Date(k.expiresAt).toLocaleString(),
+        k.revokedAt ? " \u5DF2\u64A4\u9500" : button2("\u64A4\u9500\u5BC6\u94A5", () => submit("api-keys", { id: k.id, action: "revoke" })),
+        button2("\u5220\u9664\u8BB0\u5F55", () => submit("api-keys", { id: k.id, action: "delete" }))
+      )),
+      h3("h4", null, "\u6A21\u578B\u4E0E\u6570\u636E\u653F\u7B56"),
+      h3("p", null, "\u56E2\u961F\u9ED8\u8BA4\u6A21\u578B " + (prefs.model || "\u672A\u8BBE\u7F6E")),
+      admin && form("\u66F4\u65B0\u504F\u597D", (v) => submit("prefs", { model: v.model || null }), select("model", [["", "\u4E0D\u8BBE\u7F6E"], ...models.map((m) => [m, m])], prefs.model)),
+      owner && form(
+        "\u66F4\u65B0\u653F\u7B56\uFF08\u987B\u590D\u6838\u8EAB\u4EFD\uFF09",
+        (v) => submit("policy", { allowMemberExports: !!v.exports, allowMemberDeletes: !!v.deletes }),
+        h3("label", null, h3("input", { type: "checkbox", name: "exports", defaultChecked: prefs.allowMemberExports }), "\u5141\u8BB8\u6210\u5458\u5BFC\u51FA"),
+        h3("label", null, h3("input", { type: "checkbox", name: "deletes", defaultChecked: prefs.allowMemberDeletes }), "\u5141\u8BB8\u6210\u5458\u5220\u9664")
+      ),
+      admin && h3(
+        "details",
+        null,
+        h3("summary", null, "\u6388\u6743\u5BA1\u8BA1"),
+        audit.map((e) => h3("p", { key: e.id }, new Date(e.createdAt).toLocaleString() + " \xB7 " + e.actor + " \xB7 " + e.action + " \xB7 " + e.result)),
+        audit.length > 0 && button2("\u66F4\u65E9\u8BB0\u5F55", () => perform(async () => setAudit((await call("audit?before=" + audit.at(-1).id)).events)))
+      )
+    )
   );
 }
 var profileImportUrl = "/v1/dsh/plugin-api/api/juscite-workspace/profile/import";
