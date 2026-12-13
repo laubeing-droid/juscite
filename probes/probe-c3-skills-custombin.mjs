@@ -9,7 +9,7 @@
  * <dataDir>/skills/custom 与 /skills/.trash 不变=零数据迁移）。
  *
  * 断言：
- *   1. mount        真实 runtime spawn（stub delegate，真池 12 包）→ 12/0/0；
+ *   1. mount        真实 runtime spawn（stub delegate，实际清单）→ 全部启动、零失败零跳过；
  *   2. save         POST custombin/skills → meta 回执；重复 save 同 id →
  *                   conflict(409)；缺 content → validation_error(400)；磁盘
  *                   SKILL.md + manifest.json 落位（<dataDir>/skills/custom/<id>/，
@@ -31,7 +31,7 @@
  * 口径：一次真实 runtime spawn，零模型额度；断言绑定退出码（rig.mjs）。
  * 用法：node probes/probe-c3-skills-custombin.mjs   （全绿 exit 0；破线 exit 1）
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeChecks, sleep, spawnRt, waitReady, cleanupRt } from './rig.mjs';
@@ -42,6 +42,7 @@ const TMP = mkdtempSync(join(tmpdir(), 'juscite-c3-custombin-'));
 const CUSTOM_ROOT = join(TMP, 'skills', 'custom'); // <dataDir>/skills/custom = runtime 原挂载路径
 const TRASH_ROOT = join(TMP, 'skills', '.trash');
 const started = [];
+const expectedPlugins = JSON.parse(readFileSync(new URL('../plugins/dsh-engine/plugins.json', import.meta.url), 'utf8')).plugins.length;
 
 process.on('exit', () => {
   for (const child of started) {
@@ -58,7 +59,7 @@ writeFileSync(join(CUSTOM_ROOT, 'seeded-legacy', 'manifest.json'), JSON.stringif
 async function waitMount(rt, ms = 300_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    if (/dsh plugins: 12 started, 0 failed, 0 skipped/.test(rt.stderr)) return true;
+    if (expectedPlugins > 0 && rt.stderr.includes(`dsh plugins: ${expectedPlugins} started, 0 failed, 0 skipped`)) return true;
     if (rt.dead) return false;
     if (/dsh plugins: \d+ started, [1-9]\d* failed/.test(rt.stderr)) return false;
     await sleep(150);
@@ -77,7 +78,11 @@ const call = async (rt, path, method = 'GET', body) => {
 };
 
 console.log('== real-host spawn + takeover matrix ==');
-const rt = spawnRt({ port: 0, dataDir: TMP, extraEnv: { JUSCITE_DATA_DIR: TMP } });
+const rt = spawnRt({ port: 0, dataDir: TMP, extraEnv: {
+  JUSCITE_DATA_DIR: TMP, JUSCITE_SKILLS_CUSTOM_ROOT: CUSTOM_ROOT, JUSCITE_SKILLS_TRASH_ROOT: TRASH_ROOT,
+  ...Object.fromEntries(['USER_SKILL_ROOT','SKILLS_DIR','SKILL_MARKET','SKILL_TRASH','SKILL_ROOTS','NATIVE_SKILL_ROOTS','ASSETS_SKILL_ROOT']
+    .map(name=>['JUSCITE_'+name,join(TMP,name)]))
+} });
 started.push(rt);
 const ready = await waitReady(rt, 300_000);
 if (!check('PRE-1/ready', 'stub runtime 起服就绪', Boolean(ready), ready ? rt.base : `dead=${rt.dead} stderr=${rt.stderr.slice(-200)}`)) {
@@ -87,7 +92,7 @@ try {
   const bound = JSON.parse(ready);
   if (Number.isFinite(bound?.port) && bound.port > 0) rt.base = `http://127.0.0.1:${bound.port}`;
 } catch { /* keep */ }
-if (!check('PRE-2/mount', 'DSH 插件池 12/0/0（skills 包扩容非池增）', await waitMount(rt), rt.stderr.slice(-200))) {
+if (!check('PRE-2/mount', `DSH 插件池 ${expectedPlugins}/0/0（按实际清单）`, await waitMount(rt), rt.stderr.slice(-200))) {
   process.exit(finish('probe-c3-skills-custombin'));
 }
 

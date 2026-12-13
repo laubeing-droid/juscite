@@ -1,0 +1,1 @@
+doc-bridge 20261206 克隆，apps/buddy/service/src/buddies/BuddiesService.ts 原件仅供追溯，AGPL-3.0。personas.js 适配本地版本、默认选择、恢复及隐藏。

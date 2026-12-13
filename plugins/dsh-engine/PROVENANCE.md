@@ -3369,3 +3369,7 @@ A0645 复用 P06-W56 已引入的 mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee
 ## P12-W03 方法工坊、研究方法与办案剧本
 
 redline 23b848b43c15d718209a6598f0acfaf31efdefa1 的 services/ingest/src/workflow.ts 保留名和名称正则复制至 skills/assets.js，GPL-3.0 原许可及范围见 skills/upstream/redline/{LICENSE.txt,SOURCE.md}。doc-heuristics v0.3.24 out/main/index.js 无许可文件，未授予复制权，只参照显式采纳、版本冲突和部分重试行为，未复制原代码。复用既有本机技能、模板暂存、研究回合和视频任务接口。未核实分发授权。
+
+## P12-W04 预置角色与方法
+
+redline 23b848b43c15 redline/agent、skill（GPL-3.0-only）原角色、构建转换、法域提示。doc-bridge 20261206 BuddiesService.ts（AGPL-3.0）原件仅留追溯，personas.js 改写为隔离本地服务。agentor-ref v3.0.6 skills-BP2rcEQb.js 静态专家卡、product-skills 系列办公方法，billing-ref 13 元数据及近似归组摘编，未确认复制或分发授权。legal-sidecar knowledge-os 与 diligence（Apache-2.0）补充权限说明、四份参考。具体路径与许可见 skills/upstream 各目录及 packaging/assets-src/skills 对应 SOURCE.md 与 LICENSE.txt。未核法律内容，对外发布前须确认授权及对应源码义务。

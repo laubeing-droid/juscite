@@ -111,6 +111,13 @@ import React from 'react'
         : previewText !== null && h('pre', { style: { fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: 'var(--ds-surface-card)', padding: 8, marginTop: 8 } }, previewName + ' 预览（前 2000 字符）：\n' + previewText)))
   }
   function Methods({sessionId,insertApplicationDraft,refresh,state,showHidden}) {
+    const [family,setFamily]=useState(''),[filter,setFilter]=useState(''),[inventory,setInventory]=useState(null)
+    const [people,setPeople]=useState([]),[person,setPerson]=useState(null),[jurisdiction,setJurisdiction]=useState('')
+    const updatePerson=async action=>{
+      const target=action==='restore-builtin'?people.find(p=>p.builtin):person
+      const result=await skillsApi('personas',{...target,expectedRevision:target?.revision,action})
+      setPeople(result.personas);setPerson(null)
+    }
     const [rows,setRows]=useState([]),[type,setType]=useState('skill'),[edit,setEdit]=useState(null)
     const [meta,setMeta]=useState('{}'),[files,setFiles]=useState('[]'),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
     const [stages,setStages]=useState([]),[selected,setSelected]=useState([]),[area,setArea]=useState(''),[counts,setCounts]=useState(null)
@@ -125,8 +132,8 @@ import React from 'react'
     const stepEdit=(i,change)=>patch({steps:config.steps.map((s,n)=>n===i?{...s,...change}:s)})
     useEffect(()=>{
       let live=true
-      Promise.all([skillsApi('assets'),skillsApi('method-counts?areas='+encodeURIComponent(area))]).then(([r,c])=>{
-        if(live){setRows(r.assets);setCounts(c)}
+      Promise.all([skillsApi('assets'),skillsApi('personas'),skillsApi('method-counts?areas='+encodeURIComponent(area))]).then(([r,p,c])=>{
+        if(live){setInventory(r.inventory);setPeople(p.personas);setRows(r.assets);setCounts(c)}
       }).catch(e=>{if(live)setNotice(e.message)})
       return ()=>{live=false}
     },[state,area])
@@ -157,7 +164,16 @@ import React from 'react'
     return h('details',{style:{marginBlock:16,padding:12,border:'1px solid var(--ds-border)',borderRadius:8}},
       h('summary',null,'方法工坊 · 本机可用 '+(counts?.totalCount??'…')+' · 未归类 '+(counts?.unclassified??'…')),
       h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',marginBlock:12}},
-        h('select',{style:control,value:type,'aria-label':'方法类型',onChange:e=>setType(e.target.value)},...Object.entries({skill:'技能与提示词',agent:'代理',workflow:'工作流',playbook:'办案剧本'}).map(([k,v])=>h('option',{key:k,value:k},v))),
+        h('details',null,h('summary',null,'伙伴人格 · '+(people.find(p=>p.default)?.name||'')),
+          ...people.map(p=>button(p.name+' v'+p.revision,()=>setPerson(p))),
+          button('新建人格',()=>setPerson({})),button('恢复内置',()=>updatePerson('restore-builtin')),
+          person&&h('div',null,...Object.entries({name:'姓名',avatar:'头像符号',instructions:'指令'}).map(([key,label])=>field(label,person[key],v=>setPerson({...person,[key]:v}),key==='instructions')),
+            button('保存人格',()=>updatePerson('save')),person.id&&button('设为默认',()=>updatePerson('set-default')),person.id&&!person.builtin&&button('停用并隐藏',()=>updatePerson('disable')),person.id&&!person.builtin&&button('删除人格',()=>updatePerson('delete')))),
+        inventory&&h('span',null,'预置代理 '+inventory.agents+'（阶段限定 '+inventory.hidden+'） · SKILL.md 文件 '+inventory.files+' · 目录载入 '+inventory.loaded+' · 重复 '+inventory.duplicate+' · 不可用 '+inventory.unavailable),
+        field('搜索方法',filter,setFilter),
+        h('select',{style:control,value:family,'aria-label':'预置来源',onChange:e=>{setFamily(e.target.value);setPack('');setEdit(null)}},
+          ...Object.entries({'':'按方法类型',agents:'预置代理',experts:'法律专家',criminal:'刑辩模板',content:'法律内容包',knowledge:'知识 OS',office:'办公方法',encrypted:'加密元数据',reviewed:'已读参考',cfl:'CFL 参考'}).map(([k,v])=>h('option',{key:k,value:k},v))),
+        h('select',{style:control,value:type,'aria-label':'方法类型',onChange:e=>{setFamily('');setType(e.target.value)}},...Object.entries({skill:'技能与提示词',agent:'代理',workflow:'工作流',playbook:'办案剧本'}).map(([k,v])=>h('option',{key:k,value:k},v))),
         h('select',{style:control,'aria-label':'工作流包',value:pack,onChange:e=>{setPack(e.target.value);setType('workflow');setEdit(null)}},h('option',{value:''},'全部包'),...packs.map(id=>h('option',{key:id,value:id},id))),
         button('新建方法',()=>open()),token&&button('恢复上次删除',async()=>{await skillsApi('restore',{token});setToken('');await refresh()}),
         h('select',{style:control,value:area,'aria-label':'执业领域',onChange:e=>setArea(e.target.value)},h('option',{value:''},'全部领域'),...(counts?.matchedAreas||[]).map(a=>h('option',{key:a.id,value:a.id},a.id+' · '+a.count)))),
@@ -165,7 +181,7 @@ import React from 'react'
         button('确认导入',async()=>{const result=await skillsApi('assets/create',{packPath});await refresh();setPack(result.packId);setType('workflow');setPackPath('')},!packPath)),
       counts?.partial?.length>0&&h('p',null,'目录有未读取项目 '+counts.partial.join('、')),
       h('div',{style:{display:'flex',flexWrap:'wrap',gap:6,maxHeight:180,overflow:'auto'}},
-        ...rows.filter(r=>(!pack||r.packId===pack)&&r.assetType===type&&(!r.hidden||showHidden)&&(!area||r.practiceAreaIds?.includes(area))).map(r=>h('span',{key:r.assetId},button(r.title+' · '+r.assetId+' v'+r.revision+(r.enabled?'':'（停用）'),()=>open(r))))),
+        ...rows.filter(r=>(!pack||r.packId===pack)&&(family?r.family===family:r.assetType===type)&&[r.title,r.assetId,r.description].join(' ').toLowerCase().includes(filter.toLowerCase())&&(!r.hidden||showHidden)&&(!area||r.practiceAreaIds?.includes(area))).map(r=>h('span',{key:r.assetId},button(r.title+' · '+r.assetId+' v'+r.revision+(r.enabled?'':'（停用）'),()=>open(r))))),
       area&&h('p',null,'匹配 '+(counts?.matchedCount||0)+' 项 ',...(counts?.sampleMethods||[]).map(r=>h('span',{key:r.assetId},button(r.title,()=>open(r))))),
       drafts.length>0&&h('div',{style:{color:'var(--ds-text-muted)'}},'本会话未采纳 ',...drafts.map(d=>h('span',{key:d.edit.draftId},button(d.edit.title||d.edit.assetId,async()=>{
         setEdit(d.edit);setMeta(d.meta);setFiles(d.files);setSelected(d.selected);setOriginal(d.original);await stageList()
@@ -174,6 +190,12 @@ import React from 'react'
       edit&&h('fieldset',{disabled:busy,style:{display:'grid',gap:8,marginTop:12}},h('legend',null,edit.assetType+' · '+(edit.expectedRevision?'v'+edit.expectedRevision:'草稿')),
         field('稳定编号',edit.assetId,v=>setEdit({...edit,assetId:v}),false,!!edit.expectedRevision),
         field('标题',edit.title,v=>setEdit({...edit,title:v}),false,edit.readOnly||edit.retry),
+        edit.readOnly&&h('div',null,rows.find(r=>r.assetId===edit.assetId)?.source,
+          config?.method&&h('div',null,config.method.gap,...config.unverifiedLegal.map(v=>h('p',{key:v},v))),
+          config?.preset&&h('p',null,'步骤上限：'+(Number.isInteger(config.preset.steps)?config.preset.steps:'未设置')),
+          config?.expert&&h('p',null,'已装：'+config.availableSkills.join('、')+' · 缺少：'+config.missingSkills.join('、')),
+          config?.installName&&h('div',null,field('本次任务法域',jurisdiction,setJurisdiction),button('安装内容包',async()=>{await skillsApi('install',{builtinId:edit.assetId});await refresh();setNotice('已安装 '+config.installName)})),
+          ...(config?.references||[]).map(ref=>h('details',{key:ref.name},h('summary',null,ref.name),h('pre',{style:{whiteSpace:'pre-wrap'}},ref.text)))),
         field('正文',edit.body,v=>setEdit({...edit,body:v}),true,edit.readOnly||edit.retry),
         !edit.readOnly&&!edit.retry&&config&&h('div',null,
           edit.assetType==='agent'&&h('div',null,
@@ -221,9 +243,9 @@ import React from 'react'
           !edit.readOnly&&!edit.retry&&sessionId&&button('暂存本会话',()=>setDrafts([...drafts.filter(d=>d.edit.draftId!==edit.draftId),{edit,meta,files,selected,original}])),
           !edit.readOnly&&!edit.retry&&button('保存方法',()=>save(false),files!=='[]'||selected.length>0),
           !edit.readOnly&&sessionId&&button(edit.retry?'重试未采纳模板':'采纳会话草稿',()=>save(true)),
-          edit.expectedRevision&&insertApplicationDraft&&button('只填入对话框',async()=>{
-            const result=await skillsApi('assets/prepare-role-turn',{assetId:edit.assetId})
-            insertApplicationDraft('$'+result.assetId+(refs.trim()?'\n材料引用 '+refs.trim():''))
+          edit.expectedRevision&&config?.plaintextReviewed!==false&&insertApplicationDraft&&button('只填入对话框',async()=>{
+            const result=await skillsApi('assets/prepare-role-turn',{assetId:edit.assetId,jurisdiction})
+            insertApplicationDraft((config?.builtin?result.instructions:'$'+result.assetId)+(refs.trim()?'\n材料引用 '+refs.trim():''))
           }),
           edit.expectedRevision&&!edit.readOnly&&button('移入回收站',async()=>{
             if(!window.confirm('删除 '+edit.assetId+'？'))return

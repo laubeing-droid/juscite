@@ -1,0 +1,27 @@
+{
+  "source": "legal-sidecar/plugins/legal-sidecar-knowledge-os",
+  "skills": [
+    "compile-living-wiki",
+    "legal-sidecar-compile-source",
+    "legal-sidecar-navigate-wiki",
+    "legal-sidecar-promote-draft",
+    "legal-sidecar-query",
+    "legal-sidecar-refresh-synthesis",
+    "legal-sidecar-verify-evidence",
+    "use-knowledge-assets"
+  ],
+  "actions": {
+    "compile-living-wiki": "写入须用户显式确认",
+    "legal-sidecar-compile-source": "写入须用户显式确认",
+    "legal-sidecar-navigate-wiki": "只读",
+    "legal-sidecar-promote-draft": "写入须用户显式确认",
+    "legal-sidecar-query": "只读",
+    "legal-sidecar-refresh-synthesis": "写入须用户显式确认",
+    "legal-sidecar-verify-evidence": "只读",
+    "use-knowledge-assets": "只读"
+  },
+  "deprecatedWrappers": {
+    "compile-living-wiki": "legal-sidecar-compile-source",
+    "use-knowledge-assets": "legal-sidecar-query / legal-sidecar-navigate-wiki / legal-sidecar-verify-evidence"
+  }
+}

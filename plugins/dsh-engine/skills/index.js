@@ -113,6 +113,7 @@ import { NamedApiError, skillsDisabledByConfig, createSkillsCatalogService, mana
 // 接现 Pi 真实回合，原截 150000 改超限显式拆批；来源与边界登记见 assets.js 文件头。
 // P02-W56（U0110/U0101）：validateSkillPackage（ZIP 导入边界的 DOCX 校验）与
 // installAssets（安装落盘统一写面，原 writePackageFiles 并入）。
+import { createPersonasService, mountPersonasFace } from './personas.js'
 import { createAssetsService, mountSkillsAssets, validateSkillPackage, installAssets } from './assets.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
@@ -1418,7 +1419,9 @@ export function apply(ctx, config = {}) {
     await skillsCatalog.catalog.refresh()
     return result
   }
-  const assets = createAssetsService({ catalog: skillsCatalog.catalog, customBin: skillsCatalog.bin,
+  const personas=createPersonasService({dataDir:process.env.JUSCITE_DATA_DIR})
+  mountPersonasFace({apiRoute,json},personas)
+  const assets = createAssetsService({ personas, catalog: skillsCatalog.catalog, customBin: skillsCatalog.bin,
     installed: SKILLS_DIR, skillsDisabledByConfig, readManifest, saveCustom, moveToTrash, packageView, validateMikeMetadata, semver:new RegExp(MIKE_METADATA_SCHEMA.properties.metadata.properties.version.pattern), NamedApiError })
   skillsCatalog.guardAsset = assets.setEnabled
   apiRoute('/state', ['GET', 'HEAD'], async () => json({ ok: true, ...catalog(), methodCounts: await assets.methodCounts([]) }))
@@ -1458,7 +1461,7 @@ export function apply(ctx, config = {}) {
   })
   apiRoute('/install', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    return json(await refreshed(installInput(body)))
+    return json(await refreshed(installInput(body.builtinId?{path:assets.packagePath(body.builtinId)}:body)))
   })
   apiRoute('/uninstall', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}

@@ -30,3 +30,9 @@
 
 - `SKILL.md`（find-skills 改写属 packaging/assets-src/skills/find-skills/，
   不在本目录）。
+
+P12-W04 同一 Apache-2.0 来源，新增四份原文与组合入口。
+ai-governance-legal/skills/customize/SKILL.md → ai-customize-source.md
+ai-governance-legal/CLAUDE.md → ai-practice-CLAUDE.md
+product-legal/skills/is-this-a-problem/SKILL.md → is-this-a-problem-source.md
+product-legal/CLAUDE.md → product-practice-CLAUDE.md

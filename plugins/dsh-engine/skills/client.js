@@ -163,6 +163,14 @@ function SkillMaterials({ skillName }) {
   );
 }
 function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden }) {
+  const [family, setFamily] = useState(""), [filter, setFilter] = useState(""), [inventory, setInventory] = useState(null);
+  const [people, setPeople] = useState([]), [person, setPerson] = useState(null), [jurisdiction, setJurisdiction] = useState("");
+  const updatePerson = async (action) => {
+    const target = action === "restore-builtin" ? people.find((p) => p.builtin) : person;
+    const result = await skillsApi("personas", { ...target, expectedRevision: target?.revision, action });
+    setPeople(result.personas);
+    setPerson(null);
+  };
   const [rows, setRows] = useState([]), [type, setType] = useState("skill"), [edit, setEdit] = useState(null);
   const [meta, setMeta] = useState("{}"), [files, setFiles] = useState("[]"), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const [stages, setStages] = useState([]), [selected, setSelected] = useState([]), [area, setArea] = useState(""), [counts, setCounts] = useState(null);
@@ -181,8 +189,10 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
   const stepEdit = (i, change) => patch({ steps: config.steps.map((s, n) => n === i ? { ...s, ...change } : s) });
   useEffect(() => {
     let live = true;
-    Promise.all([skillsApi("assets"), skillsApi("method-counts?areas=" + encodeURIComponent(area))]).then(([r, c]) => {
+    Promise.all([skillsApi("assets"), skillsApi("personas"), skillsApi("method-counts?areas=" + encodeURIComponent(area))]).then(([r, p, c]) => {
       if (live) {
+        setInventory(r.inventory);
+        setPeople(p.personas);
         setRows(r.assets);
         setCounts(c);
       }
@@ -245,7 +255,38 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
     h(
       "div",
       { style: { display: "flex", gap: 8, flexWrap: "wrap", marginBlock: 12 } },
-      h("select", { style: control, value: type, "aria-label": "\u65B9\u6CD5\u7C7B\u578B", onChange: (e) => setType(e.target.value) }, ...Object.entries({ skill: "\u6280\u80FD\u4E0E\u63D0\u793A\u8BCD", agent: "\u4EE3\u7406", workflow: "\u5DE5\u4F5C\u6D41", playbook: "\u529E\u6848\u5267\u672C" }).map(([k, v]) => h("option", { key: k, value: k }, v))),
+      h(
+        "details",
+        null,
+        h("summary", null, "\u4F19\u4F34\u4EBA\u683C \xB7 " + (people.find((p) => p.default)?.name || "")),
+        ...people.map((p) => button(p.name + " v" + p.revision, () => setPerson(p))),
+        button("\u65B0\u5EFA\u4EBA\u683C", () => setPerson({})),
+        button("\u6062\u590D\u5185\u7F6E", () => updatePerson("restore-builtin")),
+        person && h(
+          "div",
+          null,
+          ...Object.entries({ name: "\u59D3\u540D", avatar: "\u5934\u50CF\u7B26\u53F7", instructions: "\u6307\u4EE4" }).map(([key, label]) => field(label, person[key], (v) => setPerson({ ...person, [key]: v }), key === "instructions")),
+          button("\u4FDD\u5B58\u4EBA\u683C", () => updatePerson("save")),
+          person.id && button("\u8BBE\u4E3A\u9ED8\u8BA4", () => updatePerson("set-default")),
+          person.id && !person.builtin && button("\u505C\u7528\u5E76\u9690\u85CF", () => updatePerson("disable")),
+          person.id && !person.builtin && button("\u5220\u9664\u4EBA\u683C", () => updatePerson("delete"))
+        )
+      ),
+      inventory && h("span", null, "\u9884\u7F6E\u4EE3\u7406 " + inventory.agents + "\uFF08\u9636\u6BB5\u9650\u5B9A " + inventory.hidden + "\uFF09 \xB7 SKILL.md \u6587\u4EF6 " + inventory.files + " \xB7 \u76EE\u5F55\u8F7D\u5165 " + inventory.loaded + " \xB7 \u91CD\u590D " + inventory.duplicate + " \xB7 \u4E0D\u53EF\u7528 " + inventory.unavailable),
+      field("\u641C\u7D22\u65B9\u6CD5", filter, setFilter),
+      h(
+        "select",
+        { style: control, value: family, "aria-label": "\u9884\u7F6E\u6765\u6E90", onChange: (e) => {
+          setFamily(e.target.value);
+          setPack("");
+          setEdit(null);
+        } },
+        ...Object.entries({ "": "\u6309\u65B9\u6CD5\u7C7B\u578B", agents: "\u9884\u7F6E\u4EE3\u7406", experts: "\u6CD5\u5F8B\u4E13\u5BB6", criminal: "\u5211\u8FA9\u6A21\u677F", content: "\u6CD5\u5F8B\u5185\u5BB9\u5305", knowledge: "\u77E5\u8BC6 OS", office: "\u529E\u516C\u65B9\u6CD5", encrypted: "\u52A0\u5BC6\u5143\u6570\u636E", reviewed: "\u5DF2\u8BFB\u53C2\u8003", cfl: "CFL \u53C2\u8003" }).map(([k, v]) => h("option", { key: k, value: k }, v))
+      ),
+      h("select", { style: control, value: type, "aria-label": "\u65B9\u6CD5\u7C7B\u578B", onChange: (e) => {
+        setFamily("");
+        setType(e.target.value);
+      } }, ...Object.entries({ skill: "\u6280\u80FD\u4E0E\u63D0\u793A\u8BCD", agent: "\u4EE3\u7406", workflow: "\u5DE5\u4F5C\u6D41", playbook: "\u529E\u6848\u5267\u672C" }).map(([k, v]) => h("option", { key: k, value: k }, v))),
       h("select", { style: control, "aria-label": "\u5DE5\u4F5C\u6D41\u5305", value: pack, onChange: (e) => {
         setPack(e.target.value);
         setType("workflow");
@@ -276,7 +317,7 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
     h(
       "div",
       { style: { display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 180, overflow: "auto" } },
-      ...rows.filter((r) => (!pack || r.packId === pack) && r.assetType === type && (!r.hidden || showHidden) && (!area || r.practiceAreaIds?.includes(area))).map((r) => h("span", { key: r.assetId }, button(r.title + " \xB7 " + r.assetId + " v" + r.revision + (r.enabled ? "" : "\uFF08\u505C\u7528\uFF09"), () => open(r))))
+      ...rows.filter((r) => (!pack || r.packId === pack) && (family ? r.family === family : r.assetType === type) && [r.title, r.assetId, r.description].join(" ").toLowerCase().includes(filter.toLowerCase()) && (!r.hidden || showHidden) && (!area || r.practiceAreaIds?.includes(area))).map((r) => h("span", { key: r.assetId }, button(r.title + " \xB7 " + r.assetId + " v" + r.revision + (r.enabled ? "" : "\uFF08\u505C\u7528\uFF09"), () => open(r))))
     ),
     area && h("p", null, "\u5339\u914D " + (counts?.matchedCount || 0) + " \u9879 ", ...(counts?.sampleMethods || []).map((r) => h("span", { key: r.assetId }, button(r.title, () => open(r))))),
     drafts.length > 0 && h("div", { style: { color: "var(--ds-text-muted)" } }, "\u672C\u4F1A\u8BDD\u672A\u91C7\u7EB3 ", ...drafts.map((d) => h("span", { key: d.edit.draftId }, button(d.edit.title || d.edit.assetId, async () => {
@@ -294,6 +335,20 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
       h("legend", null, edit.assetType + " \xB7 " + (edit.expectedRevision ? "v" + edit.expectedRevision : "\u8349\u7A3F")),
       field("\u7A33\u5B9A\u7F16\u53F7", edit.assetId, (v) => setEdit({ ...edit, assetId: v }), false, !!edit.expectedRevision),
       field("\u6807\u9898", edit.title, (v) => setEdit({ ...edit, title: v }), false, edit.readOnly || edit.retry),
+      edit.readOnly && h(
+        "div",
+        null,
+        rows.find((r) => r.assetId === edit.assetId)?.source,
+        config?.method && h("div", null, config.method.gap, ...config.unverifiedLegal.map((v) => h("p", { key: v }, v))),
+        config?.preset && h("p", null, "\u6B65\u9AA4\u4E0A\u9650\uFF1A" + (Number.isInteger(config.preset.steps) ? config.preset.steps : "\u672A\u8BBE\u7F6E")),
+        config?.expert && h("p", null, "\u5DF2\u88C5\uFF1A" + config.availableSkills.join("\u3001") + " \xB7 \u7F3A\u5C11\uFF1A" + config.missingSkills.join("\u3001")),
+        config?.installName && h("div", null, field("\u672C\u6B21\u4EFB\u52A1\u6CD5\u57DF", jurisdiction, setJurisdiction), button("\u5B89\u88C5\u5185\u5BB9\u5305", async () => {
+          await skillsApi("install", { builtinId: edit.assetId });
+          await refresh();
+          setNotice("\u5DF2\u5B89\u88C5 " + config.installName);
+        })),
+        ...(config?.references || []).map((ref) => h("details", { key: ref.name }, h("summary", null, ref.name), h("pre", { style: { whiteSpace: "pre-wrap" } }, ref.text)))
+      ),
       field("\u6B63\u6587", edit.body, (v) => setEdit({ ...edit, body: v }), true, edit.readOnly || edit.retry),
       !edit.readOnly && !edit.retry && config && h(
         "div",
@@ -386,9 +441,9 @@ function Methods({ sessionId, insertApplicationDraft, refresh, state, showHidden
         !edit.readOnly && !edit.retry && sessionId && button("\u6682\u5B58\u672C\u4F1A\u8BDD", () => setDrafts([...drafts.filter((d) => d.edit.draftId !== edit.draftId), { edit, meta, files, selected, original }])),
         !edit.readOnly && !edit.retry && button("\u4FDD\u5B58\u65B9\u6CD5", () => save(false), files !== "[]" || selected.length > 0),
         !edit.readOnly && sessionId && button(edit.retry ? "\u91CD\u8BD5\u672A\u91C7\u7EB3\u6A21\u677F" : "\u91C7\u7EB3\u4F1A\u8BDD\u8349\u7A3F", () => save(true)),
-        edit.expectedRevision && insertApplicationDraft && button("\u53EA\u586B\u5165\u5BF9\u8BDD\u6846", async () => {
-          const result = await skillsApi("assets/prepare-role-turn", { assetId: edit.assetId });
-          insertApplicationDraft("$" + result.assetId + (refs.trim() ? "\n\u6750\u6599\u5F15\u7528 " + refs.trim() : ""));
+        edit.expectedRevision && config?.plaintextReviewed !== false && insertApplicationDraft && button("\u53EA\u586B\u5165\u5BF9\u8BDD\u6846", async () => {
+          const result = await skillsApi("assets/prepare-role-turn", { assetId: edit.assetId, jurisdiction });
+          insertApplicationDraft((config?.builtin ? result.instructions : "$" + result.assetId) + (refs.trim() ? "\n\u6750\u6599\u5F15\u7528 " + refs.trim() : ""));
         }),
         edit.expectedRevision && !edit.readOnly && button("\u79FB\u5165\u56DE\u6536\u7AD9", async () => {
           if (!window.confirm("\u5220\u9664 " + edit.assetId + "\uFF1F")) return;

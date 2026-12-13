@@ -1,0 +1,1 @@
+agentor-ref v3.0.6 source/assets/product-skills-base/productivity/document-to-action-items。规范元数据，调整工具与审阅边界，评分和引文按本机流程适配。保留原作者与许可声明。

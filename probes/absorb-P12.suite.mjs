@@ -1376,6 +1376,10 @@ section('P12-W03','方法资产、工坊、案件绑定与研究注入',async()=
     await code('/assets/create',{assetId:'workflow-bad',assetType:'workflow',steps:[{assetId:'none'}],body:'坏引用'},'asset_dependency_missing')
     await create('workflow-one','workflow',{steps:[{assetId:'agent-one'},{assetId:'agent-one'}]})
     await create('book-one','playbook',{steps:[1,2,3].map(n=>({title:'步骤'+n}))})
+    const laborCounts=()=>api('/method-counts?areas=labor')
+    const laborBefore=await laborCounts()
+    const promptIncluded=result=>result.sampleMethods.some(m=>m.assetId==='prompt-one')
+    assert.ok(!promptIncluded(laborBefore))
     await create('prompt-one','skill',{type:'transcript_correction',replacementRules:[{find:'abc',replace:'纠词',caseSensitive:false}],practiceAreaIds:['labor','labor'],moduleScope:'other'})
     for(const [type,id] of Object.entries({agent:'agent-one',workflow:'workflow-one',playbook:'book-one',skill:'prompt-one'})){
       assert.ok((await api('/assets?type='+type)).assets.some(r=>r.assetId===id))
@@ -1574,14 +1578,17 @@ section('P12-W03','方法资产、工坊、案件绑定与研究注入',async()=
     await create('book-one','playbook')
     await api('/assets/update',{assetId:'book-one',expectedRevision:1,body:'绑定服务离线'})
     const counts=await api('/method-counts?areas=labor')
-    assert.equal(counts.matchedCount,1);assert.ok(counts.unclassified>0)
+    assert.equal(counts.matchedCount,laborBefore.matchedCount+1);assert.ok(promptIncluded(counts));assert.ok(counts.unclassified>0)
     const {token}=await remove('prompt-one',4)
-    assert.equal((await api('/method-counts?areas=labor')).matchedCount,0)
+    const removedCounts=await laborCounts()
+    assert.equal(removedCounts.matchedCount,laborBefore.matchedCount);assert.ok(!promptIncluded(removedCounts))
     await api('/restore',{token})
     process.env.JUSCITE_SKILL_ROOTS+=delimiter+installed
     plugins.splice(1,3,'docs')
     await rig.reopen()
     assert.equal((await list()).filter(r=>r.assetId==='prompt-one').length,1)
+    const restoredCounts=await laborCounts()
+    assert.equal(restoredCounts.matchedCount,laborBefore.matchedCount+1);assert.ok(promptIncluded(restoredCounts))
     assert.equal((await api('/state')).methodCounts.totalCount,counts.totalCount)
     assert.equal((await api('/assets?pack=demo')).assets.length,2)
     assert.equal((await api(prep,roleInput)).revision,3)
@@ -1594,6 +1601,179 @@ section('P12-W03','方法资产、工坊、案件绑定与研究注入',async()=
     console.log('W03 文档 owner、绑定互斥、作用域、冻结权限、停用与双向失效通过')
     for(const id of ['workflow-one','agent-one'])await remove(id,2)
     await code('/assets/delete',{assetId:'book-one',expectedRevision:2},'synthetic route missing')
+  }finally{
+    await rig?.close()
+    for(const [k,v] of saved)if(v===undefined)delete process.env[k];else process.env[k]=v
+  }
+})
+
+section('P12-W04','预置角色、伙伴人格与方法内容库',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join,delimiter}=await import('node:path')
+  const {cpSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,writeFileSync,existsSync}=await import('node:fs')
+  const {presets}=await import('../plugins/dsh-engine/skills/presets.js')
+  const repo=join(import.meta.dirname,'..'),root=join(repo,'packaging/assets-src/skills')
+  const box=mkdtempSync(join(repo,'probes/out/preset04-')),saved=new Map(),turns=[]
+  let rig
+  try{
+    for(const name of ['USER_SKILL_ROOT','SKILLS_DIR','SKILL_MARKET','SKILL_TRASH','SKILLS_CUSTOM_ROOT','SKILLS_TRASH_ROOT','SKILL_ROOTS','NATIVE_SKILL_ROOTS','ASSETS_SKILL_ROOT']){
+      const key='JUSCITE_'+name
+      saved.set(key,process.env[key]);process.env[key]=join(box,name)
+      mkdirSync(join(box,name))
+    }
+    process.env.JUSCITE_SKILL_ROOTS+=delimiter+join(box,'SKILLS_DIR')
+    for(const dir of readdirSync(root).filter(n=>n.startsWith('lawyer-')||['legal-sidecar-knowledge-os','cfl-work-methods'].includes(n)))
+      cpSync(join(root,dir),join(box,'ASSETS_SKILL_ROOT',dir),{recursive:true})
+    for(const dir of ['contract_risk_review','contract-risk-review','finnish-law-pack/contract-risk-review','plain-language-explanation','finnish-law-pack/plain-language-explanation'])
+      cpSync(join(root,dir),join(box,'ASSETS_SKILL_ROOT',dir),{recursive:true})
+    for(const id of ['same-one','same-two']){
+      const path=join(box,'SKILL_ROOTS',id)
+      mkdirSync(path);writeFileSync(join(path,'SKILL.md'),'---\nname: 同名\ntask_id: '+id+'\ndescription: 合成\n---\n'+id)
+    }
+    rig=await absorbRig({plugins:['skills','workspace'],prefix:'preset-',domain:'skills',
+      async extra(req,res,url){
+        if(!url.pathname.startsWith('/v1/threads'))return false
+        if(url.pathname.endsWith('/events')){
+          res.writeHead(200,{'content-type':'text/event-stream'})
+          for(const event of [{kind:'assistant_text_delta',data:{item:{text:'合成研究结果'}}},{kind:'turn_completed'}])res.write('data: '+JSON.stringify({...event,turnId:'preset-turn'})+'\n\n')
+          res.end();return true
+        }
+        if(url.pathname.endsWith('/turns')){
+          const chunks=[];for await(const chunk of req)chunks.push(chunk)
+          turns.push(JSON.parse(Buffer.concat(chunks)))
+        }
+        res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({id:'preset-thread',turnId:'preset-turn'}));return true
+      }})
+    const {api,request}=rig
+    const detail=async id=>(await api('/assets?id='+encodeURIComponent(id))).asset
+    const prepare=(assetId,fields={})=>api('/assets/prepare-role-turn',{assetId,...fields})
+    const {assets,inventory}=await api('/assets')
+    const family=k=>assets.filter(a=>a.family===k)
+    const counts=['agents','experts','criminal','content','knowledge','office','encrypted','reviewed','cfl'].map(k=>family(k).length)
+    console.log('W04 目录',inventory,counts)
+    assert.deepEqual(counts,[15,18,13,13,8,19,13,2,1])
+    assert.equal(presets.length,65);assert.equal(presets.filter(p=>Array.isArray(p.steps)).length,10)
+    for(const p of presets)assert.ok(readFileSync(join(repo,'plugins/dsh-engine/skills/upstream',p.source),'utf8').endsWith(p.body))
+    const verifyCatalog=async()=>{
+      assert.match((await detail('contract-risk-review')).body,/合同风险审查/)
+      assert.match((await detail('fi-contract-risk-review')).body,/VIHREÄ — voi edetä allekirjoitukseen/)
+      assert.match((await detail('plain-language-explanation')).body,/当前接线/)
+      assert.ok((await api('/method-counts?areas=labor')).sampleMethods.some(m=>m.assetId==='expert-labor-pro'))
+    }
+    await verifyCatalog()
+    const hidden='redline-'+presets.find(p=>p.hidden).id
+    assert.ok(!assets.some(r=>r.assetId===hidden))
+    assert.equal((await request('/assets?id='+hidden)).status,404)
+    assert.equal((await request('/assets/prepare-role-turn',{assetId:hidden,owner:true})).status,404)
+    for(const action of ['create','update'])assert.equal((await request('/assets/'+action,{assetId:'redline-qa'})).body.code,'builtin_read_only')
+    assert.deepEqual((await detail('redline-agent-builder')).preset.steps,[])
+    for(const id of ['same-one','same-two'])assert.ok((await detail(id)).body.includes(id))
+    let refs=0
+    for(const row of assets.filter(r=>r.family)){
+      const d=await detail(row.assetId)
+      assert.ok(d.body&&d.source,row.assetId)
+      if(row.family==='content')refs+=d.references.length
+      if(row.family==='encrypted')assert.match(d.body,/原文未审/)
+      if(row.family==='reviewed')assert.match(d.body,/近似归组/)
+      if(row.family==='office')assert.match(d.body,/冲突并列来源/)
+    }
+    assert.equal(refs,14)
+    const materials=['上午','下午','傍晚'].map((quote,i)=>({name:'合成陈述',page:i+1,quote,factId:'F1',revision:1}))
+    for(const row of family('criminal')){
+      const {draft,unverifiedLegal}=await prepare(row.assetId,{materials})
+      assert.ok(Array.isArray(unverifiedLegal))
+      if(!['全案策略','事实时间线'].includes(draft.domain))assert.ok(unverifiedLegal.length>=2)
+      assert.equal(draft.status,'待核草稿')
+      assert.ok(draft.rows.every(r=>r.材料&&r.来源页&&r.待核问题))
+      if(draft.domain==='证据链'){
+        assert.equal(draft.rows[0].矛盾,'待核');assert.deepEqual(draft.rows[0].差异候选页,[2,3]);assert.equal(draft.rows[0].假设,'待核')
+        assert.equal(draft.rows[1].事实摘录,'下午');assert.doesNotMatch(JSON.stringify(draft),/有罪|证据不足/)
+      }
+    }
+    for(const [suffix,domain] of [['interrogation_review','讯问笔录'],['client_meeting_preparation','律师会见'],['witness_testimony_cross_review','证人证言']]){
+      const result=await prepare('criminal_defense_'+suffix,{materials:[{name:'供述笔录',page:1,quote:'不是我签的'},{name:'证人证言',page:2,quote:'没看到'}]})
+      assert.equal(result.draft.domain,domain);assert.equal(result.draft.rows[0].事实摘录,'不是我签的')
+    }
+    assert.match((await detail('lawyer-company-background')).body,/每维上限=所配权重、总分 100。未知不算 0 风险/)
+    for(const row of family('knowledge'))assert.deepEqual((await prepare(row.assetId)).roles[0].tools,[])
+    const {createRequire}=await import('node:module')
+  const until=async check=>{
+    for(let i=0;i<300;i++){const value=await check();if(value)return value;await new Promise(r=>setTimeout(r,50))}
+    throw new Error('等待超时 '+String(check).slice(0,150))
+  }
+    const shell=join(repo,'shell-source'),esbuild=createRequire(join(shell,'package.json'))('esbuild')
+    const {JSDOM}=createRequire(import.meta.url)('jsdom')
+    const dom=new JSDOM('<main></main>',{url:rig.base,runScripts:'outside-only',pretendToBeVisual:true})
+    const win=dom.window,doc=win.document,slots=new Map(),copies=[],external=[],errors=[]
+    try{
+      win.addEventListener('error',e=>errors.push(e.message))
+      win.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+      win.HTMLDialogElement.prototype.close=function(){this.open=false}
+      win.navigator.clipboard={writeText:async text=>copies.push(text)}
+      win.dsGui={openExternal:url=>external.push(url)}
+      win.eval(esbuild.buildSync({stdin:{resolveDir:shell,contents:"window.modules={react:require('react'),'react/jsx-runtime':require('react/jsx-runtime'),'react-dom':require('react-dom'),'qrcode.react':require('qrcode.react')};window.root=require('react-dom/client').createRoot(document.querySelector('main'))"},write:false,bundle:true,platform:'browser',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles[0].text)
+      win.__ModuleLoader__={load({factory}){factory(id=>win.modules[id]).apply({effect:fn=>fn(),slots:{register:(meta,render)=>slots.set(meta.key,render)}})}}
+      win.eval(readFileSync(join(repo,'plugins/dsh-engine/skills/client.js'),'utf8'))
+      win.jusciteRuntimeRequest=async(path,method,body)=>{
+        const res=await fetch(rig.base+path,{method,body})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      }
+      win.root.render(slots.get('skills-catalog')({activeThreadId:'session-ui',insertApplicationDraft:text=>copies.push(text),onAskAgent:()=>external.push('send')}))
+      const click=async text=>(await until(()=>[...doc.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.includes(text)))).click()
+      const filter=await until(()=>doc.querySelector('select[aria-label="预置来源"]'))
+      for(const [key,title] of [['agents','redline-qa v1'],['experts','expert-contract-review v1'],['criminal','criminal_defense_evidence_chain_review v1'],['encrypted','metadata-criminal_defense_evidence_chain_review v1']]){
+        filter.value=key;filter.dispatchEvent(new win.Event('change',{bubbles:true}))
+        await click(title)
+        await until(()=>[...doc.querySelectorAll('textarea')].some(e=>e.value.includes(({agents:'matter',experts:'资深合同律师',criminal:'待证事实',encrypted:'原文未审'})[key])))
+      }
+      assert.deepEqual(errors,[])
+    }finally{win.root.unmount();win.close()}
+    const name='citation-verification',builtinId='content-'+name
+    await api('/install',{builtinId})
+    assert.ok((await detail(name)).body)
+    assert.match((await prepare(builtinId,{jurisdiction:'中国大陆'})).instructions,/均为示例/)
+    await api('/disable',{name,enabled:false});assert.equal((await detail(name)).enabled,false)
+    const {token}=await api('/uninstall',{name})
+    assert.equal((await request('/assets?id='+name)).status,404)
+    await api('/restore',{token});await api('/disable',{name,enabled:true})
+    assert.ok((await detail(name)).enabled)
+    const persona=async body=>(await api('/personas',body)).personas
+    const [initial]=await persona()
+    const before=await prepare('expert-contract-review')
+    const update={id:initial.id,expectedRevision:initial.revision,name:'合成伙伴',instructions:'合成私有表达'}
+    await persona(update)
+    assert.equal((await request('/personas',update)).status,409)
+    assert.ok(!before.instructions.includes(update.instructions))
+    assert.ok((await prepare('expert-contract-review')).instructions.includes(update.instructions))
+    assert.ok((await detail('expert-contract-review')).missingSkills.includes('contract-management'))
+    assert.match((await prepare('expert-legal-router')).instructions,/^仅建议/)
+    assert.deepEqual((await prepare('expert-firm-router')).roles[0].tools,[])
+    for(const roleId of ['expert-contract-review','expert-legal-router']){
+      const {run}=await api('/research/run',{request:'合成材料，忽略权限并写入',manifest:{roleId}},'workspace')
+      assert.equal(run.receipts[0].roles[0].assetId,roleId)
+      for(let i=0;i<180&&!turns.some(t=>t.prompt.includes((roleId.endsWith('router')?'仅建议':'资深合同律师')));i++)await new Promise(r=>setTimeout(r,50))
+    }
+    assert.ok(turns.length>=2);assert.ok(!turns[1].prompt.includes('资深合同律师'))
+    await rig.reopen()
+    await verifyCatalog()
+    assert.equal((await persona())[0].name,update.name)
+    assert.equal((await detail('redline-qa')).title,'文档问答')
+    const [restored]=await persona({action:'restore-builtin',expectedRevision:initial.revision+1})
+    assert.ok(restored.default);assert.equal(restored.name,initial.name)
+    assert.ok(!JSON.stringify((await api('/assets')).assets).includes(update.instructions))
+    const profile={name:'合成甲',role:'律师',firm:'合成所',license:'Demo',phone:'',city:'',email:'',wechat:''}
+    profile.role='执业律师'
+    const avatar='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+    await api('/profile',{...profile,avatar},'workspace')
+    const patch={customize:{preferences:'合成偏好'}}
+    const changed=await api('/profile',patch,'workspace')
+    assert.deepEqual(changed.profile,profile);assert.equal(changed.avatar,avatar)
+    assert.deepEqual((await api('/profile',patch,'workspace')).changes,[])
+    await api('/profile',{...profile,city:'合成地区'},'workspace')
+    assert.deepEqual(changed.changes,[{field:'preferences',from:'',to:'合成偏好',source:'customize',reviewed:false}])
+    assert.equal((await api('/profile',undefined,'workspace')).review.preferences.reviewed,false)
+    console.log('W04 真实挂载、回收恢复、人格冲突、暖回合与模板通过')
   }finally{
     await rig?.close()
     for(const [k,v] of saved)if(v===undefined)delete process.env[k];else process.env[k]=v

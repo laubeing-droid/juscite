@@ -1,0 +1,4 @@
+interface:
+  display_name: "legal-sidecar Evidence Verifier"
+  short_description: "Verify source-bound evidence before relying"
+  default_prompt: "Use $legal-sidecar-verify-evidence to verify the selected evidence before relying on it."

@@ -106,3 +106,5 @@ workflows:
 ## P12-W91
 
 沿用上述 mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1 的 assistant-workflows/finnish-law-pack/finnish-legal-research/SKILL.md，保留原文、署名及包内 LICENSE.txt，仅在技能末尾追加「本仓接线」。芬兰官方来源导航不收录法规正文。
+
+P12-W04 补充：contract-risk-review/SKILL.md 只增加顶层 id: fi-contract-risk-review，避免与中文合同审查同号，路径及正文不变。

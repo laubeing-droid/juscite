@@ -653,13 +653,16 @@ async function discoverSkills(config) {
       validationErrors.push({ root, message: errorMessage(error) })
       return []
     })
+    // 同一根中本机顶层适配优先；异步读取耗时不决定同号包的取舍。
+    candidates.sort((a,b)=>a.split(sep).length-b.split(sep).length||(a<b?-1:a>b?1:0))
+    const ordered=new Array(candidates.length)
     // 有界并行技能包加载（runtime 同款）：串行循环在 ~1.2k 包真树付 ~9.5s。
     const PARALLEL_LOADS = 48
     let cursor = 0
     const loadWorker = async () => {
       for (;;) {
-        const candidate = candidates[cursor]
-        cursor += 1
+        const index = cursor++
+        const candidate = candidates[index]
         if (candidate === undefined) return
         const loaded = await loadSkillPackage(candidate, config.legacySkillMd, sourceForSkillRoot(candidate, config.nativeRoots)).catch(
           (error) => {
@@ -667,10 +670,11 @@ async function discoverSkills(config) {
             return null
           },
         )
-        if (loaded && !loaded.id.startsWith('juscite-method-')) skills.push(loaded)
+        if (loaded && !loaded.id.startsWith('juscite-method-')) ordered[index]=loaded
       }
     }
     await Promise.all(Array.from({ length: Math.min(PARALLEL_LOADS, candidates.length) }, loadWorker))
+    for(const item of ordered)if(item)skills.push(item)
   }
   if (config.managedMethodRoot && existsSync(config.managedMethodRoot)) {
     for (const entry of await readdir(config.managedMethodRoot, { withFileTypes: true })) {

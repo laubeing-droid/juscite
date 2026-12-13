@@ -14,7 +14,7 @@ export function readProfessionalProfile(dataDir) {
   const saved = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
   const profile = Object.fromEntries(PROFILE_FIELDS.map(key => [key, typeof saved[key] === 'string' ? saved[key] : '']))
   if (!profile.role) profile.role = PROFILE_ROLES[0]
-  return { profile, avatar: typeof saved.avatar === 'string' ? saved.avatar : null,
+  return { profile, customize:saved.customize||{}, review:saved.review||{}, avatar: typeof saved.avatar === 'string' ? saved.avatar : null,
     complete: ['name', 'role', 'firm', 'license'].every(key => profile[key].trim()),
     contexts: { sidebar: 'primary', documentSignature: 'primary', template: 'primary' } }
 }
@@ -29,19 +29,33 @@ function parseProfileImageDataUrl(value) {
 }
 export function saveProfessionalProfile(input, dataDir) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('资料须为对象')
-  const profile = {}
+  const path=profilePath(dataDir)
+  const saved=existsSync(path)?JSON.parse(readFileSync(path,'utf8')):{}
+  const profile = {},changes=[],customize=saved.customize||{},review=saved.review||{}
+  if(input.customize){
+    for(const field of ['preferences','playbook']){
+      if(!Object.hasOwn(input.customize,field))continue
+      const from=customize[field]??'',to=input.customize[field]
+      if(typeof to!=='string')throw new Error(field+' 须为文本')
+      if(from===to)continue
+      customize[field]=to
+      review[field]={source:'customize',reviewed:false}
+      changes.push({field,from,to,...review[field]})
+    }
+    input={...readProfessionalProfile(dataDir).profile,...input}
+  }
   for (const key of PROFILE_FIELDS) {
     if (typeof input[key] !== 'string') throw new Error(`资料字段 ${key} 须为文本`)
     profile[key] = input[key].trim()
   }
   if (!PROFILE_ROLES.includes(profile.role)) throw new Error('身份不在可选清单内')
   if (input.avatar !== undefined && input.avatar !== null) profile.avatar = parseProfileImageDataUrl(input.avatar)
-  const path = profilePath(dataDir)
+  if(input.avatar===undefined&&saved.avatar)profile.avatar=saved.avatar
   mkdirSync(dirname(path), { recursive: true })
   const temp = path + '.' + randomUUID() + '.tmp'
-  writeFileSync(temp, JSON.stringify({ ...profile, updatedAt: new Date().toISOString() }), { mode: 0o600 })
+  writeFileSync(temp, JSON.stringify({ ...saved,...profile,avatar:profile.avatar??null,customize,review, updatedAt: new Date().toISOString() }), { mode: 0o600 })
   renameSync(temp, path)
-  return readProfessionalProfile(dataDir)
+  return {...readProfessionalProfile(dataDir),changes}
 }
 /* P13-W16 旧画像导入（K0245）：纯预览函数（不落盘）——只填 current 空白字段，
    已填字段计入 skipped；不在 PROFILE_FIELDS 的键计入 unrecognized；占位值过滤不并入。 */
