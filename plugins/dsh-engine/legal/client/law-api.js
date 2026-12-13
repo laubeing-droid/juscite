@@ -59,6 +59,7 @@ export function createLawApi(runtimeRequest) {
     caseComparisonEdit: body => request(API + '/case-map/edit', 'POST', body),
     caseComparisonExport: body => request(API + '/case-map/export', 'POST', body),
     /** 镜像安装/更新状态（缺镜像时 available=false + 真实失败信息）。 */
+    referenceMaterial: id => request(API + '/reference-materials' + qs({ id })),
     status: () => request(`${API}/laws/status`),
     /** 分面（服务端 scope='all'|'filtered' 明确口径；categories=文件类型原码，未核）。 */
     facets: (params = {}) => request(`${API}/laws/facets${qs(params)}`),

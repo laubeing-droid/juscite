@@ -8,13 +8,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 const repo = fileURLToPath(new URL('..', import.meta.url)), args = process.argv.slice(2)
-const dist = args.includes('--runtime-dir') ? resolve(args[args.indexOf('--runtime-dir') + 1]) : join(repo, '../juscite/runtime/dist')
+const dist = args.includes('--runtime-dir') ? resolve(args[args.indexOf('--runtime-dir') + 1]) : join(repo, 'runtime/dist')
 if (!args.includes('--worker')) {
   mkdirSync(join(repo, 'probes/out'), { recursive: true }); const root = mkdtempSync(join(repo, 'probes/out/p144-policies-'))
   for (const part of ['home/AppData/Roaming', 'home/AppData/Local', 'tmp', 'dsh']) mkdirSync(join(root, part), { recursive: true })
   const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT'].filter(key => process.env[key]).map(key => [key, process.env[key]]))
   Object.assign(env, { HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), APPDATA: join(root, 'home/AppData/Roaming'), LOCALAPPDATA: join(root, 'home/AppData/Local'),
-    TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_SKIP_LOCAL_ENV: '1' })
+    TEMP: join(root, 'tmp'), TMP: join(root, 'tmp'), DSH_HOME: join(root, 'dsh'), JUSCITE_DATA_DIR: join(root, 'data'), JUSCITE_CALC_DB: join(root, 'calc.db'), JUSCITE_SKIP_LOCAL_ENV: '1' })
   console.log('ARTIFACTS=' + root)
   const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--worker', root, '--runtime-dir', dist], { cwd: root, env, windowsHide: true, stdio: 'inherit', timeout: 60000 })
   if (child.error) throw child.error

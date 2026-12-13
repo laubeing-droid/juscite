@@ -65,3 +65,9 @@ Jos käytettävissä on suomalaisen oikeuden hakulähde (esimerkiksi Finlex-tiet
 - Älä lainaa hakukatkelmaa kuin se olisi koko pykälä tai ratkaisun lopputulos.
 - Älä esitä kumottua tai muutettua säännöstä voimassa olevana äläkä väitä ratkaisun sisältöä tarkistamatta ratkaisua.
 - Älä tee lopullista oikeudellista johtopäätöstä — vain Suomen voimassa oleva oikeus ja relevantti EU-oikeus; muut jurisdiktiot rajataan ulos.
+
+## 本仓接线
+
+1. 本方法限芬兰法及相关欧盟法，不自动套用中国案件。按上文分别以法规号、法律问题或判例号检索。只用已配置且可访问的官方网页、检索工具或用户上传原文，逐一读到相关条款及裁判全文。标题相似、搜索片段、条号错误或正文不支持命题均不能通过。Finlex 或 Eduskunta 不可达、没有结果或无法对应时，逐项写明 unknown、缺少的法源及条款位置，不猜条号。上传文本无法与官方版本比对时保留未核标记。
+2. 每个命题记录官方 URL、法规号或裁判号、条款或段落、版本日期、事项时点、当时适用依据、过渡条款与后续变化。修法跨过渡期时并列保留新旧两版原文和日期，按事项时点及过渡条件判断，不一律取最新版。条件不明则保持 unknown。
+3. 在命题旁分别标明「源原文」「自行摘要」「解释」「未核」。判例全文与摘要冲突时并列保存原文和分歧，标出对应段落，不用摘要替代裁判。连接凭据只称「用户配置凭据」或「部署兜底凭据」，不回显值。仅在本次连接记录证明确实发生回落时说明使用了部署兜底凭据。

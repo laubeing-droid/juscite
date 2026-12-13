@@ -3361,3 +3361,7 @@ K0098、K0100、K0371、K0381、K0508、K0556 以施工单的行为差异为依�
 ## P13-W172 北大法宝接入状态、自动领取与工具实调
 
 K0329 沿 P05-W07 的 legal-reasoning legal_research 原件、stdio worker 与确认链，原仓无许可文件，不授予复制或分发权。A0714 复用 P05-W62 的 upstream-doc-tools 调度和受控窗口适配（PolyForm-Noncommercial-1.0.0），补充枚举错误存储与跨日处理。K0460 复用 Juscite MCP manager 和设置页，K0342 仅核验本地镜像与独立政策资料。未引入新外部原件或资产。真站、实际付费、积分和外部分发授权均未核验。
+
+## P12-W91 芬兰法源核验与依据详情
+
+A0645 复用 P06-W56 已引入的 mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1（MIT）assistant-workflows/finnish-law-pack/finnish-legal-research/SKILL.md。仅追加本仓接线，来源与许可见 packaging/assets-src/skills/finnish-law-pack/{SOURCE.md,LICENSE.txt}。K0408 沿用 legal 镜像详情与引证闸，导航仅含官方入口。M010 只调整凭据措辞，未复制 upstream-doc-tools 实现。

@@ -356,6 +356,19 @@
           "text": "（十六）本《意见》印发前国家发展改革委、司法部制定的律师服务收费规范性文件的规定与本《意见》规定相抵触的，以本《意见》为准。"
         }
       ]
+    },
+    {
+      "id": "fi-official-sources-navigation",
+      "kind": "source_navigation",
+      "title": "芬兰官方法源导航（辖区说明）",
+      "jurisdiction": "FI",
+      "sources": [
+        { "name": "Finlex", "url": "https://www.finlex.fi/en/legislation", "role": "法规与修法" },
+        { "name": "Eduskunta", "url": "https://www.eduskunta.fi", "role": "立法准备与动议" },
+        { "name": "KKO", "url": "https://www.finlex.fi/en/case-law", "role": "最高法院判例入口" },
+        { "name": "KHO", "url": "https://www.finlex.fi/en/case-law", "role": "最高行政法院判例入口" }
+      ],
+      "note": "仅供芬兰法源导航，本条目不承载正文。请按事项时点核对官方原文和过渡规定。"
     }
   ]
 }

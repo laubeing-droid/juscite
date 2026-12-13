@@ -21,13 +21,15 @@ section('P12-W01', '本机技能库生命周期：检视/授权门/覆盖原子/
 
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   // 本段自管 env（absorb-rig 快照不含这些键），finally 全量恢复。
-  const envKeys = ['JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH', 'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_SKILL_ROOTS', 'JUSCITE_SKILL_INJECTION'];
+  const envKeys = ['JUSCITE_SKILLS_CUSTOM_ROOT', 'JUSCITE_SKILLS_TRASH_ROOT', 'JUSCITE_SKILLS_DIR', 'JUSCITE_SKILL_MARKET', 'JUSCITE_SKILL_TRASH', 'JUSCITE_USER_SKILL_ROOT', 'JUSCITE_SKILL_ROOTS', 'JUSCITE_SKILL_INJECTION'];
   const savedEnv = new Map(envKeys.map(k => [k, process.env[k]]));
   const box = mkdtempSync(join(repo, 'probes/out', 'p12w01-'));
   const skillsDir = join(box, 'skills'), marketDir = join(box, 'skill-market'), trashDir = join(box, 'skill-trash');
   const userRoot = join(box, 'user-skills'), rootsDir = join(box, 'roots');
   for (const dir of [skillsDir, marketDir, trashDir, userRoot, rootsDir]) mkdirSync(dir, { recursive: true });
   Object.assign(process.env, {
+    JUSCITE_SKILLS_CUSTOM_ROOT: join(box, 'custom'),
+    JUSCITE_SKILLS_TRASH_ROOT: join(box, 'custom-trash'),
     JUSCITE_SKILLS_DIR: skillsDir,
     JUSCITE_SKILL_MARKET: marketDir,
     JUSCITE_SKILL_TRASH: trashDir,
@@ -185,7 +187,7 @@ section('P12-W01', '本机技能库生命周期：检视/授权门/覆盖原子/
     assert.equal((await catalogRequest('/list')).body.skills.find(s => s.id === 'alpha-demo')?.hidden, undefined, '恢复后 hidden 标记消失');
     await skillsRequest('/hidden', { name: 'alpha-demo', hidden: true });
     await skillsRequest('/hidden', { name: 'alpha-demo', hidden: true });
-    const hiddenState = JSON.parse(readFileSync(join(rig.root, 'runtime', 'skills', 'custom', '.hidden.json'), 'utf8'));
+    const hiddenState = JSON.parse(readFileSync(join(process.env.JUSCITE_SKILLS_CUSTOM_ROOT, '.hidden.json'), 'utf8'));
     assert.deepEqual(hiddenState.hidden, ['alpha-demo'], '两次隐藏 Set 去重只一条 ID');
     await skillsRequest('/hidden', { name: 'alpha-demo', hidden: false });
     ok('预期4a 隐藏/查看隐藏/恢复/幂等');
@@ -329,7 +331,11 @@ section('P12-W02', 'Mike 工具链：canonical 再生幂等+坏件具名+DOCX �
   const workflow-schema = '<local>/1.法律工作区/竞品情报工作区/产品/juscite线/1-关注/mike/20261206_克隆/workflow-schema-workflows';
   const boxOf = (name) => mkdtempSync(join(repo, 'probes/out', 'p12w02-' + name));
   const py = (...args) => spawnSync('py', ['-X', 'utf8', ...args], { encoding: 'utf8' });
-  const gitDiffNames = () => spawnSync('git', ['diff', '--name-only', '--', 'packaging/assets-src/skills'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+  const assetDiff = () => {
+    const result = spawnSync('git', ['diff', '--binary', '--', 'packaging/assets-src/skills'], { cwd: repo, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
   const canonicalBlockOf = (mdText) => /```markdown\r?\n([\s\S]*?)\r?\n```/.exec(mdText)[1];
   const CANONICAL_MD = readFileSync(join(SCHEMA_DIR, 'tabular-review-instructions.md'), 'utf8');
   const CANONICAL = canonicalBlockOf(CANONICAL_MD);
@@ -716,9 +722,10 @@ section('P12-W02', 'Mike 工具链：canonical 再生幂等+坏件具名+DOCX �
 
   // ---- 5. 真实资产树：再生幂等 0 漂移 + 漂移模拟时 diff 列出具体文件 + gate/透传静态在位 ----
   const realGen = join(SCHEMA_DIR, 'generate-tabular-skills.py');
+  const beforeGeneration = assetDiff();
   const genA = py(realGen);
   assert.equal(genA.status, 0, `真实资产树再生退出 0（stderr=${genA.stderr}）`);
-  assert.equal(gitDiffNames(), '', '真实树再生后 git diff（仅 assets-src/skills 范围）为空');
+  assert.equal(assetDiff(), beforeGeneration, '真实树再生不新增或改写技能资产差异');
   const canonicalOriginal = readFileSync(join(SCHEMA_DIR, 'tabular-review-instructions.md'), 'utf8');
   try {
     const drifted = canonicalOriginal.replace(CANONICAL_HASH_LINE, CANONICAL_HASH_LINE + '（漂移模拟）');
@@ -726,13 +733,13 @@ section('P12-W02', 'Mike 工具链：canonical 再生幂等+坏件具名+DOCX �
     writeFileSync(join(SCHEMA_DIR, 'tabular-review-instructions.md'), drifted, 'utf8');
     const genB = py(realGen);
     assert.equal(genB.status, 0, '漂移模拟后再生退出 0');
-    const diffList = gitDiffNames();
-    assert.ok(diffList.includes('commercial-agreement-tabular-review/SKILL.md'), 'gate 第二遍 diff 检查失败时列出具体文件（漂移检出）');
+    const changed = 'diff --git a/packaging/assets-src/skills/commercial-agreement-tabular-review/SKILL.md ';
+    assert.ok(!beforeGeneration.includes(changed) && assetDiff().includes(changed), 'gate 第二遍 diff 检查失败时列出具体文件（漂移检出）');
   } finally {
     writeFileSync(join(SCHEMA_DIR, 'tabular-review-instructions.md'), canonicalOriginal, 'utf8');
     assert.equal(py(realGen).status, 0, '恢复 canonical 后再生退出 0');
   }
-  assert.equal(gitDiffNames(), '', '恢复后真实树回到 0 漂移');
+  assert.equal(assetDiff(), beforeGeneration, '恢复后真实树回到 0 漂移');
   const gateSource = readFileSync(join(repo, 'tools', 'gate.ps1'), 'utf8');
   assert.ok(gateSource.includes('generate-tabular-skills.py') && gateSource.includes('workflow_validation.py') && gateSource.includes('validate-workflow-assets.py'), 'gate assets 步骤三命令在位');
   assert.ok(gateSource.includes('git diff --quiet -- packaging/assets-src/skills'), 'gate 漂移检查仅限 assets-src/skills 范围');
@@ -1001,13 +1008,14 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
 
     {
       const docUpdates = []; const jobUpdates = [];
+      const parsed = [];
       const boxCase = join(injectBox, 'case-synth');
       mkdirSync(boxCase, { recursive: true });
       writeFileSync(join(boxCase, 'synth-empty.txt'), '', 'utf8');
       globalThis.__jsSchedImpl = {
         getKnowledgeIndexJob: (id) => (id === 'job-s1' ? { id, documentId: 'doc-s1', caseId: 'case-synth', status: 'pending' } : null),
         getKnowledgeDocument: (id) => (id === 'doc-s1' ? { id, caseId: 'case-synth', sourceFilePath: 'synth-empty.txt', status: 'pending', currentIndexVersion: null } : null),
-        listPendingIndexJobs: () => [{ id: 'job-s1', documentId: 'doc-s1', caseId: 'case-synth', status: 'pending' }],
+        listPendingIndexJobs: () => jobUpdates.length ? [] : [{ id: 'job-s1', documentId: 'doc-s1', caseId: 'case-synth', status: 'pending' }],
         listRunningIndexJobs: () => [],
         findActiveIndexJobByDocumentId: () => null,
         loadPausedStateForCase: () => null,
@@ -1023,7 +1031,6 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
         isVideoReadableFile: () => false,
         isImageFile: () => false,
         computeFileHash: async () => 'synth-hash-0',
-        parseAndNormalize: async () => ({ success: true, document: { content: '' } }),
         updateDocumentMetadataAfterParsing: async () => {},
         listDocumentsForReindex: () => [],
         summarizeFailedPages: () => '',
@@ -1034,17 +1041,25 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
         getOrCreateKnowledgeEngine: () => ({ initialize: async () => {} }),
         evaluateIndexingCompletion: () => 'reset_notified',
       };
-      const sched = await loadWithStubs(join(KNOW, 'upstream/doc-worker/main/indexing/jobScheduler.js'), 'jsSched', globalThis.__jsSchedImpl, {});
+      const sched = await loadWithStubs(join(KNOW, 'upstream/doc-worker/main/indexing/jobScheduler.js'), 'jsSched', globalThis.__jsSchedImpl, { isDeadlockForActiveCases: join(KNOW, 'upstream/doc-worker/main/indexing/jobScheduler.shared.js') });
+      sched.setParseWorker({ async parse(file, hash, size, { signal }) {
+        parsed.push({ file, signal });
+        return { success: true, document: { content: readFileSync(file, 'utf8') } };
+      } });
       sched.registerCaseDirectory('case-synth', boxCase);
-      sched.startIndexingScheduler();
-      const deadline = Date.now() + 8000;
       let successRow = null;
-      while (Date.now() < deadline) {
-        successRow = jobUpdates.find((u) => u.patch.status === 'success');
-        if (successRow) break;
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      sched.stopIndexingScheduler();
+      try {
+        sched.startIndexingScheduler();
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          successRow = jobUpdates.find((u) => u.patch.status === 'success');
+          if (successRow) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      } finally { sched.stopIndexingScheduler(); }
+      assert.equal(parsed.length, 1);
+      assert.equal(parsed[0].file, join(boxCase, 'synth-empty.txt'));
+      assert.ok(parsed[0].signal instanceof AbortSignal);
       assert.ok(successRow, '空正文任务在 8s 内到 success 终态');
       assert.equal(successRow.patch.stage, 'normalizing', '空正文终态 stage=normalizing（跳过 chunking）');
       assert.equal(successRow.patch.chunkCount, 0, '空正文 chunkCount=0');
@@ -1127,3 +1142,171 @@ section('P12-W19', '按需巡检预算/缺口/回执/负向路由＋落位件合
 
   console.log(`P12-W19 断言通过 ${passed} 组`);
 });
+
+section('P12-W91','芬兰法源方法、依据时点和凭据措辞',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {readFileSync,writeFileSync,mkdtempSync}=await import('node:fs')
+  const {join,resolve}=await import('node:path')
+  const {fileURLToPath}=await import('node:url')
+  const {createRequire}=await import('node:module')
+  const {Router}=await import('../runtime/dist/server/router.js')
+  const {mountLawLibraryModule}=await import('../runtime/dist/modules/law-library.js')
+  const {sendJson}=await import('../runtime/dist/server/http-server.js')
+  const repo=fileURLToPath(new URL('..',import.meta.url)),mirror=mkdtempSync(join(repo,'probes/out/w91-'))
+  const write=(file,text)=>writeFileSync(join(mirror,file),text+'\n')
+  const prefix='1.2.156.3005.6-',old='0400000000300020170101000000001',current='0400000000300020260101000000002',empty='0400000000300020200101000000009'
+  write('legal_documents.csv',[
+    'WJBS,DE_01001,BT,FWZH,ZDJGMC,GBRQ,SXRQ,SHXRQ,SXX,DE_01018,FLFGDZWJFLDM,URL',
+    prefix+old+','+old+',合成甲法,甲令第1号,测试机关,20170101,20170601,20260601,03,03,011,https://example.invalid/old',
+    prefix+current+','+current+',合成甲法,甲令第2号,测试机关,20260101,20260601,,01,01,011,https://example.invalid/new',
+    prefix+empty+','+empty+',合成甲法细则,乙令第1号,测试机关,20200101,20200601,,01,01,011,',
+  ].join('\n'))
+  write('legal_contents.csv','DE_01001,DE_02001,DE_02002\n'+old+',第12条,合成旧版过渡正文\n'+current+',第12条,合成新版正文')
+  write('legal_relations.csv','DE_03001,DE_03002,DE_03003,DE_03004')
+  write('legal_sources.csv','SOURCE_ID,SOURCE_NAME\nsrc-1,合成来源')
+  write('SHA256SUMS',Array.from({length:5},(_,i)=>'hash'+i+'  file'+i).join('\n'))
+  const router=new Router()
+  mountLawLibraryModule(router,{dbPath:join(mirror,'laws.db'),mirrorRoot:mirror})
+  const prior=process.env.JUSCITE_SKILL_ROOTS,skillRoot=join(repo,'packaging/assets-src/skills')
+  process.env.JUSCITE_SKILL_ROOTS=skillRoot
+  let rig
+  try{
+    rig=await absorbRig({plugins:['legal','skills'],domain:'legal',extra:async(req,res,url)=>{
+      if(!url.pathname.startsWith('/v1/juscite.law.library/'))return false
+      const route=router.resolve(req.method,url.pathname)
+      sendJson(res,200,await route.handler({}, {params:route.params,query:url.searchParams}))
+      return true
+    }})
+    const name='finnish-legal-research',catalog=await rig.api('/list',undefined,'skills-catalog')
+    const found=catalog.skills.filter(x=>x.id===name)
+    assert.equal(found.length,1)
+    assert.equal(resolve(found[0].root),resolve(skillRoot,'finnish-law-pack',name))
+    const loaded=await rig.tool('load_skill',{skill_id:name},'juscite.bridge.juscite-skills')
+    for(const text of ['Oikeustutkimus','Työnkulku','本仓接线','Finlex','Eduskunta','官方 URL','版本日期','事项时点','过渡条款','新旧两版','全文与摘要冲突','unknown','不猜条号','用户配置凭据','部署兜底凭据'])assert.ok(loaded.instructions.includes(text),text)
+    const navPath='/reference-materials?id=fi-official-sources-navigation'
+    const nav=await rig.api(navPath)
+    assert.equal(nav.kind,'source_navigation');assert.equal(nav.jurisdiction,'FI');assert.equal(nav.legalApplicabilityVerified,false)
+    assert.equal(nav.articles,undefined);assert.match(nav.note,/不承载正文/)
+    assert.deepEqual(nav.sources.map(x=>x.name),['Finlex','Eduskunta','KKO','KHO'])
+    assert.equal((await rig.request(navPath+'&paragraphs=1')).status,404)
+    const legal='juscite.bridge.juscite-legal',lawName='合成甲法',articleNo='第12条',asOf='20260601'
+    const lookup=args=>rig.tool('statute_lookup',args,legal)
+    const both=await lookup({lawName,articleNo})
+    assert.equal(both.status,'needs_review');assert.equal(both.candidates.length,2)
+    const selected=await lookup({lawName,articleNo,asOf})
+    assert.equal(selected.document.wjbs,prefix+current);assert.equal(selected.article.content,'合成新版正文')
+    const wrong=await lookup({lawName,articleNo:'第99条',asOf})
+    assert.equal(wrong.code,'article_not_in_source');assert.match(wrong.reason,/第99条/);assert.ok(!wrong.article)
+    assert.equal((await rig.tool('citation_verify',{query:'合成甲法'},legal)).status,'candidate')
+    assert.equal((await rig.tool('citation_verify',{lawName:'合成甲法近似名',articleNo,asOf},legal)).status,'not_found')
+    const historical=await lookup({wjbs:prefix+old,articleNo,asOf:'20250501'})
+    assert.equal(historical.article.content,'合成旧版过渡正文');assert.notEqual(historical.citation.decision,'ALLOWED')
+    assert.equal((await rig.api('/laws/documents?id='+prefix+current)).citation.decision,'UNKNOWN')
+
+    const shell=join(repo,'shell-source'),esbuild=createRequire(join(shell,'package.json'))('esbuild')
+    const {JSDOM}=createRequire(import.meta.url)('jsdom')
+    const dom=new JSDOM('<main></main>',{url:rig.base,runScripts:'outside-only',pretendToBeVisual:true})
+    const win=dom.window,doc=win.document,slots=new Map(),copies=[],external=[],errors=[]
+    try{
+      win.addEventListener('error',e=>errors.push(e.message))
+      win.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+      win.HTMLDialogElement.prototype.close=function(){this.open=false}
+      win.navigator.clipboard={writeText:async text=>copies.push(text)}
+      win.dsGui={openExternal:url=>external.push(url)}
+      win.eval(esbuild.buildSync({stdin:{resolveDir:shell,contents:"window.modules={react:require('react'),'react/jsx-runtime':require('react/jsx-runtime'),'react-dom':require('react-dom'),'qrcode.react':require('qrcode.react')};window.root=require('react-dom/client').createRoot(document.querySelector('main'))"},write:false,bundle:true,platform:'browser',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles[0].text)
+      win.__ModuleLoader__={load({factory}){factory(id=>win.modules[id]).apply({effect:fn=>fn(),slots:{register:(meta,render)=>slots.set(meta.key,render)}})}}
+      win.eval(readFileSync(join(repo,'plugins/dsh-engine/legal/client/index.js'),'utf8'))
+      let hold=false,release
+      win.jusciteRuntimeRequest=async(path,method,body)=>{
+        const res=await fetch(rig.base+path,{method,body})
+        const value={ok:res.ok,status:res.status,body:await res.text()}
+        if(hold&&path.includes('/laws/documents'))await new Promise(done=>{release=done})
+        return value
+      }
+      win.root.render(slots.get('legal-research')({}))
+      const until=async fn=>{
+        for(let n=0;n<200;n++){
+          if(errors.length)throw Error(errors.join('; '))
+          if(fn())return
+          await new Promise(r=>setTimeout(r,20))
+        }
+        throw Error('UI timeout '+fn+' '+doc.body.textContent.slice(0,380))
+      }
+      const button=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled)
+      const input=async(label,value)=>{
+        const field=doc.querySelector('[aria-label="'+label+'"]')
+        Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype,'value').set.call(field,value)
+        field.dispatchEvent(new win.Event('input',{bubbles:true}))
+        await new Promise(r=>setTimeout(r,25))
+      }
+      const search=async(id,date)=>{
+        await input('法规定位词',prefix+id);await input('适用时点',date)
+        await until(()=>button('核验'));button('核验').click()
+      }
+      const detail=async()=>{
+        await until(()=>button('查看依据'));button('查看依据').click()
+        const text=doc.querySelector('dialog[open]').textContent
+        button('关闭').click();return text
+      }
+      await until(()=>doc.body.textContent.includes('不承载正文'))
+      assert.deepEqual(external,[])
+      await search(current,asOf)
+      const text=await detail()
+      for(const token of ['第12条',asOf,prefix+current,'合成新版正文','ALLOWED'])assert.ok(text.includes(token))
+      button('复制现行引文').click();await until(()=>copies.length===1);assert.ok(copies[0].includes(asOf))
+      await input('适用时点','20200101')
+      assert.equal(doc.querySelector('.legal-research-copy'),null);assert.equal(doc.querySelector('dialog'),null)
+      hold=true;await search(current,asOf);await until(()=>release)
+      hold=false;await search(old,'20250501')
+      const oldText=await detail()
+      assert.match(oldText,/历史版本/);assert.match(oldText,/合成旧版过渡正文/);assert.match(oldText,/20250501/)
+      release();await new Promise(r=>setTimeout(r,65))
+      assert.equal(doc.querySelector('.legal-research-copy').disabled,true);assert.doesNotMatch(doc.body.textContent,/合成新版正文/)
+      await input('法规定位词','不存在')
+      assert.equal(doc.querySelector('dialog'),null)
+      await search(empty,asOf);assert.match(await detail(),/正文未取得/)
+      assert.equal(doc.querySelector('.legal-research-copy').disabled,true)
+      assert.equal(copies.length,1);assert.deepEqual(errors,[])
+    }finally{win.root?.unmount();win.close()}
+
+    const {McpToolProvider}=await import('../runtime/dist/mcp/provider.js')
+    const {PKULAW_MCP_ENDPOINTS}=await import('../runtime/dist/mcp/pkulaw-fallback-auth.js')
+    const {loadMcpConfig}=await import('../runtime/dist/mcp/config.js')
+    const user='synthetic-W91-user-value',fallback='synthetic-W91-fallback-value'
+    const description=rig.host.moduleHost().toolsOf(legal).find(t=>t.name==='source_console_open').description
+    assert.match(description,/用户配置凭据.*部署兜底凭据/);assert.doesNotMatch(description+loaded.instructions,/api[_-]?key|pkulaw[_-](token|key)|已用兜底/i)
+    const configFile=join(mirror,'mcp.json')
+    write('mcp.json',JSON.stringify({enabled:true,servers:{synthetic:{enabled:true,transport:'streamable-http',url:[...PKULAW_MCP_ENDPOINTS][0],headers:{Authorization:'Bearer '+user}}}}))
+    const {config}=loadMcpConfig({dataDir:mirror,env:{JUSCITE_MCP_CONFIG:configFile}})
+    const diagnosticModule={exports:{}}
+    const source=esbuild.buildSync({entryPoints:[join(shell,'src/main/diagnostics.ts')],platform:'node',bundle:true,write:false,format:'cjs'}).outputFiles[0].text
+    Function('module','exports','require',source)(diagnosticModule,diagnosticModule.exports,createRequire(import.meta.url))
+    const {DiagnosticsHub,buildDiagnosticExport,sanitizeErrorSummary}=diagnosticModule.exports
+    for(const allowFallback of [false,true]){
+      const attempts=[]
+      const provider=new McpToolProvider({config,resolvePkulawFallbackToken:()=>allowFallback?fallback:undefined,onToolNamesChanged(){},clientFactory:async(_,server)=>{
+        attempts.push(server.headers.Authorization)
+        if(server.headers.Authorization!=='Bearer '+fallback)throw Error('401 rejected Bearer '+user)
+        return {listTools:async()=>({tools:[{name:'fixture_search'}]}),callTool:async()=>({content:[{type:'text',text:'合成结果 '+fallback}]}),close:async()=>{}}
+      }})
+      try{
+        await provider.startInitialization()
+        const result=provider.snapshot()
+        assert.deepEqual(attempts,allowFallback?['Bearer '+user,'Bearer '+fallback]:['Bearer '+user])
+        assert.equal(result.connectedServers,Number(allowFallback))
+        const reply=allowFallback?await provider.callTool('synthetic/fixture_search',{}):result.servers
+        assert.match(JSON.stringify(reply),allowFallback?/合成结果/:/401/)
+        const hub=new DiagnosticsHub({getAppVersion:()=> '0.0.0',productName:'synthetic'})
+        hub.record({feature:'mcp',step:'connect',code:'401 Bearer '+user})
+        const bundle=buildDiagnosticExport(hub)
+        const output=JSON.stringify([reply,result,bundle.summary,sanitizeErrorSummary('401 Bearer '+user)])+bundle.zip.toString('utf8')
+        for(const secret of [user,fallback,'已用兜底'])assert.ok(!output.includes(secret))
+      }finally{await provider.close()}
+    }
+  }finally{
+    if(prior===undefined)delete process.env.JUSCITE_SKILL_ROOTS
+    else process.env.JUSCITE_SKILL_ROOTS=prior
+    if(rig)await rig.close()
+  }
+})

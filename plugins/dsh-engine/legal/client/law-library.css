@@ -193,3 +193,12 @@
 }
 .juscite-law-library .legal-research-copy:disabled { border-color: var(--jll-border); color: var(--jll-muted); cursor: default; }
 .juscite-law-library .legal-research-link-note { color: var(--jll-muted); font-size: 12px; margin-top: 8px; }
+
+.juscite-law-library .legal-basis {
+  width: min(680px, 85vw); max-height: 78vh; overflow: auto; overflow-wrap: anywhere;
+  color: var(--jll-text); background: var(--jll-panel); border: 1px solid var(--jll-border);
+  padding: 24px; border-radius: 12px; line-height: 1.65;
+}
+.juscite-law-library .legal-basis::backdrop { background: rgb(0 0 0 / 36%); }
+.juscite-law-library .legal-basis p { white-space: pre-wrap; }
+.juscite-law-library .legal-basis > button { float: right; }

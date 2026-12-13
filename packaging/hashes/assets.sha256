@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8801 files, 365793316 bytes
+# 8801 files, 365794862 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -7282,7 +7282,7 @@ f32f023a6170d29e44176423b3e568df3c8cfea9ffc71b50e09f83d415fb1f82  packaging/asse
 c9529b9b8fb3da4b4c593a7f50d2c02cd10d98b3614ad5b4b4062dd2eb213446  packaging/assets-src/skills/find-skills/SKILL.md
 8a14596bcfe65e89a92832a4a8026b34e89ac2d490db62709b1e2805b326ee4a  packaging/assets-src/skills/find-skills/skill.json
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/finnish-law-pack/LICENSE.txt
-4f16afe1f462d91b6c36d43c15d8a1540c0c77f134b31b8037036216002e3041  packaging/assets-src/skills/finnish-law-pack/SOURCE.md
+239c752e75c8b7a326e999896bc4e199ae468818a90ebc043ce00eb436af6aeb  packaging/assets-src/skills/finnish-law-pack/SOURCE.md
 30146c4d718d69038f7898474e60f91de73fcd98d4482cea103861143adc9767  packaging/assets-src/skills/finnish-law-pack/administrative-appeals/SKILL.md
 96167a8843a7a354aec1857d325ca7b4efb725b6d9b8ef0ef8538e9408cf2129  packaging/assets-src/skills/finnish-law-pack/administrative-decision/SKILL.md
 f0e6389d52c307c312a7f73d8d6dd263d583180aab11eaf3a3675e1b259e039f  packaging/assets-src/skills/finnish-law-pack/ai-act-compliance/SKILL.md
@@ -7322,7 +7322,7 @@ ee65108bba2c8d0b4b382afe1b7343faa4c266b4fa4b58372da6f1d8df803713  packaging/asse
 16a263b3ac1d1c4c53b588b18882b022ac4828afe3850a1b1457f07d5f147f46  packaging/assets-src/skills/finnish-law-pack/evidence-and-burden-of-proof/SKILL.md
 5c27a192cb9ed2a73a1e525f01ee0b044e12027552b3765069f7a99c55dd022e  packaging/assets-src/skills/finnish-law-pack/financing-and-security-interests/SKILL.md
 958942c08e79adfde380b2b2f1f0aeeecf272009925c1438a6f9906efbd707eb  packaging/assets-src/skills/finnish-law-pack/finnish-language-and-style/SKILL.md
-a92a3bd600879644d21d9375e510bb88d47f441778cbf4922d7b76aa881a14a0  packaging/assets-src/skills/finnish-law-pack/finnish-legal-research/SKILL.md
+c140f52b3b93afbf53ec986aa6f957433e82a3d6551299bee8b2c6d4555ec273  packaging/assets-src/skills/finnish-law-pack/finnish-legal-research/SKILL.md
 8b012efcc51cfb0bb80a6194a810b8b89f66476c0c9c818d6e34d392530d7412  packaging/assets-src/skills/finnish-law-pack/finnish-legal-writing/SKILL.md
 e368fa8e009ebe6eaf59ff6d99541de1cfcd9a02c991c238852f0bfc46730eae  packaging/assets-src/skills/finnish-law-pack/government-bill-drafting/SKILL.md
 a4ef47e903a4c11cc913b8ddaee77c7d4c151f41c786a7244e29471b1045adbc  packaging/assets-src/skills/finnish-law-pack/guardianship-and-power-of-attorney/SKILL.md

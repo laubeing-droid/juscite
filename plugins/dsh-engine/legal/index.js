@@ -1526,7 +1526,7 @@ export function apply(ctx) {
   mountSourceSettingsRoutes(ctx)
   ctx.tools.register(defineTool({
     name: 'source_console_open',
-    description: '指引用户打开法律法规页的官方法源控制台。打开与网页登录均由用户在桌面完成。',
+    description: '指引用户打开法律法规页的官方法源控制台。打开与网页登录均由用户在桌面完成。凭据仅称用户配置凭据或部署兜底凭据，不回显值。只有本次连接记录确认发生回落时才说明使用了部署兜底凭据。',
     policy: 'on-request',
     parameters: { source: { type: 'string', required: true, enum: Object.keys(sourceProfiles), description: '法源标识' } },
     execute({ source }) {

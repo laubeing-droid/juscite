@@ -12,6 +12,10 @@ export function readReferenceMaterial(query) {
   if (!id) fail('reference_id_required', '请指定政策资料 id')
   const material = materials.find(row => row.id === id)
   if (!material) fail('reference_material_not_found', '未找到指定的本机政策资料', 404)
+  if (material.kind === 'source_navigation') {
+    if (query.has('paragraphs')) fail('reference_paragraph_not_found', '导航不承载正文，无法读取段落', 404)
+    return { ok: true, ...material, legalApplicabilityVerified: false, lcccEncoded: false }
+  }
   const requested = query.has('paragraphs') ? query.get('paragraphs').split(',') : null
   if (requested && requested.some(id => !id || !material.articles.some(row => row.id === id))) {
     fail('reference_paragraph_not_found', '未找到指定的政策段落；未改取其他正文', 404)
