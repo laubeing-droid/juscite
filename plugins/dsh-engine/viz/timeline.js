@@ -29,6 +29,10 @@ function wrap(value, width, size) {
   return lines
 }
 
+const choice=(v,values,label)=>{
+  if(!values.includes(v))fail(label+'无效')
+  return v
+}
 export function normalizeTimelineInput(args) {
   const planning = args?.action === 'plan', strict = args?.protocol === 'capacity-v1'
   if (args?.action !== undefined && !['plan', 'render'].includes(args.action)) fail('action须为plan或render')
@@ -42,6 +46,11 @@ export function normalizeTimelineInput(args) {
     const item = { sid, document: text(source.document, 240, '来源材料', true), locator: text(source.locator, 160, '来源位置', true),
       quote: text(source.quote, 8000, '原文', true), medium: source.medium || 'text' }
     if (!['text', 'image'].includes(item.medium)) fail('来源介质须为text或image')
+    if(args.projection||source.screening||source.sourceVersion||source.pageSpan||source.sourceFactType||source.analysisSource)
+      Object.assign(item,{screening:choice(source.screening??'pending',['cleared','pending','confidential'],'筛查姿态'),
+        sourceVersion:text(source.sourceVersion,80,'原件版本'),pageSpan:text(source.pageSpan,160,'原件页段'),
+        sourceFactType:choice(source.sourceFactType??'document',['document','testimony','statement','internal','unread'],'来源事实类型'),
+        analysisSource:text(source.analysisSource,300,'分析依据')})
     sourceMap.set(sid, item); return item
   })
   const lanes = args?.lanes ?? [{ id: 'material', label: '材料事项', confirmed: true }]
@@ -68,8 +77,10 @@ export function normalizeTimelineInput(args) {
     if (!laneIds.has(lane)) fail('事项引用未知泳道')
     const state = row?.factualState || 'unreviewed'
     if (!['occurred', 'alleged', 'planned', 'unreviewed'].includes(state)) fail('事项事实状态无效')
-    if (strict && !planning && state !== 'occurred') fail('主时间轴只接收已确认发生的事实；请先核对事项状态')
-    return { id, title, note, lane, src_sids: refs, factualState: state }
+    if (strict && !planning && !args.projection && state !== 'occurred') fail('主时间轴只接收已确认发生的事实；请先核对事项状态')
+    return { id, title, note, lane, src_sids: refs, factualState: state,
+      ...(args.projection||row.eventKey||row.analysisSource?{eventKey:text(row.eventKey,80,'同事件号'),analysisSource:text(row.analysisSource,300,'分析依据'),
+        plaintiff:text(row.plaintiff,140,'原告重要性'),defendant:text(row.defendant,140,'被告重要性')}: {}) }
   }
   if (!Array.isArray(args?.events ?? []) || !Array.isArray(args?.spans ?? [])) fail('events与spans须为数组')
   const events = (args.events ?? []).map((row, index) => ({ ...item(row, index, 'e'),
@@ -82,7 +93,53 @@ export function normalizeTimelineInput(args) {
   })
   if (!events.length && !spans.length || events.length + spans.length > 100) fail('时间线须有1至100个事项')
   if (spans.length && events.some(event => !event.date)) fail('期间图中的时点必须有精确日期')
-  return { title: text(args?.title, 80, '图题') || '时间线', events, spans, sources: normalizedSources, lanes: normalizedLanes, strict }
+  const input={title:text(args?.title,80,'图题')||'时间线',events,spans,sources:normalizedSources,lanes:normalizedLanes,strict}
+  if(!args.projection)return input
+  const mode=choice(args.projection,['working','SoF','witness'],'投影')
+  const perspective=choice(args.perspective??'plaintiff',['plaintiff','defendant'],'立场')
+  const include=args.includeScreened??[]
+  if(!Array.isArray(include)||include.some(id=>!ids.has(id)))fail('纳入范围不属于本时间轴')
+  const candidates=new Map(),dates=new Map()
+  for(const row of [...events,...spans]){
+    const key=row.eventKey||row.id
+    const dateKey=JSON.stringify([row.date,row.start,row.end,row.endConvention])
+    if(!dates.has(key))dates.set(key,new Set())
+    dates.get(key).add(dateKey)
+    const id=JSON.stringify([key,dateKey,row.lane])
+    const prior=candidates.get(id)
+    if(!prior)candidates.set(id,{...row,memberIds:[row.id],importance:row[perspective],notes:[row.note]})
+    else{
+      prior.memberIds.push(row.id)
+      prior.notes.push(row.note)
+      prior.src_sids=[...new Set([...prior.src_sids,...row.src_sids])]
+      if(prior.factualState!==row.factualState)prior.factualState='unreviewed'
+    }
+  }
+  const kept=[],excluded=[],overrides=[]
+  for(const row of candidates.values()){
+    const sources=row.src_sids.map(s=>sourceMap.get(s))
+    const screened=sources.some(s=>s.screening!=='cleared')
+    const conflict=dates.get(row.eventKey||row.id).size>1
+    let reason=''
+    if(sources.some(s=>s.sourceFactType==='internal'))reason='internal'
+    else if(sources.some(s=>s.sourceFactType==='unread'))reason='unread'
+    else if(conflict)reason='conflicting_dates'
+    else if(!sources.length||row.factualState!=='occurred')reason='unconfirmed'
+    else if(mode!=='working'&&screened){
+      if(row.memberIds.every(id=>include.includes(id)))overrides.push(...row.memberIds)
+      else reason='screening'
+    }
+    if(reason)excluded.push({id:row.id,memberIds:row.memberIds,reason,sourceIds:row.src_sids,date:row.date||row.start})
+    else kept.push(row)
+  }
+  const used=new Set(kept.flatMap(r=>r.src_sids))
+  const projection={mode,perspective,overrides,excluded,total:candidates.size,included:kept.length,
+    excludedScreening:excluded.filter(e=>e.reason==='screening').length,sourceTotal:normalizedSources.length,
+    unread:normalizedSources.filter(s=>s.sourceFactType==='unread').map(s=>s.sid),
+    includedRows:kept.map(({id,memberIds,importance,src_sids,analysisSource})=>({id,memberIds,importance,src_sids,analysisSource}))}
+  if(!kept.length&&!planning)fail('本投影无可交付事项，请先核对筛查、来源、日期和事实状态')
+  return {...input,events:kept.filter(row=>!row.start),spans:kept.filter(row=>row.start),
+    sources:normalizedSources.filter(s=>used.has(s.sid)),projection}
 }
 
 /** One master scene; every editable writer consumes these very primitives. */
@@ -152,7 +209,7 @@ export function layoutTimelineScene(input) {
       for (const sid of row.src_sids || []) {
         const source = input.sources.find(item => item.sid === sid)
         trace.push({ id: row.id, text: [row.title, row.note].filter(Boolean).join('；'), document: source.document, locator: source.locator,
-          quote: source.quote, medium: source.medium })
+          quote: source.quote, medium: source.medium, ...(input.projection?{sourceVersion:source.sourceVersion,pageSpan:source.pageSpan,analysisSource:row.analysisSource||source.analysisSource,screening:source.screening,sourceFactType:source.sourceFactType}: {}) })
       }
     }
     laneY = laneBottom + 20

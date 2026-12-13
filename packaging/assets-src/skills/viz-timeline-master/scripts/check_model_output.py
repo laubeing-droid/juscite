@@ -33,7 +33,7 @@ def check_classify(sentences, verdicts, scope=None):
     protocol demands a verdict per sentence and this counts them.
 
     `scope`（可选）：勾选范围内的句号集合。给了它，「一句不漏」就在这个范围内数，
-    范围外的句子不必判，判了也不报错。不给就与原来完全一样，全文逐句数。
+    范围外的句子不得串入。不给就与原来完全一样，全文逐句数。
     起因是实测：四份材料 119 句，只勾一份剩 25 句、再勾一个年份剩 17 句，而原来
     仍要写满 119 条判定。范围外的句子到算容量那一步本来就会被剔掉、画不上图，
     所以判它们只是白花 token；范围内一句不漏的保证原样保留。
@@ -42,16 +42,20 @@ def check_classify(sentences, verdicts, scope=None):
     seen = {}
     for v in verdicts:
         i = v.get("i")
-        if not isinstance(i, int) or not 0 <= i < len(sentences):
+        if type(i) is not int or not 0 <= i < len(sentences):
             errs.append(f"判定引用了不存在的句号 {i!r}")
             continue
+        if scope is not None and i not in scope:
+            errs.append(f"句 {i} 超出勾选范围")
+            redo.append(i)
         if i in seen:
+            redo.append(i)
             errs.append(f"句 {i} 被判定了两次")
         seen[i] = v
         if not isinstance(v.get("is_event"), bool):
             errs.append(f"句 {i}: is_event 必须是真或假")
             redo.append(i)
-        if not (v.get("why") or "").strip():
+        if not isinstance(v.get("why"), str) or not v["why"].strip():
             errs.append(f"句 {i}: 未给出判定理由")
             redo.append(i)
     _need = sorted(scope) if scope is not None else range(len(sentences))
@@ -95,12 +99,14 @@ def _has_day(sent, y, m, d):
     # 判决书、裁定书落款「二〇二五年十二月二十九日」这类汉字日期先换成数字再比对
     # （只换来识别，原句与 raw 一字不改；见 cndate.py 的来历）。
     sent = _arabize(sent)
-    _m, _d = int(m), int(d)
-    pats = [
-        rf"{_d}\s*日",                                        # 3 月 15 日
-        rf"(?<!\d){int(y)}\s*[./-]\s*0?{_m}\s*[./-]\s*0?{_d}(?!\d)",  # 2020.3.15
-    ]
-    return any(re.search(p, sent) for p in pats)
+    return re.search(rf"(?<!\d){int(y)}\s*(?:年|[./-])\s*0?{int(m)}\s*(?:月|[./-])\s*0?{int(d)}(?:\s*[日号]|(?!\d))", sent) is not None
+
+
+def _calendar(value):
+    from datetime import date
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}/\d{1,2}/\d{1,2}", value):
+        raise ValueError("须给出真实日历日")
+    return date(*map(int, value.split("/")))
 
 
 def check_dates(sentences, items):
@@ -139,13 +145,27 @@ def check_dates(sentences, items):
         if c == "relative" and not it.get("anchor"):
             errs.append(f"句 {i}: relative 必须给出 anchor")
             redo.append(i)
-        # a date the sentence does not contain in digits must not be claimed exact
-        if c == "exact" and it.get("date"):
-            y, m, d = (it["date"].split("/") + ["", ""])[:3]
-            if d and not _has_day(sentences[i], y, m, d):
-                errs.append(f"句 {i}: 判为 exact 并给出 {it['date']}，"
-                            f"但该句没有到日的表述")
-                redo.append(i)
+        try:
+            if c == "exact":
+                stamp = _calendar(it.get("date"))
+                if not _has_day(raw, stamp.year, stamp.month, stamp.day):
+                    raise ValueError("原文未给出对应的完整年月日")
+            elif c == "range":
+                start, end = _calendar(it.get("from")), _calendar(it.get("to"))
+                if start > end:
+                    raise ValueError("区间倒置")
+                precision = re.fullmatch(r"(\d{4})年(?:(\d{1,2})月)?", _norm(_arabize(raw)))
+                if precision:
+                    import calendar
+                    year, month = precision.groups()
+                    y, a, b = int(year), int(month or 1), int(month or 12)
+                    if (start.year,start.month,start.day,end.year,end.month,end.day)!=(y,a,1,y,b,calendar.monthrange(y,b)[1]):
+                        raise ValueError("原文只有年或月，须保持完整精度区间")
+                elif not all(_has_day(raw, stamp.year, stamp.month, stamp.day) for stamp in (start, end)):
+                    raise ValueError("原文未给出对应的区间起止日")
+        except (ValueError, TypeError) as exc:
+            errs.append(f"句 {i}: 时间精度不合：{exc}")
+            redo.append(i)
     return errs, sorted(set(redo))
 
 

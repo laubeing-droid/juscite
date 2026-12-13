@@ -1,4 +1,5 @@
 import React from 'react'
+import {TimelineJob} from './client/src/timeline-job.tsx'
 import {case-ref} from './client/src/casegraph-host.tsx'
   const h = React.createElement, { useEffect, useRef, useState } = React
   const types = { timeline: '时间线与期间图', relation_graph: '关系图', flowchart: '流程图' }
@@ -21,11 +22,13 @@ import {case-ref} from './client/src/casegraph-host.tsx'
         h('form',{className:'jv-page',onSubmit:e=>{e.preventDefault();setClosed(null);setEntered(e.currentTarget.elements.caseId.value.trim())}},
           h('label',{className:'jv-field'},'案件编号',h('input',{name:'caseId',required:true,defaultValue:entered})),
           h('button',{type:'submit'},'打开本案可视化板')),
+      h(TimelineJob,{api,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))
   }
   function LegacyVizPage() {
     const [type, setType] = useState('timeline'), [title, setTitle] = useState(''), [items, setItems] = useState([emptyItem('e1')])
+    const [projection,setProjection]=useState(''),[perspective,setPerspective]=useState('plaintiff'),[includeScreened,setInclude]=useState([])
     const [sources, setSources] = useState([{ sid: 's1', document: '', locator: '', quote: '', medium: 'text' }]), [dual, setDual] = useState(false)
     const [laneLabels, setLaneLabels] = useState(['', '']), [laneConfirmed, setLaneConfirmed] = useState(false), [plan, setPlan] = useState(null)
     const [entities, setEntities] = useState([{ id: 'n1', label: '', kind: 'person' }]), [relations, setRelations] = useState([])
@@ -41,8 +44,8 @@ import {case-ref} from './client/src/casegraph-host.tsx'
     const area = (label, value, onChange, extra = {}) => h('label', { className: 'jv-field' }, label, h('textarea', { value, rows: 3, 'aria-label': label, onChange: event => onChange(event.target.value), ...extra }))
     const button = (label, onClick, extra = {}) => h('button', { type: 'button', disabled: busy, onClick, ...extra }, label)
     const select = (label, value, options, onChange) => h('label', { className: 'jv-field' }, label, h('select', { value, 'aria-label': label, onChange: event => onChange(event.target.value) }, options.map(([id, label]) => h('option', { key: id, value: id }, label))))
-    const changeItem = (index, key, value) => { setItems(previous => previous.map((row, n) => n === index ? { ...row, [key]: value } : row)); if (!['title', 'note', 'src_sids', 'factualState'].includes(key)) setPlan(null) }
-    const changeSource = (index, key, value) => setSources(previous => previous.map((row, n) => n === index ? { ...row, [key]: value } : row))
+    const changeItem = (index, key, value) => { setItems(previous => previous.map((row, n) => n === index ? { ...row, [key]: value } : row)); if (projection || !['title', 'note', 'src_sids', 'factualState'].includes(key)) setPlan(null) }
+    const changeSource = (index, key, value) => { setSources(previous => previous.map((row, n) => n === index ? { ...row, [key]: value } : row)); if(projection)setPlan(null) }
     const changeStep = (index, key, value) => setSteps(previous => previous.map((row, n) => n === index ? { ...row, [key]: value } : row))
     function argumentsFor(planning = false) {
       if (type === 'relation_graph') return { title, entities, relations, formats: Object.keys(formats).filter(key => key !== 'trace') }
@@ -50,7 +53,7 @@ import {case-ref} from './client/src/casegraph-host.tsx'
       const validSources = planning ? sources.filter(row => row.document.trim() && row.locator.trim() && row.quote.trim()) : sources
       const ids = new Set(validSources.map(row => row.sid))
       const rows = items.map(({ kind, ...row }) => ({ ...row, lane: dual ? row.lane : 'a', ...(planning ? { src_sids: row.src_sids.filter(id => ids.has(id)) } : {}) }))
-      return { title, protocol: 'capacity-v1', action: planning ? 'plan' : 'render', sources: validSources,
+      return { title, protocol: 'capacity-v1', ...(projection?{projection,perspective,includeScreened:includeScreened.filter(id=>items.some(r=>r.id===id))}:{}), action: planning ? 'plan' : 'render', sources: validSources,
         lanes: dual ? [{ id: 'a', label: laneLabels[0], confirmed: laneConfirmed }, { id: 'b', label: laneLabels[1], confirmed: laneConfirmed }] : [{ id: 'a', label: '材料事项', confirmed: true }],
         events: rows.filter((_, index) => items[index].kind === 'event'), spans: rows.filter((_, index) => items[index].kind === 'period'), formats: Object.keys(formats) }
     }
@@ -77,6 +80,7 @@ import {case-ref} from './client/src/casegraph-host.tsx'
       const value = await api('artifact?file=' + encodeURIComponent(selected)), input = value.input
       setType(value.type); setTitle(input.title || ''); setPlan(null)
       if (value.type === 'timeline') {
+        setProjection(input.projection||'');setPerspective(input.perspective||'plaintiff');setInclude(input.includeScreened||[])
         setSources(input.sources?.length ? input.sources : [{ sid: 's1', document: '', locator: '', quote: '', medium: 'text' }])
         setItems([...(input.spans || []).map((row, n) => ({ ...emptyItem(row.id || 'p' + (n + 1)), ...row, kind: 'period' })), ...(input.events || []).map((row, n) => ({ ...emptyItem(row.id || 'e' + (n + 1)), ...row, kind: 'event' }))])
         setDual(input.lanes?.length === 2); setLaneLabels(input.lanes?.map(row => row.label) || ['', '']); setLaneConfirmed(input.lanes?.every(row => row.confirmed) || false)
@@ -90,8 +94,18 @@ import {case-ref} from './client/src/casegraph-host.tsx'
       saved.length > 0 && h('section', { className: 'jv-saved' }, select('已保存图件', selected, [['', '选择本机图件'], ...saved.map(row => [row.file, row.title])], setSelected), button('打开图件与输入', () => act(reopen), { disabled: busy || !selected })),
       h('div', { className: 'jv-columns' }, h('section', { className: 'jv-editor' }, field('图题', title, setTitle, { maxLength: 80 }),
         type === 'timeline' ? h(React.Fragment, null,
+          select('来源投影',projection,[['','常规时间图'],['working','工作时间轴'],['SoF','事实陈述'],['witness','证人准备']],v=>{setProjection(v);setPlan(null)}),
+          projection&&select('重要性视角',perspective,[['plaintiff','原告'],['defendant','被告']],v=>{setPerspective(v);setPlan(null)}),
+          plan?.projection&&h('aside',null,h('strong',null,'纳入 '+plan.projection.included+' / '+plan.projection.total+'，筛查排除 '+plan.projection.excludedScreening),
+            h('p',null,'未读材料 '+plan.projection.unread.join('、')),
+            plan.projection.includedRows.map(v=>h('p',{key:v.id},v.memberIds.join(' + ')+' · '+(v.importance||'未标')+' · '+v.src_sids.join('、'))),
+            plan.projection.excluded.map(v=>h('p',{key:v.id},v.memberIds.join(' + ')+' · '+v.date+' · '+({screening:'保密或待核',internal:'内部日志',unread:'未读',conflicting_dates:'日期冲突',unconfirmed:'未确认发生'})[v.reason]))),
           h('details', { open: true }, h('summary', null, '1 · 原文与位置'), sources.map((source, index) => h('fieldset', { key: source.sid }, h('legend', null, `来源 ${index + 1}`),
             field(`来源${index + 1}材料名`, source.document, value => changeSource(index, 'document', value), { maxLength: 240 }), field(`来源${index + 1}页码或位置`, source.locator, value => changeSource(index, 'locator', value), { maxLength: 160 }),
+            projection&&h(React.Fragment,null,
+              ...[['sourceVersion','材料版本'],['pageSpan','页段'],['analysisSource','分析依据']].map(([k,label])=>field(label,source[k]||'',v=>changeSource(index,k,v))),
+              select('来源类型',source.sourceFactType||'document',[['document','文书'],['testimony','证言'],['statement','陈述'],['internal','内部日志'],['unread','未读']],v=>changeSource(index,'sourceFactType',v)),
+              select('筛查',source.screening||'pending',[['pending','待核'],['confidential','保密'],['cleared','通过']],v=>changeSource(index,'screening',v))),
             area(`来源${index + 1}原文`, source.quote, value => changeSource(index, 'quote', value), { maxLength: 8000 }), select(`来源${index + 1}介质`, source.medium, [['text', '文字材料'], ['image', '读图转写（须对照原图）']], value => changeSource(index, 'medium', value)))),
             button('添加来源材料', () => setSources(previous => [...previous, { sid: nextId('s', previous, 'sid'), document: '', locator: '', quote: '', medium: 'text' }]))),
           h('details', null, h('summary', null, '语义泳道'), h('label', { className: 'jv-check' }, h('input', { type: 'checkbox', checked: dual, onChange: event => { setDual(event.target.checked); setPlan(null) } }), ' 使用两个已核实身份的泳道'), dual && h(React.Fragment, null,
@@ -103,6 +117,9 @@ import {case-ref} from './client/src/casegraph-host.tsx'
               : field(`事项${index + 1}日期（不明可留空）`, row.date || '', value => changeItem(index, 'date', value), { type: 'date' }),
             dual && select(`事项${index + 1}归属`, row.lane || 'a', [['a', laneLabels[0] || '上方身份'], ['b', laneLabels[1] || '下方身份']], value => changeItem(index, 'lane', value)),
             field(`事项${index + 1}卡片文字`, row.title || '', value => changeItem(index, 'title', value), { maxLength: 60 }), area(`事项${index + 1}附注`, row.note || '', value => changeItem(index, 'note', value), { maxLength: 200 }),
+            projection&&h(React.Fragment,null,
+              ...[['eventKey','同一事件号'],['analysisSource','分析依据'],['plaintiff','原告重要性'],['defendant','被告重要性']].map(([k,label])=>field(label,row[k]||'',v=>changeItem(index,k,v))),
+              projection!=='working'&&h('label',null,h('input',{type:'checkbox',checked:includeScreened.includes(row.id),onChange:e=>{setInclude(e.target.checked?[...includeScreened,row.id]:includeScreened.filter(id=>id!==row.id));setPlan(null)}}),'经复核特准纳入本项保密或待核材料')),
             h('label', { className: 'jv-field' }, '原文来源（可多选）', h('select', { multiple: true, size: Math.min(4, sources.length), value: row.src_sids || [], 'aria-label': `事项${index + 1}原文来源`, onChange: event => changeItem(index, 'src_sids', [...event.target.selectedOptions].map(option => option.value)) }, sources.map((source, n) => h('option', { key: source.sid, value: source.sid }, source.document || `来源 ${n + 1}`)))),
             h('label', { className: 'jv-check' }, h('input', { type: 'checkbox', checked: row.factualState === 'occurred', onChange: event => changeItem(index, 'factualState', event.target.checked ? 'occurred' : 'unreviewed') }), ' 已核对为发生的事实，日期与身份仍须人工确认'),
             plan?.capacities.find(value => value.id === row.id) && h('p', { className: 'jv-capacity' }, '本轮容量：卡片文字最多26字，附注最多56字；只删减原文，不添写事实。'),

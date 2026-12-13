@@ -39,8 +39,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 for _p in (HERE, os.path.join(HERE, "..", "..", "viz-litigation-visual-redraw", "scripts")):
     if _p not in sys.path:
-        sys.path.insert(0, _p)
+        sys.path.append(_p)
 
+import geom  # bind timeline ordering before sibling renderers alter sys.path
 import read_source as R                                           # noqa: E402
 import check_model_output as C                                     # noqa: E402
 import capacity as CAP                                             # noqa: E402
@@ -67,7 +68,7 @@ SHAPES = {
         "shape": '[{"i": 0, "is_event": false, "why": "材料标题"}, ...]',
         "rules": [
             "勾选范围内的每一句都要有一条，一句不漏（句号用 scope 列出的原句号）；"
-            "范围外的句子不必判，判了也不报错",
+            "范围外的句子不得串入",
             "is_event 只在「已发生的具体事实」时为真；诉请、法律评价、"
             "合同约定、材料标题、署名都不是",
             "why 一句话说清为什么，用于返工时定位",
@@ -252,6 +253,17 @@ def _save(obj, path=STATE):
 def stage_read(paths):
     """代码做：读材料、切句、认叙述块。多份材料按顺序拼成一条句号序列。"""
     sents, origin, blocks = [], [], {}
+    import hashlib
+    bindings = _load("sources.json","来源快照") if os.path.exists("sources.json") else {}
+    source_by_path, sources = {}, {}
+    for path in paths:
+        meta = bindings.get(path, {})
+        key = meta.get("id") or hashlib.sha256(os.path.realpath(path).encode()).hexdigest()[:24]
+        if key in sources:
+            raise ValueError("材料 ID 重复")
+        source_by_path[path] = key
+        sources[key] = {**meta, "name": meta.get("name") or os.path.basename(path),
+                        "version": meta.get("version") or hashlib.sha256(open(path,"rb").read()).hexdigest()}
     for p in paths:
         try:
             r = R.read_with_blocks(p)
@@ -268,10 +280,10 @@ def stage_read(paths):
                   f"抽取工具 {R.read_pdf.last_engine}）。不必另行转成文字。")
         base = len(sents)
         sents += r["sentences"]
-        origin += [os.path.basename(p)] * len(r["sentences"])
+        origin += [source_by_path[p]] * len(r["sentences"])
         for k, (a, b) in (r.get("blocks_sids") or {}).items():
-            blocks[f"{os.path.basename(p)}:{k}"] = (a + base, b + base)
-    st = {"files": [os.path.basename(p) for p in paths],
+            blocks[f"{source_by_path[p]}:{k}"] = (a + base, b + base)
+    st = {"files": list(sources), "bindings": sources, "source_by_path": source_by_path,
           "files_full": list(paths),
           "sentences": sents, "origin": origin, "blocks": blocks}
     _save(st)
@@ -600,7 +612,7 @@ def in_scope(st, sid):
         #      「催款函 3」，而这里算出的键不带编号，于是勾一份等于勾全部；
         #   ② 长名被截断 —— 两份材料前十字相同就分不开。
         # `pick_r1` 每行本来就带 `path`，`origin` 记的是每句出自哪个文件名，
-        # 两边取同一个键（basename）就是精确的，不需要任何字符串加工。
+        # 两边取同一个键（稳定材料 ID）就是精确的，不需要任何字符串加工。
         _picked = [r for r in rows if r["id"] in files]
         _nopath = [r.get("name") for r in _picked if not r.get("path")]
         if _nopath:
@@ -612,7 +624,7 @@ def in_scope(st, sid):
                 f"勾中的材料 {_nopath} 在 state 的 pick_r1 里没有 path，无法精确过筛。"
                 f"pick_r1 由 pipeline.stage_pick 写入、每行都带 path；"
                 f"手工拼 state 时要一并给上。")
-        allow = {os.path.basename(r["path"]) for r in _picked}
+        allow = {st["source_by_path"][r["path"]] for r in _picked}
         if allow and sid < len(origin) and origin[sid] not in allow:
             return False
     if spans:
@@ -809,6 +821,12 @@ def stage_capacity():
               f"四档按材料的精度填（见 {PIPE} shape skeleton.json）。"
               f"只到年月要判 range 并给 from 与 to，不许补成某月 1 日。")
         sys.exit(1)
+    ids = {it['id'] for it in sk}
+    if len(ids)!=len(sk):
+        raise ValueError("事件 ID 重复")
+    for it in sk:
+        if it.get('anchor') and (it['anchor'] not in ids or it['anchor']==it['id']):
+            raise ValueError("时间锚点缺失或自引用")
     _te, _tr = C.check_dates(st["sentences"], _tm)
     if _te:
         for _x in _te[:8]:
@@ -824,7 +842,7 @@ def stage_capacity():
     # 约束表第九节写得很清楚：期间型有意义是因为**那段时间本身有法律后果**
     # （诉讼时效期间、催告后的沉默期间），不是因为有两个端点。
     # 所以判据加一条：certainty 明确写了 range 的，是月精度时点，不算期间。
-    has_spans = any(it.get("from") and it.get("to") and it.get("certainty") != "range"
+    has_spans = any(it.get("from") and it.get("to") and (it.get("period") or it.get("certainty") != "range")
                     for it in sk)
     if has_spans:
         # 期间型要先过「该不该用」这一关（法律含义 + 起止明确 + 存在重叠），
@@ -1131,7 +1149,7 @@ def stage_render(out):
              "title_text": st.get("title") or "图名待定", "spans": [], "points": []}
         cap_of = {x["id"]: x["in_bar"] for x in (st.get("per_span") or [])}
         for i, it in enumerate(items):
-            sid = f"s{i + 1}"
+            sid = str(it["id"])
             m["spans"].append({
                 "id": sid, "from": it["from"], "to": it["to"],
                 "label_text": it["head"], "unit_type": it.get("unit_type", "fact"),
@@ -1143,12 +1161,16 @@ def stage_render(out):
         kind, form, why, wh = RF.deliver(m, out)
         print(f"出图：{kind}·{form}　整幅 {wh[0]:.0f}x{wh[1]:.0f}　{out}")
         _say_why(kind, why)
-        # 期间型的条上标签同样是原句删出来的，同样要披露。这一档不出溯源索引，
-        # 所以没上图的原文直接在这里全部打出来。
-        _om_lines, _ = _review_omissions(items, S, st, with_index=False)
-        print()
-        for _ln in _om_lines:
-            print(_ln)
+        _om_lines, _om_rows = _review_omissions(items, S, st, with_index=True)
+        _trace(items, S, st, out, omissions=_om_rows)
+        for line in _om_lines:
+            print(line)
+        _apply_style(st, out, layout="proportional_gantt")
+        import export_formats as EX
+        EX.deliver(out, m, formats=st.get("formats") or ["svg"], style=st.get("style"))
+        st["rendered"] = out
+        st["renderedItems"] = _load("items.json","卡片")
+        _save(st)
         return
 
     proto = {"unit_type": "fact", "source": {}, "time": {}}
@@ -1321,6 +1343,9 @@ def stage_render(out):
     _om_lines, _om_rows = _review_omissions(items, S, st, with_index=True,
                                             dates_of=_dates_of)
     _trace(items, S, st, out, omissions=_om_rows)
+    st["rendered"] = out
+    st["renderedItems"] = _load("items.json","卡片")
+    _save(st)
     _print_checklist(m)
     print()
     for _ln in _om_lines:
@@ -1373,8 +1398,7 @@ def _print_checklist(m):
     真实运行里 PNG 没出来，模型想「看一眼图对不对」，读图工具又显示不了，于是反复转
     格式、做预览网页，花了 5 分多钟。图上的先后与标签都是代码算出来的，直接以文字给出，
     核对就不必看图；文字的排版与越界由渲染器自身的门禁保证（出图失败会直接报错）。"""
-    import geom as _G
-    evs = _G.order_by_time(copy.deepcopy(m.get("events") or []))
+    evs = geom.order_by_time(copy.deepcopy(m.get("events") or []))
     print("核对清单（图上从先到后；核对以此为准，不必查看图片）：")
     for k, e in enumerate(evs, 1):
         dt = (e.get("time") or {}).get("date_text") or "（留空）"
@@ -1496,10 +1520,6 @@ def _date_text(t):
         y, mo, da = (str(t["date"]).split("/") + ["1", "1"])[:3]
         return f"{y}.{int(mo):02d}.{int(da):02d}"
     if c == "range":
-        # 起止同一天的区间其实就是那一天（汉字落款一度只能这样凑过校验），按日期显示
-        if t.get("from") and t.get("from") == t.get("to"):
-            y, mo, da = (str(t["from"]).split("/") + ["1", "1"])[:3]
-            return f"{y}.{int(mo):02d}.{int(da):02d}"
         return re.sub(r"\s+", "", t.get("raw") or "")
     return ""
 
@@ -1515,7 +1535,7 @@ def _time_block(x):
         if x.get(k):
             t[k] = x[k]
     if t.get("anchor"):
-        t["relation"] = "after"
+        t["relation"] = "before" if re.search("此前|之前|前一日",t["raw"]) else "after"
     t["date_text"] = _date_text(t)
     return t
 
@@ -1553,65 +1573,38 @@ def _trace(items, S, st, out, omissions=None):
     它现在能自动生成，是因为每个事项都带 src_sids：那个字段本来是给子序列检查用的，
     顺带就把溯源这件事解决了。一个字段管两件事，不必让模型再答一遍。
     """
-    import subprocess
+    sk = {str(x["id"]): x for x in st["skeleton"]}
+    ordered = items if st.get("has_spans") else geom.order_by_time([
+        {**it, "time": _time_block(sk[str(it["id"])])} for it in items])
     rows = []
-    for it in items:
-        sids = it.get("src_sids") or ([it["src_sid"]] if it.get("src_sid") is not None else [])
-        quote = "".join(S[s] for s in sids if isinstance(s, int) and 0 <= s < len(S))
-        # 中文与西文之间不许有空格。
-        # 材料原文里那些空格是排版软件留下的（「2023 年 1 月 12 日」），照抄进 Word
-        # 就成了满篇中西文之间的空隙 —— Word 自己会做中西文间距，源文本里再塞空格
-        # 就是双份。规范化时只清了页码与软换行，没清这一类，这里补上。
-        quote = _squeeze_cjk(quote)
-        _src = _source_of(sids, st)
-        rows.append({"no": it.get("id", ""),
-                     "head": it.get("head") or it.get("label_text", ""),
-                     "file": _src["file"],
-                     "locator": _src["locator"],
-                     # 原文**不截断**。原来截到 120 字，而溯源索引是未上图披露
-                     # 指向的「完整内容所在位置」—— 截了就又是一处静默遗漏。
-                     "quote": quote})
-    # 标题用换行分两级，不要拿全角空格拼在一行（渲出来是两个突兀的空格）
-    # **一处挤干净**，不逐字段挤。
-    # 逐字段挤过一版，漏了「定位」那一列（「句 9」是我自己拼的字符串，忘了挤），
-    # docx 里还剩 12 段带空格。凡是「每处都要记得做一次」的事，就该收成一个出口
-    # 统一做 —— 靠记性的地方一定会漏。
-    payload = {"title": (st.get("title") or "本图") + "・溯源索引",
-               "rows": [{k: _squeeze_cjk(v) if isinstance(v, str) else v
-                         for k, v in r.items()} for r in rows]}
-    if omissions:
-        payload["omissions"] = [{k: _squeeze_cjk(v) if isinstance(v, str) else v
-                                 for k, v in r.items()} for r in omissions]
-    js = os.path.join(HERE, "trace_index.js")
-    docx = os.path.splitext(out)[0] + "-溯源索引.docx"
-    tmp = os.path.splitext(out)[0] + "-trace.json"
-    json.dump(payload, open(tmp, "w", encoding="utf-8"), ensure_ascii=False)
-    try:
-        # node 一律输出 UTF-8；按系统区域设置（中文 Windows 是 GBK）解码，案名字数一奇就解码报错，
-        # Word 版明明写好了，却被当成「没写成」退回 Markdown。
-        r = subprocess.run(["node", js, tmp, docx], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=120)
-        if r.returncode == 0:
-            _kill_autospace(docx)
-            print(f"溯源索引：{docx}（{len(rows)} 行）")
-        else:
-            _trace_md(payload, out, f"Word 版没写成（{(r.stderr or r.stdout).strip().splitlines()[-1][:50] if (r.stderr or r.stdout).strip() else '未知原因'}）")
-    except Exception as exc:
-        _trace_md(payload, out, f"Word 版没写成（{type(exc).__name__}）")
-        return
-    return
+    for no, it in enumerate(ordered, 1):
+        refs = []
+        for i in it["src_sids"]:
+            key = st["origin"][i]
+            meta = st["bindings"][key]
+            refs.append({"sid": i, "sourceId": key, "version": meta["version"],
+                         "name": meta["name"], "medium": meta.get("medium", "text"),
+                         "locator": meta.get("locator") or _source_of([i], st)["locator"],
+                         "quote": S[i]})
+        rows.append({"no": no, "eventId": it["id"], "head": it["head"], "sources": refs})
+    numbers = {str(r["eventId"]): r["no"] for r in rows}
+    payload = {"title": (st.get("title") or "本图") + "・溯源索引", "rows": rows,
+               "omissions": [{**r, "no": numbers.get(str(r["no"]), r["no"])} for r in omissions or []]}
+    _save(payload, os.path.splitext(out)[0] + "-trace.json")
+    _trace_md(payload, out, "本机离线五列索引")
 
 
 def _trace_md(payload, out, why):
-    """Word 版溯源索引要 node 与它的 docx 模块；缺了不许让整份溯源消失，
-    也不许让模型去排查 node 环境（真实运行里就这样卡过）。退回一份 Markdown 表格，
-    内容与 Word 版逐行相同，并明说原因。"""
+    import html
     md = os.path.splitext(out)[0] + "-溯源索引.md"
-    esc = lambda x: str(x).replace("|", "｜").replace("\n", " ")
-    lines = [f"# {payload['title']}", "", "| 编号 | 图上文字 | 出自 | 定位 | 原文 |",
+    esc = lambda x: html.escape(str(x)).replace("|", "&#124;").replace("\n", "<br>").replace("[","&#91;")
+    lines = ["# " + esc(payload["title"]), "", "| 图序与卡片 | 完整原文 | 介质 | 材料、版本与定位 | eventId |",
              "| --- | --- | --- | --- | --- |"]
-    lines += [f"| {esc(r['no'])} | {esc(r['head'])} | {esc(r['file'])} | "
-              f"{esc(r['locator'])} | {esc(r['quote'])} |" for r in payload["rows"]]
+    for row in payload["rows"]:
+        for ref in row["sources"]:
+            medium = ref["medium"] + (" · 待原件复核" if ref["medium"] in ("ocr","image") else "")
+            label = f'{ref["name"]} · {ref["sourceId"]} · {ref["version"]} · {ref["locator"]} · 句{ref["sid"]}'
+            lines.append("| " + " | ".join(map(esc,[f'{row["no"]} · {row["head"]}',ref["quote"],medium,label,row["eventId"]])) + " |")
     if payload.get("omissions"):
         lines += ["", "## 未上图的原文", "",
                   "本图是摘要图，卡片只放一行标题。下列事项的原句有部分内容没有画到图上，"
@@ -1718,6 +1711,31 @@ def stage_next():
         print("材料是扫描件或照片（没有文字层）时，先走读图三步：")
         print(f"  {_py('read_image.py')} probe <材料.pdf>")
         return
+
+    for field, command in (("verdicts","offer"),("parts","offer"),("skeleton","capacity"),("renderedItems","render")):
+        if field in st:
+            filename = ("items" if field=="renderedItems" else field) + ".json"
+            try:
+                with open(filename, encoding="utf-8-sig") as current:
+                    if json.load(current) == st[field]:
+                        continue
+            except (OSError, ValueError):
+                print(f"{filename} 不可用，请重新运行 {command}")
+                return
+            print(f"{filename} 不存在、损坏或版本已变，请重新核对并运行 {command}")
+            return
+    if st.get("rendered"):
+        name = st["rendered"]
+        base = os.path.splitext(name)[0]
+        outputs = [name, base + "-trace.json", base + "-溯源索引.md"]
+        outputs += [base + "." + suffix for suffix in st.get("formats", [])]
+        for path in outputs:
+            if not os.path.isfile(path) or not os.path.getsize(path):
+                print("成品缺失，请重新运行 render", path)
+                return
+        if st.get("style") and st.get("formats") and (st.get("omission_review") or {}).get("acked"):
+            print("成品与底稿齐备，仍需律师确认。")
+            return
 
     # 出过图、但还有限制性表述没经用户确认：这一步优先于其余一切。
     # 图文件已经在磁盘上，最容易出事的就是在这时把它当成定稿交出去。

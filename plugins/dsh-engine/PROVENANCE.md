@@ -3943,3 +3943,9 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 ## cases P02-W11 · 要素式问卷与访谈生成
 
 A1258、A1259、A1261、A1262、A1263、A1323、A1324、A1325 通过 cases/interview-worker.py 与 questionnaire.py 调用 [docassemble.base 1.10.18](https://github.com/jhpyle/docassemble/tree/12332fcfe7bc992cff96c4b4ab993949bb632412/docassemble_base/docassemble/base)。原包、MIT 许可、逐文件改动、词形组件和解释器依赖见 packaging/assets-src/interview-runtime/SOURCE.md、sources.json 及 upstream/docassemble/LICENSE.txt。独立运行目录保留 P01-W52 会话文件投影。A1327 只对照 Falldaten 的表单安装、版本差异和候选确认行为，自编 cases/questionnaire.js、question-types.js、client/questionnaire-panel.js。模板与文书由 docs 只读接口提供，原子事实 FID 等待 A0795，未复制第三方 Java、Groovy 或外部表单执行器。
+
+## P07-W50 · 编年投影、逐句时间轴和图谱来源（2026-12-14）
+
+- A0253 参考 anthropics/diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，litigation-legal/skills/chronology/SKILL.md 第 82–130 行及上下文，Apache-2.0。方法、改动和原许可见 packaging/assets-src/skills/fact_extraction/{SOURCE.md,LICENSE.txt}，投影和 UI 由 Juscite 实现。
+- A1147、A1310 及日期精度沿用viz new-litigation-visualization 3.1.0，6dcbfc881999dea7455db87621843ed95cea7d68，AGPL-3.0-only。变更与原许可见 packaging/assets-src/skills/viz-timeline-master/{SOURCE.md,LICENSE.txt}。复用 P11-W53 的 viz 运行入口，viz/upstream/viz/timeline-job.js 和 client/src/timeline-job.tsx 为宿主编排与交互。模型输出仅作律师待确认候选。
+- A1166、U0223 沿用 case-ref 231b281ae50d01828acc7bc07cee4f50664584f9 的 types、validate、graphReducer 与 P09-W04 图谱，PolyForm Noncommercial 1.0.0，商业使用须另获授权。Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。见 viz/upstream/case-ref/{SOURCE.md,LICENSE.txt,NOTICE}。宿主补充版本核对、提案降级和来源表。U0222 沿用 Juscite capacity-v1。

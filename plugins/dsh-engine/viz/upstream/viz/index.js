@@ -7,18 +7,31 @@ import {fail,skills} from './env.js'
 const warning='仅约束脚本来源、参数传递、工作目录、时限与进程树，不是文件或网络沙箱。程序本身可能读写其他目录。'
 export function registerNlv(ctx,{route,defineTool}){
   const runs=new Map()
+  function artifact(item,input){
+    if(!item.record.files.includes(input.name)||realpathSync(item.cwd)!==item.cwd)fail('viz_artifact_missing',404)
+    const file=localFile(item.cwd,input.name)
+    if(input.encoding==='base64'){
+      if(statSync(file).size>40*1024*1024)fail('viz_artifact_too_large',413)
+      return {ok:true,contentBase64:readFileSync(file).toString('base64')}
+    }
+    return new Response(Readable.toWeb(createReadStream(file)),{headers:{
+      'cache-control':'no-store','content-type':'application/octet-stream','x-content-type-options':'nosniff',
+      'content-disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(input.name.split('/').at(-1))}})
+  }
   let closed=false
   async function scope(threadId,request,exec){
     if(closed||!threadId||!/^[\w-]{1,160}$/.test(threadId))fail('viz_thread_required',403)
     if(request&&(request.headers.get('sec-fetch-site')==='cross-site'||request.headers.get('origin')&&
         request.headers.get('origin')!==new URL(request.url).origin))fail('viz_origin_denied',403)
-    const read=async path=>{
+    const read=async (path,body)=>{
       const url=new URL(path,process.env.JUSCITE_RUNTIME_URL)
       if(url.protocol!=='http:'||url.hostname!=='127.0.0.1')fail('viz_runtime_unavailable',503)
       const headers=new Headers(ctx.connection.requestHeaders?.()??request?.headers)
       if(process.env.JUSCITE_RUNTIME_TOKEN)headers.set('authorization','Bearer '+process.env.JUSCITE_RUNTIME_TOKEN)
       headers.set('x-juscite-assurance','mfa')
-      const res=await fetch(url,{headers,redirect:'error',signal:exec?.signal||request?.signal})
+      for(const h of ['host','connection','content-length'])headers.delete(h)
+      if(body)headers.set('content-type','application/json')
+      const res=await fetch(url,{...(body?{method:'POST',body:JSON.stringify(body)}:{}),headers,redirect:'error',signal:exec?.signal||request?.signal})
       if(!res.ok)fail('viz_access_denied',403)
       return res.json()
     }
@@ -28,16 +41,17 @@ export function registerNlv(ctx,{route,defineTool}){
     if(thread.id!==threadId||!thread.workspace||exec&&(!exec.workspace||exec.workspace!==thread.workspace))fail('viz_workspace_required',403)
     if(exec&&!thread.turns?.some(t=>t.id===exec.turnId&&!t.background&&t.status==='running'))fail('viz_inactive_turn',403)
     const workspace=realpathSync(thread.workspace)
-    return {workspace,key:JSON.stringify([threadId,thread.caseId,workspace,actor.principalId]),read}
+    return {workspace,key:JSON.stringify([threadId,thread.caseId,workspace,actor.principalId]),caseId:thread.caseId,read}
   }
-  async function start(input,binding,signal){
+  async function start(input,binding,signal,stage){
     if((await binding.read('/v1/runtime/info')).sandboxMode!=='danger-full-access')fail('viz_sandbox_unavailable',403)
     signal?.throwIfAborted()
     if(closed)fail('viz_closed',503)
     const runId=input.runId??randomUUID()
     if(typeof runId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(runId))fail('viz_run_id_invalid')
     if(runs.has(runId))fail('viz_duplicate_run',409)
-    const plan=prepare(input,binding.workspace,runId)
+    const plan=prepare(input,binding.workspace,runId,stage?.dir)
+    if(stage)stage.setup(plan.cwd)
     const record={runId,skill:input.skill,script:plan.script.name,started:Date.now(),status:'running',
       stdoutTail:'',stderrTail:'',exitCode:null,files:[],warningScope:warning}
     const controller=new AbortController()
@@ -76,15 +90,7 @@ export function registerNlv(ctx,{route,defineTool}){
     const item=find(input.runId,await scope(input.threadId,request))
     if(action==='status')return item.record
     if(action==='cancel')return cancel(item)
-    if(!item.record.files.includes(input.name)||realpathSync(item.cwd)!==item.cwd)fail('viz_artifact_missing',404)
-    const file=localFile(item.cwd,input.name)
-    if(input.encoding==='base64'){
-      if(statSync(file).size>40*1024*1024)fail('viz_artifact_too_large',413)
-      return {ok:true,contentBase64:readFileSync(file).toString('base64')}
-    }
-    return new Response(Readable.toWeb(createReadStream(file)),{headers:{
-      'cache-control':'no-store','content-type':'application/octet-stream','x-content-type-options':'nosniff',
-      'content-disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(input.name.split('/').at(-1))}})
+    return artifact(item,input)
   })
   ctx.tools.register(defineTool({name:'viz_run',policy:'on-request',
     description:'逐次审批后运行随包可视化脚本。材料用 @material:工作区相对路径，例子用 @example:示例名，输出用本次新目录内相对名。'+skills.join(', ')+'。'+warning,
@@ -99,4 +105,9 @@ export function registerNlv(ctx,{route,defineTool}){
     parameters:{runId:{type:'string',required:true}},async execute({runId},exec){
       return find(runId,await scope(exec.threadId,null,exec)).record
     }}))
+  return {scope,artifact,async pipeline(binding,dir,setup,args,signal){
+    const item=await start({skill:'viz-timeline-master',script:'scripts/pipeline.py',args},binding,signal,{dir,setup})
+    try{await item.done;return item.record}
+    finally{runs.delete(item.record.runId)}
+  }}
 }

@@ -45,16 +45,16 @@ function exportGraph(ws, format) {
   const lines=['# '+g.title+' · v'+revision,g.summary], sources=[]
   for(const row of [...g.nodes,...g.edges,...g.datasets]){
     const refs=row.source_refs.map(ref=>{sources.push({id:row.id,...ref});return '[来源'+sources.length+']'})
-    lines.push('## '+row.id+' '+(row.label||row.title||row.kind)+' '+refs.join(''),JSON.stringify(row))
+    lines.push('## '+row.id+' '+(row.label||row.title||row.kind)+' '+refs.join(''),"    "+JSON.stringify(row))
   }
-  lines.push('## 视图',JSON.stringify(g.views),'## 来源索引',...sources.map((ref,i)=>'[来源'+(i+1)+'] '+JSON.stringify(ref)))
+  lines.push('## 视图',JSON.stringify(g.views),'## 来源索引',...sources.map((ref,i)=>'    [来源'+(i+1)+'] '+JSON.stringify(ref)))
   return {revision,filename:filename+'.md',content:lines.join('\n\n')}
 }
 
 // A single writer per case across concurrently mounted pages. Queue entries expire on settlement.
 const writing=new Map()
 export function createCaseGraphService(directory){
-  return async function request(action,input){
+  return async function request(action,input,verify){
     const caseId=input?.caseId
     if(typeof caseId!=='string'||!caseId.trim()||Buffer.byteLength(caseId)>100)fail('案件编号无效')
     const file=join(directory,'case-'+Buffer.from(caseId).toString('hex')+'.json')
@@ -84,13 +84,20 @@ export function createCaseGraphService(directory){
         next={graph:snapshot.graph,layout:snapshot.layout}
       }else if(action==='propose'){
         if(input.patch?.base_revision!==ws.revision)fail('revision_conflict：提案基线过期',409)
+        const patch=structuredClone(input.patch)
+        if(verify)for(const key of ['upsert_nodes','upsert_edges'])if(Array.isArray(patch[key]))for(const row of patch[key]){
+          if(!row||typeof row!=='object')fail('无效提案')
+          row.provenance='ai'
+          if(row.status==='confirmed')row.status='unknown'
+        }
         const proposal=decode(parseProposal,{id:randomUUID(),workspace_id:ws.id,base_revision:ws.revision,
-          patch:input.patch,summary:{},status:'pending',created_at:now,updated_at:now})
+          patch,summary:{},status:'pending',created_at:now,updated_at:now})
         if(!fields.some(key=>proposal.patch[key].length))fail('提案没有变更项')
         for(const kind of ['node','edge','dataset','view']){
           const removed=proposal.patch['remove_'+kind+'_ids']
           if(proposal.patch['upsert_'+kind+'s'].some(r=>removed.includes(r.id)))fail('同一对象不能同时更新和删除')
         }
+        await verify?.([...proposal.patch.upsert_nodes,...proposal.patch.upsert_edges,...proposal.patch.upsert_datasets])
         record.proposals.push({...proposal,raw:input.raw??input.patch})
       }else if(action==='resolve'){
         const proposal=record.proposals.find(p=>p.id===input.proposalId&&p.workspace_id===ws.id)
@@ -109,6 +116,7 @@ export function createCaseGraphService(directory){
       }else if(!created)fail('未知案件图操作')
       if(next){
         const graph=decode(parseCaseGraph,next.graph)
+        if(action!=='restore')await verify?.([...graph.nodes,...graph.edges,...graph.datasets])
         const semantic=g=>({...g,views:g.views.map(({config,...view})=>view)})
         const kind=isDeepStrictEqual(semantic(graph),semantic(ws.graph))?'layout':'semantic'
         record.workspace=decode(parseWorkspace,{...ws,...next,graph,revision:ws.revision+1,updated_at:now})

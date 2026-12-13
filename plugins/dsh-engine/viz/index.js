@@ -61,6 +61,7 @@ import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerNlv } from './upstream/viz/index.js'
+import { registerTimelineJobs } from './upstream/viz/timeline-job.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { Graph, layout as dagreLayout } from '@dagrejs/dagre'
 import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
@@ -71,7 +72,7 @@ import { visioParts } from './visio.js'
 export const name = 'juscite-viz'
 
 /** Existing tool registry plus the five local P HTTP routes. */
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'modelText']
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
 function vizError(message, status = 400) {
@@ -830,9 +831,9 @@ export async function renderAndExport(type, args, signal) {
   if (!Object.hasOwn(RENDERERS, type)) throw vizError(`未知图型：${type}（闭集：${Object.keys(RENDERERS).join('/')}）`, 404)
   const formats = normalizeFormats(args)
   const normalized = spec.normalize(args)
-  const hash = diagramHash(canonicalJson({ type, ...normalized }))
+  const hash = diagramHash(canonicalJson({ type, ...normalized, ...(args.projection?{master:args}:{}) }))
   if (type === 'timeline' && args?.action === 'plan') return { diagram: type, title: normalized.title, hash, dir: resolveArtifactsDir(),
-    counts: { events: normalized.events.length, periods: normalized.spans.length }, formats: [], files: [], mermaid: '', plan: timelinePlan(normalized) }
+    counts: { events: normalized.events.length, periods: normalized.spans.length }, formats: [], files: [], mermaid: '', plan: {...(normalized.projection?.included===0?{capacities:[],mode:'numbered'}:timelinePlan(normalized)),projection:normalized.projection} }
   const layout = spec.layout(normalized)
   const mmd = renderMmd(layout, normalized)
   const svg = renderSvg(layout)
@@ -841,6 +842,10 @@ export async function renderAndExport(type, args, signal) {
   const vsdx = renderVsdx(layout, svg)
   const pptx = formats.includes('pptx') ? await editablePptx(svg, signal, layout) : undefined
   const contents = { svg, html, drawio, mmd, vsdx, pptx, trace: traceMarkdown(layout) }
+  if(normalized.projection){
+    const meta=layout.trace.map(({sourceVersion,pageSpan,screening,sourceFactType,analysisSource})=>({sourceVersion,pageSpan,screening,sourceFactType,analysisSource}))
+    contents.trace+='\n\n### 来源版本、页段、筛查及分析依据（与表格同序）\n'+meta.map(row=>'    '+JSON.stringify(row)).join('\n')
+  }
   const dir = resolveArtifactsDir()
   await mkdir(dir, { recursive: true })
   const files = []
@@ -862,6 +867,7 @@ export async function renderAndExport(type, args, signal) {
     files,
     mermaid: mmd,
   }
+  if(normalized.projection)result.projection=normalized.projection
   if (layout.capacities) Object.assign(result, { mode: layout.mode, capacities: layout.capacities, warnings: layout.warnings })
   await writeFile(join(dir, `${type}-${hash}.input.json`), canonicalJson({ type, input: args, result }) + '\n', 'utf8')
   return result
@@ -897,7 +903,8 @@ export function apply(ctx) {
     try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
     catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
   } }))
-  registerNlv(ctx,{route,defineTool})
+  const viz=registerNlv(ctx,{route,defineTool})
+  registerTimelineJobs(ctx,route,viz,join(resolveArtifactsDir(),'viz-timeline'))
   const graph=createCaseGraphService(join(resolveArtifactsDir(),'case-graphs'))
   async function graphRequest(action,input,requestHeaders,signal,threadId){
     const read=async path=>{
@@ -916,28 +923,44 @@ export function apply(ctx) {
     }
     const owner=await read('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(input.caseId))
     if(owner.case?.id!==input.caseId)throw vizError('案件归属不匹配',403)
-    const result=await graph(action,input)
+    const documents=new Map()
+    const lookup=async ref=>{
+      if(!documents.has(ref.document_id)){
+        try{
+          const {document}=await read('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id='+encodeURIComponent(ref.document_id))
+          documents.set(ref.document_id,document?.case_id===input.caseId&&document.id===ref.document_id?document:null)
+        }catch(e){signal?.throwIfAborted();documents.set(ref.document_id,e.vizStatus===404?null:undefined)}
+      }
+      return documents.get(ref.document_id)
+    }
+    const result=await graph(action,input,async rows=>{
+      for(const row of rows)for(const ref of row.source_refs){
+        if(!await lookup(ref))throw vizError('材料不在本案或无法验证',403)
+      }
+    })
     if(!result.workspace)return result
     const graphData=result.workspace.graph
-    const documents=new Map()
+    const facts=graphData.nodes.filter(row=>row.fact_ref)
+    let sheet
+    if(facts.length){
+      try{
+        const current=await read('/v1/dsh/plugin-api/api/juscite-cases/facts/sheet?caseId='+encodeURIComponent(input.caseId))
+        if(current.caseId===input.caseId&&Number.isSafeInteger(current.revision)&&current.revision>0&&Array.isArray(current.payload?.facts))sheet=current
+      }catch(e){signal?.throwIfAborted();sheet=null}
+    }
+    const factLinks=facts.map(row=>({entity:row.id,fid:row.fact_ref,basisRevision:row.basisRevision,revision:sheet?.revision,
+      status:!sheet?'UNKNOWN':sheet.revision===row.basisRevision&&sheet.payload.facts.some(f=>f?.fid===row.fact_ref&&!f.deleted)?'current':'stale'}))
     const anchors=[]
     for(const row of [...graphData.nodes,...graphData.edges,...graphData.datasets]){
       for(const ref of row.source_refs){
-        const key=JSON.stringify([ref.document_id,ref.revision])
-        if(!documents.has(key)){
-          try{
-            const {document}=await read('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id='+encodeURIComponent(ref.document_id)+(ref.revision?'&revision='+ref.revision:''))
-            documents.set(key,document?.case_id===input.caseId&&document.id===ref.document_id?document:null)
-          }catch(e){signal?.throwIfAborted();documents.set(key,e.vizStatus===404?null:undefined)}
-        }
-        const doc=documents.get(key)
+        const doc=await lookup(ref)
         const page=/^(?:第)?(\d+)(?:页)?$/.exec(ref.locator??'')
         const content=page&&doc?.content?.split('\f')[Number(page[1])-1]
-        const status=doc===null?'missing':doc&&(!ref.revision||ref.revision===doc.revision)&&content&&ref.quote&&content.includes(ref.quote)?'located':'unknown'
+        const status=doc===null?'missing':doc&&ref.revision&&doc.revision!==ref.revision?'stale':doc&&(!ref.revision||ref.revision===doc.revision)&&content&&ref.quote&&content.includes(ref.quote)?'located':'unknown'
         anchors.push({entity:row.id,ref,status,revision:doc?.revision})
       }
     }
-    return {...result,anchors}
+    return {...result,anchors,factLinks}
   }
   for(const action of ['get','save','proposals','resolve','restore','export']){
     route('case-graph/'+action,['POST'],async request=>{

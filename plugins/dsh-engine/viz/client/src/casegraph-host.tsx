@@ -24,7 +24,7 @@ async function request(path,body?,method=body===undefined?'GET':'POST'){
 const api=(action,body)=>request('/v1/dsh/plugin-api/api/juscite-viz/case-graph/'+action,body)
 async function workspace(action,body){
   const result=await api(action,body)
-  return {...parseWorkspace(result.workspace),history:result.history,anchors:result.anchors}
+  return {...parseWorkspace(result.workspace),history:result.history,anchors:result.anchors,factLinks:result.factLinks}
 }
 export const getCaseVisualWorkspace=caseId=>workspace('get',{caseId})
 export const saveCaseVisualUserRevision=body=>workspace('save',body)
@@ -49,7 +49,7 @@ export function case-ref({caseId,onClose}){
     try{
       const anchor=current.anchors.find(a=>JSON.stringify(a.ref)===JSON.stringify(ref))
       if(anchor?.status!=='located')throw Error(anchor?.status==='missing'?'缺少本案原件':'原文页码或摘录无法核对，请复核')
-      const {document}=await request('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id='+encodeURIComponent(ref.document_id)+'&revision='+anchor.revision)
+      const {document}=await request('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id='+encodeURIComponent(ref.document_id))
       const page=Number(ref.locator.match(/\d+/)[0])
       const text=document.content?.split('\f')[page-1]
       if(document.case_id!==caseId||document.id!==ref.document_id||document.revision!==anchor.revision||!text?.includes(ref.quote))
@@ -99,8 +99,17 @@ export function case-ref({caseId,onClose}){
 
   return <div className="case-board">
     {error&&<div role="alert">{error}<button onClick={()=>current?setError(''):onClose()}>关闭</button></div>}
+    {current?.anchors?.some(a=>a.status==='stale')&&<p role="alert">材料版本已变化（stale），图中仍保留旧版摘录。请逐项重新核对。</p>}
+    {current?.factLinks?.map(row=><p key={row.entity}>事实 {row.fid} · 依据 v{row.basisRevision} · {row.status==='UNKNOWN'?'底稿版本尚未验证':row.status==='stale'?'已过期（stale）':'版本一致'}，仍须人工审查</p>)}
     {source&&<aside role="dialog" aria-label="材料原文" className="cg-source"><button onClick={()=>setSource(null)}>关闭原文</button>
       <h2>{source.title} · v{source.revision} · 第{source.page}页</h2><pre>{source.text}</pre></aside>}
+    {current?.anchors&&<details><summary>来源表 · {current.anchors.length} 项</summary>
+      <table><thead><tr>{['图项','事实状态','来源','定位','摘录','当前版'].map(v=><th key={v}>{v}</th>)}</tr></thead>
+      <tbody>{current.anchors.map((a,i)=><tr key={i}>
+        <td>{a.entity}</td><td>{[...current.graph.nodes,...current.graph.edges].find(r=>r.id===a.entity)?.status}</td>
+        <td><button onClick={()=>openSource(a.ref)}>{a.ref.filename} · v{a.ref.revision||'?'}</button></td>
+        <td>{a.ref.locator}</td><td>{a.ref.quote}</td><td>{a.status} · v{a.revision||'?'}</td>
+      </tr>)}</tbody></table></details>}
     {current?<CaseVisualizationWorkspace initialWorkspace={current} caseId={caseId} onClose={onClose} onSaved={setCurrent}
       onOpenSource={openSource} onRequestAiChange={propose} onCancelAi={()=>pending.current?.abort(new Error('提案已取消'))}/>:!error&&'正在读取本案图件…'}
   </div>

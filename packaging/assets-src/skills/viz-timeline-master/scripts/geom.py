@@ -372,7 +372,7 @@ def order_by_time(events):
         if a and a in by_id:
             for j, x in enumerate(out):
                 if x.get("id") == a:
-                    pos = j + 1
+                    pos = j if (e.get("time") or {}).get("relation") == "before" else j + 1
                     break
         if pos is None:
             out.append(e)

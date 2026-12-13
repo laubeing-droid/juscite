@@ -61,12 +61,13 @@ function text(
   label: string,
   limit: number = VISUAL_LIMITS.detailChars,
   allowEmpty = false,
+  sourceText = false,
 ): string {
   if (typeof value !== "string" || (!allowEmpty && value.trim().length === 0)) {
     fail(`${label}必须是${allowEmpty ? "" : "非空"}文本`);
   }
   if (value.length > limit) fail(`${label}超过长度上限 ${limit}`);
-  if (UNSAFE_TEXT.test(value)) fail(`${label}包含非法文本`);
+  if ((sourceText ? /javascript:/i : UNSAFE_TEXT).test(value)) fail(`${label}包含非法文本`);
   return value;
 }
 
@@ -151,9 +152,9 @@ function sourceRef(value: unknown, label: string): SourceRef {
   return {
     revision: input.revision === undefined ? undefined : integer(input.revision, label+".revision", 1),
     document_id: id(input.document_id, `${label}.document_id`),
-    filename: text(input.filename, `${label}.filename`, 500),
-    locator: optionalText(input.locator, `${label}.locator`, 500),
-    quote: optionalText(input.quote, `${label}.quote`, VISUAL_LIMITS.quoteChars),
+    filename: text(input.filename, `${label}.filename`, 500, false, true),
+    locator: input.locator === undefined ? undefined : text(input.locator, `${label}.locator`, 500, false, true),
+    quote: input.quote === undefined ? undefined : text(input.quote, `${label}.quote`, VISUAL_LIMITS.quoteChars, false, true),
   };
 }
 

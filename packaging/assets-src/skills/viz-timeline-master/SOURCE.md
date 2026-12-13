@@ -6,3 +6,8 @@
 - 作者：viz
 - 许可：AGPL-3.0-only（原仓库自 v3.0.0 起只适用 AGPL-3.0；v2.5.0 及以前为 MIT）
 - 搬入方式：Juscite 全量吸收施工包 PREP-02（2026-12-09）整目录原样搬入，未改动任何原文件；本文件为新增的来源登记，不含来源内容。
+
+
+## P07-W50 变更（2026-12-14）
+
+原件为 new-litigation-visualization 6dcbfc881999dea7455db87621843ed95cea7d68 的 plugins/viz-viz/skills/viz-timeline-master。延续 AGPL-3.0-only，保留 LICENSE.txt。本次修改 scripts/check_model_output.py 的逐句覆盖、日历与精度检查，scripts/geom.py 的此前锚点排序，scripts/pipeline.py 的同名材料版本、本人技能排序优先、期间图、成品及底稿校验、五列溯源和遗漏复核，以及 references/model-steps.md 的律师核对说明。原 trace_index.js 仍保留，当前流水线采用包内 Markdown 和 JSON，不启动外部 Node。

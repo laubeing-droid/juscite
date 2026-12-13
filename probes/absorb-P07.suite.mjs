@@ -1527,7 +1527,7 @@ section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收',
     supervisors.push(client);
     return { client, log };
   };
-  let RuntimeSupervisor;
+  let RuntimeSupervisor, chats;
   try {
     for (const path of shellPaths) delete require.cache[path];
     Module._load = function (id, ...args) {
@@ -1849,7 +1849,7 @@ section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收',
     const { resolveModelCatalog } = await import('../runtime/dist/server/model-face.js');
     const { EMPTY_TURN_ATTACHMENTS } = await import('../runtime/dist/attachments/attachment-turn.js');
     const { openStore } = await import('../runtime/dist/store/db.js');
-    const chats = openStore(join(work, 'chats'));
+    chats = openStore(join(work, 'chats'));
     const bus = new EventBus(chats);
     const thread = (id) => chats.createThread({ id, title: '合成对话 ' + id, status: 'idle', mode: 'agent' });
     const hold = new Map();
@@ -1982,6 +1982,7 @@ section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收',
     }
   } finally {
     Module._load = originalLoad;
+    chats?.close();
     for (const supervisor of supervisors) await supervisor.stop();
     await Promise.all(servers.map((server) => new Promise((resolve) => {
       server.close(resolve);
@@ -2184,4 +2185,311 @@ print('PDF ZIP MODEL OK')
     assert.equal((await api(route+'status?id='+id)).job.resultDigest,saved.resultDigest)
     console.log('PASS 真图像分歧、视频六帧、语音30秒和排除、模型损坏、取消、PDF/ZIP与重开')
   }finally{await rig.close()}
+})
+
+section('P07-W50','分阶段时间轴与受控图谱',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const {join}=await import('node:path')
+  const {sendDshPluginResponse,sendJson}=await import('../runtime/dist/server/http-server.js')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  let rig,actor='a',offline=true,grant=true
+  const old=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_VIZ_DIR'].map(k=>[k,process.env[k]]))
+  function guard(...args){
+    const a=Array.isArray(args[0])?args[0][0]:args[0]
+    if(!rig||a?.host!=='127.0.0.1'||String(a.port)!==new URL(rig.base).port)throw Error('J50 blocked')
+    return connect.apply(this,args)
+  }
+  try{
+    mock.disableNetConnect();setGlobalDispatcher(mock);Socket.prototype.connect=guard
+    globalThis.fetch=(url,init)=>{
+      if(!rig||new URL(url.url||url).origin!==rig.base)throw Error('J50 blocked')
+      return original(url,{...init,dispatcher,redirect:'error'})
+    }
+    assert.equal(getGlobalDispatcher(),mock)
+    assert.throws(()=>globalThis.fetch('https://synthetic.invalid'),/blocked/)
+    assert.throws(()=>guard({host:'192.0.2.1',port:1}),/blocked/)
+    console.log('J50 pre-mount isolation verified')
+    const {absorbRig}=await import('./absorb-rig.mjs')
+    const {resolve}=await import('node:path')
+    const {mkdirSync}=await import('node:fs')
+    process.env.JUSCITE_SKILL_ROOTS=resolve('packaging/assets-src/skills')
+    delete process.env.JUSCITE_VIZ_DIR
+    const calls=[]
+    let bad=true,hang=false,onHang
+    const modelTextComplete=async({messages,signal})=>{
+      const {i,text}=JSON.parse(messages[1].content)
+      calls.push(i)
+      assert.ok(!text.includes('不得出站'))
+      if(hang)return new Promise((_,reject)=>{signal.addEventListener('abort',()=>reject(Error('cancel')));onHang()})
+      if(messages[0].content.includes('事件候选'))return {text:JSON.stringify({src_sids:[i],kind:'sign',certainty:'exact',date:i===4?'2024/2/29':'2024/3/1',raw:i===4?'2024年2月29日':'2024年3月1日'})}
+      if(messages[0].content.includes('卡片文字'))return {text:JSON.stringify({head:i===4?'甲签署案涉货品购销协议':'乙声称已经全额支付货款'})}
+      return {text:bad&&i===1?'bad':JSON.stringify({i,is_event:/签署|声称/.test(text),why:'候选'})}
+    }
+    let docRev=1,factRev=0
+    const extra=(req,res,{pathname:path})=>{
+      const reply=v=>{sendJson(res,200,v);return true}
+      if(path.endsWith('/access/authorize'))return reply({ok:true,authenticated:true,localOwner:true,principalId:actor})
+      if(path==='/v1/threads/T')return reply({id:'T',workspace:join(rig.root,'workspace'),caseId:'c'})
+      if(path==='/v1/runtime/info')return reply({sandboxMode:'danger-full-access'})
+      if(path.endsWith('/airplane.gate/state')||path.endsWith('juscite.airplane.gate/state'))return reply({enabled:offline})
+      if(path.endsWith('/access/check'))return reply({caseId:'c',allowed:grant})
+      if(path.endsWith('/workbench/case'))return reply({case:{id:'c'}})
+      if(path.endsWith('/facts/sheet')&&factRev)return reply({caseId:factRev===3?'wrong':'c',revision:factRev,payload:{facts:[{fid:'F001'}]}})
+      if(path.endsWith('/documents/get'))return reply({document:{case_id:'c',id:'doc',revision:docRev,content:'甲签署案涉协议'}})
+      return false
+    }
+    rig=await absorbRig({plugins:['viz'],domain:'viz',modelTextComplete,extra})
+    mkdirSync(join(rig.root,'workspace'),{recursive:true})
+    const source={id:'A',name:'材料.txt',medium:'ocr',locator:'卷一页5',version:'v1',text:[
+      '合同约定收到款项以后当事人双方应在三个工作日内办理交接手续。',
+      '双方计划在下次会议以后共同讨论货物质量归属争议的解决方案。',
+      '原告诉请被告立即向法院提供年度银行流水记录的原始文件。',
+      '律师评价本案尚有关键证据需要继续收集核实方可进行判断。',
+      '2024年2月29日甲签署案涉货品购销协议并加盖合同专用公章，但须经乙批准方可生效另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章另外两家供方在前述供货合同签字页下方加盖签章。',
+      '2024年3月1日乙声称已经向甲指定的收款账户全额支付货款。'].join('\n')}
+    const prefix='/viz-timeline/'
+    let job=await rig.api(prefix+'start',{threadId:'T',materials:[source,{...source,id:'B',text:'不得出站'}]})
+    const ids=()=>({threadId:'T',jobId:job.jobId})
+    const body=(command,params={})=>({...ids(),expectedRevision:job.revision,confirmed:true,command,params})
+    const call=async(command,params={},expect='done')=>{
+      job=await rig.api(prefix+'command',body(command,params))
+      const r=job.runs.at(-1)
+      console.log(command,r.status,job.next,r.error||'')
+      assert.equal(r.status,expect,JSON.stringify(r).slice(-870))
+      return r
+    }
+    await call('read')
+    await call('pick',{selection:[1]})
+    await call('span',{selection:'all'})
+    assert.ok(!job.ready&&!job.state.style)
+    await call('style',{audience:1})
+    await call('scope')
+    assert.deepEqual(job.scope,[0,1,2,3,4,5])
+    await call('shape',{name:'verdicts'})
+    await call('steps')
+    await call('time')
+    const denied=async(payload,status=400,path='command')=>assert.equal((await rig.request(prefix+path,payload)).status,status)
+    await denied(body('shell'))
+    await denied({...body('offer'),confirmed:false},403)
+    await denied({...body('scope'),expectedRevision:1},409)
+    const generated={generate:true,confirmModel:true,model:'synthetic/test'}
+    await denied(body('offer',generated),403)
+    assert.deepEqual(calls,[])
+    offline=false
+    const gen={generate:true,confirmModel:true,model:'synthetic/test'}
+    await call('offer',gen,'failed')
+    assert.deepEqual(job.failed.map(v=>[v.i,v.attempts]),[[1,3]])
+    assert.equal(job.verdicts.length,5)
+    assert.equal(calls.filter(v=>v===1).length,3)
+    hang=true
+    const started=new Promise(resolve=>{onHang=resolve})
+    const pending=call('offer',gen,'cancelled')
+    await Promise.race([started,pending])
+    const running=await rig.api(prefix+'status',ids())
+    assert.ok(running.active)
+    await rig.api(prefix+'command',{...ids(),cancel:true,expectedRevision:running.revision})
+    await pending
+    hang=false
+    await rig.reopen()
+    job=await rig.api(prefix+'status',ids())
+    assert.equal(job.verdicts.length,5)
+    actor='b';await denied(ids(),404,'status');actor='a'
+    grant=false;await denied(ids(),403,'status');grant=true
+    bad=false
+    await call('offer',gen,'candidate')
+    assert.equal(calls.length,10)
+    assert.deepEqual(job.verdicts.filter(r=>r.is_event).map(v=>v.i),[4,5])
+    for(const rows of [job.verdicts.slice(1),[...job.verdicts,{i:6,is_event:false,why:'outside'}],job.verdicts.map(v=>({...v,why:''}))])
+      await denied(body('offer',{checked:true,verdicts:rows}))
+    await call('offer',{checked:true})
+    await call('budget',{selection:'all'})
+    assert.deepEqual(job.state.picked_sids,[4,5])
+
+    const skeleton=['2024年2月29日','2024年3月1日'].map((raw,i)=>({id:'e'+(4+i),kind:i?'record':'sign',certainty:'exact',raw,date:i?'2024/3/1':'2024/2/29',src_sids:[4+i]}))
+    await call('capacity',gen,'candidate')
+    assert.deepEqual(job.skeleton.map(r=>r.raw),skeleton.map(r=>r.raw))
+    await call('capacity',{checked:true,skeleton})
+    await call('title',{title:'合成时间轴'})
+    await call('mark',{selection:'none'})
+    await call('formats',{formats:['svg','drawio','pptx','vsdx']})
+    const items=skeleton.map(({id,src_sids},i)=>({id,src_sids,head:i?'乙声称已经全额支付货款':'甲签署案涉货品购销协议'}))
+    await call('render',gen,'candidate')
+    assert.deepEqual(job.items,items)
+    await denied(body('render',{checked:true,items:[items[0],{...items[1],head:'乙全额支付货款'}]}))
+    await call('render',{checked:true,items:[{...items[0],head:job.state.sentences[4]},items[1]]},'failed')
+    await call('render',{checked:true,items})
+    const result=job.render
+    const readBack=async name=>Buffer.from((await rig.api(prefix+'artifact',{...ids(),runId:result.runId,name,encoding:'base64'})).contentBase64,'base64').toString()
+    assert.match(await readBack('timeline.svg'),/<svg/)
+    assert.match(await readBack('timeline.drawio'),/<mxfile/)
+    for(const ext of ['pptx','vsdx'])assert.equal((await readBack('timeline.'+ext)).slice(0,2),'PK')
+    const md=await readBack('timeline-溯源索引.md')
+    assert.ok(md.includes('待原件复核')&&md.includes('卷一页5')&&!md.includes('不得出站'))
+    assert.equal(md.split('\n').filter(l=>l.startsWith('| '))[0].split('|').length,7)
+    assert.deepEqual(result.trace.rows.map(v=>[v.no,v.eventId,v.sources[0].sid,v.sources[0].version]),[[1,'e4',4,'v1'],[2,'e5',5,'v1']])
+    assert.equal(result.trace.omissions.length,2)
+    actor='b';await denied({...ids(),runId:result.runId,name:'timeline.svg'},404,'artifact');actor='a'
+    assert.equal(job.ready,false)
+    assert.ok(job.state.omission_review.flagged.length)
+    await denied(body('ack',{reviewed:false}))
+    await call('ack',{reviewed:true})
+    assert.ok(job.ready)
+    const checkedNext=await call('next')
+    assert.match(checkedNext.stdoutTail,/成品与底稿齐备/)
+    await call('scope')
+    assert.ok(job.ready&&job.items.length===2)
+    await call('style',{audience:2})
+    await call('next')
+    assert.ok(!job.ready&&job.history.at(-1).stale)
+    assert.equal(job.next,'offer')
+    assert.match(await readBack('timeline.svg'),/<svg/)
+
+    const sources=['cleared','cleared','pending','confidential'].map((screening,i)=>({sid:'s'+i,document:'合成'+i,sourceVersion:'v1',pageSpan:'1–2',locator:'页1',quote:'甲签署协议',screening,sourceFactType:i===3?'unread':'document'}))
+    const events=[0,1,0,1,2,3].map((s,i)=>({id:'a'+i,eventKey:['签署','签署','履行','履行','通知','未读'][i],title:'签署',date:i===3?'2024-03-02':'2024-02-29',src_sids:['s'+s],factualState:'occurred',plaintiff:'关键',defendant:'次要'}))
+    const plan=(projection,perspective='plaintiff',extra={})=>rig.api('/render',{type:'timeline',args:{sources,events,protocol:'capacity-v1',projection,perspective,action:'plan',formats:['svg','trace'],...extra}})
+    for(const perspective of ['plaintiff','defendant'])for(const mode of ['working','SoF','witness']){
+      const {plan:{projection:v}}=await plan(mode,perspective)
+      assert.equal(v.included,mode==='working'?2:1)
+      assert.equal(v.excludedScreening,mode==='working'?0:1)
+      assert.deepEqual(v.includedRows[0].src_sids,['s0','s1'])
+      assert.deepEqual(v.unread,['s3'])
+      assert.equal(v.includedRows[0].importance,events[0][perspective])
+      assert.equal(v.excluded.filter(r=>r.reason==='conflicting_dates').length,2)
+    }
+    assert.equal((await plan('working','plaintiff',{sources:sources.map(s=>({...s,sourceFactType:'internal'}))})).plan.projection.included,0)
+    const out=await plan('SoF','plaintiff',{action:'render'})
+    const again=await plan('SoF','plaintiff',{action:'render'})
+    assert.equal(out.hash,again.hash)
+    const opened=await rig.api('/artifact?file=timeline-'+out.hash+'.input.json')
+    assert.deepEqual(opened.input.events,events)
+    const graphCall=(name,data={})=>rig.api('/case-graph/'+name,{caseId:'c',...data})
+    const initial=(await graphCall('get')).workspace
+    const binding={workspaceId:initial.id,expectedRevision:1}
+    const refs=[{document_id:'doc',revision:1,filename:'合成',locator:'1',quote:'甲签署案涉协议'}]
+    const states=['confirmed','our_claim','opponent_claim','disputed','inferred','unknown']
+    const nodes=states.map((status,i)=>({id:'n'+i,label:'节点'+i,kind:'event',status,source_refs:refs,provenance:'user',importance:'normal'}))
+    const edges='relates_to represents contracts_with pays owes guarantees causes precedes supports refutes proves requires responds_to'.split(' ').map((kind,i)=>({id:'e'+i,kind,source:'n0',target:'n1',status:states[i%6],source_refs:refs,provenance:'user'}))
+    Object.assign(nodes[0],{fact_ref:'F001',basisRevision:1})
+    nodes[1].source_refs=[{...refs[0],quote:'页中 <甲> https://synthetic.invalid'}]
+    const graph={...initial.graph,nodes,edges}
+    await assert.rejects(graphCall('save',{...binding,graph:{...graph,nodes:[...nodes,{...nodes[1],id:'dangling',source_refs:[{...refs[0],document_id:'foreign'}]}]}}),/材料/)
+    const saved=await graphCall('save',{...binding,graph})
+    assert.equal(saved.anchors.length,19)
+    assert.equal(saved.factLinks[0].status,'UNKNOWN')
+    for(const rev of [1,2,3]){
+      factRev=rev
+      const v=await graphCall('get')
+      assert.equal(v.factLinks[0].status,['','current','stale','UNKNOWN'][rev])
+      assert.equal(v.workspace.graph.nodes[0].basisRevision,1)
+    }
+    binding.expectedRevision=2
+    const patch={base_revision:2,summary:'合成提议',upsert_nodes:[{...nodes[1],status:'confirmed',source_refs:[]}],upsert_edges:[],upsert_datasets:[],upsert_views:[],remove_node_ids:[],remove_edge_ids:[],remove_dataset_ids:[],remove_view_ids:[]}
+    for(const action of ['reject','accept']){
+      const proposal=(await graphCall('proposals',{...binding,patch})).proposals.at(-1)
+      assert.equal(proposal.patch.upsert_nodes[0].status,'unknown')
+      assert.equal(proposal.patch.upsert_nodes[0].provenance,'ai')
+      await assert.rejects(graphCall('resolve',{...binding,action:'accept',proposalId:proposal.id,acceptedPatch:patch}),/子集/)
+      await graphCall('resolve',{...binding,action,proposalId:proposal.id,acceptedPatch:proposal.patch})
+    }
+    const restored=await graphCall('restore',{...binding,expectedRevision:3,revision:2})
+    assert.equal(restored.workspace.revision,4)
+    binding.expectedRevision=4
+    docRev=2
+    assert.ok((await graphCall('get')).anchors.every(a=>a.status==='stale'))
+    const json=JSON.parse((await graphCall('export',{...binding,format:'json'})).content)
+    assert.deepEqual(json.graph.nodes.map(r=>r.status),states)
+    assert.deepEqual(json.graph.edges.map(r=>r.kind),edges.map(r=>r.kind))
+    const exported=(await graphCall('export',{...binding,format:'markdown'})).content
+    assert.ok(exported.includes('<甲> https://synthetic.invalid'))
+    assert.ok(exported.includes('甲签署案涉协议')&&exported.includes('locator'))
+
+    const dates=['2020年','2024年2月','2024年2月29日','次日','此前','先后不明','2026年2月30日','2024年3月16日','2024年1月1日至2024年6月30日','2024年3月1日至2024年8月31日']
+    const lines=dates.map((raw,i)=>raw+(i>7?(i===8?'保证期间':'诉讼时效期间'):'甲提交第'+i+'号技术文档')+'双方签字确认有关事宜并交付至对方代理人。')
+    job=await rig.api(prefix+'start',{threadId:'T',materials:[{...source,id:'dates',medium:'text',text:lines.join('\n')}]})
+    await call('read');await call('pick',{selection:'all'});await call('span',{selection:'all'});await call('scope')
+    const classified=job.scope.map(i=>({i,is_event:true,why:'逐句实测'}))
+    const take=async selected=>{
+      await call('offer',{checked:true,verdicts:classified.map(v=>({...v,is_event:selected.includes(v.i)})),parts:[{id:1,name:'日期',sids:job.scope,first:lines[0],last:lines.at(-1)}]})
+      await call('budget',{selection:'all'})
+    }
+    await take([0,1,2,3,4,5,6,7])
+    const sk=dates.map((raw,i)=>({raw,id:'d'+i,src_sids:[i],kind:'occur',certainty:'range',...[
+      {from:'2020/1/1',to:'2020/12/31'},{from:'2024/2/1',to:'2024/2/29'},
+      {certainty:'exact',date:'2024/2/29'},{certainty:'relative',anchor:'d2'},
+      {certainty:'relative',anchor:'d2'},{certainty:'order'},{certainty:'exact',date:'2026/2/30'},
+      {certainty:'exact',date:'2024/3/16'},{period:true,from:'2024/1/1',to:'2024/6/30',label_text:'保证期间'},
+      {period:true,from:'2024/3/1',to:'2024/8/31',label_text:'诉讼时效期间'}][i]}))
+    const capacity=rs=>({checked:true,skeleton:rs})
+    const wrongPrecision=await call('capacity',capacity(sk.slice(0,8).map((v,i)=>i===0?{...v,date:'2020/1/1',certainty:'exact'}:v)),'failed')
+    assert.match(wrongPrecision.stdoutTail,/原文未给出/)
+    const failDate=await call('capacity',capacity(sk.slice(0,8)),'failed')
+    assert.match(failDate.stdoutTail+failDate.stderrTail,/日历|时间归档|时间精度/)
+    await denied(body('capacity',capacity([{...sk[2],src_sids:[1]}])))
+    const rows=sk.slice(0,8).filter((_,i)=>i!==6)
+    await take([0,1,2,3,4,5,7])
+    await call('formats',{formats:['svg']})
+    async function draw(rs){
+      await call('capacity',capacity(rs))
+      await call('title',{title:'日期核对'})
+      await call('render',{checked:true,items:rs.map(({id,src_sids,label_text})=>({id,src_sids,head:label_text||'甲提交第'+src_sids[0]+'号技术文档'}))})
+      return job.render.trace.rows.map(r=>r.eventId)
+    }
+    const order=await draw(rows)
+    assert.deepEqual([...order].sort(),['d0','d1','d2','d3','d4','d5','d7'])
+    assert.ok(order.indexOf('d4')<order.indexOf('d2')&&order.indexOf('d2')<order.indexOf('d3')&&order.indexOf('d3')<order.indexOf('d7'))
+    assert.equal(job.ready,false)
+    assert.equal(job.next,'style')
+    const svg=Buffer.from((await rig.api(prefix+'artifact',{...ids(),runId:job.render.runId,name:'timeline.svg',encoding:'base64'})).contentBase64,'base64').toString()
+    assert.doesNotMatch(svg,/2020[.\/年-]0?1[.\/月-]0?1\b|2024[.\/年-]0?2[.\/月-]0?1\b/)
+    const reordered=await draw(rows.map(r=>r.id==='d3'?{...r,anchor:'d7'}:r))
+    assert.ok(reordered.indexOf('d3')>reordered.indexOf('d7'))
+    await take([8,9])
+    assert.deepEqual(await draw(sk.slice(-2)),['d8','d9'])
+    assert.ok(job.render.files.includes('timeline-溯源索引.md'))
+    const {readFileSync,writeFileSync}=await import('node:fs')
+    const folder=join(rig.root,'dsh/data/juscite-viz/artifacts/viz-timeline',job.jobId)
+    const file=join(folder,job.render.runId,'timeline.svg')
+    const bytes=readFileSync(file)
+    writeFileSync(file,'<svg>changed</svg>')
+    assert.deepEqual((await rig.api(prefix+'status',ids())).stale,['render'])
+    await denied({...ids(),runId:job.render.runId,name:'timeline.svg'},409,'artifact')
+    writeFileSync(file,bytes)
+    writeFileSync(join(folder,'items.json'),'[]')
+    assert.deepEqual((await rig.api(prefix+'status',ids())).stale,['items.json'])
+    await denied(body('ack',{reviewed:true}),409)
+    const legal=loc=>readFileSync(resolve(loc),'utf8')
+    const skillRoot='packaging/assets-src/skills/'
+    assert.match(legal(skillRoot+'viz-timeline-master/LICENSE.txt'),/GNU AFFERO/)
+    assert.match(legal(skillRoot+'fact_extraction/LICENSE.txt'),/Apache License/)
+    assert.match(legal('plugins/dsh-engine/viz/upstream/case-ref/LICENSE.txt'),/PolyForm Noncommercial/)
+    assert.match(legal('plugins/dsh-engine/viz/upstream/case-ref/NOTICE'),/刘成/)
+
+    const cycle=[{source:'a',target:'b',label:'流转'},{source:'b',target:'a',label:'复核返回'}]
+    for(const [type,args] of [
+      ['relation_graph',{entities:[{id:'a',label:'甲'},{id:'b',label:'乙'}],relations:cycle}],
+      ['flowchart',{steps:[{id:'a',title:'初审'},{id:'b',title:'复核'}],edges:cycle}]
+    ]){
+      const diagram=await rig.api('/render',{type,args:{...args,formats:['svg']}})
+      assert.match(diagram.mermaid,/复核返回/)
+    }
+    const classic={type:'timeline',args:{protocol:'capacity-v1',sources,events:[events[0]],formats:['svg']}}
+    assert.equal((await rig.api('/render',{...classic,args:{...classic.args,action:'plan'}})).plan.capacities.length,1)
+    assert.equal((await rig.api('/render',{...classic,args:{...classic.args,action:'render'}})).counts.events,1)
+    await assert.rejects(rig.api('/render',{type:'timeline',args:{...classic.args,action:'plan',events:[{...events[0],date:'2026-02-30'}]}}),/日期|日历|date/)
+
+
+  }finally{
+    try{await rig?.close()}
+    finally{
+      for(const [name,value] of old)if(value===undefined)delete process.env[name];else process.env[name]=value
+      globalThis.fetch=original;Socket.prototype.connect=connect;setGlobalDispatcher(dispatcher);await mock.close()
+      assert.equal(getGlobalDispatcher(),dispatcher)
+      assert.equal(globalThis.fetch,original)
+      assert.equal(Socket.prototype.connect,connect)
+      console.log('J50 restored')
+    }
+  }
 })

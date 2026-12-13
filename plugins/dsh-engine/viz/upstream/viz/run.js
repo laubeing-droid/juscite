@@ -55,7 +55,7 @@ export function changedFiles(dir,started){
   return {files:files.sort(),scanLimited,...(scanLimited?{warning:'scan_limited'}:{})}
 }
 
-export function prepare(input,workspace,runId){
+export function prepare(input,workspace,runId,timelineDir){
   if(!isAbsolute(workspace||'')||/^[\\/]{2}/.test(workspace))fail('viz_workspace_required',403)
   if(input.cwd!==undefined||input.workspace!==undefined)fail('viz_cwd_denied',403)
   const script=resolveScript(input.skill,input.script)
@@ -64,7 +64,7 @@ export function prepare(input,workspace,runId){
     /(?:^|=)(?:[a-z]:|[\\/])|(?:^|[\\/=])\.\.(?:[\\/]|$)/i.test(s)))fail('viz_arguments_invalid')
   const timeout=input.timeoutSeconds??300
   if(!Number.isInteger(timeout)||timeout<5||timeout>1800)fail('viz_timeout_invalid')
-  const root=realpathSync(workspace),runs=join(root,'viz-runs')
+  const root=realpathSync(workspace),runs=timelineDir??join(root,'viz-runs')
   if(!existsSync(runs))mkdirSync(runs)
   if(lstatSync(runs).isSymbolicLink()||realpathSync(runs)!==runs)fail('viz_cwd_denied',403)
   const cwd=join(runs,runId)
