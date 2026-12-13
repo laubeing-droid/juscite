@@ -20,6 +20,8 @@
     "verify/lawVerificationService.shared.js",
     "verify/lawReferenceExtractor.shared.js",
     "article-lookup.js",
+    "foreign-law.js",
+    "upstream/calr",
     "citation-verify.js",
     "citation-audit.js",
     "authority-scan.js",

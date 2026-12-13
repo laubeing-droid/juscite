@@ -31,7 +31,7 @@ import { access } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { normalizeKsConfig } from './ks-host.mjs';
 import { FTS_DDL, FTS_TABLE } from './upstream/doc-worker/main/knowledge/retrieval/ftsSchema.shared.js';
-import { segmentCjkForFts } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.shared.js';
+import { segmentCjkForFts, buildFtsQuery } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.shared.js';
 import { generateId } from './upstream/doc-worker/main/utils/id.js';
 import { getOnnxInferenceClient } from './upstream/doc-worker/main/knowledge-engine/worker/onnxWorkerClient.js';
 import { SparseEncoder } from './upstream/doc-worker/main/knowledge-engine/embedding/sparseEncoder.js';
@@ -565,7 +565,9 @@ export function createMaterialService(options = {}) {
         const vectorGeneration = ensureActiveGeneration(caseId);
         let vectorsStatus;
         try {
-            vectorsStatus = await writeVectors({ caseId, generation: vectorGeneration.generation, chunks, hook });
+            // 原文条款不能按向量词数截断。CALR 保留完整 FTS 原文和条号定位。
+            vectorsStatus = params.sourceType === 'calr' ? 'unavailable'
+                : await writeVectors({ caseId, generation: vectorGeneration.generation, chunks, hook });
         }
         catch (error) {
             // 向量链路失败（非缺失类）：不翻 pointer，旧版本保留可检索，staging 留存
@@ -1121,6 +1123,86 @@ export function createMaterialService(options = {}) {
     }
 
     const service = {
+        async calr(input, { tenant, signal }) {
+            assertOpen();
+            signal?.throwIfAborted();
+            const caseId = 'public-calr:' + tenant;
+            if (input.action === 'import') {
+                const { law, articles } = input;
+                const valid = value => typeof value === 'string' && value.trim() && value.length <= 256;
+                if (input.publicAuthorized !== true || !law || !['CALR','public'].includes(law.source) ||
+                    ![law.country,law.lawId,law.language,law.version,law.title].every(valid) ||
+                    !/^[A-Z]{2,3}$/.test(law.country) || typeof law.enabled !== 'boolean' ||
+                    !Array.isArray(law.titles) || !law.titles.every(valid) ||
+                    !Array.isArray(articles) || articles.length > 5000 || articles.some(a => !valid(a?.no) ||
+                        !Number.isSafeInteger(a.dupIndex)||a.dupIndex<1||typeof a.original !== 'string'||
+                        typeof a.translation !== 'string'||!Array.isArray(a.paragraphs)))
+                    throw namedError('calr_invalid','仅可导入明确获准的公开法源',422);
+                // This route is also callable directly. Keep the public source contract closed
+                // before persisting metadata that the legal reader will merge into a citation.
+                const reject = () => { throw namedError('calr_invalid','公开原文、出处或条款定位无效',422); };
+                const closed = (value, fields) => value && Object.keys(value).every(key => fields.includes(key));
+                const lawFields = ['source','country','countryName','lawId','language','title','titles','version',
+                    'sourceUrl','effectiveDate','versionDate','validThrough','amendedDate','coverage','enabled'];
+                if (!closed(law,lawFields) || !law.titles.includes(law.title) ||
+                    Object.entries(law).some(([key,v]) => !['titles','enabled'].includes(key) && typeof v!=='string')) reject();
+                if (law.sourceUrl) {
+                    let source;
+                    try { source = new URL(law.sourceUrl); } catch { reject(); }
+                    if (!['http:','https:'].includes(source.protocol) || source.username || source.password) reject();
+                }
+                if (!articles.length && !['catalog','metadata_only','directory'].includes(law.coverage)) reject();
+                const seen = new Set();
+                for (const article of articles) {
+                    const number = article.no.normalize('NFKC').replace(/[๐-๙]/g,c=>String(c.charCodeAt(0)-0xE50)).trim().replace(/\s+/g,' ').toLowerCase();
+                    const pair = JSON.stringify([number,article.dupIndex]);
+                    if (seen.has(pair) || !closed(article,['no','dupIndex','lang','heading','noLabel','original','translation','paragraphs']) ||
+                        !valid(article.lang) || typeof article.heading!=='string' || !valid(article.noLabel) ||
+                        article.paragraphs.some(part => !closed(part,['no','original','translation']) || !valid(part.no) ||
+                            typeof part.original!=='string' || !part.original.trim() || !article.original.includes(part.original) ||
+                            typeof part.translation!=='string')) reject();
+                    seen.add(pair);
+                }
+                const identity = [caseId,law.source,law.country,law.lawId,law.version,law.language];
+                const documentId = 'calr:' + Buffer.from(JSON.stringify(identity)).toString('base64url');
+                const chunks = [{ content:law.title, metadata:{law} }, ...articles.map(({original,...fields}) =>
+                    ({ content:original || ('原文缺失 · '+fields.no),
+                       metadata:{articleNumber:fields.no,fields,hasOriginal:!!original} }))];
+                return commitIndex({documentId,caseId,sourceRevision:generateId(),sourceDocumentId:documentId,
+                    title:law.title,sourceType:'calr',chunks,
+                    positions:articles.map((a,i)=>({chunkIndex:i+1,paragraphIndex:i+1,anchorText:a.no,contentSource:'calr'}))
+                },{signal});
+            }
+            const query = 'SELECT d.id,d.source_revision AS revision,c.chunk_index AS sequence,c.content,c.metadata '+
+                'FROM knowledge_documents d JOIN knowledge_chunks c ON c.document_id=d.id AND c.index_version=d.current_index_version '+
+                "WHERE d.case_id=? AND c.case_id=d.case_id AND d.source_type='calr' AND d.status='indexed' ";
+            if(input.action==='keywords') {
+                if(typeof input.keyword!=='string'||input.keyword.length>160||!/^[A-Z]{2,3}$/.test(input.country))
+                    throw namedError('calr_query_invalid','需要词和明确法域',422);
+                const expression=buildFtsQuery(input.keyword,{cjkSplit:true});
+                if(!expression)return {hits:[]};
+                const hits=getDb().prepare('SELECT d.id,c.chunk_index AS seq,d.source_revision AS revision FROM '+FTS_TABLE+
+                    ' f JOIN knowledge_chunks c ON c.id=f.chunk_id AND c.case_id=f.case_id '+
+                    'JOIN knowledge_documents d ON d.id=c.document_id AND d.current_index_version=c.index_version '+
+                    'JOIN knowledge_chunks h ON h.document_id=d.id AND h.index_version=d.current_index_version AND h.chunk_index=0 '+
+                    "WHERE d.source_type='calr' AND d.status='indexed' AND d.case_id=? AND c.case_id=d.case_id AND "+
+                    "json_extract(h.metadata,'$.law.country')=? AND json_extract(h.metadata,'$.law.enabled')=1 AND "+
+                    FTS_TABLE+' MATCH ? ORDER BY f.rank LIMIT 500').all(caseId,input.country,expression);
+                return {hits};
+            }
+            if (input.action === 'catalog') {
+                const rows=getDb().prepare(query+'AND c.chunk_index=0 ORDER BY d.id').all(caseId);
+                return {namespace:caseId,laws:rows.map(r=>({...JSON.parse(r.metadata).law,materialId:r.id,materialRevision:r.revision}))};
+            }
+            if (input.action !== 'read' || typeof input.materialId !== 'string' || typeof input.materialRevision !== 'string')
+                throw namedError('calr_invalid','缺少法源定位',422);
+            const rows=getDb().prepare(query+'AND d.id=? AND d.source_revision=? AND c.chunk_index>0 ORDER BY c.chunk_index')
+                .all(caseId,input.materialId,input.materialRevision);
+            return {articles:rows.map(r=>{
+                const {fields,hasOriginal}=JSON.parse(r.metadata);
+                return {...fields,original:hasOriginal?r.content:'',sequence:r.sequence};
+            })};
+        },
         search,
         readSourcePage,
         findChunkByHeading: (input, hook = {}) => {

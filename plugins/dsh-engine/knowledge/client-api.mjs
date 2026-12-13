@@ -316,6 +316,21 @@ export function knowledgeClientRoutes(ks, materials) {
   };
   return [
     ...(materials ? [
+      route('/materials/calr',materialRoute(async (body,hook)=>{
+        let tenant='local';
+        if(process.env.JUSCITE_TEAM_MODE==='1'){
+          const url=new URL('/v1/dsh/plugin-api/api/juscite-workspace/team/prefs',process.env.JUSCITE_RUNTIME_URL);
+          if(url.protocol!=='http:' || url.hostname!=='127.0.0.1')throw new Error('calr_owner_unavailable');
+          const headers={cookie:hook.headers.get('cookie')||''};
+          if(process.env.JUSCITE_RUNTIME_TOKEN)headers.authorization='Bearer '+process.env.JUSCITE_RUNTIME_TOKEN;
+          const response=await fetch(url,{headers,redirect:'error',signal:hook.signal});
+          const prefs=await response.json();
+          if(!response.ok||!prefs.ok||!prefs.organizationId||!prefs.principalId||!['owner','admin'].includes(prefs.role))
+            throw new Error('calr_owner_unavailable');
+          tenant='org:'+prefs.organizationId;
+        }
+        return materials.calr(body,{tenant,signal:hook.signal});
+      })),
       route('/materials/search', materialRoute((body, hook) => materials.search(body, hook))),
       route('/materials/source-page', materialRoute((body, hook) => materials.readSourcePage(body, hook))),
       route('/embedding/dense', materialRoute(async ({ texts }, hook) => {

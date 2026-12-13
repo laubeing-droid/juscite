@@ -688,6 +688,12 @@ function withTimeout(promise, timeoutMs) {
  * 全池不可路由 → `inactive`（未切换态，由调用方走本地回查）；失败/未收录不缓存（可重试）。
  */
 export async function resolveExternalArticleLookup(query, deps) {
+    if (typeof deps.foreignLookup === 'function') {
+        deps.signal?.throwIfAborted();
+        const article = await deps.foreignLookup(query, deps.signal);
+        deps.signal?.throwIfAborted();
+        return article ? { kind: 'hit', article } : { kind: 'miss' };
+    }
     let resolved = null;
     for (const binding of candidateBindingsForMode('lookup')) {
         const tools = await deps.listEndpointTools(binding.endpointId);

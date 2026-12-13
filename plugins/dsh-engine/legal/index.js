@@ -57,6 +57,7 @@ import {
   candidateBindingsForMode, buildExternalSearchInput, normalizeLawName, normalizeArticleNo,
   chineseArticleNoToIndex, lawArticleKey, ARTICLE_LOOKUP_TIMEOUT_MS,
 } from './article-lookup.js'
+import { mountForeignLaw } from './foreign-law.js'
 import { verifyCitation, verifyBatch } from './citation-verify.js'
 import { normalizeEffectiveStatus } from './sources.js'
 // P05-W07：北大法宝 Provider（fail-closed + 原件字段校验）与检索载荷白名单隐私化。
@@ -1560,6 +1561,7 @@ function mountLegalResearch(ctx) {
  */
 export function apply(ctx) {
   mountReferenceMaterials(ctx)
+  mountForeignLaw(ctx, { defineTool, mirrorRequest, reviewOutboundPayload })
   let checkStatutes
   mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal-sidecarService, reviewOutboundPayload,
     async checkStatutes(input, signal) {

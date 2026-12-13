@@ -2399,11 +2399,217 @@ function legal-sidecarPanel() {
     )
   );
 }
+function foreignLawRegion() {
+  const [form, setForm] = import_react3.default.useState({ country: "", title: "", source: "", asOf: "", article: "", paragraph: "", claim: "", consent: false });
+  const [countries, setCountries] = import_react3.default.useState([]), [found, setFound] = import_react3.default.useState(null), [current, setCurrent] = import_react3.default.useState(null);
+  const [report, setReport] = import_react3.default.useState(null), [notice, setNotice] = import_react3.default.useState(""), [busy, setBusy] = import_react3.default.useState(false);
+  const [authorized, setAuthorized] = import_react3.default.useState(false), [file, setFile] = import_react3.default.useState(null);
+  const active = import_react3.default.useRef();
+  const request = async (action, body = {}) => {
+    const response = await runtimeRequest("/v1/dsh/plugin-api/api/juscite-legal/foreign/" + action, "POST", JSON.stringify(body));
+    const value = JSON.parse(response.body);
+    if (!response.ok || !value.ok) throw new Error(value.error || value.message || "\u8BFB\u53D6\u5931\u8D25");
+    return value;
+  };
+  const run = async (work) => {
+    setBusy(true);
+    setNotice("");
+    try {
+      await work();
+    } catch (error) {
+      setNotice(error.message);
+    } finally {
+      active.current = null;
+      setBusy(false);
+    }
+  };
+  const loadCountries = async () => setCountries((await request("countries")).available);
+  import_react3.default.useEffect(() => {
+    void run(loadCountries);
+    return () => {
+      if (active.current) void request("cancel", { operation: active.current }).catch((error) => setNotice(error.message));
+    };
+  }, []);
+  const reset = () => {
+    setFound(null);
+    setCurrent(null);
+    setReport(null);
+  };
+  const update = (key, value) => {
+    if (["country", "article", "paragraph", "title", "keyword", "source", "asOf"].includes(key)) reset();
+    if (key !== "consent") {
+      setReport(null);
+      setForm({ ...form, [key]: value, consent: false });
+    } else setForm({ ...form, consent: value });
+  };
+  const box = { display: "grid", gap: 10, padding: 16, border: "1px solid var(--ds-border,#d8dfe6)", borderRadius: 10 };
+  const grid = { display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))" };
+  const field3 = (key, label, type = "text") => h3(
+    "label",
+    { style: { display: "grid", gap: 4 } },
+    label,
+    h3("input", { type, value: form[key] || "", disabled: busy, onChange: (e) => update(key, e.target.value) })
+  );
+  const button3 = (label, work, off = false) => h3("button", { type: "button", disabled: off || busy, onClick: () => run(work) }, label);
+  const draft = { caseId: form.caseId, documentId: form.documentId, revision: Number(form.revision) };
+  const search = async (page) => {
+    setCurrent(null);
+    setReport(null);
+    const result = await request("search", { country: form.country, title: form.title, keyword: form.keyword, source: form.source, article: form.article, asOf: form.asOf, page });
+    setFound(result);
+    setNotice(result.error || "");
+  };
+  const open = async (law, a = {}) => {
+    const input = {
+      country: law.country,
+      source: law.source,
+      language: law.language,
+      lawId: law.lawId,
+      version: law.version,
+      materialRevision: law.materialRevision,
+      article: a.no || form.article,
+      dupIndex: a.dupIndex,
+      paragraph: form.paragraph,
+      asOf: form.asOf
+    };
+    const result = await request("read", input);
+    setCurrent(result);
+    setReport(null);
+    setForm({ ...form, consent: false });
+    setNotice(result.error || "");
+  };
+  const translated = (original, translation) => h3(
+    "div",
+    { style: grid },
+    h3("div", { style: { whiteSpace: "pre-wrap" } }, h3("strong", null, "\u539F\u6587"), "\n", original || "\u539F\u6587\u7F3A\u5931"),
+    h3("div", { style: { whiteSpace: "pre-wrap" } }, h3("strong", null, "AI \u8BD1\u6587 \xB7 \u975E\u6743\u5A01\u539F\u6587"), "\n", translation || "\u6682\u65E0\u8BD1\u6587")
+  );
+  return h3(
+    "main",
+    { "aria-label": "\u57DF\u5916\u6CD5\u67E5\u660E", style: { display: "grid", gap: 16, padding: 24, overflow: "auto", maxHeight: "100%", overflowWrap: "anywhere" } },
+    h3("h1", null, "\u57DF\u5916\u6CD5\u67E5\u660E"),
+    h3("p", null, "\u4EC5\u5217\u5DF2\u5B89\u88C5\u7684\u6CD5\u57DF\u3002\u68C0\u7D22\u65E0\u7ED3\u679C\u4E0D\u4EE3\u8868\u6CD5\u5F8B\u4E0D\u5B58\u5728\u3002\u6761\u6587\u53EF\u5B9A\u4F4D\u4E0D\u4EE3\u8868\u4E3B\u5F20\u83B7\u652F\u6301\uFF0C\u6548\u529B\u987B\u72EC\u7ACB\u6838\u67E5\u3002"),
+    h3(
+      "details",
+      { style: box },
+      h3("summary", null, "\u5BFC\u5165\u83B7\u51C6\u516C\u5F00\u6CD5\u6E90"),
+      h3("p", null, "\u9009\u62E9 CALR \u6CD5\u89C4 JSON\uFF0C\u6309\u540C\u6765\u6E90\u3001\u6CD5\u57DF\u3001\u6CD5\u89C4\u3001\u7248\u672C\u53CA\u8BED\u79CD\u5237\u65B0\u3002\u8BF7\u52FF\u5BFC\u5165\u6848\u4EF6\u6216\u79C1\u4EBA\u6750\u6599\u3002"),
+      h3("input", { type: "file", accept: ".json", disabled: busy, onChange: (e) => {
+        setFile(e.target.files[0]);
+        setAuthorized(false);
+      } }),
+      h3("label", null, h3("input", { type: "checkbox", checked: authorized, onChange: (e) => setAuthorized(e.target.checked) }), "\u786E\u8BA4\u5DF2\u83B7\u6388\u6743\u5E76\u4EC5\u542B\u516C\u5F00\u6CD5\u89C4"),
+      button3("\u5BFC\u5165\u7D22\u5F15", async () => {
+        const data = JSON.parse(await file.text());
+        const result = await request("import", { publicAuthorized: true, laws: Array.isArray(data) ? data : data.laws || [data] });
+        reset();
+        await loadCountries();
+        setNotice("\u5DF2\u5BFC\u5165 " + result.receipts.length + " \u90E8\u6CD5\u89C4");
+        setAuthorized(false);
+      }, !file || !authorized)
+    ),
+    h3(
+      "section",
+      { style: box },
+      h3(
+        "div",
+        { style: grid },
+        h3("label", null, "\u6CD5\u57DF ", h3(
+          "select",
+          { value: form.country, disabled: busy, onChange: (e) => update("country", e.target.value) },
+          h3("option", { value: "" }, "\u660E\u786E\u9009\u62E9\u6CD5\u57DF"),
+          countries.map((c) => h3("option", { key: c.country, value: c.country }, c.name + " \xB7 " + c.country))
+        )),
+        h3("label", null, "\u6CD5\u6E90 ", h3(
+          "select",
+          { value: form.source, disabled: busy, onChange: (e) => update("source", e.target.value) },
+          h3("option", { value: "" }, "\u5DF2\u5B89\u88C5"),
+          ...["CALR", "public", "BARLC"].map((name) => h3("option", { value: name, key: name }, name))
+        )),
+        field3("title", "\u6CD5\u89C4\u540D\u79F0"),
+        field3("keyword", "\u539F\u6587\u68C0\u7D22\u8BCD"),
+        field3("article", "\u6761\u53F7"),
+        field3("paragraph", "\u6B3E\u53F7"),
+        field3("asOf", "\u6838\u9A8C\u65F6\u70B9", "date")
+      ),
+      button3("\u67E5\u8BE2\u6CD5\u6E90", () => search(1), !form.country && form.source !== "BARLC"),
+      found?.items?.map((l) => h3(
+        "article",
+        { key: l.materialId, style: box },
+        h3("strong", null, [l.country, l.title, l.version, l.language, l.source, l.near ? "\u8FD1\u4F3C\u6807\u9898\uFF0C\u987B\u786E\u8BA4" : ""].join(" \xB7 ")),
+        h3("div", null, [l.lawId, l.coverage, l.error, ...l.gaps].filter(Boolean).join(" \xB7 ")),
+        h3("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } }, l.articles.length ? l.articles.map((a) => h3(
+          "span",
+          { key: a.no + "-" + a.dupIndex },
+          button3("\u786E\u8BA4\u5E76\u8BFB " + a.noLabel + " #" + a.dupIndex, () => open(l, a))
+        )) : button3("\u67E5\u770B\u8986\u76D6\u60C5\u51B5", () => open(l)))
+      )),
+      found?.total > 10 && h3(
+        "div",
+        null,
+        button3("\u4E0A\u4E00\u9875", () => search(found.page - 1), found.page === 1),
+        " " + found.page + " / " + Math.ceil(found.total / 10) + " ",
+        button3("\u4E0B\u4E00\u9875", () => search(found.page + 1), found.page * 10 >= found.total)
+      )
+    ),
+    notice && h3("p", { role: "status" }, notice),
+    current && h3(
+      "section",
+      { style: box },
+      h3("h2", null, current.citation || current.title || current.error),
+      h3("div", null, [current.sourceUrl, current.coverage, current.effectiveDate, current.asOf, ...current.gaps || []].filter(Boolean).join(" \xB7 ")),
+      translated(current.original, current.translation),
+      [current.before, current.after].map((a, i) => a && h3("details", { key: i }, h3("summary", null, (i ? "\u4E0B\u4E00\u6761 " : "\u4E0A\u4E00\u6761 ") + a.noLabel), translated(a.original, a.translation)))
+    ),
+    h3(
+      "section",
+      { style: box },
+      h3("h2", null, "\u6838\u9A8C\u4E3B\u5F20\u4E0E\u56DE\u67E5\u5E95\u7A3F"),
+      h3("div", { style: grid }, field3("caseId", "\u6848\u4EF6 ID"), field3("documentId", "\u5E95\u7A3F ID"), field3("revision", "\u5E95\u7A3F\u7248\u672C", "number"), field3("model", "\u6A21\u578B ID")),
+      h3("textarea", { "aria-label": "\u5E95\u7A3F\u539F\u53E5", placeholder: "\u7C98\u8D34\u5E95\u7A3F\u539F\u53E5\uFF0C\u6309\u5206\u53F7\u6216\u6362\u884C\u62C6\u5206\u8981\u4EF6", value: form.claim, disabled: busy, onChange: (e) => update("claim", e.target.value) }),
+      h3("label", null, h3("input", { type: "checkbox", disabled: busy, checked: form.consent, onChange: (e) => update("consent", e.target.checked) }), "\u540C\u610F\u672C\u6B21\u5C06\u4E3B\u5F20\u548C\u6240\u9009\u6761\u6587\u539F\u6587\u7ECF\u5BA1\u67E5\u53D1\u7ED9\u6A21\u578B\u3002\u4E0D\u52FE\u9009\u4EC5\u672C\u5730\u56DE\u67E5\u3002"),
+      button3("\u6309\u6307\u5B9A\u7248\u672C\u6838\u9A8C", async () => {
+        const operation = crypto.randomUUID();
+        active.current = operation;
+        const { country, lawId, language, version, materialRevision, no, dupIndex, source, paragraph, asOf } = current;
+        const result = await request("verify", { ...draft, operation, articleRef: { country, lawId, language, version, materialRevision, no, dupIndex, source, paragraph, asOf }, claim: form.claim, model: form.model, consent: form.consent });
+        setReport(result);
+        setNotice(result.error || "");
+        setForm({ ...form, consent: false, reportId: result.id || "" });
+      }, !current?.anchor || !form.claim),
+      busy && h3("button", { type: "button", onClick: () => {
+        if (active.current) void request("cancel", { operation: active.current }).catch((e) => setNotice(e.message));
+      } }, "\u53D6\u6D88\u6838\u9A8C"),
+      field3("reportId", "\u62A5\u544A\u7F16\u53F7"),
+      button3("\u56DE\u5B9A\u4F4D\u62A5\u544A\u539F\u6587", async () => {
+        const value = await request("report", { ...draft, id: form.reportId });
+        setReport(value.saved);
+        setCurrent(value.article);
+        setNotice(value.article.error || "");
+      }, !form.reportId)
+    ),
+    report?.id && h3(
+      "section",
+      { style: box },
+      h3("h2", null, report.opinion),
+      h3("p", null, report.id + " \xB7 " + report.checkedAt + " \xB7 " + report.status),
+      h3("p", null, report.issues.join(" \xB7 ")),
+      report.judgments.map((item) => h3(
+        "article",
+        { key: item.index },
+        h3("b", null, item.element + " \xB7 " + item.decision),
+        item.votes.map((v) => h3("p", { key: v.round }, v.decision + " " + v.quote))
+      )),
+      h3("details", null, h3("summary", null, "\u6838\u9A8C\u8F68\u8FF9"), h3("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify({ trace: report.trace, votes: report.votes }, null, 2)))
+    )
+  );
+}
 var plugin = {
   name: "juscite-legal-client",
   inject: ["slots"],
   apply(ctx) {
     const lawApi = createLawApi(runtimeRequest);
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-foreign", id: "legal-foreign", scope: "application", category: "knowledge", label: "\u57DF\u5916\u6CD5", order: 32 }, () => h3(foreignLawRegion));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h3(SourceConsolePage, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-research", id: "legal-research", scope: "application", category: "knowledge", label: "\u6CD5\u89C4\u6838\u9A8C", order: 26 }, (props) => h3(ResearchLibraryView, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-case-map", id: "legal-case-map", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u5730\u56FE", order: 27 }, (props) => h3(CaseMapHub, { ...props, lawApi }));

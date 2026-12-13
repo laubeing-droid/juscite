@@ -4893,3 +4893,154 @@ section('P05-W63','美国法源规范键、版本、原件和人工抓源预算'
     await rig.close()
   }
 })
+
+section('P05-W70','域外法查明、版本定位与逐要件合议',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {createForeignLaw}=await import('../plugins/dsh-engine/legal/foreign-law.js')
+  const {reviewOutboundPayload}=await import('../plugins/dsh-engine/legal/search-privacy.js')
+  const {resolveExternalArticleLookup}=await import('../plugins/dsh-engine/legal/article-lookup.js')
+  const {runVerificationTask}=await import('../plugins/dsh-engine/legal/verify/lawVerificationService.shared.js')
+  const claim='第一项；第二项；第三项；第四项'
+  const draft={caseId:'case-70',documentId:'doc-70',revision:7,claim}
+  const sentence='Beginning of article. Real clause.'
+  let realCalls=0
+  const rig=await absorbRig({plugins:['legal','knowledge'],prefix:'q70-',domain:'legal',toolOwner:'juscite.bridge.juscite-legal',
+    modelTextComplete:async()=>{realCalls++;throw Error('unexpected model call')},
+    extra:async(req,res,url)=>{
+      if (url.pathname.endsWith('/cases/get')) res.end(JSON.stringify({id:url.searchParams.get('id')}))
+      else if(url.pathname.endsWith('/documents/get'))res.end(JSON.stringify({document:{id:draft.documentId,case_id:draft.caseId,revision:7,content:'合成底稿：'+claim}}))
+      else return false
+      return true
+    }})
+  try {
+    assert.deepEqual(await runVerificationTask({draftText:'无引文'},{}),[])
+    assert.equal((await resolveExternalArticleLookup({},{listEndpointTools:()=>[]})).kind,'inactive')
+    const post=(action,body={})=>rig.api('/foreign/'+action,body)
+    const reject=(action,body)=>rig.request('/foreign/'+action,body)
+    const th={country:'TH',countryName:'泰国',id:'civil',language:'th',title:{en:'Civil Code'},
+      source:{url:'https://law.example.invalid/th'},coverage:'full',versionDate:'2020-01-01',effectiveDate:'2020-01-01',validThrough:'2024-12-31',
+      articles:[{no:'๔',text:{th:sentence+'\nArticle 51: decoy',zh:'机器译文'},paragraphs:[{no:'1',original:'Real clause.',translation:'分款译文'}]},
+        {no:'4 bis',text_orig:'bis'}, {no:'5.1',text_orig:'decimal'}, {no:'51',text_orig:'fifty one'},
+        {no:'51',dupIndex:2,text_orig:'second fifty one'}]}
+    const vn={...th,country:'VN',countryName:'越南',title:{orig:'Bộ luật',en:'Civil Code'},language:'vi',
+      source:{url:'https://law.example.invalid/vn'},articles:[{no:'4',text:{vi:'Vietnamese text',zh:'越文机器译文'}}]}
+    const ref={country:'TH',source:'CALR',lawId:'civil',version:'2020-01-01',language:'th',article:'4',asOf:'2022-01-01'}
+    const all=[th,vn,{...th,versionDate:'2023-01-01',articles:[{no:4,original:'Revised article'}]},
+      {...th,id:'catalog',coverage:'catalog',articles:[]},{...th,id:'only',articles:[{no:'4',text_zh:'仅译文'}]},
+      {...th,id:'none',effectiveDate:''},{...th,id:'off',enabled:false}]
+    assert.equal((await reject('import',{law:th})).status,403)
+    assert.equal((await reject('import',{law:{...th,articles:[{}]},publicAuthorized:true})).status,422)
+    const directLaw={source:'CALR',country:'TH',countryName:'泰国',language:'th',title:'Synthetic',titles:['Synthetic'],
+      lawId:'direct',version:'test',enabled:true,coverage:'full',sourceUrl:'https://law.example.invalid/test'}
+    const directArticle={no:'4',dupIndex:1,lang:'th',heading:'',noLabel:'4',original:'Synthetic only',translation:'',paragraphs:[]}
+    async function direct(law,articles){
+      return (await rig.request('/materials/calr',{action:'import',publicAuthorized:true,law,articles},'knowledge')).status
+    }
+    assert.equal(await direct({...directLaw,sourceUrl:'file:///not-allowed'},[directArticle]),422)
+    assert.equal(await direct(directLaw,[{...directArticle,lawId:'spoof',materialRevision:'spoof'}]),422)
+    assert.equal(await direct(directLaw,[{...directArticle,paragraphs:[{no:'1',original:'invented',translation:''}]}]),422)
+    assert.equal(await direct(directLaw,[directArticle,{...directArticle,no:'๔'}]),422)
+    const receipts=await post('import',{publicAuthorized:true,laws:all})
+    assert.equal(receipts.receipts.length,all.length)
+    const countries=await rig.tool('foreign_countries_list',{})
+    assert.deepEqual(countries.available.map(c=>c.country).sort(),['TH','VN'])
+    assert.equal(countries.sourceStatus,'source_unavailable')
+    const unknown=await post('search',{country:'ZZ'})
+    assert.equal(unknown.error,'unknown_country');assert.equal(unknown.available.length,2)
+    assert.equal((await post('search',{title:'Civil Code'})).error,'country_required')
+    const near=await rig.tool('foreign_law_search',{title:'Bo luat',country:'VN'})
+    assert.equal(near.items[0].near,true);assert.equal(near.confirmationRequired,true)
+    assert.equal((await post('read',{...ref,title:'Civil Cod'})).error,'confirmation_required')
+    assert.equal((await post('read',{...ref,version:''})).error,'confirmation_required')
+    const law=await post('search',ref)
+    assert.equal(law.items[0].materialId,receipts.receipts[0].documentId)
+    const indexed=await post('search',{...ref,title:'Civil Code',keyword:'Beginning'})
+    assert.equal(indexed.items[0].articles[0].no,'๔');assert(indexed.items[0].score>0)
+    assert.equal((await post('search',{country:'VN',keyword:'Beginning'})).error,'not_covered')
+    const first=await rig.tool('foreign_article_read',ref)
+    assert.equal(first.original,th.articles[0].text.th)
+    assert.equal(first.translation,'机器译文');assert.equal(first.sourceUrl,th.source.url)
+    assert.equal(first.no,'๔');assert.equal(first.dupIndex,1);assert.equal(first.after.no,'4 bis')
+    assert.equal(first.status,'located');assert.equal(first.verified,false)
+    const local=await post('read',{...ref,country:'VN',language:'vi'})
+    assert.equal(local.original,'Vietnamese text');assert.equal(local.sourceUrl,vn.source.url)
+    assert.notEqual(local.evidenceId,first.evidenceId)
+    assert.equal((await post('read',{...ref,paragraph:'1'})).original,'Real clause.')
+    assert.equal((await post('read',{...ref,article:'4 bis'})).original,'bis')
+    assert.equal((await post('read',{...ref,article:'5.1'})).original,'decimal')
+    assert.equal((await post('read',{...ref,article:'51'})).error,'article_ambiguous')
+    assert.equal((await post('read',{...ref,article:'51',dupIndex:2})).original,'second fifty one')
+    assert.equal((await post('read',{...ref,article:'52'})).error,'article_not_covered')
+    for(const [input,expected] of [[{lawId:'catalog'},'catalog_only'],[{lawId:'only'},'translation_only'],[{lawId:'none'},'date_unproven'],
+        [{asOf:'2019-01-01'},'before_effective'],[{asOf:'2025-01-01'},'after_revision']]){
+      const value=await post('read',{...ref,...input})
+      assert(value.gaps.includes(expected),JSON.stringify(value));assert.equal(value.verified,false)
+    }
+    assert.equal((await post('read',{...ref,lawId:'off'})).error,'source_disabled')
+    assert.equal((await post('read',ref)).reused,true)
+    const changed=await post('read',{...ref,version:'2023-01-01',asOf:'2024-01-01'})
+    assert.notEqual(changed.evidenceId,first.evidenceId);assert.equal(changed.reused,false)
+    const locked={...ref,materialRevision:first.materialRevision}
+    const body={...draft,...locked,model:'synthetic',consent:true}
+    assert.equal((await reject('verify',{...body,caseId:'wrong'})).status,403)
+    assert.equal((await reject('verify',{...body,revision:8})).status,403)
+    assert.equal((await reject('verify',{...body,claim:'forged'})).status,422)
+    const report=await rig.tool('foreign_article_verify',{...body,consent:false})
+    assert.equal(report.status,'review_required',JSON.stringify(report))
+    assert.equal(report.revision,7);assert.equal(report.documentId,draft.documentId)
+    assert.equal(report.trace.some(step=>step.step==='有效合议票'),false)
+    const privateOnly=await post('verify',body)
+    assert(privateOnly.issues.includes('search_privacy_reviewer_unavailable'))
+    assert.equal(privateOnly.verified,false)
+    assert.equal(realCalls,0)
+    const options={materials:input=>rig.api('/materials/calr',input,'knowledge'),readDraft:async()=>claim,
+      reportDir:join(rig.root,'reports'),review:payload=>reviewOutboundPayload(payload,{reviewer:async()=>({ok:true,revision:'synthetic'})})}
+    for(const [barlc,reason] of [[null,'source_unavailable'],[{authorized:true,request:()=>null},'credential_missing'],
+      [{authorized:true,credentialReady:true,request:async()=>{throw Object.assign(Error(),{status:500})}},'barlc_upstream_error']]){
+      const value=await createForeignLaw({...options,barlc}).search({source:'BARLC'}, {})
+      assert.equal(value.error,reason);assert.deepEqual(value.trace,[])
+    }
+    for(const mode of ['partial','fake','timeout','tie','insufficient','contradiction','success']){
+      let round=0
+      const service=createForeignLaw({...options,modelText:{complete:async({messages,signal})=>{
+        assert(messages[0].content.includes('additionalProperties'));assert(signal)
+        const index=round++
+        if(mode==='timeout')throw new DOMException('deadline','TimeoutError')
+        if(mode==='tie'&&index===2||mode==='insufficient'&&index!==0)return {text:'[]'}
+        const votes=Array.from({length:4},(_,i)=>{
+          const decision=mode==='partial'&&i?'未提及':mode==='tie'&&index===1?'未判':mode==='contradiction'&&index===2?'矛盾':'支持'
+          return {index:i,decision,quote:mode==='fake'&&index===1?'forged':'Real clause.'}
+        })
+        return {text:JSON.stringify(votes),model:'synthetic'}
+      }}})
+      const value=await service.verify(body,{})
+      assert.equal(value.verified,false);assert.equal(value.effectivity,'UNKNOWN')
+      assert.equal(value.status,mode==='success'?'model_consensus':'review_required')
+      if(mode==='partial')assert.equal(value.supported,1)
+      if(mode==='fake'){assert(value.issues.includes('quote_mismatch'));assert.equal(value.judgments[0].votes.length,2)}
+      if(mode==='timeout')assert(value.issues.includes('model_timeout'))
+      if(mode==='tie')assert(value.issues.includes('tie'))
+      if(mode==='insufficient')assert(value.issues.includes('insufficient_votes'))
+      if(mode==='contradiction')assert(value.issues.includes('contradiction'))
+    }
+    const cancelled=new AbortController()
+    cancelled.abort()
+    await assert.rejects(createForeignLaw(options).verify(body,{signal:cancelled.signal}),{name:'AbortError'})
+    const during=new AbortController()
+    const aborting=createForeignLaw({...options,modelText:{complete:async({signal})=>{during.abort();signal.throwIfAborted()}}})
+    await assert.rejects(aborting.verify(body,{signal:during.signal}),{name:'AbortError'})
+    const reload={...draft,id:report.id}
+    await rig.reopen()
+    const reopened=await post('report',reload)
+    assert.equal(reopened.saved.revision,7)
+    assert.equal(reopened.article.original,first.original)
+    assert.equal((await reject('report',{...reload,caseId:'wrong'})).status,403)
+    const updated=await post('import',{publicAuthorized:true,law:{...th,articles:[{no:'4',original:'corrected source'}]}})
+    assert.equal(updated.receipts[0].documentId,first.materialId)
+    assert.equal((await post('read',locked)).error,'source_revision_changed')
+    assert.equal((await post('read',ref)).original,'corrected source')
+    assert.equal((await post('report',reload)).article.error,'source_revision_changed')
+  } finally {await rig.close()}
+})

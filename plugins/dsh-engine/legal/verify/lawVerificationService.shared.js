@@ -533,7 +533,9 @@ async function refineWithExternal(ctx, reference, keywords) {
 }
 /** 裁决一条引用：第 2 步缓存查证优先，未命中回落第 3 步精查 */
 async function verifyOne(ctx, reference, keywords) {
-    const local = resolveFromLocal(ctx, reference, keywords);
+    const foreign = ctx.ports.foreignReference !== undefined;
+    const local = foreign ? await ctx.ports.foreignVerify(reference) : resolveFromLocal(ctx, reference, keywords);
+    if (foreign && !local) throw new Error('foreign_reference_unverified');
     const refined = local
         ? { ...local, calledOfficial: false }
         : await refine(ctx, reference, keywords);
@@ -579,7 +581,9 @@ async function verifyOne(ctx, reference, keywords) {
  * 底稿无可解析引用（EMPTY_DRAFT）→ 返回空数组（组装层据此不推送）；永不抛错。
  */
 export async function runVerificationTask(task, ports) {
-    const plan = extractLawReferences(task.draftText);
+    const plan = ports.foreignReference !== undefined
+        ? { references: [ports.foreignReference] }
+        : extractLawReferences(task.draftText);
     const references = plan.references;
     if (references.length === 0)
         return [];
