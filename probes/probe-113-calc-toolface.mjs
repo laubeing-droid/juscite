@@ -135,18 +135,22 @@ console.log('[p113] M 挂载段');
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
   check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 7, calcTools.sort().join(','));
-  check('M4/出线面', 'calc 七工具名称唯一，14 包共 231 个工具',
-    [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step','browser_act','browser_status','viz_run','viz_status','agent_current_case_retrieval','wiki_group','knowledge_source_retry','interview_definitions','interview_start','interview_answer','interview_action','interview_back','interview_suggest'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 231 && new Set(externalNames).size === 231,
+  check('M4/出线面', 'calc 七工具名称唯一，14 包共 235 个工具',
+    [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step','browser_act','browser_status','viz_run','viz_status','agent_current_case_retrieval','wiki_group','knowledge_source_retry','research_status','knowledge_research_start','knowledge_research_status','knowledge_research_cancel','knowledge_research_resume','interview_definitions','interview_start','interview_answer','interview_action','interview_back','interview_suggest'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 235 && new Set(externalNames).size === 235,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1325 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1325 &&
+  check('M6/计算HTTP面', '14 包 1330 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1330 &&
     [['workspace/intake/probe','POST'],['workspace/materials/ocr/engines','GET,POST'],['cases/interviews/ocr-result','GET']].every(([path,method])=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)
       return routes.length===1 && routes[0].methods.join(',')===method
+    }) &&
+    ["start","status","cancel","resume","report"].every((path,i)=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-knowledge/research/'+path)
+      return routes.length===1 && routes[0].methods.join(',')==="POST"
     }) &&
     [['cases/workbench/workspace-root','GET'],['docs/source-versions','POST'],['knowledge/sources','POST']].every(([path,method])=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)

@@ -1,0 +1,8 @@
+.kb-study { padding-block:8px; overflow-wrap:anywhere }
+.kb-study summary { cursor:pointer; font-weight:600 }
+.kb-study fieldset,.kb-study section { min-width:0; margin:6px 0; padding:8px; border:1px solid color-mix(in srgb,currentColor 22%,transparent); border-radius:6px }
+.kb-study label { display:block; margin:6px 0 }
+.kb-study input,.kb-study textarea,.kb-study button { max-width:100%; margin:3px; font:inherit; box-sizing:border-box }
+.kb-study textarea { width:98%; min-height:65px }
+.kb-study pre { white-space:pre-wrap; overflow:auto; max-height:320px; font:inherit }
+.kb-study img { max-width:100%; height:auto }

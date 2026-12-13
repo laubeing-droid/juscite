@@ -3987,3 +3987,9 @@ new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。沿 PREP-02 两个技
 - A0967 doc-heuristics 0.3.24 out/main/index.js 13373–13492（无复制授权）仅核对去重、提级、代次隔离等行为。workspace/material-jobs.js 用请求对象身份、AbortController 和 Promise.withResolvers 独立实现，接已有解析和前台语音。A1161、A1274 新写 material-ocr.js 和案件 UI，正文与识别框分开保存。沿用自有 intake-document.js、intake-document-worker.py 与随包 document/ocr/router.py，适配 Tesseract 页参数和本地 PP-OCRv6，未新增模型、在线下载或随包云 SDK。
 - A0791、A0796 实核 new-litigation-visualization（AGPL-3.0-only）viz-chronicle-master/scripts/ingest.py 的 probe、read_plain、reconcile，按功能独立编写 chronicle-intake.py，使用随包 PDFium、Pillow 及现文字提取。旧 DOC 原样调用 P01-W56 viz-timeline-master/scripts/read_doc.py，已有许可见技能目录 LICENSE.txt、SOURCE.md。PDF 的 150 dpi 预览缩图用于人工核对，混合页未自动标已读，非分页文本只报估算。
 - U0333 按 docassemble tasks.py OCR 回收语义独立实现 interviews.js 消费自有公开回执，未复制 Flask、Celery 或服务器任务。只更新同版本文件的派生字段，不改原件。用户端点为约定四步 JSONL 协议，Google 仅每次手工勾选后，视觉端点仅接受媒体面已实测支持图片的本机服务。外部账号及识别准确率未验收。
+
+## P05-W51 · 深度研究和派生检索
+
+- A0394 对照 OpenContracts 86e7653463ea 的研究步骤、私有笔记和带来源的报告协议（opencontractserver/research/services/research_reports.py，MIT，Copyright (c) 2026 John Scrudato IV）。当前版本以既有 Juscite 知识库、Pi 无工具文本流及报告原件表独立实现，未移入上游代码。
+- A0973/A1293 对照 doc-worker v1.3.7 的层级概览、构建锁与法律实体候选行为。授权未核，不分发其代码、模型或资源。参考 RAPTOR（arXiv:2401.18059）与 Microsoft GraphRAG 的局部检索思路，按选定原段建立可撤销线索，不将生成摘要或候选共现作为法律事实。
+- 仅使用本产品既有组件，无新增运行时依赖或第三方文件。

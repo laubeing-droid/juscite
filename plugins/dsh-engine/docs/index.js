@@ -2722,7 +2722,7 @@ export function apply(ctx, config) {
     if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
       return json({code:'origin_rejected'},403)
     const {randomUUID}=await import('node:crypto')
-    const {caseId,wiki_id,documentId,revision,action,content,filename,source_kind,metadata}=await request.json()
+    const {caseId,wiki_id,documentId,revision,action,content,filename,source_kind,metadata,ticket}=await request.json()
     if(![caseId,wiki_id].every(v=>typeof v==='string'&&v&&v.length<=160))return json({code:'invalid_scope'},400)
     const call=(path,body)=>businessRequest('/v1/dsh/plugin-api/api/juscite-'+path,body,request.headers,request.signal)
     const user=await call('workspace/access/authorize')
@@ -2731,7 +2731,25 @@ export function apply(ctx, config) {
     const grant=await call('cases/access/check',{resourceType:'case',caseId,resourceId:caseId,action:action==='write'?'edit':'view'})
     if(!grant.allowed||grant.caseId!==caseId)return json({code:'source_access_denied'},403)
     db.exec('CREATE TABLE IF NOT EXISTS original_material(id TEXT,revision INTEGER,owner TEXT,case_id TEXT,wiki TEXT,kind TEXT,filename TEXT,metadata TEXT,created INTEGER,bytes BLOB,PRIMARY KEY(id,revision))')
-    const where=' FROM original_material WHERE owner=? AND case_id=? AND wiki=?'
+    if(action==='research'&&wiki_id==='@research'){
+      const grant=await call('cases/access/check',{resourceType:'case',caseId,resourceId:caseId,action:'export'})
+      if(!grant.allowed||grant.caseId!==caseId)return json({code:'research_export_denied'},403)
+      const report=await call('knowledge/research/report',{caseId,op:'redeem',ticket})
+      if(!report.ok||!report.id||!report.body)return json({code:'research_ticket_invalid'},403)
+      const id='research-'+report.id
+      const args=[id,owner,caseId,wiki_id]
+      const read=()=>db.prepare("SELECT * FROM original_material WHERE id=? AND owner=? AND case_id=? AND wiki=? AND kind='research' AND revision=1").get(...args)
+      let row=read()
+      if(!row){
+        db.prepare('INSERT INTO original_material VALUES(?,1,?,?,?,\'research\',?,?,?,?)')
+          .run(...args,'研究报告-'+report.id+'.txt',JSON.stringify(report.references),Date.now(),Buffer.from(report.body))
+        row=read()
+      }
+      if(!row||Buffer.from(row.bytes).toString()!==report.body)return json({code:'research_report_changed'},409)
+      return json({documentId:id,revision:1,filename:row.filename,content:Buffer.from(row.bytes).toString('base64')})
+    }
+    if(wiki_id==='@research')return json({code:'research_access_denied'},403)
+    const where=" FROM original_material WHERE owner=? AND case_id=? AND wiki=? AND kind!='research'"
     const args=[owner,caseId,wiki_id]
     const cols='id documentId,revision,kind source_kind,filename,created,metadata'
     const map=row=>({...row,metadata:JSON.parse(row.metadata)})

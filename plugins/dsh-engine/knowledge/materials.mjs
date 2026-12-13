@@ -46,6 +46,8 @@ import { hybridSearch } from './upstream/doc-worker/main/knowledge/retrieval/hyb
 import { expandQueries,exactQuestion,extractEvidenceLeads } from './retrieval-plan.mjs';
 import { rankByPurpose,applyPurposeBudget,matchDuties } from './capsules.mjs';
 import { FROM, amountIdentifiers, articleIdentifiers, materialScope } from './upstream/doc-worker/main/knowledge/retrieval/retrievalFilter.shared.js';
+import { setupDerived } from './derived.mjs';
+export { withDerivedBuildLock } from './derived.mjs';
 import { listChunkPositions, listChunksInScope } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.js';
 import { buildEmbeddingBatches, buildModelIdentity } from './upstream/vendor-registry/retrieval-delta.mjs';
 
@@ -183,6 +185,7 @@ export function openMaterialsDatabase(config = {}) {
     mkdirSync(dataDir, { recursive: true });
     const db = new DatabaseSync(resolve(dataDir, 'material-index.db'));
     db.exec(PROPOSED_DDL);
+    setupDerived(db);
     db.exec('BEGIN IMMEDIATE');
     try {
         const columns = new Set(db.prepare('PRAGMA table_info(knowledge_chunks)').all().map(row => row.name));
@@ -675,7 +678,7 @@ export function createMaterialService(options = {}) {
      * status(caseId?)：{readyPaths,unavailablePaths,modelId,dimensions,indexedDocuments,
      * indexedChunks,activeGeneration,reason?}；不含 query/凭据明文。
      */
-    async function status(caseId) {
+    async function status(caseId, owner) {
         assertOpen();
         const db = getDb();
         const readyPaths = [];
@@ -707,6 +710,10 @@ export function createMaterialService(options = {}) {
                 WHERE kc.index_version = kd.current_index_version`).get();
         const activeGeneration = caseId ? readActiveGeneration(caseId) : null;
         return {
+            ...(caseId&&owner?{derived:{
+                overview:db.prepare('SELECT COUNT(*) nodes,COUNT(DISTINCT tree_version) trees FROM raptor_nodes WHERE case_id=? AND owner=?').get(caseId,owner),
+                graph:db.prepare('SELECT COUNT(*) chunks,COUNT(DISTINCT graph_version) graphs FROM research_graph WHERE case_id=? AND owner=?').get(caseId,owner),
+            }}:{}),
             readyPaths,
             unavailablePaths,
             modelId: MATERIAL_MODEL_ID,

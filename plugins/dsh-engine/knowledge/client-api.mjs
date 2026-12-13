@@ -69,7 +69,7 @@ async function readBody(request) {
  */
 import {library} from './qa/groups.js';
 import {locateWiki} from './tools.mjs';
-export function knowledgeClientRoutes(ks, materials, qa, receipts, sources) {
+export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, research) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -308,6 +308,8 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources) {
     }
   };
   return [
+    ...(research ? ['start','status','cancel','resume','report'].map(action=>
+      route('/research/'+action,materialRoute((input,hook)=>research.run(action,input,hook),true))) : []),
     ...(sources ? [route('/sources',materialRoute(sources.run,true))] : []),
     ...(qa ? [
       route('/qa',materialRoute(qa,true)),

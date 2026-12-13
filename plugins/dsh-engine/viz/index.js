@@ -981,7 +981,12 @@ export function apply(ctx) {
       }
     }))
   }
-  route('render', ['POST'], async request => { const value = await request.json(); return service.run(value.type, value.args, value.requestId) })
+  route('render', ['POST'], async request => {
+    const value = await request.json()
+    if(value.type==='relation_graph'&&value.previewOnly===true)
+      return {svg:renderSvg(layoutRelationGraph(normalizeRelationGraph(value.args)))}
+    return service.run(value.type, value.args, value.requestId)
+  })
   route('cancel', ['POST'], async request => service.cancel((await request.json()).requestId))
   route('backup-scope', ['GET', 'HEAD'], () => ({ ok: true, artifactsDir: resolveArtifactsDir() }))
   route('artifacts', ['GET', 'HEAD'], async () => {

@@ -28,6 +28,8 @@
     "qa",
     "materials.mjs",
     "sources.js",
+    "research.mjs",
+    "derived.mjs",
     "source-scan.mjs",
     "retrieval-plan.mjs",
     "capsules.mjs",

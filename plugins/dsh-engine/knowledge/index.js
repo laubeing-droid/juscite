@@ -47,6 +47,7 @@ import { createQA } from './qa/service.js';
 import { library,fail,call } from './qa/groups.js';
 import { retrieve } from './qa/sources.js';
 import { businessRequest } from './materials-owner.mjs';
+import {createResearchService} from './research.mjs'
 import {createSourceManager} from './sources.js'
 import { createReceiptService } from './receipts.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
@@ -84,6 +85,19 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => materials.close());
   const sources=createSourceManager({ks,materials})
   ctx.effect(()=>()=>sources.close())
+  const research=createResearchService({ctx,ks,materials,sources,model:config?.knowledgeRetrieval?.model||config?.llm?.model})
+  ctx.effect(()=>()=>research.close())
+  for(const action of ['start','status','cancel','resume']){
+    ctx.tools.register(defineTool({
+      name:'knowledge_research_'+action,policy:action==='start'?'on-request':'auto',
+      description:({start:'仅用本案明确所选材料建立研究计划，在知识库人工审阅后才调用模型。',
+        status:'查看本人本案研究进度和预算。',cancel:'取消本人本案研究。',resume:'继续本人本案研究，仅可执行本人在界面已授权的单步。'})[action],
+      parameters:{caseId:{type:'string',required:true},id:{type:'string',required:action!=='start'},
+        ...(action==='start'?{question:{type:'string',required:true},stance:{type:'string'},asOf:{type:'string'},
+          max_steps:{type:'integer'},sources:{type:'array',required:true,items:{type:'object',additionalProperties:false,required:['documentId','revision'],properties:{documentId:{type:'string'},wiki_id:{type:'string'},revision:{description:'原件数字版或材料版本字符串',type:'string'}}}}}:{})},
+      execute:(input,exec)=>research.run(action,input,{signal:exec?.signal,headers:ctx.connection.requestHeaders(),exec})
+    }))
+  }
   ctx.tools.register(defineTool({
     name: 'knowledge_materials_search',
     policy: 'auto',
@@ -174,7 +188,7 @@ export async function apply(ctx, config) {
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
   const receipts=createReceiptService(ks,normalizeKsConfig(config).dbPath)
   ctx.effect(()=>()=>receipts.close())
-  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources)) {
+  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }
