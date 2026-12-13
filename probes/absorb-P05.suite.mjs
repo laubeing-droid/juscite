@@ -3762,3 +3762,211 @@ section('P05-W05', '引用提取、固定版本核对、案例简报与样式', 
     await rig.close()
   }
 })
+
+section('P05-W02', 'legal-sidecar 本机发布检索、证据回执和义务查询计划', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHash } = await import('node:crypto')
+  const { mkdir, readFile, writeFile, chmod } = await import('node:fs/promises')
+  const { createRequire } = await import('node:module')
+  const { join, resolve } = await import('node:path')
+  const JSZip = createRequire(resolve('shell-source/package.json'))('jszip')
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex')
+  const owner = 'juscite.bridge.juscite-legal'
+  const rig = await absorbRig({ prefix: 'abs-p05-w02-', plugins: ['legal'], domain: 'legal', toolOwner: owner })
+  try {
+    const unavailable = { available: false, reason: 'legal-sidecar_release_unavailable' }
+    const tools = ['search', 'get_segment', 'verify_segment', 'verify_release', 'query_plan']
+    const inputs = { search: { query: '合成核验条例' }, get_segment: { segment_id: 'segment' },
+      verify_segment: { segment_id: 'segment', receipt_id: 'receipt' }, verify_release: {}, query_plan: { query: '合成核验条例' } }
+    for (const name of tools) assert.deepEqual(await rig.tool('legal-sidecar_' + name, inputs[name]), unavailable)
+
+    const dataDir = join(process.env.JUSCITE_DATA_DIR, 'legal')
+    const { createlegal-sidecarService } = await import('../plugins/dsh-engine/legal/legal-sidecar.js')
+    let executions = 0
+    const empty = createlegal-sidecarService({ dataDir, runLeaf: () => { executions++; throw Error('unexpected subprocess') } })
+    for (const method of ['search', 'getSegment', 'verifySegment', 'verifyRelease', 'queryPlan']) {
+      assert.deepEqual(await empty[method](), unavailable)
+    }
+    assert.equal(executions, 0)
+
+    const home = join(dataDir, 'legal-sidecar')
+    const inbox = join(home, 'inbox', 'synthetic')
+    const sources = join(inbox, 'sources')
+    await mkdir(sources, { recursive: true })
+    const documents = []
+    for (const [index, extra] of [[1, '当事人应当书面通知。'], [2, '例外情形须履行审查程序。']]) {
+      const zip = new JSZip()
+      zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+      zip.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      const rows = ['合成核验条例', '第一条 ' + extra + '合成法律研究语料只用于验证证据段完整性。'.repeat(40),
+        '第二条 经登记的例外适用下列审查程序及金额标准。']
+      zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        rows.map(row => '<w:p><w:r><w:t>' + row + '</w:t></w:r></w:p>').join('') + '</w:body></w:document>')
+      const bytes = await zip.generateAsync({ type: 'nodebuffer' })
+      const path = 'synthetic-' + index + '.docx'
+      await writeFile(join(sources, path), bytes)
+      documents.push({ path, title: '合成核验条例', documentNumber: '合成第' + index + '号', byteSize: bytes.length, format: 'DOCX',
+        sha256: hash(bytes), officialSource: 'https://fixture.invalid/law/' + index, aliases: ['合成版' + index], documentType: 'law', status: 'unverified_current' })
+    }
+    await writeFile(join(inbox, 'manifest.json'), JSON.stringify({ package: { name: '合成核验', documentCount: documents.length }, documents }))
+    const built = await rig.api('/legal-sidecar/build', { inputId: 'synthetic' })
+    assert.match(built.releaseId, /^lawrel_[0-9a-f]{32}$/)
+    const activated = await rig.api('/legal-sidecar/activate', { inputId: 'synthetic', releaseId: built.releaseId })
+    assert.equal(activated.status, 'active')
+    const release_id = built.releaseId
+    const read = (name, input = {}) => rig.api('/legal-sidecar/' + name, { release_id, ...input })
+    const exactInput = { query: '《合成核验条例》第一条' }
+    const found = await rig.tool('legal-sidecar_search', { release_id, ...exactInput })
+    assert.equal(found.mode, 'exact')
+    const cards = [...found.evidence, ...found.uncertain_evidence]
+    assert.ok(cards.length > 0 && cards.length <= 5)
+    assert.ok(found.obligation_coverage.some(row => row.evidence_segment_ids.some(id => cards.some(card => card.segment_id === id))))
+    const otherVersion = await read('search', { query: '《合成版2》第一条' })
+    const originalVersion = await read('search', { query: '《合成版1》第一条' })
+    const version1 = [...originalVersion.evidence, ...originalVersion.uncertain_evidence][0]
+    const version2 = [...otherVersion.evidence, ...otherVersion.uncertain_evidence][0]
+    assert.equal(version1.title, version2.title)
+    assert.notEqual(version1.document_id, version2.document_id)
+    const card = cards[0]
+    assert.equal(card.release_id, release_id)
+    assert.equal(card.article_label, '第一条')
+    const pair = { segment_id: card.segment_id, receipt_id: card.receipt_id }
+    const part = await read('get_segment', { segment_id: card.segment_id, max_chars: 500 })
+    assert.equal(part.truncated, true)
+    assert.equal(part.text.length, 500)
+    assert.ok(part.paragraph_start != null)
+    const full = await read('get_segment', { segment_id: card.segment_id })
+    assert.equal(full.truncated, false)
+    assert.equal(hash(full.text), part.segment_sha256)
+    assert.notEqual(hash(part.text), part.segment_sha256)
+    const verified = await read('verify_segment', pair)
+    assert.equal(verified.valid, true)
+    assert.equal(verified.reason, 'verified')
+    assert.equal(verified.segment_sha256, card.segment_sha256)
+    assert.equal((await read('verify_segment', { ...pair, receipt_id: 'wrong' })).reason, 'receipt_mismatch')
+    assert.equal((await read('verify_segment', { ...pair, segment_id: 'unknown' })).reason, 'unknown_segment')
+    assert.equal((await rig.request('/legal-sidecar/get_segment', { segment_id: 'unknown' })).body.error.message, 'legal-sidecar_unknown_segment')
+    assert.equal((await rig.request('/legal-sidecar/verify_segment', { ...pair, release_id: 'lawrel_' + 'c'.repeat(32) })).status, 409)
+
+    const integrity = await read('verify_release')
+    assert.equal(integrity.scope, 'asset_integrity')
+    assert.equal(integrity.release.schema_version, 'legal-sidecar.release/v3')
+    assert.ok(integrity.release.segment_count >= 2)
+    const first = await read('query_plan', { ...exactInput, as_of: '2026-12-12' })
+    assert.deepEqual(await read('query_plan', { ...exactInput, as_of: '2026-12-12' }), first)
+    assert.ok(first.obligations.some(row => row.id === 'exact_citation'))
+    const title = await read('query_plan', { query: '合成核验条例' })
+    assert.equal(title.route, 'exact')
+    assert.ok(!title.obligations.some(row => row.id === 'case_reference'))
+    const manual = await read('query_plan', { query: '立案金额标准及办理程序，有哪些例外？' })
+    for (const id of ['threshold_standard', 'procedure', 'exceptions_counterevidence']) {
+      assert.ok(manual.obligations.some(row => row.id === id), id)
+    }
+    assert.notEqual(manual.plan_id, first.plan_id)
+    const future = await read('search', { ...exactInput, purpose: 'as_of_version', as_of: '2099-12-12' })
+    assert.equal(future.evidence.some(row => row.temporal_classification === 'verified_in_scope'), false)
+    assert.ok(future.gaps.some(row => row.code === 'required_obligation_uncertain'))
+    const missing = await read('search', { query: '《不存在的合成法》第一百九十三条' })
+    assert.equal(missing.evidence.length, 0)
+    assert.ok(missing.gaps.some(row => row.code === 'required_obligation_uncovered'))
+
+    const release = join(home, 'releases', release_id)
+    for (const [filename, corrupt] of [
+      ['legal-sidecar.sqlite3', bytes => Buffer.concat([bytes, Buffer.from('x')])],
+      ['build-report.json', bytes => Buffer.concat([bytes, Buffer.from(' ')])],
+      ['release.json', bytes => JSON.stringify({ ...JSON.parse(bytes), schema_version: 'legal-sidecar.release/v999' })],
+      ['release.json', bytes => { const info = JSON.parse(bytes); return JSON.stringify({ ...info, segment_count: info.segment_count + 1 }) }],
+    ]) {
+      const path = join(release, filename)
+      const original = await readFile(path)
+      await chmod(path, 0o600)
+      try {
+        await writeFile(path, corrupt(original))
+        assert.equal((await rig.request('/legal-sidecar/verify_release', { release_id })).status, 422, filename)
+        assert.equal((await rig.request('/legal-sidecar/verify_segment', { release_id, ...pair })).status, 422, filename)
+      } finally { await writeFile(path, original) }
+    }
+
+    const declaration = rig.host.moduleHost().toolsOf(owner).find(value => value.name === 'legal-sidecar_search')
+    const controller = new AbortController()
+    const threadId = 'p05-w02-cancel'
+    const turnId = 'turn_' + threadId
+    rig.store.createThread({ id: threadId, title: threadId, status: 'idle', mode: 'agent' })
+    rig.store.createTurn({ id: turnId, thread_id: threadId, status: 'running' })
+    const running = declaration.run({ ...exactInput, release_id },
+      { threadId, turnId, callId: 'call_' + threadId, signal: controller.signal, mode: 'agent' })
+    const timer = setTimeout(() => controller.abort(), 35)
+    try { await assert.rejects(running, { name: 'AbortError' }) } finally { clearTimeout(timer) }
+    await rig.reopen()
+    assert.deepEqual(await read('verify_segment', pair), verified)
+    const contractRoot = join(rig.repo, 'plugins/dsh-engine/legal/upstream/legal-sidecar/contracts')
+    const { readdir } = await import('node:fs/promises')
+    const schemas = new Map()
+    for (const file of (await readdir(contractRoot)).filter(name => name.endsWith('.schema.json'))) {
+      const schema = JSON.parse(await readFile(join(contractRoot, file), 'utf8'))
+      schemas.set(file, schema)
+      if (schema.$id) schemas.set(schema.$id, schema)
+    }
+    const bundle = file => {
+      const defs = {}
+      const targets = new Map()
+      const rewrite = (node, base) => {
+        if (Array.isArray(node)) return node.map(item => rewrite(item, base))
+        if (!node || typeof node !== 'object') return node
+        return Object.fromEntries(Object.entries(node).map(([key, value]) => {
+          if (key !== '$ref') return [key, rewrite(value, base)]
+          if (value.startsWith('#')) return [key, base + value.slice(1)]
+          const dependency = schemas.get(value) ?? schemas.get(value.split('/').at(-1))
+          assert.ok(dependency, value)
+          if (!targets.has(dependency)) {
+            const alias = 'schema' + targets.size
+            targets.set(dependency, alias)
+            const { $id, $schema, ...body } = dependency
+            defs[alias] = rewrite(body, '#/$defs/' + alias)
+          }
+          return [key, '#/$defs/' + targets.get(dependency)]
+        }))
+      }
+      const { $id, ...root } = schemas.get(file)
+      return { ...rewrite(root, '#'), $defs: defs }
+    }
+    const requireRuntime = createRequire(join(rig.repo, 'runtime/package.json'))
+    const { Client } = requireRuntime('@modelcontextprotocol/sdk/client/index.js')
+    const { StdioClientTransport } = requireRuntime('@modelcontextprotocol/sdk/client/stdio.js')
+    const Ajv = requireRuntime('ajv/dist/2020').default
+    const annotations = { readOnlyHint: true, idempotentHint: true, openWorldHint: false, destructiveHint: false }
+    const descriptor = { name: 'law_support', inputSchema: bundle('law-support.input.v4.schema.json'),
+      outputSchema: bundle('law-support.output.v4.schema.json'), annotations }
+    const { available, ...output } = found
+    const protocolFixture = join(rig.root, 'law-support-stdio.json')
+    await writeFile(protocolFixture, JSON.stringify({ descriptor, output }))
+    const stub = `const { descriptor, output } = JSON.parse(require('node:fs').readFileSync(process.argv[1]));
+      const lines = require('node:readline').createInterface({ input: process.stdin });
+      lines.on('line', line => {
+        const { id, method, params } = JSON.parse(line);
+        if (id === undefined) return;
+        const result = method === 'initialize'
+          ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'synthetic-law-support', version: '1' } }
+          : method === 'tools/list' ? { tools: [descriptor] }
+          : { content: [{ type: 'text', text: JSON.stringify(output) }], structuredContent: output };
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+      });`
+    const mcp = new Client({ name: 'p05-w02-probe', version: '1' })
+    try {
+      await mcp.connect(new StdioClientTransport({ command: process.execPath, args: ['-e', stub, protocolFixture] }))
+      const [tool] = (await mcp.listTools()).tools
+      assert.equal(tool.name, 'law_support')
+      assert.deepEqual(tool.annotations, annotations)
+      const validator = new Ajv({ strict: false, validateFormats: false })
+      const matchesInput = validator.compile(tool.inputSchema)
+      const matchesOutput = validator.compile(tool.outputSchema)
+      assert.equal(matchesInput({ operation: 'search', query: exactInput.query }), true)
+      assert.equal(matchesInput({ operation: 'search', query: exactInput.query, extra: true }), false)
+      assert.equal(matchesInput({ operation: 'get' }), false)
+      const called = await mcp.callTool({ name: 'law_support', arguments: { operation: 'search', query: exactInput.query } })
+      assert.ok(matchesOutput(called.structuredContent), JSON.stringify(matchesOutput.errors))
+    } finally { await mcp.close() }
+    console.log('P05-W02 受管 DOCX 固定发布、证据段摘要与回执、正反向资产完整性、计划与义务、真实工具取消和重挂通过；原装 MCP 独立预装环境待验。')
+  } finally { await rig.close() }
+})

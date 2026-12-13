@@ -339,7 +339,20 @@ export function mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal
   route('legal-sidecar/query', 'GET', legal-sidecar.query)
   const string = description => ({ type: 'string', description })
   const number = description => ({ type: 'number', description })
+  const release = { release_id: string('固定发布版本') }
+  const query = { query: { ...string('检索词'), required: true }, purpose: string('原检索目的'), as_of: string('查询时点 YYYY-MM-DD'), ...release }
+  const segment = { segment_id: { ...string('证据段编号'), required: true }, ...release }
+  const legal-sidecarReads = [
+    ['search', '检索已激活版本的证据卡、义务和缺口', { ...query, limit: number('最多五卡'), max_chars: number('摘录字符预算'),
+      document_types: { type: 'array', items: { type: 'string' } } }, legal-sidecar.search],
+    ['get_segment', '按固定发布版本取读证据段', { ...segment, max_chars: number('取读字符上限') }, legal-sidecar.getSegment],
+    ['verify_segment', '成对核验证据段和回执', { ...segment, receipt_id: { ...string('证据段回执'), required: true } }, legal-sidecar.verifySegment],
+    ['verify_release', '只读校验发布件与数据库资产完整性', release, legal-sidecar.verifyRelease],
+    ['query_plan', '编译固定的有界检索义务计划', query, legal-sidecar.queryPlan],
+  ]
+  for (const [name, , , handler] of legal-sidecarReads) route('legal-sidecar/' + name, 'POST', handler)
   const declarations = [
+    ...legal-sidecarReads.map(([name, description, parameters, handler]) => ['legal-sidecar_' + name, description, 'auto', parameters, handler]),
     ['citation_audit_start', '开始指定版本的法律核稿', 'on-request',
       { documentId: string('文稿编号'), revision: number('固定版本'), mode: string('citations、score 或 adversarial'), jurisdiction: string('US、EU、CN 或 mixed'), asOf: string('法规查询时点'),
         model: string('评分模型'), budget: number('调用预算'),

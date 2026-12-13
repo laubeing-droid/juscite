@@ -28,14 +28,23 @@ function officePython() {
   throw auditError('legal-sidecar_python_unavailable', '受管 Office Python 未配置', 503)
 }
 
-async function legalLeaf(args, { home, signal }) {
+async function legalLeaf(args, { home, signal, request }) {
   try {
-    const output = await execute(officePython(), ['-u', leafRunner, ...args], {
+    const child = execute(officePython(), ['-u', leafRunner, ...args], {
       cwd: home, env: { ...process.env, legal-sidecar_HOME: home, legal-sidecar_DB: '', JUSCITE_legal-sidecar_SOURCE: upstream, PYTHONPATH: '',
         PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' },
       signal, windowsHide: true, timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
     })
-    return JSON.parse(output.stdout)
+    if (request !== undefined) {
+      // The process promise reports exits, timeouts and aborts. A child that
+      // closes stdin early may also emit EPIPE while the request is being sent.
+      const input = child.child.stdin
+      input.on('error', error => {
+        if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') child.child.kill()
+      })
+      input.end(JSON.stringify(request), 'utf8')
+    }
+    return JSON.parse((await child).stdout)
   } catch (error) {
     if (error.code === 'legal-sidecar_python_unavailable' || error.name === 'AbortError') throw error
     const missing = /(?:ModuleNotFoundError|ImportError): ([^\r\n]*)/.exec(error.stderr ?? '')
@@ -225,7 +234,57 @@ export function createlegal-sidecarService({ dataDir, runLeaf = legalLeaf, verif
     } finally { reviewing = false }
   }
 
+  async function research(operation, { release_id, ...input } = {}, context) {
+    const active = await activeRelease()
+    if (!active) return { available: false, reason: 'legal-sidecar_release_unavailable' }
+    if (release_id !== undefined && release_id !== active) {
+      throw auditError('legal-sidecar_release_changed', '所选发布版本已变更', 409)
+    }
+    const invalid = () => auditError('legal-sidecar_query_invalid', 'legal-sidecar 查询参数不合法')
+    const request = {}
+    if (operation === 'research' || operation === 'query-plan') {
+      const { query, purpose, as_of, limit, max_chars, document_types } = input
+      if (typeof query !== 'string' || !query.trim() || query.length > 8000 ||
+          (purpose !== undefined && typeof purpose !== 'string') ||
+          (as_of != null && !dateValid(as_of))) throw invalid()
+      Object.assign(request, { query, purpose, as_of })
+      if (operation === 'research') {
+        if ((limit !== undefined && !Number.isSafeInteger(limit)) ||
+            (max_chars !== undefined && !Number.isSafeInteger(max_chars)) ||
+            (document_types !== undefined && (!Array.isArray(document_types) || document_types.length > 8 ||
+              document_types.some(value => typeof value !== 'string' || value.length > 80)))) throw invalid()
+        Object.assign(request, { limit, max_chars, document_types })
+      }
+    } else if (operation === 'get-segment' || operation === 'verify-segment') {
+      const { segment_id, receipt_id, max_chars } = input
+      if (typeof segment_id !== 'string' || !segment_id || segment_id.length > 128) throw invalid()
+      request.segment_id = segment_id
+      if (operation === 'verify-segment') {
+        if (typeof receipt_id !== 'string' || !receipt_id || receipt_id.length > 128) throw invalid()
+        request.receipt_id = receipt_id
+      } else {
+        if (max_chars !== undefined && !Number.isSafeInteger(max_chars)) throw invalid()
+        request.max_chars = max_chars
+      }
+    }
+    context?.signal?.throwIfAborted()
+    const result = await runLeaf([operation, '--db', join(releases, active, 'legal-sidecar.sqlite3')],
+      { ...options(context?.signal), request })
+    if (result.release_id !== undefined && result.release_id !== active) {
+      throw auditError('legal-sidecar_release_changed', '返回的发布版本与所选发布版本不同', 409)
+    }
+    if (result.error === 'legal-sidecar_unknown_segment') {
+      throw auditError(result.error, '该发布版本中没有此证据段', 404)
+    }
+    return { ...result, available: true, release_id: active }
+  }
+
   return {
+    search: (input, context) => research('research', input, context),
+    getSegment: (input, context) => research('get-segment', input, context),
+    verifySegment: (input, context) => research('verify-segment', input, context),
+    verifyRelease: (input, context) => research('verify-release', input, context),
+    queryPlan: (input, context) => research('query-plan', input, context),
     async inputs() {
       await mkdir(home, { recursive: true })
       await trustedPath(home, home)

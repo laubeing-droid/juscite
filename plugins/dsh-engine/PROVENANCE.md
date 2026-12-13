@@ -3341,3 +3341,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - mike-workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1 的 Verity assistant-workflows/verity-the-hallucination-audit/SKILL.md（MIT）接入现引用核对工具。资产保留原 LICENSE 与 P06-W56 导入登记。
 - eyecite 2.7.8 原始发行（BSD-2-Clause）和八个 PyPI wheels 隔离解包到 Office Python addon，各 dist-info 保留自身署名及许可证。workspace/intake-document-worker.py 调用原函数。EU 引文识别参考欧盟电子司法门户 ECLI 与 EUR-Lex CELEX 格式。
 - ms-word-addin @ 0740ec3（Apache-2.0）src/features/authority/extract.ts 和 src/lib/context-snippet.ts 用于 legal/authority-scan.js 的本地提取和上下文，保留上游 LICENSE 与 NOTICE。src/features/research/CaseBrief.tsx 与 src/api/citationStyle.ts:25 只参考交互及 DTO，复用 Juscite 服务和文书编辑器。
+
+## P05-W02 legal-sidecar 法源检索闭环
+
+在 P04-W14 的 Apache-2.0 legal-sidecar 侧车上追加受管发布只读工具和页面。原件仍固定为 Eysn0130/legal-sidecar `5990687918e7b017e40da00a2c258267bc41e7f5`。`search.py` 的 `legal-sidecar.search/get/verify/release_info`、`query_plan.py` 的 `compile_query_plan`、`models.py` 的回传类型及 `store.py` 的 `verify_release_artifact` 经 `legal/legal-sidecar-leaf.py` 原样调用。Juscite 适配在 `legal/legal-sidecar.js`、`legal/citation-audit.js` 与 `legal/client/legal-client.js`。没有新增第三方复制件。原许可、发布合同和固定行尾见 `legal/upstream/legal-sidecar/SOURCE.md` 同目录记录。

@@ -246,6 +246,13 @@ function legal-sidecarPanel() {
   const [active, setActive] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState('')
+  const [query, setQuery] = React.useState('')
+  const [asOf, setAsOf] = React.useState('')
+  const [search, setSearch] = React.useState(null)
+  const [plan, setPlan] = React.useState(null)
+  const [segment, setSegment] = React.useState(null)
+  const [verification, setVerification] = React.useState(null)
+  const [integrity, setIntegrity] = React.useState(null)
   const load = () => Promise.all([auditRequest('legal/legal-sidecar/inputs'), auditRequest('legal/legal-sidecar/query')])
   React.useEffect(() => {
     let present = true
@@ -261,10 +268,45 @@ function legal-sidecarPanel() {
         inputId: selected, ...(operation === 'activate' ? { releaseId: built.releaseId } : {}),
       })
       setBuilt(result)
-      if (operation === 'activate') setActive(await auditRequest('legal/legal-sidecar/query'))
+      if (operation === 'activate' && result.status === 'active') {
+        setActive(await auditRequest('legal/legal-sidecar/query'))
+        setSearch(null)
+        setPlan(null)
+        setSegment(null)
+        setVerification(null)
+        setIntegrity(null)
+      }
     } catch (error) { setError(error.message) }
     finally { setBusy(false) }
   }
+  const research = async (operation, input, receive) => {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await auditRequest('legal/legal-sidecar/' + operation, { release_id: active.releaseId, ...input })
+      if (!result.available) throw new Error('当前发布件不可用 · ' + result.reason)
+      receive(result)
+    } catch (error) { setError(error.message) }
+    finally { setBusy(false) }
+  }
+  const request = { query: query.trim(), ...(asOf ? { as_of: asOf } : {}) }
+  const runSearch = () => research('search', request, result => {
+    setSearch(result)
+    setPlan(result.query_plan)
+    setSegment(null)
+    setVerification(null)
+  })
+  const reviewCard = (card, uncertain) => h('article', { key: card.segment_id, className: 'border-b border-ds-border py-2' },
+    h('h3', null, card.title, ' ', card.article_label ?? card.heading),
+    h('p', null, uncertain ? '待核候选' : '研究证据候选', ' · ', card.temporal_classification, ' · ', card.status),
+    h('p', null, card.excerpt),
+    h('p', null, card.official_source, ' · ', card.receipt_id),
+    h('p', null, '关联义务 ', search.obligation_coverage
+      .filter(row => row.evidence_segment_ids.includes(card.segment_id)).map(row => row.obligation_id).join('、') || '无'),
+    (card.extraction_review_required || card.temporal_review_required) && h('p', null,
+      '需复核', card.extraction_warnings.length ? ' · ' + card.extraction_warnings.join('、') : ''),
+    h('button', { className: button, disabled: busy, onClick: () => void research('get_segment',
+      { release_id: card.release_id, segment_id: card.segment_id }, result => { setSegment(result); setVerification(null) }) }, '读取证据段'))
   return h('section', { className: 'space-y-3 p-4', 'aria-label': 'legal-sidecar 法源侧车', 'data-legal-sidecar-release': true },
     h('h1', { className: 'text-lg font-semibold' }, 'legal-sidecar 法源侧车'),
     h('p', null, active?.releaseId ? '当前版本 ' + active.releaseId : '尚未激活法源'),
@@ -276,6 +318,40 @@ function legal-sidecarPanel() {
     h('button', { className: button, disabled: !selected || busy, onClick: () => void publish('build') }, '构建'),
     h('button', { className: button, disabled: !built?.releaseId || busy, onClick: () => void publish('activate') }, '激活该版本'),
     error && h('p', { role: 'alert' }, error),
+    active?.releaseId && h('section', { 'aria-label': '固定版本证据检索', className: 'space-y-2' },
+      h('form', { onSubmit: event => { event.preventDefault(); if (!busy && request.query) void runSearch() } },
+        h('label', null, '检索词 ', h('input', { className: field, value: query, maxLength: 8000, onChange: event => setQuery(event.target.value) })),
+        h('label', null, '查询时点 ', h('input', { className: field, type: 'date', value: asOf, onChange: event => setAsOf(event.target.value) })),
+        h('button', { className: button, type: 'submit', disabled: busy || !request.query }, '检索'),
+        h('button', { className: button, type: 'button', disabled: busy || !request.query,
+          onClick: () => void research('query_plan', request, setPlan) }, '查看本次查询计划')),
+      h('button', { className: button, disabled: busy, onClick: () => void research('verify_release', {}, setIntegrity) }, '核验发布件资产'),
+      integrity && h('p', { role: 'status' }, '资产完整性已核验 · ', integrity.release_id),
+      plan && h('details', null, h('summary', null, '查询计划 ', plan.plan_id),
+        h('p', null, plan.query, ' · ', plan.route, plan.as_of ? ' · ' + plan.as_of : ''),
+        h('ul', null, ...plan.obligations.map(row => h('li', { key: row.id }, row.id, ' · ',
+          row.required ? '必需' : '可选', ' · ', row.query_cues.join('、'))))),
+      search && h(React.Fragment, null,
+        h('section', { 'aria-label': '证据卡' },
+          ...(search.evidence.length || search.uncertain_evidence.length ? [
+            ...search.evidence.map(card => reviewCard(card, false)), ...search.uncertain_evidence.map(card => reviewCard(card, true)),
+          ] : [h('p', { key: 'empty' }, '此版本未找到证据候选。')])),
+        h('section', { 'aria-label': '义务覆盖与缺口' },
+          ...search.obligation_coverage.map(row => h('p', { key: row.obligation_id }, row.obligation_id, ' · ',
+            row.required ? '必需' : '可选', ' · ', { covered: '机械覆盖', uncertain: '待核', gap: '缺口' }[row.status],
+            row.evidence_segment_ids.length ? ' · ' + row.evidence_segment_ids.join('、') : '')),
+          ...search.gaps.map(row => h('p', { key: row.code + (row.obligation_id ?? '') }, row.message, ' · ', row.code)),
+          ...search.notices.map(notice => h('p', { key: notice }, notice)))),
+      segment && h('section', { 'aria-label': '证据段和回执' },
+        h('p', null, segment.title, ' · ', segment.article_label ?? segment.heading, ' · ', segment.official_source),
+        segment.page_start != null && h('p', null, '页 ', segment.page_start, '–', segment.page_end ?? segment.page_start),
+        segment.paragraph_start != null && h('p', null, '段 ', segment.paragraph_start, '–', segment.paragraph_end ?? segment.paragraph_start),
+        h('p', { className: 'whitespace-pre-wrap' }, segment.text),
+        segment.truncated && h('p', null, '已截断 · 摘要仍对应完整证据段'),
+        h('p', null, '完整段 SHA-256 ', segment.segment_sha256),
+        h('button', { className: button, disabled: busy, onClick: () => void research('verify_segment',
+          { segment_id: segment.segment_id, receipt_id: segment.receipt_id }, setVerification) }, '核验此回执'),
+        verification && h('p', { role: 'status' }, verification.valid ? '段和回执已核验' : '核验失败 · ' + verification.reason))),
     built?.status === 'partial' && h('p', { role: 'alert' }, '法源不完整 · 缺少 ', built.missing.join('、')),
     built?.releaseId && h('p', null, '所选版本 ', built.releaseId, ' · 清单 ', built.manifestSha256),
     ...((built?.changes ?? []).map(change => h('details', { key: change.path },

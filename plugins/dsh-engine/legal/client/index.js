@@ -2087,6 +2087,13 @@ function legal-sidecarPanel() {
   const [active, setActive] = import_react3.default.useState(null);
   const [busy, setBusy] = import_react3.default.useState(false);
   const [error, setError] = import_react3.default.useState("");
+  const [query, setQuery] = import_react3.default.useState("");
+  const [asOf, setAsOf] = import_react3.default.useState("");
+  const [search, setSearch] = import_react3.default.useState(null);
+  const [plan, setPlan] = import_react3.default.useState(null);
+  const [segment, setSegment] = import_react3.default.useState(null);
+  const [verification, setVerification] = import_react3.default.useState(null);
+  const [integrity, setIntegrity] = import_react3.default.useState(null);
   const load = () => Promise.all([auditRequest("legal/legal-sidecar/inputs"), auditRequest("legal/legal-sidecar/query")]);
   import_react3.default.useEffect(() => {
     let present = true;
@@ -2111,13 +2118,63 @@ function legal-sidecarPanel() {
         ...operation === "activate" ? { releaseId: built.releaseId } : {}
       });
       setBuilt(result);
-      if (operation === "activate") setActive(await auditRequest("legal/legal-sidecar/query"));
+      if (operation === "activate" && result.status === "active") {
+        setActive(await auditRequest("legal/legal-sidecar/query"));
+        setSearch(null);
+        setPlan(null);
+        setSegment(null);
+        setVerification(null);
+        setIntegrity(null);
+      }
     } catch (error2) {
       setError(error2.message);
     } finally {
       setBusy(false);
     }
   };
+  const research = async (operation, input, receive) => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await auditRequest("legal/legal-sidecar/" + operation, { release_id: active.releaseId, ...input });
+      if (!result.available) throw new Error("\u5F53\u524D\u53D1\u5E03\u4EF6\u4E0D\u53EF\u7528 \xB7 " + result.reason);
+      receive(result);
+    } catch (error2) {
+      setError(error2.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const request = { query: query.trim(), ...asOf ? { as_of: asOf } : {} };
+  const runSearch = () => research("search", request, (result) => {
+    setSearch(result);
+    setPlan(result.query_plan);
+    setSegment(null);
+    setVerification(null);
+  });
+  const reviewCard = (card, uncertain) => h3(
+    "article",
+    { key: card.segment_id, className: "border-b border-ds-border py-2" },
+    h3("h3", null, card.title, " ", card.article_label ?? card.heading),
+    h3("p", null, uncertain ? "\u5F85\u6838\u5019\u9009" : "\u7814\u7A76\u8BC1\u636E\u5019\u9009", " \xB7 ", card.temporal_classification, " \xB7 ", card.status),
+    h3("p", null, card.excerpt),
+    h3("p", null, card.official_source, " \xB7 ", card.receipt_id),
+    h3("p", null, "\u5173\u8054\u4E49\u52A1 ", search.obligation_coverage.filter((row) => row.evidence_segment_ids.includes(card.segment_id)).map((row) => row.obligation_id).join("\u3001") || "\u65E0"),
+    (card.extraction_review_required || card.temporal_review_required) && h3(
+      "p",
+      null,
+      "\u9700\u590D\u6838",
+      card.extraction_warnings.length ? " \xB7 " + card.extraction_warnings.join("\u3001") : ""
+    ),
+    h3("button", { className: button2, disabled: busy, onClick: () => void research(
+      "get_segment",
+      { release_id: card.release_id, segment_id: card.segment_id },
+      (result) => {
+        setSegment(result);
+        setVerification(null);
+      }
+    ) }, "\u8BFB\u53D6\u8BC1\u636E\u6BB5")
+  );
   return h3(
     "section",
     { className: "space-y-3 p-4", "aria-label": "legal-sidecar \u6CD5\u6E90\u4FA7\u8F66", "data-legal-sidecar-release": true },
@@ -2140,6 +2197,87 @@ function legal-sidecarPanel() {
     h3("button", { className: button2, disabled: !selected || busy, onClick: () => void publish("build") }, "\u6784\u5EFA"),
     h3("button", { className: button2, disabled: !built?.releaseId || busy, onClick: () => void publish("activate") }, "\u6FC0\u6D3B\u8BE5\u7248\u672C"),
     error && h3("p", { role: "alert" }, error),
+    active?.releaseId && h3(
+      "section",
+      { "aria-label": "\u56FA\u5B9A\u7248\u672C\u8BC1\u636E\u68C0\u7D22", className: "space-y-2" },
+      h3(
+        "form",
+        { onSubmit: (event) => {
+          event.preventDefault();
+          if (!busy && request.query) void runSearch();
+        } },
+        h3("label", null, "\u68C0\u7D22\u8BCD ", h3("input", { className: field2, value: query, maxLength: 8e3, onChange: (event) => setQuery(event.target.value) })),
+        h3("label", null, "\u67E5\u8BE2\u65F6\u70B9 ", h3("input", { className: field2, type: "date", value: asOf, onChange: (event) => setAsOf(event.target.value) })),
+        h3("button", { className: button2, type: "submit", disabled: busy || !request.query }, "\u68C0\u7D22"),
+        h3("button", {
+          className: button2,
+          type: "button",
+          disabled: busy || !request.query,
+          onClick: () => void research("query_plan", request, setPlan)
+        }, "\u67E5\u770B\u672C\u6B21\u67E5\u8BE2\u8BA1\u5212")
+      ),
+      h3("button", { className: button2, disabled: busy, onClick: () => void research("verify_release", {}, setIntegrity) }, "\u6838\u9A8C\u53D1\u5E03\u4EF6\u8D44\u4EA7"),
+      integrity && h3("p", { role: "status" }, "\u8D44\u4EA7\u5B8C\u6574\u6027\u5DF2\u6838\u9A8C \xB7 ", integrity.release_id),
+      plan && h3(
+        "details",
+        null,
+        h3("summary", null, "\u67E5\u8BE2\u8BA1\u5212 ", plan.plan_id),
+        h3("p", null, plan.query, " \xB7 ", plan.route, plan.as_of ? " \xB7 " + plan.as_of : ""),
+        h3("ul", null, ...plan.obligations.map((row) => h3(
+          "li",
+          { key: row.id },
+          row.id,
+          " \xB7 ",
+          row.required ? "\u5FC5\u9700" : "\u53EF\u9009",
+          " \xB7 ",
+          row.query_cues.join("\u3001")
+        )))
+      ),
+      search && h3(
+        import_react3.default.Fragment,
+        null,
+        h3(
+          "section",
+          { "aria-label": "\u8BC1\u636E\u5361" },
+          ...search.evidence.length || search.uncertain_evidence.length ? [
+            ...search.evidence.map((card) => reviewCard(card, false)),
+            ...search.uncertain_evidence.map((card) => reviewCard(card, true))
+          ] : [h3("p", { key: "empty" }, "\u6B64\u7248\u672C\u672A\u627E\u5230\u8BC1\u636E\u5019\u9009\u3002")]
+        ),
+        h3(
+          "section",
+          { "aria-label": "\u4E49\u52A1\u8986\u76D6\u4E0E\u7F3A\u53E3" },
+          ...search.obligation_coverage.map((row) => h3(
+            "p",
+            { key: row.obligation_id },
+            row.obligation_id,
+            " \xB7 ",
+            row.required ? "\u5FC5\u9700" : "\u53EF\u9009",
+            " \xB7 ",
+            { covered: "\u673A\u68B0\u8986\u76D6", uncertain: "\u5F85\u6838", gap: "\u7F3A\u53E3" }[row.status],
+            row.evidence_segment_ids.length ? " \xB7 " + row.evidence_segment_ids.join("\u3001") : ""
+          )),
+          ...search.gaps.map((row) => h3("p", { key: row.code + (row.obligation_id ?? "") }, row.message, " \xB7 ", row.code)),
+          ...search.notices.map((notice) => h3("p", { key: notice }, notice))
+        )
+      ),
+      segment && h3(
+        "section",
+        { "aria-label": "\u8BC1\u636E\u6BB5\u548C\u56DE\u6267" },
+        h3("p", null, segment.title, " \xB7 ", segment.article_label ?? segment.heading, " \xB7 ", segment.official_source),
+        segment.page_start != null && h3("p", null, "\u9875 ", segment.page_start, "\u2013", segment.page_end ?? segment.page_start),
+        segment.paragraph_start != null && h3("p", null, "\u6BB5 ", segment.paragraph_start, "\u2013", segment.paragraph_end ?? segment.paragraph_start),
+        h3("p", { className: "whitespace-pre-wrap" }, segment.text),
+        segment.truncated && h3("p", null, "\u5DF2\u622A\u65AD \xB7 \u6458\u8981\u4ECD\u5BF9\u5E94\u5B8C\u6574\u8BC1\u636E\u6BB5"),
+        h3("p", null, "\u5B8C\u6574\u6BB5 SHA-256 ", segment.segment_sha256),
+        h3("button", { className: button2, disabled: busy, onClick: () => void research(
+          "verify_segment",
+          { segment_id: segment.segment_id, receipt_id: segment.receipt_id },
+          setVerification
+        ) }, "\u6838\u9A8C\u6B64\u56DE\u6267"),
+        verification && h3("p", { role: "status" }, verification.valid ? "\u6BB5\u548C\u56DE\u6267\u5DF2\u6838\u9A8C" : "\u6838\u9A8C\u5931\u8D25 \xB7 " + verification.reason)
+      )
+    ),
     built?.status === "partial" && h3("p", { role: "alert" }, "\u6CD5\u6E90\u4E0D\u5B8C\u6574 \xB7 \u7F3A\u5C11 ", built.missing.join("\u3001")),
     built?.releaseId && h3("p", null, "\u6240\u9009\u7248\u672C ", built.releaseId, " \xB7 \u6E05\u5355 ", built.manifestSha256),
     ...(built?.changes ?? []).map((change) => h3(
