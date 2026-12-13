@@ -41,6 +41,7 @@
     "extract.mjs",
     "research.js",
     "research-record.js",
+    "review-context.js",
     "research/**",
     "upstream/vendor-registry/**",
     "web-research.mjs",

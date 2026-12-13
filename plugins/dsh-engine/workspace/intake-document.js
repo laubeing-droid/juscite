@@ -34,12 +34,15 @@ export function officeRuntime() {
 }
 
 /** Spawn the bundled OCR worker once; request may carry pages (原页号数组) for PDF page-level routing. */
+const contractModes=new Set(['validate_review_answer','parse_answerability','validate_grounding','build_collaboration'])
 async function runOcrWorker(request,{signal}={}){
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
+ const contract=contractModes.has(request.mode)
+ if(contract&&!existsSync(runtime.python))throw failure('review_python_missing','材料问答所需的 Office Python 未安装',503)
  if(citation&&!existsSync(runtime.python))throw failure('citation_python_missing','引文解析所需的 Office Python 未安装',503)
  if(request.mode==='law-review'&&!existsSync(runtime.python))throw failure('review_python_missing','本机规则审阅 Python 未安装',503)
- if(!citation&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ if(!contract&&!citation&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=request.source
@@ -51,6 +54,8 @@ async function runOcrWorker(request,{signal}={}){
    const stop=()=>{
     if(child.exitCode!==null||child.signalCode!==null)return
     if(stopping)return
+    // The pure contract worker never forks. Terminate it immediately, without waiting for taskkill startup.
+    if(contract){child.kill();stopping=Promise.resolve();return}
     if(process.platform==='win32'&&child.pid)stopping=new Promise(done=>{
      const killer=spawn(join(process.env.SystemRoot||'C:/Windows','System32','taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})
      killer.on('error',error=>{startError=error;child.kill();done()});killer.on('close',()=>done())
@@ -65,10 +70,13 @@ async function runOcrWorker(request,{signal}={}){
     clearTimeout(timeout);signal?.removeEventListener('abort',stop)
     if(stopping)await stopping
     if(signal?.aborted){reject(signal.reason);return}
+    if(contract&&(timedOut||startError||stdout.length>2*1024*1024||!stdout)){
+     reject(failure(timedOut?'review_contract_timeout':'review_worker_failed',timedOut?'引用契约校验超时':'引用契约进程启动失败或输出异常',timedOut?504:502));return
+    }
     if(timedOut){reject(failure('intake_ocr_timeout','本机OCR超时，请拆分文档后重试；原文未替换',504));return}
     if(startError){reject(failure('intake_ocr_unavailable','随包本机OCR运行环境无法启动，请修复安装',503));return}
     let result
-    try{result=JSON.parse(stdout)}catch{reject(failure('intake_ocr_failed','本机OCR未正常完成，请核对文档或缩小文件后重试',502));return}
+    try{result=JSON.parse(stdout)}catch{if(contract){reject(failure('review_worker_failed','引用契约进程输出异常',502));return}reject(failure('intake_ocr_failed','本机OCR未正常完成，请核对文档或缩小文件后重试',502));return}
     if(code!==0||!result.ok){reject(failure(result.code||'intake_ocr_failed',result.message||'本机OCR未完成，原文未替换',422));return}
     resolve(result)
    })
@@ -107,6 +115,11 @@ export function pdfPageRecognizer(bytes,{signal}={}){
 
 export async function extractIntakeDocument(input,{signal,mode}={}) {
  if(mode==='law-review')return (await runOcrWorker({...input,mode},{signal})).output
+ if(contractModes.has(mode??input?.mode)){
+  signal?.throwIfAborted()
+  const response=await runOcrWorker({...input.payload,mode:mode??input.mode},{signal})
+  return {ok:true,contract:response.result}
+ }
  if(!input||typeof input.name!=='string'||typeof input.dataBase64!=='string'||!input.dataBase64.length||input.dataBase64.length>Math.ceil(MAX_EXTRACT_BYTES/3)*4||input.dataBase64.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(input.dataBase64))throw failure('intake_document_invalid','请选择20MiB以内的本机文档或图片')
  const extension=extname(input.name).toLowerCase(),bytes=Buffer.from(input.dataBase64,'base64')
  if(!INTAKE_DOCUMENT_EXTENSIONS.includes(extension)||!bytes.length||bytes.length>MAX_EXTRACT_BYTES)throw failure('intake_document_invalid','文档类型不支持、为空或超过20MiB')

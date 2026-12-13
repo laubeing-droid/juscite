@@ -4091,3 +4091,169 @@ section('P05-W08', '法域包与四层拘束规则', async () => {
     console.log('P05-W08 30 packs, isolation, errors, profile, four layers, dated docs diff, deadlines, topic and restart OK')
   } finally {await rig.close()}
 })
+
+section('P05-W18','材料问答 · 三态、交接、版本和会话隔离',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {extractIntakeDocument}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const {deliverAnswerEnvelope,routeMaterialQuestion}=await import('../plugins/dsh-engine/workspace/research.js')
+  const {detectRoute,loadHistory,renderHistory,resolveQuestion}=await import('../plugins/dsh-engine/workspace/review-context.js')
+  const contexts=['甲确认金额100元','乙否认金额200元'].map((quote,i)=>({document_id:'doc'+i,revision:1,page_no:i+1,quote,text:quote,name:'文书'+i}))
+  const choice={decision:'supported',reason:'见原文',findings:[{text:'甲确认金额100元',sources:[2,1]}]}
+  const raw=JSON.stringify(choice)
+  const call=async(mode,fields,signal)=>(await extractIntakeDocument({mode,payload:{question:'金额',contexts,...fields}},{signal})).contract
+  const parse=content=>call('parse_answerability',{content})
+  const thread={id:'thread18',caseId:null,turns:[]}
+  let revision=1,responseText=raw
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',extra:async(req,res,url)=>{
+    const p=url.pathname
+    function send(data){res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+    if(p.endsWith('/workbench/case'))return send({case:{id:'case18'}})
+    if(p.endsWith('/documents/get')){
+      const id=url.searchParams.get('id')
+      return send({document:{id,case_id:id==='other'?'other':'case18',title:'文书'+id.at(-1),revision,content:contexts[Number(id.at(-1))]?.quote??'外案'}})
+    }
+    if(!p.startsWith('/v1/threads'))return false
+    let data=''
+    for await(const chunk of req)data+=chunk
+    const body=JSON.parse(data||'{}')
+    if(p==='/v1/threads')return send({id:thread.id})
+    if(req.method==='PATCH'){thread.caseId=body.caseId;return send(thread)}
+    if(p.endsWith('/turns')){
+      assert.equal(thread.caseId,'case18')
+      assert.equal(body.toolPolicy,'none')
+      const id='turn'+thread.turns.length
+      thread.turns.push({id,threadId:thread.id,status:'completed',items:[{kind:'user_message',text:body.prompt},
+        {kind:'tool_result',text:'工具内容不可用作历史'},{kind:'assistant_text',text:responseText}]})
+      return send({turnId:id})
+    }
+    if(p.endsWith('/events')){
+      const turnId=thread.turns.at(-1).id
+      const frame=(seq,text)=>({threadId:thread.id,turnId,seq,kind:text?'assistant_text_delta':'turn_completed',data:{item:{id:'answer',text}}})
+      res.writeHead(200,{'content-type':'text/event-stream'})
+      res.end('data: '+JSON.stringify([frame(1,responseText.slice(0,5)),frame(1,'迟到'),frame(2,responseText.slice(5)),frame(3)])+'\n\n')
+      return true
+    }
+    return send(thread)
+  }})
+  try{
+    const good=await deliverAnswerEnvelope({raw,contexts,question:'金额'})
+    assert.equal(good.strict,'unsupported')
+    assert.equal(good.raw,raw)
+    assert.deepEqual(good.findings,choice.findings)
+    assert.deepEqual(good.answer_sources,[1,2])
+    assert.match(good.answer,/\[资料2\]\[资料1\]\n请律师复核/)
+    assert.ok(good.policy_version&&!good.semantic_entailment_checked&&!good.amount_calculations_checked)
+    for(const decision of ['unrelated','insufficient']){
+      const refusal=await parse(JSON.stringify({decision,reason:'未知',findings:[]}))
+      assert.equal(refusal.decision,decision)
+      assert.equal(refusal.rejection,'SourceRejection')
+      assert.equal(refusal.answer,'')
+      await assert.rejects(parse(JSON.stringify({...choice,decision})),/refusal/)
+    }
+    for(const content of [' ','{',raw.replace('"decision"','"decision":"supported","decision"'),
+      raw.replace('"sources"','"sources":[1],"sources"'),JSON.stringify({...choice,other:2}),JSON.stringify({...choice,findings:[]}),
+      ...[[true],[0],[3],[1,1],[],[1.5]].map(sources=>JSON.stringify({...choice,findings:[{text:'金额100元',sources}]})),
+      raw.replace('100元','[资料99]'),raw.replace('甲确认金额100元','均有明确记载')]){
+      await assert.rejects(parse(content),e=>e.code==='review_contract_invalid'&&/ContractValidationError|ContentFreeFinding/.test(e.message)&&
+        (!content.includes('均有明确记载')||e.message.includes('ContentFreeFinding')))
+    }
+    const bad=await deliverAnswerEnvelope({raw:'not JSON',contexts,question:'金额',grammar:'off'})
+    assert.equal(bad.raw,'not JSON');assert.equal(bad.strict,'off');assert.match(bad.error,/invalid answerability JSON/)
+    for(const [answer,key] of [['','non_empty'],['[资料9]请律师复核','citations_valid'],['[资料1]无需律师复核','lawyer_review_present']])
+      assert.equal((await call('validate_review_answer',{answer})).checks[key],false)
+    const checked=await call('validate_review_answer',{answer:good.answer})
+    assert.equal(checked.valid,true)
+    assert.equal(checked.semantic_entailment_checked,false)
+    assert.equal(checked.amount_calculations_checked,false)
+    assert.equal((await call('validate_review_answer',{answer:'请律师复核[资料甲]'})).checks.citations_valid,false)
+    for(const patch of [{quote:''},{page_no:null},{revision:null}]){
+      assert.equal((await call('validate_review_answer',{answer:good.answer,contexts:[{...contexts[0],...patch},contexts[1]]})).checks.sources_valid,false)
+    }
+    const {specialists,source_checks,appendix}=good.collaboration
+    assert.equal(source_checks[0].independent_corroboration,'not_checked')
+    assert.equal(source_checks[0].source_matched,true)
+    assert.match(appendix,/候选矛盾/)
+    const bind=output=>call('validate_grounding',{output})
+    assert.equal((await bind(specialists.facts)).bound,true)
+    assert.equal((await bind({})).bound,false)
+    for(const patch of [{quote:'篡改'},{text:'篡改'},{revision:2},{revision:true},{page_no:2},{document_id:'x'},{context_sha256:'0'}]){
+      const copy=structuredClone(specialists.facts)
+      Object.assign(copy.facts[0].citation,patch)
+      await assert.rejects(bind(copy),/differs/)
+    }
+    await assert.rejects(bind({...specialists.facts,grounding_version:'unknown'}),/version/)
+    await assert.rejects(bind({...specialists.facts,facts:Array(2).fill(specialists.facts.facts[0])}),/unique/)
+    const same=structuredClone(specialists.contradiction)
+    same.conflicts[0].citations[1]=same.conflicts[0].citations[0]
+    await assert.rejects(bind(same),/different source pages/)
+    await assert.rejects(call('build_collaboration',{specialists:{facts:{summary:'甲'.repeat(40001)}}}),/exceeds/)
+    const legacy=structuredClone(specialists.facts);delete legacy.grounding_version
+    const partial=await call('build_collaboration',{specialists:{facts:legacy}})
+    assert.match(partial.appendix,/旧版未绑定/);assert.equal(partial.source_checks[0].source_matched,false)
+    const five=Array.from({length:5},(_,n)=>({user:'第'+n+'轮',assistant:'[资料3]已见',sources:[{id:'doc0'},{id:'doc1'}]}))
+    const history=loadHistory('case18',thread.id,five)
+    assert.equal(history.turns.length,4);assert.equal(history.total,5);assert.equal(history.truncated,true)
+    assert.doesNotMatch(renderHistory(history.turns),/资料3/)
+    assert.equal(loadHistory('case18',thread.id,[{user:'问',assistant:'🙂'.repeat(4100)}]).chars,4000)
+    const documents=[{id:'doc0',title:'甲'},{id:'doc1',title:'乙'}]
+    assert.deepEqual(resolveQuestion('上面第二份的金额',history,documents).documentIds,['doc1'])
+    assert.equal(resolveQuestion('第十二份的金额',history,documents).status,'needs_clarification')
+    const many=Array.from({length:12},(_,i)=>({id:'id'+i,title:'附件'+i}))
+    assert.deepEqual(resolveQuestion('第十二份的金额',{turns:[]},many).documentIds,['id11'])
+    assert.deepEqual(resolveQuestion('第 １２ 份的金额',{turns:[]},many).documentIds,['id11'])
+    assert.doesNotMatch(renderHistory(loadHistory('case18',thread.id,[{user:'【资料１、２】',assistant:'[资料1, 资料2]'}]).turns),/资料/)
+    assert.equal(resolveQuestion('它的时效',history,documents).status,'needs_clarification')
+    for(const q of ['多少利息','合同多少钱','多少'])assert.equal(detectRoute(q),'事实检索')
+    for(const q of ['材料记载了多少名被告','文件有几页','材料中共有几份合同'])assert.equal(detectRoute(q),'事实检索')
+    for(const q of ['请问所选材料有几份？','文档数量','一共多少份文件'])assert.equal(detectRoute(q),'目录统计')
+    assert.equal(detectRoute('法规规定'),'知识库+卷宗')
+    assert.equal(detectRoute('对比'),'多文档对比')
+    assert.equal(routeMaterialQuestion({question:'利息',route:'多文档对比',history,documents}).retrievalQuery,'利息')
+    assert.throws(()=>routeMaterialQuestion({question:'多少利息',route:'目录统计',history,documents}),/目录/)
+    const ask=async fields=>{
+      let {run}=await rig.api('/research/run',{mode:'material-question',request:'金额',caseId:'case18',scope:{caseMaterials:true},documentIds:['doc0','doc1'],...fields})
+      for(let i=0;i<200&&run.status==='running';i++){
+        await new Promise(r=>setTimeout(r,60))
+        run=(await rig.api('/research/run?id='+run.id)).run
+      }
+      return run
+    }
+    assert.match((await ask({request:'共有几份材料'})).notice,/2 份/)
+    assert.equal(thread.turns.length,0)
+    await assert.rejects(ask({documentIds:['other']}),/本案/)
+    const first=await ask({contexts:[{quote:'假材料'}]})
+    assert.equal(first.status,'succeeded',JSON.stringify(first))
+    assert.equal(first.stream.text,good.answer)
+    assert.equal(first.envelope.raw,raw)
+    assert.equal(first.envelope.contexts[0].quote,contexts[0].quote)
+    revision++
+    responseText=raw.replace('[2,1]','[1]')
+    const second=await ask({previousRunId:first.id,request:'上面第二份的金额'})
+    assert.equal(second.status,'succeeded',JSON.stringify(second))
+    assert.equal(second.envelope.contexts[0].revision,2)
+    assert.equal(second.envelope.contexts[0].document_id,'doc1')
+    assert.equal(thread.turns[0].items[1].kind,'tool_result')
+    thread.caseId='other'
+    await assert.rejects(ask({previousRunId:second.id}),/不匹配/)
+    thread.caseId='case18'
+    thread.turns[0].items[2].text+='x'
+    await assert.rejects(ask({previousRunId:second.id}),/正文已变化/)
+    responseText='{"decision":"supported",'+raw.slice(1)
+    const rejected=await ask({})
+    assert.equal(rejected.status,'failed')
+    assert.match(rejected.error,/duplicate decision field/)
+    assert.equal(rejected.stream.retracted,true);assert.equal(rejected.stream.text,responseText)
+    const ctl=new AbortController()
+    const {channel}=await import('node:diagnostics_channel')
+    const event=channel('child_process')
+    let child
+    const cancel=({process})=>process.once('spawn',()=>{
+      if(process.spawnargs.some(s=>s.endsWith('intake-document-worker.py'))){child=process;ctl.abort()}
+    })
+    event.subscribe(cancel)
+    try{await assert.rejects(call('parse_answerability',{content:raw},ctl.signal),{name:'AbortError'})}
+    finally{event.unsubscribe(cancel)}
+    assert.ok(child?.pid&&child.killed&&(child.exitCode!==null||child.signalCode!==null))
+  }finally{await rig.close()}
+})

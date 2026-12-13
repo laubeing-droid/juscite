@@ -737,6 +737,25 @@ function LawReviewPanel({ run, setRun, setError }) {
 function ResearchPage(props = {}) {
   const [caseId, setCaseId] = useState3(props?.caseId || props?.navigationTarget?.caseId || "");
   const [request4, setRequest] = useState3("");
+  const [materials, setMaterials] = useState3([]);
+  const [picked, setPicked] = useState3([]);
+  const [route, setRoute] = useState3("\u81EA\u52A8");
+  const [follow, setFollow] = useState3(false);
+  async function listMaterials() {
+    setBusy(true);
+    setError("");
+    try {
+      const { run: list } = await researchApi("run", { mode: "material-question", caseId, scope, listOnly: true });
+      setMaterials(list.available);
+      setPicked([]);
+      setFollow(false);
+      setNotice(list.possiblyLimited ? "\u4EC5\u5217\u51FA\u6700\u8FD1 200 \u4EFD\uFF0C\u8BF7\u786E\u8BA4\u6240\u9009\u8303\u56F4\u3002" : "\u8BF7\u9009\u62E9\u672C\u8F6E\u6750\u6599\u3002");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   const [mode, setMode] = useState3("normal");
   const [scope, setScope] = useState3({ caseMaterials: true, localKnowledge: true, web: false, jurisdiction: "" });
   const [fallbackModelId, setFallbackModelId] = useState3("");
@@ -792,7 +811,7 @@ function ResearchPage(props = {}) {
       const value = await researchApi("run?id=" + encodeURIComponent(runId));
       const next = value.run ?? {};
       if (next.replacedFrame) handleReplaceFrame(next.replacedFrame);
-      scheduleFlush(() => setRun((current) => current?.id === runId ? next : current));
+      scheduleFlush(() => setRun((current) => current?.id === runId && !(current.mode === "material-question" && (current.status !== "running" || (current.stream?.seq ?? 0) > (next.stream?.seq ?? 0))) ? next : current));
       return next;
     } catch (failure) {
       setError(failure.message);
@@ -835,8 +854,20 @@ function ResearchPage(props = {}) {
     setNotice("");
     try {
       draftRef.current = { revision: 0, text: "", sources: [] };
-      const value = await researchApi("run", { caseId, request: request4, mode, scope, fallbackModelId: fallbackModelId.trim() || void 0 });
+      const value = await researchApi("run", {
+        caseId,
+        request: request4,
+        mode,
+        scope,
+        ...mode === "material-question" ? { documentIds: picked, route, previousRunId: follow ? run?.id : void 0 } : {},
+        fallbackModelId: fallbackModelId.trim() || void 0
+      });
       setRun(value.run);
+      setFollow(false);
+      if (mode === "material-question") {
+        setNotice(value.run.notice || "\u5DF2\u5F00\u59CB\u6750\u6599\u95EE\u7B54\uFF0C\u56DE\u7B54\u4E0E\u5F15\u7528\u5747\u9700\u5F8B\u5E08\u590D\u6838\u3002");
+        return;
+      }
       setNotice("\u7814\u7A76\u5DF2\u53D1\u8D77\uFF08runId " + value.run.id + "\uFF09\u3002\u5DE5\u5177\u7ED3\u679C\u5B8C\u6574\u843D\u5728\u540C\u4E00\u7814\u7A76\u8BB0\u5F55\uFF0C\u53EF\u5206\u9875\u56DE\u770B\u3002");
     } catch (failure) {
       setError(failure.message);
@@ -897,7 +928,32 @@ function ResearchPage(props = {}) {
       h2(
         "div",
         { style: { display: "grid", gap: 10, maxWidth: 760 } },
-        h2("label", null, "\u6848\u4EF6 id\uFF08\u53EF\u9009\uFF09", h2("input", { value: caseId, onChange: (event) => setCaseId(event.target.value), disabled: running, "aria-label": "\u6848\u4EF6 id" })),
+        h2("label", null, "\u6848\u4EF6 id\uFF08\u53EF\u9009\uFF09", h2("input", { value: caseId, onChange: (event) => {
+          setCaseId(event.target.value);
+          setMaterials([]);
+          setPicked([]);
+          setFollow(false);
+        }, disabled: busy || running, "aria-label": "\u6848\u4EF6 id" })),
+        mode === "material-question" && h2(
+          "fieldset",
+          { disabled: running || busy },
+          h2("legend", null, "\u6750\u6599\u95EE\u7B54 \xB7 \u4EC5\u6240\u9009\u6750\u6599\u53EF\u4F5C\u4E3A\u8BC1\u636E"),
+          h2("button", { type: "button", disabled: !caseId || !scope.caseMaterials, onClick: listMaterials }, "\u8BFB\u53D6\u672C\u6848\u6587\u6863\u5217\u8868"),
+          h2("label", null, "\u95EE\u9898\u8DEF\u7531", h2(
+            "select",
+            { value: route, onChange: (e) => setRoute(e.target.value) },
+            ["\u81EA\u52A8", "\u76EE\u5F55\u7EDF\u8BA1", "\u4E8B\u5B9E\u68C0\u7D22", "\u591A\u6587\u6863\u5BF9\u6BD4", "\u77E5\u8BC6\u5E93+\u5377\u5B97"].map((v) => h2("option", { key: v }, v))
+          )),
+          materials.map((d) => h2("label", { key: d.id, className: "jr-check" }, h2("input", {
+            type: "checkbox",
+            checked: picked.includes(d.id),
+            onChange: (e) => {
+              setFollow(false);
+              setPicked(e.target.checked ? [...picked, d.id] : picked.filter((id) => id !== d.id));
+            }
+          }), d.title + " v" + d.revision)),
+          run?.envelope?.decision && run.caseId === caseId && JSON.stringify(run.documentIds) === JSON.stringify(picked) && h2("label", { className: "jr-check" }, h2("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "\u63A5\u4E0A\u8F6E\u8FFD\u95EE\uFF0C\u91CD\u65B0\u68C0\u7D22\u6700\u65B0\u7248\u672C")
+        ),
         h2(
           "label",
           null,
@@ -926,6 +982,7 @@ function ResearchPage(props = {}) {
           h2("label", null, "\u7814\u7A76\u6A21\u5F0F", h2(
             "select",
             { value: mode, onChange: (event) => setMode(event.target.value), disabled: running, "aria-label": "\u7814\u7A76\u6A21\u5F0F" },
+            h2("option", { value: "material-question" }, "\u6750\u6599\u95EE\u7B54\uFF08\u6240\u9009\u6848\u5377\uFF09"),
             h2("option", { value: "normal" }, "\u666E\u901A\uFF08\u5355\u4EE3\u7406\u81EA\u4E3B\uFF09"),
             h2("option", { value: "strict" }, "\u4E25\u683C\u6838\u9A8C\uFF08\u591A\u9636\u6BB5\uFF0C\u8F83\u6162\uFF09")
           )),
@@ -940,7 +997,7 @@ function ResearchPage(props = {}) {
           { style: { display: "flex", gap: 10 } },
           h2("button", { type: "button", onClick: start, disabled: busy || running || request4.trim() === "" }, running ? "\u7814\u7A76\u8FDB\u884C\u4E2D\u2026" : "\u53D1\u8D77\u7814\u7A76"),
           run?.id && running && h2("button", { type: "button", onClick: stop, disabled: busy }, "\u505C\u6B62\uFF08\u771F\u5B9E\u7EC8\u7ED3\u540E\u53F0\u56DE\u5408\uFF09"),
-          run?.id && !running && ["failed", "cancelled"].includes(run.status) && h2("button", { type: "button", onClick: resume, disabled: busy }, "\u6309\u540C\u4E00\u8BB0\u5F55\u7EED\u505A")
+          run?.mode !== "material-question" && run?.id && !running && ["failed", "cancelled"].includes(run.status) && h2("button", { type: "button", onClick: resume, disabled: busy }, "\u6309\u540C\u4E00\u8BB0\u5F55\u7EED\u505A")
         )
       )
     ),
@@ -948,9 +1005,26 @@ function ResearchPage(props = {}) {
       "section",
       { className: "jr-panel", "data-research-run": "" },
       h2("h2", null, "\u5F53\u524D\u4EFB\u52A1"),
-      h2("p", { role: "status" }, "\u72B6\u6001\uFF1A" + (statusLabels[run.status] ?? run.status) + " \xB7 runId " + run.id + (run.rrId ? " \xB7 \u8BB0\u5F55 " + run.rrId : "")),
-      run.stream && h2(props.ProvisionalStream || ProvisionalStream, { key: run.stream.turnId, stream: run.stream }),
-      !["running", "stopping"].includes(run.status) && h2(props.LawReviewPanel || LawReviewPanel, { key: run.id, run, setRun, setError }),
+      h2("p", { role: "status" }, "\u72B6\u6001\uFF1A" + (run.mode === "material-question" && run.status === "succeeded" ? "\u5DF2\u4EA4\u4ED8 \xB7 \u5F85\u5F8B\u5E08\u590D\u6838" : statusLabels[run.status] ?? run.status) + " \xB7 runId " + run.id + (run.rrId ? " \xB7 \u8BB0\u5F55 " + run.rrId : "")),
+      run.mode === "material-question" && h2(
+        "article",
+        null,
+        h2("h3", null, run.plan.mode + " \xB7 " + run.request),
+        h2("p", null, run.notice || run.error || "\u4EC5\u6838\u5BF9\u5F15\u7528\u683C\u5F0F\u3001\u8303\u56F4\u4E0E\u6765\u6E90\uFF0C\u8BED\u4E49\u548C\u91D1\u989D\u672A\u6838\u9A8C\u3002"),
+        run.plan.options?.map((d) => h2("p", { key: d.id }, d.title)),
+        run.lawCandidates && h2("p", null, "\u6CD5\u5E93\u76EE\u5F55\u5019\u9009\uFF08\u672A\u6838\u6761\u6587\uFF09\uFF1A" + (run.lawCandidates.map((l) => l.title).join("\u3001") || "\u65E0\u5339\u914D")),
+        run.envelope?.decision && h2(
+          "div",
+          null,
+          h2("strong", null, { supported: "\u6709\u6750\u6599\u652F\u6301\uFF08\u5F85\u6838\uFF09", unrelated: "\u65E0\u5173", insufficient: "\u8D44\u6599\u4E0D\u8DB3" }[run.envelope.decision]),
+          h2("p", null, run.envelope.reason + " \xB7 \u4E25\u683C\u8F93\u51FA " + run.envelope.strict),
+          h2("pre", null, run.envelope.answer),
+          run.envelope.contexts.map((c, i) => h2("details", { key: i }, h2("summary", null, "\u8D44\u6599" + (i + 1) + " \xB7 " + c.name + " v" + c.revision + " \u7B2C" + c.page_no + "\u9875 " + c.span.join("\u2013")), h2("pre", null, c.quote))),
+          h2("pre", null, run.envelope.collaboration.appendix)
+        )
+      ),
+      run.stream && !(run.mode === "material-question" && run.envelope?.decision) && h2(props.ProvisionalStream || ProvisionalStream, { key: run.stream.turnId, stream: run.stream }),
+      run.mode !== "material-question" && !["running", "stopping"].includes(run.status) && h2(props.LawReviewPanel || LawReviewPanel, { key: run.id, run, setRun, setError }),
       run.reportDocId && h2("p", null, "\u62A5\u544A\u5DF2\u5199\u5165\u6587\u4E66\uFF1A" + run.reportDocId),
       run.scope && h2("p", { className: "jr-muted" }, "\u672C\u6B21\u8303\u56F4\uFF08\u5DF2\u51BB\u7ED3\uFF09\uFF1A" + [
         "caseMaterials: " + (run.scope.caseMaterials ? "\u5F00" : "\u5173"),

@@ -103,6 +103,18 @@
   function ResearchPage(props = {}) {
     const [caseId, setCaseId] = useState(props?.caseId || props?.navigationTarget?.caseId || '')
     const [request, setRequest] = useState('')
+    const [materials,setMaterials]=useState([])
+    const [picked,setPicked]=useState([])
+    const [route,setRoute]=useState('自动')
+    const [follow,setFollow]=useState(false)
+    async function listMaterials(){
+      setBusy(true);setError('')
+      try{
+        const {run:list}=await researchApi('run',{mode:'material-question',caseId,scope,listOnly:true})
+        setMaterials(list.available);setPicked([]);setFollow(false)
+        setNotice(list.possiblyLimited?'仅列出最近 200 份，请确认所选范围。':'请选择本轮材料。')
+      }catch(e){setError(e.message)}finally{setBusy(false)}
+    }
     const [mode, setMode] = useState('normal')
     const [scope, setScope] = useState({ caseMaterials: true, localKnowledge: true, web: false, jurisdiction: '' })
     const [fallbackModelId, setFallbackModelId] = useState('')
@@ -159,7 +171,8 @@
         const next = value.run ?? {}
         // A0909 尾帧断：只有真实终态（收到已完成/已保存的 run.status）才终态展示。
         if (next.replacedFrame) handleReplaceFrame(next.replacedFrame)
-        scheduleFlush(() => setRun(current=>current?.id===runId?next:current))
+        scheduleFlush(() => setRun(current=>current?.id===runId&&!(current.mode==='material-question'&&
+          (current.status!=='running'||(current.stream?.seq??0)>(next.stream?.seq??0)))?next:current))
         return next
       } catch (failure) { setError(failure.message); return null }
     }, [handleReplaceFrame, scheduleFlush])
@@ -187,8 +200,11 @@
       setBusy(true); setError(''); setNotice('')
       try {
         draftRef.current = { revision: 0, text: '', sources: [] }
-        const value = await researchApi('run', { caseId, request, mode, scope, fallbackModelId: fallbackModelId.trim() || undefined })
+        const value = await researchApi('run', { caseId, request, mode, scope,
+          ...(mode==='material-question'?{documentIds:picked,route,previousRunId:follow?run?.id:undefined}:{}), fallbackModelId: fallbackModelId.trim() || undefined })
         setRun(value.run)
+        setFollow(false)
+        if(mode==='material-question'){setNotice(value.run.notice||'已开始材料问答，回答与引用均需律师复核。');return}
         setNotice('研究已发起（runId ' + value.run.id + '）。工具结果完整落在同一研究记录，可分页回看。')
       } catch (failure) { setError(failure.message) } finally { setBusy(false) }
     }
@@ -224,7 +240,16 @@
       h('section', { className: 'jr-panel' },
         h('h2', null, '发起研究'),
         h('div', { style: { display: 'grid', gap: 10, maxWidth: 760 } },
-          h('label', null, '案件 id（可选）', h('input', { value: caseId, onChange: (event) => setCaseId(event.target.value), disabled: running, 'aria-label': '案件 id' })),
+          h('label', null, '案件 id（可选）', h('input', { value: caseId, onChange: (event) => {setCaseId(event.target.value);setMaterials([]);setPicked([]);setFollow(false)}, disabled: busy||running, 'aria-label': '案件 id' })),
+          mode==='material-question'&&h('fieldset',{disabled:running||busy},
+            h('legend',null,'材料问答 · 仅所选材料可作为证据'),
+            h('button',{type:'button',disabled:!caseId||!scope.caseMaterials,onClick:listMaterials},'读取本案文档列表'),
+            h('label',null,'问题路由',h('select',{value:route,onChange:e=>setRoute(e.target.value)},
+              ['自动','目录统计','事实检索','多文档对比','知识库+卷宗'].map(v=>h('option',{key:v},v)))),
+            materials.map(d=>h('label',{key:d.id,className:'jr-check'},h('input',{type:'checkbox',checked:picked.includes(d.id),
+              onChange:e=>{setFollow(false);setPicked(e.target.checked?[...picked,d.id]:picked.filter(id=>id!==d.id))}}),d.title+' v'+d.revision)),
+            run?.envelope?.decision&&run.caseId===caseId&&JSON.stringify(run.documentIds)===JSON.stringify(picked)&&
+              h('label',{className:'jr-check'},h('input',{type:'checkbox',checked:follow,onChange:e=>setFollow(e.target.checked)}),'接上轮追问，重新检索最新版本')),
           h('label', null, '研究问题', h('textarea', { value: request, rows: 3, onChange: (event) => setRequest(event.target.value), disabled: running, 'aria-label': '研究问题' }),
             h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
               h('button', { type: 'button', 'aria-label': '改写研究问题', disabled: busy || running || request.trim() === '' || improve.improveState === 'loading', onClick: () => void improve.improve(request) }, improve.improveState === 'loading' ? '改写中…' : '改写提示（只改指令组织）'),
@@ -238,6 +263,7 @@
             request !== improve.improveResult.original && h('p', { className: 'jr-muted' }, '原提示在你改写期间又有修改：此结果只作预览，不覆盖正文；需要时重新点改写。')),
           h('div', { className: 'jr-scope' },
             h('label', null, '研究模式', h('select', { value: mode, onChange: (event) => setMode(event.target.value), disabled: running, 'aria-label': '研究模式' },
+              h('option',{value:'material-question'},'材料问答（所选案卷）'),
               h('option', { value: 'normal' }, '普通（单代理自主）'),
               h('option', { value: 'strict' }, '严格核验（多阶段，较慢）'))),
             h('label', { className: 'jr-check' }, h('input', { type: 'checkbox', checked: scope.caseMaterials, disabled: running, onChange: (event) => setScope((s) => ({ ...s, caseMaterials: event.target.checked })) }), '读本案材料'),
@@ -248,12 +274,23 @@
           h('div', { style: { display: 'flex', gap: 10 } },
             h('button', { type: 'button', onClick: start, disabled: busy || running || request.trim() === '' }, running ? '研究进行中…' : '发起研究'),
             run?.id && running && h('button', { type: 'button', onClick: stop, disabled: busy }, '停止（真实终结后台回合）'),
-            run?.id && !running && ['failed', 'cancelled'].includes(run.status) && h('button', { type: 'button', onClick: resume, disabled: busy }, '按同一记录续做')))),
+            run?.mode!=='material-question'&&run?.id && !running && ['failed', 'cancelled'].includes(run.status) && h('button', { type: 'button', onClick: resume, disabled: busy }, '按同一记录续做')))),
       run && h('section', { className: 'jr-panel', 'data-research-run': '' },
         h('h2', null, '当前任务'),
-        h('p', { role: 'status' }, '状态：' + (statusLabels[run.status] ?? run.status) + ' · runId ' + run.id + (run.rrId ? ' · 记录 ' + run.rrId : '')),
-        run.stream&&h(props.ProvisionalStream||ProvisionalStream,{key:run.stream.turnId,stream:run.stream}),
-        !['running','stopping'].includes(run.status)&&h(props.LawReviewPanel||LawReviewPanel,{key:run.id,run,setRun,setError}),
+        h('p', { role: 'status' }, '状态：' + (run.mode==='material-question'&&run.status==='succeeded'?'已交付 · 待律师复核':statusLabels[run.status] ?? run.status) + ' · runId ' + run.id + (run.rrId ? ' · 记录 ' + run.rrId : '')),
+        run.mode==='material-question'&&h('article',null,
+          h('h3',null,run.plan.mode+' · '+run.request),
+          h('p',null,run.notice||run.error||'仅核对引用格式、范围与来源，语义和金额未核验。'),
+          run.plan.options?.map(d=>h('p',{key:d.id},d.title)),
+          run.lawCandidates&&h('p',null,'法库目录候选（未核条文）：'+(run.lawCandidates.map(l=>l.title).join('、')||'无匹配')),
+          run.envelope?.decision&&h('div',null,
+            h('strong',null,({supported:'有材料支持（待核）',unrelated:'无关',insufficient:'资料不足'})[run.envelope.decision]),
+            h('p',null,run.envelope.reason+' · 严格输出 '+run.envelope.strict),
+            h('pre',null,run.envelope.answer),
+            run.envelope.contexts.map((c,i)=>h('details',{key:i},h('summary',null,'资料'+(i+1)+' · '+c.name+' v'+c.revision+' 第'+c.page_no+'页 '+c.span.join('–')),h('pre',null,c.quote))),
+            h('pre',null,run.envelope.collaboration.appendix))),
+        run.stream&&!(run.mode==='material-question'&&run.envelope?.decision)&&h(props.ProvisionalStream||ProvisionalStream,{key:run.stream.turnId,stream:run.stream}),
+        run.mode!=='material-question'&&!['running','stopping'].includes(run.status)&&h(props.LawReviewPanel||LawReviewPanel,{key:run.id,run,setRun,setError}),
         run.reportDocId && h('p', null, '报告已写入文书：' + run.reportDocId),
         run.scope && h('p', { className: 'jr-muted' }, '本次范围（已冻结）：'
           + ['caseMaterials: ' + (run.scope.caseMaterials ? '开' : '关'), 'localKnowledge: ' + (run.scope.localKnowledge ? '开' : '关'), 'web: ' + (run.scope.web ? '开' : '关'),

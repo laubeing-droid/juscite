@@ -20,7 +20,8 @@
  * 与笔记变更历史，并按调用方注入的 patchResearchNotes 投影笔记到 rr。
  */
 
-import { randomUUID } from 'node:crypto'
+import {loadHistory} from './review-context.js'
+import {createHash, randomUUID} from 'node:crypto'
 import {
   closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
   realpathSync, renameSync, unlinkSync, writeFileSync,
@@ -170,6 +171,25 @@ export function createResearchRecordStore({ dataDir, patchResearchNotes } = {}) 
 
     /** A0308 appendResearchEvent：input 为 object 时同步存完整原 JSON 字符串
      *（raw），图片附件只存 ID。工具保存失败向上抛（调用方记 recordError 门槛）。 */
+    readConversationHistory(caseId,conversationId,rrId,thread) {
+      const directory=recordDirectory(root,rrId)
+      if(!caseId||thread.id!==conversationId||thread.caseId!==caseId||load(join(directory,'request.json')).caseId!==caseId)
+        throw new Error('材料问答会话与案件不匹配')
+      const commits=new Map(eventsOf(directory).filter(e=>e.tool==='material-answer'&&
+        e.output.caseId===caseId&&e.output.threadId===conversationId).map(e=>[e.output.turnId,e]))
+      const pairs=[]
+      for(const turn of thread.turns){
+        const entry=commits.get(turn.id)
+        if(!entry||turn.threadId!==conversationId||turn.status!=='completed'||turn.background)continue
+        const user=turn.items.find(i=>i.kind==='user_message'&&!i.background)
+        const assistant=turn.items.findLast(i=>i.kind==='assistant_text')
+        if(!user?.text||!assistant?.text)continue
+        if(createHash('sha256').update(user.text).digest('hex')!==entry.input.promptDigest||assistant.text!==entry.output.raw)
+          throw new Error('材料问答历史正文已变化，请新建会话')
+        pairs.push({turnId:turn.id,user:entry.input.question,assistant:entry.output.answer,sources:entry.output.sources})
+      }
+      return loadHistory(caseId,conversationId,pairs)
+    },
     appendReviewRecord({rrId,node,input,...result}) {
       return this.appendResearchEvent(rrId,{tool:'law-review/'+node,input,output:result})
     },

@@ -77,6 +77,44 @@ def citation_extract(request):
 
 def main():
     request = json.load(sys.stdin)
+    mode = request.get("mode")
+    if mode in ("validate_review_answer", "parse_answerability", "validate_grounding", "build_collaboration"):
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent / "upstream"))
+            from vendor-registry.review_contract import validate_review_answer
+            from vendor-registry.answerability import parse_decision
+            from vendor-registry.review_collaboration import (
+                build_collaboration, review_appendix, validate_grounding, source_reference,
+            )
+            contexts = request["contexts"]
+            if mode == "validate_review_answer":
+                result = validate_review_answer(request["answer"], contexts)
+            elif mode == "parse_answerability":
+                result = parse_decision(request["content"], contexts, question=request["question"])
+                result["amount_calculations_checked"] = False
+                result["lawyer_review_required"] = True
+                if result["decision"] != "supported":
+                    result["rejection"] = "SourceRejection"
+            elif mode == "validate_grounding":
+                output = request["output"]
+                validate_grounding(output, contexts)
+                result = {"bound": "grounding_version" in output,
+                          "references": [source_reference(contexts, i + 1) for i in range(len(contexts))]}
+            else:
+                specialists = request.get("specialists")
+                if specialists is None:
+                    from vendor-registry import review_agents
+                    # This worker handles one request. Reuse the rule agents with versioned citations.
+                    review_agents.source_reference = source_reference
+                    specialists = {name: agent().run(request["question"], contexts) for name, agent in (
+                        ("facts", review_agents.FactAgent), ("evidence", review_agents.EvidenceAgent),
+                        ("contradiction", review_agents.ContradictionAgent))}
+                result = build_collaboration(contexts, specialists)
+                result["appendix"] = review_appendix(result)
+            return {"ok": True, "result": result}
+        except Exception as exc:
+            return {"ok": False, "code": "review_contract_invalid",
+                    "message": f"引用契约校验失败 {type(exc).__name__}: {exc}"}
     if request.get('mode') == 'law-review':
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from upstream.vendor-registry.review_agents import LawReviewCoordinator

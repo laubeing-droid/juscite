@@ -3415,3 +3415,6 @@ SOFTWARE.
 ## P13-W09 · 沙箱命令和目录授权
 
 doc-bridge af35c33d57f2（AGPL-3.0）。以原生监督协议和目录身份规则为依据改写，详见 workspace/upstream/doc-bridge/SOURCE.md 与 LICENSE.txt。workspace/commands.js 通过现 DSH 审批和真实案件路径接入，不引入宿主全权回落。实际原生交付与隔离验证归 A1100，不能凭模拟回执宣称操作系统隔离已验证。
+
+### P05-W18 材料问答与引用交接
+vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370，MIT。复制与改写的文件、导入闭包、JS 路由和上下文移植见 workspace/upstream/vendor-registry/SOURCE.md，许可原件见同目录 LICENSE.txt。
