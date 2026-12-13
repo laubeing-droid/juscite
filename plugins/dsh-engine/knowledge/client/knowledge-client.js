@@ -79,19 +79,187 @@ function normalizeQuoteText(text) {
   return out;
 }
 
-// plugins/dsh-engine/knowledge/client/research-panel.tsx
+// plugins/dsh-engine/knowledge/client/ima-panel.tsx
 var import_react = require("react");
 var import_jsx_runtime = require("react/jsx-runtime");
+function ImaPanel({ api: api2, threadId }) {
+  const [available, ready] = (0, import_react.useState)(false), [sources, show] = (0, import_react.useState)([]), [ids, select] = (0, import_react.useState)([]);
+  const [question, edit] = (0, import_react.useState)(""), [review, setReview] = (0, import_react.useState)(null), [job, update] = (0, import_react.useState)(null);
+  const [busy, wait] = (0, import_react.useState)(false), [error, notice] = (0, import_react.useState)(""), [now, tick] = (0, import_react.useState)(Date.now());
+  const live = (0, import_react.useRef)(true);
+  (0, import_react.useEffect)(() => {
+    live.current = true;
+    if (threadId) api2("/ima/sources", { threadId }).then((result) => {
+      if (live.current) ready(result.available === true);
+    }, () => ready(false));
+    return () => {
+      live.current = false;
+    };
+  }, [threadId]);
+  const run = async (fn) => {
+    wait(true);
+    notice("");
+    try {
+      const apply = await fn();
+      if (live.current) apply();
+    } catch (e) {
+      if (live.current) {
+        show([]);
+        select([]);
+        setReview(null);
+        update(null);
+        notice(e.message);
+      }
+    } finally {
+      if (live.current) wait(false);
+    }
+  };
+  (0, import_react.useEffect)(() => {
+    if (job?.state !== "running") return;
+    let active = true;
+    const poll = setTimeout(async () => {
+      try {
+        const value = await api2("/ima/research", { threadId, requestId: job.requestId, op: "status" });
+        if (active) {
+          tick(Date.now());
+          update(value);
+        }
+      } catch (e) {
+        if (active) {
+          notice(e.message);
+          update(null);
+          show([]);
+          select([]);
+        }
+      }
+    }, 700);
+    return () => {
+      active = false;
+      clearTimeout(poll);
+    };
+  }, [job]);
+  if (!available) return null;
+  const action = (op, body) => api2("/ima/research", { threadId, op, selected: true, ...body });
+  const clear = () => {
+    setReview(null);
+    update(null);
+  };
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { className: "kb-study", "data-ima-source": "", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: "\u53EF\u9009\u8D44\u6599\u6E90 \xB7 IMA" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u9ED8\u8BA4\u4EC5\u68C0\u7D22\u672C\u5730\u3002\u8BFB\u53D6\u4E91\u7AEF\u6388\u6743\u76EE\u5F55\u540E\uFF0C\u9009\u5E93\u5E76\u6838\u5BF9\u672C\u6B21\u7EAF\u6587\u672C\u3002\u4E0D\u4F1A\u9644\u5E26\u6587\u6863\u6216\u5BF9\u8BDD\u3002" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: busy || job?.state === "running", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(async () => {
+        const data = await api2("/ima/sources", { threadId, selected: true, confirm: true });
+        return () => {
+          clear();
+          show(data.sources);
+          select([]);
+          notice(data.reason || (!data.sources.length ? "\u65E0\u6388\u6743\u8D44\u6599\u5E93" : ""));
+        };
+      }), children: "\u9009\u62E9 IMA \u5E76\u8BFB\u53D6\u6388\u6743\u76EE\u5F55" }),
+      sources.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "checkbox", checked: ids.includes(row.id), onChange: (e) => {
+          clear();
+          select(e.target.checked ? [...ids, row.id] : ids.filter((v) => v !== row.id));
+        } }),
+        row.name,
+        " \xB7 ",
+        row.description
+      ] }, row.id)),
+      sources.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+          "\u672C\u6B21\u7EAF\u6587\u672C\u95EE\u9898",
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { value: question, onChange: (e) => {
+            clear();
+            edit(e.target.value);
+          } })
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !question.trim() || !ids.length, onClick: () => run(async () => {
+          const requestId = crypto.randomUUID();
+          const result = await action("preview", { requestId, question, libraryIds: ids });
+          return () => {
+            update(null);
+            setReview({ ...result, requestId });
+          };
+        }), children: "\u9884\u89C8\u672C\u6B21\u53D1\u9001\u5185\u5BB9" })
+      ] }),
+      review && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: review.ready ? "\u8BF7\u518D\u6B21\u6838\u5BF9\u8131\u654F\u5185\u5BB9" : "\u81EA\u52A8\u8131\u654F\u672A\u5C31\u7EEA\uFF0C\u8BF7\u9010\u5B57\u68C0\u67E5\u540E\u518D\u786E\u8BA4" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: review.question }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: sources.filter((s) => review.selected.includes(s.id)).map((s) => s.name).join("\uFF0C") || "\u76EE\u5F55\u65E0\u5339\u914D\uFF0C\u5C06\u4EC5\u67E5\u672C\u5730" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(async () => {
+          const result = await action("start", { requestId: review.requestId, token: review.token, confirm: true });
+          return () => {
+            tick(Date.now());
+            update(result);
+            setReview(null);
+          };
+        }), children: review.selected.length ? "\u786E\u8BA4\u4EC5\u53D1\u9001\u672C\u95EE\u9898\u4E00\u6B21\uFF08\u6700\u591A 210 \u79D2\uFF09" : "\u4EC5\u67E5\u672C\u5730" })
+      ] })
+    ] }),
+    job?.state === "running" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        "\u5269\u4F59 ",
+        Math.max(0, Math.ceil((job.deadlineAt - now) / 1e3)),
+        " \u79D2"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(async () => {
+        const value = await action("cancel", { requestId: job.requestId });
+        return () => update(value);
+      }), children: "\u672C\u5730\u53D6\u6D88" })
+    ] }),
+    job?.state === "cancelled" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u672C\u5730\u5DF2\u53D6\u6D88\uFF0C\u8FDC\u7AEF\u672A\u786E\u8BA4" }),
+    job?.state === "completed" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", { children: "\u4E91\u7AEF\u56DE\u7B54" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: job.answer }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h4", { children: [
+        "\u539F\u8FD4\u56DE\u51FA\u5904 \xB7 ",
+        job.verification
+      ] }),
+      job.references.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        r.title,
+        " \xB7 ",
+        r.libraryId,
+        " \xB7 ",
+        r.location
+      ] }, i))
+    ] }),
+    job?.error && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      "\u4E91\u67E5\u8BE2\u672A\u5B8C\u6210 \xB7 ",
+      job.error
+    ] }),
+    job?.local && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", { children: "\u672C\u5730\u77E5\u8BC6\u5E93\u7ED3\u679C" }),
+      job.local.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [
+        row.name,
+        " \xB7 ",
+        row.state,
+        row.hits.map((hit, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("pre", { children: [
+          hit.title,
+          " ",
+          hit.path,
+          " ",
+          hit.snippet
+        ] }, i))
+      ] }, row.wiki_id))
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: busy ? "\u5904\u7406\u4E2D\u2026" : error })
+  ] });
+}
+
+// plugins/dsh-engine/knowledge/client/research-panel.tsx
+var import_react2 = require("react");
+var import_jsx_runtime2 = require("react/jsx-runtime");
 var labels = { review: "\u5F85\u5BA1\u9605", pending: "\u672C\u6B65\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u7EE7\u7EED", running: "\u63A8\u7406\u4E2D", interrupted: "\u5DF2\u4E2D\u65AD", cancelled: "\u5DF2\u53D6\u6D88", exhausted: "\u9884\u7B97\u8017\u5C3D\uFF0C\u672A\u5B8C\u6210", completed: "\u5DF2\u5B8C\u6210", failed: "\u672C\u6B65\u5931\u8D25\uFF0C\u53EF\u6838\u67E5\u540E\u6062\u590D" };
 var done = ["completed", "cancelled", "exhausted"];
 function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, activeThreadId }) {
-  const [caseId, changeCase] = (0, import_react.useState)(initialCase || ""), [items, setItems] = (0, import_react.useState)([]), [recent, setRecent] = (0, import_react.useState)([]);
-  const [sources, select] = (0, import_react.useState)([]), [question, ask] = (0, import_react.useState)(""), [model, setModel] = (0, import_react.useState)("");
-  const [asOf, asAt] = (0, import_react.useState)(""), [stance, setStance] = (0, import_react.useState)(""), [limit, budget] = (0, import_react.useState)(3);
-  const [task, update] = (0, import_react.useState)(null), [lookup, show] = (0, import_react.useState)(null), [original, view] = (0, import_react.useState)(null);
-  const [busy, pending] = (0, import_react.useState)(false), [message, error] = (0, import_react.useState)(""), [checked, confirm] = (0, import_react.useState)(false);
-  const sequence = (0, import_react.useRef)(0);
-  (0, import_react.useEffect)(() => () => {
+  const [caseId, changeCase] = (0, import_react2.useState)(initialCase || ""), [items, setItems] = (0, import_react2.useState)([]), [recent, setRecent] = (0, import_react2.useState)([]);
+  const [sources, select] = (0, import_react2.useState)([]), [question, ask] = (0, import_react2.useState)(""), [model, setModel] = (0, import_react2.useState)("");
+  const [asOf, asAt] = (0, import_react2.useState)(""), [stance, setStance] = (0, import_react2.useState)(""), [limit, budget] = (0, import_react2.useState)(3);
+  const [task, update] = (0, import_react2.useState)(null), [lookup, show] = (0, import_react2.useState)(null), [original, view] = (0, import_react2.useState)(null);
+  const [busy, pending] = (0, import_react2.useState)(false), [message, error] = (0, import_react2.useState)(""), [checked, confirm] = (0, import_react2.useState)(false);
+  const sequence = (0, import_react2.useRef)(0);
+  (0, import_react2.useEffect)(() => () => {
     sequence.current++;
   }, []);
   const request = (action, args) => api2("/research/" + action, { caseId, ...args });
@@ -165,11 +333,11 @@ function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, acti
       };
     });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { className: "kb-study", children: [
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: "\u6DF1\u5EA6\u7814\u7A76\u4E0E\u6D3E\u751F\u68C0\u7D22" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { className: "kb-study", children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("summary", { children: "\u6DF1\u5EA6\u7814\u7A76\u4E0E\u6D3E\u751F\u68C0\u7D22" }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
       "\u6848\u4EF6\u7F16\u53F7",
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: caseId, disabled: busy, onChange: (e) => {
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { value: caseId, disabled: busy, onChange: (e) => {
         changeCase(e.target.value);
         setItems([]);
         setRecent([]);
@@ -182,16 +350,16 @@ function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, acti
         setStance("");
       } })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !caseId || busy, onClick: refresh, children: "\u52A0\u8F7D\u6750\u6599\u548C\u8FD1\u671F\u4EFB\u52A1" }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { children: recent.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { disabled: busy, onClick: () => get(row.id), children: [
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !caseId || busy, onClick: refresh, children: "\u52A0\u8F7D\u6750\u6599\u548C\u8FD1\u671F\u4EFB\u52A1" }),
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("div", { children: recent.map((row) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { disabled: busy, onClick: () => get(row.id), children: [
       new Date(row.updated).toLocaleString(),
       " \xB7 ",
       row.id.slice(0, 8)
     ] }, row.id)) }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: busy, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: "\u4EC5\u4F7F\u7528\u660E\u786E\u52FE\u9009\u7684\u539F\u4EF6" }),
-      items.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "checkbox", checked: sources.includes(row), onChange: (e) => {
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("fieldset", { disabled: busy, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("legend", { children: "\u4EC5\u4F7F\u7528\u660E\u786E\u52FE\u9009\u7684\u539F\u4EF6" }),
+      items.map((row) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "checkbox", checked: sources.includes(row), onChange: (e) => {
           select(e.target.checked ? [...sources, row] : sources.filter((s) => s !== row));
           show(null);
           view(null);
@@ -204,30 +372,30 @@ function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, acti
         " \xB7 ",
         row.documentId.slice(-8)
       ] }, row.documentId)),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
         "\u7814\u7A76\u95EE\u9898\u6216\u68C0\u7D22\u8BCD",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { value: question, onChange: (e) => ask(e.target.value) })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("textarea", { value: question, onChange: (e) => ask(e.target.value) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
         "\u7ACB\u573A",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: stance, onChange: (e) => setStance(e.target.value) })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { value: stance, onChange: (e) => setStance(e.target.value) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
         "\u6838\u5BF9\u65F6\u70B9",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: asOf, onChange: (e) => asAt(e.target.value) })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { value: asOf, onChange: (e) => asAt(e.target.value) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
         "\u6A21\u578B ID",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { value: model, onChange: (e) => setModel(e.target.value) })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { value: model, onChange: (e) => setModel(e.target.value) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
         "\u7814\u7A76\u8C03\u7528\u4E0A\u9650",
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "number", min: "1", max: "20", value: limit, onChange: (e) => budget(+e.target.value) })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "number", min: "1", max: "20", value: limit, onChange: (e) => budget(+e.target.value) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !sources.length || !question.trim(), onClick: () => start("research"), children: "\u62DF\u8BA2\u7814\u7A76\u4EFB\u52A1" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: sources.length !== 1, onClick: () => start("overview"), children: "\u751F\u6210\u5C42\u7EA7\u6982\u89C8" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: sources.length !== 1, onClick: () => start("graph"), children: "\u63D0\u53D6\u5019\u9009\u5173\u8054" }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !sources.length, onClick: () => invoke(async () => {
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !sources.length || !question.trim(), onClick: () => start("research"), children: "\u62DF\u8BA2\u7814\u7A76\u4EFB\u52A1" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: sources.length !== 1, onClick: () => start("overview"), children: "\u751F\u6210\u5C42\u7EA7\u6982\u89C8" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: sources.length !== 1, onClick: () => start("graph"), children: "\u63D0\u53D6\u5019\u9009\u5173\u8054" }),
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !sources.length, onClick: () => invoke(async () => {
         const result = await request("status", { op: "lookup", sources, query: question });
         return () => {
           show(result);
@@ -235,8 +403,8 @@ function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, acti
         };
       }), children: "\u6253\u5F00\u5C42\u7EA7\u6982\u89C8\u4E0E\u539F\u6587\u68C0\u7D22" })
     ] }),
-    task && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+    task && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         task.id,
         " \xB7 ",
         labels[task.state],
@@ -250,112 +418,112 @@ function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, acti
         task.remaining,
         " \u6B21"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: task.pin?.map((d) => d.title + " \xB7 " + (d.wiki_id || d.documentId) + " \xB7 " + d.revision).join("\uFF0C") }),
-      task.estimate && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: task.pin?.map((d) => d.title + " \xB7 " + (d.wiki_id || d.documentId) + " \xB7 " + d.revision).join("\uFF0C") }),
+      task.estimate && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         "\u9884\u8BA1\u5206\u7EC4 ",
         task.estimate.groups,
         "\uFF0C\u672C\u5C42\u6700\u591A\u4E24\u7EC4\u540C\u65F6\u6267\u884C\u3002\u6982\u89C8\u53EF\u80FD\u53EA\u8BFB\u6BCF\u5757\u5F00\u5934\u3002"
       ] }),
-      task.question && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      task.question && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         task.question,
         " \xB7 ",
         task.stance,
         " \xB7 ",
         task.asOf
       ] }),
-      task.plan && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      task.plan && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         "\u8BA1\u5212 ",
         task.plan
       ] }),
-      task.notes && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      task.notes && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         "\u79C1\u6709\u7B14\u8BB0 ",
         task.notes
       ] }),
-      task.log && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+      task.log && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
           "\u68C0\u7D22\u548C\u539F\u4EF6\u8BFB\u53D6 ",
           task.log.length,
           " \u6B21"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: JSON.stringify(task.log, null, 2) })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("pre", { children: JSON.stringify(task.log, null, 2) })
       ] }),
-      task.preview && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: busy, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: "\u6838\u5BF9\u672C\u6B65\u5168\u90E8\u53D1\u9001\u5185\u5BB9" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: JSON.stringify(task.preview.messages, null, 2) }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "checkbox", checked, onChange: (e) => confirm(e.target.checked) }),
+      task.preview && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("fieldset", { disabled: busy, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("legend", { children: "\u6838\u5BF9\u672C\u6B65\u5168\u90E8\u53D1\u9001\u5185\u5BB9" }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("pre", { children: JSON.stringify(task.preview.messages, null, 2) }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "checkbox", checked, onChange: (e) => confirm(e.target.checked) }),
           "\u5DF2\u9010\u9879\u68C0\u67E5\u8131\u654F\u5185\u5BB9\uFF0C\u540C\u610F\u672C\u6B21\u53D1\u9001"
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !checked, onClick: () => operate("resume", { id: task.id, token: task.preview.token, confirm: true }), children: "\u6267\u884C\u672C\u6B65" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !checked || !activeThreadId, onClick: () => operate("resume", { id: task.id, token: task.preview.token, threadId: activeThreadId, arm: true }), children: "\u6388\u6743\u5F53\u524D\u4F1A\u8BDD\u5DE5\u5177\u6267\u884C\u672C\u6B65" })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !checked, onClick: () => operate("resume", { id: task.id, token: task.preview.token, confirm: true }), children: "\u6267\u884C\u672C\u6B65" }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !checked || !activeThreadId, onClick: () => operate("resume", { id: task.id, token: task.preview.token, threadId: activeThreadId, arm: true }), children: "\u6388\u6743\u5F53\u524D\u4F1A\u8BDD\u5DE5\u5177\u6267\u884C\u672C\u6B65" })
       ] }),
-      !done.includes(task.state) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: busy, onClick: () => operate("resume", { id: task.id }), children: "\u6062\u590D\u5E76\u9884\u89C8\u4E0B\u4E00\u6B65" }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => operate("cancel", { id: task.id }), children: "\u53D6\u6D88\u4EFB\u52A1" })
+      !done.includes(task.state) && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: busy, onClick: () => operate("resume", { id: task.id }), children: "\u6062\u590D\u5E76\u9884\u89C8\u4E0B\u4E00\u6B65" }),
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => operate("cancel", { id: task.id }), children: "\u53D6\u6D88\u4EFB\u52A1" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: busy, onClick: () => get(task.id), children: "\u5237\u65B0\u4EFB\u52A1" }),
-      task.report && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("pre", { children: task.report.body }),
-        task.report.references.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => detail(r.id, task.id, r.quote), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: busy, onClick: () => get(task.id), children: "\u5237\u65B0\u4EFB\u52A1" }),
+      task.report && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)(import_jsx_runtime2.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("pre", { children: task.report.body }),
+        task.report.references.map((r, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { onClick: () => detail(r.id, task.id, r.quote), children: [
           "\u56DE\u770B\u811A\u6CE8 ",
           i + 1
         ] }, i)),
-        task.state === "completed" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: busy, onClick: download, children: "\u4E0B\u8F7D\u7814\u7A76\u62A5\u544A" })
+        task.state === "completed" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: busy, onClick: download, children: "\u4E0B\u8F7D\u7814\u7A76\u62A5\u544A" })
       ] })
     ] }),
-    lookup && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+    lookup && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         lookup.priority === "original" ? "\u539F\u6587\u4F18\u5148" : "\u6982\u89C8\u8F85\u52A9",
         " \xB7 \u5173\u7CFB\u548C\u6458\u8981\u4EC5\u4F5C\u7EBF\u7D22"
       ] }),
-      lookup.errors.map((e, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+      lookup.errors.map((e, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         e.code,
         " \xB7 \u53EF\u9009\u4E2D\u6765\u6E90\u91CD\u65B0\u751F\u6210"
       ] }, i)),
-      lookup.hits.map((h3) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+      lookup.hits.map((h3) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
           h3.title,
           " \xB7 ",
           h3.content.slice(0, 70)
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => detail(h3.id), children: "\u67E5\u770B\u539F\u6BB5" })
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => detail(h3.id), children: "\u67E5\u770B\u539F\u6BB5" })
       ] }, h3.id)),
-      lookup.tree.map((n) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+      lookup.tree.map((n) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
           "\u7B2C ",
           n.level,
           " \u5C42 \xB7 ",
           n.summary
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: n.ranges.map((r) => r.id + " \u8BFB\u53D6 " + r.end + "/" + r.total + (r.truncated ? "\uFF08\u622A\u65AD\uFF09" : "")).join("\uFF1B") }),
-        n.sourceChunkIds.map((id) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => detail(id), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: n.ranges.map((r) => r.id + " \u8BFB\u53D6 " + r.end + "/" + r.total + (r.truncated ? "\uFF08\u622A\u65AD\uFF09" : "")).join("\uFF1B") }),
+        n.sourceChunkIds.map((id) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { onClick: () => detail(id), children: [
           "\u56DE\u67E5 ",
           id
         ] }, id))
       ] }, n.id)),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", { children: "\u5019\u9009\u5173\u8054 \xB7 \u539F\u6BB5\u5171\u73B0" }),
-      lookup.svg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", { alt: "\u672A\u6838\u5B9E\u7684\u5171\u73B0\u5173\u7CFB\u56FE", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(lookup.svg) }),
-      lookup.graphCitationChains.map((chain, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("h4", { children: "\u5019\u9009\u5173\u8054 \xB7 \u539F\u6BB5\u5171\u73B0" }),
+      lookup.svg && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("img", { alt: "\u672A\u6838\u5B9E\u7684\u5171\u73B0\u5173\u7CFB\u56FE", src: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(lookup.svg) }),
+      lookup.graphCitationChains.map((chain, i) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
           chain.length,
           " \u8DF3\u6765\u6E90\u7EBF\u7D22"
         ] }),
-        chain.map((s, j) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        chain.map((s, j) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
           s.from,
           " \u2192 ",
           s.to,
           " \xB7 ",
           s.caution ? "\u542B\u5426\u8BA4\u6216\u5F15\u8FF0\uFF0C\u4E0D\u80FD\u8BA4\u5B9A\u5173\u7CFB" : "\u5171\u73B0\u5019\u9009",
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => detail(s.chunkId), children: "\u56DE\u67E5\u539F\u6BB5" }),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
-            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "checkbox" }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => detail(s.chunkId), children: "\u56DE\u67E5\u539F\u6BB5" }),
+          /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "checkbox" }),
             "\u6211\u5DF2\u6838\u5BF9\u672C\u6BB5\uFF08\u4EC5\u672C\u9875\uFF0C\u4E0D\u5199\u6848\u4EF6\u4E8B\u5B9E\uFF09"
           ] })
         ] }, j))
       ] }, chain.map((s) => s.chunkId).join() + i))
     ] }),
-    original && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+    original && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
         original.title,
         " \xB7 \u7248\u672C ",
         original.revision,
@@ -364,19 +532,19 @@ function ResearchPanel({ api: api2, initialCase, verifyQuote: verifyQuote2, acti
         " ",
         original.match
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("pre", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("pre", { children: [
         JSON.stringify(original.position),
         "\n",
         original.content
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: busy ? "\u5904\u7406\u4E2D\u2026" : message })
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { role: "status", children: busy ? "\u5904\u7406\u4E2D\u2026" : message })
   ] });
 }
 
 // plugins/dsh-engine/knowledge/client/source-manager.tsx
-var import_react2 = require("react");
-var import_jsx_runtime2 = require("react/jsx-runtime");
+var import_react3 = require("react");
+var import_jsx_runtime3 = require("react/jsx-runtime");
 var stateLabel = { idle: "\u672A\u5F00\u542F", closed: "\u5DF2\u5173\u95ED", unavailable: "\u4E0D\u53EF\u7528", interrupted: "\u4E2D\u65AD\uFF0C\u9700\u7EED\u626B", evicted: "\u5DF2\u8BA9\u51FA\u76D1\u542C\u540D\u989D", complete: "\u5B8C\u6574\u626B\u63CF", running: "\u626B\u63CF\u4E2D", partial: "\u626B\u63CF\u4E0D\u5B8C\u6574", failed: "\u5931\u8D25", disabled: "\u4E0D\u7EB3\u5165\u4E8B\u5B9E\u6E90", unsupported: "\u683C\u5F0F\u4E0D\u652F\u6301", degraded: "\u90E8\u5206\u53EF\u7528", ready: "\u53EF\u7528" };
 var reasonLabel = { model_missing: "\u5411\u91CF\u6A21\u578B\u672A\u5B89\u88C5\uFF0C\u5F85\u7D22\u5F15", embedding_failed: "\u5411\u91CF\u751F\u6210\u5931\u8D25", parse_failed: "\u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u8F6C\u6362\u683C\u5F0F", empty: "\u7A7A\u6587\u6863", needsOCR: "OCR \u5F85\u5904\u7406", encrypted: "\u8BF7\u5148\u89E3\u5BC6", missingCachedValue: "\u90E8\u5206\u516C\u5F0F\u7F3A\u5C11\u7F13\u5B58\u503C", video_selection_required: "\u8BF7\u5728\u89C6\u9891\u9875\u660E\u786E\u9009\u53D6", scan_file_limit: "\u6587\u4EF6\u8FC7\u5927", ENOSPC: "\u78C1\u76D8\u7A7A\u95F4\u4E0D\u8DB3" };
 function dataUrl(file) {
@@ -388,21 +556,21 @@ function dataUrl(file) {
   });
 }
 function SourceManager({ api: api2, initialCase, wiki }) {
-  const [entry, setEntry] = (0, import_react2.useState)(initialCase || ""), [caseId, setCase] = (0, import_react2.useState)("");
-  const [kind, setKind] = (0, import_react2.useState)("original"), [files, setFiles] = (0, import_react2.useState)([]), [replace, setReplace] = (0, import_react2.useState)(null);
-  const [jurisdiction, setJurisdiction] = (0, import_react2.useState)(""), [version, setVersion] = (0, import_react2.useState)("");
-  const [scan, setScan] = (0, import_react2.useState)(null), [status, setStatus] = (0, import_react2.useState)(null), [hits, setHits] = (0, import_react2.useState)([]);
-  const [text, setText] = (0, import_react2.useState)(""), [message, setMessage] = (0, import_react2.useState)(""), [busy, setBusy] = (0, import_react2.useState)(false), [filtered, setFiltered] = (0, import_react2.useState)(false);
-  const mounted = (0, import_react2.useRef)(true), serial = (0, import_react2.useRef)(0);
+  const [entry, setEntry] = (0, import_react3.useState)(initialCase || ""), [caseId, setCase] = (0, import_react3.useState)("");
+  const [kind, setKind] = (0, import_react3.useState)("original"), [files, setFiles] = (0, import_react3.useState)([]), [replace, setReplace] = (0, import_react3.useState)(null);
+  const [jurisdiction, setJurisdiction] = (0, import_react3.useState)(""), [version, setVersion] = (0, import_react3.useState)("");
+  const [scan, setScan] = (0, import_react3.useState)(null), [status, setStatus] = (0, import_react3.useState)(null), [hits, setHits] = (0, import_react3.useState)([]);
+  const [text, setText] = (0, import_react3.useState)(""), [message, setMessage] = (0, import_react3.useState)(""), [busy, setBusy] = (0, import_react3.useState)(false), [filtered, setFiltered] = (0, import_react3.useState)(false);
+  const mounted = (0, import_react3.useRef)(true), serial = (0, import_react3.useRef)(0);
   const request = (action, extra = {}) => api2("/sources", { caseId, wiki_id: wiki || void 0, action, ...extra });
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       serial.current++;
     };
   }, []);
-  (0, import_react2.useEffect)(() => {
+  (0, import_react3.useEffect)(() => {
     setStatus(null);
     setHits([]);
     setScan(null);
@@ -502,86 +670,86 @@ function SourceManager({ api: api2, initialCase, wiki }) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
   });
-  return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { "data-kb-sources": "", style: { paddingBlock: 8, overflowWrap: "anywhere" }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("summary", { children: "\u6848\u4EF6\u539F\u4EF6\u4E0E\u76EE\u5F55\u5DE1\u68C0" }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: "\u4EC5\u7D22\u5F15\u6240\u9009\u6848\u4EF6\u7684\u539F\u6587\u3002\u77E5\u8BC6\u5E93\u5F52\u7EB3\u987B\u53E6\u884C\u6838\u5BF9\uFF0C\u672A\u547D\u4E2D\u4E0D\u80FD\u8BC1\u660E\u6750\u6599\u4E0D\u5B58\u5728\u3002" }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { "aria-label": "\u539F\u4EF6\u6848\u4EF6\u7F16\u53F7", value: entry, onChange: (e) => setEntry(e.target.value) }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !entry.trim() || busy, onClick: () => setCase(entry.trim()), children: "\u6253\u5F00\u5E76\u76D1\u542C" }),
-    caseId && busy && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => {
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("details", { "data-kb-sources": "", style: { paddingBlock: 8, overflowWrap: "anywhere" }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("summary", { children: "\u6848\u4EF6\u539F\u4EF6\u4E0E\u76EE\u5F55\u5DE1\u68C0" }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { children: "\u4EC5\u7D22\u5F15\u6240\u9009\u6848\u4EF6\u7684\u539F\u6587\u3002\u77E5\u8BC6\u5E93\u5F52\u7EB3\u987B\u53E6\u884C\u6838\u5BF9\uFF0C\u672A\u547D\u4E2D\u4E0D\u80FD\u8BC1\u660E\u6750\u6599\u4E0D\u5B58\u5728\u3002" }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { "aria-label": "\u539F\u4EF6\u6848\u4EF6\u7F16\u53F7", value: entry, onChange: (e) => setEntry(e.target.value) }),
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { disabled: !entry.trim() || busy, onClick: () => setCase(entry.trim()), children: "\u6253\u5F00\u5E76\u76D1\u542C" }),
+    caseId && busy && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => {
       serial.current++;
       setCase("");
       setBusy(false);
     }, children: "\u505C\u6B62\u672C\u6848\u5DE1\u68C0\u5E76\u5173\u95ED" }),
-    caseId && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("fieldset", { disabled: busy, style: { minWidth: 0 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("legend", { children: [
+    caseId && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("fieldset", { disabled: busy, style: { minWidth: 0 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("legend", { children: [
         "\u5F53\u524D\u6848\u4EF6 ",
         caseId
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => setCase(""), children: "\u5173\u95ED\u672C\u6848" }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => perform(() => request("scan").then(() => "")), children: "\u91CD\u65B0\u626B\u63CF" }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => setCase(""), children: "\u5173\u95ED\u672C\u6848" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => perform(() => request("scan").then(() => "")), children: "\u91CD\u65B0\u626B\u63CF" }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         stateLabel[scan?.state],
         " \xB7 ",
         scan?.watching ? "\u76D1\u542C\u4E2D" : "\u672A\u76D1\u542C",
         scan?.state !== "complete" && " \xB7 \u672A\u786E\u8BA4\u540C\u6B65\uFF0C\u4FDD\u7559\u539F\u7D22\u5F15"
       ] }),
-      scan?.issues.map((i, n) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+      scan?.issues.map((i, n) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         i.path,
         " ",
         i.code
       ] }, n)),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("summary", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("summary", { children: [
           "\u76EE\u5F55\u6587\u4EF6 ",
           scan?.files.length || 0
         ] }),
-        scan?.files.map((item) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+        scan?.files.map((item) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
           item.path,
           " \xB7 ",
           stateLabel[item.state],
           " ",
           reasonLabel[item.reason] || item.reason,
-          item.state === "failed" && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => retry(item.id), children: "\u91CD\u8BD5" })
+          item.state === "failed" && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => retry(item.id), children: "\u91CD\u8BD5" })
         ] }, item.id))
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("select", { "aria-label": "\u6765\u6E90\u7C7B\u522B", value: replace?.source_kind || kind, disabled: !!replace, onChange: (e) => setKind(e.target.value), children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "original", children: "\u539F\u6587\u6750\u6599" }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("option", { value: "deliverable", children: "\u5DF1\u65B9\u6210\u679C\uFF08\u4E0D\u8FDB\u5165\u4E8B\u5B9E\u6E90\uFF09" })
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("select", { "aria-label": "\u6765\u6E90\u7C7B\u522B", value: replace?.source_kind || kind, disabled: !!replace, onChange: (e) => setKind(e.target.value), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "original", children: "\u539F\u6587\u6750\u6599" }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("option", { value: "deliverable", children: "\u5DF1\u65B9\u6210\u679C\uFF08\u4E0D\u8FDB\u5165\u4E8B\u5B9E\u6E90\uFF09" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { "aria-label": "\u6CD5\u57DF", value: jurisdiction, placeholder: "\u6CD5\u57DF\uFF08\u81EA\u8FF0\uFF09", onChange: (e) => setJurisdiction(e.target.value) }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { "aria-label": "\u7248\u672C", value: version, placeholder: "\u7248\u672C\u6216\u65F6\u671F\uFF08\u672A\u6838\uFF09", onChange: (e) => setVersion(e.target.value) })
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { "aria-label": "\u6CD5\u57DF", value: jurisdiction, placeholder: "\u6CD5\u57DF\uFF08\u81EA\u8FF0\uFF09", onChange: (e) => setJurisdiction(e.target.value) }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { "aria-label": "\u7248\u672C", value: version, placeholder: "\u7248\u672C\u6216\u65F6\u671F\uFF08\u672A\u6838\uFF09", onChange: (e) => setVersion(e.target.value) })
       ] }),
-      replace && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+      replace && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         "\u66FF\u6362 ",
         replace.filename,
         " v",
         replace.revision,
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => setReplace(null), children: "\u53D6\u6D88\u66FF\u6362" })
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => setReplace(null), children: "\u53D6\u6D88\u66FF\u6362" })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { children: [
         "\u6587\u4EF6",
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "file", multiple: !replace, onChange: (e) => setFiles(Array.from(e.target.files)) })
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { type: "file", multiple: !replace, onChange: (e) => setFiles(Array.from(e.target.files)) })
       ] }),
-      !replace && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
+      !replace && /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { children: [
         "\u6307\u5B9A\u76EE\u5F55",
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "file", webkitdirectory: "", multiple: true, onChange: (e) => setFiles(Array.from(e.target.files)) })
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { type: "file", webkitdirectory: "", multiple: true, onChange: (e) => setFiles(Array.from(e.target.files)) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { disabled: !files.length || replace && files.length !== 1, onClick: () => perform(upload), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("button", { disabled: !files.length || replace && files.length !== 1, onClick: () => perform(upload), children: [
         "\u767B\u8BB0\u539F\u4EF6\uFF08",
         files.length,
         "\uFF09"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { children: files.map((f) => f.webkitRelativePath || f.name).join("\uFF0C") }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { type: "checkbox", checked: filtered, onChange: (e) => setFiltered(e.target.checked) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { children: files.map((f) => f.webkitRelativePath || f.name).join("\uFF0C") }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { type: "checkbox", checked: filtered, onChange: (e) => setFiltered(e.target.checked) }),
         "\u4EC5\u5931\u8D25"
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         "\u4E0A\u4F20\u6765\u6E90 \xB7 ",
         stateLabel[status?.health] || "\u5C1A\u672A\u53D6\u5F97"
       ] }),
-      status?.items.filter((s) => !filtered || s.state === "failed").map((s) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+      status?.items.filter((s) => !filtered || s.state === "failed").map((s) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("p", { children: [
         s.metadata.path || s.filename,
         " v",
         s.revision,
@@ -592,32 +760,32 @@ function SourceManager({ api: api2, initialCase, wiki }) {
         " ",
         s.metadata.version,
         " \xB7 \u6548\u529B\u672A\u6838",
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("br", {}),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("br", {}),
         stateLabel[s.state],
         " ",
         reasonLabel[s.quality] || s.quality,
         " ",
         reasonLabel[s.reason] || s.reason,
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => download(s.documentId, s.revision), children: "\u67E5\u770B\u539F\u4EF6" }),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => {
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => download(s.documentId, s.revision), children: "\u67E5\u770B\u539F\u4EF6" }),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => {
           setReplace(s);
           setFiles([]);
         }, children: "\u63D0\u4EA4\u65B0\u7248" }),
-        s.retryable && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => retry(s.sourceId), children: "\u91CD\u8BD5" }),
-        s.state === "ready" && s.signature && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { onClick: () => perform(async () => {
+        s.retryable && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => retry(s.sourceId), children: "\u91CD\u8BD5" }),
+        s.state === "ready" && s.signature && /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { onClick: () => perform(async () => {
           const { results } = await request("retry", { sourceId: s.sourceId, reembed: true });
           return results[0].ok ? "\u5DF2\u66F4\u65B0\u5411\u91CF" : "\u5411\u91CF\u66F4\u65B0\u672A\u6210\u529F\uFF0C\u65E7\u7D22\u5F15\u4FDD\u7559";
         }), children: "\u91CD\u5EFA\u5411\u91CF" })
       ] }, s.documentId)),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("input", { "aria-label": "\u539F\u6587\u68C0\u7D22\u8BCD", value: text, onChange: (e) => setText(e.target.value) }),
-      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("button", { disabled: !text.trim(), onClick: () => perform(async () => {
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("input", { "aria-label": "\u539F\u6587\u68C0\u7D22\u8BCD", value: text, onChange: (e) => setText(e.target.value) }),
+      /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("button", { disabled: !text.trim(), onClick: () => perform(async () => {
         const result = await request("search", { query: text });
         setHits(result.items);
         return result.note;
       }), children: "\u67E5\u539F\u6587" }),
-      hits.map((r) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("blockquote", { style: { whiteSpace: "pre-wrap" }, children: [
+      hits.map((r) => /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("blockquote", { style: { whiteSpace: "pre-wrap" }, children: [
         r.quote,
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("br", {}),
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("br", {}),
         r.section.join(" \u203A "),
         " ",
         r.sheet,
@@ -627,19 +795,19 @@ function SourceManager({ api: api2, initialCase, wiki }) {
         r.page && "\u9875 " + r.page,
         " ",
         r.paragraph != null && "\u6BB5 " + (r.paragraph + 1),
-        /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("button", { onClick: () => download(r.source_id, r.source_revision), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)("button", { onClick: () => download(r.source_id, r.source_revision), children: [
           "\u539F\u4EF6 v",
           r.source_revision
         ] })
       ] }, r.id))
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("p", { role: "status", children: busy ? "\u6B63\u5728\u5904\u7406\u2026" : message })
+    /* @__PURE__ */ (0, import_jsx_runtime3.jsx)("p", { role: "status", children: busy ? "\u6B63\u5728\u5904\u7406\u2026" : message })
   ] });
 }
 
 // plugins/dsh-engine/knowledge/client/qa-panel.js
-var import_react3 = __toESM(require("react"), 1);
-var h = import_react3.default.createElement;
+var import_react4 = __toESM(require("react"), 1);
+var h = import_react4.default.createElement;
 var labels2 = {
   draft: "\u5F85\u6838\u8349\u7A3F",
   completed: "\u5DF2\u751F\u6210",
@@ -669,8 +837,8 @@ var pre = (text) => h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "a
 var field = (value, set, placeholder) => h("input", { value, placeholder, "aria-label": placeholder, onChange: (e) => set(e.target.value) });
 var toggle = (xs, set, id) => h("input", { type: "checkbox", checked: xs.includes(id), onChange: () => set(xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]) });
 function Questions({ api: api2, initialCase }) {
-  const [cases, setCases] = (0, import_react3.useState)([]), [id, select] = (0, import_react3.useState)(initialCase || ""), [error, report] = (0, import_react3.useState)("");
-  (0, import_react3.useEffect)(() => {
+  const [cases, setCases] = (0, import_react4.useState)([]), [id, select] = (0, import_react4.useState)(initialCase || ""), [error, report] = (0, import_react4.useState)("");
+  (0, import_react4.useEffect)(() => {
     let live = true;
     if (initialCase) select(initialCase);
     api2("/qa", { action: "cases" }).then((r) => {
@@ -697,15 +865,15 @@ function Questions({ api: api2, initialCase }) {
   );
 }
 function Panel({ api: api2, caseId }) {
-  const [library, setLibrary] = (0, import_react3.useState)({ items: [], groups: [] }), [wikiIds, setWiki] = (0, import_react3.useState)([]), [priority, setPriority] = (0, import_react3.useState)([]);
-  const [groupId, setGroup] = (0, import_react3.useState)(""), [name, setName] = (0, import_react3.useState)(""), [note, setNote] = (0, import_react3.useState)("");
-  const [data, setData] = (0, import_react3.useState)({ items: [], documents: [], history: [] }), [ids, setIds] = (0, import_react3.useState)([]), [files, setFiles] = (0, import_react3.useState)([]);
-  const [query, setQuery] = (0, import_react3.useState)(""), [model, setModel] = (0, import_react3.useState)(""), [message, setMessage] = (0, import_react3.useState)(null);
-  const [profile, setProfile] = (0, import_react3.useState)({}), [filter, setFilter] = (0, import_react3.useState)(""), [selected, setSelected] = (0, import_react3.useState)([]);
-  const [answer, setAnswer] = (0, import_react3.useState)(""), [detail, setDetail] = (0, import_react3.useState)(null), [scan, setScan] = (0, import_react3.useState)(null);
-  const [error, report] = (0, import_react3.useState)(""), [busy, setBusy] = (0, import_react3.useState)(false), [running, setRunning] = (0, import_react3.useState)(false);
-  const [confirmed, confirm] = (0, import_react3.useState)(false), [hop, setHop] = (0, import_react3.useState)(0);
-  const epoch = (0, import_react3.useRef)(0), flight = (0, import_react3.useRef)(null);
+  const [library, setLibrary] = (0, import_react4.useState)({ items: [], groups: [] }), [wikiIds, setWiki] = (0, import_react4.useState)([]), [priority, setPriority] = (0, import_react4.useState)([]);
+  const [groupId, setGroup] = (0, import_react4.useState)(""), [name, setName] = (0, import_react4.useState)(""), [note, setNote] = (0, import_react4.useState)("");
+  const [data, setData] = (0, import_react4.useState)({ items: [], documents: [], history: [] }), [ids, setIds] = (0, import_react4.useState)([]), [files, setFiles] = (0, import_react4.useState)([]);
+  const [query, setQuery] = (0, import_react4.useState)(""), [model, setModel] = (0, import_react4.useState)(""), [message, setMessage] = (0, import_react4.useState)(null);
+  const [profile, setProfile] = (0, import_react4.useState)({}), [filter, setFilter] = (0, import_react4.useState)(""), [selected, setSelected] = (0, import_react4.useState)([]);
+  const [answer, setAnswer] = (0, import_react4.useState)(""), [detail, setDetail] = (0, import_react4.useState)(null), [scan, setScan] = (0, import_react4.useState)(null);
+  const [error, report] = (0, import_react4.useState)(""), [busy, setBusy] = (0, import_react4.useState)(false), [running, setRunning] = (0, import_react4.useState)(false);
+  const [confirmed, confirm] = (0, import_react4.useState)(false), [hop, setHop] = (0, import_react4.useState)(0);
+  const epoch = (0, import_react4.useRef)(0), flight = (0, import_react4.useRef)(null);
   const qa = (action, body) => api2("/qa", { caseId, action, ...body });
   const group = library.groups.find((g) => g.id === groupId);
   function show(msg) {
@@ -746,7 +914,7 @@ function Panel({ api: api2, caseId }) {
       };
     });
   }
-  (0, import_react3.useEffect)(() => {
+  (0, import_react4.useEffect)(() => {
     refresh();
     return () => {
       epoch.current++;
@@ -993,7 +1161,7 @@ function Original({ detail, ask }) {
     h("strong", null, s.title + " @ " + s.sourceRevision),
     h("p", null, p?.paragraph != null ? "\u539F\u6BB5\u843D " + p.paragraph : p?.line != null ? "\u539F\u884C " + p.line : p?.precision === "box" ? "\u539F\u63D0\u53D6\u5757\u4F4D\u7F6E" : s.kind === "wiki" ? "wiki \u5F52\u7EB3\u4E0E\u539F\u4EF6\u5206\u5217" : "\u4EC5\u80FD\u5B9A\u4F4D\u539F\u9875\u6216\u539F\u6587\uFF0C\u65E0\u53EF\u6838\u5BF9\u6846"),
     !pdf && s.text && h("blockquote", null, "\u5F15\u6587\u6240\u5728\u539F\u6587\u5757 \xB7 ", s.text),
-    pdf ? h(import_react3.default.Suspense, { fallback: "\u52A0\u8F7D\u539F\u9875\u2026" }, h(pdf, {
+    pdf ? h(import_react4.default.Suspense, { fallback: "\u52A0\u8F7D\u539F\u9875\u2026" }, h(pdf, {
       key: s.id,
       sourceId: s.sourceDocId,
       revision: s.sourceRevision,
@@ -1032,12 +1200,12 @@ function verifyQuote(value, quote, candidate = false) {
   if (candidate) return { status: "candidate" };
   return { status: "exact", charStart: spans[start][0], charEnd: spans[start + needle.length - 1][1] };
 }
-var React4 = require("react");
-var h2 = React4.createElement;
-var useState4 = React4.useState;
-var useEffect4 = React4.useEffect;
-var useRef4 = React4.useRef;
-var useCallback = React4.useCallback;
+var React5 = require("react");
+var h2 = React5.createElement;
+var useState5 = React5.useState;
+var useEffect5 = React5.useEffect;
+var useRef5 = React5.useRef;
+var useCallback = React5.useCallback;
 var API = "/v1/dsh/plugin-api/api/juscite-knowledge";
 var SLOT_DECL = { name: "sidebar.pages", key: "juscite-knowledge", id: "knowledge-page", scope: "application", category: "materials", order: 20, label: "\u77E5\u8BC6\u5E93" };
 function rt(path, method, body) {
@@ -1469,15 +1637,15 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
 }
 function VoteBlock(props) {
   var wikiId = props.wikiId;
-  var sumState = useState4(null);
+  var sumState = useState5(null);
   var sum = sumState[0], setSum = sumState[1];
-  var mineState = useState4(null);
+  var mineState = useState5(null);
   var mine = mineState[0], setMine = mineState[1];
-  var busyState = useState4(false);
+  var busyState = useState5(false);
   var voteBusy = busyState[0], setVoteBusy = busyState[1];
-  var errState = useState4("");
+  var errState = useState5("");
   var voteError = errState[0], setVoteError = errState[1];
-  var liveRefSum = useRef4(true);
+  var liveRefSum = useRef5(true);
   var refresh = useCallback(function() {
     if (!wikiId) return;
     api("/votes/summary", { wiki_id: wikiId }).then(function(d) {
@@ -1491,7 +1659,7 @@ function VoteBlock(props) {
       if (liveRefSum.current) setMine(null);
     });
   }, [wikiId]);
-  useEffect4(function() {
+  useEffect5(function() {
     liveRefSum.current = true;
     refresh();
     return function() {
@@ -1561,17 +1729,17 @@ function VoteBlock(props) {
   );
 }
 function CapsulePanel({ results }) {
-  const [selected, choose] = useState4([]);
-  const [compiled, save] = useState4(null);
-  const [verified, showCheck] = useState4(null);
-  const [receipts, list] = useState4([]);
-  const [receipt, show] = useState4(null);
-  const [busy, working] = useState4(false);
-  const [error, report] = useState4("");
-  const [binding, bind] = useState4({ threadId: "", turnId: "", outcome: "" });
+  const [selected, choose] = useState5([]);
+  const [compiled, save] = useState5(null);
+  const [verified, showCheck] = useState5(null);
+  const [receipts, list] = useState5([]);
+  const [receipt, show] = useState5(null);
+  const [busy, working] = useState5(false);
+  const [error, report] = useState5("");
+  const [binding, bind] = useState5({ threadId: "", turnId: "", outcome: "" });
   const hits = results?.results ?? [];
   const capsule = compiled?.capsule;
-  useEffect4(() => {
+  useEffect5(() => {
     choose([]);
     save(null);
     showCheck(null);
@@ -1662,20 +1830,20 @@ function CapsulePanel({ results }) {
   );
 }
 function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
-  var tabState = useState4("library");
+  var tabState = useState5("library");
   var tab = tabState[0], setTab = tabState[1];
-  var stState = useState4(null);
+  var stState = useState5(null);
   var status = stState[0], setStatus = stState[1];
-  var pagesState = useState4([]);
+  var pagesState = useState5([]);
   var pages = pagesState[0], setPages = pagesState[1];
-  var busyState = useState4(false);
+  var busyState = useState5(false);
   var busy = busyState[0], setBusy = busyState[1];
-  var errState = useState4("");
+  var errState = useState5("");
   var error = errState[0], setError = errState[1];
-  var uploadState = useState4(null);
+  var uploadState = useState5(null);
   var uploading = uploadState[0], setUploading = uploadState[1];
-  const [source, setSource] = useState4({ caseId: "", materialId: "" }), [preview, setPreview] = useState4(null);
-  const [reading, setReading] = useState4(false), readingRef = useRef4(null);
+  const [source, setSource] = useState5({ caseId: "", materialId: "" }), [preview, setPreview] = useState5(null);
+  const [reading, setReading] = useState5(false), readingRef = useRef5(null);
   async function readStructured() {
     const request = { ...source, requestId: crypto.randomUUID() };
     readingRef.current = request;
@@ -1707,36 +1875,36 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
       if (readingRef.current === request) setPreview({ error: error2.message });
     }
   }
-  useEffect4(() => () => {
+  useEffect5(() => () => {
     if (readingRef.current) {
       const request = readingRef.current;
       readingRef.current = null;
       api("/extract/cancel", request).catch(() => console.warn("\u89E3\u6790\u5DF2\u7ED3\u675F\u6216\u53D6\u6D88\u672A\u786E\u8BA4"));
     }
   }, []);
-  var uploadMsgState = useState4("");
+  var uploadMsgState = useState5("");
   var uploadMsg = uploadMsgState[0], setUploadMsg = uploadMsgState[1];
-  var distillState = useState4("");
+  var distillState = useState5("");
   var distill = distillState[0], setDistill = distillState[1];
-  var detailState = useState4(null);
+  var detailState = useState5(null);
   var detail = detailState[0], setDetail = detailState[1];
-  var qState = useState4("");
+  var qState = useState5("");
   var query = qState[0], setQuery = qState[1];
-  var resultsState = useState4(null);
+  var resultsState = useState5(null);
   var results = resultsState[0], setResults = resultsState[1];
-  var msgsState = useState4([]);
+  var msgsState = useState5([]);
   var messages = msgsState[0], setMessages = msgsState[1];
-  var inputState = useState4("");
+  var inputState = useState5("");
   var input = inputState[0], setInput = inputState[1];
-  var sendingState = useState4(false);
+  var sendingState = useState5(false);
   var sending = sendingState[0], setSending = sendingState[1];
-  var chatErrState = useState4("");
+  var chatErrState = useState5("");
   var chatError = chatErrState[0], setChatError = chatErrState[1];
-  var srcViewState = useState4(null);
+  var srcViewState = useState5(null);
   var sourceView = srcViewState[0], setSourceView = srcViewState[1];
   var materialAnchor = navigationTarget?.materialAnchor;
-  var sourceGeneration = useRef4(0);
-  useEffect4(function() {
+  var sourceGeneration = useRef5(0);
+  useEffect5(function() {
     if (!materialAnchor) return;
     var generation = ++sourceGeneration.current;
     var { caseId, sourceId: chunkId } = navigationTarget;
@@ -1760,21 +1928,21 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
       sourceGeneration.current++;
     };
   }, [navigationTarget, materialAnchor]);
-  var threadIdRef = useRef4(null);
-  var fileInputRef = useRef4(null);
-  var folderInputRef = useRef4(null);
-  var liveRef = useRef4(true);
-  var onFilesChosenRef = useRef4(null);
-  var wikiIdRef = useRef4(null);
-  var wikiIdState = useState4(null);
+  var threadIdRef = useRef5(null);
+  var fileInputRef = useRef5(null);
+  var folderInputRef = useRef5(null);
+  var liveRef = useRef5(true);
+  var onFilesChosenRef = useRef5(null);
+  var wikiIdRef = useRef5(null);
+  var wikiIdState = useState5(null);
   var wikiId = wikiIdState[0], setWikiId = wikiIdState[1];
-  var patrolState = useState4({ busy: false, error: "", result: null });
+  var patrolState = useState5({ busy: false, error: "", result: null });
   var patrol = patrolState[0], setPatrol = patrolState[1];
-  var feedbackState = useState4(null);
+  var feedbackState = useState5(null);
   var feedback = feedbackState[0], setFeedback = feedbackState[1];
-  var fbFormState = useState4({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
+  var fbFormState = useState5({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
   var fbForm = fbFormState[0], setFbForm = fbFormState[1];
-  useEffect4(function() {
+  useEffect5(function() {
     liveRef.current = true;
     return function() {
       liveRef.current = false;
@@ -1799,7 +1967,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
       setPages(data && data.items || []);
     });
   }, []);
-  useEffect4(function() {
+  useEffect5(function() {
     refreshStatus().then(function(data) {
       if (data?.wiki) return refreshPages();
       setPages([]);
@@ -2014,11 +2182,11 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
       setFeedback(Object.assign({}, feedback, { busy: false, error: String(err && err.message ? err.message : err) }));
     });
   }, [feedback, fbForm]);
-  const [diagnostic, setDiagnostic] = useState4(null), [devWiki, setDevWiki] = useState4("");
-  useEffect4(() => {
+  const [diagnostic, setDiagnostic] = useState5(null), [devWiki, setDevWiki] = useState5("");
+  useEffect5(() => {
     setDiagnostic(null);
   }, [query, devWiki, wikiId]);
-  const [devLimit, setDevLimit] = useState4(8), [devHop, setDevHop] = useState4(0);
+  const [devLimit, setDevLimit] = useState5(8), [devHop, setDevHop] = useState5(0);
   async function inspectSearch(mode) {
     const id = devWiki.trim() || wikiId || void 0;
     setBusy(true);
@@ -2297,8 +2465,8 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     uploadMsg ? h2("div", { "data-kb-upload-skip": "", style: { fontSize: 11, color: C.muted, wordBreak: "break-all" } }, uploadMsg) : null,
     distill ? h2("div", { "data-kb-distill-status": "", style: { fontSize: 11, color: distill.indexOf("\u5931\u8D25") >= 0 ? C.danger : distill === "\u84B8\u998F\u5B8C\u6210" ? C.accent : C.muted } }, distill) : null
   );
-  const [expanded, setExpanded] = useState4(false), [purpose, setPurpose] = useState4("verify");
-  const [retrieval, setRetrieval] = useState4(null), pending = useRef4(null);
+  const [expanded, setExpanded] = useState5(false), [purpose, setPurpose] = useState5("verify");
+  const [retrieval, setRetrieval] = useState5(null), pending = useRef5(null);
   function cancelSearch() {
     const requestId = pending.current;
     pending.current = null;
@@ -2306,7 +2474,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
       if (liveRef.current) setError("\u53D6\u6D88\u68C0\u7D22\u672A\u83B7\u786E\u8BA4 " + err.message);
     });
   }
-  useEffect4(() => {
+  useEffect5(() => {
     setRetrieval(null);
     return () => {
       if (pending.current) {
@@ -2471,6 +2639,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     uploadBlock,
     searchBlock,
     h2(SourceManager, { api, initialCase: navigationTarget?.caseId, wiki: wikiId }),
+    h2(ImaPanel, { api, threadId: activeThreadId, key: activeThreadId }),
     h2(ResearchPanel, { api, initialCase: navigationTarget?.caseId, verifyQuote, activeThreadId }),
     !expanded && h2(
       "details",
@@ -2658,7 +2827,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
   if (sourceView?.pdfBase64) {
     var PdfPreview = window.__ModuleLoader__.require("juscite/pdf-preview");
     sourceContent = h2(
-      React4.Suspense,
+      React5.Suspense,
       { fallback: h2("div", { role: "status" }, "\u6B63\u5728\u52A0\u8F7D PDF\u2026") },
       h2(PdfPreview, {
         base64Content: sourceView.pdfBase64,

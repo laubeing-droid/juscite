@@ -23,6 +23,19 @@ function parse(content: string): Document {
 const identity = (server: Record<string, unknown>): string => JSON.stringify([server.transport || 'stdio', server.url || '', server.command || '', server.args || []]);
 export class McpConfigurationOwner {
   constructor(readonly path: string, private readonly workspacePlugin?: string) {}
+  setIma(contract:{command:string;args:string[]},enabled:boolean):boolean {
+    const value = this.read(), id='ima-knowledge-base'
+    const before=value.servers[id]
+    if(before&&(before.command!==contract.command||before.transport!=='stdio'||JSON.stringify(before.args)!==JSON.stringify(contract.args)))
+      throw Error('ima_server_conflict')
+    if(!before&&!enabled)return false
+    if(enabled&&!value.enabled&&Object.entries(value.servers).some(([name,s])=>name!==id&&s.enabled!==false))throw Error('ima_confirm_mcp_first')
+    if(enabled)value.enabled=true
+    value.servers[id]={enabled,transport:'stdio',command:contract.command,args:contract.args,trustScope:'user',timeoutMs:210000,
+      env:{IMA_COOKIE:'${JUSCITE_SECRET_IMA_COOKIE}',IMA_BKN:'${JUSCITE_SECRET_IMA_BKN}'}}
+    this.set(JSON.stringify(value))
+    return true
+  }
   setComputerUse(enabled: boolean): void {
     if (!this.workspacePlugin || process.platform !== 'win32' || process.arch !== 'x64') throw new Error('computer_use_unsupported');
     const bin = join(this.workspacePlugin, 'computer-use', 'bin', 'win32-x64');

@@ -29,6 +29,8 @@
     "materials.mjs",
     "sources.js",
     "research.mjs",
+    "ima-source.mjs",
+    "ima-research.mjs",
     "derived.mjs",
     "source-scan.mjs",
     "retrieval-plan.mjs",

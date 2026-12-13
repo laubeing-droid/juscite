@@ -29,6 +29,7 @@ import type { SettingsStore } from './settings.js';
 import { SECRET_MASK } from './settings.js';
 import { BUILTIN_MODEL_PROVIDER_PRESETS as MODEL_PROVIDER_PRESETS } from '../shared/model-providers.js';
 import { assertRuntimeOutbound } from './outbound-policy.js';
+import { createImaAuth } from './ima-auth-manager.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import { RuntimeError, type RuntimeSupervisor } from './runtime-client.js';
@@ -110,6 +111,11 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const put = (channel: InvokeChannel, handler: Handler): void => {
     handlers.set(channel, handler);
   };
+  let ima: ReturnType<typeof createImaAuth> | undefined
+  for(const channel of ['ima:auth-status','ima:auth-login','ima:auth-relogin','ima:auth-logout',
+    'ima:get-config','ima:get-mcp-config','ima:auth-refresh'] as const) {
+    put(channel, () => (ima ??= createImaAuth(ctx))(channel))
+  }
   // M19 is the sole audit owner. An unavailable ledger must remain visible in
   // the result, without preventing an offline user from repairing configuration.
   const recordNative = async (kind: string, subject: string) => {

@@ -71,6 +71,26 @@ import {
 import { registerExternalToolNames, registerExternalToolPolicies } from '../server/tool-allowlist.js';
 import { registerExternalContextToolNames } from '../server/gui-tools.js';
 
+const IMA_SERVER='ima-knowledge-base';
+type NativeBinding = {generation:string;command:string;args:string[];marker:string};
+const nativeIma=(()=>{
+  const binding=process.env.JUSCITE_IMA_BINDING;
+  const cookie=process.env.JUSCITE_SECRET_IMA_COOKIE,bkn=process.env.JUSCITE_SECRET_IMA_BKN;
+  for(const key of Object.keys(process.env))if(/^JUSCITE_(SECRET_IMA_|IMA_BINDING$)/i.test(key))delete process.env[key];
+  if(!binding||!cookie||!bkn)return;
+  try{return {...JSON.parse(binding) as NativeBinding,cookie,bkn}}
+  catch{return undefined}
+})();
+function authorizedIma(server:McpServerConfig){
+  const session=nativeIma;
+  if(!session||!session.generation||server.transport!=='stdio'||!server.enabled||server.trustScope!=='user'||
+    server.command!==session.command||JSON.stringify(server.args)!==JSON.stringify(session.args)||
+    Object.keys(server.env).length!==2||server.env.IMA_COOKIE!=='${JUSCITE_SECRET_IMA_COOKIE}'||
+    server.env.IMA_BKN!=='${JUSCITE_SECRET_IMA_BKN}')return;
+  try{if(readFileSync(session.marker,'utf8')===session.generation)return session}
+  catch{return undefined}
+}
+
 export const MCP_STARTUP_TIMEOUT_MS = 30_000;
 export const STDIO_STARTUP_TIMEOUT_MS = 60_000;
 export const MCP_PKULAW_AWAIT_TIMEOUT_MS = 30_000;
@@ -137,6 +157,7 @@ export interface McpProviderSnapshot {
 }
 
 export interface McpCatalogSnapshot {
+  ima?: { generation:string };
   enabled: boolean;
   initialized: boolean;
   primaryLegalSource: string | null;
@@ -402,12 +423,14 @@ function fetchWithHeaders(headers: Record<string, string>, maxResponseBytes?: nu
   return boundedMcpFetch(limit, headerFetch);
 }
 
-async function createTransport(server: McpServerConfig): Promise<StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> {
+async function createTransport(serverId:string, server: McpServerConfig): Promise<StdioClientTransport | SSEClientTransport | StreamableHTTPClientTransport> {
   const limit = server.maxResponseBytes ?? DEFAULT_MCP_MAX_RESPONSE_BYTES;
   switch (server.transport) {
     case 'stdio': {
       const { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } = await import('@modelcontextprotocol/sdk/client/stdio.js');
-      const env = stdioMcpEnv(server.env);
+      const session=serverId===IMA_SERVER?authorizedIma(server):undefined;
+      if(serverId===IMA_SERVER&&!session)throw Error('ima_not_authorized');
+      const env = stdioMcpEnv(session?{IMA_COOKIE:session.cookie,IMA_BKN:session.bkn}:server.env);
       // A0865: SDK 的 StdioClientTransport.start() 会把 getDefaultEnvironment()
       // （父进程必要键集）合并在我们给的 env 之前——其中白名单外的键（Windows:
       // APPDATA/LOCALAPPDATA/USERPROFILE/USERNAME/PROGRAMFILES/HOMEDRIVE/
@@ -467,7 +490,7 @@ export async function createSdkMcpClient(serverId: string, server: McpServerConf
   try {
     const { Client } = await wait(import('@modelcontextprotocol/sdk/client/index.js'));
     checkDeadline();
-    const transport = await wait(createTransport(server));
+    const transport = await wait(createTransport(serverId, server));
     checkDeadline();
     const client = new Client({ name: `juscite-${serverId}`, version: '0.1.0' });
     // SDK initialization failure calls close without awaiting it. Both that
@@ -523,7 +546,9 @@ function errorMessage(error: unknown): string {
 }
 
 function redactMcpErrorMessage(error: unknown, servers: readonly McpServerConfig[]): string {
-  return redactKnownSecretText(errorMessage(error), mcpServerSecretValues(servers));
+  const secrets=mcpServerSecretValues(servers);
+  if(nativeIma&&servers.some(s=>s.command===nativeIma.command))secrets.push(nativeIma.cookie,nativeIma.bkn);
+  return redactKnownSecretText(errorMessage(error), secrets);
 }
 
 function redactedMcpError(error: unknown, servers: readonly McpServerConfig[]): Error {
@@ -534,6 +559,7 @@ function redactedMcpError(error: unknown, servers: readonly McpServerConfig[]): 
 
 function redactMcpPayload(value: unknown, servers: readonly McpServerConfig[]): unknown {
   const secrets = mcpServerSecretValues(servers);
+  if(nativeIma&&servers.some(s=>s.command===nativeIma.command))secrets.push(nativeIma.cookie,nativeIma.bkn);
   const visit = (input: unknown): unknown => {
     if (typeof input === 'string') return redactKnownSecretText(input, secrets);
     if (Array.isArray(input)) return input.map(visit);
@@ -680,6 +706,10 @@ export class McpToolProvider {
   /** 出站过闸（O4 唯一入口）：闭链抛 policy_blocked = 离线具名拒绝。 */
   private gateOutbound(serverId: string, transport: string): void {
     if (this.config.servers[serverId]?.enabled === false) throw new Error('mcp_server_disabled');
+    if(serverId===IMA_SERVER){
+      const source=this.config.servers[serverId];
+      if(!source||!authorizedIma(source))throw Error('ima_not_authorized');
+    }
     this.assertOutbound?.(mcpOutboundDomain(serverId, transport));
   }
 
@@ -1032,7 +1062,10 @@ export class McpToolProvider {
 
   catalogSnapshot(): McpCatalogSnapshot {
     const snapshot = this.snapshot();
+    const source=this.states.get(IMA_SERVER)?.server;
+    const binding=source&&authorizedIma(source);
     return {
+      ...(binding?{ima:{generation:binding.generation}}:{}),
       enabled: this.config.enabled,
       initialized: this.initialized,
       primaryLegalSource: this.config.primaryLegalSource ?? null,
@@ -1139,7 +1172,7 @@ export class McpToolProvider {
   async callTool(
     toolId: string,
     args: Record<string, unknown>,
-    options: { signal?: AbortSignal; timeoutMs?: number } = {},
+    options: { signal?: AbortSignal; timeoutMs?: number; imaGeneration?:string } = {},
   ): Promise<unknown> {
     if (this.closing) throw new Error('MCP provider is closing');
     // 批7-10 懒连接：记录缺席且 toolId 前缀恰为懒 server 时按需建连后复解析
@@ -1149,6 +1182,11 @@ export class McpToolProvider {
     const state = this.states.get(record.serverId);
     if (!state) throw new Error(`MCP server ${record.serverId} is not connected`);
     const servers = [...state.candidates, ...this.candidateSecrets()];
+    if(record.serverId===IMA_SERVER){
+      const binding=authorizedIma(state.server);
+      if(!binding||binding.generation!==options.imaGeneration||!record.annotations?.readOnlyHint||
+        !['list_available_knowledge_bases','research_ima'].includes(record.toolName))throw Error('ima_consent_required');
+    }
     const timeout = options.timeoutMs ?? state.server.timeoutMs;
     return this.callToolOnce(state, record, args, options, servers, timeout);
   }
@@ -1172,6 +1210,7 @@ export class McpToolProvider {
       return redactMcpPayload(result, servers);
     } catch (error) {
       if (options.signal?.aborted) throw error;
+      if(record.serverId===IMA_SERVER)throw redactedMcpError(error,servers);
       const safeMessage = redactMcpErrorMessage(error, servers);
       if (isMcpAuthQuotaErrorText(safeMessage)) throw redactedMcpError(error, servers);
       // PIT #61（RV-14）：透明重连重试只对只读/明确幂等工具开放——其余工具的

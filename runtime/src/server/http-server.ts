@@ -2095,8 +2095,22 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         schema: record.inputSchema,
         annotations: record.annotations,
         readOnly: record.annotations?.readOnlyHint === true,
-      }, () => {
+      }, async () => {
         if (_req.socket.destroyed) throw new RuntimeApiError('aborted', 'MCP executor disconnected before dispatch', 499);
+        if(record.serverId==='ima-knowledge-base'){
+          const route=ctx.dshPluginApi?.connectionResolve('/api/juscite-knowledge/ima/research');
+          if(!route||typeof body.imaTicket!=='string')throw new RuntimeApiError('forbidden','ima_consent_required',403);
+          const grant=await route.fetch(new Request('http://127.0.0.1'+route.path,{
+            method:'POST',headers:{'content-type':'application/json'},
+            body:JSON.stringify({op:'redeem',ticket:body.imaTicket,threadId,toolId,args}),signal
+          })) as Response;
+          if(!grant.ok)throw new RuntimeApiError('forbidden','ima_consent_required',403);
+          const {generation,deadlineAt}=await grant.json();
+          const timeoutMs=deadlineAt-Date.now();
+          if(_req.socket.destroyed||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>210000)
+            throw new RuntimeApiError('aborted','ima_deadline',499);
+          return provider.callTool(toolId,args,{signal,imaGeneration:generation,timeoutMs});
+        }
         return provider.callTool(toolId, args, { signal });
       }, { signal });
     } catch (err) {

@@ -3993,3 +3993,8 @@ new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。沿 PREP-02 两个技
 - A0394 对照 OpenContracts 86e7653463ea 的研究步骤、私有笔记和带来源的报告协议（opencontractserver/research/services/research_reports.py，MIT，Copyright (c) 2026 John Scrudato IV）。当前版本以既有 Juscite 知识库、Pi 无工具文本流及报告原件表独立实现，未移入上游代码。
 - A0973/A1293 对照 doc-worker v1.3.7 的层级概览、构建锁与法律实体候选行为。授权未核，不分发其代码、模型或资源。参考 RAPTOR（arXiv:2401.18059）与 Microsoft GraphRAG 的局部检索思路，按选定原段建立可撤销线索，不将生成摘要或候选共现作为法律事实。
 - 仅使用本产品既有组件，无新增运行时依赖或第三方文件。
+
+## P05-W14 · IMA 可选资料源
+
+- A1091、C025、D017–D023 仅对照 upstream-doc-tools 20261206 原件的可观察行为（PolyForm Noncommercial 1.0.0）。参考 desktop-upstream-doc-tools 下的 upstream-doc-tools/src/loop/ima-knowledge-router.ts、ima-knowledge-base-cache.ts、scripts/ima-mcp-server.py 的选库阈值及 src/main/ima-auth-manager.ts 的状态名。本产品独立实现，未引入原代码、私有鉴权、服务、凭据或依赖。
+- 官方只读目录与问答契约未核，发行版本不开放资料源。仅经原生壳批准的只读适配方可生效，用户自填连接、同名服务和第三方封装均不被视为官方。仅本机合成端验证协议与边界，真实云认证和结果质量未验证。

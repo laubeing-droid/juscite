@@ -6989,3 +6989,406 @@ section('P05-W51','深度研究、选件层级概览与候选关系',async()=>{
 
  }finally{db?.close();if(browser)await browser.close();if(rig)await rig.close();if(old===undefined)delete process.env.JUSCITE_KS_NODE;else process.env.JUSCITE_KS_NODE=old}
 })
+
+section('P05-W14','仅授权的 IMA 资料源和本地回退',async()=>{
+ const {default:assert}=await import('node:assert/strict')
+ const {createRequire}=await import('node:module')
+ const {join,dirname}=await import('node:path')
+ const {existsSync,readdirSync,readFileSync,writeFileSync}=await import('node:fs')
+ const {setTimeout:delay}=await import('node:timers/promises')
+ const {randomUUID}=await import('node:crypto')
+ const {Socket}=await import('node:net')
+ const {absorbRig}=await import('./absorb-rig.mjs')
+ const {createHttpServer}=await import('../runtime/dist/server/http-server.js')
+ const {ApprovalGate}=await import('../runtime/dist/server/approval-gate.js')
+ const {EventBus}=await import('../runtime/dist/server/events.js')
+ const {parseMcpConfig}=await import('../runtime/dist/mcp/config.js')
+ const {resolveImaCatalogSelection}=await import('../plugins/dsh-engine/knowledge/ima-source.mjs')
+ const old=process.env.JUSCITE_KS_NODE
+ const connect=Socket.prototype.connect,oldFetch=globalThis.fetch
+ const address=port=>!!rig&&(String(port)===new URL(rig.base).port||(()=>{
+   const dir=join(process.env.DSH_HOME,'data/dsh-plugins/knowledge/data')
+   return existsSync(dir)&&readdirSync(dir).some(name=>name.startsWith('.ks-ready-')&&readFileSync(join(dir,name),'utf8').trim()===String(port))
+ })())
+ globalThis.fetch=(input,init)=>{
+   const url=new URL(input.url||input)
+   if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!address(url.port))throw Error('blocked')
+   return oldFetch(input,init)
+ }
+ const denied=[]
+ let rig,browser,provider,http,redeemed,network=false
+ Socket.prototype.connect=function(...args){
+   let dest=args[0]
+   if(Array.isArray(dest))dest=dest[0]
+   const host=typeof dest==='number'?args[1]:dest?.host
+   if((!address(typeof dest==='number'?dest:dest?.port)||host!=='127.0.0.1')&&!dest?.path){denied.push(host);throw Error('nonlocal request blocked')}
+   return connect.apply(this,args)
+ }
+ try{
+   process.env.JUSCITE_KS_NODE=process.execPath
+   rig=await absorbRig({plugins:[],domain:'knowledge',prefix:'ima14-',
+    assertOutbound:domain=>{assert.equal(domain,'ima-knowledge-base');if(!network)throw Error('blocked')},
+    extra:async(req,res,url)=>{
+      const send=value=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
+      if(url.pathname.endsWith('/juscite-workspace/access/authorize'))return send({enabled:false,ok:true})
+      if(url.pathname.endsWith('/juscite-workspace/privacy/preflight')){
+        const parts=[];for await(const p of req)parts.push(p)
+        return send({ok:true,ready:false,texts:JSON.parse(Buffer.concat(parts)).texts.map(t=>t.replaceAll('18900000000','[号码1]'))})
+      }
+      if(url.pathname.startsWith('/v1/runtime/mcp/')){
+        if(!http)return send({enabled:false,tools:[]})
+        http.emit('request',req,res)
+        return true
+      }
+      if(url.pathname.startsWith('/v1/threads/')){
+        const id=url.pathname.split('/').at(-1)
+        return send({id,runningTurnId:rig.store.runningTurnOfThread(id)?.id,turns:rig.store.listTurnsOfThread(id)})
+      }
+      return false
+    }})
+   const {repo,store,api,request,root}=rig
+   const mountPlugins=async()=>{
+     for(const name of ['cases','docs','knowledge']){
+       const result=await rig.host.mountPackage(join(repo,'plugins/dsh-engine',name))
+       assert.equal(result[0].status,'started',JSON.stringify(result))
+     }
+   }
+   await mountPlugins()
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const source=await build({stdin:{resolveDir:join(shell,'src/main'),contents:"export {createImaAuth} from './ima-auth-manager'; export {McpConfigurationOwner} from './mcp-configuration';export {SecretStore} from './secure-store'"},
+    bundle:true,platform:'node',format:'cjs',external:['electron'],write:false,logLevel:'silent'})
+   const module={exports:{}},vault=new Map(),require=createRequire(join(shell,'package.json'))
+   const fakeOS={isEncryptionAvailable:()=>true,encryptString:value=>{const id=randomUUID();vault.set(id,value);return Buffer.from(id)},decryptString:v=>vault.get(v.toString())}
+   Function('require','module','exports','__dirname',source.outputFiles[0].text)(n=>n==='electron'?{app:{isPackaged:true},safeStorage:fakeOS}:require(n),module,module.exports,root)
+   const {createImaAuth,McpConfigurationOwner,SecretStore}=module.exports
+   const secrets=new SecretStore(root),config=new McpConfigurationOwner(join(root,'mcp.json'))
+   const threadId='test-01',serverId='ima-knowledge-base'
+   const file=join(root,'synthetic.cjs'),log=join(root,'trace.jsonl')
+   writeFileSync(file,"const {appendFileSync}=require('node:fs')\nconst record=row=>appendFileSync(process.argv[2],JSON.stringify(row)+'\\n')\nconst account=process.env.IMA_COOKIE?.endsWith('-two')?'two':'one'\nrecord({env:process.argv[3]||'owner',has:process.env.IMA_COOKIE?.startsWith('SYNTHETIC-')&&process.env.IMA_BKN==='SYNTHETIC-BKN',broad:Object.keys(process.env).some(k=>k.startsWith('JUSCITE_SECRET_'))})\nconst tools=['list_available_knowledge_bases','research_ima'].map((name,i)=>({name,description:'synthetic fixture',annotations:{readOnlyHint:true,destructiveHint:false},inputSchema:{type:'object',properties:i?{question:{type:'string'},libraryIds:{type:'array',items:{type:'string'}}}:{},additionalProperties:false}}))\nrequire('node:readline').createInterface({input:process.stdin}).on('line',line=>{\n const {id,method,params}=JSON.parse(line)\n const send=result=>console.log(JSON.stringify({jsonrpc:'2.0',id,result}))\n if(method==='initialize')send({protocolVersion:params.protocolVersion,serverInfo:{name:'synthetic',version:'1.0.0'},capabilities:{tools:{}}})\n if(method==='tools/list')send({tools})\n if(method==='tools/call'){\n   record({name:params.name,args:params.arguments,account})\n   const question=params.arguments.question\n   if(!question)return send({content:[{type:'text',text:JSON.stringify({libraries:[{id:account+'a',name:'合同 劳动',description:''},{id:account+'b',name:'合同',description:''}]})}]})\n   if(question.includes('401'))return console.log(JSON.stringify({jsonrpc:'2.0',id,error:{code:-32001,message:'401 expired'}}))\n   const reply=()=>send({content:[{type:'text',text:JSON.stringify({answer:'合成云答',references:question.includes('无出处')?[]:[{title:'测试资料',libraryId:params.arguments.libraryIds[0]}]})}]})\n   if(question.includes('延迟'))setTimeout(reply,1200)\n   else reply()\n }\n})\n")
+   const trace=()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
+   const askCount=()=>trace().filter(row=>row.name==='research_ima').length
+   const sources=(input={})=>api('/ima/sources',{threadId,...input})
+   assert.equal((await sources()).reason,'contract_not_verified')
+   let environment,generation=0,busy=false,failed=false,account='one',status=200,block,checks=0
+   const ctx={mcpConfiguration:config,secrets,runtime:{
+     setImaEnvironment:read=>environment=read,checkAccess:async()=>({ok:true}),protectionConfigured:()=>false,
+     currentGeneration:()=>generation,
+     request:async path=>{
+       if(path==='/v1/runtime/mcp/catalog')return {ok:true,body:JSON.stringify({ima:provider?.catalogSnapshot().ima})}
+       if(path==='/v1/runtime/mcp/refresh')await provider?.stopDisabledServer(serverId)
+       return {ok:true,body:JSON.stringify({allowed:true,threads:busy?[{status:'running'}]:[]})}
+     },
+     reconnect:async options=>{
+       assert.equal(options.forceRestart,true)
+       if(failed)throw Error('offline')
+       return {ready:true,generation:++generation}
+     }
+   }}
+   assert.equal((await createImaAuth(ctx)('ima:auth-login')).ok,false)
+   const contract={command:process.execPath,args:[file,log],origin:'https://fixture.invalid',
+     authorize:async()=>({cookie:'SYNTHETIC-COOKIE-'+account,bkn:'SYNTHETIC-BKN'}),
+     verify:async()=>{
+       checks++
+       if(block)await block
+       if(status===0)throw new DOMException('timeout','TimeoutError')
+       return {status,libraries:[{id:account}]}
+     },clearSession:async()=>{}}
+   const dispatch=createImaAuth(ctx,contract)
+   const auth=name=>dispatch('ima:'+name)
+   await auth('get-config');await auth('get-mcp-config')
+   assert.equal(checks,0)
+   assert.equal((await auth('auth-login')).ok,true)
+   assert.equal((await auth('auth-status')).kind,'configured')
+   assert.equal((await auth('get-config')).knowledgeBaseCount,1)
+   assert.doesNotMatch(JSON.stringify(await auth('get-mcp-config'))+readFileSync(config.path,'utf8')+readFileSync(secrets.path,'utf8'),/SYNTHETIC-/)
+   const saved=secrets.get('ima.session.v1')
+   contract.authorize=async()=>{throw new DOMException('cancelled','AbortError')}
+   assert.equal((await auth('auth-relogin')).ok,false)
+   assert.equal(secrets.get('ima.session.v1'),saved)
+   contract.authorize=async()=>({cookie:'SYNTHETIC-COOKIE-'+account,bkn:'SYNTHETIC-BKN'})
+   status=403
+   assert.equal((await auth('auth-refresh')).kind,'expired')
+   status=0
+   assert.equal((await auth('auth-refresh')).kind,'network_error')
+   status=200;busy=true
+   assert.equal((await auth('auth-refresh')).pendingReconnect,true)
+   assert.equal(generation,0)
+   busy=false
+   assert.ok(environment().JUSCITE_IMA_BINDING)
+   assert.equal((await auth('auth-status')).loggedIn,false)
+   assert.equal((await auth('auth-status')).pendingReconnect,true)
+   let release
+   block=new Promise(resolve=>{release=resolve})
+   const late=auth('auth-login')
+   await delay(25)
+   assert.equal((await auth('auth-status')).kind,'capturing')
+   await auth('auth-logout')
+   release()
+   assert.equal((await late).ok,false)
+   assert.equal(secrets.has('ima.session.v1'),false)
+   block=null
+   assert.equal((await auth('auth-login')).ok,true)
+   console.log('AUTH five states, late result, busy, deferred restart, encrypted store shim PASS')
+   const start=async()=>{
+     await provider?.close()
+     const env=environment()
+     assert.ok(env.JUSCITE_SECRET_IMA_COOKIE)
+     let McpToolProvider
+     for(const k of Object.keys(env))assert.equal(process.env[k],undefined)
+     try{
+       Object.assign(process.env,env)
+       ;({McpToolProvider}=await import('../runtime/dist/mcp/provider.js?fixture='+randomUUID()))
+     }finally{for(const k of Object.keys(env))delete process.env[k]}
+     const parsed=parseMcpConfig(JSON.parse(readFileSync(config.path,'utf8')))
+     const spoof={...parsed.servers[serverId],args:[file,log,'other']}
+     const bad=new McpToolProvider({config:{...parsed,servers:{[serverId]:spoof}}})
+     await bad.startInitialization()
+     assert.equal(bad.catalogSnapshot().ima,undefined)
+     await bad.close()
+     parsed.servers.other=spoof
+     provider=new McpToolProvider({config:parsed})
+     await provider.startInitialization()
+     const snapshot=provider.catalogSnapshot()
+     assert.ok(snapshot.ima,JSON.stringify(snapshot.servers))
+     assert.equal((await auth('auth-status')).kind,'valid')
+     assert.doesNotMatch(JSON.stringify(snapshot),/SYNTHETIC-/)
+     const bus=new EventBus(store),gate=new ApprovalGate(store,bus,{timeoutMs:2500})
+     if(!http)http=createHttpServer({
+       config:{host:'127.0.0.1',port:+new URL(rig.base).port,dataDir:join(root,'host'),token:'synthetic-abs',approvalPolicy:'auto',startedAt:new Date()},
+       servedModel:'synthetic',store,bus,turns:{signalOfRun:()=>undefined},gate,
+       mcpProvider:new Proxy({}, {get:(_,key)=>typeof provider[key]==='function'?provider[key].bind(provider):provider[key]}),
+       dshPluginApi:{toolCatalogRecords:()=>[],connectionResolve:path=>({async fetch(req){
+         const value=await req.clone().json()
+         const response=await rig.host.connectionFetchResolve(path).fetch(req)
+         if(response.ok)redeemed=value
+         return response
+       }})}
+     })
+     console.log('MCP',snapshot.tools.map(t=>[t.toolId,t.policy]))
+   }
+
+   store.createThread({id:threadId,title:'合成会话',status:'idle',mode:'agent'})
+   store.createTurn({id:'turn-'+threadId,thread_id:threadId,status:'running'})
+   await start()
+   assert.equal(askCount(),0)
+   assert.ok(trace().some(x=>x.env==='owner'&&x.has))
+   assert.ok(trace().some(x=>x.env==='other'&&!x.has))
+   assert.ok(trace().every(x=>!x.broad))
+   assert.ok((await sources()).available)
+   network=true
+   const choose=()=>sources({selected:true,confirm:true})
+   const selected=await choose()
+   assert.equal(selected.sources.length,2,JSON.stringify(selected))
+   assert.equal((await request('/ima/research',redeemed)).status,403)
+   const beforeRead=trace().length
+   await choose()
+   assert.equal(trace().length,beforeRead)
+   console.log('MCP owner-only credentials, catalog, single-use, cache PASS')
+
+   const dir=join(process.env.DSH_HOME,'data/dsh-plugins/knowledge/data')
+   const ks=async(path,body)=>{
+     const port=Number(readFileSync(join(dir,readdirSync(dir).find(f=>f.startsWith('.ks-ready-'))),'utf8'))
+     const r=await fetch('http://127.0.0.1:'+port+'/v3/wiki/'+path,{method:'POST',
+       headers:{'content-type':'application/json','x-tdai-service-id':'juscite'},body:JSON.stringify({team_id:'local',...body})})
+     const result=await r.json()
+     assert.equal(result.code,0)
+     return result.data
+   }
+   const wiki_id=(await ks('create',{name:'回环对拍'})).wiki_id
+   await ks('page/write',{wiki_id,pages:[{ref:'fixture',content:'LOCAL140 违约 合同 劳动'}]})
+   const {DatabaseSync}=await import('node:sqlite')
+   const registry=new DatabaseSync(join(dir,'knowledge.db'))
+   try{registry.prepare("UPDATE knowledge_wiki SET status='ready' WHERE wiki_id=?").run(wiki_id)}
+   finally{registry.close()}
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+
+
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     window.reactForEffect=React
+     window.jsxForEffect=require('react/jsx-runtime')
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",activeThreadId:"test-01"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   browser=await chromium.launch({headless:true,executablePath})
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>['@juscite/dsh-docs','@juscite/dsh-knowledge'].includes(b.plugin))
+       if(rows.length)for(const name of ['workspace']){
+         const directory=join(repo,'plugins/dsh-engine',name)
+         const manifest=JSON.parse(readFileSync(join(directory,'package.json'),'utf8'))
+         rows.push({plugin:manifest.name,file:join(directory,manifest.exports['./client'])})
+       }
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<aside></aside><main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       // 还原知识库两秒自愈守卫读取的宿主侧栏行，裸 SlotOutlet 不含外层侧栏。
+       if(boot.applied.includes('juscite-knowledge-client'))await page.evaluate(()=>{
+         const button=document.createElement('button');button.dataset.sidebarHoverTarget='juscite-knowledge';button.textContent='打开知识库'
+         document.querySelector('aside').append(button)
+       })
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const bootSlots=await launch(3);console.log('slots',bootSlots);assert.ok(bootSlots['sidebar.pages']>=9)
+     await legacy()
+     const script=bundles().find(row=>row.plugin==='@juscite/dsh-knowledge').code
+     assert.equal(await page.locator('style[data-plugin="juscite-knowledge-client"]').count(),1)
+     const result=await page.evaluate(source=>{
+       const effects=[]
+       let plugin
+       Function('window',source)({__ModuleLoader__:{load:row=>{plugin=row.factory(name=>{
+         if(name==='react')return window.reactForEffect
+         if(name==='react/jsx-runtime')return window.jsxForEffect
+         throw Error('unexpected dependency '+name)
+       })}}})
+       const count=()=>document.querySelectorAll('style[data-plugin="juscite-knowledge-client"]').length
+       try{plugin.apply({effect:f=>effects.push(f()),slots:{register:()=>{throw Error('synthetic_slot_failure')}}})}
+       catch(error){if(error.message!=='synthetic_slot_failure')throw error}
+       const before=count()
+       effects.reverse().forEach(fn=>fn())
+       return [before,count()]
+     },script)
+     assert.deepEqual(result,[2,1])
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     await mountPlugins()
+     assert.deepEqual(await launch(3),bootSlots)
+     await legacy()
+
+     await mount('juscite-knowledge')
+
+
+   assert.deepEqual((await choose()).sources,selected.sources)
+   const apiJob=(op,requestId,input={})=>api('/ima/research',{threadId,op,requestId,selected:true,...input})
+   const preview=question=>apiJob('preview',randomUUID(),{question,libraryIds:selected.sources.map(r=>r.id)})
+   const begin=async(question,deadlineAt)=>{
+     const requestId=randomUUID()
+     const review=await apiJob('preview',requestId,{question,libraryIds:selected.sources.map(r=>r.id)})
+     const payload={confirm:true,token:review.token,deadlineAt}
+     const [job,duplicate]=await Promise.all([apiJob('start',requestId,payload),apiJob('start',requestId,payload)])
+     assert.equal(job.requestId,duplicate.requestId)
+     assert.ok(job.deadlineAt<=Date.now()+210000)
+     return job
+   }
+   const poll=async job=>{
+     for(let i=0;i<100;i++){
+       const row=await apiJob('status',job.requestId)
+       if(row.state!=='running')return row
+       await delay(70)
+     }
+     assert.fail('ima job timeout')
+   }
+   const ask=q=>pollJob(q)
+   async function pollJob(q){return poll(await begin(q))}
+   const near=await ask('合同 18900000000')
+   assert.equal(near.state,'completed',JSON.stringify(near))
+   assert.equal(near.references.length,1)
+   assert.equal(askCount(),1)
+   assert.deepEqual(trace().at(-1).args,{question:'合同 [号码1]',libraryIds:['onea','oneb']})
+   const narrow=await ask('劳动 合同 无出处')
+   assert.equal(narrow.selected.length,1)
+   assert.match(narrow.verification,/未核验/)
+   assert.equal((await ask('全面 劳动 合同')).selected.length,2)
+   assert.equal(askCount(),3)
+   const fallback=await ask('LOCAL140')
+   assert.equal(fallback.error,'no_catalog_match')
+   assert.ok(fallback.local.some(row=>row.hits.length),JSON.stringify(fallback))
+   assert.equal(askCount(),3)
+   assert.deepEqual(resolveImaCatalogSelection('仅使用本地合同',selected.sources),[])
+   await assert.rejects(preview('合同 C:\\private\\a.docx'))
+   assert.equal((await request('/ima/research',{op:'preview',requestId:'test',threadId,question:'合同',selected:true,libraryIds:['onea'],attachments:['foo']})).status,400)
+   const before=askCount()
+   const lateJob=await begin('延迟 合同')
+   for(let i=0;i<50&&askCount()===before;i++)await delay(20)
+   assert.equal(askCount(),before+1)
+   assert.equal((await apiJob('cancel',lateJob.requestId)).remoteConfirmed,false)
+   const timeout=await poll(await begin('延迟 合同 LOCAL140',Date.now()+320))
+   assert.equal(timeout.state,'fallback')
+   assert.equal(timeout.error,'timeout')
+   assert.ok(timeout.local.length)
+   await delay(1250)
+   assert.equal((await poll(lateJob)).state,'cancelled')
+   const deniedJob=await ask('合同 401')
+   assert.equal(deniedJob.state,'fallback')
+   assert.equal(deniedJob.error,'authorization_failed')
+   assert.ok(deniedJob.local.length)
+   console.log('ROUTE top-2, threshold, source labels, once, KS fallback, 401, cancel and timeout PASS')
+
+   await choose()
+   account='two'
+   assert.equal((await auth('auth-relogin')).ok,true)
+   await start()
+   const second=await choose()
+   assert.deepEqual(second.sources.map(row=>row.id),['twoa','twob'])
+   await assert.rejects(preview('合同'))
+   await assert.rejects(apiJob('status',near.requestId))
+   await assert.rejects(provider.callTool(serverId+'/research_ima',{question:'合同',libraryIds:['twoa']}),/ima_consent_required/)
+   console.log('ACCOUNT switched, old account and direct bypass denied PASS')
+     const panel=page.locator('[data-ima-source]')
+     await panel.locator('summary').click()
+     await panel.getByText('选择 IMA 并读取授权目录').click()
+     await panel.getByRole('checkbox').first().check()
+     await panel.getByLabel('本次纯文本问题').fill('合同 18900000000')
+     await panel.getByText('预览本次发送内容').click()
+     await panel.getByText('合同 [号码1]',{exact:true}).waitFor()
+     await panel.getByText(/确认仅发送本问题一次/).click()
+     await panel.getByText('合成云答',{exact:true}).waitFor()
+     await panel.getByText(/测试资料/).waitFor()
+     assert.deepEqual(errors,[])
+     await auth('auth-logout')
+     assert.equal((await sources()).reason,'contract_not_verified')
+     await mount('workspace-video')
+     await page.getByText('视频提取',{exact:true}).first().waitFor()
+     await mount('juscite-knowledge')
+     await page.getByText('知识库',{exact:true}).first().waitFor()
+     await delay(300)
+     assert.equal(await panel.count(),0)
+     assert.deepEqual(denied,[])
+     assert.equal((await api('/search',{wiki_id,query:'LOCAL140'})).state,'ready')
+     console.log('UI three pages, disable/re-enable, explicit send, logout hides source and local KS remains PASS')
+
+ }finally{globalThis.fetch=oldFetch;Socket.prototype.connect=connect;if(browser)await browser.close();if(http)http.close();if(provider)await provider.close();if(rig)await rig.close();if(old===undefined)delete process.env.JUSCITE_KS_NODE;else process.env.JUSCITE_KS_NODE=old}
+})

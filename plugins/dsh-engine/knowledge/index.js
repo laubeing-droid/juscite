@@ -50,6 +50,7 @@ import { businessRequest } from './materials-owner.mjs';
 import {createResearchService} from './research.mjs'
 import {createSourceManager} from './sources.js'
 import { createReceiptService } from './receipts.mjs';
+import { createImaResearch } from './ima-research.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
 
 /** Stable Cordis plugin name; matches the profile patch row id（juscite.bridge.juscite-knowledge）。 */
@@ -188,7 +189,9 @@ export async function apply(ctx, config) {
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
   const receipts=createReceiptService(ks,normalizeKsConfig(config).dbPath)
   ctx.effect(()=>()=>receipts.close())
-  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research)) {
+  const ima=createImaResearch({ctx,ks,materials})
+  ctx.effect(()=>()=>ima.close())
+  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }

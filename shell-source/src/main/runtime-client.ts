@@ -249,6 +249,8 @@ export class RuntimeSupervisor {
   private bootPromise: Promise<void> | null = null;
   /** Bumped on every successful child boot; lets callers tell runtime generations apart. */
   private generation = 0;
+  private imaEnvironment?: () => NodeJS.ProcessEnv;
+  setImaEnvironment(read: () => NodeJS.ProcessEnv): void { this.imaEnvironment=read; }
   /** Last named boot failure (kept for `status()` / reconnect diagnostics). */
   private lastError = '';
   private readonly sseStreams = new Map<string, http.ClientRequest>();
@@ -454,6 +456,7 @@ export class RuntimeSupervisor {
       providerEnv.LCA_RELEASE_CHANNEL = this.options.anonymizerReleaseChannel?.() || '';
       if (this.options.mcpConfigurationPath) providerEnv.JUSCITE_MCP_CONFIG = this.options.mcpConfigurationPath();
       const childEnv = { ...process.env };
+      for (const key of Object.keys(childEnv)) if (/^JUSCITE_(SECRET_IMA_|IMA_BINDING$)/i.test(key)) delete childEnv[key];
       const proxyKeys = ['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY'] as const;
       for (const key of proxyKeys) {
         if (!childEnv[key]?.trim()) delete childEnv[key];
@@ -498,7 +501,8 @@ export class RuntimeSupervisor {
             ELECTRON_RUN_AS_NODE: this.options.nodeExecutable ? undefined : '1',
             // Shell settings are the authority; never read a neighboring development .env.
             JUSCITE_SKIP_LOCAL_ENV: '1',
-            ...providerEnv
+            ...providerEnv,
+            ...this.imaEnvironment?.()
           }
         }) as RuntimeChild;
       } catch (error) {

@@ -1814,17 +1814,12 @@ export function PluginMarketplaceView({
     }
   }
 
-  const persistImaConnection = async (): Promise<boolean> => {
-    const mcpConfig = await window.dsGui.imaGetMcpConfig()
-    if ('error' in mcpConfig) {
-      setNotice({ tone: 'error', message: String(mcpConfig.error) })
-      return false
-    }
-    await upsertMcpConfig(IMA_KB_ID, mcpConfig as JsonRecord)
-    setConfiguringItemId(null)
-    setImaLoggedIn(true)
-    setNotice({ tone: 'success', message: t('pluginMcpImaConnected') })
-    return true
+  const updateIma = async (): Promise<void> => {
+    const cfg = await window.dsGui.imaGetConfig()
+    setImaConnectionStatus(cfg.status)
+    setImaStatusMessage(cfg.message || '')
+    setImaKnowledgeBaseCount(cfg.knowledgeBaseCount)
+    setImaLoggedIn(cfg.loggedIn)
   }
 
   useEffect(() => {
@@ -1887,22 +1882,6 @@ export function PluginMarketplaceView({
         setImaConnectionStatus(cfg.status)
         setImaStatusMessage(cfg.message || '')
         setImaKnowledgeBaseCount(cfg.knowledgeBaseCount)
-        if (loggedIn) {
-          if (isInstalled(item)) {
-            setConfiguringItemId(item.id)
-            return
-          }
-          setBusyId(storageKey(item.kind, item.id))
-          setNotice(null)
-          try {
-            await persistImaConnection()
-          } catch (e) {
-            setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
-          } finally {
-            setBusyId(null)
-          }
-          return
-        }
         setConfiguringItemId(item.id)
         return
       }
@@ -2055,51 +2034,18 @@ export function PluginMarketplaceView({
     }
   }
 
-  const addIma = async (): Promise<void> => {
-    setImaLoggingIn(true)
+  const changeIma = async (action:'imaLogin'|'imaRelogin'|'imaLogout'|'imaRefresh'): Promise<void> => {
+    const busy = action==='imaRelogin'?setImaReloggingIn:setImaLoggingIn
+    busy(true)
     setNotice(null)
     try {
-      const status = await window.dsGui.imaGetConfig()
-      setImaConnectionStatus(status.status)
-      setImaStatusMessage(status.message || '')
-      setImaKnowledgeBaseCount(status.knowledgeBaseCount)
-      if (!status.loggedIn) {
-        const loginResult = status.status === 'expired'
-          ? await window.dsGui.imaRelogin()
-          : await window.dsGui.imaLogin()
-        if (!loginResult.ok) {
-          setNotice({ tone: 'error', message: loginResult.message || '登录失败' })
-          return
-        }
-        setImaConnectionStatus('valid')
-        setImaStatusMessage('')
-      }
-      await persistImaConnection()
-    } catch (e) {
-      setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
-    } finally {
-      setImaLoggingIn(false)
-    }
-  }
-
-  const reloginIma = async (): Promise<void> => {
-    setImaReloggingIn(true)
-    setNotice(null)
-    try {
-      const loginResult = await window.dsGui.imaRelogin()
-      if (!loginResult.ok) {
-        setNotice({ tone: 'error', message: loginResult.message || '重新登录失败' })
-        return
-      }
-      setImaLoggedIn(true)
-      setImaConnectionStatus('valid')
-      setImaStatusMessage('')
-      await persistImaConnection()
-    } catch (e) {
-      setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
-    } finally {
-      setImaReloggingIn(false)
-    }
+      const result=await window.dsGui[action]()
+      await updateIma()
+      if(result&&!result.ok)setNotice({tone:'error',message:result.message||'授权未生效'})
+    } catch {
+      setImaLoggedIn(false)
+      setNotice({tone:'error',message:'无法完成 IMA 操作，请核对权限和连接状态。'})
+    } finally {busy(false)}
   }
 
   const addCustom = async (): Promise<void> => {
@@ -2329,18 +2275,22 @@ export function PluginMarketplaceView({
     }
     if (item.id === IMA_KB_ID) {
       return (
-        <ImaConfigPanel
+        <><ImaConfigPanel
           loggedIn={imaLoggedIn}
           status={imaConnectionStatus}
           statusMessage={imaStatusMessage}
           knowledgeBaseCount={imaKnowledgeBaseCount}
           loggingIn={imaLoggingIn}
           reloggingIn={imaReloggingIn}
-          onLogin={() => void addIma()}
-          onRelogin={() => void reloginIma()}
+          onLogin={() => void changeIma('imaLogin')}
+          onRelogin={() => void changeIma('imaRelogin')}
           onCancel={() => setConfiguringItemId(null)}
           t={t}
         />
+        <div className="flex gap-3 text-xs">
+          <button disabled={imaLoggingIn||imaReloggingIn} onClick={()=>void changeIma('imaRefresh')}>手动核验授权</button>
+          <button onClick={()=>void changeIma('imaLogout')}>注销并清除授权</button>
+        </div></>
       )
     }
     return null
