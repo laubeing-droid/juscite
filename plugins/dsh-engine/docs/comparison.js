@@ -9,6 +9,12 @@ const fail = (message, status = 400) => { const error = new Error(message); erro
 const MAX_BYTES = 64 * 1024 * 1024
 
 export function createComparisonService({ db, docx }) {
+  const compareBytes = (baseBytes, baseLabel, otherBytes, otherLabel) => compareDocuments(
+    { bytes: new Uint8Array(baseBytes), label: baseLabel },
+    { bytes: new Uint8Array(otherBytes), label: otherLabel },
+    { ignoreFormatting: false, detectMoves: true, headersFooters: true },
+    new Date().toISOString(),
+  )
   const decodeReference = value => {
     if (typeof value !== 'string' || !value || value.length > Math.ceil(MAX_BYTES / 3) * 4) fail('参考 DOCX 数据无效或超过64MiB', 413)
     const bytes = Buffer.from(value, 'base64')
@@ -32,12 +38,7 @@ export function createComparisonService({ db, docx }) {
       // The comparison engine opens temporary sessions on the two byte arrays and
       // closes them itself (finally close in the original modules); the arrays are
       // treated read-only throughout.
-      const compared = await compareDocuments(
-        { bytes: new Uint8Array(baseBytes), label: `${base.document.title || '当前稿'}@V${base.revision}` },
-        { bytes: new Uint8Array(otherBytes), label: otherName },
-        { ignoreFormatting: false, detectMoves: true, headersFooters: true },
-        new Date().toISOString(),
-      )
+      const compared = await compareBytes(baseBytes, `${base.document.title || '当前稿'}@V${base.revision}`, otherBytes, otherName)
       if (exec.signal?.aborted) fail('比较已取消（结果未入库）', 499)
       // The blackline is stored as a new document copy; neither comparison input
       // is written back or bumped.
@@ -68,5 +69,31 @@ export function createComparisonService({ db, docx }) {
       }
   }
 
-  return { compare }
+  const compareReadOnly = async (input, signal) => {
+    const { left, right, cursor = 0, limit = 25 } = input
+    if (![left?.revision, right?.revision].every(value => Number.isSafeInteger(value) && value > 0) ||
+        !Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      fail('比较需要两个确定版本及有效的分页参数')
+    }
+    signal?.throwIfAborted()
+    const base = docx.open({ documentId: left.id, revision: left.revision })
+    const other = docx.open({ documentId: right.id, revision: right.revision })
+    const compared = await compareBytes(Buffer.from(base.contentBase64, 'base64'), '基准稿',
+      Buffer.from(other.contentBase64, 'base64'), '对照稿')
+    signal?.throwIfAborted()
+    const rows = [...compared.untracked, ...compared.proposals, ...compared.changes]
+    const total = rows.length
+    const outcomes = rows.slice(cursor, cursor + limit).map(row => {
+      const visible = { id: row.id, kind: row.kind, location: row.location ?? null }
+      for (const key of ['before', 'after', 'text']) {
+        if (typeof row[key] !== 'string') continue
+        visible[key] = row[key].slice(0, 4000)
+        if (visible[key].length < row[key].length) visible.notShown = true
+      }
+      return visible
+    })
+    return { ok: true, left, right, outcomes, total, nextCursor: cursor + outcomes.length < total ? cursor + outcomes.length : null }
+  }
+
+  return { compare, compareReadOnly }
 }

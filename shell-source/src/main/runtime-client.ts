@@ -871,6 +871,14 @@ export class RuntimeSupervisor {
       headers: { ...(this.token ? { authorization: `Bearer ${this.token}` } : {}), ...(this.accessCookie ? { cookie: this.accessCookie } : {}) } });
   }
 
+  async requestDocumentZip(caseId: string, downloadId: string, signal: AbortSignal) {
+    if (!this.ready) throw new RuntimeError('runtime_offline', 'runtime is not running');
+    const url = new URL('/v1/dsh/plugin-api/api/juscite-docs/zip/download', `http://127.0.0.1:${this.port}`);
+    url.search = new URLSearchParams({ caseId, id: downloadId }).toString();
+    return fetch(url, { signal, redirect: 'error',
+      headers: { ...(this.token ? { authorization: `Bearer ${this.token}` } : {}), ...(this.accessCookie ? { cookie: this.accessCookie } : {}) } });
+  }
+
   /**
    * `runtime:sse:start` — subscribe a thread's event stream and hand frames to
    * the caller. Replay is the runtime's job (`since_seq` / Last-Event-ID); the

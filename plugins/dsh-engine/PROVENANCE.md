@@ -3345,3 +3345,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 ## P05-W02 legal-sidecar 法源检索闭环
 
 在 P04-W14 的 Apache-2.0 legal-sidecar 侧车上追加受管发布只读工具和页面。原件仍固定为 Eysn0130/legal-sidecar `5990687918e7b017e40da00a2c258267bc41e7f5`。`search.py` 的 `legal-sidecar.search/get/verify/release_info`、`query_plan.py` 的 `compile_query_plan`、`models.py` 的回传类型及 `store.py` 的 `verify_release_artifact` 经 `legal/legal-sidecar-leaf.py` 原样调用。Juscite 适配在 `legal/legal-sidecar.js`、`legal/citation-audit.js` 与 `legal/client/legal-client.js`。没有新增第三方复制件。原许可、发布合同和固定行尾见 `legal/upstream/legal-sidecar/SOURCE.md` 同目录记录。
+
+### P11-W04
+- case-access-ref at fdb81bc, `backend/src/modules/documents/documents.zip.ts` → `docs/upstream/prism/p11-document-zip/`. The attached AGPL-3.0 license governs the source and adapted filename leaf. The docs owner streams stored revision files, reports denied occurrences and publishes only a complete archive.
+- redline at 23b848b43c, `redline/lib/list-label.ts` → `docs/upstream/redline/list-label.js` (GPL-3.0, mechanical type erasure). Docs edit uses existing Docxodus paragraph numbers and refuses ambiguous numbering adjustments.

@@ -70,6 +70,7 @@ export interface DsGuiApi {
   dataComplianceRequest(path: string, method: string, body?: string): Promise<unknown>;
   submitDataComplianceTask(payload: unknown): Promise<unknown>;
   downloadDataComplianceFile(taskId: string, fileKey: string): Promise<unknown>;
+  downloadDocumentZip(caseId: string, downloadId: string): Promise<{ ok: boolean; canceled?: boolean }>;
 
   // ---- upstream models ----------------------------------------------------
   fetchUpstreamModels(): Promise<unknown>;
@@ -220,6 +221,7 @@ const api: DsGuiApi = {
   dataComplianceRequest: (path, method, body) => invoke('data-compliance:request', { path, method, body }),
   submitDataComplianceTask: (payload) => invoke('data-compliance:submit', payload),
   downloadDataComplianceFile: (taskId, fileKey) => invoke('data-compliance:download-file', { taskId, fileKey }),
+  downloadDocumentZip: (caseId, downloadId) => invoke('docs:download-zip', { caseId, downloadId }),
 
   fetchUpstreamModels: () => invoke('upstream:models'),
   fetchEndpointModels: (baseUrl, apiKey, options) =>

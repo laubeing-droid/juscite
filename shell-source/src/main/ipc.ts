@@ -31,6 +31,7 @@ import { assertRuntimeOutbound } from './outbound-policy.js';
 import type { SecretStore } from './secure-store.js';
 import type { LogSink } from './logs.js';
 import { RuntimeError, type RuntimeSupervisor } from './runtime-client.js';
+import { saveDocumentZip } from './document-zip.js';
 import type { BackupBridge } from './backup-bridge.js';
 import type { McpConfigurationOwner } from './mcp-configuration.js';
 import type { AnonymizerConfigurationOwner } from './anonymizer-configuration.js';
@@ -1069,6 +1070,19 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   //（文书算法零复制进壳），拿到真实产物字节后仅做原生保存对话框+写盘；取消
   // 对话框不改盘、不发成功通知（WriteExportResult canceled 态）。源 MD 文件
   // 不被导出覆盖（插件侧只透传 sourcePath，不回写）。
+  put('docs:download-zip', async (payload) => {
+    const input = (payload ?? {}) as { caseId?: unknown; downloadId?: unknown };
+    const caseId = requireString(input.caseId, 'caseId');
+    const downloadId = requireString(input.downloadId, 'downloadId');
+    if (!/^[a-f0-9-]{36}$/i.test(downloadId) || caseId.length > 128) throw new Error('document_zip_download_invalid');
+    return saveDocumentZip(async () => {
+      const result = await dialog.showSaveDialog(ctx.getMainWindow()!, {
+        title: '保存本案文书 ZIP', defaultPath: '本案文书.zip', filters: [{ name: 'ZIP', extensions: ['zip'] }],
+      });
+      return result.canceled ? undefined : result.filePath;
+    }, signal => ctx.runtime.requestDocumentZip(caseId, downloadId, signal), AbortSignal.timeout(180_000));
+  });
+
   put('write:export', async (payload) => {
     const p = (payload ?? {}) as { path?: unknown; format?: unknown; content?: unknown };
     const content = requireString(p.content, 'content');

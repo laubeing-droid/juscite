@@ -68,6 +68,7 @@ import { registerDocTools, documentSkillExecute } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
 import { createStructuralProposalService } from './structural-proposals.js'
+import { mountDocumentOperations } from './document-operations.js'
 import { createComparisonService } from './comparison.js'
 // P02-W10 U0142：doc-bridge plugins/office/docx.js 有界原校验原函数（validateDocx）；
 // U0070：提案去重服务（anchor+kind pending 幂等；变 base_revision 重核）。
@@ -2746,6 +2747,7 @@ export function apply(ctx, config) {
   // 现边界：route 传 request.signal，服务在入事务前检查。
   const structural = createStructuralProposalService({ db, docs, docx: docxService })
   const comparison = createComparisonService({ db, docx: docxService })
+  mountDocumentOperations(ctx, { apiRoute, json, defineTool, docs, docx: docxService, comparison, structural, db })
   apiRoute('/structural-targets', ['POST'], async request => json(await structural.targets(await request.json())))
   apiRoute('/structural-prepare', ['POST'], async request => json(await structural.prepare(await request.json(), { signal: request.signal })))
   apiRoute('/structural-apply', ['POST'], async request => json(await structural.apply(await request.json(), { signal: request.signal })))

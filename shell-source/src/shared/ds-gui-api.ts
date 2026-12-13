@@ -315,6 +315,7 @@ export type DsGuiApi = {
     taskId: string,
     fileKey: string
   ) => Promise<DataComplianceDownloadResult>
+  downloadDocumentZip: (caseId: string, downloadId: string) => Promise<{ ok: boolean; canceled?: boolean }>
   fetchUpstreamModels: () => Promise<UpstreamModelsResult>
   fetchEndpointModels: (
     baseUrl: string,

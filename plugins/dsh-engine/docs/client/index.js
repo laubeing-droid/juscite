@@ -4425,7 +4425,15 @@ function renderSourceDocumentPanel({ busy, form, onForm, result, verification, o
     )
   );
 }
-function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult } = {}) {
+function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget } = {}) {
+  const caseId = navigationTarget?.caseId || "";
+  const caseRef = useRef2(caseId);
+  caseRef.current = caseId;
+  const [batchIds, setBatchIds] = useState3([]), [zipMode, setZipMode] = useState3("partial"), [batchResult, setBatchResult] = useState3(null);
+  const [copyCount, setCopyCount] = useState3(1), [copyTitle, setCopyTitle] = useState3(""), [copyResponse, setCopyResponse] = useState3(null);
+  const [comparisonPage, setComparisonPage] = useState3(null);
+  const zipRequest = useRef2(null);
+  const replacementInput = useRef2(null);
   const [agentRequest, setAgentRequest] = useState3("");
   const [documents, setDocuments] = useState3([]), [selected, setSelected] = useState3(""), [current, setCurrent] = useState3(null);
   const [native, setNative] = useState3([]), [proposals, setProposals] = useState3([]), [history, setHistory] = useState3([]);
@@ -4500,9 +4508,74 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   };
   const assetBase2 = new URL("dsh/docs/", document.baseURI).href;
   const refresh = async () => {
-    const result = await api("documents");
-    if (alive.current) setDocuments(result.documents || result.items || []);
+    const requestedCase = caseRef.current;
+    const result = await api("documents" + (requestedCase ? "?caseId=" + encodeURIComponent(requestedCase) : ""));
+    if (alive.current && caseRef.current === requestedCase) setDocuments(result.documents || result.items || []);
   };
+  useEffect2(() => {
+    setSelected("");
+    setDocuments([]);
+    setBatchIds([]);
+    setBatchResult(null);
+    setComparisonPage(null);
+    setCopyResponse(null);
+    zipRequest.current = null;
+    if (caseId && documentRef.current?.case_id !== caseId) {
+      const sequence = ++openSequence.current;
+      const closePrevious = async () => {
+        if (dirtyRef.current) await save();
+        if (caseRef.current !== caseId || openSequence.current !== sequence || dirtyRef.current) return;
+        editor.current?.destroy();
+        editor.current = null;
+        documentRef.current = null;
+        setCurrent(null);
+        setEditorFailure(null);
+        setProposals([]);
+        setHistory([]);
+        setNative([]);
+      };
+      closePrevious().catch((error2) => {
+        if (alive.current) setError("\u4E0A\u4E00\u6848\u4EF6\u7684\u8349\u7A3F\u4ECD\u4FDD\u7559\u3002" + error2.message);
+      });
+    }
+    refresh().catch((error2) => {
+      if (alive.current) setError(error2.message);
+    });
+  }, [caseId]);
+  const selectedBatch = () => documents.filter((row) => row.case_id === caseId && batchIds.includes(row.id)).map((row) => ({ id: row.id, revision: row.revision }));
+  const batchZip = () => act(async () => {
+    const input = { caseId, documentIds: selectedBatch(), mode: zipMode };
+    const key = JSON.stringify(input);
+    if (zipRequest.current?.key !== key) zipRequest.current = { key, id: crypto.randomUUID() };
+    const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+      API2 + "zip",
+      "POST",
+      JSON.stringify({ ...input, requestIndex: zipRequest.current.id })
+    );
+    const result = JSON.parse(response.body);
+    if (!response.ok || !result.manifest) throw new Error(result.message || result.error || "\u6253\u5305\u672A\u5B8C\u6210");
+    if (caseRef.current === caseId) setBatchResult(result);
+  });
+  const compareSelected = (cursor2 = 0) => act(async () => {
+    const [left, right] = selectedBatch();
+    const result = await api("docx/compare-page", { caseId, left, right, cursor: cursor2 });
+    if (caseRef.current === caseId) setComparisonPage(result);
+  });
+  const copyCurrent = () => act(async () => {
+    const entry = documentRef.current;
+    const result = await api("docx/copy", { caseId, documentId: entry.id, revision: entry.revision, count: Number(copyCount), title: copyTitle });
+    if (caseRef.current === caseId) setCopyResponse(result);
+    await refresh();
+  });
+  const replaceCurrent = (file) => act(async () => {
+    const entry = documentRef.current;
+    if (!entry || entry.case_id !== caseId || dirtyRef.current) throw new Error("\u8BF7\u5148\u4FDD\u5B58\u5F53\u524D\u7F16\u8F91\uFF0C\u518D\u6574\u6863\u66FF\u6362");
+    const contentBase64 = toBase64(new Uint8Array(await file.arrayBuffer()));
+    const result = await api("docx/replace-original", { caseId, documentId: entry.id, expectedRevision: entry.revision, contentBase64 });
+    invalidateDocxBytesCache(entry.id);
+    if (caseRef.current === caseId) await open(entry.id, true, result.revision, "\u5DF2\u6574\u6863\u66FF\u6362\u5E76\u91CD\u65B0\u6253\u5F00");
+    await refresh();
+  });
   const refreshStaged = async () => {
     const result = await api("templates/stage");
     if (alive.current) setStaged(result.items || []);
@@ -5541,7 +5614,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     if (previousId && previousId !== id) invalidateDocxBytesCache(previousId);
     const seq = ++openSequence.current;
     const result = await fetchDocxOpen(id, revision);
-    if (!alive.current || openSequence.current !== seq) return;
+    if (!alive.current || openSequence.current !== seq || caseRef.current && result.document.case_id !== caseRef.current) return;
     if (editor.current && dirtyRef.current && !discard && salvagedBytes.current === null) {
       try {
         salvagedBytes.current = { id, bytes: await editor.current.save() };
@@ -5682,7 +5755,6 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   }
   useEffect2(() => {
     alive.current = true;
-    refresh().catch((failure) => setError(failure.message));
     refreshStaged().catch((failure) => {
       if (alive.current) setError(failure.message);
     });
@@ -6093,6 +6165,80 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       });
       event.target.value = "";
     } }),
+    caseId && h3(
+      "details",
+      null,
+      h3("summary", null, "\u672C\u6848\u6587\u4E66\u64CD\u4F5C"),
+      documents.filter((row) => row.case_id === caseId).map((row) => h3(
+        "label",
+        { key: row.id, style: { display: "block" } },
+        h3("input", { type: "checkbox", checked: batchIds.includes(row.id), disabled: busy, onChange: (event) => {
+          const checked = event.target.checked;
+          setBatchIds((ids) => checked ? [...ids, row.id] : ids.filter((id) => id !== row.id));
+          setComparisonPage(null);
+          setBatchResult(null);
+        } }),
+        row.title + " \xB7 V" + row.revision
+      )),
+      h3("label", null, "\u6253\u5305\u6A21\u5F0F ", h3(
+        "select",
+        { value: zipMode, onChange: (event) => {
+          setZipMode(event.target.value);
+          setBatchResult(null);
+        } },
+        h3("option", { value: "partial" }, "\u4FDD\u7559\u6210\u529F\u9879"),
+        h3("option", { value: "atomic" }, "\u5168\u90E8\u6210\u529F\u624D\u6253\u5305")
+      )),
+      button2("\u6253\u5305\u4E0B\u8F7D", batchZip, { disabled: busy || !selectedBatch().length }),
+      button2("\u6BD4\u8F83\u6240\u9009\u7248\u672C", () => compareSelected(), { disabled: busy || selectedBatch().length !== 2 }),
+      batchResult && h3(
+        "div",
+        { "aria-live": "polite" },
+        Object.entries(batchResult.manifest).map(([kind, rows]) => h3(
+          "section",
+          { key: kind },
+          h3("strong", null, { included: "\u5DF2\u5165\u5305", failed: "\u5931\u8D25", denied: "\u62D2\u7EDD" }[kind] + " " + rows.length),
+          rows.map((row) => h3("p", { key: row.request_index }, row.filename || row.document_id, row.reason ? " \xB7 " + row.reason : ""))
+        )),
+        batchResult.manifest.failed.length > 0 && button2("\u91CD\u9009\u5931\u8D25\u9879", () => {
+          setBatchIds([...new Set(batchResult.manifest.failed.map((row) => row.document_id))]);
+          zipRequest.current = null;
+        }, { disabled: busy }),
+        batchResult.ok && typeof window.dsGui?.downloadDocumentZip === "function" && button2("\u4FDD\u5B58 ZIP \u5230\u672C\u673A", () => act(async () => {
+          const result = await window.dsGui.downloadDocumentZip(caseId, batchResult.downloadId);
+          if (result.ok) setNotice("\u5DF2\u4FDD\u5B58 ZIP");
+        }), { disabled: busy })
+      ),
+      comparisonPage && h3(
+        "div",
+        { "aria-live": "polite" },
+        h3("strong", null, "\u6BD4\u8F83\u7ED3\u679C \xB7 \u5171 " + comparisonPage.total + " \u9879"),
+        comparisonPage.outcomes.map((row) => h3("p", { key: row.id }, row.id + " \xB7 " + row.kind + " \xB7 " + [row.before, row.after, row.text].filter(Boolean).join(" \u2192 ") + (row.notShown ? "\uFF08\u672A\u663E\u793A\u5168\u6587\uFF09" : ""))),
+        comparisonPage.nextCursor !== null && button2("\u4E0B\u4E00\u9875", () => compareSelected(comparisonPage.nextCursor), { disabled: busy })
+      ),
+      current?.case_id === caseId && h3(
+        "fieldset",
+        null,
+        h3("legend", null, "\u5F53\u524D\u6587\u4E66"),
+        h3("label", null, "\u4EFD\u6570 ", h3("input", { type: "number", min: 1, max: 20, value: copyCount, onChange: (event) => setCopyCount(event.target.value) })),
+        h3("label", null, "\u526F\u672C\u540D\u79F0 ", h3("input", { value: copyTitle, onChange: (event) => setCopyTitle(event.target.value) })),
+        button2("\u590D\u5236\u672C\u6587\u4E66", copyCurrent, { disabled: busy || !Number.isInteger(Number(copyCount)) || Number(copyCount) < 1 || Number(copyCount) > 20 }),
+        copyResponse && h3(
+          "div",
+          null,
+          h3("p", null, "\u5DF2\u590D\u5236 " + copyResponse.count + " / " + copyResponse.requested),
+          copyResponse.created.map((row) => h3("p", { key: row.document_id }, row.title + " \xB7 " + row.document_id)),
+          copyResponse.failed.map((row) => h3("p", { key: row.filename }, row.filename + " \xB7 " + row.error))
+        ),
+        h3("input", { type: "file", accept: ".docx", hidden: true, ref: replacementInput, onChange: (event) => {
+          const file = event.target.files[0];
+          event.target.value = "";
+          if (file) replaceCurrent(file);
+        } }),
+        button2("\u6574\u6863\u66FF\u6362", () => replacementInput.current?.click(), { disabled: busy || dirty }),
+        button2("\u5728\u5149\u6807\u5904\u63D2\u5165 DOCX", () => setNotice("\u5F53\u524D\u7F16\u8F91\u5668\u672A\u63D0\u4F9B\u6574\u5305 DOCX \u5149\u6807\u63D2\u5165\u3002\u53EF\u7528\u300C\u4E0B\u8F7D DOCX\u300D\u6216\u5BFC\u5165\u4E3A\u65B0\u6587\u4E66\u3002"), { disabled: busy })
+      )
+    ),
     h3(
       "div",
       { className: "jd-document-picker" },

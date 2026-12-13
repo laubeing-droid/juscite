@@ -49,6 +49,7 @@
     "judgment-patterns.json",
     "structural-proposals.js",
     "comparison.js",
+    "document-operations.js",
     "upstream/redline",
     "template-batches.js",
     "tabular-export-guard.mjs",

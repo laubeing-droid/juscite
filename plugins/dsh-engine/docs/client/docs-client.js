@@ -571,7 +571,15 @@
           '核验结果（exact/fuzzy 分列）：exact ' + (verification.exact ? '✓ 原文命中' : '✗ 未命中') + ' · fuzzy ' + (verification.fuzzy ? '✓ 近似命中' : '✗ 未命中')
           + ' · ' + (verification.matched ? '通过当前校对规则' : '未通过当前校对规则'))))
   }
-  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult } = {}) {
+  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget } = {}) {
+    const caseId = navigationTarget?.caseId || ''
+    const caseRef = useRef(caseId)
+    caseRef.current = caseId
+    const [batchIds, setBatchIds] = useState([]), [zipMode, setZipMode] = useState('partial'), [batchResult, setBatchResult] = useState(null)
+    const [copyCount, setCopyCount] = useState(1), [copyTitle, setCopyTitle] = useState(''), [copyResponse, setCopyResponse] = useState(null)
+    const [comparisonPage, setComparisonPage] = useState(null)
+    const zipRequest = useRef(null)
+    const replacementInput = useRef(null)
     const [agentRequest, setAgentRequest] = useState('')
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
@@ -673,7 +681,60 @@
     }
     const scheduleSalvage = () => { if (!salvageTimer.current) salvageTimer.current = setTimeout(() => { salvageSnapshot().catch(() => {}) }, 2000) }
     const assetBase = new URL('dsh/docs/', document.baseURI).href
-    const refresh = async () => { const result = await api('documents'); if (alive.current) setDocuments(result.documents || result.items || []) }
+    const refresh = async () => {
+      const requestedCase = caseRef.current
+      const result = await api('documents' + (requestedCase ? '?caseId=' + encodeURIComponent(requestedCase) : ''))
+      if (alive.current && caseRef.current === requestedCase) setDocuments(result.documents || result.items || [])
+    }
+    useEffect(() => {
+      setSelected(''); setDocuments([]); setBatchIds([]); setBatchResult(null); setComparisonPage(null); setCopyResponse(null)
+      zipRequest.current = null
+      if (caseId && documentRef.current?.case_id !== caseId) {
+        const sequence = ++openSequence.current
+        const closePrevious = async () => {
+          if (dirtyRef.current) await save()
+          if (caseRef.current !== caseId || openSequence.current !== sequence || dirtyRef.current) return
+          editor.current?.destroy()
+          editor.current = null
+          documentRef.current = null
+          setCurrent(null); setEditorFailure(null); setProposals([]); setHistory([]); setNative([])
+        }
+        closePrevious().catch(error => { if (alive.current) setError('上一案件的草稿仍保留。' + error.message) })
+      }
+      refresh().catch(error => { if (alive.current) setError(error.message) })
+    }, [caseId])
+    const selectedBatch = () => documents.filter(row => row.case_id === caseId && batchIds.includes(row.id))
+      .map(row => ({ id: row.id, revision: row.revision }))
+    const batchZip = () => act(async () => {
+      const input = { caseId, documentIds: selectedBatch(), mode: zipMode }
+      const key = JSON.stringify(input)
+      if (zipRequest.current?.key !== key) zipRequest.current = { key, id: crypto.randomUUID() }
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(API + 'zip',
+        'POST', JSON.stringify({ ...input, requestIndex: zipRequest.current.id }))
+      const result = JSON.parse(response.body)
+      if (!response.ok || !result.manifest) throw new Error(result.message || result.error || '打包未完成')
+      if (caseRef.current === caseId) setBatchResult(result)
+    })
+    const compareSelected = (cursor = 0) => act(async () => {
+      const [left, right] = selectedBatch()
+      const result = await api('docx/compare-page', { caseId, left, right, cursor })
+      if (caseRef.current === caseId) setComparisonPage(result)
+    })
+    const copyCurrent = () => act(async () => {
+      const entry = documentRef.current
+      const result = await api('docx/copy', { caseId, documentId: entry.id, revision: entry.revision, count: Number(copyCount), title: copyTitle })
+      if (caseRef.current === caseId) setCopyResponse(result)
+      await refresh()
+    })
+    const replaceCurrent = file => act(async () => {
+      const entry = documentRef.current
+      if (!entry || entry.case_id !== caseId || dirtyRef.current) throw new Error('请先保存当前编辑，再整档替换')
+      const contentBase64 = toBase64(new Uint8Array(await file.arrayBuffer()))
+      const result = await api('docx/replace-original', { caseId, documentId: entry.id, expectedRevision: entry.revision, contentBase64 })
+      invalidateDocxBytesCache(entry.id)
+      if (caseRef.current === caseId) await open(entry.id, true, result.revision, '已整档替换并重新打开')
+      await refresh()
+    })
     const refreshStaged = async () => { const result = await api('templates/stage'); if (alive.current) setStaged(result.items || []) }
     const refreshTemplates = async () => { const result = await api('state'); if (alive.current) setTemplates(result.templates || []) }
     const refreshOffice = async () => { const result = await api('templates/libreoffice'); if (alive.current) setOffice(result) }
@@ -1579,7 +1640,7 @@
       if (previousId && previousId !== id) invalidateDocxBytesCache(previousId)
       const seq = ++openSequence.current
       const result = await fetchDocxOpen(id, revision)
-      if (!alive.current || openSequence.current !== seq) return
+      if (!alive.current || openSequence.current !== seq || (caseRef.current && result.document.case_id !== caseRef.current)) return
       // P13-W157：销毁旧编辑器前把最近未保存字节留在内存（salvage）——dirty 草稿不随销毁丢失。
       if (editor.current && dirtyRef.current && !discard && salvagedBytes.current === null) {
         try { salvagedBytes.current = { id, bytes: await editor.current.save() } } catch { /* 旧编辑器已不可存：保留既有备份 */ }
@@ -1689,7 +1750,6 @@
     }
     useEffect(() => {
       alive.current = true
-      refresh().catch(failure => setError(failure.message))
       refreshStaged().catch(failure => { if (alive.current) setError(failure.message) })
       refreshTemplates().catch(failure => { if (alive.current) setError(failure.message) })
       refreshOffice().catch(() => { if (alive.current) setOffice({ candidates: [], counts: { available: 0, available_unverified: 0, incompatible: 0 }, reason: 'LibreOffice 检测不可用', download_url: 'https://www.libreoffice.org/' }) })
@@ -1955,6 +2015,44 @@
           ? '已打开 .doc 转换的工作副本（原 DOC 来源保留，见 PDF 派生区）'
           : '已打开原 DOCX')
       }); event.target.value = '' } }),
+      caseId && h('details', null, h('summary', null, '本案文书操作'),
+        documents.filter(row => row.case_id === caseId).map(row => h('label', { key: row.id, style: { display: 'block' } },
+          h('input', { type: 'checkbox', checked: batchIds.includes(row.id), disabled: busy, onChange: event => {
+            const checked = event.target.checked
+            setBatchIds(ids => checked ? [...ids, row.id] : ids.filter(id => id !== row.id))
+            setComparisonPage(null); setBatchResult(null)
+          } }), row.title + ' · V' + row.revision)),
+        h('label', null, '打包模式 ', h('select', { value: zipMode, onChange: event => { setZipMode(event.target.value); setBatchResult(null) } },
+          h('option', { value: 'partial' }, '保留成功项'), h('option', { value: 'atomic' }, '全部成功才打包'))),
+        button('打包下载', batchZip, { disabled: busy || !selectedBatch().length }),
+        button('比较所选版本', () => compareSelected(), { disabled: busy || selectedBatch().length !== 2 }),
+        batchResult && h('div', { 'aria-live': 'polite' },
+          Object.entries(batchResult.manifest).map(([kind, rows]) => h('section', { key: kind },
+            h('strong', null, ({ included: '已入包', failed: '失败', denied: '拒绝' })[kind] + ' ' + rows.length),
+            rows.map(row => h('p', { key: row.request_index }, row.filename || row.document_id, row.reason ? ' · ' + row.reason : '')))),
+          batchResult.manifest.failed.length > 0 && button('重选失败项', () => {
+            setBatchIds([...new Set(batchResult.manifest.failed.map(row => row.document_id))]); zipRequest.current = null
+          }, { disabled: busy }),
+          batchResult.ok && typeof window.dsGui?.downloadDocumentZip === 'function' && button('保存 ZIP 到本机', () => act(async () => {
+            const result = await window.dsGui.downloadDocumentZip(caseId, batchResult.downloadId)
+            if (result.ok) setNotice('已保存 ZIP')
+          }), { disabled: busy })),
+        comparisonPage && h('div', { 'aria-live': 'polite' }, h('strong', null, '比较结果 · 共 ' + comparisonPage.total + ' 项'),
+          comparisonPage.outcomes.map(row => h('p', { key: row.id }, row.id + ' · ' + row.kind + ' · ' +
+            [row.before, row.after, row.text].filter(Boolean).join(' → ') + (row.notShown ? '（未显示全文）' : ''))),
+          comparisonPage.nextCursor !== null && button('下一页', () => compareSelected(comparisonPage.nextCursor), { disabled: busy })),
+        current?.case_id === caseId && h('fieldset', null, h('legend', null, '当前文书'),
+          h('label', null, '份数 ', h('input', { type: 'number', min: 1, max: 20, value: copyCount, onChange: event => setCopyCount(event.target.value) })),
+          h('label', null, '副本名称 ', h('input', { value: copyTitle, onChange: event => setCopyTitle(event.target.value) })),
+          button('复制本文书', copyCurrent, { disabled: busy || !Number.isInteger(Number(copyCount)) || Number(copyCount) < 1 || Number(copyCount) > 20 }),
+          copyResponse && h('div', null, h('p', null, '已复制 ' + copyResponse.count + ' / ' + copyResponse.requested),
+            copyResponse.created.map(row => h('p', { key: row.document_id }, row.title + ' · ' + row.document_id)),
+            copyResponse.failed.map(row => h('p', { key: row.filename }, row.filename + ' · ' + row.error))),
+          h('input', { type: 'file', accept: '.docx', hidden: true, ref: replacementInput, onChange: event => {
+            const file = event.target.files[0]; event.target.value = ''; if (file) replaceCurrent(file)
+          } }),
+          button('整档替换', () => replacementInput.current?.click(), { disabled: busy || dirty }),
+          button('在光标处插入 DOCX', () => setNotice('当前编辑器未提供整包 DOCX 光标插入。可用「下载 DOCX」或导入为新文书。'), { disabled: busy }))),
       h('div', { className: 'jd-document-picker' }, h('label', null, '文书 ', h('select', { value: selected, disabled: busy, onChange: event => setSelected(event.target.value) }, h('option', { value: '' }, '选择已登记的 DOCX'), documents.filter(item => /\.docx$/i.test(item.attachment_path || item.title || '') || item.docx_available).map(item => h('option', { value: item.id, key: item.id },
         // P02-W54：列表带业务编号 / 角色（交付物·原材料）/ 生成状态（有原件·无原件）/ 同批来源。
         item.title + (item.display_no ? ' · ' + item.display_no : '')

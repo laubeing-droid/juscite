@@ -96,6 +96,7 @@ export const INVOKE_CHANNELS = [
   'file:watch-workspace',
   'file:unwatch-workspace',
   'write:export',
+  'docs:download-zip',
   'write:copy-rich-text',
   'write:inline-completion',
   // #116 D08 死按钮清退（2026-11-24）：document:generate / templates:learn /

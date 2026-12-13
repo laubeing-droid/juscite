@@ -290,7 +290,7 @@ function memoryPluginForwarderOf(ctx: RuntimeContext): MemoryPluginForwarder | u
  * resource 的上游契约返回 WHATWG Response；status/headers 原样透传，body 按
  * 实际字节落线、content-length 由本服重算；非 Response 返回值=具名 502，不做
  * 形状猜测）。HEAD 请求 Node http 自带 body 抑制（写头不写体，既有语义）。 */
-export async function sendDshPluginResponse(res: ServerResponse, response: unknown, audit?: (outcome: 'ok' | 'error') => void): Promise<void> {
+export async function sendDshPluginResponse(res: ServerResponse, response: unknown, audit?: (outcome: 'ok' | 'error') => void, zipAttachment = false): Promise<void> {
   if (!(response instanceof Response)) {
     sendJson(res, 502, { code: 'bridge_plugin_failed', message: 'dsh plugin route did not return a Response (upstream contract: fetch(request) => Response)' });
     return;
@@ -302,7 +302,10 @@ export async function sendDshPluginResponse(res: ServerResponse, response: unkno
   // #134: only declared SSE/NDJSON streams take the streaming path; ordinary
   // plugin responses retain the existing buffered contract. pipeline carries
   // backpressure and cancels the Web reader when the client disconnects.
-  if (/^(text\/event-stream|application\/(?:x-)?ndjson)\b/i.test(response.headers.get('content-type') ?? '')) {
+  const contentType = response.headers.get('content-type') ?? '';
+  const isZipAttachment = zipAttachment && /^application\/zip(?:;|$)/i.test(contentType)
+    && /^attachment(?:;|$)/i.test(response.headers.get('content-disposition') ?? '');
+  if (/^(text\/event-stream|application\/(?:x-)?ndjson)\b/i.test(contentType) || isZipAttachment) {
     res.writeHead(response.status, headers);
     res.flushHeaders();
     try {
@@ -761,7 +764,9 @@ export function createHttpServer(ctx: RuntimeContext): Server {
         }));
         if (controller.signal.aborted) return;
         auditOperation(g2.pluginId, g2.path, response instanceof Response ? response.status : 502);
-        await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g2.pluginId, outcome));
+        const zipAttachment = g2.pluginId === 'juscite.bridge.juscite-docs'
+          && g2.path === '/api/juscite-docs/zip/download' && (method === 'GET' || method === 'HEAD');
+        await sendDshPluginResponse(res, response, (outcome) => dshApi.auditResponse?.(g2.pluginId, outcome), zipAttachment);
       } catch (error) {
         if (!controller.signal.aborted) throw error;
       } finally {

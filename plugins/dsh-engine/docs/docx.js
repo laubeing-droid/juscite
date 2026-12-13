@@ -11,7 +11,7 @@
 // ③ U0362 版本写 SAVEPOINT 薄改落在本文件 save 的调用面（index.js updateDocument
 //   本体内，见该文件注记）；本文件只保持 expected_revision 传参不变。
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 // P03-W04（G011/G012）：写入协调面导入三件——宿主引擎 applyDocxEdits（引擎打不开
@@ -21,6 +21,8 @@ import { inflateRawSync } from 'node:zlib'
 // 直接加载）；extractTrackedChangeIds/readDocxParagraphTexts 供 docx_read 诊断面。
 import { resolveTrackedChange, extractTrackedChangeDetails, extractTrackedChangeIds, readDocxParagraphTexts } from './upstream/mike/docx-tracked-changes.mjs'
 import { applyDocxEdits } from './upstream/mike/docx-edit-engine.mjs'
+import { findPastListLabel } from './upstream/redline/list-label.js'
+import { readComparisonParagraphs } from './upstream/redline/version-compare.js'
 import { createKeyedLock } from './upstream/mike/documentLocks.ts'
 // P02-W10 U0142：外边界预算校验（doc-bridge plugins/office/docx.js 原函数照搬，
 // 见 upstream/doc-bridge/docx-validation.js 头注；≤64MiB 原件、展开 ≤128MiB、≤10000
@@ -185,7 +187,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
   }
   // P02-W54：readBytes 拆出无 OOXML 校验的字节读取——copy-template 复制
   // PDF/xlsx 源按原字节搬运（不跑 DOCX 解析）；readBytes 保持原 DOCX 语义。
-  const readAttachmentBytes = (document, revision) => {
+  const attachmentForRevision = (document, revision, managedOnly = false) => {
     let filePath = document.attachment_path
     if (revision !== undefined && Number(revision) !== document.revision) {
       const row = db.prepare('SELECT attachment_path FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1').get(document.id, Number(revision))
@@ -194,7 +196,13 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     }
     if (!filePath) fail('这个历史版本只有正文，没有对应原件', 409)
     if (!existsSync(filePath)) fail('原件文件已不存在', 404)
-    const bytes = readFileSync(filePath)
+    if (!managedOnly) return filePath
+    const canonical = realpathSync(filePath)
+    if (!canonical.startsWith(realpathSync(filesDir) + sep)) fail('原件不在受管文书目录', 403)
+    return canonical
+  }
+  const readAttachmentBytes = (document, revision) => {
+    const bytes = readFileSync(attachmentForRevision(document, revision))
     if (bytes.length > MAX_BYTES) fail('原件超过64MiB', 413)
     return bytes
   }
@@ -222,6 +230,22 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     const bytes = readAttachmentBytes(document, revision)
     extractDocxParagraphs(bytes)
     return bytes
+  }
+  const normalizeNumberedEdits = async (bytes, edits) => {
+    if (!bytes.includes(Buffer.from('word/numbering.xml')) ||
+        !edits.some(edit => typeof edit.find === 'string' && typeof edit.replace === 'string' && !edit.type)) return edits
+    const paragraphs = (await readComparisonParagraphs(bytes)).map((paragraph, index) => ({
+      id: String(index), text: paragraph.text, autoNumberPrefix: paragraph.number,
+    }))
+    const search = text => paragraphs.filter(row => row.text.includes(text))
+    return edits.map(edit => {
+      if (edit.type || typeof edit.find !== 'string' || typeof edit.replace !== 'string') return edit
+      const located = findPastListLabel(edit.find, edit.replace, search, id => paragraphs[Number(id)]?.text, { recorded: true })
+      if (located.error) fail(located.error, 422)
+      const adjusted = located.find !== edit.find || located.replace !== edit.replace
+      if (adjusted && located.targets.length !== 1) fail('自动编号后的文字必须唯一定位到同一段落', 422)
+      return adjusted ? { ...edit, find: located.find, replace: located.replace } : edit
+    })
   }
   // P01-W12 派生面：rendition 登记/查询（失败可见可重试；成功行固定来源版本与产物路径）。
   const renditionRow = seq => {
@@ -416,13 +440,19 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     if (!Number.isSafeInteger(revision) || revision < 1) fail('复制来源版本无效')
     const count = input.count === undefined ? 1 : Number(input.count)
     if (!Number.isSafeInteger(count) || count < 1 || count > 20) fail('复制数量为 1–20 份（count 上限 20）')
-    const sourceBytes = readAttachmentBytes(source, revision)
-    const sourceExt = (source.attachment_path.match(/\.(docx|doc|pdf|xlsx)$/i) || ['.docx'])[0].toLowerCase()
+    const sourcePath = attachmentForRevision(source, revision, input.includeRenditions === true)
+    const sourceBytes = readFileSync(sourcePath)
+    if (sourceBytes.length > MAX_BYTES) fail('原件超过64MiB', 413)
+    const sourceExt = (sourcePath.match(/\.(docx|doc|pdf|xlsx)$/i) || ['.docx'])[0].toLowerCase()
     const base = String(input.filename ?? input.newFilename ?? '').trim().replace(/\.(docx|doc|pdf|xlsx)$/i, '')
       || `${(source.title || '文书').replace(/\.(docx|doc|pdf|xlsx)$/i, '')} 副本`
     const provenance = `复制自 ${sourceId}@${revision}`
     const isDocxSource = sourceExt === '.docx'
     const content = isDocxSource ? plainText(sourceBytes) : ''
+    const sourceRenditions = input.includeRenditions === true
+      ? listRenditions({ documentId: sourceId }).items.filter(row => row.revision === revision && row.status === 'ok' && /\.pdf$/i.test(row.pdf_path))
+      : []
+    const renditions = {}
     const copyOnce = name => {
       const path = writeBlob(sourceBytes, sourceExt)
       try {
@@ -438,11 +468,29 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     const created = [], failed = []
     for (let index = 1; index <= count; index += 1) {
       const name = count === 1 ? `${base}${sourceExt}` : `${base}（${index}）${sourceExt}`
-      try { created.push(copyOnce(name)) } catch (error) { failed.push({ filename: name, error: error instanceof Error ? error.message : String(error) }) }
+      try {
+        const document = copyOnce(name)
+        created.push(document)
+        if (input.includeRenditions !== true) continue
+        renditions[document.id] = sourceRenditions.map(row => {
+          let pdfPath
+          try {
+            const sourcePath = realpathSync(row.pdf_path)
+            const roots = [filesDir, docs.exportRoot()].filter(existsSync).map(root => realpathSync(root) + sep)
+            if (!roots.some(root => sourcePath.startsWith(root))) fail('派生件不在受管目录', 403)
+            pdfPath = writeBlob(readFileSync(sourcePath), '.pdf')
+            recordRendition({ documentId: document.id, revision: document.revision, kind: row.kind, pdfPath, status: 'ok', engine: row.engine })
+            return { kind: row.kind, status: 'copied' }
+          } catch {
+            if (pdfPath) unlinkSync(pdfPath)
+            return { kind: row.kind, status: 'rendition_skipped' }
+          }
+        })
+      } catch (error) { failed.push({ filename: name, error: error instanceof Error ? error.message : String(error) }) }
     }
     if (!created.length && failed.length) fail(`复制未完成：${failed[0].error}`)
     return { ok: true, source: { documentId: sourceId, revision }, count: created.length,
-      partial: failed.length > 0, documents: created, failed }
+      partial: failed.length > 0, documents: created, failed, ...(input.includeRenditions === true ? { renditions } : {}) }
   }
   // P02-W01：import 实现提取为具名函数——registerGenerated 与人工导入共用同一
   // 私有写入路径（对象字面量内 `import(...)` 会被解析成动态 import 语法，无法
@@ -467,6 +515,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     } catch (error) { unlinkSync(path); throw error }
   }
   return {
+    attachmentForRevision,
     filesDir,
     lockDocument,
     unlockDocument,
@@ -582,7 +631,8 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       const document = documentOf(input.document_id)
       if (document.revision !== input.expected_revision) fail('文书已有新版本，请先docx_read再修改', 409)
       if (!Array.isArray(input.edits) || !input.edits.length || input.edits.length > 100) fail('请提供1至100条定向修改')
-      const result = await applyDocxEdits(readBytes(document), input.edits, { author: input.author || 'Juscite Agent' })
+      const bytes = readBytes(document)
+      const result = await applyDocxEdits(bytes, await normalizeNumberedEdits(bytes, input.edits), { author: input.author || 'Juscite Agent' })
       const fidelity = result.replay ? 'exact' : 'content_only'
       const paraOfWId = new Map((await extractTrackedChangeDetails(result.bytes)).map(row => [String(row.id), row.paragraphIndex]))
       const items = result.changes.map(change => ({ index: change.index, op: change.op, before: change.deletedText, after: change.insertedText,
@@ -618,7 +668,8 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
             if (typeof value.find !== 'string' || typeof value.replace !== 'string') fail('每条修改都需要find/replace文本')
           }
         })
-        const result = await applyDocxEdits(original(document, undefined, exec).bytes, input.edits, { author: input.author || 'Juscite Agent' })
+        const bytes = original(document, undefined, exec).bytes
+        const result = await applyDocxEdits(bytes, await normalizeNumberedEdits(bytes, input.edits), { author: input.author || 'Juscite Agent' })
         if (exec.signal?.aborted) return { ok: true, document, revision: document.revision, status: 'cancelled', changes: [], errors: [] }
         if (!result.changes.length) return { ok: true, document, revision: document.revision, status: 'not_applied', changes: [], errors: result.errors }
         // 引擎路径的 changes 不带 paragraphIndex（只有 legacyApply 路径自带）——按
