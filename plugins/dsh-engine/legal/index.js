@@ -89,7 +89,8 @@ import { assembleLegalContext } from './federated-context.mjs'
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-legal'
 
-export const inject = ['tools', 'connection', 'modelText']
+import { mountAuthorities } from './authorities.js'
+export const inject = ['tools', 'connection', 'modelText', 'keychain']
 
 const lawError = (code, message, status = 400) => Object.assign(new Error(message), { code, status })
 
@@ -2226,6 +2227,7 @@ export function apply(ctx) {
         },
       }
     }
+    mountAuthorities(ctx, defineTool, mirrorRequest, ref => verifyCitation(ref, citationPorts()))
     ctx.tools.register(defineTool({
       name: 'citation_verify',
       description:

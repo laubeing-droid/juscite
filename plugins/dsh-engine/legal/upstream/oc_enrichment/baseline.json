@@ -1,0 +1,58 @@
+[
+  {
+    "prefix": "dgcl",
+    "title": "Delaware General Corporation Law",
+    "jurisdiction": "us-de",
+    "kind": "statute",
+    "aliases": [
+      "delaware general corporation law",
+      "dgcl"
+    ]
+  },
+  {
+    "prefix": "securities-act",
+    "title": "Securities Act of 1933",
+    "jurisdiction": "us-federal",
+    "kind": "statute",
+    "aliases": [
+      "securities act"
+    ]
+  },
+  {
+    "prefix": "exchange-act",
+    "title": "Securities Exchange Act of 1934",
+    "jurisdiction": "us-federal",
+    "kind": "statute",
+    "aliases": [
+      "securities exchange act",
+      "exchange act"
+    ]
+  },
+  {
+    "prefix": "irc",
+    "title": "Internal Revenue Code",
+    "jurisdiction": "us-federal",
+    "kind": "statute",
+    "aliases": [
+      "internal revenue code"
+    ]
+  },
+  {
+    "prefix": "ica",
+    "title": "Investment Company Act of 1940",
+    "jurisdiction": "us-federal",
+    "kind": "statute",
+    "aliases": [
+      "investment company act"
+    ]
+  },
+  {
+    "prefix": "iaa",
+    "title": "Investment Advisers Act of 1940",
+    "jurisdiction": "us-federal",
+    "kind": "statute",
+    "aliases": [
+      "investment advisers act"
+    ]
+  }
+]

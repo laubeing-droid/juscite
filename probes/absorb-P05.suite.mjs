@@ -5044,3 +5044,203 @@ section('P05-W70','域外法查明、版本定位与逐要件合议',async()=>{
     assert.equal((await post('report',reload)).article.error,'source_revision_changed')
   } finally {await rig.close()}
 })
+
+section('P05-W03','权威引文、等价键、案件发现队列及 CourtListener',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {default:https}=await import('node:https')
+  const {default:http}=await import('node:http')
+  const {default:dns}=await import('node:dns')
+  const {randomUUID}=await import('node:crypto')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {mkdirSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const saved={get:https.get,request:https.request,resolve4:dns.promises.Resolver.prototype.resolve4}
+  const secret=randomUUID(),vault=new Map(),keychain={set:(k,v)=>vault.set(k,v),get:k=>vault.get(k),delete:k=>vault.delete(k)}
+  const toolOwner='juscite.bridge.juscite-legal'
+  const calls=[]
+  let mode='',privateOK=true,release,started,fetches=0
+  const rig=await absorbRig({plugins:['legal','butler','data-provider'],domain:'legal',prefix:'w03-',toolOwner,keychain,
+    assertOutbound:host=>assert(['www.ecfr.gov','www.courtlistener.com'].includes(host)),
+    extra:async(req,res,url)=>{
+      const reply=value=>{res.end(JSON.stringify(value));return true}
+      if(url.pathname.endsWith('/juscite-cases/cases/get')){
+        const id=url.searchParams.get('id')
+        if(id==='private'&&!privateOK){res.statusCode=403;return reply({code:'denied'})}
+        return reply({id})
+      }
+      if(url.pathname.endsWith('/juscite-cases/evidence')){
+        const chunks=[];for await(const chunk of req)chunks.push(chunk)
+        return reply({...JSON.parse(Buffer.concat(chunks)),id:'ev_'+randomUUID()})
+      }
+      if(url.pathname.startsWith('/fixture/')){
+        fetches++
+        if(mode==='pause'){started();await new Promise(resolve=>{release=resolve})}
+        res.end(mode==='missing'?'<TITLE/>':'<DIV8 TYPE="SECTION" N="261.4"><HEAD>synthetic</HEAD><P>text</P></DIV8>')
+        return true
+      }
+      if(!url.pathname.startsWith('/api/rest/v4/'))return false
+      calls.push(url.href)
+      if(mode==='rate'){res.statusCode=429;return reply({})}
+      if(mode==='rotation'){
+        started()
+        await new Promise(resolve=>{release=resolve})
+      }
+      if(mode==='encoded'){
+        const first='\\u'+secret.charCodeAt(0).toString(16).padStart(4,'0')
+        res.end(JSON.stringify({results:[{caseName:secret,cluster_id:7}]}).replace(secret,first+secret.slice(1)))
+        return true
+      }
+      if(url.pathname.endsWith('/search/'))return reply({results:mode==='empty'?[]:[{caseName:'Shared',cluster_id:7}]})
+      if(url.pathname.includes('/clusters/'))return reply({id:7,case_name:'Shared',sub_opinions:['/opinions/41/','/opinions/42/']})
+      if(url.pathname.endsWith('/citation-lookup/'))return reply([{citation:'345 U.S. 123',clusters:[{id:7}],status:200}])
+      const next=mode==='evil'?'https://www.courtlistener.com.evil/api/rest/v4/opinions/?cluster=7':
+        mode==='many'?'/api/rest/v4/opinions/?cluster=7&page='+calls.length:null
+      return reply({results:[{id:41,cluster:7,plain_text:'Opinion ABC exact quote.'},{id:42,cluster:7,plain_text:'Other opinion.'}],next})
+    }})
+  const request=async(action,args={})=>(await rig.request('/authorities',{action,...args})).body
+  const go=async(action,args={})=>{const value=await request(action,args);assert(value.ok,JSON.stringify(value));return value}
+  const scoped=(action,args)=>go(action,{caseId:'c1',...args})
+  const citation='345 U.S. 123',fields={clusterId:7,opinionId:41,publicConfirmed:true}
+  try{
+    dns.promises.Resolver.prototype.resolve4=async()=>['8.8.8.8']
+    https.get=(opts,callback)=>{assert.equal(opts.servername,'www.ecfr.gov');return http.get(rig.base+'/fixture'+opts.path,{signal:opts.signal},callback)}
+    https.request=(opts,callback)=>{
+      assert.equal(opts.servername,'www.courtlistener.com')
+      assert(opts.headers.Authorization==='Token '+secret)
+      return http.request(rig.base+opts.path,{method:opts.method,signal:opts.signal},callback)
+    }
+    const reporters=['U.S.','S. Ct.','L. Ed. 2d','F. Supp. 3d',"F. App'x",'F.3d','F.','A.2d','P.2d','N.E.2d','N.W.','S.E.2d','S.W.','So.','Cal. App. 4th','N.Y.']
+    const spans=[...reporters.map((r,i)=>String(120+i)+' '+r+' 345'),'18 USC 1001','17 CFR 240.10b-5','6 Del. C. § 2001','N.J.S.A.§2C:43-6','《甲法》第十二条','（2026）京01民初123号']
+    const text='🧾 Agreement § 4.2, $80.00; '+spans.join('; ')
+    const extraction=await rig.tool('authority_extract',{text,originalId:'doc',revision:'r1'})
+    assert(extraction.ok,JSON.stringify(extraction))
+    for(const span of spans)assert(extraction.items.some(r=>r.raw_text===span),span+': '+JSON.stringify(extraction.items.map(r=>r.raw_text)))
+    assert(extraction.items.every(r=>!r.verified&&r.originalId==='doc'&&text.slice(r.start,r.end)===r.raw_text&&!/Agreement|4\.2|\$80/.test(r.raw_text)))
+    const unknownCN=await go('extract',{text:'《合成不存在法》第1条',checkChinese:true})
+    assert(['needs_review','not_found','unverified'].includes(unknownCN.items[0].existence.status))
+    const repeated=Array.from({length:25},(_,i)=>(i+1)+' U.S. 234').concat('1 U.S. 234').join('; ')
+    const preview=await rig.tool('authority_scan_preview',{text:repeated})
+    const compact=await go('scan_preview',{text:'6 Del.C.§2001; N.J.S.A.§2C:43-6'})
+    assert.deepEqual(compact.items.map(x=>x.raw),['6 Del.C.§2001','N.J.S.A.§2C:43-6'])
+    assert.equal(preview.coverage.detected,25);assert.equal(preview.coverage.checked,20);assert.equal(preview.items[0].count,2)
+    assert.equal((await go('scan_preview',{text:repeated,offset:preview.coverage.next})).items.length,5)
+    const ns={prefix:'dgcl',aliases:['DGCLS'],kind:'statute',jurisdiction:'us-de'}
+    const names=['old','new'].map(version=>({prefix:'cn-'+version,title:'甲法',version,aliases:['甲法']}))
+    const pairs=[{a:'usreporter:12-us-3',b:'usreporter:45-sct-6'},{a:'alias:1',b:'cfr-40:261.4'}]
+    await scoped('manual',{namespaces:[ns,...names],pairs})
+    const reloaded=await scoped('reload')
+    assert.equal(reloaded.skipped,1);assert.equal(reloaded.conflicts[0].source,'manual')
+    const conflicting=await scoped('reload',{origin:'foreign',namespaces:[{prefix:'exchange-act'}]})
+    assert.equal(conflicting.skipped,1);assert.equal(conflicting.conflicts[0].origin,'core')
+    assert.equal((await scoped('registry')).namespaces.find(r=>r.prefix==='dgcl').aliases[0],'DGCLS')
+    const mixed=await scoped('extract',{text:'《甲法》第十二条; see "Section 12 of DGCLS"',checkChinese:true})
+    assert.deepEqual(mixed.items.filter(x=>x.existence?.status==='needs_review').map(x=>x.version).sort(),['new','old'])
+    assert(mixed.items.some(x=>x.type==='SECTION'));assert.equal(mixed.items.filter(x=>x.key==='dgcl:12').length,1)
+    assert.deepEqual(await scoped('resolve',{key:pairs[0].a}),await scoped('resolve',{key:pairs[0].b}))
+    assert.equal((await request('manual',{caseId:'c1',pairs:[{a:'a',b:'a'}]})).code,'authority_self_pair')
+    assert.equal((await request('manual',{caseId:'c1',pairs:[{a:'publ:1-2',b:'usc-1:2'}]})).code,'authority_relation_only')
+    const keys=['alias:1',...Array.from({length:9},(_,i)=>'other:'+i)]
+    await scoped('enqueue',{keys:keys.concat('alias:1')})
+    await go('enqueue',{caseId:'private',keys:['x','y']})
+    assert.equal((await scoped('list')).total+(await go('list',{caseId:'private'})).total,12)
+    privateOK=false
+    assert.equal((await go('list')).total,0)
+    assert.equal((await request('list',{caseId:'private'})).ok,false)
+    assert.equal((await rig.api('/authority-reminder?caseId=private',undefined,'butler')).available,false)
+    assert.equal((await rig.api('/authority-reminder?caseId=c1',undefined,'butler')).queued,10)
+    await scoped('enqueue',{keys:['cfr-40:261.4','tail']})
+    assert.equal((await scoped('list',{offset:10})).items.length,2)
+    mode='missing'
+    const claims=await Promise.all([1,2].map(()=>scoped('claim',{keys:['alias:1']})))
+    assert.equal(claims[0].claimed+claims[1].claimed,1);assert.equal(fetches,1)
+    await scoped('reset',{keys:['alias:1']})
+    mode=''
+    await scoped('claim',{keys:['alias:1']})
+    const first=(await scoped('list')).items[0]
+    assert(first.attempts[0].error&&first.attempts[1].originalId&&first.state==='fetched',JSON.stringify(first))
+    assert.equal(first.mentions,2)
+    mode='pause'
+    const pause=new Promise(resolve=>{started=resolve})
+    const pending=scoped('claim',{keys:['cfr-40:261.4','tail']})
+    await Promise.race([pause,pending.then(()=>assert.fail('no pause'))])
+    assert.equal((await scoped('cancel',{keys:['cfr-40:261.4','tail']})).cancelled,2)
+    release();await pending
+    assert.equal(fetches,3)
+    mode=''
+    await rig.reopen()
+    assert((await scoped('list',{offset:10})).items.every(row=>row.state==='cancelled'))
+    assert((await scoped('summary')).queued>0)
+
+    const initial=await rig.tool('courtlistener_status',{})
+    assert(!initial.bulkInstalled&&!initial.configured&&!initial.enabled)
+    assert.equal((await request('cl_search',{query:citation})).code,'cl_disabled')
+    await go('cl_configure',{enabled:true})
+    const unavailable=await go('cl_verify_citations',{citation})
+    assert.equal(unavailable.code,'cl_token_required');assert.equal(unavailable.bulk.status,'not_installed')
+    const config=await go('cl_configure',{token:secret})
+    assert(config.configured&&config.masked&&config.reachable===null&&!JSON.stringify(config).includes(secret))
+    assert.equal((await request('cl_search',{query:citation})).code,'cl_public_confirmation_required')
+    assert.equal((await request('cl_search',{query:'private client',publicConfirmed:true})).code,'cl_privacy_review_required')
+    const search=await rig.tool('case_law_search',{query:citation,publicConfirmed:true,court:'scotus'})
+    assert.equal(search.results[0].verified,false);assert.equal(search.results[0].clusterId,7)
+    assert.equal((await rig.tool('get_cases',{clusterIds:[7],publicConfirmed:true})).results[0].opinionIds.length,2)
+    const part=await rig.tool('read_case',{...fields,maxChars:7})
+    assert(part.truncated&&part.remaining&&part.next===7)
+    assert.equal((await go('cl_read_case',{...fields,offset:part.next})).text,' ABC exact quote.')
+    const quote='exact quote'
+    assert((await rig.tool('find_in_case',{...fields,quote})).quotePresent)
+    assert.equal((await rig.tool('verify_citations',{...fields,opinionId:42,quote})).quotePresent,false)
+    assert.equal((await go('cl_verify_citations',{citation,publicConfirmed:true})).status,'candidate')
+    mode='encoded'
+    const encoded=await request('cl_search',{query:citation,publicConfirmed:true})
+    assert.equal(encoded.code,'cl_sensitive_response')
+    assert(!JSON.stringify(encoded).includes(secret))
+    mode='rotation'
+    const opening=new Promise(resolve=>{started=resolve})
+    const inflight=request('cl_search',{query:citation,publicConfirmed:true})
+    await Promise.race([opening,inflight.then(()=>assert.fail('no credential rotation request'))])
+    const changed=await go('cl_configure',{token:randomUUID()})
+    assert.equal(changed.reachable,null)
+    release()
+    assert.equal((await inflight).code,'cl_cancelled')
+    await go('cl_configure',{token:secret})
+    mode='empty';assert.equal((await go('cl_search',{query:citation,publicConfirmed:true})).status,'no_results')
+    mode='many'
+    const many=await go('cl_read_case',fields)
+    assert(many.pages===10&&many.truncated&&many.status==='partial')
+    mode='evil'
+    const n=calls.length
+    assert.equal((await request('cl_read_case',fields)).code,'authority_destination_blocked');assert.equal(calls.length,n+1)
+    mode='rate'
+    rig.store.createThread({id:'thread',title:'synthetic',status:'idle',mode:'agent'})
+    rig.store.createTurn({id:'turn',thread_id:'thread',status:'running'})
+    const turn={threadId:'thread',turnId:'turn',callId:'a',mode:'agent'}
+    const run=name=>rig.host.moduleHost().toolsOf(toolOwner).find(t=>t.name===name).run({...fields,query:citation},{...turn,callId:name})
+    assert.equal((await run('case_law_search')).code,'cl_rate_limited')
+    assert.equal((await run('read_case')).code,'cl_turn_stopped')
+    assert.equal(calls.length,n+2);assert(!JSON.stringify([calls,await go('cl_status')]).includes(secret))
+    const folder=join(rig.root,'runtime','courtlistener-bulk')
+    mkdirSync(folder,{recursive:true})
+    const bulk=new DatabaseSync(join(folder,'index.sqlite'))
+    try{
+      assert.equal((await go('cl_status')).bulkError,'index_error')
+      bulk.exec('CREATE TABLE courtlistener_citation_index(volume TEXT,reporter TEXT,page TEXT,cluster_id INTEGER); CREATE INDEX courtlistener_citation_lookup_idx ON courtlistener_citation_index(volume,reporter,page)')
+      assert.equal((await go('cl_status')).bulkInstalled,false)
+      bulk.exec("INSERT INTO courtlistener_citation_index VALUES('345','U.S.','123',7)")
+      const local=await go('cl_verify_citations',{citation})
+      assert.equal(local.status,'partial');assert.deepEqual(local.clusterIds,[7])
+    }finally{bulk.close()}
+    const added=await go('cl_bulk',{publicConfirmed:true,rows:[{volume:'346',reporter:'F.3d',page:'20',cluster_id:8}]})
+    assert.equal(added.written,1)
+    assert.deepEqual((await go('cl_verify_citations',{citation:'346 F.3d 20'})).clusterIds,[8])
+    const {readFileSync}=await import('node:fs')
+    assert(!readFileSync(join(rig.root,'runtime','modules','legal-authorities','authority.sqlite')).includes(secret))
+    assert(!readFileSync(join(folder,'index.sqlite')).includes(secret))
+    assert.equal((await go('cl_configure',{clear:true})).configured,false)
+  }finally{
+    release?.()
+    https.get=saved.get;https.request=saved.request;dns.promises.Resolver.prototype.resolve4=saved.resolve4
+    await rig.close()
+  }
+})

@@ -33,28 +33,326 @@ __export(legal_client_exports, {
   default: () => legal_client_default
 });
 module.exports = __toCommonJS(legal_client_exports);
-var import_react3 = __toESM(require("react"), 1);
+var import_react4 = __toESM(require("react"), 1);
+
+// plugins/dsh-engine/legal/client/authority.js
+var import_react = __toESM(require("react"), 1);
+
+// plugins/dsh-engine/legal/upstream/authority-extract.mjs
+var REPORTERS = [
+  "U\\.?\\s?S\\.?",
+  "S\\.?\\s?Ct\\.?",
+  "L\\.?\\s?Ed\\.?(?:\\s?2d)?",
+  "F\\.?\\s?Supp\\.?(?:\\s?(?:2d|3d))?",
+  "F\\.?\\s?App'?x\\.?",
+  "F\\.?\\s?(?:2d|3d|4th)",
+  "F\\.",
+  "A\\.?\\s?(?:2d|3d)?",
+  "P\\.?\\s?(?:2d|3d)?",
+  "N\\.?\\s?E\\.?(?:\\s?(?:2d|3d))?",
+  "N\\.?\\s?W\\.?(?:\\s?(?:2d|3d))?",
+  "S\\.?\\s?E\\.?(?:\\s?(?:2d|3d))?",
+  "S\\.?\\s?W\\.?(?:\\s?(?:2d|3d))?",
+  "So\\.?(?:\\s?(?:2d|3d))?",
+  "Cal\\.?(?:\\s?(?:App|Rptr)\\.?)?(?:\\s?(?:2d|3d|4th|5th))?",
+  "N\\.?\\s?Y\\.?(?:\\s?(?:2d|3d))?"
+];
+var CITATION_RE = new RegExp(
+  `\\b(\\d{1,4})\\s+(${REPORTERS.join("|")})\\s+(\\d{1,4})\\b`,
+  "g"
+);
+var FEDERAL_STATUTE_RE = /\b\d{1,2}\s+(?:U\.?\s?S\.?\s?C\.?(?:A\.?)?|C\.?\s?F\.?\s?R\.?)\s+(?:§+\s*)?\d[\w.-]*(?:\s*\([\w]+\))*/g;
+var STATE_STATUTE_RE = /\b(?:\d{1,3}\s+)?(?:(?:[A-Z][A-Za-z.'&]{0,14}|&)\.?(?:\s+|(?=§))){1,6}§+\s*\d[\w.:-]*(?:\s*\([\w]+\))*/g;
+var STATE_CODE_SIGNAL_RE = /\b[A-Z][A-Za-z]{0,3}\.|(?:\bCode\b|\bStat(?:s|utes)?\b|\bAnn\b|\bCPLR\b|\bLaws\b|\bRev\.?\s?Stat)/;
+var EXTRACT_CAP = 20;
+function normalize(s) {
+  return s.replace(/\s+/g, " ").trim();
+}
+function overlaps(hit, taken) {
+  return taken.some((t2) => hit.start < t2.end && t2.start < hit.end);
+}
+function collect(re, kind, text) {
+  const hits = [];
+  for (const m of text.matchAll(re)) {
+    const whole = m[0];
+    if (!whole) continue;
+    const start = m.index ?? 0;
+    hits.push({ raw: normalize(whole), start, end: start + whole.length, kind });
+  }
+  return hits;
+}
+function extractCaseCitations(text, offset = 0, cap = EXTRACT_CAP) {
+  const cases = collect(CITATION_RE, "case", text);
+  const federal = collect(FEDERAL_STATUTE_RE, "statute", text);
+  const state = collect(STATE_STATUTE_RE, "statute", text).filter(
+    (h5) => STATE_CODE_SIGNAL_RE.test(h5.raw)
+  );
+  const claimed = [...cases, ...federal];
+  const stateKept = state.filter((h5) => !overlaps(h5, claimed));
+  const ordered = [...claimed, ...stateKept].sort((a, b) => a.start - b.start);
+  const byKey = /* @__PURE__ */ new Map();
+  for (const h5 of ordered) {
+    const key = h5.raw.toLowerCase();
+    const existing = byKey.get(key);
+    if (existing) existing.count += 1;
+    else
+      byKey.set(key, {
+        raw: h5.raw,
+        count: 1,
+        kind: h5.kind,
+        context: text.slice(Math.max(0, h5.start - 60), h5.end + 60),
+        start: h5.start,
+        end: h5.end
+      });
+  }
+  const unique = Array.from(byKey.values());
+  const items = unique.slice(offset, offset + cap);
+  const end = offset + items.length;
+  return { items, spans: ordered, coverage: { detected: unique.length, checked: items.length, cap, offset, next: end < unique.length ? end : null } };
+}
+
+// plugins/dsh-engine/legal/client/authority.js
+var { createElement: h, useState, useRef, useEffect, useMemo } = import_react.default;
+var base = "/v1/dsh/plugin-api/api/juscite-";
+var button = (label, onClick, disabled = false) => h("button", { type: "button", onClick, disabled }, label);
+var row = (...children) => h("div", { style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "8px 0" } }, ...children);
+var panel = (title, ...children) => h("section", { style: { borderTop: "1px solid #89969755", paddingBlock: 12 } }, h("h3", { style: { margin: 0 } }, title), ...children);
+var display = (data) => data && h("pre", { style: { fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 320, overflow: "auto" } }, JSON.stringify(data, null, 2));
+var states = { queued: "\u5F85\u6293\u53D6", running: "\u6293\u53D6\u4E2D", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88", fetched: "\u5DF2\u6536\u539F\u4EF6\uFF0C\u5F85\u6838\u9A8C" };
+function AuthorityPage({ runtimeRequest: runtimeRequest2, caseId = "" }) {
+  const [matter, setMatter] = useState(caseId);
+  return h(
+    "div",
+    { style: { height: "100%", overflow: "auto", padding: 20, boxSizing: "border-box" } },
+    h("h2", { style: { marginTop: 0 } }, "\u6743\u5A01\u5F15\u6587"),
+    h("p", null, "\u5728\u672C\u673A\u8BC6\u522B\u5F15\u6587\u3002\u547D\u4E2D\u53EA\u80FD\u5E2E\u52A9\u5B9A\u4F4D\u539F\u6587\uFF0C\u4ECD\u9700\u6838\u5BF9\u7248\u672C\u3001\u9002\u7528\u8303\u56F4\u4E0E\u6548\u529B\u3002"),
+    h("label", null, "\u6848\u4EF6 ID ", h("input", { value: matter, placeholder: "\u53EF\u7559\u7A7A\uFF0C\u4EC5\u505A\u672C\u5730\u62BD\u53D6", onChange: (e) => setMatter(e.target.value) })),
+    h(Workspace, { key: matter, caseId: matter.trim(), runtimeRequest: runtimeRequest2 })
+  );
+}
+function Workspace({ caseId, runtimeRequest: runtimeRequest2 }) {
+  const [form, setForm] = useState({ text: "", query: "", offset: 0 });
+  const [candidates, setCandidates] = useState([]), [selected, setSelected] = useState([]);
+  const [queue, setQueue] = useState(null), [checked, setChecked] = useState([]), [reminder, setReminder] = useState(null);
+  const [info, setInfo] = useState(null), [status, setStatus] = useState(null), [result, setResult] = useState(null);
+  const [notice, setNotice] = useState(""), [pending, setPending] = useState(false);
+  const pass = useRef(null), target = useRef(null), file = useRef(null);
+  const preview = useMemo(() => extractCaseCitations(form.text, form.offset), [form.text, form.offset]);
+  const field3 = (key, label, placeholder = "", type = "text") => h("label", null, label, " ", h("input", {
+    value: form[key] || "",
+    placeholder,
+    type,
+    onChange: (e) => {
+      setForm({ ...form, [key]: e.target.value, consent: false });
+      setResult(null);
+    }
+  }));
+  const checkbox = (label, checked2, onChange) => h("label", null, h("input", { type: "checkbox", checked: checked2, onChange: (e) => onChange(e.target.checked) }), label);
+  function toggle(entries, set, key, label) {
+    return checkbox(label, entries.includes(key), (yes) => set(yes ? [...entries, key] : entries.filter((k) => k !== key)));
+  }
+  async function request(path, body) {
+    const res = await runtimeRequest2(base + path, body ? "POST" : "GET", body ? JSON.stringify(body) : void 0);
+    const value = JSON.parse(res.body || "{}");
+    if (!res.ok || value.ok === false) throw Error(value.code || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
+    return value;
+  }
+  const api = (action, data = {}) => request("legal/authorities", { action, ...data });
+  const local = (action, data) => api(action, { caseId, ...data });
+  const run = (fn) => async () => {
+    setNotice("\u5904\u7406\u4E2D\u2026");
+    try {
+      await fn();
+      setNotice("\u64CD\u4F5C\u5B8C\u6210");
+    } catch (error) {
+      setNotice(error.message);
+    }
+  };
+  async function reload(offset = 0) {
+    const value = await local("list", { offset });
+    setQueue(value);
+    setChecked([]);
+    setReminder(await request("butler/authority-reminder?caseId=" + encodeURIComponent(caseId)).catch(() => null));
+  }
+  useEffect(() => {
+    run(async () => setStatus(await api("cl_status")))();
+  }, []);
+  function processQueue(action) {
+    return run(async () => {
+      setPending(action === "claim");
+      try {
+        await local(action, { keys: checked, snapshot_date: form.snapshot_date, release_point: form.release_point });
+      } finally {
+        setPending(false);
+        await reload(queue.offset);
+      }
+    });
+  }
+  const configure = (change) => run(async () => {
+    setStatus(await api("cl_configure", change));
+    setResult(null);
+  });
+  const cl = (name, offset = 0) => run(async () => {
+    setResult(null);
+    const ids = (form.ids || "").split(",").map(Number);
+    const data = name === "search" ? { query: form.query, court: form.court } : name === "get_cases" ? { clusterIds: ids } : name === "verify_citations" && !form.quote ? { citation: form.query } : { clusterId: ids[0], opinionId: Number(form.opinion), quote: form.quote, offset };
+    setResult(await api("cl_" + name, { ...data, publicConfirmed: form.consent === true }));
+    setStatus(await api("cl_status"));
+  });
+  return h(
+    import_react.default.Fragment,
+    null,
+    h("p", { role: "status", style: { position: "sticky", top: 0, background: "Canvas", color: "CanvasText" } }, notice),
+    panel(
+      "\u4ECE\u6587\u4E66\u62BD\u53D6",
+      row(field3("originalId", "\u539F\u4EF6 ID"), field3("revision", "\u4FEE\u8BA2\u53F7"), field3("asOf", "\u6CD5\u89C4\u65F6\u70B9", "", "date")),
+      h("textarea", {
+        style: { width: "100%", minHeight: 100 },
+        maxLength: 5e5,
+        placeholder: "\u7C98\u8D34\u6587\u4E66\u539F\u6587\uFF0C\u4EC5\u5728\u672C\u673A\u89E3\u6790",
+        value: form.text,
+        onChange: (e) => {
+          setForm({ ...form, text: e.target.value, offset: 0 });
+          setCandidates([]);
+          setSelected([]);
+        }
+      }),
+      row(
+        "\u7F8E\u56FD\u5F15\u6587\u9884\u89C8 \xB7 \u672C\u9875 " + preview.coverage.checked + " / \u5171 " + preview.coverage.detected + " \u79CD",
+        button("\u4E0A\u4E00\u6279", () => setForm({ ...form, offset: Math.max(0, form.offset - 20) }), !form.offset),
+        button("\u4E0B\u4E00\u6279", () => setForm({ ...form, offset: preview.coverage.next }), preview.coverage.next === null)
+      ),
+      h("div", null, preview.items.map((x) => x.raw + " \xD7 " + x.count).join(" \xB7 ")),
+      row(
+        checkbox("\u540C\u65F6\u67E5\u4E2D\u6587\u6CD5\u89C4\u5B58\u5728\u6027", !!form.checkChinese, (v) => setForm({ ...form, checkChinese: v })),
+        button("\u62BD\u53D6\u5168\u6587\u5019\u9009", run(async () => {
+          const { text, originalId, revision, checkChinese, asOf } = form;
+          const answer = await local("extract", { text, originalId, revision, checkChinese, asOf });
+          setCandidates(answer.items);
+          setSelected([]);
+        }), !form.text)
+      ),
+      h("div", { style: { maxHeight: 320, overflow: "auto" } }, candidates.map((r, i) => h(
+        "div",
+        { key: i },
+        toggle(selected, setSelected, i, r.raw_text + " \xB7 " + r.key + " \xB7 " + (r.version || r.detection_tier) + " \xB7 " + r.start + "\u2013" + r.end + " \xB7 \u5F85\u6838"),
+        display(r.existence)
+      ))),
+      row(
+        "\u5171 " + candidates.length + " \u5904",
+        button("\u52A0\u5165\u6848\u4EF6\u7F3A\u6E90\u961F\u5217", run(async () => {
+          await local("enqueue", { keys: selected.map((i) => candidates[i].key) });
+          await reload();
+        }), !caseId || !selected.length)
+      )
+    ),
+    panel(
+      "\u6848\u4EF6\u547D\u540D\u7A7A\u95F4\u4E0E\u5E73\u884C\u5F15\u6587",
+      row(field3("prefix", "\u524D\u7F00"), field3("title", "\u540D\u79F0"), field3("version", "\u7248\u672C"), field3("aliases", "\u522B\u540D", "\u9017\u53F7\u5206\u9694"), field3("abbreviations", "\u7F29\u5199", "\u9017\u53F7\u5206\u9694"), field3("kind", "\u6587\u79CD"), field3("jurisdiction", "\u8F96\u533A")),
+      row(
+        button("\u4FDD\u5B58\u4EBA\u5DE5\u522B\u540D", run(async () => {
+          const { prefix, title, version, aliases, abbreviations, kind, jurisdiction } = form;
+          setInfo(await local("manual", { namespaces: [{ prefix, title, version, kind, jurisdiction, abbreviations: (abbreviations || "").split(/[,，]/).filter(Boolean), aliases: (aliases || "").split(/[,，]/).filter(Boolean) }] }));
+        }), !caseId || !form.prefix),
+        button("\u91CD\u8F7D\u57FA\u7EBF", run(async () => setInfo(await local("reload"))), !caseId),
+        button("\u67E5\u770B\u767B\u8BB0", run(async () => setInfo(await local("registry"))), !caseId)
+      ),
+      row(
+        field3("a", "\u5F15\u6587\u952E"),
+        field3("b", "\u7B49\u4EF7\u952E"),
+        button("\u786E\u8BA4\u7B49\u4EF7", run(async () => setInfo(await local("manual", { pairs: [{ a: form.a, b: form.b }] }))), !caseId || !form.a || !form.b),
+        button("\u67E5\u7B49\u4EF7\u952E", run(async () => setInfo(await local("resolve", { key: form.a }))), !caseId || !form.a)
+      ),
+      display(info)
+    ),
+    panel(
+      "\u7F3A\u6E90\u53D1\u73B0\u961F\u5217",
+      row(button("\u5237\u65B0\u961F\u5217", run(() => reload()), !caseId), reminder?.due && button("\u7BA1\u5BB6\u63D0\u9192 \xB7 \u5F85\u6293 " + reminder.queued + " \xB7 \u5931\u8D25 " + reminder.failed, () => target.current.scrollIntoView())),
+      row(field3("release_point", "USC \u53D1\u5E03\u70B9", "119/95"), field3("snapshot_date", "CFR \u5FEB\u7167\u65E5", "", "date")),
+      h("div", { ref: target }, queue?.items.map((item) => h(
+        "div",
+        { key: item.key },
+        toggle(checked, setChecked, item.key, item.key + " \xD7 " + item.mentions + " \xB7 " + states[item.state]),
+        item.attempts.length > 0 && h("details", null, h("summary", null, "\u6765\u6E90\u4E0E\u5C1D\u8BD5\u8BB0\u5F55"), display(item.attempts))
+      ))),
+      queue && row(
+        "\u5171 " + queue.total + " \u952E",
+        button("\u4E0A\u9875", run(() => reload(queue.offset - 10)), !queue.offset),
+        button("\u4E0B\u9875", run(() => reload(queue.next)), queue.next === null),
+        button("\u6293\u53D6\u9009\u5B9A\u5B98\u65B9\u539F\u4EF6", processQueue("claim"), pending || !checked.length),
+        button("\u53D6\u6D88\u9009\u5B9A\u4EFB\u52A1", processQueue("cancel"), !checked.length),
+        button("\u91CD\u65B0\u6392\u961F", processQueue("reset"), pending || !checked.length)
+      )
+    ),
+    panel(
+      "CourtListener \xB7 \u7F8E\u56FD\u5224\u4F8B",
+      h("p", null, status ? [
+        status.configured ? "\u5BC6\u94A5\u5DF2\u4FDD\u5B58" : "\u65E0\u5BC6\u94A5",
+        status.enabled ? "\u5DF2\u542F\u7528" : "\u5DF2\u505C\u7528",
+        status.reachable === null ? "\u672A\u6D4B\u8FDE\u901A" : status.reachable ? "\u4E0A\u6B21\u5DF2\u8FDE\u63A5" : "\u8FDE\u63A5\u5931\u8D25",
+        status.bulkInstalled ? "\u672C\u5730\u7D22\u5F15\u53EF\u7528" : "\u672A\u88C5\u7D22\u5F15",
+        status.code
+      ].filter(Boolean).join(" \xB7 ") : "\u6B63\u5728\u8BFB\u53D6\u8FDE\u63A5\u72B6\u6001"),
+      row(
+        h("input", { type: "password", ref: pass, autoComplete: "off", placeholder: "\u4EC5\u5B58\u5165\u7CFB\u7EDF\u94A5\u5319\u4E32" }),
+        button("\u4FDD\u5B58\u5BC6\u94A5", () => {
+          const token = pass.current.value;
+          pass.current.value = "";
+          return configure({ token })();
+        }),
+        button(status?.enabled ? "\u505C\u7528" : "\u542F\u7528", () => configure({ enabled: !status?.enabled })()),
+        button("\u6E05\u9664\u5BC6\u94A5", () => configure({ clear: true })())
+      ),
+      row(field3("query", "\u516C\u5F00\u5F15\u6587\u6216\u68C0\u7D22\u8BCD", "345 U.S. 123"), field3("court", "\u6CD5\u9662", "scotus")),
+      row(field3("ids", "\u6848\u4EF6\u7C07 ID", "\u591A\u4E2A\u7528\u82F1\u6587\u9017\u53F7\u5206\u9694"), field3("opinion", "\u610F\u89C1 ID"), field3("quote", "\u672C\u673A\u67E5\u627E\u539F\u53E5")),
+      checkbox("\u786E\u8BA4\u4E0A\u8FF0\u5F15\u6587\u3001\u68C0\u7D22\u8BCD\u6216 ID \u516C\u5F00\uFF0C\u5141\u8BB8\u53D1\u9001\u81F3 CourtListener\u3002\u5F15\u53E5\u7559\u5728\u672C\u673A\u3002", !!form.consent, (v) => setForm({ ...form, consent: v })),
+      row(
+        button("\u68C0\u7D22\u5224\u4F8B", cl("search")),
+        button("\u67E5\u5143\u6570\u636E", cl("get_cases")),
+        button("\u8BFB\u610F\u89C1\u6B63\u6587", cl("read_case")),
+        button("\u672C\u673A\u67E5\u53E5", cl("find_in_case")),
+        button("\u6838\u5BF9\u5F15\u6587\u6216\u5F15\u53E5", cl("verify_citations")),
+        result?.next != null && button("\u7EED\u8BFB\u6B63\u6587", cl("read_case", result.next))
+      ),
+      display(result),
+      h(
+        "details",
+        null,
+        h("summary", null, "\u5B89\u88C5\u516C\u5F00\u5224\u4F8B\u7D22\u5F15\uFF08\u672C\u673A\uFF09"),
+        h("p", null, "\u6BCF\u6B21\u6700\u591A 5000 \u6761\u3002\u9009\u62E9 JSON \u6570\u7EC4\uFF0C\u5B57\u6BB5\u4E3A volume\u3001reporter\u3001page \u5B57\u7B26\u4E32\u53CA cluster_id \u6574\u6570\u3002\u7D22\u5F15\u4E0D\u542B\u5224\u51B3\u6B63\u6587\u3002"),
+        h("input", { type: "file", accept: ".json", ref: file }),
+        button("\u786E\u8BA4\u4EC5\u542B\u516C\u5F00\u5F15\u6587\u5E76\u5BFC\u5165", run(async () => {
+          const source = file.current.files[0];
+          if (!source || source.size > 8e5) throw Error("\u8BF7\u9009\u62E9 800 KB \u4EE5\u5185\u7684\u7D22\u5F15\u5206\u7247");
+          const rows = JSON.parse(await source.text());
+          setResult(await api("cl_bulk", { rows, publicConfirmed: true }));
+          setStatus(await api("cl_status"));
+        }))
+      )
+    )
+  );
+}
 
 // plugins/dsh-engine/legal/client/casebrief-card.js
-var import_react = __toESM(require("react"), 1);
-var h = import_react.default.createElement;
-var button = "rounded-md border border-ds-border px-2 py-1 disabled:opacity-60";
+var import_react2 = __toESM(require("react"), 1);
+var h2 = import_react2.default.createElement;
+var button2 = "rounded-md border border-ds-border px-2 py-1 disabled:opacity-60";
 var field = "rounded-md border border-ds-border bg-ds-surface px-2 py-1";
 function CaseBriefCard({ request, onInsert }) {
-  const [form, setForm] = import_react.default.useState({ citation: "", sourceRef: "", jurisdiction: "US", model: "", sourceConsent: false, modelConsent: false });
-  const [matched, setMatched] = import_react.default.useState(null);
-  const [brief, setBrief] = import_react.default.useState(null);
-  const [status, setStatus] = import_react.default.useState("");
-  const [busy, setBusy] = import_react.default.useState(false);
-  const session = import_react.default.useRef(null);
-  const active = import_react.default.useRef(null);
-  const cancelCurrent = import_react.default.useCallback(() => {
+  const [form, setForm] = import_react2.default.useState({ citation: "", sourceRef: "", jurisdiction: "US", model: "", sourceConsent: false, modelConsent: false });
+  const [matched, setMatched] = import_react2.default.useState(null);
+  const [brief, setBrief] = import_react2.default.useState(null);
+  const [status, setStatus] = import_react2.default.useState("");
+  const [busy, setBusy] = import_react2.default.useState(false);
+  const session = import_react2.default.useRef(null);
+  const active = import_react2.default.useRef(null);
+  const cancelCurrent = import_react2.default.useCallback(() => {
     const task = active.current;
     active.current = null;
     task?.controller.abort();
     if (task?.generating) request("casebrief/cancel", task.input).catch((error) => setStatus(error.message));
   }, [request]);
-  import_react.default.useEffect(() => cancelCurrent, [cancelCurrent]);
+  import_react2.default.useEffect(() => cancelCurrent, [cancelCurrent]);
   const update = (key, value) => {
     cancelCurrent();
     if (["citation", "sourceRef", "sourceConsent", "jurisdiction"].includes(key)) setMatched(null);
@@ -88,37 +386,37 @@ function CaseBriefCard({ request, onInsert }) {
       }
     }
   };
-  const input = (key, label) => h(
+  const input = (key, label) => h2(
     "label",
     null,
     label,
-    h("input", { className: field, value: form[key], onChange: (event) => update(key, event.target.value) })
+    h2("input", { className: field, value: form[key], onChange: (event) => update(key, event.target.value) })
   );
-  const consent = (key, label) => h(
+  const consent = (key, label) => h2(
     "label",
     null,
-    h("input", { type: "checkbox", checked: form[key], onChange: (event) => update(key, event.target.checked) }),
+    h2("input", { type: "checkbox", checked: form[key], onChange: (event) => update(key, event.target.checked) }),
     label
   );
-  return h(
+  return h2(
     "section",
     null,
-    h("h2", null, "\u6848\u4F8B\u7B80\u62A5"),
-    h("label", null, "\u6CD5\u57DF", h(
+    h2("h2", null, "\u6848\u4F8B\u7B80\u62A5"),
+    h2("label", null, "\u6CD5\u57DF", h2(
       "select",
       { value: form.jurisdiction, onChange: (event) => update("jurisdiction", event.target.value) },
-      ...["US", "EU", "CN"].map((domain) => h("option", { key: domain }, domain))
+      ...["US", "EU", "CN"].map((domain) => h2("option", { key: domain }, domain))
     )),
     input("citation", "\u6848\u4F8B\u5F15\u6CE8"),
     input("sourceRef", "\u9009\u5B9A\u539F\u6587\uFF08\u6587\u4E66\u7F16\u53F7@\u7248\u672C\uFF09"),
     consent("sourceConsent", "\u6211\u6709\u6743\u4F7F\u7528\u9009\u5B9A\u7248\u672C\u7684\u6848\u4F8B\u539F\u6587"),
-    h("button", {
+    h2("button", {
       type: "button",
-      className: button,
+      className: button2,
       disabled: busy || !form.sourceConsent,
       onClick: () => loadCaseBrief(false)
     }, "\u5B9A\u4F4D\u5F15\u6CE8"),
-    matched && h(
+    matched && h2(
       "p",
       null,
       matched.sourceVersion.title,
@@ -130,26 +428,26 @@ function CaseBriefCard({ request, onInsert }) {
     ),
     input("model", "\u751F\u6210\u6A21\u578B"),
     consent("modelConsent", "\u540C\u610F\u5C06\u9009\u5B9A\u539F\u6587\u7528\u4E8E\u672C\u6B21\u751F\u6210"),
-    h("button", {
+    h2("button", {
       type: "button",
-      className: button,
+      className: button2,
       disabled: busy || !matched?.generationAvailable || !form.modelConsent || !form.model,
       onClick: () => loadCaseBrief(true)
     }, "\u751F\u6210\u7B80\u62A5"),
-    busy && h("button", { type: "button", className: button, onClick: () => {
+    busy && h2("button", { type: "button", className: button2, onClick: () => {
       cancelCurrent();
       setBusy(false);
       setStatus("\u5DF2\u53D6\u6D88");
     } }, "\u53D6\u6D88"),
-    status && h("p", { role: "status" }, status),
-    brief && h(
+    status && h2("p", { role: "status" }, status),
+    brief && h2(
       "article",
       null,
-      h("p", null, brief.sourceVersion.title, " \xB7 r", brief.sourceVersion.revision),
-      ...Object.entries(brief.sections).map(([name, text]) => h("p", { key: name }, h("strong", null, name), " ", text)),
-      onInsert && h("button", {
+      h2("p", null, brief.sourceVersion.title, " \xB7 r", brief.sourceVersion.revision),
+      ...Object.entries(brief.sections).map(([name, text]) => h2("p", { key: name }, h2("strong", null, name), " ", text)),
+      onInsert && h2("button", {
         type: "button",
-        className: button,
+        className: button2,
         onClick: () => Promise.resolve().then(() => onInsert(brief)).catch((error) => setStatus(error.message))
       }, "\u63D2\u5165\u5230\u5149\u6807")
     )
@@ -244,13 +542,13 @@ function w({
     strokeLinecap: "round",
     strokeLinejoin: "round",
     "aria-hidden": true,
-    children: r.map((c, h4) => l && (e === "star" || e === "quote") || e === "stop" ? t.jsx("path", {
+    children: r.map((c, h5) => l && (e === "star" || e === "quote") || e === "stop" ? t.jsx("path", {
       d: c,
       fill: "currentColor",
       stroke: "none"
-    }, h4) : t.jsx("path", {
+    }, h5) : t.jsx("path", {
       d: c
-    }, h4))
+    }, h5))
   });
 }
 function mt(e) {
@@ -334,11 +632,11 @@ function nv(e, n) {
     for (; l && r < s.length; ) {
       const c = s.indexOf(l, r);
       if (c < 0) break;
-      const h4 = c + l.length;
-      a.some((v) => c < v.end && h4 > v.start) || a.push({
+      const h5 = c + l.length;
+      a.some((v) => c < v.end && h5 > v.start) || a.push({
         start: c,
-        end: h4
-      }), r = h4;
+        end: h5
+      }), r = h5;
     }
   }
   return a.sort((i, l) => i.start - l.start);
@@ -391,7 +689,7 @@ function LawLibraryView({
   const [e, n] = o.useState({
     available: false,
     updatePhase: "idle"
-  }), [s, a] = o.useState(false), [i, l] = o.useState(false), r = o.useRef(false), [c, h4] = o.useState([]), [v, E] = o.useState(""), [j, p] = o.useState("current"), [S, N] = o.useState(""), [M, $] = o.useState(""), [m, g] = o.useState([]), [f, x] = o.useState(0), [k, D] = o.useState(1), [W, X] = o.useState(false), [ne, re] = o.useState(""), [de, ye] = o.useState(""), [ce, Te] = o.useState(null), [K, he] = o.useState(false), [P, U] = o.useState(dk), [H, G] = o.useState(""), [Q, fe] = o.useState(0), R = o.useRef(null), ie = o.useRef(null), Ce = o.useRef(null), ve = 20;
+  }), [s, a] = o.useState(false), [i, l] = o.useState(false), r = o.useRef(false), [c, h5] = o.useState([]), [v, E] = o.useState(""), [j, p] = o.useState("current"), [S, N] = o.useState(""), [M, $] = o.useState(""), [m, g] = o.useState([]), [f, x] = o.useState(0), [k, D] = o.useState(1), [W, X] = o.useState(false), [ne, re] = o.useState(""), [de, ye] = o.useState(""), [ce, Te] = o.useState(null), [K, he] = o.useState(false), [P, U] = o.useState(dk), [H, G] = o.useState(""), [Q, fe] = o.useState(0), R = o.useRef(null), ie = o.useRef(null), Ce = o.useRef(null), ve = 20;
   o.useEffect(() => {
     if (!lawApi) {
       a(true), re("\u6CD5\u89C4\u5E93\u63A5\u53E3\u672A\u63A5\u5165\uFF1A\u8BF7\u786E\u8BA4 legal \u63D2\u4EF6\u5DF2\u542F\u7528\u3002");
@@ -419,7 +717,7 @@ function LawLibraryView({
     if (!e.available || !lawApi) return;
     let L = false;
     return lawApi.facets().then((Se) => {
-      L || h4((Se == null ? void 0 : Se.categories) || []);
+      L || h5((Se == null ? void 0 : Se.categories) || []);
     }).catch((Se) => {
       L || re(mt(Se));
     }), () => {
@@ -1159,7 +1457,7 @@ function createLawApi(runtimeRequest2) {
 }
 
 // plugins/dsh-engine/legal/client/research-library.js
-var h2 = o2.createElement;
+var h3 = o2.createElement;
 function ResearchLibraryView({ lawApi }) {
   const [query, setQuery] = o2.useState("");
   const [asOf, setAsOf] = o2.useState("");
@@ -1218,19 +1516,19 @@ function ResearchLibraryView({ lawApi }) {
       if (current === revision.current) setError("\u526A\u8D34\u677F\u4E0D\u53EF\u7528\uFF1A\u5F15\u7528\u5355\u672A\u80FD\u590D\u5236");
     }
   };
-  return h2(
+  return h3(
     "section",
     { className: "juscite-law-library legal-research", "aria-label": "\u6CD5\u89C4\u6838\u9A8C" },
-    h2("h2", { style: { margin: "0", fontSize: "16px" } }, "\u6CD5\u89C4\u6838\u9A8C\uFF08\u6309\u5177\u4F53\u65F6\u70B9\uFF09"),
-    h2(
+    h3("h2", { style: { margin: "0", fontSize: "16px" } }, "\u6CD5\u89C4\u6838\u9A8C\uFF08\u6309\u5177\u4F53\u65F6\u70B9\uFF09"),
+    h3(
       "p",
       { className: "legal-data-description", style: { margin: "4px 0 0" } },
       "\u8F93\u5165\u6CD5\u89C4\u540D\u79F0\u3001\u6587\u53F7\u6216 WJBS\uFF0C\u9009\u9002\u7528\u65F6\u70B9\uFF08YYYYMMDD\uFF0C\u53EF\u7A7A\uFF09\uFF1B\u6548\u529B\u6309\u672C\u673A\u955C\u50CF + \u65F6\u70B9\u6838\u5BF9\uFF0C\u95F8\u4E0D\u5141\u8BB8\u4E0D\u4F5C\u73B0\u884C\u5F15\u6587\u590D\u5236\u3002"
     ),
-    h2(
+    h3(
       "div",
       { className: "legal-research-form" },
-      h2("input", {
+      h3("input", {
         value: query,
         onChange: (e) => {
           invalidate();
@@ -1239,7 +1537,7 @@ function ResearchLibraryView({ lawApi }) {
         placeholder: "\u6CD5\u89C4\u540D\u79F0 / \u6587\u53F7 / WJBS",
         "aria-label": "\u6CD5\u89C4\u5B9A\u4F4D\u8BCD"
       }),
-      h2("input", {
+      h3("input", {
         name: "asOf",
         value: asOf,
         onChange: (e) => {
@@ -1249,72 +1547,72 @@ function ResearchLibraryView({ lawApi }) {
         placeholder: "\u65F6\u70B9 YYYYMMDD",
         "aria-label": "\u9002\u7528\u65F6\u70B9"
       }),
-      h2(
+      h3(
         "button",
         { type: "button", className: "legal-setup-action", onClick: () => void lookup(), disabled: busy || !query.trim() || !lawApi },
         busy ? "\u6838\u9A8C\u4E2D\u2026" : "\u6838\u9A8C"
       )
     ),
-    error && h2("div", { className: "legal-data-error", role: "alert" }, error),
-    doc && h2(
+    error && h3("div", { className: "legal-data-error", role: "alert" }, error),
+    doc && h3(
       "div",
       null,
-      h2(
+      h3(
         "div",
         { className: "legal-result-title" },
-        h2("strong", null, doc.title || ""),
-        h2("span", { className: `legal-status s-${doc.status}` }, doc.statusLabel || doc.status || "\u5B98\u65B9\u672A\u6807\u6CE8")
+        h3("strong", null, doc.title || ""),
+        h3("span", { className: `legal-status s-${doc.status}` }, doc.statusLabel || doc.status || "\u5B98\u65B9\u672A\u6807\u6CE8")
       ),
-      h2(
+      h3(
         "div",
         { className: "legal-result-meta" },
-        doc.documentNumber && h2("span", null, `\u6587\u53F7 ${doc.documentNumber}`),
-        doc.issuingAuthority && h2("span", null, doc.issuingAuthority),
-        doc.publicationDate && h2("span", null, `${doc.publicationDate}\u516C\u5E03`),
-        doc.effectiveDate && h2("span", null, `${doc.effectiveDate}\u65BD\u884C`)
+        doc.documentNumber && h3("span", null, `\u6587\u53F7 ${doc.documentNumber}`),
+        doc.issuingAuthority && h3("span", null, doc.issuingAuthority),
+        doc.publicationDate && h3("span", null, `${doc.publicationDate}\u516C\u5E03`),
+        doc.effectiveDate && h3("span", null, `${doc.effectiveDate}\u65BD\u884C`)
       ),
-      historical && h2("strong", null, "\u5386\u53F2\u7248\u672C\uFF0C\u4EC5\u4F9B\u56DE\u8BFB\uFF0C\u4E0D\u4F5C\u73B0\u884C\u4F9D\u636E"),
-      h2("button", { type: "button", className: "legal-setup-action", onClick: () => dialog.current.showModal() }, "\u67E5\u770B\u4F9D\u636E"),
-      h2(
+      historical && h3("strong", null, "\u5386\u53F2\u7248\u672C\uFF0C\u4EC5\u4F9B\u56DE\u8BFB\uFF0C\u4E0D\u4F5C\u73B0\u884C\u4F9D\u636E"),
+      h3("button", { type: "button", className: "legal-setup-action", onClick: () => dialog.current.showModal() }, "\u67E5\u770B\u4F9D\u636E"),
+      h3(
         "dialog",
         { ref: dialog, className: "legal-basis", "aria-label": "\u6CD5\u5F8B\u4F9D\u636E" },
-        h2("button", { type: "button", className: "legal-setup-action", onClick: () => dialog.current.close() }, "\u5173\u95ED"),
-        h2("h3", null, doc.title),
-        h2("p", null, "\u7248\u672C\u6807\u8BC6 " + doc.id + " \xB7 \u516C\u5E03 " + (doc.publicationDate || "\u672A\u53D6\u5F97") + " \xB7 \u65BD\u884C " + (doc.effectiveDate || "\u672A\u53D6\u5F97")),
-        h2("p", null, "\u9002\u7528\u65F6\u70B9 " + (doc.asOf || "\u672A\u6307\u5B9A") + " \xB7 " + (doc.statusLabel || "\u72B6\u6001\u672A\u6838") + " \xB7 " + (gate?.decision || "UNKNOWN")),
-        historical && h2("strong", null, "\u5386\u53F2\u7248\u672C\uFF0C\u4E0D\u4F5C\u73B0\u884C\u4F9D\u636E"),
-        doc.sourceUrl && h2("p", null, doc.sourceUrl),
-        !hasText ? h2("p", null, "\u6B63\u6587\u672A\u53D6\u5F97") : doc.articles.map((article) => h2("section", { key: article.index }, h2("strong", null, article.articleNo || "\u6761\u53F7\u672A\u53D6\u5F97"), h2("p", null, article.content?.trim() || "\u6B63\u6587\u672A\u53D6\u5F97"))),
-        doc.capped && h2("p", null, "\u4EC5\u663E\u793A\u5DF2\u53D6\u5F97\u7684\u6761\u6587\uFF0C\u672A\u53D6\u5F97\u5B8C\u6574\u6B63\u6587\u3002")
+        h3("button", { type: "button", className: "legal-setup-action", onClick: () => dialog.current.close() }, "\u5173\u95ED"),
+        h3("h3", null, doc.title),
+        h3("p", null, "\u7248\u672C\u6807\u8BC6 " + doc.id + " \xB7 \u516C\u5E03 " + (doc.publicationDate || "\u672A\u53D6\u5F97") + " \xB7 \u65BD\u884C " + (doc.effectiveDate || "\u672A\u53D6\u5F97")),
+        h3("p", null, "\u9002\u7528\u65F6\u70B9 " + (doc.asOf || "\u672A\u6307\u5B9A") + " \xB7 " + (doc.statusLabel || "\u72B6\u6001\u672A\u6838") + " \xB7 " + (gate?.decision || "UNKNOWN")),
+        historical && h3("strong", null, "\u5386\u53F2\u7248\u672C\uFF0C\u4E0D\u4F5C\u73B0\u884C\u4F9D\u636E"),
+        doc.sourceUrl && h3("p", null, doc.sourceUrl),
+        !hasText ? h3("p", null, "\u6B63\u6587\u672A\u53D6\u5F97") : doc.articles.map((article) => h3("section", { key: article.index }, h3("strong", null, article.articleNo || "\u6761\u53F7\u672A\u53D6\u5F97"), h3("p", null, article.content?.trim() || "\u6B63\u6587\u672A\u53D6\u5F97"))),
+        doc.capped && h3("p", null, "\u4EC5\u663E\u793A\u5DF2\u53D6\u5F97\u7684\u6761\u6587\uFF0C\u672A\u53D6\u5F97\u5B8C\u6574\u6B63\u6587\u3002")
       ),
-      gate && h2(
+      gate && h3(
         "div",
         { className: `legal-research-gate is-${gate.decision.toLowerCase()}`, role: "status" },
         `\u5F15\u8BC1\u95F8\uFF1A${gate.decision}\uFF08${gate.code}\uFF09${gate.reasons?.length ? "\uFF1B" + gate.reasons.join("\uFF1B") : ""}`
       ),
-      h2("button", {
+      h3("button", {
         type: "button",
         className: "legal-research-copy",
         onClick: () => void copyCitation(),
         disabled: !canCopyCurrentCitation,
         title: canCopyCurrentCitation ? "\u590D\u5236\u73B0\u884C\u5F15\u6587" : "\u95F8\u4E0D\u5141\u8BB8\u65F6\u4E0D\u53EF\u4F5C\u73B0\u884C\u5F15\u6587\u590D\u5236"
       }, copied ? "\u5DF2\u590D\u5236\u73B0\u884C\u5F15\u6587" : "\u590D\u5236\u73B0\u884C\u5F15\u6587"),
-      !doc.asOf && h2("p", { className: "legal-research-link-note" }, "\u672A\u7ED9\u65F6\u70B9\uFF1A\u95F8\u6309\u7F3A\u65F6\u70B9 fail-closed\uFF08UNKNOWN\uFF09\uFF0C\u4E0D\u7B7E\u73B0\u884C\u3002")
+      !doc.asOf && h3("p", { className: "legal-research-link-note" }, "\u672A\u7ED9\u65F6\u70B9\uFF1A\u95F8\u6309\u7F3A\u65F6\u70B9 fail-closed\uFF08UNKNOWN\uFF09\uFF0C\u4E0D\u7B7E\u73B0\u884C\u3002")
     ),
-    navigationError && h2("p", { role: "alert" }, "\u6CD5\u6E90\u5BFC\u822A\u672A\u53D6\u5F97\uFF1A" + navigationError),
-    navigation && h2(
+    navigationError && h3("p", { role: "alert" }, "\u6CD5\u6E90\u5BFC\u822A\u672A\u53D6\u5F97\uFF1A" + navigationError),
+    navigation && h3(
       "section",
       { "aria-label": navigation.title },
-      h2("h3", null, navigation.title),
-      h2("p", null, navigation.note),
-      navigation.sources.map((source) => h2("button", {
+      h3("h3", null, navigation.title),
+      h3("p", null, navigation.note),
+      navigation.sources.map((source) => h3("button", {
         key: source.name,
         type: "button",
         className: "legal-setup-action",
         onClick: () => lawApi.openSource({ url: source.url })
       }, source.name + " \xB7 " + source.role))
     ),
-    h2(
+    h3(
       "p",
       { className: "legal-research-link-note" },
       "\u79BB\u7EBF\u53EF\u7528\u672C\u673A\u955C\u50CF\uFF1B\u5728\u7EBF\u5B98\u65B9\u68C0\u7D22\u9700\u5728\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u5BF9\u5E94\u8FDE\u63A5\uFF08\u5143\u5178/\u4F01\u67E5\u67E5\u7B49\u4EC5\u5728\u771F\u5B9E\u6388\u6743\u8FDE\u901A\u65F6\u624D\u53EF\u6807\u5DF2\u8FDE\u63A5\uFF09\u3002"
@@ -1323,7 +1621,7 @@ function ResearchLibraryView({ lawApi }) {
 }
 
 // plugins/dsh-engine/legal/client/case-map.tsx
-var import_react2 = require("react");
+var import_react3 = require("react");
 var import_jsx_runtime = require("react/jsx-runtime");
 var labels = { unverified: "\u5F85\u6838", foreign: "\u5883\u5916\u6CD5 \xB7 \u4EC5\u4F9B\u6BD4\u8F83\u7814\u7A76", verified: "\u5DF2\u6838\u6848\u53F7" };
 var relationships = { supporting: "\u6709\u5229", adverse: "\u4E0D\u5229", distinguished: "\u53EF\u533A\u5206", neutral: "\u4E2D\u6027" };
@@ -1331,12 +1629,12 @@ var scopes = { detail: "\u8BE6\u60C5\u5DF2\u53D6\u5F97", summary: "\u4EC5\u6458\
 var unknown = "\u672A\u77E5";
 var itemKey = (item) => JSON.stringify([item.sourceId, item.itemId]);
 function CaseMapHub({ lawApi }) {
-  const [data, setData] = (0, import_react2.useState)(null);
-  const [region, setRegion] = (0, import_react2.useState)("");
-  const [topic, setTopic] = (0, import_react2.useState)("");
-  const [busy, setBusy] = (0, import_react2.useState)(false);
-  const [error, setError] = (0, import_react2.useState)("");
-  (0, import_react2.useEffect)(() => {
+  const [data, setData] = (0, import_react3.useState)(null);
+  const [region, setRegion] = (0, import_react3.useState)("");
+  const [topic, setTopic] = (0, import_react3.useState)("");
+  const [busy, setBusy] = (0, import_react3.useState)(false);
+  const [error, setError] = (0, import_react3.useState)("");
+  (0, import_react3.useEffect)(() => {
     let active = true;
     lawApi.caseMapList({ region, topic }).then(
       (value) => {
@@ -1438,56 +1736,56 @@ function CaseMapExplorer({ groups, openSource }) {
 }
 var emptyFact = () => ({ document: "", revision: "", page: 1 });
 var factors = (fields) => Object.values(fields).flat().join("\uFF1B") || "\u2014";
-function ComparisonRow({ row, disabled, save, openSource }) {
-  const [relation, setRelation] = (0, import_react2.useState)(row.manualRelation ?? "");
-  const [reason, setReason] = (0, import_react2.useState)(row.manualReason);
+function ComparisonRow({ row: row2, disabled, save, openSource }) {
+  const [relation, setRelation] = (0, import_react3.useState)(row2.manualRelation ?? "");
+  const [reason, setReason] = (0, import_react3.useState)(row2.manualReason);
   return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("tr", { children: [
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("th", { scope: "row", children: [
-      row.title,
-      row.url && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => openSource(row), children: "\u6765\u6E90" })
+      row2.title,
+      row2.url && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => openSource(row2), children: "\u6765\u6E90" })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", { children: [
-      row.caseNumber ?? unknown,
+      row2.caseNumber ?? unknown,
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
-      row.court ?? unknown,
+      row2.court ?? unknown,
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
-      row.judgmentDate ?? unknown
+      row2.judgmentDate ?? unknown
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", { children: [
-      labels[row.verification],
+      labels[row2.verification],
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
-      scopes[row.evidenceScope],
+      scopes[row2.evidenceScope],
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
-      row.sourceId,
+      row2.sourceId,
       " \xB7 v",
-      row.sourceVersion
+      row2.sourceVersion
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row.model.similarity) }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row.model.difference) }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row.model.risk) }),
-    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: relationships[row.model.legal_value] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row2.model.similarity) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row2.model.difference) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: factors(row2.model.risk) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("td", { children: relationships[row2.model.legal_value] }),
     /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("td", { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { "aria-label": row.title + " \u4EBA\u5DE5\u5224\u65AD", value: relation, onChange: (event) => setRelation(event.target.value), children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { "aria-label": row2.title + " \u4EBA\u5DE5\u5224\u65AD", value: relation, onChange: (event) => setRelation(event.target.value), children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "", children: "\u672A\u786E\u5B9A" }),
         Object.entries(relationships).map(([value, label]) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value, children: label }, value))
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { "aria-label": row.title + " \u4EBA\u5DE5\u7406\u7531", value: reason, onChange: (event) => setReason(event.target.value) }),
-      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled, onClick: () => save(row, relation || null, reason), children: "\u4FDD\u5B58\u4EBA\u5DE5\u5224\u65AD" })
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", { "aria-label": row2.title + " \u4EBA\u5DE5\u7406\u7531", value: reason, onChange: (event) => setReason(event.target.value) }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled, onClick: () => save(row2, relation || null, reason), children: "\u4FDD\u5B58\u4EBA\u5DE5\u5224\u65AD" })
     ] })
   ] });
 }
 function CaseComparisonRegion({ lawApi }) {
-  const [items, setItems] = (0, import_react2.useState)([]);
-  const [selected, setSelected] = (0, import_react2.useState)([]);
-  const [facts, setFacts] = (0, import_react2.useState)([emptyFact()]);
-  const [caseId, setCaseId] = (0, import_react2.useState)("");
-  const [model, setModel] = (0, import_react2.useState)("");
-  const [approved, setApproved] = (0, import_react2.useState)(false);
-  const [matrixId, setMatrixId] = (0, import_react2.useState)("");
-  const [matrix, setMatrix] = (0, import_react2.useState)(null);
-  const [busy, setBusy] = (0, import_react2.useState)(false);
-  const [error, setError] = (0, import_react2.useState)("");
-  (0, import_react2.useEffect)(() => {
+  const [items, setItems] = (0, import_react3.useState)([]);
+  const [selected, setSelected] = (0, import_react3.useState)([]);
+  const [facts, setFacts] = (0, import_react3.useState)([emptyFact()]);
+  const [caseId, setCaseId] = (0, import_react3.useState)("");
+  const [model, setModel] = (0, import_react3.useState)("");
+  const [approved, setApproved] = (0, import_react3.useState)(false);
+  const [matrixId, setMatrixId] = (0, import_react3.useState)("");
+  const [matrix, setMatrix] = (0, import_react3.useState)(null);
+  const [busy, setBusy] = (0, import_react3.useState)(false);
+  const [error, setError] = (0, import_react3.useState)("");
+  (0, import_react3.useEffect)(() => {
     let active = true;
     lawApi.caseMapList().then(
       (data) => {
@@ -1539,12 +1837,12 @@ function CaseComparisonRegion({ lawApi }) {
     setApproved(false);
     setFacts((current) => current.map((fact, position) => position === index ? { ...fact, [key]: value } : fact));
   };
-  function save(row, relation, reason) {
+  function save(row2, relation, reason) {
     run(async () => setMatrix(await lawApi.caseComparisonEdit({
       id: matrix.id,
       version: matrix.version,
-      itemId: row.itemId,
-      sourceId: row.sourceId,
+      itemId: row2.itemId,
+      sourceId: row2.sourceId,
       relation,
       reason
     })));
@@ -1634,7 +1932,7 @@ function CaseComparisonRegion({ lawApi }) {
           ] }),
           " ",
           facts.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { type: "button", onClick: () => {
-            setFacts(facts.filter((_, row) => row !== index));
+            setFacts(facts.filter((_, row2) => row2 !== index));
             setApproved(false);
           }, children: "\u79FB\u9664" })
         ] }, index)),
@@ -1665,7 +1963,7 @@ function CaseComparisonRegion({ lawApi }) {
       ] }),
       /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: { overflowX: "auto" }, children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("table", { children: [
         /* @__PURE__ */ (0, import_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tr", { children: ["\u6848\u4F8B", "\u6848\u53F7 / \u6CD5\u9662 / \u65E5\u671F", "\u6765\u6E90", "\u76F8\u4F3C\u70B9", "\u533A\u522B", "\u9002\u7528\u9650\u5236", "\u6A21\u578B\u5224\u65AD", "\u4EBA\u5DE5\u5224\u65AD\u4E0E\u7406\u7531"].map((label) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("th", { scope: "col", children: label }, label)) }) }),
-        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children: matrix.rows.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ComparisonRow, { row, disabled: busy, save, openSource: lawApi.openSource }, itemKey(row) + ":" + matrix.version)) })
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("tbody", { children: matrix.rows.map((row2) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ComparisonRow, { row: row2, disabled: busy, save, openSource: lawApi.openSource }, itemKey(row2) + ":" + matrix.version)) })
       ] }) })
     ] })
   ] });
@@ -1819,7 +2117,7 @@ function startAutoClaim({ read, claim, report, saveError, clock = globalThis, to
 }
 
 // plugins/dsh-engine/legal/client/legal-client.js
-var h3 = import_react3.default.createElement;
+var h4 = import_react4.default.createElement;
 var runtimeRequest = (...args) => (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(...args);
 var nativeWindowCommand = (command) => window.dsGui.nativeWindowCommand(command);
 var sourceStatus = {
@@ -1894,11 +2192,11 @@ function createSourceConsole() {
   };
 }
 function SourceConsoleToolbar({ sourceConsole }) {
-  const { state, status, saving } = import_react3.default.useSyncExternalStore(sourceConsole.subscribe, sourceConsole.getSnapshot);
-  const opening = import_react3.default.useRef(null);
-  const [pending, setPending] = import_react3.default.useState(null);
-  const [openError, setOpenError] = import_react3.default.useState(false);
-  import_react3.default.useEffect(() => () => {
+  const { state, status, saving } = import_react4.default.useSyncExternalStore(sourceConsole.subscribe, sourceConsole.getSnapshot);
+  const opening = import_react4.default.useRef(null);
+  const [pending, setPending] = import_react4.default.useState(null);
+  const [openError, setOpenError] = import_react4.default.useState(false);
+  import_react4.default.useEffect(() => () => {
     const current = opening.current;
     opening.current = null;
     current?.abort();
@@ -1921,29 +2219,29 @@ function SourceConsoleToolbar({ sourceConsole }) {
     }
   };
   const buttonStyle = "rounded-md border border-ds-border px-2 py-1 text-ds-ink hover:bg-ds-hover disabled:opacity-60";
-  return h3(
+  return h4(
     "section",
     { "aria-label": "\u6CD5\u6E90\u63A7\u5236\u53F0", className: "shrink-0 border-b border-ds-border px-4 py-3 text-sm" },
-    h3("div", { className: "mb-2 font-medium" }, "\u6CD5\u6E90\u63A7\u5236\u53F0"),
-    h3(
+    h4("div", { className: "mb-2 font-medium" }, "\u6CD5\u6E90\u63A7\u5236\u53F0"),
+    h4(
       "div",
       { className: "flex flex-wrap items-center gap-2" },
-      ...Object.entries(sourceProfiles).map(([source, name]) => h3("button", {
+      ...Object.entries(sourceProfiles).map(([source, name]) => h4("button", {
         key: source,
         type: "button",
         disabled: pending !== null,
         className: buttonStyle,
         onClick: () => void open(source)
       }, name)),
-      pending && h3("button", { type: "button", className: buttonStyle, onClick: () => opening.current?.abort() }, "\u53D6\u6D88\u6253\u5F00")
+      pending && h4("button", { type: "button", className: buttonStyle, onClick: () => opening.current?.abort() }, "\u53D6\u6D88\u6253\u5F00")
     ),
-    h3(
+    h4(
       "label",
       { className: "mt-2 inline-flex items-center gap-2" },
-      h3("input", { type: "checkbox", checked: state?.enabled === true, disabled: !state || saving, onChange: () => void sourceConsole.toggle() }),
+      h4("input", { type: "checkbox", checked: state?.enabled === true, disabled: !state || saving, onChange: () => void sourceConsole.toggle() }),
       "\u5317\u5927\u6CD5\u5B9D\u6BCF\u65E5\u81EA\u52A8\u9886\u53D6\u79EF\u5206\uFF08\u6CD5\u5F8B\u6CD5\u89C4\u9875\u6253\u5F00\u671F\u95F4\uFF09"
     ),
-    h3(
+    h4(
       "p",
       { role: "status", className: "mt-1 text-ds-muted" },
       openError ? "\u63A7\u5236\u53F0\u6253\u5F00\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : sourceStatus[status] ?? (state?.enabled && state.lastClaimDate ? "\u4E0A\u6B21\u786E\u8BA4\u9886\u53D6 " + state.lastClaimDate : "")
@@ -1951,16 +2249,16 @@ function SourceConsoleToolbar({ sourceConsole }) {
   );
 }
 function SourceConsolePage(props) {
-  const sourceConsole = import_react3.default.useMemo(createSourceConsole, []);
-  import_react3.default.useEffect(() => sourceConsole.mount(), [sourceConsole]);
-  return h3(
+  const sourceConsole = import_react4.default.useMemo(createSourceConsole, []);
+  import_react4.default.useEffect(() => sourceConsole.mount(), [sourceConsole]);
+  return h4(
     "div",
     { className: "flex h-full min-h-0 flex-col overflow-auto" },
-    h3(SourceConsoleToolbar, { sourceConsole }),
-    h3(LawLibraryView, props)
+    h4(SourceConsoleToolbar, { sourceConsole }),
+    h4(LawLibraryView, props)
   );
 }
-var button2 = "rounded-md border border-ds-border px-2 py-1 disabled:opacity-60";
+var button3 = "rounded-md border border-ds-border px-2 py-1 disabled:opacity-60";
 var field2 = "rounded-md border border-ds-border bg-ds-surface px-2 py-1";
 async function auditRequest(path, body) {
   const response = await runtimeRequest(
@@ -1974,19 +2272,19 @@ async function auditRequest(path, body) {
 }
 var legalCaseBriefRequest = (path, body) => auditRequest("legal/" + path, body);
 function CitationAuditPanel() {
-  const [documents, setDocuments] = import_react3.default.useState([]);
-  const [capabilities, setCapabilities] = import_react3.default.useState({});
-  const [documentId, setDocumentId] = import_react3.default.useState("");
-  const [revision, setRevision] = import_react3.default.useState("");
-  const [mode, setMode] = import_react3.default.useState("score");
-  const [sourceRefs, setSourceRefs] = import_react3.default.useState("");
-  const [model, setModel] = import_react3.default.useState("");
-  const [budget, setBudget] = import_react3.default.useState(12);
-  const [scoreConsent, setScoreConsent] = import_react3.default.useState(false);
-  const [report, setReport] = import_react3.default.useState(null);
-  const [busy, setBusy] = import_react3.default.useState(false);
-  const [error, setError] = import_react3.default.useState("");
-  import_react3.default.useEffect(() => {
+  const [documents, setDocuments] = import_react4.default.useState([]);
+  const [capabilities, setCapabilities] = import_react4.default.useState({});
+  const [documentId, setDocumentId] = import_react4.default.useState("");
+  const [revision, setRevision] = import_react4.default.useState("");
+  const [mode, setMode] = import_react4.default.useState("score");
+  const [sourceRefs, setSourceRefs] = import_react4.default.useState("");
+  const [model, setModel] = import_react4.default.useState("");
+  const [budget, setBudget] = import_react4.default.useState(12);
+  const [scoreConsent, setScoreConsent] = import_react4.default.useState(false);
+  const [report, setReport] = import_react4.default.useState(null);
+  const [busy, setBusy] = import_react4.default.useState(false);
+  const [error, setError] = import_react4.default.useState("");
+  import_react4.default.useEffect(() => {
     let active = true;
     Promise.all([auditRequest("docs/documents?limit=100"), auditRequest("legal/citation-audits/capabilities")]).then(([value, available]) => {
       if (active) {
@@ -2000,7 +2298,7 @@ function CitationAuditPanel() {
       active = false;
     };
   }, []);
-  import_react3.default.useEffect(() => {
+  import_react4.default.useEffect(() => {
     if (report?.status !== "running") return;
     let active = true;
     const timer = setTimeout(() => {
@@ -2027,11 +2325,11 @@ function CitationAuditPanel() {
     }
   };
   const counts = report?.objective.counts;
-  return h3(
+  return h4(
     "section",
     { className: "space-y-3 p-4", "aria-label": "\u6CD5\u5F8B\u6838\u7A3F", "data-citation-audit": true },
-    h3("h1", { className: "text-lg font-semibold" }, "\u6CD5\u5F8B\u6838\u7A3F"),
-    h3(
+    h4("h1", { className: "text-lg font-semibold" }, "\u6CD5\u5F8B\u6838\u7A3F"),
+    h4(
       "form",
       { className: "flex flex-wrap items-end gap-3", onSubmit: (event) => {
         event.preventDefault();
@@ -2045,13 +2343,13 @@ function CitationAuditPanel() {
           sourceRefs: sourceRefs.split(",").map((value) => value.trim()).filter(Boolean)
         });
       } },
-      h3("label", null, "\u6587\u7A3F ", h3("select", { required: true, className: field2, value: documentId, onChange: (event) => {
+      h4("label", null, "\u6587\u7A3F ", h4("select", { required: true, className: field2, value: documentId, onChange: (event) => {
         const id = event.target.value;
         setDocumentId(id);
         setRevision(documents.find((item) => item.id === id)?.revision ?? "");
         setScoreConsent(false);
-      } }, h3("option", { value: "" }, "\u9009\u62E9\u6587\u7A3F"), ...documents.map((item) => h3("option", { key: item.id, value: item.id }, item.title)))),
-      h3("label", null, "\u7248\u672C ", h3("input", {
+      } }, h4("option", { value: "" }, "\u9009\u62E9\u6587\u7A3F"), ...documents.map((item) => h4("option", { key: item.id, value: item.id }, item.title)))),
+      h4("label", null, "\u7248\u672C ", h4("input", {
         type: "number",
         min: 1,
         required: true,
@@ -2062,17 +2360,17 @@ function CitationAuditPanel() {
           setScoreConsent(false);
         }
       })),
-      h3("label", null, "\u6A21\u5F0F ", h3(
+      h4("label", null, "\u6A21\u5F0F ", h4(
         "select",
         { className: field2, value: mode, onChange: (event) => setMode(event.target.value) },
-        h3("option", { value: "score" }, "\u4E24\u5C42\u8BC4\u5206"),
-        h3("option", { value: "adversarial", disabled: !capabilities.adversarial }, "\u6DF1\u5165\u6838\u7A3F")
+        h4("option", { value: "score" }, "\u4E24\u5C42\u8BC4\u5206"),
+        h4("option", { value: "adversarial", disabled: !capabilities.adversarial }, "\u6DF1\u5165\u6838\u7A3F")
       )),
-      h3("label", null, "\u6A21\u578B ", h3("input", { className: field2, value: model, onChange: (event) => {
+      h4("label", null, "\u6A21\u578B ", h4("input", { className: field2, value: model, onChange: (event) => {
         setModel(event.target.value);
         setScoreConsent(false);
       } })),
-      h3("label", null, "\u8C03\u7528\u9884\u7B97 ", h3("input", {
+      h4("label", null, "\u8C03\u7528\u9884\u7B97 ", h4("input", {
         type: "number",
         min: 1,
         max: 12,
@@ -2081,101 +2379,101 @@ function CitationAuditPanel() {
         value: budget,
         onChange: (event) => setBudget(event.target.value)
       })),
-      h3("label", null, "\u6CD5\u6E90\u7248\u672C\u5F15\u7528 ", h3("input", { className: field2, placeholder: "\u7528\u9017\u53F7\u5206\u9694", value: sourceRefs, onChange: (event) => setSourceRefs(event.target.value) })),
-      h3(
+      h4("label", null, "\u6CD5\u6E90\u7248\u672C\u5F15\u7528 ", h4("input", { className: field2, placeholder: "\u7528\u9017\u53F7\u5206\u9694", value: sourceRefs, onChange: (event) => setSourceRefs(event.target.value) })),
+      h4(
         "label",
         null,
-        h3("input", { type: "checkbox", checked: scoreConsent, onChange: (event) => setScoreConsent(event.target.checked) }),
+        h4("input", { type: "checkbox", checked: scoreConsent, onChange: (event) => setScoreConsent(event.target.checked) }),
         "\u5141\u8BB8\u5C06\u6240\u9009\u6587\u7A3F\u7248\u672C\u63D0\u4EA4\u7ED9\u8BE5\u8BC4\u5206\u6A21\u578B"
       ),
-      h3("button", { className: button2, disabled: busy || report?.status === "running" }, "\u5F00\u59CB\u6838\u7A3F")
+      h4("button", { className: button3, disabled: busy || report?.status === "running" }, "\u5F00\u59CB\u6838\u7A3F")
     ),
-    !capabilities.adversarial && h3("p", { className: "text-ds-muted" }, "\u6DF1\u5165\u6838\u7A3F\u4E0D\u53EF\u7528\uFF08P10-W04 \u9694\u79BB\u5B50\u4EFB\u52A1\u672A\u63A5\u5165\uFF09"),
-    error && h3("p", { role: "alert" }, error),
-    report && h3(
+    !capabilities.adversarial && h4("p", { className: "text-ds-muted" }, "\u6DF1\u5165\u6838\u7A3F\u4E0D\u53EF\u7528\uFF08P10-W04 \u9694\u79BB\u5B50\u4EFB\u52A1\u672A\u63A5\u5165\uFF09"),
+    error && h4("p", { role: "alert" }, error),
+    report && h4(
       "div",
       { className: "space-y-3", "aria-live": "polite" },
-      h3("p", null, "\u62A5\u544A ", report.id, " \xB7 \u7248\u672C ", report.revision, " \xB7 ", {
+      h4("p", null, "\u62A5\u544A ", report.id, " \xB7 \u7248\u672C ", report.revision, " \xB7 ", {
         running: "\u6838\u7A3F\u4E2D",
         completed: "\u6838\u7A3F\u5B8C\u6210",
         failed: "\u6838\u7A3F\u5931\u8D25",
         cancelled: "\u5DF2\u505C\u6B62",
         interrupted: "\u8FD0\u884C\u5DF2\u4E2D\u65AD"
       }[report.status], report.limit === "round_limit" ? " \xB7 \u5DF2\u8FBE\u4E09\u8F6E\u4E0A\u9650" : report.limit === "budget_limit" ? " \xB7 \u8C03\u7528\u9884\u7B97\u8017\u5C3D" : ""),
-      report.status === "running" && h3("button", {
-        className: button2,
+      report.status === "running" && h4("button", {
+        className: button3,
         disabled: busy,
         onClick: () => void command("cancel", { runId: report.id })
       }, "\u505C\u6B62\u6838\u7A3F"),
-      h3(
+      h4(
         "div",
         { className: "grid gap-4 md:grid-cols-2" },
-        h3(
+        h4(
           "section",
           { "aria-label": "\u5BA2\u89C2\u6838\u5BF9" },
-          h3("h2", null, "\u5BA2\u89C2\u6838\u5BF9"),
-          h3(
+          h4("h2", null, "\u5BA2\u89C2\u6838\u5BF9"),
+          h4(
             "p",
             { className: report.objective.status === "unavailable" || counts?.unverified || counts?.mismatch ? "border-l-4 border-red-600 pl-2" : "" },
             report.objective.message || (report.objective.status === "checked" ? "\u5DF2\u5B9E\u9645\u6838\u5BF9 " + counts.matched + " \xB7 \u65E0\u6CD5\u6838\u5BF9 " + counts.unverified + " \xB7 \u4E0D\u5339\u914D " + counts.mismatch : "\u7B49\u5F85\u6838\u5BF9")
           ),
-          ...report.objective.findings.map((row) => h3(
+          ...report.objective.findings.map((row2) => h4(
             "article",
-            { key: row.id, className: "border-b border-ds-border py-1" },
-            h3("p", null, { matched: "\u5DF2\u5B9E\u9645\u6838\u5BF9", unverified: "\u65E0\u6CD5\u6838\u5BF9", mismatch: "\u4E0D\u5339\u914D" }[row.category], " \xB7 ", row.reason),
-            h3("p", null, row.original || row.occurrence?.text, " \u2192 ", row.observed, " ", row.sourceLocation),
-            ...[["accept", "\u91C7\u7EB3"], ["reject", "\u9A73\u56DE"]].map(([decision, label]) => h3("button", {
+            { key: row2.id, className: "border-b border-ds-border py-1" },
+            h4("p", null, { matched: "\u5DF2\u5B9E\u9645\u6838\u5BF9", unverified: "\u65E0\u6CD5\u6838\u5BF9", mismatch: "\u4E0D\u5339\u914D" }[row2.category], " \xB7 ", row2.reason),
+            h4("p", null, row2.original || row2.occurrence?.text, " \u2192 ", row2.observed, " ", row2.sourceLocation),
+            ...[["accept", "\u91C7\u7EB3"], ["reject", "\u9A73\u56DE"]].map(([decision, label]) => h4("button", {
               key: decision,
-              className: button2,
+              className: button3,
               disabled: busy || !capabilities.humanReviewAvailable || report.status === "running",
-              onClick: () => void command("review", { runId: report.id, findingId: row.id, decision })
+              onClick: () => void command("review", { runId: report.id, findingId: row2.id, decision })
             }, label))
           )),
-          report.objective.findings.length > 0 && !capabilities.humanReviewAvailable && h3("p", null, "\u8BF7\u4F7F\u7528\u6587\u4E66\u6539\u52A8\u5361\u88C1\u5B9A\u3002")
+          report.objective.findings.length > 0 && !capabilities.humanReviewAvailable && h4("p", null, "\u8BF7\u4F7F\u7528\u6587\u4E66\u6539\u52A8\u5361\u88C1\u5B9A\u3002")
         ),
-        h3(
+        h4(
           "section",
           { "aria-label": "\u4E3B\u89C2\u8BC4\u5206" },
-          h3("h2", null, "\u4E3B\u89C2\u8BC4\u5206"),
-          report.subjective.message && h3("p", null, report.subjective.message),
-          report.subjective.recommendation && h3("p", null, "\u5E73\u5747\u5206 ", report.subjective.average, "/5 \xB7 ", {
+          h4("h2", null, "\u4E3B\u89C2\u8BC4\u5206"),
+          report.subjective.message && h4("p", null, report.subjective.message),
+          report.subjective.recommendation && h4("p", null, "\u5E73\u5747\u5206 ", report.subjective.average, "/5 \xB7 ", {
             verify: "\u5EFA\u8BAE\u8865\u5145\u6838\u9A8C",
             revise: "\u5EFA\u8BAE\u4FEE\u8BA2",
             ready_for_review: "\u5EFA\u8BAE\u63D0\u4EA4\u5F8B\u5E08\u5BA1\u9605"
           }[report.subjective.recommendation]),
-          ...report.subjective.scores.map((row) => h3("p", { key: row.dimension }, row.dimension, " ", row.score, "/5 \xB7 ", row.reason)),
-          ...report.rounds.flatMap((round) => round.results.map((row) => h3(
+          ...report.subjective.scores.map((row2) => h4("p", { key: row2.dimension }, row2.dimension, " ", row2.score, "/5 \xB7 ", row2.reason)),
+          ...report.rounds.flatMap((round) => round.results.map((row2) => h4(
             "p",
-            { key: round.round + row.role },
+            { key: round.round + row2.role },
             "\u7B2C ",
             round.round,
             " \u8F6E \xB7 ",
-            row.role,
+            row2.role,
             " \xB7 ",
-            row.error || row.suggestions?.join("\uFF1B")
+            row2.error || row2.suggestions?.join("\uFF1B")
           ))),
-          report.bestCandidate && h3("details", null, h3("summary", null, "\u6700\u4F73\u5019\u9009"), h3("p", { className: "whitespace-pre-wrap" }, report.bestCandidate.candidate))
+          report.bestCandidate && h4("details", null, h4("summary", null, "\u6700\u4F73\u5019\u9009"), h4("p", { className: "whitespace-pre-wrap" }, report.bestCandidate.candidate))
         )
       )
     )
   );
 }
 function legal-sidecarPanel() {
-  const [inputs, setInputs] = import_react3.default.useState([]);
-  const [selected, setSelected] = import_react3.default.useState("");
-  const [built, setBuilt] = import_react3.default.useState(null);
-  const [active, setActive] = import_react3.default.useState(null);
-  const [busy, setBusy] = import_react3.default.useState(false);
-  const [error, setError] = import_react3.default.useState("");
-  const [query, setQuery] = import_react3.default.useState("");
-  const [asOf, setAsOf] = import_react3.default.useState("");
-  const [search, setSearch] = import_react3.default.useState(null);
-  const [plan, setPlan] = import_react3.default.useState(null);
-  const [segment, setSegment] = import_react3.default.useState(null);
-  const [verification, setVerification] = import_react3.default.useState(null);
-  const [integrity, setIntegrity] = import_react3.default.useState(null);
+  const [inputs, setInputs] = import_react4.default.useState([]);
+  const [selected, setSelected] = import_react4.default.useState("");
+  const [built, setBuilt] = import_react4.default.useState(null);
+  const [active, setActive] = import_react4.default.useState(null);
+  const [busy, setBusy] = import_react4.default.useState(false);
+  const [error, setError] = import_react4.default.useState("");
+  const [query, setQuery] = import_react4.default.useState("");
+  const [asOf, setAsOf] = import_react4.default.useState("");
+  const [search, setSearch] = import_react4.default.useState(null);
+  const [plan, setPlan] = import_react4.default.useState(null);
+  const [segment, setSegment] = import_react4.default.useState(null);
+  const [verification, setVerification] = import_react4.default.useState(null);
+  const [integrity, setIntegrity] = import_react4.default.useState(null);
   const load = () => Promise.all([auditRequest("legal/legal-sidecar/inputs"), auditRequest("legal/legal-sidecar/query")]);
-  import_react3.default.useEffect(() => {
+  import_react4.default.useEffect(() => {
     let present = true;
     load().then(([list, state]) => {
       if (present) {
@@ -2232,21 +2530,21 @@ function legal-sidecarPanel() {
     setSegment(null);
     setVerification(null);
   });
-  const reviewCard = (card, uncertain) => h3(
+  const reviewCard = (card, uncertain) => h4(
     "article",
     { key: card.segment_id, className: "border-b border-ds-border py-2" },
-    h3("h3", null, card.title, " ", card.article_label ?? card.heading),
-    h3("p", null, uncertain ? "\u5F85\u6838\u5019\u9009" : "\u7814\u7A76\u8BC1\u636E\u5019\u9009", " \xB7 ", card.temporal_classification, " \xB7 ", card.status),
-    h3("p", null, card.excerpt),
-    h3("p", null, card.official_source, " \xB7 ", card.receipt_id),
-    h3("p", null, "\u5173\u8054\u4E49\u52A1 ", search.obligation_coverage.filter((row) => row.evidence_segment_ids.includes(card.segment_id)).map((row) => row.obligation_id).join("\u3001") || "\u65E0"),
-    (card.extraction_review_required || card.temporal_review_required) && h3(
+    h4("h3", null, card.title, " ", card.article_label ?? card.heading),
+    h4("p", null, uncertain ? "\u5F85\u6838\u5019\u9009" : "\u7814\u7A76\u8BC1\u636E\u5019\u9009", " \xB7 ", card.temporal_classification, " \xB7 ", card.status),
+    h4("p", null, card.excerpt),
+    h4("p", null, card.official_source, " \xB7 ", card.receipt_id),
+    h4("p", null, "\u5173\u8054\u4E49\u52A1 ", search.obligation_coverage.filter((row2) => row2.evidence_segment_ids.includes(card.segment_id)).map((row2) => row2.obligation_id).join("\u3001") || "\u65E0"),
+    (card.extraction_review_required || card.temporal_review_required) && h4(
       "p",
       null,
       "\u9700\u590D\u6838",
       card.extraction_warnings.length ? " \xB7 " + card.extraction_warnings.join("\u3001") : ""
     ),
-    h3("button", { className: button2, disabled: busy, onClick: () => void research(
+    h4("button", { className: button3, disabled: busy, onClick: () => void research(
       "get_segment",
       { release_id: card.release_id, segment_id: card.segment_id },
       (result) => {
@@ -2255,13 +2553,13 @@ function legal-sidecarPanel() {
       }
     ) }, "\u8BFB\u53D6\u8BC1\u636E\u6BB5")
   );
-  return h3(
+  return h4(
     "section",
     { className: "space-y-3 p-4", "aria-label": "legal-sidecar \u6CD5\u6E90\u4FA7\u8F66", "data-legal-sidecar-release": true },
-    h3("h1", { className: "text-lg font-semibold" }, "legal-sidecar \u6CD5\u6E90\u4FA7\u8F66"),
-    h3("p", null, active?.releaseId ? "\u5F53\u524D\u7248\u672C " + active.releaseId : "\u5C1A\u672A\u6FC0\u6D3B\u6CD5\u6E90"),
-    !active?.humanReviewAvailable && h3("p", null, "\u4EBA\u5DE5\u5BA1\u67E5\u8EAB\u4EFD\u5165\u53E3\u672A\u914D\u7F6E\u3002\u5F53\u524D\u6761\u76EE\u7684\u9884\u68C0\u8BB0\u5F55\u4E0D\u80FD\u63D0\u5347\u4E3A\u5DF2\u9A8C\u8BC1\u3002"),
-    h3("label", null, "\u5DF2\u767B\u8BB0\u6CD5\u6E90\u5305 ", h3(
+    h4("h1", { className: "text-lg font-semibold" }, "legal-sidecar \u6CD5\u6E90\u4FA7\u8F66"),
+    h4("p", null, active?.releaseId ? "\u5F53\u524D\u7248\u672C " + active.releaseId : "\u5C1A\u672A\u6FC0\u6D3B\u6CD5\u6E90"),
+    !active?.humanReviewAvailable && h4("p", null, "\u4EBA\u5DE5\u5BA1\u67E5\u8EAB\u4EFD\u5165\u53E3\u672A\u914D\u7F6E\u3002\u5F53\u524D\u6761\u76EE\u7684\u9884\u68C0\u8BB0\u5F55\u4E0D\u80FD\u63D0\u5347\u4E3A\u5DF2\u9A8C\u8BC1\u3002"),
+    h4("label", null, "\u5DF2\u767B\u8BB0\u6CD5\u6E90\u5305 ", h4(
       "select",
       {
         className: field2,
@@ -2271,140 +2569,140 @@ function legal-sidecarPanel() {
           setBuilt(null);
         }
       },
-      h3("option", { value: "" }, inputs.length ? "\u9009\u62E9\u6CD5\u6E90\u5305" : "\u65E0\u5DF2\u767B\u8BB0\u6CD5\u6E90\u5305"),
-      ...inputs.map((input) => h3("option", { key: input, value: input }, input))
+      h4("option", { value: "" }, inputs.length ? "\u9009\u62E9\u6CD5\u6E90\u5305" : "\u65E0\u5DF2\u767B\u8BB0\u6CD5\u6E90\u5305"),
+      ...inputs.map((input) => h4("option", { key: input, value: input }, input))
     )),
-    h3("button", { className: button2, disabled: !selected || busy, onClick: () => void publish("build") }, "\u6784\u5EFA"),
-    h3("button", { className: button2, disabled: !built?.releaseId || busy, onClick: () => void publish("activate") }, "\u6FC0\u6D3B\u8BE5\u7248\u672C"),
-    error && h3("p", { role: "alert" }, error),
-    active?.releaseId && h3(
+    h4("button", { className: button3, disabled: !selected || busy, onClick: () => void publish("build") }, "\u6784\u5EFA"),
+    h4("button", { className: button3, disabled: !built?.releaseId || busy, onClick: () => void publish("activate") }, "\u6FC0\u6D3B\u8BE5\u7248\u672C"),
+    error && h4("p", { role: "alert" }, error),
+    active?.releaseId && h4(
       "section",
       { "aria-label": "\u56FA\u5B9A\u7248\u672C\u8BC1\u636E\u68C0\u7D22", className: "space-y-2" },
-      h3(
+      h4(
         "form",
         { onSubmit: (event) => {
           event.preventDefault();
           if (!busy && request.query) void runSearch();
         } },
-        h3("label", null, "\u68C0\u7D22\u8BCD ", h3("input", { className: field2, value: query, maxLength: 8e3, onChange: (event) => setQuery(event.target.value) })),
-        h3("label", null, "\u67E5\u8BE2\u65F6\u70B9 ", h3("input", { className: field2, type: "date", value: asOf, onChange: (event) => setAsOf(event.target.value) })),
-        h3("button", { className: button2, type: "submit", disabled: busy || !request.query }, "\u68C0\u7D22"),
-        h3("button", {
-          className: button2,
+        h4("label", null, "\u68C0\u7D22\u8BCD ", h4("input", { className: field2, value: query, maxLength: 8e3, onChange: (event) => setQuery(event.target.value) })),
+        h4("label", null, "\u67E5\u8BE2\u65F6\u70B9 ", h4("input", { className: field2, type: "date", value: asOf, onChange: (event) => setAsOf(event.target.value) })),
+        h4("button", { className: button3, type: "submit", disabled: busy || !request.query }, "\u68C0\u7D22"),
+        h4("button", {
+          className: button3,
           type: "button",
           disabled: busy || !request.query,
           onClick: () => void research("query_plan", request, setPlan)
         }, "\u67E5\u770B\u672C\u6B21\u67E5\u8BE2\u8BA1\u5212")
       ),
-      h3("button", { className: button2, disabled: busy, onClick: () => void research("verify_release", {}, setIntegrity) }, "\u6838\u9A8C\u53D1\u5E03\u4EF6\u8D44\u4EA7"),
-      integrity && h3("p", { role: "status" }, "\u8D44\u4EA7\u5B8C\u6574\u6027\u5DF2\u6838\u9A8C \xB7 ", integrity.release_id),
-      plan && h3(
+      h4("button", { className: button3, disabled: busy, onClick: () => void research("verify_release", {}, setIntegrity) }, "\u6838\u9A8C\u53D1\u5E03\u4EF6\u8D44\u4EA7"),
+      integrity && h4("p", { role: "status" }, "\u8D44\u4EA7\u5B8C\u6574\u6027\u5DF2\u6838\u9A8C \xB7 ", integrity.release_id),
+      plan && h4(
         "details",
         null,
-        h3("summary", null, "\u67E5\u8BE2\u8BA1\u5212 ", plan.plan_id),
-        h3("p", null, plan.query, " \xB7 ", plan.route, plan.as_of ? " \xB7 " + plan.as_of : ""),
-        h3("ul", null, ...plan.obligations.map((row) => h3(
+        h4("summary", null, "\u67E5\u8BE2\u8BA1\u5212 ", plan.plan_id),
+        h4("p", null, plan.query, " \xB7 ", plan.route, plan.as_of ? " \xB7 " + plan.as_of : ""),
+        h4("ul", null, ...plan.obligations.map((row2) => h4(
           "li",
-          { key: row.id },
-          row.id,
+          { key: row2.id },
+          row2.id,
           " \xB7 ",
-          row.required ? "\u5FC5\u9700" : "\u53EF\u9009",
+          row2.required ? "\u5FC5\u9700" : "\u53EF\u9009",
           " \xB7 ",
-          row.query_cues.join("\u3001")
+          row2.query_cues.join("\u3001")
         )))
       ),
-      search && h3(
-        import_react3.default.Fragment,
+      search && h4(
+        import_react4.default.Fragment,
         null,
-        h3(
+        h4(
           "section",
           { "aria-label": "\u8BC1\u636E\u5361" },
           ...search.evidence.length || search.uncertain_evidence.length ? [
             ...search.evidence.map((card) => reviewCard(card, false)),
             ...search.uncertain_evidence.map((card) => reviewCard(card, true))
-          ] : [h3("p", { key: "empty" }, "\u6B64\u7248\u672C\u672A\u627E\u5230\u8BC1\u636E\u5019\u9009\u3002")]
+          ] : [h4("p", { key: "empty" }, "\u6B64\u7248\u672C\u672A\u627E\u5230\u8BC1\u636E\u5019\u9009\u3002")]
         ),
-        h3(
+        h4(
           "section",
           { "aria-label": "\u4E49\u52A1\u8986\u76D6\u4E0E\u7F3A\u53E3" },
-          ...search.obligation_coverage.map((row) => h3(
+          ...search.obligation_coverage.map((row2) => h4(
             "p",
-            { key: row.obligation_id },
-            row.obligation_id,
+            { key: row2.obligation_id },
+            row2.obligation_id,
             " \xB7 ",
-            row.required ? "\u5FC5\u9700" : "\u53EF\u9009",
+            row2.required ? "\u5FC5\u9700" : "\u53EF\u9009",
             " \xB7 ",
-            { covered: "\u673A\u68B0\u8986\u76D6", uncertain: "\u5F85\u6838", gap: "\u7F3A\u53E3" }[row.status],
-            row.evidence_segment_ids.length ? " \xB7 " + row.evidence_segment_ids.join("\u3001") : ""
+            { covered: "\u673A\u68B0\u8986\u76D6", uncertain: "\u5F85\u6838", gap: "\u7F3A\u53E3" }[row2.status],
+            row2.evidence_segment_ids.length ? " \xB7 " + row2.evidence_segment_ids.join("\u3001") : ""
           )),
-          ...search.gaps.map((row) => h3("p", { key: row.code + (row.obligation_id ?? "") }, row.message, " \xB7 ", row.code)),
-          ...search.notices.map((notice) => h3("p", { key: notice }, notice))
+          ...search.gaps.map((row2) => h4("p", { key: row2.code + (row2.obligation_id ?? "") }, row2.message, " \xB7 ", row2.code)),
+          ...search.notices.map((notice) => h4("p", { key: notice }, notice))
         )
       ),
-      segment && h3(
+      segment && h4(
         "section",
         { "aria-label": "\u8BC1\u636E\u6BB5\u548C\u56DE\u6267" },
-        h3("p", null, segment.title, " \xB7 ", segment.article_label ?? segment.heading, " \xB7 ", segment.official_source),
-        segment.page_start != null && h3("p", null, "\u9875 ", segment.page_start, "\u2013", segment.page_end ?? segment.page_start),
-        segment.paragraph_start != null && h3("p", null, "\u6BB5 ", segment.paragraph_start, "\u2013", segment.paragraph_end ?? segment.paragraph_start),
-        h3("p", { className: "whitespace-pre-wrap" }, segment.text),
-        segment.truncated && h3("p", null, "\u5DF2\u622A\u65AD \xB7 \u6458\u8981\u4ECD\u5BF9\u5E94\u5B8C\u6574\u8BC1\u636E\u6BB5"),
-        h3("p", null, "\u5B8C\u6574\u6BB5 SHA-256 ", segment.segment_sha256),
-        h3("button", { className: button2, disabled: busy, onClick: () => void research(
+        h4("p", null, segment.title, " \xB7 ", segment.article_label ?? segment.heading, " \xB7 ", segment.official_source),
+        segment.page_start != null && h4("p", null, "\u9875 ", segment.page_start, "\u2013", segment.page_end ?? segment.page_start),
+        segment.paragraph_start != null && h4("p", null, "\u6BB5 ", segment.paragraph_start, "\u2013", segment.paragraph_end ?? segment.paragraph_start),
+        h4("p", { className: "whitespace-pre-wrap" }, segment.text),
+        segment.truncated && h4("p", null, "\u5DF2\u622A\u65AD \xB7 \u6458\u8981\u4ECD\u5BF9\u5E94\u5B8C\u6574\u8BC1\u636E\u6BB5"),
+        h4("p", null, "\u5B8C\u6574\u6BB5 SHA-256 ", segment.segment_sha256),
+        h4("button", { className: button3, disabled: busy, onClick: () => void research(
           "verify_segment",
           { segment_id: segment.segment_id, receipt_id: segment.receipt_id },
           setVerification
         ) }, "\u6838\u9A8C\u6B64\u56DE\u6267"),
-        verification && h3("p", { role: "status" }, verification.valid ? "\u6BB5\u548C\u56DE\u6267\u5DF2\u6838\u9A8C" : "\u6838\u9A8C\u5931\u8D25 \xB7 " + verification.reason)
+        verification && h4("p", { role: "status" }, verification.valid ? "\u6BB5\u548C\u56DE\u6267\u5DF2\u6838\u9A8C" : "\u6838\u9A8C\u5931\u8D25 \xB7 " + verification.reason)
       )
     ),
-    built?.status === "partial" && h3("p", { role: "alert" }, "\u6CD5\u6E90\u4E0D\u5B8C\u6574 \xB7 \u7F3A\u5C11 ", built.missing.join("\u3001")),
-    built?.releaseId && h3("p", null, "\u6240\u9009\u7248\u672C ", built.releaseId, " \xB7 \u6E05\u5355 ", built.manifestSha256),
-    ...(built?.changes ?? []).map((change) => h3(
+    built?.status === "partial" && h4("p", { role: "alert" }, "\u6CD5\u6E90\u4E0D\u5B8C\u6574 \xB7 \u7F3A\u5C11 ", built.missing.join("\u3001")),
+    built?.releaseId && h4("p", null, "\u6240\u9009\u7248\u672C ", built.releaseId, " \xB7 \u6E05\u5355 ", built.manifestSha256),
+    ...(built?.changes ?? []).map((change) => h4(
       "details",
       { key: change.path },
-      h3("summary", null, change.path),
-      h3("dl", null, ...Object.entries(change.after).filter(([key, value]) => value !== change.before[key]).map(([key, value]) => h3(
+      h4("summary", null, change.path),
+      h4("dl", null, ...Object.entries(change.after).filter(([key, value]) => value !== change.before[key]).map(([key, value]) => h4(
         "div",
         { key },
-        h3("dt", null, key),
-        h3("dd", null, change.before[key] ?? "\u672A\u767B\u8BB0", " \u2192 ", value ?? "\u672A\u767B\u8BB0")
+        h4("dt", null, key),
+        h4("dd", null, change.before[key] ?? "\u672A\u767B\u8BB0", " \u2192 ", value ?? "\u672A\u767B\u8BB0")
       )))
     )),
-    ...(active?.current ?? []).map((row) => h3(
+    ...(active?.current ?? []).map((row2) => h4(
       "article",
-      { key: row.sourceSha256 },
-      h3("p", null, row.sourceSha256, " \xB7 ", row.admission === "verified" ? "\u5DF2\u9A8C\u8BC1" : "\u672A\u9A8C\u8BC1"),
-      h3("p", null, row.actor || "\u65E0\u4EBA\u5DE5\u8EAB\u4EFD\u51ED\u8BC1", " \xB7 ", row.reviewDate || "\u65E0\u4EBA\u5DE5\u5BA1\u67E5\u65E5\u671F", " \xB7 ", row.basis)
+      { key: row2.sourceSha256 },
+      h4("p", null, row2.sourceSha256, " \xB7 ", row2.admission === "verified" ? "\u5DF2\u9A8C\u8BC1" : "\u672A\u9A8C\u8BC1"),
+      h4("p", null, row2.actor || "\u65E0\u4EBA\u5DE5\u8EAB\u4EFD\u51ED\u8BC1", " \xB7 ", row2.reviewDate || "\u65E0\u4EBA\u5DE5\u5BA1\u67E5\u65E5\u671F", " \xB7 ", row2.basis)
     )),
-    active?.history?.length > 0 && h3(
+    active?.history?.length > 0 && h4(
       "details",
       null,
-      h3("summary", null, "\u5BA1\u67E5\u8BB0\u5F55"),
-      ...active.history.map((row, index) => h3(
+      h4("summary", null, "\u5BA1\u67E5\u8BB0\u5F55"),
+      ...active.history.map((row2, index) => h4(
         "p",
         { key: index },
-        row.sourceSha256,
+        row2.sourceSha256,
         " \xB7 ",
-        row.actor || "AI \u9884\u68C0",
+        row2.actor || "AI \u9884\u68C0",
         " \xB7 ",
-        row.reviewDate || row.recordedAt,
+        row2.reviewDate || row2.recordedAt,
         " \xB7 ",
-        row.validFrom,
+        row2.validFrom,
         " \u81F3 ",
-        row.validTo,
+        row2.validTo,
         " \xB7 ",
-        row.basis
+        row2.basis
       ))
     )
   );
 }
 function foreignLawRegion() {
-  const [form, setForm] = import_react3.default.useState({ country: "", title: "", source: "", asOf: "", article: "", paragraph: "", claim: "", consent: false });
-  const [countries, setCountries] = import_react3.default.useState([]), [found, setFound] = import_react3.default.useState(null), [current, setCurrent] = import_react3.default.useState(null);
-  const [report, setReport] = import_react3.default.useState(null), [notice, setNotice] = import_react3.default.useState(""), [busy, setBusy] = import_react3.default.useState(false);
-  const [authorized, setAuthorized] = import_react3.default.useState(false), [file, setFile] = import_react3.default.useState(null);
-  const active = import_react3.default.useRef();
+  const [form, setForm] = import_react4.default.useState({ country: "", title: "", source: "", asOf: "", article: "", paragraph: "", claim: "", consent: false });
+  const [countries, setCountries] = import_react4.default.useState([]), [found, setFound] = import_react4.default.useState(null), [current, setCurrent] = import_react4.default.useState(null);
+  const [report, setReport] = import_react4.default.useState(null), [notice, setNotice] = import_react4.default.useState(""), [busy, setBusy] = import_react4.default.useState(false);
+  const [authorized, setAuthorized] = import_react4.default.useState(false), [file, setFile] = import_react4.default.useState(null);
+  const active = import_react4.default.useRef();
   const request = async (action, body = {}) => {
     const response = await runtimeRequest("/v1/dsh/plugin-api/api/juscite-legal/foreign/" + action, "POST", JSON.stringify(body));
     const value = JSON.parse(response.body);
@@ -2424,7 +2722,7 @@ function foreignLawRegion() {
     }
   };
   const loadCountries = async () => setCountries((await request("countries")).available);
-  import_react3.default.useEffect(() => {
+  import_react4.default.useEffect(() => {
     void run(loadCountries);
     return () => {
       if (active.current) void request("cancel", { operation: active.current }).catch((error) => setNotice(error.message));
@@ -2444,13 +2742,13 @@ function foreignLawRegion() {
   };
   const box = { display: "grid", gap: 10, padding: 16, border: "1px solid var(--ds-border,#d8dfe6)", borderRadius: 10 };
   const grid = { display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))" };
-  const field3 = (key, label, type = "text") => h3(
+  const field3 = (key, label, type = "text") => h4(
     "label",
     { style: { display: "grid", gap: 4 } },
     label,
-    h3("input", { type, value: form[key] || "", disabled: busy, onChange: (e) => update(key, e.target.value) })
+    h4("input", { type, value: form[key] || "", disabled: busy, onChange: (e) => update(key, e.target.value) })
   );
-  const button3 = (label, work, off = false) => h3("button", { type: "button", disabled: off || busy, onClick: () => run(work) }, label);
+  const button4 = (label, work, off = false) => h4("button", { type: "button", disabled: off || busy, onClick: () => run(work) }, label);
   const draft = { caseId: form.caseId, documentId: form.documentId, revision: Number(form.revision) };
   const search = async (page) => {
     setCurrent(null);
@@ -2478,28 +2776,28 @@ function foreignLawRegion() {
     setForm({ ...form, consent: false });
     setNotice(result.error || "");
   };
-  const translated = (original, translation) => h3(
+  const translated = (original, translation) => h4(
     "div",
     { style: grid },
-    h3("div", { style: { whiteSpace: "pre-wrap" } }, h3("strong", null, "\u539F\u6587"), "\n", original || "\u539F\u6587\u7F3A\u5931"),
-    h3("div", { style: { whiteSpace: "pre-wrap" } }, h3("strong", null, "AI \u8BD1\u6587 \xB7 \u975E\u6743\u5A01\u539F\u6587"), "\n", translation || "\u6682\u65E0\u8BD1\u6587")
+    h4("div", { style: { whiteSpace: "pre-wrap" } }, h4("strong", null, "\u539F\u6587"), "\n", original || "\u539F\u6587\u7F3A\u5931"),
+    h4("div", { style: { whiteSpace: "pre-wrap" } }, h4("strong", null, "AI \u8BD1\u6587 \xB7 \u975E\u6743\u5A01\u539F\u6587"), "\n", translation || "\u6682\u65E0\u8BD1\u6587")
   );
-  return h3(
+  return h4(
     "main",
     { "aria-label": "\u57DF\u5916\u6CD5\u67E5\u660E", style: { display: "grid", gap: 16, padding: 24, overflow: "auto", maxHeight: "100%", overflowWrap: "anywhere" } },
-    h3("h1", null, "\u57DF\u5916\u6CD5\u67E5\u660E"),
-    h3("p", null, "\u4EC5\u5217\u5DF2\u5B89\u88C5\u7684\u6CD5\u57DF\u3002\u68C0\u7D22\u65E0\u7ED3\u679C\u4E0D\u4EE3\u8868\u6CD5\u5F8B\u4E0D\u5B58\u5728\u3002\u6761\u6587\u53EF\u5B9A\u4F4D\u4E0D\u4EE3\u8868\u4E3B\u5F20\u83B7\u652F\u6301\uFF0C\u6548\u529B\u987B\u72EC\u7ACB\u6838\u67E5\u3002"),
-    h3(
+    h4("h1", null, "\u57DF\u5916\u6CD5\u67E5\u660E"),
+    h4("p", null, "\u4EC5\u5217\u5DF2\u5B89\u88C5\u7684\u6CD5\u57DF\u3002\u68C0\u7D22\u65E0\u7ED3\u679C\u4E0D\u4EE3\u8868\u6CD5\u5F8B\u4E0D\u5B58\u5728\u3002\u6761\u6587\u53EF\u5B9A\u4F4D\u4E0D\u4EE3\u8868\u4E3B\u5F20\u83B7\u652F\u6301\uFF0C\u6548\u529B\u987B\u72EC\u7ACB\u6838\u67E5\u3002"),
+    h4(
       "details",
       { style: box },
-      h3("summary", null, "\u5BFC\u5165\u83B7\u51C6\u516C\u5F00\u6CD5\u6E90"),
-      h3("p", null, "\u9009\u62E9 CALR \u6CD5\u89C4 JSON\uFF0C\u6309\u540C\u6765\u6E90\u3001\u6CD5\u57DF\u3001\u6CD5\u89C4\u3001\u7248\u672C\u53CA\u8BED\u79CD\u5237\u65B0\u3002\u8BF7\u52FF\u5BFC\u5165\u6848\u4EF6\u6216\u79C1\u4EBA\u6750\u6599\u3002"),
-      h3("input", { type: "file", accept: ".json", disabled: busy, onChange: (e) => {
+      h4("summary", null, "\u5BFC\u5165\u83B7\u51C6\u516C\u5F00\u6CD5\u6E90"),
+      h4("p", null, "\u9009\u62E9 CALR \u6CD5\u89C4 JSON\uFF0C\u6309\u540C\u6765\u6E90\u3001\u6CD5\u57DF\u3001\u6CD5\u89C4\u3001\u7248\u672C\u53CA\u8BED\u79CD\u5237\u65B0\u3002\u8BF7\u52FF\u5BFC\u5165\u6848\u4EF6\u6216\u79C1\u4EBA\u6750\u6599\u3002"),
+      h4("input", { type: "file", accept: ".json", disabled: busy, onChange: (e) => {
         setFile(e.target.files[0]);
         setAuthorized(false);
       } }),
-      h3("label", null, h3("input", { type: "checkbox", checked: authorized, onChange: (e) => setAuthorized(e.target.checked) }), "\u786E\u8BA4\u5DF2\u83B7\u6388\u6743\u5E76\u4EC5\u542B\u516C\u5F00\u6CD5\u89C4"),
-      button3("\u5BFC\u5165\u7D22\u5F15", async () => {
+      h4("label", null, h4("input", { type: "checkbox", checked: authorized, onChange: (e) => setAuthorized(e.target.checked) }), "\u786E\u8BA4\u5DF2\u83B7\u6388\u6743\u5E76\u4EC5\u542B\u516C\u5F00\u6CD5\u89C4"),
+      button4("\u5BFC\u5165\u7D22\u5F15", async () => {
         const data = JSON.parse(await file.text());
         const result = await request("import", { publicAuthorized: true, laws: Array.isArray(data) ? data : data.laws || [data] });
         reset();
@@ -2508,23 +2806,23 @@ function foreignLawRegion() {
         setAuthorized(false);
       }, !file || !authorized)
     ),
-    h3(
+    h4(
       "section",
       { style: box },
-      h3(
+      h4(
         "div",
         { style: grid },
-        h3("label", null, "\u6CD5\u57DF ", h3(
+        h4("label", null, "\u6CD5\u57DF ", h4(
           "select",
           { value: form.country, disabled: busy, onChange: (e) => update("country", e.target.value) },
-          h3("option", { value: "" }, "\u660E\u786E\u9009\u62E9\u6CD5\u57DF"),
-          countries.map((c) => h3("option", { key: c.country, value: c.country }, c.name + " \xB7 " + c.country))
+          h4("option", { value: "" }, "\u660E\u786E\u9009\u62E9\u6CD5\u57DF"),
+          countries.map((c) => h4("option", { key: c.country, value: c.country }, c.name + " \xB7 " + c.country))
         )),
-        h3("label", null, "\u6CD5\u6E90 ", h3(
+        h4("label", null, "\u6CD5\u6E90 ", h4(
           "select",
           { value: form.source, disabled: busy, onChange: (e) => update("source", e.target.value) },
-          h3("option", { value: "" }, "\u5DF2\u5B89\u88C5"),
-          ...["CALR", "public", "BARLC"].map((name) => h3("option", { value: name, key: name }, name))
+          h4("option", { value: "" }, "\u5DF2\u5B89\u88C5"),
+          ...["CALR", "public", "BARLC"].map((name) => h4("option", { value: name, key: name }, name))
         )),
         field3("title", "\u6CD5\u89C4\u540D\u79F0"),
         field3("keyword", "\u539F\u6587\u68C0\u7D22\u8BCD"),
@@ -2532,43 +2830,43 @@ function foreignLawRegion() {
         field3("paragraph", "\u6B3E\u53F7"),
         field3("asOf", "\u6838\u9A8C\u65F6\u70B9", "date")
       ),
-      button3("\u67E5\u8BE2\u6CD5\u6E90", () => search(1), !form.country && form.source !== "BARLC"),
-      found?.items?.map((l) => h3(
+      button4("\u67E5\u8BE2\u6CD5\u6E90", () => search(1), !form.country && form.source !== "BARLC"),
+      found?.items?.map((l) => h4(
         "article",
         { key: l.materialId, style: box },
-        h3("strong", null, [l.country, l.title, l.version, l.language, l.source, l.near ? "\u8FD1\u4F3C\u6807\u9898\uFF0C\u987B\u786E\u8BA4" : ""].join(" \xB7 ")),
-        h3("div", null, [l.lawId, l.coverage, l.error, ...l.gaps].filter(Boolean).join(" \xB7 ")),
-        h3("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } }, l.articles.length ? l.articles.map((a) => h3(
+        h4("strong", null, [l.country, l.title, l.version, l.language, l.source, l.near ? "\u8FD1\u4F3C\u6807\u9898\uFF0C\u987B\u786E\u8BA4" : ""].join(" \xB7 ")),
+        h4("div", null, [l.lawId, l.coverage, l.error, ...l.gaps].filter(Boolean).join(" \xB7 ")),
+        h4("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" } }, l.articles.length ? l.articles.map((a) => h4(
           "span",
           { key: a.no + "-" + a.dupIndex },
-          button3("\u786E\u8BA4\u5E76\u8BFB " + a.noLabel + " #" + a.dupIndex, () => open(l, a))
-        )) : button3("\u67E5\u770B\u8986\u76D6\u60C5\u51B5", () => open(l)))
+          button4("\u786E\u8BA4\u5E76\u8BFB " + a.noLabel + " #" + a.dupIndex, () => open(l, a))
+        )) : button4("\u67E5\u770B\u8986\u76D6\u60C5\u51B5", () => open(l)))
       )),
-      found?.total > 10 && h3(
+      found?.total > 10 && h4(
         "div",
         null,
-        button3("\u4E0A\u4E00\u9875", () => search(found.page - 1), found.page === 1),
+        button4("\u4E0A\u4E00\u9875", () => search(found.page - 1), found.page === 1),
         " " + found.page + " / " + Math.ceil(found.total / 10) + " ",
-        button3("\u4E0B\u4E00\u9875", () => search(found.page + 1), found.page * 10 >= found.total)
+        button4("\u4E0B\u4E00\u9875", () => search(found.page + 1), found.page * 10 >= found.total)
       )
     ),
-    notice && h3("p", { role: "status" }, notice),
-    current && h3(
+    notice && h4("p", { role: "status" }, notice),
+    current && h4(
       "section",
       { style: box },
-      h3("h2", null, current.citation || current.title || current.error),
-      h3("div", null, [current.sourceUrl, current.coverage, current.effectiveDate, current.asOf, ...current.gaps || []].filter(Boolean).join(" \xB7 ")),
+      h4("h2", null, current.citation || current.title || current.error),
+      h4("div", null, [current.sourceUrl, current.coverage, current.effectiveDate, current.asOf, ...current.gaps || []].filter(Boolean).join(" \xB7 ")),
       translated(current.original, current.translation),
-      [current.before, current.after].map((a, i) => a && h3("details", { key: i }, h3("summary", null, (i ? "\u4E0B\u4E00\u6761 " : "\u4E0A\u4E00\u6761 ") + a.noLabel), translated(a.original, a.translation)))
+      [current.before, current.after].map((a, i) => a && h4("details", { key: i }, h4("summary", null, (i ? "\u4E0B\u4E00\u6761 " : "\u4E0A\u4E00\u6761 ") + a.noLabel), translated(a.original, a.translation)))
     ),
-    h3(
+    h4(
       "section",
       { style: box },
-      h3("h2", null, "\u6838\u9A8C\u4E3B\u5F20\u4E0E\u56DE\u67E5\u5E95\u7A3F"),
-      h3("div", { style: grid }, field3("caseId", "\u6848\u4EF6 ID"), field3("documentId", "\u5E95\u7A3F ID"), field3("revision", "\u5E95\u7A3F\u7248\u672C", "number"), field3("model", "\u6A21\u578B ID")),
-      h3("textarea", { "aria-label": "\u5E95\u7A3F\u539F\u53E5", placeholder: "\u7C98\u8D34\u5E95\u7A3F\u539F\u53E5\uFF0C\u6309\u5206\u53F7\u6216\u6362\u884C\u62C6\u5206\u8981\u4EF6", value: form.claim, disabled: busy, onChange: (e) => update("claim", e.target.value) }),
-      h3("label", null, h3("input", { type: "checkbox", disabled: busy, checked: form.consent, onChange: (e) => update("consent", e.target.checked) }), "\u540C\u610F\u672C\u6B21\u5C06\u4E3B\u5F20\u548C\u6240\u9009\u6761\u6587\u539F\u6587\u7ECF\u5BA1\u67E5\u53D1\u7ED9\u6A21\u578B\u3002\u4E0D\u52FE\u9009\u4EC5\u672C\u5730\u56DE\u67E5\u3002"),
-      button3("\u6309\u6307\u5B9A\u7248\u672C\u6838\u9A8C", async () => {
+      h4("h2", null, "\u6838\u9A8C\u4E3B\u5F20\u4E0E\u56DE\u67E5\u5E95\u7A3F"),
+      h4("div", { style: grid }, field3("caseId", "\u6848\u4EF6 ID"), field3("documentId", "\u5E95\u7A3F ID"), field3("revision", "\u5E95\u7A3F\u7248\u672C", "number"), field3("model", "\u6A21\u578B ID")),
+      h4("textarea", { "aria-label": "\u5E95\u7A3F\u539F\u53E5", placeholder: "\u7C98\u8D34\u5E95\u7A3F\u539F\u53E5\uFF0C\u6309\u5206\u53F7\u6216\u6362\u884C\u62C6\u5206\u8981\u4EF6", value: form.claim, disabled: busy, onChange: (e) => update("claim", e.target.value) }),
+      h4("label", null, h4("input", { type: "checkbox", disabled: busy, checked: form.consent, onChange: (e) => update("consent", e.target.checked) }), "\u540C\u610F\u672C\u6B21\u5C06\u4E3B\u5F20\u548C\u6240\u9009\u6761\u6587\u539F\u6587\u7ECF\u5BA1\u67E5\u53D1\u7ED9\u6A21\u578B\u3002\u4E0D\u52FE\u9009\u4EC5\u672C\u5730\u56DE\u67E5\u3002"),
+      button4("\u6309\u6307\u5B9A\u7248\u672C\u6838\u9A8C", async () => {
         const operation = crypto.randomUUID();
         active.current = operation;
         const { country, lawId, language, version, materialRevision, no, dupIndex, source, paragraph, asOf } = current;
@@ -2577,30 +2875,30 @@ function foreignLawRegion() {
         setNotice(result.error || "");
         setForm({ ...form, consent: false, reportId: result.id || "" });
       }, !current?.anchor || !form.claim),
-      busy && h3("button", { type: "button", onClick: () => {
+      busy && h4("button", { type: "button", onClick: () => {
         if (active.current) void request("cancel", { operation: active.current }).catch((e) => setNotice(e.message));
       } }, "\u53D6\u6D88\u6838\u9A8C"),
       field3("reportId", "\u62A5\u544A\u7F16\u53F7"),
-      button3("\u56DE\u5B9A\u4F4D\u62A5\u544A\u539F\u6587", async () => {
+      button4("\u56DE\u5B9A\u4F4D\u62A5\u544A\u539F\u6587", async () => {
         const value = await request("report", { ...draft, id: form.reportId });
         setReport(value.saved);
         setCurrent(value.article);
         setNotice(value.article.error || "");
       }, !form.reportId)
     ),
-    report?.id && h3(
+    report?.id && h4(
       "section",
       { style: box },
-      h3("h2", null, report.opinion),
-      h3("p", null, report.id + " \xB7 " + report.checkedAt + " \xB7 " + report.status),
-      h3("p", null, report.issues.join(" \xB7 ")),
-      report.judgments.map((item) => h3(
+      h4("h2", null, report.opinion),
+      h4("p", null, report.id + " \xB7 " + report.checkedAt + " \xB7 " + report.status),
+      h4("p", null, report.issues.join(" \xB7 ")),
+      report.judgments.map((item) => h4(
         "article",
         { key: item.index },
-        h3("b", null, item.element + " \xB7 " + item.decision),
-        item.votes.map((v) => h3("p", { key: v.round }, v.decision + " " + v.quote))
+        h4("b", null, item.element + " \xB7 " + item.decision),
+        item.votes.map((v) => h4("p", { key: v.round }, v.decision + " " + v.quote))
       )),
-      h3("details", null, h3("summary", null, "\u6838\u9A8C\u8F68\u8FF9"), h3("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify({ trace: report.trace, votes: report.votes }, null, 2)))
+      h4("details", null, h4("summary", null, "\u6838\u9A8C\u8F68\u8FF9"), h4("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify({ trace: report.trace, votes: report.votes }, null, 2)))
     )
   );
 }
@@ -2609,14 +2907,15 @@ var plugin = {
   inject: ["slots"],
   apply(ctx) {
     const lawApi = createLawApi(runtimeRequest);
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-foreign", id: "legal-foreign", scope: "application", category: "knowledge", label: "\u57DF\u5916\u6CD5", order: 32 }, () => h3(foreignLawRegion));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h3(SourceConsolePage, { ...props, lawApi }));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-research", id: "legal-research", scope: "application", category: "knowledge", label: "\u6CD5\u89C4\u6838\u9A8C", order: 26 }, (props) => h3(ResearchLibraryView, { ...props, lawApi }));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-case-map", id: "legal-case-map", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u5730\u56FE", order: 27 }, (props) => h3(CaseMapHub, { ...props, lawApi }));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-case-comparison", id: "legal-case-comparison", scope: "application", category: "knowledge", label: "\u6BD4\u8F83\u77E9\u9635", order: 28 }, (props) => h3(CaseComparisonRegion, { ...props, lawApi }));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-audit", id: "legal-audit", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6838\u7A3F", order: 29 }, () => h3(CitationAuditPanel));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-brief", id: "legal-brief", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u7B80\u62A5", order: 31 }, () => h3(CaseBriefCard, { request: legalCaseBriefRequest }));
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-legal-sidecar", id: "legal-legal-sidecar", scope: "application", category: "knowledge", label: "legal-sidecar \u6CD5\u6E90", order: 30 }, () => h3(legal-sidecarPanel));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-foreign", id: "legal-foreign", scope: "application", category: "knowledge", label: "\u57DF\u5916\u6CD5", order: 32 }, () => h4(foreignLawRegion));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h4(SourceConsolePage, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-research", id: "legal-research", scope: "application", category: "knowledge", label: "\u6CD5\u89C4\u6838\u9A8C", order: 26 }, (props) => h4(ResearchLibraryView, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-case-map", id: "legal-case-map", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u5730\u56FE", order: 27 }, (props) => h4(CaseMapHub, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-case-comparison", id: "legal-case-comparison", scope: "application", category: "knowledge", label: "\u6BD4\u8F83\u77E9\u9635", order: 28 }, (props) => h4(CaseComparisonRegion, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-audit", id: "legal-audit", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6838\u7A3F", order: 29 }, () => h4(CitationAuditPanel));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-brief", id: "legal-brief", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u7B80\u62A5", order: 31 }, () => h4(CaseBriefCard, { request: legalCaseBriefRequest }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-legal-sidecar", id: "legal-legal-sidecar", scope: "application", category: "knowledge", label: "legal-sidecar \u6CD5\u6E90", order: 30 }, () => h4(legal-sidecarPanel));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-authorities", id: "legal-authorities", scope: "application", category: "knowledge", label: "\u6743\u5A01\u5F15\u6587", order: 34 }, (props) => h4(AuthorityPage, { ...props, runtimeRequest }));
   }
 };
 var legal_client_default = plugin;

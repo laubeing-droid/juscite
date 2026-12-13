@@ -9,6 +9,7 @@
  * 法律页 CSS 由视图 import './law-library.css'，构建器内联为同一 style 块并经
  * ctx.effect 注册、随插件卸载清理。 */
 import React from 'react'
+import { AuthorityPage } from './authority.js'
 import { CaseBriefCard } from './casebrief-card.js'
 import { LawLibraryView } from './law-library-view.js'
 import { ResearchLibraryView } from './research-library.js'
@@ -479,6 +480,7 @@ const plugin = {
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-audit', id: 'legal-audit', scope: 'application', category: 'knowledge', label: '法律核稿', order: 29 }, () => h(CitationAuditPanel))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-brief', id: 'legal-brief', scope: 'application', category: 'knowledge', label: '案例简报', order: 31 }, () => h(CaseBriefCard, { request: legalCaseBriefRequest }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal-sidecar', id: 'legal-legal-sidecar', scope: 'application', category: 'knowledge', label: 'legal-sidecar 法源', order: 30 }, () => h(legal-sidecarPanel))
+    ctx.slots.register({ name:'sidebar.pages', key:'legal-authorities', id:'legal-authorities', scope:'application', category:'knowledge', label:'权威引文', order:34 }, props => h(AuthorityPage, { ...props, runtimeRequest }))
   },
 }
 

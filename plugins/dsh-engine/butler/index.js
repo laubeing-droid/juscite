@@ -492,6 +492,16 @@ export function apply(ctx, config) {
   ).catch(err => { state.openError = `storageDomain 打开或迁移失败：${err instanceof Error ? err.message : String(err)}` })
   // Full aggregation is an authorized read. Missing/unavailable owners preserve
   // their previous facts and are explicit; they never masquerade as empty data.
+  // Never persist private-case counts in the shared notifications table.
+  const frontierReminder = async request => {
+    const caseId=new URL(request.url).searchParams.get('caseId')
+    if(!caseId)return {available:false}
+    const read=await providerRead(resolveBaseUrl(config), '/api/juscite-legal/authorities?caseId='+encodeURIComponent(caseId), requestHeaders(request), '/v1/dsh/plugin-api').catch(()=>null)
+    if(read?.status!==200||read.body?.ok!==true)return {available:false}
+    const {queued,failed,running}=read.body
+    return {available:true,queued,failed,running,due:queued+failed>0,
+      title:'权威前沿任务',action:{page:'legal-authorities',caseId}}
+  }
   const refreshNotifications = async request => {
     const sources = { available: { todo: true }, todo: tasks.db.prepare('SELECT id,title,due,case_id caseId,status FROM tasks').all() }
     const sourceStatus = Object.fromEntries(NOTIFICATION_KINDS.map(kind => [kind, { state: kind === 'todo' ? 'available' : 'unavailable' }]))
@@ -552,7 +562,8 @@ export function apply(ctx, config) {
     } else {
       notifications.refresh(aggregateNotifications(sources, notificationToday()), sources.available)
     }
-    return { ...notifications.list(), available: sources.available, sourceStatus }
+    return { ...notifications.list(), available: sources.available, sourceStatus,
+      ...(new URL(request.url).searchParams.has('caseId')?{authorityReminder:await frontierReminder(request)}:{}) }
   }
   const recordMail = async request => {
     const input = await request.json()
@@ -839,6 +850,7 @@ export function apply(ctx, config) {
   }), `juscite-butler: /api/juscite-butler${path}`)
 
   setupRoutes(apiRoute, deps)
+  apiRoute('/authority-reminder',['GET'],async request=>json(await frontierReminder(request)))
 
   /* ---- 工具面（EXACT-NAME → tool-allowlist → 审批门既有链） ---- */
 

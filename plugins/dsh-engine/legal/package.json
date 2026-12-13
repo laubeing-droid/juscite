@@ -15,6 +15,13 @@
   "files": [
     "index.js",
     "jurisdictions.js",
+    "authority-worker.py",
+    "authorities.js",
+    "courtlistener.js",
+    "upstream/oc_enrichment",
+    "upstream/authority-extract.mjs",
+    "upstream/mike-cl",
+    "upstream/vaquill",
     "upstream/redline",
     "law-reader.js",
     "verify/lawVerificationService.shared.js",

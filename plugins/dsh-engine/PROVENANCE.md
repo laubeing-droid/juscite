@@ -3770,3 +3770,25 @@ doc-bridge（https://github.com/QAyong/doc-bridge，0.7.0，af35c33d57f2d5595840
 - CALR，https://github.com/lo-pei/China-ASEAN-Laws-and-Regulations-Database，0a29dcb63e4a5999b526cb529e31de95b702527b。交底与本地选段只供理解法域、版本和原译分离字段、条号和检索缺口。选段为 backend/app/db.py 74–114、qa.py 154–266、search.py 43–54。根目录未见授权许可。未复制原件、交底、语料、数据库、API 或模型。
 - element-templates element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596，前端 foreign-law-api.ts 仅用于核对原流程和字段。其 LICENSE 在 MIT 标题之后附有三项额外限制，禁止打包对外提供服务、转售、向他人收费。不得按普通 MIT 处理。未复制代码、账户或后台。
 - 新逻辑由 Juscite 独立编写。复用现有 W01 article-lookup.js 与 verify/lawVerificationService.shared.js 可信注入点，保留原登记与限制，未从 doc-worker 新复制。域外法不走中国法规承接端点。与现有知识材料索引连接，获准公开内容与案件隔离，无附带数据或账号。法律效力未核。
+
+## P05-W03 权威引文与 CourtListener
+
+### legal/upstream/oc_enrichment
+
+OpenContracts · https://github.com/Open-Source-Legal/OpenContracts · 86e7653463ea06edb1732d38c07da24e1dbd30e6。MIT，Copyright (c) 2026 John Scrudato IV。仓根 LICENSE 原文在 LICENSE.txt。
+
+2026-12-13 改编 opencontractserver/enrichment/{extractor,grammars,abbreviations,constants,authorities}.py。保留注册表与通用文法、缩写、候选键回退，改为包内相对导入，移除 Django、整站 registry 和 YAML 运行时依赖，受控启动参数提供别名、分类与补充缩写。baseline.json 节选 data/authority_mappings.yaml 中有行内别名的六个前缀，并非全库。
+
+services/authority_mapping_loader.py、authority_equivalence_ingest.py、authority_frontier_service.py 的归属保护、双向无自环、按键领取与尝试记录语义适配到 legal/authorities.js，未带入 ORM。纯解析入口 legal/authority-worker.py 只读标准输入，在随包 Office Python 内运行，无网络、模型或 Django。
+
+### legal/upstream/vaquill
+
+ms-word-addin · https://github.com/Vaquill-AI/ms-word-addin · 0740ec39ffd1e1e1ef54088a11d157cf35aa541b。Apache License 2.0，Copyright 2026 Vaquill AI。仓根 LICENSE 原文在 LICENSE.txt，NOTICE 保留原文。未使用 Office.js 或 Word diff 组件。
+
+2026-12-13 修改说明：src/features/authority/extract.ts 改编为 legal/upstream/authority-extract.mjs。保留十六组 reporter、州法信号与联邦成文法模式，增加紧挨 § 的缩写、实际 span 与分页续取，用原文切片替换 snippetAround，移除 TS、站点依赖和进程全局 lastCoverage，结果随本次请求返回。
+
+### legal/upstream/mike-cl
+
+mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815402b87b19760d92。MIT，Copyright (c) 2026 Open Legal Products, Inc.。仓根 LICENSE 原文在 LICENSE.txt。
+
+2026-12-13 将 backend/src/lib/courtlistener.ts 的 v4 查询参数、判例压缩、意见页、citation-lookup 和三字段查询改编到 legal/courtlistener.js。参考 backend/schema.sql 的 courtlistener_citation_index、src/modules/user/user.routes.ts / user.courtlistener.ts 的连接器状态和 src/modules/chat/engine/tools/courtlistenerTools.ts 五工具语义。去除 Supabase、R2 和外部缓存。采用宿主钥匙串、本机 SQLite、固定官方域名和 DNS/TLS 限制。只核单项意见文本，不判断法律效力。无附带数据、密钥或服务授权。
