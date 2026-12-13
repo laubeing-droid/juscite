@@ -1,3 +1,4 @@
+  import { CaseBriefCard } from '../../legal/client/casebrief-card.js'
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
   // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；channel 白名单配置 + DOMPurify 3.5.1 固定模块）。
   const { sanitizeImportedHtml } = require('./html-import.js')
@@ -2081,6 +2082,8 @@
       renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: value => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
       // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
       renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode, row) => act(() => registerDelivery(mode, row)), onReconcile: row => act(() => reconcileDelivery(row)), onSend: row => act(() => sendDelivery(row)), deliveries, reconcileResult }),
+      current && h(casebriefInsertRegion, { key: current.id + '@' + current.revision, document: current,
+        onInsert: brief => insertBriefAtCursor({ brief, document: documentRef.current, expected: current, native: editor.current?.nativeApi }) }),
       renderPlainLanguageAction({ busy, hasCurrent: !!current, plain, onPlain: setPlain, onExplain: () => act(registerPlainLanguage) }),
       // P02-W59：合规审查面板（方法选择→状态缺项→成套产物入口）。
       renderCompliancePanel({ busy, hasCurrent: !!current, form: compliance, onForm: setCompliance, onLoadManifest: () => act(loadComplianceManifest) }),
@@ -3326,6 +3329,83 @@
   // 段不加入，编号原生顺延、拒绝即恢复）→ name 加粗（不用 Heading 样式，标题层级
   // 不被打乱）→ 字体采样匹配（GetFontNames 唯一字体才 SetFontFamily，混合字体不落
   // 印以保原样；pinned build 无字号读口，字号随插入原样继承）。
+
+  function insertBriefAtCursor({ brief, document, expected, native }) {
+    if (!document?.id || document.id !== expected?.id || document.revision !== expected?.revision) {
+      throw new Error('文书或版本已经切换，请重新打开简报区域')
+    }
+    const api = typeof native === 'function' ? native() : native
+    if (typeof api?.pluginMethod_PasteHtml !== 'function' || api.Mo !== false || documentProtectionState(api)) {
+      throw new Error('当前文书没有可写的 OnlyOffice 粘贴入口')
+    }
+    // Pinned OnlyOffice Word API uses Gg().We() before inspecting text/drawing selection in pluginMethod_GetSelectionType.
+    // A whitespace-only selection can otherwise appear empty to the exported text reader.
+    if (api.Gg?.()?.We?.() !== false) throw new Error('请将光标置于折叠选区后再插入')
+    const source = brief.sourceVersion
+    const paragraphs = ['<p><strong>' + escapeHtml(source.title) + '</strong></p>',
+      '<p>' + escapeHtml(brief.citation + ' · ' + source.documentId + ' r' + source.revision + ' · 偏移 ' + source.offset) + '</p>',
+      ...['issue', 'rule', 'application', 'conclusion'].map(key =>
+        '<p><strong>' + escapeHtml(key[0].toUpperCase() + key.slice(1)) + '</strong> ' +
+          escapeHtml(brief.sections[key]).replace(/\r?\n/g, '<br>') + '</p>')]
+    api.pluginMethod_PasteHtml(paragraphs.join(''))
+  }
+
+  function casebriefInsertRegion({ document, onInsert }) {
+    const [sources, setSources] = useState('')
+    const [report, setReport] = useState(null)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const legal = React.useCallback(async (path, body) => {
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(
+        '/v1/dsh/plugin-api/api/juscite-legal/' + path, body === undefined ? 'GET' : 'POST',
+        body === undefined ? undefined : JSON.stringify(body))
+      const value = JSON.parse(response.body)
+      if (!response.ok) throw new Error(value.message || '引用核对未完成')
+      return value
+    }, [])
+    useEffect(() => {
+      if (report?.status !== 'running') return
+      let live = true
+      const timer = setTimeout(() => {
+        legal('citation-audits/status?' + new URLSearchParams({ runId: report.id })).then(run => {
+          if (live) setReport(run)
+        }).catch(error => { if (live) setError(error.message) })
+      }, 500)
+      return () => { live = false; clearTimeout(timer) }
+    }, [report])
+    const run = async () => {
+      setBusy(true)
+      setError('')
+      try {
+        setReport(await legal('citation-audits/start', { documentId: document.id, revision: document.revision,
+          mode: 'citations', jurisdiction: 'mixed', sourceRefs: sources.split('\n').map(ref => ref.trim()).filter(Boolean) }))
+      } catch (error) { setError(error.message) }
+      finally { setBusy(false) }
+    }
+    return h('section', null, h('h2', null, '引用核对'),
+      h('label', null, '本次核对的法源（每行一个文书编号@版本）',
+        h('textarea', { value: sources, onChange: event => setSources(event.target.value) })),
+      h('button', { type: 'button', disabled: busy || report?.status === 'running', onClick: run }, '核对已保存版本'),
+      report?.status === 'running' && h('button', { type: 'button', onClick: () => {
+        legal('citation-audits/cancel', { runId: report.id }).then(setReport).catch(error => setError(error.message))
+      } }, '取消核对'),
+      error && h('p', { role: 'status' }, error),
+      report && h('article', null, h('p', null, report.status, ' · r', report.revision, ' · ', report.objective.status),
+        report.status !== 'running' && h('button', { type: 'button', disabled: Boolean(report.docsReportId), onClick: () => {
+          legal('citation-audits/export', { runId: report.id })
+            .then(value => setReport(current => ({ ...current, docsReportId: value.documentId }))).catch(error => setError(error.message))
+        } }, report.docsReportId ? '已另存文书库 · ' + report.docsReportId : '另存核对报告'),
+        ...((report.objective.coverage ?? []).map((source, index) => h('p', { key: index },
+          source.sourceRef, ' · ', source.status === 'obtained' ? '已取得' : '未取得', ' ', source.reason))),
+        ...((report.objective.findings ?? []).map(row => h('p', { key: row.id },
+          row.occurrence.story, row.occurrence.footnoteNumber != null ? ' · 脚注 ' + row.occurrence.footnoteNumber : '',
+          ' · 段 ', (row.occurrence.paragraphIndex ?? 0) + 1, ' · 偏移 ', row.occurrence.offset, ' · ', row.original, ' · ', row.reason,
+          row.observed ? ' · 原文 ' + row.observed : '',
+          row.sourceLocation?.documentId ? ' · 法源 ' + row.sourceLocation.documentId + ' r' + row.sourceLocation.revision : '')))),
+      h(CaseBriefCard, { onInsert, request: legal }))
+  }
+
+
   function escapeHtml(s) {
     return String(s)
       .replace(/&/g, '&amp;')
@@ -3809,7 +3889,7 @@
           : '文书内无谈判投影部件。'))
   }
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

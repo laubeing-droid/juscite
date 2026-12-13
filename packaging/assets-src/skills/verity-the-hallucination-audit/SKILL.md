@@ -1,6 +1,6 @@
 ---
 name: "verity-the-hallucination-audit"
-description: "Detect fabricated cases, fabricated or altered quotations, and inaccurate parentheticals in a filing, using Westlaw-delivered opinions as ground truth rather than model recall. Runs in sequential rounds with an attorney approval gate after each, matches quotations by script rather than by reading, and produces one growing colour-coded deliverable sorted by severity. Use before signing or filing any brief or motion whose citations have not been mechanically verified."
+description: "Detect fabricated cases, fabricated or altered quotations, and inaccurate parentheticals in a filing, using authorized source opinions as ground truth rather than model recall. Runs in sequential rounds with an attorney approval gate after each, matches quotations by script rather than by reading, and produces one growing colour-coded deliverable sorted by severity. Use before signing or filing any brief or motion whose citations have not been mechanically verified."
 license: "MIT"
 metadata:
   version: "1.0.0"
@@ -19,7 +19,7 @@ Check a filing's citations against the opinions themselves — existence, quotat
 
 ⛔ **Ground truth is delivered, not remembered.** Never verify a citation or a quotation from model knowledge — that is the exact failure this audit exists to catch. Extract, then compare against the full text of the delivered opinions by script: exact match first, then normalized fuzzy match. Judgment is spent on the exception queue only, never on reading whole opinions per quote.
 
-**Requires a Westlaw subscription.** The attorney's only manual step is a five-minute bulk download.
+**Juscite scope.** Use citation_audit_start, citation_audit_status, citation_audit_cancel and citation_audit_review for the selected document revision. The workflow was designed around US citations and Westlaw deliveries. Westlaw is optional: authorized imported opinion versions can be selected directly. Use statute_check_document for Chinese statute citations. Filename differences are review items; compare opinion metadata, docket number and citation ID. Missing material, weak matching and missing headnotes remain unverified.
 
 ## Setup
 

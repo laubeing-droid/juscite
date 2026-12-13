@@ -1,7 +1,7 @@
 /** #142 recognition only. Durable intake/cases/nodes remain in the cases owner. */
 import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
-import {INTAKE_DOCUMENT_EXTENSIONS,extractIntakeDocument} from './intake-document.js'
+import {INTAKE_DOCUMENT_EXTENSIONS,extractIntakeDocument,extractDocumentCitations} from './intake-document.js'
 
 const prefix='/api/juscite-workspace/intake',owner='/v1/dsh/plugin-api/api/juscite-cases'
 const procedures=new Set(['civil_first','civil_second','civil_retrial','criminal_investigation','criminal_prosecution','criminal_first','criminal_second','administrative_first','administrative_second','labour_arbitration','commercial_arbitration','enforcement','nonlitigation'])
@@ -157,6 +157,7 @@ export function mountIntakeRoutes(ctx,config={}) {
  const service=createIntakeRecognitionService()
  for(const [path,methods,handler]of [
   ['/state',['GET','HEAD'],async request=>({ok:true,...await service.state(readFor(request).read),modes:['smart','model','offline'],imageMimeTypes:['image/png','image/jpeg','image/webp'],documentExtensions:INTAKE_DOCUMENT_EXTENSIONS,manualReviewRequired:true,storageOwner:'juscite-cases',auxiliaryScope:'仅已登记的至少3字姓名；不含电话、证号、地址、金额、证据和图像'})],
+  ['/citation-extract',['POST'],async request=>extractDocumentCitations(await request.json(),{signal:request.signal})],
   ['/document-text',['POST'],async request=>({ok:true,job:service.document(await request.json(),readFor(request).cookie)})],
   ['/recognize',['POST'],async request=>{const{cookie,read}=readFor(request);return{ok:true,job:service.start(await request.json(),cookie,read)}}],
   ['/jobs',['GET','HEAD'],request=>({ok:true,job:service.status(new URL(request.url).searchParams.get('id'),readFor(request).cookie)})],

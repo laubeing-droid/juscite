@@ -104,7 +104,7 @@ const sxxKeyOf = row => {
  * 仅 127.0.0.1 + token/cookie，取 R 侧 /v1/juscite.law.library/* 面的可信
  * root/快照——镜像路径只读沿现 workspace 受限本机请求，客户端不可传任意
  * 本地 root。 */
-async function mirrorRequest(path, requestHeaders) {
+async function mirrorRequest(path, requestHeaders, { body, signal } = {}) {
   if (!process.env.JUSCITE_RUNTIME_URL) throw lawError('law_runtime_unreachable', '本机法规接口未接通', 503)
   const url = new URL(path, process.env.JUSCITE_RUNTIME_URL)
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw lawError('law_runtime_unreachable', '法规请求仅允许本机127.0.0.1', 503)
@@ -112,17 +112,17 @@ async function mirrorRequest(path, requestHeaders) {
   const cookie = new Headers(requestHeaders).get('cookie')
   if (cookie) headers.cookie = cookie
   if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
-  const response = await fetch(url, { method: 'GET', headers, redirect: 'error' })
+  const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', headers: body === undefined ? headers : { ...headers, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal, redirect: 'error' })
   const result = await response.json()
   if (!response.ok) {
-    throw lawError(result.code || 'law_runtime_unreachable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `法规接口 HTTP ${response.status}`, response.status)
+    throw lawError(result.code || (body !== undefined && typeof result.error === 'string' ? result.error : 'law_runtime_unreachable'), result.message || (typeof result.error === 'string' ? result.error : result.error?.message) || `法规接口 HTTP ${response.status}`, response.status)
   }
   return result
 }
 
 /** 可信镜像锚：GET 当前 /mirror 快照取 root/shaSelf256；不完整=503 具名。 */
-async function resolveMirror(requestHeaders) {
-  const snap = await mirrorRequest('/v1/juscite.law.library/mirror', requestHeaders)
+async function resolveMirror(requestHeaders, signal) {
+  const snap = await mirrorRequest('/v1/juscite.law.library/mirror', requestHeaders, { signal })
   if (!snap?.root || !snap.complete) {
     throw lawError('law_mirror_unavailable', '法规镜像未安装或不完整（lccc 唯一镜像入口；请在法律页检查安装状态）', 503)
   }
@@ -1497,7 +1497,14 @@ function mountLegalResearch(ctx) {
  */
 export function apply(ctx) {
   mountReferenceMaterials(ctx)
-  mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal-sidecarService, reviewOutboundPayload })
+  let checkStatutes
+  mountCitationAudit(ctx, { defineTool, mirrorRequest, createlegal-sidecarService, reviewOutboundPayload,
+    async checkStatutes(input, signal) {
+      if (!checkStatutes) return []
+      const result = await checkStatutes(input, { signal, auditOnly: true })
+      return result.references
+    },
+  })
   mountSourceSettingsRoutes(ctx)
   ctx.tools.register(defineTool({
     name: 'source_console_open',
@@ -1789,11 +1796,11 @@ export function apply(ctx) {
     const verifyRows = new Map()
     const sediment = new Map()
     /** 共享引用解析器（statute_lookup 与 citation_verify.lookup 同一实现，A0304 判定）。 */
-    const resolveStatuteRef = async (ref, { asOf }) => {
+    const resolveStatuteRef = async (ref, { asOf, signal }) => {
       const lawName = normalizeLawName(ref.lawName ?? '')
       const wjbs = typeof ref.wjbs === 'string' ? ref.wjbs.trim() : ''
       const requestHeaders = requestHeadersSafe()
-      const snap = await resolveMirror(requestHeaders)
+      const snap = await resolveMirror(requestHeaders, signal)
       const readArticlesOf = async (rowWjbs, articleNo) => {
         const detail = await readLawDetailArticles(snap.root, rowWjbs, { limit: 2000 })
         if (detail.articles.length === 0) return { carrier: 'missing', total: 0, capped: false }
@@ -2013,23 +2020,7 @@ export function apply(ctx) {
       presentCall: () => ({ card: 'generic', title: '法条核验', kind: 'read' }),
     }))
 
-    // ── statute_check_document（A1029 逐引用核查；用户手动发起 → on-request） ──
-    ctx.tools.register(defineTool({
-      name: 'statute_check_document',
-      description:
-        '文书内法规引用逐条核查：对 documentId+revision（或直接给 text 文稿）抽取全部'
-        + '《法规名》第N条引用，逐条输出 span/status/validity/sourceRef（绑定文书版本与查询时点）；'
-        + '镜像缺标题→UNKNOWN/not_found_in_source、载体空→UNKNOWN/carrier_missing（不判虚构）；'
-        + '版本歧义/候选未穷尽/显式缺条→needs_review；零引用只报未提取不全绿；'
-        + '裸条号列 unsupported_formats 不算已核。报告落盘可重启后按 id 重开逐条定位。',
-      parameters: {
-        documentId: { type: 'string', required: true, description: '文书 id（报告绑定与重启读取键）。' },
-        revision: { type: 'integer', description: '文书版本号（随报告存）。' },
-        asOf: { type: 'string', description: '查询时点 YYYYMMDD/YYYY-MM-DD；未给=效力签注 UNKNOWN（不签现行）。' },
-        text: { type: 'string', description: '直接给文稿文本（隔离核验用）；不给则经现文书读面取正文，取不到具名失败。' },
-      },
-      policy: 'on-request',
-      async execute(args, exec) {
+    checkStatutes = async (args, exec) => {
         const requestHeaders = requestHeadersSafe()
         const documentId = String(args?.documentId ?? '').trim()
         if (!documentId) throw lawError('validation_error', 'statute_check_document 需要非空 documentId', 400)
@@ -2047,6 +2038,7 @@ export function apply(ctx) {
         const plan = extractLawReferences(text)
         const entries = []
         for (let index = 0; index < plan.references.length; index++) {
+          exec?.signal?.throwIfAborted()
           const reference = plan.references[index]
           const base = {
             index,
@@ -2060,7 +2052,7 @@ export function apply(ctx) {
           try {
             const outcome = await resolveStatuteRef(
               { lawName: reference.lawName, articleNo: reference.articleNo, sourceId: reference.sourceId },
-              { asOf },
+              { asOf, signal: exec?.signal },
             )
             if (outcome.status === 'ok') {
               const articles = outcome.articles
@@ -2114,6 +2106,8 @@ export function apply(ctx) {
             ? '未提取到成对法条引用（零引用只报未提取，不全绿）'
             : '逐条范围记账：无文档级 PASS 笼统结论；效力/正文定位/来源逐条随行。',
         }
+        exec?.signal?.throwIfAborted()
+        if (exec?.auditOnly === true) return { references: entries }
         persistReport(report)
         return {
           ok: true,
@@ -2127,7 +2121,24 @@ export function apply(ctx) {
           note: report.note,
           reportQuery: `/api/juscite-legal/statute-checks?id=${encodeURIComponent(report.id)}`,
         }
+    }
+    // ── statute_check_document（A1029 逐引用核查；用户手动发起 → on-request） ──
+    ctx.tools.register(defineTool({
+      name: 'statute_check_document',
+      description:
+        '文书内法规引用逐条核查：对 documentId+revision（或直接给 text 文稿）抽取全部'
+        + '《法规名》第N条引用，逐条输出 span/status/validity/sourceRef（绑定文书版本与查询时点）；'
+        + '镜像缺标题→UNKNOWN/not_found_in_source、载体空→UNKNOWN/carrier_missing（不判虚构）；'
+        + '版本歧义/候选未穷尽/显式缺条→needs_review；零引用只报未提取不全绿；'
+        + '裸条号列 unsupported_formats 不算已核。报告落盘可重启后按 id 重开逐条定位。',
+      parameters: {
+        documentId: { type: 'string', required: true, description: '文书 id（报告绑定与重启读取键）。' },
+        revision: { type: 'integer', description: '文书版本号（随报告存）。' },
+        asOf: { type: 'string', description: '查询时点 YYYYMMDD/YYYY-MM-DD；未给=效力签注 UNKNOWN（不签现行）。' },
+        text: { type: 'string', description: '直接给文稿文本（隔离核验用）；不给则经现文书读面取正文，取不到具名失败。' },
       },
+      policy: 'on-request',
+      execute: checkStatutes,
       presentCall: () => ({ card: 'generic', title: '文书法规引用核查', kind: 'read' }),
     }))
 

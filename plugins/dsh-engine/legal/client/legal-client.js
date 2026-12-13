@@ -9,6 +9,7 @@
  * 法律页 CSS 由视图 import './law-library.css'，构建器内联为同一 style 块并经
  * ctx.effect 注册、随插件卸载清理。 */
 import React from 'react'
+import { CaseBriefCard } from './casebrief-card.js'
 import { LawLibraryView } from './law-library-view.js'
 import { ResearchLibraryView } from './research-library.js'
 import { createLawApi } from './law-api.js'
@@ -141,6 +142,8 @@ async function auditRequest(path, body) {
   if (!response.ok) throw new Error(value.message || value.error || '请求失败')
   return value
 }
+
+const legalCaseBriefRequest = (path, body) => auditRequest('legal/' + path, body)
 
 function CitationAuditPanel() {
   const [documents, setDocuments] = React.useState([])
@@ -297,8 +300,10 @@ const plugin = {
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-map', id: 'legal-case-map', scope: 'application', category: 'knowledge', label: '案例地图', order: 27 }, props => h(CaseMapHub, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-case-comparison', id: 'legal-case-comparison', scope: 'application', category: 'knowledge', label: '比较矩阵', order: 28 }, props => h(CaseComparisonRegion, { ...props, lawApi }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-audit', id: 'legal-audit', scope: 'application', category: 'knowledge', label: '法律核稿', order: 29 }, () => h(CitationAuditPanel))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'legal-brief', id: 'legal-brief', scope: 'application', category: 'knowledge', label: '案例简报', order: 31 }, () => h(CaseBriefCard, { request: legalCaseBriefRequest }))
     ctx.slots.register({ name: 'sidebar.pages', key: 'legal-legal-sidecar', id: 'legal-legal-sidecar', scope: 'application', category: 'knowledge', label: 'legal-sidecar 法源', order: 30 }, () => h(legal-sidecarPanel))
   },
 }
+
 
 export default plugin

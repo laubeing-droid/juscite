@@ -1,0 +1,17 @@
+eyecite/__init__.py,sha256=UL8h3x6bhj3z9diCc9CSJcXdTtFuJ3m997wiaoCs5AA,465
+eyecite/annotate.py,sha256=l0vKuw59YIVAcyxCpfO_QLJhYRC9Gso9i8fwntBEr5E,9510
+eyecite/clean.py,sha256=sqH4SEyE89cE0uf-Xgof2zaouwfS5WiAcBqDHV4aEts,3175
+eyecite/find.py,sha256=ZEFf_mpfw5cToa0dZYWuZz-xdbMsU4IBhSN6F0QW3T0,16644
+eyecite/helpers.py,sha256=PTQx2yMr4vPXMgElUol11XeXNyqcTCHVJJJ_wczwopc,36421
+eyecite/models.py,sha256=-i6l3sqvRSVv_PrU4C77jxGChH1bq4pmF-XxZRS1coQ,33414
+eyecite/py.typed,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+eyecite/regexes.py,sha256=c_JQj5FL2oW_3auNXDghxcE_v3eLCUFfLDLbIv2-I98,11201
+eyecite/resolve.py,sha256=ZR7ejCotXfnsnJ8RRVMKbef8oVME0YFrf2IKgas_IEQ,12963
+eyecite/test_factories.py,sha256=bOR8u8YAQWwfZyM_djga_4u_RvOiRq-W5F0sQyJBV0Q,3626
+eyecite/tokenizers.py,sha256=UFOMlwAlEBB2-zykEfDgfQ1p-GgHCoMnC5zSOtQMfzA,25129
+eyecite/utils.py,sha256=jifrEgf2wP22lVMONnej6fA5mGsrr2hGG6aA7iv_kC4,9492
+eyecite-2.7.8.dist-info/licenses/LICENSE,sha256=2yw8l0ppvZFBJXoQ2u4TgRbNBOw1TNUjnQr1K8UCV3I,1326
+eyecite-2.7.8.dist-info/METADATA,sha256=WBBBG03ByWZJ3tRl7NpCQoij3r0Kmfwi1kR61GVLAaE,21776
+eyecite-2.7.8.dist-info/WHEEL,sha256=aeYiig01lYGDzBgS8HxWXOg3uV61G9ijOsup-k9o1sk,91
+eyecite-2.7.8.dist-info/top_level.txt,sha256=nCcPLPut-SsgF436LgasnKq9OVFdzxqYJGm2HBZhU2k,8
+eyecite-2.7.8.dist-info/RECORD,,

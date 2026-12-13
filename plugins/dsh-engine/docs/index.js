@@ -691,6 +691,49 @@ export function extractDocxParagraphs(docxBuffer) {
   return paragraphs
 }
 
+/** Citation stories preserve XML part, original paragraph index and footnote references. */
+export function extractDocxCitationStories(bytes) {
+  const xml = zipFindEntry(bytes, 'word/document.xml')?.toString('utf8')
+  if (!xml) throw docsError('非有效 docx（缺少 word/document.xml）', 400)
+  const body = /<w:body(?:\s[^>]*)?>([\s\S]*?)<\/w:body>/.exec(xml)?.[1] ?? xml
+  const notes = zipFindEntry(bytes, 'word/footnotes.xml')?.toString('utf8') ?? ''
+  const noteById = new Map()
+  for (const note of notes.matchAll(/<w:footnote\b([^>]*)>([\s\S]*?)<\/w:footnote>/g)) {
+    const id = /\bw:id=["'](-?\d+)["']/.exec(note[1])?.[1]
+    if (id !== undefined && !/\bw:type=/.test(note[1])) noteById.set(id, note[2])
+  }
+  const settings = zipFindEntry(bytes, 'word/settings.xml')?.toString('utf8') ?? ''
+  const footnoteSettings = /<w:footnotePr\b[^>]*>([\s\S]*?)<\/w:footnotePr>/.exec(settings)?.[1] ?? ''
+  const numberStart = Number(/<w:numStart\b[^>]*w:val=["'](\d+)["']/.exec(footnoteSettings)?.[1] ?? 1)
+  const customNumbering = /<w:footnotePr\b/.test(body) || /<w:numRestart\b/.test(footnoteSettings)
+  const stories = [], seen = new Set()
+  let tableField = false, noteOrder = 0
+  const textOf = value => [...value.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:(tab|br|cr)\b[^>]*\/?>/g)]
+    .map(match => match[1] !== undefined ? xmlTextDecode(match[1]) : match[2] === 'tab' ? '\t' : '\n').join('')
+  const paragraphs = value => [...value.matchAll(/<w:p\b[^>]*(?:\/>|>[\s\S]*?<\/w:p>)/g)]
+  for (const [paragraphIndex, paragraph] of paragraphs(body).entries()) {
+    const part = paragraph[0]
+    const instruction = /(?:<w:instrText\b[^>]*>\s*TOA\b|<w:fldSimple\b[^>]*w:instr=["']\s*TOA\b)/i
+    tableField ||= instruction.test(part)
+    const text = textOf(part)
+    if (text) stories.push({ story: tableField ? 'table_of_authorities' : 'body', part: 'word/document.xml', paragraphIndex, text })
+    if (/<w:fldChar\b[^>]*w:fldCharType=["']end["']/.test(part) || /<\/w:fldSimple>/.test(part)) tableField = false
+    for (const ref of part.matchAll(/<w:footnoteReference\b([^>]*)\/?>/g)) {
+      const id = /\bw:id=["'](-?\d+)["']/.exec(ref[1])?.[1]
+      if (!noteById.has(id) || seen.has(id)) continue
+      seen.add(id)
+      const footnoteNumber = customNumbering || /w:customMarkFollows=["'](?:1|true)["']/.test(ref[1]) ? null : numberStart + noteOrder
+      noteOrder++
+      const bodyAnchor = { paragraphIndex, offset: textOf(part.slice(0, ref.index)).length }
+      for (const [paragraphIndex, noteParagraph] of paragraphs(noteById.get(id)).entries()) {
+        const noteText = textOf(noteParagraph[0])
+        if (noteText) stories.push({ story: 'footnote', part: 'word/footnotes.xml', paragraphIndex, footnoteId: id, footnoteNumber, bodyAnchor, text: noteText })
+      }
+    }
+  }
+  return stories
+}
+
 /** Classified paragraphs → Markdown-ish template body (+ placeholder list). */
 function paragraphsToTemplateBody(paragraphs) {
   const usedKeys = new Set()
@@ -2994,7 +3037,7 @@ export function apply(ctx, config) {
     const revision = Number(url.searchParams.get('revision'))
     if (!Number.isSafeInteger(revision) || revision < 1) throw docsError('版本号无效', 400)
     if (revision === document.revision) return json({ ok: true, document })
-    const version = db.prepare('SELECT title,kind,content,revision FROM doc_versions WHERE document_id=? AND revision=?').get(document.id, revision)
+    const version = db.prepare("SELECT title,kind,content,revision,lower(attachment_path) LIKE '%.docx' AS has_docx_original FROM doc_versions WHERE document_id=? AND revision=?").get(document.id, revision)
     if (!version) throw docsError('指定文书版本不存在', 404)
     return json({ ok: true, document: { id: document.id, case_id: document.case_id, ...version } })
   })

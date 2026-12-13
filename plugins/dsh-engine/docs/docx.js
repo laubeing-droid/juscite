@@ -30,7 +30,7 @@ import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
 import { documentSkillExecute } from './tools.js'
 // P02-W54 A0875：显式下载名清洗复用 index.js 现成 safeExportName（function 声明，
 // ESM 循环引用在运行时调用安全；index.js 顶层 import 本文件，两文件无顶层互调）。
-import { safeExportName } from './index.js'
+import { safeExportName, extractDocxCitationStories } from './index.js'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 // P03-W50（A0969）：补丁预览幂等 id——同 (document_id, expected_revision, edits)
@@ -538,6 +538,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       }
       return { document, revision: source.version, paragraphs: source.paragraphs,
         text: source.paragraphs.map(value => value.text).join('\n'), trackedChangeIds, editableCoordinates,
+        ...(input.citation_stories === '1' ? { stories: extractDocxCitationStories(source.bytes) } : {}),
         editScope: '原件正文及表格中的段落（含替换、整段插入/删除与字体修改，皆写原生修订）；应用编辑器提供版式和其他受支持对象编辑；超链接、域、图片等对象不可定向写——此类内容照常读取，写入会逐项具名拒绝，不删读到的内容冒充已齐' }
     },
     save,
@@ -690,8 +691,8 @@ export function mountDocx(ctx, options) {
   apiRoute('/docx/import', ['POST'], async request => json(await service.import(await request.json())))
   apiRoute('/docx/open', ['GET'], async request => json(service.open(input(request))))
   apiRoute('/docx/read', ['GET'], async request => {
-    const { document, revision, text } = await service.read(input(request), { signal: request.signal })
-    return json({ document_id: document.id, revision, text })
+    const { document, revision, text, stories } = await service.read(input(request), { signal: request.signal })
+    return json({ document_id: document.id, revision, text, ...(stories ? { stories } : {}) })
   })
   apiRoute('/docx/save', ['POST'], async request => json(service.save(await request.json(), { signal: request.signal })))
   apiRoute('/docx/changes', ['GET'], async request => json(service.changes(input(request))))

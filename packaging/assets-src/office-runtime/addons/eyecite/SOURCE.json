@@ -1,0 +1,18 @@
+{
+  "package": "eyecite",
+  "version": "2.7.8",
+  "source_url": "https://files.pythonhosted.org/packages/b2/5a/0dc88a331ae2c2ff778d84617d969d0080a72f4e3850c3c34aeff93975d5/eyecite-2.7.8.tar.gz",
+  "project_urls": {
+    "Organisation Homepage": "https://free.law/",
+    "Repository": "https://github.com/freelawproject/eyecite"
+  },
+  "requires_dist": [
+    "courts-db>=0.10.9",
+    "fast-diff-match-patch>=2.0.0",
+    "lxml>=4.6.3",
+    "pyahocorasick>=1.2",
+    "regex>=2020.1.8",
+    "reporters-db>=3.2.53"
+  ],
+  "purpose": "原US引文/短引文解析；EU模式另明确补充；未运行或安装进产品。"
+}

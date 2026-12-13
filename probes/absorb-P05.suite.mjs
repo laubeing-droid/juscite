@@ -3191,7 +3191,8 @@ section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite�
     const client = factory(id => { external.add(id); return requireHost(id) })
     const context = { slots: { register: (slot, render) => pages.set(slot.id, render) }, effect: effect => cleanup.push(effect()) }
     client.apply(context)
-    assert.deepEqual([...pages.keys()], ['legal-library', 'legal-research', 'legal-case-map', 'legal-case-comparison'])
+    const originalCaseMapPages = ['legal-library', 'legal-research', 'legal-case-map', 'legal-case-comparison']
+    assert.deepEqual([...pages.keys()].filter(id => originalCaseMapPages.includes(id)), originalCaseMapPages)
     assert.match(renderToStaticMarkup(pages.get('legal-case-map')({})), /案例地图.*刷新来源/s)
     assert.match(renderToStaticMarkup(pages.get('legal-case-comparison')({})), /案例比较矩阵.*外发|案例比较矩阵.*隐私审查/s)
     assert.deepEqual([...external].sort(), ['react', 'react/jsx-runtime'])
@@ -3578,5 +3579,186 @@ section('P05-W62', '多法源控制台与北大法宝每日领取', async () => 
       if (descriptor) Object.defineProperty(process, key, descriptor)
       else delete process[key]
     }
+  }
+})
+
+section('P05-W05', '引用提取、固定版本核对、案例简报与样式', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { randomUUID } = await import('node:crypto')
+  const { createRequire } = await import('node:module')
+  const { resolve } = await import('node:path')
+  const { createCaseBriefService } = await import('../plugins/dsh-engine/legal/citation-audit.js')
+  const { checkCitationStyle } = await import('../plugins/dsh-engine/legal/citation-style.js')
+  const { scanAuthority } = await import('../plugins/dsh-engine/legal/authority-scan.js')
+  const { extractDocumentCitations } = await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const JSZip = createRequire(resolve('shell-source/package.json'))('jszip')
+  const rig = await absorbRig({ plugins: ['docs', 'legal', 'workspace'], domain: 'legal', prefix: 'abs-p05-w05-' })
+  try {
+    const docx = async reporter => {
+      const zip = new JSZip()
+      zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+      zip.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+      zip.file('word/document.xml', '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        '<w:p><w:r><w:t>𠀀 “the claimant may recover” ' + reporter + '.</w:t></w:r><w:r><w:footnoteReference w:id="14"/></w:r></w:p>' +
+        '<w:p><w:r><w:t>Absent, supra note 99. Ibid.</w:t></w:r></w:p>' +
+        '<w:p><w:fldSimple w:instr=" TOA "><w:r><w:t>' + reporter + '</w:t></w:r></w:fldSimple></w:p></w:body></w:document>')
+      zip.file('word/footnotes.xml', '<?xml version="1.0"?><w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="14"><w:p><w:r><w:t>' +
+        reporter + '</w:t></w:r></w:p></w:footnote></w:footnotes>')
+      zip.file('word/settings.xml', '<?xml version="1.0"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnotePr><w:numStart w:val="14"/></w:footnotePr></w:settings>')
+      return zip.generateAsync({ type: 'base64' })
+    }
+    const r1 = (await rig.api('/docx/import', { filename: '甲.docx', contentBase64: await docx('111 U.S. 222') }, 'docs')).document
+    const r2 = await rig.api('/docx/save', { documentId: r1.id, expectedRevision: r1.revision, contentBase64: await docx('112 U.S. 223') }, 'docs')
+    assert.equal(r2.revision ?? r2.document?.revision, r1.revision + 1)
+    const selectedStory = await rig.api('/docx/read?' + new URLSearchParams({ document_id: r1.id, revision: r1.revision, citation_stories: 1 }), undefined, 'docs')
+    const sourceA = (await rig.api('/documents/create', { title: '重命名的正本 <样例>', content: '同名合成案\n111 U.S. 222\nThe claimant may not recover here because the synthetic fixture has no predicate fact.' }, 'docs')).document
+    const sourceB = (await rig.api('/documents/create', { title: '另一个同名案', content: '同名合成案\n123 F.3d 456\nThe claimant may recover only in a different synthetic matter with the predicate fact.' }, 'docs')).document
+    async function run(sourceRefs) {
+      const start = await rig.api('/citation-audits/start', { documentId: r1.id, revision: r1.revision, mode: 'citations', jurisdiction: 'US', sourceRefs })
+      for (let i = 0; i < 150; i++) {
+        const state = await rig.api('/citation-audits/status?' + new URLSearchParams({ runId: start.id }))
+        if (state.status !== 'running') return state
+        await new Promise(done => setTimeout(done, 40))
+      }
+      assert.fail('audit did not finish')
+    }
+    const refs = [sourceA.id + '@' + sourceA.revision, sourceB.id + '@' + sourceB.revision]
+    const report = await run(refs)
+    assert.equal(report.status, 'completed', JSON.stringify(report))
+    assert.equal(report.revision, r1.revision)
+    const copies = report.objective.findings.filter(row => row.original === '111 U.S. 222')
+    assert.deepEqual(copies.map(row => row.occurrence.story), ['body', 'footnote', 'table_of_authorities'])
+    assert.equal(copies[1].occurrence.footnoteId, '14')
+    assert.equal(copies[1].occurrence.footnoteNumber, 14)
+    for (const { occurrence } of copies) {
+      assert.equal(occurrence.offsetUnit, 'utf16')
+      assert.equal(selectedStory.stories[occurrence.storyIndex].text.slice(...occurrence.span), occurrence.original)
+    }
+    assert.equal(copies[0].reason, 'quote_located_in_different_selected_opinion')
+    assert.equal(copies[0].sourceLocation.documentId, sourceB.id)
+    assert.ok(report.objective.findings.some(row => row.reason === 'short_citation_unresolved'))
+    assert.equal(report.objective.coverage.filter(source => source.status === 'obtained').length, 2)
+    const negative = await run([refs[0]])
+    assert.ok(negative.objective.findings.some(row => row.reason === 'negation_or_qualifier_removed' && row.observed === 'not'))
+    const missing = await run([refs[0], 'absent@1'])
+    assert.equal(missing.objective.status, 'partial')
+    assert.equal(missing.objective.coverage.filter(source => source.status === 'not_obtained').length, 1)
+    assert.equal(missing.allGreen, false)
+    await rig.reopen()
+    assert.deepEqual(await rig.api('/citation-audits/status?' + new URLSearchParams({ runId: report.id })), report)
+    const delivery = await rig.api('/citation-audits/export', { runId: report.id })
+    assert.equal((await rig.api('/citation-audits/export', { runId: report.id })).documentId, delivery.documentId)
+    const saved = await rig.api('/documents/get?' + new URLSearchParams({ id: delivery.documentId }), undefined, 'docs')
+    assert.match(saved.document.content, /quote_located_in_different_selected_opinion/)
+
+    const euText = '𠀀 ECLI:EU:C:2024:123, CELEX:32024R0123, Regulation (EU) 2024/123, Directive (EU) 2024/456, OJ L 12, 4.1.2024, p. 2, Article 12(1).'
+    const eu = await rig.api('/intake/citation-extract', { jurisdiction: 'EU', text: euText }, 'workspace')
+    assert.deepEqual(eu.occurrences.map(row => row.kind), ['ECLI', 'CELEX', 'Regulation', 'Directive', 'OJ', 'Article'])
+    for (const row of eu.occurrences) assert.equal(euText.slice(...row.span), row.original)
+    const us = await extractDocumentCitations({ jurisdiction: 'US', text: 'Id. Synth, supra note 99. 111 U.S. 222.' })
+    assert.ok(us.unresolved.some(row => row.kind === 'IdCitation') && us.unresolved.some(row => /Supra/i.test(row.kind)))
+    const cnText = '《甲法》第十二条、（2024）甲0105民初123号、《甲法》第十二条。'
+    const cn = await rig.api('/intake/citation-extract', { jurisdiction: 'CN', text: cnText }, 'workspace')
+    assert.equal(cn.occurrences[0].original, '《甲法》第十二条')
+    assert.equal(cn.occurrences[1].original, '（2024）甲0105民初123号')
+    const cnOpen = await rig.api('/authority-scan', { jurisdiction: 'CN', text: cnText })
+    assert.deepEqual(cnOpen.coverage, { detected: 2, attempted: 0, completed: 0, cap: 20 })
+    assert.deepEqual(cnOpen.rows.map(row => [row.kind, row.count, row.existence]), [['statute', 2, 'unknown'], ['case', 1, 'unknown']])
+    const cnDocument = (await rig.api('/documents/create', { title: '合成中文引注', content: cnText }, 'docs')).document
+    const cnPinned = await rig.api('/authority-scan', { jurisdiction: 'CN', documentId: cnDocument.id, revision: cnDocument.revision })
+    assert.deepEqual(cnPinned.coverage, { detected: 2, attempted: 1, completed: 0, cap: 20 })
+    assert.equal(cnPinned.rows[1].reason, 'source_unavailable')
+    const scan = await scanAuthority({ text: '111 U.S. 222, 112 U.S. 223, 113 U.S. 224', jurisdiction: 'US',
+      sources: { case: async hit => hit.raw.startsWith('111') ? { exact: true, jurisdiction: 'US', sourceLocation: { offset: 1 }, sourceVersion: 'r1' } : { status: 429 } } })
+    assert.deepEqual(scan.coverage, { detected: 3, attempted: 2, completed: 1, cap: 20 })
+    assert.equal(scan.rows[0].treatment, 'unknown')
+    assert.equal(scan.rows[2].reason, 'rate_limited_unchecked')
+
+    const body = { citation: '111 U.S. 222', jurisdiction: 'US', sourceRef: refs[0], sourceConsent: true,
+      modelConsent: true, model: 'synthetic', sessionId: randomUUID(), requestId: randomUUID() }
+    assert.equal((await rig.api('/casebrief/lookup', body)).generationAvailable, false)
+    assert.equal((await rig.request('/casebrief/generate', body)).body.error, 'structured_output_unavailable')
+    assert.equal((await rig.request('/casebrief/lookup', { ...body, sourceConsent: false })).body.error, 'brief_source_consent_required')
+    let calls = 0
+    let release
+    let started
+    const waitStarted = new Promise(done => { started = done })
+    const brief = createCaseBriefService({
+      readSource: async ref => ({ id: 'source', revision: Number(ref.split('@')[1]), title: '<案名>',
+        content: ref.endsWith('@9') ? '<案名>\n111 U.S. 222' :
+          '<案名>\n111 U.S. 222\nOriginal synthetic opinion body with procedural history and reasoning.' }),
+      extract: (text, jurisdiction, _context, signal) => extractDocumentCitations({ text, jurisdiction }, { signal }),
+      async generate({ sourceVersion, responseSchema, allowSchemaFallback, signal }) {
+        calls++
+        assert.equal(responseSchema.strict, true)
+        assert.equal(allowSchemaFallback, false)
+        if (sourceVersion.revision === 3 && !release) await new Promise(done => { release = done; started(signal) })
+        return { structuredOutput: { transport: 'native_schema' },
+          values: { issue: '样例争点', rule: '样例规则', application: '样例适用', conclusion: null } }
+      },
+    })
+    const context = {}
+    const generated = await brief.loadCaseBrief({ ...body, sourceRef: 'source@1' }, context)
+    assert.deepEqual(generated.sections, { issue: '样例争点', rule: '样例规则', application: '样例适用', conclusion: '未知' })
+    assert.equal(generated.sourceVersion.offset, 5)
+    assert.equal((await brief.loadCaseBrief({ ...body, sourceRef: 'source@1' }, context)).fromCache, true)
+    assert.equal(calls, 1)
+    assert.equal((await brief.loadCaseBrief({ ...body, sourceRef: 'source@2' }, context)).fromCache, false)
+    await assert.rejects(brief.lookup({ ...body, sourceRef: 'source@9' }, context), { code: 'brief_corpus_unavailable' })
+    const pending = brief.loadCaseBrief({ ...body, sourceRef: 'source@3' }, context)
+    const interrupted = assert.rejects(pending, { name: 'AbortError' })
+    const signal = await waitStarted
+    assert.equal(brief.cancel(body, context).remoteExecution, 'unknown')
+    assert.equal(signal.aborted, true)
+    release()
+    await interrupted
+    assert.equal((await brief.loadCaseBrief({ ...body, sourceRef: 'source@3' }, context)).fromCache, false)
+    assert.equal(calls, 4)
+    brief.dispose()
+
+    const { runInNewContext } = await import('node:vm')
+    const { readFileSync } = await import('node:fs')
+    const requireHost = createRequire(resolve('shell-source/package.json'))
+    const { renderToStaticMarkup } = requireHost('react-dom/server')
+    const load = owner => {
+      let factory
+      const window = { __ModuleLoader__: { load(definition) {
+        assert.equal(definition.id, '@juscite/dsh-' + owner + '/client')
+        factory = definition.factory
+      } } }
+      const document = { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {}, appendChild() {} } }
+      runInNewContext(readFileSync('plugins/dsh-engine/' + owner + '/client/index.js', 'utf8'), { window, document })
+      const client = factory(requireHost)
+      const pages = new Map()
+      client.apply({ slots: { register: (slot, render) => pages.set(slot.id, render) }, effect: callback => callback() })
+      return { client, pages }
+    }
+    const legalUi = load('legal')
+    assert.match(renderToStaticMarkup(legalUi.pages.get('legal-brief')()), /案例简报.*定位引注/s)
+    const docsUi = load('docs')
+    assert.ok(docsUi.pages.has('docs-writing'))
+    const snippets = []
+    const native = { Mo: false, Gg: () => ({ We: () => false }), pluginMethod_PasteHtml: html => snippets.push(html) }
+    const target = { id: r1.id, revision: r1.revision }
+    const insert = docsUi.client.insertBriefAtCursor
+    assert.throws(() => insert({ brief: generated, document: { ...target, revision: r1.revision + 1 }, expected: target, native }), /文书或版本/)
+    assert.throws(() => insert({ brief: generated, document: target, expected: target,
+      native: { ...native, Gg: () => ({ We: () => true }) } }), /折叠选区/)
+    assert.throws(() => insert({ brief: generated, document: target, expected: target, native: { ...native, Mo: true } }), /可写/)
+    assert.equal(snippets.length, 0)
+    insert({ brief: generated, document: target, expected: target, native })
+    assert.match(snippets[0], /&lt;案名&gt;.*Issue.*Rule.*Application.*Conclusion/s)
+    assert.doesNotMatch(snippets[0], /<h[1-6]>|<ol>|<ul>/)
+    const mixed = ['111 U.S. 222', '112 U.S. 223', 'ECLI:EU:C:2024:123', '《甲法》第十二条', '']
+    const unknown = await rig.api('/citation-style/check', { citations: mixed })
+    assert.equal(unknown.length, 5)
+    assert.ok(unknown.every(row => row.status === 'unknown' && row.existence === 'unknown' && row.legalValidity === 'unknown'))
+    const styles = await checkCitationStyle(mixed, { jurisdiction: 'US', profile: 'synthetic', profileVersion: 'r1',
+      rules: citation => ({ compliant: citation.startsWith('111'), issues: [] }) })
+    assert.deepEqual(styles.slice(0, 2).map(row => [row.compliant, row.existence]), [[true, 'unknown'], [false, 'unknown']])
+    console.log('P05-W05 fixed DOCX revision + three stories + UTF-16 spans, local eyecite/EU/CN candidates, cross-source exceptions, cache/cancel and unknown style: PASS')
+  } finally {
+    await rig.close()
   }
 })

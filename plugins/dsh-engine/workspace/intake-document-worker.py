@@ -2,6 +2,7 @@
 import json
 import contextlib
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -11,8 +12,77 @@ def parserVersion(result):
     return 'ocr-router/%s:%s:%s' % (result.profile or 'default', result.engine or 'unknown', result.engine_version or '0')
 
 
+
+EU_CITATIONS = {
+    'ECLI': r'\bECLI:[A-Z]{2}:[A-Z0-9.]+:\d{4}:[A-Z0-9.]+\b',
+    'CELEX': r'\b(?:CELEX:\s*)?[0-9C][0-9]{4}[A-Z]{1,2}[0-9]{4}(?:\([0-9]{2}\))?\b',
+    'Regulation': r'\bRegulation\s+(?:\([A-Z, ]+\)\s*)?(?:No\s+)?\d+/\d+\b',
+    'Directive': r'\bDirective\s+(?:\([A-Z, ]+\)\s*)?\d+/\d+(?:/[A-Z]{2,})?\b',
+    'OJ': r'\bOJ\s+[LC]\s+\d+(?:,\s*\d{1,2}[./]\d{1,2}[./]\d{2,4})?(?:,\s*p\.\s*\d+(?:[–-]\d+)?)?',
+    'Article': r'\b(?:Article|Art\.)\s+\d+[a-z]?(?:\s*\([0-9a-z]+\))*',
+}
+CHINESE_CITATIONS = {
+    'statute': r'《[^《》\r\n]+》\s*第[〇零一二三四五六七八九十百千万两\d]+条(?:之[〇零一二三四五六七八九十\d]+)?',
+    'case_number': r'[（(]\d{4}[）)][\u4e00-\u9fff][\u4e00-\u9fff\d]{0,19}\d{1,8}号',
+}
+
+
+def citation_extract(request):
+    text, jurisdiction = request['text'], request['jurisdiction']
+    occurrences = []
+    offsets = [0]
+    for character in text:
+        offsets.append(offsets[-1] + (2 if ord(character) > 0xffff else 1))
+
+    def append(kind, start, end, original, details=None):
+        offset, finish = offsets[start], offsets[end]
+        occurrences.append(dict(kind=kind, jurisdiction=jurisdiction, offset=offset, span=[offset, finish],
+                                original=original, details=details, resolution='unresolved'))
+
+    if jurisdiction == 'US':
+        addon = Path(request['eyeCiteRoot'])
+        try:
+            from importlib.machinery import PathFinder
+            for name in ('eyecite', 'ahocorasick', 'fast_diff_match_patch', 'regex', 'lxml', 'courts_db', 'reporters_db'):
+                if PathFinder.find_spec(name, [str(addon)]) is None:
+                    raise ImportError(name)
+            sys.path.insert(0, str(addon))
+            from eyecite import get_citations, resolve_citations
+        except (ImportError, OSError) as error:
+            return {'ok': False, 'code': 'citation_dependency_missing',
+                    'message': 'eyecite 2.7.8 (Windows Python 3.11) dependency unavailable: ' + str(error)}
+        citations = get_citations(text, remove_ambiguous=False)
+        resolved = {}
+        for citations_in_group in resolve_citations(citations).values():
+            for citation in citations_in_group:
+                resolved[id(citation)] = citations_in_group[0].span()
+        for citation in citations:
+            start, end = citation.span()
+            append(type(citation).__name__, start, end, text[start:end], citation.dump())
+            occurrences[-1]['matchedText'] = citation.matched_text()
+            if id(citation) in resolved:
+                candidate = resolved[id(citation)]
+                occurrences[-1].update(resolution='candidate', candidate=text[slice(*candidate)])
+    else:
+        patterns = EU_CITATIONS if jurisdiction == 'EU' else CHINESE_CITATIONS
+        for kind, pattern in patterns.items():
+            for hit in re.finditer(pattern, text, flags=re.IGNORECASE):
+                append(kind, *hit.span(), hit.group())
+    for hit in re.finditer(r'\b(?:ibid\.?|supra\s+note\s+\d+)\b', text, flags=re.IGNORECASE):
+        if not any(row['original'].lower().startswith(hit.group().lower()) and row['offset'] == offsets[hit.start()] for row in occurrences):
+            append('Ibid' if hit.group().lower().startswith('ibid') else 'SupraNote', *hit.span(), hit.group())
+    occurrences.sort(key=lambda row: row['offset'])
+    return {'ok': True, 'occurrences': occurrences,
+            'unresolved': [row for row in occurrences if row['resolution'] == 'unresolved']}
+
 def main():
     request = json.load(sys.stdin)
+    if request.get('mode') == 'citation_extract':
+        if 'texts' in request:
+            results = [citation_extract(dict(request, text=text)) for text in request['texts']]
+            failure = next((row for row in results if not row['ok']), None)
+            return failure if failure else {'ok': True, 'stories': results}
+        return citation_extract(request)
     tessdata = Path(request['tessdata'])
     if not all((tessdata / (lang + '.traineddata')).is_file() for lang in ('chi_sim', 'eng')):
         return {'ok': False, 'code': 'intake_ocr_language_missing', 'message': '本机OCR简体中文或英文模型缺失，请修复安装；未回退其他语言或联网模型'}

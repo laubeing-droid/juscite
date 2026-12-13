@@ -36,7 +36,9 @@ export function officeRuntime() {
 /** Spawn the bundled OCR worker once; request may carry pages (原页号数组) for PDF page-level routing. */
 async function runOcrWorker(request,{signal}={}){
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
- if(!existsSync(runtime.python)||!existsSync(executable))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ const citation=request.mode==='citation_extract'
+ if(citation&&!existsSync(runtime.python))throw failure('citation_python_missing','引文解析所需的 Office Python 未安装',503)
+ if(!citation&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=request.source
@@ -70,7 +72,7 @@ async function runOcrWorker(request,{signal}={}){
     resolve(result)
    })
    child.stdin.on('error',error=>{if(error.code!=='EPIPE')startError=error})
-   child.stdin.end(JSON.stringify({...request,documentRoot:runtime.document,executable,tessdata:join(runtime.office,'tesseract','tessdata')}))
+   child.stdin.end(JSON.stringify({...request,documentRoot:runtime.document,executable,tessdata:join(runtime.office,'tesseract','tessdata'),...(citation?{eyeCiteRoot:join(runtime.office,'addons','eyecite','py311-site')}: {})}))
    if(signal?.aborted)stop()
   })
   return value
@@ -79,6 +81,15 @@ async function runOcrWorker(request,{signal}={}){
 
 /** K0080：PDF 无文本层页 → 本机 OCR（worker 按 pages 原页号逐页识别，回原页号合并）。
  * P01-W03：导出给 material-jobs ocrRunner（现本机 OCR 链，逐页信号已收）。 */
+export async function extractDocumentCitations(input,{signal}={}){
+ const {text,texts,jurisdiction}=input??{}
+ const parts=Array.isArray(texts)?texts:[text]
+ if(!['US','EU','CN'].includes(jurisdiction)||parts.length>10000||parts.some(value=>typeof value!=='string')||
+  parts.reduce((length,value)=>length+value.length,0)>100000)throw failure('citation_input_invalid','请指定法域及十万字以内的本地文本')
+ signal?.throwIfAborted()
+ return runOcrWorker({mode:'citation_extract',jurisdiction,...(Array.isArray(texts)?{texts}:{text})},{signal})
+}
+
 export function pdfPageRecognizer(bytes,{signal}={}){
  return async (pageNumbers,abortSignal)=>{
   const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')

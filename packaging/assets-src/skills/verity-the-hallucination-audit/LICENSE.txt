@@ -1,7 +1,3 @@
-来源仓库 mike-workflows 根 LICENSE 全文（原工作流目录无 LICENSE 文件，按许可义务复制为 LICENSE.txt；MIT）
-
-===== 以下为原文 =====
-
 MIT License
 
 Copyright (c) 2026 Mike

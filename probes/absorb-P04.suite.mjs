@@ -2200,7 +2200,7 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
 
   let rig;
   try {
-    rig = await absorbRig({ prefix: 'abs-p04-w14-', plugins: ['legal', 'docs'], domain: 'legal', toolOwner: 'juscite.bridge.juscite-legal' });
+    rig = await absorbRig({ prefix: 'abs-p04-w14-', plugins: ['legal', 'docs', 'workspace'], domain: 'legal', toolOwner: 'juscite.bridge.juscite-legal' });
     const api = (path, body, domain) => rig.api(path, body, domain);
     const textRows = ['《合成甲条例》第一条“应即时通告。”', '《合成甲条例》第二条“经书面认可。”', '《合成甲条例》第三条“材料应归档。”'];
     const docx = async rows => {
@@ -2222,8 +2222,16 @@ section('P04-W14', '法律核稿两层评分、对抗审查与 hash 绑定法源
     assert.equal((await pinnedRead(imported.id, imported.revision)).content, textRows.join('\n'));
     assert.equal((await rig.request('/citation-audits/start', { ...args, mode: 'adversarial' })).body.error, 'isolated_pi_unavailable');
     const unconfigured = await api('/citation-audits/start', args);
-    const realReport = await api('/citation-audits/status?' + new URLSearchParams({ runId: unconfigured.id }));
-    assert.match(realReport.objective.message, /核对面未配置/);
+    const query = '/citation-audits/status?' + new URLSearchParams({ runId: unconfigured.id });
+    let realReport = await api(query);
+    for (let retries = 0; realReport.status === 'running' && retries < 150; retries += 1) {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      realReport = await api(query);
+    }
+    assert.equal(realReport.objective.status, 'partial');
+    assert.equal(realReport.objective.coverage[0].status, 'not_obtained');
+    assert.equal(realReport.objective.counts.unverified, 3);
+    assert.equal(realReport.subjective.status, 'unavailable');
     assert.equal(realReport.allGreen, false);
     assert.equal((await api('/citation-audits/capabilities')).adversarial, false);
 
