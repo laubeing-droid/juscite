@@ -277,7 +277,10 @@ SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def log(path, step, lines):
     d = os.path.dirname(os.path.abspath(path))
-    if os.path.commonpath([d, SKILL_DIR]) == SKILL_DIR:
+    target = os.path.normcase(os.path.realpath(d))
+    source = os.path.normcase(os.path.realpath(SKILL_DIR))
+    if (os.path.splitdrive(target)[0] == os.path.splitdrive(source)[0]
+            and os.path.commonpath([target, source]) == source):
         d = os.getcwd()  # 用技能自带的范例时，记录写到当前工作目录，不写进技能目录
     p = os.path.join(d, 'run-log.md')
     if not os.path.exists(p):

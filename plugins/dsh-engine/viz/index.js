@@ -60,6 +60,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { registerNlv } from './upstream/viz/index.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { Graph, layout as dagreLayout } from '@dagrejs/dagre'
 import { normalizeTimelineInput, layoutTimelineScene, timelinePlan } from './timeline.js'
@@ -896,6 +897,7 @@ export function apply(ctx) {
     try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
     catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
   } }))
+  registerNlv(ctx,{route,defineTool})
   const graph=createCaseGraphService(join(resolveArtifactsDir(),'case-graphs'))
   async function graphRequest(action,input,requestHeaders,signal,threadId){
     const read=async path=>{

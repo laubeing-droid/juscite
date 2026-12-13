@@ -69,6 +69,7 @@ var import_react = __toESM(require("react"), 1);
 var { createElement: h, useState, useEffect, useRef } = import_react.default;
 function BrowserControls({ threadId, request: request6 }) {
   const [value, setValue] = useState({ state: "off", available: [] });
+  const [persistent, persist] = useState(false);
   const [sites, setSites] = useState(""), [engine, setEngine] = useState("cdp");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const live = useRef(false);
@@ -79,6 +80,7 @@ function BrowserControls({ threadId, request: request6 }) {
         threadId,
         action,
         backend: engine,
+        persistent: persistent && ["cdp", "edge", "chrome"].includes(engine),
         origins: sites.trim().split(/\s+/).filter(Boolean).map((s) => s.replace(/\/$/, ""))
       });
       if (live.current) {
@@ -104,12 +106,13 @@ function BrowserControls({ threadId, request: request6 }) {
       if (e.currentTarget.open) void run("status");
     } },
     h("summary", null, "\u672C\u4F1A\u8BDD\u6D4F\u89C8\u5668"),
-    h("p", null, "\u72EC\u7ACB\u4E34\u65F6\u4F1A\u8BDD\uFF0C\u4EC5\u5F00\u653E\u4E0B\u5217\u7F51\u7AD9\u7684\u8BFB\u53D6\u64CD\u4F5C\u3002\u767B\u5F55\u3001\u9A8C\u8BC1\u7801\u3001\u7B7E\u7F72\u548C\u63D0\u4EA4\u8BF7\u7531\u672C\u4EBA\u53E6\u884C\u5B8C\u6210\u3002"),
+    h("p", null, "\u72EC\u7ACB\u6D4F\u89C8\u5668\u4EC5\u5F00\u653E\u4E0B\u5217\u7F51\u7AD9\u7684\u8BFB\u53D6\u64CD\u4F5C\u3002\u4E0D\u8F6C\u53D1\u767B\u5F55 Cookie\uFF0C\u4E0D\u81EA\u52A8\u767B\u5F55\u3002\u767B\u5F55\u3001\u9A8C\u8BC1\u7801\u3001\u7B7E\u7F72\u548C\u63D0\u4EA4\u8BF7\u7531\u672C\u4EBA\u53E6\u884C\u5B8C\u6210\u3002"),
     error && h("p", { role: "alert" }, error),
     h(
       "p",
       { role: "status" },
       value.paused ? "\u5DF2\u4EA4\u7531\u4EBA\u5DE5\u5904\u7406" : { off: "\u672A\u6388\u6743", ready: "\u7B49\u5F85\u9996\u6B21\u64CD\u4F5C", connected: "\u5DF2\u8FDE\u63A5", disconnected: "\u8FDE\u63A5\u5DF2\u65AD\u5F00\uFF0C\u8BF7\u89E3\u9664\u540E\u91CD\u65B0\u6388\u6743" }[value.state],
+      value.persistent && " \xB7 \u72EC\u7ACB\u7AD9\u70B9\u6570\u636E\u4FDD\u7559\uFF0C\u767B\u5F55\u72B6\u6001\u672A\u77E5",
       value.backend && " \xB7 " + value.backend,
       value.targetId && " \xB7 \u6807\u7B7E " + value.targetId
     ),
@@ -122,6 +125,12 @@ function BrowserControls({ threadId, request: request6 }) {
         Object.entries({ cdp: "Chrome / Edge\uFF08\u81EA\u52A8\u53D1\u73B0\uFF09", chrome: "Chrome", edge: "Edge", extension: "\u6388\u6743\u6269\u5C55", camofox: "Camofox", lightpanda: "Lightpanda" }).map(([id, label2]) => h("option", { key: id, value: id, disabled: !value.available.includes(id) }, label2 + (value.available.includes(id) ? "" : "\uFF08\u672A\u90E8\u7F72\uFF09")))
       )),
       h("label", null, "\u7F51\u7AD9\u6765\u6E90\uFF0C\u6BCF\u884C\u4E00\u4E2A ", h("textarea", { placeholder: "https://example.org", value: sites, onChange: (e) => setSites(e.target.value) })),
+      ["cdp", "edge", "chrome"].includes(engine) && h(
+        "label",
+        null,
+        h("input", { type: "checkbox", checked: persistent, onChange: (e) => persist(e.target.checked) }),
+        "\u4EC5\u4E3A\u672C\u4EBA\u672C\u6848\u672C\u4F1A\u8BDD\u548C\u8FD9\u4E9B\u7F51\u7AD9\u4FDD\u7559\u72EC\u7ACB\u7AD9\u70B9\u6570\u636E\u3002\u89E3\u9664\u4F1A\u5173\u95ED\u7A97\u53E3\uFF0C\u518D\u6B21\u6388\u6743\u76F8\u540C\u8303\u56F4\u53EF\u6062\u590D\u3002"
+      ),
       button11("\u4EC5\u6388\u6743\u8FD9\u4E9B\u7F51\u7AD9", "bind")
     ) : h(
       "div",

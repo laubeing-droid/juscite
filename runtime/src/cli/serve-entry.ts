@@ -451,6 +451,7 @@ function main(): void {
       // #165 S4.2 ⑧⑪：压缩意图缝 compactionHooks 已在 delegateKind 选择上方声明
     //（stub 分支无 summarizer；本分支经 PiDelegate opts.compaction 接入）。
     const piToolCatalog = createPiToolCatalog({
+      sandboxMode: config.sandboxMode,
       store,
       bus,
       approvalPolicy: config.approvalPolicy ?? 'auto',

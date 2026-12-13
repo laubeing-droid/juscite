@@ -23,6 +23,7 @@
  * 截断由调用方收口（boundToolPayloadText）；B6 流式经 /v1/runtime/tool-updates
  * 回环面（tool-stream.ts 同一权威）。
  */
+import { run as localRun, describe as describeLocal } from './local-command.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -797,6 +798,8 @@ async function delegateTask(args: Record<string, unknown>, ctx: { threadId: stri
 // ---------------------------------------------------------------------------
 
 export interface GuiToolRunContext {
+  sandboxMode?: string;
+  signal?: AbortSignal;
   threadId: string;
   turnId?: string;
   workspace?: string;
@@ -828,6 +831,15 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
   // 执行面；定义与政策面见 tools/firstparty-tools.ts 头注 + server/tool-
   // allowlist.ts FIRST_PARTY 家族劈分）。
   ...FIRST_PARTY_TOOL_DEFS,
+  {
+    name:'local_run', description:describeLocal, policy:'on-request',
+    inputSchema:{type:'object',properties:{
+      argv:{type:'array',items:{type:'string'},minItems:1},
+      cwd:{type:'string',description:'当前工作区内的相对目录'},
+      timeoutMs:{type:'integer',minimum:1,maximum:1800000},
+    },required:['argv'],additionalProperties:false},
+    run:localRun,
+  },
   {
     name: 'get_goal',
     description: 'Get the current goal for this thread, including status, budgets, usage, and remaining token budget.',

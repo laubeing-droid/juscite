@@ -92,6 +92,7 @@ export interface PiTurnToolContext {
 }
 
 export interface PiToolCatalogDeps {
+  sandboxMode?: string;
   store: Store;
   bus: EventBus;
   approvalPolicy: string;
@@ -249,6 +250,8 @@ export class PiToolCatalog {
         // 准入前核对（取消贯通）
         if (signal?.aborted || turn.signal.aborted) return cancelledResult(def.name, toolCallId);
         const ctx = {
+          sandboxMode:this.deps.sandboxMode,
+          signal: signal ? AbortSignal.any([signal,turn.signal]) : turn.signal,
           threadId: turn.threadId,
           turnId: turn.turnId,
           workspace: turn.workspace,
@@ -286,6 +289,7 @@ export class PiToolCatalog {
             }, async () => {
               const onUpdate = createToolStream(def.name, ctx);
               const result = await def.run(args, ctx, onUpdate);
+              if(def.name==='local_run')ctx.signal.throwIfAborted();
               await finalizeToolStream(
                 def.name,
                 ctx,
@@ -329,7 +333,7 @@ export class PiToolCatalog {
             turnId: turn.turnId,
             callId: toolCallId,
             workspace: turn.workspace,
-            signal,
+            signal: signal ? AbortSignal.any([signal,turn.signal]) : turn.signal,
             assertAdmission,
           });
           void module;

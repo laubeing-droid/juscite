@@ -3915,3 +3915,8 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 - A0621 doc-worker 261205 v1.3.7 out-tests/main/api/ai-assistant/aiSendMessageVideo.shared.js 仅核对档案字段和预算。A0599 doc-heuristics 261205 v0.3.24 out/main/index.js:5964、26695、26753、26951–27010、27203 仅参考本案限定与同音候选。来源未见复制授权，视频档案、授权续读与候选逻辑均独立实现。pinyin-pro 3.26.0 MIT 文件见 workspace/video/vendor/pinyin-pro/SOURCE.md 与 LICENSE.txt。
 - A0958、A0959、A1289 doc-heuristics SpeechModelManager、speech-sidecar、pcm-worklet-nQ1I_vL4.js 只核对协议。JS 安装、会话、工作进程与采音均独立实现。未改文件 ASR。仅复用两项有 Apache-2.0 声明的 Sherpa 1.13.5 子包，内含 ONNX Runtime 1.27.1，详见 workspace/video/vendor/speech-sidecar/SOURCE.md、packages/LICENSE.txt、ORT-LICENSE.txt 与 ORT-ThirdPartyNotices.txt。补读源码/doc-heuristicsASR原闭包/source-catalog.json 提供逐件完整性元数据，归档 160816194 字节、解包四件合计 240193660 字节，模型再分发权 UNKNOWN，不打包。
 - G030 复用现 W17 端点、协议、配置版本的实测结果、凭据库和已审副本，可图直读与本机 OCR 分路。probes/fixtures/P01-W06/zh.wav 是 Windows 本机离线中文语音合成输出，仅用于合成测试，不进插件。
+
+## P11-W53 · 2026-12-14
+
+- workspace-syncAI/juscite-workspace-syncAI-261206-v1.2.3/source/src/localshell.js（decodeOutput、makeTailSink、describe、_killTree、run）、browser.js（open、act、closeAll）、snapshot.js（收集、引用、分页）对照开发命令与浏览器行为。该项目 package.json 为 UNLICENSED。仅参照行为，基于本仓 runtime/src/tools、workspace/browser.js 与 browser/cdp-proxy.mjs 独立实现，无复制或新增分发其源码。另参考 https://github.com/sindresorhus/execa 和 https://github.com/microsoft/playwright-mcp 的命令参数与独立浏览器上下文设计，不引入代码或依赖。
+- new-litigation-visualization 3.1.0，viz，AGPL-3.0-only，plugins/viz-viz-dsh/index.js 与 lib/{run,env,python}.js 用于核对运行与产物协议。viz/upstream/viz 及高级脚本界面为本仓独立实现。技能沿用 PREP-02 的 7 份随包资产及许可。课件技能只保留具名未安装提示。修改 viz-fact-chronology-master 的 scripts/check_base.py 和 scripts/build_page.py 跨盘比较，来源、修改说明与原许可见该资产目录及 SOURCE.md，未更改原权利声明。

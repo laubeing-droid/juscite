@@ -29,7 +29,7 @@
  * (kernels that forward MCP ids unprefixed).
  */
 import { ATTACHMENT_TOOL_NAMES, DELEGATION_TOOL_NAMES, FIRST_PARTY_TOOL_NAMES, GUI_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, MEMORY_TOOL_NAMES, USER_INPUT_TOOL_NAMES } from './gui-tools.js';
-import { ASKING_APPROVAL_POLICIES } from './approval-gate.js';
+import { ASKING_APPROVAL_POLICIES, PER_CALL_TOOLS } from './approval-gate.js';
 import { MCP_PROXY_TOOL_NAMES } from '../mcp/tool-search.js';
 
 /** The 11 legal-domain tools (audit §B1: "18 工具名单"=7 通用+11 法律特有;
@@ -132,6 +132,7 @@ export function externalToolNames(): string[] {
 
 /** The named allow-list - exact names, never prefix guessing. */
 export const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
+  'local_run',
   ...LEGAL_TOOL_NAMES,
   ...GUI_TOOL_NAMES,
   ...MCP_PROXY_TOOL_NAMES,
@@ -236,6 +237,7 @@ export function toolPolicyFace(kernelToolId: string, approvalPolicy: string): To
   if (!isAllowedToolId(kernelToolId)) return 'denied';
   const bare = isAllowedBareName(kernelToolId) ? kernelToolId : bareToolName(kernelToolId);
   if ((USER_INPUT_TOOL_NAMES as readonly string[]).includes(bare)) return 'gui-gate';
+  if (PER_CALL_TOOLS.has(bare)) return approvalPolicy==='never' ? 'denied' : 'approval-gate';
   if (!ASKING_APPROVAL_POLICIES.has(approvalPolicy)) return 'whitelist-fallback';
   // auto tools skip the park under on-request/suggest (untrusted still asks)
   if (AUTO_POLICY_TOOL_NAMES.has(bare) && approvalPolicy !== 'untrusted') return 'whitelist-fallback';

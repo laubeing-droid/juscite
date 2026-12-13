@@ -1432,7 +1432,7 @@ export function apply(ctx, config = {}) {
 
   const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
-  registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,controllers:config.browserControllers,network:config.browserNetwork})
+  registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,dataDir,controllers:config.browserControllers,network:config.browserNetwork})
   registerComputerUse(ctx, { apiRoute, json, access })
   const auditOutbound=mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})
   mountChannelRoutes(ctx,{apiRoute,json,service:createChannelsService({...connection,materials,sessions,auditOutbound,requestOwner:loopback,authorize,access})})

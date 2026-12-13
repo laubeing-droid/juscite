@@ -464,7 +464,7 @@ try {
         'list_documents', 'get_document', 'search_documents', 'read_document_attachment',
         'list_schedule', 'list_tasks', 'check_party_conflict',
       ];
-      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 留 R 两项 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + A0626 卡一 + 批3-01 一方 24 在册（data_compliance 按175迁 P 不在 R-only 面；其余既有退役工具不回流）',
+      check('MCP-2', 'tools/list → A4 六 + A7 对 + B3-4 留 R 两项 + C2 知识幸存 2 + C1 记忆四 + C4 附件三 + A8 委派一 + A0626 卡一 + P11-W53 本机命令一 + 批3-01 一方 24 在册（data_compliance 按175迁 P 不在 R-only 面；其余既有退役工具不回流）',
         A4_SIX.every((n) => names.includes(n)) && A7_PAIR.every((n) => names.includes(n)) && B3_SKILLS.every((n) => names.includes(n))
           && B3_DOCS.every((n) => names.includes(n)) && B3_LEGAL.every((n) => names.includes(n))
           && C2_KNOWLEDGE.every((n) => names.includes(n)) && C1_MEMORY.every((n) => names.includes(n))
@@ -475,7 +475,8 @@ try {
           && !names.includes('data_compliance')
           && !names.includes('request_office_fallback')
           && !F2_RETIRED.some((n) => names.includes(n))
-          && names.length === A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + A0626_CARD.length + B3_FIRST_PARTY.length,
+          && names.filter(n => n === 'local_run').length === 1
+          && names.length === 1 + A4_SIX.length + A7_PAIR.length + B3_SKILLS.length + B3_DOCS.length + B3_LEGAL.length + C2_KNOWLEDGE.length + C1_MEMORY.length + C4_ATTACHMENTS.length + A8_DELEGATION.length + A0626_CARD.length + B3_FIRST_PARTY.length,
         names.join(','));
 
       // threads: A = agent GUI-ops thread, B = misattribution foil, P = plan

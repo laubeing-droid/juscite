@@ -40,7 +40,10 @@ def main():
         if stem.endswith('.案件看板'):
             stem = stem[:-len('.案件看板')]
         out = stem + '.案件看板.html'
-        if os.path.commonpath([os.path.abspath(out), SKILL_DIR]) == SKILL_DIR:
+        target = os.path.normcase(os.path.realpath(os.path.abspath(out)))
+        source = os.path.normcase(os.path.realpath(SKILL_DIR))
+        if (os.path.splitdrive(target)[0] == os.path.splitdrive(source)[0]
+                and os.path.commonpath([target, source]) == source):
             out = os.path.join(os.getcwd(), os.path.basename(out))  # 范例在技能目录里：页面写到当前工作目录
     tpl = open(TEMPLATE, encoding='utf-8').read()
     data = json.dumps(c, ensure_ascii=False).replace('</', '<\\/')

@@ -199,3 +199,427 @@ section('P11-W04', '同案原件复制、比较、提案及逐项 ZIP', async ()
     await rig.close()
   }
 })
+
+section('P11-W53','逐次批准的开发命令、独立浏览器与 viz 唯一运行器',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const JSZip=createRequire(new URL('../runtime/package.json',import.meta.url))('jszip')
+  const {readFileSync,writeFileSync,mkdirSync,existsSync,symlinkSync,unlinkSync,utimesSync,realpathSync}=await import('node:fs')
+  const {join,delimiter}=await import('node:path')
+  const {randomUUID}=await import('node:crypto')
+  const {setTimeout:wait}=await import('node:timers/promises')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  const old=new Map(['JUSCITE_SKILL_ROOTS','LOCAL_FAKE_SECRET','JUSCITE_OFFICE_PYTHON'].map(k=>[k,process.env[k]]))
+  let rig,workspace,actor='owner',sandboxMode='danger-full-access'
+  function guard(...args){
+    const a=Array.isArray(args[0])?args[0][0]:args[0]
+    if(!rig||a?.host!=='127.0.0.1'||String(a.port)!==new URL(rig.base).port)throw Error('L53 blocked')
+    return connect.apply(this,args)
+  }
+  async function until(fn,ms=30000){
+    const stop=Date.now()+ms
+    while(!await fn()){if(Date.now()>stop)throw Error('L53 wait timeout '+String(fn).slice(0,100));await wait(30)}
+  }
+  try{
+    mock.disableNetConnect();setGlobalDispatcher(mock);Socket.prototype.connect=guard
+    globalThis.fetch=(url,init)=>{
+      if(!rig||new URL(url.url||url).origin!==rig.base)throw Error('L53 blocked')
+      return original(url,{...init,dispatcher,redirect:'error'})
+    }
+    assert.equal(getGlobalDispatcher(),mock)
+    assert.throws(()=>globalThis.fetch('https://synthetic.invalid'),/blocked/)
+    assert.throws(()=>guard({host:'192.0.2.1',port:1}),/blocked/)
+    console.log('L53 pre-mount isolation verified')
+    const {absorbRig}=await import('./absorb-rig.mjs')
+    const {run,decodeOutput,killTree}=await import('../runtime/dist/tools/local-command.js')
+    const {createPiToolCatalog}=await import('../runtime/dist/tools/pi-tool-catalog.js')
+    const {toolPolicyFace}=await import('../runtime/dist/server/tool-allowlist.js')
+    const {EventBus}=await import('../runtime/dist/server/events.js')
+    const {ApprovalGate}=await import('../runtime/dist/server/approval-gate.js')
+    const {resolveScript,changedFiles}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+    const reply=(res,value)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
+    const frames=[]
+    rig=await absorbRig({plugins:['viz'],domain:'viz',assertOutbound:host=>assert.equal(host,'127.0.0.1'),
+      async extra(_req,res,url){
+        if(url.pathname==='/v1/runtime/tool-updates'){
+          const chunks=[]
+          for await (const chunk of _req)chunks.push(chunk)
+          frames.push(JSON.parse(Buffer.concat(chunks)))
+          return reply(res,{ok:true})
+        }
+        if(url.pathname==='/v1/runtime/info')return reply(res,{sandboxMode})
+        if(url.pathname.endsWith('/access/authorize'))return reply(res,{ok:true,authenticated:true,enabled:true,principalId:actor,localOwner:actor==='owner'})
+        if(url.pathname.startsWith('/v1/threads/')){
+          const id=url.pathname.split('/').at(-1)
+          return reply(res,{id,workspace,turns:[{id:'turn-'+id,threadId:id,status:'running'}]})
+        }
+        return false
+      }})
+    workspace=join(rig.root,'中文 工作区')
+    process.env.JUSCITE_SKILL_ROOTS=[join(rig.repo,'packaging/assets-src/skills'),old.get('JUSCITE_SKILL_ROOTS')].filter(Boolean).join(delimiter)
+    mkdirSync(workspace)
+    const threadId='synthetic',turnId='turn-'+threadId
+    for(const id of [threadId,'second']){
+      rig.store.createThread({id,title:id,status:'idle',mode:'agent',workspace})
+      rig.store.createTurn({id:'turn-'+id,thread_id:id,status:'running'})
+    }
+    process.env.LOCAL_FAKE_SECRET='do-not-pass'
+    const ctx={workspace,sandboxMode}
+    const node=(src,...argv)=>[process.execPath,'--permission','-e',src,...argv]
+    const gbk=await run({argv:node('process.stdout.write(Buffer.from([214,208,206,196]))')},ctx)
+    assert.equal(gbk.exitCode,0)
+    assert.equal(gbk.stdout,'中文')
+    const literal='a "引号"| $中文'
+    const utf=await run({argv:node("console.log(process.argv[1],process.env.LOCAL_FAKE_SECRET,process.stdin.read());process.exitCode=7",literal)},ctx)
+    assert.ok(utf.stdout.includes(literal)&&utf.stdout.includes('undefined')&&!utf.stdout.includes('do-not-pass'))
+    assert.equal(utf.exitCode,7)
+    const tail=await run({argv:node("console.log('x'.repeat(50000)+'末尾')")},ctx)
+    assert.ok(tail.truncated&&tail.stdout.endsWith('末尾\n')&&Buffer.byteLength(tail.stdout)<=32768)
+    const outside=join(rig.root,'elsewhere')
+    mkdirSync(outside)
+    symlinkSync(outside,join(workspace,'jump'),'junction')
+    for(const cwd of ['..','jump'])await assert.rejects(run({argv:node(''),cwd},ctx),/local_cwd_denied/)
+    await assert.rejects(run({argv:node('')},{workspace}),/sandbox_unavailable/)
+    assert.equal(await killTree({}),false)
+    if(process.platform==='win32'){
+      const cp=(await import('node:child_process')).default,{syncBuiltinESMExports:sync}=await import('node:module')
+      const spawn=cp.spawn
+      let single
+      try{
+        cp.spawn=(bin,args,opts)=>{
+          if(bin.endsWith('taskkill.exe'))return spawn(process.execPath,['--permission','-e','process.exit(1)'],opts)
+          const child=spawn(bin,args,opts)
+          if(bin===process.execPath)single=child
+          return child
+        }
+        sync()
+        const result=await run({argv:node('setInterval(()=>{},1000)'),timeoutMs:300},ctx)
+        assert.equal(result.processTree,'unknown')
+        assert.ok(single)
+        await until(()=>single.exitCode!==null||single.signalCode!==null,3000)
+      }finally{cp.spawn=spawn;sync()}
+    }
+    assert.equal(toolPolicyFace('local_run','auto'),'approval-gate')
+    assert.equal(toolPolicyFace('local_run','never'),'denied')
+    const bus=new EventBus(rig.store),gate=new ApprovalGate(rig.store,bus,{timeoutMs:15000})
+    rig.host.opts.gate=gate
+    const catalog=createPiToolCatalog({gate,bus,store:rig.store,approvalPolicy:'auto',sandboxMode,officeFallback:{isEligible:()=>false},dshToolCatalogRecords:()=>[]})
+    const turn=new AbortController()
+    const target={threadId,turnId,workspace,mode:'agent',signal:turn.signal}
+    const local=(await catalog.liveDirectory(target)).find(t=>t.name==='local_run')
+    assert.ok(local)
+    assert.ok(!(await catalog.liveDirectory({...target,discovery:{allows:()=>false,loadedOwners:new Set()}})).some(t=>t.name==='local_run'))
+    async function decide(g,call,decision){
+      await until(()=>g.pendingEntriesOfTurn(turnId).some(a=>a.callId===call))
+      const entry=g.pendingEntriesOfTurn(turnId).find(a=>a.callId===call)
+      assert.ok(entry.summary.includes(entry.toolName))
+      assert.equal(g.decide(entry.id,decision),true)
+    }
+    gate.grantScope('local_run','session',threadId)
+    const denied=local.execute('deny',{argv:node("console.log('not run')")})
+    await decide(gate,'deny','deny')
+    assert.equal((await denied).isError,true)
+    const yes=local.execute('approve',{argv:node("console.log('approved')")})
+    await decide(gate,'approve','allow')
+    assert.match((await yes).content,/approved/)
+    assert.equal(frames.at(-1)?.callId,'approve')
+    const alive=pid=>{try{process.kill(pid,0);return true}catch(e){if(e.code==='ESRCH')return false;throw e}}
+    const tree=name=>[process.execPath,'--permission','--allow-child-process','--allow-fs-write=*','-e',
+      "const c=require('child_process').spawn(process.execPath,['--permission','-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'});require('fs').writeFileSync(process.argv[1],String(c.pid));setInterval(()=>{},1000)",name]
+    const timeout=await run({argv:tree('timeout.pid'),timeoutMs:1600},ctx)
+    assert.equal(timeout.reason,'timeout')
+    assert.equal(timeout.processTree,'terminated')
+    await until(()=>!alive(+readFileSync(join(workspace,'timeout.pid'))))
+    const cancelled=local.execute('cancel',{argv:tree('cancel.pid')},new AbortController().signal)
+    await decide(gate,'cancel','allow')
+    await until(()=>existsSync(join(workspace,'cancel.pid')))
+    turn.abort()
+    assert.equal((await cancelled).isError,true)
+    await until(()=>!alive(+readFileSync(join(workspace,'cancel.pid'))))
+    console.log('L53 local command approvals, decoding, timeout and cancellation passed')
+    const webOrigin=rig.base
+    const build=createRequire(new URL('../shell-source/package.json',import.meta.url))('esbuild')
+    const body=build.buildSync({stdin:{contents:
+      "import React from 'react';import {createRoot} from 'react-dom/client';const e=React.createElement;"+
+      "function App(){const [v,set]=React.useState('');return e('section',null,e('input',{id:'react',value:v,onChange:x=>set(x.target.value)}),e('p',null,'受控值'+v))}"+
+      "createRoot(document.querySelector('#app')).render(e(App))",resolveDir:join(rig.repo,'shell-source')},
+      write:false,bundle:true,minify:true,define:{'process.env.NODE_ENV':'"production"'}}).outputFiles[0].text
+    const page='<!doctype html><meta charset="utf-8"><div id="app"></div><button id="toggle" onclick="this.parentNode.insertBefore(document.querySelector(\'#later\'),this)">重排</button>'+
+      '<button id="later" onclick="this.innerText=\'误点\'">后项</button><select id="box" aria-label="box" onchange="document.querySelector(\'#result\').textContent=this.value"><option>A</option><option>B</option></select><output id="result"></output>'+
+      '<input type="password" value="must-hide"><input type="hidden" value="private-credential"><button>提交</button>'+
+      '<iframe src="/frame"></iframe><div>'+('中文'.repeat(6100))+'</div>'+Array.from({length:214},(_,i)=>'<button>'+i+'</button>').join('')+
+      '<div style="height:1500px"></div><script>'+body+'</script>'
+    const browserNetwork={fetch:async(url,{method})=>{
+      assert.equal(new URL(url).origin,webOrigin)
+      assert.equal(method,'GET')
+      const p=new URL(url).pathname
+      const fixture=p==='/seed'?'<script>localStorage.setItem("synthetic","grant-A")</script>':
+        p==='/restricted'?'<script>document.write(localStorage.getItem("synthetic")==="grant-A"?"fixture-authorized":"fixture-denied")</script>':
+        p==='/frame'?'<button id="frame">frame</button>':page
+      return new Response(fixture,{headers:{'content-type':'text/html; charset=utf-8'}})
+    }}
+    const mounted=await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/workspace'),{config:{browserNetwork}})
+    assert.equal(mounted[0].status,'started',JSON.stringify(mounted[0]))
+    const controls=(action,id=threadId)=>rig.api('/browser',{threadId:id,action,backend:'cdp',persistent:true,origins:[webOrigin]},'workspace')
+    let seq=0
+    function tool(name,input,id=threadId){
+      const module='juscite.bridge.juscite-'+(name.startsWith('viz_')?'viz':'workspace')
+      const decl=rig.host.moduleHost().toolsOf(module).find(t=>t.name===name)
+      assert.ok(decl)
+      const callId='L53-'+(++seq)
+      return decl.run(input,{threadId:id,workspace,turnId:'turn-'+id,callId,mode:'agent',signal:new AbortController().signal})
+    }
+    async function browser(action,input={},id=threadId){
+      const returned=await tool('browser_action',{action,...input},id)
+      return JSON.parse(returned.content[0].text)
+    }
+    async function act(action,input={}){
+      const result=tool('browser_act',{action,...input})
+      await decide(gate,'L53-'+seq,'allow')
+      return JSON.parse((await result).content[0].text)
+    }
+    assert.equal((await tool('browser_status',{})).available,false)
+    await controls('bind')
+    assert.equal((await tool('browser_status',{})).available,false)
+    await assert.rejects(browser('navigate',{url:'https://synthetic.invalid'}),/origin_denied/)
+    const navigate=(path,id)=>browser('navigate',{url:webOrigin+path},id)
+    await navigate('/demo')
+    let shot
+    await until(async()=>{shot=await browser('snapshot',{limit:2048});return shot.elements.some(e=>e.label==='react')})
+    const ref=(shot,label)=>{
+      const hit=shot.elements.find(e=>e.label===label)
+      assert.ok(hit,label+':'+shot.elements.slice(0,7).map(e=>e.label))
+      return hit.ref
+    }
+    assert.ok(shot.total>12000&&shot.truncated&&shot.elements.length>200)
+    let text=shot.text,cursor=shot.next
+    while(cursor!==null){
+      const next=await browser('snapshot',{offset:cursor,limit:2048})
+      assert.equal(next.offset,cursor)
+      cursor=next.next;text+=next.text
+    }
+    assert.equal(text.length,shot.total)
+    assert.doesNotMatch(text+JSON.stringify(shot),/must-hide|private-credential/)
+    const frame=shot.frames.find(f=>f.frameId!==shot.top)
+    assert.ok(frame)
+    await assert.rejects(act('click',{ref:ref(shot,'后项'),frameId:frame.frameId}),/stale/)
+    await assert.rejects(act('click',{ref:ref(shot,'提交')}),/manual_required/)
+    await act('type',{ref:ref(shot,'react'),value:'合成测试'})
+    await act('select',{ref:ref(shot,'box'),value:'B'})
+    await act('key',{value:'ArrowLeft'})
+    await assert.rejects(act('key',{value:'NotAKey'}),/key_unknown/)
+    assert.ok((await act('scroll',{value:'240'})).scrollY>0)
+    const after=await browser('snapshot')
+    assert.match(after.text,/受控值合成测试/)
+    assert.match(after.text,/B/)
+    await act('click',{ref:ref(after,'重排')})
+    await assert.rejects(act('click',{ref:ref(after,'后项')}),/stale/)
+    assert.doesNotMatch((await browser('snapshot')).text,/误点/)
+    await navigate('/seed')
+    await assert.rejects(act('click',{ref:ref(after,'后项')}),/stale/)
+    await act('back');assert.match((await browser('snapshot')).text,/后项/)
+    await controls('release')
+    await assert.rejects(browser('snapshot'),/not_bound/)
+    await controls('bind')
+    await navigate('/restricted')
+    assert.match((await browser('snapshot')).text,/fixture-authorized/)
+    await controls('release')
+    await controls('bind','second')
+    await navigate('/restricted','second')
+    assert.match((await browser('snapshot',{},'second')).text,/fixture-denied/)
+    await controls('release','second')
+    console.log('L53 CDP restricted page, session isolation, React, navigation, stale references and pagination passed')
+    const {registerBrowserTool}=await import('../plugins/dsh-engine/workspace/browser.js')
+    const tools=new Map(),cleanup=[]
+    let bind
+    registerBrowserTool({effect:fn=>cleanup.push(fn()),connection:{requestHeaders:()=>({}),assertOutbound:host=>assert.equal(host,'127.0.0.1')},
+      tools:{register:decl=>tools.set(decl.name,decl)}},{dataDir:join(rig.root,'identity'),apiRoute:(_,__,fn)=>{bind=fn},
+      access:{authorizeRequest:async()=>({ok:true,authenticated:true,principalId:actor})},
+      team:{config:()=>null},defineTool:d=>d,json:v=>v,network:browserNetwork})
+    const manage=action=>bind(new Request(rig.base+'/browser',{method:'POST',body:JSON.stringify({threadId,action,persistent:true,origins:[webOrigin]})}))
+    const runPage=async(action,path='')=>JSON.parse((await tools.get('browser_action').execute({action,url:webOrigin+path},
+      {threadId,turnId,signal:new AbortController().signal})).content[0].text)
+    try{
+      await manage('bind')
+      await runPage('navigate','/seed')
+      actor='another'
+      await assert.rejects(runPage('snapshot'),/not_bound/)
+      await manage('bind')
+      await runPage('navigate','/restricted')
+      assert.match((await runPage('snapshot')).text,/fixture-denied/)
+      await manage('release')
+      actor='owner'
+      await manage('release')
+    }finally{for(const close of cleanup)await close()}
+    const selected='viz-legal-chart-master'
+    const api=(path,body)=>rig.api('/viz/'+path,body)
+    for(const skill of (await import('../plugins/dsh-engine/viz/upstream/viz/env.js')).skills){
+      if(skill!=='viz-legal-courseware-master')assert.ok(existsSync(resolveScript(skill).file))
+    }
+    const post=b=>rig.request('/viz/start',{threadId,skill:selected,confirmed:true,args:[],...b})
+    const begin=async(skill,script,args,more={})=>{
+      const value=await api('start',{threadId,confirmed:true,skill,script:'scripts/'+script,args,...more})
+      assert.ok(value.runId)
+      return value.runId
+    }
+    const status=id=>api('status?'+new URLSearchParams({threadId,runId:id}))
+    const finish=async id=>{
+      let job
+      await until(async()=>{job=await status(id);return job.status!=='running'},180000)
+      return job
+    }
+    const download=async(id,name)=>{
+      const params=new URLSearchParams({threadId,runId:id,name})
+      const res=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-viz/viz/artifact?'+params)
+      assert.equal(res.status,200,name)
+      const bytes=Buffer.from(await res.arrayBuffer())
+      const json=await api('artifact?encoding=base64&'+params)
+      assert.deepEqual(Buffer.from(json.contentBase64,'base64'),bytes)
+      return bytes
+    }
+    assert.equal((await post({confirmed:false})).status,403)
+    assert.equal((await post({cwd:'..'})).status,403)
+    assert.equal((await post({args:['../escape']})).status,400)
+    assert.match((await post({skill:'viz-legal-courseware-master'})).body.message,/not_installed/)
+    assert.equal((await post({skill:'viz-guide'})).status,403)
+    for(const script of ['../scripts/make.py','scripts/../../viz-chronicle-master/scripts/build_brief.py','scripts/build.js'])
+      assert.throws(()=>resolveScript(selected,script),/denied/)
+    sandboxMode='workspace-write'
+    assert.equal((await post({})).status,403)
+    sandboxMode='danger-full-access'
+    const doc=new JSZip()
+    const word='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    doc.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    const rel=(name,type)=>'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="'+name+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+type+'"/></Relationships>'
+    doc.file('_rels/.rels',rel('word/document.xml','officeDocument'))
+    doc.file('word/_rels/document.xml.rels',rel('styles.xml','styles'))
+    doc.file('word/document.xml','<w:document xmlns:w="'+word+'"><w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri"/></w:rPr><w:t>合成大事记</w:t></w:r></w:p></w:body></w:document>')
+    doc.file('word/styles.xml','<w:styles xmlns:w="'+word+'"><w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults></w:styles>')
+    writeFileSync(join(workspace,'输入.docx'),await doc.generateAsync({type:'nodebuffer'}))
+    for(const [skill,script,args,names] of [
+      [selected,'make.py',['@example:bar-filings.json','-o','图表'],['图表.svg','图表.pptx']],
+      ['viz-trial-confrontation-master','build_matrix.py',['@example:matrix-input.json','矩阵.xlsx'],['矩阵.xlsx']],
+      ['viz-fact-chronology-master','build_page.py',['@example:lending.base.json','-o','事实.html'],['事实.html']],
+      ['viz-chronicle-master','postprocess_docx.py',['@material:输入.docx','输出.docx'],['输出.docx']]]){
+      const id=await begin(skill,script,args)
+      assert.equal((await post({runId:id})).status,409)
+      const result=await finish(id)
+      assert.equal(result.status,'done',JSON.stringify(result).slice(-800))
+      assert.equal(result.exitCode,0)
+      assert.equal(result.scanLimited,false)
+      for(const name of names){
+        assert.ok(result.files.includes(name))
+        const bytes=await download(id,name)
+        if(name.endsWith('.svg'))assert.match(bytes.toString(),/<svg/)
+        else if(name.endsWith('.html'))assert.match(bytes.toString(),/<html/i)
+        else{
+          const zip=await JSZip.loadAsync(bytes,{checkCRC32:true})
+          const entry={pptx:'ppt/presentation.xml',xlsx:'xl/workbook.xml',docx:'word/document.xml'}[name.split('.').at(-1)]
+          assert.match(await zip.file(entry).async('string'),/</)
+        }
+      }
+      assert.equal((await rig.request('/viz/status?threadId=second&runId='+id)).status,404)
+      actor='another'
+      assert.equal((await rig.request('/viz/status?threadId='+threadId+'&runId='+id)).status,403)
+      actor='owner'
+      console.log('L53 authenticated viz outputs',names)
+    }
+
+    const fixtures=join(rig.root,'fixtures'),skillDir=join(fixtures,selected),scripts=join(skillDir,'scripts')
+    mkdirSync(skillDir,{recursive:true})
+    writeFileSync(join(skillDir,'SKILL.md'),'synthetic')
+    process.env.JUSCITE_SKILL_ROOTS=fixtures+delimiter+process.env.JUSCITE_SKILL_ROOTS
+    writeFileSync(join(workspace,'test.py'),'raise AssertionError()')
+    symlinkSync(workspace,scripts,'junction')
+    assert.throws(()=>resolveScript(selected,'scripts/test.py'),/denied/)
+    unlinkSync(scripts)
+    mkdirSync(scripts)
+    writeFileSync(join(scripts,'test.py'),[
+      'import sys, os, subprocess, time',
+      'from pathlib import Path',
+      'arg=sys.argv[1]',
+      'assert not os.getenv("LOCAL_FAKE_SECRET")',
+      'print(arg,flush=True)',
+      'Path("done.txt").write_text(arg,encoding="utf8")',
+      'import base64',
+      'Path("pixel.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))',
+      'if arg=="missing": import missing_fixture_53',
+      'if arg=="bad": sys.exit(7)',
+      'if arg=="sleep":',
+      '    child=subprocess.Popen([sys.executable,"-I","-c","import time;time.sleep(45)"],creationflags=subprocess.CREATE_NO_WINDOW)',
+      '    Path("child.pid").write_text(str(child.pid))',
+      '    time.sleep(45)'
+    ].join('\n'))
+    const params53={skill:selected,script:'scripts/test.py',args:[literal]}
+    for(const timeoutSeconds of [4,1801])assert.equal((await post({...params53,timeoutSeconds})).status,400)
+    const approved=tool('viz_run',params53)
+    await decide(gate,'L53-'+seq,'allow')
+    const answer=await approved
+    assert.equal(answer.status,'done',JSON.stringify(answer))
+    assert.equal(answer.stdoutTail.trim(),literal)
+    const pixel=await download(answer.runId,'pixel.png')
+    assert.equal(pixel.readUInt32BE(16),1)
+    assert.equal(pixel.readUInt32BE(20),1)
+    assert.deepEqual([...(await import('node:zlib')).inflateSync(pixel.subarray(41,52))],[1,0,255])
+    assert.equal((await tool('viz_status',{runId:answer.runId})).status,'done')
+    for(const arg of ['missing','bad']){
+      const id=await begin(selected,'test.py',[arg]),result=await finish(id)
+      assert.equal(result.status,'failed')
+      assert.match(result.error,arg==='missing'?/dependency_missing/:/script_failed/)
+      assert.equal((await download(id,'done.txt')).toString(),arg)
+    }
+    const check=join(workspace,'scan')
+    mkdirSync(join(check,'a/b/c/d/e/f'),{recursive:true})
+    writeFileSync(join(check,'old'),'old')
+    utimesSync(join(check,'old'),1,1)
+    assert.deepEqual(changedFiles(check,Date.now()).files,[])
+    writeFileSync(join(check,'old'),'overwritten')
+    writeFileSync(join(workspace,'unrelated.tmp'),'outside')
+    assert.deepEqual(changedFiles(check,Date.now()).files,['old'])
+    assert.equal(changedFiles(check,Date.now()).warning,'scan_limited')
+    const fsBuiltin=(await import('node:fs')).default,{syncBuiltinESMExports}=await import('node:module')
+    const open=fsBuiltin.opendirSync
+    let entries=0
+    try{
+      fsBuiltin.opendirSync=dir=>dir===check?{readSync:()=>++entries<=20002?{name:'.hidden'}:null,closeSync:()=>{}}:open(dir)
+      syncBuiltinESMExports()
+      assert.equal(changedFiles(check,Date.now()).warning,'scan_limited')
+      assert.equal(entries,20001)
+    }finally{fsBuiltin.opendirSync=open;syncBuiltinESMExports()}
+    const before=Date.now()
+    for(let i=0;i<65;i++)writeFileSync(join(check,'x'+i),'')
+    assert.equal(changedFiles(check,before).files.length,60)
+    for(const method of ['timeout','cancel','dispose']){
+      const id=await begin(selected,'test.py',['sleep'],{timeoutSeconds:method==='timeout'?5:30})
+      const file=join(workspace,'viz-runs',id,'child.pid')
+      await until(()=>existsSync(file)&&Number(readFileSync(file,'utf8'))>0,8000)
+      const pid=Number(readFileSync(file,'utf8'))
+      assert.ok(alive(pid))
+      if(method==='dispose'){
+        await rig.host.disposeAllAsync()
+        assert.ok(!rig.host.connectionFetchResolve('/api/juscite-viz/viz/start'))
+      }else{
+        if(method==='cancel')await api('cancel',{threadId,runId:id})
+        const record=await finish(id)
+        assert.equal(record.error,method==='timeout'?'viz_timeout':'viz_cancelled')
+        assert.equal(record.processTree,'terminated')
+      }
+      await until(()=>!alive(pid),4000)
+    }
+    console.log('L53 viz task scope, argv, failed artifacts, scan limits, process tree and release passed')
+
+
+  }finally{
+    try{await rig?.close()}
+    finally{
+      for(const [name,value] of old)if(value===undefined)delete process.env[name];else process.env[name]=value
+      globalThis.fetch=original;Socket.prototype.connect=connect;setGlobalDispatcher(dispatcher);await mock.close()
+      assert.equal(getGlobalDispatcher(),dispatcher)
+      assert.equal(globalThis.fetch,original)
+      assert.equal(Socket.prototype.connect,connect)
+      console.log('L53 restored')
+    }
+  }
+})

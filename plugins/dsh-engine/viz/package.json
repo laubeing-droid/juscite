@@ -16,6 +16,7 @@
     "index.js",
     "case-graph.js",
     "upstream/case-ref/",
+    "upstream/viz/",
     "client/src/",
     "timeline.js",
     "scene.js",

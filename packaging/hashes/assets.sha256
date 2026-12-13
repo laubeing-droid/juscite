@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8951 files, 366861582 bytes
+# 8951 files, 366862198 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -7827,7 +7827,7 @@ da0e10e5ddfe9ba4e84a063cfd19e6e53ce783c58789319768d996dab7c2aa88  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-fact-chronology-master/LICENSE.txt
 01691009b135b361f32d1f2ea9196f4ed59fcf925ad44b9c8a00216a3582ee7c  packaging/assets-src/skills/viz-fact-chronology-master/README.md
 e18d24c20978f55acca223ba19c4e7c1ad2d7c804e4ba2ac3ee7c33910217d0a  packaging/assets-src/skills/viz-fact-chronology-master/SKILL.md
-5a92411e78a8e701026b1de882b609b794d9ec663ce21b72b0d2cbad3daf4329  packaging/assets-src/skills/viz-fact-chronology-master/SOURCE.md
+ecf530b91e2bf819d1706f7f7da621af9ec447a9f3a94afb547bdec7e4f0b1e1  packaging/assets-src/skills/viz-fact-chronology-master/SOURCE.md
 c131f98fa339960dda2d31cf6eac47fca6eee42bae7bd2796da32180edbf18de  packaging/assets-src/skills/viz-fact-chronology-master/assets/FONTS-OFL.txt
 eefcade72839255f5670006d327a493c410e0892e2f720953b79f85dbd2ed278  packaging/assets-src/skills/viz-fact-chronology-master/assets/template.html
 40db39c18093729be03ad53c2d0ef26334e63dd7aa661cc5d0c361e796d86912  packaging/assets-src/skills/viz-fact-chronology-master/docs/adr/0001-board-not-deliverable.md
@@ -7844,8 +7844,8 @@ c89d2938a657f4f713fcae47ca6bd815b0e3aaaa0c753773308cee7acfc251b0  packaging/asse
 03bda409e595338d98aa185f20c27dc2217f5f796d3daf350397667781baf3df  packaging/assets-src/skills/viz-fact-chronology-master/examples/lending.base.json
 60c2859e696a86e13d71916bcc236a9a3fb373069012f323f13445607f9f907c  packaging/assets-src/skills/viz-fact-chronology-master/references/reading-guide.md
 dfe6a2cefb1ddbd6bb7d967ffa11c238e05a8a4e1fa1f6fcff00bbceeb60125b  packaging/assets-src/skills/viz-fact-chronology-master/references/schema.md
-813f9d7828edb3ebf4e6be25b28386ae478ad2914553217ed4da38cc5fffbd64  packaging/assets-src/skills/viz-fact-chronology-master/scripts/build_page.py
-5f0a1f84bb011e275e23d775ff283b613ac728498435e16513120dfbc919dece  packaging/assets-src/skills/viz-fact-chronology-master/scripts/check_base.py
+5a724b39e10a1c7eeedca0f7f61b7f87a2aade0f3447d5b5f555a8e69744648f  packaging/assets-src/skills/viz-fact-chronology-master/scripts/build_page.py
+7ad16018ddc68fb29a086bcc0e1c80e182300ac908e9e68541af8ee3f8982d57  packaging/assets-src/skills/viz-fact-chronology-master/scripts/check_base.py
 510dad17d4104448b5bd580443646f7856c21afb3284b16c946892cd1874d3f2  packaging/assets-src/skills/viz-fact-chronology-master/scripts/ingest.py
 c1643c57a4c1387b270c96df22323313644eaa99bf3937fbb11c29d345b3e346  packaging/assets-src/skills/viz-fact-chronology-master/scripts/make.py
 d05e21e43766f631d66b1ef45cedd99774893bca9704ddce733a8f11f3e92977  packaging/assets-src/skills/viz-fact-chronology-master/tests/baseline.json

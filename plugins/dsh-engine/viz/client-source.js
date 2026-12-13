@@ -21,6 +21,7 @@ import {case-ref} from './client/src/casegraph-host.tsx'
         h('form',{className:'jv-page',onSubmit:e=>{e.preventDefault();setClosed(null);setEntered(e.currentTarget.elements.caseId.value.trim())}},
           h('label',{className:'jv-field'},'案件编号',h('input',{name:'caseId',required:true,defaultValue:entered})),
           h('button',{type:'submit'},'打开本案可视化板')),
+      h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))
   }
   function LegacyVizPage() {
@@ -146,3 +147,75 @@ import {case-ref} from './client/src/casegraph-host.tsx'
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'case-visualization', id: 'case-visualization', scope: 'application', category: 'cases', label: '案件可视化', order: 60 }, props => h(VizPage,props))
   } }
+
+function AdvancedScripts({threadId}){
+  const examples=[
+    ['viz-legal-chart-master','图表','make.py',['@example:bar-filings.json','-o','图表']],
+    ['viz-fact-chronology-master','事实时间线','build_page.py',['@example:lending.base.json','-o','事实.html']],
+    ['viz-trial-confrontation-master','庭审矩阵','build_matrix.py',['@example:matrix-input.json','矩阵.xlsx']],
+    ['viz-chronicle-master','大事记','build_xlsx.py',['@material:渲染输入.json','母表.xlsx']],
+    ['viz-legal-relation-master','关系图','make.py',['--help']],
+    ['viz-litigation-visual-redraw','诉讼图件','render.py',['--help']],
+    ['viz-timeline-master','时间线','pipeline.py',['--help']],
+    ['viz-legal-courseware-master','课件（当前未随包）','make.py',[]]]
+  const [index,choose]=useState(0),[script,scriptName]=useState('make.py')
+  const [args,edit]=useState(JSON.stringify(examples[0][3],null,2)),[seconds,limit]=useState(300)
+  const [job,show]=useState(null),[busy,lock]=useState(false),[error,warn]=useState(''),[agreed,agree]=useState(false)
+  const key='juscite-viz-last:'+threadId
+  const query=runId=>new URLSearchParams({threadId,runId}).toString()
+  async function run(fn){
+    lock(true);warn('')
+    try{await fn()}catch(error){warn(error.message)}finally{lock(false)}
+  }
+  useEffect(()=>{
+    const runId=threadId&&localStorage.getItem(key)
+    if(runId)show({runId,status:'running'})
+  },[])
+  useEffect(()=>{
+    if(!job||job.status!=='running')return
+    let stop=false,timer
+    const poll=async()=>{
+      try{
+        const next=await api('viz/status?'+query(job.runId))
+        if(!stop){show(next);if(next.status==='running')timer=setTimeout(poll,650)}
+      }catch(error){if(!stop){warn(error.message);show({...job,status:'unknown'})}}
+    }
+    void poll()
+    return ()=>{stop=true;clearTimeout(timer)}
+  },[job?.runId,job?.status])
+  async function start(){
+    const result=await api('viz/start',{skill:examples[index][0],script:'scripts/'+script,args:JSON.parse(args),
+      threadId,confirmed:agreed,timeoutSeconds:Number(seconds)})
+    localStorage.setItem(key,result.runId)
+    show({runId:result.runId,status:'running'});agree(false)
+  }
+  async function download(name){
+    const data=await api('viz/artifact?encoding=base64&'+query(job.runId)+'&name='+encodeURIComponent(name))
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0))]))
+    const link=document.createElement('a')
+    link.href=url;link.download=name.split('/').at(-1);link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),2000)
+  }
+  const active=job?.status==='running'
+  return h('details',{className:'jv-page'},h('summary',null,'高级脚本 · 本机可视化'),
+    !threadId&&h('p',null,'请先选择已绑定工作区的对话。'),
+    h('fieldset',{disabled:busy||active||!threadId,onChange:()=>agree(false)},
+      h('label',null,'技能 ',h('select',{value:index,onChange:e=>{
+        const n=Number(e.target.value);choose(n);scriptName(examples[n][2]);edit(JSON.stringify(examples[n][3],null,2))
+      }},examples.map(([id,label],i)=>h('option',{key:id,value:i,disabled:i===7},label)))),
+      h('label',null,' 脚本 scripts/',h('input',{value:script,onChange:e=>scriptName(e.target.value)})),
+      h('p',null,'参数按 JSON 数组传递。@material: 后填本工作区内明确选定的相对路径，@example: 后填随包示例名。写出文件请用相对名。'),
+      h('textarea',{value:args,rows:5,style:{width:'100%'},'aria-label':'脚本参数',onChange:e=>edit(e.target.value)}),
+      h('label',null,'超时（秒）',h('input',{type:'number',min:5,max:1800,value:seconds,onChange:e=>limit(e.target.value)}))),
+    h('p',null,'输出目录为当前工作区的 viz-runs/任务编号。此操作没有操作系统级沙箱，程序可能访问其他目录。'),
+    h('label',null,h('input',{type:'checkbox',checked:agreed,disabled:busy||active,onChange:e=>agree(e.target.checked)}),'我已核对脚本和材料，允许本次执行'),
+    h('button',{disabled:!threadId||!agreed||busy||active,onClick:()=>run(start)},'运行选定脚本'),
+    job&&h('section',null,h('p',{role:'status'},job.runId,' · ',job.status,' · 退出码 ',job.exitCode??'未知',' ',job.error),
+      (active||job.status==='unknown')&&h('button',{disabled:busy,onClick:()=>run(async()=>show(await api('viz/cancel',{threadId,runId:job.runId})))},'取消任务'),
+      job.status==='unknown'&&h('button',{onClick:()=>show({...job,status:'running'})},'重新查询'),
+      h('pre',{style:{maxHeight:230,overflow:'auto'}},job.stdoutTail,job.stderrTail),
+      job.truncated&&'仅显示尾部日志。',job.scanLimited&&'扫描受限，可能尚有其他文件。',
+      job.files?.length>0&&h('p',null,job.status==='done'?'下载前请核对。':'任务未成功，以下文件可能不完整。'),
+      job.files?.map(name=>h('button',{key:name,onClick:()=>run(()=>download(name))},'下载 '+name))),
+    error&&h('p',{role:'alert'},error))
+}

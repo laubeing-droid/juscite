@@ -493,6 +493,8 @@ export function installSkillInstructionsPreview(args: Record<string, unknown>): 
  * 的回合行）；turn 不存在/不属于该线程/非 running = 具名拒绝（fail-closed
  * 同旧口径）。缺席时保持旧反查（stdio 回环面既有调用者零变化）。
  */
+export const PER_CALL_TOOLS: ReadonlySet<string> = new Set(['local_run','viz_run','browser_act']);
+
 export interface ToolApprovalInput {
   threadId: string;
   tool: string;
@@ -566,15 +568,17 @@ export async function askToolApproval(
 ): Promise<{ required: false } | { required: true; approvalId: string; decision: ApprovalOutcome }> {
   const turn = assertToolApprovalOwner(store, policy, input);
   const { toolPolicy } = input;
-  if (!ASKING_APPROVAL_POLICIES.has(policy)) return { required: false };
+  const perCall = PER_CALL_TOOLS.has(input.tool);
+  if (perCall && policy==='never') throw new RuntimeApiError('forbidden','explicit approval unavailable',403);
+  if (!perCall && !ASKING_APPROVAL_POLICIES.has(policy)) return { required: false };
   // auto tools skip the human park under on-request/suggest (original policy
   // semantics); untrusted keeps asking them (no session allow-list here)
-  if (toolPolicy === 'auto' && policy !== 'untrusted') return { required: false };
+  if (!perCall && toolPolicy === 'auto' && policy !== 'untrusted') return { required: false };
   // P03-W50（A0969）：scoped session/always grant 豁免——键=实际工具名（actualToolId，
   // 不跨工具身份）；session 授权按 (threadId, tool) 不跨线程；撤销后此查询落空回到
   // 现 policy 询问。带 changePreview 的调用永不豁免：预览必须本次具体决定，历史
   // grant 不允许跳过原件预览（policy 闭集与 park 面其余行为零改动）。
-  if (!carriesChangePreview(input.args) && gate.hasGrant(input.toolId ?? input.tool, turn.thread_id)) return { required: false };
+  if (!perCall && !carriesChangePreview(input.args) && gate.hasGrant(input.toolId ?? input.tool, turn.thread_id)) return { required: false };
   const args = input.args ?? {};
   const summary = `Run ${input.tool}(${Object.entries(args).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})${
     input.tool === 'install_skill' ? installSkillInstructionsPreview(args) : ''
