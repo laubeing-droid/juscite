@@ -66,6 +66,7 @@ import { createShelfService, mountShelfFace } from './shelf.js'
 // document_skill_execute；第四件 request_office_fallback 不属本票留在执行器）。
 import { registerDocTools, documentSkillExecute } from './tools.js'
 import { executeDocsReview, extractJudgment, registerReviewTools } from './review.js'
+import {mountPdfTools} from './pdf-tools.js'
 import { mountDocx, inspectDocxBoundary } from './docx.js'
 import { createStructuralProposalService } from './structural-proposals.js'
 import { mountDocumentOperations } from './document-operations.js'
@@ -2715,7 +2716,8 @@ export function apply(ctx, config) {
 
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
-  registerDocTools(ctx)
+  const pdfTools=mountPdfTools(ctx,{apiRoute,json,db,exportsDir:docs.exportRoot(),businessRequest})
+  registerDocTools(ctx,pdfTools)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
   apiRoute('/source-versions',['POST'],async request=>{

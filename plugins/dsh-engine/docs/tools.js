@@ -56,7 +56,7 @@ const OPERATIONS = {
     'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
-  pdf: new Set(['from-docx', 'native-export', 'refresh-toc']),
+  pdf: new Set(['inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc']),
   xlsx: new Set(['inspect', 'from-json', 'replace']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -1234,7 +1234,7 @@ async function markOfficeFallbackEligible(threadId, turnId, evidence) {
 
 /** document_skill_execute 完整实现（原语义逐段移植；workspace/turnId 由宿主
  * 注入 exec——上下文管线接线见 runtime mcp/call dsh 分支与 exec 扩展）。 */
-export async function documentSkillExecute(args, exec) {
+export async function documentSkillExecute(args, exec, pdfTools) {
   const kind = stringArg(args?.kind)
   const operation = stringArg(args?.operation)
   const workerArgs = stringArrayArg(args?.args)
@@ -1251,6 +1251,9 @@ export async function documentSkillExecute(args, exec) {
     return errorOutcome(`unsupported ${kind} operation: ${operation || '(empty)'}; supported operations: ${[...(OPERATIONS[kind] ?? [])].join(', ')}`)
   }
   if (!workerArgs) return errorOutcome('args must be a bounded string array')
+  if(kind==='pdf'&&!['from-docx','native-export','refresh-toc'].includes(operation)){
+    return pdfTools?pdfTools(args,exec):errorOutcome('PDF_ENGINE_UNAVAILABLE')
+  }
   if (content !== undefined && content.length > MAX_INLINE_CONTENT_CHARS) {
     return errorOutcome(`content exceeds ${MAX_INLINE_CONTENT_CHARS} characters`)
   }
@@ -1412,19 +1415,19 @@ export async function documentSkillExecute(args, exec) {
 // ---------------------------------------------------------------------------
 
 /** 三工具挂载（docs apply 调用一次）。 */
-export function registerDocTools(ctx) {
+export function registerDocTools(ctx,pdfTools) {
   ctx.tools.register(defineTool({
     name: 'document_skill_execute',
     description:
       'For drafting, use the existing legal document template selector before choosing template-fill or drafting from complete Markdown. ' +
-      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
+      "Create or edit Word/PDF/Excel files with Juscite's local document Skill instead of bash or Office MCP. Word uses docx/from-markdown: complete Markdown in content, outputPath=.docx. PDF from an existing Word file uses pdf/from-docx: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\"] and is rendered only by Juscite's bundled runtime/fonts, never by user-installed LibreOffice, Office, WPS, Acrobat, Preview, or system fonts. PDF/A-2b or tagged PDF uses pdf/native-export: args=[\"--input\",\"report.docx\",\"--output\",\"report.pdf\",\"--pdfa\",\"--tagged\"] and runs the machine's own LibreOffice (named unsupported when LibreOffice is absent); it never silently substitutes the bundled renderer; add \"--refresh-toc\" to refresh a stale table of contents on a temporary copy before the conversion (the source DOCX is never written). pdf/refresh-toc: args=[\"--input\",\"report.docx\",\"--output\",\"report-refreshed.docx\"] rewrites document indexes on a copy over UNO and returns the refreshed DOCX (LibreOffice required, named unsupported otherwise). New PPT/PPTX creation is intentionally unsupported here and must use the unified open-kimi-ppt Skill. content must be complete final source; never pass cache-hygiene text, previews, ellipses, omitted/truncated markers, or placeholders. Valid pairs: docx=inspect|normalize|page|replace|from-markdown|template-fill; pdf=from-docx|native-export|refresh-toc or inspect|images-to-pdf|decrypt|form-inspect|form-fill|merge|split|rotate|preview|overlay|compress using args=['--request', JSON.stringify({files:[{name:'relative.pdf'}],options:{}})]. Never send passwords. Decrypt requires user authorization from PDF tools for this file and thread. Form changes use options.changes=[{field_id,page,widget,value}]; xlsx=inspect|from-json|replace; pptx=inspect|replace; reference=inspect|apply; profile=profiles|apply; legacy=convert. Do not probe with help/list or search for another PDF/PPT tool.",
     parameters: {
       kind: { type: 'string', required: true, description: 'Worker family.', enum: ['docx', 'pdf', 'xlsx', 'pptx', 'reference', 'profile', 'legacy'] },
       operation: {
         type: 'string',
         required: true,
         description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
-        enum: ['inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
+        enum: ['images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
       },
       content: { type: 'string', description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.' },
       outputPath: { type: 'string', description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.' },
@@ -1433,7 +1436,7 @@ export function registerDocTools(ctx) {
     },
     policy: 'auto',
     execute: async (args, exec) => {
-      const outcome = await documentSkillExecute(args, exec)
+      const outcome = await documentSkillExecute(args, exec, pdfTools)
       return outcome.isError === true ? { ...outcome.output, isError: true } : outcome.output
     },
     presentCall: () => ({ card: 'generic', title: '文书 Skill 执行', kind: 'write' }),

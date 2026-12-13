@@ -573,6 +573,110 @@
           '核验结果（exact/fuzzy 分列）：exact ' + (verification.exact ? '✓ 原文命中' : '✗ 未命中') + ' · fuzzy ' + (verification.fuzzy ? '✓ 近似命中' : '✗ 未命中')
           + ' · ' + (verification.matched ? '通过当前校对规则' : '未通过当前校对规则'))))
   }
+  function PdfTools(){
+    const [files,setFiles]=useState([]),[result,setResult]=useState(),[fields,setFields]=useState([])
+    const [values,setValues]=useState({}),[request,setRequest]=useState(''),[error,setError]=useState('')
+    const [signed,setSigned]=useState(false),[confirm,setConfirm]=useState(false),[manual,setManual]=useState(false)
+    const [pages,setPages]=useState('1'),[angle,setAngle]=useState(90),[page,setPage]=useState(1)
+    const [box,setBox]=useState('30,30,180,24'),[text,setText]=useState(''),[thread,setThread]=useState('')
+    const [allowance,setAllowance]=useState('')
+    const secret=useRef(null),live=useRef(true),active=useRef('')
+    useEffect(()=>{live.current=true;return()=>{live.current=false;if(active.current)void api('pdf-tools/cancel',{requestId:active.current}).catch(e=>console.warn('PDF stop unavailable'))}},[])
+    function reset(next){
+      setFiles(next);setResult();setError('');setValues({});setFields([]);setConfirm(false);setSigned(false);setThread('')
+      if(secret.current)secret.current.value=''
+    }
+    function move(i,direction){
+      const next=files.slice();next.splice(i+direction,0,next.splice(i,1)[0]);reset(next);setManual(true)
+    }
+    async function run(op){
+      const requestId=crypto.randomUUID()
+      active.current=requestId;setRequest(requestId);setError('')
+      const passwords=secret.current.value?[secret.current.value]:[]
+      secret.current.value=''
+      const options={manualOrder:manual,confirmSignature:confirm}
+      if(op==='rotate'||op==='split'){options.pages=pages.split(/[,，]/).map(Number);options.angle=angle}
+      if(op==='form-fill')options.changes=Object.entries(values).map(([i,value])=>{
+        const {page,widget,field_id}=fields[i]
+        return {page,widget,field_id,value}
+      })
+      if(op==='preview'||op==='overlay'){
+        options.page=page
+        if(text)options.boxes=[{page,rect:box.split(/[,，]/).map(Number),text}]
+      }
+      const previewId=result?.previewId
+      setResult();setConfirm(false)
+      try{
+        const input=[]
+        for(const file of files){
+          if(file.size>32*1024*1024)throw Error('单件请控制在 32 MiB 以内。')
+          const data=new Uint8Array(await file.arrayBuffer())
+          let raw=''
+          for(let p=0;p<data.length;p+=32768)raw+=String.fromCharCode(...data.subarray(p,p+32768))
+          input.push({name:file.name,content:btoa(raw)})
+        }
+        if(!live.current||active.current!==requestId)return
+        const value=await api('pdf-tools/'+op,{files:input,passwords,options,previewId,requestId,
+          ...(op==='inspect'&&thread.trim()?{threadId:thread.trim(),allowTool:true}:{})})
+        if(!live.current)return
+        if(value.authorized)setAllowance(value.requestId)
+        setResult(value);setSigned(!!value.signed)
+        if(value.fields){setFields(value.fields);setValues({})}
+      }catch(e){
+        if(e.message.includes('PDF_SIGNATURE_CONFIRM_REQUIRED'))setSigned(true)
+        setError(e.message)
+      }finally{active.current='';setRequest('');setThread('')}
+    }
+    const button=(title,op,disabled=false)=>h('button',{type:'button',disabled:!files.length||disabled,onClick:()=>run(op)},title)
+    const change=(index,value)=>{
+      const copy={...values},f=fields[index]
+      if(f.type==='radio')for(const i in copy)if(fields[i].field_id===f.field_id)delete copy[i]
+      if(value===undefined)delete copy[index];else copy[index]=value
+      setValues(copy)
+    }
+    return h('details',{'aria-label':'PDF 工具',style:{flexShrink:0,minHeight:32,maxHeight:'60vh',overflow:'auto',marginBottom:12}},h('summary',null,'PDF 工具'),
+      h('fieldset',{disabled:!!request},h('legend',null,'在本机生成副本，原件保持不变'),
+        h('label',null,'选择 PDF 或图片',h('input',{type:'file',multiple:true,accept:'.pdf,.jpg,.jpeg,.png,.tif,.tiff,.webp,.bmp',
+          onChange:e=>{reset(Array.from(e.target.files));setManual(false);e.target.value=''}})),
+        h('ol',null,files.map((f,i)=>h('li',{key:i},f.name,
+          i>0&&h('button',{type:'button',onClick:()=>move(i,-1)},'上移'),
+          i<files.length-1&&h('button',{type:'button',onClick:()=>move(i,1)},'下移')))),
+        h('label',null,'本次口令',h('input',{ref:secret,type:'password',autoComplete:'off'})),
+        h('label',null,'仅检测时可填线程 ID，授权该线程在 60 秒内解锁本件一次',h('input',{value:thread,onChange:e=>setThread(e.target.value)})),
+        signed&&h('label',{role:'alert'},h('input',{type:'checkbox',checked:confirm,onChange:e=>setConfirm(e.target.checked)}),
+          '检测到签名。修改会影响签名有效性，衍生副本未验证签名。确认本次修改'),
+        h('div',{className:'jd-actions'},button('检测 PDF','inspect'),button('解锁副本','decrypt'),button('识别表单','form-inspect'),
+          button('图片转 PDF'+(manual?'（调整顺序）':'（自然排序）'),'images-to-pdf'),button('合并 PDF','merge'),button('压缩副本','compress')),
+        h('label',null,'提取或旋转页码（逗号分隔）',h('input',{value:pages,onChange:e=>setPages(e.target.value)})),
+        button('提取所选页','split'),h('select',{'aria-label':'顺时针角度',value:angle,onChange:e=>setAngle(Number(e.target.value))},[90,180,270].map(a=>h('option',{key:a,value:a},a+'°'))),button('旋转所选页','rotate'),
+        fields.map((f,i)=>h('p',{key:i},h('label',null,f.field_id+' · 第 '+f.page+' 页 · 控件 '+f.widget+' · '+f.rect.join(', '),
+          f.readOnly||f.value===undefined?h('span',null,'不可修改'):f.type==='text'?
+          h('input',{value:values[i]??f.value,onChange:e=>change(i,e.target.value)}):
+          h('select',{multiple:f.type==='multi',value:values[i]??(f.type==='multi'?[].concat(f.value):f.type==='radio'?'':f.value),
+            onChange:e=>change(i,f.type==='multi'?Array.from(e.target.selectedOptions,o=>o.value):e.target.value||undefined)},
+            f.type==='radio'&&h('option',{value:''},'不修改 · 当前 '+f.value),
+            [...f.options,...(f.type==='checkbox'?['Off']:[])].map(v=>h('option',{key:v,value:v},v)))),
+          Object.hasOwn(values,i)&&h('button',{type:'button',onClick:()=>change(i,undefined)},'撤回此值'))),
+        fields.length>0&&button('填写所改控件','form-fill',!Object.keys(values).length),
+        h('div',null,h('label',null,'预览页',h('input',{type:'number',min:1,value:page,onChange:e=>{setPage(Number(e.target.value));setResult()}})),
+          h('label',null,'从左上角起的 x,y,宽,高（pt）',h('input',{value:box,onChange:e=>{setBox(e.target.value);setResult()}})),
+          h('label',null,'叠写文字（留空只预览）',h('input',{value:text,onChange:e=>{setText(e.target.value);setResult()}})),
+          button('预览校验图','preview'),button('确认叠写','overlay',!result?.previewId))),
+      allowance&&h('button',{type:'button',onClick:async()=>{try{
+        await api('pdf-tools/cancel',{requestId:allowance,revoke:true})
+        setAllowance('');setResult()
+      }catch(e){setError(e.message)}}},'撤销上次线程解锁授权'),
+      request&&h('button',{type:'button',onClick:async()=>{try{await api('pdf-tools/cancel',{requestId:request})}catch(e){setError(e.message)}}},'停止 PDF 任务'),
+      error&&h('p',{role:'alert'},error),
+      result&&h('p',{role:'status'},'页数 '+result.page_count+(result.locked?' · 锁定':result.sourceEncrypted?' · 原件加密':'')+
+        (result.authorized?' · 已授权一次':'')+(result.signatureStatus==='modified_not_validated'?' · 修改后签名未经验证':'')+(result.status?' · '+result.status:'')),
+      result?.image&&h('img',{alt:'PDF 校验图',src:'data:image/png;base64,'+result.image,style:{maxWidth:'100%'}}),
+      result?.content&&h('button',{type:'button',onClick:()=>{
+        const a=document.createElement('a')
+        a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(result.content),c=>c.charCodeAt(0))],{type:'application/pdf'}))
+        a.download=result.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+      }},'下载 PDF 副本'))
+  }
   function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
@@ -2253,6 +2357,7 @@
       // AI 预览摘要区（生成中可取消/完成标「AI 生成·非事实认定」/无模型如实状态）、
       // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
       renderContextPanel({ busy, hasCurrent: !!current, form: contextForm, onForm: setContextForm, contexts, onMount: () => act(mountContextFile), onRemove: row => act(() => removeContextFile(row)) }),
+      h(PdfTools),
       renderPreviewPanel({ busy, hasCurrent: !!current, form: previewForm, onForm: setPreviewForm, preview, onGenerate: generatePreview, onCancel: cancelPreview }),
       renderSourceDocumentPanel({ busy, form: sourceForm, onForm: setSourceForm, result: sourceResult, verification: sourceVerification, onLoad: loadSourceDocument, onVerify: verifySourceQuote }),
       // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南

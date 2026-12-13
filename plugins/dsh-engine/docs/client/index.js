@@ -4609,6 +4609,221 @@ function renderSourceDocumentPanel({ busy, form, onForm, result, verification, o
     )
   );
 }
+function PdfTools() {
+  const [files, setFiles] = useState4([]), [result, setResult] = useState4(), [fields, setFields] = useState4([]);
+  const [values, setValues] = useState4({}), [request, setRequest] = useState4(""), [error, setError] = useState4("");
+  const [signed, setSigned] = useState4(false), [confirm2, setConfirm] = useState4(false), [manual, setManual] = useState4(false);
+  const [pages, setPages] = useState4("1"), [angle, setAngle] = useState4(90), [page, setPage] = useState4(1);
+  const [box, setBox] = useState4("30,30,180,24"), [text2, setText] = useState4(""), [thread, setThread] = useState4("");
+  const [allowance, setAllowance] = useState4("");
+  const secret = useRef3(null), live = useRef3(true), active = useRef3("");
+  useEffect3(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      if (active.current) void api("pdf-tools/cancel", { requestId: active.current }).catch((e) => console.warn("PDF stop unavailable"));
+    };
+  }, []);
+  function reset(next) {
+    setFiles(next);
+    setResult();
+    setError("");
+    setValues({});
+    setFields([]);
+    setConfirm(false);
+    setSigned(false);
+    setThread("");
+    if (secret.current) secret.current.value = "";
+  }
+  function move(i, direction) {
+    const next = files.slice();
+    next.splice(i + direction, 0, next.splice(i, 1)[0]);
+    reset(next);
+    setManual(true);
+  }
+  async function run(op) {
+    const requestId = crypto.randomUUID();
+    active.current = requestId;
+    setRequest(requestId);
+    setError("");
+    const passwords = secret.current.value ? [secret.current.value] : [];
+    secret.current.value = "";
+    const options = { manualOrder: manual, confirmSignature: confirm2 };
+    if (op === "rotate" || op === "split") {
+      options.pages = pages.split(/[,，]/).map(Number);
+      options.angle = angle;
+    }
+    if (op === "form-fill") options.changes = Object.entries(values).map(([i, value]) => {
+      const { page: page2, widget, field_id } = fields[i];
+      return { page: page2, widget, field_id, value };
+    });
+    if (op === "preview" || op === "overlay") {
+      options.page = page;
+      if (text2) options.boxes = [{ page, rect: box.split(/[,，]/).map(Number), text: text2 }];
+    }
+    const previewId = result?.previewId;
+    setResult();
+    setConfirm(false);
+    try {
+      const input = [];
+      for (const file of files) {
+        if (file.size > 32 * 1024 * 1024) throw Error("\u5355\u4EF6\u8BF7\u63A7\u5236\u5728 32 MiB \u4EE5\u5185\u3002");
+        const data = new Uint8Array(await file.arrayBuffer());
+        let raw = "";
+        for (let p2 = 0; p2 < data.length; p2 += 32768) raw += String.fromCharCode(...data.subarray(p2, p2 + 32768));
+        input.push({ name: file.name, content: btoa(raw) });
+      }
+      if (!live.current || active.current !== requestId) return;
+      const value = await api("pdf-tools/" + op, {
+        files: input,
+        passwords,
+        options,
+        previewId,
+        requestId,
+        ...op === "inspect" && thread.trim() ? { threadId: thread.trim(), allowTool: true } : {}
+      });
+      if (!live.current) return;
+      if (value.authorized) setAllowance(value.requestId);
+      setResult(value);
+      setSigned(!!value.signed);
+      if (value.fields) {
+        setFields(value.fields);
+        setValues({});
+      }
+    } catch (e) {
+      if (e.message.includes("PDF_SIGNATURE_CONFIRM_REQUIRED")) setSigned(true);
+      setError(e.message);
+    } finally {
+      active.current = "";
+      setRequest("");
+      setThread("");
+    }
+  }
+  const button3 = (title, op, disabled = false) => h4("button", { type: "button", disabled: !files.length || disabled, onClick: () => run(op) }, title);
+  const change = (index, value) => {
+    const copy = { ...values }, f = fields[index];
+    if (f.type === "radio") {
+      for (const i in copy) if (fields[i].field_id === f.field_id) delete copy[i];
+    }
+    if (value === void 0) delete copy[index];
+    else copy[index] = value;
+    setValues(copy);
+  };
+  return h4(
+    "details",
+    { "aria-label": "PDF \u5DE5\u5177", style: { flexShrink: 0, minHeight: 32, maxHeight: "60vh", overflow: "auto", marginBottom: 12 } },
+    h4("summary", null, "PDF \u5DE5\u5177"),
+    h4(
+      "fieldset",
+      { disabled: !!request },
+      h4("legend", null, "\u5728\u672C\u673A\u751F\u6210\u526F\u672C\uFF0C\u539F\u4EF6\u4FDD\u6301\u4E0D\u53D8"),
+      h4("label", null, "\u9009\u62E9 PDF \u6216\u56FE\u7247", h4("input", {
+        type: "file",
+        multiple: true,
+        accept: ".pdf,.jpg,.jpeg,.png,.tif,.tiff,.webp,.bmp",
+        onChange: (e) => {
+          reset(Array.from(e.target.files));
+          setManual(false);
+          e.target.value = "";
+        }
+      })),
+      h4("ol", null, files.map((f, i) => h4(
+        "li",
+        { key: i },
+        f.name,
+        i > 0 && h4("button", { type: "button", onClick: () => move(i, -1) }, "\u4E0A\u79FB"),
+        i < files.length - 1 && h4("button", { type: "button", onClick: () => move(i, 1) }, "\u4E0B\u79FB")
+      ))),
+      h4("label", null, "\u672C\u6B21\u53E3\u4EE4", h4("input", { ref: secret, type: "password", autoComplete: "off" })),
+      h4("label", null, "\u4EC5\u68C0\u6D4B\u65F6\u53EF\u586B\u7EBF\u7A0B ID\uFF0C\u6388\u6743\u8BE5\u7EBF\u7A0B\u5728 60 \u79D2\u5185\u89E3\u9501\u672C\u4EF6\u4E00\u6B21", h4("input", { value: thread, onChange: (e) => setThread(e.target.value) })),
+      signed && h4(
+        "label",
+        { role: "alert" },
+        h4("input", { type: "checkbox", checked: confirm2, onChange: (e) => setConfirm(e.target.checked) }),
+        "\u68C0\u6D4B\u5230\u7B7E\u540D\u3002\u4FEE\u6539\u4F1A\u5F71\u54CD\u7B7E\u540D\u6709\u6548\u6027\uFF0C\u884D\u751F\u526F\u672C\u672A\u9A8C\u8BC1\u7B7E\u540D\u3002\u786E\u8BA4\u672C\u6B21\u4FEE\u6539"
+      ),
+      h4(
+        "div",
+        { className: "jd-actions" },
+        button3("\u68C0\u6D4B PDF", "inspect"),
+        button3("\u89E3\u9501\u526F\u672C", "decrypt"),
+        button3("\u8BC6\u522B\u8868\u5355", "form-inspect"),
+        button3("\u56FE\u7247\u8F6C PDF" + (manual ? "\uFF08\u8C03\u6574\u987A\u5E8F\uFF09" : "\uFF08\u81EA\u7136\u6392\u5E8F\uFF09"), "images-to-pdf"),
+        button3("\u5408\u5E76 PDF", "merge"),
+        button3("\u538B\u7F29\u526F\u672C", "compress")
+      ),
+      h4("label", null, "\u63D0\u53D6\u6216\u65CB\u8F6C\u9875\u7801\uFF08\u9017\u53F7\u5206\u9694\uFF09", h4("input", { value: pages, onChange: (e) => setPages(e.target.value) })),
+      button3("\u63D0\u53D6\u6240\u9009\u9875", "split"),
+      h4("select", { "aria-label": "\u987A\u65F6\u9488\u89D2\u5EA6", value: angle, onChange: (e) => setAngle(Number(e.target.value)) }, [90, 180, 270].map((a) => h4("option", { key: a, value: a }, a + "\xB0"))),
+      button3("\u65CB\u8F6C\u6240\u9009\u9875", "rotate"),
+      fields.map((f, i) => h4(
+        "p",
+        { key: i },
+        h4(
+          "label",
+          null,
+          f.field_id + " \xB7 \u7B2C " + f.page + " \u9875 \xB7 \u63A7\u4EF6 " + f.widget + " \xB7 " + f.rect.join(", "),
+          f.readOnly || f.value === void 0 ? h4("span", null, "\u4E0D\u53EF\u4FEE\u6539") : f.type === "text" ? h4("input", { value: values[i] ?? f.value, onChange: (e) => change(i, e.target.value) }) : h4(
+            "select",
+            {
+              multiple: f.type === "multi",
+              value: values[i] ?? (f.type === "multi" ? [].concat(f.value) : f.type === "radio" ? "" : f.value),
+              onChange: (e) => change(i, f.type === "multi" ? Array.from(e.target.selectedOptions, (o) => o.value) : e.target.value || void 0)
+            },
+            f.type === "radio" && h4("option", { value: "" }, "\u4E0D\u4FEE\u6539 \xB7 \u5F53\u524D " + f.value),
+            [...f.options, ...f.type === "checkbox" ? ["Off"] : []].map((v) => h4("option", { key: v, value: v }, v))
+          )
+        ),
+        Object.hasOwn(values, i) && h4("button", { type: "button", onClick: () => change(i, void 0) }, "\u64A4\u56DE\u6B64\u503C")
+      )),
+      fields.length > 0 && button3("\u586B\u5199\u6240\u6539\u63A7\u4EF6", "form-fill", !Object.keys(values).length),
+      h4(
+        "div",
+        null,
+        h4("label", null, "\u9884\u89C8\u9875", h4("input", { type: "number", min: 1, value: page, onChange: (e) => {
+          setPage(Number(e.target.value));
+          setResult();
+        } })),
+        h4("label", null, "\u4ECE\u5DE6\u4E0A\u89D2\u8D77\u7684 x,y,\u5BBD,\u9AD8\uFF08pt\uFF09", h4("input", { value: box, onChange: (e) => {
+          setBox(e.target.value);
+          setResult();
+        } })),
+        h4("label", null, "\u53E0\u5199\u6587\u5B57\uFF08\u7559\u7A7A\u53EA\u9884\u89C8\uFF09", h4("input", { value: text2, onChange: (e) => {
+          setText(e.target.value);
+          setResult();
+        } })),
+        button3("\u9884\u89C8\u6821\u9A8C\u56FE", "preview"),
+        button3("\u786E\u8BA4\u53E0\u5199", "overlay", !result?.previewId)
+      )
+    ),
+    allowance && h4("button", { type: "button", onClick: async () => {
+      try {
+        await api("pdf-tools/cancel", { requestId: allowance, revoke: true });
+        setAllowance("");
+        setResult();
+      } catch (e) {
+        setError(e.message);
+      }
+    } }, "\u64A4\u9500\u4E0A\u6B21\u7EBF\u7A0B\u89E3\u9501\u6388\u6743"),
+    request && h4("button", { type: "button", onClick: async () => {
+      try {
+        await api("pdf-tools/cancel", { requestId: request });
+      } catch (e) {
+        setError(e.message);
+      }
+    } }, "\u505C\u6B62 PDF \u4EFB\u52A1"),
+    error && h4("p", { role: "alert" }, error),
+    result && h4("p", { role: "status" }, "\u9875\u6570 " + result.page_count + (result.locked ? " \xB7 \u9501\u5B9A" : result.sourceEncrypted ? " \xB7 \u539F\u4EF6\u52A0\u5BC6" : "") + (result.authorized ? " \xB7 \u5DF2\u6388\u6743\u4E00\u6B21" : "") + (result.signatureStatus === "modified_not_validated" ? " \xB7 \u4FEE\u6539\u540E\u7B7E\u540D\u672A\u7ECF\u9A8C\u8BC1" : "") + (result.status ? " \xB7 " + result.status : "")),
+    result?.image && h4("img", { alt: "PDF \u6821\u9A8C\u56FE", src: "data:image/png;base64," + result.image, style: { maxWidth: "100%" } }),
+    result?.content && h4("button", { type: "button", onClick: () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0))], { type: "application/pdf" }));
+      a.download = result.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+    } }, "\u4E0B\u8F7D PDF \u526F\u672C")
+  );
+}
 function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const caseId = navigationTarget?.caseId || "";
   const caseRef = useRef3(caseId);
@@ -6760,6 +6975,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     // AI 预览摘要区（生成中可取消/完成标「AI 生成·非事实认定」/无模型如实状态）、
     // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
     renderContextPanel({ busy, hasCurrent: !!current, form: contextForm, onForm: setContextForm, contexts, onMount: () => act(mountContextFile), onRemove: (row) => act(() => removeContextFile(row)) }),
+    h4(PdfTools),
     renderPreviewPanel({ busy, hasCurrent: !!current, form: previewForm, onForm: setPreviewForm, preview, onGenerate: generatePreview, onCancel: cancelPreview }),
     renderSourceDocumentPanel({ busy, form: sourceForm, onForm: setSourceForm, result: sourceResult, verification: sourceVerification, onLoad: loadSourceDocument, onVerify: verifySourceQuote }),
     // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南

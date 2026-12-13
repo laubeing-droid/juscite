@@ -5588,6 +5588,57 @@ function UploadItem({ item, retry, download: download2, cancel, apply, call: cal
     (item.readiness !== "deferred" || item.error === "material_memory_low") && (!changed || item.error === "material_config_changed") && item.error && h20("button", { type: "button", onClick: retry }, item.error === "material_config_changed" ? "\u6309\u65B0\u914D\u7F6E\u89E3\u6790" : "\u4EC5\u91CD\u8BD5\u5931\u8D25\u9636\u6BB5")
   );
 }
+function BatchDecrypt({ items, call: call3, refresh, disabled }) {
+  const [selected, setSelected] = (0, import_react14.useState)([]), [running, setRunning] = (0, import_react14.useState)(""), [summary, setSummary] = (0, import_react14.useState)(null), [error, setError] = (0, import_react14.useState)("");
+  const password = (0, import_react14.useRef)(null), confirmSignature = (0, import_react14.useRef)(null);
+  const pdfs = items.filter((f) => f.originalSaved && !f.derivedFrom && /\.pdf$/i.test(f.fileName));
+  if (!pdfs.length) return null;
+  async function start() {
+    const requestId = crypto.randomUUID();
+    setRunning(requestId);
+    setSummary(null);
+    setError("");
+    const passwords = password.current.value ? [password.current.value] : [];
+    password.current.value = "";
+    try {
+      const files = pdfs.filter((f) => selected.includes(f.itemId)).map((f) => ({ batchId: f.batchId, materialFid: f.itemId, sourceRevision: f.version }));
+      const consent = confirmSignature.current.checked;
+      confirmSignature.current.checked = false;
+      setSummary(await call3("/materials/jobs/pdf-decrypt", { files, passwords, requestId, confirmSignature: consent }));
+      await refresh();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setRunning("");
+    }
+  }
+  return h20(
+    "details",
+    null,
+    h20("summary", null, "\u6279\u91CF\u89E3\u9501/\u89E3\u5BC6"),
+    h20(
+      "fieldset",
+      { disabled: disabled || !!running },
+      h20("legend", null, "\u4EC5\u9009\u62E9\u6709\u6743\u5904\u7406\u7684\u539F\u4EF6\u3002\u6848\u5377\u526F\u672C\u5199\u5165\u672C\u6848\u76EE\u5F55\u5E76\u9001\u672C\u673A OCR\uFF0C\u4E2A\u4EBA\u6765\u4EF6\u526F\u672C\u8FDB\u5165\u672C\u673A\u89E3\u6790\u3002\u4FEE\u6539\u526F\u672C\u4F1A\u5F71\u54CD\u7B7E\u540D\u3002"),
+      pdfs.map((item) => h20("label", { key: item.itemId }, h20("input", {
+        type: "checkbox",
+        checked: selected.includes(item.itemId),
+        onChange: (e) => setSelected(e.target.checked ? [...selected, item.itemId] : selected.filter((i) => i !== item.itemId))
+      }), item.fileName + " \xB7 " + item.itemId.slice(0, 8))),
+      h20("label", null, h20("input", { type: "checkbox", ref: confirmSignature }), "\u82E5\u6709\u7B7E\u540D\uFF0C\u5DF2\u77E5\u4FEE\u6539\u540E\u5FC5\u987B\u91CD\u65B0\u9A8C\u8BC1\uFF0C\u786E\u8BA4\u7EE7\u7EED"),
+      h20("label", null, "\u672C\u6279\u53E3\u4EE4", h20("input", { type: "password", ref: password, autoComplete: "off" })),
+      h20("button", { type: "button", disabled: !selected.length, onClick: start }, "\u89E3\u9501\u6240\u9009\u526F\u672C")
+    ),
+    running && h20("button", { type: "button", onClick: () => call3("/materials/jobs/pdf-decrypt", { requestId: running, action: "cancel" }).catch((e) => setError(e.message)) }, "\u505C\u6B62\u89E3\u9501"),
+    error && h20("p", { role: "alert" }, error),
+    summary && h20(
+      "div",
+      null,
+      h20("p", { role: "status" }, (summary.status === "cancelled" ? "\u5DF2\u53D6\u6D88 \xB7 " : "") + "\u9501\u5B9A " + summary.locked + " \xB7 \u5DF2\u89E3\u9501 " + summary.unlocked + " \xB7 \u5931\u8D25 " + summary.failed + " \xB7 \u5F85 OCR " + summary.pendingOcr),
+      summary.results.map((row8, i) => h20("p", { key: i }, (pdfs.find((f) => f.itemId === row8.itemId)?.fileName || "\u6750\u6599") + " \xB7 " + row8.status + " " + (row8.error || row8.ocrId || row8.fid || "") + (row8.signatureStatus === "modified_not_validated" ? " \xB7 \u526F\u672C\u7B7E\u540D\u672A\u7ECF\u9A8C\u8BC1" : "")))
+    )
+  );
+}
 function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicker }) {
   const [items, setItems] = (0, import_react14.useState)([]), [target, setTarget] = (0, import_react14.useState)(caseId || ""), [message, setMessage] = (0, import_react14.useState)("");
   const [active, setActive] = (0, import_react14.useState)(false), [pending, setPending] = (0, import_react14.useState)(() => JSON.parse(localStorage.getItem(key) || "null"));
@@ -5751,6 +5802,7 @@ function IntakeUploads({ request: request6, disabled, onText, caseId, batchPicke
         remember(null);
       }) }, "\u53D6\u6D88\u4E0A\u4F20")
     ),
+    h20(BatchDecrypt, { items, call: call3, refresh, disabled: disabled || active }),
     message && h20("p", { role: "status" }, message),
     h20("ul", null, items.map((item) => {
       const ids = { itemId: item.itemId, batchId: item.batchId };

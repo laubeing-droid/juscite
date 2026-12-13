@@ -1816,13 +1816,16 @@ export function apply(ctx, config = {}) {
     if(!stat.isFile()||stat.size!==meta.totalSize||basename(source)!==meta.fileName||Math.trunc(stat.mtimeMs)!==meta.mtime)throw workspaceError('local_path_unavailable',403)
     return source
   }
-  const batches=createMaterialJobs({dataDir,authorize:authorizeUpload,localSource,settings:pageJobs.service.settings})
+  const batches=createMaterialJobs({dataDir,authorize:authorizeUpload,localSource,settings:pageJobs.service.settings,
+    authorizePdf:request=>materialVideo.ocrMedia.owner(request),
+    queuePdf:(request,caseId,name)=>ocr.start(request,{caseId,paths:[name],ocr:{engine:'local',priority:'background'}})})
   const uploads=createUploadJobs({dataDir,materials:batches,authorize:authorizeUpload,localSource})
   ctx.effect(()=>async()=>{await uploads.close();await batches.close()})
   for(const [path,handle]of Object.entries({
     '/uploads/start':uploads.createUploadSession,'/uploads/part':uploads.storeChunk,'/uploads/status':uploads.uploadStatus,
     '/uploads/complete':uploads.completeUpload,'/uploads/retry':uploads.retryFailedUpload,'/uploads/cancel':uploads.cancelUpload,
     '/uploads/local':uploads.local,'/materials/jobs/retry':batches.retryMaterialItem,'/materials/jobs/cancel':batches.cancel,
+    '/materials/jobs/pdf-decrypt':batches.decrypt,
     '/materials/jobs/watermark':batches.watermark,'/materials/jobs/original':batches.download,'/materials/jobs/list':(input,actor)=>({items:batches.list(input,actor)})
   }))apiRoute(path,['POST'],async request=>{
     try{
@@ -1830,7 +1833,7 @@ export function apply(ctx, config = {}) {
       const cookie=new Headers(ctx.connection.requestHeaders?.()??{}).get('cookie')||request.headers.get('cookie')
       const actor=cookie?createHash('sha256').update(cookie).digest('hex'):'local_single_user'
       const input=await request.json()
-      return json({ok:true,...await handle(input,actor)})
+      return json({ok:true,...await (handle===batches.decrypt?handle(input,actor,request):handle(input,actor))})
     }catch(error){
       const code=/^(?:upload|material|part|intake)_[a-z_]+$/.test(error.code)?error.code:
         error.workspaceStatus?'upload_forbidden':'upload_storage_failed'

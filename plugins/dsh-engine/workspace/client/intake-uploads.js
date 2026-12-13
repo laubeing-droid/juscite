@@ -55,6 +55,38 @@ export function UploadItem({item,retry,download,cancel,apply,call,refresh}){
     item.status==='pending'&&h('button',{type:'button',onClick:cancel},'取消解析'),
     (item.readiness!=='deferred'||item.error==='material_memory_low')&&(!changed||item.error==='material_config_changed')&&item.error&&h('button',{type:'button',onClick:retry},item.error==='material_config_changed'?'按新配置解析':'仅重试失败阶段'))
 }
+function BatchDecrypt({items,call,refresh,disabled}){
+  const [selected,setSelected]=useState([]),[running,setRunning]=useState(''),[summary,setSummary]=useState(null),[error,setError]=useState('')
+  const password=useRef(null),confirmSignature=useRef(null)
+  const pdfs=items.filter(f=>f.originalSaved&&!f.derivedFrom&&/\.pdf$/i.test(f.fileName))
+  if(!pdfs.length)return null
+  async function start(){
+    const requestId=crypto.randomUUID()
+    setRunning(requestId);setSummary(null);setError('')
+    const passwords=password.current.value?[password.current.value]:[]
+    password.current.value=''
+    try{
+      const files=pdfs.filter(f=>selected.includes(f.itemId)).map(f=>({batchId:f.batchId,materialFid:f.itemId,sourceRevision:f.version}))
+      const consent=confirmSignature.current.checked
+      confirmSignature.current.checked=false
+      setSummary(await call('/materials/jobs/pdf-decrypt',{files,passwords,requestId,confirmSignature:consent}))
+      await refresh()
+    }catch(e){setError(e.message)}finally{setRunning('')}
+  }
+  return h('details',null,h('summary',null,'批量解锁/解密'),
+    h('fieldset',{disabled:disabled||!!running},
+      h('legend',null,'仅选择有权处理的原件。案卷副本写入本案目录并送本机 OCR，个人来件副本进入本机解析。修改副本会影响签名。'),
+      pdfs.map(item=>h('label',{key:item.itemId},h('input',{type:'checkbox',checked:selected.includes(item.itemId),
+        onChange:e=>setSelected(e.target.checked?[...selected,item.itemId]:selected.filter(i=>i!==item.itemId))}),item.fileName+' · '+item.itemId.slice(0,8))),
+      h('label',null,h('input',{type:'checkbox',ref:confirmSignature}),'若有签名，已知修改后必须重新验证，确认继续'),
+      h('label',null,'本批口令',h('input',{type:'password',ref:password,autoComplete:'off'})),
+      h('button',{type:'button',disabled:!selected.length,onClick:start},'解锁所选副本')),
+    running&&h('button',{type:'button',onClick:()=>call('/materials/jobs/pdf-decrypt',{requestId:running,action:'cancel'}).catch(e=>setError(e.message))},'停止解锁'),
+    error&&h('p',{role:'alert'},error),
+    summary&&h('div',null,h('p',{role:'status'},(summary.status==='cancelled'?'已取消 · ':'')+'锁定 '+summary.locked+' · 已解锁 '+summary.unlocked+' · 失败 '+summary.failed+' · 待 OCR '+summary.pendingOcr),
+      summary.results.map((row,i)=>h('p',{key:i},(pdfs.find(f=>f.itemId===row.itemId)?.fileName||'材料')+' · '+row.status+' '+(row.error||row.ocrId||row.fid||'')+(row.signatureStatus==='modified_not_validated'?' · 副本签名未经验证':'')))))
+}
+
 export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
   const [items,setItems]=useState([]),[target,setTarget]=useState(caseId||''),[message,setMessage]=useState('')
   const [active,setActive]=useState(false),[pending,setPending]=useState(()=>JSON.parse(localStorage.getItem(key)||'null'))
@@ -170,6 +202,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
         await call('/uploads/cancel',payload(pending))
         remember(null)
       })},'取消上传')),
+    h(BatchDecrypt,{items,call,refresh,disabled:disabled||active}),
     message&&h('p',{role:'status'},message),
     h('ul',null,items.map(item=>{
       const ids={itemId:item.itemId,batchId:item.batchId}

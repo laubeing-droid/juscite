@@ -1400,13 +1400,29 @@ export function mountParseSettingsRoutes({service,route,keychain}) {
   })
 }
 
+import {dirname} from 'node:path'
+import {pathToFileURL} from 'node:url'
+async function pdfRunner(){
+  const executable=dirname(process.execPath)
+  const packaged=basename(executable)==='node-runtime'?dirname(executable):join(executable,'resources')
+  const candidates=[packaged]
+  if(basename(executable)!=='node-runtime'&&!existsSync(join(packaged,'app.asar'))){
+    if(process.env.JUSCITE_OFFICE_PYTHON)candidates.push(resolve(process.env.JUSCITE_OFFICE_PYTHON,'../../..'))
+    for(let dir=import.meta.dirname;dir&&dir!==dirname(dir);dir=dirname(dir))candidates.push(join(dir,'packaging/assets-src'))
+  }
+  for(const dir of candidates){
+    const file=join(dir,'skills/legal_document_formatting/scripts/pdf-bridge.mjs')
+    if(existsSync(file))return (await import(pathToFileURL(file).href)).runPdf
+  }
+  throw Object.assign(new Error('PDF_ENGINE_UNAVAILABLE'),{code:'PDF_ENGINE_UNAVAILABLE'})
+}
 import {randomUUID} from 'node:crypto'
 import {createReadStream,lstatSync,rmSync} from 'node:fs'
 import {open as openMaterial} from 'node:fs/promises'
 import {atomicJson as storeMaterial} from './research-record.js'
 import {doc-worker_EXTRACTOR_VERSION} from './extract.mjs'
 
-export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>parseDefaults}) {
+export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>parseDefaults,authorizePdf,queuePdf}) {
   const configFor=item=>({...resolveParserOptions(item.fileName,settings()),model:'none'})
   const root=join(dataDir,'material-jobs'),jobs=new Map()
   mkdirSync(root,{recursive:true})
@@ -1556,6 +1572,89 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
     active.controller.abort()
     return visible(await active.task)
   }
+  const unlocking=new Map()
+  async function decrypt(input,owner,request){
+    if(!/^[A-Za-z0-9_-]{8,100}$/.test(input.requestId||''))fail('material_request_invalid','请提供请求编号')
+    const key=owner+':'+input.requestId
+    if(input.action==='cancel'){
+      const entry=unlocking.get(key)
+      if(!entry)fail('material_not_running','没有正在解密的批次',409)
+      entry.controller.abort()
+      return entry.task
+    }
+    if(unlocking.has(key)||unlocking.size>=3)fail('material_busy','已有解密作业',409)
+    const {files,passwords=[]}=input
+    if(!Array.isArray(files)||!files.length||files.length>100||!Array.isArray(passwords)||
+      passwords.length>16||passwords.some(p=>typeof p!=='string'||p.length>512))
+      fail('material_request_invalid','请核对批次与密码输入')
+    const controller=new AbortController()
+    const signal=AbortSignal.any([request.signal,controller.signal])
+    const task=(async()=>{
+      const results=[],verified=[]
+      for(const file of files){
+        if(signal.aborted)break
+        const row={itemId:file?.itemId}
+        results.push(row)
+        try{
+          await authorizePdf(request)
+          const {item,b}=get({...file,itemId:file.materialFid??file.itemId},owner)
+          row.itemId=item.itemId
+          if(item.version!==file.sourceRevision)versionChanged()
+          if(!/\.pdf$/i.test(item.fileName)||item.size>MAX_MATERIAL_BYTES)fail('material_format_invalid','请选择可处理的 PDF')
+          await verify(b,item,signal)
+          const run=await pdfRunner()
+          if(file.passwords!==undefined&&(!Array.isArray(file.passwords)||file.passwords.length>8))fail('material_request_invalid','密码列表格式无效')
+          const candidates=[...new Set([...(file.passwords??[]),...passwords,...verified])]
+          const {info,bytes}=await run('decrypt',[{name:item.fileName,bytes:readFileSync(original(b,item))}],{passwords:candidates,confirmSignature:input.confirmSignature===true},signal)
+          if(!info.sourceEncrypted){row.status='not_encrypted';continue}
+          await authorizePdf(request)
+          await verify(b,item,signal)
+          const current=read(b.batchId,owner)
+          if(current.items.find(r=>r.itemId===item.itemId)?.version!==item.version)versionChanged()
+          signal.throwIfAborted()
+          const id=randomUUID(),fileName='解锁-'+id+'.pdf'
+          const derived={itemId:id,materialId:id,materialFid:id,fileName,size:bytes.length,mtime:Date.now(),version:info.resultRevision,
+            operation:'pdf-decrypt',sourceRevision:item.version,derivedFrom:item.itemId,pageCount:info.page_count,hasToc:info.has_toc,
+            status:'saved',phase:'saved',originalSaved:true,readiness:'outstanding',preview:unavailable}
+          const folderFile=original(b,derived)
+          const caseFile=b.target==='intake'?null:join(current.location,fileName)
+          writeFileSync(folderFile,bytes,{flag:'wx'})
+          let created=false
+          try{
+            if(caseFile){writeFileSync(caseFile,bytes,{flag:'wx'});created=true}
+            current.items.push(derived)
+            saveBatch(current)
+          }catch(error){
+            if(created)rmSync(caseFile,{force:true})
+            rmSync(folderFile,{force:true})
+            throw error
+          }
+          if(verified.length<8&&info.passwordIndex>=0&&!verified.includes(candidates[info.passwordIndex]))verified.push(candidates[info.passwordIndex])
+          Object.assign(row,{status:'unlocked',derivedFrom:item.itemId,sourceRevision:item.version,fid:id,version:derived.version,
+            signatureStatus:info.signatureStatus,sourceEncrypted:true,resultEncrypted:false,page_count:info.page_count,has_toc:info.has_toc})
+          if(caseFile){
+            const job=await queuePdf(request,b.target,fileName)
+            row.ocrId=job.id
+            put(b,derived,{ocrId:job.id})
+          }else{
+            enqueue(b,derived,configFor(derived)).catch(error=>{
+              if(error.code!=='material_version_changed')jobs.set(id,{error:'material_storage_failed'})
+            })
+          }
+          row.pendingOcr=true
+        }catch(error){
+          if(signal.aborted){row.status??='cancelled';break}
+          row.error=/^(?:PDF_[A-Z_]+|PASSWORD_REQUIRED|material_[a-z_]+|ocr_[a-z_]+)$/.test(error.code)?error.code:'PDF_DECRYPT_FAILED'
+          row.status??=row.error==='PASSWORD_REQUIRED'?'locked':'failed'
+        }
+      }
+      return {status:signal.aborted?'cancelled':'completed',results,locked:results.filter(r=>r.status==='locked').length,
+        unlocked:results.filter(r=>r.status==='unlocked').length,failed:results.filter(r=>r.status==='failed').length,
+        pendingOcr:results.filter(r=>r.pendingOcr).length}
+    })()
+    unlocking.set(key,{controller,task})
+    try{return await task}finally{unlocking.delete(key)}
+  }
   const pendingMarks=new Map(),previews=new Map()
   async function watermark(input,owner){
     const {b,item}=get(input,owner)
@@ -1660,9 +1759,9 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       return visible(item)
     })
   }
-  return {preview,batch,save,retryMaterialItem,cancel,download,watermark,list,async close(){
+  return {preview,batch,save,retryMaterialItem,cancel,download,watermark,decrypt,list,async close(){
     previews.clear()
-    const running=[...jobs.values(),...pendingMarks.values()]
+    const running=[...jobs.values(),...pendingMarks.values(),...unlocking.values()]
     for(const entry of running)entry.controller?.abort()
     await Promise.allSettled(running.map(entry=>entry.task))
   }}

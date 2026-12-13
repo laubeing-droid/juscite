@@ -166,3 +166,9 @@ esign docxtopdf.js（AGPL-3.0，复制适配）的转写落点在插件侧
 A0383 的 scripts/bank_transactions.py 适配 vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370 的 app/documents/bank_transactions.py（24–180 行），MIT 原文见 upstream/vendor-registry/LICENSE.txt。保留列映射和 CSV 解析逻辑，改为逐表物理行、借贷视角、日期及分币校验，接入 xlsx_worker.py 的 bank-import。未引入独立账本。
 
 A0250 的 scripts/pdf_worker.py 新增 reconcile-sort。行为参照 element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596 的 backend/apps/finance_doc_sorting/api、README.md 3、9 行及 services/{classifier,reconciler,exporter}.py。该仓许可有附加条款，未复制实现和资产。
+
+## P01-W09 · 材料 PDF 页级操作与口令隔离
+
+- JS 的入口为 docs/pdf-tools.js、docs/index.js、docs/tools.js、docs/client/docs-client.js 与 workspace/material-jobs.js、workspace/index.js、workspace/client/intake-uploads.js。实际统一由随包 legal_document_formatting/scripts/pdf-bridge.mjs 调用同目录 pdf_worker.py。复用本品当前文书工具、W07 原件台账和 W60 本机 OCR 服务。
+- A0687/A0688/A0955 参考desktop-helpers阅卷 1.1.13 的 pdf_worker.py 行为，G039 按doc-heuristics 0.3.24 的独立目录、密码失败语义重做，前两仓许可 NONE。A0944 仅据 cn-doc 0.3.17 的专有脚本 extract_form_field_info.py 与 fill_fillable_fields.py 所对应的功能要求独立实现。无源代码、附带文档、模型或许可文本从这三仓迁入，没有重授许可。
+- 独立实现使用随包 pypdf 6.11.0、cryptography 50.0.2、Pillow 12.3.0、ReportLab 4.5.1、pypdfium2 5.15.2 和 Noto Serif SC。许可沿用 Office 运行时各 dist-info 的 LICENSE、licenses/ 及 office-fonts/OFL.txt。pypdf + cryptography 离线装配由 P01-W02 接入，版本与许可随其装配，不另行复制、升级或引入 PyMuPDF。交互表单外观流的公开 API 预查见 https://github.com/pikepdf/pikepdf/blob/main/docs/api/form.md ，本包未使用 pikepdf。

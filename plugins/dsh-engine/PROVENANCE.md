@@ -4015,3 +4015,9 @@ Juscite 独立实现。runtime/src/attachments 在鉴权后按附件及提取版
 ### P01-W02 · A1060
 仅复用随包 packaging/assets-src/anonymizer-runtime/python/lcc/contract_sensitive_detector.py 的 WordBox、Block、_build_from_pdfplumber、extract_pdf、build_report 和 contract_redactor.py 的 PdfRedactor。LegalTech CC v1.4.1 既有取材记录在同目录 SOURCE.md。MIT，Copyright (c) 2026 whatcccup，保留 LICENSE.txt 原文，核得 SHA-256 7f89c91796da1dd007ab42ae8909390894d24a5a72889712cc90deb492c79dcc。核对 vendor 的检测器和许可一致。没有改动上述原件，未新增第三方源码。公开接口参考 https://github.com/jsvine/pdfplumber 。
 Juscite 在既有 packages/engine/lib/batch.mjs、python/lcc_bridge.py 接入 PDF 候选报告和缺框/需 OCR 提示，dsh-bundle/vendor 保持相同字节。OCR 复验沿用 workspace/intake-document.js 的本机 pdfPageRecognizer，未将识别文本伪装成原生坐标。Office 两库及其依赖的轮包与许可由同包主审登记。
+
+## P01-W09 · 材料 PDF 页级操作与口令隔离
+
+- JS 的入口为 docs/pdf-tools.js、docs/index.js、docs/tools.js、docs/client/docs-client.js 与 workspace/material-jobs.js、workspace/index.js、workspace/client/intake-uploads.js。实际统一由随包 legal_document_formatting/scripts/pdf-bridge.mjs 调用同目录 pdf_worker.py。复用本品当前文书工具、W07 原件台账和 W60 本机 OCR 服务。
+- A0687/A0688/A0955 参考desktop-helpers阅卷 1.1.13 的 pdf_worker.py 行为，G039 按doc-heuristics 0.3.24 的独立目录、密码失败语义重做，前两仓许可 NONE。A0944 仅据 cn-doc 0.3.17 的专有脚本 extract_form_field_info.py 与 fill_fillable_fields.py 所对应的功能要求独立实现。无源代码、附带文档、模型或许可文本从这三仓迁入，没有重授许可。
+- 独立实现使用随包 pypdf 6.11.0、cryptography 50.0.2、Pillow 12.3.0、ReportLab 4.5.1、pypdfium2 5.15.2 和 Noto Serif SC。许可沿用 Office 运行时各 dist-info 的 LICENSE、licenses/ 及 office-fonts/OFL.txt。pypdf + cryptography 离线装配由 P01-W02 接入，版本与许可随其装配，不另行复制、升级或引入 PyMuPDF。交互表单外观流的公开 API 预查见 https://github.com/pikepdf/pikepdf/blob/main/docs/api/form.md ，本包未使用 pikepdf。

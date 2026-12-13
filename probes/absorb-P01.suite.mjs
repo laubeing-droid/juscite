@@ -6794,3 +6794,345 @@ for source,item in [(sys.argv[2],hit),(sys.argv[4],occ[0])]:
   await rig.close()
  }
 })
+
+section('P01-W09','PDF 页级工具与口令安全',async()=>{
+ const {absorbRig}=await import('./absorb-rig.mjs')
+ const {default:assert}=await import('node:assert/strict')
+ const {createHash,randomUUID}=await import('node:crypto')
+ const {join,dirname}=await import('node:path')
+ const {readFileSync,writeFileSync,existsSync,mkdirSync,readdirSync}=await import('node:fs')
+ const {createRequire}=await import('node:module')
+ const {spawnSync}=await import('node:child_process')
+ const {setTimeout:wait}=await import('node:timers/promises')
+ const {DatabaseSync}=await import('node:sqlite')
+ const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+ const old=process.env.JUSCITE_CASES_DB
+ let currentWorkspace
+ const rig=await absorbRig({domain:'docs',plugins:['docs','workspace','cases'],extra(req,res,url){
+   if(!['/v1/threads/pdf09','/v1/threads/different'].includes(url.pathname))return false
+   res.end(JSON.stringify({id:url.pathname.split('/').at(-1),workspace:currentWorkspace}));return true
+ }})
+ try{
+  const root=join(rig.root,'fixtures')
+  currentWorkspace=root
+  const py=officeRuntime().python
+  function python(program){
+    const r=spawnSync(py,['-I','-B','-X','utf8','-c',program,root],{encoding:'utf8',timeout:90000,windowsHide:true})
+    assert.equal(r.status,0,r.stderr);return r.stdout
+  }
+  python("from pathlib import Path\nimport sys,io,json,hashlib\nfrom pypdf import PdfReader,PdfWriter\nfrom pypdf.generic import (ArrayObject as Arr,NameObject as N,TextStringObject as S,DictionaryObject as D,NumberObject as Num,RectangleObject as Rect)\nfrom reportlab.pdfgen.canvas import Canvas\nfrom reportlab.pdfbase import pdfmetrics\nfrom reportlab.pdfbase.ttfonts import TTFont\nfrom PIL import Image\npath=Path(sys.argv[1])\npath.mkdir(exist_ok=True)\npdfmetrics.registerFont(TTFont(\"Synth\",str(Path(sys.executable).resolve().parents[2]/\"office-fonts/NotoSerifSC-Regular.ttf\")))\nstream=io.BytesIO()\nc=Canvas(stream,pagesize=(360,480))\nfor i in range(3):\n c.setFont(\"Synth\",20);c.drawString(10,360,\"合成中文案卷 第%d页\"%(i+1));c.showPage()\nc.save()\nfor name,pwd in [('plain',None),('first','proof349'),('second','proof349'),('third','other777'),('empty','')]:\n doc=PdfWriter(clone_from=PdfReader(stream))\n doc.add_outline_item('目录甲',0)\n if pwd is not None:doc.encrypt(pwd,owner_password='owner'+name,algorithm=\"AES-256\")\n doc.write(path/(name+'.pdf'))\nfor i in range(1,11):\n rgba=i%2\n pic=Image.new(\"RGBA\" if rgba else \"RGB\",(400,150) if rgba else (180,360),(0,0,0,0) if rgba else \"red\")\n pic.paste(\"green\",(20,20,100,110))\n pic.save(path/(\"图片 \"+str(i)+(\".png\" if rgba else \".jpg\")))\ns=io.BytesIO()\nc=Canvas(s,pagesize=(350,500))\nfor i in range(2):\n c.drawString(30,470,\"form\")\n c.acroForm.textfield(name=\"customer\",x=30,y=375,width=200,height=32,value=\"old\")\n if i==0:\n  c.acroForm.checkbox(name=\"ordered\",x=30,y=310,checked=False)\n  c.acroForm.radio(name=\"choice\",value=\"red\",selected=True,x=30,y=230)\n  c.acroForm.radio(name=\"choice\",value=\"blue\",selected=False,x=100,y=230)\n  c.acroForm.listbox(name=\"languages\",options=[\"CN\",\"EN\",\"FR\"],value=[\"EN\"],x=30,y=120,width=170,height=55,fieldFlags=\"multiSelect\")\n c.showPage()\nc.save()\ndoc=PdfWriter(clone_from=PdfReader(s))\nfields=doc.root_object[\"/AcroForm\"][\"/Fields\"]\nkids=Arr([p[\"/Annots\"][0] for p in doc.pages])\nshared=D({N(\"/T\"):S(\"person\"),N(\"/FT\"):N(\"/Tx\"),N(\"/V\"):S(\"old\"),N(\"/Kids\"):kids})\nref=doc._add_object(shared)\nfor kid in kids:\n fields.remove(kid)\n o=kid.get_object();o[N(\"/Parent\")]=ref\n for k in [\"/T\",\"/V\",\"/FT\"]:o.pop(k,None)\nfields.append(ref)\ndoc.write(path/'form.pdf')\nsig=D({N(\"/T\"):S(\"signature\"),N(\"/Subtype\"):N(\"/Widget\"),N(\"/FT\"):N(\"/Sig\"),N(\"/Rect\"):Rect([30,10,100,20]),N(\"/V\"):D({N(\"/Type\"):N(\"/Sig\")})})\nr=doc._add_object(sig);fields.append(r);doc.pages[0][\"/Annots\"].append(r)\ndoc.write(path/'signed.pdf')\n(path/'bad.pdf').write_bytes(b\"%PDF-BAD\")\n")
+  const bytes=name=>readFileSync(join(root,name))
+  const file=name=>({name,content:bytes(name).toString('base64')})
+  const hash=buf=>createHash('sha256').update(buf).digest('hex')
+  const originals=new Map(readdirSync(root).map(n=>[n,hash(bytes(n))]))
+  const keys=['proof349'],locked=file('first.pdf'),plain=file('plain.pdf'),form=file('form.pdf'),signed=file('signed.pdf')
+  const http=async(op,files,extra={})=>rig.request('/pdf-tools/'+op,{files,requestId:randomUUID(),...extra})
+  const run=async(op,files,extra={})=>{
+   const result=await http(op,files,extra)
+   assert.equal(result.status,200,op+': '+(result.body.error?.message||result.body.error||result.body.code))
+   assert.equal(result.body.ok,true)
+   assert.ok(!JSON.stringify(result.body).includes(keys[0]))
+   return result.body
+  }
+  const error=async(op,files,extra,code)=>{
+    const r=await http(op,files,extra)
+    assert.ok(r.status>=400,op)
+    assert.equal(r.body.error?.message??r.body.error,code)
+  }
+  const inspect=await run('inspect',[locked])
+  assert.equal(inspect.encrypted,true);assert.equal(inspect.page_count,0)
+  assert.equal(inspect.sha256,hash(bytes('first.pdf')))
+  const open=await run('inspect',[locked],{passwords:keys})
+  assert.equal(open.page_count,3);assert.ok(open.encrypted&&open.has_toc)
+  const clear=await run('inspect',[plain])
+  assert.ok(!clear.encrypted&&clear.has_toc);assert.equal(clear.size,bytes(plain.name).length)
+  await error('inspect',[file('bad.pdf')],{},'PDF_INSPECT_FAILED')
+  await error('decrypt',[file('bad.pdf')],{},'PDF_DECRYPT_FAILED')
+  await error('decrypt',[locked],{passwords:['bad']},'PASSWORD_REQUIRED')
+  assert.equal((await run('decrypt',[file('empty.pdf')])).page_count,3)
+  const copies=await Promise.all([0,1].map(()=>run('decrypt',[locked],{passwords:['bad',...keys]})))
+  assert.notEqual(copies[0].fid,copies[1].fid)
+  for(const copy of copies){
+    assert.equal(copy.derivedFrom[0].materialId,inspect.sha256)
+    assert.ok(copy.sourceEncrypted&&!copy.resultEncrypted&&copy.has_toc&&copy.content!==locked.content)
+    assert.equal(hash(Buffer.from(copy.content,'base64')),copy.resultRevision)
+  }
+  assert.equal((await run('inspect',[copies[0]])).page_count,3)
+  console.log('PASS inspect/decrypt, protected+empty+wrong password, independent descendants')
+  const list=(await run('form-inspect',[form])).fields
+  assert.deepEqual(list.filter(f=>f.field_id==='person').map(f=>f.page),[1,2])
+  assert.ok(list.every(f=>f.rect.length===4))
+  const changes=[{field_id:'person',page:2,widget:0,value:'合成中文姓名'},
+   {field_id:'choice',page:1,widget:3,value:'blue'},
+   {field_id:'ordered',page:1,widget:1,value:'Yes'},
+   {field_id:'languages',page:1,widget:4,value:['CN','FR']}]
+  const filled=await run('form-fill',[form],{options:{changes}})
+  writeFileSync(join(root,'checked.pdf'),Buffer.from(filled.content,'base64'))
+  const reread=(await run('form-inspect',[filled])).fields
+  assert.equal(reread.find(f=>f.page===1&&f.widget===0).value,'old')
+  assert.equal(reread.find(f=>f.page===2).value,changes[0].value)
+  assert.deepEqual(reread.find(f=>f.type==='multi').value,['CN','FR'])
+  await error('form-fill',[form],{options:{changes:[{...changes[1],value:'other'}]}},'PDF_OPTION_INVALID')
+  assert.equal((await run('form-inspect',[signed])).signed,true)
+  await error('form-fill',[signed],{options:{changes}},'PDF_SIGNATURE_CONFIRM_REQUIRED')
+  const amended=await run('form-fill',[signed],{options:{changes,confirmSignature:true}})
+  assert.equal(amended.signatureStatus,'modified_not_validated')
+  const pictures=[10,2,3,4,6,7,8,9,1,5].map(i=>file('图片 '+i+(i%2?'.png':'.jpg')))
+  const images=await run('images-to-pdf',pictures)
+  assert.deepEqual(images.images.map(row=>row.name),Array.from({length:10},(_,i)=>'图片 '+(i+1)+(i%2?'.jpg':'.png')))
+  for(const row of images.images)assert.equal(row.sha256,hash(bytes(row.name)))
+  writeFileSync(join(root,'pictures.pdf'),Buffer.from(images.content,'base64'))
+  await error('form-inspect',[images],{},'no_fillable_form')
+  const options={page:1,boxes:[{page:1,rect:[15,25,170,20],text:'合成叠写'}]}
+  await error('overlay',[images],{options},'PDF_PREVIEW_REQUIRED')
+  const preview=await run('preview',[images],{options})
+  assert.ok(preview.image.startsWith('iVBOR'))
+  assert.equal((await run('overlay',[images],{options,previewId:preview.previewId})).page_count,10)
+  await error('overlay',[images],{options,previewId:preview.previewId},'PDF_PREVIEW_REQUIRED')
+  assert.equal((await run('merge',[plain,plain])).page_count,6)
+  assert.equal((await run('split',[plain],{options:{pages:[2]}})).page_count,1)
+  assert.equal((await run('rotate',[plain],{options:{pages:[1],angle:90}})).page_count,3)
+  assert.equal((await run('compress',[plain])).status,'skipped_small')
+  console.log('PASS PDF forms, unsigned warning, images, preview and page operations')
+  python("from pathlib import Path\nfrom pypdf import PdfReader\nimport pypdfium2 as pdf\nimport sys\nroot=Path(sys.argv[1])\nwith pdf.PdfDocument(str(root/'checked.pdf')) as doc:\n doc.init_forms()\n img=doc[1].render(scale=3,draw_annots=True).to_pil()\n crop=img.crop((90,279,690,375)).convert(\"L\")\n assert sum(crop.histogram()[:135])>600\n crop.save(root/'widget.png')\nr=PdfReader(root/'checked.pdf')\nap=r.pages[1][\"/Annots\"][0].get_object()[\"/AP\"][\"/N\"]\nassert any('/ToUnicode' in f.get_object() for f in ap['/Resources']['/Font'].values())\nassert r.pages[0][\"/Annots\"][3].get_object()[\"/AS\"]==\"/blue\"\nassert r.pages[0][\"/Annots\"][2].get_object()[\"/AS\"]==\"/Off\"\nwith pdf.PdfDocument(str(root/'pictures.pdf')) as d:\n assert len(d)==10\n for n,pg in enumerate(d):\n  w,h=pg.get_size()\n  assert abs(max(w,h)-841.89)<1 and abs(min(w,h)-595.28)<1\n  assert (w>h)==(n%2==0)\n img=d[0].render(scale=1).to_pil().convert(\"RGB\")\n assert min(img.getpixel((480,300)))>=245\n assert img.getpixel((100,245))[1]>img.getpixel((100,245))[0]+30")
+  const missingEngine=join(root,'bare','skills','legal_document_formatting','scripts')
+  mkdirSync(missingEngine,{recursive:true})
+  const {pathToFileURL}=await import('node:url')
+  const scriptPath=join(rig.repo,'packaging/assets-src/skills/legal_document_formatting/scripts')
+  writeFileSync(join(missingEngine,'pdf-bridge.mjs'),readFileSync(join(scriptPath,'pdf-bridge.mjs')))
+  const absent=await import(pathToFileURL(join(missingEngine,'pdf-bridge.mjs')))
+  await assert.rejects(absent.runPdf('inspect',[{name:'synthetic',bytes:bytes('plain.pdf')}]),{code:'PDF_ENGINE_UNAVAILABLE'})
+  const invalidDest=spawnSync(py,['-I','-B','-X','utf8',join(scriptPath,'pdf_worker.py'),'decrypt','--input',join(root,'first.pdf'),'--output',join(root,'bad.pdf','no.pdf')],{windowsHide:true,encoding:'utf8',input:JSON.stringify({passwords:keys}),timeout:30000})
+  assert.equal(JSON.parse(invalidDest.stdout).error.code,'PDF_DECRYPT_FAILED')
+  const requestId=randomUUID(),stop=http('images-to-pdf',pictures,{requestId})
+  await wait(100)
+  assert.equal((await run('cancel',[],{requestId})).status,'cancelling')
+  assert.equal((await stop).body.status,'cancelled')
+  console.log('PASS rendered Chinese widget, transparent A4, engine and output failures, page abort')
+
+  const tool=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(t=>t.name==='document_skill_execute')
+  assert.ok(tool)
+  for(const id of ['pdf09','different']){
+    rig.store.createThread({id,title:'合成 PDF',mode:'agent',status:'idle'})
+    rig.store.createTurn({id:id+'-turn',thread_id:id,status:'running'})
+  }
+  const exec={mode:'agent',threadId:'pdf09',workspace:root,turnId:'pdf09-turn',callId:'pdf09-call'}
+  const invoke=(operation,names,options={},more={})=>tool.run({kind:'pdf',operation,args:['--request',JSON.stringify({files:names.map(name=>({name})),options})]}, {...exec,callId:randomUUID(),...more})
+  const chain=await invoke('inspect',['first.pdf'])
+  assert.equal((await invoke('inspect',['first.pdf'],{},{workspace:rig.root})).code,'PDF_PATH_INVALID')
+  assert.equal(chain.page_count,0)
+  assert.equal((await invoke('inspect',['../not-allowed.pdf'])).code,'PDF_PATH_INVALID')
+  assert.equal((await invoke('decrypt',['first.pdf'])).code,'PASSWORD_REQUIRED')
+  const granted=await run('inspect',[locked],{passwords:keys,allowTool:true,threadId:exec.threadId})
+  assert.equal(granted.authorized,true)
+  assert.equal((await invoke('decrypt',['first.pdf'],{},{threadId:'different',turnId:'different-turn'})).code,'PASSWORD_REQUIRED')
+  assert.equal((await invoke('decrypt',['third.pdf'])).code,'PASSWORD_REQUIRED')
+  assert.equal((await invoke('decrypt',['first.pdf'])).code,'PASSWORD_REQUIRED')
+  const issued=await run('inspect',[locked],{passwords:keys,allowTool:true,threadId:exec.threadId})
+  assert.equal((await run('cancel',[],{revoke:true,requestId:issued.requestId})).status,'revoked')
+  assert.equal((await invoke('decrypt',['first.pdf'])).code,'PASSWORD_REQUIRED')
+  await run('inspect',[locked],{passwords:keys,allowTool:true,threadId:exec.threadId})
+  const unlocked=await invoke('decrypt',['first.pdf'])
+  assert.ok(unlocked.output&&existsSync(join(root,unlocked.output))&&unlocked.page_count===3)
+  assert.equal((await invoke('decrypt',['first.pdf'])).code,'PASSWORD_REQUIRED')
+  assert.equal((await invoke('inspect',['bad.pdf'])).code,'PDF_INSPECT_FAILED')
+  const built=await invoke('images-to-pdf',[10,2,3,4,6,7,8,9,1,5].map(i=>'图片 '+i+(i%2?'.png':'.jpg')))
+  assert.equal(built.page_count,10)
+  assert.equal((await invoke('form-inspect',[built.output])).code,'no_fillable_form')
+  assert.equal((await invoke('form-inspect',['form.pdf'])).fields.length,6)
+  const filledByTool=await invoke('form-fill',['form.pdf'],{changes:[{field_id:'person',page:2,widget:0,value:'工具中文'}]})
+  assert.equal((await invoke('form-inspect',[filledByTool.output])).fields.find(f=>f.page===2).value,'工具中文')
+  const abort=new AbortController(),before=readdirSync(root)
+  const running=invoke('images-to-pdf',[...Array(30)].map(()=>'图片 1.png'),{},{signal:abort.signal})
+  await wait(100);abort.abort()
+  assert.equal((await running).status,'cancelled')
+  assert.deepEqual(readdirSync(root),before)
+  console.log('PASS real tools, owner scope, thread-scoped authorization, one-use and abort')
+
+  const api=(path,body)=>rig.api(path,body,'workspace')
+  const {id:caseId}=await rig.api('/cases',{title:'合成 PDF 案卷'},'cases')
+  const folder=join(rig.root,'selected')
+  mkdirSync(folder)
+  process.env.JUSCITE_CASES_DB=join(rig.root,'selected.db')
+  const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+  try{
+   db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+   db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成案',folder)
+  }finally{db.close()}
+  let batchId
+  async function upload(fileName,target){
+   const buffer=bytes(fileName),s=await api('/uploads/start',{fileName,chunkSize:1048576,totalChunks:1,totalSize:buffer.length,target,mtime:22,batchId})
+   const data={uploadId:s.uploadId,target}
+   await api('/uploads/part',{...data,index:0,dataBase64:buffer.toString('base64')})
+   const item=await api('/uploads/complete',data)
+   batchId=item.batchId
+   return {batchId,materialFid:item.itemId,sourceRevision:hash(buffer)}
+  }
+  const first=await upload('first.pdf',caseId),second=await upload('second.pdf',caseId),third=await upload('third.pdf',caseId)
+  const path='/materials/jobs/pdf-decrypt'
+  const batch=async(files,extra={})=>api(path,{files,requestId:randomUUID(),...extra})
+  const beforeUnlock=(await api('/materials/jobs/list',{batchId})).items
+  assert.equal(beforeUnlock.length,3)
+  assert.equal((await batch([first],{passwords:['bad']})).locked,1)
+  assert.equal((await batch([{...first,sourceRevision:'bad'}],{passwords:keys})).results[0].error,'material_version_changed')
+  assert.equal((await api('/materials/jobs/list',{batchId})).items.length,3)
+  const req=randomUUID(),cancelled=batch([first,second],{requestId:req,passwords:keys})
+  await wait(100)
+  await api(path,{action:'cancel',requestId:req})
+  assert.equal((await cancelled).status,'cancelled')
+  assert.equal((await api('/materials/jobs/list',{batchId})).items.length,3)
+  const result=await batch([{...first,passwords:['wrong',...keys]},second,third])
+  console.log('batch status',result.results.map(row=>row.error||row.status))
+  assert.deepEqual([result.locked,result.unlocked,result.failed,result.pendingOcr],[1,2,0,2])
+  const items=(await api('/materials/jobs/list',{batchId})).items
+  assert.equal(items.length,5)
+  for(const row of result.results.slice(0,2)){
+   const derived=items.find(it=>it.itemId===row.fid)
+   assert.equal(derived.derivedFrom,row.itemId)
+   assert.notEqual(derived.version,row.sourceRevision)
+   assert.equal(derived.pageCount,3);assert.equal(derived.hasToc,true)
+   assert.ok(row.ocrId?.startsWith('ocr-'))
+   const job=(await api('/materials/job?id='+encodeURIComponent(row.ocrId)+'&caseId='+caseId)).job
+   assert.equal(job.path,derived.fileName)
+   assert.equal(job.revision,derived.version.slice(0,16))
+   assert.equal(hash(readFileSync(join(folder,derived.fileName))),derived.version)
+   let live=job
+   for(let attempt=0;attempt<600&&['queued','running'].includes(live.status);attempt++){
+    await wait(150)
+    live=(await api('/materials/job?id='+encodeURIComponent(row.ocrId)+'&caseId='+caseId)).job
+   }
+   assert.equal(live.status,'completed',live.error)
+   assert.equal(live.pages.length,3);assert.ok(live.pages.every(p=>p.text.trim()))
+   assert.notEqual(job.revision,row.sourceRevision)
+  }
+  const manifest=readFileSync(join(rig.root,'runtime/material-jobs',batchId,'manifest.json'),'utf8')
+  assert.ok(!manifest.includes(keys[0])&&!manifest.includes('合成中文案卷'))
+  assert.equal((await batch([first])).locked,1)
+  batchId=undefined
+  const incoming=await upload('first.pdf','intake')
+  const personal=await batch([incoming],{passwords:keys})
+  assert.equal(personal.unlocked,1)
+  const fid=personal.results[0].fid
+  let parsed
+  for(let i=0;i<300;i++){
+   parsed=(await api('/materials/jobs/list',{batchId})).items.find(r=>r.itemId===fid)
+   if(parsed.status!=='pending')break
+   await wait(100)
+  }
+  assert.equal(parsed.textReady,true,parsed.error)
+  assert.ok(parsed.generation)
+  for(const [n,v]of originals)assert.equal(hash(bytes(n)),v)
+  console.log('PASS scoped material batch, cancellation, fresh FIDs and real local W60 OCR queue')
+  async function browserUI(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{activeThreadId:"browser08a"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage({acceptDownloads:true})
+     page.setDefaultTimeout(45000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(3)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+
+     assert.deepEqual(await launch(3),first)
+     await legacy()
+
+
+     await mount('docs-writing')
+     await page.getByText('PDF 工具',{exact:true}).click()
+     const pdf=page.locator('details[aria-label="PDF 工具"]')
+     const action=name=>pdf.getByRole('button',{name,exact:true}).click()
+     const choose=files=>pdf.locator('input[type="file"]').setInputFiles(files.map(f=>join(root,f)))
+     const pwd=pdf.getByLabel('本次口令')
+     await choose(['first.pdf'])
+     await action('检测 PDF')
+     await pdf.getByText('页数 0 · 锁定',{exact:true}).waitFor()
+     await pwd.fill('invalid-synthetic')
+     await action('解锁副本')
+     await pdf.getByRole('alert').filter({hasText:'PASSWORD_REQUIRED'}).waitFor()
+     await pwd.fill(keys[0]);await action('解锁副本')
+     await pdf.getByText('页数 3 · 原件加密',{exact:true}).waitFor()
+     assert.equal(await pwd.inputValue(),'')
+     await choose(['form.pdf'])
+     await action('识别表单')
+     const field=pdf.getByLabel(/person · 第 2 页/)
+     await field.fill('页面人审中文')
+     await action('填写所改控件')
+     await pdf.getByRole('button',{name:'下载 PDF 副本'}).waitFor()
+     await choose(['图片 10.jpg','图片 2.jpg','图片 1.png'])
+     await action('图片转 PDF（自然排序）')
+     const download=page.waitForEvent('download')
+     await action('下载 PDF 副本')
+     const file=await download
+     await file.saveAs(join(root,'download.pdf'))
+     assert.equal(bytes('download.pdf').subarray(0,4).toString(),'%PDF')
+     assert.ok(!await page.evaluate(p=>JSON.stringify([localStorage,sessionStorage]).includes(p),keys[0]))
+     assert.deepEqual(errors,[])
+     console.log('PASS boot/dispose/reopen real docs, knowledge, video, PDF actions and download')
+   }finally{await browser.close()}
+  }
+  await browserUI(rig)
+
+ }finally{if(old===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=old;await rig.close()}
+})

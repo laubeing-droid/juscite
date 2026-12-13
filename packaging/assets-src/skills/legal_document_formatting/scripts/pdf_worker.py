@@ -36,6 +36,8 @@ no longer an execution channel.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import html
 import json
 import os
@@ -944,6 +946,345 @@ def reconcile_sort(_args):
 
 
 
+
+# P01-W09. All inputs arrive from the trusted adapter. Passwords travel via stdin.
+class PdfFailure(Exception):
+    pass
+
+
+def require_pdf(valid, code="PDF_INVALID_ARGUMENT"):
+    if not valid:
+        raise PdfFailure(code)
+
+
+def inspect_pdf(source, passwords):
+    from pypdf import PdfReader
+    from pypdf.errors import WrongPasswordError
+
+    raw = source.read_bytes()
+    reader = PdfReader(io.BytesIO(raw))
+    info = dict(size=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
+                encrypted=reader.is_encrypted, sourceEncrypted=reader.is_encrypted,
+                page_count=0, has_toc=False, locked=False)
+    if reader.is_encrypted:
+        for index, secret in enumerate(["", *passwords]):
+            try:
+                if reader.decrypt(secret):
+                    info["passwordIndex"] = index - 1
+                    break
+            except WrongPasswordError:
+                continue
+        else:
+            info["locked"] = True
+            return reader, info
+    info.update(page_count=len(reader.pages), has_toc=bool(reader.outline))
+    require_pdf(info["page_count"], "PDF_INSPECT_FAILED")
+    return reader, info
+
+
+def images_to_pdf(sources, data, output):
+    from PIL import Image, ImageOps
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
+    dpi, quality = data.get("dpi", 160), data.get("quality", 88)
+    require_pdf(type(dpi) is int and 72 <= dpi <= 600 and type(quality) is int and 1 <= quality <= 100)
+    names = data.get("names", [s.name for s in sources])
+    require_pdf(len(names) == len(sources))
+    order = list(range(len(sources)))
+    if not data.get("manualOrder"):
+        order.sort(key=lambda i: [int(s) if n % 2 else s.casefold()
+                                  for n, s in enumerate(re.split(r"(\d+)", names[i]))])
+    canvas = Canvas(str(output), pagesize=A4, pageCompression=1)
+    results = []
+    for i in order:
+        src = sources[i]
+        with Image.open(src) as original:
+            require_pdf(original.width * original.height <= 60000000, "IMAGE_TOO_LARGE")
+            rgba = ImageOps.exif_transpose(original).convert("RGBA")
+            white = Image.new("RGB", rgba.size, "white")
+            white.paste(rgba, mask=rgba.getchannel("A"))
+            w, h = A4 if white.width <= white.height else A4[::-1]
+            white.thumbnail((int(w * dpi / 72), int(h * dpi / 72)), Image.Resampling.LANCZOS)
+            scale = min((w - 20) / white.width, (h - 20) / white.height)
+            width, height = white.width * scale, white.height * scale
+            stream = io.BytesIO()
+            white.save(stream, format="JPEG", quality=quality)
+            canvas.setPageSize((w, h))
+            canvas.drawImage(ImageReader(stream), (w - width) / 2, (h - height) / 2, width, height)
+            canvas.showPage()
+            results.append(dict(index=i, page=len(results)+1, name=names[i],
+                                sha256=hashlib.sha256(src.read_bytes()).hexdigest(),
+                                box=[(w-width)/2, (h-height)/2, width, height], pixels=list(white.size)))
+    canvas.save()
+    return results
+
+
+def widgets(doc):
+    found = []
+    for num, page in enumerate(doc.pages, 1):
+        for index, ref in enumerate(page.get("/Annots", [])):
+            field = widget = ref.get_object()
+            if widget.get("/Subtype") != "/Widget":
+                continue
+            chain, names = [], []
+            while True:
+                require_pdf(len(chain) < 64, "PDF_FIELD_TREE_INVALID")
+                chain.append(field)
+                if "/T" in field:
+                    names.insert(0, str(field["/T"]))
+                if "/Parent" not in field:
+                    break
+                field = field["/Parent"]
+            def inherit(key, default=None):
+                return next((entry[key] for entry in chain if key in entry), default)
+            parent = next((entry for entry in chain if "/T" in entry), widget)
+            flags, ft = int(inherit("/Ff", 0)), str(inherit("/FT", ""))
+            kind = {"/Tx": "text", "/Sig": "signature", "/Ch": "multi" if flags & 2097152 else "choice",
+                    "/Btn": "push" if flags & 65536 else "radio" if flags & 32768 else "checkbox"}.get(ft, "unsupported")
+            options = []
+            if ft == "/Btn":
+                normal = widget.get("/AP", {}).get("/N", {})
+                if hasattr(normal, "get_object"):
+                    normal = normal.get_object()
+                options = [k[1:] for k in normal.keys() if k != "/Off"] if kind != "push" else []
+            elif ft == "/Ch":
+                options = [str(opt[0] if isinstance(opt, list) else opt) for opt in inherit("/Opt", [])]
+            value = inherit("/V")
+            row = dict(field_id=".".join(names), page=num, widget=index, rect=list(map(float, widget["/Rect"])),
+                       type=kind, options=options, readOnly=bool(flags & 1), signed=ft == "/Sig" and value is not None)
+            if kind not in ("signature", "push") and not flags & 8192:
+                row["value"] = list(map(str, value)) if isinstance(value, list) else str(value or "").removeprefix("/") if ft == "/Btn" else str(value or "")
+            found.append((row, widget, parent, inherit("/MaxLen")))
+    return found
+
+
+def paint_text(width, height, text, font, left=0, bottom=0, area=None):
+    from pypdf import PdfReader
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.pdfbase.pdfmetrics import stringWidth, getFont
+    lines = text.splitlines() or [""]
+    require_pdf(all(ord(c) in getFont(font).face.charWidths for line in lines for c in line), "PDF_GLYPH_MISSING")
+    box_w, box_h = area or (width, height)
+    extent = max([stringWidth(line, font, 1) for line in lines]+[1])
+    size = min(12, (box_w-3)/extent, (box_h-2)/(1.25*len(lines)))
+    require_pdf(size >= 3, "PDF_FIELD_OVERFLOW")
+    stream = io.BytesIO()
+    c = Canvas(stream, pagesize=(width, height))
+    c.setFont(font, size)
+    for i, line in enumerate(lines):
+        c.drawString(left+1.5, bottom+box_h-1-(i*1.25+1)*size, line)
+    c.save()
+    return PdfReader(stream).pages[0]
+
+
+def fill_form(writer, changes):
+    from pypdf.generic import (ArrayObject, BooleanObject, DecodedStreamObject, DictionaryObject,
+                               NameObject as N, NumberObject, RectangleObject, TextStringObject as S)
+    pairs = widgets(writer)
+    require_pdf(pairs, "no_fillable_form")
+    require_pdf(isinstance(changes, list) and changes)
+    form = writer.root_object["/AcroForm"]
+    require_pdf("/XFA" not in form, "PDF_XFA_UNSUPPORTED")
+    form[N("/NeedAppearances")] = BooleanObject(False)
+    seen, radios, verified = set(), set(), []
+    font = None
+    for change in changes:
+        key = (change.get("field_id"), change.get("page"), change.get("widget"))
+        selected = [(r, w, f, m) for r, w, f, m in pairs if (r["field_id"], r["page"], r["widget"]) == key]
+        require_pdf(len(selected) == 1 and key not in seen, "PDF_WIDGET_INVALID")
+        seen.add(key)
+        row, widget, field, limit = selected[0]
+        require_pdf(not row["readOnly"] and "value" in row, "PDF_FIELD_READONLY")
+        kind, value = row["type"], change.get("value")
+        siblings = [(r, w) for r, w, f, _ in pairs if f is field]
+        if kind == "radio":
+            require_pdf(id(field) not in radios and value in row["options"], "PDF_OPTION_INVALID")
+            radios.add(id(field))
+            field[N("/V")] = N("/"+value)
+            for _, other in siblings:
+                other[N("/AS")] = N("/"+value if other is widget else "/Off")
+        else:
+            # A shared field has only one /V. Detach a selected widget so unselected pages retain their values.
+            if len(siblings)>1 and widget is not field:
+                kids = field["/Kids"]
+                kids[:] = [ref for ref in kids if ref.get_object() is not widget]
+                widget.pop("/Parent", None)
+                for prop in ("/FT","/Ff","/Opt","/DA","/MaxLen"):
+                    if prop in field:
+                        widget[N(prop)] = field[prop]
+                widget[N("/T")] = S(row["field_id"]+"__p%dw%d"%(row["page"],row["widget"]))
+                form["/Fields"].append(widget.indirect_reference)
+                field = widget
+            if kind == "checkbox":
+                require_pdf(value in row["options"] or value == "Off", "PDF_OPTION_INVALID")
+                field[N("/V")] = widget[N("/AS")] = N("/"+value)
+            else:
+                require_pdf(kind in ("text","choice","multi"), "PDF_FIELD_UNSUPPORTED")
+                values = value if kind == "multi" else [value]
+                require_pdf(isinstance(values,list) and all(isinstance(v,str) for v in values))
+                if kind == "text":
+                    require_pdf(not limit or len(value)<=limit, "PDF_FIELD_OVERFLOW")
+                else:
+                    require_pdf(len(set(values))==len(values) and all(v in row["options"] for v in values),"PDF_OPTION_INVALID")
+                    field[N("/I")] = ArrayObject(NumberObject(i) for i in sorted(row["options"].index(v) for v in values))
+                field[N("/V")] = ArrayObject(S(v) for v in values) if kind == "multi" else S(value)
+                x,y,r,t = row["rect"]
+                font = font or register_reportlab_songti()[0]
+                visual = paint_text(r-x,t-y,", ".join(values),font)
+                ap = DecodedStreamObject()
+                ap.set_data(visual.get_contents().get_data())
+                ap.update({N("/Type"):N("/XObject"),N("/Subtype"):N("/Form"),
+                           N("/BBox"):RectangleObject([0,0,r-x,t-y]),N("/Resources"):visual["/Resources"].clone(writer)})
+                widget[N("/AP")] = DictionaryObject({N("/N"):writer._add_object(ap)})
+        verified.append((row["page"],row["widget"],value))
+    return verified
+
+
+def preview_png(path, page):
+    import base64
+    import pypdfium2 as pdfium
+    with pdfium.PdfDocument(str(path)) as pdf:
+        require_pdf(type(page) is int and 1 <= page <= len(pdf))
+        pdf.init_forms()
+        handle = pdf[page-1]
+        image = handle.render(scale=min(2,1600/max(handle.get_size())), draw_annots=True).to_pil()
+        stream = io.BytesIO()
+        image.save(stream, format="PNG")
+        return base64.b64encode(stream.getvalue()).decode("ascii")
+
+
+def process_pdf(args, data):
+    from pypdf import PdfWriter
+    op = args.command
+    sources = [Path(p) for p in args.input]
+    output = Path(args.output) if args.output else None
+    passwords = data.get("passwords", [])
+    require_pdf(isinstance(passwords,list) and all(isinstance(p,str) for p in passwords))
+    require_pdf(len(sources)==1 or op in ("merge","images-to-pdf"))
+    if output:
+        require_pdf(not output.exists() and output.parent.is_dir(), "PDF_DECRYPT_FAILED" if op=="decrypt" else "PDF_OUTPUT_INVALID")
+    info, checks = {}, []
+    if op != "images-to-pdf":
+        doc, info = inspect_pdf(sources[0], passwords)
+        if info["locked"]:
+            if op == "inspect":
+                return info
+            raise PdfFailure("PASSWORD_REQUIRED")
+        fields = [r for r, *_ in widgets(doc)]
+        info["signed"] = any(r["signed"] for r in fields) or "/Perms" in doc.root_object
+        if op == "inspect":
+            return info
+        if op == "form-inspect":
+            require_pdf(fields and "/AcroForm" in doc.root_object, "no_fillable_form")
+            return dict(**info, fields=fields)
+        if info["signed"] and op != "preview" and data.get("confirmSignature") is not True:
+            raise PdfFailure("PDF_SIGNATURE_CONFIRM_REQUIRED")
+    require_pdf(output)
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        target = Path(folder) / "derived.pdf"
+        if op == "images-to-pdf":
+            info["images"] = images_to_pdf(sources, data, target)
+            expected = len(sources)
+        else:
+            writer = PdfWriter(clone_from=doc)
+            if op == "form-fill":
+                checks = fill_form(writer, data.get("changes"))
+            elif op in ("overlay","preview") and data.get("boxes"):
+                font = register_reportlab_songti()[0]
+                for box in data["boxes"]:
+                    page = box["page"]
+                    require_pdf(type(page) is int and 1 <= page <= len(writer.pages))
+                    dst = writer.pages[page-1]
+                    if dst.rotation:
+                        dst.transfer_rotation_to_content()
+                    width, height = map(float,(dst.mediabox.width,dst.mediabox.height))
+                    require_pdf(not dst.mediabox.left and not dst.mediabox.bottom and dst.cropbox == dst.mediabox,"PDF_PAGE_BOX_UNSUPPORTED")
+                    x,y,w,h = box["rect"]
+                    require_pdf(0 <= x < x+w <= width and 0 <= y < y+h <= height and str(box["text"]).strip(), "PDF_BOX_INVALID")
+                    dst.merge_page(paint_text(width,height,box["text"],font,x,height-y-h,(w,h)))
+            elif op == "overlay":
+                raise PdfFailure("PDF_BOX_INVALID")
+            elif op == "merge":
+                for extra in sources[1:]:
+                    other, details = inspect_pdf(extra, [])
+                    require_pdf(not details["locked"],"PASSWORD_REQUIRED")
+                    signed = any(row["signed"] for row,*_ in widgets(other)) or "/Perms" in other.root_object
+                    require_pdf(not signed or data.get("confirmSignature") is True,"PDF_SIGNATURE_CONFIRM_REQUIRED")
+                    info["signed"] |= signed
+                    writer.append(other)
+            elif op in ("split","rotate"):
+                pages = data.get("pages")
+                require_pdf(isinstance(pages, list) and pages and len(set(pages))==len(pages)
+                            and all(type(p) is int and 1<=p<=len(doc.pages) for p in pages))
+                if op == "split":
+                    writer = PdfWriter()
+                    writer.append(doc,pages=[i-1 for i in pages])
+                else:
+                    require_pdf(data.get("angle") in (90,180,270))
+                    for i in pages:
+                        writer.pages[i-1].rotate(data["angle"])
+            expected = len(writer.pages)
+            if op == "compress" and info["sourceEncrypted"]:
+                raise PdfFailure("PASSWORD_REQUIRED")
+            if op == "compress" and info["size"] < 1048576:
+                info["status"] = "skipped_small"
+            else:
+                try:
+                    if op in ("decrypt","compress"):
+                        for page in writer.pages:
+                            if page.get_contents() is not None:
+                                page.compress_content_streams()
+                        writer.compress_identical_objects()
+                    writer.write(target)
+                    if op == "compress":
+                        info["status"] = "no_gain" if target.stat().st_size >= info["size"] else "compressed"
+                except (ImportError,OSError):
+                    raise
+                except Exception:
+                    if op != "compress":
+                        raise
+                    info["status"] = "failed_use_original"
+            if op == "compress" and info["status"] != "compressed":
+                shutil.copyfile(sources[0], target)
+        reopened, result = inspect_pdf(target, [])
+        require_pdf(not result["encrypted"] and result["page_count"]==expected, "PDF_VERIFY_FAILED")
+        if checks:
+            actual = {(r["page"],r["widget"]):r.get("value") for r,*_ in widgets(reopened)}
+            require_pdf(all(actual.get((p,i))==v for p,i,v in checks),"PDF_FORM_VERIFY_FAILED")
+        if op == "preview":
+            info["image"] = preview_png(target, data.get("page",1))
+            return info
+        info.update(resultEncrypted=False, page_count=expected, has_toc=result["has_toc"],
+                    resultRevision=result["sha256"], resultSize=result["size"],
+                    signatureStatus="modified_not_validated" if info.get("signed") else "unsigned")
+        with target.open("rb") as src, output.open("xb") as dest:
+            try:
+                shutil.copyfileobj(src,dest)
+            except OSError:
+                dest.close()
+                output.unlink(missing_ok=True)
+                raise
+    return info
+
+
+def cmd_pdf(args):
+    import logging
+    logging.disable(logging.CRITICAL)
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        data = json.loads(sys.stdin.buffer.read() or b"{}")
+        emit(dict(ok=True, **process_pdf(args,data)))
+    except ImportError:
+        code = "PDF_ENGINE_UNAVAILABLE"
+    except PdfFailure as exc:
+        code = str(exc)
+    except Exception:
+        code = {"inspect":"PDF_INSPECT_FAILED","decrypt":"PDF_DECRYPT_FAILED",
+                "images-to-pdf":"IMAGE_TO_PDF_FAILED"}.get(args.command,"PDF_PROCESS_FAILED")
+    emit(dict(ok=False,error=dict(code=code)), 1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -967,6 +1308,11 @@ def main() -> None:
     refresh.add_argument("--input", required=True)
     refresh.add_argument("--output", required=True)
     refresh.set_defaults(func=cmd_refresh_toc)
+    for operation in ("inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress"):
+        pdf = sub.add_parser(operation)
+        pdf.add_argument("--input", action="append", required=True)
+        pdf.add_argument("--output")
+        pdf.set_defaults(func=cmd_pdf)
     args = parser.parse_args()
     args.func(args)
 

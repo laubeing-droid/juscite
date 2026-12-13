@@ -32,6 +32,7 @@
     "upstream/contextgem/requirements-docling.txt",
     "docx.js",
     "docx-pdf.js",
+    "pdf-tools.js",
     "translation.js",
     "review-delivery.js",
     "proposals.js",
