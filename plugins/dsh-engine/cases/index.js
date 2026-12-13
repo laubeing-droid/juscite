@@ -105,7 +105,7 @@ import { mountNotes } from './notes.js'
 import { mountIntake } from './intake.js'
 import { mountLeaveRegister } from './leave-register.js'
 import { mountInterviews } from './interviews.js'
-import { createContractsService, mountContracts } from './contracts.js'
+import { createContractsService, mountContracts, mountCaseContracts } from './contracts.js'
 // P04-W03（A0021）：合同请求 intake 分诊面（挂 /api/juscite-cases/contracts*）——与上行
 // P02-W14 的 deals 面 mountContracts 重名，按施工单「重名的导出改用本包前缀」另名导入。
 import { p04w03MountContractIntakes } from './contracts.js'
@@ -251,6 +251,7 @@ export function apply(ctx, config) {
   // 写 playbook_fits，同库同一 db 实例）。
   mountPlaybooks(ctx, nonlit, registry.cases)
   mountContractReviews(ctx, nonlit, registry.cases)
+  mountCaseContracts(ctx, { cases: registry.cases, workspace: nonlit })
   mountContacts(ctx, registry)
   mountCouriers(ctx,registry,evidenceStore)
   mountNotes(ctx, registry)

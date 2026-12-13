@@ -24,7 +24,7 @@ const parse=value=>JSON.parse(value)
 // mike MSA/DPA/Design Partner（含只读对照模板）。
 const REVIEW_PROFILES=['nda-review','bpo-agreement-review','commercial-lease-review','credit-agreement-review','employment-agreement-review','guarantee-agreement-review','shareholder-agreement-review','issues-list-draft','contract-risk-review','contract-clause-checklist','claude-commercial-review-router','claude-commercial-nda-triage','claude-commercial-vendor-review','claude-commercial-saas-overlay','claude-privacy-dpa-review','msa-review','dpa-review','design-partner-review']
 const profileCache=new Map()
-const profileText=key=>{
+export const profileText=key=>{
   const cached=profileCache.get(key)
   if(cached!==undefined)return cached
   const roots=[]
@@ -259,7 +259,7 @@ export function mountContractReviews(ctx,workspace,cases) {
   // triage）与 client_rules_json（客户 standing rules {clientId,revision,text} 单列，全文
   // 只进 prompt 不回显）。
   // P04-W52（C004）：nonlit_reviews 再补 reviewer_name（审查人名任务快照，展示标签）。
-  for(const [table,column,ddl] of [['nonlit_reviews','strategy_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','inputs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','profile_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_review_steps','paragraph_span','TEXT'],['nonlit_reviews','routing_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','client_rules_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','reviewer_name',"TEXT NOT NULL DEFAULT ''"]])
+  for(const [table,column,ddl] of [['nonlit_reviews','strategy_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','inputs_json',"TEXT NOT NULL DEFAULT '[]'"],['nonlit_reviews','profile_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_review_steps','paragraph_span','TEXT'],['nonlit_reviews','routing_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','client_rules_json',"TEXT NOT NULL DEFAULT '{}'"],['nonlit_reviews','reviewer_name',"TEXT NOT NULL DEFAULT ''"],['nonlit_reviews','decisions_json',"TEXT NOT NULL DEFAULT '{}'"]])
     if(!db.prepare(`PRAGMA table_info(${table})`).all().some(entry=>entry.name===column))db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
   db.prepare("UPDATE nonlit_reviews SET status='partial',error='应用重启中断了审查，请核对前次模型回合后重试；已取得意见保留。' WHERE status='running'").run()
   db.prepare("UPDATE nonlit_review_steps SET status='failed',error='应用重启，前次回合结果未接收；可重试。' WHERE status='running'").run()
@@ -274,7 +274,7 @@ export function mountContractReviews(ctx,workspace,cases) {
   // revision（规则全文单列 client_rules_json，只进 prompt，不在列表/详情重复回显）。
   const detail=async(id,headers,signal)=>{const row=get(id),items=steps(id).map(step=>({...step,issues:parse(step.result_json)}));
     const routing=parse(row.routing_json||'{}'),clientRules=parse(row.client_rules_json||'{}')
-    return{review:{...row,selected_ids:parse(row.selected_json),last_export:parse(row.last_export_json),reviewerName:row.reviewer_name||''},steps:items,issues:sortFindings(items.flatMap(step=>step.issues)),stale:await staleReasons(row,headers,signal),
+    return{review:{...row,selected_ids:parse(row.selected_json),last_export:parse(row.last_export_json),reviewerName:row.reviewer_name||''},steps:items,issues:sortFindings(items.flatMap(step=>step.issues)).map(issue=>({...issue,decision:parse(row.decisions_json)[issue.id]??'open'})),stale:await staleReasons(row,headers,signal),
       routing:{...routing,...(clientRules.clientId?{clientRules:{clientId:clientRules.clientId,revision:clientRules.revision}}:{})},authority_status:'UNKNOWN'}}
   const updateStep=(id,status,error='')=>db.prepare('UPDATE nonlit_review_steps SET status=?,error=?,updated_at=? WHERE id=?').run(status,error,Date.now(),id)
   const issueContract=(value,row,step)=>{
@@ -668,7 +668,16 @@ export function mountContractReviews(ctx,workspace,cases) {
     if(!wanted.length)throw invalid('所选意见均为待重新定位项（原文已变动），请先重新定位后再选择')
     const sorted=wanted.map(id=>known.get(id)).sort((a,b)=>a.start-b.start)
     if(sorted.some((issue,index)=>index&&issue.start<sorted[index-1].end))throw invalid('所选建议原文范围重叠，请逐条比较后只保留一个版本')
-    db.prepare('UPDATE nonlit_reviews SET selected_json=?,revision=revision+1,updated_at=? WHERE id=?').run(JSON.stringify(wanted),Date.now(),row.id)
+    const decisions=parse(row.decisions_json)
+    if (input.decisions !== undefined) {
+      if (!input.decisions || typeof input.decisions !== 'object' || Array.isArray(input.decisions)) throw invalid('意见决策须为按意见 ID 索引的对象')
+      for (const [id, decision] of Object.entries(input.decisions)) {
+        if (!known.has(id) || !['accepted','rejected','open'].includes(decision)) throw invalid('意见决策无效，请刷新核对')
+        decisions[id]=decision
+      }
+    }
+    revision(get(row.id),input.expectedRevision)
+    db.prepare('UPDATE nonlit_reviews SET selected_json=?,decisions_json=?,revision=revision+1,updated_at=? WHERE id=?').run(JSON.stringify(wanted),JSON.stringify(decisions),Date.now(),row.id)
     return detail(row.id,headers,request.signal)
   })
   route('/reviews/export',['POST'],async(request,input,headers)=>{
@@ -677,6 +686,46 @@ export function mountContractReviews(ctx,workspace,cases) {
     const picked=new Set(value.review.selected_ids)
     // P04-W01（A0076）：导出跳过待重新定位的意见，回执带 reanchor_skipped 具名提示。
     const skipped=value.issues.filter(issue=>picked.has(issue.id)&&issue.reanchor==='needs_reanchor').map(issue=>issue.id)
+    if (input.format === 'csv' || input.format === 'tsv') {
+      const selected=value.issues.filter(issue=>picked.has(issue.id)&&issue.reanchor!=='needs_reanchor')
+      if (!selected.length) throw invalid('请先选择可定位的审查意见')
+      const rows=[['ID','原句','位置','风险说明','建议','法律依据（待核）','决策状态'],
+        ...selected.map(issue=>[issue.id,issue.quote,issue.paragraph_span||paragraphSpanOf(value.review.original_text,issue.start,issue.end),
+          issue.reason,issue.replacement,issue.sources.join('；'),issue.decision])]
+      const entries=rows.flat().map((value, index)=>({ value, ref:String(index) }))
+      const cancelled=()=>new NamedApiError('csv_export_cancelled','表格导出已取消，未写入导出记录',409)
+      let guarded
+      try {
+        guarded=await businessRequest('/v1/dsh/plugin-api/api/juscite-legal/csv-export-guard',{entries},headers,request.signal)
+      } catch (error) {
+        if (request.signal.aborted) throw cancelled()
+        throw new NamedApiError('csv_guard_unavailable','CSV/TSV 导出守卫不可用，未生成附件',503)
+      }
+      if (request.signal.aborted) throw cancelled()
+      if (guarded.mode!=='deterministic'||guarded.total!==entries.length||!Array.isArray(guarded.results)||
+        guarded.results.length!==entries.length||!guarded.results.every((cell,index)=>{
+          const entry=entries[index]
+          return cell?.ref===entry.ref&&cell.value===entry.value&&typeof cell.lead==='boolean'&&
+            (cell.action==='prefix_quote'&&cell.lead&&cell.guarded==="'"+entry.value ||
+             cell.action==='passthrough'&&cell.guarded===entry.value)
+        })) throw new NamedApiError('csv_guard_invalid','CSV/TSV 导出守卫回执无效，未生成附件',502)
+      const separator=input.format==='csv'?',':'\t'
+      const payload=(input.format==='csv'?'\ufeff':'')+rows.map((row,r)=>row.map((_,c)=>{
+        const cell=guarded.results[r*rows[0].length+c].guarded
+        return cell.includes(separator)||/["\r\n]/.test(cell)?'"'+cell.replaceAll('"','""')+'"':cell
+      }).join(separator)).join('\r\n')
+      revision(get(value.review.id),input.expectedRevision)
+      const exported={format:input.format,filename:`issues-${value.review.id}.${input.format}`,
+        applied_ids:selected.map(issue=>issue.id),decisions:Object.fromEntries(selected.map(issue=>[issue.id,issue.decision])),exported_at:new Date().toISOString()}
+      workspace.transaction(()=>{
+        db.prepare('UPDATE nonlit_reviews SET last_export_json=?,revision=revision+1,updated_at=? WHERE id=?').run(JSON.stringify(exported),Date.now(),value.review.id)
+        cases.appendAudit('nonlit.review.export',value.review.id,{selectedIds:exported.applied_ids,format:input.format})
+      })
+      const updated=get(value.review.id)
+      return {...value,review:{...value.review,revision:updated.revision,last_export:exported},
+        export:{...exported,contentType:input.format==='csv'?'text/csv':'text/tab-separated-values',base64:Buffer.from(payload).toString('base64')},
+        ...(skipped.length?{reanchor_skipped:skipped}:{})}
+    }
     const edits=value.issues.filter(issue=>picked.has(issue.id)&&issue.reanchor!=='needs_reanchor').map(issue=>({id:issue.id,start:issue.start,end:issue.end,before:issue.quote,after:issue.replacement}))
     const result=await businessRequest('/v1/dsh/plugin-api/api/juscite-docs/review/revisions',{text:value.review.original_text,edits,author:input.author,filename:`${value.review.id}-${randomUUID()}.docx`},headers)
     if(typeof result.base64!=='string'||!result.base64||typeof result.path!=='string')throw new NamedApiError('dependency_invalid','文书导出未返回真实文件',502)

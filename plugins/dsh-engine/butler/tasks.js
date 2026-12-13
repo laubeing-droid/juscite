@@ -255,16 +255,33 @@ const providerCaseRead = (config, caseId, request) => providerRead(config, `${PR
 
 async function readTaskOrigin(config, origin, caseId, request) {
   if (!origin || typeof origin.id !== 'string' || !origin.id.trim()) throw new TasksApiError('validation_error', '派生待办需要稳定来源标识')
-  if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute')) {
+  const obligation = origin.kind === 'contract-obligation' && origin.action === 'execute'
+  if (!(origin.kind === 'lead-action' && origin.action === 'retainer') && !(origin.kind === 'case-node' && origin.action === 'execute') && !obligation) {
     throw new TasksApiError('task_origin_action_unavailable', '来源尚无实际已接通的待办动作', 409)
   }
   if (origin.kind === 'case-node' && (typeof caseId !== 'string' || !caseId.trim())) throw new TasksApiError('validation_error', '程序节点派生待办必须指定所属案件')
-  const path = origin.kind === 'lead-action' ? '/v1/dsh/plugin-api/api/juscite-cases/leads/item?id=' + encodeURIComponent(origin.id)
-    : '/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(caseId)
+  let path
+  if (obligation) {
+    const anchor = /^(dctr_[\da-f-]+):(\d+):(\d+)$/.exec(origin.id)
+    if (!anchor || typeof caseId !== 'string' || !caseId.trim()) throw new TasksApiError('validation_error', '派生义务待办需要同案合同、表版本及义务行')
+    path = '/v1/dsh/plugin-api/api/juscite-cases/contracts/obligations/task-source?' +
+      new URLSearchParams({ contractId: anchor[1], revision: anchor[2], index: anchor[3] })
+  } else {
+    path = origin.kind === 'lead-action' ? '/v1/dsh/plugin-api/api/juscite-cases/leads/item?id=' + encodeURIComponent(origin.id)
+      : '/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id=' + encodeURIComponent(caseId)
+  }
   const source = await providerRead(config, path, request)
   if (source.status === 401 || source.status === 403) throw new TasksApiError('access_login_required', '请先登录再核对来源', source.status)
   if (source.status === 404) throw new TasksApiError('not_found', '派生来源不存在', 404)
+  if (obligation && source.status === 409) throw new TasksApiError('revision_conflict', '义务版本已经变化，请先复核原待办', 409)
   if (source.status !== 200 || source.body?.ok === false) throw new TasksApiError('capability_unavailable', '派生来源暂不可读取', 503)
+  if (obligation) {
+    const row = source.body.source
+    if (row?.id !== origin.id || row.caseId !== caseId || typeof row.title !== 'string' || !row.title.trim()) {
+      throw new TasksApiError('validation_error', '已确认义务与关联案件不一致')
+    }
+    return { caseId, title: row.title }
+  }
   if (origin.kind === 'lead-action') {
     const lead = source.body?.lead
     if (lead?.id !== origin.id || lead.status !== 'converted' || typeof lead.case_id !== 'string' || !lead.case_id) throw new TasksApiError('conflict', '只有已真实建案的委托线索可以生成手续待办', 409)
@@ -662,6 +679,10 @@ export function mountTasksFace(ctx, config, deps = {}) {
 
   tasksRoute('/tasks/derive', ['POST'], async request => {
     const input = await readBody(request), origin = input?.origin
+    const obligation = origin?.kind === 'contract-obligation'
+    if (obligation && (input.confirmCreateTask !== true || input.due || input.title !== undefined)) {
+      throw new TasksApiError('validation_error', '请人工确认义务待办；标题由义务原行读取，推演日期不写入')
+    }
     const source = await readTaskOrigin(config, origin, input?.caseId, request), caseId = source.caseId, title = input.title ?? source.title
     if (typeof title !== 'string' || !title.trim()) throw new TasksApiError('validation_error', '待办标题不能为空')
     if (input.due !== undefined && input.due !== null && (typeof input.due !== 'string' || input.due && !validDate(input.due))) throw new TasksApiError('validation_error', '截止日期必须是有效的 YYYY-MM-DD')

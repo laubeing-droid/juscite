@@ -1516,6 +1516,20 @@ export function apply(ctx) {
   mountDeepResearch(ctx)
   mountCaseResearch(ctx) // ── P05-W04：类案检索/来源硬约束/对手·法官研究（六工具）──
   mountLegalResearch(ctx) // ── P05-W06：咨询 RAG 编排/深度研究四动作/三分区上下文（六工具+两读面路由）──
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/juscite-legal/csv-export-guard',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      const input = await request.json()
+      if (!Array.isArray(input?.entries) || !input.entries.every(entry =>
+        typeof entry?.value === 'string' && typeof entry.ref === 'string')) {
+        return Response.json({ ok: false, code: 'csv_guard_invalid', message: '导出守卫需要带定位的文本单元格' }, { status: 400 })
+      }
+      request.signal.throwIfAborted()
+      return Response.json(guardEntries(input.entries, { allowTrustedAmounts: false }), { headers: { 'cache-control': 'no-store' } })
+    },
+  }), 'juscite-legal: csv export guard')
   ctx.tools.register(defineTool({
     name: 'csv_export_guard',
     description:
@@ -2209,12 +2223,12 @@ export function apply(ctx) {
  * 批量形状同款）。lead 随行（s01 对表口径：MUST_BLOCK 需 lead=true 且
  * guarded="'" + 原值；MUST_KEEP 需 guarded 与原值全同）。ref 缺省不回带键。
  */
-function guardEntries(entries) {
+function guardEntries(entries, options) {
   const results = entries.map((e) => {
     const raw = e?.value
     const v = String(raw ?? '')
     const lead = isCsvFormulaLead(v)
-    const guarded = csvFormulaGuard(v)
+    const guarded = csvFormulaGuard(v, options)
     const out = { value: v, lead, guarded, action: guarded === v ? 'passthrough' : 'prefix_quote' }
     if (typeof e?.ref === 'string') out.ref = e.ref
     return out

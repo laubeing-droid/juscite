@@ -29585,6 +29585,227 @@ async function api(path, body) {
   }
   return result;
 }
+function downloadContractFile(file) {
+  const bytes = file.base64 ? Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0)) : file.text;
+  const url = URL.createObjectURL(new Blob([bytes], { type: file.contentType }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1e3);
+}
+function ContractTablesPanel() {
+  const labels = { terms: "\u5173\u952E\u6761\u6B3E", obligations: "\u4E49\u52A1\u53F0\u8D26", cp: "CP \u6E05\u5355" };
+  const tags = { legal: "\u6CD5\u5F8B", commercial: "\u5546\u4E1A", operational: "\u8FD0\u8425" };
+  const [deals, setDeals] = useState2([]), [deal, setDeal] = useState2(null), [contract, setContract] = useState2(null);
+  const [tables, setTables] = useState2({}), [edits, setEdits] = useState2({}), [materials, setMaterials] = useState2([]);
+  const [sources, setSources] = useState2([]), [materialId, setMaterialId] = useState2(""), [version, setVersion] = useState2("");
+  const [zone, setZone] = useState2("Asia/Shanghai"), [executed, setExecuted] = useState2(false);
+  const [tag, setTag] = useState2(""), [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2(""), [source, setSource] = useState2(null);
+  const run = async (action) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect2(() => {
+    run(async () => setDeals((await api("/deals")).deals.filter((item) => item.case_id)));
+  }, []);
+  const chooseDeal = (id) => run(async () => {
+    if (Object.keys(edits).length && !window.confirm("\u5207\u6362\u4EA4\u6613\u5C06\u4E22\u5F03\u5C1A\u672A\u4FDD\u5B58\u7684\u5B50\u8868\u7F16\u8F91\u3002\u7EE7\u7EED\uFF1F")) return;
+    setDeal(id ? await api("/deals/item?id=" + encodeURIComponent(id)) : null);
+    setContract(null);
+    setTables({});
+    setEdits({});
+    setSource(null);
+  });
+  const chooseContract = (id) => run(async () => {
+    if (Object.keys(edits).length && !window.confirm("\u5207\u6362\u5408\u540C\u5C06\u4E22\u5F03\u5C1A\u672A\u4FDD\u5B58\u7684\u5B50\u8868\u7F16\u8F91\u3002\u7EE7\u7EED\uFF1F")) return;
+    if (!id) {
+      setContract(null);
+      setTables({});
+      setEdits({});
+      return;
+    }
+    const result = await api("/contracts?contractId=" + encodeURIComponent(id));
+    const path = "/v1/dsh/plugin-api/api/juscite-docs/documents?caseId=" + encodeURIComponent(result.contract.caseId);
+    const request = window.jusciteRuntimeRequest || window.dsGui.runtimeRequest;
+    const response = await request(path, "GET");
+    const docs = JSON.parse(response.body || "{}");
+    if (!response.ok) throw new Error(docs.error || "\u540C\u6848\u6750\u6599\u4E0D\u53EF\u7528");
+    setContract(result.contract);
+    setTables(result.tables);
+    setEdits({});
+    setMaterials(docs.documents);
+    setSources(result.tables.obligations.sources || result.tables.terms.sources || result.tables.cp.sources || []);
+    setExecuted(result.tables.obligations.executed);
+    setZone(result.tables.obligations.zone);
+    setMaterialId("");
+    setVersion("");
+    setSource(null);
+  });
+  const selectSource = (id) => {
+    setMaterialId(id);
+    setVersion(String(materials.find((item) => item.id === id)?.revision || ""));
+  };
+  const addSource = () => {
+    const revision = Number(version);
+    if (!materialId || !Number.isSafeInteger(revision) || revision < 1) return;
+    if (!sources.some((ref) => ref.materialId === materialId && ref.revision === revision)) setSources([...sources, { materialId, revision }]);
+  };
+  const generate = (kind) => run(async () => {
+    const result = await api("/contracts/generate", { contractId: contract.id, kind, sources, zone, expectedRevision: tables[kind].revision });
+    setEdits((current) => ({ ...current, [kind]: { rows: result.rows, sources, zone, executed } }));
+    setNotice(labels[kind] + "\u5DF2\u751F\u6210\u8349\u7A3F\uFF0C\u8BF7\u6838\u5BF9\u5E76\u4FDD\u5B58\u3002");
+  });
+  const editCell = (kind, index, column, value) => {
+    const current = edits[kind] || { rows: tables[kind].rows, sources: tables[kind].sources, zone, executed };
+    const rows = current.rows.map((row, rowIndex) => rowIndex === index ? { ...row, cells: row.cells.map((cell, cellIndex) => cellIndex === column ? value : cell) } : row);
+    setEdits({ ...edits, [kind]: { ...current, rows } });
+  };
+  const save = (kind, confirm = false) => run(async () => {
+    if (confirm && !window.confirm("\u786E\u8BA4\u5DF2\u4EBA\u5DE5\u6838\u5BF9\u8BE5\u5B50\u8868\u53CA\u5176\u539F\u6587\u7248\u672C\uFF1F")) return;
+    const existing = tables[kind], pending = edits[kind];
+    const input = { contractId: contract.id, expectedRevision: existing.revision, confirm };
+    if (!confirm) Object.assign(input, {
+      rows: pending?.rows || existing.rows,
+      sources: pending?.sources || existing.sources,
+      zone,
+      executed
+    });
+    const result = await api("/contracts/" + kind + "/save", input);
+    setTables((current) => ({ ...current, [kind]: result.table }));
+    setEdits((current) => {
+      const next = { ...current };
+      delete next[kind];
+      return next;
+    });
+    setNotice(labels[kind] + (confirm ? "\u5DF2\u786E\u8BA4\u3002" : "\u8349\u7A3F\u5DF2\u4FDD\u5B58\u3002"));
+  });
+  const download = (kind) => run(async () => {
+    const result = await api("/contracts/export", { contractId: contract.id, kind, expectedRevision: tables[kind].revision });
+    downloadContractFile(result.export);
+  });
+  const preview = (kind, ref) => run(async () => {
+    if (edits[kind]) {
+      setSource({ title: ref.title, revision: ref.revision, quote: ref.quote });
+      return;
+    }
+    const query = new URLSearchParams({ contractId: contract.id, kind, materialId: ref.materialId, revision: ref.revision, offset: ref.offset });
+    const result = await api("/contracts/tables/item?" + query);
+    setSource({ title: result.source.title, revision: result.source.revision, quote: result.ref.quote, content: result.source.content });
+  });
+  const task = (index) => run(async () => {
+    if (!window.confirm("\u628A\u6B64\u5DF2\u786E\u8BA4\u4E49\u52A1\u6D3E\u4E3A\u672C\u6848\u5F85\u529E\uFF1F")) return;
+    const result = await api("/contracts/obligations/task", { contractId: contract.id, expectedRevision: tables.obligations.revision, index, confirmCreateTask: true });
+    setNotice("\u5DF2\u5EFA\u7ACB\u5F85\u529E\uFF1A" + result.task.title);
+  });
+  const choice = (label, value, change, entries) => h2("label", null, label, " ", h2(
+    "select",
+    { value, disabled: busy, style: control, onChange: (e) => change(e.target.value) },
+    h2("option", { value: "" }, "\u8BF7\u9009\u62E9"),
+    entries.map(([key, name]) => h2("option", { key, value: key }, name))
+  ));
+  const renderRows = (kind, rows) => h2(
+    "table",
+    { style: { borderCollapse: "collapse", width: "100%" }, "aria-label": labels[kind] },
+    h2("thead", null, h2("tr", null, tables[kind].columns.map((label) => h2("th", { key: label, style: leadCell }, label)))),
+    h2("tbody", null, rows.map(({ row, index }) => h2("tr", { key: index }, row.cells.map((cell, column) => {
+      const location = kind === "terms" && column === 2 || kind === "obligations" && column === 7 || kind === "cp" && column === 1;
+      const readOnly = location || kind === "cp" && [0, 3].includes(column) || kind === "obligations" && [0, 1, 10].includes(column);
+      return h2(
+        "td",
+        { key: column, style: leadCell },
+        location ? row.refs.map((ref, i) => button(ref.title + " r" + ref.revision + " " + ref.clause, () => preview(kind, ref), busy, { key: i })) : readOnly ? cell : h2("textarea", {
+          rows: 2,
+          "aria-label": tables[kind].columns[column] + " " + (index + 1),
+          value: cell,
+          disabled: busy,
+          onChange: (e) => editCell(kind, index, column, e.target.value)
+        }),
+        kind === "terms" && column === 0 && h2("div", null, tags[row.tag]),
+        kind === "terms" && column === 1 && h2("small", null, row.materialMissing ? "\u91CD\u5927\u7F3A\u9879\uFF0C\u5F85\u6838" : row.inference ? "\u63A8\u65AD\uFF0C\u5F85\u6838" : "\u6750\u6599\u8BB0\u8F7D\u503C"),
+        kind === "obligations" && column === 2 && tables[kind].status === "confirmed" && !edits[kind] && button("\u4EBA\u5DE5\u8F6C\u5F85\u529E", () => task(index), busy)
+      );
+    }))))
+  );
+  const renderTable = (kind) => {
+    const table = tables[kind], local = edits[kind];
+    const rows = (local?.rows || table.rows).map((row, index) => ({ row, index })).filter((item) => kind !== "terms" || !tag || item.row.tag === tag);
+    const categories = kind === "cp" ? Map.groupBy(rows, (item) => item.row.category) : null;
+    return h2(
+      "section",
+      { key: kind, style: { marginTop: 24 }, "data-contract-subtable": kind },
+      h2("h3", null, labels[kind]),
+      h2("p", null, local ? "\u672A\u4FDD\u5B58\u8349\u7A3F" : table.status === "confirmed" ? "\u5DF2\u4EBA\u5DE5\u786E\u8BA4" : "Draft"),
+      kind === "terms" && choice("\u7B5B\u9009\u6761\u6B3E", tag, setTag, Object.entries(tags)),
+      kind === "obligations" && !executed && h2("p", { role: "note" }, "Draft \u2014 not confirmed as executed"),
+      h2(
+        "div",
+        { className: "nonlit-actions" },
+        button("\u7528\u65B9\u6CD5\u751F\u6210", () => generate(kind), busy || !sources.length),
+        button("\u5B58\u5165\u672C\u5408\u540C", () => save(kind), busy || !local && !table.revision),
+        button("\u786E\u8BA4", () => save(kind, true), busy || !!local || !table.revision || table.status === "confirmed"),
+        button("\u5BFC\u51FA", () => download(kind), busy || !!local || !table.revision)
+      ),
+      rows.length ? h2("div", { style: { overflowX: "auto" } }, categories ? [...categories].map(([category, items]) => h2("div", { key: category }, h2("h4", null, category), renderRows(kind, items))) : renderRows(kind, rows)) : h2("p", null, kind === "terms" && tag ? "\u6B64\u7C7B\u65E0\u5DF2\u63D0\u53D6\u6761\u6B3E\uFF0C\u5F85\u6838\u6750\u6599\u3002" : "\u6682\u65E0\u5B50\u8868\u8BB0\u5F55\u3002"),
+      kind === "obligations" && table.keyDates.length > 0 && h2(
+        "div",
+        null,
+        h2("h4", null, "Key Dates \xB7 " + table.zone),
+        h2("ul", null, table.keyDates.map((item, i) => h2(
+          "li",
+          { key: i },
+          item.highlight ? h2("mark", null, item.date + " \xB7 90 \u65E5\u5185") : item.date,
+          " \xB7 " + item.kind + " \xB7 " + table.rows[item.index].cells[2] + (item.past ? " \xB7 \u5DF2\u8FC7" : "") + (item.basis ? " \xB7 " + item.basis : "")
+        )))
+      )
+    );
+  };
+  return h2(
+    "div",
+    { style: { padding: 20 }, "data-contract-tables": true },
+    h2("h2", null, "\u5408\u540C\u5B50\u8868"),
+    error && h2("p", { role: "alert" }, error),
+    notice && h2("p", { role: "status" }, notice),
+    choice("\u4EA4\u6613", deal?.deal.id || "", chooseDeal, deals.map((item) => [item.id, item.title])),
+    deal && choice("\u5408\u540C", contract?.id || "", chooseContract, deal.contracts.map((item) => [item.id, item.name])),
+    contract && h2(
+      React2.Fragment,
+      null,
+      h2(
+        "div",
+        { style: { marginTop: 16 } },
+        choice("\u540C\u6848\u6750\u6599", materialId, selectSource, materials.map((item) => [item.id, item.title])),
+        h2("label", null, "\u7248\u672C ", h2("input", { type: "number", min: 1, value: version, onChange: (e) => setVersion(e.target.value) })),
+        button("\u52A0\u5165\u672C\u6B21\u6750\u6599", addSource, busy || !materialId || !version),
+        h2("ul", null, sources.map((ref) => h2(
+          "li",
+          { key: ref.materialId + ":" + ref.revision },
+          (materials.find((item) => item.id === ref.materialId)?.title || ref.materialId) + " r" + ref.revision,
+          button("\u79FB\u9664", () => setSources(sources.filter((item) => item !== ref)), busy)
+        ))),
+        h2("label", null, "\u4E1A\u52A1\u65F6\u533A ", h2("input", { value: zone, onChange: (e) => setZone(e.target.value) })),
+        h2("label", null, h2("input", { type: "checkbox", checked: executed, onChange: (e) => setExecuted(e.target.checked) }), "\u6211\u5DF2\u6838\u5B9E\u5408\u540C\u5B8C\u6210\u7B7E\u7F72")
+      ),
+      ...Object.keys(labels).map(renderTable)
+    ),
+    source && h2(
+      "aside",
+      { "aria-label": "\u539F\u6587\u5B9A\u4F4D" },
+      h2("h3", null, source.title + " r" + source.revision),
+      button("\u5173\u95ED\u539F\u6587", () => setSource(null)),
+      h2("blockquote", null, source.quote),
+      source.content && h2("details", null, h2("summary", null, "\u67E5\u770B\u5B8C\u6574\u7248\u672C"), h2("pre", { style: { whiteSpace: "pre-wrap" } }, source.content))
+    )
+  );
+}
 var money = (cents) => {
   const value = BigInt(cents || 0), abs = value < 0n ? -value : value;
   return `${value < 0n ? "-" : ""}${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`;
@@ -31742,10 +31963,12 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     }
   };
   const list = async () => setJobs((await api("/nonlit/reviews?project_id=" + encodeURIComponent(projectId))).reviews);
+  const [decisions, setDecisions] = useState2({}), [exportError, setExportError] = useState2("");
   const show = (result) => {
     setValue(result);
     setPicked(result.review.selected_ids);
     setAuthor(result.review.reviewerName || "");
+    setDecisions({});
   };
   const open = async (id) => {
     setValue(null);
@@ -31865,10 +32088,35 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     setNotice(result.partial?.interrupt || "\u5BA1\u67E5\u5DF2\u53D6\u6D88\uFF0C\u5DF2\u53D6\u5F97\u610F\u89C1\u4FDD\u7559\uFF0C\u53EF\u91CD\u8BD5\u5269\u4F59\u73AF\u8282\u3002");
   });
   const select = async () => {
-    const result = await api("/nonlit/reviews/select", { id: value.review.id, expectedRevision: value.review.revision, ids: picked });
+    const result = await api("/nonlit/reviews/select", { id: value.review.id, expectedRevision: value.review.revision, ids: picked, decisions });
     show(result);
     return result;
   };
+  const exportTable = (format, copy = false) => run(async () => {
+    setExportError("");
+    try {
+      const selected = await select();
+      const result = await api("/nonlit/reviews/export", { id: selected.review.id, expectedRevision: selected.review.revision, format });
+      show(result);
+      if (copy) {
+        try {
+          const bytes = Uint8Array.from(atob(result.export.base64), (c) => c.charCodeAt(0));
+          await navigator.clipboard.writeText(new TextDecoder().decode(bytes));
+          setNotice("\u5DF2\u590D\u5236 " + result.export.applied_ids.length + " \u6761\u610F\u89C1\u3002");
+          return;
+        } catch (error2) {
+          downloadContractFile(result.export);
+          setNotice("\u526A\u8D34\u677F\u4E0D\u53EF\u7528\uFF0C\u5DF2\u4E0B\u8F7D\u540C\u4E00\u4EFD TSV\u3002");
+          return;
+        }
+      }
+      downloadContractFile(result.export);
+      setNotice("\u5DF2\u5BFC\u51FA " + result.export.applied_ids.length + " \u6761\u610F\u89C1\u3002");
+    } catch (error2) {
+      setExportError(error2.message);
+      throw error2;
+    }
+  });
   const download = () => run(async () => {
     const selected = await select(), result = await api("/nonlit/reviews/export", { id: selected.review.id, expectedRevision: selected.review.revision, author });
     show(result);
@@ -32061,6 +32309,15 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
             "label",
             { style: { display: "flex", gap: 8, alignItems: "center" } },
             issue.reanchor !== "needs_reanchor" && h2("input", { type: "checkbox", "aria-label": "\u9009\u7528\u4FEE\u6539 " + (index + 1), disabled: busy || value.review.status === "running", checked: picked.includes(issue.id), onChange: (e) => setPicked(e.target.checked ? [...picked, issue.id] : picked.filter((id) => id !== issue.id)) }),
+            h2("label", null, "\u51B3\u7B56 ", h2(
+              "select",
+              {
+                value: decisions[issue.id] || issue.decision || "open",
+                disabled: busy,
+                onChange: (e) => setDecisions({ ...decisions, [issue.id]: e.target.value })
+              },
+              [["open", "\u672A\u51B3\u5B9A"], ["accepted", "\u63A5\u53D7"], ["rejected", "\u62D2\u7EDD"]].map(([key, label]) => h2("option", { key, value: key }, label))
+            )),
             issue.reanchor === "needs_reanchor" && h2("span", { "data-reanchor": "needs_reanchor", style: { border: `1px solid ${color.border}`, borderRadius: 4, padding: "1px 6px", fontSize: 12, color: color.danger } }, "\u5F85\u91CD\u65B0\u5B9A\u4F4D"),
             h2("strong", null, `${index + 1}. ${phases[issue.source.phase]}${issue.source.phase === "cross" ? "" : " \xB7 \u7B2C" + (issue.source.part + 1) + "\u6BB5"}`),
             (() => {
@@ -32076,10 +32333,21 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
           h2("p", { className: "nonlit-muted" }, "\u4F9D\u636E\u5F85\u6838\uFF1A" + (issue.sources.join("\uFF1B") || "\u672A\u63D0\u4F9B\u6CD5\u5F8B\u4F9D\u636E\uFF0C\u4E0D\u636E\u6B64\u786E\u8BA4\u6CD5\u5F8B\u7ED3\u8BBA")),
           h2("details", null, h2("summary", null, "\u67E5\u770B\u610F\u89C1\u6765\u6E90\u4E0E\u8054\u52A8"), h2("p", null, `\u539F\u6587\u5B57\u7B26 ${issue.start}\u2013${issue.end} \xB7 \u610F\u89C1 ${issue.id}`), h2("p", null, `\u6A21\u578B\u4F1A\u8BDD ${issue.source.threadId} / \u56DE\u5408 ${issue.source.turnId}`), issue.links.length ? h2("p", null, "\u5173\u8054\u610F\u89C1\uFF1A" + issue.links.join("\uFF1B")) : h2("p", null, "\u672A\u5173\u8054\u5176\u4ED6\u610F\u89C1"))
         )),
-        h2("div", { className: "nonlit-form", style: { marginTop: 20 } }, h2("p", { className: "nonlit-muted" }, "\u76F8\u4E92\u91CD\u53E0\u7684\u5EFA\u8BAE\u9700\u6BD4\u8F83\u540E\u53EA\u9009\u4E00\u6761\u3002\u4EC5\u5C06\u5F53\u524D\u52FE\u9009\u9879\u5199\u6210Word\u63D2\u5165/\u5220\u9664\u4FEE\u8BA2\u3002"), h2("div", { className: "nonlit-actions" }, button("\u4FDD\u5B58\u6240\u9009\u4FEE\u8BA2", () => run(async () => {
-          await select();
-          setNotice("\u6240\u9009\u4FEE\u8BA2\u5DF2\u4FDD\u5B58");
-        }), busy || value.review.status === "running"), h2("label", null, "\u4FEE\u8BA2\u7F72\u540D", h2("input", { "aria-label": "\u4FEE\u8BA2\u7F72\u540D", value: author, onChange: (e) => setAuthor(e.target.value) })), button("\u5BFC\u51FA\u6240\u9009Word\u4FEE\u8BA2", download, busy || value.review.status === "running" || !author.trim(), { style: { ...primaryControl, opacity: busy || value.review.status === "running" || !author.trim() ? 0.55 : 1 } }), button("\u751F\u6210 issues \u6E05\u5355", exportIssues, busy || value.review.status === "running" || !value.issues.length || !author.trim(), { "data-review-issues-docx": true, style: { opacity: busy || value.review.status === "running" || !value.issues.length || !author.trim() ? 0.55 : 1 } }))),
+        h2("div", { className: "nonlit-form", style: { marginTop: 20 } }, h2("p", { className: "nonlit-muted" }, "\u76F8\u4E92\u91CD\u53E0\u7684\u5EFA\u8BAE\u9700\u6BD4\u8F83\u540E\u53EA\u9009\u4E00\u6761\u3002\u4EC5\u5C06\u5F53\u524D\u52FE\u9009\u9879\u5199\u6210Word\u63D2\u5165/\u5220\u9664\u4FEE\u8BA2\u3002"), h2(
+          "div",
+          { className: "nonlit-actions" },
+          button("\u4FDD\u5B58\u6240\u9009\u4FEE\u8BA2", () => run(async () => {
+            await select();
+            setNotice("\u6240\u9009\u4FEE\u8BA2\u5DF2\u4FDD\u5B58");
+          }), busy || value.review.status === "running"),
+          h2("label", null, "\u4FEE\u8BA2\u7F72\u540D", h2("input", { "aria-label": "\u4FEE\u8BA2\u7F72\u540D", value: author, onChange: (e) => setAuthor(e.target.value) })),
+          button("\u5BFC\u51FA\u6240\u9009Word\u4FEE\u8BA2", download, busy || value.review.status === "running" || !author.trim(), { style: { ...primaryControl, opacity: busy || value.review.status === "running" || !author.trim() ? 0.55 : 1 } }),
+          button("\u5BFC\u51FA CSV", () => exportTable("csv"), busy || !picked.length || value.review.status === "running"),
+          button("\u5BFC\u51FA TSV", () => exportTable("tsv"), busy || !picked.length || value.review.status === "running"),
+          button("\u590D\u5236 TSV", () => exportTable("tsv", true), busy || !picked.length || value.review.status === "running"),
+          exportError && button("\u4E0B\u8F7D\u5BFC\u51FA\u9519\u8BEF", () => downloadContractFile({ filename: "export-error.txt", contentType: "text/plain", text: exportError })),
+          button("\u751F\u6210 issues \u6E05\u5355", exportIssues, busy || value.review.status === "running" || !value.issues.length || !author.trim(), { "data-review-issues-docx": true, style: { opacity: busy || value.review.status === "running" || !value.issues.length || !author.trim() ? 0.55 : 1 } })
+        )),
         value.review.last_export.path && h2("p", { "aria-label": "\u4E0A\u6B21\u5408\u540C\u4FEE\u8BA2\u5BFC\u51FA" }, "\u4E0A\u6B21\u5BFC\u51FA\uFF1A" + value.review.last_export.path)
       ) : h2("p", { className: "nonlit-muted" }, value.review.status === "completed" ? "\u672C\u8F6E\u5BA1\u67E5\u672A\u63D0\u51FA\u4FEE\u6539\u610F\u89C1\uFF0C\u4ECD\u9700\u4EBA\u5DE5\u6838\u5BF9\u5408\u540C\u3002" : "\u5C1A\u672A\u53D6\u5F97\u6709\u6548\u610F\u89C1\uFF0C\u5931\u8D25\u6216\u53D6\u6D88\u4E0D\u4F1A\u8BB0\u4F5C\u5BA1\u67E5\u901A\u8FC7\u3002")
     ) : jobs.length ? h2("ul", { "aria-label": "\u5408\u540C\u5BA1\u67E5\u4EFB\u52A1", style: { listStyle: "none", padding: 0 } }, jobs.map((job) => h2("li", { key: job.id, style: { borderBottom: "1px solid var(--ds-border)", padding: "10px 0" } }, button(job.title, () => run(() => open(job.id)), busy), h2("span", { className: "nonlit-muted", style: { marginLeft: 12 } }, states[job.status])))) : h2("p", { className: "nonlit-muted" }, "\u8FD8\u6CA1\u6709\u5408\u540C\u5BA1\u67E5\u4EFB\u52A1\uFF0C\u70B9\u51FB\u201C\u65B0\u5EFA\u5408\u540C\u5BA1\u67E5\u201D\u8BFB\u53D6\u6216\u7C98\u8D34\u5168\u6587\u3002")
@@ -34571,6 +34839,7 @@ var cases_client_source_default = { name: "juscite-cases-client", inject: ["slot
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-consultations", id: "case-consultations", scope: "application", category: "cases", order: 20, label: "\u6CD5\u5F8B\u54A8\u8BE2" }, (ownerProps) => h2(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-nonlit", id: "case-nonlit", scope: "application", category: "cases", order: 30, label: "\u975E\u8BC9\u4E0E\u987E\u95EE" }, (ownerProps) => h2(NonlitApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, onAskAgent: ownerProps?.onAskAgent })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-parties", id: "case-parties", scope: "application", category: "cases", order: 40, label: "\u5F53\u4E8B\u4EBA" }, (ownerProps) => h2(ContactApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
+  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "contract-tables", id: "contract-tables", scope: "application", category: "cases", order: 49, label: "\u5408\u540C\u5B50\u8868" }, () => h2(ContractTablesPanel)));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-mail", id: "case-mail", scope: "application", category: "cases", order: 50, label: "\u90AE\u4EF6" }, (ownerProps) => h2(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-couriers", id: "case-couriers", scope: "application", category: "cases", order: 60, label: "\u5FEB\u9012\u5BC4\u6536" }, (ownerProps) => h2(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
 } };

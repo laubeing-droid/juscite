@@ -3311,3 +3311,10 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - upstream-doc-tools 本地克隆 c3b0dc6c536825f099d984b2ab13db308f9e38dc 的 apps/desktop-upstream-doc-tools/src/main/pkulaw-auth-manager.ts 窗口、登录态探测、一次点选和今日领取后验，适配至 shell-source/src/main/remote-window.ts 及 legal/client/pkulaw-claim.js。主进程持有仅按枚举执行的固定隔离世界代码，跨边界回传闭集状态。
 - 同克隆 pkulaw-auto-claim.ts 的首次 45 秒、日历日幂等和已领后一小时复查，适配至 legal/client/pkulaw-auto-claim.js、legal/source-settings.js。本仓适配含客户端卸载取消、提交前耐久预留及父子私有 IPC，公开设置只写开关。
 - 仅本地非商业候选。原根 PolyForm-Noncommercial-1.0.0 两条 Required Notice 与完整条款见 legal/upstream/upstream-doc-tools/LICENSE.txt。商业集成或对外分发授权未核验。
+
+## P06-W07 关键条款、义务台账与 CP 清单
+
+- [Open Legal Products workflow-schema Workflows @ 39a806580fc5dcfd5605e564a62a5dd98855f2ca](https://github.com/open-legal-products/workflow-schema-workflows/tree/39a806580fc5dcfd5605e564a62a5dd98855f2ca) 中 `assistant-workflows/extract-key-terms/SKILL.md` 和 `assistant-workflows/obligation-tracking/SKILL.md` 各自原样复制到 `packaging/assets-src/skills/<同名目录>/SKILL.md`。提取件沿用其上游 MIT 条款与原 frontmatter，附原 Apache-2.0 发行 LICENSE、NOTICE 及 Mike MIT 许可。义务件保留 Apache-2.0 LICENSE 和 NOTICE。
+- [Open Legal Products Mike Workflows @ 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1](https://github.com/open-legal-products/mike-workflows/tree/20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1) 的 `assistant-workflows/cp-checklist-draft/SKILL.md` 原样复制到 `packaging/assets-src/skills/cp-checklist-draft/SKILL.md`，同目录携带原 MIT LICENSE。各目录 `SOURCE.md` 登记独立来源。
+- `cases/contracts.js` 复用既有案件与交易合同库、审查技能查找和 Pi 回合，依方法资产新增三张子表。`cases/contract-reviews.js` 按 A0893 的输出约定自写，未复制 ms-word-addin 或 review-anchor 程序代码。单元格通过 legal 拥有者同一 `guardEntries` 与 `csvFormulaGuard`，表格外来文本禁用自产金额豁免。已确认义务经 Butler 既有 `tasks/derive` 按合同行与当前版本幂等关联。
+- `docs/index.js` 复用文书版本库、文书导出及现 worker 入口。`docx_worker.py` 接通横向新文档并与输出副本复用页面几何，`xlsx_worker.py` 增列显式文本输出与受限数据行高亮。

@@ -274,12 +274,16 @@ def ensure_docx_path(path: str, operation: str, must_exist: bool = True) -> Path
 # P04-W02（A0011）：输出副本显式横向——交换各 section 页宽高（w:w↔w:h）并设
 # orient=landscape，只作用于本次输出副本（copy_for_output 产物），不碰输入原件。
 # 写法与 apply_page 同风格（python-docx section 对象属性）。
-def apply_landscape(path: Path) -> int:
-    doc = Document(str(path))
+def set_landscape(doc) -> None:
     for section in doc.sections:
         width, height = section.page_width, section.page_height
         section.orientation = WD_ORIENT.LANDSCAPE
-        section.page_width, section.page_height = height, width
+        section.page_width, section.page_height = max(width, height), min(width, height)
+
+
+def apply_landscape(path: Path) -> int:
+    doc = Document(str(path))
+    set_landscape(doc)
     doc.save(str(path))
     return len(doc.sections)
 
@@ -1396,6 +1400,8 @@ def cmd_from_markdown(args: argparse.Namespace) -> None:
         doc.core_properties.author = "Juscite"
         doc.core_properties.last_modified_by = "Juscite"
         apply_profile(doc, args.profile, {"page", "styles"})
+        if args.landscape:
+            set_landscape(doc)
         blocks = parse_markdown_blocks(md.read_text(encoding="utf-8"))
         numbering = {"mode": "none", "numbered": 0}
         number_prefixes: dict[int, str] = {}
@@ -4354,6 +4360,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "模型不给文字编号前缀；默认 none 保持现格式")
     # P02-W02：主题叠加（与 normalize 同参；缺字体具名告警回落 profile 默认）。
     p.add_argument("--theme", default=None, help="主题 JSON 文件（font_east_asia/font_latin/body_color/primary_color/secondary_color/typescale）")
+    p.add_argument("--landscape", action="store_true", help="以横向页面创建新文档")
     p.set_defaults(func=cmd_from_markdown)
 
     p = sub.add_parser("fields-validate")

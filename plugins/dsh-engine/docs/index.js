@@ -2989,7 +2989,14 @@ export function apply(ctx, config) {
   })
   apiRoute('/documents/get', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
-    return json({ ok: true, document: docs.getDocument(url.searchParams.get('id') ?? '') })
+    const document = docs.getDocument(url.searchParams.get('id') ?? '')
+    if (!url.searchParams.has('revision')) return json({ ok: true, document })
+    const revision = Number(url.searchParams.get('revision'))
+    if (!Number.isSafeInteger(revision) || revision < 1) throw docsError('版本号无效', 400)
+    if (revision === document.revision) return json({ ok: true, document })
+    const version = db.prepare('SELECT title,kind,content,revision FROM doc_versions WHERE document_id=? AND revision=?').get(document.id, revision)
+    if (!version) throw docsError('指定文书版本不存在', 404)
+    return json({ ok: true, document: { id: document.id, case_id: document.case_id, ...version } })
   })
   apiRoute('/documents/create', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
@@ -3213,8 +3220,31 @@ export function apply(ctx, config) {
   apiRoute('/write/export', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     const content = typeof body.content === 'string' ? body.content : ''
-    if (!content.trim()) return json({ ok: false, error: '缺少完整 Markdown 正文（content）' }, 400)
     const format = str(body.format) || 'docx'
+    if (format === 'xlsx') {
+      if (!Array.isArray(body.sheets) || body.sheets.length < 1 || body.sheets.length > 16 ||
+          !body.sheets.every(sheet => typeof sheet?.name === 'string' && sheet.name.trim() &&
+            Array.isArray(sheet.rows) && sheet.rows.every(row => Array.isArray(row) && row.length && row.every(cell => typeof cell === 'string')) &&
+            (sheet.highlight_rows === undefined || Array.isArray(sheet.highlight_rows) &&
+              sheet.highlight_rows.every(n => Number.isSafeInteger(n) && n >= 2 && n <= sheet.rows.length)))) {
+        return json({ ok: false, error: 'XLSX 导出需要具名工作表及文本单元格' }, 400)
+      }
+      const directory = mkdtempSync(join(tmpdir(), '.juscite-write-xlsx-'))
+      try {
+        const spec = join(directory, 'spec.json'), outputPath = join(directory, 'export.xlsx')
+        writeFileSync(spec, JSON.stringify({ sheets: body.sheets.map(({ name, rows, highlight_rows }) => ({ name, rows, highlight_rows })) }), 'utf8')
+        const outcome = await documentSkillExecute({ kind: 'xlsx', operation: 'from-json',
+          args: ['--spec', spec, '--output', outputPath, '--text-cells'] }, { workspace: docs.exportRoot(), signal: request.signal })
+        request.signal.throwIfAborted()
+        if (outcome?.output?.status !== 'ok' || outcome.isError === true || !existsSync(outputPath)) {
+          return json({ ok: false, error: str(outcome?.output?.error) || 'XLSX 导出未完成' }, 502)
+        }
+        return json({ ok: true, format, contentBase64: readFileSync(outputPath).toString('base64') })
+      } finally {
+        rmSync(directory, { recursive: true, force: true })
+      }
+    }
+    if (!content.trim()) return json({ ok: false, error: '缺少完整 Markdown 正文（content）' }, 400)
     if (!['docx', 'pdf'].includes(format)) {
       return json({ ok: false, error: `write:export format ${format} is not supported by the current document export chain (docx|pdf)` }, 400)
     }
@@ -3224,7 +3254,7 @@ export function apply(ctx, config) {
       const docxPath = join(directory, 'export.docx')
       writeFileSync(mdPath, content, 'utf8')
       const outcome = await documentSkillExecute({ kind: 'docx', operation: 'from-markdown',
-        args: ['--input', mdPath, '--output', docxPath] }, { workspace: docs.exportRoot() })
+        args: ['--input', mdPath, '--output', docxPath, ...(format === 'docx' && body.landscape === true ? ['--landscape'] : [])] }, { workspace: docs.exportRoot(), signal: request.signal })
       const output = outcome?.output ?? {}
       if (output.status !== 'ok' || outcome.isError === true || !existsSync(docxPath)) {
         return json({ ok: false, error: str(output.error) || str(output.reason) || '文书导出未完成',

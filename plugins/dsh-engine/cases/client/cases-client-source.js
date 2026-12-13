@@ -21,6 +21,136 @@
     }
     return result
   }
+  function downloadContractFile(file) {
+    const bytes=file.base64?Uint8Array.from(atob(file.base64),c=>c.charCodeAt(0)):file.text
+    const url=URL.createObjectURL(new Blob([bytes],{type:file.contentType}))
+    const link=document.createElement('a')
+    link.href=url;link.download=file.filename;link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),1000)
+  }
+  function ContractTablesPanel() {
+    const labels={terms:'关键条款',obligations:'义务台账',cp:'CP 清单'}
+    const tags={legal:'法律',commercial:'商业',operational:'运营'}
+    const [deals,setDeals]=useState([]),[deal,setDeal]=useState(null),[contract,setContract]=useState(null)
+    const [tables,setTables]=useState({}),[edits,setEdits]=useState({}),[materials,setMaterials]=useState([])
+    const [sources,setSources]=useState([]),[materialId,setMaterialId]=useState(''),[version,setVersion]=useState('')
+    const [zone,setZone]=useState('Asia/Shanghai'),[executed,setExecuted]=useState(false)
+    const [tag,setTag]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[source,setSource]=useState(null)
+    const run=async action=>{setBusy(true);setError('');setNotice('');try{await action()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    useEffect(()=>{run(async()=>setDeals((await api('/deals')).deals.filter(item=>item.case_id)))},[])
+    const chooseDeal=id=>run(async()=>{
+      if(Object.keys(edits).length&&!window.confirm('切换交易将丢弃尚未保存的子表编辑。继续？'))return
+      setDeal(id?await api('/deals/item?id='+encodeURIComponent(id)):null);setContract(null);setTables({});setEdits({});setSource(null)
+    })
+    const chooseContract=id=>run(async()=>{
+      if(Object.keys(edits).length&&!window.confirm('切换合同将丢弃尚未保存的子表编辑。继续？'))return
+      if(!id){setContract(null);setTables({});setEdits({});return}
+      const result=await api('/contracts?contractId='+encodeURIComponent(id))
+      const path='/v1/dsh/plugin-api/api/juscite-docs/documents?caseId='+encodeURIComponent(result.contract.caseId)
+      const request=window.jusciteRuntimeRequest||window.dsGui.runtimeRequest
+      const response=await request(path,'GET')
+      const docs=JSON.parse(response.body||'{}')
+      if(!response.ok)throw new Error(docs.error||'同案材料不可用')
+      setContract(result.contract);setTables(result.tables);setEdits({});setMaterials(docs.documents)
+      setSources(result.tables.obligations.sources||result.tables.terms.sources||result.tables.cp.sources||[])
+      setExecuted(result.tables.obligations.executed);setZone(result.tables.obligations.zone)
+      setMaterialId('');setVersion('');setSource(null)
+    })
+    const selectSource=id=>{setMaterialId(id);setVersion(String(materials.find(item=>item.id===id)?.revision||''))}
+    const addSource=()=>{
+      const revision=Number(version)
+      if(!materialId||!Number.isSafeInteger(revision)||revision<1)return
+      if(!sources.some(ref=>ref.materialId===materialId&&ref.revision===revision))setSources([...sources,{materialId,revision}])
+    }
+    const generate=kind=>run(async()=>{
+      const result=await api('/contracts/generate',{contractId:contract.id,kind,sources,zone,expectedRevision:tables[kind].revision})
+      setEdits(current=>({...current,[kind]:{rows:result.rows,sources,zone,executed}}))
+      setNotice(labels[kind]+'已生成草稿，请核对并保存。')
+    })
+    const editCell=(kind,index,column,value)=>{
+      const current=edits[kind]||{rows:tables[kind].rows,sources:tables[kind].sources,zone,executed}
+      const rows=current.rows.map((row,rowIndex)=>rowIndex===index?{...row,cells:row.cells.map((cell,cellIndex)=>cellIndex===column?value:cell)}:row)
+      setEdits({...edits,[kind]:{...current,rows}})
+    }
+    const save=(kind,confirm=false)=>run(async()=>{
+      if(confirm&&!window.confirm('确认已人工核对该子表及其原文版本？'))return
+      const existing=tables[kind], pending=edits[kind]
+      const input={contractId:contract.id,expectedRevision:existing.revision,confirm}
+      if(!confirm)Object.assign(input,{rows:pending?.rows||existing.rows,sources:pending?.sources||existing.sources,
+        zone,executed})
+      const result=await api('/contracts/'+kind+'/save',input)
+      setTables(current=>({...current,[kind]:result.table}))
+      setEdits(current=>{const next={...current};delete next[kind];return next})
+      setNotice(labels[kind]+(confirm?'已确认。':'草稿已保存。'))
+    })
+    const download=kind=>run(async()=>{
+      const result=await api('/contracts/export',{contractId:contract.id,kind,expectedRevision:tables[kind].revision})
+      downloadContractFile(result.export)
+    })
+    const preview=(kind,ref)=>run(async()=>{
+      if(edits[kind]){setSource({title:ref.title,revision:ref.revision,quote:ref.quote});return}
+      const query=new URLSearchParams({contractId:contract.id,kind,materialId:ref.materialId,revision:ref.revision,offset:ref.offset})
+      const result=await api('/contracts/tables/item?'+query)
+      setSource({title:result.source.title,revision:result.source.revision,quote:result.ref.quote,content:result.source.content})
+    })
+    const task=index=>run(async()=>{
+      if(!window.confirm('把此已确认义务派为本案待办？'))return
+      const result=await api('/contracts/obligations/task',{contractId:contract.id,expectedRevision:tables.obligations.revision,index,confirmCreateTask:true})
+      setNotice('已建立待办：'+result.task.title)
+    })
+    const choice=(label,value,change,entries)=>h('label',null,label,' ',h('select',{value,disabled:busy,style:control,onChange:e=>change(e.target.value)},
+      h('option',{value:''},'请选择'),entries.map(([key,name])=>h('option',{key,value:key},name))))
+    const renderRows=(kind,rows)=>h('table',{style:{borderCollapse:'collapse',width:'100%'},'aria-label':labels[kind]},
+      h('thead',null,h('tr',null,tables[kind].columns.map(label=>h('th',{key:label,style:leadCell},label)))),
+      h('tbody',null,rows.map(({row,index})=>h('tr',{key:index},row.cells.map((cell,column)=>{
+        const location=(kind==='terms'&&column===2)||(kind==='obligations'&&column===7)||(kind==='cp'&&column===1)
+        const readOnly=location||kind==='cp'&&[0,3].includes(column)||kind==='obligations'&&[0,1,10].includes(column)
+        return h('td',{key:column,style:leadCell},location?
+          row.refs.map((ref,i)=>button(ref.title+' r'+ref.revision+' '+ref.clause,()=>preview(kind,ref),busy,{key:i})):
+          readOnly?cell:h('textarea',{rows:2,'aria-label':tables[kind].columns[column]+' '+(index+1),value:cell,disabled:busy,
+            onChange:e=>editCell(kind,index,column,e.target.value)}),
+          kind==='terms'&&column===0&&h('div',null,tags[row.tag]),
+          kind==='terms'&&column===1&&h('small',null,row.materialMissing?'重大缺项，待核':row.inference?'推断，待核':'材料记载值'),
+          kind==='obligations'&&column===2&&tables[kind].status==='confirmed'&&!edits[kind]&&button('人工转待办',()=>task(index),busy))
+      })))))
+    const renderTable=kind=>{
+      const table=tables[kind],local=edits[kind]
+      const rows=(local?.rows||table.rows).map((row,index)=>({row,index})).filter(item=>kind!=='terms'||!tag||item.row.tag===tag)
+      const categories=kind==='cp'?Map.groupBy(rows,item=>item.row.category):null
+      return h('section',{key:kind,style:{marginTop:24},'data-contract-subtable':kind},h('h3',null,labels[kind]),
+        h('p',null,local?'未保存草稿':table.status==='confirmed'?'已人工确认':'Draft'),
+        kind==='terms'&&choice('筛选条款',tag,setTag,Object.entries(tags)),
+        kind==='obligations'&&!executed&&h('p',{role:'note'},'Draft — not confirmed as executed'),
+        h('div',{className:'nonlit-actions'},button('用方法生成',()=>generate(kind),busy||!sources.length),
+          button('存入本合同',()=>save(kind),busy||(!local&&!table.revision)),
+          button('确认',()=>save(kind,true),busy||!!local||!table.revision||table.status==='confirmed'),
+          button('导出',()=>download(kind),busy||!!local||!table.revision)),
+        rows.length?h('div',{style:{overflowX:'auto'}},categories?[...categories].map(([category,items])=>h('div',{key:category},h('h4',null,category),renderRows(kind,items))):renderRows(kind,rows)):
+          h('p',null,kind==='terms'&&tag?'此类无已提取条款，待核材料。':'暂无子表记录。'),
+        kind==='obligations'&&table.keyDates.length>0&&h('div',null,h('h4',null,'Key Dates · '+table.zone),
+          h('ul',null,table.keyDates.map((item,i)=>h('li',{key:i},item.highlight?h('mark',null,item.date+' · 90 日内'):item.date,
+            ' · '+item.kind+' · '+table.rows[item.index].cells[2]+(item.past?' · 已过':'')+(item.basis?' · '+item.basis:'')))))
+      )
+    }
+    return h('div',{style:{padding:20},'data-contract-tables':true},
+      h('h2',null,'合同子表'),error&&h('p',{role:'alert'},error),notice&&h('p',{role:'status'},notice),
+      choice('交易',deal?.deal.id||'',chooseDeal,deals.map(item=>[item.id,item.title])),
+      deal&&choice('合同',contract?.id||'',chooseContract,deal.contracts.map(item=>[item.id,item.name])),
+      contract&&h(React.Fragment,null,h('div',{style:{marginTop:16}},
+        choice('同案材料',materialId,selectSource,materials.map(item=>[item.id,item.title])),
+        h('label',null,'版本 ',h('input',{type:'number',min:1,value:version,onChange:e=>setVersion(e.target.value)})),
+        button('加入本次材料',addSource,busy||!materialId||!version),
+        h('ul',null,sources.map(ref=>h('li',{key:ref.materialId+':'+ref.revision},
+          (materials.find(item=>item.id===ref.materialId)?.title||ref.materialId)+' r'+ref.revision,
+          button('移除',()=>setSources(sources.filter(item=>item!==ref)),busy)))),
+        h('label',null,'业务时区 ',h('input',{value:zone,onChange:e=>setZone(e.target.value)})),
+        h('label',null,h('input',{type:'checkbox',checked:executed,onChange:e=>setExecuted(e.target.checked)}),'我已核实合同完成签署')),
+        ...Object.keys(labels).map(renderTable)),
+      source&&h('aside',{'aria-label':'原文定位'},h('h3',null,source.title+' r'+source.revision),
+        button('关闭原文',()=>setSource(null)),h('blockquote',null,source.quote),
+        source.content&&h('details',null,h('summary',null,'查看完整版本'),h('pre',{style:{whiteSpace:'pre-wrap'}},source.content))))
+  }
+
   const money = (cents) => { const value = BigInt(cents || 0), abs = value < 0n ? -value : value; return `${value < 0n ? '-' : ''}${abs / 100n}.${String(abs % 100n).padStart(2, '0')}` }
   const centsTextOf = (value, label = '金额') => {
     if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error(`${label}请填写非负金额，最多两位小数`)
@@ -1029,7 +1159,8 @@
     const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
     const list=async()=>setJobs((await api('/nonlit/reviews?project_id='+encodeURIComponent(projectId))).reviews)
     // P04-W52（C004）：修订署名默认值=创建时冻结的审查人名快照（展示标签；可改）。
-    const show=result=>{setValue(result);setPicked(result.review.selected_ids);setAuthor(result.review.reviewerName||'')}
+    const [decisions,setDecisions]=useState({}),[exportError,setExportError]=useState('')
+    const show=result=>{setValue(result);setPicked(result.review.selected_ids);setAuthor(result.review.reviewerName||'');setDecisions({})}
     const open=async id=>{setValue(null);setForm(null);show(await api('/nonlit/reviews/item?id='+encodeURIComponent(id)))}
     useEffect(()=>{run(list)},[projectId])
     useEffect(()=>{api('/nonlit/profiles').then(value=>setProfiles(value.profiles)).catch(e=>setError(e.message))},[])
@@ -1078,7 +1209,32 @@
     // 「重试未完成审查」继续原三阶段；命中预查结果保留。
     const continueReview=()=>run(async()=>{show(await api('/nonlit/reviews/continue',{id:value.review.id,expectedRevision:value.review.revision,confirmed:true}));await list();setNotice('已确认知晓 dealbreaker 命中；点击“重试未完成审查”继续常规审查。')})
     const cancel=()=>run(async()=>{const result=await api('/nonlit/reviews/cancel',{id:value.review.id});show(result);await list();setNotice(result.partial?.interrupt||'审查已取消，已取得意见保留，可重试剩余环节。')})
-    const select=async()=>{const result=await api('/nonlit/reviews/select',{id:value.review.id,expectedRevision:value.review.revision,ids:picked});show(result);return result}
+    const select=async()=>{const result=await api('/nonlit/reviews/select',{id:value.review.id,expectedRevision:value.review.revision,ids:picked,decisions});show(result);return result}
+    const exportTable=(format,copy=false)=>run(async()=>{
+      setExportError('')
+      try {
+        const selected=await select()
+        const result=await api('/nonlit/reviews/export',{id:selected.review.id,expectedRevision:selected.review.revision,format})
+        show(result)
+        if (copy) {
+          try {
+            const bytes=Uint8Array.from(atob(result.export.base64),c=>c.charCodeAt(0))
+            await navigator.clipboard.writeText(new TextDecoder().decode(bytes))
+            setNotice('已复制 '+result.export.applied_ids.length+' 条意见。')
+            return
+          } catch (error) {
+            downloadContractFile(result.export)
+            setNotice('剪贴板不可用，已下载同一份 TSV。')
+            return
+          }
+        }
+        downloadContractFile(result.export)
+        setNotice('已导出 '+result.export.applied_ids.length+' 条意见。')
+      } catch(error) {
+        setExportError(error.message)
+        throw error
+      }
+    })
     const download=()=>run(async()=>{const selected=await select(),result=await api('/nonlit/reviews/export',{id:selected.review.id,expectedRevision:selected.review.revision,author});show(result);const bytes=Uint8Array.from(atob(result.export.base64),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})),link=document.createElement('a');link.href=url;link.download=result.export.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice(`所选${result.export.applied_ids.length}条修订已导出：${result.export.path}。原文未改。署名显示：${result.displayAuthor||author||'（空）'}（DOCX 修订 author 语义不变）。`)})
     // P04-W02（A0011）：生成 issues 清单——先把所选意见按现有 select 接口保存，再调
     // /nonlit/reviews/issues-docx 拿 base64，按现有 download 逻辑（Blob+a.download）另存；
@@ -1168,6 +1324,9 @@
         value.issues.length?h('div',null,value.issues.map((issue,index)=>h('article',{key:issue.id,'data-review-issue-id':issue.id,style:{padding:'16px 0',borderTop:'1px solid var(--ds-border)'}},
           h('label',{style:{display:'flex',gap:8,alignItems:'center'}},
             issue.reanchor!=='needs_reanchor'&&h('input',{type:'checkbox','aria-label':'选用修改 '+(index+1),disabled:busy||value.review.status==='running',checked:picked.includes(issue.id),onChange:e=>setPicked(e.target.checked?[...picked,issue.id]:picked.filter(id=>id!==issue.id))}),
+            h('label',null,'决策 ',h('select',{value:decisions[issue.id]||issue.decision||'open',disabled:busy,
+              onChange:e=>setDecisions({...decisions,[issue.id]:e.target.value})},
+              [['open','未决定'],['accepted','接受'],['rejected','拒绝']].map(([key,label])=>h('option',{key,value:key},label)))),
             issue.reanchor==='needs_reanchor'&&h('span',{'data-reanchor':'needs_reanchor',style:{border:`1px solid ${color.border}`,borderRadius:4,padding:'1px 6px',fontSize:12,color:color.danger}},'待重新定位'),
             h('strong',null,`${index+1}. ${phases[issue.source.phase]}${issue.source.phase==='cross'?'':' · 第'+(issue.source.part+1)+'段'}`),
             (()=>{const [label,badgeStyle]=severityBadge(issue.severity);return h('span',{'data-review-severity':issue.severity,style:{border:`1px solid ${color.border}`,borderRadius:4,padding:'1px 6px',fontSize:12,...(issue.severity==='critical'?{borderColor:color.danger,color:color.danger}:{})}},'严重度：'+label)})(),
@@ -1175,7 +1334,11 @@
             Array.isArray(issue.sources)&&issue.sources.some(source=>String(source).includes('客户规则冲突'))?h('span',{'data-review-client-rule-conflict':true,style:{border:'1px solid #b8860b',borderRadius:4,padding:'1px 6px',fontSize:12,color:'#8a6d3b'}},'客户规则冲突-待决定'):null),
           h('p',null,'原文：',h('q',null,issue.quote)),h('p',null,'建议改为：',issue.replacement||'（删除所引原文）'),h('p',null,issue.reason),h('p',{className:'nonlit-muted'},'依据待核：'+(issue.sources.join('；')||'未提供法律依据，不据此确认法律结论')),
           h('details',null,h('summary',null,'查看意见来源与联动'),h('p',null,`原文字符 ${issue.start}–${issue.end} · 意见 ${issue.id}`),h('p',null,`模型会话 ${issue.source.threadId} / 回合 ${issue.source.turnId}`),issue.links.length?h('p',null,'关联意见：'+issue.links.join('；')):h('p',null,'未关联其他意见')))),
-          h('div',{className:'nonlit-form',style:{marginTop:20}},h('p',{className:'nonlit-muted'},'相互重叠的建议需比较后只选一条。仅将当前勾选项写成Word插入/删除修订。'),h('div',{className:'nonlit-actions'},button('保存所选修订',()=>run(async()=>{await select();setNotice('所选修订已保存')}),busy||value.review.status==='running'),h('label',null,'修订署名',h('input',{'aria-label':'修订署名',value:author,onChange:e=>setAuthor(e.target.value)})),button('导出所选Word修订',download,busy||value.review.status==='running'||!author.trim(),{style:{...primaryControl,opacity:busy||value.review.status==='running'||!author.trim() ? .55 : 1}}),button('生成 issues 清单',exportIssues,busy||value.review.status==='running'||!value.issues.length||!author.trim(),{'data-review-issues-docx':true,style:{opacity:busy||value.review.status==='running'||!value.issues.length||!author.trim() ? .55 : 1}}))),value.review.last_export.path&&h('p',{'aria-label':'上次合同修订导出'},'上次导出：'+value.review.last_export.path)):
+          h('div',{className:'nonlit-form',style:{marginTop:20}},h('p',{className:'nonlit-muted'},'相互重叠的建议需比较后只选一条。仅将当前勾选项写成Word插入/删除修订。'),h('div',{className:'nonlit-actions'},button('保存所选修订',()=>run(async()=>{await select();setNotice('所选修订已保存')}),busy||value.review.status==='running'),h('label',null,'修订署名',h('input',{'aria-label':'修订署名',value:author,onChange:e=>setAuthor(e.target.value)})),button('导出所选Word修订',download,busy||value.review.status==='running'||!author.trim(),{style:{...primaryControl,opacity:busy||value.review.status==='running'||!author.trim() ? .55 : 1}}),button('导出 CSV',()=>exportTable('csv'),busy||!picked.length||value.review.status==='running'),
+          button('导出 TSV',()=>exportTable('tsv'),busy||!picked.length||value.review.status==='running'),
+          button('复制 TSV',()=>exportTable('tsv',true),busy||!picked.length||value.review.status==='running'),
+          exportError&&button('下载导出错误',()=>downloadContractFile({filename:'export-error.txt',contentType:'text/plain',text:exportError})),
+          button('生成 issues 清单',exportIssues,busy||value.review.status==='running'||!value.issues.length||!author.trim(),{'data-review-issues-docx':true,style:{opacity:busy||value.review.status==='running'||!value.issues.length||!author.trim() ? .55 : 1}}))),value.review.last_export.path&&h('p',{'aria-label':'上次合同修订导出'},'上次导出：'+value.review.last_export.path)):
         h('p',{className:'nonlit-muted'},value.review.status==='completed'?'本轮审查未提出修改意见，仍需人工核对合同。':'尚未取得有效意见，失败或取消不会记作审查通过。')):
       jobs.length?h('ul',{'aria-label':'合同审查任务',style:{listStyle:'none',padding:0}},jobs.map(job=>h('li',{key:job.id,style:{borderBottom:'1px solid var(--ds-border)',padding:'10px 0'}},button(job.title,()=>run(()=>open(job.id)),busy),h('span',{className:'nonlit-muted',style:{marginLeft:12}},states[job.status])))):h('p',{className:'nonlit-muted'},'还没有合同审查任务，点击“新建合同审查”读取或粘贴全文。'))
   }
@@ -2120,6 +2283,7 @@
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-consultations', id: 'case-consultations', scope: 'application', category: 'cases', order: 20, label: '法律咨询' }, (ownerProps) => h(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-nonlit', id: 'case-nonlit', scope: 'application', category: 'cases', order: 30, label: '非诉与顾问' }, (ownerProps) => h(NonlitApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, onAskAgent: ownerProps?.onAskAgent })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-parties', id: 'case-parties', scope: 'application', category: 'cases', order: 40, label: '当事人' }, (ownerProps) => h(ContactApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'contract-tables', id: 'contract-tables', scope: 'application', category: 'cases', order: 49, label: '合同子表' }, () => h(ContractTablesPanel)))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-mail', id: 'case-mail', scope: 'application', category: 'cases', order: 50, label: '邮件' }, (ownerProps) => h(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-couriers', id: 'case-couriers', scope: 'application', category: 'cases', order: 60, label: '快递寄收' }, (ownerProps) => h(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
   } }

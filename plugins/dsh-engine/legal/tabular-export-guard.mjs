@@ -56,9 +56,9 @@ export function isCsvFormulaLead(value) {
  * 纯数字金额与其余值原样返回（除前置 `'` 外零改写——交付值逐字保留是台账口径）。
  * 全部 CSV 导出路径（盘上落盘与 HTTP 下载直出）统一经此函数后再走 RFC4180 引号化。
  */
-export function csvFormulaGuard(value) {
+export function csvFormulaGuard(value, { allowTrustedAmounts = true } = {}) {
   const v = String(value ?? "");
   if (!isCsvFormulaLead(v)) return v;
-  if (OWN_NUMERIC_AMOUNT_RE.test(v.replace(/^[\s\uFEFF]+/u, ""))) return v;
+  if (allowTrustedAmounts && OWN_NUMERIC_AMOUNT_RE.test(v.replace(/^[\s\uFEFF]+/u, ""))) return v;
   return "'" + v;
 }

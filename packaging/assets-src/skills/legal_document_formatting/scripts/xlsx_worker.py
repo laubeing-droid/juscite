@@ -14,6 +14,7 @@ from typing import Any
 
 try:
     from openpyxl import Workbook, load_workbook
+    from openpyxl.styles import PatternFill
 except Exception as exc:  # pragma: no cover
     Workbook = None  # type: ignore[assignment]
     IMPORT_ERROR = str(exc)
@@ -115,7 +116,19 @@ def cmd_from_json(args: argparse.Namespace) -> None:
                 if not isinstance(row, list):
                     continue
                 sheet.append(row)
+                if args.text_cells and row:
+                    for cell in sheet[sheet.max_row]:
+                        if isinstance(cell.value, str):
+                            cell.data_type = "s"
                 written_cells += len(row)
+        if args.text_cells:
+            highlighted = sheet_spec.get("highlight_rows", [])
+            if not isinstance(highlighted, list) or any(type(n) is not int or n < 2 or n > sheet.max_row for n in highlighted):
+                emit({"status": "error", "operation": operation, "error": "highlight_rows must point to existing data rows"}, 1)
+            fill = PatternFill(fill_type="solid", fgColor="FFFFE49C")
+            for row_number in highlighted:
+                for cell in sheet[row_number]:
+                    cell.fill = fill
         widths = sheet_spec.get("column_widths")
         if isinstance(widths, dict):
             for column, width in widths.items():
@@ -170,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     create = sub.add_parser("from-json")
     create.add_argument("--spec", required=True)
     create.add_argument("--output", required=True)
+    create.add_argument("--text-cells", action="store_true", help="以文本类型写入所有字符串")
     create.set_defaults(func=cmd_from_json)
 
     replace = sub.add_parser("replace")
