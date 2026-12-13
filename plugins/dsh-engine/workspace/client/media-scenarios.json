@@ -1,0 +1,38 @@
+[
+  {
+    "id": "video-reuse",
+    "title": "视频二创",
+    "kind": "video",
+    "reference": "cn-shanghai-ai-face-copyright",
+    "materials": [
+      "原作品、疑似使用的版本及相应时间段",
+      "创作、权属及许可范围的记录",
+      "发布链接、时间和传播留存"
+    ],
+    "output": "结合视频比对，整理表达对应片段、取证步骤和证据索引。生成痕迹不能代替作品比对。"
+  },
+  {
+    "id": "voice-misuse",
+    "title": "仿声",
+    "kind": "audio",
+    "reference": "cn-ai-voice-yin",
+    "materials": [
+      "待核验录音及录制环境",
+      "经许可的本人声音样本、授权期限和用途",
+      "使用场景、传播路径及页面留存"
+    ],
+    "output": "逐段记录线索和排除原因，另核可识别性与授权依据，列出待补材料。"
+  },
+  {
+    "id": "face-misuse",
+    "title": "换脸",
+    "kind": "image",
+    "reference": "cn-ai-portrait-peng",
+    "materials": [
+      "可疑图像或视频的原始文件",
+      "肖像来源、可识别性说明和使用许可",
+      "发布者、页面和传播记录"
+    ],
+    "output": "标出可复查的图像和时间点，记录取证安排与证据索引，人工审查授权。"
+  }
+]

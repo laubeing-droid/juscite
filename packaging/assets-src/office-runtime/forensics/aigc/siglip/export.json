@@ -1,0 +1,17 @@
+{
+  "source": "Ateeqq/ai-vs-human-image-detector",
+  "revision": "60e82406916921b823616bee33397baab38af3f0",
+  "license": "Apache-2.0",
+  "upstream_sha256": "ab0b8cad7462a047ff4e2888cb4f11b1abe568d73ce07a2649a3f1541f73675f",
+  "onnx_sha256": "ba3a951e14a3755122160bf6743dd0416e9130d8830d4587d7b614684554d501",
+  "onnx_bytes": 343361414,
+  "max_logit_error": 3.814697265625e-06,
+  "preprocessing_max_error": 0.0,
+  "export": {
+    "torch": "2.14.0+cpu",
+    "opset": 17,
+    "precision": "float32"
+  },
+  "local_post_training": false,
+  "score_calibrated": false
+}

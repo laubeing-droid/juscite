@@ -705,12 +705,17 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     assert.equal(call1Res.decision, 'allow');
     assert.equal(fakeExecCount, 1, 'approved call executes exactly once');
 
+    const settledApproval = { ...gate.get(apprId1) };
+    assert.equal(settledApproval.status, 'allowed');
+    assert.ok(settledApproval.decidedAt);
+    assert.equal(gate.decide(apprId1, 'allow'), true, '审批闸内部同决定幂等');
     const replayDecideRes = await rtPost(`/v1/approvals/${apprId1}`, { decision: 'allow' });
-    assert.equal(replayDecideRes.status, 200, '相同裁决当作幂等重试');
-    assert.deepEqual(replayDecideRes.body, allowRes.body, '相同裁决回原终态');
+    assert.equal(replayDecideRes.status, 409, 'HTTP 拒绝已决审批重投');
+    assert.match(replayDecideRes.body.message, /already decided/);
     const conflictingDecision = await rtPost(`/v1/approvals/${apprId1}`, { decision: 'deny' });
     assert.equal(conflictingDecision.status, 409, '相反裁决返回 409');
     assert.ok(String(conflictingDecision.body?.message ?? '').includes('already decided'), '409 body carries already decided');
+    assert.deepEqual(gate.get(apprId1), settledApproval, '两种重试均保留首次终态与时间');
     assert.equal(fakeExecCount, 1, '两种重试均不触发工具二次执行');
 
     // (ii) 同回合第二次请求必须产生全新待批项（不能消费第一次批准），拒绝时不执行
@@ -732,19 +737,27 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     assert.equal(fakeExecCount, 1, 'expired approval does not execute tool');
 
     // (iv) K0009：伪造身份/模式请求头不能跳过审批
+    assert.equal((await rtPost('/v1/runtime/approvals/ask', {
+      threadId: 'th-p07', tool: 'synthetic_readonly_tool', policy: 'on-request', args: { forged: 1 },
+    })).status, 404, '未注册工具不得进入审批');
     const pForgedId = waitNextApprovalId();
     const pForgedReq = rtPost(
       '/v1/runtime/approvals/ask',
-      { threadId: 'th-p07', tool: 'synthetic_readonly_tool', policy: 'on-request', args: { forged: 1 } },
+      { threadId: 'th-p07', turnId: 'turn-p07', callId: 'p07-forged', tool: 'memory_update', policy: 'on-request', args: { key: 'synthetic' } },
       { 'x-user-role': 'admin', 'x-approval-policy': 'auto', 'x-approval-mode': 'bypass', 'x-client-mode': 'auto' },
     );
-    const forgedId = await pForgedId;
+    const forgedId = await Promise.race([
+      pForgedId,
+      pForgedReq.then(res => assert.fail('审批前已返回 ' + res.status + ' ' + res.body?.message)),
+      new Promise((_, reject) => setTimeout(() => reject(Error('审批未挂起')), 5000).unref()),
+    ]);
     assert.ok(forgedId, 'forged identity/mode headers still park for approval');
+    assert.equal(gate.get(forgedId).status, 'pending');
     await rtPost(`/v1/approvals/${forgedId}`, { decision: 'deny' });
     const forgedResp = await pForgedReq;
-    assert.equal(forgedResp.status, 200);
-    assert.equal(forgedResp.body.required, true, 'forged headers cannot bypass approval');
-    assert.equal(forgedResp.body.decision, 'deny');
+    assert.equal(forgedResp.status, 403);
+    assert.ok(forgedResp.body.message.includes('not approved (deny) - approval ' + forgedId));
+    assert.equal(gate.get(forgedId).status, 'denied');
 
     // (v) K0009：never 政策工具真拒；无所属回合/孤儿 turn 工具调用真拒（即使策略=auto）
     await assert.rejects(
@@ -834,7 +847,10 @@ section('P07-W09', '壳系统面 A：IPC 白名单闸、导航守卫、工具审
     assert.equal(mountReports[0].module, 'juscite.bridge.synth-p07', 'plugin tool belongs to its bridge owner');
     const catalogRecords = dshHost.dshToolCatalogRecords();
     assert.ok(catalogRecords.some((r) => r.name === 'synth_p07_probe_tool' && r.module === 'juscite.bridge.synth-p07'), 'catalog attributes tool to owning plugin');
-    const { result: probeToolRes } = await dshHost.runPluginTool('synth_p07_probe_tool', {}, { threadId: 'th-p07', turnId: 'turn-p07', mode: 'agent' });
+    const probeContext = { threadId: 'th-p07', turnId: 'turn-p07', mode: 'agent' };
+    await assert.rejects(dshHost.runPluginTool('synth_p07_probe_tool', {}, probeContext),
+      err => err.status === 403 && /exact turnId and callId/.test(err.message));
+    const { result: probeToolRes } = await dshHost.runPluginTool('synth_p07_probe_tool', {}, { ...probeContext, callId: 'p07-probe' });
     assert.equal(probeToolRes.unsupportedErr, 'bridge_unsupported_service', 'unsupported global service access fails closed');
     assert.equal(probeToolRes.attachErr, 'attachments_get_meta_unwired', 'unwired attachments face is inert (getMeta undefined), not a fake capability');
     await dshHost.disposeAllAsync();
@@ -1613,10 +1629,10 @@ section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收',
     const silent = supervise(childRoot);
     await assert.rejects(silent.client.start(), /no READY line/);
     assert.equal(silent.client.status().ready, false);
-    const childScript = (healthCode) => [
+    const childScript = (healthCode, healthBody = JSON.stringify({status:'ok', service:'juscite', mode:'serve'})) => [
       "const http = require('node:http');",
       "const server = http.createServer((req, res) => {",
-      "  if (req.url === '/health') { res.writeHead(" + healthCode + "); res.end('health'); return; }",
+      "  if (req.url === '/health') { res.writeHead(" + healthCode + "); res.end(" + JSON.stringify(healthBody) + "); return; }",
       "  res.end('{\"items\":[\"synthetic case\"]}');",
       "});",
       "server.listen(0, '127.0.0.1', () => {",
@@ -1627,6 +1643,10 @@ section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收',
     const unhealthy = supervise(childRoot);
     await assert.rejects(unhealthy.client.start(), /no passing \/health.*HTTP 503/);
     assert.equal(unhealthy.client.status().ready, false);
+    await writeFile(entry, childScript(200, 'health'));
+    const invalidHealth = supervise(childRoot);
+    await assert.rejects(invalidHealth.client.start(), /HTTP 200 with invalid health JSON/);
+    assert.equal(invalidHealth.client.status().ready, false);
     await writeFile(entry, childScript(200));
     const healthy = supervise(childRoot);
     await healthy.client.start();
@@ -1974,3 +1994,194 @@ section('P07-W10', '更新器、SSE 帧切分与本机代理、凭据桥验收',
     });
   }
 });
+
+
+section('P07-W12','三场景、固定版模型、本地线索和完整原件导出',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join,dirname}=await import('node:path')
+  const {spawnSync}=await import('node:child_process')
+  const {readFileSync,writeFileSync,existsSync,readdirSync}=await import('node:fs')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace'})
+  const route='/video/forensics/'
+  try{
+    const {repo,root,api,request}=rig
+    const workspace=join(repo,'plugins/dsh-engine/workspace')
+    const scenarios=JSON.parse(readFileSync(join(workspace,'client/media-scenarios.json')))
+    assert.deepEqual(scenarios.map(s=>s.id),['video-reuse','voice-misuse','face-misuse'])
+    assert.ok(scenarios.every(s=>s.materials.length===3&&s.output&&s.reference))
+    const python=process.env.JUSCITE_OFFICE_PYTHON||join(repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const assets=join(dirname(dirname(python)),'forensics')
+    const run=(exe,args,input)=>{
+      const result=spawnSync(exe,args,{windowsHide:true,encoding:'utf8',timeout:120000,input})
+      assert.equal(result.status,0,result.stderr+' '+result.stdout.slice(-260))
+      return result.stdout
+    }
+    const py=(code,...args)=>run(python,['-I','-B','-X','utf8','-',...args],code)
+    const image=join(root,'合成图片.png'),silent=join(root,'短静音.wav'),long=join(root,'超长.wav')
+    const spoken=join(repo,'probes/fixtures/P01-W06/zh.wav')
+    const audio=join(root,'三十秒.wav'),video=join(root,'采样.mp4')
+    const ffmpeg=join(workspace,'video/vendor/ffmpeg/win32-x64/ffmpeg.exe')
+    run(ffmpeg,['-nostdin','-loglevel','error','-stream_loop','-1','-i',spoken,'-t','30',audio])
+    run(ffmpeg,['-nostdin','-loglevel','error','-f','lavfi','-i','testsrc2=s=64x64:r=8:d=1','-c:v','mpeg4',video])
+    const setup="from pathlib import Path\nimport sys, json\n"
+    py(setup+`
+import wave
+from PIL import Image
+Image.new('RGB',(320,240),(45,180,200)).save(sys.argv[1])
+for seconds, path in zip([1,360],sys.argv[2:]):
+    with wave.open(path,'wb') as f:
+        f.setparams((1,2,16000,0,'NONE','NONE'))
+        f.writeframes(bytes(32000*seconds))
+`,image,silent,long)
+    const start=async(kind,filePath,scenario,action=route+'start')=>{
+      const detect=kind==='audio'?'audio-forensics':'aigc-'+kind
+      const r=await request(action,{kind,filePath,scenario,frames:6,
+        ...(action===route+'start'?{detect}:{options:{detect}})})
+      assert.ok([200,202].includes(r.status),JSON.stringify(r.body))
+      return r.body.runId
+    }
+    const wait=async(id,check=j=>j.status!=='running')=>{
+      const deadline=Date.now()+150000
+      while(Date.now()<deadline){
+        const {job}=await api(route+'status?id='+id)
+        if(check(job))return job
+        await delay(85)
+      }
+      throw Error('取证等待超时 '+id)
+    }
+    const dir=id=>join(process.env.JUSCITE_DATA_DIR,'forensics',id)
+    const cancelled=await start('image',image,'face-misuse')
+    assert.equal((await request(route+'start',{kind:'image',filePath:image,detect:'aigc-image'})).body.error,'forensic_busy')
+    await wait(cancelled,j=>j.artifacts.length>0||j.status!=='running')
+    const stopped=(await api(route+'cancel',{id:cancelled})).job
+    assert.equal(stopped.status,'cancelled')
+    assert.ok(!stopped.report&&!readdirSync(dir(cancelled)).some(f=>f.startsWith('result.')))
+    const id=await start('image',image,'face-misuse','/video/start')
+    const saved=await wait(id)
+    assert.equal(saved.status,'completed',saved.error)
+    const r=saved.report
+    assert.equal(r.calibrated,false)
+    assert.equal(r.legal,'UNKNOWN')
+    assert.ok(r.samples[0].scores.general>.8&&r.samples[0].scores.community<.2)
+    assert.equal(r.agreement,'uncertain')
+    assert.equal(r.opposed,1)
+    assert.equal(r.faceApplicable,false)
+    assert.ok(!Object.hasOwn(r.samples[0].scores,'face'))
+    assert.ok(Object.values(r.models).every(m=>m['preprocessor_config.json']&&m.sha256&&m.revision))
+    const copy=dir(id)
+    const derived=join(copy,saved.artifacts[0].file)
+    assert.equal((await request(route+'start',{kind:'image',filePath:derived,detect:'aigc-image'})).body.error,'forensic_derived_rejected')
+    const exportOne=(id,format)=>request(route+'export',{id,format,note:'复核意见待定'})
+    const corrupt=async(path,fn)=>{
+      const bytes=readFileSync(path),changed=Buffer.from(bytes)
+      changed[changed.length>>1]^=1
+      writeFileSync(path,changed)
+      try{await fn()}finally{writeFileSync(path,bytes)}
+    }
+    for(const path of [join(copy,saved.source.file),join(copy,'result.json'),derived]){
+      await corrupt(path,async()=>{
+        for(const format of ['pdf','zip'])assert.equal((await exportOne(id,format)).body.error,'forensic_verify_failed')
+        assert.equal((await request(route+'file?id='+id+'&offset=0')).body.error,'forensic_verify_failed')
+        assert.ok(!readdirSync(copy).some(f=>/\.(zip|pdf|part)$/.test(f)))
+      })
+    }
+    const a=await wait(await start('audio',audio,'voice-misuse'))
+    assert.equal(a.status,'completed',a.error)
+    assert.equal(a.report.durationMs,30000)
+    assert.ok(a.report.coveredMs>0&&a.report.coveredMs<=30000)
+    assert.ok(a.report.samples.some(s=>Number.isFinite(s.score)))
+    assert.match(a.report.limits,/中文.*电话.*未独立验证/)
+    const zero=await wait(await start('audio',silent,'voice-misuse'))
+    assert.equal(zero.report.coveredMs,0)
+    assert.ok(zero.report.samples[0].repeatedPadding&&zero.report.samples[0].excluded.includes('静音'))
+    assert.equal((await wait(await start('audio',long,'voice-misuse'))).error,'forensic_audio_too_long')
+    const v=await wait(await start('video',video,'video-reuse'))
+    assert.equal(v.status,'completed',v.error)
+    assert.equal(v.report.samples.length,6)
+    assert.ok(v.artifacts.every((row,i)=>row.derived&&row.frameIndex===v.report.samples[i].frameIndex))
+    for(const entry of [saved,zero,v]){
+      for(const format of ['pdf','zip']){
+        const result=await exportOne(entry.runId,format)
+        assert.equal(result.status,200,JSON.stringify(result.body))
+        const part=await api(route+'file?id='+entry.runId+'&format='+format+'&offset=0')
+        const bytes=readFileSync(join(dir(entry.runId),result.body.ref.file))
+        assert.deepEqual(Buffer.from(part.data,'base64'),bytes.subarray(0,1048576))
+      }
+    }
+    await corrupt(join(copy,saved.source.file),async()=>{
+      for(const format of ['pdf','zip']){
+        assert.equal((await request(route+'file?id='+id+'&format='+format+'&offset=0')).body.error,'forensic_verify_failed')
+      }
+    })
+    await corrupt(join(copy,'forensic-report.pdf'),async()=>{
+      assert.equal((await request(route+'file?id='+id+'&format=pdf&offset=0')).body.error,'forensic_verify_failed')
+    })
+    const audit=py(setup+`
+import zipfile, shutil
+import pypdfium2 as pdfium
+for folder in map(Path,sys.argv[5:]):
+    with pdfium.PdfDocument(folder/'forensic-report.pdf') as pdf:
+        text=''.join(page.get_textpage().get_text_bounded() for page in pdf)
+    assert all(word in text for word in ('复核意见待定','未校准','派生','局限','未知'))
+    with zipfile.ZipFile(folder/'forensic-bundle.zip') as z:
+        assert z.testzip() is None
+        assert z.read('result.json')==(folder/'result.json').read_bytes()
+        result=json.loads(z.read('result.json'))
+        assert z.read('manual.txt').decode()=='复核意见待定'
+        assert json.loads(z.read('segments.json'))==result['report']['samples']
+        original=result['source']['file']
+        assert [s for s in z.namelist() if s.startswith('original/')]==['original/'+original]
+        assert z.read('original/'+original)==(folder/original).read_bytes()
+        for row in result['artifacts']:
+            assert row['derived'] and z.read('derived/'+row['file'])==(folder/row['file']).read_bytes()
+        if result['kind']=='audio':
+            assert '排除' in text and '静音' in text and '覆盖' in text
+model=Path(sys.argv[1])
+sys.path[:0]=[str(model),sys.argv[2],sys.argv[3]]
+import detector
+test=Path(sys.argv[4])/'tamper'
+test.mkdir()
+def expect(call,code):
+    try:
+        call()
+    except ValueError as exc:
+        assert str(exc)==code, (str(exc),code)
+    else:
+        raise AssertionError(code)
+image={'kind':'image','path':str(test/'none'),'samples':[]}
+expect(lambda: detector.analyze(image,test),'model_missing')
+shutil.copytree(model/'audio',test/'audio')
+row=detector.manifest(test/'audio')['aasist']
+part=test/'audio'/(row['file']+'.00')
+b=bytearray(part.read_bytes())
+b[-1]^=1
+part.write_bytes(b)
+expect(lambda: detector.load(test/'audio',row),'model_digest_mismatch')
+(test/'aigc').mkdir()
+manifest=test/'aigc'/'manifest.json'
+shutil.copyfile(model/'aigc'/'manifest.json',manifest)
+raw=json.loads(manifest.read_bytes())
+folder=Path(raw['general']['file']).parent
+(test/'aigc'/folder).mkdir()
+shutil.copyfile(model/'aigc'/folder/'config.json',test/'aigc'/folder/'config.json')
+shutil.copyfile(model/'aigc'/folder/'preprocessor_config.json',test/'aigc'/folder/'preprocessor_config.json')
+for i in range(raw['general']['parts']):
+    (test/'aigc'/(raw['general']['file']+'.%02d'%i)).write_bytes(b'wrong')
+image['path']=str(Path(sys.argv[4])/'合成图片.png')
+image['samples']=[{'path':image['path']}]
+expect(lambda: detector.analyze(image,test),'model_digest_mismatch')
+(test/'aigc'/folder/'preprocessor_config.json').write_bytes(b'{}')
+expect(lambda: detector.analyze(image,test),'model_digest_mismatch')
+raw['general']['fake_index']=1
+manifest.write_text(json.dumps(raw))
+expect(lambda: detector.analyze(image,test),'model_label_invalid')
+print('PDF ZIP MODEL OK')
+`,assets,join(workspace,'video/forensics'),join(repo,'packaging/out/app-dir/resources/watermark/py311-site'),root,copy,dir(zero.runId),dir(v.runId))
+    assert.match(audit,/PDF ZIP MODEL OK/)
+    await rig.reopen()
+    assert.equal((await api(route+'status?id='+id)).job.resultDigest,saved.resultDigest)
+    console.log('PASS 真图像分歧、视频六帧、语音30秒和排除、模型损坏、取消、PDF/ZIP与重开')
+  }finally{await rig.close()}
+})

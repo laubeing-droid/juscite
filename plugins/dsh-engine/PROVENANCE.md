@@ -3934,3 +3934,8 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 - A0975、A0976。对照 juscite-doc-worker-261205-v1.3.7 中 out-tests/main 下 services/knowledgeQaService.js、citationService.js 及 knowledge/retrieval/{scopeScan,contextAssembly}.js、knowledge/citation/bindCitations.js、knowledge/positioning/buildPositionRefs.js 的问答行为和 120 块、12000 字边界。根目录和 source 未见许可证，未引入源代码、提示词或新模型核。knowledge/qa 与工作台原件版本管理独立实现，复用本仓材料、隐私预检、Pi 文本与 PdfJsPreview。PDF 文字块按 pdf.js viewport 变换，OCR 仅用已有版面图像和块关系。
 - A0939。参照 juscite-cn-doc-261205-v0.3.17 的 skills/fengxiaoqing-expert-generate/SKILL.md 中多库并查与分段展示行为。未见复制许可，未纳入原文、书本、外部服务或人物身份。
 - A0449。OpenContracts 86e7653463ea06edb1732d38c07da24e1dbd30e6，MIT，Copyright (c) 2026 John Scrudato IV。opencontractserver/corpuses/models.py:2922 与 services/corpus_groups.py 的实时授权交集仅供行为对照，无代码迁入。已有 KS 许可仍适用，ks/dist/server.mjs 在原服务连接增加 wiki_group、wiki_group_member 和受限目录/组操作。调用方在 knowledge/qa/groups.js 按实际会话与 team ACL 过滤。K0256 保留原 search、page、raw 协议，team_id=local 不表示多租户隔离。WP4.4 和 WP8.5 验收样本使用合成文本，手选本机清单不代替团队发布。
+
+## P07-W12  本机媒体核验与原件导出
+
+- 对照 legal-reasoning backend/app/services 下 aigc_detector、aigc_preprocessing、aigc_comparison、local_audio、forensic_runs、forensic_pdf 与 app/api/content_matters、local_forensics 的工作方式。未确认许可的源码和文案只作行为参照，独立编写。接续 P13-W101 的抽样、持久化、取消和本地下载，使用原有 Office Python、Pillow、NumPy、ReportLab、中文字体及 FFmpeg。三份场景索引仅用于提示核对，不主张案例结论。
+- 五个模型及新增 CPU 运行库在 packaging/assets-src/office-runtime/forensics，具体来源、版本、拆包方式和许可逐项见该处 SOURCE.md 及两份 manifest.json。真实检测与人工记录分列，原件、派生件和结果均有独立摘要。摘要用于发现本地文件变化，不能证明原件取得过程，亦非独立第三方签名或存证。

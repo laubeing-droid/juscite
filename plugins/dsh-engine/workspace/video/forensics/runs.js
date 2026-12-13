@@ -1,9 +1,9 @@
 import {once} from 'node:events'
 import {spawn} from 'node:child_process'
-import {randomBytes} from 'node:crypto'
-import {openSync,closeSync,readSync,createReadStream,existsSync,lstatSync,mkdirSync,readFileSync,readdirSync,realpathSync,renameSync,statSync,writeFileSync} from 'node:fs'
+import {createHash,randomBytes} from 'node:crypto'
+import {unlinkSync,openSync,closeSync,readSync,createReadStream,existsSync,lstatSync,mkdirSync,readFileSync,readdirSync,realpathSync,renameSync,statSync,writeFileSync} from 'node:fs'
 import {copyFile} from 'node:fs/promises'
-import {basename,extname,isAbsolute,join} from 'node:path'
+import {relative,sep,basename,extname,isAbsolute,join} from 'node:path'
 import {Readable} from 'node:stream'
 import {fileURLToPath} from 'node:url'
 import {officeRuntime} from '../../intake-document.js'
@@ -34,7 +34,7 @@ function child(exe,args,signal,input,progress){
         if(signal.aborted||fault||!line.trim())continue
         try{
           const update=JSON.parse(line)
-          if(update.error)fault=/^forensic_[a-z_]+$/.test(update.error)?update.error:'forensic_decode_failed'
+          if(update.error)fault=/^(forensic|model)_[a-z_]+$/.test(update.error)?update.error:'forensic_decode_failed'
           else if(update.done)done=true
           else progress(update)
         }catch{fault='forensic_progress_failed';abort()}
@@ -47,6 +47,22 @@ function child(exe,args,signal,input,progress){
     })
     proc.stdin.end(input?JSON.stringify(input):undefined)
   })
+}
+
+function digest(path){
+  if(!lstatSync(path).isFile())throw error('forensic_verify_failed')
+  const fd=openSync(path,'r'),hash=createHash('sha256'),buf=Buffer.allocUnsafe(1024*1024)
+  try{
+    let n
+    while((n=readSync(fd,buf,0,buf.length,null)))hash.update(buf.subarray(0,n))
+    return hash.digest('hex')
+  }finally{closeSync(fd)}
+}
+
+const actions={image:'aigc-image',video:'aigc-video',audio:'audio-forensics'}
+function snapshot(job){
+  const {runId,createdAt,source,kind,scenario,caseId,sourceIds,revision,artifacts,report}=job
+  return JSON.stringify({runId,createdAt,source,kind,scenario,caseId,sourceIds,revision,artifacts,report})
 }
 
 export function createForensicRuns({dataDir,video,acceptVideo,fail}){
@@ -84,6 +100,48 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
   for(const job of all())if(job.status==='running'){
     job.status='interrupted';job.error='forensic_interrupted';write(job)
   }
+  function verify(job,dir){
+    try{
+      if(job.status==='error'||job.source.derived!==false||digest(join(dir,job.source.file))!==job.source.sha256)
+        throw error('forensic_verify_failed')
+      if(job.status==='completed'&&(job.detect||job.report||job.resultDigest||existsSync(join(dir,'result.json')))){
+        const result=join(dir,'result.json')
+        if(!job.report||job.detect!==actions[job.kind]||digest(result)!==job.resultDigest||readFileSync(result,'utf8')!==snapshot(job))
+          throw error('forensic_verify_failed')
+        for(const row of job.artifacts)if(digest(join(dir,row.file))!==row.sha256)throw error('forensic_verify_failed')
+      }
+    }catch{fail('forensic_verify_failed','原件或检测结果缺失、已改变，停止导出',409)}
+  }
+  async function generate({id,format,note=''}){
+    const job=read(id),dir=directory(id)
+    if(job.status==='error')fail('forensic_verify_failed','记录损坏',409)
+    if(!job.detect||job.status!=='completed'||!['pdf','zip'].includes(format)||typeof note!=='string'||note.length>4000)
+      fail('forensic_export_invalid','须有已完成的检测，人工记录限 4000 字',400)
+    if(closed||active.has(id)||active.size>=2)fail('forensic_busy','取证任务正忙',409)
+    verify(job,dir)
+    const temp=randomBytes(12).toString('hex')+'.part',path=join(dir,temp)
+    const file=format==='pdf'?'forensic-report.pdf':'forensic-bundle.zip'
+    const controller=new AbortController(),signal=controller.signal
+    const timer=setTimeout(()=>controller.abort('timeout'),video.forensicTimeoutMs??600000)
+    const promise=child(officeRuntime().python,['-I','-B','-X','utf8',worker,'forensic_export'],signal,
+      {directory:dir,record:job,result:snapshot(job),temp,format,note}).then(()=>{
+        signal.throwIfAborted()
+        const current=read(id)
+        verify(current,dir)
+        if(current.resultDigest!==job.resultDigest)fail('forensic_verify_failed','导出期间记录发生变化',409)
+        const ref={file,sha256:digest(path),note,createdAt:now()}
+        renameSync(path,join(dir,file))
+        job.exports={...job.exports,[format]:ref}
+        write(job)
+        return {ref}
+      }).finally(()=>{
+        clearTimeout(timer)
+        active.delete(id)
+        if(existsSync(path))unlinkSync(path)
+      })
+    active.set(id,{controller,promise})
+    return promise
+  }
   async function processRun(job,operation){
     const signal=operation.controller.signal
     const timer=setTimeout(()=>operation.controller.abort('timeout'),video.forensicTimeoutMs??600000)
@@ -101,6 +159,26 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
           write(job)
         })
       signal.throwIfAborted()
+      if(job.detect){
+        verify(job,dir)
+        for(const row of job.artifacts)row.sha256=digest(join(dir,row.file))
+        let report
+        await child(officeRuntime().python,['-I','-B','-X','utf8',worker,'detect'],signal,
+          {kind:job.kind,path,faceApplicable:job.faceApplicable,samples:job.artifacts.map(row=>({...row,path:join(dir,row.file)}))},
+          update=>{report=update.report})
+        signal.throwIfAborted()
+        if(report?.status!=='completed'||!report.samples?.length||report.calibrated!==false)
+          throw error('model_output_invalid')
+        verify(job,dir)
+        for(const row of job.artifacts)if(digest(join(dir,row.file))!==row.sha256)throw error('forensic_verify_failed')
+        const result=join(dir,'result.json')
+        writeFileSync(result+'.part',snapshot({...job,report}),{flag:'wx',mode:0o600})
+        renameSync(result+'.part',result)
+        job.resultDigest=digest(result)
+        job.report=report
+        job.status='completed'
+        return
+      }
       if(typeof video.forensicInference!=='function')throw error('model_missing')
       // P07-W12 receives immutable input locations, true sample times and cancellation.
       const complete=new AbortController()
@@ -124,7 +202,7 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
       try{write(job)}finally{active.delete(job.runId)}
     }
   }
-  async function start({kind,filePath,frames=6}){
+  async function start({kind,filePath,frames=6,detect,faceApplicable=false,caseId='',sourceIds=[],revision='',scenario=''}){
     if(closed||active.size>=2)fail('forensic_busy','取证任务槽已满',409)
     if(typeof kind!=='string'||!Object.hasOwn(limits,kind)||![6,12,24].includes(frames))fail('forensic_sample_invalid','仅支持三种媒体和 6 / 12 / 24 帧',400)
     if(typeof filePath!=='string'||!isAbsolute(filePath)||/^[\\/]{2}/.test(filePath)||!existsSync(filePath)||lstatSync(filePath).isSymbolicLink())fail('forensic_path_invalid','请手动选择本机原件',400)
@@ -132,11 +210,21 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
     if(!stat.isFile()||!stat.size||!(kind==='video'?acceptVideo(ext):Object.hasOwn(kind==='image'?imageTypes:audioTypes,ext)))
       fail('forensic_media_invalid','原件与媒体类别不符',400)
     if(stat.size>limits[kind]*1024*1024)fail('forensic_size_limit','文件超过 '+limits[kind]+' MiB',413)
+    const local=relative(realpathSync(root),path)
+    if(!isAbsolute(local)&&local!=='..'&&!local.startsWith('..'+sep))fail('forensic_derived_rejected','不得从取证库重新导入派生件',400)
+    if(detect!==undefined){
+      if(detect!==actions[kind]||typeof scenario!=='string'||typeof caseId!=='string'||caseId.length>128||typeof revision!=='string'||revision.length>128||
+        !Array.isArray(sourceIds)||sourceIds.length>64||sourceIds.some(id=>typeof id!=='string'||!id||id.length>128)||
+        !['','video-reuse','voice-misuse','face-misuse'].includes(scenario))
+        fail('forensic_action_invalid','请核对检测类型与材料编号',400)
+      if([...active.values()].some(op=>op.detect))fail('forensic_busy','正在运行本机检测',409)
+    }
     const runId=randomBytes(12).toString('hex'),dir=directory(runId)
     const source={file:'original'+ext,name:basename(path),size:stat.size,derived:false,
       href:'/v1/dsh/plugin-api/api/juscite-workspace/video/forensics/file?id='+runId}
     const job={runId,source,kind,frames,status:'running',createdAt:now(),sampling:'decoded-frame-index',artifacts:[],legal:'UNKNOWN'}
-    const operation={controller:new AbortController()}
+    if(detect)Object.assign(job,{detect,caseId,sourceIds,scenario,revision,faceApplicable:faceApplicable===true&&scenario==='face-misuse'})
+    const operation={controller:new AbortController(),detect}
     active.set(runId,operation)
     try{
       mkdirSync(dir)
@@ -145,6 +233,7 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
       await operation.promise
       const after=statSync(path)
       if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||statSync(copy).size!==stat.size)throw error('forensic_source_changed')
+      if(detect)source.sha256=digest(copy)
       if(closed){job.status='interrupted';job.error='forensic_interrupted';write(job);throw error(job.error)}
       write(job)
       operation.promise=processRun(job,operation)
@@ -156,11 +245,19 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
     if(op){op.controller.abort('user');await op.promise}
     return {job:read(id)}
   }
-  function file(id,index,offset){
-    const job=read(id)
-    const ref=index===null?job.source:Number.isSafeInteger(Number(index))&&job.artifacts[Number(index)]
+  function file(id,index,offset,format){
+    const job=read(id),dir=directory(id)
+    if(format||job.detect||job.report||job.resultDigest||job.status==='error'||existsSync(join(dir,'result.json')))verify(job,dir)
+    if(format&&!['pdf','zip'].includes(format))fail('forensic_export_invalid','导出格式无效',400)
+    const ref=format?job.exports?.[format]:index===null?job.source:Number.isSafeInteger(Number(index))&&job.artifacts[Number(index)]
     if(!ref)fail('forensic_artifact_missing','产物不可用',404)
-    const path=join(directory(id),ref.file)
+    if(format){
+      try{
+        if(ref.file!==(format==='pdf'?'forensic-report.pdf':'forensic-bundle.zip')||digest(join(dir,ref.file))!==ref.sha256)
+          throw error('forensic_verify_failed')
+      }catch{fail('forensic_verify_failed','导出文件已改变，停止下载',409)}
+    }
+    const path=join(dir,ref.file)
     if(!lstatSync(path).isFile())fail('forensic_artifact_missing','产物不可用',404)
     if(offset!==null){
       const start=Number(offset),total=statSync(path).size
@@ -175,6 +272,6 @@ export function createForensicRuns({dataDir,video,acceptVideo,fail}){
     return new Response(Readable.toWeb(createReadStream(path)),{headers:{'cache-control':'no-store',
       'content-type':'application/octet-stream','content-disposition':'attachment; filename="'+ref.file+'"'}})
   }
-  return {start,cancel,file,read,list:()=>({jobs:all().sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''))}),
+  return {start,cancel,generate,file,read,list:()=>({jobs:all().sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''))}),
     async close(){closed=true;for(const op of active.values())op.controller.abort('disposed');await Promise.all([...active.values()].map(op=>op.promise))}}
 }

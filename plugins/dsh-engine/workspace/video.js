@@ -179,6 +179,7 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
       return service.status(id)
     },
     async start(input,request) {
+      if(input?.options?.detect!==undefined)return forensics.start({...input,detect:input.options.detect})
       if (closed) fail('video_closed', '视频服务已关闭', 503)
       if (active.size) fail('video_worker_busy', '另一个视频正在处理，请先等待完成或停止该任务', 409)
       const kind=input?.kind??'video'
@@ -263,9 +264,10 @@ export function registerVideo(ctx, options) {
     ['forensics/jobs',['GET'],()=>service.forensics.list()],
     ['forensics/status',['GET'],request=>({job:service.forensics.read(new URL(request.url).searchParams.get('id'))})],
     ['forensics/cancel',['POST'],async request=>service.forensics.cancel((await request.json()).id)],
+    ['forensics/export',['POST'],async request=>service.forensics.generate(await request.json())],
     ['forensics/file',['GET'],request=>{
       const q=new URL(request.url).searchParams
-      return service.forensics.file(q.get('id'),q.get('index'),q.get('offset'))
+      return service.forensics.file(q.get('id'),q.get('index'),q.get('offset'),q.get('format'))
     }],
     ['vision/test',['POST'],async request=>{
       const {allowExternal}=await request.json()

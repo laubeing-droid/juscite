@@ -143,7 +143,7 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
     const gaps = digest?.ledger?.gaps || []
     return h('main', { className: 'juscite-video', 'aria-label': '本机视频提取' },
       h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), button('刷新', () => run(async () => { setEnvironment(await api('environment')); await refresh() }))),
-      h(Forensics,{api}),
+      h(Forensics,{api,materials:jobs,selection:selected&&selected.id===navigationTarget?.jobId&&String(selected.updatedAt)===navigationTarget.revision?navigationTarget:null}),
       error && h('p', { role: 'alert', className: 'video-error' }, error), notice && h('p', { role: 'status' }, notice),
       h(SpeechPanel,{key:activeThreadId,api,insertApplicationDraft:text=>insertApplicationDraft?.(text,activeThreadId)}),
       h(MediaSettings,{api,setProvider:setAsrProvider,disabled:busy||running}),

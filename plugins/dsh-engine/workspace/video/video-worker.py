@@ -75,12 +75,30 @@ if __name__ == '__main__':
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vendor' / 'watermark'))
             from marked import process
             emit(process(json.load(sys.stdin)))
-        elif sys.argv[1] in ('video_comparison','forensics'):
+        elif sys.argv[1] in ('video_comparison','forensics','detect','forensic_export'):
             resources = Path(sys.executable).resolve().parents[2]
+            assets = resources / 'office-runtime' / 'forensics'
+            font = resources / 'office-fonts' / 'NotoSerifSC-Regular.ttf'
             if resources.name == 'assets-src':
                 resources = resources.parent / 'out' / 'app-dir' / 'resources'
             site = resources / 'watermark' / 'py311-site'
             sys.path[:0] = [str(site), str(Path(__file__).resolve().parent / 'forensics')]
+            if sys.argv[1] in ('detect','forensic_export'):
+                sys.path.insert(0,str(assets))
+                try:
+                    payload = json.load(sys.stdin)
+                    if sys.argv[1]=='detect':
+                        from detector import analyze
+                        emit({'report': analyze(payload, assets)})
+                    else:
+                        from report import export
+                        export(payload, font)
+                    emit({'done':True})
+                except ValueError as exc:
+                    emit({'error':str(exc)})
+                except ImportError:
+                    emit({'error':'model_runtime_missing'})
+                raise SystemExit(0)
             if sys.argv[1] == 'forensics':
                 from aigc_sampling import run
             else:

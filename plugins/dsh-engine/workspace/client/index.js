@@ -146,6 +146,48 @@ function BrowserControls({ threadId, request: request6 }) {
 // plugins/dsh-engine/workspace/client/security-forensics.js
 init_define_import_meta_env();
 var import_react2 = __toESM(require("react"), 1);
+
+// plugins/dsh-engine/workspace/client/media-scenarios.json
+var media_scenarios_default = [
+  {
+    id: "video-reuse",
+    title: "\u89C6\u9891\u4E8C\u521B",
+    kind: "video",
+    reference: "cn-shanghai-ai-face-copyright",
+    materials: [
+      "\u539F\u4F5C\u54C1\u3001\u7591\u4F3C\u4F7F\u7528\u7684\u7248\u672C\u53CA\u76F8\u5E94\u65F6\u95F4\u6BB5",
+      "\u521B\u4F5C\u3001\u6743\u5C5E\u53CA\u8BB8\u53EF\u8303\u56F4\u7684\u8BB0\u5F55",
+      "\u53D1\u5E03\u94FE\u63A5\u3001\u65F6\u95F4\u548C\u4F20\u64AD\u7559\u5B58"
+    ],
+    output: "\u7ED3\u5408\u89C6\u9891\u6BD4\u5BF9\uFF0C\u6574\u7406\u8868\u8FBE\u5BF9\u5E94\u7247\u6BB5\u3001\u53D6\u8BC1\u6B65\u9AA4\u548C\u8BC1\u636E\u7D22\u5F15\u3002\u751F\u6210\u75D5\u8FF9\u4E0D\u80FD\u4EE3\u66FF\u4F5C\u54C1\u6BD4\u5BF9\u3002"
+  },
+  {
+    id: "voice-misuse",
+    title: "\u4EFF\u58F0",
+    kind: "audio",
+    reference: "cn-ai-voice-yin",
+    materials: [
+      "\u5F85\u6838\u9A8C\u5F55\u97F3\u53CA\u5F55\u5236\u73AF\u5883",
+      "\u7ECF\u8BB8\u53EF\u7684\u672C\u4EBA\u58F0\u97F3\u6837\u672C\u3001\u6388\u6743\u671F\u9650\u548C\u7528\u9014",
+      "\u4F7F\u7528\u573A\u666F\u3001\u4F20\u64AD\u8DEF\u5F84\u53CA\u9875\u9762\u7559\u5B58"
+    ],
+    output: "\u9010\u6BB5\u8BB0\u5F55\u7EBF\u7D22\u548C\u6392\u9664\u539F\u56E0\uFF0C\u53E6\u6838\u53EF\u8BC6\u522B\u6027\u4E0E\u6388\u6743\u4F9D\u636E\uFF0C\u5217\u51FA\u5F85\u8865\u6750\u6599\u3002"
+  },
+  {
+    id: "face-misuse",
+    title: "\u6362\u8138",
+    kind: "image",
+    reference: "cn-ai-portrait-peng",
+    materials: [
+      "\u53EF\u7591\u56FE\u50CF\u6216\u89C6\u9891\u7684\u539F\u59CB\u6587\u4EF6",
+      "\u8096\u50CF\u6765\u6E90\u3001\u53EF\u8BC6\u522B\u6027\u8BF4\u660E\u548C\u4F7F\u7528\u8BB8\u53EF",
+      "\u53D1\u5E03\u8005\u3001\u9875\u9762\u548C\u4F20\u64AD\u8BB0\u5F55"
+    ],
+    output: "\u6807\u51FA\u53EF\u590D\u67E5\u7684\u56FE\u50CF\u548C\u65F6\u95F4\u70B9\uFF0C\u8BB0\u5F55\u53D6\u8BC1\u5B89\u6392\u4E0E\u8BC1\u636E\u7D22\u5F15\uFF0C\u4EBA\u5DE5\u5BA1\u67E5\u6388\u6743\u3002"
+  }
+];
+
+// plugins/dsh-engine/workspace/client/security-forensics.js
 var { createElement: h2, useEffect: useEffect2, useState: useState2 } = import_react2.default;
 function SecurityEvents({ request: request6, expiresAt }) {
   const [filter, setFilter] = useState2(""), [page2, setPage] = useState2(null), [error, setError] = useState2("");
@@ -191,10 +233,64 @@ function SecurityEvents({ request: request6, expiresAt }) {
     page2?.before && h2("button", { onClick: () => read(page2.before) }, "\u4E0B\u4E00\u9875")
   );
 }
-function Forensics({ api: api2 }) {
+function Report({ job, button: button11, download: download2, api: api2, stale }) {
+  const [note, setNote] = useState2("");
+  const report = job.report;
+  function exportFile(format) {
+    return async () => {
+      const { ref } = await api2("forensics/export", { id: job.runId, format, note });
+      await download2(job, ref, null, format);
+    };
+  }
+  return h2(
+    "section",
+    null,
+    h2("h4", null, "\u6280\u672F\u7EBF\u7D22 \xB7 \u672A\u6821\u51C6"),
+    stale && h2("strong", { role: "alert" }, "\u8F93\u5165\u5DF2\u53D8\u5316\uFF0C\u65E7\u62A5\u544A\u5DF2\u8FC7\u671F\u3002\u4EE5\u4E0B\u4EC5\u5BF9\u5E94\u5386\u53F2\u539F\u4EF6\u3002"),
+    h2("p", null, "\u6750\u6599\u7F3A\u53E3 \xB7 \u6743\u5C5E\u3001\u6388\u6743\u548C\u4F20\u64AD\u8BC1\u636E\u5F85\u4EBA\u5DE5\u6838\u5BF9\u3002\u4EC5\u68C0\u6D4B\u672C\u4EF6\uFF0C\u672A\u8986\u76D6\u7684\u6765\u6E90\u4ECD\u5F85\u6838\u3002"),
+    h2("p", null, report.limits, " \u672A\u5728\u7528\u6237\u5185\u5BB9\u4E0A\u9A8C\u8BC1\u51C6\u786E\u7387\uFF0C\u4E0D\u5224\u5B9A\u771F\u4F2A\u6216\u4FB5\u6743\u3002"),
+    h2("p", null, {
+      uncertain: "\u6A21\u578B\u5206\u6B67\u6216\u5206\u503C\u5C45\u4E2D\uFF0C\u9700\u590D\u6838",
+      high: "\u901A\u7528\u6A21\u578B\u5747\u504F\u9AD8",
+      low: "\u901A\u7528\u6A21\u578B\u5747\u504F\u4F4E",
+      review: "\u8BF7\u9010\u6BB5\u6838\u5BF9",
+      insufficient: "\u6CA1\u6709\u53EF\u8BA1\u5165\u7684\u8BED\u97F3\u6BB5"
+    }[report.agreement]),
+    report.kind === "audio" && h2("p", null, "\u8986\u76D6 " + report.coveredMs + " / " + report.durationMs + " ms\uFF0C\u672A\u8986\u76D6\u533A\u95F4\u672A\u77E5"),
+    h2(
+      "details",
+      null,
+      h2("summary", null, "\u6A21\u578B\u4E0E\u9884\u5904\u7406\u7248\u672C"),
+      ...Object.entries(report.models).map(([name, m]) => h2(
+        "p",
+        { key: name, style: { overflowWrap: "anywhere" } },
+        name + " \xB7 " + m.source + " @ " + m.revision + " \xB7 \u6743\u91CD " + m.sha256 + (m["preprocessor_config.json"] ? " \xB7 \u9884\u5904\u7406 " + m["preprocessor_config.json"] : "")
+      ))
+    ),
+    h2("ol", { style: { maxHeight: 260, overflow: "auto" } }, ...report.samples.map((s, i) => h2("li", { key: i }, s.scores ? (job.kind === "image" ? "\u539F\u56FE" : "\u6D3E\u751F\u5E27 " + s.frameIndex + " \xB7 " + s.timeMs + " ms") + " \xB7 \u901A\u7528 " + s.scores.general + " / " + s.scores.community + (report.faceApplicable ? " \xB7 \u4EBA\u8138\u6A21\u578B\u7EBF\u7D22 " + s.scores.face : " \xB7 \u672A\u6838\u5B9E\u4EBA\u8138\u9002\u7528\u6027") : s.startMs + " \u2013 " + s.endMs + " ms \xB7 " + (s.excluded ? "\u6392\u9664 \xB7 " + s.excluded : "\u7EBF\u7D22\u503C " + s.score) + (s.repeatedPadding ? " \xB7 \u77ED\u97F3\u91CD\u590D\u8865\u9F50" : "")))),
+    h2("h4", null, "\u4EBA\u5DE5\u91C7\u7EB3\u8BB0\u5F55"),
+    h2("textarea", { value: note, maxLength: 4e3, "aria-label": "\u4EBA\u5DE5\u91C7\u7EB3\u8BB0\u5F55", placeholder: "\u8BB0\u5F55\u91C7\u7EB3\u6216\u6392\u9664\u7684\u7406\u7531\uFF0C\u5BFC\u51FA\u65F6\u4FDD\u5B58", onChange: (e) => setNote(e.target.value) }),
+    h2("h4", null, "\u6210\u54C1"),
+    button11("\u5BFC\u51FA\u6838\u9A8C\u62A5\u544A PDF", exportFile("pdf")),
+    button11("\u5BFC\u51FA\u5B8C\u6574\u8BB0\u5F55 ZIP", exportFile("zip")),
+    ...Object.entries(job.exports || {}).map(([format, ref]) => h2(
+      "p",
+      { key: format },
+      ref.createdAt + " \xB7 " + (ref.note || "\u65E0\u4EBA\u5DE5\u610F\u89C1"),
+      button11("\u4E0B\u8F7D\u5DF2\u5B58 " + format.toUpperCase(), () => download2(job, ref, null, format))
+    ))
+  );
+}
+function Forensics({ api: api2, selection, materials = [] }) {
+  const [scenario, setScenario] = useState2(media_scenarios_default[0]), [link, setLink] = useState2(false);
+  useEffect2(() => setLink(false), [selection?.jobId, selection?.revision]);
   const [kind, setKind] = useState2("video"), [frames, setFrames] = useState2(6), [file, setFile] = useState2(null);
   const [jobs, setJobs] = useState2([]), [busy, setBusy] = useState2(false), [error, setError] = useState2("");
+  const [face, setFace] = useState2(false);
   const [open, setOpen] = useState2(false);
+  function outOfDate(job) {
+    return job.sourceIds.some((id) => String(materials.find((m) => m.id === id)?.updatedAt) !== job.revision) || jobs.some((other) => other.createdAt > job.createdAt && other.caseId === job.caseId && other.source?.sha256 && other.source.name === job.source.name && other.source.sha256 !== job.source.sha256);
+  }
   const refresh = async () => setJobs((await api2("forensics/jobs")).jobs);
   async function run(work) {
     setBusy(true);
@@ -228,11 +324,11 @@ function Forensics({ api: api2 }) {
     };
   }, [open, busy]);
   const button11 = (label2, action, disabled = busy) => h2("button", { type: "button", disabled, onClick: () => run(action) }, label2);
-  async function download2(job, ref, index) {
+  async function download2(job, ref, index, format) {
     const bytes = [];
     let offset = 0, total;
     do {
-      const part = await api2("forensics/file?id=" + job.runId + "&offset=" + offset + (index == null ? "" : "&index=" + index));
+      const part = await api2("forensics/file?id=" + job.runId + "&offset=" + offset + (format ? "&format=" + format : index == null ? "" : "&index=" + index));
       const chunk = Uint8Array.from(atob(part.data), (c) => c.charCodeAt(0));
       if (!chunk.length || total && total !== part.total) throw Error("\u53D6\u8BC1\u6587\u4EF6\u5DF2\u6539\u53D8");
       total = part.total;
@@ -250,19 +346,47 @@ function Forensics({ api: api2 }) {
     { onToggle: (e) => setOpen(e.currentTarget.open) },
     h2("summary", null, "\u53D6\u8BC1\u68C0\u6D4B"),
     h2("p", null, "\u5148\u4FDD\u5168\u539F\u4EF6\u3002\u89C6\u9891\u6309\u89E3\u7801\u5E27\u5E8F\u53F7\u5747\u5300\u91C7\u6837\uFF0C\u68C0\u6D4B\u4EC5\u4F9B\u590D\u6838\uFF0C\u4E0D\u5224\u5B9A\u771F\u4F2A\u3002"),
+    h2("label", null, "\u6838\u9A8C\u573A\u666F ", h2("select", { value: scenario.id, onChange: (e) => {
+      const next = media_scenarios_default.find((s) => s.id === e.target.value);
+      setScenario(next);
+      setKind(next.kind);
+      setFile(null);
+      setFace(false);
+    } }, ...media_scenarios_default.map((s) => h2("option", { key: s.id, value: s.id }, s.title)))),
+    h2("ul", null, ...scenario.materials.map((text) => h2("li", { key: text }, text))),
+    h2("p", null, scenario.output + " \u53C2\u8003\u6848\u4F8B\u7D22\u5F15 " + scenario.reference),
+    selection && h2("label", null, h2("input", { type: "checkbox", checked: link, onChange: (e) => setLink(e.target.checked) }), "\u5173\u8054\u5F53\u524D\u6750\u6599 " + selection.caseId + " / " + selection.jobId),
     h2("label", null, "\u5A92\u4F53\u7C7B\u522B ", h2(
       "select",
       { value: kind, onChange: (e) => {
         setKind(e.target.value);
         setFile(null);
+        setFace(false);
       } },
       h2("option", { value: "video" }, "\u89C6\u9891 \xB7 200 MiB"),
       h2("option", { value: "audio" }, "\u97F3\u9891 \xB7 50 MiB"),
       h2("option", { value: "image" }, "\u56FE\u7247 \xB7 20 MiB")
     )),
-    h2("input", { type: "file", key: kind, accept: kind + "/*", "aria-label": "\u53D6\u8BC1\u539F\u4EF6", onChange: (e) => setFile(e.target.files?.[0]) }),
+    h2("input", { type: "file", key: kind + scenario.id, accept: kind + "/*", "aria-label": "\u53D6\u8BC1\u539F\u4EF6", onChange: (e) => {
+      setFile(e.target.files?.[0]);
+      setFace(false);
+    } }),
+    scenario.id === "face-misuse" && h2("label", null, h2("input", { type: "checkbox", checked: face, onChange: (e) => setFace(e.target.checked) }), "\u5DF2\u4EBA\u5DE5\u786E\u8BA4\u7D20\u6750\u542B\u4EBA\u8138\uFF0C\u663E\u793A\u4EBA\u8138\u6A21\u578B\u7EBF\u7D22"),
     kind === "video" && h2("label", null, "\u91C7\u6837\u5E27 ", h2("select", { value: frames, onChange: (e) => setFrames(Number(e.target.value)) }, [6, 12, 24].map((n) => h2("option", { key: n }, n)))),
     button11("\u5F00\u59CB\u53D6\u8BC1", async () => api2("forensics/start", { kind, frames, filePath: await window.dsGui.getLocalFilePath(file) }), busy || !file),
+    button11(
+      "\u672C\u673A\u68C0\u6D4B",
+      async () => api2("forensics/start", {
+        kind,
+        frames,
+        scenario: scenario.id,
+        ...link && selection ? { caseId: selection.caseId, sourceIds: [selection.jobId], revision: selection.revision } : {},
+        detect: kind === "audio" ? "audio-forensics" : "aigc-" + kind,
+        faceApplicable: face,
+        filePath: await window.dsGui.getLocalFilePath(file)
+      }),
+      busy || !file || !(kind === scenario.kind || scenario.id === "face-misuse" && kind === "video")
+    ),
     button11("\u5237\u65B0\u53D6\u8BC1", refresh),
     error && h2("p", { role: "alert" }, error),
     jobs.map((job) => h2(
@@ -271,7 +395,9 @@ function Forensics({ api: api2 }) {
       h2("strong", null, job.source?.name || job.runId),
       h2("p", null, [job.status, job.error, job.kind === "video" ? "\u91C7\u6837 " + job.frames + " \u5E27" : "", job.decoded ? "\u5DF2\u89E3\u7801 " + job.decoded + " \u5E27" : ""].filter(Boolean).join(" \xB7 ")),
       job.status === "running" && button11("\u53D6\u6D88\u53D6\u8BC1", () => api2("forensics/cancel", { id: job.runId })),
+      job.source && h2("h4", null, "\u539F\u4EF6"),
       job.source && button11("\u9886\u53D6\u539F\u4EF6", () => download2(job, job.source)),
+      job.report && h2(Report, { key: job.runId, job, api: api2, download: download2, button: button11, stale: outOfDate(job) }),
       job.artifacts.map((a, i) => h2(
         "p",
         { key: i },
@@ -3390,7 +3516,7 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
       setEnvironment(await api("environment"));
       await refresh();
     }))),
-    h14(Forensics, { api }),
+    h14(Forensics, { api, materials: jobs, selection: selected && selected.id === navigationTarget?.jobId && String(selected.updatedAt) === navigationTarget.revision ? navigationTarget : null }),
     error && h14("p", { role: "alert", className: "video-error" }, error),
     notice && h14("p", { role: "status" }, notice),
     h14(SpeechPanel, { key: activeThreadId, api, insertApplicationDraft: (text) => insertApplicationDraft?.(text, activeThreadId) }),

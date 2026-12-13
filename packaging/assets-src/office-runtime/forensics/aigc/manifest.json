@@ -1,0 +1,39 @@
+{
+  "general": {
+    "file": "siglip/model.onnx",
+    "license": "Apache-2.0",
+    "revision": "60e82406916921b823616bee33397baab38af3f0",
+    "source": "https://huggingface.co/Ateeqq/ai-vs-human-image-detector",
+    "sha256": "ba3a951e14a3755122160bf6743dd0416e9130d8830d4587d7b614684554d501",
+    "fake_index": 0,
+    "output_kind": "softmax",
+    "input_size": 224,
+    "parts": 9,
+    "preprocessor_config.json": "0540e59bcd8f44c3d097169b846c4745186805fce5a876036f3f8c6d9edfcc32",
+    "config.json": "4ae0303aff5c84eaeabc3721ccc931a8b2968ed8e1d1a1285159242bf2a36da0"
+  },
+  "community": {
+    "file": "community/model.onnx",
+    "license": "MIT",
+    "revision": "ac6ee457bea904a373065754107451793b56db00",
+    "source": "https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT",
+    "sha256": "28b3db4632614939a6e97a73a3de8b22488e01a47fbb3bc8c656a07ca9b38f72",
+    "output_kind": "sigmoid",
+    "input_size": 384,
+    "positive_label": "fake",
+    "parts": 3,
+    "preprocessor_config.json": "880ffe161d4c9fec64f51c68b414dd13aa11c76cb5b8682899053e4c1b6940b7",
+    "config.json": "a0273657de7b18486b6a1e22d042d748efd974c2b1d8278c9488510843e9a152"
+  },
+  "face": {
+    "file": "model_uint8.onnx",
+    "license": "Apache-2.0",
+    "revision": "4ea3d66dfb1bedca29727c6a0c6fa061d5f3f9c9",
+    "source": "https://huggingface.co/onnx-community/Deep-Fake-Detector-v2-Model-ONNX",
+    "sha256": "3519c22b9695f99ddc00821228eeac91239065a90bfbdb4917858b3ec1dcfc42",
+    "fake_index": 1,
+    "parts": 3,
+    "preprocessor_config.json": "ee6588147df4bcd5ca13110900697f7b43b64f07da18a4427fa0d88eae857326",
+    "config.json": "626fcf9a1eb7a520517734e68100f6db4590ad42a1046518111c43773b0ff4de"
+  }
+}

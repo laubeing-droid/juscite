@@ -1,0 +1,19 @@
+{
+  "aasist": {
+    "file": "aasist.onnx",
+    "license": "MIT",
+    "revision": "a04c9863f63d44471dde8a6abcb3b082b07cd1d1",
+    "source": "https://github.com/clovaai/aasist",
+    "sha256": "f0a23e08b91b63c9e1957931fd92f535db33114d3d59e93b2bf996ad9dea3c6a",
+    "fake_index": 0,
+    "parts": 1
+  },
+  "vad": {
+    "file": "silero_vad.onnx",
+    "license": "MIT",
+    "revision": "1e261b036686cd0017d500ee96acd1c4ba572a9d",
+    "source": "https://github.com/snakers4/silero-vad",
+    "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+    "parts": 1
+  }
+}
