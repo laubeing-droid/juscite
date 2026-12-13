@@ -3973,3 +3973,11 @@ new-litigation-visualization 3.1.0，viz，AGPL-3.0-only。沿 PREP-02 两个技
 - A0857、A0858、C093 由本包独立实现。沿用现知识库的 KsHost、client-api.mjs、tools.mjs 和 knowledge-client-source.js，新增 retrieval-state.mjs 做同一检索状态判定、0/2 跳两计划及引用集合比较。legal-sidecar 和 case-access-ref 仅作需求差异线索，没有移入其引擎、源文件或 Qdrant。
 - A1184 的 source-free-eval.mjs 为开发工具，不注册产品路由，不打入常驻服务。查询按现有 TencentCloud/TencentDB-Agent-Memory 2.0.4（083c64b11a6748b49278c15f3f0dc77dfd5a99fa）知识服务构建件 knowledge/ks/dist/server.mjs 中的 tokenize、ftsSearch 和 searchInternal 的 0 跳语义适配，沿用同目录上级 knowledge/LICENSE 的腾讯原 MIT 声明。只读现有登记和派生索引，查询与过滤不取摘要或原始卷宗。排名指标核对过 NIST [trec_eval 的 reciprocal rank 实现](https://github.com/usnistgov/trec_eval/blob/main/m_recip_rank.c)，未复制其代码。
 - A1192、A1195 的范围和独立重开验收见 knowledge/README.md。无新训练模型、排名档案、发现模型或另一份文档索引。
+
+## P05-W15 原件索引和案目录巡检（2026-12-14）
+
+- A0107 对照 redline 23b848b43c15 的 services/ingest/src 结构分节、提取质量、面包屑和文档/查询同配置行为。该项目 LICENSING.md 明确摄取层 GPL-3.0-only，LICENSE.opencode 不适用于它。Juscite 在 knowledge/ks/source-index.mjs、raw-model.mjs、raw-store.mjs 独立实现，接现有 ks/dist/server.mjs 同一 wiki 的 index.db。原件受控登记在 docs 现库，索引不写通用附件路径。
+- A0977 对照 doc-worker v1.3.7 的去抖、增量巡检和三案监听限制。该来源根未提供许可证。本次另在 knowledge/source-scan.mjs 以 Node 原生接口和既有材料作业独立实现，保留 P12-W19 隔离原件及原许可说明，不加载其 Electron 入口。
+- A1083 对照 case-access-ref fdb81bc0e66b 的 backend/src/modules/retrieval 来源状态和重试行为，根 LICENSE 为 GNU Affero GPL v3。独立实现位于 knowledge/sources.js，逐案逐库核权并限定登记主体。U0174 仅接收用户选择的来源信息，效力 UNKNOWN。
+- 以上三种外部来源本次均未复制实现、模型或原始文档。沿用已随 KS 配套的 fflate 0.8.3、@xmldom/xmldom 0.9.12（MIT）、pdfjs-dist 6.5.438（Apache-2.0），以及知识插件已声明的 onnxruntime-node 1.24.3、@xenova/transformers 2.17.2 的 tokenizer 入口。许可原文留在原有依赖目录。仅从 KS 数据目录 models/granite-english-384/ 读取 tokenizer.json、tokenizer_config.json、model_quantized.onnx，不触发下载。模型权重未随本包提供，模型授权及业务效果需单独核验。
+- 巡检与 KS 的 PDF 读取由本项目 ks/pdf-source-worker.mjs 隔离进独立 Node 工作线程，继续使用同一份 6.5.438，避免宿主内其他 PDF.js 版本的全局 worker 串用。

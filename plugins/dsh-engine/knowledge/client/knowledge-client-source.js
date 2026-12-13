@@ -61,6 +61,7 @@ export function verifyQuote(value, quote, candidate = false) {
  * 探针诊断面（非产品功能，probe-b14 消费）：window.__JUSCITE_KB_DEBUG__ =
  * {version, markSourceReferences, renderMarkdown, sources}；DOM 钩子全 data-kb-*。
  */
+    import SourceManager from './source-manager.tsx';
     import Questions from './qa-panel.js';
     var React = require('react');
 
@@ -1201,6 +1202,7 @@ export function verifyQuote(value, quote, candidate = false) {
       var libraryView = h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', flex: 1 } },
         uploadBlock,
         searchBlock,
+        h(SourceManager,{api,initialCase:navigationTarget?.caseId,wiki:wikiId}),
         !expanded&&h('details',{'data-kb-dev':'',style:{paddingBottom:8}},
           h('summary',null,'开发者模式 · 只读检索诊断'),
           h('p',null,'采用上方查询词，仅查本机，不创建知识库或保存诊断词。下方显示最近一次结果。'),

@@ -22563,6 +22563,16 @@ function createCorpusVoteRoutes(deps) {
 		name TEXT NOT NULL,note TEXT NOT NULL,created_at INTEGER NOT NULL);
 		CREATE TABLE IF NOT EXISTS wiki_group_member(group_id TEXT NOT NULL,wiki_id TEXT NOT NULL,
 		PRIMARY KEY(group_id,wiki_id));`);
+	for (const action of ["write","retry","search","status"]) app.post("/raw/chunk/"+action,async c=>{
+		const service=extractServiceId(c.req.header("x-tdai-service-id"))
+		const body=await c.req.json()
+		if(!service||!isValidIdSegment(body.wiki_id))return c.json(wrapError(400,"wiki_id required"),400)
+		const row=wikiService.getById(service,body.wiki_id)
+		if(!row)return c.json(wrapError(404,"wiki not found"),404)
+		const directory=wikiService.dirFor(service,row.team_id,body.wiki_id)
+		const {rawStore}=await import("../raw-store.mjs")
+		return c.json(wrapOk(await rawStore(action,body,fn=>withWriteDb(directory,fn))))
+	})
 	app.post("/wiki-groups", async c => {
 		const service = extractServiceId(c.req.header("x-tdai-service-id"));
 		const {tenant,principal,action,id,name,note,add,remove} = await c.req.json();

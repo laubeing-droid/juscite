@@ -248,6 +248,17 @@ export function apply(ctx, config) {
   const evidenceStore = new EvidenceStore(evPaths.dbPath)
   ctx.effect(() => () => evidenceStore.close())
   const registry = mountRegistryFace(ctx, config, { evidenceStore })
+  apiRoute('/workbench/workspace-root',['GET'],async request=>{
+    const id=new URL(request.url).searchParams.get('id')
+    return registry.access.asActor(request.signal,async()=>{
+      await registry.access.must(id,'edit')
+      const root=registry.workspaceRoot(id)
+      if(!root)return json({code:'case_root_missing'},409)
+      const {lstatSync,realpathSync}=await import('node:fs')
+      if(!lstatSync(root).isDirectory()||realpathSync(root)!==root)return json({code:'case_root_unsafe'},403)
+      return json({ok:true,caseId:id,root})
+    })
+  })
   registry.access.mount()
   mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access })
   mountCaseAssetBindings(ctx, createCaseAssetBindings(registry.cases.db))

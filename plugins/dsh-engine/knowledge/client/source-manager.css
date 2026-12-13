@@ -1,0 +1,9 @@
+[data-kb-sources] summary { cursor:pointer; font-weight:600 }
+[data-kb-sources] button, [data-kb-sources] input, [data-kb-sources] select {
+  font:inherit;
+  max-width:100%;
+  margin:3px;
+  box-sizing:border-box;
+}
+[data-kb-sources] fieldset { border:1px solid color-mix(in srgb,currentColor 20%,transparent); border-radius:6px }
+[data-kb-sources] blockquote { margin:8px 0; padding-inline-start:10px; border-inline-start:3px solid currentColor }

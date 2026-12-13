@@ -453,11 +453,14 @@ section('P14-W71', '知识库小口：语料库投票反馈与 sink 受权写契
 
     // ── 预期4（契约：写面必审批；读 auto 直行、untrusted 下仍 park；无 sink/grant 新授权面）──
     const decls = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-knowledge');
-    assert.deepEqual(decls.map((d) => d.name).sort(), ['knowledge_ingest', 'knowledge_list_pages', 'knowledge_materials_search', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_search', 'knowledge_status'], '工具目录=七件闭集（无 knowledge_sink/grant/expire-due）');
+    assert.deepEqual(decls.map((d) => d.name).sort(), ['agent_current_case_retrieval', 'knowledge_ingest', 'knowledge_list_pages', 'knowledge_materials_search', 'knowledge_migrate', 'knowledge_read_page', 'knowledge_search', 'knowledge_source_retry', 'knowledge_status', 'wiki_group'], '工具目录=十件闭集（无 knowledge_sink/grant/expire-due）');
     const search = decls.find(d => d.name === 'knowledge_materials_search')
     assert.equal(search.policy, 'auto')
     await assert.rejects(rig.tool('knowledge_materials_search', { query: '合成', scope: 'all' }, 'juscite.bridge.juscite-knowledge'), /materials_scope_requires_user/)
     const policyOf = Object.fromEntries(decls.map((d) => [d.name, d.policy]));
+    assert.equal(policyOf.knowledge_source_retry, 'on-request');
+    assert.equal(policyOf.agent_current_case_retrieval, 'auto');
+    assert.equal(policyOf.wiki_group, 'auto');
     assert.deepEqual(
       { knowledge_ingest: policyOf.knowledge_ingest, knowledge_migrate: policyOf.knowledge_migrate,
         knowledge_search: policyOf.knowledge_search, knowledge_read_page: policyOf.knowledge_read_page,

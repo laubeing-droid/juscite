@@ -29,6 +29,7 @@ export const KNOWLEDGE_TOOL_NAMES = [
   'knowledge_list_pages',
   'knowledge_status',
   'knowledge_migrate',
+  'knowledge_source_retry',
 ];
 
 export async function locateWiki(ks,wikiId){
@@ -46,7 +47,7 @@ export async function locateWiki(ks,wikiId){
 const WIKI_NOTE = `缺省知识库「${DEFAULT_WIKI_NAME}」（幂等建库）；wiki_id 形参可指名其它库。`;
 
 /** 摄取登记：上传源文件 + 触发 KS 两阶段 LLM 蒸馏（异步 202）。 */
-function knowledgeIngest(ks) {
+function knowledgeIngest(ks, raw) {
   return defineTool({
     name: 'knowledge_ingest',
     policy: 'on-request',
@@ -56,12 +57,15 @@ function knowledgeIngest(ks) {
       + '蒸馏为异步——返回后用 knowledge_status 轮询到 ready，再 knowledge_search 检索。'
       + `支持 md/txt/html 等文本类（utf8/base64）。${WIKI_NOTE}`,
     parameters: {
+      caseId:{type:'string',description:'当前案件 ID，指定时仅保留原件并索引，不蒸馏'},
+      source_kind:{type:'string',description:'original 或 deliverable，后者仅保存'},
       filename: { type: 'string', required: true, description: '源文件名（带扩展名，如 contract.md；同名覆盖旧源）。' },
       content: { type: 'string', required: true, description: '文件内容（encoding=utf8 原文，或 base64 串）。' },
       encoding: { type: 'string', description: 'content 编码：utf8（缺省）| base64。' },
       wiki_id: { type: 'string', description: `目标知识库 id（缺省建/用「${DEFAULT_WIKI_NAME}」）。` },
     },
-    async execute(args) {
+    async execute(args,exec) {
+      if(args.caseId||args.source_kind)return raw({...args,action:'upload'},exec)
       const wikiId = await ks.ensureWiki(typeof args.wiki_id === 'string' ? args.wiki_id : undefined);
       await ks.call('/wiki/raw/write', {
         team_id: 'local',
@@ -86,7 +90,7 @@ function knowledgeIngest(ks) {
 }
 
 /** BM25 + 图多跳检索（auto 直行）。 */
-function knowledgeSearch(ks) {
+function knowledgeSearch(ks,raw) {
   return defineTool({
     name: 'knowledge_search',
     policy: 'auto',
@@ -95,15 +99,19 @@ function knowledgeSearch(ks) {
       + '返回页引用（path/title/snippet/score）列表。命中后用 knowledge_read_page 取全文'
       + '作[来源 N]引用支撑。rag_disabled 表示未配置库或已关闭，index_pending 表示尚未就绪，ready_no_hits 仅表示就绪无命中，ks_unavailable 表示服务不可达。',
     parameters: {
+      caseId:{type:'string',description:'当前案件 ID'},
+      scope:{type:'string',description:'raw 查原文材料，缺省查 wiki 归纳'},
+      sourceId:{type:'string',description:'指定原始材料'},
       query: { type: 'string', required: true, description: '检索关键词/短语（中文即可，无需预处理）。' },
       limit: { type: 'integer', description: '返回条数上限（缺省 20）。' },
       hop: { type: 'integer', description: '图谱扩展跳数 0..5（缺省引擎内置值；0=纯 BM25）。' },
       wiki_id: { type: 'string', description: '目标知识库 id（缺省缺省库）。' },
     },
-    async execute(args) {
+    async execute(args,exec) {
+      if(args.scope==='raw')return raw({...args,action:'search'},exec)
       const result=await retrieve(ks,args);
       if(result.error)throw Object.assign(new Error(result.error),{state:result.state});
-      return result;
+      return {...result,source_kind:'wiki_summary'};
     },
   });
 }
@@ -220,10 +228,14 @@ function knowledgeMigrate(ks) {
 }
 
 /** 六件工具（index.js apply 内逐件 ctx.tools.register——审批/审计/EXACT-NAME 全既有链）。 */
-export function knowledgeTools(ks) {
+export function knowledgeTools(ks,raw) {
   return [
-    knowledgeIngest(ks),
-    knowledgeSearch(ks),
+    knowledgeIngest(ks,raw),
+    knowledgeSearch(ks,raw),
+    defineTool({name:'knowledge_source_retry',policy:'on-request',description:'逐件重试当前案件的失败来源，指定 status 查询健康及失败来源。',
+      parameters:{caseId:{type:'string',required:true,description:'当前案件 ID'},wiki_id:{type:'string',description:'知识库 ID'},
+        sourceId:{type:'string',description:'失败来源 ID'},failed:{type:'boolean',description:'仅失败'},action:{type:'string',description:'status 或 retry'}},
+      execute:(args,exec)=>raw({...args,action:args.action==='status'?'status':'retry'},exec)}),
     knowledgeReadPage(ks),
     knowledgeListPages(ks),
     knowledgeStatus(ks),

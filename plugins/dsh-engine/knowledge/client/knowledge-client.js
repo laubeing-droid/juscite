@@ -79,9 +79,272 @@ function normalizeQuoteText(text) {
   return out;
 }
 
+// plugins/dsh-engine/knowledge/client/source-manager.tsx
+var import_react = require("react");
+var import_jsx_runtime = require("react/jsx-runtime");
+var stateLabel = { idle: "\u672A\u5F00\u542F", closed: "\u5DF2\u5173\u95ED", unavailable: "\u4E0D\u53EF\u7528", interrupted: "\u4E2D\u65AD\uFF0C\u9700\u7EED\u626B", evicted: "\u5DF2\u8BA9\u51FA\u76D1\u542C\u540D\u989D", complete: "\u5B8C\u6574\u626B\u63CF", running: "\u626B\u63CF\u4E2D", partial: "\u626B\u63CF\u4E0D\u5B8C\u6574", failed: "\u5931\u8D25", disabled: "\u4E0D\u7EB3\u5165\u4E8B\u5B9E\u6E90", unsupported: "\u683C\u5F0F\u4E0D\u652F\u6301", degraded: "\u90E8\u5206\u53EF\u7528", ready: "\u53EF\u7528" };
+var reasonLabel = { model_missing: "\u5411\u91CF\u6A21\u578B\u672A\u5B89\u88C5\uFF0C\u5F85\u7D22\u5F15", embedding_failed: "\u5411\u91CF\u751F\u6210\u5931\u8D25", parse_failed: "\u89E3\u6790\u5931\u8D25\uFF0C\u8BF7\u8F6C\u6362\u683C\u5F0F", empty: "\u7A7A\u6587\u6863", needsOCR: "OCR \u5F85\u5904\u7406", encrypted: "\u8BF7\u5148\u89E3\u5BC6", missingCachedValue: "\u90E8\u5206\u516C\u5F0F\u7F3A\u5C11\u7F13\u5B58\u503C", video_selection_required: "\u8BF7\u5728\u89C6\u9891\u9875\u660E\u786E\u9009\u53D6", scan_file_limit: "\u6587\u4EF6\u8FC7\u5927", ENOSPC: "\u78C1\u76D8\u7A7A\u95F4\u4E0D\u8DB3" };
+function dataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+function SourceManager({ api: api2, initialCase, wiki }) {
+  const [entry, setEntry] = (0, import_react.useState)(initialCase || ""), [caseId, setCase] = (0, import_react.useState)("");
+  const [kind, setKind] = (0, import_react.useState)("original"), [files, setFiles] = (0, import_react.useState)([]), [replace, setReplace] = (0, import_react.useState)(null);
+  const [jurisdiction, setJurisdiction] = (0, import_react.useState)(""), [version, setVersion] = (0, import_react.useState)("");
+  const [scan, setScan] = (0, import_react.useState)(null), [status, setStatus] = (0, import_react.useState)(null), [hits, setHits] = (0, import_react.useState)([]);
+  const [text, setText] = (0, import_react.useState)(""), [message, setMessage] = (0, import_react.useState)(""), [busy, setBusy] = (0, import_react.useState)(false), [filtered, setFiltered] = (0, import_react.useState)(false);
+  const mounted = (0, import_react.useRef)(true), serial = (0, import_react.useRef)(0);
+  const request = (action, extra = {}) => api2("/sources", { caseId, wiki_id: wiki || void 0, action, ...extra });
+  (0, import_react.useEffect)(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      serial.current++;
+    };
+  }, []);
+  (0, import_react.useEffect)(() => {
+    setStatus(null);
+    setHits([]);
+    setScan(null);
+    setReplace(null);
+    setFiles([]);
+    setMessage("");
+    if (!caseId) return;
+    void perform(async () => {
+      const r = await request("scan");
+      return r.scan.state === "complete" ? "\u5DF2\u5B8C\u6210\u9996\u6B21\u626B\u63CF" : "\u8BF7\u6838\u5BF9\u626B\u63CF\u72B6\u6001";
+    });
+    const timer = setInterval(() => {
+      const token = serial.current;
+      request("scanStatus").then((r) => {
+        if (token === serial.current) setScan(r.scan);
+      }, (error) => {
+        if (token === serial.current) {
+          setScan(null);
+          setHits([]);
+          setStatus(null);
+          setMessage(error.message);
+        }
+      });
+    }, 5e3);
+    return () => {
+      clearInterval(timer);
+      serial.current++;
+      request("close").catch((error) => console.warn("\u5173\u95ED\u672C\u6848\u76D1\u542C\u5931\u8D25", error.message));
+    };
+  }, [caseId, wiki]);
+  async function perform(action) {
+    const token = ++serial.current;
+    setMessage("");
+    setBusy(true);
+    try {
+      const msg = await action();
+      if (token !== serial.current) return;
+      setMessage(msg || "");
+      const { scan: scan2 } = await request("scanStatus");
+      if (token !== serial.current) return;
+      setScan(scan2);
+      try {
+        const result = await request("status");
+        if (token === serial.current) setStatus(result);
+      } catch (error) {
+        if (token === serial.current) {
+          setStatus(null);
+          setMessage((msg || "") + " " + (error.message.includes("not_initialized") ? "\u5C1A\u672A\u4E0A\u4F20\u6848\u4EF6\u539F\u4EF6" : "\u6765\u6E90\u4E0D\u53EF\u7528 \xB7 " + error.message));
+        }
+      }
+    } catch (error) {
+      if (token === serial.current) {
+        setStatus(null);
+        setHits([]);
+        setMessage(error.message);
+      }
+    } finally {
+      if (token === serial.current) setBusy(false);
+    }
+  }
+  async function upload() {
+    const reports = [];
+    setHits([]);
+    const token = serial.current;
+    for (const file of files) {
+      if (!mounted.current || serial.current !== token) break;
+      try {
+        if (file.size > 10 * 1024 * 1024) throw Error("\u8D85\u8FC7 10 MiB");
+        const r = await request("upload", {
+          filename: file.name,
+          encoding: "base64",
+          content: await dataUrl(file),
+          metadata: { path: file.webkitRelativePath || file.name, timestamp: new Date(file.lastModified).toISOString(), jurisdiction, version },
+          source_kind: replace?.source_kind || kind,
+          documentId: replace?.documentId,
+          revision: replace?.revision
+        });
+        reports.push(file.name + " \xB7 " + (reasonLabel[r.reason] || reasonLabel[r.quality] || r.reason || r.quality));
+      } catch (error) {
+        reports.push(file.name + " \xB7 " + error.message);
+      }
+    }
+    setReplace(null);
+    setFiles([]);
+    return reports.join("\uFF0C");
+  }
+  const retry = (id) => perform(async () => {
+    const { results } = await request("retry", { sourceId: id });
+    return results[0].ok ? "\u91CD\u8BD5\u6210\u529F" : "\u91CD\u8BD5\u672A\u5B8C\u6210 \xB7 " + (reasonLabel[results[0].reason] || results[0].reason || "\u8BF7\u6838\u5BF9\u6587\u4EF6");
+  });
+  const download = (sourceId, revision) => perform(async () => {
+    const row = await request("read", { sourceId, revision });
+    if (!mounted.current) return;
+    const a = document.createElement("a");
+    a.download = row.filename;
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(row.content), (x) => x.charCodeAt(0))]));
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+  });
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { "data-kb-sources": "", style: { paddingBlock: 8, overflowWrap: "anywhere" }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("summary", { children: "\u6848\u4EF6\u539F\u4EF6\u4E0E\u76EE\u5F55\u5DE1\u68C0" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u4EC5\u7D22\u5F15\u6240\u9009\u6848\u4EF6\u7684\u539F\u6587\u3002\u77E5\u8BC6\u5E93\u5F52\u7EB3\u987B\u53E6\u884C\u6838\u5BF9\uFF0C\u672A\u547D\u4E2D\u4E0D\u80FD\u8BC1\u660E\u6750\u6599\u4E0D\u5B58\u5728\u3002" }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { "aria-label": "\u539F\u4EF6\u6848\u4EF6\u7F16\u53F7", value: entry, onChange: (e) => setEntry(e.target.value) }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !entry.trim() || busy, onClick: () => setCase(entry.trim()), children: "\u6253\u5F00\u5E76\u76D1\u542C" }),
+    caseId && busy && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => {
+      serial.current++;
+      setCase("");
+      setBusy(false);
+    }, children: "\u505C\u6B62\u672C\u6848\u5DE1\u68C0\u5E76\u5173\u95ED" }),
+    caseId && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: busy, style: { minWidth: 0 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("legend", { children: [
+        "\u5F53\u524D\u6848\u4EF6 ",
+        caseId
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => setCase(""), children: "\u5173\u95ED\u672C\u6848" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => perform(() => request("scan").then(() => "")), children: "\u91CD\u65B0\u626B\u63CF" }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        stateLabel[scan?.state],
+        " \xB7 ",
+        scan?.watching ? "\u76D1\u542C\u4E2D" : "\u672A\u76D1\u542C",
+        scan?.state !== "complete" && " \xB7 \u672A\u786E\u8BA4\u540C\u6B65\uFF0C\u4FDD\u7559\u539F\u7D22\u5F15"
+      ] }),
+      scan?.issues.map((i, n) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        i.path,
+        " ",
+        i.code
+      ] }, n)),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("details", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("summary", { children: [
+          "\u76EE\u5F55\u6587\u4EF6 ",
+          scan?.files.length || 0
+        ] }),
+        scan?.files.map((item) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+          item.path,
+          " \xB7 ",
+          stateLabel[item.state],
+          " ",
+          reasonLabel[item.reason] || item.reason,
+          item.state === "failed" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => retry(item.id), children: "\u91CD\u8BD5" })
+        ] }, item.id))
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { "aria-label": "\u6765\u6E90\u7C7B\u522B", value: replace?.source_kind || kind, disabled: !!replace, onChange: (e) => setKind(e.target.value), children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "original", children: "\u539F\u6587\u6750\u6599" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "deliverable", children: "\u5DF1\u65B9\u6210\u679C\uFF08\u4E0D\u8FDB\u5165\u4E8B\u5B9E\u6E90\uFF09" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { "aria-label": "\u6CD5\u57DF", value: jurisdiction, placeholder: "\u6CD5\u57DF\uFF08\u81EA\u8FF0\uFF09", onChange: (e) => setJurisdiction(e.target.value) }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { "aria-label": "\u7248\u672C", value: version, placeholder: "\u7248\u672C\u6216\u65F6\u671F\uFF08\u672A\u6838\uFF09", onChange: (e) => setVersion(e.target.value) })
+      ] }),
+      replace && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        "\u66FF\u6362 ",
+        replace.filename,
+        " v",
+        replace.revision,
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => setReplace(null), children: "\u53D6\u6D88\u66FF\u6362" })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        "\u6587\u4EF6",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "file", multiple: !replace, onChange: (e) => setFiles(Array.from(e.target.files)) })
+      ] }),
+      !replace && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        "\u6307\u5B9A\u76EE\u5F55",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "file", webkitdirectory: "", multiple: true, onChange: (e) => setFiles(Array.from(e.target.files)) })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { disabled: !files.length || replace && files.length !== 1, onClick: () => perform(upload), children: [
+        "\u767B\u8BB0\u539F\u4EF6\uFF08",
+        files.length,
+        "\uFF09"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: files.map((f) => f.webkitRelativePath || f.name).join("\uFF0C") }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { type: "checkbox", checked: filtered, onChange: (e) => setFiltered(e.target.checked) }),
+        "\u4EC5\u5931\u8D25"
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        "\u4E0A\u4F20\u6765\u6E90 \xB7 ",
+        stateLabel[status?.health] || "\u5C1A\u672A\u53D6\u5F97"
+      ] }),
+      status?.items.filter((s) => !filtered || s.state === "failed").map((s) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+        s.metadata.path || s.filename,
+        " v",
+        s.revision,
+        " \xB7 ",
+        s.metadata.timestamp || new Date(s.created).toISOString(),
+        " \xB7 ",
+        s.metadata.jurisdiction,
+        " ",
+        s.metadata.version,
+        " \xB7 \u6548\u529B\u672A\u6838",
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+        stateLabel[s.state],
+        " ",
+        reasonLabel[s.quality] || s.quality,
+        " ",
+        reasonLabel[s.reason] || s.reason,
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => download(s.documentId, s.revision), children: "\u67E5\u770B\u539F\u4EF6" }),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => {
+          setReplace(s);
+          setFiles([]);
+        }, children: "\u63D0\u4EA4\u65B0\u7248" }),
+        s.retryable && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => retry(s.sourceId), children: "\u91CD\u8BD5" }),
+        s.state === "ready" && s.signature && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => perform(async () => {
+          const { results } = await request("retry", { sourceId: s.sourceId, reembed: true });
+          return results[0].ok ? "\u5DF2\u66F4\u65B0\u5411\u91CF" : "\u5411\u91CF\u66F4\u65B0\u672A\u6210\u529F\uFF0C\u65E7\u7D22\u5F15\u4FDD\u7559";
+        }), children: "\u91CD\u5EFA\u5411\u91CF" })
+      ] }, s.documentId)),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", { "aria-label": "\u539F\u6587\u68C0\u7D22\u8BCD", value: text, onChange: (e) => setText(e.target.value) }),
+      /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { disabled: !text.trim(), onClick: () => perform(async () => {
+        const result = await request("search", { query: text });
+        setHits(result.items);
+        return result.note;
+      }), children: "\u67E5\u539F\u6587" }),
+      hits.map((r) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("blockquote", { style: { whiteSpace: "pre-wrap" }, children: [
+        r.quote,
+        /* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
+        r.section.join(" \u203A "),
+        " ",
+        r.sheet,
+        " ",
+        r.cell,
+        " ",
+        r.page && "\u9875 " + r.page,
+        " ",
+        r.paragraph != null && "\u6BB5 " + (r.paragraph + 1),
+        /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => download(r.source_id, r.source_revision), children: [
+          "\u539F\u4EF6 v",
+          r.source_revision
+        ] })
+      ] }, r.id))
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "status", children: busy ? "\u6B63\u5728\u5904\u7406\u2026" : message })
+  ] });
+}
+
 // plugins/dsh-engine/knowledge/client/qa-panel.js
-var import_react = __toESM(require("react"), 1);
-var h = import_react.default.createElement;
+var import_react2 = __toESM(require("react"), 1);
+var h = import_react2.default.createElement;
 var labels = {
   draft: "\u5F85\u6838\u8349\u7A3F",
   completed: "\u5DF2\u751F\u6210",
@@ -111,8 +374,8 @@ var pre = (text) => h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "a
 var field = (value, set, placeholder) => h("input", { value, placeholder, "aria-label": placeholder, onChange: (e) => set(e.target.value) });
 var toggle = (xs, set, id) => h("input", { type: "checkbox", checked: xs.includes(id), onChange: () => set(xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]) });
 function Questions({ api: api2, initialCase }) {
-  const [cases, setCases] = (0, import_react.useState)([]), [id, select] = (0, import_react.useState)(initialCase || ""), [error, report] = (0, import_react.useState)("");
-  (0, import_react.useEffect)(() => {
+  const [cases, setCases] = (0, import_react2.useState)([]), [id, select] = (0, import_react2.useState)(initialCase || ""), [error, report] = (0, import_react2.useState)("");
+  (0, import_react2.useEffect)(() => {
     let live = true;
     if (initialCase) select(initialCase);
     api2("/qa", { action: "cases" }).then((r) => {
@@ -139,15 +402,15 @@ function Questions({ api: api2, initialCase }) {
   );
 }
 function Panel({ api: api2, caseId }) {
-  const [library, setLibrary] = (0, import_react.useState)({ items: [], groups: [] }), [wikiIds, setWiki] = (0, import_react.useState)([]), [priority, setPriority] = (0, import_react.useState)([]);
-  const [groupId, setGroup] = (0, import_react.useState)(""), [name, setName] = (0, import_react.useState)(""), [note, setNote] = (0, import_react.useState)("");
-  const [data, setData] = (0, import_react.useState)({ items: [], documents: [], history: [] }), [ids, setIds] = (0, import_react.useState)([]), [files, setFiles] = (0, import_react.useState)([]);
-  const [query, setQuery] = (0, import_react.useState)(""), [model, setModel] = (0, import_react.useState)(""), [message, setMessage] = (0, import_react.useState)(null);
-  const [profile, setProfile] = (0, import_react.useState)({}), [filter, setFilter] = (0, import_react.useState)(""), [selected, setSelected] = (0, import_react.useState)([]);
-  const [answer, setAnswer] = (0, import_react.useState)(""), [detail, setDetail] = (0, import_react.useState)(null), [scan, setScan] = (0, import_react.useState)(null);
-  const [error, report] = (0, import_react.useState)(""), [busy, setBusy] = (0, import_react.useState)(false), [running, setRunning] = (0, import_react.useState)(false);
-  const [confirmed, confirm] = (0, import_react.useState)(false), [hop, setHop] = (0, import_react.useState)(0);
-  const epoch = (0, import_react.useRef)(0), flight = (0, import_react.useRef)(null);
+  const [library, setLibrary] = (0, import_react2.useState)({ items: [], groups: [] }), [wikiIds, setWiki] = (0, import_react2.useState)([]), [priority, setPriority] = (0, import_react2.useState)([]);
+  const [groupId, setGroup] = (0, import_react2.useState)(""), [name, setName] = (0, import_react2.useState)(""), [note, setNote] = (0, import_react2.useState)("");
+  const [data, setData] = (0, import_react2.useState)({ items: [], documents: [], history: [] }), [ids, setIds] = (0, import_react2.useState)([]), [files, setFiles] = (0, import_react2.useState)([]);
+  const [query, setQuery] = (0, import_react2.useState)(""), [model, setModel] = (0, import_react2.useState)(""), [message, setMessage] = (0, import_react2.useState)(null);
+  const [profile, setProfile] = (0, import_react2.useState)({}), [filter, setFilter] = (0, import_react2.useState)(""), [selected, setSelected] = (0, import_react2.useState)([]);
+  const [answer, setAnswer] = (0, import_react2.useState)(""), [detail, setDetail] = (0, import_react2.useState)(null), [scan, setScan] = (0, import_react2.useState)(null);
+  const [error, report] = (0, import_react2.useState)(""), [busy, setBusy] = (0, import_react2.useState)(false), [running, setRunning] = (0, import_react2.useState)(false);
+  const [confirmed, confirm] = (0, import_react2.useState)(false), [hop, setHop] = (0, import_react2.useState)(0);
+  const epoch = (0, import_react2.useRef)(0), flight = (0, import_react2.useRef)(null);
   const qa = (action, body) => api2("/qa", { caseId, action, ...body });
   const group = library.groups.find((g) => g.id === groupId);
   function show(msg) {
@@ -188,7 +451,7 @@ function Panel({ api: api2, caseId }) {
       };
     });
   }
-  (0, import_react.useEffect)(() => {
+  (0, import_react2.useEffect)(() => {
     refresh();
     return () => {
       epoch.current++;
@@ -435,7 +698,7 @@ function Original({ detail, ask }) {
     h("strong", null, s.title + " @ " + s.sourceRevision),
     h("p", null, p?.paragraph != null ? "\u539F\u6BB5\u843D " + p.paragraph : p?.line != null ? "\u539F\u884C " + p.line : p?.precision === "box" ? "\u539F\u63D0\u53D6\u5757\u4F4D\u7F6E" : s.kind === "wiki" ? "wiki \u5F52\u7EB3\u4E0E\u539F\u4EF6\u5206\u5217" : "\u4EC5\u80FD\u5B9A\u4F4D\u539F\u9875\u6216\u539F\u6587\uFF0C\u65E0\u53EF\u6838\u5BF9\u6846"),
     !pdf && s.text && h("blockquote", null, "\u5F15\u6587\u6240\u5728\u539F\u6587\u5757 \xB7 ", s.text),
-    pdf ? h(import_react.default.Suspense, { fallback: "\u52A0\u8F7D\u539F\u9875\u2026" }, h(pdf, {
+    pdf ? h(import_react2.default.Suspense, { fallback: "\u52A0\u8F7D\u539F\u9875\u2026" }, h(pdf, {
       key: s.id,
       sourceId: s.sourceDocId,
       revision: s.sourceRevision,
@@ -474,12 +737,12 @@ function verifyQuote(value, quote, candidate = false) {
   if (candidate) return { status: "candidate" };
   return { status: "exact", charStart: spans[start][0], charEnd: spans[start + needle.length - 1][1] };
 }
-var React2 = require("react");
-var h2 = React2.createElement;
-var useState2 = React2.useState;
-var useEffect2 = React2.useEffect;
-var useRef2 = React2.useRef;
-var useCallback = React2.useCallback;
+var React3 = require("react");
+var h2 = React3.createElement;
+var useState3 = React3.useState;
+var useEffect3 = React3.useEffect;
+var useRef3 = React3.useRef;
+var useCallback = React3.useCallback;
 var API = "/v1/dsh/plugin-api/api/juscite-knowledge";
 var SLOT_DECL = { name: "sidebar.pages", key: "juscite-knowledge", id: "knowledge-page", scope: "application", category: "materials", order: 20, label: "\u77E5\u8BC6\u5E93" };
 function rt(path, method, body) {
@@ -911,15 +1174,15 @@ function renderFeedbackButtons(feedback, fbForm, setFbForm, onSubmit, toggling) 
 }
 function VoteBlock(props) {
   var wikiId = props.wikiId;
-  var sumState = useState2(null);
+  var sumState = useState3(null);
   var sum = sumState[0], setSum = sumState[1];
-  var mineState = useState2(null);
+  var mineState = useState3(null);
   var mine = mineState[0], setMine = mineState[1];
-  var busyState = useState2(false);
+  var busyState = useState3(false);
   var voteBusy = busyState[0], setVoteBusy = busyState[1];
-  var errState = useState2("");
+  var errState = useState3("");
   var voteError = errState[0], setVoteError = errState[1];
-  var liveRefSum = useRef2(true);
+  var liveRefSum = useRef3(true);
   var refresh = useCallback(function() {
     if (!wikiId) return;
     api("/votes/summary", { wiki_id: wikiId }).then(function(d) {
@@ -933,7 +1196,7 @@ function VoteBlock(props) {
       if (liveRefSum.current) setMine(null);
     });
   }, [wikiId]);
-  useEffect2(function() {
+  useEffect3(function() {
     liveRefSum.current = true;
     refresh();
     return function() {
@@ -1003,17 +1266,17 @@ function VoteBlock(props) {
   );
 }
 function CapsulePanel({ results }) {
-  const [selected, choose] = useState2([]);
-  const [compiled, save] = useState2(null);
-  const [verified, showCheck] = useState2(null);
-  const [receipts, list] = useState2([]);
-  const [receipt, show] = useState2(null);
-  const [busy, working] = useState2(false);
-  const [error, report] = useState2("");
-  const [binding, bind] = useState2({ threadId: "", turnId: "", outcome: "" });
+  const [selected, choose] = useState3([]);
+  const [compiled, save] = useState3(null);
+  const [verified, showCheck] = useState3(null);
+  const [receipts, list] = useState3([]);
+  const [receipt, show] = useState3(null);
+  const [busy, working] = useState3(false);
+  const [error, report] = useState3("");
+  const [binding, bind] = useState3({ threadId: "", turnId: "", outcome: "" });
   const hits = results?.results ?? [];
   const capsule = compiled?.capsule;
-  useEffect2(() => {
+  useEffect3(() => {
     choose([]);
     save(null);
     showCheck(null);
@@ -1104,20 +1367,20 @@ function CapsulePanel({ results }) {
   );
 }
 function KnowledgeApp({ navigationTarget } = {}) {
-  var tabState = useState2("library");
+  var tabState = useState3("library");
   var tab = tabState[0], setTab = tabState[1];
-  var stState = useState2(null);
+  var stState = useState3(null);
   var status = stState[0], setStatus = stState[1];
-  var pagesState = useState2([]);
+  var pagesState = useState3([]);
   var pages = pagesState[0], setPages = pagesState[1];
-  var busyState = useState2(false);
+  var busyState = useState3(false);
   var busy = busyState[0], setBusy = busyState[1];
-  var errState = useState2("");
+  var errState = useState3("");
   var error = errState[0], setError = errState[1];
-  var uploadState = useState2(null);
+  var uploadState = useState3(null);
   var uploading = uploadState[0], setUploading = uploadState[1];
-  const [source, setSource] = useState2({ caseId: "", materialId: "" }), [preview, setPreview] = useState2(null);
-  const [reading, setReading] = useState2(false), readingRef = useRef2(null);
+  const [source, setSource] = useState3({ caseId: "", materialId: "" }), [preview, setPreview] = useState3(null);
+  const [reading, setReading] = useState3(false), readingRef = useRef3(null);
   async function readStructured() {
     const request = { ...source, requestId: crypto.randomUUID() };
     readingRef.current = request;
@@ -1149,36 +1412,36 @@ function KnowledgeApp({ navigationTarget } = {}) {
       if (readingRef.current === request) setPreview({ error: error2.message });
     }
   }
-  useEffect2(() => () => {
+  useEffect3(() => () => {
     if (readingRef.current) {
       const request = readingRef.current;
       readingRef.current = null;
       api("/extract/cancel", request).catch(() => console.warn("\u89E3\u6790\u5DF2\u7ED3\u675F\u6216\u53D6\u6D88\u672A\u786E\u8BA4"));
     }
   }, []);
-  var uploadMsgState = useState2("");
+  var uploadMsgState = useState3("");
   var uploadMsg = uploadMsgState[0], setUploadMsg = uploadMsgState[1];
-  var distillState = useState2("");
+  var distillState = useState3("");
   var distill = distillState[0], setDistill = distillState[1];
-  var detailState = useState2(null);
+  var detailState = useState3(null);
   var detail = detailState[0], setDetail = detailState[1];
-  var qState = useState2("");
+  var qState = useState3("");
   var query = qState[0], setQuery = qState[1];
-  var resultsState = useState2(null);
+  var resultsState = useState3(null);
   var results = resultsState[0], setResults = resultsState[1];
-  var msgsState = useState2([]);
+  var msgsState = useState3([]);
   var messages = msgsState[0], setMessages = msgsState[1];
-  var inputState = useState2("");
+  var inputState = useState3("");
   var input = inputState[0], setInput = inputState[1];
-  var sendingState = useState2(false);
+  var sendingState = useState3(false);
   var sending = sendingState[0], setSending = sendingState[1];
-  var chatErrState = useState2("");
+  var chatErrState = useState3("");
   var chatError = chatErrState[0], setChatError = chatErrState[1];
-  var srcViewState = useState2(null);
+  var srcViewState = useState3(null);
   var sourceView = srcViewState[0], setSourceView = srcViewState[1];
   var materialAnchor = navigationTarget?.materialAnchor;
-  var sourceGeneration = useRef2(0);
-  useEffect2(function() {
+  var sourceGeneration = useRef3(0);
+  useEffect3(function() {
     if (!materialAnchor) return;
     var generation = ++sourceGeneration.current;
     var { caseId, sourceId: chunkId } = navigationTarget;
@@ -1202,21 +1465,21 @@ function KnowledgeApp({ navigationTarget } = {}) {
       sourceGeneration.current++;
     };
   }, [navigationTarget, materialAnchor]);
-  var threadIdRef = useRef2(null);
-  var fileInputRef = useRef2(null);
-  var folderInputRef = useRef2(null);
-  var liveRef = useRef2(true);
-  var onFilesChosenRef = useRef2(null);
-  var wikiIdRef = useRef2(null);
-  var wikiIdState = useState2(null);
+  var threadIdRef = useRef3(null);
+  var fileInputRef = useRef3(null);
+  var folderInputRef = useRef3(null);
+  var liveRef = useRef3(true);
+  var onFilesChosenRef = useRef3(null);
+  var wikiIdRef = useRef3(null);
+  var wikiIdState = useState3(null);
   var wikiId = wikiIdState[0], setWikiId = wikiIdState[1];
-  var patrolState = useState2({ busy: false, error: "", result: null });
+  var patrolState = useState3({ busy: false, error: "", result: null });
   var patrol = patrolState[0], setPatrol = patrolState[1];
-  var feedbackState = useState2(null);
+  var feedbackState = useState3(null);
   var feedback = feedbackState[0], setFeedback = feedbackState[1];
-  var fbFormState = useState2({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
+  var fbFormState = useState3({ outcome: "", observation: "", missing_knowledge: "", missing_sources: "", incorrect_relations: "", budget_failures: "" });
   var fbForm = fbFormState[0], setFbForm = fbFormState[1];
-  useEffect2(function() {
+  useEffect3(function() {
     liveRef.current = true;
     return function() {
       liveRef.current = false;
@@ -1241,7 +1504,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       setPages(data && data.items || []);
     });
   }, []);
-  useEffect2(function() {
+  useEffect3(function() {
     refreshStatus().then(function(data) {
       if (data?.wiki) return refreshPages();
       setPages([]);
@@ -1456,11 +1719,11 @@ function KnowledgeApp({ navigationTarget } = {}) {
       setFeedback(Object.assign({}, feedback, { busy: false, error: String(err && err.message ? err.message : err) }));
     });
   }, [feedback, fbForm]);
-  const [diagnostic, setDiagnostic] = useState2(null), [devWiki, setDevWiki] = useState2("");
-  useEffect2(() => {
+  const [diagnostic, setDiagnostic] = useState3(null), [devWiki, setDevWiki] = useState3("");
+  useEffect3(() => {
     setDiagnostic(null);
   }, [query, devWiki, wikiId]);
-  const [devLimit, setDevLimit] = useState2(8), [devHop, setDevHop] = useState2(0);
+  const [devLimit, setDevLimit] = useState3(8), [devHop, setDevHop] = useState3(0);
   async function inspectSearch(mode) {
     const id = devWiki.trim() || wikiId || void 0;
     setBusy(true);
@@ -1739,8 +2002,8 @@ function KnowledgeApp({ navigationTarget } = {}) {
     uploadMsg ? h2("div", { "data-kb-upload-skip": "", style: { fontSize: 11, color: C.muted, wordBreak: "break-all" } }, uploadMsg) : null,
     distill ? h2("div", { "data-kb-distill-status": "", style: { fontSize: 11, color: distill.indexOf("\u5931\u8D25") >= 0 ? C.danger : distill === "\u84B8\u998F\u5B8C\u6210" ? C.accent : C.muted } }, distill) : null
   );
-  const [expanded, setExpanded] = useState2(false), [purpose, setPurpose] = useState2("verify");
-  const [retrieval, setRetrieval] = useState2(null), pending = useRef2(null);
+  const [expanded, setExpanded] = useState3(false), [purpose, setPurpose] = useState3("verify");
+  const [retrieval, setRetrieval] = useState3(null), pending = useRef3(null);
   function cancelSearch() {
     const requestId = pending.current;
     pending.current = null;
@@ -1748,7 +2011,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       if (liveRef.current) setError("\u53D6\u6D88\u68C0\u7D22\u672A\u83B7\u786E\u8BA4 " + err.message);
     });
   }
-  useEffect2(() => {
+  useEffect3(() => {
     setRetrieval(null);
     return () => {
       if (pending.current) {
@@ -1912,6 +2175,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
     { style: { display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto", flex: 1 } },
     uploadBlock,
     searchBlock,
+    h2(SourceManager, { api, initialCase: navigationTarget?.caseId, wiki: wikiId }),
     !expanded && h2(
       "details",
       { "data-kb-dev": "", style: { paddingBottom: 8 } },
@@ -2098,7 +2362,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
   if (sourceView?.pdfBase64) {
     var PdfPreview = window.__ModuleLoader__.require("juscite/pdf-preview");
     sourceContent = h2(
-      React2.Suspense,
+      React3.Suspense,
       { fallback: h2("div", { role: "status" }, "\u6B63\u5728\u52A0\u8F7D PDF\u2026") },
       h2(PdfPreview, {
         base64Content: sourceView.pdfBase64,
@@ -2227,4 +2491,4 @@ var knowledge_client_source_default = {
   }
 };
 
-const __plugin=module.exports.default??module.exports;return __plugin;}});
+const __plugin=module.exports.default??module.exports;const __apply=__plugin.apply;__plugin.apply=function(ctx){ctx.effect(()=>{const style=document.createElement('style');style.dataset.plugin="juscite-knowledge-client";style.textContent="/* plugins/dsh-engine/knowledge/client/source-manager.css */\n[data-kb-sources] summary {\n  cursor: pointer;\n  font-weight: 600;\n}\n[data-kb-sources] button,\n[data-kb-sources] input,\n[data-kb-sources] select {\n  font: inherit;\n  max-width: 100%;\n  margin: 3px;\n  box-sizing: border-box;\n}\n[data-kb-sources] fieldset {\n  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);\n  border-radius: 6px;\n}\n[data-kb-sources] blockquote {\n  margin: 8px 0;\n  padding-inline-start: 10px;\n  border-inline-start: 3px solid currentColor;\n}\n";document.head.appendChild(style);return()=>style.remove()},undefined,'application');return __apply?.call(this,ctx)};return __plugin;}});

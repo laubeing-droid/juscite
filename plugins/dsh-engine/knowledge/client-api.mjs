@@ -69,7 +69,7 @@ async function readBody(request) {
  */
 import {library} from './qa/groups.js';
 import {locateWiki} from './tools.mjs';
-export function knowledgeClientRoutes(ks, materials, qa, receipts) {
+export function knowledgeClientRoutes(ks, materials, qa, receipts, sources) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -102,7 +102,7 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts) {
   const search = guard(async request => {
     const result=await retrieve(ks,await readBody(request));
     const code=result.state==='ks_unavailable'?503:result.error?400:200;
-    return json({ok:code===200,...result,meta:{state:result.state}},code);
+    return json({ok:code===200,...result,source_kind:'wiki_summary',meta:{state:result.state}},code);
   });
   const diagnostic=mode=>guard(async request=>{
     const result=await retrieve(ks,await readBody(request),mode);
@@ -308,6 +308,7 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts) {
     }
   };
   return [
+    ...(sources ? [route('/sources',materialRoute(sources.run,true))] : []),
     ...(qa ? [
       route('/qa',materialRoute(qa,true)),
       route('/citations/detail',materialRoute((input,hook)=>qa({...input,action:'detail'},hook),true)),

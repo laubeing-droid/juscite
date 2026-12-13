@@ -27,6 +27,8 @@
     "client-api.mjs",
     "qa",
     "materials.mjs",
+    "sources.js",
+    "source-scan.mjs",
     "retrieval-plan.mjs",
     "capsules.mjs",
     "receipts.mjs",

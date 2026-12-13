@@ -2718,6 +2718,49 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  apiRoute('/source-versions',['POST'],async request=>{
+    if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
+      return json({code:'origin_rejected'},403)
+    const {randomUUID}=await import('node:crypto')
+    const {caseId,wiki_id,documentId,revision,action,content,filename,source_kind,metadata}=await request.json()
+    if(![caseId,wiki_id].every(v=>typeof v==='string'&&v&&v.length<=160))return json({code:'invalid_scope'},400)
+    const call=(path,body)=>businessRequest('/v1/dsh/plugin-api/api/juscite-'+path,body,request.headers,request.signal)
+    const user=await call('workspace/access/authorize')
+    const owner=user.ok&&user.authenticated?user.principalId:user.ok&&user.enabled===false?'local':null
+    if(!owner)return json({code:'source_login_required'},403)
+    const grant=await call('cases/access/check',{resourceType:'case',caseId,resourceId:caseId,action:action==='write'?'edit':'view'})
+    if(!grant.allowed||grant.caseId!==caseId)return json({code:'source_access_denied'},403)
+    db.exec('CREATE TABLE IF NOT EXISTS original_material(id TEXT,revision INTEGER,owner TEXT,case_id TEXT,wiki TEXT,kind TEXT,filename TEXT,metadata TEXT,created INTEGER,bytes BLOB,PRIMARY KEY(id,revision))')
+    const where=' FROM original_material WHERE owner=? AND case_id=? AND wiki=?'
+    const args=[owner,caseId,wiki_id]
+    const cols='id documentId,revision,kind source_kind,filename,created,metadata'
+    const map=row=>({...row,metadata:JSON.parse(row.metadata)})
+    if(action==='list'){
+      const rows=db.prepare('SELECT '+cols+where+' AND revision=(SELECT max(v.revision) FROM original_material v WHERE v.id=original_material.id) ORDER BY created DESC').all(...args)
+      return json({items:rows.map(map)})
+    }
+    if(documentId!==undefined&&typeof documentId!=='string')return json({code:'invalid_source_id'},400)
+    const current=documentId&&db.prepare('SELECT '+cols+where+' AND id=? ORDER BY revision DESC LIMIT 1').get(...args,documentId)
+    if(documentId!==undefined&&!current)return json({code:'source_missing'},404)
+    if(action==='write'){
+      if(!['original','deliverable'].includes(source_kind)||typeof filename!=='string'||!filename.trim()||filename.length>240||
+        /[\\/:*\x00-\x1f]/.test(filename)||typeof content!=='string'||content.length>14*1024*1024||Buffer.from(content,'base64').toString('base64')!==content)
+        return json({code:'invalid_material'},400)
+      if(current&&(current.revision!==revision||current.source_kind!==source_kind))return json({code:'source_revision_conflict'},409)
+      const id=documentId??randomUUID(),next=(current?.revision||0)+1,created=Date.now()
+      const info={validity:'UNKNOWN'}
+      for(const field of ['path','timestamp','jurisdiction','version']){
+        const value=metadata?.[field]
+        if(typeof value==='string'&&value.length<=1024)info[field]=value
+      }
+      db.prepare('INSERT INTO original_material VALUES (?,?,?,?,?,?,?,?,?,?)').run(id,next,...args,source_kind,filename,JSON.stringify(info),created,Buffer.from(content,'base64'))
+      return json({documentId:id,revision:next,source_kind,filename,metadata:info,created})
+    }
+    if(action!=='read'||!current||!Number.isSafeInteger(revision))return json({code:'invalid_source_request'},400)
+    const row=db.prepare('SELECT '+cols+',bytes'+where+' AND id=? AND revision=?').get(...args,documentId,revision)
+    if(!row)return json({code:'source_missing'},404)
+    return json({...map(row),bytes:undefined,content:Buffer.from(row.bytes).toString('base64'),currentRevision:current.revision})
+  })
   const governance=mountGovernance(ctx,{db,docs,apiRoute,businessRequest,lockState:docxService.lockState})
   mountApprovals(ctx,{db,docs,apiRoute,governance})
   mountPublicApprovals(ctx,{db,docs,apiRoute,governance})

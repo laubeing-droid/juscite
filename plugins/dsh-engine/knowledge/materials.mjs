@@ -831,7 +831,7 @@ export function createMaterialService(options = {}) {
         if (options.checkPublished && ['case','current_case','all'].includes(scope)) {
             const allowed=scope==='all'?authorizedCaseIds:[input.caseId];
             const rows=db.prepare(`SELECT id, case_id AS caseId,source_document_id AS document,source_revision AS revision
-                FROM knowledge_documents WHERE id LIKE 'qa-%' AND case_id IN (SELECT value FROM json_each(?))
+                FROM knowledge_documents WHERE (id LIKE 'qa-%' OR id LIKE 'scan-%') AND case_id IN (SELECT value FROM json_each(?))
                 AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))`).all(JSON.stringify(allowed??[]),
                     parsed.filter?.documentIds?1:null,JSON.stringify(parsed.filter?.documentIds??[]));
             for (const row of rows) {
@@ -1384,6 +1384,7 @@ export function createMaterialService(options = {}) {
         },
         findChunkByArticle: (input, hook = {}) => findChunks(input, 'kc.article_number=?', [input.articleNumber], hook),
         encode,
+        scanDatabase:getDb,
         commitIndex,
         rebuildVectors,
         status,

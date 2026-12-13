@@ -47,6 +47,7 @@ import { createQA } from './qa/service.js';
 import { library,fail,call } from './qa/groups.js';
 import { retrieve } from './qa/sources.js';
 import { businessRequest } from './materials-owner.mjs';
+import {createSourceManager} from './sources.js'
 import { createReceiptService } from './receipts.mjs';
 import { knowledgeClientRoutes } from './client-api.mjs';
 
@@ -78,9 +79,11 @@ export async function apply(ctx, config) {
       assertOutbound: domain => ctx.connection.assertOutbound(domain),
     }),
     authorizeSearch: authorizeMaterialSearch, readSourcePage: readOwnerMaterialPage,
-    checkPublished:(row,hook)=>readOwnerMaterialPage({...row,page:1,citationAction:'check'},hook),
+    checkPublished:(row,hook)=>row.id.startsWith('scan-')?sources.check(row,hook):readOwnerMaterialPage({...row,page:1,citationAction:'check'},hook),
   });
   ctx.effect(() => () => materials.close());
+  const sources=createSourceManager({ks,materials})
+  ctx.effect(()=>()=>sources.close())
   ctx.tools.register(defineTool({
     name: 'knowledge_materials_search',
     policy: 'auto',
@@ -151,13 +154,27 @@ export async function apply(ctx, config) {
       return {...result,review:'unreviewed'}
     }
   }))
-  for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);
+  for (const tool of knowledgeTools(ks, async(input,exec)=>{
+    const hook=current(exec)
+    if(!exec?.threadId)fail('source_thread_required',403)
+    const thread=await businessRequest('/v1/threads/'+encodeURIComponent(exec.threadId),undefined,hook.headers,hook.signal)
+    if(thread.id!==exec.threadId||!thread.caseId||thread.caseId!==input.caseId||!thread.turns?.some(t=>t.id===exec.turnId&&t.status==='running'&&!t.background))fail('source_thread_mismatch',403)
+    const result=await sources.run(input,hook)
+    if(input.action==='search'&&result.items.length){
+      const checked=await call('workspace/privacy/preflight',{texts:result.items.map(row=>row.quote)},hook)
+      if(!checked.ok||checked.texts?.length!==result.items.length)fail('privacy_unavailable',503)
+      result.items=result.items.map(({source_id,source_revision,id,paragraph_offset,page_offset},i)=>({source_id,source_revision,id,paragraph_offset,page_offset,quote:checked.texts[i]}))
+      result.review='unreviewed'
+    }
+    if(input.action==='status')result.items=result.items.map(({sourceId,revision,state,reason,quality})=>({sourceId,revision,state,reason,quality}))
+    return result
+  })) ctx.tools.register(tool);
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
   // client-bundles 装载后，其上传/检索/列表/原文跳转全走这六条 G2 路由——
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
   const receipts=createReceiptService(ks,normalizeKsConfig(config).dbPath)
   ctx.effect(()=>()=>receipts.close())
-  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts)) {
+  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }
