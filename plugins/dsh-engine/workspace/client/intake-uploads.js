@@ -1,0 +1,161 @@
+import React,{useState,useEffect,useRef} from 'react'
+const h=React.createElement,chunkSize=1048576
+const key='juscite:intake-uploads'
+const identity=file=>[file.name,file.size,file.lastModified]
+const payload=(session)=>({uploadId:session.uploadId,target:session.target})
+const toBase64=bytes=>{
+  let binary=''
+  for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768))
+  return btoa(binary)
+}
+export async function transferMaterial(file,session,call,progress,signal){
+  if(file.name!==session.fileName||file.size!==session.totalSize||file.lastModified!==session.mtime)throw Object.assign(Error('material_version_changed'),{code:'material_version_changed'})
+  const input=payload(session)
+  let current=await call('/uploads/status',input)
+  if(current.status==='COMPLETED')return current
+  if(current.status==='FAILED')current=await call('/uploads/retry',input)
+  const local=session.target==='intake'?'':file.path||await window.dsGui?.getLocalFilePath?.(file)
+  signal.throwIfAborted()
+  if(local&&!current.received.length){
+    try{return await call('/uploads/local',{...input,path:local})}
+    catch(error){if(error.code!=='upload_forbidden')throw error}
+  }
+  const received=new Set(current.received)
+  for(let index=0;index<session.totalChunks;index++){
+    signal.throwIfAborted()
+    const bytes=await file.slice(index*chunkSize,(index+1)*chunkSize).arrayBuffer()
+    if(received.has(index)){
+      const version=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')
+      if(version!==current.partVersions[index])throw Object.assign(Error('material_version_changed'),{code:'material_version_changed'})
+      continue
+    }
+    const dataBase64=toBase64(new Uint8Array(bytes))
+    await call('/uploads/part',{...input,index,dataBase64})
+    progress(index+1)
+  }
+  signal.throwIfAborted()
+  return call('/uploads/complete',input)
+}
+export function UploadItem({item,retry,download,cancel,apply}){
+  const changed=item.previousGeneration&&item.readiness==='unavailable'
+  return h('li',null,h('strong',null,item.fileName),' · ',
+    h('span',null,item.originalSaved?'已保存':'未保存'),' · ',
+    item.textReady&&!changed&&h('span',null,item.truncated?'已解析（截断，非全文） · ':'已解析 · '),
+    !item.preview.ready&&h('span',null,'预览未就绪 · '),
+    item.status==='pending'?'解析中':item.status==='cancelled'?'已取消':item.readiness==='failed'?'解析失败':'',
+    changed&&h('p',null,item.error==='material_config_changed'?'解析配置已变更，旧结果不可用':'原件已更新，结果待重算'),item.error&&h('code',null,item.error),
+    h('div',null,h('small',null,'版本 ',item.generation)),
+    h('button',{type:'button',onClick:download},'下载原件'),
+    item.textReady&&!changed&&h('button',{type:'button',onClick:apply},'载入已解析文字'),
+    item.status==='pending'&&h('button',{type:'button',onClick:cancel},'取消解析'),
+    (!changed||item.error==='material_config_changed')&&item.error&&h('button',{type:'button',onClick:retry},item.error==='material_config_changed'?'按新配置解析':'仅重试失败阶段'))
+}
+export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
+  const [items,setItems]=useState([]),[target,setTarget]=useState(caseId||''),[message,setMessage]=useState('')
+  const [active,setActive]=useState(false),[pending,setPending]=useState(()=>JSON.parse(localStorage.getItem(key)||'null'))
+  const [batches,setBatches]=useState(()=>JSON.parse(localStorage.getItem(key+':batches')||'[]'))
+  const controller=useRef(null)
+  const call=(path,body)=>request('juscite-workspace'+path,body)
+  const invoke=async fn=>{try{setMessage('');await fn()}catch(e){setMessage(e.code==='material_version_changed'?'原件已更新，结果待重算，请取消旧上传后重新选择。':e.code||'intake_upload_interrupted')}}
+  const remember=value=>{
+    if(value)localStorage.setItem(key,JSON.stringify(value));else localStorage.removeItem(key)
+    setPending(value)
+  }
+  async function refresh(ids=batches){
+    const rows=[]
+    for(const batchId of ids){
+      try{
+        const batch=await call('/materials/jobs/list',{batchId})
+        rows.push(...batch.items.map(item=>({...item,batchId})))
+      }catch(error){if(!['material_not_found','upload_forbidden'].includes(error.code))throw error}
+    }
+    setItems(rows)
+  }
+  useEffect(()=>{
+    void invoke(()=>refresh())
+  },[batches])
+  useEffect(()=>{
+    if(!items.some(item=>item.status==='pending'))return
+    const timer=setTimeout(()=>void invoke(()=>refresh()),700)
+    return()=>clearTimeout(timer)
+  },[items])
+  async function transfer(files,loadText=false){
+    const abort=new AbortController()
+    controller.current=abort
+    setActive(true)
+    try{
+      let batchId=pending?.batchId,ids=batches
+      for(const file of files){
+        abort.signal.throwIfAborted()
+        const [fileName,totalSize,mtime]=identity(file)
+        const session=pending&&pending.fileName===fileName?pending:await call('/uploads/start',{
+          fileName,totalSize,mtime,chunkSize,totalChunks:Math.ceil(totalSize/chunkSize),target:target.trim()||'intake',batchId})
+        remember(session)
+        batchId=session.batchId
+        if(!ids.includes(batchId)){
+          ids=[batchId,...ids]
+          localStorage.setItem(key+':batches',JSON.stringify(ids))
+          setBatches(ids)
+        }
+        const result=await transferMaterial(file,session,call,n=>setMessage(file.name+' · '+n+'/'+session.totalChunks),abort.signal)
+        remember(null)
+        await refresh(ids)
+        setMessage('原件已保存。解析状态以逐件结果为准。')
+        if(loadText){
+          const items=await call('/materials/jobs/list',{batchId})
+          const item=items.items.find(s=>s.itemId===result.itemId)
+          if(item?.textReady){
+            const parsed=await call('/materials/jobs/original',{batchId,itemId:item.itemId,text:true,generation:item.generation})
+            onText(parsed.text)
+          }
+        }
+      }
+    }finally{controller.current=null;setActive(false)}
+  }
+  useEffect(()=>{
+    batchPicker.current=file=>{
+      if(active||pending&&pending.fileName!==file.name)throw Error('请先完成或取消当前上传')
+      return invoke(()=>transfer([file],true))
+    }
+    return()=>{batchPicker.current=null}
+  })
+  async function download(item){
+    const chunks=[]
+    let offset=0
+    do{
+      const value=await call('/materials/jobs/original',{batchId:item.batchId,itemId:item.itemId,offset})
+      chunks.push(Uint8Array.from(atob(value.dataBase64),c=>c.charCodeAt(0)))
+      offset=value.nextOffset
+    }while(offset!==null)
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob(chunks));link.download=item.fileName
+    link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+  }
+  return h('section',{className:'juscite-home-card','aria-label':'可续传材料批次'},
+    h('h2',null,'批量保存原件与断点续传'),
+    h('p',null,'每件最多 512 MiB，20 MiB 以内可尝试本机解析。超限仍可保存、取回原件。'),
+    h('label',null,'案卷编号（留空存入个人来件区）',h('input',{value:target,disabled:active||!!pending,onChange:e=>setTarget(e.target.value)})),
+    h('input',{type:'file',multiple:!pending,disabled:disabled||active,onChange:e=>{
+      const files=Array.from(e.target.files);e.target.value=''
+      if(pending&&files[0]?.name!==pending.fileName){setMessage('请选择原来的文件，或取消此次上传');return}
+      void invoke(()=>transfer(files))
+    }}),
+    pending&&h('p',null,'待续传 ',pending.fileName,' · 重选同一版本继续 ',
+      h('button',{type:'button',onClick:()=>void invoke(async()=>{
+        controller.current?.abort()
+        await call('/uploads/cancel',payload(pending))
+        remember(null)
+      })},'取消上传')),
+    message&&h('p',{role:'status'},message),
+    h('ul',null,items.map(item=>{
+      const ids={itemId:item.itemId,batchId:item.batchId}
+      const act=(verb,body={})=>invoke(async()=>{await call('/materials/jobs/'+verb,{...ids,...body});await refresh()})
+      return h(UploadItem,{key:item.itemId,item,download:()=>invoke(()=>download(item)),
+        retry:()=>act('retry',{version:item.version,size:item.size,mtime:item.mtime}),
+        cancel:()=>act('cancel'),apply:()=>invoke(async()=>{
+          if(disabled)return
+          const value=await call('/materials/jobs/original',{...ids,text:true,generation:item.generation})
+          onText(value.text)
+        })})
+    })))
+}

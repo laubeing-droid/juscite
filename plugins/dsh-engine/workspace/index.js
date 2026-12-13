@@ -27,7 +27,9 @@
  */
 
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync,statSync,accessSync,constants } from 'node:fs'
+import {createHash} from 'node:crypto'
+import {createUploadJobs} from './uploads.js'
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
@@ -51,7 +53,7 @@ import { guardedFetch } from './web-network.mjs'
 import { mountComposerRefineRoutes } from './composer-refine.js'
 import { mountVoiceRoutes } from './voice.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
-import { createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
+import { createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 import { createResearchService, createResearchJobs, loopback } from './research.js'
@@ -1636,6 +1638,41 @@ export function apply(ctx, config = {}) {
   }
   const pageJobs = mountMaterialJobExtensions({ctx,dataDir,materialJobs,apiRoute,json,loopback,readWorkspacePath,resolveInside})
   mountParseSettingsRoutes(pageJobs)
+  const authorizeUpload=target=>{
+    if(process.env.JUSCITE_TEAM_MODE==='1')throw workspaceError('upload_forbidden',403)
+    if(target==='intake')return 'intake'
+    if(typeof target!=='string'||!target||readCaseRow(target).deleted_at)throw workspaceError('upload_forbidden',403)
+    const location=realpathSync(readWorkspacePath(target).root)
+    accessSync(location,constants.W_OK)
+    return location
+  }
+  const localSource=(meta,path)=>{
+    if(meta.target==='intake'||typeof path!=='string'||!path||path.includes('\0'))throw workspaceError('local_path_unavailable',403)
+    const root=authorizeUpload(meta.target),source=resolveInside(root,path),stat=statSync(source)
+    if(!stat.isFile()||stat.size!==meta.totalSize||basename(source)!==meta.fileName||Math.trunc(stat.mtimeMs)!==meta.mtime)throw workspaceError('local_path_unavailable',403)
+    return source
+  }
+  const batches=createMaterialJobs({dataDir,authorize:authorizeUpload,localSource,settings:pageJobs.service.settings})
+  const uploads=createUploadJobs({dataDir,materials:batches,authorize:authorizeUpload,localSource})
+  ctx.effect(()=>async()=>{await uploads.close();await batches.close()})
+  for(const [path,handle]of Object.entries({
+    '/uploads/start':uploads.createUploadSession,'/uploads/part':uploads.storeChunk,'/uploads/status':uploads.uploadStatus,
+    '/uploads/complete':uploads.completeUpload,'/uploads/retry':uploads.retryFailedUpload,'/uploads/cancel':uploads.cancelUpload,
+    '/uploads/local':uploads.local,'/materials/jobs/retry':batches.retryMaterialItem,'/materials/jobs/cancel':batches.cancel,
+    '/materials/jobs/original':batches.download,'/materials/jobs/list':(input,actor)=>({items:batches.list(input,actor)})
+  }))apiRoute(path,['POST'],async request=>{
+    try{
+      authorizeUpload('intake')
+      const cookie=new Headers(ctx.connection.requestHeaders?.()??{}).get('cookie')||request.headers.get('cookie')
+      const actor=cookie?createHash('sha256').update(cookie).digest('hex'):'local_single_user'
+      const input=await request.json()
+      return json({ok:true,...await handle(input,actor)})
+    }catch(error){
+      const code=/^(?:upload|material|part|intake)_[a-z_]+$/.test(error.code)?error.code:
+        error.workspaceStatus?'upload_forbidden':'upload_storage_failed'
+      return json({ok:false,error:code,code},error.status||error.workspaceStatus||400)
+    }
+  })
   apiRoute('/materials/jobs', ['GET', 'HEAD', 'POST'], materialRoute(async (request) => {
     if (request.method === 'POST') {
       const body = (await request.json()) ?? {}

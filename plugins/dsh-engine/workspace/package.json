@@ -38,6 +38,8 @@
     "compliance-worker.py",
     "intake.js",
     "electronic-data.js",
+    "uploads.js",
+    "material-jobs.js",
     "intake-document.js",
     "intake-document-worker.py",
     "video.js",

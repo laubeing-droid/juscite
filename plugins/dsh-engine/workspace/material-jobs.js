@@ -1302,3 +1302,171 @@ export function mountParseSettingsRoutes({service,route,keychain}) {
     }
   })
 }
+
+import {randomUUID} from 'node:crypto'
+import {createReadStream,lstatSync} from 'node:fs'
+import {open as openMaterial} from 'node:fs/promises'
+import {atomicJson as storeMaterial} from './research-record.js'
+import {doc-worker_EXTRACTOR_VERSION} from './extract.mjs'
+
+export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>parseDefaults}) {
+  const configFor=item=>({...resolveParserOptions(item.fileName,settings()),model:'none'})
+  const root=join(dataDir,'material-jobs'),jobs=new Map()
+  mkdirSync(root,{recursive:true})
+  const manifest=id=>join(root,id,'manifest.json')
+  const saveBatch=b=>storeMaterial(manifest(b.batchId),b)
+  const original=(b,item)=>join(root,b.batchId,item.itemId+'.bin')
+  const read=(id,owner)=>{
+    if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)||!existsSync(manifest(id))||lstatSync(join(root,id)).isSymbolicLink())fail('material_not_found','未找到材料',404)
+    const b=JSON.parse(readFileSync(manifest(id),'utf8'))
+    if(b.owner!==owner||b.batchId!==id)fail('material_not_found','未找到材料',404)
+    if(authorize(b.target)!==b.location)fail('material_target_changed','目标已变化',403)
+    return b
+  }
+  function batch(id,owner,target,location){
+    if(id!==undefined){
+      if(read(id,owner).target!==target)fail('upload_target_changed','不能切换材料目标',403)
+      return id
+    }
+    const batchId=randomUUID()
+    mkdirSync(join(root,batchId))
+    saveBatch({batchId,owner,target,location,items:[]})
+    return batchId
+  }
+  const get=(input,owner)=>{
+    const b=read(input.batchId,owner),item=b.items.find(row=>row.itemId===input.itemId)
+    if(!item)fail('material_not_found','未找到该件',404)
+    return {b,item}
+  }
+  const put=(b,item,patch)=>{
+    const current=read(b.batchId,b.owner)
+    const row=current.items.find(r=>r.itemId===item.itemId)
+    Object.assign(row,patch)
+    saveBatch(current)
+    return row
+  }
+  function visible(item){
+    const {localPath,...value}=item
+    return value
+  }
+  const unavailable={ready:false,reason:'preview_pending'}
+  const generation=(item,config)=>revisionKey(Buffer.from(JSON.stringify([item.version,doc-worker_EXTRACTOR_VERSION,config])))
+  const versionChanged=()=>fail('material_version_changed','原件已更新，结果待重算',409)
+  async function verify(b,item,signal) {
+    try{
+      for(const path of [original(b,item),...(item.localPath?[localSource({...item,target:b.target,totalSize:item.size},item.localPath)]:[])]){
+        const stat=lstatSync(path)
+        if(!stat.isFile()||stat.size!==item.size)versionChanged()
+        const hash=createHash('sha256')
+        for await(const bytes of createReadStream(path,{signal}))hash.update(bytes)
+        if(hash.digest('hex')!==item.version)versionChanged()
+      }
+    }catch(error){
+      signal?.throwIfAborted()
+      put(b,item,{error:'material_version_changed',readiness:'unavailable',status:'failed',previousGeneration:item.generation})
+      versionChanged()
+    }
+  }
+  function enqueue(b,item,config) {
+    if(jobs.get(item.itemId)?.controller)fail('material_busy','该件正在解析',409)
+    const controller=new AbortController(),signal=controller.signal
+    const next=generation(item,config)
+    put(b,item,{status:'pending',error:null,readiness:'outstanding',generation:next,config,
+      ...(item.generation&&item.generation!==next?{previousGeneration:item.generation,previousReadiness:'unavailable'}:{})})
+    const task=Promise.resolve().then(async()=>{
+      try{
+        signal.throwIfAborted()
+        if(item.size>MAX_MATERIAL_BYTES)fail('intake_document_too_large','解析超过20MiB请先拆分')
+        const bytes=readFileSync(original(b,item))
+        if(!config.available)fail('intake_format_unavailable','解析器不可用')
+        const value=await extractIntakeDocument({name:item.fileName},{signal,original:bytes,config})
+        signal.throwIfAborted()
+        await verify(b,item,signal)
+        const text=value.sourceText
+        if(!text?.trim())fail('intake_document_empty','未抽出文字')
+        storeMaterial(join(root,b.batchId,item.itemId+'.parsed.json'),{generation:next,text})
+        return put(b,item,{status:'parsed',phase:'parsed',readiness:'outstanding',textReady:true,vectorReady:false,
+          preview:value.preview||unavailable,characters:text.length,truncated:value.document?.truncated===true})
+      }catch(error){
+        if(error.code==='material_version_changed')throw error
+        return put(b,item,{status:signal.aborted?'cancelled':'saved',phase:'saved',textReady:false,preview:unavailable,
+          readiness:signal.aborted?'unavailable':'failed',error:signal.aborted?'intake_cancelled':
+            /^intake_[a-z_]+$/.test(error.code)?error.code:'intake_parse_failed'})
+      }finally{jobs.delete(item.itemId)}
+    })
+    jobs.set(item.itemId,{controller,task})
+    return task
+  }
+  function save(meta,temp,version,source){
+    const b=read(meta.batchId,meta.owner)
+    const existing=b.items.find(row=>row.itemId===meta.uploadId)
+    if(existing){
+      if(existing.version!==version)versionChanged()
+      return existing
+    }
+    const item={itemId:meta.uploadId,materialId:meta.uploadId,fileName:meta.fileName,size:meta.totalSize,mtime:meta.mtime,
+      version,sourceRevision:version,status:'saved',originalSaved:true,phase:'saved',preview:unavailable,readiness:'outstanding',
+      ...(source?{localPath:source}:{})}
+    renameSync(temp,original(b,item))
+    b.items.push(item)
+    saveBatch(b)
+    enqueue(b,item,configFor(item)).catch(error=>{
+      if(error.code!=='material_version_changed')jobs.set(item.itemId,{error:'material_storage_failed'})
+    })
+    return item
+  }
+  async function retryMaterialItem(input,owner){
+    const {b,item}=get(input,owner)
+    if(jobs.get(item.itemId)?.controller)fail('material_busy','该件正在解析',409)
+    if(item.version!==input.version||item.size!==input.size||item.mtime!==input.mtime)versionChanged()
+    await verify(b,item)
+    const config=configFor(item)
+    if(item.textReady&&item.generation===generation(item,config))return visible(item)
+    const task=enqueue(b,item,config)
+    return visible(await task)
+  }
+  async function cancel(input,owner){
+    const {item}=get(input,owner),active=jobs.get(item.itemId)
+    if(!active?.controller)fail('material_not_running','没有进行中的解析',409)
+    active.controller.abort()
+    return visible(await active.task)
+  }
+  async function download(input,owner) {
+    const {b,item}=get(input,owner)
+    if(input.generation&&input.generation!==item.generation)fail('material_version_changed','原件已更新，结果待重算',409)
+    if(input.text){
+      await verify(b,item)
+      if(item.generation!==generation(item,configFor(item)))versionChanged()
+      if(!item.textReady||item.readiness==='unavailable')fail('material_unavailable','解析未就绪',409)
+      const parsed=JSON.parse(readFileSync(join(root,b.batchId,item.itemId+'.parsed.json'),'utf8'))
+      if(parsed.generation!==item.generation)versionChanged()
+      return {text:parsed.text}
+    }
+    const offset=input.offset??0
+    if(!Number.isSafeInteger(offset)||offset<0||offset>=item.size)fail('material_offset_invalid','起始位置错误')
+    const path=original(b,item)
+    if(!lstatSync(path).isFile())versionChanged()
+    const file=await openMaterial(path,'r')
+    try{
+      const bytes=Buffer.alloc(Math.min(item.size-offset,1048576))
+      const count=(await file.read(bytes,0,bytes.length,offset)).bytesRead
+      if(count!==bytes.length)versionChanged()
+      return {dataBase64:bytes.toString('base64'),nextOffset:offset+count===item.size?null:offset+count}
+    }finally{await file.close()}
+  }
+  function list(input,owner){
+    const b=read(input.batchId,owner)
+    return b.items.map(item=>{
+      if(item.generation&&item.generation!==generation(item,configFor(item))&&!jobs.has(item.itemId))
+        return visible({...item,previousGeneration:item.generation,readiness:'unavailable',textReady:false,error:'material_config_changed'})
+      if(jobs.get(item.itemId)?.error)return visible({...item,status:'saved',readiness:'failed',error:'material_storage_failed'})
+      if(item.status==='pending'&&!jobs.has(item.itemId))return visible({...item,status:'saved',readiness:'failed',error:'intake_interrupted'})
+      return visible(item)
+    })
+  }
+  return {batch,save,retryMaterialItem,cancel,download,list,async close(){
+    const running=[...jobs.values()]
+    for(const entry of running)entry.controller?.abort()
+    await Promise.allSettled(running.map(entry=>entry.task))
+  }}
+}

@@ -7494,3 +7494,196 @@ section('P13-W60','深研与翻译运行面',async()=>{
     console.log('W60 synthetic single/strict, 6 graph checks, resume, stop, 100/30, source bytes, FID, sidecar 51/50')
   }finally{await rig.close()}
 })
+
+section('P13-W13','分块续传、逐件存档与解析状态',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const fs=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {createHash,randomBytes}=await import('node:crypto')
+  const {createRequire}=await import('node:module')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const {draftContract}=await import('../plugins/dsh-engine/workspace/intake.js')
+  const {extractIntakeDocument}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const original=process.env.JUSCITE_CASES_DB
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace'})
+  const {api,request}=rig
+  process.env.JUSCITE_CASES_DB=join(rig.root,'U13-cases.db')
+  const size=1048576
+  const plan=(fileName,totalSize)=>({fileName,chunkSize:size,totalChunks:Math.ceil(totalSize/size),totalSize,target:'intake',mtime:22})
+  const payload=s=>({uploadId:s.uploadId,target:s.target})
+  const part=(s,index,buffer)=>({...payload(s),index,dataBase64:buffer.toString('base64')})
+  const status=s=>api('/uploads/status',payload(s))
+  const check=async(path,data,code)=>{
+    const result=await request(path,data)
+    assert.ok(result.status>=400,JSON.stringify(result.body))
+    assert.equal(result.body.error?.message??result.body.error,code)
+    assert.ok(!JSON.stringify(result.body).includes('\\\\'))
+  }
+  const dir=s=>join(rig.root,'runtime','uploads',s.uploadId)
+  const originalPath=s=>join(rig.root,'runtime','material-jobs',s.batchId,s.itemId+'.bin')
+  const job=async s=>{
+    for(let n=0;n<400;n++){
+      const {items}=await api('/materials/jobs/list',{batchId:s.batchId})
+      const item=items.find(i=>i.itemId===s.itemId)
+      if(item&&item.status!=='pending')return item
+      await new Promise(r=>setTimeout(r,25))
+    }
+    throw Error('material timeout')
+  }
+  const finish=s=>api('/uploads/complete',payload(s))
+  const upload=async(fileName,buffer,batchId)=>{
+    const s=await api('/uploads/start',{...plan(fileName,buffer.length),batchId})
+    for(let n=0;n<s.totalChunks;n++)await api('/uploads/part',part(s,n,buffer.subarray(n*size,(n+1)*size)))
+    return finish(s)
+  }
+  try{
+    const cfg=plan('合成.bin',120*size)
+    await check('/uploads/start',{...cfg,totalSize:0},'upload_invalid_math')
+    await check('/uploads/start',{...cfg,totalChunks:4},'upload_invalid_math')
+    await check('/uploads/start',{...cfg,totalSize:513*size},'upload_total_too_large')
+    await check('/uploads/start',{...cfg,target:'../不授权'},'upload_forbidden')
+    const session=await api('/uploads/start',cfg)
+    const hash=createHash('sha256')
+    for(let i=0;i<120;i++){
+      if(i===3){
+        await rig.reopen()
+        assert.deepEqual((await status(session)).received,[0,1,2])
+        await check('/uploads/complete',payload(session),'upload_missing_parts')
+        await check('/uploads/complete',{...payload(session),target:'another'},'upload_target_changed')
+        const path='/api/juscite-workspace/uploads/status'
+        const foreign=await requestCredentials.run({cookie:'session=other'},()=>rig.host.connectionFetchResolve(path).fetch(new Request(rig.base+path,{method:'POST',body:JSON.stringify(payload(session))})))
+        assert.equal(foreign.status,404)
+      }
+      const bytes=randomBytes(size)
+      if(!i)bytes.write('SYNTHETIC')
+      hash.update(bytes)
+      await api('/uploads/part',part(session,i,bytes))
+    }
+    const completed=await finish(session)
+    assert.equal(completed.status,'COMPLETED')
+    assert.equal((await finish(session)).itemId,completed.itemId)
+    assert.equal((await job(completed)).version,hash.digest('hex'))
+    assert.equal(fs.statSync(originalPath(completed)).size,120*size)
+    assert.equal(fs.existsSync(join(dir(session),'parts')),false)
+    await check('/uploads/part',part(session,1,Buffer.alloc(size)),'part_claimed')
+    assert.equal((await api('/materials/jobs/list',{batchId:completed.batchId})).items.length,1)
+    const s=await api('/uploads/start',plan('试验.txt',size))
+    const duplicate=part(s,0,randomBytes(size))
+    const route=rig.host.connectionFetchResolve('/api/juscite-workspace/uploads/part')
+    const post=()=>route.fetch(new Request(rig.base+'/api/juscite-workspace/uploads/part',{method:'POST',body:JSON.stringify(duplicate)}))
+    assert.deepEqual((await Promise.all([post(),post()])).map(r=>r.status).sort(),[200,409])
+    await api('/uploads/part',part(s,0,Buffer.alloc(size)))
+    assert.deepEqual((await status(s)).received,[0])
+    fs.writeFileSync(join(dir(s),'parts','0.part'),'坏片')
+    await check('/uploads/complete',payload(s),'upload_assembly_failed')
+    assert.equal((await status(s)).status,'FAILED')
+    assert.ok(fs.existsSync(join(dir(s),'error.json')))
+    assert.deepEqual((await api('/uploads/retry',payload(s))).received,[0])
+    await api('/uploads/part',part(s,0,Buffer.alloc(size,65)))
+    assert.equal((await finish(s)).status,'COMPLETED')
+    const cancel=await api('/uploads/start',plan('取消.txt',1))
+    await api('/uploads/part',part(cancel,0,Buffer.from('a')))
+    await api('/uploads/cancel',payload(cancel))
+    assert.ok(!fs.existsSync(dir(cancel)))
+    await check('/uploads/cancel',payload(cancel),'upload_not_found')
+    const invalid=Buffer.from('PK damaged DOCX')
+    const bad=await upload('损坏.docx',invalid)
+    const broken=await job(bad)
+    assert.equal(broken.originalSaved,true);assert.equal(broken.phase,'saved')
+    assert.equal(broken.preview.ready,false)
+    assert.match(broken.error,/^intake_[a-z_]+$/)
+    const ids={batchId:bad.batchId,itemId:bad.itemId}
+    const restored=await api('/materials/jobs/original',ids)
+    assert.deepEqual(Buffer.from(restored.dataBase64,'base64'),invalid)
+    await assert.rejects(extractIntakeDocument({name:'坏.docx'},{original:invalid}),e=>e.phase==='saved'&&e.originalSaved&&!e.preview.ready)
+    const retry={...ids,version:broken.version,size:broken.size,mtime:broken.mtime}
+    assert.equal((await api('/materials/jobs/retry',retry)).phase,'saved')
+    fs.writeFileSync(originalPath(bad),Buffer.alloc(invalid.length,9))
+    await check('/materials/jobs/retry',retry,'material_version_changed')
+    const stale=await job(bad)
+    assert.equal(stale.readiness,'unavailable');assert.equal(stale.previousGeneration,broken.generation)
+    const other=await upload('正常.txt',Buffer.from('合成本地文书'),bad.batchId)
+    const ready=await job(other)
+    assert.equal(ready.phase,'parsed',JSON.stringify(ready));assert.equal(ready.readiness,'outstanding')
+    assert.equal(ready.preview.ready,false);assert.equal(ready.vectorReady,false)
+    assert.notEqual(other.itemId,bad.itemId)
+    assert.equal((await api('/materials/jobs/original',{batchId:other.batchId,itemId:other.itemId,text:true})).text,'合成本地文书')
+    const req=createRequire(new URL('../shell-source/package.json',import.meta.url)),React=req('react')
+    const {renderToStaticMarkup}=req('react-dom/server')
+    const code=req('esbuild').buildSync({entryPoints:['plugins/dsh-engine/workspace/client/intake-uploads.js'],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text
+    const module={exports:{}}
+    Function('require','module','exports',code)(req,module,module.exports)
+    const {UploadItem,transferMaterial}=module.exports
+    const view=[broken,stale,ready].map(item=>renderToStaticMarkup(React.createElement(UploadItem,{item}))).join('')
+    for(const label of ['已解析','已保存','预览未就绪','解析失败','仅重试失败阶段','原件已更新，结果待重算'])assert.ok(view.includes(label),label)
+    assert.ok(!view.includes(rig.root))
+    const file=new File([Buffer.alloc(5*size,65)],'续传.txt',{lastModified:22})
+    const resume=await api('/uploads/start',plan(file.name,file.size))
+    for(const n of [0,1,2])await api('/uploads/part',part(resume,n,Buffer.alloc(size,65)))
+    const sent=[]
+    const foreignFile=new File([Buffer.alloc(5*size,66)],file.name,{lastModified:file.lastModified})
+    await assert.rejects(transferMaterial(foreignFile,resume,api,()=>{},new AbortController().signal),e=>e.code==='material_version_changed')
+    const done=await transferMaterial(file,resume,async(path,data)=>{
+      if(path==='/uploads/part')sent.push(data.index)
+      return api(path,data)
+    },()=>{},new AbortController().signal)
+    assert.deepEqual(sent,[3,4])
+    assert.equal((await job(done)).originalSaved,true)
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    const folder=join(rig.root,'legal-case')
+    fs.mkdirSync(folder)
+    try{db.exec('CREATE TABLE cases(id TEXT,title TEXT,workspace_path TEXT,deleted_at TEXT)')
+      db.prepare("INSERT INTO cases VALUES('A','合成',?,'')").run(folder)
+    }finally{db.close()}
+    const path=join(folder,'local.txt')
+    fs.writeFileSync(path,'abc')
+    const local=await api('/uploads/start',{...plan('local.txt',3),mtime:Math.trunc(fs.statSync(path).mtimeMs),target:'A'})
+    await check('/uploads/local',{...payload(local),path:join(rig.root,'U13-cases.db')},'upload_forbidden')
+    const direct=await api('/uploads/local',{...payload(local),path})
+    assert.equal((await job(direct)).phase,'parsed')
+    assert.equal(fs.readFileSync(path,'utf8'),'abc')
+    const input={text:'合成原文',draft:{title:'合成',citations:[{field:'title',start:0,end:2,quote:'合成'}]}}
+    assert.equal((await api('/intake/validate',input)).strictProvider,false)
+    assert.equal((await api('/intake/validate',{text:input.text,draft:{title:'合成',reason:'独立理由'}})).draft.reason,'独立理由')
+    for(const [draft,code]of [[{title:'甲',bad:true},'intake_field_unknown'],[{amount_cents:1},'intake_field_type'],
+      [{title:'合成',citations:[{field:'title',start:0,end:20,quote:'合成'}]},'intake_citation_out_of_range'],
+      [{empty:true},'intake_explicit_empty'],[{},'intake_unanswered'],[{refused:true},'intake_refused']]){
+      assert.throws(()=>draftContract(draft,input.text),e=>e.code===code)
+      await check('/intake/validate',{...input,draft},code)
+    }
+    const {createMaterialJobs}=await import('../plugins/dsh-engine/workspace/material-jobs.js')
+    const {randomUUID}=await import('node:crypto')
+    let configVersion=1
+    const isolated=createMaterialJobs({dataDir:join(rig.root,'cancel-fixture'),authorize:()=> 'intake',
+      settings:()=>({configVersion,options:{ocr:false}})})
+    try{
+      const batchId=isolated.batch(undefined,'user','intake','intake')
+      const path=join(rig.root,'cancel-parse.txt')
+      fs.writeFileSync(path,'abc')
+      const saved=isolated.save({...plan('cancel-parse.txt',3),owner:'user',batchId,uploadId:randomUUID()},path,
+        createHash('sha256').update('abc').digest('hex'))
+      const item=await isolated.cancel({batchId,itemId:saved.itemId},'user')
+      assert.equal(item.status,'cancelled')
+      const again={batchId,itemId:item.itemId,mtime:item.mtime,version:item.version,size:item.size}
+      const recovered=await isolated.retryMaterialItem(again,'user')
+      assert.equal(recovered.phase,'parsed')
+      configVersion=2
+      const previous=isolated.list({batchId},'user')[0]
+      assert.equal(previous.error,'material_config_changed')
+      assert.equal(previous.readiness,'unavailable')
+      const rerun=await isolated.retryMaterialItem(again,'user')
+      assert.notEqual(rerun.generation,recovered.generation)
+      assert.equal(rerun.previousReadiness,'unavailable')
+      assert.equal(rerun.phase,'parsed')
+    }finally{await isolated.close()}
+    const offline=await api('/intake/recognize',{mode:'offline',text:'合成来件'})
+    assert.equal(offline.job.phase,'ready')
+    assert.ok(offline.job.generation)
+    console.log('W13 synthetic 120MiB, reconnect and claim races, retry/cancel, 5MiB Blob, local case, DOCX saved, version, draft contract, status UI')
+  }finally{
+    if(original===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=original
+    await rig.close()
+  }
+})

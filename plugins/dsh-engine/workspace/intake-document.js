@@ -132,7 +132,20 @@ export async function probeIntakeDocuments(inputs,{signal}={}) {
  }))
 }
 
-export async function extractIntakeDocument(input,{signal,mode,stage,model,config}={}) {
+export async function extractIntakeDocument(input,options={}) {
+ const {original}=options
+ const preview={ready:false,reason:'preview_pending'}
+ try{
+  const result=await extractIntakeBody(input,options)
+  if(!result?.document||options.stage)return result
+  return {...result,phase:'parsed',originalSaved:Buffer.isBuffer(original),preview}
+ }catch(error){
+  if(Buffer.isBuffer(original))Object.assign(error,{phase:'saved',originalSaved:true,preview})
+  throw error
+ }
+}
+
+async function extractIntakeBody(input,{signal,mode,stage,model,config,original}={}) {
  if(stage!==undefined&&!['local','model'].includes(stage))throw failure('intake_stage_invalid','抽取阶段无效')
  if(stage==='model'){
   signal?.throwIfAborted()
@@ -145,8 +158,8 @@ export async function extractIntakeDocument(input,{signal,mode,stage,model,confi
   const response=await runOcrWorker({...input.payload,mode:mode??input.mode},{signal})
   return {ok:true,contract:response.result}
  }
- if(!input||typeof input.name!=='string'||typeof input.dataBase64!=='string'||!input.dataBase64.length||input.dataBase64.length>Math.ceil(MAX_EXTRACT_BYTES/3)*4||input.dataBase64.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(input.dataBase64))throw failure('intake_document_invalid','请选择20MiB以内的本机文档或图片')
- const extension=extname(input.name).toLowerCase(),bytes=Buffer.from(input.dataBase64,'base64')
+ if(!Buffer.isBuffer(original)&&(!input||typeof input.name!=='string'||typeof input.dataBase64!=='string'||!input.dataBase64.length||input.dataBase64.length>Math.ceil(MAX_EXTRACT_BYTES/3)*4||input.dataBase64.length%4||!/^[A-Za-z0-9+/]*={0,2}$/.test(input.dataBase64)))throw failure('intake_document_invalid','请选择20MiB以内的本机文档或图片')
+ const extension=extname(input.name).toLowerCase(),bytes=original??Buffer.from(input.dataBase64,'base64')
  if(!INTAKE_DOCUMENT_EXTENSIONS.includes(extension)||!bytes.length||bytes.length>MAX_EXTRACT_BYTES)throw failure('intake_document_invalid','文档类型不支持、为空或超过20MiB')
  signal?.throwIfAborted()
  // A0596：入口先消费 material-jobs 的加密状态——locked/unsupported 直接具名拒绝该件
@@ -169,20 +182,21 @@ export async function extractIntakeDocument(input,{signal,mode,stage,model,confi
   // K0066/K0080：统一走 extractFileDetailed（.doc 走 worker 的 word-extractor，不再走
   // extractFile 的拒绝分支；PDF 逐页文本层 + 无文本页转本机 OCR 按原页号合并；
   // needs_ocr 逐页覆盖，有任一文字页不再整体跳过）。
-  const detailed=await extractFileDetailed(bytes,input.name,{signal,recognizePages:extension==='.pdf'?pdfPageRecognizer(bytes,{signal}):undefined})
+  const detailed=await extractFileDetailed(bytes,input.name,{signal,recognizePages:extension==='.pdf'&&config?.options?.ocr!==false?pdfPageRecognizer(bytes,{signal}):undefined})
   signal?.throwIfAborted()
   const pageTexts=Array.isArray(detailed.pages)?detailed.pages:[]
   const fullText=pageTexts.length?pageTexts.map(page=>page.text).filter(text=>text.trim()).join('\n\n'):detailed.text
   if(fullText.length>100000)throw failure('intake_document_text_too_long','提取文字超过10万字，请拆分文档后重试')
   if(fullText.trim()){
    const ocrPages=detailed.coverage?.filter(row=>row.source==='ocr').length??0
-   return{sourceText:fullText,document:{name:input.name,kind:detailed.kind,method:ocrPages>0?'text-layer+local-ocr':'text-layer',pages:pageTexts.length||detailed.pages,coverage:detailed.coverage,
+   return{sourceText:fullText,document:{name:input.name,kind:detailed.kind,truncated:detailed.truncated===true,method:ocrPages>0?'text-layer+local-ocr':'text-layer',pages:pageTexts.length||detailed.pages,coverage:detailed.coverage,
     perPage:(detailed.coverage??[]).map(row=>({page:row.page,kind:row.source==='ocr'?'ocr':row.source==='missing'?'needs-ocr':'text'})),local:true,manualReviewRequired:true}}
   }
   if(!detailed.needs_ocr)throw failure('intake_document_empty','文档没有可读取的文字，请核对源文件')
   // 全部页都无文字且本机 OCR（recognizePages）已尝试未识别出：如实报空，不再补造文字
   throw failure('intake_document_empty','文档没有可读取的文字（扫描页本机OCR未识别出内容），请核对清晰度后重试')
  }
+ if(config?.options?.ocr===false)throw failure('intake_ocr_disabled','已关闭本机OCR')
  const value=await recognizeImageDocument(bytes,{signal},extension)
  return{sourceText:value.text,document:{name:input.name,kind:extension.slice(1),method:'local-ocr',engine:value.engine,pages:value.pages,
   perPage:[{page:1,kind:'ocr'}],local:true,manualReviewRequired:true}}

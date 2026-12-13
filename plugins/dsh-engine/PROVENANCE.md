@@ -3694,3 +3694,8 @@ SOFTWARE.
 A0288、A0291 参照billing-ref 2026-10-31 受控会话 openapi.json 的 electronic sources/profile、rows、search、classifications、evidence-lists 和 verify 契约，以及 2026-10-27 DataViewer-BUdrTU96.js 的表选择和来源交互。许可未明，仅依据可见接口和行为在既有 workspace、cases 上自行实现，未复制界面代码或不透明二进制。
 
 A0374、A0377 参照 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 diligence-issue-extraction Workflow、ai-tool-handoff Step 3–4 与 dataroom-watcher。三份原件及 Apache-2.0 许可在 packaging/assets-src/skills/due_diligence/references，逐件来源见 SOURCE.md。案件登记、核验、抽检和固定报告接本机数据，不执行外部平台代理指令。
+
+## P13-W13 可续传材料上传与逐件解析
+
+- OpenContracts 20261206_克隆，opencontractserver/document_imports/models.py 的 ChunkedUploadSession 与 ChunkedUploadPart（59–150）。Django 会话与分片生命周期按本机 Node 和既有 JSON 桥重写至 workspace/uploads.js，锁内复核状态、显式重领失败任务、原件归档与解析分离。MIT 许可沿 workspace/upstream/opencontracts/LICENSE.txt 原文。
+- workspace/material-jobs.js 与 intake-document.js、intake.js 把逐件状态接到现有本机抽取器。K0157、K0445、K0554、U0245、U0328 仅按差异约束落实本机重试、预览和草稿契约，未引入另一个模型服务或远程上传平台。版本摘要用于续传、原件重试和解析代际绑定，文本可读不代表向量、预览或案件事实已核。
