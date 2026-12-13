@@ -1014,16 +1014,65 @@ export function verifyQuote(value, quote, candidate = false) {
         distill ? h('div', { 'data-kb-distill-status': '', style: { fontSize: 11, color: distill.indexOf('失败') >= 0 ? C.danger : (distill === '蒸馏完成' ? C.accent : C.muted) } }, distill) : null
       );
 
+      const [expanded,setExpanded]=useState(false),[purpose,setPurpose]=useState('verify')
+      const [retrieval,setRetrieval]=useState(null),pending=useRef(null)
+      function cancelSearch(){
+        const requestId=pending.current
+        pending.current=null
+        if(requestId) api('/materials/search',{expanded:true,cancel:true,requestId})
+          .catch(err=>{if(liveRef.current)setError('取消检索未获确认 '+err.message)})
+      }
+      useEffect(()=>{
+        setRetrieval(null)
+        return ()=>{if(pending.current){cancelSearch();setBusy(false)}}
+      },[query,source.caseId,expanded,purpose])
+      async function searchMaterials(review) {
+        const caseId=source.caseId.trim()
+        if(!caseId||!query.trim()){setError('请填写案件编号和检索词');return}
+        const requestId=crypto.randomUUID()
+        pending.current=requestId
+        setBusy(true);setError('');setRetrieval(null);setResults(null);setFeedback(null)
+        try {
+          const data=await api('/materials/search',{expanded:true,scope:'current_case',requestId,query:query.trim(),caseId,purpose,review})
+          if(liveRef.current&&pending.current===requestId)setRetrieval(data)
+        }catch(err){
+          if(liveRef.current&&pending.current===requestId)setError(err.message)
+        }finally{
+          if(pending.current===requestId){pending.current=null;if(liveRef.current)setBusy(false)}
+        }
+      }
+      const plan=retrieval?.plan
+      const retrievalStatus=(on,used)=>used?'已采用':on?'未采用':'未启用'
+      const advancedBlock=h('div',{style:{paddingBottom:8,overflowWrap:'anywhere'}},
+        h('label',null,h('input',{type:'checkbox',checked:expanded,onChange:e=>{setExpanded(e.target.checked);setResults(null);setFeedback(null)}}),'扩展检索（本案已发布材料）'),
+        expanded&&h('div',null,
+          h('input',{'aria-label':'检索案件编号',placeholder:'案件编号',value:source.caseId,disabled:reading,onChange:e=>{setPreview(null);setSource({...source,caseId:e.target.value})}}),
+          h('select',{'aria-label':'检索目的',value:purpose,onChange:e=>setPurpose(e.target.value)},
+            [['verify','核对'],['quote','引用'],['timeline','时间线']].map(([value,label])=>h('option',{key:value,value},label))),
+          pending.current&&h('button',{onClick:()=>{cancelSearch();setBusy(false)}},'取消检索'),
+          retrieval&&h('div',{'aria-live':'polite'},
+            !plan?h('p',null,'字段查询仅使用原词'):h('div',null,
+              h('p',null,'原查询 '+plan.queries[0]+' · '+plan.mode+' · 已执行扩展 '+(plan.executed?.slice(1).join('、')||'无')),
+              h('p',null,'语义 '+retrievalStatus(plan.semanticEnabled,plan.semanticApplied)+' · 精排 '+retrievalStatus(plan.rerankEnabled,plan.rerankApplied)+' · 模型用量 '+(plan.usage?.totalTokens??'无记录')),
+              h('p',null,'未读 '+plan.unread.count+' 块 '+plan.unread.documents.join('、')),
+              plan.reasons.length>0&&h('p',null,'保留本地结果 · '+plan.reasons.join('、')),
+              plan.reasons.includes('review_required')&&h('button',{onClick:()=>searchMaterials({preview:true})},'预览脱敏出站内容'),
+              plan.preview&&h('details',null,h('summary',null,'逐项审阅出站内容（两分钟内有效）'),
+                h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify(plan.preview.payload,null,2)),
+                h('button',{onClick:()=>searchMaterials({ticket:plan.preview.ticket,confirm:true})},'我已核对，发送本次内容')),
+              plan.capsule&&h('ol',null,plan.capsule.parts.filter(p=>p.text).map(p=>h('li',{key:p.chunkId},p.assessment.day,' ',p.text,' · ',p.chunkId,' ',p.assessment.gaps.join('、'))))),
+            h('p',null,'候选 '+retrieval.items.length+' 条，请回原文核对'),
+            retrieval.items.map(item=>h('details',{key:item.chunkId||item.id},h('summary',null,item.documentTitle||item.title||item.chunkId,' · ',item.page||'页码待核',' · ',item.revision),item.quote||item.content)))))
       var searchBlock = h('div', { style: { display: 'flex', gap: 6, paddingBottom: 8 } },
         h('input', {
           value: query, 'data-kb-search-input': '',
           onChange: function (e) { setQuery(e.target.value); },
-          onKeyDown: function (e) { if (e.key === 'Enter') doSearch(); },
+          onKeyDown: function (e) { if (e.key === 'Enter' && !busy) expanded ? searchMaterials() : doSearch(); },
           placeholder: '检索知识库…',
           style: { flex: 1, minWidth: 0, height: 30, fontSize: 12.5, borderRadius: 8, border: '1px solid ' + C.borderSoft, background: 'transparent', color: C.ink, padding: '0 8px', outline: 'none', boxSizing: 'border-box' }
         }),
         h('button', {
-          type: 'button', 'data-kb-search-btn': '', onClick: doSearch, disabled: busy,
+          type: 'button', 'data-kb-search-btn': '', onClick: expanded?()=>searchMaterials():doSearch, disabled: busy,
           style: { display: 'flex', alignItems: 'center', gap: 4, padding: '0 10px', height: 30, fontSize: 12, borderRadius: 8, border: '1px solid ' + C.borderSoft, background: C.card, color: C.ink, cursor: 'pointer' }
         }, svg(I_SEARCH, 13), '检索')
       );
@@ -1072,6 +1121,7 @@ export function verifyQuote(value, quote, candidate = false) {
       var libraryView = h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', flex: 1 } },
         uploadBlock,
         searchBlock,
+        advancedBlock,
         resultRows,
         pageRows,
         h(VoteBlock, { wikiId: wikiId }), // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。

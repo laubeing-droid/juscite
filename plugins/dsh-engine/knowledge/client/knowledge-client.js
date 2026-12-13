@@ -1012,9 +1012,9 @@ function KnowledgeApp({ navigationTarget } = {}) {
     setSending(true);
     setChatError("");
     var userMsg = { role: "user", content: q, ts: Date.now() };
-    var pending = { role: "assistant", content: "\u2026", pending: true, sources: [], ts: Date.now() };
+    var pending2 = { role: "assistant", content: "\u2026", pending: true, sources: [], ts: Date.now() };
     setMessages(function(prev) {
-      return prev.concat([userMsg, pending]);
+      return prev.concat([userMsg, pending2]);
     });
     setInput("");
     var sourceMapping = {};
@@ -1076,7 +1076,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
     }).then(function(answer) {
       setMessages(function(prev) {
         return prev.map(function(m) {
-          if (m !== pending) return m;
+          if (m !== pending2) return m;
           return Object.assign({}, m, {
             pending: false,
             content: answer && answer.content || "\uFF08AI \u672A\u8FD4\u56DE\u4EFB\u4F55\u5185\u5BB9\uFF09",
@@ -1092,7 +1092,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
       dlog({ step: "error", err: String(err && err.message ? err.message : err).slice(0, 120) });
       setMessages(function(prev) {
         return prev.filter(function(m) {
-          return m !== pending;
+          return m !== pending2;
         });
       });
       setChatError(String(err && err.message ? err.message : err));
@@ -1217,6 +1217,100 @@ function KnowledgeApp({ navigationTarget } = {}) {
     uploadMsg ? h("div", { "data-kb-upload-skip": "", style: { fontSize: 11, color: C.muted, wordBreak: "break-all" } }, uploadMsg) : null,
     distill ? h("div", { "data-kb-distill-status": "", style: { fontSize: 11, color: distill.indexOf("\u5931\u8D25") >= 0 ? C.danger : distill === "\u84B8\u998F\u5B8C\u6210" ? C.accent : C.muted } }, distill) : null
   );
+  const [expanded, setExpanded] = useState(false), [purpose, setPurpose] = useState("verify");
+  const [retrieval, setRetrieval] = useState(null), pending = useRef(null);
+  function cancelSearch() {
+    const requestId = pending.current;
+    pending.current = null;
+    if (requestId) api("/materials/search", { expanded: true, cancel: true, requestId }).catch((err) => {
+      if (liveRef.current) setError("\u53D6\u6D88\u68C0\u7D22\u672A\u83B7\u786E\u8BA4 " + err.message);
+    });
+  }
+  useEffect(() => {
+    setRetrieval(null);
+    return () => {
+      if (pending.current) {
+        cancelSearch();
+        setBusy(false);
+      }
+    };
+  }, [query, source.caseId, expanded, purpose]);
+  async function searchMaterials(review) {
+    const caseId = source.caseId.trim();
+    if (!caseId || !query.trim()) {
+      setError("\u8BF7\u586B\u5199\u6848\u4EF6\u7F16\u53F7\u548C\u68C0\u7D22\u8BCD");
+      return;
+    }
+    const requestId = crypto.randomUUID();
+    pending.current = requestId;
+    setBusy(true);
+    setError("");
+    setRetrieval(null);
+    setResults(null);
+    setFeedback(null);
+    try {
+      const data = await api("/materials/search", { expanded: true, scope: "current_case", requestId, query: query.trim(), caseId, purpose, review });
+      if (liveRef.current && pending.current === requestId) setRetrieval(data);
+    } catch (err) {
+      if (liveRef.current && pending.current === requestId) setError(err.message);
+    } finally {
+      if (pending.current === requestId) {
+        pending.current = null;
+        if (liveRef.current) setBusy(false);
+      }
+    }
+  }
+  const plan = retrieval?.plan;
+  const retrievalStatus = (on, used) => used ? "\u5DF2\u91C7\u7528" : on ? "\u672A\u91C7\u7528" : "\u672A\u542F\u7528";
+  const advancedBlock = h(
+    "div",
+    { style: { paddingBottom: 8, overflowWrap: "anywhere" } },
+    h("label", null, h("input", { type: "checkbox", checked: expanded, onChange: (e) => {
+      setExpanded(e.target.checked);
+      setResults(null);
+      setFeedback(null);
+    } }), "\u6269\u5C55\u68C0\u7D22\uFF08\u672C\u6848\u5DF2\u53D1\u5E03\u6750\u6599\uFF09"),
+    expanded && h(
+      "div",
+      null,
+      h("input", { "aria-label": "\u68C0\u7D22\u6848\u4EF6\u7F16\u53F7", placeholder: "\u6848\u4EF6\u7F16\u53F7", value: source.caseId, disabled: reading, onChange: (e) => {
+        setPreview(null);
+        setSource({ ...source, caseId: e.target.value });
+      } }),
+      h(
+        "select",
+        { "aria-label": "\u68C0\u7D22\u76EE\u7684", value: purpose, onChange: (e) => setPurpose(e.target.value) },
+        [["verify", "\u6838\u5BF9"], ["quote", "\u5F15\u7528"], ["timeline", "\u65F6\u95F4\u7EBF"]].map(([value, label]) => h("option", { key: value, value }, label))
+      ),
+      pending.current && h("button", { onClick: () => {
+        cancelSearch();
+        setBusy(false);
+      } }, "\u53D6\u6D88\u68C0\u7D22"),
+      retrieval && h(
+        "div",
+        { "aria-live": "polite" },
+        !plan ? h("p", null, "\u5B57\u6BB5\u67E5\u8BE2\u4EC5\u4F7F\u7528\u539F\u8BCD") : h(
+          "div",
+          null,
+          h("p", null, "\u539F\u67E5\u8BE2 " + plan.queries[0] + " \xB7 " + plan.mode + " \xB7 \u5DF2\u6267\u884C\u6269\u5C55 " + (plan.executed?.slice(1).join("\u3001") || "\u65E0")),
+          h("p", null, "\u8BED\u4E49 " + retrievalStatus(plan.semanticEnabled, plan.semanticApplied) + " \xB7 \u7CBE\u6392 " + retrievalStatus(plan.rerankEnabled, plan.rerankApplied) + " \xB7 \u6A21\u578B\u7528\u91CF " + (plan.usage?.totalTokens ?? "\u65E0\u8BB0\u5F55")),
+          h("p", null, "\u672A\u8BFB " + plan.unread.count + " \u5757 " + plan.unread.documents.join("\u3001")),
+          plan.reasons.length > 0 && h("p", null, "\u4FDD\u7559\u672C\u5730\u7ED3\u679C \xB7 " + plan.reasons.join("\u3001")),
+          plan.reasons.includes("review_required") && h("button", { onClick: () => searchMaterials({ preview: true }) }, "\u9884\u89C8\u8131\u654F\u51FA\u7AD9\u5185\u5BB9"),
+          plan.preview && h(
+            "details",
+            null,
+            h("summary", null, "\u9010\u9879\u5BA1\u9605\u51FA\u7AD9\u5185\u5BB9\uFF08\u4E24\u5206\u949F\u5185\u6709\u6548\uFF09"),
+            h("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(plan.preview.payload, null, 2)),
+            h("button", { onClick: () => searchMaterials({ ticket: plan.preview.ticket, confirm: true }) }, "\u6211\u5DF2\u6838\u5BF9\uFF0C\u53D1\u9001\u672C\u6B21\u5185\u5BB9")
+          ),
+          plan.capsule && h("ol", null, plan.capsule.parts.filter((p) => p.text).map((p) => h("li", { key: p.chunkId }, p.assessment.day, " ", p.text, " \xB7 ", p.chunkId, " ", p.assessment.gaps.join("\u3001"))))
+        ),
+        h("p", null, "\u5019\u9009 " + retrieval.items.length + " \u6761\uFF0C\u8BF7\u56DE\u539F\u6587\u6838\u5BF9"),
+        retrieval.items.map((item) => h("details", { key: item.chunkId || item.id }, h("summary", null, item.documentTitle || item.title || item.chunkId, " \xB7 ", item.page || "\u9875\u7801\u5F85\u6838", " \xB7 ", item.revision), item.quote || item.content))
+      )
+    )
+  );
   var searchBlock = h(
     "div",
     { style: { display: "flex", gap: 6, paddingBottom: 8 } },
@@ -1227,7 +1321,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
         setQuery(e.target.value);
       },
       onKeyDown: function(e) {
-        if (e.key === "Enter") doSearch();
+        if (e.key === "Enter" && !busy) expanded ? searchMaterials() : doSearch();
       },
       placeholder: "\u68C0\u7D22\u77E5\u8BC6\u5E93\u2026",
       style: { flex: 1, minWidth: 0, height: 30, fontSize: 12.5, borderRadius: 8, border: "1px solid " + C.borderSoft, background: "transparent", color: C.ink, padding: "0 8px", outline: "none", boxSizing: "border-box" }
@@ -1235,7 +1329,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
     h("button", {
       type: "button",
       "data-kb-search-btn": "",
-      onClick: doSearch,
+      onClick: expanded ? () => searchMaterials() : doSearch,
       disabled: busy,
       style: { display: "flex", alignItems: "center", gap: 4, padding: "0 10px", height: 30, fontSize: 12, borderRadius: 8, border: "1px solid " + C.borderSoft, background: C.card, color: C.ink, cursor: "pointer" }
     }, svg(I_SEARCH, 13), "\u68C0\u7D22")
@@ -1296,6 +1390,7 @@ function KnowledgeApp({ navigationTarget } = {}) {
     { style: { display: "flex", flexDirection: "column", minHeight: 0, overflowY: "auto", flex: 1 } },
     uploadBlock,
     searchBlock,
+    advancedBlock,
     resultRows,
     pageRows,
     h(VoteBlock, { wikiId }),

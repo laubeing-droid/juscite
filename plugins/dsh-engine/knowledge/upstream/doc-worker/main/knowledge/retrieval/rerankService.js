@@ -35,6 +35,7 @@ export async function rerankChunks({ query, chunks, rerank, signal, timeoutMs = 
         return { chunks: items, applied: true, degradationReason: null, elapsedMs: Date.now() - startedAt };
     } catch (error) {
         signal?.throwIfAborted();
+        if (!timer.aborted && /^rerank_(http_\d{3}|bad_json)$/.test(error.reason)) return fail(error.reason);
         return fail(timer.aborted ? 'rerank_timeout' : error.code === 'rerank_unavailable' ? 'invalid_rerank_result' : 'rerank_failed');
     } finally {
         rerankSignal.removeEventListener('abort', abort);

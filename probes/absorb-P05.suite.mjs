@@ -5244,3 +5244,177 @@ section('P05-W03','权威引文、等价键、案件发现队列及 CourtListene
     await rig.close()
   }
 })
+
+section('P05-W11','本案检索扩展、一次审阅、取消与分区缺口',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {createServer}=await import('node:http')
+  const {mkdtemp}=await import('node:fs/promises')
+  const {join}=await import('node:path')
+  const {tmpdir}=await import('node:os')
+  const {createMaterialService}=await import('../plugins/dsh-engine/knowledge/materials.mjs')
+  const {reviewedRetrieval,expandQueries,generateRetrievalPlan,similarity,exactQuestion}=await import('../plugins/dsh-engine/knowledge/retrieval-plan.mjs')
+  const {rankByPurpose,applyPurposeBudget,matchDuties}=await import('../plugins/dsh-engine/knowledge/capsules.mjs')
+  const prefix='合成购销合同的价款和交货是否符合双方约定以及如何判断付款条件'.repeat(5)
+  for(const [a,b] of [['可以','不可以'],['第188条','第188条之一'],['1万','10万']]){
+    assert.ok(expandQueries(prefix+a,[prefix+b]).includes(prefix+b))
+  }
+  assert.ok(similarity(prefix+'合同',prefix+'合同。')>=.85)
+  assert.deepEqual(expandQueries(prefix+'合同',[prefix+'合同。']),[prefix+'合同'])
+  for(const s of ['第188条','188条之一','1万元','2026年12月1日'])assert.ok(exactQuestion(s))
+  assert.ok(expandQueries('支付1万元').includes('支付10000元'))
+  assert.ok(expandQueries('2024年2月29日').includes('2024-02-29'))
+  assert.ok(expandQueries('支付10,000元').includes('支付1万元'))
+  assert.ok(expandQueries('甲有限公司').includes('甲有限责任公司'))
+  const proposal=queries=>JSON.stringify({queries})
+  assert.equal(generateRetrievalPlan(proposal([{query:'假设',caseId:'B'}]),'A',[],6).reason,'planner_scope_invalid')
+  assert.equal(generateRetrievalPlan(proposal([{query:'合同',mode:'all'}]),'A',[],6).reason,'planner_invalid_plan')
+  assert.equal(generateRetrievalPlan(proposal([{query:'合同'}]),'A',['合同'],6).reason,'planner_no_new_query')
+  assert.equal(generateRetrievalPlan(proposal(Array.from({length:12},(_,n)=>({query:'合成'+n}))),'A',['合同'],6).queries.length,5)
+  const hits=[
+    {chunkId:'a',content:'价款'.repeat(512),sourceType:'summary',hop:0},
+    {chunkId:'b',content:'借款'.repeat(500),sourceDocumentId:'b',sourceRevision:'1',contradiction:true,stale:true,documentDate:'2024-02-02'},
+    {chunkId:'c',content:'通知'.repeat(500),sourceDocumentId:'c',sourceRevision:'2',documentDate:'2024-01-02'}
+  ]
+  for (const purpose of ['quote','verify']){
+    const ranked=rankByPurpose(hits,{query:'价款',targetId:'b',purpose})
+    assert.equal(ranked[0].chunkId,'b')
+    assert.deepEqual(ranked[0].assessment.gaps,['contradiction','freshness'])
+    assert.equal(ranked[2].assessment.exact,false)
+    for(const cap of [0,2,9,399,400,500]){
+      const parts=applyPurposeBudget(ranked,cap)
+      assert.ok(Buffer.byteLength(parts.map(p=>p.text).join(''))<=Math.min(cap,400))
+    }
+  }
+  const timeline=rankByPurpose(hits,{purpose:'timeline',query:'价款'})
+  assert.deepEqual(timeline.map(v=>v.chunkId),['c','b','a'])
+  assert.ok(timeline[2].assessment.gaps.includes('missing_date'))
+  assert.deepEqual(matchDuties(hits,['借款','送达']).map(d=>d.status),['candidate','gap'])
+  const dbRoot=await mkdtemp(join(process.env.JUSCITE_PROBE_DATA_ROOT||tmpdir(),'w11-'))
+  let variant='normal',rankCount=0,piCount=0,received,principal='synthetic',allow=true
+  let began,disconnected
+  const server=createServer(async(req,res)=>{
+    let data=''
+    for await(const chunk of req)data+=chunk
+    received=JSON.parse(data)
+    if(req.url==='/plan')piCount++
+    else rankCount++
+    if(variant==='delay'){
+      res.once('close',()=>disconnected?.())
+      began?.()
+      return
+    }
+    if(req.url==='/plan'){
+      res.end(variant==='bad_json'?'bad':proposal([{query:'借款'}]))
+      return
+    }
+    assert.equal(req.url,'/rank/custom')
+    if(Number.isInteger(variant))res.statusCode=variant
+    const results=variant==='duplicate'?[{index:0,score:1},{index:0,score:1}]:
+      [{index:variant==='range'?1234:1,relevance_score:variant==='nonfinite'?null:0.8}]
+    res.end(variant==='bad_json'?'broken':JSON.stringify({results}))
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const url='http://127.0.0.1:'+server.address().port
+  const request=async(path,body)=>{
+    if(path.endsWith('/access/preview'))return {principalId:principal}
+    if(path.endsWith('/access/check'))return {caseId:body.caseId,allowed:allow && body.action==='export'}
+    if(path.endsWith('/privacy/preflight'))return {review:'unreviewed',ready:false,texts:body.texts.map(t=>t.replaceAll('合成甲','[姓名-1]'))}
+    if(path==='/v1/juscite.airplane.gate/state')return {enabled:false}
+    throw Error('unexpected route')
+  }
+  const complete=async({model,messages,signal})=>{
+    const res=await fetch(url+'/plan',{method:'POST',body:JSON.stringify({model,messages}),signal})
+    return {text:await res.text(),usage:{totalTokens:8}}
+  }
+  const remote=config=>reviewedRetrieval({config,request,complete,timeoutMs:350,
+    assertOutbound:domain=>assert.ok(['127.0.0.1','pi-model-provider'].includes(domain))})
+  const enabled=remote({rerank:{apiBase:url+'/rank/custom',model:'test',apiKey:'synthetic'},semanticExpansion:{enabled:true,model:'pi'}})
+  let optional=remote({})
+  const svc=createMaterialService({dataDir:dbRoot,reviewedRetrieval:q=>optional(q)})
+  try{
+    for(const id of ['a','b','c','d','e']){
+      await svc.commitIndex({caseId:id==='e'?'B':'A',documentId:id,sourceDocumentId:'o'+id,sourceRevision:'1',
+        indexVersion:id+'-1',title:id+'.txt',chunks:[{chunkIndex:0,content:'合成甲的借款合同及通知，编号'+id,chunkType:'legal'}],
+        positions:[{chunkIndex:0,pageNumber:1,paragraphIndex:1,lineStart:1,lineEnd:1,bbox:[0,0,10,10]}]})
+    }
+    const search=(query,more={})=>svc.search({caseId:'A',query,expanded:true,purpose:'verify',...more})
+    const review=async(query,more={})=>{
+      const preview=await search(query,{...more,review:{preview:true}})
+      assert.ok(preview.plan.preview,JSON.stringify(preview.plan.reasons))
+      const {ticket,payload}=preview.plan.preview
+      return {payload,send:()=>search(query,{...more,review:{confirm:true,ticket}})}
+    }
+    const initial=await search('借款')
+    const ids=result=>result.items.map(hit=>hit.chunkId)
+    assert.equal(initial.items.length,4)
+    assert.equal(initial.plan.preview,undefined)
+    assert.equal(rankCount+piCount,0)
+    optional=enabled
+    const scan=await search('清点所有材料',{topK:2})
+    assert.equal(scan.plan.mode,'scopeScan')
+    assert.equal(scan.plan.unread.count,2)
+    assert.ok(scan.items.every(h=>h.caseId==='A'&&h.page===1))
+    assert.equal((await search('第188条',{review:{preview:true}})).plan.preview,undefined)
+    assert.equal((await search('借款')).plan.reasons[0],'review_required')
+    assert.equal(rankCount+piCount,0)
+    for(const [v,why] of [['delay','rerank_timeout'],[429,'rerank_http_429'],[500,'rerank_http_500'],['bad_json','rerank_bad_json'],
+      ['duplicate','invalid_rerank_result'],['range','invalid_rerank_result'],['nonfinite','invalid_rerank_result']]){
+      variant=v
+      const {send,payload}=await review('借款')
+      assert.ok(!JSON.stringify(payload).includes('合成甲'))
+      const result=await send()
+      assert.deepEqual(ids(result),ids(initial))
+      assert.equal(result.meta.degradedReason,why)
+    }
+    assert.equal(piCount,0)
+    variant='normal'
+    const approved=await review('借款')
+    const ranked=await approved.send()
+    assert.equal(ids(ranked)[0],ids(initial)[1])
+    assert.equal(new Set(ids(ranked)).size,4)
+    assert.deepEqual(received,approved.payload.rerank.body)
+    const calls=rankCount
+    assert.ok((await approved.send()).plan.reasons.includes('preview_expired'))
+    const denied=await review('借款')
+    principal='other'
+    assert.ok((await denied.send()).plan.reasons.includes('preview_expired'))
+    principal='synthetic'
+    const revoked=await review('借款')
+    allow=false
+    assert.ok((await revoked.send()).plan.reasons.includes('review_unavailable'))
+    allow=true
+    assert.equal(rankCount,calls)
+    const semantic=await review('独特靛蓝')
+    const expanded=await semantic.send()
+    assert.deepEqual(received,semantic.payload.pi)
+    assert.equal(piCount,1)
+    assert.equal(expanded.plan.usage.totalTokens,8)
+    assert.ok(expanded.plan.leads.length && expanded.plan.leads.every(v=>ids(expanded).includes(v.sourceId)))
+    const old=await review('借款')
+    const before=rankCount
+    await svc.commitIndex({caseId:'A',documentId:'a',sourceDocumentId:'oa',sourceRevision:'2',
+      indexVersion:'a-2',title:'a.txt',chunks:[{chunkIndex:0,content:'借款合同已换版',chunkType:'legal'}],
+      positions:[{chunkIndex:0,pageNumber:1,paragraphIndex:1,lineStart:1,lineEnd:1,bbox:[0,0,10,10]}]})
+    assert.ok((await old.send()).plan.reasons.includes('preview_expired'))
+    assert.equal(rankCount,before)
+    variant='bad_json'
+    assert.ok((await (await review('靛蓝')).send()).plan.reasons.includes('planner_invalid_json'))
+    variant='delay'
+    assert.ok((await (await review('靛蓝')).send()).plan.reasons.includes('planner_timeout'))
+    const start=Promise.withResolvers(),stop=Promise.withResolvers()
+    began=start.resolve
+    disconnected=stop.resolve
+    const pending=await review('靛蓝',{requestId:'cancel'})
+    const interrupted=assert.rejects(pending.send(),{name:'AbortError'})
+    const deadline=AbortSignal.timeout(5000)
+    const expired=new Promise((_,reject)=>deadline.addEventListener('abort',()=>reject(deadline.reason)))
+    await Promise.race([start.promise,expired])
+    assert.ok((await search('靛蓝',{requestId:'cancel',cancel:true})).cancelled)
+    await Promise.race([Promise.all([interrupted,stop.promise]),expired])
+    console.log('W11 PASS FTS, purpose, scope, review, rerank, Pi abort on loopback',rankCount,piCount)
+  }finally{
+    server.closeAllConnections()
+    server.close()
+    await svc.close()
+  }
+})

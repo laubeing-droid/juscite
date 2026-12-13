@@ -3924,3 +3924,7 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 ## P12-W80 微信 iLink 收件、绑定、回合与逐件回稿
 - A1302。沿 P14-W52 channels.js、channels/store.js、channels/worker.js 和 client/channel-install.js 扩展，另加 channels/inbound.js 与 inbound.cjs。仅参考 hermes 渠道 a58c96e gateway/platforms/base.py 的入件与取消行为，以及 upstream-doc-tools（PolyForm-Noncommercial-1.0.0）兼容标记约束。未移入上述代码、调度器、SDK 或提示词。
 - A1304。协议对照 hermes-official-plugins 4dd02de3c380f04ec8980f18dd3df14fbfb4028c（MIT）weixin/adapter.py 的二维码、消息、上传与文件项格式，以及 Tencent/openclaw-weixin src/api/types.ts。独立 Node 实现，使用内置 crypto 处理协议指定的 AES-128-ECB、base64(hex) 和明文 MD5，摘要只作协议字段。无额外运行时或第三方资产。账号凭据与上下文只交原 keychain，消息进程不接收账号凭据。默认草稿；仅主动收取且明确授权的本人单聊可在绑定案件会话产生无工具回合。音频按文件，不宣称原生语音、普通群/历史或真实平台送达。
+
+## P05-W11 检索计划与目的排序
+- A0974、A0987、精排。doc-worker 1.3.7 本地比对 out-tests/main/services/ai-assistant/retrievalQueryExpander.js（143、189、237）和 dynamicRetrievalPlanner.js（251、388），以及 main/knowledge/retrieval/rerankService.js（79、117、177）。未确认分发许可，仅按规则扩展、相似度阈值、计划限制、保序回退等行为独立实现，无外部提示词或模型资产。knowledge/retrieval-plan.mjs 复用本项目现有 rerankChunks、materials-owner 与工作区 preflight，调用地址取配置完整 URL，发送内容在确认前可审阅。
+- U0253。legal-sidecar 本地 20261206 克隆 src/legal-sidecar/retrieval/query_v6.py（Apache-2.0，实核 _candidate_score 第 518 行、_duty_reports 第 1454 行）。knowledge/capsules.mjs 按用途、词重叠、精确标识及义务缺口语义独立编写，未复制 Python 代码、索引或数据库。A1202 不承诺旧版协议。证据为检索候选，仍需核验原文、时效和矛盾。

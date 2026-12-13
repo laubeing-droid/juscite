@@ -25,6 +25,8 @@
     "tools.mjs",
     "client-api.mjs",
     "materials.mjs",
+    "retrieval-plan.mjs",
+    "capsules.mjs",
     "materials-owner.mjs",
     "upstream",
     "client",

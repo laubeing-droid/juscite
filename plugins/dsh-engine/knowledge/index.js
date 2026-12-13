@@ -38,6 +38,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools';
+import { reviewedRetrieval } from './retrieval-plan.mjs';
 import { createMaterialService } from './materials.mjs';
 import { authorizeMaterialSearch, readOwnerMaterialPage } from './materials-owner.mjs';
 import { KsHost, normalizeKsConfig } from './ks-host.mjs';
@@ -48,7 +49,7 @@ import { knowledgeClientRoutes } from './client-api.mjs';
 export const name = 'juscite-knowledge'
 
 /** 柜台依赖（批6 起 +connection：壳 client bundle 的六条 G2 出线路由）。 */
-export const inject = ['tools', 'connection']
+export const inject = ['tools', 'connection', 'modelText']
 
 /**
  * Register the knowledge plugin：起 KS sidecar → 注册六件模型工具 → 挂退役
@@ -66,6 +67,11 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => ks.stop());
   const materials = createMaterialService({
     ...normalizeKsConfig(config), embeddingModelDir: config?.materialEmbedding?.modelDir,
+    reviewedRetrieval: reviewedRetrieval({
+      config: {...config?.knowledgeRetrieval,model:config?.knowledgeRetrieval?.model || config?.llm?.model},
+      complete: input => ctx.modelText.complete(input),
+      assertOutbound: domain => ctx.connection.assertOutbound(domain),
+    }),
     authorizeSearch: authorizeMaterialSearch, readSourcePage: readOwnerMaterialPage,
   });
   ctx.effect(() => () => materials.close());
@@ -84,7 +90,7 @@ export async function apply(ctx, config) {
       if (args.scope === 'all') {
         throw new Error('materials_scope_requires_user: 全库范围须在工作台显式选择');
       }
-      return materials.search(args, { signal: exec?.signal, headers: ctx.connection.requestHeaders?.() });
+      return materials.search({...args, review:undefined, cancel:false}, { fromTool:true, signal: exec?.signal, headers: ctx.connection.requestHeaders?.() });
     },
   }));
   for (const tool of knowledgeTools(ks)) ctx.tools.register(tool);

@@ -43,6 +43,8 @@ import { setPausedStateDatabase, MATERIAL_INDEX_STATE_DDL } from './upstream/doc
 import { setIndexingCompletionStateWriter } from './upstream/doc-worker/main/indexing/indexingCompletionNotifier.js';
 import { createLanceDBAdapter } from './upstream/doc-worker/main/vectorStore/lancedb.js';
 import { hybridSearch } from './upstream/doc-worker/main/knowledge/retrieval/hybridSearch.js';
+import { expandQueries,exactQuestion,extractEvidenceLeads } from './retrieval-plan.mjs';
+import { rankByPurpose,applyPurposeBudget,matchDuties } from './capsules.mjs';
 import { FROM, amountIdentifiers, articleIdentifiers, materialScope } from './upstream/doc-worker/main/knowledge/retrieval/retrievalFilter.shared.js';
 import { listChunkPositions, listChunksInScope } from './upstream/doc-worker/main/knowledge/retrieval/textSearch.js';
 import { buildEmbeddingBatches, buildModelIdentity } from './upstream/vendor-registry/retrieval-delta.mjs';
@@ -771,8 +773,30 @@ export function createMaterialService(options = {}) {
         return { ...value, chunkId, quote };
     }
 
+    const activeSearches = new Map();
     async function search(input = {}, hook = {}) {
         assertOpen();
+        if (!input.expanded) return runSearch(input,hook);
+        const id = input.requestId;
+        if (id && (typeof id !== 'string' || id.length > 100)) throw namedError('request_invalid','检索请求号无效',422);
+        const key = id && JSON.stringify([new Headers(hook.headers).get('cookie'),id]);
+        if (input.cancel) {
+            const active = activeSearches.get(key);
+            active?.abort();
+            return {cancelled:Boolean(active)};
+        }
+        if (activeSearches.has(key)) throw namedError('search_pending','检索请求重复',409);
+        const controller = new AbortController();
+        const signal = hook.signal ? AbortSignal.any([controller.signal,hook.signal]) : controller.signal;
+        if (key) activeSearches.set(key, controller);
+        try {
+            return await runSearch(input,{...hook,signal});
+        } finally {
+            if (key) activeSearches.delete(key);
+        }
+    }
+
+    async function runSearch(input, hook) {
         const signal = materialSignal(hook);
         signal?.throwIfAborted();
         const scope = input.scope ?? 'current_case';
@@ -821,8 +845,9 @@ export function createMaterialService(options = {}) {
                 embeddings: () => encoding ??= encode({ texts: [params.query], kind: 'both' }, { signal }).then(({ rows }) => rows[0]),
                 rerank: options.rerank, rerankTimeoutMs: options.rerankTimeoutMs });
         };
-        const result = await beforeMaterialAbort(recall(parsed), signal);
-        if (expansion.applied && result.items.length < topK) {
+        const scan = input.expanded && !field && (input.scopeScan===true || /^(清点|盘点|逐份列出)/u.test(query));
+        const result = scan ? {items:[],meta:{scope,topK,scopeScan:true}} : await beforeMaterialAbort(recall(parsed), signal);
+        if (!input.expanded && expansion.applied && result.items.length < topK) {
             const extra = await beforeMaterialAbort(recall({ ...parsed, query: expansion.expandedQuery,
                 constraintsOnly: false, pageDiversity: false }), signal);
             const seen = new Set(result.items.map(hit => hit.chunkId));
@@ -830,11 +855,75 @@ export function createMaterialService(options = {}) {
             result.items = [...result.items, ...candidates].slice(0, topK);
         }
         signal?.throwIfAborted();
-        Object.assign(result, expansion);
+        if (input.expanded && !field) {
+            const plan = result.plan = {queries:scan?[query]:expandQueries(query),mode:scan?'scopeScan':exactQuestion(query)?'exact':'rules',
+                reasons:[],semanticApplied:false,rerankApplied:false};
+            const current = () => {
+                const latest = listChunksInScope(db, criteria).filter(criteria.matches);
+                const versions = new Map(latest.map(row=>[row.chunkId,row]));
+                return latest.length === rows.length && rows.every(row=>{
+                    const fresh = versions.get(row.chunkId);
+                    return fresh && fresh.sourceRevision===row.sourceRevision && fresh.indexVersion===row.indexVersion;
+                });
+            };
+            if (scan) {
+                const selected = rows.sort((a,b)=>a.documentId.localeCompare(b.documentId) || a.chunkIndex-b.chunkIndex).slice(0,topK);
+                const positions = listChunkPositions(db,new Set(selected.map(row=>row.chunkId)));
+                result.items = selected.map(({metadata,...row})=>({...row,positions:positions.get(row.chunkId)??[],candidateOrigin:'scopeScan'}));
+            } else {
+                const collect = async queries => {
+                    for (const term of queries) {
+                        if (result.items.length >= topK) break;
+                        const extra = await beforeMaterialAbort(recall({...parsed,query:term,constraintsOnly:false,pageDiversity:false}),signal);
+                        plan.executed.push(term);
+                        const ids = new Set(result.items.map(h=>h.chunkId));
+                        for (const hit of extra.items) {
+                            if (result.items.length>=topK) break;
+                            if (eligible.has(hit.chunkId) && !ids.has(hit.chunkId)) {
+                                result.items.push({...hit,candidateOrigin:'expansion'});
+                                ids.add(hit.chunkId);
+                            }
+                        }
+                    }
+                };
+                plan.executed=[query];
+                await collect(plan.queries.slice(1));
+                const local=plan.queries.length;
+                if (options.reviewedRetrieval && hook.fromTool!==true && current()) {
+                    await options.reviewedRetrieval({input:parsed,hits:result.items,plan,signal,headers:hook.headers,isCurrent:current});
+                    signal.throwIfAborted();
+                    await collect(plan.queries.slice(local));
+                }
+            }
+            if (options.authorizeSearch) {
+                const authorized = await options.authorizeSearch(parsed,{...hook,signal});
+                if (scope==='all' && [...allowedByCase.keys()].some(id=>authorizedCaseIds?.includes(id) && !authorized.authorizedCaseIds?.includes(id))) {
+                    throw namedError('material_scope_forbidden','检索范围授权已变更',403);
+                }
+            }
+            if (!current()) throw namedError('material_revision_changed','材料已换版，请重新检索',409);
+            if (['verify','quote','timeline'].includes(input.purpose)) {
+                const ranked = rankByPurpose(result.items,{query,purpose:input.purpose,targetId:input.targetId});
+                const duties = Array.isArray(input.duties) ? input.duties.filter(v=>typeof v==='string'&&v.trim()).slice(0,32) : [];
+                plan.capsule={purpose:input.purpose,parts:applyPurposeBudget(ranked),duties:matchDuties(ranked,duties)};
+            }
+            plan.leads=extractEvidenceLeads(result.items);
+            const returned=new Set(result.items.map(hit=>hit.chunkId));
+            const unread=rows.filter(row=>!returned.has(row.chunkId));
+            plan.unread={count:unread.length,documents:[...new Set(unread.map(row=>row.documentId))].slice(0,20)};
+            if (plan.queries.length>=6 && unread.length) plan.reasons.push('query_budget_reached');
+            result.meta.degradedReason=plan.reasons.join(',') || null;
+            if(plan.rerankEnabled) {
+                result.meta.rerankApplied=plan.rerankApplied;
+                result.meta.rerankDegradedReason=plan.reasons.find(reason=>reason.includes('rerank')) ?? null;
+            }
+        }
+        signal?.throwIfAborted();
+        if (!input.expanded) Object.assign(result, expansion);
         result.items = result.items.map(hit => {
             const adjacent = hit.candidateOrigin === 'neighbor';
             const page = chunkPage(adjacent ? [hit.position] : hit.positions);
-            const candidate = adjacent || hit.candidateOrigin === 'expansion' ||
+            const candidate = adjacent || scan || hit.candidateOrigin === 'expansion' ||
                 (!field && !hit.content.includes(query) && !parsed.constraintsOnly);
             return { ...hit, document: hit.sourceDocumentId || null, revision: hit.sourceRevision || null,
                 page, quote: hit.content, adjacent, candidate,
@@ -862,6 +951,7 @@ export function createMaterialService(options = {}) {
 
     /** close：释放本插件 worker 与 DB（不动 KS 子进程） */
     async function close() {
+        for (const controller of activeSearches.values()) controller.abort();
         if (closed) {
             return;
         }
