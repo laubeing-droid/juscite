@@ -3885,3 +3885,12 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 - A0452、515、516、521、522 对照 2-观察/docassemble/20261206_克隆/docassemble（LICENSE.txt，MIT，Jonathan Pyle）。docassemble_webapp/docassemble/webapp/ 下 interview/{helpers.py:699,views.py:507}、monitor/{hooks.py:26,163,views.py:237}、main/api.py:41、docassemble_base/docassemble/base/functions.py:1410 → cases/interviews.js、interview-collaboration.js、interview-guest.js、client/interview-runner.js。sms/views.py:9,72,81 → cases/interview-channels.js。
 - 依据主审改口只参照行为，代码独立实现，未将上述第三方程序、依赖或素材纳入发布物。仅合成对端，法律真实性及身份 UNKNOWN。
 - 渠道规范和公开测试向量见 [Twilio](https://www.twilio.com/docs/usage/security)、[Twilio validator](https://github.com/twilio/twilio-python/blob/main/twilio/request_validator.py)、[Slack](https://docs.slack.dev/authentication/verifying-requests-from-slack/)、[Bot Connector](https://learn.microsoft.com/en-us/azure/bot-service/rest-api/bot-framework-rest-connector-authentication?view=azure-bot-service-4.0)、[Graph](https://learn.microsoft.com/en-us/graph/delta-query-messages)、[Gmail](https://developers.google.com/workspace/gmail/api/guides/sync)。
+
+## P14-W14 文书人工复核与协作治理
+
+仅对照行为，依主审改口以现仓 Node、SQLite 和 React 独立实现。未拷入 AGPL 程序、依赖或素材。取材根 <local>/1.法律工作区/竞品情报工作区/产品/juscite线/。
+
+- A0183 对照 2-观察/response-schema/20261206_克隆/response-schema（LICENSE.md，AGPLv3）lib/response-schema_doc/documents/documents.ex:274–356、379–435（顺序、回退、权限和事务日志）、documents/approval.ex:18–31、organisation/enterprise.ex:37–44、478–493、540–566（节点配置与删除）→ docs/approvals.js。批移除按最终节点集合校验，规避原例逐项沿用旧人数。
+- A0092/G015 对照 1-关注/case-access-ref/20261206_克隆/case-access-ref（LICENSE，AGPLv3）backend/src/routes/approvals.ts:42–82、modules/approvals/approvals.policy.ts、approvals.service.ts:434–552 → docs/approvals.js、client/approval-review.js。用户显式配置规则，冻结文书与流程版本，输出只作人工复核。
+- A0026 对照同源 backend/src/routes/approvals.ts:24–29、120–129、modules/approvals/approvals.service.ts:434、492–526、581 → docs/public-approvals.js、runtime/src/server/http-server.ts，256 位一次决定链接与白名单条目。
+- A0485 对照同源 backend/src/modules/documents/documents.routes.ts:66–72 → docs/governance.js、docs/index.js、docs/share-access.js、workspace/sharing.js。沿用案件授权、W04 受信邀请及 T05 访客授权，权限和历史作者分列。

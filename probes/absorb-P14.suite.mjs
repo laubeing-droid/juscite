@@ -3489,3 +3489,217 @@ section('P14-W57','接案登记与问卷协作',async()=>{
     console.log('W57 supplemental questions, official vectors, SMS/WhatsApp, MMS binding + stale replay OK')
   }finally{db.close();await rig.close()}
 })
+
+section('P14-W14','文书复核、节点审批和文书成员治理',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+  const {sendDshPluginResponse,sendJson,shareDelegateFor,teamMemberCaseRoute}=await import('../runtime/dist/server/http-server.js')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {evaluateRules}=await import('../plugins/dsh-engine/docs/approvals.js')
+  const {createGovernanceService}=await import('../plugins/dsh-engine/docs/governance.js')
+  const {createPublicApprovalsService}=await import('../plugins/dsh-engine/docs/public-approvals.js')
+  const prior=Object.fromEntries(['JUSCITE_TEAM_MODE','JUSCITE_SHARING_ENABLED','JUSCITE_APPROVAL_ORIGIN'].map(k=>[k,process.env[k]]))
+  let user='lawyer',rig,db,shared,offline=false
+  const users=['lawyer','writer','reviewer','a','b']
+  const extra=async(req,res,url,host)=>{
+    if(url.pathname.startsWith('/share/')){
+      shared??=shareDelegateFor(path=>host().connectionFetchResolve(path))
+      const response=await shared(req,url)
+      if(!response)return false
+      await sendDshPluginResponse(res,response);return true
+    }
+    const path=url.pathname.replace('/v1/dsh/plugin-api','')
+    if(!path.startsWith('/api/'))return false
+    const chunks=[]
+    for await (const c of req)chunks.push(c)
+    const body=Buffer.concat(chunks),cookie=req.headers.cookie||'actor='+user
+    if(path.startsWith('/api/juscite-workspace/team/')||path.endsWith('cases/access/check')){
+      const principalId=req.headers.cookie?.slice(6)
+      if(!users.includes(principalId)||offline){sendJson(res,403,{ok:false});return true}
+      const data=body.length?JSON.parse(body):{}
+      if(path.endsWith('/prefs'))sendJson(res,200,{ok:true,principalId,organizationId:'org',role:principalId==='lawyer'?'owner':'member'})
+      else if(path.endsWith('/members'))sendJson(res,200,{ok:true,members:users.map(id=>({id}))})
+      else if(path.endsWith('/invites'))sendJson(res,200,{ok:true,invites:[{id:'inv',status:'pending'}]})
+      else sendJson(res,200,{caseId:'matter',allowed:data.resourceId==='matter'&&(principalId==='lawyer'||['view','review','edit'].includes(data.action))})
+      return true
+    }
+    const route=host().connectionFetchResolve(path)
+    if(!route)return false
+    const response=await requestCredentials.run({cookie},()=>route.fetch(new Request(url.href,{method:req.method,...(body.length?{body,headers:{'content-type':'application/json'}}:{})})))
+    await sendDshPluginResponse(res,response)
+    return true
+  }
+  try{
+    delete process.env.JUSCITE_TEAM_MODE;delete process.env.JUSCITE_SHARING_ENABLED
+    rig=await absorbRig({plugins:['docs'],domain:'docs',extra})
+    const {api,request}=rig
+    db=new DatabaseSync(process.env.JUSCITE_DOCS_DB)
+    const {document:{id}}=await api('/documents/create',{title:'Draft',caseId:'matter',content:'liability liability'})
+    let revision=1
+    const input=(q={})=>({documentId:id,revision,...q})
+    const read=path=>api('/'+path+'?documentId='+id)
+    const post=(path,q)=>api('/'+path,input(q))
+    const error=async(path,q,code)=>{
+      const r=await request('/'+path,q===undefined?undefined:input(q))
+      assert.equal(r.body.reason_code||r.body.code,code,JSON.stringify({path,status:r.status,code:r.body.code,message:r.body.approvalMessage}))
+      return r
+    }
+    const local=await post('approvals/requests/create')
+    assert.equal(local.state,'draft')
+    await error('approvals/instances/create',{requestId:local.requestId,requestRevision:1},'team_acl_unavailable')
+    assert.equal((await request('/public-approvals/view')).status,501)
+    await error('public-approvals/link',{confirm:true},'public_egress_unavailable')
+    const self=await post('approvals/flows',{name:'自查',nodes:[{name:'本地',approvers:['local']}]})
+    const selfCheck=await post('approvals/instances/create',{requestId:local.requestId,requestRevision:1,flowId:self.flowId,flowRevision:1,localReview:true})
+    assert.equal(selfCheck.identity_basis,'local_single_user')
+    assert.equal((await post('approvals/instances/decide',{instanceId:selfCheck.instanceId,instanceRevision:1,decision:'reject'})).state,'rejected')
+    process.env.JUSCITE_TEAM_MODE='1'
+    const prefix='/v1/dsh/plugin-api/api/juscite-docs/'
+    assert.ok(teamMemberCaseRoute('POST',prefix+'approvals/instances/decide'))
+    assert.equal(teamMemberCaseRoute('POST',prefix+'public-approvals/link'),false)
+    assert.equal(teamMemberCaseRoute('POST',prefix+'documents/purge'),false)
+    const grant='governance/members/grant'
+    const people=[{principal:'writer',role:'drafter'},{principal:'reviewer',role:'reviewer'},...['a','b'].map(principal=>({principal,role:'approver'}))]
+    await error(grant,{changes:[people[0],{principal:'bad',role:'approver'}]},'invalid_member')
+    assert.equal(db.prepare('SELECT count(*) n FROM document_members').get().n,0)
+    assert.equal((await post(grant,{changes:people})).members.length,5)
+    await post(grant,{shareRef:'inv',role:'viewer'})
+    await post(grant,{shareRef:'inv',role:'reviewer',shareRevision:1})
+    await post('governance/members/revoke',{shareRef:'inv',shareRevision:2})
+    const flow={name:'复核',nodes:['Draft','Review','Publish'].map(name=>({name,approvers:['a','b']}))}
+    const {flowId}=await post('approvals/flows',flow)
+    await error('approvals/flows',{...flow,flowId,flowRevision:1,nodes:[{name:'Draft',approvers:[]}]},'last_approver')
+    assert.equal((await read('approvals/flows')).flows[0].revision,1)
+    const policy={roles:[{key:'finance',approvers:['a']},{key:'legal',approvers:[]}],rules:[
+      {key:'cost',pattern:'liability',flags:'i',roleKey:'finance'},{key:'risk',pattern:'liability',roleKey:'legal'}]}
+    await error('approvals/rules',{policy:{...policy,rules:[{...policy.rules[0],pattern:'['}]}},'invalid_regex')
+    await error('approvals/rules',{policy:{...policy,rules:[{...policy.rules[1],roleKey:'absent'}]}},'unknown_role')
+    await post('approvals/rules',{policy})
+    const evaluation=await post('approvals/rules/evaluate')
+    assert.deepEqual(evaluation.matches,['cost','risk'])
+    assert.deepEqual(evaluation.required_roles,['finance','legal'])
+    assert.deepEqual(evaluation.missing_roles,['legal'])
+    await post('approvals/rules/evaluate')
+    assert.equal((await read('approvals/instances')).matches.length,1)
+    assert.deepEqual(evaluateRules(policy,[{decision:'rejected',newText:'liability'},{newText:'2000000'}]).matches,[])
+    const candidate=await post('approvals/requests/create')
+    await error('approvals/instances/create',{requestId:candidate.requestId,requestRevision:1,policyRevision:1},'roles_missing')
+    policy.roles[1].approvers=['b']
+    await post('approvals/rules',{policy,policyRevision:1})
+    const routed=await post('approvals/instances/create',{requestId:candidate.requestId,requestRevision:1,policyRevision:2})
+    user='b'
+    await error('approvals/instances/decide',{instanceId:routed.instanceId,instanceRevision:1,decision:'approve'},'no_permission')
+    user='lawyer'
+    await post('approvals/instances/decide',{instanceId:routed.instanceId,instanceRevision:1,decision:'cancel'})
+    const start=async()=>{
+      const draft=await post('approvals/requests/create',{reason:'手工复核'})
+      return (await post('approvals/instances/create',{requestId:draft.requestId,requestRevision:1,flowId,flowRevision:1})).instanceId
+    }
+    const instanceId=await start()
+    const step=(instanceRevision,decision='approve')=>({instanceId,instanceRevision,decision,comment:'已核对'})
+    const decide='approvals/instances/decide'
+    user='reviewer'
+    await post(grant,{action:'comment',comment:'补充说明'})
+    await error(decide,{...step(1),principal:'a'},'no_permission')
+    assert.equal((await read('approvals/instances/logs')).logs.filter(l=>l.instance_id===instanceId).length,0)
+    user='a'
+    assert.equal((await post(decide,step(1))).node,'Review')
+    assert.equal((await post(decide,step(2,'reject'))).node,'Draft')
+    await post(decide,step(3))
+    await post(decide,step(4))
+    const race=await Promise.all(['approve','reject'].map(decision=>request('/'+decide,input(step(5,decision)))))
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+    assert.equal(race.find(r=>r.status===409).body.code,'approval_conflict')
+    if(race[1].status===200){await post(decide,step(6));await post(decide,step(7))}
+    const history=await read('approvals/instances')
+    assert.equal(history.status,'approved')
+    assert.ok(history.logs.filter(l=>l.instance_id===instanceId).every(l=>l.document_revision===1&&l.identity_basis==='team'))
+    user='lawyer'
+    const stale=await start()
+    user='writer'
+    const update=()=>request('/documents/update',{id,expected_revision:revision,content:'liability 新版'+revision})
+    db.prepare('INSERT INTO docx_locks VALUES(?,?,?)').run(id,'律师','2026')
+    assert.equal((await update()).status,423)
+    db.prepare('DELETE FROM docx_locks WHERE document_id=?').run(id)
+    assert.equal((await update()).status,200);revision++
+    user='a'
+    await error(decide,{...step(1),instanceId:stale},'approval_conflict')
+    assert.equal((await read('approvals/instances')).status,'needs_review')
+    user='lawyer'
+    await post(grant,{principal:'writer',memberRevision:1,role:'viewer'})
+    user='writer'
+    assert.equal((await update()).status,403)
+    user='lawyer'
+    await post('governance/members/revoke',{principal:'writer',memberRevision:2})
+    user='writer'
+    assert.equal((await request('/documents/get?id='+id)).status,403)
+    for(const path of ['/documents/versions?id=','/documents/attachment?id=','/review-deliveries?review_id=','/docx/open?documentId='])
+      assert.equal((await request(path+id)).status,403,path)
+    assert.equal((await api('/documents')).documents.some(d=>d.id===id),false)
+    assert.equal((await update()).status,403)
+    user='lawyer'
+    const events=(await read('governance/log')).events.map(e=>e.action)
+    for(const v of ['update_role','comment','share_revoke','revoke'])assert.ok(events.includes(v))
+    assert.equal((await update()).status,200);revision++
+    offline=true
+    assert.equal((await request('/approvals/instances?documentId='+id)).status,403)
+    offline=false
+    await rig.reopen()
+    assert.ok((await read('approvals/instances')).instances.some(i=>i.state==='approved'&&!i.current))
+    console.log('W14 roles, identity, CAS, locks, rules, actor revocation, stale history and restart OK')
+    process.env.JUSCITE_SHARING_ENABLED='1';process.env.JUSCITE_APPROVAL_ORIGIN='https://synthetic.invalid'
+    const items=[{title:'交付事项',reason:'确认品名',other:'不得出现'}]
+    const link=await post('public-approvals/link',{items,ttl:60000,confirm:true})
+    const token=new URL(link.url).hash.slice(1)
+    assert.equal(Buffer.from(token,'base64url').length,32)
+    assert.equal(JSON.stringify(db.prepare('SELECT * FROM public_reviews').all()).includes(token),false)
+    const target=rig.base+'/share/approval'
+    assert.equal((await fetch(target,{method:'POST',headers:{origin:'https://other.invalid'}})).status,403)
+    const guest=async(t,decision)=>{
+      const response=await fetch(target,{method:decision?'POST':'GET',credentials:'omit',headers:{'x-review-token':t,'content-type':'application/json'},body:decision?JSON.stringify({decision}):undefined})
+      assert.equal(response.headers.get('cache-control'),'no-store')
+      assert.equal(response.headers.get('referrer-policy'),'no-referrer')
+      return response.json()
+    }
+    assert.match(await (await fetch(target)).text(),/外部复核/)
+    assert.equal((await fetch(target+'?token=no')).status,403)
+    assert.equal((await guest('wrong')).code,'token_invalid')
+    const dto=await guest(token)
+    assert.deepEqual(Object.keys(dto).sort(),['expires','items','revision','state'])
+    assert.deepEqual(dto.items,[{title:'交付事项',reason:'确认品名'}])
+    const answers=await Promise.all([guest(token,'approve'),guest(token,'reject')])
+    assert.equal(answers.filter(r=>r.state==='decided').length,1)
+    assert.equal(answers.filter(r=>r.code==='already_decided').length,1)
+    assert.equal((await guest(token)).code,'already_decided')
+    const extraLink=await post('public-approvals/link',{items,ttl:60000,confirm:true})
+    await post('public-approvals/link',{action:'revoke',linkId:extraLink.id})
+    assert.equal((await guest(new URL(extraLink.url).hash.slice(1))).code,'review_revoked')
+    const docs={getDocument:key=>db.prepare('SELECT * FROM documents WHERE id=?').get(key)}
+    let clock=500
+    const publicService=createPublicApprovalsService(db,docs,{now:()=>clock})
+    const limited=publicService.createLink(id,revision,items,5,'lawyer')
+    clock+=6
+    assert.throws(()=>publicService.decide(limited.token,'approve'),e=>e.code==='review_expired')
+    const rights=createGovernanceService(db,docs)
+    assert.throws(()=>rights.requireRole(id,{id:'writer',org:'org'},'view'))
+    const guestGrant={id:'synthetic-share',org:'org',caseId:'matter',issuer:'lawyer',principalId:'guest',expiresAt:Date.now()+60000,role:'viewer'}
+    const lawyer={org:'org',id:'lawyer'},data={revision,shareRef:guestGrant.id,role:'viewer'}
+    rights.share(id,lawyer,data,false,guestGrant)
+    const doc=docs.getDocument(id)
+    rights.verifyShare(doc,guestGrant)
+    for(const wrong of [{role:'editor'},{principalId:'writer'},{issuer:'writer'},{caseId:'another'},{org:'another'},{expiresAt:1}])
+      assert.throws(()=>rights.verifyShare(doc,{...guestGrant,...wrong}))
+    assert.throws(()=>rights.verifyShare({...doc,revision:revision+1},guestGrant))
+    rights.share(id,lawyer,{...data,shareRevision:1},true)
+    assert.throws(()=>rights.verifyShare(doc,guestGrant))
+    const oldLink=publicService.createLink(id,revision,items,10000,'lawyer')
+    assert.equal((await update()).status,200)
+    assert.throws(()=>publicService.decide(oldLink.token,'approve'),e=>e.code==='review_stale')
+    await error('approvals/rules/evaluate',{subjectType:'imaginary'},'invalid_subject')
+    await error('approvals/rules/evaluate',{subjectType:'drive_file'},'subject_acl_unavailable')
+    console.log('W14 cookie-free HTTP, frozen DTO, no-store, token expiry, revocation and one decision OK')
+  }finally{
+    try{db?.close();await rig?.close()}finally{for(const [k,v] of Object.entries(prior))if(v===undefined)delete process.env[k];else process.env[k]=v}
+  }
+})

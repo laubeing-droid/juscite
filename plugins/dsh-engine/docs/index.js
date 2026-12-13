@@ -79,6 +79,9 @@ import { validateDocx } from './upstream/doc-bridge/docx-validation.js'
 import { createExchangesService } from './exchanges.js'
 import { createClauseHistoryService } from './history.js'
 import { createMarkupService } from './markup.js'
+import { mountGovernance } from './governance.js'
+import { mountApprovals } from './approvals.js'
+import { mountPublicApprovals } from './public-approvals.js'
 import { registerShareDocuments } from './share-access.js'
 import { mountProposals, mountProposalsService } from './proposals.js'
 // P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置服务（/reviews/{lock,undo,precheck}）。
@@ -1962,6 +1965,7 @@ export function apply(ctx, config) {
   const db = openDocsDatabase(dbPath)
   const docs = createDocsService(db, dbPath)
   async function readCaseDocument(id,claimed,signal) {
+    if(governance.managed(id))await governance.authorize(id,'view',signal)
     if(process.env.JUSCITE_TEAM_MODE!=='1')return docs.getDocument(id)
     const row=db.prepare("SELECT case_id,revision FROM documents WHERE id=? AND deleted_at=''").get(id)
     if (!row?.case_id || claimed.some(value=>value && value!==row.case_id)) throw docsError('文书不存在',404)
@@ -2143,8 +2147,8 @@ export function apply(ctx, config) {
             + ` · ${document.source === 'render' ? '渲染入库' : '手写'} · id=${document.id}`).join('\n')}`,
       }],
     },
-    execute(args) {
-      const documents = docs.listDocuments(args ?? {})
+    async execute(args,exec) {
+      const documents = await visibleDocuments(args ?? {},exec?.signal)
       return Promise.resolve({ documents, count: documents.length })
     },
     presentCall: () => ({ card: 'generic', title: '文书库', kind: 'read' }),
@@ -2232,7 +2236,7 @@ export function apply(ctx, config) {
       const id = str(args?.id)
       if (id === '') throw new Error('缺少文书 id')
       const { id: _ignored, ...patch } = args ?? {}
-      return Promise.resolve({ document: docs.updateDocument(id, patch) })
+      return updateGoverned(id,patch).then(document=>({document}))
     },
     presentCall: () => ({ card: 'generic', title: '修改文书', kind: 'other' }),
   }))
@@ -2690,13 +2694,14 @@ export function apply(ctx, config) {
     requestBody: 'buffered',
     fetch: async (request) => {
       try {
+        await governance.protect(path,request)
         return await handler(request)
       } catch (error) {
         const status = Number(error?.docsStatus) || 400
         // P02-W01：可带 error.code（如 template_changed，409 原样透传）与
         // error.reasonCode（400 时宿主按合同闭集归一 code，自定义命名错误经
         // reason_code 字段透传），不换 { ok:false, error } 协议。
-        return json({ ok: false, error: error instanceof Error ? error.message : String(error), ...(error?.code ? { code: String(error.code) } : {}), ...(error?.reasonCode ? { reason_code: String(error.reasonCode) } : {}) }, status)
+        return json({ ok: false, ...(error?.approvalStatus?{approvalStatus:error.approvalStatus,approvalMessage:error.message}:{}), error: error instanceof Error ? error.message : String(error), ...(error?.code ? { code: String(error.code) } : {}), ...(error?.reasonCode ? { reason_code: String(error.reasonCode) } : {}) }, status)
       }
     },
   }), `juscite-docs: /api/juscite-docs${path}`)
@@ -2713,6 +2718,31 @@ export function apply(ctx, config) {
   registerDocTools(ctx)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })
+  const governance=mountGovernance(ctx,{db,docs,apiRoute,businessRequest,lockState:docxService.lockState})
+  mountApprovals(ctx,{db,docs,apiRoute,governance})
+  mountPublicApprovals(ctx,{db,docs,apiRoute,governance})
+  async function visibleDocuments(input,signal){
+    const found=[]
+    for(const row of docs.listDocuments(input)){
+      if(governance.managed(row.id)){
+        try{await governance.authorize(row.id,'view',signal)}
+        catch(e){if(e.code==='no_permission')continue;throw e}
+      }
+      found.push(row)
+    }
+    return found
+  }
+  async function updateGoverned(id,patch,signal){
+    if(governance.team()||governance.managed(id)){
+      const a=await governance.authorize(id,'edit',signal)
+      if(governance.role(id,a)!=='owner'){
+        if(!Number.isSafeInteger(patch.expected_revision)||Object.keys(patch).some(k=>!['content','title','expected_revision','note'].includes(k)))throw docsError('成员须指定版本且仅可修改正文或标题',403)
+      }
+      if([patch.case_id,patch.caseId].some(value=>value!==undefined&&value!==docs.getDocument(id).case_id))throw docsError('请先完成文书权限迁移',403)
+      governance.unlocked(id)
+    }
+    return docs.updateDocument(id,patch)
+  }
   apiRoute('/citations/verify',['POST'],async request=>{
     const input=await request.json()
     const call=(path,body)=>businessRequest('/v1/dsh/plugin-api/api/'+path,body,request.headers,request.signal)
@@ -2841,7 +2871,7 @@ export function apply(ctx, config) {
   const exchanges = createExchangesService({ db, docs, docx: docxService, adapter: exchangesAdapter })
   const clauseHistory = createClauseHistoryService({ db, docx: docxService })
   const markup = createMarkupService({ db, docs, docx: docxService })
-  if (ctx.connection.bindSharedDocuments) ctx.effect(() => registerShareDocuments(ctx.connection, { db, docs, docx: docxService, createMarkupService }))
+  if (ctx.connection.bindSharedDocuments) ctx.effect(() => registerShareDocuments(ctx.connection, { db, docs, docx: docxService, createMarkupService, verifyShare:governance.verifyShare }))
   const proposalsRegistry = mountProposalsService(ctx, { db, docs, docx: docxService, apiRoute, json })
   apiRoute('/exchanges-prepare', ['POST'], async request => json(exchanges.prepareDownload(await request.json())))
   apiRoute('/exchanges-sent', ['POST'], async request => json(exchanges.registerSent(await request.json())))
@@ -3068,14 +3098,19 @@ export function apply(ctx, config) {
     return json({ ok: true, ...docs.evidenceList(body.case_name, body.items, body.options) })
   })
 
-  apiRoute('/state', ['GET', 'HEAD'], async () => json({
+  apiRoute('/state', ['GET', 'HEAD'], async () => {
+    const documents=await visibleDocuments({limit:20})
+    const ids=JSON.stringify(documents.map(d=>d.id))
+    return json({
+    approvals:db.prepare("SELECT count(*) n FROM approval_instances WHERE state='pending' AND document_id IN (SELECT value FROM json_each(?))").get(ids).n,
+    governance:db.prepare("SELECT count(DISTINCT document_id) n FROM document_members WHERE document_id IN (SELECT value FROM json_each(?))").get(ids).n,
     ok: true,
     templates: docs.listTemplates(),
     renders: docs.listRenders({ limit: 20 }),
-    documents: docs.listDocuments({ limit: 20 }),
+    documents,
     stats: docs.stats(),
     exportDir: docs.exportRoot(),
-  }))
+  })})
   apiRoute('/templates/create', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
     return json({ ok: true, template: docs.createTemplate(body) })
@@ -3096,7 +3131,7 @@ export function apply(ctx, config) {
   })
   apiRoute('/documents', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
-    const documents = docs.listDocuments({
+    const documents = await visibleDocuments({
       query: url.searchParams.get('query') ?? url.searchParams.get('q') ?? '',
       caseId: url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '',
       limit: url.searchParams.get('limit') ?? undefined,
@@ -3165,7 +3200,7 @@ export function apply(ctx, config) {
   })
   apiRoute('/documents/update', ['POST'], async (request) => {
     const { id, ...patch } = (await request.json()) ?? {}
-    return json({ ok: true, document: docs.updateDocument(id, patch) })
+    return json({ ok: true, document: await updateGoverned(id,patch,request.signal) })
   })
   apiRoute('/documents/delete', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}

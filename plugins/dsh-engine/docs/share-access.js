@@ -1,20 +1,23 @@
 // Process-local owner binding. No HTTP route takes document paths or a caller identity.
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status})}
 
-export function registerShareDocuments(connection,{db,docs,docx,createMarkupService}) {
-  function inspect(id) {
+export function registerShareDocuments(connection,{db,docs,docx,createMarkupService,verifyShare}) {
+  function inspect(id,grant) {
     const doc=docs.getDocument(id)
+    if(verifyShare){
+      try{verifyShare(doc,grant)}catch(e){if(e.code==='no_permission')fail('share_document_unavailable',404);throw e}
+    }
     if(doc.deleted_at||!doc.attachment_path)fail('share_document_unavailable',404)
     return {id:doc.id,caseId:doc.case_id||null,revision:doc.revision,title:doc.title,locked:docx.lockState(doc.id).locked}
   }
   async function execute(id,input,authorizeWrite,signal){
-    const current=inspect(id)
-    const {author,role,caseId}=authorizeWrite()
+    const grant=authorizeWrite(),current=inspect(id,grant)
+    const {author,role,caseId}=grant
     if(current.caseId!==caseId)fail('share_scope_changed',403)
     const exec={signal,authorizeWrite(){
       signal?.throwIfAborted()
       const latest=authorizeWrite()
-      if(latest.role!==role||inspect(id).caseId!==latest.caseId)fail('share_scope_changed',403)
+      if(latest.role!==role||inspect(id,latest).caseId!==latest.caseId)fail('share_scope_changed',403)
     }}
     const markup=createMarkupService({db,docs,docx:{...docx,save:payload=>docx.save(payload,exec)}})
     const {action,baseRevision}=input

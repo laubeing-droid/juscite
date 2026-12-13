@@ -124,7 +124,7 @@ const shareSecret=()=>randomBytes(32).toString('base64url')
 const roles=['viewer','suggestor','editor']
 const objectKey=row=>({kind:row.kind,resourceId:row.resourceId})
 
-export function createGuestAccessService(ports,{threadRead,dataDir,resolveInside,enabled,documents,readCaseRow}){
+export function createGuestAccessService(ports,{threadRead,dataDir,resolveInside,enabled,documents,readCaseRow,organization}){
   const {schema,get,all,run,member,resource,roleFor,fail,required,audit,transaction}=ports
   const snapshots=createSessionSnapshotService({threadRead})
   function tables(){
@@ -137,7 +137,10 @@ export function createGuestAccessService(ports,{threadRead,dataDir,resolveInside
         UPDATE guest_grants SET status='revoked',credential=NULL,invitation=NULL WHERE issuer=NEW.id;
       END;`)
   }
-  function owned(actor,row){
+  const binding=(actor,row,caseId,issuing=false)=>({
+    org:organization?.(),issuer:actor.id,caseId,issuing,id:row.id,principalId:row.principalId,role:row.role,expiresAt:row.expiresAt,
+  })
+  function owned(actor,row,issuing=false){
     const parent=resource(row.kind==='attachment'?{kind:'case',resourceId:row.caseId}:row)
     if(roleFor(actor,parent)!=='owner'||!ports.allowed(actor,'export',parent))fail('share_not_owned',403)
     if(row.kind==='attachment')return readCaseRow(actor,parent.resourceId,'export').id
@@ -147,7 +150,7 @@ export function createGuestAccessService(ports,{threadRead,dataDir,resolveInside
       const chat=threadRead.getThread(row.resourceId)
       if(!chat||chat.status==='archived'||(chat.case_id||null)!==caseId)fail('share_thread_unavailable',404)
     }else if(row.kind==='document'){
-      if(documents().inspect(row.resourceId).caseId!==caseId)fail('share_document_unavailable',404)
+      if(documents().inspect(row.resourceId,binding(actor,row,caseId,issuing)).caseId!==caseId)fail('share_document_unavailable',404)
     }else fail('share_kind_denied',403)
     return caseId
   }
@@ -171,7 +174,7 @@ export function createGuestAccessService(ports,{threadRead,dataDir,resolveInside
     }
     if(input.action==='issue'){
       if(!enabled())fail('share_local_only',409)
-      const caseId=owned(actor,input)
+      const caseId=owned(actor,input,true)
       if(!roles.includes(input.role)||!Number.isSafeInteger(input.expiresAt)||input.expiresAt<=Date.now())fail('share_invite_invalid')
       const {kind,resourceId,role,expiresAt}=input
       let selection=null,version=null
@@ -223,7 +226,7 @@ export function createGuestAccessService(ports,{threadRead,dataDir,resolveInside
       const result=await documents().execute(row.resourceId,input,()=>{
       const latest=verify(token)
       if(latest.generation!==row.generation)fail('share_scope_changed',403)
-      return {author:'协作者 '+row.principalId,role:latest.role,caseId:latest.caseId}
+      return {...binding(member(latest.issuer),latest,latest.caseId),author:'协作者 '+row.principalId}
       },signal)
       return {...result,role:row.role}
     }
@@ -382,7 +385,7 @@ export function mountExchange(ctx,{team,access,privacyService,intake,dataDir,res
   }
   ctx.effect(()=>()=>download?.close())
   team.extend(ports=>{
-    const options={threadRead:ctx.threadRead,resolveInside,dataDir,enabled,readCaseRow:(actor,id,purpose)=>ctx.connection.shareCase({principalId:actor.id,organizationId:team.config().organizationId},id,purpose),
+    const options={threadRead:ctx.threadRead,resolveInside,dataDir,enabled,organization:()=>team.config().organizationId,readCaseRow:(actor,id,purpose)=>ctx.connection.shareCase({principalId:actor.id,organizationId:team.config().organizationId},id,purpose),
       documents:()=>ctx.connection.sharedDocuments()??ports.fail('share_docs_unavailable',503)}
     guest=createGuestAccessService(ports,options)
     return {

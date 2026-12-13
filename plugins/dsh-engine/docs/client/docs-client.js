@@ -1,3 +1,4 @@
+  import { ApprovalReviewPage } from './approval-review.js'
   import { CaseBriefCard } from '../../legal/client/casebrief-card.js'
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
   // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；channel 白名单配置 + DOMPurify 3.5.1 固定模块）。
@@ -2259,6 +2260,7 @@
       showPlaybooks && h(PlaybookPage, { key: 'playbooks-page' }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
+          h(ApprovalReviewPage,{key:current?current.id+'@'+current.revision:caseId,api,current,dirty}),
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
             if (dirtyRef.current) await save()
             if (!onAskAgent) throw new Error('当前工作台尚未接入文书对话')

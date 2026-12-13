@@ -461,9 +461,21 @@ const memberCaseWrites = new Set([
   '/walls/set', '/walls/remove', '/walls/break-glass', '/walls/revoke', '/walls/scan', '/walls/decide', '/walls/declare',
 ]);
 
+const memberDocReads = new Set([
+  '/documents/get','/approvals/flows','/approvals/instances','/approvals/instances/logs','/approvals/rules','/approvals/requests',
+  '/governance/members','/governance/log',
+]);
+const memberDocWrites = new Set([
+  '/documents/update','/approvals/flows','/approvals/instances/create','/approvals/instances/decide','/approvals/rules',
+  '/approvals/rules/evaluate','/approvals/requests/create','/governance/members/grant','/governance/members/revoke',
+]);
 export function teamMemberCaseRoute(method: string | undefined, path: string): boolean {
   if (process.env.JUSCITE_TEAM_MODE !== '1') return false;
-  if (method === 'GET' && path === '/v1/dsh/plugin-api/api/juscite-docs/documents/get') return true;
+  const docsPrefix = '/v1/dsh/plugin-api/api/juscite-docs';
+  if (path.startsWith(docsPrefix)) {
+    const route = path.slice(docsPrefix.length);
+    return method === 'GET' ? memberDocReads.has(route) : method === 'POST' && memberDocWrites.has(route);
+  }
   const prefix = '/v1/dsh/plugin-api/api/juscite-cases';
   if (!path.startsWith(prefix)) return false;
   const route = path.slice(prefix.length);
@@ -484,7 +496,8 @@ export function shareDelegateFor(
   ]);
   return async (request, url) => {
     const path = url.pathname;
-    const interview = path === '/share/questionnaire';
+    const approval = path === '/share/approval';
+    const interview = path === '/share/questionnaire' || approval;
     const intake = /^\/share\/intake\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(path);
     const expected = intake ? 'POST' : interview ? request.method==='GET'?'GET':'POST' : routes.get(path) ?? (/^\/share\/download\/[A-Za-z0-9_-]{43}$/.test(path) ? 'GET' : undefined);
     if (!expected) return undefined;
@@ -501,14 +514,14 @@ export function shareDelegateFor(
       const limit=questionnaireLimits.get(peer) || {at:now,count:0};
       if (++limit.count>180 || questionnaireLimits.size>10000) return fail(429,'share_rate_limit');
       questionnaireLimits.set(peer,limit);
-      const route=resolveShare('/api/juscite-cases/interviews/'+(intake?'sms/callback':'guest'));
+      const route=resolveShare(approval ? '/api/juscite-docs/public-approvals/'+(expected==='GET'?'view':'decide') : '/api/juscite-cases/interviews/'+(intake?'sms/callback':'guest'));
       if (!route) return fail(503,'interview_unavailable');
       const headers=new Headers();
-      for (const key of intake ? ['content-type','x-juscite-timestamp','x-juscite-signature','x-slack-signature','x-slack-request-timestamp','x-twilio-signature','authorization'] : ['content-type','x-interview-token']) {
+      for (const key of approval ? ['content-type','x-review-token'] : intake ? ['content-type','x-juscite-timestamp','x-juscite-signature','x-slack-signature','x-slack-request-timestamp','x-twilio-signature','authorization'] : ['content-type','x-interview-token']) {
         const value=request.headers[key];
         if(typeof value==='string') headers.set(key,value);
       }
-      const bytes=expected==='POST'?await readBodyWithPolicy(request,{maxBytes:1048576,idleTimeoutMs:15000,allowTransferEncoding:false}):undefined;
+      const bytes=expected==='POST'?await readBodyWithPolicy(request,{maxBytes:approval ? 16384 : 1048576,idleTimeoutMs:15000,allowTransferEncoding:false}):undefined;
       const response=await route.fetch(new Request('http://127.0.0.1'+path,{method:expected,headers,body:bytes?new Uint8Array(bytes):undefined}));
       return response instanceof Response ? response : fail(503,'interview_unavailable');
     }
