@@ -34,6 +34,9 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SlotOutlet } from '../../slots/SlotOutlet'
+
+export type DraftBridge = (threadId: string, input: string, attachmentIds: string[]) =>
+  Promise<(receipt: { threadId: string; turnId: string; messageId: string }) => Promise<void>>
 import type { ModelProviderModelGroup } from '@shared/ds-gui-api'
 import type { WorkspaceEntry } from '@shared/workspace-file'
 import type { AttachmentReference } from '../../agent/types'
@@ -148,6 +151,9 @@ type Props = {
   quotedRefs?: ComposerQuotedRef[]
   onOpenQuotePicker?: () => void
   onRemoveQuotedRef?: (index: number) => void
+  draftKey?: string
+  restoreDraftResources?: (ids: string[]) => void
+  draftBridge?: { current: DraftBridge | null }
   onSend: () => void
   onInterrupt: (options?: { discard?: boolean }) => void
   onInterruptAndSend?: () => void
@@ -605,6 +611,9 @@ export function FloatingComposer({
   quotedRefs = [],
   onOpenQuotePicker,
   onRemoveQuotedRef,
+  draftKey,
+  restoreDraftResources,
+  draftBridge,
   onSend,
   onInterrupt,
   onInterruptAndSend,
@@ -2098,6 +2107,10 @@ export function FloatingComposer({
                   input,
                   getText: () => draft.textareaRef.current?.value ?? '',
                   replaceIfUnchanged,
+                  draftBridge,
+                  draftKey,
+                  restoreDraftResources,
+                  resourceIds: attachments.map(item => item.id),
                   inputActions: {
                     captureInsertion: captureVoiceInsertion,
                     insertText: insertVoiceText

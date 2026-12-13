@@ -798,7 +798,7 @@ export function apply(ctx, config = {}) {
     },
   })
   mountVoiceRoutes(ctx, { dataDir, video: config.video })
-  mountComposerRefineRoutes(ctx, {dataDir})
+  mountComposerRefineRoutes(ctx, {dataDir,defineTool})
   mountElectronicDataRoutes(ctx, { dataDir })
   // P01-W03 材料批处理作业：ocrRunner= intake-document 现本机 OCR 链（PDF 逐页 + 图片整件），
   // extractDetailed = P01-W01 extractFileDetailed；C005 采样落 workspace 自己的 duration.db

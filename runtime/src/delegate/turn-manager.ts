@@ -122,6 +122,7 @@ export class TurnManager {
   startTurn(threadId: string, params: StartTurnParams, options: StartTurnOptions = {}): StartTurnResponse {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    if (thread.status === 'archived') throw new RuntimeApiError('conflict', 'restore the archived thread before sending a message', 409);
     if (!params.prompt || typeof params.prompt !== 'string') {
       throw new RuntimeApiError('validation_error', 'prompt is required', 400);
     }

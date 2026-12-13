@@ -24,6 +24,7 @@
     "profile.js",
     "composer-refine.js",
     "sessions.js",
+    "session-library.js",
     "profile-preferences.js",
     "access.js",
     "commands.js",

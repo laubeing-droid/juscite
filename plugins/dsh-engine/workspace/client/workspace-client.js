@@ -1,5 +1,6 @@
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
+import { SessionLibrary } from './session-library.js'
 import { ComposerActivity, DraftList } from './composer.js'
 import { registerVideoPage } from './video-client.js'
 import { ConversationBranches } from './ConversationBranches.tsx'
@@ -1587,7 +1588,7 @@ import { Recording } from './voice/audio.ts'
     registerVideoPage(ctx)
     registerResearchPage(ctx,{LawReviewPanel,ProvisionalStream})
     ctx.slots.register({name:'conversation.input.activity',id:'juscite-workspace-composer',scope:'session',order:1},
-      props => props.threadId && props.getText ? h(ComposerActivity,{...props,key:props.threadId,call:composerRequest}) : null)
+      props => (props.draftKey||props.threadId) && props.getText ? h(ComposerActivity,{...props,threadId:props.draftKey||props.threadId,key:props.draftKey||props.threadId,call:composerRequest}) : null)
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))
@@ -1595,6 +1596,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-compliance',id:'workspace-compliance',scope:'application',category:'materials',label:'数据合规审查',order:6},props=>h(CompliancePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'case-intake',id:'case-intake',scope:'application',category:'cases',label:'智能录入建档',order:-5},props=>h(IntakePage,props))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-sessions',id:'workspace-sessions',scope:'application',category:'desktop',label:'会话管理',order:6},props=>h(SessionLibrary,{...props,request:homeRequest}))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-branches', id: 'workspace-branches', scope: 'application', category: 'desktop', label: '分支画布', order: 7 }, props => h(ConversationBranches, { key: props.activeThreadId, activeThreadId: props.activeThreadId, onSelectThread: props.onSelectThread }))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-home',id:'workspace-home',scope:'application',category:'desktop',label:'工作台首页',order:-10},props=>h(HomePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-backup',id:'workspace-backup',scope:'application',category:'desktop',settingsTab:true,label:'备份与恢复',order:30},props=>h(BackupPage,props))

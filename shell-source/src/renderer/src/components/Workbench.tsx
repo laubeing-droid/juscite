@@ -29,7 +29,7 @@ import {
 import { Sidebar } from './chat/Sidebar'
 import { WorkbenchTopBar, type RightPanelMode } from './chat/WorkbenchTopBar'
 import { MessageTimeline } from './chat/MessageTimeline'
-import { FloatingComposer, type ComposerFileReference } from './chat/FloatingComposer'
+import { FloatingComposer, type ComposerFileReference, type DraftBridge } from './chat/FloatingComposer'
 import { QuotePickerDialog } from './chat/QuotePickerDialog'
 import {
   wireQuotedRefs,
@@ -223,6 +223,23 @@ function base64ToFile(dataBase64: string, name: string, mimeType: string): File 
   return new File([bytes], name || 'image', { type: mimeType })
 }
 
+function useComposerItems<T>(key: string) {
+  const [items, setItems] = useState(() => new Map<string, T[]>())
+  const empty = useMemo<T[]>(() => [], [])
+  const set = useCallback((change: T[] | ((old: T[]) => T[])) => {
+    setItems(previous => {
+      const current = previous.get(key) ?? empty
+      const value = typeof change === 'function' ? change(current) : change
+      if (current === value || (!current.length && !value.length)) return previous
+      const next = new Map(previous)
+      if (value.length) next.set(key, value)
+      else next.delete(key)
+      return next
+    })
+  }, [key, empty])
+  return [items.get(key) ?? empty, set] as const
+}
+
 export function Workbench(): ReactElement {
   const { t } = useTranslation('common')
   const {
@@ -345,7 +362,7 @@ export function Workbench(): ReactElement {
     }))
   )
   const [inputs, setInputs] = useState<Map<string, string>>(() => new Map())
-  const inputKey = activeThreadId ?? ''
+  const inputKey = activeThreadId ?? ('new:' + (workspaceRoot ?? ''))
   const input = inputs.get(inputKey) ?? ''
   const setInput = useCallback((value: string | ((current: string) => string)) => {
     setInputs(previous => {
@@ -375,7 +392,7 @@ export function Workbench(): ReactElement {
     useState<ComposerReasoningEffort>('high')
   const [runtimeInfo, setRuntimeInfo] = useState<CoreRuntimeInfoJson | null>(null)
   const [runtimeSkills, setRuntimeSkills] = useState<CoreRuntimeSkillJson[]>([])
-  const [composerAttachments, setComposerAttachments] = useState<AttachmentReference[]>([])
+  const [composerAttachments, setComposerAttachments] = useComposerItems<AttachmentReference>(inputKey)
   const composerAttachmentsRef = useRef<AttachmentReference[]>([])
 
   useEffect(() => {
@@ -392,8 +409,8 @@ export function Workbench(): ReactElement {
     }
   }, [])
   const legalResearch = useLegalResearch()
-  const [composerFileReferences, setComposerFileReferences] = useState<ComposerFileReference[]>([])
-  const [composerQuotedRefs, setComposerQuotedRefs] = useState<ComposerQuotedRef[]>([])
+  const [composerFileReferences, setComposerFileReferences] = useComposerItems<ComposerFileReference>(inputKey)
+  const [composerQuotedRefs, setComposerQuotedRefs] = useComposerItems<ComposerQuotedRef>(inputKey)
   const [quotePickerOpen, setQuotePickerOpen] = useState(false)
   const [attachmentUploadBusy, setAttachmentUploadBusy] = useState(false)
   const [attachmentUploadError, setAttachmentUploadError] = useState<string | null>(null)
@@ -1096,6 +1113,8 @@ export function Workbench(): ReactElement {
     }, 0)
   }
 
+  const draftBridge = useRef<DraftBridge | null>(null)
+  const sendingDrafts = useRef(new Set<string>())
   const handleSendAsync = async (): Promise<void> => {
     const v = input.trim()
     const attachments = route === 'chat' ? composerAttachments : []
@@ -1175,22 +1194,6 @@ export function Workbench(): ReactElement {
     if (planCommand) {
       setInput('')
       void handleGuiPlanCommand(planCommand.kind === 'create' ? planCommand.request : undefined)
-      return
-    }
-    if (route === 'chat' && mode === 'plan') {
-      const prepared = await prepareChatMessage()
-      if (!prepared) return
-      setInput('')
-      setSelectedComposerSkill(null)
-      clearComposerAttachments()
-      clearComposerFileReferences()
-      clearComposerQuotedRefs()
-      void sendPlanTurn(prepared.text, {
-        ...(prepared.displayText ? { displayText: prepared.displayText } : {}),
-        ...(reasoningEffort ? { reasoningEffort } : {}),
-        ...(attachmentIds.length ? { attachmentIds, attachments } : {}),
-        ...(quoted.length ? { quoted } : {})
-      })
       return
     }
     if (route === 'claw') {
@@ -1282,23 +1285,43 @@ export function Workbench(): ReactElement {
       })()
       return
     }
-    const prepared = await prepareChatMessage()
-    if (!prepared) return
-    setInput('')
-    setSelectedComposerSkill(null)
-    clearComposerAttachments()
-    clearComposerFileReferences()
-    clearComposerQuotedRefs()
-    void sendMessage(prepared.text, mode === 'plan' ? 'plan' : 'agent', {
-      ...(prepared.displayText ? { displayText: prepared.displayText } : {}),
-      ...(reasoningEffort ? { reasoningEffort } : {}),
-      ...(attachmentIds.length ? { attachmentIds, attachments } : {}),
-      ...(quoted.length ? { quoted } : {})
-    })
-  }
-
-  const clearComposerQuotedRefs = (): void => {
-    setComposerQuotedRefs([])
+    if (sendingDrafts.current.has(inputKey)) return
+    sendingDrafts.current.add(inputKey)
+    try {
+      const prepared = await prepareChatMessage()
+      if (!prepared) return
+      const ticket = draftBridge.current
+        ? await draftBridge.current(inputKey, input, attachmentIds) : undefined
+      if (activeThreadId !== useChatStore.getState().activeThreadId && activeThreadId) return
+      let receipt: { threadId: string; turnId: string; messageId: string } | undefined
+      const overrides = {
+        ...(prepared.displayText ? { displayText: prepared.displayText } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(attachmentIds.length ? { attachmentIds, attachments } : {}),
+        ...(quoted.length ? { quoted } : {}),
+        expectedThreadId: activeThreadId ?? undefined,
+        onAccepted: (value: NonNullable<typeof receipt>) => { receipt = value }
+      }
+      const sent = mode === 'plan'
+        ? await sendPlanTurn(prepared.text, overrides)
+        : await sendMessage(prepared.text, 'agent', overrides)
+      if (!sent && !receipt) return
+      if (ticket && !receipt) {
+        setError('缺少接收凭据，已保留草稿。请核对消息后再操作。')
+        return
+      }
+      if (ticket && receipt) await ticket(receipt)
+      setInput(current => current === input ? '' : current)
+      setSelectedComposerSkill(current => current === selectedComposerSkill ? null : current)
+      setComposerAttachments(current => current.filter(item => !composerAttachments.includes(item)))
+      for (const attachment of composerAttachments) if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+      setComposerFileReferences(current => current === composerFileReferences ? [] : current)
+      setComposerQuotedRefs(current => current === composerQuotedRefs ? [] : current)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      sendingDrafts.current.delete(inputKey)
+    }
   }
 
   const openThread = (id: string): void => {
@@ -1988,6 +2011,9 @@ export function Workbench(): ReactElement {
                 onComposerReasoningEffortChange={
                   route === 'chat' || route === 'claw' ? setComposerReasoningEffort : undefined
                 }
+                draftKey={inputKey}
+                restoreDraftResources={ids => setComposerAttachments(current => current.length ? current : ids.map(id => ({ id })))}
+                draftBridge={draftBridge}
                 onSend={handleSend}
                 attachments={composerAttachments}
                 attachmentUploadEnabled={attachmentUploadEnabled}

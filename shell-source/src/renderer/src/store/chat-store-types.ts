@@ -70,6 +70,8 @@ export type GuiPlanMessageContext = {
 }
 
 export type SendMessageOverrides = {
+  expectedThreadId?: string
+  onAccepted?: (value: { threadId: string; turnId: string; messageId: string }) => void
   queued?: QueuedUserMessage
   model?: string
   modelLabel?: string

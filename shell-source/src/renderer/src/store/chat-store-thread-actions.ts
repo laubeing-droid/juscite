@@ -446,6 +446,7 @@ export function createThreadActions(
     const quoted =
       queued?.quoted ?? overrides?.quoted?.filter((ref) => ref.text.trim().length > 0) ?? []
     let activeThreadId = get().activeThreadId
+    if (overrides?.expectedThreadId && overrides.expectedThreadId !== activeThreadId) return false
     const displayText = queued?.displayText ?? overrides?.displayText?.trim() ?? trimmedText
     const userDisplayText = displayText !== trimmedText ? displayText : undefined
     const generatedTitle = deriveThreadTitleFromPrompt(displayText)
@@ -617,6 +618,7 @@ export function createThreadActions(
         // POST 以 clientRequestId 幂等返回原接纳记录）
         ...(threadBusyAtSend ? { queue: true, clientRequestId: `q-${now}-${Math.random().toString(36).slice(2, 10)}` } : {})
       })
+      if (userMessageItemId && turnId) overrides?.onAccepted?.({ threadId: activeThreadId, turnId, messageId: userMessageItemId })
       // Mirror the composer model selection against the runtime's stable
       // user_message item id so the badge survives page refresh / thread
       // re-selection. The runtime itself doesn't persist per-turn metadata.

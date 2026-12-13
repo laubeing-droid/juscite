@@ -23,3 +23,6 @@
 ## P13-W14 草稿版本与作用域
 
 doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0。对照 apps/buddy/service/src/chat/ComposerDraftService.ts 的 scope 和提交事件，以及 apps/buddy/service/src/storage/commitComposerDraft.ts 的 expectedRevision 冲突处理。合成为 workspace/sessions.js 按 threadId 的 SQLite 条件提交，不引入原存储或消息库。许可全文沿用本目录 LICENSE.txt。
+
+## P13-W01 · 会话与引用
+同上 doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0，保留 LICENSE.txt。对照 apps/buddy/service/src/conversations 下的 SessionReferenceAccess、ReferenceSnapshotAccess、searchConversationHistory、ConversationCleanupService、SessionReferenceService 及 ComposerDraftService 与 commitComposerDraft，适配 Runtime 的 thread、turn 和 item 及 workspace 的 SQLite 草稿。沿用分支画布现有布局及连接实现，原生指针事件实现平移。

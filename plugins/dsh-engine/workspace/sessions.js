@@ -1,11 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { createSessionLibrary, fail } from './session-library.js'
 import { privacyRequestOwner } from './privacy.js'
 
-export function fail(code, status = 400, detail) {
-  throw Object.assign(new Error(code), { code, status, detail })
-}
+export { fail }
 
 function id(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(value)) fail('session_invalid_id')
@@ -21,24 +20,30 @@ export function createSessionsService({ dataDir }) {
     CREATE TABLE IF NOT EXISTS question_refs (
     threadId TEXT, inputId TEXT, turnId TEXT, itemId TEXT, status TEXT, delivered INTEGER,
     PRIMARY KEY(threadId, inputId))`)
+  if (!db.prepare("PRAGMA table_info(drafts)").all().some(column => column.name==='resources'))
+    db.exec("ALTER TABLE drafts ADD COLUMN resources TEXT NOT NULL DEFAULT '[]'")
+  const library = createSessionLibrary(db)
   const read = db.prepare('SELECT * FROM drafts WHERE threadId=?')
-  const save = db.prepare(`INSERT INTO drafts VALUES(?,?,1,?)
-    ON CONFLICT(threadId) DO UPDATE SET text=excluded.text, updatedAt=excluded.updatedAt,
+  const save = db.prepare(`INSERT INTO drafts(threadId,text,revision,updatedAt,resources) VALUES(?,?,1,?,?)
+    ON CONFLICT(threadId) DO UPDATE SET text=excluded.text, updatedAt=excluded.updatedAt, resources=excluded.resources,
     revision=revision+1 WHERE revision=? RETURNING *`)
   const record = db.prepare(`INSERT INTO question_refs VALUES(?,?,?,?,?,?)
     ON CONFLICT(threadId,inputId) DO UPDATE SET status=excluded.status, delivered=max(delivered,excluded.delivered)`)
   const receipt = db.prepare('SELECT delivered FROM question_refs WHERE threadId=? AND inputId=?')
-  const get = key => read.get(id(key)) ?? { threadId:key, text:'', revision:0 }
+  const draftKey = key => typeof key==='string' && key.startsWith('new:') && key.length<=4096 ? key : id(key)
+  const get = key => read.get(draftKey(key)) ?? { threadId:key, text:'', revision:0 }
   return {
     close: () => db.close(),
+    perform:library.perform,
     listDrafts: key => key ? { draft:get(key) } : {
-      drafts:db.prepare("SELECT * FROM drafts WHERE text<>'' ORDER BY updatedAt DESC").all()
+      drafts:db.prepare("SELECT * FROM drafts WHERE text<>'' OR resources<>'[]' ORDER BY updatedAt DESC").all()
     },
-    saveDraft({threadId, text, revision}) {
-      id(threadId)
+    saveDraft({threadId, text, revision, resourceIds=[]}) {
+      if(!Array.isArray(resourceIds)||resourceIds.some(v=>typeof v!=='string'||!v))fail('invalid_draft_resources')
+      draftKey(threadId)
       if (typeof text !== 'string' || !Number.isSafeInteger(revision) || revision < 0) fail('invalid_draft')
       if (revision && !read.get(threadId)) fail('draft_conflict',409)
-      const draft = save.get(threadId,text,new Date().toISOString(),revision)
+      const draft = save.get(threadId,text,new Date().toISOString(),JSON.stringify(resourceIds),revision)
       if (!draft) fail('draft_conflict',409,{draft:get(threadId)})
       return {draft}
     },

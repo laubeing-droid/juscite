@@ -3708,3 +3708,6 @@ case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0）工作区�
 
 - A0551 / A0552 · response-schema/response-schema @ a3fcaaf5a08baf1fc1cbd1fca8898f11e1ec2e02（AGPL-3.0），lib/response-schema_doc/{integrations,webhooks}、workers/webhook_worker.ex。核对 provider、事件、HMAC 与投递生命周期，独立编写 workspace/integrations.js、webhooks.js 及目录，来源详情及原许可随 workspace/assets 打包。
 - A0655 · agentor-ref 3.0.6 的 messaging-BN7xedfa.js、webhooks-C4jtPQxR.js 仅观察交互行为，未移植其程序、图标或依赖。workspace/client/integrations-client.js 使用宿主 React 和同一注册表。未接入厂商服务或其他模型。
+
+## P13-W01 · 会话管理与引用
+doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0，路径、许可及适配说明见 workspace/upstream/doc-bridge/{SOURCE.md,LICENSE.txt}。session-library.js、sessions.js、composer-refine.js 与客户端、运行时和壳接线沿已有数据层实现。doc-worker 未见准许复制的许可，不复制其源码；游标、标签、范围与列表检索依据验收行为独立实现。发布或联网部署前复核 AGPL 义务。

@@ -1215,9 +1215,15 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     }
     // #165 S4.1 ③：阻断仍有待执行工作的换案——strict running 或 FIFO pending
     // 在场时案件改绑具名 409（跨案用新空对话与新范围；办案线程只允许同案上下文）
+    if (body?.expectedStatus !== undefined) {
+      const latest = store.getThread(m.params.id!)
+      if (latest?.status !== body.expectedStatus || (latest?.case_id ?? '') !== body.expectedCaseId)
+        throw new RuntimeApiError('conflict', 'thread changed before archive or restore', 409)
+    }
     const caseChange = body?.caseId !== undefined;
-    if (caseChange) {
+    if (caseChange || body?.status === 'archived') {
       const busy = store.runningTurnOfThread(m.params.id!) || store.pendingTurnsOfThread(m.params.id!).length > 0;
+      if (busy && body?.status === 'archived') throw new RuntimeApiError('turn_in_progress', 'cannot archive a running or queued thread', 409)
       if (busy) {
         throw new RuntimeApiError('turn_in_progress', `thread ${m.params.id} has active or queued turns - case rebinding is blocked until they finish (use a new conversation for another case)`, 409);
       }
@@ -1239,6 +1245,11 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
 
   router.delete('/v1/threads/:id', (_req, m) => {
     if (!store.getThread(m.params.id!)) throw { code: 'not_found', message: 'thread not found' } as any;
+    if (m.query.get('archivedOnly') === '1') {
+      const latest = store.getThread(m.params.id!)
+      if (latest?.status !== 'archived' || (latest.case_id ?? '') !== m.query.get('caseId'))
+        throw new RuntimeApiError('conflict', 'thread changed before cleanup', 409)
+    }
     // #165 S4.1 ③：阻断仍有待执行工作的删除（strict running ∪ queued）
     const busy = store.runningTurnOfThread(m.params.id!) || store.pendingTurnsOfThread(m.params.id!).length > 0;
     if (busy) {

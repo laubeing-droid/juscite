@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { layoutConversationCanvas, type ConversationCanvasNode } from '../upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasLayout'
 import { conversationCanvasConnection } from '../upstream/doc-bridge/apps/buddy/src/modules/tasks/model/canvas/conversationCanvasConnections'
 
@@ -11,7 +11,6 @@ type Thread = {
   forkedFromThreadId?: string
 }
 
-const limit = 100
 const direction = 'vertical'
 const labels = { primary: '主线', fork: '分支', side: '旁支' }
 const control = { font: 'inherit', color: 'var(--ds-text)', background: 'var(--ds-surface-card)', border: '1px solid var(--ds-border)', borderRadius: 6, padding: '4px 8px' }
@@ -58,6 +57,8 @@ export function ConversationBranches({ activeThreadId, onSelectThread }: {
   activeThreadId: string | null
   onSelectThread: (id: string) => void
 }) {
+  const [limit, setLimit] = useState(100)
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null)
   const [result, setResult] = useState<{ threads: Thread[]; truncated: boolean }>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -81,7 +82,7 @@ export function ConversationBranches({ activeThreadId, onSelectThread }: {
         }
       })
     return () => { cancelled = true }
-  }, [activeThreadId, revision])
+  }, [activeThreadId, revision, limit])
 
   let tree: ReturnType<typeof currentTree> = null
   let treeError = ''
@@ -124,10 +125,27 @@ export function ConversationBranches({ activeThreadId, onSelectThread }: {
     {(error || treeError) && <div role="alert">{error || treeError}</div>}
     {!activeThreadId && <p>先打开一个会话。</p>}
     {activeThreadId && !result && !error && <p role="status">正在读取会话分支…</p>}
-    {result?.truncated && <p role="status">只显示最近 {limit} 条会话中的分支，可能还有未加载的节点。</p>}
+    {result?.truncated && <p role="status">只显示最近 {limit} 条会话中的分支，可能还有未加载的节点。<button type="button" style={control} onClick={() => setLimit(n => n + 500)}>再加载 500 条</button></p>}
     {tree?.incomplete && <p role="status">上级会话不在当前可见范围，画布从已确认的节点开始。</p>}
     {result && activeThreadId && !tree && !treeError && <p role="status">当前会话不在已加载的范围内。</p>}
-    {tree && <div style={{ overflow: 'auto', minHeight: 0 }}>
+    {tree && <div style={{ overflow: 'auto', minHeight: 0, touchAction: 'none', cursor: 'grab', userSelect: 'none' }}
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        const view = event.currentTarget
+        drag.current = { x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop, moved: false }
+      }}
+      onPointerMove={event => {
+        const start = drag.current
+        if (!start || !(event.buttons & 1)) return
+        const dx = start.x - event.clientX, dy = start.y - event.clientY
+        if (!start.moved && Math.abs(dx) + Math.abs(dy) < 4) return
+        const view = event.currentTarget
+        if (!start.moved) view.setPointerCapture(event.pointerId)
+        start.moved = true
+        view.scrollTo(start.left + dx, start.top + dy)
+      }}
+      onPointerCancel={() => { drag.current = null }}
+      onPointerUp={() => { drag.current = null }}>
       <svg width={width + 16} height={height + 16} aria-label="会话分支关系">
         <g transform="translate(8 8)">
           {nodes.map(node => {

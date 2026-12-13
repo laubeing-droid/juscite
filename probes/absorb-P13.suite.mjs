@@ -7687,3 +7687,137 @@ section('P13-W13','分块续传、逐件存档与解析状态',async()=>{
     await rig.close()
   }
 })
+
+section('P13-W01','案件会话、引用链、草稿凭据和清理回执',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {EventBus}=await import('../runtime/dist/server/events.js')
+  const {createHttpServer}=await import('../runtime/dist/server/http-server.js')
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace'})
+  const {store}=rig
+  const before=process.env.JUSCITE_RUNTIME_URL
+  let server
+  try{
+    const bus=new EventBus(store)
+    server=createHttpServer({config:{host:'127.0.0.1',port:0,dataDir:rig.root,insecure:false,token:process.env.JUSCITE_RUNTIME_TOKEN,startedAt:new Date()},
+      store,bus,attachmentStore:{get:async id=>({id,name:'合成资源.pdf'})},servedModel:'synthetic'})
+    await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
+    process.env.JUSCITE_RUNTIME_URL='http://127.0.0.1:'+server.address().port
+    const call=async(action,body={},status=200)=>{
+      const result=await rig.request('/sessions/'+action,{caseId:'alpha',...body})
+      assert.equal(result.status,status,action+' '+JSON.stringify(result.body).slice(0,240))
+      return result.body
+    }
+    const add=(threadId,n,text,extra={})=>store.createItem({id:threadId+n,threadId,turnId:'t'+threadId,
+      kind:'user_message',role:'user',status:'completed',text,createdAt:new Date().toISOString(),...extra})
+    for(const id of 'ABCDEFGHXY'){
+      store.createThread({id,title:'合成'+id,case_id:id==='X'?'beta':'alpha',status:'idle',mode:'agent'})
+      store.createTurn({id:'t'+id,thread_id:id,status:id==='Y'?'running':'completed'})
+      add(id,0,'合成检索'+id)
+    }
+    const a={threadId:'A'}
+    await call('metadata',{...a,pinned:true,tags:['待核'],revision:0})
+    await call('metadata',{...a,pinned:false,revision:0},409)
+    const page1=await call('list',{limit:3})
+    assert.equal(page1.threads[0].id,'A')
+    const page2=await call('list',{limit:3,cursor:page1.next})
+    const page3=await call('list',{limit:3,cursor:page2.next})
+    assert.deepEqual([...page1.threads,...page2.threads,...page3.threads].map(t=>t.id).sort(),[...'ABCDEFGHY'])
+    await call('list',{cursor:page1.next,tag:'待核'},409)
+    await call('metadata',{...a,tags:['需复核'],revision:1,scope:['r'],locked:true})
+    await call('metadata',{...a,scope:['r','q'],revision:2},409)
+    await call('list',{cursor:page1.next},409)
+    assert.equal((await call('list',{tag:'需复核'})).total,1)
+    const link=(threadId,targetId)=>call('link',{threadId,targetId})
+    const quote='甲乙😀丙'
+    for(let i=1;i<=5;i++)add('B',i,i===2?quote+'长'.repeat(9000):'上下文'+i)
+    for(let n=0;n<100;n++)add('C',n+1,n>=50?'翻页命中'+n:'结果之外',{attachmentIds:n===1?['r']:[]})
+    await link('A','B');await link('B','C');await link('C','A')
+    const found=[]
+    let offset=0
+    do{
+      const page=await call('search',{...a,query:'翻页命中',offset})
+      found.push(...page.hits.map(h=>h.messageId))
+      offset=page.nextOffset
+    }while(offset!=null)
+    assert.equal(new Set(found).size,50)
+    const resource=await call('search',{...a,query:'合成资源',kind:'resources'})
+    assert.equal(resource.hits.length,1)
+    assert.equal(resource.hits[0].kind,'resource_name_only')
+    assert.equal(resource.hits[0].text,'合成资源.pdf')
+    await call('link',{...a,targetId:'X'},404)
+    assert.deepEqual((await call('references',a)).threads.map(t=>t.id),['B','C'])
+    const search=()=>call('search',{...a,query:'合成 检索'})
+    assert.deepEqual((await search()).hits.map(h=>h.threadId),['B','C'])
+    const read={...a,targetId:'B',messageId:'B2'}
+    const hit=await call('read',read)
+    assert.equal(hit.context.length,5)
+    assert.equal(hit.nextOffset,1600)
+    add('B',6,'越界新消息')
+    await call('read',{...read,messageId:'B6'},404)
+    await call('read',{...a,targetId:'D',messageId:'D0'},403)
+    await link('C','D');await link('D','E');await link('E','F')
+    assert.equal((await call('references',a)).truncated,true)
+    await call('unlink',{threadId:'B',targetId:'C'})
+    await call('read',{...a,targetId:'C',messageId:'C0'},403)
+    assert.deepEqual((await search()).hits.map(h=>h.threadId),['B'])
+    for(const n of [1,2])add('A',n,'引文',{quoted:[{text:quote,sourceSeq:3,sourceThread:'B'}]})
+    const snapshots=(await call('snapshots',a)).snapshots
+    assert.equal(new Set(snapshots.map(v=>v.referenceId)).size,2)
+    const ref={...a,referenceId:snapshots[0].referenceId}
+    store.updateItem('B2',{text:'原文已改'})
+    const first=await call('snapshot',{...ref,length:3})
+    assert.equal(first.nextOffset,2)
+    assert.equal(first.text+(await call('snapshot',{...ref,offset:first.nextOffset})).text,quote)
+    await call('snapshot',{...ref,offset:3},400)
+    await call('snapshot',{...ref,sourceRevision:'wrong'},409)
+    await call('unlink',{...a,targetId:'B'})
+    await call('snapshot',ref,403)
+    const draft={...a,text:'未发',revision:0,resourceIds:['r']}
+    await call('drafts',draft)
+    await call('drafts',draft,409)
+    const sent={...a,revision:1,turnId:'tA',messageId:'A2'}
+    await call('sent',{...sent,turnId:'tB'},409)
+    assert.equal((await rig.request('/sessions/drafts?threadId=A')).body.draft.text,'未发')
+    assert.equal((await call('sent',sent)).cleared,true)
+    assert.equal((await call('sent',sent)).cleared,false)
+    await call('drafts',{...draft,text:'下一稿',revision:2})
+    assert.equal((await call('sent',{...sent,revision:3})).cleared,false)
+    assert.equal((await rig.request('/sessions/drafts?threadId=A')).body.draft.text,'下一稿')
+    add('A',3,'',{kind:'tool_result',toolName:'document_create',output:JSON.stringify({document:{id:'D1',revision:1}})})
+    add('A',4,'',{kind:'tool_result',toolName:'document_update',isError:true,output:JSON.stringify({document:{id:'D1',revision:2}})})
+    const timeline=await call('timeline',a)
+    assert.deepEqual(timeline.events.filter(row=>row.documentId).map(row=>row.revision),[1])
+    await call('archive',{threadId:'Y'},409)
+    await call('archive',a)
+    const {TurnManager}=await import('../runtime/dist/delegate/turn-manager.js')
+    const manager=new TurnManager(store,bus,{})
+    assert.throws(()=>manager.startTurn('A',{text:'归档中'}),/restore the archived thread/)
+    assert.equal(store.listTurnsOfThread('A').length,1)
+    assert.equal((await call('list',{view:'archived'})).total,1)
+    await call('restore',a)
+    assert.equal((await call('history',{query:'合成检索A'})).hits[0].messageId,'A0')
+    assert.ok((await call('timeline',a)).events.some(e=>e.action==='restore'))
+    for(const threadId of ['G','H'])await call('trash',{threadId})
+    const preview=await call('cleanup',{threadIds:['G','H','Y']})
+    assert.deepEqual(preview.results.map(r=>r.status),['pending','pending','blocked'])
+    assert.equal((await call('pending')).batch.batchId,preview.batchId)
+    assert.ok(store.getThread('G'))
+    const remove=store.deleteThread
+    store.deleteThread=id=>{if(id==='H')throw Error('synthetic io');return remove(id)}
+    const batch={batchId:preview.batchId,confirm:true}
+    const partial=await call('cleanup',{...batch,onlyThread:'G'})
+    assert.deepEqual(partial.results.map(r=>r.status),['deleted','pending','blocked'])
+    assert.ok(store.getThread('H'))
+    const result=await call('cleanup',batch)
+    assert.deepEqual(result.results.map(r=>r.status),['deleted','failed','blocked'])
+    store.deleteThread=remove
+    assert.deepEqual((await call('cleanup',{...batch,onlyFailed:true})).results.map(r=>r.status),['deleted','deleted','blocked'])
+    assert.ok(store.getThread('Y')&&!store.getThread('G')&&!store.getThread('H'))
+  }finally{
+    if(before===undefined)delete process.env.JUSCITE_RUNTIME_URL
+    else process.env.JUSCITE_RUNTIME_URL=before
+    if(server){server.closeAllConnections();await new Promise(r=>server.close(r))}
+    await rig.close()
+  }
+})

@@ -39,7 +39,7 @@ export function DraftList({call,openDraftThread,activeThreadId}) {
     drafts.map(d => h('div',{key:d.threadId},
       h('small',null,d.threadId+' · '+new Date(d.updatedAt).toLocaleString()),
       h('p',null,Array.from(d.text).slice(0,60).join('')),
-      button('恢复到输入框',()=>{
+      d.threadId.startsWith('new:')?h('small',null,'返回对应工作区新会话后恢复'):button('恢复到输入框',()=>{
         requestedDraft = {threadId:d.threadId,revision:d.revision,until:Date.now()+30000}
         openDraftThread(d.threadId)
       },!openDraftThread))),
@@ -50,18 +50,19 @@ export function DraftList({call,openDraftThread,activeThreadId}) {
     notice && h('p',{role:'status'},notice))
 }
 
-export function ComposerActivity({threadId,input,getText,replaceIfUnchanged,composerModel,locked,call}) {
+export function ComposerActivity({draftBridge,resourceIds=[],restoreDraftResources,threadId,input,getText,replaceIfUnchanged,composerModel,locked,call}) {
   const [draft,setDraft] = useState(null)
   const [notice,setNotice] = useState('')
   const [proposal,setProposal] = useState(null)
   const [running,setRunning] = useState(false)
   const task = useRef(null)
   const live = useRef(null)
-  live.current = {input,replaceIfUnchanged}
+  live.current = {input,replaceIfUnchanged,resourceIds,restoreDraftResources}
   const queue = useRef(null)
   function schedule(text) {
     const state = queue.current
     if (!state || state.failed) return
+    state.resources=live.current.resourceIds
     state.next = text
     clearTimeout(state.timer)
     state.timer = setTimeout(state.flush,250)
@@ -70,23 +71,26 @@ export function ComposerActivity({threadId,input,getText,replaceIfUnchanged,comp
     const state = {open:true}
     queue.current = state
     state.flush = () => {
-      if (!state.draft || state.next===undefined || state.saving || state.failed) return
-      const text=state.next
+      if (state.saving) return state.saving
+      if (!state.draft || state.next===undefined || state.failed) return
+      const text=state.next, resourceIds=state.resources??[]
       state.next=undefined
-      if (text===state.draft.text) return
-      state.saving = true
-      call('sessions/drafts',{threadId,text,revision:state.draft.revision}).then(({draft})=>{
+      if (text===state.draft.text && JSON.stringify(resourceIds)===(state.draft.resources??'[]')) return
+      state.saving = call('sessions/drafts',{threadId,text,resourceIds,revision:state.draft.revision}).then(({draft})=>{
         state.draft=draft
         if(state.open) setDraft(draft)
-        state.saving=false
-        state.flush()
       },e=>{
-        state.failed=true
+        state.failed=e
         if(state.open) setNotice(explain(e))
+      }).finally(()=>{
+        state.saving=null
+        return state.flush()
       })
+      return state.saving
     }
-    call('sessions/drafts?threadId='+encodeURIComponent(threadId)).then(({draft})=>{
+    state.ready=call('sessions/drafts?threadId='+encodeURIComponent(threadId)).then(({draft})=>{
       state.draft=draft
+      if(state.next===undefined)state.resources=JSON.parse(draft.resources??'[]')
       if(state.open) {
         setDraft(draft)
         if (requestedDraft?.threadId===threadId) {
@@ -94,12 +98,44 @@ export function ComposerActivity({threadId,input,getText,replaceIfUnchanged,comp
           requestedDraft=undefined
           if (intent.until<Date.now() || intent.revision!==draft.revision ||
               !live.current.replaceIfUnchanged('',draft.text)) setNotice('草稿或输入框有变化，请核对后手动恢复。')
+          else live.current.restoreDraftResources?.(state.resources)
+        }
+        if(state.resources.length)setNotice('草稿关联了 '+state.resources.length+' 项材料。发送前请核对附件。')
+      }
+      return state.flush()
+    },e=>{state.failed=e;if(state.open) setNotice(explain(e))})
+    const prepare=async (target,text,resourceIds)=>{
+      await state.ready
+      if(state.failed)throw state.failed
+      if(!state.open||target!==threadId||live.current.input!==text)throw Error('会话或输入已改变，未发送。')
+      const fresh=target.startsWith('new:')
+      const {thread,meta}=fresh?{thread:{},meta:{}}:await call('sessions/info',{threadId})
+      if(thread.status==='archived'||meta.deleted)throw Error('请先恢复会话。')
+      if(meta.locked&&resourceIds.some(id=>!meta.scope.includes(id)))throw Error('附件超出已锁定的材料范围。')
+      if(state.resources.some(id=>!resourceIds.includes(id)) && !window.confirm('部分草稿附件已移除。确认按当前选择发送？'))throw Error('已取消发送。')
+      if(!state.open||live.current.input!==text)throw Error('输入已改变，未发送。')
+      clearTimeout(state.timer)
+      state.resources=resourceIds
+      state.next=text
+      await state.flush()
+      if(state.failed)throw state.failed
+      if(!state.open||state.draft.text!==text||live.current.input!==text)throw Error('输入已改变，未发送。')
+      const revision=state.draft.revision
+      return async receipt=>{
+        if(!fresh&&receipt.threadId!==threadId)throw Error('接收凭据与草稿不匹配。')
+        const result=await call('sessions/sent',{...receipt,draftKey:threadId,caseId:thread.caseId,revision})
+        if(!result.cleared)throw Error('消息已接收，草稿已更新，请核对后再发送。')
+        if(state.draft.revision===revision){
+          state.resources=[]
+          state.draft={threadId,text:'',resources:'[]',revision:revision+1}
+          if(state.open)setDraft(state.draft)
         }
       }
-      state.flush()
-    },e=>{if(state.open) setNotice(explain(e))})
+    }
+    if(draftBridge) draftBridge.current=prepare
     window.addEventListener('pagehide',state.flush)
     return ()=>{
+      if(draftBridge?.current===prepare)draftBridge.current=null
       state.open=false
       window.removeEventListener('pagehide',state.flush)
       clearTimeout(state.timer)
@@ -107,10 +143,13 @@ export function ComposerActivity({threadId,input,getText,replaceIfUnchanged,comp
       cancel()
     }
   },[threadId])
-  const previous = useRef('')
+  const resources=JSON.stringify(resourceIds)
+  const previous = useRef({input:'',resources:'[]'})
   useEffect(()=>{
-    if (previous.current!==input) {previous.current=input;schedule(input)}
-  },[input])
+    if(previous.current.input===input&&previous.current.resources===resources)return
+    previous.current={input,resources}
+    schedule(input)
+  },[input,resources])
   function cancel() {
     const job=task.current
     task.current=null
@@ -148,8 +187,11 @@ export function ComposerActivity({threadId,input,getText,replaceIfUnchanged,comp
   }
   const compare={whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:170,overflowY:'auto',margin:'4px 0'}
   return h('div',null,
-    running ? button('取消润色',cancel) : button('润色',refine,locked||!input.trim()),
-    draft?.text && !input && button('恢复未发送草稿',()=>{if(!replaceIfUnchanged('',draft.text))setNotice('输入框已改变，未覆盖。')}),
+    running ? button('取消润色',cancel) : button('润色',refine,locked||threadId.startsWith('new:')||!input.trim()),
+    draft && (draft.text||draft.resources&&draft.resources!=='[]') && !input && button('恢复未发送草稿',()=>{
+      if(!replaceIfUnchanged('',draft.text))setNotice('输入框已改变，未覆盖。')
+      else restoreDraftResources?.(JSON.parse(draft.resources??'[]'))
+    }),
     proposal && h('section',{'aria-label':'润色对照',style:{position:'absolute',left:0,bottom:'100%',width:'100%',maxHeight:'65vh',overflowY:'auto',background:'var(--ds-surface-card)',color:'var(--ds-text)',padding:12,zIndex:10}},
       h('strong',null,'请核对金额、日期和否定词'),
       h('h4',null,'原文'),h('pre',{style:compare},proposal.original),

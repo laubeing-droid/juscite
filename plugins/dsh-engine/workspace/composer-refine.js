@@ -16,7 +16,7 @@ export async function refineComposerInput({ modelText, model, text, signal }) {
   return { status:'completed', candidate, original:text }
 }
 
-export function mountComposerRefineRoutes(ctx, {dataDir}) {
+export function mountComposerRefineRoutes(ctx, {dataDir,defineTool}) {
   const sessions = createSessionsService({dataDir})
   const jobs = new Map()
   const route = (path, methods, handler) => ctx.effect(() => ctx.connection.fetch.register({
@@ -28,11 +28,32 @@ export function mountComposerRefineRoutes(ctx, {dataDir}) {
         const value = await handler(request,input)
         return Response.json(value,{headers})
       } catch (error) {
-        const status = error.status || (error instanceof SyntaxError ? 400 : 500)
-        return Response.json({error:status === 500 ? 'session_operation_failed' : error.code || 'invalid_body', ...error.detail},{status,headers})
+        const status = error.status || error.workspaceStatus || (error instanceof SyntaxError ? 400 : 500)
+        return Response.json({error:status === 500 ? 'session_operation_failed' : error.code || (error.workspaceStatus===409?'session_thread_conflict':'invalid_body'), ...error.detail},{status,headers})
       }
     }
   }))
+  for(const action of ['info','list','metadata','history','archive','restore','trash','cleanup','pending','references','link','unlink',
+    'snapshots','snapshot','timeline','read','search','sent']){
+    route('sessions/'+action,['POST'],(req,input)=>sessions.perform(action,input,req.headers,req.signal))
+  }
+  for(const [name,actions] of [['workspace_session',['search','read']],['workspace_reference',['snapshots','snapshot']]]){
+    ctx.tools.register(defineTool({name,policy:'auto',
+      description:name==='workspace_session'?'仅检索或读取当前会话显式引用的消息，资源名命中不等于文件正文。':'仅列出或分页读取当前会话已接受的冻结引用。',
+      parameters:{
+        action:{type:'string',required:true,description:actions.join(' / ')},
+        targetId:{type:'string'},messageId:{type:'string'},referenceId:{type:'string'},
+        query:{type:'string'},kind:{type:'string'},offset:{type:'integer'},length:{type:'integer'}
+      },
+      async execute(args,exec){
+        if(!exec?.threadId||!exec.turnId||!actions.includes(args.action))fail('session_reference_denied',403)
+        const headers=new Headers(ctx.connection.requestHeaders())
+        const {loopback}=await import('./research.js')
+        const t=await loopback('/v1/threads/'+encodeURIComponent(exec.threadId),{requestHeaders:headers,signal:exec.signal})
+        return sessions.perform(args.action,{...args,threadId:exec.threadId,turnId:exec.turnId,caseId:t.caseId},headers,exec.signal)
+      }
+    }))
+  }
   route('sessions/drafts',['GET','POST'],(req,input) => req.method === 'GET'
     ? sessions.listDrafts(input.threadId) : sessions.saveDraft(input))
   for (const action of ['list','resolve','retry','refresh']) {
