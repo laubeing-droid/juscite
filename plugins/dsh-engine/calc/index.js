@@ -244,6 +244,18 @@ const FORMULAS = [
     params: ['amount_yuan'],
     calc: { q03_method: 'amount.words', note: '大写→数字换算见 calc_convert（money 面暂不含大写解析，具名边界见 README）。' },
   },
+  {
+    id: 'date.interval', category: '期限时效', title: '日期间隔',
+    formula: '按 UTC 日序相减，整月从较早日期起算，无对应日取月末。',
+    keywords: ['日期', '间隔', '整周', '整月'], anchors: [{ source: '日历算术', nature: '计算约定' }],
+    params: ['start_date', 'end_date'], calc: { target: 'date.interval', note: '天数不是法律期限，期限计算按法定规则另算。' },
+  },
+  {
+    id: 'amount.reading', category: '收费与大写', title: '金额普通读法',
+    formula: '整数按四位分组，小数逐位读出，精确到分。',
+    keywords: ['金额', '普通读法', '中文'], anchors: [{ source: '中文数字分组', nature: '读数约定' }],
+    params: ['amount_yuan'], calc: { target: 'amount.reading', note: '普通读法不是财务大写，票据用 amount.words。' },
+  },
 ]
 
 const FORMULA_IDS = new Set(FORMULAS.map((f) => f.id))
@@ -293,7 +305,57 @@ const EXPECTED_KEY_BY_TARGET = {
   'period.add_months': 'due_date',
 }
 
+export function dateInterval(a, b) {
+  const start = parseDateStrict(a, 'start_date')
+  const end = parseDateStrict(b, 'end_date')
+  const utc = ({ y, m, d }) => Date.UTC(y, m - 1, d)
+  const days = (utc(end) - utc(start)) / 86400000
+  const [early, late] = days < 0 ? [end, start] : [start, end]
+  let months = (late.y - early.y) * 12 + late.m - early.m
+  if (addMonths(isoOf(early), months) > isoOf(late)) months--
+  return {
+    days, direction: days < 0 ? 'backward' : days > 0 ? 'forward' : 'same',
+    weeks: Math.trunc(Math.abs(days) / 7), months, years: Math.trunc(months / 12),
+    remainingMonths: months % 12, yearsApprox: months / 12, approx: true,
+  }
+}
+
+export function numberToChineseReading(value) {
+  const raw = String(value ?? '').trim()
+  if (typeof value === 'number' && !Number.isSafeInteger(value) && Math.abs(value) > Number.MAX_SAFE_INTEGER / 100)
+    throw calcError('amount_reading_requires_exact：大额金额请使用十进制字符串')
+  if (/^-?\d+\.\d{3,}$/.test(raw))
+    throw calcError('amount_reading_requires_exact：请给出精确到分的金额或选择舍入规则')
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(raw)) throw calcError('amount_reading_invalid：请填写十进制金额')
+  const cents = parseYuanToCents(raw, 'amount_yuan')
+  const amount = cents < 0n ? -cents : cents
+  if (amount > 9999_0000_0000_0000_00n) throw calcError('amount_reading_overflow：超过 9999 万亿')
+  const digits = '零一二三四五六七八九'
+  const integer = String(amount / 100n)
+  let text = '', gap = false, group = ''
+  for (let i = 0; i < integer.length; i++) {
+    const digit = Number(integer[i])
+    const place = integer.length - 1 - i
+    if (digit === 0) gap = true
+    else {
+      if (gap && (text || group)) group += '零'
+      gap = false
+      if (text || group || digit !== 1 || place % 4 !== 1) group += digits[digit]
+      group += ['', '十', '百', '千'][place % 4]
+    }
+    if (place % 4 === 0 && group) {
+      text += group + ['', '万', '亿', '万亿'][place / 4]
+      group = ''
+    }
+  }
+  const fraction = String(amount % 100n).padStart(2, '0').replace(/0+$/, '')
+  return (cents < 0n ? '负' : '') + (text || '零') +
+    (fraction ? '点' + Array.from(fraction, n => digits[n]).join('') : '')
+}
+
 export function calculateArithmetic(target, input) {
+  if (target === 'date.interval') return dateInterval(input.start_date, input.end_date)
+  if (target === 'amount.reading') return { reading: numberToChineseReading(input.amount_yuan) }
   let computed
   if (target === 'interest.simple') {
     const principal = parseYuanToCents(input.principal_yuan, 'principal_yuan')

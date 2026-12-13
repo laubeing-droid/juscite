@@ -11,7 +11,7 @@ import { calculationWorkbook } from './workbook.js'
 import { mountFinanceFace } from './finance.js'
 import { runtimeJson } from './transport.js'
 
-const ARITHMETIC_METHODS = ['interest.simple', 'labor.severance_n', 'labor.overtime_tier', 'period.add_days', 'period.add_months']
+const ARITHMETIC_METHODS = ['interest.simple', 'labor.severance_n', 'labor.overtime_tier', 'period.add_days', 'period.add_months', 'date.interval', 'amount.reading']
 const field = (key, label, example = '', type = 'string') => ({ key, label, type, example })
 export const METHOD_FIELDS = {
   'court_fee.court_fee': [field('amount_yuan', '诉讼标的额（元）', '100000.00'), field('simplified', '按已确认简易程序减半', false, 'boolean')],
@@ -52,6 +52,8 @@ export const METHOD_FIELDS = {
   'date.difference': [field('start_date', '开始日', '2026-01-01', 'date'), field('end_date', '结束日', '2026-01-31', 'date')],
   'amount.words': [field('amount_yuan', '金额（元）', '12345.67')],
 }
+METHOD_FIELDS['date.interval'] = METHOD_FIELDS['date.difference']
+METHOD_FIELDS['amount.reading'] = METHOD_FIELDS['amount.words']
 METHOD_FIELDS.annual_leave.push(field('unit_start_date', '离职折算：当年在本单位起始日（默认当年1月1日）', '', 'date'), field('monthly_paid_days', '月计薪天数', '21.75'))
 METHOD_FIELDS['work_injury.disability'].push(field('minimum_wage_yuan', '一至六级津贴最低工资兜底（元）', ''), field('minimum_wage_yuan_source', '最低工资公告依据', ''), field('local_base_yuan', '地方一次性补助基数（元）', ''), field('local_medical_months', '地方医疗补助月数', '', 'integer'), field('local_employment_months', '地方就业补助月数', '', 'integer'), field('retirement_discount_percent', '已核退休距离折算（%）', '100'), field('regional_policy_source', '地方补助及折算依据', ''))
 METHOD_FIELDS['personal_injury.compensation'].push(field('death', '已确认采用死亡赔偿口径', false, 'boolean'), field('regional_avg_wage_yuan', '丧葬费社平月工资（元）', ''), field('regional_avg_wage_yuan_source', '社平月工资依据', ''), field('annual_living_expense_yuan', '被扶养人生活费年度标准（元）', ''), field('annual_living_expense_yuan_source', '生活费标准依据', ''), field('dependents', '已核被扶养人（age年龄/providers扶养义务人数）', '', 'json'))
@@ -167,6 +169,10 @@ export function registerCalculatorFace(ctx, config, calculateArithmetic) {
       result = { calculator: method, total_yuan: centsToYuanString(total), breakdown: shares, court_fee: fee, preservation_fee: preservation ?? null,
         notes: ['只分摊受理费与保全申请费；执行、支付令、公示催告申请费不纳入分摊。实际承担须依法院认定。'] }
     } else throw calcError(`未知计算方法：${method}`)
+    if (method === 'amount.reading' && parseYuanToCents(params.amount_yuan, 'amount_yuan') % 100n !== 0n) {
+      const financial = await runtimeJson('/v1/juscite.legal.calc/rpc', { method: 'amount.words', params }, signal, requestHeaders)
+      result.words = financial.words
+    }
     result = { ...result, law_references: calculationCitations(method) }
     if (signal?.aborted) throw calcError('计算已取消')
     if (!persist) return { ok: true, result }

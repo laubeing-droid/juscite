@@ -104,7 +104,7 @@ const mkThread = () => {
 };
 
 const CALC_MODULE = 'juscite.bridge.juscite-calc';
-const CALC_TOOLS = ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup'];
+const CALC_TOOLS = ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup', 'calc_invoice_next', 'calc_dunning_status'];
 
 const toolRun = async (module, name, args) => {
   const decl = host.moduleHost().toolsOf(module).find((t) => t.name === name);
@@ -125,25 +125,26 @@ const toolErr = async (module, name, args) => {
 console.log('[p113] M 挂载段');
 {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  check('M1/清单装配', '当前13个源码包=原12+patent；全部started/failed0/skipped0',
-    report.started.length === 13 && report.failed.length === 0 && report.skipped.length === 0,
+  check('M1/清单装配', '当前14个源码包含 patent、memory；全部started/failed0/skipped0',
+    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.map((r) => r.module), failed: report.failed.map((r) => r.reason) }));
   check('M2/calc模块名', 'calc 模块 = juscite.bridge.juscite-calc 在 started（patch 行 id 推断）',
     report.started.some((r) => r.module === CALC_MODULE),
     report.started.map((r) => r.module).join(','));
 
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
-  check('M3/calc五工具', '#126/#144 既有三工具加 calc_calculate/rate_lookup，恰五件',
-    CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 5, calcTools.sort().join(','));
-  check('M4/出线面', 'calc五工具EXACT-NAME；13包77工具（70+patent6+P compliance1）',
-    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 77 && new Set(externalNames).size === 77,
+  check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件',
+    CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 7, calcTools.sort().join(','));
+  check('M4/出线面', 'calc 七工具名称唯一，14 包共 214 个工具',
+    CALC_TOOLS.every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 214 && new Set(externalNames).size === 214,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '#126/#144 十五条calc插件API精确对表；当前13包实测369条（逐owner清单见probe115的POOL_OWNER_COUNTS）',
-    host.connectionFetchRoutesList().length === 369 && calcRoutes.length === 15 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
+  check('M6/计算HTTP面', '14 包 1193 个入口，calc 原 15 条及财务增量 25 条逐项核对',
+    host.connectionFetchRoutesList().length === 1193 && calcRoutes.length === 40 && ['catalog', 'calculate', 'rates', 'rates-refresh', 'history', 'history-clear', 'export', 'fees', 'fees/save', 'fees/state', 'fees/delete', 'fees/source-close', 'revenue', 'statistics', 'notification-sources',
+      'finance/setup', 'dunning/original', 'dunning/stages', 'dunning/status', 'dunning/draft', 'dunning/events', 'dunning/review', 'invoices/pools', 'invoices/grant', 'invoices/templates', 'invoices/next', 'invoices/tax', 'invoices/state', 'invoices/original', 'invoices', 'invoices/export', 'bank/import/preview', 'invoices/preview', 'finance/import/cancel', 'bank/import/confirm', 'invoices/confirm', 'bank/txns', 'bank/writeoff/propose', 'bank/apply', 'bank/writeoff/confirm'].every((path) => calcRoutes.some((r) => r.path === `/api/juscite-calc/${path}`)),
     `total=${host.connectionFetchRoutesList().length} calc=${calcRoutes.length}`);
 
 }
@@ -154,9 +155,9 @@ console.log('[p113] T 速查段（formula_lookup）');
 {
   const overview = await toolRun(CALC_MODULE, 'formula_lookup', {});
   const catTotal = (overview?.categories ?? []).reduce((sum, c) => sum + Number(c.count), 0);
-  check('T1/无参总览', '无参调用=全簿出（18 条=六类别合计恰等：补偿赔偿5/加班工资1/利息2/期限时效6/诉讼费用2/收费与大写2）+类别总览',
-    (overview?.entries ?? []).length === 18 && overview?.count === 18
-    && (overview?.categories ?? []).length === 6 && catTotal === 18,
+  check('T1/无参总览', '无参调用=全簿出（20 条=六类别合计恰等：补偿赔偿5/加班工资1/利息2/期限时效7/诉讼费用2/收费与大写3）+类别总览',
+    (overview?.entries ?? []).length === 20 && overview?.count === 20
+    && (overview?.categories ?? []).length === 6 && catTotal === 20,
     JSON.stringify(overview?.categories));
 
   const severance = await toolRun(CALC_MODULE, 'formula_lookup', { id: 'labor.severance.n' });
@@ -173,9 +174,9 @@ console.log('[p113] T 速查段（formula_lookup）');
 
   const period = await toolRun(CALC_MODULE, 'formula_lookup', { category: '期限时效' });
   const periodIds = (period?.entries ?? []).map((f) => f.id).sort();
-  check('T4/类别过滤', 'category=期限时效 → 恰 6 条（limitation.civil/start_rule/labor_arbitration/appeal/retrial/enforce 闭集）',
-    period?.count === 6 && periodIds.length === 6
-    && JSON.stringify(periodIds) === JSON.stringify(['period.appeal', 'period.enforce', 'period.labor_arbitration', 'period.limitation.civil', 'period.retrial', 'period.start_rule']),
+  check('T4/类别过滤', 'category=期限时效 → 恰 7 条（date.interval/limitation.civil/start_rule/labor_arbitration/appeal/retrial/enforce 闭集）',
+    period?.count === 7 && periodIds.length === 7
+    && JSON.stringify(periodIds) === JSON.stringify(['date.interval', 'period.appeal', 'period.enforce', 'period.labor_arbitration', 'period.limitation.civil', 'period.retrial', 'period.start_rule']),
     JSON.stringify(periodIds));
 
   const overtime1 = await toolRun(CALC_MODULE, 'formula_lookup', { query: '加班' });

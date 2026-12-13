@@ -27,7 +27,7 @@ export const CALCULATOR_GROUPS = [
   { id: 'mortgage', name: '房贷', methods: ['loan.repayment'] },
   { id: 'deposit', name: '存款利息', methods: ['deposit.simple'] },
   { id: 'sentence', name: '刑期日期试算', methods: ['sentence.term'] },
-  { id: 'date', name: '日期与金额', methods: ['date.difference', 'amount.words'] },
+  { id: 'date', name: '日期与金额', methods: ['date.interval', 'amount.reading', 'date.difference', 'amount.words'] },
 ]
 export const LEGACY_METHODS = ['court_fee.court_fee', 'court_fee.preservation', 'interest.delay', 'labor.severance', 'labor.overtime', 'labor.wage_arrears', 'civil.penalty', 'interest.segmented', 'lawyer.contingency_fee', 'amount.words']
 

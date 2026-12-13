@@ -3849,3 +3849,7 @@ A0995 随同修复。原 web-reader 依赖因 node_modules 忽略规则从干净
 - A1009 对照 mike/20261206_克隆/mike（LICENSE 为 MIT，Copyright (c) 2026 Open Legal Products, Inc.）backend/src/lib/mcp/oauth.ts 的 startUserMcpConnectorOAuth、completeMcpConnectorOAuthAuthorization、refreshOAuthAccessToken，servers.ts，modules/user/user.mcpJobs.ts 与 modules/chat/engine/tools/connectorApprovals.ts。workspace/connectors.js 使用本机可信主体、SQLite、系统凭据桥和受限 HTTP 实现授权、刷新与写审批，PKCE verifier 仅驻留内存。
 - U0190、A1108 对照 doc-bridge/20261206_克隆/doc-bridge（AGPL v3）apps/buddy/service/src/providers 下 AuthInteractionService.ts、HostCredentialStore.ts、ProviderService.ts、createBuiltinProviderInstance.ts。runtime/src/credentials 与现 Pi 装配依本机 @earendil-works/pi-ai 的 CredentialStore、AuthInteraction、Models 实际接口独立实现，多提供方共用同一目录。
 - K0193 仅静态核对 agentor-ref/juscite-agentor-ref-261206-v3.0.6/source/dist/electron-main.mjs:18817 的 registerMcpOauthCallbackIpc（许可 UNKNOWN）。shell-source/src/main/mcp-oauth-loopback.ts 和 IPC 接线使用 Node 内建回环监听，授权码留在主进程与受控运行时之间。
+
+### P13-W180 日期间隔与金额普通读法
+
+K0406/F104、K0407/F105 仅取行为定义，按本仓 calc/arithmetic.js 的 parseDateStrict、addMonths、parseYuanToCents 实现，未复制外部代码或新增依赖。使用 UTC 日期序差，整月从较早日对齐，目标月无对应日则以月末为准；折合年只按整月除以十二。普通读法分四位组、保留负号和非零小数，不能替代票据。财务大写通过既有 Q03 amount.words 取得，不重复实现舍入。

@@ -9021,3 +9021,70 @@ section('P13-W02','工作区授权、编号预览、业务确认、回答与选�
     await rig.close()
   }
 })
+
+section('P13-W180', '日期间隔、金额普通读法和财务大写', async () => {
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {calcRpc}=await import('../runtime/dist/modules/legal-calc.js')
+  const {readdirSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {pathToFileURL}=await import('node:url')
+  const rig=await absorbRig({plugins:['calc'],domain:'calc',toolOwner:'juscite.bridge.juscite-calc',async extra(req,res,url){
+    if(url.pathname!=='/v1/juscite.legal.calc/rpc')return false
+    let body=''
+    for await(const chunk of req)body+=chunk
+    const {method,params}=JSON.parse(body)
+    res.setHeader('content-type','application/json')
+    try{res.end(JSON.stringify(calcRpc(method,params)))}
+    catch(error){res.statusCode=400;res.end(JSON.stringify({error:{message:error.message}}))}
+    return true
+  }})
+  try{
+    const staged=join(process.env.JUSCITE_DATA_DIR,'dsh-plugins','staged')
+    const dir=readdirSync(staged).find(n=>n.includes('dsh-calc'))
+    const {dateInterval,numberToChineseReading}=await import(pathToFileURL(join(staged,dir,'index.js')).href)
+    const interval=(start_date,end_date)=>rig.api('/calculate',{method:'date.interval',params:{start_date,end_date}})
+    const amount=(amount_yuan,method='amount.reading')=>rig.api('/calculate',{method,params:{amount_yuan}})
+    for(const [a,b,days,months] of [
+      ['2024-02-28','2024-03-01',2,0], ['2024-03-10','2024-03-11',1,0],
+      ['2024-11-02','2024-11-04',2,0], ['2024-02-29','2024-02-29',0,0],
+      ['2024-01-31','2024-02-29',29,1], ['2024-02-29','2025-03-31',396,13]
+    ]){
+      const value=dateInterval(a,b)
+      assert.equal(value.days,days)
+      assert.equal(value.months,months)
+      assert.equal(value.weeks,Math.trunc(days/7))
+      assert.equal(value.yearsApprox,months/12)
+      assert.equal(value.approx,true)
+      assert.equal(value.direction,days?'forward':'same')
+      const reverse=(await interval(b,a)).result
+      assert.equal(reverse.days,days?-days:0)
+      assert.equal(reverse.direction,days?'backward':'same')
+      assert.equal(reverse.months,months)
+    }
+    assert.throws(()=>dateInterval('2026-02-30','2026-03-01'),/真实日历日/)
+    for(const [raw,expected] of [['0','零'],['12','十二'],['-320','负三百二十'],['100000001.00','一亿零一'],
+      ['10010','一万零一十'],['0.01','零点零一'],['-0.10','负零点一'],['1000000000000','一万亿']]){
+      assert.equal(numberToChineseReading(raw),expected)
+      assert.equal((await amount(raw)).result.reading,expected)
+    }
+    assert.equal(numberToChineseReading(12n),'十二')
+    assert.throws(()=>numberToChineseReading('10000000000000000'),/amount_reading_overflow/)
+    assert.throws(()=>numberToChineseReading('1.999'),/amount_reading_requires_exact.*舍入规则/)
+    const words=(await amount('0.01','amount.words')).result.words
+    assert.match(words,/壹分$/)
+    assert.equal((await amount('0.01')).result.words,words)
+    for(const method of ['amount.reading','amount.words']){
+      const invalid=await rig.request('/calculate',{method,params:{amount_yuan:'1.999'}})
+      assert.equal(invalid.status,400)
+    }
+    const formulas=await rig.tool('formula_lookup',{})
+    for(const id of ['date.interval','amount.reading'])
+      assert.equal(formulas.entries.find(f=>f.id===id).calc.target,id)
+    const result=await rig.tool('calc_crosscheck',{cases:[
+      {id:'legacy',target:'period.add_days',input:{start_date:'2024-02-28',days:2},expected:{due_date:'2024-03-01'}},
+      {id:'new',target:'amount.reading',input:{amount_yuan:'12'},expected:{reading:'十二'}}
+    ]})
+    assert.equal(result.failed,0,JSON.stringify(result))
+  }finally{await rig.close()}
+})

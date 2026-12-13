@@ -118,6 +118,7 @@ Object.assign(process.env, env)
 const imp = (p) => import(pathToFileURL(join(repo, 'runtime', 'dist', p)).href)
 const { calcRpc } = await imp('modules/legal-calc.js')
 const server = createServer(async (request, response) => {
+  response.setHeader('Connection', 'close')
   try { let body = ''; for await (const chunk of request) body += chunk; const input = JSON.parse(body)
     assert.equal(request.headers.authorization, 'Bearer synthetic-p126-token')
     const output = request.url === '/v1/juscite.legal.calc/rpc' ? calcRpc(input.method, input.params) : { ok: true, result: computeGenericRule(input) }
@@ -137,15 +138,18 @@ const post = (name, input) => api(name, { method: 'POST', body: JSON.stringify(i
 const fetchOriginal = globalThis.fetch
 try {
   await check('DSH-real-mount', async () => assert.equal((await host.mountPackage(join(repo, 'plugins', 'dsh-engine', 'calc')))[0].status, 'started'))
-  await check('five-tools-exact-default-policy', () => { assert.equal(names.length, 5); for (const name of ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup']) { assert.ok(names.includes(name)); assert.ok(policies.some(([n, policy]) => n === name && policy === 'on-request')) } })
+  await check('seven-tools-exact-default-policy', () => { assert.equal(names.length, 7); for (const name of ['formula_lookup', 'calc_crosscheck', 'calc_convert', 'calc_calculate', 'rate_lookup', 'calc_invoice_next', 'calc_dunning_status']) { assert.ok(names.includes(name)); assert.ok(policies.some(([n, policy]) => n === name && policy === 'on-request')) } })
   const baseline = JSON.parse(readFileSync(join(repo, 'docs', 'absorption', '104-calc-domain', '对拍基准-v1.json'), 'utf8'))
   await check('original-23-actual-runner', async () => { const result = await run('calc_crosscheck', { cases: baseline.cases }); assert.equal(result.total, 23); assert.equal(result.failed, 0); assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: baseline.cases }))); writeFileSync(join(root, 'original23.json'), JSON.stringify(result, null, 2)) })
   await check('extended-30-actual-runner', async () => { const result = await run('calc_crosscheck', { cases }); assert.equal(result.total, 30); assert.equal(result.failed, 0); writeFileSync(join(root, 'extended30.json'), JSON.stringify(result, null, 2)) })
-  const allCases = [...baseline.cases, ...cases, ...adapterCases]
-  await check('all-37-catalog-methods-crosscheck-68-independent-cases', async () => {
-    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 68); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
-    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 37); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
-    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all68-catalog37.json'), JSON.stringify(result, null, 2))
+  const allCases = [...baseline.cases, ...cases, ...adapterCases,
+    { id: 'date-interval', target: 'date.interval', input: { start_date: '2024-03-01', end_date: '2024-02-28' }, expected: { days: -2, direction: 'backward' } },
+    { id: 'amount-reading', target: 'amount.reading', input: { amount_yuan: '-320' }, expected: { reading: '负三百二十' } },
+  ]
+  await check('all-39-catalog-methods-crosscheck-70-independent-cases', async () => {
+    const result = await run('calc_crosscheck', { cases: allCases }); assert.equal(result.total, 70); assert.equal(result.failed, 0, JSON.stringify(result.results.filter((row) => !row.pass)))
+    const covered = new Set(allCases.map((row) => row.target)), catalog = new Set(CALCULATOR_GROUPS.flatMap((group) => group.methods)); assert.equal(catalog.size, 39); for (const method of catalog) assert.ok(covered.has(method), `missing independent fixture: ${method}`)
+    assert.equal(JSON.stringify(result), JSON.stringify(await run('calc_crosscheck', { cases: allCases }))); writeFileSync(join(root, 'all70-catalog39.json'), JSON.stringify(result, null, 2))
   })
   await check('crosscheck-adapters-never-save-worksheets', async () => assert.equal((await (await api('history')).json()).records.length, 0))
   await check('empty-expected-cannot-pass', async () => assert.equal((await run('calc_crosscheck', { cases: [{ id: 'empty', target: 'date.difference', input: { start_date: '2026-01-01', end_date: '2026-01-02' }, expected: {} }] })).failed, 1))
