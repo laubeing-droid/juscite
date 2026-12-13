@@ -1,6 +1,7 @@
 """Use the existing bundled OCR router with an explicitly local Tesseract closure."""
 import json
 import contextlib
+import csv
 import os
 import re
 from pathlib import Path
@@ -75,6 +76,42 @@ def citation_extract(request):
     return {'ok': True, 'occurrences': occurrences,
             'unresolved': [row for row in occurrences if row['resolution'] == 'unresolved']}
 
+def electronic_csv(request):
+    path = Path(request['source'])
+    if path.suffix.lower() != '.csv' or path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError('csv required')
+    raw = path.read_bytes()
+    try:
+        text, encoding = raw.decode('utf-8-sig'), 'utf-8'
+    except UnicodeDecodeError:
+        text, encoding = raw.decode('gb18030'), 'gb18030'
+    import io
+    records = csv.reader(io.StringIO(text, newline=''), strict=True)
+    names = next(records, [])
+    mode = request['mode']
+    query = request.get('q', '').casefold() if mode == 'search' else ''
+    offset, limit = int(request.get('offset', 0)), int(request.get('limit', 80))
+    rows, total, matches = [], 0, 0
+    for number, values in enumerate(records, 2):
+        total += 1
+        if len(values) > len(names):
+            names.extend([''] * (len(values) - len(names)))
+        if mode == 'profile' or query and not any(query in value.casefold() for value in values):
+            continue
+        matches += 1
+        if offset < matches <= offset + limit:
+            rows.append({'originalRowNumber': number, 'values': [{'v': v, 'c': 'string'} for v in values]})
+    columns = [{'name': name or f'列{i+1}', 'type': 'text'} for i, name in enumerate(names)]
+    boundary = {'rowsScanned': total, 'truncated': False}
+    if mode == 'profile':
+        return {'ok': True, 'encoding': encoding, 'tables': [{'name': 'csv', 'rowCount': total,
+                'columns': columns, 'parseBoundary': boundary}]}
+    for row in rows:
+        row['values'].extend({'v': None, 'c': 'empty'} for _ in range(len(names)-len(row['values'])))
+    return {'ok': True, 'encoding': encoding, 'table': 'csv', 'columns': columns, 'total': total,
+            'parseBoundary': boundary, 'matchedTotal': matches if query else None, 'rows': rows}
+
+
 def main():
     request = json.load(sys.stdin)
     mode = request.get("mode")
@@ -115,6 +152,11 @@ def main():
         except Exception as exc:
             return {"ok": False, "code": "review_contract_invalid",
                     "message": f"引用契约校验失败 {type(exc).__name__}: {exc}"}
+    if request.get('mode') in ('profile', 'rows', 'search'):
+        try:
+            return electronic_csv(request)
+        except (ValueError, OSError, csv.Error):
+            return {'ok': False, 'code': 'electronic_csv_invalid', 'message': 'CSV 无法读取或编码错误'}
     if request.get('mode') == 'law-review':
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from upstream.vendor-registry.review_agents import LawReviewCoordinator

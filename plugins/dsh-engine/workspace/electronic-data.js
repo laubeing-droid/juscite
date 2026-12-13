@@ -20,13 +20,16 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, renameSyn
 import { DatabaseSync } from 'node:sqlite'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { realpathSync } from 'node:fs'
-import { decodeText, readZip } from './extract.mjs'
+import { pathToFileURL } from 'node:url'
+import { setImmediate as yieldPage } from 'node:timers/promises'
+import { readZip } from './extract.mjs'
+import { runOcrWorker } from './intake-document.js'
+import { loopback } from './research.js'
 
 export const ELECTRONIC_PREFIX = '/api/juscite-workspace/electronic/'
 
 /** 与原查看器一致的预览限制：每页 80 行；列不截断存储，展示上限由查看器选择。 */
 export const PREVIEW_ROWS_PER_PAGE = 80
-const MAX_SEARCH_MATCHES = 2000
 const MAX_PARSE_ROWS = 100000
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024
 const SUPPORTED_EXTENSIONS = new Map([
@@ -58,50 +61,14 @@ function columnIndex(reference) {
   return index - 1
 }
 
-/** 一行 RFC4180 CSV 文本 → 单元格数组（引号内逗号/换行/转义引号保留）。 */
-function splitCsvLine(line) {
-  const cells = []
-  let current = '', inQuotes = false
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index]
-    if (inQuotes) {
-      if (char === '"' && line[index + 1] === '"') { current += '"'; index += 1 }
-      else if (char === '"') inQuotes = false
-      else current += char
-    } else if (char === '"') inQuotes = true
-    else if (char === ',') { cells.push(current); current = '' }
-    else current += char
-  }
-  cells.push(current)
-  return cells
-}
-
-function parseCsv(buffer) {
-  const { text, encoding } = decodeText(buffer)
-  const rows = []
-  let field = '', row = [], inQuotes = false
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    if (inQuotes) {
-      if (char === '"' && text[index + 1] === '"') { field += '"'; index += 1 }
-      else if (char === '"') inQuotes = false
-      else field += char
-    } else if (char === '"') inQuotes = true
-    else if (char === ',') { row.push(field); field = '' }
-    else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[index + 1] === '\n') index += 1
-      row.push(field); field = ''
-      rows.push(row); row = []
-      if (rows.length >= MAX_PARSE_ROWS) break
-    } else field += char
-  }
-  if (field !== '' || row.length > 0) { row.push(field); rows.push(row) }
-  return { rows: rows.filter(entry => entry.length > 1 || entry[0] !== ''), encoding }
-}
-
 /** 解析 OOXML 全部工作表：单元格保类型（number/boolean/string/formula/error/empty）。 */
 function parseXlsx(buffer) {
   const entries = readZip(buffer)
+  const styles=entries.get('xl/styles.xml')?.toString('utf8')??''
+  const formats=new Map([...styles.matchAll(/<numFmt\b[^>]*>/g)].map(([tag])=>[
+    /\bnumFmtId="(\d+)"/.exec(tag)?.[1],unescapeXml(/\bformatCode="([^"]*)"/.exec(tag)?.[1]??'')]))
+  const cellStyles=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)?.[1]??''
+  const numbers=[...cellStyles.matchAll(/<xf\b[^>]*>/g)].map(([tag])=>/\bnumFmtId="(\d+)"/.exec(tag)?.[1])
   const sharedXml = entries.get('xl/sharedStrings.xml')
   const strings = []
   if (sharedXml !== undefined) {
@@ -128,10 +95,11 @@ function parseXlsx(buffer) {
     const xml = entries.get(sheet.path).toString('utf8')
     const grid = new Map()
     let maxRow = 0, maxColumn = 0, scanned = 0, truncated = false
-    for (const rowMatch of xml.matchAll(/<row[^>]*\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+    for (const rowMatch of xml.matchAll(/<row\b[^>]*\br="(\d+)"[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
       const rowNumber = Number(rowMatch[1])
+      if (rowNumber > MAX_PARSE_ROWS) { truncated=true; break }
       maxRow = Math.max(maxRow, rowNumber)
-      for (const cellMatch of rowMatch[2].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      for (const cellMatch of (rowMatch[2]??'').matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const reference = /\br="([A-Z]+\d+)"/.exec(cellMatch[1])?.[1]
         if (reference === undefined) continue
         const column = columnIndex(reference)
@@ -147,6 +115,19 @@ function parseXlsx(buffer) {
         else if (type === 'e') cell = { v: unescapeXml(rawValue ?? ''), c: 'error' }
         else if (rawValue === undefined || rawValue === '') cell = { v: null, c: 'empty' }
         else { const number = Number(rawValue); cell = { v: Number.isFinite(number) ? number : unescapeXml(rawValue), c: 'number' } }
+        const formula = /<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/.exec(body)
+        const style = /\bs="(\d+)"/.exec(cellMatch[1])?.[1]
+        if (style!==undefined) {
+          cell.styleIndex=Number(style)
+          const id=numbers[cell.styleIndex]
+          if (id) cell.numberFormat=formats.get(id)??'内置 #'+id
+          if (rawValue && (/^(1[4-9]|2[0-2]|4[5-7])$/.test(id)||/[ydhs]/i.test(formats.get(id)??''))) {
+            cell.rawTime=rawValue
+            cell.dateSystem=/\bdate1904="(?:1|true)"/.test(workbook)?1904:1900
+          }
+        }
+        if (type==='d') cell = {...cell,c:'string',rawTime:rawValue}
+        if (formula) cell = {...cell,c:'formula',formula:unescapeXml(formula[1]),cached:cell.v,recalculated:false}
         if (!grid.has(rowNumber)) grid.set(rowNumber, new Map())
         grid.get(rowNumber).set(column, cell)
       }
@@ -162,23 +143,40 @@ function parseXlsx(buffer) {
   return tables
 }
 
+function checkSealed(path) {
+  if (['-journal','-wal','-shm'].some(suffix=>existsSync(path+suffix))) {
+    fail('electronic_unsealed_database','数据库有活动日志，请关闭写入并登记完整静态副本',503)
+  }
+}
 function openSqlite(path) {
-  const db = new DatabaseSync(path, { readOnly: true })
-  db.exec('PRAGMA query_only = 1')
-  return db
+  const db = new DatabaseSync(pathToFileURL(path).href+'?mode=ro&immutable=1',{readOnly:true})
+  try {
+    db.exec('PRAGMA trusted_schema=OFF; PRAGMA query_only=ON')
+    return db
+  } catch(error) { db.close(); throw error }
 }
 
+const sqlName = name => '"'+name.replaceAll('"','""')+'"'
 function sqliteTables(db) {
-  const tables = []
-  for (const row of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()) {
-    const name = String(row.name)
-    const columns = db.prepare(`PRAGMA table_info(${JSON.stringify(name).slice(1, -1)})`).all()
-      .map(column => ({ name: String(column.name), type: String(column.type ?? '') }))
-    let rowCount = 0
-    try { rowCount = Number(db.prepare(`SELECT COUNT(*) AS total FROM "${name.replaceAll('"', '""')}"`).get().total) } catch { rowCount = 0 }
-    tables.push({ name, columns, rowCount })
+  return db.prepare("SELECT name,wr FROM pragma_table_list WHERE schema='main' AND type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .all().map(({name,wr})=>{
+      const columns=db.prepare('SELECT name,type,pk FROM pragma_table_info(?) ORDER BY cid').all(name)
+      const rowCount=db.prepare('SELECT COUNT(*) AS n FROM '+sqlName(name)).get().n
+      return {name,columns,rowCount,withoutRowid:!!wr,parseBoundary:{rowsScanned:rowCount,truncated:false}}
+    })
+}
+
+function sqliteCell(value,column) {
+  if (value===null) return {v:null,c:'empty'}
+  if (value instanceof Uint8Array) return {v:Buffer.from(value).toString('base64'),c:'blob'}
+  if (typeof value==='bigint') {
+    if (/^bool(ean)?$/i.test(column.type) && (value===0n||value===1n)) return {v:value===1n,c:'boolean',raw:Number(value)}
+    if (!Number.isSafeInteger(Number(value))) return {v:String(value),c:'integer64'}
+    value=Number(value)
   }
-  return tables
+  if (typeof value==='string' && value.includes('\uFFFD')) fail('electronic_encoding_invalid','文本编码损坏，不能可靠定位',422)
+  if (typeof value==='number' && !Number.isFinite(value)) fail('electronic_non_finite','存在不可表示数值',422)
+  return {v:value,c:typeof value,...(/date|time/i.test(column.type)?{rawTime:value}:{})}
 }
 
 export function createElectronicDataService({ dataDir } = {}) {
@@ -187,7 +185,7 @@ export function createElectronicDataService({ dataDir } = {}) {
   mkdirSync(registryDir, { recursive: true })
   const loadRegistry = () => {
     try { const rows = JSON.parse(readFileSync(registryPath, 'utf8')); return Array.isArray(rows.sources) ? rows : { sources: [] } }
-    catch { return { sources: [] } }
+    catch (error) { if (error.code==='ENOENT') return {sources:[]}; fail('electronic_registry_unavailable','电子源登记簿不可读',503) }
   }
   const saveRegistry = registry => {
     const temporary = registryPath + '.tmp'
@@ -199,12 +197,15 @@ export function createElectronicDataService({ dataDir } = {}) {
     const registry = loadRegistry()
     const source = registry.sources.find(entry => entry.id === String(id || ''))
     if (!source) fail('electronic_source_not_found', '找不到该电子数据源；请重新登记原件', 404)
+    if (source.superseded) fail('electronic_source_changed','来源已换版',409)
     return source
   }
 
   /** 读回时校验原件仍在且字节未变；变了就拒绝读面（封存态如实报）。 */
   const verifySource = source => {
     if (!existsSync(source.path)) fail('electronic_source_missing', '原件文件已不在所选路径；请重新登记', 404)
+    if (realpathSync(source.path)!==source.path) fail('electronic_source_changed','原件路径已改向',409)
+    if (source.kind==='sqlite') checkSealed(source.path)
     const info = statSync(source.path)
     if (!info.isFile() || info.size !== source.sizeBytes) fail('electronic_source_changed', '原件已改变或替换；请重新登记后查看', 409)
     const fingerprint = createHash('sha256').update(readFileSync(source.path)).digest('hex')
@@ -221,14 +222,14 @@ export function createElectronicDataService({ dataDir } = {}) {
     const fingerprint = createHash('sha256').update(buffer).digest('hex')
     const kind = SUPPORTED_EXTENSIONS.get(extname(resolved).toLowerCase()) ?? null
     const registry = loadRegistry()
-    const previous = registry.sources.find(entry => entry.path === resolved && entry.fingerprint === fingerprint)
-    if (previous) return { ok: true, source: previous, reused: true }
-    const stale = registry.sources.find(entry => entry.path === resolved && entry.fingerprint !== fingerprint)
-    const revision = (stale ? stale.revision : 0) + 1
-    if (stale) stale.superseded = true
+    const owner = typeof caseId==='string' && caseId ? caseId : null
+    const active = registry.sources.find(entry => !entry.superseded && entry.path===resolved && entry.caseId===owner)
+    if (active?.fingerprint===fingerprint) return {ok:true,source:active,reused:true}
+    const revision = (active?.revision??0)+1
+    if (active) active.superseded=true
     const source = {
-      id: createHash('sha256').update(fingerprint + resolved).digest('hex').slice(0, 16),
-      caseId: typeof caseId === 'string' && caseId !== '' ? caseId : null,
+      id:createHash('sha256').update(JSON.stringify([owner,resolved,revision,fingerprint])).digest('hex').slice(0,16),
+      caseId:owner,
       displayName: basename(resolved), fileName: basename(resolved), path: resolved,
       sizeBytes: info.size, fingerprint, kind, supported: kind !== null,
       revision, registeredAt: now(),
@@ -240,139 +241,126 @@ export function createElectronicDataService({ dataDir } = {}) {
   const listSources = () => ({ ok: true, sources: loadRegistry().sources.filter(entry => !entry.superseded) })
 
   /** 表画像：表名/真实行数/列名/解析边界；未支持格式只封存源/指纹/来源。 */
-  const getSourceProfile = id => {
-    const source = readSource(id)
-    const base = { source: { id: source.id, caseId: source.caseId, displayName: source.displayName, fileName: source.fileName, kind: source.kind, supported: source.supported, sizeBytes: source.sizeBytes, fingerprint: source.fingerprint, revision: source.revision, registeredAt: source.registeredAt }, preview: { rowsPerPage: PREVIEW_ROWS_PER_PAGE } }
-    if (!source.supported) return { ...base, supported: false, message: '未支持格式：只封存来源、指纹与原件信息，不解析内容。' }
-    verifySource(source)
-    try {
-      if (source.kind === 'sqlite') {
-        const db = openSqlite(source.path)
-        try {
-          const tables = sqliteTables(db)
-          return { ...base, supported: true, kind: 'sqlite', tables: tables.map(table => ({ name: table.name, rowCount: table.rowCount, columns: table.columns })) }
-        } finally { db.close() }
-      }
-      if (source.kind === 'xlsx') {
-        const tables = parseXlsx(readFileSync(source.path))
-        return { ...base, supported: true, kind: 'xlsx', tables: tables.map(table => ({ name: table.name, rowCount: table.rowCount, columns: table.header.map(name => ({ name, type: '' })), parseBoundary: table.truncated ? { rowsScanned: MAX_PARSE_ROWS, truncated: true } : { rowsScanned: table.rowCount + 1, truncated: false } })) }
-      }
-      const { rows, encoding } = parseCsv(readFileSync(source.path))
-      const header = rows[0]?.map((name, index) => name === '' ? `列${index + 1}` : name) ?? []
-      return { ...base, supported: true, kind: 'csv', encoding,
-        tables: [{ name: 'csv', rowCount: Math.max(0, rows.length - 1), columns: header.map(name => ({ name, type: '' })) }] }
-    } catch (error) {
-      fail('electronic_parse_failed', `解析未完成：${error instanceof Error ? error.message : String(error)}`, 422)
+  const inspect = async (mode,input,signal) => {
+    signal?.throwIfAborted()
+    const source=readSource(input.sourceId)
+    const {path,...publicSource}=source
+    const base={ok:true,source:publicSource,sourceId:source.id,revision:source.revision,kind:source.kind,
+      supported:source.supported,preview:{rowsPerPage:PREVIEW_ROWS_PER_PAGE}}
+    if (!source.supported) {
+      if (mode!=='profile') fail('electronic_source_unsupported','此格式仅封存来源',422)
+      return {...base,message:'未支持格式：仅封存来源。'}
     }
-  }
-
-  const cellText = cell => cell === null || cell === undefined ? '' : typeof cell.v === 'string' ? cell.v : String(cell.v ?? '')
-
-  const csvGrid = source => {
-    const { rows } = parseCsv(readFileSync(source.path))
-    const header = rows[0]?.map((name, index) => name === '' ? `列${index + 1}` : name) ?? []
-    return rows.slice(1).map((entry, index) => ({ originalRowNumber: index + 2, values: entry.map(value => value === '' ? { v: null, c: 'empty' } : { v: value, c: 'string' }), columnCount: Math.max(header.length, entry.length) }))
-  }
-
-  const xlsxGrid = (source, tableName) => {
-    const tables = parseXlsx(readFileSync(source.path))
-    const table = tables.find(entry => entry.name === tableName) ?? tables[0]
-    const rows = []
-    for (const [rowNumber, cells] of table.grid) {
-      if (rowNumber === 1) continue
-      const values = []
-      for (let column = 0; column < table.columnCount; column += 1) values.push(cells.get(column) ?? { v: null, c: 'empty' })
-      rows.push({ originalRowNumber: rowNumber, values, columnCount: table.columnCount })
-    }
-    return { header: table.header, rows, truncated: table.truncated }
-  }
-
-  const sqliteRows = (source, tableName, offset, limit, query) => {
-    const db = openSqlite(source.path)
+    const offset=Number(input.offset??0),limit=Number(input.limit??PREVIEW_ROWS_PER_PAGE),q=String(input.q??'')
+    if (!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>500) fail('electronic_range_invalid','分页须为正整数，每页至多 500 行')
+    if (mode==='search' && !q) fail('electronic_query_required','缺少检索词')
+    if (input.revision!=null && Number(input.revision)!==source.revision) fail('electronic_source_changed','来源版本不符',409)
+    const name=input.table
+    let db
     try {
-      const tables = sqliteTables(db)
-      const table = tables.find(entry => entry.name === tableName) ?? tables[0]
-      if (!table) fail('electronic_table_not_found', '该源没有可读数据表', 404)
-      const safeName = table.name.replaceAll('"', '""')
-      const columns = table.columns.map(column => column.name)
-      let matchedTotal = table.rowCount, truncated = false, matchedRows = null
-      if (query) {
-        const clauses = table.columns.map(column => `"${column.name.replaceAll('"', '""')}" LIKE ? ESCAPE '\\'`).join(' OR ')
-        const pattern = `%${query.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
-        const filter = query === '' ? '' : ` WHERE ${clauses}`
-        const patternPerColumn = table.columns.map(() => pattern) // 每列一个 LIKE ?，逐列绑定
-        const total = Number(db.prepare(`SELECT COUNT(*) AS total FROM "${safeName}"${filter}`).get(...patternPerColumn).total)
-        matchedTotal = total
-        const page = db.prepare(`SELECT rowid AS _rowid, * FROM "${safeName}"${filter} ORDER BY rowid LIMIT ? OFFSET ?`).all(...patternPerColumn, limit, offset)
-        truncated = offset + page.length < total
-        matchedRows = page.map(row => ({ originalRowNumber: Number(row._rowid), values: columns.map(name => toSqliteCell(row[name])) }))
+      verifySource(source)
+      let page
+      if (source.kind==='csv') {
+        if (name && name!=='csv') fail('electronic_table_not_found','表不存在',404)
+        page=await runOcrWorker({mode,source:path,table:'csv',offset,limit,q},{signal})
       } else {
-        const page = db.prepare(`SELECT rowid AS _rowid, * FROM "${safeName}" ORDER BY rowid LIMIT ? OFFSET ?`).all(limit, offset).map(row => ({ originalRowNumber: Number(row._rowid), values: columns.map(name => toSqliteCell(row[name])) }))
-        truncated = offset + page.length < table.rowCount
-        return { ok: true, table: table.name, columns, total: table.rowCount, offset, displayed: page.length, preview: { rowsPerPage: PREVIEW_ROWS_PER_PAGE }, rows: page, matchedTotal: null, truncated, note: '行读取受本机预览上限限制；分页可继续读取，不是完整导出。' }
+        const sqlite=source.kind==='sqlite'
+        if (sqlite) db=openSqlite(path)
+        const sheets=sqlite?[]:parseXlsx(readFileSync(path))
+        const tables=sqlite?sqliteTables(db):sheets.map(sheet=>({name:sheet.name,rowCount:sheet.rowCount,
+          columns:sheet.header.map(name=>({name,type:'mixed'})),
+          parseBoundary:{rowsScanned:sheet.rowCount+1,truncated:sheet.truncated}}))
+        if (mode==='profile') { signal?.throwIfAborted();verifySource(source);return {...base,tables} }
+        const index=name?tables.findIndex(t=>t.name===name):0
+        const table=tables[index]
+        if (!table) fail('electronic_table_not_found','表不存在',404)
+        const {columns,rowCount}=table
+        let records
+        if (sqlite) {
+          const order=table.withoutRowid?columns.filter(c=>c.pk).sort((a,b)=>a.pk-b.pk).map(c=>sqlName(c.name)).join(','):
+            ['rowid','_rowid_','oid'].find(key=>!columns.some(c=>c.name.toLowerCase()===key))
+          if (!order) fail('electronic_order_unavailable','无法确定原始行序',422)
+          const sql='SELECT '+columns.map(c=>sqlName(c.name)).join(',')+' FROM '+sqlName(table.name)+' ORDER BY '+order
+          const stmt=db.prepare(sql)
+          stmt.setReadBigInts(true)
+          stmt.setReturnArrays(true)
+          records=stmt.iterate()
+        }
+        const rows=[]
+        let matched=0
+        const needle=q.toLocaleLowerCase()
+        for (let i=0;i<rowCount;i++) {
+          if (i%128===0) await yieldPage(undefined,{signal})
+          const originalRowNumber=i+(sqlite?1:2)
+          const record=records?.next().value
+          if (!needle && i<offset) continue
+          const values=sqlite?record.map((value,col)=>sqliteCell(value,columns[col])):
+            columns.map((_,col)=>sheets[index].grid.get(originalRowNumber)?.get(col)??{v:null,c:'empty'})
+          if (needle && !values.some(cell=>[cell.v,cell.formula,cell.raw].some(value=>value!=null&&String(value).toLocaleLowerCase().includes(needle)))) continue
+          if (needle && matched++<offset) continue
+          if (rows.length<limit) rows.push({originalRowNumber,values})
+          if (!needle && rows.length===limit) break
+        }
+        page={table:table.name,columns,total:rowCount,matchedTotal:needle?matched:null,rows,parseBoundary:table.parseBoundary}
       }
-      return { ok: true, table: table.name, columns, total: table.rowCount, offset, displayed: matchedRows.length, preview: { rowsPerPage: PREVIEW_ROWS_PER_PAGE }, rows: matchedRows, matchedTotal, truncated, search: { query, truncated }, note: truncated ? '搜索命中已达本机预览上限，结果不是全表穷尽。' : '搜索结果受本机预览上限限制；采用前请对照原件核对。' }
-    } finally { db.close() }
+      signal?.throwIfAborted()
+      verifySource(source)
+      if (mode==='profile') return {...base,...page}
+      const rows=page.rows.map(row=>({...row,sourceId:source.id,revision:source.revision,table:page.table}))
+      const next=offset+rows.length
+      const truncated=next<(page.matchedTotal??page.total)
+      return {...base,...page,rows,offset,displayed:rows.length,truncated,nextOffset:truncated?next:null,
+        ...(q?{search:{query:q,truncated}}:{}),note:'本机分页预览，受每页上限约束，使用前请核对原件。'}
+    } catch(error) {
+      signal?.throwIfAborted()
+      if (error.status) throw error
+      fail('electronic_parse_failed','无法读取或解码该数据源，请检查是否已损坏或加密',503)
+    } finally {db?.close()}
   }
-
-  const toSqliteCell = value => value === null || value === undefined ? { v: null, c: 'empty' }
-    : typeof value === 'number' ? { v: value, c: 'number' }
-    : typeof value === 'boolean' ? { v: value, c: 'boolean' }
-    : value instanceof Uint8Array ? { v: `<BLOB ${value.length} 字节>`, c: 'string' }
-    : { v: String(value), c: 'string' }
-
-  /** 行读取/搜索：分页显式（已展示/总数/截断），迟到的新请求由查看器代次保证，不在此做会话。 */
-  const listRows = ({ sourceId, table, offset, limit, q } = {}) => {
-    const source = readSource(sourceId)
-    if (!source.supported) fail('electronic_source_unsupported', '未支持格式只封存来源信息，没有可读行', 422)
-    verifySource(source)
-    const pageOffset = Math.max(0, Number(offset) || 0)
-    const pageLimit = Math.min(Math.max(1, Number(limit) || PREVIEW_ROWS_PER_PAGE), PREVIEW_ROWS_PER_PAGE)
-    const query = typeof q === 'string' ? q : ''
-    if (source.kind === 'sqlite') return sqliteRows(source, table, pageOffset, pageLimit, query)
-    const grid = source.kind === 'xlsx' ? xlsxGrid(source, table) : { header: null, rows: csvGrid(source) }
-    const columns = grid.header ?? firstHeaderOf(grid.rows)
-    let candidates = grid.rows
-    let searchMeta
-    if (query !== '') {
-      const needle = query.toLowerCase()
-      const matched = []
-      let more = false
-      for (const row of candidates) {
-        const hit = row.values.some(cell => cellText(cell).toLowerCase().includes(needle))
-        if (!hit) continue
-        if (matched.length >= MAX_SEARCH_MATCHES) { more = true; break }
-        matched.push(row)
-      }
-      searchMeta = { query, truncated: more, matchedTotal: matched.length + (more ? 1 : 0) }
-      candidates = matched
-    }
-    const total = candidates.length
-    const page = candidates.slice(pageOffset, pageOffset + pageLimit)
-    return { ok: true, table: table || (source.kind === 'csv' ? 'csv' : 'sheet'), columns, total: grid.rows.length, offset: pageOffset, displayed: page.length,
-      preview: { rowsPerPage: PREVIEW_ROWS_PER_PAGE }, rows: page, parseBoundary: grid.truncated ? { truncated: true, rowsScanned: MAX_PARSE_ROWS } : null,
-      ...(searchMeta ? { search: searchMeta, note: searchMeta.truncated ? '搜索命中已达本机预览上限，结果不是全表穷尽。' : '搜索结果受本机预览上限限制；采用前请对照原件核对。' } : { note: '行读取受本机预览上限限制；分页可继续读取，不是完整导出。' }) }
-  }
-
-  const firstHeaderOf = rows => {
-    const width = rows.reduce((max, row) => Math.max(max, row.values.length), 0)
-    return Array.from({ length: width }, (_item, index) => `列${index + 1}`)
-  }
-
-  return { registerSource, listSources, getSourceProfile, listRows }
+  return {registerSource,listSources,readSource,
+    getSourceProfile:(sourceId,signal)=>inspect('profile',{sourceId},signal),
+    listRows:(input,signal)=>inspect(input.q?'search':'rows',input,signal),
+    searchRows:(input,signal)=>inspect('search',input,signal)}
 }
 
-/** 挂只读叶子：profile / rows，外加登记与读回（重启恢复；同一路径 GET/POST 同权一面）。 */
 export function mountElectronicDataRoutes(ctx, options = {}) {
   const service = createElectronicDataService(options)
+  const access = async (caseId,request,action='view')=>{
+    if (process.env.JUSCITE_TEAM_MODE!=='1') return
+    if (!caseId) fail('electronic_case_required','团队模式须先选择案件',403)
+    const result=await loopback('/v1/dsh/plugin-api/api/juscite-cases/access/check',{
+      method:'POST',body:{resourceType:'case',resourceId:caseId,action},
+      requestHeaders:new Headers(ctx.connection.requestHeaders?.()??request.headers),signal:request.signal})
+    if (!result.allowed || result.caseId!==caseId) fail('electronic_case_denied','案件不可访问',403)
+  }
   const routes = [
-    ['profile', ['GET', 'HEAD'], request => service.getSourceProfile(new URL(request.url).searchParams.get('sourceId'))],
-    ['rows', ['GET', 'HEAD'], request => { const url = new URL(request.url); return service.listRows({ sourceId: url.searchParams.get('sourceId'), table: url.searchParams.get('table'), offset: url.searchParams.get('offset'), limit: url.searchParams.get('limit'), q: url.searchParams.get('q') }) }],
-    ['sources', ['GET', 'HEAD', 'POST'], async request => request.method === 'POST' ? service.registerSource(await request.json()) : service.listSources()],
+    ...['profile','rows','search'].map(mode=>[mode,['GET','HEAD'],async request=>{
+      const input=Object.fromEntries(new URL(request.url).searchParams)
+      const source=service.readSource(input.sourceId)
+      if (input.caseId && input.caseId!==source.caseId) fail('electronic_case_denied','来源不属于此案',403)
+      await access(source.caseId,request)
+      return mode==='profile'?service.getSourceProfile(input.sourceId,request.signal):
+        mode==='rows'?service.listRows(input,request.signal):service.searchRows(input,request.signal)
+    }]),
+    ['sources',['GET','HEAD','POST'],async request=>{
+      if (request.method==='POST') {
+        const input=await request.json()
+        await access(input.caseId,request,'edit')
+        return service.registerSource(input)
+      }
+      const caseId=new URL(request.url).searchParams.get('caseId')
+      await access(caseId,request)
+      const {sources}=service.listSources()
+      return {ok:true,sources:sources.filter(source=>!caseId||source.caseId===caseId)}
+    }],
   ]
   for (const [path, methods, handler] of routes) ctx.effect(() => ctx.connection.fetch.register({ path: ELECTRONIC_PREFIX + path, methods, requestBody: 'buffered', async fetch(request) {
     try { return Response.json(await handler(request), { headers: { 'cache-control': 'no-store' } }) }
-    catch (error) { return Response.json({ ok: false, error: error.code || 'electronic_operation_failed', message: error.message }, { status: error.status || 400 }) }
+    catch (error) {
+      if (request.signal.aborted) return Response.json({ok:false,error:'electronic_cancelled'},{status:499})
+      return Response.json({ok:false,error:error.code||'electronic_operation_failed',message:error.message},
+        {status:error.status||error.workspaceStatus||400})
+    }
   } }))
   return service
 }

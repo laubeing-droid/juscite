@@ -1489,13 +1489,13 @@ import { Recording } from './voice/audio.ts'
   }
   function ElectronicMaterialsPreview({ navigationTarget }) {
     const [sources, setSources] = useState(null), [selected, setSelected] = useState(''), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
-    const refresh = async () => { const value = await electronicApi('sources'); setSources(value.sources); return value.sources }
+    const refresh = async () => { const value = await electronicApi('sources'+(navigationTarget?.caseId?'?caseId='+encodeURIComponent(navigationTarget.caseId):'')); setSources(value.sources); return value.sources }
     useEffect(() => {
       let live = true
       refresh().then(list => { if (live && navigationTarget?.sourceId && list.some(row => row.id === navigationTarget.sourceId)) setSelected(navigationTarget.sourceId) })
         .catch(failure => { if (live) setError(failure instanceof Error ? failure.message : String(failure)) })
       return () => { live = false }
-    }, [navigationTarget?.sourceId])
+    }, [navigationTarget?.sourceId,navigationTarget?.caseId])
     const choose = async event => {
       const file = event.target.files?.[0]
       event.target.value = ''
@@ -1521,7 +1521,7 @@ import { Recording } from './voice/audio.ts'
       sources && sources.length > 0 && h('label', { style: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, margin: '12px 0' } }, '已登记电子数据源',
         h('select', { value: selected, 'aria-label': '选择电子数据源', onChange: event => setSelected(event.target.value) },
           sources.map(row => h('option', { key: row.id, value: row.id }, row.displayName + ' · r' + row.revision + (row.supported ? '' : ' · 未支持解析'))))),
-      active && h(DataViewer, { sourceId: active.id, caseId: active.caseId }))
+      active && h(DataViewer, { key:active.id,sourceId: active.id, caseId: active.caseId }))
   }
   const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
     registerVideoPage(ctx)
@@ -1531,6 +1531,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({ name: 'conversation.input.activity', id: 'juscite-workspace-voice', scope: 'session', order: 0 }, props => h(VoiceActivity, props))
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = privacyCss+backupCss+homeCss+intakeCss; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-electronic',id:'workspace-electronic',scope:'application',category:'materials',label:'电子数据',order:7},props=>h(ElectronicMaterialsPreview,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-compliance',id:'workspace-compliance',scope:'application',category:'materials',label:'数据合规审查',order:6},props=>h(CompliancePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'case-intake',id:'case-intake',scope:'application',category:'cases',label:'智能录入建档',order:-5},props=>h(IntakePage,props))

@@ -1226,6 +1226,7 @@
         h(WorkerClassificationPanel,{key:'worker-classification',onAskAgent}),
         h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存非诉项目'),button('取消项目编辑',()=>{setForm(null);setNotice('已取消，本次编辑未保存')},busy))):
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
+        selected.project.case_id&&h(DiligencePanel,{project:selected.project,key:selected.project.id}),
         h('div',{className:'nonlit-actions',style:{marginTop:24}},h('h2',null,'服务记录'),button('登记服务',()=>setService({title:'',body:'',service_on:'',minutes:'',status:'open'}),busy)),
         service?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();saveService()}},h('div',{className:'nonlit-fields'},h('label',null,'服务事项',h('input',{'aria-label':'服务事项',required:true,value:service.title,onChange:e=>setService({...service,title:e.target.value})})),h('label',null,'实际服务日',h('input',{'aria-label':'实际服务日',type:'date',value:service.service_on,onChange:e=>setService({...service,service_on:e.target.value})})),h('label',null,'服务时长（分钟）',h('input',{'aria-label':'服务时长（分钟）',type:'number',min:0,step:1,value:service.minutes??'',onChange:e=>setService({...service,minutes:e.target.value})})),h('label',null,'服务状态',h('select',{'aria-label':'服务状态',value:service.status,onChange:e=>setService({...service,status:e.target.value})},Object.entries(serviceStates).map(([value,label])=>h('option',{key:value,value},label))))),h('label',null,'服务内容',h('textarea',{'aria-label':'服务内容',required:true,rows:5,value:service.body,onChange:e=>setService({...service,body:e.target.value})})),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存服务记录'),button('取消服务编辑',()=>{setService(null);setNotice('服务编辑已取消')},busy))):
         selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractIntakePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'intake-'+selected.project.id,onLaunchReview:draft=>setLaunchDraft(draft)}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id,initialDraft:launchDraft,onDraftConsumed:()=>setLaunchDraft(null),openedReview,onReviewConsumed:()=>setOpenedReview(null),onNavigateApplication}),
@@ -2585,3 +2586,183 @@
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-mail', id: 'case-mail', scope: 'application', category: 'cases', order: 50, label: '邮件' }, (ownerProps) => h(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-couriers', id: 'case-couriers', scope: 'application', category: 'cases', order: 60, label: '快递寄收' }, (ownerProps) => h(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
   } }
+
+  const ddLine={display:'flex',flexWrap:'wrap',alignItems:'center',gap:8,margin:'10px 0'}
+  const ddInput=(name,label,rest={})=>h('label',{style:{display:'grid',gap:4}},label,h('input',{name,style:control,...rest}))
+  const ddSubmit=(label,busy)=>h('button',{type:'submit',disabled:busy,style:primaryControl},label)
+  const ddSelect=(name,items,attrs={})=>h('select',{name,style:control,...attrs},
+    items.map(([value,title])=>h('option',{key:value,value},title)))
+  const ddForm=submit=>event=>{event.preventDefault();submit(new FormData(event.currentTarget))}
+
+  function DiligencePanel({project}) {
+    const [tab,setTab]=useState(''),[data,setData]=useState(null),[busy,setBusy]=useState(false),[note,setNote]=useState('')
+    const call=(name,body={})=>api('/nonlit/dd/'+name,{projectId:project.id,requestId:data?.selected?.id,...body})
+    async function run(fn) {
+      setBusy(true);setNote('')
+      try {await fn()} catch(error){setNote(error.message)} finally {setBusy(false)}
+    }
+    const refresh=async requestId=>setData(await call('requests',{requestId}))
+    const change=(action,body={})=>run(async()=>{
+      const result=await call(action,body)
+      await refresh(result.requestId??data?.selected?.id)
+      setNote(action==='vdr'?'发现 '+result.changes.length+' 份新增或换版材料，尚未核读。':'已更新')
+    })
+    const props={call,run,change,busy,data}
+    return h('section',{'aria-label':'材料归类与尽调',style:{padding:'12px 16px',border:'1px solid '+color.border,borderRadius:10,marginTop:18}},
+      h('div',{style:ddLine},['电子数据归类','尽调'].map(label=>button(label,()=>run(async()=>{
+        setTab(label);await refresh(data?.selected?.id)
+      }),busy,{key:label,'aria-pressed':tab===label,style:tab===label?primaryControl:control}))),
+      h('p',{role:'status'},busy?'处理中…':note),
+      data&&tab==='电子数据归类'&&h(ElectronicClassifyTab,props),
+      data&&tab==='尽调'&&h(DueDiligenceTab,{...props,key:data.selected?.id??'new',refresh}))
+  }
+
+  function ElectronicClassifyTab({call,run,change,busy,data}) {
+    const [sources,setSources]=useState([]),[active,setActive]=useState(null),[page,setPage]=useState(null)
+    const [checks,setChecks]=useState([]),[selected,setSelected]=useState([])
+    useEffect(()=>{run(async()=>setSources((await call('sources')).sources))},[])
+    const load=(source,table,offset=0)=>run(async()=>{
+      setActive(source);setPage(null)
+      if(source)setPage(await call('rows',{sourceId:source.id,table,expectedRevision:source.revision,offset}))
+    })
+    const classify=form=>{
+      const rows=form.getAll('row').map(number=>({sourceId:active.id,expectedRevision:active.revision,table:page.table,
+        originalRowNumber:Number(number),category:form.get('category'),reason:form.get('reason'),purpose:form.get('purpose')}))
+      change('classify',{rows})
+    }
+    const verify=()=>run(async()=>setChecks((await call('verify',{ids:selected})).checks))
+    const adopt=()=>{if(window.confirm('确认已人工核对并采纳这些行？将保存行摘录，不改变原件。'))change('adopt',{ids:selected,confirm:true})}
+    return h('div',null,
+      h('p',null,'仅列本案已登记电子数据。可重复选择同一原行，按不同证明目的分别归类。'),
+      ddSelect('source',[['','选择来源'],...sources.map(s=>[s.id,s.fileName+' · r'+s.revision])],
+        {'aria-label':'本案电子源',disabled:busy,onChange:e=>load(sources.find(s=>s.id===e.target.value))}),
+      page&&h('form',{onSubmit:ddForm(classify)},h('div',{style:ddLine},
+        ddSelect('table',page.tables.map(t=>[t.name,t.name]),{value:page.table,disabled:busy,onChange:e=>load(active,e.target.value)}),
+        button('上一批行',()=>load(active,page.table,page.offset-50),busy||!page.offset),
+        button('下一批行',()=>load(active,page.table,page.nextOffset),busy||page.nextOffset===null)),
+        h('div',{style:{maxHeight:220,overflow:'auto'}},page.rows.map(row=>h('label',{key:row.originalRowNumber,style:{display:'block',padding:6}},
+          h('input',{type:'checkbox',name:'row',value:row.originalRowNumber}),row.originalRowNumber+' · '+row.values.map(cell=>cell.v===null?'NULL':JSON.stringify(cell.v)).join(' | ')))),
+        h('div',{style:ddLine},ddInput('category','归类',{required:true}),ddInput('reason','理由',{required:true}),
+          ddInput('purpose','证明目的',{required:true}),ddSubmit('归类所选行',busy))),
+      h('div',{style:ddLine},button('生成候选清单',()=>change('generate'),busy),
+        button('核对所选来源',verify,busy||!selected.length),button('采纳所选摘录',adopt,busy||!selected.length)),
+      h('p',null,'核对仅确认来源与行内容。真实性、合法性和关联性仍待核。'),
+      h('div',{style:{overflowX:'auto'}},h('table',null,h('thead',null,h('tr',null,
+        ['选择','来源及行位置','原始内容','归类与理由','证明目的','操作者','核对与采纳'].map(label=>h('th',{key:label,style:leadCell},label)))),
+        h('tbody',null,data.items.map(row=>h('tr',{key:row.id},
+          [h('input',{type:'checkbox',disabled:row.status!=='candidate',checked:selected.includes(row.id),
+            onChange:e=>setSelected(e.target.checked?[...selected,row.id]:selected.filter(id=>id!==row.id))}),
+            row.sourceId+' · r'+row.revision+' · '+row.table+' · '+row.originalRowNumber,
+            h('details',null,h('summary',null,'查看原行'),h('pre',null,JSON.stringify(row.values,null,2))),
+            row.category+' · '+row.reason,row.purpose,row.actor,
+            (checks.find(c=>c.id===row.id)?.state??(row.status==='candidate'?'候选待核':'已归类'))+(row.evidenceId?' · 已采纳':'')]
+            .map((value,i)=>h('td',{key:i,style:leadCell},value))))))))
+  }
+
+  function DueDiligenceTab({call,run,change,busy,data,refresh}) {
+    const [docs,setDocs]=useState([]),[clauses,setClauses]=useState([])
+    const [snapshot,setSnapshot]=useState(null)
+    const [openIssues,setOpenIssues]=useState([])
+    const plan=data.selected?JSON.parse(data.selected.scope_json):{}
+    const follow=id=>button('加入本案待办',()=>{
+      if (window.confirm('确认将此项加入本案待办？'))change('follow',{id,confirm:true})
+    },busy)
+    const round=item=>h('form',{style:ddLine,key:(item.id||'new')+item.revision,onSubmit:ddForm(f=>change('round',{
+      ...Object.fromEntries(f),receiptIds:f.getAll('receipt'),itemId:item.id,expectedRevision:item.revision??0}))},
+      [['requirement','请求要求'],['origin','依据'],['period','期间'],['provider','提供方'],['handover','移交时间'],['proof','交接凭据'],
+        ['method','核对方式'],['limits','范围限制'],['note','补页关联或不适用理由']].map(([key,title])=>ddInput(key,title,{key,defaultValue:item[key]})),
+      [['condition',['原件待核','空模板','期间不全','内容矛盾','补页','禁止复印']],['coverage',['未提供','部分','已提供','替代材料','不适用','现场查看']],
+        ['check',['待核','存疑','已核']]].map(([key,values])=>ddSelect(key,values.map(v=>[v,v]),{key,defaultValue:item[key]})),
+      h('details',null,h('summary',null,'关联收件与补页'),data.receipts.map(r=>ddInput('receipt',r.title+' · '+r.material_id+' r'+r.material_revision,
+        {type:'checkbox',value:r.id,key:r.id,defaultChecked:item.sources?.some(s=>s.id===r.id)}))),
+      ddSubmit(item.id?'记录本次回件':'新增请求行',busy))
+    const download=(revision,kind)=>run(async()=>{
+      const result=await call('export',{revision,kind})
+      const a=document.createElement('a')
+      a.download=result.name
+      a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(result.base64),c=>c.charCodeAt(0))]))
+      a.click()
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+    })
+    const actions={consent:'同意',shareholder_resolution:'股东决议',board_resolution:'董事会决议',regulatory:'监管',release:'释放',payoff:'清偿',escrow:'托管'}
+    const section=(title,...children)=>h('details',{style:{margin:'12px 0'}},h('summary',null,title),...children)
+    return h('div',null,
+      h('form',{style:ddLine,onSubmit:ddForm(f=>change('save',{...Object.fromEntries(f),threshold:f.get('amount')?Number(f.get('amount')):null}))},
+        ddInput('title','请求名称',{required:true}),ddInput('amount','交易金额门槛',{type:'number',min:0,step:'any',defaultValue:plan.threshold}),
+        [['structure','交易结构'],['scope','调查范围'],['exceptions','排除范围'],['jurisdiction','法域'],['objective','目标'],['method','方法'],
+          ['owner','负责人'],['deadline','时点'],['papers','底稿位置'],['limitations','限制'],['policy','政策及版本'],['asOf','基准日（留空待核）']]
+          .map(([key,label])=>ddInput(key,label,{key,type:key==='asOf'?'date':'text',defaultValue:plan[key]})),
+        data.selected&&ddInput('copyFrom','沿用本计划另存新版本',{type:'checkbox',value:data.selected.id,defaultChecked:true}),
+        ddSubmit('新建尽调请求',busy)),
+      data.selected&&h('div',null,
+        ddSelect('request',data.requests.map(r=>[r.id,r.title]),{value:data.selected.id,disabled:busy,onChange:e=>run(()=>refresh(e.target.value))}),
+        h('p',null,'本机规则已读 '+data.reviewed+' / '+data.total+' 份 · 不可读 '+data.unreadable+' 份 · 人工核对 '+data.receipts.filter(r=>r.verified_status==='confirmed').length+' 份'),
+        h('div',{style:ddLine},
+          button('查看本案文书',()=>run(async()=>setDocs((await call('documents')).documents)),busy),
+          button('扫描本案文书增量',()=>change('vdr'),busy),
+          button('本机提取未读问题',()=>change('issues'),busy)),
+        h('p',null,'增量仅登记新增或换版材料。规则命中为候选，未命中不代表没有风险。'),
+        docs.length>0&&h('form',{onSubmit:ddForm(f=>change('receipt',{materials:docs.filter(d=>f.has(d.id)).map(d=>({
+          id:d.id,revision:d.revision,amount:f.get('a'+d.id)?Number(f.get('a'+d.id)):null,exception:f.get('e'+d.id)}))}))},
+          docs.map(d=>h('div',{key:d.id,style:ddLine},ddInput(d.id,d.title+' · '+d.id+' · r'+d.revision,{type:'checkbox'}),
+            ddInput('a'+d.id,'金额',{type:'number',min:0,step:'any'}),ddInput('e'+d.id,'律师例外'))),ddSubmit('登记所选收件',busy)),
+        section('请求覆盖与回件轮次',h('p',null,'仅追索仍缺项目。收件与内容核验分开，清单覆盖不代表尽调完成。'),round({}),
+          data.coverage.map(item=>h('details',{key:item.id},h('summary',null,item.requirement+' · '+item.coverage+' · '+item.check+' · r'+item.revision),
+            round(item),!['已提供','不适用'].includes(item.coverage)&&follow(item.id),
+            data.history.filter(r=>r.id===item.id).map(r=>h('p',{key:r.revision},JSON.stringify(r)))))),
+        section('阶段报告与版本对照',
+          ['阶段稿','最终稿'].map(stage=>button('保存'+stage,()=>change('report',{stage}),busy,{key:stage})),
+          data.reports.map(({revision,stage})=>h('div',{key:revision,style:ddLine},
+            button(stage+' r'+revision,()=>run(async()=>setSnapshot(await call('report',{revision}))),busy),
+            Object.entries({coverage:'覆盖 XLSX',issues:'问题 MD',supplement:'补件 DOCX',work:'工作 DOCX',workHtml:'工作 HTML',management:'人审管理 DOCX',managementHtml:'人审管理 HTML'})
+              .map(([kind,label])=>button(label,()=>download(revision,kind),busy,{key:kind})))),
+          snapshot&&h('div',null,h('p',null,'法源 UNKNOWN · 基准日 '+(snapshot.plan.asOf||'待核')+' · 新增 '+snapshot.added.join('、')+' · 移出 '+snapshot.removed.join('、')),
+            snapshot.changes.map(({id,change})=>h('details',{key:id},h('summary',null,id+' · '+change),JSON.stringify(snapshot.issues.find(r=>r.id===id)))))),
+        section('收件与核验',data.receipts.map(r=>h('form',{key:r.id,style:ddLine,onSubmit:ddForm(f=>change('review',{
+          receiptId:r.id,basis:f.get('basis'),confirm:true}))},h('span',null,r.title+' · '+r.material_id+' r'+r.material_revision+' · '+r.read_status+' / '+r.verified_status),
+          ddInput('basis','核对原句',{required:true,defaultValue:r.attributes.verification?.basis}),ddSubmit('确认核对',busy||r.read_status!=='reviewed')))),
+        section('问题判断与交易引用',
+          button('读取本案合同条款',()=>run(async()=>setClauses((await call('clauses')).clauses)),busy),
+          data.issues.map(i=>h('details',{key:i.id,onToggle:e=>{
+            const opened=e.currentTarget.open
+            setOpenIssues(ids=>opened?[...ids,i.id]:ids.filter(id=>id!==i.id))
+          }},h('summary',null,i.category+' · '+i.source.id+' · '+i.severity),
+            openIssues.includes(i.id)&&h('div',null,
+            h('p',null,'材料记载 · '+i.material+' · r'+i.source.revision+' · '+i.source.start+'–'+i.source.end),
+            h('p',null,'重大性 · '+JSON.stringify(i.materiality)),
+            follow(i.id),
+            h('form',{onSubmit:ddForm(f=>change('issues',{...Object.fromEntries(f),issueId:i.id,expectedRevision:i.revision??0,approved:f.has('approved'),actions:f.getAll('action')}))},
+              h('div',{style:ddLine},[['management','管理层说明'],['verification','核验结果'],['judgment','律师判断'],['reportRef','报告位置'],['cpRef','交割先决条件编号'],['compensationRef','补偿条款编号'],
+                ['cpVersion','先决条件版本'],['compensationVersion','补偿条款版本'],['proposal','建议等级'],['risk','风险'],['impact','影响'],['urgency','时限'],
+                ['control','可控性'],['probability','可能性依据'],['handling','处理状态'],['recommendation','建议'],['decision','决策记录'],['limits','限制'],['basis','分级依据']]
+                .map(([key,title])=>ddInput(key,title,{key,defaultValue:i[key]}))),
+              ddSelect('clauseId',[['','关联本案条款'],...(i.clauseId&&!clauses.length?[[i.clauseId,i.clauseId]]:[]),
+                ...clauses.map(c=>[c.id,c.name+' · '+c.clause_key])],{defaultValue:i.clauseId}),
+              ddSelect('severity',[['pending','待核'],['red','红'],['yellow','黄'],['green','绿']],{defaultValue:i.severity}),
+              h('div',{style:ddLine},Object.entries(actions).map(([key,label])=>ddInput('action',label,{type:'checkbox',key,value:key,defaultChecked:i.actions.includes(key)}))),
+              ddInput('approved','人审通过并纳入管理层版',{type:'checkbox',defaultChecked:i.approved}),
+              ddSubmit('保存问题与关联',busy)))))),
+        section('问题报告与交割清单',
+          Object.entries(data.report).map(([category,ids])=>h('div',{key:category},h('h4',null,category),ids.map(id=>{
+            const item=data.issues.find(i=>i.id===id)
+            return h('p',{key:id},id+' · '+item.source.id+' r'+item.source.revision+' · '+item.material+' · '+(item.judgment||'待核'))
+          }))),
+          Object.entries(data.links).map(([key,ids])=>h('p',{key},key+' → '+ids.join('、'))),
+          data.closing.map(c=>h('p',{key:c.issueId+c.action},actions[c.action]+' · '+c.issueId))),
+        section('批量移交与抽检',h('p',null,'仅在本机生成指令包。外部结果请手工导入；逐字命中不能替代律师判断。'),
+          h('form',{style:ddLine,onSubmit:ddForm(f=>change('batch',{columns:f.get('columns').split(/[,，]/).map(c=>c.trim())}))},
+            ddInput('columns','目标列',{defaultValue:'控制权变更,所有权',required:true}),ddSubmit('冻结收件生成批次',busy)),
+          data.batches.map(b=>h('details',{key:b.id},h('summary',null,b.id+' · 总数 '+b.total+' · 已返回 '+b.returned+' · 未返回 '+b.notReturned+' · 未抽检 '+b.unchecked+(b.stale?' · 来源换版':'')),
+            h('textarea',{readOnly:true,rows:5,style:{width:'100%'},value:JSON.stringify(b.manifest,null,2),'aria-label':'人工移交指令包'}),
+            button('下载人工移交指令包',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(b.manifest)],{type:'application/json'}));a.download=b.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)},busy),
+            button('本机逐格提取',()=>change('import',{batchId:b.id,expectedRevision:b.revision,local:true}),busy||b.stale),
+            h('form',{onSubmit:ddForm(f=>{let results;try{results=JSON.parse(f.get('results'))}catch{window.alert('请输入合法 JSON 数组');return}
+              change('import',{batchId:b.id,expectedRevision:b.revision,results})})},
+              h('textarea',{name:'results',rows:3,placeholder:'粘贴回收 JSON 数组',required:true}),ddSubmit('导入回收结果',busy||b.stale)),
+            h('p',null,'未返回行 '+b.missing.map(r=>r.row).join('、')),
+            b.results.map(r=>h('form',{key:r.row,style:ddLine,onSubmit:ddForm(f=>change('import',{batchId:b.id,expectedRevision:b.revision,
+              sample:[{row:r.row,outcome:f.get('outcome'),reason:f.get('reason')}]}))},
+              h('span',null,'第 '+r.row+' 行 · '+JSON.stringify(r.cells)),
+              ddSelect('outcome',[['error','错误 · 须扩样'],['pass','本行核对通过']]),ddInput('reason','抽检说明',{required:true}),ddSubmit('记录抽检',busy||b.stale))),
+            b.samples.map((sample,k)=>h('p',{key:k},(sample.expand?'需扩样 · ':'已抽检 · ')+JSON.stringify(sample.entries))))))))
+  }

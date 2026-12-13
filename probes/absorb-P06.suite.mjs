@@ -610,3 +610,392 @@ section('P06-W07', '合同子表、真实导出和意见守卫', async () => {
     await rig.close();
   }
 });
+
+section('P06-W10','电子数据源画像、行归类和尽调批量移交',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync,existsSync}=await import('node:fs')
+  const docs=new Map(),followUps=[]
+  const {spawnSync}=await import('node:child_process')
+  const assets=join(process.env.JUSCITE_BUILD_REPO||(await import('node:url')).fileURLToPath(new URL('..',import.meta.url)),'packaging/assets-src')
+  function python(args) {
+    const child=spawnSync(process.env.JUSCITE_OFFICE_PYTHON||join(assets,'office-runtime/python/python.exe'),
+      ['-I','-B','-X','utf8',...args],{cwd:rig.root,windowsHide:true,encoding:'utf8',timeout:30000})
+    assert.equal(child.status,0,child.stderr||child.stdout||String(child.error))
+  }
+  let interrupted,failScan=false
+  const rig=await absorbRig({plugins:['cases','workspace'],domain:'cases',async extra(req,res,url){
+    if (url.pathname.endsWith('/juscite-docs/write/export')||url.pathname.endsWith('/juscite-butler/tasks')) {
+      const chunks=[]
+      for await(const part of req)chunks.push(part)
+      const payload=JSON.parse(Buffer.concat(chunks))
+      if (url.pathname.endsWith('/tasks')) {
+        followUps.push(payload)
+        res.end(JSON.stringify({...payload,id:'synthetic-task'}))
+        return true
+      }
+      const {format}=payload,excel=format==='xlsx',path=join(rig.root,'output.'+format)
+      writeFileSync(join(rig.root,'input.txt'),excel?JSON.stringify(payload):payload.content)
+      python([join(assets,'skills/legal_document_formatting/scripts',format+'_worker.py'),
+        ...(excel?['from-json','--spec','input.txt','--text-cells']:['from-markdown','--input','input.txt']),'--output',path])
+      res.end(JSON.stringify({contentBase64:readFileSync(path).toString('base64')}))
+      return true
+    }
+    if (url.pathname.endsWith('/juscite-docs/documents/get')) {
+      const id=url.searchParams.get('id')
+      if (id===interrupted) { res.statusCode=503;res.end(JSON.stringify({code:'doc_unavailable'})) }
+      else res.end(JSON.stringify({document:docs.get(id)}))
+      return true
+    }
+    if (url.pathname.endsWith('/juscite-docs/documents')) {
+      if (failScan) {res.statusCode=503;res.end(JSON.stringify({code:'scan_unavailable'}))}
+      else res.end(JSON.stringify({documents:[...docs.values()].filter(d=>d.case_id===url.searchParams.get('caseId'))}))
+      return true
+    }
+    return false
+  }})
+  try {
+    const {id:caseId}=await rig.api('/cases',{title:'合成尽调项目'})
+    const {project}=await rig.api('/nonlit/save',{title:'尽调',party_name:'合成主体',case_id:caseId,kind:'nonlit',status:'active'})
+    const query=(path,body)=>rig.api('/electronic/'+path,body,'workspace')
+    const create=async path=>(await query('sources',{path,caseId})).source
+    const firstPath=join(rig.root,'卷一 电子数据.sqlite')
+    const makeSource=async path=>{
+      const file=new DatabaseSync(path)
+      file.exec('CREATE TABLE "原 表" (金额 INTEGER,许可 BOOLEAN,备注 TEXT,原串 TEXT,'+
+        Array.from({length:21},(_,i)=>'列'+(i+5)+' TEXT').join(',')+')')
+      const insert=file.prepare('INSERT INTO "原 表"(金额,许可,备注,原串,列25) VALUES(0,0,NULL,?,?)')
+      file.exec('BEGIN')
+      for (let i=1;i<=260;i++) {
+        if (i===7) file.exec('INSERT INTO "原 表" DEFAULT VALUES')
+        else insert.run('','关键词 '+i)
+      }
+      file.exec('COMMIT')
+      file.close()
+      return create(path)
+    }
+    const source=await makeSource(firstPath)
+    const second=await makeSource(join(rig.root,'卷二.sqlite'))
+    const before=readFileSync(firstPath)
+    const profile=await query('profile?sourceId='+source.id)
+    assert.equal(profile.tables[0].rowCount,260)
+    assert.equal(profile.tables[0].columns[24].name,'列25')
+    const page=await query('rows?sourceId='+source.id+'&offset=80&limit=120')
+    assert.equal(page.displayed,120)
+    assert.equal(page.rows[0].originalRowNumber,81)
+    assert.deepEqual(page.rows[0].values.slice(0,4).map(c=>c.v),[0,false,null,''])
+    assert.equal(page.rows[0].values[24].v,'关键词 81')
+    assert.ok((await query('rows?sourceId='+source.id+'&offset=6')).rows[0].values.every(c=>c.v===null))
+    const matches=await query('search?sourceId='+source.id+'&q=关键词&offset=200&limit=1')
+    assert.equal(matches.rows[0].originalRowNumber,202)
+    assert.equal(matches.matchedTotal,259)
+    assert.equal(matches.nextOffset,201)
+    assert.deepEqual(readFileSync(firstPath),before)
+    for (const suffix of ['-journal','-shm','-wal']) assert.equal(existsSync(firstPath+suffix),false)
+    const {createElectronicDataService}=await import('../plugins/dsh-engine/workspace/electronic-data.js')
+    const isolated=createElectronicDataService({dataDir:join(rig.root,'cancel')})
+    const sampleId=isolated.registerSource({path:firstPath,caseId}).source.id
+    for(const method of ['searchRows','listRows']) {
+      const controller=new AbortController()
+      const work=isolated[method]({sourceId:sampleId,...(method==='searchRows'?{q:'关键词'}:{})},controller.signal)
+      controller.abort()
+      await assert.rejects(work,{name:'AbortError'})
+    }
+    const workbook=join(rig.root,'合成.xlsx')
+    python(['-c',`import openpyxl,sys
+w=openpyxl.Workbook()
+s=w.active
+s.append(['编号',None,'启用','公式'])
+s.append([0,None,False,'=A2+1'])
+s['E2']=45200
+s['E2'].number_format='yyyy-mm-dd'
+w.save(sys.argv[1])`,workbook])
+    const xlsx=await create(workbook)
+    const cells=(await query('rows?sourceId='+xlsx.id)).rows[0].values
+    assert.deepEqual(cells.slice(0,3).map(c=>c.v),[0,null,false])
+    assert.equal(cells[3].formula,'A2+1')
+    assert.equal(cells[3].recalculated,false)
+    assert.equal(cells[4].numberFormat,'yyyy-mm-dd')
+    assert.equal(cells[4].rawTime,'45200')
+    const badPath=join(rig.root,'损坏.db')
+    writeFileSync(badPath,Buffer.from([255,254,0]))
+    const bad=await create(badPath)
+    assert.equal((await rig.request('/electronic/profile?sourceId='+bad.id,undefined,'workspace')).status,503)
+    const csvPath=join(rig.root,'表.csv')
+    writeFileSync(csvPath,'表头,说明\n\n0,"原文,带逗号"\n')
+    const csv=await create(csvPath)
+    assert.equal((await query('profile?sourceId='+csv.id)).tables[0].rowCount,2)
+    assert.equal((await query('rows?sourceId='+csv.id)).rows[1].values[0].v,'0')
+    assert.equal((await query('search?sourceId='+csv.id+'&q=原文')).rows[0].originalRowNumber,3)
+    const walPath=join(rig.root,'活动库.sqlite')
+    const walDb=new DatabaseSync(walPath)
+    try {
+      walDb.exec('PRAGMA journal_mode=WAL;CREATE TABLE records(value TEXT);INSERT INTO records VALUES("live")'.replace('"live"',"'live'"))
+      const wal=await create(walPath)
+      assert.equal((await rig.request('/electronic/profile?sourceId='+wal.id,undefined,'workspace')).status,503)
+    } finally {walDb.close()}
+    const route=rig.host.connectionFetchResolve('/api/juscite-workspace/electronic/search')
+    const controller=new AbortController()
+    const pending=route.fetch(new Request(rig.base+'/electronic/search?sourceId='+source.id+'&q=关键词',{signal:controller.signal}))
+    controller.abort()
+    assert.equal((await pending).status,499)
+    const dd=(name,body={})=>rig.api('/nonlit/dd/'+name,{projectId:project.id,...body})
+    const deny=(name,body={})=>rig.request('/nonlit/dd/'+name,{projectId:project.id,...body})
+    const row=(file,purpose)=>({sourceId:file.id,table:'原 表',originalRowNumber:81,expectedRevision:file.revision,
+      category:'合同',purpose,reason:'合成归类',operator:'forged'})
+    const rows=[row(source,'签订'),row(source,'履行'),row(second,'履行')]
+    assert.equal((await deny('classify',{rows:[rows[0],{...rows[1],originalRowNumber:500}]})).status,400)
+    assert.equal((await dd('requests')).items.length,0)
+    assert.equal((await deny('classify',{rows:[{...rows[0],expectedRevision:8}]})).status,409)
+    assert.equal((await deny('classify',{rows:[{...rows[0],purpose:''}]})).status,400)
+    const classified=await dd('classify',{rows})
+    assert.equal(classified.items.length,3)
+    assert.ok(classified.items.every(item=>item.actor==='local'&&!item.evidenceId))
+    const ids=(await dd('generate')).items.map(item=>item.id)
+    assert.equal((await dd('verify',{ids:[ids[0],ids[0]]})).checks[1].state,'duplicate')
+    assert.ok((await dd('verify',{ids})).checks.every(c=>c.state==='matched'&&c.authenticity==='UNKNOWN'))
+    const adopted=await dd('adopt',{ids:[ids[0]],confirm:true})
+    assert.equal(adopted.items.filter(i=>i.evidenceId).length,1)
+    await dd('generate')
+    assert.equal((await dd('adopt',{ids:[ids[0]],confirm:true})).items[0].evidenceId,adopted.items[0].evidenceId)
+    assert.deepEqual(readFileSync(firstPath),before)
+    const changed=new DatabaseSync(firstPath)
+    changed.exec('DELETE FROM "原 表" WHERE rowid=81')
+    changed.close()
+    assert.equal((await dd('verify',{ids})).checks[0].state,'stale')
+    const nextSource=await create(firstPath)
+    assert.equal(nextSource.revision,2)
+    assert.equal((await dd('verify',{ids})).checks[0].state,'stale')
+    assert.equal((await rig.api('/evidence?caseId='+caseId)).count,1)
+    const {requestId}=await dd('save',{title:'合成筛查',threshold:5000,structure:'股权收购',exceptions:'税务'})
+    const task=(action,body={})=>dd(action,{requestId,...body})
+    const add=(i)=>docs.set('d'+i,{id:'d'+i,case_id:caseId,title:i<=2?'重复合同':'文件'+i,
+      content:i===29||i===30?'':i+'未获许可。金额 8，change-of-control and ownership。董事会决议、股东决议、监管、解除担保、清偿、托管。',revision:1})
+    const materials=Array.from({length:50},(_,n)=>({id:'d'+(n+1),revision:1,amount:n===1?null:8}))
+    for(let i=1;i<=30;i++)add(i)
+    docs.set('foreign',{id:'foreign',case_id:'other',revision:1,title:'同名材料',content:'无权'})
+    assert.equal((await deny('receipt',{requestId,materials:[{id:'foreign'}]})).status,400)
+    await task('receipt',{materials:materials.slice(0,30)})
+    interrupted='d8'
+    assert.equal((await deny('issues',{requestId})).status,503)
+    const partial=await task('requests')
+    assert.equal(partial.reviewed,7)
+    assert.ok(partial.issues.length>0)
+    const firstIssue=partial.issues[0]
+    interrupted=undefined
+    await rig.reopen()
+    const recovery=await task('issues')
+    assert.deepEqual([recovery.reviewed,recovery.total,recovery.unreadable],[28,30,2])
+    assert.deepEqual(recovery.issues.filter(i=>i.id===firstIssue.id),[firstIssue])
+    assert.equal(recovery.receipts.filter(r=>r.title==='重复合同').length,2)
+    assert.ok(recovery.issues.some(i=>i.category==='控制权变更'&&i.materiality.monetary==='below'))
+    assert.ok(recovery.issues.some(i=>i.category==='所有权'&&i.materiality.monetary==='UNKNOWN'))
+    assert.equal(new Set(recovery.closing.map(c=>c.action)).size,7)
+    const {deal}=await rig.api('/deals/save',{caseId,title:'合成交易'})
+    const {contractId}=await rig.api('/deals/contracts',{dealId:deal.id,name:'交易协议'})
+    await rig.api('/deals/clauses/round',{contractId,clauseKey:'CP_1',actor:'律师',status:'proposed',source:'lawyer'})
+    const {clauses}=await task('clauses')
+    const linked=await task('issues',{issueId:firstIssue.id,clauseId:clauses[0].id,management:'管理层待补',verification:'未核',
+      judgment:'待审',severity:'yellow',approved:true,basis:'合同',cpVersion:'r2',compensationVersion:'r3',actions:['consent'],cpRef:'CP-1',compensationRef:'indemnity-1',reportRef:'memo-1'})
+    for(const key of [clauses[0].id,'CP-1','indemnity-1','memo-1'])assert.deepEqual(linked.links[key],[firstIssue.id])
+    assert.equal(linked.issues[0].verification,'未核')
+    assert.equal(linked.issues[0].material,'change-of-control')
+    assert.equal(linked.receipts[0].verified_status,'pending')
+    assert.equal((await deny('review',{requestId,receiptId:linked.receipts[29].id,confirm:true,basis:'未读'})).status,400)
+    const verified=await task('review',{receiptId:linked.receipts[0].id,confirm:true,basis:'金额 8'})
+    assert.equal(verified.receipts[0].verified_status,'confirmed')
+    const round=(body={})=>task('round',{expectedRevision:0,requirement:'合同原件',origin:'交易要求',coverage:'已提供',check:'已核',...body})
+    const pair=recovery.receipts.slice(0,2).map(r=>r.id)
+    const first=(await round({provider:'甲',handover:'第一轮',receiptIds:[pair[0]],condition:'空模板'})).entry
+    assert.equal(first.coverage,'未提供')
+    const part=(await round({itemId:first.id,expectedRevision:1,condition:'期间不全',receiptIds:[pair[0]]})).entry
+    assert.equal(part.coverage,'部分')
+    assert.equal((await deny('round',{requestId,itemId:first.id,expectedRevision:1})).status,409)
+    const done=(await round({itemId:first.id,expectedRevision:2,provider:'甲',condition:'内容矛盾',receiptIds:pair,note:'补页'})).entry
+    assert.equal(done.check,'待核')
+    await round({provider:'乙',receiptIds:[pair[1]]})
+    const gap=(await round({coverage:'未提供',period:'第三份'})).entry
+    const history=await task('requests')
+    assert.deepEqual(history.coverage.map(r=>r.coverage),['已提供','已提供','未提供'])
+    assert.equal(history.history[0].handover,'第一轮')
+    assert.equal(history.coverage[0].sources.length,2)
+    await round({requirement:'数据合规',origin:'人工增补',coverage:'现场查看',method:'访谈',limits:'禁止复印'})
+    assert.equal((await deny('follow',{requestId,id:gap.id})).status,400)
+    assert.equal(followUps.length,0)
+    await task('follow',{id:gap.id,confirm:true})
+    assert.equal(followUps.length,1)
+    const final=await task('report',{stage:'最终稿'})
+    assert.equal(final.plan.asOf,null)
+    assert.equal(final.plan.exceptions,'税务')
+    assert.equal(final.legalBasis,'UNKNOWN')
+    assert.ok(final.issues.some(i=>i.category==='许可风险'))
+    assert.ok(final.issues.some(i=>!i.handling))
+    assert.ok(final.coverage.some(i=>i.limits==='禁止复印'))
+    const approved=final.issues.find(i=>i.approved)
+    assert.equal(approved.cpVersion,'r2')
+    assert.equal(approved.compensationVersion,'r3')
+    const exported={}
+    for (const kind of ['managementHtml','workHtml','issues','coverage','supplement','work','management']) {
+      const artifact=await task('export',{revision:1,kind})
+      const bytes=Buffer.from(artifact.base64,'base64')
+      exported[kind]=bytes
+      if (artifact.name.endsWith('.xlsx')||artifact.name.endsWith('.docx')) {
+        writeFileSync(join(rig.root,artifact.name),bytes)
+        python(['-c','import sys,openpyxl,docx; p=sys.argv[1]; t=str(list(openpyxl.load_workbook(p).active.values)) if p.endswith("xlsx") else str([x.text for x in docx.Document(p).paragraphs]); assert sys.argv[2] in t',artifact.name,requestId])
+      } else assert.ok(bytes.toString().includes(requestId))
+    }
+    assert.ok(exported.managementHtml.toString().includes(approved.id))
+    assert.ok(!exported.managementHtml.toString().includes(final.issues.at(-1).id))
+    assert.ok(exported.workHtml.toString().includes(final.issues.at(-1).id))
+    await task('issues',{issueId:approved.id,actions:[],severity:'red',handling:'已解决',judgment:'复核',basis:'合同',approved:true})
+    const compare=await task('report',{stage:'阶段稿'})
+    assert.ok(compare.changes.some(row=>row.change==='新解决'))
+    const copy=await dd('save',{copyFrom:requestId,title:'计划二',structure:'股权收购'})
+    const copied=await dd('report',{requestId:copy.requestId,stage:'阶段稿'})
+    assert.equal(copied.plan.version,2)
+    assert.equal(copied.plan.threshold,null)
+    assert.equal(copied.plan.exceptions,'')
+    await dd('receipt',{requestId:copy.requestId,materials:materials.slice(0,1)})
+    assert.equal((await dd('issues',{requestId:copy.requestId})).issues[0].materiality.monetary,'UNKNOWN')
+    for(let i=31;i<=50;i++)add(i)
+    const expanded=await task('receipt',{materials:materials.slice(30)})
+    assert.equal(expanded.total,50)
+    assert.equal((await task('report',{stage:'阶段稿'})).added.length,20)
+    assert.deepEqual(await task('report',{revision:1}),final)
+    assert.deepEqual(Buffer.from((await task('export',{kind:'workHtml',revision:1})).base64,'base64'),exported.workHtml)
+    const manual=(await task('batch',{columns:['所有权']})).batches[0]
+    assert.equal(manual.total,50)
+    assert.equal(manual.manifest.sent,0)
+    const results=manual.manifest.rows.slice(0,20).map(({id,row,revision})=>({
+      id,row,revision,cells:[{column:'所有权',value:'flagged',quote:row===1?'伪引':'ownership'}]}))
+    const imported=(await task('import',{batchId:manual.id,expectedRevision:1,results})).batches[0]
+    assert.deepEqual([imported.returned,imported.notReturned,imported.unchecked],[20,30,20])
+    assert.equal(imported.results[0].cells[0].matched,false)
+    const sample=[{row:1,outcome:'error',reason:'引语不符'},{row:2,outcome:'pass',reason:'已对原文'}]
+    const qa=(await task('import',{batchId:manual.id,expectedRevision:2,sample})).batches[0]
+    assert.ok(qa.samples[0].expand)
+    assert.equal(qa.unchecked,18)
+    const next=(await task('import',{batchId:manual.id,expectedRevision:3,sample:[{row:3,outcome:'pass',reason:'扩样'}]})).batches[0]
+    assert.equal(next.samples.length,2)
+    assert.equal(next.unchecked,17)
+    const local=(await task('batch',{columns:['所有权'],receiptIds:expanded.receipts.slice(0,3).map(r=>r.id)})).batches[0]
+    interrupted='d2'
+    assert.equal((await deny('import',{requestId,batchId:local.id,expectedRevision:1,local:true})).status,503)
+    interrupted=undefined
+    const resumed=(await task('import',{batchId:local.id,expectedRevision:2,local:true})).batches[0]
+    assert.equal(resumed.results.length,3)
+    assert.equal(resumed.results[0].cells[0].source.id,'d1')
+    assert.ok(resumed.results.every(r=>r.cells[0].matched))
+    assert.equal((await task('vdr')).changes.length,0)
+    for(let i=51;i<=55;i++)add(i)
+    failScan=true
+    assert.equal((await deny('vdr',{requestId})).status,503)
+    assert.equal((await task('requests')).cursors[0].version,1)
+    failScan=false
+    const delta=await task('vdr')
+    assert.equal(delta.changes.length,5)
+    assert.equal(delta.reviewed,28)
+    assert.ok(delta.receipts.slice(-5).every(r=>r.read_status==='not_read'))
+    docs.get('d1').revision++
+    const updated=await task('vdr')
+    assert.equal(updated.changes.length,1)
+    assert.equal(updated.reviewed,27)
+    assert.equal(updated.receipts.find(r=>r.material_id==='d1').read_status,'not_read')
+    assert.ok(updated.batches.every(b=>b.stale))
+    await rig.reopen()
+    const reopened=await task('requests')
+    assert.equal(reopened.cursors[0].version,3)
+    assert.equal(reopened.batches[1].notReturned,30)
+    assert.equal(reopened.total,55)
+    const {createRequire}=await import('node:module')
+    const {readdirSync}=await import('node:fs')
+    const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+    const shell=join(repo,'shell-source')
+    const {build}=createRequire(join(shell,'package.json'))('esbuild')
+    const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+    const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+    const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+      .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const bundles=['workspace','cases'].map(plugin=>({plugin:'@juscite/dsh-'+plugin,
+      code:readFileSync(join(rig.repo,'plugins/dsh-engine',plugin,'client',plugin==='workspace'?'index.js':'cases-client.js'),'utf8')}))
+    const harness=await build({stdin:{resolveDir:join(shell,'src/renderer/src/slots'),contents:`
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {SlotOutlet} from './SlotOutlet'
+      import {bootPluginClientBundles} from './plugin-client-boot'
+      window.boot=bootPluginClientBundles
+      const root=createRoot(document.getElementById('root'))
+      window.openSlot=([keyedValue,navigationTarget])=>root.render(React.createElement(SlotOutlet,
+        {slot:'sidebar.pages',keyedValue,ownerProps:{navigationTarget}}))
+    `},bundle:true,platform:'browser',jsx:'automatic',write:false,plugins:[{name:'local-transport',setup(build){
+      build.onResolve({filter:/agent\/runtime-client$/},()=>({path:'transport',namespace:'synthetic'}))
+      build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:'export const rendererRuntimeClient={runtimeRequest:window.jusciteRuntimeRequest}'}))
+    }}]})
+    const browser=await chromium.launch({headless:true,executablePath})
+    try {
+      const ui=await browser.newPage()
+      ui.setDefaultTimeout(10000)
+      await ui.route('**/*',route=>route.abort())
+      const errors=[]
+      ui.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+      const held=Promise.withResolvers(),release=Promise.withResolvers(),finished=Promise.withResolvers()
+      await ui.exposeFunction('jusciteRuntimeRequest',async(path,method,body)=>{
+        if(path==='/v1/dsh/client-bundles')return {ok:true,body:JSON.stringify({bundles})}
+        if(!path.startsWith('/v1/'))throw Error('仅限隔离合成环境')
+        const res=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+        const result={ok:res.ok,status:res.status,body:await res.text()}
+        if(path.includes('/search?')){held.resolve();await release.promise;finished.resolve()}
+        return result
+      })
+      await ui.setContent('<div id="root"></div>')
+      await ui.addScriptTag({content:harness.outputFiles[0].text})
+      const boot=await ui.evaluate(()=>window.boot())
+      assert.deepEqual(boot.failed,[])
+      assert.equal(boot.applied.length,2)
+      const open=(slot,sourceId)=>ui.evaluate(args=>window.openSlot(args),[slot,{caseId,sourceId}])
+      await open('workspace-electronic',second.id)
+      await ui.getByRole('button',{name:'下一页',exact:true}).click()
+      await ui.getByText(/第 2\/4 页/).waitFor()
+      await ui.locator('.jv-viewer-columns summary').click()
+      await ui.getByLabel('列25',{exact:true}).check()
+      await ui.getByText('关键词 81',{exact:true}).waitFor()
+      const box=ui.getByLabel('行内搜索')
+      await box.fill('关键词')
+      await box.press('Enter')
+      await Promise.race([held.promise,AbortSignal.timeout(5000)].map(p=>p instanceof AbortSignal?
+        new Promise((_,reject)=>p.onabort=()=>reject(Error('搜索未发出'))):p))
+      const select=ui.getByLabel('选择电子数据源')
+      await select.selectOption(csv.id)
+      await ui.getByText('原文,带逗号',{exact:true}).waitFor()
+      release.resolve()
+      await finished.promise
+      await ui.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+      assert.equal(await ui.getByText('原文,带逗号',{exact:true}).count(),1)
+      assert.equal(await ui.getByText(/关键词 81/).count(),0)
+      await select.selectOption(second.id)
+      await ui.getByText(/第 1\/4 页/).waitFor()
+      await open('case-nonlit',project.id)
+      const panel=ui.getByLabel('材料归类与尽调')
+      await panel.getByRole('button',{name:'电子数据归类'}).click()
+      await panel.getByLabel('本案电子源').selectOption(second.id)
+      await panel.getByRole('button',{name:'下一批行'}).waitFor()
+      await panel.getByRole('button',{name:'尽调',exact:true}).click()
+      await panel.locator('select[name=request]').selectOption(requestId)
+      try {
+        await panel.getByText(/本机规则已读 27 \/ 55 份/).waitFor()
+      } catch(error) {
+        console.error((await ui.locator('body').innerText()).slice(-600))
+        throw error
+      }
+      assert.equal(await panel.getByText(/总数 50 · 已返回 20 · 未返回 30/).count(),1)
+      await panel.getByText('阶段报告与版本对照',{exact:true}).click()
+      await panel.getByRole('button',{name:'最终稿 r1'}).click()
+      await panel.getByText(/法源 UNKNOWN · 基准日 待核/).waitFor()
+      await panel.getByText('请求覆盖与回件轮次',{exact:true}).click()
+      await panel.getByText(/数据合规 · 现场查看/).waitFor()
+      assert.deepEqual(errors,[])
+    } finally {await browser.close()}
+  } finally {await rig.close()}
+})

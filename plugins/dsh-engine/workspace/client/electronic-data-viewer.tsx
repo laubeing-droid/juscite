@@ -14,7 +14,7 @@ import './electronic-data-viewer.css'
 export const PREVIEW_ROWS_PER_PAGE = 80
 export const PREVIEW_COLUMNS = 24
 
-export interface ViewerCell { v: string | number | boolean | null; c: 'number' | 'boolean' | 'string' | 'empty' | 'formula' | 'error' }
+export interface ViewerCell { formula?:string; styleIndex?:number; rawTime?:string; dateSystem?:number; numberFormat?:string; v: string | number | boolean | null; c: 'number' | 'boolean' | 'string' | 'empty' | 'formula' | 'error' }
 export interface ViewerRow { originalRowNumber: number; values: ViewerCell[] }
 export interface ViewerRowsPage {
   ok: boolean
@@ -49,11 +49,15 @@ const request = async (path: string, method?: string, body?: string) => {
   return value
 }
 export const defaultLoadRows = (params: ViewerRowsParams) => request(`rows?${new URLSearchParams({ sourceId: params.sourceId, table: params.table, offset: String(params.offset), limit: String(params.limit) })}`)
-export const defaultSearch = (params: ViewerRowsParams) => request(`rows?${new URLSearchParams({ sourceId: params.sourceId, table: params.table, offset: String(params.offset), limit: String(params.limit), q: params.q ?? '' })}`)
+export const defaultSearch = (params: ViewerRowsParams) => request(`search?${new URLSearchParams({ sourceId: params.sourceId, table: params.table, offset: String(params.offset), limit: String(params.limit), q: params.q ?? '' })}`)
 
-/** 单元格显示：?? 保住 0/false；空值（null）显示为空串，不冒充 0。 */
+/** 单元格显示：?? 保住 0/false；空值（null）与空串分开显示，不冒充 0。 */
 export const displayCell = (cell: ViewerCell | undefined): string => {
-  const value = cell?.v ?? ''
+  if (!cell) return '—'
+  if (cell.formula) return '='+cell.formula+' · 缓存 '+(cell.v??'无')+'（未重算）'
+  if (cell.v===null) return 'NULL'
+  if (cell.v==='') return '""'
+  const value = cell.v
   if (cell?.c === 'boolean') return value ? 'TRUE' : 'FALSE'
   return String(value)
 }
@@ -83,7 +87,7 @@ export function DataViewer({ sourceId, caseId, loadRows, search }: {
   useEffect(() => {
     let live = true
     const run = ++generation.current
-    setProfile(null); setProfileError(''); setSelectedTable(''); setRows([]); setQuery(''); setMatched(null); setError('')
+    setBusy(false);setProfile(null); setProfileError(''); setSelectedTable(''); setRows([]); setQuery(''); setMatched(null); setError('')
     const requestPath = apiPrefix + `profile?sourceId=${encodeURIComponent(sourceId)}`
     void (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(requestPath, 'GET').then(response => {
       if (!live || run !== generation.current) return
@@ -94,7 +98,7 @@ export function DataViewer({ sourceId, caseId, loadRows, search }: {
       setSelectedTable(first)
       setVisibleColumns(Array.from({ length: value.tables?.[0]?.columns.length ?? 0 }, () => true))
     }).catch((failure: unknown) => { if (live) setProfileError(failure instanceof Error ? failure.message : String(failure)) })
-    return () => { live = false }
+    return () => { live = false; generation.current++ }
   }, [sourceId])
 
   const load = async (nextTable: string, nextOffset: number, nextQuery: string) => {
@@ -142,9 +146,10 @@ export function DataViewer({ sourceId, caseId, loadRows, search }: {
   const currentPage = Math.floor(offset / PREVIEW_ROWS_PER_PAGE) + 1
   return <section className="jv-viewer" data-electronic-viewer="">
     {header}
+    <details><summary>列类型与解析边界</summary>{tables.map(t=><p key={t.name}>{t.name} · {t.rowCount} 行 · {t.columns.map(c=>c.name+' ('+(c.type||'未声明')+')').join('，')} · {t.parseBoundary?.truncated?'部分读取':'全表计数'}</p>)}</details>
     <div className="jv-viewer-controls">
       {tables.length > 1 && <label className="jv-viewer-label">数据表
-        <select className="jv-viewer-select" value={selectedTable} aria-label="选择数据表" onChange={event => { setSelectedTable(event.target.value); setQuery('') }}>
+        <select className="jv-viewer-select" value={selectedTable} aria-label="选择数据表" onChange={event => { generation.current++; setRows([]); setSelectedTable(event.target.value); setQuery('') }}>
           {tables.map(table => <option key={table.name} value={table.name}>{table.name}（{table.rowCount} 行）</option>)}
         </select></label>}
       <label className="jv-viewer-label">行内搜索
@@ -172,7 +177,9 @@ export function DataViewer({ sourceId, caseId, loadRows, search }: {
       {rows.length === 0 && <tr><td colSpan={shownColumns.length + 1} className="jv-viewer-muted">当前页没有行；可翻页或调整搜索。</td></tr>}
       {rows.map(row => <tr key={row.originalRowNumber}>
         <td className="jv-viewer-row-number">{row.originalRowNumber}</td>
-        {shownColumns.map(({ index }) => <td key={index}>{displayCell(row.values[index])}</td>)}
+        {shownColumns.map(({ index }) => <td key={index}>{displayCell(row.values[index])}
+          {row.values[index]?.numberFormat&&<small> · 格式 {row.values[index].numberFormat}</small>}
+          {row.values[index]?.rawTime&&<small> · 原时间 {row.values[index].rawTime}（{row.values[index].dateSystem??'ISO'}）</small>}</td>)}
       </tr>)}
     </tbody></table>
     <div className="jv-viewer-controls">

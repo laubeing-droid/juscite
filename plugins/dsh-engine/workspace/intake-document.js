@@ -35,14 +35,16 @@ export function officeRuntime() {
 
 /** Spawn the bundled OCR worker once; request may carry pages (原页号数组) for PDF page-level routing. */
 const contractModes=new Set(['validate_review_answer','parse_answerability','validate_grounding','build_collaboration'])
-async function runOcrWorker(request,{signal}={}){
+export async function runOcrWorker(request,{signal}={}){
  const runtime=officeRuntime(),executable=join(runtime.office,'tesseract','tesseract.exe')
  const citation=request.mode==='citation_extract'
  const contract=contractModes.has(request.mode)
  if(contract&&!existsSync(runtime.python))throw failure('review_python_missing','材料问答所需的 Office Python 未安装',503)
  if(citation&&!existsSync(runtime.python))throw failure('citation_python_missing','引文解析所需的 Office Python 未安装',503)
  if(request.mode==='law-review'&&!existsSync(runtime.python))throw failure('review_python_missing','本机规则审阅 Python 未安装',503)
- if(!contract&&!citation&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
+ const electronic=['profile','rows','search'].includes(request.mode)
+ if(electronic&&!existsSync(runtime.python))throw failure('electronic_python_missing','电子表格读取所需的随包 Python 未安装',503)
+ if(!contract&&!citation&&!electronic&&request.mode!=='law-review'&&(!existsSync(runtime.python)||!existsSync(executable)))throw failure('intake_ocr_unavailable','随包本机OCR引擎缺失，请修复安装；未调用联网模型',503)
  const directory=await mkdtemp(join(tmpdir(),'juscite-intake-ocr-'))
  try{
   const source=request.source

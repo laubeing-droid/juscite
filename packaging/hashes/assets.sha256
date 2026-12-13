@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 8886 files, 366159752 bytes
+# 8889 files, 366184151 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -7269,9 +7269,12 @@ dc7f3f99aab225a3b097af19e2de8a01f92291b82825c7b0d707e31d037fd18a  packaging/asse
 d03af6bb6f3df8b5d44c4fab83f40dedb3ea007323d4d70a3389f702cebcb545  packaging/assets-src/skills/draft-from-template/NOTICE.txt
 44d63ee1f0eae1826fae2354a412a74ea01c823210c4ec86395cb733051a82d9  packaging/assets-src/skills/draft-from-template/SKILL.md
 f50519336aef62019432b4946fb5245cbd2ce8607bedd7c5f6e2d504827973e6  packaging/assets-src/skills/draft-from-template/SOURCE.md
-91efb4ad8fefc76d7d7fd231f6d5bfc81e228008cdecbfe19182b730cdba6e7d  packaging/assets-src/skills/due_diligence/SKILL.md
+981517499aa07595559f7d44660fd6309437197d3ae52787802688def38f94df  packaging/assets-src/skills/due_diligence/SKILL.md
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/due_diligence/references/LICENSE.txt
-ab702994c79fe2bde35a094a9eb84e51de793cf450d0f033194e048c30a10097  packaging/assets-src/skills/due_diligence/references/SOURCE.md
+1599d0493dfd474f8ec94eb8d2c6b41eb0b91e083fa356374a4305a1a9ac1ea9  packaging/assets-src/skills/due_diligence/references/SOURCE.md
+ef588f9fcc7f68d3f97c2753d2a201ad2716bd44376334d53826ecd7346174d7  packaging/assets-src/skills/due_diligence/references/ai-tool-handoff.md
+87407876b1aaeb286262f0827617b7ccf9bdbf7ce02ced8f500b4bb4ee71b7fa  packaging/assets-src/skills/due_diligence/references/dataroom-watcher.md
+3150d1643035397e387fbeb1025000916029f0d8aea9b653573f3db35f4d4402  packaging/assets-src/skills/due_diligence/references/diligence-issue-extraction.md
 7b384b97bb771600a97b665c1c5d62a501440b9e4ff8f155cf084c89dff4948f  packaging/assets-src/skills/due_diligence/references/material-contract-schedule.md
 630b6be8c61f86e7b924ad4db51934837018547ad1268d12f49926b5511c1977  packaging/assets-src/skills/due_diligence/skill.json
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/employment-agreement-review/LICENSE.txt

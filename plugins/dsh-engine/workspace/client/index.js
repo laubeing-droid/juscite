@@ -1483,9 +1483,13 @@ var request2 = async (path, method, body) => {
   return value;
 };
 var defaultLoadRows = (params) => request2(`rows?${new URLSearchParams({ sourceId: params.sourceId, table: params.table, offset: String(params.offset), limit: String(params.limit) })}`);
-var defaultSearch = (params) => request2(`rows?${new URLSearchParams({ sourceId: params.sourceId, table: params.table, offset: String(params.offset), limit: String(params.limit), q: params.q ?? "" })}`);
+var defaultSearch = (params) => request2(`search?${new URLSearchParams({ sourceId: params.sourceId, table: params.table, offset: String(params.offset), limit: String(params.limit), q: params.q ?? "" })}`);
 var displayCell = (cell) => {
-  const value = cell?.v ?? "";
+  if (!cell) return "\u2014";
+  if (cell.formula) return "=" + cell.formula + " \xB7 \u7F13\u5B58 " + (cell.v ?? "\u65E0") + "\uFF08\u672A\u91CD\u7B97\uFF09";
+  if (cell.v === null) return "NULL";
+  if (cell.v === "") return '""';
+  const value = cell.v;
   if (cell?.c === "boolean") return value ? "TRUE" : "FALSE";
   return String(value);
 };
@@ -1508,6 +1512,7 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
   (0, import_react2.useEffect)(() => {
     let live = true;
     const run = ++generation.current;
+    setBusy(false);
     setProfile(null);
     setProfileError("");
     setSelectedTable("");
@@ -1532,6 +1537,7 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
     });
     return () => {
       live = false;
+      generation.current++;
     };
   }, [sourceId]);
   const load = async (nextTable, nextOffset, nextQuery) => {
@@ -1588,10 +1594,24 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
   const currentPage = Math.floor(offset / PREVIEW_ROWS_PER_PAGE) + 1;
   return /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("section", { className: "jv-viewer", "data-electronic-viewer": "", children: [
     header,
+    /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("details", { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("summary", { children: "\u5217\u7C7B\u578B\u4E0E\u89E3\u6790\u8FB9\u754C" }),
+      tables.map((t) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("p", { children: [
+        t.name,
+        " \xB7 ",
+        t.rowCount,
+        " \u884C \xB7 ",
+        t.columns.map((c) => c.name + " (" + (c.type || "\u672A\u58F0\u660E") + ")").join("\uFF0C"),
+        " \xB7 ",
+        t.parseBoundary?.truncated ? "\u90E8\u5206\u8BFB\u53D6" : "\u5168\u8868\u8BA1\u6570"
+      ] }, t.name))
+    ] }),
     /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("div", { className: "jv-viewer-controls", children: [
       tables.length > 1 && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("label", { className: "jv-viewer-label", children: [
         "\u6570\u636E\u8868",
         /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("select", { className: "jv-viewer-select", value: selectedTable, "aria-label": "\u9009\u62E9\u6570\u636E\u8868", onChange: (event) => {
+          generation.current++;
+          setRows([]);
           setSelectedTable(event.target.value);
           setQuery("");
         }, children: tables.map((table) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("option", { value: table.name, children: [
@@ -1683,7 +1703,20 @@ function DataViewer({ sourceId, caseId, loadRows, search }) {
         rows.length === 0 && /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("tr", { children: /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { colSpan: shownColumns.length + 1, className: "jv-viewer-muted", children: "\u5F53\u524D\u9875\u6CA1\u6709\u884C\uFF1B\u53EF\u7FFB\u9875\u6216\u8C03\u6574\u641C\u7D22\u3002" }) }),
         rows.map((row) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("tr", { children: [
           /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { className: "jv-viewer-row-number", children: row.originalRowNumber }),
-          shownColumns.map(({ index }) => /* @__PURE__ */ (0, import_jsx_runtime2.jsx)("td", { children: displayCell(row.values[index]) }, index))
+          shownColumns.map(({ index }) => /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("td", { children: [
+            displayCell(row.values[index]),
+            row.values[index]?.numberFormat && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("small", { children: [
+              " \xB7 \u683C\u5F0F ",
+              row.values[index].numberFormat
+            ] }),
+            row.values[index]?.rawTime && /* @__PURE__ */ (0, import_jsx_runtime2.jsxs)("small", { children: [
+              " \xB7 \u539F\u65F6\u95F4 ",
+              row.values[index].rawTime,
+              "\uFF08",
+              row.values[index].dateSystem ?? "ISO",
+              "\uFF09"
+            ] })
+          ] }, index))
         ] }, row.originalRowNumber))
       ] })
     ] }),
@@ -6065,7 +6098,7 @@ async function electronicApi(action, body) {
 function ElectronicMaterialsPreview({ navigationTarget }) {
   const [sources, setSources] = useState8(null), [selected, setSelected] = useState8(""), [error, setError] = useState8(""), [notice, setNotice] = useState8(""), [busy, setBusy] = useState8(false);
   const refresh = async () => {
-    const value = await electronicApi("sources");
+    const value = await electronicApi("sources" + (navigationTarget?.caseId ? "?caseId=" + encodeURIComponent(navigationTarget.caseId) : ""));
     setSources(value.sources);
     return value.sources;
   };
@@ -6079,7 +6112,7 @@ function ElectronicMaterialsPreview({ navigationTarget }) {
     return () => {
       live = false;
     };
-  }, [navigationTarget?.sourceId]);
+  }, [navigationTarget?.sourceId, navigationTarget?.caseId]);
   const choose = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -6130,7 +6163,7 @@ function ElectronicMaterialsPreview({ navigationTarget }) {
         sources.map((row) => h4("option", { key: row.id, value: row.id }, row.displayName + " \xB7 r" + row.revision + (row.supported ? "" : " \xB7 \u672A\u652F\u6301\u89E3\u6790")))
       )
     ),
-    active && h4(DataViewer, { sourceId: active.id, caseId: active.caseId })
+    active && h4(DataViewer, { key: active.id, sourceId: active.id, caseId: active.caseId })
   );
 }
 var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(ctx) {
@@ -6148,6 +6181,7 @@ var plugin = { name: "juscite-workspace-client", inject: ["slots"], apply(ctx) {
     return () => style.remove();
   }, void 0, "application");
   ctx.slots.register({ name: "application.toolbar", id: "juscite-privacy-control", scope: "application", order: 0 }, (props) => h4(PrivacyBadge, props));
+  ctx.slots.register({ name: "sidebar.pages", key: "workspace-electronic", id: "workspace-electronic", scope: "application", category: "materials", label: "\u7535\u5B50\u6570\u636E", order: 7 }, (props) => h4(ElectronicMaterialsPreview, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-privacy", id: "workspace-privacy", scope: "application", category: "materials", label: "\u672C\u673A\u9690\u79C1\u4E0E\u8131\u654F", order: 5 }, (props) => h4(PrivacyPage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "workspace-compliance", id: "workspace-compliance", scope: "application", category: "materials", label: "\u6570\u636E\u5408\u89C4\u5BA1\u67E5", order: 6 }, (props) => h4(CompliancePage, props));
   ctx.slots.register({ name: "sidebar.pages", key: "case-intake", id: "case-intake", scope: "application", category: "cases", label: "\u667A\u80FD\u5F55\u5165\u5EFA\u6863", order: -5 }, (props) => h4(IntakePage, props));

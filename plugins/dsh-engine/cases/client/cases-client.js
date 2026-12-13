@@ -32036,6 +32036,7 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
       h3("p", { className: "nonlit-muted" }, `\u670D\u52A1\u671F\u95F4 ${selected.project.started_on || "\u672A\u767B\u8BB0"} \u81F3 ${selected.project.ended_on || "\u672A\u767B\u8BB0"} \xB7 ${selected.project.owner || "\u627F\u529E\u4EBA\u672A\u767B\u8BB0"}`),
       h3("p", { style: { whiteSpace: "pre-wrap" } }, selected.project.scope),
       h3("p", { style: { whiteSpace: "pre-wrap" } }, selected.project.notes),
+      selected.project.case_id && h3(DiligencePanel, { project: selected.project, key: selected.project.id }),
       h3("div", { className: "nonlit-actions", style: { marginTop: 24 } }, h3("h2", null, "\u670D\u52A1\u8BB0\u5F55"), button("\u767B\u8BB0\u670D\u52A1", () => setService({ title: "", body: "", service_on: "", minutes: "", status: "open" }), busy)),
       service ? h3("form", { className: "nonlit-form", onSubmit: (e) => {
         e.preventDefault();
@@ -35391,5 +35392,410 @@ var cases_client_source_default = { name: "juscite-cases-client", inject: ["slot
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-mail", id: "case-mail", scope: "application", category: "cases", order: 50, label: "\u90AE\u4EF6" }, (ownerProps) => h3(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-couriers", id: "case-couriers", scope: "application", category: "cases", order: 60, label: "\u5FEB\u9012\u5BC4\u6536" }, (ownerProps) => h3(CourierApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
 } };
+var ddLine = { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "10px 0" };
+var ddInput = (name, label, rest = {}) => h3("label", { style: { display: "grid", gap: 4 } }, label, h3("input", { name, style: control, ...rest }));
+var ddSubmit = (label, busy) => h3("button", { type: "submit", disabled: busy, style: primaryControl }, label);
+var ddSelect = (name, items, attrs = {}) => h3(
+  "select",
+  { name, style: control, ...attrs },
+  items.map(([value, title]) => h3("option", { key: value, value }, title))
+);
+var ddForm = (submit) => (event) => {
+  event.preventDefault();
+  submit(new FormData(event.currentTarget));
+};
+function DiligencePanel({ project }) {
+  const [tab, setTab] = useState3(""), [data, setData] = useState3(null), [busy, setBusy] = useState3(false), [note, setNote] = useState3("");
+  const call = (name, body = {}) => api("/nonlit/dd/" + name, { projectId: project.id, requestId: data?.selected?.id, ...body });
+  async function run(fn) {
+    setBusy(true);
+    setNote("");
+    try {
+      await fn();
+    } catch (error) {
+      setNote(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const refresh = async (requestId) => setData(await call("requests", { requestId }));
+  const change = (action, body = {}) => run(async () => {
+    const result = await call(action, body);
+    await refresh(result.requestId ?? data?.selected?.id);
+    setNote(action === "vdr" ? "\u53D1\u73B0 " + result.changes.length + " \u4EFD\u65B0\u589E\u6216\u6362\u7248\u6750\u6599\uFF0C\u5C1A\u672A\u6838\u8BFB\u3002" : "\u5DF2\u66F4\u65B0");
+  });
+  const props = { call, run, change, busy, data };
+  return h3(
+    "section",
+    { "aria-label": "\u6750\u6599\u5F52\u7C7B\u4E0E\u5C3D\u8C03", style: { padding: "12px 16px", border: "1px solid " + color.border, borderRadius: 10, marginTop: 18 } },
+    h3("div", { style: ddLine }, ["\u7535\u5B50\u6570\u636E\u5F52\u7C7B", "\u5C3D\u8C03"].map((label) => button(label, () => run(async () => {
+      setTab(label);
+      await refresh(data?.selected?.id);
+    }), busy, { key: label, "aria-pressed": tab === label, style: tab === label ? primaryControl : control }))),
+    h3("p", { role: "status" }, busy ? "\u5904\u7406\u4E2D\u2026" : note),
+    data && tab === "\u7535\u5B50\u6570\u636E\u5F52\u7C7B" && h3(ElectronicClassifyTab, props),
+    data && tab === "\u5C3D\u8C03" && h3(DueDiligenceTab, { ...props, key: data.selected?.id ?? "new", refresh })
+  );
+}
+function ElectronicClassifyTab({ call, run, change, busy, data }) {
+  const [sources, setSources] = useState3([]), [active, setActive] = useState3(null), [page, setPage] = useState3(null);
+  const [checks, setChecks] = useState3([]), [selected, setSelected] = useState3([]);
+  useEffect3(() => {
+    run(async () => setSources((await call("sources")).sources));
+  }, []);
+  const load = (source, table, offset = 0) => run(async () => {
+    setActive(source);
+    setPage(null);
+    if (source) setPage(await call("rows", { sourceId: source.id, table, expectedRevision: source.revision, offset }));
+  });
+  const classify = (form) => {
+    const rows = form.getAll("row").map((number) => ({
+      sourceId: active.id,
+      expectedRevision: active.revision,
+      table: page.table,
+      originalRowNumber: Number(number),
+      category: form.get("category"),
+      reason: form.get("reason"),
+      purpose: form.get("purpose")
+    }));
+    change("classify", { rows });
+  };
+  const verify = () => run(async () => setChecks((await call("verify", { ids: selected })).checks));
+  const adopt = () => {
+    if (window.confirm("\u786E\u8BA4\u5DF2\u4EBA\u5DE5\u6838\u5BF9\u5E76\u91C7\u7EB3\u8FD9\u4E9B\u884C\uFF1F\u5C06\u4FDD\u5B58\u884C\u6458\u5F55\uFF0C\u4E0D\u6539\u53D8\u539F\u4EF6\u3002")) change("adopt", { ids: selected, confirm: true });
+  };
+  return h3(
+    "div",
+    null,
+    h3("p", null, "\u4EC5\u5217\u672C\u6848\u5DF2\u767B\u8BB0\u7535\u5B50\u6570\u636E\u3002\u53EF\u91CD\u590D\u9009\u62E9\u540C\u4E00\u539F\u884C\uFF0C\u6309\u4E0D\u540C\u8BC1\u660E\u76EE\u7684\u5206\u522B\u5F52\u7C7B\u3002"),
+    ddSelect(
+      "source",
+      [["", "\u9009\u62E9\u6765\u6E90"], ...sources.map((s) => [s.id, s.fileName + " \xB7 r" + s.revision])],
+      { "aria-label": "\u672C\u6848\u7535\u5B50\u6E90", disabled: busy, onChange: (e) => load(sources.find((s) => s.id === e.target.value)) }
+    ),
+    page && h3(
+      "form",
+      { onSubmit: ddForm(classify) },
+      h3(
+        "div",
+        { style: ddLine },
+        ddSelect("table", page.tables.map((t) => [t.name, t.name]), { value: page.table, disabled: busy, onChange: (e) => load(active, e.target.value) }),
+        button("\u4E0A\u4E00\u6279\u884C", () => load(active, page.table, page.offset - 50), busy || !page.offset),
+        button("\u4E0B\u4E00\u6279\u884C", () => load(active, page.table, page.nextOffset), busy || page.nextOffset === null)
+      ),
+      h3("div", { style: { maxHeight: 220, overflow: "auto" } }, page.rows.map((row) => h3(
+        "label",
+        { key: row.originalRowNumber, style: { display: "block", padding: 6 } },
+        h3("input", { type: "checkbox", name: "row", value: row.originalRowNumber }),
+        row.originalRowNumber + " \xB7 " + row.values.map((cell) => cell.v === null ? "NULL" : JSON.stringify(cell.v)).join(" | ")
+      ))),
+      h3(
+        "div",
+        { style: ddLine },
+        ddInput("category", "\u5F52\u7C7B", { required: true }),
+        ddInput("reason", "\u7406\u7531", { required: true }),
+        ddInput("purpose", "\u8BC1\u660E\u76EE\u7684", { required: true }),
+        ddSubmit("\u5F52\u7C7B\u6240\u9009\u884C", busy)
+      )
+    ),
+    h3(
+      "div",
+      { style: ddLine },
+      button("\u751F\u6210\u5019\u9009\u6E05\u5355", () => change("generate"), busy),
+      button("\u6838\u5BF9\u6240\u9009\u6765\u6E90", verify, busy || !selected.length),
+      button("\u91C7\u7EB3\u6240\u9009\u6458\u5F55", adopt, busy || !selected.length)
+    ),
+    h3("p", null, "\u6838\u5BF9\u4EC5\u786E\u8BA4\u6765\u6E90\u4E0E\u884C\u5185\u5BB9\u3002\u771F\u5B9E\u6027\u3001\u5408\u6CD5\u6027\u548C\u5173\u8054\u6027\u4ECD\u5F85\u6838\u3002"),
+    h3("div", { style: { overflowX: "auto" } }, h3(
+      "table",
+      null,
+      h3("thead", null, h3(
+        "tr",
+        null,
+        ["\u9009\u62E9", "\u6765\u6E90\u53CA\u884C\u4F4D\u7F6E", "\u539F\u59CB\u5185\u5BB9", "\u5F52\u7C7B\u4E0E\u7406\u7531", "\u8BC1\u660E\u76EE\u7684", "\u64CD\u4F5C\u8005", "\u6838\u5BF9\u4E0E\u91C7\u7EB3"].map((label) => h3("th", { key: label, style: leadCell }, label))
+      )),
+      h3("tbody", null, data.items.map((row) => h3(
+        "tr",
+        { key: row.id },
+        [
+          h3("input", {
+            type: "checkbox",
+            disabled: row.status !== "candidate",
+            checked: selected.includes(row.id),
+            onChange: (e) => setSelected(e.target.checked ? [...selected, row.id] : selected.filter((id) => id !== row.id))
+          }),
+          row.sourceId + " \xB7 r" + row.revision + " \xB7 " + row.table + " \xB7 " + row.originalRowNumber,
+          h3("details", null, h3("summary", null, "\u67E5\u770B\u539F\u884C"), h3("pre", null, JSON.stringify(row.values, null, 2))),
+          row.category + " \xB7 " + row.reason,
+          row.purpose,
+          row.actor,
+          (checks.find((c) => c.id === row.id)?.state ?? (row.status === "candidate" ? "\u5019\u9009\u5F85\u6838" : "\u5DF2\u5F52\u7C7B")) + (row.evidenceId ? " \xB7 \u5DF2\u91C7\u7EB3" : "")
+        ].map((value, i) => h3("td", { key: i, style: leadCell }, value))
+      )))
+    ))
+  );
+}
+function DueDiligenceTab({ call, run, change, busy, data, refresh }) {
+  const [docs, setDocs] = useState3([]), [clauses, setClauses] = useState3([]);
+  const [snapshot, setSnapshot] = useState3(null);
+  const [openIssues, setOpenIssues] = useState3([]);
+  const plan = data.selected ? JSON.parse(data.selected.scope_json) : {};
+  const follow = (id) => button("\u52A0\u5165\u672C\u6848\u5F85\u529E", () => {
+    if (window.confirm("\u786E\u8BA4\u5C06\u6B64\u9879\u52A0\u5165\u672C\u6848\u5F85\u529E\uFF1F")) change("follow", { id, confirm: true });
+  }, busy);
+  const round = (item) => h3(
+    "form",
+    { style: ddLine, key: (item.id || "new") + item.revision, onSubmit: ddForm((f) => change("round", {
+      ...Object.fromEntries(f),
+      receiptIds: f.getAll("receipt"),
+      itemId: item.id,
+      expectedRevision: item.revision ?? 0
+    })) },
+    [
+      ["requirement", "\u8BF7\u6C42\u8981\u6C42"],
+      ["origin", "\u4F9D\u636E"],
+      ["period", "\u671F\u95F4"],
+      ["provider", "\u63D0\u4F9B\u65B9"],
+      ["handover", "\u79FB\u4EA4\u65F6\u95F4"],
+      ["proof", "\u4EA4\u63A5\u51ED\u636E"],
+      ["method", "\u6838\u5BF9\u65B9\u5F0F"],
+      ["limits", "\u8303\u56F4\u9650\u5236"],
+      ["note", "\u8865\u9875\u5173\u8054\u6216\u4E0D\u9002\u7528\u7406\u7531"]
+    ].map(([key, title]) => ddInput(key, title, { key, defaultValue: item[key] })),
+    [
+      ["condition", ["\u539F\u4EF6\u5F85\u6838", "\u7A7A\u6A21\u677F", "\u671F\u95F4\u4E0D\u5168", "\u5185\u5BB9\u77DB\u76FE", "\u8865\u9875", "\u7981\u6B62\u590D\u5370"]],
+      ["coverage", ["\u672A\u63D0\u4F9B", "\u90E8\u5206", "\u5DF2\u63D0\u4F9B", "\u66FF\u4EE3\u6750\u6599", "\u4E0D\u9002\u7528", "\u73B0\u573A\u67E5\u770B"]],
+      ["check", ["\u5F85\u6838", "\u5B58\u7591", "\u5DF2\u6838"]]
+    ].map(([key, values]) => ddSelect(key, values.map((v) => [v, v]), { key, defaultValue: item[key] })),
+    h3("details", null, h3("summary", null, "\u5173\u8054\u6536\u4EF6\u4E0E\u8865\u9875"), data.receipts.map((r) => ddInput(
+      "receipt",
+      r.title + " \xB7 " + r.material_id + " r" + r.material_revision,
+      { type: "checkbox", value: r.id, key: r.id, defaultChecked: item.sources?.some((s) => s.id === r.id) }
+    ))),
+    ddSubmit(item.id ? "\u8BB0\u5F55\u672C\u6B21\u56DE\u4EF6" : "\u65B0\u589E\u8BF7\u6C42\u884C", busy)
+  );
+  const download = (revision, kind) => run(async () => {
+    const result = await call("export", { revision, kind });
+    const a = document.createElement("a");
+    a.download = result.name;
+    a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(result.base64), (c) => c.charCodeAt(0))]));
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
+  });
+  const actions = { consent: "\u540C\u610F", shareholder_resolution: "\u80A1\u4E1C\u51B3\u8BAE", board_resolution: "\u8463\u4E8B\u4F1A\u51B3\u8BAE", regulatory: "\u76D1\u7BA1", release: "\u91CA\u653E", payoff: "\u6E05\u507F", escrow: "\u6258\u7BA1" };
+  const section = (title, ...children) => h3("details", { style: { margin: "12px 0" } }, h3("summary", null, title), ...children);
+  return h3(
+    "div",
+    null,
+    h3(
+      "form",
+      { style: ddLine, onSubmit: ddForm((f) => change("save", { ...Object.fromEntries(f), threshold: f.get("amount") ? Number(f.get("amount")) : null })) },
+      ddInput("title", "\u8BF7\u6C42\u540D\u79F0", { required: true }),
+      ddInput("amount", "\u4EA4\u6613\u91D1\u989D\u95E8\u69DB", { type: "number", min: 0, step: "any", defaultValue: plan.threshold }),
+      [
+        ["structure", "\u4EA4\u6613\u7ED3\u6784"],
+        ["scope", "\u8C03\u67E5\u8303\u56F4"],
+        ["exceptions", "\u6392\u9664\u8303\u56F4"],
+        ["jurisdiction", "\u6CD5\u57DF"],
+        ["objective", "\u76EE\u6807"],
+        ["method", "\u65B9\u6CD5"],
+        ["owner", "\u8D1F\u8D23\u4EBA"],
+        ["deadline", "\u65F6\u70B9"],
+        ["papers", "\u5E95\u7A3F\u4F4D\u7F6E"],
+        ["limitations", "\u9650\u5236"],
+        ["policy", "\u653F\u7B56\u53CA\u7248\u672C"],
+        ["asOf", "\u57FA\u51C6\u65E5\uFF08\u7559\u7A7A\u5F85\u6838\uFF09"]
+      ].map(([key, label]) => ddInput(key, label, { key, type: key === "asOf" ? "date" : "text", defaultValue: plan[key] })),
+      data.selected && ddInput("copyFrom", "\u6CBF\u7528\u672C\u8BA1\u5212\u53E6\u5B58\u65B0\u7248\u672C", { type: "checkbox", value: data.selected.id, defaultChecked: true }),
+      ddSubmit("\u65B0\u5EFA\u5C3D\u8C03\u8BF7\u6C42", busy)
+    ),
+    data.selected && h3(
+      "div",
+      null,
+      ddSelect("request", data.requests.map((r) => [r.id, r.title]), { value: data.selected.id, disabled: busy, onChange: (e) => run(() => refresh(e.target.value)) }),
+      h3("p", null, "\u672C\u673A\u89C4\u5219\u5DF2\u8BFB " + data.reviewed + " / " + data.total + " \u4EFD \xB7 \u4E0D\u53EF\u8BFB " + data.unreadable + " \u4EFD \xB7 \u4EBA\u5DE5\u6838\u5BF9 " + data.receipts.filter((r) => r.verified_status === "confirmed").length + " \u4EFD"),
+      h3(
+        "div",
+        { style: ddLine },
+        button("\u67E5\u770B\u672C\u6848\u6587\u4E66", () => run(async () => setDocs((await call("documents")).documents)), busy),
+        button("\u626B\u63CF\u672C\u6848\u6587\u4E66\u589E\u91CF", () => change("vdr"), busy),
+        button("\u672C\u673A\u63D0\u53D6\u672A\u8BFB\u95EE\u9898", () => change("issues"), busy)
+      ),
+      h3("p", null, "\u589E\u91CF\u4EC5\u767B\u8BB0\u65B0\u589E\u6216\u6362\u7248\u6750\u6599\u3002\u89C4\u5219\u547D\u4E2D\u4E3A\u5019\u9009\uFF0C\u672A\u547D\u4E2D\u4E0D\u4EE3\u8868\u6CA1\u6709\u98CE\u9669\u3002"),
+      docs.length > 0 && h3(
+        "form",
+        { onSubmit: ddForm((f) => change("receipt", { materials: docs.filter((d) => f.has(d.id)).map((d) => ({
+          id: d.id,
+          revision: d.revision,
+          amount: f.get("a" + d.id) ? Number(f.get("a" + d.id)) : null,
+          exception: f.get("e" + d.id)
+        })) })) },
+        docs.map((d) => h3(
+          "div",
+          { key: d.id, style: ddLine },
+          ddInput(d.id, d.title + " \xB7 " + d.id + " \xB7 r" + d.revision, { type: "checkbox" }),
+          ddInput("a" + d.id, "\u91D1\u989D", { type: "number", min: 0, step: "any" }),
+          ddInput("e" + d.id, "\u5F8B\u5E08\u4F8B\u5916")
+        )),
+        ddSubmit("\u767B\u8BB0\u6240\u9009\u6536\u4EF6", busy)
+      ),
+      section(
+        "\u8BF7\u6C42\u8986\u76D6\u4E0E\u56DE\u4EF6\u8F6E\u6B21",
+        h3("p", null, "\u4EC5\u8FFD\u7D22\u4ECD\u7F3A\u9879\u76EE\u3002\u6536\u4EF6\u4E0E\u5185\u5BB9\u6838\u9A8C\u5206\u5F00\uFF0C\u6E05\u5355\u8986\u76D6\u4E0D\u4EE3\u8868\u5C3D\u8C03\u5B8C\u6210\u3002"),
+        round({}),
+        data.coverage.map((item) => h3(
+          "details",
+          { key: item.id },
+          h3("summary", null, item.requirement + " \xB7 " + item.coverage + " \xB7 " + item.check + " \xB7 r" + item.revision),
+          round(item),
+          !["\u5DF2\u63D0\u4F9B", "\u4E0D\u9002\u7528"].includes(item.coverage) && follow(item.id),
+          data.history.filter((r) => r.id === item.id).map((r) => h3("p", { key: r.revision }, JSON.stringify(r)))
+        ))
+      ),
+      section(
+        "\u9636\u6BB5\u62A5\u544A\u4E0E\u7248\u672C\u5BF9\u7167",
+        ["\u9636\u6BB5\u7A3F", "\u6700\u7EC8\u7A3F"].map((stage) => button("\u4FDD\u5B58" + stage, () => change("report", { stage }), busy, { key: stage })),
+        data.reports.map(({ revision, stage }) => h3(
+          "div",
+          { key: revision, style: ddLine },
+          button(stage + " r" + revision, () => run(async () => setSnapshot(await call("report", { revision }))), busy),
+          Object.entries({ coverage: "\u8986\u76D6 XLSX", issues: "\u95EE\u9898 MD", supplement: "\u8865\u4EF6 DOCX", work: "\u5DE5\u4F5C DOCX", workHtml: "\u5DE5\u4F5C HTML", management: "\u4EBA\u5BA1\u7BA1\u7406 DOCX", managementHtml: "\u4EBA\u5BA1\u7BA1\u7406 HTML" }).map(([kind, label]) => button(label, () => download(revision, kind), busy, { key: kind }))
+        )),
+        snapshot && h3(
+          "div",
+          null,
+          h3("p", null, "\u6CD5\u6E90 UNKNOWN \xB7 \u57FA\u51C6\u65E5 " + (snapshot.plan.asOf || "\u5F85\u6838") + " \xB7 \u65B0\u589E " + snapshot.added.join("\u3001") + " \xB7 \u79FB\u51FA " + snapshot.removed.join("\u3001")),
+          snapshot.changes.map(({ id, change: change2 }) => h3("details", { key: id }, h3("summary", null, id + " \xB7 " + change2), JSON.stringify(snapshot.issues.find((r) => r.id === id))))
+        )
+      ),
+      section("\u6536\u4EF6\u4E0E\u6838\u9A8C", data.receipts.map((r) => h3(
+        "form",
+        { key: r.id, style: ddLine, onSubmit: ddForm((f) => change("review", {
+          receiptId: r.id,
+          basis: f.get("basis"),
+          confirm: true
+        })) },
+        h3("span", null, r.title + " \xB7 " + r.material_id + " r" + r.material_revision + " \xB7 " + r.read_status + " / " + r.verified_status),
+        ddInput("basis", "\u6838\u5BF9\u539F\u53E5", { required: true, defaultValue: r.attributes.verification?.basis }),
+        ddSubmit("\u786E\u8BA4\u6838\u5BF9", busy || r.read_status !== "reviewed")
+      ))),
+      section(
+        "\u95EE\u9898\u5224\u65AD\u4E0E\u4EA4\u6613\u5F15\u7528",
+        button("\u8BFB\u53D6\u672C\u6848\u5408\u540C\u6761\u6B3E", () => run(async () => setClauses((await call("clauses")).clauses)), busy),
+        data.issues.map((i) => h3(
+          "details",
+          { key: i.id, onToggle: (e) => {
+            const opened = e.currentTarget.open;
+            setOpenIssues((ids) => opened ? [...ids, i.id] : ids.filter((id) => id !== i.id));
+          } },
+          h3("summary", null, i.category + " \xB7 " + i.source.id + " \xB7 " + i.severity),
+          openIssues.includes(i.id) && h3(
+            "div",
+            null,
+            h3("p", null, "\u6750\u6599\u8BB0\u8F7D \xB7 " + i.material + " \xB7 r" + i.source.revision + " \xB7 " + i.source.start + "\u2013" + i.source.end),
+            h3("p", null, "\u91CD\u5927\u6027 \xB7 " + JSON.stringify(i.materiality)),
+            follow(i.id),
+            h3(
+              "form",
+              { onSubmit: ddForm((f) => change("issues", { ...Object.fromEntries(f), issueId: i.id, expectedRevision: i.revision ?? 0, approved: f.has("approved"), actions: f.getAll("action") })) },
+              h3("div", { style: ddLine }, [
+                ["management", "\u7BA1\u7406\u5C42\u8BF4\u660E"],
+                ["verification", "\u6838\u9A8C\u7ED3\u679C"],
+                ["judgment", "\u5F8B\u5E08\u5224\u65AD"],
+                ["reportRef", "\u62A5\u544A\u4F4D\u7F6E"],
+                ["cpRef", "\u4EA4\u5272\u5148\u51B3\u6761\u4EF6\u7F16\u53F7"],
+                ["compensationRef", "\u8865\u507F\u6761\u6B3E\u7F16\u53F7"],
+                ["cpVersion", "\u5148\u51B3\u6761\u4EF6\u7248\u672C"],
+                ["compensationVersion", "\u8865\u507F\u6761\u6B3E\u7248\u672C"],
+                ["proposal", "\u5EFA\u8BAE\u7B49\u7EA7"],
+                ["risk", "\u98CE\u9669"],
+                ["impact", "\u5F71\u54CD"],
+                ["urgency", "\u65F6\u9650"],
+                ["control", "\u53EF\u63A7\u6027"],
+                ["probability", "\u53EF\u80FD\u6027\u4F9D\u636E"],
+                ["handling", "\u5904\u7406\u72B6\u6001"],
+                ["recommendation", "\u5EFA\u8BAE"],
+                ["decision", "\u51B3\u7B56\u8BB0\u5F55"],
+                ["limits", "\u9650\u5236"],
+                ["basis", "\u5206\u7EA7\u4F9D\u636E"]
+              ].map(([key, title]) => ddInput(key, title, { key, defaultValue: i[key] }))),
+              ddSelect("clauseId", [
+                ["", "\u5173\u8054\u672C\u6848\u6761\u6B3E"],
+                ...i.clauseId && !clauses.length ? [[i.clauseId, i.clauseId]] : [],
+                ...clauses.map((c) => [c.id, c.name + " \xB7 " + c.clause_key])
+              ], { defaultValue: i.clauseId }),
+              ddSelect("severity", [["pending", "\u5F85\u6838"], ["red", "\u7EA2"], ["yellow", "\u9EC4"], ["green", "\u7EFF"]], { defaultValue: i.severity }),
+              h3("div", { style: ddLine }, Object.entries(actions).map(([key, label]) => ddInput("action", label, { type: "checkbox", key, value: key, defaultChecked: i.actions.includes(key) }))),
+              ddInput("approved", "\u4EBA\u5BA1\u901A\u8FC7\u5E76\u7EB3\u5165\u7BA1\u7406\u5C42\u7248", { type: "checkbox", defaultChecked: i.approved }),
+              ddSubmit("\u4FDD\u5B58\u95EE\u9898\u4E0E\u5173\u8054", busy)
+            )
+          )
+        ))
+      ),
+      section(
+        "\u95EE\u9898\u62A5\u544A\u4E0E\u4EA4\u5272\u6E05\u5355",
+        Object.entries(data.report).map(([category, ids]) => h3("div", { key: category }, h3("h4", null, category), ids.map((id) => {
+          const item = data.issues.find((i) => i.id === id);
+          return h3("p", { key: id }, id + " \xB7 " + item.source.id + " r" + item.source.revision + " \xB7 " + item.material + " \xB7 " + (item.judgment || "\u5F85\u6838"));
+        }))),
+        Object.entries(data.links).map(([key, ids]) => h3("p", { key }, key + " \u2192 " + ids.join("\u3001"))),
+        data.closing.map((c) => h3("p", { key: c.issueId + c.action }, actions[c.action] + " \xB7 " + c.issueId))
+      ),
+      section(
+        "\u6279\u91CF\u79FB\u4EA4\u4E0E\u62BD\u68C0",
+        h3("p", null, "\u4EC5\u5728\u672C\u673A\u751F\u6210\u6307\u4EE4\u5305\u3002\u5916\u90E8\u7ED3\u679C\u8BF7\u624B\u5DE5\u5BFC\u5165\uFF1B\u9010\u5B57\u547D\u4E2D\u4E0D\u80FD\u66FF\u4EE3\u5F8B\u5E08\u5224\u65AD\u3002"),
+        h3(
+          "form",
+          { style: ddLine, onSubmit: ddForm((f) => change("batch", { columns: f.get("columns").split(/[,，]/).map((c) => c.trim()) })) },
+          ddInput("columns", "\u76EE\u6807\u5217", { defaultValue: "\u63A7\u5236\u6743\u53D8\u66F4,\u6240\u6709\u6743", required: true }),
+          ddSubmit("\u51BB\u7ED3\u6536\u4EF6\u751F\u6210\u6279\u6B21", busy)
+        ),
+        data.batches.map((b) => h3(
+          "details",
+          { key: b.id },
+          h3("summary", null, b.id + " \xB7 \u603B\u6570 " + b.total + " \xB7 \u5DF2\u8FD4\u56DE " + b.returned + " \xB7 \u672A\u8FD4\u56DE " + b.notReturned + " \xB7 \u672A\u62BD\u68C0 " + b.unchecked + (b.stale ? " \xB7 \u6765\u6E90\u6362\u7248" : "")),
+          h3("textarea", { readOnly: true, rows: 5, style: { width: "100%" }, value: JSON.stringify(b.manifest, null, 2), "aria-label": "\u4EBA\u5DE5\u79FB\u4EA4\u6307\u4EE4\u5305" }),
+          button("\u4E0B\u8F7D\u4EBA\u5DE5\u79FB\u4EA4\u6307\u4EE4\u5305", () => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(b.manifest)], { type: "application/json" }));
+            a.download = b.id + ".json";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1e3);
+          }, busy),
+          button("\u672C\u673A\u9010\u683C\u63D0\u53D6", () => change("import", { batchId: b.id, expectedRevision: b.revision, local: true }), busy || b.stale),
+          h3(
+            "form",
+            { onSubmit: ddForm((f) => {
+              let results;
+              try {
+                results = JSON.parse(f.get("results"));
+              } catch {
+                window.alert("\u8BF7\u8F93\u5165\u5408\u6CD5 JSON \u6570\u7EC4");
+                return;
+              }
+              change("import", { batchId: b.id, expectedRevision: b.revision, results });
+            }) },
+            h3("textarea", { name: "results", rows: 3, placeholder: "\u7C98\u8D34\u56DE\u6536 JSON \u6570\u7EC4", required: true }),
+            ddSubmit("\u5BFC\u5165\u56DE\u6536\u7ED3\u679C", busy || b.stale)
+          ),
+          h3("p", null, "\u672A\u8FD4\u56DE\u884C " + b.missing.map((r) => r.row).join("\u3001")),
+          b.results.map((r) => h3(
+            "form",
+            { key: r.row, style: ddLine, onSubmit: ddForm((f) => change("import", {
+              batchId: b.id,
+              expectedRevision: b.revision,
+              sample: [{ row: r.row, outcome: f.get("outcome"), reason: f.get("reason") }]
+            })) },
+            h3("span", null, "\u7B2C " + r.row + " \u884C \xB7 " + JSON.stringify(r.cells)),
+            ddSelect("outcome", [["error", "\u9519\u8BEF \xB7 \u987B\u6269\u6837"], ["pass", "\u672C\u884C\u6838\u5BF9\u901A\u8FC7"]]),
+            ddInput("reason", "\u62BD\u68C0\u8BF4\u660E", { required: true }),
+            ddSubmit("\u8BB0\u5F55\u62BD\u68C0", busy || b.stale)
+          )),
+          b.samples.map((sample, k) => h3("p", { key: k }, (sample.expand ? "\u9700\u6269\u6837 \xB7 " : "\u5DF2\u62BD\u68C0 \xB7 ") + JSON.stringify(sample.entries)))
+        ))
+      )
+    )
+  );
+}
 
 const __plugin=module.exports.default??module.exports;return __plugin;}});

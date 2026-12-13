@@ -255,7 +255,33 @@ export function apply(ctx, config) {
   mountCompliance(ctx, createComplianceService({ cases: registry.cases }))
   // P04-W03：mountNonlit 只调用一次（共享 const nonlit）；intake 分诊面在审查面之前挂载
   //（原 mountContractReviews(ctx, mountNonlit(ctx, registry), registry.cases) 内联写法相应替换，行为不变）。
-  const nonlit = mountNonlit(ctx, registry)
+  const nonlit = mountNonlit(ctx, registry, { evidenceStore, saveRows(caseId,items) {
+    const folder=join(evPaths.caseRoot,'cases',assertSafeSegment(caseId,'caseId'),'evidence')
+    mkdirSync(folder,{recursive:true})
+    const created=[]
+    evidenceStore.db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const {id,content,name} of items) {
+        const existing=evidenceStore.get(id)
+        if (existing) {
+          if (existing.caseId!==caseId) throw new NamedApiError('conflict','证据归属异常',409)
+          continue
+        }
+        const now=Date.now(),fileName=randomUUID()+'.json',target=join(folder,fileName)
+        writeFileSync(target,content,{encoding:'utf8',flag:'wx',mode:0o600})
+        created.push(target)
+        evidenceStore.insert({id,caseId,name,fileName,sourcePath:null,tag:'电子数据摘录·真实性待核',
+          size:Buffer.byteLength(content),sha256:createHash('sha256').update(content).digest('hex'),createdAt:now,updatedAt:now})
+        evidenceStore.putText(id,content)
+        evidenceStore.appendAudit('electronic_row_adopted',id,{caseId,name})
+      }
+      evidenceStore.db.exec('COMMIT')
+    } catch(error) {
+      evidenceStore.db.exec('ROLLBACK')
+      for (const target of created) rmSync(target,{force:true})
+      throw error
+    }
+  } })
   p04w03MountContractIntakes(ctx, nonlit)
   // P04-W04：playbook 立场规则集库（六表+五套 builtin 导入+CRUD/rung CAS/提取/fit/复盘/
   // 提案路由）。挂在 mountContractReviews 之前（其审查收尾经 playbooks.js 的 validateFit

@@ -16,3 +16,13 @@
 - 结构化状态落点：`plugins/dsh-engine/cases/contracts.js`（pa_definition material
   prong / disclosure schedule 投影，A0375 与 A0098 共用文件）；登记另见
   `plugins/dsh-engine/PROVENANCE.md` P02-W14 节。
+
+## P06-W10 · 2026-12-13
+
+以下三份按原字节复制自上述 diligence，提交 4a6c651889c97cc9140580363c73e0eb17379c2b。沿用本目录 LICENSE.txt（Apache-2.0）。文件未改正文，仅改变落点及前两份文件名。
+
+- A0374 · corporate-legal/skills/diligence-issue-extraction/SKILL.md → diligence-issue-extraction.md
+- A0377 · corporate-legal/skills/ai-tool-handoff/SKILL.md → ai-tool-handoff.md
+- A0377 · corporate-legal/agents/dataroom-watcher.md → dataroom-watcher.md
+
+工作流在上级 SKILL.md 另作本地操作说明。上游的服务、目录和代理权限不在此运行。

@@ -3688,3 +3688,9 @@ SOFTWARE.
 - juscite-channel-261205-v0.4.2 的 main.js 深研段（184255–185200）、抽取的 channel研究原模块/legalResearchGraph.mjs，沿 P05-W16 已有 workspace/research/upstream/legalResearchGraph.mjs、research-runner.js、pi-adapter.js。复用范围、工具证据、矩阵、修补、审计、分节纯函数，不复制另一套。未发现许可授予，发行授权 UNKNOWN。
 - vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370，app/review/agents.py 的 answer_contract 与 validate_review_answer 经现 workspace/upstream/vendor-registry/review_contract.py 和 intake-document.js 使用。failure_diagnostic 与 _citation 的必要字段改写到 workspace/research/durable.js，以本机文书编号、修订和正文区间替代原整数页与 URL。MIT 全文沿 workspace/upstream/vendor-registry/LICENSE.txt。
 - 新编排、落账、工作台、法研面板复用本机研究 API、Pi 与 docs。翻译仅依赖本机无工具无记忆的 modelText.complete，未借用闭源翻译服务。工具真实回执仅在主动登记的研究线程内收取，未获原件不得作为完整记录。引用检查只验证形式与范围，法律效力 UNKNOWN。
+
+## P06-W10 · 电子数据与尽调 · 2026-12-13
+
+A0288、A0291 参照billing-ref 2026-10-31 受控会话 openapi.json 的 electronic sources/profile、rows、search、classifications、evidence-lists 和 verify 契约，以及 2026-10-27 DataViewer-BUdrTU96.js 的表选择和来源交互。许可未明，仅依据可见接口和行为在既有 workspace、cases 上自行实现，未复制界面代码或不透明二进制。
+
+A0374、A0377 参照 diligence 4a6c651889c97cc9140580363c73e0eb17379c2b 的 diligence-issue-extraction Workflow、ai-tool-handoff Step 3–4 与 dataroom-watcher。三份原件及 Apache-2.0 许可在 packaging/assets-src/skills/due_diligence/references，逐件来源见 SOURCE.md。案件登记、核验、抽检和固定报告接本机数据，不执行外部平台代理指令。
