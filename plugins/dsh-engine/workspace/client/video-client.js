@@ -59,6 +59,39 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
     const [dictateCorrection,enableTerms]=useState(false),[asrTerms,editTerms]=useState('')
     useEffect(()=>{enableTerms(false);editTerms('')},[activeThreadId])
     const [environment, setEnvironment] = useState(null), [jobs, setJobs] = useState([]), [selected, setSelected] = useState(null)
+    const [stereoSpeakers,setStereoSpeakers]=useState(false)
+    const [credentials,setCredentials]=useState({}),[engine,setEngine]=useState('general'),[scores,setScores]=useState({})
+    const [settingsVersion,setSettingsVersion]=useState()
+    async function settingsApi(path,body){
+      if(path==='vision/test')return api(path,body)
+      setAllowExternal(false)
+      setSettingsVersion(undefined)
+      if(body&&body.provider!=='vision'&&path==='transcription/saveCredential'){
+        const {provider,...fields}=body
+        if(!Object.keys(fields).length)throw Error('请填写要保存的字段')
+        for(const [key,value] of Object.entries(fields))await api('credentials',{provider,key,value})
+      }else if(body&&body.provider!=='vision'&&path==='transcription/clearCredential'){
+        await api('credentials/clear',body)
+      }else if(path!=='transcription/status')await api(path,body)
+      const status=await api('transcription/status')
+      setCredentials(status.configured||{})
+      setSettingsVersion(status.version)
+      return status
+    }
+    const detectionKey=row=>JSON.stringify([activeThreadId,selected.id,selected.updatedAt,engine,row.id])
+    function detection(row){
+      const key=detectionKey(row),value=scores[key]
+      return h('div',null,button('检测该帧',()=>run(async()=>{
+        if(!environment?.forensics?.engines?.[engine]){
+          setNotice(environment?.forensics?.instructions||'未配置本机检测模型')
+          return
+        }
+        const response=await api('detect',{id:selected.id,timeMs:row.source?.representativeTimeMs??row.timeMs,threadId:activeThreadId,engine})
+        setScores(previous=>({...previous,[key]:response}))
+      }),{disabled:busy||running}),value&&h('p',{role:'status'},value.status==='completed'?
+        [timecode(value.timeMs),value.engine,'synthetic_score='+value.synthetic_score,'band='+value.band,value.interpretation,value.model,value.version,value.sampling,value.unanalysed].join(' · '):
+        '检测未配置或不可用 · '+value.reason))
+    }
     const [file, setFile] = useState(null), [path, setPath] = useState(''), [asrProvider, setAsrProvider] = useState('local-whisper'), [visualJudge, setVisualJudge] = useState(false), [allowExternal, setAllowExternal] = useState(false)
     const [notice, setNotice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [digest, setDigest] = useState(null), [candidates, setCandidates] = useState([]), [query, setQuery] = useState(''), [limit, setLimit] = useState(100), [frame, setFrame] = useState(null)
     const kind=/\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(path)?'audio':/\.(jpe?g|png|webp)$/i.test(path)?'image':'video'
@@ -72,10 +105,10 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
       setReference(null);pendingSeek.current=null
       const target=navigationTarget?.jobId
       if(target)setSelected(null)
-      Promise.all([api('environment'),api('jobs'),target?resolveReceipt(activeThreadId,navigationTarget.selectionId):null])
-        .then(([env,result,receipt])=>{
+      Promise.all([api('environment'),api('jobs'),api('credentials/status').catch(()=>({unavailable:true})),target?resolveReceipt(activeThreadId,navigationTarget.selectionId):null])
+        .then(([env,result,flags,receipt])=>{
           if(!live)return
-          setEnvironment(env);setJobs(result.jobs)
+          setCredentials(flags);setEnvironment(env);setJobs(result.jobs)
           const job=target?result.jobs.find(j=>j.id===target):result.jobs[0]
           if(target){
             const ref=receipt?.selection
@@ -120,7 +153,7 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
       localSources.set(result.job.id,URL.createObjectURL(file))
       return result
     }
-    async function start() { const value = await api('start', { kind,filePath:path,threadId:activeThreadId,dictateCorrection,asrTerms:dictateCorrection?asrTerms:'',asrProvider,visualJudge,reviewId,allowExternal:kind!=='image'&&!['local-whisper','none'].includes(asrProvider)&&allowExternal }); localSources.set(value.job.id, URL.createObjectURL(file)); return value }
+    async function start() { const value = await api('start', { kind,version:settingsVersion,stereoSpeakers:kind==='audio'&&asrProvider==='local-whisper'&&stereoSpeakers,filePath:path,threadId:activeThreadId,dictateCorrection,asrTerms:dictateCorrection?asrTerms:'',asrProvider,visualJudge,reviewId,allowExternal:kind!=='image'&&!['local-whisper','none'].includes(asrProvider)&&allowExternal }); localSources.set(value.job.id, URL.createObjectURL(file)); return value }
     async function bindSource(event) { const original = event.target.files?.[0]; if (!original) return; await run(async () => { const filePath = await window.dsGui.getLocalFilePath(original), value = await api('bind-source', { id: selected.id, filePath }); localSources.set(selected.id, URL.createObjectURL(original)); setNotice('已核对并关联原视频，仅本机回看。'); return value }) }
     async function saveArtifact(item) { const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(item.href+'&threadId='+encodeURIComponent(activeThreadId||''), 'GET'); if (!response.ok) { const failure = JSON.parse(response.body); throw new Error(failure.message || '产物领取失败') } const markdown = item.key === 'report'; saveBlob(new TextEncoder().encode(response.body), selected.fileName + '-' + item.key + (markdown ? '.md' : '.json'), markdown ? 'text/markdown;charset=utf-8' : 'application/json;charset=utf-8'); setNotice('已交给本机浏览器保存。') }
     async function viewFrame(row) { const ms = row.source?.representativeTimeMs ?? row.timeMs, value = await api('frame-data?id=' + selected.id + '&timeMs=' + ms), bytes = Uint8Array.from(atob(value.contentBase64), character => character.charCodeAt(0)); setFrame({ ...value, bytes, url: URL.createObjectURL(new Blob([bytes], { type: value.mimeType })), timeMs: ms }) }
@@ -142,21 +175,29 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
     const running = jobs.some(job => busyStates.includes(job.status)), filtered = candidates.filter(row => !query || row.text.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
     const gaps = digest?.ledger?.gaps || []
     return h('main', { className: 'juscite-video', 'aria-label': '本机视频提取' },
-      h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), button('刷新', () => run(async () => { setEnvironment(await api('environment')); await refresh() }))),
+      h('header', null, h('div', null, h('p', { className: 'video-eyebrow' }, 'MATERIALS · VIDEO'), h('h1', null, '视频提取'), h('p', null, '识别画面文字与语音，回到原视频逐项核对。提取候选不自动认定为法律事实。')), button('刷新', () => run(async () => { setEnvironment(await api('environment'));await settingsApi('transcription/status'); await refresh() }))),
       h(Forensics,{api,materials:jobs,selection:selected&&selected.id===navigationTarget?.jobId&&String(selected.updatedAt)===navigationTarget.revision?navigationTarget:null}),
       error && h('p', { role: 'alert', className: 'video-error' }, error), notice && h('p', { role: 'status' }, notice),
       h(SpeechPanel,{key:activeThreadId,api,insertApplicationDraft:text=>insertApplicationDraft?.(text,activeThreadId)}),
-      h(MediaSettings,{api,setProvider:setAsrProvider,disabled:busy||running}),
+      h(MediaSettings,{api:settingsApi,setProvider:setAsrProvider,disabled:busy||running}),
       h('section', { className: 'video-intake' }, h('h2', null, '手动选择音频、视频或单图'), h('label', null, '本机视频文件', h('input', { type: 'file', accept: '.png,.jpg,.jpeg,.webp,video/*,audio/*,.ogv,.oga,.opus,.mkv,.wmv,.flv,.ts', onChange: choose, disabled: busy || running })), file && h('p', null, file.name + ' · ' + (file.size / 1024 / 1024).toFixed(1) + ' MB'),
         kind!=='image'&&h('label',null,h('input',{type:'checkbox',checked:dictateCorrection,disabled:!activeThreadId,onChange:e=>enableTerms(e.target.checked)}),'仅对当前案卷提出同音和案号纠正建议'),
         kind!=='image'&&dictateCorrection&&h('textarea',{value:asrTerms,placeholder:'补充本案人名、法院、案号，每行一项。最多 200 项，每项 2–32 字，合计 16 KiB，不传识别器。',onChange:e=>editTerms(e.target.value)}),
-        h('div', { className: 'video-options' }, kind!=='image'&&h('label', null, '音轨处理', h('select', { value: asrProvider, onChange: event => {const provider=event.target.value;setAllowExternal(false);if(provider==='none')setAsrProvider(provider);else run(async()=>{await api('transcription/setProvider',{provider});setAsrProvider(provider)})}, disabled: busy || running }, h('option', { value: 'local-whisper' }, '本机语音转写（离线）'), kind==='video'&&h('option', { value: 'none' }, '本次不解析音轨'), environment?.cloud.status === 'owner-connected' && h('option', { value: 'aliyun-funasr' }, '阿里百炼（需自有凭证与出站授权）'), environment?.cloud.status === 'owner-connected' && h('option', { value: 'xfyun-lfasr' }, '讯飞云（需自有凭证与出站授权）'))), h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: visualJudge, disabled: busy||running||kind==='audio'||(!reviewId&&environment?.vision.status !== 'configured'), onChange: event => setVisualJudge(event.target.checked) }), reviewId?'确认向已配置视觉端点提交已审副本':'使用已配置的本机视觉模型整理结构')),
+        h('div', { className: 'video-options' }, kind!=='image'&&h('label', null, '音轨处理', h('select', { value: asrProvider, onChange: event => {const provider=event.target.value;setAllowExternal(false);if(provider==='none')setAsrProvider(provider);else run(async()=>{const status=await api('transcription/setProvider',{provider});setCredentials(status.configured||{});setSettingsVersion(status.version);setAsrProvider(provider)})}, disabled: busy || running }, h('option', { value: 'local-whisper' }, '本机语音转写（离线）'), kind==='video'&&h('option', { value: 'none' }, '本次不解析音轨'), environment?.cloud.status === 'owner-connected' && h('option', { value: 'aliyun-funasr' }, '阿里百炼（需自有凭证与出站授权）'), environment?.cloud.status === 'owner-connected' && h('option', { value: 'xfyun-lfasr' }, '讯飞云（需自有凭证与出站授权）'))), h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: visualJudge, disabled: busy||running||kind==='audio'||(!reviewId&&environment?.vision.status !== 'configured'), onChange: event => setVisualJudge(event.target.checked) }), reviewId?'确认向已配置视觉端点提交已审副本':'使用已配置的本机视觉模型整理结构')),
         h('p', { className: 'video-muted' }, '默认在本机处理，原视频、抽帧和音轨不外发。成功抽帧、逐帧识别与已转写片段会保留，停止后可重试。'),
+        kind==='audio'&&asrProvider==='local-whisper'&&h('label',null,h('input',{type:'checkbox',checked:stereoSpeakers,onChange:e=>setStereoSpeakers(e.target.checked)}),
+          '每人独占一个声道（16 kHz PCM16 双声道 WAV）。按声道提示说话人 A/B，不能据此确认身份。'),
         kind==='image'&&h('label',null,'外部视觉仅允许已审副本，填写本人审阅编号并选择同一份已脱敏文件',h('input',{value:reviewId,onChange:e=>{setReviewId(e.target.value);setVisualJudge(false)}})),
-        kind!=='image'&&!['local-whisper', 'none'].includes(asrProvider) && h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: allowExternal, onChange: event => setAllowExternal(event.target.checked) }), '我确认允许将此视频音轨送至所选服务，并知悉可能按用量计费；仍须通过当前出站策略。'),
+        kind!=='image'&&!['local-whisper','none'].includes(asrProvider)&&h('div',null,
+          h('span',null,'使用已保存的本机密钥（阿里/讯飞） · '+(credentials.unavailable?'凭据桥不可用':credentials[asrProvider]?'● 密钥已配置':'○ 请先到媒体设置保存密钥')),
+          button('授权一次联网检查（不提交音频，服务可能计费）',()=>run(async()=>{
+            const result=await api('credentials/probe',{provider:asrProvider,allowExternal:true})
+            setNotice((result.reachable?'接口可达 · ':'未确认可达 · ')+result.message)
+          }),{disabled:busy||running||!credentials[asrProvider]})),
+        kind!=='image'&&!['local-whisper', 'none'].includes(asrProvider) && h('label', { className: 'video-check' }, h('input', { type: 'checkbox', checked: allowExternal, disabled:!settingsVersion||!credentials[asrProvider], onChange: event => setAllowExternal(event.target.checked) }), '我确认允许将此视频音轨送至所选服务，并知悉可能按用量计费；仍须通过当前出站策略。'),
         kind!=='image'&&button('仅播放与引用字幕',()=>run(watch),{disabled:busy||!path}),
-        button('开始提取', () => run(start), { disabled: busy || running || !path || (kind!=='image'&&!['local-whisper','none'].includes(asrProvider)&&!allowExternal) }),
-        h('details', null, h('summary', null, '处理环境与可选能力'), environment ? h('dl', { className: 'video-environment' }, ['ffmpeg', 'ocr', 'asr', 'vision'].map(key => h(React.Fragment, { key }, h('dt', null, ({ ffmpeg: '视频组件', ocr: '本机文字识别', asr: '本机语音转写', vision: '可选视觉结构' })[key] + ' · ' + (labels[environment[key].status] || environment[key].status)), h('dd', null, environment[key].message))), h('dt', null, '可选云端转写'), h('dd', null, environment.cloud.message + '。当前：' + (labels[environment.cloud.status] || environment.cloud.status))) : h('p', null, '正在读取本机环境…'))),
+        button('开始提取', () => run(start), { disabled: busy || running || !path || (kind!=='image'&&!['local-whisper','none'].includes(asrProvider)&&(!allowExternal||!settingsVersion||!credentials[asrProvider])) }),
+        h('details', null, h('summary', null, '处理环境与可选能力'), environment ? h('dl', { className: 'video-environment' }, ['ffmpeg', 'ocr', 'asr', 'vision'].map(key => h(React.Fragment, { key }, h('dt', null, ({ ffmpeg: '视频组件', ocr: '本机文字识别', asr: '本机语音转写', vision: '可选视觉结构' })[key] + ' · ' + (labels[environment[key].status] || environment[key].status)), h('dd', null, environment[key].message))), h('dt',null,'AIGC 帧检测'),h('dd',null,environment.forensics?.status==='configured'?'可用':button('未配置 · 如何安装',()=>setNotice(environment.forensics?.instructions))), h('dt', null, '可选云端转写'), h('dd', null, environment.cloud.message + '。当前：' + (labels[environment.cloud.status] || environment.cloud.status))) : h('p', null, '正在读取本机环境…'))),
       h('div', { className: 'video-layout' }, h('aside', { 'aria-label': '视频任务记录' }, h('h2', null, '任务记录'), jobs.length ? jobs.map(job => button(job.fileName + ' · ' + job.id.slice(-6) + ' · ' + (labels[job.status] || '状态未知'), () => setSelected(job), { key: job.id, className: selected?.id === job.id ? 'is-current' : '', 'aria-pressed': selected?.id === job.id })) : h('p', null, '尚未手动创建任务。')),
         h('section', { className: 'video-results' }, selected ? h(React.Fragment, null,
           h('div', { className: 'video-result-heading' }, h('div', null, h('h2', null, selected.fileName), h('p', { role: 'status' }, (labels[selected.status] || '状态未知') + ' · 第 ' + selected.attempts.length + ' 次处理')), busyStates.includes(selected.status) ? button('停止并保留成果', () => run(() => api('cancel', { id: selected.id }))) : !selected.watchOnly&&button('重试未完成部分', () => run(() => api('retry', { id: selected.id,threadId:activeThreadId })), { disabled: busy || running })),
@@ -178,7 +219,9 @@ import { SubtitlePanel, LedgerPanel } from './ledger-panel.js'
           h('nav', { className: 'video-artifacts', 'aria-label': '领取本机产物' }, selected.artifacts.map(item => button(({ comparison:'二创比对技术候选 JSON', report: '档案 Markdown', digest: '完整识别 JSON', candidates: '提取候选 JSON', partial: '已完成部分 JSON', frames: '抽帧清单', audioProgress: '语音片段与进度' })[item.key] || item.key, () => run(() => saveArtifact(item)), { key: item.key }))),
           gaps.length > 0 && h('details', { open: true }, h('summary', null, '未覆盖与待核区间 · ' + gaps.length + ' 段'), h('ul', { className: 'video-gaps' }, gaps.map((gap, index) => h('li', { key: index }, button(timecode(gap.startMs) + '–' + timecode(gap.endMs), () => seek(gap.startMs)), h('span', null, gap.detail || ({ vlm_disabled: '本段没有视觉结构判断，不能确定说话方向', ocr_failed: '本段画面文字未完成识别', frame_not_ocr: '本段没有识别出画面文字', blur_guard: '画面过糊，视觉结构未采用', blind_jump: '画面跳转，中间可能有遗漏', vlm_budget: '视觉判断预算已用完' })[gap.reason] || gap.reason))))),
           h('div', { className: 'video-candidate-heading' }, h('h3', null, '提取候选 · 待人工核验'), h('label', null, '筛选文字', h('input', { type: 'search', value: query, onChange: event => { setQuery(event.target.value); setLimit(100) } }))),
-          filtered.length ? h(React.Fragment, null, h('p', { className: 'video-muted' }, '当前显示 ' + Math.min(limit, filtered.length) + ' / ' + filtered.length + ' 条。视频时间指画面或语音出现在录制中的位置；聊天时间条不等同于该消息发送时刻。'), h('table', null, h('thead', null, h('tr', null, h('th', null, '来源'), h('th', null, '原视频时间'), h('th', null, '识别文字'))), h('tbody', null, filtered.slice(0, limit).map(row => h('tr', { key: row.id }, h('td', null, row.kind === 'audio_text' ? '音轨' : '画面'), h('td', null, button(timecode(row.timeMs), () => seek(row.source?.representativeTimeMs ?? row.timeMs)), row.kind !== 'audio_text' && button('查看原帧', () => run(() => viewFrame(row)), { style: { display: 'block', marginTop: 6, fontSize: 11 } })), h('td', null, row.text))))), limit < filtered.length && button('继续显示100条', () => setLimit(limit + 100))) : h('p', null, busyStates.includes(selected.status) ? '正在处理。完成的文字会保留；可随时停止。' : '当前没有可展示的文字候选。请查看阶段状态、缺口和已完成产物；不会把空结果记作完整成功。'),
+          (selected.kind||'video')==='video'&&h('div',null,h('p',null,'检测分数是未校准模型输出，不构成真实性结论'),
+            h('label',null,'画面检测模型 ',h('select',{value:engine,onChange:e=>setEngine(e.target.value)},['general','community'].map(id=>h('option',{key:id,value:id},id+(environment?.forensics?.engines?.[id]?'':' · 未配置')))))),
+          filtered.length ? h(React.Fragment, null, h('p', { className: 'video-muted' }, '当前显示 ' + Math.min(limit, filtered.length) + ' / ' + filtered.length + ' 条。视频时间指画面或语音出现在录制中的位置；聊天时间条不等同于该消息发送时刻。'), h('table', null, h('thead', null, h('tr', null, h('th', null, '来源'), h('th', null, '原视频时间'), h('th', null, '识别文字'))), h('tbody', null, filtered.slice(0, limit).map(row => h('tr', { key: row.id }, h('td', null, row.kind === 'audio_text' ? '音轨' : '画面'), h('td', null, button(timecode(row.timeMs), () => seek(row.source?.representativeTimeMs ?? row.timeMs)), row.kind !== 'audio_text' && button('查看原帧', () => run(() => viewFrame(row)), { style: { display: 'block', marginTop: 6, fontSize: 11 } })), h('td', null,row.speaker!=null?'说话人 '+row.speaker+'（待核） ':'', row.text,row.kind!=='audio_text'&&(selected.kind||'video')==='video'&&detection(row)))))), limit < filtered.length && button('继续显示100条', () => setLimit(limit + 100))) : h('p', null, busyStates.includes(selected.status) ? '正在处理。完成的文字会保留；可随时停止。' : '当前没有可展示的文字候选。请查看阶段状态、缺口和已完成产物；不会把空结果记作完整成功。'),
           h('details', null, h('summary', null, '各次处理记录'), selected.attempts.map(attempt => h('p', { key: attempt.number }, '第 ' + attempt.number + ' 次 · ' + (labels[attempt.status] || attempt.status) + ' · ' + attempt.startedAt + (attempt.error ? ' · ' + attempt.error : '')))),
         ) : h('p', null, '选择左侧任务，或手动选择视频开始处理。'))))
   }

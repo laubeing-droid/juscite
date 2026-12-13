@@ -4,15 +4,19 @@ import {openAsBlob} from 'node:fs'
 import {extname} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 
+export function signedUrl(appId,secret,method,params){
+  const ts=String(Math.floor(Date.now()/1000))
+  const digest=createHash('md5').update(appId+ts).digest('hex')
+  const signa=createHmac('sha1',secret).update(digest).digest('base64')
+  return 'https://raasr.xfyun.cn/v2/api/'+method+'?'+new URLSearchParams({appId,ts,signa,...params})
+}
+
 export function standardXfyun({fetchImpl,credentials,pending,submitted}){
   return {async transcribeFile(input){
     const {signal,fileSizeBytes,filePath}=input
     const appId=credentials.get('xfyun-lfasr','appId'),secret=credentials.get('xfyun-lfasr','apiSecret')
     async function call(method,params,body){
-      const ts=String(Math.floor(Date.now()/1000))
-      const digest=createHash('md5').update(appId+ts).digest('hex')
-      const signa=createHmac('sha1',secret).update(digest).digest('base64')
-      const url='https://raasr.xfyun.cn/v2/api/'+method+'?'+new URLSearchParams({appId,ts,signa,...params})
+      const url=signedUrl(appId,secret,method,params)
       const response=await fetchImpl(url,{method:'POST',headers:{'content-type':'application/octet-stream',...(body?{'content-length':String(fileSizeBytes)}:{})},body,
         signal:AbortSignal.any([signal,AbortSignal.timeout(body?1800000:30000)])})
       if(!response.ok)throw Error('讯飞服务响应异常')

@@ -57,6 +57,30 @@ def asr_worker(model_path, audio_path, start_ms=0):
         from faster_whisper import WhisperModel
         # CPU int8 is explicit for local ASR; this does not change the OCR GPU-only policy.
         model = WhisperModel(model_path, device='cpu', compute_type='int8', local_files_only=True, cpu_threads=max(1, min(4, (os.cpu_count() or 2) // 2)))
+    if len(sys.argv)>5:
+        import numpy as np
+        import wave
+        with wave.open(audio_path,'rb') as wav:
+            if (wav.getnchannels(),wav.getsampwidth(),wav.getframerate()) != (2,2,16000):
+                raise ValueError('请提供每人独占一个声道的 16 kHz 双声道 PCM16 WAV')
+            offsets=json.loads(sys.argv[5])
+            for index, label in enumerate(('A（左声道）','B（右声道）')):
+                start=offsets[index]
+                wav.setpos(min(wav.getnframes(),start*16))
+                while True:
+                    block=wav.readframes(16000*300)
+                    if not block:
+                        break
+                    audio=np.frombuffer(block,dtype='<i2')[index::2].astype(np.float32)/32768
+                    segments,_=model.transcribe(audio,beam_size=5,vad_filter=True,word_timestamps=True)
+                    for segment in segments:
+                        if segment.text.strip():
+                            emit({'segment':{'startMs':start+round(segment.start*1000),'endMs':start+round(segment.end*1000),
+                                             'text':segment.text.strip(),'speaker':label}})
+                    start+=round(len(audio)/16)
+        emit({'done':True})
+        return
+    with contextlib.redirect_stdout(sys.stderr):
         segments, _ = model.transcribe(audio_path, beam_size=5, vad_filter=True, word_timestamps=True, clip_timestamps=str(start_ms / 1000) if start_ms else '0')
     for segment in segments:
         text = segment.text.strip()
@@ -75,7 +99,7 @@ if __name__ == '__main__':
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vendor' / 'watermark'))
             from marked import process
             emit(process(json.load(sys.stdin)))
-        elif sys.argv[1] in ('video_comparison','forensics','detect','forensic_export'):
+        elif sys.argv[1] in ('video_comparison','forensics','detect','forensic_export','detect-frame'):
             resources = Path(sys.executable).resolve().parents[2]
             assets = resources / 'office-runtime' / 'forensics'
             font = resources / 'office-fonts' / 'NotoSerifSC-Regular.ttf'
@@ -83,6 +107,22 @@ if __name__ == '__main__':
                 resources = resources.parent / 'out' / 'app-dir' / 'resources'
             site = resources / 'watermark' / 'py311-site'
             sys.path[:0] = [str(site), str(Path(__file__).resolve().parent / 'forensics')]
+            if sys.argv[1] == 'detect-frame':
+                sys.path.insert(0, str(assets))
+                from detector import detect_frame
+                cache = {}
+                for line in sys.stdin:
+                    payload = json.loads(line)
+                    try:
+                        result = detect_frame(assets / 'aigc', payload, cache)
+                    except FileNotFoundError:
+                        result = dict(status='unavailable', reason='AI 检测权重未配置')
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        result = dict(status='unavailable', reason='AI 检测权重完整性校验失败')
+                    except Exception:
+                        result = dict(status='unavailable', reason='本机 AI 检测无法完成')
+                    emit(dict(id=payload['id'], ok=True, result=result))
+                sys.exit(0)
             if sys.argv[1] in ('detect','forensic_export'):
                 sys.path.insert(0,str(assets))
                 try:

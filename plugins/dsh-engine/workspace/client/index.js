@@ -3317,6 +3317,37 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
     editTerms("");
   }, [activeThreadId]);
   const [environment, setEnvironment] = useState13(null), [jobs, setJobs] = useState13([]), [selected, setSelected] = useState13(null);
+  const [stereoSpeakers, setStereoSpeakers] = useState13(false);
+  const [credentials, setCredentials] = useState13({}), [engine, setEngine] = useState13("general"), [scores, setScores] = useState13({});
+  const [settingsVersion, setSettingsVersion] = useState13();
+  async function settingsApi(path2, body) {
+    if (path2 === "vision/test") return api(path2, body);
+    setAllowExternal(false);
+    setSettingsVersion(void 0);
+    if (body && body.provider !== "vision" && path2 === "transcription/saveCredential") {
+      const { provider, ...fields } = body;
+      if (!Object.keys(fields).length) throw Error("\u8BF7\u586B\u5199\u8981\u4FDD\u5B58\u7684\u5B57\u6BB5");
+      for (const [key2, value] of Object.entries(fields)) await api("credentials", { provider, key: key2, value });
+    } else if (body && body.provider !== "vision" && path2 === "transcription/clearCredential") {
+      await api("credentials/clear", body);
+    } else if (path2 !== "transcription/status") await api(path2, body);
+    const status = await api("transcription/status");
+    setCredentials(status.configured || {});
+    setSettingsVersion(status.version);
+    return status;
+  }
+  const detectionKey = (row8) => JSON.stringify([activeThreadId, selected.id, selected.updatedAt, engine, row8.id]);
+  function detection(row8) {
+    const key2 = detectionKey(row8), value = scores[key2];
+    return h14("div", null, button11("\u68C0\u6D4B\u8BE5\u5E27", () => run(async () => {
+      if (!environment?.forensics?.engines?.[engine]) {
+        setNotice(environment?.forensics?.instructions || "\u672A\u914D\u7F6E\u672C\u673A\u68C0\u6D4B\u6A21\u578B");
+        return;
+      }
+      const response = await api("detect", { id: selected.id, timeMs: row8.source?.representativeTimeMs ?? row8.timeMs, threadId: activeThreadId, engine });
+      setScores((previous) => ({ ...previous, [key2]: response }));
+    }), { disabled: busy || running }), value && h14("p", { role: "status" }, value.status === "completed" ? [timecode(value.timeMs), value.engine, "synthetic_score=" + value.synthetic_score, "band=" + value.band, value.interpretation, value.model, value.version, value.sampling, value.unanalysed].join(" \xB7 ") : "\u68C0\u6D4B\u672A\u914D\u7F6E\u6216\u4E0D\u53EF\u7528 \xB7 " + value.reason));
+  }
   const [file, setFile] = useState13(null), [path, setPath] = useState13(""), [asrProvider, setAsrProvider] = useState13("local-whisper"), [visualJudge, setVisualJudge] = useState13(false), [allowExternal, setAllowExternal] = useState13(false);
   const [notice, setNotice] = useState13(""), [error, setError] = useState13(""), [busy, setBusy] = useState13(false), [digest, setDigest] = useState13(null), [candidates, setCandidates] = useState13([]), [query, setQuery] = useState13(""), [limit, setLimit] = useState13(100), [frame, setFrame] = useState13(null);
   const kind = /\.(wav|mp3|flac|m4a|aac|ogg)$/i.test(path) ? "audio" : /\.(jpe?g|png|webp)$/i.test(path) ? "image" : "video";
@@ -3337,8 +3368,9 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
     pendingSeek.current = null;
     const target = navigationTarget?.jobId;
     if (target) setSelected(null);
-    Promise.all([api("environment"), api("jobs"), target ? resolveReceipt(activeThreadId, navigationTarget.selectionId) : null]).then(([env, result, receipt]) => {
+    Promise.all([api("environment"), api("jobs"), api("credentials/status").catch(() => ({ unavailable: true })), target ? resolveReceipt(activeThreadId, navigationTarget.selectionId) : null]).then(([env, result, flags, receipt]) => {
       if (!live) return;
+      setCredentials(flags);
       setEnvironment(env);
       setJobs(result.jobs);
       const job = target ? result.jobs.find((j) => j.id === target) : result.jobs[0];
@@ -3443,7 +3475,7 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
     return result;
   }
   async function start() {
-    const value = await api("start", { kind, filePath: path, threadId: activeThreadId, dictateCorrection, asrTerms: dictateCorrection ? asrTerms : "", asrProvider, visualJudge, reviewId, allowExternal: kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && allowExternal });
+    const value = await api("start", { kind, version: settingsVersion, stereoSpeakers: kind === "audio" && asrProvider === "local-whisper" && stereoSpeakers, filePath: path, threadId: activeThreadId, dictateCorrection, asrTerms: dictateCorrection ? asrTerms : "", asrProvider, visualJudge, reviewId, allowExternal: kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && allowExternal });
     localSources.set(value.job.id, URL.createObjectURL(file));
     return value;
   }
@@ -3514,13 +3546,14 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
     { className: "juscite-video", "aria-label": "\u672C\u673A\u89C6\u9891\u63D0\u53D6" },
     h14("header", null, h14("div", null, h14("p", { className: "video-eyebrow" }, "MATERIALS \xB7 VIDEO"), h14("h1", null, "\u89C6\u9891\u63D0\u53D6"), h14("p", null, "\u8BC6\u522B\u753B\u9762\u6587\u5B57\u4E0E\u8BED\u97F3\uFF0C\u56DE\u5230\u539F\u89C6\u9891\u9010\u9879\u6838\u5BF9\u3002\u63D0\u53D6\u5019\u9009\u4E0D\u81EA\u52A8\u8BA4\u5B9A\u4E3A\u6CD5\u5F8B\u4E8B\u5B9E\u3002")), button11("\u5237\u65B0", () => run(async () => {
       setEnvironment(await api("environment"));
+      await settingsApi("transcription/status");
       await refresh();
     }))),
     h14(Forensics, { api, materials: jobs, selection: selected && selected.id === navigationTarget?.jobId && String(selected.updatedAt) === navigationTarget.revision ? navigationTarget : null }),
     error && h14("p", { role: "alert", className: "video-error" }, error),
     notice && h14("p", { role: "status" }, notice),
     h14(SpeechPanel, { key: activeThreadId, api, insertApplicationDraft: (text) => insertApplicationDraft?.(text, activeThreadId) }),
-    h14(MediaSettings, { api, setProvider: setAsrProvider, disabled: busy || running }),
+    h14(MediaSettings, { api: settingsApi, setProvider: setAsrProvider, disabled: busy || running }),
     h14(
       "section",
       { className: "video-intake" },
@@ -3534,19 +3567,36 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
         setAllowExternal(false);
         if (provider === "none") setAsrProvider(provider);
         else run(async () => {
-          await api("transcription/setProvider", { provider });
+          const status = await api("transcription/setProvider", { provider });
+          setCredentials(status.configured || {});
+          setSettingsVersion(status.version);
           setAsrProvider(provider);
         });
       }, disabled: busy || running }, h14("option", { value: "local-whisper" }, "\u672C\u673A\u8BED\u97F3\u8F6C\u5199\uFF08\u79BB\u7EBF\uFF09"), kind === "video" && h14("option", { value: "none" }, "\u672C\u6B21\u4E0D\u89E3\u6790\u97F3\u8F68"), environment?.cloud.status === "owner-connected" && h14("option", { value: "aliyun-funasr" }, "\u963F\u91CC\u767E\u70BC\uFF08\u9700\u81EA\u6709\u51ED\u8BC1\u4E0E\u51FA\u7AD9\u6388\u6743\uFF09"), environment?.cloud.status === "owner-connected" && h14("option", { value: "xfyun-lfasr" }, "\u8BAF\u98DE\u4E91\uFF08\u9700\u81EA\u6709\u51ED\u8BC1\u4E0E\u51FA\u7AD9\u6388\u6743\uFF09"))), h14("label", { className: "video-check" }, h14("input", { type: "checkbox", checked: visualJudge, disabled: busy || running || kind === "audio" || !reviewId && environment?.vision.status !== "configured", onChange: (event) => setVisualJudge(event.target.checked) }), reviewId ? "\u786E\u8BA4\u5411\u5DF2\u914D\u7F6E\u89C6\u89C9\u7AEF\u70B9\u63D0\u4EA4\u5DF2\u5BA1\u526F\u672C" : "\u4F7F\u7528\u5DF2\u914D\u7F6E\u7684\u672C\u673A\u89C6\u89C9\u6A21\u578B\u6574\u7406\u7ED3\u6784")),
       h14("p", { className: "video-muted" }, "\u9ED8\u8BA4\u5728\u672C\u673A\u5904\u7406\uFF0C\u539F\u89C6\u9891\u3001\u62BD\u5E27\u548C\u97F3\u8F68\u4E0D\u5916\u53D1\u3002\u6210\u529F\u62BD\u5E27\u3001\u9010\u5E27\u8BC6\u522B\u4E0E\u5DF2\u8F6C\u5199\u7247\u6BB5\u4F1A\u4FDD\u7559\uFF0C\u505C\u6B62\u540E\u53EF\u91CD\u8BD5\u3002"),
+      kind === "audio" && asrProvider === "local-whisper" && h14(
+        "label",
+        null,
+        h14("input", { type: "checkbox", checked: stereoSpeakers, onChange: (e) => setStereoSpeakers(e.target.checked) }),
+        "\u6BCF\u4EBA\u72EC\u5360\u4E00\u4E2A\u58F0\u9053\uFF0816 kHz PCM16 \u53CC\u58F0\u9053 WAV\uFF09\u3002\u6309\u58F0\u9053\u63D0\u793A\u8BF4\u8BDD\u4EBA A/B\uFF0C\u4E0D\u80FD\u636E\u6B64\u786E\u8BA4\u8EAB\u4EFD\u3002"
+      ),
       kind === "image" && h14("label", null, "\u5916\u90E8\u89C6\u89C9\u4EC5\u5141\u8BB8\u5DF2\u5BA1\u526F\u672C\uFF0C\u586B\u5199\u672C\u4EBA\u5BA1\u9605\u7F16\u53F7\u5E76\u9009\u62E9\u540C\u4E00\u4EFD\u5DF2\u8131\u654F\u6587\u4EF6", h14("input", { value: reviewId, onChange: (e) => {
         setReviewId(e.target.value);
         setVisualJudge(false);
       } })),
-      kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && h14("label", { className: "video-check" }, h14("input", { type: "checkbox", checked: allowExternal, onChange: (event) => setAllowExternal(event.target.checked) }), "\u6211\u786E\u8BA4\u5141\u8BB8\u5C06\u6B64\u89C6\u9891\u97F3\u8F68\u9001\u81F3\u6240\u9009\u670D\u52A1\uFF0C\u5E76\u77E5\u6089\u53EF\u80FD\u6309\u7528\u91CF\u8BA1\u8D39\uFF1B\u4ECD\u987B\u901A\u8FC7\u5F53\u524D\u51FA\u7AD9\u7B56\u7565\u3002"),
+      kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && h14(
+        "div",
+        null,
+        h14("span", null, "\u4F7F\u7528\u5DF2\u4FDD\u5B58\u7684\u672C\u673A\u5BC6\u94A5\uFF08\u963F\u91CC/\u8BAF\u98DE\uFF09 \xB7 " + (credentials.unavailable ? "\u51ED\u636E\u6865\u4E0D\u53EF\u7528" : credentials[asrProvider] ? "\u25CF \u5BC6\u94A5\u5DF2\u914D\u7F6E" : "\u25CB \u8BF7\u5148\u5230\u5A92\u4F53\u8BBE\u7F6E\u4FDD\u5B58\u5BC6\u94A5")),
+        button11("\u6388\u6743\u4E00\u6B21\u8054\u7F51\u68C0\u67E5\uFF08\u4E0D\u63D0\u4EA4\u97F3\u9891\uFF0C\u670D\u52A1\u53EF\u80FD\u8BA1\u8D39\uFF09", () => run(async () => {
+          const result = await api("credentials/probe", { provider: asrProvider, allowExternal: true });
+          setNotice((result.reachable ? "\u63A5\u53E3\u53EF\u8FBE \xB7 " : "\u672A\u786E\u8BA4\u53EF\u8FBE \xB7 ") + result.message);
+        }), { disabled: busy || running || !credentials[asrProvider] })
+      ),
+      kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && h14("label", { className: "video-check" }, h14("input", { type: "checkbox", checked: allowExternal, disabled: !settingsVersion || !credentials[asrProvider], onChange: (event) => setAllowExternal(event.target.checked) }), "\u6211\u786E\u8BA4\u5141\u8BB8\u5C06\u6B64\u89C6\u9891\u97F3\u8F68\u9001\u81F3\u6240\u9009\u670D\u52A1\uFF0C\u5E76\u77E5\u6089\u53EF\u80FD\u6309\u7528\u91CF\u8BA1\u8D39\uFF1B\u4ECD\u987B\u901A\u8FC7\u5F53\u524D\u51FA\u7AD9\u7B56\u7565\u3002"),
       kind !== "image" && button11("\u4EC5\u64AD\u653E\u4E0E\u5F15\u7528\u5B57\u5E55", () => run(watch), { disabled: busy || !path }),
-      button11("\u5F00\u59CB\u63D0\u53D6", () => run(start), { disabled: busy || running || !path || kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && !allowExternal }),
-      h14("details", null, h14("summary", null, "\u5904\u7406\u73AF\u5883\u4E0E\u53EF\u9009\u80FD\u529B"), environment ? h14("dl", { className: "video-environment" }, ["ffmpeg", "ocr", "asr", "vision"].map((key2) => h14(React8.Fragment, { key: key2 }, h14("dt", null, { ffmpeg: "\u89C6\u9891\u7EC4\u4EF6", ocr: "\u672C\u673A\u6587\u5B57\u8BC6\u522B", asr: "\u672C\u673A\u8BED\u97F3\u8F6C\u5199", vision: "\u53EF\u9009\u89C6\u89C9\u7ED3\u6784" }[key2] + " \xB7 " + (labels[environment[key2].status] || environment[key2].status)), h14("dd", null, environment[key2].message))), h14("dt", null, "\u53EF\u9009\u4E91\u7AEF\u8F6C\u5199"), h14("dd", null, environment.cloud.message + "\u3002\u5F53\u524D\uFF1A" + (labels[environment.cloud.status] || environment.cloud.status))) : h14("p", null, "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u73AF\u5883\u2026"))
+      button11("\u5F00\u59CB\u63D0\u53D6", () => run(start), { disabled: busy || running || !path || kind !== "image" && !["local-whisper", "none"].includes(asrProvider) && (!allowExternal || !settingsVersion || !credentials[asrProvider]) }),
+      h14("details", null, h14("summary", null, "\u5904\u7406\u73AF\u5883\u4E0E\u53EF\u9009\u80FD\u529B"), environment ? h14("dl", { className: "video-environment" }, ["ffmpeg", "ocr", "asr", "vision"].map((key2) => h14(React8.Fragment, { key: key2 }, h14("dt", null, { ffmpeg: "\u89C6\u9891\u7EC4\u4EF6", ocr: "\u672C\u673A\u6587\u5B57\u8BC6\u522B", asr: "\u672C\u673A\u8BED\u97F3\u8F6C\u5199", vision: "\u53EF\u9009\u89C6\u89C9\u7ED3\u6784" }[key2] + " \xB7 " + (labels[environment[key2].status] || environment[key2].status)), h14("dd", null, environment[key2].message))), h14("dt", null, "AIGC \u5E27\u68C0\u6D4B"), h14("dd", null, environment.forensics?.status === "configured" ? "\u53EF\u7528" : button11("\u672A\u914D\u7F6E \xB7 \u5982\u4F55\u5B89\u88C5", () => setNotice(environment.forensics?.instructions))), h14("dt", null, "\u53EF\u9009\u4E91\u7AEF\u8F6C\u5199"), h14("dd", null, environment.cloud.message + "\u3002\u5F53\u524D\uFF1A" + (labels[environment.cloud.status] || environment.cloud.status))) : h14("p", null, "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u73AF\u5883\u2026"))
     ),
     h14(
       "div",
@@ -3599,7 +3649,13 @@ function VideoPage({ onAskAgent, navigationTarget, activeThreadId, insertApplica
           setQuery(event.target.value);
           setLimit(100);
         } }))),
-        filtered.length ? h14(React8.Fragment, null, h14("p", { className: "video-muted" }, "\u5F53\u524D\u663E\u793A " + Math.min(limit, filtered.length) + " / " + filtered.length + " \u6761\u3002\u89C6\u9891\u65F6\u95F4\u6307\u753B\u9762\u6216\u8BED\u97F3\u51FA\u73B0\u5728\u5F55\u5236\u4E2D\u7684\u4F4D\u7F6E\uFF1B\u804A\u5929\u65F6\u95F4\u6761\u4E0D\u7B49\u540C\u4E8E\u8BE5\u6D88\u606F\u53D1\u9001\u65F6\u523B\u3002"), h14("table", null, h14("thead", null, h14("tr", null, h14("th", null, "\u6765\u6E90"), h14("th", null, "\u539F\u89C6\u9891\u65F6\u95F4"), h14("th", null, "\u8BC6\u522B\u6587\u5B57"))), h14("tbody", null, filtered.slice(0, limit).map((row8) => h14("tr", { key: row8.id }, h14("td", null, row8.kind === "audio_text" ? "\u97F3\u8F68" : "\u753B\u9762"), h14("td", null, button11(timecode(row8.timeMs), () => seek(row8.source?.representativeTimeMs ?? row8.timeMs)), row8.kind !== "audio_text" && button11("\u67E5\u770B\u539F\u5E27", () => run(() => viewFrame(row8)), { style: { display: "block", marginTop: 6, fontSize: 11 } })), h14("td", null, row8.text))))), limit < filtered.length && button11("\u7EE7\u7EED\u663E\u793A100\u6761", () => setLimit(limit + 100))) : h14("p", null, busyStates.includes(selected.status) ? "\u6B63\u5728\u5904\u7406\u3002\u5B8C\u6210\u7684\u6587\u5B57\u4F1A\u4FDD\u7559\uFF1B\u53EF\u968F\u65F6\u505C\u6B62\u3002" : "\u5F53\u524D\u6CA1\u6709\u53EF\u5C55\u793A\u7684\u6587\u5B57\u5019\u9009\u3002\u8BF7\u67E5\u770B\u9636\u6BB5\u72B6\u6001\u3001\u7F3A\u53E3\u548C\u5DF2\u5B8C\u6210\u4EA7\u7269\uFF1B\u4E0D\u4F1A\u628A\u7A7A\u7ED3\u679C\u8BB0\u4F5C\u5B8C\u6574\u6210\u529F\u3002"),
+        (selected.kind || "video") === "video" && h14(
+          "div",
+          null,
+          h14("p", null, "\u68C0\u6D4B\u5206\u6570\u662F\u672A\u6821\u51C6\u6A21\u578B\u8F93\u51FA\uFF0C\u4E0D\u6784\u6210\u771F\u5B9E\u6027\u7ED3\u8BBA"),
+          h14("label", null, "\u753B\u9762\u68C0\u6D4B\u6A21\u578B ", h14("select", { value: engine, onChange: (e) => setEngine(e.target.value) }, ["general", "community"].map((id) => h14("option", { key: id, value: id }, id + (environment?.forensics?.engines?.[id] ? "" : " \xB7 \u672A\u914D\u7F6E")))))
+        ),
+        filtered.length ? h14(React8.Fragment, null, h14("p", { className: "video-muted" }, "\u5F53\u524D\u663E\u793A " + Math.min(limit, filtered.length) + " / " + filtered.length + " \u6761\u3002\u89C6\u9891\u65F6\u95F4\u6307\u753B\u9762\u6216\u8BED\u97F3\u51FA\u73B0\u5728\u5F55\u5236\u4E2D\u7684\u4F4D\u7F6E\uFF1B\u804A\u5929\u65F6\u95F4\u6761\u4E0D\u7B49\u540C\u4E8E\u8BE5\u6D88\u606F\u53D1\u9001\u65F6\u523B\u3002"), h14("table", null, h14("thead", null, h14("tr", null, h14("th", null, "\u6765\u6E90"), h14("th", null, "\u539F\u89C6\u9891\u65F6\u95F4"), h14("th", null, "\u8BC6\u522B\u6587\u5B57"))), h14("tbody", null, filtered.slice(0, limit).map((row8) => h14("tr", { key: row8.id }, h14("td", null, row8.kind === "audio_text" ? "\u97F3\u8F68" : "\u753B\u9762"), h14("td", null, button11(timecode(row8.timeMs), () => seek(row8.source?.representativeTimeMs ?? row8.timeMs)), row8.kind !== "audio_text" && button11("\u67E5\u770B\u539F\u5E27", () => run(() => viewFrame(row8)), { style: { display: "block", marginTop: 6, fontSize: 11 } })), h14("td", null, row8.speaker != null ? "\u8BF4\u8BDD\u4EBA " + row8.speaker + "\uFF08\u5F85\u6838\uFF09 " : "", row8.text, row8.kind !== "audio_text" && (selected.kind || "video") === "video" && detection(row8)))))), limit < filtered.length && button11("\u7EE7\u7EED\u663E\u793A100\u6761", () => setLimit(limit + 100))) : h14("p", null, busyStates.includes(selected.status) ? "\u6B63\u5728\u5904\u7406\u3002\u5B8C\u6210\u7684\u6587\u5B57\u4F1A\u4FDD\u7559\uFF1B\u53EF\u968F\u65F6\u505C\u6B62\u3002" : "\u5F53\u524D\u6CA1\u6709\u53EF\u5C55\u793A\u7684\u6587\u5B57\u5019\u9009\u3002\u8BF7\u67E5\u770B\u9636\u6BB5\u72B6\u6001\u3001\u7F3A\u53E3\u548C\u5DF2\u5B8C\u6210\u4EA7\u7269\uFF1B\u4E0D\u4F1A\u628A\u7A7A\u7ED3\u679C\u8BB0\u4F5C\u5B8C\u6574\u6210\u529F\u3002"),
         h14("details", null, h14("summary", null, "\u5404\u6B21\u5904\u7406\u8BB0\u5F55"), selected.attempts.map((attempt) => h14("p", { key: attempt.number }, "\u7B2C " + attempt.number + " \u6B21 \xB7 " + (labels[attempt.status] || attempt.status) + " \xB7 " + attempt.startedAt + (attempt.error ? " \xB7 " + attempt.error : ""))))
       ) : h14("p", null, "\u9009\u62E9\u5DE6\u4FA7\u4EFB\u52A1\uFF0C\u6216\u624B\u52A8\u9009\u62E9\u89C6\u9891\u5F00\u59CB\u5904\u7406\u3002"))
     )

@@ -32,14 +32,22 @@ def manifest(root):
     return entries
 
 
-def load(root, row):
+def load(root, row, cache=None):
     import onnxruntime as ort
     binary = b''.join((root / (row['file'] + '.%02d' % i)).read_bytes() for i in range(row['parts']))
     checked(binary, row['sha256'])
+    if cache is not None:
+        session = cache.get(row['sha256'])
+        if session is not None:
+            return session
+        cache.clear()
     opts = ort.SessionOptions()
     opts.intra_op_num_threads = 2
     opts.inter_op_num_threads = 1
-    return ort.InferenceSession(binary, opts, providers=['CPUExecutionProvider'])
+    session = ort.InferenceSession(binary, opts, providers=['CPUExecutionProvider'])
+    if cache is not None:
+        cache[row['sha256']] = session
+    return session
 
 
 def score(raw, index):
@@ -85,18 +93,37 @@ def pixels(path, spec):
     return np.ascontiguousarray(data.transpose(2, 0, 1)[None])
 
 
+def preprocessing(root, key, model):
+    folder = (root / model['file']).parent
+    config = json.loads(checked((folder/'config.json').read_bytes(), model['config.json']))
+    prep = json.loads(checked((folder/'preprocessor_config.json').read_bytes(), model['preprocessor_config.json']))
+    index = model.get('fake_index')
+    if key != 'community' and config['id2label'].get(str(index)) != ('ai' if key == 'general' else 'Deepfake'):
+        raise ValueError('model_label_invalid')
+    return prep, index
+
+
+def detect_frame(root, request, cache):
+    key = request['engine']
+    model = manifest(root)[key]
+    prep, index = preprocessing(root, key, model)
+    from io import BytesIO
+    from base64 import b64decode
+    arr = pixels(BytesIO(b64decode(request['image_base64'], validate=True)), prep)
+    session = load(root, model, cache)
+    value = score(session.run(None, {'pixel_values': arr})[0], index)
+    return dict(status='completed', engine=key, synthetic_score=value, band=agreement([value]),
+                score_calibrated=False, interpretation='uncalibrated_model_score_not_authenticity_probability',
+                model=model['source'], version=model['revision'], sha256=model['sha256'])
+
+
 def visual(root, request):
     models = manifest(root)
     samples = request['samples']
     rows = [dict(timeMs=s.get('timeMs'), frameIndex=s.get('frameIndex'), scores={}) for s in samples]
     versions = {}
     for key, model in models.items():
-        folder = (root / model['file']).parent
-        config = json.loads(checked((folder/'config.json').read_bytes(), model['config.json']))
-        prep = json.loads(checked((folder/'preprocessor_config.json').read_bytes(), model['preprocessor_config.json']))
-        index = model.get('fake_index')
-        if key != 'community' and config['id2label'].get(str(index)) != ('ai' if key == 'general' else 'Deepfake'):
-            raise ValueError('model_label_invalid')
+        prep, index = preprocessing(root, key, model)
         session = load(root, model)
         for row, item in zip(rows, samples):
             image = request['path'] if request['kind'] == 'image' else item['path']

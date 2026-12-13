@@ -73,9 +73,9 @@ export class LocalOcrClient {
   start() {
     if (this.child) return
     const env = resolveVideoEnvironment(this.context.config)
-    if (env.ocr.status !== 'available') throw new Error(env.ocr.message)
+    if (!this.detectorPython && env.ocr.status !== 'available') throw new Error(env.ocr.message)
     this.state = 'starting'
-    this.child = spawn(env.pythonExecutable, ['-I', '-B', '-X', 'utf8', fileURLToPath(new URL('./video-worker.py', import.meta.url)), 'ocr', env.ocrRoot], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', HF_HUB_OFFLINE: '1', PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True' } })
+    this.child = spawn(this.detectorPython || env.pythonExecutable, ['-I', '-B', '-X', 'utf8', fileURLToPath(new URL('./video-worker.py', import.meta.url)), ...(this.detectorPython ? ['detect-frame'] : ['ocr', env.ocrRoot])], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1', HF_HUB_OFFLINE: '1', PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True' } })
     this.closed = new Promise(resolve => this.child.once('close', resolve))
     createInterface({ input: this.child.stdout }).on('line', line => {
       let response
@@ -90,6 +90,7 @@ export class LocalOcrClient {
       for (const item of [...this.pending.values()]) item.finish(error)
     }
     this.child.on('error', error => failed(error))
+    this.child.stdin.on('error', error => failed(error))
     this.child.on('close', () => failed(new Error(this.failureMessage || '本机 OCR 进程已退出')))
     this.context.signal?.addEventListener('abort', () => { void this.dispose() }, { once: true })
   }
@@ -99,7 +100,7 @@ export class LocalOcrClient {
     return new Promise((resolve, reject) => {
       const id = ++this.sequence
       const abort = () => { finish(new Error('任务已取消')); void this.dispose() }
-      const timer = setTimeout(() => { const error = new Error('OCR_TIMEOUT'); finish(error); void this.dispose() }, timeoutMs)
+      const timer = setTimeout(() => { const error = new Error(this.detectorPython ? 'DETECT_TIMEOUT' : 'OCR_TIMEOUT'); finish(error); void this.dispose() }, timeoutMs)
       const finish = (error, value) => {
         if (!this.pending.delete(id)) return
         clearTimeout(timer); signal?.removeEventListener('abort', abort)
@@ -108,6 +109,10 @@ export class LocalOcrClient {
       this.pending.set(id, { finish }); signal?.addEventListener('abort', abort, { once: true })
       this.child.stdin.write(JSON.stringify({ id, action, ...input }) + '\n', error => { if (error) finish(error) })
     })
+  }
+  detect(image,engine,python,signal) {
+    this.detectorPython=python
+    return this.request('detect',{engine,image_base64:image.toString('base64')},{signal,timeoutMs:60000})
   }
   recognize(framePath, options) { return this.request('recognize', { path: framePath }, options) }
   async dispose() {
@@ -124,7 +129,8 @@ export function runAsrWorker(params) {
     if (params.signal?.aborted) { reject(new Error('任务已取消')); return }
     const segments = [...(context.audioCache?.segments || [])]
     const startMs = segments.at(-1)?.endMs || 0
-    const child = spawn(env.asrPythonExecutable, ['-I', '-B', '-X', 'utf8', fileURLToPath(new URL('./video-worker.py', import.meta.url)), 'asr', env.asrModelPath, params.filePath, String(startMs)], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' } })
+    const offsets=['A','B'].map(c=>segments.findLast(s=>s.speaker?.startsWith(c))?.endMs||0)
+    const child = spawn(env.asrPythonExecutable, ['-I', '-B', '-X', 'utf8', fileURLToPath(new URL('./video-worker.py', import.meta.url)), 'asr', env.asrModelPath, params.filePath, String(startMs),...(context.stereoSpeakers?[JSON.stringify(offsets)]:[])], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' } })
     let failure, completed = false
     const abort = () => child.kill()
     params.signal?.addEventListener('abort', abort, { once: true })
@@ -140,7 +146,7 @@ export function runAsrWorker(params) {
       params.signal?.removeEventListener('abort', abort)
       if (params.signal?.aborted) reject(new Error('任务已取消'))
       else if (code !== 0 || !completed) reject(new Error(failure || '本机转写未完成；已保留成功片段，可重试'))
-      else resolve({ segments })
+      else resolve({ segments:context.stereoSpeakers?segments.sort((a,b)=>a.startMs-b.startMs):segments })
     })
   })
 }

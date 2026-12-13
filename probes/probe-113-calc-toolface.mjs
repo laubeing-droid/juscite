@@ -142,8 +142,12 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1345 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1345 &&
+  check('M6/计算HTTP面', '14 包 1350 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1350 &&
+    ["credentials/status","credentials","credentials/clear","credentials/probe","detect"].every((path,i)=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-workspace/video/'+path)
+      return routes.length===1 && routes[0].methods.join(',')===["GET","POST","POST","POST","POST"][i]
+    }) &&
     ["docs/pdf-tools/inspect","docs/pdf-tools/images-to-pdf","docs/pdf-tools/decrypt","docs/pdf-tools/form-inspect","docs/pdf-tools/form-fill","docs/pdf-tools/merge","docs/pdf-tools/split","docs/pdf-tools/rotate","docs/pdf-tools/preview","docs/pdf-tools/overlay","docs/pdf-tools/compress","docs/pdf-tools/cancel","workspace/materials/jobs/pdf-decrypt"].every(path=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)
       return routes.length===1 && routes[0].methods.join(',')==='POST'

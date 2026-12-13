@@ -1,5 +1,6 @@
-import {existsSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
+import {readdirSync,existsSync, readFileSync, renameSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {signedUrl} from './xfyun-standard.js'
 import {randomUUID} from 'node:crypto'
 
 const fields={'aliyun-funasr':['apiKey'],'xfyun-lfasr':['appId','apiSecret'],vision:['apiKey']}
@@ -8,7 +9,7 @@ const name=(provider,key)=>'media.'+provider+'.'+key
 function deny(message,status=400){throw Object.assign(Error(message),{code:'media_configuration',status})}
 
 // Only the selection and an opaque generation survive on disk. No read-decrypt for status.
-export function mediaSettings({dataDir,keychain,access,privacyService,video={}}){
+export function mediaSettings({dataDir,keychain,access,privacyService,authorizeExternal,fetchExternal,video={}}){
   const file=join(dataDir,'video','settings.json')
   let state=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{provider:'local-whisper',version:'initial'}
   const save=provider=>{
@@ -46,8 +47,8 @@ export function mediaSettings({dataDir,keychain,access,privacyService,video={}})
     }else{
       if(!Object.hasOwn(fields,provider))deny('不支持的凭据来源')
       const keys=fields[provider],clear=action==='clearCredential'
-      const patch=clear?keys:keys.filter(k=>Object.hasOwn(input,k))
-      if(!patch.length||!clear&&patch.some(k=>typeof input[k]!=='string'||input[k].length>4096))deny('凭据字段无效')
+      const patch=clear?(input.key?[input.key]:keys):keys.filter(k=>Object.hasOwn(input,k))
+      if(!patch.length||patch.some(k=>!keys.includes(k))||!clear&&patch.some(k=>typeof input[k]!=='string'||input[k].length>4096))deny('凭据字段无效')
       save(state.provider)
       capabilities.clear()
       try{
@@ -102,6 +103,61 @@ export function mediaSettings({dataDir,keychain,access,privacyService,video={}})
       if(action==='status')return serial(status)
       const input=await request.json()
       return serial(()=>change(action,input))
+    }])
+  const cloud=providers.slice(1)
+  async function flags(){
+    const {configured,unavailable}=await status()
+    if(unavailable)deny('凭据桥不可用',503)
+    return Object.fromEntries(cloud.map(id=>[id,configured[id]]))
+  }
+  routes.push(
+    ['credentials/status',['GET'],async request=>{await owner(request);return serial(flags)}],
+    ...['credentials','credentials/clear'].map(path=>[path,['POST'],async request=>{
+      await owner(request)
+      const {provider,key,value}=await request.json()
+      const clear=path==='credentials/clear'
+      if(!cloud.includes(provider)||(!(clear&&key===undefined)&&!fields[provider].includes(key))||
+        !clear&&(typeof value!=='string'||!value.trim()||/[\r\n]/.test(value)))deny('转写凭据字段无效')
+      return serial(async()=>{
+        await change(clear?'clearCredential':'saveCredential',clear?{provider,key}:{provider,[key]:value})
+        return flags()
+      })
+    }]),
+    ['credentials/probe',['POST'],async request=>{
+      await owner(request)
+      const {provider,allowExternal}=await request.json()
+      if(!cloud.includes(provider))deny('请选择云端转写服务')
+      if(allowExternal!==true||!authorizeExternal||!fetchExternal)deny('本次连通性检查须单独授权',403)
+      const ali=provider==='aliyun-funasr',host=ali?'dashscope.aliyuncs.com':'raasr.xfyun.cn'
+      await authorizeExternal({kind:'credentials',provider:host})
+      const auth=await serial(async()=>{
+        if(!(await flags())[provider])deny('请先保存凭据')
+        let orderId
+        if(!ali){
+          const cache=join(dataDir,'video','audio-cache')
+          for(const file of existsSync(cache)?readdirSync(cache):[]){
+            if(!file.endsWith('-xfyun-lfasr-'+state.version+'.order'))continue
+            const row=JSON.parse(readFileSync(join(cache,file),'utf8'))
+            if(row.orderId){orderId=row.orderId;break}
+          }
+          if(!orderId)return null
+        }
+        try{return {orderId,keys:await Promise.all(fields[provider].map(k=>keychain.get(name(provider,k))))}}
+        catch{deny('凭据桥不可用',503)}
+      })
+      if(!auth)return {provider,reachable:null,credentialVerified:false,message:'该配置尚无已授权订单，未发请求，未验证连通性'}
+      const {keys,orderId}=auth
+      if(keys.some(k=>!k))deny('请重新配置凭据')
+      const signal=AbortSignal.any([request.signal,AbortSignal.timeout(15000)])
+      try{
+        signal.throwIfAborted()
+        const url=ali?'https://dashscope.aliyuncs.com/api/v1/uploads?action=getPolicy&model=fun-asr':
+          signedUrl(keys[0],keys[1],'getResult',{orderId})
+        const response=await fetchExternal(url,{method:'GET',signal,redirect:'error',headers:ali?{authorization:'Bearer '+keys[0]}:{}})
+        const result=await response.json()
+        return {provider,reachable:ali?response.ok&&!!result?.data?.policy:response.ok&&typeof result?.code==='string',
+          credentialVerified:ali&&response.ok&&!!result?.data?.policy,message:ali?'仅查临时上传策略，不提交音频':'仅检查查询接口可达性，未验证账号可用性'}
+      }catch{return {provider,reachable:false,credentialVerified:false,message:signal.aborted?'检查已取消或超时':'未能确认接口可达'}}
     }])
   return {routes,snapshot,owner}
 }
