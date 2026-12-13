@@ -973,7 +973,35 @@ import { Recording } from './voice/audio.ts'
           hit.content&&h('p',null,hit.content)))))
   }
 
-  function HomePage({onNavigateApplication,navigationTarget}={}) {
+  function HomePage({onNavigateApplication,navigationTarget,pendingIntent,ackApplicationIntent,runApplicationIntent,insertApplicationDraft}={}) {
+    const [intentDraft,setIntentDraft]=useState('')
+    const [intentFailure,setIntentFailure]=useState('')
+    const [questionDraft,setQuestionDraft]=useState('')
+    useEffect(() => {
+      if (!pendingIntent) return
+      runApplicationIntent?.(pendingIntent, async () => {
+        const { id, kind, payload } = pendingIntent
+        setIntentFailure('')
+        try {
+          if (kind === 'openTool') {
+            if (!['case-intake', 'workspace-privacy', 'juscite-legal-research'].includes(payload.toolId)
+                || !onNavigateApplication?.(payload.toolId)) throw new Error('所选工具入口不可用')
+          } else if (kind === 'selectionTool') {
+            if (typeof payload.selection !== 'string' || !payload.selection.trim()) throw new Error('缺少有效选区')
+            const ref = payload.reference
+            const source = typeof ref?.docId === 'string' ? '\n来源：' + ref.docId + (ref.revision ? ' @r' + ref.revision : '') : ''
+            setIntentDraft(previous => [previous, payload.selection + source].filter(Boolean).join('\n'))
+          } else if (kind === 'runPlaybook') {
+            if (typeof payload.playbookId !== 'string' || !payload.playbookId) throw new Error('缺少立场规则编号')
+            const { playbook } = await homeRequest('juscite-cases/playbooks/item?id=' + encodeURIComponent(payload.playbookId))
+            if (playbook?.id !== payload.playbookId) throw new Error('没有找到所选立场规则')
+            const label = playbook.name || playbook.id
+            setIntentDraft(previous => [previous, '请按已选择的立场规则「' + label + '」准备审查。'].filter(Boolean).join('\n'))
+          } else throw new Error('工作台不支持此动作')
+        } catch (error) { setIntentFailure(error.message) }
+        finally { ackApplicationIntent?.(id) }
+      })
+    }, [pendingIntent])
     const [snapshot,setSnapshot]=useState(null),[clock,setClock]=useState(new Date()),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[editor,setEditor]=useState(null),[mail,setMail]=useState(null),[confirmed,setConfirmed]=useState(false)
     // P13-W112（K0218）：过期横条状态——expired 存统一 401 广播带来的 message；
     // accessStopped 为本页请求开关（置停后 refresh/run 都不再发业务请求，未保存
@@ -1016,7 +1044,22 @@ import { Recording } from './voice/audio.ts'
     const completion=(label,done,total)=>h('div',{className:'juscite-home-completion'},h('span',null,label),h('strong',null,total?Math.round(done*1000/total)/10+'%':'暂无分母'),h('meter',{min:0,max:total||1,value:done||0,'aria-label':label}),h('small',null,(done??'—')+' / '+(total??'—')))
     const top=(title,rows,key)=>card(title,rows?.length?h('ol',{className:'juscite-home-top'},rows.slice(0,5).map(row=>h('li',{key:row.name},button(row.name,()=>navigate('juscite-cases-workbench',{filters:{[key]:row.name}})),h('strong',null,row.count)))):h('p',null,rows?'尚无已登记分组。':'来源暂不可读取。'),button('完整分析',()=>navigate('juscite-statistics')))
     const hour=clock.getHours(),greeting=hour<6?'夜深了':hour<12?'上午好':hour<18?'下午好':'晚上好'
-    return h('main',{className:'juscite-home','aria-label':'工作台首页'},h('header',{className:'juscite-home-header'},h('div',null,h('p',{className:'juscite-home-eyebrow'},'JUSCITE · 工作台'),h('h1',null,greeting+(profile?.name?'，'+profile.name:'')),h('p',null,clock.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'}),' · ',h('time',{'aria-label':'当前本机时间'},clock.toLocaleTimeString('zh-CN',{hour12:false})))),h('nav',{'aria-label':'首页快捷入口'},button('历年分析',()=>navigate('juscite-statistics',{section:'history'})),button('开庭日历',()=>navigate('hearing-calendar')),button('智能录入建档',()=>navigate('case-intake')))),
+    return h('main',{className:'juscite-home','aria-label':'工作台首页'},h('header',{className:'juscite-home-header'},h('div',null,h('p',{className:'juscite-home-eyebrow'},'JUSCITE · 工作台'),h('h1',null,greeting+(profile?.name?'，'+profile.name:'')),h('p',null,clock.toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric',weekday:'long'}),' · ',h('time',{'aria-label':'当前本机时间'},clock.toLocaleTimeString('zh-CN',{hour12:false})))),h('nav',{'aria-label':'首页快捷入口'},button('历年分析',()=>navigate('juscite-statistics',{section:'history'})),button('开庭日历',()=>navigate('hearing-calendar')),button('智能录入建档', () => {
+      if (!onNavigateApplication?.('workspace-home', undefined, {
+        id: crypto.randomUUID(), kind: 'openTool', payload: { toolId: 'case-intake' }
+      })) navigate('case-intake')
+    }))),
+    h('section', { 'aria-label': '待确认的工作台输入' },
+      intentFailure && h('p', { role: 'alert' }, intentFailure),
+      intentDraft && h('div', null,
+        h('label', null, '待确认草稿', h('textarea', { value: intentDraft, onChange: event => setIntentDraft(event.target.value) })),
+        button('放入对话输入框', () => { insertApplicationDraft?.(intentDraft); setIntentDraft('') }, !insertApplicationDraft || !intentDraft.trim())),
+      h('label', null, '研究问题', h('input', { value: questionDraft, onChange: event => setQuestionDraft(event.target.value) })),
+      button('准备研究草稿', () => {
+        if (!onNavigateApplication?.('juscite-legal-research', undefined, {
+          id: crypto.randomUUID(), kind: 'assistantAsk', payload: { question: questionDraft }
+        })) setIntentFailure('法规深研入口不可用')
+      }, !questionDraft.trim())),
       error&&h('p',{role:'alert',className:'juscite-home-error'},error),notice&&h('p',{role:'status'},notice),
       expired&&h('section',{role:'alert','data-access-expired':'',className:'juscite-home-card',style:{marginBottom:18,borderColor:'var(--ds-warning)'}},
         h('h2',null,'会话已过期，请重新登录'),

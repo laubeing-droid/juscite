@@ -1,4 +1,6 @@
 export const KEYBOARD_SHORTCUT_COMMANDS = [
+  { id: 'quick-entry', labelKey: 'shortcutQuickEntry', descriptionKey: 'shortcutQuickEntryDesc',
+    defaultBindings: ['Ctrl+Shift+Space'] },
   {
     id: 'toggle-plan-mode',
     labelKey: 'shortcutTogglePlanMode',
@@ -174,7 +176,7 @@ export function resolveKeyboardShortcutBindings(
   const bindings: Required<KeyboardShortcutBindingsV1> = {} as Required<KeyboardShortcutBindingsV1>
   for (const command of KEYBOARD_SHORTCUT_COMMANDS) {
     const configured = normalized.bindings[command.id]
-    bindings[command.id] = configured && configured.length > 0
+    bindings[command.id] = configured && (configured.length > 0 || command.id === 'quick-entry')
       ? configured
       : [...command.defaultBindings]
   }
@@ -236,9 +238,9 @@ export function findKeyboardShortcutConflict(
 }
 
 function normalizeShortcutKey(rawKey: string): string | null {
+  if (rawKey === ' ') return 'Space'
   const key = rawKey.trim()
   if (!key) return null
-  if (key === ' ') return 'Space'
   if (key.length === 1) return key.toUpperCase()
   const lower = key.toLowerCase()
   if (lower === 'esc') return 'Escape'

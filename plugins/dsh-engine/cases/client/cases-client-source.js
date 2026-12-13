@@ -566,7 +566,7 @@
       h('h3', { style: { marginTop: 18 } }, '待核草稿（未确认不进问卷答案）'),
       items.length === 0 ? h('p', { style: { color: color.muted } }, '本会话还没有回邮草稿。') : h('ul', null, items.map(IncomingItem)))
   }
-  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onAskAgent } = {}) {
+  function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
     const [courtFilter,setCourtFilter]=useState(''),[roleFilter,setRoleFilter]=useState('')
@@ -629,7 +629,22 @@
       setNoteExtras(Object.fromEntries(noteItems.filter((pair) => pair[1])))
       if(nodeId)setTab(isNode?'nodes':'evidence')
     }
-    useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id) run(async () => { await open(id, navigationTarget?.caseId ? navigationTarget?.sourceId : undefined); if (typeof navigationTarget?.view === 'string' && navigationTarget.view) setTab(navigationTarget.view) }) }, [navigationTarget])
+    useEffect(() => { const id = navigationTarget?.caseId || navigationTarget?.sourceId; if (id && !pendingIntent) run(async () => { await open(id, navigationTarget?.caseId ? navigationTarget?.sourceId : undefined); if (typeof navigationTarget?.view === 'string' && navigationTarget.view) setTab(navigationTarget.view) }) }, [navigationTarget])
+    useEffect(() => {
+      if (!pendingIntent) return
+      runApplicationIntent?.(pendingIntent, () => {
+        const { id, kind, payload } = pendingIntent
+        void run(async () => {
+          try {
+            if (kind !== 'checkCitations') throw new Error('案件页不支持此动作')
+            if (typeof payload.caseId !== 'string' || !payload.caseId) throw new Error('缺少案件编号')
+            await open(payload.caseId, payload.sourceId)
+            setTab('evidence')
+            setNotice('已打开本案材料。请选择文书进入引文核对。')
+          } finally { ackApplicationIntent?.(id) }
+        })
+      })
+    }, [pendingIntent])
     useEffect(()=>{if(navigationTarget?.filters){viewRequest.current++;if(runRequest.current>0){runRequest.current++;setBusy(false)}setLinks(null);setNodeEditing(null);setCourtFilter(typeof navigationTarget.filters.court==='string'?navigationTarget.filters.court:'');setRoleFilter(typeof navigationTarget.filters.ourRole==='string'?navigationTarget.filters.ourRole:'');setQuery('');setStatus('');setSelected(null);setForm(null);setError('')}},[navigationTarget])
     const save = () => run(async () => {
       // P13-W17 K0171：新建时填写了「首条办案笔记」→ 改走 /cases/bundle 一次建齐
@@ -783,6 +798,12 @@
               memoryBindNotice && h('span', { key: 'bind-memory-notice', role: 'status', 'data-memory-bind-notice': true, style: { color: color.muted, fontSize: 12 } }, memoryBindNotice + ' ',
                 onNavigateApplication && button('打开记忆库', () => { if (!onNavigateApplication?.('memory-library')) setError('记忆库入口暂不可用，请刷新应用入口。') }, false, { key: 'open-memory-library', 'data-open-memory-library': true }))))),
           (['closed','archived'].includes(selected.case.case_status)||selected.closure?.fee||selected.case.closureFee?.id)&&h('section',{'aria-label':'案件结案代理费',style:{padding:14,border:'1px solid var(--ds-border)',borderRadius:6,margin:'14px 0'}},h('h3',{style:{marginTop:0}},'结案代理费'),h('p',null,'主档约定：'+(selected.case.agency_fee_cents===''?'尚未确认':money(selected.case.agency_fee_cents)+'元')+' · 结案日期：'+(selected.case.closed_on||'尚未登记')),selected.closure?.partial?.fee&&h('p',{role:'note',style:{color:color.danger}},selected.closure.partial.fee),selected.closure?.fee?h('div',null,h('p',{'aria-label':'实际案件代理费'},`${money(selected.closure.fee.amount_cents)}元 · ${selected.closure.fee.status==='received'?'已收，实际到账日 '+selected.closure.fee.received_on:'待收'}`),button('打开案件费用台账',()=>{if(!onNavigateApplication?.('juscite-revenue',{sourceId:selected.closure.fee.id,caseId:selected.case.id}))setError('费用台账入口暂不可用，请刷新应用入口。')},busy)):selected.case.closed_on&&!selected.closure?.fee_deleted&&button('重试结案代理费入账',()=>run(async()=>{const result=await caseRequest('/workbench/closure-fee',{id:selected.case.id});await open(selected.case.id);setNotice(result.partial?.fee||'案件来源费用已关联，重复提交不会增加记录。')}),busy),h('p',{style:{color:color.muted}},'标的额与代理费分别登记。实际到账、人工改账和删除由唯一费用台账保存；重复结案不覆盖这些记录。')),
+          button('核查本案引文', () => {
+            const caseId = selected.case.id
+            if (!onNavigateApplication?.('juscite-cases-workbench', { caseId }, {
+              id: crypto.randomUUID(), kind: 'checkCitations', payload: { caseId }
+            })) setError('案件引文材料入口不可用')
+          }, busy),
           h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
           tab === 'nodes' && h('div', null, h('p', { style: { color: color.muted } }, '节点日期待律师确认，不自动生成法定期限。'),
             h('form', { style: { display: 'flex', gap: 8 }, onSubmit: (e) => { e.preventDefault(); run(async () => { await caseRequest('/stages/add', { caseId: selected.case.id, name: nodeName }); setNodeName(''); await open(selected.case.id) }) } },
@@ -910,13 +931,14 @@
       h('div',null,h('div',{className:'fields',style:{maxWidth:960}},h('label',null,'搜索咨询',h('input',{'aria-label':'搜索咨询',placeholder:'标题 / 当事人 / 主题 / 记录',value:query,onChange:e=>setQuery(e.target.value)})),h('label',null,'咨询状态',h('select',{'aria-label':'咨询状态',value:status,onChange:e=>setStatus(e.target.value)},h('option',{value:''},'全部状态'),h('option',{value:'open'},'办理中'),h('option',{value:'closed'},'已结案'))),h('label',null,'咨询案件范围',h('select',{'aria-label':'咨询案件范围',value:caseId,onChange:e=>{setRows([]);setCaseId(e.target.value)}},h('option',{value:''},'全部案件及未关联'),h('option',{value:'__none__'},'未关联案件'),cases.map(item=>h('option',{key:item.id,value:item.id},item.title))))),
         rows.length?h('div',{style:{overflowX:'auto',marginTop:20}},h('table',{'aria-label':'咨询记录表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['咨询事项 / 当事人','日期 / 状态','咨询费用','关联案件'].map(label=>h('th',{key:label,style:{...leadCell,color:color.muted,fontWeight:500}},label)))),h('tbody',null,rows.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.title,()=>run(()=>open(row.id)),busy),h('div',{className:'muted'},row.party_name)),h('td',{style:leadCell},row.consulted_on||'日期未登记',h('div',{className:'muted'},row.status==='closed'?'已结案':'办理中')),h('td',{style:leadCell},row.fee?`${money(row.fee.amount_cents)}元 · ${row.fee.status==='received'?'已收':'待收'}`:row.status==='closed'?'台账待复核':row.quoted_fee_cents===''?'报价未确认':`报价${money(row.quoted_fee_cents)}元，未入账`),h('td',{style:leadCell},row.case_id?cases.find(item=>item.id===row.case_id)?.title||'关联案件暂不可读':'未关联案件')))))):h('p',{className:'muted',style:{marginTop:24}},'当前范围还没有咨询记录，可点击“新建咨询”登记。')))
   }
-  function NonlitApplication({navigationTarget,onNavigateApplication,onAskAgent}={}) {
+  function NonlitApplication({navigationTarget,onNavigateApplication,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent}={}) {
     const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[service,setService]=useState(null)
     const [cases,setCases]=useState([]),[clients,setClients]=useState([]),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState(''),[caseId,setCaseId]=useState(navigationTarget?.caseId||'')
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
     // P04-W03（A0021）：合同请求分诊「按分诊结果建审查」跳转——tier=full 的请求带默认字段
     // 打开创建审查表单（launchDraft 经 prop 传给 ContractReviewApplication，用后即清）。
     const [launchDraft,setLaunchDraft]=useState(null)
+    const [openedReview,setOpenedReview]=useState(null)
     // P04-W04（A0104）：NonlitApplication 内新 tab——「立场规则库」子区（库列表/rung 编辑/
     // 提取/fit 报告/偏差与提案闭环面板）。
     const [pbView,setPbView]=useState(false)
@@ -924,7 +946,25 @@
     const refresh=async()=>{const result=await api('/nonlit');setRows(result.records)}
     const open=async(id)=>{setSelected(null);setForm(null);setService(null);setSelected(await api('/nonlit/item?id='+encodeURIComponent(id)))}
     useEffect(()=>{run(async()=>{await refresh();const [a,b]=await Promise.all([api('/workbench/cases'),api('/clients')]);setCases(a.cases);setClients(b.clients);if(navigationTarget?.sourceId)await open(navigationTarget.sourceId)})},[])
-    useEffect(()=>{if(navigationTarget?.sourceId)run(()=>open(navigationTarget.sourceId));if(navigationTarget?.caseId)setCaseId(navigationTarget.caseId)},[navigationTarget])
+    useEffect(()=>{if(navigationTarget?.sourceId && !pendingIntent)run(()=>open(navigationTarget.sourceId));if(navigationTarget?.caseId)setCaseId(navigationTarget.caseId)},[navigationTarget])
+    useEffect(() => {
+      if (!pendingIntent) return
+      runApplicationIntent?.(pendingIntent, () => {
+        const { id, kind, payload } = pendingIntent
+        void run(async () => {
+          try {
+            if (kind !== 'openReviewSub') throw new Error('非诉项目页不支持此动作')
+            if (typeof payload.reviewId !== 'string' || !payload.reviewId) throw new Error('缺少合同审查编号')
+            const value = await api('/nonlit/reviews/item?id=' + encodeURIComponent(payload.reviewId))
+            const projectId = value.review?.project_id
+            if (!projectId || (payload.projectId && projectId !== payload.projectId)) throw new Error('审查记录不属于所选项目')
+            await open(projectId)
+            setPbView(false)
+            setOpenedReview(value)
+          } finally { ackApplicationIntent?.(id) }
+        })
+      })
+    }, [pendingIntent])
     const blank=()=>({title:'',party_name:'',client_id:'',case_id:caseId==='__none__'?'':caseId,kind:'nonlit',status:'active',owner:'',scope:'',notes:'',started_on:'',ended_on:''})
     const edit=record=>{setError('');setNotice('');setForm({...record});setService(null)}
     const save=()=>run(async()=>{const value=await api('/nonlit/save',{...form,...(form.id?{expectedRevision:form.revision}:{})});setSelected(value);setForm(null);await refresh();setNotice('非诉项目已保存')})
@@ -948,7 +988,7 @@
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
         h('div',{className:'nonlit-actions',style:{marginTop:24}},h('h2',null,'服务记录'),button('登记服务',()=>setService({title:'',body:'',service_on:'',minutes:'',status:'open'}),busy)),
         service?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();saveService()}},h('div',{className:'nonlit-fields'},h('label',null,'服务事项',h('input',{'aria-label':'服务事项',required:true,value:service.title,onChange:e=>setService({...service,title:e.target.value})})),h('label',null,'实际服务日',h('input',{'aria-label':'实际服务日',type:'date',value:service.service_on,onChange:e=>setService({...service,service_on:e.target.value})})),h('label',null,'服务时长（分钟）',h('input',{'aria-label':'服务时长（分钟）',type:'number',min:0,step:1,value:service.minutes??'',onChange:e=>setService({...service,minutes:e.target.value})})),h('label',null,'服务状态',h('select',{'aria-label':'服务状态',value:service.status,onChange:e=>setService({...service,status:e.target.value})},Object.entries(serviceStates).map(([value,label])=>h('option',{key:value,value},label))))),h('label',null,'服务内容',h('textarea',{'aria-label':'服务内容',required:true,rows:5,value:service.body,onChange:e=>setService({...service,body:e.target.value})})),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存服务记录'),button('取消服务编辑',()=>{setService(null);setNotice('服务编辑已取消')},busy))):
-        selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractIntakePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'intake-'+selected.project.id,onLaunchReview:draft=>setLaunchDraft(draft)}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id,initialDraft:launchDraft,onDraftConsumed:()=>setLaunchDraft(null)}),
+        selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractIntakePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'intake-'+selected.project.id,onLaunchReview:draft=>setLaunchDraft(draft)}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id,initialDraft:launchDraft,onDraftConsumed:()=>setLaunchDraft(null),openedReview,onReviewConsumed:()=>setOpenedReview(null),onNavigateApplication}),
         /* P04-W07（A0335/A0338/A0341/N009）：合规与制度评估面板（五类 kind 结构化登记）+
            A0365 公司审批链入口（服务记录区；报告回填为 deliverable）。 */
         h(AssessmentsPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'assessments-'+selected.project.id,onAskAgent}),
@@ -1145,7 +1185,7 @@
         h('details',null,h('summary',null,'查看交易事实'),h('pre',{style:{whiteSpace:'pre-wrap',font:'inherit',maxHeight:240,overflow:'auto'}},selected.dealFacts.map(row=>row.key+' = '+row.value+'（'+(sourceLabels[row.source]||row.source)+'）').join('\n'))))
       :items.length?h('ul',{'aria-label':'合同请求分诊记录',style:{listStyle:'none',padding:0}},items.map(row=>h('li',{key:row.id,style:{borderBottom:'1px solid var(--ds-border)',padding:'10px 0'}},button(row.title,()=>run(async()=>setSelected(await api('/contracts/item?id='+encodeURIComponent(row.id)))),busy),h('span',{className:'nonlit-muted',style:{marginLeft:12}},(tierLabels[row.tiers?.tier]||'未分诊')+(row.conflicts.length?' · '+row.conflicts.length+' 项冲突':''))))):h('p',{className:'nonlit-muted'},'还没有合同请求分诊记录。'))
   }
-  function ContractReviewApplication({projectId,initialDraft,onDraftConsumed}) {
+  function ContractReviewApplication({projectId,initialDraft,onDraftConsumed,openedReview,onReviewConsumed,onNavigateApplication}) {
     const [jobs,setJobs]=useState([]),[value,setValue]=useState(null),[form,setForm]=useState(null),[picked,setPicked]=useState([]),[author,setAuthor]=useState('')
     const [profiles,setProfiles]=useState([])
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -1162,6 +1202,12 @@
     const [decisions,setDecisions]=useState({}),[exportError,setExportError]=useState('')
     const show=result=>{setValue(result);setPicked(result.review.selected_ids);setAuthor(result.review.reviewerName||'');setDecisions({})}
     const open=async id=>{setValue(null);setForm(null);show(await api('/nonlit/reviews/item?id='+encodeURIComponent(id)))}
+    useEffect(() => {
+      if (openedReview?.review?.project_id !== projectId) return
+      setForm(null)
+      show(openedReview)
+      onReviewConsumed?.()
+    }, [openedReview, projectId])
     useEffect(()=>{run(list)},[projectId])
     useEffect(()=>{api('/nonlit/profiles').then(value=>setProfiles(value.profiles)).catch(e=>setError(e.message))},[])
     // P04-W03（A0066）：入口判边区客户规则下拉的名单——读现 GET /clients?limit=500（现有行为）。
@@ -1301,7 +1347,13 @@
             h('label',null,'数据角色（DPA）',h('select',{'aria-label':'数据角色',value:form.routing.dataRole,onChange:e=>setForm({...form,routing:{...form.routing,dataRole:e.target.value}})},[['unknown','不明（不猜，先澄清）'],['controller','控制者 controller'],['processor','处理者 processor']].map(([roleValue,roleLabel])=>h('option',{key:roleValue,value:roleValue},roleLabel)))),
             h('label',null,'判边理由',h('input',{'aria-label':'判边理由',placeholder:'例如：标题为供应商协议且为我方采购',value:form.routing.reason,onChange:e=>setForm({...form,routing:{...form.routing,reason:e.target.value}})})),
             h('label',null,'立场规则',h('select',{'aria-label':'立场规则',value:form.routing.playbookId||'',onChange:e=>setForm({...form,routing:{...form.routing,playbookId:e.target.value}})},h('option',{value:''},'不附立场规则（可空）'),playbooks.map(row=>h('option',{key:row.id,value:row.id},`${row.name}（${row.contract_type} · ${row.jurisdiction} · ${row.side}${row.builtin?' · 内置':''}）`))),
-              h('p',{className:'nonlit-muted'},'选用后本审查同步输出 playbook fit 判定（四态+逐字引用）；审查中冻结所选版本。')),
+              h('p',{className:'nonlit-muted'},'选用后本审查同步输出 playbook fit 判定（四态+逐字引用）；审查中冻结所选版本。'),
+              button('把立场规则带入工作台', () => {
+                const playbookId = form.routing.playbookId
+                if (!onNavigateApplication?.('workspace-home', undefined, {
+                  id: crypto.randomUUID(), kind: 'runPlaybook', payload: { playbookId, projectId }
+                })) setError('工作台入口不可用')
+              }, !form.routing.playbookId || busy)),
             h('details',null,h('summary',null,'客户 standing rules（可选：随首轮快照并入，冲突不静默）'),
               h('label',null,'客户',h('select',{'aria-label':'客户规则客户',value:form.routing.clientRules.clientId,onChange:e=>{const client=clients.find(row=>row.id===e.target.value);setForm({...form,routing:{...form.routing,clientRules:{...form.routing.clientRules,clientId:e.target.value}}})}},h('option',{value:''},'不并入客户规则'),clients.map(row=>h('option',{key:row.id,value:row.id},row.name)))),
               h('label',null,'规则文本',h('textarea',{'aria-label':'客户规则文本',rows:4,placeholder:'客户已审定的 standing rules 全文',value:form.routing.clientRules.text,onChange:e=>setForm({...form,routing:{...form.routing,clientRules:{...form.routing.clientRules,text:e.target.value}}})})),
@@ -2276,12 +2328,12 @@
   }
 
   export default { name: 'juscite-cases-client', inject: ['slots'], apply(ctx) {
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, { navigationTarget: ownerProps?.navigationTarget,onNavigateApplication:ownerProps?.onNavigateApplication,activeThreadId:ownerProps?.activeThreadId,onAskAgent:ownerProps?.onAskAgent })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-cases-workbench', id: 'cases-workbench', scope: 'application', category: 'cases', order: 10, label: '案件' }, (ownerProps) => h(CaseApplication, ownerProps)))
     // P07-W01 笔记空间页（doc-worker 移植入口；收件箱/案件本/自定义本三本 + 富文本 + 双链 + KB 副本）
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-notes', id: 'case-notes', scope: 'application', category: 'cases', order: 45, label: '笔记' }, (ownerProps) => h(NotesRoot, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === 'string' ? ownerProps.navigationTarget.notebookId : undefined })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-leads', id: 'case-leads', scope: 'application', category: 'cases', order: 5, label: '案源空间' }, (ownerProps) => h(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-consultations', id: 'case-consultations', scope: 'application', category: 'cases', order: 20, label: '法律咨询' }, (ownerProps) => h(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
-    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-nonlit', id: 'case-nonlit', scope: 'application', category: 'cases', order: 30, label: '非诉与顾问' }, (ownerProps) => h(NonlitApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, onAskAgent: ownerProps?.onAskAgent })))
+    ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-nonlit', id: 'case-nonlit', scope: 'application', category: 'cases', order: 30, label: '非诉与顾问' }, (ownerProps) => h(NonlitApplication, ownerProps)))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-parties', id: 'case-parties', scope: 'application', category: 'cases', order: 40, label: '当事人' }, (ownerProps) => h(ContactApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'contract-tables', id: 'contract-tables', scope: 'application', category: 'cases', order: 49, label: '合同子表' }, () => h(ContractTablesPanel)))
     ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key: 'case-mail', id: 'case-mail', scope: 'application', category: 'cases', order: 50, label: '邮件' }, (ownerProps) => h(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))

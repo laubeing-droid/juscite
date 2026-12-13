@@ -33,7 +33,7 @@
   }
   const css = `.juscite-research{max-width:1200px;margin:auto;padding:24px;color:var(--ds-text);font:inherit}.juscite-research h1{font-size:24px;margin:6px 0}.juscite-research h2{font-size:16px;margin:10px 0}.juscite-research p,.juscite-research li{font-size:13px;line-height:1.7}.juscite-research button,.juscite-research input,.juscite-research select,.juscite-research textarea{font:inherit;font-size:13px;background:var(--ds-surface-card);color:inherit;border:1px solid var(--ds-border);border-radius:5px;padding:8px 11px}.juscite-research button{cursor:pointer}.juscite-research button:disabled{opacity:.45;cursor:default}.juscite-research label{display:flex;flex-direction:column;gap:6px;font-size:12px}.juscite-research .jr-check{flex-direction:row;align-items:center;gap:8px}.juscite-research .jr-check input{width:15px;height:15px}.juscite-research .jr-panel{padding:18px;border:1px solid var(--ds-border);border-radius:7px;margin:14px 0}.juscite-research .jr-scope{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0}.juscite-research .jr-error{color:var(--ds-danger)}.juscite-research .jr-muted{color:var(--ds-text-muted)}.juscite-research pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--ds-surface-subtle);padding:12px;border-radius:6px;max-height:420px;overflow:auto}.juscite-research .jr-gaps{padding-left:18px}.juscite-research .jr-gaps li{margin:4px 0}.juscite-research :focus-visible{outline:2px solid var(--ds-text);outline-offset:3px}`
   function ResearchPage(props = {}) {
-    const [caseId, setCaseId] = useState(props?.caseId || '')
+    const [caseId, setCaseId] = useState(props?.caseId || props?.navigationTarget?.caseId || '')
     const [request, setRequest] = useState('')
     const [mode, setMode] = useState('normal')
     const [scope, setScope] = useState({ caseMaterials: true, localKnowledge: true, web: false, jurisdiction: '' })
@@ -43,6 +43,23 @@
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
     const [notice, setNotice] = useState('')
+    const pendingIntent = props.pendingIntent
+    useEffect(() => {
+      if (!pendingIntent) return
+      props.runApplicationIntent?.(pendingIntent, () => {
+        const { id, kind, payload } = pendingIntent
+        try {
+          if (kind !== 'assistantAsk') throw new Error('法规深研页不支持此动作')
+          if (typeof payload.question !== 'string' || !payload.question.trim()) throw new Error('缺少待研究问题')
+          if (typeof payload.caseId === 'string') setCaseId(payload.caseId)
+          const context = typeof payload.selection === 'string' ? '\n选区：' + payload.selection : ''
+          const reference = typeof payload.sourceRef === 'string' ? '\n来源：' + payload.sourceRef : ''
+          setRequest(previous => [previous, payload.question + context + reference].filter(Boolean).join('\n'))
+          setNotice('已填入研究草稿。请确认后开始。')
+        } catch (error) { setError(error.message) }
+        finally { props.ackApplicationIntent?.(id) }
+      })
+    }, [pendingIntent])
     // A0909：replace 处理就绪。P04 的 A1229 provisional/refined/quality SSE 未
     // 就位时服务端只走普通增量轮询（不假造 replace）；收到 replace 帧时：替换
     // 同一草稿缓冲而非 append、sources 按同 revision 整体替换、旧 revision

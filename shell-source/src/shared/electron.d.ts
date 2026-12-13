@@ -59,6 +59,9 @@ declare module 'electron' {
     titleBarStyle?: 'default' | 'hidden' | 'hiddenInset' | 'customButtonsOnHover';
     titleBarOverlay?: boolean | { color?: string; symbolColor?: string; height?: number };
     autoHideMenuBar?: boolean;
+    alwaysOnTop?: boolean;
+    x?: number;
+    y?: number;
     backgroundColor?: string;
     center?: boolean;
     icon?: string;
@@ -91,7 +94,10 @@ declare module 'electron' {
     close(): void;
     destroy(): void;
     loadURL(url: string): Promise<void>;
-    loadFile(file: string): Promise<void>;
+    loadFile(file: string, options?: { hash?: string }): Promise<void>;
+    getBounds(): { x: number; y: number; width: number; height: number };
+    removeMenu(): void;
+    on(event: 'blur', listener: () => void): void;
     on(event: 'maximize' | 'unmaximize', listener: () => void): void;
     on(event: 'close', listener: (event: { preventDefault(): void }) => void): void;
     on(event: 'closed', listener: () => void): void;
@@ -146,6 +152,11 @@ declare module 'electron' {
     on(event: 'second-instance', listener: () => void): void;
     on(event: 'before-quit', listener: (event: { preventDefault(): void }) => void): void;
     on(event: 'window-all-closed' | 'will-quit' | 'activate', listener: () => void): void;
+  };
+
+  export const globalShortcut: {
+    register(accelerator: string, listener: () => void): boolean;
+    unregister(accelerator: string): void;
   };
 
   export const ipcMain: {

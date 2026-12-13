@@ -77,6 +77,7 @@ export interface ShellContext {
   diagnostics: DiagnosticsHub;
   getMainWindow(): BrowserWindow | null;
   mainWindowId?: number;
+  quickEntry?: { acknowledge(id: string): boolean; refresh(): { ok: boolean; reason?: string } };
   broadcast(channel: EventChannel, payload: unknown): void;
 }
 
@@ -98,6 +99,11 @@ const DESKTOP_COMMANDS = new Set<string>([...GUI_DESKTOP_COMMANDS, 'toggle-maxim
  * Restored handlers. Keyed by channel so the reverse log can assert that the
  * restored set and this map never diverge.
  */
+function windowZoom(window: BrowserWindow) {
+  const level = window.webContents.getZoomLevel();
+  return { level, percent: Math.round(100 * 1.2 ** level) };
+}
+
 export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const handlers = new Map<InvokeChannel, Handler>();
   const put = (channel: InvokeChannel, handler: Handler): void => {
@@ -168,7 +174,8 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const runtime = (partial.agents as { juscite?: Record<string, unknown> } | undefined)?.juscite;
     if (runtime?.runtimeToken === SECRET_MASK) delete runtime.runtimeToken;
     ctx.settings.patch(partial);
-    return { ...await settingsSnapshot(), nativeAudit: await recordNative('shell.settings.changed', 'settings') };
+    const quickEntry = Object.hasOwn(partial, 'keyboardShortcuts') ? ctx.quickEntry?.refresh() : undefined;
+    return { ...await settingsSnapshot(), ...(quickEntry ? { quickEntry } : {}), nativeAudit: await recordNative('shell.settings.changed', 'settings') };
   });
   put('deepseek:config:read', async () => {
     if (!ctx.mcpConfiguration) throw new Error('mcp_configuration_owner_unavailable');
@@ -679,6 +686,15 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       clearTimeout(timer);
     }
   });
+  put('zoom:get', () => {
+    const window = ctx.getMainWindow();
+    if (!window || window.isDestroyed()) throw new Error('zoom_window_unavailable');
+    return windowZoom(window);
+  });
+  put('quick-entry:ack', payload => {
+    const id = (payload as { id?: unknown } | null)?.id;
+    return typeof id === 'string' && ctx.quickEntry?.acknowledge(id) === true;
+  });
   put('desktop:command', (payload) => {
     const command = typeof payload === 'string' ? payload : requireString(payload, 'command');
     if (!DESKTOP_COMMANDS.has(command)) {
@@ -707,10 +723,10 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
         break;
       case 'zoomIn':
       case 'zoomOut':
-        win.webContents.setZoomLevel(win.webContents.getZoomLevel() + (command === 'zoomIn' ? 0.5 : -0.5));
-        break;
       case 'resetZoom':
-        win.webContents.setZoomLevel(0);
+        win.webContents.setZoomLevel(command === 'resetZoom' ? 0 :
+          win.webContents.getZoomLevel() + (command === 'zoomIn' ? 0.5 : -0.5));
+        win.webContents.send('zoom:changed', windowZoom(win));
         break;
       case 'undo':
       case 'redo':
@@ -1328,7 +1344,7 @@ export function registerIpc(ctx: ShellContext): {
         throw new Error('ipc_sender_rejected: ' + channel);
       }
       if (!handler) throw new NotImplementedError(channel);
-      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
+      if (!['settings:get', 'settings:set', 'runtime:request', 'runtime:reconnect', 'maintenance:state', 'backup:action', 'desktop:command', 'zoom:get', 'quick-entry:ack', 'app:version', 'app:bundled-notices', 'log:error'].includes(channel)) {
         const permission = await ctx.runtime.checkAccess(false);
         if (!permission.ok) throw new Error(permission.error || 'access_login_required');
       }

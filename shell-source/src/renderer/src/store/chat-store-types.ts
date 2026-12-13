@@ -173,11 +173,16 @@ export type ApplicationNavigationTarget = {
   filters?: { court?: string; ourRole?: string }
   section?: 'history'
 }
+export type ApplicationIntent = { id: string; kind: string; payload: Record<string, unknown> }
+
 export type ChatState = {
   route: AppRoute
   applicationPage: string | null
   navigationTarget: ApplicationNavigationTarget | undefined
-  openApplicationPage: (pageId: string | null, target?: ApplicationNavigationTarget) => boolean
+  pendingIntent?: ApplicationIntent
+  openApplicationPage: (pageId: string | null, target?: ApplicationNavigationTarget, intent?: ApplicationIntent) => boolean
+  ackApplicationIntent: (intentId: string, pageId: string) => void
+  claimApplicationIntent: (intentId: string, pageId: string) => boolean
   settingsReturnRoute: Exclude<AppRoute, 'settings'>
   pluginHostRoute: PluginHostRoute
   settingsSection: SettingsRouteSection

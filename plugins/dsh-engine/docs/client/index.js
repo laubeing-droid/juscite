@@ -3692,13 +3692,14 @@ function invalidateDocxBytesCache(documentId) {
   for (const key of [...docxBytesCache.keys()]) if (key.startsWith(prefix)) docxBytesCache.delete(key);
   for (const key of [...docxBytesInFlight.keys()]) if (key.startsWith(prefix)) docxBytesInFlight.delete(key);
 }
-function fetchDocxOpen(documentId, revision, fetcher = api) {
+function fetchDocxOpen(documentId, revision, fetcher = api, clientRequestId) {
   const hasRevision = revision !== void 0 && revision !== null;
   const key = docxCacheKey(documentId, hasRevision ? revision : "latest");
   if (hasRevision && docxBytesCache.has(key)) return Promise.resolve(docxBytesCache.get(key));
   if (docxBytesInFlight.has(key)) return docxBytesInFlight.get(key);
   const query = "docx/open?documentId=" + encodeURIComponent(documentId) + (hasRevision ? "&revision=" + encodeURIComponent(revision) : "");
-  const pending = Promise.resolve().then(() => fetcher(query)).then((result) => {
+  const path = clientRequestId ? query + "&clientRequestId=" + encodeURIComponent(clientRequestId) : query;
+  const pending = Promise.resolve().then(() => fetcher(path)).then((result) => {
     const resolvedRev = result?.revision ?? result?.document?.revision;
     if (resolvedRev !== void 0 && resolvedRev !== null) docxBytesCache.set(docxCacheKey(documentId, resolvedRev), result);
     return result;
@@ -4425,7 +4426,7 @@ function renderSourceDocumentPanel({ busy, form, onForm, result, verification, o
     )
   );
 }
-function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget } = {}) {
+function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const caseId = navigationTarget?.caseId || "";
   const caseRef = useRef2(caseId);
   caseRef.current = caseId;
@@ -4463,6 +4464,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const [tracked, setTracked] = useState3([]), [trackedScope, setTrackedScope] = useState3("");
   const [bulk, setBulk] = useState3({ grain: "literal", literal: "", author: "", checked: {} });
   const [bulkProgress, setBulkProgress] = useState3(null), [authorFilter, setAuthorFilter] = useState3("");
+  const reviewIntentTarget = useRef2(null);
+  const [intentBookmarks, setIntentBookmarks] = useState3([]);
   const [reviewInput, setReviewInput] = useState3({ find: "", context: "", suggestion: "", replace: "", precheck: null, review: null });
   const [contractReviewStale, setContractReviewStale] = useState3(null);
   const [showPlaybooks, setShowPlaybooks] = useState3(false);
@@ -4933,11 +4936,24 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     }
     if (alive.current) setTriageMarks(marks);
   };
+  const navigateDocumentIntent = (kind, extra = {}) => {
+    const doc = documentRef.current;
+    if (!doc) return setError("\u8BF7\u5148\u9009\u62E9\u6587\u4E66");
+    if (!onNavigateApplication?.("docs-writing", { caseId: doc.case_id }, {
+      id: crypto.randomUUID(),
+      kind,
+      payload: { docId: doc.id, revision: doc.revision, ...extra }
+    })) setError("\u6587\u4E66\u5165\u53E3\u4E0D\u53EF\u7528");
+  };
   const openTriageReview = () => {
     const reviewId = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("jc.lastReviewId") : null;
     if (!reviewId) return;
-    window.dispatchEvent(new CustomEvent("juscite:open-contract-review", { detail: { reviewId } }));
-    if (alive.current) setNotice("\u5DF2\u901A\u77E5 cases \u6253\u5F00\u5408\u540C\u5BA1\u67E5 " + reviewId + "\uFF08\u82E5 cases \u9875\u672A\u6253\u5F00\uFF0C\u8BF7\u4ECE\u4FA7\u680F\u8FDB\u5165\uFF09\u3002");
+    if (!onNavigateApplication?.("case-nonlit", void 0, {
+      id: crypto.randomUUID(),
+      kind: "openReviewSub",
+      payload: { reviewId }
+    })) return setError("\u5408\u540C\u5BA1\u67E5\u9879\u76EE\u5165\u53E3\u4E0D\u53EF\u7528");
+    if (alive.current) setNotice("\u5DF2\u8F6C\u5230\u5408\u540C\u5BA1\u67E5\u9879\u76EE\uFF0C\u6B63\u5728\u5B9A\u4F4D " + reviewId);
   };
   const bulkDecide = (action) => act(async () => {
     if (!documentRef.current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
@@ -5600,7 +5616,49 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       savePromise.current = void 0;
     }
   }
-  async function open(id, discard = false, revision, sourceNote = "\u5DF2\u6253\u5F00\u539F DOCX") {
+  useEffect2(() => {
+    if (!pendingIntent) return;
+    runApplicationIntent?.(pendingIntent, () => {
+      const { id, kind, payload } = pendingIntent;
+      void act(async () => {
+        try {
+          if (kind === "assistantAsk") {
+            if (typeof payload.question !== "string" || !payload.question.trim()) throw new Error("\u7F3A\u5C11\u5F85\u786E\u8BA4\u7684\u7814\u7A76\u95EE\u9898");
+            if (!onNavigateApplication?.("juscite-legal-research", { caseId }, { id: crypto.randomUUID(), kind, payload })) {
+              throw new Error("\u6CD5\u89C4\u6DF1\u7814\u5165\u53E3\u4E0D\u53EF\u7528");
+            }
+            return;
+          }
+          if (!["reviewContract", "reviewPreset", "focusClause", "draft"].includes(kind)) throw new Error("\u6587\u4E66\u9875\u4E0D\u652F\u6301\u6B64\u52A8\u4F5C");
+          if (typeof payload.docId !== "string" || !payload.docId) throw new Error("\u672A\u63D0\u4F9B\u6587\u4E66\u7F16\u53F7\u3002\u53EF\u5728\u5F53\u524D\u6587\u4E66\u9875\u65B0\u5EFA\u8349\u7A3F\u3002");
+          if (payload.revision !== void 0 && (!Number.isSafeInteger(payload.revision) || payload.revision < 1)) {
+            throw new Error("\u6587\u4E66\u7248\u672C\u65E0\u6548");
+          }
+          const sameVersion = editor.current && documentRef.current?.id === payload.docId && documentRef.current.revision === payload.revision;
+          if (!sameVersion) await open(payload.docId, false, payload.revision, void 0, id);
+          else if (kind === "draft") setNotice("\u5DF2\u5B9A\u4F4D\u5F53\u524D\u7248\u672C\uFF0C\u4FDD\u7559\u672A\u4FDD\u5B58\u7684\u7F16\u8F91\u3002");
+          if (documentRef.current?.id !== payload.docId || payload.revision !== void 0 && documentRef.current?.revision !== payload.revision) {
+            throw new Error("\u65E0\u6CD5\u6253\u5F00\u6240\u9009\u6587\u4E66\u7248\u672C\u3002\u53EF\u5728\u5F53\u524D\u6587\u4E66\u9875\u65B0\u5EFA\u8349\u7A3F\u3002");
+          }
+          if (kind === "focusClause") {
+            if (typeof payload.clauseId !== "string" || !payload.clauseId) throw new Error("\u7F3A\u5C11\u6761\u6B3E\u5B9A\u4F4D\u7F16\u53F7");
+            const native2 = editor.current?.nativeApi;
+            const bookmark = typeof payload.bookmark === "string" ? payload.bookmark : bookmarkNameFor(payload.clauseId);
+            if (!native2 || goToBookmark(native2, bookmark).status !== "jumped") {
+              throw new Error("\u672C\u7248\u539F\u4EF6\u672A\u627E\u5230\u6240\u9009\u6761\u6B3E");
+            }
+          }
+          if (kind === "reviewContract" || kind === "reviewPreset") {
+            reviewIntentTarget.current?.scrollIntoView?.({ block: "nearest" });
+            setNotice("\u5DF2\u6253\u5F00\u5F85\u5BA1\u67E5\u6587\u4E66\u3002\u8BF7\u6838\u5BF9\u53C2\u6570\u540E\u63D0\u4EA4\u5BA1\u67E5\u3002");
+          }
+        } finally {
+          ackApplicationIntent?.(id);
+        }
+      });
+    });
+  }, [pendingIntent]);
+  async function open(id, discard = false, revision, sourceNote = "\u5DF2\u6253\u5F00\u539F DOCX", clientRequestId) {
     const listRow = documents.find((row) => row.id === id);
     if (listRow && listRow.source_mode === "text_only") {
       if (alive.current) {
@@ -5613,7 +5671,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     const previousId = documentRef.current?.id;
     if (previousId && previousId !== id) invalidateDocxBytesCache(previousId);
     const seq = ++openSequence.current;
-    const result = await fetchDocxOpen(id, revision);
+    const result = await fetchDocxOpen(id, revision, api, clientRequestId);
     if (!alive.current || openSequence.current !== seq || caseRef.current && result.document.case_id !== caseRef.current) return;
     if (editor.current && dirtyRef.current && !discard && salvagedBytes.current === null) {
       try {
@@ -5631,6 +5689,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     }
     setNative([]);
     setExternalRevision(null);
+    setIntentBookmarks([]);
     documentRef.current = result.document;
     setCurrent(result.document);
     setSelected(result.document.id);
@@ -6613,6 +6672,37 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
         renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: (value) => setBulk(value), onDecide: (action) => bulkDecide(action) }),
         // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
         renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
+        h3(
+          "div",
+          { "data-docs-review-panel": "", ref: reviewIntentTarget },
+          h3("button", { type: "button", disabled: !current || busy, onClick: () => navigateDocumentIntent("reviewContract") }, "\u6253\u5F00\u672C\u7248\u5BA1\u67E5"),
+          h3("button", { type: "button", disabled: !current || busy, onClick: () => navigateDocumentIntent("reviewPreset") }, "\u5B9A\u4F4D\u5BA1\u67E5\u9884\u8BBE"),
+          h3("button", { type: "button", disabled: !current || busy, onClick: () => navigateDocumentIntent("draft") }, "\u6253\u5F00\u672C\u7248\u8D77\u8349"),
+          h3("button", { type: "button", disabled: !current || busy, onClick: () => void act(async () => {
+            const native2 = editor.current?.nativeApi?.();
+            const names = native2?.GetDocument()?.GetAllBookmarksNames?.() ?? [];
+            setIntentBookmarks(names);
+            if (!names.length) setNotice("\u672C\u7248\u6587\u4E66\u6CA1\u6709\u5DF2\u4FDD\u5B58\u7684\u6761\u6B3E\u4E66\u7B7E\u3002");
+          }) }, "\u8BFB\u53D6\u672C\u7248\u6761\u6B3E\u4E66\u7B7E"),
+          intentBookmarks.length > 0 && h3("label", null, "\u5B9A\u4F4D\u6761\u6B3E\u4E66\u7B7E ", h3(
+            "select",
+            {
+              disabled: busy,
+              value: "",
+              onChange: (event) => {
+                const bookmark = event.target.value;
+                if (bookmark) navigateDocumentIntent("focusClause", { clauseId: bookmark, bookmark });
+              }
+            },
+            h3("option", { value: "" }, "\u9009\u62E9\u73B0\u6709\u4E66\u7B7E"),
+            ...intentBookmarks.map((bookmark) => h3("option", { key: bookmark, value: bookmark }, bookmark))
+          )),
+          h3("button", { type: "button", disabled: !current || busy || !selectionLive?.text, onClick: () => onNavigateApplication?.("workspace-home", { caseId }, {
+            id: crypto.randomUUID(),
+            kind: "selectionTool",
+            payload: { selection: selectionLive.text, reference: { docId: current.id, revision: current.revision } }
+          }) }, "\u628A\u9009\u533A\u5E26\u5165\u5DE5\u4F5C\u53F0")
+        ),
         renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: (value) => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview, contractStale: contractReviewStale }),
         // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
         // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。

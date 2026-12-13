@@ -194,6 +194,13 @@ export const DESKTOP_COMMANDS = [
   'quit'
 ] as const
 export type DesktopCommand = typeof DESKTOP_COMMANDS[number]
+export type ZoomState = { level: number; percent: number }
+export type QuickEntryDraft = { id: string; text: string }
+export type QuickEntryResult = { accepted: boolean; reason?: string }
+export type QuickEntryApi = {
+  submit(draft: QuickEntryDraft): Promise<QuickEntryResult>
+  dismiss(): Promise<void>
+}
 export type SkillSaveResult = { ok: true; path: string } | { ok: false; message: string }
 export type SkillReadResult = { ok: true; path: string; content: string } | { ok: false; message: string }
 export type SkillImportResult =
@@ -433,6 +440,10 @@ export type DsGuiApi = {
   ) => Promise<ClawTaskFromTextResult>
   // P08-W01 D016：「从文本创建定时任务」类型声明随零调用死通道删除。
   runDesktopCommand: (command: DesktopCommand) => Promise<void>
+  getZoom: () => Promise<ZoomState>
+  onZoomChanged: (handler: (state: ZoomState) => void) => () => void
+  onQuickEntryDeliver: (handler: (draft: QuickEntryDraft) => void) => () => void
+  acknowledgeQuickEntry: (id: string) => Promise<boolean>
   openExternal: (url: string) => Promise<void>
   openLocalPath: (path: string) => Promise<PathOpenResult>
   uploadAttachmentFile: (file: File, payload: AttachmentFileUploadPayload) => Promise<RuntimeRequestResult>

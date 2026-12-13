@@ -28,6 +28,8 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
   | 'loadComposerModels'
   | 'setRoute'
   | 'openApplicationPage'
+  | 'ackApplicationIntent'
+  | 'claimApplicationIntent'
   | 'openSettings'
   | 'openPlugins'
   | 'openIm'
@@ -54,16 +56,35 @@ export function createAppActions(options: CreateAppActionsOptions): Pick<
     normalizeWorkspaceRoot
   } = options
   let modelSwitchSequence = 0
+  const handledIntents = new Set<string>()
+  const intentKey = (pageId: string, id: string) => JSON.stringify([pageId, id])
 
   return {
-    openApplicationPage: (pageId, target) => {
+    claimApplicationIntent: (intentId, pageId) => {
+      const state = get()
+      if (state.applicationPage !== pageId || state.pendingIntent?.id !== intentId) return false
+      const key = intentKey(pageId, intentId)
+      if (handledIntents.has(key)) return false
+      handledIntents.add(key)
+      if (handledIntents.size > 256) handledIntents.delete(handledIntents.values().next().value!)
+      return true
+    },
+    ackApplicationIntent: (intentId, pageId) => {
+      if (get().applicationPage === pageId && get().pendingIntent?.id === intentId) set({ pendingIntent: undefined })
+    },
+    openApplicationPage: (pageId, target, intent) => {
+      if (intent !== undefined && (!intent || typeof intent.id !== 'string' || !intent.id.trim() || intent.id.length > 128 ||
+          typeof intent.kind !== 'string' || !intent.kind.trim() || intent.kind.length > 80 ||
+          typeof intent.payload !== 'object' || !intent.payload || Array.isArray(intent.payload))) return false
       if (pageId === null) {
-        set({ applicationPage: null, navigationTarget: undefined })
+        set({ applicationPage: null, navigationTarget: undefined, pendingIntent: undefined })
         return true
       }
       if (!listFamilyEntries('sidebar.pages').some(({ decl }) => decl.key === pageId
         && decl.scope === 'application' && !decl.settingsTab && !decl.accessGate)) return false
-      set({ route: 'chat', applicationPage: pageId, navigationTarget: target ? {
+      if (intent && ((get().applicationPage === pageId && get().pendingIntent?.id === intent.id) ||
+          handledIntents.has(intentKey(pageId, intent.id)))) return true
+      set({ route: 'chat', applicationPage: pageId, pendingIntent: intent, navigationTarget: target ? {
         ...(typeof target.sourceId === 'string' ? { sourceId: target.sourceId } : {}),
         ...(typeof target.caseId === 'string' ? { caseId: target.caseId } : {}),
         ...(pageId === 'juscite-knowledge' && typeof target.materialAnchor?.revision === 'string'

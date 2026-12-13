@@ -1864,6 +1864,9 @@ section('P13-W157', '编辑器失败回退页与共享组卡组件（EditCardsSe
     // ⑧ 非 Word（text_only）文书打开：零 Office 对象
     const picker = wA.document.querySelector('.jd-document-picker select');
     assert.ok(picker, '文书选择器存在');
+    const pickerDeadline = Date.now() + 5000;
+    while (![...picker.options].some(option => option.value === textOnlyId) && Date.now() < pickerDeadline) await tick(50);
+    assert.ok([...picker.options].some(option => option.value === textOnlyId), 'text_only 合成文书已出现在选择器');
     selectValue(picker, textOnlyId);
     findButton('打开').click();
     await tick(300);
@@ -3556,6 +3559,8 @@ section('P13-W26', '工具预算、只读并行、风暴熔断及无效调用修
     return finished(manager.startTurn(name, { prompt: 'synthetic prompt ' + name, budget }));
   };
   try {
+    upstream.keepAliveTimeout = 120_000;
+    upstream.headersTimeout = 125_000;
     upstream.listen(0, '127.0.0.1');
     await once(upstream, 'listening');
     const url = 'http://127.0.0.1:' + upstream.address().port;
@@ -3568,8 +3573,13 @@ section('P13-W26', '工具预算、只读并行、风暴熔断及无效调用修
       return new TurnManager(rig.store, bus, delegate);
     };
     const turns = make('chat_completions');
+    const warmup = await run(turns, 'w26-read-warmup', [[readId('warmup', 'A')]]);
+    assert.equal(warmup.status, 'completed');
+    executions.length = received.length = 0;
+    firstReadAt = lastReadAt = 0;
     const parallel = await run(turns, 'w26-parallel', [[readId('p1', 'A'), readId('p2', 'B', { mode: 'hard' }), readId('p3', 'C')]]);
     const parallelMs = lastReadAt - firstReadAt;
+    console.log('P13-W26 parallelMs', parallelMs);
     assert.ok(parallelMs >= 90 && parallelMs < 240);
     assert.equal(peak, 3, 'three confirmed reads overlap');
     assert.deepEqual(receipts(parallel).map(row => [row.callId, row.isError]), [['w26_p1', false], ['w26_p2', true], ['w26_p3', false]]);
@@ -3994,6 +4004,19 @@ section('P13-W27', '回合控制与幂等：取消、运行中追加、原子接
     const stopHistory = (await api('/v1/threads/atomic')).json.turns.find(entry => entry.id === turn);
     assert.deepEqual([stopHistory.status, stopHistory.reason], ['aborted', 'user-stop']);
 
+    // JUSCITE_READY 只说明已监听，技能插件随后才完成挂载。先等真实路由，再启动受静默时限约束的回合。
+    const skillsStart = Date.now();
+    const skillSignal = AbortSignal.timeout(120_000);
+    for (;;) {
+      const response = await fetch(base + '/v1/dsh/plugin-api/api/juscite-skills-catalog/diagnostics', {
+        headers: auth, signal: skillSignal,
+      }).catch(error => { throw new Error('W27 skills diagnostics failed after ' + (Date.now() - skillsStart) + 'ms: ' + error.message) });
+      await response.arrayBuffer();
+      if (response.status === 200) break;
+      assert.ok([404, 503].includes(response.status), 'W27 skills diagnostics unexpected HTTP ' + response.status);
+      await delay(250);
+    }
+    console.log('W27 skills diagnostics ready after ' + (Date.now() - skillsStart) + 'ms');
     waits.add('w27-control-hold');
     const control = (await post('controls', { prompt: 'w27-control-hold', clientRequestId: 'control' })).json.turnId;
     await wait(() => pending.has('w27-control-hold'), 'control provider waiting');
@@ -6029,3 +6052,281 @@ section('P13-W61', '对话分支画布、真实选中与同案持久关系', asy
     store.close();
   }
 });
+
+section('P13-W39', '真实插件页意图、独立快速入口与缩放回执', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { default: Module, createRequire } = await import('node:module')
+  const { EventEmitter } = await import('node:events')
+  const { readFileSync } = await import('node:fs')
+  const { join, resolve } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { randomUUID } = await import('node:crypto')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const rig = await absorbRig({ prefix: 'abs-p13-w39-', plugins: ['cases', 'docs', 'workspace'] })
+  try {
+    const shell = join(rig.repo, 'shell-source')
+    const requireShell = createRequire(join(shell, 'package.json'))
+    const { buildSync } = requireShell('esbuild')
+    const React = requireShell('react')
+    const { JSDOM } = createRequire(import.meta.url)('jsdom')
+    const buildModule = contents => {
+      const output = buildSync({
+        stdin: { contents, resolveDir: shell, loader: 'tsx' }, write: false, bundle: true,
+        platform: 'node', format: 'cjs', packages: 'external', jsx: 'automatic',
+        define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"test"' },
+      })
+      const built = { exports: {} }
+      new Function('module', 'exports', 'require', output.outputFiles[0].text)(built, built.exports, requireShell)
+      return built.exports
+    }
+    const { createAppActions, registerSlot, QuickEntry } = buildModule(`
+      export { createAppActions } from './src/renderer/src/store/chat-store-app-actions'
+      export { registerSlot } from './src/renderer/src/slots/slot-registry'
+      export { default as QuickEntry } from './src/renderer/src/components/QuickEntry'
+    `)
+    const intents = [
+      ['docs-writing', 'reviewContract', { docId: 'doc-a', revision: 4 }],
+      ['workspace-home', 'runPlaybook', { playbookId: 'plan-a' }],
+      ['juscite-cases-workbench', 'checkCitations', { caseId: 'case-a' }],
+      ['docs-writing', 'reviewPreset', { docId: 'doc-a' }],
+      ['juscite-legal-research', 'assistantAsk', { question: '合成研究草稿' }],
+      ['workspace-home', 'selectionTool', { selection: '合成选区' }],
+      ['case-nonlit', 'openReviewSub', { reviewId: 'review-a' }],
+      ['docs-writing', 'focusClause', { docId: 'doc-a', clauseId: 'clause-a' }],
+      ['docs-writing', 'draft', { docId: 'doc-a' }],
+      ['workspace-home', 'openTool', { toolId: 'case-intake' }],
+    ]
+    const bundleOwner = new Map()
+    for (const bundle of rig.host.clientBundles()) {
+      if (!/@juscite\/dsh-(?:cases|docs|workspace)$/.test(bundle.plugin)) continue
+      const rel = bundle.plugin.endsWith('-cases') ? 'cases/client/cases-client.js' :
+        bundle.plugin.endsWith('-docs') ? 'docs/client/index.js' : 'workspace/client/index.js'
+      const source = readFileSync(join(rig.repo, 'plugins/dsh-engine', rel), 'utf8')
+      for (const [page, kind] of intents) {
+        if (source.includes('"' + page + '"') && source.includes('"' + kind + '"')) bundleOwner.set(kind, bundle.plugin)
+      }
+    }
+    assert.equal(bundleOwner.size, 10, JSON.stringify([...bundleOwner]))
+    for (const page of new Set(intents.map(row => row[0]))) {
+      registerSlot('sidebar.pages', 'fixture', { name: 'sidebar.pages', id: page, key: page, scope: 'application' }, () => React.createElement('div'))
+    }
+    let state = {}
+    const actions = createAppActions({ set: patch => { state = { ...state, ...patch } }, get: () => state })
+    assert.equal(actions.openApplicationPage('missing', {}, { id: 'bad', kind: 'fixture', payload: {} }), false)
+    assert.equal(actions.openApplicationPage('docs-writing', {}, { id: 3, kind: 'draft', payload: {} }), false)
+    for (const [page, kind, payload] of intents) {
+      const intent = { id: 'fixture-' + kind, kind, payload }
+      assert.equal(actions.openApplicationPage(page, { caseId: 'target-case', extra: 'dropped' }, intent), true)
+      assert.deepEqual(state.navigationTarget, { caseId: 'target-case' })
+      assert.deepEqual(state.pendingIntent, intent)
+      assert.equal(actions.claimApplicationIntent(intent.id, 'other-page'), false)
+      assert.equal(actions.claimApplicationIntent(intent.id, page), true)
+      assert.equal(actions.openApplicationPage(page, {}, { ...intent, payload: { replacement: true } }), true)
+      assert.equal(state.pendingIntent, intent)
+      assert.equal(actions.claimApplicationIntent(intent.id, page), false)
+      actions.ackApplicationIntent(intent.id, 'other-page')
+      assert.equal(state.pendingIntent, intent)
+      actions.ackApplicationIntent(intent.id, page)
+      assert.equal(state.pendingIntent, undefined)
+      assert.equal(actions.openApplicationPage(page, {}, { ...intent }), true)
+      assert.equal(state.pendingIntent, undefined)
+    }
+    actions.openApplicationPage('docs-writing', {}, { id: 'late-old', kind: 'draft', payload: {} })
+    actions.openApplicationPage('docs-writing', {}, { id: 'new', kind: 'draft', payload: {} })
+    actions.ackApplicationIntent('late-old', 'docs-writing')
+    assert.equal(state.pendingIntent.id, 'new')
+
+    const handlers = new Map(), shortcuts = new Map(), windows = []
+    class BrowserWindow extends EventEmitter {
+      static fromWebContents(contents) { return windows.find(win => win.webContents === contents) }
+      constructor(options) {
+        super()
+        this.options = options
+        this.id = windows.length + 1
+        this.webContents = new EventEmitter()
+        this.webContents.setWindowOpenHandler = handler => { this.navigationPolicy = handler }
+        let zoom = 0
+        this.webContents.setZoomLevel = value => { zoom = value }
+        this.webContents.getZoomLevel = () => zoom
+        this.webContents.send = (channel, value) => this.emit('sent', channel, value)
+        windows.push(this)
+      }
+      isDestroyed() { return this.destroyed === true }
+      isVisible() { return this.visible === true }
+      getBounds() { return { x: 10, y: 20, width: 960, height: 640 } }
+      show() { this.visible = true }
+      hide() { this.visible = false }
+      focus() {}
+      removeMenu() { this.noMenu = true }
+      destroy() { this.destroyed = true; this.emit('closed') }
+      async loadFile(path, options = {}) {
+        this.webContents.mainFrame = { url: pathToFileURL(path).href + (options.hash ? '#' + options.hash : '') }
+      }
+    }
+    const fakeElectron = {
+      BrowserWindow, app: { isPackaged: false, getPath: () => rig.root },
+      ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: name => handlers.delete(name), removeAllListeners() {}, on() {} },
+      globalShortcut: {
+        register: (value, fn) => { if (value === 'Conflict') return false; shortcuts.set(value, fn); return true },
+        unregister: value => shortcuts.delete(value),
+      },
+    }
+    const originalLoad = Module._load
+    let createQuickEntry, registerIpc
+    try {
+      Module._load = function(name, ...args) { return name === 'electron' ? fakeElectron : originalLoad.call(this, name, ...args) }
+      ;({ createQuickEntry } = requireShell(join(shell, 'out/main/quick-entry.js')))
+      ;({ registerIpc } = requireShell(join(shell, 'out/main/ipc.js')))
+    } finally { Module._load = originalLoad }
+    const renderer = join(shell, 'out/renderer/index.html')
+    const preload = join(shell, 'out/preload/quick-entry.js')
+    assert.match(readFileSync(preload, 'utf8'), /exposeInMainWorld\('quickEntry'/)
+    assert.doesNotMatch(readFileSync(preload, 'utf8'), /runtimeRequest|exposeInMainWorld\('dsGui'/)
+    let main = new BrowserWindow({})
+    await main.loadFile(renderer)
+    const mainWindow = main
+    const context = { getMainWindow: () => main, mainWindowId: main.id, runtime: { checkAccess: async () => ({ ok: true }) }, logs: { append() {} } }
+    const quick = createQuickEntry({ renderer, preload, getMainWindow: context.getMainWindow })
+    context.quickEntry = quick
+    registerIpc(context)
+    const event = win => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame })
+    const mainEvent = event(main)
+    const invoke = (name, input) => handlers.get(name)(mainEvent, input)
+    try {
+      assert.deepEqual(quick.configure(['Conflict']), { ok: false, reason: 'shortcut_conflict' })
+      assert.equal(shortcuts.size, 0)
+      assert.deepEqual(quick.configure(['Ctrl+Shift+Space']), { ok: true })
+      shortcuts.get('Ctrl+Shift+Space')()
+      await Promise.resolve()
+      const win = windows[1]
+      assert.equal(win.options.webPreferences.sandbox, true)
+      assert.equal(win.options.webPreferences.nodeIntegration, false)
+      assert.equal(win.options.webPreferences.preload, preload)
+      assert.equal(win.navigationPolicy().action, 'deny')
+      assert.equal(win.noMenu, true)
+      assert.equal(win.isVisible(), true)
+      assert.equal(windows.length, 2)
+      const draft = { id: randomUUID(), text: '明天提醒我交答辩状' }
+      assert.equal((await handlers.get('quick-entry:submit')({ ...event(win), senderFrame: { ...win.webContents.mainFrame } }, draft)).accepted, false)
+      assert.equal((await handlers.get('quick-entry:submit')(event(win), { ...draft, text: ' ' })).accepted, false)
+      let delivered
+      main.on('sent', (channel, value) => { if (channel === 'quick-entry:deliver') delivered = value })
+      const pending = handlers.get('quick-entry:submit')(event(win), draft)
+      assert.deepEqual(delivered, draft)
+      assert.equal(await invoke('quick-entry:ack', { id: 'old' }), false)
+      await assert.rejects(handlers.get('quick-entry:ack')(event(win), { id: draft.id }), /ipc_sender_rejected/)
+      assert.equal(win.isVisible(), true)
+      assert.equal(await invoke('quick-entry:ack', { id: draft.id }), true)
+      assert.deepEqual(await pending, { accepted: true })
+      assert.equal(win.isVisible(), false)
+
+      const zoom = []
+      main.on('sent', (channel, value) => { if (channel === 'zoom:changed') zoom.push(value) })
+      assert.deepEqual(await invoke('zoom:get'), { level: 0, percent: 100 })
+      for (const command of ['zoomIn', 'zoomOut', 'resetZoom']) await invoke('desktop:command', command)
+      assert.deepEqual(zoom, [{ level: 0.5, percent: 110 }, { level: 0, percent: 100 }, { level: 0, percent: 100 }])
+
+      shortcuts.get('Ctrl+Shift+Space')()
+      main = null
+      assert.equal(win.isVisible(), true)
+      assert.equal((await handlers.get('quick-entry:submit')(event(win), draft)).reason, 'quick_entry_main_unavailable')
+      const dom = new JSDOM('<div id="root"></div>', { url: 'http://quick-entry.invalid/#quick-entry', pretendToBeVisual: true })
+      const saved = new Map(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+      Object.defineProperties(globalThis, {
+        window: { value: dom.window, configurable: true }, document: { value: dom.window.document, configurable: true },
+        IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
+      })
+      dom.window.quickEntry = { submit: value => handlers.get('quick-entry:submit')(event(win), value) }
+      let captured
+      function Capture() {
+        React.useEffect(() => { captured = true }, [])
+        return React.createElement(QuickEntry)
+      }
+      // React DOM probes input support when loaded. Earlier sections may have loaded it without a DOM.
+      const { createRoot } = buildModule("export { createRoot } from './node_modules/react-dom/client.js'")
+      const root = createRoot(document.getElementById('root'))
+      try {
+        await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(Capture))))
+        assert.equal(captured, true)
+        assert.match(document.body.textContent, /工作台草稿/)
+        const area = document.querySelector('#quick-entry-text')
+        const send = document.querySelector('button')
+        assert.equal(send.disabled, true)
+        await React.act(async () => {
+          Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(area, draft.text)
+          area.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+        })
+        assert.equal(send.disabled, false)
+        await React.act(async () => send.click())
+        assert.match(document.querySelector('[role=alert]').textContent, /草稿已保留/)
+        assert.equal(area.value, draft.text)
+        assert.equal(win.isVisible(), true)
+
+        const workbench = readFileSync(join(shell, 'src/renderer/src/components/Workbench.tsx'), 'utf8')
+        const receiver = workbench.slice(workbench.indexOf('const deliveredQuickDrafts'), workbench.indexOf('const [selectedComposerSkill, setSelectedComposerSkill]'))
+        const { Composer } = buildModule(`
+          import { useRef, useState, useEffect } from 'react'
+          import { flushSync } from 'react-dom'
+          export function Composer() {
+            const [input, setInput] = useState('原稿')
+            ${receiver}
+            return <output>{input}</output>
+          }
+        `)
+        let receive
+        const acknowledgements = []
+        dom.window.dsGui = {
+          onQuickEntryDeliver(fn) { receive = fn; return () => { receive = undefined } },
+          acknowledgeQuickEntry(id) { acknowledgements.push([id, document.querySelector('output').textContent]) },
+        }
+        await React.act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(Composer))))
+        await React.act(async () => { receive(draft); receive(draft) })
+        assert.deepEqual(acknowledgements, Array(2).fill([draft.id, '原稿\n' + draft.text]))
+
+        const { registerResearchPage } = buildModule("export { registerResearchPage } from '../plugins/dsh-engine/workspace/client/research-client.js'")
+        let renderResearch
+        registerResearchPage({ effect() {}, slots: { register(decl, render) {
+          assert.equal(decl.key, 'juscite-legal-research')
+          renderResearch = render
+        } } })
+        const researchPage = 'juscite-legal-research'
+        const received = []
+        const dispatch = async intent => {
+          actions.openApplicationPage(researchPage, {}, intent)
+          const props = {
+            pendingIntent: state.pendingIntent,
+            runApplicationIntent: (value, run) => { if (actions.claimApplicationIntent(value.id, researchPage)) run() },
+            ackApplicationIntent: id => { received.push(id); actions.ackApplicationIntent(id, researchPage) },
+          }
+          await React.act(async () => root.render(React.createElement(React.StrictMode, null, renderResearch(props))))
+          assert.equal(state.pendingIntent, undefined)
+        }
+        const ask = { id: 'ask-1', kind: 'assistantAsk', payload: { question: '合成问题', selection: '片段', sourceRef: '来源甲' } }
+        await dispatch(ask)
+        await dispatch(ask)
+        assert.deepEqual(received, [ask.id])
+        assert.equal(document.querySelector('[aria-label="研究问题"]').value, '合成问题\n选区：片段\n来源：来源甲')
+        await dispatch({ id: 'bad-kind', kind: 'unknown', payload: {} })
+        assert.match(document.body.textContent, /不支持此动作/)
+        await dispatch({ id: 'missing', kind: 'assistantAsk', payload: {} })
+        assert.match(document.body.textContent, /缺少待研究问题/)
+      } finally {
+        await React.act(async () => root.unmount())
+        dom.window.close()
+        for (const [key, descriptor] of saved) {
+          if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+          else delete globalThis[key]
+        }
+      }
+      assert.deepEqual(quick.configure([]), { ok: true })
+      assert.equal(shortcuts.size, 0)
+      assert.equal(win.isVisible(), false)
+    } finally {
+      main = mainWindow
+      quick.dispose()
+    }
+    assert.equal(windows[1].isDestroyed(), true)
+    assert.equal(handlers.has('quick-entry:submit'), false)
+    console.log('P13-W39 十意图真实 bundle 与宿主分派、重复与迟到回执、假 Electron 窄 IPC、主窗 ACK 与缩放通过。')
+  } finally { await rig.close() }
+})

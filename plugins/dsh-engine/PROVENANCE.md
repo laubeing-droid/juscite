@@ -3349,3 +3349,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 ### P11-W04
 - case-access-ref at fdb81bc, `backend/src/modules/documents/documents.zip.ts` → `docs/upstream/prism/p11-document-zip/`. The attached AGPL-3.0 license governs the source and adapted filename leaf. The docs owner streams stored revision files, reports denied occurrences and publishes only a complete archive.
 - redline at 23b848b43c, `redline/lib/list-label.ts` → `docs/upstream/redline/list-label.js` (GPL-3.0, mechanical type erasure). Docs edit uses existing Docxodus paragraph numbers and refuses ambiguous numbering adjustments.
+
+## P13-W39 跨页意图与快速入口
+
+复用 Juscite 原有 chat-store navigation、Workbench sidebar.pages、三插件客户端和壳主窗 IPC。本次快窗及窄 preload 为自有实现，Electron BrowserWindow、contextBridge 和快捷键沿公开 API，未复制外部文件。快速入口不启动模型或会话；案件审查意图复用既有只读审查打开路径。

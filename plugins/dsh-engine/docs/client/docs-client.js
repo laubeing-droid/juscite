@@ -24,13 +24,14 @@
     for (const key of [...docxBytesCache.keys()]) if (key.startsWith(prefix)) docxBytesCache.delete(key)
     for (const key of [...docxBytesInFlight.keys()]) if (key.startsWith(prefix)) docxBytesInFlight.delete(key)
   }
-  function fetchDocxOpen(documentId, revision, fetcher = api) {
+  function fetchDocxOpen(documentId, revision, fetcher = api, clientRequestId) {
     const hasRevision = revision !== undefined && revision !== null
     const key = docxCacheKey(documentId, hasRevision ? revision : 'latest')
     if (hasRevision && docxBytesCache.has(key)) return Promise.resolve(docxBytesCache.get(key))
     if (docxBytesInFlight.has(key)) return docxBytesInFlight.get(key)
     const query = 'docx/open?documentId=' + encodeURIComponent(documentId) + (hasRevision ? '&revision=' + encodeURIComponent(revision) : '')
-    const pending = Promise.resolve().then(() => fetcher(query)).then(result => {
+    const path = clientRequestId ? query + '&clientRequestId=' + encodeURIComponent(clientRequestId) : query
+    const pending = Promise.resolve().then(() => fetcher(path)).then(result => {
       const resolvedRev = result?.revision ?? result?.document?.revision
       if (resolvedRev !== undefined && resolvedRev !== null) docxBytesCache.set(docxCacheKey(documentId, resolvedRev), result)
       return result
@@ -571,7 +572,7 @@
           '核验结果（exact/fuzzy 分列）：exact ' + (verification.exact ? '✓ 原文命中' : '✗ 未命中') + ' · fuzzy ' + (verification.fuzzy ? '✓ 近似命中' : '✗ 未命中')
           + ' · ' + (verification.matched ? '通过当前校对规则' : '未通过当前校对规则'))))
   }
-  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget } = {}) {
+  function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplication, selectionResult, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
     const caseId = navigationTarget?.caseId || ''
     const caseRef = useRef(caseId)
     caseRef.current = caseId
@@ -627,6 +628,8 @@
     // 审查输入面板（A0074/A0075 precheck/lock/undo）状态；bulkRunning 为同刻双击
     // 只执行一次的重入门（同步检查+置位，首个 await 前完成）。
     const [bulkProgress, setBulkProgress] = useState(null), [authorFilter, setAuthorFilter] = useState('')
+    const reviewIntentTarget = useRef(null)
+    const [intentBookmarks, setIntentBookmarks] = useState([])
     const [reviewInput, setReviewInput] = useState({ find: '', context: '', suggestion: '', replace: '', precheck: null, review: null })
     // P04-W01（A0143）：合同审查旧版本只读提示条文案（null=不显示）。
     const [contractReviewStale, setContractReviewStale] = useState(null)
@@ -1049,11 +1052,20 @@
       }
       if (alive.current) setTriageMarks(marks)
     }
+    const navigateDocumentIntent = (kind, extra = {}) => {
+      const doc = documentRef.current
+      if (!doc) return setError('请先选择文书')
+      if (!onNavigateApplication?.('docs-writing', { caseId: doc.case_id }, {
+        id: crypto.randomUUID(), kind, payload: { docId: doc.id, revision: doc.revision, ...extra }
+      })) setError('文书入口不可用')
+    }
     const openTriageReview = () => {
       const reviewId = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('jc.lastReviewId') : null
       if (!reviewId) return
-      window.dispatchEvent(new CustomEvent('juscite:open-contract-review', { detail: { reviewId } }))
-      if (alive.current) setNotice('已通知 cases 打开合同审查 ' + reviewId + '（若 cases 页未打开，请从侧栏进入）。')
+      if (!onNavigateApplication?.('case-nonlit', undefined, {
+        id: crypto.randomUUID(), kind: 'openReviewSub', payload: { reviewId }
+      })) return setError('合同审查项目入口不可用')
+      if (alive.current) setNotice('已转到合同审查项目，正在定位 ' + reviewId)
     }
     // P03-W04（G012）：三种粒度批量审阅确认——把勾选的 w:id 集合 POST /docx/decide；
     // 空字面/空作者筛不出工作集（空子串不许隐式全选）；编辑器先保存当前工作再发；
@@ -1628,7 +1640,49 @@
       })()
       try { return await savePromise.current } finally { savePromise.current = undefined }
     }
-    async function open(id, discard = false, revision, sourceNote = '已打开原 DOCX') {
+    useEffect(() => {
+      if (!pendingIntent) return
+      runApplicationIntent?.(pendingIntent, () => {
+        const { id, kind, payload } = pendingIntent
+        void act(async () => {
+          try {
+            if (kind === 'assistantAsk') {
+              if (typeof payload.question !== 'string' || !payload.question.trim()) throw new Error('缺少待确认的研究问题')
+              if (!onNavigateApplication?.('juscite-legal-research', { caseId }, { id: crypto.randomUUID(), kind, payload })) {
+                throw new Error('法规深研入口不可用')
+              }
+              return
+            }
+            if (!['reviewContract', 'reviewPreset', 'focusClause', 'draft'].includes(kind)) throw new Error('文书页不支持此动作')
+            if (typeof payload.docId !== 'string' || !payload.docId) throw new Error('未提供文书编号。可在当前文书页新建草稿。')
+            if (payload.revision !== undefined && (!Number.isSafeInteger(payload.revision) || payload.revision < 1)) {
+              throw new Error('文书版本无效')
+            }
+            const sameVersion = editor.current && documentRef.current?.id === payload.docId &&
+              documentRef.current.revision === payload.revision
+            if (!sameVersion) await open(payload.docId, false, payload.revision, undefined, id)
+            else if (kind === 'draft') setNotice('已定位当前版本，保留未保存的编辑。')
+            if (documentRef.current?.id !== payload.docId ||
+                (payload.revision !== undefined && documentRef.current?.revision !== payload.revision)) {
+              throw new Error('无法打开所选文书版本。可在当前文书页新建草稿。')
+            }
+            if (kind === 'focusClause') {
+              if (typeof payload.clauseId !== 'string' || !payload.clauseId) throw new Error('缺少条款定位编号')
+              const native = editor.current?.nativeApi
+              const bookmark = typeof payload.bookmark === 'string' ? payload.bookmark : bookmarkNameFor(payload.clauseId)
+              if (!native || goToBookmark(native, bookmark).status !== 'jumped') {
+                throw new Error('本版原件未找到所选条款')
+              }
+            }
+            if (kind === 'reviewContract' || kind === 'reviewPreset') {
+              reviewIntentTarget.current?.scrollIntoView?.({ block: 'nearest' })
+              setNotice('已打开待审查文书。请核对参数后提交审查。')
+            }
+          } finally { ackApplicationIntent?.(id) }
+        })
+      })
+    }, [pendingIntent])
+    async function open(id, discard = false, revision, sourceNote = '已打开原 DOCX', clientRequestId) {
       // P13-W157：非 Word（text_only）文书不尝试 Office 对象——具名提示即返回，零 Office 调用。
       const listRow = documents.find(row => row.id === id)
       if (listRow && listRow.source_mode === 'text_only') {
@@ -1639,7 +1693,7 @@
       const previousId = documentRef.current?.id
       if (previousId && previousId !== id) invalidateDocxBytesCache(previousId)
       const seq = ++openSequence.current
-      const result = await fetchDocxOpen(id, revision)
+      const result = await fetchDocxOpen(id, revision, api, clientRequestId)
       if (!alive.current || openSequence.current !== seq || (caseRef.current && result.document.case_id !== caseRef.current)) return
       // P13-W157：销毁旧编辑器前把最近未保存字节留在内存（salvage）——dirty 草稿不随销毁丢失。
       if (editor.current && dirtyRef.current && !discard && salvagedBytes.current === null) {
@@ -1647,7 +1701,7 @@
       }
       editor.current?.destroy(); editor.current = null
       if (documentRef.current?.id !== id) { cursor.current = '0'; setProposals([]); setHistory([]); salvagedBytes.current = null }
-      setNative([]); setExternalRevision(null)
+      setNative([]); setExternalRevision(null); setIntentBookmarks([])
       documentRef.current = result.document; setCurrent(result.document); setSelected(result.document.id)
       const salvage = salvagedBytes.current && salvagedBytes.current.id === id ? salvagedBytes.current.bytes : null
       try {
@@ -2256,6 +2310,25 @@
           renderTrackedPanel({ busy, items: tracked, scope: trackedScope, bulk, onBulk: value => setBulk(value), onDecide: action => bulkDecide(action) }),
           // P03-W05：按粒度批量处置入口（复用 P03-W04 bulk 状态的字面/作者值）与审查输入面板。
           renderBulkScopePanel({ busy, bulk, progress: bulkProgress, onBulkScope: bulkDecideByScope }),
+          h('div', { 'data-docs-review-panel': '', ref: reviewIntentTarget },
+            h('button', { type: 'button', disabled: !current || busy, onClick: () => navigateDocumentIntent('reviewContract') }, '打开本版审查'),
+            h('button', { type: 'button', disabled: !current || busy, onClick: () => navigateDocumentIntent('reviewPreset') }, '定位审查预设'),
+            h('button', { type: 'button', disabled: !current || busy, onClick: () => navigateDocumentIntent('draft') }, '打开本版起草'),
+            h('button', { type: 'button', disabled: !current || busy, onClick: () => void act(async () => {
+              const native = editor.current?.nativeApi?.()
+              const names = native?.GetDocument()?.GetAllBookmarksNames?.() ?? []
+              setIntentBookmarks(names)
+              if (!names.length) setNotice('本版文书没有已保存的条款书签。')
+            }) }, '读取本版条款书签'),
+            intentBookmarks.length > 0 && h('label', null, '定位条款书签 ', h('select', {
+              disabled: busy, value: '', onChange: event => {
+                const bookmark = event.target.value
+                if (bookmark) navigateDocumentIntent('focusClause', { clauseId: bookmark, bookmark })
+              } }, h('option', { value: '' }, '选择现有书签'),
+              ...intentBookmarks.map(bookmark => h('option', { key: bookmark, value: bookmark }, bookmark)))),
+            h('button', { type: 'button', disabled: !current || busy || !selectionLive?.text, onClick: () =>
+              onNavigateApplication?.('workspace-home', { caseId }, { id: crypto.randomUUID(), kind: 'selectionTool',
+                payload: { selection: selectionLive.text, reference: { docId: current.id, revision: current.revision } } }) }, '把选区带入工作台')),
           renderReviewsPanel({ busy, hasCurrent: !!current, reviewInput, onReviewInput: value => setReviewInput(value), onPrecheck: precheckReview, onSubmit: submitReviewInputs, onUndo: undoReview, contractStale: contractReviewStale }),
           // P03-W09：审查快照（决定集入内部部件+外发提示+恢复预览）、请求复核流与谈判
           // 状态三面板（谈判主档在 cases 合同行，docs 只存便携投影）。

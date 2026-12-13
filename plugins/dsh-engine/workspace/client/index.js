@@ -580,7 +580,7 @@ async function researchApi(action, body) {
 }
 var css2 = `.juscite-research{max-width:1200px;margin:auto;padding:24px;color:var(--ds-text);font:inherit}.juscite-research h1{font-size:24px;margin:6px 0}.juscite-research h2{font-size:16px;margin:10px 0}.juscite-research p,.juscite-research li{font-size:13px;line-height:1.7}.juscite-research button,.juscite-research input,.juscite-research select,.juscite-research textarea{font:inherit;font-size:13px;background:var(--ds-surface-card);color:inherit;border:1px solid var(--ds-border);border-radius:5px;padding:8px 11px}.juscite-research button{cursor:pointer}.juscite-research button:disabled{opacity:.45;cursor:default}.juscite-research label{display:flex;flex-direction:column;gap:6px;font-size:12px}.juscite-research .jr-check{flex-direction:row;align-items:center;gap:8px}.juscite-research .jr-check input{width:15px;height:15px}.juscite-research .jr-panel{padding:18px;border:1px solid var(--ds-border);border-radius:7px;margin:14px 0}.juscite-research .jr-scope{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:10px 0}.juscite-research .jr-error{color:var(--ds-danger)}.juscite-research .jr-muted{color:var(--ds-text-muted)}.juscite-research pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:var(--ds-surface-subtle);padding:12px;border-radius:6px;max-height:420px;overflow:auto}.juscite-research .jr-gaps{padding-left:18px}.juscite-research .jr-gaps li{margin:4px 0}.juscite-research :focus-visible{outline:2px solid var(--ds-text);outline-offset:3px}`;
 function ResearchPage(props = {}) {
-  const [caseId, setCaseId] = useState3(props?.caseId || "");
+  const [caseId, setCaseId] = useState3(props?.caseId || props?.navigationTarget?.caseId || "");
   const [request4, setRequest] = useState3("");
   const [mode, setMode] = useState3("normal");
   const [scope, setScope] = useState3({ caseMaterials: true, localKnowledge: true, web: false, jurisdiction: "" });
@@ -590,6 +590,26 @@ function ResearchPage(props = {}) {
   const [busy, setBusy] = useState3(false);
   const [error, setError] = useState3("");
   const [notice, setNotice] = useState3("");
+  const pendingIntent = props.pendingIntent;
+  useEffect3(() => {
+    if (!pendingIntent) return;
+    props.runApplicationIntent?.(pendingIntent, () => {
+      const { id, kind, payload } = pendingIntent;
+      try {
+        if (kind !== "assistantAsk") throw new Error("\u6CD5\u89C4\u6DF1\u7814\u9875\u4E0D\u652F\u6301\u6B64\u52A8\u4F5C");
+        if (typeof payload.question !== "string" || !payload.question.trim()) throw new Error("\u7F3A\u5C11\u5F85\u7814\u7A76\u95EE\u9898");
+        if (typeof payload.caseId === "string") setCaseId(payload.caseId);
+        const context = typeof payload.selection === "string" ? "\n\u9009\u533A\uFF1A" + payload.selection : "";
+        const reference = typeof payload.sourceRef === "string" ? "\n\u6765\u6E90\uFF1A" + payload.sourceRef : "";
+        setRequest((previous) => [previous, payload.question + context + reference].filter(Boolean).join("\n"));
+        setNotice("\u5DF2\u586B\u5165\u7814\u7A76\u8349\u7A3F\u3002\u8BF7\u786E\u8BA4\u540E\u5F00\u59CB\u3002");
+      } catch (error2) {
+        setError(error2.message);
+      } finally {
+        props.ackApplicationIntent?.(id);
+      }
+    });
+  }, [pendingIntent]);
   const draftRef = useRef2({ revision: 0, text: "", sources: [] });
   const pendingRef = useRef2(null);
   const flushTimer = useRef2(null);
@@ -4439,7 +4459,37 @@ function MaterialSearch({ caseId, onNavigate }) {
     )))
   );
 }
-function HomePage({ onNavigateApplication, navigationTarget } = {}) {
+function HomePage({ onNavigateApplication, navigationTarget, pendingIntent, ackApplicationIntent, runApplicationIntent, insertApplicationDraft } = {}) {
+  const [intentDraft, setIntentDraft] = useState7("");
+  const [intentFailure, setIntentFailure] = useState7("");
+  const [questionDraft, setQuestionDraft] = useState7("");
+  useEffect8(() => {
+    if (!pendingIntent) return;
+    runApplicationIntent?.(pendingIntent, async () => {
+      const { id, kind, payload } = pendingIntent;
+      setIntentFailure("");
+      try {
+        if (kind === "openTool") {
+          if (!["case-intake", "workspace-privacy", "juscite-legal-research"].includes(payload.toolId) || !onNavigateApplication?.(payload.toolId)) throw new Error("\u6240\u9009\u5DE5\u5177\u5165\u53E3\u4E0D\u53EF\u7528");
+        } else if (kind === "selectionTool") {
+          if (typeof payload.selection !== "string" || !payload.selection.trim()) throw new Error("\u7F3A\u5C11\u6709\u6548\u9009\u533A");
+          const ref = payload.reference;
+          const source = typeof ref?.docId === "string" ? "\n\u6765\u6E90\uFF1A" + ref.docId + (ref.revision ? " @r" + ref.revision : "") : "";
+          setIntentDraft((previous) => [previous, payload.selection + source].filter(Boolean).join("\n"));
+        } else if (kind === "runPlaybook") {
+          if (typeof payload.playbookId !== "string" || !payload.playbookId) throw new Error("\u7F3A\u5C11\u7ACB\u573A\u89C4\u5219\u7F16\u53F7");
+          const { playbook } = await homeRequest("juscite-cases/playbooks/item?id=" + encodeURIComponent(payload.playbookId));
+          if (playbook?.id !== payload.playbookId) throw new Error("\u6CA1\u6709\u627E\u5230\u6240\u9009\u7ACB\u573A\u89C4\u5219");
+          const label = playbook.name || playbook.id;
+          setIntentDraft((previous) => [previous, "\u8BF7\u6309\u5DF2\u9009\u62E9\u7684\u7ACB\u573A\u89C4\u5219\u300C" + label + "\u300D\u51C6\u5907\u5BA1\u67E5\u3002"].filter(Boolean).join("\n"));
+        } else throw new Error("\u5DE5\u4F5C\u53F0\u4E0D\u652F\u6301\u6B64\u52A8\u4F5C");
+      } catch (error2) {
+        setIntentFailure(error2.message);
+      } finally {
+        ackApplicationIntent?.(id);
+      }
+    });
+  }, [pendingIntent]);
   const [snapshot, setSnapshot] = useState7(null), [clock, setClock] = useState7(/* @__PURE__ */ new Date()), [error, setError] = useState7(""), [notice, setNotice] = useState7(""), [busy, setBusy] = useState7(false), [editor, setEditor] = useState7(null), [mail, setMail] = useState7(null), [confirmed, setConfirmed] = useState7(false);
   const [expired, setExpired] = useState7(""), [accessUnavailable, setAccessUnavailable] = useState7("");
   const dialog = useRef7(null), live = useRef7(true), accessStopped = useRef7(false);
@@ -4617,7 +4667,35 @@ function HomePage({ onNavigateApplication, navigationTarget } = {}) {
   return h3(
     "main",
     { className: "juscite-home", "aria-label": "\u5DE5\u4F5C\u53F0\u9996\u9875" },
-    h3("header", { className: "juscite-home-header" }, h3("div", null, h3("p", { className: "juscite-home-eyebrow" }, "JUSCITE \xB7 \u5DE5\u4F5C\u53F0"), h3("h1", null, greeting + (profile?.name ? "\uFF0C" + profile.name : "")), h3("p", null, clock.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }), " \xB7 ", h3("time", { "aria-label": "\u5F53\u524D\u672C\u673A\u65F6\u95F4" }, clock.toLocaleTimeString("zh-CN", { hour12: false })))), h3("nav", { "aria-label": "\u9996\u9875\u5FEB\u6377\u5165\u53E3" }, button("\u5386\u5E74\u5206\u6790", () => navigate("juscite-statistics", { section: "history" })), button("\u5F00\u5EAD\u65E5\u5386", () => navigate("hearing-calendar")), button("\u667A\u80FD\u5F55\u5165\u5EFA\u6863", () => navigate("case-intake")))),
+    h3("header", { className: "juscite-home-header" }, h3("div", null, h3("p", { className: "juscite-home-eyebrow" }, "JUSCITE \xB7 \u5DE5\u4F5C\u53F0"), h3("h1", null, greeting + (profile?.name ? "\uFF0C" + profile.name : "")), h3("p", null, clock.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }), " \xB7 ", h3("time", { "aria-label": "\u5F53\u524D\u672C\u673A\u65F6\u95F4" }, clock.toLocaleTimeString("zh-CN", { hour12: false })))), h3("nav", { "aria-label": "\u9996\u9875\u5FEB\u6377\u5165\u53E3" }, button("\u5386\u5E74\u5206\u6790", () => navigate("juscite-statistics", { section: "history" })), button("\u5F00\u5EAD\u65E5\u5386", () => navigate("hearing-calendar")), button("\u667A\u80FD\u5F55\u5165\u5EFA\u6863", () => {
+      if (!onNavigateApplication?.("workspace-home", void 0, {
+        id: crypto.randomUUID(),
+        kind: "openTool",
+        payload: { toolId: "case-intake" }
+      })) navigate("case-intake");
+    }))),
+    h3(
+      "section",
+      { "aria-label": "\u5F85\u786E\u8BA4\u7684\u5DE5\u4F5C\u53F0\u8F93\u5165" },
+      intentFailure && h3("p", { role: "alert" }, intentFailure),
+      intentDraft && h3(
+        "div",
+        null,
+        h3("label", null, "\u5F85\u786E\u8BA4\u8349\u7A3F", h3("textarea", { value: intentDraft, onChange: (event) => setIntentDraft(event.target.value) })),
+        button("\u653E\u5165\u5BF9\u8BDD\u8F93\u5165\u6846", () => {
+          insertApplicationDraft?.(intentDraft);
+          setIntentDraft("");
+        }, !insertApplicationDraft || !intentDraft.trim())
+      ),
+      h3("label", null, "\u7814\u7A76\u95EE\u9898", h3("input", { value: questionDraft, onChange: (event) => setQuestionDraft(event.target.value) })),
+      button("\u51C6\u5907\u7814\u7A76\u8349\u7A3F", () => {
+        if (!onNavigateApplication?.("juscite-legal-research", void 0, {
+          id: crypto.randomUUID(),
+          kind: "assistantAsk",
+          payload: { question: questionDraft }
+        })) setIntentFailure("\u6CD5\u89C4\u6DF1\u7814\u5165\u53E3\u4E0D\u53EF\u7528");
+      }, !questionDraft.trim())
+    ),
     error && h3("p", { role: "alert", className: "juscite-home-error" }, error),
     notice && h3("p", { role: "status" }, notice),
     expired && h3(

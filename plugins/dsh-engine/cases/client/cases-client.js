@@ -30402,7 +30402,7 @@ function CaseMailPanel({ caseId, owner }) {
     items.length === 0 ? h2("p", { style: { color: color.muted } }, "\u672C\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u56DE\u90AE\u8349\u7A3F\u3002") : h2("ul", null, items.map(IncomingItem))
   );
 }
-function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onAskAgent } = {}) {
+function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState2([]), [procedures, setProcedures] = useState2({});
   const [query, setQuery] = useState2(""), [status, setStatus] = useState2("");
   const [courtFilter, setCourtFilter] = useState2(""), [roleFilter, setRoleFilter] = useState2("");
@@ -30513,11 +30513,28 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
   };
   useEffect2(() => {
     const id = navigationTarget?.caseId || navigationTarget?.sourceId;
-    if (id) run(async () => {
+    if (id && !pendingIntent) run(async () => {
       await open(id, navigationTarget?.caseId ? navigationTarget?.sourceId : void 0);
       if (typeof navigationTarget?.view === "string" && navigationTarget.view) setTab(navigationTarget.view);
     });
   }, [navigationTarget]);
+  useEffect2(() => {
+    if (!pendingIntent) return;
+    runApplicationIntent?.(pendingIntent, () => {
+      const { id, kind, payload } = pendingIntent;
+      void run(async () => {
+        try {
+          if (kind !== "checkCitations") throw new Error("\u6848\u4EF6\u9875\u4E0D\u652F\u6301\u6B64\u52A8\u4F5C");
+          if (typeof payload.caseId !== "string" || !payload.caseId) throw new Error("\u7F3A\u5C11\u6848\u4EF6\u7F16\u53F7");
+          await open(payload.caseId, payload.sourceId);
+          setTab("evidence");
+          setNotice("\u5DF2\u6253\u5F00\u672C\u6848\u6750\u6599\u3002\u8BF7\u9009\u62E9\u6587\u4E66\u8FDB\u5165\u5F15\u6587\u6838\u5BF9\u3002");
+        } finally {
+          ackApplicationIntent?.(id);
+        }
+      });
+    });
+  }, [pendingIntent]);
   useEffect2(() => {
     if (navigationTarget?.filters) {
       viewRequest.current++;
@@ -30893,6 +30910,14 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           await open(selected.case.id);
           setNotice(result.partial?.fee || "\u6848\u4EF6\u6765\u6E90\u8D39\u7528\u5DF2\u5173\u8054\uFF0C\u91CD\u590D\u63D0\u4EA4\u4E0D\u4F1A\u589E\u52A0\u8BB0\u5F55\u3002");
         }), busy), h2("p", { style: { color: color.muted } }, "\u6807\u7684\u989D\u4E0E\u4EE3\u7406\u8D39\u5206\u522B\u767B\u8BB0\u3002\u5B9E\u9645\u5230\u8D26\u3001\u4EBA\u5DE5\u6539\u8D26\u548C\u5220\u9664\u7531\u552F\u4E00\u8D39\u7528\u53F0\u8D26\u4FDD\u5B58\uFF1B\u91CD\u590D\u7ED3\u6848\u4E0D\u8986\u76D6\u8FD9\u4E9B\u8BB0\u5F55\u3002")),
+        button("\u6838\u67E5\u672C\u6848\u5F15\u6587", () => {
+          const caseId = selected.case.id;
+          if (!onNavigateApplication?.("juscite-cases-workbench", { caseId }, {
+            id: crypto.randomUUID(),
+            kind: "checkCitations",
+            payload: { caseId }
+          })) setError("\u6848\u4EF6\u5F15\u6587\u6750\u6599\u5165\u53E3\u4E0D\u53EF\u7528");
+        }, busy),
         h2("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key, label]) => button(label, () => setTab(key), false, { key, role: "tab", "aria-selected": tab === key }))),
         tab === "nodes" && h2(
           "div",
@@ -31399,11 +31424,12 @@ function ConsultationApplication({ navigationTarget, onNavigateApplication } = {
     )
   );
 }
-function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent } = {}) {
+function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState2([]), [selected, setSelected] = useState2(null), [form, setForm] = useState2(null), [service, setService] = useState2(null);
   const [cases, setCases] = useState2([]), [clients, setClients] = useState2([]), [query, setQuery] = useState2(""), [kind, setKind] = useState2(""), [status, setStatus] = useState2(""), [caseId, setCaseId] = useState2(navigationTarget?.caseId || "");
   const [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
   const [launchDraft, setLaunchDraft] = useState2(null);
+  const [openedReview, setOpenedReview] = useState2(null);
   const [pbView, setPbView] = useState2(false);
   const run = async (fn) => {
     setBusy(true);
@@ -31437,9 +31463,29 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
     });
   }, []);
   useEffect2(() => {
-    if (navigationTarget?.sourceId) run(() => open(navigationTarget.sourceId));
+    if (navigationTarget?.sourceId && !pendingIntent) run(() => open(navigationTarget.sourceId));
     if (navigationTarget?.caseId) setCaseId(navigationTarget.caseId);
   }, [navigationTarget]);
+  useEffect2(() => {
+    if (!pendingIntent) return;
+    runApplicationIntent?.(pendingIntent, () => {
+      const { id, kind: kind2, payload } = pendingIntent;
+      void run(async () => {
+        try {
+          if (kind2 !== "openReviewSub") throw new Error("\u975E\u8BC9\u9879\u76EE\u9875\u4E0D\u652F\u6301\u6B64\u52A8\u4F5C");
+          if (typeof payload.reviewId !== "string" || !payload.reviewId) throw new Error("\u7F3A\u5C11\u5408\u540C\u5BA1\u67E5\u7F16\u53F7");
+          const value = await api("/nonlit/reviews/item?id=" + encodeURIComponent(payload.reviewId));
+          const projectId = value.review?.project_id;
+          if (!projectId || payload.projectId && projectId !== payload.projectId) throw new Error("\u5BA1\u67E5\u8BB0\u5F55\u4E0D\u5C5E\u4E8E\u6240\u9009\u9879\u76EE");
+          await open(projectId);
+          setPbView(false);
+          setOpenedReview(value);
+        } finally {
+          ackApplicationIntent?.(id);
+        }
+      });
+    });
+  }, [pendingIntent]);
   const blank = () => ({ title: "", party_name: "", client_id: "", case_id: caseId === "__none__" ? "" : caseId, kind: "nonlit", status: "active", owner: "", scope: "", notes: "", started_on: "", ended_on: "" });
   const edit = (record) => {
     setError("");
@@ -31528,7 +31574,7 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
       h2(RenewalWindowPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "renewal-" + selected.project.id }),
       h2(LeaveRegisterPanel, { projectId: selected.project.id, key: "leave-" + selected.project.id }),
       h2(ContractIntakePanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "intake-" + selected.project.id, onLaunchReview: (draft) => setLaunchDraft(draft) }),
-      h2(ContractReviewApplication, { projectId: selected.project.id, key: selected.project.id, initialDraft: launchDraft, onDraftConsumed: () => setLaunchDraft(null) }),
+      h2(ContractReviewApplication, { projectId: selected.project.id, key: selected.project.id, initialDraft: launchDraft, onDraftConsumed: () => setLaunchDraft(null), openedReview, onReviewConsumed: () => setOpenedReview(null), onNavigateApplication }),
       /* P04-W07（A0335/A0338/A0341/N009）：合规与制度评估面板（五类 kind 结构化登记）+
          A0365 公司审批链入口（服务记录区；报告回填为 deliverable）。 */
       h2(AssessmentsPanel, { projectId: selected.project.id, caseId: selected.project.case_id, key: "assessments-" + selected.project.id, onAskAgent }),
@@ -31941,7 +31987,7 @@ function ContractIntakePanel({ projectId, onLaunchReview }) {
     ) : items.length ? h2("ul", { "aria-label": "\u5408\u540C\u8BF7\u6C42\u5206\u8BCA\u8BB0\u5F55", style: { listStyle: "none", padding: 0 } }, items.map((row) => h2("li", { key: row.id, style: { borderBottom: "1px solid var(--ds-border)", padding: "10px 0" } }, button(row.title, () => run(async () => setSelected(await api("/contracts/item?id=" + encodeURIComponent(row.id)))), busy), h2("span", { className: "nonlit-muted", style: { marginLeft: 12 } }, (tierLabels[row.tiers?.tier] || "\u672A\u5206\u8BCA") + (row.conflicts.length ? " \xB7 " + row.conflicts.length + " \u9879\u51B2\u7A81" : ""))))) : h2("p", { className: "nonlit-muted" }, "\u8FD8\u6CA1\u6709\u5408\u540C\u8BF7\u6C42\u5206\u8BCA\u8BB0\u5F55\u3002")
   );
 }
-function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed }) {
+function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed, openedReview, onReviewConsumed, onNavigateApplication }) {
   const [jobs, setJobs] = useState2([]), [value, setValue] = useState2(null), [form, setForm] = useState2(null), [picked, setPicked] = useState2([]), [author, setAuthor] = useState2("");
   const [profiles, setProfiles] = useState2([]);
   const [busy, setBusy] = useState2(false), [error, setError] = useState2(""), [notice, setNotice] = useState2("");
@@ -31975,6 +32021,12 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
     setForm(null);
     show(await api("/nonlit/reviews/item?id=" + encodeURIComponent(id)));
   };
+  useEffect2(() => {
+    if (openedReview?.review?.project_id !== projectId) return;
+    setForm(null);
+    show(openedReview);
+    onReviewConsumed?.();
+  }, [openedReview, projectId]);
   useEffect2(() => {
     run(list);
   }, [projectId]);
@@ -32241,7 +32293,15 @@ function ContractReviewApplication({ projectId, initialDraft, onDraftConsumed })
             null,
             "\u7ACB\u573A\u89C4\u5219",
             h2("select", { "aria-label": "\u7ACB\u573A\u89C4\u5219", value: form.routing.playbookId || "", onChange: (e) => setForm({ ...form, routing: { ...form.routing, playbookId: e.target.value } }) }, h2("option", { value: "" }, "\u4E0D\u9644\u7ACB\u573A\u89C4\u5219\uFF08\u53EF\u7A7A\uFF09"), playbooks.map((row) => h2("option", { key: row.id, value: row.id }, `${row.name}\uFF08${row.contract_type} \xB7 ${row.jurisdiction} \xB7 ${row.side}${row.builtin ? " \xB7 \u5185\u7F6E" : ""}\uFF09`))),
-            h2("p", { className: "nonlit-muted" }, "\u9009\u7528\u540E\u672C\u5BA1\u67E5\u540C\u6B65\u8F93\u51FA playbook fit \u5224\u5B9A\uFF08\u56DB\u6001+\u9010\u5B57\u5F15\u7528\uFF09\uFF1B\u5BA1\u67E5\u4E2D\u51BB\u7ED3\u6240\u9009\u7248\u672C\u3002")
+            h2("p", { className: "nonlit-muted" }, "\u9009\u7528\u540E\u672C\u5BA1\u67E5\u540C\u6B65\u8F93\u51FA playbook fit \u5224\u5B9A\uFF08\u56DB\u6001+\u9010\u5B57\u5F15\u7528\uFF09\uFF1B\u5BA1\u67E5\u4E2D\u51BB\u7ED3\u6240\u9009\u7248\u672C\u3002"),
+            button("\u628A\u7ACB\u573A\u89C4\u5219\u5E26\u5165\u5DE5\u4F5C\u53F0", () => {
+              const playbookId = form.routing.playbookId;
+              if (!onNavigateApplication?.("workspace-home", void 0, {
+                id: crypto.randomUUID(),
+                kind: "runPlaybook",
+                payload: { playbookId, projectId }
+              })) setError("\u5DE5\u4F5C\u53F0\u5165\u53E3\u4E0D\u53EF\u7528");
+            }, !form.routing.playbookId || busy)
           ),
           h2(
             "details",
@@ -34833,11 +34893,11 @@ function LeaveRegisterPanel({ projectId }) {
   );
 }
 var cases_client_source_default = { name: "juscite-cases-client", inject: ["slots"], apply(ctx) {
-  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h2(CaseApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, activeThreadId: ownerProps?.activeThreadId, onAskAgent: ownerProps?.onAskAgent })));
+  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "juscite-cases-workbench", id: "cases-workbench", scope: "application", category: "cases", order: 10, label: "\u6848\u4EF6" }, (ownerProps) => h2(CaseApplication, ownerProps)));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-notes", id: "case-notes", scope: "application", category: "cases", order: 45, label: "\u7B14\u8BB0" }, (ownerProps) => h2(NotesRoot2, { initialNotebookId: typeof ownerProps?.navigationTarget?.notebookId === "string" ? ownerProps.navigationTarget.notebookId : void 0 })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-leads", id: "case-leads", scope: "application", category: "cases", order: 5, label: "\u6848\u6E90\u7A7A\u95F4" }, (ownerProps) => h2(LeadApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-consultations", id: "case-consultations", scope: "application", category: "cases", order: 20, label: "\u6CD5\u5F8B\u54A8\u8BE2" }, (ownerProps) => h2(ConsultationApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
-  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-nonlit", id: "case-nonlit", scope: "application", category: "cases", order: 30, label: "\u975E\u8BC9\u4E0E\u987E\u95EE" }, (ownerProps) => h2(NonlitApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication, onAskAgent: ownerProps?.onAskAgent })));
+  ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-nonlit", id: "case-nonlit", scope: "application", category: "cases", order: 30, label: "\u975E\u8BC9\u4E0E\u987E\u95EE" }, (ownerProps) => h2(NonlitApplication, ownerProps)));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-parties", id: "case-parties", scope: "application", category: "cases", order: 40, label: "\u5F53\u4E8B\u4EBA" }, (ownerProps) => h2(ContactApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "contract-tables", id: "contract-tables", scope: "application", category: "cases", order: 49, label: "\u5408\u540C\u5B50\u8868" }, () => h2(ContractTablesPanel)));
   ctx.effect(() => ctx.slots.register({ name: "sidebar.pages", key: "case-mail", id: "case-mail", scope: "application", category: "cases", order: 50, label: "\u90AE\u4EF6" }, (ownerProps) => h2(MailApplication, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })));

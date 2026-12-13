@@ -164,6 +164,10 @@ export interface DsGuiApi {
 
   // ---- desktop primitives -------------------------------------------------
   runDesktopCommand(command: unknown): Promise<unknown>;
+  getZoom(): Promise<unknown>;
+  onZoomChanged(handler: (state: { level: number; percent: number }) => void): () => void;
+  onQuickEntryDeliver(handler: (draft: { id: string; text: string }) => void): () => void;
+  acknowledgeQuickEntry(id: string): Promise<unknown>;
   openExternal(url: string): Promise<unknown>;
   openLocalPath(path: string): Promise<unknown>;
   uploadAttachmentFile(file: File, payload: Record<string, unknown>): Promise<unknown>;
@@ -314,6 +318,10 @@ const api: DsGuiApi = {
   },
 
   runDesktopCommand: (command) => invoke('desktop:command', command),
+  getZoom: () => invoke('zoom:get'),
+  onZoomChanged: (handler) => subscribe('zoom:changed', handler),
+  onQuickEntryDeliver: (handler) => subscribe('quick-entry:deliver', handler),
+  acknowledgeQuickEntry: (id: string) => invoke('quick-entry:ack', { id }),
   openExternal: (url) => invoke('shell:open-external', url),
   openLocalPath: (path) => invoke('shell:open-path', path),
   uploadAttachmentFile: (file, payload) => {

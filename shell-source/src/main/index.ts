@@ -26,6 +26,8 @@ import { app, BrowserWindow, crashReporter, dialog, Menu, Notification, screen, 
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { createQuickEntry } from './quick-entry.js';
+import { resolveKeyboardShortcutBindings } from '../shared/keyboard-shortcuts.js';
 import { fileURLToPath } from 'node:url';
 import type { EventChannel } from '../shared/channels.js';
 import { normalizeGuiUpdateChannel } from '../shared/gui-update.js';
@@ -69,6 +71,7 @@ const WINDOW_MIN_HEIGHT = 640;
 
 let mainWindow: BrowserWindow | null = null;
 let ctx: ShellContext | null = null;
+let quickEntryController: ReturnType<typeof createQuickEntry> | undefined;
 let tray: Tray | null = null;
 let isQuitting = false;
 
@@ -720,6 +723,18 @@ async function bootstrap(): Promise<void> {
     getMainWindow: () => mainWindow,
     broadcast
   };
+  const quickRenderer = join(__dirname, '..', 'renderer', 'index.html');
+  const quickPreload = join(__dirname, '..', 'preload', 'quick-entry.js');
+  const quickEntry = existsSync(quickRenderer) && existsSync(quickPreload)
+    ? createQuickEntry({ renderer: quickRenderer, preload: quickPreload, getMainWindow: () => mainWindow })
+    : undefined;
+  if (quickEntry) {
+    quickEntryController = quickEntry;
+    const refresh = () => quickEntry.configure(resolveKeyboardShortcutBindings(settings.get().keyboardShortcuts)['quick-entry']);
+    ctx.quickEntry = { acknowledge: quickEntry.acknowledge, refresh };
+    const result = refresh();
+    if (!result.ok) logs.append({ category: 'boot', message: result.reason });
+  }
   const { restored, stubbed } = registerIpc(ctx);
   logs.append({
     category: 'boot',
@@ -863,6 +878,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('will-quit', () => {
+    quickEntryController?.dispose();
     disposeTrayStatus();
     tray?.destroy();
     tray = null;

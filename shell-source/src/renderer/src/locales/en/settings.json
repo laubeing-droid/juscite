@@ -26,6 +26,8 @@
   "shortcutChooseWorkspace": "Choose workspace",
   "shortcutChooseWorkspaceDesc": "Open and switch to another workspace.",
   "shortcutSettings": "Open settings",
+  "shortcutQuickEntry": "Quick entry",
+  "shortcutQuickEntryDesc": "Open the draft entry window. Clear the shortcut to disable it.",
   "shortcutSettingsDesc": "Open application settings.",
   "shortcutQuit": "Quit application",
   "shortcutQuitDesc": "Quit juscite.",

@@ -26,6 +26,8 @@
   "shortcutChooseWorkspace": "选择工作区",
   "shortcutChooseWorkspaceDesc": "打开并切换到另一个工作区。",
   "shortcutSettings": "打开设置",
+  "shortcutQuickEntry": "快速入口",
+  "shortcutQuickEntryDesc": "打开草稿小窗。清空快捷键可停用。",
   "shortcutSettingsDesc": "打开应用设置。",
   "shortcutQuit": "退出应用",
   "shortcutQuitDesc": "退出 juscite。",

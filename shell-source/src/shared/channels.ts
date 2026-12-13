@@ -123,6 +123,8 @@ export const INVOKE_CHANNELS = [
   // P08-W01 D016：「从文本创建定时任务」零调用死通道已删；能力由
   // schedule-links 定时任务页签/工具（scheduled-jobs/create）真实提供。
   'desktop:command',
+  'zoom:get',
+  'quick-entry:ack',
   'shell:open-external',
   'shell:open-path',
   'notification:turn-complete',
@@ -161,6 +163,8 @@ export type InvokeChannel = (typeof INVOKE_CHANNELS)[number];
 
 /** Channels the main process pushes to the renderer. */
 export const EVENT_CHANNELS = [
+  'zoom:changed',
+  'quick-entry:deliver',
   'runtime:sse-event',
   'runtime:sse-end',
   'runtime:sse-error',

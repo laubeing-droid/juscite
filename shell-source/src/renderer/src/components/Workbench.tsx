@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { flushSync } from 'react-dom'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
@@ -344,6 +345,16 @@ export function Workbench(): ReactElement {
     }))
   )
   const [input, setInput] = useState('')
+  const deliveredQuickDrafts = useRef(new Set<string>())
+  useEffect(() => window.dsGui?.onQuickEntryDeliver?.(({ id, text }) => {
+    if (typeof id !== 'string' || typeof text !== 'string' || !text.trim()) return
+    const previous = deliveredQuickDrafts.current
+    if (!previous.has(id)) {
+      flushSync(() => setInput(draft => draft ? draft + '\n' + text : text))
+      previous.add(id)
+    }
+    void window.dsGui.acknowledgeQuickEntry(id)
+  }), [])
   const [selectedComposerSkill, setSelectedComposerSkill] =
     useState<ComposerSkillSelection | null>(null)
   const [mode, setMode] = useState<'plan' | 'agent'>('agent')
@@ -378,6 +389,7 @@ export function Workbench(): ReactElement {
   const [appsDrawerOpen, setAppsDrawerOpen] = useState(false)
   const applicationPage = useChatStore(state => state.applicationPage)
   const navigationTarget = useChatStore(state => state.navigationTarget)
+  const pendingIntent = useChatStore(state => state.pendingIntent)
   const setApplicationPage = useChatStore(state => state.openApplicationPage)
   const applicationPages = useSlotEntries('sidebar.pages')
   // P13-W157：插件 boot 失败占位——读现 boot 的 debug 公开字段（__JUSCITE_SLOTS_DEBUG__.failed，
@@ -438,6 +450,16 @@ export function Workbench(): ReactElement {
           </div>
         )}
         <SlotOutlet slot="sidebar.pages" keyedValue={key} ownerProps={{ activeThreadId, onSelectThread: openThread, navigationTarget: applicationPage === key ? navigationTarget : undefined, onNavigateApplication: setApplicationPage,
+          pendingIntent: applicationPage === key ? pendingIntent : undefined,
+          ackApplicationIntent: (id: string) => useChatStore.getState().ackApplicationIntent(id, key),
+          runApplicationIntent: (intent: typeof pendingIntent, handle: () => void) => {
+            if (intent && useChatStore.getState().claimApplicationIntent(intent.id, key)) handle()
+          },
+          insertApplicationDraft: (text: string) => {
+            if (!text.trim()) return
+            setInput(existing => existing ? existing + '\n' + text : text)
+            setApplicationPage(null)
+          },
           onAskAgent: async (text: string) => {
             if (!useChatStore.getState().activeThreadId) {
               await useChatStore.getState().createThread()
@@ -663,7 +685,7 @@ export function Workbench(): ReactElement {
         keyboardShortcutBindings,
         keyboardEventToShortcut(event)
       )
-      if (!commandId) return
+      if (!commandId || commandId === 'quick-entry') return
       if (commandId === 'toggle-plan-mode' && event.key === 'Tab' &&
         !(event.target instanceof HTMLTextAreaElement && event.target.closest('.ds-floating-composer'))) return
       event.preventDefault()
