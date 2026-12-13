@@ -3908,3 +3908,10 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 - A0214 对照 vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370 的 app/storage/db.py record_security_event（MIT，刘勇 2026）。workspace/security-events.js 保留最少安全事件字段、独立表和无级联语义，授权变更写入失败时拒绝操作。在现 team-access、access、cases/walls.js 事务处独立实现，文件与密钥写失败沿原服务回滚，不保证跨文件断电原子。
 - A0262 对照 legal-reasoning e387a4f7b6b219a276e4b65fcb1deac7619f1cc1 的 backend/app/api/local_forensics.py、services/forensic_runs.py 与 aigc_sampling.py。未见仓库级授权，THIRD-PARTY-NOTICE.md 另列特定模型和示范素材限制。workspace/video/forensics/runs.js、aigc_sampling.py 依现 Node、FFmpeg、OpenCV 与视频 worker 独立实现，未并入上游代码、模型、样例。P07-W12 权重、标签及推理须另验；缺模型明示 model_missing。
 - A0323 对照 case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a 的 backend/src/modules/compliance/compliance.routes.ts 与 compliance.service.ts（AGPL-3.0）的开始、重连、停止和互斥范围语义。沿本仓 workspace/compliance.js、completeTurn 与逐项报告独立实现，无外部代码。A0631 对照 mike 72266139d777539ca8404b815402b87b19760d92 的 backend/src/app.ts（MIT），仅回归本机限速与既有资源阈值，未引入远端分道、密钥或存储服务。
+
+## P01-W06 视频档案、纠词、视觉与本地口述
+
+- A0204 参照 legal-reasoning 20261206_克隆 backend/app/api/local_vision.py:20–29 的未配置及来源拒绝语义。仅见 THIRD-PARTY-NOTICE.md，未确认其源代码复制授权。保留 DSH 的鉴权与视频宿主，不引入额外监听。
+- A0621 doc-worker 261205 v1.3.7 out-tests/main/api/ai-assistant/aiSendMessageVideo.shared.js 仅核对档案字段和预算。A0599 doc-heuristics 261205 v0.3.24 out/main/index.js:5964、26695、26753、26951–27010、27203 仅参考本案限定与同音候选。来源未见复制授权，视频档案、授权续读与候选逻辑均独立实现。pinyin-pro 3.26.0 MIT 文件见 workspace/video/vendor/pinyin-pro/SOURCE.md 与 LICENSE.txt。
+- A0958、A0959、A1289 doc-heuristics SpeechModelManager、speech-sidecar、pcm-worklet-nQ1I_vL4.js 只核对协议。JS 安装、会话、工作进程与采音均独立实现。未改文件 ASR。仅复用两项有 Apache-2.0 声明的 Sherpa 1.13.5 子包，内含 ONNX Runtime 1.27.1，详见 workspace/video/vendor/speech-sidecar/SOURCE.md、packages/LICENSE.txt、ORT-LICENSE.txt 与 ORT-ThirdPartyNotices.txt。补读源码/doc-heuristicsASR原闭包/source-catalog.json 提供逐件完整性元数据，归档 160816194 字节、解包四件合计 240193660 字节，模型再分发权 UNKNOWN，不打包。
+- G030 复用现 W17 端点、协议、配置版本的实测结果、凭据库和已审副本，可图直读与本机 OCR 分路。probes/fixtures/P01-W06/zh.wav 是 Windows 本机离线中文语音合成输出，仅用于合成测试，不进插件。

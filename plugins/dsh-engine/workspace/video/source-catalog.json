@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "modelId": "sensevoice-small-int8",
+  "version": "2024-07-17",
+  "minAppVersion": "0.3.13",
+  "runtimeVersion": "1.13.5",
+  "archive": {
+    "url": "https://doc-heuristics-desktop-release.oss-cn-shenzhen.aliyuncs.com/speech-models/sensevoice-small-int8-2024-07-17.tar.gz",
+    "bytes": 160816194,
+    "sha256": "8335925d5a4cd49e2dad35477e742246054c9b6da502071f973dbb60f3f79aca"
+  },
+  "files": [
+    {
+      "path": "sensevoice-small-int8-2024-07-17/model.int8.onnx",
+      "bytes": 239233841,
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+    },
+    {
+      "path": "sensevoice-small-int8-2024-07-17/tokens.txt",
+      "bytes": 315894,
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    },
+    {
+      "path": "sensevoice-small-int8-2024-07-17/LICENSE",
+      "bytes": 71,
+      "sha256": "221c6df10b0931a5629adad671ea48fb7747e034c414b6d2bfa275bc3dd4ea17"
+    },
+    {
+      "path": "vad/silero_vad.onnx",
+      "bytes": 643854,
+      "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+    }
+  ],
+  "installedBytes": 240193660,
+  "licenseFiles": [
+    "sensevoice-small-int8-2024-07-17/LICENSE"
+  ]
+}

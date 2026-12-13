@@ -24,6 +24,15 @@ export async function hashFile(path) {
 export const getHashPool = () => ({ submit: hashFile })
 export const getGlobalModelManager = () => ({ getModelPath: () => join(homedir(), '.paddleocr', 'whl', 'rec', 'ch', 'ch_PP-OCRv4_rec_infer', 'inference.pdiparams') })
 
+export function probeImageCapability(context=videoContext()){
+  const {capabilities,visionKey,visionToken,config,version}=context
+  const vision=config?.vision
+  if(!vision?.endpoint||!visionToken||capabilities?.get(visionKey)!=='accepted')return false
+  const endpoint=new URL(vision.endpoint)
+  if(JSON.stringify([endpoint.href,vision.model,vision.protocol||'openai',vision.version,version])!==visionKey)return false
+  return ['localhost','127.0.0.1','[::1]'].includes(endpoint.hostname)||!!(context.allowExternal&&context.reviewed)
+}
+
 export function getEnabledLlmConfig() {
   const vision = videoContext().config?.vision
   if (!vision?.endpoint || !vision.model) return null

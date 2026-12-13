@@ -5205,3 +5205,347 @@ section('P01-W08', '按案读取、受控浏览器、桌面接手及图片重开
   await testDocumentTools()
   await browserAcceptance()
 })
+
+section('P01-W06','本地语音、视频问答、热词建议与图像分路',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const {readFileSync,writeFileSync,mkdirSync,statSync,existsSync,renameSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const connect=Socket.prototype.connect,fetchOld=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  let rig,spawned,models
+  function guard(...args){
+    const a=Array.isArray(args[0])?args[0][0]:args[0]
+    if(!rig||a?.host!=='127.0.0.1'||String(a.port)!==new URL(rig.base).port)throw Error('V06 blocked')
+    return connect.apply(this,args)
+  }
+  try{
+    mock.disableNetConnect()
+    setGlobalDispatcher(mock)
+    Socket.prototype.connect=guard
+    globalThis.fetch=(url,init)=>{
+      if(!rig||new URL(url.url||url).origin!==rig.base)throw Error('V06 blocked')
+      return fetchOld(url,{...init,dispatcher,redirect:'error'})
+    }
+    assert.equal(getGlobalDispatcher(),mock)
+    assert.throws(()=>globalThis.fetch('https://synthetic.invalid'),/blocked/)
+    assert.throws(()=>guard({host:'192.0.2.1',port:1}),/blocked/)
+    console.log('V06 pre-mount isolated')
+    const {absorbRig}=await import('./absorb-rig.mjs')
+    const {createSpeechModelManager}=await import('../plugins/dsh-engine/workspace/video/speech-models.js')
+    const {createSpeechSessionHost}=await import('../plugins/dsh-engine/workspace/video/speech-sessions.js')
+    const {correctLegalTerms,getProjectTerms,normalizeProjectTerms}=await import('../plugins/dsh-engine/workspace/video/asr-terms.js')
+    const {buildVideoDigestBlock}=await import('../plugins/dsh-engine/workspace/video/aiSendMessageVideo.shared.js')
+    const {processImage}=await import('../plugins/dsh-engine/workspace/video/media-jobs.js')
+    const {withVideoContext}=await import('../plugins/dsh-engine/workspace/video/context.js')
+    const {PreRollBuffer}=await import('../plugins/dsh-engine/workspace/video/vendor/speech-sidecar/pre-roll.mjs')
+    const {EventEmitter}=await import('node:events')
+    const {setTimeout:wait}=await import('node:timers/promises')
+    let owner=true
+    const record={id:'case1',parties:[{name:'张伟',caseId:'case1'},{name:'禁止',caseId:'other'}],court:'人民法院',caseNo:'2026号'}
+    const reply=(res,value)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
+    rig=await absorbRig({plugins:['workspace'],domain:'workspace',assertOutbound:()=>{throw Error('external forbidden')},
+      extra(_req,res,url){
+        if(url.pathname==='/v1/threads/parent')return reply(res,{id:'parent',caseId:'case1'})
+        if(url.pathname==='/v1/threads/other')return reply(res,{id:'other',caseId:'case2'})
+        if(url.pathname==='/v1/threads/side')return reply(res,{id:'side',parentThreadId:'parent',relation:'side',turns:[{id:'turn',status:'running'}]})
+        if(url.pathname.endsWith('/workbench/case'))return reply(res,{case:owner?{...record,id:url.searchParams.get('id')}:null})
+        return false
+      }})
+    const api=(p,b)=>rig.api('/video/'+p,b)
+    const request=(p,b)=>rig.request('/video/'+p,b)
+    const {isAuthorized}=await import('../runtime/dist/server/http-server.js')
+    const auth={config:{token:'synthetic-abs'}}
+    assert.equal(isAuthorized(auth,{}),false)
+    assert.equal(isAuthorized(auth,{authorization:'Bearer synthetic-abs'}),true)
+    assert.equal((await request('speech/open',{})).status,503)
+    assert.equal((await request('vision/test',{})).status,503)
+    const {pcmWorklet}=await import('../plugins/dsh-engine/workspace/client/pcm-worklet.js')
+    const frames=[]
+    let processor
+    class Worklet {constructor(){this.port={postMessage:data=>frames.push(data)}}}
+    Function('registerProcessor','AudioWorkletProcessor','sampleRate',pcmWorklet)((name,C)=>{processor=new C()},Worklet,48000)
+    for(let n=0;n<38;n++)processor.process([[new Float32Array(128).fill(.125),new Float32Array(128).fill(.125)]])
+    processor.port.onmessage({data:'stop'})
+    processor.port.onmessage({data:'stop'})
+    assert.equal(frames.length,3)
+    assert.equal(frames[0].length,1600)
+    assert.ok(frames[1].length>0&&frames[1].length<1600)
+    assert.equal(frames[2],'end')
+    const buffer=new PreRollBuffer(4)
+    buffer.append(Float32Array.of(1,2,3,4,5))
+    assert.deepEqual([...buffer.range(0,5).samples],[2,3,4,5])
+    buffer.floor=4;assert.deepEqual([...buffer.range(0,5).samples],[5])
+    buffer.reset();assert.equal(buffer.range(0,4).samples.length,0)
+    const terms=getProjectTerms('case1',record).terms
+    assert.ok(!terms.includes('禁止'))
+    const rows=[{startMs:1280,endMs:2440,text:'章伟，人民法苑，二零二六号'}]
+    const original=structuredClone(rows)
+    const {candidates}=correctLegalTerms(rows,terms)
+    assert.deepEqual(candidates.map(c=>c.after),['张伟','人民法院','2026号'])
+    assert.ok(candidates.every(c=>c.timeMs===1280))
+    assert.deepEqual(rows,original)
+    const limits=normalizeProjectTerms([...Array.from({length:220},(_,i)=>'长'.repeat(29)+i),'超'.repeat(33)])
+    assert.ok(limits.omitted.bytes>0&&limits.omitted.length===1&&limits.bytes<=16384)
+    assert.equal(normalizeProjectTerms(Array.from({length:210},(_,i)=>'词'+i)).omitted.count,10)
+    const digest={durationMs:9000,audio:{status:'transcribed',segments:rows},mergedLines:[{frameIndex:4,timeMs:3500,text:'原屏'}],
+      ocrFailureCount:1,ledger:{gaps:[{timeMs:4000,reason:'ocr_failed'}]},archiveMarkdown:'🙂'.repeat(23000)}
+    const root=join(rig.root,'runtime','video','jobs')
+    const file=join(rig.root,'synthetic.mp4')
+    writeFileSync(file,'fixture')
+    const seed=(id,status)=>{
+      const dir=join(root,id)
+      mkdirSync(dir,{recursive:true})
+      const task={id,kind:'video',fileName:'synthetic.mp4',sourcePath:file,sourceSize:statSync(file).size,sourceMtimeMs:statSync(file).mtimeMs,
+        status:'completed',updatedAt:'2026-11-01',attempts:[{number:1}],options:{},artifacts:{digest:'digest.json',candidates:'candidates.json'}}
+      if(status==='transcribed')task.termCase='case1'
+      writeFileSync(join(dir,'job.json'),JSON.stringify(task))
+      writeFileSync(join(dir,'digest.json'),JSON.stringify(status==='transcribed'?digest:{audio:{status},mergedLines:[]}))
+      writeFileSync(join(dir,'candidates.json'),JSON.stringify({correctionCandidates:candidates}))
+      return {id,revision:task.updatedAt,attempt:1,threadId:'parent'}
+    }
+    const input=seed('0123456789ab','transcribed')
+    const block=await api('question',input)
+    assert.ok(block.text.length<=24000&&block.text.isWellFormed()&&block.next)
+    for(const piece of ['节选','frame=4','3500ms','1280','ocr_failed','不是已证事实'])assert.ok(block.text.includes(piece))
+    assert.ok((await api('question',{...input,offset:block.next})).text.isWellFormed())
+    for(const status of ['silent','none','disabled','not_configured','error']){
+      const other=await api('question',seed('111111111111',status))
+      assert.ok(other.text.includes(status)&&!other.text.includes('原屏'))
+    }
+    assert.equal((await request('question',{...input,attempt:2})).status,409)
+    assert.equal((await request('question',{...input,threadId:'other'})).status,403)
+    assert.equal((await request('corrections',{...input,threadId:'other'})).status,403)
+    for(const [i,decision] of ['accepted','rejected'].entries())
+      assert.equal((await api('corrections',{...input,decision,candidateId:'term-'+i})).rows[i].status,decision)
+    assert.deepEqual((await api('artifact?id='+input.id+'&key=digest')).audio.segments,original)
+    assert.equal((await request('question',{...input,action:'grant',sideId:'side'})).status,403)
+    assert.equal((await api('question',{...input,action:'grant',sideId:'side',confirmed:true})).granted,true)
+    const tool=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').find(t=>t.name==='workspace_video_status')
+    let call=0
+    for(const id of ['side','other']){
+      rig.store.createThread({id,title:id,status:'idle',mode:'agent'})
+      rig.store.createTurn({id:id==='side'?'turn':'other-turn',thread_id:id,status:'running'})
+    }
+    const read=(threadId,revision=input.revision)=>tool.run({id:input.id,attempt:1,revision,offset:block.next},{threadId,turnId:threadId==='side'?'turn':'other-turn',callId:'v06'+(++call),mode:'agent'})
+    assert.ok((await read('side')).text.includes('节选'))
+    await assert.rejects(read('other'))
+    await assert.rejects(read('side','stale'))
+    await api('question',{...input,action:'revoke',sideId:'side'})
+    await assert.rejects(read('side'))
+    const endpoint='/api/juscite-workspace/video/status'
+    const route=rig.host.connectionFetchResolve(endpoint)
+    const response=await route.fetch(new Request(rig.base+endpoint+'?id='+input.id,{headers:{origin:'https://untrusted.invalid'}}))
+    assert.equal(response.status,403)
+    assert.equal((await api('status?id='+input.id)).job.id,input.id)
+    console.log('V06 archive and candidates passed')
+
+    const signal=new AbortController().signal
+    const sample=join(rig.root,'synthetic.png')
+    const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+    writeFileSync(sample,bytes)
+    let sent=0,ocr=0,blurred=false,broken=false
+    const client={async initialize(){ocr++},async dispose(){},async recognize(){
+      if(broken)throw Error('fixture failure')
+      return {positionedLines:[{text:'合成文字'}]}
+    }}
+    const image=async(status,authorized=true)=>{
+      const endpoint='https://'+status+'.invalid/v1/chat/completions'
+      const key=JSON.stringify([endpoint,'same','openai',1,2])
+      return withVideoContext({config:{vision:{endpoint,model:'same',version:1}},version:2,visionKey:key,visionToken:'fake',
+        capabilities:new Map([[key,status]]),allowExternal:authorized,reviewed:authorized?{bytes}:null,authorizeExternal:async()=>assert.ok(authorized),
+        fetchExternal:async(_,init)=>{
+          sent++
+          const content=JSON.parse(init.body).messages[0].content
+          assert.equal(content.filter(c=>c.type==='image_url').length,1)
+          assert.ok(!content[0].text.includes('base64'))
+          return Response.json({choices:[{message:{content:JSON.stringify({clear:!blurred,text:'图像候选'})}}]})
+        }},()=>processImage({id:'img',fileName:'synthetic.png',sourcePath:sample,options:{visualJudge:true}},signal,client))
+    }
+    assert.equal((await image('accepted')).mode,'vision')
+    assert.deepEqual([sent,ocr],[1,0])
+    for(const result of [await image('rejected'),await image('unverified'),await image('accepted',false)]){
+      assert.equal(result.mode,'ocr');assert.equal(result.anchor.jobId,'img');assert.ok(!JSON.stringify(result).includes('base64'))
+    }
+    assert.deepEqual([sent,ocr],[1,3])
+    blurred=true;assert.equal((await image('accepted')).mode,'unread')
+    broken=true;assert.equal((await image('unavailable')).mode,'unread')
+    console.log('V06 isolated vision passed')
+    const generated=join(rig.root,'simulation')
+    let number=0,retired=0
+    function simulate(){
+      assert.equal(number,retired)
+      const identity=++number
+      const child=Object.assign(new EventEmitter(),{stderr:{resume(){}},exitCode:null,signalCode:null})
+      child.kill=()=>setImmediate(()=>{retired++;child.signalCode='SIGTERM';child.emit('exit')})
+      child.send=({action,pcm})=>setImmediate(()=>{
+        const ack=()=>child.emit('message',{type:'ack',version:'1.13.5'})
+        if(action==='init')return ack()
+        if(action==='finish')return
+        if(pcm[0]<0)return
+        if(pcm[0]===0)child.emit('message',{type:'error',error:'speech_decode_failed',start:0,end:1600})
+        else{
+          child.emit('message',{type:'partial',start:0,end:1600,text:'替换'})
+          child.emit('message',{type:'partial',start:0,end:1600,text:'临时'})
+          if(pcm[0]!==.5)child.emit('message',{type:'final',start:0,end:1600,text:'成功'+identity})
+        }
+        ack()
+      })
+      return child
+    }
+    spawned=createSpeechSessionHost({dataDir:generated,models:{model:async()=>generated},spawn:simulate,decodeMs:150,closeMs:65})
+    const fake=await spawned.open('owner')
+    const feed=(ref,seq,value)=>spawned.chunk({...ref,seq,channels:1,sampleRate:16000,samples:Array(1600).fill(value)},'owner')
+    assert.throws(()=>spawned.events(fake,'alien'),/denied/)
+    await assert.rejects(spawned.open('owner'),/busy/)
+    async function until(fn,ms=5000){
+      const deadline=Date.now()+ms
+      while(!await fn()){if(Date.now()>deadline)throw Error('V06 wait expired: '+String(fn));await wait(15)}
+    }
+    feed(fake,0,.5)
+    await until(()=>spawned.events(fake,'owner').partial?.text==='临时')
+    assert.equal(spawned.events(fake,'owner').events.length,0)
+    feed(fake,1,1);feed(fake,2,-1);feed(fake,3,1)
+    await until(()=>spawned.events(fake,'owner').events.length===3)
+    assert.deepEqual(spawned.events(fake,'owner').events.map(r=>r.error||r.text),['成功1','speech_segment_timeout','成功2'])
+    assert.equal((await spawned.close({...fake,action:'finish'},'owner')).error,'speech_close_timeout')
+    const next=await spawned.open('owner')
+    assert.throws(()=>feed(fake,4,1),/generation/)
+    assert.throws(()=>feed(next,1,1),/sequence/)
+    for(let i=0;i<3;i++)feed(next,i,0)
+    await until(()=>spawned.events(next,'owner').state==='paused')
+    assert.equal(number,retired)
+    await spawned.dispose()
+    console.log('V06 timeout partial watchdog cancel and restart passed')
+    const archive=process.env.JUSCITE_SPEECH_TEST_ARCHIVE||'<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/doc-heuristicsASR原闭包/sensevoice-small-int8-2024-07-17.tar.gz'
+    assert.ok(existsSync(archive),'缺少 W06 固定模型测试归档，请设置 JUSCITE_SPEECH_TEST_ARCHIVE')
+    const {open}=await import('node:fs/promises')
+    const dataDir=join(rig.root,'runtime')
+    let interrupt=true,mismatch=false,count=0,authorized=0
+    const starts=[]
+    models=createSpeechModelManager({dataDir,authorizeExternal:async({provider})=>{
+      assert.equal(provider,'doc-heuristics-desktop-release.oss-cn-shenzhen.aliyuncs.com')
+      authorized++
+    },async fetchExternal(url,{headers,signal}){
+      assert.equal(new URL(url).protocol,'https:')
+      const [start,end]=headers.range.slice(6).split('-').map(Number)
+      starts.push(start)
+      if(interrupt&&start)await wait(4000,null,{signal})
+      const fd=await open(archive)
+      try{
+        const buf=Buffer.alloc(end-start+1)
+        await fd.read(buf,0,buf.length,start)
+        count++
+        return new Response(buf,{status:206,headers:{'content-range':'bytes '+(mismatch?0:start)+'-'+end+'/160816194'}})
+      }finally{await fd.close()}
+    }})
+    const action=(action,path)=>models.start({action,path},async()=>{})
+    action('download')
+    assert.throws(()=>action('import',archive),/speech_busy/)
+    assert.throws(()=>action('delete'),/speech_busy/)
+    await until(()=>starts.length===2,20000)
+    await models.cancel()
+    const prefix=models.status().bytes
+    assert.equal(prefix,4194304)
+    interrupt=false;mismatch=true
+    action('download')
+    await until(()=>!models.status().busy)
+    assert.equal(models.status().error,'speech_range_invalid')
+    mismatch=false;action('download')
+    await until(()=>!models.status().busy,150000)
+    assert.equal(starts[3],prefix)
+    assert.equal(authorized,starts.length)
+    assert.equal(models.status().status,'ready',JSON.stringify(models.status()))
+    const previous=await models.model()
+    const bad=join(rig.root,'bad.tar.gz')
+    writeFileSync(bad,'bad')
+    action('import',bad)
+    await until(()=>!models.status().busy)
+    assert.equal(models.status().error,'speech_size_invalid')
+    const {truncateSync}=await import('node:fs')
+    truncateSync(bad,160816194)
+    action('import',bad)
+    await until(()=>!models.status().busy,60000)
+    assert.equal(models.status().error,'speech_sha_invalid')
+    assert.equal(await models.model(),previous)
+    const vad=join(previous,'vad','silero_vad.onnx')
+    renameSync(vad,vad+'.off')
+    await assert.rejects(models.model(),/missing/)
+    renameSync(vad+'.off',vad)
+    await models.close()
+    console.log('V06 pinned model, interrupted download, range and integrity passed')
+    await rig.reopen()
+    assert.equal((await api('speech-models')).status,'ready')
+    const speech=async()=>api('speech/open',{})
+    const ref=await speech()
+    assert.equal(ref.version,'1.13.5')
+    assert.equal((await request('speech/open',{})).status,409)
+    const chunk=(ref,seq,samples)=>api('speech/chunk',{...ref,seq,samples,sampleRate:16000,channels:1})
+    const finish=(ref,action='finish')=>api('speech/close',{...ref,action})
+    const events=ref=>api('speech/events?id='+ref.id)
+    for(let seq=0;seq<30;seq++)assert.equal((await chunk(ref,seq,Array(1600).fill(0))).seq,seq)
+    assert.equal((await finish(ref)).state,'finished')
+    assert.deepEqual((await events(ref)).events,[])
+    const wav=readFileSync(join(rig.repo,'probes/fixtures/P01-W06/zh.wav'))
+    const off=wav.indexOf('data')+8
+    const raw=Array.from({length:(wav.length-off)/2},(_,i)=>wav.readInt16LE(off+i*2)/32768)
+    const pcm=[...raw,...Array(11200).fill(0),...raw,...Array(16000).fill(0)]
+    const voice=await speech()
+    for(let i=0;i<pcm.length;i+=1600)await chunk(voice,i/1600,pcm.slice(i,i+1600))
+    await until(async()=>(await events(voice)).events.length===2,20000)
+    await finish(voice)
+    const finals=(await events(voice)).events
+    assert.equal(finals.length,2)
+    assert.ok(finals.every(e=>e.type==='final'&&e.text.startsWith('今天上午')))
+    assert.ok(finals[0].startMs===0&&finals[0].endMs<=finals[1].startMs)
+    const aborted=await speech()
+    await chunk(aborted,0,raw.slice(0,1600))
+    assert.equal((await finish(aborted,'cancel')).state,'cancelled')
+    assert.deepEqual((await events(aborted)).events,[])
+    const longModels=createSpeechModelManager({dataDir})
+    spawned=createSpeechSessionHost({dataDir,models:longModels})
+    const stream=await spawned.open('owner')
+    const trimmed=raw.slice(raw.findIndex(n=>Math.abs(n)>.006),raw.findLastIndex(n=>Math.abs(n)>.006)+1)
+    const silence=Array(1600).fill(0)
+    const startRss=process.memoryUsage().rss
+    let backpressure=false
+    for(let seq=0;seq<3000;seq++){
+      const samples=seq<320?Array.from({length:1600},(_,i)=>trimmed[(seq*1600+i)%trimmed.length]):silence
+      for(;;){
+        try{spawned.chunk({...stream,seq,channels:1,sampleRate:16000,samples},'owner');break}
+        catch(error){if(error.code!=='speech_backpressure')throw error;backpressure=true;await wait(30)}
+      }
+    }
+    assert.ok(backpressure)
+    const longRows=spawned.events(stream,'owner').events
+    assert.ok(longRows.length>=2&&longRows[0].text?.startsWith('今天上午')&&longRows[0].startMs===0)
+    assert.ok(longRows[1].startMs>=longRows[0].endMs&&longRows[1].endMs>=30000)
+    assert.ok(process.memoryUsage().rss-startRss<192*1024*1024)
+    await wait(1500)
+    assert.equal((await spawned.close({...stream,action:'finish'},'owner')).state,'finished')
+    await spawned.dispose()
+    await longModels.close()
+    console.log('V06 30s boundary and 300s bounded queue passed')
+    const last=await speech()
+    await api('speech-models',{action:'delete'})
+    await until(async()=>!(await api('speech-models')).busy,30000)
+    assert.equal((await events(last)).state,'cancelled')
+    assert.equal((await api('speech-models')).status,'not_installed')
+    assert.equal(existsSync(previous),false)
+    const {createSpeechSessionHost:reload}=await import('../plugins/dsh-engine/workspace/video/speech-sessions.js')
+    assert.equal(reload({dataDir:generated,models}).events(fake,'owner').events.length,3)
+    console.log('V06 native 1.13.5 silence, two isolated spoken phrases and teardown passed')
+
+  }finally{
+    try{await spawned?.dispose();await models?.close();await rig?.close()}
+    finally{
+      globalThis.fetch=fetchOld;Socket.prototype.connect=connect;setGlobalDispatcher(dispatcher)
+      await mock.close()
+      assert.equal(getGlobalDispatcher(),dispatcher)
+      assert.equal(globalThis.fetch,fetchOld)
+      assert.equal(Socket.prototype.connect,connect)
+      console.log('V06 restored')
+    }
+  }
+})

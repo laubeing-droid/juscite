@@ -810,7 +810,7 @@ export function apply(ctx, config = {}) {
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
   registerComplianceTool(ctx, complianceService, { dataDir, defineTool })
-  const materialVideo = registerVideo(ctx, { dataDir, defineTool, access, privacyService, video: config.video,
+  const materialVideo = registerVideo(ctx, { materialScope:(...args)=>materials.scope(...args), dataDir, defineTool, access, privacyService, video: config.video,
     authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
     async fetchExternal(url, init) {
       ctx.connection.assertOutbound(new URL(url).hostname)

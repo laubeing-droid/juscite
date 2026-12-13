@@ -16,7 +16,7 @@ export function MediaSettings({api,setProvider,disabled}){
     setBusy(true);setNotice('')
     try{
       if(action==='vision/test'){
-        const result=await api(action,{allowExternal:false})
+        const result=await api(action,{allowExternal:input?.allowExternal===true})
         setNotice(result.status==='accepted'?'测试图通过':'测试未通过，保留文字识别')
       }else{
         const value=await api('transcription/'+action,input)
@@ -36,6 +36,7 @@ export function MediaSettings({api,setProvider,disabled}){
       secretFields[provider].map(name=>h('label',{key:name},({apiKey:'密钥',appId:'应用编号',apiSecret:'签名密钥'})[name],h('input',{type:'password',name,autoComplete:'new-password'}))),
       h('button',{type:'submit'},'保存填写项'),h('button',{type:'button',onClick:()=>change('clearCredential',{provider})},'清除')))),
     h('button',{type:'button',disabled:busy||disabled,onClick:()=>change('vision/test')},'用合成小图测试本机视觉'),
+    h('button',{type:'button',disabled:busy||disabled,onClick:()=>change('vision/test',{allowExternal:true})},'授权向配置的视觉端点发送一张合成测试图'),
     notice&&h('p',{role:'status'},notice))
 }
 
