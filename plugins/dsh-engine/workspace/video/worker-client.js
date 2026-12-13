@@ -3,6 +3,63 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { videoContext, resolveVideoEnvironment } from './context.js'
 
+import { locks } from 'node:worker_threads'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { join, isAbsolute } from 'node:path'
+import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
+
+export function layoutRecognizer(bytes,{extension='.pdf',signal}={}) {
+  return async (pages,requestSignal) => {
+    const home=process.env.JUSCITE_LAYOUT_HOME
+    if(!home||!isAbsolute(home))throw new Error('layout_not_configured：未配置本机版面识别环境')
+    const python=join(home,'venv','Scripts','python.exe')
+    if(!existsSync(python))throw new Error('layout_python_missing：未安装独立版面识别环境')
+    if(!pages.length)return []
+    const stop=AbortSignal.any([signal,requestSignal,AbortSignal.timeout(600000)].filter(Boolean))
+    stop.throwIfAborted()
+    return locks.request('juscite:ppstructure:gpu0',{signal:stop},async()=>{
+      stop.throwIfAborted()
+      const dir=await mkdtemp(join(tmpdir(),'juscite-layout-'))
+      try {
+        const pdf=extension==='.pdf'
+        const path=join(dir,pdf?'input.pdf':'input.image')
+        await writeFile(path,bytes,{mode:0o600,signal:stop})
+        const rows=new Map()
+        await new Promise((resolve,reject)=>{
+          const child=spawn(python,['-I','-B','-X','utf8',fileURLToPath(new URL('./video-worker.py',import.meta.url)),'layout',home],{
+            windowsHide:true,stdio:['pipe','pipe','ignore'],env:{...process.env,PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK:'True',
+              PADDLE_PDX_CACHE_HOME:join(home,'pdx'),PADDLE_HOME:join(home,'cache-paddle'),HF_HUB_OFFLINE:'1',
+              FLAGS_allocator_strategy:'auto_growth',OMP_NUM_THREADS:'1'}
+          })
+          const cancel=()=>child.kill()
+          let failure
+          stop.addEventListener('abort',cancel,{once:true})
+          child.once('error',e=>{failure=e})
+          child.stdin.once('error',e=>{failure=e})
+          createInterface({input:child.stdout}).on('line',line=>{
+            try{
+              const row=JSON.parse(line)
+              if(!row.page&&row.error)throw new Error(row.error)
+              if(!pages.includes(row.page)||rows.has(row.page))throw new Error('layout_invalid_response')
+              rows.set(row.page,row)
+            }catch(e){failure=e;cancel()}
+          })
+          child.once('close',code=>{
+            stop.removeEventListener('abort',cancel)
+            if(stop.aborted)return reject(stop.reason)
+            if(failure)return reject(failure)
+            if(code!==0||rows.size!==pages.length)return reject(new Error('layout_worker_incomplete：版面任务未完整返回'))
+            resolve()
+          })
+          child.stdin.end(JSON.stringify({pages,path,pdf}))
+        })
+        return pages.map(n=>rows.get(n))
+      }finally{await rm(dir,{recursive:true,force:true})}
+    })
+  }
+}
+
 /** JSON-lines transport around existing local engines; recognition stays in their own packages. */
 export class LocalOcrClient {
   constructor() { this.context = videoContext(); this.pending = new Map(); this.sequence = 0; this.state = 'idle' }

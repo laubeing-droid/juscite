@@ -23,7 +23,7 @@
  * @module @juscite/dsh-workspace/extract
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { fork } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -66,8 +66,10 @@ export function revisionKey(buffer) {
  * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
  * @returns {Promise<{ kind: 'document'|'pageText'|'pageItems', payload: object }>}
  */
-async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000 } = {}) {
+async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000, type='parse' } = {}) {
   const workerError = (code, message) => Object.assign(new Error(message), { code })
+  signal?.throwIfAborted()
+  const requestId = randomUUID()
   const child = fork(doc-workerWorkerPath, [], {
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     windowsHide: true,
@@ -78,13 +80,13 @@ async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000 } = {}
     let timedOut = false
     const kill = () => {
       if (child.exitCode !== null || child.signalCode !== null) return
-      try { child.kill() } catch {}
+      if(!child.kill()&&child.exitCode===null&&child.signalCode===null)reject(workerError('extract_worker_stop_failed','子进程结束未确认'))
     }
     const timer = setTimeout(() => {
       timedOut = true
       kill()
     }, timeoutMs)
-    signal?.addEventListener('abort', () => kill(), { once: true })
+    signal?.addEventListener('abort', kill, { once: true })
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk) => {
       stderr += chunk
@@ -95,9 +97,9 @@ async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000 } = {}
       reject(workerError('extract_worker_unavailable', `解析 worker 无法启动：${error.message}`))
     })
     child.on('message', (message) => {
+      if (message?.id !== requestId || timedOut || signal?.aborted) return
       clearTimeout(timer)
       signal?.removeEventListener('abort', kill)
-      if (message?.id !== 1) return
       kill()
       if (message.ok) {
         resolve(message.result)
@@ -107,6 +109,7 @@ async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000 } = {}
         `解析 worker 失败（${message.error?.code ?? 'UNKNOWN_ERROR'}）：${message.error?.message ?? '未知原因'}`))
     })
     child.on('close', (code, signalName) => {
+      signal?.removeEventListener('abort', kill)
       clearTimeout(timer)
       if (signal?.aborted) {
         reject(signal.reason ?? workerError('extract_cancelled', '解析已取消，子进程已退出'))
@@ -117,7 +120,7 @@ async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000 } = {}
           `解析 worker 提前退出（code=${code}${signalName ? ` signal=${signalName}` : ''}${stderr ? `：${stderr.trim().slice(-400)}` : ''}）`))
       }
     })
-    child.send({ id: 1, type: 'parse', params: { filePath } })
+    child.send({ id: requestId, type, params: { filePath } })
     if (signal?.aborted) kill()
   })
 }
@@ -268,9 +271,11 @@ async function extractPdfDetailed(buffer, options) {
         if (row && typeof row.text === 'string' && row.text.trim() !== '') {
           // OCR 结果替换文本层投影（隐藏层文字不重复计数）
           page.text = row.text
+          if (row.layout) page.layout = row.layout
           coverage[pageNumber - 1].source = 'ocr'
         } else {
           coverage[pageNumber - 1].source = 'missing'
+          if (row?.error) coverage[pageNumber - 1].error = row.error
           needsOcr = true
         }
       }
@@ -312,6 +317,7 @@ async function extractWithWorker(buffer, extension, options) {
     if (extension === '.doc') throw workerError
     if (options.signal?.aborted) throw options.signal.reason ?? workerError
     // 坏件/加密是文件本身的问题，worker 已报具体 entry 错误（K0066），不降级掩盖
+    if (['extract_worker_timeout','extract_worker_died'].includes(workerError.code)) throw workerError
     if (workerError.code === 'extract_worker_CORRUPTED_FILE' || workerError.code === 'extract_worker_PASSWORD_PROTECTED') throw workerError
     try {
       const fallback = await extractFile(buffer, `source${extension}`)
@@ -326,12 +332,23 @@ async function extractWithWorker(buffer, extension, options) {
 }
 
 /** worker payload → detailed 返回体（sheets 透传、docx 脚注补抽、b1 类型映射）. */
+export async function structuredPath(filePath,signal,type='parse'){
+  const extension=extname(filePath).toLowerCase()
+  if(!['parse','extractPages','extractPagesWithItems'].includes(type)||type!=='parse'&&extension!=='.pdf')throw Error('解析模式不支持')
+  const result=await rundoc-workerWorker(filePath,{signal,type,timeoutMs:extension==='.pdf'?300000:90000})
+  if(result.payload?.error)throw Object.assign(Error('页面抽取失败：'+result.payload.error),{code:'extract_worker_'+result.payload.error})
+  if(type!=='parse')return result.payload
+  const detailed=workerPayloadToDetailed(result.payload,extension)
+  if(!detailed.text.trim()&&!detailed.needs_ocr)throw Error('没有可核对正文')
+  return detailed
+}
+
 function workerPayloadToDetailed(payload, extension, buffer) {
   const metadata = payload.metadata ?? {}
   const kind = workerKind(payload, extension)
   const sheets = Array.isArray(metadata.sheets)
     ? metadata.sheets.map((sheet) => ({
-      name: sheet.name,
+      name: sheet.name,range:sheet.range,rowStart:sheet.rowStart,colStart:sheet.colStart,
       rows: Array.isArray(sheet.rows) ? sheet.rows : [],
       merges: Array.isArray(sheet.merges) ? sheet.merges : [],
       cells: Array.isArray(sheet.cells) ? sheet.cells : undefined,
@@ -341,14 +358,21 @@ function workerPayloadToDetailed(payload, extension, buffer) {
       rowsTruncated: sheet.rowsTruncated === true,
     }))
     : []
-  const truncated = metadata.rowsTruncated === true
+  const warnings=metadata.warnings||[]
+  const truncated=metadata.rowsTruncated===true||warnings.some(w=>w.code==='TRUNCATED')
+  const contentBlocks=(metadata.blocks||metadata.paragraphs||metadata.lines||[]).map((block,i)=>({
+    content:typeof block==='string'?block:block.text,
+    positionRef:{type:block.type||'line',index:block.index??i,charStart:block.charStart,charEnd:block.charEnd,anchor:block.anchor}
+  }))
+  const needs_ocr=extension==='.pptx'&&metadata.slidesWithText<metadata.slideCount
   return {
     kind,
     text: String(payload.content ?? ''),
     encoding: extension === '.txt' || extension === '.md' || extension === '.markdown' || extension === '.csv' ? 'utf-8' : undefined,
     pages: [],
     sheets,
-    footnotes: extension === '.docx' ? docxFootnotes(buffer) : [],
+    footnotes: metadata.footnotes ?? (extension === '.docx' ? docxFootnotes(buffer) : []),
+    contentBlocks,metadata,warnings,needs_ocr,
     truncated,
     coverage: [],
   }
@@ -362,7 +386,7 @@ function workerKind(payload, extension) {
 }
 
 /** 从 OOXML 的 word/footnotes.xml 补抽脚注文本（坏 entry 报具体名字，不吞）. */
-function docxFootnotes(buffer) {
+export function docxFootnotes(buffer) {
   const entries = readZip(buffer)
   const footnotes = entries.get('word/footnotes.xml')
   if (footnotes === undefined) return []

@@ -1,4 +1,6 @@
 /** Video is a workspace business plugin. Runtime supplies only the existing HTTP/tool host. */
+import {mediaSettings} from './video/media-settings.js'
+import {audioTypes,imageTypes,processAudio,processImage,testVision} from './video/media-jobs.js'
 import { createLedgerHost } from './video/ledger-host.js'
 import { createVideoComparison } from './video/forensics/comparison.js'
 import { applyReplacementRules } from './video/adapters.js'
@@ -21,7 +23,7 @@ const now = () => new Date().toISOString()
 const json = value => JSON.stringify(value, (_key, item) => item instanceof Map ? Object.fromEntries(item) : item, 2)
 const activeStates = new Set(['running', 'cancelling'])
 
-export function createVideoService({ dataDir, video = {}, authorizeExternal, fetchExternal } = {}) {
+export function createVideoService({ dataDir, video = {}, authorizeExternal, fetchExternal, media } = {}) {
   if (!isAbsolute(dataDir || '')) fail('video_storage_unavailable', '视频存储目录尚未配置', 503)
   const root = join(dataDir, 'video'), jobsDir = join(root, 'jobs'), cacheDir = join(root, 'cache'), active = new Map()
   mkdirSync(jobsDir, { recursive: true }); mkdirSync(cacheDir, { recursive: true })
@@ -30,15 +32,15 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
   const write = task => { const path = join(directory(task.id), 'job.json'); writeFileSync(path + '.tmp', json(task), { mode: 0o600 }); renameSync(path + '.tmp', path) }
   const read = id => { const path = join(directory(id), 'job.json'); if (!existsSync(path)) fail('video_job_not_found', '找不到视频任务', 404); return JSON.parse(readFileSync(path, 'utf8')) }
   const artifactUrl = (id, key) => '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'artifact?id=' + id + '&key=' + key
-  const dto = task => ({ id: task.id, watchOnly:task.watchOnly===true, fileName: task.fileName, status: task.status, createdAt: task.createdAt, updatedAt: task.updatedAt, attempts: task.attempts, progress: task.progress, stages: task.stages, options: task.options, counts: task.counts, error: task.error, message: task.message, candidatesAreLegalFacts: false, sourceUrl: '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'source?id=' + task.id, artifacts: Object.keys(task.artifacts || {}).map(key => ({ key, href: artifactUrl(task.id, key) })) })
+  const dto = task => ({ id: task.id, kind:task.kind||'video', watchOnly:task.watchOnly===true, fileName: task.fileName, status: task.status, createdAt: task.createdAt, updatedAt: task.updatedAt, attempts: task.attempts, progress: task.progress, stages: task.stages, options: task.options, counts: task.counts, error: task.error, message: task.message, candidatesAreLegalFacts: false, sourceUrl: '/v1/dsh/plugin-api' + VIDEO_PREFIX + 'source?id=' + task.id, artifacts: Object.keys(task.artifacts || {}).map(key => ({ key, href: artifactUrl(task.id, key) })) })
   const environment = () => {
     const value = resolveVideoEnvironment(video)
-    return { ok: true, ffmpeg: value.ffmpeg, ocr: value.ocr, asr: value.asr, vision: value.vision, network: value.network, cloud: { status: authorizeExternal && fetchExternal ? 'owner-connected' : 'unavailable', providers: ['aliyun-funasr', 'xfyun-lfasr'], message: '原阿里百炼与讯飞适配已保留；须配置自有凭证并通过现有出站授权，默认不外发' }, shadowLayout: { status: 'not_run', message: '原版影子布局对拍模型未安装；不影响OCR、视觉结构或语音转写产物' } }
+    return { ok: true, ffmpeg: value.ffmpeg, ocr: value.ocr, layout: value.layout, asr: value.asr, vision: value.vision, network: value.network, cloud: { status: authorizeExternal && fetchExternal ? 'owner-connected' : 'unavailable', providers: ['aliyun-funasr', 'xfyun-lfasr'], message: '原阿里百炼与讯飞适配已保留；须配置自有凭证并通过现有出站授权，默认不外发' }, shadowLayout: { status: 'not_run', message: '原版影子布局对拍模型未安装；不影响OCR、视觉结构或语音转写产物' } }
   }
   const checkSource = task => { const info = statSync(task.sourcePath); if (!info.isFile() || info.size !== task.sourceSize || info.mtimeMs !== task.sourceMtimeMs) fail('video_source_changed', '源视频已修改或替换，请手动重新选择文件建立新任务', 409); return info }
   const addArtifact = (task, key, name, value) => { writeFileSync(join(directory(task.id), name), typeof value === 'string' ? value : json(value), { mode: 0o600 }); task.artifacts[key] = name }
   const contextFor = task => ({ dataDir, config: video, jobId: task.id, allowExternal: task.options.allowExternal, asrProvider: task.options.asrProvider, authorizeExternal, fetchExternal })
-  async function run(task) {
+  async function run(task,snapshot) {
     const controller = new AbortController(), operation = { controller, promise: null }
     active.set(task.id, operation)
     task.status = 'running'; task.error = undefined; task.message = undefined; task.updatedAt = now()
@@ -49,13 +51,54 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
     const audioCache = existsSync(audioPath) ? JSON.parse(readFileSync(audioPath, 'utf8')) : { completed: false, segments: [] }
     const writeAudio = () => { writeFileSync(audioPath + '.tmp', json(audioCache), { mode: 0o600 }); renameSync(audioPath + '.tmp', audioPath) }
     // A new run replaces only failed outputs; source, completed extraction and per-frame cache remain.
-    operation.promise = withVideoContext({ ...contextFor(task), signal: controller.signal, audioCache,
+    operation.promise = withVideoContext({ ...contextFor(task), ...snapshot, signal: controller.signal, audioCache,
       onAudioSegment(segment) { audioCache.segments.push(segment); writeAudio() },
       onAudioComplete(segments) { audioCache.completed = true; audioCache.segments = segments; writeAudio() },
-      log(level, items) { if (level === 'error') task.diagnostic = String(items.at(-1)?.message || items.at(-1)).slice(0, 1200) },
+      log(level) { if (level === 'error') task.diagnostic = '处理阶段出现错误' },
     }, async () => {
       try {
         checkSource(task)
+        const signal=controller.signal
+        if(task.options.visualJudge&&!snapshot?.reviewed)await testVision(signal)
+        signal.throwIfAborted()
+        if(task.kind==='audio'){
+          const digest=await processAudio(task,signal,phase=>{
+            task.stages.transcribing=phase
+            task.progress={phase:'transcribing',title:phase==='uploading'?'正在上传音频':phase==='queued'?'已提交，取消等待不会撤回计费':'正在转写音频'}
+            write(task)
+          })
+          const {audio}=digest
+          addArtifact(task,'digest','digest.json',digest)
+          addArtifact(task,'report','report.md',digest.archiveMarkdown)
+          addArtifact(task,'candidates','candidates.json',{legalFactsDetermined:false,candidates:audio.segments.map((row,i)=>({
+            ...row,id:'audio-'+(i+1),kind:'audio_text',timeMs:row.startMs,reviewStatus:'unverified',source:{jobId:task.id,timeMs:row.startMs}
+          }))})
+          task.stages.transcribing=audio.status
+          task.status=audio.status==='error'?'failed':'completed'
+          if(task.status==='failed')task.error='audio_transcription_failed'
+          task.message=audio.status==='transcribed'?'转写草稿已生成，须人工核对':digest.archiveMarkdown
+          task.progress={phase:'done',percent:100,title:task.message}
+          return
+        }
+        if(task.kind==='image'){
+          task.stages.ocr='running';write(task)
+          let sourcePath=task.sourcePath
+          if(snapshot?.reviewed){
+            const {fileName,bytes}=snapshot.reviewed
+            if(!imageTypes[extname(fileName)]||!bytes.equals(readFileSync(sourcePath)))fail('review_copy_mismatch','请选取审阅通过的同一份脱敏图片')
+            sourcePath=join(workDir,'reviewed'+extname(fileName))
+            writeFileSync(sourcePath,bytes,{mode:0o600})
+            await testVision(signal)
+          }
+          const digest=await processImage({...task,sourcePath},signal)
+          addArtifact(task,'digest','digest.json',digest)
+          addArtifact(task,'report','report.md',digest.text||'未识别到可核对文字')
+          task.stages={ocr:digest.text?'completed':'partial',vision:digest.structure.status}
+          task.status=digest.text&&digest.structure.status!=='unavailable'?'completed':'partial'
+          task.message=digest.text?'请逐框核对原件，结构候选不认定身份或方向':'未识别到可核对文字'
+          task.progress={phase:'done',percent:100,title:task.message}
+          return
+        }
         const result = await digestVideo({ filePath: task.sourcePath, fileName: task.fileName, fileSizeBytes: task.sourceSize, signal: controller.signal, visualJudge: task.options.visualJudge, audioTranscription: task.options.asrProvider !== 'none', workDir, retainWorkDir: true, tempRootDir: workDir, cacheRootDir: cacheDir, ocrLanes: 1,
           privacyNotice: task.options.allowExternal ? '> Juscite 视频提取候选。仅已明确授权且通过出站策略的步骤可使用外部服务；识别结果须对照原件核验。' : '> Juscite 本机视频提取候选：源视频、画面和音轨不外发。识别文字与结构不是法律事实认定，采用前须人工核验。',
           onProgress(progress) {
@@ -85,7 +128,8 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
           if (result.partial) addArtifact(task, 'partial', 'partial.json', result.partial)
         } else { task.status = 'failed'; task.error = result.code || 'video_digest_failed'; task.message = result.message || '视频处理失败，请检查环境后重试' }
       } catch (error) {
-        task.status = controller.signal.aborted ? 'cancelled' : 'failed'; task.error = error.code || 'video_worker_failed'; task.message = error.message
+        task.status = controller.signal.aborted ? 'cancelled' : 'failed'; task.error = error.code || 'video_worker_failed'; task.message = task.options.allowExternal?'外部处理未完成，请核对授权或连接':error.message
+        if(controller.signal.aborted)task.message=task.options.allowExternal?'已停止等待，已提交的云端订单可能仍在处理及计费':'本机任务已停止'
       } finally {
         if (existsSync(join(workDir, 'frames-complete.json'))) { task.stages.extracting = 'completed'; task.artifacts.frames = 'work/frames-complete.json' }
         if (existsSync(audioPath)) task.artifacts.audioProgress = 'audio-progress.json'
@@ -116,47 +160,76 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
         updatedAt:stamp,options:{},stages:{},attempts:[],artifacts:{},progress:{title:'仅本机播放，未提取'}})
       return service.status(id)
     },
-    async start(input) {
+    async start(input,request) {
       if (closed) fail('video_closed', '视频服务已关闭', 503)
       if (active.size) fail('video_worker_busy', '另一个视频正在处理，请先等待完成或停止该任务', 409)
-      if (typeof input?.filePath !== 'string' || !isAbsolute(input.filePath) || !isSupportedVideoExt(extname(input.filePath))) fail('video_file_required', '请手动选择本机支持的视频文件')
+      const kind=input?.kind??'video'
+      const accepts=path=>{
+        const ext=extname(path).toLowerCase()
+        return kind==='audio'?audioTypes[ext]:kind==='image'?imageTypes[ext]:kind==='video'&&isSupportedVideoExt(ext)
+      }
+      if(typeof input?.filePath!=='string'||!isAbsolute(input.filePath)||!accepts(input.filePath))fail('video_file_required','请选择类型匹配的本机文件')
       const sourcePath = realpathSync(input.filePath), info = statSync(sourcePath)
       if (!info.isFile() || info.size > MAX_VIDEO_FILE_SIZE_BYTES) fail('video_file_invalid', '视频不可读取或超过2GB上限')
-      const asrProvider = input.asrProvider || 'local-whisper'
+      if(!accepts(sourcePath)||!info.size)fail('media_type_invalid','文件为空或实际文件类型不匹配')
+      const asrProvider=kind==='image'?'none':input.asrProvider||'local-whisper'
+      if(kind==='audio'&&asrProvider==='none')fail('media_type_invalid','音频任务须选择转写来源')
+      if(kind==='image'&&info.size>12*1024*1024)fail('media_size_invalid','单图不能超过 12 MB')
       if (!['local-whisper', 'none', 'aliyun-funasr', 'xfyun-lfasr'].includes(asrProvider)) fail('video_provider_invalid', '语音服务无效')
       if (!['local-whisper', 'none'].includes(asrProvider) && (!input.allowExternal || !authorizeExternal || !fetchExternal)) fail('video_external_not_authorized', '外部转写尚未获得现有出站策略授权；请使用本机转写', 403)
-      const id = randomBytes(6).toString('hex'), task = { id, owner: 'juscite-workspace-video-v1', sourcePath, sourceSize: info.size, sourceMtimeMs: info.mtimeMs, fileName: basename(sourcePath), createdAt: now(), updatedAt: now(), status: 'pending', progress: { phase: 'probing', percent: 0 }, stages: {}, artifacts: {}, attempts: [], options: { asrProvider, visualJudge: input.visualJudge === true, allowExternal: input.allowExternal === true } }
-      mkdirSync(directory(id)); write(task); await run(task); return service.status(id)
+      const visualJudge=kind!=='audio'&&input.visualJudge===true
+      const cloud=!['local-whisper','none'].includes(asrProvider)
+      const reviewId=kind==='image'&&typeof input.reviewId==='string'?input.reviewId.trim():''
+      const allowExternal=(cloud&&input.allowExternal===true)||visualJudge&&!!reviewId
+      if(visualJudge&&video.vision?.endpoint&&!['localhost','127.0.0.1','[::1]'].includes(new URL(video.vision.endpoint).hostname)&&
+        (kind!=='image'||!reviewId))fail('vision_review_required','请先审阅脱敏副本，视频仅支持本机视觉处理',403)
+      const snapshot=await media?.snapshot(request,{asrProvider,visualJudge,allowExternal,reviewId})
+      if(cloud&&!snapshot)fail('media_keychain_required','缺少配置桥',403)
+      if(closed||active.size)fail('video_worker_busy','当前有任务执行中',409)
+      const id = randomBytes(6).toString('hex'), task = { id, kind, owner: 'juscite-workspace-video-v1', sourcePath, sourceSize: info.size, sourceMtimeMs: info.mtimeMs, fileName: basename(sourcePath), createdAt: now(), updatedAt: now(), status: 'pending', progress: { phase: kind==='audio'?'transcribing':kind==='image'?'ocr':'probing', percent: 0 }, stages: {}, artifacts: {}, attempts: [], options: { asrProvider,visualJudge,allowExternal,reviewId,version:snapshot?.version,durationMs:Number.isSafeInteger(input.durationMs)&&input.durationMs>0?input.durationMs:undefined } }
+      mkdirSync(directory(id)); write(task); await run(task,snapshot); return service.status(id)
     },
-    async retry(id) {
+    async retry(id,request) {
       if (closed) fail('video_closed', '视频服务已关闭', 503)
       if (active.size) fail('video_worker_busy', '请先等待当前视频处理完成或停止', 409)
       const task = read(id)
       if(task.watchOnly)fail('video_watch_only','仅回放模式不启动提取')
-      checkSource(task); await run(task); return service.status(id)
+      if(task.status==='completed'&&task.kind==='audio')return service.status(id)
+      if(task.options.allowExternal&&!task.options.version)fail('media_reauthorize','旧任务须重新选择并授权',403)
+      const snapshot=await media?.snapshot(request,{...task.options,testing:false})
+      if(closed||active.size)fail('video_worker_busy','当前有任务执行中',409)
+      checkSource(task); await run(task,snapshot); return service.status(id)
     },
     async cancel(id) { const operation = active.get(id); if (operation) { operation.controller.abort(); await operation.promise } return service.status(id) },
     artifacts(id) { const task = read(id); return { job: dto(task), artifacts: dto(task).artifacts } },
     artifact(id, key) { const task = read(id), name = task.artifacts[key]; if(key==='comparison') comparison.verified(task); if (!name) fail('video_artifact_not_found', '该产物尚未生成', 404); return { path: join(directory(id), name), fileName: basename(name), type: extname(name) === '.md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' } },
-    source(id) { const task = read(id), info = checkSource(task); return { path: task.sourcePath, fileName: task.fileName, type: videoMimeTypeOf(extname(task.fileName)), size: info.size } },
+    source(id) { const task = read(id), info = checkSource(task); return { path: task.sourcePath, fileName: task.fileName, type: audioTypes[extname(task.fileName).toLowerCase()]||imageTypes[extname(task.fileName).toLowerCase()]||videoMimeTypeOf(extname(task.fileName)), size: info.size } },
     bindSource(input) { const task = read(input.id); if (typeof input.filePath !== 'string' || !isAbsolute(input.filePath)) fail('video_source_required', '请手动重新选择原视频'); const path = realpathSync(input.filePath), normalize = value => process.platform === 'win32' ? value.toLowerCase() : value; if (normalize(path) !== normalize(task.sourcePath)) fail('video_source_mismatch', '所选文件不是该任务的原视频；请选择同一路径下的原件', 409); checkSource(task); return { job: dto(task) } },
-    async frame(id, timeMs) { const task = read(id); checkSource(task); if (!Number.isFinite(timeMs) || timeMs < 0) fail('video_time_invalid', '视频时间无效'); const path = join(directory(id), 'preview-' + Math.round(timeMs) + '.jpg'); if (!existsSync(path)) await withVideoContext(contextFor(task), () => extractFrameAt({ filePath: task.sourcePath, outputPath: path, timeMs })); return { path, type: 'image/jpeg', fileName: 'frame-' + formatTimecode(timeMs).replaceAll(':', '-') + '.jpg' } },
+    async frame(id, timeMs) { const task = read(id); if(task.kind&&task.kind!=='video')fail('video_frame_unsupported','音频或单图不抽取视频帧'); checkSource(task); if (!Number.isFinite(timeMs) || timeMs < 0) fail('video_time_invalid', '视频时间无效'); const path = join(directory(id), 'preview-' + Math.round(timeMs) + '.jpg'); if (!existsSync(path)) await withVideoContext(contextFor(task), () => extractFrameAt({ filePath: task.sourcePath, outputPath: path, timeMs })); return { path, type: 'image/jpeg', fileName: 'frame-' + formatTimecode(timeMs).replaceAll(':', '-') + '.jpg' } },
     async close() { closed = true; for (const operation of active.values()) operation.controller.abort(); await Promise.all([...active.values()].map(operation => operation.promise)) },
   }
   return service
 }
 
 export function registerVideo(ctx, options) {
-  const service = createVideoService(options)
+  const media=mediaSettings({...options,keychain:ctx.keychain})
+  const service = createVideoService({...options,media})
   const ledger=createLedgerHost({dataDir:options.dataDir,videoService:service})
   ctx.effect(()=>()=>ledger.close())
   const {comparison} = service
   const routes = [
     ...ledger.routes,
+    ...media.routes,
+    ['vision/test',['POST'],async request=>{
+      const {allowExternal}=await request.json()
+      const snapshot=await media.snapshot(request,{visualJudge:true,allowExternal,testing:true})
+      return withVideoContext({...snapshot,config:options.video,authorizeExternal:options.authorizeExternal,fetchExternal:options.fetchExternal,allowExternal},
+        async()=>({status:await testVision(request.signal,true)}))
+    }],
     ['watch',['POST'],async request=>service.watch(await request.json())],
     ['environment', ['GET', 'HEAD'], () => service.environment()], ['jobs', ['GET', 'HEAD'], () => service.list()],
-    ['start', ['POST'], async request => service.start(await request.json())], ['status', ['GET', 'HEAD'], request => service.status(new URL(request.url).searchParams.get('id'))],
-    ['cancel', ['POST'], async request => service.cancel((await request.json()).id)], ['retry', ['POST'], async request => service.retry((await request.json()).id)],
+    ['start', ['POST'], async request => service.start(await request.json(),request)], ['status', ['GET', 'HEAD'], request => service.status(new URL(request.url).searchParams.get('id'))],
+    ['cancel', ['POST'], async request => service.cancel((await request.json()).id)], ['retry', ['POST'], async request => service.retry((await request.json()).id,request)],
     ['correct-transcript',['POST'],async request=>{
       const {id,assetId,expectedRevision}=await request.json()
       const raw=JSON.parse(readFileSync(service.artifact(id,'digest').path,'utf8')).audio?.segments
@@ -175,11 +248,12 @@ export function registerVideo(ctx, options) {
     ...comparison.routes,
   ]
   for (const [path, methods, handler] of routes) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods, requestBody: 'buffered', async fetch(request) {
-    try { if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) fail('video_origin_rejected', '请求来源无效', 403); return Response.json({ ok: true, ...await handler(request) }, { headers: { 'cache-control': 'no-store' } }) }
+    try { if(options.access)await media.owner(request); if (request.headers.get('origin') && request.headers.get('origin') !== new URL(request.url).origin) fail('video_origin_rejected', '请求来源无效', 403); return Response.json({ ok: true, ...await handler(request) }, { headers: { 'cache-control': 'no-store' } }) }
     catch (error) { return Response.json({ ok: false, error: error.code || 'video_operation_failed', message: error.message }, { status: error.status || 400 }) }
   } }))
   for (const path of ['artifact', 'source', 'frame']) ctx.effect(() => ctx.connection.fetch.register({ path: VIDEO_PREFIX + path, methods: ['GET', 'HEAD'], requestBody: 'buffered', async fetch(request) {
     try {
+      if(options.access)await media.owner(request)
       const url = new URL(request.url), id = url.searchParams.get('id')
       if (path === 'artifact' && url.searchParams.get('key') === 'comparison') return await comparison.download(id,request.signal)
       const file = path === 'source' ? service.source(id) : path === 'frame' ? await service.frame(id, Number(url.searchParams.get('timeMs'))) : service.artifact(id, url.searchParams.get('key'))

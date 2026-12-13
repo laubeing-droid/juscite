@@ -4201,3 +4201,532 @@ section('P02-W55','催告阶段、收费账单编号与原件隔离',async()=>{
     await rig.close()
   }
 })
+
+section('P02-W17','材料解析、版面回查、音视频与转写授权',async()=>{
+async function mediaProbe(){
+  const {default:assert}=await import('node:assert/strict')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync,existsSync,readdirSync,mkdirSync}=await import('node:fs')
+  const {execFileSync}=await import('node:child_process')
+  const {setTimeout:sleep}=await import('node:timers/promises')
+  const {resolveVideoEnvironment}=await import('../plugins/dsh-engine/workspace/video/context.js')
+  const {createVideoService}=await import('../plugins/dsh-engine/workspace/video.js')
+  const {mediaSettings}=await import('../plugins/dsh-engine/workspace/video/media-settings.js')
+  const {formatTranscriptionTimestamp,transcriptDraft}=await import('../plugins/dsh-engine/workspace/video/aiSendMessageAudio.shared.js')
+  const {extractFileDetailed}=await import('../plugins/dsh-engine/workspace/extract.mjs')
+  const secrets=new Map()
+  let decrypted=0,outbound=0,browser
+  const keychain={has:async key=>secrets.has(key),get:async key=>{decrypted++;return secrets.get(key)||null},
+    set:async(key,value)=>secrets.set(key,value),delete:async key=>secrets.delete(key)}
+  const {createRequire}=await import("node:module")
+  const {sendJson}=await import('../runtime/dist/server/http-server.js')
+  const evidence=[]
+  let readsOwner=0
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',keychain,assertOutbound(){outbound++;throw Error('test-offline')},
+    extra(req,res,url){
+      if(!url.pathname.endsWith('/juscite-cases/evidence'))return false
+      readsOwner++
+      sendJson(res,200,{evidence:evidence.filter(row=>row.caseId===url.searchParams.get('caseId'))})
+      return true
+    }})
+  try{
+    const api=(action,body)=>rig.api('/video/'+action,body)
+    const status=()=>api('transcription/status')
+    const save=fields=>api('transcription/saveCredential',fields)
+    const xf='xfyun-lfasr',ali='aliyun-funasr'
+    const before=decrypted
+    assert.equal((await status()).provider,'local-whisper')
+    await save({provider:xf,appId:'synthetic-app',apiSecret:'synthetic-secret'})
+    await save({provider:xf,appId:'changed-app'})
+    assert.equal((await status()).configured[xf],true)
+    assert.equal(decrypted,before)
+    assert.ok([...secrets.keys()].every(key=>key.startsWith('plugins.juscite.bridge.juscite-workspace.media.')))
+    assert.ok([...secrets.values()].includes('synthetic-secret'))
+    assert.ok(!JSON.stringify(await status()).includes('synthetic-secret'))
+    await api('transcription/setProvider',{provider:xf})
+    await rig.reopen()
+    assert.equal((await status()).provider,xf)
+    await save({provider:xf,appId:''})
+    assert.equal((await status()).configured[xf],false)
+    await api('transcription/clearCredential',{provider:xf})
+    assert.equal(secrets.size,0)
+    await api('transcription/setProvider',{provider:'local-whisper'})
+    console.log('PASS keychain presence, patch, clear, restart')
+    const env=resolveVideoEnvironment()
+    const ff=(...args)=>execFileSync(env.ffmpegPath,['-loglevel','error','-y',...args],{windowsHide:true,cwd:rig.root,timeout:30000})
+    const wav=join(rig.root,'test.wav'),mp3=join(rig.root,'test.mp3'),image=join(rig.root,'test.png'),video=join(rig.root,'test.mp4')
+    ff('-f','lavfi','-i','anullsrc=sample_rate=16000:channel_layout=mono','-t','2',wav)
+    ff('-i',wav,mp3)
+    ff('-f','lavfi','-i','color=c=white:s=640x360','-vf',"drawbox=x=10:y=10:w=620:h=250:color=black,drawbox=x=10:y=160:w=620:h=2:color=black,drawbox=x=450:y=170:w=80:h=70:color=red,drawtext=fontfile='C\\:/Windows/Fonts/arial.ttf':text='TEST 2026':fontcolor=black:fontsize=42:x=60:y=50",'-frames:v','1',image)
+    ff('-loop','1','-i',image,'-f','lavfi','-i','sine=frequency=1000:sample_rate=16000','-t','4','-r','3','-pix_fmt','yuv420p','-c:v','mpeg4','-c:a','aac',video)
+    const wait=async(id,get=async id=>(await api('status?id='+id)).job)=>{
+      for(let i=0;i<1200;i++){
+        const job=await get(id)
+        if(!['pending','running','cancelling'].includes(job.status))return job
+        await sleep(250)
+      }
+      assert.fail('media did not finish')
+    }
+    const start=async(kind,filePath,opts={})=>(await api('start',{kind,filePath,...opts})).job
+    assert.equal((await rig.request('/video/start',{kind:'audio',filePath:wav,asrProvider:xf,allowExternal:true})).status,403)
+    const first=await start('audio',wav)
+    assert.equal((await api('cancel',{id:first.id})).job.status,'cancelled')
+    const audio=await wait((await api('retry',{id:first.id})).job.id)
+    assert.equal(audio.status,'completed',JSON.stringify(audio))
+    assert.deepEqual(Object.keys(audio.stages),['transcribing'])
+    assert.equal(audio.stages.transcribing,'silent')
+    assert.equal((await wait((await start('audio',mp3)).id)).status,'completed')
+    const range=await rig.host.connectionFetchResolve('/api/juscite-workspace/video/source').fetch(new Request(rig.base+audio.sourceUrl,{headers:{range:'bytes=0-5'}}))
+    assert.equal(range.status,206);assert.equal((await range.arrayBuffer()).byteLength,6)
+    assert.equal(formatTranscriptionTimestamp(3671000),'01:01:11')
+    assert.match(transcriptDraft('A',{provider:'local-whisper',segments:[]}),/静音/)
+    assert.match(transcriptDraft('A',{provider:xf,status:'error'}),/失败/)
+    console.log('PASS local WAV MP3 cancellation, silence and range')
+    const img=await wait((await start('image',image)).id)
+    assert.equal(img.status,'completed',JSON.stringify(img))
+    const artifact=id=>api('artifact?id='+id+'&key=digest')
+    const digest=await artifact(img.id)
+    assert.ok(digest.original.positionedLines.some(v=>v.box.width>0&&v.text.includes('2026')))
+    assert.equal(digest.structure.status,'disabled')
+    const movie=await start('video',video)
+    const checkpoint=join(process.env.JUSCITE_DATA_DIR,'video','jobs',movie.id,'work','frames-complete.json')
+    for(let i=0;i<600&&!existsSync(checkpoint);i++)await sleep(50)
+    assert.ok(existsSync(checkpoint))
+    const {statSync}=await import('node:fs')
+    const framesTime=statSync(checkpoint).mtimeMs
+    assert.equal((await api('cancel',{id:movie.id})).job.status,'cancelled')
+    const retried=await wait((await api('retry',{id:movie.id})).job.id)
+    assert.ok(['partial','completed'].includes(retried.status),JSON.stringify(retried))
+    assert.equal(statSync(checkpoint).mtimeMs,framesTime)
+    const replay=await artifact(movie.id)
+    assert.ok(replay.frameCount>0&&replay.ledger&&replay.archiveMarkdown&&replay.mergedLines.length)
+    assert.ok(['silent','transcribed'].includes(replay.audio.status),replay.audio.status)
+    assert.equal(outbound,0)
+    console.log('PASS image OCR and video ledger, audio, OCR, Markdown, retry')
+    const {default:XLSX}=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-worker/xlsx/xlsx.js')
+    const {default:Zip}=await import('../plugins/dsh-engine/workspace/vendor/doc-worker-worker/adm-zip/adm-zip.js')
+    const {structuredPath}=await import('../plugins/dsh-engine/workspace/extract.mjs')
+    const book=XLSX.utils.book_new()
+    for(const name of ['One','Two'])XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([[name,null,'col3']]),name)
+    for(const type of ['xls','xlsx']){
+      const value=await extractFileDetailed(XLSX.write(book,{bookType:type,type:'buffer'}),'sheet.'+type)
+      assert.equal(value.sheets.length,2)
+      assert.equal(value.sheets[1].rows[0][2],'col3')
+    }
+    const doc=Buffer.alloc(4096),table=Buffer.alloc(4096),body='合成正文\r',note='测试脚注\r'
+    doc.writeUInt16LE(0xa5ec,0);doc.writeUInt16LE(0xc1,2);doc.writeUInt32LE(1024,24)
+    doc.writeUInt32LE(body.length,76);doc.writeUInt32LE(note.length,80);doc.write(body+note,1024,'utf16le')
+    table[0]=2;table.writeUInt32LE(16,1);table.writeUInt32LE((body+note).length,9);table.writeUInt32LE(1024,15)
+    const cfb=XLSX.CFB.utils.cfb_new()
+    XLSX.CFB.utils.cfb_add(cfb,'WordDocument',doc);XLSX.CFB.utils.cfb_add(cfb,'0Table',table)
+    const legacy=XLSX.CFB.write(cfb,{type:'buffer'})
+    const foot=await extractFileDetailed(legacy,'legacy.doc')
+    assert.match(foot.text,/合成正文/);assert.deepEqual(foot.footnotes,['测试脚注'])
+    const zip=files=>{
+      const archive=new Zip()
+      for(const [path,text] of Object.entries(files))archive.addFile(path,Buffer.from(text))
+      return archive.toBuffer()
+    }
+    const presentation=zip({
+      'ppt/presentation.xml':'<p:presentation xmlns:p="urn:p" xmlns:r="urn:r"><p:sldIdLst><p:sldId r:id="b"/><p:sldId r:id="a"/></p:sldIdLst></p:presentation>',
+      'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/></Relationships>',
+      'ppt/slides/slide1.xml':'<a:t>后页</a:t>','ppt/slides/slide2.xml':'<a:t>首页</a:t>','ppt/notesSlides/notesSlide2.xml':'<a:t>首注</a:t>'})
+    const deck=await extractFileDetailed(presentation,'slides.pptx')
+    assert.match(deck.text,/首页[\s\S]*首注[\s\S]*后页/);assert.equal(deck.contentBlocks[1].positionRef.anchor.slideNumber,1)
+    const blank=await extractFileDetailed(zip({'ppt/slides/slide1.xml':'<p:pic><a:blip/></p:pic>'}),'image.pptx')
+    assert.ok(blank.needs_ocr)
+    const html=Buffer.from('<html><body>正文<script>throw Error("bad")</script></body></html>')
+    assert.equal((await extractFileDetailed(html,'doc.html')).text,'正文')
+    const epub=zip({'META-INF/container.xml':'<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+      'book.opf':'<package><manifest><item href="a.xhtml" id="a" media-type="application/xhtml+xml"/><item href="b.xhtml" id="b" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>',
+      'a.xhtml':'<p>尾章</p>','b.xhtml':'<p>首章</p>'})
+    assert.match((await extractFileDetailed(epub,'book.epub')).text,/首章[\s\S]*尾章/)
+    await assert.rejects(extractFileDetailed(Buffer.from('bad'),'bad.doc'))
+    await assert.rejects(extractFileDetailed(Buffer.from('bad'),'bad.pptx'))
+    await assert.rejects(extractFileDetailed(legacy,'timeout.doc',{timeoutMs:1}),{code:'extract_worker_timeout'})
+    console.log('PASS multi-sheet, legacy DOC footnote, reordered PPTX and notes, image-only slide, EPUB, HTML, malformed, timeout')
+    const officeDoc=zip({
+      '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+      '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+      'word/document.xml':'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>合成甲</w:t></w:r></w:p></w:body></w:document>',
+      'word/footnotes.xml':'<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>脚注甲</w:t></w:r></w:p></w:footnote></w:footnotes>'})
+    assert.deepEqual((await extractFileDetailed(officeDoc,'test.docx')).footnotes,['脚注甲'])
+    await assert.rejects(extractFileDetailed(zip({'word/document.xml':'<w:document><broken>'}),'damaged.docx'),{code:'extract_worker_CORRUPTED_FILE'})
+    const {default:childProcess}=await import('node:child_process')
+    const {syncBuiltinESMExports}=await import('node:module')
+    const fork=childProcess.fork
+    let killed
+    try{
+      childProcess.fork=(file,...args)=>{
+        const child=fork(file,...args)
+        if(String(file).endsWith('documentWorker.js')){killed=child;child.once('spawn',()=>child.kill())}
+        return child
+      }
+      syncBuiltinESMExports()
+      await assert.rejects(extractFileDetailed(legacy,'exit.doc'),{code:'extract_worker_died'})
+      assert.ok(killed.killed)
+    }finally{childProcess.fork=fork;syncBuiltinESMExports()}
+    const {handleRuntimeKeychainRequest,isRuntimeKeychainRequest}=await import('../shell-source/src/main/keychain-bridge.ts')
+    const probe={jusciteKeychain:1,id:'key-presence',op:'has',name:'runtime.plugins.synthetic.media'}
+    assert.ok(isRuntimeKeychainRequest(probe))
+    const reply=await handleRuntimeKeychainRequest(probe,{has:key=>key===probe.name,get:()=>assert.fail('decryption forbidden')})
+    assert.deepEqual(reply,{jusciteKeychain:1,id:'key-presence',ok:true,present:true})
+    console.log('PASS DOCX footnotes, process exit, shell presence without decryption')
+    const {knowledgeClientRoutes}=await import('../plugins/dsh-engine/knowledge/client-api.mjs')
+    const routes=knowledgeClientRoutes({cfg:{dataDir:rig.root}})
+    const query=async(path,body)=>{
+      const url='/api/juscite-knowledge'+path
+      const response=await routes.find(r=>r.path===url).fetch(new Request(rig.base+url,{method:'POST',body:JSON.stringify(body)}))
+      return response.json()
+    }
+    const folder=join(process.env.JUSCITE_EVIDENCE_ROOT,'cases','sample','evidence')
+    mkdirSync(folder,{recursive:true})
+    for(const id of ['a','b']){
+      const bytes=Buffer.from(id==='a'?'<p>'+'LONG '.repeat(280000)+'</p>':'<p>独立材料</p>')
+      const fileName=id+'.html'
+      writeFileSync(join(folder,fileName),bytes)
+      evidence.push({id,caseId:'sample',fileName,name:'同名.html',size:bytes.length})
+    }
+    const params={requestId:crypto.randomUUID(),materialId:'a',caseId:'sample'}
+    const active=query('/extract',params)
+    for(let i=0;i<200&&!readsOwner;i++)await sleep(5)
+    const second=query('/extract',{...params,requestId:crypto.randomUUID(),materialId:'b'})
+    assert.equal((await query('/extract/cancel',{...params,caseId:'other'})).ok,false)
+    const stopped=await query('/extract/cancel',params)
+    assert.equal(stopped.status,'cancelled',JSON.stringify(stopped))
+    const cancelled=await active
+    assert.equal(cancelled.ok,false);assert.match(cancelled.error,/取消/)
+    const other=await second
+    assert.equal(other.result.text,'独立材料')
+    const retry=await query('/extract',{...params,materialId:'b'})
+    assert.equal(retry.result.text,'独立材料')
+    assert.equal((await query('/extract',{...params,caseId:'other'})).ok,false)
+    console.log('PASS knowledge/workspace structured, scoped cancellation and retry')
+    const {createServer}=await import('node:http')
+    const {withVideoContext}=await import('../plugins/dsh-engine/workspace/video/context.js')
+    const {testVision}=await import('../plugins/dsh-engine/workspace/video/media-jobs.js')
+    const {parseFrameChatFile}=await import('../plugins/dsh-engine/workspace/video/main/services/vision/frameVision.js')
+    const localRoot=join(rig.root,'offline')
+    mkdirSync(join(localRoot,'video'),{recursive:true})
+    let forbidden=false
+    const access={authorizeRequest:async()=>forbidden?{ok:true,enabled:true,authenticated:true,localOwner:false}:{ok:true,enabled:false}}
+    const settings=mediaSettings({dataDir:localRoot,access,keychain})
+    const change=(name,body)=>settings.routes.find(([id])=>id.endsWith('/'+name))[2](new Request('http://127.0.0.1',{method:'POST',body:JSON.stringify(body)}))
+    forbidden=true
+    await assert.rejects(change('saveCredential',{provider:ali,apiKey:'invalid'}),{status:403});forbidden=false
+    let which,uploads,orders,reads,bad=false,hold=false,release
+    async function mock(url,init){
+      const target=new URL(url)
+      if(target.pathname==='/v2/api/upload'){
+        assert.ok(target.searchParams.get('signa'))
+        assert.equal(target.searchParams.get('fileName'),'audio.wav')
+        const bytes=await new Response(init.body).arrayBuffer()
+        assert.equal(bytes.byteLength,readFileSync(wav).length)
+        uploads++;orders++;return Response.json({code:'000000',content:{orderId:'xf1'}})
+      }
+      if(target.pathname==='/v2/api/getResult'){
+        reads++
+        if(hold)await new Promise(resolve=>{release=resolve})
+        const lattice=[0,3700000].map(time=>({json_1best:JSON.stringify({st:{bg:String(time),ed:String(time+500),rt:[{ws:[{cw:[{w:'合成文字'}]}]}]}})}))
+        return Response.json({code:'000000',content:{orderInfo:{orderId:'xf1',status:4},orderResult:JSON.stringify({lattice})}})
+      }
+      if(target.pathname.endsWith('/uploads')){
+        if(bad)return new Response('synthetic-secret',{status:403})
+        return Response.json({data:{upload_host:'https://oss.aliyuncs.com/upload',upload_dir:'tmp',policy:'test',signature:'test',oss_access_key_id:'test'}})
+      }
+      if(target.hostname==='oss.aliyuncs.com'){
+        const bytes=Buffer.from(await new Response(init.body).arrayBuffer())
+        assert.ok(bytes.includes(readFileSync(wav)))
+        uploads++;return new Response('ok')
+      }
+      if(target.pathname.endsWith('/transcription')){
+        assert.equal(JSON.parse(init.body).model,'fun-asr')
+        orders++;return Response.json({output:{task_id:'a1'}})
+      }
+      if(target.pathname.endsWith('/tasks/a1')){
+        reads++
+        return Response.json({output:{task_status:'SUCCEEDED',results:[{status:'OK',transcription_url:'https://oss-result.aliyuncs.com/ok'}]}})
+      }
+      if(target.pathname==='/ok')return Response.json({transcripts:[{text:'合成测试',sentences:[{text:'合成',begin_time:0,end_time:150},{text:'测试',begin_time:3600000,end_time:3600300}]}]})
+      throw Error('unexpected provider request')
+    }
+    const service=()=>createVideoService({dataDir:localRoot,media:settings,authorizeExternal:({provider})=>assert.match(provider,/\.aliyuncs\.com$|^raasr\.xfyun\.cn$/),fetchExternal:mock})
+    let cloud=service()
+    for(which of [ali,xf]){
+      uploads=orders=reads=0
+      await change('setProvider',{provider:which})
+      await change('saveCredential',{provider:which,...(which===xf?{apiSecret:'synthetic-secret',appId:'synth'}:{apiKey:'synthetic-secret'})})
+      const payload={filePath:wav,kind:'audio',asrProvider:which,allowExternal:true}
+      await assert.rejects(cloud.start({...payload,allowExternal:false}),{status:403})
+      const done=id=>wait(id,async id=>cloud.status(id).job)
+      if(which===ali){
+        bad=true
+        const failed=await done((await cloud.start(payload)).job.id)
+        assert.equal(failed.status,'failed');assert.equal(uploads,0)
+        bad=false
+      }
+      hold=which===xf
+      const source=(await cloud.start(payload)).job
+      if(hold){
+        for(let i=0;i<200&&!release;i++)await sleep(10)
+        assert.ok(release)
+        const cancelled=await cloud.cancel(source.id)
+        assert.equal(cancelled.job.status,'cancelled');assert.match(cancelled.job.message,/计费/)
+        hold=false;release()
+        await sleep(50)
+        await cloud.retry(source.id)
+      }
+      const result=await done(source.id)
+      assert.equal(result.status,'completed',JSON.stringify(result))
+      const transcript=JSON.parse(readFileSync(cloud.artifact(source.id,'digest').path,'utf8'))
+      assert.equal(transcript.audio.segments.length,2)
+      assert.match(transcript.archiveMarkdown,/01:0/)
+      assert.equal(uploads,1);assert.equal(orders,1);assert.ok(reads)
+      await cloud.close()
+      cloud=service()
+      assert.equal((await done((await cloud.start(payload)).job.id)).status,'completed')
+      assert.equal(uploads,1);assert.equal(orders,1)
+      console.log('PASS cloud',which,'submitted once; persisted cache')
+    }
+    await cloud.close()
+    for(const file of readdirSync(localRoot,{recursive:true}))if(/\.(json|order|log)$/.test(file))assert.doesNotMatch(readFileSync(join(localRoot,file),'utf8'),/synthetic-secret|apiSecret|apiKey/)
+    let calls=0
+    const server=createServer(async(req,res)=>{
+      const chunks=[];for await(const data of req)chunks.push(data)
+      calls++
+      if(req.url==='/no'){res.writeHead(422);res.end();return}
+      const probe=JSON.parse(Buffer.concat(chunks)).messages.length===1
+      res.end(JSON.stringify({choices:[{message:{content:probe?'黑色':'{"scene_type":"document","blocks":[{"kind":"table","text":"不能代替原文"}]}'}}]}))
+    })
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+    try{
+      const capabilities=new Map()
+      const vision=async(path,action)=>{
+        const config={vision:{endpoint:'http://127.0.0.1:'+server.address().port+path,model:'same'}}
+        const state=await mediaSettings({dataDir:localRoot,keychain,access,video:config}).snapshot(null,{visualJudge:true})
+        return withVideoContext({...state,capabilities,config},action)
+      }
+      const signal=new AbortController().signal
+      assert.equal((await vision('/ok',()=>parseFrameChatFile(image,{signal}))).ok,false)
+      assert.equal(calls,0)
+      assert.equal(await vision('/no',()=>testVision(signal)),'rejected')
+      assert.equal(await vision('/no',()=>testVision(signal)),'rejected');assert.equal(calls,1)
+      assert.equal(await vision('/ok',()=>testVision(signal)),'accepted')
+      assert.equal((await vision('/ok',()=>parseFrameChatFile(image,{signal}))).ok,true)
+      assert.equal(calls,3)
+      console.log('PASS synthetic vision probe, endpoint rejection isolation, no implicit uploads')
+    }finally{server.closeAllConnections();server.close()}
+    {
+const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{activeThreadId:'thread-media',attachTranscript:async(...args)=>{window.attached=args},onNavigateApplication:(p,v)=>{window.clicked=[p,v];return true}}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   browser=await chromium.launch({headless:true,executablePath})
+
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles()
+       if(rows.length)for(const [name,path] of [['docs','index.js'],['knowledge','knowledge-client.js']]){
+         rows.push({plugin:'@juscite/dsh-'+name,file:join(rig.repo,'plugins/dsh-engine',name,'client',path)})
+       }
+       return rows.map(row=>({plugin:row.plugin,code:readFileSync(row.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const simulated=service()
+     const saved=simulated.list().jobs.find(job=>job.kind==='audio'&&job.status==='completed')
+     await page.route('**/video/jobs',r=>r.fulfill({json:simulated.list()}))
+     await page.route('**/video/artifact?*',r=>{
+       const params=new URL(r.request().url()).searchParams
+       return r.fulfill({contentType:'application/json',body:readFileSync(simulated.artifact(params.get('id'),params.get('key')).path,'utf8')})
+     })
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(3)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(3),first)
+     await legacy()
+
+     await page.getByText('转写凭据和视觉测试',{exact:true}).click()
+     await page.getByText(/讯飞标准版 · 未配置/).waitFor()
+     await page.getByText('选择转写片段附入当前会话',{exact:true}).click()
+     const options=page.locator('details').filter({hasText:'选择转写片段附入当前会话'}).getByRole('checkbox')
+     assert.equal(await options.count(),2)
+     await options.nth(0).click();await options.nth(1).click()
+     await page.getByRole('button',{name:'附入当前会话',exact:true}).click()
+     const captured=await page.evaluate(()=>window.attached)
+     assert.deepEqual(captured.slice(0,3),['thread-media',saved.id,[0,1]])
+     assert.match(captured[3],/须人工核对/);assert.match(captured[3],/01:01:40/)
+     assert.deepEqual(errors,[])
+     await simulated.close()
+     console.log('PASS workspace factory, selected transcript segments and active thread')
+
+    }
+  }finally{await browser?.close();await rig.close()}
+}
+
+async function layoutProbe(){
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {readFileSync,writeFileSync,mkdirSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {execFileSync}=await import('node:child_process')
+  const {layoutInstalled}=await import('../plugins/dsh-engine/workspace/video/context.js')
+  const {layoutRecognizer}=await import('../plugins/dsh-engine/workspace/video/worker-client.js')
+  const {extractFileDetailed}=await import('../plugins/dsh-engine/workspace/extract.mjs')
+  const saved=process.env.JUSCITE_LAYOUT_HOME
+  try{
+    delete process.env.JUSCITE_LAYOUT_HOME
+    assert.equal(layoutInstalled(),false)
+    await assert.rejects(layoutRecognizer(Buffer.alloc(1))([1]),/layout_not_configured/)
+    if(!process.env.JUSCITE_PROBE_LAYOUT_HOME)throw Error('NOT_RUN P02-W17 需要独立的 JUSCITE_PROBE_LAYOUT_HOME')
+    process.env.JUSCITE_LAYOUT_HOME=process.env.JUSCITE_PROBE_LAYOUT_HOME
+    assert.equal(layoutInstalled(),true)
+    const caseId='layout17'
+    const rig=await absorbRig({plugins:['workspace'],domain:'workspace',extra(req,res,url){
+      if(url.pathname!=='/v1/dsh/plugin-api/api/juscite-cases/workbench/case')return false
+      res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({ok:true,case:{id:caseId}}));return true
+    }})
+    const old=process.env.JUSCITE_CASES_DB
+    try{
+     const {api}=rig
+     const root=join(rig.root,'case')
+     mkdirSync(root)
+     process.env.JUSCITE_CASES_DB=join(rig.root,'cases17.db')
+     const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+     db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+     db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成',root)
+     db.close()
+     const source=join(root,'sample.pdf')
+     execFileSync(process.env.JUSCITE_OFFICE_PYTHON,['-I','-B','-c',`
+import sys
+from PIL import Image, ImageFont, ImageDraw
+from reportlab.pdfgen.canvas import Canvas
+img=Image.new('RGB',(640,760),'white')
+d=ImageDraw.Draw(img)
+d.text((70,40),'SAMPLE 2026','black',font=ImageFont.truetype('arialbd.ttf',44))
+font=ImageFont.truetype('arial.ttf',34)
+for x in [50,315,590]:
+    d.line((x,190,x,520),'black',3)
+for y in [190,300,410,520]:
+    d.line((50,y,590,y),'black',3)
+for i,(a,b) in enumerate([('Month','Total'),('January','20'),('February','35')]):
+    d.text((75,225+i*110),a,'black',font=font)
+    d.text((338,225+i*110),b,'black',font=font)
+pdf=Canvas(sys.argv[1],pagesize=(640,760))
+pdf.drawInlineImage(img,0,0)
+pdf.showPage()
+pdf.showPage()
+pdf.drawString(56,620,'Digital reference 314159')
+pdf.save()
+`,source],{windowsHide:true})
+     const mixed=await extractFileDetailed(readFileSync(source),'sample.pdf',{recognizePages:async pages=>{
+       assert.deepEqual(pages,[1,2])
+       return [{page:1,text:'scan',layout:{pageIndex:0}},{page:2,text:'',error:'layout_empty_page'}]
+     }})
+     assert.equal(mixed.pages[0].layout.pageIndex,0)
+     assert.equal(mixed.coverage[1].error,'layout_empty_page')
+     assert.match(mixed.pages[2].text,/314159/)
+     await api('/materials/refresh',{caseId})
+     const start=()=>api('/materials/jobs',{caseId,paths:[source]})
+     const status=async id=>(await api('/materials/job?id='+id)).job
+     const first=(await start()).job
+     assert.equal(first.generation,'ppstructure-v3.6.0')
+     await new Promise(r=>setTimeout(r,1500))
+     await api('/materials/cancel',{id:first.id})
+     const stopped=await status(first.id)
+     console.log('stop',stopped.status,stopped.items[0].error)
+     assert.equal(stopped.status,'cancelled')
+     const {job}=await start()
+     let done
+     for(let i=0;i<840;i++){
+       done=await status(job.id)
+       if(!['queued','running'].includes(done.status))break
+       await new Promise(r=>setTimeout(r,750))
+     }
+     const item=done.items[0]
+     console.log('layout',done.status,done.stages,item.pages,item.error,done.error)
+     assert.equal(item.status,'partial')
+     assert.equal(item.pages[0].layoutAvailable,true)
+     assert.equal(item.pages[1].error,'layout_empty_page')
+     assert.equal(item.pages.length,3)
+     assert.equal(item.pages[2].source,'text-layer')
+     const fields={caseId,document:item.materialId,revision:item.revision,page:1,layoutJob:job.id}
+     const read=()=>api('/materials/source-page',fields)
+     const {layout}=await read()
+     assert.equal(layout.pageIndex,0)
+     assert.deepEqual([layout.width,layout.height],[1280,1520])
+     assert(layout.blocks.every((b,i)=>b.blockId&&b.bbox.length===4&&b.readingOrder===i+1))
+     assert.ok(layout.preview.length>512)
+     const table=layout.blocks.find(b=>b.label==='table')
+     assert.equal(table.cells.length,6)
+     assert.match(table.tableHtml,/January/)
+     assert.ok(layout.words.some(w=>w.text==='January'&&w.recScore>0))
+     await rig.reopen()
+     assert.deepEqual((await read()).layout,layout)
+     writeFileSync(source,'changed')
+     assert.equal((await rig.request('/materials/source-page',fields)).status,409)
+     console.log('PASS staged real layout job, cancelled retry, one blank page, original link, restart, stale revision')
+    }finally{
+     if(old===undefined)delete process.env.JUSCITE_CASES_DB
+     else process.env.JUSCITE_CASES_DB=old
+     await rig.close()
+    }
+  }finally{
+    if(saved===undefined)delete process.env.JUSCITE_LAYOUT_HOME
+    else process.env.JUSCITE_LAYOUT_HOME=saved
+  }
+}
+  await mediaProbe()
+  await layoutProbe()
+})

@@ -17,7 +17,7 @@
  *     - backend/src/lib/privateIp.ts 与 backend/src/lib/mcp/client.ts 的
  *       validateRemoteMcpUrl / guardedFetch / guardedAgent（连接级校验每跳
  *       复核并实际使用校验返回的标准化 URL）——闭包内联，undici 用本包
- *       vendored 树（vendor/web-reader/node_modules/undici，同源配对防版本
+ *       vendored 树（vendor/web-reader/reader.cjs，同源配对防版本
  *       drift）。
  *   改了什么：宿主适配——SSE write 帧由字符串改对象（宿主转发事件）；搜索
  *   工具名 web_search → web_research（provider 面的 web_search 留给
@@ -298,9 +298,8 @@ export const isBlockedDestinationError = (error) =>
 // ---------------------------------------------------------------------------
 
 /** vendored undici（vendor/web-reader/SOURCE.md）：fetch 与 Agent 同源配对。 */
-const { fetch: undiciFetch, Agent } = await import(
-  new URL('./vendor/web-reader/node_modules/undici/index.js', import.meta.url).href
-)
+import reader from './vendor/web-reader/reader.cjs'
+const { fetch: undiciFetch, Agent, parseHTML, Defuddle } = reader
 
 function canonicalHostname(url) {
   return url.hostname.toLowerCase()
@@ -463,10 +462,6 @@ async function readCapped(response, maxBytes) {
 }
 
 async function htmlToMarkdown(html, url) {
-  const [{ parseHTML }, { Defuddle }] = await Promise.all([
-    import(new URL('./vendor/web-reader/node_modules/linkedom/esm/index.js', import.meta.url).href),
-    import(new URL('./vendor/web-reader/node_modules/defuddle/dist/node.js', import.meta.url).href),
-  ])
   const { document } = parseHTML(html)
   const page = await Defuddle(document, url, { markdown: true })
   return { title: page.title?.trim() || null, text: page.content ?? '' }

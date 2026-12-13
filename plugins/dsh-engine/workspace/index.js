@@ -39,7 +39,7 @@ import { registerWorkspaceCommandTools } from './commands.js'
 import {mountWorkspaceGovernance} from './confirmations.js'
 import { createSelectedMaterials, registerPresentTool } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
-import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
+import { structuredPath, extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
 import { mountProfileRoutes, importLegacyProfile, readProfessionalProfile, saveProfessionalProfile } from './profile.js'
@@ -62,6 +62,8 @@ import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
+import { layoutInstalled } from './video/context.js'
+import { layoutRecognizer } from './video/worker-client.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
 import { createResearchService, createResearchJobs, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
@@ -795,7 +797,7 @@ export function apply(ctx, config = {}) {
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })
   registerComplianceTool(ctx, complianceService, { dataDir, defineTool })
-  const materialVideo = registerVideo(ctx, { dataDir, defineTool, video: config.video,
+  const materialVideo = registerVideo(ctx, { dataDir, defineTool, access, privacyService, video: config.video,
     authorizeExternal: ({ provider }) => ctx.connection.assertOutbound(provider),
     async fetchExternal(url, init) {
       ctx.connection.assertOutbound(new URL(url).hostname)
@@ -827,6 +829,7 @@ export function apply(ctx, config = {}) {
     sampler,
     extractDetailed: extractFileDetailed,
     ocrRunner: (bytes, options = {}) => {
+      if (options.layout) return layoutRecognizer(bytes, options)
       if (options.extension && IMAGE_OCR_EXTENSIONS.has(options.extension)) {
         return async () => {
           const value = await recognizeImageDocument(bytes, { signal: options.signal }, options.extension)
@@ -1489,8 +1492,56 @@ export function apply(ctx, config = {}) {
     const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
     return json({ ok: true, ...await searchWorkspace(found.root, url.searchParams.get('q') ?? '', url.searchParams.get('limit')) })
   })
+  const parsing=new Map()
+  ctx.effect(()=>()=>{for(const row of parsing.values())row.controller.abort()})
+  async function parseOwner(request,caseId,requestId){
+    if(!/^[A-Za-z0-9_-]{1,128}$/.test(caseId||'')||!/^[A-Za-z0-9_-]{8,100}$/.test(requestId||''))throw workspaceError('请选择案件与解析任务',400)
+    const auth=await access.authorizeRequest(request)
+    if(!auth.ok||!auth.authenticated&&(auth.enabled!==false||process.env.JUSCITE_TEAM_MODE==='1'))throw workspaceError('请先登录',403)
+    return JSON.stringify([auth.principalId??'personal',caseId,requestId])
+  }
+  apiRoute('/extract/cancel',['POST'],async request=>{
+    const {caseId,requestId}=await request.json()
+    const row=parsing.get(await parseOwner(request,caseId,requestId))
+    if(!row)throw workspaceError('没有可取消的本案解析任务',404)
+    row.controller.abort()
+    await row.finished
+    return json({ok:true,requestId,status:'cancelled'})
+  })
   apiRoute('/extract', ['GET', 'HEAD'], async (request) => {
     const url = new URL(request.url)
+    if(url.searchParams.get('mode')==='structured'){
+      const {caseId,requestId,materialId,operation}=Object.fromEntries(url.searchParams)
+      const key=await parseOwner(request,caseId,requestId)
+      if(parsing.has(key))throw workspaceError('任务编号正在使用',409)
+      const controller=new AbortController()
+      const signal=AbortSignal.any([controller.signal,request.signal])
+      const {promise:finished,resolve:end}=Promise.withResolvers()
+      parsing.set(key,{controller,finished})
+      try{
+        const check=async()=>{
+          const result=await loopback('/v1/dsh/plugin-api/api/juscite-cases/evidence?caseId='+encodeURIComponent(caseId),{requestHeaders:request.headers,signal})
+          const row=result.evidence?.find(r=>r.caseId===caseId&&r.id===materialId)
+          if(!row?.fileName||basename(row.fileName)!==row.fileName)throw workspaceError('本案材料不可用',404)
+          return row
+        }
+        const evidence=await check()
+        const root=process.env.JUSCITE_EVIDENCE_ROOT||(process.env.JUSCITE_EVIDENCE_DB?
+          join(dirname(process.env.JUSCITE_EVIDENCE_DB),'juscite.evidence.board'):join(dataDir,'modules','juscite.evidence.board'))
+        const target=resolveInside(root,join('cases',caseId,'evidence',evidence.fileName))
+        const before=await stat(target)
+        if(!before.isFile()||before.size!==evidence.size||before.size>20*1024*1024)throw workspaceError('原件已变化或超过 20 MB',409)
+        const result=await structuredPath(target,signal,operation)
+        const current=await check(),after=await stat(target)
+        signal.throwIfAborted()
+        if(current.fileName!==evidence.fileName||current.sha256!==evidence.sha256||before.mtimeMs!==after.mtimeMs||before.size!==after.size)
+          throw workspaceError('材料已变化，请重新读取',409)
+        return json({ok:true,requestId,caseId,materialId,result})
+      }catch(error){
+        if(signal.aborted)return json({ok:false,code:'extract_cancelled',error:'本次解析已取消',requestId},409)
+        return json({ok:false,code:error.code||'extract_failed',requestId,error:error.message},error.workspaceStatus||400)
+      }finally{parsing.delete(key);end()}
+    }
     const found = readWorkspacePath(url.searchParams.get('caseId') ?? url.searchParams.get('case_id') ?? '')
     const target = resolveInside(found.root, url.searchParams.get('path') ?? '')
     if (!existsSync(target)) throw workspaceError(`文件不存在: ${url.searchParams.get('path')}`, 404)
@@ -1721,7 +1772,8 @@ export function apply(ctx, config = {}) {
   apiRoute('/materials/jobs', ['GET', 'HEAD', 'POST'], materialRoute(async (request) => {
     if (request.method === 'POST') {
       const body = (await request.json()) ?? {}
-      const result = await materialJobs.submit({ caseId: body.caseId ?? body.case_id, paths: body.paths, configVersion: body.configVersion })
+      const result = await materialJobs.submit({ caseId: body.caseId ?? body.case_id, paths: body.paths,
+        configVersion: body.configVersion ?? (process.env.JUSCITE_LAYOUT_HOME ? 'ppstructure-v3.6.0' : undefined) })
       return json({ ok: true, reused: result.reused === true, job: result.job })
     }
     const url = new URL(request.url)
@@ -1740,11 +1792,18 @@ export function apply(ctx, config = {}) {
     if (owner.case?.id !== body.caseId) throw workspaceError('案件归属不符', 403)
     request.signal.throwIfAborted()
     const found = readWorkspacePath(owner.case.id)
+    let original
     const value = materialJobs.readSourcePage({ ...body, caseId: found.caseId }, (root, path) => {
       if (realpathSync(root) !== realpathSync(found.root)) throw workspaceError('材料登记目录与案卷目录不一致', 409)
-      return resolveInside(found.root, path)
+      original = resolveInside(found.root, path)
+      return original
     }, request.signal)
     request.signal.throwIfAborted()
+    if (body.action === 'recognize-layout') {
+      if (!layoutInstalled()) throw workspaceError('请先安装独立的本机版面识别环境', 503)
+      const submission = await materialJobs.submit({ caseId: found.caseId, paths: [original], configVersion: 'ppstructure-v3.6.0' })
+      return json({ok:true, ...submission})
+    }
     return json({ ok: true, ...value })
   }))
   apiRoute('/materials/retry', ['POST'], materialRoute(async (request) => {

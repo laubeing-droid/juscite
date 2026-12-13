@@ -32,13 +32,15 @@ const MAX_FRAME_FILE_BYTES = 12 * 1024 * 1024;
  * 已被端点拒绝图片的模型名：记住后同进程内不再尝试。
  * 换模型（settings 里改启用项）会自动失效。
  */
-let rejectedModelName = null;
+import {videoContext} from '../../../context.js';
 /**
  * 调用前先问一句能不能调：不能就用退化路径（文字全留、方向留 null）。
  * 判定本体在 `visionGate.shared.ts`（纯函数可直测）；这里只做取值转发。
  */
 export function checkFrameChatParseAvailable() {
-    return evaluateVisionGate(getEnabledLlmConfig(), rejectedModelName);
+    const config=getEnabledLlmConfig();
+    const {capabilities,visionKey}=videoContext();
+    return evaluateVisionGate(config,capabilities?.get(visionKey)==='rejected'?config?.modelName:null);
 }
 /**
  * 判定「端点拒绝图片」：与 AI 助手同口径——API 的拒绝才是最终真相，
@@ -172,6 +174,7 @@ export async function parseFrameChatFile(framePath, options = {}) {
         if (scaled.mime)
             mime = scaled.mime;
     }
+    if (options.signal?.aborted) return {ok:false, reason:'任务已取消'};
     const dataUrl = `data:${mime};base64,${payload.toString('base64')}`;
     const controller = new AbortController();
     const timeoutMs = options.timeoutMs ?? FRAME_VISION_TIMEOUT_MS;
@@ -193,6 +196,7 @@ export async function parseFrameChatFile(framePath, options = {}) {
                 ]
             })
         ], { signal: controller.signal });
+        controller.signal.throwIfAborted();
         return normalizeFrameSceneOutput(extractJsonObject(textOfResponse(response.content)));
     }
     catch (err) {
@@ -201,8 +205,8 @@ export async function parseFrameChatFile(framePath, options = {}) {
         if (controller.signal.aborted)
             return { ok: false, reason: '单帧解析超时' };
         if (isVisionRejection(err)) {
-            const config = getEnabledLlmConfig();
-            rejectedModelName = config?.modelName ?? null;
+            const {capabilities,visionKey}=videoContext();
+            capabilities?.set(visionKey,'rejected');
             return { ok: false, reason: '当前模型不接受图片输入', unavailable: true };
         }
         return { ok: false, reason: err instanceof Error ? err.message : '模型调用失败' };

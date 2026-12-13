@@ -1,3 +1,4 @@
+// doc-worker文档worker-Node接线实证/documentWorker.js · P02-W17 DOCX 脚注在子进程读取。
 "use strict";
 const path = require("node:path");
 const documentWorkerProtocol = require("./chunks/documentWorkerProtocol-Bqp8CA2L.js");
@@ -47,7 +48,12 @@ class DocumentWorkerServer {
    * @throws ParseError 文件不存在 / 类型不在本进程职责内 / 读取或解析失败
    */
   async parse(filePath) {
-    return documentWorkerProtocol.toDocumentWorkerPayload(await this.parseDocument(filePath));
+    const doc=await this.parseDocument(filePath);
+    if(doc.extension==='.docx'){
+      const {docxFootnotes}=await import('../../extract.mjs');
+      doc.metadata.footnotes=docxFootnotes(await require('node:fs/promises').readFile(filePath));
+    }
+    return documentWorkerProtocol.toDocumentWorkerPayload(doc);
   }
   /**
    * 逐页抽取文本（OCR 前判断文本质量用）。

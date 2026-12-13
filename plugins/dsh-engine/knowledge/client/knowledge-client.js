@@ -626,6 +626,46 @@ function KnowledgeApp({ navigationTarget } = {}) {
   var error = errState[0], setError = errState[1];
   var uploadState = useState(null);
   var uploading = uploadState[0], setUploading = uploadState[1];
+  const [source, setSource] = useState({ caseId: "", materialId: "" }), [preview, setPreview] = useState(null);
+  const [reading, setReading] = useState(false), readingRef = useRef(null);
+  async function readStructured() {
+    const request = { ...source, requestId: crypto.randomUUID() };
+    readingRef.current = request;
+    setReading(true);
+    setPreview(null);
+    try {
+      const result = await api("/extract", request);
+      if (readingRef.current === request) setPreview(result.result);
+    } catch (error2) {
+      if (readingRef.current === request) setPreview({ error: error2.message });
+    } finally {
+      if (readingRef.current === request) {
+        readingRef.current = null;
+        setReading(false);
+      }
+    }
+  }
+  async function cancelStructured() {
+    const request = readingRef.current;
+    if (!request) return;
+    try {
+      await api("/extract/cancel", request);
+      if (readingRef.current === request) {
+        readingRef.current = null;
+        setReading(false);
+        setPreview({ error: "\u672C\u6B21\u89E3\u6790\u5DF2\u53D6\u6D88" });
+      }
+    } catch (error2) {
+      if (readingRef.current === request) setPreview({ error: error2.message });
+    }
+  }
+  useEffect(() => () => {
+    if (readingRef.current) {
+      const request = readingRef.current;
+      readingRef.current = null;
+      api("/extract/cancel", request).catch(() => console.warn("\u89E3\u6790\u5DF2\u7ED3\u675F\u6216\u53D6\u6D88\u672A\u786E\u8BA4"));
+    }
+  }, []);
   var uploadMsgState = useState("");
   var uploadMsg = uploadMsgState[0], setUploadMsg = uploadMsgState[1];
   var distillState = useState("");
@@ -1148,6 +1188,27 @@ function KnowledgeApp({ navigationTarget } = {}) {
       directory: "true",
       style: { display: "none" }
     }),
+    h(
+      "details",
+      null,
+      h("summary", null, "\u9884\u8BFB\u672C\u6848\u5DF2\u767B\u8BB0\u6750\u6599"),
+      ["caseId", "materialId"].map((key) => h(
+        "label",
+        { key },
+        key === "caseId" ? "\u6848\u4EF6\u7F16\u53F7" : "\u6750\u6599\u7F16\u53F7",
+        h("input", { value: source[key], disabled: reading, onChange: (e) => {
+          setPreview(null);
+          setSource({ ...source, [key]: e.target.value });
+        } })
+      )),
+      h("button", { disabled: !source.caseId || !source.materialId, onClick: reading ? cancelStructured : readStructured }, reading ? "\u53D6\u6D88\u89E3\u6790" : "\u89E3\u6790\u9884\u89C8"),
+      preview && h(
+        "div",
+        null,
+        preview.error || [preview.truncated ? "\u5DF2\u622A\u65AD" : "", preview.needs_ocr ? "\u9700\u8865\u5145 OCR" : "", ...(preview.warnings || []).map((w) => w.message)].join(" "),
+        h("pre", { style: { maxHeight: 240, overflow: "auto", whiteSpace: "pre-wrap" } }, preview.text)
+      )
+    ),
     uploading ? h(
       "div",
       { "data-kb-upload-status": "", style: { fontSize: 11, color: C.muted } },

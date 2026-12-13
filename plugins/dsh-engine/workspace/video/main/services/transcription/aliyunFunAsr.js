@@ -1,3 +1,4 @@
+// P02-W17 · doc-worker v1.3.7 main/services/transcription/aliyunFunAsr.js — persist and resume task id after acceptance.
 /**
  * 阿里云百炼 Fun-ASR provider 客户端（spec-音频转写云端ASR · 厂商 B）。
  *
@@ -304,28 +305,31 @@ export function createAliyunFunAsrProvider(deps) {
         return `oss://${key}`;
     }
     /** 异步任务提交 + 轮询 + 结果下载（长音频通道） */
-    async function transcribeByTask(apiKey, fileUrl, input) {
-        // 提交前复查（评审 M-1）：OSS 直传完成后若已取消，任务不得提交厂商（未提交零费用红线）。
-        // 提交请求本身为原子点不带 signal：中断会造成「费用可能已产生但任务 ID/结果不可得」的不可知态；
-        // 提交成功后 onPhase('queued') 置位 submitted，服务层即保证不再 abort。
-        assertNotAborted(input.signal);
-        const submitJson = asRecord(await asJson(await request('/services/audio/asr/transcription', apiKey, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-DashScope-Async': 'enable',
-                // oss:// 临时引用需显式开启厂商侧解析
-                'X-DashScope-OssResourceResolve': 'enable'
-            },
-            body: JSON.stringify({
-                model: 'fun-asr',
-                input: { file_urls: [fileUrl] },
-                parameters: buildAliyunTaskParameters()
-            })
-        }), '提交转写任务失败'));
-        const taskId = readString(asRecord(submitJson.output), 'task_id');
+    async function transcribeByTask(apiKey, fileUrl, input, taskId) {
         if (!taskId) {
-            throw new TranscriptionError('failed', '提交转写任务失败（响应缺少 task_id）');
+            // 提交前复查（评审 M-1）：OSS 直传完成后若已取消，任务不得提交厂商（未提交零费用红线）。
+            // 提交请求本身为原子点不带 signal：中断会造成「费用可能已产生但任务 ID/结果不可得」的不可知态；
+            // 提交成功后 onPhase('queued') 置位 submitted，服务层即保证不再 abort。
+            assertNotAborted(input.signal);
+            const submitJson = asRecord(await asJson(await request('/services/audio/asr/transcription', apiKey, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-DashScope-Async': 'enable',
+                    // oss:// 临时引用需显式开启厂商侧解析
+                    'X-DashScope-OssResourceResolve': 'enable'
+                },
+                body: JSON.stringify({
+                    model: 'fun-asr',
+                    input: { file_urls: [fileUrl] },
+                    parameters: buildAliyunTaskParameters()
+                })
+            }), '提交转写任务失败'));
+            taskId = readString(asRecord(submitJson.output), 'task_id');
+            if (!taskId) {
+                throw new TranscriptionError('failed', '提交转写任务失败（响应缺少 task_id）');
+            }
+            deps.submitted?.(taskId);
         }
         input.onPhase?.('queued');
         const deadline = Date.now() + config.pollTimeoutMs;
@@ -474,6 +478,8 @@ export function createAliyunFunAsrProvider(deps) {
             // 说话人分离是产品红线，而只有 fun-asr（filetrans）的 parameters 里有
             // diarization_enabled；fun-asr-flash 的官方参数表没有该字段，不能当主路径。
             try {
+                const pending = deps.pending?.();
+                if (pending) return await transcribeByTask(apiKey, null, input, pending);
                 const fileUrl = await uploadViaVendorPolicy(apiKey, { filePath: input.filePath, byteLength: input.fileSizeBytes, outFileName }, input.signal);
                 return await transcribeByTask(apiKey, fileUrl, input);
             }

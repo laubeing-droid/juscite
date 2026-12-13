@@ -1183,6 +1183,7 @@ import { Recording } from './voice/audio.ts'
     return value
   }
   function MaterialPagePanel({source}) {
+    const button=(label,onClick,props)=>h('button',{type:'button',className:'juscite-home-button',onClick,...props},label)
     const [jobs,setJobs] = useState([]), [selected,setSelected] = useState([])
     const [config,setConfig] = useState(null), [parser,setParser] = useState('')
     const [notice,setNotice] = useState(''), [busy,setBusy] = useState(false)
@@ -1257,6 +1258,44 @@ import { Recording } from './voice/audio.ts'
               h('pre',null,row.text),row.table&&h('p',null,row.table.rows+' 行 · '+row.table.columns+' 列'),h('pre',null,row.card))))))
       }))
   }
+  function LayoutPages({job,item,reload}){
+    const [view,setView]=useState(null),[box,setBox]=useState(null),[pending,setPending]=useState(false),[error,setError]=useState('')
+    const ticket=useRef(0)
+    useEffect(()=>()=>{ticket.current++},[])
+    const run=async(page,recognize=false)=>{
+      const serial=++ticket.current
+      setView(null);setBox(null);setError('');setPending(true)
+      try{
+        const response=await materialJobsRequest('/source-page',{caseId:job.caseId,document:item.materialId,revision:item.revision,page,
+          ...(recognize?{action:'recognize-layout'}:{layoutJob:job.id})})
+        if(serial!==ticket.current)return
+        if(recognize)await reload()
+        else setView(response)
+      }catch(e){if(serial===ticket.current)setError(e.message)}
+      finally{if(serial===ticket.current)setPending(false)}
+    }
+    const pages=(item.pages??[]).filter(p=>p.source!=='text-layer')
+    if(!pages.length)return null
+    const layout=view?.layout
+    return h('div',{style:{marginBlock:8}},
+      h('strong',null,item.name),
+      job.generation!=='ppstructure-v3.6.0'&&h('button',{type:'button',className:'juscite-home-button',disabled:pending,
+        onClick:()=>run(pages[0].page,true)},'用本机版面识别重读扫描页'),
+      pages.map(p=>p.layoutAvailable?h('button',{key:p.page,type:'button',className:'juscite-home-button',disabled:pending,
+        onClick:()=>run(p.page)},'核对第 '+p.page+' 页版面'):p.error&&h('p',{key:p.page},'第 '+p.page+' 页 · '+p.error)),
+      error&&h('p',{role:'alert'},error),
+      layout&&h('section',{'aria-label':'核对版面'},
+        h('p',null,'第 '+view.page+' 页 · '+layout.width+' × '+layout.height+' · 机器识别，待核对原件'),
+        h('div',{style:{display:'grid',gridTemplateColumns:'minmax(0, 3fr) minmax(0, 2fr)',gap:12}},
+          h('svg',{viewBox:'0 0 '+layout.width+' '+layout.height,style:{width:'100%',maxHeight:520}},
+            h('image',{href:'data:image/jpeg;base64,'+layout.preview,width:layout.width,height:layout.height}),
+            box&&h('rect',{x:box[0],y:box[1],width:box[2]-box[0],height:box[3]-box[1],stroke:'#b53c00',strokeWidth:3,fill:'#ffb90033'})),
+          h('div',{style:{maxHeight:520,overflow:'auto'}},layout.blocks.map(block=>
+            h('div',{key:block.blockId},h('button',{type:'button',className:'juscite-home-button',onClick:()=>setBox(block.bbox)},
+              block.readingOrder+' · '+block.label+' · '+(block.recScore==null?'无识别分数':Math.round(block.recScore*100)+'%')),
+              block.cells?block.cells.map((b,i)=>h('button',{type:'button',key:i,onClick:()=>setBox(b)},'单元格 '+(i+1))):h('p',null,block.text))))),
+        h('button',{type:'button',onClick:()=>setView(null)},'收起版面')))
+  }
   function MaterialJobsPanel() {
     const [jobs, setJobs] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
     const reload = async () => { const value = await materialJobsRequest('/jobs'); setJobs(value.jobs.slice(0, 5)); return value }
@@ -1281,6 +1320,7 @@ import { Recording } from './voice/audio.ts'
               job.counts?.materials ? h('span', { style: { marginLeft: 8, color: 'var(--ds-text-muted)' }, 'data-material-counts': '' }, '完成 ' + (job.counts.done || 0) + '/' + job.counts.materials) : null,
               job.attempt > 1 ? h('span', { style: { marginLeft: 8, color: 'var(--ds-text-muted)' } }, '第 ' + job.attempt + ' 轮') : null),
             h('small', { style: { display: 'block', color: 'var(--ds-text-muted)' } }, stageText(job)),
+            job.stages?.publish==='completed'&&job.items?.map(item=>h(LayoutPages,{key:job.id+':'+job.attempt+':'+item.materialId+':'+item.revision,job,item,reload})),
             job.error && h('p', { role: 'alert', style: { margin: '4px 0', color: 'var(--ds-danger)' }, 'data-material-job-error': '' }, '[' + (job.error.code || 'error') + '] ' + job.error.message),
             troubleItems(job).map(item => h('p', { key: item.materialId, style: { margin: '4px 0', color: 'var(--ds-danger)' } }, item.name + '：[' + (item.error?.code || item.status) + '] ' + (item.error?.message || '未完成') + (item.missing?.length ? '（缺页 ' + item.missing.join('、') + '）' : ''))),
             ['interrupted', 'partial', 'failed', 'cancelled'].includes(job.status) && h('button', { type: 'button', className: 'juscite-home-button', style: { marginTop: 6 }, 'data-material-retry': '', disabled: busy, onClick: () => act('/retry', { id: job.id }) }, '重试失败段'),

@@ -1,3 +1,4 @@
+// doc-worker v1.3.7 chunks/wordParser-By61taq1.js · P02-W17 retain word-extractor legacy footnotes in metadata.
 "use strict";
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 const module$1 = require("module");
@@ -47,12 +48,13 @@ async function parseWord(filePath) {
   return buildParsedDocument(filePath, fileName, extension, plainResult.value);
 }
 async function parseDocLegacy(filePath, fileName, extension) {
-  let content;
+  let content, footnotes;
   try {
     const WordExtractor = _require("word-extractor");
     const extractor = new WordExtractor();
     const extracted = await extractor.extract(filePath);
     content = extracted.getBody();
+    footnotes = extracted.getFootnotes().split(/\r?\n/).map(value => value.trim()).filter(Boolean);
   } catch (error) {
     if (error instanceof Error && error.message.includes("ENOENT")) {
       throw new documentWorkerProtocol.ParseError("FILE_NOT_FOUND", `文件不存在: ${filePath}`, filePath);
@@ -64,7 +66,9 @@ async function parseDocLegacy(filePath, fileName, extension) {
       error instanceof Error ? error : void 0
     );
   }
-  return buildParsedDocument(filePath, fileName, extension, content);
+  const parsed = buildParsedDocument(filePath, fileName, extension, content);
+  parsed.metadata.footnotes = footnotes;
+  return parsed;
 }
 function buildParsedDocument(filePath, fileName, extension, content) {
   const paragraphs = [];

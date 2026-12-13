@@ -524,6 +524,26 @@ export function verifyQuote(value, quote, candidate = false) {
       var error = errState[0], setError = errState[1];
       var uploadState = useState(null); // {done,total} | null
       var uploading = uploadState[0], setUploading = uploadState[1];
+      const [source,setSource]=useState({caseId:'',materialId:''}),[preview,setPreview]=useState(null)
+      const [reading,setReading]=useState(false),readingRef=useRef(null)
+      async function readStructured(){
+        const request={...source,requestId:crypto.randomUUID()}
+        readingRef.current=request;setReading(true);setPreview(null)
+        try{
+          const result=await api('/extract',request)
+          if(readingRef.current===request)setPreview(result.result)
+        }catch(error){if(readingRef.current===request)setPreview({error:error.message})}
+        finally{if(readingRef.current===request){readingRef.current=null;setReading(false)}}
+      }
+      async function cancelStructured(){
+        const request=readingRef.current
+        if(!request)return
+        try{
+          await api('/extract/cancel',request)
+          if(readingRef.current===request){readingRef.current=null;setReading(false);setPreview({error:'本次解析已取消'})}
+        }catch(error){if(readingRef.current===request)setPreview({error:error.message})}
+      }
+      useEffect(()=>()=>{if(readingRef.current){const request=readingRef.current;readingRef.current=null;api('/extract/cancel',request).catch(()=>console.warn('解析已结束或取消未确认'))}},[])
       var uploadMsgState = useState('');
       var uploadMsg = uploadMsgState[0], setUploadMsg = uploadMsgState[1];
       var distillState = useState(''); // '' | '蒸馏中…' | '蒸馏完成' | '蒸馏失败'
@@ -982,6 +1002,12 @@ export function verifyQuote(value, quote, candidate = false) {
           type: 'file', multiple: true, 'data-kb-upload-folder-input': '',
           webkitdirectory: 'true', directory: 'true', style: { display: 'none' }
         }),
+        h('details',null,h('summary',null,'预读本案已登记材料'),
+          ['caseId','materialId'].map(key=>h('label',{key},key==='caseId'?'案件编号':'材料编号',
+            h('input',{value:source[key],disabled:reading,onChange:e=>{setPreview(null);setSource({...source,[key]:e.target.value})}}))),
+          h('button',{disabled:!source.caseId||!source.materialId,onClick:reading?cancelStructured:readStructured},reading?'取消解析':'解析预览'),
+          preview&&h('div',null,preview.error||[preview.truncated?'已截断':'',preview.needs_ocr?'需补充 OCR':'',...(preview.warnings||[]).map(w=>w.message)].join(' '),
+            h('pre',{style:{maxHeight:240,overflow:'auto',whiteSpace:'pre-wrap'}},preview.text))),
         uploading ? h('div', { 'data-kb-upload-status': '', style: { fontSize: 11, color: C.muted } },
           '上传中 ' + uploading.done + '/' + uploading.total + '…') : null,
         uploadMsg ? h('div', { 'data-kb-upload-skip': '', style: { fontSize: 11, color: C.muted, wordBreak: 'break-all' } }, uploadMsg) : null,

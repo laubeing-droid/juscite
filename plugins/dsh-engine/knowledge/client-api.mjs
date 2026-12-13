@@ -19,6 +19,7 @@
  * @module @juscite/dsh-knowledge/client-api
  */
 
+import { businessRequest } from './materials-owner.mjs';
 import { DEFAULT_WIKI_NAME, KS_SERVICE_ID } from './ks-host.mjs';
 import { runKnowledgePatrol } from './patrol.mjs';
 import { createSearchFeedbackStore } from './search-feedback.mjs';
@@ -373,6 +374,15 @@ export function knowledgeClientRoutes(ks, materials) {
       const wiki_id = await ks.ensureWiki()
       await ks.call('/wiki/raw/write',{team_id:'local',wiki_id,files})
       return json({ok:true,ids,wiki_id,ingested:false})
+    })),
+    route('/extract',guard(async request=>{
+      const {caseId,requestId,materialId}=await readBody(request)
+      const path='/v1/dsh/plugin-api/api/juscite-workspace/extract?'+new URLSearchParams({mode:'structured',caseId,requestId,materialId})
+      return json(await businessRequest(path,undefined,request.headers,request.signal))
+    })),
+    route('/extract/cancel',guard(async request=>{
+      const {caseId,requestId}=await readBody(request)
+      return json(await businessRequest('/v1/dsh/plugin-api/api/juscite-workspace/extract/cancel',{caseId,requestId},request.headers,request.signal))
     })),
     route('/upload', upload),
     route('/search', search),

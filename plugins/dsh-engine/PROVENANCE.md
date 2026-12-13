@@ -3827,3 +3827,18 @@ mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815
 - 仅调研行为，独立实现，无第三方代码、模型、资源、词表或新增依赖入库。doc-worker juscite-doc-worker-261205-v1.3.7/source/out-tests/main 下 services/ai-assistant/graph/{toolAuthorization,agentConfirmationState,agentConfirmationPersistence}.shared.js、services/ai-assistant/{answerEnvelopeService.js,answerEnvelopePersistence.shared.js}、domain/ai-assistant/answerEnvelope.js、ai/middleware/piiSanitizer.js，未确认复制许可（UNKNOWN）。本仓 workspace/selected-materials、confirmations、answer-envelopes、privacy-control 及 client/governance 依现有 DSH、会话与文书接口编写。
 - doc-bridge af35c33（AGPL-3.0-only）仅参考行为，未移植源码。MCP 目录与授权沿用 Juscite runtime 自有 provider、PiToolCatalog、DshPluginHost 与 ApprovalGate。A0664 的外部服务线索仅来自施工单，未访问私有工程，未纳入引擎。两槽并发及文本复核依本仓 privacy 服务接口与自编合成夹具验证。
 - 严格文本复核限已签发文本副本，不代表普通 Pi 回合经过出口复核，不能作为已匿名化的保证。实际引擎及全链复核另验。
+
+### P02-W17 材料解析与媒体（版面模型另列）
+
+A0972/U0036 沿用 P01-W01 的 doc-worker v1.3.7 文档解析闭包，ESM、PPTX、Word 及 Mammoth 1.12.0（BSD-2-Clause）兼容改动详见 workspace/parsing/doc-worker/SOURCE.md。A1297 与 A0989 复用现视频拆解、frameVision 和本机字框，新增按端点、模型、协议与配置代次的图片测试及拒绝记忆。A0990 只参照 doc-worker v1.3.7 out-tests/main/api/ai-assistant/aiSendMessageAudio.shared.js 草稿语义，独立编写时间戳与附件。原 doc-worker 来源无授权声明，不追加宽许可。
+
+A0993 沿用 video/main/services/transcription 的服务内核，保留旧讯飞专线与测试，不将专线当成标准协议。阿里服务按 https://help.aliyun.com/zh/model-studio/fun-asr-recorded-speech-recognition-http-api 及 https://help.aliyun.com/zh/model-studio/get-temporary-file-url 复核，原 aliyunFunAsr.js 补任务编号与恢复。讯飞标准通道按 https://www.xfyun.cn/doc/asr/ifasr_new/API.html 独立接入 v2，使用应用编号与签名密钥。两云仅用本地合成端验证，未连接真实账号或验证计费。凭据经插件命名空间，状态由密钥库存在性查询返回。
+
+
+#### A1291 结构识别及离线挂载修复
+
+本仓按官方 PPStructureV3 3.6.0 的预测接口适配。参考 PaddleOCR-v3.6.0-0006f787 与 https://github.com/PaddlePaddle/PaddleOCR/tree/v3.6.0 （Apache-2.0）。video/layout.lock.json 列出官方 Windows CPython 3.11 GPU wheel、引擎依赖和十个模型来源。未将模型、NVIDIA 库、Python 环境打入本仓，各自使用及分发条件独立。旧 OCR 目录保持不变。
+
+部署需 Windows x64、适用的 NVIDIA 驱动及 uv。仅部署人员显式执行 `py -X utf8 packaging/scripts/prepare-layout.py <不存在的独立目录>` 才联网获取依赖和模型，在进程启动环境设置 `JUSCITE_LAYOUT_HOME` 为该目录绝对路径。运行时按本地模型及包版本检查，预热时核实 GPU。无独立环境则仅沿用原有普通 OCR，显式版面请求返回不可用。每页保留机器结果、原图坐标、表格与图像预览，原件和修订为准，不代表人工核定。
+
+A0995 随同修复。原 web-reader 依赖因 node_modules 忽略规则从干净归档中丢失，改用可离线载入的 Node 26 依赖包，工具、版本、许可证及原料清单见 workspace/vendor/web-reader/{SOURCE.md,LICENSE.txt,dependencies.lock.json}。沿用原受限网络通道。

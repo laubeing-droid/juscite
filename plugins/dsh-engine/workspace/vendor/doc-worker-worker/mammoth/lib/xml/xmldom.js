@@ -1,16 +1,16 @@
-var xmldom = require("@xmldom/xmldom");
-var dom = require("@xmldom/xmldom/lib/dom");
+var xmldom = require("../../../@xmldom/xmldom/lib/index.js");
+var dom = require("../../../@xmldom/xmldom/lib/dom.js");
 
 function parseFromString(string) {
     var error = null;
 
     var domParser = new xmldom.DOMParser({
-        errorHandler: function(level, message) {
+        onError: function(level, message) {
             error = {level: level, message: message};
         }
     });
 
-    var document = domParser.parseFromString(string);
+    var document = domParser.parseFromString(string, 'application/xml');
 
     if (error === null) {
         return document;

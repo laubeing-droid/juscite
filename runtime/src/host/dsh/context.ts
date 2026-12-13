@@ -388,7 +388,7 @@ export class DshPluginContext {
         }, () => `${this.pluginId}.pipeline_stage`);
     }
     if (injected.has('keychain')) {
-      const call = async (op: 'get' | 'set' | 'delete', name: string, value?: string): Promise<string | null | void> => {
+      const call = async (op: 'get' | 'has' | 'set' | 'delete', name: string, value?: string): Promise<string | null | boolean | void> => {
         try {
           this.currentCall(); // reject late calls after the owning tool settled
           if (typeof name !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(name) || name.includes('..')) {
@@ -397,8 +397,12 @@ export class DshPluginContext {
           const bridge = o.services.keychain;
           if (!bridge) throw new DshBridgeError('bridge_unsupported_service', 'host keychain bridge unavailable');
           const key = `plugins.${this.pluginId}.${name}`;
-          let result: string | null | void = undefined;
+          let result: string | null | boolean | void = undefined;
           if (op === 'get') result = await bridge.get(key);
+          else if (op === 'has') {
+            if (!bridge.has) throw new DshBridgeError('bridge_unsupported_service', 'keychain presence unavailable');
+            result = await bridge.has(key);
+          }
           else if (op === 'delete') await bridge.delete(key);
           else {
             if (typeof value !== 'string') throw new DshBridgeError('bridge_bad_decl', 'keychain value must be a string');
@@ -413,6 +417,7 @@ export class DshPluginContext {
         }
       };
       holder.keychain = {
+        has: (name: string) => call('has', name),
         get: (name: string) => call('get', name),
         set: (name: string, value: string) => call('set', name, value),
         delete: (name: string) => call('delete', name),

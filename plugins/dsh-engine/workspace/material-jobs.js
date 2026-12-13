@@ -234,7 +234,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     revision: item.revision ?? '', size: item.size ?? 0, status: item.status,
     route: item.route, encryption: item.encryption, cached: item.cached === true,
     view: item.view ?? 'accepted', extractorVersion: item.extractorVersion ?? '',
-    pages: (item.pages ?? []).map((row) => ({ page: row.page, source: row.source })),
+    pages: (item.pages ?? []).map((row) => ({ page: row.page, source: row.source, ...(row.layout ? { layoutAvailable: true } : {}), ...(row.error ? { error: row.error } : {}) })),
     missing: item.missing ?? [], chars: item.chars ?? 0,
     durationMs: item.durationMs ?? null, error: item.error, attempt: item.attempt ?? 0,
   })
@@ -304,7 +304,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
   }
 
   /* ---------- 逐件执行（超时/取消样板：intake-document.js :47-77） ---------- */
-  async function withItemBudget(signal, fn) {
+  async function withItemBudget(signal, fn, budget = itemTimeoutMs) {
     const controller = new AbortController()
     const propagate = () => controller.abort(signal.reason)
     if (signal.aborted) propagate()
@@ -312,8 +312,8 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
-      controller.abort(Object.assign(new Error(`材料解析超时（每件预算 ${Math.round(itemTimeoutMs / 1000)} 秒），子进程已终止`), { code: 'material_item_timeout', status: 504 }))
-    }, itemTimeoutMs)
+      controller.abort(Object.assign(new Error(`材料解析超时（每件预算 ${Math.round(budget / 1000)} 秒），子进程已终止`), { code: 'material_item_timeout', status: 504 }))
+    }, budget)
     try {
       return await fn(controller.signal, () => timedOut)
     } finally {
@@ -387,8 +387,8 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       for (const row of freshStored?.pages ?? []) {
         if (row.source === 'ocr' && String(row.text ?? '').trim() !== '') {
           const existing = item.pages.find((pageRow) => pageRow.page === row.page)
-          if (existing) { existing.text = row.text; existing.source = 'ocr' }
-          else item.pages.push({ page: row.page, text: row.text, source: 'ocr' })
+          if (existing) Object.assign(existing, row)
+          else item.pages.push(row)
         }
       }
       const seeded = item.pages.filter((row) => row.source === 'ocr' && String(row.text ?? '').trim() !== '').map((row) => row.page)
@@ -407,7 +407,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
     item.missing = missing
     if (item.route?.mode === 'await-ocr' && missing.length > 0) {
       item.status = 'recognizing'
-      const recognize = ocrRunner?.(buffer, { signal, extension: item.extension })
+      const recognize = ocrRunner?.(buffer, { signal, extension: item.extension, layout: job.configVersion === 'ppstructure-v3.6.0' })
       if (typeof recognize !== 'function') {
         item.status = 'partial'
         item.error = { code: 'material_ocr_unavailable', message: '本机 OCR 通道未接线；缺页如实保留，可接线后重试' }
@@ -417,7 +417,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       if (!item.cached) sampler?.begin({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId)
       let recognized
       try {
-        recognized = await withItemBudget(signal, (itemSignal) => recognize(missing, itemSignal))
+        recognized = await withItemBudget(signal, (itemSignal) => recognize(missing, itemSignal), job.limits.perItemBudgetMs)
         if (signal.aborted) throw signal.reason
       } catch (error) {
         if (!item.cached) sampler?.end({ id: job.id, attempt: job.attempt }, 'recognize:' + item.materialId, { accepted: false, kind: 'material-ocr', format: item.extension, terminalStatus: signal.aborted ? 'cancelled' : 'failed' })
@@ -429,8 +429,9 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         const row = byPage.get(pageNumber)
         const text = typeof row?.text === 'string' ? row.text : ''
         const existing = (item.pages ?? []).find((pageRow) => pageRow.page === pageNumber)
-        if (existing) { existing.text = text; existing.source = text.trim() ? 'ocr' : 'missing' }
-        else item.pages.push({ page: pageNumber, text, source: text.trim() ? 'ocr' : 'missing' })
+        const updated = { page: pageNumber, text, source: text.trim() ? 'ocr' : 'missing', layout: row?.layout, error: row?.error }
+        if (existing) Object.assign(existing, updated)
+        else item.pages.push(updated)
         if (text.trim()) acceptedText += 1
       }
       item.missing = (item.pages ?? []).filter((pageRow) => pageRow.source === 'missing').map((pageRow) => pageRow.page)
@@ -647,7 +648,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       const job = {
         id, caseId, signature, configVersion, attempt: 0, createdAt: now(), updatedAt: now(),
         status: 'queued', stages: { scan: 'pending', parse: 'pending', recognize: 'pending', publish: 'pending' },
-        counts: {}, limits: { perItemBudgetMs: itemTimeoutMs, platform: process.platform, scope: 'process/stdio/heap（Windows 无 prlimit 等价，不声明内存上限）' },
+        counts: {}, limits: { perItemBudgetMs: configVersion === 'ppstructure-v3.6.0' ? 600000 : itemTimeoutMs, platform: process.platform, scope: 'process/stdio/heap（Windows 无 prlimit 等价，不声明内存上限）' },
         message: '排队等待执行',
         items: items.map((item) => ({ ...item, jobId: id })),
       }
@@ -690,7 +691,8 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         // 改配置后新配置写新代际 key；旧代际产物保留（不覆盖旧任务已发布结果）
         job.configVersion = nextGeneration
         job.stages.publish = 'pending'
-        for (const item of job.items) item.cacheKey = `${item.materialId}:${item.revision}:${nextGeneration}`
+        job.limits.perItemBudgetMs = nextGeneration === 'ppstructure-v3.6.0' ? 600000 : itemTimeoutMs
+        for (const item of job.items) item.cacheKey = ''
       }
       for (const item of job.items) {
         if (item.status === 'done' && item.cacheKey === `${item.materialId}:${item.revision}:${job.configVersion}`) continue
@@ -845,14 +847,14 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       if(!item)fail('material_source_unavailable','批次或原件版本不可用',409)
       return service.readSourcePage({caseId,document:materialId,revision,page:1},resolvePath,signal,{...item,jobId})
     },
-    readSourcePage({ caseId, document, revision, page }, resolvePath, signal, financeItem) {
+    readSourcePage({ caseId, document, revision, page, layoutJob }, resolvePath, signal, financeItem) {
       if (typeof document !== 'string' || !document || typeof revision !== 'string' || !revision ||
           !Number.isSafeInteger(page) || page < 1) fail('material_source_invalid', '需明确材料、版本与页号', 422)
       const manifest = loadManifest(caseId)
       const registered = Object.hasOwn(manifest.materials, document) && manifest.materials[document]
       if (!registered || registered.revision !== revision) fail('material_source_unavailable', '材料原件无源或已换版', 404)
       const item = listJobs(caseId)
-        .filter(job => job.stages.publish === 'completed')
+        .filter(job => job.stages.publish === 'completed' && (!layoutJob || job.id === layoutJob))
         .flatMap(job => job.items)
         .find(item => item.materialId === document && item.revision === revision)
       const actualPage = item?.pages.find(row => row.page === page)
@@ -877,6 +879,10 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         const parsed=readResult(financeItem)
         const text=parsed?.revision===revision?parsed.text||parsed.pages?.map(p=>p.text).join('\n'):''
         return {name:financeItem.name,bytes,text:text||'',errors:text?[]:['ocr_or_text_unavailable']}
+      }
+      if (layoutJob) {
+        if (!actualPage.layout) fail('layout_page_unavailable', '此页无已完成版面', 404)
+        return { document, revision, page, title: item.name, layout: actualPage.layout }
       }
       const isPdf = item.extension === '.pdf' && bytes.subarray(0, 5).toString('ascii') === '%PDF-'
       return { document, revision, page, title: item.name, source: actualPage.source,

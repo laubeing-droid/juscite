@@ -1,9 +1,10 @@
+// P02-W17 · doc-worker文档worker-Node接线实证 source-esm/main/file-parser/b1/epubParser.shared.test.js · 仅把 ESM 裸导入指向随包 vendor 原件。
 /**
  * B1 EPUB 解析器单测：spine 顺序、章节标题、DRM、缺 container、路径穿越、空章节。
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import AdmZip from 'adm-zip';
+import AdmZip from '../../../../../../vendor/doc-worker-worker/adm-zip/adm-zip.js';
 import { parseEpubBuffer, resolveZipPath } from './epubParser.shared.js';
 import { B1ParseError } from './types.shared.js';
 function buildEpub(files) {

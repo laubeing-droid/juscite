@@ -8,7 +8,7 @@
  *
  * wire 形状（与 runtime 侧 runtime/src/server/keychain-bridge.ts 逐字段对齐，
  * 两个 TS 工程独立、不共享源文件——对账靠两处头注互指）：
- *   请求  { jusciteKeychain: 1, id, op: 'get'|'set'|'delete', name, value? }
+ *   请求  { jusciteKeychain: 1, id, op: 'get'|'has'|'set'|'delete', name, value? }
  *   回包  { jusciteKeychain: 1, id, ok: true,  value?: string | null }
  *       | { jusciteKeychain: 1, id, ok: false, error: string }
  *
@@ -29,20 +29,20 @@ import type { SecretStore } from './secure-store.js';
 export const KEYCHAIN_WIRE_TAG = 1;
 export const KEYCHAIN_KEY_PREFIX = 'runtime.';
 
-const OPS = new Set(['get', 'set', 'delete']);
+const OPS = new Set(['get', 'has', 'set', 'delete']);
 const PRIVACY_PLUGIN_KEY = 'runtime.plugins.juscite.bridge.juscite-workspace.redaction.dataKey.v1';
 const PRIVACY_LEGACY_KEY = 'runtime.redaction.dataKey.v1';
 
 export interface RuntimeKeychainRequest {
   jusciteKeychain: number;
   id: number | string;
-  op: 'get' | 'set' | 'delete';
+  op: 'get' | 'has' | 'set' | 'delete';
   name: string;
   value?: string;
 }
 
 export type RuntimeKeychainReply =
-  | { jusciteKeychain: number; id: number | string; ok: true; value?: string | null }
+  | { jusciteKeychain: number; id: number | string; ok: true; value?: string | null; present?: boolean }
   | { jusciteKeychain: number; id: number | string; ok: false; error: string };
 
 /** wire 形状守门（类型谓词）：tag/op/name/前缀/value 任一不合法即 false。 */
@@ -62,6 +62,7 @@ export async function handleRuntimeKeychainRequest(msg: RuntimeKeychainRequest, 
   // 全名落盘（前缀不剥）：secrets.json 落盘态隔离，见头注。
   const name = msg.name;
   try {
+    if (msg.op === 'has') return { jusciteKeychain: KEYCHAIN_WIRE_TAG, id: msg.id, ok: true, present: secrets.has(name) };
     if (msg.op === 'get') {
       let value = secrets.get(name);
       // #175 exact credential migration only; plugins gain no global key lookup.

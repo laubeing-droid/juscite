@@ -1,3 +1,4 @@
+// P02-W17 · doc-worker文档worker-Node接线实证 source-esm/main/file-parser/b1/pptxParser.shared.js · ESM 导入指向随包 vendor，按关系表重排幻灯片并定位物理页备注。
 /**
  * PPTX 解析（纯函数）：解包 → 按页码读取 slide XML 的 DrawingML 文本 → 备注页。
  *
@@ -8,7 +9,8 @@
  * - 正文为空或明显偏少时追加 LOW_TEXT_CONTENT，由导入层展示「可提取文本量」；
  * - 超过字符上限由构建器统一截断并标记 TRUNCATED。
  */
-import AdmZip from 'adm-zip';
+import {DOMParser} from '../../../../../../vendor/doc-worker-worker/@xmldom/xmldom/lib/index.js';
+import AdmZip from '../../../../../../vendor/doc-worker-worker/adm-zip/adm-zip.js';
 import { B1DocumentBuilder, B1ParseError, B1_DEFAULT_MAX_CHARS } from './types.shared.js';
 import { decodeHtmlEntities } from './htmlText.shared.js';
 import { assertArchiveBudget } from './zipBudget.shared.js';
@@ -56,7 +58,24 @@ function listSlideGroups(zip) {
             xml: entry.getData().toString('utf8')
         });
     }
-    return slides.sort((left, right) => left.slideNumber - right.slideNumber);
+    const presentation = readEntryText(zip, 'ppt/presentation.xml');
+    if (!presentation) return slides.sort((left, right) => left.slideNumber - right.slideNumber);
+    const relations = readEntryText(zip, 'ppt/_rels/presentation.xml.rels');
+    const elements = (xml, name) => Array.from(new DOMParser().parseFromString(xml,'application/xml').getElementsByTagNameNS('*',name));
+    const order = elements(presentation,'sldId');
+    if (!order.length || !relations) throw new B1ParseError('MALFORMED_FILE','PPTX 幻灯片顺序信息缺失');
+    const targets = new Map();
+    for (const node of elements(relations,'Relationship')) {
+        const match = node.getAttribute('Target')?.match(/^(?:\/ppt\/)?slides\/slide(\d+)\.xml$/);
+        if (match && node.getAttribute('TargetMode')!=='External') targets.set(node.getAttribute('Id'),Number(match[1]));
+    }
+    const byNumber = new Map(slides.map(slide=>[slide.slideNumber,slide]));
+    return order.map((node,index)=>{
+        const physical=targets.get(node.getAttribute('r:id'));
+        const slide=byNumber.get(physical);
+        if(!slide)throw new B1ParseError('MALFORMED_FILE','PPTX 页序所引用的页面缺失');
+        return {...slide,physical,slideNumber:index+1};
+    });
 }
 function readEntryText(zip, name) {
     const entry = zip.getEntry(name);
@@ -129,7 +148,7 @@ export function parsePptxBuffer(buffer, fileName = '', maxChars = B1_DEFAULT_MAX
             if (!keepGoing)
                 break;
         }
-        const notesEntry = resolveNotesEntry(zip, slide.slideNumber);
+        const notesEntry = resolveNotesEntry(zip, slide.physical ?? slide.slideNumber);
         if (notesEntry) {
             const notesParagraphs = extractPptxParagraphs(readEntryText(zip, notesEntry) ?? '');
             if (notesParagraphs.length > 0) {

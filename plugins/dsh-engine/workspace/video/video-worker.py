@@ -67,7 +67,11 @@ def asr_worker(model_path, audio_path, start_ms=0):
 
 if __name__ == '__main__':
     try:
-        if sys.argv[1] == 'watermark':
+        if sys.argv[1] == 'layout':
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from layout_reader import layout_worker
+            layout_worker(sys.argv[2])
+        elif sys.argv[1] == 'watermark':
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vendor' / 'watermark'))
             from marked import process
             emit(process(json.load(sys.stdin)))

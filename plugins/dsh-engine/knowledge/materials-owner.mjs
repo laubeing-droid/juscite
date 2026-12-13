@@ -1,5 +1,5 @@
 const ownerError = (code, message, status) => Object.assign(new Error(message), {code, status});
-async function businessRequest(path, body, requestHeaders, signal) {
+export async function businessRequest(path, body, requestHeaders, signal) {
   if (!process.env.JUSCITE_RUNTIME_URL) throw ownerError('dependency_unavailable', '本机业务接口未接通', 503)
   const url = new URL(path, process.env.JUSCITE_RUNTIME_URL)
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw ownerError('dependency_unavailable', '业务请求仅允许本机127.0.0.1', 503)

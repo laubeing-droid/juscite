@@ -33,3 +33,12 @@
 ## 不标宽许可声明
 
 来源无许可文件：本目录全部复制件不标 MIT 或其他宽许可（义务 3）。
+
+### P02-W17 增量
+
+上述零改动描述为 P01-W01 当时状态。source-esm/main/file-parser/b1 内 epubParser.shared.js、pptxParser.shared.js 和两件同名 .test.js 仅把 ESM 裸导入改为指向已随包 vendor/doc-worker-worker 中的 adm-zip 和 @xmldom/xmldom 入口，保留原算法和断言。ESM 不解析 NODE_PATH，干净副本没有未跟踪的 node_modules。授权与原声明不变。
+
+P02-W17 后续验收增量：pptxParser.shared.js 同时采用 presentation 和关系表顺序，备注按物理页提取。chunks/wordParser-By61taq1.js 取旧 DOC 脚注；documentWorker.js 复用 extract.mjs 解 DOCX 脚注。原件来源与许可同上。
+
+P02-W17 干净检出兼容修正：vendor/doc-worker-worker/mammoth 1.12.0（BSD-2-Clause，LICENSE 原文随目录保留）lib/xml/xmldom.js:13 明确传递 application/xml 给已随包 @xmldom/xmldom 0.9.10。未跟踪的嵌套 node_modules 不随 Git 检出，原单参数调用会报 MIME undefined。
+两处 require 显式定位同树已跟踪 0.9.10 入口和 DOM 实现，错误回调键改为 onError，保持警告与错误均抛出的行为。

@@ -393,6 +393,7 @@ export function Workbench(): ReactElement {
   const [runtimeInfo, setRuntimeInfo] = useState<CoreRuntimeInfoJson | null>(null)
   const [runtimeSkills, setRuntimeSkills] = useState<CoreRuntimeSkillJson[]>([])
   const [composerAttachments, setComposerAttachments] = useComposerItems<AttachmentReference>(inputKey)
+  const attachingTranscript = useRef(false)
   const composerAttachmentsRef = useRef<AttachmentReference[]>([])
 
   useEffect(() => {
@@ -488,6 +489,25 @@ export function Workbench(): ReactElement {
           openDraftThread: (id: string) => {
             setApplicationPage(null)
             if (id !== activeThreadId) openThread(id)
+          },
+          attachTranscript: async (thread: string, job: string, ids: number[], text: string) => {
+            const current = () => !!thread && thread === activeThreadId && thread === useChatStore.getState().activeThreadId
+            if (!current() || key !== 'workspace-video' || useChatStore.getState().applicationPage !== key ||
+                !/^[a-f0-9]{12}$/.test(job) || !text.trim() || !ids.length || ids.some(id => !Number.isSafeInteger(id) || id < 0))
+              throw Error('请重新选择当前会话和转写片段')
+            if (attachingTranscript.current || !attachmentUploadEnabled) throw Error('当前会话暂不可附入')
+            const prefix = '转写-' + job + '-'
+            const duplicated = composerAttachments.some(item => item.name?.startsWith(prefix) &&
+              item.name.slice(prefix.length,-4).split('_').some(id => ids.includes(Number(id))))
+            if (duplicated || new Set(ids).size !== ids.length) throw Error('已有片段在当前草稿中')
+            const name = prefix + ids.join('_') + '.txt'
+            if (name.length > 180) throw Error('请分批附入所选片段')
+            attachingTranscript.current = true
+            try {
+              const added = await handlePickAttachments([new File([text],name,{type:'text/plain'})],current)
+              if (!added || !current()) throw Error('附件未能提交或会话已切换')
+              setApplicationPage(null)
+            } finally { attachingTranscript.current = false }
           },
           insertApplicationDraft: (text: string, expectedThreadId?: string) => {
             if (!text.trim() || (expectedThreadId !== undefined &&
@@ -945,7 +965,7 @@ export function Workbench(): ReactElement {
     if (route !== 'chat') setComposerFileReferences([])
   }, [route])
 
-  const handlePickAttachments = async (files: File[]): Promise<void> => {
+  const handlePickAttachments = async (files: File[], currentThread?: () => boolean): Promise<boolean | void> => {
     if (!files.length || !attachmentUploadEnabled) return
     const provider = getProvider()
     if (
@@ -1001,6 +1021,7 @@ export function Workbench(): ReactElement {
         })
       }
       if (uploaded.length > 0) {
+        if (currentThread && !currentThread()) return false
         setComposerAttachments((current) => {
           const byId = new Map(current.map((attachment) => [attachment.id, attachment]))
           for (const attachment of uploaded) {
@@ -1008,6 +1029,7 @@ export function Workbench(): ReactElement {
           }
           return [...byId.values()]
         })
+        return true
       }
     } catch (error) {
       setAttachmentUploadError(error instanceof Error ? error.message : String(error))

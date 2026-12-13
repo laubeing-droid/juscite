@@ -203,7 +203,7 @@ export function mountFinanceFace(db, route, runtimeJson) {
       return fn(q,a)
     })
   }
-  face('invoices',false,invoices.list)
+  face('invoices',false,(q,a)=>invoices.list(q,a))
   face('invoices/export',false,async(q,a)=>{
     // Export also enforces each case's clearance gate; never silently broaden a filtered list.
     const result=invoices.list(q,a,true)

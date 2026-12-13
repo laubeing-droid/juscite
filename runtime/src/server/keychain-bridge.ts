@@ -13,7 +13,7 @@
  *
  * wire 形状（与壳侧 shell-source/src/main/keychain-bridge.ts 逐字段对齐，
  * 两仓 TS 工程独立、不共享源文件——对账靠两处头注互指）：
- *   请求  { jusciteKeychain: 1, id, op: 'get'|'set'|'delete', name, value? }
+ *   请求  { jusciteKeychain: 1, id, op: 'get'|'has'|'set'|'delete', name, value? }
  *   回包  { jusciteKeychain: 1, id, ok: true,  value?: string | null }
  *       | { jusciteKeychain: 1, id, ok: false, error: string }
  * 名字空间：键名必须带 `runtime.` 前缀（壳侧 handler 强制校验并剥除后落
@@ -39,6 +39,7 @@ export const KEYCHAIN_KEY_PREFIX = 'runtime.';
 /** host.keychain 达席形状：三模块缝（M16 get/set、M07 get/set、M14
  * get/set/delete）的结构化超集——一个 face 同时满足三处注入。 */
 export type HostKeychainFace = {
+  has?(name: string): Promise<boolean>;
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;
@@ -49,6 +50,7 @@ interface BridgeReply {
   id: number | string;
   ok: boolean;
   value?: string | null;
+  present?: boolean;
   error?: string;
 }
 
@@ -72,7 +74,7 @@ export function createProcessKeychainBridge(): HostKeychainFace | null {
     record.resolve(msg);
   });
 
-  const call = (op: 'get' | 'set' | 'delete', name: string, value?: string): Promise<BridgeReply> =>
+  const call = (op: 'get' | 'has' | 'set' | 'delete', name: string, value?: string): Promise<BridgeReply> =>
     new Promise<BridgeReply>((resolve, reject) => {
       const id = `kc_${++seq}`;
       if (!proc.connected) {
@@ -94,6 +96,11 @@ export function createProcessKeychainBridge(): HostKeychainFace | null {
     });
 
   return {
+    async has(name: string): Promise<boolean> {
+      const reply = await call('has', KEYCHAIN_KEY_PREFIX + name);
+      if (!reply.ok || typeof reply.present !== 'boolean') throw new Error('host.keychain has unavailable');
+      return reply.present;
+    },
     async get(name: string): Promise<string | null> {
       const reply = await call('get', KEYCHAIN_KEY_PREFIX + name);
       if (!reply.ok) throw new Error(`host.keychain get failed: ${reply.error ?? 'unnamed error'}`);
