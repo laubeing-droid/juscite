@@ -1,6 +1,7 @@
 import React from 'react'
 import {TimelineJob} from './client/src/timeline-job.tsx'
 import {case-ref} from './client/src/casegraph-host.tsx'
+import { ChartDirectory } from './client/src/chart-directory.tsx'
   const h = React.createElement, { useEffect, useRef, useState } = React
   const types = { timeline: '时间线与期间图', relation_graph: '关系图', flowchart: '流程图' }
   const formats = { svg: '矢量图 SVG', html: '离线 HTML', drawio: '可编辑 draw.io', vsdx: '可编辑 Visio', mmd: 'Mermaid 源码', pptx: '可编辑 PowerPoint', trace: '来源索引' }
@@ -23,6 +24,7 @@ import {case-ref} from './client/src/casegraph-host.tsx'
           h('label',{className:'jv-field'},'案件编号',h('input',{name:'caseId',required:true,defaultValue:entered})),
           h('button',{type:'submit'},'打开本案可视化板')),
       h(TimelineJob,{api,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
+      h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))
   }

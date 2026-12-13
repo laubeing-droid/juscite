@@ -3949,3 +3949,9 @@ A1258、A1259、A1261、A1262、A1263、A1323、A1324、A1325 通过 cases/inter
 - A0253 参考 anthropics/diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，litigation-legal/skills/chronology/SKILL.md 第 82–130 行及上下文，Apache-2.0。方法、改动和原许可见 packaging/assets-src/skills/fact_extraction/{SOURCE.md,LICENSE.txt}，投影和 UI 由 Juscite 实现。
 - A1147、A1310 及日期精度沿用viz new-litigation-visualization 3.1.0，6dcbfc881999dea7455db87621843ed95cea7d68，AGPL-3.0-only。变更与原许可见 packaging/assets-src/skills/viz-timeline-master/{SOURCE.md,LICENSE.txt}。复用 P11-W53 的 viz 运行入口，viz/upstream/viz/timeline-job.js 和 client/src/timeline-job.tsx 为宿主编排与交互。模型输出仅作律师待确认候选。
 - A1166、U0223 沿用 case-ref 231b281ae50d01828acc7bc07cee4f50664584f9 的 types、validate、graphReducer 与 P09-W04 图谱，PolyForm Noncommercial 1.0.0，商业使用须另获授权。Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。见 viz/upstream/case-ref/{SOURCE.md,LICENSE.txt,NOTICE}。宿主补充版本核对、提案降级和来源表。U0222 沿用 Juscite capacity-v1。
+
+## P09-W50  图表目录、Mermaid 图与地理标注
+
+- 17 种确定性图使用 PREP-02 已带入的 new-litigation-visualization 3.1.0，AGPL-3.0-only。原文、差异和对外发布条件见 packaging/assets-src/skills/viz-legal-chart-master 的 LICENSE.txt 与 SOURCE.md。当前本地验收不授予额外分发权。
+- viz/upstream/viz/extra-charts.js 复用本仓 pi-schema 1.7.0 校验闭包，来源和许可见同目录 pi-schema/SOURCE.md 与 LICENSE.txt。Mermaid 复用 shell-source 原 @streamdown/mermaid 1.0.2 与 mermaid 11.17.2（MIT）及现有 MermaidDiagram.tsx，未拷入第三方无许可产物。壳的模块表惰性提供渲染函数。
+- 地图按 OpenContracts 地图组件和 zoomBands.ts 的 4、6 分档及聚类行为独立实现。Google V3 和 Azure Maps Geocode 仅使用固定协议，不把解析结果当作事实认定。Leaflet 1.9.4 与 Leaflet.markercluster 1.5.3 按锁构建，原文和来源分别见 viz/upstream/leaflet 与 viz/upstream/leaflet.markercluster。

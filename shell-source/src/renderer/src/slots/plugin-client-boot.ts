@@ -53,6 +53,13 @@ export interface SlotsBootDebug {
   snapshot: Record<SlotKey, number>
 }
 
+const chartRenderer = {
+  async render(source: string, id: string) {
+    const { renderMermaid } = await import('../components/chat/MermaidDiagram')
+    return renderMermaid(source, document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light', id)
+  }
+}
+
 const injectedPlugins = new Set<string>()
 export function installPdfPreview(load: () => Promise<typeof import('../components/knowledge-base/PdfJsPreview')>): void {
   installModuleLoader({
@@ -320,7 +327,8 @@ export async function bootPluginClientBundles(): Promise<SlotsBootDebug> {
       react: React,
       'react/jsx-runtime': ReactJsx,
       'react-dom': ReactDOM,
-      'qrcode.react': { QRCodeSVG }
+      'qrcode.react': { QRCodeSVG },
+      'juscite/mermaid': chartRenderer
     })
   }
 
@@ -363,7 +371,8 @@ export async function retryFailedClientPlugins(): Promise<SlotsBootDebug> {
         react: React,
         'react/jsx-runtime': ReactJsx,
         'react-dom': ReactDOM,
-        'qrcode.react': { QRCodeSVG }
+        'qrcode.react': { QRCodeSVG },
+        'juscite/mermaid': chartRenderer
       })
     }
     for (const row of rows) {

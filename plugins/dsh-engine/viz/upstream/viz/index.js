@@ -1,3 +1,6 @@
+import {chartInput,finishChart,registerCharts} from './extra-charts.js'
+import {writeFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {createReadStream,realpathSync,readFileSync,statSync} from 'node:fs'
 import {Readable} from 'node:stream'
@@ -5,7 +8,7 @@ import {prepare,execute,localFile} from './run.js'
 import {fail,skills} from './env.js'
 
 const warning='仅约束脚本来源、参数传递、工作目录、时限与进程树，不是文件或网络沙箱。程序本身可能读写其他目录。'
-export function registerNlv(ctx,{route,defineTool}){
+export function registerNlv(ctx,{route,defineTool,chartDir}){
   const runs=new Map()
   function artifact(item,input){
     if(!item.record.files.includes(input.name)||realpathSync(item.cwd)!==item.cwd)fail('viz_artifact_missing',404)
@@ -50,16 +53,19 @@ export function registerNlv(ctx,{route,defineTool}){
     const runId=input.runId??randomUUID()
     if(typeof runId!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(runId))fail('viz_run_id_invalid')
     if(runs.has(runId))fail('viz_duplicate_run',409)
-    const plan=prepare(input,binding.workspace,runId,stage?.dir)
+    const chart=Object.hasOwn(input,'chartSpec')
+    const task=chart?chartInput(input):input
+    const plan=prepare(task,binding.workspace,runId,stage?.dir)
     if(stage)stage.setup(plan.cwd)
-    const record={runId,skill:input.skill,script:plan.script.name,started:Date.now(),status:'running',
+    if(chart)writeFileSync(join(plan.cwd,'spec.json'),JSON.stringify(input.chartSpec),{flag:'wx'})
+    const record={runId,skill:task.skill,script:plan.script.name,started:Date.now(),status:'running',
       stdoutTail:'',stderrTail:'',exitCode:null,files:[],warningScope:warning}
     const controller=new AbortController()
     const item={record,controller,key:binding.key,cwd:plan.cwd}
     runs.set(runId,item)
     const abort=()=>controller.abort()
     signal?.addEventListener('abort',abort,{once:true})
-    item.done=execute(plan,record,controller).finally(()=>signal?.removeEventListener('abort',abort))
+    item.done=execute(plan,record,controller).then(()=>{if(chart)finishChart(chartDir,item,input)}).finally(()=>signal?.removeEventListener('abort',abort))
     return item
   }
   function find(id,binding){
@@ -77,6 +83,7 @@ export function registerNlv(ctx,{route,defineTool}){
     await Promise.all([...runs.values()].map(cancel))
     runs.clear()
   })
+  registerCharts(ctx,{route,scope,runs,dir:chartDir})
   route('viz/start',['POST'],async request=>{
     const input=await request.json()
     if(input.confirmed!==true)fail('viz_confirmation_required',403)

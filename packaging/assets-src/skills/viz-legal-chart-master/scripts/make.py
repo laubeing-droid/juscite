@@ -178,6 +178,9 @@ def publish(svg, rep, base, fmts, a):
     「安全删除」沙箱让 os.remove / rmtree 直接失败），清不掉的临时目录不能留在用户眼前。"""
     import shutil
     out_dir = os.path.dirname(os.path.abspath(base))
+    root = os.path.realpath(os.getcwd())
+    if os.path.commonpath([root, os.path.realpath(out_dir)]) != root or not os.path.basename(base) or ':' in os.path.basename(base):
+        raise OSError("输出目录必须位于本次工作区")
     os.makedirs(out_dir, exist_ok=True)
     name = os.path.basename(base)
     work = tempfile.mkdtemp(prefix="viz-")
@@ -384,7 +387,7 @@ def env_check():
         rows.append(("类案编码 · 读 .xlsx 清单 / 导出 Excel 母表", True, "openpyxl 可用"))
     except ImportError:
         rows.append(("类案编码 · 读 .xlsx 清单 / 导出 Excel 母表", False,
-                     "缺 openpyxl（pip install openpyxl）：清单请另存 .csv；母表只出 .csv"))
+                     "缺 openpyxl（请修复安装）：清单请另存 .csv；母表只出 .csv"))
     rows.append(("类案编码 · 读 .csv 清单", True, "标准库"))
     try:
         import render as v1render  # noqa: F401
@@ -403,6 +406,7 @@ def main(argv=None):
     ap.add_argument("--style")
     ap.add_argument("--accent", help="已停用：V6 只用两种风格的原色；给了会报错并说明")
     ap.add_argument("--canvas")
+    ap.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--formats", default="svg,pptx")
     ap.add_argument("--fonts", default=None, choices=("safe", "master"))
     ap.add_argument("--profile")
@@ -418,6 +422,15 @@ def main(argv=None):
     except (SpecError, ValueError) as e:
         print(f"未出图：{e}", file=sys.stderr)
         return 1
+    if a.report:
+        import json
+        import guards
+        elements, width, height = guards.parse(svg)
+        report = dict(chart=rep["chart"], warnings=rep["warnings"], notes=rep["notes"],
+                      trace=rep["spec"].get("_trace"), problems=rep["problems"],
+                      width=width, height=height, elements=len(elements))
+        with open("guards.json", "x", encoding="utf-8") as stream:
+            json.dump(report, stream, ensure_ascii=False)
     if a.plan:
         print(plan(rep))
         return 2 if rep["problems"] else 0

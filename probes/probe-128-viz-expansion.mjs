@@ -55,7 +55,13 @@ const call = async (path, body) => {
 try {
   const report = await host.mountPackage(join(repo, 'plugins/dsh-engine/viz'))
   check('mount', 'actual P package stages and mounts with the declared local dependencies', report.every(row => row.status === 'started'))
-  check('five-G2', 'five exact P routes and the original three model tools are present', host.connectionFetchRoutesList().length === 5 && host.moduleHost().toolsOf('juscite.bridge.juscite-viz').length === 3)
+  const routes=host.connectionFetchRoutesList().map(r=>r.path+' '+r.methods.join(',')).sort()
+  const tools=host.moduleHost().toolsOf('juscite.bridge.juscite-viz').map(t=>t.name).sort()
+  check('five-G2', 'original five P routes plus six case, four viz, four timeline, catalog and seven exact tools',
+    JSON.stringify(routes)===JSON.stringify(['artifact GET,HEAD','artifacts GET,HEAD','backup-scope GET,HEAD','cancel POST','render POST',
+    'case-graph/get POST','case-graph/save POST','case-graph/proposals POST','case-graph/resolve POST','case-graph/restore POST','case-graph/export POST',
+    'viz/start POST','viz/cancel POST','viz/status GET','viz/artifact GET','viz-timeline/start POST','viz-timeline/command POST','viz-timeline/status GET,POST','viz-timeline/artifact GET,POST','charts POST'].sort().map(s=>'/api/juscite-viz/'+s)) &&
+    JSON.stringify(tools)===JSON.stringify(['render_timeline','render_relation_graph','render_flowchart','get_case_visualization','propose_case_visual_update','viz_run','viz_status'].sort()), JSON.stringify({routes,tools}))
   const normalized = normalizeTimelineInput(input), layout = layoutTimelineScene(normalized), points = layout.scene.filter(row => row.tag === 'circle').map(row => row.cx)
   check('date-proportion', 'axis spacing preserves the actual one-to-nine day interval ratio', Math.abs((points[2] - points[1]) / (points[1] - points[0]) - 9) < 1e-8)
   const plan = await run('render_timeline', { ...input, action: 'plan' })

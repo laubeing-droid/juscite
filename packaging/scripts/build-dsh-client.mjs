@@ -10,7 +10,7 @@ export async function buildPluginClient(entry, id, destination) {
   const result = await build({
     entryPoints: [resolve(entry)], outfile: resolve(destination), bundle: true, write: false,
     format: 'cjs', platform: 'browser', target: 'es2022', jsx: 'automatic', splitting: false,
-    external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react'],
+    external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react', 'juscite/mermaid'],
     define: { 'process.env.NODE_ENV': JSON.stringify('production'), 'import.meta.env.MODE': JSON.stringify('production'), 'import.meta.env': JSON.stringify({ MODE: 'production' }) },
     loader: { '.txt': 'text', '.png': 'dataurl', '.jpg': 'dataurl', '.jpeg': 'dataurl', '.gif': 'dataurl', '.svg': 'dataurl', '.woff2': 'dataurl' },
     minify: false, metafile: true,
@@ -24,7 +24,7 @@ const __plugin=module.exports.default??module.exports;${cssLifecycle}return __pl
 `
   await mkdir(dirname(resolve(destination)), { recursive: true })
   await writeFile(destination, script)
-  return { inputs: Object.keys(result.metafile.inputs), output: resolve(destination), cssInlined: Boolean(css), external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react'] }
+  return { inputs: Object.keys(result.metafile.inputs), output: resolve(destination), cssInlined: Boolean(css), external: ['react', 'react/jsx-runtime', 'react-dom', 'qrcode.react', 'juscite/mermaid'] }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [entry,id,destination] = process.argv.slice(2)

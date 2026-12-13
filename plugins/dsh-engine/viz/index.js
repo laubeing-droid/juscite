@@ -72,7 +72,7 @@ import { visioParts } from './visio.js'
 export const name = 'juscite-viz'
 
 /** Existing tool registry plus the five local P HTTP routes. */
-export const inject = ['tools', 'connection', 'modelText']
+export const inject = ['tools', 'connection', 'modelText', 'keychain']
 
 /** Build an Error carrying the HTTP status the route wrapper should answer with. */
 function vizError(message, status = 400) {
@@ -903,7 +903,7 @@ export function apply(ctx) {
     try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
     catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
   } }))
-  const viz=registerNlv(ctx,{route,defineTool})
+  const viz=registerNlv(ctx,{route,defineTool,chartDir:join(resolveArtifactsDir(),'chart-directory')})
   registerTimelineJobs(ctx,route,viz,join(resolveArtifactsDir(),'viz-timeline'))
   const graph=createCaseGraphService(join(resolveArtifactsDir(),'case-graphs'))
   async function graphRequest(action,input,requestHeaders,signal,threadId){

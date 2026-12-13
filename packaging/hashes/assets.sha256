@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 10058 files, 952427408 bytes
+# 10058 files, 952428995 bytes
 57e660e2a9ec0168bb336ac015f6def8d6af9feeba4ed0df223c3cb9199fd0d2  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -8985,7 +8985,7 @@ a4a558fbd19f530b7e028b2bb7f9bfb0178c71ca7045495c6a1c46d26368f9bf  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-legal-chart-master/LICENSE.txt
 236f9d05a68df33c8364552d285aac6e788e3442a2eb53ea6aa04185ad01e392  packaging/assets-src/skills/viz-legal-chart-master/README.md
 6e0de1b09200f474131a5594722aea65862f86c3f1a26ab5f0d2f1b6fa683191  packaging/assets-src/skills/viz-legal-chart-master/SKILL.md
-588054d16884c12a09626b361442f0fb2182a7d56987888a3b344b8415cae294  packaging/assets-src/skills/viz-legal-chart-master/SOURCE.md
+b48de39e10e7a9fc164388caa4b427beb458ba5f850dcfc4f596a8646256abfb  packaging/assets-src/skills/viz-legal-chart-master/SOURCE.md
 89f018aef4886cdb03454e125d44f861fe73017753d555d56faa59d509ba1abc  packaging/assets-src/skills/viz-legal-chart-master/assets/gallery-0.10.png
 43a711ff6e0e44c552b2b91f2313bd21f6d26c1322c5652587dcd6d91a74d094  packaging/assets-src/skills/viz-legal-chart-master/assets/gallery-0.11.png
 5456cca7880c247055cf8dfa63ef0dd5edbbd634597bb3c3e64cbaee052fdf46  packaging/assets-src/skills/viz-legal-chart-master/assets/gallery.png
@@ -9035,16 +9035,16 @@ d38abbce5ba474e959d9a909fa154985369d7b97a021f237ca8f46460785684f  packaging/asse
 13a59fa639fda18560a15fb3f3f04ed904079cb0974736d43b935e4875b7fa93  packaging/assets-src/skills/viz-legal-chart-master/references/rules.md
 6734daaacc3b0e40e349ffc63d4483ce042c6c2a2dfcb14fea8acb8ca27001dd  packaging/assets-src/skills/viz-legal-chart-master/references/v7-interface.md
 8bfc4bf937ae46f9db11db5e4eb400dc7c8e9a5d0f492a813ab32c3d1c365b38  packaging/assets-src/skills/viz-legal-chart-master/schemas/chart.schema.json
-ae6e9ae8fbf567d8e2d10217adacb77fed5f69facd3d7bd209d5fdcec17f39f5  packaging/assets-src/skills/viz-legal-chart-master/scripts/_cli_errors.py
+d01ef6ed4c6559d2b5a6e41c9126767999f93c293825864c416f37c0be43656d  packaging/assets-src/skills/viz-legal-chart-master/scripts/_cli_errors.py
 c69947fd52933d4789b37f68048731c4f2ec567a7aa7abb4807565d97fac0e04  packaging/assets-src/skills/viz-legal-chart-master/scripts/build_library.py
 e0ac340a5837e58fe005ecbdee721292742da2c7cc151a5614e870064ab1d6de  packaging/assets-src/skills/viz-legal-chart-master/scripts/callout.py
 e2be73960d6200881a30d0a7e01de3daf3e2e61f46e10ce351087e2ae532080a  packaging/assets-src/skills/viz-legal-chart-master/scripts/cases.py
-e2a99fd91e71aa01c4e7880260cc320edaa9239ad86b0e145cf7d81d07f514b0  packaging/assets-src/skills/viz-legal-chart-master/scripts/charts.py
+d15a4aecde0285d0c04c08c26327d049befca83cfd5c5d3f1876f2d4789fbd45  packaging/assets-src/skills/viz-legal-chart-master/scripts/charts.py
 9817f137b614314b4eb58eb71507b5fc444b37e6a133c72a0dbd22f32e3b514d  packaging/assets-src/skills/viz-legal-chart-master/scripts/corners.py
 312ed9ac1cf34517a85e8380597283dd5d6e41cb5df292ae87ffafa5d4a2c675  packaging/assets-src/skills/viz-legal-chart-master/scripts/find.py
 81c106f93d00a433b6313a15fa3439bff2f5dea96b47e83823737a5b69949563  packaging/assets-src/skills/viz-legal-chart-master/scripts/guards.py
 f7e786fdf7d4d30b269821587ee8818ab38d35429a92bcd146df09f772090b21  packaging/assets-src/skills/viz-legal-chart-master/scripts/kernel.py
-7295b77d10a88c4bba48acd2d4979fa22987502b4cc8324144fbdcd8c9296b67  packaging/assets-src/skills/viz-legal-chart-master/scripts/make.py
+1492c278e7eee60e8ea5d0b35449ae236cfc7ae161450f5f795497a7cfca41f8  packaging/assets-src/skills/viz-legal-chart-master/scripts/make.py
 2a54f58399df32e71eeb0929c711f9e6fade263821b667ce3d988baa54f72c54  packaging/assets-src/skills/viz-legal-chart-master/scripts/module.py
 527c2d26cd75e32351759007b47e61ba032513d43fa639e651fe5c6a79b1d1a7  packaging/assets-src/skills/viz-legal-chart-master/scripts/numtokens.py
 15b3d67c361632ff80a3d4182e7eb2cbdf67b44accc72b407aba4d0c956a5a85  packaging/assets-src/skills/viz-legal-chart-master/scripts/pack_standalone.py

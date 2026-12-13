@@ -1684,6 +1684,8 @@ def render_lineage(m, fig, fr):
 
 # --------------------------------------------------------------- interval（区间胶囊）
 def _span_ticks(lo, hi, want=5):
+    if lo == hi == 0:
+        return nice_ticks(1, want)
     span = (hi - lo) or 1.0
     t = nice_ticks(span, want)
     stp = t[1] - t[0]

@@ -286,11 +286,11 @@ function mermaidConfig(
   }
 }
 
-async function renderMermaid(
+export async function renderMermaid(
   source: string,
   theme: DiagramTheme,
   id: string
-): Promise<{ svg: string; width: number }> {
+): Promise<{ svg: string; width: number; repaired?: boolean }> {
   return enqueueMermaidRender(async () => {
     const { createMermaidPlugin } = await import('@streamdown/mermaid')
     const plugin = createMermaidPlugin({
@@ -304,9 +304,9 @@ async function renderMermaid(
       // 原语法渲染失败：尝试轻量修复常见错误（方向行、subgraph 中文标签）。
       const repaired = repairMermaidSource(source)
       if (repaired !== source) {
-        const result = await plugin.getMermaid().render(`${id}-r`, repaired)
+        const result = await plugin.getMermaid().render(`${id}-r`, repaired).catch(() => { throw originalError })
         const svg = expandSvgViewBox(ensureMermaidLabelVisibility(result.svg))
-        return { svg, width: diagramWidthFromSvg(svg) }
+        return { svg, width: diagramWidthFromSvg(svg), repaired: true }
       }
       throw originalError
     }
