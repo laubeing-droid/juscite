@@ -3411,3 +3411,7 @@ SOFTWARE.
 
 - redline 23b848b43c15d718209a6598f0acfaf31efdefa1，GPL-3.0。redline/jurisdiction/ 原件及许可见 legal/upstream/redline/jurisdiction/。redline/lib/jurisdiction.ts 的加载、校验及多法域读取适配为 legal/jurisdictions.js，Node fs 与显式案件绑定。发行时保留 GPL 条款及相应源码义务。
 - mike-workflows 20bed204ce9ef07e1bc2df0b16b35ee8ad997fb1，MIT。assistant-workflows/{ai,any}-rule-catcher/SKILL.md 沿用 P06-W56 全文，增补产品执行边界。diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，Apache-2.0。CLAUDE.md 与 privacy-legal/skills/dsar-response/SKILL.md 原件及管辖假设段说明见 cfl-work-methods。三处来源与许可均在 packaging/assets-src/skills 对应目录。
+
+## P13-W09 · 沙箱命令和目录授权
+
+doc-bridge af35c33d57f2（AGPL-3.0）。以原生监督协议和目录身份规则为依据改写，详见 workspace/upstream/doc-bridge/SOURCE.md 与 LICENSE.txt。workspace/commands.js 通过现 DSH 审批和真实案件路径接入，不引入宿主全权回落。实际原生交付与隔离验证归 A1100，不能凭模拟回执宣称操作系统隔离已验证。

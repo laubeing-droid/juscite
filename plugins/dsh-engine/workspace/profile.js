@@ -57,7 +57,7 @@ export function saveProfessionalProfile(input, dataDir) {
   if(input.avatar===undefined&&saved.avatar)profile.avatar=saved.avatar
   mkdirSync(dirname(path), { recursive: true })
   const temp = path + '.' + randomUUID() + '.tmp'
-  writeFileSync(temp, JSON.stringify({ ...saved,...profile,avatar:profile.avatar??null,customize,review, updatedAt: new Date().toISOString() }), { mode: 0o600 })
+  writeFileSync(temp, JSON.stringify({ ...saved,...profile,avatar:profile.avatar,customize,review, updatedAt: new Date().toISOString() }), { mode: 0o600 })
   renameSync(temp, path)
   return {...readProfessionalProfile(dataDir),changes}
 }

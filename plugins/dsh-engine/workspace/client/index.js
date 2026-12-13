@@ -2262,6 +2262,42 @@ function AccessPanel({ initialStepUp = false, onVerified } = {}) {
     view !== "summary" && view !== "account" && h3("label", { style: { display: "block", marginTop: 12 } }, h3("input", { type: "checkbox", checked: showPassword, onChange: (e) => setShowPassword(e.target.checked) }), " \u663E\u793A\u672C\u6B21\u8F93\u5165\u7684\u53E3\u4EE4")
   );
 }
+function CommandPermissions() {
+  const [state, setState] = useState7(null);
+  const [error, setError] = useState7("");
+  const [busy, setBusy] = useState7(false);
+  const refresh = async (id) => {
+    setBusy(true);
+    setError("");
+    try {
+      if (id) await homeRequest("juscite-workspace/commands/revoke", { id });
+      setState(await homeRequest("juscite-workspace/commands/state"));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect8(() => {
+    void refresh();
+  }, []);
+  const button = (label, id) => h3("button", { type: "button", disabled: busy, onClick: () => refresh(id) }, label);
+  return h3(
+    "section",
+    { "aria-label": "\u547D\u4EE4\u4E0E\u76EE\u5F55\u6388\u6743", style: { marginTop: 24 } },
+    h3("h2", null, "\u547D\u4EE4\u4E0E\u76EE\u5F55\u6388\u6743"),
+    state && h3("p", null, state.nativePresent ? "\u5DF2\u68C0\u6D4B\u5230\u6C99\u7BB1\u7EC4\u4EF6\uFF0C\u6267\u884C\u524D\u4F1A\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u3002" : "\u672A\u68C0\u6D4B\u5230\u6C99\u7BB1\u7EC4\u4EF6\uFF0C\u6682\u4E0D\u80FD\u8FD0\u884C\u547D\u4EE4\u6216\u6388\u6743\u3002"),
+    state && h3("p", null, "\u53EA\u8BFB\u6C99\u7BB1 \xB7 " + state.permissionMode + " \xB7 \u4EC5\u9650\u6279\u51C6\u65F6\u7684\u6848\u4EF6\u4E0E\u56DE\u5408\u3002"),
+    error && h3("p", { role: "alert" }, error),
+    state && (state.grants.length ? h3("ul", null, state.grants.map((g) => h3(
+      "li",
+      { key: g.id },
+      h3("span", { style: { overflowWrap: "anywhere" } }, g.caseId + " \xB7 " + g.path + " \xB7 " + new Date(g.authorizedAt).toLocaleString() + " "),
+      button("\u64A4\u9500", g.id)
+    ))) : h3("p", null, "\u6682\u65E0\u76EE\u5F55\u6388\u6743\u8BB0\u5F55\u3002")),
+    button("\u5237\u65B0\u6388\u6743\u8BB0\u5F55")
+  );
+}
 function Profile() {
   const [saved, setSaved] = useState7(null), [draft, setDraft] = useState7(null), [busy, setBusy] = useState7(true), [notice, setNotice] = useState7("");
   const avatarPicker = useRef7(null);
@@ -2371,6 +2407,7 @@ function Profile() {
     } }),
     h3(DisplayPreferences),
     h3(WebSearchPanel),
+    h3(CommandPermissions),
     h3(AccessPanel)
   );
 }

@@ -640,13 +640,14 @@ section('P13-W16', '引导与外观：开始使用卡三态、真实就绪检测
     assert.equal(preview.body.merged.name, '', '空值不并入（merged.name 保持空白）');
     assert.equal(preview.body.merged.phone, '', '占位值（未知）过滤不并入');
     const beforeImport = (await rig.request('/profile', undefined, 'workspace')).body;
-    assert.deepEqual(beforeImport.profile, emptyFields, '预览后现资料未变（取消不动现资料同一事实）');
+    const persistedFields = { ...emptyFields, jurisdiction: 'unknown', timeEffectiveness: 'unknown' };
+    assert.deepEqual(beforeImport.profile, persistedFields, '预览后现资料未变（取消不动现资料同一事实）');
     const imported = await rig.request('/profile/import', { legacy }, 'workspace');
     assert.equal(imported.status, 200, '确认导入成功');
     const afterImport = (await rig.request('/profile', undefined, 'workspace')).body;
     assert.equal(afterImport.profile.firm, '合成旧律所', '导入后空白字段已补');
     assert.equal(afterImport.avatar, png400, '导入不改写已有头像');
-    assert.deepEqual(afterImport.profile, { ...emptyFields, firm: '合成旧律所', license: 'OLD-123', city: '合成市', wechat: 'old-wx' }, '只补空字段：已填字段全部保留');
+    assert.deepEqual(afterImport.profile, { ...persistedFields, firm: '合成旧律所', license: 'OLD-123', city: '合成市', wechat: 'old-wx' }, '只补空字段：已填字段全部保留');
     const again = await rig.request('/profile/import', { legacy }, 'workspace');
     assert.equal(again.status, 200, '重跑导入成功');
     assert.deepEqual(again.body.imported.skipped, ['firm', 'city', 'license', 'wechat', 'role'], '重跑幂等：原补入字段全部转为 skipped');
@@ -6840,5 +6841,112 @@ section('P13-W172', '北大法宝确认、积分防重与 MCP 目录和实调分
     else process.env.JUSCITE_PKULAW_ENDPOINTS = previousEndpoints
     await rig.close()
   }
+})
+
+section('P13-W09', '案卷授权隔离、沙箱协议、撤销及缺原生件拒绝', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { join } = await import('node:path')
+  const { mkdirSync, writeFileSync, renameSync, unlinkSync, symlinkSync, readFileSync, existsSync } = await import('node:fs')
+  const { SandboxDirectoryPermissions } = await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/directory-permissions.js')
+  const { runWindowsSandboxProcess } = await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/windows-sandbox.js')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const owner = 'juscite.bridge.juscite-workspace'
+  const rig = await absorbRig({ plugins: ['workspace'], domain: 'workspace', toolOwner: owner })
+  try {
+    const state = await rig.api('/commands/state')
+    assert.equal(state.mode,'sandbox')
+    assert.equal(state.access,'read')
+    const tools = ['workspace_authorize_directory','workspace_shell','workspace_host_shell']
+    for (const name of tools) {
+      assert.equal(rig.host.moduleHost().toolsOf(owner).find(t => t.name===name)?.policy, 'on-request')
+      if (!state.nativePresent) {
+        const output = await rig.tool(name, { case_id:'case-a', ...(name===tools[0] ? { path:'dir1' } : { cwd:'dir1', command:'Get-Location' }) })
+        assert.equal(output.status, 'sandbox_native_missing')
+      }
+    }
+    assert.deepEqual(state.grants, [])
+    const dataDir = join(rig.root,'runtime')
+    const cases = join(rig.root, 'case-a')
+    const dir = join(cases,'dir1')
+    mkdirSync(dir, { recursive:true })
+    mkdirSync(join(cases,'dir2'))
+    writeFileSync(join(dir,'a.txt'),'合成材料')
+    const scope = { caseId:'case-a', threadId:'thread-1', turnId:'turn-1' }
+    const permissions = new SandboxDirectoryPermissions(dataDir)
+    assert.throws(() => permissions.require(scope,cases,'dir1'),/未经/)
+    const grant = permissions.authorize(scope,cases,'dir1')
+    assert.equal(grant.id,permissions.authorize(scope,cases,dir).id)
+    assert.equal(new SandboxDirectoryPermissions(dataDir).require(scope,cases,'dir1').id,grant.id)
+    assert.equal(JSON.parse(readFileSync(permissions.file,'utf8')).length,1)
+    assert.throws(() => permissions.require(scope,cases,'dir2'),/dir2/)
+    for (const key of ['caseId','threadId','turnId'])
+      assert.throws(() => permissions.require({...scope,[key]:'other'},cases,dir),/未经/)
+    assert.throws(() => permissions.authorize(scope,cases,'..'),/越界/)
+    symlinkSync(dataDir,join(cases,'outside'),'junction')
+    assert.throws(() => permissions.authorize(scope,cases,'outside'),/越界/)
+    unlinkSync(join(cases,'outside'))
+    // 在临时文件已刷盘且尚未替换授权表时强杀，旧表必须逐字节完好。
+    const { spawn } = await import('node:child_process')
+    const { once } = await import('node:events')
+    const before = readFileSync(permissions.file, 'utf8')
+    const moduleUrl = new URL('../plugins/dsh-engine/workspace/upstream/doc-bridge/directory-permissions.js', import.meta.url)
+    const writer = spawn(process.execPath, ['--input-type=module','-e', [
+      "import fs from 'node:fs'",
+      "import { syncBuiltinESMExports } from 'node:module'",
+      "import { SandboxDirectoryPermissions } from " + JSON.stringify(moduleUrl.href),
+      "const permissions = new SandboxDirectoryPermissions(process.argv[1])",
+      "fs.renameSync = (temp,file) => {",
+      "  if (file !== permissions.file || fs.readFileSync(temp,'utf8') !== '[]') process.exit(2)",
+      "  fs.writeSync(1,'ready'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10000)",
+      "}",
+      "syncBuiltinESMExports()",
+      "permissions.revoke(permissions.grants[0].id)"
+    ].join('\n'), dataDir],{windowsHide:true,stdio:['ignore','pipe','inherit']})
+    const stopped = once(writer,'close')
+    try {
+      const message = await Promise.race([once(writer.stdout,'data'), stopped])
+      assert.equal(String(message[0]),'ready')
+    } finally {
+      writer.kill('SIGKILL')
+      await stopped
+    }
+    assert.equal(readFileSync(permissions.file,'utf8'),before)
+    assert.equal(new SandboxDirectoryPermissions(dataDir).require(scope,cases,'dir1').id,grant.id)
+    renameSync(dir,join(cases,'old'))
+    mkdirSync(dir)
+    assert.throws(() => permissions.require(scope,cases,dir),/替换/)
+    await rig.reopen()
+    assert.equal((await rig.api('/commands/state')).grants[0].id,grant.id)
+    assert.equal((await rig.api('/commands/revoke',{id:grant.id})).revoked,true)
+    assert.deepEqual(new SandboxDirectoryPermissions(dataDir).grants,[])
+    assert.equal((await rig.request('/commands/revoke',{})).status,400)
+    assert.equal(readFileSync(join(cases,'old','a.txt'),'utf8'),'合成材料')
+    // 合成子进程只测试消息收发、输出限额和中止。Windows 作业对象由 A1100 真机联验。
+    const root = join(rig.root,'protocol')
+    mkdirSync(root)
+    writeFileSync(join(root,'run'),[
+      "const send=o=>console.error(JSON.stringify({protocol:1,...o}))",
+      "const lines=require('node:readline').createInterface({input:process.stdin})",
+      "let request",
+      "lines.on('line',s=>{const msg=JSON.parse(s)",
+      "if(!request){if(msg.command==='bad'){send({type:'ready'});return}request=msg;send({type:'supervisor',identity:{...msg.launch,pid:process.pid,jobName:'Global\\\\doc-bridge.Buddy.Shell.v2.'+require('node:crypto').randomUUID(),version:3}});return}",
+      "if(msg.executionId!==request.launch.executionId)process.exit(7)",
+      "send({type:'ready'});if(request.command==='wait')return",
+      "process.stdout.write('a'.repeat(70000));send({type:'processesReleased'});lines.close();process.stdin.destroy()})",
+    ].join('\n'))
+    const signal = AbortSignal.timeout(8000)
+    const result = await runWindowsSandboxProcess(process.execPath,{privateRoot:root,command:'synthetic'},signal)
+    assert.equal(result.status,'completed')
+    assert.equal(result.stdout.length,65536)
+    assert.equal(result.stdoutTruncated,true)
+    assert.equal(result.released,true)
+    await assert.rejects(runWindowsSandboxProcess(process.execPath,{privateRoot:root,command:'bad'},signal),/沙箱拒绝运行/)
+    const controller = new AbortController()
+    const task = runWindowsSandboxProcess(process.execPath,{privateRoot:root,command:'wait'},controller.signal)
+    controller.abort()
+    assert.equal((await task).status,'cancelled')
+    assert.ok(existsSync(permissions.file))
+    console.log('P13-W09 原生件在位',state.nativePresent,'原生 OS 隔离、网络拒绝、写拒绝与进程树联验 NOT_RUN')
+  } finally { await rig.close() }
 })
 

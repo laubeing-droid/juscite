@@ -32,6 +32,7 @@ import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { registerWorkspaceCommandTools } from './commands.js'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
 import { mountBackupRoutes } from './backup.js'
@@ -750,6 +751,7 @@ export function apply(ctx, config = {}) {
     } } : {}) })
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
+  registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode })
   const privacyService = mountPrivacyRoutes(ctx, { documentReview })
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })

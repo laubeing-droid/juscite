@@ -167,6 +167,35 @@ import { Recording } from './voice/audio.ts'
       view === 'setup' || view === 'recover' ? button('返回', () => { setView('summary'); setForm({}); setChallenge(null) }) : null,
       view !== 'summary' && view !== 'account' && h('label', { style: { display: 'block', marginTop: 12 } }, h('input', { type: 'checkbox', checked: showPassword, onChange: e => setShowPassword(e.target.checked) }), ' 显示本次输入的口令'))
   }
+  function CommandPermissions() {
+    const [state, setState] = useState(null)
+    const [error, setError] = useState('')
+    const [busy, setBusy] = useState(false)
+    const refresh = async id => {
+      setBusy(true)
+      setError('')
+      try {
+        if (id) await homeRequest('juscite-workspace/commands/revoke', { id })
+        setState(await homeRequest('juscite-workspace/commands/state'))
+      } catch (e) {
+        setError(e.message)
+      } finally {
+        setBusy(false)
+      }
+    }
+    useEffect(() => { void refresh() }, [])
+    const button = (label, id) => h('button', { type: 'button', disabled: busy, onClick: () => refresh(id) }, label)
+    return h('section', { 'aria-label': '命令与目录授权', style: { marginTop: 24 } },
+      h('h2', null, '命令与目录授权'),
+      state && h('p', null, state.nativePresent ? '已检测到沙箱组件，执行前会检查服务状态。' : '未检测到沙箱组件，暂不能运行命令或授权。'),
+      state && h('p', null, '只读沙箱 · ' + state.permissionMode + ' · 仅限批准时的案件与回合。'),
+      error && h('p', { role: 'alert' }, error),
+      state && (state.grants.length ? h('ul', null, state.grants.map(g => h('li', { key: g.id },
+        h('span', { style: { overflowWrap: 'anywhere' } }, g.caseId + ' · ' + g.path + ' · ' + new Date(g.authorizedAt).toLocaleString() + ' '),
+        button('撤销', g.id)))) : h('p', null, '暂无目录授权记录。')),
+      button('刷新授权记录'))
+  }
+
   function Profile() {
     const [saved, setSaved] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true), [notice, setNotice] = useState('')
     const avatarPicker = useRef(null)
@@ -217,7 +246,7 @@ import { Recording } from './voice/audio.ts'
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(WebSearchPanel), h(AccessPanel))
+      h(DisplayPreferences), h(WebSearchPanel), h(CommandPermissions), h(AccessPanel))
   }
   /* P13-W16（K0245）导入旧画像：粘贴/选择旧画像 JSON → 服务端预览（不落盘）→
      merged/skipped/unrecognized 三列如实展示 → 用户点「确认导入」才落盘；

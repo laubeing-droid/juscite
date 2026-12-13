@@ -11,3 +11,11 @@
 - 采纳的原件 guard 语义（对外行为注记）：域名 URL 仅放行 http(s)、无凭据、端口 80/443、公网地址面（私网/保留段/无点名全拒，具名 WEB_URL_BLOCKED 原样传播）；loopback/私网字面量按施工单走 web-network.mjs 私网策略分支（白名单=127.0.0.1 的 R/P 端口，同 client/workspace-client.js localPrivacyUrl「只放行 127.0.0.1」口径）。
 - 错误名面（web-network.mjs 新增面，产品小写 snake 风格同 web-research.mjs）：`web_url_blocked`（scheme/凭据/伪造 Host 头）、`web_private_blocked`（非白名单 loopback/私网/重绑定，建连前拒绝）、`web_response_too_large`（>8MiB，由原件 WEB_RESPONSE_TOO_LARGE 换名）、`web_dns_failed`、`web_redirect_blocked`（3xx 不跟随，redirect:'error' 契约）、`web_body_unsupported`、`web_cancelled`。
 - 许可义务：AGPL-3.0 强著佐权——对外分发或联网提供服务须以同一许可公开相应源码或另获授权；`LICENSE.txt`（仓根 LICENSE 全文）随本目录保留；不得标成 MIT 或其他宽许可。
+
+## P13-W09 目录权限与 Windows 沙箱
+
+来自 doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4（20261206_克隆，AGPL-3.0，见本目录 LICENSE.txt）。按产品协议重写为 Node ESM，未引入原服务容器、宿主包或第二套运行时。
+
+- apps/buddy/service/src/sandbox/SandboxDirectoryPermissions.ts、shared/permissions/permissionMode.ts → directory-permissions.js。保留四档、真实路径及设备和文件 ID，以案件、会话、回合和目录限定只读授权，原子替换，产品策略只收紧权限。
+- apps/buddy/platform/process/{shellPrograms,supervisedShellProcess,windowsSandboxProcess}.ts、service/src/sandbox/backends/windows/{createPolicy,runWindowsSandbox}.ts → windows-sandbox.js 和 workspace/commands.js。限定 PowerShell、只读目录、私有临时目录、拒绝网络转发，校验原生进程和启动身份，按信号关闭并消费回收回执。宿主维护仅允许三项固定只读查询，同走原生隔离。
+- apps/buddy/native/host/src/shell_sandbox/{process,setup}.rs、shell_sandbox.rs 与 Cargo.toml 为 A1100 协议参考。按原锁文件在 apps/buddy/native 执行 cargo build --locked --release -p lexora-buddy-host --bin lexora-buddy-sandbox --bin lexora-buddy-process-control。P13-W03 负责产品身份、两件 vendor/native、受信安装目录与服务联验；原 doc-bridge 安装实例不能替用，未就绪不得执行。

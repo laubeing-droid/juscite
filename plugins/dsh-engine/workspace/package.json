@@ -21,6 +21,7 @@
     "profile.js",
     "profile-preferences.js",
     "access.js",
+    "commands.js",
     "privacy.js",
     "privacy-rules.js",
     "privacy-vault.js",
