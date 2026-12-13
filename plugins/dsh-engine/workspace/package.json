@@ -28,6 +28,8 @@
     "composer-refine.js",
     "sessions.js",
     "session-library.js",
+    "channels.js",
+    "channels/**",
     "confirmations.js",
     "answer-envelopes.js",
     "selected-materials.js",

@@ -56,8 +56,6 @@ export const INVOKE_CHANNELS = [
   'upstream:models-for-endpoint',
   'mcp-oauth:start',
   'mcp-oauth:cancel',
-  'claw:status',
-  'claw:task:run',
   'schedule:status',
   'schedule:task:run',
   'claw:im-install:qrcode',
@@ -120,7 +118,6 @@ export const INVOKE_CHANNELS = [
   'runtime:sse:start',
   'runtime:sse:stop',
   'claw:channel:mirror',
-  'claw:channel:mirror-to-feishu',
   'claw:task:create-from-text',
   // P08-W01 D016：「从文本创建定时任务」零调用死通道已删；能力由
   // schedule-links 定时任务页签/工具（scheduled-jobs/create）真实提供。

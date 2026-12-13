@@ -79,14 +79,12 @@ export interface DsGuiApi {
   fetchEndpointModels(baseUrl: string, apiKey: string, options?: unknown): Promise<unknown>;
 
   // ---- claw / schedule ----------------------------------------------------
-  getClawStatus(): Promise<unknown>;
-  runClawTask(taskId: string): Promise<unknown>;
   getScheduleStatus(): Promise<unknown>;
   runScheduleTask(taskId: string): Promise<unknown>;
   startClawImInstallQr(provider: string, options?: { isLark?: boolean }): Promise<unknown>;
+  cancelClawImInstall(provider:string, deviceCode:string): Promise<void>;
   pollClawImInstall(provider: string, deviceCode: string): Promise<unknown>;
   mirrorClawChannelMessage(threadId: string, text: string, direction: string): Promise<unknown>;
-  mirrorClawChannelMessageToFeishu(threadId: string, text: string, direction: string): Promise<unknown>;
   createClawTaskFromText(text: string, options?: unknown): Promise<unknown>;
   setReminderTrayStatus(count: number, enabled: boolean): void;
   onClawChannelActivity(handler: (payload: unknown) => void): () => void;
@@ -203,6 +201,13 @@ export interface DsGuiApi {
   nativeWindowCommand(command: unknown): Promise<unknown>;
 }
 
+async function channelRequest(channel:string,payload:object) {
+  const result=await invoke<{ok:boolean;body:string}>(channel,payload);
+  const value=JSON.parse(result.body);
+  if(!result.ok||!value.ok)throw Error(value.error||'channel_unavailable');
+  return value;
+}
+
 const api: DsGuiApi = {
   platform: process.platform,
 
@@ -235,17 +240,28 @@ const api: DsGuiApi = {
 
   mcpOauthStart: connectorId => invoke('mcp-oauth:start',connectorId),
   mcpOauthCancel: connectorId => invoke('mcp-oauth:cancel',connectorId),
-  getClawStatus: () => invoke('claw:status'),
-  runClawTask: (taskId) => invoke('claw:task:run', taskId),
   getScheduleStatus: () => invoke('schedule:status'),
   runScheduleTask: (taskId) => invoke('schedule:task:run', taskId),
-  startClawImInstallQr: (provider, options) =>
-    invoke('claw:im-install:qrcode', { provider, isLark: options?.isLark }),
-  pollClawImInstall: (provider, deviceCode) => invoke('claw:im-install:poll', { provider, deviceCode }),
-  mirrorClawChannelMessage: (threadId, text, direction) =>
-    invoke('claw:channel:mirror', { threadId, text, direction }),
-  mirrorClawChannelMessageToFeishu: (threadId, text, direction) =>
-    invoke('claw:channel:mirror-to-feishu', { threadId, text, direction }),
+  startClawImInstallQr: async (provider, options) => {
+    const {job}=await channelRequest('claw:im-install:qrcode',{provider,isLark:options?.isLark});
+    if(job.status!=='waiting')return {ok:false,message:job.error||job.status};
+    return {ok:true,url:job.url,deviceCode:job.id,userCode:job.userCode||'',interval:job.interval,expireIn:Math.ceil((job.expiresAt-Date.now())/1000)};
+  },
+  pollClawImInstall: async (provider,deviceCode) => {
+    const {job}=await channelRequest('claw:im-install:poll',{provider,jobId:deviceCode});
+    if(job.status==='ready')return {done:true,kind:'managed',accountId:job.accountId};
+    if(job.needsPin)return {done:false,error:'请在集成页重开配对并输入手机验证码'};
+    return {done:false,error:job.error||(job.status==='cancelled'?'channel_cancelled':undefined)};
+  },
+  cancelClawImInstall: async (provider,deviceCode) => {
+    await channelRequest('runtime:request',{path:'/v1/dsh/plugin-api/api/juscite-workspace/channels/install/cancel',method:'POST',body:JSON.stringify({provider,jobId:deviceCode})});
+  },
+  mirrorClawChannelMessage: async (threadId,text,direction) => {
+    try{
+      const {results}=await channelRequest('claw:channel:mirror',{threadId,text,direction});
+      return results[0]?.status==='pending'?{ok:true,pending:true}:{ok:false,message:results[0]?.error||'channel_unavailable'};
+    }catch{return {ok:false,message:'channel_unavailable'};}
+  },
   createClawTaskFromText: (text, options) =>
     invoke('claw:task:create-from-text', { text, ...(options as Record<string, unknown> | undefined) }),
   // P08-W01 D016：「从文本创建定时任务」零调用包装已删（通道声明同步移除）；

@@ -323,7 +323,7 @@ export function ClawStepContent({ ctx }: { ctx: Record<string, any> }): ReactEle
                         {requiresOfficialInstall && installQr.status === 'success' ? (
                           <div className="mt-2 flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11.5px] font-medium text-emerald-600 dark:text-emerald-300">
                             <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.9} />
-                            {t('clawAddImOfficialQrSuccess')}
+                            已配对。请在集成页绑定会话并启用。
                           </div>
                         ) : null}
                         {requiresOfficialInstall && installQr.status === 'error' ? (

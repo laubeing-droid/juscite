@@ -33,6 +33,7 @@ export function createConfirmationsService({sessions,now=Date.now,request=loopba
   async function decide(s,input,headers){
     const {id,action,expectedRevision}=input
     const row=read(s,id)
+    if(row.kind==='channel_mirror')fail('channel_approval_route_required',403)
     if(row.state!=='pending'||row.revision!==expectedRevision)fail('confirmation_conflict',409)
     if(!['modify','approve','reject','cancel'].includes(action))fail('confirmation_invalid')
     const expired=now()>=row.created_at+1800000
@@ -78,9 +79,27 @@ export function createConfirmationsService({sessions,now=Date.now,request=loopba
   }
   return {
     decide,active,
+    proposeMirror(s,payload){
+      const id=randomUUID()
+      db.prepare("INSERT INTO confirmations VALUES(?,?,?,'channel_mirror',?,'pending',1,?,NULL,NULL)")
+        .run(id,s.caseId,s.threadId,JSON.stringify(payload),now())
+      return dto(read(s,id))
+    },
+    mirrorDecision(s,id,action,receipt){
+      const row=read(s,id)
+      if(row.kind!=='channel_mirror')fail('confirmation_missing',404)
+      if(!action)return dto(row)
+      const entering=action==='approve'||action==='reject'
+      const expired=entering&&now()>=row.created_at+1800000
+      const state=expired?'expired':({approve:'executing',reject:'rejected',finish:'executed',fail:'failed'})[action]
+      if(!state||!db.prepare('UPDATE confirmations SET state=?,revision=revision+1,decided_at=?,receipt_json=? WHERE id=? AND state=?')
+        .run(state,now(),JSON.stringify(receipt??null),id,entering?'pending':'executing').changes)fail('confirmation_conflict',409)
+      if(expired)fail('confirmation_expired',409)
+      return dto(read(s,id))
+    },
     list(s){
       db.prepare("UPDATE confirmations SET state='expired',revision=revision+1 WHERE case_id=? AND thread_id=? AND state='pending' AND created_at<=?").run(s.caseId,s.threadId,now()-1800000)
-      return {cards:db.prepare('SELECT * FROM confirmations WHERE case_id=? AND thread_id=? ORDER BY rowid DESC').all(s.caseId,s.threadId).map(dto),
+      return {cards:db.prepare("SELECT * FROM confirmations WHERE case_id=? AND thread_id=? AND kind<>'channel_mirror' ORDER BY rowid DESC").all(s.caseId,s.threadId).map(dto),
         draft:sessions.listDrafts(s.threadId).draft,remember:preference(s)}
     },
     forget(s){db.prepare('DELETE FROM confirmation_preferences WHERE case_id=? AND thread_id=?').run(s.caseId,s.threadId);return {forgotten:true}},
@@ -90,7 +109,11 @@ export function createConfirmationsService({sessions,now=Date.now,request=loopba
       if(input.kind==='export_xlsx'&&preference(s))return decide(s,{id,action:'approve',expectedRevision:1},headers)
       return {card:dto(read(s,id))}
     },
-    receipt(s,input){return {card:dto(read(s,input.id))}}
+    receipt(s,input){
+      const row=read(s,input.id)
+      if(row.kind==='channel_mirror')fail('channel_approval_route_required',403)
+      return {card:dto(row)}
+    }
   }
 }
 
@@ -130,5 +153,6 @@ export function mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,p
   })
   mountQuotes({route,sessions,materials,video})
   mountAnswerEnvelopes({route,sessions,materials})
+  return service
 }
 

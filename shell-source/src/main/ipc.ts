@@ -774,6 +774,10 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     };
   };
 
+  put('claw:im-install:qrcode',proxy('POST','/v1/dsh/plugin-api/api/juscite-workspace/channels/install/qr'));
+  put('claw:im-install:poll',proxy('POST','/v1/dsh/plugin-api/api/juscite-workspace/channels/install/poll'));
+  put('claw:channel:mirror',proxy('POST','/v1/dsh/plugin-api/api/juscite-workspace/channels/mirror'));
+
   const oauthWaits=new Map<string,Promise<McpLoopback>>();
   const connectorPost=async(action:string,body:unknown)=>{
     const response=await proxy('POST','/v1/dsh/plugin-api/api/juscite-workspace/connectors/'+action)(body) as {ok:boolean;body:string};

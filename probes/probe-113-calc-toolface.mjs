@@ -142,8 +142,10 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1253 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1253 &&
+  check('M6/计算HTTP面', '14 包 1263 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1263 &&
+    ['accounts','messages','install/qr','install/poll','install/cancel','enable','disable','receive','mirror','decide'].every(path =>
+      host.connectionFetchRoutesList().filter(r => r.path === '/api/juscite-workspace/channels/'+path).length === 1) &&
     ['governance/members','governance/members/grant','governance/members/revoke','governance/log',
      'approvals/flows','approvals/rules','approvals/rules/evaluate','approvals/instances','approvals/instances/create',
      'approvals/instances/decide','approvals/instances/logs','approvals/requests','approvals/requests/create',

@@ -1,4 +1,5 @@
 import { createElement as h, useState, useEffect, useRef } from 'react'
+import {ChannelInstall} from './channel-install.js'
 import { QRCodeSVG } from 'qrcode.react'
 
 const row = { display:'flex', gap:8, alignItems:'center', flexWrap:'wrap', marginBlock:8 }
@@ -169,6 +170,7 @@ export function IntegrationsPage({profileId='default',activeThreadId,onSelectThr
   useEffect(()=>switchProfile(profileId),[profileId])
   return h('main',{'aria-label':'集成设置',style:{padding:20,overflow:'auto',height:'100%'}},
     line(h('h2',null,'集成'),button('渠道和服务',()=>select(true),channels),button('Webhook 投递',()=>select(false),!channels)),
+    channels && h(ChannelInstall,{key:activeThreadId||'none',activeThreadId,onSelectThread}),
     channels && line(field('资料 ID',profile,switchProfile)),
     channels && profile && h(ChannelPanel,{key:profile,profileId:profile,openThread:activeThreadId && onSelectThread ? ()=>onSelectThread(activeThreadId) : undefined}),
     h(WebhookPanel,{key:String(channels),compact:channels}))

@@ -1,9 +1,7 @@
 import type {
   AppSettingsPatch,
   AppSettingsV1,
-  ClawRunResult,
   ClawTaskFromTextResult,
-  ClawRuntimeStatus,
   ScheduleRunResult,
   ScheduleRuntimeStatus
 } from './app-settings'
@@ -242,7 +240,7 @@ export type ClawChannelActivityPayload = {
   threadId: string
 }
 export type ClawChannelMirrorResult =
-  | { ok: true }
+  | { ok: true; pending?: boolean }
   | { ok: false; message: string }
 export type UpstreamModelsResult =
   | { ok: true; modelIds: string[]; modelGroups?: ModelProviderModelGroup[] }
@@ -263,6 +261,7 @@ export type ClawImInstallQrResult =
   | { ok: true; url: string; deviceCode: string; userCode: string; interval: number; expireIn: number }
   | { ok: false; message: string }
 export type ClawImInstallPollResult =
+  | { done: true; kind: 'managed'; accountId: string }
   | { done: true; kind: 'feishu'; appId: string; appSecret: string; domain: string }
   | { done: true; kind: 'weixin'; accountId: string; sessionKey: string }
   | { done: false; error?: string }
@@ -331,14 +330,13 @@ export type DsGuiApi = {
     apiKey: string,
     options?: EndpointModelsOptions
   ) => Promise<EndpointModelsResult>
-  getClawStatus: () => Promise<ClawRuntimeStatus>
-  runClawTask: (taskId: string) => Promise<ClawRunResult>
   getScheduleStatus: () => Promise<ScheduleRuntimeStatus>
   runScheduleTask: (taskId: string) => Promise<ScheduleRunResult>
   startClawImInstallQr: (
     provider: 'feishu' | 'weixin',
     options?: { isLark?: boolean }
   ) => Promise<ClawImInstallQrResult>
+  cancelClawImInstall: (provider: string, deviceCode: string) => Promise<void>
   pollClawImInstall: (
     provider: 'feishu' | 'weixin',
     deviceCode: string
@@ -427,11 +425,6 @@ export type DsGuiApi = {
   onRuntimeCrashes: (handler: (notices: RuntimeCrashNotice[]) => void) => () => void
   onClawChannelActivity: (handler: (payload: ClawChannelActivityPayload) => void) => () => void
   mirrorClawChannelMessage: (
-    threadId: string,
-    text: string,
-    direction: 'user' | 'assistant'
-  ) => Promise<ClawChannelMirrorResult>
-  mirrorClawChannelMessageToFeishu: (
     threadId: string,
     text: string,
     direction: 'user' | 'assistant'

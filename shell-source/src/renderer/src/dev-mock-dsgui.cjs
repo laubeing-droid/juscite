@@ -116,9 +116,6 @@
     fetchUpstreamModels: () =>
       Promise.resolve({ ok: true, modelIds: [], modelGroups: [] }),
 
-    getClawStatus: () =>
-      Promise.resolve({ ok: true, running: false, installing: false, channels: [] }),
-    runClawTask: () => Promise.resolve({ ok: true, message: 'mock' }),
 
     getScheduleStatus: () =>
       Promise.resolve({ ok: true, running: false, tasks: [] }),
@@ -202,8 +199,8 @@
       const noop = () => {}
       return noop
     },
-    mirrorClawChannelMessage: () => Promise.resolve({ ok: true }),
-    mirrorClawChannelMessageToFeishu: () => Promise.resolve({ ok: true }),
+    mirrorClawChannelMessage: () => Promise.resolve({ ok: false, message:'dev mock' }),
+    cancelClawImInstall: () => Promise.resolve(),
     createClawTaskFromText: () =>
       Promise.resolve({ ok: true, taskId: 'mock' }),
     createScheduleTaskFromText: () =>

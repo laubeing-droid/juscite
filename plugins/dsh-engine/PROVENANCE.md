@@ -3894,3 +3894,11 @@ The Windows x86_64 payload in workspace/computer-use/bin/win32-x64 comes from tr
 - A0092/G015 对照 1-关注/case-access-ref/20261206_克隆/case-access-ref（LICENSE，AGPLv3）backend/src/routes/approvals.ts:42–82、modules/approvals/approvals.policy.ts、approvals.service.ts:434–552 → docs/approvals.js、client/approval-review.js。用户显式配置规则，冻结文书与流程版本，输出只作人工复核。
 - A0026 对照同源 backend/src/routes/approvals.ts:24–29、120–129、modules/approvals/approvals.service.ts:434、492–526、581 → docs/public-approvals.js、runtime/src/server/http-server.ts，256 位一次决定链接与白名单条目。
 - A0485 对照同源 backend/src/modules/documents/documents.routes.ts:66–72 → docs/governance.js、docs/index.js、docs/share-access.js、workspace/sharing.js。沿用案件授权、W04 受信邀请及 T05 访客授权，权限和历史作者分列。
+
+## P14-W52 IM 配对、审批与渠道消息
+
+独立实现。沿用本仓 W07 身份与外发授权、确认卡、材料选择器、宿主凭据库及 W51 后的 IPC 代理。未复制参考项目代码、图像、模板或新增依赖。
+- 施工方案补读源码 hermes渠道原模块-a58c96e 的 gateway/platforms/event.py 77–105 与 base.py 3851–3868 只核对消息与分派职责。抽取目录未见许可，许可 UNKNOWN，未引入 Python 实现。WhatsApp 与 BlueBubbles 仅为示例，未启用。
+- upstream-doc-tools 20261206_克隆/upstream-doc-tools/apps/desktop-upstream-doc-tools/src/main/claw-runtime.ts 940–976 和 claw-runtime-helpers.ts 325–343 仅比对产物发送意图。根 LICENSE 为 PolyForm Noncommercial 1.0.0，未取代码。workspace/channels.js 只取明确选择的当前版本与绑定消息，禁止回捞历史附件。
+- workspace/channels/feishu.js 独立对接注册与 IM 字段。参考 https://github.com/larksuite/cli/blob/main/internal/auth/app_registration.go 与 paths.go（MIT）、https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/list 及同目录消息与文件协议。
+- workspace/channels/worker.js 仅参照 https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md 与 https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md 的协议。微信收件，QQ 机器人凭据授权后发文本，飞书收件与逐件文本及附件发送。默认关闭，需逐项人工同意。协议核对与合成回执不代表生产可用。

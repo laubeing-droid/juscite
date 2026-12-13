@@ -3703,3 +3703,273 @@ section('P14-W14','文书复核、节点审批和文书成员治理',async()=>{
     try{db?.close();await rig?.close()}finally{for(const [k,v] of Object.entries(prior))if(v===undefined)delete process.env[k];else process.env[k]=v}
   }
 })
+
+section('P14-W52','IM 配对、逐件审核和投递、入站与壳代理',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module'),{pathToFileURL}=await import('node:url')
+  const {join,dirname}=await import('node:path'),{readFileSync,writeFileSync,mkdirSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const original=globalThis.fetch,env=process.env.JUSCITE_CASES_DB,vault=new Map()
+  let access=true,offline=false,failApply=false,phase='waiting',pollEntry,release,intercept,uploads=0,sends=0,next='',version=1
+  const paired={client_id:'FAKE-APP',client_secret:'FAKE-SECRET-52'}
+  const keychain={get:async key=>vault.get(key),delete:async key=>vault.delete(key),set:async(key,value)=>{
+    if(failApply)throw Error('secret error')
+    vault.set(key,value)
+  }}
+  const caseId='case52',threadId='thread52'
+  const text='合成渠道核验文本'
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const dispatcher=getGlobalDispatcher(),sandbox=new MockAgent()
+  sandbox.disableNetConnect()
+  const {Socket}=await import('node:net')
+  const connect=Socket.prototype.connect
+  const guarded=function(...args){
+    const param=Array.isArray(args[0])?args[0][0]:args[0]
+    const host=typeof param==='object'?param?.host:args[1]
+    const port=typeof param==='object'?param?.port:param
+    if(!rig||host!=='127.0.0.1'||String(port)!==new URL(rig.base).port)throw Error('T52 non-rig socket blocked')
+    return connect.apply(this,args)
+  }
+  let rig,providerFetch
+  const isolatedFetch=(url,init)=>{
+    if(rig&&new URL(url.url||url).origin===rig.base)return original(url,{...init,dispatcher,redirect:'error'})
+    assert.ok(providerFetch,'blocked before synthetic transport installation')
+    return providerFetch(url,init)
+  }
+  try{
+    setGlobalDispatcher(sandbox)
+    Socket.prototype.connect=guarded
+    globalThis.fetch=isolatedFetch
+    assert.equal(getGlobalDispatcher(),sandbox)
+    assert.throws(()=>guarded({host:'192.0.2.1',port:1}),/socket blocked/)
+    assert.throws(()=>isolatedFetch('https://synthetic.invalid'),/blocked before/)
+    console.log('T52 pre-mount network isolation verified')
+    rig=await absorbRig({plugins:['workspace'],domain:'workspace',keychain,
+    assertOutbound(domain){
+      assert.equal(Socket.prototype.connect,guarded)
+      assert.equal(globalThis.fetch,isolatedFetch)
+      assert.equal(getGlobalDispatcher(),sandbox)
+      if(offline)throw Error('offline');assert.ok(['open.feishu.cn','accounts.feishu.cn','ilinkai.weixin.qq.com','bots.qq.com','api.sgroup.qq.com'].includes(domain))},
+    extra(req,res,url){
+      const send=value=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(value));return true}
+      if(url.pathname==='/v1/threads/'+threadId)return send({id:threadId,caseId,turns:[{id:'turn',status:'completed',
+        items:[{id:'user',kind:'user_message',text},{id:'reply',kind:'assistant_text',text:'合成答复'}]}]})
+      if(url.pathname.endsWith('/workbench/case'))return send({case:{id:caseId}})
+      if(url.pathname.endsWith('/access/check'))return send({caseId,allowed:access})
+      if(url.pathname.endsWith('/documents/get'))return send({document:{id:'draft',case_id:caseId,revision:version,title:'合成文书',content:'测试正文'}})
+      return false
+    }})
+    const root=join(rig.root,'case52')
+    mkdirSync(root)
+    process.env.JUSCITE_CASES_DB=join(rig.root,'case52.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    try{
+      db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成案',root)
+    }finally{db.close()}
+    writeFileSync(join(root,'文件.pdf'),'%PDF-1.4\nsynthetic')
+    providerFetch=async(url,init)=>{
+      const u=new URL(url.url||url)
+      assert.equal(u.protocol,'https:')
+      assert.equal(init.redirect,'error')
+      const send=v=>Response.json(v)
+      if(u.pathname.endsWith('/app/registration')){
+        assert.equal(u.hostname,'accounts.feishu.cn')
+        if(init.body.get('action')==='begin')return send({device_code:'not-for-renderer',user_code:'AA-52',expire_in:60,interval:3})
+        assert.equal(init.body.get('device_code'),'not-for-renderer')
+        if(phase==='delay'){pollEntry();await new Promise(r=>{release=r});return send(paired)}
+        if(phase==='timeout')throw new DOMException('test','TimeoutError')
+        if(phase==='expired')return send({error:'expired_token'})
+        return send(phase==='ready'?paired:{error:'authorization_pending'})
+      }
+      if(u.pathname.endsWith('get_bot_qrcode'))return send({qrcode:'fake-code',qrcode_img_content:'https://weixin.qq.com/fake-52'})
+      if(u.pathname.endsWith('get_qrcode_status'))return send({status:'confirmed',ilink_user_id:'owner-52',ilink_bot_id:'bot-52',bot_token:'hidden-52'})
+      if(u.pathname.endsWith('getupdates'))return send({ret:0,msgs:[
+        {message_id:'a',from_user_id:'owner-52',message_type:1,item_list:[{text_item:{text:'合成微信来件'}}]},
+        {message_id:'b',from_user_id:'other',message_type:1,item_list:[{text_item:{text:'陌生人'}}]}]})
+      if(u.pathname.endsWith('getAppAccessToken'))return send({access_token:'qq-token'})
+      if(u.hostname==='api.sgroup.qq.com')return send({id:'qq-receipt'})
+      if(u.pathname.endsWith('/tenant_access_token/internal')){
+        assert.equal(JSON.parse(init.body).app_secret,paired.client_secret)
+        if(intercept){intercept();intercept=null}
+        return send({code:0,tenant_access_token:'test-52'})
+      }
+      assert.equal(init.headers.Authorization,'Bearer test-52')
+      if(u.pathname.endsWith('/files')){
+        uploads++
+        assert.ok(init.body.get('file').size>0)
+        return send({code:0,data:{file_key:'attached'}})
+      }
+      if(u.pathname.endsWith('/messages')&&init.method==='POST'){
+        sends++
+        const body=JSON.parse(init.body)
+        assert.equal(body.receive_id,'oc_test')
+        assert.ok(body.uuid)
+        if(next==='timeout')throw new DOMException('test','TimeoutError')
+        if(next==='fail'||(next==='file'&&body.msg_type==='file'))return send({code:42})
+        return send({code:0,data:{message_id:'receipt-'+sends}})
+      }
+      if(u.pathname.endsWith('/messages')){
+        const inbound=(id,type='user')=>({message_id:id,chat_id:'oc_test',msg_type:'text',parent_id:'anchor',
+          sender:{id:'author',sender_type:type},body:{content:JSON.stringify({text:'候选来件'})}})
+        return send({code:0,data:{items:[inbound('receipt-1'),inbound('inbound'),inbound('inbound'),inbound('bot','app')]}})
+      }
+      throw Error('unexpected outbound destination')
+    }
+    const {createChannelWorker}=await import('../plugins/dsh-engine/workspace/channels/worker.js')
+    const local=createChannelWorker({assertOutbound:domain=>assert.equal(domain,'accounts.feishu.cn'),fetchImpl:providerFetch})
+    assert.equal((await local.feishu.begin({},new AbortController().signal)).userCode,'AA-52')
+    console.log('T52 injected synthetic protocol verified')
+    const entries=new Map(),win={id:52,webContents:{mainFrame:{url:pathToFileURL(join(rig.repo,'shell-source/out/renderer/index.html')).href}}}
+    let gui,table
+    const shell=createRequire(join(rig.repo,'shell-source/package.json'))
+    const event={sender:win.webContents,senderFrame:win.webContents.mainFrame}
+    const electron={app:{isPackaged:false},BrowserWindow:{fromWebContents:()=>win},contextBridge:{exposeInMainWorld:(key,v)=>{gui=v}},
+      ipcMain:{handle:(k,v)=>entries.set(k,v),on(){},removeAllListeners(){}},ipcRenderer:{on(){},invoke:(key,data)=>entries.get(key)(event,data)}}
+    function compile(name){
+      const file=join(rig.repo,'shell-source/src',name+'.ts')
+      const code=shell('esbuild').transformSync(readFileSync(file,'utf8'),{format:'cjs',loader:'ts'}).code
+      const mod={exports:{}}
+      const dep=key=>key==='electron'?electron:key.startsWith('node:')?shell(key):key.endsWith('channels.js')?table:
+        key.endsWith('model-providers.js')?{BUILTIN_MODEL_PROVIDER_PRESETS:[]}:key.endsWith('ds-gui-api.js')?{DESKTOP_COMMANDS:[]}:key.endsWith('remote-window.js')?{createRemoteWindowCommand:()=>()=>{}}:{}
+      new Function('module','exports','require','__dirname',code)(mod,mod.exports,dep,join(rig.repo,'shell-source/out',dirname(name)))
+      return mod.exports
+    }
+    table=compile('shared/channels')
+    const runtime={checkAccess:async()=>({ok:true}),request:async(path,method,body)=>{
+      const result=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+      return {ok:result.ok,body:await result.text()}
+    }}
+    const installed=compile('main/ipc').registerIpc({runtime,getMainWindow:()=>win,mainWindowId:win.id,logs:{append(){}}})
+    compile('preload/index')
+    for(const name of ['claw:status','claw:task:run','claw:channel:mirror-to-feishu']){
+      assert.ok(!entries.has(name)&&!installed.stubbed.includes(name)&&!table.INVOKE_CHANNELS.includes(name))
+    }
+    for(const name of ['claw:im-install:qrcode','claw:im-install:poll','claw:channel:mirror','mcp-oauth:start','mcp-oauth:cancel'])
+      assert.ok(installed.restored.includes(name))
+    const api=(path,input)=>rig.api('/channels/'+path,input)
+    const post=(path,input)=>rig.request('/channels/'+path,input)
+    const qr=()=>gui.startClawImInstallQr('feishu')
+    const poll=j=>gui.pollClawImInstall('feishu',j.deviceCode)
+    let j=await qr()
+    assert.equal(j.url,'https://open.feishu.cn/page/cli?user_code=AA-52')
+    assert.ok(!JSON.stringify(j).includes('not-for-renderer'))
+    assert.equal((await poll(j)).done,false)
+    phase='expired'
+    assert.match((await poll(j)).error,/expired/)
+    j=await qr()
+    phase='delay'
+    const started=new Promise(r=>{pollEntry=r})
+    const late=poll(j)
+    await Promise.race([started,late.then(()=>{throw Error('late did not park')})])
+    const newer=await qr()
+    release()
+    assert.match((await late).error,/cancelled/)
+    await gui.cancelClawImInstall('feishu',newer.deviceCode)
+    assert.match((await poll(newer)).error,/cancelled/)
+    assert.equal(vault.size,0)
+    phase='timeout'
+    assert.match((await poll(await qr())).error,/timeout/)
+    phase='ready';failApply=true
+    assert.match((await poll(await qr())).error,/keychain/)
+    failApply=false;offline=true
+    assert.equal((await qr()).ok,false)
+    offline=false
+    const ready=await poll(await qr())
+    assert.equal(ready.done,true)
+    assert.equal(ready.kind,'managed')
+    assert.ok(!JSON.stringify(ready).includes(paired.client_secret))
+    const accountId=ready.accountId
+    const scope={accountId,threadId,caseId}
+    const enable=(fields={})=>api('enable',{...scope,sourceVersion:1,conversation:'oc_test',confirmed:true,...fields})
+    assert.equal((await api('accounts')).accounts[0].status,'disabled')
+    assert.notEqual((await post('receive',scope)).status,200)
+    assert.notEqual((await post('mirror',{...scope,items:[{messageId:'user'}]})).status,200)
+    assert.equal(sends,0)
+    await enable()
+    const list=async()=>(await api('messages?'+new URLSearchParams(scope))).messages
+    const decide=(ids,action='approve')=>api('decide',{...scope,ids,action})
+    const mirror=async items=>(await api('mirror',{...scope,items})).results
+    const submit=async()=> (await mirror([{messageId:'user'}]))[0].id
+    const proposed=await gui.mirrorClawChannelMessage(threadId,text,'user')
+    assert.ok(proposed.ok&&proposed.pending)
+    assert.equal(sends,0)
+    assert.equal((await gui.mirrorClawChannelMessage(threadId,'未登记正文','user')).ok,false)
+    const old=(await list())[0].id
+    assert.equal((await rig.request('/confirmations/approve',{threadId,id:old,expectedRevision:1})).status,403)
+    assert.equal((await decide([old],'reject')).results[0].status,'rejected')
+    assert.equal(sends,0)
+    const one=await submit()
+    assert.equal((await decide([one],'preview')).preview.text,text)
+    assert.equal(sends,0)
+    const concurrent=await Promise.all([decide([one]),decide([one])])
+    assert.equal(concurrent.filter(r=>r.results[0].status==='sent').length,1)
+    assert.equal(sends,1)
+    assert.equal((await api('receive',scope)).received,1)
+    assert.equal((await api('receive',scope)).received,0)
+    assert.equal(sends,1)
+    assert.equal((await list()).find(m=>m.direction==='inbox').summary.replyTo,'anchor')
+    const ref=async(kind,sourceId)=>{
+      const {selection:s}=await rig.api('/presentations/item',{threadId,action:'select',kind,sourceId})
+      return {selectionId:s.selectionId,revision:s.revision}
+    }
+    const file=await ref('pdf','文件.pdf'),draft=await ref('document','draft')
+    const mixed=await mirror([{messageId:'reply'},file])
+    next='file'
+    const results=(await decide(mixed.map(i=>i.id))).results
+    assert.deepEqual(results.map(r=>r.status),['sent','failed'])
+    assert.equal(results[0].externalMsgId,'receipt-2')
+    assert.match(results[1].error,/send_failed/)
+    assert.equal(uploads,1)
+    next=''
+    const docId=(await mirror([draft]))[0].id
+    version++
+    assert.equal((await decide([docId])).results[0].error,'channel_revision_changed')
+    assert.equal(uploads,1)
+    const blocked=await submit()
+    access=false
+    assert.equal((await post('decide',{...scope,action:'approve',ids:[blocked]})).status,403)
+    access=true
+    intercept=()=>{access=false}
+    assert.equal((await decide([blocked])).results[0].status,'failed')
+    assert.equal(sends,3)
+    access=true
+    next='timeout'
+    const unknown=await submit()
+    assert.equal((await decide([unknown])).results[0].status,'unknown')
+    assert.equal(sends,4)
+    await rig.reopen()
+    assert.equal((await list()).find(r=>r.id===unknown).status,'unknown')
+    assert.equal((await decide([unknown])).results[0].status,'failed')
+    assert.equal(sends,4)
+    assert.equal((await api('accounts')).accounts[0].threadBinding,threadId)
+    const wx=await gui.startClawImInstallQr('weixin')
+    const installedWx=await gui.pollClawImInstall('weixin',wx.deviceCode)
+    await enable({accountId:installedWx.accountId,conversation:'owner-52'})
+    assert.equal((await api('receive',{...scope,accountId:installedWx.accountId})).received,1)
+    const qq=await api('install/qr',{provider:'qq',appId:'123456',appSecret:'SYNTHETIC-QQ'})
+    await enable({accountId:qq.job.accountId,conversation:'QQ_USER'})
+    const qqScope={...scope,accountId:qq.job.accountId}
+    const qqItem=await api('mirror',{...qqScope,items:[{messageId:'user'}]})
+    assert.equal((await api('decide',{...qqScope,action:'approve',ids:[qqItem.results[0].id]})).results[0].externalMsgId,'qq-receipt')
+    vault.clear()
+    assert.notEqual((await post('receive',scope)).status,200)
+    assert.equal((await api('accounts')).accounts.find(a=>a.id===accountId).status,'needs_reconnect')
+    assert.ok(!readFileSync(join(rig.root,'runtime/modules/channels.sqlite')).includes(paired.client_secret))
+    assert.equal((await post('install/qr',{provider:'unknown'})).status,503)
+  }finally{
+    if(env===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=env
+    try{await rig?.close()}finally{
+      Socket.prototype.connect=connect
+      globalThis.fetch=original
+      setGlobalDispatcher(dispatcher)
+      await sandbox.close()
+      assert.equal(getGlobalDispatcher(),dispatcher)
+      assert.equal(Socket.prototype.connect,connect)
+      assert.equal(globalThis.fetch,original)
+      console.log('T52 original transport restored')
+    }
+  }
+})

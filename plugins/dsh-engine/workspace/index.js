@@ -699,6 +699,7 @@ const RESEARCH_SCHEMA = {
 import { registerBrowserTool } from './browser.js'
 import { registerComputerUse } from './computer-use.js'
 import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
+import {createChannelsService,mountChannelRoutes} from './channels.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
 
@@ -1430,7 +1431,8 @@ export function apply(ctx, config = {}) {
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
   registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,controllers:config.browserControllers,network:config.browserNetwork})
   registerComputerUse(ctx, { apiRoute, json, access })
-  mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})
+  const auditOutbound=mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})
+  mountChannelRoutes(ctx,{apiRoute,json,service:createChannelsService({...connection,materials,sessions,auditOutbound,requestOwner:loopback,authorize,access})})
   const citationsService = createCitationsService({ readWorkspacePath })
   apiRoute('/documents/locate',['POST'],async request=>json(await researchService.locateExcerpt(
     await request.json(),new Headers(ctx.connection.requestHeaders?.()??request.headers),request.signal)))

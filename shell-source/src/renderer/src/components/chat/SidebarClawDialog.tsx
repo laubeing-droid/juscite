@@ -161,7 +161,15 @@ export function ClawAddImDialog({
     setAgentProfile((profile) => ({ ...profile, ...patch }))
   }
 
+  const jobRef=useRef<{provider:string;id:string}|null>(null)
+  const cancelPairing=(provider:string,id:string):void=>{
+    void window.dsGui?.cancelClawImInstall?.(provider,id).catch(()=>console.warn('channel_cancel_unavailable'))
+  }
   const clearInstallTimers = (): void => {
+    if(jobRef.current){
+      cancelPairing(jobRef.current.provider,jobRef.current.id)
+      jobRef.current=null
+    }
     if (installPollTimerRef.current) {
       window.clearInterval(installPollTimerRef.current)
       installPollTimerRef.current = null
@@ -347,7 +355,11 @@ export function ClawAddImDialog({
       })
       return
     }
-    if (installAttempt !== installAttemptRef.current) return
+    if (installAttempt !== installAttemptRef.current) {
+      if(result.ok)cancelPairing(officialInstallProvider,result.deviceCode)
+      return
+    }
+    if(result.ok)jobRef.current={provider:officialInstallProvider,id:result.deviceCode}
     if (!result.ok) {
       setInstallQr({
         status: 'error',
@@ -388,8 +400,9 @@ export function ClawAddImDialog({
         const poll = await window.dsGui.pollClawImInstall(officialInstallProvider, result.deviceCode)
         if (installAttempt !== installAttemptRef.current) return
         if (poll.done) {
+          jobRef.current=null
           clearInstallTimers()
-          setPlatformCredential(poll.kind === 'feishu'
+          if(poll.kind!=='managed')setPlatformCredential(poll.kind === 'feishu'
             ? {
                 kind: poll.kind,
                 appId: poll.appId,
@@ -429,9 +442,8 @@ export function ClawAddImDialog({
         }))
       }
     }
-    if (officialInstallProvider === 'weixin') {
-      void waitForInstall()
-    } else {
+    if (officialInstallProvider === 'weixin') void waitForInstall()
+    {
       installPollTimerRef.current = window.setInterval(() => {
         void waitForInstall()
       }, Math.max(result.interval, 3) * 1000)

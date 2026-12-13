@@ -350,7 +350,7 @@ export function createConnectPhoneChannelOptions(provider: ClawImProvider = 'fei
 }
 
 export function createConnectPhoneCredential(
-  poll: Extract<ClawImInstallPollResult, { done: true }>,
+  poll: Extract<ClawImInstallPollResult, { done: true; kind: 'feishu'|'weixin' }>,
   createdAt: string = new Date().toISOString()
 ): ClawImPlatformCredentialV1 {
   if (poll.kind === 'weixin') {
@@ -395,7 +395,15 @@ export function ConnectPhoneView({
   const hasExistingChannel = hasClawPhoneChannel(channels, targetProvider)
   const regionalTarget = isRegionalInstallTarget(target) ? target : null
 
+  const jobRef=useRef<{provider:string;id:string}|null>(null)
+  const cancelPairing=(provider:string,id:string):void=>{
+    void window.dsGui?.cancelClawImInstall?.(provider,id).catch(()=>console.warn('channel_cancel_unavailable'))
+  }
   const clearInstallTimers = (): void => {
+    if(jobRef.current){
+      cancelPairing(jobRef.current.provider,jobRef.current.id)
+      jobRef.current=null
+    }
     if (installPollTimerRef.current) {
       clearInterval(installPollTimerRef.current)
       installPollTimerRef.current = null
@@ -430,7 +438,7 @@ export function ConnectPhoneView({
   }, [hasExistingChannel])
 
   const addConnectedChannel = async (
-    poll: Extract<ClawImInstallPollResult, { done: true }>
+    poll: Extract<ClawImInstallPollResult, { done: true; kind: 'feishu'|'weixin' }>
   ): Promise<void> => {
     const provider = poll.kind
     if (hasClawPhoneChannel(channels, provider)) {
@@ -527,7 +535,11 @@ export function ConnectPhoneView({
         installRequestInFlightRef.current = false
       }
     }
-    if (installAttempt !== installAttemptRef.current) return
+    if (installAttempt !== installAttemptRef.current) {
+      if(result.ok)cancelPairing(request.provider,result.deviceCode)
+      return
+    }
+    if(result.ok)jobRef.current={provider:request.provider,id:result.deviceCode}
     if (!result.ok) {
       setInstallQr({
         ...INITIAL_QR_STATE,
@@ -572,6 +584,7 @@ export function ConnectPhoneView({
         const poll = await window.dsGui.pollClawImInstall(request.provider, result.deviceCode)
         if (installAttempt !== installAttemptRef.current) return
         if (poll.done) {
+          jobRef.current=null
           clearInstallTimers()
           setInstallQr((current) => ({
             ...current,
@@ -579,7 +592,7 @@ export function ConnectPhoneView({
             error: '',
             timeLeft: 0
           }))
-          await addConnectedChannel(poll)
+          if(poll.kind!=='managed')await addConnectedChannel(poll)
           return
         }
         if (poll.error) {
@@ -602,9 +615,8 @@ export function ConnectPhoneView({
         }))
       }
     }
-    if (request.provider === 'weixin') {
-      void waitForInstall()
-    } else {
+    if (request.provider === 'weixin') void waitForInstall()
+    {
       installPollTimerRef.current = setInterval(() => {
         void waitForInstall()
       }, Math.max(result.interval, 3) * 1000)
@@ -720,7 +732,7 @@ export function ConnectPhoneView({
               {installQr.status === 'success' ? (
                 <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1.5 text-[12px] font-semibold text-emerald-600 dark:text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.9} />
-                  {saving ? t('connectPhoneBinding') : t('clawAddImOfficialQrSuccess')}
+                  {saving ? t('connectPhoneBinding') : '已配对。请在集成页绑定会话并启用。'}
                 </div>
               ) : null}
 
@@ -867,7 +879,15 @@ export function ConnectPhoneSidebarPanel({
     : formatConnectPhoneUserCode(installQr.userCode, installQr.deviceCode)
   const installQrIsImage = installQr.url.startsWith('data:image/')
 
+  const jobRef=useRef<{provider:string;id:string}|null>(null)
+  const cancelPairing=(provider:string,id:string):void=>{
+    void window.dsGui?.cancelClawImInstall?.(provider,id).catch(()=>console.warn('channel_cancel_unavailable'))
+  }
   const clearInstallTimers = (): void => {
+    if(jobRef.current){
+      cancelPairing(jobRef.current.provider,jobRef.current.id)
+      jobRef.current=null
+    }
     if (installPollTimerRef.current) {
       clearInterval(installPollTimerRef.current)
       installPollTimerRef.current = null
@@ -903,7 +923,7 @@ export function ConnectPhoneSidebarPanel({
   }, [hasExistingChannel])
 
   const addConnectedChannel = async (
-    poll: Extract<ClawImInstallPollResult, { done: true }>
+    poll: Extract<ClawImInstallPollResult, { done: true; kind: 'feishu'|'weixin' }>
   ): Promise<void> => {
     const provider = poll.kind
     if (hasClawPhoneChannel(channels, provider)) {
@@ -1006,7 +1026,11 @@ export function ConnectPhoneSidebarPanel({
         installRequestInFlightRef.current = false
       }
     }
-    if (installAttempt !== installAttemptRef.current) return
+    if (installAttempt !== installAttemptRef.current) {
+      if(result.ok)cancelPairing(request.provider,result.deviceCode)
+      return
+    }
+    if(result.ok)jobRef.current={provider:request.provider,id:result.deviceCode}
     if (!result.ok) {
       setInstallQr({
         ...INITIAL_QR_STATE,
@@ -1051,6 +1075,7 @@ export function ConnectPhoneSidebarPanel({
         const poll = await window.dsGui.pollClawImInstall(request.provider, result.deviceCode)
         if (installAttempt !== installAttemptRef.current) return
         if (poll.done) {
+          jobRef.current=null
           clearInstallTimers()
           setInstallQr((current) => ({
             ...current,
@@ -1058,7 +1083,7 @@ export function ConnectPhoneSidebarPanel({
             error: '',
             timeLeft: 0
           }))
-          await addConnectedChannel(poll)
+          if(poll.kind!=='managed')await addConnectedChannel(poll)
           return
         }
         if (poll.error) {
@@ -1081,9 +1106,8 @@ export function ConnectPhoneSidebarPanel({
         }))
       }
     }
-    if (request.provider === 'weixin') {
-      void waitForInstall()
-    } else {
+    if (request.provider === 'weixin') void waitForInstall()
+    {
       installPollTimerRef.current = setInterval(() => {
         void waitForInstall()
       }, Math.max(result.interval, 3) * 1000)
@@ -1239,7 +1263,7 @@ export function ConnectPhoneSidebarPanel({
           {installQr.status === 'success' ? (
             <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1.5 text-[12px] font-semibold text-emerald-600 dark:text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.9} />
-              {saving ? t('connectPhoneBinding') : t('clawAddImOfficialQrSuccess')}
+              {saving ? t('connectPhoneBinding') : '已配对。请在集成页绑定会话并启用。'}
             </div>
           ) : null}
 
