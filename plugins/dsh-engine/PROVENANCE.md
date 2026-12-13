@@ -3418,3 +3418,7 @@ doc-bridge af35c33d57f2（AGPL-3.0）。以原生监督协议和目录身份规�
 
 ### P05-W18 材料问答与引用交接
 vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370，MIT。复制与改写的文件、导入闭包、JS 路由和上下文移植见 workspace/upstream/vendor-registry/SOURCE.md，许可原件见同目录 LICENSE.txt。
+
+### P09-W04 案件图、人审与五视图
+
+case-ref case-board 231b281ae50d01828acc7bc07cee4f50664584f9，PolyForm Noncommercial 1.0.0。Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。原件与适配说明见 viz/upstream/case-ref/{LICENSE.txt,NOTICE,SOURCE.md}。未获单独商业授权，不声明可商用。React 沿宿主，图件构建依赖与版本见 viz/package-lock.json。

@@ -52,6 +52,7 @@
  * @module @juscite/dsh-viz
  */
 
+import { createCaseGraphService } from './case-graph.js'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -895,6 +896,66 @@ export function apply(ctx) {
     try { const value = await handle(request); return value instanceof Response ? value : Response.json(value) }
     catch (error) { return Response.json({ ok: false, message: error.message }, { status: error.vizStatus || 503 }) }
   } }))
+  const graph=createCaseGraphService(join(resolveArtifactsDir(),'case-graphs'))
+  async function graphRequest(action,input,requestHeaders,signal,threadId){
+    const read=async path=>{
+      const url=new URL(path,process.env.JUSCITE_RUNTIME_URL)
+      if(url.protocol!=='http:'||url.hostname!=='127.0.0.1')throw vizError('图件只能回查本机业务来源',403)
+      const headers=new Headers(ctx.connection.requestHeaders?.()??requestHeaders)
+      if(process.env.JUSCITE_RUNTIME_TOKEN)headers.set('authorization','Bearer '+process.env.JUSCITE_RUNTIME_TOKEN)
+      const response=await fetch(url,{headers,signal,redirect:'error'})
+      if(!response.ok)throw vizError('案件或来源不可用',response.status)
+      return response.json()
+    }
+    if(!input?.caseId)throw vizError('请先选定案件')
+    if(threadId){
+      const thread=await read('/v1/threads/'+encodeURIComponent(threadId))
+      if(thread.caseId!==input.caseId)throw vizError('当前会话未绑定此案件',403)
+    }
+    const owner=await read('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(input.caseId))
+    if(owner.case?.id!==input.caseId)throw vizError('案件归属不匹配',403)
+    const result=await graph(action,input)
+    if(!result.workspace)return result
+    const graphData=result.workspace.graph
+    const documents=new Map()
+    const anchors=[]
+    for(const row of [...graphData.nodes,...graphData.edges,...graphData.datasets]){
+      for(const ref of row.source_refs){
+        const key=JSON.stringify([ref.document_id,ref.revision])
+        if(!documents.has(key)){
+          try{
+            const {document}=await read('/v1/dsh/plugin-api/api/juscite-docs/documents/get?id='+encodeURIComponent(ref.document_id)+(ref.revision?'&revision='+ref.revision:''))
+            documents.set(key,document?.case_id===input.caseId&&document.id===ref.document_id?document:null)
+          }catch(e){signal?.throwIfAborted();documents.set(key,e.vizStatus===404?null:undefined)}
+        }
+        const doc=documents.get(key)
+        const page=/^(?:第)?(\d+)(?:页)?$/.exec(ref.locator??'')
+        const content=page&&doc?.content?.split('\f')[Number(page[1])-1]
+        const status=doc===null?'missing':doc&&(!ref.revision||ref.revision===doc.revision)&&content&&ref.quote&&content.includes(ref.quote)?'located':'unknown'
+        anchors.push({entity:row.id,ref,status,revision:doc?.revision})
+      }
+    }
+    return {...result,anchors}
+  }
+  for(const action of ['get','save','proposals','resolve','restore','export']){
+    route('case-graph/'+action,['POST'],async request=>{
+      const body=await request.json()
+      return graphRequest(action==='proposals'&&body.patch?'propose':action,body,request.headers,request.signal)
+    })
+  }
+  for(const [name,action] of [['get_case_visualization','get'],['propose_case_visual_update','propose']]){
+    ctx.tools.register(defineTool({
+      name,description:action==='get'?'读取当前会话绑定案件的图、版本和来源定位状态。':'提交当前案件图变更建议，等待律师逐项审阅。不能直接应用。',
+      parameters:{caseId:{type:'string',required:true},...(action==='propose'?{
+        workspaceId:{type:'string',required:true},expectedRevision:{type:'number',required:true},
+        patch:{type:'object',required:true,additionalProperties:true,description:'base_revision、summary 和节点、边、数据集、视图的 upsert_* / remove_*_ids 八个数组。'}
+      }:{})},
+      execute(args,exec){
+        if(!exec?.threadId)throw vizError('缺少绑定案件的会话',403)
+        return graphRequest(action,args,undefined,exec.signal,exec.threadId)
+      }
+    }))
+  }
   route('render', ['POST'], async request => { const value = await request.json(); return service.run(value.type, value.args, value.requestId) })
   route('cancel', ['POST'], async request => service.cancel((await request.json()).requestId))
   route('backup-scope', ['GET', 'HEAD'], () => ({ ok: true, artifactsDir: resolveArtifactsDir() }))
