@@ -3207,3 +3207,376 @@ section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite�
     await rig.close()
   }
 })
+
+section('P05-W62', '多法源控制台与北大法宝每日领取', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { default: Module, createRequire } = await import('node:module')
+  const { EventEmitter } = await import('node:events')
+  const { runInNewContext } = await import('node:vm')
+  const { spawnSync } = await import('node:child_process')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { existsSync, mkdirSync, readFileSync, renameSync } = await import('node:fs')
+  const { claimDailyToken, openSourceConsole, sourceProfiles } = await import('../plugins/dsh-engine/legal/client/pkulaw-claim.js')
+  const { startAutoClaim } = await import('../plugins/dsh-engine/legal/client/pkulaw-auto-claim.js')
+  const { saveSourceSettings } = await import('../plugins/dsh-engine/legal/source-settings.js')
+  const { PKULAW_MCP_ENDPOINTS, createPkulawConnectionCandidates } = await import('../runtime/dist/mcp/pkulaw-fallback-auth.js')
+  const { McpToolProvider } = await import('../runtime/dist/mcp/provider.js')
+  const { loadMcpConfig } = await import('../runtime/dist/mcp/config.js')
+  const child = Object.assign(new EventEmitter(), { connected: true })
+  const savedProcess = new Map(['connected', 'send'].map(key => [key, Object.getOwnPropertyDescriptor(process, key)]))
+  Object.defineProperty(process, 'connected', { value: true, configurable: true })
+  Object.defineProperty(process, 'send', { value(reply, callback) { child.emit('message', reply); callback?.() }, configurable: true })
+  child.send = (msg, callback) => { queueMicrotask(() => process.emit('message', msg)); callback?.() }
+  let rig
+  const windows = [], partitions = new Map(), handlers = new Map()
+  let fixture = 'ready', clicks = 0, pendingLoad, holdLoad = false, failLoad = false
+  const bearer = 'synthetic-w62-mcp-bearer'
+  const remoteSecret = 'synthetic-w62-page-token'
+  const pageText = () => ({
+    ready: '我的积分 当前可用积分 每日赠送', claimed: '我的积分 每日赠送 今日已领取',
+    needs_login: '请登录', changed: '控制台新版', blocked: '操作过于频繁', unknown: '我的积分 当前可用积分 每日赠送',
+    success: '我的积分 当前可用积分 每日赠送',
+  })[fixture] + ' ' + remoteSecret
+  class BrowserWindow extends EventEmitter {
+    static fromWebContents(contents) { return windows.find(w => w.webContents === contents) }
+    constructor(options) {
+      super()
+      this.options = options; this.id = windows.length + 1; windows.push(this)
+      const { partition } = options.webPreferences
+      if (!partitions.has(partition)) {
+        const session = new EventEmitter()
+        session.setPermissionCheckHandler = fn => { session.check = fn }
+        session.setPermissionRequestHandler = fn => { session.request = fn }
+        session.setDevicePermissionHandler = fn => { session.device = fn }
+        session.setDisplayMediaRequestHandler = fn => { session.media = fn }
+        partitions.set(partition, session)
+      }
+      this.webContents = Object.assign(new EventEmitter(), { session: partitions.get(partition),
+        getURL: () => this.url,
+        setWindowOpenHandler: fn => { this.popup = fn },
+        executeJavaScriptInIsolatedWorld: async (world, [{ code }]) => {
+          assert.equal(world, 1001)
+          const buttons = ['ready', 'unknown', 'success'].includes(fixture) ? [{
+            innerText: '领取', offsetParent: {}, disabled: false, getAttribute: () => null,
+            click() { clicks++; if (fixture === 'success') fixture = 'claimed' },
+          }] : []
+          return runInNewContext(code, { location: { href: this.url }, document: {
+            body: { innerText: pageText() }, cookie: remoteSecret,
+            querySelector: () => null, querySelectorAll: () => buttons,
+          } })
+        },
+      })
+    }
+    loadURL(url) {
+      this.url = url
+      if (failLoad) return Promise.reject(new Error(remoteSecret))
+      if (holdLoad) return new Promise((resolve, reject) => { pendingLoad = { resolve, reject } })
+      return Promise.resolve()
+    }
+    isMinimized() { return false }
+    isDestroyed() { return this.destroyed === true }
+    show() { this.shown = true }
+    focus() { this.focused = (this.focused ?? 0) + 1 }
+    destroy() {
+      if (this.isDestroyed()) return
+      this.destroyed = true
+      if (holdLoad) pendingLoad?.reject(new Error('synthetic_load_cancelled'))
+      this.emit('closed')
+    }
+  }
+  const clock = {
+    now: 0, pending: new Map(),
+    setTimeout(fn, delay) { const id = Symbol(); this.pending.set(id, { fn, at: this.now + delay }); return id },
+    clearTimeout(id) { this.pending.delete(id) },
+    async advance(delay) {
+      const end = this.now + delay
+      for (const [id, timer] of [...this.pending].sort((a, b) => a[1].at - b[1].at)) {
+        if (this.pending.has(id) && timer.at <= end) {
+          this.now = timer.at; this.pending.delete(id); await timer.fn()
+        }
+      }
+      this.now = end
+    },
+  }
+  try {
+    rig = await absorbRig({ plugins: ['legal'], domain: 'legal', toolOwner: 'juscite.bridge.juscite-legal' })
+    const out = join(rig.root, 'shell-compiled'), shell = join(rig.repo, 'shell-source')
+    const compile = spawnSync(process.execPath, [join(shell, 'node_modules/typescript/bin/tsc'), '-p',
+      join(shell, 'tsconfig.node.json'), '--outDir', out], { cwd: shell, windowsHide: true, encoding: 'utf8' })
+    assert.equal(compile.status, 0, compile.stdout + compile.stderr)
+    const originalLoad = Module._load
+    const require = createRequire(import.meta.url)
+    let registerIpc, RuntimeSupervisor, McpConfigurationOwner
+    try {
+      Module._load = function(name, parent, main) {
+        return name === 'electron' ? {
+          app: { isPackaged: false, getPath: () => rig.root }, BrowserWindow,
+          ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeAllListeners() {}, on() {} },
+        } : originalLoad.call(this, name, parent, main)
+      }
+      ;({ registerIpc } = require(join(out, 'main/ipc.js')))
+      ;({ RuntimeSupervisor } = require(join(out, 'main/runtime-client.js')))
+      ;({ McpConfigurationOwner } = require(join(out, 'main/mcp-configuration.js')))
+    } finally { Module._load = originalLoad }
+    const runtime = new RuntimeSupervisor({})
+    runtime.child = child
+    runtime.ready = true
+    runtime.checkAccess = async () => ({ ok: true })
+    runtime.request = async (_path, method, body) => {
+      const result = await rig.request('/source-settings', method === 'POST' ? JSON.parse(body) : undefined)
+      return { ok: result.status === 200, status: result.status, body: JSON.stringify(result.body) }
+    }
+    const owner = new BrowserWindow({ webPreferences: {} })
+    owner.webContents.mainFrame = { url: pathToFileURL(join(out, 'renderer/index.html')).href }
+    const event = { sender: owner.webContents, senderFrame: owner.webContents.mainFrame }
+    let currentOwner = owner
+    const context = { runtime, getMainWindow: () => currentOwner, mainWindowId: owner.id, logs: { append() {} }, broadcast() {} }
+    registerIpc(context)
+    const invoke = payload => handlers.get('native-window:command')(event, payload)
+    const stateFile = join(rig.root, 'runtime/legal/source-settings.json')
+    const mcpPath = join(rig.root, 'mcp-fixture.json'), configOwner = new McpConfigurationOwner(mcpPath)
+    const pkulaw = [...PKULAW_MCP_ENDPOINTS][0]
+    const config = { enabled: true, servers: {
+      'pkulaw-synthetic': { enabled: true, transport: 'streamable-http', url: pkulaw, headers: { Authorization: 'Bearer ' + bearer } },
+      'other-synthetic': { enabled: false, transport: 'streamable-http', url: 'https://other.example/mcp' },
+    } }
+    configOwner.set(JSON.stringify(config))
+    const beforeWindows = readFileSync(mcpPath, 'utf8')
+    const read = () => rig.api('/source-settings')
+    const claimed = () => read().then(state => state.lastClaimDate)
+    const runAfterHydration = async (signal = new AbortController().signal, statusOnly = false) => {
+      const running = claimDailyToken(invoke, signal, clock, statusOnly)
+      void running.catch(() => undefined)
+      await waitForFakeTimer()
+      await clock.advance(2500)
+      return { running }
+    }
+    const waitForFakeTimer = async () => {
+      for (let i = 0; i < 100 && !clock.pending.size; i++) await new Promise(resolve => setImmediate(resolve))
+      assert.equal(clock.pending.size, 1, 'expected exactly one fake timer')
+    }
+
+    // Default read, restart and time passage do not dispatch any native action or write a file.
+    assert.deepEqual(await read(), { enabled: false, lastAttemptDate: null, lastClaimDate: null })
+    await rig.reopen()
+    await clock.advance(3_645_000)
+    assert.equal(windows.length, 1); assert.equal(clicks, 0); assert.ok(!existsSync(stateFile))
+    await assert.rejects(invoke({ op: 'open', source: 'pkulaw', mode: 'claim' }), /remote_window_claim_disabled/)
+    for (const operation of ['reserve', 'confirm']) {
+      assert.equal((await rig.request('/source-settings', { operation })).status, 400)
+    }
+    assert.ok(!existsSync(stateFile))
+    console.log('W62 default-off/restart, no disk or window; HTTP cannot reserve or confirm: PASS')
+
+    assert.equal(rig.host.moduleHost().toolsOf('juscite.bridge.juscite-legal')
+      .find(tool => tool.name === 'source_console_open').policy, 'on-request')
+    const tool = await rig.tool('source_console_open', { source: 'pkulaw' })
+    assert.match(JSON.stringify(tool), /user_action_required/)
+    await assert.rejects(handlers.get('native-window:command')({ ...event, senderFrame: { ...event.senderFrame } }, { op: 'open', source: 'pkulaw' }), /sender_frame_not_main_frame/)
+    await assert.rejects(invoke({ op: 'open', source: 'pkulaw', url: 'https://mcp.pkulaw.com.evil/console/points' }), /invalid_command/)
+    await assert.rejects(invoke({ op: 'open', source: '__proto__' }), /source_denied/)
+    for (const source of Object.keys(sourceProfiles)) {
+      await openSourceConsole(invoke, source)
+      await openSourceConsole(invoke, source)
+    }
+    assert.equal(windows.length, 6)
+    assert.equal(new Set(windows.slice(1).map(w => w.webContents.session)).size, 5)
+    const official = ['https://mcp.pkulaw.com', 'https://open.chineselaw.com', 'https://mcp.wkinfo.com.cn', 'https://agent.qcc.com', 'https://www.tianyancha.com']
+    assert.deepEqual(windows.slice(1).map(w => new URL(w.url).origin), official)
+    for (const w of windows.slice(1)) {
+      const prefs = w.options.webPreferences, session = w.webContents.session
+      assert.equal(w.focused, 2)
+      assert.equal('preload' in prefs, false)
+      assert.equal(prefs.sandbox && prefs.webSecurity && prefs.contextIsolation, true)
+      assert.equal(prefs.nodeIntegration || prefs.devTools || prefs.webviewTag, false)
+      assert.equal(session.check(), false); assert.equal(session.device(), false)
+      session.request(w.webContents, 'media', allowed => assert.equal(allowed, false))
+      session.media({}, streams => assert.deepEqual(streams, {}))
+      assert.deepEqual(w.popup({ url: w.url }), { action: 'deny' })
+      for (const eventName of ['will-frame-navigate', 'will-redirect']) {
+        for (const url of [w.url, 'https://mcp.pkulaw.com.evil/console/points', w.url + 'unexpected']) {
+          let prevented = false
+          w.webContents.emit(eventName, { url, preventDefault() { prevented = true } })
+          assert.equal(prevented, url !== w.url)
+        }
+      }
+    }
+    const manual = await invoke({ op: 'open', source: 'pkulaw' })
+    await assert.rejects(invoke({ op: 'evaluate', id: manual.id, action: 'status' }), /action_denied/)
+    await assert.rejects(invoke({ op: 'evaluate', id: manual.id, action: 'status', code: 'document.cookie' }), /invalid_command/)
+    assert.match(manual.id, /^[0-9a-f-]{36}$/)
+    currentOwner = new BrowserWindow({ webPreferences: {} })
+    currentOwner.webContents.mainFrame = { ...event.senderFrame }
+    context.mainWindowId = currentOwner.id
+    await assert.rejects(handlers.get('native-window:command')({
+      sender: currentOwner.webContents, senderFrame: currentOwner.webContents.mainFrame,
+    }, { op: 'close', id: manual.id }), /closed/)
+    currentOwner.destroy()
+    currentOwner = owner
+    context.mainWindowId = owner.id
+    for (const channel of ['pkulaw:open-console', 'pkulaw:claim-token', 'pkulaw:auto-claim-state', 'pkulaw:auto-claim-set']) {
+      assert.equal(handlers.has(channel), false)
+    }
+    const market = readFileSync(join(shell, 'src/renderer/src/components/PluginMarketplaceView.tsx'), 'utf8')
+    assert.doesNotMatch(market, /每日领取 Token|handleClaimToken|setPkulawAutoClaim/)
+    await invoke({ op: 'close', id: manual.id })
+    failLoad = true
+    await assert.rejects(openSourceConsole(invoke, 'pkulaw'), /^Error: remote_window_load_failed$/)
+    assert.ok(windows.at(-1).isDestroyed())
+    failLoad = false
+    holdLoad = true
+    const cancel = new AbortController()
+    const opening = openSourceConsole(invoke, 'pkulaw', cancel.signal)
+    await new Promise(resolve => setImmediate(resolve))
+    cancel.abort()
+    await assert.rejects(opening, /load_failed|aborted/i)
+    assert.ok(windows.at(-1).isDestroyed() && !windows.at(-1).shown)
+    const nativeSetTimeout = globalThis.setTimeout
+    try {
+      globalThis.setTimeout = (fn, delay, ...args) => nativeSetTimeout(fn, delay === 30_000 ? 1 : delay, ...args)
+      await assert.rejects(openSourceConsole(invoke, 'pkulaw'), /remote_window_load_timeout/)
+      assert.ok(windows.at(-1).isDestroyed())
+    } finally { globalThis.setTimeout = nativeSetTimeout }
+    holdLoad = false
+    assert.equal(readFileSync(mcpPath, 'utf8'), beforeWindows)
+    console.log('W62 native sender/window ownership, five isolated sites, blocked navigation/permissions, reuse/cancel/failure, old marketplace/IPC retirement: PASS')
+
+    assert.equal((await rig.request('/source-settings', { enabled: true })).status, 200)
+    for (const [input, result] of [['needs_login', 'needs_login'], ['blocked', 'blocked'], ['changed', 'page_changed']]) {
+      fixture = input
+      const { running } = await runAfterHydration()
+      assert.equal(await running, result); assert.equal(clicks, 0)
+      assert.equal(await claimed(), null)
+      assert.ok(windows.at(-1).isDestroyed())
+    }
+    child.connected = false
+    fixture = 'ready'
+    const unavailable = await runAfterHydration()
+    await assert.rejects(unavailable.running, /source_claim_owner_unavailable/)
+    assert.equal(clicks, 0)
+    child.connected = true
+    await rig.host.disposeAllAsync()
+    const serverSetTimeout = globalThis.setTimeout
+    try {
+      globalThis.setTimeout = (fn, delay, ...args) => serverSetTimeout(fn, delay === 5000 ? 1 : delay, ...args)
+      await assert.rejects(runtime.requestSourceClaimSettings('reserve'), /source_claim_owner_timeout/)
+    } finally { globalThis.setTimeout = serverSetTimeout }
+    await rig.reopen()
+    assert.equal((await read()).lastAttemptDate, null); assert.equal(clicks, 0)
+    mkdirSync(join(rig.root, 'write-block'))
+    const parked = stateFile + '.parked'
+    renameSync(stateFile, parked)
+    mkdirSync(stateFile)
+    const failedWrite = await rig.request('/source-settings', { enabled: false })
+    assert.equal(failedWrite.status, 502)
+    assert.match(JSON.stringify(failedWrite.body), /source_settings_read_failed/)
+    const tooLongTemporaryName = join(rig.root, 'write-block', 's'.repeat(245))
+    assert.throws(() => saveSourceSettings(tooLongTemporaryName, { enabled: true }), /source_settings_write_failed/)
+    assert.ok(!existsSync(tooLongTemporaryName))
+    renameSync(stateFile, join(rig.root, 'write-block/source-settings.json'))
+    renameSync(parked, stateFile)
+
+    fixture = 'unknown'
+    const unknown = await runAfterHydration()
+    await waitForFakeTimer()
+    await clock.advance(2500)
+    assert.equal(await unknown.running, 'unknown')
+    assert.equal(clicks, 1); assert.equal(await claimed(), null)
+    const attempted = (await read()).lastAttemptDate
+    assert.match(attempted, /^\d{4}-\d\d-\d\d$/)
+    await rig.reopen()
+    const sameDay = await runAfterHydration(new AbortController().signal, true)
+    assert.equal(await sameDay.running, 'unknown')
+    assert.equal(clicks, 1)
+    fixture = 'claimed'
+    const already = await runAfterHydration()
+    assert.equal(await already.running, 'already')
+    assert.equal(await claimed(), attempted)
+    assert.equal(clicks, 1)
+    const yesterday = '2000-01-01'
+    const yesterdayFile = join(rig.root, 'yesterday.json')
+    saveSourceSettings(yesterdayFile, { enabled: true }, yesterday)
+    assert.equal(saveSourceSettings(yesterdayFile, { operation: 'reserve' }, yesterday).reserved, true)
+    assert.equal(saveSourceSettings(yesterdayFile, { operation: 'reserve' }, yesterday).reserved, false)
+    assert.equal(saveSourceSettings(yesterdayFile, { operation: 'reserve' }, '2000-01-02').reserved, true)
+
+    // Fresh synthetic settings for the independently tested confirmed click.
+    renameSync(stateFile, stateFile + '.previous')
+    await rig.api('/source-settings', { enabled: true })
+    fixture = 'success'
+    const successful = await runAfterHydration()
+    await waitForFakeTimer()
+    await clock.advance(2500)
+    assert.equal(await successful.running, 'claimed')
+    assert.equal(await claimed(), attempted); assert.equal(clicks, 2)
+    renameSync(stateFile, stateFile + '.success')
+    await rig.api('/source-settings', { enabled: true })
+    fixture = 'unknown'
+    const abortClaim = new AbortController()
+    const cancelled = await runAfterHydration(abortClaim.signal)
+    await waitForFakeTimer()
+    abortClaim.abort()
+    await assert.rejects(cancelled.running, /aborted/i)
+    assert.equal(clicks, 3); assert.equal(clock.pending.size, 0)
+    const cancelledConfirmation = await runAfterHydration(new AbortController().signal, true)
+    assert.equal(await cancelledConfirmation.running, 'unknown')
+    assert.equal(clicks, 3)
+    renameSync(stateFile, stateFile + '.cancelled')
+    renameSync(stateFile + '.success', stateFile)
+    const live = []
+    const stop = startAutoClaim({ read, claim: () => { throw new Error('already claimed must not open') },
+      clock, today: () => attempted, report: status => live.push(status) })
+    await clock.advance(44_999); assert.deepEqual(live, [])
+    await clock.advance(1); assert.deepEqual(live, ['already']); assert.equal(clock.pending.size, 1)
+    stop(); await clock.advance(3_600_000); assert.deepEqual(live, ['already']); assert.equal(clock.pending.size, 0)
+    await rig.api('/source-settings', { enabled: false })
+    assert.equal((await read()).enabled, false)
+    assert.equal(await claimed(), attempted)
+    assert.doesNotMatch(readFileSync(stateFile, 'utf8'), /token|cookie|synthetic/i)
+    console.log('W62 login/blocked/page changed, write failure, unknown/restart, daily durability, successful confirmation, 45s/1h timer/dispose: PASS')
+
+    const parsed = loadMcpConfig({ dataDir: rig.root, env: { JUSCITE_MCP_CONFIG: mcpPath } }).config
+    const server = parsed.servers['pkulaw-synthetic'], fallback = 'synthetic-w62-fallback-key'
+    assert.match(configOwner.get().content, /__JUSCITE_SECRET_/)
+    assert.ok(!configOwner.get().content.includes(bearer))
+    for (const url of [pkulaw.replace('.com/', '.com.evil/'), pkulaw + '-unlisted']) {
+      const foreign = { ...server, headers: {}, url }
+      assert.deepEqual(createPkulawConnectionCandidates(foreign, fallback), [foreign])
+    }
+    const connected = [], provider = new McpToolProvider({ config: parsed, resolvePkulawFallbackToken: () => fallback,
+      onToolNamesChanged() {}, clientFactory: async (id, candidate) => {
+        assert.equal(candidate.headers.Authorization, 'Bearer ' + bearer)
+        connected.push(id)
+        return { listTools: async () => ({ tools: [{ name: 'fixture_search' }] }), close: async () => {} }
+      } })
+    await provider.startInitialization()
+    assert.deepEqual(connected, ['pkulaw-synthetic'])
+    assert.match(JSON.stringify(provider.catalogSnapshot()), /fixture_search/)
+    assert.ok(!JSON.stringify(provider.snapshot()).includes(bearer))
+    await provider.close()
+    delete config.servers['pkulaw-synthetic'].headers
+    configOwner.set(JSON.stringify(config)); assert.ok(!configOwner.get().content.includes(bearer))
+    for (const mode of ['missing_key', '401']) {
+      const serverWithHeaders = mode === '401' ? server : { ...server, headers: {} }
+      const denied = new McpToolProvider({ config: { ...parsed, servers: { 'pkulaw-synthetic': serverWithHeaders } },
+        resolvePkulawFallbackToken: () => undefined, onToolNamesChanged() {}, clientFactory: async (_id, candidate) => {
+          if (!candidate.headers.Authorization) throw new Error('missing_key')
+          throw new Error('401 rejected ' + bearer)
+        } })
+      await denied.startInitialization()
+      const diag = JSON.stringify(denied.snapshot())
+      assert.ok(diag.includes(mode) && !diag.includes(bearer) && !diag.includes(remoteSecret))
+      await denied.close()
+    }
+    console.log('W62 K0261 existing MCP configuration masking, exact fallback allowlist, configured preference and selected catalog, deleted/401 distinction: PASS')
+  } finally {
+    for (const window of windows) window.destroy()
+    await rig?.close()
+    for (const [key, descriptor] of savedProcess) {
+      if (descriptor) Object.defineProperty(process, key, descriptor)
+      else delete process[key]
+    }
+  }
+})

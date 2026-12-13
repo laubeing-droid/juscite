@@ -1490,15 +1490,281 @@ function CaseComparisonRegion({ lawApi }) {
   ] });
 }
 
+// plugins/dsh-engine/legal/client/pkulaw-claim.js
+var sourceProfiles = Object.freeze({
+  pkulaw: "\u5317\u5927\u6CD5\u5B9D",
+  yuandian: "\u5143\u5178",
+  wk: "\u5A01\u79D1\u5148\u884C",
+  qcc: "\u4F01\u67E5\u67E5",
+  tyc: "\u5929\u773C\u67E5"
+});
+async function openSourceConsole(nativeCommand, source, signal) {
+  if (!Object.hasOwn(sourceProfiles, source)) throw new Error("remote_window_source_denied");
+  signal?.throwIfAborted();
+  const { id, reused } = await nativeCommand({ op: "open", source });
+  let closing;
+  const close = () => closing ??= closeWindow(nativeCommand, id);
+  const onAbort = () => {
+    if (!reused) void close().catch(() => void 0);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    signal?.throwIfAborted();
+    await nativeCommand({ op: "wait-load", id });
+    signal?.throwIfAborted();
+    await nativeCommand({ op: "show", id });
+  } catch (error) {
+    if (!reused) await close();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+async function closeWindow(nativeCommand, id) {
+  try {
+    await nativeCommand({ op: "close", id });
+  } catch (error) {
+    if (!String(error.message).includes("remote_window_closed")) throw error;
+  }
+}
+function pause(clock, signal) {
+  return new Promise((resolve, reject) => {
+    const aborted = () => {
+      clock.clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = clock.setTimeout(() => {
+      signal.removeEventListener("abort", aborted);
+      resolve();
+    }, 2500);
+    signal.addEventListener("abort", aborted, { once: true });
+  });
+}
+async function claimDailyToken(nativeCommand, signal, clock = globalThis, statusOnly = false) {
+  signal.throwIfAborted();
+  const { id } = await nativeCommand({ op: "open", source: "pkulaw", mode: "claim" });
+  let closing;
+  const close = () => closing ??= closeWindow(nativeCommand, id);
+  const onAbort = () => {
+    void close().catch(() => void 0);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
+  const run = async (action) => {
+    signal.throwIfAborted();
+    return (await nativeCommand({ op: "evaluate", id, action })).status;
+  };
+  try {
+    signal.throwIfAborted();
+    await nativeCommand({ op: "wait-load", id });
+    signal.throwIfAborted();
+    await pause(clock, signal);
+    if (statusOnly) return await run("verify");
+    const initial = await run("status");
+    if (initial !== "ready") return initial;
+    const submit = await run("claim");
+    if (submit !== "clicked") return submit;
+    signal.throwIfAborted();
+    await pause(clock, signal);
+    const result = await run("verify");
+    return result === "already" ? "claimed" : result;
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    await close();
+  }
+}
+
+// plugins/dsh-engine/legal/client/pkulaw-auto-claim.js
+function localToday(date = /* @__PURE__ */ new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+var settingsPath = "/v1/dsh/plugin-api/api/juscite-legal/source-settings";
+async function getAutoClaimState(request, enabled) {
+  const isRead = enabled === void 0;
+  const response = await request(settingsPath, isRead ? "GET" : "POST", isRead ? void 0 : JSON.stringify({ enabled }));
+  if (!response.ok) throw new Error(isRead ? "source_settings_read_failed" : "source_settings_write_failed");
+  return JSON.parse(response.body);
+}
+function setAutoClaimEnabled(request, enabled) {
+  return getAutoClaimState(request, enabled);
+}
+function startAutoClaim({ read, claim, report, clock = globalThis, today = localToday }) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer = clock.setTimeout(tick, 45e3);
+  async function tick() {
+    let delay;
+    try {
+      const state = await read();
+      if (signal.aborted || !state.enabled) return;
+      if (state.lastClaimDate === today()) {
+        report("already", state);
+        delay = 36e5;
+        return;
+      }
+      const result = await claim(signal, state.lastAttemptDate === today());
+      if (signal.aborted) return;
+      const updated = await read();
+      if (signal.aborted) return;
+      report(result, updated);
+      if (result === "already" || result === "claimed" || result === "unknown") delay = 36e5;
+    } catch {
+      if (!signal.aborted) report("failed");
+    } finally {
+      if (!signal.aborted && delay !== void 0) timer = clock.setTimeout(tick, delay);
+    }
+  }
+  return () => {
+    clock.clearTimeout(timer);
+    controller.abort();
+  };
+}
+
 // plugins/dsh-engine/legal/client/legal-client.js
 var h2 = import_react2.default.createElement;
 var runtimeRequest = (...args) => (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(...args);
+var nativeWindowCommand = (command) => window.dsGui.nativeWindowCommand(command);
+var sourceStatus = {
+  already: "\u4ECA\u65E5\u5DF2\u9886\u53D6",
+  claimed: "\u9886\u53D6\u6210\u529F\uFF0C\u5DF2\u786E\u8BA4\u4ECA\u65E5\u9886\u53D6",
+  needs_login: "\u8BF7\u5148\u5728\u5317\u5927\u6CD5\u5B9D\u63A7\u5236\u53F0\u767B\u5F55",
+  blocked: "\u7AD9\u70B9\u9700\u8981\u9A8C\u8BC1\u6216\u62D2\u7EDD\u4E86\u64CD\u4F5C\uFF0C\u5DF2\u505C\u6B62",
+  page_changed: "\u9886\u53D6\u9875\u53D8\u5316\uFF0C\u5DF2\u505C\u6B62",
+  unknown: "\u4ECA\u65E5\u9886\u53D6\u7ED3\u679C\u672A\u786E\u8BA4\uFF0C\u5C06\u53EA\u590D\u67E5\u72B6\u6001",
+  failed: "\u9886\u53D6\u68C0\u67E5\u5931\u8D25\uFF0C\u5DF2\u505C\u6B62",
+  settings_failed: "\u81EA\u52A8\u9886\u53D6\u8BBE\u7F6E\u672A\u4FDD\u5B58",
+  read_failed: "\u65E0\u6CD5\u8BFB\u53D6\u81EA\u52A8\u9886\u53D6\u8BBE\u7F6E"
+};
+function createSourceConsole() {
+  let snapshot = { state: null, status: "", saving: false };
+  const listeners = /* @__PURE__ */ new Set();
+  let stop;
+  let mounted = false;
+  const read = () => getAutoClaimState(runtimeRequest);
+  const publish = (update) => {
+    if (!mounted) return;
+    snapshot = { ...snapshot, ...update };
+    for (const listener of listeners) listener();
+  };
+  const schedule = () => {
+    stop?.();
+    stop = snapshot.state?.enabled && startAutoClaim({
+      read,
+      claim: (signal, statusOnly) => claimDailyToken(nativeWindowCommand, signal, globalThis, statusOnly),
+      report: (status, state) => publish(state ? { status, state } : { status })
+    }) || void 0;
+  };
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    mount() {
+      mounted = true;
+      let disposed = false;
+      void read().then((state) => {
+        if (disposed) return;
+        publish({ state });
+        schedule();
+      }).catch(() => {
+        if (!disposed) publish({ status: "read_failed" });
+      });
+      return () => {
+        disposed = true;
+        mounted = false;
+        stop?.();
+      };
+    },
+    async toggle() {
+      if (!snapshot.state || snapshot.saving) return;
+      const enabled = !snapshot.state.enabled;
+      if (!enabled) stop?.();
+      publish({ saving: true, status: "" });
+      try {
+        const state = await setAutoClaimEnabled(runtimeRequest, enabled);
+        publish({ state, saving: false });
+        if (mounted) schedule();
+      } catch {
+        publish({ saving: false, status: "settings_failed" });
+      }
+    }
+  };
+}
+function SourceConsoleToolbar({ sourceConsole }) {
+  const { state, status, saving } = import_react2.default.useSyncExternalStore(sourceConsole.subscribe, sourceConsole.getSnapshot);
+  const opening = import_react2.default.useRef(null);
+  const [pending, setPending] = import_react2.default.useState(null);
+  const [openError, setOpenError] = import_react2.default.useState(false);
+  import_react2.default.useEffect(() => () => {
+    const current = opening.current;
+    opening.current = null;
+    current?.abort();
+  }, []);
+  const open = async (source) => {
+    if (opening.current) return;
+    const controller = new AbortController();
+    opening.current = controller;
+    setPending(source);
+    setOpenError(false);
+    try {
+      await openSourceConsole(nativeWindowCommand, source, controller.signal);
+    } catch {
+      if (!controller.signal.aborted) setOpenError(true);
+    } finally {
+      if (opening.current === controller) {
+        opening.current = null;
+        setPending(null);
+      }
+    }
+  };
+  const buttonStyle = "rounded-md border border-ds-border px-2 py-1 text-ds-ink hover:bg-ds-hover disabled:opacity-60";
+  return h2(
+    "section",
+    { "aria-label": "\u6CD5\u6E90\u63A7\u5236\u53F0", className: "shrink-0 border-b border-ds-border px-4 py-3 text-sm" },
+    h2("div", { className: "mb-2 font-medium" }, "\u6CD5\u6E90\u63A7\u5236\u53F0"),
+    h2(
+      "div",
+      { className: "flex flex-wrap items-center gap-2" },
+      ...Object.entries(sourceProfiles).map(([source, name]) => h2("button", {
+        key: source,
+        type: "button",
+        disabled: pending !== null,
+        className: buttonStyle,
+        onClick: () => void open(source)
+      }, name)),
+      pending && h2("button", { type: "button", className: buttonStyle, onClick: () => opening.current?.abort() }, "\u53D6\u6D88\u6253\u5F00")
+    ),
+    h2(
+      "label",
+      { className: "mt-2 inline-flex items-center gap-2" },
+      h2("input", { type: "checkbox", checked: state?.enabled === true, disabled: !state || saving, onChange: () => void sourceConsole.toggle() }),
+      "\u5317\u5927\u6CD5\u5B9D\u6BCF\u65E5\u81EA\u52A8\u9886\u53D6\u79EF\u5206\uFF08\u6CD5\u5F8B\u6CD5\u89C4\u9875\u6253\u5F00\u671F\u95F4\uFF09"
+    ),
+    h2(
+      "p",
+      { role: "status", className: "mt-1 text-ds-muted" },
+      openError ? "\u63A7\u5236\u53F0\u6253\u5F00\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : sourceStatus[status] ?? (state?.lastClaimDate ? "\u4E0A\u6B21\u786E\u8BA4\u9886\u53D6 " + state.lastClaimDate : "")
+    )
+  );
+}
+function SourceConsolePage(props) {
+  const sourceConsole = import_react2.default.useMemo(createSourceConsole, []);
+  import_react2.default.useEffect(() => sourceConsole.mount(), [sourceConsole]);
+  return h2(
+    "div",
+    { className: "flex h-full min-h-0 flex-col overflow-auto" },
+    h2(SourceConsoleToolbar, { sourceConsole }),
+    h2(LawLibraryView, props)
+  );
+}
 var plugin = {
   name: "juscite-legal-client",
   inject: ["slots"],
   apply(ctx) {
     const lawApi = createLawApi(runtimeRequest);
-    ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h2(LawLibraryView, { ...props, lawApi }));
+    ctx.slots.register({ name: "sidebar.pages", key: "legal-library", id: "legal-library", scope: "application", category: "knowledge", label: "\u6CD5\u5F8B\u6CD5\u89C4", order: 25 }, (props) => h2(SourceConsolePage, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-research", id: "legal-research", scope: "application", category: "knowledge", label: "\u6CD5\u89C4\u6838\u9A8C", order: 26 }, (props) => h2(ResearchLibraryView, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-case-map", id: "legal-case-map", scope: "application", category: "knowledge", label: "\u6848\u4F8B\u5730\u56FE", order: 27 }, (props) => h2(CaseMapHub, { ...props, lawApi }));
     ctx.slots.register({ name: "sidebar.pages", key: "legal-case-comparison", id: "legal-case-comparison", scope: "application", category: "knowledge", label: "\u6BD4\u8F83\u77E9\u9635", order: 28 }, (props) => h2(CaseComparisonRegion, { ...props, lawApi }));

@@ -193,10 +193,7 @@ export interface DsGuiApi {
   imaGetConfig(): Promise<unknown>;
   imaGetMcpConfig(): Promise<unknown>;
   imaRefresh(): Promise<unknown>;
-  openPkulawConsole(): Promise<unknown>;
-  claimPkulawToken(): Promise<unknown>;
-  getPkulawAutoClaim(): Promise<unknown>;
-  setPkulawAutoClaim(enabled: boolean): Promise<unknown>;
+  nativeWindowCommand(command: unknown): Promise<unknown>;
 }
 
 const api: DsGuiApi = {
@@ -351,10 +348,7 @@ const api: DsGuiApi = {
   imaGetConfig: () => invoke('ima:get-config'),
   imaGetMcpConfig: () => invoke('ima:get-mcp-config'),
   imaRefresh: () => invoke('ima:auth-refresh'),
-  openPkulawConsole: () => invoke('pkulaw:open-console'),
-  claimPkulawToken: () => invoke('pkulaw:claim-token'),
-  getPkulawAutoClaim: () => invoke('pkulaw:auto-claim-state'),
-  setPkulawAutoClaim: (enabled) => invoke('pkulaw:auto-claim-set', enabled),
+  nativeWindowCommand: command => invoke('native-window:command', command),
   setReminderTrayStatus: (count, enabled) => {
     ipcRenderer.send('schedule:tray-status', { count, enabled });
   },

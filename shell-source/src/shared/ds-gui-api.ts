@@ -457,10 +457,7 @@ export type DsGuiApi = {
   imaAuthStatus: () => Promise<{ kind: string; auth?: { clientId?: string; apiKey?: string } }>
   imaLogin: () => Promise<{ ok: boolean; message?: string }>
   imaRelogin: () => Promise<{ ok: boolean; message?: string }>
-  openPkulawConsole: () => Promise<{ ok: boolean; message?: string }>
-  claimPkulawToken: () => Promise<{ ok: boolean; message?: string; alreadyClaimed?: boolean; needLogin?: boolean; pointsBefore?: string; pointsAfter?: string }>
-  getPkulawAutoClaim: () => Promise<{ enabled: boolean; lastClaimDate: string | null }>
-  setPkulawAutoClaim: (enabled: boolean) => Promise<{ enabled: boolean; lastClaimDate: string | null }>
+  nativeWindowCommand: (command: NativeWindowCommand) => Promise<{ id?: string; reused?: boolean; status?: string }>
   // 批6-04（issue #18）J3 退役：openYuandianConsole/openWkConsole/
   // openTycConsole/openQccConsole 类型已撤（死桩无 handler；2026-11-21）。
   imaLogout: () => Promise<void>
@@ -475,3 +472,8 @@ export type DsGuiApi = {
   imaGetMcpConfig: () => Promise<Record<string, unknown> | { error: string }>
   imaRefresh: () => Promise<{ ok: boolean; changed?: boolean; message?: string; status: string }>
 }
+
+export type NativeWindowCommand =
+  | { op: 'open'; source: 'pkulaw' | 'yuandian' | 'wk' | 'qcc' | 'tyc'; mode?: 'claim' }
+  | { op: 'wait-load' | 'show' | 'close'; id: string }
+  | { op: 'evaluate'; id: string; action: 'status' | 'claim' | 'verify' }

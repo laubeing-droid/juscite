@@ -140,10 +140,7 @@ export const INVOKE_CHANNELS = [
   'ima:get-config',
   'ima:get-mcp-config',
   'ima:auth-refresh',
-  'pkulaw:open-console',
-  'pkulaw:claim-token',
-  'pkulaw:auto-claim-state',
-  'pkulaw:auto-claim-set',
+  'native-window:command',
   // 【批6-04（issue #18）J3 退役注记：yuandian/wk/tyc/qcc :open-console 四
   // 通道死桩（无 handler 的 D 桩）已移除（业主圈定砍，issue #7 评论
   // 7046232837，2026-11-21）；数据源能力走官方 MCP（mcp-center 目录已预置

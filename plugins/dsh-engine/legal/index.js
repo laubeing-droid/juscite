@@ -35,6 +35,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { csvFormulaGuard, isCsvFormulaLead } from './tabular-export-guard.mjs'
 import { mountReferenceMaterials } from './reference-materials.js'
+import { mountSourceSettingsRoutes } from './source-settings.js'
+import { sourceProfiles } from './client/pkulaw-claim.js'
 // P02-W16（U0170/C023）：深度调研状态与终态报告（状态只在计划/阶段变化刷新；
 // 远端退避仅配置远端时启用；仅完成时呈现原版本报告）。
 import { mountDeepResearch } from './deep-research.js'
@@ -1493,6 +1495,20 @@ function mountLegalResearch(ctx) {
  */
 export function apply(ctx) {
   mountReferenceMaterials(ctx)
+  mountSourceSettingsRoutes(ctx)
+  ctx.tools.register(defineTool({
+    name: 'source_console_open',
+    description: '指引用户打开法律法规页的官方法源控制台。打开与网页登录均由用户在桌面完成。',
+    policy: 'on-request',
+    parameters: { source: { type: 'string', required: true, enum: Object.keys(sourceProfiles), description: '法源标识' } },
+    execute({ source }) {
+      if (!Object.hasOwn(sourceProfiles, source)) throw lawError('source_console_unknown', '不支持该法源控制台', 400)
+      return {
+        state: 'user_action_required', page: 'legal-library', source,
+        message: '请在「法律法规 → 法源控制台」点击「' + sourceProfiles[source] + '」。',
+      }
+    },
+  }))
   mountStatuteVerification(ctx)
   mountLawLibrary(ctx)
   mountResearchProvider(ctx)  // ── P02-W16（U0170/C023）：深度调研状态/报告读取路由与工具（同现认证）；

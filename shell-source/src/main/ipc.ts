@@ -44,6 +44,7 @@ import { buildDiagnosticExport, type DiagnosticsHub } from './diagnostics.js';
 import type { DiagnosticHealthCheck, DiagnosticProfileResult } from '../shared/diagnostics-contract.js';
 import { deleteDocsTemplate, listDocsLibrary, saveDocsTemplate } from './template-library.js';
 import { syncTrayState } from './tray-status.js';
+import { createRemoteWindowCommand } from './remote-window.js';
 
 export const NOT_IMPLEMENTED_CODE = 'not_implemented';
 
@@ -203,6 +204,13 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
     const message = await shell.openPath(path);
     return message ? { ok: false, message } : { ok: true };
   });
+
+  put('native-window:command', createRemoteWindowCommand(() => ctx.getMainWindow(), async operation => {
+    if (operation) return ctx.runtime.requestSourceClaimSettings(operation);
+    const result = await ctx.runtime.request('/v1/dsh/plugin-api/api/juscite-legal/source-settings', 'GET');
+    if (!result.ok) throw new Error('remote_window_claim_settings_failed');
+    return JSON.parse(result.body);
+  }));
 
   // ---- runtime plumbing --------------------------------------------------
   put('runtime:request', async (payload) => {

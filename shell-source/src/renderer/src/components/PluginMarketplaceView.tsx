@@ -3232,40 +3232,7 @@ function PkulawConfigPanel({
   t: (key: string, values?: Record<string, unknown>) => string
 }): ReactElement {
   const [showToken, setShowToken] = useState(false)
-  const [claiming, setClaiming] = useState(false)
-  const [claimResult, setClaimResult] = useState<string | null>(null)
-  const [autoClaim, setAutoClaim] = useState(false)
-  const [autoClaimLoaded, setAutoClaimLoaded] = useState(false)
-
-  useEffect(() => {
-    void window.dsGui
-      ?.getPkulawAutoClaim?.()
-      .then((state) => {
-        setAutoClaim(state.enabled)
-        setAutoClaimLoaded(true)
-      })
-      .catch(() => setAutoClaimLoaded(true))
-  }, [])
-
-  const handleToggleAutoClaim = (): void => {
-    if (!autoClaimLoaded) return
-    const next = !autoClaim
-    setAutoClaim(next)
-    void window.dsGui?.setPkulawAutoClaim?.(next).catch(() => setAutoClaim(!next))
-  }
-
-  const handleClaimToken = (): void => {
-    if (claiming) return
-    setClaiming(true)
-    setClaimResult(null)
-    void window.dsGui
-      ?.claimPkulawToken?.()
-      .then((result) => setClaimResult(result.message ?? (result.ok ? '领取成功' : '领取失败')))
-      .catch((error: unknown) => {
-        setClaimResult(error instanceof Error ? error.message : String(error))
-      })
-      .finally(() => setClaiming(false))
-  }
+  const [consoleError, setConsoleError] = useState(false)
   return (
     <div className="rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm">
       <div className="flex flex-col gap-3 md:flex-row md:items-start">
@@ -3295,41 +3262,20 @@ function PkulawConfigPanel({
           </p>
           <button
             type="button"
-            onClick={() => void window.dsGui?.openPkulawConsole?.().catch(() => undefined)}
+            onClick={() => {
+              setConsoleError(false)
+              void window.dsGui.nativeWindowCommand({ op: 'open', source: 'pkulaw' })
+                .then(({ id }) => {
+                  if (!id) throw new Error('remote_window_open_failed')
+                  return window.dsGui.nativeWindowCommand({ op: 'show', id })
+                })
+                .catch(() => setConsoleError(true))
+            }}
             className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-ds-border bg-ds-card px-2.5 py-1 text-[12px] font-medium text-ds-ink transition hover:bg-ds-hover"
           >
             打开北大法宝控制台（内置窗口）
           </button>
-          <button
-            type="button"
-            onClick={handleClaimToken}
-            disabled={claiming}
-            className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--ds-accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--ds-accent)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-accent transition hover:bg-[color-mix(in_srgb,var(--ds-accent)_15%,transparent)] disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {claiming ? '领取中…' : '每日领取 Token'}
-          </button>
-          {claimResult && (
-            <p className="mt-1.5 text-[12px] leading-4 text-ds-muted">{claimResult}</p>
-          )}
-          <label className="mt-2 flex items-center gap-2 text-[12px] font-medium text-ds-ink">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoClaim}
-              disabled={!autoClaimLoaded}
-              onClick={handleToggleAutoClaim}
-              className={`relative inline-flex h-[20px] w-[36px] shrink-0 items-center rounded-full transition disabled:opacity-50 ${
-                autoClaim ? 'bg-accent' : 'bg-ds-border'
-              }`}
-            >
-              <span
-                className={`inline-block h-[16px] w-[16px] transform rounded-full bg-white shadow transition ${
-                  autoClaim ? 'translate-x-[18px]' : 'translate-x-[2px]'
-                }`}
-              />
-            </button>
-            每日自动领取（打开软件并连接成功后自动领取，每天一次）
-          </label>
+          {consoleError && <p role="status" className="mt-1.5 text-[12px]">北大法宝控制台打开失败</p>}
           {isPrimary ? (
             <div className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--ds-bubble-user)_10%,transparent)] px-2.5 py-1 text-[12px] font-semibold text-ds-ink">
               <Check className="h-3.5 w-3.5" strokeWidth={2} />

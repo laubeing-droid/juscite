@@ -3305,3 +3305,9 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 - legal-reasoning 本地克隆 e387a4f7b6b219a276e4b65fcb1deac7619f1cc1 的 frontend/components/CaseMapHub.tsx、CaseMapExplorer.tsx 和 backend/app/services/case_map_updates.py 提供分区、主题、更新类型及游标的参考规格。legal/case-map.js、legal/case-map-routes.js 和 legal/client/case-map.tsx 在现有 Juscite 样式和客户端注册结构内独立实现。没有采用 Next 应用、原竞品视觉或静态案例记录。
 - A1223 继续调用本候选已有的 P05-W07 upstream/legal-reasoning/case_comparison 四件 Python 原件及 providers/legal-reasoning-worker.py。源码路径、资产来源和许可状态沿该目录的 SOURCE.md 和本文件 P05-W07 节。P05-W60 没有新增外部复制、随包资产或分发授权。legal-reasoning 克隆缺少许可文件，本地候选取材沿业主 2026-12-08 决议，对外分发授权未核验。
 - W04 的 case-source-guard.js 只消费真实当前回合详情工具的证据，工作区及案件所有者路由读取选中的实际材料页，workspace/web-network.mjs 约束资料源连接，docs/index.js 的 /write/export 产出 DOCX。比较矩阵的来源锁定、人工字段、版本状态和比较页独立实现。
+
+## P05-W62 法源控制台与北大法宝每日领取
+
+- upstream-doc-tools 本地克隆 c3b0dc6c536825f099d984b2ab13db308f9e38dc 的 apps/desktop-upstream-doc-tools/src/main/pkulaw-auth-manager.ts 窗口、登录态探测、一次点选和今日领取后验，适配至 shell-source/src/main/remote-window.ts 及 legal/client/pkulaw-claim.js。主进程持有仅按枚举执行的固定隔离世界代码，跨边界回传闭集状态。
+- 同克隆 pkulaw-auto-claim.ts 的首次 45 秒、日历日幂等和已领后一小时复查，适配至 legal/client/pkulaw-auto-claim.js、legal/source-settings.js。本仓适配含客户端卸载取消、提交前耐久预留及父子私有 IPC，公开设置只写开关。
+- 仅本地非商业候选。原根 PolyForm-Noncommercial-1.0.0 两条 Required Notice 与完整条款见 legal/upstream/upstream-doc-tools/LICENSE.txt。商业集成或对外分发授权未核验。

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 /**
  * Runtime supervisor: the shell's ONLY business path.
  *
@@ -825,6 +826,42 @@ export class RuntimeSupervisor {
       // One retry, same discipline as the artifact.
       return send();
     }
+  }
+
+  requestSourceClaimSettings(operation: 'reserve' | 'confirm'): Promise<{
+    enabled: boolean; lastAttemptDate: string | null; lastClaimDate: string | null; reserved?: boolean
+  }> {
+    const child = this.child;
+    if (!this.ready || !child?.connected) return Promise.reject(new Error('source_claim_owner_unavailable'));
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        child.off('message', onMessage);
+        child.off('disconnect', onDisconnect);
+        child.off('exit', onDisconnect);
+      };
+      const fail = (code: string) => {
+        cleanup();
+        reject(new Error(code));
+      };
+      const onDisconnect = () => fail('source_claim_owner_unavailable');
+      const onMessage = (reply: unknown) => {
+        if (!reply || typeof reply !== 'object') return;
+        const value = reply as { type?: unknown; id?: unknown; state?: Parameters<typeof resolve>[0] };
+        if (value.type !== 'juscite-source-claim-result' || value.id !== id) return;
+        if (!value.state || !('enabled' in value.state)) return fail('source_claim_settings_failed');
+        cleanup();
+        resolve(value.state);
+      };
+      const timer = setTimeout(() => fail('source_claim_owner_timeout'), 5000);
+      child.on('message', onMessage);
+      child.once('disconnect', onDisconnect);
+      child.once('exit', onDisconnect);
+      child.send({ type: 'juscite-source-claim-settings', id, operation }, error => {
+        if (error) onDisconnect();
+      });
+    });
   }
 
   /** Same private loopback credentials, binary bytes encoded only at the renderer boundary. */

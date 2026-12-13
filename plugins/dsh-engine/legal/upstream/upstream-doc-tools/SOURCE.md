@@ -15,3 +15,8 @@
 
 - `plugins/dsh-engine/legal/research.js`（P05-W06 本包）：`requiresWebSearch` 作 legal_consult 网络路前置路由（只传可信用户任务文本；显式不联网/专用源优先=原文 optsOut/dedicatedSource 分支原语义）；`buildWebSearchQuery` 作网络路查询构造（240 字上限锚点提取）。
 - 普通 Pi 聊天不因本 helper 存在宣称全局强制联网：采纳范围=用户启动的 legal 研究任务（legal_consult / legal_research_start）。
+
+## P05-W62 补充取材
+
+- 同克隆 c3b0dc6c536825f099d984b2ab13db308f9e38dc，apps/desktop-upstream-doc-tools/src/main/pkulaw-auth-manager.ts → shell-source/src/main/remote-window.ts、legal/client/pkulaw-claim.js。pkulaw-auto-claim.ts → legal/client/pkulaw-auto-claim.js、legal/source-settings.js。
+- 本目录现有 LICENSE.txt 保留原始根许可全文及 Required Notice。W62 文件仅供本地非商业候选，沿同一许可边界。
