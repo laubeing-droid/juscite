@@ -3,6 +3,7 @@ import { PublicUploadPage } from './public-upload.js'
 import { FinanceSortPage, ReportsPage } from './finance-pages.js'
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
+import { StrictText, McpSettings, QuotePage } from './governance.js'
 import { MaterialPanel } from './context-tabs.js'
 import { TaskFile } from './task-file.js'
 import { SessionLibrary } from './session-library.js'
@@ -246,6 +247,7 @@ import { Recording } from './voice/audio.ts'
     const removeAvatar = () => setDraft(previous => ({ ...(previous || p), avatar: null }))
     return h('section', { 'data-professional-profile': '', style: { color: 'var(--ds-text)' } },
       h('h2', { style: { fontSize: 22, fontWeight: 600, marginBottom: 20 } }, '我的资料'),
+      h(McpSettings,{request:homeRequest}),
       notice && h('p', { role: 'status', style: { margin: '12px 0' } }, notice),
       !p ? h('p', null, busy ? '正在读取资料…' : '资料读取失败，请重新打开设置') : h(React.Fragment, null,
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 16, padding: 20, border: '1px solid var(--ds-border)', borderRadius: 8 } },
@@ -893,6 +895,7 @@ import { Recording } from './voice/audio.ts'
     return h('main', { className: 'juscite-privacy-page', 'data-local-privacy': '' },
       h('header', { className: 'juscite-privacy-heading' }, h('div', null, h('h1', null, '本机隐私保护'), h('p', null, '先在本机处理敏感材料，再决定交付哪份内容。')),
         action(busy ? '正在处理…' : enabled ? '关闭隐私保护' : '一键开启隐私保护', () => perform(() => changePrivacy(!enabled)), { className: 'juscite-privacy-button primary', disabled: busy || !state?.gateAvailable || Boolean(stateError) })),
+      h(StrictText,{api:privacyRequest,enabled:!state?.gateAvailable||enabled}),
       h('section', { className: 'juscite-privacy-status', role: 'status' }, h('strong', null, stateError ? '状态未确认' : enabled ? '已开启，以下联网服务已暂停' : '尚未开启隐私保护'),
         h('p', null, stateError || ('开启后暂停已接线的' + (state?.scope || []).map(key => privacyScopeLabels[key] || '其他受控通道').join('、') + '。')),
         h('p', null, state?.engine.configured || state?.documents.configured ? '本机复核入口已接入，模型可用性以实际提交结果为准。所有结果仍须人工复核与签署。' : '本机脱敏引擎尚未接入；当前不会以其他服务替代处理。'),
@@ -1731,7 +1734,15 @@ import { Recording } from './voice/audio.ts'
           sources.map(row => h('option', { key: row.id, value: row.id }, row.displayName + ' · r' + row.revision + (row.supported ? '' : ' · 未支持解析'))))),
       active && h(DataViewer, { key:active.id,sourceId: active.id, caseId: active.caseId }))
   }
-  const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(ctx) {
+  const plugin = { name: 'juscite-workspace-client', inject: ['slots'], apply(host) {
+    const slots=[]
+    const ctx={effect:host.effect.bind(host),slots:{register:(decl,fn)=>{
+      const result=host.slots.register(decl,fn)
+      slots.push(decl.label||decl.key||decl.id)
+      return result
+    }}}
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-quote',id:'workspace-quote',scope:'application',category:'materials',label:'核对选区',order:8},
+      props=>h(QuotePage,{...props,request:homeRequest}))
     registerVideoPage(ctx)
     ctx.slots.register({name:'sidebar.pages',key:'workspace-task-file',id:'workspace-task-file',scope:'application',category:'materials',label:'材料定位',order:8},props=>h(TaskFile,props))
     registerResearchPage(ctx,{LawReviewPanel,ProvisionalStream})
@@ -1746,7 +1757,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({name:'sidebar.pages',key:'workspace-reports',id:'workspace-reports',scope:'application',category:'desktop',label:'参数报表',order:9},props=>h(ReportsPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-compliance',id:'workspace-compliance',scope:'application',category:'materials',label:'数据合规审查',order:6},props=>h(CompliancePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'case-intake',id:'case-intake',scope:'application',category:'cases',label:'智能录入建档',order:-5},props=>h(IntakePage,props))
-    ctx.slots.register({name:'sidebar.pages',key:'workspace-sessions',id:'workspace-sessions',scope:'application',category:'desktop',label:'会话管理',order:6},props=>h(SessionLibrary,{...props,request:homeRequest}))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-sessions',id:'workspace-sessions',scope:'application',category:'desktop',label:'会话管理',order:6},props=>h(SessionLibrary,{...props,request:homeRequest,slots}))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-branches', id: 'workspace-branches', scope: 'application', category: 'desktop', label: '分支画布', order: 7 }, props => h(ConversationBranches, { key: props.activeThreadId, activeThreadId: props.activeThreadId, onSelectThread: props.onSelectThread }))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-home',id:'workspace-home',scope:'application',category:'desktop',label:'工作台首页',order:-10},props=>h(HomePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-backup',id:'workspace-backup',scope:'application',category:'desktop',settingsTab:true,label:'备份与恢复',order:30},props=>h(BackupPage,props))

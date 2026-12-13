@@ -35,6 +35,7 @@ export interface McpToolAnnotations {
 /** One indexed MCP tool (provider-side record; transport/client fields live in
  * the provider, never in this catalog projection). */
 export interface McpCatalogRecord {
+  exposure?: 'direct' | 'on_demand' | 'hidden';
   toolId: string;
   serverId: string;
   toolName: string;

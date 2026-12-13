@@ -1666,6 +1666,15 @@
                 (payload.revision !== undefined && documentRef.current?.revision !== payload.revision)) {
               throw new Error('无法打开所选文书版本。可在当前文书页新建草稿。')
             }
+            if (kind === 'draft' && payload.quote) {
+              const text = payload.quote
+              if (typeof text !== 'string' || !payload.revision || !text.trim()) throw new Error('引用版本无效')
+              const located = findRanges(editor.current.nativeApi, text)
+              if (located.status !== 'found' || typeof located.range?.Select !== 'function' ||
+                  safeRangeText(located.range) !== text) throw new Error('原文缺失、匹配不唯一或内容已改变')
+              located.range.Select()
+              setNotice('已定位本版文书选区')
+            }
             if (kind === 'focusClause') {
               if (typeof payload.clauseId !== 'string' || !payload.clauseId) throw new Error('缺少条款定位编号')
               const native = editor.current?.nativeApi

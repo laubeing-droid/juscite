@@ -25,6 +25,8 @@
     "composer-refine.js",
     "sessions.js",
     "session-library.js",
+    "confirmations.js",
+    "answer-envelopes.js",
     "selected-materials.js",
     "profile-preferences.js",
     "access.js",

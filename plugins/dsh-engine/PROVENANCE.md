@@ -3821,3 +3821,9 @@ mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815
 - A0543 的 calc/invoice-worker.py 适配 invoice-github 2dac8adb3e4d256bd63356e32b3151ea7e8bea9e 的 app/domain/money.py 与 app/adapters/providers/rule_provider.py 中金额对象、字段别名和 XML 解析。多 XML、OFD 及 PDF 附件、命名空间、逐项税率与限额按本地环境重写。MIT 原文见 calc/upstream/cn-invoice/LICENSE.txt。核对上述 court-directory-org 的 court-directory-client/.../utils/einvoice/EInvoiceUtils.java 687–708、859 行的附件处理行为。未接税务查验或签章验证。
 - A0250 的 workspace/finance-sort.js 和共享 pdf_worker.py 独立实现。element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596 的 backend/apps/finance_doc_sorting/api、README.md 3、9 行及 services/{classifier,reconciler,exporter}.py 仅供行为参照。原仓 MIT 标头后附条件，未复制代码、提示词或资产。
 - A0547 参照上述 court-directory-org 的 ReportCatalog.java、court-directory-server-api/.../ReportServiceRemote.java 678、686、702 行和 entities/V2_3_0_19__AddReportPrivileges.java 的目录与角色分级。workspace/reports.js、docs/reports.js 独立实现。上述 court-directory-org 原件为 AGPL-3.0，许可见 calc/upstream/court-directory/LICENSE.txt，未复制 Java 源码。旧 XLS、XLSX/ODS 写出使用已有 SheetJS xlsx 0.20.3 依赖。
+
+## P13-W02 工具授权、文本出站复核、确认卡、回答与引用
+
+- 仅调研行为，独立实现，无第三方代码、模型、资源、词表或新增依赖入库。doc-worker juscite-doc-worker-261205-v1.3.7/source/out-tests/main 下 services/ai-assistant/graph/{toolAuthorization,agentConfirmationState,agentConfirmationPersistence}.shared.js、services/ai-assistant/{answerEnvelopeService.js,answerEnvelopePersistence.shared.js}、domain/ai-assistant/answerEnvelope.js、ai/middleware/piiSanitizer.js，未确认复制许可（UNKNOWN）。本仓 workspace/selected-materials、confirmations、answer-envelopes、privacy-control 及 client/governance 依现有 DSH、会话与文书接口编写。
+- doc-bridge af35c33（AGPL-3.0-only）仅参考行为，未移植源码。MCP 目录与授权沿用 Juscite runtime 自有 provider、PiToolCatalog、DshPluginHost 与 ApprovalGate。A0664 的外部服务线索仅来自施工单，未访问私有工程，未纳入引擎。两槽并发及文本复核依本仓 privacy 服务接口与自编合成夹具验证。
+- 严格文本复核限已签发文本副本，不代表普通 Pi 回合经过出口复核，不能作为已匿名化的保证。实际引擎及全链复核另验。

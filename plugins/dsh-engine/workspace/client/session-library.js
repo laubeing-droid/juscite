@@ -4,7 +4,8 @@ const split=text=>[...new Set(text.split(/[，,\n]/).map(v=>v.trim()).filter(Boo
 const row={display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}
 const card={padding:12,border:'1px solid var(--ds-border)',borderRadius:8,marginBlock:8}
 
-export function SessionLibrary({request,activeThreadId,onSelectThread,onNavigateApplication,navigationTarget}){
+import {SessionGovernance} from "./governance.js"
+export function SessionLibrary({request,slots=[],activeThreadId,onSelectThread,onNavigateApplication,navigationTarget}){
   const [cases,setCases]=useState([]),[caseId,setCase]=useState(navigationTarget?.caseId??'')
   const [view,setView]=useState('active'),[tag,setTag]=useState(''),[query,setQuery]=useState('')
   const [page,setPage]=useState(),[selected,setSelected]=useState([]),[batch,setBatch]=useState()
@@ -112,6 +113,7 @@ export function SessionLibrary({request,activeThreadId,onSelectThread,onNavigate
       button('停止后续清理',()=>{stop.current=true},!busy)),
     panel&&h('section',{style:card},
       h('h3',null,panel.thread.title+' · 上下文'),
+      h(SessionGovernance,{key:root,threadId:root,caseId,request,onNavigateApplication,slots}),
       h('form',{style:row,onSubmit:save,key:root+'-'+panel.meta.revision},
         ...[['tags','标签'],['scope','材料 ID 范围'],['context','固定上下文']].map(([key,title])=>
           h('label',{key},title,h('input',{name:key,defaultValue:panel.meta[key].join('，'),disabled:key==='scope'&&!!panel.meta.locked}))),

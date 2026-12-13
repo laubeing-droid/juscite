@@ -13,12 +13,42 @@ const parseIds=value=>{if(!Array.isArray(value)||value.length>PRIVACY_MAX_SOURCE
 const passwordOf=input=>{if(typeof input.password!=='string'||input.password.length<8||input.password.length>128)fail('privacy_rule_password_invalid');return input.password}
 const safeFailure=failure=>failure.code||(['privacy_data_key_conflict'].includes(failure.message)?failure.message:'privacy_control_operation_failed')
 
-export function createPrivacyControl({dataDir,keychain,documentReview,invokePrivacy,sources,privacyService}){
+export function sanitizeTexts(parts){
+ if(!Array.isArray(parts)||parts.some(p=>typeof p!=='string')||parts.join('').length>200000)fail('privacy_text_invalid')
+ const seen=new Map(),aliases={},counts=new Map()
+ const occupied=parts.join('\n')
+ const token=(kind,raw)=>{
+  if(!raw)return raw
+  const key=kind+'|'+raw
+  if(!seen.has(key)){
+   let n=counts.get(kind)||0
+   do{n++}while(occupied.includes('['+kind+'-'+n+']'))
+   counts.set(kind,n)
+   const tag='['+kind+'-'+n+']'
+   seen.set(key,tag)
+   if(kind==='姓名')aliases[tag]='当事人'+n
+  }
+  return seen.get(key)
+ }
+ const roles=/(原告|被告|被申请人|申请人|委托人|当事人|甲方|乙方|上诉人|法定代表人)([：:\s]*)([\p{Script=Han}]{2,4}?)(?=$|[\s，。；、：,;:.！？的向将与和诉于系在已称因对及为])|(?<![A-Za-z0-9])([0-9]{17}[\dXx]|[0-9]{15,19}|1[3-9]\d{9})(?!\d)|([\w.+-]+@[\w.-]+\.\w+)/gu
+ const tagged=parts.map(part=>part.replace(roles,(_,role,gap,name,num,email)=>name?role+gap+token('姓名',name):token(email?'邮箱':'号码',email||num)))
+ const known=[...seen].filter(([key])=>key.startsWith('姓名|')).map(([key,tag])=>[key.slice(3),tag]).sort((a,b)=>b[0].length-a[0].length)
+ const texts=tagged.map(text=>known.reduce((out,[name,tag])=>out.replaceAll(name,tag),text))
+ return {texts,aliases}
+}
+
+export function createPrivacyControl({dataDir,keychain,documentReview,invokePrivacy,sources,privacyService,modelText}){
+ const shutdown=new AbortController(),prepared=new Map()
+
  const rules=createPrivacyRulesOwner(documentReview),vault=createPrivacyVaultCompatibility({dataDir,keychain}),{store,cipher,audit}=vault,pendingReview=new Map(),legacyReviews=new Map()
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='revision'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN revision INTEGER NOT NULL DEFAULT 1')
  if(!store.db.prepare('PRAGMA table_info(pending_ai_request)').all().some(column=>column.name==='migration_source_id'))store.db.exec('ALTER TABLE pending_ai_request ADD COLUMN migration_source_id TEXT')
  store.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS pending_migration_once ON pending_ai_request(migration_source_id) WHERE migration_source_id IS NOT NULL')
- const scopes=createPrivacyScopes({vault,rules,configuration:documentReview,sources,readCase:(id,request)=>{const path='/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(id);return privacyRequestOwner(request,[path])(path)}})
+ const readCase=(id,request)=>{const path='/v1/dsh/plugin-api/api/juscite-cases/workbench/case?id='+encodeURIComponent(id);return privacyRequestOwner(request,[path])(path)}
+ const scopes=createPrivacyScopes({vault,rules,configuration:documentReview,sources,readCase})
+ const authorizePending=async(payload,request)=>{
+  if(payload.caseId&&(await readCase(payload.caseId,request)).case?.id!==payload.caseId)fail('privacy_context_case_not_found',404)
+ }
  const reviewOwner=()=>{if(!privacyService)fail('privacy_review_owner_unavailable',503);return privacyService}
  // This column is an optimistic revision on the existing pending row, not another task ledger.
  const row=id=>{const value=store.db.prepare('SELECT * FROM pending_ai_request WHERE id=?').get(String(id||''));if(!value)fail('privacy_pending_not_found',404);return value}
@@ -55,7 +85,43 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
    }
    return result
   },
+  async sendStrict(input,request){
+   if(input.global===true)fail('privacy_global_reviewer_unavailable',409)
+   const entry=prepared.get(input.ticket)
+   if(!entry||entry.expires<Date.now()||input.confirm!==true||entry.id!==input.id||entry.model!==input.model)fail('privacy_preview_required',409)
+   prepared.delete(input.ticket)
+   const signal=AbortSignal.any([shutdown.signal,request.signal,AbortSignal.timeout(60000)])
+   signal.throwIfAborted()
+   const latest=row(entry.id),payload=await decode(latest)
+   await authorizePending(payload,request)
+   const gate=await privacyRequestOwner(request)('/v1/juscite.airplane.gate/state')
+   if(gate.enabled!==false)fail('privacy_outbound_disabled',403)
+   if(!current(latest)||latest.revision!==entry.revision||payload.review?.documentId!==entry.documentId)fail('privacy_pending_revision_conflict',409)
+   const signed=await privacyService.signedText(entry.documentId,request)
+   signal.throwIfAborted()
+   if(entry.expires<Date.now()||row(entry.id).revision!==entry.revision||signed!==entry.signed)fail('privacy_pending_revision_conflict',409)
+   const messages=[{role:'user',content:entry.texts.join('\n')}]
+   const result=await modelText.complete({messages,model:entry.model,timeoutMs:60000,signal})
+   signal.throwIfAborted()
+   const text=String(result.text).replace(/\[姓名-\d+\]/g,tag=>entry.aliases[tag]||tag)
+   return {text,model:entry.model,review:'signed-text-only'}
+  },
   async preflight(input,request){
+   if(input.global===true)fail('privacy_global_reviewer_unavailable',409)
+   if(input.texts!==undefined)return {...sanitizeTexts(input.texts),ready:false,review:'unreviewed',automaticCloudSend:false}
+   if(input.strict===true){
+    const value=row(input.pendingId),payload=await decode(value)
+    if(!current(value)||input.expectedRevision!==value.revision||!payload.review?.documentId||payload.attachments.length||
+      typeof input.model!=='string'||!input.model.trim()||input.model.length>160)fail('privacy_signed_text_only',409)
+    await authorizePending(payload,request)
+    const documentId=payload.review.documentId,signed=await privacyService.signedText(documentId,request)
+    const {texts,aliases}=sanitizeTexts(signed.split('\n'))
+    const ticket=randomUUID()
+    for(const [id,p] of prepared)if(p.expires<Date.now()||p.id===value.id)prepared.delete(id)
+    if(prepared.size>=20)fail('privacy_preview_limit',429)
+    prepared.set(ticket,{id:value.id,expires:Date.now()+300000,revision:value.revision,model:input.model,documentId,signed,texts,aliases})
+    return {ticket,texts,aliases,ready:true,automaticCloudSend:false,review:'signed-text-only'}
+   }
    const attachments=input.pendingId?(await decode(row(input.pendingId))).attachments:parseIds(input.sourceIds||[]).map(sourceId=>({sourceId})),items=[]
    for(const {sourceId,lineage} of attachments){
     let item
@@ -149,18 +215,18 @@ export function createPrivacyControl({dataDir,keychain,documentReview,invokePriv
   },
   async deletePending(input,request){const value=row(input.id);if(current(value)){if(input.expectedRevision!==value.revision)fail('privacy_pending_revision_conflict',409);const payload=await decode(value);if(payload.review?.documentId){try{await invokePrivacy('document-cancel',{documentId:payload.review.documentId},request)}catch(failure){if(failure.code!=='privacy_document_not_found')throw failure}}}else if(legacyReviews.has(value.id)){try{await invokePrivacy('document-cancel',{documentId:legacyReviews.get(value.id).documentId},request)}catch(failure){if(failure.code!=='privacy_document_not_found')throw failure}legacyReviews.delete(value.id)}if(pendingReview.has(input.id))fail('privacy_pending_review_busy',409);store.deletePending(value.id);audit('privacy.pending.delete',value.id);return{deleted:true}},
   audits:()=>({items:store.db.prepare('SELECT id,kind,subject,created_at AS createdAt,payload_json AS counts FROM audit_events ORDER BY created_at DESC LIMIT 500').all()}),
-  async close(){await Promise.allSettled([...pendingReview.values()]);await sources.drain?.();await scopes.close();await rules.close();vault.close()},
+  async close(){shutdown.abort();prepared.clear();await Promise.allSettled([...pendingReview.values()]);await sources.drain?.();await scopes.close();await rules.close();vault.close()},
  };return service
 }
 
 /** Root mounts this next to the existing privacy service; every operation reuses the same owner. */
 export function mountPrivacyControlRoutes(ctx,{dataDir=process.env.JUSCITE_DATA_DIR,documentReview,privacyService}={}){
- const invokePrivacy=async(action,input,request,options)=>{if(options?.rulesSnapshot)return privacyService.submitReview(input,request,{textReview:action==='review-submit',rulesSnapshot:options.rulesSnapshot});const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)fail(value.error||'privacy_operation_failed',response.status);return value}
+ const invokePrivacy=async(action,input,request,options)=>{if(options?.rulesSnapshot)return privacyService.submitReview(input,request,{textReview:action==='review-submit',rulesSnapshot:options.rulesSnapshot});const response=await privacyService.handle(new Request(new URL(PRIVACY_PREFIX+action,request.url),{method:'POST',headers:request.headers,body:JSON.stringify(input)})),value=await response.json();if(!response.ok||value.ok===false)throw Object.assign(new PrivacyRulesError(value.error||'privacy_operation_failed',response.status),{running:value.running});return value}
  let service
- const sources=mountPrivacySourceRoutes(ctx,{dataDir,privacyService,getRuleSnapshot:(source,input,request)=>service.scopes.snapshot(source,input,request)});service=createPrivacyControl({dataDir,keychain:ctx.keychain,documentReview,invokePrivacy,sources,privacyService})
+ const sources=mountPrivacySourceRoutes(ctx,{dataDir,privacyService,getRuleSnapshot:(source,input,request)=>service.scopes.snapshot(source,input,request)});service=createPrivacyControl({dataDir,keychain:ctx.keychain,modelText:ctx.modelText,documentReview,invokePrivacy,sources,privacyService})
  const routes=[['control-state','GET',()=>service.state()],['engine-readiness','POST',()=>service.readiness()],['rules','GET',()=>service.listRules()],['rules-apply','POST',input=>service.applyRules(input)],['rules-export','POST',input=>service.exportRules(input)],['rules-import','POST',input=>service.importRules(input)],['legacy-rules-export','POST',input=>service.vault.exportLegacyRules(input.ids,input.password)],['contexts','GET',()=>service.contexts()],['preflight','POST',(input,request)=>service.preflight(input,request)],['pending','GET',()=>service.pending()],['pending-save','POST',input=>service.savePending(input)],['pending-review','POST',(input,request)=>service.reviewPending(input,request)],['pending-resume','POST',(input,request)=>service.resumePending(input,request)],['pending-delete','POST',(input,request)=>service.deletePending(input,request)],['audit','GET',()=>service.audits()]]
  routes.push(['backup-scope','GET',()=>service.backupScope()],['context-save','POST',(input,request)=>service.scopes.saveContext(input,request)],['scope-rules','GET',input=>service.scopes.list(input)],['scope-rule-save','POST',input=>service.scopes.save(input)],['scope-rule-delete','POST',input=>service.scopes.delete(input)],['scope-rule-migrate','POST',(input,request)=>service.scopes.migrate(input,request)],['scope-rules-export','POST',input=>service.scopes.export(input)],['scope-rules-import','POST',input=>service.scopes.import(input)])
- routes.push(['review-candidates','POST',(input,request)=>service.reviewCandidates(input,request)],['review-decision','POST',(input,request)=>service.reviewDecision(input,request)])
- for(const[action,method,handler]of routes)ctx.effect(()=>ctx.connection.fetch.register({path:PRIVACY_PREFIX+action,methods:method==='GET'?['GET','HEAD']:['POST'],requestBody:'buffered',fetch:async request=>{try{if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)fail('privacy_origin_rejected',403);const input=method==='GET'?Object.fromEntries(new URL(request.url).searchParams):await request.json();if(!input||typeof input!=='object'||Array.isArray(input))fail('privacy_request_invalid');return Response.json({ok:true,...await handler(input,request)},{headers:{'cache-control':'no-store'}})}catch(failure){return Response.json({ok:false,error:safeFailure(failure),...(failure.errors?{errors:failure.errors}:{})},{status:failure.status||400,headers:{'cache-control':'no-store'}})}}}))
+ routes.push(['send-strict','POST',(input,request)=>service.sendStrict(input,request)],['review-candidates','POST',(input,request)=>service.reviewCandidates(input,request)],['review-decision','POST',(input,request)=>service.reviewDecision(input,request)])
+ for(const[action,method,handler]of routes)ctx.effect(()=>ctx.connection.fetch.register({path:PRIVACY_PREFIX+action,methods:method==='GET'?['GET','HEAD']:['POST'],requestBody:'buffered',fetch:async request=>{try{if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)fail('privacy_origin_rejected',403);const input=method==='GET'?Object.fromEntries(new URL(request.url).searchParams):await request.json();if(!input||typeof input!=='object'||Array.isArray(input))fail('privacy_request_invalid');return Response.json({ok:true,...await handler(input,request)},{headers:{'cache-control':'no-store'}})}catch(failure){return Response.json({ok:false,error:safeFailure(failure),...(failure.errors?{errors:failure.errors}:{}),...(failure.running?{running:failure.running.map(slot=>slot.split(':')[0])}:{})},{status:failure.status||400,headers:{'cache-control':'no-store'}})}}}))
  ctx.effect(()=>()=>service.close());return{service,sources}
 }

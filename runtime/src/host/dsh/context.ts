@@ -92,7 +92,7 @@ export interface WaterfallEntry {
  * 返回拒绝理由字符串=拒（后续监听器/审批无法翻案），undefined=放行。宿主管线
  * 在 pre-execute waterfall 与审批解决之后、execute 之前逐个求值（首个理由即拒）。 */
 export type DshToolGuard = (exec: Readonly<DshToolExec>, origin: Readonly<{
-  module: string; name: string; registered: boolean; caseId?: string
+  module: string; name: string; registered: boolean; caseId?: string; policy: 'auto' | 'on-request' | 'never'
 }>) => string | undefined;
 
 /** 审计点（柜台每键每次服务调用回调一次；存储簿=DshAuditLog）。 */

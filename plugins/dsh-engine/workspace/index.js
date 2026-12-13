@@ -36,7 +36,8 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
 import { registerWorkspaceCommandTools } from './commands.js'
-import { createSelectedMaterials, installToolGuard, registerPresentTool } from './selected-materials.js'
+import {mountWorkspaceGovernance} from './confirmations.js'
+import { createSelectedMaterials, registerPresentTool } from './selected-materials.js'
 import { createCitationsService } from './citations.js'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
 import { redactDocx } from './docx-redact.mjs'
@@ -811,7 +812,7 @@ export function apply(ctx, config = {}) {
     },
   })
   mountVoiceRoutes(ctx, { dataDir, video: config.video })
-  mountComposerRefineRoutes(ctx, {dataDir,defineTool})
+  const sessions=mountComposerRefineRoutes(ctx, {dataDir,defineTool})
   mountElectronicDataRoutes(ctx, { dataDir })
   // P01-W03 材料批处理作业：ocrRunner= intake-document 现本机 OCR 链（PDF 逐页 + 图片整件），
   // extractDetailed = P01-W01 extractFileDetailed；C005 采样落 workspace 自己的 duration.db
@@ -1407,7 +1408,7 @@ export function apply(ctx, config = {}) {
 
   const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
-  installToolGuard(ctx,materials)
+  mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})
   const citationsService = createCitationsService({ readWorkspacePath })
   async function citationRequest(action,args,signal,headers,exec) {
     signal?.throwIfAborted()

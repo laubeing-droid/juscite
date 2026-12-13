@@ -5641,6 +5641,14 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
           if (documentRef.current?.id !== payload.docId || payload.revision !== void 0 && documentRef.current?.revision !== payload.revision) {
             throw new Error("\u65E0\u6CD5\u6253\u5F00\u6240\u9009\u6587\u4E66\u7248\u672C\u3002\u53EF\u5728\u5F53\u524D\u6587\u4E66\u9875\u65B0\u5EFA\u8349\u7A3F\u3002");
           }
+          if (kind === "draft" && payload.quote) {
+            const text2 = payload.quote;
+            if (typeof text2 !== "string" || !payload.revision || !text2.trim()) throw new Error("\u5F15\u7528\u7248\u672C\u65E0\u6548");
+            const located = findRanges(editor.current.nativeApi, text2);
+            if (located.status !== "found" || typeof located.range?.Select !== "function" || safeRangeText(located.range) !== text2) throw new Error("\u539F\u6587\u7F3A\u5931\u3001\u5339\u914D\u4E0D\u552F\u4E00\u6216\u5185\u5BB9\u5DF2\u6539\u53D8");
+            located.range.Select();
+            setNotice("\u5DF2\u5B9A\u4F4D\u672C\u7248\u6587\u4E66\u9009\u533A");
+          }
           if (kind === "focusClause") {
             if (typeof payload.clauseId !== "string" || !payload.clauseId) throw new Error("\u7F3A\u5C11\u6761\u6B3E\u5B9A\u4F4D\u7F16\u53F7");
             const native2 = editor.current?.nativeApi;

@@ -86,6 +86,7 @@ type Notice = MarketplaceNotice
 type MarketplaceItem = {
   id: string
   kind: PluginKind
+  toolCount?: number
   titleKey?: string
   descriptionKey?: string
   title?: string
@@ -886,6 +887,7 @@ export function mcpMarketplaceItemsFromConfigAndDiagnostics(
       kind: 'mcp' as const,
       title: id,
       description: mcpServerDescription(details, labels),
+      toolCount: diagnostic?.toolCount,
       group: 'personal' as const,
       sourceLabel,
       statusTone: status === 'network' ? 'warning' : mcpStatusTone(status),
@@ -2895,6 +2897,9 @@ function PluginSection({
                           <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-ds-muted">
                             {itemDescription(item, t)}
                           </p>
+                          {item.kind === 'mcp' && installed && (
+                            <p className="mt-1 text-xs text-ds-muted">停用影响仅限本服务 · 工具 {item.toolCount ?? '未登记'} · 作业未登记</p>
+                          )}
                         </div>
                         <button
                           type="button"

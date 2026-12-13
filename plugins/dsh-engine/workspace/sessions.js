@@ -33,6 +33,7 @@ export function createSessionsService({ dataDir }) {
   const draftKey = key => typeof key==='string' && key.startsWith('new:') && key.length<=4096 ? key : id(key)
   const get = key => read.get(draftKey(key)) ?? { threadId:key, text:'', revision:0 }
   return {
+    db,
     close: () => db.close(),
     perform:library.perform,
     listDrafts: key => key ? { draft:get(key) } : {

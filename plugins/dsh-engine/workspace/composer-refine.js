@@ -95,4 +95,5 @@ export function mountComposerRefineRoutes(ctx, {dataDir,defineTool}) {
     jobs.clear()
     sessions.close()
   })
+  return sessions
 }

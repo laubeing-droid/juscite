@@ -146,12 +146,13 @@ export class PiToolCatalog {
     // ---- 外部 MCP（直连=目录条目；search 模式=BM25 四件） ----
     const mcp = this.deps.mcp;
     if (mcp && mcp.getConfig().enabled) {
-      if (mcp.searchActive()) {
+      const search = mcp.searchActive();
+      if (search) {
         for (const decl of this.proxyQuartetDeclarations(turn)) push('proxy meta', decl);
-      } else {
-        for (const record of mcp.catalogSnapshot().tools) {
+      }
+      for (const record of mcp.catalogSnapshot().tools) {
+        if (record.exposure === 'direct' || (!search && !record.exposure))
           push('external MCP', this.externalDeclaration(record, turn));
-        }
       }
     }
     const discovery = turn.discovery;
@@ -437,7 +438,7 @@ export class PiToolCatalog {
         },
         async (args) => {
           const toolId = typeof args.toolId === 'string' ? args.toolId.trim() : '';
-          const record = mcp.getRecord(toolId);
+          const record = mcp.catalogSnapshot().tools.find(entry => entry.toolId === toolId);
           if (!record) return { content: boundToolPayloadText({ error: `unknown MCP tool: ${toolId || '(missing toolId)'}` }), isError: true };
           return { content: boundToolPayloadText(describeCatalogRecord(record)) };
         },
@@ -461,7 +462,7 @@ export class PiToolCatalog {
           // mcp_call 对真实目标再次校验**本轮可见权限**（目标必须在本请求的
           // 当前目录里——另案/未登记目标具名拒绝）与**参数**（schema 硬校验）。
           const visible = mcp.catalogSnapshot().tools.find((entry) => entry.toolId === toolId);
-          if (!visible) {
+          if (!visible || (turn.discovery && !turn.discovery.allows(visible.normalizedName))) {
             return { content: boundToolPayloadText({ error: `unknown MCP tool: ${toolId || '(missing toolId)'}` }), isError: true };
           }
           const issues = hardIssues(callArgs, visible.inputSchema);

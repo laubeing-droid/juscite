@@ -8678,3 +8678,346 @@ section('P13-W22','建案材料、人审、重聚合、增量邮件与两步导�
 
   }finally{await rig.close()}
 })
+
+section('P13-W02','工作区授权、编号预览、业务确认、回答与选区回查',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {mkdirSync,writeFileSync,readFileSync,existsSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {createPrivacyControl,sanitizeTexts}=await import('../plugins/dsh-engine/workspace/privacy-control.js')
+  const {createPrivacyService}=await import('../plugins/dsh-engine/workspace/privacy.js')
+  const {PiDelegate,createPiModels}=await import('../runtime/dist/delegate/pi-delegate.js')
+  const {McpToolProvider}=await import('../runtime/dist/mcp/provider.js')
+  const {parseMcpConfig}=await import('../runtime/dist/mcp/config.js')
+  const {PiToolCatalog}=await import('../runtime/dist/tools/pi-tool-catalog.js')
+  const owner='juscite.bridge.juscite-workspace',threadId='T1',caseId='A2',turnId='turn02',headers={'content-type':'application/json'}
+  const variables={JUSCITE_CASES_DB:process.env.JUSCITE_CASES_DB}
+  const turns=[{id:turnId,status:'running',items:[]}]
+  const files={A2:{id:'documentA',case_id:'A2',title:'合同甲',content:'已支付尾款。合同合同',revision:1},B2:{id:'documentB',case_id:'B2',title:'合同乙',content:'另一客户',revision:1}}
+  const requests=[]
+  let offline=true,caseVisible=true
+  const rig=await absorbRig({plugins:['workspace','docs'],domain:'workspace',async extra(req,res,url,host){
+    const send=value=>{res.writeHead(200,headers);res.end(JSON.stringify(value));return true}
+    const path=url.pathname
+    if(path==='/v1/runtime/mcp/refresh')return send({tools:host().dshToolCatalogRecords().filter(t=>t.module===owner)})
+    if(path==='/v1/juscite.airplane.gate/state')return send({enabled:offline})
+    if(path==='/v1/chat/completions'){
+      const payload=[]
+      for await(const chunk of req)payload.push(chunk)
+      requests.push(JSON.parse(Buffer.concat(payload)))
+      res.writeHead(200,{'content-type':'text/event-stream'})
+      const event=(delta,finish_reason)=>res.write('data: '+JSON.stringify({id:'synthetic',object:'chat.completion.chunk',created:12345678,model:'test',choices:[{index:0,delta,finish_reason}]})+'\n\n')
+      event({role:'assistant',content:'[姓名-1]与[姓名-2]'},null);event({},'stop');res.end('data: [DONE]\n\n')
+      return true
+    }
+    if(path.startsWith('/v1/threads/T')){
+      const id=path.split('/').at(-1)
+      return send({id,caseId:['T1','T2'].includes(id)?'A2':'B2',title:id,status:'idle',turns:id==='T1'?turns:[]})
+    }
+    if(path.endsWith('/juscite-cases/workbench/case'))return send({case:caseVisible?{id:url.searchParams.get('id')}:null})
+    if(path.endsWith('/juscite-docs/documents/get'))return send({document:Object.values(files).find(d=>d.id===url.searchParams.get('id'))})
+    return false
+  }})
+  try{
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+    const {createRequire}=await import('node:module')
+    const JSZip = createRequire(join(rig.repo, 'shell-source/package.json'))('jszip');
+    const fixture = async text => {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+      zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+      zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>' + text + '</w:t></w:r></w:p></w:body></w:document>');
+      return zip.generateAsync({ type: 'base64' });
+    };
+    const originals={}
+    for(const key of ['A2','B2']){
+      originals[key]=Buffer.from(await fixture('原件'+key),'base64')
+      const root=join(rig.root,key)
+      mkdirSync(root,{recursive:true})
+      db.prepare('INSERT INTO cases VALUES(?,?,?)').run(key,key,root)
+      writeFileSync(join(root,key+'.txt'),key)
+      writeFileSync(join(root,key+'.docx'),originals[key])
+      for(const id of key==='A2'?['T2']:['T3','T4'])rig.store.createThread({id,title:id,case_id:key,status:'idle',mode:'agent'})
+    }
+    db.close()
+    rig.store.createThread({id:threadId,title:threadId,case_id:caseId,status:'idle',mode:'agent'})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    const api=(path,body={})=>rig.api(path,{threadId,caseId,...body})
+    const reject=async(path,body,error)=>{
+      const result=await rig.request(path,{threadId,caseId,...body})
+      assert.ok(result.status>=400,path);if(error)assert.equal(result.body.error?.message??result.body.error,error)
+    }
+    const tools='/governance/tools'
+    assert.equal((await api(tools)).condition,'not_requested')
+    const access=await api(tools,{action:'save',names:['case_files_list','workspace_present'],revision:0,enabled:true,snapshot:true})
+    assert.equal(access.condition,'available');assert.equal(access.scope.grants.length,2)
+    assert.ok(access.tools.every(tool=>tool.module===owner))
+    await reject(tools,{action:'save',revision:1,names:['workspace_present_more'],enabled:true},'workspace_tool_unknown')
+    const run=(name,args)=>rig.host.runPluginTool(name,args,{threadId,turnId,callId:crypto.randomUUID(),mode:'agent'})
+    await assert.rejects(run('case_file_read',{case_id:caseId,path:'A2.txt'}),/workspace_tool_not_authorized/)
+    await assert.rejects(run('case_files_list',{case_id:'B2'}),/workspace_scope_denied/)
+    const listed=await run('case_files_list',{case_id:caseId})
+    assert.match(JSON.stringify(listed),/A2\.txt/);assert.doesNotMatch(JSON.stringify(listed),/B2\.txt/)
+    const guard=rig.host.guardsList().find(row=>row.pluginId===owner).guard
+    const invoke=(name,args={},extra={})=>guard({threadId,name,arguments:args},{module:owner,registered:true,name,caseId,policy:'auto',...extra})
+    assert.equal(invoke('workspace_present_more',{}, {name:'workspace_present'}),'tool_not_registered')
+    assert.equal(invoke('workspace_present',{sideEffectLevel:'read_only'}),'workspace_tool_policy_forged')
+    assert.equal(invoke('workspace_present',{docId:'documentB'}),'workspace_object_scope_denied')
+    assert.equal(invoke('workspace_present',{}, {policy:'never'}),'workspace_tool_policy_changed')
+    assert.equal(invoke('mcp_call'),'workspace_mcp_target_required')
+    const selection=(await api('/presentations/item',{action:'select',kind:'document',sourceId:'documentA'})).selection
+    const quotePath='/selected-materials/quotes/',base={selectionId:selection.selectionId,sourceRevision:'1'}
+    for(const key of ['A2','B2']){
+      const scope={threadId:key==='A2'?'T2':'T4',caseId:key}
+      const {selection:item}=await api('/presentations/item',{...scope,action:'select',kind:'file',sourceId:key+'.docx'})
+      const info=await api(quotePath+'source',{...scope,selectionId:item.selectionId,sourceRevision:item.revision})
+      assert.equal(info.text.trim(),'原件'+key)
+      await reject(quotePath+'source',{selectionId:item.selectionId,sourceRevision:item.revision})
+      assert.deepEqual(readFileSync(join(rig.root,key,key+'.docx')),originals[key])
+    }
+    const {quote}=await api(quotePath+'record',{...base,text:'已支付',start:0,end:3})
+    await reject(quotePath+'record',{...base,text:'合同',start:6,end:8},'quote_ambiguous')
+    await reject(quotePath+'record',{...base,text:'已支付',start:0,end:3,timeMs:50},'quote_location_invalid')
+    const refId=quote.refId
+    await reject(quotePath+'resolve',{refId,threadId:'T2'},'quote_missing')
+    await reject(quotePath+'resolve',{refId,threadId:'T3',caseId:'B2'},'quote_missing')
+    assert.equal((await api(quotePath+'resolve',{refId})).state,'available')
+    await reject(quotePath+'resolve',{refId,messageId:'fake'},'quote_message_mismatch')
+    turns.push({id:'t2',status:'completed',items:[{kind:'user_message',id:'u',text:'【选区:'+refId+'】已支付'},
+      {kind:'assistant_text',id:'a',text:JSON.stringify({answerMarkdown:'尾款[1]',citations:[{refId,marker:'[1]'},{sourceId:'fake',marker:'[2]'}],
+        claims:[{text:'待审'}],suggestedActions:[{code:'javascript:invalid'},{code:'view_source'}],limitations:[{code:'source_insufficient'}],
+        structuredAppendix:{timeline:{items:['合成']}}})}]},
+      {id:'t3',status:'completed',items:[{kind:'assistant_text',id:'b',text:'{bad'}]},
+      {id:'t4',status:'cancelled',items:[{kind:'assistant_text',id:'c',text:'保留中止内容'}]})
+    const answers=async()=>(await api('/sessions/envelopes')).answers
+    const [a,b,c]=await answers()
+    assert.equal(a.citations[0].text,'已支付');assert.equal(a.citations[1].binding,'unverified')
+    assert.equal(a.suggestedActions.length,1);assert.equal(a.claims[0].support,'依据不足')
+    assert.equal(b.status,'unparsed');assert.equal(b.answerMarkdown,'{bad')
+    assert.equal(c.status,'incomplete')
+    assert.equal((await api(quotePath+'resolve',{refId,messageId:'u'})).state,'available')
+    files.A2.revision++
+    assert.equal((await api(quotePath+'resolve',{refId})).state,'stale')
+    const cards='/confirmations/',create=async text=>(await api(cards+'create',{kind:'save_draft',payload:{text,revision:0}})).card
+    const draft=await create('初稿')
+    const decide={id:draft.id,expectedRevision:1}
+    await reject(cards+'approve',{...decide,threadId:'T4',caseId:'B2'},'confirmation_missing')
+    await api(cards+'modify',{...decide,payload:{text:'修订稿',revision:0}})
+    await reject(cards+'approve',decide,'confirmation_conflict')
+    const results=await Promise.all([1,2].map(()=>rig.request(cards+'approve',{threadId,caseId,id:draft.id,expectedRevision:2})))
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409])
+    assert.ok(results.find(r=>r.status===200).body.card.receipt)
+    const wrong=await create('过期底稿')
+    await reject(cards+'approve',{id:wrong.id,expectedRevision:1},'confirmation_execution_failed')
+    await reject(cards+'approve',{id:wrong.id,expectedRevision:1},'confirmation_conflict')
+    const stale=await create('过期任务')
+    const store=new DatabaseSync(join(rig.root,'runtime','sessions','composer.sqlite'))
+    store.prepare('UPDATE confirmations SET created_at=1 WHERE id=?').run(stale.id);store.close()
+    await reject(cards+'approve',{id:stale.id,expectedRevision:1},'confirmation_expired')
+    const open=await create('待处理')
+    const exportBody={kind:'export_xlsx',payload:{title:'待核项',text:'合成'}}
+    const pending=await api(cards+'create',exportBody)
+    assert.equal((await api(cards+'approve',{id:pending.card.id,expectedRevision:1,remember:true})).file.contentBase64.slice(0,3),'UEs')
+    assert.equal((await api(cards+'create',exportBody)).card.state,'executed')
+    assert.equal((await api(cards+'create',{...exportBody,threadId:'T2'})).card.state,'pending')
+    await api(cards+'forget')
+    const {statSync}=await import('node:fs')
+    const videoId='123412341234',fileName='合成.mp4',sourcePath=join(rig.root,caseId,fileName)
+    writeFileSync(sourcePath,'synthetic metadata only')
+    const info=statSync(sourcePath),dir=join(process.env.JUSCITE_DATA_DIR,'video','jobs',videoId)
+    mkdirSync(dir,{recursive:true})
+    writeFileSync(join(dir,'job.json'),JSON.stringify({id:videoId,fileName,sourcePath,sourceSize:info.size,sourceMtimeMs:info.mtimeMs,
+      createdAt:'2026-12-01',updatedAt:'2026-12-02',status:'running',attempts:[{status:'running'}]}))
+    await api('/presentations/item',{action:'select',kind:'video',sourceId:videoId})
+    assert.deepEqual((await api(tools)).running,[videoId])
+    assert.deepEqual((await api(tools,{threadId:'T2'})).running,[])
+    assert.deepEqual((await api(tools,{threadId:'T3',caseId:'B2'})).running,[])
+    await rig.reopen()
+    assert.deepEqual((await api(tools)).running,[])
+    assert.equal((await api(cards+'list')).draft.text,'修订稿')
+    assert.equal((await api(cards+'receipt',{id:open.id})).card.state,'pending')
+    assert.equal((await api(cards+'receipt',{id:wrong.id})).card.state,'failed')
+    await api(cards+'reject',{id:open.id,expectedRevision:1})
+    assert.equal((await api(cards+'list')).draft.text,'修订稿')
+    assert.equal((await answers())[0].citations[0].text,'已支付')
+    turns[1].items[1].text='重试普通原文'
+    assert.notEqual((await answers())[0].version,a.version);assert.deepEqual((await answers())[0].citations,[])
+    assert.deepEqual((await api(tools)).scope,access.scope)
+    await assert.rejects(run('case_file_read',{case_id:caseId,path:'A2.txt'}),/workspace_tool_not_authorized/)
+    assert.equal(rig.host.guardsList().filter(row=>row.pluginId===owner).length,1)
+    console.log('P13-W02 tool guard, quote ownership, confirmation CAS and envelopes passed')
+
+    const endpoint={transport:'stdio',command:'synthetic-only'}
+    const config=parseMcpConfig({enabled:true,servers:{alpha:endpoint,beta:endpoint},search:{mode:'direct'}})
+    const called=[]
+    const mcp=new McpToolProvider({config,resolveFallbackToken:()=>undefined,onToolNamesChanged:()=>{},
+      clientFactory:async server=>({listTools:async()=>({tools:[{name:'search',description:'search synthetic',inputSchema:{type:'object'}}]}),
+        callTool:async value=>{called.push(server+'/'+value.name);return{content:[{type:'text',text:'synthetic'}]}},close:async()=>{}})})
+    try{
+      await mcp.startInitialization()
+      mcp.bindExposure(rig.root)
+      const catalog=new PiToolCatalog({mcp,dshToolCatalogRecords:()=>[],officeFallback:{isEligible:()=>false}})
+      const directory=()=>catalog.liveDirectory({threadId,turnId,signal:new AbortController().signal})
+      const original=mcp.getRecord('alpha/search'),other=mcp.getRecord('beta/search')
+      assert.notEqual(original.normalizedName,other.normalizedName)
+      assert.ok(mcp.setExposure('alpha','search','direct'));assert.ok(mcp.setExposure('beta','search','on_demand'))
+      const exposed=await directory()
+      assert.ok(exposed.some(d=>d.name===original.normalizedName))
+      assert.ok(!exposed.some(d=>d.name===other.normalizedName))
+      const search=exposed.find(d=>d.name==='mcp_search')
+      assert.match((await search.execute('search',{query:'search'})).content,/beta\/search/)
+      await mcp.callTool(original.toolId,{});await mcp.callTool(other.toolId,{})
+      assert.deepEqual(called,['alpha/search','beta/search'])
+      assert.ok(mcp.setExposure('beta','search','hidden'))
+      mcp.bindExposure(rig.root)
+      assert.ok(!mcp.catalogSnapshot().tools.some(d=>d.serverId==='beta'))
+      assert.doesNotMatch((await search.execute('search',{query:'search'})).content,/beta\/search/)
+      assert.equal(mcp.getRecord(other.toolId).policy,other.policy)
+      assert.equal(mcp.setExposure('beta','search_more','direct'),false)
+    }finally{await mcp.close()}
+    console.log('P13-W02 MCP directory and exact identities passed')
+    const synthetic=join(rig.root,'synthetic-public-contract'),cli=join(synthetic,'packages/engine/dist/cli')
+    mkdirSync(cli,{recursive:true})
+    writeFileSync(join(cli,'../index.js'),'export const createLocalAnonymizerService=async()=>({close(){}})')
+    writeFileSync(join(cli,'lca.js'),[
+      "import {readFileSync,writeFileSync} from 'node:fs'",
+      "const text=readFileSync(process.argv[process.argv.indexOf('--in')+1],'utf8')",
+      "if(text==='long')setTimeout(()=>{},30000)",
+      "else if(text==='wait'){console.log('review panel: http://127.0.0.1:1/');setTimeout(()=>{},30000)}",
+      "else if(text==='crash')process.exitCode=1",
+      "else writeFileSync(process.argv[process.argv.indexOf('--out')+1],text)"
+    ].join('\n'))
+    const conf={anonymizerRoot:synthetic,vaultDir:join(synthetic,'vault'),rulesFile:join(synthetic,'rules.json')}
+    mkdirSync(conf.vaultDir)
+    let actor='submitter'
+    const privacy=createPrivacyService({documentReview:conf,
+      team:{config:()=>true,role:()=> 'member'},
+      access:{authorizeRequest:async()=>({authenticated:true,principalId:actor})}})
+    const call=async(action,body)=>privacy.handle(new Request(rig.base+'/privacy/'+action,{method:'POST',headers,body:JSON.stringify(body)}))
+    const submit=value=>call('review-submit',{fileName:'张三内部名.txt',contentBase64:Buffer.from(value).toString('base64')})
+    const status=async(documentId,want)=>{
+      for(let i=0;i<300;i++){
+        const result=await (await call('document-status',{documentId})).json()
+        if(result.status===want)return result
+        await new Promise(resolve=>setTimeout(resolve,50))
+      }
+      assert.fail('privacy status '+want)
+    }
+    try{
+      const one=await (await submit('long')).json(),two=await (await submit('long')).json()
+      assert.ok(one.documentId&&two.documentId)
+      actor='other'
+      const foreign=await submit('long')
+      assert.equal(foreign.status,429)
+      assert.deepEqual((await foreign.json()).running,[])
+      assert.equal((await call('document-cancel',one)).status,404)
+      actor='submitter'
+      const third=await submit('long')
+      assert.equal(third.status,429)
+      const error=await third.json()
+      assert.equal(error.error,'privacy_processing_busy');assert.deepEqual(error.running,[one.documentId,two.documentId])
+      await status(one.documentId,'preparing')
+      assert.equal((await (await call('document-cancel',one)).json()).status,'cancelled')
+      const crash=await (await submit('crash')).json()
+      await status(crash.documentId,'failed')
+      const wait=await (await submit('wait')).json()
+      await status(wait.documentId,'review_required')
+      const text='原告张三\n被告李四\n张三\n13500000000'
+      const signed=await (await submit(text)).json()
+      await status(signed.documentId,'done')
+      actor='other'
+      await assert.rejects(privacy.signedText(signed.documentId,new Request(rig.base)),/privacy_document_not_found/)
+      actor='submitter'
+      assert.equal(await privacy.signedText(signed.documentId,new Request(rig.base)),text)
+      assert.equal(readFileSync(join(conf.vaultDir,'gateway/juscite-document-review',signed.documentId,'original.txt'),'utf8'),text)
+      assert.equal((await call('document-cancel',two)).status,200)
+      assert.equal((await call('document-cancel',wait)).status,200)
+      assert.deepEqual(privacy.runningReviews(),[])
+      assert.deepEqual(sanitizeTexts(text.split('\n')).texts,['原告[姓名-1]','被告[姓名-2]','[姓名-1]','[号码-1]'])
+      const model='test',modelCatalog={primary:model,entries:[model]}
+      const settings={model,apiKey:'synthetic-only',endpointFormat:'chat_completions',baseUrl:rig.base+'/v1'}
+      const pi=new PiDelegate(createPiModels(settings,modelCatalog),{settings,modelCatalog},rig.store)
+      const dataDir=join(rig.root,'private-synthetic')
+      mkdirSync(join(dataDir,'modules'),{recursive:true})
+      const control=createPrivacyControl({dataDir,keychain:{get:async()=>Buffer.alloc(32,7).toString('base64')},
+        sources:{},privacyService:privacy,modelText:{complete:input=>pi.completeText(input)}})
+      try{
+        const {pending}=await control.savePending({scope:'chat',prompt:'NEVER_SEND_RAW'})
+        const sign=async documentId=>{
+          const encrypted=await control.vault.cipher.encrypt(Buffer.from(JSON.stringify({prompt:'NEVER_SEND_RAW',caseId,attachments:[],review:{documentId}})),'pending-ai:'+pending.id)
+          control.vault.store.db.prepare('UPDATE pending_ai_request SET prompt_cipher=?,revision=revision+1 WHERE id=?').run(encrypted.toString('base64'),pending.id)
+        }
+        const request=new Request(rig.base)
+        const preview=()=>control.preflight({strict:true,pendingId:pending.id,expectedRevision:control.pending().items[0].revision,model},request)
+        const send=ticket=>control.sendStrict({ticket,id:pending.id,confirm:true,model},request)
+        await assert.rejects(preview(),/privacy_signed_text_only/)
+        await sign(signed.documentId)
+        const first=await preview()
+        await assert.rejects(send(first.ticket),/privacy_outbound_disabled/)
+        offline=false
+        const old=await preview()
+        await sign(signed.documentId)
+        await assert.rejects(send(old.ticket),/privacy_pending_revision_conflict/)
+        assert.equal(requests.length,0)
+        const racing=await preview()
+        const readSigned=privacy.signedText
+        try{
+          privacy.signedText=async(...args)=>{
+            const value=await readSigned(...args)
+            await sign(signed.documentId)
+            return value
+          }
+          await assert.rejects(send(racing.ticket),/privacy_pending_revision_conflict/)
+          assert.equal(requests.length,0)
+        }finally{privacy.signedText=readSigned}
+        const denied=await preview()
+        caseVisible=false
+        await assert.rejects(send(denied.ticket),/privacy_context_case_not_found/)
+        await assert.rejects(preview(),/privacy_context_case_not_found/)
+        caseVisible=true
+        const aborted=await preview()
+        const expiredRequest=new Request(rig.base,{signal:AbortSignal.timeout(1)})
+        await new Promise(resolve=>setTimeout(resolve,8))
+        await assert.rejects(control.sendStrict({ticket:aborted.ticket,id:pending.id,confirm:true,model},expiredRequest),{name:'TimeoutError'})
+        await assert.rejects(send(aborted.ticket),/privacy_preview_required/)
+        assert.equal(requests.length,0)
+        const approved=await preview()
+        assert.equal((await send(approved.ticket)).text,'当事人1与当事人2')
+        assert.equal(requests.length,1)
+        assert.equal(requests[0].messages.length,1)
+        assert.equal(requests[0].messages[0].content,approved.texts.join('\n'))
+        assert.ok(!requests[0].tools?.length)
+        assert.doesNotMatch(JSON.stringify(requests[0]),/张三|李四|内部名|NEVER_SEND_RAW|13500000000/)
+        await assert.rejects(send(approved.ticket),/privacy_preview_required/)
+        await assert.rejects(control.preflight({global:true},request),/privacy_global_reviewer_unavailable/)
+        const {TurnManager}=await import('../runtime/dist/delegate/turn-manager.js')
+        const {ApprovalGate}=await import('../runtime/dist/server/approval-gate.js')
+        const {UserInputGate}=await import('../runtime/dist/server/user-input-gate.js')
+        const {EventBus}=await import('../runtime/dist/server/events.js')
+        const bus=new EventBus(rig.store)
+        const catalog=new PiToolCatalog({store:rig.store,bus,dshToolCatalogRecords:()=>[],officeFallback:{isEligible:()=>false}})
+        const delegate=new PiDelegate(createPiModels(settings,modelCatalog),{
+          settings,modelCatalog,approvalGate:new ApprovalGate(rig.store,bus),userInputGate:new UserInputGate(),toolDirectory:turn=>catalog.liveDirectory(turn)
+        },rig.store)
+        const manager=new TurnManager(rig.store,bus,delegate)
+        rig.store.createThread({id:'pi02',title:'synthetic',status:'idle',mode:'agent',workspace:rig.root})
+        for(const strict of [true,false]){
+          const count=requests.length
+          const started=manager.startTurn('pi02',{prompt:'synthetic W02',...(strict?{toolPolicy:'none'}:{})})
+          for(let n=0;n<500&&['queued','running'].includes(rig.store.getTurn(started.turnId)?.status);n++)await new Promise(r=>setTimeout(r,10))
+          assert.equal(rig.store.getTurn(started.turnId)?.status,'completed')
+          assert.ok(requests.length>count)
+          assert.equal(Boolean(requests.at(-1).tools?.length),!strict)
+        }
+      }finally{await control.close()}
+    }finally{await privacy.close()}
+    console.log('P13-W02 privacy slots and actual Pi provider body passed')
+  }finally{
+    if(variables.JUSCITE_CASES_DB===undefined)delete process.env.JUSCITE_CASES_DB
+    else process.env.JUSCITE_CASES_DB=variables.JUSCITE_CASES_DB
+    await rig.close()
+  }
+})

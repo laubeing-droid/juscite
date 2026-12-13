@@ -623,6 +623,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 断言闭链抛 policy_blocked）。批5 mcp-center 三方插件远程槽位（登记/启停
   // 面，零 fetch 零 spawn）go-live 唯一连接点 = 本原语——槽位侧无独立出站
   // 点需接线。stub 装配态（进程内探针）provider 缺席时零影响（optional-call）。
+  effectiveCtx.mcpProvider?.bindExposure?.(effectiveCtx.config.dataDir);
   effectiveCtx.mcpProvider?.setAssertOutbound?.((domain) => airplaneMounted.store.assertOutboundAllowed(domain));
   // #165 S2（方案 §3.2 第 4 条）：Pi 模型出站从供应商流入口接同一飞行模式
   // 闸（对话流与摘要请求同入口=同闸；离线 policy_blocked 具名拒绝，错误流
@@ -2064,9 +2065,21 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     };
   });
 
-  router.post('/v1/runtime/mcp/refresh', async () => {
+  router.post('/v1/runtime/mcp/refresh', async (_req, _match, body: any) => {
+    if (body?.action === 'workspace-impact') {
+      const tools = (ctx.dshPluginApi?.toolCatalogRecords() ?? [])
+        .filter(t => t.module === 'juscite.bridge.juscite-workspace')
+        .map(({ name, module, policy }) => ({ name, module, policy }));
+      return { tools };
+    }
     if (!ctx.mcpProvider) {
       throw new RuntimeApiError('validation_error', 'MCP is not configured', 400);
+    }
+    if (body?.action === 'exposure' || body?.action === 'set-exposure') {
+      if (body.action === 'set-exposure' && !ctx.mcpProvider.setExposure(body.serverId, body.toolName, body.exposure)) {
+        throw new RuntimeApiError('validation_error', 'invalid_mcp_exposure', 400);
+      }
+      return { tools: ctx.mcpProvider.exposureSettings() };
     }
     return ctx.mcpProvider.refreshCatalog();
   });

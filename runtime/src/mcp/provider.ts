@@ -45,7 +45,8 @@
  * with a real stdio child (probes/absorb-P13.suite.mjs).
  */
 import { createHash } from 'node:crypto';
-import { delimiter } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import type { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -77,6 +78,7 @@ export const MCP_PKULAW_AWAIT_TIMEOUT_MS = 30_000;
 export const MCP_REGISTRATION_DELAY_MS = 250;
 
 export interface McpListedTool {
+  exposure?: McpCatalogRecord['exposure'];
   name: string;
   title?: string;
   description?: string;
@@ -856,6 +858,42 @@ export class McpToolProvider {
     if (this.pendingPkulawServerIds.size === 0) this.resolvePkulawInitialization();
   }
 
+  private exposureFile?: string;
+  private exposure = new Map<string, NonNullable<McpCatalogRecord['exposure']>>();
+  bindExposure(dataDir: string): void {
+    const file = join(dataDir, 'mcp-tool-exposure.json');
+    const rows = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+    if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row) || typeof row[0] !== 'string' ||
+        !['direct', 'on_demand', 'hidden'].includes(row[1]))) throw new Error('invalid_mcp_exposure');
+    this.exposureFile = file;
+    this.exposure = new Map(rows);
+  }
+
+  private exposureOf(record: McpCatalogRecord) {
+    return this.exposure.get(JSON.stringify([record.serverId, record.toolName]));
+  }
+
+  exposureSettings() {
+    const search = this.defaultSearch();
+    return this.records.map(record => ({
+      serverId: record.serverId, toolName: record.toolName, policy: record.policy,
+      exposure: this.exposureOf(record) ?? (search ? 'on_demand' : 'direct'),
+    }));
+  }
+
+  setExposure(server: string, tool: string, value: unknown): boolean {
+    const file = this.exposureFile;
+    if (!file || (value !== 'direct' && value !== 'on_demand' && value !== 'hidden') ||
+        !this.records.some(r => r.serverId === server && r.toolName === tool)) return false;
+    const updated = new Map(this.exposure);
+    updated.set(JSON.stringify([server, tool]), value);
+    writeFileSync(file + '.tmp', JSON.stringify([...updated]), { mode: 0o600 });
+    renameSync(file + '.tmp', file);
+    this.exposure = updated;
+    this.onCatalogChanged?.({ reason: 'refresh', serverId: server });
+    return true;
+  }
+
   private recordsFor(state: ConnectedState): McpCatalogRecord[] {
     return state.listed.map((descriptor) => ({
       toolId: `${state.serverId}/${descriptor.name}`,
@@ -917,7 +955,10 @@ export class McpToolProvider {
   }
 
   recordsSnapshot(): McpCatalogRecord[] {
-    return this.records.map((record) => ({ ...record }));
+    return this.records.flatMap(record => {
+      const exposure = this.exposureOf(record);
+      return exposure === 'hidden' ? [] : [{ ...record, ...(exposure ? { exposure } : {}) }];
+    });
   }
 
   getRecord(toolId: string): McpCatalogRecord | undefined {
@@ -929,6 +970,10 @@ export class McpToolProvider {
   }
 
   searchActive(): boolean {
+    return this.defaultSearch() || this.records.some(record => this.exposureOf(record) === 'on_demand');
+  }
+
+  private defaultSearch(): boolean {
     return shouldUseMcpSearch(this.config.search, this.records.length) && this.states.size > 0;
   }
 
@@ -938,11 +983,12 @@ export class McpToolProvider {
     searchedTools: number;
     results: McpSearchResult[];
   } {
-    const records = serverId ? this.records.filter((record) => record.serverId === serverId) : this.records;
+    const visible = this.recordsSnapshot();
+    const records = serverId ? visible.filter((record) => record.serverId === serverId) : visible;
     const k = clampTopK(topK, this.config.search);
     return {
       query,
-      totalIndexed: this.records.length,
+      totalIndexed: visible.length,
       searchedTools: records.length,
       results: searchMcpTools(records, query, k, this.config.search),
     };
@@ -950,12 +996,14 @@ export class McpToolProvider {
 
   searchDiagnostic(): McpSearchDiagnostic {
     const active = this.searchActive();
+    const visible = this.recordsSnapshot();
     return {
       enabled: this.config.search.enabled,
       mode: this.config.search.mode,
       active,
-      indexedToolCount: this.records.length,
-      advertisedToolCount: active ? MCP_PROXY_TOOL_NAMES.length : this.records.length,
+      indexedToolCount: visible.length,
+      advertisedToolCount: active ? MCP_PROXY_TOOL_NAMES.length + visible.filter(r =>
+        r.exposure === 'direct' || (!r.exposure && !this.defaultSearch())).length : visible.length,
       topKDefault: this.config.search.topKDefault,
       topKMax: this.config.search.topKMax,
       minScore: this.config.search.minScore,
@@ -989,7 +1037,9 @@ export class McpToolProvider {
       search: snapshot.search,
       servers: snapshot.servers,
       // sanitized: no headers/env/client - the token can never ride this face
-      tools: this.records.map((record) => ({
+      tools: this.recordsSnapshot().map((record) => ({
+        ...(record.exposure ? { exposure: record.exposure } :
+          snapshot.search.active && !this.defaultSearch() ? { exposure: 'direct' as const } : {}),
         toolId: record.toolId,
         serverId: record.serverId,
         toolName: record.toolName,

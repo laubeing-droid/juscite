@@ -135,7 +135,12 @@ async function runDocumentWorker(c) {
 }
 
 /** Ephemeral registry of OUR child processes, not an independent job/mapping database. */
-function createDocumentReviews(configuration) {
+export function createDocumentReviews(configuration) {
+  const active=new Set()
+  function reserve(id,actor){
+    if(active.size>=2)throw Object.assign(errorOf('privacy_processing_busy',429),{running:[...active].filter(slot=>jobs.get(slot.split(':')[0])?.submittedBy===actor)})
+    active.add(id)
+  }
   const jobs = new Map()
   let verifiedNode
   const runtime = () => {
@@ -245,6 +250,13 @@ function createDocumentReviews(configuration) {
     }
   }
   return {
+    signedText(id){
+      const task=get(id)
+      if(!task.textReview||!snapshot(task).deliveryAvailable)fail('privacy_text_review_required',409)
+      owned(task.output)
+      return textOf(new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(task.output)))
+    },
+    running:()=>[...active].map(slot=>slot.split(':')[0]),
     requireTask(id,actor) {
       if(get(id).submittedBy!==actor) fail('privacy_document_not_found',404)
     },
@@ -269,12 +281,21 @@ function createDocumentReviews(configuration) {
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { fail('privacy_file_encoding_invalid', 415) }
         if (text.includes('\0')) fail('privacy_file_encoding_invalid', 415)
       }
+      const id = 'privacy-' + randomUUID()
+      reserve(id,submittedBy)
+      try {
+        return await this.start({id,input,bytes,extension,textReview,rulesSnapshot,submittedBy})
+      } finally {
+        if(!jobs.has(id))active.delete(id)
+      }
+    },
+    async start({id,input,bytes,extension,textReview,rulesSnapshot,submittedBy}){
       if (extension === '.pdf') {
         const state = await pdfEncryptedState(bytes)
         if (state !== 'ok') fail('privacy_pdf_' + state)
       }
       const c = runtime()
-      const id = 'privacy-' + randomUUID(), visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
+      const visual = ['.pdf', '.png', '.jpg', '.jpeg'].includes(extension)
       const outputExtension = ['.jpg', '.jpeg'].includes(extension) ? '.png' : extension
       const work = join(c.vault, 'gateway', 'juscite-document-review', id)
       const task = { id, submittedBy, sourceName: basename(input.fileName.replaceAll('\\', '/')), phase: 'starting', visual, outputExtension, textReview, work, runtime: c, views: [], restores: new Set(),
@@ -298,14 +319,14 @@ function createDocumentReviews(configuration) {
             try{owned(task.output);const pinned=join(task.work,'delivered'+task.outputExtension);copyFileSync(task.output,pinned,constants.COPYFILE_EXCL);task.output=pinned;task.outputPinned=true}
             catch{task.reason='privacy_document_delivery_unavailable'}
           }
-          task.exited=true;task.pendingLine='';resolve()
+          task.exited=true;task.pendingLine='';active.delete(id);resolve()
         })
       })
       child.stdout.on('data', data => {
         task.pendingLine = (task.pendingLine + data.toString('utf8')).slice(-8192)
         for (const match of task.pendingLine.matchAll(/PRIVACY_DOCUMENT_PHASE=(loading-engine|securing-vault|reading-file|opening-review)/g)) task.phase = match[1]
         const match = /(?:^|\n)review panel: (http:\/\/127\.0\.0\.1:\d+(?:\/[^\s]*)?)/.exec(task.pendingLine)
-        if (match && localUrl(match[1])) task.url = new URL(match[1]).href
+        if (match && localUrl(match[1])) { task.url = new URL(match[1]).href;active.delete(id) }
       })
       let stderrLine = ''
       child.stderr.setEncoding('utf8')
@@ -362,6 +383,12 @@ function createDocumentReviews(configuration) {
       if (task.visual) fail('privacy_document_restore_irreversible', 409)
       if (!snapshot(task).deliveryAvailable) fail('privacy_document_not_signed', 409)
       owned(task.work)
+      const slot=id+':'+randomUUID()
+      reserve(slot,task.submittedBy)
+      try{return await this.writeResponse(task,text)}
+      finally{active.delete(slot)}
+    },
+    async writeResponse(task,text){
       const round = randomUUID(), input = join(task.work, 'response-' + round + '.txt'), output = join(task.work, 'restored-' + round + '.txt')
       writeFileSync(input, textOf(text), { flag: 'wx', mode: 0o600 })
       const operation = { child: null, closed: null, exited: false, code: null }
@@ -478,6 +505,8 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
   }
   return {
     readiness,
+    runningReviews:()=>documents.running(),
+    async signedText(id,request){documents.requireTask(id,await principal(request));return documents.signedText(id)},
     async submitReview(input,request,{textReview=false,rulesSnapshot}={}){await requireOffline(requestOwner(request));return documents.submit(input,textReview,rulesSnapshot,await principal(request))},
     async reviewState(id,request){await requireOffline(requestOwner(request));documents.requireTask(id,await principal(request));return documents.reviewState(id)},
     async keepReviewSpan(id,index,request){await requireOffline(requestOwner(request));documents.requireTask(id,await principal(request));return documents.keep(id,index)},
@@ -531,7 +560,7 @@ export function createPrivacyService({ requestOwner = privacyRequestOwner, docum
         }
         return Response.json({ ok: true, ...value }, { headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
       } catch (error) {
-        return Response.json({ ok: false, error: error instanceof PrivacyError ? error.code : 'privacy_operation_failed' },
+        return Response.json({ ok: false, error: error instanceof PrivacyError ? error.code : 'privacy_operation_failed',...(error.running?{running:error.running.map(slot=>slot.split(':')[0])}:{}) },
           { status: error instanceof PrivacyError ? error.status : 503, headers: { 'cache-control': 'no-store' } })
       }
     },

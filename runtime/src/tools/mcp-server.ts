@@ -273,8 +273,9 @@ interface DynamicTool {
 
 function dynamicTools(catalog: McpCatalogSnapshot): DynamicTool[] {
   if (!catalog.enabled || catalog.tools.length === 0) return [];
+  const proxies: DynamicTool[] = [];
   if (catalog.search.active) {
-    return [
+    proxies.push(
       {
         name: MCP_SEARCH_TOOL_NAME,
         description: 'Search connected MCP tools by natural-language intent, server, action, and parameter names.',
@@ -322,16 +323,17 @@ function dynamicTools(catalog: McpCatalogSnapshot): DynamicTool[] {
         policy: 'auto',
         kind: 'refresh',
       },
-    ];
+    );
   }
-  return catalog.tools.map((record) => ({
+  return proxies.concat(catalog.tools.filter(record => record.exposure === 'direct' ||
+    (!catalog.search.active && !record.exposure)).map((record) => ({
     name: record.normalizedName,
     description: record.description || `MCP tool ${record.toolName} from ${record.serverId}`,
     inputSchema: (record.inputSchema as Record<string, unknown>) ?? { type: 'object' },
     policy: record.policy,
     kind: 'external' as const,
     toolId: record.toolId,
-  }));
+  })));
 }
 
 function hasHardArgumentIssues(issues: string[]): string[] {

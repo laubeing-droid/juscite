@@ -268,6 +268,12 @@ function UserMessageBubble({
         }}>核对并打开来源 {index + 1}</button>
       ))}
       {materialError && <span role="alert">{materialError}</span>}
+      {[...new Set([...block.text.matchAll(/【选区:([0-9a-f-]{36})】/g)].map(match => match[1]))].map((refId, index) => (
+        <button key={refId} type="button" className="rounded border px-2 py-1" onClick={() =>
+          useChatStore.getState().openApplicationPage('workspace-quote', undefined, {
+            id: crypto.randomUUID(), kind: 'quote', payload: { refId, messageId: block.id }
+          })}>核对选区 {index + 1}</button>
+      ))}
       <UserAttachmentPreviews meta={block.meta} />
       {showClawInboundCard && parsedClawPrompt ? (
         <ClawInboundMessageCard display={parsedClawPrompt} text={displayText} />

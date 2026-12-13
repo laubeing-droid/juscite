@@ -4,17 +4,17 @@ import { open,realpath } from 'node:fs/promises'
 import { basename,extname,isAbsolute,join,relative } from 'node:path'
 import { atomicJson } from './research-record.js'
 import { loopback } from './research.js'
-import { revisionKey,MAX_EXTRACT_BYTES } from './extract.mjs'
+import { revisionKey,MAX_EXTRACT_BYTES,extractFileDetailed } from './extract.mjs'
 
 const owner='juscite.bridge.juscite-workspace'
 function fail(code,status=400){
   throw Object.assign(new Error(code),{workspaceStatus:status,code})
 }
 
-export function installToolGuard(ctx,{readWorkspacePath}){
+export function installToolGuard(ctx,{readWorkspacePath},additional){
   ctx.effect(()=>ctx.tools.guard((exec,origin)=>{
     if(!origin?.registered||!origin.module||exec.name!==origin.name)return 'tool_not_registered'
-    if(origin.module!==owner)return
+    if(origin.module!==owner)return additional?.(exec,origin)
     const {caseId,case_id}=exec.arguments
     if(caseId!==undefined&&case_id!==undefined&&caseId!==case_id)return 'workspace_scope_denied'
     const target=caseId??case_id
@@ -24,6 +24,7 @@ export function installToolGuard(ctx,{readWorkspacePath}){
       try{if(readWorkspacePath(target).caseId!==target)return 'workspace_scope_denied'}
       catch{return 'workspace_scope_unavailable'}
     }
+    return additional?.(exec,origin)
   }))
 }
 
@@ -63,7 +64,7 @@ export function createSelectedMaterials({dataDir,readWorkspacePath,resolveInside
     const caseId=thread.caseId
     const result=await get('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?'+new URLSearchParams({id:caseId}))
     if(result.case?.id!==caseId)fail('workspace_scope_denied',403)
-    return {caseId,threadId,get,signal,matches:r=>r.caseId===caseId&&r.threadId===threadId}
+    return {caseId,threadId,get,signal,thread,matches:r=>r.caseId===caseId&&r.threadId===threadId}
   }
   async function inspect(s,kind,sourceId,preview=false){
     if(typeof sourceId!=='string'||!sourceId.trim())fail('present_target_missing',404)
@@ -225,4 +226,147 @@ export function registerPresentTool(ctx,materials,{defineTool,apiRoute,json}){
       return {present:await materials.save(s,input,true)}
     }
   }))
+}
+
+const needsCase=new Set(['case_files_list','case_file_read','workspace_search','case_research_get','case_research_save',
+  'case_file_extract','case_workspace_init','case_file_redact','case_autofill','case_material_jobs','workspace_cite','workspace_verify_quote'])
+
+export function registerCrossCaseToolGuard(ctx,{sessions,materials}){
+  const db=sessions.db
+  db.exec('CREATE TABLE IF NOT EXISTS workspace_tool_scope(thread TEXT PRIMARY KEY,caseId TEXT NOT NULL,revision INTEGER NOT NULL,enabled INTEGER NOT NULL,grants TEXT NOT NULL)')
+  const read=threadId=>db.prepare('SELECT * FROM workspace_tool_scope WHERE thread=?').get(threadId)
+  const guard=(exec,origin)=>{
+    if(!origin?.registered||!origin.module||origin.name!==exec.name)return 'tool_not_registered'
+    if(!exec.threadId)return origin.module===owner?'workspace_thread_required':undefined
+    const policy=read(exec.threadId)
+    if(!policy?.enabled)return
+    if(origin.caseId!==policy.caseId)return 'workspace_thread_case_changed'
+    if(exec.name==='mcp_call')return 'workspace_mcp_target_required'
+    if(origin.module!==owner)return
+    const grant=JSON.parse(policy.grants).find(g=>g.name===origin.name&&g.module===origin.module)
+    if(!grant)return 'workspace_tool_not_authorized'
+    if(!origin.policy||origin.policy==='never'||grant.policy!==origin.policy)return 'workspace_tool_policy_changed'
+    const args=exec.arguments
+    if('sideEffectLevel' in args||'side_effect_level' in args)return 'workspace_tool_policy_forged'
+    const cases=[args.targetCaseId,args.caseId,args.case_id,args.target_case_id].filter(x=>x!==undefined)
+    if(cases.some(id=>id!==origin.caseId))return 'workspace_scope_denied'
+    if(needsCase.has(exec.name)&&!(args.caseId||args.case_id))return 'workspace_case_required'
+    const docs=[args.docId,args.documentId,args.doc_id,args.document_id,...(Array.isArray(args.documentIds)?args.documentIds:[])]
+    if(exec.name==='workspace_present'&&args.kind==='document')docs.push(args.sourceId)
+    const ids=[args.materialId,args.selectionId,args.sourceId,...(Array.isArray(args.materialIds)?args.materialIds:[])]
+    if([...docs,...ids].some(x=>x!==undefined)){
+      const {selections}=materials.list({matches:row=>row.caseId===origin.caseId&&row.threadId===exec.threadId})
+      if(docs.some(id=>id!==undefined&&!selections.some(s=>s.kind==='document'&&s.sourceId===id))||
+        ids.some(id=>id!==undefined&&!selections.some(s=>s.selectionId===id||s.sourceId===id)))return 'workspace_object_scope_denied'
+    }
+  }
+  installToolGuard(ctx,materials,guard)
+  return {
+    guard,
+    current(s){
+      const row=read(s.threadId)
+      if(row&&row.caseId!==s.caseId)fail('workspace_thread_case_changed',403)
+      return {enabled:!!row?.enabled,revision:row?.revision||0,grants:row?JSON.parse(row.grants):[]}
+    },
+    save(s,input,tools){
+      const current=this.current(s)
+      if(input.revision!==current.revision)fail('workspace_scope_conflict',409)
+      if(typeof input.enabled!=='boolean'||!Array.isArray(input.names))fail('workspace_grants_invalid')
+      const grants=[...new Set(input.names)].map(name=>{
+        const rows=tools.filter(t=>t.module===owner&&t.name===name&&t.policy!=='never')
+        if(rows.length!==1||name==='mcp_call')fail('workspace_tool_unknown',403)
+        return {name,module:owner,policy:rows[0].policy}
+      })
+      db.prepare('INSERT INTO workspace_tool_scope VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,grants=excluded.grants')
+        .run(s.threadId,s.caseId,current.revision+1,Number(input.enabled),JSON.stringify(grants))
+      return this.current(s)
+    }
+  }
+}
+
+
+export const quoteToken=q=>'【选区:'+q.refId+'】'+q.text
+export function bindQuote(db,q,message){
+  if(!message.text.includes(quoteToken(q)))return false
+  db.prepare('UPDATE workspace_quotes SET messageId=? WHERE refId=? AND thread=? AND caseId=? AND messageId IS NULL')
+    .run(message.id,q.refId,q.thread,q.caseId)
+  return db.prepare('SELECT messageId FROM workspace_quotes WHERE refId=?').get(q.refId)?.messageId===message.id
+}
+
+export function mountQuotes({sessions,materials,route,video}){
+  const db=sessions.db
+  db.exec('CREATE TABLE IF NOT EXISTS workspace_quotes(refId TEXT PRIMARY KEY,thread TEXT,caseId TEXT,messageId TEXT,selectionId TEXT,sourceRevision TEXT,kind TEXT,anchor TEXT,text TEXT)')
+  const list=s=>db.prepare('SELECT * FROM workspace_quotes WHERE caseId=? AND thread=? ORDER BY rowid DESC').all(s.caseId,s.threadId)
+    .map(row=>({...row,anchor:JSON.parse(row.anchor)}))
+  async function source(s,input){
+    const selection=materials.list(s).selections.find(row=>row.selectionId===input.selectionId)
+    if(!selection||s.meta.locked&&!s.meta.scope.includes(selection.sourceId)&&!s.meta.scope.includes(selection.selectionId))
+      fail('quote_not_selected',403)
+    const open=await materials.update(s,{action:'open',selectionId:selection.selectionId})
+    if(open.state!=='available'||input.sourceRevision!==selection.revision)fail('quote_source_changed',409)
+    const {kind,sourceId,title}=selection
+    let text,anchor={sourceId}
+    if(kind==='document'){
+      const {document}=await s.get('/v1/dsh/plugin-api/api/juscite-docs/documents/get?'+new URLSearchParams({id:sourceId,caseId:s.caseId}))
+      if(document?.case_id!==s.caseId||document.id!==sourceId||String(document.revision)!==selection.revision)fail('quote_source_changed',409)
+      text=document.content
+      anchor.documentId=sourceId
+    }else if(kind==='video'){
+      const value=JSON.parse(readFileSync(video.artifact(sourceId,'digest').path,'utf8'))
+      const segment=value.audio?.segments?.find(r=>r.startMs===input.timeMs)
+      if(!Number.isSafeInteger(input.timeMs)||input.timeMs<0||!segment)fail('quote_segment_missing',404)
+      text=segment.text
+      anchor.timeMs=segment.startMs
+      anchor.videoJobId=sourceId
+    }else{
+      const extracted=await extractFileDetailed(Buffer.from(open.bytes,'base64'),title,{signal:s.signal})
+      if(extracted.truncated)fail('quote_source_truncated')
+      if(kind==='pdf'){
+        if(!Number.isSafeInteger(input.page)||input.page<1)fail('quote_page_invalid')
+        text=extracted.pages.find(p=>p.page===input.page)?.text
+        anchor.page=input.page
+        if(input.bbox!==undefined){
+          const box=input.bbox
+          if(!Array.isArray(box)||box.length!==4||!box.every(n=>Number.isFinite(n)&&n>=0&&n<=1)||box[0]>=box[2]||box[1]>=box[3])fail('quote_bbox_invalid')
+          anchor.bbox=box
+        }
+      }else text=extracted.text
+    }
+    if(!text?.trim()||text.length>500000)fail('quote_text_unavailable')
+    if(kind!=='pdf'&&(input.page!==undefined||input.bbox!==undefined)||kind!=='video'&&input.timeMs!==undefined)fail('quote_location_invalid')
+    return {text,anchor,selection,...(kind==='pdf'?{bytes:open.bytes}:{})}
+  }
+  route('/selected-materials/quotes/list',s=>({quotes:list(s)}))
+  route('/selected-materials/quotes/source',source)
+  route('/selected-materials/quotes/record',async(s,input)=>{
+    const {text,anchor,selection}=await source(s,input)
+    const start=input.start,end=input.end,value=input.text
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>text.length||
+       !value?.trim()||value.length>20000||text.slice(start,end)!==value)fail('quote_selection_changed',409)
+    if(text.indexOf(value)!==text.lastIndexOf(value))fail('quote_ambiguous',409)
+    if(!materials.list(s).selections.some(r=>r.selectionId===selection.selectionId))fail('quote_not_selected',403)
+    s.signal?.throwIfAborted()
+    const refId=randomUUID(),messageId=null
+    db.prepare('INSERT INTO workspace_quotes VALUES(?,?,?,?,?,?,?,?,?)').run(refId,s.threadId,s.caseId,messageId,
+      selection.selectionId,selection.revision,selection.kind,JSON.stringify({...anchor,start,end}),value)
+    return {quote:list(s).find(r=>r.refId===refId)}
+  })
+  route('/selected-materials/quotes/resolve',async(s,{refId,messageId})=>{
+    const quote=list(s).find(row=>row.refId===refId)
+    if(!quote)fail('quote_missing',404)
+    if(messageId!==undefined){
+      const message=s.thread.turns.flatMap(t=>t.items).find(item=>item.id===messageId&&item.kind==='user_message')
+      if(!message||!message.text.includes(quoteToken(quote))||quote.messageId&&quote.messageId!==message.id)fail('quote_message_mismatch',403)
+      bindQuote(db,quote,message)
+    }
+    try{
+      const current=await source(s,{...quote,...quote.anchor})
+      if(current.text.slice(quote.anchor.start,quote.anchor.end)!==quote.text||current.text.indexOf(quote.text)!==current.text.lastIndexOf(quote.text))
+        fail('quote_anchor_changed',409)
+      return {quote,state:'available',...current}
+    }catch(error){
+      s.signal?.throwIfAborted()
+      return {quote,state:'stale',reason:error.code||'quote_source_missing'}
+    }
+  })
 }

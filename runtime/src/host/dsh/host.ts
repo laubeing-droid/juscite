@@ -887,7 +887,7 @@ export class DshPluginHost {
       // pre-execute policy 与审批解决之后、dispatch 之前求值，首个理由即拒，
       // 后续监听器/审批无法翻案——单调）
       const origin = Object.freeze({
-        module: pluginId, name: definition.name,
+        module: pluginId, name: definition.name, policy: toolPolicy,
         registered: this.activeCtx.get(pluginId)?.dsh === dshCtx &&
           this.host.toolsOf(pluginId).some(tool => tool.name === definition.name),
         caseId: this.opts.store.getThread(jctx.threadId)?.case_id ?? undefined,
