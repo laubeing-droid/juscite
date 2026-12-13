@@ -427,12 +427,29 @@ function mountResearchProvider(ctx) {
       if (!response.ok) {
         throw lawError(result.code || 'law_external_unavailable', typeof result.error === 'string' ? result.error : result.error?.message || result.message || `外部法源 HTTP ${response.status}`, response.status)
       }
-      if (result.isError === true) throw lawError('law_external_tool_error', '外部法源工具返回 isError', 502)
+      if (result.isError === true || result.result?.isError === true) {
+        // 目录调用已过 manager 脱敏。只保留可识别的计费提示片段，不把任意供应商文本回传给模型。
+        const notice = Array.isArray(result.result?.content) && result.result.content
+          .filter(part => part?.type === 'text' && typeof part.text === 'string')
+          .flatMap(part => part.text.match(/积分不足|余额不足|额度不足|后续查询将计费|需付费|需要付费|本次查询将扣除\d+积分/g) ?? [])
+          .join('，')
+        throw lawError('law_external_tool_error', notice || '外部法源工具返回 isError', 502)
+      }
       return result.result
     },
   })
   /** 确认链：同 dataDir（同一 runs 研究记录主档）。出站统一先过审查再调 provider。 */
   const providerStatus = () => provider.status(requestHeadersSafe()).catch((error) => ({ configured: false, reason: 'pkulaw_catalog_unavailable', message: `MCP 目录不可用：${error.message}` }))
+
+  ctx.tools.register(defineTool({
+    name: 'pkulaw_status',
+    description: '查看北大法宝检索工具是否已接入本机 MCP 目录。不会调用业务工具或检查账户额度。',
+    parameters: {}, policy: 'auto',
+    async execute() {
+      return { ...await providerStatus(), billingNotice: '实际检索可能扣费或消耗积分。请在确认前核对账户额度与服务条款。' }
+    },
+    presentCall: () => ({ card: 'generic', title: '北大法宝接入状态', kind: 'read' }),
+  }))
 
   // ── pkulaw_search：构造 11 字段白名单载荷 + 新查询修订（须确认后才能执行）──
   ctx.tools.register(defineTool({
@@ -468,7 +485,8 @@ function mountResearchProvider(ctx) {
         dropped: built.dropped,
         droppedCount: built.droppedCount,
         provider: binding,
-        note: '载荷已构造为待确认修订：须 research_query_confirm 后 research_query_run 才执行；改词/加材料须重新确认。',
+        ...(binding.configured ? {} : { reason: binding.reason }),
+        note: (binding.configured ? '' : binding.message + '。') + '载荷已构造为待确认修订：须 research_query_confirm 后 research_query_run 才执行；改词/加材料须重新确认。',
       }
     },
     presentCall: () => ({ card: 'generic', title: '北大法宝检索构造', kind: 'read' }),

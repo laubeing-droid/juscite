@@ -3357,3 +3357,7 @@ intake-document 两行 import 扩展）、`plugins/dsh-engine/workspace/intake-d
 ## P13-W50 案件工作台、提醒与结案预检
 
 K0098、K0100、K0371、K0381、K0508、K0556 以施工单的行为差异为依据。沿用 Juscite cases 的 workbench、registry、证据登记与邮件库，workspace 的 HomePage 和 W39 导航意图，复用 runtime 线程主档以及 butler、schedule-links、calc 的只读接口。仅自有实现，未复制外部代码、资源或许可文件。
+
+## P13-W172 北大法宝接入状态、自动领取与工具实调
+
+K0329 沿 P05-W07 的 legal-reasoning legal_research 原件、stdio worker 与确认链，原仓无许可文件，不授予复制或分发权。A0714 复用 P05-W62 的 upstream-doc-tools 调度和受控窗口适配（PolyForm-Noncommercial-1.0.0），补充枚举错误存储与跨日处理。K0460 复用 Juscite MCP manager 和设置页，K0342 仅核验本地镜像与独立政策资料。未引入新外部原件或资产。真站、实际付费、积分和外部分发授权均未核验。

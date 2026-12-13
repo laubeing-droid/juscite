@@ -144,6 +144,7 @@ export interface McpCatalogSnapshot {
 }
 
 interface ConnectedState {
+  lastCalls?: Map<string, { outcome?: 'success' | 'error' | 'cancelled' }>;
   serverId: string;
   candidates: McpServerConfig[];
   activeCandidateIndex: number;
@@ -992,6 +993,7 @@ export class McpToolProvider {
         toolId: record.toolId,
         serverId: record.serverId,
         toolName: record.toolName,
+        lastCall: this.states.get(record.serverId)?.lastCalls?.get(record.toolName)?.outcome,
         normalizedName: record.normalizedName,
         ...(record.title ? { title: record.title } : {}),
         description: record.description,
@@ -1026,10 +1028,15 @@ export class McpToolProvider {
         this.gateOutbound(state.serverId, state.server.transport);
         const listed = await listAllTools(state.client, state.server.timeoutMs);
         state.listed = listed;
+        if (state.lastCalls?.size) {
+          const names = new Set(listed.map(tool => tool.name));
+          for (const name of state.lastCalls.keys()) if (!names.has(name)) state.lastCalls.delete(name);
+        }
         state.lastError = undefined;
         state.catalogFingerprint = catalogFingerprint(listed.map((tool) => tool.name));
         this.diagnostics.set(state.serverId, {
           ...(this.diagnostics.get(state.serverId) as McpServerDiagnostic),
+          lastError: undefined,
           toolCount: listed.length,
           catalogFingerprint: state.catalogFingerprint,
           available: true,
@@ -1146,7 +1153,14 @@ export class McpToolProvider {
    * inFlight——集合只含仍在等**旧代 client 结果**的物理调用（本调用体的重连
    * 发起者的物理调用已 throw 结算并摘除，不自等）。 */
   private callTracked(state: ConnectedState, client: McpClientLike, params: { name: string; arguments?: Record<string, unknown> }, callOptions: { signal?: AbortSignal; timeout: number }): Promise<unknown> {
+    // Keep only an outcome for the active client. Never retain arguments or response content.
+    const receipt: { outcome?: 'success' | 'error' | 'cancelled' } = {};
+    (state.lastCalls ??= new Map()).set(params.name, receipt);
     const attempt = client.callTool(params, { signal: callOptions.signal, timeout: callOptions.timeout });
+    void attempt.then(result => {
+      const failed = result && typeof result === 'object' && 'isError' in result && result.isError === true;
+      receipt.outcome = callOptions.signal?.aborted ? 'cancelled' : failed ? 'error' : 'success';
+    }, () => { receipt.outcome = callOptions.signal?.aborted ? 'cancelled' : 'error'; });
     state.inFlight.add(attempt);
     void attempt.catch(() => {}).finally(() => {
       state.inFlight.delete(attempt);
@@ -1206,6 +1220,7 @@ export class McpToolProvider {
         state.activeCandidateIndex = index;
         state.client = client;
         state.generation += 1;
+        state.lastCalls = undefined;
         state.lastConnectedAt = this.nowIso();
         state.lastError = undefined;
         const listed = await listAllTools(client, candidate.timeoutMs);

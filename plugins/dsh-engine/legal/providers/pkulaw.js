@@ -96,6 +96,10 @@ async function runLexflowWorker(request, { signal, timeoutMs = DEFAULT_WORKER_TI
       child.once('error', (error) => rejectDone(pkulawError(PKULAW_ERROR.UNAVAILABLE, `legal-reasoning worker 无法启动：${error.message}`, { status: 503 })))
       child.once('close', (code) => {
         const text = Buffer.concat(chunks).toString('utf8').trim()
+        if (code !== 0) {
+          rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, `legal-reasoning worker 非正常退出（exit ${code}）`))
+          return
+        }
         if (!text) {
           rejectDone(pkulawError(PKULAW_ERROR.INVALID_RESPONSE, `legal-reasoning worker 无输出（exit ${code}）${stderrText ? `：${stderrText.split('\n')[0]}` : ''}`))
           return
@@ -166,7 +170,7 @@ export function createPkulawProvider({ listEndpointTools, callTool, workerTimeou
   async function listEndpointToolsAll(requestHeaders) {
     const endpointIds = typeof process.env.JUSCITE_PKULAW_ENDPOINTS === 'string' && process.env.JUSCITE_PKULAW_ENDPOINTS.trim() !== ''
       ? process.env.JUSCITE_PKULAW_ENDPOINTS.split(/[,，]/).map((id) => id.trim()).filter(Boolean)
-      : ['pkulaw']
+      : ['pkulaw', 'pkulaw-law-item-keyword']
     const found = []
     for (const endpointId of endpointIds) {
       try {

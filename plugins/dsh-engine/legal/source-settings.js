@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 
 const route = '/api/juscite-legal/source-settings'
 const datePattern = /^\d{4}-\d{2}-\d{2}$/
+const errorStates = new Set(['needs_login', 'blocked', 'page_changed', 'unknown', 'failed'])
 const blank = () => ({ enabled: false, lastAttemptDate: null, lastClaimDate: null })
 const problem = (code, status = 500) => Object.assign(new Error(code), { code, status })
 
@@ -26,7 +27,8 @@ export function readSourceSettings(file) {
         ![value.lastAttemptDate ?? null, value.lastClaimDate].every(date => date === null || typeof date === 'string' && datePattern.test(date))) {
       throw problem('source_settings_invalid')
     }
-    return { enabled: value.enabled, lastAttemptDate: value.lastAttemptDate ?? null, lastClaimDate: value.lastClaimDate }
+    return { enabled: value.enabled, lastAttemptDate: value.lastAttemptDate ?? null, lastClaimDate: value.lastClaimDate,
+      ...(errorStates.has(value.lastError) ? { lastError: value.lastError } : {}) }
   } catch {
     throw problem('source_settings_invalid')
   }
@@ -37,6 +39,10 @@ export function saveSourceSettings(file, command, today = sourceLocalDate()) {
   if (Object.keys(command).length === 1 && typeof command.enabled === 'boolean') {
     if (command.enabled === state.enabled) return state
     state.enabled = command.enabled
+  } else if (Object.keys(command).length === 1 && errorStates.has(command.lastError)) {
+    if (!state.enabled) throw problem('source_claim_disabled', 409)
+    if (state.lastClaimDate === today || state.lastError === command.lastError) return state
+    state.lastError = command.lastError
   } else if (Object.keys(command).length === 1 && ['reserve', 'confirm'].includes(command.operation)) {
     if (!state.enabled) throw problem('source_claim_disabled', 409)
     if (command.operation === 'reserve') {
@@ -45,6 +51,7 @@ export function saveSourceSettings(file, command, today = sourceLocalDate()) {
     } else {
       if (state.lastClaimDate === today) return state
       state.lastClaimDate = today
+      delete state.lastError
     }
   } else {
     throw problem('source_settings_command_invalid', 400)
@@ -97,7 +104,7 @@ export function mountSourceSettingsRoutes(ctx) {
         const file = getFile()
         if (request.method === 'GET') return json(readSourceSettings(file))
         const command = await request.json().catch(() => null)
-        if (!command || typeof command !== 'object' || Object.keys(command).length !== 1 || typeof command.enabled !== 'boolean') throw problem('source_settings_command_invalid', 400)
+        if (!command || typeof command !== 'object' || Object.keys(command).length !== 1 || (typeof command.enabled !== 'boolean' && !errorStates.has(command.lastError))) throw problem('source_settings_command_invalid', 400)
         return json(saveSourceSettings(file, command))
       } catch (error) {
         return json({ error: error.status ? error.code : 'source_settings_failed' }, error.status || 500)

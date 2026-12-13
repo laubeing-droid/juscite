@@ -1710,10 +1710,11 @@ async function getAutoClaimState(request, enabled) {
 function setAutoClaimEnabled(request, enabled) {
   return getAutoClaimState(request, enabled);
 }
-function startAutoClaim({ read, claim, report, clock = globalThis, today = localToday }) {
+function startAutoClaim({ read, claim, report, saveError, clock = globalThis, today = localToday }) {
   const controller = new AbortController();
   const { signal } = controller;
   let timer = clock.setTimeout(tick, 45e3);
+  let stoppedDay;
   async function tick() {
     let delay;
     try {
@@ -1724,12 +1725,27 @@ function startAutoClaim({ read, claim, report, clock = globalThis, today = local
         delay = 36e5;
         return;
       }
-      const result = await claim(signal, state.lastAttemptDate === today());
+      if (stoppedDay === today()) {
+        delay = 36e5;
+        return;
+      }
+      let result;
+      try {
+        result = await claim(signal, state.lastAttemptDate === today());
+      } catch (error) {
+        if (signal.aborted) return;
+        result = "failed";
+      }
+      if (signal.aborted) return;
+      if (result !== "already" && result !== "claimed") {
+        if (result !== "unknown") stoppedDay = today();
+        await saveError?.(result);
+      }
       if (signal.aborted) return;
       const updated = await read();
       if (signal.aborted) return;
       report(result, updated);
-      if (result === "already" || result === "claimed" || result === "unknown") delay = 36e5;
+      delay = 36e5;
     } catch {
       if (!signal.aborted) report("failed");
     } finally {
@@ -1773,6 +1789,10 @@ function createSourceConsole() {
     stop = snapshot.state?.enabled && startAutoClaim({
       read,
       claim: (signal, statusOnly) => claimDailyToken(nativeWindowCommand, signal, globalThis, statusOnly),
+      saveError: async (lastError) => {
+        const result = await runtimeRequest("/v1/dsh/plugin-api/api/juscite-legal/source-settings", "POST", JSON.stringify({ lastError }));
+        if (!result.ok) throw new Error("source_settings_write_failed");
+      },
       report: (status, state) => publish(state ? { status, state } : { status })
     }) || void 0;
   };
@@ -1787,7 +1807,7 @@ function createSourceConsole() {
       let disposed = false;
       void read().then((state) => {
         if (disposed) return;
-        publish({ state });
+        publish({ state, status: state.enabled ? state.lastError ?? "" : "" });
         schedule();
       }).catch(() => {
         if (!disposed) publish({ status: "read_failed" });
@@ -1866,7 +1886,7 @@ function SourceConsoleToolbar({ sourceConsole }) {
     h3(
       "p",
       { role: "status", className: "mt-1 text-ds-muted" },
-      openError ? "\u63A7\u5236\u53F0\u6253\u5F00\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : sourceStatus[status] ?? (state?.lastClaimDate ? "\u4E0A\u6B21\u786E\u8BA4\u9886\u53D6 " + state.lastClaimDate : "")
+      openError ? "\u63A7\u5236\u53F0\u6253\u5F00\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5" : sourceStatus[status] ?? (state?.enabled && state.lastClaimDate ? "\u4E0A\u6B21\u786E\u8BA4\u9886\u53D6 " + state.lastClaimDate : "")
     )
   );
 }

@@ -6521,3 +6521,324 @@ section('P13-W50','案件排序、关注窗、会话、材料和结案预检',as
     }finally{win.root?.unmount();win.close()}
   }finally{db.close();await rig.close()}
 })
+
+section('P13-W172', '北大法宝确认、积分防重与 MCP 目录和实调分列', async () => {
+  const { default: assert } = await import('node:assert/strict')
+  const { join } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const { readFileSync, writeFileSync, readdirSync, mkdirSync, copyFileSync } = await import('node:fs')
+  const { createRequire } = await import('node:module')
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { sendJson } = await import('../runtime/dist/server/http-server.js')
+  const { McpToolProvider } = await import('../runtime/dist/mcp/provider.js')
+  const { DEFAULT_MCP_SEARCH } = await import('../runtime/dist/mcp/config.js')
+  const { startAutoClaim } = await import('../plugins/dsh-engine/legal/client/pkulaw-auto-claim.js')
+  const { claimDailyToken } = await import('../plugins/dsh-engine/legal/client/pkulaw-claim.js')
+  const { saveSourceSettings, readSourceSettings } = await import('../plugins/dsh-engine/legal/source-settings.js')
+  const previousFetch = globalThis.fetch
+  const previousEndpoints = process.env.JUSCITE_PKULAW_ENDPOINTS
+  process.env.JUSCITE_PKULAW_ENDPOINTS = 'pkulaw-law-item-keyword'
+  const endpoint = 'pkulaw-law-item-keyword'
+  let catalog = [], mode = 'hit', calls = 0, mirror
+  const extra = async (req, res, url) => {
+    if (url.pathname === '/v1/runtime/mcp/catalog') sendJson(res, 200, { tools: catalog })
+    else if (url.pathname === '/v1/runtime/mcp/call') {
+      let text = ''
+      for await (const chunk of req) text += chunk
+      const body = JSON.parse(text)
+      assert.equal(body.toolId, endpoint + ':search_article')
+      calls++
+      sendJson(res, 200, { result: mode === 'hit'
+        ? { structuredContent: [{ gid: 'W172', title: '合成测试法', effectiveness: '法律', article: '第一条 合成原文甲。', timeliness: '现行有效' }] }
+        : { isError: true, content: [{ type: 'text', text: '积分不足，后续查询将计费。secret=PRIVATE_172' }] } })
+    } else if (url.pathname === '/v1/juscite.law.library/mirror') sendJson(res, 200, { root: mirror, complete: !!mirror })
+    else return false
+    return true
+  }
+  const rig = await absorbRig({ plugins: ['legal', 'workspace'], prefix: 'abs-p13-w172-', domain: 'legal', extra })
+  try {
+    globalThis.fetch = (url, options) => {
+      assert.equal(new URL(String(url)).origin, rig.base)
+      return previousFetch(url, options)
+    }
+    const stage = join(process.env.JUSCITE_DATA_DIR, 'dsh-plugins/staged')
+    const legal = join(stage, readdirSync(stage).find(name => name.startsWith('juscite-dsh-legal-')))
+    const privacy = await import(pathToFileURL(join(legal, 'search-privacy.js')).href)
+    privacy.registerPrivacyReviewer(async () => ({ ok: true, revision: 'W172', carriers: [] }))
+    const tool = (name, args = {}) => rig.tool(name, args, 'juscite.bridge.juscite-legal')
+    const revise = key => tool('pkulaw_search', { key, case_context: { case_type: '合成案由', issue_title: '测试检索', abstract_facts: ['合成摘要'] } })
+    const confirm = item => tool('research_query_confirm', { run_id: item.runId, queries: [{ key: item.key, revision: item.revision }] })
+    const run = item => tool('research_query_run', { run_id: item.runId, key: item.key })
+    const status = await tool('pkulaw_status')
+    assert.equal(status.configured, false)
+    assert.equal(status.reason, 'pkulaw_not_configured')
+    assert.match(status.billingNotice, /扣费/)
+    const absent = await revise('unconfigured')
+    assert.equal(absent.reason, status.reason)
+    assert.equal(absent.sources, undefined)
+    await confirm(absent)
+    await assert.rejects(run(absent), /未接入/)
+    assert.equal(calls, 0)
+    catalog = [{ serverId: endpoint, toolId: endpoint + ':search_article', toolName: 'search_article', transport: 'synthetic' }]
+    assert.equal((await tool('pkulaw_status')).configured, true)
+    const hit = await revise('hit')
+    await assert.rejects(run(hit), /尚未人工确认/)
+    assert.equal(calls, 0)
+    await confirm(hit)
+    const executed = await run(hit)
+    assert.equal(executed.status, 'executed')
+    const { snapshot } = await tool('pkulaw_article', { run_id: hit.runId, source_id: executed.sources[0] })
+    assert.match(snapshot.article_text, /合成原文甲/)
+    assert.equal(snapshot.raw_response_reference, 'pkulaw:W172')
+    mode = 'billing'
+    const billing = await revise('billing')
+    await confirm(billing)
+    await assert.rejects(run(billing), error => {
+      assert.match(error.message, /积分不足，后续查询将计费/)
+      assert.doesNotMatch(error.message, /PRIVATE_172/)
+      return true
+    })
+    assert.equal(calls, 2)
+    const isolated = join(rig.root, 'worker-nonzero')
+    mkdirSync(isolated)
+    copyFileSync(join(legal, 'providers/pkulaw.js'), join(isolated, 'pkulaw.mjs'))
+    writeFileSync(join(isolated, 'legal-reasoning-worker.py'), 'print(\'{"ok":true}\')\nraise SystemExit(17)\n')
+    const worker = await import(pathToFileURL(join(isolated, 'pkulaw.mjs')).href)
+    await assert.rejects(worker.createPkulawProvider().contract(), /exit 17/)
+    const url = '/laws/articles?wjbs=W172&codes=A,B'
+    const missing = await rig.request(url)
+    assert.equal(missing.status, 503)
+    assert.match(JSON.stringify(missing.body), /law_mirror_unavailable/)
+    mirror = join(rig.root, 'synthetic-mirror')
+    mkdirSync(mirror)
+    writeFileSync(join(mirror, 'legal_contents.csv'), 'DE_01001,DE_02001,DE_02002\nW172,A,合成原文乙\n')
+    const articles = await rig.api(url)
+    assert.deepEqual(articles.articles, [{ wjbs: 'W172', contentCode: 'A', text: '合成原文乙' }])
+    assert.deepEqual(articles.missing, ['B'])
+    const policy = JSON.parse(readFileSync(join(legal, 'reference-materials.json'), 'utf8')).materials[0]
+    const material = await rig.api('/reference-materials?id=' + policy.id + '&paragraphs=' + policy.articles[0].id)
+    assert.equal(material.lcccEncoded, false)
+    assert.equal(material.legalApplicabilityVerified, false)
+    assert.equal(material.articles[0].text, policy.articles[0].text)
+    console.log('W172 真实检索确认、原文、计费、非零退出与镜像通过')
+
+    const stateFile = join(rig.root, 'runtime/legal/source-settings.json')
+    const read = () => rig.api('/source-settings')
+    const enable = enabled => rig.api('/source-settings', { enabled })
+    const recordError = lastError => rig.api('/source-settings', { lastError })
+    for (const command of [{ operation: 'reserve' }, { operation: 'confirm' }, { lastError: 'private webpage token' }]) {
+      assert.equal((await rig.request('/source-settings', command)).status, 400)
+    }
+    let time = 0, day = '2099-03-01', count = 0, task
+    const clock = {
+      setTimeout(fn, ms) { task = { at: time + ms, fn }; return task },
+      clearTimeout(handle) { if (handle === task) task = null },
+    }
+    const advance = async ms => { time += ms; if (task && task.at <= time) { const current = task; task = null; await current.fn() } }
+    const reports = []
+    const start = claim => startAutoClaim({ clock, read, saveError: recordError, today: () => day, claim, report: state => reports.push(state) })
+    const winClaim = async (signal, verify) => {
+      assert.equal(verify, false)
+      count++
+      assert.equal(saveSourceSettings(stateFile, { operation: 'reserve' }, day).reserved, true)
+      saveSourceSettings(stateFile, { operation: 'confirm' }, day)
+      return 'claimed'
+    }
+    let stop = start(winClaim)
+    await advance(45_000)
+    assert.equal(count, 0)
+    stop()
+    await enable(true)
+    stop = start(winClaim)
+    assert.equal(count, 0)
+    await advance(30_000)
+    assert.equal(count, 0)
+    await advance(15_000)
+    assert.equal(count, 1)
+    assert.equal((await read()).lastClaimDate, day)
+    await advance(3_600_000)
+    assert.equal(count, 1)
+    day = '2099-03-02'
+    await advance(3_600_000)
+    assert.equal(count, 2)
+    stop()
+    await enable(false)
+    await advance(3_600_000)
+    assert.equal(count, 2)
+    await enable(true)
+    assert.equal((await read()).lastAttemptDate, day)
+    stop = start(winClaim)
+    await advance(45_000)
+    assert.equal(count, 2)
+    stop()
+    writeFileSync(stateFile, JSON.stringify({ enabled: true, lastClaimDate: day }))
+    assert.equal(saveSourceSettings(stateFile, { operation: 'reserve' }, day).reserved, false)
+    day = '2099-03-03'
+    const events = []
+    let login = false
+    const native = async ({ op, action, mode, id }) => {
+      events.push(action ?? op)
+      if (op === 'open') { assert.equal(mode, 'claim'); return { id: 'owned' } }
+      assert.equal(id, 'owned')
+      return { status: action === 'status' ? (login ? 'ready' : 'needs_login') : action === 'claim' ? 'clicked' : 'unknown' }
+    }
+    const instant = { setTimeout: fn => queueMicrotask(fn), clearTimeout() {} }
+    stop = start(signal => claimDailyToken(native, signal, instant))
+    await advance(45_000)
+    assert.equal(reports.at(-1), 'needs_login')
+    assert.deepEqual(events, ['open', 'wait-load', 'status', 'close'])
+    assert.equal(readSourceSettings(stateFile).lastError, 'needs_login')
+    stop()
+    login = true
+    stop = start(signal => claimDailyToken(native, signal, instant))
+    await advance(45_000)
+    assert.equal((await read()).lastError, 'unknown')
+    assert.notEqual((await read()).lastClaimDate, day)
+    stop()
+    stop = start(async () => { throw new Error('private webpage token') })
+    await advance(45_000)
+    assert.equal((await read()).lastError, 'failed')
+    stop()
+    const ctrl = new AbortController()
+    const cancelled = claimDailyToken(async cmd => {
+      const response = await native(cmd)
+      if (cmd.op === 'wait-load') ctrl.abort()
+      return response
+    }, ctrl.signal, instant)
+    await assert.rejects(cancelled, { name: 'AbortError' })
+    assert.equal(events.at(-1), 'close')
+    assert.equal((await read()).lastError, 'failed')
+    assert.doesNotMatch(readFileSync(stateFile, 'utf8'), /private webpage|token|cookie/)
+    console.log('W172 45 秒、开关、重启、失败、取消、跨日和隐藏窗口通过')
+
+    const server = { enabled: true, transport: 'streamable-http', url: 'http://127.0.0.1:1/synthetic', args: [], headers: {}, env: {}, trustedWorkspaceRoots: [], trustScope: 'workspace', timeoutMs: 1000 }
+    let available = false, toolCalls = 0, reconnect = false, release, ready, listFailure = false
+    let delayed = new Promise(resolve => { ready = resolve })
+    const mcp = new McpToolProvider({
+      config: { enabled: true, search: { ...DEFAULT_MCP_SEARCH }, servers: { [endpoint]: server, other: { ...server } } },
+      clientFactory: async id => ({
+        listTools: async () => {
+          if (listFailure) throw new Error('synthetic directory failed')
+          return { tools: (available || id === 'other' ? ['search_article'] : ['unrelated']).map(name => ({
+            name, inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true },
+          })) }
+        },
+        callTool: async ({ arguments: args }) => {
+          toolCalls++
+          if (args.late) return new Promise(resolve => { release = resolve; ready() })
+          if (reconnect) { reconnect = false; throw new Error('synthetic disconnected') }
+          return { content: [{ type: 'text', text: 'private synthetic response' }], isError: !!args.error }
+        },
+        close: async () => {},
+      }),
+    })
+    const shell = join(rig.repo, 'shell-source')
+    const requireShell = createRequire(join(shell, 'package.json'))
+    const React = requireShell('react')
+    const { JSDOM } = createRequire(import.meta.url)('jsdom')
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://mcp.invalid/', pretendToBeVisual: true })
+    const saved = new Map(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+    Object.defineProperties(globalThis, {
+      window: { value: dom.window, configurable: true }, document: { value: dom.window.document, configurable: true },
+      IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
+    })
+    let root
+    try {
+      await mcp.startInitialization()
+      const dir = join(shell, 'src/renderer/src/components')
+      const build = contents => {
+        const result = requireShell('esbuild').buildSync({
+          stdin: { contents, resolveDir: dir, loader: 'tsx' }, write: false, platform: 'node',
+          format: 'cjs', packages: 'external', bundle: true, jsx: 'automatic',
+          define: { 'import.meta.env': '{}', 'process.env.NODE_ENV': '"test"' },
+        })
+        const output = { exports: {} }
+        new Function('module', 'exports', 'require', result.outputFiles[0].text)(output, output.exports, requireShell)
+        return output.exports
+      }
+      const marketplace = readFileSync(join(dir, 'PluginMarketplaceView.tsx'), 'utf8')
+      const part = (from, to) => marketplace.slice(marketplace.indexOf(from), marketplace.indexOf(to))
+      const panel = readFileSync(join(dir, 'settings-section-mcp.tsx'), 'utf8')
+      const { McpSettingsSection, createRoot } = build([
+        "export { createRoot } from '../../../../node_modules/react-dom/client.js'",
+        part('const PKULAW_MCP_GROUP_ID', 'const TYC_MCP_ENDPOINT_IDS'),
+        part('function normalizeAuthToken', 'function buildImaMcpConfig'),
+        part('function buildBearerAuthServersConfig', 'function mcpServersFromConfig'),
+        panel.replace(/^import .* from '.\/PluginMarketplaceView'$/m, '').replace(/^import .* from '.\/settings-controls'$/m, 'const SecretInput = () => null'),
+      ].join('\n'))
+      const ctx = { mcpConfigText: JSON.stringify({ enabled: true, servers: { [endpoint]: server } }), loadMcpConfig() {} }
+      dom.window.jusciteRuntimeRequest = async (path, method) => {
+        assert.equal(path, '/v1/runtime/mcp/catalog')
+        assert.equal(method, 'GET')
+        return { ok: true, body: JSON.stringify(mcp.catalogSnapshot()) }
+      }
+      root = createRoot(document.querySelector('#root'))
+      const render = () => React.act(async () => root.render(React.createElement(McpSettingsSection, { ctx })))
+      await render()
+      const card = () => document.querySelector('[data-mcp-capability="' + endpoint + '"]')
+      const refresh = async () => { await React.act(async () => card().querySelector('button').click()); return card().textContent }
+      assert.match(await refresh(), /已连接.*缺能力.*未调用/)
+      assert.equal(toolCalls, 0)
+      available = true
+      await mcp.refreshCatalog()
+      assert.match(await refresh(), /已列出.*未调用/)
+      const record = id => mcp.catalogSnapshot().tools.find(tool => tool.serverId === id && tool.toolName === 'search_article')
+      const invoke = (args, options) => mcp.callTool(record(endpoint).toolId, args, options)
+      await mcp.callTool(record('other').toolId, {})
+      assert.match(await refresh(), /未调用/)
+      await invoke({ error: true })
+      assert.match(await refresh(), /调用失败/)
+      await invoke({})
+      assert.match(await refresh(), /调用成功/)
+      const cancel = new AbortController()
+      cancel.abort()
+      await invoke({}, { signal: cancel.signal }).catch(error => assert.ok(error))
+      assert.match(await refresh(), /已取消/)
+      listFailure = true
+      await mcp.refreshCatalog()
+      assert.match(await refresh(), /连接未就绪/)
+      listFailure = false
+      await mcp.refreshCatalog()
+      assert.match(await refresh(), /已连接.*已列出/)
+      const removed = invoke({ late: true })
+      await delayed
+      available = false
+      await mcp.refreshCatalog()
+      assert.match(await refresh(), /缺能力/)
+      available = true
+      await mcp.refreshCatalog()
+      release({ content: [] })
+      await removed
+      assert.match(await refresh(), /未调用/)
+      delayed = new Promise(resolve => { ready = resolve })
+      const old = invoke({ late: true })
+      await delayed
+      reconnect = true
+      await invoke({ error: true })
+      release({ content: [] })
+      await old
+      assert.match(await refresh(), /调用失败/)
+      assert.doesNotMatch(JSON.stringify(mcp.catalogSnapshot()), /private synthetic response/)
+      await invoke({})
+      assert.match(await refresh(), /调用成功/)
+      ctx.mcpConfigText = JSON.stringify({ servers: { [endpoint]: { ...server, url: server.url + '-new' } } })
+      await render()
+      assert.doesNotMatch(card().textContent, /调用成功/)
+    } finally {
+      if (root) await React.act(async () => root.unmount())
+      dom.window.close()
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+        else delete globalThis[key]
+      }
+      await mcp.close()
+    }
+    console.log('W172 真实 MCP manager + 设置组件：缺项、同名隔离、isError、取消、重连、迟到回包、配置变更通过')
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousEndpoints === undefined) delete process.env.JUSCITE_PKULAW_ENDPOINTS
+    else process.env.JUSCITE_PKULAW_ENDPOINTS = previousEndpoints
+    await rig.close()
+  }
+})
+

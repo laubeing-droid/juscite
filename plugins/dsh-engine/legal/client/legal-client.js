@@ -45,6 +45,10 @@ function createSourceConsole() {
     stop?.()
     stop = snapshot.state?.enabled && startAutoClaim({
       read, claim: (signal, statusOnly) => claimDailyToken(nativeWindowCommand, signal, globalThis, statusOnly),
+      saveError: async lastError => {
+        const result = await runtimeRequest('/v1/dsh/plugin-api/api/juscite-legal/source-settings', 'POST', JSON.stringify({ lastError }))
+        if (!result.ok) throw new Error('source_settings_write_failed')
+      },
       report: (status, state) => publish(state ? { status, state } : { status }),
     }) || undefined
   }
@@ -59,7 +63,7 @@ function createSourceConsole() {
       let disposed = false
       void read().then(state => {
         if (disposed) return
-        publish({ state })
+        publish({ state, status: state.enabled ? state.lastError ?? '' : '' })
         schedule()
       }).catch(() => { if (!disposed) publish({ status: 'read_failed' }) })
       return () => {
@@ -123,7 +127,7 @@ function SourceConsoleToolbar({ sourceConsole }) {
       h('input', { type: 'checkbox', checked: state?.enabled === true, disabled: !state || saving, onChange: () => void sourceConsole.toggle() }),
       '北大法宝每日自动领取积分（法律法规页打开期间）'),
     h('p', { role: 'status', className: 'mt-1 text-ds-muted' },
-      openError ? '控制台打开失败，请重试' : sourceStatus[status] ?? (state?.lastClaimDate ? '上次确认领取 ' + state.lastClaimDate : '')))
+      openError ? '控制台打开失败，请重试' : sourceStatus[status] ?? (state?.enabled && state.lastClaimDate ? '上次确认领取 ' + state.lastClaimDate : '')))
 }
 
 function SourceConsolePage(props) {

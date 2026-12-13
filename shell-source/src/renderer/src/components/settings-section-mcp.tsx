@@ -23,12 +23,14 @@ const auth = (server: Server): string => String(Object.entries(server.headers ||
 export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): ReactElement {
   const [selected, setSelected] = useState<Record<string, string>>({}), [tokens, setTokens] = useState<Record<string, string>>({}), [visible, setVisible] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [diagnostics, setDiagnostics] = useState<Server[]>([])
+  const [tools, setTools] = useState<Server[]>([])
+  const [targets, setTargets] = useState<Record<string, string>>({})
   const [custom, setCustom] = useState({ name: '', url: '', token: '' }), [remove, setRemove] = useState('')
   let document: Document, parseError = ''
   try { document = parseGatewayMcp(ctx.mcpConfigText || '') } catch (e) { document = { enabled: false, servers: {} }; parseError = e instanceof Error ? e.message : String(e) }
-  useEffect(() => { setVisible({}); setDiagnostics([]) }, [ctx.mcpConfigText])
+  useEffect(() => { setVisible({}); setDiagnostics([]); setTools([]); setNotice('') }, [ctx.mcpConfigText])
   useEffect(() => {
-    const clear = (): void => { setTokens({}); setVisible({}); setCustom({ name: '', url: '', token: '' }); void ctx.loadMcpConfig() }
+    const clear = (): void => { setTokens({}); setVisible({}); setTools([]); setDiagnostics([]); setNotice(''); setCustom({ name: '', url: '', token: '' }); void ctx.loadMcpConfig() }
     window.addEventListener('juscite:access-changed', clear)
     return () => window.removeEventListener('juscite:access-changed', clear)
   }, [ctx.loadMcpConfig])
@@ -40,8 +42,16 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
     if (!response.ok) throw new Error(response.status === 401 ? '配置已保存；访问保护要求重新登录后才能测试。' : value.error?.message || value.message || value.error || '本机连接诊断不可用')
     return value
   }
+  const readCatalog = async (): Promise<Server[]> => {
+    const catalog = await request('/v1/runtime/mcp/catalog')
+    if (!Array.isArray(catalog.servers)) throw new Error('MCP 目录缺少服务器状态，未报告连接成功。')
+    setDiagnostics(catalog.servers)
+    setTools(Array.isArray(catalog.tools) ? catalog.tools.filter((tool: Server) => tool.transport !== 'plugin') : [])
+    return catalog.servers
+  }
   const persist = async (next: Document): Promise<void> => {
     if (parseError) throw new Error(parseError)
+    setTools([]); setDiagnostics([])
     if (!await ctx.saveMcpConfig(JSON.stringify(next, null, 2))) throw new Error('配置保存或重新连接未完成，请核对上方提示。')
   }
   const update = async (id: string, original: Server, mode: 'save' | 'on' | 'off' | 'test', rawAuth = false): Promise<void> => {
@@ -60,9 +70,7 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
       const end = Date.now() + 30_000
       let row: Server | undefined
       do {
-        const catalog = await request('/v1/runtime/mcp/catalog')
-        if (!Array.isArray(catalog.servers)) throw new Error('MCP 目录缺少服务器状态，未报告连接成功。')
-        setDiagnostics(catalog.servers); row = catalog.servers.find((value: Server) => value.id === id)
+        row = (await readCatalog()).find(value => value.id === id)
         if (row && ['connected', 'error', 'disabled'].includes(row.status)) break
         await new Promise(done => setTimeout(done, 200))
       } while (Date.now() < end)
@@ -73,11 +81,31 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
   }
   const connection = (id: string, server: Server, label: string, rawAuth = false): ReactElement => {
     const diagnostic = diagnostics.find(row => row.id === id) || ctx.toolDiagnostics?.mcpServers?.find((row: Server) => row.id === id), exists = Object.hasOwn(document.servers, id)
+    const live = exists && enabled(server) && document.enabled !== false && tokens[id] === undefined
+    const row = live && diagnostics.find(item => item.id === id)
+    const connected = row && row.status === 'connected' && !row.lastError
+    const available = connected ? tools.filter(tool => tool.serverId === id) : []
+    const target = targets[id] ?? (id === 'pkulaw-law-item-keyword' || id === 'pkulaw' ? 'search_article' : '')
+    const match = available.find(tool => tool.toolName === target)
+    const last = match?.lastCall
     return <div data-mcp-connection={id} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] text-ds-muted">{exists ? enabled(server) && document.enabled !== false ? '已启用' : '已停用' : '尚未添加，默认关闭'}{diagnostic?.status === 'connected' ? ` · ${diagnostic.toolCount ?? 0} 个工具` : ''}</span><label className="flex items-center gap-2 text-[13px]"><input type="checkbox" aria-label={'启用' + label} checked={exists && document.enabled !== false && enabled(server)} disabled={busy || ctx.mcpLoading || !!parseError} onChange={e => void act(() => update(id, server, e.target.checked ? 'on' : 'off', rawAuth))} />启用</label></div>
       <p className="break-all text-[12px] text-ds-muted">{server.url || '本机程序 · ' + String(server.command || '')}</p>
       {server.transport !== 'stdio' && <label className="block text-[13px]">{rawAuth ? 'API Key' : builtinIds.has(id) ? 'Bearer Key' : 'Bearer Key（可选）'}<SecretInput value={tokens[id] ?? auth(server)} onChange={value => { setTokens(old => ({ ...old, [id]: value })); setNotice('') }} visible={visible[id] === true} onToggleVisibility={() => setVisible(old => ({ ...old, [id]: !old[id] }))} autoComplete="off" placeholder="粘贴此连接的 Token" showLabel={'显示' + label + '密钥'} hideLabel={'隐藏' + label + '密钥'} /></label>}
       <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'save', rawAuth))}>保存{label}</button><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(() => update(id, server, 'test', rawAuth))}>启用并测试{label}</button>{exists && <button type="button" className={button} disabled={busy} onClick={() => setRemove(id)}>移除{label}</button>}</div>
+      <div className="space-y-2 text-[12px] text-ds-muted" data-mcp-capability={id}>
+        <p>连接状态 · {connected ? '已连接' : row ? '连接未就绪' : '未核验'}</p>
+        <label className="block">目标工具
+          <input className={input} aria-label={label + '目标工具'} list={'tools-' + id} value={target} placeholder="选择或输入工具原名"
+            onChange={e => setTargets(old => ({ ...old, [id]: e.target.value.trim() }))} />
+          <datalist id={'tools-' + id}>{available.map(tool => <option key={tool.toolId} value={tool.toolName} />)}</datalist>
+        </label>
+        <p>工具目录 · {!connected ? '未核验' : !target ? '未选择工具' : match ? '已列出' : '缺能力，未列出目标工具'}</p>
+        <p>本连接最近实调 · {last === 'success' ? '调用成功' : last === 'error' ? '调用失败' : last === 'cancelled' ? '已取消' : '未调用'}</p>
+        <button className={button} type="button" disabled={!live || busy || !!parseError}
+          onClick={() => void act(async () => { setTools([]); setDiagnostics([]); await readCatalog() })}>刷新目录与实调记录</button>
+        <p>仅查看本机目录和已授权调用的结果，不发起查询。检索需另行确认，可能扣费。</p>
+      </div>
       {diagnostic?.lastError && <p className="break-words text-[12px] text-ds-muted">{diagnostic.lastError}</p>}
       {remove === id && <div className="flex flex-wrap items-center gap-2 text-[13px]"><span>移除此连接及本机保存的凭据？</span><button type="button" className={button} disabled={busy} onClick={() => void act(async () => { const servers = { ...document.servers }; delete servers[id]; await persist({ ...document, servers }); setRemove(''); setNotice('连接已移除，其他连接保留。') })}>确认移除连接</button><button type="button" className={button} onClick={() => setRemove('')}>取消移除连接</button></div>}
     </div>
@@ -99,7 +127,7 @@ export function McpSettingsSection({ ctx }: { ctx: Record<string, any> }): React
     {notice && <p role="status" className="bg-ds-subtle p-3 text-[13px] text-ds-ink">{notice}</p>}
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">{presets.map(preset => {
       const defaults = preset.build('').servers as Record<string, Server>, ids = Object.keys(defaults), id = selected[preset.id] || ids.find(id => Object.hasOwn(document.servers, id)) || ids[0], server = document.servers[id] || defaults[id]
-      return <section key={preset.id} aria-label={preset.name + '连接器'} className="min-w-0 space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-[15px] font-semibold text-ds-ink">{preset.name}</h2><p className="mt-1 text-[12px] text-ds-muted">{preset.description}</p></div><a className="text-[12px] text-ds-muted underline" href={preset.help} target="_blank" rel="noreferrer">申请 Token · 官方说明</a></div>{ids.length > 1 && <label className="block text-[13px]">服务<select aria-label={preset.name + '服务'} className={input} value={id} disabled={busy} onChange={e => setSelected(old => ({ ...old, [preset.id]: e.target.value }))}>{ids.map(id => <option key={id} value={id}>{services[id] || id}{Object.hasOwn(document.servers, id) ? ' · 已添加' : ''}</option>)}</select></label>}{connection(id, server, preset.name, preset.id === 'tyc')}</section>
+      return <section key={preset.id} aria-label={preset.name + '连接器'} className="min-w-0 space-y-3 rounded-md border border-ds-border p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-[15px] font-semibold text-ds-ink">{preset.name}</h2><p className="mt-1 text-[12px] text-ds-muted">{preset.description}</p></div><a className="text-[12px] text-ds-muted underline" href={preset.help} target="_blank" rel="noreferrer">申请 Token · 官方说明</a></div>{ids.length > 1 && <label className="block text-[13px]">服务<select aria-label={preset.name + '服务'} className={input} value={id} disabled={busy} onChange={e => { setNotice(''); setSelected(old => ({ ...old, [preset.id]: e.target.value })) }}>{ids.map(id => <option key={id} value={id}>{services[id] || id}{Object.hasOwn(document.servers, id) ? ' · 已添加' : ''}</option>)}</select></label>}{connection(id, server, preset.name, preset.id === 'tyc')}</section>
     })}</div>
     <section aria-label="自定义 MCP 连接" className="space-y-4 rounded-md border border-ds-border p-4"><h2 className="text-[15px] font-semibold text-ds-ink">自定义 MCP Server</h2><p className="text-[13px] text-ds-muted">连接支持 Streamable HTTP 的服务。名称与地址由你提供，Bearer Key 可留空。</p><div className="grid gap-3 sm:grid-cols-2"><label className="text-[13px]">连接名称<input aria-label="自定义MCP名称" className={input} value={custom.name} onChange={e => setCustom({ ...custom, name: e.target.value })} /></label><label className="text-[13px]">Server URL<input aria-label="自定义MCP地址" className={input} value={custom.url} onChange={e => setCustom({ ...custom, url: e.target.value })} placeholder="https://你的服务/mcp" /></label></div><label className="block text-[13px]">Bearer Key（可选）<SecretInput value={custom.token} onChange={token => setCustom({ ...custom, token })} visible={visible.custom === true} onToggleVisibility={() => setVisible(old => ({ ...old, custom: !old.custom }))} showLabel="显示自定义密钥" hideLabel="隐藏自定义密钥" autoComplete="off" /></label><button type="button" className={button} disabled={busy || ctx.mcpLoading || !!parseError} onClick={() => void act(addCustom)}>保存自定义连接</button></section>
     {Object.entries(document.servers).filter(([id]) => !builtinIds.has(id)).map(([id, server]) => <section key={id} aria-label={'已添加连接' + id} className="space-y-3 rounded-md border border-ds-border p-4"><h2 className="text-[15px] font-semibold text-ds-ink">{server.name || id}</h2>{connection(id, server, String(server.name || id))}</section>)}

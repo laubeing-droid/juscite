@@ -17,10 +17,11 @@ export function setAutoClaimEnabled(request, enabled) {
   return getAutoClaimState(request, enabled)
 }
 
-export function startAutoClaim({ read, claim, report, clock = globalThis, today = localToday }) {
+export function startAutoClaim({ read, claim, report, saveError, clock = globalThis, today = localToday }) {
   const controller = new AbortController()
   const { signal } = controller
   let timer = clock.setTimeout(tick, 45_000)
+  let stoppedDay
 
   async function tick() {
     let delay
@@ -32,12 +33,23 @@ export function startAutoClaim({ read, claim, report, clock = globalThis, today 
         delay = 3_600_000
         return
       }
-      const result = await claim(signal, state.lastAttemptDate === today())
+      if (stoppedDay === today()) { delay = 3_600_000; return }
+      let result
+      try { result = await claim(signal, state.lastAttemptDate === today()) }
+      catch (error) {
+        if (signal.aborted) return
+        result = 'failed'
+      }
+      if (signal.aborted) return
+      if (result !== 'already' && result !== 'claimed') {
+        if (result !== 'unknown') stoppedDay = today()
+        await saveError?.(result)
+      }
       if (signal.aborted) return
       const updated = await read()
       if (signal.aborted) return
       report(result, updated)
-      if (result === 'already' || result === 'claimed' || result === 'unknown') delay = 3_600_000
+      delay = 3_600_000
     } catch {
       if (!signal.aborted) report('failed')
     } finally {
