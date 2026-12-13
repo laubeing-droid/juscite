@@ -6929,7 +6929,7 @@ section('P13-W09', '案卷授权隔离、沙箱协议、撤销及缺原生件拒
       "const lines=require('node:readline').createInterface({input:process.stdin})",
       "let request",
       "lines.on('line',s=>{const msg=JSON.parse(s)",
-      "if(!request){if(msg.command==='bad'){send({type:'ready'});return}request=msg;send({type:'supervisor',identity:{...msg.launch,pid:process.pid,jobName:'Global\\\\doc-bridge.Buddy.Shell.v2.'+require('node:crypto').randomUUID(),version:3}});return}",
+      "if(!request){if(msg.command==='bad'){send({type:'ready'});return}request=msg;send({type:'supervisor',identity:{...msg.launch,pid:process.pid,jobName:'Global\\\\Juscite.Shell.v2.'+require('node:crypto').randomUUID(),version:3}});return}",
       "if(msg.executionId!==request.launch.executionId)process.exit(7)",
       "send({type:'ready'});if(request.command==='wait')return",
       "process.stdout.write('a'.repeat(70000));send({type:'processesReleased'});lines.close();process.stdin.destroy()})",
@@ -7818,6 +7818,265 @@ section('P13-W01','案件会话、引用链、草稿凭据和清理回执',async
     if(before===undefined)delete process.env.JUSCITE_RUNTIME_URL
     else process.env.JUSCITE_RUNTIME_URL=before
     if(server){server.closeAllConnections();await new Promise(r=>server.close(r))}
+    await rig.close()
+  }
+})
+
+section('P13-W03','命令边界、代码计算、权限与停机竞争',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {mkdirSync,readFileSync,writeFileSync,symlinkSync,unlinkSync,existsSync}=await import('node:fs')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {createRequire}=await import('node:module')
+  const {createCodeExecution,registerCodeExecution}=await import('../plugins/dsh-engine/workspace/code-execution.js')
+  const {commandSettings}=await import('../plugins/dsh-engine/workspace/commands.js')
+  const {SandboxDirectoryPermissions}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/directory-permissions.js')
+  const {buildShellInvocation,runWindowsSandboxProcess,sandboxGrants}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/windows-sandbox.js')
+  const {parseWslPath}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/shared/files/wslPath.ts')
+  const owner='juscite.bridge.juscite-workspace'
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',toolOwner:owner})
+  const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+  const shell=join(repo,'shell-source')
+  const {build}=createRequire(join(shell,'package.json'))('esbuild')
+  const envToken=process.env.API_TOKEN
+  let kernels,supervisor
+  try {
+    const state=await rig.api('/commands/status')
+    if(!state.nativePresent)assert.equal(state.sandbox,'sandbox_not_installed')
+    const off=await rig.tool('execute_code',{code:'print(1)'})
+    assert.equal(off.status,'code_execution_disabled')
+    for(const [mode,approval,execution] of [['manual_approval','manual','workspace_write'],['policy_approval','policy','workspace_write'],
+        ['read_only','policy','read_only'],['full_access','policy','full_access']]){
+      assert.deepEqual(commandSettings(mode),{permissionMode:mode,approval,execution})
+    }
+    registerCodeExecution({tools:{register:()=>assert.fail('严格选材不得注册计算工具')}},{strictSelection:true})
+    await rig.api('/commands/settings',{permissionMode:'read_only',codeEnabled:true})
+    assert.equal((await rig.tool('workspace_authorize_directory',{case_id:'s',path:'A',access:'write',readOnly:false})).status,'read_only')
+    assert.equal((await rig.api('/commands/state')).codeEnabled,false)
+    await rig.api('/commands/settings',{permissionMode:'manual_approval',codeEnabled:true})
+    const pending=rig.tool('execute_code',{code:'print("经确认")'})
+    let request
+    for(let i=0;i<40&&!request;i++){request=(await rig.api('/commands/state')).pending[0];await delay(20)}
+    assert.equal(request.tool,'execute_code')
+    await rig.api('/commands/decision',{id:request.id,allow:true})
+    assert.equal((await pending).stdout,'经确认\n')
+    assert.equal((await rig.request('/commands/decision',{id:request.id,allow:true})).status,400)
+    assert.equal((await rig.tool('execute_code',{profile:'remote',code:'print(1)'})).status,'remote_not_configured')
+    const project=join(rig.root,'案卷')
+    const A=join(project,'A'),B=join(project,'B'),link=join(project,'目录链接')
+    mkdirSync(A,{recursive:true});mkdirSync(B)
+    symlinkSync(A,link,'junction')
+    const permissions=new SandboxDirectoryPermissions(rig.root)
+    const scope={caseId:'case',threadId:'t1',turnId:'run1'}
+    const run=new AbortController()
+    permissions.authorize(scope,project,link,'write',run.signal)
+    assert.equal(permissions.require(scope,project,A,run.signal).access,'write')
+    mkdirSync(join(A,'.git'))
+    const grants=sandboxGrants(permissions.require(scope,project,A,run.signal),project,join(rig.root,'runtime'),[])
+    assert.equal(grants.filter(g=>g.access==='write').length,1)
+    assert.deepEqual(grants.find(g=>g.path===project).exceptions,[A])
+    assert.equal(grants.find(g=>g.path===join(A,'.git')).access,'denyWrite')
+    assert.equal(new SandboxDirectoryPermissions(rig.root).require(scope,project,A).access,'read')
+    assert.throws(()=>permissions.require(scope,project,B,run.signal),/未经/)
+    assert.throws(()=>permissions.require(scope,project,A,new AbortController().signal),/已失效/)
+    unlinkSync(link);symlinkSync(B,link,'junction')
+    assert.throws(()=>permissions.require(scope,project,link,run.signal),/未经/)
+    unlinkSync(link)
+    run.abort()
+    assert.equal(permissions.require(scope,project,A).access,'read')
+    assert.equal(parseWslPath(A),null)
+    assert.deepEqual(parseWslPath('\\\\wsl.localhost\\合成发行版\\home\\合成 文件'),{distribution:'合成发行版',linuxPath:'/home/合成 文件'})
+    const {WslHostPool}=await import('../plugins/dsh-engine/workspace/upstream/doc-bridge/apps/buddy/service/src/wsl/WslHostPool.ts')
+    const {spawn}=await import('node:child_process')
+    const stopped=join(rig.root,'cancelled.json')
+    const helper=new WslHostPool({spawnProcess:(_,args)=>{
+      assert.equal(args[1],'合成发行版')
+      return spawn(process.execPath,['-e',[
+        "const send=o=>console.log(JSON.stringify(o))",
+        "send({t:'ready',v:2})",
+        "require('node:readline').createInterface({input:process.stdin}).on('line',s=>{const r=JSON.parse(s)",
+        "if(r.op==='cancel'){require('node:fs').writeFileSync(process.argv[1],s);send({t:'exit',id:r.id,code:-9});return}",
+        "send({t:'o',id:r.id,d:Buffer.from(r.cwd+' '+r.command).toString('base64')})",
+        "if(r.command!=='wait')send({t:'exit',id:r.id,code:0})})"
+      ].join('\n'),stopped],{cwd:rig.root,windowsHide:true,stdio:'pipe'})
+    }})
+    try {
+      const output=[]
+      const spec={distribution:'合成发行版',cwd:'/中文 目录',command:"printf '一\\n二'",onData:value=>output.push(value)}
+      assert.equal((await helper.shell(spec)).exitCode,0)
+      assert.equal(Buffer.concat(output).toString(),spec.cwd+' '+spec.command)
+      const abort=new AbortController()
+      const busy=helper.shell({...spec,command:'wait',onData:()=>abort.abort(),signal:abort.signal})
+      await assert.rejects(busy,/aborted/)
+      assert.equal(JSON.parse(readFileSync(stopped,'utf8')).op,'cancel')
+    } finally {await helper.dispose()}
+    const command='Write-Output "合成"\nWrite-Output "第二行"'
+    assert.equal(buildShellInvocation(command).command,command)
+    assert.throws(()=>buildShellInvocation(command,'invalid'),/shell_unavailable/)
+    const legacy=join(rig.root,'legacy')
+    mkdirSync(legacy)
+    writeFileSync(join(legacy,'run'),[
+      "const rl=require('node:readline').createInterface({input:process.stdin})",
+      "rl.once('line',s=>console.error(JSON.stringify({type:'supervisor',protocol:1,identity:{...JSON.parse(s).launch,pid:process.pid,version:3,jobName:'Global\\\\doc-bridge.Buddy.Shell.v2.'+require('node:crypto').randomUUID()}})))"
+    ].join('\n'))
+    await assert.rejects(runWindowsSandboxProcess(process.execPath,{privateRoot:legacy,command},AbortSignal.timeout(4000)),/沙箱拒绝运行/)
+    const transport={async ready(){throw Error('offline')}}
+    const remote=createCodeExecution(rig.root,{remote:transport})
+    const remoteExec={threadId:'remote',signal:new AbortController().signal}
+    const code={profile:'remote',code:'print(1)'}
+    assert.equal((await remote.execute(code,remoteExec)).status,'remote_unavailable')
+    const inbox=join(rig.root,'cells')
+    mkdirSync(inbox)
+    const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const runner=join(rig.repo,'plugins/dsh-engine/workspace/code/code_kernel_remote.py')
+    const py=spawn(officeRuntime().python,['-I','-B','-X','utf8','-c',
+      'import sys,runpy; code=runpy.run_path(sys.argv[1])["REMOTE_KERNEL_RUNNER_SOURCE"];exec(code.format(capture_limit=65536,idle_exit=10))',runner],
+      {env:{SystemRoot:process.env.SystemRoot,HERMES_KERNEL_DIR:rig.root},cwd:rig.root,windowsHide:true,stdio:['ignore','ignore','pipe']})
+    const closed=new Promise(resolve=>py.once('close',resolve))
+    try {
+      let sent=0
+      transport.ready=async()=>true
+      transport.publish=async(_,path,body)=>{
+        writeFileSync(join(inbox,path),body,{flag:'wx'})
+        if (++sent===1) throw Error('lost after delivery')
+      }
+      const unknown=await remote.execute({...code,code:'v=40;print(1)'},remoteExec)
+      assert.equal(unknown.status,'outcome_unknown')
+      transport.read=async(_,path)=>existsSync(join(inbox,path))?readFileSync(join(inbox,path),'utf8'):null
+      assert.equal((await remote.execute({...code,resultId:unknown.id,timeoutMs:4000},remoteExec)).stdout,'1\n')
+      assert.equal(sent,1)
+      assert.equal((await remote.execute({...code,code:'print(v+2)',timeoutMs:4000},remoteExec)).stdout,'42\n')
+      assert.equal(sent,2)
+    } finally {py.kill();await closed}
+    await remote.dispose()
+    process.env.API_TOKEN='synthetic-secret'
+    const key={threadId:'a',workspace:project,signal:new AbortController().signal}
+    writeFileSync(join(project,'数据.csv'),'n\n2\n3\n')
+    kernels=createCodeExecution(rig.root)
+    const cell=(code,extra={},context=key)=>kernels.execute({code,...extra},context)
+    const sum=await cell("import csv,os\nv=sum(int(r['n']) for r in csv.DictReader(open('数据.csv',encoding='utf8')))\nprint(v)",{files:['数据.csv']})
+    assert.equal(sum.stdout,'5\n')
+    assert.equal((await cell('print(v+1)')).stdout,'6\n')
+    assert.equal((await cell("print(os.getenv('API_TOKEN'),os.path.exists('hermes_tools.py'))")).stdout,'None False\n')
+    assert.equal((await cell('print(v)',{},{...key,threadId:'b'})).status,'error')
+    assert.equal((await cell('if???')).status,'error')
+    assert.equal((await cell("print('汉'*100000)")).stdout_clipped,true)
+    assert.equal((await cell('x=1',{},{...key,threadId:undefined})).status,'ok')
+    assert.equal((await cell('print(x)',{},{...key,threadId:undefined})).status,'error')
+    await assert.rejects(cell('print(v)',{threadId:'b'}),/宿主/)
+    assert.equal((await cell('',{reset:true})).status,'reset')
+    assert.equal((await cell('print(v)')).status,'error')
+    const pid=join(rig.root,'test-pid')
+    const waitCode="import time,sys,subprocess,pathlib\nv=5\np=subprocess.Popen([sys.executable,'-I','-c','import time;time.sleep(30)'],creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))\npathlib.Path("+JSON.stringify(pid)+").write_text(str(p.pid))\ntime.sleep(30)"
+    for(const mode of ['timeout','cancelled']){
+      if(existsSync(pid))unlinkSync(pid)
+      const controller=new AbortController()
+      const pending=cell(waitCode,{timeoutMs:mode==='timeout'?2000:10000},{...key,signal:controller.signal})
+      if(mode==='cancelled') {
+        for(let i=0;i<100&&!existsSync(pid);i++)await delay(30)
+        controller.abort()
+      }
+      const stopped=await pending
+      assert.equal(stopped.status,mode)
+      assert.equal(stopped.stateLost,true)
+      const childId=Number(readFileSync(pid,'utf8'))
+      const alive=()=>{try{process.kill(childId,0);return true}catch(e){if(e.code!=='ESRCH')throw e;return false}}
+      for(let i=0;i<30&&alive();i++)await delay(40)
+      assert.ok(!alive())
+      assert.equal((await cell('print(v)')).status,'error')
+    }
+    await kernels.dispose()
+    await assert.rejects(cell('print(1)'),/卸载/)
+    await rig.reopen()
+    assert.equal((await rig.api('/commands/state')).codeEnabled,false)
+    const launch=await build({stdin:{resolveDir:join(shell,'src/main'),contents:readFileSync(join(rig.repo,'shell-source/src/main/runtime-client.ts'),'utf8'),loader:'ts'},
+      bundle:true,write:false,platform:'node',format:'cjs',plugins:[{name:'headless',setup(build){
+        build.onResolve({filter:/^(electron|\.\/system-proxy.js)$/},({path})=>({path,namespace:'synthetic'}))
+        build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:'export const app={};export const detectSystemProxy=()=>null'}))
+      }}]})
+    const module={exports:{}}
+    new Function('module','exports','require',launch.outputFiles[0].text)(module,module.exports,createRequire(import.meta.url))
+    const boot=join(rig.root,'juscite/boot')
+    mkdirSync(boot,{recursive:true})
+    const entry=join(boot,'serve-entry.js')
+    writeFileSync(entry,'console.error("EADDRINUSE");setInterval(()=>{},5000)')
+    const logs=[]
+    supervisor=new module.exports.RuntimeSupervisor({appRoot:rig.root,dataDir:rig.root,nodeExecutable:process.execPath,
+      preferredPort:0,provider:()=>({baseUrl:''}),onLog:line=>logs.push(line)})
+    const starts=Promise.allSettled([supervisor.start(),supervisor.start()])
+    await delay(200)
+    await supervisor.stop()
+    assert.ok((await starts).every(s=>s.status==='rejected'))
+    assert.equal(logs.filter(s=>s.startsWith('spawn: pid=')).length,1)
+    writeFileSync(entry,"const http=require('node:http');const server=http.createServer((_,res)=>res.end(JSON.stringify({status:'ok',service:'juscite',mode:'serve'})));server.listen(0,'127.0.0.1',()=>console.log('JUSCITE_READY '+JSON.stringify({port:server.address().port})))")
+    await Promise.all([supervisor.start(),supervisor.start()])
+    assert.equal(supervisor.status().ready,true)
+    const restart=supervisor.restart()
+    await supervisor.stop()
+    await restart
+    assert.equal(logs.filter(s=>s.startsWith('spawn: pid=')).length,2)
+    assert.equal(supervisor.status().pid,null)
+    assert.ok(!logs.join('').includes('synthetic-secret'))
+    const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+    const {readdirSync}=await import('node:fs')
+    const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+    const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+      .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+    const bundle={plugin:'@juscite/dsh-workspace',code:readFileSync(join(rig.repo,'plugins/dsh-engine/workspace/client/index.js'),'utf8')}
+    const harness=await build({stdin:{resolveDir:join(shell,'src/renderer/src/slots'),contents:`
+      import React from 'react'
+      import {createRoot} from 'react-dom/client'
+      import {SlotOutlet} from './SlotOutlet'
+      import {bootPluginClientBundles} from './plugin-client-boot'
+      window.boot=async()=>{
+        const status=await bootPluginClientBundles()
+        createRoot(document.getElementById('root')).render(React.createElement(SlotOutlet,{slot:'sidebar.pages',keyedValue:'juscite-workspace-profile'}))
+        return status
+      }
+    `},bundle:true,platform:'browser',jsx:'automatic',write:false,plugins:[{name:'local-transport',setup(build){
+      build.onResolve({filter:/agent\/runtime-client$/},()=>({path:'transport',namespace:'synthetic'}))
+      build.onLoad({filter:/.*/,namespace:'synthetic'},()=>({contents:'export const rendererRuntimeClient={runtimeRequest:window.jusciteRuntimeRequest}'}))
+    }}]})
+    const browser=await chromium.launch({headless:true,executablePath})
+    try {
+      const page=await browser.newPage()
+      page.setDefaultTimeout(8000)
+      await page.route('**/*',route=>route.abort())
+      const errors=[]
+      page.on('pageerror',e=>errors.push(e.message))
+      await page.exposeFunction('jusciteRuntimeRequest',async(path,method,body)=>{
+        if(path==='/v1/dsh/client-bundles')return {ok:true,body:JSON.stringify({bundles:[bundle]})}
+        if(!path.startsWith('/v1/')||path.includes('/distributions'))throw Error('隔离探针不启动真实 WSL')
+        const res=await fetch(rig.base+path,{method,body,headers:{'content-type':'application/json'}})
+        return {ok:res.ok,status:res.status,body:await res.text()}
+      })
+      await page.setContent('<div id="root"></div>')
+      await page.addScriptTag({content:harness.outputFiles[0].text})
+      assert.deepEqual((await page.evaluate(()=>window.boot())).failed,[])
+      const panel=page.getByLabel('命令与目录授权')
+      if (!state.nativePresent) await panel.getByText(/沙箱未就绪/).waitFor()
+      await panel.getByLabel('本次运行权限').selectOption('read_only')
+      await panel.getByText(/请求范围 read_only/).waitFor()
+      assert.equal(await panel.getByRole('checkbox').isDisabled(),true)
+      await panel.getByLabel('本次运行权限').selectOption('manual_approval')
+      await panel.getByText(/审批方式 manual/).waitFor()
+      await panel.getByRole('checkbox').click()
+      for(let i=0;i<20&&!(await rig.api('/commands/state')).codeEnabled;i++)await delay(25)
+      assert.ok((await rig.api('/commands/state')).codeEnabled)
+      const rejected=rig.tool('execute_code',{code:'print("不得执行")'})
+      for(let i=0;i<20&&!(await rig.api('/commands/state')).pending.length;i++)await delay(25)
+      await panel.getByRole('button',{name:'刷新授权记录'}).click()
+      await panel.getByRole('button',{name:'拒绝',exact:true}).click()
+      assert.equal((await rejected).status,'denied')
+      assert.deepEqual(errors,[])
+    } finally {await browser.close()}
+    console.log('P13-W03 真实服务隔离、真实 WSL 和远端主机 NOT_RUN')
+  } finally {
+    if(envToken===undefined)delete process.env.API_TOKEN
+    else process.env.API_TOKEN=envToken
+    await kernels?.dispose()
+    await supervisor?.stop()
     await rig.close()
   }
 })

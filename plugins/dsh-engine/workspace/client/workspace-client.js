@@ -175,12 +175,15 @@ import { Recording } from './voice/audio.ts'
     const [state, setState] = useState(null)
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
-    const refresh = async id => {
+    const [wsl,setWsl]=useState(null)
+    const refresh = async (id,action,body) => {
       setBusy(true)
       setError('')
       try {
         if (id) await homeRequest('juscite-workspace/commands/revoke', { id })
-        setState(await homeRequest('juscite-workspace/commands/state'))
+        if (action==='distributions') setWsl(await homeRequest('juscite-workspace/commands/distributions'))
+        else if (action) await homeRequest('juscite-workspace/commands/'+action,body)
+        setState(await homeRequest('juscite-workspace/commands/status'))
       } catch (e) {
         setError(e.message)
       } finally {
@@ -188,14 +191,27 @@ import { Recording } from './voice/audio.ts'
       }
     }
     useEffect(() => { void refresh() }, [])
-    const button = (label, id) => h('button', { type: 'button', disabled: busy, onClick: () => refresh(id) }, label)
+    const button = (label, id, action, body) => h('button', { type: 'button', disabled: busy, onClick: () => refresh(id,action,body) }, label)
     return h('section', { 'aria-label': '命令与目录授权', style: { marginTop: 24 } },
-      h('h2', null, '命令与目录授权'),
-      state && h('p', null, state.nativePresent ? '已检测到沙箱组件，执行前会检查服务状态。' : '未检测到沙箱组件，暂不能运行命令或授权。'),
-      state && h('p', null, '只读沙箱 · ' + state.permissionMode + ' · 仅限批准时的案件与回合。'),
+      h('h2', null, '命令与代码执行'),
+      h('p',null,'命令或代码等待确认时，点击刷新授权记录并核对完整参数，90 秒内未确认将拒绝。'),
+      state && h('p', null, state.sandbox==='ready'?'沙箱服务已就绪，按授权目录执行。':'沙箱未就绪，请检查受信安装目录和服务后刷新。文书功能仍可使用。'),
+      state && h('div',null,
+        h('label',null,'本次运行权限 ',h('select',{disabled:busy||state.strictSelection,value:state.permissionMode,
+          onChange:e=>refresh(null,'settings',{permissionMode:e.target.value,codeEnabled:false})},
+          [['read_only','只读'],['manual_approval','逐项审批'],['policy_approval','策略审批'],['full_access','完整权限']].map(([value,title])=>h('option',{key:value,value},title)))),
+        h('p',null,'审批方式 '+state.approval+' · 请求范围 '+state.execution+'。目录写权仅当前回合有效。宿主维护仅限逐次批准的白名单查询。'),
+        h('label',null,h('input',{type:'checkbox',checked:state.codeEnabled,disabled:busy||state.strictSelection||state.permissionMode==='read_only',
+          onChange:e=>refresh(null,'settings',{permissionMode:state.permissionMode,codeEnabled:e.target.checked})}),'允许本机 Python 计算（用户权限，可访问本机文件，逐次确认）'),
+        h('p',null,'最近计算 '+state.latest+' · 远程内核未配置。切换权限或重启后请重新确认。'),
+        state.pending.map(item=>h('article',{key:item.id},h('strong',null,item.tool+' · '+(item.threadId||'单次计算')),
+          h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify(item.args,null,2)),
+          button('仅批准本次',null,'decision',{id:item.id,allow:true}),button('拒绝',null,'decision',{id:item.id,allow:false}))),
+        button('读取 WSL 发行版',null,'distributions'),
+        wsl&&h('p',null,wsl.names.length?wsl.names.join('、')+' · 仅 WSL 案卷可用，属于宿主执行。':wsl.state)),
       error && h('p', { role: 'alert' }, error),
       state && (state.grants.length ? h('ul', null, state.grants.map(g => h('li', { key: g.id },
-        h('span', { style: { overflowWrap: 'anywhere' } }, g.caseId + ' · ' + g.path + ' · ' + new Date(g.authorizedAt).toLocaleString() + ' '),
+        h('span', { style: { overflowWrap: 'anywhere' } }, g.caseId + ' · ' + g.access + ' · ' + g.path + ' · ' + new Date(g.authorizedAt).toLocaleString() + ' '),
         button('撤销', g.id)))) : h('p', null, '暂无目录授权记录。')),
       button('刷新授权记录'))
   }

@@ -1,84 +1,188 @@
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { join, win32 } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { SandboxDirectoryPermissions, validateSandboxDirectory, BUDDY_DEFAULT_PERMISSION_MODE, BUDDY_PERMISSION_MODES } from './upstream/doc-bridge/directory-permissions.js'
-import { nativePresent, installedSandbox, runWindowsSandbox } from './upstream/doc-bridge/windows-sandbox.js'
+import { nativePresent, installedSandbox, runWindowsSandbox, buildShellInvocation } from './upstream/doc-bridge/windows-sandbox.js'
+import { parseWslPath } from './upstream/doc-bridge/apps/buddy/shared/files/wslPath.ts'
+import { WslHostPool } from './upstream/doc-bridge/apps/buddy/service/src/wsl/WslHostPool.ts'
+import { wslExecutable } from './upstream/doc-bridge/apps/buddy/service/src/wsl/wslProcess.ts'
 
-const maintenance = ['Get-Location', 'Get-Date', '$PSVersionTable.PSVersion.ToString()']
-const authorize = 'workspace_authorize_directory'
-const host = 'workspace_host_shell'
+const maintenance = ['Get-Location','Get-Date','$PSVersionTable.PSVersion.ToString()']
+const authorize='workspace_authorize_directory',host='workspace_host_shell'
+const runFile=promisify(execFile)
 
-export function registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode }) {
-  const permissions = new SandboxDirectoryPermissions(dataDir)
-  const running = new Map()
-  const mode = BUDDY_PERMISSION_MODES.includes(permissionMode) ? permissionMode : BUDDY_DEFAULT_PERMISSION_MODE
-  ctx.effect(() => () => { for (const controller of running.keys()) controller.abort() })
+export function commandSettings(mode) {
+  if (!BUDDY_PERMISSION_MODES.includes(mode)) throw Error('非法命令权限')
+  return {permissionMode:mode,approval:mode==='manual_approval'?'manual':'policy',
+    execution:mode==='read_only'?'read_only':mode==='full_access'?'full_access':'workspace_write'}
+}
 
-  async function execute(tool, args, exec) {
-    const directory = tool === authorize ? args.path : args.cwd
-    if (!nativePresent()) return { status: 'sandbox_native_missing', tool, message: '沙箱原生组件缺失，命令与目录授权均已禁用。' }
-    const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, exec.signal, AbortSignal.timeout(120_000)])
-    running.set(controller, null)
-    try {
-      if (!exec.threadId || !exec.turnId) throw new Error('需要当前会话和回合')
-      const scope = { caseId: args.case_id, threadId: exec.threadId, turnId: exec.turnId }
-      const executable = await installedSandbox(signal)
-      signal.throwIfAborted()
-      const { root } = readWorkspacePath(scope.caseId)
-      if (tool === authorize) {
-        const target = permissions.resolve(root, directory)
-        const entries = readdirSync(target.path, { withFileTypes: true })
-        validateSandboxDirectory(target)
-        const grant = permissions.authorize(scope, root, target.path)
-        return { status: 'authorized', grant, entries: entries.slice(0, 500).map(e => ({ name: e.name, directory: e.isDirectory() })),
-          truncated: entries.length > 500 }
+async function distributions(signal) {
+  if (process.platform!=='win32'||!existsSync(wslExecutable())) return {state:'wsl_unavailable',names:[]}
+  try {
+    const {stdout}=await runFile(wslExecutable(),['--list','--quiet'],{windowsHide:true,signal,timeout:5000,encoding:'buffer'})
+    const names=stdout.toString('utf16le').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)
+    return {state:names.length?'available':'wsl_unavailable',names}
+  } catch(error) { return {state:'wsl_enumeration_failed',names:[],code:error.code} }
+}
+
+export function registerWorkspaceCommandTools(ctx,{dataDir,readWorkspacePath,defineTool,permissionMode,strictSelection}) {
+  const permissions=new SandboxDirectoryPermissions(dataDir)
+  const running=new Map(),pending=new Map(),denied=new Set()
+  const wsl=new WslHostPool()
+  let settingsLifetime=new AbortController()
+  let settings=commandSettings(permissionMode??BUDDY_DEFAULT_PERMISSION_MODE)
+  let codeEnabled=false,latest='not_run'
+  const canCompute=()=>codeEnabled&&!strictSelection&&settings.execution!=='read_only'
+  const record=status=>{latest=status}
+  function approve(tool,args,exec) {
+    const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(90000)])
+    signal.throwIfAborted()
+    const id=randomUUID()
+    return new Promise(resolve=>{
+      const cancel=()=>finish(false)
+      function finish(allowed) {
+        pending.delete(id)
+        signal.removeEventListener('abort',cancel)
+        resolve(allowed===true)
       }
-      const grant = permissions.require(scope, root, directory)
-      if (tool === host && !maintenance.includes(args.command)) throw new Error('不在只读维护命令白名单')
-      running.set(controller, grant.id)
-      const result = await runWindowsSandbox(executable, grant, args.command, dataDir, signal)
-      if (result.status === 'failed') throw new Error('只读沙箱执行失败，退出码 ' + result.exitCode + '：' + (result.stderr || result.stdout))
-      return result
-    } catch (error) {
-      if (signal.aborted) return { status: signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled', tool }
-      throw Object.assign(new Error(tool + ' [' + directory + '] ' + error.message), { name: 'ToolError' })
-    } finally {
-      running.delete(controller)
+      pending.set(id,{id,tool,args:structuredClone(args),threadId:exec.threadId,turnId:exec.turnId,finish})
+      signal.addEventListener('abort',cancel,{once:true})
+    })
+  }
+  function reset() {
+    for (const call of pending.values()) call.finish(false)
+    for (const controller of running.keys()) controller.abort()
+    permissions.clearWrites()
+    settingsLifetime.abort()
+    settingsLifetime=new AbortController()
+  }
+  ctx.effect(()=>()=>{reset();return wsl.dispose()})
+
+  async function execute(tool,input,exec) {
+    const args=structuredClone(input)
+    const directory=tool===authorize?args.path:args.cwd
+    if (strictSelection) return {status:'restricted_session'}
+    if (!exec.threadId||!exec.turnId) throw Error('需要当前会话和回合')
+    const scope={caseId:args.case_id,threadId:exec.threadId,turnId:exec.turnId}
+    const key=JSON.stringify([exec.threadId,exec.turnId])
+    if (denied.has(key)) return {status:'sandbox_denied_no_host_fallback'}
+    if (settings.execution==='read_only'&&(args.access==='write'||tool===host)) return {status:'read_only'}
+    const wslRoot=exec.workspace&&parseWslPath(exec.workspace)
+    if (wslRoot && args.readOnly===true) return {status:'wsl_host_not_read_only'}
+    if (tool===host && args.readOnly===true) return {status:'host_not_sandboxed'}
+    if (!wslRoot&&!nativePresent()) return {status:'sandbox_native_missing',code:'sandbox_not_installed',tool,message:'沙箱原生组件缺失，命令与目录授权均已禁用。'}
+    const controller=new AbortController()
+    const signal=AbortSignal.any([controller.signal,exec.signal,AbortSignal.timeout(120000)])
+    running.set(controller,null)
+    const turn=exec.turnSignal??exec.signal
+    const deny=()=>{
+      denied.add(key)
+      turn.addEventListener('abort',()=>denied.delete(key),{once:true})
     }
+    try {
+      if (wslRoot) {
+        if (settings.execution==='read_only'||tool!=='workspace_shell'||args.dialect!=='bash'||
+            win32.normalize(directory)!==win32.normalize(exec.workspace)||win32.normalize(readWorkspacePath(scope.caseId).root)!==win32.normalize(exec.workspace))
+          throw Error('WSL 只允许当前 WSL 案卷目录经逐次授权运行 bash')
+        if (!await approve('WSL · 宿主执行',args,{...exec,signal})) {deny();return {status:'denied'}}
+        const list=await distributions(signal)
+        if (!list.names.includes(wslRoot.distribution)) throw Error('wsl_unavailable')
+        let output=Buffer.alloc(0),truncated=false
+        const result=await wsl.shell({distribution:wslRoot.distribution,cwd:wslRoot.linuxPath,command:args.command,signal,
+          onData:chunk=>{truncated ||= output.length+chunk.length>65536;output=Buffer.concat([output,chunk]).subarray(0,65536)}})
+        return {...result,status:result.exitCode===0?'completed':'failed',boundary:'wsl_host',stdout:output.toString(),truncated}
+      }
+      const executable=await installedSandbox(signal)
+      signal.throwIfAborted()
+      const {root}=readWorkspacePath(scope.caseId)
+      const target=permissions.resolve(root,directory)
+      const explicit=tool===host||args.access==='write'||settings.approval==='manual'
+      if (denied.has(key)) return {status:'sandbox_denied_no_host_fallback'}
+      if (explicit && !await approve(tool,{...args,canonicalPath:target.path},{...exec,signal})) {
+        deny()
+        return {status:'denied'}
+      }
+      signal.throwIfAborted()
+      if (denied.has(key)) return {status:'sandbox_denied_no_host_fallback'}
+      validateSandboxDirectory(target)
+      if (target.path!==permissions.resolve(root,directory).path) throw Error('目录链接已改变')
+      if (tool===authorize) {
+        const entries=readdirSync(target.path,{withFileTypes:true})
+        validateSandboxDirectory(target)
+        const grant=permissions.authorize(scope,root,directory,args.access??'read',turn)
+        return {status:'authorized',grant,entries:entries.slice(0,500).map(e=>({name:e.name,directory:e.isDirectory()})),truncated:entries.length>500}
+      }
+      const grant=permissions.require(scope,root,directory,turn)
+      running.set(controller,grant.id)
+      if (tool===host) {
+        if (args.dialect==='bash'||!maintenance.includes(args.command)||settings.execution!=='full_access') throw Error('仅允许完整权限下逐条确认的维护查询')
+        const {shell}=buildShellInvocation(args.command)
+        if (realpathSync.native(shell).toLowerCase()!==shell.toLowerCase()) throw Error('维护程序路径不可信')
+        const {stdout,stderr}=await runFile(shell,['-NoProfile','-NoLogo','-NonInteractive','-Command',args.command],
+          {cwd:grant.path,windowsHide:true,signal,timeout:10000,maxBuffer:65536,env:{SystemRoot:process.env.SystemRoot,WINDIR:process.env.SystemRoot}})
+        return {status:'completed',boundary:'host_maintenance',stdout,stderr}
+      }
+      const readOnly=args.readOnly===true||settings.execution==='read_only'||grant.access!=='write'
+      const result=await runWindowsSandbox(executable,{...grant,access:readOnly?'read':'write'},args.command,dataDir,signal,args.dialect,root)
+      if (result.status!=='completed') deny()
+      return {...result,boundary:'sandbox',partialWritesPossible:!readOnly&&result.status!=='completed'}
+    } catch(error) {
+      if (signal.aborted) return {status:signal.reason?.name==='TimeoutError'?'timeout':'cancelled',tool,partialWritesPossible:true,cleanupConfirmed:false}
+      deny()
+      throw Object.assign(Error(tool+' ['+directory+'] '+error.message+' · sandbox_denied_no_host_fallback'),{name:'ToolError'})
+    } finally {running.delete(controller)}
   }
 
-  const required = description => ({ type: 'string', required: true, description })
-  const command = { cwd: required('本回合已授权的目录，相对案卷或完整路径'), command: required('待批准的只读 PowerShell 命令') }
-  for (const [name, description, parameters] of [
-    [authorize, '批准后授权当前案件和回合内的只读目录，列出第一层。切换目录或回合须重新申请。', { path: required('案卷内目录') }],
-    ['workspace_shell', '仅在本回合已授权的目录内使用 Windows 只读沙箱，禁用外网。', command],
-    [host, '在相同隔离边界内执行维护查询，仅限 ' + maintenance.join('、'), command],
-  ]) {
-    ctx.tools.register(defineTool({
-      name, description, policy: 'on-request',
-      parameters: { case_id: required('本案编号'), ...parameters },
-      execute: (args, exec) => execute(name, args, exec),
-      presentCall: args => ({ card: 'generic', title: name + ' · ' + (args.path ?? args.cwd), kind: 'read' }),
-    }))
-  }
+  const required=description=>({type:'string',required:true,description})
+  const command={cwd:required('本回合已授权目录'),command:required('本次待批准命令'),dialect:{type:'string',enum:['powershell','bash']},readOnly:{type:'boolean'}}
+  for (const [name,description,parameters] of [
+    [authorize,'授权当前案件与回合的目录。默认只读，写权需要单独确认。',{path:required('案卷内目录'),access:{type:'string',enum:['read','write']}}],
+    ['workspace_shell','在授权目录运行沙箱命令。WSL 案卷仅可显式批准独立的宿主 bash。',command],
+    [host,'只限完整权限下逐条确认的宿主查询，不得用于沙箱失败重试。'+maintenance.join('、'),command],
+  ]) ctx.tools.register(defineTool({name,description,policy:'on-request',parameters:{case_id:required('本案编号'),...parameters},
+    execute:(args,exec)=>execute(name,args,exec)}))
 
-  function route(name, method, action) {
-    ctx.effect(() => ctx.connection.fetch.register({
-      path: '/api/juscite-workspace/commands/' + name, methods: [method], requestBody: 'buffered',
+  function route(name,method,action) {
+    ctx.effect(()=>ctx.connection.fetch.register({path:'/api/juscite-workspace/commands/'+name,methods:[method],requestBody:'buffered',
       async fetch(request) {
         try {
-          return Response.json({ ok: true, ...action(method === 'POST' ? await request.json() : null) })
-        } catch (error) {
-          return Response.json({ ok: false, message: error.message }, { status: 400 })
-        }
-      },
-    }))
+          const result=await action(method==='POST'?await request.json():null,request.signal)
+          return Response.json({ok:true,...result},{headers:{'cache-control':'no-store'}})
+        } catch(error){return Response.json({ok:false,message:error.message},{status:400})}
+      }}))
   }
-  route('state', 'GET', () => ({ mode: 'sandbox', permissionMode: mode, access: 'read', nativePresent: nativePresent(),
-    grants: permissions.grants, maintenance }))
-  route('revoke', 'POST', ({ id }) => {
-    if (typeof id !== 'string' || !id) throw new Error('缺少授权编号')
-    const revoked = permissions.revoke(id)
-    for (const [controller, grantId] of running) if (grantId === id) controller.abort()
-    return { revoked }
+  const state=()=>({mode:'sandbox',...settings,access:'read',nativePresent:nativePresent(),grants:strictSelection?[]:permissions.grants,
+    maintenance,codeEnabled:canCompute(),latest,strictSelection,pending:[...pending.values()].map(({finish,...item})=>item)})
+  route('state','GET',state)
+  route('status','GET',async(_,signal)=>{
+    const status=state()
+    if (!status.nativePresent) return {...status,sandbox:'sandbox_not_installed'}
+    try {await installedSandbox(signal);return {...status,sandbox:'ready'}}
+    catch(error){return {...status,sandbox:'sandbox_unavailable',reason:error.message}}
   })
+  route('distributions','GET',(_,signal)=>distributions(signal))
+  route('settings','POST',input=>{
+    if (strictSelection||permissionMode==='read_only'&&input.permissionMode!=='read_only') throw Error('当前配置禁止放宽权限')
+    const next=commandSettings(input.permissionMode)
+    reset()
+    settings=next
+    codeEnabled=input.codeEnabled===true&&settings.execution!=='read_only'
+    return state()
+  })
+  route('decision','POST',({id,allow})=>{
+    const item=pending.get(id)
+    if (!item) throw Error('确认已过期或已处理')
+    item.finish(allow)
+    return state()
+  })
+  route('revoke','POST',({id})=>{
+    if (typeof id!=='string'||!id) throw Error('缺少授权编号')
+    const revoked=permissions.revoke(id)
+    for (const [controller,grantId] of running) if (grantId===id) controller.abort()
+    return {revoked}
+  })
+  return {approve,canCompute,record,get signal(){return settingsLifetime.signal}}
 }

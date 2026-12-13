@@ -236,6 +236,9 @@ export class RuntimeSupervisor {
   private watchdogTimer: NodeJS.Timeout | null = null;
   private consecutiveFailures = 0;
   private stopping = false;
+  private stopEpoch = 0;
+  private shutdown: Promise<void> | null = null;
+  private retiring: Promise<void> | null = null;
   private maintenancePaused = false;
   /**
    * #165 S1: the single in-flight boot promise shared by `start()`, the
@@ -312,7 +315,10 @@ export class RuntimeSupervisor {
   }
 
   private async startOwned(): Promise<void> {
-    if (this.child && this.ready) return;
+    const epoch = this.stopEpoch;
+    if (this.shutdown) await this.shutdown;
+    if (epoch !== this.stopEpoch) throw new RuntimeError('runtime_offline', '运行时已停止');
+    if (this.child && this.ready && this.child.exitCode === null && this.child.signalCode === null) return;
     if (this.bootPromise) return this.bootPromise;
     this.bootPromise = this.bootOnce().finally(() => {
       this.bootPromise = null;
@@ -359,7 +365,7 @@ export class RuntimeSupervisor {
       await this.killChild();
       // A fallback bind only makes sense when the preferred port itself is
       // taken; crashes / timeouts / missing entries are terminal, by name.
-      if (preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
+      if (this.stopping || preferredError.code !== 'runtime_port_conflict' || Date.now() >= deadline) {
         this.lastError = preferredError.message;
         throw preferredError;
       }
@@ -388,6 +394,7 @@ export class RuntimeSupervisor {
   }
 
   private markReady(where: string): void {
+    if (this.stopping || !this.child) throw new RuntimeError('runtime_offline', '运行时已停止');
     this.ready = true;
     if (this.crashBursts.size) {
       this.crashBursts.clear();
@@ -472,6 +479,10 @@ export class RuntimeSupervisor {
         }
         return message;
       };
+      if (this.stopping) {
+        reject(new RuntimeError('runtime_offline', '运行时已停止'));
+        return;
+      }
       let child: RuntimeChild;
       try {
         child = spawn(this.options.nodeExecutable || process.execPath, args, {
@@ -669,10 +680,13 @@ export class RuntimeSupervisor {
 
   private async probeOnce(): Promise<void> {
     if (this.stopping) return;
+    const child = this.child;
     try {
       const res = await httpRequest({ port: this.port, path: '/health', method: 'GET', timeoutMs: 4_000 });
+      if (this.stopping || child !== this.child) return;
       this.consecutiveFailures = res.ok ? 0 : this.consecutiveFailures + 1;
     } catch {
+      if (this.stopping || child !== this.child) return;
       this.consecutiveFailures += 1;
     }
     if (this.consecutiveFailures >= WATCHDOG_FAILURE_LIMIT) {
@@ -699,7 +713,9 @@ export class RuntimeSupervisor {
   async restart(): Promise<void> {
     this.assertCanStart();
     if (this.bootPromise) return this.bootPromise;
+    const epoch = this.stopEpoch;
     await this.killChild();
+    if (epoch !== this.stopEpoch) return;
     this.ready = false;
     return this.start();
   }
@@ -741,7 +757,14 @@ export class RuntimeSupervisor {
     return { ready: this.ready, port: this.port, generation: this.generation };
   }
 
-  private async killChild(): Promise<void> {
+  private killChild(): Promise<void> {
+    if (!this.retiring) {
+      this.retiring = this.retireOwnedChild().finally(() => { this.retiring = null; });
+    }
+    return this.retiring;
+  }
+
+  private async retireOwnedChild(): Promise<void> {
     const child = this.child;
     this.child = null;
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
@@ -758,13 +781,22 @@ export class RuntimeSupervisor {
   }
 
   async stop(): Promise<void> {
+    this.stopEpoch++;
     this.stopping = true;
+    this.ready = false;
+    if (this.shutdown) return this.shutdown;
+    this.shutdown = this.stopOwned().finally(() => { this.shutdown = null; });
+    return this.shutdown;
+  }
+
+  private async stopOwned(): Promise<void> {
+    const pending = this.bootPromise;
     this.stopWatchdog();
     for (const req of this.sseStreams.values()) req.destroy();
     this.sseStreams.clear();
     this.sseStopFlags.clear();
-    await this.killChild();
-    this.ready = false;
+    // The caller of start still receives the original boot failure.
+    await Promise.all([this.killChild(), pending && Promise.allSettled([pending])]);
   }
 
   async pauseForMaintenance(): Promise<void> {

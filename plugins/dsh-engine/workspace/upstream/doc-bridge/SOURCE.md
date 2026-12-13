@@ -26,3 +26,12 @@ doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0。对照 apps/bud
 
 ## P13-W01 · 会话与引用
 同上 doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0，保留 LICENSE.txt。对照 apps/buddy/service/src/conversations 下的 SessionReferenceAccess、ReferenceSnapshotAccess、searchConversationHistory、ConversationCleanupService、SessionReferenceService 及 ComposerDraftService 与 commitComposerDraft，适配 Runtime 的 thread、turn 和 item 及 workspace 的 SQLite 草稿。沿用分支画布现有布局及连接实现，原生指针事件实现平移。
+
+## P13-W03 · 2026-12-13
+
+doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4，AGPL-3.0-only，沿用本级 LICENSE.txt，并保留原 NOTICE。
+
+- 沿用 W09 的 directory-permissions.js 和 windows-sandbox.js。对照 apps/buddy/service/src/sandbox/{shellCapability,wslShellCapability,sandboxFilesystemPolicy}.ts、backends/windows/createPolicy.ts 和 shared/permissions/permissionMode.ts，按当前工具接口收紧审批，增加临时写权和独立 Juscite 组件身份。
+- apps/buddy/shared/files/wslPath.ts 与 service/src/wsl/{WslHostPool,wslProcess,wslHelperScript}.ts 取原模块。相对导入补 .ts，helper 环境只留必要 Windows 路径，不复制原 Pi 注册工厂。
+- native/src 来自 apps/buddy/native/host/src 的 Windows shell_sandbox、process_control、supervised_shell、private_directories、installation_gate、windows_fs、windows_path、windows_security 与两个 bin。保留原 job、管道、WFP、取消、ACL 和句柄检查。删去未引入的 Linux、终端、图像和文件操作模块，服务、账户、管道、作业对象、安装路径、卸载键、互斥量、SID 盐及 WFP GUID 全部独立命名。PowerShell 不覆盖本机执行策略。Cargo.toml 收拢成单 crate，Cargo.lock 从原工作区裁剪，使用标准 cap-primitives 不带原 UNC 补丁，Windows 原生沙箱拒绝 UNC 路径。
+- 仅显式设置 JUSCITE_BUILD_SANDBOX=1 的组包阶段调用 native/build.mjs。要求已有 Windows x64 Cargo、工具链和锁定依赖缓存。脚本用 --locked --offline 构建，在镜像后装配 workspace/vendor/native，逐字节比对。不会安装服务或进行提权。单独核验可用 node plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs <隔离输出目录>。

@@ -25,6 +25,7 @@ function within(root, target) {
 
 export class SandboxDirectoryPermissions {
   constructor(dataDir) {
+    this.writes = new Map()
     this.directory = join(dataDir, 'authorization')
     this.file = join(this.directory, 'directories.json')
     this.grants = existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8')) : []
@@ -35,7 +36,7 @@ export class SandboxDirectoryPermissions {
     mkdirSync(this.directory, { recursive: true })
     const temp = this.file + '.' + randomUUID() + '.tmp'
     try {
-      writeFileSync(temp, JSON.stringify(rows), { flag: 'wx', flush: true })
+      writeFileSync(temp, JSON.stringify(rows.map(row=>({...row,access:'read'}))), { flag: 'wx', flush: true })
       renameSync(temp, this.file)
       this.grants = rows
     } finally {
@@ -58,28 +59,47 @@ export class SandboxDirectoryPermissions {
       g.turnId === scope.turnId && g.path === path)
   }
 
-  authorize(scope, root, input) {
+  clearWrites() {
+    for (const grant of this.grants) grant.access='read'
+    this.writes.clear()
+  }
+
+  authorize(scope, root, input, access='read', signal) {
     const dir = this.resolve(root, input)
-    const existing = this.find(scope, dir.path)
-    if (existing) {
-      validateSandboxDirectory(existing)
-      return existing
+    if (!['read','write'].includes(access)) throw Error('目录授权类型无效')
+    if (access==='write' && (!signal || signal.aborted)) throw Error('写授权需要活动回合')
+    let grant=this.find(scope,dir.path)
+    if (grant) validateSandboxDirectory(grant)
+    else {
+      grant={ ...dir, ...scope, tool:'workspace_authorize_directory', id:randomUUID(), authorizedAt:new Date().toISOString() }
+      this.save([...this.grants,grant])
     }
-    const grant = { ...dir, ...scope, tool: 'workspace_authorize_directory', id: randomUUID(), authorizedAt: new Date().toISOString() }
-    this.save([...this.grants, grant])
+    grant.access=access
+    this.writes.delete(grant.id)
+    if (access==='write') {
+      this.writes.set(grant.id,signal)
+      signal.addEventListener('abort',()=>{
+        if (this.writes.get(grant.id)===signal) {
+          this.writes.delete(grant.id)
+          grant.access='read'
+        }
+      },{once:true})
+    }
     return grant
   }
 
-  require(scope, root, input) {
+  require(scope, root, input, signal) {
     const dir = this.resolve(root, input)
     const grant = this.find(scope, dir.path)
     if (!grant) throw new Error('目录未经本回合授权：' + dir.path)
     validateSandboxDirectory(grant)
+    if (grant.access==='write' && (!signal||signal.aborted||this.writes.get(grant.id)!==signal)) throw Error('写授权已失效')
     return grant
   }
 
   revoke(id) {
     if (!this.grants.some(g => g.id === id)) return false
+    this.writes.delete(id)
     this.save(this.grants.filter(g => g.id !== id))
     return true
   }

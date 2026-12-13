@@ -34,6 +34,7 @@ import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { registerCodeExecution } from './code-execution.js'
 import { registerWorkspaceCommandTools } from './commands.js'
 import { createCitationsService } from './citations.js'
 import { extractFile, extractFileDetailed, doc-worker_EXTRACTOR_VERSION, revisionKey } from './extract.mjs'
@@ -783,7 +784,9 @@ export function apply(ctx, config = {}) {
     webhooks.close()
     registry.close()
   })
-  registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode })
+  const strictSelection=config.strictSelection===true || process.env.JUSCITE_TEAM_MODE==='1'
+  const commands=registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode, strictSelection })
+  registerCodeExecution(ctx, { dataDir, defineTool, commands, strictSelection })
   const privacyService = mountPrivacyRoutes(ctx, { documentReview })
   const { sources } = mountPrivacyControlRoutes(ctx, { dataDir, documentReview, privacyService })
   const complianceService = mountComplianceRoutes(ctx, { dataDir, compliance: config.compliance, sources })

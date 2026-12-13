@@ -84,7 +84,11 @@ execFileSync(process.execPath, [p('runtime', 'scripts', 'apply-pi-sdk-patches.mj
 // junction 只对真盘文件有意义；asar 内路径不可 fs 读）。清单解析链=serve-entry
 // 包内缺省探测（打包态候选 juscite/plugins/dsh-engine/plugins.json 即此处）；
 // dsh-shims 落 juscite/ 命中 dshShimsRoot()（host.ts）打包态上三级候选。
+const stageSandbox = process.env.JUSCITE_BUILD_SANDBOX === '1'
+  ? (await import('../../plugins/dsh-engine/workspace/upstream/doc-bridge/native/build.mjs')).buildSandbox()
+  : null;
 mirror(p('plugins', 'dsh-engine'), join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine'));
+stageSandbox?.(join(ASAR_SRC, 'juscite', 'plugins', 'dsh-engine', 'workspace', 'vendor', 'native'));
 mirror(p('runtime', 'dsh-shims'), join(ASAR_SRC, 'juscite', 'dsh-shims'));
 
 // 2. 重打 asar（独立 lite 暂存名：不动历史 new-app.asar——它可能被索引器锁住，

@@ -3562,12 +3562,15 @@ function CommandPermissions() {
   const [state, setState] = useState11(null);
   const [error, setError] = useState11("");
   const [busy, setBusy] = useState11(false);
-  const refresh = async (id) => {
+  const [wsl, setWsl] = useState11(null);
+  const refresh = async (id, action, body) => {
     setBusy(true);
     setError("");
     try {
       if (id) await homeRequest("juscite-workspace/commands/revoke", { id });
-      setState(await homeRequest("juscite-workspace/commands/state"));
+      if (action === "distributions") setWsl(await homeRequest("juscite-workspace/commands/distributions"));
+      else if (action) await homeRequest("juscite-workspace/commands/" + action, body);
+      setState(await homeRequest("juscite-workspace/commands/status"));
     } catch (e) {
       setError(e.message);
     } finally {
@@ -3577,18 +3580,49 @@ function CommandPermissions() {
   useEffect12(() => {
     void refresh();
   }, []);
-  const button5 = (label, id) => h7("button", { type: "button", disabled: busy, onClick: () => refresh(id) }, label);
+  const button5 = (label, id, action, body) => h7("button", { type: "button", disabled: busy, onClick: () => refresh(id, action, body) }, label);
   return h7(
     "section",
     { "aria-label": "\u547D\u4EE4\u4E0E\u76EE\u5F55\u6388\u6743", style: { marginTop: 24 } },
-    h7("h2", null, "\u547D\u4EE4\u4E0E\u76EE\u5F55\u6388\u6743"),
-    state && h7("p", null, state.nativePresent ? "\u5DF2\u68C0\u6D4B\u5230\u6C99\u7BB1\u7EC4\u4EF6\uFF0C\u6267\u884C\u524D\u4F1A\u68C0\u67E5\u670D\u52A1\u72B6\u6001\u3002" : "\u672A\u68C0\u6D4B\u5230\u6C99\u7BB1\u7EC4\u4EF6\uFF0C\u6682\u4E0D\u80FD\u8FD0\u884C\u547D\u4EE4\u6216\u6388\u6743\u3002"),
-    state && h7("p", null, "\u53EA\u8BFB\u6C99\u7BB1 \xB7 " + state.permissionMode + " \xB7 \u4EC5\u9650\u6279\u51C6\u65F6\u7684\u6848\u4EF6\u4E0E\u56DE\u5408\u3002"),
+    h7("h2", null, "\u547D\u4EE4\u4E0E\u4EE3\u7801\u6267\u884C"),
+    h7("p", null, "\u547D\u4EE4\u6216\u4EE3\u7801\u7B49\u5F85\u786E\u8BA4\u65F6\uFF0C\u70B9\u51FB\u5237\u65B0\u6388\u6743\u8BB0\u5F55\u5E76\u6838\u5BF9\u5B8C\u6574\u53C2\u6570\uFF0C90 \u79D2\u5185\u672A\u786E\u8BA4\u5C06\u62D2\u7EDD\u3002"),
+    state && h7("p", null, state.sandbox === "ready" ? "\u6C99\u7BB1\u670D\u52A1\u5DF2\u5C31\u7EEA\uFF0C\u6309\u6388\u6743\u76EE\u5F55\u6267\u884C\u3002" : "\u6C99\u7BB1\u672A\u5C31\u7EEA\uFF0C\u8BF7\u68C0\u67E5\u53D7\u4FE1\u5B89\u88C5\u76EE\u5F55\u548C\u670D\u52A1\u540E\u5237\u65B0\u3002\u6587\u4E66\u529F\u80FD\u4ECD\u53EF\u4F7F\u7528\u3002"),
+    state && h7(
+      "div",
+      null,
+      h7("label", null, "\u672C\u6B21\u8FD0\u884C\u6743\u9650 ", h7(
+        "select",
+        {
+          disabled: busy || state.strictSelection,
+          value: state.permissionMode,
+          onChange: (e) => refresh(null, "settings", { permissionMode: e.target.value, codeEnabled: false })
+        },
+        [["read_only", "\u53EA\u8BFB"], ["manual_approval", "\u9010\u9879\u5BA1\u6279"], ["policy_approval", "\u7B56\u7565\u5BA1\u6279"], ["full_access", "\u5B8C\u6574\u6743\u9650"]].map(([value, title]) => h7("option", { key: value, value }, title))
+      )),
+      h7("p", null, "\u5BA1\u6279\u65B9\u5F0F " + state.approval + " \xB7 \u8BF7\u6C42\u8303\u56F4 " + state.execution + "\u3002\u76EE\u5F55\u5199\u6743\u4EC5\u5F53\u524D\u56DE\u5408\u6709\u6548\u3002\u5BBF\u4E3B\u7EF4\u62A4\u4EC5\u9650\u9010\u6B21\u6279\u51C6\u7684\u767D\u540D\u5355\u67E5\u8BE2\u3002"),
+      h7("label", null, h7("input", {
+        type: "checkbox",
+        checked: state.codeEnabled,
+        disabled: busy || state.strictSelection || state.permissionMode === "read_only",
+        onChange: (e) => refresh(null, "settings", { permissionMode: state.permissionMode, codeEnabled: e.target.checked })
+      }), "\u5141\u8BB8\u672C\u673A Python \u8BA1\u7B97\uFF08\u7528\u6237\u6743\u9650\uFF0C\u53EF\u8BBF\u95EE\u672C\u673A\u6587\u4EF6\uFF0C\u9010\u6B21\u786E\u8BA4\uFF09"),
+      h7("p", null, "\u6700\u8FD1\u8BA1\u7B97 " + state.latest + " \xB7 \u8FDC\u7A0B\u5185\u6838\u672A\u914D\u7F6E\u3002\u5207\u6362\u6743\u9650\u6216\u91CD\u542F\u540E\u8BF7\u91CD\u65B0\u786E\u8BA4\u3002"),
+      state.pending.map((item) => h7(
+        "article",
+        { key: item.id },
+        h7("strong", null, item.tool + " \xB7 " + (item.threadId || "\u5355\u6B21\u8BA1\u7B97")),
+        h7("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify(item.args, null, 2)),
+        button5("\u4EC5\u6279\u51C6\u672C\u6B21", null, "decision", { id: item.id, allow: true }),
+        button5("\u62D2\u7EDD", null, "decision", { id: item.id, allow: false })
+      )),
+      button5("\u8BFB\u53D6 WSL \u53D1\u884C\u7248", null, "distributions"),
+      wsl && h7("p", null, wsl.names.length ? wsl.names.join("\u3001") + " \xB7 \u4EC5 WSL \u6848\u5377\u53EF\u7528\uFF0C\u5C5E\u4E8E\u5BBF\u4E3B\u6267\u884C\u3002" : wsl.state)
+    ),
     error && h7("p", { role: "alert" }, error),
     state && (state.grants.length ? h7("ul", null, state.grants.map((g) => h7(
       "li",
       { key: g.id },
-      h7("span", { style: { overflowWrap: "anywhere" } }, g.caseId + " \xB7 " + g.path + " \xB7 " + new Date(g.authorizedAt).toLocaleString() + " "),
+      h7("span", { style: { overflowWrap: "anywhere" } }, g.caseId + " \xB7 " + g.access + " \xB7 " + g.path + " \xB7 " + new Date(g.authorizedAt).toLocaleString() + " "),
       button5("\u64A4\u9500", g.id)
     ))) : h7("p", null, "\u6682\u65E0\u76EE\u5F55\u6388\u6743\u8BB0\u5F55\u3002")),
     button5("\u5237\u65B0\u6388\u6743\u8BB0\u5F55")

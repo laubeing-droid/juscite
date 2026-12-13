@@ -3725,3 +3725,9 @@ Required Notice: Portions derived from Kun (https://github.com/KunAgent/Kun), Co
 - A0479 参考 element-templatesHybridSystem v27.30.9（2026-11-28）325f757f1ceab8acab1f8831ccfae5e10ab30080（MIT）转写群聊适配，见 cases/upstream/element-templates-chat。
 - A0524、A0539、A0540、A0542 核对 court-directory-org 06446b7b07cea9877f6c50fa1a7ef568b849c4d1（AGPL-3.0）MessagingService.java、SecurityService.java、MassMailPanel.java、EmailService.java 的业务规则，仅参考接口与行为，在现 cases 独立实现。Graph 方法遵循 https://learn.microsoft.com/en-us/graph/api/user-sendmail?view=graph-rest-1.0 。
 - K0561 复用 cases 现有草稿、SMTP、附件与持久任务，保持逐件确认。
+
+## P13-W03 · 2026-12-13 · 命令、沙箱与计算
+
+- doc-bridge af35c33d57f2d559584040d1ab7b68596a7ed8c4（AGPL-3.0-only）与 P13-W09 共用命令入口，窗口隐藏、单回合写授权、只读缩权、独立命名的 Rust 双组件、WSL 路径与 helper 来源及变更详见 workspace/upstream/doc-bridge/SOURCE.md、LICENSE.txt、NOTICE。
+- agentor-ref 3.0.6 原备份的 Nous Research 计算 runner（MIT）按两段文件与标准输入输出协议适配，见 workspace/code/SOURCE.md、LICENSE.txt。无其他代理、未许可 SSH 模块或第二 Pi。
+- workflow-schema 72266139d777539ca8404b815402b87b19760d92 的 desktop/src/local/supervisor.js 仅作启停检查参考。shell-source/src/main/runtime-client.ts 沿现私有 Node 单飞启动及管道收尾，增加停机等待、旧重启和健康探针失效处理，未复制外部 supervisor。
