@@ -486,6 +486,7 @@ export function createAccessService({ dataDir, keychain, sendSms, team, now = Da
   }
   return {
     accountPath,
+    isLocalOwner: id => !!id && read()?.id === id,
     prepareMember: body => serial(async () => {
       const username = usernameField(body.username)
       const owner = read()

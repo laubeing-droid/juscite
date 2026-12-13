@@ -266,7 +266,7 @@ export type SettingsKeychain = {
   set(name: string, value: string): Promise<void>;
 };
 
-type SettingsBookDeps = { dbPath: string; probe?: (count: number, signal: AbortSignal) => Promise<ModelProbeResult> };
+type SettingsBookDeps = { modelAuth?: import('../credentials/auth-interaction-service.js').AuthInteractionService; dbPath: string; probe?: (count: number, signal: AbortSignal) => Promise<ModelProbeResult> };
 
 export function createSettingsBookModule(deps: SettingsBookDeps): SettingsModuleHandle {
   let running = false;
@@ -347,6 +347,8 @@ export function createSettingsBookModule(deps: SettingsBookDeps): SettingsModule
           if (!b || typeof b.value !== 'string' || !b.value) {
             throw new RuntimeApiError('validation_error', 'secret needs a non-empty string value', 400);
           }
+          if (/^(modelAuth\.|plugins\.juscite\.bridge\.juscite-workspace\.workspace\.connectors\.)/.test(match.params.name ?? ''))
+            throw new RuntimeApiError('validation_error', 'reserved_credential', 400);
           await keychain!.set(match.params.name ?? '', b.value);
           return { name: match.params.name, stored: true, keychain: 'available' };
         },
@@ -539,6 +541,26 @@ export function mountSettingsBookModule(
 } {
   const services = new ServiceRegistry();
   const handle = createSettingsBookModule(deps);
+  let offline = () => false;
+  for (const action of ['begin','respond','cancel','logout','status','test']) {
+    router.add(action==='status'?'GET':'POST','/v1/settings/model-auth/'+action,async(req,_match,body,res)=>{
+      res.setHeader('Cache-Control','no-store');
+      const auth = deps.modelAuth;
+      if (!auth) throw new RuntimeApiError('capability_unavailable','model_auth_unavailable',503);
+      if (offline() && ['begin','respond','test'].includes(action)) throw new RuntimeApiError('capability_unavailable','model_auth_offline',503);
+      const input = (body ?? {}) as Record<string,string>;
+      try {
+        switch(action) {
+          case 'status': return await auth.status(new URL(req.url!,'http://localhost').searchParams.get('providerId') || undefined);
+          case 'begin': return auth.beginLogin(input.providerId!);
+          case 'respond': return auth.respond(input.challengeId!,input.value!);
+          case 'cancel': return auth.cancelLogin(input.challengeId!);
+          case 'logout': return await auth.logout(input.providerId!);
+          case 'test': return await auth.test(input.providerId!,input.model!);
+        }
+      } catch { throw new RuntimeApiError('conflict','model_auth_failed',409); }
+    });
+  }
   const host = new ModuleHost({ services, router });
   host.register(handle.module);
   const report = host.startSync({});
@@ -549,7 +571,7 @@ export function mountSettingsBookModule(
     host,
     store: handle.store,
     setAuditAppend: handle.setAuditAppend,
-    setIsOffline: handle.setIsOffline,
+    setIsOffline: fn=>{ offline=fn;handle.setIsOffline(fn); },
     setFetcher: handle.setFetcher,
     setKeychain: handle.setKeychain,
   };

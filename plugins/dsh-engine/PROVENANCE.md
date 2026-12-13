@@ -3842,3 +3842,10 @@ A0993 沿用 video/main/services/transcription 的服务内核，保留旧讯飞
 部署需 Windows x64、适用的 NVIDIA 驱动及 uv。仅部署人员显式执行 `py -X utf8 packaging/scripts/prepare-layout.py <不存在的独立目录>` 才联网获取依赖和模型，在进程启动环境设置 `JUSCITE_LAYOUT_HOME` 为该目录绝对路径。运行时按本地模型及包版本检查，预热时核实 GPU。无独立环境则仅沿用原有普通 OCR，显式版面请求返回不可用。每页保留机器结果、原图坐标、表格与图像预览，原件和修订为准，不代表人工核定。
 
 A0995 随同修复。原 web-reader 依赖因 node_modules 忽略规则从干净归档中丢失，改用可离线载入的 Node 26 依赖包，工具、版本、许可证及原料清单见 workspace/vendor/web-reader/{SOURCE.md,LICENSE.txt,dependencies.lock.json}。沿用原受限网络通道。
+
+## P14-W51 连接器与模型凭据
+
+以下来源均在竞品情报工作区/产品/juscite线/1-关注 下仅对照行为，按主审改口独立编写。未复制上游代码、文案或运行资产，无新增发布依赖。
+- A1009 对照 mike/20261206_克隆/mike（LICENSE 为 MIT，Copyright (c) 2026 Open Legal Products, Inc.）backend/src/lib/mcp/oauth.ts 的 startUserMcpConnectorOAuth、completeMcpConnectorOAuthAuthorization、refreshOAuthAccessToken，servers.ts，modules/user/user.mcpJobs.ts 与 modules/chat/engine/tools/connectorApprovals.ts。workspace/connectors.js 使用本机可信主体、SQLite、系统凭据桥和受限 HTTP 实现授权、刷新与写审批，PKCE verifier 仅驻留内存。
+- U0190、A1108 对照 doc-bridge/20261206_克隆/doc-bridge（AGPL v3）apps/buddy/service/src/providers 下 AuthInteractionService.ts、HostCredentialStore.ts、ProviderService.ts、createBuiltinProviderInstance.ts。runtime/src/credentials 与现 Pi 装配依本机 @earendil-works/pi-ai 的 CredentialStore、AuthInteraction、Models 实际接口独立实现，多提供方共用同一目录。
+- K0193 仅静态核对 agentor-ref/juscite-agentor-ref-261206-v3.0.6/source/dist/electron-main.mjs:18817 的 registerMcpOauthCallbackIpc（许可 UNKNOWN）。shell-source/src/main/mcp-oauth-loopback.ts 和 IPC 接线使用 Node 内建回环监听，授权码留在主进程与受控运行时之间。

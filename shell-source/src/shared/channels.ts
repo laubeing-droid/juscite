@@ -54,6 +54,8 @@ export const INVOKE_CHANNELS = [
   'data-compliance:download-file',
   'upstream:models',
   'upstream:models-for-endpoint',
+  'mcp-oauth:start',
+  'mcp-oauth:cancel',
   'claw:status',
   'claw:task:run',
   'schedule:status',

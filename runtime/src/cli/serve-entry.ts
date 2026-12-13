@@ -15,6 +15,8 @@ import { StubDelegate } from '../delegate/types.js';
 import { TurnManager } from '../delegate/turn-manager.js';
 import { PiDelegate, createPiModels, normalizeEndpointFormat, resolvePiModelSettings } from '../delegate/pi-delegate.js';
 import { createHttpServer, shareDelegateFor, teamDelegateFor, teamMemberCaseRoute, type ServerConfig } from '../server/http-server.js';
+import { HostCredentialStore } from '../credentials/host-credential-store.js';
+import { createAuthInteractionService } from '../credentials/auth-interaction-service.js';
 import { createProcessKeychainBridge } from '../server/keychain-bridge.js';
 import { GuiToolContext, GUI_TOOL_NAMES, registerExternalContextToolNames } from '../server/gui-tools.js';
 import { McpFaceMonitor } from '../server/mcp-face.js';
@@ -313,6 +315,8 @@ function main(): void {
   }
   let delegate;
   // #165 S2：Pi 供应商集合与活面引用（/v1/runtime/models 读同一集合）
+  const hostKeychain = createProcessKeychainBridge();
+  const credentials = hostKeychain ? new HostCredentialStore({ keychain:hostKeychain }) : undefined;
   let piBundle: ReturnType<typeof createPiModels> | undefined;
   let piDelegate: PiDelegate | undefined;
   let mcpFace: McpFaceMonitor | undefined;
@@ -425,7 +429,7 @@ function main(): void {
     const unconfiguredReason = piSettings
       ? undefined
       : 'model_not_configured: configure an endpoint, credential and model in the app settings';
-    piBundle = piSettings ? createPiModels(piSettings, modelCatalog) : undefined;
+    piBundle = piSettings ? createPiModels(piSettings, modelCatalog, credentials) : undefined;
     mcpFace = new McpFaceMonitor({
       // S2 换核：MCP/工具可用面从当前真实登记工具查询（EXACT-NAME 注册面 +
       // 静态族名册），不再向旧内核投影（§6.1 行2「mcp-face.ts 旧核投影清除」）。
@@ -565,7 +569,8 @@ function main(): void {
   // 批2-03（issue #14）壳↔runtime 密文桥：父子 ipc 通道在位（壳 spawn 带
   // 'ipc' stdio）时构建 host.keychain face 并注入三模块密文域；standalone 直跑
   // （探针 rig、无壳）返回 null = 三模块密文写面维持具名 503 fail-closed。
-  const hostKeychain = createProcessKeychainBridge();
+  const modelAuth = credentials && piBundle ? createAuthInteractionService(piBundle.ensureModels, credentials,
+    model=>piDelegate!.completeText({model,messages:[{role:'user',content:'Reply OK.'}],timeoutMs:30000})) : undefined;
   if (hostKeychain) {
     process.stderr.write('[juscite runtime] host.keychain bridge wired (shell ipc channel; secrets -> shell safeStorage)\n');
   }
@@ -720,6 +725,7 @@ function main(): void {
       const state = await response.json() as { ok?: boolean; localOwner?: boolean; teamRole?: string };
       const readCatalog = state.teamRole === 'admin' && request.method === 'GET' && path === '/v1/runtime/models';
       if (state.localOwner === false && !readCatalog && !teamMemberCaseRoute(request.method, path)
+          && !/^\/v1\/dsh\/plugin-api\/api\/juscite-workspace\/connectors\/(list|detail|audit|register|authorize|cancel|callback|remove|call|approve|reject)$/.test(path)
           && !path.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/team/'))
         return Response.json({ ok: false, code: 'team_resource_not_available' }, { status: 403 });
       return state.ok === true ? undefined : unavailable();
@@ -761,7 +767,7 @@ function main(): void {
         }
       : {}),
     // 批2-03：密文桥 face（null 时省略字段 = 缺省不注入，语义同 undefined）
-    ...(hostKeychain ? { hostKeychain } : {}),
+    ...(hostKeychain ? { hostKeychain, modelAuth } : {}),
     // 批4-01：DSH 插件 client 半端出线面（GET /v1/dsh/client-bundles 读）
     dshClientBundles: () => dshHost.clientBundles(),
     // #165 S1：挂载中/终结两态（mountFromManifest settle 才翻 final）
@@ -891,6 +897,8 @@ function main(): void {
   const closeRuntimeHandles = () => {
     // 批2-01 架-4：DSH 插件退役（逆序 disposer + staging 清理）
     try {
+      modelAuth?.cancelAll();
+      void credentials?.close();
       dshHost.disposeAll();
     } catch {
       // disposable
@@ -904,6 +912,8 @@ function main(): void {
       server.closeAllConnections(); server.close();
       dshMountAbort.abort();
       await dshMount;
+      modelAuth?.cancelAll();
+      await credentials?.close();
       await dshHost.disposeAllAsync();
     })();
     void shutdown.then(() => process.exit(0), (error) => {

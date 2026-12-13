@@ -695,6 +695,7 @@ const RESEARCH_SCHEMA = {
  * Register the workspace plugin: the tools and the HTTP API.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
+import { createConnectorsService, mountConnectorRoutes } from './connectors.js'
 import { createIntegrationsService, integrationAccess, mountIntegrationsRoutes } from './integrations.js'
 import { createWebhooksService, mountWebhookRoutes } from './webhooks.js'
 
@@ -776,6 +777,11 @@ export function apply(ctx, config = {}) {
   const documentReview = config.documentReview ?? (process.env.JUSCITE_ANONYMIZER_OWNER ? JSON.parse(process.env.JUSCITE_ANONYMIZER_OWNER) : undefined)
   const dataDir = process.env.JUSCITE_DATA_DIR
   const connection = { dataDir, keychain:ctx.keychain, assertOutbound:domain => ctx.connection.assertOutbound(domain) }
+  mountConnectorRoutes(ctx, {team,access,service:createConnectorsService({...connection,active:scope=>{
+    const [org,id]=JSON.parse(scope)
+    if ((team.config()?.organizationId??null)!==org) return false
+    return org ? !!team.role(id) : access.isLocalOwner(id)
+  }})})
   const authorize = integrationAccess(team, access)
   const registry = createIntegrationsService({ ...connection, currentScope:() => team.config()?.organizationId || 'personal' })
   const webhooks = createWebhooksService({ ...connection, registry })

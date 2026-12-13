@@ -1,6 +1,7 @@
 import { SharingPanel } from './SharingPanel.js'
 import { PublicUploadPage } from './public-upload.js'
 import { FinanceSortPage, ReportsPage } from './finance-pages.js'
+import { ConnectorSettings } from './connectors.js'
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
 import { StrictText, McpSettings, QuotePage } from './governance.js'
@@ -1801,6 +1802,7 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-branches', id: 'workspace-branches', scope: 'application', category: 'desktop', label: '分支画布', order: 7 }, props => h(ConversationBranches, { key: props.activeThreadId, activeThreadId: props.activeThreadId, onSelectThread: props.onSelectThread }))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-home',id:'workspace-home',scope:'application',category:'desktop',label:'工作台首页',order:-10},props=>h(HomePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-backup',id:'workspace-backup',scope:'application',category:'desktop',settingsTab:true,label:'备份与恢复',order:30},props=>h(BackupPage,props))
+    ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-connectors', id: 'workspace-connectors', scope:'application', category:'desktop', settingsTab:true, label:'连接器与模型凭据', order:3 }, props=>h(ConnectorSettings,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-integrations', id: 'workspace-integrations', scope: 'application', category: 'desktop', settingsTab: true, label: '集成', order: 2 }, props => h(IntegrationsPage, props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'juscite-workspace-profile', id: 'juscite-workspace-profile', scope: 'application', category: 'desktop', settingsTab: true, accessGate: true, label: '我的资料', order: 0 }, props => props.mode === 'stepup' ? h(AccessPanel, { initialStepUp: true, onVerified: props.onVerified }) : props.mode === 'access' ? h(AccessPanel) : h(Profile))
     ctx.slots.register({ name: 'sidebar.identity', id: 'juscite-workspace-identity', scope: 'application', order: 0 }, () => h(Identity))

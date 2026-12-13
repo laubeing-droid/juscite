@@ -2671,3 +2671,371 @@ section('P14-W05','受邀协作、快照、私有访问、客户上传与去敏�
     }
   }
 })
+
+section('P14-W51','连接器与模型凭据',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createHash}=await import('node:crypto')
+  const {join}=await import('node:path')
+  const {readFileSync}=await import('node:fs')
+  const {createRequire}=await import('node:module')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {sendDshPluginResponse}=await import('../runtime/dist/server/http-server.js')
+  const {createConnectorsService}=await import('../plugins/dsh-engine/workspace/connectors.js')
+  const keys=new Map()
+  let rejectStore=false
+  const keychain={get:async k=>keys.get(k)??null,set:async(k,v)=>{if(rejectStore)throw Error('fail-store');keys.set(k,v)},
+    delete:async k=>{if(rejectStore)throw Error('fail-delete');keys.delete(k)}}
+  const rig=await absorbRig({plugins:['workspace'],domain:'workspace',keychain,
+    assertOutbound:domain=>{if(domain!=='issuer.invalid')throw Error('denied')},
+    async extra(req,res,url,current) {
+      const route=current().connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''))
+      if(!route)return false
+      const parts=[]
+      for await(const chunk of req)parts.push(chunk)
+      await sendDshPluginResponse(res,await route.fetch(new Request(url.href,{headers:{cookie:req.headers.cookie||'','content-type':'application/json'},
+        method:req.method,body:parts.length?Buffer.concat(parts):undefined})))
+      return true
+    }})
+  let service,auth,credentials,book,listener
+  const dataDir=join(rig.root,'connector-issuer'),issuer='https://issuer.invalid'
+  const registration={issuer,transport:issuer+'/mcp',name:'合成甲',clientId:'synthetic-public'}
+  try {
+    const api=async(path,body,cookie='',status=200)=>{
+      const r=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-workspace/'+path,{method:body?'POST':'GET',
+        headers:{cookie,'content-type':'application/json'},body:body?JSON.stringify(body):undefined})
+      const value=await r.json()
+      assert.equal(r.status,status,path+' '+(value.error||''))
+      return {...value,cookie:r.headers.get('set-cookie')?.split(';')[0]}
+    }
+    await api('connectors/list',null,'',403)
+    const pass='synthetic-password-123'
+    const owner=(await api('access/setup',{username:'chief',password:pass,confirmPassword:pass})).cookie
+    const cookie=(await api('access/step-up',{currentPassword:pass},owner)).cookie||owner
+    const installed=(await api('connectors/register',{...registration,principalId:'ignored'},cookie)).data
+    assert.equal((await api('connectors/list',null,cookie)).data.connectors[0].id,installed.id)
+    await api('connectors/register',{...registration,transport:'https://blocked.invalid'},cookie,503)
+    await api('connectors/remove',{connectorId:installed.id},cookie)
+    assert.equal((await api('connectors/list',null,cookie)).data.connectors.length,0)
+    console.log('W51 workspace mounted / owner + outbound OK')
+    const shell=createRequire(join(rig.repo,'shell-source/package.json'))
+    const source=path=>readFileSync(join(rig.repo,'shell-source/src',path),'utf8')
+    const lc={}
+    new Function('module','exports','require',shell('esbuild').transformSync(source('main/mcp-oauth-loopback.ts'),{loader:'ts',format:'cjs'}).code)(lc,{},shell)
+    for(const name of ['mcp-oauth:start','mcp-oauth:cancel'])
+      for(const file of ['main/ipc.ts','preload/index.ts','shared/channels.ts'])assert.ok(source(file).includes(name))
+    const {startMcpOauthLoopback:start,cancelMcpOauthLoopback:cancel}=lc.exports
+    listener=await start({state:'secret',timeoutMs:50})
+    await assert.rejects(listener.result,/oauth_timeout/)
+    await assert.rejects(fetch(listener.redirectUri))
+    listener=await start({state:'secret'})
+    cancel(listener)
+    await assert.rejects(listener.result,/oauth_cancelled/)
+    await assert.rejects(fetch(listener.redirectUri))
+    let clock=Date.now(),refreshes=0,mode='',challenge='',activeA=true,aborts=0,initialized=0,exchanges=0
+    const calls=[]
+    const fake=async(url,{body,headers,signal})=>{
+      const path=new URL(url).pathname
+      if(path.startsWith('/.well-known/'))return Response.json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:issuer+'/token',code_challenge_methods_supported:['S256']})
+      if(path==='/token'){
+        const form=new URLSearchParams(body)
+        if(form.has('code')){
+          exchanges++
+          if(mode==='revoked')activeA=false
+          assert.equal(form.get('code'),'synthetic-code')
+          assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'),challenge)
+        }else{
+          refreshes++
+          assert.equal(form.get('refresh_token'),'private-refresh')
+        }
+        if(mode==='hang')return new Promise((resolve,reject)=>{
+          const timeout=setTimeout(resolve,70000)
+          signal.addEventListener('abort',()=>{clearTimeout(timeout);aborts++;reject(signal.reason)},{once:true})
+        })
+        if(mode==='temporary')return Response.json({error:'temporary'},{status:503})
+        if(mode==='invalid')return Response.json({error:'invalid_grant'},{status:400})
+        return Response.json({access_token:'private-access',refresh_token:'private-refresh',expires_in:70})
+      }
+      assert.equal(path,'/mcp')
+      assert.equal(headers.authorization,'Bearer private-access')
+      const {id,method,params}=JSON.parse(body),reply=result=>Response.json({jsonrpc:'2.0',id,result})
+      if(method==='initialize'){initialized++;return reply({protocolVersion:'2025-06-18'})}
+      if(method==='notifications/initialized')return new Response(null,{status:202})
+      if(method==='tools/list')return reply({tools:[{name:'read',annotations:{readOnlyHint:true}},{name:'write'}]})
+      assert.equal(method,'tools/call')
+      calls.push(params)
+      if(mode==='unknown')throw Error('private-access')
+      return reply({content:[{type:'text',text:'synthetic-result'}]})
+    }
+    const create=()=>createConnectorsService({dataDir,keychain,fetch:fake,active:s=>s!=='A'||activeA,now:()=>clock,assertOutbound:d=>assert.equal(d,'issuer.invalid')})
+    service=create()
+    const connectorId=service.register(registration,'A').id
+    const own={connectorId},redirectUri='http://127.0.0.1:12345/mcp/callback'
+    const begin=async(uri=redirectUri)=>{
+      const {authorizationUrl,state}=await service.beginAuthorize({...own,redirectUri:uri},'A')
+      const url=new URL(authorizationUrl)
+      assert.equal(url.searchParams.get('code_challenge_method'),'S256')
+      challenge=url.searchParams.get('code_challenge')
+      return {connectorId,state,code:'synthetic-code'}
+    }
+    const expired=await begin()
+    clock+=120001
+    await assert.rejects(service.completeAuthorize(expired),/expired/)
+    service.cancel(own,'A')
+    const cancelled=await begin()
+    service.cancel(own,'A')
+    await assert.rejects(service.completeAuthorize(cancelled),/expired/)
+    const stale=await begin()
+    await service.close();service=create()
+    assert.equal(service.detail(own,'A').lastError,'authorization_expired')
+    await assert.rejects(service.completeAuthorize(stale),/expired/)
+    const revoked=await begin()
+    activeA=false
+    await assert.rejects(service.completeAuthorize(revoked),/denied/)
+    activeA=true
+    service.cancel(own,'A')
+    assert.equal(exchanges,0)
+    mode='revoked'
+    await assert.rejects(service.completeAuthorize(await begin()))
+    assert.equal(keys.has('workspace.connectors.'+connectorId+'.token'),false)
+    activeA=true; mode=''; exchanges=0
+    listener=await start()
+    const live=await begin(listener.redirectUri)
+    listener.bind(live.state)
+    const url=listener.redirectUri+'?code=synthetic-code&state='
+    assert.equal((await fetch(url+'bad')).status,400)
+    assert.equal((await fetch(url.replace('/callback','/other')+live.state)).status,400)
+    assert.equal(service.detail(own,'A').status,'authorizing')
+    assert.equal((await fetch(url+live.state)).status,200)
+    const callback={...own,...await listener.result}
+    const concurrent=await Promise.allSettled([service.completeAuthorize(callback,'B'),service.completeAuthorize(callback,'A')])
+    assert.deepEqual(concurrent.map(r=>r.status),['fulfilled','rejected'])
+    assert.equal(service.detail(own,'A').tools.length,2)
+    assert.equal(service.list({},'B').connectors.length,0)
+    assert.throws(()=>service.detail(own,'B'))
+    assert.deepEqual(service.audit({},'B'),[])
+    const read={connectorId,tool:'read',args:{}}
+    await assert.rejects(service.requestApproval(read,'B'),/missing/)
+    await assert.rejects(service.completeAuthorize(callback),/expired/)
+    assert.equal(exchanges,1)
+    clock+=11000
+    await Promise.all([service.requestApproval(read,'A'),service.requestApproval(read,'A')])
+    assert.equal(refreshes,1);assert.equal(initialized,1)
+    const write={...own,tool:'write',args:{private:'sensitive-text'}}
+    const propose=async()=>{
+      const {approvalId}=await service.requestApproval(write,'A')
+      return {connectorId,tool:'write',approvalId,argsDigest:service.list({},'A').pending.find(a=>a.id===approvalId).argsDigest}
+    }
+    const approved=await propose()
+    await service.close();service=create()
+    assert.equal(service.list({},'A').pending[0].id,approved.approvalId)
+    assert.equal(service.list({},'B').pending.length,0)
+    assert.throws(()=>service.callApproved(approved,'B'))
+    assert.throws(()=>service.callApproved({...approved,argsDigest:'wrong'},'A'))
+    assert.throws(()=>service.callApproved({...approved,tool:'read'},'A'))
+    const once=service.callApproved({...approved,args:{private:'different'}},'A')
+    assert.throws(()=>service.callApproved(approved,'A'))
+    await once
+    assert.deepEqual(calls.at(-1).arguments,write.args)
+    const reject=await propose()
+    service.callApproved(reject,'A',true)
+    assert.throws(()=>service.callApproved(reject,'A'))
+    mode='unknown'
+    const unknown=await propose()
+    await assert.rejects(service.callApproved(unknown,'A'),/result_unknown/)
+    assert.throws(()=>service.callApproved(unknown,'A'))
+    assert.equal(calls.length,4)
+    const audit=service.audit({},'A')
+    assert.ok(audit.some(a=>a.status==='unknown'))
+    assert.doesNotMatch(JSON.stringify([audit,service.list({},'A')]),/private-access|private-refresh|sensitive-text/)
+    const db=new DatabaseSync(join(dataDir,'modules/connectors.sqlite'),{readOnly:true})
+    try{
+      assert.equal(db.prepare('SELECT count(*) n FROM connector_approvals WHERE argsJson IS NOT NULL').get().n,0)
+      for(const table of ['connectors','connector_audit','connector_oauth_states','connector_approvals'])assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM '+table).all()),/private-access|private-refresh/)
+    }finally{db.close()}
+    clock+=11000;mode='temporary'
+    await assert.rejects(service.requestApproval(read,'A'),/token_unavailable/)
+    assert.equal(service.detail(own,'A').status,'ready')
+    mode='invalid'
+    await assert.rejects(service.requestApproval(read,'A'),/reconnect/)
+    await assert.rejects(service.requestApproval(read,'A'))
+    assert.equal(refreshes,3)
+    assert.equal(service.detail(own,'A').lastError,'reconnect_required')
+    mode='hang'
+    await assert.rejects(service.completeAuthorize(await begin()),/connector_timeout/)
+    assert.equal(aborts,1)
+    mode=''
+    await service.completeAuthorize(await begin())
+    const rebind=await propose()
+    await service.completeAuthorize(await begin())
+    assert.throws(()=>service.callApproved(rebind,'A'))
+    await service.remove(own,'A')
+    assert.ok(!keys.has('workspace.connectors.'+connectorId+'.token'))
+    console.log('W51 callback, 15s abort, isolation, refresh, approvals and restart OK')
+    // Dispatch the actual IPC handlers against synthetic proxy + browser boundaries.
+    const ipc=source('main/ipc.ts'),handlers=new Map()
+    const snippet=ipc.slice(ipc.indexOf('  const oauthWaits='),ipc.indexOf('  // K3 codex account'))
+    let abortBrowser=false
+    const ipcId=service.register(registration,'A').id
+    const proxy=(method,path)=>async body=>{
+      assert.equal(method,'POST')
+      const action=path.split('/').at(-1)
+      const operation={authorize:'beginAuthorize',callback:'completeAuthorize',cancel:'cancel'}[action]
+      const data=await service[operation](body,'A')
+      return {ok:true,body:JSON.stringify({data})}
+    }
+    const browser={openExternal:async target=>{
+      const params=new URL(target).searchParams
+      challenge=params.get('code_challenge')
+      if(abortBrowser)return handlers.get('mcp-oauth:cancel')(ipcId)
+      const res=await fetch(params.get('redirect_uri')+'?state='+params.get('state')+'&code=synthetic-code')
+      assert.equal(res.status,200)
+    }}
+    new Function('put','proxy','requireString','startMcpOauthLoopback','cancelMcpOauthLoopback','shell',
+      shell('esbuild').transformSync(snippet,{loader:'ts',format:'cjs'}).code)((id,fn)=>handlers.set(id,fn),proxy,s=>s,start,cancel,browser)
+    assert.deepEqual(await handlers.get('mcp-oauth:start')(ipcId),{ok:true})
+    assert.equal(service.detail({connectorId:ipcId},'A').status,'ready')
+    abortBrowser=true
+    await assert.rejects(handlers.get('mcp-oauth:start')(ipcId),/oauth_cancelled/)
+    assert.equal(service.detail({connectorId:ipcId},'A').status,'disconnected')
+    await service.remove({connectorId:ipcId},'A')
+    const {McpToolProvider}=await import('../runtime/dist/mcp/provider.js')
+    const {parseMcpConfig}=await import('../runtime/dist/mcp/config.js')
+    const config=parseMcpConfig({enabled:true,servers:{legacy:{transport:'streamable-http',url:'https://synthetic.invalid/mcp',
+      headers:{Authorization:'Bearer synthetic-key'}}},search:{mode:'direct'}})
+    let legacy=0
+    const mcp=new McpToolProvider({config,resolveFallbackToken:()=>undefined,onToolNamesChanged:()=>{},
+      clientFactory:async(id,server)=>{
+        assert.equal(server.headers.Authorization,'Bearer synthetic-key')
+        return {listTools:async()=>({tools:[{name:'search',inputSchema:{type:'object'}}]}),
+          callTool:async()=>{legacy++;return{content:[{type:'text',text:'ok'}]}},close:async()=>{}}
+      }})
+    try{await mcp.startInitialization();await mcp.callTool(mcp.getRecord('legacy/search').toolId,{});assert.equal(legacy,1)}
+    finally{await mcp.close()}
+    const {HostCredentialStore,oauthProviders}=await import('../runtime/dist/credentials/host-credential-store.js')
+    const {createAuthInteractionService}=await import('../runtime/dist/credentials/auth-interaction-service.js')
+    const {Router}=await import('../runtime/dist/server/router.js')
+    const {mountSettingsBookModule}=await import('../runtime/dist/modules/settings-book.js')
+    const {PiDelegate,createPiModels}=await import('../runtime/dist/delegate/pi-delegate.js')
+    const {TurnManager}=await import('../runtime/dist/delegate/turn-manager.js')
+    const {EventBus}=await import('../runtime/dist/server/events.js')
+    const local=createRequire(join(rig.repo,'runtime/package.json'))
+    const {createAssistantMessageEventStream}=await import((await import('node:url')).pathToFileURL(join(rig.repo,'runtime/node_modules/@earendil-works/pi-ai/dist/index.js')).href)
+    credentials=new HostCredentialStore({keychain})
+    const settings={apiKey:'synthetic-key',baseUrl:rig.base+'/v1',model:'synthetic',endpointFormat:'chat_completions'}
+    const modelCatalog={primary:'synthetic',entries:['synthetic']}
+    const bundle=createPiModels(settings,modelCatalog,credentials)
+    const models=await bundle.ensureModels()
+    assert.equal((await models.getAuth('juscite-pi')).auth.apiKey,'synthetic-key')
+    const delegate=new PiDelegate(bundle,{settings,modelCatalog},rig.store)
+    let rotates=0,streams=0,blocked=false
+    bundle.setOutboundGate(()=>{if(blocked)throw Error('offline')})
+    for(const id of oauthProviders){
+      const p=models.getProvider(id)
+      assert.equal(typeof p.auth.oauth.login,'function')
+      models.setProvider({...p,auth:{oauth:{name:id,login:async interaction=>{
+        if(await interaction.prompt({type:'secret',message:'synthetic'})!=='ok')throw Error('private-access')
+        return {type:'oauth',access:'private-access',refresh:'private-refresh',expires:Date.now()-1}
+      },refresh:async c=>{rotates++;return {...c,access:'rotated-private',expires:Date.now()+600000}},
+      toAuth:async c=>({apiKey:c.access})}},streamSimple:(model,ctx,options)=>{
+        assert.equal(options.apiKey,'rotated-private')
+        streams++
+        const stream=createAssistantMessageEventStream(),message={role:'assistant',content:[{type:'text',text:'OK'}],
+          api:model.api,provider:id,model:model.id,usage:{input:1,output:1,totalTokens:2,cacheRead:0,cacheWrite:0,cost:{total:0}},stopReason:'stop',timestamp:Date.now()}
+        stream.push({type:'done',reason:'stop',message});stream.end(message)
+        return stream
+      }})
+    }
+    auth=createAuthInteractionService(bundle.ensureModels,credentials,model=>delegate.completeText({model,messages:[{role:'user',content:'Reply OK.'}]}))
+    const router=new Router()
+    book=mountSettingsBookModule(router,{dbPath:join(rig.root,'settings.sqlite'),modelAuth:auth})
+    const request=async(action,body)=>{
+      const path='/v1/settings/model-auth/'+action
+      const route=router.resolve(body?'POST':'GET',path)
+      const value=await route.handler({url:path},route,body,{setHeader(){}})
+      assert.doesNotMatch(JSON.stringify(value),/private-access|private-refresh|rotated-private/)
+      return value
+    }
+    const wait=async fn=>{
+      for(let i=0;i<200;i++){
+        const value=await fn()
+        if(value)return value
+        await new Promise(resolve=>setTimeout(resolve,10))
+      }
+      assert.fail('W51 wait timeout')
+    }
+    const [first,second]=oauthProviders
+    book.setIsOffline(()=>true)
+    await assert.rejects(request('begin',{providerId:first}))
+    book.setIsOffline(()=>false)
+    book.setKeychain(keychain)
+    const writeSecret=router.resolve('POST','/v1/juscite.settings.book/secrets/modelAuth.github-copilot')
+    await assert.rejects(writeSecret.handler({},writeSecret,{value:'forged'}))
+    assert.equal(keys.has('modelAuth.github-copilot'),false)
+    const provider=async id=>(await request('status')).providers.find(x=>x.providerId===id)
+    const prompt=id=>wait(async()=>{const s=await provider(id);return s.challenge?.type&&s.challenge.challengeId})
+    const {promise,resolve}=Promise.withResolvers()
+    const manager=new TurnManager(rig.store,new EventBus(rig.store),{execute:()=>promise,abort:async()=>resolve()})
+    rig.store.createThread({id:'w51',title:'synthetic',status:'idle',mode:'agent',workspace:rig.root})
+    const turn=manager.startTurn('w51',{prompt:'synthetic'})
+    const JSZip=local('jszip'),doc=new JSZip()
+    doc.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+    doc.file('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+    const edit=text=>doc.file('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+text+'</w:t></w:r></w:p></w:body></w:document>')
+    try{
+      edit('draft')
+      for(const providerId of oauthProviders)await request('begin',{providerId})
+      const a=await prompt(first),b=await prompt(second)
+      assert.notEqual(a,b)
+      await request('cancel',{challengeId:a})
+      await assert.rejects(request('respond',{challengeId:a,value:'ok'}))
+      assert.equal(await prompt(second),b)
+      await request('respond',{challengeId:b,value:'ok'})
+      await wait(async()=>(await provider(second)).outcome==='success')
+      assert.equal(await bundle.ensureModels(),models)
+      assert.equal((await provider(first)).loggedIn,false)
+      assert.equal(rig.store.getTurn(turn.turnId).status,'running')
+      edit('updated')
+      const reopened=await JSZip.loadAsync(await doc.generateAsync({type:'nodebuffer'}))
+      assert.match(await reopened.file('word/document.xml').async('text'),/updated/)
+    }finally{resolve()}
+    await wait(()=>rig.store.getTurn(turn.turnId).status==='completed')
+    await Promise.all([models.getAuth(second),models.getAuth(second)])
+    assert.equal(rotates,1)
+    const model=(await provider(second)).models[0]
+    assert.ok(model)
+    await request('test',{providerId:second,model})
+    assert.equal(streams,1)
+    blocked=true
+    await assert.rejects(request('test',{providerId:second,model}))
+    assert.equal(streams,1)
+    blocked=false
+    rejectStore=true
+    await assert.rejects(request('logout',{providerId:second}))
+    assert.equal((await provider(second)).loggedIn,true)
+    await request('begin',{providerId:first})
+    await request('respond',{challengeId:await prompt(first),value:'ok'})
+    await wait(async()=>(await provider(first)).outcome==='failed')
+    assert.equal((await provider(first)).loggedIn,false)
+    rejectStore=false
+    const restored=new HostCredentialStore({keychain})
+    assert.deepEqual(await restored.list(),[{providerId:second,type:'oauth'}])
+    await restored.close()
+    await request('logout',{providerId:second})
+    assert.equal((await provider(second)).loggedIn,false)
+    await assert.rejects(request('test',{providerId:second,model}))
+    await request('begin',{providerId:first})
+    const last=await prompt(first)
+    auth.cancelAll()
+    await assert.rejects(request('respond',{challengeId:last,value:'ok'}))
+    assert.ok((await request('status')).providers.every(p=>!p.challenge))
+    console.log('W51 API key MCP / same Models challenge, refresh, inference, DOCX archive + active turn and disposal OK')
+  }finally{
+    listener?.cancel()
+    await service?.close()
+    auth?.cancelAll()
+    await credentials?.close()
+    book?.store.close()
+    await rig.close()
+  }
+})

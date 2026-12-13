@@ -14,6 +14,7 @@
  * names the channel and the batch.
  */
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type Session } from 'electron';
+import { startMcpOauthLoopback,cancelMcpOauthLoopback,type McpLoopback } from './mcp-oauth-loopback';
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -765,6 +766,44 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
       return ctx.runtime.request(target, method, body);
     };
   };
+
+  const oauthWaits=new Map<string,Promise<McpLoopback>>();
+  const connectorPost=async(action:string,body:unknown)=>{
+    const response=await proxy('POST','/v1/dsh/plugin-api/api/juscite-workspace/connectors/'+action)(body) as {ok:boolean;body:string};
+    if (!response.ok) throw Error('oauth_request_failed');
+    return JSON.parse(response.body).data;
+  };
+  put('mcp-oauth:start',async payload=>{
+    const connectorId=requireString(payload,'connectorId');
+    if (oauthWaits.has(connectorId)) throw Error('oauth_busy');
+    const wait=startMcpOauthLoopback();
+    oauthWaits.set(connectorId,wait);
+    let started=false;
+    try {
+      const handle=await wait;
+      const auth=await connectorPost('authorize',{connectorId,redirectUri:handle.redirectUri});
+      started=true;
+      handle.bind(auth.state);
+      const url=new URL(auth.authorizationUrl);
+      if (url.protocol!=='https:' || url.searchParams.get('state')!==auth.state) throw Error('oauth_invalid');
+      await shell.openExternal(url.href);
+      const {state,code}=await handle.result;
+      await connectorPost('callback',{connectorId,state,code});
+      return {ok:true};
+    } catch(error) {
+      if (started) await connectorPost('cancel',{connectorId});
+      throw Error(error instanceof Error && ['oauth_timeout','oauth_cancelled'].includes(error.message)?error.message:'oauth_failed');
+    } finally {
+      oauthWaits.delete(connectorId);
+      (await wait).cancel();
+    }
+  });
+  put('mcp-oauth:cancel',async payload=>{
+    const connectorId=requireString(payload,'connectorId'),wait=oauthWaits.get(connectorId);
+    if (wait) cancelMcpOauthLoopback(await wait);
+    await connectorPost('cancel',{connectorId});
+    return {ok:true};
+  });
 
   // K3 codex account 三通道退役注记（2026-11-24 #100，业主终裁砍除 A04 登录
   // 面）：codex:auth-status/-login/-logout 随 runtime /v1/runtime/auth/* 面

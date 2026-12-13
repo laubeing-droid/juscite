@@ -421,7 +421,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', '125 R routes including the P13-W32 ready pair and diagnostics profile', recorded.length === 125);
+check('core/count', '131 R routes including the P13-W32 ready pair and diagnostics profile', recorded.length === 131);
 const coreLines = lines.slice(0, 52);
 check('core/sha', `前 52 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（技能域搬迁 D2 四条 core 行退役后重锚，2026-11-25；此前 T08 review 三桩退役重锚 #103）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -614,6 +614,13 @@ const B3_C3D_REST2 = [
   // 原在 chats 与 settings 之间 [246..250]）随 E5 圈定砍（issue #7 评论
   // 7046307247，2026-11-21）移除，其段位由 settings 段接替；复建保障=git
   // 历史+跑路版三处在档，微信场景走生态 iLink 插件承接。】
+  // P14-W51 模型身份交互
+  'POST /v1/settings/model-auth/begin',
+  'POST /v1/settings/model-auth/respond',
+  'POST /v1/settings/model-auth/cancel',
+  'POST /v1/settings/model-auth/logout',
+  'GET /v1/settings/model-auth/status',
+  'POST /v1/settings/model-auth/test',
   // settings 15（M16 providers 元数据、secrets keychain + P13-W25 显式探测）
   'GET /v1/juscite.settings.book/model-concurrency-test',
   'POST /v1/juscite.settings.book/model-concurrency-test',
@@ -644,8 +651,8 @@ const expectedAppend = [
   ...B3_C3D_REST2, ...B5_M14_APPEND_TAIL, ...B5A_APPEND_TAIL,
   ...B4_CLIENT_BUNDLES_APPEND_TAIL, ...B122_PLUGIN_API_APPEND_TAIL,
 ];
-check('core/append-tail', '存续追加段73条逐项逐位逐动词一致；四个脱敏段精确归零',
-  expectedAppend.length === 73 && lines.slice(52).length === expectedAppend.length
+check('core/append-tail', '存续追加段79条逐项逐位逐动词一致；四个脱敏段精确归零',
+  expectedAppend.length === 79 && lines.slice(52).length === expectedAppend.length
     && expectedAppend.every((line, index) => lines[52 + index] === line)
     && [C3B_APPEND_TAIL, B5_M06_APPEND_TAIL, C3B2_APPEND_TAIL, B5_B4B_APPEND_TAIL].every(rows => rows.length === 0),
   JSON.stringify(lines.slice(52)));

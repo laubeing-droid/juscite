@@ -219,7 +219,7 @@ type ModelUsageMessage = Pick<AssistantMessage, 'responseModel' | 'provider' | '
  * （resolve 返回 AuthResult；绝不入 manifest/日志）。闸未接（undefined）=
  * 直接放行（探针合成路由无闸）；http-server 装配后回接。
  */
-export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog): PiModelsBundle {
+export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog, credentials?: import('@earendil-works/pi-ai').CredentialStore): PiModelsBundle {
   const providerId = 'juscite-pi';
   const chatModels = piCatalogModels(settings, catalog);
   const admission = createModelAdmission();
@@ -296,8 +296,15 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
         streamSimple: (model, context, options) => gatedStream(model, fetch => impl.streamSimple(model, context, { ...options, fetch })),
       },
     });
-    const models = createModels();
+    const models = createModels(credentials ? {credentials} : undefined);
     models.setProvider(provider);
+    if (credentials) {
+      const { githubCopilotProvider } = await import('@earendil-works/pi-ai/providers/github-copilot');
+      const { openaiCodexProvider } = await import('@earendil-works/pi-ai/providers/openai-codex');
+      for (const p of [githubCopilotProvider(), openaiCodexProvider()]) {
+        models.setProvider({...p, auth:{oauth:p.auth.oauth}});
+      }
+    }
     return models;
   })();
   // P05-W21（A0625）：provider-native 档位接线（streamFn 定义处）。Off 档完全
@@ -338,6 +345,10 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog)
     }
   };
   const admittedStream = async (model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions, models: MutableModels) => {
+    if (model.provider !== providerId && credentials) {
+      outboundGate?.('model:' + model.provider + ':oauth');
+      return models.streamSimple(model,context,options);
+    }
     if (!nativeKind) {
       // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
       return models.streamSimple(model, context, options);
@@ -917,8 +928,10 @@ export class PiDelegate implements TurnDelegate {
     // 模型解析：catalog.entries 里已有 ID 且 getModel 命中；不命中抛 model_unavailable
     // ——不用 summarizeItems 的首模型 fallback（catalog.primary 分支不复制）。
     const catalog = this.opts.modelCatalog!;
-    if (!catalog.entries.includes(input.model)) throw new Error('model_unavailable');
-    const model = models.getModel(this.bundle.providerId, input.model);
+    const oauth = /^oauth:(openai-codex|github-copilot):(.+)$/.exec(input.model);
+    if (!oauth && !catalog.entries.includes(input.model)) throw new Error('model_unavailable');
+    const model = oauth ? (await models.getAvailable(oauth[1]!)).find(m=>m.id===oauth[2])
+      : models.getModel(this.bundle.providerId, input.model);
     if (!model) throw new Error('model_unavailable');
     const { normalizeContext } = await import('@earendil-works/pi-ai');
     input.signal?.throwIfAborted();
@@ -974,7 +987,7 @@ export class PiDelegate implements TurnDelegate {
         if (final.stopReason === 'toolUse') throw new Error('model_text_tool_use');
         if (final.stopReason === 'pending') throw new Error('model_text_pending');
         if (final.stopReason === 'deferred') throw new Error('model_text_deferred');
-        throw new Error(final.errorMessage ? `model_text_error: ${final.errorMessage}` : 'model_text_error');
+        throw new Error(!oauth && final.errorMessage ? `model_text_error: ${final.errorMessage}` : 'model_text_error');
       }
       if (!extracted) throw new Error('model_text_empty');
       return {

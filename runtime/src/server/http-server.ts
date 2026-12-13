@@ -204,6 +204,7 @@ export interface RuntimeContext {
    * privacy(M07)/mcp(M14) 三模块密文域（503 → positive）；缺省（standalone
    * 直跑 serve-entry、无壳父子通道）= 不注入，三模块密文写面维持具名 503
    * fail-closed 不留明文退路（既有负向断言不动）。 */
+  modelAuth?: import('../credentials/auth-interaction-service.js').AuthInteractionService;
   hostKeychain?: import('./keychain-bridge.js').HostKeychainFace;
   /** 批4-01（issue #4 项 1，L2 壳 slots）：DSH 插件 client 半端出线面——
    * DshPluginHost 挂载时从各 bundle manifest 的 `exports["./client"]` 收集的
@@ -724,7 +725,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 【批6-04（issue #18）E5 退役：mountWeixinLinkModule（M15 juscite.weixin.link，
   // 原挂本位 chats 与 settings 之间）已撤——业主圈定砍（issue #7 评论
   // 7046307247），复建保障=git 历史+跑路版三处在档；生态 iLink 插件承接。】
-  const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME), probe: effectiveCtx.modelConcurrencyProbe });
+  const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME), modelAuth:effectiveCtx.modelAuth, probe: effectiveCtx.modelConcurrencyProbe });
   settingsMounted.setAuditAppend((input) => auditMounted.store.append(input));
   settingsMounted.setIsOffline(() => airplaneMounted.store.isOffline());
 

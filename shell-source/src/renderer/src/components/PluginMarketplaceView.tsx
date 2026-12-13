@@ -887,7 +887,8 @@ export function mcpMarketplaceItemsFromConfigAndDiagnostics(
       kind: 'mcp' as const,
       title: id,
       description: mcpServerDescription(details, labels),
-      toolCount: diagnostic?.toolCount,
+      toolCount: typeof diagnostic?.toolCount === 'number' && Number.isSafeInteger(diagnostic.toolCount) && diagnostic.toolCount >= 0
+        ? diagnostic.toolCount : undefined,
       group: 'personal' as const,
       sourceLabel,
       statusTone: status === 'network' ? 'warning' : mcpStatusTone(status),

@@ -18,6 +18,7 @@
   },
   "files": [
     "assets",
+    "connectors.js",
     "index.js",
     "integrations.js",
     "webhooks.js",
