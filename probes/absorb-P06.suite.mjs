@@ -1283,3 +1283,425 @@ section('P06-W08','全案画像、处理活动及主体申报登记',async()=>{
     await rig.close()
   }
 })
+
+// E11. No real accounts, transfers, materials or tax services.
+section('P06-W11','银行流水、票据、对账和权限报表',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {spawnSync}=await import('node:child_process')
+  const {join}=await import('node:path')
+  const {pathToFileURL}=await import('node:url')
+  const {readFileSync,writeFileSync}=await import('node:fs')
+  const {createRequire}=await import('node:module')
+  const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  async function uiE11(rig,caseId){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(rig.repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|calc|docs)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     const click=name=>page.getByRole('button',{name,exact:true}).click()
+     const upload=(name,buffer)=>page.locator('input[type=file]').setInputFiles({name,buffer,mimeType:'application/octet-stream'})
+     try{
+     for(const [id,name,bytes] of [['bank-import','ui.csv',Buffer.from('账号,借贷标志,金额,日期,交易对手\n001,贷方,100,2026-12-05,模拟公司')],['invoice-preview','standard.xml',readFileSync(join(rig.root,'standard.xml'))],['finance-sort','ui.txt',Buffer.from('对账单 2026-11-01 金额1000')]]){
+       await mount(id)
+       await page.getByLabel('所属案件').selectOption(caseId)
+       await page.locator('input[type=file]:enabled').waitFor({state:'attached'})
+       assert.equal(await page.getByLabel('所属案件').inputValue(),caseId)
+       await upload(name,bytes)
+       assert.equal(await page.locator('input[type=file]').evaluate(el=>el.files[0].name),name)
+       if(id==='finance-sort'){
+         await click('预览匹配');await click('已核对，确认整理')
+         await Promise.all([page.waitForEvent('download'),click('导出 ZIP')])
+         await page.getByLabel('所属案件').selectOption('')
+         assert.equal(await page.getByLabel('补充文件').evaluate(el=>el.files.length),0)
+         assert(await page.getByRole('button',{name:'预览匹配'}).isDisabled())
+         assert(await page.getByRole('button',{name:'导出 ZIP'}).isDisabled())
+       }else{
+         await click('解析预览')
+         if(id==='bank-import'){
+           await click('确认导入')
+           await page.getByText(/新增 1 条/).waitFor()
+         }else{
+           await page.getByText(/合成<script>/).first().waitFor()
+           await click('放弃预览')
+         }
+       }
+       console.log('UI PASS',id)
+     }
+     await mount('workspace-reports')
+     await page.getByLabel('可用目录').selectOption('cases')
+     await click('生成报表');await click('折线图')
+     await Promise.all([page.waitForEvent('download'),click('导出完整 ODS')])
+     console.log('UI PASS workspace-reports')
+     assert.deepEqual(errors,[])
+     }catch(e){console.log((await page.locator('main').innerText()).slice(0,250));throw e}
+   }finally{await browser.close()}
+  }
+  const py=officeRuntime().python
+  const rig=await absorbRig({plugins:['cases','workspace','calc','docs'],domain:'calc',async extra(req,res,url,current){
+    if(!req.headers.cookie)return false
+    const route=current().connectionFetchResolve(url.pathname.replace('/v1/dsh/plugin-api',''))
+    if(!route)return false
+    const chunks=[]
+    for await(const chunk of req)chunks.push(chunk)
+    const {sendDshPluginResponse}=await import('../runtime/dist/server/http-server.js')
+    const headers=new Headers({'content-type':'application/json',cookie:req.headers.cookie})
+    const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+    const request=new Request(url,{method:req.method,headers,body:chunks.length?Buffer.concat(chunks):undefined})
+    await sendDshPluginResponse(res,await requestCredentials.run({cookie:req.headers.cookie},()=>route.fetch(request)))
+    return true
+  }})
+  const previousMode=process.env.JUSCITE_TEAM_MODE
+  let db
+  try{
+    const file=name=>readFileSync(join(rig.root,name))
+    const python=script=>{
+      const result=spawnSync(py,['-I','-B','-X','utf8','-c',script,rig.root],{encoding:'utf8',windowsHide:true,timeout:45000})
+      assert.equal(result.status,0,result.stderr)
+      return result.stdout
+    }
+    python(String.raw`import sys,io,zipfile,json,base64
+from pathlib import Path
+import openpyxl
+import pypdfium2 as pdf
+root=Path(sys.argv[1])
+headers=['账号','借贷标志','金额','日期','交易对手','摘要']
+def bank(amount='100',direction='贷方',date='2026-12-01'):
+    return ['00123',direction,amount,date,'模拟客户','合成单号 0001']
+import csv
+with (root/'bank.csv').open('w',encoding='gb18030',newline='') as out:
+    writer=csv.writer(out)
+    writer.writerows([headers,bank(),bank(),bank('1,230.45','借方'),bank('-2',''),bank('0.1','待核'),bank('12','贷方','2026-02-30'),bank('NaN'),bank('1e999999')])
+book=openpyxl.Workbook()
+for ws in [book.active,book.create_sheet('第二页')]:
+    ws.append(headers)
+    ws.append(bank())
+    ws.append(bank('=100+2'))
+book.save(root/'two.xlsx')
+def invoice(no):
+    return ('<Invoice><InvoiceNo>'+no+'</InvoiceNo><InvoiceIssueDate>2026-12-01</InvoiceIssueDate><Seller><Name>合成&lt;script&gt;</Name></Seller><Buyer><Name>模拟客户</Name></Buyer><Items>'
+      '<Item><Description>咨询</Description><Amount>100</Amount><TaxAmount>13</TaxAmount><TaxRate>13%</TaxRate></Item>'
+      '<Item><Description>材料</Description><Amount>37</Amount><TaxAmount>0</TaxAmount><TaxRate>0%</TaxRate></Item></Items>'
+      '<Amount>137</Amount><TaxAmount>13</TaxAmount><TotalAmount>150</TotalAmount></Invoice>').encode()
+data=invoice('0001')
+(root/'standard.xml').write_bytes(data)
+(root/'namespace.xml').write_bytes(invoice('0002').replace(b'<Invoice>',b'<Invoice xmlns="urn:synthetic">'))
+(root/'legacy.xml').write_text('<invoice><FPHM>0003</FPHM><KPRQ>20261201</KPRQ><XSFMC>合成</XSFMC><GMFMC>客户</GMFMC><KPHJJE>135</KPHJJE><HJSE>15</HJSE><JSHJ>150</JSHJ><SL>0.09</SL></invoice>',encoding='gb18030')
+with zipfile.ZipFile(root/'two.ofd','w') as out:
+    out.writestr('OFD.xml','<OFD/>')
+    out.writestr('Doc_0/a.xml',invoice('0004'))
+    out.writestr('Doc_0/b.xml',invoice('0005'))
+doc=pdf.PdfDocument.new()
+doc.new_page(240,240)
+doc.new_attachment('invoice.xml').set_data(invoice('0006'))
+doc.save(root/'one.pdf')
+doc.close()
+with zipfile.ZipFile(root/'bomb.ofd','w',zipfile.ZIP_DEFLATED) as out:
+    out.writestr('OFD.xml','<OFD/>')
+    out.writestr('Doc_0/a.xml',b' '* (81*1024**2))`)
+    const call=async(path,body,status=200,domain='calc')=>{
+      const res=await rig.request('/'+path,body,domain)
+      assert.equal(res.status,status,path+' '+JSON.stringify(res.body.error||res.body.code))
+      return res.body
+    }
+    const ws=(path,body,status)=>call(path,body,status,'workspace')
+    const save=async(title,amount_cents,caseNo)=>{
+      const detail=await call('workbench/save',{title,caseNo,party:'模拟',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',
+        opened_on:'2026-12-01',closed_on:'',amount_cents,agency_fee_cents:''},200,'cases')
+      return detail.case.id
+    }
+    const caseId=await save('=SUM(A1)',12345,'00123'),other=await save('分组合成甲',10,'00021')
+    await save('分组合成乙',20,'00022')
+    const path=join(process.env.DSH_HOME,'data/juscite-calc/calc.db')
+    db=new DatabaseSync(path)
+    const one=(sql,...params)=>db.prepare(sql).get(...params)
+    const source=(filename,content=file(filename))=>({caseId,filename,base64:content.toString('base64')})
+    const preview=(name,content)=>call('bank/import/preview',source(name,content))
+    const confirm=(value,extra={})=>({caseId,previewId:value.previewId,revision:value.revision,confirm:true,...extra})
+    const mixed=await preview('mixed.csv',Buffer.from('账号,借贷标志,金额,日期,交易对手,币种,摘要\n001,贷方,1,2026-01-01,丙,CNY,借条乙\n001,借方,2,2026-02-01,丙,USD,合成\n001,待核,3,2026-99-99,丙,CNY,合成'))
+    assert.deepEqual(mixed.summary,[{currency:'CNY',inflow:'100',outflow:'0',unknown:'300'},{currency:'USD',inflow:'0',outflow:'200',unknown:'0'}])
+    assert.equal(mixed.rows[0].counterparty,'丙')
+    assert.equal(mixed.rows[2].direction,'unknown')
+    assert.equal(mixed.rows[2].status,'needs_review')
+    assert.equal(mixed.rows.length,3)
+    await call('finance/import/cancel',{previewId:mixed.previewId})
+    const bank=await preview('bank.csv')
+    assert.deepEqual(bank.rows.map(r=>r.status),[...Array(4).fill('imported'),...Array(4).fill('needs_review')])
+    assert.equal(bank.rows[0].account,'00123')
+    assert.deepEqual(bank.rows.slice(2,4).map(r=>[r.direction,r.amountCents]),[['outflow','123045'],['outflow','200']])
+    const fixes=bank.rows.slice(4,6).map(r=>({...r,reviewed:true,direction:'inflow',date:'2026-02-28'}))
+    const imported=await call('bank/import/confirm',confirm(bank,{corrections:fixes}))
+    assert.deepEqual([imported.inserted,imported.needs_review],[6,2])
+    const repeat=await call('bank/import/confirm',confirm(await preview('bank.csv')))
+    assert.deepEqual([repeat.inserted,repeat.duplicate],[0,6])
+    await call('bank/import/preview',{...source('bank.csv'),caseId:other},409)
+    const prior=file('bank.csv'),sections=prior.toString('latin1').trim().split('\r\n')
+    const amended=await preview('bank.csv',Buffer.from([sections[0],...sections.slice(1).reverse()].join('\r\n'),'latin1'))
+    assert.ok(amended.changed&&amended.rows.every(r=>r.status==='needs_review'))
+    assert.equal((await call('bank/import/confirm',confirm(amended))).inserted,0)
+    const originalWorker=process.env.JUSCITE_DOCX_WORKER
+    writeFileSync(join(rig.root,'xlsx_worker.py'),'import os; os._exit(7)')
+    try{
+      process.env.JUSCITE_DOCX_WORKER=join(rig.root,'docx_worker.py')
+      writeFileSync(process.env.JUSCITE_DOCX_WORKER,'# Synthetic crash fixture only')
+      await call('bank/import/preview',source('two.xlsx'),503)
+      assert.ok(file('two.xlsx').length)
+    }finally{
+      if(originalWorker===undefined)delete process.env.JUSCITE_DOCX_WORKER
+      else process.env.JUSCITE_DOCX_WORKER=originalWorker
+    }
+    const requestId='cancel-synthetic-123'
+    const inflight=call('bank/import/preview',{...source('two.xlsx'),requestId},409)
+    await new Promise(done=>setTimeout(done,55))
+    await Promise.all([inflight,call('finance/import/cancel',{previewId:requestId})])
+    const xlsx=await preview('two.xlsx')
+    assert.equal(new Set(xlsx.rows.map(row=>row.sheet)).size,2)
+    assert.equal(xlsx.rows.filter(row=>row.status==='needs_review').length,2)
+    await call('finance/import/cancel',{previewId:xlsx.previewId})
+    await call('bank/import/confirm',confirm(xlsx),409)
+    assert.equal(one('SELECT COUNT(*) n FROM bank_txns WHERE source_id=?','two.xlsx').n,0)
+    const transactions=(await call('bank/txns?caseId='+caseId)).items
+    const pair=transactions.filter(row=>row.status==='imported'&&row.amount_cents==='10000')
+    assert.deepEqual(pair.map(r=>r.row).sort(),[2,3])
+    const drafts=[]
+    for(const name of ['standard.xml','namespace.xml','legacy.xml','two.ofd','one.pdf']){
+      const draft=await call('invoices/preview',source(name))
+      drafts.push(draft)
+      for(const row of draft.drafts){
+        assert.equal(row.amountCents,'15000')
+        assert.equal(row.taxCheck,'UNKNOWN')
+        assert.equal(row.signature,'UNKNOWN')
+      }
+    }
+    assert.deepEqual(drafts.flatMap(d=>d.drafts.map(r=>r.number)),['0001','0002','0003','0004','0005','0006'])
+    assert.deepEqual(drafts[0].drafts[0].lines.map(r=>r.rate),['13%','0%'])
+    assert.equal(drafts[0].drafts[0].seller_name,'合成<script>')
+    const wrong=await call('invoices/preview',source('wrong.xml',Buffer.from(file('standard.xml').toString().replace('>150<','>140<'))))
+    assert.ok(wrong.drafts[0].issues.length)
+    await call('invoices/confirm',confirm(wrong,{index:0}),400)
+    for(const [name,bytes,reason] of [['bad.xml',Buffer.from('<Invoice>'),'invoice_invalid_xml'],['bad.ofd',Buffer.from('fake'),'invoice_invalid_ofd'],
+      ['empty.xml',Buffer.from('<Invoice/>'),'invoice_missing_number'],['bomb.ofd',file('bomb.ofd'),'invoice_zip_limit']]){
+      const r=await call('invoices/preview',source(name,bytes),400)
+      assert.equal(r.error,reason)
+    }
+    await call('invoices/preview',source('too.xml',Buffer.alloc(20*1024*1024+1)),413)
+    assert.equal(one('SELECT count(*) n FROM invoices').n,0)
+    const bills=[]
+    for(const [draft,index] of [[drafts[0],0],[drafts[3],1]]){
+      const {invoice}=await call('invoices/confirm',confirm(draft,{index}))
+      assert.equal(invoice.document.revision,draft.revision)
+      assert.equal(invoice.document.docID,draft.filename)
+      bills.push(invoice)
+    }
+    const {pool}=await call('invoices/pools',{name:'合成编号池',pattern:'nnnn',startIndex:1})
+    const {template}=await call('invoices/templates',{name:'合成计费项目',unit_cents:'15000'})
+    const twin=await call('invoices/next',{caseId,confirm:true,operationId:'synthetic-duplicate-number',poolId:pool.id,
+      poolRevision:pool.revision,positions:[{templateId:template.id,revision:template.revision}]})
+    assert.equal(twin.invoice.number,bills[0].number)
+    const row=pair[0]
+    const propose=()=>call('bank/writeoff/propose',{txnId:row.id})
+    const suggestions=await propose()
+    assert.equal(suggestions.candidates.length,3)
+    assert.equal(suggestions.candidates.filter(c=>c.reasons.includes('单号')).length,2)
+    await call('bank/writeoff/confirm',{txnId:row.id,decision:'reject',proposalId:suggestions.candidates[0].id})
+    assert.equal(one('SELECT count(*) n FROM bank_entries').n,0)
+    const choice=(await propose()).candidates.find(p=>p.billId===bills[0].id)
+    const payment={confirm:true,operationId:'synthetic-partial',txnId:row.id,expectedRevision:row.revision,
+      allocations:[{proposalId:choice.id,expectedRevision:choice.expectedRevision,amountCents:'10000'}]}
+    await call('bank/writeoff/confirm',{...payment,expectedRevision:99},409)
+    const crash=spawnSync(process.execPath,['--input-type=module','-e',`
+      import {DatabaseSync} from 'node:sqlite'
+      import {mountFinanceFace} from '${pathToFileURL(join(rig.repo,'plugins/dsh-engine/calc/finance.js')).href}'
+      const db=new DatabaseSync(process.argv[1]),actions=new Map(),caseId=process.argv[2]
+      db.function('stop_test',()=>process.exit(76))
+      db.exec('CREATE TEMP TRIGGER cut BEFORE INSERT ON bank_entries BEGIN SELECT stop_test(); END')
+      mountFinanceFace(db,(path,methods,fn)=>actions.set(path,fn),async path=>path.endsWith('preview')?
+        {principalId:'local',identity_basis:'local_single_user',caseIds:[caseId]}:path.endsWith('cases')?{cases:[{id:caseId}]}:{allowed:true,caseId})
+      await actions.get('bank/writeoff/confirm')(new Request('http://127.0.0.1',{method:'POST',headers:{'content-type':'application/json'},body:process.argv[3]}),{})
+    `,path,caseId,JSON.stringify(payment)],{encoding:'utf8',windowsHide:true,timeout:20000})
+    assert.equal(crash.status,76,crash.stderr)
+    assert.equal(one('SELECT count(*) n FROM bank_writeoffs').n,0)
+    assert.equal(one('SELECT revision FROM invoices WHERE id=?',bills[0].id).revision,1)
+    const paid=await call('bank/writeoff/confirm',payment)
+    assert.deepEqual(paid.bills,[{billId:bills[0].id,status:'issued',balanceCents:'5000'}])
+    assert.equal((await call('bank/writeoff/confirm',payment)).replayed,true)
+    assert.equal(one('SELECT count(*) n FROM bank_entries').n,1)
+    await call('invoices/state',{id:bills[0].id,expectedRevision:2,reason:'合成作废',status:'void'},409)
+    const next=await call('bank/writeoff/propose',{txnId:pair[1].id})
+    const split=await call('bank/writeoff/confirm',{txnId:pair[1].id,expectedRevision:next.expectedRevision,
+      operationId:'synthetic-two',confirm:true,allocations:next.candidates.filter(c=>c.billId!==twin.invoice.id).map(c=>({proposalId:c.id,expectedRevision:c.expectedRevision,amountCents:'5000'}))})
+    assert.equal(split.bills.find(b=>b.billId===bills[0].id).status,'paid')
+    assert.equal(split.bills.find(b=>b.billId===bills[1].id).balanceCents,'10000')
+    const debit=transactions.find(t=>t.status==='imported'&&t.direction==='outflow')
+    const transfer={txnId:debit.id,expectedRevision:debit.revision,operationId:'synthetic-payment',amountCents:debit.amount_cents,confirm:true}
+    await call('bank/apply',{...transfer,kind:'income'},400)
+    assert.equal((await call('bank/apply',{...transfer,kind:'expense'})).remainingCents,'0')
+    const files=['对账单 2026-11-01 金额1000','对账单 2026-11-01 金额1000','送货 2026-11-01 金额1000 未签名，请补签',
+      '送货 2026-11-01 金额1000','送货 2026-11-01 金额100000','送货 2026-11-01','回单 金额500','对账单 2026-12-01 金额900','',
+      ...Array(11).fill('其他文件')].map((text,i)=>({name:i===8?'空.png':'../同名.txt',base64:Buffer.from(text).toString('base64')}))
+    const sorted=await ws('finance-sort/preview',{caseId,tolerancePct:1,items:files,useModel:true,confirmModel:true,model:'synthetic'})
+    assert.equal(sorted.items.length,20)
+    assert.equal(sorted.items[2].signature,'review')
+    assert.ok(sorted.items[2].errors.includes('model_unavailable'))
+    assert.deepEqual(sorted.items.slice(2,7).map(item=>item.status),['matched','matched','conflict','candidate','missing_date'])
+    assert.notEqual(sorted.items[2].statementId,sorted.items[3].statementId)
+    assert.equal(sorted.items[8].kind,'unknown')
+    const {batchId}=sorted
+    await ws('finance-sort/export',{batchId},409)
+    await ws('finance-sort/reconcile',{batchId,confirm:true})
+    const zip=await ws('finance-sort/export',{batchId})
+    assert.equal(zip.fileCount,20)
+    writeFileSync(join(rig.root,'derived.zip'),Buffer.from(zip.base64,'base64'))
+    python(`import sys,zipfile,json
+from pathlib import Path
+with zipfile.ZipFile(Path(sys.argv[1])/'derived.zip') as z:
+ assert len(z.namelist())==len(set(z.namelist()))==21
+ assert not any('..' in s.split('/') for s in z.namelist())
+ assert json.loads(z.read('清单.json'))['fileCount']==20`)
+    const request={id:'cases',params:{groupBy:'month'}}
+    const report=await ws('reports/run',request)
+    const twice=await ws('reports/run',request)
+    assert.deepEqual(report.rows,twice.rows)
+    assert.ok(report.asOf&&twice.asOf)
+    assert.equal((await ws('reports/run',{id:'cases',params:{matter:'分组合成'}})).amount,0.3)
+    await ws('reports/run',{id:'history'},403)
+    await ws('reports/run',{id:'hours'},409)
+    const XLSX=createRequire(join(rig.repo,'runtime/package.json'))('xlsx')
+    const wb=XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['账号','借贷标志','金额','日期'],['00123','贷方','100','2026-12-01']]),'旧版')
+    const legacy=await preview('legacy.xls',XLSX.write(wb,{bookType:'xls',type:'buffer'}))
+    assert.equal(legacy.rows[0].account,'00123')
+    for(const format of ['xlsx','ods']){
+      const out=await ws('reports/export',{snapshotId:report.snapshotId,format})
+      const bytes=Buffer.from(out.base64,'base64')
+      const book=XLSX.read(bytes,{type:'buffer',cellFormula:true})
+      const table=book.Sheets['明细']
+      const row=report.rows.findIndex(r=>r[0]==='00123')+2
+      assert.equal(table['A'+row].v,'00123')
+      assert.equal(table['B'+row].v,'=SUM(A1)')
+      assert.equal(table['B'+row].f,undefined)
+      assert.equal(table['E'+row].v,123.45)
+      if(format==='ods'){
+        writeFileSync(join(rig.root,'report.ods'),bytes)
+        python(`import sys,zipfile
+from pathlib import Path
+with zipfile.ZipFile(Path(sys.argv[1])/'report.ods') as z:assert z.read('mimetype')==b'application/vnd.oasis.opendocument.spreadsheet'`)
+      }
+    }
+    db.close();db=null
+    await uiE11(rig,caseId)
+    assert.equal((await call('invoices?caseId='+caseId)).count,3)
+    assert.equal((await call('bank/writeoff/confirm',payment)).replayed,true)
+    assert.ok((await call('bank/txns?caseId='+caseId)).items.length>=8)
+    process.env.JUSCITE_TEAM_MODE='1'
+    await rig.reopen()
+    const auth=async(path,body,cookie='synthetic=init',status=200,domain='workspace')=>{
+      const response=await fetch(rig.base+'/v1/dsh/plugin-api/api/juscite-'+domain+'/'+path,{
+        headers:{cookie,'content-type':'application/json'},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined})
+      const data=await response.json()
+      assert.equal(response.status,status,path+' '+(data.error||data.code||''))
+      return {...data,cookie:response.headers.get('set-cookie')?.split(';')[0]}
+    }
+    const creds=username=>({username,password:'synthetic-pass-'+username,confirmPassword:'synthetic-pass-'+username})
+    const chief=(await auth('access/setup',creds('chief'))).cookie
+    await auth('access/step-up',{currentPassword:creds('chief').password},chief)
+    await auth('team/enable',{email:'chief@example.invalid'},chief)
+    const account=await auth('team/members',{...creds('member'),email:'member@example.invalid',role:'admin',displayName:'测试',action:'register'},chief)
+    const member=(await auth('access/login',creds('member'))).cookie
+    const addCase=async(title,cookie)=>(await auth('workbench/save',{title,caseNo:title,party:'模拟人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:12345,agency_fee_cents:''},cookie,200,'cases')).case.id
+    const owned=await addCase('合成有权',chief)
+    await auth('notes/add',{caseId:owned,body:'合成事项\n第二行'},chief,200,'cases')
+    await addCase('合成无权',member)
+    await auth('reports/run',{id:'history'},member,403)
+    const before=await auth('reports/run',request,member)
+    await auth('team/members',{action:'role',principalId:account.id,role:'member'},chief)
+    await auth('reports/export',{snapshotId:before.snapshotId,format:'xlsx'},member,403)
+    await auth('reports',null,member,403)
+    await auth('reports/run',request,member,403)
+    assert.ok((await auth('reports',null,chief)).reports.some(r=>r.id==='history'))
+    const history=await auth('reports/run',{id:'history'},chief)
+    assert.equal(history.rows[0][4],'合成事项\n第二行')
+    for(const format of ['xlsx','ods']){
+      const out=await auth('reports/export',{snapshotId:history.snapshotId,format},chief)
+      const book=XLSX.read(Buffer.from(out.base64,'base64'),{type:'buffer'})
+      assert.equal(book.Sheets['明细'].E2.v,'合成事项\n第二行')
+    }
+    const teamReport=await auth('reports/run',request,chief)
+    assert.ok(teamReport.rows.some(r=>r[1]==='合成有权'))
+    assert.ok(teamReport.rows.every(r=>r[1]!=='合成无权'))
+    await auth('reports/export',{snapshotId:teamReport.snapshotId,format:'xlsx'},member,403)
+  }finally{
+    if(previousMode===undefined)delete process.env.JUSCITE_TEAM_MODE
+    else process.env.JUSCITE_TEAM_MODE=previousMode
+    db?.close();await rig.close()
+  }
+})

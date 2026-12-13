@@ -55,6 +55,7 @@
     "document-operations.js",
     "upstream/redline",
     "template-batches.js",
+    "reports.js",
     "tabular-export-guard.mjs",
     "upstream/redline/template-batch.js",
     "upstream/redline/safe-file-name.js",

@@ -19,10 +19,12 @@ function formatNumber(pattern,seq,day){
 }
 
 export function createInvoicesService(db,{today,transaction}){
-  db.exec("CREATE TABLE IF NOT EXISTS invoice_pools(id TEXT PRIMARY KEY,org TEXT,name TEXT,pattern TEXT,last_idx INTEGER,revision INTEGER);"+
+  db.exec("CREATE TABLE IF NOT EXISTS bank_writeoffs(entry_id TEXT,bill_id TEXT,amount_cents TEXT,PRIMARY KEY(entry_id,bill_id));"+
+    "CREATE TABLE IF NOT EXISTS invoice_pools(id TEXT PRIMARY KEY,org TEXT,name TEXT,pattern TEXT,last_idx INTEGER,revision INTEGER);"+
     "CREATE TABLE IF NOT EXISTS invoice_grants(pool_id TEXT,principal TEXT,granted_by TEXT,PRIMARY KEY(pool_id,principal));"+
     "CREATE TABLE IF NOT EXISTS invoice_templates(id TEXT PRIMARY KEY,org TEXT,name TEXT,unit_cents TEXT,tax_note TEXT,revision INTEGER);"+
     "CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,org TEXT,case_id TEXT,case_title TEXT,case_no TEXT,pool_id TEXT,number TEXT,seq INTEGER,issued_on TEXT,actor TEXT,positions TEXT,amount_cents TEXT,status TEXT,paid_on TEXT,revision INTEGER,operation_id TEXT,UNIQUE(pool_id,number),UNIQUE(pool_id,seq),UNIQUE(org,operation_id));"+
+    "CREATE TABLE IF NOT EXISTS invoice_documents(bill_id TEXT PRIMARY KEY,source_id TEXT,revision TEXT,idx INTEGER,draft TEXT);"+
     "CREATE TABLE IF NOT EXISTS invoice_actions(bill_id TEXT PRIMARY KEY,actor TEXT,reason TEXT,recorded_at TEXT);"+
     "CREATE TABLE IF NOT EXISTS invoice_originals(bill_id TEXT PRIMARY KEY,tax_no TEXT,filename TEXT,original BLOB,recorded_by TEXT,recorded_at TEXT)")
   const manage=a=>{if(!a.manager)throw calcError('需要管理员升阶验证',403)}
@@ -83,7 +85,9 @@ export function createInvoicesService(db,{today,transaction}){
     return {...template,numerator:String(num),denominator:String(den),amount_cents:String(roundHalfUp(num*BigInt(template.unit_cents),den))}
   }
   const issued=id=>db.prepare('SELECT * FROM invoices WHERE id=?').get(id)
-  const bill=row=>({...row,change:db.prepare('SELECT * FROM invoice_actions WHERE bill_id=?').get(row.id),positions:JSON.parse(row.positions),tax:db.prepare('SELECT tax_no,filename,recorded_at FROM invoice_originals WHERE bill_id=?').get(row.id)})
+  const balance=row=>db.prepare('SELECT amount_cents FROM bank_writeoffs WHERE bill_id=?').all(row.id)
+    .reduce((remaining,part)=>remaining-BigInt(part.amount_cents),BigInt(row.amount_cents))
+  const bill=row=>({...row,balanceCents:row.status==='issued'?String(balance(row)):'0',document:db.prepare('SELECT source_id AS docID,revision,idx FROM invoice_documents WHERE bill_id=?').get(row.id),change:db.prepare('SELECT * FROM invoice_actions WHERE bill_id=?').get(row.id),positions:JSON.parse(row.positions),tax:db.prepare('SELECT tax_no,filename,recorded_at FROM invoice_originals WHERE bill_id=?').get(row.id)})
   function numberNext(q,a){
     if(q.confirm!==true||!q.operationId||!q.caseId)throw calcError('请确认案件、收费项目与本次取号操作')
     return transaction(()=>{
@@ -121,9 +125,28 @@ export function createInvoicesService(db,{today,transaction}){
       throw calcError('该账单已关联税票，不能覆盖',409)
     return {invoice:bill(row)}
   }
+  function recordDraft(file,draft,index,a){
+    const matter=a.cases.find(row=>row.id===file.caseId)
+    const op='parsed:'+file.revision+':'+index
+    const existing=db.prepare('SELECT * FROM invoices WHERE org=? AND operation_id=?').get(a.org,op)
+    if(existing){
+      if(existing.case_id!==file.caseId)throw calcError('票据原件已关联其他案件',409)
+      return {invoice:bill(existing),created:false}
+    }
+    if(db.prepare('SELECT 1 FROM invoices i JOIN invoice_originals t ON i.id=t.bill_id WHERE i.org=? AND t.tax_no=?').get(a.org,draft.number))
+      throw calcError('税票号码已有登记，请核对原件',409)
+    const id=randomUUID()
+    const positions=draft.lines.map(row=>({...row,revision:1,unit_cents:row.netCents,numerator:1,denominator:1,tax_note:'税率 '+row.rate}))
+    db.prepare("INSERT INTO invoices VALUES(?,?,?,?,?,NULL,?,NULL,?,?,?,?,'issued','',1,?)")
+      .run(id,a.org,file.caseId,matter.title,matter.case_no||'',draft.number,draft.date,a.id,JSON.stringify(positions),draft.amountCents,op)
+    db.prepare('INSERT INTO invoice_originals VALUES(?,?,?,?,?,?)').run(id,draft.number,file.filename,file.bytes,a.id,new Date().toISOString())
+    db.prepare('INSERT INTO invoice_documents VALUES(?,?,?,?,?)').run(id,file.sourceId,file.revision,index,JSON.stringify(draft))
+    return {invoice:bill(issued(id)),created:true}
+  }
   function change(q,a){
     const row=selected(q,a)
     if(!['paid','void'].includes(q.status)||row.status!=='issued'||!q.reason?.trim())throw calcError('请核对账单状态并说明登记依据')
+    if(balance(row)!==BigInt(row.amount_cents))throw calcError('已部分核销，请沿原流水分配口径结清',409)
     if(q.status==='paid')parseDateStrict(q.paidOn,'实收日期')
     return transaction(()=>{
       if(!db.prepare("UPDATE invoices SET status=?,paid_on=?,revision=revision+1 WHERE id=? AND revision=? AND status='issued'")
@@ -160,12 +183,13 @@ export function createInvoicesService(db,{today,transaction}){
     return {items:rows.map(bill),count,summary,total_cents:String(total)}
   }
   return {
-    poolSave,poolGrant,templateSave,numberPreview,numberNext,invoiceImport,change,list,selected,
+    recordDraft,poolSave,poolGrant,templateSave,numberPreview,numberNext,invoiceImport,change,list,selected,
     original(q,a){
       const row=selected(q,a),original=db.prepare('SELECT * FROM invoice_originals WHERE bill_id=?').get(row.id)
       if(!original)throw calcError('税票原件不存在',404)
       return {filename:original.filename,base64:Buffer.from(original.original).toString('base64'),taxNo:original.tax_no}
     },
+    balance,
     setup(a){
       const pools=db.prepare('SELECT * FROM invoice_pools WHERE org=?').all(a.org).map(row=>({...row,grants:grants(row.id)}))
       return {pools:pools.filter(row=>a.manager||row.grants.includes(a.id)),templates:db.prepare('SELECT * FROM invoice_templates WHERE org=?').all(a.org)}

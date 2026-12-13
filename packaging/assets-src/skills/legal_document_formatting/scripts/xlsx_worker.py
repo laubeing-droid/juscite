@@ -171,9 +171,67 @@ def cmd_replace(args: argparse.Namespace) -> None:
     emit({"status": "ok", "operation": operation, "output": str(output), "replaced_cells": replaced})
 
 
+def cmd_bank(args):
+    import base64
+    import io
+    import sys
+    import zipfile
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import bank_transactions as bank
+    try:
+        spec = json.load(sys.stdin) if not args.input else {"filename": Path(args.input).name, "options": json.loads(args.options)}
+        options = spec.get("options") or {}
+        if (any(type(options.get(k,0)) is not int or not 0 <= options.get(k,0) <= 500 for k in ("skip","tail"))
+                or options.get("decimal",".") not in (".",",") or options.get("delimiter",",") not in (",",";","|","\\t")):
+            raise ValueError("流水参数错误")
+        name = spec["filename"].lower()
+        if name.endswith(".xls") and "sheets" in spec:
+            rows = []
+            for entry in spec["sheets"]:
+                matrix = entry["matrix"][options.get("skip",0):]
+                if matrix:
+                    rows.extend(bank.parse_matrix(matrix[0], matrix[1:], sheet=entry["name"], options=options))
+        else:
+            payload = Path(args.input).read_bytes() if args.input else base64.b64decode(spec["base64"],validate=True)
+            if name.endswith(".csv"):
+                rows = bank.parse_csv(payload, sheet="CSV", options=options)
+            else:
+                if name.endswith(".xlsx"):
+                    with zipfile.ZipFile(io.BytesIO(payload)) as book:
+                        if sum(item.file_size for item in book.infolist())>100*1024**2:
+                            raise ValueError("XLSX 展开超过限制")
+                rows = bank.parse_spreadsheet(payload, name, options=options)
+        if not rows or len(rows)>bank.MAX_ROWS:
+            raise ValueError("流水行数无效")
+        # 原表口径分币种，未知方向不冲抵收付。币种待核的行不进入人民币核销。
+        totals = {}
+        for r in rows:
+            key = r.currency.upper()
+            currency = "CNY" if key in {"RMB", "人民币", "元"} else key
+            sums = totals.setdefault(currency, {"inflow":0,"outflow":0,"unknown":0})
+            if r.amount_minor is not None:
+                sums[r.direction] += r.amount_minor
+        summary = [{"currency":k, **{name:str(amount) for name,amount in v.items()}} for k,v in totals.items()]
+        emit({"status":"ok","operation":"bank-import","summary":summary,"rows":[{
+            "sourceId":spec.get("sourceId"),"revision":spec.get("revision"),
+            "sheet":r.source_sheet,"row":r.source_row_number,"raw":json.loads(r.raw_row_json),
+            "currency":r.currency,"fingerprint":r.row_fingerprint,"account":r.account,"direction":r.direction,
+            "amountCents":None if r.amount_minor is None else str(r.amount_minor),
+            "date":r.transaction_time,"memo":r.memo,"counterparty":r.counterparty,
+            "status":"imported" if not r.warnings else "needs_review","warnings":r.warnings
+        } for r in rows]})
+    except (ValueError,TypeError,KeyError,zipfile.BadZipFile,bank.csv.Error,OverflowError) as error:
+        emit({"status":"error","operation":"bank-import","error":"bank_parse_failed","message":str(error)},1)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Juscite deterministic XLSX worker")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    bank = sub.add_parser("bank-import")
+    bank.add_argument("--input")
+    bank.add_argument("--options",default="{}")
+    bank.set_defaults(func=cmd_bank)
 
     inspect = sub.add_parser("inspect")
     inspect.add_argument("--input", required=True)

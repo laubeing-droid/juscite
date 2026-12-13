@@ -27,9 +27,13 @@
     "finance.js",
     "dunning.js",
     "invoices.js",
+    "finance-import.js",
+    "invoice-worker.py",
+    "upstream/cn-invoice",
     "upstream/court-directory/**",
     "transport.js"
   ],
+  "dependencies": {"xlsx":"0.20.3"},
   "license": "MIT",
   "dsh": {
     "channel": "public",

@@ -56,6 +56,8 @@ import { registerVideo } from './video.js'
 import { guardedFetch, guardedBackupFetch } from './web-network.mjs'
 import { mountComposerRefineRoutes } from './composer-refine.js'
 import { mountVoiceRoutes } from './voice.js'
+import { mountFinanceSort } from './finance-sort.js'
+import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
 import { createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
@@ -835,6 +837,8 @@ export function apply(ctx, config = {}) {
     resolveCaseRoot: (caseId) => readWorkspacePath(caseId),
   })
   ctx.effect(() => () => materialJobs.close())
+  mountWorkspaceReports(ctx,{team,access})
+  mountFinanceSort(ctx,{team,access,materialJobs,readWorkspacePath,resolveInside})
   // ── P05-W16 法规深研（A0307 单代理/A0346 严格编排/A0308 记录侧车/A0395 就绪门
   // A0309 质量门/A0903 一次性回退/A0907 四开关）：run 服务 + 真实 Pi 回合 +
   // 就绪门/质量门；dispose 中断本插件未完 turn（真实 interrupt，非只停 SSE）。──

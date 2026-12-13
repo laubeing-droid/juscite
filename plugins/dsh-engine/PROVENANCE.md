@@ -3814,3 +3814,10 @@ mike · https://github.com/open-legal-products/mike · 72266139d777539ca8404b815
 ## P13-W22 建案计划与材料流入
 
 以本仓 cases/intake.js、registry.js、mail.js、mail-worker.py、extraction.js 与 workspace 和 cases 客户端为基础编写。按 代码精读-20261206 / 分包施工 / 施工包 / P13-W22 同号记录复核行为。K0049（court-directory 建案）与 U0091 只取字段及人审保护语义，未导入上游代理、SQL 或迁移；K0374 采用先预览后提交，不删除旧案；A0820 复用原画像抽取与授权，计数不等于库完整性。K0179、U0352 用 Python 标准库 imaplib 与 email 实现增量、嵌套附件枚举，K0546 复验发送确认与不明状态，不授予自动发信。没有新增外部源码、二进制或授权，所列原项目许可不变。
+
+## P06-W11 银行流水、发票草稿、对账与参数报表
+
+- A0383 的解析源和改动登记见 legal_document_formatting/SOURCE.md 与 upstream/vendor-registry/LICENSE.txt。calc/finance-import.js 与 finance.js、invoices.js 接入同库流水、分配和凭证，参考 court-directory-org 06446b7b07cea9877f6c50fa1a7ef568b849c4d1 的 ImportBankStatementFrame、BankTransactionMatcher、BankTransactionProcessor、InvoiceService 行为，独立实现。
+- A0543 的 calc/invoice-worker.py 适配 invoice-github 2dac8adb3e4d256bd63356e32b3151ea7e8bea9e 的 app/domain/money.py 与 app/adapters/providers/rule_provider.py 中金额对象、字段别名和 XML 解析。多 XML、OFD 及 PDF 附件、命名空间、逐项税率与限额按本地环境重写。MIT 原文见 calc/upstream/cn-invoice/LICENSE.txt。核对上述 court-directory-org 的 court-directory-client/.../utils/einvoice/EInvoiceUtils.java 687–708、859 行的附件处理行为。未接税务查验或签章验证。
+- A0250 的 workspace/finance-sort.js 和共享 pdf_worker.py 独立实现。element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596 的 backend/apps/finance_doc_sorting/api、README.md 3、9 行及 services/{classifier,reconciler,exporter}.py 仅供行为参照。原仓 MIT 标头后附条件，未复制代码、提示词或资产。
+- A0547 参照上述 court-directory-org 的 ReportCatalog.java、court-directory-server-api/.../ReportServiceRemote.java 678、686、702 行和 entities/V2_3_0_19__AddReportPrivileges.java 的目录与角色分级。workspace/reports.js、docs/reports.js 独立实现。上述 court-directory-org 原件为 AGPL-3.0，许可见 calc/upstream/court-directory/LICENSE.txt，未复制 Java 源码。旧 XLS、XLSX/ODS 写出使用已有 SheetJS xlsx 0.20.3 依赖。

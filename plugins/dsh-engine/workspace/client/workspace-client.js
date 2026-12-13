@@ -1,5 +1,6 @@
 import { SharingPanel } from './SharingPanel.js'
 import { PublicUploadPage } from './public-upload.js'
+import { FinanceSortPage, ReportsPage } from './finance-pages.js'
 import { IntegrationsPage } from './integrations-client.js'
 /* Business settings remain in the existing workspace plugin. */
 import { MaterialPanel } from './context-tabs.js'
@@ -1741,6 +1742,8 @@ import { Recording } from './voice/audio.ts'
     ctx.slots.register({ name: 'application.toolbar', id: 'juscite-privacy-control', scope: 'application', order: 0 }, props => h(PrivacyBadge, props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-electronic',id:'workspace-electronic',scope:'application',category:'materials',label:'电子数据',order:7},props=>h(ElectronicMaterialsPreview,props))
     ctx.slots.register({ name: 'sidebar.pages', key: 'workspace-privacy', id: 'workspace-privacy', scope: 'application', category: 'materials', label: '本机隐私与脱敏', order: 5 }, props => h(PrivacyPage,props))
+    ctx.slots.register({name:'sidebar.pages',key:'finance-sort',id:'finance-sort',scope:'application',category:'materials',label:'对账整理',order:7},props=>h(FinanceSortPage,props))
+    ctx.slots.register({name:'sidebar.pages',key:'workspace-reports',id:'workspace-reports',scope:'application',category:'desktop',label:'参数报表',order:9},props=>h(ReportsPage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-compliance',id:'workspace-compliance',scope:'application',category:'materials',label:'数据合规审查',order:6},props=>h(CompliancePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'case-intake',id:'case-intake',scope:'application',category:'cases',label:'智能录入建档',order:-5},props=>h(IntakePage,props))
     ctx.slots.register({name:'sidebar.pages',key:'workspace-sessions',id:'workspace-sessions',scope:'application',category:'desktop',label:'会话管理',order:6},props=>h(SessionLibrary,{...props,request:homeRequest}))

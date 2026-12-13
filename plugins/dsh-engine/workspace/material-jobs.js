@@ -839,7 +839,13 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
       return { caseRoot: newRoot, materials: Object.keys(manifest.materials).length, previousRoot: previous }
     },
 
-    readSourcePage({ caseId, document, revision, page }, resolvePath, signal) {
+    financeMaterial({caseId,jobId,materialId,revision}, resolvePath, signal) {
+      const job=listJobs(caseId).find(row=>row.id===jobId&&row.caseId===caseId&&row.stages.publish==='completed')
+      const item=job?.items.find(entry=>entry.materialId===materialId&&entry.revision===revision)
+      if(!item)fail('material_source_unavailable','批次或原件版本不可用',409)
+      return service.readSourcePage({caseId,document:materialId,revision,page:1},resolvePath,signal,{...item,jobId})
+    },
+    readSourcePage({ caseId, document, revision, page }, resolvePath, signal, financeItem) {
       if (typeof document !== 'string' || !document || typeof revision !== 'string' || !revision ||
           !Number.isSafeInteger(page) || page < 1) fail('material_source_invalid', '需明确材料、版本与页号', 422)
       const manifest = loadManifest(caseId)
@@ -850,7 +856,7 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         .flatMap(job => job.items)
         .find(item => item.materialId === document && item.revision === revision)
       const actualPage = item?.pages.find(row => row.page === page)
-      if (!actualPage) fail('material_page_unavailable', '原页未收录', 404)
+      if (!actualPage && !financeItem) fail('material_page_unavailable', '原页未收录', 404)
       if (!manifest.caseRoot) fail('material_source_unavailable', '材料原件无登记目录', 404)
       const target = resolvePath(manifest.caseRoot, registered.path)
       signal?.throwIfAborted()
@@ -867,6 +873,11 @@ export function createMaterialJobsService({ dataDir, ocrRunner, extractDetailed,
         fail('material_source_unavailable', '材料原件已经换版', 409)
       }
       signal?.throwIfAborted()
+      if(financeItem){
+        const parsed=readResult(financeItem)
+        const text=parsed?.revision===revision?parsed.text||parsed.pages?.map(p=>p.text).join('\n'):''
+        return {name:financeItem.name,bytes,text:text||'',errors:text?[]:['ocr_or_text_unavailable']}
+      }
       const isPdf = item.extension === '.pdf' && bytes.subarray(0, 5).toString('ascii') === '%PDF-'
       return { document, revision, page, title: item.name, source: actualPage.source,
         ...(isPdf ? { pdfBase64: bytes.toString('base64') } : { content: actualPage.text ?? '' }) }

@@ -160,3 +160,9 @@
 esign docxtopdf.js（AGPL-3.0，复制适配）的转写落点在插件侧
 `plugins/dsh-engine/docs/docx-pdf.js`，登记见
 `plugins/dsh-engine/PROVENANCE.md`「docs 包 P02-W07」节。
+
+## P06-W11 流水解析和对账
+
+A0383 的 scripts/bank_transactions.py 适配 vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370 的 app/documents/bank_transactions.py（24–180 行），MIT 原文见 upstream/vendor-registry/LICENSE.txt。保留列映射和 CSV 解析逻辑，改为逐表物理行、借贷视角、日期及分币校验，接入 xlsx_worker.py 的 bank-import。未引入独立账本。
+
+A0250 的 scripts/pdf_worker.py 新增 reconcile-sort。行为参照 element-templatesHybridSystem 4c0ded904c5c63a15c5820ac5e2c9df8c522a596 的 backend/apps/finance_doc_sorting/api、README.md 3、9 行及 services/{classifier,reconciler,exporter}.py。该仓许可有附加条款，未复制实现和资产。

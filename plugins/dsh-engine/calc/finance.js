@@ -1,5 +1,6 @@
 /** Sole product fee ledger, in the existing calc database. Case records stay in cases. */
 import { createDunningService } from './dunning.js'
+import { mountFinanceImports } from './finance-import.js'
 import { createInvoicesService } from './invoices.js'
 import { randomUUID } from 'node:crypto'
 import { calcError, centsToYuanString, isoOf, parseDateStrict } from './arithmetic.js'
@@ -149,18 +150,19 @@ export function mountFinanceFace(db, route, runtimeJson) {
       const result=await call('cases/access/check',{caseId,resourceType:'case',resourceId:caseId,action})
       if(!result.allowed||result.caseId!==caseId)throw calcError('案件访问被拒绝',403)
     }
-    return {id:identity.principalId,org:prefs.organizationId,manager:personal||identity.admin&&prefs.stepUp===true,
+    return {signal,headers,id:identity.principalId,org:prefs.organizationId,manager:personal||identity.admin&&prefs.stepUp===true,
       cases:authorized,call,check}
   }
   function face(name,write,execute){
-    route(name,write?['POST']:['GET','HEAD'],async(request,headers)=>{
+    route(name,write==='both'?['GET','HEAD','POST']:write?['POST']:['GET','HEAD'],async(request,headers)=>{
       const url=new URL(request.url)
       if(request.headers.get('sec-fetch-site')==='cross-site'||request.headers.has('origin')&&request.headers.get('origin')!==url.origin)
         throw calcError('请求来源无效',403)
-      if(write&&!/^application\/json\b/i.test(request.headers.get('content-type')||''))throw calcError('需要 JSON 请求',415)
-      const q=write?await readInput(request):Object.fromEntries(url.searchParams)
+      if(request.method==='POST'&&!/^application\/json\b/i.test(request.headers.get('content-type')||''))throw calcError('需要 JSON 请求',415)
+      const post=request.method==='POST'
+      const q=post?await readInput(request):Object.fromEntries(url.searchParams)
       const actor=await financialActor(request.signal,headers)
-      const data=await execute(q,actor)
+      const data=await execute(q,actor,request)
       return request.method==='HEAD'?new Response(null,{headers:{'cache-control':'no-store'}}):json({ok:true,...data})
     })
   }
@@ -190,7 +192,7 @@ export function mountFinanceFace(db, route, runtimeJson) {
     return invoices.poolGrant(q,a)
   })
   face('invoices/templates',true,invoices.templateSave)
-  face('invoices/preview',false,invoices.numberPreview)
+  mountFinanceImports({db,face,invoices,transaction,financialActor})
   face('invoices/next',true,async(q,a)=>{
     await a.check(q.caseId,'edit')
     return invoices.numberNext(q,a)

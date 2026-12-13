@@ -1,5 +1,6 @@
 /* Existing calc plugin's application page; all persistence stays in its host. */
 import React from 'react'
+import {BankImportPanel,InvoicePreviewPanel} from './finance-import-client.js'
   const h = React.createElement
   const { useState, useEffect, useRef } = React
   const API = '/v1/dsh/plugin-api/api/juscite-calc/'
@@ -361,5 +362,5 @@ import React from 'react'
         ...row.positions.map((p,i)=>h('p',{key:i},p.name+' v'+p.revision+' · '+p.unit_cents+' 分 × '+p.numerator+'/'+p.denominator+' · '+p.tax_note))))))
   }
   export default { name: 'juscite-calc-client', inject: ['slots'], apply(ctx) {
-    for (const [key, id, label, category, order, component] of [['juscite-calculators','calculators','法律计算器','deadlines',20,CalculatorPage],['juscite-revenue','revenue','营收分析','deadlines',10,RevenuePage],['juscite-statistics','statistics','业务统计','cases',30,StatisticsPage],['calc-dunning','calc-dunning','分级催告','cases',32,DunningPanel],['calc-invoices','calc-invoices','内部账单','cases',33,InvoicePanel]]) ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key, id, scope: 'application', category, order, label }, (ownerProps) => h(component, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
+    for (const [key, id, label, category, order, component] of [['juscite-calculators','calculators','法律计算器','deadlines',20,CalculatorPage],['juscite-revenue','revenue','营收分析','deadlines',10,RevenuePage],['juscite-statistics','statistics','业务统计','cases',30,StatisticsPage],['calc-dunning','calc-dunning','分级催告','cases',32,DunningPanel],['calc-invoices','calc-invoices','内部账单','cases',33,InvoicePanel],['bank-import','bank-import','流水导入','cases',34,()=>h(BankImportPanel,{style,call})],['invoice-preview','invoice-preview','发票解析','cases',35,()=>h(InvoicePreviewPanel,{style,call})]]) ctx.effect(() => ctx.slots.register({ name: 'sidebar.pages', key, id, scope: 'application', category, order, label }, (ownerProps) => h(component, { navigationTarget: ownerProps?.navigationTarget, onNavigateApplication: ownerProps?.onNavigateApplication })))
   } }

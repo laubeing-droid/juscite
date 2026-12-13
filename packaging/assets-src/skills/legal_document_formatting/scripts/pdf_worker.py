@@ -49,6 +49,8 @@ from typing import Any
 
 # P01-W12：PDF/A-2b/tagged 真分支复用同目录 legacy_office_worker 的候选探测
 # （candidates() 逐候选真跑 --version，分态口径见该文件）。
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from legacy_office_worker import candidates, WINDOWS_NO_CONSOLE
 
 
@@ -844,9 +846,108 @@ def cmd_refresh_toc(args: argparse.Namespace) -> None:
     })
 
 
+def reconcile_sort(_args):
+    """Reconcile explicit originals by date and amount. Never infer a signature from text."""
+    import base64
+    import io
+    from datetime import date
+    from decimal import Decimal
+
+    request = json.load(sys.stdin)
+    tolerance = Decimal(str(request["tolerancePct"]))
+    if tolerance not in (Decimal("0"), Decimal("1")):
+        raise ValueError("unsupported_tolerance")
+    def facts(text):
+        found = re.search(r"(?<!\d)(\d{4})[-./年](\d{1,2})[-./月](\d{1,2})(?!\d)", text)
+        day = None
+        if found:
+            try:
+                day = date(*map(int, found.groups())).isoformat()
+            except ValueError:
+                day = None
+        match = re.search(r"(?:金额|合计|人民币|[￥¥])\s*[:：]?\s*([-+]?(?:\d{1,3}(?:[,，]\d{3})+|\d+)(?:\.\d{1,2})?)(?![.\d,，])", text)
+        value = Decimal(match[1].replace(",","").replace("，","")) if match and len(match[1])<20 else None
+        return day, str(int(value * 100)) if value is not None else None
+
+    rows, statements, deliveries = [], [], []
+    for index, item in enumerate(request["items"]):
+        text = item.get("text") or ""
+        kind = "unknown"
+        if text.strip():
+            if re.search("对[账帐]单|银行流水", text):
+                kind = "statement"
+            elif re.search("回单|收款|收据", text):
+                kind = "receipt"
+            elif re.search("送货|出库|签收", text):
+                kind = "delivery"
+            else:
+                kind = "other"
+        day, amount = facts(text)
+        month = re.search(r"(\d{4})[年./-](0?[1-9]|1[012])(?:月|\b)",text)
+        period = day[:7] if day else f"{month[1]}-{int(month[2]):02d}" if month and kind=="statement" else ""
+        sig = "candidate" if re.search("已签名|已签字|已签收|签章",text) and not re.search("未签|请.*签|待签|无签",text) else "review"
+        row = {"id":index,"name":item["name"],"kind":kind,"date":day,"amountCents":amount,"month":period,
+               "signature":sig,"status":"unmatched","errors":item.get("errors",[]),"modelHint":item.get("modelHint")}
+        rows.append(row)
+        if kind=="statement":
+            lines = [facts(line) for line in text.splitlines() if facts(line)[0]]
+            row["lines"] = [{"date":dt,"amountCents":cents} for dt,cents in lines]
+            for j,line in enumerate(row["lines"]):
+                statements.append((row,j,line))
+            row["status"]="statement"
+        elif kind in ("delivery","receipt"):
+            deliveries.append(row)
+    choices = []
+    for row in deliveries:
+        if not row["date"]:
+            row["status"]="missing_date"
+            continue
+        same = [(sheet,j,line) for sheet,j,line in statements if line["date"]==row["date"]]
+        for sheet,j,line in same:
+            if row["amountCents"] is None or line["amountCents"] is None:
+                row["status"]="candidate"
+                continue
+            expected = Decimal(line["amountCents"])
+            diff = abs(expected-Decimal(row["amountCents"]))
+            if diff*100 <= abs(expected)*tolerance:
+                choices.append((diff,row["id"],sheet["id"],j))
+            elif row["status"]=="unmatched":
+                row["status"]="conflict"
+    for _,i,s,j in sorted(choices):
+        row,line=rows[i],rows[s]["lines"][j]
+        if row["status"]=="matched":
+            continue
+        if "itemId" in line:
+            row["status"]="candidate"
+            continue
+        row.update(status="matched",statementId=s,line=j,month=line["date"][:7])
+        line["itemId"]=i
+    result={"items":rows,"tolerancePct":str(tolerance),"derivedOnly":True}
+    if request.get("export"):
+        buffer=io.BytesIO()
+        skipped=[]
+        with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as archive:
+            for i,row in enumerate(rows):
+                content=request["items"][i].get("base64")
+                if content is None:
+                    skipped.append(i)
+                    continue
+                group = "收款" if row["kind"]=="receipt" else "其他" if row["kind"] in ("unknown","other") else "未匹配" if row["status"] not in ("matched","statement") else "按月"
+                name = re.sub(r'[\\/:*?"<>|\x00-\x1f]',"_",row["name"]).strip(". ")[:120] or "材料"
+                key=f'{group}/{row["month"] or "月份待核"}/{row["status"]}/{i+1:04d}-{name}'
+                archive.writestr(key,base64.b64decode(content,validate=True))
+                row["entry"]=key
+            result.update(skipped=skipped,fileCount=len(rows)-len(skipped),partial=bool(skipped))
+            archive.writestr("清单.json",json.dumps(result,ensure_ascii=False))
+        result["base64"]=base64.b64encode(buffer.getvalue()).decode()
+    emit(result)
+
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Juscite deterministic PDF worker")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("reconcile-sort").set_defaults(func=reconcile_sort)
     command = sub.add_parser("from-docx")
     command.add_argument("--input", required=True)
     command.add_argument("--output", required=True)

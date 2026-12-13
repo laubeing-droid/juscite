@@ -1955,7 +1955,9 @@ export function createDocsService(db, dbPath) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  * @param {{ dbPath?: string }} [config] - optional database path override.
  */
+import { mountDocsReportExport } from './reports.js'
 export function apply(ctx, config) {
+  mountDocsReportExport(ctx)
   const dbPath = resolveDbPath(config)
   const db = openDocsDatabase(dbPath)
   const docs = createDocsService(db, dbPath)
