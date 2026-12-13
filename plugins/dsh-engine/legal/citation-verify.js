@@ -25,6 +25,13 @@
  */
 export async function verifyCitation(ref, ports) {
     const target = ref ?? {};
+    const foreign = target.jurisdiction && !/^CN$/i.test(target.jurisdiction)
+        || [target.lawName, target.query, target.wjbs].some(value => /\b(?:U\.?\s*S\.?\s*C|CROSS)\b/i.test(value));
+    if (foreign || target.primary != null || target.secondary != null || target.reference_type || target.layer || /^llm$/i.test(target.source)) {
+        const { primary, secondary, documents = [], ...ref } = target;
+        const rows = reconcile(primary ?? [], secondary ?? (primary ? [] : [ref]));
+        return { status: 'candidate', candidate: true, candidates: rows.map(row => documentIdentityCandidates(documents, row)) };
+    }
     const hasExact = typeof target.lawName === 'string' && target.lawName.trim() !== ''
         || typeof target.wjbs === 'string' && target.wjbs.trim() !== '';
     const query = typeof target.query === 'string' ? target.query.trim() : '';
@@ -100,5 +107,40 @@ export async function verifyBatch(list, ports = {}) {
         verifiedCount: results.filter((r) => r.status === 'ok').length,
         pendingCount: refs.length - executed,
         cancelled,
+    };
+}
+
+// UTF-16 code units, [start, end), relative to one body (or named range).
+export function overlaps(a, b) {
+    return a.start < b.end && b.start < a.end;
+}
+
+const hasIdentity = value => Number.isSafeInteger(value) || typeof value === 'string' && value.trim() !== '';
+
+export function reconcile(primary, secondary) {
+    const kept = [...primary];
+    const isLlm = c => /^llm$/i.test(c.layer ?? c.source);
+    const located = c => hasIdentity(c.sourceDocumentId) && hasIdentity(c.revision)
+        && hasIdentity(c.reference_type) && Number.isSafeInteger(c.start)
+        && Number.isSafeInteger(c.end) && c.start >= 0 && c.start < c.end;
+    for (const c of [...secondary].sort((a, b) => isLlm(a) - isLlm(b) || a.start - b.start || a.end - b.end)) {
+        if (located(c) && kept.some(k => located(k) && k.sourceDocumentId === c.sourceDocumentId
+            && k.revision === c.revision && k.rangeId === c.rangeId && k.story === c.story
+            && k.reference_type === c.reference_type && overlaps(k, c))) continue;
+        kept.push(c);
+    }
+    return kept.map(({ confidence, verified, ...c }) => ({
+        ...c, status: 'candidate', sourceConfidence: confidence ?? c.sourceConfidence ?? null,
+    }));
+}
+
+// Only locate the source. Even a unique ID + revision cannot establish semantic support.
+export function documentIdentityCandidates(documents, candidate) {
+    const { sourceDocumentId, revision } = candidate;
+    const matches = hasIdentity(sourceDocumentId) && hasIdentity(revision)
+        ? documents.filter(d => d.id === sourceDocumentId && d.revision === revision) : [];
+    return {
+        ...candidate, status: 'candidate',
+        sourceDocument: matches.length === 1 ? { id: sourceDocumentId, revision, title: matches[0].title } : null,
     };
 }

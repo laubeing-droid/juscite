@@ -2161,13 +2161,13 @@ export function apply(ctx) {
     }))
 
     // ── citation_verify / citation_verify_batch（G042 三态叶子；纯读 → auto / 批量手动 → on-request） ──
-    const citationPorts = async () => {
-      const requestHeaders = requestHeadersSafe()
-      const snap = await resolveMirror(requestHeaders)
+    const citationPorts = () => {
+      let mirror
       return {
         lookup: async (ref) => resolveStatuteRef(ref, { asOf: foldAsOf(ref?.asOf) }),
         search: async (query) => {
           try {
+            const snap = await (mirror ??= resolveMirror(requestHeadersSafe()))
             const result = await searchLaws(snap.root, { query, filters: { sxx: 'all' }, pageSize: 20 })
             return {
               kind: 'items',
@@ -2191,10 +2191,14 @@ export function apply(ctx) {
         wjbs: { type: 'string', description: '精确 WJBS。' },
         asOf: { type: 'string', description: '查询时点 YYYYMMDD/YYYY-MM-DD。' },
         query: { type: 'string', description: '纯关键词（候选面；结果只标 candidate 不标已核）。' },
+        jurisdiction: { type: 'string', description: '中国法 CN，外法仅保留候选。' },
+        primary: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '主候选全保。候选模式只定位，不查法源。' },
+        secondary: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '候选 {sourceDocumentId,revision,rangeId?,reference_type,start,end,layer:grammar或llm,confidence?}，正文或指定范围内 UTF-16 半开区间。' },
+        documents: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '材料清单 {id,revision,title}。' },
       },
       policy: 'auto',
       async execute(args) {
-        return verifyCitation(args ?? {}, await citationPorts())
+        return verifyCitation(args ?? {}, citationPorts())
       },
       presentCall: () => ({ card: 'generic', title: '引用核验', kind: 'read' }),
     }))
@@ -2207,7 +2211,7 @@ export function apply(ctx) {
       parameters: {
         refs: {
           type: 'array', required: true,
-          description: '引用清单（≤50）：每项 { lawName?, articleNo?, wjbs?, asOf?, query? }。',
+          description: '引用清单（≤50）：每项同 citation_verify，支持法规、关键词或 {primary?,secondary?,documents?} 候选组及 jurisdiction。',
           items: { type: 'object', additionalProperties: true },
         },
       },
@@ -2216,7 +2220,7 @@ export function apply(ctx) {
         const refs = Array.isArray(args?.refs) ? args.refs : []
         if (refs.length === 0) throw lawError('validation_error', 'citation_verify_batch 需要非空 refs 清单', 400)
         if (refs.length > 50) throw lawError('validation_error', 'refs 上限 50 条（单批），请分批', 400)
-        return verifyBatch(refs, { ...(await citationPorts()), signal: exec?.signal })
+        return verifyBatch(refs, { ...citationPorts(), signal: exec?.signal })
       },
       presentCall: () => ({ card: 'generic', title: '批量引用核验', kind: 'read' }),
     }))

@@ -141,7 +141,7 @@ def imports_ok(command: str, env: dict | None = None) -> bool:
         return False
 
 
-def bundled_office_python() -> str | None:
+def bundled_office_python(*, stdlib_only: bool = False) -> str | None:
     explicit = os.environ.get("JUSCITE_OFFICE_PYTHON", "").strip()
     candidates = []
     if explicit:
@@ -153,7 +153,7 @@ def bundled_office_python() -> str | None:
             continue
         command = str(path)
         env = bundled_office_python_env(command)
-        if python_version_ok(command, env) and imports_ok(command, env):
+        if python_version_ok(command, env) and (stdlib_only or imports_ok(command, env)):
             return command
         # Do not tell the user to "reinstall" and stop there: on Windows this
         # state is *caused* by installing over a running Juscite, so plain
@@ -200,8 +200,8 @@ def candidate_bootstrap_pythons() -> Iterable[str]:
         yield value
 
 
-def choose_bootstrap_python() -> str:
-    bundled = bundled_office_python()
+def choose_bootstrap_python(*, stdlib_only: bool = False) -> str:
+    bundled = bundled_office_python(stdlib_only=stdlib_only)
     if bundled:
         return bundled
     for candidate in candidate_bootstrap_pythons():
@@ -377,7 +377,9 @@ def worker_path(kind: str) -> Path:
 
 
 def dispatch(kind: str, worker_args: list[str]) -> None:
-    python = choose_bootstrap_python() if kind == "legacy" else ensure_runtime()
+    # Native conversion delegates to LibreOffice, without importing the Office editing stack.
+    native = kind == "legacy" or (kind == "pdf" and worker_args[:1] == ["native-export"])
+    python = choose_bootstrap_python(stdlib_only=True) if native else ensure_runtime()
     worker = worker_path(kind)
     env = bundled_office_python_env(python) if is_bundled_office_python(python) else None
     # P02-W06 A0160：Word→Markdown 派生转换依赖随包 Pandoc——分发前先探测

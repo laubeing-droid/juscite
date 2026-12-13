@@ -3379,3 +3379,30 @@ redline 23b848b43c15 redline/agent、skill（GPL-3.0-only）原角色、构建�
 case-access-ref fdb81bc0e66b3a8cfbe4437eab07287b769def8a（AGPL-3.0，根 LICENSE，未见独立 NOTICE），backend/src/modules/compliance/compliance.analysis.ts:17–22,74–75,85,276,317 与 compliance.routes.ts:17,23–28，service、review/run/source.repository、types 仅作接口参考。workspace/compliance.js 用 JS 常量映射结果结构、逐项保存和预算/评分，接当前 Pi、docs、butler/tasks.js；未复制其源码文件。对外发布或联网服务前复核 AGPL 源码义务或另获授权。
 
 vendor-registry law-review-local a962ac9a700952934ba2ca680f2f62f656842370（MIT，刘勇，见 workspace/upstream/vendor-registry/LICENSE.txt 与 SOURCE.md）。app/review/agents.py、review_collaboration.py、app/core/text.py → review_agents.py；工作进程只执行规则及来源核验，原协调器就绪批次、DB、检索、模型和持久化职责迁入 workspace/research.js、research-record.js、intake-document*，不复制独立数据库、记忆及模型后端。app/api/routes/chat.py _stream_failure/_stream_done、frontend/src/lib/stream.ts → 研究与合同客户端、Pi 适配器和 cases/contract-reviews.js 的撤回语义。未见独立 NOTICE。
+
+## P01-W59 引文候选调和与来源定位
+
+OpenContracts 86e7653463ea，opencontractserver/enrichment/reconcile.py 的 _overlaps、reconcile 与 resolver.py 的 document_identity_candidates、Resolution 转写至 legal/citation-verify.js。legal/index.js 的 G042 入口按源材料 ID、版本及正文范围调和 UTF-16 区间，来源置信独立于核验状态。未迁移美国标识映射、Django 或 writer.py 存储，结果交原调用方。原件许可如下。
+MIT License
+
+Copyright (c) 2026 John Scrudato IV
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+主审追加的 W12 基线修复沿用本仓 packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py。legacy_office_worker.py 和 pdf_worker.py native-export 的启动仅需标准库，保留随包解释器定位、版本及失败处理。未引入第三方资产。

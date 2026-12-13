@@ -736,7 +736,7 @@ section('P01-W12', 'DOC/DOCX 转换副本与 PDF 导出（字体/PDF-A 可选）
     const docBytes = readFileSync(join(FIXTURES, 'rev2-source.doc'));
     assert.ok(docBytes.subarray(0, 4).toString('hex') === 'd0cf11e0', '.doc 为真 OLE 复合文档（d0cf11e0 魔数，LibreOffice MS Word 97 filter 反向转换产出）');
     const docImport = await request('/docx/import', { filename: '样例.doc', contentBase64: docBytes.toString('base64') });
-    assert.equal(docImport.body.ok, true, '.doc 经 legacy/convert 真链导入为工作副本');
+    assert.equal(docImport.body.ok, true, '.doc 经 legacy/convert 真链导入为工作副本 ' + docImport.status + ' ' + (docImport.body?.error?.message ?? docImport.body?.message ?? docImport.body?.error ?? ''));
     assert.equal(docImport.body.source_kind, 'doc', '导入响应标注 .doc 来源');
     const workingOpen = await request('/docx/open?documentId=' + encodeURIComponent(docImport.body.document.id));
     assert.equal(workingOpen.body.ok, true, '转换出的 DOCX 工作副本可进编辑器读面');
@@ -1876,9 +1876,12 @@ section('P01-W57', '技能资产引用解析与技能私有材料托管', async 
   const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs');
   const { join } = await import('node:path');
 
-  const rig = await absorbRig({ plugins: ['skills'] });
+  const savedDir = process.env.JUSCITE_SKILLS_DIR;
   const notRun = [];
+  let rig;
   try {
+    delete process.env.JUSCITE_SKILLS_DIR;
+    rig = await absorbRig({ plugins: ['skills'] });
     // 合成输入：A/B 两技能各带同一份 SKILL.md（五类链接 + 穿越/注释/围栏/嵌套样本）。
     const skillsDir = join(rig.root, 'dsh', 'skills');
     const synthMarkdown = [
@@ -1973,7 +1976,7 @@ section('P01-W57', '技能资产引用解析与技能私有材料托管', async 
     const upload = (skill, name, bytes, id) => rig.request('/materials', { skill, name, dataBase64: bytes.toString('base64'), ...(id ? { id } : {}) }, 'skills');
     const list = (skill) => rig.request('/materials?skill=' + encodeURIComponent(skill), undefined, 'skills');
     const upA = await upload('skill-a', '案卷附件.docx', bytesA);
-    assert.equal(upA.status, 200, 'A 上传托管副本受理');
+    assert.equal(upA.status, 200, 'A 上传托管副本受理 ' + upA.status + ' ' + (upA.body?.error?.message ?? upA.body?.message ?? upA.body?.error ?? ''));
     const upB = await upload('skill-b', '案卷附件.docx', bytesB);
     assert.equal(upB.status, 200, 'B 上传同名托管副本受理');
     const idA = upA.body.material.id;
@@ -2044,7 +2047,12 @@ section('P01-W57', '技能资产引用解析与技能私有材料托管', async 
 
     if (notRun.length > 0) console.log('P01-W57 not_run: ' + notRun.join('；'));
   } finally {
-    await rig.close();
+    try {
+      await rig?.close();
+    } finally {
+      if (savedDir === undefined) delete process.env.JUSCITE_SKILLS_DIR;
+      else process.env.JUSCITE_SKILLS_DIR = savedDir;
+    }
   }
 });
 
@@ -3957,6 +3965,97 @@ section('P01-W14', '文书读面：上下文文件挂载、AI 预览摘要与供
       await service.remove({}, 'doc-1', 'doc-2');
       await assert.rejects(() => service.remove({}, 'doc-1', 'doc-2'), (e) => e.docsStatus === 404 && e.message === 'Context file not found', '类级关系不存在 404 语义保留');
     }
+  } finally {
+    await rig.close();
+  }
+})
+
+section('P01-W59', '引文核验 reconcile 纯函数（重叠抑制与来源定位）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { reconcile, documentIdentityCandidates, verifyBatch } = await import('../plugins/dsh-engine/legal/citation-verify.js');
+  const rig = await absorbRig({ plugins: ['legal'] });
+  try {
+    const text = '甲𠀀第八条乙第八条';
+    const law = { sourceDocumentId: 'a', revision: 1, reference_type: 'LAW', start: 3, end: 6, layer: 'grammar' };
+    const sectionRef = { ...law, reference_type: 'SECTION' };
+    const llm = { ...law, layer: 'llm', start: 2, status: 'verified', verified: true, confidence: 1 };
+    assert.deepEqual(reconcile([sectionRef], [law]).map(c => c.reference_type), ['SECTION', 'LAW']);
+    assert.deepEqual(reconcile([], [llm, { ...law, start: 4 }, law]).map(c => c.start), [3]);
+    assert.deepEqual(reconcile([law, llm], [law]).map(c => c.start), [3, 2]);
+    const next = { ...law, start: 7, end: 10 };
+    assert.deepEqual(reconcile([], [next, law]).map(c => text.slice(c.start, c.end)), ['第八条', '第八条']);
+    for (const change of [{ start: 6, end: 7 }, { revision: 2 }, { sourceDocumentId: 'b' }, { rangeId: 'note' }, { story: 'header' }]) {
+      assert.equal(reconcile([law], [{ ...law, ...change }]).length, 2);
+    }
+    const orphan = { ...law, sourceDocumentId: null, title: '同名' };
+    assert.equal(reconcile([orphan], [orphan]).length, 2);
+    const documents = [{ id: 'b', revision: 2, title: '同名' }, { id: 'a', revision: 1, title: '同名' }];
+    assert.equal(documentIdentityCandidates(documents, law).sourceDocument.id, 'a');
+    assert.equal(documentIdentityCandidates(documents, { ...law, revision: 2 }).sourceDocument, null);
+    assert.equal(documentIdentityCandidates(documents, orphan).sourceDocument, null);
+    documents[1].title = '改名';
+    const owner = 'juscite.bridge.juscite-legal';
+    const group = { primary: [sectionRef], secondary: [llm, law], documents };
+    const single = await rig.tool('citation_verify', group, owner);
+    assert.deepEqual(single.candidates.map(c => [c.reference_type, c.sourceDocument.title, c.status]),
+      [['SECTION', '改名', 'candidate'], ['LAW', '改名', 'candidate']]);
+    const primaryOnly = await rig.tool('citation_verify', { primary: [llm], documents }, owner);
+    assert.deepEqual(primaryOnly.candidates.map(c => [c.status, c.verified, c.sourceDocument.id]), [['candidate', undefined, 'a']]);
+    const foreign = { lawName: '15 U.S.C. § 78j', secondary: [llm], documents };
+    const batch = await rig.tool('citation_verify_batch', { refs: [group, foreign, { query: 'CROSS:A83482' }, group] }, owner);
+    assert.deepEqual(batch.results.map(c => c.candidates.length), [2, 1, 1, 2]);
+    assert.equal(batch.verifiedCount, 0);
+    const [result] = batch.results[1].candidates;
+    assert.deepEqual([result.status, result.sourceConfidence, result.verified], ['candidate', 1, undefined]);
+    const calls = [];
+    const signal = new AbortController();
+    const mixed = await verifyBatch([{ lawName: foreign.lawName }, { query: 'CROSS:A83482' }, group,
+      { lawName: '合成法' }, { query: '合成' }, group], {
+      signal: signal.signal,
+      lookup: ref => { calls.push(ref.lawName); return { status: 'ok', document: { title: ref.lawName } }; },
+      search: query => { calls.push(query); signal.abort(); return { kind: 'items', items: [] }; },
+    });
+    assert.deepEqual(calls, ['合成法', '合成']);
+    assert.deepEqual(mixed.results.map(r => r.status), ['candidate', 'candidate', 'candidate', 'ok', 'candidate', 'unverified']);
+    assert.deepEqual([mixed.verifiedCount, mixed.pendingCount, mixed.cancelled], [1, 1, true]);
+    const { execFileSync } = await import('node:child_process');
+    const { join } = await import('node:path');
+    const runner = join(rig.repo, 'packaging/assets-src/skills/legal_document_formatting/scripts/skill_runner.py');
+    const check = execFileSync('py', ['-X', 'utf8', '-B', '-c', `
+import contextlib, io, json, os, runpy, sys
+from pathlib import Path
+g = runpy.run_path(sys.argv[1])['dispatch'].__globals__
+os.environ.pop('JUSCITE_OFFICE_PYTHON', None)
+g['resources_root'] = lambda: Path(sys.argv[2])
+g['packaged_install'] = lambda: True
+def rejected():
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            g['choose_bootstrap_python'](stdlib_only=True)
+        except SystemExit as exc:
+            return exc.code == 1 and json.loads(out.getvalue())['office_fallback_allowed'] is False
+    return False
+missing = rejected()
+os.environ['JUSCITE_OFFICE_PYTHON'] = sys.executable
+g['python_version_ok'] = lambda *args: False
+wrong_version = rejected()
+g['python_version_ok'] = lambda *args: True
+g['imports_ok'] = lambda *args: False
+class Selected(Exception): pass
+def select(*, stdlib_only=False):
+    raise Selected(stdlib_only)
+g['bundled_office_python'] = select
+modes = []
+for kind, op in [('legacy','convert'), ('pdf','native-export'), ('pdf','export'), ('docx','open')]:
+    try:
+        g['dispatch'](kind, [op])
+    except Selected as choice:
+        modes.append(choice.args[0])
+print(json.dumps([missing, wrong_version, modes]))
+`, runner, rig.root], { windowsHide: true, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(check), [true, true, [true, true, false, false]]);
   } finally {
     await rig.close();
   }
