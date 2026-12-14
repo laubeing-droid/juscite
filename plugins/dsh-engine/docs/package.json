@@ -31,6 +31,7 @@
     "ocr-pipeline.js",
     "ocr-pipeline-worker.py",
     "annotations.js",
+    "actions.js",
     "annotations-worker.py",
     "upstream/contextgem/docling.py",
     "upstream/contextgem/requirements-docling.txt",

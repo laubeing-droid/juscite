@@ -106,6 +106,8 @@ import { mountTemplateStaging } from './template-staging.js'
 import { mountOcrPipeline } from './ocr-pipeline.js'
 // 材料标注面（P01-W13）：doc_annotations 用户注/结构注分储 + /annotations/
 // {list,create,region-image} 路由与 annotation_region_image 模型工具。
+import { createActionsService } from './actions.js'
+import { completeTurn } from './upstream/juscite/pi-adapter.js'
 import { mountAnnotations, createAnnotationsService } from './annotations.js'
 // P03-W13：外部编辑受管副本会话（A0535）+ WOPI 可选适配（A0567，默认不挂）。
 import { createExternalEditService } from './external-edit.js'
@@ -1601,8 +1603,10 @@ export function createDocsService(db, dbPath) {
           artifactRole, str(input?.source_of ?? input?.sourceOf),
           str(input?.deliverable_batch ?? input?.deliverableBatch), displayNo, timestamp, timestamp,
         )
+        const created = getDocumentRow(id)
+        this.actions?.dispatch('document_imported',created)
         db.exec('RELEASE document_create')
-        return getDocumentRow(id)
+        return created
       } catch (error) {
         try { db.exec('ROLLBACK TO document_create') } catch { /* SAVEPOINT 已不存在时幂等 */ }
         try { db.exec('RELEASE document_create') } catch { /* 同上 */ }
@@ -1679,8 +1683,10 @@ export function createDocsService(db, dbPath) {
             .run(...params, documentId, patch.expected_revision !== undefined ? Number(patch.expected_revision) : existing.revision)
           if (result.changes !== 1) throw docsError('文书已有新版本，请重新读取后再修改', 409)
         }
+        const updated = getDocumentRow(documentId)
+        if (updated.revision !== existing.revision) this.actions?.dispatch('document_saved',updated)
         db.exec('RELEASE document_version_write')
-        return getDocumentRow(documentId)
+        return updated
       } catch (error) {
         try { db.exec('ROLLBACK TO document_version_write') } catch { /* SAVEPOINT 已不存在时幂等 */ }
         try { db.exec('RELEASE document_version_write') } catch { /* 同上 */ }
@@ -1771,6 +1777,7 @@ export function createDocsService(db, dbPath) {
           existing.revision + 1, nowIso(), documentId,
         )
         const restored=getDocumentRow(documentId)
+        this.actions?.dispatch('document_saved',restored)
         db.exec("COMMIT")
         return restored
       }catch(error){db.exec('ROLLBACK');throw error}
@@ -1796,7 +1803,9 @@ export function createDocsService(db, dbPath) {
         id, str(title) || render.title || '未命名文书', '', render.case_id, render.content,
         'render', render.id, '', 'deliverable', `render:${render.id}`, str(batch), timestamp, timestamp,
       )
-      return getDocumentRow(id)
+      const created = getDocumentRow(id)
+      this.actions?.dispatch('document_imported',created)
+      return created
     },
 
     /**
@@ -3161,6 +3170,10 @@ export function apply(ctx, config) {
   const externalEdit = createExternalEditService({ db, docx: docxService, shellOpen: typeof config?.shellOpen === 'function' ? config.shellOpen : null })
   ctx.effect(() => () => externalEdit.close())
   const annotations = createAnnotationsService({ db, docs })
+  docs.actions = createActionsService({ db, docs, annotations, researchRunner: completeTurn,
+    assertOutbound: domain => ctx.connection.assertOutbound(domain) })
+  docs.actions.mount(apiRoute,json)
+  ctx.effect(() => () => docs.actions.close())
   apiRoute('/external-edit/open', ['POST'], async request => json(await externalEdit.openSession(await request.json())))
   apiRoute('/external-edit/status', ['GET', 'HEAD'], async request => json(externalEdit.status(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/external-edit/finish', ['POST'], async request => json(await externalEdit.finish(await request.json())))

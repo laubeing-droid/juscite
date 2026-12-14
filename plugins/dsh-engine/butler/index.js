@@ -229,7 +229,7 @@ function resolveBaseUrl(config) {
  * unconfigured (不冒充空数据), named 502/上游状态 on failure.
  * @returns {Promise<{status: number, body: unknown}>}
  */
-async function providerRead(baseUrl, path, credentials = {}, prefix = PROVIDER_BASE) {
+async function providerRead(baseUrl, path, credentials = {}, prefix = PROVIDER_BASE, method = 'GET') {
   if (baseUrl === '') {
     throw butlerError('提供方回环地址不可用：JUSCITE_RUNTIME_URL 未设置（serve-entry 注入面缺失）', 503)
   }
@@ -239,7 +239,7 @@ async function providerRead(baseUrl, path, credentials = {}, prefix = PROVIDER_B
   let res
   try {
     res = await fetch(`${baseUrl}${prefix}${path}`, {
-      method: 'GET',
+      method,
       headers: {
         accept: 'application/json',
         ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
@@ -402,7 +402,7 @@ function setupRoutes(apiRoute, deps) {
     const settings = await deps.getSettings()
     return json({
       ok: true,
-      scheduler: { dailyTime: settings.dailyTime, enabled: settings.enabled, deadlineWindowDays: settings.deadlineWindowDays, lastRunDate: await deps.lastRunDate(), lastSchedulerError: deps.lastSchedulerError() },
+      scheduler: { dailyTime: settings.dailyTime, enabled: settings.enabled, deadlineWindowDays: settings.deadlineWindowDays, lastRunDate: await deps.lastRunDate(), lastSchedulerError: deps.lastSchedulerError(), lastActionsResumeError: deps.lastActionsResumeError?.() ?? null },
       evidenceStageExclude: settings.evidenceStageExclude,
       lawWatch: settings.lawWatch,
       counts: deps.counts(),
@@ -779,6 +779,11 @@ export function apply(ctx, config) {
 
   const tick = async () => {
     try {
+      const read = await providerRead(resolveBaseUrl(config), '/api/juscite-docs/actions/tick', {}, '/v1/dsh/plugin-api', 'POST')
+      if (read.status !== 200 || read.body?.ok !== true) throw Error('文书动作恢复不可用 HTTP '+read.status)
+      state.lastActionsResumeError = null
+    } catch (error) { state.lastActionsResumeError = error.message }
+    try {
       notifications.refreshTodos()
       const settings = await getSettings()
       if (settings.enabled !== true) return
@@ -826,6 +831,7 @@ export function apply(ctx, config) {
     providerBase: () => resolveBaseUrl(config),
     lastRunDate: () => (state.domain === null ? null : getLastRunDate().catch(() => null)),
     lastSchedulerError: () => state.lastSchedulerError,
+    lastActionsResumeError: () => state.lastActionsResumeError,
     outboxRows: () => (state.domain === null ? [] : outboxRowsDesc()),
     counts: () => (state.domain === null ? { notifications: 0, runs: 0 } : countsSnapshot()),
   }

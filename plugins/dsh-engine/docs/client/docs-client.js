@@ -1,5 +1,6 @@
   import {PdfAssembly} from './pdf-assembly.js'
   import { ApprovalReviewPage } from './approval-review.js'
+  import { ActionsPanel } from './actions-panel.js'
   import { CaseBriefCard } from '../../legal/client/casebrief-card.js'
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
   // P02-W10 A0585：HTML 导入/粘贴净化器（同 owner 源内联；channel 白名单配置 + DOMPurify 3.5.1 固定模块）。
@@ -2192,6 +2193,7 @@
           ? '已打开 .doc 转换的工作副本（原 DOC 来源保留，见 PDF 派生区）'
           : '已打开原 DOCX')
       }); event.target.value = '' } }),
+      h(ActionsPanel,{ key:caseId, libraryId:caseId, api, documents, refresh, open }),
       caseId && h('details', null, h('summary', null, '本案文书操作'),
         documents.filter(row => row.case_id === caseId).map(row => h('label', { key: row.id, style: { display: 'block' } },
           h('input', { type: 'checkbox', checked: batchIds.includes(row.id), disabled: busy, onChange: event => {

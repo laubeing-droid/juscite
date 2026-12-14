@@ -102,6 +102,12 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
       ON doc_annotations(document_id, revision, parser_version, annotation_id)
       WHERE kind = 'structure';
   `)
+  const columns = new Set(db.prepare('PRAGMA table_info(doc_annotations)').all().map(row => row.name))
+  for (const [key,type] of [['analysis_id','TEXT'],['manifest_id','TEXT'],['source_revision','INTEGER']]) {
+    if (!columns.has(key)) db.exec('ALTER TABLE doc_annotations ADD COLUMN '+key+' '+type)
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_analysis ON doc_annotations
+    (analysis_id,manifest_id,document_id,source_revision,page,bbox_json,payload_json) WHERE analysis_id IS NOT NULL`)
 
   const toAnnotation = (row) => ({
     id: row.id,
@@ -175,7 +181,7 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
       throw annotationError('annotation_structure_conflict', `标注 ${annotationId} 属于结构层，普通手工标签不可覆盖`, 409)
     }
     const duplicate = db.prepare(
-      "SELECT id FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user'",
+      "SELECT id FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user' AND analysis_id IS NULL",
     ).get(document.id, revision, annotationId)
     if (duplicate) {
       throw annotationError('annotation_duplicate', `同一版本已存在同 id 用户注 ${annotationId}`, 409)
@@ -222,7 +228,7 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
   const listAnnotations = (documentId, revision) => {
     const { document, revision: revisionNumber } = readable(documentId, revision)
     const users = db.prepare(
-      "SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND kind = 'user' ORDER BY created_at, id",
+      "SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND kind = 'user' AND analysis_id IS NULL ORDER BY created_at, id",
     ).all(document.id, revisionNumber)
     const structuralRows = db.prepare(
       "SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND kind = 'structure' ORDER BY parser_version, created_at, id",
@@ -288,7 +294,7 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
     const annotationId = str(input.annotationId ?? input.annotation_id)
     let row = null
     if (annotationId !== '') {
-      row = db.prepare('SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ?')
+      row = db.prepare('SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND analysis_id IS NULL')
         .get(document.id, revisionNumber, annotationId)
       if (!row && document.attachment_path !== '') {
         // 共享投影：同解析字节（attachment+parser_version）下其他文书登记的结构行。
@@ -394,7 +400,7 @@ export function mountAnnotations(ctx, { db, apiRoute, json, defineTool: define =
       throw annotationError('annotation_revision_readonly', '用户注登记在当前版本；历史版本只读', 409)
     }
     const annotationId = insertAnnotation('user', document, revisionNumber, body)
-    const row = db.prepare("SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user'")
+    const row = db.prepare("SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user' AND analysis_id IS NULL")
       .get(document.id, revisionNumber, annotationId)
     return { ok: true, annotation: toAnnotation(row) }
   }))
@@ -529,7 +535,7 @@ export function createAnnotationsService({ db, docs }) {
   /** 确保目标版本上的 successor 用户注行存在（同注同版不重复建；返回行 id）。 */
   const ensureSuccessor = (document, targetRevision, sourceRow, proposal) => {
     const existing = db.prepare(
-      "SELECT id FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user'",
+      "SELECT id FROM doc_annotations WHERE document_id = ? AND revision = ? AND annotation_id = ? AND kind = 'user' AND analysis_id IS NULL",
     ).get(document.id, targetRevision, sourceRow.annotation_id)
     if (existing) return existing.id
     let payload = {}
@@ -547,7 +553,7 @@ export function createAnnotationsService({ db, docs }) {
 
   const removeSuccessor = successorId => {
     if (!successorId) return
-    db.prepare('DELETE FROM doc_annotations WHERE id = ?').run(successorId)
+    db.prepare('DELETE FROM doc_annotations WHERE id = ? AND analysis_id IS NULL').run(successorId)
   }
 
   /**
@@ -571,9 +577,9 @@ export function createAnnotationsService({ db, docs }) {
     const sourceRows = db.prepare(`
       SELECT d.* FROM doc_annotations d
       JOIN (SELECT annotation_id, MAX(revision) AS max_rev FROM doc_annotations
-            WHERE document_id = ? AND kind = 'user' AND revision < ?
+            WHERE document_id = ? AND kind = 'user' AND analysis_id IS NULL AND revision < ?
             GROUP BY annotation_id) m
-        ON d.document_id = ? AND d.annotation_id = m.annotation_id AND d.revision = m.max_rev AND d.kind = 'user'
+        ON d.document_id = ? AND d.annotation_id = m.annotation_id AND d.revision = m.max_rev AND d.kind = 'user' AND d.analysis_id IS NULL
       ORDER BY d.annotation_id`).all(document.id, targetRevision, document.id)
     let proposed = 0, stale = 0
     const decisions = []
@@ -647,20 +653,20 @@ export function createAnnotationsService({ db, docs }) {
     let successorId = decision.successor_id
     if (!successorId) {
       const row = db.prepare(`
-        SELECT * FROM doc_annotations WHERE document_id = ? AND annotation_id = ? AND kind = 'user'
+        SELECT * FROM doc_annotations WHERE document_id = ? AND annotation_id = ? AND kind = 'user' AND analysis_id IS NULL
         ORDER BY revision DESC LIMIT 1`).get(document.id, annotationId)
       if (!row) throw carryError('annotation_not_found', '源标注不存在，无法批准', 404)
       successorId = ensureSuccessor(document, documentRevision, row, null)
     }
-    const successor = db.prepare("SELECT * FROM doc_annotations WHERE id=?").get(successorId)
+    const successor = db.prepare("SELECT * FROM doc_annotations WHERE id=? AND analysis_id IS NULL").get(successorId)
     if (successor && Number(successor.revision) !== documentRevision) {
-      db.prepare('UPDATE doc_annotations SET revision=? WHERE id=?').run(documentRevision, successorId)
+      db.prepare('UPDATE doc_annotations SET revision=? WHERE id=? AND analysis_id IS NULL').run(documentRevision, successorId)
     }
     if (input?.page !== undefined && successor) {
-      db.prepare('UPDATE doc_annotations SET page=? WHERE id=?').run(Number(input.page), successorId)
+      db.prepare('UPDATE doc_annotations SET page=? WHERE id=? AND analysis_id IS NULL').run(Number(input.page), successorId)
     }
     if (input?.bbox !== undefined && successor) {
-      db.prepare('UPDATE doc_annotations SET bbox_json=? WHERE id=?').run(JSON.stringify(normalizeBbox(input.bbox)), successorId)
+      db.prepare('UPDATE doc_annotations SET bbox_json=? WHERE id=? AND analysis_id IS NULL').run(JSON.stringify(normalizeBbox(input.bbox)), successorId)
     }
     db.prepare('UPDATE doc_annotation_carry SET decision=?, successor_id=?, reviewer=?, reviewed_at=? WHERE id=?')
       .run(outcome, successorId, reviewer, timestamp, decision.id)
@@ -676,7 +682,7 @@ export function createAnnotationsService({ db, docs }) {
     const revision = input?.revision === undefined || input?.revision === null || input?.revision === ''
       ? Number(document.revision) : Number(input.revision)
     const users = db.prepare(`
-      SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND kind = 'user' ORDER BY created_at, id`).all(document.id, revision)
+      SELECT * FROM doc_annotations WHERE document_id = ? AND revision = ? AND kind = 'user' AND analysis_id IS NULL ORDER BY created_at, id`).all(document.id, revision)
     const stateByAnnotation = new Map()
     for (const row of db.prepare('SELECT * FROM doc_annotation_carry WHERE document_id = ? ORDER BY created_at, id').all(document.id)) {
       stateByAnnotation.set(row.annotation_id, row)
@@ -695,7 +701,7 @@ export function createAnnotationsService({ db, docs }) {
     for (const row of db.prepare("SELECT * FROM doc_annotation_carry WHERE document_id = ? AND target_revision = ? AND decision IN ('auto','stale')")
       .all(document.id, Number(document.revision))) {
       if (atTarget.has(row.annotation_id)) continue
-      const source = db.prepare("SELECT * FROM doc_annotations WHERE document_id = ? AND annotation_id = ? AND kind = 'user' ORDER BY revision DESC LIMIT 1")
+      const source = db.prepare("SELECT * FROM doc_annotations WHERE document_id = ? AND annotation_id = ? AND kind = 'user' AND analysis_id IS NULL ORDER BY revision DESC LIMIT 1")
         .get(document.id, row.annotation_id)
       items.push({ ...(source ? toAnnotation(source) : { id: `carry-${row.id}`, document_id: document.id, revision: source ? Number(source.revision) : row.from_revision,
         annotation_id: row.annotation_id, kind: 'user', page: 1, bbox: null, parser_version: '', payload: {}, created_at: row.created_at }),
@@ -710,5 +716,27 @@ export function createAnnotationsService({ db, docs }) {
     }
   }
 
-  return { carryVersion, propose, humanAnnotations }
+  // Caller holds one savepoint for committed rows and the run receipt.
+  const importFromAnalysis = (rows, manifest) => {
+    const insert = db.prepare(`INSERT INTO doc_annotations
+      (id,document_id,revision,annotation_id,kind,page,bbox_json,payload_json,created_at,analysis_id,manifest_id,source_revision)
+      VALUES(?,?,?,?,'user',?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
+    let inserted = 0
+    for (const row of rows) {
+      if (row.error) continue
+      const document = readable(row.documentId)
+      if (!manifest.documents.some(doc => doc.id === document.id && doc.revision === row.revision) ||
+        document.revision !== row.revision || document.case_id !== manifest.libraryId) throw carryError('scope_changed','文书已变化',409)
+      const id = 'analysis-'+randomUUID()
+      inserted += insert.run(id, document.id, row.revision, id, row.page, JSON.stringify(row.bbox),
+        JSON.stringify({label:row.label,text:row.text}), new Date().toISOString(),
+        manifest.analysisId, manifest.manifestId, row.revision).changes
+    }
+    return inserted
+  }
+  const analysisAnnotations = (manifest, visible) => manifest.documents.flatMap(doc =>
+    visible.get(doc.id) !== doc.revision ? [] : db.prepare(`SELECT * FROM doc_annotations
+      WHERE analysis_id=? AND manifest_id=? AND source_revision=? AND document_id=? AND revision=? ORDER BY page,id`)
+      .all(manifest.analysisId,manifest.manifestId,doc.revision,doc.id,doc.revision).map(toAnnotation))
+  return { carryVersion, propose, humanAnnotations, importFromAnalysis, analysisAnnotations }
 }

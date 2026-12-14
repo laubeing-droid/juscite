@@ -9935,3 +9935,377 @@ section('P13-W177','可视化环境检查、字体抽检与时间轴降级',asyn
   await browserUI(rig)
   }finally{restore();await rig.close()}
 })
+
+section('P13-W151','文书动作、会话外任务和限域标注',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {sendJson}=await import('../runtime/dist/server/http-server.js')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {join}=await import('node:path')
+  const {createRequire}=await import('node:module')
+  const {readFileSync,existsSync,readdirSync}=await import('node:fs')
+  let browser,caseId,down=false,denied=false,principal='member',failOnce=true
+  const calls=[], sse=new Map(), interrupts=[],messages=[],outbounds=[]
+  let mcpCalls=0
+  const rig=await absorbRig({plugins:['docs','butler','workspace','cases','knowledge'],domain:'docs',
+    assertOutbound:domain=>outbounds.push(domain),
+    async extra(req,res,url) {
+      const path=url.pathname
+      const reply=(data,status=200)=>{sendJson(res,status,data);return true}
+      const read=async()=>{const parts=[];for await(const part of req)parts.push(part);return JSON.parse(Buffer.concat(parts))}
+      if (down && path.endsWith('/diagnostics/health')) return reply({status:'down'},503)
+      if (path.endsWith('/team/prefs')) return reply({ok:true,organizationId:'team',principalId:principal})
+      if (process.env.JUSCITE_TEAM_MODE==='1' && path.endsWith('/access/check')) return reply({allowed:!denied,caseId})
+      if (path==='/v1/runtime/mcp/catalog') return reply({tools:[{toolId:'mock/labels',serverId:'mock',transport:'stdio'}]})
+      if (path==='/v1/runtime/mcp/call') {
+        const {toolId,arguments:{manifest}}=await read()
+        mcpCalls++
+        const doc=manifest.documents[0]
+        return reply({toolId,result:{structuredContent:{annotated_docs:{[doc.id]:{revision:doc.revision,
+          doc_labels:[],labelled_text:[{annotationLabel:'a',rawText:doc.content,page:1}]}}}}})
+      }
+      if (path==='/v1/threads/bound') return reply({id:'bound',caseId,turns:messages})
+      if (path==='/v1/threads/wrong') return reply({id:'wrong',caseId:'elsewhere',turns:[]})
+      if (path==='/v1/threads') return reply({id:'side-'+(calls.length+1)})
+      const [,threadId,op]=path.match(/^\/v1\/threads\/(side-\d+)\/(.*)$/)||[]
+      if (!op) return false
+      if (op==='turns') {
+        const body=await read(),turnId='t-'+threadId
+        calls.push(body)
+        sse.set(threadId,{body,turnId})
+        return reply({turnId})
+      }
+      if (op.endsWith('interrupt')) {interrupts.push([threadId,op,await read()]);return reply({ok:true})}
+      if (op==='events') {
+        const {body,turnId}=sse.get(threadId)
+        let seq=0
+        res.writeHead(200,{'Content-Type':'text/event-stream'})
+        const emit=(kind,data)=>res.write('data: '+JSON.stringify({threadId,turnId,seq:++seq,kind,data})+'\n\n')
+        if (body.toolPolicy!=='none') {
+          emit('item_created',{item:{kind:'tool_call',callId:'k',arguments:{items:['合成']}}})
+          const isError=failOnce && body.prompt.startsWith('角色：失败')
+          if(isError)failOnce=false
+          emit('tool_call_finished',{callId:'k',toolName:'evidence_list',item:{output:'合成工具回执',isError}})
+        }
+        if(body.prompt.startsWith('角色：取消')) {emit('approval_requested',{id:'pending'});return true}
+        emit('assistant_text_delta',{item:{id:'text',text:'合成结果'}})
+        emit('turn_completed',{});res.end()
+        return true
+      }
+      return false
+    }})
+  const teamMode=process.env.JUSCITE_TEAM_MODE
+  let db
+  try{
+    const repoPath=process.env.JUSCITE_BUILD_REPO||rig.repo
+    assert.deepEqual(readFileSync(join(repoPath,'plugins/dsh-engine/docs/upstream/juscite/pi-adapter.js')),
+      readFileSync(join(repoPath,'plugins/dsh-engine/workspace/research/pi-adapter.js')))
+    const create=async(title,content='合成材料',libraryId='')=>
+      (await rig.api('/documents/create',{title,content,caseId:libraryId})).document
+    const update=(doc,content)=>rig.api('/documents/update',{id:doc.id,expected_revision:doc.revision,content})
+    const act=(path,input={},libraryId='')=>rig.api('/'+path,{libraryId,...input})
+    const state=(libraryId='')=>act('actions/state',{},libraryId)
+    const until=async fn=>{
+      for(let i=0;i<200;i++){const value=await fn();if(value)return value;await new Promise(r=>setTimeout(r,50))}
+      throw Error('文书动作等待超时')
+    }
+    const batch=async(id,condition=b=>b.status!=='running',library='')=>until(async()=>{
+      const b=(await state(library)).batches.find(b=>b.id===id || b.action.id===id)
+      return b && condition(b) && b
+    })
+    const reject=async(path,input)=>assert.notEqual((await rig.request('/'+path,{libraryId:'',...input})).status,200)
+    const define=(name,event,opts={})=>act('actions/define',{name,event,instructions:'整理材料',enabled:true,confirmAutomatic:true,confirmPi:true,...opts})
+    const imported=await define('限入库','document_imported')
+    const d1=await create('甲')
+    const first=await batch(imported.id)
+    assert.equal(first.status,'completed')
+    assert.equal(calls.length,1)
+    assert.equal(calls[0].toolPolicy,'none')
+    const clone=await act('actions/define',{name:'独立副本',cloneId:imported.id})
+    assert.equal(clone.enabled,false)
+    assert.notEqual(clone.id,imported.id)
+    await define('停用','document_imported',{id:imported.id,version:imported.version,enabled:false})
+    assert.equal((await state()).actions.find(a=>a.id===clone.id).version,1)
+    const saved=await define('保存','document_saved')
+    const changed=(await update(d1,'合成甲二版')).document
+    const saveRun=await batch(saved.id)
+    assert.equal(saveRun.items[0].sourceRevision,2)
+    const repeat={eventId:saveRun.eventId,actionId:saved.id,documentIds:[d1.id],confirmPi:true}
+    const same=await Promise.all([act('actions/run',repeat),act('actions/run',repeat)])
+    assert.deepEqual(same.map(b=>b.id),[saveRun.id,saveRun.id])
+    const latest=(await update(changed,'合成甲三版')).document
+    const savedAgain=await batch(saved.id,b=>b.items[0].sourceRevision===3 && b.status==='completed')
+    assert.notEqual(savedAgain.id,saveRun.id)
+    const d2=await create('乙'),d3=await create('空内容','')
+    assert.equal(calls.length,3)
+    assert.equal((await state()).batches.length,3)
+    const manual=await define('静默手动','manual')
+    const request={actionId:manual.id,documentIds:[latest.id,d2.id,d3.id],confirmPi:true,eventId:'m1'}
+    const started=await act('actions/run',request)
+    const done=await batch(started.id)
+    assert.deepEqual(done.items.map(i=>i.status),['completed','completed','failed'])
+    assert.equal(done.status,'partial')
+    assert.equal(done.items[2].attempts[0].error,'missing_task_content')
+    const overlap=await act('actions/run',{...request,documentIds:[d1.id]})
+    assert.equal(overlap.items[0].status,'skipped')
+    const extraction=await define('抽取','manual',{task:'extract'})
+    const judgment=await create('合成判决','合成市人民法院\n民事判决书\n本院认为本案仅为演示。\n判决如下：\n驳回请求。')
+    const partial=await batch((await act('actions/run',{actionId:extraction.id,eventId:'x',documentIds:[judgment.id]})).id)
+    assert.notEqual(partial.status,'completed')
+    assert.ok(partial.items[0].attempts[0].missing.length)
+    await reject('actions/define',{event:'manual',name:'外发',confirmPi:true,toolScope:['mcp_call'],instructions:'外发'})
+    await reject('actions/define',{event:'document_saved',enabled:true,name:'默认拒绝',instructions:'审查'})
+    down=true
+    assert.equal((await rig.request('/actions/run',{...request,libraryId:''})).body.code,'runner_unavailable')
+    down=false
+    console.log('PASS import/save/manual dedup, version, clone, missing task, extract, denied tools and runner')
+    caseId=(await rig.api('/cases',{title:'合成目标案'},'cases')).id
+    const boundDoc=await create('限定文书','合成范围',caseId)
+    await reject('actions/run',{...request,documentIds:[boundDoc.id]})
+    const bind={name:'业务帖',instructions:'按消息复核',event:'thread_message',enabled:true,
+      confirmAutomatic:true,confirmPi:true,documentIds:[boundDoc.id],libraryId:caseId}
+    await reject('actions/define',{...bind,threadId:'wrong'})
+    const action=await act('actions/define',{...bind,threadId:'bound'})
+    messages.push({threadId:'bound',status:'completed',items:[{kind:'user_message',id:'u1',text:'新帖'}]})
+    await act('actions/tick')
+    await batch(action.id,b=>b.status==='completed',caseId)
+    await act('actions/tick')
+    assert.equal((await state(caseId)).batches.length,1)
+    assert.ok(calls.at(-1).prompt.includes('新帖'))
+    messages.push({threadId:'bound',status:'completed',items:[{kind:'user_message',id:'u2',text:'后续'}]})
+    await act('actions/tick')
+    await batch(action.id,b=>b.eventId==='bound:u2'&&b.status==='completed',caseId)
+    assert.equal((await state(caseId)).batches.length,2)
+    console.log('PASS bound thread, new message, repeated tick, foreign case denial')
+    const agent=await define('三个角色','manual',{toolScope:['evidence_list'],roles:['起草','失败','取消']})
+    const targets=['起草','失败','取消'].map((role,i)=>({role,documentId:i===1?d2.id:d1.id}))
+    const jobs=await act('actions/run',{...request,documentIds:[d1.id,d2.id],eventId:'roles',actionId:agent.id,targets})
+    const running=await batch(jobs.id,b=>b.items.find(i=>i.role==='取消').attempts[0]?.tools.length)
+    assert.equal(running.status,'running')
+    assert.deepEqual(calls.at(-1).toolPolicy,{allow:['evidence_list']})
+    const cmd=role=>({batchId:jobs.id,itemId:running.items.find(i=>i.role===role).id,confirmPi:true})
+    await act('actions/cancel',cmd('取消'))
+    const stopped=await batch(jobs.id)
+    assert.equal(stopped.status,'partial')
+    assert.equal(interrupts.length,1)
+    assert.equal(interrupts[0][2].reason,'user-stop')
+    for(const item of stopped.items){
+      const attempt=item.attempts[0]
+      assert.ok(attempt.turnId && attempt.threadId && attempt.runId)
+      assert.equal(attempt.tools[0].output,'合成工具回执')
+      assert.equal(item.status,({起草:'completed',失败:'failed',取消:'cancelled'})[item.role])
+    }
+    const success=stopped.items[0].attempts[0]
+    assert.equal((await act('actions/read',{documentId:success.reportDocId,revision:success.reportRevision})).content,'合成结果')
+    await reject('actions/retry',cmd('起草'))
+    await reject('actions/retry',cmd('取消'))
+    await update(d2,'已修改乙')
+    await define('角色新版','manual',{id:agent.id,version:agent.version,instructions:'新版本不得影响已冻结批次'})
+    await act('actions/retry',cmd('失败'))
+    const retried=await batch(jobs.id)
+    assert.ok(!calls.at(-1).prompt.includes('已修改乙'))
+    assert.ok(!calls.at(-1).prompt.includes('新版本不得影响已冻结批次'))
+    assert.equal(retried.items.find(i=>i.role==='失败').attempts.length,2)
+    assert.equal(retried.items[0].attempts.length,1)
+    console.log('PASS 2 docs/3 roles: pending approval, real interrupt, receipt, frozen retry, report')
+    const docA=await create('分析甲','文本第一页\f页二')
+    const docB=await create('分析乙','乙材')
+    const analyzerInput={name:'合成分析器',labels:[{id:'a',text:'审查'}]}
+    const manualAnalyzer=await act('analyzer/register',analyzerInput)
+    const analysisInput={analyzerId:manualAnalyzer.id,documentIds:[docA.id,docB.id]}
+    const manifest=await act('analyzer/run',analysisInput)
+    const {analysisId}=manifest
+    const pkg=await act('analyzer/export',{analysisId})
+    assert.equal(pkg.documents.length,2)
+    assert.equal(pkg.documents[0].content,docA.content)
+    assert.equal(pkg.documents[0].pages,2)
+    const a={page:2,text:'页二',documentId:docA.id,revision:1,labelId:'a'}
+    const b={...a,page:1,documentId:docB.id,text:'乙材'}
+    const rows=[a,b,{...a,documentId:d1.id},{...b,revision:0}]
+    const preview=()=>act('analyzer/preview',{analysisId,result:{annotations:rows}})
+    const p=await preview()
+    assert.deepEqual(p.rows.map(r=>r.error||null),[null,null,'outside_manifest','stale_revision'])
+    assert.equal(p.annotations.length,0)
+    assert.equal(p.status,'awaiting_import')
+    await reject('analyzer/confirm',{analysisId,previewId:'forged'})
+    const confirm=p=>act('analyzer/confirm',{analysisId,previewId:p.previewId})
+    const receipt=await confirm(p)
+    assert.equal(receipt.status,'partial')
+    assert.equal(receipt.inserted,2)
+    assert.equal(receipt.annotations[0].page,2)
+    assert.equal(receipt.annotations[0].payload.label.text,'审查')
+    assert.equal((await confirm(await preview())).inserted,0)
+    assert.equal((await act('analyzer/export',{analysisId})).annotations.length,2)
+    assert.deepEqual((await rig.api('/annotations/list?documentId='+docA.id)).items,[])
+    assert.deepEqual((await rig.api('/annotations/decisions?documentId='+docA.id)).items,[])
+    const side=await act('analyzer/run',analysisInput)
+    assert.equal(side.annotations.length,0)
+    const pending=await act('analyzer/preview',{analysisId:side.analysisId,result:{annotations:[a,b]}})
+    await update(docB,'乙材二版')
+    const carry = await rig.api('/annotations/carry',{documentId:docB.id})
+    assert.equal(carry.carried,0)
+    await reject('annotations/propose',{documentId:docB.id,annotationId:receipt.annotations[1].annotation_id,action:'approve'})
+    const safe=await act('analyzer/confirm',{analysisId:side.analysisId,previewId:pending.previewId})
+    assert.equal(safe.inserted,1)
+    assert.equal(safe.errors[0].error,'stale_revision')
+    assert.equal((await act('analyzer/cancel',{analysisId:side.analysisId})).status,'withdrawn')
+    assert.equal((await act('analyzer/export',{analysisId})).annotations.length,1)
+    await reject('analyzer/preview',{analysisId:side.analysisId,result:{annotations:[a]}})
+    const out=await act('analyzer/run',{...analysisInput,wholeLibrary:true})
+    assert.ok(out.documents.length>=3)
+    assert.ok(!out.documents.some(d=>d.id===boundDoc.id))
+    assert.equal((await act('analyzer/cancel',{analysisId:out.analysisId})).status,'cancelled')
+    const ext=await act('analyzer/register',{...analyzerInput,toolId:'mock/labels'})
+    const external={analyzerId:ext.id,version:ext.version,documentIds:[docA.id]}
+    await reject('analyzer/run',external)
+    assert.equal(mcpCalls,0)
+    const viaMcp=await act('analyzer/run',{...external,confirmExternal:true})
+    assert.equal(mcpCalls,1)
+    assert.deepEqual(outbounds.filter(domain=>domain==='mcp:mock:stdio'),['mcp:mock:stdio'])
+    assert.equal(viaMcp.rows[0].text,docA.content)
+    assert.equal(viaMcp.annotations.length,0)
+    const converted=await act('analyzer/confirm',{analysisId:viaMcp.analysisId,previewId:viaMcp.previewId})
+    assert.equal(converted.status,'completed')
+    assert.equal(converted.inserted,1)
+    const analysisAction=await define('人工分析','manual',{task:'analysis',analyzerId:manualAnalyzer.id})
+    const waiting=await batch((await act('actions/run',{actionId:analysisAction.id,documentIds:[docA.id],eventId:'e'})).id)
+    assert.equal(waiting.status,'awaiting_import')
+    await act('analyzer/cancel',{analysisId:waiting.items[0].attempts[0].analysisId})
+    assert.equal((await batch(waiting.id)).status,'cancelled')
+    assert.equal((await act('actions/read',{documentId:docA.id,revision:1})).content,docA.content)
+    console.log('PASS 2 valid+scope+stale, replay, privacy, version race, manual/MCP previews and withdrawal')
+    const teamCall=async(path,input)=>{
+      const route=rig.host.connectionFetchResolve('/api/juscite-docs/'+path)
+      const response=await route.fetch(new Request(rig.base+'/api/juscite-docs/'+path,
+        {method:'POST',headers:{cookie:'synthetic=member','content-type':'application/json'},body:JSON.stringify({libraryId:caseId,...input})}))
+      return {status:response.status,data:await response.json()}
+    }
+    process.env.JUSCITE_TEAM_MODE='1'
+    try{
+      const teamAnalyzer=await teamCall('analyzer/register',analyzerInput)
+      assert.equal(teamAnalyzer.status,200)
+      const teamRun=(await teamCall('analyzer/run',{analyzerId:teamAnalyzer.data.id,documentIds:[boundDoc.id]})).data
+      assert.equal(teamRun.documents.length,1)
+      assert.equal((await teamCall('actions/define',{...bind,threadId:'bound'})).status,403)
+      denied=true
+      assert.equal((await teamCall('analyzer/export',{analysisId:teamRun.analysisId})).status,403)
+      assert.equal((await rig.api('/actions/tick',{})).skipped,'login_required')
+      denied=false;principal='another'
+      assert.equal((await teamCall('analyzer/export',{analysisId:teamRun.analysisId})).status,404)
+      assert.equal((await teamCall('actions/state',{})).data.analyses.length,0)
+      await reject('actions/state',{libraryId:caseId,principalId:'member'})
+      console.log('PASS no identity, revoked rights, different owner, background denied')
+    }finally{ if(teamMode===undefined)delete process.env.JUSCITE_TEAM_MODE;else process.env.JUSCITE_TEAM_MODE=teamMode }
+    db=new DatabaseSync(process.env.JUSCITE_DOCS_DB)
+    const record=db.prepare('SELECT data FROM doc_action_batches WHERE id=?').get(done.id)
+    const interrupted=JSON.parse(record.data)
+    interrupted.status='running'
+    interrupted.items[1].status='running'
+    interrupted.items[1].attempts=[]
+    db.prepare("UPDATE doc_action_batches SET data=?,status='running' WHERE id=?").run(JSON.stringify(interrupted),done.id)
+    db.close();db=null
+    const before=calls.length
+    down=true
+    await act('actions/tick')
+    assert.equal((await state()).batches.find(b=>b.id===done.id).items[1].status,'running')
+    assert.equal(calls.length,before)
+    down=false
+    {
+const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{activeThreadId:'thread-media',attachTranscript:async(...args)=>{window.attached=args},onNavigateApplication:(p,v)=>{window.clicked=[p,v];return true}}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   browser=await chromium.launch({headless:true,executablePath})
+
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(row=>row.plugin==='@juscite/dsh-workspace')
+       if(rows.length)for(const [name,path] of [['docs','index.js'],['knowledge','knowledge-client.js']]){
+         rows.push({plugin:'@juscite/dsh-'+name,file:join(rig.repo,'plugins/dsh-engine',name,'client',path)})
+       }
+       return rows.map(row=>({plugin:row.plugin,code:readFileSync(row.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         if(id==='docs-writing'){
+           await page.getByText('文书动作与分析',{exact:true}).click()
+           const panel=page.locator('[data-document-actions]')
+           await panel.getByText('角色新版 · V2',{exact:false}).first().waitFor()
+           await panel.getByText('登记分析器（无公网回调）',{exact:true}).waitFor()
+         }
+         console.log('UI OPEN',id)
+
+       }
+     }
+     const first=await launch(3)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(3),first)
+     await legacy()
+
+     assert.deepEqual(errors,[])
+     await browser.close();browser=null
+    }
+    await act('actions/tick')
+    const resumed=await batch(done.id)
+    assert.equal(resumed.items[1].status,'completed')
+    assert.equal(resumed.items[0].attempts[0].runId,done.items[0].attempts[0].runId)
+    assert.equal(calls.length,before+1)
+    const after=await batch(jobs.id)
+    assert.equal(after.items[0].attempts[0].reportDocId,success.reportDocId)
+    assert.equal((await act('analyzer/export',{analysisId})).annotations.length,1)
+    await rig.api('/documents/delete',{id:docA.id})
+    assert.deepEqual((await act('analyzer/export',{analysisId})).annotations,[])
+    console.log('PASS restart, active item only, journal retained, deleted source excluded')
+  } finally {
+    if(teamMode===undefined)delete process.env.JUSCITE_TEAM_MODE
+    else process.env.JUSCITE_TEAM_MODE=teamMode
+    db?.close();await browser?.close();await rig.close()
+  }
+})
