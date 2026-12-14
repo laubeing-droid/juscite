@@ -34,6 +34,9 @@ export interface StartTurnParams extends StructuredRequest {
    * toolId 白名单；形状在此门校验（非空 string 数组），排队/重开按持久化
    * JSON 还原同一 allow，不接受扩大。 */
   toolPolicy?: 'none' | { allow: string[] };
+  /** P10-W04（A1050）：闭集仅 'none'——严格分析回合跳过记忆召回；校验门
+   * 闭集外值具名 400，持久化/排队重放/重启恢复照 toolPolicy 四点平移。 */
+  memoryPolicy?: 'none';
   displayText?: string;
   model?: string;
   /** A9 计划模式: per-turn mode override ('agent' | 'plan') - overrides the
@@ -145,6 +148,11 @@ export class TurnManager {
         allow.every((id) => typeof id === 'string' && id.trim() !== '' && !/\s/.test(id));
       if (!valid) throw new RuntimeApiError('validation_error', 'unsupported toolPolicy', 400);
     }
+    // P10-W04（A1050）：memoryPolicy 是闭集 {'none'}；闭集外值照 toolPolicy
+    // 同一报错样式具名 400，不静默忽略。
+    if (params.memoryPolicy !== undefined && params.memoryPolicy !== 'none') {
+      throw new RuntimeApiError('validation_error', 'unsupported memoryPolicy', 400);
+    }
     if (params.background !== undefined && typeof params.background !== 'boolean') {
       throw new RuntimeApiError('validation_error', 'background must be a boolean', 400);
     }
@@ -212,6 +220,7 @@ export class TurnManager {
         text: params.prompt,
         displayText: params.displayText ?? params.prompt,
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
+        ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
         ...(budget ? { budget } : {}),
         ...(params.background === true ? { background: true } : {}),
         // #101: quote blocks persist on the item (single truth - what the
@@ -293,6 +302,7 @@ export class TurnManager {
       || !isDeepStrictEqual((normalizedQuotes?.ok ? normalizedQuotes.refs : []), item.quoted ?? [])
       || !isDeepStrictEqual(structuredRequest(params), turn.structured_request ? JSON.parse(turn.structured_request) : {})
       || !isDeepStrictEqual(params.toolPolicy, item.toolPolicy)
+      || !isDeepStrictEqual(params.memoryPolicy, item.memoryPolicy)
       || !isDeepStrictEqual(params.budget, item.budget)
       || (params.background === true) !== (item.background === true)
       || digest !== item.inlineRequestDigest
@@ -351,6 +361,7 @@ export class TurnManager {
           ...structured,
           prompt: userItem.text ?? '',
           ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
+          ...(userItem.memoryPolicy ? { memoryPolicy: userItem.memoryPolicy } : {}),
           ...(userItem.budget ? { budget: userItem.budget } : {}),
           ...(userItem.background === true ? { background: true } : {}),
           ...(userItem.displayText ? { displayText: userItem.displayText } : {}),
@@ -558,6 +569,7 @@ export class TurnManager {
         ...(params.delegated ? { delegated: params.delegated } : {}),
         ...(params.budget ? { budget: params.budget } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
+        ...(params.memoryPolicy ? { memoryPolicy: params.memoryPolicy } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,
         // A9 计划模式: the effective mode (per-turn override, else thread) +
         // the reserved plan context ride the delegate so the kernel prompt

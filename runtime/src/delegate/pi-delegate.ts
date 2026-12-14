@@ -1100,9 +1100,11 @@ export class PiDelegate implements TurnDelegate {
       }
       if (aborted()) return;
     }
-    // C1 记忆注入（fail-open 同姿态）
+    // C1 记忆注入（fail-open 同姿态）。P10-W04（A1050）：memoryPolicy:'none'
+    // 的严格分析回合整体跳过召回（memoryResolution 保持 undefined 路径），
+    // 其余回合原行为不变——记忆跳过仅此一处，不建第二模型客户端。
     let memoryResolution: MemoryTurnResolution | null = null;
-    if (!input.delegated && this.opts.memory) {
+    if (!input.delegated && this.opts.memory && input.memoryPolicy !== 'none') {
       try {
         if (!aborted()) {
           memoryResolution = await this.opts.memory.resolveTurn({

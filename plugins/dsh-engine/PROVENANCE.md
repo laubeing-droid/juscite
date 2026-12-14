@@ -4158,3 +4158,11 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 
 - A0380 对照 case-ref src-tauri/src/yuandian/{artifact_binding,deep_dive,full_report,orchestrator,risk_assessment}.rs 的主体绑定、查询覆盖和阶段区分。上游 PolyForm Noncommercial 1.0.0，未复制源码、模板、商标或模型接入实现。报告结构、中文提示、索引与界面在本项目独立实现。
 - A0961 参照 doc-worker 1.3.7 的 aiAssistant.conversation.router.js、generatedResultLifecycle.js 与 shared 状态语义，doc-heuristics 0.3.24 out/main/index.js 的展示方式。未确认复制授权，不分发原文。沿现 cases 与 docs 的权限、版本和审计，不引入第三方依赖。
+
+## P10-W04 · 案件隔离分析链（材料快照/无记忆无工具回合/只读工具闭集/注入标记/出站网关缝）
+
+- A0601（上下文注入扫描与数据投影标记）：来源仓库 juscite-doc-heuristics-261205-v0.3.24（无许可文件，未授予复制权；照搬须自有授权或另获授权）out/main/index.js:32267 的注入扫描/包裹文本与 flag 元数据语义。改了什么：按现 cases 材料上下文投影改写——cases/analysis.js 追加纯函数 scanInjection（只返回 UTF-16 命中区间与规则名，五种句式闭集）与 flagForContext（命中页/规则/位置附到快照材料条目并标 sourceContent=data）；材料永不因命中变系统指令，无实际权重排序时不显示已降排名，普通引用不误报。原文件未复制。
+- A1050（案件隔离守卫）：realpath/归属比较思路按现 caseId 落本案；现材料库/会话/归档保持唯一。cases/selected-materials.js（new，本包独占文件）createSelectedMaterials({store,readCase}) 与 assemble：逐件 store.get 核对行内 caseId（跨案具名 material_cross_case 403）、全文只认已登记 getText（缺件具名列出，不抓别案补空）、路径类资源 realpath 包含关系必须落在该案证据根目录内（junction/符号链接越界即拒）、超 300000 字符按码点分批（各批保存完整来源与范围覆盖，无空洞）。
+- diligence（Apache-2.0，本地 20261206_克隆）：只引用其 SKILL.md 的案件工作区/跨案保密思路，未复制任何文件。
+- K0056（出站网关文字，并入实现）：legal/index.js 追加 mountSearchPrivacyReviewer——把 legal/search-privacy.js 的 registerPrivacyReviewer 生产缝接到 workspace 唯一脱敏规则库（GET /privacy/rules，独立公共 rules CLI 所有；不重造第二规则库），对本次实际载荷做 rules-only 确定性匹配并绑定 payloadRevision；规则链未配置/否决时具名 blocked，模型零外发。P10-W02 的 Pi onPayload per-request 化名映射归后包（主审改口）。
+- 本包未新增第三方依赖与随包资产；改动的原文件一律不加文件头声明（集中令）。

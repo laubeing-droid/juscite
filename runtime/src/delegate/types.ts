@@ -34,6 +34,9 @@ export interface DelegateTurnInput extends StructuredCall {
   /** P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
    * toolId 白名单（委托侧与现权限上限/Skill 范围求交后只保留 allow 成员）。 */
   toolPolicy?: 'none' | { allow: string[] };
+  /** P10-W04（A1050）：闭集仅 'none'——本回合跳过记忆召回（C1 注入通道
+   * 唯一跳过点），其余回合原行为不变。 */
+  memoryPolicy?: 'none';
   /** A9: the renderer-advertised reserved plan context (turn gui_plan row) -
    * with it, create_plan writes only the reserved path; its presence also
    * activates the plan-mode instruction like the original guiPlan context. */

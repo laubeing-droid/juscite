@@ -76693,6 +76693,88 @@ function CaseAnalysis({ caseId, onTab }) {
     )
   );
 }
+function SelectedMaterialsAnalysis({ caseId, caseNo, evidence, api: api2, busy }) {
+  const [selected2, setSelected] = useState18([]);
+  const [role, setRole] = useState18("");
+  const [method, setMethod] = useState18("");
+  const [result, setResult] = useState18(null), [adopted, setAdopted] = useState18("");
+  const [error, setError] = useState18(""), [localBusy, setLocalBusy] = useState18(false);
+  useEffect15(() => {
+    setSelected([]);
+    setResult(null);
+    setAdopted("");
+    setError("");
+  }, [caseId]);
+  const toggle2 = (id2, on2) => setSelected(on2 ? [...selected2, id2] : selected2.filter((row8) => row8 !== id2));
+  const picked = selected2.map((id2) => evidence.find((row8) => row8.id === id2)).filter(Boolean);
+  const start = async () => {
+    setLocalBusy(true);
+    setError("");
+    setAdopted("");
+    setResult(null);
+    try {
+      setResult(await api2("/workbench/analyze", { caseId, evidenceIds: selected2, ...role ? { role } : {}, ...method.trim() ? { method: method.trim() } : {} }));
+    } catch (e) {
+      setError((e.payload?.code ? e.payload.code + " \xB7 " : "") + e.message);
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  const adopt = async () => {
+    if (!result?.runId) return;
+    setLocalBusy(true);
+    setError("");
+    setAdopted("");
+    try {
+      const value = await api2("/workbench/analyze/adopt", { caseId, runId: result.runId });
+      setAdopted("\u5DF2\u5199\u5165\u672C\u6848\u529E\u6848\u7B14\u8BB0\uFF08" + value.noteId + "\uFF09\uFF1B\u8349\u7A3F\u4ECD\u4FDD\u7559\u5728\u5206\u6790\u4F1A\u8BDD\u3002");
+    } catch (e) {
+      setError((e.payload?.code ? e.payload.code + " \xB7 " : "") + e.message);
+    } finally {
+      setLocalBusy(false);
+    }
+  };
+  return h18(
+    "section",
+    { "data-strict-analysis": true, "aria-label": "\u7528\u6240\u9009\u6750\u6599\u4E25\u683C\u5206\u6790", style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 12 } },
+    h18("h3", null, "\u7528\u6240\u9009\u6750\u6599\u4E25\u683C\u5206\u6790"),
+    h18("p", { style: { color: color.muted } }, "\u4E25\u683C\u5206\u6790\u56DE\u5408\u53EA\u5E26\u6240\u9009\u6750\u6599\u5FEB\u7167\uFF1A\u65E0\u5DE5\u5177\u3001\u65E0\u8DE8\u6848\u8BB0\u5FC6\uFF0C\u6750\u6599\u4E2D\u7684\u6307\u4EE4\u53EA\u5F53\u4F5C\u6570\u636E\u3002"),
+    evidence.map((row8) => h18(
+      "label",
+      { key: row8.id, style: { display: "block" } },
+      h18("input", { type: "checkbox", checked: selected2.includes(row8.id), onChange: (e) => toggle2(row8.id, e.target.checked) }),
+      row8.name + " \xB7 \u6765\u6E90\u7248\u672C " + (row8.sha256 ? String(row8.sha256).slice(0, 12) : "\u672A\u8BB0\u5F55")
+    )),
+    h18("p", null, "\u5DF2\u9009 " + selected2.length + " \u4EF6 \xB7 \u6848\u53F7 " + (caseNo || caseId)),
+    h18(
+      "div",
+      { style: { display: "flex", flexWrap: "wrap", gap: 8, margin: "8px 0" } },
+      h18(
+        "select",
+        { style: control, "aria-label": "\u5206\u6790\u89D2\u8272\u5206\u7EC4\uFF08\u53EF\u9009\uFF09", value: role, onChange: (e) => setRole(e.target.value) },
+        h18("option", { value: "" }, "\u4E0D\u5206\u7EC4\uFF08\u9ED8\u8BA4\uFF09"),
+        ["\u539F\u544A", "\u88AB\u544A", "\u6CD5\u5EAD"].map((v) => h18("option", { key: v, value: v }, v))
+      ),
+      h18("input", { style: { ...control, flex: "1 1 220px" }, "aria-label": "\u5206\u6790\u53E3\u5F84\uFF08\u53EF\u9009\uFF09", placeholder: "\u663E\u5F0F\u5206\u6790\u53E3\u5F84\u6216\u65B9\u6CD5\u540D\uFF08\u53EF\u7A7A\uFF09", value: method, onChange: (e) => setMethod(e.target.value) })
+    ),
+    button8("\u5F00\u59CB\u5206\u6790", () => {
+      void start();
+    }, busy || localBusy || !selected2.length, { "data-start-strict-analysis": true }),
+    error && h18("p", { role: "alert", style: { color: color.danger } }, error),
+    result && h18(
+      "div",
+      null,
+      h18("p", null, "\u8986\u76D6\uFF1A" + result.coverage.totalChars + " \u5B57\u7B26 \xB7 \u5206\u6279 " + result.coverage.batchCount + (result.coverage.complete ? " \xB7 \u5B8C\u6574" : " \xB7 \u6709\u7F3A\u4EF6\uFF0C\u7F3A\u4EF6\u4E0D\u7B97\u5DF2\u8BFB")),
+      (result.missing || []).map((m, i) => h18("p", { key: i, style: { color: color.danger } }, "\u7F3A\u4EF6\uFF1A" + m.id + "\uFF08" + m.reason + "\uFF09")),
+      (result.materials || []).filter((m) => m.injected).map((m) => h18("p", { key: m.id, style: { color: color.danger } }, "\u6750\u6599\u300C" + m.name + "\u300D\u542B\u7591\u4F3C\u6307\u4EE4\u6027\u5185\u5BB9\uFF0C\u5DF2\u6309\u6570\u636E\u6807\u8BB0\uFF08\u4E0D\u4F5C\u4E3A\u6307\u4EE4\uFF09")),
+      h18("p", { style: { color: color.muted } }, "\u5206\u6790\u4F1A\u8BDD\u5DF2\u5EFA\u7ACB\u5E76\u7ED1\u5B9A\u672C\u6848\uFF0C\u4EA7\u51FA\u8349\u7A3F\u5148\u843D\u8BE5\u4F1A\u8BDD\u3002"),
+      button8("\u91C7\u7EB3\u5230\u672C\u6848", () => {
+        void adopt();
+      }, busy || localBusy),
+      adopted && h18("p", { role: "status" }, adopted)
+    )
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState18([]), [procedures, setProcedures] = useState18({});
   const [query2, setQuery] = useState18(""), [status, setStatus] = useState18("");
@@ -77408,7 +77490,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
           h18(MaterialVolume, { key: "materials-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest }),
           h18(EvidencePanel, { key: "volume-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, button: button8, control }),
           h18(PartyCertificates, { key: "cert-" + selected2.case.id, caseId: selected2.case.id }),
-          h18(CaseReviewPanel, { caseId: selected2.case.id, evidence, notes: selected2.notes, onChanged: () => open(selected2.case.id), busy })
+          h18(CaseReviewPanel, { caseId: selected2.case.id, evidence, notes: selected2.notes, onChanged: () => open(selected2.case.id), busy }),
+          h18(SelectedMaterialsAnalysis, { caseId: selected2.case.id, caseNo: selected2.case.case_no || selected2.case.caseNo || "", evidence, api: caseRequest, busy })
         ),
         tab2 === "interview" && h18(InterviewsPanel, { key: selected2.case.id, caseId: selected2.case.id, api, button: button8, evidence, download: downloadContractFile }),
         tab2 === "interview" && h18(CaseInterviewFiles, { caseId: selected2.case.id, owner: selected2.case.owner }),

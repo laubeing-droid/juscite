@@ -72,7 +72,7 @@ import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
 import { pdfPageRecognizer, recognizeImageDocument } from './intake-document.js'
-import { createResearchService, createResearchJobs, loopback } from './research.js'
+import { createResearchService, createResearchJobs, mountResearchJobs, loopback } from './research.js'
 import { createWebResearchTools } from './web-research.mjs'
 import { registerWebSearch, createWebSearchSender } from './web-search.js'
 
@@ -1474,6 +1474,9 @@ export function apply(ctx, config = {}) {
   apiRoute('/documents/locate',['POST'],async request=>json(await researchService.locateExcerpt(
     await request.json(),new Headers(ctx.connection.requestHeaders?.()??request.headers),request.signal)))
   documentTools=registerDocumentTools(ctx,{materials,sessions,citationsService,defineTool,apiRoute,json,loopback,createCitationsService})
+  // ── P10-W04（A1231）：只读工具闭集挂载缝（同插件一次构建；任务发起方经
+  //    researchJobs 的 bind 写 boundCaseId/源集合；空 allow 零工具）。──
+  const readonlyResearch = mountResearchJobs(ctx, { documents: documentTools, allow: config.researchReadOnlyTools })
   async function citationRequest(action,args,signal,headers,exec) {
     signal?.throwIfAborted()
     const { caseId,relPath,quote,revision,occurrence,near } = args

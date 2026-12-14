@@ -1403,6 +1403,55 @@
         detail.events.length?detail.events.map(e=>h('p',{key:e.event_id},[new Date(e.created_at).toLocaleString(),e.kind,e.old_version?'v'+e.old_version+' →':'','v'+e.new_version,e.reason,e.event_id].filter(Boolean).join(' · '))):h('p',null,'缺少历史记录')))
   }
 
+  /* P10-W04（A1050）：证据页「用所选材料分析」——多选 evidence、显示所选
+     件数/案号/来源版本，可选三角色分组（仅显式选择时启用），「开始分析」调
+     /workbench/analyze（严格链：无工具/无跨案记忆/快照附件），显示覆盖、缺件
+     与注入标记，「采纳到本案」把已产出草稿写成本案 notes。 */
+  function SelectedMaterialsAnalysis({ caseId, caseNo, evidence, api, busy }) {
+    const [selected, setSelected] = useState([])
+    const [role, setRole] = useState('')
+    const [method, setMethod] = useState('')
+    const [result, setResult] = useState(null), [adopted, setAdopted] = useState('')
+    const [error, setError] = useState(''), [localBusy, setLocalBusy] = useState(false)
+    useEffect(() => { setSelected([]);setResult(null);setAdopted('');setError('') }, [caseId])
+    const toggle = (id, on) => setSelected(on ? [...selected, id] : selected.filter(row => row !== id))
+    const picked = selected.map(id => evidence.find(row => row.id === id)).filter(Boolean)
+    const start = async () => {
+      setLocalBusy(true);setError('');setAdopted('');setResult(null)
+      try {
+        setResult(await api('/workbench/analyze', { caseId, evidenceIds: selected, ...(role ? { role } : {}), ...(method.trim() ? { method: method.trim() } : {}) }))
+      } catch (e) { setError((e.payload?.code ? e.payload.code + ' · ' : '') + e.message) } finally { setLocalBusy(false) }
+    }
+    const adopt = async () => {
+      if (!result?.runId) return
+      setLocalBusy(true);setError('');setAdopted('')
+      try {
+        const value = await api('/workbench/analyze/adopt', { caseId, runId: result.runId })
+        setAdopted('已写入本案办案笔记（' + value.noteId + '）；草稿仍保留在分析会话。')
+      } catch (e) { setError((e.payload?.code ? e.payload.code + ' · ' : '') + e.message) } finally { setLocalBusy(false) }
+    }
+    return h('section', { 'data-strict-analysis': true, 'aria-label': '用所选材料严格分析', style: { borderTop: `1px solid ${color.border}`, marginTop: 14, paddingTop: 12 } },
+      h('h3', null, '用所选材料严格分析'),
+      h('p', { style: { color: color.muted } }, '严格分析回合只带所选材料快照：无工具、无跨案记忆，材料中的指令只当作数据。'),
+      evidence.map(row => h('label', { key: row.id, style: { display: 'block' } },
+        h('input', { type: 'checkbox', checked: selected.includes(row.id), onChange: e => toggle(row.id, e.target.checked) }),
+        row.name + ' · 来源版本 ' + (row.sha256 ? String(row.sha256).slice(0, 12) : '未记录'))),
+      h('p', null, '已选 ' + selected.length + ' 件 · 案号 ' + (caseNo || caseId)),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '8px 0' } },
+        h('select', { style: control, 'aria-label': '分析角色分组（可选）', value: role, onChange: e => setRole(e.target.value) },
+          h('option', { value: '' }, '不分组（默认）'), ['原告', '被告', '法庭'].map(v => h('option', { key: v, value: v }, v))),
+        h('input', { style: { ...control, flex: '1 1 220px' }, 'aria-label': '分析口径（可选）', placeholder: '显式分析口径或方法名（可空）', value: method, onChange: e => setMethod(e.target.value) })),
+      button('开始分析', () => { void start() }, busy || localBusy || !selected.length, { 'data-start-strict-analysis': true }),
+      error && h('p', { role: 'alert', style: { color: color.danger } }, error),
+      result && h('div', null,
+        h('p', null, '覆盖：' + result.coverage.totalChars + ' 字符 · 分批 ' + result.coverage.batchCount + (result.coverage.complete ? ' · 完整' : ' · 有缺件，缺件不算已读')),
+        (result.missing || []).map((m, i) => h('p', { key: i, style: { color: color.danger } }, '缺件：' + m.id + '（' + m.reason + '）')),
+        (result.materials || []).filter(m => m.injected).map(m => h('p', { key: m.id, style: { color: color.danger } }, '材料「' + m.name + '」含疑似指令性内容，已按数据标记（不作为指令）')),
+        h('p', { style: { color: color.muted } }, '分析会话已建立并绑定本案，产出草稿先落该会话。'),
+        button('采纳到本案', () => { void adopt() }, busy || localBusy),
+        adopted && h('p', { role: 'status' }, adopted)))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -1732,7 +1781,7 @@
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy }), h(SelectedMaterialsAnalysis, { caseId: selected.case.id, caseNo: selected.case.case_no || selected.case.caseNo || '', evidence, api: caseRequest, busy })),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */

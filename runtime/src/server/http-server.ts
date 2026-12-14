@@ -1443,6 +1443,9 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         ...(body?.responseSchema !== undefined ? { responseSchema: body.responseSchema } : {}),
         ...(body?.allowSchemaFallback !== undefined ? { allowSchemaFallback: body.allowSchemaFallback } : {}),
         ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
+        // P10-W04（A1050）：memoryPolicy 与 toolPolicy 同面收口；闭集校验在
+        // TurnManager 门（闭集外 400 validation_error），此处只透传。
+        ...(body?.memoryPolicy !== undefined ? { memoryPolicy: body.memoryPolicy } : {}),
         ...(body?.budget !== undefined ? { budget: body.budget } : {}),
         ...(body?.background !== undefined ? { background: body.background } : {}),
         // A9 计划模式 (ROADMAP B7): the shell composer sends the reserved plan

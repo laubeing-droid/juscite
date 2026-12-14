@@ -310,13 +310,33 @@ export async function authorizedAttachmentText(store: FileAttachmentStore, attac
   try { return await task; } finally { parsing.delete(target); }
 }
 
+/** P10-W04：纯文本附件的正文直读。extractDocumentText 只按二进制扩展名分发
+ * （pdf/docx/pptx/xlsx/图片），.txt/.md 等文本附件提取恒空 → documentMap 恒
+ * 'empty'，零工具回合（严格分析链）的正文载体随之失效。此处对 text/* 与常见
+ * 文本扩展名按 UTF-8 严格解码直读（有损字节如实降级为 empty，不冒读）。 */
+const TEXTUAL_ATTACHMENT_EXTENSIONS = new Set(['.txt', '.md', '.markdown', '.csv', '.log', '.json', '.xml', '.yaml', '.yml']);
+
+function textualAttachment(attachment: { mimeType: string; name: string }): boolean {
+  const mime = attachment.mimeType.toLowerCase();
+  if (mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || mime === 'application/yaml') return true;
+  const dot = attachment.name.lastIndexOf('.');
+  return dot >= 0 && TEXTUAL_ATTACHMENT_EXTENSIONS.has(attachment.name.slice(dot).toLowerCase());
+}
+
 async function extractAttachmentDocumentMap(store: FileAttachmentStore, attachment: AuthorizedAttachment): Promise<TurnDocumentMapEntry> {
   if (!attachment.localFilePath) {
     return { id: attachment.id, name: attachment.name, status: 'unavailable' };
   }
   try {
     const result = await authorizedAttachmentText(store, attachment);
-    const text = result.text.trim();
+    let text = result.text.trim();
+    if (!text && textualAttachment(attachment)) {
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(await readFile(attachment.localFilePath)).trim();
+      } catch {
+        text = '';
+      }
+    }
     if (!text) return { id: attachment.id, name: attachment.name, status: 'empty' };
     const bounded = text.slice(0, MAX_ATTACHMENT_DOCUMENT_TEXT_CHARS);
     const map = buildDocumentMap(bounded);

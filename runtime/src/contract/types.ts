@@ -190,6 +190,10 @@ export interface TurnItem {
    * P05-W16: 'none' 之外新增 allow 白名单形态——allow 为本回合可用的真实
    * toolId 白名单（空数组=零工具；与静态/动态权限上限和 Skill 范围求交）。 */
   toolPolicy?: 'none' | { allow: string[] };
+  /** P10-W04（A1050 案件隔离守卫）：闭集仅 'none'——严格分析回合跳过记忆
+   * 召回（pi-delegate 唯一跳过点），随 user_message 持久化，队列重放/重启
+   * 恢复后仍生效。闭集外值在校验门具名 400。 */
+  memoryPolicy?: 'none';
   background?: boolean;
   budget?: import('../delegate/types.js').TurnBudget;
   // #101 会话引用批注: the quoted fragments + annotations ride the turn body

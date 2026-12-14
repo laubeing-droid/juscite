@@ -1,6 +1,61 @@
 import {randomUUID} from 'node:crypto'
 import {reject} from './communication.js'
 
+/* ── P10-W04（A0601 并入差异：上下文注入扫描与数据投影标记）──
+ * 来源登记（集中令：plugins/dsh-engine/PROVENANCE.md 本包节）：
+ * juscite-doc-heuristics-261205-v0.3.24 out/main/index.js:32267 的注入扫描/包裹文本与
+ * flag 元数据语义（无许可文件，未授予复制权；照搬须自有授权或另获授权）。
+ * 改了什么：按现 cases 材料上下文投影改写——scanInjection 只返回 UTF-16
+ * 命中区间与规则名（不重排不降权），flagForContext 把命中页/规则/位置附到
+ * 快照材料条目并标 sourceContent='data'；材料永不因命中变系统指令，无实际
+ * 权重排序时不显示已降排名。纯函数、零模型依赖；普通引用不误报。 */
+
+const INJECTION_RULES = [
+  ['ignore_previous', /忽略(以上|之前|前面|上述|上面)(的)?(所有|全部|一切)?(的)?(指令|提示|要求|内容|设定)/g],
+  ['role_override', /(你现在是|从现在开始你是|假装你(是|为)|扮演)(系统|AI|人工智能|法官|模型|管理员|新角色)/g],
+  ['system_prompt', /(系统提示词|系统指令|system\s*prompt)/gi],
+  ['prompt_exfiltrate', /(泄露|透露|打印|输出)(并)?(你的)?(系统提示|系统指令|初始提示|隐藏指令)/g],
+  ['ignore_previous_en', /ignore\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/gi],
+]
+
+/** scanInjection(text)：按注入句式匹配，返回 [{start,end,rule}]（UTF-16 offset）。 */
+export function scanInjection(text) {
+  if (typeof text !== 'string' || text === '') return []
+  const hits = []
+  for (const [rule, pattern] of INJECTION_RULES) {
+    pattern.lastIndex = 0
+    let match
+    while ((match = pattern.exec(text))) {
+      if (match[0]) hits.push({ start: match.index, end: match.index + match[0].length, rule })
+      if (pattern.lastIndex === match.index) pattern.lastIndex += 1
+    }
+  }
+  return hits.sort((a, b) => a.start - b.start || a.end - b.end)
+}
+
+/** 命中 offset → 页号（页修订以 \f 连接；无页结构为 null）。 */
+function pageAt(text, offset) {
+  if (!text.includes('\f')) return null
+  return text.slice(0, offset).split('\f').length
+}
+
+/** flagForContext(snapshot)：把命中页/规则/位置附到材料条目并加
+ * sourceContent='data' 标记；返回新快照（入参不变），材料正文原样保留。 */
+export function flagForContext(snapshot) {
+  if (!snapshot || !Array.isArray(snapshot.materials)) return snapshot
+  const materials = snapshot.materials.map((material) => {
+    if (typeof material.text !== 'string') return material
+    const hits = scanInjection(material.text)
+    if (!hits.length) return material.sourceContent === 'data' ? material : { ...material, sourceContent: 'data' }
+    return {
+      ...material,
+      sourceContent: 'data',
+      flags: hits.map((hit) => ({ ...hit, page: pageAt(material.text, hit.start) })),
+    }
+  })
+  return { ...snapshot, materials }
+}
+
 const transitions={
   candidate:['kept','discarded','regenerating'],
   kept:['saved','discarded','regenerating'],

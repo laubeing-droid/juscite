@@ -19,7 +19,7 @@
  * reportDocId, scope, createdAt}，存 <dataDir>/workspace-data/legal-research/runs/。
  */
 
-import {currentDocument} from './documents.js'
+import {currentDocument, createReadOnlyTools, READONLY_TOOL_KINDS} from './documents.js'
 import {buildDocumentContext,buildInsufficient,buildClarification,conciseRuleDigest,detectRoute,loadHistory,resolveQuestion} from './review-context.js'
 import { extractIntakeDocument } from './intake-document.js'
 import { createHash, randomUUID } from 'node:crypto'
@@ -1550,4 +1550,46 @@ export async function deliverAnswerEnvelope({raw,question,contexts,specialists,s
     if(error.code!=='review_contract_invalid')throw error
     return {raw,strict,error:error.message,code:error.code}
   }
+}
+
+/* ── P10-W04（A1231 骨架 + A1050 改口「W04 先建 research.js 骨架，W02 再插入
+ * 出站函数」）：只读工具闭集挂载缝。把 createReadOnlyTools 产生的 9 类闭集
+ * 注册进 ctx.tools.register（policy:'auto' 按现只读审批面），并以
+ * exec.threadId/turnId 为键维护 P manifest（boundCaseId/源集合由任务发起方
+ * 经 bind() 写入——P10-W02 的出站网关与 P07-W13 的研究任务都在此缝上挂）。
+ * 空 allow[] 或 allow 全落在闭集外 → 零工具；pre_authorized_tools 携带越范围
+ * /写工具不能改变 9 只读闭集（按闭集交集过滤，不扩大）。本骨架不含出站
+ * onPayload 消费——那属于后做的 P10-W02。 */
+export function mountResearchJobs(ctx, { documents, allow } = {}) {
+  const manifest = {
+    bindings: new Map(),
+    audit: [],
+    /** 任务发起时写绑定：binding={caseId, sources:[sourceId,…]}；同键覆盖。 */
+    bind(threadId, turnId, { caseId, sources = [] } = {}) {
+      if (!threadId || !turnId || !caseId) throw researchError('research_binding_invalid', 400)
+      const binding = { caseId: String(caseId), sources: (Array.isArray(sources) ? sources : []).map(String), boundAt: new Date().toISOString() }
+      this.bindings.set(`${threadId}\n${turnId}`, binding)
+      return binding
+    },
+    lookup(threadId, turnId) {
+      return threadId && turnId ? this.bindings.get(`${threadId}\n${turnId}`) ?? null : null
+    },
+    dispose() { this.bindings.clear(); this.audit.length = 0 },
+  }
+  const requested = Array.isArray(allow) ? allow.map(String) : [...READONLY_TOOL_KINDS]
+  const enabled = new Set(requested.filter(kind => READONLY_TOOL_KINDS.includes(kind)))
+  const registered = []
+  if (enabled.size > 0) {
+    const declarations = createReadOnlyTools({
+      manifest, documents, loopback,
+      requestHeaders: () => ctx.connection?.requestHeaders?.(),
+    })
+    for (const declaration of declarations) {
+      if (!enabled.has(declaration.name.slice('readonly_'.length))) continue
+      ctx.tools.register(declaration)
+      registered.push(declaration.name)
+    }
+  }
+  ctx.effect(() => () => manifest.dispose())
+  return { manifest, tools: registered, bind: (threadId, turnId, scope) => manifest.bind(threadId, turnId, scope) }
 }

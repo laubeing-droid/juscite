@@ -65,7 +65,7 @@ import { normalizeEffectiveStatus } from './sources.js'
 // 插件做 staged 隔离拷贝时相对跨插件静态导入不可用，故该模块走懒解析
 // （mountResearchProvider 内 resolveChainModule：就地相对导入 → staged 副本）。
 import { createPkulawProvider } from './providers/pkulaw.js'
-import { buildSearchPayload, reviewOutboundPayload } from './search-privacy.js'
+import { buildSearchPayload, reviewOutboundPayload, registerPrivacyReviewer, payloadRevisionOf } from './search-privacy.js'
 // P05-W04：类案检索引擎（A1301）+ 来源硬约束/先例核验登记簿（A0405/A0404）+
 // 对手/法官公开文书研究（A0356/A0403）；weike 可选 DOM 源叶子经 weike_cli.py
 // 子进程调用（受管端点未配置时具名不可用，MCP 查询链不受影响）。
@@ -1560,6 +1560,82 @@ function mountLegalResearch(ctx) {
  * Register the CSV export guard tool.
  * @param {import('@deepseek-ai/cordis').Context} ctx - registrant context.
  */
+/** P10-W04（K0056 出站网关文字 + 主审补记 2026-12-13）：registerPrivacyReviewer
+ * 生产接线缝。出站载荷复用现脱敏规范审查——规则快照取 workspace 隐私链唯一
+ * 规则库（GET /privacy/rules，独立公共 rules CLI 所有；不重造第二规则库），
+ * 对本次实际载荷逐字符串做 rules-only 确定性匹配：
+ * - 规则链未配置/读不到 → 具名 blocked（fail-closed，模型零外发）；
+ * - 命中黑名单值或启用规则 → 具名 blocked + findings（不回显原值）；
+ * - 干净 → allowed 并绑定 payloadRevision（isReviewCurrent 沿同一 revision 复核）。
+ * P10-W02 的 Pi onPayload per-request 化名映射归后包；本缝只保证「未启用/
+ * 审查否决时零外发」与规则审查通路真实存在。 */
+function collectPayloadStrings(value, out = [], depth = 0) {
+  if (out.length >= 512 || depth > 8) return out
+  if (typeof value === 'string') {
+    if (value) out.push(value.length > 65536 ? value.slice(0, 65536) : value)
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectPayloadStrings(item, out, depth + 1)
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) collectPayloadStrings(item, out, depth + 1)
+  }
+  return out
+}
+
+export function mountSearchPrivacyReviewer(ctx) {
+  registerPrivacyReviewer(async (payload) => {
+    const base = process.env.JUSCITE_RUNTIME_URL
+    if (!base) {
+      return { ok: false, code: 'search_privacy_reviewer_unavailable', findings: ['本机业务接口未接通'], note: 'fail-closed：无规则链不外发' }
+    }
+    let snapshot
+    try {
+      const url = new URL('/v1/dsh/plugin-api/api/juscite-workspace/privacy/rules', base)
+      if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1') throw new Error('仅允许本机127.0.0.1')
+      const headers = { accept: 'application/json' }
+      if (process.env.JUSCITE_RUNTIME_TOKEN) headers.authorization = `Bearer ${process.env.JUSCITE_RUNTIME_TOKEN}`
+      const response = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) })
+      snapshot = await response.json()
+      if (!response.ok || snapshot?.ok !== true || snapshot?.schemaVersion !== 'custom-rules-v1') {
+        throw new Error(typeof snapshot?.error === 'string' ? snapshot.error : 'rules_unavailable')
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'search_privacy_reviewer_unavailable',
+        findings: [`脱敏规则链未就绪（${error instanceof Error ? error.message : String(error)}）`],
+        note: 'fail-closed：规则链不可用不外发',
+      }
+    }
+    const whitelist = new Set((Array.isArray(snapshot.whitelist) ? snapshot.whitelist : []).map(String))
+    const blacklist = (Array.isArray(snapshot.blacklist) ? snapshot.blacklist : []).map(String).filter(Boolean)
+    const rules = (Array.isArray(snapshot.rules) ? snapshot.rules : []).filter(rule => rule && rule.enabled !== false && typeof rule.pattern === 'string' && rule.pattern)
+    const compiled = []
+    for (const rule of rules) {
+      try { compiled.push({ id: String(rule.id ?? rule.label ?? 'rule'), pattern: new RegExp(rule.pattern) }) } catch { /* 坏正则跳过（规则库校验另有 owner） */ }
+    }
+    const findings = new Set()
+    for (const text of collectPayloadStrings(payload)) {
+      if (whitelist.has(text)) continue
+      for (const value of blacklist) if (text.includes(value)) findings.add('blacklist_hit')
+      for (const rule of compiled) if (rule.pattern.test(text)) findings.add('rule:' + rule.id)
+      if (findings.size >= 32) break
+    }
+    if (findings.size > 0) {
+      return {
+        ok: false,
+        code: 'search_privacy_blocked',
+        findings: [...findings],
+        note: '出站载荷命中脱敏黑名单/启用规则：本次不外发（命中值不回显）',
+      }
+    }
+    return {
+      ok: true,
+      revision: payloadRevisionOf(payload),
+      note: '出站载荷已过现脱敏规则链复用审查（rules-only 确定性匹配）并绑定载荷 revision',
+    }
+  })
+}
+
 export function apply(ctx) {
   mountReferenceMaterials(ctx)
   mountForeignLaw(ctx, { defineTool, mirrorRequest, reviewOutboundPayload })
@@ -1622,6 +1698,7 @@ export function apply(ctx) {
   mountLawLibrary(ctx)
   mountResearchProvider(ctx)  // ── P02-W16（U0170/C023）：深度调研状态/报告读取路由与工具（同现认证）；
   // 研究主方法仍归 legal，不接 CMA SDK。──
+  mountSearchPrivacyReviewer(ctx) // ── P10-W04（K0056/主审补记）：出站载荷审查缝接现脱敏规则链；未就绪 fail-closed。──
   mountDeepResearch(ctx)
   mountCaseResearch(ctx) // ── P05-W04：类案检索/来源硬约束/对手·法官研究（六工具）──
   mountLegalResearch(ctx) // ── P05-W06：咨询 RAG 编排/深度研究四动作/三分区上下文（六工具+两读面路由）──
