@@ -6,7 +6,8 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {createReadStream,realpathSync,readFileSync,statSync} from 'node:fs'
 import {Readable} from 'node:stream'
-import {prepare,execute,localFile} from './run.js'
+import {diagnostics} from './python.js'
+import {prepare,execute,localFile,resolveScript} from './run.js'
 import {fail,skills} from './env.js'
 
 const warning='仅约束脚本来源、参数传递、工作目录、时限与进程树，不是文件或网络沙箱。程序本身可能读写其他目录。'
@@ -112,6 +113,14 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     if(action==='cancel')return cancel(item)
     return artifact(item,input)
   })
+  ctx.tools.register(defineTool({name:'viz_check',policy:'auto',
+    description:'重新检测本机 Python 和可视化可选组件。只读，不安装或联网。',
+    parameters:{refresh:{type:'boolean'}},async execute(input,exec){
+      if(!exec.workspace)fail('viz_no_workspace',403)
+      if(Object.keys(input).some(key=>key!=='refresh'))fail('viz_check_denied: 使用随包字体，不支持安装',403)
+      const {workspace}=await scope(exec.threadId,null,exec)
+      return diagnostics(resolveScript('viz-litigation-visual-redraw','scripts/doctor.py'),workspace,exec.signal)
+    }}))
   ctx.tools.register(defineTool({name:'viz_run',policy:'on-request',
     description:'逐次审批后运行随包可视化脚本。材料用 @material:工作区相对路径，例子用 @example:示例名，输出用本次新目录内相对名。'+skills.join(', ')+'。'+warning,
     parameters:{skill:{type:'string',required:true},script:{type:'string'},args:{type:'array',items:{type:'string'}},timeoutSeconds:{type:'number'}},

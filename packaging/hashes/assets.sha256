@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 11720 files, 1007878821 bytes
+# 11720 files, 1007884181 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10831,7 +10831,7 @@ d4afb6096572860c8ac8e4057426514f445a4ab5e02c3b3b36d8cf5d3df423af  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-litigation-visual-redraw/LICENSE.txt
 c441e25646b89159207d81a679e0290718e364d44127464ab9e3b7a6800bd4e9  packaging/assets-src/skills/viz-litigation-visual-redraw/README.md
 820023e3ca545e70a08bbc5a597f384758cd64a50f81c840938b984ceca798f4  packaging/assets-src/skills/viz-litigation-visual-redraw/SKILL.md
-1fe380952881b3532fedecc328428e3b966928089cd43dc669af99f54def4847  packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md
+412ec3a6b1c310ea6fe1ca2438de7d1436265ff92a503d133b9531c4f8b53bb9  packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md
 fb10610fddddce6dd0efb6e08f20c124a749eae7aa046e0a9ba2556b6d848136  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/README.md
 b36e55ffb5504e7137298365d596140f4dc764d0cebc70632c5f4ae980a802c7  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/brand/logos/drawio.png
 9a98542278dbbdd3202b00de4e5d8153a414b4de4b1e0a2272e06ff7b0a08205  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/brand/logos/illustrator.png
@@ -10892,7 +10892,7 @@ d01ef6ed4c6559d2b5a6e41c9126767999f93c293825864c416f37c0be43656d  packaging/asse
 c75e40300c9fefa6b60efa796bd55aace8ee1546e689f7f827300f2586761a3e  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/audit_edges.py
 011b567e5f1485e3fe1581acf96054c4a780082ffacd3dbadbf6b57cc9771950  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/checkpoint.py
 697dc3edfe30f74a59e67c0f5162a5114c9a141df788e1cc31e9562f074eef94  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/common.py
-56e05b101b2fa305c8a2b7613e5ea32401cb3301fb5167e72ff5f678b81f91a8  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/doctor.py
+1589c93adace1e9fb5129beea9516e2250ffe6b0a8eb53854952ba6450f2493b  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/doctor.py
 11c0b442098631f62da4bca4c2901370862131f2da504c4d73bbeb83b923bea9  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/export_drawio.py
 868e9ff91c0ba5dd797f9b450427078d6249a67f1cd6c690ff951a8462692710  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/export_pptx.py
 e2ea12527fd257238e9e57c25dc398d1c2358a0df04074c8b60df974cb2edc11  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/export_vsdx.py

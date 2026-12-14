@@ -178,6 +178,7 @@ function AdvancedScripts({threadId}){
     ['viz-legal-chart-master','图表','make.py',['@example:bar-filings.json','-o','图表']],
     ['viz-fact-chronology-master','事实时间线','build_page.py',['@example:lending.base.json','-o','事实.html']],
     ['viz-trial-confrontation-master','庭审矩阵','build_matrix.py',['@example:matrix-input.json','矩阵.xlsx']],
+    ['viz-litigation-visual-redraw','时间轴环境检查','doctor.py',['--for','timeline']],
     ['viz-chronicle-master','大事记','build_xlsx.py',['@material:渲染输入.json','母表.xlsx']],
     ['viz-legal-relation-master','关系图','make.py',['--help']],
     ['viz-litigation-visual-redraw','诉讼图件','render.py',['--help']],
@@ -227,10 +228,10 @@ function AdvancedScripts({threadId}){
     h('fieldset',{disabled:busy||active||!threadId,onChange:()=>agree(false)},
       h('label',null,'技能 ',h('select',{value:index,onChange:e=>{
         const n=Number(e.target.value);choose(n);scriptName(examples[n][2]);edit(JSON.stringify(examples[n][3],null,2))
-      }},examples.map(([id,label],i)=>h('option',{key:id,value:i,disabled:i===7},label)))),
-      h('label',null,' 脚本 scripts/',h('input',{value:script,onChange:e=>scriptName(e.target.value)})),
-      h('p',null,'参数按 JSON 数组传递。@material: 后填本工作区内明确选定的相对路径，@example: 后填随包示例名。写出文件请用相对名。'),
-      h('textarea',{value:args,rows:5,style:{width:'100%'},'aria-label':'脚本参数',onChange:e=>edit(e.target.value)}),
+      }},examples.map(([id,label],i)=>h('option',{key:id,value:i,disabled:id==='viz-legal-courseware-master'},label)))),
+      h('label',null,' 脚本 scripts/',h('input',{value:script,readOnly:index===3,onChange:e=>scriptName(e.target.value)})),
+      index===3?h('p',null,'只检测本机能力，不联网、不安装。可下载检查报告，含本机路径，请勿直接外发。'):h('p',null,'参数按 JSON 数组传递。@material: 后填本工作区内明确选定的相对路径，@example: 后填随包示例名。写出文件请用相对名。'),
+      h('textarea',{value:args,readOnly:index===3,rows:5,style:{width:'100%'},'aria-label':'脚本参数',onChange:e=>edit(e.target.value)}),
       h('label',null,'超时（秒）',h('input',{type:'number',min:5,max:1800,value:seconds,onChange:e=>limit(e.target.value)}))),
     h('p',null,'输出目录为当前工作区的 viz-runs/任务编号。此操作没有操作系统级沙箱，程序可能访问其他目录。'),
     h('label',null,h('input',{type:'checkbox',checked:agreed,disabled:busy||active,onChange:e=>agree(e.target.checked)}),'我已核对脚本和材料，允许本次执行'),
@@ -238,7 +239,11 @@ function AdvancedScripts({threadId}){
     job&&h('section',null,h('p',{role:'status'},job.runId,' · ',job.status,' · 退出码 ',job.exitCode??'未知',' ',job.error),
       (active||job.status==='unknown')&&h('button',{disabled:busy,onClick:()=>run(async()=>show(await api('viz/cancel',{threadId,runId:job.runId})))},'取消任务'),
       job.status==='unknown'&&h('button',{onClick:()=>show({...job,status:'running'})},'重新查询'),
-      h('pre',{style:{maxHeight:230,overflow:'auto'}},job.stdoutTail,job.stderrTail),
+      job.script==='scripts/doctor.py'&&job.status==='done'
+        ?h('section',{'aria-label':'时间轴诊断报告'},h('h3',null,'时间轴诊断报告'),
+          h('ul',{style:{overflowWrap:'anywhere'}},job.stdoutTail.trim().split(/\r?\n/).map((line,i)=>h('li',{key:i},line))),
+          job.stderrTail&&h('pre',null,job.stderrTail))
+        :h('pre',{style:{maxHeight:230,overflow:'auto'}},job.stdoutTail,job.stderrTail),
       job.truncated&&'仅显示尾部日志。',job.scanLimited&&'扫描受限，可能尚有其他文件。',
       job.files?.length>0&&h('p',null,job.status==='done'?'下载前请核对。':'任务未成功，以下文件可能不完整。'),
       job.files?.map(name=>h('button',{key:name,onClick:()=>run(()=>download(name))},'下载 '+name))),

@@ -217564,6 +217564,7 @@ function AdvancedScripts({ threadId }) {
     ["mqc-legal-chart-master", "\u56FE\u8868", "make.py", ["@example:bar-filings.json", "-o", "\u56FE\u8868"]],
     ["mqc-fact-chronology-master", "\u4E8B\u5B9E\u65F6\u95F4\u7EBF", "build_page.py", ["@example:lending.base.json", "-o", "\u4E8B\u5B9E.html"]],
     ["mqc-trial-confrontation-master", "\u5EAD\u5BA1\u77E9\u9635", "build_matrix.py", ["@example:matrix-input.json", "\u77E9\u9635.xlsx"]],
+    ["mqc-litigation-visual-redraw", "\u65F6\u95F4\u8F74\u73AF\u5883\u68C0\u67E5", "doctor.py", ["--for", "timeline"]],
     ["mqc-chronicle-master", "\u5927\u4E8B\u8BB0", "build_xlsx.py", ["@material:\u6E32\u67D3\u8F93\u5165.json", "\u6BCD\u8868.xlsx"]],
     ["mqc-legal-relation-master", "\u5173\u7CFB\u56FE", "make.py", ["--help"]],
     ["mqc-litigation-visual-redraw", "\u8BC9\u8BBC\u56FE\u4EF6", "render.py", ["--help"]],
@@ -217649,10 +217650,10 @@ function AdvancedScripts({ threadId }) {
         choose(n);
         scriptName(examples[n][2]);
         edit(JSON.stringify(examples[n][3], null, 2));
-      } }, examples.map(([id3, label], i) => h("option", { key: id3, value: i, disabled: i === 7 }, label)))),
-      h("label", null, " \u811A\u672C scripts/", h("input", { value: script, onChange: (e2) => scriptName(e2.target.value) })),
-      h("p", null, "\u53C2\u6570\u6309 JSON \u6570\u7EC4\u4F20\u9012\u3002@material: \u540E\u586B\u672C\u5DE5\u4F5C\u533A\u5185\u660E\u786E\u9009\u5B9A\u7684\u76F8\u5BF9\u8DEF\u5F84\uFF0C@example: \u540E\u586B\u968F\u5305\u793A\u4F8B\u540D\u3002\u5199\u51FA\u6587\u4EF6\u8BF7\u7528\u76F8\u5BF9\u540D\u3002"),
-      h("textarea", { value: args, rows: 5, style: { width: "100%" }, "aria-label": "\u811A\u672C\u53C2\u6570", onChange: (e2) => edit(e2.target.value) }),
+      } }, examples.map(([id3, label], i) => h("option", { key: id3, value: i, disabled: id3 === "mqc-legal-courseware-master" }, label)))),
+      h("label", null, " \u811A\u672C scripts/", h("input", { value: script, readOnly: index2 === 3, onChange: (e2) => scriptName(e2.target.value) })),
+      index2 === 3 ? h("p", null, "\u53EA\u68C0\u6D4B\u672C\u673A\u80FD\u529B\uFF0C\u4E0D\u8054\u7F51\u3001\u4E0D\u5B89\u88C5\u3002\u53EF\u4E0B\u8F7D\u68C0\u67E5\u62A5\u544A\uFF0C\u542B\u672C\u673A\u8DEF\u5F84\uFF0C\u8BF7\u52FF\u76F4\u63A5\u5916\u53D1\u3002") : h("p", null, "\u53C2\u6570\u6309 JSON \u6570\u7EC4\u4F20\u9012\u3002@material: \u540E\u586B\u672C\u5DE5\u4F5C\u533A\u5185\u660E\u786E\u9009\u5B9A\u7684\u76F8\u5BF9\u8DEF\u5F84\uFF0C@example: \u540E\u586B\u968F\u5305\u793A\u4F8B\u540D\u3002\u5199\u51FA\u6587\u4EF6\u8BF7\u7528\u76F8\u5BF9\u540D\u3002"),
+      h("textarea", { value: args, readOnly: index2 === 3, rows: 5, style: { width: "100%" }, "aria-label": "\u811A\u672C\u53C2\u6570", onChange: (e2) => edit(e2.target.value) }),
       h("label", null, "\u8D85\u65F6\uFF08\u79D2\uFF09", h("input", { type: "number", min: 5, max: 1800, value: seconds, onChange: (e2) => limit(e2.target.value) }))
     ),
     h("p", null, "\u8F93\u51FA\u76EE\u5F55\u4E3A\u5F53\u524D\u5DE5\u4F5C\u533A\u7684 nlv-runs/\u4EFB\u52A1\u7F16\u53F7\u3002\u6B64\u64CD\u4F5C\u6CA1\u6709\u64CD\u4F5C\u7CFB\u7EDF\u7EA7\u6C99\u7BB1\uFF0C\u7A0B\u5E8F\u53EF\u80FD\u8BBF\u95EE\u5176\u4ED6\u76EE\u5F55\u3002"),
@@ -217664,7 +217665,13 @@ function AdvancedScripts({ threadId }) {
       h("p", { role: "status" }, job.runId, " \xB7 ", job.status, " \xB7 \u9000\u51FA\u7801 ", job.exitCode ?? "\u672A\u77E5", " ", job.error),
       (active || job.status === "unknown") && h("button", { disabled: busy, onClick: () => run(async () => show(await api2("nlv/cancel", { threadId, runId: job.runId }))) }, "\u53D6\u6D88\u4EFB\u52A1"),
       job.status === "unknown" && h("button", { onClick: () => show({ ...job, status: "running" }) }, "\u91CD\u65B0\u67E5\u8BE2"),
-      h("pre", { style: { maxHeight: 230, overflow: "auto" } }, job.stdoutTail, job.stderrTail),
+      job.script === "scripts/doctor.py" && job.status === "done" ? h(
+        "section",
+        { "aria-label": "\u65F6\u95F4\u8F74\u8BCA\u65AD\u62A5\u544A" },
+        h("h3", null, "\u65F6\u95F4\u8F74\u8BCA\u65AD\u62A5\u544A"),
+        h("ul", { style: { overflowWrap: "anywhere" } }, job.stdoutTail.trim().split(/\r?\n/).map((line, i) => h("li", { key: i }, line))),
+        job.stderrTail && h("pre", null, job.stderrTail)
+      ) : h("pre", { style: { maxHeight: 230, overflow: "auto" } }, job.stdoutTail, job.stderrTail),
       job.truncated && "\u4EC5\u663E\u793A\u5C3E\u90E8\u65E5\u5FD7\u3002",
       job.scanLimited && "\u626B\u63CF\u53D7\u9650\uFF0C\u53EF\u80FD\u5C1A\u6709\u5176\u4ED6\u6587\u4EF6\u3002",
       job.files?.length > 0 && h("p", null, job.status === "done" ? "\u4E0B\u8F7D\u524D\u8BF7\u6838\u5BF9\u3002" : "\u4EFB\u52A1\u672A\u6210\u529F\uFF0C\u4EE5\u4E0B\u6587\u4EF6\u53EF\u80FD\u4E0D\u5B8C\u6574\u3002"),

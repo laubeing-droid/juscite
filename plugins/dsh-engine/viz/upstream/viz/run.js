@@ -62,6 +62,9 @@ export function prepare(input,workspace,runId,timelineDir){
   const args=input.args??[]
   if(!Array.isArray(args)||args.length>200||args.some(s=>typeof s!=='string'||s.includes('\0')||s.length>16384||
     /(?:^|=)(?:[a-z]:|[\\/])|(?:^|[\\/=])\.\.(?:[\\/]|$)/i.test(s)))fail('viz_arguments_invalid')
+  if(basename(script.file).toLowerCase()==='doctor.py'&&
+    (args.length!==2||args[0]!=='--for'||args[1]!=='timeline'))
+    fail('viz_doctor_denied: 仅支持 --for timeline，使用随包字体，不允许联网安装',403)
   const timeout=input.timeoutSeconds??300
   if(!Number.isInteger(timeout)||timeout<5||timeout>1800)fail('viz_timeout_invalid')
   const root=realpathSync(workspace),runs=timelineDir??join(root,'viz-runs')

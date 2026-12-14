@@ -9659,3 +9659,279 @@ section('P13-W42','知识上下文预算、来源复验和运行回执',async()=
     console.log('PASS controlled capsule, current revision, receipts, cold read and boundaries')
   }finally{await rig.close()}
 })
+
+section('P13-W177','可视化环境检查、字体抽检与时间轴降级',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join,dirname}=await import('node:path')
+  const {mkdirSync,copyFileSync,readFileSync,readdirSync,writeFileSync}=await import('node:fs')
+  const {default:cp}=await import('node:child_process')
+  const {syncBuiltinESMExports}=await import('node:module')
+  const {resolveScript,prepare}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+  const {launcher}=await import('../plugins/dsh-engine/viz/upstream/viz/python.js')
+  const {environment}=await import('../plugins/dsh-engine/viz/upstream/viz/env.js')
+  const saved=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','viz_PYTHON','PATH','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'].map(key=>[key,process.env[key]]))
+  function restore(){
+    for(const [key,value] of saved)if(value===undefined)delete process.env[key];else process.env[key]=value
+  }
+  let workspace,owner=true,seq=0
+  const threadId='browser08a',turnId='turn177',module='juscite.bridge.juscite-viz'
+  const rig=await absorbRig({prefix:'viz177-',plugins:['viz'],domain:'viz',assertOutbound:host=>assert.equal(host,'127.0.0.1'),
+    extra(req,res,url){
+      const reply=value=>{res.setHeader('content-type','application/json');res.end(JSON.stringify(value));return true}
+      if(url.pathname.endsWith('/access/authorize'))return reply({ok:true,enabled:true,authenticated:true,localOwner:owner,principalId:'synthetic'})
+      if(url.pathname==='/v1/runtime/info')return reply({sandboxMode:'danger-full-access'})
+      if(url.pathname==='/v1/threads/'+threadId)return reply({id:threadId,workspace,turns:[{id:turnId,status:'running'}]})
+      return false
+    }})
+  const checkTool=()=>rig.host.moduleHost().toolsOf(module).find(t=>t.name==='viz_check')
+  const check=(input={},cwd=workspace)=>checkTool().run(input,{threadId,turnId,workspace:cwd,callId:'check'+(++seq),mode:'agent',signal:new AbortController().signal})
+  const exec=cp.execFile
+  try{
+    const dir=path=>{mkdirSync(path,{recursive:true});return path}
+    workspace=dir(join(rig.root,'检查 工作区'))
+    rig.store.createThread({id:threadId,title:'synthetic',status:'idle',mode:'agent',workspace})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    const assets=join(rig.repo,'packaging/assets-src'),skills=join(assets,'skills'),skill='viz-litigation-visual-redraw',script='scripts/doctor.py'
+    const python=join(assets,'office-runtime/python/python.exe'),path=dir(join(rig.root,'占位 PATH'))
+    process.env.JUSCITE_SKILL_ROOTS=skills
+    process.env.JUSCITE_OFFICE_PYTHON=python
+    assert.ok(checkTool())
+    await assert.rejects(check({},''),/viz_no_workspace/)
+    owner=false
+    await assert.rejects(check(),/viz_access_denied/)
+    owner=true
+    const original=resolveScript(skill,script)
+    const empty=dir(join(rig.root,'合成缺件')),fixture=dir(join(empty,'skills',skill,'scripts'))
+    writeFileSync(join(dirname(fixture),'SKILL.md'),'fixture')
+    copyFileSync(original.file,join(fixture,'doctor.py'))
+    dir(join(empty,'office-fonts'))
+    writeFileSync(join(empty,'office-fonts','Arial.ttf'),'not a font')
+    process.env.JUSCITE_SKILL_ROOTS=join(empty,'skills')
+    for(const key of ['JUSCITE_OFFICE_PYTHON','JUSCITE_SKILL_PYTHON','viz_PYTHON','LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)'])delete process.env[key]
+    process.env.PATH=path
+    const fake=join(path,'python.exe')
+    writeFileSync(fake,'fixture only')
+    let response='Python was not found. Microsoft Store'
+    try{
+      cp.execFile=(file,args,opts,cb)=>{
+        assert.equal(file,fake)
+        assert.equal(opts.windowsHide,true)
+        if(!response){
+          assert.equal(opts.timeout,8000)
+          return exec(python,['-I','-B','-c','import time;time.sleep(10)'],{...opts,timeout:200},cb)
+        }
+        return exec(python,['-I','-B','-c','import sys;print(sys.argv[1])',response],opts,(error,stdout,stderr)=>cb(error,{stdout,stderr}))
+      }
+      syncBuiltinESMExports()
+      const store=await check()
+      assert.equal(store.python.available,false)
+      assert.match(store.python.tried.at(-1).reason,/商店占位/)
+      response=JSON.stringify([fake,[3,8,18]])
+      const low=await check()
+      assert.equal(low.python.version,'3.8.18')
+      assert.equal(low.python.available,false)
+      assert.match(low.python.tried.at(-1).reason,/3\.9/)
+      response=''
+      const timeout=await check()
+      assert.equal(timeout.python.available,false)
+      assert.match(timeout.python.tried.at(-1).reason,/超时/)
+      console.log('synthetic PATH, store placeholder + 3.8.18 response + real process timeout via bundled interpreter PASS')
+    }finally{cp.execFile=exec;syncBuiltinESMExports()}
+    const bad=join(path,'missing.exe')
+    process.env.JUSCITE_OFFICE_PYTHON=bad
+    const missing=await check()
+    assert.equal(missing.python.available,false)
+    assert.deepEqual(missing.python.tried.map(t=>t.path),[bad])
+    process.env.JUSCITE_OFFICE_PYTHON=python
+    const noDot=await check({refresh:true})
+    assert.equal(noDot.python.available,true,JSON.stringify(noDot))
+    assert.deepEqual(noDot.python.tried.map(t=>t.path),[python])
+    assert.equal(noDot.optional.dot,null)
+    assert.ok(noDot.degraded.includes('dot')&&noDot.next.some(n=>n.includes('内置排布')))
+    try{
+      cp.execFile=(file,args,opts,cb)=>{
+        if(args.includes('--report'))args[args.indexOf('-c')+1]='import sys;sys.modules["openpyxl"]=None\n'+launcher
+        return exec(file,args,opts,(error,stdout,stderr)=>cb(error,{stdout,stderr}))
+      }
+      syncBuiltinESMExports()
+      const noExcel=await check()
+      assert.equal(noExcel.optional.excel,false)
+      assert.ok(noExcel.degraded.includes('excel')&&noExcel.next.some(n=>n.includes('openpyxl')))
+      assert.equal(noExcel.importErrors.openpyxl,'ModuleNotFoundError')
+      assert.equal(noExcel.python.available,true)
+    }finally{cp.execFile=exec;syncBuiltinESMExports()}
+    const noOffice=await check()
+    assert.equal(noOffice.optional.soffice,null)
+    assert.ok(noOffice.degraded.includes('soffice')&&noOffice.degraded.includes('rasterizer'))
+    assert.ok(noOffice.next.some(n=>n.includes('SVG')))
+    const noFonts=await check()
+    assert.equal(noFonts.fontCheck,'unknown')
+    assert.ok(noFonts.degraded.includes('fonts')&&!noFonts.optional.gallery)
+    writeFileSync(join(empty,'app.asar'),'synthetic package')
+    const packaged=await check()
+    assert.equal(packaged.python.available,false)
+    assert.equal(packaged.python.fixHint,'修复安装')
+    assert.deepEqual(packaged.python.tried.map(t=>t.path),[join(empty,'office-runtime/python/python.exe')])
+    process.env.JUSCITE_SKILL_ROOTS=skills
+    const health=await check({refresh:true})
+    assert.equal(health.python.available,true)
+    assert.match(health.python.version,/^3\.\d+\.\d+$/)
+    assert.equal(health.python.execPath,python)
+    assert.equal(health.optional.gallery,false)
+    assert.ok(health.degraded.includes('gallery'))
+    assert.equal(health.fontCheck,'sampled',JSON.stringify(health))
+    assert.ok(health.optional.excel&&health.optional.pillow)
+    console.log('actual Office Python, refresh, missing dot/Office/rasterizer, unknown & sampled CJK, packaged isolation',JSON.stringify(health))
+    const run=(program,args=[])=>cp.spawnSync(python,['-I','-B','-X','utf8','-c',program,...args],{
+      cwd:workspace,env:environment(workspace),timeout:15000,encoding:'utf8',windowsHide:true,shell:false})
+    const result=run([
+      'import sys,os,subprocess,json',
+      'def audit(name,args):',
+      '    if name.startswith(("socket.","subprocess.")): raise AssertionError(name)',
+      'sys.addaudithook(audit)',
+      'sys.path.insert(0,sys.argv[1])',
+      'import doctor,render_flow,render',
+      'sys.modules["openpyxl"]=None',
+      'd=doctor.timeline_report()',
+      'assert "excel" in d["degraded"] and d["importErrors"]["openpyxl"]=="ModuleNotFoundError"',
+      'def missing(*args,**kwargs): raise FileNotFoundError("no dot")',
+      'subprocess.run=missing',
+      'import layout_fallback',
+      'calls=[]',
+      'layout=layout_fallback.layout',
+      'def observe(source): calls.append(1);return layout(source)',
+      'layout_fallback.layout=observe',
+      'm=json.load(open(sys.argv[2],encoding="utf8"))',
+      'm["title_text"]="合成图件"',
+      'svg,w,h=render_flow.render(m)',
+      'assert calls and "<svg" in svg and w>0 and h>0',
+      'print("missing openpyxl + fallback SVG",w,h)'
+    ].join('\n'),[dirname(original.file),join(original.dir,'examples/flowchart.json')])
+    assert.equal(result.status,0,result.stderr)
+    console.log(result.stdout)
+    const js=await rig.tool('render_flowchart',{title:'合成',steps:[{id:'a',kind:'start',title:'提交'},{id:'b',kind:'end',title:'登记'}],formats:['svg']},module)
+    assert.match(readFileSync(js.files.find(f=>f.format==='svg').path,'utf8'),/<svg/)
+    const input={threadId,skill,script,confirmed:true,args:['--for','timeline','--fix-fonts']}
+    const before=readdirSync(workspace)
+    const denied=await rig.request('/viz/start',input)
+    assert.equal(denied.status,403,JSON.stringify(denied))
+    assert.match(JSON.stringify(denied.body),/随包字体/)
+    assert.throws(()=>prepare({...input,script:'scripts\\doctor.py'},workspace,'bad'),/viz_doctor_denied/)
+    assert.throws(()=>prepare({...input,script:'scripts/DOCTOR.PY'},workspace,'bad'),/viz_doctor_denied/)
+    const guard=[
+      'import sys',
+      'def deny(name,args):',
+      '    if name.startswith(("socket.","subprocess.","os.mkdir")) or name=="open" and args[1] and any(c in args[1] for c in "awx+"): raise AssertionError(name)',
+      'sys.addaudithook(deny)'
+    ].join('\n')+'\n'
+    const direct=run(guard+launcher,[original.file,'--fix-fonts'])
+    assert.equal(direct.status,2,direct.stderr)
+    assert.match(direct.stderr,/随包字体/)
+    assert.equal(run(guard+launcher,[original.file,'--for','unsupported']).status,2)
+    assert.deepEqual(readdirSync(workspace),before)
+    console.log('JS SVG, denied fix-fonts at route, prepare and doctor PASS')
+    restore()
+    process.env.JUSCITE_SKILL_ROOTS=skills
+    process.env.JUSCITE_OFFICE_PYTHON=python
+  async function browserUI(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{activeThreadId:"browser08a"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage({acceptDownloads:true})
+     page.setDefaultTimeout(20000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles()
+       if(rows.length)for(const client of ['docs','workspace','knowledge']){
+         const folder=join(rig.repo,'plugins/dsh-engine',client)
+         const manifest=JSON.parse(readFileSync(join(folder,'package.json'),'utf8'))
+         rows.push({plugin:manifest.name,file:join(folder,manifest.exports['./client'])})
+       }
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+
+     const first=await launch(4)
+     await mount('docs-writing')
+     await page.getByText('文书起草',{exact:true}).first().waitFor()
+     await mount('workspace-video')
+     await page.getByText('视频提取',{exact:true}).first().waitFor()
+     await mount('juscite-knowledge')
+     await page.getByText('知识库',{exact:true}).first().waitFor()
+     await mount('case-visualization')
+     const panel=page.locator('details').filter({has:page.getByText('高级脚本 · 本机可视化',{exact:true})}).last()
+     await panel.locator('summary').first().click()
+     await panel.locator('select').selectOption('3')
+     assert.equal(await panel.getByLabel('脚本 scripts/').inputValue(),'doctor.py')
+     assert.deepEqual(JSON.parse(await panel.getByLabel('脚本参数').inputValue()),['--for','timeline'])
+     await panel.getByRole('checkbox').check()
+     await panel.getByRole('button',{name:'运行选定脚本'}).click()
+     await panel.getByRole('region',{name:'时间轴诊断报告'}).getByText(/下一步：在时间轴工作台/).waitFor()
+     await panel.getByText(/done · 退出码 0/).waitFor()
+     const download=page.waitForEvent('download')
+     await panel.getByRole('button',{name:'下载 timeline-health.json'}).click()
+     const report=JSON.parse(readFileSync(await (await download).path(),'utf8'))
+     assert.equal(report.target,'timeline')
+     assert.equal(report.fontCheck,'sampled')
+     assert.equal(report.python.execPath,python)
+     for(const key of report.degraded)assert.ok(report.next.length>0&&Object.hasOwn(report.optional,key))
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     assert.ok(!checkTool())
+     assert.ok(!rig.host.connectionFetchResolve('/api/juscite-viz/viz/start'))
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await mount('case-visualization')
+     await page.getByText('高级脚本 · 本机可视化',{exact:true}).waitFor()
+     assert.equal((await check({refresh:true})).python.available,true)
+     assert.deepEqual(errors,[])
+     console.log('built viz + docs, workspace video, knowledge slot, report download, disable, reopen PASS')
+   }finally{await browser.close()}
+  }
+  await browserUI(rig)
+  }finally{restore();await rig.close()}
+})

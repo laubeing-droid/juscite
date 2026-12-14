@@ -4106,3 +4106,6 @@ vendor-registry law-review-local（20261206 本地获准快照）app/cases/gap_a
 
 - 行为参考 doc-bridge 0.7.0（20261206 克隆，根 LICENSE 为 AGPL-3.0，NOTICE 标注 Lexora 衍生关系）。逐件核对 apps/buddy/shared/conversation/taskMarkApi.ts、apps/buddy/service/src/storage/taskMarkRepository.ts、apps/buddy/service/src/conversations/TaskMarkService.ts 的字段、已读竞争与事件语义。按现有 Juscite 线程库、HTTP/SSE 与 React 壳独立编写，无外部原件、RPC 框架或许可文件复制。许可适用结论 UNKNOWN，发布前由业主核实。
 - WP7.5 按施工单文献增补独立实现。butler/tasks.js 沿用既有任务与来源唯一键，cases/client/cases-client-source.js 以项目、服务事项和确认的文稿版本呈现进度、交接与仅供人工使用的通知草稿。未引入新依赖或外发通道。
+
+## P13-W177 可视化环境检查（2026-12-14）
+viz [new-litigation-visualization](https://github.com/MiaoQichuan/new-litigation-visualization) 3.1.0，AGPL-3.0-only。原 plugins/viz-viz-dsh/index.js 与 lib/python.js、lib/env.js 的 viz_check、候选顺序、版本探测和可选工具诊断沿 P11-W53 的 viz/upstream/viz/index.js、python.js 及既有 env.js 适配。实际工作区授权、每次重探、随包优先、Windows 隐窗和静态外部命令发现，run.js 拦截非白名单诊断，viz/client-source.js 复用本地任务状态和下载。上游根许可原文见 viz/upstream/viz/LICENSE.txt。技能原件、改动和许可另见 packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md 及 LICENSE.txt。对外分发或网络提供服务前须满足 AGPL-3.0-only 源码提供等义务或另获许可。

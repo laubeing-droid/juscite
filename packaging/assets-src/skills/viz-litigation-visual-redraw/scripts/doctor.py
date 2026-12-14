@@ -167,9 +167,112 @@ def _importable(name):
         return False
 
 
+def timeline_report():
+    """Juscite 离线诊断。不运行 PATH 中的外部程序，不依赖或写入用户字体。"""
+    from pathlib import Path
+    from importlib import import_module
+
+    def locate(tool):
+        name = tool + (".com" if tool == "soffice" else ".exe") if os.name == "nt" else tool
+        for entry in os.environ.get("PATH", "").split(os.pathsep):
+            if not os.path.isabs(entry) or entry.startswith(("\\\\", "//")):
+                continue
+            candidate = Path(entry) / name
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        return None
+
+    def loaded(name):
+        try:
+            import_module(name)
+            return True
+        except Exception as error:
+            imports[name] = type(error).__name__
+            return False
+
+    imports = {}
+    excel = loaded("openpyxl")
+    pillow = loaded("PIL.ImageFont")
+    pdf = next((m for m in ("pymupdf", "fitz", "pypdf") if loaded(m)), None)
+    fonts = Path(__file__).resolve().parents[3] / "office-fonts"
+    face = fonts / "NotoSerifSC-Regular.ttf"
+    font_check = "unknown"
+    if pillow and face.is_file():
+        from PIL import ImageFont
+        try:
+            font = ImageFont.truetype(str(face), 32)
+            samples = [bytes(font.getmask(ch)) for ch in "中文\uffff"]
+            if all(any(mask) for mask in samples[:2]) and len(set(samples)) == 3:
+                font_check = "sampled"
+        except (OSError, ValueError) as error:
+            imports["NotoSerifSC"] = type(error).__name__
+
+    dot, office = locate("dot"), locate("soffice")
+    raster = locate("rsvg-convert") or locate("inkscape")
+    if not raster and office and locate("pdftoppm"):
+        raster = office
+    gallery = False
+    # This optional upstream renderer uses its own system font paths.
+    if pillow and os.name != "nt" and loaded("make_gallery"):
+        try:
+            import_module("make_gallery")._cjk_font(16)
+            gallery = True
+        except (RuntimeError, OSError, ValueError) as error:
+            imports["gallery"] = type(error).__name__
+    options = dict(dot=dot, soffice=office, rasterizer=raster,
+                   fonts=str(face) if face.is_file() else None,
+                   gallery=gallery,
+                   excel=excel, pillow=pillow, pdf=pdf)
+    degraded, steps = [], []
+
+    def warn(key, advice):
+        degraded.append(key)
+        steps.append(advice)
+
+    if not dot:
+        warn("dot", "未找到 dot。流程图使用内置排布，时间轴不需要 Graphviz。")
+    if not office:
+        warn("soffice", "未找到 LibreOffice 命令行。跳过 Office 预览，仍可生成 SVG。")
+    if not raster:
+        warn("rasterizer", "未找到 PNG 转换工具。先导出 SVG，需要 PNG 请联系管理员核查转换工具。")
+    if font_check == "unknown":
+        warn("fonts", "无法确认中文字形。请修复安装中的随包字体，导出后人工核对中文。")
+    if not options["gallery"]:
+        warn("gallery", "可选图库使用单独的 Linux 字体路径，未验证其标签测量。请人工核对，此项不影响 SVG。")
+    if not excel:
+        warn("excel", "openpyxl 导入失败。Excel 输出需修复安装。")
+    if not pillow:
+        warn("pillow", "Pillow 导入失败。字体检测与部分 PNG 预览需修复安装。")
+    if not pdf:
+        warn("pdf", "PDF 文字层依赖导入失败。请改用纯文本材料或修复安装。")
+    steps.append("下一步：在时间轴工作台试排并检查 SVG。JS 图件可独立使用。")
+    return dict(target="timeline", optional=options, fontCheck=font_check,
+                degraded=degraded, next=steps, importErrors=imports,
+                note="外部命令仅检查路径，未执行。字体仅抽检「中文」，不代表全部字形。")
+
+
 def main():
     if "--fix-fonts" in sys.argv[1:]:
-        return install_plex_mono()
+        print("本机诊断不安装字体，请使用随包字体。", file=sys.stderr)
+        return 2
+    if sys.argv[1:] in (["--report"], ["--for", "timeline"]):
+        import json
+        result = timeline_report()
+        if sys.argv[1] == "--report":
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            result["python"] = {"version": sys.version.split()[0], "execPath": sys.executable}
+            with open("timeline-health.json", "x", encoding="utf-8") as report:
+                json.dump(result, report, indent=2, ensure_ascii=False)
+            print("时间轴环境检查", sys.version.split()[0], sys.executable)
+            for name, value in result["optional"].items():
+                print(name, value or "未检测到")
+            print("fontCheck", result["fontCheck"], result["note"])
+            print(*result["next"], sep="\n")
+        return int(sys.version_info < (3, 9))
+    if sys.argv[1:]:
+        print("仅支持 --for timeline，本机诊断不安装字体。", file=sys.stderr)
+        return 2
     rows, fatal = [], False
 
     # --- required ---------------------------------------------------------
