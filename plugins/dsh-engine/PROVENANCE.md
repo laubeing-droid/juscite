@@ -4109,3 +4109,10 @@ vendor-registry law-review-local（20261206 本地获准快照）app/cases/gap_a
 
 ## P13-W177 可视化环境检查（2026-12-14）
 viz [new-litigation-visualization](https://github.com/MiaoQichuan/new-litigation-visualization) 3.1.0，AGPL-3.0-only。原 plugins/viz-viz-dsh/index.js 与 lib/python.js、lib/env.js 的 viz_check、候选顺序、版本探测和可选工具诊断沿 P11-W53 的 viz/upstream/viz/index.js、python.js 及既有 env.js 适配。实际工作区授权、每次重探、随包优先、Windows 隐窗和静态外部命令发现，run.js 拦截非白名单诊断，viz/client-source.js 复用本地任务状态和下载。上游根许可原文见 viz/upstream/viz/LICENSE.txt。技能原件、改动和许可另见 packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md 及 LICENSE.txt。对外分发或网络提供服务前须满足 AGPL-3.0-only 源码提供等义务或另获许可。
+
+## P01-W51 · 材料边界、页卡与档案限域
+
+- A0282、A0283 参照billing-ref受控 R5 的 OpenAPI 0.1.8（/api/evidence/volumes/{volume_id}/materials PATCH、pages GET、RefineRequest）和 agent-tools.json 的 evidence_get_page_index 参数语义。未运行或复制 material_taxonomy.pyd，未迁入 .iwe/billing-ref.db。独立实现于 cases/material-pages.js、evidence-integrity.js 与对应客户端，保留原件、标注和引用身份。页级更正、识别及工作台分属 P07-W06、P07-W05。模型候选走现有 Pi 侧会话，不能自动登记。
+- LW18 的摘录核对与选定 DOCX 由 cases/material-excerpts.js 及同名客户端承接，复用随包 python-docx，只把律师选择的原话与版本化摘要分列输出，不自动认定矛盾或证明力。A0795 唯一 FID 与跨视图快照由后续 P07-W03 接入。
+- U0276 参考 legal-reasoning 20261206 快照 frontend/components/ui/ReasoningUI.tsx 的状态表达与 EvidenceManager 失败边界。该树仅见第三方素材通知，未确认前端复制许可。按当前 React 与案件 API 独立实现，未复制外部代码、样例、素材或模型。case-analysis.js 仅记录本案读取失败区域与主体，省略原文。
+- U0306 按 getContact、getReport、reportsJson、getDocument 的已读行为核对本地 contacts、registry、workbench 和 docs 版本接口，复用 K0508。未迁入 Parse、Teams、云报告 DSL 或密钥，未宣称覆盖全部云函数。

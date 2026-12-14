@@ -57,6 +57,14 @@ const today=()=>new Date().toLocaleDateString('sv-SE')
 const endOfWindow=asOf=>new Date(Date.parse(asOf+'T00:00:00Z')+7*86400000).toISOString().slice(0,10)
 const windowOf=(due,asOf,end)=>!validDate(due)?'':due<asOf?'overdue':due===asOf?'today':due<=end?'next7':'later'
 const activeNodes="SELECT n.*,c.title case_title FROM case_stage_events n JOIN cases c ON c.id=n.case_id WHERE c.deleted_at=''"
+function caseFilters(params){
+  return Object.fromEntries(['caseId','q','status','court','our_role'].filter(key=>params.get(key)).map(key=>[key,params.get(key)]))
+}
+function matchesCase({caseId,query,status,court,our_role}){
+  const needle=(query||'').toLowerCase()
+  return r=>(!caseId||r.id===caseId)&&(!status||r.case_status===status)&&(!court||r.court===court)&&(!our_role||r.our_role===our_role)&&
+    (!needle||[r.title,r.caseNo,r.party,r.court,r.owner].some(value=>String(value??'').toLowerCase().includes(needle)))
+}
 function validate(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalid('请填写案件信息')
   for (const key of ['title', 'party', 'case_type', 'our_role']) {
@@ -117,8 +125,8 @@ export function createCaseWorkbench(cases, clients) {
   }
   return {
     detail,
-    list({ query = '', status = '', court = '', our_role = '', sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today() } = {}) {
-      const needle = query.trim().toLowerCase()
+    list({ query = '', status = '', court = '', our_role = '', caseId='',day='',sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today() } = {}) {
+      const match=matchesCase({caseId,query,status,court,our_role})
       const key=sort==='created'?'created_at':'updated_at',direction=order==='asc'?'ASC':'DESC'
       const rows=db.prepare("SELECT * FROM cases WHERE deleted_at='' ORDER BY "+key+' '+direction+', id').all().filter(row=>!cases.access||cases.access.visible(row.id)).map(rowToCase)
       const counts=new Map(),dated=new Set(),end=endOfWindow(asOf)
@@ -130,7 +138,8 @@ export function createCaseWorkbench(cases, clients) {
       }
       const fields=monthField==='opened'?['opened_on']:monthField==='closed'?['closed_on']:['opened_on','closed_on']
       for(const row of rows)row.attentionCount=counts.get(row.id)||0
-      return rows.filter(r=>(!month||fields.some(k=>validDate(r[k])&&r[k]<=asOf&&r[k].startsWith(month)))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0))).filter((r) => (!status || r.case_status === status) && (!court || r.court === court) && (!our_role || r.our_role === our_role) && (!needle || [r.title, r.caseNo, r.party, r.court, r.owner].some((v) => String(v ?? '').toLowerCase().includes(needle))))
+      return rows.filter(match).filter(r=>(!month||fields.some(k=>validDate(r[k])&&r[k]<=asOf&&r[k].startsWith(month)))&&
+        (!day||fields.some(k=>r[k]===day&&day<=asOf))&&(!dueWindow||(dueWindow==='none'?!dated.has(r.id):r.attentionCount>0)))
     },
     save(input) {
       validate(input)
@@ -262,11 +271,11 @@ export function mountCaseWorkbench(ctx, { cases, clients }) {
   route('/meta', ['GET', 'HEAD'], () => ({ procedures: PROCEDURES, nodesAreWorkChecklist: true, automaticLegalDeadlines: false }))
   route('/cases', ['GET', 'HEAD'], (request) => {
     const q = new URL(request.url).searchParams
-    const applied={sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
+    const applied={...caseFilters(q),...(q.has('day')?{day:requireCalendarDate(q.get('day'),'日报日期')}:{}),sort:q.get('sort')==='created'?'created':'updated',order:q.get('order')==='asc'?'asc':'desc',
       dueWindow:['overdue','today','next7','none','all'].includes(q.get('dueWindow'))?q.get('dueWindow'):'',
       month:/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month'))?q.get('month'):'',
       monthField:['opened','closed'].includes(q.get('monthField'))?q.get('monthField'):'',asOf:requireCalendarDate(q.get('asOf')||today(),'汇总日期')}
-    const rows = service.list({ ...applied, query: q.get('q') || '', status: q.get('status') || '', court: q.get('court') || '', our_role: q.get('our_role') || '' })
+    const rows = service.list({ ...applied, query: applied.q })
     return { cases: rows, count: rows.length, applied }
   })
   route('/case', ['GET', 'HEAD'], (request) => service.detail(new URL(request.url).searchParams.get('id')))
@@ -405,19 +414,32 @@ export function mountCaseDashboard(ctx,{cases},leads) {
       const monthOf=index=>`${String(Math.floor(index/12)).padStart(4,'0')}-${String(index%12+1).padStart(2,'0')}`
       const fromMonth=q.get('fromMonth')||monthOf(monthIndex-5)
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(fromMonth)||fromMonth>asOf.slice(0,7))throw invalid('起始月份须为不晚于汇总日期的YYYY-MM')
-      const scope=cases.access.team?await cases.access.asActor(request.signal,actor=>cases.access.visibleCaseIds(actor)):null
-      const rows=cases.db.prepare("SELECT * FROM cases WHERE deleted_at=''").all().filter(row=>!scope||scope.has(row.id))
-      const nodes=cases.db.prepare(activeNodes).all().filter(row=>!scope||scope.has(row.case_id))
-
+      if([...q.keys()].some(key=>q.getAll(key).length>1))throw invalid('请勿重复传入汇总条件')
+      const filters=caseFilters(q),match=matchesCase({...filters,query:filters.q})
+      const scope=cases.access.team?await cases.access.asActor(request.signal,async actor=>{
+        if(filters.caseId)await cases.access.must(filters.caseId)
+        return cases.access.visibleCaseIds(actor)
+      }):null
+      const rows=cases.db.prepare("SELECT * FROM cases WHERE deleted_at=''").all()
+        .filter(row=>!scope||scope.has(row.id)).map(rowToCase).filter(match)
+      const ids=new Set(rows.map(row=>row.id))
+      const nodes=cases.db.prepare(activeNodes).all().filter(row=>ids.has(row.case_id))
+      const filtered=!!scope||Object.keys(filters).length>0
       const byStatus=Object.fromEntries(['draft','active','closed','archived'].map(status=>[status,rows.filter(row=>row.case_status===status).length]))
       const group=field=>Object.entries(rows.reduce((all,row)=>{if(row[field])all[row[field]]=(all[row[field]]||0)+1;return all},Object.create(null))).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'zh-CN'))
       const monthly=[],firstIndex=Number(fromMonth.slice(0,4))*12+Number(fromMonth.slice(5,7))-1
       for(let index=firstIndex;index<=monthIndex;index++){const month=monthOf(index);monthly.push({month,opened:rows.filter(row=>validDate(row.opened_on)&&row.opened_on<=asOf&&row.opened_on.startsWith(month)).length,closed:rows.filter(row=>validDate(row.closed_on)&&row.closed_on<=asOf&&row.closed_on.startsWith(month)).length})}
       const open=nodes.filter(row=>row.status==='open'),dated=open.filter(row=>validDate(row.due_date)),windowEnd=endOfWindow(asOf)
       const attention={overdue:dated.filter(row=>row.due_date<asOf).length,today:dated.filter(row=>row.due_date===asOf).length,next7:dated.filter(row=>row.due_date>asOf&&row.due_date<=windowEnd).length,windowEnd};attention.total=attention.overdue+attention.today+attention.next7
-      const leadStats=scope?{status:'unavailable'}:leads.statistics({asOf}),activeLeads=scope?[]:leads.list().filter(row=>['lead','prospect'].includes(row.status))
+      const leadStats=filtered?{status:'unavailable'}:leads.statistics({asOf}),activeLeads=filtered?[]:leads.list().filter(row=>['lead','prospect'].includes(row.status))
       const partial={cases:{missingOpenedOn:rows.filter(row=>!row.opened_on).length,invalidOpenedOn:rows.filter(row=>row.opened_on&&!validDate(row.opened_on)).length,missingClosedOn:rows.filter(row=>['closed','archived'].includes(row.case_status)&&!row.closed_on).length,invalidClosedOn:rows.filter(row=>row.closed_on&&!validDate(row.closed_on)).length,missingCourt:rows.filter(row=>!row.court).length,missingOurRole:rows.filter(row=>!row.our_role).length,missingCaseType:rows.filter(row=>!row.case_type).length,unknownStatus:rows.filter(row=>!Object.hasOwn(byStatus,row.case_status)).length},nodes:{missingDueDate:open.filter(row=>!row.due_date).length,invalidDueDate:open.filter(row=>row.due_date&&!validDate(row.due_date)).length},leads:{missingNextFollowUp:activeLeads.filter(row=>!row.next_follow_up).length}}
-      return Response.json({ok:true,asOf,fromMonth,realtime:true,cases:{total:rows.length,byStatus,byType:group('case_type'),monthly,courtTop:group('court').slice(0,5),ourRoleTop:group('our_role').slice(0,5),dateBasis:'当前明确登记opened_on/closed_on，不以created_at补日期，不重建历史状态'},nodes:{total:nodes.length,done:nodes.filter(row=>row.status==='done').length,open:open.length,attention,scope:'全部案件的工作清单；仅open且明确有效due_date进入关注窗口，不是法定期限，不因案件结束推定节点完成'},leads:leadStats,partial},{headers:{'cache-control':'no-store'}})
+      const drill=extra=>'/workbench/cases?'+new URLSearchParams({...filters,asOf,...extra})
+      const daily={
+        status:['missingOpenedOn','invalidOpenedOn','missingClosedOn','invalidClosedOn'].some(key=>partial.cases[key])?'partial':'complete',
+        opened:rows.filter(row=>row.opened_on===asOf).length,closed:rows.filter(row=>row.closed_on===asOf).length,
+        links:{all:drill({}),opened:drill({day:asOf,monthField:'opened'}),closed:drill({day:asOf,monthField:'closed'})}
+      }
+      return Response.json({ok:true,asOf,fromMonth,realtime:true,daily,cases:{total:rows.length,byStatus,byType:group('case_type'),monthly,courtTop:group('court').slice(0,5),ourRoleTop:group('our_role').slice(0,5),dateBasis:'当前明确登记opened_on/closed_on，不以created_at补日期，不重建历史状态'},nodes:{total:nodes.length,done:nodes.filter(row=>row.status==='done').length,open:open.length,attention,scope:'当前范围的工作清单；仅open且明确有效due_date进入关注窗口，不是法定期限，不因案件结束推定节点完成'},leads:leadStats,partial},{headers:{'cache-control':'no-store'}})
     }catch(error){return json({ok:false,code:error.code||'internal_error',message:error.message},error.status||500)}
   }}))
 }

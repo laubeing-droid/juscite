@@ -53,23 +53,25 @@ function transaction(db,operation){
 }
 
 export function sourcePages(store,paths,file){
-  const rows=store.db.prepare(`SELECT page_no AS page,text,revision FROM page_text_revisions
-    WHERE evidence_id=? AND (page_no,revision) IN
-    (SELECT page_no,MAX(revision) FROM page_text_revisions WHERE evidence_id=? GROUP BY page_no)
-    ORDER BY page_no`).all(file.id,file.id)
-  if(rows.length)return rows
+  const db=store.db
+  const rows=db.prepare(`SELECT page_no AS page,text,revision,revision>min_revision AS corrected FROM
+    (SELECT page_no,text,revision,min(revision) OVER (PARTITION BY page_no) AS min_revision,
+      max(revision) OVER (PARTITION BY page_no) AS current_revision
+      FROM page_text_revisions WHERE evidence_id=?)
+    WHERE revision=current_revision ORDER BY page_no`).all(file.id)
   const cards=readPageCards(paths,file.caseId,file.id,file.sha256)
-  if(cards.length){
-    const byPage=new Map(cards.map(c=>[c.pageNo,c]))
-    return Array.from({length:cards[0].totalPages},(_,i)=>{
-      const card=byPage.get(i+1)
-      return {page:i+1,revision:card?.updatedAt??0,text:card?.status==='ok'?card.text:'',status:card?.status??'unread'}
-    })
+  if(!rows.length){
+    const raw=db.prepare('SELECT text,updated_at AS revision FROM evidence_text WHERE evidence_id=?').get(file.id)
+    if(raw?.text)raw.text.split('\f').forEach((text,i)=>rows.push({page:i+1,text,revision:raw.revision}))
   }
-  const raw=store.getText(file.id)
-  if(!raw)return [{page:1,revision:0,text:'',status:'unread',totalPages:null}]
-  const revision=store.db.prepare('SELECT updated_at FROM evidence_text WHERE evidence_id=?').get(file.id).updated_at
-  return raw.split('\f').map((value,i)=>({page:i+1,text:value,revision}))
+  if(!cards.length)return rows.length?rows.map(({page,text,revision})=>({page,text,revision})):[{page:1,revision:0,text:'',status:'unread',totalPages:null}]
+  // Partial rescans must not drop untouched pages, blank out good text or replace a manual correction.
+  const byPage=new Map(cards.map(c=>[c.pageNo,c]))
+  return Array.from({length:Math.max(rows.length,cards[0].totalPages)},(_,i)=>{
+    const prior=rows[i],card=byPage.get(i+1)
+    if(prior&&(!card||prior.corrected||prior.revision>card.updatedAt||(prior.text.trim()&&card.status!=='ok')))return {page:i+1,revision:prior.revision,text:prior.text}
+    return {page:i+1,revision:card?.updatedAt??0,text:card?.status==='ok'?card.text:'',status:card?.status??'unread'}
+  })
 }
 
 function annotationList(db,file,history=false){

@@ -7638,3 +7638,558 @@ for i in range(7):
   await lifecycle(rig)
   }finally{await rig.close()}
 })
+
+section('P01-W51','卷宗拆并、页卡四层、证据错误与档案权限',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {execFileSync}=await import('node:child_process')
+  const {readFileSync}=await import('node:fs')
+  const rig=await absorbRig({plugins:['cases','docs','workspace','butler','data-provider'],domain:'cases',toolOwner:'juscite.bridge.juscite-cases'})
+  try{
+    const saveCase=async title=>(await rig.api('/workbench/save',{title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await saveCase('合成举证甲'),otherCaseId=await saveCase('合成举证乙')
+    const call=async(op,body={},status=200)=>{
+      const response=await rig.request('/evidence-workbench/'+op,{caseId,...body})
+      assert.equal(response.status,status,op+' '+body.action+': '+JSON.stringify(response.body).slice(0,450))
+      return response.body
+    }
+    const list=()=>call('items',{action:'list'})
+    const python=process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const addPdf=async(pages,name,scope=caseId)=>{
+      const widths=Array.isArray(pages)?pages:Array.from({length:pages},(_,i)=>411+i)
+      const path=join(rig.root,name)
+      execFileSync(python,['-I','-B','-c','from pypdf import PdfWriter;import sys,json;w=PdfWriter();[w.add_blank_page(width=x,height=610) for x in json.loads(sys.argv[1])];w.write(sys.argv[2])',JSON.stringify(widths),path],{windowsHide:true})
+      return (await rig.api('/evidence',{caseId:scope,name,fromPath:path})).id
+    }
+    const register=async(fid,name)=>(await call('items',{action:'create',name,fid})).item
+    const saveText=(evidenceId,text)=>rig.api('/evidence/text',{evidenceId,text})
+    const fid=await addPdf(2,'笔录甲.pdf')
+    const item=await register(fid,'原始笔录')
+    const original='同词 甲陈述\f同词 乙陈述'
+    await saveText(fid,original)
+    const req=async(op,args={},expected=200)=>{
+      const {status,body}=await rig.request('/materials/'+op,{caseId,volumeId:fid,...args})
+      assert.equal(status,expected,op+' '+JSON.stringify(body).slice(0,420))
+      return body
+    }
+    let catalog=await req('catalog')
+    const {sourceSha256}=catalog
+    const p1=(await req('pages')).rows[0]
+    assert.equal(p1.layers.transcript.text,'同词 甲陈述')
+    const {annotation}=await rig.api('/evidence/annotations',{caseId,evidenceId:fid,action:'create',page:1,sourceRevision:p1.layers.transcript.revision,start:0,end:2,type:'重点',content:'原件引用'})
+    const saveLayer=(layer,args={},status=200)=>req('layer',{page:1,layer,text:'同词',source:layer+'-来源',
+      sourceRevision:p1.layers.transcript.revision,expectedRevision:0,sourceSha256,...args},status)
+    for(const layer of ['citation','memo','understanding'])await saveLayer(layer)
+    await saveLayer('citation',{text:'不存在'},422)
+    await saveLayer('citation',{kind:'律师推断'},422)
+    await saveLayer('citation',{kind:'当事人陈述'},422)
+    await saveLayer('memo',{},409)
+    await saveLayer('transcript',{},422)
+    const adjust=async(operations,op='batch')=>{
+      const args={reason:'按页复核',expectedRevision:catalog.revision,sourceSha256,...(op==='batch'?{operations}:operations)}
+      const previewed=await req(op,{...args,preview:true})
+      assert.equal((await req('catalog')).revision,catalog.revision)
+      assert.equal(previewed.affected.marks[0].id,annotation.id)
+      assert.equal(previewed.affected.records[0].id,item.id)
+      await req(op,{...args,previewed})
+      await req(op,{...args,previewed},409)
+      catalog=await req('catalog')
+      assert.deepEqual(catalog.items,previewed.after)
+      return catalog.items
+    }
+    await req('batch',{expectedRevision:0,reason:'非法跨页',sourceSha256,preview:true,operations:[
+      {action:'reclassify',id:fid,category:'假设'},{action:'split',id:fid,groups:[[1],[3]]}]},422)
+    assert.equal((await req('catalog')).history.length,0)
+    await req('pages',{caseId:otherCaseId},404)
+    const first=await adjust({id:fid,groups:[[1],[2]]},'split')
+    const merged=await adjust({ids:first.map(x=>x.id)},'merge')
+    assert.deepEqual(merged[0].parents,first.map(x=>x.id))
+    const split=await adjust({id:merged[0].id,groups:[[1],[2]]},'split')
+    assert.deepEqual(split.flatMap(r=>r.pages),[1,2])
+    const id=split[0].id
+    const classified=await adjust([{action:'purposes',id,purposes:['交付','送达']},{action:'reclassify',id,category:'笔录'}])
+    assert.equal(classified[0].id,id)
+    assert.deepEqual(classified[0].purposes,['交付','送达'])
+    assert.equal((await adjust([{action:'delete',id}])).length,1)
+    assert.deepEqual(await adjust([{action:'restore',revision:4}]),classified)
+    assert.equal(catalog.sourceSha256,sourceSha256)
+    const rows=(await req('pages',{page_end:2})).rows
+    assert.equal(rows.map(r=>r.layers.transcript.text).join('\f'),original)
+    assert.equal(rows[0].layers.citation.text,'同词')
+    assert.equal(new Set(Object.values(rows[0].layers).map(r=>r.source)).size,4)
+    assert.ok(Object.values(rows[0].layers).every(r=>r.author))
+    const fix={caseId,evidenceId:fid,page:1,text:'纠错 同词 甲陈述',expectedRevision:p1.layers.transcript.revision,reason:'人工核验'}
+    await rig.api('/evidence/page-text',fix)
+    assert.equal((await rig.request('/evidence/page-text',fix)).status,409)
+    const changed=(await req('pages',{material_uid:id})).rows[0]
+    for(const layer of ['understanding','citation','memo'])assert.equal(changed.layers[layer].status,'stale')
+    await saveLayer('memo',{sourceRevision:changed.layers.transcript.revision,expectedRevision:1,text:'新笔记'})
+    assert.deepEqual((await req('pages')).rows[0].history.filter(r=>r.layer==='memo').map(r=>r.status),['stale','current'])
+    console.log('split, merge, purpose, restore, reference, layer history and CAS PASS')
+    const hundredPath=join(rig.root,'百页卷.pdf')
+    execFileSync(python,['-I','-B','-c',`import io,sys
+from pathlib import Path
+from PIL import Image,ImageDraw,ImageFont
+from pypdf import PdfWriter,PdfReader
+writer=PdfWriter()
+for page in range(1,101):
+    image=Image.new('RGB',(620,240),'white')
+    font=ImageFont.truetype(str(Path(sys.executable).parents[2]/'office-fonts/NotoSerifSC-Regular.ttf'),36)
+    ImageDraw.Draw(image).text((50,70),'末页独有字' if page==100 else '合成第'+str(page)+'页' if page!=99 else '',font=font,fill='black')
+    buffer=io.BytesIO()
+    image.save(buffer,format='PDF',resolution=150)
+    writer.add_page(PdfReader(buffer).pages[0])
+writer.write(sys.argv[1])`,hundredPath],{windowsHide:true,timeout:90000})
+    const hundred=(await rig.api('/evidence',{caseId,name:'百页卷.pdf',fromPath:hundredPath})).id
+    await saveText(hundred,Array.from({length:100},(_,i)=>i===99?'末页独有字':i===98?'':'合成第'+(i+1)+'页').join('\f'))
+    const scope={volumeId:hundred,page_start:99,page_end:100}
+    const end=await req('pages',{...scope,context_pages:3})
+    assert.deepEqual(end.rows.map(p=>p.physicalPage),[96,97,98,99,100])
+    assert.equal(end.complete,1)
+    assert.equal(end.partial,true)
+    assert.deepEqual(end.pending,[99])
+    assert.equal(end.rows[4].layers.transcript.text,'末页独有字')
+    assert.equal(end.rows[4].layers.memo,undefined)
+    await req('pages',{...scope,context_pages:4},422)
+    const tool=await rig.tool('evidence_get_page_index',{caseId,volume_id:hundred,page_start:99,page_end:100})
+    assert.ok(JSON.stringify(tool).includes('末页独有字'))
+    await assert.rejects(rig.tool('evidence_get_page_index',{caseId:otherCaseId,volume_id:hundred}))
+    console.log('100 physical pages, distinct volumes, literal coverage and isolated tool PASS')
+
+    const scanPath=join(rig.root,'局部补扫.pdf')
+    execFileSync(python,['-I','-B','-c',`from PIL import Image,ImageFont,ImageDraw
+from pathlib import Path
+import sys
+font=ImageFont.truetype(str(Path(sys.executable).parents[2]/"office-fonts/NotoSerifSC-Regular.ttf"),64)
+images=[]
+for i in range(3):
+    im=Image.new("RGB",(1100,640),"white")
+    ImageDraw.Draw(im).text((85,160),"局部补扫 TEST 2345"+str(i),font=font,fill="black")
+    images.append(im)
+images[0].save(sys.argv[1],save_all=True,append_images=images[1:],resolution=200)`,scanPath],{windowsHide:true,timeout:30000})
+    const scan=(await rig.api('/evidence',{caseId,name:'局部补扫.pdf',fromPath:scanPath})).id
+    await saveText(scan,'首页原话\f\f原始尾页')
+    const readAll=()=>req('pages',{volumeId:scan,page_start:1,page_end:3})
+    const base=await readAll()
+    assert.equal(base.complete,2)
+    assert.deepEqual(base.pending,[2])
+    const before=base.rows[2].layers.transcript
+    await rig.api('/evidence/page-text',{caseId,evidenceId:scan,page:3,text:'尾页人工校对',expectedRevision:before.revision,reason:'核对来源'})
+    await rig.api('/page-vision/rescan',{caseId,evidenceId:scan,pages:[2],sourceSha256:base.sourceSha256,dpi:200})
+    const until=Date.now()+120000
+    let result
+    do{
+      await new Promise(resolve=>setTimeout(resolve,200))
+      result=await rig.api('/page-vision/pages?'+new URLSearchParams({caseId,evidenceId:scan}))
+    }while(result.job?.status==='running'&&Date.now()<until)
+    assert.equal(result.job.status,'done')
+    assert.equal(result.job.processed,1)
+    const scanned=await readAll()
+    assert.equal(scanned.complete,3)
+    assert.equal(scanned.rows[0].layers.transcript.text,'首页原话')
+    assert.match(scanned.rows[1].layers.transcript.text,/2345/)
+    assert.equal(scanned.rows[2].layers.transcript.text,'尾页人工校对')
+    const {DatabaseSync}=await import('node:sqlite')
+    const ledger=new DatabaseSync(join(rig.root,'evidence.db'),{readOnly:true})
+    try{
+      const logs=ledger.prepare("SELECT payload_json FROM audit_events WHERE kind='material_read' AND subject=? ORDER BY rowid").all(scan)
+      assert.deepEqual(logs.map(r=>JSON.parse(r.payload_json).pages[1][2]),['needs_ocr','ok'])
+    }finally{ledger.close()}
+    const discontinuous=await req('split',{volumeId:scan,id:scan,groups:[[1,3],[2]],expectedRevision:0,sourceSha256:base.sourceSha256,reason:'分离笔录',preview:true})
+    assert.deepEqual(discontinuous.after[0].pages,[1,3])
+    console.log('partial single-page real OCR, untouched and corrected pages, per-batch audit and noncontiguous split PASS')
+
+  {
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       if(window.failPages&&path.endsWith('/materials/pages'))throw new Error('合成断网')
+       if(window.holdPages&&path.endsWith('/materials/pages'))await new Promise(resolve=>{window.release=resolve})
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       const reply={ok:r.ok,status:r.status,body:await r.text()}
+       if(window.holdPages&&path.endsWith('/materials/pages'))window.oldReturned=true
+       return reply
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'证据材料'}).click()
+     await page.getByText('材料拆并与逐页阅读',{exact:true}).click()
+     const panel=page.locator('details').filter({has:page.getByLabel('选择卷宗原件')}).last()
+     const click=name=>panel.getByRole('button',{name,exact:true}).first().click()
+     const select=panel.getByLabel('选择卷宗原件')
+     await select.selectOption(fid)
+     await click('读取材料目录')
+     await panel.getByText(/目录版本 6/).waitFor()
+     await click('连续读取')
+     await panel.getByText('纠错 同词 甲陈述',{exact:true}).waitFor()
+     await click('并排回看原页')
+     await panel.getByRole('img',{name:'原件第 1 页'}).waitFor()
+     await page.waitForFunction(()=>document.querySelector('img[alt="原件第 1 页"]')?.naturalWidth>0)
+     await page.evaluate(()=>{window.failPages=true})
+     await click('连续读取')
+     await panel.getByText(/页卡读取失败.*合成断网/).waitFor()
+     await panel.getByText('纠错 同词 甲陈述',{exact:true}).waitFor()
+     await page.evaluate(()=>{window.failPages=false})
+     await select.selectOption(hundred)
+     await panel.getByLabel('止页').fill('100')
+     await panel.getByLabel('起页').fill('99')
+     await click('连续读取')
+     await panel.getByText('末页独有字',{exact:true}).waitFor()
+     assert.equal(await panel.getByText(/页卡读取失败/).count(),0)
+     await page.evaluate(()=>{window.holdPages=true})
+     await click('连续读取')
+     await page.waitForFunction(()=>!!window.release)
+     await page.evaluate(id=>{window.nav={caseId:id};window.mount('juscite-cases-workbench')},otherCaseId)
+     await page.getByText('合成举证乙',{exact:true}).first().waitFor()
+     await page.getByRole('tab',{name:'证据材料'}).click()
+     await page.waitForFunction(()=>document.querySelector('select[aria-label="选择卷宗原件"]')?.options.length===1)
+     await page.evaluate(()=>window.release())
+     await page.waitForFunction(()=>window.oldReturned)
+     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))
+     assert.equal(await page.getByText('末页独有字',{exact:true}).count(),0)
+     const analysis=new DatabaseSync(join(rig.root,'registry.db'),{readOnly:true})
+     try{
+       const failures=analysis.prepare("SELECT * FROM case_analysis_runs WHERE kind='evidence_read'").all()
+       assert.equal(failures.length,1)
+       assert.equal(failures[0].case_id,caseId)
+       assert.equal(failures[0].input_key,failures[0].id)
+       assert.equal(failures[0].status,'failed')
+       assert.deepEqual(JSON.parse(failures[0].input_refs_json),{area:'pages'})
+       assert.ok(!JSON.stringify(failures).includes('同词'))
+     }finally{analysis.close()}
+     assert.deepEqual(errors,[])
+     console.log('real UI page preview, failed read retains data, recovery and case switch PASS')
+   }finally{await browser.close()}
+  }
+  }finally{await rig.close()}
+  {
+    const {DatabaseSync}=await import('node:sqlite')
+    const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+    const {teamMemberCaseRoute}=await import('../runtime/dist/server/http-server.js')
+    const old=process.env.JUSCITE_TEAM_MODE
+    let rig,grant=true,exports=false
+    const principalId='u306-member',organizationId='u306-org'
+    const extra=async(req,res,url)=>{
+      if(!url.pathname.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/team/'))return false
+
+      const reply=data=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+      if(req.headers.cookie!=='synthetic=u306')return reply({ok:false})
+      if(url.pathname.endsWith('/prefs'))return reply({ok:true,principalId,organizationId,role:'member'})
+      if(url.pathname.endsWith('/authorize')){
+        const chunks=[]
+        for await(const c of req)chunks.push(c)
+        const check=JSON.parse(Buffer.concat(chunks).toString())
+        return reply({ok:true,principalId,allowed:grant&&check.kind==='case'&&(check.action!=='export'||exports)})
+      }
+      return false
+    }
+    try{
+      delete process.env.JUSCITE_TEAM_MODE
+      rig=await absorbRig({plugins:['cases','docs'],domain:'cases',extra})
+      const {api,request}=rig
+      const symbol='.*[%]_+?^$',q='q='+encodeURIComponent(symbol),date='2026-12-14'
+      const create=async(title,opened_on)=>(await api('/workbench/save',{title,party:'合成当事人'+title,our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on,closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+      const a=await create('甲'+symbol,date),b=await create('乙'+symbol,''),c=await create('丙','')
+      const x=await api('/clients',{name:'同名'+symbol,contact:'x@example.invalid',note:'甲私有'})
+      const y=await api('/clients',{name:x.name,contact:'y@example.invalid',note:'乙私有'})
+      const z=await api('/clients',{name:'其他',contact:'z@example.invalid'})
+      assert.notEqual(x.id,y.id)
+      const link=(clientId,caseId)=>api('/clients/link',{caseId,clientId,role:'CLIENT'})
+      const one=await link(x.id,a)
+      await link(y.id,b);await link(x.id,b);await link(z.id,c)
+      const both=await api('/clients/profiles?'+q)
+      assert.deepEqual(both.records.map(r=>r.id).sort(),[x.id,y.id].sort())
+      assert.equal((await api('/clients/profile?id='+x.id)).client.note,'甲私有')
+      assert.equal((await api('/clients/profile?id='+y.id)).client.note,'乙私有')
+      for(const url of ['/clients/profile','/clients/profile?id=missing','/clients/profile?id='+y.id+'&caseId='+a])
+        assert.equal((await request(url)).status,404)
+      const scoped=await api('/clients/profiles?caseId='+a+'&'+q)
+      assert.deepEqual(scoped.records.map(r=>r.id),[x.id])
+      const changed=await api('/parties/update',{partyId:one.party.id,caseId:a,clientId:z.id})
+      assert.equal(changed.party.clientId,z.id)
+      await api('/parties/update',{partyId:one.party.id,caseId:a,clientId:x.id})
+      const summary='/dashboard-summary?asOf='+date+'&'+q
+      const report=await api(summary)
+      assert.equal(report.cases.total,2)
+      assert.equal(report.partial.cases.missingOpenedOn,1)
+      assert.equal(report.daily.status,'partial')
+      assert.equal(report.daily.opened,1)
+      assert.deepEqual((await api(report.daily.links.all)).cases.map(r=>r.id).sort(),[a,b].sort())
+      assert.deepEqual((await api(report.daily.links.opened)).cases.map(r=>r.id),[a])
+      assert.equal((await api(report.daily.links.closed)).count,report.daily.closed)
+      const doc=await api('/documents/create',{title:'合成付款记录',case_id:a,content:'合成原件'+symbol},'docs')
+      const docRead=await api('/documents/get?id='+doc.document.id+'&revision='+doc.document.revision,undefined,'docs')
+      assert.equal(docRead.document.content,'合成原件'+symbol)
+      const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+      try{
+        for(const id of [a,b,c])db.prepare('INSERT INTO case_organizations VALUES(?,?)').run(id,organizationId)
+        db.prepare("INSERT INTO case_grants VALUES(?,?,'owner','synthetic',NULL,1)").run(a,principalId)
+        db.prepare("INSERT INTO case_grants VALUES(?,?,'viewer','synthetic',NULL,1)").run(c,principalId)
+      }finally{db.close()}
+      process.env.JUSCITE_TEAM_MODE='1'
+      await rig.reopen()
+      const prefix='/v1/dsh/plugin-api/api/juscite-cases'
+      for(const suffix of ['/clients/profiles','/clients/profile','/clients/export','/clients/profile/'])
+        assert.equal(teamMemberCaseRoute('GET',prefix+suffix),false)
+      assert.equal(teamMemberCaseRoute('GET',prefix+'/dashboard-summary'),true)
+      assert.equal((await request('/clients/profile?id='+x.id)).status,403)
+      const member=async(path,body,status=200)=>{
+        const url=new URL('/api/juscite-cases'+path,rig.base)
+        const response=await requestCredentials.run({cookie:'synthetic=u306'},()=>rig.host.connectionFetchResolve(url.pathname).fetch(
+          new Request(url,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})})))
+        const value=await response.json()
+        assert.equal(response.status,status,path+' '+JSON.stringify(value).slice(0,160))
+        return value
+      }
+      const filtered=await member('/clients/profiles?pageSize=1&'+q)
+      assert.equal(filtered.total,1)
+      assert.equal(filtered.records[0].id,x.id)
+      await member('/clients/profile?id='+y.id,undefined,404)
+      await member('/clients/profile?id='+x.id+'&caseId='+b,undefined,404)
+      await member('/clients/profiles?caseId='+a+'&caseId='+b,undefined,400)
+      await member('/clients/link',{caseId:a,clientId:y.id,role:'CLIENT'},404)
+      await member('/parties/update',{caseId:a,partyId:one.party.id,clientId:y.id},404)
+      assert.equal((await member('/clients/email-check',{contact:y.contact})).duplicate,null)
+      assert.equal((await member('/clients/export?format=json')).count,0)
+      await member('/clients/export?caseId='+a,undefined,404)
+      exports=true
+      assert.equal((await member('/clients/link',{caseId:a,clientId:x.id,role:'CLIENT'})).created,false)
+      for(const format of ['csv','json']){
+        const value=await member('/clients/export?format='+format)
+        assert.equal(value.count,1)
+        const result=Buffer.from(value.base64,'base64').toString()
+        assert.ok(result.includes(x.id)&&!result.includes(y.id)&&!result.includes(z.id))
+      }
+      const detail=await member('/clients/profile?id='+x.id)
+      assert.deepEqual(detail.links.map(l=>l.case.id),[a])
+      assert.deepEqual(detail.legacyCandidates,[])
+      await member(summary+'&caseId='+b,undefined,404)
+      await member('/workbench/cases?caseId='+b,undefined,404)
+      await member('/clients/link',{caseId:c,clientId:x.id,role:'CLIENT'},404)
+      await member('/clients/profiles?id='+y.id,undefined,404)
+      await member('/clients/export?id='+z.id,undefined,404)
+      assert.equal((await member('/clients/email-check',{contact:x.contact})).duplicate.id,x.id)
+      const perCase=await member(summary+'&caseId='+a+'&status=draft')
+      assert.equal(perCase.cases.total,1)
+      assert.deepEqual((await member(perCase.daily.links.opened)).cases.map(r=>r.id),[a])
+      const limited=await member(summary)
+      assert.equal(limited.daily.status,'complete')
+      assert.equal(limited.cases.total,1)
+      assert.deepEqual((await member(limited.daily.links.all)).cases.map(r=>r.id),[a])
+      assert.deepEqual((await member(limited.daily.links.opened)).cases.map(r=>r.id),[a])
+      grant=false
+      assert.equal((await member('/clients/profiles')).total,0)
+      await member('/clients/profile?id='+x.id,undefined,404)
+      assert.equal((await member('/clients/export')).count,0)
+      assert.equal((await member(summary)).cases.total,0)
+      console.log('U0306 PASS literal scoped profiles, CSV/JSON, identity, task-independent report drill-down, document revision, host gate, revocation')
+    }finally{
+      try{if(rig)await rig.close()}finally{if(old===undefined)delete process.env.JUSCITE_TEAM_MODE;else process.env.JUSCITE_TEAM_MODE=old}
+    }
+  }
+
+  {
+    const {join}=await import('node:path')
+    const {execFileSync}=await import('node:child_process')
+    const {writeFileSync}=await import('node:fs')
+    const {DatabaseSync}=await import('node:sqlite')
+    const {requestCredentials}=await import('../runtime/dist/server/request-context.js')
+    const old=process.env.JUSCITE_TEAM_MODE
+    let rig,grant=true,allowedCalls=0
+    const principalId='lw18-member',organizationId='lw18-org'
+    const extra=async(req,res,url)=>{
+      if(!url.pathname.startsWith('/v1/dsh/plugin-api/api/juscite-workspace/team/'))return false
+      const reply=data=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+      if(req.headers.cookie!=='synthetic=lw18')return reply({ok:false})
+      if(url.pathname.endsWith('/prefs'))return reply({ok:true,principalId,organizationId,role:'member'})
+      if(url.pathname.endsWith('/authorize')){
+        const chunks=[]
+        for await(const c of req)chunks.push(c)
+        const check=JSON.parse(Buffer.concat(chunks).toString())
+        return reply({ok:true,principalId,allowed:grant&&check.kind==='case'&&(check.action!=='export'||allowedCalls-- > 0)})
+      }
+      return false
+    }
+    try{
+      delete process.env.JUSCITE_TEAM_MODE
+      rig=await absorbRig({plugins:['cases'],domain:'cases',extra})
+      const python=process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+      const run=(code,args=[],input)=>execFileSync(python,['-I','-B','-c',code,...args],{windowsHide:true,input})
+      const create=async title=>(await rig.api('/workbench/save',{title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+      const caseId=await create('摘录案'),foreign=await create('异案')
+      const request=async(op,data,status=200)=>{
+        const result=await rig.request('/materials/'+op,{caseId,...data})
+        assert.equal(result.status,status,op+' '+JSON.stringify(result.body).slice(0,180))
+        return result.body
+      }
+      const quotes=['到达时间是上午九点。**原话**<&>','到达时间是晚上九点。\n第二句不省略。']
+      const add=async i=>{
+        const name='第'+(i+1)+'卷讯问笔录.pdf',fromPath=join(rig.root,name)
+        run('from pypdf import PdfWriter;import sys;w=PdfWriter();[w.add_blank_page(width=int(sys.argv[2]),height=600) for _ in range(5)];w.write(sys.argv[1])',[fromPath,String(410+i)])
+        const file=await rig.api('/evidence',{caseId,name,fromPath}),volumeId=file.id
+        const text=['卷首',quotes[i],'附录','其他',''].join('\f')
+        await rig.api('/evidence/text',{evidenceId:volumeId,text})
+        const page=await request('pages',{volumeId,page_start:1,page_end:5})
+        assert.equal(page.complete,4);assert.equal(page.totalPages,5)
+        const base={volumeId,page:2,sourceRevision:page.rows[1].layers.transcript.revision,sourceSha256:page.sourceSha256,source:name,expectedRevision:0}
+        await request('layer',{...base,layer:'citation',text:'原页没有此话',speaker:'张某',time:'九点'},422)
+        await request('layer',{...base,layer:'citation',text:quotes[i],speaker:'张某',time:i?'21:00':'09:00'})
+        await request('layer',{...base,layer:'understanding',text:'合成摘要'+i})
+        const change={volumeId,id:volumeId,sourceSha256:base.sourceSha256,expectedRevision:0,reason:'合成分类',category:'讯问笔录'}
+        const {ok,...previewed}=await request('reclassify',{...change,preview:true})
+        await request('reclassify',{...change,previewed})
+        return {file,volumeId,base,text}
+      }
+      const first=await add(0),second=await add(1)
+      const volumeIds=[first.volumeId,second.volumeId]
+      const ask=(action,params={},status)=>request('excerpts',{action,volumeIds,...params},status)
+      const data=await ask('list')
+      assert.equal(data.complete,8);assert.equal(data.total,10)
+      assert.deepEqual(data.progress.map(r=>r.pending),[[5],[5]])
+      const supplementPath=join(rig.root,'三页补卷.pdf')
+      run('from pypdf import PdfWriter;import sys;w=PdfWriter();[w.add_blank_page(width=445,height=600) for _ in range(3)];w.write(sys.argv[1])',[supplementPath])
+      const extraFile=await rig.api('/evidence',{caseId,name:'三页补卷.pdf',fromPath:supplementPath})
+      await rig.api('/evidence/text',{evidenceId:extraFile.id,text:'补一\f补二\f补三'})
+      const included=await ask('list',{volumeIds:[...volumeIds,extraFile.id]})
+      assert.deepEqual(included.progress.slice(0,2),data.progress)
+      assert.equal(included.complete,11);assert.equal(included.total,13)
+      assert.deepEqual(data.rows.map(r=>r.text),quotes)
+      assert.deepEqual(data.rows.map(r=>r.time),['09:00','21:00'])
+      assert.equal(data.pairs.length,0)
+      const keys=data.rows.map(r=>r.key)
+      await ask('list',{caseId:foreign},404)
+      await ask('compare',{keys:[keys[0],keys[0]],explanation:'合成',expectedRevision:0},422)
+      const pair={keys,expectedRevision:0,explanation:'待核两次记录',question:'请核对时段？'}
+      assert.equal((await ask('compare',pair)).revision,1)
+      await ask('compare',{...pair,keys:keys.slice().reverse()},409)
+      await rig.reopen()
+      const again=await ask('list')
+      assert.equal(again.pairs.length,1)
+      assert.deepEqual([again.pairs[0].a,again.pairs[0].b].sort(),keys.slice().sort())
+      assert.equal(again.pairs[0].question,pair.question)
+      const pairRevisions=again.pairs.map(p=>[keys.indexOf(p.a)+1,keys.indexOf(p.b)+1,p.revision])
+      const full={keys,pairRevisions}
+      await ask('export',{...full,caseId:foreign},404)
+      await ask('export',{keys:[],pairRevisions:[]},422)
+      await ask('export',{...full,pairRevisions:[]},409)
+      const paragraphs=file=>JSON.parse(run('import io,sys,docx,json;print(json.dumps([p.text for p in docx.Document(io.BytesIO(sys.stdin.buffer.read())).paragraphs]))',[],Buffer.from(file.base64,'base64')))
+      const all=paragraphs(await ask('export',full))
+      for(const quote of quotes)assert.ok(all.includes('原话　'+quote))
+      for(const value of ['张某','09:00','21:00','摘要（理解层）　合成摘要0','摘要（理解层）　合成摘要1',pair.explanation,pair.question,'第 2 页 / 共 5 页','文本转录页','材料类型　讯问笔录',...volumeIds])
+        assert.ok(all.some(line=>line.includes(value)),value)
+      const one=paragraphs(await ask('export',{keys:[keys[0]],pairRevisions:[]})).join('\n')
+      assert.ok(one.includes(quotes[0])&&!one.includes(quotes[1])&&!one.includes(pair.question))
+      const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+      try{
+        db.prepare('INSERT INTO case_organizations VALUES(?,?)').run(caseId,organizationId)
+        db.prepare("INSERT INTO case_grants VALUES(?,?,'owner','synthetic',NULL,1)").run(caseId,principalId)
+      }finally{db.close()}
+      process.env.JUSCITE_TEAM_MODE='1'
+      await rig.reopen()
+      const member=async(path,body,status=200)=>{
+        const url=new URL('/api/juscite-cases'+path,rig.base)
+        const response=await requestCredentials.run({cookie:'synthetic=lw18'},()=>rig.host.connectionFetchResolve(url.pathname).fetch(
+          new Request(url,{method:body?'POST':'GET',...(body?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})})))
+        const value=await response.json()
+        assert.equal(response.status,status,path+' '+JSON.stringify(value).slice(0,160))
+        return value
+      }
+      const post=(action,params,status)=>member('/materials/excerpts',{caseId,volumeIds,action,...params},status)
+      await ask('list',{},403)
+      assert.equal((await post('list',{})).rows.length,2)
+      await post('export',full,404)
+      // 两卷各做读取与复核，再做一次统一复核。装配后首次再读即撤权。
+      allowedCalls=5
+      await post('export',full,404)
+      assert.equal(allowedCalls,-1)
+      allowedCalls=20
+      assert.equal((await post('export',full)).count,2)
+      grant=false
+      await post('list',{},404)
+      await post('compare',{...pair,expectedRevision:1},404)
+      delete process.env.JUSCITE_TEAM_MODE
+      await rig.reopen()
+      console.log('PASS LW18 anonymous denied, export revoked before delivery, retry succeeds, read and edit revoked')
+      await request('layer',{...first.base,layer:'understanding',expectedRevision:1,text:'摘要修正'})
+      await ask('export',full,409)
+      assert.equal((await ask('list')).pairs.length,0)
+      await rig.api('/evidence/text',{evidenceId:first.volumeId,text:first.text.replace(quotes[0],'已更正')})
+      const stale=await ask('list')
+      assert.equal(stale.unavailable.length,1)
+      assert.deepEqual(stale.rows.map(r=>r.text),[quotes[1]])
+      const copy=(await rig.api('/evidence?caseId='+caseId)).evidence.find(f=>f.id===second.volumeId)
+      writeFileSync(join(rig.root,'evidence','cases',caseId,'evidence',copy.fileName),'synthetic changed')
+      await ask('export',{keys:[keys[1]],pairRevisions:[]},409)
+      console.log('PASS LW18 current quotations, two volumes, 8/10, pair CAS and reopen, selected DOCX round trip, case isolation, source and version mismatch')
+    }finally{
+      try{if(rig)await rig.close()}finally{if(old===undefined)delete process.env.JUSCITE_TEAM_MODE;else process.env.JUSCITE_TEAM_MODE=old}
+    }
+  }
+})

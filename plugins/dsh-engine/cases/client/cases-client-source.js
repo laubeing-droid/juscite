@@ -3,6 +3,7 @@
   import {EvidenceWorkbenchPanel} from './evidence-records.js'
   import {MaterialVolume} from './material-volume.js'
   import {EvidencePanel} from './evidence-panel.js'
+  import {MaterialPages} from './material-pages.js'
   import {PartyCertificates} from './party-certificates.js'
   import { InterviewsPanel } from './questionnaire-panel.js'
   import { InterviewRunner } from './interview-runner.js'
@@ -87,7 +88,7 @@
     try { result = JSON.parse(response.body || '{}') } catch { throw new Error('未收到可读取的响应，请重试') }
     if (!response.ok) {
       const error = new Error(typeof result.error === 'string' ? result.error : result.error?.message || result.message || '操作未完成')
-      error.payload = result; throw error
+      error.status=response.status;error.payload = result; throw error
     }
     return result
   }
@@ -1222,12 +1223,19 @@
       if(navigationRef.current!==navigationTarget)throw superseded()
       const seq=++viewRequest.current
       setLocalNode(nodeId||'');setReceipts([]);setSource('')
-      setSelected(null); setForm(null)
+      if(selected?.case.id!==id){setSelected(null);setEvidence([])}
+      setForm(null)
       setLinks(null);setNodeEditing(null)
       setEditingParty(null);setNotePanel(null);setConflictOpenId(null);setConflictDetail(null)
       setCoverage(null);setCoverageForm(null);setWaiverOpen(false)
       // P13-W17：/cases/detail 聚合提供本案利冲检索登记数组（K0339 读面），不新增服务端语义。
-      const [detail, files, aggregate] = await Promise.all([caseRequest('/workbench/case?id=' + encodeURIComponent(id)), caseRequest('/evidence?caseId=' + encodeURIComponent(id)), caseRequest('/cases/detail?id=' + encodeURIComponent(id))])
+      const [detail, files, aggregate] = await Promise.all([caseRequest('/workbench/case?id=' + encodeURIComponent(id)), caseRequest('/evidence?caseId=' + encodeURIComponent(id)).catch(async error=>{
+        if(seq!==viewRequest.current||error.code==='view_superseded')throw superseded()
+        if([401,403,404].includes(error.status)){setSelected(null);setEvidence([])}
+        try{await caseRequest('/materials/read-error',{caseId:id,area:'evidence'})}
+        catch(audit){throw new Error('证据读取失败，错误记录未写入。'+audit.message)}
+        throw new Error('证据读取失败，请重新载入。'+error.message)
+      }), caseRequest('/cases/detail?id=' + encodeURIComponent(id))])
       if(seq!==viewRequest.current)throw superseded()
       const actualFiles=files.items||files.evidence||[],isNode=nodeId&&detail.nodes.some(node=>node.id===nodeId&&node.caseId===id),isEvidence=nodeId&&actualFiles.some(file=>file.id===nodeId&&file.caseId===id)
       if(nodeId&&!isNode&&!isEvidence)throw new Error('定位节点或材料不属于该案件或已移除，请从来源复核。')
@@ -1491,7 +1499,7 @@
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(MaterialPages,{key:'pages-'+selected.case.id,caseId:selected.case.id,api:caseRequest,evidence,onAskAgent}), h(MaterialVolume,{key:'materials-'+selected.case.id,caseId:selected.case.id,api:caseRequest}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */

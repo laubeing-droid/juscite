@@ -167,17 +167,18 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 447 条路由逐条唯一，原证据路由与工作台入口在册',
-    casesRoutes.length === 447 && new Set(casesRoutes).size === 447 &&
+  check('mount/cases-routes', '案件 456 条路由逐条唯一，原证据路由与工作台入口在册',
+    casesRoutes.length === 456 && new Set(casesRoutes).size === 456 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
+      ["/materials/catalog","/materials/pages","/materials/read-error","/materials/layer","/materials/excerpts","/materials/split","/materials/merge","/materials/reclassify","/materials/batch"].every(path => casesRoutes.includes(API + path)) &&
       ["/evidence/page-text","/evidence/annotations","/evidence/artifacts","/evidence/lineage","/page-vision/pages","/page-vision/readiness","/vision-readiness","/page-vision/start","/page-vision/rescan","/page-vision/cancel","/evidence-gaps/preview","/evidence-gaps/save"].every(path => casesRoutes.includes(API + path)) &&
       ["/materials/volume"].every(path => casesRoutes.includes(API + path)) &&
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '工具 239 个含工作台两个入口，各自唯一',
-    externalNames.length === 239 && new Set(externalNames).size === 239 &&
-      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
+  check('mount/no-tools-growth', '工具 240 个含工作台两个入口，各自唯一',
+    externalNames.length === 240 && new Set(externalNames).size === 240 &&
+      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }

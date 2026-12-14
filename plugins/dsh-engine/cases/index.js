@@ -114,6 +114,9 @@ import {mountEvidenceWorkbench} from './evidence-workbench.js'
 import {installIntegrity,mountIntegrity,invalidateSource,sourcePages} from './evidence-integrity.js'
 import {mountEvidenceGaps} from './evidence-gaps.js'
 import {mountPageVision} from './page-vision.js'
+import {mountCaseAnalysis} from './case-analysis.js'
+import {mountMaterialExcerpts} from './material-excerpts.js'
+import {mountMaterialPages} from './material-pages.js'
 import { mountIntake } from './intake.js'
 import { mountLeaveRegister } from './leave-register.js'
 import {mountIntakeRequests} from './intake-requests.js'
@@ -394,6 +397,9 @@ export function apply(ctx, config) {
   const workbench = mountCaseWorkbench(ctx, registry)
   mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
   mountPageVision(ctx,{comms,evidenceStore,evPaths})
+  mountCaseAnalysis({comms})
+  const materialPages=mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
+  mountMaterialExcerpts(ctx,{comms,evidenceStore,evPaths,materialPages})
   const mail=mountMail(ctx,registry,config,comms)
   mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool})
   mountMaterialVolume(ctx,comms)

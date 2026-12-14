@@ -2250,6 +2250,12 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     const patch = {}
     if (b.name !== undefined) patch.name = b.name
     if (b.role !== undefined) patch.role = b.role
+    if (access.team && b.clientId) {
+      const visible = await access.visibleCaseIds(access.state().actor)
+      const links = typeof b.clientId === 'string' ? cases.db.prepare('SELECT case_id FROM case_parties WHERE client_id=?').all(b.clientId) : []
+      if (!links.some(row => visible.has(row.case_id))) throw new NamedApiError('not_found','当事人档案不存在',404)
+      await access.must(caseId, 'edit')
+    }
     if (b.clientId !== undefined) patch.clientId = b.clientId
     const party = b.expectedRevision === undefined
       ? cases.updateParty(caseId, b.partyId, patch)
