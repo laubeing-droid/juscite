@@ -2,6 +2,8 @@ import React from 'react'
 import {NlvTimelineSection} from './client/src/timeline-workbench.tsx'
 import {TimelineJob} from './client/src/timeline-job.tsx'
 import {case-ref} from './client/src/casegraph-host.tsx'
+import {SelfprintPanel} from './client/src/selfprint.tsx'
+import {SceneLibrary} from './client/src/scene-library.tsx'
 import { ChartDirectory } from './client/src/chart-directory.tsx'
   const h = React.createElement, { useEffect, useRef, useState } = React
   const types = { timeline: '时间线与期间图', relation_graph: '关系图', flowchart: '流程图' }
@@ -26,6 +28,8 @@ import { ChartDirectory } from './client/src/chart-directory.tsx'
           h('button',{type:'submit'},'打开本案可视化板')),
       h(NlvTimelineSection,{api,key:'workbench-'+props?.activeThreadId,threadId:props?.activeThreadId}),
       h(TimelineJob,{api,attachSourcePage:props?.attachSourcePage,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
+      h(SelfprintPanel,{key:'print-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
+      h(SceneLibrary,{key:'library-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))

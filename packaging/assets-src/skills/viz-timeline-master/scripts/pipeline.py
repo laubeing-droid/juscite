@@ -199,6 +199,31 @@ def _items_outside_picked(sk, st):
             if not any(x in picked for x in (it.get("src_sids") or []))]
 
 
+def parse_verdict_txt(text, scope=None):
+    rows, redo, seen = [], [], set()
+    for line_no, line in enumerate(text.lstrip('\ufeff').splitlines(), 1):
+        if not line.strip():
+            continue
+        parts = line.split(None, 2)
+        field = f"verdicts.txt:{line_no}"
+        if not re.fullmatch(r'[0-9]{1,9}', parts[0]) or (scope is not None and int(parts[0]) not in scope):
+            redo.append(dict(field=field, reason='wrong_period'))
+            continue
+        sid = int(parts[0])
+        if sid in seen:
+            redo.append(dict(field=field, reason='duplicate_period'))
+        elif len(parts) < 2 or parts[1].upper() not in ('Y','N'):
+            redo.append(dict(field=field, reason='invalid_decision'))
+        elif len(parts) != 3 or not parts[2].strip():
+            redo.append(dict(field=field, reason='missing_reason'))
+        else:
+            rows.append(dict(i=sid, is_event=parts[1].upper() == 'Y', why=parts[2].strip()))
+        seen.add(sid)
+    if not rows and not redo:
+        redo.append(dict(field='verdicts.txt', reason='missing_reason'))
+    return rows, redo
+
+
 def _load_verdicts():
     """逐句判定：verdicts.txt（紧凑行格式）优先，其次 verdicts.json。
 
@@ -210,19 +235,10 @@ def _load_verdicts():
     逐句判定是模型输出最重的一步，这里省下的就是等待时间。
     写坏的行（缺理由、把 Y/N 写成是/否）逐行报出行号，不静默丢弃。"""
     if os.path.exists("verdicts.txt"):
-        out, bad = [], []
-        for n, line in enumerate(open("verdicts.txt", encoding="utf-8-sig"), 1):
-            if not line.strip():
-                continue
-            m = re.match(r"^\s*(\d+)\s+([YyNn])\s+(\S.*?)\s*$", line)
-            if not m:
-                bad.append(n)
-                continue
-            out.append({"i": int(m.group(1)), "is_event": m.group(2) in "Yy",
-                        "why": m.group(3)})
-        if bad:
-            print(f"verdicts.txt 第 {bad[:10]} 行写法不对：每行应为「句号 Y或N 理由」，"
-                  f"如「10 Y 本院于2025年3月19日立案」。理由不能空，是否只写 Y 或 N。")
+        with open("verdicts.txt", encoding="utf-8-sig") as file:
+            out, redo = parse_verdict_txt(file.read())
+        if redo:
+            print(json.dumps({"redo": redo},ensure_ascii=False))
             sys.exit(1)
         return out
     return _load("verdicts.json", "模型的逐句判定（或写 verdicts.txt 紧凑行格式）")
@@ -1929,6 +1945,9 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(2)
     cmd = sys.argv[1]
+    if len(sys.argv) == 3 and sys.argv[2].startswith("selfprint-") and cmd in ("shape","read","offer","render","next","ack"):
+        from selfprint import drive
+        sys.exit(drive(sys.modules[__name__], cmd, sys.argv[2][10:]))
     if cmd == "workbench":
         from workbench import main
         sys.exit(main())

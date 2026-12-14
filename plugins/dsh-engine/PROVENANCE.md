@@ -4050,3 +4050,7 @@ docassemble 1.10.18，Jonathan Pyle，MIT。根许可原文同 cases/upstream/do
 
 ### P01-W50 · K0048 文件夹批量导入
 沿本仓 cases/registry.js 的 scanImportFolder、importPlan、commitImport、材料复制及原 /import* 通道和 cases/client/cases-client-source.js 的 AnalysisTools 改造。K0048 卡旧版 main.js:177110–177210 只作差异线索，未移入第三方代码。对照 Node.js 文件系统 API 的 readdir、lstat、realpath 与排他创建语义，未引入新依赖、授权声明或材料库。原件仍入本案 evidence/，解析状态 deferred。
+
+## P12-W24 · 2026-12-14
+
+A0781、A1160 取自viz new-litigation-visualization 3.1.0（https://github.com/MiaoQichuan/new-litigation-visualization，AGPL-3.0-only）。沿 PREP-02 已收录的 viz-timeline-master、viz-legal-chart-master 原件作局部修改，见两目录 SOURCE.md 与 LICENSE.txt。复用已有 viz 任务、工作台与审批，新增自打印及场景面板、按原文定位的逐字符合同差异。仅绘图使用 ECharts 5.6.0 的 SVG SSR，来源、重建步骤和许可见 viz/upstream/viz/ssr/SOURCE.md。U0215/U0216/U0219 仅作合成回归，没有引入课件或额外解释器。

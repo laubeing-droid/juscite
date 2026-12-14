@@ -19,3 +19,7 @@ Juscite 在 3.1.0 的 AGPL-3.0-only 原件上继续修改，保留作者署名�
 ## P01-W56 · 2026-12-14
 
 适配 scripts/read_doc.py、read_image.py、read_source.py、pipeline.py、validate_map.py，新增 scripts/source_pages.py。保留单一路径，逐项核对旧 DOC、原文与派生句、扫描页、编号缺口和标注。
+
+## P12-W24 · 2026-12-14
+
+在上述 3.1.0 原件 scripts/pipeline.py 上补判据简写解析与 selfprint-* 四模板分发，新增 scripts/selfprint.py 复用原件句子与日期判据、保留原 SHAPES，不改原 17 个命令名。修改与派生沿用本目录 LICENSE.txt。

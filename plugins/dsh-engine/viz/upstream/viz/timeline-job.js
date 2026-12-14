@@ -1,3 +1,4 @@
+import {selfprint,templateOf,checkManifest} from './selfprint.js'
 import {compile} from './pi-schema/validator.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {mkdirSync,readFileSync,writeFileSync,renameSync,realpathSync,lstatSync,existsSync,statSync} from 'node:fs'
@@ -37,7 +38,7 @@ function materials(list,imported=false){
 }
 const artifactPattern=/^timeline(?:\.svg|\.png|\.pptx|\.vsdx|\.drawio(?:\.svg)?|-trace\.json|-溯源索引\.md)$/
 function validArtifact(dir,name){
-  if(!artifactPattern.test(name))return false
+  if(!artifactPattern.test(name)&&!['selfprint.svg','selfprint-trace.json'].includes(name))return false
   try{
     const file=localFile(dir,name)
     if(!statSync(file).size)return false
@@ -67,6 +68,8 @@ function status(job,dir){
   })
   if(job.render&&!complete)stale.push('render')
   const state=job.state
+  if(job.template)return {...view,materials:source.map(({text,...meta})=>meta),stale,next:stale.length?'read':state.next||'read',
+    ready:!!complete&&!stale.length&&!job.active&&job.render.checked&&state.next==='complete'}
   const gap=!state.sentences?'read':!state.picked_files?'pick':!state.picked_spans?'span':!job.scope.length?'scope':!state.parts?'offer':
     !state.picked_ids?'budget':!state.cap?'capacity':!state.title?'title':!job.render?'render':!state.style?'style':
     !state.formats?.length?'formats':!state.omission_review?.acked?'ack':null
@@ -276,6 +279,13 @@ export function registerTimelineJobs(ctx,route,viz,root){
       return current
     }
     await check(action==='artifact')
+    if(action==='command'&&input.command==='shape'&&!input.jobId&&input.type){
+      if(input.confirmed!==true)fail('timeline_confirmation_required',403)
+      const record=await viz.pipeline(binding,folder(root,true),()=>{},['shape',templateOf(input.type)],request.signal)
+      await check()
+      if(record.status!=='done')fail(record.error||'shape_unavailable')
+      return read(folder(join(root,record.runId)),'selfprint.json')
+    }
     const source=action==='start'?(input.readRunId?
       materials(viz.selectedSources(input.readRunId,binding),true):materials(input.materials)):undefined
     const jobId=action==='start'?randomUUID():validateId(input.jobId)
@@ -283,7 +293,8 @@ export function registerTimelineJobs(ctx,route,viz,root){
     if(action==='start'){
       const args=input.args??{}
       if(!args||Array.isArray(args)||typeof args!=='object'||JSON.stringify(args).length>80000)fail('timeline_args_invalid')
-      const job={jobId,binding:owner,revision:1,state:{},verdicts:[],parts:[],skeleton:[],items:[],materials:source,
+      const template=input.type===undefined?undefined:templateOf(input.type)
+      const job={jobId,template,binding:owner,revision:1,state:{},verdicts:[],parts:[],skeleton:[],items:[],materials:source,
         args,runs:[],scope:[],failed:[],history:[],render:null}
       commit(job,dir)
       return status(job,dir)
@@ -297,6 +308,7 @@ export function registerTimelineJobs(ctx,route,viz,root){
       write(dir,'job.json',job)
     }
     const view=status(job,dir)
+    if(job.template&&view.stale.length&&action==='command'&&!input.cancel&&input.command!=='read')checkManifest(view,dir)
     if(view.stale.length&&action==='command'&&!input.cancel&&input.command==='next')return view
     if(action==='status'&&input.citation){
       const {sid,quote,...anchor}=input.citation
@@ -325,12 +337,18 @@ export function registerTimelineJobs(ctx,route,viz,root){
     if(input.confirmed!==true)fail('timeline_confirmation_required',403)
     if(task||input.expectedRevision!==job.revision)fail('revision_conflict',409)
     if(view.stale.some(name=>name!=='render')&&cmd!=='read')fail('timeline_draft_changed',409)
-    if(required[cmd]?.some(k=>job.state[k]==null)||cmd==='offer'&&!job.scope.length)fail('timeline_stage_missing')
+    if(job.template){
+      if(!['shape','read','offer','render','next','ack'].includes(cmd)||p.generate)fail('timeline_command_denied')
+      if(['offer','render'].includes(cmd)&&p.checked!==true)fail('timeline_human_check_required')
+      if(cmd==='ack'&&(!job.render||p.reviewed!==true))fail('timeline_review_required')
+      if(cmd!=='read'&&!['shape','next'].includes(cmd)&&!job.state.sentences)fail('timeline_stage_missing')
+      if(JSON.stringify(p).length>13000000)fail('selfprint_too_large')
+    }else if(required[cmd]?.some(k=>job.state[k]==null)||cmd==='offer'&&!job.scope.length)fail('timeline_stage_missing')
     if(cmd==='ack'&&(!job.render||view.stale.length||p.reviewed!==true))fail('timeline_review_required')
     const prepared=structuredClone(job)
     if(cmd==='read'&&p.materials)prepared.materials=materials(p.materials)
     if(typeof p!=='object'||Array.isArray(p))fail('timeline_params_invalid')
-    const args=[cmd,...argsFor(prepared,cmd,p)]
+    const args=job.template?[]:[cmd,...argsFor(prepared,cmd,p)]
     const model=p.generate===true
     const authorize=async()=>{
       const current=await check(true)
@@ -340,7 +358,7 @@ export function registerTimelineJobs(ctx,route,viz,root){
     if(model){
       if(!['offer','capacity','render','mark'].includes(cmd)||p.confirmModel!==true||typeof p.model!=='string'||!p.model.trim()||p.model==='auto')fail('timeline_model_confirmation_required',403)
       await authorize()
-    }else if(['offer','capacity','render'].includes(cmd)){
+    }else if(!job.template&&['offer','capacity','render'].includes(cmd)){
       if(p.checked!==true)fail('timeline_human_check_required')
       drafts(prepared,cmd,p)
     }
@@ -354,6 +372,10 @@ export function registerTimelineJobs(ctx,route,viz,root){
     executing.done=(async()=>{
       try{
         save()
+        if(job.template){
+          await selfprint({job,cmd,p,run,viz,binding,dir,signal,check,write,read,hash,materials})
+          return
+        }
         if(model){
           if(cmd==='mark'){
             const options=job.skeleton.map(({id,raw})=>({id,raw}))
@@ -425,7 +447,7 @@ export function registerTimelineJobs(ctx,route,viz,root){
         run.status=signal.aborted?'cancelled':'failed'
         run.error=signal.aborted?'timeline_cancelled':e.vizStatus?e.message:'timeline_execution_failed'
       }finally{
-        if(run.status==='failed'&&job.render&&['read','pick','span','style','offer','budget','capacity','title','mark','formats','render'].includes(cmd)){
+        if(!job.template&&run.status==='failed'&&job.render&&['read','pick','span','style','offer','budget','capacity','title','mark','formats','render'].includes(cmd)){
           job.history.push({...job.render,stale:true})
           job.render=null
           delete job.state.rendered

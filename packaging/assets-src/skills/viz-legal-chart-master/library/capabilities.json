@@ -1,0 +1,1915 @@
+{
+  "form_dispositions": [
+    {
+      "form": "stack",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "stack",
+      "scale_notes": "同一分母、各部分互斥且非负",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 471,
+      "recipes": [
+        {
+          "recipe_id": "GEN-26",
+          "source_line": 34,
+          "guard_ref": "recipes.txt:34",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CON-04",
+          "source_line": 67,
+          "guard_ref": "recipes.txt:67",
+          "guard": "分段合计须等于总利息"
+        },
+        {
+          "recipe_id": "FIN-03",
+          "source_line": 83,
+          "guard_ref": "recipes.txt:83",
+          "guard": ""
+        },
+        {
+          "recipe_id": "FIN-06",
+          "source_line": 86,
+          "guard_ref": "recipes.txt:86",
+          "guard": "每月合计守恒"
+        },
+        {
+          "recipe_id": "COR-06",
+          "source_line": 104,
+          "guard_ref": "recipes.txt:104",
+          "guard": "每列合计 100%"
+        },
+        {
+          "recipe_id": "MNA-04",
+          "source_line": 118,
+          "guard_ref": "recipes.txt:118",
+          "guard": "各段合计等于总对价"
+        },
+        {
+          "recipe_id": "MNA-06",
+          "source_line": 120,
+          "guard_ref": "recipes.txt:120",
+          "guard": "每列合计 100%"
+        },
+        {
+          "recipe_id": "BKR-03",
+          "source_line": 136,
+          "guard_ref": "recipes.txt:136",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CST-07",
+          "source_line": 157,
+          "guard_ref": "recipes.txt:157",
+          "guard": "分段合计等于总利息"
+        },
+        {
+          "recipe_id": "FAM-04",
+          "source_line": 219,
+          "guard_ref": "recipes.txt:219",
+          "guard": ""
+        },
+        {
+          "recipe_id": "ANT-01",
+          "source_line": 271,
+          "guard_ref": "recipes.txt:271",
+          "guard": "HHI 由脚本计算"
+        },
+        {
+          "recipe_id": "FIRM-05",
+          "source_line": 339,
+          "guard_ref": "recipes.txt:339",
+          "guard": ""
+        },
+        {
+          "recipe_id": "FTC-05",
+          "source_line": 402,
+          "guard_ref": "recipes.txt:402",
+          "guard": ""
+        },
+        {
+          "recipe_id": "SOE-02",
+          "source_line": 407,
+          "guard_ref": "recipes.txt:407",
+          "guard": "每列合计 100%"
+        },
+        {
+          "recipe_id": "ESG-02",
+          "source_line": 415,
+          "guard_ref": "recipes.txt:415",
+          "guard": "数据来源与口径必填"
+        }
+      ],
+      "recipe_id": "GEN-26",
+      "source_line": 34,
+      "guard_ref": "recipes.txt:34",
+      "guard": ""
+    },
+    {
+      "form": "lines",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "lines",
+      "scale_notes": "共享有序横轴与纵轴单位，不填补缺值",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 479,
+      "recipes": [
+        {
+          "recipe_id": "GEN-28",
+          "source_line": 36,
+          "guard_ref": "recipes.txt:36",
+          "guard": ""
+        },
+        {
+          "recipe_id": "IP-09",
+          "source_line": 176,
+          "guard_ref": "recipes.txt:176",
+          "guard": ""
+        },
+        {
+          "recipe_id": "LAI-09",
+          "source_line": 326,
+          "guard_ref": "recipes.txt:326",
+          "guard": "基准来源必填"
+        },
+        {
+          "recipe_id": "FIRM-03",
+          "source_line": 337,
+          "guard_ref": "recipes.txt:337",
+          "guard": ""
+        },
+        {
+          "recipe_id": "EXE-02",
+          "source_line": 351,
+          "guard_ref": "recipes.txt:351",
+          "guard": ""
+        },
+        {
+          "recipe_id": "ESG-03",
+          "source_line": 416,
+          "guard_ref": "recipes.txt:416",
+          "guard": ""
+        },
+        {
+          "recipe_id": "PIL-04",
+          "source_line": 425,
+          "guard_ref": "recipes.txt:425",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-28",
+      "source_line": 36,
+      "guard_ref": "recipes.txt:36",
+      "guard": ""
+    },
+    {
+      "form": "tornado",
+      "ready_engine": "V6",
+      "default_shape": "hbar",
+      "scale_notes": "同口径、同单位可比数，逐项注明原始值",
+      "disclosure": "只比数值，不表达层级、进度或因果",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 495,
+      "recipes": [
+        {
+          "recipe_id": "CST-04",
+          "source_line": 154,
+          "guard_ref": "recipes.txt:154",
+          "guard": "数值来自鉴定意见"
+        }
+      ],
+      "recipe_id": "CST-04",
+      "source_line": 154,
+      "guard_ref": "recipes.txt:154",
+      "guard": "数值来自鉴定意见"
+    },
+    {
+      "form": "stepcurve",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "stepcurve",
+      "scale_notes": "分段阈值、边界归属与对应实际值",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 511,
+      "recipes": [
+        {
+          "recipe_id": "CON-03",
+          "source_line": 66,
+          "guard_ref": "recipes.txt:66",
+          "guard": "阈值须注明出处"
+        },
+        {
+          "recipe_id": "FIN-02",
+          "source_line": 82,
+          "guard_ref": "recipes.txt:82",
+          "guard": "上限数值须注明依据与适用时间"
+        },
+        {
+          "recipe_id": "MNA-05",
+          "source_line": 119,
+          "guard_ref": "recipes.txt:119",
+          "guard": "按合同公式计算"
+        },
+        {
+          "recipe_id": "LAB-03",
+          "source_line": 202,
+          "guard_ref": "recipes.txt:202",
+          "guard": "规则须注明依据"
+        },
+        {
+          "recipe_id": "CRM-04",
+          "source_line": 233,
+          "guard_ref": "recipes.txt:233",
+          "guard": "档次标准须注明依据"
+        },
+        {
+          "recipe_id": "ADM-04",
+          "source_line": 250,
+          "guard_ref": "recipes.txt:250",
+          "guard": "基准须注明出处"
+        },
+        {
+          "recipe_id": "ANT-02",
+          "source_line": 272,
+          "guard_ref": "recipes.txt:272",
+          "guard": "门槛须注明依据与适用时间"
+        },
+        {
+          "recipe_id": "TAX-02",
+          "source_line": 292,
+          "guard_ref": "recipes.txt:292",
+          "guard": "税率须注明依据与适用年度"
+        },
+        {
+          "recipe_id": "PIN-02",
+          "source_line": 363,
+          "guard_ref": "recipes.txt:363",
+          "guard": "系数须注明依据"
+        },
+        {
+          "recipe_id": "PRO-03",
+          "source_line": 446,
+          "guard_ref": "recipes.txt:446",
+          "guard": "费率须注明依据"
+        }
+      ],
+      "recipe_id": "CON-03",
+      "source_line": 66,
+      "guard_ref": "recipes.txt:66",
+      "guard": "阈值须注明出处"
+    },
+    {
+      "form": "breakpoint",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "breakpoint",
+      "scale_notes": "实际分界点、分界前后相同量尺",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 519,
+      "recipes": [
+        {
+          "recipe_id": "GEN-19",
+          "source_line": 27,
+          "guard_ref": "recipes.txt:27",
+          "guard": "图上固定写「前后对比，不表示因果」"
+        },
+        {
+          "recipe_id": "SEC-01",
+          "source_line": 185,
+          "guard_ref": "recipes.txt:185",
+          "guard": "日期按规定计算；价格来自行情数据"
+        }
+      ],
+      "recipe_id": "GEN-19",
+      "source_line": 27,
+      "guard_ref": "recipes.txt:27",
+      "guard": "图上固定写「前后对比，不表示因果」"
+    },
+    {
+      "form": "textdiff",
+      "ready_engine": "contract_compare",
+      "default_shape": "character",
+      "scale_notes": "两版原始条文，保留空白和码点",
+      "disclosure": "只比字符，不推定条款效力",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 527,
+      "recipes": [
+        {
+          "recipe_id": "GEN-17",
+          "source_line": 25,
+          "guard_ref": "recipes.txt:25",
+          "guard": "差异由脚本逐字比出"
+        },
+        {
+          "recipe_id": "COR-05",
+          "source_line": 103,
+          "guard_ref": "recipes.txt:103",
+          "guard": "差异由脚本逐字比出"
+        },
+        {
+          "recipe_id": "GOV-03",
+          "source_line": 454,
+          "guard_ref": "recipes.txt:454",
+          "guard": "差异由脚本比出"
+        }
+      ],
+      "recipe_id": "GEN-17",
+      "source_line": 25,
+      "guard_ref": "recipes.txt:25",
+      "guard": "差异由脚本逐字比出"
+    },
+    {
+      "form": "planactual",
+      "ready_engine": "V6",
+      "default_shape": "dumbbell",
+      "scale_notes": "同对象的两端实值与单位；对照口径一致",
+      "disclosure": "仅比较配对端点，不推断归责、趋势或净额",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 535,
+      "recipes": [
+        {
+          "recipe_id": "GEN-08",
+          "source_line": 16,
+          "guard_ref": "recipes.txt:16",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CST-01",
+          "source_line": 151,
+          "guard_ref": "recipes.txt:151",
+          "guard": "归责由律师标注"
+        },
+        {
+          "recipe_id": "LAI-01",
+          "source_line": 318,
+          "guard_ref": "recipes.txt:318",
+          "guard": "时长来自实测记录"
+        }
+      ],
+      "recipe_id": "GEN-08",
+      "source_line": 16,
+      "guard_ref": "recipes.txt:16",
+      "guard": ""
+    },
+    {
+      "form": "board",
+      "ready_engine": "V6",
+      "default_shape": "hbar",
+      "scale_notes": "同口径、同单位可比数，逐项注明原始值",
+      "disclosure": "只比数值，不表达层级、进度或因果",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 241,
+      "recipes": [
+        {
+          "recipe_id": "GEN-07",
+          "source_line": 15,
+          "guard_ref": "recipes.txt:15",
+          "guard": ""
+        },
+        {
+          "recipe_id": "MNA-03",
+          "source_line": 117,
+          "guard_ref": "recipes.txt:117",
+          "guard": ""
+        },
+        {
+          "recipe_id": "BKR-04",
+          "source_line": 137,
+          "guard_ref": "recipes.txt:137",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CST-11",
+          "source_line": 161,
+          "guard_ref": "recipes.txt:161",
+          "guard": ""
+        },
+        {
+          "recipe_id": "ADM-05",
+          "source_line": 251,
+          "guard_ref": "recipes.txt:251",
+          "guard": ""
+        },
+        {
+          "recipe_id": "DAT-07",
+          "source_line": 264,
+          "guard_ref": "recipes.txt:264",
+          "guard": ""
+        },
+        {
+          "recipe_id": "ENV-04",
+          "source_line": 312,
+          "guard_ref": "recipes.txt:312",
+          "guard": ""
+        },
+        {
+          "recipe_id": "FIRM-06",
+          "source_line": 340,
+          "guard_ref": "recipes.txt:340",
+          "guard": ""
+        },
+        {
+          "recipe_id": "EXE-03",
+          "source_line": 352,
+          "guard_ref": "recipes.txt:352",
+          "guard": ""
+        },
+        {
+          "recipe_id": "SOE-06",
+          "source_line": 411,
+          "guard_ref": "recipes.txt:411",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-07",
+      "source_line": 15,
+      "guard_ref": "recipes.txt:15",
+      "guard": ""
+    },
+    {
+      "form": "pierce",
+      "ready_engine": "V3",
+      "default_shape": "relation",
+      "scale_notes": "主体去重，边类型、方向、证据逐条核对",
+      "disclosure": "直接关系不代表最终控制或责任",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 551,
+      "recipes": [
+        {
+          "recipe_id": "COR-01",
+          "source_line": 99,
+          "guard_ref": "recipes.txt:99",
+          "guard": "乘积由脚本算并核对"
+        }
+      ],
+      "recipe_id": "COR-01",
+      "source_line": 99,
+      "guard_ref": "recipes.txt:99",
+      "guard": "乘积由脚本算并核对"
+    },
+    {
+      "form": "calendar",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "calendar",
+      "scale_notes": "逐日日期与非负数值，同自然年，缺日留空",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 559,
+      "recipes": [
+        {
+          "recipe_id": "SEC-09",
+          "source_line": 193,
+          "guard_ref": "recipes.txt:193",
+          "guard": ""
+        },
+        {
+          "recipe_id": "LAB-01",
+          "source_line": 200,
+          "guard_ref": "recipes.txt:200",
+          "guard": "天数与时长由脚本统计"
+        }
+      ],
+      "recipe_id": "SEC-09",
+      "source_line": 193,
+      "guard_ref": "recipes.txt:193",
+      "guard": ""
+    },
+    {
+      "form": "number",
+      "ready_engine": "V6",
+      "default_shape": "hbar",
+      "scale_notes": "同口径、同单位可比数，逐项注明原始值",
+      "disclosure": "只比数值，不表达层级、进度或因果",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 567,
+      "recipes": [
+        {
+          "recipe_id": "GEN-01",
+          "source_line": 9,
+          "guard_ref": "recipes.txt:9",
+          "guard": "数字须能由数据推得"
+        },
+        {
+          "recipe_id": "GEN-31",
+          "source_line": 39,
+          "guard_ref": "recipes.txt:39",
+          "guard": ""
+        },
+        {
+          "recipe_id": "LAI-10",
+          "source_line": 327,
+          "guard_ref": "recipes.txt:327",
+          "guard": "数字须能由数据推得"
+        }
+      ],
+      "recipe_id": "GEN-01",
+      "source_line": 9,
+      "guard_ref": "recipes.txt:9",
+      "guard": "数字须能由数据推得"
+    },
+    {
+      "form": "spectrum",
+      "ready_engine": "V6",
+      "default_shape": "matrix",
+      "scale_notes": "独立行列分类与可核验交叉值，缺项明确列出",
+      "disclosure": "分组矩阵不代表坐标、地理距离或风险等级",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 575,
+      "recipes": [
+        {
+          "recipe_id": "GEN-29",
+          "source_line": 37,
+          "guard_ref": "recipes.txt:37",
+          "guard": "位置须注明依据，否则改按阵营计数"
+        },
+        {
+          "recipe_id": "LAI-08",
+          "source_line": 325,
+          "guard_ref": "recipes.txt:325",
+          "guard": "位置须注明依据"
+        }
+      ],
+      "recipe_id": "GEN-29",
+      "source_line": 37,
+      "guard_ref": "recipes.txt:37",
+      "guard": "位置须注明依据，否则改按阵营计数"
+    },
+    {
+      "form": "map",
+      "ready_engine": "V6",
+      "default_shape": "matrix",
+      "scale_notes": "独立行列分类与可核验交叉值，缺项明确列出",
+      "disclosure": "分组矩阵不代表坐标、地理距离或风险等级",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 583,
+      "recipes": [
+        {
+          "recipe_id": "GEN-25",
+          "source_line": 33,
+          "guard_ref": "recipes.txt:33",
+          "guard": "审图合规风险；默认改用地域差异排序"
+        }
+      ],
+      "recipe_id": "GEN-25",
+      "source_line": 33,
+      "guard_ref": "recipes.txt:33",
+      "guard": "审图合规风险；默认改用地域差异排序"
+    },
+    {
+      "form": "icons",
+      "ready_engine": "V6",
+      "default_shape": "waffle",
+      "scale_notes": "总量明确、互斥分组、分母与舍入披露；交集须另列已知值",
+      "disclosure": "无交集实值时不可拆分，不通过面积推定概率",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 591,
+      "recipes": [
+        {
+          "recipe_id": "GEN-48",
+          "source_line": 56,
+          "guard_ref": "recipes.txt:56",
+          "guard": "须注明样本与口径"
+        },
+        {
+          "recipe_id": "FIN-12",
+          "source_line": 92,
+          "guard_ref": "recipes.txt:92",
+          "guard": "单位须写明"
+        },
+        {
+          "recipe_id": "BKR-11",
+          "source_line": 144,
+          "guard_ref": "recipes.txt:144",
+          "guard": "单位须写明"
+        },
+        {
+          "recipe_id": "SEC-10",
+          "source_line": 194,
+          "guard_ref": "recipes.txt:194",
+          "guard": "单位须写明"
+        },
+        {
+          "recipe_id": "LAB-10",
+          "source_line": 209,
+          "guard_ref": "recipes.txt:209",
+          "guard": "须注明样本"
+        },
+        {
+          "recipe_id": "FAM-12",
+          "source_line": 227,
+          "guard_ref": "recipes.txt:227",
+          "guard": "须注明样本"
+        },
+        {
+          "recipe_id": "CRM-11",
+          "source_line": 240,
+          "guard_ref": "recipes.txt:240",
+          "guard": "单位须写明"
+        },
+        {
+          "recipe_id": "ENV-06",
+          "source_line": 314,
+          "guard_ref": "recipes.txt:314",
+          "guard": "单位须写明"
+        },
+        {
+          "recipe_id": "LAI-13",
+          "source_line": 330,
+          "guard_ref": "recipes.txt:330",
+          "guard": "逐条可追溯"
+        },
+        {
+          "recipe_id": "PIN-05",
+          "source_line": 366,
+          "guard_ref": "recipes.txt:366",
+          "guard": "人数须有来源"
+        },
+        {
+          "recipe_id": "CSM-05",
+          "source_line": 384,
+          "guard_ref": "recipes.txt:384",
+          "guard": "图标所代表的单位须写明"
+        },
+        {
+          "recipe_id": "PIL-05",
+          "source_line": 426,
+          "guard_ref": "recipes.txt:426",
+          "guard": "单位须写明"
+        }
+      ],
+      "recipe_id": "GEN-48",
+      "source_line": 56,
+      "guard_ref": "recipes.txt:56",
+      "guard": "须注明样本与口径"
+    },
+    {
+      "form": "quote",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 599,
+      "recipes": [
+        {
+          "recipe_id": "GEN-32",
+          "source_line": 40,
+          "guard_ref": "recipes.txt:40",
+          "guard": "原文照录，注明案号与页码"
+        },
+        {
+          "recipe_id": "FIN-16",
+          "source_line": 96,
+          "guard_ref": "recipes.txt:96",
+          "guard": "原文照录，注明案号"
+        },
+        {
+          "recipe_id": "IP-12",
+          "source_line": 179,
+          "guard_ref": "recipes.txt:179",
+          "guard": "原文照录，注明案号"
+        },
+        {
+          "recipe_id": "CSM-07",
+          "source_line": 386,
+          "guard_ref": "recipes.txt:386",
+          "guard": "原文照录，注明案号"
+        },
+        {
+          "recipe_id": "CUL-06",
+          "source_line": 434,
+          "guard_ref": "recipes.txt:434",
+          "guard": "原文照录，注明案号"
+        },
+        {
+          "recipe_id": "PRO-04",
+          "source_line": 447,
+          "guard_ref": "recipes.txt:447",
+          "guard": "原文照录"
+        }
+      ],
+      "recipe_id": "GEN-32",
+      "source_line": 40,
+      "guard_ref": "recipes.txt:40",
+      "guard": "原文照录，注明案号与页码"
+    },
+    {
+      "form": "balance",
+      "ready_engine": "V6",
+      "default_shape": "dumbbell",
+      "scale_notes": "同对象的两端实值与单位；对照口径一致",
+      "disclosure": "仅比较配对端点，不推断归责、趋势或净额",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 607,
+      "recipes": [
+        {
+          "recipe_id": "GEN-35",
+          "source_line": 43,
+          "guard_ref": "recipes.txt:43",
+          "guard": "倾角只由数量算，不由判断定"
+        },
+        {
+          "recipe_id": "CON-12",
+          "source_line": 75,
+          "guard_ref": "recipes.txt:75",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CRM-15",
+          "source_line": 244,
+          "guard_ref": "recipes.txt:244",
+          "guard": "倾角只由数量算"
+        }
+      ],
+      "recipe_id": "GEN-35",
+      "source_line": 43,
+      "guard_ref": "recipes.txt:43",
+      "guard": "倾角只由数量算，不由判断定"
+    },
+    {
+      "form": "journey",
+      "ready_engine": "V1",
+      "default_shape": "flow",
+      "scale_notes": "节点先后及明确指向依据",
+      "disclosure": "只呈现有据顺序，不暗示必然因果或穷尽路径",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 615,
+      "recipes": [
+        {
+          "recipe_id": "GEN-36",
+          "source_line": 44,
+          "guard_ref": "recipes.txt:44",
+          "guard": "时长须有来源"
+        },
+        {
+          "recipe_id": "FIN-13",
+          "source_line": 93,
+          "guard_ref": "recipes.txt:93",
+          "guard": ""
+        },
+        {
+          "recipe_id": "MNA-13",
+          "source_line": 127,
+          "guard_ref": "recipes.txt:127",
+          "guard": ""
+        },
+        {
+          "recipe_id": "BKR-12",
+          "source_line": 145,
+          "guard_ref": "recipes.txt:145",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CST-12",
+          "source_line": 162,
+          "guard_ref": "recipes.txt:162",
+          "guard": ""
+        },
+        {
+          "recipe_id": "SEC-12",
+          "source_line": 196,
+          "guard_ref": "recipes.txt:196",
+          "guard": ""
+        },
+        {
+          "recipe_id": "LAB-11",
+          "source_line": 210,
+          "guard_ref": "recipes.txt:210",
+          "guard": ""
+        },
+        {
+          "recipe_id": "FAM-09",
+          "source_line": 224,
+          "guard_ref": "recipes.txt:224",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CRM-13",
+          "source_line": 242,
+          "guard_ref": "recipes.txt:242",
+          "guard": "期限按规定"
+        },
+        {
+          "recipe_id": "ADM-07",
+          "source_line": 253,
+          "guard_ref": "recipes.txt:253",
+          "guard": ""
+        },
+        {
+          "recipe_id": "DAT-09",
+          "source_line": 266,
+          "guard_ref": "recipes.txt:266",
+          "guard": ""
+        },
+        {
+          "recipe_id": "INS-06",
+          "source_line": 305,
+          "guard_ref": "recipes.txt:305",
+          "guard": ""
+        },
+        {
+          "recipe_id": "LAI-11",
+          "source_line": 328,
+          "guard_ref": "recipes.txt:328",
+          "guard": ""
+        },
+        {
+          "recipe_id": "PIN-07",
+          "source_line": 368,
+          "guard_ref": "recipes.txt:368",
+          "guard": "时长须有来源"
+        },
+        {
+          "recipe_id": "CSM-06",
+          "source_line": 385,
+          "guard_ref": "recipes.txt:385",
+          "guard": ""
+        },
+        {
+          "recipe_id": "PRO-06",
+          "source_line": 449,
+          "guard_ref": "recipes.txt:449",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-36",
+      "source_line": 44,
+      "guard_ref": "recipes.txt:44",
+      "guard": "时长须有来源"
+    },
+    {
+      "form": "iceberg",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 623,
+      "recipes": [
+        {
+          "recipe_id": "GEN-37",
+          "source_line": 45,
+          "guard_ref": "recipes.txt:45",
+          "guard": "比例按金额算；不可量化的项只列不画比例"
+        },
+        {
+          "recipe_id": "CON-15",
+          "source_line": 78,
+          "guard_ref": "recipes.txt:78",
+          "guard": "只列不画比例，除非有数量"
+        },
+        {
+          "recipe_id": "MNA-14",
+          "source_line": 128,
+          "guard_ref": "recipes.txt:128",
+          "guard": "按问题数算比例"
+        },
+        {
+          "recipe_id": "CST-13",
+          "source_line": 163,
+          "guard_ref": "recipes.txt:163",
+          "guard": "只列不画比例"
+        },
+        {
+          "recipe_id": "FAM-11",
+          "source_line": 226,
+          "guard_ref": "recipes.txt:226",
+          "guard": "只列不画比例"
+        },
+        {
+          "recipe_id": "DAT-08",
+          "source_line": 265,
+          "guard_ref": "recipes.txt:265",
+          "guard": "只列不画比例"
+        },
+        {
+          "recipe_id": "TAX-06",
+          "source_line": 296,
+          "guard_ref": "recipes.txt:296",
+          "guard": "只列不画比例"
+        }
+      ],
+      "recipe_id": "GEN-37",
+      "source_line": 45,
+      "guard_ref": "recipes.txt:45",
+      "guard": "比例按金额算；不可量化的项只列不画比例"
+    },
+    {
+      "form": "puzzle",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 631,
+      "recipes": [
+        {
+          "recipe_id": "GEN-34",
+          "source_line": 42,
+          "guard_ref": "recipes.txt:42",
+          "guard": "要件来自法条或司法解释"
+        },
+        {
+          "recipe_id": "CON-11",
+          "source_line": 74,
+          "guard_ref": "recipes.txt:74",
+          "guard": ""
+        },
+        {
+          "recipe_id": "COR-12",
+          "source_line": 110,
+          "guard_ref": "recipes.txt:110",
+          "guard": ""
+        },
+        {
+          "recipe_id": "IP-13",
+          "source_line": 180,
+          "guard_ref": "recipes.txt:180",
+          "guard": ""
+        },
+        {
+          "recipe_id": "LAB-12",
+          "source_line": 211,
+          "guard_ref": "recipes.txt:211",
+          "guard": ""
+        },
+        {
+          "recipe_id": "INS-07",
+          "source_line": 306,
+          "guard_ref": "recipes.txt:306",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-34",
+      "source_line": 42,
+      "guard_ref": "recipes.txt:42",
+      "guard": "要件来自法条或司法解释"
+    },
+    {
+      "form": "countdown",
+      "ready_engine": "V2",
+      "default_shape": "timeline",
+      "scale_notes": "起点、末日、计算依据、时区",
+      "disclosure": "仅呈示已提供日期，不计算法律期限",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 639,
+      "recipes": [
+        {
+          "recipe_id": "GEN-38",
+          "source_line": 46,
+          "guard_ref": "recipes.txt:46",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "CON-14",
+          "source_line": 77,
+          "guard_ref": "recipes.txt:77",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "FIN-15",
+          "source_line": 95,
+          "guard_ref": "recipes.txt:95",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "BKR-15",
+          "source_line": 148,
+          "guard_ref": "recipes.txt:148",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "CST-15",
+          "source_line": 165,
+          "guard_ref": "recipes.txt:165",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "SEC-13",
+          "source_line": 197,
+          "guard_ref": "recipes.txt:197",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "LAB-13",
+          "source_line": 212,
+          "guard_ref": "recipes.txt:212",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "CRM-14",
+          "source_line": 243,
+          "guard_ref": "recipes.txt:243",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "ADM-08",
+          "source_line": 254,
+          "guard_ref": "recipes.txt:254",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "DAT-11",
+          "source_line": 268,
+          "guard_ref": "recipes.txt:268",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "CBX-09",
+          "source_line": 288,
+          "guard_ref": "recipes.txt:288",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "TAX-07",
+          "source_line": 297,
+          "guard_ref": "recipes.txt:297",
+          "guard": "期限由脚本计算"
+        },
+        {
+          "recipe_id": "EXE-09",
+          "source_line": 358,
+          "guard_ref": "recipes.txt:358",
+          "guard": "期限由脚本计算"
+        }
+      ],
+      "recipe_id": "GEN-38",
+      "source_line": 46,
+      "guard_ref": "recipes.txt:46",
+      "guard": "期限由脚本计算"
+    },
+    {
+      "form": "annotext",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 647,
+      "recipes": [
+        {
+          "recipe_id": "GEN-42",
+          "source_line": 50,
+          "guard_ref": "recipes.txt:50",
+          "guard": "原文照录"
+        },
+        {
+          "recipe_id": "PLT-06",
+          "source_line": 394,
+          "guard_ref": "recipes.txt:394",
+          "guard": "原文照录"
+        }
+      ],
+      "recipe_id": "GEN-42",
+      "source_line": 50,
+      "guard_ref": "recipes.txt:50",
+      "guard": "原文照录"
+    },
+    {
+      "form": "dialog",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 655,
+      "recipes": [
+        {
+          "recipe_id": "GEN-40",
+          "source_line": 48,
+          "guard_ref": "recipes.txt:48",
+          "guard": "笔录原文照录"
+        },
+        {
+          "recipe_id": "CRM-12",
+          "source_line": 241,
+          "guard_ref": "recipes.txt:241",
+          "guard": "笔录原文照录"
+        }
+      ],
+      "recipe_id": "GEN-40",
+      "source_line": 48,
+      "guard_ref": "recipes.txt:48",
+      "guard": "笔录原文照录"
+    },
+    {
+      "form": "docmark",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 663,
+      "recipes": [
+        {
+          "recipe_id": "GEN-41",
+          "source_line": 49,
+          "guard_ref": "recipes.txt:49",
+          "guard": "原文照录"
+        },
+        {
+          "recipe_id": "MED-02",
+          "source_line": 372,
+          "guard_ref": "recipes.txt:372",
+          "guard": "原文照录"
+        }
+      ],
+      "recipe_id": "GEN-41",
+      "source_line": 49,
+      "guard_ref": "recipes.txt:49",
+      "guard": "原文照录"
+    },
+    {
+      "form": "metro",
+      "ready_engine": "V1",
+      "default_shape": "flow",
+      "scale_notes": "节点先后及明确指向依据",
+      "disclosure": "只呈现有据顺序，不暗示必然因果或穷尽路径",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 671,
+      "recipes": [
+        {
+          "recipe_id": "GEN-39",
+          "source_line": 47,
+          "guard_ref": "recipes.txt:47",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CBX-08",
+          "source_line": 287,
+          "guard_ref": "recipes.txt:287",
+          "guard": ""
+        },
+        {
+          "recipe_id": "EXE-08",
+          "source_line": 357,
+          "guard_ref": "recipes.txt:357",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-39",
+      "source_line": 47,
+      "guard_ref": "recipes.txt:47",
+      "guard": ""
+    },
+    {
+      "form": "bubbles",
+      "ready_engine": "V6",
+      "default_shape": "matrix",
+      "scale_notes": "独立行列分类与可核验交叉值，缺项明确列出",
+      "disclosure": "分组矩阵不代表坐标、地理距离或风险等级",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 679,
+      "recipes": [
+        {
+          "recipe_id": "GEN-47",
+          "source_line": 55,
+          "guard_ref": "recipes.txt:55",
+          "guard": "面积按数值开方"
+        },
+        {
+          "recipe_id": "IP-11",
+          "source_line": 178,
+          "guard_ref": "recipes.txt:178",
+          "guard": "面积按数值开方"
+        },
+        {
+          "recipe_id": "ADM-09",
+          "source_line": 255,
+          "guard_ref": "recipes.txt:255",
+          "guard": "面积按数值开方"
+        },
+        {
+          "recipe_id": "ANT-06",
+          "source_line": 276,
+          "guard_ref": "recipes.txt:276",
+          "guard": "面积按数值开方"
+        },
+        {
+          "recipe_id": "FIRM-13",
+          "source_line": 347,
+          "guard_ref": "recipes.txt:347",
+          "guard": "须经客户同意披露"
+        },
+        {
+          "recipe_id": "PLT-05",
+          "source_line": 393,
+          "guard_ref": "recipes.txt:393",
+          "guard": "面积按数值开方"
+        },
+        {
+          "recipe_id": "CUL-03",
+          "source_line": 431,
+          "guard_ref": "recipes.txt:431",
+          "guard": "面积按数值开方"
+        },
+        {
+          "recipe_id": "GOV-02",
+          "source_line": 453,
+          "guard_ref": "recipes.txt:453",
+          "guard": "面积按数值开方"
+        }
+      ],
+      "recipe_id": "GEN-47",
+      "source_line": 55,
+      "guard_ref": "recipes.txt:55",
+      "guard": "面积按数值开方"
+    },
+    {
+      "form": "scatter",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "scatter",
+      "scale_notes": "每组两个实测数及坐标单位",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 687,
+      "recipes": [
+        {
+          "recipe_id": "GEN-44",
+          "source_line": 52,
+          "guard_ref": "recipes.txt:52",
+          "guard": "固定写「相关不等于因果」"
+        },
+        {
+          "recipe_id": "FIN-14",
+          "source_line": 94,
+          "guard_ref": "recipes.txt:94",
+          "guard": "相关不等于因果"
+        },
+        {
+          "recipe_id": "SEC-11",
+          "source_line": 195,
+          "guard_ref": "recipes.txt:195",
+          "guard": "相关不等于因果"
+        }
+      ],
+      "recipe_id": "GEN-44",
+      "source_line": 52,
+      "guard_ref": "recipes.txt:52",
+      "guard": "固定写「相关不等于因果」"
+    },
+    {
+      "form": "treemap",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "treemap",
+      "scale_notes": "非负、可相加且互斥的叶节点数值",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 695,
+      "recipes": [
+        {
+          "recipe_id": "GEN-46",
+          "source_line": 54,
+          "guard_ref": "recipes.txt:54",
+          "guard": ""
+        },
+        {
+          "recipe_id": "MNA-15",
+          "source_line": 129,
+          "guard_ref": "recipes.txt:129",
+          "guard": ""
+        },
+        {
+          "recipe_id": "BKR-13",
+          "source_line": 146,
+          "guard_ref": "recipes.txt:146",
+          "guard": ""
+        },
+        {
+          "recipe_id": "CST-14",
+          "source_line": 164,
+          "guard_ref": "recipes.txt:164",
+          "guard": ""
+        },
+        {
+          "recipe_id": "ENV-07",
+          "source_line": 315,
+          "guard_ref": "recipes.txt:315",
+          "guard": "数值来自鉴定评估"
+        },
+        {
+          "recipe_id": "FIRM-11",
+          "source_line": 345,
+          "guard_ref": "recipes.txt:345",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-46",
+      "source_line": 54,
+      "guard_ref": "recipes.txt:54",
+      "guard": ""
+    },
+    {
+      "form": "slope",
+      "ready_engine": "V6",
+      "default_shape": "dumbbell",
+      "scale_notes": "同对象的两端实值与单位；对照口径一致",
+      "disclosure": "仅比较配对端点，不推断归责、趋势或净额",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 703,
+      "recipes": [
+        {
+          "recipe_id": "GEN-45",
+          "source_line": 53,
+          "guard_ref": "recipes.txt:53",
+          "guard": ""
+        },
+        {
+          "recipe_id": "COR-14",
+          "source_line": 112,
+          "guard_ref": "recipes.txt:112",
+          "guard": ""
+        },
+        {
+          "recipe_id": "BKR-14",
+          "source_line": 147,
+          "guard_ref": "recipes.txt:147",
+          "guard": "数值来自报告"
+        },
+        {
+          "recipe_id": "IP-14",
+          "source_line": 181,
+          "guard_ref": "recipes.txt:181",
+          "guard": ""
+        },
+        {
+          "recipe_id": "ANT-07",
+          "source_line": 277,
+          "guard_ref": "recipes.txt:277",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-45",
+      "source_line": 53,
+      "guard_ref": "recipes.txt:53",
+      "guard": ""
+    },
+    {
+      "form": "quadrant",
+      "ready_engine": "V6",
+      "default_shape": "matrix",
+      "scale_notes": "独立行列分类与可核验交叉值，缺项明确列出",
+      "disclosure": "分组矩阵不代表坐标、地理距离或风险等级",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 711,
+      "recipes": [
+        {
+          "recipe_id": "GEN-51",
+          "source_line": 59,
+          "guard_ref": "recipes.txt:59",
+          "guard": "坐标须有可数依据；执业规范：不承诺结果"
+        },
+        {
+          "recipe_id": "LAB-14",
+          "source_line": 213,
+          "guard_ref": "recipes.txt:213",
+          "guard": "坐标用可数数据"
+        },
+        {
+          "recipe_id": "LAI-15",
+          "source_line": 332,
+          "guard_ref": "recipes.txt:332",
+          "guard": "坐标须有可数依据"
+        },
+        {
+          "recipe_id": "FTC-06",
+          "source_line": 403,
+          "guard_ref": "recipes.txt:403",
+          "guard": "坐标须有可数依据"
+        }
+      ],
+      "recipe_id": "GEN-51",
+      "source_line": 59,
+      "guard_ref": "recipes.txt:59",
+      "guard": "坐标须有可数依据；执业规范：不承诺结果"
+    },
+    {
+      "form": "gauge",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "gauge",
+      "scale_notes": "正分母上限与同口径实际进度",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 719,
+      "recipes": [
+        {
+          "recipe_id": "GEN-49",
+          "source_line": 57,
+          "guard_ref": "recipes.txt:57",
+          "guard": "比例由脚本算"
+        },
+        {
+          "recipe_id": "MNA-16",
+          "source_line": 130,
+          "guard_ref": "recipes.txt:130",
+          "guard": "比例由脚本算"
+        },
+        {
+          "recipe_id": "DAT-10",
+          "source_line": 267,
+          "guard_ref": "recipes.txt:267",
+          "guard": "比例由脚本算"
+        },
+        {
+          "recipe_id": "FIRM-12",
+          "source_line": 346,
+          "guard_ref": "recipes.txt:346",
+          "guard": "比例由脚本算"
+        },
+        {
+          "recipe_id": "SOE-04",
+          "source_line": 409,
+          "guard_ref": "recipes.txt:409",
+          "guard": "比例由脚本算"
+        },
+        {
+          "recipe_id": "ESG-05",
+          "source_line": 418,
+          "guard_ref": "recipes.txt:418",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-49",
+      "source_line": 57,
+      "guard_ref": "recipes.txt:57",
+      "guard": "比例由脚本算"
+    },
+    {
+      "form": "cardwall",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 727,
+      "recipes": [
+        {
+          "recipe_id": "GEN-33",
+          "source_line": 41,
+          "guard_ref": "recipes.txt:41",
+          "guard": "案号必填"
+        },
+        {
+          "recipe_id": "CON-13",
+          "source_line": 76,
+          "guard_ref": "recipes.txt:76",
+          "guard": "案号必填"
+        },
+        {
+          "recipe_id": "MNA-17",
+          "source_line": 131,
+          "guard_ref": "recipes.txt:131",
+          "guard": "须经客户同意披露"
+        },
+        {
+          "recipe_id": "LAI-14",
+          "source_line": 331,
+          "guard_ref": "recipes.txt:331",
+          "guard": "效果数据须有来源"
+        },
+        {
+          "recipe_id": "FIRM-10",
+          "source_line": 344,
+          "guard_ref": "recipes.txt:344",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-33",
+      "source_line": 41,
+      "guard_ref": "recipes.txt:41",
+      "guard": "案号必填"
+    },
+    {
+      "form": "yearring",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "yearring",
+      "scale_notes": "同一年 12 月度非负实值，不以缺测作零",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 735,
+      "recipes": [
+        {
+          "recipe_id": "GEN-43",
+          "source_line": 51,
+          "guard_ref": "recipes.txt:51",
+          "guard": ""
+        },
+        {
+          "recipe_id": "COR-13",
+          "source_line": 111,
+          "guard_ref": "recipes.txt:111",
+          "guard": ""
+        },
+        {
+          "recipe_id": "FIRM-09",
+          "source_line": 343,
+          "guard_ref": "recipes.txt:343",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-43",
+      "source_line": 51,
+      "guard_ref": "recipes.txt:51",
+      "guard": ""
+    },
+    {
+      "form": "dandelion",
+      "ready_engine": "V3",
+      "default_shape": "relation",
+      "scale_notes": "主体去重，边类型、方向、证据逐条核对",
+      "disclosure": "直接关系不代表最终控制或责任",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 743,
+      "recipes": [
+        {
+          "recipe_id": "GEN-52",
+          "source_line": 60,
+          "guard_ref": "recipes.txt:60",
+          "guard": ""
+        },
+        {
+          "recipe_id": "COR-11",
+          "source_line": 109,
+          "guard_ref": "recipes.txt:109",
+          "guard": ""
+        },
+        {
+          "recipe_id": "IP-15",
+          "source_line": 182,
+          "guard_ref": "recipes.txt:182",
+          "guard": ""
+        },
+        {
+          "recipe_id": "FAM-10",
+          "source_line": 225,
+          "guard_ref": "recipes.txt:225",
+          "guard": "份额合计须等于遗产"
+        }
+      ],
+      "recipe_id": "GEN-52",
+      "source_line": 60,
+      "guard_ref": "recipes.txt:60",
+      "guard": ""
+    },
+    {
+      "form": "radar",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "radar",
+      "scale_notes": "各维度显式上限和不超过该上限的实值",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 751,
+      "recipes": [
+        {
+          "recipe_id": "GEN-50",
+          "source_line": 58,
+          "guard_ref": "recipes.txt:58",
+          "guard": "评分依据须写明，否则不出"
+        },
+        {
+          "recipe_id": "LAI-12",
+          "source_line": 329,
+          "guard_ref": "recipes.txt:329",
+          "guard": "评分依据须写明"
+        }
+      ],
+      "recipe_id": "GEN-50",
+      "source_line": 58,
+      "guard_ref": "recipes.txt:58",
+      "guard": "评分依据须写明，否则不出"
+    },
+    {
+      "form": "chord",
+      "ready_engine": "V6",
+      "default_shape": "sankey",
+      "scale_notes": "有向流量、统一单位和守恒核对",
+      "disclosure": "仅列已知流向，不推定资金性质",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 759,
+      "recipes": [],
+      "recipe_id": null,
+      "source_line": null,
+      "guard_ref": null,
+      "guard": null
+    },
+    {
+      "form": "parallel",
+      "ready_engine": "echarts-ssr",
+      "default_shape": "parallel",
+      "scale_notes": "各维度独立上限、次序与等长实测向量",
+      "disclosure": "数值与单位须另核，图形不证明因果、责任或法律效果",
+      "incomplete_format": "仅 SVG",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 767,
+      "recipes": [
+        {
+          "recipe_id": "GEN-53",
+          "source_line": 61,
+          "guard_ref": "recipes.txt:61",
+          "guard": ""
+        },
+        {
+          "recipe_id": "GOV-05",
+          "source_line": 456,
+          "guard_ref": "recipes.txt:456",
+          "guard": "指标来源须注明"
+        }
+      ],
+      "recipe_id": "GEN-53",
+      "source_line": 61,
+      "guard_ref": "recipes.txt:61",
+      "guard": ""
+    },
+    {
+      "form": "fishbone",
+      "ready_engine": "V1",
+      "default_shape": "table",
+      "scale_notes": "逐项原文、页码、角色及待核状态",
+      "disclosure": "只做并列摘录，不把陈述当作认定",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 775,
+      "recipes": [
+        {
+          "recipe_id": "GEN-54",
+          "source_line": 459,
+          "guard_ref": "recipes.txt:459",
+          "guard": "每条原因须附判决原句"
+        },
+        {
+          "recipe_id": "CST-16",
+          "source_line": 460,
+          "guard_ref": "recipes.txt:460",
+          "guard": "每条原因须附判决原句"
+        },
+        {
+          "recipe_id": "PIN-08",
+          "source_line": 461,
+          "guard_ref": "recipes.txt:461",
+          "guard": ""
+        },
+        {
+          "recipe_id": "MED-08",
+          "source_line": 462,
+          "guard_ref": "recipes.txt:462",
+          "guard": "原因取自鉴定意见原文"
+        },
+        {
+          "recipe_id": "DAT-12",
+          "source_line": 463,
+          "guard_ref": "recipes.txt:463",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-54",
+      "source_line": 459,
+      "guard_ref": "recipes.txt:459",
+      "guard": "每条原因须附判决原句"
+    },
+    {
+      "form": "pyramid",
+      "ready_engine": "V6",
+      "default_shape": "hbar",
+      "scale_notes": "同口径、同单位可比数，逐项注明原始值",
+      "disclosure": "只比数值，不表达层级、进度或因果",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 783,
+      "recipes": [
+        {
+          "recipe_id": "GEN-55",
+          "source_line": 464,
+          "guard_ref": "recipes.txt:464",
+          "guard": "层宽不代表数量，图例须写明"
+        },
+        {
+          "recipe_id": "CRM-16",
+          "source_line": 465,
+          "guard_ref": "recipes.txt:465",
+          "guard": ""
+        },
+        {
+          "recipe_id": "GEN-56",
+          "source_line": 466,
+          "guard_ref": "recipes.txt:466",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "GEN-55",
+      "source_line": 464,
+      "guard_ref": "recipes.txt:464",
+      "guard": "层宽不代表数量，图例须写明"
+    },
+    {
+      "form": "venn",
+      "ready_engine": "V6",
+      "default_shape": "waffle",
+      "scale_notes": "总量明确、互斥分组、分母与舍入披露；交集须另列已知值",
+      "disclosure": "无交集实值时不可拆分，不通过面积推定概率",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 839,
+      "recipes": [
+        {
+          "recipe_id": "GEN-57",
+          "source_line": 471,
+          "guard_ref": "recipes.txt:471",
+          "guard": "无数据时只画关系，不画面积"
+        },
+        {
+          "recipe_id": "CRM-18",
+          "source_line": 472,
+          "guard_ref": "recipes.txt:472",
+          "guard": ""
+        },
+        {
+          "recipe_id": "DAT-13",
+          "source_line": 473,
+          "guard_ref": "recipes.txt:473",
+          "guard": ""
+        },
+        {
+          "recipe_id": "GEN-58",
+          "source_line": 474,
+          "guard_ref": "recipes.txt:474",
+          "guard": "面积由件数算出"
+        }
+      ],
+      "recipe_id": "GEN-57",
+      "source_line": 471,
+      "guard_ref": "recipes.txt:471",
+      "guard": "无数据时只画关系，不画面积"
+    },
+    {
+      "form": "swimlane",
+      "ready_engine": "V1",
+      "default_shape": "flow",
+      "scale_notes": "节点先后及明确指向依据",
+      "disclosure": "只呈现有据顺序，不暗示必然因果或穷尽路径",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 847,
+      "recipes": [
+        {
+          "recipe_id": "MNA-18",
+          "source_line": 475,
+          "guard_ref": "recipes.txt:475",
+          "guard": ""
+        },
+        {
+          "recipe_id": "BKR-16",
+          "source_line": 476,
+          "guard_ref": "recipes.txt:476",
+          "guard": ""
+        },
+        {
+          "recipe_id": "DAT-14",
+          "source_line": 477,
+          "guard_ref": "recipes.txt:477",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "MNA-18",
+      "source_line": 475,
+      "guard_ref": "recipes.txt:475",
+      "guard": ""
+    },
+    {
+      "form": "lifecycle",
+      "ready_engine": "V1",
+      "default_shape": "flow",
+      "scale_notes": "节点先后及明确指向依据",
+      "disclosure": "只呈现有据顺序，不暗示必然因果或穷尽路径",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 855,
+      "recipes": [
+        {
+          "recipe_id": "CON-16",
+          "source_line": 478,
+          "guard_ref": "recipes.txt:478",
+          "guard": ""
+        },
+        {
+          "recipe_id": "DAT-15",
+          "source_line": 479,
+          "guard_ref": "recipes.txt:479",
+          "guard": "条文照录"
+        },
+        {
+          "recipe_id": "GEN-59",
+          "source_line": 480,
+          "guard_ref": "recipes.txt:480",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "CON-16",
+      "source_line": 478,
+      "guard_ref": "recipes.txt:478",
+      "guard": ""
+    },
+    {
+      "form": "layers",
+      "ready_engine": "V6",
+      "default_shape": "hbar",
+      "scale_notes": "同口径、同单位可比数，逐项注明原始值",
+      "disclosure": "只比数值，不表达层级、进度或因果",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 863,
+      "recipes": [
+        {
+          "recipe_id": "COR-15",
+          "source_line": 481,
+          "guard_ref": "recipes.txt:481",
+          "guard": "拦截数量有数时须由数据算出"
+        },
+        {
+          "recipe_id": "FIN-17",
+          "source_line": 482,
+          "guard_ref": "recipes.txt:482",
+          "guard": "覆盖金额须由数据算出"
+        },
+        {
+          "recipe_id": "DAT-16",
+          "source_line": 483,
+          "guard_ref": "recipes.txt:483",
+          "guard": ""
+        }
+      ],
+      "recipe_id": "COR-15",
+      "source_line": 481,
+      "guard_ref": "recipes.txt:481",
+      "guard": "拦截数量有数时须由数据算出"
+    },
+    {
+      "form": "paired",
+      "ready_engine": "V6",
+      "default_shape": "dumbbell",
+      "scale_notes": "同对象的两端实值与单位；对照口径一致",
+      "disclosure": "仅比较配对端点，不推断归责、趋势或净额",
+      "incomplete_format": "替代表示，原画法未交付",
+      "acceptance": "逐项比回原件与量尺，核对原限制并披露替代差异",
+      "taxonomy_line": 871,
+      "recipes": [
+        {
+          "recipe_id": "GEN-60",
+          "source_line": 484,
+          "guard_ref": "recipes.txt:484",
+          "guard": "推理原句照录判决书"
+        },
+        {
+          "recipe_id": "GEN-61",
+          "source_line": 485,
+          "guard_ref": "recipes.txt:485",
+          "guard": "照录原文"
+        },
+        {
+          "recipe_id": "GEN-62",
+          "source_line": 486,
+          "guard_ref": "recipes.txt:486",
+          "guard": "观点须注明出处"
+        }
+      ],
+      "recipe_id": "GEN-60",
+      "source_line": 484,
+      "guard_ref": "recipes.txt:484",
+      "guard": "推理原句照录判决书"
+    }
+  ]
+}

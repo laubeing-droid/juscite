@@ -386,12 +386,31 @@ def write_package(parts, source, raw_output):
 
 
 def compare(request):
+    granularity = request.get('granularity', 'line')
+    if granularity not in ('line', 'character'):
+        raise ValueError('granularity 必须为 line 或 character')
     def content(key, path_key):
+        if granularity == 'character' and key in request:
+            if not isinstance(request[key], str):
+                raise ValueError('逐字对照需要原始文本')
+            return request[key]
         if key in request:
             return required_string(request[key], key).replace("\r\n", "\n")
         _, parts = read_package(request.get(path_key))
         return "\n".join(text_content(p) for p in paragraphs(parse_xml(parts["word/document.xml"])))
     before, after = content("before_text", "before_path"), content("after_text", "after_path")
+    if granularity == 'character':
+        changes = []
+        report = ['# 合同逐字对照', '按 Unicode 码点计数，从 0 起、右端不含。不判断法律效力。']
+        for kind, a, b, c, d in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+            if kind == 'equal':
+                continue
+            changes.append(dict(kind=kind, before=before[a:b], after=after[c:d],
+                                char_offsets=dict(a_start=a, a_end=b, b_start=c, b_end=d)))
+            report.append(f'{kind} · 原文 [{a},{b}) {before[a:b]!r} → 修订 [{c},{d}) {after[c:d]!r}')
+        return dict(ok=True, identical=not changes, count=len(changes), changes=changes,
+                    before=before, after=after, granularity='character', offset_unit='unicode_codepoint',
+                    content='\n\n'.join(report), legal_assessment='not_performed')
     old, new = before.split("\n"), after.split("\n")
     changes = []
     for kind, a, b, c, d in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():

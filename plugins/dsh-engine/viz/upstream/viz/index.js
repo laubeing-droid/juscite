@@ -85,7 +85,7 @@ export function registerNlv(ctx,{route,defineTool,chartDir}){
     await Promise.all([...runs.values()].map(cancel))
     runs.clear()
   })
-  registerCharts(ctx,{route,scope,runs,dir:chartDir})
+  registerCharts(ctx,{route,scope,runs,dir:chartDir,start})
   const workbench=createWorkbench(chartDir,runs,start)
   route('viz/start',['POST'],async request=>{
     const input=await request.json()

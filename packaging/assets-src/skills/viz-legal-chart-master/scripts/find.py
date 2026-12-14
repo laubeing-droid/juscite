@@ -75,7 +75,64 @@ def line(r, names):
             f"　{names['areas'][r['area']]} / {names['intents'][r['intent']]}\n         {r['question']}")
 
 
+def find_alternatives(query, library, capabilities):
+    original = library.get(query)
+    if not original or original['status']=='ready':
+        return []
+    info=capabilities[original['form']]
+    ready=[r for r in library.values() if r['status']=='ready' and r['engine']=='V6'
+           and r['intent']==original['intent'] and r['area']==original['area']]
+    ready.sort(key=lambda r:(r['form']!=info['default_shape'], r['id']))
+    return [dict(original_id=query,alternative_id=r['id'],ready_engine=r['engine'],
+                 form=r['form'],name=r['name'],source_line=r['source_line'],guard=r['guard'],
+                 disposition=info['disclosure'],condition=info['scale_notes']) for r in ready[:5]]
+
+
+def lookup(query):
+    idx,tax,names=load()
+    with open(os.path.join(LIB,'capabilities.json'),encoding='utf8') as file:
+        caps={r['form']:r for r in json.load(file)['form_dispositions']}
+    with open(os.path.join(LIB,'recipes.txt'),encoding='utf-8-sig') as file:
+        lines=[(i,s) for i,s in enumerate(file,1) if s.strip() and not s.startswith('#')]
+    library={}
+    for row,(i,line) in zip(idx['recipes'],lines,strict=True):
+        if row['id'] in library or line.split('|')[4].strip()!=row['name'] or line.split('|')[-1].strip()!=row['guard']:
+            raise ValueError('library_source_mismatch')
+        library[row['id']]=dict(row,source_line=i,engine=names['module'][row['form']])
+    synonyms={'薪资':'工资','延时工作':'加班','持股':'股权','清盘':'清算','破产重组':'重整','欠款':'债务','劳动报酬':'工资'}
+    words=[synonyms.get(w,w) for w in query.get('words','').split()]
+    found=[]
+    for r in library.values():
+        if any(query.get(k) and r[k]!=query[k] for k in ('form','area','intent','id')):
+            continue
+        if query.get('scene') and query['scene'] not in r['scenes']:
+            continue
+        if query.get('ready') and r['status']!='ready':
+            continue
+        weight=score(r,words,names)
+        if weight>0:
+            found.append(dict(r,score=weight))
+    found=sorted(found,key=lambda r:(-r['score'],r['id']))[:5]
+    for row in found:
+        row['source']='recipes.txt:'+str(row['source_line'])
+        row['original']=next(s.rstrip() for i,s in lines if i==row['source_line'])
+        row['alternatives']=find_alternatives(row['id'],library,caps)
+        if row['status']!='ready':
+            info=caps[row['form']]
+            ref=next(r for r in info['recipes'] if r['recipe_id']==row['id'])
+            if ref['source_line']!=row['source_line'] or row['guard']!=ref['guard']:
+                raise ValueError('disposition_source_mismatch')
+            row['disposition']={**{k:v for k,v in info.items() if k!='recipes'},**ref}
+    return dict(count=len(library),results=found,filters={k:names[k] for k in ['forms','areas','scenes','intents']})
+
+
 def main(argv=None):
+    if (sys.argv[1:] if argv is None else argv)==['--lookup']:
+        with open('query.json',encoding='utf8') as src:
+            result=lookup(json.load(src))
+        with open('matches.json','x',encoding='utf8') as out:
+            json.dump(result,out,ensure_ascii=False)
+        return 0
     ap = argparse.ArgumentParser(description="在法律图表场景库里找图")
     ap.add_argument("words", nargs="*")
     ap.add_argument("--area")

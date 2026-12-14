@@ -2088,3 +2088,322 @@ section('P12-W80','iLink 收件、授权绑定、逐件回执和中断恢复',as
     }
   }
 })
+
+section('P12-W24','viz 四模板、场景检索与逐字比对',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(new URL('../shell-source/package.json',import.meta.url))('undici')
+  const {join}=await import('node:path')
+  const {sendDshPluginResponse,sendJson}=await import('../runtime/dist/server/http-server.js')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  let rig,actor='a',offline=true,grant=true
+  const old=new Map(['JUSCITE_SKILL_ROOTS','JUSCITE_VIZ_DIR'].map(k=>[k,process.env[k]]))
+  function guard(...args){
+    const a=Array.isArray(args[0])?args[0][0]:args[0]
+    if(!rig||a?.host!=='127.0.0.1'||String(a.port)!==new URL(rig.base).port)throw Error('N24 blocked')
+    return connect.apply(this,args)
+  }
+  try{
+    mock.disableNetConnect();setGlobalDispatcher(mock);Socket.prototype.connect=guard
+    globalThis.fetch=(url,init)=>{
+      if(!rig||new URL(url.url||url).origin!==rig.base)throw Error('N24 blocked')
+      return original(url,{...init,dispatcher,redirect:'error'})
+    }
+    assert.equal(getGlobalDispatcher(),mock)
+    assert.throws(()=>globalThis.fetch('https://synthetic.invalid'),/blocked/)
+    assert.throws(()=>guard({host:'192.0.2.1',port:1}),/blocked/)
+    console.log('N24 pre-mount isolation verified')
+    const {absorbRig}=await import('./absorb-rig.mjs')
+    const {resolve}=await import('node:path')
+    const {mkdirSync}=await import('node:fs')
+    process.env.JUSCITE_SKILL_ROOTS=resolve('packaging/assets-src/skills')
+    delete process.env.JUSCITE_VIZ_DIR
+    const extra=(req,res,{pathname:path})=>{
+      const reply=v=>{sendJson(res,200,v);return true}
+      if(path.endsWith('/access/authorize'))return reply({ok:true,authenticated:true,localOwner:true,principalId:actor})
+      if(path==='/v1/threads/T')return reply({id:'T',workspace:join(rig.root,'workspace'),caseId:'c'})
+      if(path==='/v1/runtime/info')return reply({sandboxMode:'danger-full-access'})
+      if(path.endsWith('/airplane.gate/state')||path.endsWith('juscite.airplane.gate/state'))return reply({enabled:offline})
+      if(path.endsWith('/access/check'))return reply({caseId:'c',allowed:grant})
+      if(path.endsWith('/workbench/case'))return reply({case:{id:'c'}})
+      return false
+    }
+    rig=await absorbRig({plugins:['viz','docs'],domain:'viz',extra})
+    mkdirSync(join(rig.root,'workspace'),{recursive:true})
+    const {writeFileSync,readFileSync,statSync,readdirSync}=await import('node:fs')
+    const {setTimeout:sleep}=await import('node:timers/promises')
+    const {spawnSync}=await import('node:child_process')
+    const cwd=join(rig.root,'workspace'),skills=process.env.JUSCITE_SKILL_ROOTS
+    const red=join(skills,'viz-litigation-visual-redraw/scripts'),masters=join(skills,'viz-timeline-master/scripts')
+    const stamp=()=>[red,masters].flatMap(dir=>readdirSync(dir).map(name=>[name,statSync(join(dir,name)).mtimeMs]))
+    const initial=stamp()
+    for(const [dir,filename] of [['litigation-visual-redraw','STANDARDS'],['chronicle-master','extraction'],['timeline-master','model-steps'],['trial-confrontation-master','intake'],['legal-chart-master','v7-interface'],['fact-chronology-master','reading-guide']])
+      assert.ok(readFileSync(join(skills,'viz-'+dir,'references',filename+'.md'),'utf8').trim())
+    const py=(code,args=[],expect=0)=>{
+      const r=spawnSync(process.env.JUSCITE_OFFICE_PYTHON||join(skills,'../office-runtime/python/python.exe'),['-I','-B','-X','utf8','-c',
+        'import sys,os\nsys.addaudithook(lambda n,a:(_ for _ in ()).throw(PermissionError()) if n.startswith("socket.connect") else None)\n'+code,...args],
+        {cwd,windowsHide:true,encoding:'utf8',timeout:90000,env:{...process.env,TEMP:cwd,TMP:cwd}})
+      assert.equal(r.status,expect,(r.stderr+r.stdout).slice(-490))
+      return r.stdout
+    }
+    const threadId='T',api=(action,data)=>rig.api('/viz-timeline/'+action,{threadId,...data})
+    const materials=Array.from({length:6},(_,i)=>({id:'S'+i,version:'v1',locator:'第'+(i+1)+'页',medium:'text',name:i<2?'送达回执':'材料'+i,
+      text:'2025年1月3日甲方通知乙方确认第'+i+'笔款项。2025年1月5日甲方通知乙方第'+i+'笔付款期限届满。'}))
+    let job
+    const act=(command,params={})=>({jobId:job.jobId,expectedRevision:job.revision,confirmed:true,command,params})
+    async function step(cmd,p,expected='done'){
+      job=await api('command',act(cmd,p))
+      const last=job.runs.at(-1)
+      assert.equal(last.status,expected,JSON.stringify(last).slice(-820))
+    }
+    for(const form of ['quick-map','timeline','graph','outline']){
+      const type='selfprint-'+form
+      const {shape}=await api('command',{type,confirmed:true,command:'shape'})
+      assert.equal(Object.keys(shape.reference).length,4)
+      assert.equal(shape.template,form)
+      assert.ok(shape.example[0].eventId)
+      job=await api('start',{type,materials})
+      await step('read')
+      assert.equal(job.state.sentences.length,12)
+      assert.deepEqual(job.state.origin.slice(0,4),['S0','S0','S1','S1'])
+      const n=form==='quick-map'?5:12
+      if(n===5){
+        const dir=join((await rig.api('/backup-scope')).artifactsDir,'viz-timeline',job.jobId)
+        const path=join(dir,'state.json'),file=readFileSync(path)
+        const {unlinkSync}=await import('node:fs')
+        for(const [text,msg] of [[null,'missing_json'],['{','bad_json'],[JSON.stringify({...job.state,origin:undefined}),'state_mismatch']]){
+          if(text===null)unlinkSync(path);else writeFileSync(path,text)
+          const r=await rig.request('/viz-timeline/command',{threadId,...act('next')})
+          assert.equal(r.status,409)
+          assert.match(JSON.stringify(r.body),new RegExp(msg))
+        }
+        writeFileSync(path,file)
+        await step('offer',{txt:'0 Y\n1 N\n98 Y 错误句号',checked:true},'failed')
+        assert.deepEqual(job.redo.map(x=>x.reason),['missing_reason','missing_reason','wrong_period'])
+      }
+      const txt=job.state.sentences.map((_,i)=>i+(i<n?' Y 已发生通知':' N 暂不纳入')).join('\n')
+      await step('offer',{checked:true,txt})
+      await step('next')
+      assert.equal(job.next,'render')
+      const items=job.state.sentences.slice(0,n).map((head,i)=>({i,eventId:'合同-'+i,...(
+        form==='graph'?{from:'甲方',relation:'通知',to:'乙方'}:
+        form==='outline'?{head,level:i%2+1}:
+        form==='timeline'?{head,raw:i%2?'2025年1月5日':'2025年1月3日',date:i%2?'2025/1/5':'2025/1/3',kind:i%2?'due':'occur'}:{head})}))
+      if(n===5){
+        await step('render',{items:[{i:0,eventId:'E'}],checked:true},'failed')
+        assert.equal(job.redo[0].field,'items.0.head')
+      }
+      await step('render',{items,checked:true})
+      assert.equal(job.render.trace.rows.length,n)
+      assert.equal(job.render.trace.rows.at(-1).eventId,'合同-'+(n-1))
+      if(form==='timeline')assert.match(job.render.trace.rows[1].label,/期限末日/)
+      await step('ack',{reviewed:true})
+      assert.equal(job.ready,true)
+      if(n===5){
+        const first=job.render.runId
+        const get=runId=>api('artifact',{jobId:job.jobId,runId,name:'selfprint-trace.json',encoding:'base64'})
+        const original=await get(first)
+        await rig.reopen()
+        job=await api('status',{jobId:job.jobId})
+        assert.equal(job.ready,true)
+        actor='denied'
+        assert.equal((await rig.request('/viz-timeline/status',{jobId:job.jobId,threadId})).status,404)
+        actor='a'
+        materials[0].version='v2'
+        await step('read',{materials})
+        assert.equal(job.history[0].invalidated,true)
+        await step('offer',{txt,checked:true})
+        await step('render',{items,checked:true})
+        assert.equal(job.render.trace.rows[0].version,'v2')
+        assert.deepEqual(await get(first),original)
+        materials[0].text+='补充事项。'
+        await step('read',{materials})
+        assert.equal(job.history.length,2)
+        assert.equal(job.render,null)
+        assert.deepEqual(await get(first),original)
+        materials[0].text=materials[0].text.replace('补充事项。','')
+        await step('read',{materials:[{...materials[0],text:'���□□□'}]},'failed')
+        assert.match(job.runs.at(-1).error,/scan_unreadable/)
+        const pending=api('command',act('read',{materials}))
+        let live
+        for(let k=0;k<100;k++){live=await api('status',{jobId:job.jobId});if(live.active)break;await sleep(5)}
+        assert.ok(live.active)
+        job=await api('command',{cancel:true,jobId:job.jobId,expectedRevision:live.revision})
+        await pending
+        assert.equal(job.runs.at(-1).status,'cancelled')
+        assert.equal(job.render,null)
+      }
+      console.log('N24',form,'PASS')
+    }
+    const chart=(action,q)=>rig.api('/charts',{action,threadId,...q})
+    const library=join(skills,'viz-legal-chart-master/library')
+    const index=JSON.parse(readFileSync(join(library,'index.json'),'utf8'))
+    const {form_dispositions:forms}=JSON.parse(readFileSync(join(library,'capabilities.json'),'utf8'))
+    const lines=readFileSync(join(library,'recipes.txt'),'utf8').split(/\r?\n/)
+    assert.equal(new Set(index.recipes.map(r=>r.id)).size,430)
+    assert.equal(forms.length,43)
+    const refs=forms.flatMap(f=>f.recipes)
+    assert.equal(new Set(refs.map(x=>x.recipe_id)).size,204)
+    for(const r of index.recipes.filter(r=>r.status!=='ready')){
+      const item=forms.find(x=>x.form===r.form),ref=item.recipes.find(x=>x.recipe_id===r.id)
+      assert.ok(item.ready_engine&&item.scale_notes&&item.disclosure&&item.default_shape&&item.acceptance)
+      assert.equal(lines[ref.source_line-1].split('|')[4].trim(),r.name)
+      assert.equal(ref.guard,r.guard)
+    }
+    const found=await chart('library',{words:'延时工作'})
+    assert.ok(found.results.some(row=>row.name.includes('加班')))
+    assert.ok(found.results.length<=5)
+    const [{alternatives,original:sourceLine,source_line}]=(await chart('library',{id:'GEN-01'})).results
+    assert.equal(lines[source_line-1],sourceLine)
+    assert.ok(alternatives.length>0&&alternatives.length<=5)
+    for(const row of alternatives){
+      const ref=index.recipes.find(x=>x.id===row.alternative_id)
+      assert.equal(ref.status,'ready')
+      assert.equal(ref.intent,'count')
+      assert.equal(ref.area,'GEN')
+      assert.equal(row.ready_engine,'V6')
+    }
+    assert.ok(alternatives.some(row=>row.form==='hbar'))
+    const chartSpec=JSON.parse(readFileSync(join(skills,'viz-legal-chart-master/examples/hbar-causes.json'),'utf8'))
+    const {runId}=await rig.api('/viz/start',{threadId,chartSpec,confirmed:true})
+    let result
+    for(let i=0;i<450;i++){
+      result=await rig.api('/viz/status?threadId='+threadId+'&runId='+runId)
+      if(result.status!=='running')break
+      await sleep(100)
+    }
+    assert.equal(result.status,'done',JSON.stringify(result))
+    assert.deepEqual(result.guards.problems,[])
+    const generated=await rig.api('/viz/artifact?encoding=base64&threadId='+threadId+'&runId='+runId+'&name=chart.svg')
+    assert.match(Buffer.from(generated.contentBase64,'base64').toString(),/<svg/)
+    const ready=(await chart('library',{ready:true,form:'bar'})).results
+    assert.ok(ready.length&&ready.every(r=>r.status==='ready'&&r.form==='bar'))
+    assert.deepEqual((await chart('library',{words:'zzzzzzzz',area:'UNREGISTERED'})).results,[])
+    const data={labels:['甲','乙','丙'],series:[{name:'合计',values:[4,2,1]}]},axes={...data,max:[5,4,2]}
+    const points=[[1,2],[2,1]]
+    const examples={stack:data,lines:data,stepcurve:{points},breakpoint:{...data,at:'乙'},calendar:{days:[['2025-01-01',2]]},
+      scatter:{x:'横',y:'纵',points},treemap:{labels:data.labels,values:[1,2,3]},radar:axes,parallel:axes,
+      gauge:{name:'合计',max:10,value:6},yearring:{year:2024,values:Array(12).fill(2)}}
+    assert.equal(Object.keys(examples).length,11)
+    for(const [family,value] of Object.entries(examples)){
+      const {svg}=await chart('extra',{family,typedData:{title:'合成绘图',source:'合成协议',unit:'万元',...value}})
+      assert.match(svg,/<svg[\s>]/)
+      assert.match(svg,/合成绘图/)
+      assert.doesNotMatch(svg,/<image|<script|href=["']https?:/i)
+      assert.ok(svg.length>650,family)
+    }
+    assert.equal((await rig.request('/charts',{action:'extra',threadId,family:'gauge',typedData:{value:99}})).status,400)
+    console.log('N24 430 scenes, 43 forms, 204 guarded dispositions, 11 SVG families PASS')
+    const originalText='  甲💼Ａe\u0301\r\n支付全款。 ',changed='  甲💼Ae\u0301\r\n支付余款。 '
+    const compare=granularity=>rig.api('/review/compare',{before_text:originalText,after_text:changed,granularity},'docs')
+    assert.deepEqual(await compare('line'),await compare())
+    const character=await compare('character')
+    assert.equal(character.before,originalText)
+    assert.equal(character.after,changed)
+    assert.equal(character.offset_unit,'unicode_codepoint')
+    assert.equal(character.legal_assessment,'not_performed')
+    assert.equal(character.changes.length,2)
+    for(const change of character.changes){
+      const {a_start,a_end,b_start,b_end}=change.char_offsets
+      assert.equal([...originalText].slice(a_start,a_end).join(''),change.before)
+      assert.equal([...changed].slice(b_start,b_end).join(''),change.after)
+    }
+    assert.equal(character.changes[0].char_offsets.a_start,4)
+    assert.equal(character.changes[1].before,'全')
+    const viaTool=await rig.tool('contract_compare',{before_text:'甲',after_text:'乙',granularity:'character'},'juscite.bridge.juscite-docs')
+    assert.match(JSON.stringify(viaTool),/unicode_codepoint/)
+    console.log('N24 codepoints and unchanged line mode PASS')
+    const {skillRoot}=await import('../plugins/dsh-engine/viz/upstream/viz/env.js')
+    assert.throws(()=>skillRoot('viz-legal-courseware-master'),/viz_skill_not_installed/)
+    const {findPython}=await import('../plugins/dsh-engine/viz/upstream/viz/python.js')
+    mkdirSync(join(cwd,'app.asar'))
+    await assert.rejects(findPython(join(cwd,'skills'),cwd,new AbortController().signal),/viz_python_missing/)
+    const verify=(name,test)=>py(`import json, runpy
+from pathlib import Path
+def deny(event,args):
+ if event.startswith(('socket.','subprocess.','os.startfile','os.system')): raise PermissionError(event)
+sys.addaudithook(deny)
+root=Path(sys.argv[1])
+sys.path.insert(0,str(root/'scripts'))
+def load(path):return json.loads((root/path).read_text(encoding='utf-8-sig'))
+`+test,[join(skills,'viz-'+name)])
+    const fallback=verify('litigation-visual-redraw',`
+from common import validate_map
+from unittest.mock import patch
+import render_flow
+with patch.object(render_flow.subprocess,'run',side_effect=FileNotFoundError('dot')) as unavailable:
+ svg,w,h=render_flow.render(load('examples/flowchart.json'))
+ assert unavailable.call_args.args[0][0]=='dot' and '<svg' in svg and min(w,h)>0
+x=load("examples/comparison-table.json")
+validate_map(x)
+del x["title_text"]
+try:validate_map(x)
+except Exception as e:assert "title_text" in str(e)
+else:raise AssertionError()
+quick=(root/'references/quick-map.md').read_text('utf8')
+def missing(s):
+ return {k for k in ('columns','rows') if k in x and k not in s}
+assert not missing(quick) and missing(quick.replace('columns',''))=={'columns'}
+`)
+    assert.match(fallback,/graphviz 未安装.*内置排布/)
+    verify('timeline-master',`
+from validate_map import check
+path=root/'examples/dated-limitation.json'
+assert not check(str(path))[0]
+data=load(path)
+del data['events'][0]['time']['date']
+Path('bad.json').write_text(json.dumps(data),'utf8')
+assert any('date' in msg for msg in check('bad.json')[0])
+`)
+    verify('legal-relation-master',`
+check=runpy.run_path(str(root/'tests/arrow_geom_check.py'))['check']
+count,errors=check(str(root/'examples/demo.svg'))
+assert count and not any(errors.values()),(count,errors)
+`)
+    const ingest=verify('chronicle-master',`
+from ingest import reconcile
+m=[dict(mid=str(i),pages=1) for i in range(12)]
+result=reconcile(m,{},12,read_images=list(map(str,range(11))))
+assert result['unreadable']==1 and result['pending_materials']==['11']
+runpy.run_path(str(root/'tests/ingest_checks.py'),run_name='__main__')
+`)
+    assert.match(ingest,/全部通过/)
+    verify('trial-confrontation-master',`
+from check_claims import check
+assert not check(load('examples/matrix-input.json')).errs
+`)
+    verify('legal-chart-master',`
+from build_library import main
+assert main(['--check'])==0
+from docx import Document
+d=Document()
+d.add_paragraph('合成场景 '+load('library/index.json')['recipes'][0]['id'])
+d.save('index.docx')
+assert Document('index.docx').paragraphs[0].text==d.paragraphs[0].text
+`)
+    verify('fact-chronology-master',`
+from check_base import check
+data=load('examples/lending.base.json')
+ids=[x['id'] for x in data['facts']]
+assert data['claims'] and not check(data)[0]
+Path('saved.json').write_text(json.dumps(data),'utf8')
+again=json.loads(Path('saved.json').read_text('utf8'))
+assert [x['id'] for x in again['facts']]==ids and again['claims']==data['claims']
+`)
+    assert.deepEqual(stamp(),initial)
+    console.log('N24 V1/V2/V3/V4/V5/V6/V8 selected checks pass; V4 ingest checks',ingest.match(/  OK  /g).length,'V7 missing; packaged python missing refused')
+
+
+  }finally{
+    try{await rig?.close()}
+    finally{
+      for(const [name,value] of old)if(value===undefined)delete process.env[name];else process.env[name]=value
+      globalThis.fetch=original;Socket.prototype.connect=connect;setGlobalDispatcher(dispatcher);await mock.close()
+      assert.equal(getGlobalDispatcher(),dispatcher)
+      assert.equal(globalThis.fetch,original)
+      assert.equal(Socket.prototype.connect,connect)
+      console.log('N24 restored')
+    }
+  }
+})
