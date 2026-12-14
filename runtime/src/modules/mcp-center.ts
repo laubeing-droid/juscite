@@ -559,14 +559,13 @@ function normalizeKv(input: unknown, label: string, reuse: KvSpec[] | undefined,
 async function assertSecretValues(normalized: { specs: KvSpec[]; secretValues: Record<string, string> }, secrets: McpKeychain, customId: string, label: string): Promise<void> {
   for (const spec of normalized.specs) {
     if (!spec.secret) continue;
-    if (!normalized.secretValues[spec.id] && (await secrets.get(customSecretKey(customId, spec.id))) === null) {
+    if (!normalized.secretValues[spec.id] && !(await secrets.has(customSecretKey(customId, spec.id)))) {
       throw new RuntimeApiError('validation_error', `${label}“${spec.key}”已勾选加密，请填写值`, 400);
     }
   }
 }
 
-function secretView(value: string | null): { configured: boolean; masked: string | null } {
-  const configured = value !== null;
+function secretView(configured: boolean): { configured: boolean; masked: string | null } {
   return { configured, masked: configured ? '••••••' : null };
 }
 
@@ -574,9 +573,12 @@ function secretView(value: string | null): { configured: boolean; masked: string
 // keychain / health / audit 注入面（宿主装配两段式；缺省 fail-closed）
 // ---------------------------------------------------------------------------
 
-/** host.keychain 达席形状（get/set/delete 三操作最小面；生产实现 = park 一次
- * host.keychain 宿主调用经既有 park/裁决面往返，零新协议零新增 SSE kind）。 */
+/** host.keychain 达席形状（get/set/delete/has 四操作最小面；生产实现 = park 一次
+ * host.keychain 宿主调用经既有 park/裁决面往返，零新协议零新增 SSE kind）。
+ * M024：has 只报存在性（exists:boolean，不解密任何值）——列表/状态/缺 Key 校验
+ * 一律走 has；真实取值仍 get，坏密文不被 has 当作可解密保证。 */
 export type McpKeychain = {
+  has(name: string): Promise<boolean>;
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;
@@ -659,7 +661,7 @@ async function getCaseSearchReadiness(
         .filter((name): name is string => Boolean(name));
       const missingFields: McpPluginField[] = [];
       for (const field of def.fields) {
-        if (field.required && field.secret && (await secrets.get(pluginSecretKey(def.id, field.key))) === null) missingFields.push(field);
+        if (field.required && field.secret && !(await secrets.has(pluginSecretKey(def.id, field.key)))) missingFields.push(field);
       }
       return [{ def, row, enabled: row?.enabled === true, selectedNames, missingFields }];
     }),
@@ -855,8 +857,9 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
         const secretViews: Record<string, { configured: boolean; masked: string | null }> = {};
         for (const f of def.fields) {
           if (f.secret) {
-            const v = keychain ? await keychain.get(pluginSecretKey(def.id, f.key)) : null;
-            secretViews[f.key] = secretView(v);
+            // M024：列表面只核存在性（has 不解密）；masked 恒固定圆点。
+            const present = keychain ? await keychain.has(pluginSecretKey(def.id, f.key)) : false;
+            secretViews[f.key] = secretView(present);
           }
         }
         return {
@@ -881,8 +884,8 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           Promise.all(
             specs.map(async (s) => {
               if (!s.secret) return { ...s, secret: false, value: cfg.values[s.id] ?? '' };
-              const v = keychain ? await keychain.get(customSecretKey(row.id, s.id)) : null;
-              return { ...s, secret: true, ...secretView(v) };
+              const present = keychain ? await keychain.has(customSecretKey(row.id, s.id)) : false;
+              return { ...s, secret: true, ...secretView(present) };
             }),
           );
         return {
@@ -948,7 +951,7 @@ export function createMcpCenterModule(deps: { dbPath: string }): McpCenterModule
           for (const f of def.fields) {
             const raw = fields[f.key];
             const v = typeof raw === 'string' ? raw.trim() : '';
-            if (f.required && !v && (await secrets.get(pluginSecretKey(def.id, f.key))) === null) {
+            if (f.required && !v && !(await secrets.has(pluginSecretKey(def.id, f.key)))) {
               throw new RuntimeApiError('validation_error', `请输入${f.label}`, 400);
             }
             if (v) {

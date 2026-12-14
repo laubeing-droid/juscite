@@ -56,6 +56,45 @@ import { RuntimeApiError } from '../contract/types.js';
 import type { ApprovalGate } from '../server/approval-gate.js';
 import type { UserInputGate } from '../server/user-input-gate.js';
 import { boundToolOutput, truncateToolText } from '../tools/output-guard.js';
+
+// ---------------------------------------------------------------------------
+// A0921 tool-argument redaction (persisted/SSE projection face only).
+// Pure function: leaf values under key names containing key/password/secret/
+// token are masked to '[redacted]'; strings >500 chars, arrays >20 items,
+// objects >30 keys and nesting beyond depth 4 are cut with an explicit marker.
+// The REAL SDK execute arguments are never replaced - only the recorded
+// TurnItem projection (createItem / item_created / item_updated SSE) passes
+// through this, so secrets in tool arguments never persist or reach the UI.
+// ---------------------------------------------------------------------------
+
+const TOOL_REDACT_KEY_PATTERN = /key|password|secret|token/i;
+const TOOL_REDACT_STRING_LIMIT = 500;
+const TOOL_REDACT_ARRAY_LIMIT = 20;
+const TOOL_REDACT_OBJECT_LIMIT = 30;
+const TOOL_REDACT_DEPTH_LIMIT = 4;
+
+export function redactToolValue(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') {
+    return value.length > TOOL_REDACT_STRING_LIMIT
+      ? `${value.slice(0, TOOL_REDACT_STRING_LIMIT)}…[truncated ${value.length - TOOL_REDACT_STRING_LIMIT} chars]`
+      : value;
+  }
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > TOOL_REDACT_DEPTH_LIMIT) return '…[truncated depth]';
+  if (Array.isArray(value)) {
+    const out = value.slice(0, TOOL_REDACT_ARRAY_LIMIT).map(item => redactToolValue(item, depth + 1));
+    if (value.length > TOOL_REDACT_ARRAY_LIMIT) out.push(`…[${value.length - TOOL_REDACT_ARRAY_LIMIT} more items]`);
+    return out;
+  }
+  const source = value as Record<string, unknown>;
+  const keys = Object.keys(source);
+  const out: Record<string, unknown> = {};
+  for (const key of keys.slice(0, TOOL_REDACT_OBJECT_LIMIT)) {
+    out[key] = TOOL_REDACT_KEY_PATTERN.test(key) ? '[redacted]' : redactToolValue(source[key], depth + 1);
+  }
+  if (keys.length > TOOL_REDACT_OBJECT_LIMIT) out[`…[${keys.length - TOOL_REDACT_OBJECT_LIMIT} more keys]`] = true;
+  return out;
+}
 import type { SkillResolver, SkillResolution } from '../server/skills-bridge.js';
 import type { McpToolProvider } from '../mcp/provider.js';
 import type { MemoryTurnResolution, MemoryTurnResolver } from '../memory/memory-injector.js';
@@ -348,9 +387,33 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
     }
   };
   const admittedStream = async (model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions, models: MutableModels, call: StructuredCall) => {
-    const send = (opts: SimpleStreamOptions) => call.responseSchema
-      ? structuredStream(model, opts, call, async next => models.streamSimple(model, context, next))
-      : models.streamSimple(model, context, opts);
+    // A0635（provider 数据保留边界）：store:false 直连不留服务端副本，加密
+    // reasoning 连续字段必须随请求带上——SDK 只在显式 reasoningEffort 时发
+    // include，此处经既有 onPayload 钩子就地补齐（不重设依赖已做的字段、不改
+    // effort/采样语义；非 responses 协议或非推理模型原样透传）。
+    const ensureEncryptedReasoning = (opts: SimpleStreamOptions): SimpleStreamOptions => {
+      if (model.api !== 'openai-responses' || !model.reasoning) return opts;
+      const prior = opts.onPayload;
+      return {
+        ...opts,
+        onPayload: (payload, streamModel) => {
+          const next = prior?.(payload, streamModel) ?? payload;
+          const record = next as Record<string, unknown>;
+          if (record.store === false) {
+            const include = Array.isArray(record.include) ? record.include.map(item => String(item)) : [];
+            if (!include.includes('reasoning.encrypted_content')) include.push('reasoning.encrypted_content');
+            record.include = include;
+          }
+          return next;
+        },
+      };
+    };
+    const send = (opts: SimpleStreamOptions) => {
+      const patched = ensureEncryptedReasoning(opts);
+      return call.responseSchema
+        ? structuredStream(model, patched, call, async next => models.streamSimple(model, context, next))
+        : models.streamSimple(model, context, patched);
+    };
     if (model.provider !== providerId && credentials) {
       outboundGate?.('model:' + model.provider + ':oauth');
       return models.streamSimple(model,context,options);
@@ -1846,9 +1909,12 @@ export class PiDelegate implements TurnDelegate {
 
   private trackToolCall(live: LiveTurn, callId: string, toolName: string, args: Record<string, unknown>, nowIso: () => string): void {
     const { input } = live;
+    // A0921: the recorded projection (persisted TurnItem + its item_created /
+    // item_updated SSE) carries redacted arguments; the SDK-side execution
+    // keeps the untouched originals.
     const recordedArgs = toolName === 'run_script'
       ? { code: '/* Historical script omitted (' + (typeof args.code === 'string' ? args.code.length : 0) + ' characters). */' }
-      : args;
+      : redactToolValue(args) as Record<string, unknown>;
     let tracked = live.toolItems.get(callId);
     if (tracked) {
       tracked.callItem.arguments = recordedArgs;

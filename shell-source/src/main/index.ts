@@ -38,7 +38,7 @@ import { createRendererUnresponsiveWatch } from './renderer-unresponsive-watch.j
 import { handleRuntimeKeychainRequest, isRuntimeKeychainRequest } from './keychain-bridge.js';
 import { SecretStore } from './secure-store.js';
 import { SettingsStore } from './settings.js';
-import { RuntimeSupervisor } from './runtime-client.js';
+import { RuntimeError, RuntimeSupervisor } from './runtime-client.js';
 import { ChildProcessGoneReportPolicy, shouldReportRenderProcessGone } from './upstream/upstream-doc-tools/process-gone-policy.js';
 import { installSessionOutboundGate } from './outbound-policy.js';
 import { PluginManifestOwner } from './plugin-manifest.js';
@@ -194,7 +194,15 @@ const runtime = new RuntimeSupervisor({
   // child via its env contract (see runtime-client providerEnv). Values are
   // decrypted in-memory by settings.prepareSecrets and only ever travel in the
   // child environment - never logged.
+  // A1167: every real spawn re-runs credential preparation (idempotent,
+  // retryable in-process once the OS keyring returns). Unprepared => the named
+  // runtime-unavailable error: GUI and local tools keep working, and neither a
+  // legacy plaintext key nor an opaque `enc:` string ever reaches the model env.
   provider: () => {
+    if (!settings.prepareSecrets()) {
+      throw new RuntimeError('runtime_auth_required',
+        'runtime_auth_required: 模型凭据未就绪（OS 凭据加密不可用或解密失败）；界面与本地工具不受影响');
+    }
     const snapshot = settings.get(), profiles = snapshot.provider.providers;
     const activeProfile = Array.isArray(profiles)
       ? profiles.find((profile: { id?: string }) => profile.id === snapshot.agents.juscite.providerId) as { searchMode?: string; pricing?: unknown; models?: string[] } | undefined

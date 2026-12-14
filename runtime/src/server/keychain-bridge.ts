@@ -37,9 +37,11 @@ export const KEYCHAIN_WIRE_TAG = 1;
 export const KEYCHAIN_KEY_PREFIX = 'runtime.';
 
 /** host.keychain 达席形状：三模块缝（M16 get/set、M07 get/set、M14
- * get/set/delete）的结构化超集——一个 face 同时满足三处注入。 */
+ * get/set/delete + M024 has 存在性）的结构化超集——一个 face 同时满足注入。
+ * has 必选（M024）：生产实现（下方 createProcessKeychainBridge）恒提供，
+ * 存在性检查不解密；JS stub 缺 has 时 DSH holder 仍具名拒绝（运行时防御）。 */
 export type HostKeychainFace = {
-  has?(name: string): Promise<boolean>;
+  has(name: string): Promise<boolean>;
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;

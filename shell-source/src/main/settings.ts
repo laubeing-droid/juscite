@@ -13,10 +13,18 @@
  * boot (`prepareSecrets()`), but `persist()` writes them as
  * `enc:<base64(safeStorage.encryptString(...))>` — the FILE never carries a
  * plaintext key. A first boot over a legacy plaintext file migrates it once,
- * in place, without asking the user to re-enter the key. When `safeStorage`
- * is unavailable the module falls back to plaintext AT REST with a NAMED log
- * line (never a silent break), and `JUSCITE_KEYCHAIN_OFF=1` forces that branch
- * so probes can exercise it.
+ * in place, without asking the user to re-enter the key.
+ *
+ * A1167/C092 PLAINTEXT FALLBACK REMOVED: when the OS keyring is unavailable
+ * (`safeStorage` unusable, or `JUSCITE_KEYCHAIN_OFF=1` for probes) there is NO
+ * plaintext-at-rest branch anymore. `persist()` refuses the write with a named
+ * error instead of writing plaintext; `prepareSecrets()` works on a local
+ * candidate and only commits after every necessary credential is prepared and
+ * the encrypted file atomically replaced - a corrupt `enc:` field is kept
+ * opaque and retried, never cleared and overwritten. Legacy plaintext keys
+ * stay byte-for-byte on disk (named "pending disposal") and never reach the
+ * model child env: the provider face reports the named unprepared error until
+ * preparation succeeds.
  */
 import { app, safeStorage } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -28,6 +36,8 @@ export const LEGACY_SETTINGS_FILE_NAME = 'deepseek-gui-settings.json';
 
 /** At-rest format for credential fields: `enc:` + base64(safeStorage blob). */
 export const ENC_PREFIX = 'enc:';
+/** Named refusal (A1167): a credential write would need plaintext at rest. */
+export const PLAINTEXT_AT_REST_REFUSED = 'settings_plaintext_at_rest_refused';
 /** Reserved renderer placeholder, never a credential or a persisted setting. */
 export const SECRET_MASK = '__JUSCITE_SECRET_REDACTED__';
 const SECRET_MASK_PREFIX = '__JUSCITE_SECRET_';
@@ -363,7 +373,6 @@ export class SettingsStore {
   readonly path: string;
   private value: ShellSettings;
   private readonly onLog: (message: string) => void;
-  private fallbackLogged = false;
 
   constructor(userDataPath: string = app.getPath('userData'), onLog: (message: string) => void = () => {}) {
     this.path = join(userDataPath, SETTINGS_FILE_NAME);
@@ -372,68 +381,88 @@ export class SettingsStore {
   }
 
   /**
-   * B0-R3 boot step (called once from bootstrap BEFORE any IPC is bound):
+   * B0-R3 boot step (called from bootstrap BEFORE any IPC is bound and again
+   * before every real model spawn - idempotent, and RETRYABLE in the same
+   * process while unprepared):
    *  - decrypt every `enc:` field into memory (renderer face unchanged), and
    *  - when the file still holds a legacy plaintext key AND the OS keyring is
    *    usable, rewrite the file encrypted in place (migration, one pass, no
    *    user interaction).
-   * Keyring unavailable => plaintext stays plaintext at rest, with a named log
-   * line; an `enc:` field that cannot be decrypted decrypts to '' (named, the
-   * shell keeps booting - fail-closed, never a crash, never a silent `enc:` leak).
+   * A1167/C092: all decryption/encryption happens on a LOCAL candidate;
+   * `this.value` and the file only move after every necessary credential is
+   * prepared AND the encrypted rewrite atomically replaced the file. Any
+   * failure keeps the original file and the original opaque `enc:` fields
+   * (a corrupt `enc:` value is never cleared and overwritten) and leaves
+   * `secretsPrepared = false` - the model face stays named-unavailable and a
+   * later call may retry (e.g. after the OS keyring returns). Legacy plaintext
+   * keys stay byte-for-byte on disk with a named "pending disposal" line.
    */
   private secretsPrepared = false;
 
-  prepareSecrets(): void {
-    if (this.secretsPrepared) return; // idempotent: early boot (before runtime spawn) + bootstrap both call this
-    this.secretsPrepared = true;
+  prepareSecrets(): boolean {
+    if (this.secretsPrepared) return true; // idempotent: early boot + every model spawn call this
     const usable = isKeychainUsable();
     if (!usable) {
       this.logNamed(
         `keychain: safeStorage unavailable${process.env[KEYCHAIN_OFF_ENV] === '1' ? ` (${KEYCHAIN_OFF_ENV}=1)` : ''}; ` +
-        'apiKey falls back to PLAINTEXT at rest (named fallback, not silent)'
+        'credential writes are REFUSED (never plaintext at rest) and unprepared credentials stay unavailable to the model face'
       );
     }
-    let migrated = 0;
+    const candidate = structuredClone(this.value);
     let decrypted = 0;
-    for (const field of secretFieldsOf(this.value)) {
+    let legacyPlaintext = 0;
+    let failed = false;
+    for (const field of secretFieldsOf(candidate)) {
       const value = field.read();
       if (!value) continue;
       if (value.startsWith(ENC_PREFIX)) {
         if (!usable) {
-          field.write('');
-          this.logNamed(`keychain: ${field.name} is encrypted but the OS keyring is unavailable; field cleared (fail-closed)`);
+          failed = true;
+          this.logNamed(`keychain: ${field.name} is encrypted but the OS keyring is unavailable; opaque enc field kept (fail-closed, retryable once the keyring returns)`);
           continue;
         }
         try {
           field.write(safeStorage.decryptString(Buffer.from(value.slice(ENC_PREFIX.length), 'base64')));
           decrypted += 1;
         } catch (error) {
-          field.write('');
+          failed = true;
           this.logNamed(
-            `keychain: decrypt FAILED for ${field.name}; field cleared ` +
+            `keychain: decrypt FAILED for ${field.name}; opaque enc field kept ` +
             `(${error instanceof Error ? error.message : String(error)})`
           );
         }
-      } else if (usable) {
-        migrated += 1;
       } else {
-        this.logNamed(`keychain: ${field.name} stays plaintext at rest (fallback active)`);
+        legacyPlaintext += 1;
       }
     }
-    if (migrated > 0) {
-      this.persist();
-      this.logNamed(`keychain: migrated ${migrated} plaintext apiKey field(s) to safeStorage at rest (${SETTINGS_FILE_NAME})`);
+    if (failed) return false;
+    if (usable && legacyPlaintext > 0) {
+      // Migrate the file in place once: encrypt + atomic rename, then commit.
+      let wrote = false;
+      try {
+        wrote = this.persist(candidate);
+      } catch (error) {
+        this.logNamed(`keychain: encrypted rewrite failed (${error instanceof Error ? error.message : String(error)})`);
+      }
+      if (!wrote) return false; // original file + original enc: fields intact; retry later
     }
+    if (!usable && legacyPlaintext > 0) {
+      this.logNamed(`keychain: ${legacyPlaintext} plaintext apiKey field(s) pending disposal (OS keyring unavailable; original file kept, values not sent to the model face)`);
+      return false;
+    }
+    this.value = candidate;
+    this.secretsPrepared = true;
     if (decrypted > 0) {
       this.logNamed(`keychain: decrypted ${decrypted} apiKey field(s) into memory for the renderer face`);
     }
+    if (legacyPlaintext > 0) {
+      this.logNamed(`keychain: migrated ${legacyPlaintext} plaintext apiKey field(s) to safeStorage at rest (${SETTINGS_FILE_NAME})`);
+    }
+    return true;
   }
 
   private logNamed(message: string): void {
     this.onLog(message);
-    if (!this.fallbackLogged) {
-      this.fallbackLogged = true;
-    }
   }
 
   private load(): ShellSettings {
@@ -599,8 +628,11 @@ export class SettingsStore {
     if (JSON.stringify(next).includes(SECRET_MASK_PREFIX)) throw new Error('settings_secret_mask_invalid');
     next.agents.juscite.dataDir = upgradeLegacyDataDir(next.agents.juscite.dataDir);
     next.agents.juscite.port = upgradeLegacyPort(next.agents.juscite.port);
+    // A1167: persist FIRST; only a successful atomic replace commits the new
+    // document to memory. A plaintext refusal (keychain unavailable) or a write
+    // failure leaves `this.value` untouched (rollback = no-op) and raises named.
+    if (!this.persist(next)) throw new Error(PLAINTEXT_AT_REST_REFUSED);
     this.value = next;
-    this.persist();
     return this.value;
   }
 
@@ -613,24 +645,27 @@ export class SettingsStore {
     return expandHome(this.value.agents.juscite.dataDir);
   }
 
-  private persist(): void {
-    mkdirSync(dirname(this.path), { recursive: true });
-    // B0-R3: serialize a CLONE with credential fields encrypted; `this.value`
-    // keeps plaintext so the renderer/IPC face is byte-for-byte unchanged.
-    const doc = JSON.parse(JSON.stringify(this.value)) as ShellSettings;
+  /**
+   * A1167/C092: serialize the GIVEN document as a CLONE with credential fields
+   * encrypted and atomically replace the file. Returns false WITHOUT writing
+   * anything when a non-empty unencrypted credential would have to hit disk as
+   * plaintext (OS keyring unavailable): no temp file, no rename, caller state
+   * untouched. Never mutates `this.value` (it keeps plaintext so the
+   * renderer/IPC face is byte-for-byte unchanged).
+   */
+  private persist(doc: ShellSettings = this.value): boolean {
+    const clone = JSON.parse(JSON.stringify(doc)) as ShellSettings;
     const usable = isKeychainUsable();
-    for (const field of secretFieldsOf(doc)) {
+    for (const field of secretFieldsOf(clone)) {
       const value = field.read();
       if (!value || value.startsWith(ENC_PREFIX)) continue;
-      if (usable) {
-        field.write(ENC_PREFIX + safeStorage.encryptString(value).toString('base64'));
-      } else if (!this.fallbackLogged) {
-        this.fallbackLogged = true;
-        this.onLog(`keychain: wrote ${field.name} as plaintext (safeStorage unavailable; named fallback)`);
-      }
+      if (!usable) return false; // named refusal at the caller; nothing written
+      field.write(ENC_PREFIX + safeStorage.encryptString(value).toString('base64'));
     }
+    mkdirSync(dirname(this.path), { recursive: true });
     const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(doc, null, 2), 'utf8');
+    writeFileSync(tmp, JSON.stringify(clone, null, 2), 'utf8');
     renameSync(tmp, this.path);
+    return true;
   }
 }

@@ -2033,3 +2033,554 @@ section('P10-W04', '案件隔离分析链：材料快照、无记忆无工具回
     return id;
   }
 });
+
+section('P10-W07', '凭据、日志与出站痕迹：SettingsStore 明文回退移除、keychain has 不解密、日志统一脱敏、工具参数密钥遮蔽、provider 保留字段', async () => {
+  const { default: assert } = await import('node:assert/strict');
+  const { spawnSync } = await import('node:child_process');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } = await import('node:fs');
+  const { join, resolve, dirname } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { createRequire } = await import('node:module');
+
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const shellDir = join(repo, 'shell-source');
+  const stageRoot = process.env.JUSCITE_PROBE_STAGE_ROOT || process.env.JUSCITE_PROBE_DATA_ROOT || join(repo, 'probes', 'out');
+  const scratch = mkdtempSync(join(stageRoot, 'juscite-p10-w07-'));
+  const KEY = 'sk-test-abc123';
+  const CIPHER_TAG = 'juscite-synth-v1:';
+
+  // ── 0) HEAD 壳 node 面临时 tsc 构建 + electron stub（合成 safeStorage）──
+  const shellTsc = join(shellDir, 'node_modules', 'typescript', 'bin', 'tsc');
+  assert.ok(existsSync(shellTsc), 'shell-source typescript missing');
+  const shellBuild = join(shellDir, `.probe-build-p10w07-${process.pid}`);
+  const build = spawnSync(process.execPath, [shellTsc, '-p', join(shellDir, 'tsconfig.node.json'), '--outDir', shellBuild], {
+    cwd: shellDir, encoding: 'utf8', timeout: 300_000,
+  });
+  assert.equal(build.status, 0, `HEAD shell node 面 tsc 构建失败: ${String(build.stderr).slice(0, 600)}`);
+
+  const req = createRequire(join(shellDir, 'package.json'));
+  const electronId = req.resolve('electron');
+  const realElectronExports = req(electronId);
+  const keyringState = { usable: true, encryptFail: false };
+  let decryptCalls = 0;
+  req.cache[electronId].exports = {
+    default: undefined,
+    app: { getPath: (name) => join(scratch, 'electron-' + String(name)), isPackaged: false, isReady: () => true, whenReady: () => Promise.resolve() },
+    safeStorage: {
+      isEncryptionAvailable: () => keyringState.usable,
+      encryptString: (plaintext) => {
+        if (keyringState.encryptFail) throw new Error('synthetic_encrypt_failure');
+        return Buffer.from(CIPHER_TAG + plaintext, 'utf8');
+      },
+      decryptString: (buffer) => {
+        decryptCalls += 1;
+        const text = Buffer.from(buffer).toString('utf8');
+        if (!text.startsWith(CIPHER_TAG)) throw new Error('synthetic_decrypt_failed');
+        return text.slice(CIPHER_TAG.length);
+      },
+    },
+  };
+
+  const nativeFetch = globalThis.fetch;
+  const openStores = [];
+  const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+  const writeUserSettings = (ud, doc) => {
+    mkdirSync(ud, { recursive: true });
+    writeFileSync(join(ud, 'juscite-settings.json'), JSON.stringify(doc, null, 2), 'utf8');
+  };
+
+  try {
+    const { SettingsStore, ENC_PREFIX, PLAINTEXT_AT_REST_REFUSED, KEYCHAIN_OFF_ENV, SECRET_MASK, SETTINGS_FILE_NAME } =
+      await import(pathToFileURL(join(shellBuild, 'main', 'settings.js')).href);
+    const { LogSink, LOG_FILE_NAME } = await import(pathToFileURL(join(shellBuild, 'main', 'logs.js')).href);
+    const { SecretStore } = await import(pathToFileURL(join(shellBuild, 'main', 'secure-store.js')).href);
+    const redaction = await import(pathToFileURL(join(shellBuild, 'shared', 'secret-redaction.js')).href);
+    const { redactDiagnosticText, redactDiagnosticDetail, sanitizeUrl, redactRouteIdentifiers, truncateUtf8, redactSecretText, REDACTED_SECRET } = redaction;
+
+    // ── 1) A1167/C092：OS 加密可用保存/重启/替换/删除 + 0600 面核对（A0900）──
+    const ud1 = join(scratch, 'ud-usable-1');
+    const log1 = [];
+    const store1 = new SettingsStore(ud1, (m) => log1.push(m));
+    store1.patchRuntime({ apiKey: KEY, baseUrl: 'https://api.synth.example/v1', model: 'synth-model', providerId: 'p1' });
+    assert.equal(store1.get().agents.juscite.apiKey, KEY, '保存后内存面丢失');
+    const file1 = readFileSync(store1.path, 'utf8');
+    assert.ok(!file1.includes(KEY), '加密可用时明文 key 落盘');
+    assert.ok(file1.includes(ENC_PREFIX), '落盘非 enc 密文形态');
+    assert.equal(typeof readJson(store1.path), 'object', '原子 rename 后文件不可再读（A0900）');
+    assert.equal(store1.rendererSnapshot().agents.juscite.apiKey, SECRET_MASK, 'renderer 快照未掩码（A0900）');
+    assert.equal(store1.rendererSnapshot(false).credentialStatus['agents.juscite.apiKey'].configured, true, '凭据状态面失真');
+    assert.deepEqual(readdirSync(ud1).filter((n) => n.endsWith('.json')), [SETTINGS_FILE_NAME], '生成第二 model_settings.json（A0900）');
+
+    // 重启：新实例 decrypt at-rest → 内存明文、文件仍密文
+    const store1b = new SettingsStore(ud1, () => {});
+    assert.equal(store1b.prepareSecrets(), true, '重启准备失败');
+    assert.equal(store1b.get().agents.juscite.apiKey, KEY, '重启解密回读不一致');
+    assert.ok(readFileSync(store1b.path, 'utf8').includes(ENC_PREFIX), '重启后文件明文化');
+    // 替换
+    store1b.patchRuntime({ apiKey: 'sk-test-abc123-replaced' });
+    const file1b = readFileSync(store1b.path, 'utf8');
+    assert.ok(!file1b.includes(KEY) && !file1b.includes('sk-test-abc123-replaced'), '替换后新值明文落盘');
+    assert.equal(store1b.get().agents.juscite.apiKey, 'sk-test-abc123-replaced');
+    // 删除
+    store1b.patchRuntime({ apiKey: '' });
+    assert.equal(store1b.get().agents.juscite.apiKey, '', '删除未生效');
+    assert.ok(!readFileSync(store1b.path, 'utf8').includes(CIPHER_TAG), '删除后残留密文');
+
+    // 迁移：legacy 明文文件 → 首启原子重写为 enc
+    const ud2 = join(scratch, 'ud-migrate');
+    writeUserSettings(ud2, { version: 1, agents: { juscite: { apiKey: KEY, port: 8899 } } });
+    const path2 = join(ud2, SETTINGS_FILE_NAME);
+    const log2 = [];
+    const store2 = new SettingsStore(ud2, (m) => log2.push(m));
+    assert.equal(store2.prepareSecrets(), true, '明文迁移失败');
+    const file2 = readFileSync(path2, 'utf8');
+    assert.ok(!file2.includes(KEY) && file2.includes(ENC_PREFIX), '迁移后原明文残留');
+    assert.equal(store2.get().agents.juscite.apiKey, KEY, '迁移后内存面丢失');
+    assert.ok(log2.some((m) => m.includes('migrated 1')), '迁移具名日志缺失');
+
+    // 中断恢复：加密步骤失败 → 保原文件、具名、同进程重试成功
+    const ud3 = join(scratch, 'ud-interrupt');
+    const KEY3 = 'sk-test-abc123-interrupt';
+    writeUserSettings(ud3, { version: 1, agents: { juscite: { apiKey: KEY3, port: 8899 } } });
+    const path3 = join(ud3, SETTINGS_FILE_NAME);
+    const log3 = [];
+    const store3 = new SettingsStore(ud3, (m) => log3.push(m));
+    keyringState.encryptFail = true;
+    const before3 = readFileSync(path3, 'utf8');
+    assert.equal(store3.prepareSecrets(), false, '加密失败时假成功');
+    assert.equal(readFileSync(path3, 'utf8'), before3, '迁移中断后原文件被改');
+    assert.ok(log3.some((m) => m.includes('encrypted rewrite failed')), '中断未具名');
+    keyringState.encryptFail = false;
+    assert.equal(store3.prepareSecrets(), true, 'OS 恢复后同进程重试失败');
+    assert.ok(!readFileSync(path3, 'utf8').includes(KEY3), '重试成功后明文残留');
+
+    // 坏密文：不解密保证、不清空、可重试仍具名失败
+    const ud4 = join(scratch, 'ud-corrupt');
+    const BAD_ENC = 'enc:not-a-valid-synth-blob';
+    writeUserSettings(ud4, { version: 1, agents: { juscite: { apiKey: BAD_ENC, port: 8899 } } });
+    const log4 = [];
+    const store4 = new SettingsStore(ud4, (m) => log4.push(m));
+    assert.equal(store4.prepareSecrets(), false, '坏密文假成功');
+    assert.equal(readJson(join(ud4, SETTINGS_FILE_NAME)).agents.juscite.apiKey, BAD_ENC, '坏密文被清除后覆盖');
+    assert.equal(store4.get().agents.juscite.apiKey, BAD_ENC, '内存面未保留原不透明 enc');
+    assert.equal(store4.prepareSecrets(), false, '坏密文重试假成功');
+    assert.ok(log4.some((m) => m.includes('decrypt FAILED')), '坏密文未具名');
+
+    // 拒存回滚：OS 不可用 + 内存持明文 → patch 具名拒存、内存/文件原样
+    keyringState.usable = false;
+    assert.throws(() => store2.patchRuntime({ apiKey: 'sk-should-not-commit' }),
+      (e) => e.message === PLAINTEXT_AT_REST_REFUSED, 'OS 不可用未具名拒存');
+    assert.equal(store2.get().agents.juscite.apiKey, KEY, '拒存后内存 key 被更新');
+    assert.ok(!readFileSync(path2, 'utf8').includes('sk-should-not-commit'), '拒存仍写了文件');
+    // KEYCHAIN_OFF 探针缝同样拒存
+    process.env[KEYCHAIN_OFF_ENV] = '1';
+    assert.throws(() => store1b.patchRuntime({ apiKey: 'sk-off-env' }),
+      (e) => e.message === PLAINTEXT_AT_REST_REFUSED, 'KEYCHAIN_OFF 缝未拒存');
+    delete process.env[KEYCHAIN_OFF_ENV];
+    // 旧明文 + 不可用：原文件逐字节保留 + 具名 pending disposal（C092）
+    const ud5 = join(scratch, 'ud-pending');
+    const KEY5 = 'sk-test-abc123-pending';
+    writeUserSettings(ud5, { version: 1, agents: { juscite: { apiKey: KEY5, port: 8899 } } });
+    const path5 = join(ud5, SETTINGS_FILE_NAME);
+    const log5 = [];
+    const store5 = new SettingsStore(ud5, (m) => log5.push(m));
+    const before5 = readFileSync(path5, 'utf8');
+    assert.equal(store5.prepareSecrets(), false, '不可用+旧明文假成功');
+    assert.equal(readFileSync(path5, 'utf8'), before5, '旧明文原文件被改（不丢原配置）');
+    assert.ok(log5.some((m) => m.includes('pending disposal')), '未报告旧明文待处置');
+    keyringState.usable = true;
+    // 无凭据时非密 patch 不受阻（拒存只针对明文凭据）
+    const ud6 = join(scratch, 'ud-nocred');
+    const store6 = new SettingsStore(ud6, () => {});
+    keyringState.usable = false;
+    store6.patch({ theme: 'dark' });
+    assert.equal(store6.get().theme, 'dark', '无凭据非密写被误拒');
+    keyringState.usable = true;
+    // index.ts provider 面：spawn 前准备门 + 未就绪具名错误（源级）
+    const indexSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'index.ts'), 'utf8');
+    assert.ok(indexSource.includes('if (!settings.prepareSecrets())'), 'provider spawn 前缺凭据准备门（A1167）');
+    assert.ok(indexSource.includes("throw new RuntimeError('runtime_auth_required'"), '未就绪未抛具名 runtime 不可用错误');
+
+    // ── 2) M024：keychain has 不解密（壳桥 handler 行为 + SecretStore 计数/命名空间）──
+    const { isRuntimeKeychainRequest, handleRuntimeKeychainRequest } =
+      await import(pathToFileURL(join(shellBuild, 'main', 'keychain-bridge.js')).href);
+    const kcEntries = new Map();
+    let bridgeGetCalls = 0;
+    const fakeSecretStore = {
+      has: (name) => kcEntries.has(name),
+      get: (name) => {
+        bridgeGetCalls += 1;
+        const v = kcEntries.get(name);
+        if (v === undefined) return undefined;
+        if (!String(v).startsWith(CIPHER_TAG)) throw new Error('synthetic_decrypt_failed');
+        return String(v).slice(CIPHER_TAG.length);
+      },
+      set: (n, v) => { kcEntries.set(n, CIPHER_TAG + v); },
+      delete: (n) => { kcEntries.delete(n); },
+    };
+    kcEntries.set('runtime.plugins.alpha.dataKey', CIPHER_TAG + 'alpha-data-secret');
+    kcEntries.set('runtime.plugins.alpha.badblob', 'not-a-valid-blob');
+    const hasHit = await handleRuntimeKeychainRequest({ jusciteKeychain: 1, id: 'h1', op: 'has', name: 'runtime.plugins.alpha.dataKey' }, fakeSecretStore);
+    assert.deepEqual([hasHit.ok, hasHit.present], [true, true], 'has 未报存在性');
+    assert.equal(bridgeGetCalls, 0, 'has 触发了取值/解密（M024 违规）');
+    const hasMiss = await handleRuntimeKeychainRequest({ jusciteKeychain: 1, id: 'h2', op: 'has', name: 'runtime.plugins.beta.dataKey' }, fakeSecretStore);
+    assert.deepEqual([hasMiss.ok, hasMiss.present], [true, false], '插件 B namespace 未隔离');
+    const hasBad = await handleRuntimeKeychainRequest({ jusciteKeychain: 1, id: 'h3', op: 'has', name: 'runtime.plugins.alpha.badblob' }, fakeSecretStore);
+    assert.deepEqual([hasBad.ok, hasBad.present], [true, true], '坏密文存在性未照实（has 不是解密保证）');
+    assert.equal(bridgeGetCalls, 0, '坏密文 has 触发解密');
+    const badGet = await handleRuntimeKeychainRequest({ jusciteKeychain: 1, id: 'h4', op: 'get', name: 'runtime.plugins.alpha.badblob' }, fakeSecretStore);
+    assert.equal(badGet.ok, false, '真实 get 坏密文未具名失败');
+    assert.equal(isRuntimeKeychainRequest({ jusciteKeychain: 1, id: 'h5', op: 'get', name: 'shell.own.key' }), false, '非 runtime. 前缀未拒');
+    assert.equal(isRuntimeKeychainRequest({ jusciteKeychain: 1, id: 'h6', op: 'has', name: 'runtime.k' }), true, 'has op 未过类型谓词');
+
+    // 真 SecretStore（合成 safeStorage）：has 零解密计数 + secrets.json 无明文
+    const secretsUd = join(scratch, 'secrets-ud');
+    const secrets = new SecretStore(secretsUd);
+    secrets.set('runtime.plugins.alpha.dataKey', 'alpha-secret-value');
+    const beforeHas = decryptCalls;
+    assert.equal(secrets.has('runtime.plugins.alpha.dataKey'), true, 'SecretStore.has 失真');
+    assert.equal(decryptCalls, beforeHas, 'SecretStore.has 解密计数非 0');
+    assert.equal(secrets.has('runtime.plugins.beta.dataKey'), false, '插件 B namespace 未隔离');
+    assert.equal(secrets.get('runtime.plugins.beta.dataKey'), undefined, '插件 B 读到 A 值');
+    assert.equal(secrets.get('runtime.plugins.alpha.dataKey'), 'alpha-secret-value', 'get 实际使用未读回正确值');
+    const secretsFile = readFileSync(join(secretsUd, 'secrets.json'), 'utf8');
+    assert.ok(!secretsFile.includes('alpha-secret-value'), 'secrets.json 明文落盘');
+
+    // ── 3) 三处同形 + mcp-center 存在性面（源级 + dist）──
+    const shellBridge = readFileSync(join(repo, 'shell-source', 'src', 'main', 'keychain-bridge.ts'), 'utf8');
+    assert.ok(shellBridge.includes("new Set(['get', 'has', 'set', 'delete'])"), '壳桥 op 闭集缺 has');
+    assert.ok(shellBridge.includes('present: secrets.has(name)'), '壳桥 has 非存在性直通');
+    const runtimeBridge = readFileSync(join(repo, 'runtime', 'src', 'server', 'keychain-bridge.ts'), 'utf8');
+    assert.ok(runtimeBridge.includes('has(name: string): Promise<boolean>'), 'R 桥 face 缺 has');
+    assert.ok(runtimeBridge.includes("call('has', KEYCHAIN_KEY_PREFIX + name)"), 'R 桥 has 未转发');
+    const contextSource = readFileSync(join(repo, 'runtime', 'src', 'host', 'dsh', 'context.ts'), 'utf8');
+    assert.ok(contextSource.includes('await bridge.has(key)'), 'DSH holder 未透传 has');
+    assert.ok(contextSource.includes('`plugins.${this.pluginId}.${name}`'), 'DSH holder 命名空间标记缺失');
+    const mcpSource = readFileSync(join(repo, 'runtime', 'src', 'modules', 'mcp-center.ts'), 'utf8');
+    assert.ok(mcpSource.includes('!(await secrets.has(pluginSecretKey(def.id, field.key)))'), 'readiness/install 存在性检查未改 has');
+    assert.ok(mcpSource.includes('await keychain.has(pluginSecretKey(def.id, f.key))'), '插件视图存在性未改 has');
+    assert.ok(mcpSource.includes('await keychain.has(customSecretKey(row.id, s.id))'), '自定义视图存在性未改 has');
+    assert.ok(mcpSource.includes('!(await secrets.has(customSecretKey(customId, spec.id)))'), '自定义 secret 校验未改 has');
+    assert.ok(mcpSource.includes('await secrets.get(legacyKey)'), '显式迁移取值被误改');
+    assert.equal((mcpSource.match(/await secrets\.get\(pluginSecretKey/g) || []).length, 0, '存在性检查残留 get 解密');
+    assert.ok(mcpSource.includes("masked: configured ? '••••••' : null"), 'masked 偏离固定圆点');
+    const distMcp = readFileSync(join(repo, 'runtime', 'dist', 'modules', 'mcp-center.js'), 'utf8');
+    assert.ok(distMcp.includes('.has(pluginSecretKey') && distMcp.includes('.has(customSecretKey'), 'dist 未含 mcp has 接线（需先 runtime build）');
+
+    // ── 4) A1081：脱敏管线纯函数 + LogSink 落盘统一脱敏 ──
+    assert.equal(sanitizeUrl('https://alice:pw@secret-host.example/path/x?token=' + KEY + '&keep=1#frag'),
+      'https://secret-host.example/path/x', 'URL 凭据/query 未清理');
+    assert.equal(sanitizeUrl('https://127.0.0.1:8899/v1'), 'https://<redacted-host>/v1', '私有网段主机未遮蔽');
+    assert.equal(sanitizeUrl('not-a-url'), '<redacted-url>', '非法 URL 未收敛');
+    assert.equal(redactRouteIdentifiers('/api/cases/2026010101010102/items'), '/api/cases/:id/items', '路由段未 opaque 化');
+    assert.equal(redactRouteIdentifiers('/threads/thread_abc123def456789'), '/threads/:id', '路由 id 未 opaque 化');
+    const cn = '中文长串内容合成'.repeat(200);
+    const truncated = truncateUtf8(cn, 1024);
+    assert.ok(Buffer.byteLength(truncated, 'utf8') <= 1024, 'UTF8 截断超限');
+    assert.ok(truncated.endsWith('...[truncated]'), '截断无标记');
+    assert.ok(!truncated.includes('\uFFFD'), '多字节被截破');
+    const credText = redactDiagnosticText('case_name=某合成案件; Authorization: Bearer ' + KEY +
+      '; url https://u:p@h.example/a?access_token=zzz; file D:\\合成\\诉状.docx 和 /home/synth/evidence.txt ' +
+      '路由 /api/cases/2026010101010102/detail;' + cn);
+    assert.ok(!credText.includes(KEY), '文本密钥未清理');
+    assert.ok(!credText.includes('access_token=zzz'), 'query 凭据未清理');
+    assert.ok(credText.includes('case_name=<redacted>'), '业务字段值未脱敏');
+    assert.ok(credText.includes('<local-path>') && !credText.includes('D:\\合成') && !credText.includes('/home/synth'), '本地路径未清理');
+    assert.ok(credText.endsWith('...[truncated]'), '长文本未截断');
+    // 对象 detail：键遮蔽 + 业务名键 + 字符串叶过同一管线
+    const walked = redactDiagnosticDetail({ api_key: KEY, case_name: '某合成案件', note: 'see http://u:p@h/x?access_token=q', count: 3 });
+    assert.equal(walked.api_key, REDACTED_SECRET, '对象密钥未遮蔽');
+    assert.equal(walked.case_name, '<redacted>', '对象业务名未遮蔽');
+    assert.ok(!JSON.stringify(walked).includes('access_token=q'), '对象内 URL 凭据未清理');
+    assert.equal(walked.count, 3, '非密字段被误伤');
+    // LogSink 落盘面：字符串 detail 与对象 detail 双 append
+    const logsUd = join(scratch, 'logs-ud');
+    mkdirSync(logsUd, { recursive: true });
+    const sink = new LogSink(logsUd);
+    sink.append({ category: 'synth', message: '合成诊断文本',
+      detail: 'case_name=某合成案件; Authorization: Bearer ' + KEY + '; https://alice:pw@h.example/x?token=zz1 D:\\synth\\secret.docx ' + cn });
+    sink.append({ category: 'synth', message: '合成诊断对象', detail: { api_key: KEY, amount: 42, blob: 'y'.repeat(1100) } });
+    await new Promise((done) => setTimeout(done, 150));
+    const logLines = readFileSync(join(logsUd, LOG_FILE_NAME), 'utf8').trim().split('\n');
+    const textLine = logLines.find((l) => l.includes('合成诊断文本'));
+    const objectLine = logLines.find((l) => l.includes('合成诊断对象'));
+    assert.ok(textLine && objectLine, '日志行缺失');
+    assert.ok(!textLine.includes(KEY) && !textLine.includes('alice:pw') && !textLine.includes('token=zz1'), '文本 detail 泄漏凭据');
+    assert.ok(!textLine.includes('某合成案件') && textLine.includes('case_name=<redacted>'), '文本 detail case_name 未清理');
+    assert.ok(!textLine.includes('D:\\synth') && textLine.includes('<local-path>'), '文本 detail 路径未清理');
+    const parsedText = JSON.parse(textLine);
+    assert.ok(parsedText.detail.endsWith('...[truncated]'), '文本 detail 中文长串未截断');
+    assert.ok(!parsedText.detail.includes('\uFFFD'), '文本 detail 截破多字节');
+    const parsedObject = JSON.parse(objectLine);
+    assert.ok(!objectLine.includes(KEY), '对象 detail 泄漏密钥');
+    assert.equal(parsedObject.detail.api_key, REDACTED_SECRET, '对象 detail 密钥未遮蔽');
+    assert.equal(parsedObject.detail.amount, 42, '对象普通字段被误伤');
+    assert.ok(parsedObject.detail.blob.endsWith('...[truncated]'), '对象长串未截断');
+    // 摘要与导出同源（诊断面结构）
+    const diagSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'diagnostics.ts'), 'utf8');
+    assert.ok(diagSource.includes('ONE collect() feeds both the ZIP and the'), '摘要与导出非同源结构（A1082/A1081）');
+    const logsSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'logs.ts'), 'utf8');
+    assert.ok(logsSource.includes('redactDiagnosticDetail(entry.detail)'), 'detail 落盘前未统一脱敏');
+
+    // ── 5) A0921：redactToolValue 纯函数 ──
+    const piDist = await import(pathToFileURL(join(repo, 'runtime', 'dist', 'delegate', 'pi-delegate.js')).href);
+    const { redactToolValue, PiDelegate, createPiModels } = piDist;
+    const toolArgs = {
+      api_key: KEY,
+      password: 'synthetic-password-1',
+      secretToken: 'synthetic-token-1',
+      amount: 42,
+      caseId: '(2026)合成0101号',
+      blob: 'x'.repeat(600),
+      rows: Array.from({ length: 21 }, (_, i) => 'row-' + i),
+      deep: { l1: { l2: { l3: { l4: { l5: { api_key: 'sk-too-deep' } } } } } },
+    };
+    const redactedArgs = redactToolValue(toolArgs);
+    assert.equal(redactedArgs.api_key, '[redacted]', 'api_key 未遮蔽');
+    assert.equal(redactedArgs.password, '[redacted]', 'password 未遮蔽');
+    assert.equal(redactedArgs.secretToken, '[redacted]', 'secretToken 未遮蔽');
+    assert.equal(redactedArgs.deep.l1.l2.l3.l4, '…[truncated depth]', '深度>4 未截断');
+    assert.ok(redactedArgs.blob.startsWith('x'.repeat(500)) && redactedArgs.blob.endsWith('…[truncated 100 chars]'), '长串未截断');
+    assert.equal(redactedArgs.rows.length, 21, '数组截断形状失真');
+    assert.equal(redactedArgs.rows.at(-1), '…[1 more items]', '数组截断标记缺失');
+    assert.equal(redactedArgs.amount, 42, '普通 amount 被改');
+    assert.equal(redactedArgs.caseId, '(2026)合成0101号', '普通 caseId 被改');
+    const obj31 = Object.fromEntries(Array.from({ length: 31 }, (_, i) => ['field' + i, i]));
+    const redactedObj31 = redactToolValue(obj31);
+    assert.equal(Object.keys(redactedObj31).length, 31, '对象键截断形状失真');
+    assert.ok('…[1 more keys]' in redactedObj31, '对象键截断标记缺失');
+
+    // ── 6) A0921 真实工具回合：持久 item + SSE 遮蔽、真实参数未改、下轮重放遮蔽 ──
+    const { openStore } = await import(pathToFileURL(join(repo, 'runtime', 'dist', 'store', 'db.js')).href);
+    const { EventBus } = await import(pathToFileURL(join(repo, 'runtime', 'dist', 'server', 'events.js')).href);
+    const { TurnManager } = await import(pathToFileURL(join(repo, 'runtime', 'dist', 'delegate', 'turn-manager.js')).href);
+    const { resolveModelCatalog } = await import(pathToFileURL(join(repo, 'runtime', 'dist', 'server', 'model-face.js')).href);
+    const catalog = resolveModelCatalog('synthetic-pi', {});
+    const storeA = openStore(join(scratch, 'store-chat'));
+    openStores.push(storeA);
+    const chatOrigin = 'http://127.0.0.1:49201';
+    const responsesOrigin = 'http://127.0.0.1:49202';
+    const anthropicOrigin = 'http://127.0.0.1:49203';
+    const chatSettings = { model: 'synthetic-pi', apiKey: KEY, endpointFormat: 'chat_completions', baseUrl: chatOrigin + '/v1', searchMode: 'off' };
+    const responsesSettings = { model: 'synthetic-pi', apiKey: KEY, endpointFormat: 'responses', baseUrl: responsesOrigin + '/v1', searchMode: 'off' };
+    const anthropicSettings = { model: 'synthetic-pi', apiKey: KEY, endpointFormat: 'messages', baseUrl: anthropicOrigin, searchMode: 'off' };
+
+    let realExecuteArgs = null;
+    const synthTool = {
+      // 具名白名单内的只读名（tool-allowlist FIRST_PARTY 静态集）；本探针经
+      // opts.tools 静态缝自提供 execute，不接真实 first-party 执行面。
+      name: 'get_law',
+      description: '合成工具：记录案件备注',
+      parameters: { type: 'object', properties: { api_key: { type: 'string' }, password: { type: 'string' }, secretToken: { type: 'string' }, amount: { type: 'number' }, caseId: { type: 'string' } } },
+      execute: async (_toolCallId, args) => {
+        realExecuteArgs = args;
+        return { content: '已记录合成备注' };
+      },
+    };
+
+    const chatRequests = [];
+    const chatResponses = [
+      [
+        { delta: { role: 'assistant' }, finish_reason: null },
+        { delta: { tool_calls: [{ index: 0, id: 'call_p10w07', type: 'function', function: { name: 'get_law', arguments: JSON.stringify(toolArgs) } }] }, finish_reason: null },
+        { delta: {}, finish_reason: 'tool_calls' },
+      ],
+      [
+        { delta: { role: 'assistant', content: '已记录合成备注。' }, finish_reason: null },
+        { delta: {}, finish_reason: 'stop' },
+      ],
+      [
+        { delta: { role: 'assistant', content: '续聊完成。' }, finish_reason: null },
+        { delta: {}, finish_reason: 'stop' },
+      ],
+    ];
+    let chatIdx = 0;
+    const responsesRequests = [];
+    const anthropicRequests = [];
+    const sseChunks = (chunks) => new Response(
+      chunks.map((item) => 'data: ' + JSON.stringify({ id: 'chatcmpl_p10w07', object: 'chat.completion.chunk', model: 'synthetic-pi', choices: [{ index: 0, ...item }] }) + '\n\n').join('') + 'data: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } });
+    const sseEvents = (events) => new Response(
+      events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''),
+      { headers: { 'content-type': 'text/event-stream' } });
+    const anthropicSse = new Response([
+      'event: message_start\ndata: ' + JSON.stringify({ type: 'message_start', message: { id: 'msg_a_1', role: 'assistant', content: [], model: 'synthetic-pi', stop_reason: null, usage: { input_tokens: 5, output_tokens: 0 } } }) + '\n\n',
+      'event: content_block_start\ndata: ' + JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }) + '\n\n',
+      'event: content_block_delta\ndata: ' + JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '合成回复' } }) + '\n\n',
+      'event: content_block_stop\ndata: ' + JSON.stringify({ type: 'content_block_stop', index: 0 }) + '\n\n',
+      'event: message_delta\ndata: ' + JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } }) + '\n\n',
+      'event: message_stop\ndata: ' + JSON.stringify({ type: 'message_stop' }) + '\n\n',
+    ].join(''), { headers: { 'content-type': 'text/event-stream' } });
+
+    globalThis.fetch = async (resource, init) => {
+      const url = new URL(resource instanceof Request ? resource.url : String(resource));
+      if (url.origin === chatOrigin) {
+        assert.equal(url.href, chatSettings.baseUrl + '/chat/completions', 'chat 端点漂移');
+        chatRequests.push(JSON.parse(String(init?.body ?? '')));
+        const chunks = chatResponses[Math.min(chatIdx, chatResponses.length - 1)];
+        chatIdx += 1;
+        return sseChunks(chunks);
+      }
+      if (url.origin === responsesOrigin) {
+        assert.equal(url.href, responsesSettings.baseUrl + '/responses', 'responses 端点漂移');
+        responsesRequests.push(JSON.parse(String(init?.body ?? '')));
+        if (responsesRequests.length === 1) {
+          return sseEvents([
+            { type: 'response.created', response: { id: 'resp_synth_1', status: 'in_progress' } },
+            { type: 'response.output_item.done', output_index: 0, item: { type: 'reasoning', id: 'rs_synth_1', summary: [{ type: 'summary_text', text: '合成推理：需要先记录备注' }], encrypted_content: 'enc-synth-r1' } },
+            { type: 'response.output_item.done', output_index: 1, item: { type: 'function_call', id: 'fc_synth_1', call_id: 'call_synth_1', name: 'get_law', arguments: JSON.stringify({ api_key: KEY, amount: 7 }), status: 'completed' } },
+            { type: 'response.completed', response: { id: 'resp_synth_1', status: 'completed', usage: { input_tokens: 11, output_tokens: 6, total_tokens: 17 } } },
+          ]);
+        }
+        return sseEvents([
+          { type: 'response.created', response: { id: 'resp_synth_2', status: 'in_progress' } },
+          { type: 'response.output_item.done', output_index: 0, item: { type: 'message', id: 'msg_synth_1', role: 'assistant', content: [{ type: 'output_text', text: '两轮推理合成完成' }] } },
+          { type: 'response.completed', response: { id: 'resp_synth_2', status: 'completed', usage: { input_tokens: 21, output_tokens: 8, total_tokens: 29 } } },
+        ]);
+      }
+      if (url.origin === anthropicOrigin) {
+        assert.ok(url.pathname.endsWith('/v1/messages') || url.pathname.endsWith('/messages'), 'anthropic 端点漂移');
+        anthropicRequests.push(JSON.parse(String(init?.body ?? '')));
+        return anthropicSse.clone();
+      }
+      return nativeFetch(resource, init);
+    };
+
+    const waitForTurn = async (store, turnId, timeoutMs = 90_000) => {
+      const startedAt = Date.now();
+      while (Date.now() - startedAt < timeoutMs) {
+        const turn = store.getTurn(turnId);
+        if (turn && ['completed', 'failed', 'aborted', 'cancelled', 'interrupted'].includes(turn.status)) return turn;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      throw new Error('p10w07_turn_wait_timeout: ' + turnId);
+    };
+
+    const delegateOpts = { settings: chatSettings, modelCatalog: catalog, tools: [synthTool] };
+    const bundleA = createPiModels(chatSettings, catalog);
+    bundleA.setOutboundGate(() => {});
+    const piA = new PiDelegate(bundleA, delegateOpts, storeA);
+    const busA = new EventBus(storeA);
+    const tmA = new TurnManager(storeA, busA, piA, 'auto');
+    const chatThread = 'thread_p10w07_chat';
+    storeA.createThread({ id: chatThread, title: 'p10w07 工具回合', status: 'idle', mode: 'agent', model: 'synthetic-pi' });
+    const sseFrames = [];
+    busA.subscribe(chatThread, (ev) => sseFrames.push(ev));
+    const receipt = tmA.startTurn(chatThread, { prompt: '请调用 get_law 工具记录合成备注。' });
+    const chatTurn = await waitForTurn(storeA, receipt.turnId);
+    assert.equal(chatTurn.status, 'completed', '工具回合未完成: ' + JSON.stringify(chatTurn));
+    assert.ok(realExecuteArgs, '真实工具未被调用');
+    assert.deepEqual(realExecuteArgs, toolArgs, '真实工具收到被改参数');
+    const callItem = storeA.listItemsOfTurn(receipt.turnId).find((item) => item.kind === 'tool_call');
+    assert.ok(callItem, '持久 tool_call item 缺失');
+    const callItemJson = JSON.stringify(callItem.arguments);
+    assert.ok(callItemJson.includes('[redacted]'), '持久 item 未遮蔽');
+    assert.ok(!callItemJson.includes(KEY) && !callItemJson.includes('synthetic-password-1') && !callItemJson.includes('synthetic-token-1'), '持久 item 泄漏密钥');
+    assert.equal(callItem.arguments.amount, 42, '持久 item 普通字段被误伤');
+    assert.equal(callItem.arguments.caseId, '(2026)合成0101号', '持久 item caseId 被改');
+    assert.equal(callItem.arguments.deep.l1.l2.l3.l4, '…[truncated depth]', '持久 item 深度标记缺失');
+    const sseToolJson = JSON.stringify(sseFrames.filter((ev) => ['item_created', 'item_updated', 'tool_call_started', 'tool_call_ready'].includes(ev.kind)));
+    assert.ok(sseToolJson.includes('[redacted]'), 'SSE 投影未遮蔽');
+    assert.ok(!sseToolJson.includes(KEY) && !sseToolJson.includes('synthetic-token-1'), 'SSE 投影泄漏密钥');
+    // 同线程续聊：重开委托从已提交投影重建 → 下轮模型请求只带遮蔽标记
+    const piA2 = new PiDelegate(bundleA, delegateOpts, storeA);
+    const tmA2 = new TurnManager(storeA, busA, piA2, 'auto');
+    const receipt2 = tmA2.startTurn(chatThread, { prompt: '继续。' });
+    const chatTurn2 = await waitForTurn(storeA, receipt2.turnId);
+    assert.equal(chatTurn2.status, 'completed', '续聊回合未完成');
+    const replayReq = chatRequests.at(-1);
+    assert.ok(!JSON.stringify(replayReq).includes(KEY), '下轮模型请求泄漏持久密钥');
+    assert.ok(JSON.stringify(replayReq).includes('[redacted]'), '下轮模型请求未携带遮蔽标记（投影未生效）');
+
+    // ── 7) A0635：Responses 两轮 store=false + 加密推理连续；Anthropic 无 store ──
+    const storeR = openStore(join(scratch, 'store-responses'));
+    openStores.push(storeR);
+    const bundleR = createPiModels(responsesSettings, catalog);
+    bundleR.setOutboundGate(() => {});
+    // 探针声明合成模型具备推理能力（SDK 仅对 reasoning 模型发 reasoning/include
+    // 字段；生产 piCatalogModels 恒 reasoning:false=能力未知不猜——该元数据面
+    // 缺口随本包回传记账，不在此冒加字段）。
+    for (const model of bundleR.catalogModels) model.reasoning = true;
+    const piR = new PiDelegate(bundleR, { settings: responsesSettings, modelCatalog: catalog, tools: [synthTool] }, storeR);
+    const busR = new EventBus(storeR);
+    const tmR = new TurnManager(storeR, busR, piR, 'auto');
+    const respThread = 'thread_p10w07_responses';
+    storeR.createThread({ id: respThread, title: 'p10w07 responses', status: 'idle', mode: 'agent', model: 'synthetic-pi' });
+    const respReceipt = tmR.startTurn(respThread, { prompt: '请调用 get_law 工具记录备注（responses 协议）。' });
+    const respTurn = await waitForTurn(storeR, respReceipt.turnId);
+    assert.equal(respTurn.status, 'completed', 'responses 回合未完成: ' + JSON.stringify(respTurn));
+    assert.equal(responsesRequests.length, 2, 'responses 轮次缺失');
+    const req1 = responsesRequests[0];
+    const req2 = responsesRequests[1];
+    assert.equal(req1.store, false, '首轮 store 非 false');
+    assert.equal(req2.store, false, '次轮 store 非 false');
+    assert.ok(Array.isArray(req2.include) && req2.include.includes('reasoning.encrypted_content'), '加密 reasoning 连续字段缺失');
+    assert.ok(!('previous_response_id' in req2), '次轮出现 stored response 引用');
+    const reasoningReplay = (req2.input ?? []).find((item) => item && item.type === 'reasoning');
+    assert.ok(reasoningReplay, '次轮未重放 reasoning 项');
+    assert.equal(reasoningReplay.encrypted_content, 'enc-synth-r1', '加密推理内容未完整延续');
+    const fcReplay = (req2.input ?? []).find((item) => item && item.type === 'function_call');
+    assert.ok(fcReplay, '次轮未重放 function_call');
+    assert.ok((req2.input ?? []).some((item) => item && item.type === 'function_call_output'), '次轮缺工具结果项');
+
+    const storeM = openStore(join(scratch, 'store-anthropic'));
+    openStores.push(storeM);
+    const bundleM = createPiModels(anthropicSettings, catalog);
+    bundleM.setOutboundGate(() => {});
+    const piM = new PiDelegate(bundleM, { settings: anthropicSettings, modelCatalog: catalog, tools: [synthTool] }, storeM);
+    const busM = new EventBus(storeM);
+    const tmM = new TurnManager(storeM, busM, piM, 'auto');
+    const anthThread = 'thread_p10w07_anthropic';
+    storeM.createThread({ id: anthThread, title: 'p10w07 anthropic', status: 'idle', mode: 'agent', model: 'synthetic-pi' });
+    const anthReceipt = tmM.startTurn(anthThread, { prompt: '合成 anthropic 轮次。' });
+    const anthTurn = await waitForTurn(storeM, anthReceipt.turnId);
+    assert.equal(anthTurn.status, 'completed', 'anthropic 回合未完成: ' + JSON.stringify(anthTurn));
+    assert.equal(anthropicRequests.length, 1, 'anthropic 请求未捕获');
+    const anthBody = anthropicRequests[0];
+    assert.ok(!Object.keys(anthBody).includes('store'), 'anthropic 请求混入 store 字段');
+    assert.ok(!JSON.stringify(anthBody).includes('"store":'), 'anthropic 请求体出现 store 键值');
+
+    // ── 8) verify 六条（A0900 已在 1 核；A0923/A1082/K0282/K0283/K0541）──
+    const cspHtml = readFileSync(join(repo, 'shell-source', 'src', 'renderer', 'index.html'), 'utf8');
+    assert.ok(cspHtml.includes('Content-Security-Policy'), 'renderer CSP 缺失（A0923）');
+    const scriptSrc = /script-src\s+([^;"]+)/.exec(cspHtml)?.[1] ?? '';
+    assert.ok(scriptSrc.length > 0, 'script-src 指令缺失（A0923）');
+    assert.ok(!scriptSrc.includes('unsafe-inline'), 'script-src 出现 unsafe-inline（A0923）');
+    assert.ok(scriptSrc.includes('blob:'), '已审批 DSH 客户端 blob 装载面丢失（A0923）');
+    assert.ok(diagSource.includes('NO NETWORK'), '诊断导出面出现网络语义（A1082/K0283）');
+    assert.ok(diagSource.includes('buildStoreZip'), '本地 ZIP 导出面缺失（A1082/K0283）');
+    const bearerRedacted = redactSecretText('Authorization: Bearer ' + KEY);
+    assert.ok(!bearerRedacted.includes(KEY), '错误面凭据未脱敏（K0282）');
+    assert.ok(bearerRedacted.includes('<redacted>'), '错误面凭据未脱敏标记（K0282）');
+    const updaterSource = readFileSync(join(repo, 'shell-source', 'src', 'main', 'updater.ts'), 'utf8');
+    assert.ok(updaterSource.includes('/latest.json'), '更新面缺 latest.json（K0541）');
+    assert.ok(!updaterSource.includes('userHash') && !updaterSource.includes('companyHash'), '更新请求出现遥测哈希（K0541）');
+    // 供应商实际留存 = UNKNOWN：界/文案零「绝对零留存」宣称
+    const rendererDir = join(repo, 'shell-source', 'src', 'renderer');
+    const zeroPhrases = ['零留存', '不会保存到', '绝不存储', 'never stored', 'no retention'];
+    let zeroClaimHit = '';
+    const walkRenderer = (dir) => {
+      for (const name of readdirSync(dir)) {
+        const p = join(dir, name);
+        const st = statSync(p);
+        if (st.isDirectory()) { if (name !== 'node_modules') walkRenderer(p); continue; }
+        if (!/\.(tsx?|mts|cts|html)$/.test(name)) continue;
+        const text = readFileSync(p, 'utf8');
+        for (const phrase of zeroPhrases) {
+          if (text.includes(phrase)) zeroClaimHit = p + ' :: ' + phrase;
+        }
+      }
+    };
+    walkRenderer(rendererDir);
+    assert.equal(zeroClaimHit, '', '界面出现「绝对零留存」宣称（供应商留存应如实 UNKNOWN）: ' + zeroClaimHit);
+    console.log('P10-W07: provider 实际留存按 UNKNOWN 记账——mock 断言只证请求合同（store=false / encrypted reasoning / anthropic 无 store），不冒零留存');
+  } finally {
+    globalThis.fetch = nativeFetch;
+    req.cache[electronId].exports = realElectronExports;
+    for (const store of openStores) {
+      try { store.close(); } catch { /* 已关 */ }
+    }
+    try { rmSync(shellBuild, { recursive: true, force: true }); } catch { /* 构建目录清理失败不掩盖结果 */ }
+    try { rmSync(scratch, { recursive: true, force: true }); } catch { /* 同上 */ }
+  }
+});

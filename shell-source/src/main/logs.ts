@@ -10,6 +10,7 @@
 import { app, shell } from 'electron';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { DiagnosticJournal } from './diagnostic-journal.js';
+import { redactDiagnosticDetail } from '../shared/secret-redaction.js';
 import { dirname, join } from 'node:path';
 
 export const LOG_FILE_NAME = 'shell.log';
@@ -53,11 +54,16 @@ export class LogSink {
    * output froze boot at "awaiting health", no heartbeat, no window events).
    */
   append(entry: LogEntry): void {
+    // A1081: every detail is sanitized at this single write point, so the raw
+    // shell.log face and the exportable diagnostic summary share one redaction
+    // source (URL slimming, credential/query/business-value/path redaction,
+    // UTF-8 safe truncation). Summary fields are not widened here.
+    const detail = entry.detail === undefined ? undefined : redactDiagnosticDetail(entry.detail);
     const line = JSON.stringify({
       ts: new Date().toISOString(),
       category: entry.category,
       message: entry.message,
-      ...(entry.detail === undefined ? {} : { detail: entry.detail })
+      ...(detail === undefined ? {} : { detail })
     });
     this.queue.push(`${line}\n`);
     if (this.journalOpen) {
