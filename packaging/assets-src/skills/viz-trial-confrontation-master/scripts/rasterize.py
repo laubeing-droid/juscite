@@ -16,36 +16,52 @@ if __name__ == "__main__":                  # 出错边界也装在第三方 imp
     except ImportError:
         pass
 import os, re, shutil, subprocess, sys, tempfile
-from PIL import Image
-import numpy as np
+from pathlib import Path
+from PIL import Image, ImageFont
+from xml.etree import ElementTree as ET
 
 try:                                  # 装了就照旧用，行为与原来完全一致
     import cairosvg
 except (ImportError, OSError):        # 没装、或装了壳缺 cairo-2.dll（Windows 常见，抛 OSError）
     cairosvg = None
 
-SANS = "Noto Sans CJK SC"
-SERIF = "Noto Serif CJK SC"
+def single_font(svg):
+    """Choose one font for every visible character, including supplementary planes."""
+    chars = set("".join(ET.fromstring(svg).itertext()))
+    chars = sorted(c for c in chars if not c.isspace())
+    fonts = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts"
+    office = Path(__file__).resolve().parents[3] / "office-fonts"
+    candidates = [fonts / n for n in ("msyh.ttc", "simsun.ttc", "YuGothR.ttc", "msgothic.ttc")]
+    candidates.insert(1, office / "NotoSerifSC-Regular.ttf")
+    best = chars
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            face = ImageFont.truetype(str(path), 32)
+        except OSError:
+            continue
+        missing = bytes(face.getmask(chr(0x10ffff)))
+        gaps = [c for c in chars if bytes(face.getmask(c)) in (b"", missing)]
+        if not gaps:
+            return face.getname()[0], str(path)
+        if len(gaps) < len(best):
+            best = gaps
+    raise ValueError("font_missing: 未找到覆盖全部文字的字族，缺字 " + "".join(best[:60]))
+
 
 def rasterize(src, dst, width=1400):
-    s = open(src, encoding="utf-8-sig").read()
+    s = Path(src).read_text(encoding="utf-8-sig")
     if "<svg" not in s:
-        # 给的不是 SVG（例如把 JSON 当成了图）：原来交给转换工具硬转，LibreOffice 把它当成文字文档，
-        # 本机装着 Writer 时转出一张满是乱码的 PNG，没装时甩 CalledProcessError 堆栈（GitHub 上撞到过）
-        raise ValueError(f"{src} 不是 SVG 图：这一步只把对抗图的 SVG 转成 PNG，请给出图那一步写出的 .svg 文件")
-    s = re.sub(r'font-family="[^"]*方正小标宋[^"]*"', f'font-family="{SERIF}"', s)
-    s = re.sub(r'font-family="[^"]*(?:PingFang|Microsoft YaHei)[^"]*"', f'font-family="{SANS}"', s)
-    # 换过字族的那份是中间产物，直接喂给 cairosvg，不落盘——
-    # 早先写成 dst + ".svg"，交付目录里于是多出一个「庭审对抗图.png.svg」，
-    # 律师看到会以为是另一份图。
+        raise ValueError("需要 SVG")
+    family, _ = single_font(s)
+    s = re.sub(r'font-family="[^"]*"', f'font-family="{family}"', s)
     if cairosvg is not None:
         cairosvg.svg2png(bytestring=s.encode("utf-8"), write_to=dst, output_width=width)
     else:
-        # 没有 cairosvg 时才走这里：用本机装着的转换工具。真实环境里撞到过
-        # 「装了 Inkscape 却报找不到转换工具」——Windows 上它不写进 PATH，
-        # 所以找不到时再查常见安装位置。找不到任何一个就照旧报错，不静默出空图。
         _rasterize_external(s, dst, width)
-    return verify(dst)
+    ok, report = verify(dst)
+    return ok, f"单一字族 {family} · {report}"
 
 
 def _find_tool(name):
@@ -75,46 +91,33 @@ def _rasterize_external(svg_text, dst, width):
 
 
 def _rasterize_external_(svg_text, dst, width):
-    tmp = os.path.join(tempfile.mkdtemp(), "t.svg")
-    open(tmp, "w", encoding="utf-8").write(svg_text)
-    rsvg, ink, sof, ppm = (_find_tool(x) for x in
-                           ("rsvg-convert", "inkscape", "soffice", "pdftoppm"))
-    if rsvg:
-        subprocess.run([rsvg, "-w", str(width), tmp, "-o", dst], check=True)
-        return
-    if ink:
-        subprocess.run([ink, tmp, "--export-type=png", f"--export-width={width}",
-                        f"--export-filename={dst}"], check=True)
-        return
-    if sof and ppm:
-        d = os.path.dirname(tmp)
-        subprocess.run([sof, "--headless", "--convert-to", "pdf", "--outdir", d, tmp],
-                       check=True)
-        pdf = os.path.join(d, "t.pdf")
-        subprocess.run([ppm, "-png", "-singlefile", "-scale-to-x", str(width),
-                        "-scale-to-y", "-1", pdf, os.path.splitext(dst)[0]], check=True)
-        return
-    # 最后两道兜底：本机装着的 resvg-js（Node）或 Playwright（Chromium）。真实运行记录：
-    # 那台机器 cairosvg 缺本体、没有 Inkscape，而 Playwright 其实装着，模型只好现场另写截图。
-    tmp = os.path.join(tempfile.mkdtemp(), "t.svg")
-    open(tmp, "w", encoding="utf-8").write(svg_text)
-    import raster_fallback
-    raster_fallback.try_all(tmp, dst, zoom=max(1.0, width / 1400.0 * 2))
+    with tempfile.TemporaryDirectory() as d:
+        tmp = os.path.join(d, "t.svg")
+        Path(tmp).write_text(svg_text, encoding="utf-8")
+        rsvg, ink, sof, ppm = (_find_tool(x) for x in ("rsvg-convert", "inkscape", "soffice", "pdftoppm"))
+        opts = dict(check=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if rsvg:
+            subprocess.run([rsvg, "-w", str(width), tmp, "-o", dst], **opts)
+        elif ink:
+            subprocess.run([ink, tmp, "--export-type=png", f"--export-width={width}", f"--export-filename={dst}"], **opts)
+        elif sof and ppm:
+            if os.name == "nt":
+                sof = str(Path(sof).with_name("soffice.com"))
+            profile = (Path(d) / "profile").resolve().as_uri()
+            subprocess.run([sof, "-env:UserInstallation="+profile, "--headless", "--convert-to", "pdf", "--outdir", d, tmp], **opts)
+            subprocess.run([ppm, "-png", "-singlefile", "-scale-to-x", str(width), "-scale-to-y", "-1",
+                            os.path.join(d, "t.pdf"), os.path.splitext(dst)[0]], **opts)
+        else:
+            raise RuntimeError("缺少本机光栅工具，仅 PNG 未生成，其他格式仍可用")
+
 
 def verify(png, min_ratio=0.45):
-    """中文若退化成豆腐块，笔画密度会明显偏低。量深色像素占比，低于阈值即判未命中。"""
-    a = np.array(Image.open(png).convert("L"))
-    dark = (a < 160)
-    rows = dark.sum(axis=1)
-    band = rows[rows > 0]
-    if band.size == 0:
-        return False, "整幅无墨迹"
-    # 豆腐块是空心方框，横向连通段极多；真字形连通段少而长
-    mid = dark[dark.any(axis=1)]
-    runs = 0
-    for r in mid[:: max(1, len(mid)//40)]:
-        runs += len(re.findall(r"1+", "".join("1" if v else "0" for v in r)))
-    return runs > 0, f"采样行连通段 {runs}"
+    with Image.open(png) as image:
+        if image.format != "PNG":
+            return False, "输出不是 PNG"
+        extrema = image.convert("L").getextrema()
+        return extrema[0] != extrema[1], f"尺寸 {image.width}×{image.height}，未作人工字形复核"
+
 
 if __name__ == "__main__":
     try:                                   # 常见输入错误（路径、JSON、编码）说人话，不甩堆栈
@@ -128,5 +131,5 @@ if __name__ == "__main__":
             _stream.reconfigure(encoding="utf-8")
         except Exception:
             pass
-    ok, info = rasterize(sys.argv[1], sys.argv[2])
+    ok, info = rasterize(sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 1400)
     print(f"  PNG：{sys.argv[2]}　{info}")

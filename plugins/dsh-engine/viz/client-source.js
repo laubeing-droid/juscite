@@ -1,3 +1,4 @@
+import {RedrawSection} from './client/src/redraw.tsx'
 import React from 'react'
 import {NlvTimelineSection} from './client/src/timeline-workbench.tsx'
 import {TimelineJob} from './client/src/timeline-job.tsx'
@@ -30,6 +31,7 @@ import { ChartDirectory } from './client/src/chart-directory.tsx'
       h(TimelineJob,{api,attachSourcePage:props?.attachSourcePage,key:'timeline-'+props?.activeThreadId,threadId:props?.activeThreadId}),
       h(SelfprintPanel,{key:'print-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(SceneLibrary,{key:'library-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
+      h(RedrawSection,{key:'redraw-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(ChartDirectory,{key:'charts-'+props?.activeThreadId,threadId:props?.activeThreadId,api}),
       h(AdvancedScripts,{key:props?.activeThreadId,threadId:props?.activeThreadId}),
       h(LegacyVizPage))

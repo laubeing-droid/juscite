@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 11720 files, 1007884181 bytes
+# 11722 files, 1007872328 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10403,7 +10403,8 @@ c4188bd46f949f7b34ae37f9b7bb24c72b460eadbd54fcae3730713c6ed4489c  packaging/asse
 0cf0fa66ccf748bec66a9c5d9a9faa4c31584af373361ee866bf5e11c0e58f44  packaging/assets-src/skills/legal-verification-pack/output-scoring/SKILL.md
 46ccf5f654c450c8c53c5767953ca7ba79ebf9c6c2df4fbd5a74322774602b84  packaging/assets-src/skills/viz-guide/CHANGELOG.md
 ffc0643ee99ef4bd3fd651891e202a3cbe9ff3d4f20bb122522fa13eacd46f37  packaging/assets-src/skills/viz-guide/LICENSE.txt
-e5a53126204f28b5fd363c3e185f65042d55bbc1f1ee01d5e3252d6bf3f4a3a1  packaging/assets-src/skills/viz-guide/SKILL.md
+435575f1a4bc410a99e64885cccdf147fbf019ea382159173cd7aa80bd937a0c  packaging/assets-src/skills/viz-guide/SKILL.md
+f1bc882123744d469d3cc42fa6ef626df61cb70483003b6729de5cfb7f6dd552  packaging/assets-src/skills/viz-guide/SOURCE.md
 a70f8bc33129a62e67da3f139e240e6563a4d273c03d6fb7d5123efc926f36fa  packaging/assets-src/skills/viz-guide/archive/.gitignore
 448c3f19b8810505bec2f20ec29ba6cf5d7cd7b14e66c5a3af8107da0c74a417  packaging/assets-src/skills/viz-guide/assets/examples/multi-party-visual-spec.yaml
 84da33a569688a50af6d22cbe0f965417c0bd2c4cbe1b434519061731ca79de5  packaging/assets-src/skills/viz-guide/assets/stability/complex-case-values.json
@@ -10831,7 +10832,7 @@ d4afb6096572860c8ac8e4057426514f445a4ab5e02c3b3b36d8cf5d3df423af  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-litigation-visual-redraw/LICENSE.txt
 c441e25646b89159207d81a679e0290718e364d44127464ab9e3b7a6800bd4e9  packaging/assets-src/skills/viz-litigation-visual-redraw/README.md
 820023e3ca545e70a08bbc5a597f384758cd64a50f81c840938b984ceca798f4  packaging/assets-src/skills/viz-litigation-visual-redraw/SKILL.md
-412ec3a6b1c310ea6fe1ca2438de7d1436265ff92a503d133b9531c4f8b53bb9  packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md
+9247cebd9b110e428ff816e1145de98603c6dde382f375b7f4b89adf7cff183c  packaging/assets-src/skills/viz-litigation-visual-redraw/SOURCE.md
 fb10610fddddce6dd0efb6e08f20c124a749eae7aa046e0a9ba2556b6d848136  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/README.md
 b36e55ffb5504e7137298365d596140f4dc764d0cebc70632c5f4ae980a802c7  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/brand/logos/drawio.png
 9a98542278dbbdd3202b00de4e5d8153a414b4de4b1e0a2272e06ff7b0a08205  packaging/assets-src/skills/viz-litigation-visual-redraw/assets/brand/logos/illustrator.png
@@ -10881,7 +10882,7 @@ c2120978c56032d5a224123800b24971728c19e391a22b32495721849dcc2611  packaging/asse
 668181d0922a2313a3d8d3e2ef2625423982671b198db5c266f35e55eb4fb795  packaging/assets-src/skills/viz-litigation-visual-redraw/references/extraction-guide.md
 2cf2464763969fc1de372f33224d0e2942f92c31598714447e6e2eb0fc0137e1  packaging/assets-src/skills/viz-litigation-visual-redraw/references/fidelity-rules.md
 2af32f1d1093e90c77392780c587ab7bb1207cb31072f7eb5b9364d841721e8a  packaging/assets-src/skills/viz-litigation-visual-redraw/references/flowchart-spec.md
-e7206225c8a770bbb473918173b74db52f8c9a468b89595e8f9aa220c1cf7edd  packaging/assets-src/skills/viz-litigation-visual-redraw/references/quick-map.md
+e56bb688546770bd87be2973db72ff710d5386e8a05334d7365b39573c3e85d0  packaging/assets-src/skills/viz-litigation-visual-redraw/references/quick-map.md
 15dc41502206e817f1cb3859d4ede54f20fd628f228bc89c20bce8a7b5290243  packaging/assets-src/skills/viz-litigation-visual-redraw/references/relationship-spec.md
 ed006e5447a7739484e09df7723103a620490f11c3b47cd74cca493695630c62  packaging/assets-src/skills/viz-litigation-visual-redraw/references/rendering-and-workflow.md
 d1c70258e9efd6ad4ef9f01606d4d426f8965188f50051196d79e1e9b1da5644  packaging/assets-src/skills/viz-litigation-visual-redraw/references/semantic-map-schema.md
@@ -10890,7 +10891,7 @@ c4d2b9c6ac87489be616fc298c1775ea04845c1c023c2a6ebebf1e2b7bb53e7f  packaging/asse
 d01ef6ed4c6559d2b5a6e41c9126767999f93c293825864c416f37c0be43656d  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/_cli_errors.py
 183b660a944f3c6b353d3f6684f245e6ab9335a6b3d967ec37b7fab1db5e7658  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/audit.py
 c75e40300c9fefa6b60efa796bd55aace8ee1546e689f7f827300f2586761a3e  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/audit_edges.py
-011b567e5f1485e3fe1581acf96054c4a780082ffacd3dbadbf6b57cc9771950  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/checkpoint.py
+d653cf11f64f1022dc865d5c884da906eeedf28903a4a1ef12367c6eab4eba92  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/checkpoint.py
 697dc3edfe30f74a59e67c0f5162a5114c9a141df788e1cc31e9562f074eef94  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/common.py
 1589c93adace1e9fb5129beea9516e2250ffe6b0a8eb53854952ba6450f2493b  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/doctor.py
 11c0b442098631f62da4bca4c2901370862131f2da504c4d73bbeb83b923bea9  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/export_drawio.py
@@ -10902,15 +10903,16 @@ ca21173f75b2d6b827ca06818d321db6c21ef4d754b87d78ffd77bff503117ab  packaging/asse
 848d87d213f34670484aa82c3b07dc5eff673687a1c2790e096eceae19c270d6  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/make_gallery.py
 81e195133417573ca4e755e327b996d86a94bfea9e9e0ef7508244b57e83eb48  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/paper.py
 f640aaedde17073227a5f49f6060d12f52c640562dd171b1a3effcc0e3f4b0f5  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/raster_fallback.py
-4ed684ca842628f3f946f91a173a29b8a27790d3a2c65ddf95e2f3dc90ddb017  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render.py
-12954445858ab8cbf7a332815e62526dc3b6a5c182c326d4c326ffa18f482929  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_compare.py
+c795a764ebc1efc69c8dd9dbc036d2b2687f4111187ad94e67a694baee7dfd8f  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/redraw.py
+392b2199fe23bf2ffa4aa2dffc2db823a75d1a219920a7f808ec464151a4a5e8  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render.py
+020f717549a002ee3430ce45e577377a15f39880e27f7f00f530e5b6c3a65ee6  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_compare.py
 b090bcff7e701caa9dd3fdf0c2545af963c4c39e51eda1e9885e270665c6a8fb  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_dated.py
-ab7e3fcd0ac0da902c319f84db6123475d5d7dc170e3f9651f7444593a49a989  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_flow.py
+5413cd60985bbec05841c7f46ba065c6dd0be911eacaebf172115865d4850614  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_flow.py
 9c42f734d1a3a7585dfd3a04adc9d3ee8719755c5807cb2bdbad6fe67953fcbc  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_points.py
 605a00bd35b157cde489349e8cb437bc613f5981702d1d9019a6d6fc71f7eea9  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_points_tall.py
-199d49d0103e73c27992fbac4d717a88351cb01eb137b4c849450ef241e3e637  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_relation.py
+05fb138ddb87e99fb854d5cea6e2a3450597c3579178cdeadefd706919098ec5  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_relation.py
 921194b95bb0fa62d3ea82070f4111d575b2b012874249f3e3e81668888ec611  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_spans.py
-cfcdfa1d2ef9e70853f38b145235046046ab46a0a7ad202cd1bddd763ed6416c  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_tree.py
+154a4002412487230075141cb3497c495aadb0777a84f7ec88f689ee6c346839  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_tree.py
 d747e87affde679d50809b3505e2a53354b5158ed44b806d9b5960848362df7e  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/render_vcolumns.py
 6824c295d20213bbfa0182d1005c41384b1be28072b309de8805b99295bbd885  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/source_check.py
 a69f5c8d3f0e1ed912df9494449850f39ba0e539381d775f49a90754a5f74d30  packaging/assets-src/skills/viz-litigation-visual-redraw/scripts/verify_pptx.py
@@ -11012,7 +11014,7 @@ f344d956e6eb7c5f7a55ebc526f11cda447fab6a8dbfab080ce644e45bb0f9d5  packaging/asse
 8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef  packaging/assets-src/skills/viz-trial-confrontation-master/LICENSE.txt
 ad2ec142c595ce9168eca9720cd71f478206a8c412811df19a147a83cae81151  packaging/assets-src/skills/viz-trial-confrontation-master/README.md
 d8d5e35a6a0c049f928f325a0e1281a988edd129964f6c8402dd4fc2fb3aa2db  packaging/assets-src/skills/viz-trial-confrontation-master/SKILL.md
-0534ef8bc8906f993940023bc76e21b83c73c26297677cf9e82ce592fb8a7f07  packaging/assets-src/skills/viz-trial-confrontation-master/SOURCE.md
+83b23c9e7edc58be24c28d0180181f59a8ad214f103f4f8476301a193bbfcae8  packaging/assets-src/skills/viz-trial-confrontation-master/SOURCE.md
 04f49f217bd45907f5eebc00c69ac236375b596e11d6f086128b5f85a026feca  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0001-no-sub-figures.md
 86624d16bed3b58f59e0653e9659670f9ce9a218cd640969167a4a7c08e89a22  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0002-not-for-the-court.md
 86739bd0e699022927158343bbfa7279c2ee6c1d1fd47432815e6fad441ad073  packaging/assets-src/skills/viz-trial-confrontation-master/docs/adr/0003-judgement-with-tags.md
@@ -11036,7 +11038,7 @@ aed6be396ca496bc4b08ae4071088c342286bf73301df156de7c96cfbb06ed5a  packaging/asse
 dc18e5e06df53d52f7e18b66b1408e55c80a5634a35fde8e82c6fb318fce9c24  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/layout.py
 e44b44e067852b1a788b9adf73c5b4f76aec2b97ae24768b83ddf8e721cec08f  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/pipeline.py
 3d665f701a1a8a2dc0609b91c4cea141ffce1a529d80f3dc75402b65cf3dc344  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/raster_fallback.py
-b7f7df3b7add1f2e27460c302a18e364cc3c2efd1631fc96f25dd1e3d87d75aa  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/rasterize.py
+c9418c19feb7b2739851f99f47f3ada745965761fe7a06ea722bd26f84804f32  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/rasterize.py
 1e479d97f8cf4f3feee1721f4a1fb22d59476663711211a9146ce211b3e556b0  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/render_main.py
 9552b653958cef6acd0f54d26263da94b5572a6401075e78c63b42a1774da8d0  packaging/assets-src/skills/viz-trial-confrontation-master/scripts/to_figure.py
 69545b9f9d0b52afe6f2e7f1d9d38c94463434f603ece42a53e58d89771c96f6  packaging/assets-src/skills/viz-trial-confrontation-master/tests/arrow_geom_check.py

@@ -184,7 +184,7 @@ def render(m):
             for c in ch:
                 place(c)
             cs = [xc[c] for c in kids[u] if c in xc]
-            xc[u] = sum(cs) / len(cs)
+            xc[u] = (cs[0] + cs[-1]) / 2
     for r in roots:
         place(r)
     for i in ids:

@@ -4116,3 +4116,7 @@ viz [new-litigation-visualization](https://github.com/MiaoQichuan/new-litigation
 - LW18 的摘录核对与选定 DOCX 由 cases/material-excerpts.js 及同名客户端承接，复用随包 python-docx，只把律师选择的原话与版本化摘要分列输出，不自动认定矛盾或证明力。A0795 唯一 FID 与跨视图快照由后续 P07-W03 接入。
 - U0276 参考 legal-reasoning 20261206 快照 frontend/components/ui/ReasoningUI.tsx 的状态表达与 EvidenceManager 失败边界。该树仅见第三方素材通知，未确认前端复制许可。按当前 React 与案件 API 独立实现，未复制外部代码、样例、素材或模型。case-analysis.js 仅记录本案读取失败区域与主体，省略原文。
 - U0306 按 getContact、getReport、reportsJson、getDocument 的已读行为核对本地 contacts、registry、workbench 和 docs 版本接口，复用 K0508。未迁入 Parse、Teams、云报告 DSL 或密钥，未宣称覆盖全部云函数。
+
+## P09-W03 · 2026-12-14
+
+viz/client-source.js、client/src/redraw.tsx 与 upstream/viz/{index,redraw,semantic,png}.js 复用原四路、受控运行目录和随包 Canvas，新增语义地图核对、人工确认、分格式重试、封存恢复与 PNG 箭头展开。依托 PREP-02 已引入的 new-litigation-visualization 3.1.0（viz，AGPL-3.0-only）plugins/viz-viz/skills 下 viz-litigation-visual-redraw 与 viz-trial-confrontation-master，修改明细和原许可见各自 SOURCE.md、LICENSE.txt。逐字规则另见 viz-guide/SOURCE.md（viz-guide律师，CC BY-NC 4.0），未复制该技能实现进插件。无新增运行时依赖，Graphviz 为可选外部工具，不随包新增。

@@ -446,11 +446,6 @@ def _layout_nodes(m):
 
 def render(m):
     pos, sizes = _layout_nodes(m)
-    _deg = {n["id"]: 0 for n in m["nodes"]}
-    for e in m["edges"]:
-        if e["from"] in _deg: _deg[e["from"]] += 1
-        if e["to"] in _deg: _deg[e["to"]] += 1
-    _hub = max(_deg, key=lambda i: _deg[i]) if _deg else None
     S = lambda v: v                                    # positions are already px
     by_id = {n["id"]: n for n in m["nodes"]}
     # local extent (node boxes only; notes/labels handled via room below)
@@ -520,10 +515,11 @@ def render(m):
     out.append('<g data-role="nodes">')
     for nid, g in geo.items():
         n = by_id[nid]
-        _emph_attr = ' data-emph="1"' if nid == _hub else ""   # 先算好：Python 3.11 不许 f-string 表达式里带反斜杠
+        stroke = C["red"] if n.get("emphasis") else FC["step_stroke"]
+        _emph_attr = ' data-emph="1"' if n.get("emphasis") else ""   # 先算好：Python 3.11 不许 f-string 表达式里带反斜杠
         out.append(f'<g data-role="node" data-id="{nid}"{_emph_attr}>')
         out.append(f'<rect x="{g["left"]:.1f}" y="{g["top"]:.1f}" width="{g["w"]:.1f}" height="{g["h"]:.1f}" '
-                   f'rx="12" fill="{FC["step_fill"]}" stroke="{FC["step_stroke"]}" stroke-width="1"/>')
+                   f'rx="12" fill="{FC["step_fill"]}" stroke="{stroke}" stroke-width="1"/>')
         out.append(f'<text x="{g["cx"]:.1f}" y="{g["cy"]+FS_T*0.35:.1f}" font-size="{FS_T}" font-weight="700" '
                    f'fill="{C["ink"]}" text-anchor="middle">{esc(n["title"])}</text>')
         if n.get("note"):

@@ -49,9 +49,9 @@ MODE_ORDER = ("奇川风", "歸藏风", "白描")
 MODES = [
     ("奇川风", "默认", "宋体标题 · 灰阶分层 · 单一深红点睛",
      "多数场合通用 —— 呈报法庭、交当事人、内部办案皆可"),
-    ("歸藏风", "--guizang", "克莱因蓝 · 浅灰点阵底 · 无衬线 · 直角发丝线",
+    ("歸藏风", "--guizang", "克莱因蓝强调 · 浅灰底 · 无衬线 · 保持原形状",
      "对外传播 —— 线上发布、课件、分享"),
-    ("白描", "--baimiao", "纯黑白线稿 · 实心块转白底框线 · 近直角",
+    ("白描", "--baimiao", "黑白线稿 · 深浅分层 · 保持原形状",
      "须为纯黑白时 —— 打印、影印、卷宗附件"),
 ]
 assert tuple(m[0] for m in MODES) == MODE_ORDER
@@ -89,12 +89,12 @@ def candidates(m):
                 titles[it["id"]] = " ".join(str(
                     it.get("title") or it.get("label") or it.get("text") or it["id"]).split())
     out = []
-    for host in EMPHASIS_HOSTS:
+    for host in EMPHASIS_HOSTS + ("columns",):
         for it in (m.get(host) or []):
             if not isinstance(it, dict):
                 continue
             label = (it.get("title") or it.get("label") or it.get("text")
-                     or it.get("name") or it.get("id") or "")
+                     or it.get("label_text") or it.get("name") or it.get("id") or "")
             label = " ".join(str(label).split())
             if not label:
                 continue
@@ -112,12 +112,34 @@ def _kind(host):
             "nodes": "模块", "edges": "关系"}.get(host, host)
 
 
-def _siblings(layout):
-    """The forms this figure could genuinely be swapped to — its own family."""
-    for fam, members in FAMILIES:
+def _siblings(layout, m):
+    from common import parse_date
+    from render_tree import _assert_tree
+
+    def possible(kind):
+        try:
+            if kind in ("relation_tree", "graphviz_relation"):
+                if not m.get("nodes"):
+                    return False
+                if kind == "relation_tree":
+                    _assert_tree(m)
+                return True
+            if kind == "comparison_table":
+                cols = {c["id"] for c in m.get("columns", [])}
+                return len(cols) == 2 and m.get("rows") and all(set(row["cells"]) == cols for row in m["rows"])
+            if kind == "proportional_gantt":
+                axis = m.get("axis") or {}
+                return (m.get("spans") and parse_date(axis["start"]) < parse_date(axis["end"])
+                        and all(parse_date(s["from"]) <= parse_date(s["to"]) for s in m["spans"]))
+            if kind == "dated_point_timeline":
+                return m.get("events") and all(parse_date(e["date"]) for e in m["events"])
+            return kind == "numbered_point_timeline" and m.get("events")
+        except (ValueError, KeyError, TypeError, RuntimeError):
+            return False
+
+    for family, members in FAMILIES:
         if layout in members:
-            others = [LAYOUT_WHY[x][0].split(" · ")[-1] for x in members if x != layout]
-            return fam, others
+            return family, [LAYOUT_WHY[k][0].split(" · ")[-1] for k in members if k != layout and possible(k)]
     return None, []
 
 
@@ -160,7 +182,7 @@ def render_questions(m, suggest=None):
     """
     layout = m.get("layout", "")
     name, why = LAYOUT_WHY.get(layout, (layout or "?", ""))
-    fam, others = _siblings(layout)
+    fam, others = _siblings(layout, m)
     cand = candidates(m)
     unc = (m.get("provenance") or {}).get("uncertainties") or []
     counts = [(f"{len(m.get(h) or [])} 个{_kind(h)}") for h in EMPHASIS_HOSTS if m.get(h)]
@@ -192,15 +214,15 @@ def render_questions(m, suggest=None):
         A(f"   {i}　{mode}{'　推荐' if flag == '默认' else ''}")
         A(f"　　　{look}")
         A(f"　　　{use}")
-    A("   ▸ 不回 = 1")
+    A("   ▸ 不回 = 1（草稿）")
     A("")
     A("③ 重点 ─────────────────────────────")
     A("   深红只标一处：本案的胜负手。")
     if suggest is not None and 1 <= suggest <= len(cand):
         A(f"   建议标　{suggest}　{cand[suggest-1]['label'][:40]}")
-        A("   ▸ 不回 = 采纳建议　·　回 0 = 全图不标红　·　回别的编号 = 换一处")
+        A("   ▸ 不回 = 草稿，不采纳建议　·　回 0 = 全图不标红　·　回别的编号 = 换一处")
     else:
-        A("   ▸ 不回 = 由我挑一处并说明理由　·　回 0 = 全图不标红")
+        A("   ▸ 不回 = 草稿，不标红　·　回 0 = 全图不标红")
     if not cand:
         A("　　（这张图没有可标注的元素）")
     elif len(cand) <= 10:
@@ -237,10 +259,13 @@ def main(argv):
                 pass
     if "--json" in argv:
         print(json.dumps({
+            "structure": {"layout": LAYOUT_WHY[m["layout"]], "siblings": _siblings(m["layout"], m)[1]},
+            "formats": FORMAT_MENU,
+            "default_formats": DEFAULT_FORMATS,
             "candidates": candidates(m),
             "modes": [{"name": n, "flag": f, "look": lk, "use": u} for n, f, lk, u in MODES],
             "default_mode": "奇川风",
-            "default_emphasis": "model",
+            "default_emphasis": None,
             "uncertainties": (m.get("provenance") or {}).get("uncertainties", []),
         }, ensure_ascii=False, indent=2))
         return 0

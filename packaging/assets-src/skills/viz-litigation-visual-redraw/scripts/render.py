@@ -12,7 +12,7 @@ Picks the layout from the map:
 SVG is the primary, editable deliverable. PNG is derived for preview/filing.
 """
 import sys, os, re, shutil, subprocess, json
-from common import load_map, validate_map, strip_unearned_emphasis, TITLE_FONT, TOKENS
+from common import C, load_map, validate_map, strip_unearned_emphasis, TITLE_FONT, TOKENS
 import math
 import render_points, render_spans, render_flow, render_relation, render_tree, render_dated, render_compare
 import render_points_tall
@@ -173,9 +173,16 @@ def svg_to_png(svg_path, png_path, dpi=192):
     if has("soffice") and has("pdftoppm"):
         outdir = os.path.dirname(os.path.abspath(png_path)) or "."
         src_svg, tmp = _png_safe_svg(svg_path)   # title Song-first so soffice picks a Song, not its sans default
-        subprocess.run([_find_tool("soffice"), "--headless", "--convert-to", "pdf",
-                        "--outdir", outdir, src_svg], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        office = Path(_find_tool("soffice"))
+        if os.name == "nt":
+            office = office.with_name("soffice.com")
+        with TemporaryDirectory() as profile:
+            subprocess.run([str(office), "-env:UserInstallation=" + Path(profile).resolve().as_uri(),
+                            "--headless", "--convert-to", "pdf", "--outdir", outdir, src_svg],
+                           check=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         pdf = os.path.splitext(src_svg)[0] + ".pdf"
         pdf = os.path.join(outdir, os.path.basename(pdf))
         prefix = os.path.splitext(png_path)[0]
@@ -209,368 +216,43 @@ def svg_to_png(svg_path, png_path, dpi=192):
                 except OSError:
                     pass
         return "soffice+pdftoppm"
-    # resvg-js（Node）与 Playwright（Chromium）排在 cairosvg 之前：两者走系统字体、中文正常，
-    # 而 cairosvg 找不到中文字体时不报错、直接画方框。真实运行里这两条路在使用者机器上
-    # 都装着，只是技能不认识，模型每轮都得现场另写脚本。
     try:
-        import raster_fallback
-        return raster_fallback.try_all(svg_path, png_path, zoom=scale)
-    except Exception as _fb:
-        _fb_msg = str(_fb)
-    try:
-        import cairosvg  # noqa — last resort; may render CJK as tofu (see note above)
-        cairosvg.svg2png(url=svg_path, write_to=png_path, dpi=dpi)
-        return "cairosvg"
-    except Exception:
-        pass
-    raise RuntimeError(_fb_msg)
+        import cairosvg
+    except (ImportError, OSError) as error:
+        raise RuntimeError("缺少本地光栅工具，SVG 仍可用") from error
+    cairosvg.svg2png(url=svg_path, write_to=png_path, dpi=dpi)
+    return "cairosvg"
+
+
+def surface(svg, style):
+    # Replace presentation attributes exclusively. Never change text, path or size.
+    if style == "qichuan":
+        return svg
+    if style == "guizang":
+        svg = re.sub(r'font-family="[^"]*"', 'font-family="Microsoft YaHei, sans-serif"', svg)
+    def color(match):
+        tag, value = match.groups()
+        rgb = bytes.fromhex(value)
+        dark = sum(rgb) < 450
+        if style == "baimiao":
+            new = "#111111" if dark or tag == "stroke" else "#FFFFFF"
+        else:
+            new = "#002FA7" if value.lower() == C["red"].lstrip("#").lower() else (
+                "#333333" if dark else "#BDBDBD" if tag == "stroke" else "#FAFAF8" if min(rgb)>240 else "#E7EBF2")
+        return f'{tag}="{new}"'
+    svg = re.sub(r'(fill|stroke)="#([0-9a-fA-F]{6})"', color, svg)
+    # Middle levels originally used fill alone. Preserve their visible boundary.
+    if style == "baimiao":
+        svg = re.sub(r'<rect\b(?=[^>]*\bx=)(?![^>]*\bstroke=)', '<rect stroke="#111111"', svg)
+    return svg
 
 
 def to_monochrome(svg):
-    """白描 (bái-miáo) — the court / print mode. Takes the 奇川风 output and
-    recolours it to pure black line-art: every colour becomes black ink, every
-    solid colour block becomes an OUTLINE module (white fill), markers/dots stay
-    solid black. Emphasis still reads, since it already carries a thicker stroke
-    and bolder weight (now in black instead of red).
-
-    Layout is untouched — every position, size, route and label is byte-for-byte
-    the 奇川风 figure. The ONE shape change is the module corner radius: outline
-    modules are squared off to a near right angle, because a white box drawn with
-    a thin black rule reads as a filing-cabinet form, and a generous 12px radius
-    on it reads soft and app-like rather than sober. Two shapes are explicitly
-    NOT touched:
-
-      * anything already at rx=0 — the timeline time-band and gantt period bars
-        are BARS, and a bar with corners is a card (see visual-style.md);
-      * terminal pills (rx == height/2) — the stadium is what distinguishes a
-        start/end node from an ordinary step, so flattening it would erase a
-        semantic distinction rather than soften a decorative one.
-    """
-    INK = "#111111"
-    HAIRLINE = TOKENS["stroke"]["hairline"]     # integer — see the note below
-    MOD_RX = TOKENS["radius"]["corner"]        # the same r≈2.5 used on every bend
-
-    def _square(rm):
-        tag = rm.group(0)
-        rx = re.search(r'\brx="([\d.]+)"', tag)
-        h = re.search(r'\bheight="([\d.]+)"', tag)
-        if not rx or not h:
-            return tag
-        r, hh = float(rx.group(1)), float(h.group(1))
-        if r <= 0.01 or r >= hh / 2 - 0.5:     # already square, or a terminal pill
-            return tag
-        return tag.replace(f'rx="{rx.group(1)}"', f'rx="{MOD_RX}"')
-    svg = re.sub(r"<rect\b[^>]*/>", _square, svg)
-
-    # text -> black ink
-    svg = re.sub(r'(<text\b[^>]*?) fill="[^"]*"', r'\1 fill="' + INK + '"', svg)
-    # rectangles + filled shape-paths (modules, hexagons, bars) -> white = outline
-    svg = re.sub(r'(<rect\b[^>]*?) fill="[^"]*"', r'\1 fill="#FFFFFF"', svg)
-    svg = re.sub(r'(<path\b[^>]*?) fill="#[0-9A-Fa-f]{6}"', r'\1 fill="#FFFFFF"', svg)
-    # circles (numbered timeline markers) -> RINGS: white fill + black border, so the
-    # number inside stays readable (a solid black disc would hide it).
-    def _ring(cm):
-        c = re.sub(r' fill="[^"]*"', ' fill="#FFFFFF"', cm.group(0))
-        return c if "stroke=" in c else c[:-2] + f' stroke="{INK}" stroke-width="1.8"/>'
-    svg = re.sub(r'<circle\b[^>]*?/>', _ring, svg)
-    # emphasis line drops to normal weight in 白描 (no heavy bottom rule)
-    svg = re.sub(r'stroke-width="3"', 'stroke-width="2"', svg)
-    # every coloured stroke -> black
-    svg = re.sub(r'stroke="#[0-9A-Fa-f]{6}"', 'stroke="' + INK + '"', svg)
-    # a filled bar/box with NO border (period bars, timeline band) would vanish
-    # as a white fill — give it a hairline so it reads as an OUTLINED long box.
-    #
-    # The hairline width is an INTEGER on purpose. A centred stroke straddles the
-    # edge it sits on: at the 2x raster scale a 1.2px stroke becomes 2.4 device
-    # px, whose two partial ends can round differently at the top and bottom of
-    # the same bar — which printed a rule under the timeline band visibly heavier
-    # than the one over it. A 1px stroke is exactly 2 device px and lands on the
-    # pixel boundary, so both edges come out identical. (`shape-rendering=
-    # "crispEdges"` was tried first and measured to change nothing here — the
-    # rasterizer ignores it — so it is not carried.)
-    def _outline(rm):
-        r = rm.group(0)
-        return r if "stroke=" in r else (
-            r[:-2] + f' stroke="{INK}" stroke-width="{HAIRLINE}"/>')
-    svg = re.sub(r'<rect\b(?=[^>]*\sx=")[^>]*?/>', _outline, svg)
-    # arrowheads live inside <marker> and were just whitened — make them black again
-    svg = re.sub(r'<marker\b.*?</marker>',
-                 lambda mm: mm.group(0).replace('fill="#FFFFFF"', 'fill="' + INK + '"'),
-                 svg, flags=re.S)
-    return svg
-
-
-# --- post-processing safety net -------------------------------------------
-# The two mode transforms rewrite a generated SVG with regexes, and the failure
-# mode that has actually bitten this project is not "too many regexes" — it is a
-# regex that silently STOPS MATCHING when the thing it targets moves (a title at
-# y=46 instead of 44, an extra attribute before x=, a nested data-role). The
-# substitution quietly does nothing, the code runs to completion, and the figure
-# is wrong in a way only a human looking at pixels would catch.
-#
-# So every substitution that MUST fire is made through _sub(), which records a
-# miss. Callers end with _sub_report(), turning a silent wrong figure into a
-# loud, named complaint. This does not make the post-processing clean — that
-# would mean teaching the renderers the modes natively — but it removes the part
-# that is dangerous rather than merely ugly.
-_SUB_MISSES = []
-
-# Layouts whose figures contain module groups at all. Used to decide whether a
-# module-specific post-processing step is REQUIRED to fire here.
-_MODULE_LAYOUTS = {"graphviz_flow", "graphviz_relation", "relation_tree"}
-
-
-def _sub(pattern, repl, text, what, flags=0, count=0, need=True):
-    """re.sub that remembers when it changed nothing.
-
-    `need` is the caller's statement that this step APPLIES here. Several steps
-    are layout-specific — there are no module groups in a timeline and no axis
-    band in a flowchart — and a miss there is correct, not a fault. Marking those
-    unconditionally "required" would make the report cry wolf, and a report that
-    cries wolf gets ignored, which is the thing it exists to prevent.
-    """
-    out, n = re.subn(pattern, repl, text, count=count, flags=flags)
-    if n == 0 and need:
-        _SUB_MISSES.append(what)
-    return out
-
-
-def _sub_reset():
-    _SUB_MISSES.clear()
-
-
-def _sub_report(mode):
-    """Print anything that failed to match. Returns the list of misses."""
-    if _SUB_MISSES:
-        print(f"{mode}: {len(_SUB_MISSES)} post-processing step(s) matched NOTHING — "
-              f"the figure may be wrong:")
-        for w in _SUB_MISSES:
-            print(f"  · {w}")
-    return list(_SUB_MISSES)
+    return surface(svg, "baimiao")
 
 
 def to_guizang(svg, layout=None):
-    """歸藏风 — the Guizang "Swiss International" theme (for online / lecture /
-    social sharing). Same 奇川风 geometry & layout; only the surface changes:
-      · sans-serif type (Inter / Noto Sans SC), replacing the Song serif;
-      · Klein-blue #002FA7 accent — decision nodes become blue DIAMONDS with white
-        text; emphasis / feedback edges turn blue;
-      · plain white modules with a light-grey hairline border and SHARP corners
-        (small radii -> 0; the terminal pill keeps its stadium shape);
-      · dark-grey text, light-grey connectors (soft, not heavy)."""
-    PAPER, INK, SUB, LINE, BORDER, IKB = \
-        "#FAFAF8", "#333333", "#737373", "#BDBDBD", "#D4D4D2", "#002FA7"
-    _sub_reset()
-    svg = _sub(r'font-family="[^"]*"',
-               "font-family=\"Inter, 'Noto Sans SC', 'Helvetica Neue', Arial, sans-serif\"",
-               svg, "sans-serif type replacing the Song serif")
-    svg = re.sub(r'rx="([\d.]+)"', lambda m: 'rx="0"' if float(m.group(1)) <= 14 else m.group(0), svg)
-    svg = _sub(r'(<rect width="\d+" height="\d+" )fill="[^"]*"', r'\1fill="' + PAPER + '"',
-               svg, "warm paper background", count=1)
-    # artistic dot-matrix layer (Guizang Swiss signature): a faint LIGHT-GREY
-    # dot grid on warm paper. The dots are deliberately NOT the accent colour —
-    # in this style the Klein blue is the single high-saturation anchor, spent on
-    # solid blocks and a few emphasised marks. Tinting the whole backdrop with it
-    # spends that anchor on the background and the grid starts competing with the
-    # content, which is exactly what the style forbids.
-    wm = re.search(r'<svg[^>]*width="(\d+)"[^>]*height="(\d+)"', svg)
-    if wm:
-        sw, sh = wm.group(1), wm.group(2)
-        dots = (f'<defs><pattern id="gzdot" width="26" height="26" patternUnits="userSpaceOnUse">'
-                f'<circle cx="2" cy="2" r="1.2" fill="{BORDER}"/></pattern></defs>'
-                f'<rect width="{sw}" height="{sh}" fill="url(#gzdot)"/>')
-        svg = _sub(r'(<rect width="\d+" height="\d+" fill="' + re.escape(PAPER) + r'"/>)', r'\1' + dots, svg,
-                   "IKB dot-matrix layer", count=1)
-    # doc title -> BIG, light, sans, CENTRED, size RELATIVE to the canvas width
-    _wt = re.search(r'width="(\d+)"', svg)
-    _W = int(_wt.group(1)) if _wt else 1000; _cx = _W // 2
-    _T = TOKENS["tuning"]
-    _tfs = max(_T["guizang_title_min"], min(_T["guizang_title_max"],
-                                           round(_W * _T["guizang_title_ratio"])))
-    def _title(tm):
-        t = re.sub(r'font-weight="\d+"', 'font-weight="300"', tm.group(0))
-        t = re.sub(r' stroke="[^"]*"', '', t)
-        t = re.sub(r' stroke-width="[^"]*"', '', t)
-        # 字号按画布宽度放大，但**放大后必须仍装得下**。真实运行记录：42 字的图名
-        # （含案号）在歸藏风被放到 60px，左右各超出画布约 164px，两端的字被裁掉。
-        # 这里先按实际字数反解一个装得下的上限，取两者中的小者；留出左右各 4% 的天地。
-        _txt = re.sub(r"<[^>]*>", "", tm.group(0))
-        _avail = _W * 0.92
-        _unit = sum(1.0 if ord(c) > 0x2E80 else 0.55 for c in _txt) or 1
-        _fit = int(_avail / _unit)
-        _use = max(_T["guizang_title_min"], min(_tfs, _fit))
-        t = re.sub(r'font-size="\d+"', f'font-size="{_use}"', t)
-        t = re.sub(r'<text x="\d+"', f'<text x="{_cx}"', t)
-        return t
-    svg = _sub(r'<text [^>]*stroke-width="0\.3"[^>]*>[^<]*</text>', _title, svg,
-               "big centred light title")
-
-    # gantt period bars -> colour BANDS: the emphasised span is a solid BLUE band,
-    # ordinary spans are GREY bands, together reading as "time elapsing".
-    def _spans(mm):
-        blk = mm.group(0).replace("#991B1B", "__EMPH__")
-        blk = re.sub(r'fill="#[0-9A-Fa-f]{6}"', 'fill="#C4C4C4"', blk)
-        return blk.replace("__EMPH__", IKB)
-    svg = re.sub(r'<g data-role="spans">.*?</g>', _spans, svg, flags=re.S)
-
-    def _node(mm):
-        b = mm.group(0)
-        if "<path" in b:                              # decision hexagon -> blue diamond + white text
-            d = re.search(r'<path d="([^"]*)"', b).group(1)
-            nums = re.findall(r'(-?\d+\.?\d*),(-?\d+\.?\d*)', d)
-            xs = [float(x) for x, _ in nums]; ys = [float(y) for _, y in nums]
-            L, R, T, Bt = min(xs), max(xs), min(ys), max(ys); cx = (L + R) / 2; cy = (T + Bt) / 2
-            dia = f'M {cx:.1f},{T:.1f} L {R:.1f},{cy:.1f} L {cx:.1f},{Bt:.1f} L {L:.1f},{cy:.1f} Z'
-            b = re.sub(r'<path d="[^"]*"[^>]*/>',
-                       f'<path d="{dia}" fill="{IKB}" stroke="{IKB}" stroke-width="1.4"/>', b)
-            b = re.sub(r'(<text\b[^>]*?) fill="[^"]*"', r'\1 fill="#FFFFFF"', b)
-        else:                                         # step / terminal / emphasised
-            rxm = re.search(r'rx="([\d.]+)"', b)
-            terminal = bool(rxm and float(rxm.group(1)) > 14)   # flow terminal (pill)
-            emph = 'data-emph="1"' in b                          # key relation node
-            blue = terminal or emph
-            fillc = IKB if blue else "#FFFFFF"
-            strokec = IKB if blue else BORDER
-            def _rect(rm):
-                r = re.sub(r' fill="[^"]*"', f' fill="{fillc}"', rm.group(0))
-                if "stroke=" in r:
-                    r = re.sub(r'stroke="[^"]*"', f'stroke="{strokec}"', r)
-                else:
-                    r = r[:-2] + f' stroke="{strokec}" stroke-width="1"/>'
-                return r
-            b = re.sub(r'<rect\b[^>]*?/>', _rect, b)
-            if blue:
-                b = re.sub(r'(<text\b[^>]*?) fill="[^"]*"', r'\1 fill="#FFFFFF"', b)
-            else:
-                b = re.sub(r'(<text\b[^>]*font-weight="700"[^>]*?) fill="[^"]*"', r'\1 fill="' + INK + '"', b)
-                b = re.sub(r'(<text\b(?![^>]*font-weight="700")[^>]*?) fill="[^"]*"', r'\1 fill="' + SUB + '"', b)
-        return b
-    svg = _sub(r'<g data-role="node".*?</g>', _node, svg,
-               "modules -> white cards / blue diamonds", flags=re.S,
-               # The precondition must NOT be the pattern's own marker string:
-               # deriving both from '<g data-role="node"' made this self-defeating —
-               # rename the marker and the step stops being "required" exactly when
-               # it stops working. The LAYOUT decides whether modules exist.
-               need=(layout in _MODULE_LAYOUTS if layout else True))
-
-    # gantt period bars -> colour BANDS ("time elapsing"): key span = solid BLUE band,
-    # ordinary spans = grey bands; labels grey. Theme colours so nothing washes them out.
-    def _span(mm):
-        raw = mm.group(0); emph = "#991B1B" in raw
-        b = raw.replace('fill="#991B1B"', 'fill="__EMPH__"')
-        b = re.sub(r'(<rect\b[^>]*?) fill="#[0-9A-Fa-f]{6}"', r'\1 fill="#E0E0E0"', b)   # lighter grey band
-        b = b.replace("__EMPH__", IKB)
-        tc = "#FFFFFF" if emph else INK                                                  # white on blue band
-        sc = "#FFFFFF" if emph else SUB
-        b = re.sub(r'(<text\b[^>]*font-weight="600"[^>]*?) fill="[^"]*"', r'\1 fill="' + tc + '"', b)
-        b = re.sub(r'(<text\b(?![^>]*font-weight="600")[^>]*?) fill="[^"]*"', r'\1 fill="' + sc + '"', b)
-        return b
-    svg = re.sub(r'<g data-role="span" [^>]*?>.*?</g>', _span, svg, flags=re.S)
-
-    # timeline "time band" (axis): LIGHT-GREY + thicker; ticks & years DARK-GREY;
-    # connector stems match the band's grey; KEY events are blue blocks with white text.
-    axm = re.search(r'<rect data-role="axis"[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"', svg)
-    if axm:
-        ay0 = float(axm.group(1)); ah = float(axm.group(2)); ay1 = ay0 + ah
-        new_h = ah + 8; nb = ay0 + new_h
-        svg = _sub(r'(<rect data-role="axis"[^>]*?) fill="[^"]*"', r'\1 fill="#E0E0E0"', svg,
-                   "timeline band -> light grey")
-        svg = re.sub(r'(<rect data-role="axis"[^>]* height=")[\d.]+(")',
-                     lambda m: m.group(1) + f'{new_h:.0f}' + m.group(2), svg)
-        def _line(lm):
-            ys = [float(v) for v in re.findall(r'y[12]="([\d.]+)"', lm.group(0))]
-            on_band = bool(ys) and min(ys) >= ay0 - 3 and max(ys) <= nb + 3   # BOTH ends inside band = tick
-            if on_band:                                   # tick: span full band, dark grey
-                l = re.sub(r'y1="[\d.]+"', f'y1="{ay0:.1f}"', lm.group(0))
-                l = re.sub(r'y2="[\d.]+"', f'y2="{nb:.1f}"', l)
-                return re.sub(r'stroke="[^"]*"', 'stroke="#737373"', l)
-            return re.sub(r'stroke="[^"]*"', 'stroke="#BDBDBD"', lm.group(0))  # stem: visible light grey
-        svg = re.sub(r'<line[^>]*/>', _line, svg)
-        def _yr(txm):
-            yy = re.search(r'y="([\d.]+)"', txm.group(0))
-            if yy and ay0 - 2 <= float(yy.group(1)) <= ay1 + 6:               # year: centre in band
-                t = re.sub(r'y="[\d.]+"', f'y="{ay0 + new_h / 2 + 4:.1f}"', txm.group(0))
-                return re.sub(r'fill="[^"]*"', f'fill="{INK}"', t)
-            return txm.group(0)
-        svg = re.sub(r'<text[^>]*>[^<]*</text>', _yr, svg)
-        # z-order: redraw the band (+ ticks + years) ON TOP of the stems, so each
-        # connector tucks BEHIND the band instead of crossing over it.
-        axblk = re.search(r'(<rect data-role="axis".*?)(?=<g data-role="event")', svg, re.S)
-        if axblk:
-            blk = axblk.group(1)
-            svg = svg.replace(blk, "", 1).replace("</svg>", blk + "</svg>", 1)
-    def _event(mm):
-        b = mm.group(0); emph = "#991B1B" in b
-        if emph:                                          # key event -> solid blue + white text
-            b = re.sub(r'(<rect\b[^>]*?) fill="[^"]*"', r'\1 fill="' + IKB + '"', b)
-            b = re.sub(r'(<rect\b[^>]*?) stroke="[^"]*"', r'\1 stroke="' + IKB + '"', b)
-            b = re.sub(r'(<text\b[^>]*?) fill="[^"]*"', r'\1 fill="#FFFFFF"', b)
-        else:                                             # normal -> white card + hairline
-            b = re.sub(r'(<rect\b[^>]*?) fill="[^"]*"', r'\1 fill="#FFFFFF"', b)
-            b = re.sub(r'(<rect\b[^>]*?) stroke="[^"]*"', r'\1 stroke="#D4D4D2"', b)
-            b = re.sub(r'(<text\b[^>]*font-weight="600"[^>]*?) fill="[^"]*"', r'\1 fill="' + SUB + '"', b)
-            b = re.sub(r'(<text\b(?![^>]*font-weight="600")[^>]*?) fill="[^"]*"', r'\1 fill="' + INK + '"', b)
-        return b
-    svg = re.sub(r'<g data-role="event".*?</g>', _event, svg, flags=re.S)
-
-    # ALL connectors + arrowheads are soft grey — no blue lines (blue = blocks only)
-    svg = re.sub(r'(<path d="[^"]*" fill="none" stroke=")#[0-9A-Fa-f]{6}(" stroke-width="[\d.]+")', r'\1' + LINE + r'\2', svg)
-    svg = re.sub(r'(<marker id="a[gr]".*?fill=")[^"]*(")', r'\1' + LINE + r'\2', svg, flags=re.S)
-    # remaining source-token colours (doc title, edge labels, red emphasis text)
-    svg = svg.replace("#1F2933", INK).replace("#6B7280", INK).replace("#991B1B", INK)
-
-    # numbers / English / labels -> IBM Plex Mono (Guizang's engineered Latin type);
-    # CJK stays sans. This is the distinctive "technical" texture.
-    # …and they carry TRACKING. Wide letter-spacing on the Latin run is half of
-    # what makes this style read as engineered rather than merely sans; without
-    # it the numerals look like ordinary body text in a monospace face.
-    MONO = "'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace"
-    TRACK = 0.06                     # em, applied to Latin/numeral runs only
-    def _mono(tm):
-        tag, content = tm.group(1), tm.group(2)
-        if content.strip() and not re.search(r'[\u2E80-\u9FFF\uFF00-\uFFEF\u3000-\u303F]', content):
-            if "font-family=" in tag:
-                tag = re.sub(r'font-family="[^"]*"', f'font-family="{MONO}"', tag)
-            else:
-                tag = "<text font-family=\"" + MONO + "\"" + tag[5:]
-            fsm = re.search(r'font-size="([\d.]+)"', tag)
-            if fsm and "letter-spacing" not in tag:
-                tag += f' letter-spacing="{float(fsm.group(1)) * TRACK:.2f}"'
-        return tag + ">" + content + "</text>"
-    svg = re.sub(r'(<text\b[^>]*?)>([^<]*)</text>', _mono, svg, flags=re.S)
-
-    # any element STILL off-palette (timeline / gantt / comparison) -> blue / grey / white
-    THEME = {"#FAFAF8", "#333333", "#737373", "#BDBDBD", "#D4D4D2", "#E0E0E0", "#002FA7", "#FFFFFF"}
-    def _lum(c):
-        r, g, b = int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
-        return (0.299 * r + 0.587 * g + 0.114 * b) / 255
-    svg = re.sub(r'(<text\b[^>]*?fill=")(#[0-9A-Fa-f]{6})(")',
-                 lambda m: m.group(0) if m.group(2).upper() in THEME
-                 else m.group(1) + ("#FFFFFF" if _lum(m.group(2)) < 0.45 else INK) + m.group(3), svg)
-    svg = re.sub(r'stroke="(#[0-9A-Fa-f]{6})"',
-                 lambda m: m.group(0) if m.group(1).upper() in THEME else f'stroke="{LINE}"', svg)
-    svg = re.sub(r'fill="(#[0-9A-Fa-f]{6})"',
-                 lambda m: m.group(0) if m.group(1).upper() in THEME
-                 else (f'fill="{IKB}"' if _lum(m.group(1)) < 0.45 else 'fill="#FFFFFF"'), svg)
-
-    # reserve a TOP MARGIN (天头) for the big centred title: grow the canvas upward
-    # and slide all content down, so the title breathes instead of touching the edge.
-    sm = re.search(r'<svg[^>]*width="(\d+)"[^>]*height="(\d+)"[^>]*viewBox="0 0 \d+ (\d+)"', svg)
-    if sm:
-        Wv, Hv = int(sm.group(1)), int(sm.group(2))
-        TOP = TOKENS["tuning"]["guizang_top_margin"]
-        newH = Hv + TOP
-        svg = svg.replace(f'height="{Hv}"', f'height="{newH}"')          # svg + full-canvas rects
-        svg = svg.replace(f'viewBox="0 0 {Wv} {Hv}"', f'viewBox="0 0 {Wv} {newH}"')
-        dot_rect = f'<rect width="{Wv}" height="{newH}" fill="url(#gzdot)"/>'
-        if dot_rect in svg:
-            svg = svg.replace(dot_rect, dot_rect + f'<g transform="translate(0,{TOP})">', 1)
-        else:
-            svg = re.sub(r'(<rect width="' + str(Wv) + r'" height="' + str(newH) + r'" fill="#FAFAF8"/>)',
-                         r'\1' + f'<g transform="translate(0,{TOP})">', svg, count=1)
-        svg = svg.replace("</svg>", "</g></svg>", 1)
-    _sub_report("歸藏风")
-    return svg
+    return surface(svg, "guizang")
 
 
 def fit_title(svg):
@@ -681,10 +363,7 @@ def main(mapfile, base="final", strict=False, mono=False, theme=None,
     vm = str(m.get("visual_mode", "")).strip().lower()
     is_guizang = (theme == "guizang" or m.get("visual_mode") in ("歸藏风", "归藏风")
                   or vm in _GUIZANG_MODES or m.get("visual_mode") in _GUIZANG_LEGACY)
-    try:
-        mod._THEME = "guizang" if is_guizang else None   # renderers may adapt geometry (roomier boxes)
-    except Exception:
-        pass
+    mod._THEME = None
     try:
         validate_map(m)
         svg, w, h = mod.render(m)
@@ -721,17 +400,7 @@ def main(mapfile, base="final", strict=False, mono=False, theme=None,
         try:
             mxfile, _, _ = export_drawio.build_model(m)
             _dmode = "guizang" if is_guizang else ("baimiao" if _wants_mono(m, mono) else None)
-            _hub = None
-            if _dmode == "guizang" and m.get("edges") and m.get("nodes"):
-                _d = {n["id"]: 0 for n in m["nodes"]}
-                for _e in m["edges"]:
-                    if _e.get("from") in _d: _d[_e["from"]] += 1
-                    if _e.get("to") in _d: _d[_e["to"]] += 1
-                if _d:
-                    _hid = max(_d, key=lambda i: _d[i])
-                    _ids = [n["id"] for n in m["nodes"]]
-                    _hub = "c%d" % _ids.index(_hid)      # drawio cells are c0, c1, …
-            mxfile = export_drawio.theme_drawio(mxfile, _dmode, _hub)
+            mxfile = export_drawio.theme_drawio(mxfile, _dmode, None)
             drawio_path = base + ".drawio"
             open(drawio_path, "w", encoding="utf-8").write(mxfile)
             print(f"drawio: {drawio_path}  (editable)")

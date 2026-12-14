@@ -9,7 +9,7 @@ and sibling branches share a common "bus" line so their turns are level.
 
 Usage: python render_flow.py <semantic-map.json> <out.svg>
 """
-import sys, math, subprocess
+import sys, math, subprocess, shutil
 from collections import defaultdict
 from common import (C, FONT, FS, TITLE_FONT, TOKENS, esc, wrap, text_w, load_map,
                     arrow_marker, head_trim)
@@ -89,7 +89,10 @@ def build_dot(m):
 
 def run_dot(dot_src):
     try:
-        p = subprocess.run(["dot", "-Tplain"], input=dot_src, capture_output=True, text=True, check=True,
+        executable = shutil.which("dot")
+        if not executable:
+            raise FileNotFoundError("dot")
+        p = subprocess.run([executable, "-Tplain"], timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), input=dot_src, capture_output=True, text=True, check=True,
                            encoding="utf-8")   # graphviz 读写 UTF-8
     except FileNotFoundError:
         # 没装 graphviz 就用内置排布顶上。graphviz 在这里只算坐标，连线与画图本来就是
@@ -143,14 +146,33 @@ def rounded_poly(pts, r=2.5):
     return " ".join(d)
 
 def render(m):
-    raw, gh = run_dot(build_dot(m))
+    # Use the DAG only for positions. Draw every original link, including returns.
+    links = {n["id"]: [] for n in m["nodes"]}
+    for edge in m["edges"]:
+        links[edge["from"]].append(edge)
+    seen, stack, back = set(), set(), set()
+    def visit(node):
+        seen.add(node)
+        stack.add(node)
+        for edge in links[node]:
+            target = edge["to"]
+            if target in stack:
+                back.add(id(edge))
+            elif target not in seen:
+                visit(target)
+        stack.remove(node)
+    for node in links:
+        if node not in seen:
+            visit(node)
+    graph = dict(m, edges=[e for e in m["edges"] if id(e) not in back])
+    raw, gh = run_dot(build_dot(graph))
     inv = {v: k for k, v in _aliases(m).items()}
     nodes = {inv[a]: pos for a, pos in raw.items()}
     S = lambda v: v*72
     Y = lambda y: (gh - y)*72
     H = gh*72
     doc_title_h = 64
-    H_total = H + doc_title_h + 68
+    H_total = H + doc_title_h + 68 + (42 if back and m.get('direction') == 'LR' else 0)
     yshift = doc_title_h + 48
     # symmetric horizontal framing: measure the real content bounds and pad both
     # sides equally, so the content (and the centered title) sit in the true middle.
@@ -166,7 +188,7 @@ def render(m):
     by_id = {n["id"]: n for n in m["nodes"]}
 
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H_total:.0f}" viewBox="0 0 {W:.0f} {H_total:.0f}" font-family="{FONT}">',
-           '<defs>' + arrow_marker('ar', FC["line"], width=EW) + '</defs>',
+           '<defs>' + arrow_marker('ar', FC["line"], width=EW) + arrow_marker('mark', C["red"], width=EW) + '</defs>',
            f'<rect width="{W:.0f}" height="{H_total:.0f}" fill="{C["bg"]}"/>',
            f'<text x="{W/2:.0f}" y="44" font-size="{FS_TITLE_DOC}" font-weight="700" font-family="{TITLE_FONT}" '
            f'fill="{C["ink"]}" stroke="{C["ink"]}" stroke-width="0.3" text-anchor="middle">{esc(m["title_text"])}</text>']
@@ -193,7 +215,7 @@ def render(m):
             # LR flow: connect source RIGHT -> target LEFT; buses run vertically.
             sx, sy, ex, ey = a["right"], a["cy"], b["left"] - GAP, b["cy"]
             if b["cx"] <= a["cx"] + 1:            # back-edge -> route along the bottom channel
-                by = H_total - 20
+                by = H_total - 28
                 pts = [(a["cx"], a["bottom"]), (a["cx"], by), (b["cx"], by), (b["cx"], b["bottom"] + GAP)]
                 lx, ly = (a["cx"] + b["cx"]) / 2, by + 16
             elif abs(sy - ey) < 8:                # same row -> straight horizontal
@@ -234,10 +256,11 @@ def render(m):
                 jog = min(16, max(6, (ey - sy) * 0.28))
                 pts = [(sx, sy), (sx, ey - jog), (ex, ey - jog), (ex, ey)]
                 lx, ly = (sx + ex) / 2, ey - jog - 8
-        out.append(f'<path d="{rounded(pts)}" fill="none" stroke="{FC["line"]}" stroke-width="{EW}" marker-end="url(#ar)"/>')
+        marker, line, label = ("mark", C["red"], C["red"]) if e.get("emphasis") else ("ar", FC["line"], C["ink2"])
+        out.append(f'<path d="{rounded(pts)}" fill="none" stroke="{line}" stroke-width="{EW}" marker-end="url(#{marker})"/>')
         if e.get("label"):   # text beside/above the line — NO box, so the connector stays intact
             out.append(f'<text x="{lx:.1f}" y="{ly:.1f}" font-size="{FS_CAP}" font-weight="600" '
-                       f'fill="{C["ink2"]}" text-anchor="{lanchor}">{esc(e["label"])}</text>')
+                       f'fill="{label}" text-anchor="{lanchor}">{esc(e["label"])}</text>')
     out.append('</g>')
 
     out.append('<g data-role="nodes">')

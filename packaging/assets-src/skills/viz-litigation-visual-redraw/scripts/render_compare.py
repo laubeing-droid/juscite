@@ -44,8 +44,13 @@ def render(m):
         raise RuntimeError("comparison_table needs exactly 2 columns (A vs B); "
                            f"got {len(cols)}. For >2 options use a different layout.")
     rows = m["rows"]
-    cid = [c["id"] for c in cols]
+    cid = [c.get("id") for c in cols]
 
+    if not all(isinstance(key, str) and key.strip() for key in cid) or cid[0] == cid[1]:
+        raise RuntimeError("comparison_table: 请给两列指定不同的列 id")
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row.get("cells"), dict) or set(row["cells"]) != set(cid):
+            raise RuntimeError(f"comparison_table: 第 {i} 行必须恰好提供两列 id 对应的值")
     x_dim = MARGIN
     x_col = [MARGIN + DIM_W + DIM_GAP,
              MARGIN + DIM_W + DIM_GAP + COL_W + COL_GAP]
