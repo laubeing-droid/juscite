@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 10520 files, 974381696 bytes
+# 10520 files, 974381506 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -9733,8 +9733,8 @@ fbabf29e21f3b09505a57245f925ccbd706031959f725d3fdf0508a3eaca4cf1  packaging/asse
 7e3ce9f368fb077180ec55f8c7a056b726c7f33b4a923ce276879b4df1fdd56c  packaging/assets-src/skills/viz-timeline-master/RELAY-1-overview.md
 13cf715ff94d89f7c15aedce0a8aff69f8dbc6f900953a963651b9fb9e0ea0c7  packaging/assets-src/skills/viz-timeline-master/RELAY-2-mapping.md
 c320c67054f08fd03540d007b33ceebfc0673dcbd354667ebb1393afb6418be0  packaging/assets-src/skills/viz-timeline-master/RELAY-3-retrospective.md
-94f23b0710c6a530a6f988e4411f81a300878eef140cfa0c03a82845657b573d  packaging/assets-src/skills/viz-timeline-master/SKILL.md
-98726f5a3fc1428b4ecf0540c8e6c35e211406749ff8b845e045f7e93e9f1d2e  packaging/assets-src/skills/viz-timeline-master/SOURCE.md
+32c01625bf22df20f5928fbd1cd301ffa018c541df6b4920483bfcb12193ecdb  packaging/assets-src/skills/viz-timeline-master/SKILL.md
+28b58faadcc1b0dc1de74acb821c693a8805fe57e290280bc541bcd9841319cb  packaging/assets-src/skills/viz-timeline-master/SOURCE.md
 3e4d0de7e98734d7d28e7b0157c3ef26df5c5617a000b29229db8949bad2098b  packaging/assets-src/skills/viz-timeline-master/assets/README.md
 f3b998c21af3d03654b03b4b8a9579534218bc5429f6d0848cf85a9ca02a6633  packaging/assets-src/skills/viz-timeline-master/assets/longform/01-mathematics.png
 590e629fa6dae53ddcba16ec2e0bf0b20632cc988537bff600d698aa8c364e65  packaging/assets-src/skills/viz-timeline-master/assets/longform/01-mathematics.svg
@@ -9761,7 +9761,7 @@ f19e3e9ffa5eef7efcbfe67ec90905ea92d15e745cab9a7393abcb9ceafa7dd1  packaging/asse
 30efc0c73beea844ffc2a63985ffbcee133dcd8119451003d1bb42b924af1c85  packaging/assets-src/skills/viz-timeline-master/examples/two-sides-actors.json
 da2bffaec6a6b9ee7246599a4966e3268c72931ae9f5b876e1313c8fb283e0fe  packaging/assets-src/skills/viz-timeline-master/examples/two-sides-numbered.json
 d138a445dd9af5ea88bcf5d1b7670a11eff69fd4a85e19d66e7949e27eaad2b0  packaging/assets-src/skills/viz-timeline-master/examples/vertical-single-column.json
-8ea77d251b6bcb27b2aea8b75e059f30da152c442ac2b94dec682d3a4c35ff30  packaging/assets-src/skills/viz-timeline-master/references/front-end.md
+edaac2be40217cd53f51c258b2d546a1e9a4b5999debd6637ab3cc4bbc1f3e29  packaging/assets-src/skills/viz-timeline-master/references/front-end.md
 8b94e3edf9cf70639c724cbd2fb4b98d57a42185e523eda99baf7893fa912c1d  packaging/assets-src/skills/viz-timeline-master/references/layout-constraints.md
 5e119f13b77c5fe05769a0cdc277e80a1de44d5afe9446984a09ac62c7994ce9  packaging/assets-src/skills/viz-timeline-master/references/model-steps.md
 7bacb08f436d72daab8836ef292aa6539400396e2111340252ee2bfc039eabaf  packaging/assets-src/skills/viz-timeline-master/references/troubleshooting.md

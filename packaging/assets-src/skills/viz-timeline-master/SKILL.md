@@ -6,7 +6,7 @@ metadata:
   version: 2.2.0
   last_updated: 2026-10-26
 description: >-
-  Turn raw case materials into a faithful, court-ready case timeline (SVG + PNG +
+  Turn raw case materials into a draft case timeline for lawyer review (SVG + PNG +
   PPTX + VSDX + drawio, plus a traceability index in Word). Use this whenever the
   user hands over litigation materials — a judgment, complaint, defence, evidence
   list, contract, bank or Alipay statement, WeChat screenshots, scanned exhibits,
@@ -24,7 +24,7 @@ description: >-
 
 # 新诉讼可视化 · 时间轴大师
 
-时间轴大师，用数学，画准一张时间轴。
+模型输出均为待律师核实的候选，不是定稿。提交或打印前，请对照原件核查时间、当事人、陈述归属和材料出处，并复核所选格式的版面。
 
 ## 它替你解决的那件事
 
@@ -49,9 +49,9 @@ description: >-
 
 ## 运行与交付须知
 
-- **命令从哪里跑。** 本文件里写的 `scripts/…`、`examples/…`、`references/…` 都在**本技能目录**下（这份 SKILL.md 所在的文件夹）。
-  请在**用户的工作目录**里运行，命令写成 `python3 <本技能目录>/scripts/…`，不要先 `cd` 进本技能目录；脚本自己找得到依赖，在哪里调用都一样。
-- **产物放哪里。** 用户的材料、JSON 与产物一律放在用户的工作目录，**不要写进本技能目录**：插件更新时那里会被整个替换，用户也找不到。`pipeline.py` 把 `state.json` 与各步的中间文件写在**当前目录**，所以更要在用户的工作目录里跑。
+- **入口。** 在 Juscite 可视化页打开「材料时间轴 · 逐句核对与溯源」。该时间线作业面板调用 `viz-timeline` 作业，按已保存的材料、选择和阶段产物恢复进度。
+- **执行。** 模型保持当前 Pi，OCR 默认本地。逐页查验读图文字。仅在用户确认发送范围后，才将所选内容提交给当前模型。用户中止时停止后续步骤，恢复时先核对已经生成的文件。
+- **文件。** 本文后续脚本路径以技能目录为基准，命令用于说明各步作用。宿主在作业目录调用随包脚本，材料、中间文件和成品与技能目录分开保存。
 - **照实交付。** 脚本打印的核对清单照原样转告用户；没有真的打开看过图片，就不要说「看过了、效果没问题」。
 
 ## 为什么能画准：位置、尺寸、容量全部是算出来的
@@ -182,26 +182,13 @@ description: >-
 说明里）；其中若有付款条件、期限、质量异议、违约、担保这类限制性表述，出图时会逐条
 报给你，你确认之后才交付。
 
-## 重画那一套的优势，整套继承下来
+## 布局与导出核对
 
-时间轴大师不是从零起步的。同一个插件里的第一个模块诉讼可视化重画已经开源并冻结，
-它的四样东西这里原样继承，一个字都没重写：同一套几何（圆角、拐角、箭头、连线，
-一个数都没重新拍过）、同一套视觉（三档风格、灰阶分层、深红是唯一的重音）、同一套导出
-（五种格式的转写器，逐元素对齐）、同一套纪律（只许删不许改写，排布走不通就落档、
-不硬画）。
+时间轴沿用诉讼可视化重画模块的部分几何、配色和导出规则。文字压缩仍只许删减，不改写原句。排布失败时先尝试下一种可用布局。不同图种、字体和导出格式可能改变文字换行、卡片尺寸和连线位置。逐份检查遮挡、截断和分页，尤其要核对打印件与源材料的对应关系。
 
-所以它一上手就是成品的样子：同样的审美、同样的克制、同样能直接打印。新增的那一半是
-把材料读成事实、把排布算准，这两件重画本来不做。
+## 运行环境
 
-## 装在哪都能用
-
-这是一个标准的 `SKILL.md` 目录，没有任何产品特定的胶水代码。凡是能读 skill 指令的
-agent 都装得上：Claude Code 用两行命令从插件市场装（`/plugin marketplace add` 加
-`/plugin install`），Codex 放进 skills 目录，DeepSeek Harness 挂 `customSkillDirs`
-即可、不必构建，Cursor 与 Aider 等读的是同一份 `SKILL.md`。同一份仓库，不维护两套。
-
-两个模块都不联网、不调外部接口、不需要任何凭据，只读你给的材料，只往你指定的目录
-写文件。
+使用宿主随包技能和运行环境。模型处理取决于当前 Pi 配置。无法完成某一步时，说明缺少的能力及受影响的输出，保留已核对的材料与中间结果。
 
 ## 你要做的只有勾选
 
@@ -226,21 +213,11 @@ agent 都装得上：Claude Code 用两行命令从插件市场装（`/plugin ma
 系列，每条约束带编号，代码里执行它的那一行带同样编号的标记，守卫比对两边的编号
 集合，缺一个多一个都报错，所以文档与实现漂开会被当场抓住。
 
-零第三方依赖，纯 Python 3 标准库。
+## 运行前核对
 
-## 装完先跑一次自检
+各步骤依赖不同。读取 DOCX、识别扫描件、栅格化和导出分别需要相应的库、字体或转换工具。请以本机实际可用能力为准。某项导出不可用时，只列出已成功生成且能打开的格式。
 
-Python 3。出 PNG 需要 LibreOffice 或 poppler，读扫描件需要 poppler 的 `pdftoppm`，
-溯源索引需要 node。装完跑一次环境自检，它会逐项告诉你缺什么、缺了会退化成什么样。
-没有一项是装不上，都是少一种格式。
-
-自检脚本属于共享内核。在完整仓库里，它在同级的重画模块下：
-
-    python3 ../viz-litigation-visual-redraw/scripts/doctor.py --for timeline
-
-在 SkillHub 那种单目录分发包里，内核随包带上，直接跑：
-
-    python3 scripts/doctor.py
+上游完整仓库的自检脚本位于 `../viz-litigation-visual-redraw/scripts/doctor.py`，时间轴检查参数为 `--for timeline`。在宿主中使用面板已提供的操作，不自动安装工具或字体。
 
 完整文档、约束表与决策记录：https://github.com/MiaoQichuan/new-litigation-visualization
 
@@ -417,8 +394,7 @@ pptx 与 vsdx 是**读最终那张 SVG** 逐元素转出来的，所以「交付
 
 ## 环境
 
-Python 3，零第三方依赖（读 docx 时用 `python-docx`，出 PNG 与栅格化用 poppler /
-LibreOffice，溯源索引用 node 的 docx 库）。全部脚本在 `scripts/`，全部守卫在
+宿主使用随包 Python 3 和相关依赖。脚本在 `scripts/`，上游回归检查在
 `tests/run_checks.py`（跑一次约半分钟，两百多条判据；确切条数看它自己，**不要在这里写死数字** —— 写死就会漂）。
 **若这是 SkillHub 的分发包，`tests/` 不在其中** —— 回归套件需要若干二进制样本，那个平台不允许上传；要跑回归请取完整仓库：https://github.com/MiaoQichuan/new-litigation-visualization
 

@@ -27,3 +27,7 @@ Juscite 在 3.1.0 的 AGPL-3.0-only 原件上继续修改，保留作者署名�
 ## P09-W52 时间轴落档（2026-12-14）
 
 基于上述 AGPL-3.0-only 原件修订 scripts/workbench.py、paginate.py、export_formats.py，新增 scripts/archive_timeline.py，按同源事项、图号和 sid 生成母版、A4 页、逐格式交付与可编辑索引。沿用相邻 viz-litigation-visual-redraw 的原生图件导出函数。原 scripts/trace_index.js 保留，由插件 trace_index.cjs 与 python-docx 适配五列索引、原文摘录及定位。tests/check_anonymised.py 只在判断占位名时剥离末尾组织形式，仍返回原匹配文本。此测试脚本只扫描合成样例，不能证明实际材料匿名化。
+
+## P13-W178 · 2026-12-14
+
+在上述 3.1.0 原件基础上修订 SKILL.md 的候选核验、运行入口、依赖及跨格式版面说明，补 references/front-end.md 交互轮次头注。保留 AGPL-3.0-only、作者及 LICENSE.txt。本次未改动脚本或模型步骤。
