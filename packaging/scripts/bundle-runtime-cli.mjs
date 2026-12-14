@@ -8,7 +8,10 @@ import { dirname, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const esbuild = createRequire(new URL('../../shell-source/package.json', import.meta.url))('esbuild');
-const META_MODULES = new Set(['cli/serve-entry.js', 'host/dsh/host.js', 'knowledge/text-extractor.js', 'mcp/pkulaw-fallback-auth.js']);
+// PS01 候选构建审读登记（2026-12-14）：modules/support-diagnostics.js（P13-W32 引入，
+// e81040a4）在启动图内用 import.meta.url 构造静态模块身份 URL（CPU 采样帧命名表，
+// support-diagnostics.ts:59–66；无动态加载、无路径外泄），与既有四锚同类，准予改写。
+const META_MODULES = new Set(['cli/serve-entry.js', 'host/dsh/host.js', 'knowledge/text-extractor.js', 'mcp/pkulaw-fallback-auth.js', 'modules/support-diagnostics.js']);
 
 /** Also accepts a temporary runtimeBuild/cli input and sibling bundle outfile.
  * write:false computes the exact same bytes without refreshing an installed artifact.
