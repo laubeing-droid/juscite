@@ -1843,3 +1843,90 @@ export function createOcrQueue({runner,persist}) {
     }
   }
 }
+
+export function certificateDates(text){
+  const hits=[]
+  for(const m of text.matchAll(/长期(?:有效)?|永久有效|(?<!\d)([12]\d{3})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})(?!\d)\s*日?/g)){
+    const value=m[1]?[m[1],m[2].padStart(2,'0'),m[3].padStart(2,'0')].join('-'):'long_term'
+    if(value!=='long_term'&&(!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value))continue
+    const prev=hits.at(-1),gap=text.slice(prev?.end??0,m.index)
+    const range=prev&&prev.value!=='long_term'&&/^\s*[-—–~～至到]+\s*$/.test(gap)
+    const context=gap.slice(-18).replace(/\s/g,'')
+    const label=/有效期(?:限)?(?:至|到)?|到期日|失效日期|截止日|EXPIRY|EXPIRATION/i.test(context)
+    const hit={value,start:m.index,end:m.index+m[0].length,page:1,
+      reason:range?'区间末日':value==='long_term'?'长期字样':label?'到期标注':'日期待辨'}
+    if(range)prev.reason='区间起日'
+    hits.push(hit)
+  }
+  return {hits,rule:hits.filter(h=>['区间末日','长期字样','到期标注'].includes(h.reason))}
+}
+
+export function mountCertificateOcr(ctx,{apiRoute,json,ocr,loopback}){
+  const jobs=new Map()
+  ctx.effect(()=>()=>{for(const job of jobs.values())job.control.abort();jobs.clear()})
+  apiRoute('/materials/jobs/certificate-ocr',['POST'],async request=>{
+    try{
+      if(request.headers.get('sec-fetch-site')==='cross-site'||request.headers.has('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
+        return json({ok:false,error:'请求来源无效'},403)
+      const data=await request.json()
+      const {caseId,partyId,certType,id,materialFid,revision,version,action}=data
+      const source={caseId,partyId,certType,id,materialFid,revision,version}
+      const requestHeaders=new Headers(ctx.connection.requestHeaders?.()??{})
+      if(!requestHeaders.has('cookie')&&request.headers.has('cookie'))requestHeaders.set('cookie',request.headers.get('cookie'))
+      const read=(signal,metadataOnly=true)=>loopback('/v1/dsh/plugin-api/api/juscite-cases/party-certificates',
+        {method:'POST',requestHeaders,signal,body:{...source,action:'source',metadataOnly}})
+      const item=await read(request.signal,action!=='start')
+      const owner=createHash('sha256').update(JSON.stringify([item.owner,requestHeaders.get('cookie'),source])).digest('hex')
+      for(const [key,j] of jobs)if(Date.now()-j.started>1800000){j.control.abort();jobs.delete(key)}
+      if(action==='start'){
+        if(jobs.size>=128)return json({ok:false,error:'识别队列已满'},429)
+        const control=new AbortController(),signal=control.signal
+        const jobId=randomBytes(20).toString('hex')
+        const result={jobId,kind:'certificate-ocr',...source,status:'queued'}
+        jobs.set(jobId,{result,owner,control,started:Date.now()})
+        const run=async()=>{
+          const pages=await ocr.parse({caseId,materialId:materialFid,revision,configVersion:'certificate-'+owner},signal,s=>{
+            result.status='running'
+            return pdfPageRecognizer(Buffer.from(item.content,'base64'),{signal:s})([1],s,'local')
+          })
+          signal.throwIfAborted()
+          const text=pages.find(p=>p.page===1)?.text||''
+          const {hits,rule}=certificateDates(text)
+          const candidates={rule,model:[],modelStatus:'not_requested',verified:false}
+          if(data.confirmModel===true){
+            candidates.modelStatus='unavailable'
+            try{
+              const dates=[...new Set(hits.map(h=>h.value))]
+              if(data.model&&data.model!=='auto'&&dates.length&&dates.length<=40){
+                const gate=await loopback('/v1/juscite.airplane.gate/state',{signal,requestHeaders})
+                if(gate?.enabled===false&&(await read(signal,true)).owner===item.owner){
+                  signal.throwIfAborted()
+                  const reply=await ctx.modelText.complete({model:data.model,signal,timeoutMs:30000,toolPolicy:'none',memoryPolicy:'none',
+                    messages:[{role:'system',content:'以下为按顺序摘出的日期与长期标记，选择可能的有效期末日。仅返回列表中一个原值，不确定返回 unknown。'},
+                      {role:'user',content:JSON.stringify(dates)}]})
+                  const selected=hits.find(h=>h.value===reply.text?.trim())
+                  if(selected){candidates.model=[selected];candidates.modelStatus='candidate'}
+                  else candidates.modelStatus='unresolved'
+                }
+              }
+            }catch{signal.throwIfAborted();candidates.modelStatus='unavailable'}
+          }
+          if((await read(signal)).owner!==item.owner)throw Error('owner_changed')
+          signal.throwIfAborted()
+          Object.assign(result,{status:'done',text,location:{page:1,materialFid,revision},candidates})
+        }
+        run().catch(error=>{
+          result.status=signal.aborted?'cancelled':'failed'
+          result.error=/^(?:ocr|intake)_[a-z_]+$/.test(error.code)?error.code:'certificate_ocr_interrupted'
+        })
+        return json({ok:true,...result})
+      }
+      const job=jobs.get(data.jobId)
+      if(!job||job.owner!==owner||!['status','cancel'].includes(action))return json({ok:false,error:'任务不可用'},403)
+      if(action==='cancel'&&['running','queued'].includes(job.result.status)){
+        job.control.abort();job.result.status='cancelled'
+      }
+      return json({ok:true,...job.result})
+    }catch(error){return json({ok:false,error:'证件已变更或无权访问'},error.status||403)}
+  })
+}

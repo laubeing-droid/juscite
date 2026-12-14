@@ -957,7 +957,7 @@ def require_pdf(valid, code="PDF_INVALID_ARGUMENT"):
         raise PdfFailure(code)
 
 
-def inspect_pdf(source, passwords):
+def inspect_pdf(source, passwords, allow_empty=False):
     from pypdf import PdfReader
     from pypdf.errors import WrongPasswordError
 
@@ -978,7 +978,7 @@ def inspect_pdf(source, passwords):
             info["locked"] = True
             return reader, info
     info.update(page_count=len(reader.pages), has_toc=bool(reader.outline))
-    require_pdf(info["page_count"], "PDF_INSPECT_FAILED")
+    require_pdf(allow_empty or info["page_count"], "PDF_INSPECT_FAILED")
     return reader, info
 
 
@@ -1154,6 +1154,180 @@ def preview_png(path, page):
         return base64.b64encode(stream.getvalue()).decode("ascii")
 
 
+
+def cmd_cert_crop(sources, data, target):
+    from math import isfinite, hypot
+    from PIL import Image, ImageOps, ImageFilter
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen.canvas import Canvas
+
+    mode = data.get("mode", "direct")
+    require_pdf(mode in ("direct", "auto", "manual") and 1 <= len(sources) <= 2)
+    corners = data.get("corners")
+    bad = "PDF_CERT_CORNERS_REQUIRED"
+    if mode == "manual":
+        require_pdf(isinstance(corners, list) and len(corners) == len(sources), bad)
+    canvas = Canvas(str(target), pagesize=A4)
+    out = []
+    for i, source in enumerate(sources):
+        with Image.open(source) as raw:
+            require_pdf(raw.format in ("PNG", "JPEG", "WEBP") and raw.width * raw.height <= 24000000, "PDF_CERT_IMAGE_INVALID")
+            img = ImageOps.exif_transpose(raw).convert("RGB")
+        w, h = img.size
+        pts = []
+        if mode == "auto":
+            small = img.convert("L")
+            small.thumbnail((480, 480))
+            small = small.filter(ImageFilter.MedianFilter(5))
+            sw, sh = small.size
+            px = small.load()
+            edge = sorted(px[x, y] for x in range(sw) for y in (0, sh-1))
+            bg = edge[len(edge)//2]
+            mask = small.point(lambda v: 255 if abs(v-bg)>33 else 0).filter(ImageFilter.MinFilter(3))
+            pts0 = [(x/sw, y/sh) for k,v in enumerate(mask.tobytes()) if v for x,y in [(k%sw,k//sw)]]
+            require_pdf(len(pts0) > sw*sh*.08, bad)
+            pts = [max(pts0,key=lambda p:a*p[0]+b*p[1]) for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))]
+            require_pdf(all(.002<x<.998 and .002<y<.998 for x,y in pts),bad)
+        if mode != "direct":
+            if mode == "manual":
+                pts = corners[i]
+            require_pdf(isinstance(pts, list) and len(pts)==4 and all(isinstance(p,(tuple,list)) and len(p)==2 and
+                        all(type(z) in (int,float) and 0<=z<=1 and isfinite(z) for z in p) for p in pts), bad)
+            for j in range(4):
+                (x,y),(a,b),(c,d) = pts[j-2],pts[j-1],pts[j]
+                require_pdf((a-x)*(d-y)-(b-y)*(c-x)>.018,bad)
+            require_pdf(pts[0][0]+pts[3][0]<pts[1][0]+pts[2][0] and pts[0][1]+pts[1][1]<pts[2][1]+pts[3][1], bad)
+            (x,y),(a,b),(c,d),(e,f) = [(u*w,v*h) for u,v in pts]
+            width = round(max(hypot(a-x,b-y),hypot(c-e,d-f)))
+            height = round(max(hypot(e-x,f-y),hypot(c-a,d-b)))
+            require_pdf(min(width,height)>4 and width*height<=24000000,bad)
+            det = (a-c)*(f-d)-(e-c)*(b-d)
+            g = ((x-a+c-e)*(f-d)-(y-b+d-f)*(e-c))/det
+            k = ((y-b+d-f)*(a-c)-(x-a+c-e)*(b-d))/det
+            coeff = ((a*(1+g)-x)/width,(e*(1+k)-x)/height,x,
+                     (b*(1+g)-y)/width,(f*(1+k)-y)/height,y,g/width,k/height)
+            img = img.transform((width,height),Image.Transform.PERSPECTIVE,coeff,Image.Resampling.BICUBIC)
+        img.thumbnail((2000,2000))
+        slot = (A4[1]-72)/len(sources)
+        scale = min((A4[0]-72)/img.width,(slot-24)/img.height)
+        dw, dh = img.width*scale, img.height*scale
+        canvas.drawImage(ImageReader(img),(A4[0]-dw)/2,A4[1]-36-i*slot-(slot+dh)/2,dw,dh)
+        out.append({"mode":mode,"corners":pts,"size":list(img.size)})
+    canvas.showPage()
+    canvas.save()
+    return out
+
+
+def cmd_merge_supplement(sources, data, target):
+    from pypdf import PdfReader, PdfWriter
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    from reportlab.pdfgen.canvas import Canvas
+
+    titles = data.get("names", [p.name for p in sources])
+    ids = data.get("sourceIds", list(range(1, len(sources) + 1)))
+    require_pdf(isinstance(titles, list) and isinstance(ids, list)
+                and len(titles) == len(ids) == len(sources))
+    documents, records, total = [], [], 0
+    signed = False
+    for source, title, fid in zip(sources, titles, ids):
+        require_pdf(isinstance(title, str) and title.strip() and len(title) <= 4096)
+        require_pdf(isinstance(fid, (str, int)) and str(fid))
+        try:
+            doc, facts = inspect_pdf(source, data.get("passwords", []), allow_empty=True)
+            require_pdf(not facts["locked"], "PASSWORD_REQUIRED")
+            if "/Perms" in doc.root_object or any(r["signed"] for r, *_ in widgets(doc)):
+                require_pdf(data.get("confirmSignature") is True, "PDF_SIGNATURE_CONFIRM_REQUIRED")
+                signed = True
+            n = facts["page_count"]
+            documents.append(doc)
+            records.append(dict(sourceId=fid, title=" ".join(title.split()), sha256=facts["sha256"],
+                                pages=n, batesStart=total+1, batesEnd=total+n))
+            total += n
+        except PdfFailure:
+            raise
+        except Exception as exc:
+            raise PdfFailure("PDF_SOURCE_INVALID") from exc
+    require_pdf(total > 0, "EMPTY_PDF")
+    require_pdf(all(row["pages"] for row in records), "PDF_EMPTY_ITEM")
+
+    # Reserve the page column before wrapping titles. Its width never depends
+    # on the offset, so the height of the directory is known before printing.
+    width, height = A4
+    font, bold, _ = register_reportlab_songti()
+    layout = [[]]
+    for row in records:
+        lines, text, used = [], "", 0
+        for ch in row["title"]:
+            advance = stringWidth(ch, font, 11)
+            if used + advance > width - 210:
+                lines.append(text)
+                text, used = "", 0
+            text += ch
+            used += advance
+        lines.append(text)
+        for i, line in enumerate(lines):
+            if len(layout[-1]) == 33:
+                layout.append([])
+            layout[-1].append((row if not i else None, line))
+    if data.get("includeToc") is False:
+        layout = []
+    offset = len(layout)
+    for row in records:
+        row.update(start=offset+row["batesStart"], end=offset+row["batesEnd"])
+    stream = io.BytesIO()
+    canvas = Canvas(stream, pagesize=A4)
+    for number, lines in enumerate(layout, 1):
+        canvas.setFont(bold, 17)
+        canvas.drawCentredString(width/2, height-60, "补充卷目录")
+        canvas.setFont(font, 11)
+        for pos, (row, line) in enumerate(lines):
+            y = height - 100 - pos*21
+            canvas.drawString(54, y, line)
+            if row:
+                label = f'{row["start"]}–{row["end"]}'
+                require_pdf(stringWidth(label, font, 11) < 90, "PDF_RANGE_INVALID")
+                canvas.drawRightString(width-54, y, label)
+        canvas.drawCentredString(width/2, 36, f"{number} / {offset}")
+        canvas.showPage()
+    canvas.save()
+
+    writer = PdfWriter()
+    if offset:
+        writer.append(PdfReader(stream), import_outline=False)
+    page_map = []
+    for row, doc in zip(records, documents):
+        for i, page in enumerate(doc.pages):
+            writer.add_page(page)
+            page_map.append(dict(sourceId=row["sourceId"], sourcePage=i+1,
+                                 page=row["start"]+i, bates=row["batesStart"]+i))
+        writer.add_outline_item(row["title"], row["start"]-1)
+    writer.write(target)
+    check = PdfReader(target)
+    require_pdf([check.get_destination_page_number(mark)+1 for mark in check.outline] ==
+                [row["start"] for row in records], "PDF_VERIFY_FAILED")
+    return dict(tocPages=offset, entries=records, pageMap=page_map, signed=signed), total+offset
+
+
+def supplement_spec(args, data):
+    spec = Path(args.spec).resolve(strict=True)
+    require_pdf(not args.input and not args.output and spec.stat().st_size <= 1024*1024)
+    manifest = json.loads(spec.read_text(encoding="utf-8-sig"))
+    files = manifest["files"]
+    require_pdf(isinstance(files, list) and 1 <= len(files) <= 100)
+    def local(name):
+        require_pdf(isinstance(name, str) and name and not Path(name).anchor and ":" not in name)
+        path = (spec.parent / name).resolve()
+        require_pdf(path.is_relative_to(spec.parent), "PDF_PATH_INVALID")
+        return path
+    args.input = [local(item["path"]) for item in files]
+    require_pdf(all(path.is_file() for path in args.input) and sum(path.stat().st_size for path in args.input)<=64*1024*1024)
+    args.output = local(manifest["output"])
+    data.update(names=[item.get("name", path.name) for item,path in zip(files,args.input)],
+                sourceIds=[item["id"] for item in files])
+
+
 def process_pdf(args, data):
     from pypdf import PdfWriter
     op = args.command
@@ -1161,11 +1335,11 @@ def process_pdf(args, data):
     output = Path(args.output) if args.output else None
     passwords = data.get("passwords", [])
     require_pdf(isinstance(passwords,list) and all(isinstance(p,str) for p in passwords))
-    require_pdf(len(sources)==1 or op in ("merge","images-to-pdf"))
+    require_pdf(len(sources)==1 or op in ("merge","images-to-pdf","cert-crop","merge-supplement"))
     if output:
         require_pdf(not output.exists() and output.parent.is_dir(), "PDF_DECRYPT_FAILED" if op=="decrypt" else "PDF_OUTPUT_INVALID")
     info, checks = {}, []
-    if op != "images-to-pdf":
+    if op not in ("images-to-pdf","cert-crop","merge-supplement"):
         doc, info = inspect_pdf(sources[0], passwords)
         if info["locked"]:
             if op == "inspect":
@@ -1183,7 +1357,12 @@ def process_pdf(args, data):
     require_pdf(output)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         target = Path(folder) / "derived.pdf"
-        if op == "images-to-pdf":
+        if op == "cert-crop":
+            info["images"] = cmd_cert_crop(sources, data, target)
+            expected = 1
+        elif op == "merge-supplement":
+            info, expected = cmd_merge_supplement(sources, data, target)
+        elif op == "images-to-pdf":
             info["images"] = images_to_pdf(sources, data, target)
             expected = len(sources)
         else:
@@ -1273,7 +1452,10 @@ def cmd_pdf(args):
     logging.disable(logging.CRITICAL)
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        data = json.loads(sys.stdin.buffer.read() or b"{}")
+        data = {} if sys.stdin.isatty() else json.loads(sys.stdin.buffer.read() or b"{}")
+        if getattr(args, "spec", None):
+            supplement_spec(args, data)
+        require_pdf(args.input)
         emit(dict(ok=True, **process_pdf(args,data)))
     except ImportError:
         code = "PDF_ENGINE_UNAVAILABLE"
@@ -1308,9 +1490,11 @@ def main() -> None:
     refresh.add_argument("--input", required=True)
     refresh.add_argument("--output", required=True)
     refresh.set_defaults(func=cmd_refresh_toc)
-    for operation in ("inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress"):
+    for operation in ("inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress","merge-supplement","cert-crop"):
         pdf = sub.add_parser(operation)
-        pdf.add_argument("--input", action="append", required=True)
+        pdf.add_argument("--input", action="append", required=operation!="merge-supplement")
+        if operation == "merge-supplement":
+            pdf.add_argument("--spec")
         pdf.add_argument("--output")
         pdf.set_defaults(func=cmd_pdf)
     args = parser.parse_args()

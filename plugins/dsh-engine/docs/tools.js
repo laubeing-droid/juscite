@@ -56,7 +56,7 @@ const OPERATIONS = {
     'legal-opinion', 'case-ref-filing', 'format-audit', 'format-normalize', 'word-to-markdown']),
   // P01-W12：pdf 白名单加 native-export（PDF/A-2b/tagged 本机 LibreOffice 真分支）。
   // P02-W07：refresh-toc（U0343 目录刷新副本，源 DOCX 不动；UNO 通道）。
-  pdf: new Set(['inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc']),
+  pdf: new Set(['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','from-docx', 'native-export', 'refresh-toc']),
   xlsx: new Set(['inspect', 'from-json', 'replace']),
   pptx: new Set(['inspect', 'replace']),
   reference: new Set(['inspect', 'apply']),
@@ -1427,7 +1427,7 @@ export function registerDocTools(ctx,pdfTools) {
         type: 'string',
         required: true,
         description: 'Operation must match kind. For new Word documents use docx/from-markdown; legacy/convert is only for old .doc/.xls/.ppt files.',
-        enum: ['images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
+        enum: ['merge-supplement','cert-crop','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress','inspect', 'normalize', 'page', 'replace', 'from-markdown', 'from-docx', 'native-export', 'refresh-toc', 'template-fill', 'from-json', 'apply', 'profiles', 'convert'],
       },
       content: { type: 'string', description: 'Complete final inline Markdown for docx/from-markdown. Never use a preview, ellipsis, cache-hygiene/history marker, omitted/truncated note, or placeholder.' },
       outputPath: { type: 'string', description: 'Destination .docx path for inline document creation. Relative paths resolve inside the thread workspace.' },

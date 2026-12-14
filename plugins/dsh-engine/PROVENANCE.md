@@ -4036,3 +4036,17 @@ Juscite 在既有 packages/engine/lib/batch.mjs、python/lcc_bridge.py 接入 PD
 ## P06-W09 问卷列表与本地分类
 
 docassemble 1.10.18，Jonathan Pyle，MIT。根许可原文同 cases/upstream/docassemble/LICENSE.txt。采用 W11 随包 docassemble_base/docassemble/base/util.py 的 DAList._reorder 与原问卷求值，列表投影适配 text_of_table、DALazyTableTemplate、item_actions 的行与动作语义，改用原列表稳定身份。问卷新增 questionnaire-tools.js、client/questionnaire-tools.js。docassemble_webapp/docassemble/webapp/ml/machinelearning.py 转入 cases/upstream/docassemble/machinelearning.py，依主审改口保留 Pattern 余弦 KNN、LIBSVM、随机森林和结构化特征处理，将 Flask、SQLAlchemy 与跨线程模型替换为会话内版本化 JSON 及隔离子进程。按确认集全量重建，中文相邻字对补充，按模型类别顺序还原分数。训练仅辅助选值，不能证明事实或法律结论。依赖、原件与适配见 packaging/assets-src/interview-runtime/SOURCE.md。
+
+## P01-W50 · A0248、A0252 证据清单与卷内目录
+
+- 对照 20261206 element-templates element-templatesHybridSystem 的 evidence/api/evidence_api.py、models/evidence.py、services/core/page_range_calculator.py 及 services/mutation/evidence_item_write_service.py 的六清单、版本与连续编号要求。实读 LICENSE，MIT 正文后附额外限制。desktop-helpers阅卷 261205-v1.1.13 的 electron/bridge/pdf.cjs 及 sidecars/pdf-worker/pdf_worker.py 仅作目录跨页偏移和选序行为对照，未见复制授权。两者均未复制源码或资产。
+- 本地独立实现。cases/evidence-workbench.js 沿现有同库及 EvidenceStore 引用，原件按案件、ID 与内容版本读取。docs/pdf-tools.js、document_skill_execute 与 pdf-bridge.mjs 复用同一工件通道，DOCX 走 P02-W07 隔离转换。pdf_worker.py 用随包 pypdf、ReportLab 和 Noto Serif SC，预留页码栏，按真实字宽一次排定目录行数，再印最终范围并复开核对书签。对照 https://github.com/py-pdf/pypdf/blob/main/docs/user/merging-pdfs.md 。未增加新依赖。
+
+### P01-W50 · A0357 客户证件
+
+来源线索为 20261206_克隆/element-templatesHybridSystem（backend/pyproject.toml 标记 26.52.11）的 backend/apps/client/README.md、models/identity_doc.py、services 证件识别与期限管理相关文件。该副本 LICENSE 署名 Copyright (c) 2026 HuangSong，MIT 正文之后另列自 2026-11-29 起适用且冲突时优先的限制，不按纯 MIT 处理，未复制源码、图像或第三方资产。预查 github.com/juanpcomella/document_scanner 的四角几何思路，未取代码。独立实现自然人五类、法人或组织两类、显式长期与有效期确认、历史文件主体绑定。仅材料输入明确标注或人工确认决定期限，不把 2090 年以后当作长期，不判定法律效力。
+
+在现有 pdf_worker.py 的 process_pdf/cmd_pdf 内，以随包 Pillow、ReportLab、pypdf 做单页 A4 图片合页、透视与重开核验，未引入 OpenCV 或其他依赖。cases/parties.js、client/party-certificates.js 新建登记表与界面，workspace/material-jobs.js 复用 OCR 队列和 pdfPageRecognizer，显式确认后才可向选定模型提交提取日期列表。OCR 与模型候选均未核定，不能确认个人身份或证件真实有效。
+
+### P01-W50 · K0048 文件夹批量导入
+沿本仓 cases/registry.js 的 scanImportFolder、importPlan、commitImport、材料复制及原 /import* 通道和 cases/client/cases-client-source.js 的 AnalysisTools 改造。K0048 卡旧版 main.js:177110–177210 只作差异线索，未移入第三方代码。对照 Node.js 文件系统 API 的 readdir、lstat、realpath 与排他创建语义，未引入新依赖、授权声明或材料库。原件仍入本案 evidence/，解析状态 deferred。

@@ -49,6 +49,8 @@
     "mail-transport.js",
     "mail-worker.py",
     "couriers.js",
+    "evidence-workbench.js",
+    "parties.js",
     "intake.js",
     "intake-requests.js",
     "intake-agent.js",

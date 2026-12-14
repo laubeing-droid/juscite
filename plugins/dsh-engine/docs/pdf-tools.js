@@ -1,5 +1,7 @@
 import {dirname,basename,join,resolve,relative,isAbsolute,sep} from 'node:path'
-import {existsSync,mkdirSync,writeFileSync,readFileSync,realpathSync,lstatSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {convertDocxToPdf} from './docx-pdf.js'
+import {mkdtempSync,existsSync,mkdirSync,writeFileSync,readFileSync,realpathSync,lstatSync,rmSync} from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 
@@ -20,8 +22,8 @@ async function pdfRunner(){
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const check=(ok,code='PDF_INVALID_ARGUMENT')=>{if(!ok)throw Object.assign(new Error(code),{code})}
-const operations=['inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress']
-const pdfCode=e=>/^(?:PDF_[A-Z_]+|PASSWORD_REQUIRED|IMAGE_[A-Z_]+|no_fillable_form)$/.test(e.code)?e.code:'PDF_PROCESS_FAILED'
+const operations=['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress']
+const pdfCode=e=>/^(?:PDF_[A-Z_]+|EMPTY_PDF|PASSWORD_REQUIRED|IMAGE_[A-Z_]+|no_fillable_form)$/.test(e.code)?e.code:'PDF_PROCESS_FAILED'
 
 export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest}){
   const pending=new Map(),grants=new Map(),reviews=new Map()
@@ -74,7 +76,7 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
     const {files,options={}}=input
     check(Array.isArray(files)&&files.length>=1&&files.length<=100)
     check(!('passwords' in options)&&!('password' in options),'PDF_PASSWORD_UI_ONLY')
-    const caseId=files.find(f=>f.materialId)?.caseId
+    const caseId=input.scopeCaseId||files.find(f=>f.materialId)?.caseId
     check(files.every(f=>!f.materialId||f.caseId===caseId))
     // Consume the thread's one-use allowance before checking live scope and bytes.
     // A stale version, denied access, or changed binding cannot resurrect the allowance.
@@ -101,7 +103,28 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
       check(prior?.overlay===overlay&&options.boxes?.length&&options.boxes.every(box=>box.page===options.page),'PDF_PREVIEW_REQUIRED')
     }
     const run=await pdfRunner()
-    const {info,bytes}=await run(operation,inputs,{...options,passwords},signal)
+    let pages=inputs
+    if(operation==='merge-supplement'||operation==='inspect'&&options.evidence){
+      pages=[]
+      for(const file of inputs){
+        signal.throwIfAborted()
+        let bytes=file.bytes
+        if(/\.(png|jpe?g|webp|tiff?|bmp)$/i.test(file.name)){
+          bytes=(await run('images-to-pdf',[file],{},signal)).bytes
+        }else if(/\.docx$/i.test(file.name)){
+          const dir=mkdtempSync(join(tmpdir(),'case-volume-'))
+          try{
+            const input=join(dir,'source.docx'),output=join(dir,'result.pdf')
+            writeFileSync(input,bytes,{flag:'wx',mode:0o600})
+            const result=await convertDocxToPdf({input,output,signal})
+            check(result.status==='ok','PDF_DOCX_FAILED')
+            bytes=readFileSync(output)
+          }finally{rmSync(dir,{recursive:true,force:true})}
+        }
+        pages.push({name:file.name,bytes})
+      }
+    }
+    const {info,bytes}=await run(operation,pages,{...options,passwords},signal)
     if(exec)check(JSON.stringify(await threadScope(exec.threadId,headers,signal))===JSON.stringify(thread),'PDF_ACCESS_DENIED')
     check(actor===await authorize(headers,signal,thread?.caseId||caseId),'PDF_ACCESS_DENIED')
     for(const [i,f] of files.entries())if(workspace||f.materialId)check(digest(source(f,actor,workspace).bytes)===revision[i],'PDF_SOURCE_CHANGED')
@@ -140,7 +163,7 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
       }
     }
     const name='PDF-'+fid+'.pdf',output=join(dir,name)
-    const receipt={fid,derivedFrom,name,resultRevision:info.resultRevision,operation}
+    const receipt={fid,derivedFrom,name,resultRevision:info.resultRevision,operation,...(input.scopeCaseId?{scopeCaseId:caseId}:{})}
     writeFileSync(output,bytes,{flag:'wx',mode:0o600})
     try{
       if(!workspace)writeFileSync(join(dir,fid+'.json'),JSON.stringify(receipt),{flag:'wx'})
@@ -157,6 +180,24 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
       const actor=await authorize(headers,request.signal)
       check(/^[a-zA-Z0-9_-]{8,96}$/.test(input.requestId||''))
       key=actor+':'+input.requestId
+      if(input.readFid!==undefined&&['cert-crop','merge-supplement'].includes(action)){
+        const fid=input.readFid
+        check(typeof fid==='string'&&/^[0-9a-f-]{36}$/.test(fid),'PDF_SOURCE_CHANGED')
+        const dir=join(exportsDir,'pdf-tools',digest(actor))
+        const receiptFile=join(dir,fid+'.json'),file=join(dir,'PDF-'+fid+'.pdf')
+        for(const path of [exportsDir,dirname(dir),dir,receiptFile,file]){
+          check(existsSync(path)&&!lstatSync(path).isSymbolicLink(),'PDF_SOURCE_CHANGED')
+        }
+        const receipt=JSON.parse(readFileSync(receiptFile,'utf8'))
+        check(receipt.fid===fid&&receipt.operation===action&&receipt.name===basename(file),'PDF_SOURCE_CHANGED')
+        if(receipt.scopeCaseId){
+          check(receipt.scopeCaseId===input.scopeCaseId,'PDF_ACCESS_DENIED')
+          check(actor===await authorize(headers,request.signal,receipt.scopeCaseId),'PDF_ACCESS_DENIED')
+        }
+        const bytes=readFileSync(file)
+        check(digest(bytes)===receipt.resultRevision,'PDF_SOURCE_CHANGED')
+        return json({...receipt,ok:true,content:bytes.toString('base64')})
+      }
       if(action==='cancel'){
         if(input.revoke===true){
           for(const [id,entry] of grants)if(entry.owner===actor&&entry.requestId===input.requestId)grants.delete(id)

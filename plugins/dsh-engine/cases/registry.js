@@ -64,9 +64,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import {
-  copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  lstatSync, openSync, closeSync, unlinkSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
-import { basename, dirname, isAbsolute, join, parse as parsePath, resolve } from 'node:path'
+import { basename, dirname, relative, sep, isAbsolute, join, parse as parsePath, resolve } from 'node:path'
 import { createCaseAccess } from './access.js'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -691,9 +691,12 @@ function resolveImportSource(raw) {
   if (!value) throw new NamedApiError('validation_error', '缺少文件夹路径（folderPath 必填）')
   if (!isAbsolute(value)) throw new NamedApiError('validation_error', '材料来源必须是绝对路径')
   const resolved = resolve(value)
+  if (process.platform==='win32'&&(!/^[a-z]:[\\/]/i.test(value)||resolved.startsWith('\\\\')))throw new NamedApiError('validation_error','只接受本机盘符目录')
   if (resolved === parsePath(resolved).root) throw new NamedApiError('validation_error', '材料来源不能选择盘符根目录')
   let isDir = false
-  try { isDir = statSync(resolved).isDirectory() } catch { isDir = false }
+  try { isDir = statSync(resolved).isDirectory() } catch (error) {
+    if(['EACCES','EPERM'].includes(error.code))throw new NamedApiError('forbidden','无权访问所选目录，文件数量未知',403)
+  }
   if (!isDir) throw new NamedApiError('validation_error', `材料来源文件夹不存在: ${resolved}`)
   return resolved
 }
@@ -720,48 +723,54 @@ function resolveContractSource(raw) {
   return resolved
 }
 
-/** 原 scanImportFolder 字节级同款：深度 2、点文件跳过、skipDirs、扩展白名单、
- * 20MB 上限（具名 warning）、100 文件上限（截断具名 warning）、重名 _N 展开。 */
-function scanImportFolder(root, warnings, opts = {}) {
-  const skip = new Set(opts.skipDirs ?? [])
-  const used = new Set()
-  let truncated = false
-  const walk = (dir, depth) => {
-    const out = []
-    let entries
-    try {
-      entries = readdirSync(dir, { withFileTypes: true })
-    } catch {
-      warnings.push(`目录无法读取，已跳过: ${basename(dir)}`)
-      return out
+// Import only root + first subdirectory. Count deeper and hidden names without reading content.
+const changedFolder=()=>new NamedApiError('conflict','目录内容或案件已变化，请重新预览。已入案的原件保留。',409)
+const hashImport=bytes=>createHash('sha256').update(bytes).digest('hex')
+function importRows(items) {
+  const skipped=items.filter(r=>r.status==='skipped'),failed=items.filter(r=>r.status==='failed')
+  const remaining=skipped.filter(r=>r.reason==='batch_limit').length
+  const unknown=failed.filter(r=>r.unknown).length
+  const warnings=[]
+  if(remaining)warnings.push('文件数超过 '+IMPORT_MAX_FILES+' 个，本批最多导入 100 个，另有 '+remaining+' 个待续批')
+  for(const r of items)if(r.reason==='oversize')warnings.push('「'+r.path+'」超过 20MB（20 MiB），已跳过')
+  if(failed.length)warnings.push('有 '+failed.length+' 项失败，其中 '+unknown+' 处无法枚举，内部数量未知')
+  return {items,total:items.length,skipped,failed,remaining,unknown,warnings}
+}
+function scanImportFolder(root,skipDirs) {
+  const items=[],skip=new Set(skipDirs),stack=[{dir:root,depth:1}]
+  const failure=(path,error,unknown)=>items.push({path,status:'failed',reason:unknown?'unlisted':'unreadable',error:error.code||error.message,unknown})
+  while(stack.length){
+    const {dir,depth,reason}=stack.pop()
+    let names
+    try{
+      if(lstatSync(dir).isSymbolicLink()||realpathSync(dir)!==dir)throw changedFolder()
+      names=readdirSync(dir).sort()
+    }catch(e){failure(relative(root,dir)||'.',e,true);continue}
+    for(const name of names){
+      const src=join(dir,name),path=relative(root,src)
+      const ignored=reason||(name.startsWith('.')?'hidden':depth>=3?'depth':null)
+      const ignore=why=>items.push({path,status:'skipped',reason:why,depth})
+      let unknown=true
+      try{
+        const stat=lstatSync(src)
+        unknown=stat.isDirectory()
+        if(stat.isSymbolicLink()){ignore('link');continue}
+        if(stat.isDirectory()){
+          if(realpathSync(src)!==src){ignore('link');continue}
+          stack.push({dir:src,depth:depth+1,reason:ignored||(skip.has(name)?'reserved':null)})
+          continue
+        }
+        if(ignored){ignore(ignored);continue}
+        if(!stat.isFile()||!PARSEABLE_EXTS.includes((name.split('.').pop()??'').toLowerCase())){ignore('unsupported');continue}
+        if(stat.size>IMPORT_MAX_FILE_BYTES){ignore('oversize');continue}
+        if(realpathSync(src)!==src){ignore('link');continue}
+        const bytes=readFileSync(src)
+        if(bytes.length>IMPORT_MAX_FILE_BYTES){ignore('oversize');continue}
+        items.push({path,depth,bytes:bytes.length,hash:hashImport(bytes)})
+      }catch(e){failure(path,e,unknown)}
     }
-    for (const ent of entries) {
-      if (used.size >= IMPORT_MAX_FILES) { truncated = true; break }
-      if (ent.name.startsWith('.')) continue
-      if (ent.isDirectory() && skip.has(ent.name)) continue
-      const fp = join(dir, ent.name)
-      if (ent.isDirectory()) {
-        if (depth < 2) out.push(...walk(fp, depth + 1))
-        continue
-      }
-      const ext = (ent.name.split('.').pop() ?? '').toLowerCase()
-      if (!PARSEABLE_EXTS.includes(ext)) continue
-      let size = 0
-      try { size = statSync(fp).size } catch { continue }
-      if (size > IMPORT_MAX_FILE_BYTES) {
-        warnings.push(`「${ent.name}」超过 20MB，已跳过`)
-        continue
-      }
-      let name = ent.name
-      for (let n = 2; used.has(name); n++) name = ent.name.replace(/(\.[^.]+)?$/, `_${n}$1`)
-      used.add(name)
-      out.push({ src: fp, name })
-    }
-    return out
   }
-  const all = walk(root, 1)
-  if (truncated) warnings.push(`文件数超过 ${IMPORT_MAX_FILES} 个，仅导入前 ${IMPORT_MAX_FILES} 个`)
-  return all
+  return items
 }
 
 /** 路径守卫（原 pathGuard.assertSafeCaseId 同语义）。 */
@@ -895,6 +904,7 @@ export class CasesRegistryStore {
     if(!stageColumns.has('position'))this.db.exec('ALTER TABLE case_stage_events ADD COLUMN position INTEGER NOT NULL DEFAULT 0')
     if(!stageColumns.has('template_key'))this.db.exec("ALTER TABLE case_stage_events ADD COLUMN template_key TEXT NOT NULL DEFAULT ''")
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS case_stage_template_unique ON case_stage_events(case_id,template_key) WHERE template_key<>''")
+    this.db.exec('CREATE TABLE IF NOT EXISTS case_import_batches(token TEXT PRIMARY KEY,actor TEXT,source TEXT,mode TEXT,case_id TEXT,digest TEXT,previous TEXT,saved TEXT,response TEXT); CREATE INDEX IF NOT EXISTS case_import_source ON case_import_batches(actor,source,mode)')
     this.caseRoot = caseRoot ?? null
   }
 
@@ -1535,103 +1545,130 @@ export class CasesRegistryStore {
 
   // ---- B4 后续·目录导入 4 通道 ----
 
-  /** #14 scanImportFolder：只读扫描，不落库不动源目录。 */
-  importPlan(folderPath) {
-    const source=realpathSync(resolveImportSource(folderPath)),warnings=[]
-    const files=scanImportFolder(source,warnings,{skipDirs:CASE_DIR_SUBDIRS})
-    const hash=createHash('sha256').update(source)
-    for(const file of files){
-      if(realpathSync(file.src)!==file.src)throw new NamedApiError('conflict','材料路径含链接，请选择真实文件',409)
-      const bytes=readFileSync(file.src)
-      hash.update(JSON.stringify([file.src,file.name,bytes.length])).update(bytes)
+  // A cursor is always resolved from this registry. Caller-supplied offsets, filenames and identities are never authoritative.
+  folderPlan(folderPath,{caseId,previousToken}={},mode='create'){
+    if(this.access?.team)throw new NamedApiError('forbidden','团队连接不能导入服务器目录',403)
+    const path=resolveImportSource(folderPath),source=realpathSync(path)
+    if(source!==path||lstatSync(path).isSymbolicLink())throw new NamedApiError('validation_error','请选择真实目录，不能使用目录链接')
+    if(!this.caseRoot)throw new NamedApiError('internal_error','未配置案件目录',500)
+    const diff=relative(source,resolve(this.caseRoot))
+    if(!diff||!isAbsolute(diff)&&diff!=='..'&&!diff.startsWith('..'+sep))throw new NamedApiError('validation_error','导入源不得包含案件存储目录')
+    const actor=this.access?.state()?.actor?.principalId||'local'
+    const last=this.db.prepare('SELECT * FROM case_import_batches WHERE actor=? AND source=? AND mode=? ORDER BY rowid DESC LIMIT 1').get(actor,source,mode)
+    if(caseId&&caseId!==last?.case_id||previousToken&&previousToken!==last?.token)throw changedFolder()
+    if(last&&(!this.get(last.case_id)||!this.db.prepare("SELECT 1 FROM cases WHERE id=? AND deleted_at=''").get(last.case_id)))throw changedFolder()
+    const dest=last&&join(this.caseDir(last.case_id),'evidence')
+    if(dest&&(!existsSync(dest)||realpathSync(dest)!==dest||lstatSync(dest).isSymbolicLink()))throw changedFolder()
+    const old=new Map(last?JSON.parse(last.saved).map(r=>[r.path,r]):[])
+    const used=new Set(dest?readdirSync(dest).map(s=>s.toLowerCase()):[])
+    const rows=scanImportFolder(source,mode==='create'?CASE_DIR_SUBDIRS:[])
+    const digest=hashImport(JSON.stringify([actor,source,mode,rows]))
+    const names=[]
+    for(const r of rows){
+      if(r.status)continue
+      const prior=old.get(r.path)
+      if(prior?.hash===r.hash){
+        const file=join(dest,prior.name)
+        r.name=prior.name
+        try{
+          const meta=lstatSync(file)
+          if(!meta.isFile()||meta.size!==r.bytes||realpathSync(file)!==file||hashImport(readFileSync(file))!==r.hash)throw changedFolder()
+          r.status='skipped';r.reason='already_imported'
+        }catch(e){r.status='failed';r.reason='target_changed';r.error=e.code||e.message}
+        continue
+      }
+      if(prior)r.updated=true
+      if(names.length>=IMPORT_MAX_FILES){r.status='skipped';r.reason='batch_limit';continue}
+      const base=basename(r.path)
+      let name=base
+      for(let n=2;used.has(name.toLowerCase());n++)name=base.replace(/(\.[^.]+)?$/,'_'+n+'$1')
+      used.add(name.toLowerCase());names.push(name)
+      r.status='accepted';r.name=name
     }
-    const planToken=hash.update(JSON.stringify(warnings)).digest('hex')
-    return {ok:true,planToken,folderPath:source,count:files.length,names:files.map(f=>f.name),warnings,action:'create-case-from-folder'}
+    const planToken=hashImport(JSON.stringify([digest,last?.token,rows]))
+    const plan={ok:true,planToken,folderPath:source,count:names.length,names,...importRows(rows),action:last?'continue-case-folder':'create-case-from-folder',
+      ...(last?{caseId:last.case_id,previousToken:last.token}:{})}
+    return {plan,digest,actor,old}
   }
 
-  commitImport({folderPath,planToken,owner}) {
-    const plan=this.importPlan(folderPath)
-    if(planToken!==plan.planToken)throw new NamedApiError('conflict','目录内容已变化，请重新生成导入计划',409)
-    const id='case_'+randomUUID(),dir=this.caseDir(id)
-    if(!dir||existsSync(dir))throw new NamedApiError('conflict','没有可用的案件文件区',409)
+  importPlan(folderPath,opts){return this.folderPlan(folderPath,opts).plan}
+
+  commitImport(input,mode='create',audit) {
+    const {folderPath,planToken,owner,caseId,previousToken}=input
+    // Look up exact retries first. Rescanning against the new cursor would incorrectly treat an acknowledged batch as a new one.
+    const prior=this.db.prepare('SELECT * FROM case_import_batches WHERE token=? AND mode=?').get(planToken||'',mode)
+    const {plan,actor,digest,old}=this.folderPlan(folderPath,prior?{}:input,mode)
+    if(prior){
+      if(plan.failed.some(r=>r.reason==='target_changed')||prior.actor!==actor||prior.digest!==digest||prior.case_id!==plan.caseId||caseId&&caseId!==prior.case_id||previousToken&&previousToken!==prior.previous)throw changedFolder()
+      return {...JSON.parse(prior.response),alreadyCommitted:true}
+    }
+    if(planToken!==plan.planToken)throw changedFolder()
+    const id=plan.caseId||'case_'+randomUUID(),dir=this.caseDir(id)
+    if(!dir||!plan.caseId&&existsSync(dir))throw changedFolder()
+    const created=[],files=[]
     this.db.exec('BEGIN IMMEDIATE')
     try{
-      const prior=this.db.prepare("SELECT payload_json FROM audit_events WHERE kind='case.import.commit' AND subject=?").get(planToken)
-      if(prior){
-        this.db.exec('COMMIT')
-        return {ok:true,alreadyCommitted:true,caseId:JSON.parse(prior.payload_json).caseId}
+      const cursor=this.db.prepare('SELECT token FROM case_import_batches WHERE actor=? AND source=? AND mode=? ORDER BY rowid DESC LIMIT 1').get(actor,plan.folderPath,mode)
+      if(cursor?.token!==plan.previousToken)throw changedFolder()
+      if(!plan.caseId)this.create({title:basename(plan.folderPath)||'导入案件',id,...(mode==='import'?{stage:'导入'}:{}),
+        ...(typeof owner==='string'&&owner.trim()?{owner:owner.trim()}:{})})
+      const target=join(dir,'evidence')
+      if(realpathSync(target)!==target||lstatSync(target).isSymbolicLink())throw changedFolder()
+      for(const r of plan.items){
+        if(r.status!=='accepted')continue
+        const src=join(plan.folderPath,r.path),dest=join(target,r.name)
+        if(realpathSync(src)!==src||lstatSync(src).size!==r.bytes)throw changedFolder()
+        const bytes=readFileSync(src)
+        if(hashImport(bytes)!==r.hash)throw changedFolder()
+        let fd
+        try{
+          fd=openSync(dest,'wx')
+          try{writeFileSync(fd,bytes)}finally{closeSync(fd)}
+        }catch(e){
+          if(e.code==='EEXIST')throw changedFolder()
+          if(fd!==undefined)unlinkSync(dest)
+          r.status='failed';r.reason='copy_failed';r.error=e.code||e.message
+          continue
+        }
+        created.push(dest)
+        files.push({name:r.name,kind:importKindFor(r.name),bytes:r.bytes,parseStatus:'deferred'})
+        old.set(r.path,{path:r.path,hash:r.hash,name:r.name})
       }
-      const result=this.createFromFolder(plan.folderPath,{owner,id},e=>this.appendAudit(e.kind,e.subject,e.payload))
-      if(this.importPlan(folderPath).planToken!==planToken)throw new NamedApiError('conflict','复制时材料已变化，请重新生成导入计划',409)
-      const files=result.import?.files??[]
-      this.appendAudit('case.import.commit',planToken,{caseId:id,files:files.length})
+      const again=scanImportFolder(plan.folderPath,mode==='create'?CASE_DIR_SUBDIRS:[])
+      if(hashImport(JSON.stringify([actor,plan.folderPath,mode,again]))!==digest)throw changedFolder()
+      const result={ok:true,alreadyCommitted:false,caseId:id,folderPath:plan.folderPath,files,imported:files.length,...importRows(plan.items),previousToken:planToken}
+      const event={kind:mode==='import'?'case.importFolder':'case.create',subject:id,payload:{title:basename(plan.folderPath),sourceDir:plan.folderPath,files:files.length,via:mode==='import'?'importFromFolder':'createFromFolder'}}
+      if(!plan.caseId){
+        if(audit)audit(event)
+        else this.appendAudit(event.kind,id,event.payload)
+      }
+      this.appendAudit('case.import.commit',planToken,{caseId:id,files:files.length,failed:result.failed.length,skipped:result.skipped.length})
+      this.db.prepare('INSERT INTO case_import_batches VALUES(?,?,?,?,?,?,?,?,?)').run(planToken,actor,plan.folderPath,mode,id,digest,plan.previousToken||null,JSON.stringify([...old.values()]),JSON.stringify(result))
       this.db.exec('COMMIT')
-      return {ok:true,caseId:id,alreadyCommitted:false,files,warnings:result.import?.warnings??plan.warnings}
+      return result
     }catch(error){
       this.db.exec('ROLLBACK')
-      if(this.caseDir(id)===dir&&existsSync(dir))rmSync(dir,{recursive:true,force:true})
+      if(!plan.caseId&&this.caseDir(id)===dir&&existsSync(dir))rmSync(dir,{recursive:true,force:true})
+      else for(const file of created)unlinkSync(file)
       throw error
     }
   }
 
-  scanFolder(folderPath) {
-    const sourceDir = resolveImportSource(folderPath)
-    const warnings = []
-    const files = scanImportFolder(sourceDir, warnings)
-    return { ok: true, folderPath: sourceDir, count: files.length, names: files.map((f) => f.name), warnings }
+  scanFolder(folderPath,opts) {
+    return this.folderPlan(folderPath,opts,'import').plan
   }
 
-  /** #11 importFromFolder：目录→新案（stage '导入'）+ 材料复制；空目录 → 400。 */
-  importFromFolder(folderPath, auditAppend) {
-    const sourceDir = resolveImportSource(folderPath)
-    const warnings = []
-    const scanned = scanImportFolder(sourceDir, warnings)
-    if (scanned.length === 0) {
-      throw new NamedApiError('validation_error', '文件夹中未找到可解析的文档（支持 pdf/doc/docx/xls/xlsx/txt）')
-    }
-    const title = basename(sourceDir) || '导入案件'
-    const created = this.create({ title, stage: '导入' })
-    const imported = this.importMaterials(created.id, scanned, warnings)
-    auditAppend?.({ kind: 'case.importFolder', subject: created.id, payload: { title, sourceDir, files: imported.files.length } })
-    return { caseId: created.id, case: created, files: imported.files, warnings: imported.warnings }
+  importFromFolder(folderPath,auditAppend,opts={}) {
+    const plan=this.scanFolder(folderPath,opts)
+    if(!plan.count&&!plan.caseId)throw new NamedApiError('validation_error','文件夹中未找到可解析的文档（支持 pdf/doc/docx/xls/xlsx/txt）',400,{...plan,ok:false})
+    const result=this.commitImport({...plan,planToken:opts.planToken??plan.planToken},'import',auditAppend)
+    return {...result,case:this.get(result.caseId)}
   }
 
-  /** #16 createFromFolder：title=目录名、owner 可选；skipDirs=四子目录；空目录 → import:null 不抛。 */
-  createFromFolder(folderPath, opts = {}, auditAppend) {
-    const sourceDir = resolveImportSource(folderPath)
-    const warnings = []
-    const scanned = scanImportFolder(sourceDir, warnings, { skipDirs: CASE_DIR_SUBDIRS })
-    const title = basename(sourceDir) || '导入案件'
-    const created = this.create({
-      title, id: opts.id,
-      ...(typeof opts.owner === 'string' && opts.owner.trim() ? { owner: opts.owner.trim() } : {}),
-    })
-    const imported = scanned.length > 0 ? this.importMaterials(created.id, scanned, warnings) : null
-    auditAppend?.({
-      kind: 'case.create',
-      subject: created.id,
-      payload: { title, sourceDir, files: imported?.files.length ?? 0, via: 'createFromFolder' },
-    })
-    return { ok: true, case: created, import: imported }
-  }
-
-  /** 材料落位：复制（move=false 同款）进案件文件区 evidence/，重名 _N 展开。 */
-  importMaterials(caseId, scanned, warnings) {
-    const caseDir = this.caseDir(caseId)
-    if (!caseDir) throw new NamedApiError('internal_error', '案件文件区未配置（caseRoot 缺省）', 500)
-    const destDir = join(caseDir, 'evidence')
-    mkdirSync(destDir, { recursive: true })
-    const used = new Set(existsSync(destDir) ? readdirSync(destDir) : [])
-    const files = []
-    for (const f of scanned) {
-      let name = f.name
-      for (let n = 2; used.has(name); n++) name = f.name.replace(/(\.[^.]+)?$/, `_${n}$1`)
-      used.add(name)
-      const dest = join(destDir, name)
-      copyFileSync(f.src, dest)
-      files.push({ name, kind: importKindFor(name), bytes: statSync(dest).size, parseStatus: 'deferred' })
-    }
-    return { files, warnings }
+  createFromFolder(folderPath, opts={}, auditAppend) {
+    const plan=this.importPlan(folderPath,opts)
+    const result=this.commitImport({...plan,planToken:opts.planToken??plan.planToken,owner:opts.owner},'create',auditAppend)
+    return {...result,case:this.get(result.caseId),import:result.files.length?{files:result.files,warnings:result.warnings}:null}
   }
 
   // ---- B4 后续·内核 3 通道数据面（执行面具名 501 fail-closed）----
@@ -1934,6 +1971,9 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     requestBody: 'buffered',
     fetch: async (request) => {
       try {
+        if(path.startsWith('/import')&&request.method==='POST'&&(request.headers.get('sec-fetch-site')==='cross-site'||
+          request.headers.has('origin')&&request.headers.get('origin')!==new URL(request.url).origin))
+          throw new NamedApiError('forbidden','仅可从本机提交导入',403)
         return json(await access.route(path,request,()=>handler(request)))
       } catch (error) {
         if (error instanceof NamedApiError) {
@@ -2420,24 +2460,24 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   // ---- B4 后续 8 通道 ----
   regRoute('/import/scan', ['POST'], async (request) => {
     const b = await readBody(request)
-    return cases.scanFolder(b?.folderPath)
+    return cases.scanFolder(b?.folderPath,b??{})
   })
 
-  regRoute('/import/plan',['POST'],async request=>cases.importPlan((await readBody(request))?.folderPath))
+  regRoute('/import/plan',['POST'],async request=>{const b=await readBody(request);return cases.importPlan(b?.folderPath,b??{})})
   regRoute('/import/commit',['POST'],async request=>cases.commitImport(await readBody(request)??{}))
 
   regRoute('/import/default-folder', ['GET', 'HEAD'], async () => ({ base: cases.caseRoot }))
 
   regRoute('/import', ['POST'], async (request) => {
     const b = await readBody(request)
-    return cases.importFromFolder(b?.folderPath, (input) => cases.appendAudit(input.kind, input.subject, input.payload))
+    return cases.importFromFolder(b?.folderPath, (input) => cases.appendAudit(input.kind, input.subject, input.payload), b??{})
   })
 
   regRoute('/import/create', ['POST'], async (request) => {
     const b = await readBody(request)
     return cases.createFromFolder(
       b?.folderPath,
-      { owner: typeof b?.owner === 'string' ? b.owner : undefined },
+      { owner: typeof b?.owner === 'string' ? b.owner : undefined, caseId:b?.caseId, previousToken:b?.previousToken, planToken:b?.planToken },
       (input) => cases.appendAudit(input.kind, input.subject, input.payload),
     )
   })

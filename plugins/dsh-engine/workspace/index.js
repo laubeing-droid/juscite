@@ -63,7 +63,7 @@ import { mountVoiceRoutes } from './voice.js'
 import { mountFinanceSort } from './finance-sort.js'
 import { mountWorkspaceReports } from './reports.js'
 import { mountElectronicDataRoutes } from './electronic-data.js'
-import { createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
+import { mountCertificateOcr, createMaterialJobs, createMaterialJobsService, mountMaterialJobExtensions, mountParseSettingsRoutes } from './material-jobs.js'
 import { createTaskDurationSampler } from './task-duration.js'
 import { layoutInstalled } from './video/context.js'
 import { layoutRecognizer } from './video/worker-client.js'
@@ -1816,6 +1816,7 @@ export function apply(ctx, config = {}) {
     if(!stat.isFile()||stat.size!==meta.totalSize||basename(source)!==meta.fileName||Math.trunc(stat.mtimeMs)!==meta.mtime)throw workspaceError('local_path_unavailable',403)
     return source
   }
+  mountCertificateOcr(ctx,{apiRoute,json,ocr,loopback})
   const batches=createMaterialJobs({dataDir,authorize:authorizeUpload,localSource,settings:pageJobs.service.settings,
     authorizePdf:request=>materialVideo.ocrMedia.owner(request),
     queuePdf:(request,caseId,name)=>ocr.start(request,{caseId,paths:[name],ocr:{engine:'local',priority:'background'}})})

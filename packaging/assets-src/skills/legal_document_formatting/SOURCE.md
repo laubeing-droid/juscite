@@ -172,3 +172,14 @@ A0250 的 scripts/pdf_worker.py 新增 reconcile-sort。行为参照 element-tem
 - JS 的入口为 docs/pdf-tools.js、docs/index.js、docs/tools.js、docs/client/docs-client.js 与 workspace/material-jobs.js、workspace/index.js、workspace/client/intake-uploads.js。实际统一由随包 legal_document_formatting/scripts/pdf-bridge.mjs 调用同目录 pdf_worker.py。复用本品当前文书工具、W07 原件台账和 W60 本机 OCR 服务。
 - A0687/A0688/A0955 参考desktop-helpers阅卷 1.1.13 的 pdf_worker.py 行为，G039 按doc-heuristics 0.3.24 的独立目录、密码失败语义重做，前两仓许可 NONE。A0944 仅据 cn-doc 0.3.17 的专有脚本 extract_form_field_info.py 与 fill_fillable_fields.py 所对应的功能要求独立实现。无源代码、附带文档、模型或许可文本从这三仓迁入，没有重授许可。
 - 独立实现使用随包 pypdf 6.11.0、cryptography 50.0.2、Pillow 12.3.0、ReportLab 4.5.1、pypdfium2 5.15.2 和 Noto Serif SC。许可沿用 Office 运行时各 dist-info 的 LICENSE、licenses/ 及 office-fonts/OFL.txt。pypdf + cryptography 离线装配由 P01-W02 接入，版本与许可随其装配，不另行复制、升级或引入 PyMuPDF。交互表单外观流的公开 API 预查见 https://github.com/pikepdf/pikepdf/blob/main/docs/api/form.md ，本包未使用 pikepdf。
+
+## P01-W50 · A0248、A0252 证据清单与卷内目录
+
+- 对照 20261206 element-templates element-templatesHybridSystem 的 evidence/api/evidence_api.py、models/evidence.py、services/core/page_range_calculator.py 及 services/mutation/evidence_item_write_service.py 的六清单、版本与连续编号要求。实读 LICENSE，MIT 正文后附额外限制。desktop-helpers阅卷 261205-v1.1.13 的 electron/bridge/pdf.cjs 及 sidecars/pdf-worker/pdf_worker.py 仅作目录跨页偏移和选序行为对照，未见复制授权。两者均未复制源码或资产。
+- 本地独立实现。cases/evidence-workbench.js 沿现有同库及 EvidenceStore 引用，原件按案件、ID 与内容版本读取。docs/pdf-tools.js、document_skill_execute 与 pdf-bridge.mjs 复用同一工件通道，DOCX 走 P02-W07 隔离转换。pdf_worker.py 用随包 pypdf、ReportLab 和 Noto Serif SC，预留页码栏，按真实字宽一次排定目录行数，再印最终范围并复开核对书签。对照 https://github.com/py-pdf/pypdf/blob/main/docs/user/merging-pdfs.md 。未增加新依赖。
+
+### P01-W50 · A0357 客户证件
+
+来源线索为 20261206_克隆/element-templatesHybridSystem（backend/pyproject.toml 标记 26.52.11）的 backend/apps/client/README.md、models/identity_doc.py、services 证件识别与期限管理相关文件。该副本 LICENSE 署名 Copyright (c) 2026 HuangSong，MIT 正文之后另列自 2026-11-29 起适用且冲突时优先的限制，不按纯 MIT 处理，未复制源码、图像或第三方资产。预查 github.com/juanpcomella/document_scanner 的四角几何思路，未取代码。独立实现自然人五类、法人或组织两类、显式长期与有效期确认、历史文件主体绑定。仅材料输入明确标注或人工确认决定期限，不把 2090 年以后当作长期，不判定法律效力。
+
+在现有 pdf_worker.py 的 process_pdf/cmd_pdf 内，以随包 Pillow、ReportLab、pypdf 做单页 A4 图片合页、透视与重开核验，未引入 OpenCV 或其他依赖。cases/parties.js、client/party-certificates.js 新建登记表与界面，workspace/material-jobs.js 复用 OCR 队列和 pdfPageRecognizer，显式确认后才可向选定模型提交提取日期列表。OCR 与模型候选均未核定，不能确认个人身份或证件真实有效。

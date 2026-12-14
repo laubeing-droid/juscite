@@ -1,5 +1,7 @@
 /* Plugin-owned case application; uses the existing shell bridge and page slot. */
   import { IntakeBoard } from './intake-board.js'
+  import {EvidencePanel} from './evidence-panel.js'
+  import {PartyCertificates} from './party-certificates.js'
   import { InterviewsPanel } from './questionnaire-panel.js'
   import { InterviewRunner } from './interview-runner.js'
   import { ProvisionalStream } from '../../workspace/client/research-client.js'
@@ -26,20 +28,32 @@
     const analyze='/analysis/reaggregate'
     return h('details',{style:{margin:'12px 0'}},
       h('summary',null,'案件工具 · 目录导入、数据体检与画像重聚合'),
-      h('p',null,'先查看文件清单，确认后才复制材料、新建案件。'),
-      h('input',{style:control,placeholder:'本机材料目录',value:folder,disabled:!!busy,onChange:e=>{setFolder(e.target.value);setPlan(null)}}),
+      h('p',null,'先查看清单再确认。每批最多 100 件，单件 ≤ 20 MiB；导入根目录和下一级的 PDF、DOC、DOCX、XLS、XLSX、TXT。隐藏（点开头）、案内保留目录、第三层及以下文件只列名，目录链接不跟随。'),
+      h('input',{style:control,placeholder:'本机材料目录',value:folder,disabled:!!busy,onChange:e=>{setFolder(e.target.value);setPlan(null);setMessage('');setError('')}}),
       button('预览导入',()=>action('plan',async()=>{
         setPlan(null)
         setPlan(await api('/import/plan',{folderPath:folder.trim()}))
       }),!!busy||!folder.trim()),
-      plan&&h('div',null,h('p',null,plan.folderPath+' · '+plan.count+' 个文件'),
-        h('ul',{style:{maxHeight:160,overflow:'auto'}},plan.names.map((name,i)=>h('li',{key:i},name))),
-        plan.warnings.map((note,i)=>h('p',{key:i},typeof note==='string'?note:JSON.stringify(note))),
-        button('确认导入并建案',()=>action('import',async()=>{
-          const value=await api('/import/commit',{folderPath:plan.folderPath,planToken:plan.planToken})
-          setMessage((value.alreadyCommitted?'已导入，未重复建案':'导入成功')+' · '+value.caseId)
-          setPlan(null)
+      plan&&h('div',{'data-folder-batch':true},
+        h('strong',null,plan.folderPath,plan.caseId?' · '+plan.caseId:' · 新案'),
+        h('p',null,'清单 '+plan.total+' 项 · '+(plan.planToken?'本批拟导入 '+plan.count:'本批实际导入 '+plan.imported)+' · 跳过 '+plan.skipped.length+' · 失败 '+plan.failed.length+' · 待续批 '+plan.remaining),
+        plan.unknown>0&&h('p',{role:'alert'},'存在不可枚举目录或路径，各计一项，内容数量未知。请核权后重扫。'),
+        h('div',{style:{maxHeight:260,overflow:'auto'}},h('table',{'aria-label':'目录逐项结果'},
+          h('thead',null,h('tr',null,['来源','状态','去向或原因'].map(t=>h('th',{key:t},t)))),
+          h('tbody',null,plan.items.map(row=>h('tr',{key:row.path},
+            h('td',null,row.path),
+            h('td',null,row.status==='accepted'?(plan.planToken?'拟入案':'已入案'):row.status==='failed'?'失败':'跳过'),
+            h('td',null,({hidden:'隐藏项',depth:'第三层及以下',reserved:'保留目录',link:'链接或重解析点',unsupported:'非支持文档',batch_limit:'超出单批 100 件，待续批',
+              oversize:'超过 20 MiB',unreadable:'无法读取',unlisted:'无法列目录',copy_failed:'写入失败，待重试',already_imported:'已入案，不重复',target_changed:'案内副本已变更或缺失，请核对'})[row.reason],
+              row.error&&' · '+row.error,row.updated&&' · 来源已改版，另存新副本',row.name&&' → evidence/'+row.name)))))),
+        plan.warnings.map((note,i)=>h('p',{key:i},note)),
+        plan.planToken?button(plan.caseId?'确认续入本案':'确认导入并建案',()=>action('import',async()=>{
+          const value=await api('/import/commit',{folderPath:plan.folderPath,planToken:plan.planToken,previousToken:plan.previousToken,caseId:plan.caseId})
+          setMessage((value.alreadyCommitted?'已导入，未重复建案':'本批已登记')+' · '+value.caseId)
+          setPlan(value)
           await refresh()
+        }),!!busy||!plan.count):button(plan.remaining?'继续下一批':plan.failed.length?'重试失败项':'重扫文件变更',()=>action('continue',async()=>{
+          setPlan(await api('/import/plan',{folderPath:plan.folderPath,caseId:plan.caseId,previousToken:plan.previousToken}))
         }),!!busy)),
       h('hr'),button('数据体检',()=>action('read',async()=>{setHealth(null);setHealth(await api('/analysis/db-health'))}),!!busy),
       health&&h('div',null,h('p',null,health.scope),h('ul',null,Object.entries(health.tables).map(([name,n])=>h('li',{key:name},name+' · '+(n??'未建表'))))),
@@ -1384,7 +1398,7 @@
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { caseId: selected.case.id }), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { caseId: selected.case.id }), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */

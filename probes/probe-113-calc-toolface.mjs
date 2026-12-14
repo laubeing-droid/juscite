@@ -142,8 +142,19 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1365 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1365 &&
+  check('M6/计算HTTP面', '14 包 1371 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1371 &&
+    [
+      ["cases/evidence-lists","POST"],
+      ["cases/volumes/supplement","GET,POST"],
+      ["cases/party-certificates","POST"],
+      ["docs/pdf-tools/merge-supplement","POST"],
+      ["docs/pdf-tools/cert-crop","POST"],
+      ["workspace/materials/jobs/certificate-ocr","POST"]
+    ].every(([path,methods])=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)
+      return routes.length===1 && routes[0].methods.join(',')===methods
+    }) &&
     ["table/edit","table/delete","table/reorder","table/export","ml/groups","ml/samples","ml/confirm","ml/train","ml/predict","ml/export"].every((path,i)=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/interviews/'+path)
       return routes.length===1 && routes[0].methods.join(',')==="POST"

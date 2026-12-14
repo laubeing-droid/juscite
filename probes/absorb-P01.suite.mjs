@@ -7136,3 +7136,505 @@ section('P01-W09','PDF 页级工具与口令安全',async()=>{
 
  }finally{if(old===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=old;await rig.close()}
 })
+
+section('P01-W50','六清单、补充卷、证件与批量导入',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync}=await import('node:fs')
+  const {execFileSync}=await import('node:child_process')
+  const {setTimeout:sleep}=await import('node:timers/promises')
+  const rig=await absorbRig({plugins:['cases','docs','workspace'],domain:'cases'})
+  try{
+    const {root,api,request}=rig
+    const python=process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const py=(script,...args)=>execFileSync(python,['-I','-B','-X','utf8','-c',script,...args],{cwd:root,windowsHide:true,encoding:'utf8'})
+    const saveCase=async title=>(await api('/workbench/save',{title,party:'甲',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await saveCase('合成卷甲'),other=await saveCase('合成卷乙')
+    py('from pypdf import PdfWriter\nfor i,n in enumerate([2,3,1,4,2,1,0,1]):\n w=PdfWriter()\n for j in range(n):w.add_blank_page(width=410+i,height=617+j).rotate(90)\n if i==7:w.encrypt("demo",algorithm="AES-256")\n w.write(f"{i}.pdf")')
+    const ids=[],originals=[]
+    for(let i=0;i<10;i++){
+      const name='合成'+i+'.pdf',fromPath=join(root,name)
+      const bytes=i===9?Buffer.from('%PDF-1.7 broken'):readFileSync(join(root,(i===8?0:i)+'.pdf'))
+      writeFileSync(fromPath,bytes)
+      ids.push((await api('/evidence',{caseId,name,fromPath})).id)
+      originals.push([fromPath,bytes])
+    }
+    const call=(action,fields={})=>api('/evidence-lists',{caseId,action,...fields})
+    const read=()=>call('read')
+    const {materials}=await read()
+    assert.notEqual(ids[0],ids[8])
+    const ref=i=>({materialId:ids[i],sourceRevision:materials.find(r=>r.id===ids[i]).revision})
+    const target=row=>({listId:row.id,revision:row.revision})
+    let rows=[]
+    for(let i=0;i<6;i++){
+      const list=(await call('create',{previousListId:rows.at(-1)?.id})).lists.at(-1)
+      rows=(await call('add',{...target(list),...ref(i)})).lists
+    }
+    const ranges=()=>rows.flatMap(l=>l.items.map(i=>[i.bates_start,i.page_start,i.page_end]))
+    assert.deepEqual(ranges(),[[1,1,2],[2,3,5],[3,6,6],[4,7,10],[5,11,12],[6,13,13]])
+    console.log('PASS six lists')
+    const rejected=async (body,code)=>{
+      const res=await request('/evidence-lists',{caseId,...body})
+      assert.equal(res.body.code,code,JSON.stringify(res.body).slice(0,170))
+    }
+    await rejected({caseId:other,action:'create',previousListId:rows[0].id},'evidence_previous_invalid')
+    await rejected({...target(rows[0]),action:'link',previousListId:rows[5].id},'evidence_chain_cycle')
+    const apply=async(action,fields={})=>{
+      rows=(await call(action,{...target(rows[0]),...fields})).lists
+    }
+    await apply('add',ref(8))
+    assert.equal(rows[0].items[0].revision,rows[0].items[1].revision)
+    assert.notEqual(rows[0].items[0].material_fid,rows[0].items[1].material_fid)
+    const first=rows[0].items[0].id
+    await rejected({action:'reorder',...target(rows[0]),ids:[first,first]},'evidence_order_invalid')
+    await apply('add',ref(1))
+    const order=rows[0].items.map(i=>i.id).reverse()
+    await apply('reorder',{ids:order})
+    assert.deepEqual(ranges().slice(0,4),[[1,1,3],[2,4,5],[3,6,7],[4,8,10]])
+    await apply('remove',{itemId:order[1]})
+    assert.deepEqual(ranges().slice(-1),[[7,16,16]])
+    const volume='/volumes/supplement'
+    const start=async(fields={})=>{
+      const res=await request(volume,{caseId,...target(rows[0]),action:'supplement',...fields})
+      assert.equal(res.status,202,JSON.stringify(res.body).slice(0,170))
+      return res.body.task.id
+    }
+    const get=(jobId,more={})=>api(volume+'?'+new URLSearchParams({caseId,jobId,...more}))
+    const finish=async(id,status)=>{
+      for(let i=0;i<240;i++){
+        const {task}=await get(id)
+        if(!['pending','processing'].includes(task.status)){
+          assert.equal(task.status,status,JSON.stringify(task.failure))
+          return task
+        }
+        await sleep(500)
+      }
+      assert.fail('volume timeout')
+    }
+    const old=await start()
+    await apply('replace',{itemId:first,...ref(1)})
+    assert.deepEqual(ranges().slice(-1),[[7,17,17]])
+    const past=await finish(old,'stale')
+    assert.equal(past.stale,true)
+    assert.ok(past.result.fid)
+    await apply('remove',{itemId:first})
+    await apply('add',ref(0))
+    const id=await start({ids:rows[0].items.map(i=>i.id).reverse()})
+    assert.notEqual(id,old)
+    const ready=await finish(id,'completed')
+    assert.deepEqual(ready.result.entries.map(e=>[e.start,e.end]),[[2,3],[4,6]])
+    assert.deepEqual(ready.result.pageMap.map(e=>[e.sourceId,e.sourcePage]),
+      [[ids[0],1],[ids[0],2],[ids[1],1],[ids[1],2],[ids[1],3]])
+    const bytes=Buffer.from((await get(id,{download:'1'})).content,'base64')
+    writeFileSync(join(root,'check.pdf'),bytes)
+    py("from pypdf import PdfReader\nr=PdfReader('check.pdf')\ns=r.pages[0].extract_text()\nassert '2–3' in s and '4–6' in s and len(r.pages)==6\nassert [r.get_destination_page_number(x)+1 for x in r.outline]==[2,4]\nassert r.pages[-1].rotation==90 and r.pages[-1].mediabox.width==411")
+    assert.equal((await request(volume+'?'+new URLSearchParams({caseId:other,jobId:id}))).status,404)
+    await apply('remove',{itemId:rows[0].items[0].id})
+    assert.equal((await get(id)).task.status,'stale')
+    const plain=await finish(await start({action:'merge'}),'completed')
+    assert.equal(plain.result.page_count,2)
+    assert.equal(plain.result.tocPages,0)
+    await rejected({action:'add',...target(rows[0]),...ref(7)},'PASSWORD_REQUIRED')
+    await apply('add',{...ref(7),passwords:['demo']})
+    const failed=await finish(await start(),'failed')
+    assert.equal(failed.failure.code,'PASSWORD_REQUIRED')
+    assert.equal(failed.failure.itemId,rows[0].items.at(-1).id)
+    assert.equal(failed.result,null)
+    assert.equal(failed.previousId,plain.id)
+    assert.equal((await get(failed.previousId)).task.status,'stale')
+    assert.deepEqual(Buffer.from((await get(id,{download:'1'})).content,'base64'),bytes)
+    assert.equal((await finish(await start({passwords:['demo']}),'completed')).result.page_count,4)
+    await rejected({action:'add',...target(rows[0]),...ref(9)},'PDF_INSPECT_FAILED')
+    for(const [path,data] of originals)assert.deepEqual(readFileSync(path),data)
+    console.log('PASS continuous numbering, revision, password, receipt, page links')
+    {
+      const {DatabaseSync}=await import('node:sqlite')
+      const db=new DatabaseSync(join(root,'registry.db'))
+      try{
+        const before=db.prepare('SELECT owner FROM evidence_volumes WHERE id=?').get(id)
+        db.prepare("UPDATE evidence_volumes SET owner='other' WHERE id=?").run(id)
+        assert.equal((await request(volume+'?'+new URLSearchParams({caseId,jobId:id}))).status,404)
+        db.prepare('UPDATE evidence_volumes SET owner=? WHERE id=?').run(before.owner,id)
+      }finally{db.close()}
+      const script=join(rig.repo,'packaging/assets-src/skills/legal_document_formatting/scripts/pdf_worker.py')
+      const spec=(names,output,expected)=>{
+        const config=join(root,'manifest.json')
+        writeFileSync(config,JSON.stringify({output,files:names.map(([n,name])=>({name,path:n+'.pdf',id:'file'+n}))}))
+        const worker=spawnSync(python,['-I','-B','-X','utf8',script,'merge-supplement','--spec',config],{cwd:root,input:'{}',encoding:'utf8',windowsHide:true,timeout:60000})
+        assert.equal(worker.status,expected?1:0,worker.stderr)
+        const info=JSON.parse(worker.stdout)
+        if(expected){
+          assert.equal(info.error.code,expected)
+          assert.equal(existsSync(join(root,output)),false)
+        }
+        return info
+      }
+      const {spawnSync}=await import('node:child_process')
+      const {existsSync}=await import('node:fs')
+      const long=spec([[0,'合成超长标题'.repeat(650)],[1,'最终登记材料']],'long.pdf')
+      assert.ok(long.tocPages>2)
+      py("from pypdf import PdfReader\nr=PdfReader('long.pdf')\nn=len(r.pages)-5\ns=''.join(p.extract_text() for p in r.pages[:n])\nassert s.count('合')==650 and '最终登记材料' in s and f'{n+1}–{n+2}' in s and f'{n+3}–{n+5}' in s\nassert [r.get_destination_page_number(m)+1 for m in r.outline]==[n+1,n+3]")
+      spec([[6,'空']],'empty.pdf','EMPTY_PDF')
+      writeFileSync(join(root,'9.pdf'),Buffer.from('bad pdf'))
+      spec([[0,'第一份'],[9,'中途损坏'],[1,'最后一份']],'broken.pdf','PDF_SOURCE_INVALID')
+      console.log('PASS physical offsets, owner, empty, broken')
+    }
+{
+ const {spawnSync}=await import('node:child_process')
+ const {randomUUID}=await import('node:crypto')
+ const {join}=await import('node:path')
+ const {readFileSync,writeFileSync}=await import('node:fs')
+ const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+ const {certificateDates}=await import('../plugins/dsh-engine/workspace/material-jobs.js')
+ const scan=certificateDates('签发日 2020.01.02 有效期 2024.06.12 至\n2091年6月11日')
+ assert.deepEqual(scan.rule.map(r=>r.value),['2091-06-11'])
+ assert.deepEqual(certificateDates('签发日期 2020.01.02\n 无到期日').rule,[])
+ assert.deepEqual(certificateDates('有效期至2091-02-29').rule,[])
+ assert.deepEqual(certificateDates('有效期 2023-02-28—长期').rule.map(r=>r.value),['long_term'])
+ const python=src=>{
+   const p=spawnSync(officeRuntime().python,['-I','-B','-X','utf8','-c',src,rig.root],{encoding:'utf8',windowsHide:true,timeout:40000})
+   assert.equal(p.status,0,p.stderr)
+ }
+ python(`import sys
+from pathlib import Path
+from PIL import Image,ImageDraw,ImageFont
+folder=Path(sys.argv[1])
+font=ImageFont.truetype(str(Path(sys.executable).resolve().parents[2]/"office-fonts/NotoSerifSC-Regular.ttf"),44)
+for i in range(7):
+ im=Image.new("RGB",(960,680),"#222222")
+ d=ImageDraw.Draw(im)
+ d.rectangle((100,115,860,565),fill="white")
+ d.text((160,185),"合成材料 %d"%i,font=font,fill="black")
+ d.text((160,340),"有效期至 2091-06-11",font=font,fill="black")
+ im.rotate([8,-8,0,0,0,0,0][i],fillcolor="#222222").save(folder/("cert%d.png"%i))
+Image.new("RGB",(320,250),"white").save(folder/"blank.png")`)
+ const file=name=>({name,content:readFileSync(join(rig.root,name),'base64')})
+ const crop=(files,mode,corners)=>rig.request('/pdf-tools/cert-crop',{requestId:randomUUID(),files,options:{mode,corners}},'docs')
+ const cert=data=>rig.api('/party-certificates',data,'cases')
+ const reject=async data=>assert.ok((await rig.request('/party-certificates',data,'cases')).status>=400)
+ const task=data=>rig.api('/materials/jobs/certificate-ocr',data,'workspace')
+ const {id:caseId}=await rig.api('/cases',{title:'合成证件归档'},'cases')
+ const parties=[]
+ for(const name of ['合成甲','合成乙'])parties.push((await rig.api('/parties/add',{caseId,name},'cases')).party.id)
+ const list=async()=>cert({caseId,action:'list'})
+ const types=(await list()).types
+ const blank=file('blank.png')
+ const missing=await crop([blank],'auto');assert.match(JSON.stringify(missing.body),/PDF_CERT_CORNERS_REQUIRED/)
+ assert.ok((await crop([blank],'manual',[[[0,0],[0,0],[1,1],[0,1]]])).status>=400)
+ assert.equal((await list()).rows.length,0)
+ const registration={caseId,partyId:parties[0],action:'register',certType:'id_card',holderKind:'natural'}
+ await reject({...registration,caseId:'absent',placeholder:true})
+ await reject({...registration,certType:'business_license',placeholder:true})
+ await reject({...registration,holderKind:'legal',placeholder:true})
+ await reject({...registration,certType:'other',placeholder:true})
+ await reject(registration)
+ const slot=await cert({...registration,placeholder:true})
+ let i=0
+ for(const holderKind of ['natural','legal'])for(const certType of Object.keys(types[holderKind])){
+   const img=file('cert'+i+'.png')
+   const result=await crop(i===0?[img,file('cert1.png')]:[img],i<2?'auto':i===2?'manual':'direct',i===2?[[[.105,.17],[.89,.17],[.89,.83],[.105,.83]]]:undefined)
+   assert.equal(result.status,200,result.body.code)
+   assert.equal(file(img.name).content,img.content)
+   const {content,fid,resultRevision,page_count}=result.body
+   assert.equal(page_count,1)
+   writeFileSync(join(rig.root,'combined'+i+'.pdf'),Buffer.from(content,'base64'))
+   if(!i)await reject({...registration,previous:slot.id,fid,revision:'changed'})
+   await cert({action:'register',caseId,partyId:parties[holderKind==='legal'?1:0],certType,holderKind,fid,revision:resultRevision,previous:i?null:slot.id})
+   i++
+ }
+ assert.equal(i,7)
+ python(`import sys
+from pathlib import Path
+from pypdf import PdfReader
+for i in range(7):
+ pages=PdfReader(Path(sys.argv[1])/("combined%d.pdf"%i)).pages
+ assert len(pages)==1 and abs(float(pages[0].mediabox.width)-595)<1 and abs(float(pages[0].mediabox.height)-842)<1
+ assert len(pages[0].images)==(2 if i==0 else 1)`)
+ const current=async()=> (await list()).rows.find(r=>r.certType==='household_register'&&!r.history)
+ const r=await current()
+ const wait=async job=>{
+   for(let i=0;i<300;i++){
+     const value=await task({...r,action:'status',jobId:job.jobId})
+     if(['failed','done','cancelled'].includes(value.status))return value
+     await new Promise(resolve=>setTimeout(resolve,200))
+   }
+   assert.fail('证件识别超时')
+ }
+ const stopped=await task({...r,action:'start'})
+ assert.equal((await task({...r,action:'cancel',jobId:stopped.jobId})).status,'cancelled')
+ const started=await task({...r,action:'start'})
+ const route=rig.host.connectionFetchResolve('/api/juscite-workspace/materials/jobs/certificate-ocr')
+ const denied=await route.fetch(new Request(rig.base+'/v1/dsh/plugin-api/api/juscite-workspace/materials/jobs/certificate-ocr',{method:'POST',headers:{cookie:'synthetic=different','content-type':'application/json'},body:JSON.stringify({...r,action:'status',jobId:started.jobId})}))
+ assert.equal(denied.status,403)
+ const source=await wait(started)
+ assert.equal(source.status,'done',source.error)
+ assert.equal(source.location.page,1)
+ assert.ok(source.text.trim().length)
+ assert.ok(source.candidates.rule.some(v=>v.value==='2091-06-11'))
+ assert.equal(source.candidates.verified,false)
+ assert.equal(source.candidates.modelStatus,'not_requested')
+ await cert({...r,action:'candidate',jobId:source.jobId})
+ const saved=await current()
+ assert.equal(saved.expiry,null)
+ await cert({...saved,action:'confirm',confirmed:true,longTerm:false,expiry:'2091-06-11'})
+ const confirmed=await current()
+ assert.equal(confirmed.expiry,'2091-06-11')
+ assert.equal(confirmed.longTerm,0)
+ const next=(await crop([file('cert6.png')],'direct')).body
+ await cert({...registration,certType:r.certType,previous:r.id,fid:next.fid,revision:next.resultRevision})
+ await reject({...confirmed,action:'candidate',jobId:started.jobId})
+ await reject({...confirmed,action:'confirm',confirmed:true,longTerm:true,expiry:null})
+ assert.ok((await list()).rows.some(v=>v.id===r.id&&v.history&&v.expiry==='2091-06-11'))
+ assert.equal((await cert({...confirmed,action:'download'})).content,readFileSync(join(rig.root,'combined4.pdf'),'base64'))
+ const newest=await current()
+ await cert({...newest,action:'confirm',confirmed:true,longTerm:true})
+ assert.equal((await current()).warning,'已确认长期')
+ console.log('A0357 seven types, A4, crop, OCR candidates, ownership, history and CAS PASS')
+}
+  {
+    const {default:fs}=await import('node:fs')
+    const {syncBuiltinESMExports}=await import('node:module')
+    const {join}=await import('node:path')
+    const folderPath=fs.mkdtempSync(join(rig.root,'材料目录-'))
+    const plan=q=>rig.api('/import/plan',{folderPath,...q},'cases')
+    const commit=p=>rig.api('/import/commit',p,'cases')
+    const check=async (p,status=409)=>assert.equal((await rig.request('/import/commit',p,'cases')).status,status)
+    const write=(path,content)=>fs.writeFileSync(join(folderPath,path),content)
+    const create=dir=>fs.mkdirSync(join(folderPath,dir),{recursive:true})
+    create('一层/二层')
+    create('.不可导入')
+    create('禁列目录')
+    create('evidence')
+    write('.隐藏.txt','甲')
+    write('.不可导入/子项.txt','乙')
+    write('一层/二层/三级.txt','深')
+    write('一层/000.txt','同名')
+    write('evidence/保留.txt','保留')
+    write('不支持.tmp','扩展名')
+    write('过大.txt',Buffer.alloc(20*1024*1024+1))
+    write('禁列目录/可恢复.txt','合成恢复')
+    write('无读取权.txt','失败可重试')
+    for(let n=0;n<101;n++)write(String(n).padStart(3,'0')+'.txt','合成'+n)
+    const outside=fs.mkdtempSync(join(rig.root,'禁止跟随-'))
+    fs.writeFileSync(join(outside,'保密.txt'),'仅合成')
+    const link=join(folderPath,'联接')
+    fs.symlinkSync(outside,link,process.platform==='win32'?'junction':'dir')
+    const old={openSync:fs.openSync,readFileSync:fs.readFileSync,readdirSync:fs.readdirSync}
+    const deny=()=>{throw Object.assign(Error('合成无权限'),{code:'EACCES'})}
+    let first,rootCase,receipt
+    const validate=(r,preview=false)=>{
+      assert.equal((preview?r.count:r.imported)+r.skipped.length+r.failed.length,r.total)
+      assert.equal(r.items.length,r.total)
+      assert.equal(new Set(r.items.map(row=>row.path)).size,r.total)
+    }
+    try{
+      fs.readdirSync=(p,...args)=>p===join(folderPath,'禁列目录')?deny():old.readdirSync(p,...args)
+      fs.readFileSync=(p,...args)=>p===join(folderPath,'无读取权.txt')?deny():old.readFileSync(p,...args)
+      fs.openSync=(p,flag,...args)=>flag==='wx'&&typeof p==='string'&&p.endsWith(join('evidence','005.txt'))?deny():old.openSync(p,flag,...args)
+      syncBuiltinESMExports()
+      const initial=await plan()
+      validate(initial,true)
+      assert.equal(initial.total,111)
+      assert.equal(initial.count,100)
+      assert.equal(initial.remaining,2)
+      assert.equal(initial.unknown,1)
+      assert.equal(initial.failed.length,2)
+      for(const reason of ['hidden','depth','oversize','reserved','unsupported','link','batch_limit'])assert.ok(initial.skipped.some(r=>r.reason===reason),reason)
+      assert.equal(initial.items.some(row=>row.path.includes('保密')),false)
+      assert.deepEqual(initial.failed.map(r=>r.error),['EACCES','EACCES'])
+      write('100.txt','变化')
+      await check(initial)
+      const current=await plan()
+      await check({...current,caseId:other})
+      first=await commit(current)
+      validate(first)
+      assert.equal(first.imported,99)
+      assert.equal(first.failed.length,3)
+      assert.ok(first.failed.some(r=>r.reason==='copy_failed'))
+      rootCase=first.caseId
+      assert.ok(rootCase!==caseId&&rootCase!==other)
+      assert.equal((await commit(current)).alreadyCommitted,true)
+      receipt={caseId:rootCase,previousToken:first.previousToken}
+      await check({...current,caseId:caseId})
+    }finally{
+      Object.assign(fs,old)
+      syncBuiltinESMExports()
+      fs.unlinkSync(link)
+    }
+    const pending=await plan(receipt)
+    validate(pending,true)
+    assert.equal(pending.count,5)
+    write('100.txt','同长')
+    await check(pending)
+    const resumed=await plan(receipt)
+    const done=await commit(resumed)
+    validate(done)
+    assert.equal(done.caseId,rootCase)
+    assert.equal(done.imported,5)
+    assert.equal(done.failed.length,0)
+    assert.equal(done.skipped.filter(r=>r.reason==='already_imported').length,99)
+    assert.equal(done.remaining,0)
+    assert.equal((await commit(resumed)).alreadyCommitted,true)
+    assert.equal((await rig.request('/import/plan',{folderPath,...receipt},'cases')).status,409)
+    const dest=join(process.env.JUSCITE_CASES_REGISTRY_ROOT,rootCase,'evidence')
+    assert.equal(fs.readdirSync(dest).length,104)
+    assert.equal(fs.readFileSync(join(dest,'005.txt'),'utf8'),'合成5')
+    assert.equal(fs.readFileSync(join(dest,'100.txt'),'utf8'),'同长')
+    assert.equal(fs.readFileSync(join(dest,'000_2.txt'),'utf8'),'同名')
+    const repeat=await plan()
+    assert.equal(repeat.count,0)
+    write('000.txt','改版0')
+    const changed=await plan()
+    assert.equal(changed.count,1)
+    const revision=(await commit(changed)).files[0]
+    assert.equal(fs.readFileSync(join(dest,revision.name),'utf8'),'改版0')
+    assert.equal(fs.readFileSync(join(dest,'000.txt'),'utf8'),'合成0')
+    assert.equal((await plan()).count,0)
+    fs.writeFileSync(join(dest,revision.name),'目标已改')
+    assert.equal((await plan()).failed[0].reason,'target_changed')
+    const folder=fs.mkdtempSync(join(rig.root,'旧入口-'))
+    fs.writeFileSync(join(folder,'边界.txt'),Buffer.alloc(20*1024*1024))
+    const preview=await rig.api('/import/scan',{folderPath:folder},'cases')
+    assert.equal(preview.count,1)
+    const oldImport=await rig.api('/import',{folderPath:folder,planToken:preview.planToken},'cases')
+    assert.equal(oldImport.files[0].bytes,20*1024*1024)
+    const legacy=fs.mkdtempSync(join(rig.root,'建案-'))
+    fs.writeFileSync(join(legacy,'甲.txt'),'合成')
+    const created=await rig.api('/import/create',{folderPath:legacy},'cases')
+    assert.equal(created.import.files.length,1)
+    assert.equal(created.imported,1)
+    assert.equal((await rig.api('/cases/delete',{id:created.caseId},'cases')).trashed,true)
+    assert.equal((await rig.request('/import/plan',{folderPath:legacy},'cases')).status,409)
+    assert.equal((await rig.request('/import/plan',{folderPath:'relative'},'cases')).status,400)
+    console.log('K0048 ledger, changed sources, interrupted copy and resume passed')
+  }
+    {
+      const {mkdirSync}=await import('node:fs')
+      const folderPath=join(root,'合成入案到组卷')
+      mkdirSync(folderPath)
+      for(const name of ['甲.pdf','乙.pdf'])writeFileSync(join(folderPath,name),originals[0][1])
+      const plan=await api('/import/plan',{folderPath})
+      const batch=await api('/import/commit',{folderPath,planToken:plan.planToken})
+      assert.equal(batch.imported,2)
+      const inBatch=(action,fields)=>call(action,{caseId:batch.caseId,...fields})
+      const {materials}=await inBatch('read')
+      assert.equal(materials.length,2)
+      assert.notEqual(materials[0].id,materials[1].id)
+      assert.equal(materials[0].revision,materials[1].revision)
+      let list=(await inBatch('create')).lists[0]
+      const source={materialId:materials[0].id,sourceRevision:materials[0].revision}
+      await rejected({action:'add',...target(rows[0]),...source},'evidence_changed')
+      list=(await inBatch('add',{...target(list),...source})).lists[0]
+      assert.equal(list.items[0].pages,2)
+      const started=await request(volume,{caseId:batch.caseId,...target(list),action:'supplement'})
+      assert.equal(started.status,202)
+      const jobId=started.body.task.id
+      for(let attempt=0;attempt<180;attempt++){
+        const {task}=await get(jobId,{caseId:batch.caseId})
+        if(['pending','processing'].includes(task.status)){await sleep(500);continue}
+        assert.equal(task.status,'completed',JSON.stringify(task.failure))
+        assert.equal(task.result.pageMap[1].sourceId,materials[0].id)
+        break
+      }
+      assert.equal((await get(jobId,{caseId:batch.caseId})).task.status,'completed')
+      console.log('PASS import receipts to evidence to volume')
+    }
+
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'证据材料'}).click()
+     await page.getByText('证据工作台 · 清单与补充卷',{exact:true}).click()
+     const panel=page.locator('details').filter({has:page.getByText('证据工作台 · 清单与补充卷',{exact:true})}).last()
+     const click=label=>panel.getByRole('button',{name:label,exact:true}).click()
+     await panel.getByText('清单6 · 1件',{exact:true}).waitFor()
+     await click('清单6 · 1件')
+     await panel.getByLabel('本案原件',{exact:true}).selectOption(ids[2])
+     await click('加入明细')
+     await panel.getByText('清单6 · 2件',{exact:true}).waitFor()
+     await panel.getByRole('button',{name:'上移'}).last().click()
+     await click('保存清单顺序')
+     await panel.getByRole('button',{name:'保存清单顺序',disabled:true}).waitFor()
+     await click('生成带目录补充卷')
+     const [download]=await Promise.all([page.waitForEvent('download',{timeout:30000}),click('下载合卷 PDF')])
+     assert.ok(readFileSync(await download.path()).subarray(0,5).equals(Buffer.from('%PDF-')))
+     assert.deepEqual(errors,[])
+     console.log('PASS case evidence UI create, order, merge and download')
+   }finally{await browser.close()}
+  }
+  await lifecycle(rig)
+  }finally{await rig.close()}
+})

@@ -108,6 +108,8 @@ import { mountFax } from './fax.js'
 import { mountCaseNotifications } from './notifications.js'
 import { mountCouriers } from './couriers.js'
 import { mountNotes } from './notes.js'
+import {mountParties} from './parties.js'
+import {mountEvidenceWorkbench} from './evidence-workbench.js'
 import { mountIntake } from './intake.js'
 import { mountLeaveRegister } from './leave-register.js'
 import {mountIntakeRequests} from './intake-requests.js'
@@ -387,6 +389,8 @@ export function apply(ctx, config) {
   const workbench = mountCaseWorkbench(ctx, registry)
   const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
   const mail=mountMail(ctx,registry,config,comms)
+  mountEvidenceWorkbench(ctx,{comms,evidenceStore})
+  mountParties(ctx,{db:registry.cases.db,apiRoute,json,cases:registry.cases,clients:registry.clients,access:registry.access})
   const intake=mountIntake(ctx,registry,workbench)
   // P08-W06（A0333）：休假决策点登记（顾问事项休假业务；提醒只在用户明确创建时经
   // businessRequest 投 butler tasks）。

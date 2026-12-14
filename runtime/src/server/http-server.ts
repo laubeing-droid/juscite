@@ -445,6 +445,7 @@ const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 
 // Only these owner-checked case operations may be delegated to an authenticated team member.
 const memberCaseReads = new Set([
+  '/volumes/supplement',
   '/intake/requests', '/intake/requests/get', '/intake/messages', '/intake/stats', '/intake/search', '/intake/agent/runs',
   '/interviews/forms', '/interviews/monitor',
   '/interviews/definitions', '/interviews/sessions/list', '/interviews/history', '/interviews/templates',
@@ -453,6 +454,7 @@ const memberCaseReads = new Set([
   '/conflicts/records', '/audit-events', '/walls/status', '/org/teams', '/org/members', '/access/preview',
 ]);
 const memberCaseWrites = new Set([
+  '/evidence-lists', '/volumes/supplement', '/party-certificates',
   '/intake/requests/create', '/intake/commands', '/intake/seen', '/intake/assign',
   '/interviews/set_language',
   '/interviews/sessions/start', '/interviews/answer', '/interviews/action', '/interviews/back', '/interviews/stop',
@@ -474,11 +476,13 @@ const memberDocReads = new Set([
   '/governance/members','/governance/log',
 ]);
 const memberDocWrites = new Set([
+  '/pdf-tools/inspect', '/pdf-tools/cert-crop', '/pdf-tools/merge-supplement',
   '/documents/update','/approvals/flows','/approvals/instances/create','/approvals/instances/decide','/approvals/rules',
   '/approvals/rules/evaluate','/approvals/requests/create','/governance/members/grant','/governance/members/revoke',
 ]);
 export function teamMemberCaseRoute(method: string | undefined, path: string): boolean {
   if (process.env.JUSCITE_TEAM_MODE !== '1') return false;
+  if (method === 'POST' && path === '/v1/dsh/plugin-api/api/juscite-workspace/materials/jobs/certificate-ocr') return true;
   const docsPrefix = '/v1/dsh/plugin-api/api/juscite-docs';
   if (path.startsWith(docsPrefix)) {
     const route = path.slice(docsPrefix.length);

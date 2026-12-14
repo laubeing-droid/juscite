@@ -7,7 +7,7 @@ const scripts=dirname(fileURLToPath(import.meta.url))
 const python=join(scripts,'../../../office-runtime/python/python.exe')
 const fail=code=>Object.assign(new Error(code),{code})
 export async function runPdf(operation,files,params={},signal){
- if(!['decrypt','inspect','images-to-pdf','form-fill','form-inspect','merge','split','rotate','preview','overlay','compress'].includes(operation))throw fail('PDF_INVALID_ARGUMENT')
+ if(!['merge-supplement','cert-crop','decrypt','inspect','images-to-pdf','form-fill','form-inspect','merge','split','rotate','preview','overlay','compress'].includes(operation))throw fail('PDF_INVALID_ARGUMENT')
  if(!Array.isArray(files)||!files.length||files.length>100||files.reduce((n,f)=>n+f.bytes.length,0)>64*1024*1024)throw fail('PDF_INPUT_INVALID')
  if(params.passwords!==undefined&&(!Array.isArray(params.passwords)||params.passwords.length>32||params.passwords.some(p=>typeof p!=='string'||p.length>512)))throw fail('PDF_INPUT_INVALID')
  signal?.throwIfAborted()
