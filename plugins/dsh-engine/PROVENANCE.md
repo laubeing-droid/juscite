@@ -4142,3 +4142,8 @@ OpenContracts，检出 86e7653463ea06edb1732d38c07da24e1dbd30e6，MIT，Copyrigh
 - cases/case-analysis.js 延用 P01-W51 同表，读取失败事件不进入分析队列。仅材料复核已接模型，显式本地整理保留材料版本和人工修改理由。未接动作、未发布快照和不能读取的来源不标通过。案件客户端接入原工作台和同一个 React 实例。
 - runtime/src/delegate/structured-output-payload.ts 来自方案目录《复用结构化输出补丁.ts》。structured-output.ts 及同 Pi 的回合、纯文本、排队、幂等和持久化适配由本仓实现，沿用现有 SDK、模型准入、隐私和权限边界。链路诊断仅描述约束传输方式，业务输出仍由使用者独立校验。
 - legal 下 CaseBrief 与类案矩阵延用 P05-W05、P05-W60 既有来源和许可。授权、外发复核、结构校验与法源核验分别判断。未验证真实模型、法律正确性或生产可发布性。
+
+## P13-W28 子任务委派边界
+
+在 Juscite 既有 DelegationRuntime、TurnManager、PiDelegate 和 GUI 工具入口独立实现，未移入 redline（GPL-3.0）或竞品代理源码。父工作区和回合归属、已选文书复核及单模型请求由宿主处理。flow 的引文核验工具不授予其他业务操作。授权委托限只读，回复为人工复核材料。
+diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样静态保存，文件对照和来源义务见 packaging/assets-src/skills/cfl-work-methods/SOURCE.md、LICENSE.txt，不启动托管代理，不执行清单校验脚本。

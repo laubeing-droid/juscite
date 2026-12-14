@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 11723 files, 1007885011 bytes
+# 11729 files, 1007905576 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -9824,17 +9824,23 @@ df29d5f338ebad2ffa7840febf03c7cd9c7dda6a6ca54aadcc36b27c0ce704b7  packaging/asse
 871855256368a37ac586212fe171bc07d768be2dc1575a45370513d282aba674  packaging/assets-src/skills/case_retrieval/SKILL.md
 b4eb6262d63d51809b3923abeb6b0fea466aaf23a4a596b946549cdb713f5273  packaging/assets-src/skills/case_retrieval/skill.json
 3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5  packaging/assets-src/skills/cfl-work-methods/LICENSE.txt
-5a0aa0fe0cef410bd62ad6e988112fa60500ffa2ec81c31853db42c890a25393  packaging/assets-src/skills/cfl-work-methods/SKILL.md
-75280d25d40a27037a90ea29c6da1b3982ca007b0ac0f134ba8e8cf6486480c7  packaging/assets-src/skills/cfl-work-methods/SOURCE.md
+aabd96b03a49a91868e296f0e294e9de7eafcd6f5539d2f8d3ba26e1f7179294  packaging/assets-src/skills/cfl-work-methods/SKILL.md
+6cc2c81b95182602a114bf2bb1bbbed76c29f1c1126676acec57ac6a84a5c849  packaging/assets-src/skills/cfl-work-methods/SOURCE.md
+bc852db8451ac3eac69a727d090856655110d788dc08f00a3e1cda3e0f1de971  packaging/assets-src/skills/cfl-work-methods/references/agent.yaml
 7668accaa74de788cee5ac37382dae58a0c8002cc0eeccb2a52cd94a1f494f52  packaging/assets-src/skills/cfl-work-methods/references/ai-customize-source.md
 f276e9168247c5f96e37693b115098599f6043d317d636c85c089c297ebf3fea  packaging/assets-src/skills/cfl-work-methods/references/ai-practice-CLAUDE.md
 c934454a3cc30c4ef105ed000ad4b2a194e5da2a1ce96298b808cb2b660caea8  packaging/assets-src/skills/cfl-work-methods/references/builder-practice-CLAUDE.md
 9b09b2aedd7dc3ac0325da30eba0dcab5373d2ff6c1a3466d04d6c1f30b19575  packaging/assets-src/skills/cfl-work-methods/references/is-this-a-problem-source.md
+9ee9f564b0142e9f9194fdc3de04dbe74d5c297ed1062dd2d1ce4c61c1093e71  packaging/assets-src/skills/cfl-work-methods/references/lint-tool-scope.py
 8bc98823379e6279a2aaa00d668b3344bc469495685c9a2b2857c2c62aba9152  packaging/assets-src/skills/cfl-work-methods/references/privacy-dsar-source.md
 0dd097161bc8fb2e4eb75e0aaa6c255f80369aca79c7a5bb63f527a54627a111  packaging/assets-src/skills/cfl-work-methods/references/product-practice-CLAUDE.md
 5797099c8a65d1318df36d996b0799a9f48e1254c0cbb908482b7e8983f26756  packaging/assets-src/skills/cfl-work-methods/references/root-CLAUDE.md
 920e3ed0f88e4e7fbd39118e8692560d3f2130ae91a19ac89ddde9dfb56bc998  packaging/assets-src/skills/cfl-work-methods/references/skill-installer-source.md
 cc356eb56931cf954f7387472d36e81db9611550568871f24a2799c584015c0d  packaging/assets-src/skills/cfl-work-methods/references/skill-manager-source.md
+cf59f8080c5d4476a56331876421841a2f654a17558ea95783d4527c884629d1  packaging/assets-src/skills/cfl-work-methods/references/subagents-alert-writer.yaml
+2f40b5454c50e5aa4249b428fbe57eb62995c60875b51493d029662e3986a314  packaging/assets-src/skills/cfl-work-methods/references/subagents-deadline-calculator.yaml
+729f61d4f52234260b5a51cfab9ee1d3f3ba501f322d13e68a97653e152562bc  packaging/assets-src/skills/cfl-work-methods/references/subagents-repo-reader.yaml
+1ab7cb49e0261eb87ef8962ea5985b45a302aa98a1bca4ac0d912c055de970ae  packaging/assets-src/skills/cfl-work-methods/references/validate.py
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/china-pipl-pack/LICENSE.txt
 c9838b90e2fb297dc2ce9ca9a5a94c15a48bff9bee1d791f4ca23d8d41d4f050  packaging/assets-src/skills/china-pipl-pack/SOURCE.md
 5034905726922b20a4ff89852adcad3e54c1b2b9b0e3af3312287d097cef3b57  packaging/assets-src/skills/china-pipl-pack/pipl-cross-border-triage/SKILL.md

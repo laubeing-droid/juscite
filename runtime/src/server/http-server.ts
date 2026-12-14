@@ -2253,7 +2253,13 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     if (!running || running.id !== turnId) {
       throw new RuntimeApiError('turn_not_running', `turn ${turnId} is not the running turn of thread ${threadId}`, 409);
     }
+    for (const key of ['workspace','model','continueChildId']) {
+      if (body[key] !== undefined && (typeof body[key] !== 'string' || !body[key].trim()))
+        throw new RuntimeApiError('validation_error', 'invalid delegation ' + key, 400);
+    }
     const record = await delegation.runChild({
+      documentIds: body.documentIds,
+      continueChildId: body.continueChildId,
       parentThreadId: threadId,
       parentTurnId: turnId,
       ...(typeof body?.callId === 'string' && body.callId.trim() ? { callId: body.callId } : {}),

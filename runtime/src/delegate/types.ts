@@ -22,6 +22,8 @@ export interface TurnBudget {
 
 import type { StructuredCall } from './structured-output.js';
 export interface DelegateTurnInput extends StructuredCall {
+  /** Host-only, never taken from an HTTP body or a serialized turn. */
+  delegated?: { parentTurnId: string; context(signal: AbortSignal): Promise<string> };
   budget?: TurnBudget;
   threadId: string;
   turnId: string;

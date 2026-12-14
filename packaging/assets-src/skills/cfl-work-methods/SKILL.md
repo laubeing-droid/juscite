@@ -29,3 +29,8 @@ description: 档案定制、快问分诊、安装信任和停用管理
 > - `[verify-pinpoint]` — pinpoint citations (specific subsection letters, volume/page numbers, paragraph numbers, regulatory subpart references) carry the highest fabrication risk and should ALWAYS be verified against a primary source.
 >
 > Tool-retrieved citations keep their source tag (`[Westlaw]`, `[issuing authority site]`, or the MCP tool name); web-search citations remain `[web search — verify]`; user-supplied citations remain `[user provided]`. The tiering surfaces the real verification work — a reader who verifies everything verifies nothing. Never strip or collapse the tags.
+
+## 合同续约核对（仅作分工参考）
+
+按 diligence 的 managed-agent-cookbooks/renewal-watcher 思路，先由经办人确认法域、合同范围和通知基准日。阅读人员只提取获准合同的原文和位置，期限核对人员逐项列出原约定、计算假设及不明之处，经办人复核后再拟内部提醒。出现缺页、冲突、日期不可算或交接字段不符合约定时，停止流转，标待核并交还经办人。
+仅按需阅读 references/agent.yaml 及 subagents-repo-reader.yaml、subagents-deadline-calculator.yaml、subagents-alert-writer.yaml。父任务不能据此取得写入、MCP 或外发权限。references/lint-tool-scope.py、references/validate.py 为上游检查方法参考，禁止据此自动执行脚本或启用托管代理。此处不启动美国特权、DSAR、发送或自动续约流程，不推断任何法域的法定期限。

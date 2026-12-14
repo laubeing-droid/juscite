@@ -45,7 +45,7 @@ export function apply(ctx) {
   ctx.tools.register(defineTool({
     name: 'quote_back_verify',
     description:
-      '逐字引文回验（tabular-review 三规则）：对每组 {value, quote} 判定 pass / mismatch / fabricated。'
+      '只核验传入的引文。托管代理清单与校验脚本仅供参考，不授予读取、写入或外发权限；业务写入仍须原服务授权和审批。逐字引文回验（tabular-review 三规则）：对每组 {value, quote} 判定 pass / mismatch / fabricated。'
       + '判据 = 归一空白后子串匹配 + 中文全半角标点互认（转述/拼接引文过不了）；无引文 = 按编造处理显式旗标，不静默；'
       + '结果与输入逐条一一对应零丢弃。撰写或核对带引文的主张表（尽调台账、事实核对表、研究记录引用）时，'
       + '对每个待核值调用本工具核验其引文是否逐字支持该值。',

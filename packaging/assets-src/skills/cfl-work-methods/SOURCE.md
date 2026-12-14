@@ -39,3 +39,11 @@ product-legal/CLAUDE.md → product-practice-CLAUDE.md
 P05-W08 · diligence 4a6c651889c97cc9140580363c73e0eb17379c2b (Apache-2.0) CLAUDE.md → references/root-CLAUDE.md，privacy-legal/skills/dsar-response/SKILL.md → references/privacy-dsar-source.md，均为全文原件。入口追加法域假设说明。
 
 P05-W19 · diligence 4a6c651889c97cc9140580363c73e0eb17379c2b，Apache-2.0。沿用 P05-W08 完整参考原件和本目录 LICENSE.txt。将 privacy-legal/skills/dsar-response/SKILL.md 第 75–81 行 Source attribution tiering 段置于引文分层说明下，补充本机核对步骤和适用边界。美国与欧洲示例仅保留为原文背景。
+
+## P13-W28 · A0705 续约托管分工参考
+
+diligence（20261206_克隆，本目录 LICENSE.txt 与仓库 LICENSE 原文一致，Apache-2.0）。以下仅作静态参考，不安装、不执行、不授权外部连接。上游路径中的相对依赖没有装入本技能，不可作为托管配置运行。
+- managed-agent-cookbooks/renewal-watcher/agent.yaml → references/agent.yaml
+- 同目录 subagents/{alert-writer,deadline-calculator,repo-reader}.yaml → references/subagents-同名.yaml
+- scripts/{lint-tool-scope,validate}.py → references/对应原文件名
+六个原件逐字节相同，原版权信息保留。SKILL.md 仅追加本项目独立编写的使用与法域限制。

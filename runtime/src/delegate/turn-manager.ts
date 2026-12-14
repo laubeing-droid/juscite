@@ -26,6 +26,7 @@ import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attac
 
 import { structuredRequest, type StructuredRequest } from './structured-output.js';
 export interface StartTurnParams extends StructuredRequest {
+  delegated?: import('./types.js').DelegateTurnInput['delegated'];
   budget?: TurnBudget;
   background?: boolean;
   prompt: string;
@@ -123,6 +124,9 @@ export class TurnManager {
   startTurn(threadId: string, params: StartTurnParams, options: StartTurnOptions = {}): StartTurnResponse {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RuntimeApiError('not_found', `thread ${threadId} not found`, 404);
+    if (thread.parent_thread_id && thread.id.startsWith('child_') &&
+        (!params.delegated || params.toolPolicy !== 'none' || this.store.listTurnsOfThread(threadId).length))
+      throw new RuntimeApiError('policy_blocked', 'delegation_child_isolated', 403);
     if (thread.status === 'archived') throw new RuntimeApiError('conflict', 'restore the archived thread before sending a message', 409);
     if (!params.prompt || typeof params.prompt !== 'string') {
       throw new RuntimeApiError('validation_error', 'prompt is required', 400);
@@ -503,7 +507,7 @@ export class TurnManager {
       // converges the turn with the named error below - content is never
       // silently dropped (BH-21 red line).
       let attachments: TurnAttachmentsResolution | undefined;
-      if (this.attachments) {
+      if (!params.delegated && this.attachments) {
         // #60（RV-13）: the attachment phase converges with the same terminal
         // channels as the delegate race below - a guardrail trip rejects
         // guardFailure, a user interrupt aborts the signal - so a cancelled
@@ -551,6 +555,7 @@ export class TurnManager {
             }
           },
         } : {}),
+        ...(params.delegated ? { delegated: params.delegated } : {}),
         ...(params.budget ? { budget: params.budget } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,

@@ -302,8 +302,8 @@ console.log('== §2 工具运行与审批（现有链恰一次、显式回合归
   const goal2 = await toolOf('get_goal', { threadId: 'thread_s3_dead', turnId: 'turn_s3_dead' });
   const beforeDead = approvalsSoFar();
   const deadResult = await goal2.execute('call_e4', {}, turnCtx({ threadId: 'thread_s3_dead', turnId: 'turn_s3_dead' }).signal);
-  check('E4/wrong-turn-named', '绑定回合非 running=具名拒绝（turn_not_running 家族文案）且零 park',
-    deadResult.isError === true && String(deadResult.content).includes('to approve get_goal')
+  check('E4/wrong-turn-named', '已终止回合、无可重放回执=具名 tool_result_unknown 且零 park',
+    deadResult.isError === true && JSON.parse(deadResult.content).error === 'tool_result_unknown: the owning turn is terminal and no replay receipt is retained'
       && approvalsSoFar() === beforeDead,
     String(deadResult.content).slice(0, 140));
 
@@ -427,12 +427,20 @@ console.log('== §4 取消贯通 ==');
   check('C1c/no-parent-unchanged', '无回合信号=独立信号（旧 stdio 调用者零变化）', bare.signal.aborted === false, `aborted=${bare.signal.aborted}`);
 
   // C2: Pi 目录 DSH 臂绑定信号传递（宿主接口绑定）
-  const sig = turnCtx().signal;
-  await (await toolOf('dsh_mark_office')).execute('call_c2', {}, sig);
-  const logged = dshExecLog.at(-1);
-  check('C2/dsh-arm-signal-bound', 'DSH 臂 jctx.signal=绑定回合信号（runPluginTool 全管线经宿主合并进 exec.signal）',
-    logged?.jctx?.signal === sig && logged.jctx.callId === 'call_c2' && logged.jctx.turnId === TURN.turnId,
-    `same=${logged?.jctx?.signal === sig} callId=${logged?.jctx?.callId}`);
+  for (const source of ['call','turn','turn-only']) {
+    const turn = new AbortController(), call = new AbortController();
+    const id = 'call_c2_' + source;
+    await (await toolOf('dsh_mark_office',{signal:turn.signal})).execute(id,{},source === 'turn-only' ? undefined : call.signal);
+    const logged = dshExecLog.at(-1)?.jctx;
+    const signal = logged?.signal;
+    const live = signal?.aborted === false;
+    const reason = new Error('cancel_' + source);
+    (source === 'call' ? call : turn).abort(reason);
+    check('C2/dsh-arm-signal-bound/' + source, 'DSH 工具随调用与回合取消，中止原因与执行身份一致',
+      logged?.callId === id && logged.turnId === TURN.turnId && live && signal.aborted && signal.reason === reason &&
+      !(source === 'call' ? turn : call).signal.aborted && (source !== 'turn-only' || signal === turn.signal),
+      `aborted=${signal?.aborted} callId=${logged?.callId}`);
+  }
 
   // C3: 取消后准入具名拒绝（零 park 零执行）
   const abortController = new AbortController();
@@ -501,8 +509,8 @@ console.log('== §6 召集子任务 ==');
   const delegStore = openStore(delegDataDir);
   const delegBus = new EventBus(delegStore);
   const parentThreadId = 'thread_s3_parent';
-  const parentTurnId = 'turn_s3_parent';
-  delegStore.createThread({ id: parentThreadId, title: 'parent', status: 'idle', mode: 'agent' });
+  let parentTurnId = 'turn_s3_parent';
+  delegStore.createThread({ id: parentThreadId, title: 'parent', status: 'idle', mode: 'agent', workspace: delegDataDir });
   delegStore.createTurn({ id: parentTurnId, thread_id: parentThreadId, status: 'running' });
   const fakeTurns = {
     startTurn: (childThreadId) => {
@@ -548,7 +556,12 @@ console.log('== §6 召集子任务 ==');
     final1.kind === 'record' && final1.v.status === 'aborted' && childTurn?.status === 'aborted'
       && diagAfter.childRuns[0]?.status === 'aborted',
     `record=${final1.v?.status} childTurn=${childTurn?.status} ledger=${diagAfter.childRuns[0]?.status}`);
-  const reclaim = await run('call_d3');
+  parentTurnId = 'turn_s3_reclaim';
+  delegStore.createTurn({ id: parentTurnId, thread_id: parentThreadId, status: 'running' });
+  const reclaiming = run('call_d3');
+  while (!delegation.childOfCall('call_d3', parentTurnId) && (await delegation.diagnostics(parentThreadId)).active) await sleep(10);
+  delegStore.updateTurn(parentTurnId, { status: 'aborted' });
+  const reclaim = await reclaiming;
   check('D3b/quota-returned', '失败路线额度归还：收尾后新 run 可入（不再具名 parallel 拒绝）',
     reclaim.kind === 'record', `${reclaim.kind}:${String(reclaim.message ?? '').slice(0, 60)}`);
 }

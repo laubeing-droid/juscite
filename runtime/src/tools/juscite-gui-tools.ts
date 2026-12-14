@@ -769,10 +769,10 @@ async function delegateTask(args: Record<string, unknown>, ctx: { threadId: stri
       ...(ctx.callId ? { callId: ctx.callId } : {}),
       ...(typeof args.label === 'string' && args.label.trim() ? { label: args.label } : {}),
       prompt,
-      // workspace/model: explicit arg > the thread context (original
-      // executor semantics, delegation-tool-provider.js:36-37)
-      ...(typeof args.workspace === 'string' && args.workspace.trim() ? { workspace: args.workspace } : ctx.workspace ? { workspace: ctx.workspace } : {}),
-      ...(typeof args.model === 'string' && args.model.trim() ? { model: args.model } : {}),
+      documentIds: args.documentIds,
+      continueChildId: args.continueChildId,
+      ...(args.workspace !== undefined ? { workspace: args.workspace } : {}),
+      ...(args.model !== undefined ? { model: args.model } : {}),
     },
     timeoutMs: DELEGATION_RUN_TIMEOUT_MS,
   });
@@ -1331,14 +1331,16 @@ export const JUSCITE_GUI_TOOL_DEFS: ToolDef[] = [
   // [prompt], policy auto) ----
   {
     name: 'delegate_task',
-    description: 'Run a bounded child agent task and return its summary.',
+    description: 'Read-only child task in the current workspace and model. No tools or user questions. Only selected document IDs are available. Recheck the summary before relying on it.',
     inputSchema: {
       type: 'object',
       properties: {
         label: string('Short label for the child run; it names the child session (renderer chip + thread title).'),
+        documentIds: { type: 'array', items: { type: 'string' }, description: 'Selected documents of this case. Empty means no documents.' },
+        continueChildId: string('Prior child id of this parent thread. Rechecks scope and counts as another run.'),
         prompt: string('Required. The complete task for the child agent; it runs in its own session and returns a summary.'),
-        workspace: string('Optional workspace for the child turn; defaults to this thread\'s workspace.'),
-        model: string('Optional model for the child turn; defaults to this thread\'s model.'),
+        workspace: string('Only the canonical equivalent of this thread\'s workspace.'),
+        model: string('Only the current turn model or inherited thread\'s model.'),
       },
       required: ['prompt'],
       additionalProperties: false,
