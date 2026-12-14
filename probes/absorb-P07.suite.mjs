@@ -2957,3 +2957,453 @@ section('P07-W05','证据登记、目录、片段、质证与开庭投影',async
 
   }finally{await rig.close()}
 })
+
+section('P07-W06','页级纠错与批注、派生复核、缺口及页卡',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {execFileSync}=await import('node:child_process')
+  const {readFileSync}=await import('node:fs')
+  const rig=await absorbRig({plugins:['cases','docs','workspace','butler','data-provider'],domain:'cases',toolOwner:'juscite.bridge.juscite-cases'})
+  try{
+    const saveCase=async title=>(await rig.api('/workbench/save',{title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await saveCase('合成举证甲'),otherCaseId=await saveCase('合成举证乙')
+    const call=async(op,body={},status=200)=>{
+      const response=await rig.request('/evidence-workbench/'+op,{caseId,...body})
+      assert.equal(response.status,status,op+' '+body.action+': '+JSON.stringify(response.body).slice(0,450))
+      return response.body
+    }
+    const list=()=>call('items',{action:'list'})
+    const python=process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const addPdf=async(pages,name,scope=caseId)=>{
+      const widths=Array.isArray(pages)?pages:Array.from({length:pages},(_,i)=>411+i)
+      const path=join(rig.root,name)
+      execFileSync(python,['-I','-B','-c','from pypdf import PdfWriter;import sys,json;w=PdfWriter();[w.add_blank_page(width=x,height=610) for x in json.loads(sys.argv[1])];w.write(sys.argv[2])',JSON.stringify(widths),path],{windowsHide:true})
+      return (await rig.api('/evidence',{caseId:scope,name,fromPath:path})).id
+    }
+    const register=async(fid,name)=>(await call('items',{action:'create',name,fid})).item
+    const saveText=(evidenceId,text)=>rig.api('/evidence/text',{evidenceId,text})
+    const fid=await addPdf(2,'两页.pdf')
+    const item=await register(fid,'双页凭证')
+    const api=async(path,args={},expected=200)=>{
+      const {status,body}=await rig.request('/evidence/'+path,{caseId,evidenceId:fid,...args})
+      assert.equal(status,expected,path+' '+JSON.stringify(body).slice(0,260))
+      return body
+    }
+    const get=(path,extra='')=>rig.api('/evidence/'+path+'?caseId='+caseId+'&evidenceId='+fid+extra)
+    const original='甲😀乙原文甲😀乙'
+    await saveText(fid,original+'\f第二页内容')
+    const start=(await get('page-text','&page=1')).current
+    const annotate=(args,expected)=>api('annotations',{action:'create',sourceRevision:start.revision,type:'疑点',content:'合成意见',page:1,...args},expected)
+    for(const args of [{page:-1},{page:0},{start:1},{end:2},{start:-1,end:2},{start:2,end:1},{start:0,end:20},{type:'无效'},{geometry:[0,0,1.5,1]}])await annotate(args,400)
+    await annotate({caseId:otherCaseId},404)
+    for(const type of ['备注','疑点','质证意见','补证建议','重点','其他']){
+      const {annotation:a}=await annotate({type,start:5,end:8,geometry:[.2,.3,.6,.5]})
+      assert.equal(a.quote,'甲😀乙')
+      const change={id:a.id,action:'update',expectedRevision:1,status:'已处理'}
+      const changed=[await annotate(change),await annotate(change,409)]
+      assert.equal(changed[0].annotation.revision,2)
+      await annotate({action:'delete',id:a.id,expectedRevision:2})
+    }
+    assert.equal((await get('annotations')).annotations.length,0)
+    assert.equal((await get('page-text','&page=1')).current.text,original)
+    await annotate({start:1,end:3})
+    await annotate({start:3,end:5})
+    const second=(await get('page-text','&page=2')).current
+    const mark2=(await annotate({page:2,sourceRevision:second.revision,start:0,end:3})).annotation
+    const art=(args,status)=>api('artifacts',args,status)
+    const build=async (kind,parent)=>{
+      const {artifact:a}=await art({kind,body:'合成结果 '+kind,action:parent?'derive':'create',parents:parent?[{id:parent.id,revision:parent.revision}]:[],status:'confirmed',sourceSha256:'伪造'})
+      assert.equal(a.status,'pending')
+      assert.equal(a.source_sha256,(await list()).files.find(f=>f.fid===fid).sha256)
+      assert.equal(a.body_sha256,(await import('node:crypto')).createHash('sha256').update(a.body).digest('hex'))
+      await art({action:'link',artifactId:a.id,expectedRevision:a.revision,targetType:'fact',targetId:'伪',targetRevision:1},409)
+      return (await art({action:'confirm',artifactId:a.id,expectedRevision:a.revision,reason:'合成核验'})).artifact
+    }
+    const source=await build('OCR'),summary=await build('事实摘要',source),report=await build('报告',summary)
+    const rows=async()=>(await get('lineage')).artifacts
+    assert.equal((await rows()).filter(r=>r.accepted).length,3)
+    const target=(await call('facts',{action:'create',kind:'material',title:'核验本案材料'})).fact
+    const link={action:'link',artifactId:report.id,expectedRevision:2,targetType:'fact',targetId:target.id,targetRevision:target.revision}
+    await art(link)
+    await art({...link,targetId:'缺失'},404)
+    const outside=(await call('facts',{caseId:otherCaseId,action:'create',kind:'material',title:'他案待证点'})).fact
+    await art({...link,targetId:outside.id},404)
+    await art({action:'reject',artifactId:source.id,expectedRevision:2,reason:'来源有误'})
+    const discarded=await rows()
+    assert.ok(discarded.every(r=>!r.accepted))
+    assert.equal(discarded.find(r=>r.id===report.id).links[0].active,false)
+    assert.equal(discarded[0].reviews.length,2)
+    const root=await build('复核原件'),child=await build('复核摘要',root)
+    await build('复核报告',child)
+    const fix={page:1,text:'更正后甲😀乙甲😀乙',expectedRevision:start.revision,reason:'人工校对'}
+    const correct=await Promise.all([1,2].map(()=>rig.request('/evidence/page-text',{caseId,evidenceId:fid,...fix})))
+    assert.deepEqual(correct.map(x=>x.status).sort(),[200,409])
+    const updated=correct.find(x=>x.status===200).body
+    assert.deepEqual(updated.affected.map(a=>a.stale).sort(),['原引用已失配','同页出现多个相同引用'].sort())
+    assert.equal((await get('annotations')).annotations.find(a=>a.id===mark2.id).revision,1)
+    assert.equal((await api('page-text',{...fix,expectedRevision:updated.current.revision})).changed,false)
+    assert.ok((await rows()).every(r=>!r.accepted))
+    const query=await rig.api('/evidence/search?caseId='+caseId+'&q='+encodeURIComponent('更正后'))
+    assert.ok(JSON.stringify(query).includes(fid))
+    console.log('six mark types, stale CAS, dual digest, rejection cascade and per-page correction PASS')
+
+    {
+      const {DatabaseSync}=await import('node:sqlite')
+      const live=(await list()).items.find(r=>r.id===item.id)
+      const reconciled=(await call('items',{action:'update',id:item.id,expectedRevision:live.revision,approvalStatus:'pending'})).item
+      const reviewed=(await call('items',{action:'update',id:item.id,expectedRevision:reconciled.revision,approvalStatus:'approved'})).item
+      assert.equal(reviewed.approvalStatus,'approved')
+      const edb=new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB)
+      try{
+        edb.exec("CREATE TRIGGER block_index BEFORE UPDATE ON evidence_text BEGIN SELECT RAISE(ABORT,'synthetic rebuild failure'); END;")
+        const test=await api('page-text',{page:2,text:'第二页更新后',reason:'合成重建核验',expectedRevision:second.revision})
+        assert.equal(test.indexed,false)
+        assert.equal((await list()).items.find(r=>r.id===item.id).approvalStatus,'pending')
+        assert.equal((await get('page-text','&page=2')).current.text,'第二页更新后')
+        assert.equal((await get('page-text','&page=2')).indexed,false)
+        assert.ok(!JSON.stringify(await rig.api('/evidence/search?caseId='+caseId+'&q='+encodeURIComponent('第二页内容'))).includes(fid))
+        edb.exec('DROP TRIGGER block_index')
+        assert.equal((await api('page-text',{action:'reindex'})).indexed,true)
+        assert.ok(JSON.stringify(await rig.api('/evidence/search?caseId='+caseId+'&q='+encodeURIComponent('第二页更新后'))).includes(fid))
+        const change={action:'update',sourceRevision:test.current.revision,page:2,id:mark2.id,expectedRevision:2,type:'备注',content:'并发校验'}
+        const raced=await Promise.all([1,2].map(()=>rig.request('/evidence/annotations',{caseId,evidenceId:fid,...change})))
+        assert.deepEqual(raced.map(r=>r.status).sort(),[200,409])
+      }finally{edb.close()}
+      await rig.reopen()
+      const history=(await get('page-text','&page=2')).history
+      assert.deepEqual(history.map(h=>h.text),['第二页内容','第二页更新后'])
+      assert.equal((await get('annotations')).annotations.find(a=>a.id===mark2.id).quote,'第二页')
+      assert.equal((await list()).items.find(i=>i.id===item.id).purpose,item.purpose)
+      console.log('index rollback and rebuild, concurrent writers, page history and unique re-anchor PASS')
+    }
+
+  {
+    const {DatabaseSync}=await import('node:sqlite')
+    const preview='/evidence-gaps/preview',save='/evidence-gaps/save'
+    const gap=async(path,data,status=200)=>{
+      const r=await rig.request(path,{caseId,...data})
+      assert.equal(r.status,status,JSON.stringify(r.body).slice(0,360))
+      return r.body
+    }
+    const fid=await addPdf(2000,'合成缺口长卷.pdf')
+    const last=Array(2000).fill('一般材料')
+    last[0]='2020年1月，交易号 K1 金额 1万元'
+    last[1999]='2020年5月31日，否认收到。交易号 K1 金额 10,000元'
+    await saveText(fid,last.join('\f'))
+    const record=await addPdf(10,'合成询问笔录.pdf')
+    await saveText(record,Array(10).fill('合成笔录').join('\f'))
+    const foreign=await addPdf(1,'缺口异案.pdf',otherCaseId)
+    const {join}=await import('node:path')
+    const {readFileSync,writeFileSync}=await import('node:fs')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB,{readOnly:true})
+    try{
+    const state=()=>db.prepare('SELECT * FROM evidence_gap_runs WHERE case_id=?').all(caseId)
+    const before=state()
+    const full=await gap(preview,{fids:[fid]})
+    assert.deepEqual(state(),before)
+    assert.equal(full.coverage.pageCount,2000)
+    assert.equal(full.semanticEntailmentChecked,false)
+    assert.ok(full.candidates.some(c=>c.rule==='coverage'&&c.refs.some(r=>r.page===2000&&r.fid===fid)))
+    assert.ok(full.candidates.some(c=>c.rule==='interval'&&c.days===121&&!c.description.includes('2020-01-01')))
+    assert.ok(!full.candidates.some(c=>['amount','cooccurrence'].includes(c.rule)))
+    assert.ok(!(await gap(preview,{fids:[fid],days:130})).candidates.some(c=>c.rule==='interval'))
+    const extra=await addPdf(1,'缺口加页.pdf')
+    await saveText(extra,'交易号 K1 金额 9,999.99元。另款 300元。')
+    const large={fids:[fid,extra]}
+    assert.equal((await gap(preview,large,422)).code,'gap_pages_exceeded')
+    const parts=await gap(preview,{...large,batched:true,part:1})
+    assert.equal(parts.readPages,2000)
+    assert.equal((await gap(preview,{...large,batched:true,part:2,token:parts.token})).readPages,1)
+    const batched=await gap(preview,{...large,batched:true})
+    assert.equal(batched.coverage.pageCount,2001)
+    assert.equal(batched.coverage.batches,2)
+    assert.ok(batched.candidates.some(c=>c.rule==='amount'&&c.differenceMinor==='1'))
+    assert.ok(batched.candidates.some(c=>c.rule==='cooccurrence'&&!c.differenceMinor))
+    const unseen=await addPdf(2,'缺口待识别.pdf')
+    const unknown=await gap(preview,{fids:[unseen]})
+    assert.ok(unknown.coverage.unread.length)
+    assert.equal(unknown.coverage.pageCount,null)
+    await gap(preview,{fids:[record,foreign]},404)
+    const duplicate=await addPdf(10,'合成询问笔录副本.pdf')
+    await saveText(duplicate,Array(10).fill('合成笔录').join('\f'))
+    const repeated=await gap(preview,{fids:[record,duplicate]})
+    assert.equal(repeated.lawyerReviewRequired,true)
+    assert.equal(repeated.semanticEntailmentChecked,false)
+    assert.equal(repeated.candidates.some(c=>c.status==='已确认'),false)
+    const scope={fids:[record,record],template:'刑事',checklist:[{label:'证明范围',status:'证明目的未覆盖'}]}
+    const found=await gap(preview,scope)
+    const single=found.candidates.find(c=>c.rule==='single')
+    assert.equal(single.refs.length,10)
+    assert.equal(single.documentCount,1)
+    assert.equal(found.sources.length,1)
+    assert.ok(found.candidates.some(c=>c.missing==='证明目的未覆盖'))
+    assert.deepEqual(state(),before)
+    const req={...scope,token:found.token,candidateIds:[single.candidateId]}
+    await gap(save,{...req,candidateIds:['伪造']},400)
+    const saved=await gap(save,req)
+    assert.equal(saved.inserted,1)
+    assert.equal((await gap(save,req)).inserted,0)
+    assert.equal(state().length,before.length+1)
+    const inspect=async()=>(await gap(preview,{action:'list'})).runs.find(r=>r.id===saved.id)
+    const change={id:saved.id,candidateId:single.candidateId,expectedRevision:1,action:'dispose',status:'待补证',kind:'律师判断',note:'合成核查'}
+    await gap(save,{...change,caseId:otherCaseId},404)
+    await gap(save,change)
+    await gap(save,change,409)
+    const assign={id:saved.id,candidateId:single.candidateId,expectedRevision:2,action:'task'}
+    await gap(save,assign,400)
+    const task=await gap(save,{...assign,confirm:true})
+    assert.ok(task.taskId&&task.nodeId)
+    assert.equal((await gap(save,{...assign,confirm:true})).taskId,task.taskId)
+    assert.equal((await inspect()).candidates[0].history[0].kind,'律师判断')
+    await saveText(record,Array(10).fill('已修改笔录').join('\f'))
+    assert.equal((await inspect()).stale,true)
+    await gap(save,req,409)
+    await gap(save,{...assign,confirm:true},409)
+    const next=await gap(preview,scope)
+    assert.notEqual(next.token,req.token)
+    assert.ok(next.candidates.some(c=>c.candidateId===single.candidateId))
+    assert.equal((await gap(save,{...req,token:next.token})).inserted,1)
+    const ev=new DatabaseSync(join(rig.root,'evidence.db'),{readOnly:true})
+    let filename
+    try{filename=ev.prepare('SELECT file_name FROM evidence WHERE case_id=? AND id=?').get(caseId,record).file_name}
+    finally{ev.close()}
+    assert.ok(filename&&!/[\/\\]/.test(filename))
+    const original=join(rig.root,'evidence','cases',caseId,'evidence',filename),bytes=readFileSync(original)
+    try{
+      writeFileSync(original,'synthetic replacement')
+      await gap(preview,scope,409)
+      assert.ok((await gap(preview,{action:'list'})).runs.find(r=>r.id===next.token).stale)
+      await gap(save,{...req,token:next.token},409)
+    }finally{writeFileSync(original,bytes)}
+    assert.equal((await gap(preview,{action:'list'})).runs.find(r=>r.id===next.token).stale,false)
+    }finally{db.close()}
+    console.log('P07-W06 gaps PASS 2000/2001, global cents, preview, source, task, CAS and stale')
+  }
+
+
+  {
+    const {readFileSync,writeFileSync,mkdirSync,copyFileSync}=await import('node:fs')
+    const {execFileSync}=await import('node:child_process')
+    const {join,dirname}=await import('node:path')
+    const {setTimeout:wait}=await import('node:timers/promises')
+    const {readPageCards,visionReadiness}=await import('../plugins/dsh-engine/cases/page-vision.js')
+    const py=process.env.JUSCITE_OFFICE_PYTHON||join(rig.repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const pdf=join(rig.root,'合成扫描页.pdf')
+    execFileSync(py,['-I','-B','-c',`from PIL import Image, ImageDraw, ImageFont
+import sys
+from pathlib import Path
+font=ImageFont.truetype(str(Path(sys.executable).parents[2]/"office-fonts/NotoSerifSC-Regular.ttf"),60)
+pages=[]
+for n in range(1,4):
+    im=Image.new("RGB",(1100,640),"white")
+    ImageDraw.Draw(im).text((100,160),"合成材料 VISION 2345"+str(n),font=font,fill="black")
+    pages.append(im)
+pages[0].save(sys.argv[1],save_all=True,append_images=pages[1:],resolution=200)`,pdf],{windowsHide:true,timeout:30000})
+    const evidenceId=(await rig.api('/evidence',{name:'整卷.pdf',fromPath:pdf,caseId},'cases')).id
+    const start=(id=evidenceId)=>rig.api('/page-vision/start',{caseId,evidenceId:id},'cases')
+    const pages=(id=evidenceId)=>rig.api('/page-vision/pages?'+new URLSearchParams({caseId,evidenceId:id}),undefined,'cases')
+    async function finish(id=evidenceId){
+      const end=Date.now()+120000
+      while(Date.now()<end){
+        const result=await pages(id)
+        if(result.job?.status!=='running')return result
+        await wait(180)
+      }
+      assert.fail('页卡超时')
+    }
+    const ready=await rig.api('/vision-readiness',undefined,'cases')
+    assert.equal(ready.ready,true,JSON.stringify(ready))
+    assert.equal(ready.lang,'chi_sim+eng')
+    const missing=join(rig.root,'synthetic-office')
+    const copy=relative=>{
+      const dest=join(missing,relative)
+      mkdirSync(dirname(dest),{recursive:true})
+      copyFileSync(join(dirname(dirname(py)),relative),dest)
+    }
+    copy('python/python.exe')
+    const error=async()=>{const result=await visionReadiness(undefined,missing);assert.equal(result.ready,false);return result.error}
+    assert.equal(await error(),'renderer_missing')
+    for(const file of ['pypdfium2_raw/pdfium.dll','pypdfium2/__init__.py','PIL/Image.py'])copy('python/Lib/site-packages/'+file)
+    assert.equal(await error(),'engine_missing')
+    for(const file of ['tesseract.exe','tesseract55.dll'])copy('tesseract/'+file)
+    assert.equal(await error(),'language_missing_chi_sim')
+    copy('tesseract/tessdata/chi_sim.traineddata')
+    assert.equal(await error(),'language_missing_eng')
+    assert.equal((await rig.request('/page-vision/start',{caseId:otherCaseId,evidenceId},'cases')).status,404)
+    await start()
+    const first=await finish()
+    assert.equal(first.job.status,'done',JSON.stringify(first).slice(0,650))
+    assert.equal(first.totalPages,3)
+    assert.equal(first.job.ocrCalls,3)
+    assert.deepEqual(first.cards.map(c=>c.page),[1,2,3])
+    assert.ok(first.cards.every(c=>c.status==='ok'&&c.page===c.pageNo&&c.text.includes('合成材料')&&c.text.includes('2345')&&c.sourceSha256===first.sourceSha256&&c.sha256.length===64))
+    const evPaths={caseRoot:join(rig.root,'evidence')}
+    assert.deepEqual(readPageCards(evPaths,caseId,evidenceId,first.sourceSha256),first.cards)
+    assert.deepEqual(readPageCards(evPaths,caseId,evidenceId,'0'.repeat(64)),[])
+    await rig.reopen()
+    assert.deepEqual((await pages()).cards,first.cards)
+    await start()
+    const second=await finish()
+    assert.equal(second.job.cached,3)
+    assert.equal(second.job.modelCalls,0)
+    assert.equal(second.job.ocrCalls,0)
+    assert.deepEqual(second.cards,first.cards)
+    const path=join(evPaths.caseRoot,'cases',caseId,'page-vision',evidenceId,'2.json')
+    writeFileSync(path,JSON.stringify({...first.cards[1],status:'failed',error:'synthetic',text:''}))
+    assert.equal((await pages()).cards[1].status,'failed')
+    const rescan=(pages,sha=first.sourceSha256)=>rig.request('/page-vision/rescan',{caseId,evidenceId,pages,sourceSha256:sha},'cases')
+    assert.equal((await rescan([2],'wrong')).status,409)
+    assert.equal((await rescan([4])).status,400)
+    assert.equal((await rescan([2,2])).status,200)
+    const fixed=await finish()
+    assert.equal(fixed.job.ocrCalls,1)
+    assert.equal(fixed.cards[1].status,'ok')
+    for(const i of [0,2])assert.deepEqual(fixed.cards[i],first.cards[i])
+    const blank=await addPdf(1,'明确空白.pdf')
+    await start(blank)
+    assert.equal((await finish(blank)).cards[0].status,'blank')
+    const again=await rescan([1,2,3])
+    const jobId=again.body.job.id
+    await rig.api('/page-vision/cancel',{caseId,evidenceId,jobId},'cases')
+    const cancelled=await finish()
+    assert.equal(cancelled.job.status,'cancelled')
+    assert.ok(cancelled.cards.some(c=>c.status==='cancelled'))
+    await start()
+    assert.ok((await finish()).cards.every(c=>c.status==='ok'))
+    const reconfigured=await rig.api('/page-vision/start',{caseId,evidenceId,dpi:200,pages:[3]},'cases')
+    assert.equal(reconfigured.job.dpi,200)
+    const different=await finish()
+    assert.equal(different.job.cached,0)
+    assert.equal(different.job.ocrCalls,1)
+    assert.notEqual(different.cards[2].cacheKey,first.cards[2].cacheKey)
+    const altered=await addPdf(1,'副本变更.pdf')
+    const copyEntry=(await rig.api('/evidence?caseId='+encodeURIComponent(caseId),undefined,'cases'))
+    const fileEntry=copyEntry.evidence.find(f=>f.id===altered)
+    writeFileSync(join(evPaths.caseRoot,'cases',caseId,'evidence',fileEntry.fileName),'changed synthetic')
+    assert.equal((await rig.request('/page-vision/start',{caseId,evidenceId:altered},'cases')).status,409)
+    console.log('PASS page vision: readiness + missing components, isolated source, 3/3 cache hits, OCR 0, retry 1, cancel/resume')
+  }
+
+
+  {
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'证据材料'}).click()
+     const panel=page.getByRole('region',{name:'证据工作台',exact:true})
+     await panel.waitFor()
+     const article=panel.locator('article').filter({hasText:'双页凭证'}).first()
+     await article.getByText('打开原页',{exact:true}).click()
+     const source=page.getByRole('region',{name:'证据原件',exact:true})
+     await source.getByRole('img').waitFor()
+     await source.getByText('逐页核对与标注').click()
+     const region=source.getByRole('region',{name:'逐页复核与标注'})
+     await region.getByText('旋转 90°').click()
+     await region.getByText('放大',{exact:true}).click()
+     const img=region.getByRole('img',{name:'批注原件第 1 页'})
+     await img.scrollIntoViewIfNeeded()
+     await page.evaluate(()=>{
+       const img=document.querySelector('img[alt="批注原件第 1 页"]')
+       img.parentElement.scrollIntoView({block:'center'})
+     })
+     const box=await img.boundingBox()
+     await page.mouse.move(box.x+box.width*.48,box.y+box.height*.46)
+     await page.mouse.down()
+     await page.mouse.move(box.x+box.width*.56,box.y+box.height*.59)
+     await page.mouse.up()
+     await region.getByText(/已选区域/).waitFor({timeout:4000})
+     await region.getByLabel('标注内容').fill('真实旋转框选')
+     await region.getByText('添加标注',{exact:true}).click()
+     await region.getByText(/备注 · 待处理 · 真实旋转框选/).waitFor()
+     const saved=(await get('annotations')).annotations.find(a=>a.content==='真实旋转框选')
+     for(let i=0;i<4;i++)assert.ok(Math.abs(saved.geometry[i]-[.46,.44,.59,.52][i])<.012,JSON.stringify(saved.geometry))
+     await region.getByLabel('逐页纠错稿').fill('更正后甲😀乙')
+     await region.getByLabel('纠错理由').fill('页面复核')
+     await region.getByText('保存本页纠错').click()
+     await region.getByText(/纠错已保存/).waitFor()
+     assert.equal((await get('page-text','&page=1')).current.text,'更正后甲😀乙')
+     await region.getByText('标注历史',{exact:true}).click()
+     await region.getByText('历次标注',{exact:true}).waitFor()
+     await region.getByText('查看引用「😀乙」',{exact:true}).click()
+     const selectedText=await region.getByLabel('当前页文字 · 选择引文').evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd))
+     assert.equal(selectedText,'😀乙')
+     assert.deepEqual(errors,[])
+     console.log('actual loader roundtrip, 90 degree zoom selection, correction and re-anchor PASS')
+   }finally{await browser.close()}
+  }
+
+
+  }finally{await rig.close()}
+})

@@ -4087,3 +4087,17 @@ legal_document_formatting/scripts/pdf_worker.py、pdf-bridge.mjs、docx_worker.p
 Office 内置 Python 的 Lib/site-packages 新增 docxcompose 2.2.0（4teamwork AG，MIT）和 Babel 2.19.0（Babel Team，BSD-3-Clause；另保留 babel/locale-data/LICENSE.unicode），用于 Composer.append 顺序合并 DOCX。只收本机同版本纯 Python 分发中逐件核对 dist-info/RECORD 的 1199 个文件，保留对应 dist-info/licenses/LICENSE、METADATA，排除脚本、缓存和本机安装记录。原发行页 https://pypi.org/project/docxcompose/2.2.0/ 和 https://pypi.org/project/Babel/2.19.0/ 。保留原字节，未宣称已从网络复核 wheel 签名。
 
 plugins/dsh-engine/docs/{pdf.js,pdf-tools.js,tools.js,index.js,docx.js,docx-pdf.js,client/pdf-assembly.js,client/docs-client.js} 与 cases/{material-volume.js,index.js,client/material-volume.js,client/cases-client-source.js}、各 package.json 和 probes/absorb-P11.suite.mjs 自写接线及合成用例。沿用 P01-W09 工具与 P01-W50 目录映射、W12 既有旧 DOC 转换和 docs/upstream/review-anchor/convert.js（原 LICENSE.txt 随原件，未重复搬运）。不修改原件、图像印记不作数字签名、无合规验证器不标 PDF/A。
+
+## P07-W06 · 2026-12-14
+
+A0229、A0264–A0266：vendor-registry 标注、纠错接口及许可见 cases/upstream/vendor-registry。legal-reasoning backend/app/models.py 的 EvidenceArtifact、EvidenceReview、EvidenceDerivation 仅参照字段，billing-ref仅对照卷页批注契约。独立实现双哈希、审核及边写入、递归退回、引用校验与标准化矩形换算，未搬运两者实现。
+
+### P07-W06 A0267、G018 · 2026-12-14
+
+vendor-registry law-review-local（20261206 本地获准快照）app/cases/gap_analysis.py:14–95 和 app/review/agents.py:380 起 GapDetectionAgent，MIT Copyright (c) 2026 刘勇。原 LICENSE SHA256 872D7513CB195719F9D3A2C0AF515F1F5DF206ECA5AF7E8775B57AB570157AD9，未见单列 NOTICE、AUTHOR。原文与本包其他 vendor-registry 引用统一保留 LICENSE.txt。cases/evidence-gaps.js 本地转写五项确定性规则、全页预览和明确保存，按稳定案卷、材料和页版本重验，替代按描述去重；金额对齐参照本仓 A0383 bank_transactions.py _amount_minor 的十进制规则，用 BigInt 统一单位，未对齐只提示。cases/client/evidence-gaps.js 为本工作台新写交互，沿用现有案件权限、原件与本案节点待办。未纳入外部模型、未自动判定证明完成。
+
+### P07-W06 · C036 整卷本地页卡
+
+33-billing-ref（text-extractor）只作施工卡要求定位，原件不在指定竞品快照，算法与许可 UNKNOWN。依现有随包资源独立实现 cases/page-vision.js、page-vision-worker.py、client/page-vision.js，未复制上游代码、未接厂家端点。公开经验预查 [Docling 的页面 OCR 分区](https://github.com/docling-project/docling-pipelines/blob/main/docs/operators/extract/extract_operator_readme.md)，未引入依赖。
+
+复用 packaging/assets-src/office-runtime 内 pypdfium2 5.15.2（BSD-3-Clause、Apache-2.0，依赖许可见该版 dist-info/licenses）、Pillow 12.3.0（MIT-CMU）、ReportLab 4.5.1（BSD，自检 PDF）、Tesseract 5.5.5 原生 DLL（tesseract/licenses/tesseract/upstream/tesseract/LICENSE，Apache-2.0）与 chi_sim、eng 数据（tesseract/tessdata/LICENSE，Apache-2.0）。合成测试使用既有 NotoSerifSC-Regular.ttf（office-fonts/OFL.txt）。本次不新增发行资产。仅为本地候选文本，需逐页人工核对原件，不自动确认法律事实、效力或人名。

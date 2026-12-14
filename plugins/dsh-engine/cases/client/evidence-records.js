@@ -1,6 +1,8 @@
 import React from 'react'
 import {EvidenceSegments} from './evidence-segments.js'
 import {EvidenceExam} from './evidence-exam.js'
+import {GapPanel} from './evidence-gaps.js'
+import {IntegrityPanel} from './evidence-integrity.js'
 
 const {createElement:h,useState,useRef,useEffect}=React
 const statuses={pending:'待筛选',adopted:'已采纳',alternative:'备选',excluded:'已排除'}
@@ -109,6 +111,7 @@ export function EvidenceWorkbenchPanel({caseId,api,navigate}) {
   const [picked,pick]=useState([]),[hearing,setHearing]=useState(null),[preview,setPreview]=useState(null)
   const [draft,edit]=useState(null),[versions,history]=useState([]),[rev,choose]=useState(0)
   const seq=useRef(0)
+  const [review,reviewPage]=useState(false)
   const send=(op,body)=>api('/evidence-workbench/'+op,{...body,caseId})
   async function refresh(){
     const number=++seq.current
@@ -160,13 +163,16 @@ export function EvidenceWorkbenchPanel({caseId,api,navigate}) {
   const alert=message&&h('p',{role:'status',style:{fontWeight:500}},message)
   if(!state)return row(alert,btn('载入证据工作台',()=>act(refresh)))
   if(preview)return h('section',{style:box,'aria-label':'证据原件'},
-    row(h('h3',null,preview.original.filename+' · 第 '+preview.page+' 页'),btn('返回证据',()=>act(async()=>{setPreview(null);await refresh()})),
+    row(h('h3',null,preview.original.filename+' · 第 '+preview.page+' 页'),btn('返回证据',()=>act(async()=>{setPreview(null);reviewPage(false);await refresh()})),
       btn('下载原件',()=>download(preview.original))),alert,
-    preview.image&&h('img',{alt:'原件第 '+preview.page+' 页',style:{maxWidth:'100%'},src:'data:image/png;base64,'+preview.image}),
+    !hearing&&preview.revision===preview.item.revision&&btn(review?'返回全文':'逐页核对与标注',()=>reviewPage(!review)),
+    review&&!hearing&&preview.revision===preview.item.revision&&h(IntegrityPanel,{key:preview.item.sourceId+':'+preview.page,caseId,evidenceId:preview.item.sourceId,page:preview.page,api,image:preview.image,facts:state.facts,
+      onPage:n=>act(()=>locate({evidenceId:preview.item.id,page:n})),onChange:async()=>{await refresh();await locate({evidenceId:preview.item.id,page:preview.page})}}),
+    !review&&preview.image&&h('img',{alt:'原件第 '+preview.page+' 页',style:{maxWidth:'100%'},src:'data:image/png;base64,'+preview.image}),
     preview.image&&row(...[-1,1].map(d=>btn(d<0?'上一页':'下一页',()=>act(()=>locate({evidenceId:preview.item.id,evidenceRevision:preview.revision,page:preview.page+d})),preview.page+d<1))),
-    h('label',null,'材料识别全文',h('textarea',{value:preview.ocr,readOnly:!!hearing||preview.revision!==preview.item.revision,
+    !review&&h('label',null,'材料识别全文',h('textarea',{value:preview.ocr,readOnly:!!hearing||preview.revision!==preview.item.revision,
       style:{width:'100%'},rows:6,onChange:e=>setPreview({...preview,ocr:e.target.value})})),
-    !hearing&&preview.revision===preview.item.revision&&btn('保存纠错并返回待复核',()=>act(async()=>{
+    !review&&!hearing&&preview.revision===preview.item.revision&&btn('保存纠错并返回待复核',()=>act(async()=>{
       await run('items',{action:'correct',id:preview.item.id,expectedRevision:preview.item.revision,text:preview.ocr,ocrRevision:preview.ocrRevision})
       setPreview(null);edit(null);notice('已纠错，关联证据待复核')
     }),!preview.ocr.trim()))
@@ -174,10 +180,16 @@ export function EvidenceWorkbenchPanel({caseId,api,navigate}) {
     message&&h('p',{role:'alert',style:{position:'fixed',bottom:18,zIndex:1002,background:'var(--ds-panel)'}},message))
   return h('section',{'aria-label':'证据工作台',style:box},
     row(h('h2',null,'证据工作台'),btn('刷新证据',()=>act(refresh)),btn('开庭模式',()=>act(async()=>setHearing((await send('hearing',{})).rows)))),
-    row(...['登记','目录','片段','事实与质证'].map(label=>btn(label,()=>setView(label),view===label))),alert,
+    row(...['登记','目录','片段','事实与质证','缺口分析'].map(label=>btn(label,()=>setView(label),view===label))),alert,
     view==='目录'&&h(Directory,{state,run,selected,act}),
     view==='片段'&&h(EvidenceSegments,props),
     view==='事实与质证'&&h(EvidenceExam,props),
+    view==='缺口分析'&&h(GapPanel,{api,caseId,files:state.files,onPage:(fid,page)=>act(()=>{
+      const item=state.items.find(r=>r.sourceId===fid)
+      if(!item)throw new Error('请先在登记页为本件建立证据记录')
+      reviewPage(true)
+      return locate({evidenceId:item.id,page})
+    })}),
     view==='登记'&&h(React.Fragment,null,
       h('details',{style:box},h('summary',null,'从文件生成证据'),
         state.files.map(file=>h('div',{style:bar,key:file.fid},

@@ -57,7 +57,7 @@ export function mountEvidenceRecords(ctx,{comms,evidenceStore,evPaths,defineTool
       ...row,...JSON.parse(detail)}
     const source=evidenceStore.get(item.sourceId)
     const text=db.prepare('SELECT updated_at FROM evidence_text WHERE evidence_id=?').get(item.sourceId)
-    item.sourceChanged=!source||source.caseId!==row.case_id||(item.sourceRevision!==undefined&&item.sourceRevision!==source.sha256)||
+    item.sourceChanged=!!db.prepare('SELECT 1 FROM evidence_text_rebuild WHERE evidence_id=?').get(item.sourceId)||!source||source.caseId!==row.case_id||(item.sourceRevision!==undefined&&item.sourceRevision!==source.sha256)||
       (text?.updated_at??0)!==(item.ocrRevision??0)
     if(item.sourceChanged)item.approvalStatus='pending'
     return item

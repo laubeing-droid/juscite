@@ -111,6 +111,9 @@ import { mountNotes } from './notes.js'
 import {mountParties} from './parties.js'
 import {mountMaterialVolume} from './material-volume.js'
 import {mountEvidenceWorkbench} from './evidence-workbench.js'
+import {installIntegrity,mountIntegrity,invalidateSource,sourcePages} from './evidence-integrity.js'
+import {mountEvidenceGaps} from './evidence-gaps.js'
+import {mountPageVision} from './page-vision.js'
 import { mountIntake } from './intake.js'
 import { mountLeaveRegister } from './leave-register.js'
 import {mountIntakeRequests} from './intake-requests.js'
@@ -263,7 +266,8 @@ export function apply(ctx, config) {
     })
   })
   registry.access.mount()
-  mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access })
+  const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
+  mountEvidenceBoard(ctx, config, { store: evidenceStore, access:registry.access, comms })
   mountCaseAssetBindings(ctx, createCaseAssetBindings(registry.cases.db))
   // The upload plugin authorizes the team account. Neither a principal nor a path
   // from the HTTP body is an authority. Consume only its short-lived database ticket.
@@ -388,7 +392,8 @@ export function apply(ctx, config) {
     }
   })
   const workbench = mountCaseWorkbench(ctx, registry)
-  const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
+  mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
+  mountPageVision(ctx,{comms,evidenceStore,evPaths})
   const mail=mountMail(ctx,registry,config,comms)
   mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool})
   mountMaterialVolume(ctx,comms)
@@ -605,6 +610,7 @@ export class EvidenceStore {
     if (!this.db.prepare('PRAGMA table_info(evidence)').all().some((c) => c.name === 'sha256')) {
       this.db.exec('ALTER TABLE evidence ADD COLUMN sha256 TEXT')
     }
+    installIntegrity(this.db)
   }
 
   insert(row) {
@@ -647,18 +653,25 @@ export class EvidenceStore {
     return this.get(id)
   }
 
-  putText(evidenceId, text) {
+  putText(evidenceId, text, pageUpdate=false) {
+    if(!pageUpdate && this.getText(evidenceId)!==text){
+      if(this.db.prepare('SELECT 1 FROM page_text_revisions WHERE evidence_id=?').get(evidenceId))
+        throw new NamedApiError('page_review_required','本件已有逐页纠错，请按页更新',409)
+      invalidateSource(this.db,evidenceId,'原件识别正文已更新')
+    }
     const now = Date.now()
     this.db
       .prepare(
         `INSERT INTO evidence_text (evidence_id, text, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(evidence_id) DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at`,
+         ON CONFLICT(evidence_id) DO UPDATE SET text = excluded.text, updated_at = MAX(evidence_text.updated_at + 1, excluded.updated_at)`,
       )
       .run(evidenceId, text, now)
     this.db.prepare('UPDATE evidence SET updated_at = ? WHERE id = ?').run(now, evidenceId)
   }
 
   getText(evidenceId) {
+    if(this.db.prepare('SELECT 1 FROM evidence_text_rebuild WHERE evidence_id=?').get(evidenceId))
+      return this.db.prepare('SELECT text FROM page_text_revisions WHERE evidence_id=? AND (page_no,revision) IN (SELECT page_no,max(revision) FROM page_text_revisions WHERE evidence_id=? GROUP BY page_no) ORDER BY page_no').all(evidenceId,evidenceId).map(r=>r.text).join('\f')
     const r = this.db.prepare('SELECT text FROM evidence_text WHERE evidence_id = ?').get(evidenceId)
     return r?.text
   }
@@ -674,7 +687,7 @@ export class EvidenceStore {
     const trimmed = query.trim()
     if (!trimmed) return []
     const rows = this.db
-      .prepare(`SELECT evidence_id, text FROM evidence_text WHERE text LIKE ? ESCAPE '\\' LIMIT ?`)
+      .prepare(`SELECT evidence_id, text FROM evidence_text WHERE evidence_id NOT IN (SELECT evidence_id FROM evidence_text_rebuild) AND text LIKE ? ESCAPE '\\' LIMIT ?`)
       .all(`%${escapeLike(trimmed)}%`, clampLimit(limit, 50))
     const out = []
     for (const tr of rows) {
@@ -811,6 +824,7 @@ function mountEvidenceBoard(ctx, config, deps = {}) {
   // GET /evidence?caseId= —— 列表（files:list）
   // （同路径双方法合一条 exact 注册：G2 柜台同 path 重复注册=具名拒，counter
   //   duplicate 判 path 不分方法——写/读两 handler 按 request.method 分派。）
+  mountIntegrity({evRoute,readBody,store,paths,comms:deps.comms})
   const evidenceRegister = async (request) => {
     const b = await readBody(request)
     if (!b || typeof b !== 'object') throw new NamedApiError('validation_error', 'body must be an object')

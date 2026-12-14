@@ -167,9 +167,10 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 435 条路由逐条唯一，原证据路由与工作台入口在册',
-    casesRoutes.length === 435 && new Set(casesRoutes).size === 435 &&
+  check('mount/cases-routes', '案件 447 条路由逐条唯一，原证据路由与工作台入口在册',
+    casesRoutes.length === 447 && new Set(casesRoutes).size === 447 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
+      ["/evidence/page-text","/evidence/annotations","/evidence/artifacts","/evidence/lineage","/page-vision/pages","/page-vision/readiness","/vision-readiness","/page-vision/start","/page-vision/rescan","/page-vision/cancel","/evidence-gaps/preview","/evidence-gaps/save"].every(path => casesRoutes.includes(API + path)) &&
       ["/materials/volume"].every(path => casesRoutes.includes(API + path)) &&
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),

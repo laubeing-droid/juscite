@@ -448,6 +448,7 @@ const SSE_RE = /^\/v1\/threads\/([^/]+)\/events$/;
 
 // Only these owner-checked case operations may be delegated to an authenticated team member.
 const memberCaseReads = new Set([
+  '/evidence/page-text', '/evidence/annotations', '/evidence/lineage', '/page-vision/pages', '/page-vision/readiness', '/vision-readiness',
   '/volumes/supplement',
   '/intake/requests', '/intake/requests/get', '/intake/messages', '/intake/stats', '/intake/search', '/intake/agent/runs',
   '/interviews/forms', '/interviews/monitor',
@@ -457,6 +458,7 @@ const memberCaseReads = new Set([
   '/conflicts/records', '/audit-events', '/walls/status', '/org/teams', '/org/members', '/access/preview',
 ]);
 const memberCaseWrites = new Set([
+  '/evidence/page-text', '/evidence/annotations', '/evidence/artifacts', '/page-vision/start', '/page-vision/rescan', '/page-vision/cancel', '/evidence-gaps/preview', '/evidence-gaps/save',
   '/evidence-lists', '/volumes/supplement', '/party-certificates',
   '/evidence-workbench/items', '/evidence-workbench/status', '/evidence-workbench/batch-status', '/evidence-workbench/segments', '/evidence-workbench/split-confirm', '/evidence-workbench/merge', '/evidence-workbench/groups', '/evidence-workbench/batches', '/evidence-workbench/move', '/evidence-workbench/facts', '/evidence-workbench/links', '/evidence-workbench/cross-exam', '/evidence-workbench/units', '/evidence-workbench/hearing', '/evidence-workbench/suggest',
   '/intake/requests/create', '/intake/commands', '/intake/seen', '/intake/assign',
