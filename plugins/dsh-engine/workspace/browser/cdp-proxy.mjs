@@ -215,7 +215,8 @@ export async function connect({backend,transport,request,signal,disconnected,pro
         ctx.generation=randomUUID()
         ctx.snapshot=await evaluate(ctx,'('+snapshot.toString()+')('+JSON.stringify(ctx.generation)+')')
       }
-      return formatSnapshot(ctx.snapshot,input)
+      if(input.strict&&input.offset&&await evaluate(ctx,'globalThis.__changed'))throw browserError('browser_stale_element')
+      return formatSnapshot({...ctx.snapshot,documentRevision:ctx.generation,frameId},input)
     }
     if(action==='download'&&!input.ref&&input.url)return {href:input.url}
     if(action==='save_page')return {body:await evaluate(ctx,'document.documentElement.outerHTML')}
@@ -236,7 +237,7 @@ export async function connect({backend,transport,request,signal,disconnected,pro
     const [generation,n,extra]=String(input.ref).split(':')
     if(extra!==undefined)throw browserError('browser_stale_element')
     if(generation!==ctx.generation||!/^\d+$/.test(n))throw browserError('browser_stale_element')
-    return evaluate(ctx,'('+interact.toString()+')('+JSON.stringify({action,n,text:input.text})+')')
+    return evaluate(ctx,'('+interact.toString()+')('+JSON.stringify({action,n,text:input.text,strict:input.strict})+')')
   }
   async function run(input){
     if(input.targetId&&input.targetId!==targetId)throw browserError('browser_target_mismatch')
@@ -270,6 +271,10 @@ function snapshot(generation){
     .filter(el=>el.getClientRects().length&&el.type!=='hidden'&&el.type!=='password'&&!el.closest('[hidden]'))
   const count=nodes.length
   nodes.length=Math.min(count,400)
+  globalThis.__watch?.disconnect()
+  globalThis.__changed=false
+  globalThis.__watch=new MutationObserver(()=>{globalThis.__changed=true})
+  globalThis.__watch.observe(document,{subtree:true,childList:true,attributes:true,characterData:true})
   globalThis.__elements=nodes
   const text=[]
   const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
@@ -285,7 +290,8 @@ function snapshot(generation){
       x,y,width,height}
   })}
 }
-function interact({action,n,text,x,y}){
+function interact({action,n,text,x,y,strict}){
+  if(strict&&(globalThis.__changed||globalThis.__watch?.takeRecords().length))return {failure:'browser_stale_element'}
   const el=n===undefined?document.elementFromPoint(x,y)?.closest('a,button,input,textarea,select,[role="button"]'):globalThis.__elements?.[n]
   if(!el?.isConnected)return {failure:'browser_stale_element'}
   if(n!==undefined){
@@ -294,8 +300,10 @@ function interact({action,n,text,x,y}){
     if(current[n]!==el)return {failure:'browser_stale_element'}
   }
   const description=[el.innerText,el.id,el.name,el.getAttribute("type"),el.placeholder,el.autocomplete,el.getAttribute('aria-label')].join(' ')
+  if(el.type==='file'||el.closest('label')?.control?.type==='file'||/上传|upload|human[-_]input/i.test(description))return {failure:'browser_manual_required'}
   if(el.disabled||el.readOnly||el.form&&el.type==='submit'||/password|one-time-code|captcha|submit|登录|验证码|签署|立案|提交|支付|确认付款|密码|签名/i.test(description))
     return {failure:'browser_manual_required'}
+  if(strict)globalThis.__changed=true
   if(action==='download'&&el.localName==='a')return {href:el.href}
   if(action==='click'){if(el.closest('a[target="_blank"]'))return {failure:'browser_manual_required'};el.click();return {}}
   if(action==='select'&&el.localName==='select'&&typeof text==='string'){

@@ -37,6 +37,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
+import {registerImageTools} from './images.js'
+import {createChangeCapture,registerChangeRoutes} from './changes.js'
 import { registerWorkspaceCommandTools } from './commands.js'
 import {mountWorkspaceGovernance} from './confirmations.js'
 import {registerDocumentTools} from './documents.js'
@@ -806,7 +808,9 @@ export function apply(ctx, config = {}) {
     registry.close()
   })
   const strictSelection=config.strictSelection===true || process.env.JUSCITE_TEAM_MODE==='1'
-  const commands=registerWorkspaceCommandTools(ctx, { dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode, strictSelection })
+  const changes=createChangeCapture({dataDir})
+  ctx.effect(()=>()=>changes.close())
+  const commands=registerWorkspaceCommandTools(ctx, { changes, dataDir, readWorkspacePath, defineTool, permissionMode: config.permissionMode, strictSelection })
   registerCodeExecution(ctx, { dataDir, defineTool, commands, strictSelection })
   const privacyService = mountPrivacyRoutes(ctx, { documentReview, team, access })
   const intake = mountIntakeRoutes(ctx, config, { team, access, loopback })
@@ -1460,6 +1464,8 @@ export function apply(ctx, config = {}) {
 
   const materials = createSelectedMaterials({ dataDir, readWorkspacePath, resolveInside, video: materialVideo, db:sessions.db })
   registerPresentTool(ctx,materials,{defineTool,apiRoute,json})
+  registerChangeRoutes({changes,materials,apiRoute,json})
+  registerImageTools(ctx,{dataDir,defineTool,materials,apiRoute,json,media:materialVideo.imageMedia})
   registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,access,team,dataDir,controllers:config.browserControllers,network:config.browserNetwork})
   registerComputerUse(ctx, { apiRoute, json, access })
   const auditOutbound=mountWorkspaceGovernance(ctx,{materials,sessions,apiRoute,json,privacyService,video:materialVideo})

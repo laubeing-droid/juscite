@@ -10542,3 +10542,450 @@ section('P13-W28','子代理授权、并发与取消围栏',async()=>{
     assert.equal(existsSync(output),false)
   }finally{await rig.close()}
 })
+
+section('P13-W04','浏览器同页观察、图片与变更、口述生命周期与可信模型',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {readFileSync,writeFileSync,copyFileSync,truncateSync,renameSync,existsSync,mkdirSync}=await import('node:fs')
+  const {setTimeout:wait}=await import('node:timers/promises')
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const owner='juscite.bridge.juscite-workspace',threadId='x04',turnId='turn04',caseId='case04'
+  const thread={id:threadId,caseId,turns:[{id:turnId,threadId,status:'running',items:[]}]}
+  const fixture=async(req,res,url)=>{
+    const send=data=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+    if(url.pathname==='/v1/threads/'+threadId)return send(thread)
+    if(url.pathname.endsWith('/workbench/case'))return send({case:{id:caseId}})
+    if(url.pathname.endsWith('/access/check'))return send({caseId,allowed:true})
+    return false
+  }
+  const rig=await absorbRig({prefix:'x04-',domain:'workspace',extra:fixture,assertOutbound:host=>assert.equal(host,'synthetic.example.org')})
+  const {DatabaseSync}=await import('node:sqlite')
+  const previous=process.env.JUSCITE_CASES_DB
+  const folder=join(rig.root,'case')
+  mkdirSync(folder)
+  process.env.JUSCITE_CASES_DB=join(rig.root,'x04.db')
+  const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+  db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+  db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'Synthetic',folder)
+  db.close()
+  const ws=join(rig.repo,'plugins/dsh-engine/workspace')
+  const origin='https://synthetic.example.org'
+  const network={async fetch(url){
+    const u=new URL(url)
+    assert.equal(u.origin,origin)
+    if(u.pathname==='/hang')return new Promise(()=>{})
+    const html=u.pathname==='/child'?'<button>子框架</button>':
+      '<button onclick="document.body.dataset.version=1">更新</button><input placeholder="验证码"><input type=password><button onclick="alert(123)">提示</button><form><button type=submit>提交</button></form><button>上传案件文件</button><iframe src="/child"></iframe>'
+    return new Response('<meta charset=utf-8>'+html,{headers:{'content-type':'text/html'}})
+  }}
+  let count=0
+  const signal=new AbortController().signal
+  async function invoke(name,args={},stop=signal){
+    const tool=rig.host.moduleHost().toolsOf(owner).find(t=>t.name==='workspace_'+name)
+    assert.ok(tool,name)
+    const value=await tool.run(args,{threadId,turnId,callId:'call-'+(++count),mode:'agent',signal:stop})
+    const result=typeof value==='string'?JSON.parse(value):value
+    return JSON.parse(result.content[0].text)
+  }
+  const {EventEmitter}=await import('node:events')
+  const {spawn}=await import('node:child_process')
+  const {readdirSync}=await import('node:fs')
+  const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+  const shell=readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+    .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+  assert.ok(shell,'headless Chromium required')
+  const browserControllers={lightpanda:{async open({scope}){
+    const transport=new EventEmitter()
+    const child=spawn(shell,['--headless','--no-first-run','--disable-background-networking','--disable-extensions',
+      '--disable-sync','--disable-quic','--proxy-server=http://invalid.invalid:1','--host-resolver-rules=MAP * ~NOTFOUND',
+      '--remote-debugging-pipe','--user-data-dir='+join(rig.root,'headless'+randomUUID()),'about:blank'],
+      {windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']})
+    const ended=new Promise(resolve=>child.on('close',()=>{transport.emit('disconnect');resolve()}))
+    let data=''
+    child.stdio[4].setEncoding('utf8').on('data',buf=>{
+      const parts=(data+buf).split('\0')
+      data=parts.pop()
+      for(const row of parts)transport.emit('message',JSON.parse(row))
+    })
+    transport.send=msg=>child.stdio[3].write(msg+'\0')
+    transport.close=async()=>{if(child.exitCode===null&&!child.killed)child.kill();await ended}
+    return {isolated:true,enforcesOrigins:true,scope,transport,close:transport.close}
+  }}}
+  const {randomUUID}=await import('node:crypto')
+  const mount=async()=>{
+    const result=await rig.host.mountPackage(ws,{config:{browserNetwork:network,browserControllers}})
+    assert.equal(result[0].status,'started',JSON.stringify(result))
+  }
+  try{
+    await mount()
+    rig.store.createThread({id:threadId,title:threadId,status:'idle',mode:'agent',case_id:caseId})
+    rig.store.createTurn({id:turnId,thread_id:threadId,status:'running'})
+    for(const key of ['browser_open','browser_snapshot','browser_read','browser_act','image_read','image_list','image_generate','image_chroma_key'])
+      assert.ok(rig.host.moduleHost().toolsOf(owner).some(t=>t.name==='workspace_'+key),key)
+    console.log('X04 8 mounted tools')
+    await rig.api('/browser',{action:'bind',backend:'lightpanda',threadId,origins:[origin]})
+    const first=await invoke('browser_open',{url:origin})
+    const snapshot=()=>invoke('browser_snapshot')
+    const initial=await snapshot()
+    assert.equal(first.targetId,initial.targetId)
+    const ref=(snap,label)=>snap.elements.find(e=>e.label===label)?.ref
+    const click=(snap,label)=>invoke('browser_act',{action:'click',ref:ref(snap,label),frameId:snap.frameId,targetId:snap.targetId})
+    assert.ok(ref(initial,'更新'),JSON.stringify(initial))
+    await click(initial,'更新')
+    await assert.rejects(click(initial,'更新'),/stale_reference/)
+    const fresh=await snapshot()
+    assert.notEqual(initial.documentRevision,fresh.documentRevision)
+    for(const label of ['验证码','提交','上传案件文件'])await assert.rejects(click(fresh,label),/manual_required/)
+    assert.ok(fresh.elements.every(e=>e.type!=='password'))
+    await assert.rejects(invoke('browser_act',{action:'password',ref:'pwd'}),/manual_required/)
+    const child=fresh.frames.find(f=>f.url.endsWith('/child'))
+    const sub=await invoke('browser_snapshot',{frameId:child.frameId})
+    assert.equal(sub.targetId,fresh.targetId);assert.ok(ref(sub,'子框架'))
+    await assert.rejects(invoke('browser_act',{action:'click',ref:ref(sub,'子框架')}),/stale_reference/)
+    const brief=await invoke('browser_read',{limit:2})
+    assert.equal(brief.text.length,2);assert.ok(brief.next)
+    const dialog=await click(await snapshot(),'提示')
+    assert.equal(dialog.dialogs[0].targetId,fresh.targetId)
+    console.log('X04 frame, dialog, stale DOM, manual only, paged read')
+    await rig.api('/browser',{action:'release',threadId})
+    await rig.api('/browser',{action:'bind',backend:'lightpanda',threadId,origins:[origin]})
+    const cancel=new AbortController()
+    const pending=invoke('browser_open',{url:origin+'/hang'},cancel.signal)
+    setTimeout(()=>cancel.abort(),350)
+    await assert.rejects(pending,/cancelled|abort/i)
+    await rig.api('/browser',{action:'release',threadId})
+    await rig.api('/browser',{action:'bind',backend:'lightpanda',threadId,origins:[origin]})
+    await invoke('browser_open',{url:origin})
+    await assert.rejects(invoke('browser_open',{url:origin+'/hang'},AbortSignal.timeout(350)),/browser_timeout_result_unknown/)
+    console.log('X04 isolated browser abort and bounded timeout')
+
+    const {spawnSync}=await import('node:child_process')
+    const {createImageJobs,transformImage}=await import('../plugins/dsh-engine/workspace/images.js')
+    const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+    const python=officeRuntime().python
+    const py=(script,input)=>{
+      const proc=spawnSync(python,['-I','-B','-c','import io,sys;from PIL import Image;'+script],{input,windowsHide:true,env:{SystemRoot:process.env.SystemRoot}})
+      assert.equal(proc.status,0,proc.stderr.toString())
+      return proc.stdout
+    }
+    const png=py('a=Image.new("RGBA",(3,1));a.putdata([(0,255,0,255),(0,254,0,75),(255,0,0,97)]);a.save(sys.stdout.buffer,"PNG")')
+    const chroma={color:'#00ff00'}
+    const keyed=await transformImage(png,chroma,signal,python)
+    assert.equal(py('print(list(Image.open(io.BytesIO(sys.stdin.buffer.read())).getchannel("A").getdata()))',keyed).toString().trim(),'[0, 75, 97]')
+    const cancelled=new AbortController()
+    const working=transformImage(png,chroma,cancelled.signal,python)
+    cancelled.abort()
+    await assert.rejects(working,/aborted/)
+    await assert.rejects(transformImage(png,chroma,signal,join(rig.root,'absent.exe')),/image_transform_not_installed/)
+    const imageScope={actor:'owner',threadId,caseId,key:'synthetic'}
+    const profile={endpoint:'https://images.invalid/v1/images/generations',model:'synthetic'}
+    const keychain={has:async()=>true,get:async()=>'synthetic',set:async()=>{}}
+    const prompt='合成风景',params={prompt,requestId:'img-1'}
+    const approve=async()=>jobs.settings({...profile,threadId,caseId,action:'authorize',prompt},'owner')
+    let attempts=0,mode='lost'
+    const settings={dataDir:rig.root,keychain,timeoutMs:2400,assertOutbound:host=>assert.equal(host,'images.invalid'),
+      async send(url,init){
+        attempts++;assert.equal(url,profile.endpoint)
+        if(mode==='lost')throw Error('socket lost')
+        if(mode==='hang')return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason),{once:true}))
+        return Response.json({data:[{b64_json:png.toString('base64')}]})
+      }}
+    let jobs=createImageJobs(settings)
+    const issue=async(args,stop=signal)=>JSON.parse((await jobs.generate(imageScope,args,stop,async()=>{})).content[0].text)
+    try{
+      await jobs.settings({...profile,action:'save',token:'synthetic'},'owner')
+      await assert.rejects(issue(params),/image_review_required/)
+      await approve()
+      await assert.rejects(issue({...params,prompt:'changed'}),/image_review_required/)
+      await jobs.settings({action:'revoke'},'owner')
+      await assert.rejects(issue(params),/image_review_required/)
+      assert.equal(attempts,0)
+      await approve()
+      assert.equal((await issue(params)).outcome,'unknown')
+      jobs.close();jobs=createImageJobs(settings)
+      assert.equal((await issue(params)).outcome,'unknown')
+      assert.equal(attempts,1)
+      mode='success';await approve()
+      const done=await issue({...params,requestId:'img-2'})
+      assert.deepEqual(done.retainedOutputs,['img-2'])
+      const lookup=await jobs.generate(imageScope,{requestId:'img-2'},signal,async()=>{})
+      assert.equal(lookup.content[1].type,'image');assert.equal(attempts,2)
+      mode='hang';await approve()
+      assert.equal((await issue({...params,requestId:'img-3'})).reason,'image_generation_timeout')
+      await approve()
+      const controller=new AbortController()
+      const active=issue({...params,requestId:'img-4'},controller.signal)
+      setTimeout(()=>controller.abort(),25)
+      const aborted=await active
+      assert.equal(aborted.reason,'image_generation_cancelled');assert.deepEqual(aborted.retainedOutputs,[])
+      assert.equal((await issue({requestId:'img-2'})).outcome,'completed')
+      console.log('X04 real alpha and cancel, failed response, no rebill after restart, retained output, timeout and cancellation')
+    }finally{jobs.close()}
+
+    const {createChangeCapture}=await import('../plugins/dsh-engine/workspace/changes.js')
+    const capture=createChangeCapture({dataDir:process.env.JUSCITE_DATA_DIR})
+    const file=join(folder,'demo.txt')
+    const inv={exec:{threadId,turnId,callId:'change-04',signal},caseId,root:folder,cwd:folder,paths:['demo.txt']}
+    thread.turns[0].items.push({kind:'tool_call',callId:'change-04',toolName:'workspace_shell'})
+    const query={caseId,threadId}
+    const list=async()=>(await rig.api('/changes/list',query)).rows
+    const detail=async id=>(await rig.api('/changes/detail',{...query,id})).row
+    try{
+      writeFileSync(file,'line1\nbefore')
+      assert.equal((await list()).length,0)
+      await capture.record(inv,async()=>{
+        const proc=spawnSync(process.execPath,['-e',"require('fs').writeFileSync('demo.txt','line1\\nafter')"],{cwd:folder,windowsHide:true,env:{SystemRoot:process.env.SystemRoot,API_TOKEN:'fixture'}})
+        assert.equal(proc.status,0)
+        return {status:'completed'}
+      })
+      const item=await detail((await list())[0].id)
+      assert.equal(item.path,'demo.txt');assert.equal(item.call_id,inv.exec.callId)
+      assert.match(item.diff,/- before\n\+ after/)
+      assert.equal(item.settlement,'partial')
+      const handle=capture.beginInvocation(inv)
+      const overlap=capture.beginInvocation(inv)
+      capture.finishInvocation(overlap,'completed')
+      assert.ok((await list()).some(r=>r.kind==='conflict'&&r.settlement==='partial'))
+      writeFileSync(file,'external change')
+      capture.finishInvocation(handle,'failed')
+      assert.ok((await list()).some(r=>r.status==='failed'))
+      assert.equal(readFileSync(file,'utf8'),'external change')
+      await capture.record({...inv,paths:[]},async()=>({status:'completed'}))
+      assert.ok((await list()).some(r=>r.kind==='untracked'&&r.settlement==='partial'))
+      writeFileSync(file,'API_TOKEN=synthetic-secret')
+      await capture.record(inv,async()=>({status:'completed'}))
+      for(const row of await list())assert.ok(!JSON.stringify(await detail(row.id)).includes('synthetic-secret'))
+      assert.equal((await rig.request('/changes/detail',{...query,id:item.id,caseId:'wrong'})).status,403)
+      assert.throws(()=>capture.beginInvocation({...inv,paths:['../outside']}),/invalid/)
+      console.log('X04 known-path write, partial, external modification retained, failed, untracked, secret filtered, wrong case')
+    }finally{capture.close()}
+
+    const image=py('from PIL import ImageDraw,ImageFont;a=Image.new("RGB",(1024,7200),"white");d=ImageDraw.Draw(a);f=ImageFont.load_default(size=60);d.text((50,40),"Sample Document 2026",font=f,fill="black");a.save(sys.stdout.buffer,"PNG")')
+    writeFileSync(join(folder,'screen.png'),image)
+    const {selection}=await rig.api('/presentations/item',{...query,action:'select',kind:'file',sourceId:'screen.png'})
+    const selectionId=selection.selectionId
+    assert.ok((await invoke('image_list')).images.some(i=>i.selectionId===selectionId))
+    assert.equal((await invoke('image_read',{selectionId,mode:'understand'})).state,'visual_input')
+    const documentRead=await invoke('image_read',{selectionId,mode:'document'})
+    assert.equal(documentRead.colorAndSelection,'unknown')
+    assert.equal(documentRead.state,'ocr_only',JSON.stringify(documentRead))
+    assert.match(documentRead.text,/2026/)
+    assert.ok((await invoke('image_read',{selectionId,mode:'extract',offset:1})).text.length<documentRead.text.length)
+    await assert.rejects(invoke('image_read',{selectionId:'not-selected'}),/image_not_selected/)
+    writeFileSync(join(folder,'screen.png'),png)
+    await assert.rejects(invoke('image_read',{selectionId}),/image_source_changed/)
+    const chosen=(await rig.api('/presentations/item',{...query,action:'select',kind:'file',sourceId:'screen.png'})).selection
+    assert.equal((await invoke('image_chroma_key',{selectionId:chosen.selectionId,...chroma})).mode,'chroma_key')
+    console.log('X04 selected tall image real local OCR, page cursor, visual result, authorization and changed bytes')
+    const mounted=await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/docs'))
+    assert.equal(mounted[0].status,'started',JSON.stringify(mounted))
+    const {document}=await rig.api('/docx/import',{caseId,filename:'sample.docx',contentBase64:py('import docx;d=docx.Document();d.add_paragraph("李某支付五元整");b=io.BytesIO();d.save(b);sys.stdout.buffer.write(b.getvalue())').toString('base64')},'docs')
+    const arguments04={document_id:document.id,expected_revision:1,edits:[{find:'五元',replace:'六元',context_before:'李某支付',context_after:'整'}]}
+    const docTool=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(t=>t.name==='docx_edit')
+    const changed=await docTool.run(arguments04,{threadId,turnId,callId:'doc-call',mode:'agent',signal})
+    assert.equal(changed.revision,2,JSON.stringify(changed).slice(0,200))
+    const command={kind:'tool_call',toolName:'docx_edit',arguments:arguments04,callId:'wrong'}
+    thread.turns[0].items.push(command)
+    assert.ok(!(await list()).some(r=>r.documentId===document.id))
+    command.callId='doc-call'
+    const version=(await list()).find(r=>r.documentId===document.id)
+    assert.equal(version.revision,2);assert.equal(version.base,1);assert.equal(version.diff,undefined)
+    console.log('X04 DOCX actual tracked versions and call attribution')
+
+    const {createSpeechModelManager,readSpeechCatalog}=await import('../plugins/dsh-engine/workspace/video/speech-models.js')
+    const {createSpeechSessionHost}=await import('../plugins/dsh-engine/workspace/video/speech-sessions.js')
+    const modelRoot=join(rig.root,'pinned')
+    let models=createSpeechModelManager({dataDir:modelRoot}),host
+    const until=async predicate=>{
+      const started=Date.now()
+      while(!await predicate()){if(Date.now()-started>120000)throw Error('x04_test_timeout');await wait(50)}
+    }
+    const install=async path=>{
+      models.start({action:'import',path},async()=>{})
+      await until(()=>!models.status().busy)
+      return models.status()
+    }
+    try{
+      const source=process.env.JUSCITE_SPEECH_TEST_ARCHIVE||'<local>/1.法律工作区/竞品情报工作区/流程/代码精读-20261206/施工方案-逐条归位/补读源码/doc-heuristicsASR原闭包/sensevoice-small-int8-2024-07-17.tar.gz'
+      const manifest=readSpeechCatalog()
+      await assert.rejects(models.model(),/missing/)
+      const installed=await install(source)
+      assert.equal(installed.available,true,JSON.stringify(installed))
+      assert.ok(installed.files.every(f=>f.status==='verified'))
+      const path=await models.model()
+      const bad=join(rig.root,'bad.tar.gz')
+      writeFileSync(bad,'short')
+      assert.equal((await install(bad)).error,'speech_size_invalid')
+      const body=readFileSync(source);body[1000]^=1;writeFileSync(bad,body)
+      assert.equal((await install(bad)).error,'speech_sha_invalid')
+      assert.equal(await models.model(),path)
+      await models.close()
+      models=createSpeechModelManager({dataDir:modelRoot})
+      assert.equal((await models.inspect(signal)).activeId,installed.activeId)
+      const vad=join(path,'vad/silero_vad.onnx')
+      const original=readFileSync(vad),damaged=Buffer.from(original)
+      damaged[800]^=1
+      writeFileSync(vad,damaged)
+      models.start({action:'verify'})
+      await until(()=>!models.status().busy)
+      assert.equal(models.status().error,'speech_sha_invalid')
+      await assert.rejects(models.model(),/speech_sha_invalid/)
+      renameSync(vad,vad+'.bad')
+      await assert.rejects(models.model(),/speech_model_missing/)
+      writeFileSync(vad,original)
+      assert.equal((await models.inspect(signal)).available,true)
+      host=createSpeechSessionHost({dataDir:modelRoot,models})
+      const ref=await host.open('owner')
+      assert.equal(ref.version,manifest.runtimeVersion)
+      const audio=readFileSync(join(rig.repo,'probes/fixtures/P01-W06/zh.wav'))
+      const offset=audio.indexOf('data')+8
+      const pcm=[...Array.from({length:Math.floor((audio.length-offset)/2)},(_,i)=>audio.readInt16LE(offset+2*i)/32768),...Array(16000).fill(0)]
+      for(let i=0;i<pcm.length;i+=1600)host.chunk({...ref,seq:i/1600,samples:pcm.slice(i,i+1600),sampleRate:16000,channels:1},'owner')
+      await until(()=>host.events(ref,'owner').events.length)
+      await host.close({...ref,action:'finish'},'owner')
+      assert.match(host.events(ref,'owner').events[0].text,/今天上午/)
+      console.log('X04 real offline speech',manifest.modelId,manifest.version,ref.version,installed.files.length,'files, corruption, rollback, reactivation and synthetic transcription')
+    }finally{await host?.dispose();await models.close()}
+    {
+
+  const {createRequire}=await import('node:module')
+  const {readdirSync}=await import('node:fs')
+  const repo=rig.repo
+  let browser
+  try{
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     window.reactForEffect=React
+     window.jsxForEffect=require('react/jsx-runtime')
+     const root=createRoot(document.querySelector('main'))
+     window.captured=[];window.draft='原稿';window.sent=0
+     window.listen=id=>root.render(<SlotOutlet slot="conversation.input.activity" ownerProps={{threadId:id,onSend:()=>window.sent++,inputActions:{captureInsertion:()=>window.draft,insertText:(text,span)=>{if(window.draft!==span)return false;window.draft+=text;return true}}}}/>)
+     Object.defineProperty(navigator,'mediaDevices',{value:{enumerateDevices:async()=>[],addEventListener:()=>{},getUserMedia:async()=>{
+       const ctx=new AudioContext();const sink=ctx.createMediaStreamDestination();const tone=ctx.createOscillator()
+       tone.connect(sink);tone.start()
+       const track=sink.stream.getAudioTracks()[0];window.captured.push(track);return sink.stream
+     }}})
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",activeThreadId:"test-01"}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   browser=await chromium.launch({headless:true,executablePath,args:['--autoplay-policy=no-user-gesture-required']})
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+
+     let enabled=true,seen=0
+     const bundles=()=>enabled?['workspace','knowledge','docs'].map(name=>{
+       const path=join(repo,'plugins/dsh-engine',name)
+       const pkg=JSON.parse(readFileSync(join(path,'package.json')))
+       return {plugin:pkg.name,code:readFileSync(join(path,pkg.exports['./client']),'utf8')}
+     }):[]
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<aside></aside><main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       if(url.pathname.endsWith('/voice/environment'))return r.fulfill({json:{asr:{status:'available',revision:'fixture-1'},tts:{status:'unavailable'}}})
+       if(url.pathname.endsWith('/voice/dictation')){
+         const body=r.request().postDataJSON()
+         assert.equal(body.providerRevision,'fixture-1')
+         assert.ok(Buffer.from(body.audioBase64,'base64').subarray(0,4).equals(Buffer.from('RIFF')))
+         seen++;return r.fulfill({json:{id:'voice-x04'}})
+       }
+       if(url.pathname.endsWith('/voice/dictation-status'))return r.fulfill({json:{job:{status:'completed',text:'合成转写'}}})
+       if(url.pathname.endsWith('/voice/dictation-cancel'))return r.fulfill({json:{job:{status:'cancelled'}}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       // 还原知识库两秒自愈守卫读取的宿主侧栏行，裸 SlotOutlet 不含外层侧栏。
+       if(boot.applied.includes('juscite-knowledge-client'))await page.evaluate(()=>{
+         const button=document.createElement('button');button.dataset.sidebarHoverTarget='juscite-knowledge';button.textContent='打开知识库'
+         document.querySelector('aside').append(button)
+       })
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const bootSlots=await launch(3);console.log('slots',bootSlots);assert.ok(bootSlots['sidebar.pages']>=9)
+     await legacy()
+
+     await page.evaluate(()=>window.listen('session-x04'))
+     const start=page.getByLabel('开始口述录音',{exact:true}),finish=page.getByLabel('停止并转写',{exact:true})
+     await start.waitFor()
+     assert.equal(await page.evaluate(()=>window.captured.length),0)
+     await start.click();await finish.waitFor()
+     await page.evaluate(()=>window.dispatchEvent(new Event('blur')))
+     await start.waitFor()
+     assert.equal(await page.evaluate(()=>window.captured[0].readyState),'ended')
+     await start.click();await finish.waitFor()
+     await page.evaluate(()=>window.listen('another-x04'))
+     await start.waitFor()
+     assert.equal(await page.evaluate(()=>window.captured.at(-1).readyState),'ended')
+     assert.equal(await page.evaluate(()=>window.draft),'原稿')
+     await start.click();await finish.waitFor()
+     await page.waitForTimeout(600);await finish.click()
+     await page.waitForFunction(()=>window.draft==='原稿合成转写')
+     assert.equal(await page.evaluate(()=>window.sent),0)
+     assert.equal(seen,1)
+     await start.click();await finish.waitFor();await mount('workspace-video')
+     await page.waitForFunction(()=>window.captured.every(t=>t.readyState==='ended'))
+     console.log('X04 mounted voice: zero auto-acquisition, blur, session cancel, draft only, unmount')
+
+     const {buildPluginClient}=await import('../packaging/scripts/build-dsh-client.mjs')
+     const synthetic=join(rig.root,'proof.tsx'),output=join(rig.root,'proof.js')
+
+     const legacyBody=['workspace-client.js','video-client.js'].map(f=>readFileSync(join(repo,'plugins/dsh-engine/workspace/client',f),'utf8')).join('\n')
+     assert.throws(()=>Function('window',legacyBody),SyntaxError)
+     writeFileSync(synthetic,"import './proof.css';const title:string='TSX';export default {apply(ctx){return <div>{title}</div>}}")
+     writeFileSync(join(rig.root,'proof.css'),'.proof{border:0}')
+     const proof=await buildPluginClient(synthetic,'x04-tsx-client',output)
+     assert.equal(proof.cssInlined,true)
+     assert.ok(proof.external.includes('react'))
+     const sizes=await page.evaluate(code=>{
+       const effects=[];let plugin
+       Function('window',code)({__ModuleLoader__:{load:row=>{plugin=row.factory(id=>id==='react'?window.reactForEffect:window.jsxForEffect)}}})
+       const count=()=>document.querySelectorAll('style[data-plugin="x04-tsx-client"]').length
+       const element=plugin.apply({effect:fn=>effects.push(fn())})
+       const result=[count(),element.props.children]
+       effects.reverse().forEach(f=>f())
+       return [...result,count()]
+     },readFileSync(output,'utf8'))
+     assert.deepEqual(sizes,[1,'TSX',0]);console.log('X04 raw concat SyntaxError, TSX and CSS disposal',sizes)
+     enabled=false;await launch(0)
+     enabled=true;assert.deepEqual(await launch(3),bootSlots);await legacy()
+     assert.deepEqual(errors,[])
+  }finally{await browser?.close()}
+
+    }
+  }finally{await rig.close();if(previous===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=previous}
+})

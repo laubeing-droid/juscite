@@ -4147,3 +4147,9 @@ OpenContracts，检出 86e7653463ea06edb1732d38c07da24e1dbd30e6，MIT，Copyrigh
 
 在 Juscite 既有 DelegationRuntime、TurnManager、PiDelegate 和 GUI 工具入口独立实现，未移入 redline（GPL-3.0）或竞品代理源码。父工作区和回合归属、已选文书复核及单模型请求由宿主处理。flow 的引文核验工具不授予其他业务操作。授权委托限只读，回复为人工复核材料。
 diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样静态保存，文件对照和来源义务见 packaging/assets-src/skills/cfl-work-methods/SOURCE.md、LICENSE.txt，不启动托管代理，不执行清单校验脚本。
+
+## P13-W04 · 浏览器观察、图像、口述与工具变更
+
+- A1102、A1103、A1109、A1118 对照 20261206 采集的 doc-bridge / @uselexora/lexora 0.7.0（package.json 为 AGPL-3.0-only，根 LICENSE 为 GNU AGPL v3），含 apps/buddy/service/src/approvals/browser/classifyBrowserAction.ts、browser/BrowserCapabilityService.ts、images/imageReadingToolResult.ts、images/ImageGenerationGateway.ts、changes/captureChangeFile.ts、changes/changeFileContent.ts 和语音 IPC 生命周期。只核对行为，不并入外部实现或编译其二进制。
+- browser/browser-tools.js、policy.mjs 与 cdp-proxy.mjs 使用既有 A1043 会话。images.js 用原有选件、视频 owner、凭据、出站和本机 OCR 接口。image-worker.py 用随包 Pillow 做 PNG 变换，不携带新 EXE。兼容生图协议仅发已逐次核准的提示词，按 OpenAI Images API 的 Base64 输出处理，未验证公网。commands.js、changes.js 与 session-library.js 使用现有授权目录、线程回合和文书修订接口。
+- client/voice/VoiceInput.tsx 在原有 MIT 组件上追加独占捕获、租约回收和迟到取消，已保留原出处与 client/voice/LICENSE.txt。其余录音沿用 W61 与 W06。A0600 复用 W06 既有目录 video/source-catalog.json（doc-heuristics 0.3.24 信任根记录），同代逐项校验主模型、词表、VAD 与授权文件。sherpa-onnx 1.13.5 和 ONNX Runtime 来源许可见 video/vendor/speech-sidecar/SOURCE.md，本包不新增权重，不推定doc-heuristics或模型的复制和分发授权。

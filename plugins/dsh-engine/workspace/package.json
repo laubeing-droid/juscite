@@ -18,10 +18,10 @@
   },
   "files": [
     "assets",
-    "browser.js", "browser/**",
+    "browser.js", "browser/**", "changes.js", "images.js", "image-worker.py",
     "computer-use.js", "computer-use/**",
     "connectors.js",
-    "index.js",
+    "index.js", "voice.js", "voice/**", "task-duration.js",
     "integrations.js",
     "webhooks.js",
     "profile.js",

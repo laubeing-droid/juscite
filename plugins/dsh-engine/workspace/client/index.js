@@ -428,7 +428,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
   const [list, setList] = useState3([]), [messages2, setMessages] = useState3([]), [selected, setSelected] = useState3([]);
   const [snapshot2, setSnapshot] = useState3(), [privateList, setPrivate] = useState3([]), [content, setContent] = useState3();
   const [copy, setCopy] = useState3(), [downloads, setDownloads] = useState3([]), [cursor, setCursor] = useState3();
-  const owner = prefs.role === "owner";
+  const owner2 = prefs.role === "owner";
   async function run(work) {
     setNotice("");
     setReceipt();
@@ -565,7 +565,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
         button("\u64A4\u9500", () => update({ id: g.id, action: "revoke" }))
       )
     )),
-    owner && h3(
+    owner2 && h3(
       "div",
       null,
       h3("h4", null, "\u79C1\u6709\u5185\u5BB9\u6743\u9650"),
@@ -595,7 +595,7 @@ function SharingPanel({ prefs, members, call: call3 }) {
       cursor && button("\u4E0B\u4E00\u9875", () => run(() => privatePage(cursor))),
       content && (content.contentBase64 ? dataFile("\u53EA\u8BFB.docx", content.contentBase64, "\u8BFB\u53D6\u53EA\u8BFB\u6587\u4E66") : h3("pre", null, JSON.stringify(content.content || content.snapshot, null, 2)))
     ),
-    owner && h3(
+    owner2 && h3(
       "div",
       null,
       h3("h4", null, "\u53BB\u654F\u526F\u672C\u9650\u65F6\u4E0B\u8F7D"),
@@ -2166,6 +2166,31 @@ class LocalPCM extends AudioWorkletProcessor{
 registerProcessor('local-pcm',LocalPCM)
 `;
 
+// plugins/dsh-engine/workspace/client/voice.js
+init_define_import_meta_env();
+var owner;
+function installVoiceLifecycle(cancel, timeout = 18e4, { blur = "blur", visibility = "visibilitychange" } = {}) {
+  if (owner || document.hidden) return null;
+  const hidden = () => {
+    if (document.hidden) cancel();
+  };
+  const events = [blur, "pagehide", "beforeunload", "popstate", "hashchange"];
+  const timer = setTimeout(cancel, timeout);
+  const release = () => {
+    if (owner !== release) return;
+    owner = void 0;
+    clearTimeout(timer);
+    for (const event of events) window.removeEventListener(event, cancel);
+    document.removeEventListener(visibility, hidden);
+    window.navigation?.removeEventListener("navigate", cancel);
+  };
+  owner = release;
+  for (const event of events) window.addEventListener(event, cancel);
+  document.addEventListener(visibility, hidden);
+  window.navigation?.addEventListener("navigate", cancel);
+  return release;
+}
+
 // plugins/dsh-engine/workspace/client/video-speech.js
 var import_react8 = require("react");
 var button5 = (label2, onClick, disabled = false) => (0, import_react8.createElement)("button", { type: "button", onClick, disabled }, label2);
@@ -2258,6 +2283,7 @@ function SpeechPanel({ api: api2, insertApplicationDraft }) {
   async function dispose(s, action2) {
     if (!s || s.closed) return;
     s.closed = true;
+    s.release();
     clearInterval(s.timer);
     s.stream?.getTracks().forEach((track) => track.stop());
     s.node?.disconnect();
@@ -2265,12 +2291,16 @@ function SpeechPanel({ api: api2, insertApplicationDraft }) {
     try {
       if (s.ref) {
         await api2("speech/close", { ...s.ref, action: action2 });
-        if (mounted.current) await read(s, true);
+        if (mounted.current && action2 !== "cancel") await read(s, true);
       }
     } finally {
       if (s === live.current) live.current = null;
       preview(null);
-      if (action2 === "cancel") update("cancelled");
+      if (action2 === "cancel") {
+        update("cancelled");
+        show([]);
+        localStorage.removeItem("juscite-speech-last");
+      }
       await cleanup;
     }
   }
@@ -2311,7 +2341,11 @@ function SpeechPanel({ api: api2, insertApplicationDraft }) {
     return () => clearInterval(timer);
   }, [model?.busy]);
   async function start() {
-    const s = live.current = { cursor: 0, rows: [], seq: 0, queued: 0, chain: Promise.resolve() };
+    const release = installVoiceLifecycle(() => {
+      void dispose(s, "cancel").catch((e) => warn(e.message));
+    }, 36e5);
+    if (!release) throw Error("\u9EA6\u514B\u98CE\u5DF2\u5360\u7528\uFF0C\u6216\u7A97\u53E3\u4E0D\u5728\u524D\u53F0\u3002");
+    const s = live.current = { release, cursor: 0, rows: [], seq: 0, queued: 0, chain: Promise.resolve() };
     show([]);
     update("opening");
     try {
@@ -2393,6 +2427,14 @@ function SpeechPanel({ api: api2, insertApplicationDraft }) {
     (0, import_react8.createElement)("summary", null, "\u672C\u673A\u53E3\u8FF0 \xB7 SenseVoice " + (model?.available ? "\u5DF2\u5B89\u88C5" : "\u672A\u5C31\u7EEA")),
     (0, import_react8.createElement)("p", null, "\u4EC5\u672C\u673A\u8BC6\u522B \xB7 \u97F3\u9891\u4E0D\u4E0A\u4F20\u3002\u6A21\u578B\u4E0B\u8F7D\u4EC5\u8BBF\u95EE " + (model?.downloadHost || "\u56FA\u5B9A\u6A21\u578B\u7AD9") + "\u3002"),
     model && (0, import_react8.createElement)("p", null, model.status, " ", model.error, model.busy && (0, import_react8.createElement)("progress", { value: model.bytes, max: model.total })),
+    model && (0, import_react8.createElement)(
+      "details",
+      null,
+      (0, import_react8.createElement)("summary", null, "\u8BED\u97F3\u6A21\u578B \xB7 " + model.modelId + " / " + model.version + " \xB7 " + model.files.length + " \u4EF6 \xB7 sherpa-onnx " + model.runtimeVersion),
+      button5("\u9010\u6587\u4EF6\u6821\u9A8C", () => action("verify"), disabled),
+      model.error && model.available && (0, import_react8.createElement)("p", null, "\u4E0A\u6B21\u5B89\u88C5\u7248\u672C\u4ECD\u53EF\u7528 \xB7 " + model.version),
+      model.files.map((file) => (0, import_react8.createElement)("p", { key: file.path, style: { overflowWrap: "anywhere" } }, file.path + " \xB7 " + file.bytes + " B \xB7 " + file.status + " \xB7 SHA256 " + file.sha256))
+    ),
     button5("\u6388\u6743\u4E0B\u8F7D\u6216\u7EED\u4F20\u6A21\u578B", () => action("download"), disabled),
     model?.busy && button5("\u53D6\u6D88\u6A21\u578B\u4F5C\u4E1A", () => action("cancel")),
     (0, import_react8.createElement)("label", null, "\u5BFC\u5165\u5B98\u65B9 .tar.gz ", (0, import_react8.createElement)("input", { type: "file", accept: ".gz", disabled, onChange: (e) => {
@@ -4040,6 +4082,8 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
       "section",
       { style: card },
       h16("h3", null, panel.thread.title + " \xB7 \u4E0A\u4E0B\u6587"),
+      h16(ImageReview, { key: "review-" + root, threadId: root, caseId, request: request6 }),
+      h16(AgentChanges, { key: "changes-" + root, threadId: root, caseId, request: request6, onNavigateApplication }),
       h16(SessionGovernance, { key: root, threadId: root, caseId, request: request6, onNavigateApplication, slots }),
       h16(
         "form",
@@ -4117,6 +4161,90 @@ function SessionLibrary({ request: request6, slots = [], activeThreadId, onSelec
         ), busy)
       ))
     )
+  );
+}
+function AgentChanges({ caseId, threadId, request: request6, onNavigateApplication }) {
+  const [rows, setRows] = useState15([]), [detail3, setDetail] = useState15(), [error, warn] = useState15(""), [busy, lock] = useState15(false);
+  const revision = (value) => onNavigateApplication(
+    "docs-writing",
+    { caseId },
+    { id: crypto.randomUUID(), kind: "draft", payload: { docId: value.documentId, revision: value.revision } }
+  );
+  async function load(id) {
+    lock(true);
+    warn("");
+    setDetail();
+    try {
+      const reply = await request6("juscite-workspace/changes/" + (id ? "detail" : "list"), { caseId, threadId, id });
+      if (id) setDetail(reply.row);
+      else setRows(reply.rows);
+    } catch (e) {
+      warn(e.message);
+      setRows([]);
+    } finally {
+      lock(false);
+    }
+  }
+  return h16(
+    "details",
+    { onToggle: (e) => {
+      if (e.currentTarget.open) void load();
+    } },
+    h16("summary", null, "AI \u6587\u4EF6\u53D8\u66F4"),
+    button8("\u5237\u65B0\u53D8\u66F4", () => load(), busy),
+    h16("p", null, "partial \u53EA\u8BB0\u5F55\u5DF2\u77E5\u8DEF\u5F84\uFF0C\u53EF\u80FD\u5305\u542B\u5176\u4ED6\u7A0B\u5E8F\u7684\u6539\u52A8\u3002\u4E0D\u4F1A\u56DE\u6EDA\u6216\u6539\u5199\u539F\u4EF6\u3002"),
+    error && h16("p", { role: "alert" }, error),
+    rows.map((r, i) => h16(
+      "div",
+      { key: r.id || i, style: card },
+      [r.turn_id, r.call_id, r.path || "\u672A\u8DDF\u8E2A\u8DEF\u5F84", r.status, r.kind === "conflict" ? "\u5199\u5165\u51B2\u7A81" : r.settlement].join(" \xB7 "),
+      r.id && button8("\u524D\u540E\u5BF9\u7167", () => load(r.id), busy),
+      r.documentId && button8("\u539F\u7248\u672C " + r.base, () => revision({ ...r, revision: r.base }), busy),
+      r.documentId && button8("\u6587\u4E66\u7248\u672C " + r.revision, () => revision(r), busy),
+      detail3 && detail3.id === r.id && h16(
+        "pre",
+        { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } },
+        ["\u4FEE\u6539\u524D", detail3.before.text ?? detail3.before.state, "\u4FEE\u6539\u540E", detail3.after.text ?? detail3.after.state, detail3.diff].join("\n")
+      )
+    ))
+  );
+}
+function ImageReview({ caseId, threadId, request: request6 }) {
+  const [profile, setProfile] = useState15(), [message, warn] = useState15(""), [busy, lock] = useState15(false);
+  const [prompt, setPrompt] = useState15("");
+  const path = "juscite-workspace/images/settings";
+  async function review(action) {
+    lock(true);
+    warn("");
+    try {
+      const result = await request6(path, action ? { action, endpoint: profile.endpoint, model: profile.model, caseId, threadId, prompt } : void 0);
+      setProfile(result);
+      if (action === "authorize") {
+        setPrompt("");
+        warn("\u5DF2\u6838\u51C6\u4E00\u6B21\uFF0C\u9650 2 \u5206\u949F\u3002\u8BF7\u4F7F\u7528\u76F8\u540C\u63D0\u793A\u8BCD\uFF0C\u751F\u6210\u7ED3\u679C\u672A\u77E5\u65F6\u5207\u52FF\u91CD\u590D\u4ED8\u8D39\u3002");
+      }
+      if (action === "revoke") warn("\u5DF2\u64A4\u9500\u5F85\u7528\u6388\u6743\u3002");
+    } catch (error) {
+      warn(error.message);
+    } finally {
+      lock(false);
+    }
+  }
+  return h16(
+    "details",
+    { onToggle: (e) => {
+      if (e.currentTarget.open) void review();
+    } },
+    h16("summary", null, "\u56FE\u50CF\u751F\u6210 \xB7 \u9010\u6B21\u6388\u6743"),
+    profile?.configured ? h16(
+      "div",
+      null,
+      h16("p", null, "\u8BF7\u6838\u5BF9\u8131\u654F\u540E\u7684\u5B8C\u6574\u63D0\u793A\u8BCD\u3002\u53EA\u53D1\u9001\u63D0\u793A\u8BCD\uFF0C\u53EF\u80FD\u4EA7\u751F\u8D39\u7528\u3002\u76EE\u7684\u5730\u5740 " + profile.endpoint + " \xB7 " + profile.model),
+      h16("textarea", { "aria-label": "\u672C\u6B21\u5141\u8BB8\u53D1\u9001\u7684\u56FE\u50CF\u63D0\u793A\u8BCD", value: prompt, maxLength: 4e3, onChange: (e) => setPrompt(e.target.value) }),
+      button8("\u5141\u8BB8\u672C\u4F1A\u8BDD\u53D1\u9001\u4E00\u6B21", () => review("authorize"), busy || !prompt.trim()),
+      button8("\u64A4\u9500\u5F85\u7528\u6388\u6743", () => review("revoke"), busy)
+    ) : h16("p", null, "\u8BF7\u5148\u5728\u6211\u7684\u8D44\u6599\u4E2D\u914D\u7F6E\u56FE\u50CF\u670D\u52A1\u3002"),
+    h16("p", { role: "status" }, message)
   );
 }
 
@@ -6649,6 +6777,7 @@ function VoiceInput({
     const active = current.current;
     current.current = void 0;
     if (active) {
+      active.release?.();
       clearTimeout(active.timer);
       active.abort.abort();
       void disposeRecording(active.capture);
@@ -6661,29 +6790,20 @@ function VoiceInput({
     setPending("");
     setMessage("");
     setPhase("idle");
-    const blur = () => {
-      if (current.current?.phase === "recording") cancel();
-    };
-    const visibility = () => {
-      if (document.hidden && current.current && current.current.phase !== "transcribing") cancel();
-    };
     const escape = (event) => {
       if (event.key === "Escape" && current.current) {
         event.preventDefault();
         cancel();
       }
     };
-    window.addEventListener("blur", blur);
-    document.addEventListener("visibilitychange", visibility);
     document.addEventListener("keydown", escape);
     return () => {
-      window.removeEventListener("blur", blur);
-      document.removeEventListener("visibilitychange", visibility);
       document.removeEventListener("keydown", escape);
       generation.current++;
       const active = current.current;
       current.current = void 0;
       if (active) {
+        active.release?.();
         clearTimeout(active.timer);
         active.abort.abort();
         void disposeRecording(active.capture);
@@ -6725,9 +6845,11 @@ function VoiceInput({
       }
       setPhase("idle");
     } catch (failure) {
+      active.release?.();
       await disposeRecording(active.capture);
       if (run === generation.current) feedback(failureText(failure, t));
     } finally {
+      active.release?.();
       if (run === generation.current) current.current = void 0;
     }
   };
@@ -6742,6 +6864,12 @@ function VoiceInput({
       maxAudioBytes: MAX_AUDIO_BYTES,
       phase: "requesting"
     };
+    const release = installVoiceLifecycle(cancel, 18e4, { blur: "blur", visibility: "visibilitychange" });
+    if (!release) {
+      feedback("\u9EA6\u514B\u98CE\u5DF2\u5360\u7528\uFF0C\u6216\u7A97\u53E3\u4E0D\u5728\u524D\u53F0\u3002");
+      return;
+    }
+    active.release = release;
     current.current = active;
     setMessage("");
     setPending("");
@@ -6750,6 +6878,7 @@ function VoiceInput({
       await active.capture.start((failure) => {
         if (run !== generation.current || current.current !== active || active.phase === "transcribing") return;
         current.current = void 0;
+        active.release?.();
         clearTimeout(active.timer);
         active.abort.abort();
         feedback(failureText(failure, t));
@@ -6761,6 +6890,7 @@ function VoiceInput({
         void finish();
       }, active.maxDurationSeconds * 1e3);
     } catch (failure) {
+      active.release?.();
       await disposeRecording(active.capture);
       if (run === generation.current) {
         current.current = void 0;
@@ -7370,6 +7500,47 @@ function CommandPermissions() {
     button12("\u5237\u65B0\u6388\u6743\u8BB0\u5F55")
   );
 }
+function ImageSettings() {
+  const [endpoint, setEndpoint] = useState25(""), [model, setModel] = useState25(""), [message, warn] = useState25(""), [busy, lock] = useState25(false);
+  const key2 = useRef21(null);
+  async function update(action) {
+    lock(true);
+    warn("");
+    try {
+      const payload2 = { action, endpoint, model };
+      if (action === "save") payload2.token = key2.current.value;
+      key2.current.value = "";
+      const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/images/settings", action ? "POST" : "GET", action ? JSON.stringify(payload2) : void 0);
+      if (!r.ok) throw Error("\u56FE\u50CF\u670D\u52A1\u914D\u7F6E\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6838\u5BF9\u6743\u9650\u3001HTTPS \u5730\u5740\u548C\u51ED\u636E\u3002");
+      const result = JSON.parse(r.body);
+      setEndpoint(result.endpoint || "");
+      setModel(result.model || "");
+      warn(result.configured ? "\u5DF2\u914D\u7F6E\u3002\u8BF7\u5230\u4F1A\u8BDD\u8BE6\u60C5\u6838\u51C6\u672C\u6B21\u63D0\u793A\u8BCD\u3002" : "\u672A\u914D\u7F6E");
+    } catch (e) {
+      warn("\u56FE\u50CF\u670D\u52A1\u914D\u7F6E\u4E0D\u53EF\u7528\uFF0C\u8BF7\u6838\u5BF9\u6743\u9650\u3001HTTPS \u5730\u5740\u548C\u51ED\u636E\u3002");
+    } finally {
+      lock(false);
+    }
+  }
+  return h22(
+    "details",
+    { onToggle: (e) => {
+      if (e.currentTarget.open) void update();
+    } },
+    h22("summary", null, "\u56FE\u50CF\u751F\u6210\u670D\u52A1"),
+    h22("p", null, "\u4EC5\u652F\u6301\u8FD4\u56DE Base64 \u56FE\u7247\u7684\u517C\u5BB9\u670D\u52A1\u3002\u66F4\u6362\u5730\u5740\u987B\u91CD\u65B0\u586B\u5199\u5BC6\u94A5\u3002"),
+    h22(
+      "fieldset",
+      { disabled: busy },
+      h22("input", { value: endpoint, placeholder: "HTTPS \u2026/images/generations", onChange: (e) => setEndpoint(e.target.value) }),
+      h22("input", { value: model, placeholder: "\u56FE\u50CF\u6A21\u578B", onChange: (e) => setModel(e.target.value) }),
+      h22("input", { ref: key2, type: "password", autoComplete: "off", placeholder: "API \u5BC6\u94A5" }),
+      h22("button", { type: "button", onClick: () => update("save") }, "\u4FDD\u5B58\u670D\u52A1"),
+      h22("button", { type: "button", onClick: () => update("clear") }, "\u6E05\u9664\u914D\u7F6E\u53CA\u51ED\u636E")
+    ),
+    h22("p", { role: "status" }, message)
+  );
+}
 function Profile() {
   const [saved, setSaved] = useState25(null), [draft, setDraft] = useState25(null), [busy, setBusy] = useState25(true), [notice, setNotice] = useState25("");
   const avatarPicker = useRef21(null);
@@ -7479,6 +7650,7 @@ function Profile() {
       window.dispatchEvent(new CustomEvent(eventName, { detail: value }));
     } }),
     h22(DisplayPreferences),
+    h22(ImageSettings),
     h22(WebSearchPanel),
     h22(CommandPermissions),
     h22(AccessPanel),
@@ -7610,7 +7782,7 @@ function TeamPanel() {
     await reload();
     setMessage(action === "sweep" ? "\u5DF2\u6E05\u7406 " + result.removed + " \u6761\u6863\u6848\u8BB0\u5F55" : result.status === "pending" ? "\u56E2\u961F\u6743\u9650\u5DF2\u5904\u7406\uFF0C\u8DE8\u6A21\u5757\u79FB\u4EA4\u5F85\u56DE\u6267\u3002" : "\u5DF2\u5904\u7406");
   });
-  const owner = prefs?.role === "owner";
+  const owner2 = prefs?.role === "owner";
   const enrollment = [
     field5("displayName", "\u59D3\u540D"),
     field5("email", "\u90AE\u7BB1", "email"),
@@ -7679,15 +7851,15 @@ function TeamPanel() {
         m.disabledAt ? "\u5DF2\u505C\u7528" : admin ? select2("role", roles2, m.role, (e) => submit("members", { action: "role", principalId: m.id, role: e.target.value })) : m.role,
         admin && m.id !== prefs.principalId && button12(m.disabledAt ? "\u91CD\u65B0\u542F\u7528" : "\u505C\u7528", () => submit("members", { action: m.disabledAt ? "enable" : "disable", principalId: m.id }))
       )),
-      owner && form2("\u767B\u8BB0\u8D26\u6237", (v) => submit("members", { ...v, action: "register" }), ...enrollment, select2("role", roles2)),
-      admin && form2("\u751F\u6210\u9080\u8BF7", (v) => submit("sharing/invites", v), field5("email", "\u6536\u4EF6\u90AE\u7BB1", "email"), select2("role", roles2.slice(0, owner ? 2 : 1))),
+      owner2 && form2("\u767B\u8BB0\u8D26\u6237", (v) => submit("members", { ...v, action: "register" }), ...enrollment, select2("role", roles2)),
+      admin && form2("\u751F\u6210\u9080\u8BF7", (v) => submit("sharing/invites", v), field5("email", "\u6536\u4EF6\u90AE\u7BB1", "email"), select2("role", roles2.slice(0, owner2 ? 2 : 1))),
       invites.map((i) => h22(
         "div",
         { key: i.id },
         i.emailNorm + " \xB7 " + ({ pending: "\u5F85\u6295\u9012\u6216\u5F85\u786E\u8BA4", accepted: "\u5DF2\u63A5\u53D7", revoked: "\u5DF2\u64A4\u9500", expired: "\u5DF2\u8FC7\u671F", declined: "\u5DF2\u62D2\u7EDD" }[i.status] || i.status) + " \xB7 \u5230\u671F " + new Date(i.expiresAt).toLocaleString(),
         ["pending", "expired"].includes(i.status) && button12("\u91CD\u53D1\u6750\u6599", () => submit("sharing/invites/resend", { inviteId: i.id })),
         i.status === "pending" && button12("\u64A4\u9500", () => submit("sharing/invites/revoke", { inviteId: i.id })),
-        owner && i.status === "pending" && form2("\u53D1\u9001\u9080\u8BF7\u90AE\u4EF6\uFF08\u4EC5\u751F\u6210\u901A\u77E5\u8349\u7A3F\uFF09", (v) => submit("sharing/invites/draft", { inviteId: i.id, ...v }), field5("accountId", "\u5DF2\u914D\u7F6E\u90AE\u7BB1 ID"))
+        owner2 && i.status === "pending" && form2("\u53D1\u9001\u9080\u8BF7\u90AE\u4EF6\uFF08\u4EC5\u751F\u6210\u901A\u77E5\u8349\u7A3F\uFF09", (v) => submit("sharing/invites/draft", { inviteId: i.id, ...v }), field5("accountId", "\u5DF2\u914D\u7F6E\u90AE\u7BB1 ID"))
       )),
       admin && h22("h4", null, "\u5F85\u5BA1\u52A0\u5165\u7533\u8BF7\uFF08\u6279\u51C6\u524D\u8BF7\u5148\u590D\u6838\u8EAB\u4EFD\uFF09"),
       applications.map((r) => h22(
@@ -7696,10 +7868,10 @@ function TeamPanel() {
         r.displayName + " \xB7 " + r.emailNorm + " \uFF08\u90AE\u7BB1\u672A\u6838\u5B9E\uFF09 " + [r.kind, r.resourceId, r.message].filter(Boolean).join(" \xB7 "),
         form2("\u6279\u51C6", (v) => {
           if (window.confirm("\u90AE\u7BB1\u6743\u5C5E\u672A\u6838\u5B9E\uFF0C\u8BF7\u786E\u8BA4\u5DF2\u6838\u5BF9\u7533\u8BF7\u4EBA\u53CA\u7533\u8BF7\u5BF9\u8C61\u3002")) submit("sharing/requests/review", { id: r.id, decision: "approve", confirmUnverified: true, ...v });
-        }, select2("role", roles2.slice(0, owner ? 2 : 1))),
+        }, select2("role", roles2.slice(0, owner2 ? 2 : 1))),
         button12("\u62D2\u7EDD", () => submit("sharing/requests/review", { id: r.id, decision: "reject" }))
       )),
-      owner && h22(
+      owner2 && h22(
         "div",
         null,
         h22("h4", null, "\u79BB\u5C97\u79FB\u4EA4 \xB7 \u8BF7\u5148\u590D\u6838\u8EAB\u4EFD"),
@@ -7735,8 +7907,8 @@ function TeamPanel() {
         )),
         button12("\u6E05\u626B\u6863\u6848", () => depart("sweep", { confirm: true }))
       ),
-      owner && form2("\u5EFA\u7ACB\u7EC4", (v) => submit("groups", { ...v, action: "create" }), field5("name", "\u7EC4\u540D")),
-      owner && groups.length > 0 && form2("\u66F4\u65B0\u7EC4\u5458", (v) => submit("groups", v), select2("groupId", groups.map((g) => [g.id, g.name])), select2("principalId", current), select2("action", [["add", "\u52A0\u5165"], ["remove", "\u79FB\u9664"]])),
+      owner2 && form2("\u5EFA\u7ACB\u7EC4", (v) => submit("groups", { ...v, action: "create" }), field5("name", "\u7EC4\u540D")),
+      owner2 && groups.length > 0 && form2("\u66F4\u65B0\u7EC4\u5458", (v) => submit("groups", v), select2("groupId", groups.map((g) => [g.id, g.name])), select2("principalId", current), select2("action", [["add", "\u52A0\u5165"], ["remove", "\u79FB\u9664"]])),
       h22("h4", null, "\u5BF9\u8C61\u6388\u6743"),
       select2("kind", kinds2, target.kind, (e) => {
         setTarget({ ...target, kind: e.target.value });
@@ -7746,7 +7918,7 @@ function TeamPanel() {
         setTarget({ ...target, resourceId: e.target.value });
         setAcl(null);
       } }),
-      owner && button12("\u767B\u8BB0\u72EC\u7ACB\u5BF9\u8C61", () => submit("grants", { ...target, action: "register" })),
+      owner2 && button12("\u767B\u8BB0\u72EC\u7ACB\u5BF9\u8C61", () => submit("grants", { ...target, action: "register" })),
       button12("\u7533\u8BF7\u8BBF\u95EE", () => submit("access-requests", { ...target, action: "request" })),
       button12("\u67E5\u770B\u6388\u6743", () => perform(async () => setAcl(await call3("grants?" + new URLSearchParams(target))))),
       acl && h22(
@@ -7762,7 +7934,7 @@ function TeamPanel() {
         !acl.inherited && form2("\u4FDD\u5B58\u6388\u6743", (v) => submit("grants", { ...target, ...v, action: "grant" }), select2("principalId", [...current, ...groups.map((g) => [g.id, "\u7EC4 \xB7 " + g.name])]), select2("role", rights))
       ),
       h22(SharingPanel, { key: prefs.principalId, prefs, members, call: call3 }),
-      owner && h22(PublicUploadPage, { key: "links-" + prefs.principalId }),
+      owner2 && h22(PublicUploadPage, { key: "links-" + prefs.principalId }),
       form2("\u6309\u90AE\u7BB1\u5206\u4EAB", (v) => perform(async () => {
         const r = await call3("sharing/shares", { ...target, ...v });
         setMessage(r.status === "pending_invitation" ? "\u6536\u4EF6\u4EBA\u5C1A\u672A\u6838\u9A8C\uFF0C\u8BF7\u5148\u9080\u8BF7\u6216\u6309\u6210\u5458\u8EAB\u4EFD\u6388\u6743\u3002" : "\u5DF2\u6388\u4E88\u5BF9\u8C61\u6743\u9650");
@@ -7792,7 +7964,7 @@ function TeamPanel() {
       h22("h4", null, "\u6A21\u578B\u4E0E\u6570\u636E\u653F\u7B56"),
       h22("p", null, "\u56E2\u961F\u9ED8\u8BA4\u6A21\u578B " + (prefs.model || "\u672A\u8BBE\u7F6E")),
       admin && form2("\u66F4\u65B0\u504F\u597D", (v) => submit("prefs", { model: v.model || null }), select2("model", [["", "\u4E0D\u8BBE\u7F6E"], ...models.map((m) => [m, m])], prefs.model)),
-      owner && form2(
+      owner2 && form2(
         "\u66F4\u65B0\u653F\u7B56\uFF08\u987B\u590D\u6838\u8EAB\u4EFD\uFF09",
         (v) => submit("policy", { allowMemberExports: !!v.exports, allowMemberDeletes: !!v.deletes }),
         h22("label", null, h22("input", { type: "checkbox", name: "exports", defaultChecked: prefs.allowMemberExports }), "\u5141\u8BB8\u6210\u5458\u5BFC\u51FA"),
@@ -11090,10 +11262,12 @@ var pollVoiceJob = async (action, id, signal) => {
       }
     }, 400);
     const stop = () => {
-      voiceApi(action + "-cancel", { id }).catch(() => void 0);
+      clearInterval(timer);
+      voiceApi(action + "-cancel", { id }).then(() => resolve({ status: "cancelled" }), reject);
     };
     const cleanup = () => signal.removeEventListener("abort", stop);
-    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
   });
   return poll;
 };
@@ -11114,17 +11288,32 @@ function VoiceActivity({ threadId, locked, inputActions, onActiveChange }) {
   useEffect24(() => () => {
     if (ttsUrl) URL.revokeObjectURL(ttsUrl);
   }, [ttsUrl]);
-  const usable = environment?.asr?.status === "available";
-  const unusableMessage = environment ? environment.asr.message || "\u672C\u673A\u8BED\u97F3\u8F6C\u5199\u672A\u5C31\u7EEA\u3002" : "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u8BED\u97F3\u73AF\u5883\u2026";
+  const [previewing, showPreview] = useState25(false);
+  const previewLease = useRef21(null);
+  const stopPreview = () => {
+    previewLease.current?.();
+    previewLease.current = null;
+    showPreview(false);
+  };
+  useEffect24(() => {
+    stopPreview();
+    return () => {
+      previewLease.current?.();
+      previewLease.current = null;
+    };
+  }, [threadId]);
+  const [enabled, setEnabled] = useState25(() => localStorage.getItem("workspace.voice.disabled") !== "1");
+  const usable = enabled && environment?.asr?.status === "available";
+  const unusableMessage = !enabled ? "\u8BED\u97F3\u8F93\u5165\u5DF2\u5173\u95ED" : environment ? environment.asr.message || "\u672C\u673A\u8BED\u97F3\u8F6C\u5199\u672A\u5C31\u7EEA\u3002" : "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u8BED\u97F3\u73AF\u5883\u2026";
   const createRecording = useCallback2(() => new Recording(() => {
   }, device.id), [device.id]);
   const transcribe = useCallback2(async (request6, signal) => {
-    const started = await voiceApi("dictation", { audioBase64: request6.audioBase64 });
+    const started = await voiceApi("dictation", { audioBase64: request6.audioBase64, providerRevision: environment.asr.revision });
     const job = await pollVoiceJob("dictation", started.id, signal);
     if (job.status === "completed") return { ok: true, value: { text: job.text || "" } };
     if (job.status === "cancelled") return { ok: false, error: { message: "\u5F55\u97F3\u5DF2\u53D6\u6D88\u3002" } };
     return { ok: false, error: { message: job.error || "\u672C\u673A\u8F6C\u5199\u672A\u5B8C\u6210\u3002" } };
-  }, []);
+  }, [environment]);
   const ttsAvailable = environment?.tts?.status === "available";
   const speak = async () => {
     setTtsError("");
@@ -11162,12 +11351,30 @@ function VoiceActivity({ threadId, locked, inputActions, onActiveChange }) {
   return h22(
     "div",
     { className: "jv-panel-picker", "data-voice-panel": "", style: { position: "relative" } },
-    h22(VoiceInput, { sessionId: threadId || "", inputActions: inputActions || { captureInsertion: () => null, insertText: () => false }, locked: Boolean(locked), onActiveChange, usable, unusableMessage, createRecording, transcribe }),
+    h22(VoiceInput, { key: [enabled, environment?.asr?.revision].join(":"), sessionId: threadId || "", inputActions: inputActions || { captureInsertion: () => null, insertText: () => false }, locked: Boolean(locked), onActiveChange, usable, unusableMessage, createRecording, transcribe }),
     h22(
       "details",
-      { "data-voice-settings": "" },
+      { "data-voice-settings": "", onToggle: (e) => {
+        if (!e.currentTarget.open) stopPreview();
+      } },
       h22("summary", null, "\u9EA6\u514B\u98CE\u4E0E\u6717\u8BFB"),
-      environment ? h22(MicrophonePicker, { selected: device, onSelectDevice: setDevice, createRecording }) : h22("p", { className: "jv-activity-message" }, "\u6B63\u5728\u8BFB\u53D6\u672C\u673A\u8BED\u97F3\u73AF\u5883\u2026"),
+      h22("label", null, h22("input", { type: "checkbox", checked: enabled, onChange: (e) => {
+        stopPreview();
+        localStorage.setItem("workspace.voice.disabled", e.target.checked ? "0" : "1");
+        setEnabled(e.target.checked);
+      } }), "\u8BED\u97F3\u8F93\u5165 \xB7 " + (environment?.asr?.provider || "\u672C\u673A\u8F6C\u5199")),
+      h22("p", null, usable ? environment.asr.message : unusableMessage),
+      h22("button", { type: "button", onClick: () => voiceApi("environment").then(setEnvironment, (e) => setEnvironment({ asr: { status: "unavailable", message: e.message } })) }, "\u5237\u65B0\u8BED\u97F3\u72B6\u6001"),
+      h22("button", { type: "button", disabled: !enabled, onClick: () => {
+        if (previewing) {
+          stopPreview();
+          return;
+        }
+        previewLease.current = installVoiceLifecycle(stopPreview, 6e4);
+        if (previewLease.current) showPreview(true);
+        else setTtsError("\u9EA6\u514B\u98CE\u6B63\u5728\u4F7F\u7528\u4E2D\u3002");
+      } }, previewing ? "\u505C\u6B62\u8BD5\u542C" : "\u9009\u62E9\u5E76\u8BD5\u542C\u9EA6\u514B\u98CE"),
+      previewing && h22(MicrophonePicker, { selected: device, onSelectDevice: setDevice, createRecording }),
       h22(
         "div",
         { style: { display: "grid", gap: 6, marginTop: 10 } },

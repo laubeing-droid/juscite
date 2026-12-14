@@ -28,7 +28,7 @@ async function distributions(signal) {
   } catch(error) { return {state:'wsl_enumeration_failed',names:[],code:error.code} }
 }
 
-export function registerWorkspaceCommandTools(ctx,{dataDir,readWorkspacePath,defineTool,permissionMode,strictSelection}) {
+export function registerWorkspaceCommandTools(ctx,{changes,dataDir,readWorkspacePath,defineTool,permissionMode,strictSelection}) {
   const permissions=new SandboxDirectoryPermissions(dataDir)
   const running=new Map(),pending=new Map(),denied=new Set()
   const wsl=new WslHostPool()
@@ -91,8 +91,9 @@ export function registerWorkspaceCommandTools(ctx,{dataDir,readWorkspacePath,def
         const list=await distributions(signal)
         if (!list.names.includes(wslRoot.distribution)) throw Error('wsl_unavailable')
         let output=Buffer.alloc(0),truncated=false
-        const result=await wsl.shell({distribution:wslRoot.distribution,cwd:wslRoot.linuxPath,command:args.command,signal,
+        const run=()=>wsl.shell({distribution:wslRoot.distribution,cwd:wslRoot.linuxPath,command:args.command,signal,
           onData:chunk=>{truncated ||= output.length+chunk.length>65536;output=Buffer.concat([output,chunk]).subarray(0,65536)}})
+        const result=await changes.record({exec,caseId:scope.caseId},run)
         return {...result,status:result.exitCode===0?'completed':'failed',boundary:'wsl_host',stdout:output.toString(),truncated}
       }
       const executable=await installedSandbox(signal)
@@ -126,7 +127,8 @@ export function registerWorkspaceCommandTools(ctx,{dataDir,readWorkspacePath,def
         return {status:'completed',boundary:'host_maintenance',stdout,stderr}
       }
       const readOnly=args.readOnly===true||settings.execution==='read_only'||grant.access!=='write'
-      const result=await runWindowsSandbox(executable,{...grant,access:readOnly?'read':'write'},args.command,dataDir,signal,args.dialect,root)
+      const run=()=>runWindowsSandbox(executable,{...grant,access:readOnly?'read':'write'},args.command,dataDir,signal,args.dialect,root)
+      const result=readOnly?await run():await changes.record({exec,caseId:scope.caseId,root,cwd:grant.path,paths:args.changedPaths},run)
       if (result.status!=='completed') deny()
       return {...result,boundary:'sandbox',partialWritesPossible:!readOnly&&result.status!=='completed'}
     } catch(error) {
@@ -140,7 +142,7 @@ export function registerWorkspaceCommandTools(ctx,{dataDir,readWorkspacePath,def
   const command={cwd:required('本回合已授权目录'),command:required('本次待批准命令'),dialect:{type:'string',enum:['powershell','bash']},readOnly:{type:'boolean'}}
   for (const [name,description,parameters] of [
     [authorize,'授权当前案件与回合的目录。默认只读，写权需要单独确认。',{path:required('案卷内目录'),access:{type:'string',enum:['read','write']}}],
-    ['workspace_shell','在授权目录运行沙箱命令。WSL 案卷仅可显式批准独立的宿主 bash。',command],
+    ['workspace_shell','在授权目录运行沙箱命令。写入时请声明相对 cwd 的变更路径；只记录可见差异，无法保证完整归因。WSL 案卷仅可显式批准独立的宿主 bash。',{...command,changedPaths:{type:'array',items:{type:'string'}}}],
     [host,'只限完整权限下逐条确认的宿主查询，不得用于沙箱失败重试。'+maintenance.join('、'),command],
   ]) ctx.tools.register(defineTool({name,description,policy:'on-request',parameters:{case_id:required('本案编号'),...parameters},
     execute:(args,exec)=>execute(name,args,exec)}))

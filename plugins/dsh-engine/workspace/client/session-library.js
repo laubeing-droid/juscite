@@ -113,6 +113,8 @@ export function SessionLibrary({request,slots=[],activeThreadId,onSelectThread,o
       button('停止后续清理',()=>{stop.current=true},!busy)),
     panel&&h('section',{style:card},
       h('h3',null,panel.thread.title+' · 上下文'),
+      h(ImageReview,{key:'review-'+root,threadId:root,caseId,request}),
+      h(AgentChanges,{key:'changes-'+root,threadId:root,caseId,request,onNavigateApplication}),
       h(SessionGovernance,{key:root,threadId:root,caseId,request,onNavigateApplication,slots}),
       h('form',{style:row,onSubmit:save,key:root+'-'+panel.meta.revision},
         ...[['tags','标签'],['scope','材料 ID 范围'],['context','固定上下文']].map(([key,title])=>
@@ -139,4 +141,52 @@ export function SessionLibrary({request,slots=[],activeThreadId,onSelectThread,o
       panel.events.map((e,i)=>h('p',{key:i},[e.at,e.action,e.status].join(' · '),
         e.turnId&&button('回到会话',()=>onSelectThread(root),busy),e.documentId&&button('打开文书版本 '+e.revision,()=>onNavigateApplication('docs-writing',{caseId},
           {id:crypto.randomUUID(),kind:'draft',payload:{docId:e.documentId,revision:e.revision}}),busy)))))
+}
+
+function AgentChanges({caseId,threadId,request,onNavigateApplication}){
+  const [rows,setRows]=useState([]),[detail,setDetail]=useState(),[error,warn]=useState(''),[busy,lock]=useState(false)
+  const revision=value=>onNavigateApplication('docs-writing',{caseId},
+    {id:crypto.randomUUID(),kind:'draft',payload:{docId:value.documentId,revision:value.revision}})
+  async function load(id){
+    lock(true);warn('');setDetail()
+    try{
+      const reply=await request('juscite-workspace/changes/'+(id?'detail':'list'),{caseId,threadId,id})
+      if(id)setDetail(reply.row)
+      else setRows(reply.rows)
+    }catch(e){warn(e.message);setRows([])}finally{lock(false)}
+  }
+  return h('details',{onToggle:e=>{if(e.currentTarget.open)void load()}},
+    h('summary',null,'AI 文件变更'),button('刷新变更',()=>load(),busy),
+    h('p',null,'partial 只记录已知路径，可能包含其他程序的改动。不会回滚或改写原件。'),
+    error&&h('p',{role:'alert'},error),
+    rows.map((r,i)=>h('div',{key:r.id||i,style:card},
+      [r.turn_id,r.call_id,r.path||'未跟踪路径',r.status,r.kind==='conflict'?'写入冲突':r.settlement].join(' · '),
+      r.id&&button('前后对照',()=>load(r.id),busy),
+      r.documentId&&button('原版本 '+r.base,()=>revision({...r,revision:r.base}),busy),
+      r.documentId&&button('文书版本 '+r.revision,()=>revision(r),busy),
+      detail&&detail.id===r.id&&h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},
+        ['修改前',detail.before.text??detail.before.state,'修改后',detail.after.text??detail.after.state,detail.diff].join('\n')))))
+}
+
+function ImageReview({caseId,threadId,request}){
+  const [profile,setProfile]=useState(),[message,warn]=useState(''),[busy,lock]=useState(false)
+  const [prompt,setPrompt]=useState('')
+  const path='juscite-workspace/images/settings'
+  async function review(action){
+    lock(true);warn('')
+    try{
+      const result=await request(path,action?{action,endpoint:profile.endpoint,model:profile.model,caseId,threadId,prompt}:undefined)
+      setProfile(result)
+      if(action==='authorize'){setPrompt('');warn('已核准一次，限 2 分钟。请使用相同提示词，生成结果未知时切勿重复付费。')}
+      if(action==='revoke')warn('已撤销待用授权。')
+    }catch(error){warn(error.message)}finally{lock(false)}
+  }
+  return h('details',{onToggle:e=>{if(e.currentTarget.open)void review()}},
+    h('summary',null,'图像生成 · 逐次授权'),
+    profile?.configured?h('div',null,
+      h('p',null,'请核对脱敏后的完整提示词。只发送提示词，可能产生费用。目的地址 '+profile.endpoint+' · '+profile.model),
+      h('textarea',{'aria-label':'本次允许发送的图像提示词',value:prompt,maxLength:4000,onChange:e=>setPrompt(e.target.value)}),
+      button('允许本会话发送一次',()=>review('authorize'),busy||!prompt.trim()),
+      button('撤销待用授权',()=>review('revoke'),busy)):h('p',null,'请先在我的资料中配置图像服务。'),
+    h('p',{role:'status'},message))
 }

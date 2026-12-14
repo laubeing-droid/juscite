@@ -22,8 +22,8 @@
  *
  * @module @juscite/dsh-workspace/voice
  */
-import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes, createHash } from 'node:crypto'
+import { statSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -79,22 +79,27 @@ export function createVoiceService({ dataDir, video = {} } = {}) {
     return piperProbe
   }
 
+  function revision(env) {
+    const files=[env.asrPythonExecutable,...['model.bin','config.json','tokenizer.json'].map(name=>env.asrModelPath&&join(env.asrModelPath,name))]
+    return createHash('sha256').update(JSON.stringify(files.map(path=>[path,path&&statSync(path,{throwIfNoEntry:false})?.mtimeMs]))).digest('hex')
+  }
   const environment = async () => {
     const env = resolveVideoEnvironment(video)
     const modelPresent = existsSync(join(MODELS_DIR, PIPER_VOICE_FILE)) && existsSync(join(MODELS_DIR, PIPER_VOICE_FILE + '.json'))
     const piper = modelPresent ? await probePiper() : { available: false, message: '本机 Piper 中文模型（zh_CN-huayan-medium）缺失；模型随安装包分发，不在首次朗读时下载。' }
-    return { ok: true, asr: env.asr,
+    return { ok: true, asr: { ...env.asr, revision:revision(env) },
       tts: { status: piper.available ? 'available' : 'unavailable', provider: 'piper-local', voice: 'zh_CN-huayan-medium', modelPresent, message: piper.available ? '本机 Piper 朗读；模型为随包 zh_CN-huayan-medium 绝对路径，不联网下载。' : piper.message } }
   }
 
   /** 口述转写：收本次 WAV → 现有 asr_worker → 可编辑草稿。 */
-  const startDictation = ({ audioBase64 } = {}) => {
+  const startDictation = ({ audioBase64, providerRevision } = {}) => {
     if (closed) fail('voice_closed', '语音服务已关闭', 503)
     if (typeof audioBase64 !== 'string' || audioBase64 === '') fail('voice_audio_required', '缺少本次录音数据')
     const audio = Buffer.from(audioBase64, 'base64')
     if (audio.length === 0 || audio.length > MAX_DICTATION_BYTES) fail('voice_audio_invalid', '录音数据为空或超过本机上限')
     if ([...dictations.values()].some(job => job.status === 'running')) fail('voice_dictation_busy', '已有一条口述转写在进行；请先停止或等待完成', 409)
     const env = resolveVideoEnvironment(video)
+    if(providerRevision!=null&&providerRevision!==revision(env))fail('voice_provider_changed','语音配置已变化，请刷新后重新录音。',409)
     if (env.asr.status !== 'available') fail('voice_asr_unavailable', env.asr.message, 503)
     const id = randomBytes(6).toString('hex'), filePath = join(dictationDir, `dictation-${id}.wav`), controller = new AbortController()
     writeFileSync(filePath, audio, { mode: 0o600 })
@@ -103,11 +108,12 @@ export function createVoiceService({ dataDir, video = {} } = {}) {
     // 复用现 runAsrWorker（spawn 参数与现 transcription 链一致）；上下文带本插件
     // video 配置，使 worker 内的环境解析与本行上方的可用性检查读同一套配置。
     job.promise = withVideoContext({ config: video }, () => runAsrWorker({ filePath, signal: controller.signal })).then(result => {
+      if(providerRevision!=null&&providerRevision!==revision(resolveVideoEnvironment(video)))fail('voice_provider_changed','语音配置已变化，请重新录音。',409)
       // 中文草稿按原样拼接（不做自动标点改写）；转写结果须人工核对后才可采用。
       job.text = (result.segments || []).map(segment => segment.text).join('').trim()
       job.segments = result.segments || []
       job.status = 'completed'
-    }, error => {
+    }).catch(error => {
       job.status = controller.signal.aborted ? 'cancelled' : 'failed'
       job.error = error.message
     }).finally(() => {

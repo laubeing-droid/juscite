@@ -1,4 +1,5 @@
 import {pcmWorklet} from './pcm-worklet.js'
+import {installVoiceLifecycle} from './voice.js'
 import {createElement as h,useEffect,useRef,useState} from 'react'
 
 const button=(label,onClick,disabled=false)=>h('button',{type:'button',onClick,disabled},label)
@@ -55,6 +56,7 @@ export function SpeechPanel({api,insertApplicationDraft}){
   async function dispose(s,action){
     if(!s||s.closed)return
     s.closed=true
+    s.release()
     clearInterval(s.timer)
     s.stream?.getTracks().forEach(track=>track.stop())
     s.node?.disconnect()
@@ -62,12 +64,12 @@ export function SpeechPanel({api,insertApplicationDraft}){
     try{
       if(s.ref){
         await api('speech/close',{...s.ref,action})
-        if(mounted.current)await read(s,true)
+        if(mounted.current&&action!=='cancel')await read(s,true)
       }
     }finally{
       if(s===live.current)live.current=null
       preview(null)
-      if(action==='cancel')update('cancelled')
+      if(action==='cancel'){update('cancelled');show([]);localStorage.removeItem('juscite-speech-last')}
       await cleanup
     }
   }
@@ -95,7 +97,9 @@ export function SpeechPanel({api,insertApplicationDraft}){
     return ()=>clearInterval(timer)
   },[model?.busy])
   async function start(){
-    const s=live.current={cursor:0,rows:[],seq:0,queued:0,chain:Promise.resolve()}
+    const release=installVoiceLifecycle(()=>{void dispose(s,'cancel').catch(e=>warn(e.message))},3600000)
+    if(!release)throw Error('麦克风已占用，或窗口不在前台。')
+    const s=live.current={release,cursor:0,rows:[],seq:0,queued:0,chain:Promise.resolve()}
     show([]);update('opening')
     try{
       s.ref=await api('speech/open',{})
@@ -144,6 +148,10 @@ export function SpeechPanel({api,insertApplicationDraft}){
   return h('details',null,h('summary',null,'本机口述 · SenseVoice '+(model?.available?'已安装':'未就绪')),
     h('p',null,'仅本机识别 · 音频不上传。模型下载仅访问 '+(model?.downloadHost||'固定模型站')+'。'),
     model&&h('p',null,model.status,' ',model.error,model.busy&&h('progress',{value:model.bytes,max:model.total})),
+    model&&h('details',null,h('summary',null,'语音模型 · '+model.modelId+' / '+model.version+' · '+model.files.length+' 件 · sherpa-onnx '+model.runtimeVersion),
+      button('逐文件校验',()=>action('verify'),disabled),
+      model.error&&model.available&&h('p',null,'上次安装版本仍可用 · '+model.version),
+      model.files.map(file=>h('p',{key:file.path,style:{overflowWrap:'anywhere'}},file.path+' · '+file.bytes+' B · '+file.status+' · SHA256 '+file.sha256))),
     button('授权下载或续传模型',()=>action('download'),disabled),
     model?.busy&&button('取消模型作业',()=>action('cancel')),
     h('label',null,'导入官方 .tar.gz ',h('input',{type:'file',accept:'.gz',disabled,onChange:e=>{

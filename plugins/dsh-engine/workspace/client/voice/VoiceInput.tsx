@@ -7,10 +7,12 @@
  * 宿主传入的 usable/unusableMessage；locale 改中文消息表；插入跨度 captureInsertion/
  * insertText 语义与原 TokenSpan 用法一致（宿主受控 props）。状态机
  * idle/requesting/recording/transcribing/feedback、abort、session 切换清理与冲突文本逐字保留。
+ * P13-W04：共享麦克风租约、隐藏/导航取消与迟到结果隔离。
  * 唤醒词不做（业主 2026-12-08 定）：无唤醒状态、开关或入口。
  */
 
 /** Click-to-record toolbar activity; transcripts remain in the original Session draft. */
+import { installVoiceLifecycle } from '../voice.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { audioBase64, type Recording } from './audio.ts'
 import { failureText, type VoiceMessages } from './failure-text.ts'
@@ -67,6 +69,7 @@ interface ActiveRecording {
   readonly maxDurationSeconds: number
   readonly maxAudioBytes: number
   phase: 'requesting' | 'recording' | 'transcribing'
+  release?: () => void
   timer?: ReturnType<typeof setTimeout> | undefined
 }
 
@@ -98,27 +101,21 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
     generation.current++
     const active = current.current
     current.current = undefined
-    if (active) { clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
+    if (active) { active.release?.(); clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
     setPending(''); setMessage(''); setPhase('idle')
   }
   useEffect(() => {
     setPending(''); setMessage(''); setPhase('idle')
-    const blur = (): void => { if (current.current?.phase === 'recording') cancel() }
-    const visibility = (): void => {
-      if (document.hidden && current.current && current.current.phase !== 'transcribing') cancel()
-    }
     const escape = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && current.current) { event.preventDefault(); cancel() }
     }
-    window.addEventListener('blur', blur); document.addEventListener('visibilitychange', visibility)
     document.addEventListener('keydown', escape)
     return () => {
-      window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility)
       document.removeEventListener('keydown', escape)
       generation.current++
       const active = current.current
       current.current = undefined
-      if (active) { clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
+      if (active) { active.release?.(); clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
     }
   }, [sessionId])
 
@@ -140,9 +137,10 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
       if (!inputActions.insertText(result.value.text, active.span)) { setPending(result.value.text); feedback(t.conflict) ; return }
       setPhase('idle')
     } catch (failure) {
+      active.release?.()
       await disposeRecording(active.capture)
       if (run === generation.current) feedback(failureText(failure, t))
-    } finally { if (run === generation.current) current.current = undefined }
+    } finally { active.release?.(); if (run === generation.current) current.current = undefined }
   }
   const start = async (): Promise<void> => {
     if (!usable || locked || current.current) return
@@ -150,13 +148,16 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
     const active: ActiveRecording = { capture: createRecording(), abort: new AbortController(),
       span: inputActions.captureInsertion(),
       maxDurationSeconds: MAX_DURATION_SECONDS, maxAudioBytes: MAX_AUDIO_BYTES, phase: 'requesting' }
+    const release = installVoiceLifecycle(cancel,180000,{blur:'blur',visibility:'visibilitychange'})
+    if (!release) { feedback('麦克风已占用，或窗口不在前台。'); return }
+    active.release = release
     current.current = active
     setMessage(''); setPending(''); setPhase('requesting')
     try {
       await active.capture.start((failure) => {
         if (run !== generation.current || current.current !== active || active.phase === 'transcribing') return
         current.current = undefined
-        clearTimeout(active.timer); active.abort.abort()
+        active.release?.(); clearTimeout(active.timer); active.abort.abort()
         feedback(failureText(failure, t))
       })
       if (run !== generation.current || current.current !== active) return
@@ -164,6 +165,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
       setPhase('recording')
       active.timer = setTimeout(() => { void finish() }, active.maxDurationSeconds * 1000)
     } catch (failure) {
+      active.release?.()
       await disposeRecording(active.capture)
       if (run === generation.current) { current.current = undefined; feedback(failureText(failure, t)) }
     }

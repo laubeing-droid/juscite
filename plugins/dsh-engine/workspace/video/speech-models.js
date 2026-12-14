@@ -7,6 +7,7 @@ import {pipeline} from 'node:stream/promises'
 
 const catalog=JSON.parse(readFileSync(new URL('./source-catalog.json',import.meta.url)))
 const {archive,files}=catalog
+export const readSpeechCatalog=()=>structuredClone(catalog)
 export function failure(code,status=400){throw Object.assign(Error(code),{code,status})}
 export function atomic(path,value){
   writeFileSync(path+'.tmp',JSON.stringify(value),{mode:0o600})
@@ -55,9 +56,47 @@ export function createSpeechModelManager({dataDir,authorizeExternal,fetchExterna
   let job,issue,verified=false,closed=false
   const length=()=>existsSync(part)?statSync(part).size:0
   const dir=()=>active&&/^[a-f0-9-]{36}$/.test(active)?join(root,active):null
-  const ready=()=>dir()&&existsSync(join(dir(),'installed.json'))&&files.every(f=>existsSync(join(dir(),f.path))&&statSync(join(dir(),f.path)).size===f.bytes)
+  let details=[]
+  function metadata(){
+    if(!dir())return null
+    try{
+      if(JSON.stringify(JSON.parse(readFileSync(join(dir(),'installed.json'))))!==JSON.stringify(catalog))return null
+      return JSON.stringify([active,...files.map(f=>{
+        const st=statSync(join(dir(),f.path),{bigint:true})
+        return [st.size,st.mtimeNs,st.ctimeNs,st.ino].join('-')
+      })])
+    }catch(error){
+      if(error.code==='ENOENT'||error instanceof SyntaxError)return null
+      throw error
+    }
+  }
+  async function verifyInstalled(signal){
+    const fingerprint=metadata(),folder=dir()
+    if(!folder)failure('speech_model_missing',503)
+    const rows=[]
+    for(const entry of files){
+      signal?.throwIfAborted()
+      const path=join(folder,entry.path)
+      try{await check(path,entry,signal);rows.push({...entry,status:'verified'})}
+      catch(error){
+        signal?.throwIfAborted()
+        rows.push({...entry,status:!existsSync(path)?'speech_model_missing':error.code||'speech_verify_failed'})
+      }
+    }
+    if(folder!==dir()||closed||fingerprint!==metadata())failure('speech_model_changed',409)
+    details=rows
+    verified=false
+    const bad=rows.find(r=>r.status!=='verified')
+    if(bad)failure(bad.status,503)
+    if(!fingerprint)failure('speech_manifest_invalid',503)
+    verified=fingerprint
+  }
   function status(){
-    return {status:job?.state||(issue?'failed':ready()?'ready':'not_installed'),available:!!ready(),error:issue,
+    const available=!!verified&&verified===metadata()
+    const error=issue||(!available&&active?'speech_model_missing':undefined)
+    return {status:job?.state||(error?'failed':available?'ready':'not_installed'),available,error,
+      modelId:catalog.modelId,runtimeVersion:catalog.runtimeVersion,activeId:active,
+      files:files.map((f,i)=>({...f,status:available?'verified':details[i]?.status&&details[i].status!=='verified'?details[i].status:'not_verified'})),
       bytes:length(),total:archive.bytes,version:catalog.version,busy:!!job,downloadHost:new URL(archive.url).hostname}
   }
   async function download(signal){
@@ -76,12 +115,13 @@ export function createSpeechModelManager({dataDir,authorizeExternal,fetchExterna
     }
   }
   async function perform(input,signal,stop){
+    if(input.action==='verify')return verifyInstalled(signal)
     const old=dir()
     if(input.action==='delete'){
       await stop()
       signal.throwIfAborted()
       atomic(pointer,{id:null})
-      active=null;verified=false
+      active=null;verified=false;details=[]
       if(old)rmSync(old,{recursive:true,force:true})
       rmSync(part,{force:true})
       return
@@ -99,7 +139,7 @@ export function createSpeechModelManager({dataDir,authorizeExternal,fetchExterna
       await stop()
       signal.throwIfAborted()
       atomic(pointer,{id})
-      active=id;verified=true
+      active=id;verified=metadata();details=[]
       rmSync(part,{force:true})
       if(old)rmSync(old,{recursive:true,force:true})
     }catch(error){
@@ -114,25 +154,30 @@ export function createSpeechModelManager({dataDir,authorizeExternal,fetchExterna
     return status()
   }
   return {status,cancel,
+    async inspect(signal){
+      if(!job&&active&&(!verified||verified!==metadata())){
+        try{await verifyInstalled(signal);issue=undefined}
+        catch(error){
+          if(!error.code?.startsWith('speech_'))throw error
+          issue=error.code
+        }
+      }
+      return status()
+    },
     async close(){closed=true;await cancel()},
     async model(){
       if(closed||job)failure('speech_busy',409)
-      if(!ready())failure('speech_model_missing',503)
-      const path=dir()
-      if(!verified){
-        for(const file of files)await check(join(path,file.path),file)
-        if(path!==dir()||job||closed)failure('speech_busy',409)
-        verified=true
-      }
-      return path
+      if(!verified||verified!==metadata())await verifyInstalled()
+      if(job||closed)failure('speech_busy',409)
+      return dir()
     },
     start(input,stop){
       if(input.action==='cancel')return cancel()
       if(closed||job)failure('speech_busy',409)
-      if(!['download','import','delete'].includes(input.action))failure('speech_action_invalid')
+      if(!['download','import','delete','verify'].includes(input.action))failure('speech_action_invalid')
       issue=undefined
       const controller=new AbortController()
-      job={controller,state:{download:'downloading',import:'importing',delete:'deleting'}[input.action]}
+      job={controller,state:{verify:'verifying',download:'downloading',import:'importing',delete:'deleting'}[input.action]}
       job.done=perform(input,controller.signal,stop).catch(e=>{
         issue=controller.signal.aborted?'speech_cancelled':e.name==='TimeoutError'?'speech_download_timeout':
           e.code?.startsWith('speech_')?e.code:'speech_model_operation_failed'

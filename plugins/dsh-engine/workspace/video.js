@@ -272,6 +272,7 @@ export function createVideoService({ dataDir, video = {}, authorizeExternal, fet
 export function registerVideo(ctx, options) {
   const media=mediaSettings({...options,keychain:ctx.keychain})
   const service = createVideoService({...options,media})
+  service.imageMedia={owner:media.owner}
   const ledger=createLedgerHost({dataDir:options.dataDir,videoService:service})
   ctx.effect(()=>()=>ledger.close())
   const models=createSpeechModelManager(options)
@@ -283,7 +284,7 @@ export function registerVideo(ctx, options) {
   const routes = [
     ...ledger.routes,
     ...conversation.routes,
-    ['speech-models',['GET','POST'],async request=>request.method==='GET'?models.status():models.start(await request.json(),sessions.cancel)],
+    ['speech-models',['GET','POST'],async request=>request.method==='GET'?models.inspect(request.signal):models.start(await request.json(),sessions.cancel)],
     ['speech/open',['POST'],async request=>sessions.open(await speechOwner(request))],
     ['speech/chunk',['POST'],async request=>sessions.chunk(await request.json(),await speechOwner(request))],
     ['speech/close',['POST'],async request=>sessions.close(await request.json(),await speechOwner(request))],

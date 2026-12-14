@@ -1,3 +1,4 @@
+import {registerBrowserTools} from './browser/browser-tools.js'
 import {once} from 'node:events'
 import {randomUUID,createHash} from 'node:crypto'
 import {writeFile,realpath,unlink,mkdir,lstat} from 'node:fs/promises'
@@ -99,7 +100,7 @@ export function registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,team
       paused:!!s?.paused,busy:!!s?.busy,available:engines.filter(e=>['cdp','chrome','edge'].includes(e)||controllers?.[e]?.open)})
   })
 
-  async function execute(input,exec,approvedSetter=false){
+  async function execute(input,exec,approvedSetter=false,strict=false){
     ensure(exec?.turnId&&exec.threadId,'browser_thread_required')
     ensure(actions.includes(input.action)||input.action==='select'&&approvedSetter===true,'browser_unsupported_action')
     const timeout=AbortSignal.timeout(120000)
@@ -108,6 +109,7 @@ export function registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,team
     const actor=await identify(exec.threadId,headers,exec.turnId,outer)
     const s=sessions.get(actor.scope)
     ensure(s,'browser_not_bound')
+    if(strict&&!['cdp','chrome','edge','lightpanda'].includes(s.backend))throw browserError('browser_observation_unsupported')
     ensure(!s.busy,'browser_busy')
     ensure(!s.paused,'browser_manual_takeover')
     ensure(s.state!=='disconnected','browser_disconnected')
@@ -156,7 +158,7 @@ export function registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,team
         signal.throwIfAborted()
         s.state='connected'
       }
-      const result=await bounded(s.tab.run(input,signal))
+      const result=await bounded(s.tab.run({...input,strict},signal))
       signal.throwIfAborted()
       const at=new Date().toISOString()
       if(input.action==='save_page'||input.action==='download'){
@@ -200,7 +202,7 @@ export function registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,team
     }catch(error){
       if(signal.aborted){
         await stop(s)
-        throw browserError(timeout.aborted?'browser_timeout_result_unknown':'browser_cancelled_result_unknown')
+        throw browserError(timeout.aborted||outer.reason?.name==='TimeoutError'?'browser_timeout_result_unknown':'browser_cancelled_result_unknown')
       }
       if(s.state==='disconnected')throw browserError('browser_disconnected_result_unknown')
       throw error
@@ -208,6 +210,7 @@ export function registerBrowserTool(ctx,{defineTool,apiRoute,json,materials,team
       s.busy=false
     }
   }
+  registerBrowserTools(ctx,{defineTool,execute})
   ctx.tools.register(defineTool({name:'browser_status',policy:'on-request',parameters:{},
     description:'仅查看本会话已授权控制器及独立站点存储状态。未连接不启动浏览器，不查看账号凭据。',
     async execute(_args,exec){

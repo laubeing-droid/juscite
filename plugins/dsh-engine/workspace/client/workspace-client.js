@@ -18,6 +18,7 @@ import { registerResearchPage,LawReviewPanel,ProvisionalStream,DurableResearch }
 import {IntakeUploads} from './intake-uploads.js'
 /* P01-W61：语音输入族（A1045）与电子数据只读查看器（U0366）。组件源见各文件来源头。 */
 import { DataViewer } from './electronic-data-viewer.tsx'
+import { installVoiceLifecycle } from './voice.js'
 import { VoiceInput } from './voice/VoiceInput.tsx'
 import { MicrophonePicker } from './voice/MicrophonePicker.tsx'
 import { Recording } from './voice/audio.ts'
@@ -226,6 +227,33 @@ import { Recording } from './voice/audio.ts'
       button('刷新授权记录'))
   }
 
+  function ImageSettings() {
+    const [endpoint,setEndpoint]=useState(''),[model,setModel]=useState(''),[message,warn]=useState(''),[busy,lock]=useState(false)
+    const key=useRef(null)
+    async function update(action) {
+      lock(true);warn('')
+      try{
+        const payload={action,endpoint,model}
+        if(action==='save')payload.token=key.current.value
+        key.current.value=''
+        const r=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/images/settings',action?'POST':'GET',action?JSON.stringify(payload):undefined)
+        if(!r.ok)throw Error('图像服务配置不可用，请核对权限、HTTPS 地址和凭据。')
+        const result=JSON.parse(r.body)
+        setEndpoint(result.endpoint||'');setModel(result.model||'')
+        warn(result.configured?'已配置。请到会话详情核准本次提示词。':'未配置')
+      }catch(e){warn('图像服务配置不可用，请核对权限、HTTPS 地址和凭据。')}finally{lock(false)}
+    }
+    return h('details',{onToggle:e=>{if(e.currentTarget.open)void update()}},
+      h('summary',null,'图像生成服务'),
+      h('p',null,'仅支持返回 Base64 图片的兼容服务。更换地址须重新填写密钥。'),
+      h('fieldset',{disabled:busy},
+        h('input',{value:endpoint,placeholder:'HTTPS …/images/generations',onChange:e=>setEndpoint(e.target.value)}),
+        h('input',{value:model,placeholder:'图像模型',onChange:e=>setModel(e.target.value)}),
+        h('input',{ref:key,type:'password',autoComplete:'off',placeholder:'API 密钥'}),
+        h('button',{type:'button',onClick:()=>update('save')},'保存服务'),
+        h('button',{type:'button',onClick:()=>update('clear')},'清除配置及凭据')),
+      h('p',{role:'status'},message))
+  }
   function Profile() {
     const [saved, setSaved] = useState(null), [draft, setDraft] = useState(null), [busy, setBusy] = useState(true), [notice, setNotice] = useState('')
     const avatarPicker = useRef(null)
@@ -277,7 +305,7 @@ import { Recording } from './voice/audio.ts'
           h('div', { style: { display: 'flex', gap: 8, marginTop: 16 } }, h('button', { type: 'submit', disabled: busy, style: control }, busy ? '正在保存…' : '保存资料'),
             h('button', { type: 'button', disabled: busy, style: control, onClick: () => setDraft(null) }, '取消')))),
       h(LegacyProfileImport, { onImported: value => { setSaved(value); window.dispatchEvent(new CustomEvent(eventName, { detail: value })) } }),
-      h(DisplayPreferences), h(WebSearchPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel))
+      h(DisplayPreferences), h(ImageSettings), h(WebSearchPanel), h(CommandPermissions), h(AccessPanel), h(TeamPanel))
   }
   function TeamPanel() {
     const [data,setData]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
@@ -1728,9 +1756,13 @@ import { Recording } from './voice/audio.ts'
           if (['completed', 'failed', 'cancelled'].includes(value.job.status)) { clearInterval(timer); cleanup(); resolve(value.job) }
         } catch (error) { clearInterval(timer); cleanup(); reject(error) }
       }, 400)
-      const stop = () => { voiceApi(action + '-cancel', { id }).catch(() => undefined) }
+      const stop = () => {
+        clearInterval(timer)
+        voiceApi(action + '-cancel',{id}).then(()=>resolve({status:'cancelled'}),reject)
+      }
       const cleanup = () => signal.removeEventListener('abort', stop)
-      signal.addEventListener('abort', stop, { once: true })
+      if(signal.aborted)stop()
+      else signal.addEventListener('abort', stop, { once: true })
     })
     return poll
   }
@@ -1739,16 +1771,21 @@ import { Recording } from './voice/audio.ts'
     const [ttsText, setTtsText] = useState(''), [ttsJob, setTtsJob] = useState(null), [ttsError, setTtsError] = useState(''), [ttsUrl, setTtsUrl] = useState('')
     useEffect(() => { let live = true; voiceApi('environment').then(value => { if (live) setEnvironment(value) }).catch(() => { if (live) setEnvironment({ asr: { status: 'unavailable', message: '语音环境读取未完成；请重试。' }, tts: { status: 'unavailable', message: '语音环境读取未完成。' } }) }); return () => { live = false } }, [])
     useEffect(() => () => { if (ttsUrl) URL.revokeObjectURL(ttsUrl) }, [ttsUrl])
-    const usable = environment?.asr?.status === 'available'
-    const unusableMessage = environment ? (environment.asr.message || '本机语音转写未就绪。') : '正在读取本机语音环境…'
+    const [previewing, showPreview] = useState(false)
+    const previewLease = useRef(null)
+    const stopPreview = () => { previewLease.current?.(); previewLease.current=null; showPreview(false) }
+    useEffect(()=>{stopPreview();return ()=>{previewLease.current?.();previewLease.current=null}},[threadId])
+    const [enabled, setEnabled] = useState(() => localStorage.getItem('workspace.voice.disabled') !== '1')
+    const usable = enabled && environment?.asr?.status === 'available'
+    const unusableMessage = !enabled ? '语音输入已关闭' : environment ? (environment.asr.message || '本机语音转写未就绪。') : '正在读取本机语音环境…'
     const createRecording = useCallback(() => new Recording(() => {}, device.id), [device.id])
     const transcribe = useCallback(async (request, signal) => {
-      const started = await voiceApi('dictation', { audioBase64: request.audioBase64 })
+      const started = await voiceApi('dictation', { audioBase64: request.audioBase64, providerRevision: environment.asr.revision })
       const job = await pollVoiceJob('dictation', started.id, signal)
       if (job.status === 'completed') return { ok: true, value: { text: job.text || '' } }
       if (job.status === 'cancelled') return { ok: false, error: { message: '录音已取消。' } }
       return { ok: false, error: { message: job.error || '本机转写未完成。' } }
-    }, [])
+    }, [environment])
     const ttsAvailable = environment?.tts?.status === 'available'
     const speak = async () => {
       setTtsError(''); setTtsJob({ status: 'running' })
@@ -1766,10 +1803,21 @@ import { Recording } from './voice/audio.ts'
       try { const value = await voiceApi('tts-cancel', { id: ttsJob.id }); setTtsJob(null); if (value.job.partialFiles?.length) setTtsError('已停止朗读；已成片段按序保留在任务目录。') } catch (error) { setTtsError(error.message) }
     }
     return h('div', { className: 'jv-panel-picker', 'data-voice-panel': '', style: { position: 'relative' } },
-      h(VoiceInput, { sessionId: threadId || '', inputActions: inputActions || { captureInsertion: () => null, insertText: () => false }, locked: Boolean(locked), onActiveChange, usable, unusableMessage, createRecording, transcribe }),
-      h('details', { 'data-voice-settings': '' },
+      h(VoiceInput, { key: [enabled,environment?.asr?.revision].join(':'), sessionId: threadId || '', inputActions: inputActions || { captureInsertion: () => null, insertText: () => false }, locked: Boolean(locked), onActiveChange, usable, unusableMessage, createRecording, transcribe }),
+      h('details', { 'data-voice-settings': '', onToggle:e=>{if(!e.currentTarget.open)stopPreview()} },
         h('summary', null, '麦克风与朗读'),
-        environment ? h(MicrophonePicker, { selected: device, onSelectDevice: setDevice, createRecording }) : h('p', { className: 'jv-activity-message' }, '正在读取本机语音环境…'),
+        h('label', null, h('input', { type:'checkbox', checked:enabled, onChange:e=>{
+          stopPreview();localStorage.setItem('workspace.voice.disabled',e.target.checked?'0':'1');setEnabled(e.target.checked)
+        } }), '语音输入 · '+(environment?.asr?.provider||'本机转写')),
+        h('p',null,usable?environment.asr.message:unusableMessage),
+        h('button',{type:'button',onClick:()=>voiceApi('environment').then(setEnvironment,e=>setEnvironment({asr:{status:'unavailable',message:e.message}}))},'刷新语音状态'),
+        h('button',{type:'button',disabled:!enabled,onClick:()=>{
+          if(previewing){stopPreview();return}
+          previewLease.current=installVoiceLifecycle(stopPreview,60000)
+          if(previewLease.current)showPreview(true)
+          else setTtsError('麦克风正在使用中。')
+        }},previewing?'停止试听':'选择并试听麦克风'),
+        previewing && h(MicrophonePicker, { selected: device, onSelectDevice: setDevice, createRecording }),
         h('div', { style: { display: 'grid', gap: 6, marginTop: 10 } },
           h('label', null, '本机朗读（长文本，Piper 本地合成，不联网）',
             h('textarea', { value: ttsText, rows: 3, 'aria-label': '朗读文本', placeholder: environment?.tts?.modelPresent === false ? environment.tts.message : '粘贴需要朗读的长文本…', disabled: !ttsAvailable || ttsJob?.status === 'running', onChange: event => setTtsText(event.target.value), style: { font: 'inherit', fontSize: 12, width: '100%', border: '1px solid var(--ds-border, #444)', borderRadius: 6, padding: 6 } })),
