@@ -25,6 +25,7 @@ const opensslRoot=()=>{
   return ''
 }
 
+import {mountMailLayouts} from './mail-layout.js'
 export function mountMail(ctx,registry,config={},comms=communication(ctx,registry,{config})) {
   const {cases}=registry
   const db=cases.db,jobs=new Map(),workers=new Set(),requests=new Set()
@@ -401,6 +402,7 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     const row=thread(input.id);revision(row,input.expectedRevision)
     if(input.case_id!==undefined&&typeof input.case_id!=='string'||input.archived!==undefined&&typeof input.archived!=='boolean')throw invalid('案件关联或归档参数无效')
     const caseId=input.case_id===undefined?row.case_id:requireCase(input.case_id),archived=input.archived===undefined?row.archived:Number(input.archived)
+    if(caseId!==row.case_id&&db.prepare("SELECT 1 FROM case_mail_messages WHERE thread_id=? AND template_id LIKE 'layout:%' LIMIT 1").get(row.id))throw invalid('此会话已引用案内模板，不能更改归属案件')
     db.prepare('UPDATE case_mail_threads SET case_id=?,archived=?,revision=revision+1,updated_at=? WHERE id=?').run(caseId,archived,Date.now(),row.id)
     cases.appendAudit('mail.thread.update',row.id,{caseId,archived:!!archived});return{thread:thread(row.id)}
   })
@@ -430,6 +432,8 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
   route('/import',['POST'],async(request,input)=>{account(input.account_id);requireCase(input.case_id);if(typeof input.raw_base64!=='string'||!input.raw_base64)throw invalid('请选择完整EML邮件原件');const parsed=await local({operation:'parse',raw_base64:input.raw_base64},request.signal);return importMessage(input.account_id,parsed,{source:'manual_eml',caseId:input.case_id||''})})
   route('/export',['GET','HEAD'],request=>{const row=message(new URL(request.url).searchParams.get('id'));return{filename:cleanFilename((row.subject||row.id)+'.eml'),base64:Buffer.from(row.raw_eml).toString('base64'),contentType:'message/rfc822',bytes:row.raw_eml.byteLength}})
   route('/attachment',['GET','HEAD'],async request=>{const q=new URL(request.url).searchParams,row=message(q.get('id')),index=Number(q.get('index'));if(!Number.isSafeInteger(index)||index<0||index>=JSON.parse(row.content_json).attachments.length)throw invalid('附件序号无效');const result=await local({operation:'attachment',raw_base64:Buffer.from(row.raw_eml).toString('base64'),index},request.signal);return{...result,filename:cleanFilename(result.name),contentType:result.content_type}})
+  const layouts=mountMailLayouts(comms,NamedApiError)
+  route('/builder/templates',['POST'],(request,q)=>layouts.dispatch(q,actor(),request.signal))
   const saveDraft=async(request,input)=>{
     const owner=account(input.account_id);if(owner.status!=='active')throw invalid('邮箱已停用');const prior=input.id?message(input.id):null
     if(prior&&db.prepare('SELECT 1 FROM campaign_recipients WHERE draft_id=?').get(prior.id))throw invalid('群发草稿已固定')
@@ -440,7 +444,15 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
     const caseId=requireCase(input.case_id||''),id=prior?.id||uid('mail'),previous=existingThread?db.prepare('SELECT message_id FROM case_mail_messages WHERE thread_id=? ORDER BY created_at,id').all(existingThread.id).map(row=>row.message_id).filter(value=>/^<[^<>\s]+>$/.test(value)):[]
     if(existingThread&&caseId&&existingThread.case_id!==caseId)throw invalid('草稿案件与线程归属不同，请先明确调整线程案件')
     if(input.template_id==='waiting_list_join')throw invalid('候补名单模板仅供参考')
-    const generated=input.template_id?renderMailTemplate(input.template_id,input.context_snapshot):null
+    const ref=input.layout
+    if(ref){
+      if(existingThread&&existingThread.case_id!==caseId||prior&&prior.thread_id!==existingThread?.id)throw invalid('模板与草稿会话的案件不一致')
+      if(!caseId||ref.caseId!==caseId||!Number.isSafeInteger(ref.revision)||ref.revision<=0||input.template_id&&input.template_id!=='layout:'+ref.id)throw invalid('请重新选择本案的模板版本')
+      await access.must(caseId,'export')
+    }
+    const layout=ref&&layouts.read(caseId,ref.id,ref.revision)
+    if(layout&&layout.text!==input.text)throw invalid('模板文本已变化，请重新选用模板或改为纯文本')
+    const generated=layout?{text:layout.text,html:layout.html,layout:{caseId,id:layout.id,revision:layout.revision},template_revision:layout.revision}:input.template_id?renderMailTemplate(input.template_id,input.context_snapshot):null
     if(input.html&&!generated&&!input.text?.trim())throw invalid('HTML 邮件需要纯文本备用正文')
     const attachments=[]
     for(const ref of input.attachments||[]){
@@ -449,13 +461,18 @@ export function mountMail(ctx,registry,config={},comms=communication(ctx,registr
       else attachments.push({name:cleanFilename(ref.name),content_type:ref.content_type||'application/octet-stream',base64:ref.base64})
     }
     const draft={from:owner.address,to:input.to,cc:input.cc,bcc:input.bcc,subject:input.subject,text:input.text,message_id:prior?.message_id||'<'+randomUUID()+'@'+owner.address.split('@').at(-1)+'>',date_header:new Date().toUTCString(),references:previous,in_reply_to:previous.at(-1)||'',attachments,reply_to:input.reply_to||'',html:input.html||'',...(generated||{}),
-      template_id:input.template_id||'',context_snapshot:input.context_snapshot||{}}
+      template_id:layout?'layout:'+layout.id:input.template_id||'',context_snapshot:input.context_snapshot||{}}
     const parsed=await local({operation:'compose',message:draft},request.signal);ensureOpen()
     assertMailbox(owner.id,'send')
     if(caseId)await access.must(caseId,'export')
     return transaction(()=>{
       if(prior)revision(message(prior.id),input.expectedRevision)
+      if(layout){
+        if(existingThread&&thread(existingThread.id).case_id!==caseId)throw invalid('草稿会话已变更')
+        layouts.read(caseId,ref.id,ref.revision)
+      }
       const target=existingThread||getThreadFor(owner.id,parsed,caseId),{raw_base64,...content}=parsed,now=Date.now()
+      if(layout&&target.case_id!==caseId)throw invalid('模板与草稿会话的案件不一致')
       if(prior)db.prepare("UPDATE case_mail_messages SET subject=?,sender=?,recipients=?,content_json=?,raw_eml=?,draft_json=?,status='draft',revision=revision+1,updated_at=? WHERE id=?").run(parsed.subject,parsed.from,parsed.to,JSON.stringify(content),Buffer.from(raw_base64,'base64'),JSON.stringify(draft),now,id)
       else db.prepare("INSERT INTO case_mail_messages(id,thread_id,account_id,direction,source_type,message_id,subject,sender,recipients,content_json,raw_eml,draft_json,status,business_read,created_at,updated_at) VALUES(?,?,?,'outbound','draft',?,?,?,?,?,?,?,'draft',1,?,?)").run(id,target.id,owner.id,parsed.message_id,parsed.subject,parsed.from,parsed.to,JSON.stringify(content),Buffer.from(raw_base64,'base64'),JSON.stringify(draft),now,now)
       db.prepare('UPDATE case_mail_messages SET html=?,template_id=?,template_revision=?,context_snapshot=?,attachment_revisions=? WHERE id=?')

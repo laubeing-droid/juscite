@@ -167,9 +167,10 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 478 条路由逐条唯一，原证据路由与工作台入口在册',
-    casesRoutes.length === 478 && new Set(casesRoutes).size === 478 &&
+  check('mount/cases-routes', '案件 485 条路由逐条唯一（含 P10-W04 严格分析两路由），原证据路由与工作台入口在册',
+    casesRoutes.length === 485 && new Set(casesRoutes).size === 485 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
+      ["/review-memo/tasks","/workbench/logs","/cases/closing-materials","/workbench/history","/mail/builder/templates"].every(path => casesRoutes.includes(API + path)) &&
       ["/execution-investigation/start","/execution-investigation/status","/execution-investigation/cancel","/execution-investigation/report","/execution-investigation/stale","/analysis/transition","/analysis/regenerate","/analysis/append","/analysis/latest","/analysis/revert","/analysis/export"].every(path => casesRoutes.includes(API + path)) &&
       ["/analysis/runs","/analysis/history","/analysis/prepare","/analysis/standard","/analysis/run","/analysis/cancel","/analysis/item","/analysis/stale","/analysis/trace","/analysis/blockers","/analysis/local-tidy"].every(path => casesRoutes.includes(API + path)) &&
       ["/materials/catalog","/materials/pages","/materials/read-error","/materials/layer","/materials/excerpts","/materials/split","/materials/merge","/materials/reclassify","/materials/batch"].every(path => casesRoutes.includes(API + path)) &&
@@ -178,9 +179,9 @@ try {
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '工具 253 个含工作台两个入口，各自唯一',
-    externalNames.length === 253 && new Set(externalNames).size === 253 &&
-      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
+  check('mount/no-tools-growth', '工具 263 个含工作台两个入口，各自唯一',
+    externalNames.length === 263 && new Set(externalNames).size === 263 &&
+      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert','workspace_browser_open','workspace_browser_snapshot','workspace_browser_read','workspace_browser_act','workspace_image_read','workspace_image_list','workspace_image_generate','workspace_image_chroma_key','investigation_start','investigation_continue','investigation_cancel','investigation_source','review_memo_status'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }

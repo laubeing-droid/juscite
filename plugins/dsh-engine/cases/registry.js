@@ -859,6 +859,7 @@ export class CasesRegistryStore {
         kind TEXT NOT NULL DEFAULT 'case',title TEXT NOT NULL DEFAULT '',archived INTEGER NOT NULL DEFAULT 0,
         revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,UNIQUE(thread_id,case_id)
       );
+      CREATE TABLE IF NOT EXISTS case_audit_actors(event_id TEXT PRIMARY KEY,principal TEXT);
       CREATE TABLE IF NOT EXISTS audit_events (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -1758,10 +1759,13 @@ export class CasesRegistryStore {
     this.db
       .prepare('INSERT INTO audit_events (id, kind, subject, payload_json, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(id, kind, subject ?? null, payload === undefined ? null : JSON.stringify(payload), Date.now())
+    const actor=this.access?.state()?.actor
+    if(actor?.principalId)this.db.prepare('INSERT INTO case_audit_actors VALUES(?,?)').run(id,actor.principalId)
     return id
   }
 
   listAudit(opts = {}) {
+    if(opts.caseId)return scopedAudit(this.db,opts)
     const limit = clampLimit(opts.limit, 200)
     const rows = opts.kind
       ? this.db.prepare('SELECT * FROM audit_events WHERE kind = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.kind, limit)
@@ -2726,3 +2730,18 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 })
+
+export function scopedAudit(db,opts){
+      const {caseId,from,to,subject,operator,text,kind}=opts
+      const joinActor=opts.evidence?'':"LEFT JOIN case_audit_actors t ON a.id=t.event_id"
+      const actor=opts.evidence?"'未记录'":"coalesce(t.principal,'未记录')"
+      const fallback=opts.evidence?"EXISTS(SELECT 1 FROM evidence e WHERE e.id=a.subject AND e.case_id=?)":"a.subject=? AND a.kind LIKE 'case.%'"
+      return db.prepare(`SELECT a.id,a.created_at time,a.kind,coalesce(a.subject,'') subject,coalesce(a.payload_json,'') detail,
+        ${actor} actor FROM audit_events a ${joinActor}
+        WHERE a.created_at BETWEEN ? AND ? AND
+        CASE WHEN json_valid(a.payload_json) THEN CASE WHEN json_type(a.payload_json,'$.caseId') IS NOT NULL THEN json_extract(a.payload_json,'$.caseId')=? ELSE ${fallback} END
+          ELSE ${fallback} END
+        AND instr(coalesce(a.subject,''),?) AND instr(${actor},?) AND instr(a.kind,?)
+        AND instr(lower(a.kind||' '||coalesce(a.payload_json,'')),lower(?))
+        ORDER BY a.created_at DESC,a.id LIMIT 5001`).all(from,to,caseId,caseId,caseId,subject,operator,kind,text)
+}

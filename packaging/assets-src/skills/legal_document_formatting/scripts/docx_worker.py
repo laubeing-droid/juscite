@@ -4448,11 +4448,93 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--structure", default=None,
                    help="结构识别 JSON 文件（items:[{index,level,confidence?,source?}]）")
     p.set_defaults(func=cmd_reference_format)
+    sub.add_parser("assemble_blocks").set_defaults(func=cmd_assemble_blocks)
     p = sub.add_parser("merge-docx")
     p.add_argument("--input", action="append", required=True)
     p.add_argument("--output", required=True)
     p.set_defaults(func=cmd_merge_docx)
     return parser
+
+
+def cmd_assemble_blocks(args: argparse.Namespace) -> None:
+    """案件产出只在内存装配；注册与版本核对由案件、文书服务承担。"""
+    import base64
+    from io import BytesIO
+    try:
+        job = json.load(sys.stdin)
+        output = BytesIO()
+        target = job.get("format", "docx")
+        if target == "xlsx":
+            from openpyxl import Workbook
+            from openpyxl.cell import WriteOnlyCell
+            workbook = Workbook(write_only=True)
+            sheet = workbook.create_sheet("案件历史")
+            for row in job["rows"]:
+                cells = []
+                for text in row:
+                    cell = WriteOnlyCell(sheet, value=str(text))
+                    cell.data_type = "s"
+                    cells.append(cell)
+                sheet.append(cells)
+            workbook.save(output)
+        elif target == "pdf":
+            from html import escape
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+            from reportlab.lib.styles import ParagraphStyle
+            from reportlab.platypus import Paragraph, SimpleDocTemplate
+            from pypdf import PdfReader
+            pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+            style = ParagraphStyle("记录", fontName="STSong-Light", fontSize=11, leading=18, wordWrap="CJK", spaceAfter=10)
+            story = [Paragraph(escape(" · ".join(map(str, row))).replace("\n", "<br/>"), style) for row in job["rows"]]
+            SimpleDocTemplate(output, title="案件历史").build(story)
+            if not PdfReader(output).pages:
+                raise ValueError("pdf")
+        elif target == "docx":
+            require_docx("assemble_blocks")
+            doc = Document()
+            profile = job["template"]
+            if profile not in ("litigation", "legal-default", "academic"):
+                raise ValueError("template")
+            for block in job["blocks"]:
+                kind = block["kind"]
+                if kind == "heading":
+                    doc.add_heading(block["text"], level=block.get("level", 1))
+                elif kind == "text":
+                    doc.add_paragraph(block["text"])
+                elif kind == "page":
+                    doc.add_page_break()
+                elif kind == "table":
+                    rows = block["rows"]
+                    table = doc.add_table(rows=len(rows), cols=max(map(len, rows)), style="Table Grid")
+                    for tr, row in zip(table.rows, rows):
+                        for cell, text in zip(tr.cells, row):
+                            cell.text = str(text)
+                    table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
+                    doc.add_paragraph()
+                elif kind == "image":
+                    from PIL import Image
+                    raw = base64.b64decode(block["base64"], validate=True)
+                    with Image.open(BytesIO(raw), formats=("PNG", "JPEG")) as picture:
+                        if picture.width * picture.height > 32000000:
+                            raise ValueError("image")
+                        width = min(14, 20 * picture.width / picture.height)
+                        picture.verify()
+                    doc.add_picture(BytesIO(raw), width=Cm(width))
+                else:
+                    raise ValueError("block")
+            apply_profile(doc, profile, {"page", "styles"})
+            apply_footer_page_numbers(doc, {"format": "— {page} —"})
+            doc.core_properties.subject = job.get("sourceRevision", "")
+            doc.save(output)
+            Document(output)
+        else:
+            raise ValueError("format")
+        if not 0 < len(output.getvalue()) <= 30 * 1024 * 1024:
+            raise ValueError("size")
+        emit({"status":"ok", "operation":"assemble_blocks", "contentBase64":base64.b64encode(output.getvalue()).decode("ascii")})
+    except Exception as exc:
+        fail(f"assemble_blocks_failed: {type(exc).__name__}", operation="assemble_blocks")
 
 
 def main() -> None:

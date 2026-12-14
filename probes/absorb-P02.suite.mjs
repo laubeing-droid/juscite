@@ -5628,3 +5628,536 @@ section('P02-W50','执行调查原始响应与研判产物版本',async()=>{
 
   }finally{await rig.close()}
 })
+
+section('P02-W15','阅卷、日志、结案、历史和邮件草稿',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {join,dirname,resolve}=await import('node:path')
+  const {readFileSync,readdirSync,existsSync,writeFileSync,mkdirSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {randomUUID,createHash}=await import('node:crypto')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {fileURLToPath,pathToFileURL}=await import('node:url')
+  const base=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+  const assets=join(base,'packaging/assets-src')
+  const py=join(assets,'office-runtime/python/python.exe')
+  const scripts=join(assets,'skills/legal_document_formatting/scripts')
+  const realOffice=process.env.JUSCITE_SOFFICE||join(process.env.ProgramFiles,'LibreOffice/program/soffice.com')
+  assert.ok(existsSync(realOffice)&&/soffice\.com$/i.test(realOffice))
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(join(process.env.JUSCITE_BUILD_REPO||base,'shell-source/package.json'))('undici')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  const old=new Map(['JUSCITE_GOTENBERG_URL','JUSCITE_SOFFICE','JUSCITE_LIBREOFFICE','JUSCITE_OFFICE_PYTHON','JUSCITE_CASES_DB','JUSCITE_TEAM_MODE','PATH','ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'].map(k=>[k,process.env[k]]))
+  const secrets=new Map(),keychain={get:async k=>secrets.get(k),has:async k=>secrets.has(k),set:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)}
+  const sha=b=>createHash('sha256').update(b).digest('hex')
+  let rig,caseId,other
+  let output='normal',modelCalls=[]
+  const candidate={title:'合成整理',kind:'客户陈述，事实待核',summary:'可能已收款，尚待核实',progress:['记录原话'],todos:['核验流水'],deadlines:['日期待确认'],risks:['金额未知']}
+  const modelTextComplete=async q=>{modelCalls.push(q);return {text:JSON.stringify(output==='bad'?{...candidate,execute:true}:candidate),structuredOutput:{transport:output==='old'?'fallback':'native_schema'}}}
+  try{
+    process.env.JUSCITE_OFFICE_PYTHON=py
+    mock.disableNetConnect()
+    setGlobalDispatcher(mock)
+    Socket.prototype.connect=function(...args){
+      const arg=Array.isArray(args[0])?args[0][0]:args[0]
+      if(!rig||arg?.host!=='127.0.0.1'||String(arg.port)!==new URL(rig.base).port)throw Error('D15 offline')
+      return connect.apply(this,args)
+    }
+    globalThis.fetch=async(url,opts={})=>{
+      const u=new URL(url.url||url)
+      if(rig&&u.origin===rig.base)return original(url,{...opts,dispatcher,redirect:'error'})
+      throw Error('D15 offline')
+    }
+    rig=await absorbRig({prefix:'d15-',domain:'cases',plugins:['cases','docs','workspace','butler','data-provider'],keychain,modelTextComplete,toolOwner:'juscite.bridge.juscite-cases',assertOutbound:host=>{if(host!=='127.0.0.1')throw Error('offline')}})
+    const create=async title=>(await rig.api('/workbench/save',{title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    caseId=await create('工作台甲')
+    other=await create('工作台乙')
+    const wait=ms=>new Promise(ok=>setTimeout(ok,ms))
+    const api=async(path,body,status=200,domain='cases')=>{
+      const r=await rig.request(path,body,domain)
+      assert.equal(r.status,status,path+' '+JSON.stringify(r.body).slice(0,250))
+      return r.body
+    }
+    const callWorker=(code,args=[],input)=>{const r=spawnSync(py,['-I','-B','-X','utf8','-c',code,...args],{input,encoding:'utf8',timeout:280000,windowsHide:true})
+      assert.equal(r.status,0,String(r.error||r.stderr));return r.stdout.trim()}
+
+
+    const createPdf=async(name,text)=>{
+      const path=join(rig.root,name)
+      callWorker('from pypdf import PdfWriter;import sys;w=PdfWriter();w.add_blank_page(width=310,height=410);w.write(sys.argv[1])',[path])
+      const fid=(await rig.api('/evidence',{caseId,name,fromPath:path})).id
+      await rig.api('/evidence/text',{evidenceId:fid,text})
+      return fid
+    }
+    const materials=[],v='问：是否收款？\n答：我没有收款；乙：不清楚□。[印章：待核]'
+    const layer=async(volumeId,layer,text,expectedRevision=0)=>{
+      const raw=await api('/materials/pages',{caseId,volumeId})
+      await api('/materials/layer',{caseId,volumeId,sourceSha256:raw.sourceSha256,sourceRevision:raw.rows[0].layers.transcript.revision,page:1,source:'合成复核',layer,text,expectedRevision})
+    }
+    for(const [type,text] of [['言词',v],['文书','合成条款一，质保设备甲。条款二，质保设备乙。'+'待核对中文长段'.repeat(500)],['表格','科目\t金额\n'+'待核款\t20元\n'.repeat(75)]]){
+      const volume=await createPdf(type+'.pdf',text)
+      const {items}=await api('/materials/catalog',{caseId,volumeId:volume})
+      materials.push({volume,materialId:items[0].id,type,images:type==='文书'})
+      if(type==='言词')for(let i=0;i<3;i++)await layer(volume,'memo','存疑第'+(i+1)+'稿',i)
+      else await layer(volume,'understanding',type+'摘要待核')
+    }
+    const memo=(action,args={},status)=>api('/review-memo/tasks',{caseId,action,...args},status)
+    const poll=async id=>{
+      for(let i=0;i<400;i++){
+        const result=await memo('status',{id})
+        if(!['running','assembling','pausing'].includes(result.task.status))return result
+        await wait(150)
+      }
+      assert.fail('memo timeout')
+    }
+    const m=(await memo('start',{materials,pauseAfter:2})).task.id
+    const checkpoints=await poll(m)
+    console.log('checkpoint',checkpoints.task.status,checkpoints.task.error,checkpoints.blocks.length)
+    assert.equal(checkpoints.task.status,'paused')
+    assert.equal(checkpoints.blocks.length,2)
+    await memo('status',{id:m,caseId:other},404)
+    await rig.reopen()
+    await memo('resume',{id:m})
+    const complete=await poll(m)
+    console.log('assembled',complete.task.status,complete.task.error,complete.task.coverage?.status)
+    assert.equal(complete.task.status,'completed')
+    assert.deepEqual(complete.blocks.slice(0,2),checkpoints.blocks)
+    for(const [i,block] of complete.blocks.entries()){
+      assert.equal(block.outputRevision,complete.task.sourceRevision)
+      assert.equal(block.sources[0].volume,materials[i].volume)
+      assert.equal(block.sources[0].page,1)
+    }
+    const doc=await memo('download',{id:m})
+    const bytes=Buffer.from(doc.contentBase64,'base64')
+    assert.equal(callWorker('from docx import Document;import sys,io;d=Document(io.BytesIO(sys.stdin.buffer.read()));s="".join(p.text for p in d.paragraphs);assert all(x in s for x in ["没有收款","不清楚□","印章","存疑第3稿","摘要待核"]);assert d.tables and d.inline_shapes;print("ok")',[],bytes),'ok')
+
+
+    assert.equal(complete.task.coverage.pageCoverage.covered,3)
+    assert.equal(complete.task.coverage.typeCoverage.covered,3)
+    const {convertDocxToPdf}=await import(pathToFileURL(join(process.env.JUSCITE_BUILD_REPO||base,'plugins/dsh-engine/docs/docx-pdf.js')))
+    const input=join(rig.root,'合成阅卷.docx'),outputPath=join(rig.root,'合成阅卷.pdf')
+    writeFileSync(input,bytes)
+    process.env.JUSCITE_SOFFICE=realOffice
+    const render=await convertDocxToPdf({input,output:outputPath,isolated:true,timeoutMs:90000})
+    assert.equal(render.status,'ok',JSON.stringify(render))
+    const proof=callWorker('import pypdf,sys;d=pypdf.PdfReader(sys.argv[1]);s="".join(p.extract_text() for p in d.pages);print(len(d.pages),s.count("待核款"),s.count("没有收款"),s.count("待核对中文长段"),sum(len(p.images) for p in d.pages))',[outputPath])
+    console.log('rendered pages, table, denial, long text, images',proof)
+    const metrics=proof.split(' ').map(Number)
+    assert.ok(metrics[0]>=5&&metrics[1]===75&&metrics[2]===1&&metrics[3]>300&&metrics[4]>=1)
+    const cancelled=(await memo('start',{materials,pauseAfter:1})).task.id
+    const step=await poll(cancelled)
+    const stopped=await memo('cancel',{id:cancelled})
+    assert.equal(stopped.task.status,'cancelled')
+    assert.equal(stopped.blocks.length,1)
+    assert.deepEqual(stopped.blocks,step.blocks)
+    await memo('download',{id:cancelled},409)
+    const failureVolume=await createPdf('坏字符.pdf','原文\u0001坏字符')
+    const failureCatalog=await api('/materials/catalog',{caseId,volumeId:failureVolume})
+    const failure=await memo('start',{materials:[{volume:failureVolume,materialId:failureCatalog.items[0].id,type:'文书'}]})
+    const broken=await poll(failure.task.id)
+    console.log('assembly failure',broken.task.error)
+    assert.equal(broken.task.status,'failed')
+    assert.equal(broken.task.error,'assembly_failed')
+    assert.ok(!broken.task.document)
+    await memo('download',{id:failure.task.id},409)
+    const priorSource=await api('/materials/pages',{caseId,volumeId:materials[0].volume})
+    assert.equal(priorSource.rows[0].layers.transcript.text,v)
+    assert.equal(priorSource.rows[0].history.filter(h=>h.layer==='memo').length,3)
+    const taskStatus=await rig.tool('review_memo_status',{caseId,id:m})
+    assert.match(JSON.stringify(taskStatus),/completed/)
+    await layer(materials[0].volume,'memo','第四稿',3)
+    assert.equal((await memo('status',{id:m})).task.status,'stale')
+    await memo('download',{id:m},409)
+    await memo('resume',{id:cancelled},409)
+    await rig.api('/evidence/text',{evidenceId:materials[1].volume,text:'合成原页换版'})
+    const live=await memo('status',{id:m})
+    assert.equal(live.task.status,'stale');assert.equal(live.task.document,null)
+
+
+    const logs=(action,body={},status)=>api('/workbench/logs',{caseId,action,...body},status)
+    const raw='客户说可能收到款项，尚不能确认。'
+    for(let i=0;i<6;i++)await logs('save',{body:'合成'+i+'字'.repeat(400),occurred:Date.now()+i})
+    const id=(await logs('save',{body:raw,occurred:Date.now()+100})).id
+    const source={id,expectedRevision:1,model:'synthetic/demo'}
+    for(const mode of ['old','bad','normal']){
+      output=mode
+      const review=await logs('review',source)
+      const ctx=JSON.parse(review.input)
+      assert.equal(ctx.最近五条.length,5)
+      assert.ok(ctx.最近五条.every(t=>t.摘录.length===300))
+      const p={...source,token:review.token,confirm:true}
+      await logs('organize',{...p,caseId:other},404)
+      const result=await logs('organize',p,mode==='normal'?200:mode==='bad'?422:503)
+      assert.equal((await logs('list')).rows.length,7)
+      if(mode!=='normal')continue
+      assert.deepEqual(result.result,candidate)
+      const adopted=await logs('adopt',{...p,token:result.token})
+      await logs('adopt',{...p,token:result.token},409)
+      await rig.reopen()
+      const rows=(await logs('list')).rows
+      assert.equal(rows.length,8)
+      assert.equal(rows.find(r=>r.id===id).body,raw)
+      const saved=rows.find(r=>r.id===adopted.id)
+      assert.equal(saved.raw,raw);assert.equal(saved.originId,id)
+      assert.equal(saved.tasks.length,0)
+      const task={id:adopted.id,expectedRevision:saved.revision,position:0,confirm:true}
+      const t=await logs('task',task)
+      assert.ok(t.taskId);assert.equal((await logs('task',task)).taskId,t.taskId)
+    }
+    assert.equal(modelCalls.length,3)
+    assert.ok(modelCalls.every(q=>q.responseSchema.strict&&q.allowSchemaFallback===false&&q.toolPolicy==='none'&&q.memoryPolicy==='none'))
+    console.log('logs 5/300, schema, CAS, original, adoption and actual task passed')
+    await logs('edit',{...source,body:'更正稿'})
+    await logs('edit',{...source,body:'过时覆盖'},409)
+
+
+    const clauses=['质保设备甲','质保设备乙']
+    const volume=await createPdf('质保条款.pdf',clauses.join('，'))
+    const followups=clauses.map(text=>({volume,page:1,text}))
+    const close=(action,body={},status)=>api('/cases/closing-materials',{action,caseId,...body},status)
+    let partyId
+    for(const n of ['甲','乙']){
+      const {id}=await api('/clients',{name:'同名合成',contact:n+'联络人',profile:{address:n+'地址'}})
+      const {party}=await api('/parties/add',{caseId,name:'同名合成',role:'委托人'})
+      partyId=party.id
+      await api('/parties/update',{caseId,partyId,clientId:id})
+    }
+    const blank=await close('preview')
+    assert.doesNotMatch(blank.markdown,/乙地址|甲地址/)
+    assert.match(blank.markdown,/收案日期：待补/)
+    assert.match(blank.markdown,/应收代理费（约定）：待补/)
+    const details={partyId,followups}
+    await close('preview',{...details,caseId:other},404)
+    const {case:before}=await rig.api('/workbench/case?id='+caseId)
+    await api('/workbench/save',{...before,id:caseId,expectedRevision:before.revision,opened_on:'2026-09-02',closed_on:'2026-10-02',agency_fee_cents:'25006'})
+    const {prior:first}=await close('generate',{...details,expectedRevision:0})
+    assert.equal(first.markdown.match(/250.06 元/g).length,4)
+    assert.equal(first.markdown.match(/2026-09-02/g).length,4)
+    assert.doesNotMatch(first.markdown,/甲地址|甲联络人/)
+    assert.match(first.markdown,/乙地址/)
+    assert.match(first.markdown,/乙联络人/)
+    assert.match(first.markdown,/纸本原件位置（人工登记）：待补/)
+    assert.match(first.markdown,/终稿：待补/)
+    assert.equal(first.sources.length,2)
+    const {prior:next}=await close('generate',{...details,expectedRevision:1})
+    assert.equal(first.document.id,next.document.id)
+    assert.equal(next.document.revision,2)
+    await close('generate',{expectedRevision:1},409)
+    const index=Buffer.from((await close('index',{expectedRevision:2})).contentBase64,'base64').toString()
+    assert.ok(index.includes('#s0')&&index.includes('#s1')&&clauses.every(s=>index.includes(s)))
+    for(const [k,action] of ['archive','restore'].entries()){
+      const {prior}=await close(action,{expectedRevision:2,expectedActions:k+2})
+      assert.equal(prior.id,next.id);assert.deepEqual(prior.document,next.document)
+    }
+    assert.equal((await close('read')).history.length,4)
+    assert.equal((await rig.api('/workbench/case?id='+caseId)).case.case_status,before.case_status)
+    const editable=await close('download',{expectedRevision:2})
+    callWorker('from docx import Document;import sys,io;d=Document(io.BytesIO(sys.stdin.buffer.read()));assert any("乙地址" in p.text for p in d.paragraphs);d.add_paragraph("人工复核");d.save(io.BytesIO())',[],Buffer.from(editable.contentBase64,'base64'))
+    console.log('closing revisions and handover OK')
+
+
+    const history=(action,body={},status)=>api('/workbench/history',{action,caseId,...body},status)
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      const stmt=db.prepare('INSERT INTO audit_events(id,kind,subject,payload_json,created_at) VALUES(?,?,?,?,?)')
+      db.exec('BEGIN')
+      for(let i=0;i<2002;i++){
+        const id='audit_'+String(i).padStart(5,'0')
+        stmt.run(id,'case.synthetic','合成主体',JSON.stringify({caseId:i===2001?other:caseId,text:'历史测试_%'+i+(i===2001?'绝密':'')}),1234)
+      }
+      db.exec('COMMIT')
+      const hash=()=>sha(JSON.stringify(db.prepare('SELECT * FROM audit_events ORDER BY id').all()))
+      const before=hash(),filters={subject:'合成主体',from:1234,to:1234,text:'历史测试_%'}
+      const first=await history('query',filters)
+      assert.equal(first.count,2001)
+      assert.equal((await history('query',{...filters,operator:'local'})).count,0)
+      const token=first.token,ids=new Set()
+      for(let page=1;page<=21;page++){
+        const rows=(await history('page',{token,page})).rows
+        for(const row of rows){assert.ok(!ids.has(row.id)&&!row.detail.includes('绝密'));ids.add(row.id)}
+      }
+      assert.equal(ids.size,2001)
+      assert.equal((await history('print',{token})).data.length,2003)
+      await history('page',{token,caseId:other},409)
+      const xlsx=await history('xlsx',{token})
+      callWorker('import sys,io,openpyxl;d=openpyxl.load_workbook(io.BytesIO(sys.stdin.buffer.read()),read_only=True);r=list(d.active.values);assert len(r)==2003 and "绝密" not in str(r) and "历史测试_%" in str(r)',[],Buffer.from(xlsx.contentBase64,'base64'))
+      const pdf=await history('pdf',{token})
+      callWorker('import sys,io,pypdf;d=pypdf.PdfReader(io.BytesIO(sys.stdin.buffer.read()));s="".join(p.extract_text() for p in d.pages);assert "绝密" not in s and "audit_00000" in s and "audit_02000" in s',[],Buffer.from(pdf.contentBase64,'base64'))
+      assert.equal(hash(),before)
+      db.exec('BEGIN')
+      for(let i=2002;i<5003;i++)stmt.run('overflow_'+i,'case.synthetic','合成主体',JSON.stringify({caseId,text:'历史测试_%'}),1234)
+      db.exec('COMMIT')
+      const truncated=await history('query',filters)
+      assert.equal(truncated.truncated,true);assert.equal(truncated.count,5000)
+      assert.equal((await history('print',{token})).data.length,2003)
+      console.log('audit 2001 records OK, truncation and frozen scope OK')
+    }finally{db.close()}
+
+
+    const {createServer}=await import('node:net')
+    const recipients=[],captured=[]
+    const server=createServer(socket=>{
+      socket.setEncoding('latin1')
+      socket.write('220 synthetic.local ready\r\n')
+      let data='',payload=null
+      socket.on('data',s=>{
+        data+=s
+        while(data.includes('\r\n')){
+          const line=data.slice(0,data.indexOf('\r\n'))
+          data=data.slice(line.length+2)
+          if(payload!==null){
+            if(line!=='.'){payload+=line+'\r\n';continue}
+            captured.push(Buffer.from(payload,'latin1'));payload=null;socket.write('250 accepted\r\n');continue
+          }
+          if(/^EHLO/i.test(line))socket.write('250-synthetic.local\r\n250 AUTH PLAIN\r\n')
+          else if(/^AUTH /i.test(line))socket.write('235 ok\r\n')
+          else if(/^DATA/i.test(line)){payload='';socket.write('354 go\r\n')}
+          else if(/^QUIT/i.test(line))socket.end('221 bye\r\n')
+          else{if(/^RCPT TO:/i.test(line))recipients.push(line);socket.write('250 ok\r\n')}
+        }
+      })
+    })
+    await new Promise(ok=>server.listen(0,'127.0.0.1',ok))
+    try{
+      const compose=(action,args={},status)=>api('/mail/builder/templates',{caseId,action,...args},status)
+      const tree={root:{type:'EmailLayout',data:{childrenIds:['invite','btn']}},invite:{type:'Heading',data:{props:{text:'邀请 Invitation'}}},btn:{type:'Button',data:{props:{url:'https://example.invalid/',text:'查看'}}}}
+      const account={label:'合成',address:'sender@example.invalid',smtp_host:'127.0.0.1',smtp_port:server.address().port,smtp_username:'user',smtp_security:'plain',imap_host:'',imap_port:993,imap_username:'',imap_security:'tls',mailbox:'inbox'}
+      const {account:{id:account_id}}=await api('/mail/accounts/save',account)
+      const originalLayout=await compose('save',{title:'邀请',documentJson:tree,expectedRevision:0})
+      const tpl=await compose('read',originalLayout)
+      assert.deepEqual(tpl.documentJson,tree)
+      const revision={title:'完成',id:tpl.id,expectedRevision:1,documentJson:tree}
+      await compose('save',revision)
+      await compose('save',revision,409)
+      await compose('read',{...originalLayout,caseId:other},404)
+      await compose('save',{...revision,expectedRevision:2,documentJson:{...tree,unused:tree.btn}},422)
+      const layout={caseId,id:tpl.id,revision:1}
+      const {message,thread:linked}=await api('/mail/drafts/save',{account_id,case_id:caseId,subject:'文书交接',to:'to@example.invalid',cc:'',bcc:'hidden@example.invalid',text:tpl.text,layout,attachments:[{id:next.document.id,revision:2}]})
+      assert.equal(message.status,'draft')
+      await api('/mail/threads/update',{id:linked.id,expectedRevision:linked.revision,case_id:other},400)
+      const foreign=await api('/mail/drafts/save',{account_id,case_id:other,subject:'异案合成',to:'to@example.invalid',cc:'',bcc:'',text:'无模板'})
+      await api('/mail/drafts/save',{account_id,case_id:caseId,subject:'不可混案',to:'to@example.invalid',cc:'',bcc:'',layout,text:tpl.text,thread_id:foreign.thread.id},400)
+      assert.equal(message.draft.html,tpl.html)
+      const eml=Buffer.from((await rig.api('/mail/export?id='+message.id)).base64,'base64')
+      const verifyMail=raw=>assert.equal(callWorker('from email import message_from_bytes,policy;import sys,io,docx;m=message_from_bytes(sys.stdin.buffer.read(),policy=policy.default);assert m["Bcc"] is None and any(p.get_content_type()=="multipart/alternative" for p in m.walk());assert "邀请 Invitation" in m.get_body(("html",)).get_content();d=docx.Document(io.BytesIO(next(m.iter_attachments()).get_payload(decode=True)));assert any("乙地址" in p.text for p in d.paragraphs);print("ok")',[],raw),'ok')
+      verifyMail(eml)
+      const send={id:message.id,expectedRevision:message.revision,confirm_send:true}
+      await api('/mail/send',{...send,confirm_send:false},400)
+      assert.equal(captured.length,0)
+      const sendJob=async input=>{
+        let {job}=await api('/mail/send',input)
+        for(let i=0;i<200&&job.status==='running';i++){await wait(80);job=(await rig.api('/mail/jobs?id='+job.id)).job}
+        return job
+      }
+      const missing=await sendJob(send)
+      console.log('no password',missing.status,missing.error_code)
+      assert.equal(missing.status,'failed')
+      assert.equal(captured.length,0)
+      await api('/mail/accounts/save',{...account,id:account_id,expectedRevision:1,smtp_password:'synthetic-only'})
+      const latest=(await rig.api('/mail/message?id='+message.id)).message
+      const done=await sendJob({...send,expectedRevision:latest.revision})
+      console.log('SMTP loopback',done.status,done.error_code)
+      assert.equal(done.status,'completed');assert.equal(captured.length,1)
+      assert.ok(recipients.some(s=>s.includes('hidden@example.invalid')))
+      verifyMail(captured[0])
+    }finally{server.close()}
+
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(import.meta.url)('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {materializeModule} from './slots/dsh-module-loader'
+     import {listFamilyEntries} from './slots/slot-registry'
+     window.inspectWorkspace=()=>{
+       const plugin=materializeModule('@juscite/dsh-workspace/client')
+       const handles=[]
+       const count=()=>document.querySelectorAll('style[data-plugin="@juscite/dsh-workspace/client"]').length
+       const initial=count(),ids=listFamilyEntries('sidebar.pages').map(s=>s.decl.id)
+       plugin.apply({slots:{register:()=>()=>{}},effect:fn=>{const stop=fn();if(stop)handles.push(stop)}})
+       const added=count()
+       handles.reverse().forEach(fn=>fn())
+       return {initial,added,final:count(),ids}
+     }
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     window.reactD15=React.version;const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:["case-intake","docs-writing","juscite-cases-workbench"].includes(k)?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     let concat=true
+     const bundles=()=>{
+       if(concat){
+         const dir=join(repo,'plugins/dsh-engine/workspace/client')
+         return [{plugin:'@juscite/dsh-workspace',code:['workspace-client.js','video-client.js'].map(f=>readFileSync(join(dir,f),'utf8')).join('\n')}]
+       }
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     concat=false
+     errors.length=0
+     const snapshot=await launch(4)
+     const inspected=await page.evaluate(()=>window.inspectWorkspace())
+     assert.deepEqual([inspected.initial,inspected.added,inspected.final],[1,2,1])
+     for(const id of ['workspace-video','juscite-legal-research','workspace-quote','workspace-task-file','workspace-electronic','workspace-privacy','finance-sort','workspace-reports','workspace-compliance','case-intake','workspace-sessions','workspace-branches','workspace-home','workspace-backup','workspace-connectors','workspace-integrations','juscite-workspace-profile'])
+       assert.equal(inspected.ids.filter(x=>x===id).length,1,id)
+     console.log('17 workspace pages and CSS removal ok')
+     await legacy()
+     console.log('slots',snapshot)
+     assert.ok(snapshot['sidebar.pages']>=9)
+
+     assert.match(await page.evaluate(()=>window.reactD15),/^19\./)
+     await page.evaluate(caseId=>window.nav={caseId},caseId)
+     await mount('juscite-cases-workbench')
+     const panel=page.locator('[data-work-products]')
+     const press=(label,p=panel)=>p.getByRole('button',{name:label,exact:true}).first().click()
+     await press('工作日志')
+     await panel.getByText('登记原话',{exact:true}).waitFor()
+     await press('阅卷笔录')
+     await panel.getByText('生成阅卷笔录',{exact:true}).waitFor()
+     await press('结案交接')
+     await press('预览四块')
+     await panel.getByText(/纸本原件位置（人工登记）/).last().waitFor()
+     await press('历史报告')
+     let release,started
+     const gate=new Promise(ok=>release=ok),pending=new Promise(ok=>started=ok)
+     await page.route('**/workbench/history',async r=>{
+       if(r.request().postDataJSON().text!=='专业旧查询')return r.continue()
+       const reply=await r.fetch()
+       started()
+       await gate
+       await r.fulfill({response:reply})
+     })
+     await panel.getByLabel('历史关键字').fill('专业旧查询')
+     await press('查询历史')
+     await Promise.race([pending,wait(5000).then(()=>{throw Error('history timeout')})])
+     await panel.getByLabel('历史关键字').fill('case.closing.')
+     await press('查询历史')
+     await panel.getByText(/case.closing.restore/).first().waitFor()
+     release()
+     await wait(200)
+     assert.match(await panel.innerText(),/case.closing.restore/)
+     console.log('history latest query wins')
+     await mount('case-mail')
+     await press('写邮件',page)
+     await page.getByLabel('草稿关联案件').selectOption(caseId)
+     const editor=page.locator('details[aria-label="邮件模板构建器"]')
+     const use=label=>press(label,editor)
+     await editor.locator('summary').click()
+     await use('新建完成')
+     const group=editor.locator('[data-block]')
+     for(const [key,name] of [['ColumnsContainer','双列'],['Container','容器'],['Image','图片'],['Text','正文']]){
+       await editor.getByLabel('块类型').selectOption(key)
+       await editor.getByRole('button',{name:'添加'+name,exact:true}).last().click()
+     }
+     await use('复制块')
+     await use('下移')
+     await group.nth(1).press('Alt+ArrowUp')
+     await group.last().dragTo(group.nth(1))
+     await editor.getByLabel('标题内容').first().fill('完成 Complete')
+     await editor.evaluate(el=>{
+       const btn=[...el.querySelectorAll('button')].filter(x=>x.textContent==='添加正文').at(-1)
+       for(let i=0;i<10;i++)btn.click()
+     })
+     const keys=await group.evaluateAll(nodes=>nodes.map(n=>n.dataset.block))
+     assert.equal(new Set(keys).size,keys.length);assert.ok(keys.length>=19)
+     await use('删除块')
+     const container=group.filter({has:page.getByText('容器',{exact:true})}).first()
+     await container.getByRole('button',{name:'添加正文',exact:true}).first().click()
+     const descendant=await container.locator('[data-block]').first().getAttribute('data-block')
+     await container.getByRole('button',{name:'删除块',exact:true}).first().click()
+     assert.equal(await editor.locator('[data-block="'+descendant+'"]').count(),0)
+     await use('保存模板')
+     await editor.getByText('模板已保存').waitFor()
+     await use('JSON')
+     const json=await editor.getByLabel('模板 JSON').inputValue()
+     const [outJSON]=await Promise.all([page.waitForEvent('download'),use('下载 JSON')])
+     assert.deepEqual(JSON.parse(readFileSync(await outJSON.path(),'utf8')),JSON.parse(json))
+     await use('导入 JSON')
+     await use('JSON')
+     assert.deepEqual(JSON.parse(await editor.getByLabel('模板 JSON').inputValue()),JSON.parse(json))
+     await use('预览')
+     await use('手机预览')
+     const preview=await editor.locator('iframe').getAttribute('srcdoc')
+     const [outHTML]=await Promise.all([page.waitForEvent('download'),use('下载 HTML')])
+     assert.equal(readFileSync(await outHTML.path(),'utf8'),preview)
+     await use('桌面预览')
+     assert.equal(await editor.locator('iframe').getAttribute('srcdoc'),preview)
+     await use('HTML')
+     assert.equal(await editor.locator('textarea').inputValue(),preview)
+     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('denied')}}}))
+     await use('复制 HTML')
+     await editor.getByText(/复制失败/).waitFor()
+     await use('完成 v1')
+     await use('用于草稿')
+     await editor.getByText(/已填入草稿/).waitFor()
+     console.log('mail composer, export and mobile preview OK')
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),snapshot)
+     await legacy()
+     assert.deepEqual(errors,[])
+   }finally{await browser.close()}
+ }
+ await lifecycle(rig)
+
+
+  }finally{
+    await rig?.close()
+    Socket.prototype.connect=connect;globalThis.fetch=original;setGlobalDispatcher(dispatcher);await mock.close()
+    for(const[k,v]of old)if(v===undefined)delete process.env[k];else process.env[k]=v
+  }
+})

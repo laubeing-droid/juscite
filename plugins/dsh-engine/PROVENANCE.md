@@ -4166,3 +4166,11 @@ diligence 本地 20261206_克隆，Apache-2.0。续约分工六个文件原样�
 - diligence（Apache-2.0，本地 20261206_克隆）：只引用其 SKILL.md 的案件工作区/跨案保密思路，未复制任何文件。
 - K0056（出站网关文字，并入实现）：legal/index.js 追加 mountSearchPrivacyReviewer——把 legal/search-privacy.js 的 registerPrivacyReviewer 生产缝接到 workspace 唯一脱敏规则库（GET /privacy/rules，独立公共 rules CLI 所有；不重造第二规则库），对本次实际载荷做 rules-only 确定性匹配并绑定 payloadRevision；规则链未配置/否决时具名 blocked，模型零外发。P10-W02 的 Pi onPayload per-request 化名映射归后包（主审改口）。
 - 本包未新增第三方依赖与随包资产；改动的原文件一律不加文件头声明（集中令）。
+
+### P02-W15 · 2026-12-14 · 案件成品
+
+* A0286、A0289 参照billing-ref openapi.json 的阅卷任务及重启操作、agent-tools.json 的 review_memo_generate 描述、cn-doc 0.3.17 organize_document 的材料排版行为。此类来源未见可用复制授权。没有引入其实现、专有二进制、文书或模板。案件插件在既有 review-memo.js 的页和类型覆盖比较上新增任务，依托 material-pages.js、证据原件与既有 docs 版本服务。现有 docx_worker.py 扩展文书与报告装配。原 P01-W03 声明和许可保留。
+* A0488、A0490、INH-21 以 case-ref（20261206 克隆，case-board 子项目 PolyForm Noncommercial 1.0.0）case_logs.rs、work_log.rs、closing_materials.rs 的字段与人工确认流程为行为参考。新增 work-logs.js、closing.js、workbench.js 适配独立实现。案件记录依托现行笔记主表，批准流程依托受控 modelText、脱敏预检与既有节点待办。未复制上游业务代码或模型网关。
+* A0508 参考 esign 20261206 克隆 apps/esign/src/components/emailbuilder 的编辑、树、克隆与读出行为（esign AGPL-3.0），另核对 https://github.com/usewaypoint/email-builder-js 。按主审改口，新增 client/layout-editor.js、共享 mail-layout.js 独立实现 HTML5 拖放及静态渲染。块数据与本应用导出的 JSON 互通，不承诺第三方任意配置兼容。默认本地图标自行绘制，未引入 esign 或 Waypoint 代码、字体、商标或包。U0361 沿用现有 mail.js 和 mail-worker.py 草稿及 MIME 路径，未复制外来邮件模板。
+* A0544 参考 court-directory-org（AGPL-3.0）HistoryPanel.java 和 ArchiveFileHistoryBeanFacade 筛选及后发请求优先行为。案件和证据两个审计账由 registry.js、index.js、case-history.js 只读筛选，原审计字段不回填。客户端接入 client/work-products.js 和原 cases-client-source.js。未复制第三方实现。
+* 本次没有新增第三方依赖。沿用发行资源附带的 python-docx（https://github.com/python-openxml/python-docx）、pypdf、openpyxl、ReportLab 和宿主 React。原许可、来源及非商业限制不变。

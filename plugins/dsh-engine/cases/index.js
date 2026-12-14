@@ -146,7 +146,12 @@ import { mountAssessments } from './assessments.js'
 export const name = 'juscite-cases'
 
 /** 工具面 + 同源 HTTP 读面（G2 柜台 connection.fetch）。 */
-export const inject = ['tools', 'connection', 'keychain']
+import {createReviewMemoService} from './review-memo.js'
+import {mountClosing} from './closing.js'
+import {mountWorkLogs} from './work-logs.js'
+import {scopedAudit} from './registry.js'
+import {mountCaseHistory} from './case-history.js'
+export const inject = ['tools', 'connection', 'keychain','modelText']
 
 /** Risk picture of one case (G-⑧)。上游 index.js:270 `CASE_RISK_SCHEMA`
  * 原样重述（上游未导出该常量；宿主 translate 面 output.schema/render
@@ -541,6 +546,9 @@ export function apply(ctx, config) {
   mountCaseAnalysis({comms,evidenceStore,evPaths})
   createExecutionInvestigationService(ctx,{comms,evidenceStore,defineTool})
   const materialPages=mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
+  createReviewMemoService(ctx,{comms,materialPages,defineTool})
+  mountClosing({comms,workbench,materialPages})
+  mountCaseHistory(comms,evidenceStore)
   mountMaterialExcerpts(ctx,{comms,evidenceStore,evPaths,materialPages})
   const mail=mountMail(ctx,registry,config,comms)
   mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool})
@@ -618,6 +626,7 @@ export function apply(ctx, config) {
   mountFax(ctx,comms,config)
   mountCaseNotifications(ctx,comms)
   mountNotes(ctx, registry)
+  mountWorkLogs(ctx,comms)
   // ── P02-W14 非诉项目方法族：交割后整合/披露清单（deals）、内部调查（investigations）、
   //    DSAR（data-requests）三组新路由与工具；扩张子记录组挂 nonlit（mountNonlit 内）。
   mountContracts(ctx, createContractsService({ cases: registry.cases }))
@@ -864,6 +873,7 @@ export class EvidenceStore {
   }
 
   listAudit(opts = {}) {
+    if(opts.caseId)return scopedAudit(this.db,opts)
     const limit = clampLimit(opts.limit, 200)
     const rows = opts.kind
       ? this.db.prepare('SELECT * FROM audit_events WHERE kind = ? ORDER BY created_at DESC, id LIMIT ?').all(opts.kind, limit)

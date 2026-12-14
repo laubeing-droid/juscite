@@ -125,6 +125,18 @@ export function createCaseWorkbench(cases, clients) {
   }
   return {
     detail,
+    async closingMaterialsPrepare(id,comms,signal){
+      let fees=null
+      try{
+        const {records}=await comms.internal('calc/fees?case_id='+encodeURIComponent(id))
+        if(Array.isArray(records)&&records.every(r=>r.id&&r.case_id===id))fees=records
+      }catch(error){
+        signal.throwIfAborted()
+        if(error.status===403)throw error
+      }
+      const data=detail(id)
+      return {...data,fees,parties:data.parties.map(p=>({...p,client:p.clientId?clients.get(p.clientId):null}))}
+    },
     list({ query = '', status = '', court = '', our_role = '', caseId='',day='',sort='updated', order='desc', dueWindow='', month='', monthField='', asOf=today() } = {}) {
       const match=matchesCase({caseId,query,status,court,our_role})
       const key=sort==='created'?'created_at':'updated_at',direction=order==='asc'?'ASC':'DESC'

@@ -37,7 +37,7 @@
     "data-rights.js",
     "contract-reviews.js",
     "contacts.js",
-    "mail.js",
+    "mail.js", "mail-layout.js", "review-memo.js", "case-output.js", "work-logs.js", "closing.js", "case-history.js",
     "mail-graph.js",
     "communication.js",
     "fax.js",

@@ -195,3 +195,7 @@ Office 内置 Python 的 Lib/site-packages 新增 docxcompose 2.2.0（4teamwork 
 ## P11-W03 · 文档批转
 
 legacy_office_worker.py 在既有转换器上加入独立配置目录、显式目标名、受控进程树停止和批量 JSON 协议。新增 convert-bridge.mjs 是两插件共享的本地脚本，基于原 pdf-bridge.mjs 的隐藏进程及独立路径约定自行编写。仅使用随包 Python、Pillow、pypdf 与标准库，沿用原资产许可。Windows 仅执行本机 LibreOffice 的 soffice.com，不分发 LibreOffice。每组最多 25 个 Office 输入，逐项验文件格式并在临时目录内生成，再由调用插件登记。旧 DOC 可能经本地引擎丢失末尾表格排版，需核对原件。ZIP 名称只作结果元数据，展开仅写编号文件。
+
+### P02-W15 · 2026-12-14
+
+原 scripts/docx_worker.py 新增 assemble_blocks，输入已核案件块和模板配置，在本地内存中装配 DOCX。历史报告同入口使用 openpyxl 和 ReportLab，PDF 通过 pypdf 读验。仅使用随包现有依赖，不加载外部源模板，不修改原模板命令。行为对照为billing-ref的阅卷任务及 cn-doc 的块排版，未复制其实现和资产，授权边界及对应文件见插件 PROVENANCE.md 的 P02-W15 条目。
