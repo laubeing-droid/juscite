@@ -4834,7 +4834,15 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
   const zipRequest = useRef3(null);
   const replacementInput = useRef3(null);
   const [agentRequest, setAgentRequest] = useState4("");
+  const [draftModel, setDraftModel] = useState4("");
+  const [generatedDraft, setGeneratedDraft] = useState4(null);
+  const draftScope = useRef3(0);
   const [documents, setDocuments] = useState4([]), [selected, setSelected] = useState4(""), [current, setCurrent] = useState4(null);
+  React2.useLayoutEffect(() => {
+    draftScope.current++;
+    setGeneratedDraft(null);
+    setAgentRequest("");
+  }, [caseId, current?.id]);
   const [native, setNative] = useState4([]), [proposals, setProposals] = useState4([]), [history, setHistory] = useState4([]);
   const [triageMarks, setTriageMarks] = useState4(/* @__PURE__ */ new Map());
   const [error, setError] = useState4(""), [notice, setNotice] = useState4(""), [busy, setBusy] = useState4(false), [dirty, setDirty] = useState4(false), [mode, setMode] = useState4("editing"), [externalRevision, setExternalRevision] = useState4(null);
@@ -6994,9 +7002,18 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
           { onSubmit: (event) => {
             event.preventDefault();
             act(async () => {
+              const drafting = event.nativeEvent.submitter?.value === "draft";
+              const scope = draftScope.current;
               if (dirtyRef.current) await save();
-              if (!onAskAgent) throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD");
+              if (scope !== draftScope.current) throw new Error("\u5F53\u524D\u6587\u4E66\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u63D0\u4EA4");
               const entry = documentRef.current;
+              if (drafting) {
+                const task = await api("documents/drafting", { documentId: entry.id, revision: entry.revision, instructions: agentRequest.trim(), model: draftModel.trim(), confirmed: true });
+                if (scope !== draftScope.current || documentRef.current?.id !== entry.id || documentRef.current.revision !== entry.revision || dirtyRef.current) throw new Error("\u6587\u4E66\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8D77\u8349");
+                setGeneratedDraft({ ...task, id: entry.id, revision: entry.revision });
+                return;
+              }
+              if (!onAskAgent) throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD");
               const readable = await api("documents/context/readable?id=" + encodeURIComponent(entry.id));
               const contextDocuments = (readable.contexts || []).map((row) => ({
                 document_id: row.contextDocumentId,
@@ -7007,7 +7024,18 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
             });
           } },
           h4("label", null, "\u544A\u8BC9 Agent \u8981\u505A\u4EC0\u4E48", h4("textarea", { value: agentRequest, required: true, rows: 3, style: { width: "100%", font: "inherit" }, onChange: (event) => setAgentRequest(event.target.value), placeholder: "\u4F8B\u5982\uFF1A\u6838\u5BF9\u91D1\u989D\u548C\u4EA4\u4ED8\u65E5\u671F\uFF0C\u63D0\u51FA\u9010\u9879\u4FEE\u6539\u5EFA\u8BAE" })),
-          h4("button", { type: "submit", disabled: busy || !current || !agentRequest.trim() }, "\u8BA9 Agent \u534F\u52A9\u8FD9\u4EFD\u6587\u4E66")
+          h4("button", { type: "submit", disabled: busy || !current || !agentRequest.trim() }, "\u8BA9 Agent \u534F\u52A9\u8FD9\u4EFD\u6587\u4E66"),
+          h4("label", null, "\u672C\u6B21\u8D77\u8349\u6A21\u578B", h4("input", { value: draftModel, placeholder: "AI \u8BBE\u7F6E\u4E2D\u7684\u6A21\u578B ID", onChange: (e) => setDraftModel(e.target.value) })),
+          h4("p", { className: "jd-muted" }, "\u70B9\u51FB\u8D77\u8349\u4F1A\u5C06\u5F53\u524D\u6587\u4E66\u3001\u8981\u6C42\u53CA\u683C\u5F0F\u7EA6\u5B9A\u53D1\u9001\u7ED9\u6240\u9009\u6A21\u578B\u3002\u672C\u6848\u7EA6\u5B9A\u4F18\u5148\uFF0C\u5176\u6B21\u4E3A\u4E2A\u4EBA\u7EA6\u5B9A\u3002\u6CA1\u6709\u53EF\u7528\u504F\u597D\u65F6\u6CBF\u7528\u6587\u4E66\u683C\u5F0F\u3002"),
+          h4("button", { type: "submit", value: "draft", disabled: busy || !current || !agentRequest.trim() || !draftModel.trim() }, "\u6309\u504F\u597D\u8D77\u8349")
+        ),
+        current && generatedDraft?.id === current.id && generatedDraft.revision === current.revision && !dirty && h4(
+          "section",
+          { className: "jd-stage", "aria-label": "\u5F85\u6838\u5BF9\u8349\u7A3F" },
+          h4("strong", null, "\u5F85\u6838\u5BF9\u8349\u7A3F \xB7 \u672A\u5199\u5165\u539F\u4EF6"),
+          generatedDraft.unavailable && h4("p", null, "\u504F\u597D\u670D\u52A1\u4E0D\u53EF\u7528\uFF0C\u672C\u6B21\u5DF2\u6309\u9ED8\u8BA4\u683C\u5F0F\u8D77\u8349\u3002"),
+          h4("textarea", { rows: 10, readOnly: true, style: { width: "100%" }, value: generatedDraft.text }),
+          h4("button", { type: "button", onClick: () => setGeneratedDraft(null) }, "\u5173\u95ED\u8349\u7A3F")
         ),
         // P02-W10 A0585：HTML 导入/粘贴入口——净化白名单后只进侧栏预览（本地处理
         // 零网络；本地图片 data 与显式 https 区别显示；未确认不写原件）。

@@ -4068,3 +4068,8 @@ runtime/src/modules/settings-book.ts、server/http-server.ts、cli/serve-entry.t
 ## P07-W05 · 2026-12-14
 
 证据工作台。按doc-heuristics 0.3.24 的 source/out/main/index.js 行 1714–1854、24978 起证据登记、目录、拆并和分批交互（A0187、A0234–A0237），1835–1843、27641 起待证事实（A0238），1819–1833、11205、11347、11434 起质证批次与单元（A0239、A0240）核对行为。开庭投影（A0188）参考element-templates hearing_mode.py；卷页覆盖（A0230）核对billing-ref受控会话 R5 OpenAPI 的卷页批注契约。K0484、K0490、LW06、INH-19 据卡补来源、复核、指定版本和评价分区。以上仅作行为参照，doc-heuristics未确认授权，element-templates AGPL，不复制实现或素材。独立实现于 cases/evidence-records.js、evidence-segments.js、evidence-exam.js、同名客户端和 review-memo.js。复用原 SQLite、证据库、文书导出和随包 PDF 桥，不新增第三方依赖。
+
+## P12-W86 起草任务偏好（C013）
+
+- 本机独立实现。沿用 P15-W02 已登记的 MemOS home、元数据读写与版本冲突契约，未移植doc-heuristics云端存储或网络服务。仅显式保存的个人或指定案件起草格式可供文书页按需读取，任务记录不写普通 trace。未确认经验不转入任务记录。
+- 文书读取使用 docs 现行鉴权与版本核验，起草配置只在用户点击「按偏好起草」并指定模型时由文书插件的 documents/drafting 送入现有 ctx.modelText.complete 单次调用，普通 Agent 协助、持久会话和工具集均不接收这项偏好。法律效果、模型是否遵循偏好均未由合成验收证明。

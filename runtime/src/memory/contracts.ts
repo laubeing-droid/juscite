@@ -28,6 +28,8 @@ export interface MemoryEvidence {
 
 /** The strict record shape (original MemoryRecord zod object). */
 export interface MemoryRecord {
+  /** Only for explicit user or case preferences. Never a chat recall candidate. */
+  taskType?: 'documentGenerate';
   id: string;
   content: string;
   scope: MemoryScope;
@@ -56,6 +58,10 @@ export interface MemoryRecord {
 }
 
 export interface MemoryCreateRequest {
+  confirmed?: true;
+  /** Only for explicit user or case preferences. Never a chat recall candidate. */
+  taskType?: 'documentGenerate';
+  expectedRevision?: number;
   content: string;
   scope: MemoryScope;
   category: MemoryCategory;
@@ -73,6 +79,9 @@ export interface MemoryCreateRequest {
 }
 
 export interface MemoryUpdateRequest {
+  confirmed?: true;
+  /** Only for explicit user or case preferences. Never a chat recall candidate. */
+  taskType?: 'documentGenerate';
   content?: string;
   scope?: MemoryScope;
   category?: MemoryCategory;
@@ -211,6 +220,7 @@ const confidenceCheck = (raw: Record<string, unknown>, key: string, fallback?: n
  * confidence default 1; unknown keys rejected (strict). */
 export function parseMemoryRecord(body: unknown): ValidationResult<MemoryRecord> {
   return strictObject<MemoryRecord>({
+    taskType: (raw) => enumIn(['documentGenerate'], raw.taskType, ['taskType'], 'invalid task type'),
     id: (raw) => (isStr(raw.id) && raw.id.length >= 1 ? { value: raw.id } : { issue: { path: ['id'], message: 'required string' } }),
     content: (raw) => (isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'required string' } }),
     scope: (raw) => (raw.scope === undefined ? { issue: { path: ['scope'], message: 'required' } } : enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope')),
@@ -238,6 +248,9 @@ export function parseMemoryRecord(body: unknown): ValidationResult<MemoryRecord>
  * default to 'manual'; scope defaults 'workspace'; content required. */
 export function validateMemoryCreateRequest(body: unknown): ValidationResult<MemoryCreateRequest> {
   return strictObject<MemoryCreateRequest>({
+    confirmed: raw => raw.confirmed === undefined ? {} : raw.confirmed === true && raw.taskType === 'documentGenerate' ? { value: true } : { issue: { path: ['confirmed'], message: 'explicit task preference confirmation required' } },
+    taskType: (raw) => enumIn(['documentGenerate'], raw.taskType, ['taskType'], 'invalid task type'),
+    expectedRevision: (raw) => optionalNonNegativeInt(raw, 'expectedRevision'),
     content: (raw) => (isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'required string' } }),
     scope: (raw) => (raw.scope === undefined ? { value: 'workspace' } : enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope')),
     category: (raw) => (raw.category === undefined ? { value: 'other' } : enumIn(MEMORY_CATEGORIES, raw.category, ['category'], 'invalid category')),
@@ -268,6 +281,8 @@ export function validateMemoryCreateRequest(body: unknown): ValidationResult<Mem
 /** Original MemoryUpdateRequest: all optional; restore is literal true. */
 export function validateMemoryUpdateRequest(body: unknown): ValidationResult<MemoryUpdateRequest> {
   return strictObject<MemoryUpdateRequest>({
+    confirmed: raw => raw.confirmed === undefined ? {} : raw.confirmed === true && raw.taskType === 'documentGenerate' ? { value: true } : { issue: { path: ['confirmed'], message: 'explicit task preference confirmation required' } },
+    taskType: (raw) => enumIn(['documentGenerate'], raw.taskType, ['taskType'], 'invalid task type'),
     content: (raw) => (raw.content === undefined ? {} : isStr(raw.content) && raw.content.length >= 1 ? { value: raw.content } : { issue: { path: ['content'], message: 'optional string (min 1)' } }),
     scope: (raw) => enumIn(MEMORY_SCOPES, raw.scope, ['scope'], 'invalid scope'),
     category: (raw) => enumIn(MEMORY_CATEGORIES, raw.category, ['category'], 'invalid category'),

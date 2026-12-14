@@ -687,7 +687,15 @@
     const zipRequest = useRef(null)
     const replacementInput = useRef(null)
     const [agentRequest, setAgentRequest] = useState('')
+    const [draftModel, setDraftModel] = useState('')
+    const [generatedDraft, setGeneratedDraft] = useState(null)
+    const draftScope = useRef(0)
     const [documents, setDocuments] = useState([]), [selected, setSelected] = useState(''), [current, setCurrent] = useState(null)
+    React.useLayoutEffect(() => {
+      draftScope.current++
+      setGeneratedDraft(null)
+      setAgentRequest('')
+    }, [caseId, current?.id])
     const [native, setNative] = useState([]), [proposals, setProposals] = useState([]), [history, setHistory] = useState([])
     // P04-W52（A0147）：cases 分诊 verdict 徽标（changeId → 最新 final 结论）——仅展示
     // 可跳回 cases 审查页，本面无任何自动接受/拒绝。
@@ -2367,9 +2375,18 @@
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
           h(ApprovalReviewPage,{key:current?current.id+'@'+current.revision:caseId,api,current,dirty}),
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
+            const drafting = event.nativeEvent.submitter?.value === 'draft'
+            const scope = draftScope.current
             if (dirtyRef.current) await save()
-            if (!onAskAgent) throw new Error('当前工作台尚未接入文书对话')
+            if (scope !== draftScope.current) throw new Error('当前文书已切换，请重新提交')
             const entry = documentRef.current
+            if (drafting) {
+              const task = await api('documents/drafting', { documentId: entry.id, revision: entry.revision, instructions: agentRequest.trim(), model: draftModel.trim(), confirmed: true })
+              if (scope !== draftScope.current || documentRef.current?.id !== entry.id || documentRef.current.revision !== entry.revision || dirtyRef.current) throw new Error('文书已变化，请重新起草')
+              setGeneratedDraft({ ...task, id: entry.id, revision: entry.revision })
+              return
+            }
+            if (!onAskAgent) throw new Error('当前工作台尚未接入文书对话')
             const readable = await api('documents/context/readable?id=' + encodeURIComponent(entry.id))
             const contextDocuments = (readable.contexts || []).map(row => ({
               document_id: row.contextDocumentId, title: row.filename,
@@ -2378,7 +2395,15 @@
               + '\n先用docx_read核对原件与当前版本；按需读取已挂上下文；如本条要求修改，用docx_edit写入原生Word修订，保留其余内容和格式。\n用户要求：' + agentRequest.trim())
             setAgentRequest('')
           }) } }, h('label', null, '告诉 Agent 要做什么', h('textarea', { value: agentRequest, required: true, rows: 3, style: { width: '100%', font: 'inherit' }, onChange: event => setAgentRequest(event.target.value), placeholder: '例如：核对金额和交付日期，提出逐项修改建议' })),
-          h('button', { type: 'submit', disabled: busy || !current || !agentRequest.trim() }, '让 Agent 协助这份文书')),
+          h('button', { type: 'submit', disabled: busy || !current || !agentRequest.trim() }, '让 Agent 协助这份文书'),
+          h('label', null, '本次起草模型', h('input', { value: draftModel, placeholder: 'AI 设置中的模型 ID', onChange: e => setDraftModel(e.target.value) })),
+          h('p', { className: 'jd-muted' }, '点击起草会将当前文书、要求及格式约定发送给所选模型。本案约定优先，其次为个人约定。没有可用偏好时沿用文书格式。'),
+          h('button', { type: 'submit', value: 'draft', disabled: busy || !current || !agentRequest.trim() || !draftModel.trim() }, '按偏好起草')),
+          current && generatedDraft?.id === current.id && generatedDraft.revision === current.revision && !dirty && h('section', { className: 'jd-stage', 'aria-label': '待核对草稿' },
+            h('strong', null, '待核对草稿 · 未写入原件'),
+            generatedDraft.unavailable && h('p', null, '偏好服务不可用，本次已按默认格式起草。'),
+            h('textarea', { rows: 10, readOnly: true, style: { width: '100%' }, value: generatedDraft.text }),
+            h('button', { type: 'button', onClick: () => setGeneratedDraft(null) }, '关闭草稿')),
           // P02-W10 A0585：HTML 导入/粘贴入口——净化白名单后只进侧栏预览（本地处理
           // 零网络；本地图片 data 与显式 https 区别显示；未确认不写原件）。
           h('section', { className: 'jd-stage', 'aria-label': 'HTML 导入/粘贴' },

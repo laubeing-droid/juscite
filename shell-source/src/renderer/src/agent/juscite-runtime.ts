@@ -706,7 +706,23 @@ export class JusciteRuntimeProvider implements AgentProvider {
     ).memories ?? []
   }
 
+  async listDraftPreferences(project?: string): Promise<CoreMemoryRecordJson[]> {
+    const query = buildQuery({ taskType: 'documentGenerate', scope: project ? 'project' : 'user', project, includeInactive: '1' })
+    const response = await rendererRuntimeClient.runtimeRequest(`${JUSCITE_MEMORY_PATH}/task-preferences${query}`, 'GET')
+    if (!response.ok) throw runtimeErrorToError(readRuntimeError(response.body, '起草偏好暂不可用'))
+    return readRuntimeJson<{ memories: CoreMemoryRecordJson[] }>(response.body, '起草偏好读取失败').memories
+  }
+
+  async listDraftCases(): Promise<{ id: string; title: string }[]> {
+    const response = await rendererRuntimeClient.runtimeRequest('/v1/dsh/plugin-api/api/juscite-cases/workbench/cases', 'GET')
+    if (!response.ok) throw runtimeErrorToError(readRuntimeError(response.body, '案件列表暂不可用'))
+    return readRuntimeJson<{ cases: { id: string; title: string }[] }>(response.body, '案件列表读取失败').cases
+  }
+
   async createMemory(input: {
+    taskType?: 'documentGenerate'
+    confirmed?: true
+    expectedRevision?: number
     content: string
     scope: CoreMemoryRecordJson['scope']
     category: CoreMemoryRecordJson['category']
@@ -736,6 +752,8 @@ export class JusciteRuntimeProvider implements AgentProvider {
   async updateMemory(
     memoryId: string,
     patch: {
+      taskType?: 'documentGenerate'
+      confirmed?: true
       content?: string
       scope?: CoreMemoryRecordJson['scope']
       category?: CoreMemoryRecordJson['category']

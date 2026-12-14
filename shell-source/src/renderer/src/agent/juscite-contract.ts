@@ -70,6 +70,7 @@ export type CoreAttachmentDiagnosticsJson = {
 }
 
 export type CoreMemoryRecordJson = {
+  taskType?: 'documentGenerate'
   id: string
   content: string
   scope: 'user' | 'workspace' | 'project'

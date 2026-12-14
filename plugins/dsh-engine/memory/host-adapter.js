@@ -104,6 +104,18 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError, recallA
   } });
   legacy.bindKvAccess(kvAt);
 
+  async function taskKey(input, headers) {
+    const { taskType, scope, project = '' } = input;
+    if (taskType !== 'documentGenerate' || typeof project !== 'string' ||
+        (scope === 'user' ? project !== '' : scope !== 'project' || !project.trim())) {
+      throw new MemoryScopeError('invalid_argument', '仅支持个人或指定案件的起草偏好', 400);
+    }
+    if (project && (await verifyCaseExists(project, headers)).case?.id !== project) {
+      throw new MemoryScopeError('case_not_found', '案件不存在或不可读', 404);
+    }
+    return 'task.documentGenerate.' + Buffer.from(project).toString('base64url');
+  }
+
   const bindingKey = (threadId) => `${BINDING_KEY_PREFIX}${threadId}`;
   const policyKey = (threadId) => `${THREAD_POLICY_KEY_PREFIX}${threadId}`;
 
@@ -414,6 +426,10 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError, recallA
         const url = new URL(request.url);
         const q = url.searchParams;
         if (request.method === 'GET' || request.method === 'HEAD') {
+          if (q.has('taskType')) {
+            const key = await taskKey(Object.fromEntries(q), request.headers);
+            return json({ ok: true, memories: await legacy.listTaskPreferences(key, q.get('includeInactive') === '1') });
+          }
           const id = q.get('id');
           if (id) {
             const record = await legacy.get(id, { includeInactive: q.get('includeInactive') === '1' });
@@ -439,6 +455,26 @@ export function createMemoryHostAdapter({ acquire, kvAt, onCaptureError, recallA
           return json({ ok: true, ...page });
         }
         const body = await readBody(request);
+        if (body.taskType !== undefined || String(body.id).startsWith('task.')) {
+          const action = body._override;
+          if (action !== undefined && action !== 'PATCH' && action !== 'DELETE') {
+            throw new MemoryScopeError('invalid_argument', '起草偏好操作无效', 400);
+          }
+          let project = body.project ?? '';
+          if (action) {
+            if (!String(body.id).startsWith('task.documentGenerate.')) throw new MemoryScopeError('invalid_argument', '起草偏好 ID 无效', 400);
+            project = Buffer.from(body.id.slice('task.documentGenerate.'.length), 'base64url').toString();
+          }
+          const id = await taskKey({
+            taskType: body.taskType ?? (action && 'documentGenerate'),
+            scope: body.scope ?? (action && (project ? 'project' : 'user')), project,
+          }, request.headers);
+          if (action && (id !== body.id || (body.project !== undefined && project !== body.project))) {
+            throw new MemoryScopeError('invalid_argument', '不能更改起草偏好的所属案件', 400);
+          }
+          const memory = await legacy.saveTaskPreference(id, project, body);
+          return json({ ok: true, memory }, action ? 200 : 201);
+        }
         if (request.method === 'POST' && body._override === undefined) {
           const record = await legacy.create(body);
           return json({ ok: true, memory: record }, 201);

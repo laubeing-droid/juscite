@@ -2516,3 +2516,154 @@ section('P12-W92','个性化设置与 Pi 回合快照',async()=>{
     other.close();store.close();rmSync(root,{recursive:true,force:true})
   }
 })
+
+section('P12-W86','按当前案件隔离已确认的起草格式及版本',async()=>{
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { createHttpServer } = await import('../runtime/dist/server/http-server.js')
+  const { EventBus } = await import('../runtime/dist/server/events.js')
+  const { ApprovalGate } = await import('../runtime/dist/server/approval-gate.js')
+  const { UserInputGate } = await import('../runtime/dist/server/user-input-gate.js')
+  // Windows 原生 SQLite 模块在进程退出前仍占用 DLL。让测试数据目录持有完整 staged 树。
+  const stage = process.env.JUSCITE_PROBE_STAGE_ROOT
+  delete process.env.JUSCITE_PROBE_STAGE_ROOT
+  let http, enabled = true
+  const rig = await absorbRig({plugins: ['memory','cases','docs'], domain: 'memory',
+    modelTextComplete: async input => {
+      assert.equal(input.model,'synthetic')
+      assert.equal(input.messages.length,2)
+      assert.deepEqual(input.messages.map(m=>m.role),['system','user'])
+      assert.equal(input.tools,undefined)
+      const data=JSON.parse(input.messages[1].content)
+      assert.equal(data.当前文书,'合成正文')
+      return {text:data.参考格式,model:input.model,usage:{promptTokens:0,completionTokens:0,totalTokens:0},durationMs:1}
+    }, extra: async (req, res, url) => {
+    if (!url.pathname.startsWith('/v1/memory')) return false
+    http.emit('request', req, res)
+    return true
+  }}).finally(() => { if (stage !== undefined) process.env.JUSCITE_PROBE_STAGE_ROOT = stage })
+  try {
+    const {store, request, api} = rig
+    const bus = new EventBus(store), token = process.env.JUSCITE_RUNTIME_TOKEN
+    http = createHttpServer({
+      config: {host: '127.0.0.1', port: 0, dataDir: process.env.JUSCITE_DATA_DIR, insecure: false, token, approvalPolicy: 'auto', startedAt: new Date()},
+      servedModel: 'synthetic', store, bus, gate: new ApprovalGate(store,bus), userInputGate: new UserInputGate(),
+      dshPluginApi: {connectionResolve: path => enabled ? rig.host.connectionFetchResolve(path) : undefined}
+    })
+    const call = async (method, path, data, status = 200) => {
+      const response = await fetch(rig.base + '/v1/memory' + path, {method, headers: {authorization: 'Bearer ' + token, 'content-type':'application/json'}, body: JSON.stringify(data)})
+      const body = await response.json()
+      if (status) assert.equal(response.status, status, JSON.stringify(body))
+      return {status:response.status, ...body}
+    }
+    const global = (await call('POST','',{scope:'user',content:'普通个人记忆合成落款'},201)).memory
+    const normal = await call('PATCH','/'+global.id,{content:'普通记忆更新',expectedRevision:global.revision})
+    assert.equal(normal.memory.content,'普通记忆更新')
+    console.log('ordinary memory through HTTP PASS')
+    const createCase = async title => (await api('/workbench/save', {title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''}, 'cases')).case.id
+    const a = await createCase('甲案'), b = await createCase('乙案')
+    const createDoc = async case_id => (await api('/documents/create',{case_id,title:'合成文书',content:'合成正文'},'docs')).document
+    const doc = await createDoc(a), other = await createDoc(b)
+    assert.equal(doc.case_id,a)
+    const draft = async (d, extra={}) => api('/documents/drafting',{
+      documentId:d.id,revision:d.revision,instructions:'整理合成条款',model:'synthetic',confirmed:true,...extra
+    },'docs')
+    const anchor = {taskType:'documentGenerate', scope:'project', project:a, confirmed:true, expectedRevision:0}
+    const list = async (project=a, includeInactive=false) => (await call('GET','/task-preferences?' +
+      new URLSearchParams({taskType:'documentGenerate',scope:'project',project,includeInactive:includeInactive?'1':'0'}))).memories
+    const create = (content, rest={}) => call('POST','',{...anchor,content,...rest},0)
+    assert.equal((await create('未核准',{confirmed:undefined})).status,400)
+    assert.equal((await request('/records',{...anchor,content:'待审',state:'pending'})).status,400)
+    assert.equal((await request('/documents/drafting',{documentId:doc.id,revision:doc.revision,instructions:'未确认',model:'synthetic'},'docs')).status,400)
+    const race = await Promise.all(['甲案仿宋','甲案楷体'].map(value => create(value)))
+    assert.deepEqual(race.map(r=>r.status).sort(),[201,409])
+    assert.equal(race.find(r=>r.status===409).code,'memory_revision_conflict')
+    const first = race.find(r=>r.status===201).memory
+    assert.equal(first.revision,1)
+    const path = '/'+encodeURIComponent(first.id)
+    const patch = (expectedRevision, body, status=200) => call('PATCH',path,{taskType:anchor.taskType,confirmed:true,expectedRevision,...body},status)
+    await patch(0,{content:'旧稿'},409)
+    await call('DELETE',path+'?expectedRevision=0',undefined,409)
+    await patch(1,{project:b,content:'跨案覆盖'},400)
+    assert.equal((await create('其他任务',{taskType:'chat'})).status,400)
+    assert.equal((await create('自动捕获',{captureSource:'automatic'})).status,400)
+    assert.equal((await create('乙案专用',{project:b})).status,201)
+    const revised = (await patch(1,{content:'甲案限定样式'})).memory
+    assert.equal(revised.revision,2)
+    assert.deepEqual((await list()).map(r=>r.content),['甲案限定样式'])
+    const aDraft = (await draft(doc,{taskType:'chat',caseId:b,project:b})).text
+    assert.match(aDraft,/甲案限定样式/)
+    assert.doesNotMatch(aDraft,/乙案专用/)
+    const bDraft = (await draft(other)).text
+    assert.match(bDraft,/乙案专用/)
+    assert.doesNotMatch(bDraft,/甲案限定样式/)
+    assert.equal((await request('/documents/drafting',{documentId:doc.id,revision:doc.revision+1,instructions:'合成'},'docs')).status,409)
+    await call('GET','/task-preferences?taskType=chat&scope=user',undefined,400)
+    const ordinary = await call('GET','?include_deleted=true')
+    assert.ok(ordinary.memories.some(m=>m.id===global.id))
+    assert.ok(ordinary.memories.every(m=>!m.taskType))
+    for (const taskType of ['chat','review','documentGenerate']) {
+      const turn=await api('/turn/resolve',{threadId:'synthetic-w86',turnId:'turn-'+taskType,taskType,prompt:'甲案限定样式 乙案专用'})
+      assert.ok(turn.memories.every(m=>!m.taskType))
+      assert.doesNotMatch(turn.injectionText,/甲案限定样式|乙案专用/)
+    }
+    console.log('concurrent create, stale update/delete, authorized case and normal recall separation PASS')
+    await call('DELETE','/'+global.id+'?expectedRevision='+normal.memory.revision)
+    assert.ok((await call('GET','?include_deleted=true')).memories.some(m=>m.id===global.id && m.deletedAt))
+    assert.deepEqual(await list(),[revised])
+    await patch(2,{disabled:true})
+    assert.deepEqual(await list(),[])
+    assert.match((await draft(doc)).text,/沿用当前文书格式/)
+    await patch(3,{disabled:false})
+    assert.match((await draft(doc)).text,/甲案限定样式/)
+    await call('DELETE',path+'?expectedRevision=4')
+    assert.deepEqual(await list(),[])
+    assert.equal((await list(a,true))[0].revision,5)
+    assert.equal((await create('不应复活')).status,409)
+    await patch(4,{content:'旧稿复活'},409)
+    const candidate = (await api('/experience/candidates',{threadId:'draft-a',outputId:'draft-w86',outputRevision:0,taskType:anchor.taskType,content:'待审样式'})).candidate
+    assert.notEqual(candidate.status,'approved')
+    assert.doesNotMatch((await draft(doc)).text,/待审样式|甲案限定样式|乙案专用/)
+    const own=await call('POST','',{taskType:anchor.taskType,scope:'user',confirmed:true,expectedRevision:0,content:'个人默认样式'},201)
+    assert.match((await draft(doc)).text,/个人默认样式/)
+    assert.doesNotMatch((await draft(other)).text,/个人默认样式/)
+    assert.ok(own.memory.id!==first.id)
+    const expected = {data:process.env.JUSCITE_DATA_DIR,own:own.memory}
+    enabled=false
+    assert.equal((await create('不可保存')).status,503)
+    const fallback = await draft(doc)
+    assert.equal(fallback.unavailable,true)
+    assert.match(fallback.text,/沿用当前文书格式/)
+    assert.doesNotMatch(fallback.text,/个人默认样式/)
+    console.log('disable, delete, pending candidate, user fallback, plugin unavailable PASS')
+    await rig.close()
+    const { spawn } = await import('node:child_process')
+    const code = `
+      import assert from 'node:assert/strict'
+      import {join} from 'node:path'
+      import {absorbRig} from './probes/absorb-rig.mjs'
+      delete process.env.JUSCITE_PROBE_STAGE_ROOT
+      const rig = await absorbRig({plugins:[],domain:'memory'})
+      try {
+        const {data,own} = JSON.parse(process.env.DRAFT_CHECK)
+        process.env.JUSCITE_DATA_DIR = data
+        const [report] = await rig.host.mountPackage(join(rig.repo,'plugins/dsh-engine/memory'))
+        assert.equal(report.status,'started',JSON.stringify(report))
+        const page = await rig.api('/records?taskType=documentGenerate&scope=user')
+        assert.deepEqual(page.memories,[own])
+        console.log('independent restart content and revision PASS')
+      } finally { await rig.close() }
+    `
+    const exitCode = await new Promise((resolve,reject) => {
+      const child = spawn(process.execPath,['--input-type=module','--eval',code], {
+        cwd:rig.repo,env:{...process.env,DRAFT_CHECK:JSON.stringify(expected)},windowsHide:true,stdio:['ignore','inherit','inherit']
+      })
+      child.once('error',reject)
+      child.once('close',resolve)
+    })
+    assert.equal(exitCode,0)
+  } finally {
+    http?.close()
+    await rig.close()
+  }
+})

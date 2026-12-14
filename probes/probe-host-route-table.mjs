@@ -421,7 +421,7 @@ let recorded = [];
   }
 }
 const lines = recorded.map((e) => `${e.method} ${e.path}`);
-check('core/count', '133 R routes including personalisation settings', recorded.length === 133);
+check('core/count', '134 R routes including personalisation settings and task preferences', recorded.length === 134);
 const coreLines = lines.slice(0, 52);
 check('core/sha', `前 52 条有序行 sha256 == 基线 ${BASELINE_SHA256.slice(0, 12)}…（技能域搬迁 D2 四条 core 行退役后重锚，2026-11-25；此前 T08 review 三桩退役重锚 #103）`, shaOf(coreLines) === BASELINE_SHA256, `actual=${shaOf(coreLines)}`);
 {
@@ -651,10 +651,11 @@ const expectedAppend = [
   ...C3B_APPEND_TAIL, ...B5_M06_APPEND_TAIL, ...C3B2_APPEND_TAIL, ...B5_B4B_APPEND_TAIL,
   ...JC_APPEND_TAIL, ...C3C_APPEND_TAIL, ...C3C_REST_TAIL, ...B3_C3D_REST,
   ...B3_C3D_REST2, ...B5_M14_APPEND_TAIL, ...B5A_APPEND_TAIL,
+  'GET /v1/memory/task-preferences',
   ...B4_CLIENT_BUNDLES_APPEND_TAIL, ...B122_PLUGIN_API_APPEND_TAIL,
 ];
-check('core/append-tail', '存续追加段81条逐项逐位逐动词一致；四个脱敏段精确归零',
-  expectedAppend.length === 81 && lines.slice(52).length === expectedAppend.length
+check('core/append-tail', '存续追加段82条逐项逐位逐动词一致；四个脱敏段精确归零',
+  expectedAppend.length === 82 && lines.slice(52).length === expectedAppend.length
     && expectedAppend.every((line, index) => lines[52 + index] === line)
     && [C3B_APPEND_TAIL, B5_M06_APPEND_TAIL, C3B2_APPEND_TAIL, B5_B4B_APPEND_TAIL].every(rows => rows.length === 0),
   JSON.stringify(lines.slice(52)));

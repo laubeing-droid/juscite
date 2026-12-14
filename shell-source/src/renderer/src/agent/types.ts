@@ -534,7 +534,12 @@ export interface AgentProvider {
     category?: CoreMemoryRecordJson['category']
     state?: 'active' | 'disabled' | 'deleted'
   }): Promise<CoreMemoryRecordJson[]>
+  listDraftPreferences?(project?: string): Promise<CoreMemoryRecordJson[]>
+  listDraftCases?(): Promise<{ id: string; title: string }[]>
   createMemory?(input: {
+    taskType?: 'documentGenerate'
+    confirmed?: true
+    expectedRevision?: number
     content: string
     scope: CoreMemoryRecordJson['scope']
     category: CoreMemoryRecordJson['category']
@@ -547,6 +552,8 @@ export interface AgentProvider {
   updateMemory?(
     memoryId: string,
     patch: {
+      taskType?: 'documentGenerate'
+      confirmed?: true
       content?: string
       scope?: CoreMemoryRecordJson['scope']
       category?: CoreMemoryRecordJson['category']

@@ -169,6 +169,19 @@ function pluginMissing(): never {
   throw new RuntimeApiError('memory_plugin_unavailable', 'memory plugin not mounted (activity memory capability unavailable)', 503);
 }
 
+export async function listTaskPreferencesFace(forwarder: MemoryPluginForwarder | undefined, query: URLSearchParams) {
+  const params = new URLSearchParams({
+    taskType: query.get('taskType') ?? '',
+    scope: query.get('scope') ?? '',
+    project: query.get('project') ?? '',
+    includeInactive: query.get('includeInactive') === '1' ? '1' : '0',
+  });
+  const result = await requireForwarder(forwarder).forward('records?' + params, { method: 'GET' });
+  if (!result) throw pluginMissing();
+  if (result.status !== 200 || result.body?.ok !== true) memoryPluginError(result.status, result.body);
+  return { memories: result.body.memories as MemoryRecord[] };
+}
+
 export async function createMemoryFace(
   forwarder: MemoryPluginForwarder | undefined,
   _store: FileMemoryStore | undefined,

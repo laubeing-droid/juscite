@@ -154,6 +154,58 @@ export function createLegacyMemoryFace({ acquire, recallApproved, onRecordChange
       kvAt = impl;
     },
 
+    // 与 P15 编辑共用 personal home。在同一事件循环内同步比较、写入。
+    // 不落 trace，因此普通搜索、自动捕获、经验草稿及聊天快照都不能召回此键。
+    async listTaskPreferences(id, includeInactive) {
+      return withScope('personal', undefined, core => {
+        const record = kvAt.getMeta(core, 'juscite.' + id);
+        if (!record || (!includeInactive && (record.disabledAt || record.deletedAt || record.captureSource !== 'confirmed'))) return [];
+        return [record];
+      });
+    },
+
+    async saveTaskPreference(id, project, body) {
+      const { _override: action, expectedRevision, content, disabled } = body;
+      const invalid = message => { throw new MemoryScopeError('invalid_argument', message, 400); };
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) invalid('起草偏好须携带版本号');
+      const allowed = ['taskType', 'id', 'project', 'scope', 'category', 'content', 'expectedRevision', 'disabled',
+        'confirmed', 'captureSource', 'origin', 'tags', 'confidence', 'evidence', 'recallPolicy', '_override', 'purge'];
+      if (Object.keys(body).some(field => !allowed.includes(field)) ||
+          body.purge || (body.origin !== undefined && body.origin !== 'manual') ||
+          (body.captureSource !== undefined && body.captureSource !== 'manual') ||
+          (content !== undefined && body.confirmed !== true)) invalid('起草偏好仅允许手工确认');
+      if (disabled !== undefined && typeof disabled !== 'boolean') invalid('停用状态无效');
+      if (content !== undefined) {
+        if (typeof content !== 'string' || !content.trim() || content.length > 1000) invalid('请填写 1 至 1000 字的格式与风格约定');
+        assertMemoryContentHasNoSecrets(content);
+        const policy = assessMemoryCapture({ content, captureSource: 'manual', category: 'preference', confidence: 1 });
+        if (policy.status !== 'allow') invalid(policy.reason);
+      }
+      return withScope('personal', undefined, core => {
+        const key = 'juscite.' + id;
+        const previous = kvAt.getMeta(core, key);
+        if ((previous?.revision ?? 0) !== expectedRevision || Boolean(previous) !== Boolean(action)) {
+          throw new MemoryRevisionConflictError('起草偏好版本冲突，请重读后再确认');
+        }
+        if (action === 'DELETE' && previous.deletedAt) throw new MemoryRevisionConflictError('起草偏好已删除');
+        if (action !== 'DELETE' && content === undefined && (!previous || previous.deletedAt || disabled === undefined)) {
+          invalid('请重新填写并确认起草偏好');
+        }
+        const now = new Date().toISOString();
+        const record = {
+          id, taskType: 'documentGenerate', scope: project ? 'project' : 'user', project: project || undefined,
+          category: 'preference', recallPolicy: 'relevant', captureSource: 'confirmed', origin: 'manual',
+          tags: [], evidence: [], confidence: 1, revision: expectedRevision + 1,
+          createdAt: previous?.createdAt ?? now, updatedAt: now,
+          content: action === 'DELETE' ? '' : (content?.trim() ?? previous.content),
+          deletedAt: action === 'DELETE' ? now : undefined,
+          disabledAt: action !== 'DELETE' && (disabled ?? previous?.disabledAt) ? now : undefined,
+        };
+        kvAt.setMeta(core, key, record);
+        return record;
+      });
+    },
+
     /**
      * 管理查询：{query,total,memories}。includeInactive=false（默认）时模型 read
      * 即使请求 include_deleted 也只返回 active 项。

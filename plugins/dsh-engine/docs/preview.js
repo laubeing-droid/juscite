@@ -40,7 +40,7 @@ const SUMMARY_NOTE = 'AI 生成·非事实认定：摘要由模型生成，不�
  * docx 附件走现 documentSkillExecute word-to-markdown 派生链（本次临时件
  * finally 清理，原件零触碰）；其他附件 utf8 有界读。回 { text, format }。
  */
-async function extractDocumentText({ document, docs, signal }) {
+export async function extractDocumentText({ document, docs, signal }) {
   signal.throwIfAborted()
   const content = String(document.content ?? '')
   if (content.trim() !== '') return { text: content, format: 'text' }
