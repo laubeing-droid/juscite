@@ -132,17 +132,24 @@ def deliver(svg_path, m, base=None, formats=None, style=None):
         engine = _v1render.svg_to_png(svg_path, png)
         out.append(("PNG", png, f"位图预览与归档（{engine}）"))
       except Exception as exc:
-        out.append(("PNG", "", f"未生成：{str(exc).splitlines()[0][:60]}"))
+        out.append(("PNG", "", f"未生成：{(str(exc) or type(exc).__name__).splitlines()[0][:60]}"))
 
     # pptx / vsdx 读的是**摘掉背景矩形**的那一份（见 _svg_for_export）。
-    _src, _tmp = _svg_for_export(svg_path)
+    try:
+        _src, _tmp = _svg_for_export(svg_path)
+    except Exception as exc:
+        for fmt in ("pptx", "vsdx"):
+            if fmt in want:
+                out.append((fmt.upper(), "", "未生成：" + type(exc).__name__))
+                want.remove(fmt)
+        _tmp = None
     if "pptx" in want:
       try:
         import export_pptx
         p, n = export_pptx.export(_src, base + ".pptx")
         out.append(("PPTX", p, f"{n} 个原生 PowerPoint 对象，逐个可改"))
       except Exception as exc:
-        out.append(("PPTX", "", f"未生成：{str(exc).splitlines()[0][:60]}"))
+        out.append(("PPTX", "", f"未生成：{(str(exc) or type(exc).__name__).splitlines()[0][:60]}"))
 
     if "vsdx" in want:
       try:
@@ -150,7 +157,7 @@ def deliver(svg_path, m, base=None, formats=None, style=None):
         p, n = export_vsdx.export(_src, base + ".vsdx")
         out.append(("VSDX", p, f"{n} 个形状，ProcessOn / Visio / WPS 可打开编辑"))
       except Exception as exc:
-        out.append(("VSDX", "", f"未生成：{str(exc).splitlines()[0][:60]}"))
+        out.append(("VSDX", "", f"未生成：{(str(exc) or type(exc).__name__).splitlines()[0][:60]}"))
 
     if "drawio" not in want:
         if _tmp and os.path.exists(_tmp):
@@ -173,9 +180,9 @@ def deliver(svg_path, m, base=None, formats=None, style=None):
             open(p2, "w", encoding="utf-8").write(export_drawio.embed_in_svg(svg, mx))
             out.append(("drawio.svg", p2, "正常 SVG，同时内嵌可编辑模型"))
         except Exception as exc:
-            out.append(("drawio.svg", "", f"未生成：{str(exc).splitlines()[0][:60]}"))
+            out.append(("drawio.svg", "", f"未生成：{(str(exc) or type(exc).__name__).splitlines()[0][:60]}"))
     except Exception as exc:
-        out.append(("drawio", "", f"未生成：{str(exc).splitlines()[0][:60]}"))
+        out.append(("drawio", "", f"未生成：{(str(exc) or type(exc).__name__).splitlines()[0][:60]}"))
 
     if _tmp and os.path.exists(_tmp):
         os.unlink(_tmp)          # 临时文件不留在交付目录里
@@ -205,3 +212,34 @@ if __name__ == "__main__":
     for fmt, path, note in deliver(sys.argv[1],
                                    json.load(open(sys.argv[2], encoding="utf-8-sig"))):
         print(f"  {fmt:<11}{path or '（无）':<40}{note}")
+
+def local_formats(m):
+    """Only in-process conversions. The host canvas handles PNG without PATH discovery."""
+    from pathlib import Path
+    import zipfile
+    import xml.etree.ElementTree as ET
+    result = []
+    for fmt in ("SVG", "PNG", "PPTX", "VSDX", "drawio"):
+        if fmt == "PNG":
+            result.append({"format": fmt, "status": "pending"})
+            continue
+        try:
+            rows = deliver("timeline.svg", m, base=".staged", formats=[fmt.lower()])
+            _, path, note = next(row for row in rows if row[0] == fmt)
+            if not path:
+                raise ValueError(note)
+            if fmt in ("PPTX", "VSDX"):
+                with zipfile.ZipFile(path) as doc:
+                    part = "ppt/slides/slide1.xml" if fmt == "PPTX" else "visio/pages/page1.xml"
+                    if doc.testzip() or not any(el.tag.split("}")[-1] in ("sp", "Shape") for el in ET.fromstring(doc.read(part)).iter()):
+                        raise ValueError("no_native_objects")
+            else:
+                ET.parse(path)
+            name = "timeline." + fmt.lower()
+            if path != name:
+                Path(path).replace(name)
+            result.append({"format": fmt, "file": name, "status": "ready", "note": note,
+                           "layout_reflowed": fmt == "drawio"})
+        except Exception as exc:
+            result.append({"format": fmt, "status": "failed", "note": "format_unavailable: " + type(exc).__name__})
+    return result

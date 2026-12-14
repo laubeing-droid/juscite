@@ -44,14 +44,24 @@ def paginate(m, outdir, prefix="page"):
     lanes, axis_x = box["lanes"], box["axis_x"]
 
     # ---- cut points: walk the cards, close a page before one would straddle
-    body = PAGE_H - HEAD_H_MIN - FOOT_H
-    pages, cur, top = [], [], ys[0] - hmax / 2
+    def page_body(page_no):
+        title = m["title_text"] + ("（接上页）" if page_no > 1 else "")
+        fs, lines, zone = paper.title_fit(title, V.W - 48, text_w, wrap)
+        if any(text_w(line, fs) > V.W - 48 for line in lines):
+            raise ValueError("title_capacity_exceeded: 标题单词过长")
+        return PAGE_H - max(HEAD_H_MIN, zone + LABEL_GAP + 30) - FOOT_H - 31
+
+    body = page_body(1)
+    pages, cur, top = [], [], ys[0] - V._h(evs[0], box["cw"]) / 2
     for i, y in enumerate(ys):
         h = V._h(evs[i], box["cw"])
         if cur and (y + h / 2) - top > body:
             pages.append((cur, top))
             top = y - h / 2
+            body = page_body(len(pages) + 1)
             cur = []
+        if h > body:
+            raise ValueError("card_exceeds_page: " + str(evs[i]["id"]))
         cur.append(i)
     if cur:
         pages.append((cur, top))
@@ -84,7 +94,7 @@ def paginate(m, outdir, prefix="page"):
             k = box["k"]
             side_w = k * box["cw"] + (k - 1) * V.COL_GAP
             for lab, x in ((lanes[0]["label_text"], axis_x - V.AXIS_GAP - side_w / 2),
-                           (lanes[1]["label_text"], axis_x + V.AXIS_GAP + side_w / 2)):
+                           (lanes[1]["label_text"] if len(lanes)>1 else "", axis_x + V.AXIS_GAP + side_w / 2)):
                 S.append(f'<text x="{x:.1f}" y="{_label_y}" font-size="{FS["subtitle"]}" '
                          f'font-weight="600" fill="{C["ink2"]}" text-anchor="middle">'
                          f'{esc(lab)}</text>')
@@ -109,6 +119,8 @@ def paginate(m, outdir, prefix="page"):
             emph = ev.get("emphasis")
             soft = ev.get("time", {}).get("certainty", "exact") != "exact"
             t = py[n] - h / 2
+            if t + h > PAGE_H - FOOT_H or t < _label_y + 20:
+                raise ValueError("page_geometry_invalid: " + str(ev["id"]))
             if emph:
                 S.append(f'<rect x="{x:.1f}" y="{t:.1f}" width="{box["cw"]:.1f}" '
                          f'height="{h}" rx="{V.RX}" fill="{C["red"]}"/>')
@@ -148,7 +160,10 @@ def paginate(m, outdir, prefix="page"):
         # 分页是独立于入口的另一条路径，而白边原来只接在入口上，于是三页产物全是
         # 700px 宽而不是整幅的 784px —— 律师把分页图粘进 Word，得到的是没有白边、
         # 长宽比也不贴纸的一叠图。凡是交付物都要过同一道裱框，这一条不能有例外。
-        open(f, "w", encoding="utf-8").write(paper.frame("\n".join(S), landscape=False))
+        tmp = f + ".tmp"
+        with open(tmp, "x", encoding="utf-8") as dst:
+            dst.write(paper.frame("\n".join(S), landscape=False))
+        os.replace(tmp, f)
         files.append(f)
     return files, len(pages)
 

@@ -914,3 +914,237 @@ print("MATH PASS")
     }
   }
 })
+
+section('P09-W52','时间轴落档、分页、五列索引与五格式',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {writeFileSync,readFileSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const env={JUSCITE_SKILL_ROOTS:process.env.JUSCITE_SKILL_ROOTS,JUSCITE_VIZ_DIR:process.env.JUSCITE_VIZ_DIR}
+  delete process.env.JUSCITE_VIZ_DIR
+  let access=true
+  const rig=await absorbRig({plugins:['viz'],domain:'viz',extra:async(req,res,url)=>{
+    const answer=url.pathname.endsWith('/access/authorize')?{ok:true,authenticated:true,localOwner:true,principalId:'fixture'}:
+      url.pathname.endsWith('/access/check')?{caseId:'fixture',allowed:access}:
+      url.pathname==='/v1/runtime/info'?{sandboxMode:'danger-full-access'}:
+      url.pathname.startsWith('/v1/threads/')?{workspace:rig.root,caseId:'fixture',id:url.pathname.split('/').at(-1)}:null
+    if(!answer)return false
+    res.end(JSON.stringify(answer));return true
+  }})
+  try{
+    const repo=process.env.JUSCITE_BUILD_REPO||rig.repo,skills=join(repo,'packaging/assets-src/skills')
+    process.env.JUSCITE_SKILL_ROOTS=skills
+    const threadId='test-01'
+    const send=workbench=>rig.api('/viz/start',{threadId,confirmed:true,workbench})
+    const query=id=>'?threadId='+threadId+'&runId='+id
+    const bytes=async(id,name)=>Buffer.from((await rig.api('/viz/artifact'+query(id)+'&encoding=base64&name='+name)).contentBase64,'base64')
+    async function wait({runId}){
+      for(let i=0;i<500;i++){
+        const job=await rig.api('/viz/status'+query(runId))
+        if(job.status!=='running'){
+          assert.equal(job.status,'done',JSON.stringify({...job,result:null}))
+          return job
+        }
+        await new Promise(r=>setTimeout(r,80))
+      }
+      throw Error('archive_timeout')
+    }
+    function sample(n){
+      const events=[],sources=[]
+      for(let i=0;i<n;i++){
+        const title='签订合同'+i,sid='s'+i
+        events.push({id:'e'+i,title,src_sids:[sid],factualState:'occurred'})
+        sources.push({sid,quote:title+'  约定「甲  乙」未支付。',document:'合成材料',locator:'第'+(i+1)+'页',occurrence:2})
+      }
+      return {title:'合成事实',events,spans:[],sources}
+    }
+    async function confirm(map){
+      const plan=await wait(await send({action:'plan',map}))
+      assert.equal(plan.result.status,'planned')
+      const job=await wait(await send({action:'render',map,planId:plan.runId}))
+      await send({action:'ack',map,id:job.runId,checks:job.result.review.map(r=>r.id)})
+      return {action:'archive',id:job.runId,map,output:'export'}
+    }
+    const assertFive=job=>{
+      assert.equal(job.result.status,'archived',JSON.stringify(job.result))
+      assert.deepEqual(job.result.formats.filter(r=>r.status==='ready').map(r=>r.format),['SVG','PNG','PPTX','VSDX','drawio'])
+      assert.equal(job.result.formats.at(-1).layout_reflowed,true)
+      assert.equal(job.result.trace.word,'ready')
+      assert.match(job.result.screening,/不能证明 PNG/)
+    }
+    const common=sample(12),literal=' 「间隔  A B」 “原话”  计算，重复句。重复句。 '.repeat(40)
+    common.sources[0].quote+=literal
+    common.sources.push({sid:'image',document:'合成截图',medium:'image',locator:'第42页',quote:'图片  摘录'})
+    common.events[0].src_sids.push('image')
+    const base=await confirm(common)
+    const save=async(job)=>{
+      for(const name of job.files)writeFileSync(join(rig.root,name),await bytes(job.runId,name))
+    }
+    const request={...base,layout:'figure'}
+    const lock=await send(request)
+    const racing=await rig.request('/viz/start',{threadId,confirmed:true,workbench:request})
+    assert.equal(racing.status,409)
+    assert.match(racing.body.message,/workbench_busy/)
+    const job=await wait(lock)
+    assertFive(job)
+    await save(job)
+    assert.ok(readFileSync(join(rig.root,'trace.md'),'utf8').includes(literal))
+    const before=await bytes(job.runId,'timeline.svg')
+    await rig.reopen()
+    assert.deepEqual((await send({action:'open'})).record.result,job.result)
+    assert.deepEqual(await bytes(job.runId,'timeline.svg'),before)
+    access=false
+    assert.equal((await rig.request('/viz/artifact'+query(job.runId)+'&name=trace.docx&encoding=base64')).status,403)
+    access=true
+    const cancelled=await send(request)
+    const stopped=await rig.api('/viz/cancel',{threadId,...cancelled})
+    assert.equal(stopped.status,'cancelled')
+    assert.deepEqual(stopped.files,[])
+    assert.equal(stopped.cleanupError,undefined)
+    assert.deepEqual(await bytes(job.runId,'timeline.svg'),before)
+    const {prepare,execute}=await import('../plugins/dsh-engine/viz/upstream/viz/run.js')
+    const timed=prepare({skill:'viz-timeline-master',args:['workbench']},rig.root,crypto.randomUUID())
+    const rec={started:Date.now(),stdoutTail:'',stderrTail:''}
+    writeFileSync(join(timed.cwd,'input.json'),JSON.stringify(request))
+    await execute({...timed,timeout:0.001},rec,new AbortController())
+    assert.equal(rec.error,'viz_timeout')
+    console.log('archive export, resume, concurrent lock, timeout and cancel PASS')
+    for(const layout of ['dated_v2','spans_v2','vcolumns']){
+      const page=await wait(await send({...base,layout,output:'pages'}))
+      assert.equal(page.result.layout,layout)
+      assert.equal(page.result.order.length,12)
+      assert.ok(page.files.includes('timeline.svg'))
+      assert.equal(page.result.sourceId,base.id)
+    }
+    const sixty=sample(60)
+    sixty.title='合成案件事实与材料日期索引'.repeat(3)
+    const tall=await wait(await send({...await confirm(sixty),layout:'vcolumns',output:'pages'}))
+    assert.ok(tall.result.pages.length>1,JSON.stringify(tall.result))
+    assert.equal(tall.result.pages.length,tall.files.filter(f=>f.startsWith('page-')).length)
+    assert.deepEqual(tall.result.pages.flatMap(p=>p.ids),sixty.events.map(e=>e.id))
+    for(const page of tall.result.pages){
+      const svg=await bytes(tall.runId,page.file)
+      writeFileSync(join(rig.root,page.file),svg)
+    }
+    console.log('A4 pages',tall.result.pages.length)
+    const exact=sample(2)
+    exact.events[0].date='2026-01-21';exact.events[1].date='2026-01-01'
+    const invalid=await send({action:'plan',map:exact})
+    await assert.rejects(wait(invalid),/map_invalid/)
+    exact.events.reverse()
+    const dated=await wait(await send({...await confirm(exact),layout:'dated_v2'}))
+    assertFive(dated)
+    assert.equal(dated.result.plan.kind,'日期型')
+    assert.deepEqual(dated.result.order,['e1','e0'])
+    assert.match((await bytes(dated.runId,'trace.md')).toString(),/1 \| 签订合同1/)
+    const spans=sample(2)
+    spans.spans=spans.events.map((e,i)=>({...e,start:'2025-01-01',end:'2025-02-01',endConvention:i?'exclusive':'inclusive'}))
+    spans.events=[]
+    const bars=await wait(await send({...await confirm(spans),layout:'spans_v2'}))
+    assertFive(bars)
+    assert.equal(bars.result.plan.kind,'期间型')
+    assert.ok((await bytes(bars.runId,'trace.md')).toString().includes('s1'))
+    const blocked=sample(2)
+    blocked.sources[0].quote+='姓名：赵测试，13800000000，虚构示范科技有限公司，110101199901019999'
+    const draft=await wait(await send({...await confirm(blocked),layout:'figure'}))
+    assert.deepEqual(draft.files,[])
+    assert.ok(draft.result.formats.length===5&&draft.result.formats.every(r=>r.status==='draft'))
+    assert.ok(draft.result.alerts.length>=4,JSON.stringify(draft.result.alerts))
+    console.log('period, source order, sensitive input PASS')
+    const python=join(repo,'packaging/assets-src/office-runtime/python/python.exe')
+    const inspect=spawnSync(python,['-I','-B','-X','utf8','-c',String.raw`
+import sys, re, os, json, zipfile
+from pathlib import Path
+from unittest.mock import patch
+from xml.etree import ElementTree as E
+def local(event, args):
+    if event.startswith("socket.") and event!="socket.__new__" or event=="subprocess.Popen":
+        raise PermissionError("offline fixture")
+sys.addaudithook(local)
+root=Path(sys.argv[1])
+sys.path[:0]=[str(root/"scripts"),str(root/"tests")]
+import workbench, archive_timeline as arc, paginate, export_formats, check_anonymised
+from PIL import Image
+from docx import Document
+doc=Document("trace.docx")
+table=doc.tables[0]
+assert len(table.columns)==5 and len(table.rows)==14
+assert [cell.text for cell in table.rows[0].cells]==list(arc.HEADER)
+assert 'tblHeader' in table.rows[0]._tr.xml and 'tblBorders' in table._tbl.xml and 'PAGE' in doc.sections[0].footer._element.xml
+quote=table.cell(1,4).text
+assert quote.startswith("签订合同0  约定「甲  乙」") and quote.count("“原话”")==40 and quote.endswith(" ")
+md=Path("trace.md").read_text("utf8")
+assert quote in md and "第2处" in table.cell(1,3).text and "第42页" in table.cell(2,3).text
+assert "图片" in table.cell(2,3).text and table.cell(1,0).text==table.cell(2,0).text=="1"
+assert len(doc.tables[1].rows)==13 and "未上图原文" in md
+for kind,part,node in [("pptx","ppt/slides/slide1.xml","sp"),("vsdx","visio/pages/page1.xml","Shape")]:
+    with zipfile.ZipFile("timeline."+kind) as z:
+        xml=z.read(part)
+        assert sum(e.tag.split("}")[-1]==node for e in E.fromstring(xml).iter())>=12
+        assert "签订合同" in xml.decode()
+assert E.parse("timeline.drawio").getroot().tag=="mxfile"
+svg=E.parse("timeline.svg").getroot()
+with Image.open("timeline.png") as image:
+    image.load()
+    assert image.width>=int(float(svg.get('width'))) and image.height>=int(float(svg.get('height')))
+    assert len(image.convert('RGB').getcolors(65536))>10
+    assert min(image.convert('L').crop((0,0,image.width,70)).getextrema())<150
+print("openable, native shapes, raw quote, repeated headers, pixel coverage PASS")
+ids=[]
+for file in sorted(Path().glob('page-*.svg')):
+    tree=E.parse(file).getroot()
+    assert float(tree.get('width'))==784 and float(tree.get('height'))==1154
+    visible=''.join(''.join(tree.itertext()).split())
+    assert "合成案件事实与材料日期索引"*3+('' if file.name=='page-1.svg' else '（接上页）') in visible
+    rects=[]
+    for el in tree.iter():
+        if el.get("data-role")=="node":ids.append(el.get("data-id"))
+        if el.get("rx"):
+            x,y,w,h=(float(el.get(s)) for s in ("x","y","width","height"))
+            assert x>=0 and x+w<=700 and y>100 and y+h<=paginate.PAGE_H-paginate.FOOT_H
+            assert all(x>=a+c or a>=x+w or y>=b+d or b>=y+h for a,b,c,d in rects)
+            rects.append((x,y,w,h))
+        if el.text and '签订合同' in el.text: assert float(el.get('font-size'))==paginate.V.FS_BODY
+    assert len(rects)==sum(e.get('data-role')=='node' for e in tree.iter())
+assert ids==['e'+str(i) for i in range(60)]
+doc_ids=set(re.findall(r'\|\s*([DPCM]\d+)\s*\|',(root/'references/layout-constraints.md').read_text('utf8')))
+code_ids=set(re.findall(r'#\s*\[([DPCM]\d+)\]', '\n'.join(f.read_text('utf8') for f in (root/'scripts').glob('*.py'))))
+def gaps(a,b):return (a-b-{'C1','C2','C3','C4','P15'},b-a)
+assert len(doc_ids)>=60 and gaps(doc_ids,code_ids)==(set(),set())
+assert gaps(doc_ids|{'D999'},code_ids|{'P999'})==({'D999'},{'P999'})
+print("A4 geometry and constraints PASS",len(doc_ids))
+def model(count):
+    return {'title_text':'合成图','layout':'numbered_point_timeline','lanes':[],'events':[{'id':'e'+str(i),'head':'签订合同','time':{'date':'2026/01/01','date_text':'2026/01/01','certainty':'exact'}} for i in range(count)]}
+m=model(2)
+with patch.dict(sys.modules,{'export_vsdx':None}):
+    statuses=export_formats.local_formats(m)
+    assert [r['format'] for r in statuses if r['status']=='failed']==['VSDX'],statuses
+with patch.dict(sys.modules,{'docx':None}):
+    r=arc.build_trace({'title':'测试','trace':[{'id':'i','head':'确认','sources':[{'sid':'s','medium':'text','document':'文书','locator':'第一页','quote':' 确认「确认」 '}],'omitted':[]}]},['i'])
+    assert r['word']=='failed' and ' 确认「确认」 ' in Path('trace.md').read_text('utf8')
+warnings=[]
+assert arc.draw(model(60),'dated_v2',warnings)[:2]==('编号型','纵向')
+assert len(warnings)>=2,warnings
+before=Path('timeline.svg').read_bytes()
+with patch.object(paginate,'PAGE_H',180):
+    try:paginate.paginate(model(2),'.')
+    except ValueError as error:assert 'card_exceeds_page' in str(error),error
+    else:raise AssertionError('unsafe cut')
+assert Path('timeline.svg').read_bytes()==before
+fixtures=Path('synthetic');fixtures.mkdir()
+(fixtures/'sample.md').write_text('13800000000 虚构示范科技有限公司 110101199901019999',encoding='utf8')
+alerts={row[1] for row in check_anonymised.scan(str(fixtures))}
+assert {'手机号码','非占位符机构名','公民身份号码'}<=alerts,alerts
+assert not check_anonymised._entity_hits("甲公司，丁建设有限公司")
+for entity in ("虚构示范科技有限公司","虚构示范科技股份有限公司","虚构示范科技有限责任公司"):
+    assert check_anonymised._entity_hits("！"+entity)==[entity],entity
+print("dependency degradation, dense fallback, long master, fixture privacy PASS")
+`,join(skills,'viz-timeline-master')],{cwd:rig.root,encoding:'utf8',windowsHide:true,timeout:45000,env:{...process.env,TEMP:rig.root,TMP:rig.root}})
+    console.log(inspect.stdout)
+    assert.equal(inspect.status,0,inspect.stderr)
+  }finally{
+    await rig.close()
+    for(const [k,v] of Object.entries(env))if(v===undefined)delete process.env[k];else process.env[k]=v
+  }
+})

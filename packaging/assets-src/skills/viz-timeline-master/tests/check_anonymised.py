@@ -114,6 +114,8 @@ def _entity_hits(text):
                 break
         # Nothing Chinese in front of the tail means there is no name here: a
         # bare 公司 or a 甲<公司>&乙 escaping fixture is a common noun.
+        if m.group(0).endswith("公司"):
+            window = re.sub(r"(?:股份有限|有限责任|股份|有限)$", "", window)
         if not window:
             continue
         if any(ch in PLACEHOLDER for ch in window):

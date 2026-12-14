@@ -9,6 +9,7 @@ export function NlvTimelineSection({api,threadId}){
   const [engine,choose]=useState('auto'),[path,setPath]=useState(''),[text,edit]=useState(pretty(blank))
   const [planId,plan]=useState(''),[record,show]=useState(null),[previous,remember]=useState(''),[preview,view]=useState('')
   const [agreed,agree]=useState(false),[checks,check]=useState([])
+  const [layout,selectLayout]=useState('figure')
   const running=record?.status==='running',result=record?.result
   const review=result?.review??[],locked=running||busy
   function reset(clearPlan=true){
@@ -30,9 +31,20 @@ export function NlvTimelineSection({api,threadId}){
     const {runId}=await submit({action,engine,...source(),planId})
     reset(action==='plan');show({runId,status:'running'})
   }
+  async function archive(output){
+    const {runId}=await submit({action:'archive',id:result.sourceId||record.runId,engine,...source(),layout,output})
+    reset();show({runId,status:'running'})
+  }
+  async function download(name){
+    const data=await api('viz/artifact'+query(record.runId)+'&encoding=base64&name='+encodeURIComponent(name))
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64),c=>c.charCodeAt(0))]))
+    const link=document.createElement('a');link.download=name;link.href=url;link.click()
+    setTimeout(()=>URL.revokeObjectURL(url),1500)
+  }
   async function reopen(id){
     const entry=await submit({action:'open',id})
     reset();choose(entry.engine);edit(pretty(entry.map));setPath(entry.path||'')
+    if(entry.record.result.layout)selectLayout(entry.record.result.layout)
     show(entry.record);remember(entry.previous)
     if(['planned','redo'].includes(entry.record.result.status))plan(entry.record.runId)
     if(entry.record.files.includes('timeline.svg'))view(await svg(entry.record.runId))
@@ -88,8 +100,32 @@ export function NlvTimelineSection({api,threadId}){
       {record&&<section><strong role="status">{record.status} · {record.stages?.join(' → ')}</strong>
         {result&&<><p>{result.plan.kind} · {result.plan.form} {result.plan.cols?'每侧 '+result.plan.cols+' 列':''} {result.plan.estimatedPages?'估计 '+result.plan.estimatedPages+' 页，实际交付为连续 SVG':''}</p>
           {result.warnings?.filter(warning=>result.status!=='delivered'||!warning.startsWith('checkpoint 未全部确认')).map((warning,i)=><p key={i}>{warning}</p>)}
-          <ul>{Object.entries(result.capacities).map(([id,row])=><li key={id}>{id} · 最多 {row.cap} 字</li>)}</ul>
-          {result.redo.map(row=><p key={row.id} role="alert">{row.id} 已写 {row.length} 字，容量 {row.cap} 字。{row.reason}</p>)}</>}
+          <ul>{Object.entries(result.capacities||{}).map(([id,row])=><li key={id}>{id} · 最多 {row.cap} 字</li>)}</ul>
+          {result.redo?.map(row=><p key={row.id} role="alert">{row.id} 已写 {row.length} 字，容量 {row.cap} 字。{row.reason}</p>)}</>}
+        {(result?.status==='delivered'||result?.sourceId)&&<fieldset disabled={locked}>
+          <legend>落档与溯源</legend>
+          <label>排版起始档<select value={layout} onChange={e=>selectLayout(e.target.value)}>
+            <option value="figure">自动阶梯 · figure</option><option value="dated_v2">精确时点 · dated_v2</option>
+            <option value="spans_v2">期间比例 · spans_v2</option><option value="vcolumns">纵向分页 · vcolumns</option>
+          </select></label>
+          <p>沿用已逐项核对的输入。日期比例无法容纳时回到编号型，含期间时保留期间图。</p>
+          <button onClick={()=>run(()=>archive('pages'))}>分页出图</button>
+          <button onClick={()=>run(()=>archive('export'))}>五格式导出</button>
+          {result.sourceId&&<>
+            <p>本次起始档 {result.layout} · 实际 {result.plan.kind} {result.plan.form} · 成页 {result.pages.length} 页</p>
+            <p>{result.screening}</p>
+            {result.blocked?<p role="alert">草稿 · 停止交付。{result.alerts.join('、')}。请在工作区制作脱敏副本，复核后重新排版。</p>:<>
+              {result.status==='partial'&&<p role="alert">部分交付，未生成项见下表和警告。</p>}
+              <button onClick={()=>run(()=>download('timeline.svg'))}>连续 SVG</button>
+              {result.pages.map((page,i)=><button key={page.file} onClick={()=>run(()=>download(page.file))}>A4 第 {i+1} 页</button>)}
+              <button onClick={()=>run(()=>download('trace.md'))}>溯源 Markdown</button>
+              {result.trace.word==='ready'?<button onClick={()=>run(()=>download('trace.docx'))}>溯源索引三线表</button>:<p>Word 未生成，可下载同内容 Markdown。{result.trace.reason}</p>}
+            </>}
+            {result.formats.map(row=><p key={row.format}>{row.format} · {row.status==='ready'?'已生成':row.status==='draft'?'草稿':'生成失败'} · {row.note}
+              {row.layout_reflowed?' · 重新排版，非同版存储':''}
+              {row.file&&<button onClick={()=>run(()=>download(row.file))}>下载 {row.format}</button>}</p>)}
+          </>}
+        </fieldset>}
         {preview&&<img src={preview} style={{width:'100%'}} alt="当前时间轴"/>}
         {review.length>0&&<fieldset disabled={busy}><legend>交付前逐项核对未上图内容</legend>
           <p>图中仅展示所选事项及摘录，请结合原始材料核实。</p>

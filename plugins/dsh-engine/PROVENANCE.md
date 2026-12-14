@@ -4054,3 +4054,7 @@ docassemble 1.10.18，Jonathan Pyle，MIT。根许可原文同 cases/upstream/do
 ## P12-W24 · 2026-12-14
 
 A0781、A1160 取自viz new-litigation-visualization 3.1.0（https://github.com/MiaoQichuan/new-litigation-visualization，AGPL-3.0-only）。沿 PREP-02 已收录的 viz-timeline-master、viz-legal-chart-master 原件作局部修改，见两目录 SOURCE.md 与 LICENSE.txt。复用已有 viz 任务、工作台与审批，新增自打印及场景面板、按原文定位的逐字符合同差异。仅绘图使用 ECharts 5.6.0 的 SVG SSR，来源、重建步骤和许可见 viz/upstream/viz/ssr/SOURCE.md。U0215/U0216/U0219 仅作合成回归，没有引入课件或额外解释器。
+
+## P09-W52 时间轴落档（2026-12-14）
+
+复用 PREP-02 所收viz new-litigation-visualization v3.1.0 的 viz-timeline-master 和 viz-litigation-visual-redraw（AGPL-3.0-only，原许可与作者信息见随包目录）。沿 P11-W53 单一 viz 启动入口，以 timeline-workbench.js、timeline-workbench.tsx 增加已审稿落档、分页及逐件下载。trace_index.cjs 和 archive_timeline.py 适配原 scripts/trace_index.js 的五列结构，采用已装 Office Python 的 python-docx 1.2.0（MIT）生成可编辑三线表。PNG 使用 runtime 已锁定的 @napi-rs/canvas 0.1.80（MIT，许可见分发包 LICENSE），在 viz 中显式声明同版。上游脚本的本地改动见技能 SOURCE.md。

@@ -190,6 +190,10 @@ def draw(m, plan, vertical):
 def main(vertical=None):
     stage("read")
     data = json.loads(Path("input.json").read_text(encoding="utf-8"))
+    if data["action"] == "archive":
+        from archive_timeline import archive
+        archive(data, model(data, False))
+        return 0
     force_vertical = vertical is not None
     vertical = vertical or render_vcolumns
     stage("capacity")

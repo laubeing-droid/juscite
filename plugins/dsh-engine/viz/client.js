@@ -186386,6 +186386,7 @@ function NlvTimelineSection({ api: api3, threadId }) {
   const [engine, choose] = (0, import_react.useState)("auto"), [path, setPath] = (0, import_react.useState)(""), [text2, edit] = (0, import_react.useState)(pretty(blank));
   const [planId, plan] = (0, import_react.useState)(""), [record2, show] = (0, import_react.useState)(null), [previous, remember] = (0, import_react.useState)(""), [preview, view2] = (0, import_react.useState)("");
   const [agreed, agree] = (0, import_react.useState)(false), [checks, check] = (0, import_react.useState)([]);
+  const [layout5, selectLayout] = (0, import_react.useState)("figure");
   const running = record2?.status === "running", result = record2?.result;
   const review = result?.review ?? [], locked = running || busy;
   function reset(clearPlan = true) {
@@ -186419,12 +186420,27 @@ function NlvTimelineSection({ api: api3, threadId }) {
     reset(action === "plan");
     show({ runId, status: "running" });
   }
+  async function archive(output) {
+    const { runId } = await submit({ action: "archive", id: result.sourceId || record2.runId, engine, ...source(), layout: layout5, output });
+    reset();
+    show({ runId, status: "running" });
+  }
+  async function download2(name) {
+    const data = await api3("nlv/artifact" + query(record2.runId) + "&encoding=base64&name=" + encodeURIComponent(name));
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data.contentBase64), (c) => c.charCodeAt(0))]));
+    const link2 = document.createElement("a");
+    link2.download = name;
+    link2.href = url;
+    link2.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
   async function reopen(id3) {
     const entry = await submit({ action: "open", id: id3 });
     reset();
     choose(entry.engine);
     edit(pretty(entry.map));
     setPath(entry.path || "");
+    if (entry.record.result.layout) selectLayout(entry.record.result.layout);
     show(entry.record);
     remember(entry.previous);
     if (["planned", "redo"].includes(entry.record.result.status)) plan(entry.record.runId);
@@ -186536,13 +186552,13 @@ function NlvTimelineSection({ api: api3, threadId }) {
             result.plan.estimatedPages ? "\u4F30\u8BA1 " + result.plan.estimatedPages + " \u9875\uFF0C\u5B9E\u9645\u4EA4\u4ED8\u4E3A\u8FDE\u7EED SVG" : ""
           ] }),
           result.warnings?.filter((warning) => result.status !== "delivered" || !warning.startsWith("checkpoint \u672A\u5168\u90E8\u786E\u8BA4")).map((warning, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: warning }, i)),
-          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: Object.entries(result.capacities).map(([id3, row]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("ul", { children: Object.entries(result.capacities || {}).map(([id3, row]) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("li", { children: [
             id3,
             " \xB7 \u6700\u591A ",
             row.cap,
             " \u5B57"
           ] }, id3)) }),
-          result.redo.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { role: "alert", children: [
+          result.redo?.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { role: "alert", children: [
             row.id,
             " \u5DF2\u5199 ",
             row.length,
@@ -186551,6 +186567,65 @@ function NlvTimelineSection({ api: api3, threadId }) {
             " \u5B57\u3002",
             row.reason
           ] }, row.id))
+        ] }),
+        (result?.status === "delivered" || result?.sourceId) && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: locked, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("legend", { children: "\u843D\u6863\u4E0E\u6EAF\u6E90" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("label", { children: [
+            "\u6392\u7248\u8D77\u59CB\u6863",
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("select", { value: layout5, onChange: (e2) => selectLayout(e2.target.value), children: [
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "figure", children: "\u81EA\u52A8\u9636\u68AF \xB7 figure" }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "dated_v2", children: "\u7CBE\u786E\u65F6\u70B9 \xB7 dated_v2" }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "spans_v2", children: "\u671F\u95F4\u6BD4\u4F8B \xB7 spans_v2" }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("option", { value: "vcolumns", children: "\u7EB5\u5411\u5206\u9875 \xB7 vcolumns" })
+            ] })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: "\u6CBF\u7528\u5DF2\u9010\u9879\u6838\u5BF9\u7684\u8F93\u5165\u3002\u65E5\u671F\u6BD4\u4F8B\u65E0\u6CD5\u5BB9\u7EB3\u65F6\u56DE\u5230\u7F16\u53F7\u578B\uFF0C\u542B\u671F\u95F4\u65F6\u4FDD\u7559\u671F\u95F4\u56FE\u3002" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(() => archive("pages")), children: "\u5206\u9875\u51FA\u56FE" }),
+          /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(() => archive("export")), children: "\u4E94\u683C\u5F0F\u5BFC\u51FA" }),
+          result.sourceId && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+              "\u672C\u6B21\u8D77\u59CB\u6863 ",
+              result.layout,
+              " \xB7 \u5B9E\u9645 ",
+              result.plan.kind,
+              " ",
+              result.plan.form,
+              " \xB7 \u6210\u9875 ",
+              result.pages.length,
+              " \u9875"
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { children: result.screening }),
+            result.blocked ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { role: "alert", children: [
+              "\u8349\u7A3F \xB7 \u505C\u6B62\u4EA4\u4ED8\u3002",
+              result.alerts.join("\u3001"),
+              "\u3002\u8BF7\u5728\u5DE5\u4F5C\u533A\u5236\u4F5C\u8131\u654F\u526F\u672C\uFF0C\u590D\u6838\u540E\u91CD\u65B0\u6392\u7248\u3002"
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+              result.status === "partial" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", { role: "alert", children: "\u90E8\u5206\u4EA4\u4ED8\uFF0C\u672A\u751F\u6210\u9879\u89C1\u4E0B\u8868\u548C\u8B66\u544A\u3002" }),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(() => download2("timeline.svg")), children: "\u8FDE\u7EED SVG" }),
+              result.pages.map((page, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => run(() => download2(page.file)), children: [
+                "A4 \u7B2C ",
+                i + 1,
+                " \u9875"
+              ] }, page.file)),
+              /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(() => download2("trace.md")), children: "\u6EAF\u6E90 Markdown" }),
+              result.trace.word === "ready" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", { onClick: () => run(() => download2("trace.docx")), children: "\u6EAF\u6E90\u7D22\u5F15\u4E09\u7EBF\u8868" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+                "Word \u672A\u751F\u6210\uFF0C\u53EF\u4E0B\u8F7D\u540C\u5185\u5BB9 Markdown\u3002",
+                result.trace.reason
+              ] })
+            ] }),
+            result.formats.map((row) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", { children: [
+              row.format,
+              " \xB7 ",
+              row.status === "ready" ? "\u5DF2\u751F\u6210" : row.status === "draft" ? "\u8349\u7A3F" : "\u751F\u6210\u5931\u8D25",
+              " \xB7 ",
+              row.note,
+              row.layout_reflowed ? " \xB7 \u91CD\u65B0\u6392\u7248\uFF0C\u975E\u540C\u7248\u5B58\u50A8" : "",
+              row.file && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => run(() => download2(row.file)), children: [
+                "\u4E0B\u8F7D ",
+                row.format
+              ] })
+            ] }, row.format))
+          ] })
         ] }),
         preview && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", { src: preview, style: { width: "100%" }, alt: "\u5F53\u524D\u65F6\u95F4\u8F74" }),
         review.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("fieldset", { disabled: busy, children: [

@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 10519 files, 974366778 bytes
+# 10520 files, 974381696 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -9734,7 +9734,7 @@ fbabf29e21f3b09505a57245f925ccbd706031959f725d3fdf0508a3eaca4cf1  packaging/asse
 13cf715ff94d89f7c15aedce0a8aff69f8dbc6f900953a963651b9fb9e0ea0c7  packaging/assets-src/skills/viz-timeline-master/RELAY-2-mapping.md
 c320c67054f08fd03540d007b33ceebfc0673dcbd354667ebb1393afb6418be0  packaging/assets-src/skills/viz-timeline-master/RELAY-3-retrospective.md
 94f23b0710c6a530a6f988e4411f81a300878eef140cfa0c03a82845657b573d  packaging/assets-src/skills/viz-timeline-master/SKILL.md
-44ccc77810c684af5c7c34ef6ddd88f6f13c8e650b05c37a412280c00b0a4e5b  packaging/assets-src/skills/viz-timeline-master/SOURCE.md
+98726f5a3fc1428b4ecf0540c8e6c35e211406749ff8b845e045f7e93e9f1d2e  packaging/assets-src/skills/viz-timeline-master/SOURCE.md
 3e4d0de7e98734d7d28e7b0157c3ef26df5c5617a000b29229db8949bad2098b  packaging/assets-src/skills/viz-timeline-master/assets/README.md
 f3b998c21af3d03654b03b4b8a9579534218bc5429f6d0848cf85a9ca02a6633  packaging/assets-src/skills/viz-timeline-master/assets/longform/01-mathematics.png
 590e629fa6dae53ddcba16ec2e0bf0b20632cc988537bff600d698aa8c364e65  packaging/assets-src/skills/viz-timeline-master/assets/longform/01-mathematics.svg
@@ -9767,15 +9767,16 @@ d138a445dd9af5ea88bcf5d1b7670a11eff69fd4a85e19d66e7949e27eaad2b0  packaging/asse
 7bacb08f436d72daab8836ef292aa6539400396e2111340252ee2bfc039eabaf  packaging/assets-src/skills/viz-timeline-master/references/troubleshooting.md
 8009005b31f32a3bf826f8b9f8878f5fa105fabfce6b203c44bac6e93c81d36a  packaging/assets-src/skills/viz-timeline-master/schemas/semantic-map.schema.json
 ae6e9ae8fbf567d8e2d10217adacb77fed5f69facd3d7bd209d5fdcec17f39f5  packaging/assets-src/skills/viz-timeline-master/scripts/_cli_errors.py
+3835a7b38fd1fb1b7f41fed711eb799cf328143a512621672aaa929973aa01cd  packaging/assets-src/skills/viz-timeline-master/scripts/archive_timeline.py
 dc687a33e101026a1f89adf349cf939858abefd68d2e4326bf5fe5db928442c9  packaging/assets-src/skills/viz-timeline-master/scripts/capacity.py
 c89c33e5bbac1ab97dba6a0611ee9d1528fb05e773de098096ac2dfef9579d3d  packaging/assets-src/skills/viz-timeline-master/scripts/check_model_output.py
 a8be0b09852e9729c439d18bffe2a2640b869eb019cc0f0b61b0081f459361e9  packaging/assets-src/skills/viz-timeline-master/scripts/cndate.py
-1cf3515c36ef941f3c2eb93e5ff67231e47121aab9a8386067e032bb5aaa8286  packaging/assets-src/skills/viz-timeline-master/scripts/export_formats.py
+72ccc24c3971da63cb1a718f3b754b565136f6cfeb82b8ac9fcbe77f0f0d8a74  packaging/assets-src/skills/viz-timeline-master/scripts/export_formats.py
 0e85a0e745982fdcbb5000085dd5892084a2cbaff8c5d2dc550b20a336623902  packaging/assets-src/skills/viz-timeline-master/scripts/feasible.py
 8448b44e367f2bd4c4cd82fc8c311c1bc02a5cb5d3c2ad57d49d2d6ff879e326  packaging/assets-src/skills/viz-timeline-master/scripts/geom.py
 37f13cae44102102156ab40ee56fd5d740ff7438c30b1ded9c7c810698f7729e  packaging/assets-src/skills/viz-timeline-master/scripts/ingest.py
 fb038767ddf2baecb7011665ed37f429d8b396ec209fd7fc898bce654804a08e  packaging/assets-src/skills/viz-timeline-master/scripts/omission.py
-378a5bba4d866ab6ccbeb8c8b4c9f7a98c4376730750cf0329ad22d2343cb587  packaging/assets-src/skills/viz-timeline-master/scripts/paginate.py
+32180894ec0f5a638bb8298a1e521eaed047ce5c61c1504494282fc7a03e2260  packaging/assets-src/skills/viz-timeline-master/scripts/paginate.py
 d74d80c9d8387454cb71207f2cf0367583aa9f7be8d494b64c37c995a5e10b54  packaging/assets-src/skills/viz-timeline-master/scripts/paper.py
 052fc2e2fa61c31fd412a20910d620acd917457a850b8d34d33cff73b67e7543  packaging/assets-src/skills/viz-timeline-master/scripts/pick.py
 2ee37ace1577361c65e4ebd90068e43e4981f6868c9f074fd4f9580523ae9edc  packaging/assets-src/skills/viz-timeline-master/scripts/pipeline.py
@@ -9793,8 +9794,8 @@ b7b6e7815d697fea16d12983fd05b8f1cf3dcdbe11cc49bb0c65a655418e70b9  packaging/asse
 66967ce0e3192537535e18e63786b3a265fad05155a322212d36356373254640  packaging/assets-src/skills/viz-timeline-master/scripts/source_pages.py
 ba2cb41cfbf5a9251ca1139f82d4c7e1b236947b990d1aee0e204fbf80c119eb  packaging/assets-src/skills/viz-timeline-master/scripts/trace_index.js
 82fc3414c9eff4e4734f490d814041b9369bfa57ef0727a0506652ceb496339e  packaging/assets-src/skills/viz-timeline-master/scripts/validate_map.py
-8401fa12c9d0bdf7510448b30242b48d182877ab54ac30a8289e18bc6cea5479  packaging/assets-src/skills/viz-timeline-master/scripts/workbench.py
-305d806f9bd27a38980ca33fa994027706869b30dd2f9868246297c1aac10485  packaging/assets-src/skills/viz-timeline-master/tests/check_anonymised.py
+1f4db2edfebbe75006632f3253ea5c5575deea1f4bcdd99d1fc4abe2fa5d09e9  packaging/assets-src/skills/viz-timeline-master/scripts/workbench.py
+d79ae5d22b39882ae4d8aa9def50414e5dabfd8f3a2e8429343280dc69e26c14  packaging/assets-src/skills/viz-timeline-master/tests/check_anonymised.py
 d85fc3717c05bd5d94442e7bb5c0d30abe117e0d05ff12263a520e31d079a994  packaging/assets-src/skills/viz-timeline-master/tests/fixtures/judgment-no-heading.txt
 1f725aa57c3ee922693c4212202d89992e745115da059b1a6c4b726bbddce326  packaging/assets-src/skills/viz-timeline-master/tests/fixtures/judgment-with-heading.txt
 410cc81eb3b77822eef07523545d4404ef8bb6fc96226c47759d91ca2b21a0c6  packaging/assets-src/skills/viz-timeline-master/tests/fixtures/m1-judgment.txt

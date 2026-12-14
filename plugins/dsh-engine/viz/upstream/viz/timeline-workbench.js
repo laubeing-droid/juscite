@@ -1,6 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto'
-import {existsSync,mkdirSync,readFileSync,realpathSync,renameSync,statSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,readdirSync,unlinkSync,readFileSync,realpathSync,renameSync,statSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
+import traceIndex from './trace_index.cjs'
 import {normalizeTimelineInput} from '../../timeline.js'
 import {fail} from './env.js'
 import {localFile} from './run.js'
@@ -82,7 +83,7 @@ export function createWorkbench(root,runs,start){
   return async function workbench(input,binding){
     const {action,path,engine='auto'}=input.workbench
     if(!Object.hasOwn(fixed,engine))fail('workbench_engine_unknown')
-    await authorizeWorkbench(binding,action==='ack')
+    await authorizeWorkbench(binding,action==='ack'||action==='archive')
     const {key,workspace}=binding
     const dir=join(root,'workbench',hash(key))
     mkdirSync(dir,{recursive:true})
@@ -104,6 +105,9 @@ export function createWorkbench(root,runs,start){
       const cwd=join(dir,id)
       if(realpathSync(cwd)!==cwd)fail('workbench_storage_denied',403)
       if(entry.svg&&entry.svg!==hash(readFileSync(localFile(cwd,'timeline.svg'))))fail('workbench_artifact_changed',409)
+      if(entry.sums)for(const [name,sum] of Object.entries(entry.sums)){
+        if(hash(readFileSync(localFile(cwd,name)))!==sum)fail('workbench_artifact_changed',409)
+      }
       if(action==='ack'){
         if(active.has(key)||id!==state.latest||entry.record.result.status!=='draft')fail('workbench_ack_stale',409)
         const map=loadMap(workspace,input.workbench)
@@ -116,13 +120,24 @@ export function createWorkbench(root,runs,start){
       }
       const old=runs.get(id)
       if(old&&old.key!==key)fail('workbench_run_missing',404)
-      runs.set(id,{cwd,key,record:entry.record,controller:new AbortController(),workbench:true,svg:entry.svg})
+      runs.set(id,{cwd,key,record:entry.record,controller:new AbortController(),workbench:true,svg:entry.svg,sums:entry.sums})
       return {...entry,latest:state.latest,previous:state.previous}
     }
-    if(!['plan','render'].includes(action))fail('workbench_action_invalid')
+    if(!['plan','render','archive'].includes(action))fail('workbench_action_invalid')
     if(active.has(key))fail('workbench_busy',409)
     const map=loadMap(workspace,input.workbench)
-    const data=mapInput(map,action)
+    const archive=action==='archive'
+    const data=mapInput(map,archive?'render':action)
+    if(archive){
+      const {id,layout,output}=input.workbench
+      const source=load(id)
+      if(source.record.result.status!=='delivered'||source.engine!==engine||source.path!==path||
+          JSON.stringify(source.map)!==JSON.stringify(map)||id!==state.lastDraft)fail('workbench_archive_stale',409)
+      if(!['dated_v2','spans_v2','vcolumns','figure'].includes(layout)||!['pages','export'].includes(output))fail('workbench_archive_invalid')
+      let trace
+      try{trace=traceIndex(data,source.record.result.review,map)}catch{fail('workbench_archive_source_invalid')}
+      Object.assign(data,{action,layout,output,trace,sourceId:id})
+    }
     if(action==='render'){
       const plan=load(input.workbench.planId)
       if(plan.record.result.status!=='planned'&&plan.record.result.status!=='redo'||plan.engine!==engine||
@@ -130,24 +145,39 @@ export function createWorkbench(root,runs,start){
     }
     active.add(key)
     try{
-      const item=await start({...fixed[engine],args:['workbench'],timeoutSeconds:input.timeoutSeconds},binding,null,{
+      const item=await start({...fixed[archive?'auto':engine],args:['workbench'],timeoutSeconds:input.timeoutSeconds},binding,null,{
         dir,setup:cwd=>writeFileSync(join(cwd,'input.json'),JSON.stringify(data),{flag:'wx'})
       })
       const {record,cwd}=item
       item.workbench=true
-      item.done=item.done.then(()=>{
+      item.done=item.done.then(async()=>{
         try{
           record.stages=stages(record)
           record.files=[]
           if(record.status!=='done')return
           const result=JSON.parse(readFileSync(localFile(cwd,'result.json'),'utf8'))
+          if(archive){
+            record.status='running'
+            if(result.output==='export'&&!result.blocked)await renderPng(cwd,result)
+            if(item.controller.signal.aborted){record.status='cancelled';record.error='viz_cancelled';return}
+            await authorizeWorkbench(binding,true)
+            if(item.controller.signal.aborted){record.status='cancelled';record.error='viz_cancelled';return}
+            item.sums={}
+            for(const name of result.files){
+              if(!/^(?:timeline\.(?:svg|png|pptx|vsdx|drawio)|page-\d+\.svg|trace\.(?:md|docx))$/.test(name))fail('workbench_archive_invalid')
+              item.sums[name]=hash(readFileSync(localFile(cwd,name)))
+            }
+            item.svg=item.sums['timeline.svg']
+            record.files=result.files
+            record.status='done'
+          }
           if(result.status==='draft'){
             item.svg=hash(readFileSync(localFile(cwd,'timeline.svg')))
             record.files=['timeline.svg']
           }
           record.result=result
           const id=record.runId
-          save(join(dir,id+'.json'),{map,engine,path,record,svg:item.svg,skeleton:skeleton(data)})
+          save(join(dir,id+'.json'),{map,engine,path,record,svg:item.svg,sums:item.sums,skeleton:skeleton(data)})
           if(result.status==='draft'){
             state.previous=state.lastDraft
             state.lastDraft=id
@@ -156,7 +186,17 @@ export function createWorkbench(root,runs,start){
           save(index,state)
         }catch(error){
           record.status='failed';record.files=[];record.error=error.vizStatus?error.message:'workbench_save_failed'
-        }finally{active.delete(key)}
+        }finally{
+          active.delete(key)
+          if(archive&&record.status!=='done'){
+            try{
+              if(cwd!==join(dir,record.runId)||realpathSync(cwd)!==cwd)fail('workbench_storage_denied',403)
+              for(const file of readdirSync(cwd,{withFileTypes:true})){
+                if(file.isFile())unlinkSync(join(cwd,file.name))
+              }
+            }catch{record.cleanupError='workbench_cleanup_failed'}
+          }
+        }
       })
       return {ok:true,runId:record.runId}
     }catch(error){active.delete(key);throw error}
@@ -164,5 +204,30 @@ export function createWorkbench(root,runs,start){
 }
 export const stages=record=>[...record.stdoutTail.matchAll(/^WORKBENCH (\w+)/gm)].map(m=>m[1])
 export function verifyWorkbenchFile(item,name){
-  if(name!=='timeline.svg'||!item.svg||item.svg!==hash(readFileSync(localFile(item.cwd,name))))fail('workbench_artifact_changed',409)
+  const expected=item.sums?.[name]??(name==='timeline.svg'?item.svg:null)
+  if(!expected||expected!==hash(readFileSync(localFile(item.cwd,name))))fail('workbench_artifact_changed',409)
+}
+
+async function renderPng(cwd,result){
+  const row=result.formats.find(v=>v.format==='PNG')
+  try{
+    const {createCanvas,loadImage,GlobalFonts}=await import('@napi-rs/canvas')
+    if(!GlobalFonts.has('Microsoft YaHei'))throw Error('font_missing')
+    const svg=readFileSync(localFile(cwd,'timeline.svg'),'utf8')
+    const source=svg.replace(/font-family="[^"]*"/g,'font-family="Microsoft YaHei"')
+    const [_,w,h]=source.match(/<svg[^>]*width="([\d.]+)"[^>]*height="([\d.]+)"/)||[]
+    if(!(w>0&&h>0&&w*h<=20000000))throw Error('size')
+    if(/<(?:image|foreignObject|script)\b|\b(?:href|src)\s*=|url\s*\(/i.test(source.replace(/>[^<]+</g,'><')))throw Error('unsafe_resource')
+    const image=await loadImage(Buffer.from(source))
+    const canvas=createCanvas(image.width,image.height)
+    canvas.getContext('2d').drawImage(image,0,0)
+    const file='timeline.png',tmp=join(cwd,file+'.tmp')
+    writeFileSync(tmp,canvas.toBuffer('image/png'),{flag:'wx'})
+    renameSync(tmp,join(cwd,file))
+    Object.assign(row,{file,status:'ready',width:image.width,height:image.height,note:'最终 SVG 栅格化 · 微软雅黑'})
+    result.files.push(file)
+  }catch(error){
+    row.status='failed';row.note=error.message==='font_missing'?'中文字体不可用':'PNG 栅格化不可用或图面过大'
+    result.status='partial'
+  }
 }
