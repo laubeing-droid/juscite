@@ -93,3 +93,76 @@ export function mountReviewMemoRoutes(ctx, options = {}) {
     },
   }), 'juscite-cases: /api/juscite-cases/review-memo')
 }
+
+/**
+ * Compare frozen page identities with actual output references. A reference is
+ * {volume, materialId, revision, page, type}; never infer it from block text.
+ * The caller supplies live volumes after checking access and original versions.
+ */
+export function checkMemoCoverage(task, blocks, live) {
+  const expected = new Map(), seen = new Set(), blank = new Set(), unread = new Set()
+  const types = new Set(), matched = new Set(), failures = []
+  const identity = row => JSON.stringify([row.volume, row.materialId])
+  const key = row => JSON.stringify([identity(row), row.revision, row.page])
+  const problem = (code, ref) => failures.push({ code, ...ref })
+  const volumes = live?.volumes ?? []
+  let stale = !task.caseId || live?.caseId !== task.caseId
+  if (stale) problem('memo_case_changed')
+  for (const source of task.volumes ?? []) {
+    const { materialId, volume, revision } = source
+    const kind = source.type?.trim()
+    const type = !kind || /^(?:unknown|未分类|未知)$/i.test(kind) ? 'unclassified' : kind
+    const ref = { materialId, volume, revision, type }
+    const actual = volumes.filter(v => identity(v) === identity(source))
+    if (!materialId || volume == null || !revision || actual.length !== 1 || actual[0].revision !== revision) {
+      stale = true
+      problem('memo_source_changed', ref)
+    }
+    types.add(type)
+    if (type === 'unclassified') problem('memo_unclassified', ref)
+    if (!source.pages?.length) problem('memo_no_pages', ref)
+    for (const entry of source.pages ?? []) {
+      const page = typeof entry === 'number' ? entry : entry.page
+      const row = { ...ref, page }, id = key(row)
+      if (!Number.isSafeInteger(page) || page < 1 || expected.has(id)) {
+        problem('memo_manifest_invalid', row)
+        continue
+      }
+      expected.set(id, row)
+      if (entry.source === 'missing' || entry.failed) {
+        unread.add(id)
+        problem('memo_unread', row)
+      } else if (entry.blank === true) blank.add(id)
+    }
+  }
+  if (!expected.size) problem('memo_empty')
+  for (const block of blocks) {
+    if (!task.outputRevision || block.outputRevision !== task.outputRevision || block.caseId !== task.caseId) {
+      problem('memo_output_mismatch')
+      continue
+    }
+    if (block.failed || !block.sources?.length) {
+      problem('memo_block_missing')
+      continue
+    }
+    for (const origin of block.sources) {
+      const id = key(origin), row = expected.get(id)
+      if (!row) { problem('memo_unknown_reference'); continue }
+      if (seen.has(id)) { problem('memo_duplicate', row); continue }
+      if (blank.has(id) || unread.has(id)) { problem('memo_invalid_reference', row); continue }
+      seen.add(id)
+      if (row.type !== origin.type) problem('memo_type_mismatch', row)
+      else if (row.type !== 'unclassified') matched.add(row.type)
+    }
+  }
+  const missing = [...expected].filter(([id]) => !seen.has(id) && !blank.has(id)).map(([, row]) => row)
+  for (const row of missing) problem('memo_missing', row)
+  const missingTypes = [...types].filter(type => !matched.has(type))
+  for (const type of missingTypes) problem('memo_type_missing', { type })
+  return {
+    pageCoverage: { expected: expected.size, covered: seen.size, blank: blank.size, unread: unread.size, missing },
+    typeCoverage: { expected: types.size, covered: matched.size, missing: missingTypes },
+    failures, stale, status: stale ? 'stale' : failures.length ? 'partial' : 'complete',
+    semanticVerification: 'not_checked',
+  }
+}

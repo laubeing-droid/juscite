@@ -12,7 +12,10 @@ function exactOrder(items,ids){
   return ids.map(id=>byId.get(id))
 }
 
-export function mountEvidenceWorkbench(ctx,{comms,evidenceStore}){
+import {mountEvidenceRecords} from './evidence-records.js'
+
+export function mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool}){
+  mountEvidenceRecords(ctx,{comms,evidenceStore,evPaths,defineTool})
   const {db,access,apiRoute}=comms
   db.exec(`
     CREATE TABLE IF NOT EXISTS evidence_lists(

@@ -7,9 +7,8 @@
  *
  * 断言：
  *   1. build        HEAD 源码临时 tsc 构建成功（宿主真挂载段依赖 dist）；
- *   2. mount        真宿主 mountFromManifest（真池 plugins.json 12 包）→
- *                   started=12 / failed=0；cases 包 G2 exact 路由 10 条
- *                   （cases/risk 1 + evidence 8 + audit-events 1）逐一在册；
+ *   2. mount        真宿主 mountFromManifest（真池 plugins.json 14 包）→
+ *                   started=14 / failed=0，校对案件路由总数和证据各入口；
  *   3. register     POST /api/juscite-cases/evidence（fromPath=tmp 副本）→
  *                   副本落 <JUSCITE_DATA_DIR>/modules/juscite.evidence.board/
  *                   cases/<caseId>/evidence/；GET /evidence?caseId= 命中
@@ -162,17 +161,21 @@ const call = async (method, pathWithQuery, body) => {
 let mounted = false;
 try {
   const report = await host.mountFromManifest(POOL_MANIFEST);
-  mounted = check('mount/pool', '真池 plugins.json → started=12 / failed=0 / skipped=0（#124 批1a：cases 包扩容后全池照常装配）',
-    report.started.length === 12 && report.failed.length === 0 && report.skipped.length === 0,
+  mounted = check('mount/pool', '真池 plugins.json → started=14 / failed=0 / skipped=0（#124 批1a：cases 包扩容后全池照常装配）',
+    report.started.length === 14 && report.failed.length === 0 && report.skipped.length === 0,
     JSON.stringify({ started: report.started.length, failed: report.failed.map((r) => r.reason).slice(0, 3) }));
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', 'cases 包 G2 exact 路由 39 条（批1b 承接面 31+cases/risk 1+证据面 6+audit-events 1；证据面八路由为子集）',
-    casesRoutes.length === 39 && EV_ROUTES.every((p) => casesRoutes.includes(p)),
+  check('mount/cases-routes', '案件 434 条路由逐条唯一，原证据路由与工作台入口在册',
+    casesRoutes.length === 434 && new Set(casesRoutes).size === 434 &&
+      EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
+      ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
+        .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '插件池工具总量 61（=58+文书域搬迁 docs 三文书工具 EXACT-NAME；证据面零工具：模型侧证据三工具仍在 runtime firstparty 面，仅执行路径重锚）',
-    externalNames.length === 61, `total=${externalNames.length}`);
+  check('mount/no-tools-growth', '工具 237 个含工作台两个入口，各自唯一',
+    externalNames.length === 237 && new Set(externalNames).size === 237 &&
+      ['evidence_workbench_read', 'evidence_workbench_write'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }
@@ -307,7 +310,8 @@ console.log('== 8) dispose + spawn: HTTP full chain (HEAD build serve-entry) =='
 
   const dir = mkdtempSync(join(tmpdir(), 'juscite-c3-head-rt-'));
   const child = spawn(process.execPath, [join(BUILD, 'cli', 'serve-entry.js'), '--host', '127.0.0.1', '--port', '18997', '--data-dir', dir], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub' },
+    windowsHide: true,
+    env: { ...process.env, JUSCITE_PLUGINS_MANIFEST: POOL_MANIFEST, ELECTRON_RUN_AS_NODE: '1', JUSCITE_RUNTIME_TOKEN: 'probe-token-123', JUSCITE_DELEGATE: 'stub' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const rt = { child, dataDir: dir, base: 'http://127.0.0.1:18997', token: 'probe-token-123', stdout: '', stderr: '', readyLine: null, dead: false };
@@ -321,8 +325,12 @@ console.log('== 8) dispose + spawn: HTTP full chain (HEAD build serve-entry) =='
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    // 就绪窗口 90s 家族口径（DSH 池 12 包首启 staging 在慢速盘/AV 节流下可 >15s）。
-    if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
+    // HTTP 先就绪，插件池随后独立挂载。仅完整成功时发出一次写请求。
+    const deadline = Date.now() + 240000;
+    while (ready && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final') && Date.now() < deadline)
+      await new Promise(resolve => setTimeout(resolve, 150));
+    const mountedAll = /dsh plugins ready: phase=final .*\(started=14, failed=0, skipped=0\)/.test(rt.stderr);
+    if (check('spawn/ready', 'stub runtime 就绪且 14 个插件全部挂载', Boolean(ready && mountedAll && !rt.dead), rt.stderr.slice(-600))) {
       const from = join(dir, 'src.txt');
       writeFileSync(from, 'spawn 证据全文', 'utf8');
       const post = await req(rt, `${PLUGIN_API}/evidence`, { method: 'POST', body: { caseId: 'case_spawn', name: '源.txt', fromPath: from } });

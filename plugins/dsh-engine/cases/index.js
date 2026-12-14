@@ -389,7 +389,7 @@ export function apply(ctx, config) {
   const workbench = mountCaseWorkbench(ctx, registry)
   const comms=communication(ctx,registry,{apiRoute,evidenceStore,evPaths,config})
   const mail=mountMail(ctx,registry,config,comms)
-  mountEvidenceWorkbench(ctx,{comms,evidenceStore})
+  mountEvidenceWorkbench(ctx,{comms,evidenceStore,evPaths,defineTool})
   mountParties(ctx,{db:registry.cases.db,apiRoute,json,cases:registry.cases,clients:registry.clients,access:registry.access})
   const intake=mountIntake(ctx,registry,workbench)
   // P08-W06（A0333）：休假决策点登记（顾问事项休假业务；提醒只在用户明确创建时经

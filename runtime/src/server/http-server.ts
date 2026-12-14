@@ -456,6 +456,7 @@ const memberCaseReads = new Set([
 ]);
 const memberCaseWrites = new Set([
   '/evidence-lists', '/volumes/supplement', '/party-certificates',
+  '/evidence-workbench/items', '/evidence-workbench/status', '/evidence-workbench/batch-status', '/evidence-workbench/segments', '/evidence-workbench/split-confirm', '/evidence-workbench/merge', '/evidence-workbench/groups', '/evidence-workbench/batches', '/evidence-workbench/move', '/evidence-workbench/facts', '/evidence-workbench/links', '/evidence-workbench/cross-exam', '/evidence-workbench/units', '/evidence-workbench/hearing', '/evidence-workbench/suggest',
   '/intake/requests/create', '/intake/commands', '/intake/seen', '/intake/assign',
   '/interviews/set_language',
   '/interviews/sessions/start', '/interviews/answer', '/interviews/action', '/interviews/back', '/interviews/stop',
