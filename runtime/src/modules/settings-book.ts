@@ -41,6 +41,7 @@
  * 契约四件套：name / Config / inject / apply。路由 I-1 前缀
  * /v1/juscite.settings.book/。
  */
+import { defaults, mergePreferences, type Personalisation } from './mike-personalisation/preferences.js';
 import { randomUUID } from 'node:crypto';
 import { MODEL_STREAM_CONCURRENCY } from '../delegate/model-admission.js';
 import { MODEL_PROBE_TIMEOUT_MS, type ModelProbeResult } from '../delegate/model-probe.js';
@@ -187,6 +188,23 @@ export class SettingsStore {
     return Number(this.db.prepare('DELETE FROM provider_custom WHERE id = ?').run(id).changes) > 0;
   }
 
+  getPersonalisation(): Personalisation {
+    const row = this.db.prepare("SELECT value FROM settings_kv WHERE key='personalisation'").get() as { value: string } | undefined;
+    return row ? JSON.parse(row.value) : defaults();
+  }
+
+  patchPersonalisation(patch: unknown, expectedRevision?: number): Personalisation {
+    return this.db.transaction(() => {
+      const current = this.getPersonalisation();
+      if (expectedRevision !== undefined && expectedRevision !== current.revision) {
+        throw new RuntimeApiError('conflict', 'personalisation_changed', 409);
+      }
+      const next = mergePreferences(current, patch);
+      this.db.prepare("INSERT INTO settings_kv(key,value) VALUES ('personalisation',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(next));
+      return this.getPersonalisation();
+    }).immediate();
+  }
+
   // ---- primary KV ----
 
   getPrimary(): SettingsPrimary {
@@ -291,6 +309,23 @@ export function createSettingsBookModule(deps: SettingsBookDeps): SettingsModule
         scope: 'ui',
         policy: 'auto',
         state: { status: 'available', enabled: true },
+      });
+
+      const preferences = '/v1/juscite.settings.book/personalisation';
+      ctx.routes.register({
+        method: 'GET', path: preferences,
+        handler: async (_req, _match, _body, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          return store.getPersonalisation();
+        },
+      });
+      ctx.routes.register({
+        method: 'PATCH', path: preferences,
+        handler: async (_req, _match, body, res) => {
+          res.setHeader('Cache-Control', 'no-store');
+          const input = body as { patch?: unknown; expectedRevision?: number } | undefined;
+          return store.patchPersonalisation(input?.patch, input?.expectedRevision);
+        },
       });
 
       const probePath = '/v1/juscite.settings.book/model-concurrency-test';

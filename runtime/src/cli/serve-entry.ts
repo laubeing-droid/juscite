@@ -318,6 +318,7 @@ function main(): void {
   const hostKeychain = createProcessKeychainBridge();
   const credentials = hostKeychain ? new HostCredentialStore({ keychain:hostKeychain }) : undefined;
   let piBundle: ReturnType<typeof createPiModels> | undefined;
+  let readPersonalisation: (() => import('../modules/mike-personalisation/preferences.js').Personalisation) | undefined;
   let piDelegate: PiDelegate | undefined;
   let mcpFace: McpFaceMonitor | undefined;
   let mcpProvider: McpToolProvider | undefined;
@@ -494,6 +495,7 @@ function main(): void {
         compaction: compactionHooks,
         // S2 提示词层系统指引（B5 法源指引；旧核 AGENTS.md project-rules 通道
         // 随 sidecar 退役，Pi 以 Agent systemPrompt 承载）
+        personalisation: () => readPersonalisation?.(),
         ...(legalGuidance.length > 0 ? { systemGuidance: legalGuidance } : {}),
       },
       store,
@@ -741,6 +743,7 @@ function main(): void {
     // #165 S2：活面真源 = Pi 集合（providersFace）；旧 kernelWarm/codexModels
     // 投影随旧核退役。未配置态活面缺席 = 路由报诚实空面。
     modelCatalog,
+    bindPersonalisation: (read) => { readPersonalisation = read; },
     ...(piBundle ? { modelConcurrencyProbe: (count, signal) => probeModelConcurrency(piBundle!, count, signal) } : {}),
     ...(piDelegate
       ? {

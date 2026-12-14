@@ -28,6 +28,7 @@
  *    语义与常量原样保留）。
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { standingInstructions, type Personalisation } from '../modules/mike-personalisation/preferences.js';
 import { detectImage, type FileAttachmentStore } from '../attachments/attachment-store.js';
 import type { Agent, AgentEvent, AgentMessage, AgentTool, StreamFn } from '@earendil-works/pi-agent-core';
 import type {
@@ -498,6 +499,7 @@ export interface PiToolDeclaration {
 }
 
 interface LiveTurn {
+  preferences: string;
   input: DelegateTurnInput;
   agent: Agent;
   off: () => void;
@@ -614,6 +616,7 @@ export class PiDelegate implements TurnDelegate {
       /** #165 S4.2 ⑧⑪：压缩意图缝（busy 手动/工具延后 + 自动空间检查）。 */
       compaction?: PiCompactionHooks;
       systemGuidance?: string[];
+      personalisation?: () => Personalisation | undefined;
     } = {},
     /** #165 S4.2 ⑧：持久正本读取面（Juscite store）——投影恢复/压缩边界重写
      * 的数据源。旧 ThreadSessions（旧 kernel session 读写）随旧核清退。 */
@@ -698,6 +701,16 @@ export class PiDelegate implements TurnDelegate {
             live.routed = { steer: 0, follow_up: 0 };
           }
           const signals = [live?.input.signal, options?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
+          // Keep the per-turn snapshot outside the cached agent and committed transcript.
+          if (live?.preferences) {
+            const [first, ...rest] = context.messages;
+            const prompt = live.preferences;
+            if (first?.role === 'system' && typeof first.content === 'string') {
+              context = { ...context, messages: [{ ...first, content: first.content + '\n\n' + prompt }, ...rest] };
+            } else {
+              context = { ...context, messages: [{ role: 'system', content: prompt, timestamp: 0 }, ...context.messages] };
+            }
+          }
           return this.bundle!.streamFn(model, context, {
             ...options,
             ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}),
@@ -1013,6 +1026,7 @@ export class PiDelegate implements TurnDelegate {
   }
 
   async execute(input: DelegateTurnInput): Promise<void> {
+    const preferences = standingInstructions(this.opts.personalisation?.());
     // 具名未配置：Pi 缺设置绝不静默 stub——具名失败（TurnManager error 终态，
     // 壳页面显示具名未配置）。
     if (!this.bundle) {
@@ -1113,6 +1127,7 @@ export class PiDelegate implements TurnDelegate {
     await this.restoreToolImages(agent.state.messages, input.threadId, modelId);
 
     const live: LiveTurn = {
+      preferences,
       input,
       agent,
       off: () => {},

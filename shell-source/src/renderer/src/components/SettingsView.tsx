@@ -47,10 +47,11 @@ import {
   GeneralSettingsSection,
   GuiUpdateSettingsSection,
   KeyboardShortcutsSettingsSection,
+  PersonalisationSection,
   ModelGatewaySettingsSection
 } from './settings-sections'
 
-type SettingsCategory = 'license' | 'cache' | 'logs' | 'legal' | 'general' | 'model' | 'agents' | 'memory' | 'claw' | 'shortcuts' | 'guiUpdate'
+type SettingsCategory = 'personalisation' | 'license' | 'cache' | 'logs' | 'legal' | 'general' | 'model' | 'agents' | 'memory' | 'claw' | 'shortcuts' | 'guiUpdate'
 import { AppearanceSettingsSection } from './settings-section-appearance'
 import { LegalSettingsSection } from './settings-section-legal'
 import { CacheSettingsSection, OperationLogsSettingsSection } from './settings-section-maintenance'
@@ -143,7 +144,7 @@ export function SettingsView(): ReactElement {
     installGuiUpdate,
     resetGuiUpdateState
   } = useSettingsGuiUpdate({
-    category: ['legal', 'cache', 'logs', 'license'].includes(category) ? 'general' : category as Exclude<SettingsCategory, 'legal' | 'cache' | 'logs' | 'license'>,
+    category: ['personalisation', 'legal', 'cache', 'logs', 'license'].includes(category) ? 'general' : category as Exclude<SettingsCategory, 'personalisation' | 'legal' | 'cache' | 'logs' | 'license'>,
     channel: formGuiUpdateChannel,
     form,
     t
@@ -798,10 +799,10 @@ export function SettingsView(): ReactElement {
         {(() => {
           const entries = pluginSettings.map(entry => ({ key: entry.decl.key!, label: typeof entry.decl.label === 'function' ? entry.decl.label() : entry.decl.label, plugin: true }))
           const native = [
-            ['model', '模型网关'], ['license', '授权激活'], ['general', '外观'], ['cache', '数据与缓存'], ['logs', '操作日志'], ['legal', '用户协议与免责'],
+            ['model', '模型网关'], ['personalisation', '个性化'], ['license', '授权激活'], ['general', '外观'], ['cache', '数据与缓存'], ['logs', '操作日志'], ['legal', '用户协议与免责'],
             ['agents', t('agents')], ['memory', t('memory')], ['shortcuts', t('keyboardShortcuts')], ['claw', t('claw')], ['guiUpdate', t('guiUpdate')]
           ].map(([key, label]) => ({ key, label, plugin: false }))
-          const all = [...entries, ...native], order = ['juscite-workspace-profile', 'model', 'license', 'general', 'workspace-backup', 'cache', 'logs', 'legal']
+          const all = [...entries, ...native], order = ['juscite-workspace-profile', 'model', 'personalisation', 'license', 'general', 'workspace-backup', 'cache', 'logs', 'legal']
           const renderTab = (item: typeof all[number]): ReactElement => {
             const active = item.plugin ? pluginSettingsKey === item.key : !pluginSettingsKey && category === item.key
             return <button key={item.key} id={`settings-tab-${item.key}`} aria-controls="settings-panel" type="button" role="tab" tabIndex={active ? 0 : -1} aria-selected={active} onClick={() => { setPluginSettingsKey(item.plugin ? item.key : null); if (!item.plugin) setCategory(item.key as SettingsCategory) }} className={`shrink-0 rounded-md px-3 py-2 text-[13px] ${active ? 'bg-ds-subtle font-medium text-ds-ink' : 'text-ds-muted hover:bg-ds-hover'}`}>{item.key === 'workspace-backup' ? '数据备份' : item.label}</button>
@@ -872,6 +873,7 @@ export function SettingsView(): ReactElement {
           {category === 'license' ? <div className="space-y-4"><h2 className="text-lg font-semibold text-ds-ink">授权激活</h2><p className="text-[13px] leading-6 text-ds-muted">当前没有装配商业机器码或激活码通道。产品开源许可证待业主定稿，第三方组件各按其随附许可证使用。草案阅读记录不代表产品授权。</p><button className="rounded-md border border-ds-border px-3 py-2 text-[13px]" onClick={() => setCategory('legal')}>查看协议草案与随附许可</button></div> : null}
           {category === 'cache' ? <CacheSettingsSection /> : null}
           {category === 'logs' ? <OperationLogsSettingsSection /> : null}
+          {category === 'personalisation' ? <PersonalisationSection onModels={() => setCategory('model')} /> : null}
           {category === 'model' ? <ModelGatewaySettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'agents' ? <AgentsSettingsSection ctx={settingsSectionContext} /> : null}
           {category === 'memory' ? (

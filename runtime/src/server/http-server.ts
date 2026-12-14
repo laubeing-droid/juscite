@@ -125,6 +125,7 @@ export interface ServerConfig {
 }
 
 export interface RuntimeContext {
+  bindPersonalisation?: (read: () => import('../modules/mike-personalisation/preferences.js').Personalisation) => void;
   modelConcurrencyProbe?: (count: number, signal: AbortSignal) => Promise<import('../delegate/model-probe.js').ModelProbeResult>;
   /** Optional owner policy, after transport authentication and before business/SSE dispatch. */
   authorizeRequest?: (request: IncomingMessage) => Promise<Response | undefined>;
@@ -780,6 +781,7 @@ export function createHttpServer(ctx: RuntimeContext): Server {
   // 原挂本位 chats 与 settings 之间）已撤——业主圈定砍（issue #7 评论
   // 7046307247），复建保障=git 历史+跑路版三处在档；生态 iLink 插件承接。】
   const settingsMounted = mountSettingsBookModule(router, { dbPath: c3ModuleDb(SETTINGS_MODULE_NAME), modelAuth:effectiveCtx.modelAuth, probe: effectiveCtx.modelConcurrencyProbe });
+  effectiveCtx.bindPersonalisation?.(() => settingsMounted.store.getPersonalisation());
   settingsMounted.setAuditAppend((input) => auditMounted.store.append(input));
   settingsMounted.setIsOffline(() => airplaneMounted.store.isOffline());
 
