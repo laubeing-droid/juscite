@@ -4306,6 +4306,26 @@ def _selfcheck() -> None:
     emit({"status": "ok", "operation": operation, **report})
 
 
+def cmd_merge_docx(args: argparse.Namespace) -> None:
+    from docxcompose.composer import Composer
+    require_docx("merge-docx")
+    output = Path(args.output)
+    if output.exists() or not 1 <= len(args.input) <= 100:
+        fail("DOCX_OUTPUT_INVALID", operation="merge-docx")
+    try:
+        composer = Composer(Document(args.input[0]))
+        for path in args.input[1:]:
+            composer.append(Document(path))
+        with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+            staged = Path(folder) / "merged.docx"
+            composer.save(staged)
+            Document(staged)
+            os.link(staged,output)
+    except Exception:
+        fail("DOCX_MERGE_FAILED", operation="merge-docx")
+    emit({"status":"ok","operation":"merge-docx","bytes":output.stat().st_size})
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Juscite deterministic DOCX worker")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -4428,6 +4448,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--structure", default=None,
                    help="结构识别 JSON 文件（items:[{index,level,confidence?,source?}]）")
     p.set_defaults(func=cmd_reference_format)
+    p = sub.add_parser("merge-docx")
+    p.add_argument("--input", action="append", required=True)
+    p.add_argument("--output", required=True)
+    p.set_defaults(func=cmd_merge_docx)
     return parser
 
 

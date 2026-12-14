@@ -4079,3 +4079,11 @@ runtime/src/modules/settings-book.ts、server/http-server.ts、cli/serve-entry.t
 - A0809 以 case-ref 20261206_克隆 case-board/src-tauri/src/tabular_digest.rs 为唯一转写来源。原件与原 LICENSE 全文保留于 workspace/upstream/case-ref，见 SOURCE.md、LICENSE.txt。Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。PolyForm Noncommercial License 1.0.0，商业用途须事先取得书面许可，未核实另行授权。
 - workspace/tabular-digest.js、intake-document.js、extract.mjs、parsing/doc-worker/documentWorker.js 用已有解析进程和随包 SheetJS 实现受控摘要、截断区提示与按原件数值列核算。既有默认分页与解析限制保留。material-jobs.js、index.js、cases/client/cases-client-source.js、workspace/client/workspace-client.js 复用分件作业、登记目录权限、已装本机 PDF 水印组件与 OCR 入口，确认后只识别临时副本。
 - U0152 查阅 case-access-ref 20261206_克隆 backend/src/modules/compliance/compliance.analysis.ts 和 tabular/tabular.generation.ts 的任务概念。仓库根 LICENSE 为 AGPL-3.0。未复制其原码、Schema 或提示。workspace/compliance.js 在既有规则与问题的逐项持久、事件和本机 Pi 调用上独立实现版本、配置指纹、世代校验、权限续验和超限逐项说明。未引入其调度器或迁移 docs 矩阵。
+
+## P11-W02 表单、压缩和合卷
+
+legal_document_formatting/scripts/pdf_worker.py、pdf-bridge.mjs、docx_worker.py 和 requirements.txt 复用现有 pypdf 6.11.0、reportlab、Pillow、python-docx 与随包中文字体，增加独立表单外观/展平、压缩收益、页码叠印、AES、保留书签与 DOCX 合并。desktop-helpers阅卷 v1.1.13 source/electron/sidecars/pdf-worker/pdf_worker.py 未见许可，仅参考行为。esign apps/esign/src/utils/acroFieldExtractor.js（根 AGPL-3，例外依原声明）仅参考字段类型。docassemble_base/docassemble/base/file_docx.py:127、util.py:13170（MIT）和补读源码/docxcompose/source/docxcompose-2.2.0 仅核接口。没有搬用上述实现。
+
+Office 内置 Python 的 Lib/site-packages 新增 docxcompose 2.2.0（4teamwork AG，MIT）和 Babel 2.19.0（Babel Team，BSD-3-Clause；另保留 babel/locale-data/LICENSE.unicode），用于 Composer.append 顺序合并 DOCX。只收本机同版本纯 Python 分发中逐件核对 dist-info/RECORD 的 1199 个文件，保留对应 dist-info/licenses/LICENSE、METADATA，排除脚本、缓存和本机安装记录。原发行页 https://pypi.org/project/docxcompose/2.2.0/ 和 https://pypi.org/project/Babel/2.19.0/ 。保留原字节，未宣称已从网络复核 wheel 签名。
+
+plugins/dsh-engine/docs/{pdf.js,pdf-tools.js,tools.js,index.js,docx.js,docx-pdf.js,client/pdf-assembly.js,client/docs-client.js} 与 cases/{material-volume.js,index.js,client/material-volume.js,client/cases-client-source.js}、各 package.json 和 probes/absorb-P11.suite.mjs 自写接线及合成用例。沿用 P01-W09 工具与 P01-W50 目录映射、W12 既有旧 DOC 转换和 docs/upstream/review-anchor/convert.js（原 LICENSE.txt 随原件，未重复搬运）。不修改原件、图像印记不作数字签名、无合规验证器不标 PDF/A。

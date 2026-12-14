@@ -1055,6 +1055,21 @@ def widgets(doc):
                        type=kind, options=options, readOnly=bool(flags & 1), signed=ft == "/Sig" and value is not None)
             if kind not in ("signature", "push") and not flags & 8192:
                 row["value"] = list(map(str, value)) if isinstance(value, list) else str(value or "").removeprefix("/") if ft == "/Btn" else str(value or "")
+            appearance = str(inherit("/DA", doc.root_object["/AcroForm"].get("/DA","") if "/AcroForm" in doc.root_object else ""))
+            sizes = re.findall(r"([\d.]+)\s+Tf\b",appearance)
+            default = inherit("/DV")
+            if kind in ("signature","push") or flags & 8192:
+                default = None
+            elif isinstance(default,list):
+                default = list(map(str,default))
+            elif default is not None:
+                default = str(default).removeprefix("/") if ft == "/Btn" else str(default)
+            value = row.get("value")
+            row.update(name=row["field_id"], default=default, export=options,
+                       fontSize=float(sizes[-1]) if sizes and re.fullmatch(r"\d+(?:\.\d+)?",sizes[-1]) else None,
+                       multiline=bool(flags & 4096), imageSignature=widget.get("/JusciteImage") == "image",
+                       filled=(row["signed"] or widget.get("/JusciteImage")=="image") if ft=="/Sig" else
+                              value not in (None, "", [], "Off") if ft=="/Btn" else value not in (None, "", []))
             found.append((row, widget, parent, inherit("/MaxLen")))
     return found
 
@@ -1139,6 +1154,85 @@ def fill_form(writer, changes):
                 widget[N("/AP")] = DictionaryObject({N("/N"):writer._add_object(ap)})
         verified.append((row["page"],row["widget"],value))
     return verified
+
+
+def form_finalize(writer, signatures, flatten):
+    import base64
+    from PIL import Image
+    from pypdf import PdfReader
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject as N, DecodedStreamObject, RectangleObject, TextStringObject
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen.canvas import Canvas
+    pairs = widgets(writer)
+    require_pdf(pairs and "/AcroForm" in writer.root_object, "no_fillable_form")
+    require_pdf("/XFA" not in writer.root_object["/AcroForm"], "PDF_XFA_UNSUPPORTED")
+    for sig in signatures:
+        found = [(row,w) for row,w,*_ in pairs if all(sig.get(k)==row[k] for k in ("field_id","page","widget"))]
+        require_pdf(len(found)==1 and sig.get("confirmed") is True, "PDF_SIGNATURE_CONFIRM_REQUIRED")
+        row,widget = found[0]
+        require_pdf(row["type"]=="signature" and not row["signed"] and not row["readOnly"] and
+                    widget.get("/JusciteImage")!="image","PDF_FIELD_READONLY")
+        x,y,r,t = row["rect"]
+        require_pdf(0<r-x<=14400 and 0<t-y<=14400, "PDF_WIDGET_INVALID")
+        stream = io.BytesIO()
+        with Image.open(io.BytesIO(base64.b64decode(sig["image"],validate=True))) as image:
+            require_pdf(image.format in ("PNG","JPEG") and image.width*image.height<=12000000,"PDF_SIGNATURE_IMAGE_INVALID")
+            canvas=Canvas(stream,pagesize=(r-x,t-y))
+            canvas.drawImage(ImageReader(image),0,0,r-x,t-y,preserveAspectRatio=True,mask="auto")
+            canvas.save()
+        visual = PdfReader(stream).pages[0]
+        ap = DecodedStreamObject()
+        ap.set_data(visual.get_contents().get_data())
+        ap.update({N("/Type"):N("/XObject"),N("/Subtype"):N("/Form"),
+                   N("/BBox"):RectangleObject([0,0,r-x,t-y]),N("/Resources"):visual["/Resources"].clone(writer)})
+        widget[N("/AP")] = DictionaryObject({N("/N"):writer._add_object(ap)})
+        widget[N("/JusciteImage")] = TextStringObject("image")
+    if not flatten:
+        return
+    require_pdf(not any(row["signed"] for row,*_ in pairs),"PDF_SIGNED_FLATTEN_DENIED")
+    for page in writer.pages:
+        keep = ArrayObject()
+        commands=[]
+        for index,ref in enumerate(page.get("/Annots",[])):
+            widget=ref.get_object()
+            if widget.get("/Subtype")!="/Widget":
+                keep.append(ref)
+                continue
+            if int(widget.get("/F",0)) & 35:
+                continue
+            normal=widget["/AP"]["/N"] if "/AP" in widget and "/N" in widget["/AP"] else None
+            if normal is not None and not hasattr(normal,"get_data"):
+                normal=normal.get(str(widget.get("/AS","/Off")))
+                if normal is not None:
+                    normal=normal.get_object()
+            if normal is None:
+                row=next(row for row,w,*_ in pairs if w is widget)
+                require_pdf(not row["filled"] or row["type"]=="radio" and widget.get("/AS")=="/Off","PDF_APPEARANCE_MISSING")
+                continue
+            a,b,c,d,e,f=map(float,normal.get("/Matrix",[1,0,0,1,0,0]))
+            l,bottom,r,top=map(float,normal["/BBox"])
+            xs,ys=zip(*[(a*i+c*j+e,b*i+d*j+f) for i in (l,r) for j in (bottom,top)])
+            x,y,right,t=map(float,widget["/Rect"])
+            require_pdf(max(xs)>min(xs) and max(ys)>min(ys) and right>x and t>y,"PDF_WIDGET_INVALID")
+            sx,sy=(right-x)/(max(xs)-min(xs)),(t-y)/(max(ys)-min(ys))
+            if "/Resources" not in page:
+                page[N("/Resources")]=DictionaryObject()
+            resources=page["/Resources"]
+            if "/XObject" not in resources:
+                resources[N("/XObject")]=DictionaryObject()
+            objects=resources["/XObject"]
+            name="/Field%d"%index
+            while name in objects:
+                name+="_"
+            objects[N(name)]=normal.indirect_reference
+            commands.append("q %.8f 0 0 %.8f %.8f %.8f cm %s Do Q"%(sx,sy,x-sx*min(xs),y-sy*min(ys),name))
+        page[N("/Annots")]=keep
+        if commands:
+            content=page.get_contents()
+            data=DecodedStreamObject()
+            data.set_data(b"q\n"+(content.get_data() if content is not None else b"")+b"\nQ\n"+"\n".join(commands).encode("ascii"))
+            page.replace_contents(data)
+    writer.root_object.pop("/AcroForm",None)
 
 
 def preview_png(path, page):
@@ -1298,14 +1392,29 @@ def cmd_merge_supplement(sources, data, target):
         writer.append(PdfReader(stream), import_outline=False)
     page_map = []
     for row, doc in zip(records, documents):
+        preserve = data.get("preserveOutline") is True
+        if preserve:
+            writer.append(doc,outline_item=row["title"],import_outline=True)
         for i, page in enumerate(doc.pages):
-            writer.add_page(page)
+            if not preserve:
+                writer.add_page(page)
             page_map.append(dict(sourceId=row["sourceId"], sourcePage=i+1,
                                  page=row["start"]+i, bates=row["batesStart"]+i))
-        writer.add_outline_item(row["title"], row["start"]-1)
+        if not preserve:
+            writer.add_outline_item(row["title"], row["start"]-1)
     writer.write(target)
     check = PdfReader(target)
-    require_pdf([check.get_destination_page_number(mark)+1 for mark in check.outline] ==
+    if data.get("preserveOutline") is True:
+        def tree(reader,rows,offset):
+            return [tree(reader,mark,offset) if isinstance(mark,list) else
+                    (mark.title,reader.get_destination_page_number(mark)+offset) for mark in rows]
+        expected=[]
+        for row,doc in zip(records,documents):
+            expected.append((row["title"], row["start"]-1))
+            if doc.outline:
+                expected.append(tree(doc,doc.outline,row["start"]-1))
+        require_pdf(tree(check,check.outline,0)==expected,"PDF_BOOKMARK_VERIFY_FAILED")
+    require_pdf([check.get_destination_page_number(mark)+1 for mark in check.outline if not isinstance(mark,list)] ==
                 [row["start"] for row in records], "PDF_VERIFY_FAILED")
     return dict(tocPages=offset, entries=records, pageMap=page_map, signed=signed), total+offset
 
@@ -1328,14 +1437,96 @@ def supplement_spec(args, data):
                 sourceIds=[item["id"] for item in files])
 
 
+def archive_result(source, report):
+    from xml.etree import ElementTree
+    target = source.with_name("archive.pdf")
+    bad = "PDF_ARCHIVE_VALIDATION_FAILED"
+    require_pdf(isinstance(report, str) and "<!" not in report, bad)
+    try:
+        root = ElementTree.fromstring(report)
+    except ElementTree.ParseError as exc:
+        raise PdfFailure(bad) from exc
+    jobs = root.findall("./jobs/job")
+    summaries = root.findall("./batchSummary")
+    require_pdf(root.tag == "report" and len(jobs) == len(summaries) == 1, bad)
+    job, summary = jobs[0], summaries[0]
+    item = job.find("item")
+    require_pdf(item is not None and Path(item.findtext("name") or "").name == target.name and
+                item.get("size") == str(target.stat().st_size), bad)
+    require_pdf(summary.get("totalJobs") == "1" and all(summary.get(k) == "0" for k in
+                ("failedToParse", "encrypted", "outOfMemory", "veraExceptions")), bad)
+    totals = summary.find("validationReports")
+    require_pdf(totals is not None and totals.get("compliant") == "1" and
+                totals.get("nonCompliant") == totals.get("failedJobs") == "0", bad)
+    require_pdf(len(job.findall("validationReport")) == 1, bad)
+    result = job.find("validationReport")
+    details = result.find("details")
+    require_pdf(result.get("profileName") == "PDF/A-2b validation profile" and
+                result.get("isCompliant") == "true" and details is not None and
+                details.get("failedRules") == details.get("failedChecks") == "0" and
+                details.get("passedChecks", "").isdigit() and int(details.get("passedChecks")) > 0, bad)
+    before, _ = inspect_pdf(source, [])
+    after, info = inspect_pdf(target, [])
+    mismatch = "PDF_ARCHIVE_CONTENT_CHANGED"
+    require_pdf(not info["encrypted"] and len(before.pages) == len(after.pages), mismatch)
+
+    def outline(doc, rows):
+        return [outline(doc, row) if isinstance(row, list) else
+                (row.title, doc.get_destination_page_number(row)) for row in rows]
+
+    def links(doc, page):
+        values = []
+        for ref in (page["/Annots"] if "/Annots" in page else []):
+            annot = ref.get_object()
+            if annot.get("/Subtype") != "/Link":
+                continue
+            action = annot["/A"] if "/A" in annot else {}
+            dest = annot["/Dest"] if "/Dest" in annot else action.get("/D")
+            if hasattr(dest, "get_object"):
+                dest = dest.get_object()
+            if isinstance(dest, str):
+                dest = doc.get_destination_page_number(doc.named_destinations[dest])
+            elif isinstance(dest, list):
+                dest = doc.get_page_number(dest[0].get_object()) if hasattr(dest[0], "idnum") else int(dest[0])
+            values.append((str(action.get("/URI", "")), str(dest)))
+        return sorted(values)
+
+    require_pdf(outline(before, before.outline) == outline(after, after.outline), mismatch)
+    for original, converted in zip(before.pages, after.pages):
+        require_pdf((original.get("/Contents") is None or converted.get("/Contents") is not None) and
+                    original.rotation == converted.rotation and
+                    all(abs(float(a)-float(b)) < 0.1 for box in ("mediabox","cropbox") for a,b in
+                        zip(getattr(original,box), getattr(converted,box))) and
+                    links(before, original) == links(after, converted), mismatch)
+    return dict(pdfa="PDF/A-2b", validator="veraPDF", page_count=len(after.pages))
+
+
 def process_pdf(args, data):
     from pypdf import PdfWriter
     op = args.command
     sources = [Path(p) for p in args.input]
     output = Path(args.output) if args.output else None
+    if op == "archive-ready":
+        # PDF/A-2 requires printable annotations. Only visible navigation links
+        # in the temporary, already merged copy may acquire the Print flag.
+        from pypdf.generic import NameObject, NumberObject
+        require_pdf(len(sources) == 1 and output and not output.exists(), "PDF_OUTPUT_INVALID")
+        reader, _ = inspect_pdf(sources[0], [])
+        writer = PdfWriter(clone_from=reader)
+        for page in writer.pages:
+            for ref in (page["/Annots"] if "/Annots" in page else []):
+                annot = ref.get_object()
+                if annot.get("/Subtype") == "/Link":
+                    flags = int(annot.get("/F", 0))
+                    require_pdf(not (flags & (1 | 2 | 32)), "PDF_ARCHIVE_CONVERSION_FAILED")
+                    annot[NameObject("/F")] = NumberObject(flags | 4)
+        writer.write(output)
+        return {}
+    if op == "archive":
+        return archive_result(sources[0], data.get("report"))
     passwords = data.get("passwords", [])
     require_pdf(isinstance(passwords,list) and all(isinstance(p,str) for p in passwords))
-    require_pdf(len(sources)==1 or op in ("merge","images-to-pdf","cert-crop","merge-supplement"))
+    require_pdf(len(sources)==1 or op in ("watermark","merge","images-to-pdf","cert-crop","merge-supplement"))
     if output:
         require_pdf(not output.exists() and output.parent.is_dir(), "PDF_DECRYPT_FAILED" if op=="decrypt" else "PDF_OUTPUT_INVALID")
     info, checks = {}, []
@@ -1369,6 +1560,17 @@ def process_pdf(args, data):
             writer = PdfWriter(clone_from=doc)
             if op == "form-fill":
                 checks = fill_form(writer, data.get("changes"))
+            elif op == "form-apply":
+                changes = data.get("changes",[])
+                signatures = data.get("signatures",[])
+                flatten = data.get("flatten") is True
+                require_pdf(changes or signatures or flatten)
+                if changes:
+                    checks = fill_form(writer,changes)
+                form_finalize(writer,signatures,flatten)
+                info.update(flattened=flatten,imageSignatures=len(signatures))
+                if flatten:
+                    checks = []
             elif op in ("overlay","preview") and data.get("boxes"):
                 font = register_reportlab_songti()[0]
                 for box in data["boxes"]:
@@ -1382,6 +1584,34 @@ def process_pdf(args, data):
                     x,y,w,h = box["rect"]
                     require_pdf(0 <= x < x+w <= width and 0 <= y < y+h <= height and str(box["text"]).strip(), "PDF_BOX_INVALID")
                     dst.merge_page(paint_text(width,height,box["text"],font,x,height-y-h,(w,h)))
+            elif op == "watermark":
+                from pypdf import Transformation
+                require_pdf(len(sources)==2)
+                mark, details=inspect_pdf(sources[1],passwords)
+                require_pdf(not details["locked"],"PASSWORD_REQUIRED")
+                idx=data.get("watermarkPage",1)
+                require_pdf(type(idx) is int and 1<=idx<=len(mark.pages),"PDF_RANGE_INVALID")
+                overlay=mark.pages[idx-1]
+                if overlay.rotation:
+                    overlay.transfer_rotation_to_content()
+                require_pdf(not overlay.get("/Annots"),"PDF_WATERMARK_ANNOTATIONS")
+                pages=data.get("pages")
+                require_pdf(isinstance(pages,list) and pages and all(type(n) is int and 1<=n<=len(writer.pages) for n in pages)
+                            and len(set(pages))==len(pages),"PDF_RANGE_INVALID")
+                for n in pages:
+                    dst=writer.pages[n-1]
+                    if dst.rotation:
+                        dst.transfer_rotation_to_content()
+                    src,box=overlay.cropbox,dst.cropbox
+                    scale=min(float(box.width)/float(src.width),float(box.height)/float(src.height))
+                    tx=float(box.left)+(float(box.width)-float(src.width)*scale)/2-float(src.left)*scale
+                    ty=float(box.bottom)+(float(box.height)-float(src.height)*scale)/2-float(src.bottom)*scale
+                    dst.merge_transformed_page(overlay,Transformation().scale(scale).translate(tx,ty))
+                info["watermarkedPages"]=pages
+            elif op == "seal":
+                secret=data.get("secret")
+                require_pdf(isinstance(secret,str) and 1<=len(secret.encode("utf8"))<=127)
+                writer.encrypt(secret,algorithm="AES-256")
             elif op == "overlay":
                 raise PdfFailure("PDF_BOX_INVALID")
             elif op == "merge":
@@ -1417,7 +1647,7 @@ def process_pdf(args, data):
                         writer.compress_identical_objects()
                     writer.write(target)
                     if op == "compress":
-                        info["status"] = "no_gain" if target.stat().st_size >= info["size"] else "compressed"
+                        info["status"] = "no_gain" if target.stat().st_size * 100 > info["size"] * 95 else "compressed"
                 except (ImportError,OSError):
                     raise
                 except Exception:
@@ -1426,15 +1656,19 @@ def process_pdf(args, data):
                     info["status"] = "failed_use_original"
             if op == "compress" and info["status"] != "compressed":
                 shutil.copyfile(sources[0], target)
-        reopened, result = inspect_pdf(target, [])
-        require_pdf(not result["encrypted"] and result["page_count"]==expected, "PDF_VERIFY_FAILED")
+        reopened, result = inspect_pdf(target, [secret] if op=="seal" else [])
+        require_pdf(result["encrypted"]==(op=="seal") and not result["locked"] and result["page_count"]==expected, "PDF_VERIFY_FAILED")
+        if op=="compress":
+            info.update(bytes_before=info["size"],bytes_after=result["size"])
+        if info.get("flattened"):
+            require_pdf(not widgets(reopened) and "/AcroForm" not in reopened.root_object,"PDF_VERIFY_FAILED")
         if checks:
             actual = {(r["page"],r["widget"]):r.get("value") for r,*_ in widgets(reopened)}
             require_pdf(all(actual.get((p,i))==v for p,i,v in checks),"PDF_FORM_VERIFY_FAILED")
         if op == "preview":
             info["image"] = preview_png(target, data.get("page",1))
             return info
-        info.update(resultEncrypted=False, page_count=expected, has_toc=result["has_toc"],
+        info.update(resultEncrypted=op=="seal", page_count=expected, has_toc=result["has_toc"],
                     resultRevision=result["sha256"], resultSize=result["size"],
                     signatureStatus="modified_not_validated" if info.get("signed") else "unsigned")
         with target.open("rb") as src, output.open("xb") as dest:
@@ -1490,7 +1724,7 @@ def main() -> None:
     refresh.add_argument("--input", required=True)
     refresh.add_argument("--output", required=True)
     refresh.set_defaults(func=cmd_refresh_toc)
-    for operation in ("inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress","merge-supplement","cert-crop"):
+    for operation in ("archive-ready","archive","form-apply","watermark","seal","inspect","decrypt","form-inspect","form-fill","images-to-pdf","merge","split","rotate","preview","overlay","compress","merge-supplement","cert-crop"):
         pdf = sub.add_parser(operation)
         pdf.add_argument("--input", action="append", required=operation!="merge-supplement")
         if operation == "merge-supplement":

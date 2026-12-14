@@ -167,15 +167,16 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 434 条路由逐条唯一，原证据路由与工作台入口在册',
-    casesRoutes.length === 434 && new Set(casesRoutes).size === 434 &&
+  check('mount/cases-routes', '案件 435 条路由逐条唯一，原证据路由与工作台入口在册',
+    casesRoutes.length === 435 && new Set(casesRoutes).size === 435 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
+      ["/materials/volume"].every(path => casesRoutes.includes(API + path)) &&
       ["items","status","batch-status","segments","split-confirm","merge","groups","batches","move","facts","links","cross-exam","units","hearing","suggest"]
         .every(op => casesRoutes.includes(API + '/evidence-workbench/' + op)),
     JSON.stringify(casesRoutes));
-  check('mount/no-tools-growth', '工具 237 个含工作台两个入口，各自唯一',
-    externalNames.length === 237 && new Set(externalNames).size === 237 &&
-      ['evidence_workbench_read', 'evidence_workbench_write'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
+  check('mount/no-tools-growth', '工具 238 个含工作台两个入口，各自唯一',
+    externalNames.length === 238 && new Set(externalNames).size === 238 &&
+      ['evidence_workbench_read', 'evidence_workbench_write','pdf_compress'].every(name => externalNames.includes(name)), `total=${externalNames.length}`);
 } catch (err) {
   check('mount/pool', '真宿主装配抛错（具名不静默）', false, String(err?.stack ?? err).slice(0, 300));
 }

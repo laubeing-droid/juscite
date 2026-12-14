@@ -1,5 +1,6 @@
 import {dirname,basename,join,resolve,relative,isAbsolute,sep} from 'node:path'
 import {tmpdir} from 'node:os'
+import {mountPdfAssembly} from './pdf.js'
 import {convertDocxToPdf} from './docx-pdf.js'
 import {mkdtempSync,existsSync,mkdirSync,writeFileSync,readFileSync,realpathSync,lstatSync,rmSync} from 'node:fs'
 import {createHash,randomUUID} from 'node:crypto'
@@ -25,7 +26,7 @@ const check=(ok,code='PDF_INVALID_ARGUMENT')=>{if(!ok)throw Object.assign(new Er
 const operations=['merge-supplement','cert-crop','inspect','images-to-pdf','decrypt','form-inspect','form-fill','merge','split','rotate','preview','overlay','compress']
 const pdfCode=e=>/^(?:PDF_[A-Z_]+|EMPTY_PDF|PASSWORD_REQUIRED|IMAGE_[A-Z_]+|no_fillable_form)$/.test(e.code)?e.code:'PDF_PROCESS_FAILED'
 
-export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest}){
+export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest,documents,documentSkillExecute}){
   const pending=new Map(),grants=new Map(),reviews=new Map()
   ctx.effect(()=>()=>{for(const entry of pending.values())entry.abort();grants.clear();reviews.clear()})
   async function authorize(headers,signal,caseId){
@@ -124,7 +125,10 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
         pages.push({name:file.name,bytes})
       }
     }
-    const {info,bytes}=await run(operation,pages,{...options,passwords},signal)
+    const {info,bytes}=await run(operation,pages,{...options,passwords},signal).catch(error=>{
+      if(operation!=='compress'||!['PDF_INSPECT_FAILED','PDF_PROCESS_FAILED'].includes(error.code))throw error
+      return {info:{ok:true,status:'failed_use_original',code:error.code,page_count:'未知'}}
+    })
     if(exec)check(JSON.stringify(await threadScope(exec.threadId,headers,signal))===JSON.stringify(thread),'PDF_ACCESS_DENIED')
     check(actor===await authorize(headers,signal,thread?.caseId||caseId),'PDF_ACCESS_DENIED')
     for(const [i,f] of files.entries())if(workspace||f.materialId)check(digest(source(f,actor,workspace).bytes)===revision[i],'PDF_SOURCE_CHANGED')
@@ -153,7 +157,7 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
       delete visible.image
       visible.output=name
     }
-    if(!bytes)return visible
+    if(!bytes||operation==='compress'&&info.status!=='compressed')return visible
     const fid=randomUUID(),derivedFrom=files.map((f,i)=>({materialId:f.materialId||revision[i],sourceRevision:f.materialId?f.sourceRevision:revision[i],sha256:revision[i]}))
     const dir=workspace||join(exportsDir,'pdf-tools',digest(actor))
     if(!workspace){
@@ -170,6 +174,8 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
     }catch(error){rmSync(output,{force:true});throw error}
     return {...visible,...receipt,...(workspace?{output:name}:{content:bytes.toString('base64')})}
   }
+  mountPdfAssembly(ctx,{apiRoute,json,db,exportsDir,businessRequest,documents,documentSkillExecute,pending,
+    authorize,threadScope,source,check,digest,pdfRunner,convertDocxToPdf})
   for(const action of [...operations,'cancel'])apiRoute('/pdf-tools/'+action,['POST'],async request=>{
     const headers=new Headers(ctx.connection.requestHeaders?.()||request.headers)
     if(!headers.has('cookie')&&request.headers.has('cookie'))headers.set('cookie',request.headers.get('cookie'))
@@ -215,6 +221,7 @@ export function mountPdfTools(ctx,{apiRoute,json,db,exportsDir,businessRequest})
     }catch(e){
       if(controller?.signal.aborted||request.signal.aborted)return json({ok:false,status:'cancelled',code:'PDF_CANCELLED',error:'PDF_CANCELLED'})
       const code=pdfCode(e)
+      if(code==='PDF_TIMEOUT')return json({ok:false,code,error:code},503)
       return json({ok:false,code,error:code},code==='PDF_ACCESS_DENIED'?403:400)
     }finally{if(controller)pending.delete(key)}
   })

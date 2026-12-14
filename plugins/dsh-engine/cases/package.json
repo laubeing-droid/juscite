@@ -53,6 +53,7 @@
     "evidence-records.js",
     "evidence-exam.js",
     "evidence-segments.js",
+    "material-volume.js",
     "parties.js",
     "intake.js",
     "intake-requests.js",

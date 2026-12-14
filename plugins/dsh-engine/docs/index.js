@@ -2716,7 +2716,7 @@ export function apply(ctx, config) {
 
   // 文书域搬迁承接面（三文书工具 EXACT-NAME；需 exec 上下文管线注入
   // threadId/turnId/workspace——runtime 侧接线见 mcp/call dsh 分支与 exec 扩展）。
-  const pdfTools=mountPdfTools(ctx,{apiRoute,json,db,exportsDir:docs.exportRoot(),businessRequest})
+  const pdfTools=mountPdfTools(ctx,{apiRoute,json,db,exportsDir:docs.exportRoot(),businessRequest,documents:()=>({docxService,governance}),documentSkillExecute})
   registerDocTools(ctx,pdfTools)
   registerReviewTools(ctx, docs)
   const docxService = mountDocx(ctx, { db, docs, dbPath, apiRoute, json, extractDocxParagraphs, defineTool })

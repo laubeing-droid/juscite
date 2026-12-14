@@ -984,3 +984,376 @@ section('P11-W01','视频转写授权、恢复与单帧核查',async()=>{
     }
   }
 })
+
+section('P11-W02','PDF 受控派生、表单、叠印与合卷',async()=>{
+ const {absorbRig}=await import('./absorb-rig.mjs')
+ const {default:assert}=await import('node:assert/strict')
+ const {createHash,randomUUID}=await import('node:crypto')
+ const {spawnSync}=await import('node:child_process')
+ const {readFileSync,writeFileSync,existsSync}=await import('node:fs')
+ const {join}=await import('node:path')
+ const {setTimeout:wait}=await import('node:timers/promises')
+ const {watermarkPages}=await import('../plugins/dsh-engine/docs/pdf.js')
+ const {officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+ const digest=b=>createHash('sha256').update(b).digest('hex')
+ let root,picture,att
+ const rig=await absorbRig({plugins:['cases','docs','workspace'],domain:'docs',extra(req,res,url){
+   if(url.pathname==='/v1/threads/assembly'){
+     res.end(JSON.stringify({id:'assembly',workspace:root}));return true
+   }
+   if(att&&url.pathname==='/v1/attachments/'+att.id+'/content'&&url.searchParams.get('thread_id')==='assembly'){
+     res.end(JSON.stringify({attachment:att,dataBase64:picture}));return true
+   }
+   return false
+ }})
+ try{
+   root=rig.root
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const scripts=join(repo,'packaging/assets-src/skills/legal_document_formatting/scripts')
+   const py=officeRuntime().python
+   const python=src=>{
+     const result=spawnSync(py,['-I','-B','-X','utf8','-c','import sys,os,io,json\nfrom pathlib import Path\nfrom pypdf import PdfReader,PdfWriter\nos.chdir(sys.argv[1])\n'+src,root,scripts],
+       {windowsHide:true,encoding:'utf8',timeout:60000})
+     assert.equal(result.status,0,result.stderr+result.stdout.slice(-300));return result.stdout
+   }
+   python(`from PIL import Image, ImageDraw
+from reportlab.pdfgen.canvas import Canvas
+from pypdf.generic import NameObject as N, DictionaryObject as D, NumberObject as Num, TextStringObject as T, RectangleObject
+from docx import Document
+for i in range(5):
+ im=Image.new("RGB",(360,270),"white")
+ ImageDraw.Draw(im).rectangle((20,20,290,180),fill=(120,40,i*30))
+ im.save("image%d.png"%i)
+for name,total in [("short",2),("book",30),("stamp",1)]:
+ c=Canvas(name+".pdf")
+ for j in range(total):
+  c.drawString(65,620,name+" "+str(j+1))
+  if name=="book" and j in (0,4):
+   c.bookmarkPage("d"+str(j));c.addOutlineEntry("o"+str(j),"d"+str(j),level=int(j>0))
+  if j==0 and name!="stamp":c.linkURL("https://example.invalid/",(20,20,220,42))
+  if name=="book" and j==1:c.setPageSize((480,720))
+  c.showPage()
+ c.save()
+for name,secret in [("secret","fixture-secret"),("empty","")]:
+ w=PdfWriter(clone_from=PdfReader("short.pdf"));w.encrypt(secret,algorithm="AES-256");w.write(name+".pdf")
+c=Canvas("form.pdf")
+c.drawString(10,790,"ORIGINAL")
+c.linkURL("https://example.invalid/",(10,750,100,760))
+form=c.acroForm
+form.textfield(name="initial",value="abc",x=20,y=650,fontSize=11)
+form.textfield(name="empty",fieldFlags="multiline",x=20,y=520,width=275,height=80,fontSize=12)
+form.checkbox(name="checked",x=30,y=465)
+form.choice(name="select",value="A",options=["A","B"],x=30,y=410)
+form.radio(name="pick",value="Left",selected=True,x=30,y=345)
+form.radio(name="pick",value="Right",selected=False,x=85,y=345)
+c.showPage();c.save()
+w=PdfWriter(clone_from=PdfReader("form.pdf"))
+sig=D({N("/FT"):N("/Sig"),N("/Type"):N("/Annot"),N("/Subtype"):N("/Widget"),N("/Rect"):RectangleObject([50,180,180,310]),N("/T"):T("seal"),N("/F"):Num(4)})
+ref=w._add_object(sig);w.pages[0]["/Annots"].append(ref);w.root_object["/AcroForm"]["/Fields"].append(ref)
+w.write("fillable.pdf")
+sig[N("/V")]=D({N("/Type"):N("/Sig"),N("/Contents"):T("SYNTHETIC")})
+w.write("signed.pdf")
+for label in ("one","two"):
+ doc=Document();doc.sections[0].header.paragraphs[0].text="Header "+label
+ doc.add_paragraph("合成材料 "+label)
+ doc.add_table(1,1).cell(0,0).text="Table "+label
+ doc.save(label+".docx")
+Path("bad.pdf").write_bytes(b"not a PDF")
+c=Canvas("dense.pdf",pageCompression=0)
+for k in range(42):
+ for i in range(340):c.drawString(40,600,"Synthetic text repeated in a compressed PDF fixture")
+ c.showPage()
+c.save()
+w=PdfWriter(clone_from=PdfReader("short.pdf"));w.add_attachment("random.dat",os.urandom(1200000));w.write("dense-random.pdf")`)
+   const worker=(op,names,options={},ok=true)=>{
+     const dest=join(root,randomUUID()+'.pdf')
+     const args=['-I','-B','-X','utf8',join(scripts,'pdf_worker.py'),op,...names.flatMap(name=>['--input',join(root,name)])]
+     if(op!=='inspect')args.push('--output',dest)
+     const run=spawnSync(py,args,{input:JSON.stringify(options),encoding:'utf8',timeout:60000,windowsHide:true})
+     assert.equal(run.status,ok?0:1,op+' '+run.stderr+' '+run.stdout.slice(0,170))
+     const info=JSON.parse(run.stdout)
+     assert.equal(info.ok,ok)
+     if(op!=='inspect'&&ok)assert.ok(existsSync(dest))
+     if(!ok)assert.ok(!existsSync(dest))
+     return info
+   }
+   for(const [op,names,options] of [
+     ['inspect',['book.pdf']],['decrypt',['secret.pdf'],{passwords:['fixture-secret']}],['compress',['dense.pdf']],
+     ['images-to-pdf',['image0.png','image1.png']],['merge',['book.pdf','short.pdf']],
+     ['overlay',['short.pdf'],{boxes:[{page:1,text:'合成标记',rect:[50,50,160,50]}]}]
+   ]){
+     worker(op,names,options)
+     worker(op,['bad.pdf'],{},false)
+   }
+   const no=worker('decrypt',['secret.pdf'],{passwords:['wrong']},false)
+   assert.equal(no.error.code,'PASSWORD_REQUIRED')
+   python(`sys.path.insert(0,sys.argv[2])
+import pdf_worker as pdf
+from unittest.mock import patch
+from argparse import Namespace
+with patch.object(PdfWriter,"compress_identical_objects",side_effect=ValueError("simulated")):
+ x=pdf.process_pdf(Namespace(input=["dense.pdf"],command="compress",output="fallback.pdf"),{})
+ assert x["status"]=="failed_use_original" and Path("fallback.pdf").read_bytes()==Path("dense.pdf").read_bytes()
+import legacy_office_worker as legacy,contextlib
+Path('stub.doc').write_bytes(b"synthetic")
+with patch.object(legacy,"candidates",return_value=[]), contextlib.redirect_stdout(io.StringIO()) as buf:
+ try: legacy.cmd_convert(Namespace(input="stub.doc",output="unused.docx"))
+ except SystemExit: pass
+ assert json.loads(buf.getvalue())['status']=='unsupported' and not Path('unused.docx').exists()`)
+   console.log('direct six worker operations, six invalid, failed compression fallback PASS')
+
+   const raw=name=>readFileSync(join(root,name))
+   const file=name=>({name,content:raw(name).toString('base64')})
+   const keep=(name,r)=>writeFileSync(join(root,name),Buffer.from(r.content,'base64'))
+   const tools=(op,files,options={})=>rig.api('/pdf-tools/'+op,{requestId:randomUUID(),files,options})
+   const call=(op,data)=>rig.api('/pdf/'+op,{requestId:randomUUID(),...data})
+   const rejected=async(op,data,code)=>{
+     const r=await rig.request('/pdf/'+op,{requestId:randomUUID(),...data})
+     assert.ok(r.status>=400,code);assert.match(JSON.stringify(r.body),new RegExp(code))
+     assert.ok(!JSON.stringify(r.body).includes('fixture-secret'))
+   }
+   const form=file('fillable.pdf'),before=digest(raw(form.name))
+   const read=file=>call('acroform',{mode:'extract',file})
+   const fields=await read(form),field=(name,option)=>fields.fields.find(f=>f.name===name&&(!option||f.options.includes(option)))
+   assert.equal(field('initial').default,'abc')
+   assert.equal(field('initial').filled,true)
+   assert.equal(field('empty').filled,false)
+   assert.equal(field('empty').fontSize,12)
+   assert.equal(field('pick').widgets.length,2)
+   assert.ok(field('seal').rect.length===4&&field('seal').type==='signature')
+   assert.equal(fields.fields.length,7)
+   const changes=[['initial','文本'],['empty','中文第一行\n第二行'],['checked','Yes'],['select','B'],['pick','Right']].map(([name,value])=>({...field(name,name==='pick'?value:null),value}))
+   picture=file('image0.png').content
+   const hash=digest(raw('image0.png'))
+   att={id:'att_'+hash.slice(0,24),hash,name:'sign.png',threadIds:['assembly']}
+   const signature={...field('seal'),confirmed:true,file:{attachmentId:att.id,revision:hash,threadId:'assembly'}}
+   const fill={mode:'fill',file:form,expected_revision:fields.sha256,values:changes,signatures:[signature]}
+   await rejected('acroform',{...fill,expected_revision:'bad'},'PDF_SOURCE_CHANGED')
+   await rejected('acroform',{...fill,signatures:[{...signature,confirmed:false}]},'PDF_SIGNATURE_CONFIRM_REQUIRED')
+   await rejected('acroform',{...fill,signatures:[{...signature,file:{...signature.file,revision:'fake'}}]},'PDF_SOURCE_CHANGED')
+   await rejected('acroform',{...fill,file:file('signed.pdf'),expected_revision:digest(raw('signed.pdf'))},'PDF_SIGNATURE_CONFIRM_REQUIRED')
+   const copied=await call('acroform',fill)
+   assert.equal(copied.filename,'fillable.filled.pdf')
+   assert.equal(copied.imageSignatures,1)
+   keep('editable.pdf',copied)
+   const reread=(await read(file('editable.pdf'))).fields
+   assert.equal(reread.find(f=>f.name==='empty').value,changes[1].value)
+   assert.equal(reread.find(f=>f.name==='seal').imageSignature,true)
+   keep('flat.pdf',await call('acroform',{...fill,flatten:true}))
+   assert.equal(digest(raw(form.name)),before)
+   python(`p=PdfReader("flat.pdf");page=p.pages[0]
+assert not p.get_fields()
+assert [a.get_object()["/Subtype"] for a in page["/Annots"]]==["/Link"]
+t=page.extract_text()
+assert "中文第一行" in t and "第二行" in t and "ORIGINAL" in t,t
+import pypdfium2 as pdf
+with pdf.PdfDocument("flat.pdf") as doc:
+ img=doc[0].render(scale=1).to_pil().convert("RGB")
+ assert img.getpixel((100,img.height-250))[0]<200`)
+   console.log('forms, editable and flattened Chinese with signature image PASS')
+   const one=file('short.pdf'),book=file('book.pdf'),secret=file('secret.pdf')
+   const broken=await tools('compress',[file('bad.pdf')])
+   assert.equal(broken.status,'failed_use_original');assert.ok(!broken.content&&!broken.fid)
+   const fallback=await tools('compress',[one])
+   assert.equal(fallback.status,'skipped_small');assert.ok(!fallback.content)
+   assert.equal((await tools('compress',[file('dense-random.pdf')])).status,'no_gain')
+   const compressed=await tools('compress',[file('dense.pdf')])
+   assert.equal(compressed.status,'compressed')
+   assert.ok(compressed.bytes_after<=compressed.bytes_before*0.95)
+   const id='assembly'
+   rig.store.createThread({id,title:'合成',mode:'agent',status:'idle'})
+   rig.store.createTurn({id:id+'-turn',thread_id:id,status:'running'})
+   const invoke=(name,args)=>rig.host.moduleHost().toolsOf('juscite.bridge.juscite-docs').find(t=>t.name===name).run(args,
+     {mode:'agent',threadId:id,turnId:id+'-turn',callId:randomUUID(),workspace:root})
+   for(const op of ['inspect','compress']){
+     const result=await invoke('document_skill_execute',{kind:'pdf',operation:op,args:['--request',JSON.stringify({files:[{name:'short.pdf'}]})]})
+     assert.equal(result.page_count,2)
+   }
+   assert.equal((await invoke('pdf_compress',{path:'dense.pdf'})).status,'compressed')
+   console.log('compress status and on-request tool PASS')
+   const ordered={items:[one,book,file('bad.pdf'),secret],order:[1,0,3,2],passwords:['fixture-secret'],overlay:{file:file('stamp.pdf'),pages:'2-3'}}
+   const result=await call('assemble',ordered)
+   assert.equal(result.status,'partial');assert.equal(result.results.at(-1).status,'failed')
+   assert.equal(result.page_count,result.tocPages+34)
+   assert.deepEqual(result.entries.map(r=>r.title),['book.pdf','short.pdf','secret.pdf'])
+   assert.ok(result.entries.every(e=>e.start===e.printed_page&&e.start_page===e.start))
+   assert.deepEqual(watermarkPages('odd',5),[1,3,5]);assert.deepEqual(watermarkPages('even',5),[2,4])
+   assert.deepEqual(watermarkPages('first,last',6),[1,6])
+   await rejected('assemble',{items:[one],overlay:{file:file('stamp.pdf'),pages:'1-9'}},'PDF_RANGE_INVALID')
+   await rejected('assemble',{items:[secret],passwords:['wrong']},'PASSWORD_REQUIRED')
+   {
+     const {pathToFileURL}=await import('node:url')
+     const {mkdirSync}=await import('node:fs')
+     const home=join(root,'archive-fixture'),stage=join(home,'bin')
+     mkdirSync(stage,{recursive:true})
+     const paths={JUSCITE_PDF_GS:join(stage,'gs.exe'),JUSCITE_PDF_JAVA:join(stage,'java.exe'),JUSCITE_VERAPDF_HOME:home,JUSCITE_PDF_ICC:join(home,'color.icc')}
+     const prior=new Map(Object.keys(paths).map(k=>[k,process.env[k]]))
+     try{
+       delete process.env.JUSCITE_PDF_JAVA
+       const unsupported=await rig.request('/pdf/assemble',{items:[one],pdfa:true,requestId:randomUUID()})
+       assert.equal(unsupported.status,422)
+       assert.equal(unsupported.body.status,'unsupported')
+       assert.equal(unsupported.body.error,'PDF_ARCHIVE_VALIDATOR_UNAVAILABLE')
+       assert.ok(!unsupported.body.content&&!unsupported.body.fid)
+       await rejected('assemble',{items:[one],pdfa:true,outputPassword:'fixture-secret'},'PDF_ARCHIVE_ENCRYPTION_CONFLICT')
+       // CLI protocol doubles only. Never launch an installed converter in the probe.
+       const script=join(home,'check.mjs')
+       const bridge=readFileSync(join(scripts,'pdf-bridge.mjs'),'utf8')
+         .replace("import {spawn} from 'node:child_process'","import {spawn as real} from 'node:child_process'")
+         .replace(/^const scripts=.*$/m,'const scripts='+JSON.stringify(scripts))
+         .replace(/^const python=.*$/m,'const python='+JSON.stringify(py))
+       writeFileSync(script,bridge+`
+         import assert from 'node:assert/strict'
+         export let scenario='ok',scratch='',commands=[]
+         export function choose(value){scenario=value}
+         function spawn(program,args,options){
+           if(program===python)return real(program,args,options)
+           assert.equal(options.windowsHide,true)
+           assert.equal(options.env.JUSCITE_PDF_JAVA,undefined)
+           assert.ok(!JSON.stringify(args).includes('fixture-secret'))
+           scratch=options.cwd
+           const gs=program===process.env.JUSCITE_PDF_GS
+           assert.equal(program,gs?process.env.JUSCITE_PDF_GS:process.env.JUSCITE_PDF_JAVA)
+           if(gs)assert.ok(args.includes('-dSAFER')&&args.includes('-dPDFA=2')&&args.includes('-dPDFACompatibilityPolicy=2'))
+           else assert.deepEqual(args.slice(-6),['org.verapdf.apps.GreenfieldCliWrapper','--flavour','2b','--format','xml','archive.pdf'])
+           commands.push(gs?'GS':'veraPDF')
+           const substitute="require('fs').copyFileSync("+JSON.stringify(process.env.JUSCITE_VERAPDF_HOME+'/short.pdf')+",'archive.pdf')"
+           const code=gs?(scenario==='substitute'?substitute:scenario==='hang'?'setTimeout(()=>{},15000)':scenario==='gsfail'?'process.exit(1)':"require('fs').copyFileSync('printable.pdf','archive.pdf')"):
+             "const size=require('fs').statSync('archive.pdf').size;console.log("+JSON.stringify(report())+".replace('BYTES',size))"
+           return real(process.execPath,['-e',code],options)
+         }
+         function report(){
+           const xml='<report><jobs><job><item size="BYTES"><name>archive.pdf</name></item><validationReport profileName="PDF/A-2b validation profile" isCompliant="true"><details failedRules="0" failedChecks="0" passedChecks="8"/></validationReport></job></jobs><batchSummary totalJobs="1" failedToParse="0" encrypted="0" outOfMemory="0" veraExceptions="0"><validationReports compliant="1" nonCompliant="0" failedJobs="0">1</validationReports></batchSummary></report>'
+           return scenario==='bad'?xml.replace('true','false'):scenario==='wrong'?xml.replace('2b','1b'):scenario==='error'?xml.replace('failedJobs="0"','failedJobs="1"'):scenario==='malformed'?'invalid':xml
+         }
+       `)
+       const cli=await import(pathToFileURL(script).href)
+       for(const path of [paths.JUSCITE_PDF_GS,paths.JUSCITE_PDF_JAVA,join(stage,'stub.jar')])writeFileSync(path,'not executable')
+       const profile=Buffer.alloc(128)
+       profile.write('RGB ',16);profile.write('acsp',36)
+       writeFileSync(paths.JUSCITE_PDF_ICC,profile)
+       const bytes=Buffer.from(result.content,'base64'),same=digest(bytes)
+       const archive=signal=>cli.runPdf('archive',[{name:'merged.pdf',bytes}],{},signal)
+       Object.assign(process.env,paths)
+       delete process.env.JUSCITE_PDF_GS
+       await assert.rejects(archive(),/PDF_ARCHIVE_GS_UNAVAILABLE/)
+       Object.assign(process.env,paths)
+       delete process.env.JUSCITE_PDF_ICC
+       await assert.rejects(archive(),/PDF_ARCHIVE_ICC_UNAVAILABLE/)
+       Object.assign(process.env,paths)
+       writeFileSync(join(home,'short.pdf'),raw('short.pdf'))
+       const candidate=await archive()
+       assert.equal(candidate.info.pdfa,'PDF/A-2b')
+       assert.equal(candidate.info.page_count,result.page_count)
+       assert.deepEqual(cli.commands,['GS','veraPDF'])
+       cli.choose('substitute')
+       await assert.rejects(archive(),/PDF_ARCHIVE_CONTENT_CHANGED/)
+       assert.ok(!existsSync(cli.scratch))
+       for(const scenario of ['bad','wrong','error','malformed','gsfail']){
+         cli.choose(scenario)
+         await assert.rejects(archive(),scenario==='gsfail'?/PDF_ARCHIVE_CONVERSION_FAILED/:/PDF_ARCHIVE_VALIDATION_FAILED/)
+         assert.ok(!existsSync(cli.scratch))
+       }
+       cli.choose('hang')
+       const ctrl=new AbortController(),count=cli.commands.length
+       const check=assert.rejects(archive(ctrl.signal),/PDF_CANCELLED/)
+       for(let n=0;n<500&&cli.commands.length===count;n++)await wait(10)
+       ctrl.abort();await check
+       assert.equal(cli.commands.length,count+1)
+       assert.ok(!existsSync(cli.scratch))
+       assert.equal(digest(bytes),same)
+       console.log('PASS PDF/A missing dependencies, simulated CLI protocol, XML veto and cancel (real compliance NOT_RUN)')
+     }finally{
+       for(const [key,value] of prior)if(value===undefined)delete process.env[key];else process.env[key]=value
+     }
+   }
+   if(process.env.JUSCITE_PROBE_REAL_PDFA==='1'){
+     const args={items:[file('short.pdf'),file('book.pdf')],overlay:{file:file('stamp.pdf'),pages:'2-3'}}
+     const archival=await call('assemble',{...args,pdfa:true})
+     assert.equal(archival.pdfa,'PDF/A-2b')
+     assert.equal(archival.page_count,33)
+     keep('archive-verified.pdf',archival)
+     console.log('PASS real /pdf/assemble with GS and veraPDF, PDF/A-2b, 33 pages')
+   }
+   keep('joined.pdf',result)
+   const sealed=await call('assemble',{items:[one],outputPassword:'fixture-secret'})
+   assert.equal(sealed.resultEncrypted,true)
+   assert.ok(!JSON.stringify(sealed).includes('fixture-secret'))
+   keep('sealed.pdf',sealed)
+   python(`r=PdfReader("joined.pdf")
+assert len(r.pages)==35
+assert [r.get_destination_page_number(o) for o in r.outline if not isinstance(o,list)]==[1,31,33]
+assert r.get_destination_page_number(r.outline[1][1][0])==5
+assert r.pages[1]["/Annots"][0].get_object()["/Subtype"]=="/Link"
+assert float(r.pages[3].mediabox.width)==480
+assert [i for i,p in enumerate(r.pages,1) if "stamp 1" in p.extract_text()]==[2,3]
+p=PdfReader("sealed.pdf")
+assert p.is_encrypted and p.decrypt("fixture-secret")`)
+   console.log('mixed items, nested outlines, links, page boxes, watermark and encryption PASS')
+
+   const lo=join(process.env.ProgramFiles||'C:/Program Files','LibreOffice/program/soffice.com')
+   const inputs=[file('one.docx'),file('two.docx')]
+   const word=await call('assemble',{items:inputs,order:[1,0],output:'docx'})
+   keep('composed.docx',word)
+   python(`from docx import Document
+d=Document("composed.docx")
+assert [p.text for p in d.paragraphs if p.text]==["合成材料 two","合成材料 one"]
+assert [t.cell(0,0).text for t in d.tables]==["Table two","Table one"]`)
+   const imported=await rig.api('/docx/import',{filename:'one.docx',contentBase64:inputs[0].content})
+   const ref={documentId:imported.document.id,revision:imported.revision}
+   await rejected('assemble',{items:[{...ref,revision:ref.revision+1}]},'PDF_SOURCE_CHANGED')
+   const partial=await call('assemble',{items:[{...ref,revision:ref.revision+1},one]})
+   assert.equal(partial.results[0].error,'PDF_SOURCE_CHANGED')
+   if(existsSync(lo)){
+     const old=join(repo,'probes/fixtures/w12-lo/rev2-source.doc')
+     const original=readFileSync(old)
+     const legacy=await rig.api('/docx/import',{filename:'合成.doc',contentBase64:original.toString('base64')})
+     assert.ok(legacy.converted&&legacy.source_kind==='doc')
+     assert.deepEqual(readFileSync(legacy.source_path),original)
+     const preview=await call('assemble',{items:[ref],includeToc:false,derivative:true})
+     assert.equal(preview.page_count,1)
+     const mix=await call('assemble',{items:[ref,inputs[1],one,secret],order:[1,2,0,3],passwords:['fixture-secret'],overlay:{file:file('stamp.pdf'),pages:'2-3'}})
+     assert.equal(mix.status,'done')
+     assert.equal(mix.page_count,mix.tocPages+6)
+     keep('office.pdf',mix)
+     python(`r=PdfReader("office.pdf")
+assert len(r.pages)==7
+p=[x.extract_text() for x in r.pages]
+assert "合成材料" in p[1] and "two" in p[1] and "Table" in p[1] and "Header" in p[1],p[1]
+assert "one" in p[4]
+assert [i+1 for i,t in enumerate(p) if "stamp 1" in t]==[2,3]`)
+     assert.equal((await rig.api('/docx/open?'+new URLSearchParams(ref))).contentBase64,inputs[0].content)
+     console.log('legacy DOC, DOCX revision and native Chinese preview, overlay PASS')
+   }else console.log('NOT_RUN real LibreOffice unavailable')
+   const {id:caseId}=await rig.api('/cases',{title:'合成材料卷'},'cases')
+   const items=[]
+   for(const name of ['short.pdf','book.pdf','secret.pdf',...Array.from({length:5},(_,i)=>'image'+i+'.png'),'bad.pdf']){
+     const evidence=await rig.api('/evidence',{caseId,name,fromPath:join(root,name)},'cases')
+     items.push({materialFid:evidence.id,revision:evidence.sha256})
+   }
+   const volume=(input)=>rig.api('/materials/volume',{caseId,...input},'cases')
+   const data={items:items.slice(0,-1),passwords:['fixture-secret'],title:'测试卷'}
+   const requestId=randomUUID()
+   const stop=volume({...data,requestId})
+   for(let n=0;n<100;n++){
+     if((await volume({action:'status',requestId})).status==='merging')break
+     await wait(20)
+   }
+   assert.equal((await rig.request('/materials/volume',{...data,caseId},'cases')).status,409)
+   await volume({action:'cancel',requestId})
+   assert.equal((await stop).status,'cancelled')
+   assert.equal((await volume({action:'list'})).volumes.length,0)
+   const complete=await volume(data)
+   assert.equal(complete.entries.length,8)
+   assert.equal(complete.page_count,complete.tocPages+39)
+   assert.ok(complete.entries.every(row=>row.start===row.printed_page&&row.start===row.start_page))
+   const more=await volume({...data,items:[items[0],items.at(-1)]})
+   assert.equal(more.status,'partial')
+   assert.equal(more.results[1].status,'failed')
+   await rig.reopen()
+   assert.equal((await volume({action:'read',id:complete.id})).content,complete.content)
+   const page=await volume({action:'page',id:complete.id,page:complete.entries[0].printed_page})
+   assert.equal(Buffer.from(page.image,'base64').subarray(1,4).toString(),'PNG')
+   console.log('case 3 PDF+5 images, partial, cancel/lock and reopening PASS')
+ }finally{await rig.close()}
+})

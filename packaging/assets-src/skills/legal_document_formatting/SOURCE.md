@@ -183,3 +183,11 @@ A0250 的 scripts/pdf_worker.py 新增 reconcile-sort。行为参照 element-tem
 来源线索为 20261206_克隆/element-templatesHybridSystem（backend/pyproject.toml 标记 26.52.11）的 backend/apps/client/README.md、models/identity_doc.py、services 证件识别与期限管理相关文件。该副本 LICENSE 署名 Copyright (c) 2026 HuangSong，MIT 正文之后另列自 2026-11-29 起适用且冲突时优先的限制，不按纯 MIT 处理，未复制源码、图像或第三方资产。预查 github.com/juanpcomella/document_scanner 的四角几何思路，未取代码。独立实现自然人五类、法人或组织两类、显式长期与有效期确认、历史文件主体绑定。仅材料输入明确标注或人工确认决定期限，不把 2090 年以后当作长期，不判定法律效力。
 
 在现有 pdf_worker.py 的 process_pdf/cmd_pdf 内，以随包 Pillow、ReportLab、pypdf 做单页 A4 图片合页、透视与重开核验，未引入 OpenCV 或其他依赖。cases/parties.js、client/party-certificates.js 新建登记表与界面，workspace/material-jobs.js 复用 OCR 队列和 pdfPageRecognizer，显式确认后才可向选定模型提交提取日期列表。OCR 与模型候选均未核定，不能确认个人身份或证件真实有效。
+
+## P11-W02 表单、压缩和合卷
+
+legal_document_formatting/scripts/pdf_worker.py、pdf-bridge.mjs、docx_worker.py 和 requirements.txt 复用现有 pypdf 6.11.0、reportlab、Pillow、python-docx 与随包中文字体，增加独立表单外观/展平、压缩收益、页码叠印、AES、保留书签与 DOCX 合并。desktop-helpers阅卷 v1.1.13 source/electron/sidecars/pdf-worker/pdf_worker.py 未见许可，仅参考行为。esign apps/esign/src/utils/acroFieldExtractor.js（根 AGPL-3，例外依原声明）仅参考字段类型。docassemble_base/docassemble/base/file_docx.py:127、util.py:13170（MIT）和补读源码/docxcompose/source/docxcompose-2.2.0 仅核接口。没有搬用上述实现。
+
+Office 内置 Python 的 Lib/site-packages 新增 docxcompose 2.2.0（4teamwork AG，MIT）和 Babel 2.19.0（Babel Team，BSD-3-Clause；另保留 babel/locale-data/LICENSE.unicode），用于 Composer.append 顺序合并 DOCX。只收本机同版本纯 Python 分发中逐件核对 dist-info/RECORD 的 1199 个文件，保留对应 dist-info/licenses/LICENSE、METADATA，排除脚本、缓存和本机安装记录。原发行页 https://pypi.org/project/docxcompose/2.2.0/ 和 https://pypi.org/project/Babel/2.19.0/ 。保留原字节，未宣称已从网络复核 wheel 签名。
+
+可选 PDF/A-2b 路径仅调用受信宿主另配的 Ghostscript、RGB ICC、Java 与 veraPDF CLI。它们不随本包再分发，缺件时明确拒绝归档。合成验证用 veraPDF 1.30.4 的清单入口 org.verapdf.apps.GreenfieldCliWrapper。可见链接仅在归档临时副本加 Print，隐藏链接拒绝。外部工具来源 https://github.com/ArtifexSoftware/ghostpdl 和 https://github.com/veraPDF/veraPDF-apps 。

@@ -1417,6 +1417,17 @@ export async function documentSkillExecute(args, exec, pdfTools) {
 /** 三工具挂载（docs apply 调用一次）。 */
 export function registerDocTools(ctx,pdfTools) {
   ctx.tools.register(defineTool({
+    name:'pdf_compress', policy:'on-request',
+    description:'压缩当前线程工作区的单份 PDF。只在节省至少 5% 时创建独立副本，不改原件。',
+    parameters:{path:{type:'string',required:true,description:'线程工作区相对 PDF 路径'}},
+    execute:async(args,exec)=>{
+      const result=await documentSkillExecute({kind:'pdf',operation:'compress',
+        args:['--request',JSON.stringify({files:[{name:args.path}]})]},exec,pdfTools)
+      return result.isError?{...result.output,isError:true}:result.output
+    },
+    presentCall:()=>({card:'generic',title:'压缩 PDF 副本',kind:'write'})
+  }))
+  ctx.tools.register(defineTool({
     name: 'document_skill_execute',
     description:
       'For drafting, use the existing legal document template selector before choosing template-fill or drafting from complete Markdown. ' +

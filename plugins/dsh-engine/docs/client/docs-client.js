@@ -1,3 +1,4 @@
+  import {PdfAssembly} from './pdf-assembly.js'
   import { ApprovalReviewPage } from './approval-review.js'
   import { CaseBriefCard } from '../../legal/client/casebrief-card.js'
   const React = require('react'), h = React.createElement, { useEffect, useRef, useState } = React
@@ -669,7 +670,7 @@
       request&&h('button',{type:'button',onClick:async()=>{try{await api('pdf-tools/cancel',{requestId:request})}catch(e){setError(e.message)}}},'停止 PDF 任务'),
       error&&h('p',{role:'alert'},error),
       result&&h('p',{role:'status'},'页数 '+result.page_count+(result.locked?' · 锁定':result.sourceEncrypted?' · 原件加密':'')+
-        (result.authorized?' · 已授权一次':'')+(result.signatureStatus==='modified_not_validated'?' · 修改后签名未经验证':'')+(result.status?' · '+result.status:'')),
+        (result.authorized?' · 已授权一次':'')+(result.signatureStatus==='modified_not_validated'?' · 修改后签名未经验证':'')+(result.status?' · '+({skipped_small:'小于 1 MiB，保留原件',no_gain:'收益不足 5%，保留原件',failed_use_original:'压缩未完成，保留原件',compressed:'已压缩'}[result.status]||result.status):'')),
       result?.image&&h('img',{alt:'PDF 校验图',src:'data:image/png;base64,'+result.image,style:{maxWidth:'100%'}}),
       result?.content&&h('button',{type:'button',onClick:()=>{
         const a=document.createElement('a')
@@ -2366,6 +2367,7 @@
       // 供应商来源详情区（ldh: 只读投影/重新读取/exact-fuzzy 分列核验标示）。
       renderContextPanel({ busy, hasCurrent: !!current, form: contextForm, onForm: setContextForm, contexts, onMount: () => act(mountContextFile), onRemove: row => act(() => removeContextFile(row)) }),
       h(PdfTools),
+      h(PdfAssembly,{key:current?.id||'local',api,documents,current}),
       renderPreviewPanel({ busy, hasCurrent: !!current, form: previewForm, onForm: setPreviewForm, preview, onGenerate: generatePreview, onCancel: cancelPreview }),
       renderSourceDocumentPanel({ busy, form: sourceForm, onForm: setSourceForm, result: sourceResult, verification: sourceVerification, onLoad: loadSourceDocument, onVerify: verifySourceQuote }),
       // P04-W11：规则库页——工具栏「规则库」按钮在本页内渲染 PlaybookPage（导入指南

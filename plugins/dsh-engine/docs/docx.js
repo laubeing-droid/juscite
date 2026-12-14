@@ -419,7 +419,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       } catch (error) { unlinkSync(workingPath); throw error }
       recordRendition({ documentId: document.id, revision: document.revision, kind: 'doc-source', status: 'ok',
         pdfPath: sourcePath, engine: outcome.output?.converter || 'legacy-convert' })
-      return { ok: true, document, revision: document.revision, source_path: sourcePath, source_kind: 'doc' }
+      return { ok: true, document, revision: document.revision, source_path: sourcePath, source_kind: 'doc', converted:true }
     } catch (error) {
       try { unlinkSync(sourcePath) } catch { /* 原件已清理时幂等 */ }
       try { unlinkSync(workingPath) } catch { /* 工作副本未产出时幂等 */ }
@@ -551,6 +551,12 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
           .get(document.id, requestedRevision)?.title ?? '') : ''
       return { ok: true, document, revision, contentBase64: bytes.toString('base64'), mimeType: MIME,
         filename: resolveDownloadFilename({ ...document, title: versionTitle || document.title }, requestedRevision) }
+    },
+    derivative(documentId,revision,bytes){
+      if(documentOf(documentId).revision!==revision)fail('文书版本已更新',409)
+      const pdfPath=writeBlob(bytes,'.pdf')
+      try{return recordRendition({documentId,revision,kind:'pdf-lo',pdfPath,status:'ok',engine:'libreoffice'})}
+      catch(error){unlinkSync(pdfPath);throw error}
     },
     recordRendition,
     listRenditions,

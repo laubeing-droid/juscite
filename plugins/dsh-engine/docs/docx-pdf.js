@@ -58,7 +58,7 @@ export function sofficeCandidates(env = process.env) {
 }
 
 /** 单次 soffice 子进程：作业级超时/取消，只 settle 一次。 */
-function runSofficeOnce(executable, args, timeoutMs, signal) {
+function runSofficeOnce(executable, args, timeoutMs, signal, isolated) {
   return new Promise((settle) => {
     let child
     try {
@@ -76,13 +76,24 @@ function runSofficeOnce(executable, args, timeoutMs, signal) {
       settled = true
       clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
-      settle({ stdout, stderr, ...result })
+      Promise.resolve(stopping).then(()=>settle({ stdout, stderr, ...result }))
+    }
+    let stopping
+    const stop=()=>{
+      if(stopping||child.exitCode!==null||child.signalCode!==null||!child.pid)return
+      if(!isolated||process.platform!=='win32'){child.kill();return}
+      stopping=new Promise(done=>{
+        const killer=spawn(join(process.env.SystemRoot,'System32','taskkill.exe'),['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'})
+        const finish=()=>{if(child.exitCode===null&&child.signalCode===null)child.kill();done()}
+        killer.once('error',finish)
+        killer.once('close',finish)
+      })
     }
     const timer = setTimeout(() => {
       timedOut = true
-      child.kill()
+      stop()
     }, timeoutMs)
-    const abort = () => child.kill()
+    const abort = stop
     signal?.addEventListener('abort', abort, { once: true })
     child.stdout?.on('data', (chunk) => { stdout = (stdout + chunk).slice(-8_000) })
     child.stderr?.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8_000) })
@@ -119,7 +130,7 @@ function runSerialized(task) {
  * @returns {Promise<{status:'ok', path:string, bytes:number, engine:string}
  *   |{status:'unsupported', reason:string, detail:object}>}
  */
-export async function convertDocxToPdf({ input, output, signal, timeoutMs = CONVERT_TIMEOUT_MS } = {}) {
+export async function convertDocxToPdf({ input, output, signal, timeoutMs = CONVERT_TIMEOUT_MS, isolated = false } = {}) {
   if (typeof input !== 'string' || !input.trim()) throw new Error('缺少输入 DOCX 路径（input）')
   if (typeof output !== 'string' || !output.trim()) throw new Error('缺少输出 PDF 路径（output）')
   const source = resolve(input)
@@ -144,6 +155,7 @@ export async function convertDocxToPdf({ input, output, signal, timeoutMs = CONV
   return runSerialized(async () => {
     const lastErrors = []
     for (const executable of sofficeCandidates()) {
+      if(isolated&&process.platform==='win32'&&basename(executable).toLowerCase()!=='soffice.com')continue
       if (signal?.aborted) throw new Error('docx→PDF 转换已取消')
       const workDir = mkdtempSync(join(tmpdir(), 'juscite-docx-pdf-'))
       try {
@@ -153,8 +165,9 @@ export async function convertDocxToPdf({ input, output, signal, timeoutMs = CONV
           executable,
           ['--headless', `-env:UserInstallation=${userInstall}`, '--convert-to', 'pdf', '--outdir', workDir, source],
           timeoutMs,
-          signal,
+          signal, isolated,
         )
+        if(isolated&&run.error?.includes('timed out'))throw Object.assign(Error('PDF_TIMEOUT'),{code:'PDF_TIMEOUT'})
         if (run.error) {
           lastErrors.push(`${basename(executable)}: ${run.error}`)
           continue
