@@ -1538,7 +1538,7 @@ import {open as openMaterial} from 'node:fs/promises'
 import {atomicJson as storeMaterial} from './research-record.js'
 import {doc-worker_EXTRACTOR_VERSION} from './extract.mjs'
 
-export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>parseDefaults,authorizePdf,queuePdf}) {
+export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>parseDefaults,authorizePdf,authorizeRegistry,queuePdf}) {
   const configFor=item=>({...resolveParserOptions(item.fileName,settings()),model:'none'})
   const root=join(dataDir,'material-jobs'),jobs=new Map()
   mkdirSync(root,{recursive:true})
@@ -1714,6 +1714,8 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
         try{
           await authorizePdf(request)
           const {item,b}=get({...file,itemId:file.materialFid??file.itemId},owner)
+          const registry=b.target.startsWith('registry:')
+          if(registry)await authorizeRegistry(b.target,request)
           row.itemId=item.itemId
           if(item.version!==file.sourceRevision)versionChanged()
           if(!/\.pdf$/i.test(item.fileName)||item.size>MAX_MATERIAL_BYTES)fail('material_format_invalid','请选择可处理的 PDF')
@@ -1725,15 +1727,16 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
           if(!info.sourceEncrypted){row.status='not_encrypted';continue}
           await authorizePdf(request)
           await verify(b,item,signal)
+          if(registry)await authorizeRegistry(b.target,request)
           const current=read(b.batchId,owner)
-          if(current.items.find(r=>r.itemId===item.itemId)?.version!==item.version)versionChanged()
+          if(current.target!==b.target||current.items.find(r=>r.itemId===item.itemId)?.version!==item.version)versionChanged()
           signal.throwIfAborted()
           const id=randomUUID(),fileName='解锁-'+id+'.pdf'
           const derived={itemId:id,materialId:id,materialFid:id,fileName,size:bytes.length,mtime:Date.now(),version:info.resultRevision,
             operation:'pdf-decrypt',sourceRevision:item.version,derivedFrom:item.itemId,pageCount:info.page_count,hasToc:info.has_toc,
             status:'saved',phase:'saved',originalSaved:true,readiness:'outstanding',preview:unavailable}
           const folderFile=original(b,derived)
-          const caseFile=b.target==='intake'?null:join(current.location,fileName)
+          const caseFile=b.target==='intake'||registry?null:join(current.location,fileName)
           writeFileSync(folderFile,bytes,{flag:'wx'})
           let created=false
           try{
@@ -1875,7 +1878,28 @@ export function createMaterialJobs({dataDir,authorize,localSource,settings=()=>p
       return visible(item)
     })
   }
-  return {preview,batch,save,retryMaterialItem,cancel,download,watermark,decrypt,list,async close(){
+  function conversionSources(target,owner,fids){
+    const wanted=new Set(fids),found=new Map()
+    for(const batchId of readdirSync(root)){
+      if(!/^[a-f0-9-]{36}$/.test(batchId)||lstatSync(join(root,batchId)).isSymbolicLink()||
+        !lstatSync(manifest(batchId),{throwIfNoEntry:false})?.isFile())continue
+      const b=JSON.parse(readFileSync(manifest(batchId),'utf8'))
+      if(b.owner!==owner||b.target!==target||b.batchId!==batchId)continue
+      for(const item of b.items)if(wanted.has(item.itemId)&&item.originalSaved){
+        if(found.has(item.itemId))fail('material_ambiguous','材料编号不唯一',409)
+        found.set(item.itemId,{batchId,fid:item.itemId,name:item.fileName,sourceRevision:item.version,size:item.size})
+      }
+    }
+    return fids.map(fid=>found.get(fid)??fail('material_not_found','当前案卷未登记该材料',404))
+  }
+  async function conversionFile(target,owner,row,signal){
+    const {b,item}=get({batchId:row.batchId,itemId:row.fid},owner)
+    if(b.target!==target||!item.originalSaved||item.version!==row.sourceRevision||item.fileName!==row.name)versionChanged()
+    if(item.size>52428800)fail('material_size_limit','请改选不超过 50 MiB 的单件',413)
+    await verify(b,item,signal)
+    return original(b,item)
+  }
+  return {conversionSources,conversionFile,uploadTarget:(id,owner)=>read(id,owner).target,preview,batch,save,retryMaterialItem,cancel,download,watermark,decrypt,list,async close(){
     previews.clear()
     const running=[...jobs.values(),...pendingMarks.values(),...unlocking.values()]
     for(const entry of running)entry.controller?.abort()

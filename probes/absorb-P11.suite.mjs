@@ -1357,3 +1357,653 @@ assert [i+1 for i,t in enumerate(p) if "stamp 1" in t]==[2,3]`)
    console.log('case 3 PDF+5 images, partial, cancel/lock and reopening PASS')
  }finally{await rig.close()}
 })
+
+section('P11-W03','案卷材料批转、归档展开与有序回退',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {createRequire}=await import('node:module')
+  const {Socket}=await import('node:net')
+  const {join,dirname,resolve}=await import('node:path')
+  const {readFileSync,readdirSync,existsSync,writeFileSync,mkdirSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {randomUUID,createHash}=await import('node:crypto')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {fileURLToPath,pathToFileURL}=await import('node:url')
+  const base=resolve(dirname(fileURLToPath(import.meta.url)),'..')
+  const assets=join(base,'packaging/assets-src')
+  const py=join(assets,'office-runtime/python/python.exe')
+  const scripts=join(assets,'skills/legal_document_formatting/scripts')
+  const realOffice=process.env.JUSCITE_SOFFICE||join(process.env.ProgramFiles,'LibreOffice/program/soffice.com')
+  assert.ok(existsSync(realOffice)&&/soffice\.com$/i.test(realOffice))
+  const {getGlobalDispatcher,setGlobalDispatcher,MockAgent}=createRequire(join(process.env.JUSCITE_BUILD_REPO||base,'shell-source/package.json'))('undici')
+  const connect=Socket.prototype.connect,original=globalThis.fetch,dispatcher=getGlobalDispatcher(),mock=new MockAgent()
+  const old=new Map(['JUSCITE_GOTENBERG_URL','JUSCITE_SOFFICE','JUSCITE_LIBREOFFICE','JUSCITE_OFFICE_PYTHON','JUSCITE_CASES_DB','JUSCITE_TEAM_MODE','PATH','ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA'].map(k=>[k,process.env[k]]))
+  const secrets=new Map(),keychain={get:async k=>secrets.get(k),has:async k=>secrets.has(k),set:async(k,v)=>secrets.set(k,v),delete:async k=>secrets.delete(k)}
+  const sha=b=>createHash('sha256').update(b).digest('hex')
+  let rig,caseId,other,forbid=false,network='off',decisions=[],requests=[],revoked=false,legacyDb,baseTemp,expected,mockPdf,privacyChanged=false
+  const send=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(body));return true}
+  async function extra(req,res,u){
+    if(u.pathname.startsWith('/mock/')){
+      const chunks=[]
+      for await(const chunk of req)chunks.push(chunk)
+      const bytes=Buffer.concat(chunks),name=u.pathname.slice(6)
+      const path=name.slice(name.indexOf('/'))
+      requests.push({name,path,authorized:!!req.headers.authorization,verified:!!expected&&bytes.includes(expected)})
+      if(network==='hold')return true
+      if(network==='redirect'){res.writeHead(307,{location:'https://forbidden.invalid/'});res.end();return true}
+      if(network==='overload')return send(res,507,{})
+      if(network==='bad-key')return send(res,401,{message:'secret-untrusted'})
+      if(network==='chain'&&name.startsWith('synthetic.invalid/'))return send(res,429,{})
+      if(network==='chain'&&path==='/v2/jobs')return send(res,408,{})
+      if(path==='/v2/jobs')return send(res,200,{data:{id:'job-demo',tasks:[{name:'import-1',result:{form:{url:'https://upload.cloudconvert.com/start',parameters:{}}}}]}})
+      if(path==='/start')return send(res,200,{})
+      if(path==='/v2/jobs/job-demo')return send(res,200,{data:{tasks:[{operation:'export/url',result:{files:[{url:'https://download.cloudconvert.com/result'}]}}]}})
+      if(path.endsWith('/to/pdf'))return send(res,200,{Files:[{FileData:mockPdf.toString('base64')}]})
+      if(['/result','/forms/libreoffice/convert'].includes(path)){
+        res.writeHead(200,{'Content-Type':'application/pdf'})
+        res.end(network==='invalid'?'%PDF-invalid':mockPdf)
+        return true
+      }
+      return send(res,404,{})
+    }
+    if(u.pathname==='/v1/threads/bound')return send(res,200,{id:'bound',caseId,turns:[{id:'active',status:'running'}]})
+    if(u.pathname==='/v1/threads/other')return send(res,200,{id:'other',caseId:other})
+    if(privacyChanged&&u.pathname.endsWith('/privacy/preflight'))return send(res,200,{ok:true,ready:true})
+    if(revoked&&u.pathname.endsWith('/access/check'))return send(res,403,{allowed:false})
+    return false
+  }
+  try{
+    process.env.JUSCITE_GOTENBERG_URL='https://synthetic.invalid'
+    process.env.JUSCITE_SOFFICE=realOffice
+    process.env.JUSCITE_OFFICE_PYTHON=py
+    delete process.env.JUSCITE_TEAM_MODE
+    mock.disableNetConnect();setGlobalDispatcher(mock)
+    Socket.prototype.connect=function(...args){
+      const arg=Array.isArray(args[0])?args[0][0]:args[0]
+      if(!rig||arg?.host!=='127.0.0.1'||String(arg.port)!==new URL(rig.base).port)throw Error('L03 offline')
+      return connect.apply(this,args)
+    }
+    globalThis.fetch=async(url,opts={})=>{
+      const u=new URL(url.url||url)
+      if(rig&&u.origin===rig.base)return original(url,{...opts,dispatcher,redirect:'error'})
+      if(rig&&opts.redirect==='manual'&&u.protocol==='https:'&&['synthetic.invalid','api.cloudconvert.com','upload.cloudconvert.com','sync.api.cloudconvert.com','download.cloudconvert.com','v2.convertapi.com'].includes(u.hostname)){
+        const response=await original(rig.base+'/mock/'+u.host+u.pathname,{...opts,dispatcher})
+        if(network==='timeout'&&u.hostname==='synthetic.invalid'){await response.body.cancel();throw Object.assign(Error('timeout'),{cause:{code:'ETIMEDOUT'}})}
+        return response
+      }
+      throw Error('L03 offline')
+    }
+    rig=await absorbRig({prefix:'l03-',domain:'workspace',plugins:['cases','docs','workspace'],extra,keychain,
+      assertOutbound:hostname=>{decisions.push(hostname);if(forbid)throw Error('offline')}})
+    const create=async title=>(await rig.api('/workbench/save',{title,party:'合成客户',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    caseId=await create('批转甲')
+    other=await create('批转乙')
+    const wait=ms=>new Promise(ok=>setTimeout(ok,ms))
+    const api=async(path,body,status=200,domain='workspace')=>{
+      const r=await rig.request(path,body,domain)
+      assert.equal(r.status,status,path+' '+JSON.stringify(r.body).slice(0,250))
+      return r.body
+    }
+    const callWorker=(code,args=[],input)=>{const r=spawnSync(py,['-I','-B','-X','utf8','-c',code,...args],{input,encoding:'utf8',timeout:280000,windowsHide:true})
+      assert.equal(r.status,0,String(r.error||r.stderr));return r.stdout.trim()}
+    const root=join(rig.root,'synthetic-docs')
+    callWorker("from pathlib import Path\nimport sys, io, subprocess, zipfile\nfrom docx import Document\nfrom openpyxl import Workbook\nfrom pptx import Presentation\nfrom PIL import Image\nfrom pypdf import PdfWriter\nfrom tempfile import TemporaryDirectory\nout=Path(sys.argv[1])\nlo=Path(sys.argv[2])\nassert lo.name.lower()=='soffice.com'\nout.mkdir(exist_ok=True,parents=True)\ndoc=Document()\ndoc.add_paragraph('合成合同')\ntable=doc.add_table(rows=2,cols=2,style='Table Grid')\ntable.cell(0,0).text='合成表格'\ntable.cell(1,1).text='合成末格'\ndoc.add_paragraph('末尾')\ndoc.save(out/'sample.docx')\nbook=Workbook()\nbook.active.cell(1,1,'合成财务')\nbook.save(out/'sample.xlsx')\nslides=Presentation()\nslides.slides.add_slide(slides.slide_layouts[0]).shapes.title.text='合成提纲'\nslides.save(out/'sample.pptx')\nfor src,target in [('docx','doc'),('docx','odt'),('xlsx','xls'),('pptx','ppt')]:\n with TemporaryDirectory(dir=out) as profile:\n  subprocess.run([str(lo),'--headless','--nologo','--nodefault','--norestore','--invisible','-env:UserInstallation='+Path(profile).as_uri(),'--convert-to',target,'--outdir',str(out),str(out/('sample.'+src))],stdin=subprocess.DEVNULL,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW,check=True,timeout=60)\n assert (out/('sample.'+target)).stat().st_size>0\nfor kind in ('png','webp'):\n Image.new('RGB',(80,64),'#317258').save(out/('sample.'+kind))\npdf=PdfWriter()\npdf.add_blank_page(470,640)\npdf.write(str(out/'sample.pdf'))\nfor file,paths in [('safe',['a/合同.pdf','b/合同.pdf']),('bad',['a/合同.pdf','../x.pdf'])]:\n with zipfile.ZipFile(out/(file+'.zip'),'w') as z:\n  for path in paths:\n   z.write(out/'sample.pdf',path)\nprint('synthetic Office documents, images and archives created')\n# Independent test data from the RAR 5 public format specification, STORE method only.\nfrom cryptography.hazmat.primitives.ciphers import Cipher,algorithms,modes\nimport hashlib,zlib,struct\ndef vint(n):return bytes([n]) if n<128 else bytes([128+n%128])+vint(n//128)\ndef crc(b):return struct.pack('<I',zlib.crc32(b))\ndef header(b):\n b=vint(len(b))+b\n return crc(b)+b\ndef packet(kind,pwd):\n raw=(out/'sample.png').read_bytes()\n name='folder/图.png'.encode()\n extra=b''\n data=raw\n if pwd:\n  salt,iv=b'S'*16,b'I'*16\n  key=hashlib.pbkdf2_hmac('sha256',pwd,salt,1<<15,32)\n  enc=Cipher(algorithms.AES(key),modes.CBC(iv)).encryptor()\n  data=enc.update(raw.ljust((len(raw)+15)//16*16,b'\\0'))+enc.finalize()\n  extra=bytes([36,1,0,0,15])+salt+iv\n head=bytes([2,3,len(extra)]) if extra else bytes([2,2])\n info=b'\\x04'+vint(len(raw))+b'\\x20'+crc(raw)+b'\\x00\\x00'+vint(len(name))+name+extra\n (out/kind).write_bytes(b'Rar!\\x1a\\x07\\x01\\x00'+header(bytes([1,0,0]))+header(head+vint(len(data))+info)+data+header(bytes([5,0,0])))\npacket('simple.rar',None)\npacket('locked.rar',b'test-pwd')\n",[root,realOffice])
+    const sample=kind=>readFileSync(join(root,'sample.'+kind))
+    const ownerTarget='registry:'+caseId
+    const prefs={caseId,storage:'registry'}
+    const start=(fids,target='auto',extra={},status=200)=>api('/material-jobs/start',{...prefs,target,fids,...extra},status)
+    const status=(id,extra={},code)=>api('/material-jobs/status?'+new URLSearchParams({...prefs,id,...extra}),undefined,code)
+    const health=()=>api('/material-jobs/health')
+    const cancel=id=>api('/material-jobs/convert-cancel',{...prefs,id})
+    const download=async (j,item=j.bundle)=>Buffer.from((await status(j.id,{outputFid:item.outputFid})).base64,'base64')
+    const until=async(fn,timeout=210000)=>{
+      const start=Date.now()
+      while(Date.now()-start<timeout){const x=await fn();if(x)return x;await wait(130)}
+      throw Error('timeout: '+fn)
+    }
+    const finish=async (id,scope)=>until(async()=>{
+      const {job}=await status(id,scope)
+      if(['queued','running'].includes(job.status)){assert.ok(job.progress<=99&&!job.bundle);return}
+      return job
+    })
+    const upload=async(name,content,target=ownerTarget)=>{
+      const {uploadId,batchId}=await api('/uploads/start',{fileName:name,totalSize:content.length,chunkSize:1048576,totalChunks:1,target,mtime:0})
+      await api('/uploads/part',{uploadId,target,index:0,dataBase64:content.toString('base64')})
+      await api('/uploads/complete',{uploadId,target})
+      return {fid:uploadId,batchId}
+    }
+    const safe=await upload('归档.zip',readFileSync(join(root,'safe.zip')))
+    const mRoot=join(process.env.JUSCITE_DATA_DIR,'material-jobs')
+    const manifest=join(mRoot,safe.batchId,'manifest.json')
+    const first=JSON.parse(readFileSync(manifest))
+    const synthetic=async(info={})=>{
+      const b={...first,batchId:randomUUID(),items:[],...info}
+      const dir=join(mRoot,b.batchId)
+      mkdirSync(dir)
+      return (name,buf)=>{
+        const itemId=randomUUID(),version=sha(buf)
+        const file=join(dir,itemId+'.bin')
+        writeFileSync(file,buf)
+        b.items.push({itemId,materialId:itemId,fileName:name,originalSaved:true,version,sourceRevision:version,status:'saved',size:buf.length})
+        writeFileSync(join(dir,'manifest.json'),JSON.stringify(b))
+        return itemId
+      }
+    }
+    const add=await synthetic()
+    const png=add('甲.png',sample('png'))
+    const locked=add('加密.rar',readFileSync(join(root,'locked.rar')))
+
+    const runJob=async(...args)=>finish((await start(...args)).job.id,args[2]?.storage?{storage:args[2].storage}:{})
+    const simple=add('普通.rar',readFileSync(join(root,'simple.rar')))
+    const bad=add('恶意.zip',readFileSync(join(root,'bad.zip')))
+    const archive=await runJob([safe.fid,bad,locked,simple])
+    const [good,evil,encrypted,rar]=archive.items
+    assert.deepEqual(good.children.map(c=>c.outputName),['a/合同.pdf','b/合同.pdf'])
+    assert.equal(new Set(good.children.map(c=>c.outputFid)).size,2)
+    assert.equal(evil.error,'unsafe_archive')
+    assert.equal(encrypted.error,'needs_password')
+    assert.ok(!encrypted.children&&!evil.children&&!existsSync(join(root,'x.pdf')))
+    assert.equal(rar.children[0].name,'folder/图.png')
+    assert.equal(archive.bundle.count,3)
+    const ok=await runJob([locked],'auto',{retry:archive.id,passwords:{[locked]:'test-pwd'}})
+    const wrong=await runJob([locked],'auto',{passwords:{[locked]:'wrong'}})
+    assert.equal(wrong.status,'failed')
+    assert.ok(!wrong.bundle)
+    assert.ok(!JSON.stringify(ok).includes('test-pwd'))
+    assert.deepEqual(await download(ok,ok.items[0].children[0]),sample('png'))
+    await start([locked],'auto',{versions:{[locked]:'x'}},409)
+    await start([safe.fid],'auto',{caseId:other},404)
+    await start([safe.fid],'auto',{threadId:'other'},403)
+    await start([safe.fid],'auto',{caseId:'case_made_up'},403)
+    const inbox=await upload('未绑定.zip',readFileSync(join(root,'safe.zip')),'intake')
+    await start([inbox.fid],'auto',{storage:'legacy',caseId:'intake'},403)
+    process.env.JUSCITE_TEAM_MODE='1'
+    try{
+      await api('/material-jobs/health',undefined,403)
+      await start([safe.fid],'auto',{},403)
+    }finally{delete process.env.JUSCITE_TEAM_MODE}
+    const acc=await synthetic({owner:'other-user'})
+    await start([acc('假.png',sample('png'))],'auto',{},404)
+    revoked=true
+    await status(ok.id,{outputFid:ok.bundle.outputFid},403)
+    revoked=false
+    legacyDb=join(rig.root,'legacy.db')
+    process.env.JUSCITE_CASES_DB=legacyDb
+    const oldDb=new DatabaseSync(legacyDb)
+    try{
+      oldDb.exec('CREATE TABLE cases(id TEXT PRIMARY KEY, workspace_path TEXT, title TEXT, deleted_at TEXT)')
+      oldDb.prepare('INSERT INTO cases VALUES (?, ?, ?, NULL)').run(caseId,root,'同名')
+    }finally{oldDb.close()}
+    await start([safe.fid],'auto',{storage:'legacy'},404)
+    const legacy=await upload('旧.zip',readFileSync(join(root,'safe.zip')),caseId)
+    await start([legacy.fid],'auto',{},404)
+    const legacyJob=await runJob([legacy.fid],'extract',{storage:'legacy'})
+    assert.equal(legacyJob.status,'completed')
+    const decl=rig.host.moduleHost().toolsOf('juscite.bridge.juscite-workspace').find(t=>t.name==='material_convert')
+    rig.store.createThread({id:'bound',title:'合成测试',status:'idle',mode:'agent',case_id:caseId})
+    rig.store.createTurn({id:'active',thread_id:'bound',status:'running'})
+    const result=await decl.run({case_id:caseId,fids:[png],target:'png'},{threadId:'bound',turnId:'active',callId:'go',mode:'agent',signal:new AbortController().signal})
+    assert.equal(result.status,'completed')
+    console.log('archive / RAR / isolation / tool ok')
+
+    const authPdf=join(root,'locked.pdf')
+    callWorker("from pypdf import PdfWriter;import sys;w=PdfWriter();w.add_blank_page(460,660);w.encrypt('demo');w.write(sys.argv[1])",[authPdf])
+    const secured=await upload('加密.pdf',readFileSync(authPdf))
+    const wrapped=await runJob([secured.fid])
+    assert.equal(wrapped.items[0].error,'pdf_unlock_required')
+    assert.ok(!wrapped.bundle)
+    const source={batchId:secured.batchId,itemId:secured.fid,sourceRevision:sha(readFileSync(authPdf))}
+    const decrypt=()=>api('/materials/jobs/pdf-decrypt',{requestId:randomUUID(),files:[{...source,sourceRevision:'bad'},source],passwords:['demo']})
+    revoked=true
+    const rejected=await decrypt()
+    revoked=false
+    assert.equal(rejected.unlocked,0)
+    const unlocked=await decrypt()
+    console.log('registry PDF handoff',unlocked.results.map(r=>r.status+':'+(r.error||'')))
+    assert.equal(unlocked.unlocked,1)
+    assert.equal(unlocked.results[0].error,'material_version_changed')
+    assert.equal(unlocked.pendingOcr,1)
+    assert.equal((await runJob([unlocked.results[1].fid])).status,'completed')
+    assert.deepEqual(readFileSync(join(mRoot,source.batchId,secured.fid+'.bin')),readFileSync(authPdf))
+
+    const docs=(data,code)=>api('/convert',data,code,'docs')
+    mockPdf=sample('pdf')
+    const d=(await api('/docx/import',{filename:'合同.docx',contentBase64:sample('docx').toString('base64'),caseId},200,'docs')).document
+    expected=readFileSync(d.attachment_path)
+    const canonical={caseId,documentId:d.id,revision:d.revision,target:'pdf',requestId:randomUUID()}
+    const pdfOk=result=>{
+      assert.equal(result.status,'completed',JSON.stringify(result.attempts))
+      const pdf=join(root,randomUUID()+'.pdf')
+      writeFileSync(pdf,Buffer.from(result.base64,'base64'))
+      callWorker("from pypdf import PdfReader;import sys;assert len(PdfReader(sys.argv[1]).pages)>0",[pdf])
+    }
+    const localPdf=await docs(canonical)
+    pdfOk(localPdf)
+    assert.equal(localPdf.sha,sha(expected))
+    assert.equal(localPdf.sourceRevision,d.revision)
+    assert.equal(localPdf.attempts.length,1)
+    assert.equal(requests.length,0)
+    await docs({...canonical,revision:'changed'},409)
+    console.log('local DOCX → PDF')
+    const materialInputs={}
+    for(const k of ['doc','odt','docx','pdf','txt','md']){
+      const bytes=['txt','md'].includes(k)?Buffer.from('合成'):sample(k)
+      const materialId=add('合成.'+k,bytes)
+      const batchId=readdirSync(mRoot).find(b=>existsSync(join(mRoot,b,materialId+'.bin')))
+      const ref={materialId,batchId,revision:sha(bytes),requestId:randomUUID(),caseId,target:'pdf'}
+      materialInputs[k]=ref
+      const converted=await docs({...ref,action:'ingest'})
+      assert.equal(converted.sha,sha(bytes))
+      if(k==='doc'||k==='odt')pdfOk(converted)
+      else{assert.equal(converted.status,'unchanged');assert.deepEqual(converted.attempts,[])}
+    }
+    assert.equal(requests.length,0)
+    console.log('local DOC ODT → PDF, unchanged DOCX PDF TXT MD')
+    const missing=async fn=>{
+      const keys=['JUSCITE_SOFFICE','JUSCITE_LIBREOFFICE','PATH','ProgramFiles','ProgramFiles(x86)','LOCALAPPDATA']
+      const saved=keys.map(k=>process.env[k])
+      for(const k of keys)process.env[k]=k==='PATH'?'':join(root,'unavailable')
+      try{await fn()}finally{keys.forEach((k,i)=>{if(saved[i]===undefined)delete process.env[k];else process.env[k]=saved[i]})}
+    }
+    await missing(async()=>{
+      const off=await docs(canonical)
+      assert.equal(off.attempts[0].error,'unsupported')
+      assert.ok(!off.ticket)
+      const cloud=['gotenberg','cloudconvert','convertapi']
+      for(const backend of cloud){
+        const credential=backend==='gotenberg'?'user:mock-secret':'mock-secret'
+        const res=await docs({action:'configure',backend,credential})
+        assert.ok(res.configured.includes(backend),JSON.stringify(res))
+        assert.ok(!JSON.stringify(res).includes('mock-secret'))
+      }
+      const review=async (input=canonical,selected=cloud)=>{
+        const pre=await docs(input)
+        assert.equal(pre.status,'failed')
+        assert.ok(pre.ticket)
+        const preview=await docs({...input,action:'review',cloud:selected,ticket:pre.ticket})
+        assert.deepEqual(Buffer.from(preview.original,'base64'),expected)
+        assert.equal(preview.automaticCloudSend,false)
+        return {...input,ticket:preview.ticket,cloud:selected,allowCloud:true,confirmed:true}
+      }
+      network='chain'
+      const ready=await review()
+      assert.equal(requests.length,0)
+      const result=await docs(ready)
+      console.log(result.attempts)
+      pdfOk(result)
+      assert.deepEqual(result.attempts.map(a=>a.backend),['native-lo',...cloud])
+      assert.deepEqual(result.attempts.slice(1).map(a=>a.status),[429,408,200])
+      assert.ok(requests[0].verified&&requests[2].verified)
+      await docs(ready,409)
+
+      for(const [mode,reason] of [['invalid','invalid_pdf'],['bad-key','authentication_failed'],['redirect','provider_error']]){
+        network=mode;requests=[]
+        const bad=await docs(await review())
+        assert.equal(bad.status,'failed')
+        assert.equal(bad.attempts[1].error,reason)
+        assert.equal(bad.attempts[1].classification,'final')
+        assert.equal(requests.length,1)
+        assert.doesNotMatch(JSON.stringify(bad),/mock-secret|secret-untrusted/)
+      }
+      network='timeout';requests=[]
+      const afterTimeout=await docs(await review())
+      assert.equal(afterTimeout.attempts[1].error,'timeout')
+      assert.equal(afterTimeout.attempts[2].backend,'cloudconvert')
+      assert.equal(requests.length,5)
+      assert.ok(requests[2].verified&&!requests[2].authorized&&!requests[4].authorized)
+      pdfOk(afterTimeout)
+      network='hold';requests=[]
+      const approved=await review()
+      const pending=docs(approved)
+      await until(()=>requests.length)
+      await docs({...canonical,action:'cancel'})
+      assert.equal((await pending).status,'cancelled')
+      assert.equal(requests.length,1)
+      network='ok';requests=[]
+      const edited=await review()
+      await docs({...edited,cloud:[...cloud].reverse()},409)
+      await docs({...await review(),confirmed:false},409)
+      forbid=true
+      const refused=await docs(await review())
+      forbid=false
+      assert.equal(refused.attempts.at(-1).error,'outbound_denied')
+      assert.equal(refused.attempts.length,2)
+      const policy=await review()
+      privacyChanged=true
+      try{
+        const refusal=await docs(policy)
+        assert.equal(refusal.attempts.length,2)
+        assert.equal(refusal.attempts[1].error,'privacy_unavailable')
+      }finally{privacyChanged=false}
+      assert.equal(requests.length,0)
+      network='overload'
+      const busy=await docs(await review(canonical,['gotenberg']))
+      assert.equal(busy.attempts[1].classification,'transient')
+      assert.equal(busy.attempts[1].status,507)
+      requests=[]
+      network='ok'
+      const stale=await review()
+      await docs({action:'configure',backend:'gotenberg',credential:''})
+      await docs(stale,409)
+      assert.equal(requests.length,0)
+      assert.deepEqual(readFileSync(d.attachment_path),expected)
+      console.log('cloud: nonPDF/auth/redirect final, timeout, cancellation, permission, one-shot, canonical ok')
+    })
+
+    const {createConversionJobs}=await import('../plugins/dsh-engine/workspace/conversion-jobs.js')
+    const direct=join(rig.root,'queue-full')
+    const scope={owner:'local_single_user',caseId,target:ownerTarget}
+    const configs={dataDir:direct,batches:{
+      conversionSources:(t,o,ids)=>ids.map(fid=>({name:'合成.png',fid,size:sample('png').length,sourceRevision:sha(sample('png'))})),
+      conversionFile:async()=>{throw Error('queued process should not begin')}
+    },authorize:async()=>{}}
+    const service=createConversionJobs(configs)
+    const addJob=()=>service.start({target:'pdf',fids:[randomUUID()]},scope)
+    const childApi=await import('node:child_process')
+    const spawnReal=childApi.ChildProcess.prototype.spawn
+    let queueWorkers=0
+    childApi.ChildProcess.prototype.spawn=function(opts){
+      if(opts.args?.includes(join(scripts,'legacy_office_worker.py')))queueWorkers++
+      return spawnReal.call(this,opts)
+    }
+    let queued
+    try{
+    const scheduled=Array.from({length:34},addJob)
+    assert.deepEqual(service.health(),{active:2,queued:32,maxActive:2,maxQueued:32})
+    assert.throws(addJob,{code:'queue_full',status:429})
+    queued=scheduled.at(-1)
+    await service.dispatch('cancel',{id:queued.job.id},scope,new AbortController().signal)
+    assert.equal(queued.job.status,'cancelled')
+    assert.equal(service.health().queued,31)
+    await service.close()
+    assert.equal(service.health().active+service.health().queued,0)
+    assert.ok(scheduled.every(task=>task.job.status==='cancelled'))
+    assert.equal(queueWorkers,0)
+    }finally{childApi.ChildProcess.prototype.spawn=spawnReal;await service.close()}
+    const interrupted=join(direct,'conversion-jobs',queued.job.id,'job.json')
+    const stale=JSON.parse(readFileSync(interrupted))
+    stale.status='running';stale.cancelRequested=false;stale.items[0].status='running'
+    writeFileSync(interrupted,JSON.stringify(stale))
+    const restarted=createConversionJobs(configs)
+    const recovered=await restarted.dispatch('status',{id:queued.job.id},scope,new AbortController().signal)
+    assert.equal(recovered.job.error,'interrupted')
+    assert.equal(recovered.job.status,'cancelled')
+    await restarted.close()
+    const command=join(scripts,'legacy_office_worker.py')
+    const cli=(name)=>spawnSync(py,['-I','-B','-X','utf8',command,'convert','--input',join(root,'sample.doc'),'--output',join(root,name+'.docx'),
+      '--profile-dir',join(root,'profile-'+name),'--output-name',name+'.docx'],{encoding:'utf8',windowsHide:true,timeout:95000})
+    const goodCli=cli('one')
+    assert.equal(goodCli.status,0,goodCli.stderr)
+    assert.ok(existsSync(join(root,'one.docx')))
+    await missing(async()=>{
+      const oldPy=process.env.JUSCITE_OFFICE_PYTHON
+      try{
+        delete process.env.JUSCITE_OFFICE_PYTHON
+        const absent=cli('absent')
+        assert.equal(JSON.parse(absent.stdout).status,'unsupported')
+        assert.ok(!existsSync(join(root,'absent.docx')))
+      }finally{process.env.JUSCITE_OFFICE_PYTHON=oldPy}
+      const unsupported=await runJob([materialInputs.doc.materialId],'docx')
+      assert.equal(unsupported.items[0].error,'unsupported')
+      assert.ok(!unsupported.bundle&&!unsupported.items[0].outputFid)
+    })
+    const {runConversion}=await import(pathToFileURL(join(scripts,'convert-bridge.mjs')))
+    await assert.rejects(runConversion({action:'office',work:root,target:'docx',
+      items:[{id:'timeout',source:join(root,'sample.doc'),output:join(root,'timeout.docx')}]},new AbortController().signal,75),
+      {code:'conversion_timeout'})
+    assert.ok(!existsSync(join(root,'timeout.docx')))
+    console.log('queue 2/32 + 429, cancel, restart, timeout, no soffice, direct CLI ok')
+
+    const runTmp=join(rig.root,'cancel-profiles')
+    mkdirSync(runTmp)
+    const beforeTmp=[process.env.TMP,process.env.TEMP]
+    const {ChildProcess}=await import('node:child_process')
+    const nativeSpawn=ChildProcess.prototype.spawn
+    const observed=[]
+    ChildProcess.prototype.spawn=function(opts){
+      const child=nativeSpawn.call(this,opts)
+      if(opts.args?.includes(command)||/taskkill\.exe$/i.test(opts.file)){
+        observed.push({child:this,argv:opts.args,hidden:opts.windowsHide})
+      }
+      return child
+    }
+    const wave=Array.from({length:16},(_,i)=>add('停止'+i+'.doc',sample('doc')))
+    let killed
+    try{
+      process.env.TMP=process.env.TEMP=runTmp
+      const {job:j}=await start([png,...wave])
+      await until(()=>{
+        for(const name of readdirSync(runTmp)){
+          if(!name.startsWith('juscite-conversion-'))continue
+          const dir=join(runTmp,name)
+          if(readdirSync(dir).some(n=>n.startsWith('lo-')&&existsSync(join(dir,n,'profile','.lock'))))return true
+        }
+      },30000)
+      const active=await status(j.id)
+      assert.equal(active.job.items[0].status,'completed')
+      assert.equal(active.job.status,'running')
+      assert.ok(active.job.progress<100)
+      killed=(await cancel(j.id)).job
+      const stop=observed.find(row=>row.argv.includes('/t')&&row.argv.includes('/f'))
+      assert.ok(stop&&stop.hidden&&stop.child.exitCode===0)
+      const owned=observed.find(row=>row.child.pid===Number(stop.argv[stop.argv.indexOf('/pid')+1]))
+      assert.ok(owned?.hidden&&owned.child.exitCode!==null)
+      assert.deepEqual(readdirSync(runTmp).filter(name=>name.startsWith('juscite-conversion-')),[])
+      assert.equal(killed.status,'cancelled')
+      assert.ok(!killed.bundle&&killed.items.slice(1).every(x=>x.status==='cancelled'&&!x.outputFid))
+      assert.deepEqual(await download(killed,killed.items[0]),sample('png'))
+      assert.equal((await health()).active,0)
+      console.log('owned LO profile lock -> tree stop /T /F exit 0, no temp, completed sibling preserved')
+    }finally{
+      ChildProcess.prototype.spawn=nativeSpawn
+      for(const [i,key] of ['TMP','TEMP'].entries()){if(beforeTmp[i]===undefined)delete process.env[key];else process.env[key]=beforeTmp[i]}
+    }
+    const resumed=await runJob([wave[0]],'auto',{retry:killed.id})
+    assert.equal(resumed.status,'completed')
+    assert.ok(resumed.generation>killed.generation)
+    assert.equal((await status(killed.id)).job.status,'cancelled')
+
+    const checkOutput=(buf,kind,count)=>{
+      const name=join(root,randomUUID()+'.zip')
+      writeFileSync(name,buf)
+      callWorker(`from io import BytesIO
+import zipfile,sys
+from docx import Document
+from openpyxl import load_workbook
+from pptx import Presentation
+from pypdf import PdfReader
+from PIL import Image
+with zipfile.ZipFile(sys.argv[1]) as z:
+ assert z.testzip() is None and len(set(z.namelist()))==int(sys.argv[3])
+ for file in z.namelist():
+  src=BytesIO(z.read(file))
+  k=sys.argv[2]
+  assert file.endswith('.'+k)
+  if k=='docx':
+   doc=Document(src)
+   assert doc.paragraphs[0].text=='合成合同' and doc.tables[0].cell(0,0).text=='合成表格' and doc.tables[0].cell(1,1).text=='合成末格' and doc.paragraphs[-1].text=='末尾'
+  elif k=='xlsx':
+   assert load_workbook(src).active.cell(1,1).value=='合成财务'
+  elif k=='pptx':
+   assert Presentation(src).slides[0].shapes.title.text=='合成提纲'
+  elif k=='pdf':
+   assert len(PdfReader(src).pages)>0
+  else:
+   im=Image.open(src)
+   assert im.format==k.upper() and im.size==(80,64)
+   im.verify()`,[name,kind,String(count)])
+    }
+    const officeIds={}
+    for(const [kind,modern] of [['doc','docx'],['xls','xlsx'],['ppt','pptx']]){
+      const fids=Array.from({length:26},(_,i)=>add('合成.'+kind,i===4?Buffer.from('bad'):sample(kind)))
+      officeIds[kind]=fids[0]
+      const {job:j}=await start(fids,modern)
+      assert.equal((await start([fids[25]],modern,{},409)).error,'material_busy')
+      const job=await finish(j.id)
+      console.log(kind,job.status,job.groups.map(a=>a.length),job.items[4].error,job.bundle?.count,job.items[0].error)
+      assert.equal(job.status,'partial')
+      assert.deepEqual(job.groups,[fids.slice(0,25),[fids[25]]])
+      assert.equal(job.progress,100)
+      assert.equal(job.bundle.count,25)
+      for(const [i,item] of job.items.entries()){
+        assert.equal(item.fid,fids[i])
+        assert.equal(item.status,i===4?'failed':'completed')
+        assert.equal(item.sourceRevision,sha(i===4?Buffer.from('bad'):sample(kind)))
+        if(i===4){assert.ok(item.error&&!item.outputFid);continue}
+        assert.equal(item.group,1+Math.floor(i/25))
+        assert.match(item.outputName,/^合成/)
+      }
+      checkOutput(await download(job),modern,25)
+    }
+    const done=async(...args)=>finish((await start(...args)).job.id)
+    for(const [kind,to] of [['png','webp'],['webp','png']]){
+      const ids=[1,2].map(i=>add(i+'.'+kind,sample(kind)))
+      checkOutput(await download(await done(ids,to)),to,2)
+    }
+    checkOutput(await download(await done([officeIds.doc,png],'pdf')),'pdf',2)
+    console.log('images + mixed PDF ok')
+
+  async function lifecycle(rig){
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(import.meta.url)('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {materializeModule} from './slots/dsh-module-loader'
+     import {listFamilyEntries} from './slots/slot-registry'
+     window.inspectWorkspace=()=>{
+       const plugin=materializeModule('@juscite/dsh-workspace/client')
+       const handles=[]
+       const count=()=>document.querySelectorAll('style[data-plugin="@juscite/dsh-workspace/client"]').length
+       const initial=count(),ids=listFamilyEntries('sidebar.pages').map(s=>s.decl.id)
+       plugin.apply({slots:{register:()=>()=>{}},effect:fn=>{const stop=fn();if(stop)handles.push(stop)}})
+       const added=count()
+       handles.reverse().forEach(fn=>fn())
+       return {initial,added,final:count(),ids}
+     }
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       return {ok:r.ok,status:r.status,body:await r.text()}
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:["case-intake","docs-writing"].includes(k)?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const knowledge=join(repo,'plugins/dsh-engine/knowledge')
+     const manifest=JSON.parse(readFileSync(join(knowledge,'package.json'),'utf8'))
+     let concat=true
+     const bundles=()=>{
+       if(concat){
+         const dir=join(rig.repo,'plugins/dsh-engine/workspace/client')
+         return [{plugin:'@juscite/dsh-workspace',code:['workspace-client.js','video-client.js'].map(f=>readFileSync(join(dir,f),'utf8')).join('\n')}]
+       }
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)rows.push({plugin:manifest.name,file:join(knowledge,manifest.exports['./client'])})
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     await page.goto(rig.base)
+     await page.addScriptTag({content:code.outputFiles[0].text})
+     const broken=await page.evaluate(()=>window.boot)
+     assert.equal(broken.failed.length,1)
+     assert.match(JSON.stringify(broken.failed),/workspace/)
+     console.log('raw concat rejected',JSON.stringify(broken.failed).slice(0,220))
+     concat=false
+     errors.length=0
+     const snapshot=await launch(4)
+     const inspected=await page.evaluate(()=>window.inspectWorkspace())
+     assert.deepEqual([inspected.initial,inspected.added,inspected.final],[1,2,1])
+     for(const id of ['workspace-video','juscite-legal-research','workspace-quote','workspace-task-file','workspace-electronic','workspace-privacy','finance-sort','workspace-reports','workspace-compliance','case-intake','workspace-sessions','workspace-branches','workspace-home','workspace-backup','workspace-connectors','workspace-integrations','juscite-workspace-profile'])
+       assert.equal(inspected.ids.filter(x=>x===id).length,1,id)
+     console.log('17 workspace pages and CSS removal ok')
+     await legacy()
+     console.log('slots',snapshot)
+     assert.ok(snapshot['sidebar.pages']>=9)
+     await page.evaluate(({caseId,batchId})=>{
+       localStorage.setItem('juscite:intake-uploads:batches',JSON.stringify([batchId]))
+       window.nav={caseId}
+     },{caseId,batchId:safe.batchId})
+     await mount('docs-writing')
+     await page.locator('.jd-document-picker select').first().selectOption(d.id)
+     await page.locator('.jd-document-picker').getByRole('button',{name:'打开',exact:true}).click()
+     const conversion=page.getByRole('region',{name:'文书转换'})
+     await conversion.getByRole('button',{name:'本机转 PDF'}).click()
+     await conversion.getByRole('button',{name:'下载转换 PDF'}).waitFor({timeout:65000})
+     console.log('UI DOCX local PDF ok')
+     await mount('case-intake')
+     const panel=page.getByRole('region',{name:'批量转换'})
+     await panel.getByRole('checkbox',{name:/归档.zip/}).check()
+     await panel.getByRole('combobox').selectOption('extract')
+     const [started]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/material-jobs/start')),panel.getByRole('button',{name:'开始批量转换'}).click()])
+     const startedId=(await started.json()).job.id
+     const latest=panel.locator('details').filter({hasText:startedId.slice(0,8)})
+     await latest.getByRole('button',{name:'下载 ZIP · 2 件'}).waitFor({timeout:60000})
+     assert.match(await latest.innerText(),/a\/合同.pdf/)
+     assert.match(await latest.innerText(),/b\/合同.pdf/)
+     const [bundle]=await Promise.all([page.waitForEvent('download'),latest.getByRole('button',{name:'下载 ZIP · 2 件'}).click()])
+     assert.equal(readFileSync(await bundle.path()).subarray(0,2).toString(),'PK')
+     console.log('UI conversion ZIP ok')
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),snapshot)
+     await legacy()
+     assert.deepEqual(errors,[])
+   }finally{await browser.close()}
+ }
+ await lifecycle(rig)
+    assert.equal((await status(killed.id)).job.status,'cancelled')
+    assert.deepEqual(await download(killed,killed.items[0]),sample('png'))
+    const idle=await health()
+    assert.equal(idle.active+idle.queued,0)
+  }finally{
+    try{await rig?.close()}finally{
+      Socket.prototype.connect=connect;globalThis.fetch=original;setGlobalDispatcher(dispatcher);await mock.close()
+      for(const [k,v] of old){if(v===undefined)delete process.env[k];else process.env[k]=v}
+    }
+  }
+})

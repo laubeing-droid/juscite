@@ -29,6 +29,8 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, realpathSync,statSync,accessSync,constants } from 'node:fs'
 import {createHash} from 'node:crypto'
+import {readRegistryWorkspace} from './browser/registry.js'
+import {mountConversion} from './conversion-jobs.js'
 import {createUploadJobs} from './uploads.js'
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -1805,6 +1807,11 @@ export function apply(ctx, config = {}) {
   const authorizeUpload=target=>{
     if(process.env.JUSCITE_TEAM_MODE==='1')throw workspaceError('upload_forbidden',403)
     if(target==='intake')return 'intake'
+    if(typeof target==='string'&&target.startsWith('registry:')){
+      const location=readRegistryWorkspace(target.slice(9)).root
+      accessSync(location,constants.W_OK)
+      return location
+    }
     if(typeof target!=='string'||!target||readCaseRow(target).deleted_at)throw workspaceError('upload_forbidden',403)
     const location=realpathSync(readWorkspacePath(target).root)
     accessSync(location,constants.W_OK)
@@ -1819,7 +1826,9 @@ export function apply(ctx, config = {}) {
   mountCertificateOcr(ctx,{apiRoute,json,ocr,loopback})
   const batches=createMaterialJobs({dataDir,authorize:authorizeUpload,localSource,settings:pageJobs.service.settings,
     authorizePdf:request=>materialVideo.ocrMedia.owner(request),
+    authorizeRegistry:(target,request)=>checkConversionTarget(target,request),
     queuePdf:(request,caseId,name)=>ocr.start(request,{caseId,paths:[name],ocr:{engine:'local',priority:'background'}})})
+  const checkConversionTarget=mountConversion(ctx,{apiRoute,json,defineTool,access,batches,materials,loopback,dataDir,authorizeUpload})
   const uploads=createUploadJobs({dataDir,materials:batches,authorize:authorizeUpload,localSource})
   ctx.effect(()=>async()=>{await uploads.close();await batches.close()})
   for(const [path,handle]of Object.entries({
@@ -1827,13 +1836,15 @@ export function apply(ctx, config = {}) {
     '/uploads/complete':uploads.completeUpload,'/uploads/retry':uploads.retryFailedUpload,'/uploads/cancel':uploads.cancelUpload,
     '/uploads/local':uploads.local,'/materials/jobs/retry':batches.retryMaterialItem,'/materials/jobs/cancel':batches.cancel,
     '/materials/jobs/pdf-decrypt':batches.decrypt,
-    '/materials/jobs/watermark':batches.watermark,'/materials/jobs/original':batches.download,'/materials/jobs/list':(input,actor)=>({items:batches.list(input,actor)})
+    '/materials/jobs/watermark':batches.watermark,'/materials/jobs/original':batches.download,'/materials/jobs/list':(input,actor)=>({items:batches.list(input,actor),target:batches.uploadTarget(input.batchId,actor)})
   }))apiRoute(path,['POST'],async request=>{
     try{
       authorizeUpload('intake')
       const cookie=new Headers(ctx.connection.requestHeaders?.()??{}).get('cookie')||request.headers.get('cookie')
       const actor=cookie?createHash('sha256').update(cookie).digest('hex'):'local_single_user'
       const input=await request.json()
+      if(path.startsWith('/uploads/'))await checkConversionTarget(input.target,request)
+      else if(input.batchId&&!path.endsWith('/pdf-decrypt'))await checkConversionTarget(batches.uploadTarget(input.batchId,actor),request)
       return json({ok:true,...await (handle===batches.decrypt?handle(input,actor,request):handle(input,actor))})
     }catch(error){
       const code=/^(?:upload|material|part|intake)_[a-z_]+$/.test(error.code)?error.code:

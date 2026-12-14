@@ -36,7 +36,7 @@
     "upstream/contextgem/docling.py",
     "upstream/contextgem/requirements-docling.txt",
     "docx.js",
-    "docx-pdf.js",
+    "docx-pdf.js", "conversion.js", "client/conversion.js",
     "pdf-tools.js",
     "pdf.js",
     "translation.js",

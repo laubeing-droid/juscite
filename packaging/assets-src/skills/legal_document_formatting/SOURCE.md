@@ -191,3 +191,7 @@ legal_document_formatting/scripts/pdf_worker.py、pdf-bridge.mjs、docx_worker.p
 Office 内置 Python 的 Lib/site-packages 新增 docxcompose 2.2.0（4teamwork AG，MIT）和 Babel 2.19.0（Babel Team，BSD-3-Clause；另保留 babel/locale-data/LICENSE.unicode），用于 Composer.append 顺序合并 DOCX。只收本机同版本纯 Python 分发中逐件核对 dist-info/RECORD 的 1199 个文件，保留对应 dist-info/licenses/LICENSE、METADATA，排除脚本、缓存和本机安装记录。原发行页 https://pypi.org/project/docxcompose/2.2.0/ 和 https://pypi.org/project/Babel/2.19.0/ 。保留原字节，未宣称已从网络复核 wheel 签名。
 
 可选 PDF/A-2b 路径仅调用受信宿主另配的 Ghostscript、RGB ICC、Java 与 veraPDF CLI。它们不随本包再分发，缺件时明确拒绝归档。合成验证用 veraPDF 1.30.4 的清单入口 org.verapdf.apps.GreenfieldCliWrapper。可见链接仅在归档临时副本加 Print，隐藏链接拒绝。外部工具来源 https://github.com/ArtifexSoftware/ghostpdl 和 https://github.com/veraPDF/veraPDF-apps 。
+
+## P11-W03 · 文档批转
+
+legacy_office_worker.py 在既有转换器上加入独立配置目录、显式目标名、受控进程树停止和批量 JSON 协议。新增 convert-bridge.mjs 是两插件共享的本地脚本，基于原 pdf-bridge.mjs 的隐藏进程及独立路径约定自行编写。仅使用随包 Python、Pillow、pypdf 与标准库，沿用原资产许可。Windows 仅执行本机 LibreOffice 的 soffice.com，不分发 LibreOffice。每组最多 25 个 Office 输入，逐项验文件格式并在临时目录内生成，再由调用插件登记。旧 DOC 可能经本地引擎丢失末尾表格排版，需核对原件。ZIP 名称只作结果元数据，展开仅写编号文件。

@@ -97,6 +97,7 @@ import { createChangeRequestService } from './change-requests.js'
 import { normalizeDocxZipPaths } from './upstream/review-anchor/convert.js'
 // P02-W07（K0510）：指定版本 docx→PDF 走本机 LibreOffice 串行转换服务
 // （esign convertLibre 机制转写；无 soffice 具名 unsupported，不开云端点）。
+import {mountConversion} from './conversion.js'
 import { convertDocxToPdf } from './docx-pdf.js'
 // 模板 stage 准入通道（P01-W11）：上传先暂存解析确认，显式采纳才成正式模板；
 // LibreOffice 候选状态面透传 legacy_office_worker 的 candidates 结果。
@@ -146,7 +147,7 @@ import { createContractHistoryService } from './contract-history.js'
 export const name = 'juscite-docs'
 
 /** The tool registry and the authenticated API channel are the two services this row needs. */
-export const inject = ['tools', 'connection', 'modelText']
+export const inject = ['tools', 'connection', 'modelText', 'keychain']
 
 const TEMPLATE_KINDS = ['诉讼文书', '函件', '合同', '意见书', '其他']
 
@@ -2791,6 +2792,7 @@ export function apply(ctx, config) {
     return json({...map(row),bytes:undefined,content:Buffer.from(row.bytes).toString('base64'),currentRevision:current.revision})
   })
   const governance=mountGovernance(ctx,{db,docs,apiRoute,businessRequest,lockState:docxService.lockState})
+  mountConversion(ctx,{apiRoute,json,docs,docxService,governance,businessRequest,settings:{gotenberg:config?.conversion?.gotenberg||process.env.JUSCITE_GOTENBERG_URL}})
   mountApprovals(ctx,{db,docs,apiRoute,governance})
   mountPublicApprovals(ctx,{db,docs,apiRoute,governance})
 

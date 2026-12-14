@@ -135,15 +135,25 @@ console.log('[p113] M 挂载段');
   const calcTools = host.moduleHost().toolsOf(CALC_MODULE).map((t) => t.name);
   check('M3/calc七工具', '#126/#144 原五工具及取号、催告，恰七件',
     CALC_TOOLS.every((n) => calcTools.includes(n)) && calcTools.length === 7, calcTools.sort().join(','));
-  check('M4/出线面', 'calc 七工具名称唯一，14 包共 240 个工具',
-    [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step','browser_act','browser_status','viz_run','viz_status','agent_current_case_retrieval','wiki_group','knowledge_source_retry','research_status','knowledge_research_start','knowledge_research_status','knowledge_research_cancel','knowledge_research_resume','interview_definitions','interview_start','interview_answer','interview_action','interview_back','interview_suggest','evidence_workbench_read','evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 240 && new Set(externalNames).size === 240,
+  check('M4/出线面', 'calc 七工具名称唯一，14 包共 241 个工具',
+    [...CALC_TOOLS, 'case_documents_list', 'case_documents_read', 'browser_action', 'intake_plan_step','browser_act','browser_status','viz_run','viz_status','agent_current_case_retrieval','wiki_group','knowledge_source_retry','research_status','knowledge_research_start','knowledge_research_status','knowledge_research_cancel','knowledge_research_resume','interview_definitions','interview_start','interview_answer','interview_action','interview_back','interview_suggest','evidence_workbench_read','evidence_workbench_write','pdf_compress','viz_check','evidence_get_page_index','material_convert'].every((n) => externalNames.filter((name) => name === n).length === 1) && externalNames.length === 241 && new Set(externalNames).size === 241,
     `pool=${externalNames.length}`);
   check('M5/策略面', '#113 三新工具策略随出线（缺省 on-request=写面过审批门的宿主口径）',
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1426 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1426 &&
+  check('M6/计算HTTP面', '14 包 1431 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1431 &&
+    [
+      ["workspace/material-jobs/start","POST"],
+      ["workspace/material-jobs/status","GET"],
+      ["workspace/material-jobs/convert-cancel","POST"],
+      ["workspace/material-jobs/health","GET"],
+      ["docs/convert","POST"]
+    ].every(([path,methods])=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)
+      return routes.length===1 && routes[0].methods.join(',')===methods
+    }) &&
     ["actions/state","actions/define","actions/run","actions/retry","actions/cancel","actions/resume","actions/read","analyzer/register","analyzer/run","analyzer/export","analyzer/preview","analyzer/confirm","analyzer/cancel","actions/tick"].every((path,i)=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-docs/'+path)
       return routes.length===1 && routes[0].methods.join(',')==="POST"

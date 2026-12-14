@@ -21,6 +21,8 @@ emit/cmd_convert/main 的既有 convert 行为零改动；main 仅追加只读
 from __future__ import annotations
 
 import argparse
+import signal
+import zipfile
 import json
 import os
 import re
@@ -298,6 +300,8 @@ def candidates() -> list[Candidate]:
             console_wrapper = executable.with_suffix(".com")
             if console_wrapper.is_file():
                 path = str(console_wrapper)
+            elif getattr(sys, "platform", "") == "win32":
+                continue
         key = path.lower() if _is_windows() else path
         if key in seen:
             continue
@@ -358,6 +362,211 @@ def cmd_candidates(args: argparse.Namespace) -> None:
     emit(candidates_report())
 
 
+
+MAX_INPUT = 50 * 1024 * 1024
+MAX_OUTPUT = 100 * 1024 * 1024
+_running = None
+
+
+def stop_office(*_):
+    child = _running
+    if child is not None and child.poll() is None:
+        if _is_windows():
+            subprocess.run([str(Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"),
+                            "/PID", str(child.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=WINDOWS_NO_CONSOLE, timeout=10, check=False)
+        else:
+            os.killpg(child.pid, signal.SIGKILL)
+        child.wait(timeout=10)
+
+
+def cancelled(*_):
+    stop_office()
+    emit({"status": "cancelled", "operation": "legacy-convert"}, 1)
+
+
+def convert_once(executable, profile, inputs, target, output, timeout):
+    global _running
+    profile.mkdir(parents=True, exist_ok=True)
+    args = [str(executable), "--headless", "--invisible", "--nologo", "--nodefault", "--norestore",
+            "--nofirststartwizard", "-env:UserInstallation=" + profile.as_uri(),
+            "--convert-to", target, "--outdir", str(output), *(str(p) for p in inputs)]
+    _running = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=WINDOWS_NO_CONSOLE, start_new_session=not _is_windows())
+    try:
+        return _running.wait(timeout=timeout)
+    finally:
+        stop_office()
+        _running = None
+
+
+def check_doc(src):
+    kind = src.suffix.lower()
+    if not 0 < src.stat().st_size <= MAX_INPUT:
+        raise ValueError("size_limit")
+    if kind in TARGET_EXTENSIONS:
+        with src.open("rb") as stream:
+            if stream.read(8) != bytes.fromhex("D0CF11E0A1B11AE1"):
+                raise ValueError("invalid_office")
+    else:
+        required = {".docx": "word/document.xml", ".xlsx": "xl/workbook.xml", ".pptx": "ppt/presentation.xml",
+                    ".odt": "content.xml"}.get(kind)
+        if not required:
+            raise ValueError("unsupported")
+        with zipfile.ZipFile(src) as z:
+            if (len(z.filelist) > 4096 or sum(e.file_size for e in z.filelist) > MAX_OUTPUT or
+                    required not in z.namelist() or z.getinfo(required).file_size > MAX_INPUT):
+                raise ValueError("invalid_office")
+            if z.testzip() is not None:
+                raise ValueError("invalid_office")
+
+
+def check_pdf(src):
+    from pypdf import PdfReader
+    with src.open("rb") as stream:
+        if stream.read(5) != b"%PDF-":
+            raise ValueError("invalid_pdf")
+        reader = PdfReader(stream)
+        if reader.is_encrypted:
+            raise ValueError("pdf_unlock_required")
+        if not len(reader.pages):
+            raise ValueError("invalid_pdf")
+
+
+def convert_group(job):
+    rows = job["items"]
+    if not 0 < len(rows) <= 25:
+        raise ValueError("group_size")
+    target = job["target"]
+    if target not in ("docx", "xlsx", "pptx", "pdf"):
+        raise ValueError("unsupported")
+    result = []
+    sources = []
+    for row in rows:
+        src = Path(row["source"])
+        record = {"id": row["id"], "status": "failed"}
+        try:
+            check_doc(src)
+            if target != "pdf" and TARGET_EXTENSIONS.get(src.suffix.lower()) != "." + target:
+                raise ValueError("unsupported")
+            sources.append(src)
+        except Exception as exc:
+            record["error"] = "unsupported" if str(exc) == "unsupported" else "invalid_office"
+        result.append(record)
+    if not sources:
+        return result
+    office = job.get("office")
+    if not office or not Path(office).is_file() or (_is_windows() and Path(office).name.lower() != "soffice.com"):
+        return [dict(item, error=item.get("error", "unsupported")) for item in result]
+    with tempfile.TemporaryDirectory(dir=job["work"], prefix="lo-") as folder:
+        area = Path(folder)
+        try:
+            convert_once(office, area / "profile", sources, target, area, 60)
+        except subprocess.TimeoutExpired:
+            return [dict(item, error=item.get("error", "conversion_timeout")) for item in result]
+        for row, item in zip(rows, result):
+            if "error" in item:
+                continue
+            output = area / (Path(row["source"]).stem + "." + target)
+            try:
+                if not 0 < output.stat().st_size <= MAX_OUTPUT:
+                    raise ValueError("invalid_output")
+                if target == "pdf":
+                    check_pdf(output)
+                else:
+                    check_doc(output)
+                output.replace(row["output"])
+                item["status"] = "completed"
+            except Exception:
+                item["error"] = "conversion_failed"
+    return result
+
+
+def image_convert(src, out, target):
+    from PIL import Image, ImageOps
+    formats = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP", "pdf": "PDF"}
+    if target not in formats:
+        raise ValueError("unsupported")
+    with Image.open(src, formats=("JPEG", "PNG", "WEBP", "BMP", "TIFF")) as inp:
+        if inp.width * inp.height > 32000000 or getattr(inp, "n_frames", 1) != 1:
+            raise ValueError("image_limit")
+        im = ImageOps.exif_transpose(inp)
+        if target in ("jpg", "jpeg", "pdf"):
+            rgba = im.convert("RGBA")
+            im = Image.new("RGB", rgba.size, "white")
+            im.paste(rgba, mask=rgba.getchannel("A"))
+        im.save(out, formats[target])
+    if target == "pdf":
+        check_pdf(Path(out))
+    else:
+        with Image.open(out) as check:
+            if check.format != formats[target]:
+                raise ValueError("invalid_output")
+            check.verify()
+
+
+def unpack(job):
+    items, size = [], 0
+    with zipfile.ZipFile(job["source"]) as z:
+        for entry in z.filelist:
+            name = entry.orig_filename
+            if ("\\" in name or ":" in name or "\x00" in name or
+                    any(p in ("", ".", "..") for p in name.rstrip("/").split("/")) or
+                    (entry.external_attr >> 16) & 0o170000 == 0o120000):
+                raise ValueError("unsafe_archive")
+            if entry.is_dir():
+                continue
+            size += entry.file_size
+            if len(items) >= 250 or entry.file_size > MAX_INPUT or size > MAX_OUTPUT:
+                raise ValueError("archive_limit")
+            if entry.flag_bits & 1 and not job.get("password"):
+                raise ValueError("needs_password")
+            items.append(dict(name=name, size=entry.file_size, index=len(items)))
+        for row, entry in zip(items, (e for e in z.filelist if not e.is_dir())):
+            try:
+                with z.open(entry, pwd=(job.get("password") or "").encode() or None) as content:
+                    with (Path(job["work"]) / str(row["index"])).open("xb") as dest:
+                        shutil.copyfileobj(content, dest)
+            except RuntimeError as exc:
+                raise ValueError("needs_password" if entry.flag_bits & 1 else "invalid_archive") from exc
+    return items
+
+
+def cmd_batch(args):
+    job = json.load(sys.stdin)
+    action = job["action"]
+    try:
+        if action == "office":
+            result = convert_group(job)
+        elif action == "unpack":
+            result = unpack(job)
+        elif action == "bundle":
+            with zipfile.ZipFile(job["output"], "x", compression=zipfile.ZIP_DEFLATED) as z:
+                for item in job["items"]:
+                    z.write(item["source"], item["name"])
+                if z.fp.tell() > MAX_OUTPUT:
+                    raise ValueError("output_limit")
+            result = len(job["items"])
+        elif action == "image":
+            image_convert(job["source"], job["output"], job["target"])
+            result = True
+        elif action == "pdf":
+            check_pdf(Path(job["source"]))
+            result = True
+        elif action == "check":
+            check_doc(Path(job["source"]))
+            result = True
+        else:
+            raise ValueError("unsupported")
+        emit({"status": "ok", "result": result})
+    except Exception as exc:
+        codes = {"unsupported", "needs_password", "pdf_unlock_required", "unsafe_archive", "image_limit", "archive_limit", "output_limit", "invalid_office"}
+        fallback = {"check": "invalid_office", "unpack": "invalid_archive", "pdf": "invalid_pdf", "image": "invalid_image"}
+        code = str(exc) if str(exc) in codes else fallback.get(action, "conversion_failed")
+        emit({"status": "failed", "error": code}, 1)
+
+
 def cmd_convert(args: argparse.Namespace) -> None:
     src = Path(args.input).expanduser().resolve()
     if not src.is_file():
@@ -367,11 +576,25 @@ def cmd_convert(args: argparse.Namespace) -> None:
     if not target_ext:
         emit({"status": "error", "operation": "legacy-convert", "error": f"expected .doc, .xls, or .ppt input, got {ext or 'no extension'}"}, 1)
     output = Path(args.output).expanduser().resolve() if args.output else src.with_suffix(target_ext)
+    name = getattr(args, "output_name", None)
+    if name:
+        if Path(name).name != name or ":" in name or "\\" in name:
+            emit({"status": "error", "error": "invalid_output_name"}, 1)
+        output = output.with_name(name)
     if output.suffix.lower() != target_ext:
         emit({"status": "error", "operation": "legacy-convert", "error": f"output must end with {target_ext}"}, 1)
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    office = candidates()
+    profile_dir = getattr(args, "profile_dir", None)
+    if profile_dir:
+        parent = Path(profile_dir).resolve()
+        parent.mkdir(parents=True, exist_ok=True)
+        if any(parent.iterdir()):
+            emit({"status": "error", "error": "profile_not_empty"}, 1)
+        fixed = os.environ.get("JUSCITE_SOFFICE")
+        office = [fixed] if fixed and Path(fixed).is_file() and (not _is_windows() or Path(fixed).name.lower() == "soffice.com") else []
+    else:
+        office = candidates()
     if not office:
         emit({
             "status": "unsupported",
@@ -386,19 +609,12 @@ def cmd_convert(args: argparse.Namespace) -> None:
         try:
             with tempfile.TemporaryDirectory(prefix="juscite-office-convert-") as temp_dir:
                 temp = Path(temp_dir)
-                completed = subprocess.run(
-                    [
-                        executable, "--headless", f"-env:UserInstallation={(temp / 'lo-profile').as_uri()}",
-                        "--convert-to", target_ext.lstrip("."), "--outdir", str(temp), str(src),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=120,
-                    creationflags=WINDOWS_NO_CONSOLE,
-                    check=False,
-                )
+                if _is_windows() and Path(executable).name.lower() != "soffice.com":
+                    continue
+                with tempfile.TemporaryDirectory(dir=parent if profile_dir else temp, prefix="lo-") as profile:
+                    code = convert_once(executable, Path(profile), [src], target_ext.lstrip("."), temp, 120)
                 generated = temp / f"{src.stem}{target_ext}"
-                if completed.returncode == 0 and generated.is_file() and generated.stat().st_size > 0:
+                if code == 0 and generated.is_file() and generated.stat().st_size > 0:
                     staged = output.with_name(f".{output.name}.juscite-converting")
                     if staged.exists():
                         staged.unlink()
@@ -411,7 +627,7 @@ def cmd_convert(args: argparse.Namespace) -> None:
                         "output": str(output),
                         "converter": Path(executable).name,
                     })
-                last_error = (completed.stderr or completed.stdout or f"exit code {completed.returncode}")[-1600:]
+                last_error = f"exit code {code}"
         except Exception as exc:
             last_error = str(exc)
             continue
@@ -437,7 +653,12 @@ def main() -> None:
     convert = sub.add_parser("convert")
     convert.add_argument("--input", required=True)
     convert.add_argument("--output")
+    convert.add_argument("--profile-dir")
+    convert.add_argument("--output-name")
     convert.set_defaults(func=cmd_convert)
+    sub.add_parser("batch").set_defaults(func=cmd_batch)
+    signal.signal(signal.SIGTERM, cancelled)
+    signal.signal(signal.SIGINT, cancelled)
     candidates_cmd = sub.add_parser("candidates", help="枚举并探测本机 LibreOffice 候选（JSON 报告，只读）")
     candidates_cmd.set_defaults(func=cmd_candidates)
     args = parser.parse_args()

@@ -1,3 +1,4 @@
+import {Conversion} from './conversion.js'
   import {PdfAssembly} from './pdf-assembly.js'
   import { ApprovalReviewPage } from './approval-review.js'
   import { ActionsPanel } from './actions-panel.js'
@@ -2306,6 +2307,7 @@
             '[p' + (row.page_numbers || []).join(',') + '] ' + (row.additional_context ? row.additional_context + ' · ' : '')
             + row.raw_text.slice(0, 120) + '　self_ref=' + ((row.custom_data && row.custom_data.docling && row.custom_data.docling.self_ref) || '-')))),
         h('input', { type: 'file', accept: '.json', ref: doclingInput, hidden: true, onChange: event => { const file = event.target.files[0]; if (file) importDocling(file); event.target.value = '' } })),
+      current&&h(Conversion,{key:current.id+':'+current.revision,current,api}),
       // P01-W12：PDF 导出区——PDF/A-2b/tagged 走本机 LibreOffice 真分支；rendition
       // 状态行固定来源版本，失败给重试入口；未装 LibreOffice 时服务端具名 unsupported。
       h('section', { className: 'jd-stage', 'aria-label': 'PDF 导出' },

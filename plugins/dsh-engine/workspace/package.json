@@ -63,6 +63,7 @@
     "electronic-data.js", "finance-sort.js", "reports.js",
     "uploads.js",
     "material-jobs.js",
+    "conversion-jobs.js", "archive-worker.js",
     "intake-document.js", "tabular-digest.js", "upstream/case-ref/**",
     "intake-document-worker.py",
     "chronicle-intake.py",

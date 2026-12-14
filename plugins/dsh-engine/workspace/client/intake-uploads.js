@@ -1,4 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react'
+import {BatchConvert} from './batch-convert.js'
 import {WatermarkPanel} from './WatermarkPanel.js'
 const h=React.createElement,chunkSize=1048576
 const key='juscite:intake-uploads'
@@ -87,10 +88,13 @@ function BatchDecrypt({items,call,refresh,disabled}){
       summary.results.map((row,i)=>h('p',{key:i},(pdfs.find(f=>f.itemId===row.itemId)?.fileName||'材料')+' · '+row.status+' '+(row.error||row.ocrId||row.fid||'')+(row.signatureStatus==='modified_not_validated'?' · 副本签名未经验证':'')))))
 }
 
-export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
+export function IntakeUploads({request,disabled,onText,caseId,batchPicker,activeThreadId}){
   const [items,setItems]=useState([]),[target,setTarget]=useState(caseId||''),[message,setMessage]=useState('')
   const [active,setActive]=useState(false),[pending,setPending]=useState(()=>JSON.parse(localStorage.getItem(key)||'null'))
   const [batches,setBatches]=useState(()=>JSON.parse(localStorage.getItem(key+':batches')||'[]'))
+  const [storage,setStorage]=useState(caseId?'registry':'legacy')
+  const matter=target.trim()
+  const uploadTarget=matter?(storage==='registry'?'registry:'+matter:matter):'intake'
   const [plan,setPlan]=useState(null)
   const controller=useRef(null)
   const call=(path,body)=>request('juscite-workspace'+path,body)
@@ -104,7 +108,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
     for(const batchId of ids){
       try{
         const batch=await call('/materials/jobs/list',{batchId})
-        rows.push(...batch.items.map(item=>({...item,batchId})))
+        rows.push(...batch.items.map(item=>({...item,batchId,target:batch.target})))
       }catch(error){if(!['material_not_found','upload_forbidden'].includes(error.code))throw error}
     }
     setItems(rows)
@@ -123,7 +127,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
       setActive(true)
       try{
         const rows=files.map(({name,size})=>({name,size}))
-        const result=await call('/uploads/start',{preview:true,files:rows,target:target.trim()||'intake'})
+        const result=await call('/uploads/start',{preview:true,files:rows,target:uploadTarget})
         setPlan({...result,files,loadText})
       }finally{setActive(false)}
       return
@@ -138,7 +142,7 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
         abort.signal.throwIfAborted()
         const [fileName,totalSize,mtime]=identity(file)
         const session=pending&&pending.fileName===fileName?pending:await call('/uploads/start',{
-          fileName,totalSize,mtime,chunkSize,archiveOnly:approved&&totalSize>500*chunkSize,totalChunks:Math.ceil(totalSize/chunkSize),target:target.trim()||'intake',batchId})
+          fileName,totalSize,mtime,chunkSize,archiveOnly:approved&&totalSize>500*chunkSize,totalChunks:Math.ceil(totalSize/chunkSize),target:uploadTarget,batchId})
         remember(session)
         batchId=session.batchId
         if(!ids.includes(batchId)){
@@ -183,6 +187,8 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
   return h('section',{className:'juscite-home-card','aria-label':'可续传材料批次'},
     h('h2',null,'批量保存原件与断点续传'),
     h('p',null,'每件最多 512 MiB，20 MiB 以内可尝试本机解析。超限仍可保存、取回原件。'),
+    h('label',null,'案卷来源 ',h('select',{value:storage,disabled:active||!!pending||!!plan,onChange:e=>setStorage(e.target.value)},
+      h('option',{value:'registry'},'案件工作台'),h('option',{value:'legacy'},'旧工作区'))),
     h('label',null,'案卷编号（留空存入个人来件区）',h('input',{value:target,disabled:active||!!pending||!!plan,onChange:e=>setTarget(e.target.value)})),
     h('input',{type:'file',multiple:!pending,disabled:disabled||active||!!plan,onChange:e=>{
       const files=Array.from(e.target.files);e.target.value=''
@@ -202,6 +208,8 @@ export function IntakeUploads({request,disabled,onText,caseId,batchPicker}){
         await call('/uploads/cancel',payload(pending))
         remember(null)
       })},'取消上传')),
+    matter&&h(BatchConvert,{items,call,disabled:disabled||active,key:uploadTarget+'|'+(activeThreadId||''),
+      scope:{caseId:matter,target:uploadTarget,storage,threadId:storage==='registry'?activeThreadId:undefined}}),
     h(BatchDecrypt,{items,call,refresh,disabled:disabled||active}),
     message&&h('p',{role:'status'},message),
     h('ul',null,items.map(item=>{
