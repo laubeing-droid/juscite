@@ -2057,3 +2057,288 @@ else:
     }
   }
 })
+
+section('P06-W50','大表格受控摘要与分件、逐规则作业',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {createRequire}=await import('node:module')
+  const {mkdirSync,existsSync,writeFileSync,readFileSync}=await import('node:fs')
+  const {spawnSync}=await import('node:child_process')
+  const {setTimeout:delay}=await import('node:timers/promises')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {summarizeTabularText,officeRuntime}=await import('../plugins/dsh-engine/workspace/intake-document.js')
+  const {createMaterialPageJobs}=await import('../plugins/dsh-engine/workspace/material-jobs.js')
+  const {createComplianceService}=await import('../plugins/dsh-engine/workspace/compliance.js')
+  const docs=[1,2].map(i=>({id:'d'+i,revision:1,title:'合成稿'+i,content:'合成第'+i+'稿'}))
+  let n=0,interrupts=0,hold=3,deny=false,release,docReads=0
+  const prompts=[]
+  const rig=await absorbRig({plugins:['cases','workspace'],domain:'workspace',assertOutbound(){throw Error('offline')},async extra(req,res,url){
+    const send=data=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+    if(url.pathname.endsWith('/juscite-docs/documents')){docReads++;return send({documents:docs})}
+    if(deny&&url.pathname.endsWith('/juscite-cases/access/check'))return send({allowed:false})
+    if(url.pathname==='/v1/juscite.settings.book/provider')return send({primary:{providerId:'synthetic',modelId:'fixture'}})
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    const parts=url.pathname.split('/')
+    if(parts.length===3)return send({id:'worker-'+(++n)})
+    if(req.method==='PATCH'){
+      const chunks=[];for await(const c of req)chunks.push(c)
+      return send({id:parts[3],caseId:JSON.parse(Buffer.concat(chunks)).caseId})
+    }
+    if(parts.at(-1)==='interrupt'){interrupts++;return send({ok:true})}
+    if(parts.at(-1)==='turns'){
+      const chunks=[];for await(const c of req)chunks.push(c)
+      const body=JSON.parse(Buffer.concat(chunks));assert.equal(body.toolPolicy,'none')
+      prompts.push(body.prompt)
+      return send({turnId:'turn-'+n})
+    }
+    if(parts.at(-1)==='events'){
+      res.writeHead(200,{'content-type':'text/event-stream'});res.write(': connected\n\n')
+      const answer=()=>{
+        const text=JSON.stringify({status:'compliant',summary:'合成',reasoning:'合成依据',citations:[]})
+        const emit=(kind,data,seq)=>res.write('data: '+JSON.stringify({threadId:parts[3],turnId:'turn-'+n,kind,data,seq})+'\n\n')
+        emit('assistant_text_delta',{item:{id:'output',text}},1);emit('turn_completed',{},2);res.end()
+      }
+      if(prompts.length===hold)release=answer
+      else answer()
+      return true
+    }
+    return false
+  }})
+  const prior=process.env.JUSCITE_CASES_DB
+  let service,assessment
+  const until=async fn=>{
+    const deadline=Date.now()+90000
+    while(Date.now()<deadline){const found=await fn();if(found)return found;await delay(50)}
+    throw Error('F50 timeout')
+  }
+  try{
+    const caseId=(await rig.api('/workbench/save',{title:'合成表格案',caseNo:'F50',party:'合成',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''},'cases')).case.id
+    for(const d of docs)d.case_id=caseId
+    const folder=join(rig.root,'sheets');mkdirSync(folder)
+    process.env.JUSCITE_CASES_DB=join(rig.root,'cases.db')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_DB)
+    db.exec('CREATE TABLE cases(id TEXT PRIMARY KEY,title TEXT,workspace_path TEXT)')
+    db.prepare('INSERT INTO cases VALUES(?,?,?)').run(caseId,'合成表格案',folder);db.close()
+    const path='/compliance/assessment'
+    const send=async body=>(await rig.api(path,body)).assessment
+    const {id}=await send({action:'create',caseId,documentIds:['d1','d2']})
+    const act=(action,extra={})=>send({action,id,...extra})
+    for(const i of [1,2,3])await act('upsert',{kind:'rules',text:'第'+i+'条'})
+    const first=await act('start',{requestKey:'initial'})
+    const runId=first.run.runId
+    assert.equal(first.run.epoch,1)
+    assert.equal(first.run.config.length,3)
+    assert.deepEqual(first.run.config[0].materials.map(m=>m.revision),[1,1])
+    const status=async()=> (await act('reconnect',{runId})).run
+    await until(async()=>release&&(await status()).done===2)
+    await act('stop',{runId})
+    assert.equal(interrupts,1);assert.equal((await status()).done,2)
+    await rig.reopen()
+    assert.equal((await status()).status,'cancelled')
+    await act('retry',{runId})
+    await until(async()=> (await status()).status==='completed')
+    assert.equal((await status()).epoch,2)
+    assert.equal((await status()).config_fingerprint,first.run.config_fingerprint)
+    assert.equal(prompts.length,4)
+    assert.equal(prompts.filter(p=>p.includes('第1条')).length,1)
+    docs[1].revision++
+    assert.equal((await rig.request(path,{id,action:'retry',runId})).body.error,'compliance_material_version_changed')
+    await act('materials',{documentIds:['d1','d2']})
+    docs[0].content='原'.repeat(120000)+'关键义务'
+    const limit=await rig.request(path,{id,action:'start',requestKey:'long'})
+    assert.equal(limit.status,413)
+    assert.deepEqual(limit.body.rules.map(r=>r.id),first.run.config.map(r=>r.id))
+    assert.ok(limit.body.rules.every(r=>r.coverage==='not_reviewed'))
+    assert.equal(prompts.length,4)
+    docs[0].content='甲稿'
+    hold=5;release=null
+    const later=await act('start',{requestKey:'second'})
+    await until(()=>release)
+    deny=true
+    const reads=docReads
+    release()
+    await until(()=>JSON.parse(readFileSync(join(process.env.JUSCITE_DATA_DIR,'data-compliance/tasks',id,'task_state.json'))).status==='cancelled')
+    assert.equal(docReads,reads);assert.equal(prompts.length,5)
+    assert.equal((await rig.request(path,{id,action:'get'})).status,403)
+    deny=false
+    assert.equal((await act('reconnect',{runId:later.run.runId})).run.error,'compliance_case_mismatch')
+    hold=6;release=null
+    const revisionRun=await act('start',{requestKey:'changed'})
+    await until(()=>release)
+    docs[1].revision++
+    release()
+    const changed=await until(async()=>{const result=await act('reconnect',{runId:revisionRun.run.runId});return result.run.status!=='running'&&result.run})
+    assert.equal(changed.error,'compliance_material_version_changed')
+    assert.equal(prompts.length,6)
+    console.log('PASS durable Pi interruption, two saved items, retry, version conflict, permission loss and explicit 120001 refusal')
+    let unblock
+    const dataDir=join(rig.root,'isolated')
+    assessment=createComplianceService({dataDir,documents:async()=>docs,requestBusiness:async()=>({caseId,allowed:true}),
+      turn:()=>new Promise(ok=>{unblock=()=>ok({status:'completed',text:JSON.stringify({status:'compliant',summary:'迟到',reasoning:'迟到'})})})})
+    const other=(await assessment.assess({action:'create',caseId,documentIds:['d1']})).id
+    await assessment.assess({id:other,action:'upsert',kind:'rules',text:'合成迟到'})
+    await assessment.assess({id:other,action:'start',requestKey:'late'})
+    await until(()=>unblock)
+    const state=join(dataDir,'data-compliance/tasks',other,'task_state.json')
+    const fenced=JSON.parse(readFileSync(state))
+    fenced.epoch++;fenced.assessment.run.epoch++
+    writeFileSync(state,JSON.stringify(fenced));unblock()
+    await until(()=>JSON.parse(readFileSync(state)).assessment.events.some(e=>e.action==='compliance_stale_epoch'))
+    assert.equal(JSON.parse(readFileSync(state)).assessment.history.length,0)
+    console.log('PASS rejected late epoch')
+    const xlsx=createRequire(join(rig.repo,'plugins/dsh-engine/workspace/package.json'))('./vendor/doc-worker-worker/xlsx')
+    const book=xlsx.utils.book_new(),rows=[['标识',null,'金额']]
+    for(let i=1;i<=10000;i++)rows.push([i===5000?'长'.repeat(266)+'关键义务违约':i<=45?'付款'+i:'行'+i+'-合成明细测试',null,i])
+    xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet(rows),'金额表')
+    xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([['保留B列',null,1]]),'对照表')
+    xlsx.utils.book_append_sheet(book,xlsx.utils.aoa_to_sheet([['末行合同',null,{f:'B1+1',v:2,t:'n'}]]),'义务表')
+    const bytes=xlsx.write(book,{type:'buffer',bookType:'xlsx'})
+    const file=join(folder,'样本.xlsx');writeFileSync(file,bytes)
+    const pdf=join(folder,'净化.pdf')
+    const made=spawnSync(officeRuntime().python,['-I','-B','-X','utf8','-c',`import sys
+from reportlab.pdfgen import canvas
+c=canvas.Canvas(sys.argv[1],pagesize=(500,300))
+c.setFont('Helvetica',26)
+c.drawString(60,180,'13905921234')
+c.addLiteral('/Artifact << /Subtype /Watermark >> BDC')
+c.drawString(60,100,'SAMPLE')
+c.addLiteral('EMC')
+c.showPage()
+c.save()`,pdf],{windowsHide:true,encoding:'utf8',timeout:30000})
+    assert.equal(made.status,0,made.stderr)
+    const original=readFileSync(pdf)
+    const post=(name,body={})=>rig.api('/material-jobs/'+name,{caseId,...body})
+    const registry=join(process.env.JUSCITE_CASES_REGISTRY_ROOT,caseId,'f50')
+    mkdirSync(registry,{recursive:true})
+    writeFileSync(join(registry,'registered.txt'),'实际登记')
+    const {symlinkSync,unlinkSync}=await import('node:fs')
+    const link=join(registry,'link')
+    symlinkSync(folder,link,'junction')
+    const directory='/materials/jobs'
+    const openFolder=path=>rig.request(directory,{caseId,directories:[path],storage:'registry'})
+    assert.equal((await openFolder(folder)).status,400)
+    assert.equal((await openFolder(link)).status,400)
+    assert.ok((await rig.request(directory,{caseId:'cross',storage:'registry',directories:[registry]})).status>=400)
+    const registered=await openFolder(registry)
+    assert.equal(registered.status,200,JSON.stringify(registered.body))
+    const oneFile=registered.body.job
+    assert.equal(oneFile.items.length,1)
+    assert.equal(oneFile.items[0].storage,'registry')
+    assert.equal(oneFile.items[0].path,'f50/registered.txt')
+    unlinkSync(link)
+    await until(async()=> (await rig.api('/materials/job?id='+oneFile.id)).job.status==='completed')
+    const registryTask=await post('extract',{sourceId:oneFile.id,materialIds:[oneFile.items[0].materialId]})
+    await until(async()=> (await post('list')).jobs.some(j=>j.taskId===registryTask.taskId&&j.state==='partial'))
+    assert.equal((await post('list')).jobs[0].items[0].pages[0].text,'实际登记')
+    deny=true
+    assert.equal((await rig.request('/material-jobs/list',{caseId})).status,403)
+    deny=false
+    console.log('PASS explicit unrefreshed directory, registry linkage, outside root, junction, other case')
+    await rig.api('/materials/refresh',{caseId})
+    const sourceId=(await rig.api('/materials/jobs',{caseId,paths:[file,pdf]})).job.id
+    const source=await until(async()=>{const {job}=await rig.api('/materials/job?id='+sourceId);return !['queued','running'].includes(job.status)&&job})
+    const [sheet,mark]=['.xlsx','.pdf'].map(suffix=>source.items.find(i=>i.extension===suffix))
+    assert.equal(sheet.status,'done',JSON.stringify(sheet))
+    assert.equal(mark.status,'done',JSON.stringify(mark))
+    const selected={sourceId,materialIds:[sheet.materialId],overrides:{table:true},allowModel:true}
+    const started=await post('extract',selected)
+    const saved=await until(async()=>{const j=(await post('list')).jobs.find(j=>j.taskId===started.taskId);return j&&!['running','queued'].includes(j.state)&&j})
+    const row=saved.items[0].pages[0]
+    assert.equal(saved.state,'done',row.error)
+    assert.equal(row.summaryOnly,true)
+    const {coverage:c,digest}=row.table
+    assert.deepEqual([c.headRows,c.tailRows,c.keywordRows],[24,12,36])
+    assert.equal(c.lateKeywordRows,1)
+    assert.deepEqual(c.lateExamples,['金额表!5001'])
+    assert.equal(c.charBudgetUsed,Array.from(digest).length)
+    assert.ok(c.skippedRows>9900&&c.charBudgetUsed<=12000)
+    assert.match(digest,/义务表!1/)
+    assert.deepEqual(c.sheets.map(s=>s.name),['金额表','对照表','义务表'])
+    assert.equal(c.sheets[0].range,'A1:C10001')
+    const sum=c.sheets[0].totals.find(v=>v.column==='C')
+    assert.equal(sum.count,10000)
+    assert.equal(sum.total,'50005000')
+    assert.notEqual(sum.sample,sum.total)
+    assert.equal(c.sheets[2].totals.find(v=>v.column==='C').total,undefined)
+    assert.equal(readFileSync(file).equals(bytes),true)
+    assert.match(prompts.at(-1),/表格材料摘要/)
+    assert.ok(!prompts.at(-1).includes('行5077-合成明细测试'))
+    const limited=summarizeTabularText(Array.from({length:90},(_,i)=>i+'合同'+'🙂'.repeat(270)).join('\n'),{maxChars:900})
+    assert.equal(Array.from(limited.digest).length,900)
+    assert.ok(limited.coverage.budgetClipped&&limited.coverage.skippedRows>80)
+    assert.equal(limited.coverage.clippedRows,90)
+    assert.equal((await post('extract',selected)).taskId,started.taskId)
+    writeFileSync(file,'changed')
+    assert.equal((await rig.request('/material-jobs/extract',{caseId,...selected})).body.error,'material_stale')
+    console.log('PASS XLSX actual 3 sheets, C sum 50005000, bounded prompt, sparse columns and stale cache')
+    const data={caseId,sourceId,materialId:mark.materialId,revision:mark.revision,page:1}
+    const watermark=body=>post('watermark',{...data,...body})
+    const probe=await watermark({action:'probe'})
+    const selection=[{id:probe.candidates.find(x=>x.kind==='artifact').id}]
+    const recognize={action:'recognize',selection,confirm:true}
+    const refused=async body=>(await rig.request('/material-jobs/watermark',{...data,...body})).status
+    assert.equal(await refused(recognize),409)
+    const preview=await watermark({action:'preview',selection})
+    assert.ok(preview.previewId&&preview.preview)
+    const command={...recognize,previewId:preview.previewId}
+    assert.equal(await refused({...command,revision:'stale'}),409)
+    const result=await watermark(command)
+    assert.match(result.text.replace(/\s+/g,''),/13905921234/)
+    assert.equal(await refused(command),409)
+    assert.equal(await refused({...command,caseId:'other'} )>=400,true)
+    assert.equal(readFileSync(pdf).equals(original),true)
+    console.log('PASS protected single-use watermark preview and local OCR copy')
+
+    const {spawn}=await import('node:child_process')
+    let worker,exited=0,block=true,fail=true
+    const calls=new Map()
+    const options={dataDir:join(rig.root,'batch'),checkSource:()=>true,
+      local:async row=>{calls.set(row.materialId,(calls.get(row.materialId)||0)+1);return {text:row.materialId}},
+      model:async({materialId,signal})=>{
+        if(materialId==='c'&&block){
+          await new Promise((ok,bad)=>{
+            worker=spawn(process.execPath,['-e','setTimeout(()=>{},30000)'],{signal,windowsHide:true,stdio:'ignore',env:{SystemRoot:process.env.SystemRoot}})
+            worker.on('error',err=>{if(err.name!=='AbortError')bad(err)})
+            worker.on('close',()=>{exited++;ok()})
+          })
+          signal.throwIfAborted()
+        }
+        if(materialId==='d'&&fail)throw Error('synthetic')
+        return '完成'+materialId
+      }}
+    service=createMaterialPageJobs(options)
+    const input=['a','b','c','d'].map(materialId=>({materialId,revision:'v1',pages:[{page:1}],name:materialId+'.txt'}))
+    const active=()=>service.list('batch')[0]
+    const begin=force=>service.startCaseExtraction('volume',{caseId:'batch',force,allowModel:true},input)
+    const one=begin(false)
+    await until(()=>worker?.pid)
+    service.control('cancel',{caseId:'batch',taskId:one.taskId})
+    await until(()=>active().state==='cancelled')
+    assert.equal(exited,1)
+    assert.equal(active().items.filter(i=>i.state==='done').length,2)
+    worker=null
+    const two=begin(true)
+    await until(()=>worker?.pid)
+    await service.close()
+    service=createMaterialPageJobs(options)
+    assert.equal(active().state,'interrupted')
+    assert.equal(exited,2)
+    const params={caseId:'batch',taskId:two.taskId,allowModel:true}
+    block=false
+    service.control('resume',params)
+    await until(()=>active().state==='partial')
+    assert.deepEqual(active().items.map(i=>i.state),['done','done','done','failed'])
+    fail=false
+    service.control('recover-failed-pages',params)
+    await until(()=>active().state==='done')
+    assert.deepEqual([...calls.values()],[2,2,2,2])
+    assert.equal(active().items[3].pages[0].phaseAttempts.model,2)
+    console.log('PASS cancellation exited, interrupted reopened, partial retry reuses extraction')
+  }finally{
+    await service?.close()
+    await assessment?.close()
+    if(prior===undefined)delete process.env.JUSCITE_CASES_DB;else process.env.JUSCITE_CASES_DB=prior
+    await rig.close()
+  }
+})

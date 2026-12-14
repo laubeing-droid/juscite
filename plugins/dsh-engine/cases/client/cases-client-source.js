@@ -501,8 +501,97 @@
             retry: canRetry ? retry : null, disabled: retryDisabled, caseId, wcall })))))
   }
 
+  function CleanPage({ item, call }) {
+    const [page,setPage]=useState(1),[choices,select]=useState([]),[data,setData]=useState(),[preview,show]=useState()
+    const [busy,wait]=useState(false),[error,warn]=useState(''),[text,setText]=useState('')
+    const run=async action=>{
+      wait(true);warn('');setText('')
+      try{
+        const value=await call('watermark',{materialId:item.materialId,revision:item.revision,page,action,
+          selection:choices.map(id=>({id})),previewId:preview?.previewId,confirm:action==='recognize'})
+        if(action==='probe'){setData(value);select([]);show()}
+        if(action==='preview')show(value)
+        if(action==='recognize'){show();setText(value.text)}
+      }catch(err){warn(err.message);show()}finally{wait(false)}
+    }
+    const picture=(content,alt)=>content&&h('img',{src:'data:image/jpeg;base64,'+content,alt,style:{width:'48%',maxHeight:450,objectFit:'contain'}})
+    return h('details',null,h('summary',null,item.name+' · 保留原件去水印重识别'),
+      h('p',null,'仅处理当前页可分离对象，可能包含正文或印章。请先核对前后图，临时副本识别后清理。'),
+      h('label',null,'原页 ',h('input',{type:'number',min:1,value:page,disabled:busy,onChange:e=>{setPage(Number(e.target.value));setData();show();select([]);setText('')}})),
+      button('读取该页',()=>run('probe'),busy||page<1),
+      data&&h('div',null,picture(data.original,'原件'),picture(preview?.preview,'移除后预览'),
+        data.candidates.filter(r=>r.page===page&&r.kind!=='scan').map(r=>h('label',{key:r.id,style:{display:'block'}},
+          h('input',{type:'checkbox',disabled:busy,checked:choices.includes(r.id),onChange:e=>{select(e.target.checked?[...choices,r.id]:choices.filter(x=>x!==r.id));show();setText('')}}),
+          r.kind+' '+(r.name||r.id)+' · 引用页 '+r.pages.join('、'))),
+        button('预览选定对象',()=>run('preview'),busy||!choices.length),
+        preview?.previewId&&button('确认预览并在本机重识别',()=>run('recognize'),busy)),
+      error&&h('p',{role:'alert'},error),text&&h('pre',{style:ocrText},'第 '+page+' 页待核文字\n'+text))
+  }
+
+  function MaterialJobsPanel({source,wcall}){
+    const [jobs,setJobs]=useState([]),[chosen,select]=useState([]),[notice,say]=useState(''),[busy,wait]=useState(false)
+    const seq=useRef(0),[tick,reload]=useState(0)
+    const call=(action,body={})=>wcall('/material-jobs/'+action,{caseId:source.caseId,sourceId:source.id,...body})
+    useEffect(()=>{
+      const current=++seq.current
+      let timer
+      const refresh=async()=>{
+        try{
+          const value=await call('list')
+          if(seq.current!==current)return
+          const matching=value.jobs.filter(job=>job.caseId===source.caseId&&job.volumes.every(v=>source.items.some(i=>i.materialId===v.materialId)))
+          setJobs(matching)
+          if(matching.some(j=>['queued','running','pausing','cancelling'].includes(j.state)))timer=setTimeout(refresh,1000)
+        }catch(error){if(seq.current===current)say(error.message)}
+      }
+      refresh()
+      return ()=>{seq.current++;clearTimeout(timer)}
+    },[source.id,tick])
+    const act=async(action,body={})=>{
+      wait(true)
+      try{
+        const result=await call(action,body)
+        say(result.reused?'已找到同版作业，请核对阶段结果。':'操作已受理。')
+      }catch(error){say(error.message)}finally{wait(false);reload(n=>n+1)}
+    }
+    const choices=source.items.filter(i=>i.path&&i.revision&&['done','partial'].includes(i.status))
+    const statuses={partial:'部分完成',failed:'失败',interrupted:'中断待恢复',queued:'排队',running:'执行中',paused:'已暂停',cancelled:'已取消',done:'完成'}
+    return h('section',{'aria-label':'材料作业'},h('h3',null,'材料作业'),
+      h('p',null,'本机摘要保留样本，未显示行未审。所有合计按源工作表各列的数值单元格计算，含隐藏行；跳过空白与首行文本表头。公式、错误或混合列不推算总额。未开启模型，不代表全案已审。'),
+      choices.map(i=>h('div',{key:i.materialId},h('label',null,
+        h('input',{type:'checkbox',checked:chosen.includes(i.materialId),onChange:e=>select(e.target.checked?[...chosen,i.materialId]:chosen.filter(id=>id!==i.materialId))}),i.name),
+        i.extension==='.pdf'&&h(CleanPage,{item:i,call,key:i.revision}))),
+      button('本机分件提取与表格核算',()=>act('extract',{materialIds:chosen,overrides:{table:true}}),busy||!chosen.length),
+      button('刷新作业',()=>reload(n=>n+1),busy),
+      h('p',{role:'status'},notice),
+      jobs.map(job=>{
+        const action=(label,name,body={})=>button(label,()=>act(name,{taskId:job.taskId,...body}),busy)
+        return h('details',{key:job.taskId},h('summary',null,(statuses[job.state]||job.state)+' · '+job.createdAt+' · '+job.taskId),
+          ['queued','running'].includes(job.state)&&action('暂停','pause'),
+          ['queued','running','paused','pausing','interrupted'].includes(job.state)&&action('取消','cancel'),
+          ['paused','interrupted','partial','failed'].includes(job.state)&&action('本机恢复未完成项','resume'),
+          job.error&&h('p',null,job.error),
+          job.items.map(item=>h('article',{key:item.materialId},h('b',null,item.name),
+            item.state==='failed'&&action('仅重试本件失败页','recover-failed-pages',{materialId:item.materialId}),
+            !['queued','running','cancelled','pausing','cancelling'].includes(job.state)&&action('重新读取原件','resume',{materialId:item.materialId,force:true}),
+            item.pages.map(row=>{
+              const c=row.table?.coverage
+              return h('div',{key:row.page},
+                h('p',null,'第 '+row.page+' 页 · '+({local:'提取',ocr:'识别',model:'页卡'}[row.phase]||'排队')+' · '+(statuses[row.state]||row.state)+' · '+row.attempts+' 次 · '+(row.error==='material_model_unavailable'?'未生成模型页卡':row.error||'')),
+                c&&h('div',null,
+                  h('p',null,'版本 '+row.revision+' · 头 '+c.headRows+' / 尾 '+c.tailRows+' / 关键词 '+c.keywordRows+' · 未显示 '+c.skippedRows+' 行 · 已截 '+c.clippedRows+' 行 · 字符 '+c.charBudgetUsed+'/'+c.budget),
+                  c.lateKeywordRows>0&&h('p',{role:'alert'},'截断区含关键词 '+c.lateKeywordRows+' 行。请回原表核对，如 '+c.lateExamples.join('、')),
+                  c.sheets.map(s=>h('section',{key:s.name},h('b',null,s.name+' '+(s.range||'空表')),
+                    s.totals?.map(v=>h('p',{key:v.column},v.column+' 列 · '+(v.total===undefined?'含非数值或公式，未合计':'原表合计 '+v.total+'（'+v.count+' 项） · 样本 '+v.sample+'（'+v.sampled+' 项）'))))),
+                  h('pre',{style:ocrText},row.table.digest)))
+            }))))
+      }))
+  }
+
+
   function CaseMaterialJobs({ caseId }) {
     const [ocrList, setOcrList] = useState(null)
+    const [registry,setRegistry]=useState(true)
     const [paths, setPaths] = useState([]), [folder, setFolder] = useState('')
     const [job, setJob] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
     const pollRef = useRef(null), seqRef = useRef(0)
@@ -516,11 +605,11 @@
     const stopPoll = () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null } }
     const poll = (jobId) => {
       stopPoll()
-      const seq = seqRef.current
+      const seq = ++seqRef.current
       pollRef.current = setInterval(async () => {
         try {
-          const value = await wcall('/materials/job?id=' + encodeURIComponent(jobId))
-          if (seq !== seqRef.current) return
+          const value = await wcall('/materials/job?id=' + encodeURIComponent(jobId)+'&caseId='+encodeURIComponent(caseId))
+          if (seq !== seqRef.current||value.job?.caseId!==caseId||value.job.id!==jobId) return
           setJob(value.job)
           if (!['queued', 'running'].includes(value.job.status)) stopPoll()
         } catch { /* 轮询失败保留上次状态，下轮再试 */ }
@@ -534,10 +623,10 @@
       wcall('/materials/jobs?caseId=' + encodeURIComponent(caseId)).then((value) => {
         if (!active) return
         setOcrList({ caseId, ...value })
-        const latest = (value.jobs || [])[0]
+        const latest = (value.jobs || []).find(row=>row.caseId===caseId)
         if (latest) { setJob(latest); if (['queued', 'running'].includes(latest.status)) poll(latest.id) }
       }).catch(() => { /* 作业面不可用不影响证据材料区其他功能 */ })
-      return () => { active = false; stopPoll() }
+      return () => { active = false; seqRef.current++; stopPoll() }
     }, [caseId])
     useEffect(() => () => stopPoll(), [])
     const run = async (fn) => { setBusy(true); setError(''); try { await fn() } catch (e) { setError(e.message) } finally { setBusy(false) } }
@@ -555,7 +644,7 @@
       } catch (e) { setError(e.message) }
     }
     const start = () => run(async () => {
-      const value = await wcall('/materials/jobs', { caseId, ...(paths.length ? { paths } : { directories: folder.trim() ? [folder.trim()] : [] }) })
+      const value = await wcall('/materials/jobs', { caseId, ...(registry?{storage:'registry'}:{}), ...(paths.length ? { paths } : { directories: folder.trim() ? [folder.trim()] : [] }) })
       setJob(value.job); setNotice(value.reused ? '同批材料已在作业中，复用原作业。' : '材料作业已提交。')
       poll(value.job.id)
     })
@@ -590,11 +679,13 @@
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
         h('label', { style: control }, '选材料文件 ', h('input', { type: 'file', multiple: true, style: { maxWidth: 220 }, onChange: pickFiles, 'aria-label': '选择本机材料文件' })),
         h('input', { value: folder, onChange: (e) => setFolder(e.target.value), placeholder: '或明确本机材料目录（绝对路径）', 'aria-label': '本机材料目录', style: { ...control, flex: '1 1 220px' } }),
+        h('label',null,h('input',{type:'checkbox',checked:registry,onChange:e=>setRegistry(e.target.checked)}),'现案卷文件区（取消勾选使用旧案卷路径）'),
         button('开始解析', start, busy || (!paths.length && !folder.trim()), { 'aria-label': '开始材料解析' }),
         button('暂停取消', cancel, busy || !job || !['queued', 'running'].includes(job.status)),
         button('重试失败', retryFailed, busy || !job),
         button('刷新扫描', refresh, busy),
         button('重链目录', relink, busy || !folder.trim())),
+      job?.caseId===caseId&&['completed','partial'].includes(job.status)&&h(MaterialJobsPanel,{key:job.id,source:job,wcall}),
       h(CaseOcr, { key: caseId, caseId, wcall, initial: ocrList?.caseId === caseId ? ocrList : null }),
       paths.length > 0 && h('p', { style: { color: color.muted, margin: '6px 0 0' } }, `已选 ${paths.length} 件：${paths.map(shortPath).join('、')}`),
       error && h('p', { role: 'alert', style: { color: color.danger, margin: '6px 0 0' } }, error),
@@ -1399,7 +1490,7 @@
               item.name+' · '+item.id+' · '+item.sourcePath+' · '+item.size+' 字节'+(item.sha256?' · 完整性已记录':''),
               item.sourceAvailable===false&&h('span',null,'来源不可用。请在登记框填写一条新路径。',button('复核恢复',()=>{
                 if(window.confirm('保留原记录 '+item.id+'，从以下新路径另行登记材料？\n'+source.trim()))registerFiles([source.trim()])
-              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
+              },busy||!source.trim()||source.trim().includes('\n'))))), h(CaseMaterialJobs, { key:selected.case.id, caseId: selected.case.id }), h(EvidenceWorkbenchPanel,{key:'evidence-work-'+selected.case.id,caseId:selected.case.id,api:caseRequest,navigate:navigateCaseLink}), h(EvidencePanel,{key:'volume-'+selected.case.id,caseId:selected.case.id,api:caseRequest,button,control}), h(PartyCertificates,{key:'cert-'+selected.case.id,caseId:selected.case.id}), h(CaseReviewPanel, { caseId: selected.case.id, evidence, notes: selected.notes, onChanged: () => open(selected.case.id), busy })),
           tab === 'interview' && h(InterviewsPanel, {key:selected.case.id,caseId:selected.case.id,api,button,evidence,download:downloadContractFile}),
           tab === 'interview' && h(CaseInterviewFiles, { caseId: selected.case.id, owner: selected.case.owner }),
           /* P01-W53 回邮短码 tab：短码地址管理 + 待核草稿确认/驳回 + 签名/解析失败如实标注。 */

@@ -2519,6 +2519,12 @@ section('P04-W50', '规则评估、DAG 与未核草稿', async () => {
       const status=prompt.includes('第3条')?'partial':prompt.includes('第4条')?'non_compliant':'compliant';
       return {status:'completed',text:bad==='json'?'{':JSON.stringify({status,answer:'答',summary:'概述',reasoning:'待核',citations:[{page:1,documentId:'d0',quote:bad?'错误':'否认收到100元'}]})}
     },requestBusiness:async(path,{body})=>{
+      if(path==='/v1/dsh/plugin-api/api/juscite-cases/access/check'){
+        assert.equal(body.caseId,'synthetic')
+        assert.equal(body.resourceId,'synthetic')
+        assert.equal(body.action,'edit')
+        return {allowed:true,caseId:body.caseId}
+      }
       assert.equal(path,'/v1/dsh/plugin-api/api/juscite-butler/tasks/derive');
       assert.equal((await service.taskSource(body.origin.id,body.caseId)).title,'甲 · 核对');
       return {task:{id:'task1'}}

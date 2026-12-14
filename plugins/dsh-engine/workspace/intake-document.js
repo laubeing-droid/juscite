@@ -6,7 +6,7 @@ import {tmpdir,homedir} from 'node:os'
 import {locks} from 'node:worker_threads'
 import {dirname,extname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {EXTRACTABLE_EXTENSIONS,MAX_EXTRACT_BYTES,extractFile,extractFileDetailed} from './extract.mjs'
+import {tabularView,summarizeTabularText,isSpreadsheetFilename,EXTRACTABLE_EXTENSIONS,MAX_EXTRACT_BYTES,extractFile,extractFileDetailed} from './extract.mjs'
 import {probeEncryption} from './material-jobs.js'
 
 export const INTAKE_DOCUMENT_EXTENSIONS=[...EXTRACTABLE_EXTENSIONS,'.doc','.png','.jpg','.jpeg','.webp','.bmp','.tif','.tiff']
@@ -160,10 +160,7 @@ export function pdfPageRecognizer(bytes,{signal,renderScale}={}){
  }
 }
 
-export function summarizeTabularText(text) {
- const rows=text.trim().split(/\r?\n/).filter(row=>row.trim())
- return {rows:rows.length,columns:rows.reduce((n,row)=>Math.max(n,row.split(/[\t,]/).length),0)}
-}
+export {summarizeTabularText,isSpreadsheetFilename}
 
 export async function probeIntakeDocuments(inputs,{signal}={}) {
  return Promise.all(inputs.map(async input=>{
@@ -217,6 +214,10 @@ async function extractIntakeBody(input,{signal,mode,stage,model,config,original,
  }
  if(stage==='local'){
   if(!EXTRACTABLE_EXTENSIONS.includes(extension)&&extension!=='.doc')return {sourceText:'',document:{pages:1}}
+  if(isSpreadsheetFilename(input.name)&&config?.enrichers?.includes('table')){
+   const table=await tabularView(bytes,input.name,signal)
+   return {sourceText:table.rows?table.digest:'',table,document:{pages:1,truncated:false,summaryOnly:true}}
+  }
   const parsed=await extractFile(bytes,input.name,{...config,signal})
   signal?.throwIfAborted()
   if(parsed.available===false)throw failure(parsed.reason,'解析组件不可用')

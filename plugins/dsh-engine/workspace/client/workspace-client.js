@@ -912,6 +912,8 @@ import { Recording } from './voice/audio.ts'
   }
   async function complianceRequest(action,body){
     const response=await(window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-workspace/compliance/'+action,body===undefined?'GET':'POST',body===undefined?undefined:JSON.stringify(body)),value=JSON.parse(response.body)
+    if(value.rules?.length&&response.status===413)throw Error('以下条目超过材料或上下文上限，未审查。请拆分后重试。'+value.rules.map(r=>r.id+' ('+r.code+')').join('、'))
+    if(value.error==='compliance_material_version_changed')throw Error('原件版本已变化，旧任务不能继续。请更新材料及版本后重新执行。')
     if(!response.ok||value.ok===false)throw Error(privacyMessages[value.error]||({compliance_not_configured:'尚未接入本产品的合规资源与私有 Python。',compliance_runtime_missing:'合规运行资源缺失，请修复本机安装。',compliance_current_review_required:'这是一条历史记录，须使用当前引擎重新复核。',compliance_task_not_found:'未找到此合规任务。',compliance_worker_failed:'本机审查未完成。原始异常未写入工具或日志，请核对本机资源后重新提交。'}[value.error])||value.error||'合规操作未完成，请核对当前状态。')
     return value
   }
@@ -1005,6 +1007,7 @@ import { Recording } from './voice/audio.ts'
         h('p',null,'分析：'+(a.analysis==='completed'?'已完成':'部分完成 / 待核')+' ｜ 规则符合候选得分：'+(a.score??'未知')+' ｜ 法律适用核验：UNKNOWN'),
         button('新增规则',()=>edit('rules')),button('新增问题',()=>edit('questions')),button('执行待查项',()=>call('start',{requestKey:crypto.randomUUID()}),busy||a.running||!!draft),
         a.run&&h('section',{'aria-label':'逐项运行记录'},
+          a.run.error&&h('p',{role:'alert'},a.run.error==='compliance_material_version_changed'?'原件版本已变化，旧结果不再适用，请更新材料。':'已停止，原因 '+a.run.error),
           h('p',null,'事件序号 '+a.run.sequence+' · '+a.run.status+' · 已完成 '+a.run.done+'/'+a.run.total+' · 失败 '+a.run.failed+(reconnecting?' · 断线重连中':'')),
           a.run.details.map(r=>h('p',{key:r.id},r.id+' · '+r.status+(r.error?' · '+r.error:''))),
           ['interrupted','partial','cancelled'].includes(a.run.status)&&button('仅重试未完成项',()=>call('retry',{runId:a.run.runId,sourceRevision:a.run.sourceRevision}))),
@@ -1243,7 +1246,7 @@ import { Recording } from './voice/audio.ts'
     },[source.caseId,open])
     const act=async (action,body={})=>{
       if (['extract','volume','resume','recover-failed-pages'].includes(action)) {
-        body.allowModel=window.confirm('允许将所选待处理页原文发送给已配置模型生成待核页卡吗？选择取消将仅在本机提取文字。')
+        body.allowModel=window.confirm('允许将所选待处理页原文（表格仅限摘要）发送给已配置模型生成待核页卡吗？取消仅在本机提取。关闭表格摘要时跳过表格发送。')
       }
       setBusy(true)
       try {
@@ -1286,7 +1289,7 @@ import { Recording } from './voice/audio.ts'
           job.items.map(item=>h('details',{key:item.materialId},h('summary',null,item.name+' · '+item.state+' · 尝试 '+item.attempts),
             item.state==='failed'&&button('仅重试失败页',()=>run('recover-failed-pages',{materialId:item.materialId}),{disabled:busy}),
             item.pages.map(row=>h('details',{key:row.page},h('summary',null,'页 '+row.page+' · '+row.state+' '+(row.error||'')),
-              h('pre',null,row.text),row.table&&h('p',null,row.table.rows+' 行 · '+row.table.columns+' 列'),h('pre',null,row.card))))))
+              h('pre',null,row.text),row.table&&h('p',null,row.table.rows+' 行 · '+row.table.columns+' 列'+(row.table.coverage?' · 未显示 '+row.table.coverage.skippedRows+' 行 · 截断区含关键词 '+row.table.coverage.lateKeywordRows+' 行，不能据此求和':'')),h('pre',null,row.card))))))
       }))
   }
   function LayoutPages({job,item,reload}){

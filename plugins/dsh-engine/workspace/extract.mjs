@@ -68,13 +68,25 @@ export function revisionKey(buffer) {
  * @param {{ signal?: AbortSignal, timeoutMs?: number }} [options]
  * @returns {Promise<{ kind: 'document'|'pageText'|'pageItems', payload: object }>}
  */
-async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000, type='parse' } = {}) {
+export {summarizeTabularText,isSpreadsheetFilename} from './tabular-digest.js'
+export async function tabularView(bytes,filename,signal){
+  const extension=extname(filename).toLowerCase()
+  if(!['.xlsx','.xls','.xlsm','.csv','.tsv'].includes(extension)||bytes.length>MAX_EXTRACT_BYTES)throw Error('表格过大或格式无效')
+  const directory=await mkdtemp(join(tmpdir(),'juscite-sheet-'))
+  try{
+    const source=join(directory,'source'+extension)
+    await writeFile(source,bytes,{mode:0o600,signal})
+    return (await rundoc-workerWorker(source,{signal,type:'tabular',filename})).payload
+  }finally{await rm(directory,{recursive:true,force:true})}
+}
+async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000, type='parse', filename } = {}) {
   const workerError = (code, message) => Object.assign(new Error(message), { code })
   signal?.throwIfAborted()
   const requestId = randomUUID()
   const child = fork(doc-workerWorkerPath, [], {
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     windowsHide: true,
+    ...(type==='tabular'?{execArgv:[...process.execArgv,'--max-old-space-size=384']}:{}),
     env: { ...process.env, NODE_PATH: doc-workerVendorPath },
   })
   return await new Promise((resolve, reject) => {
@@ -122,7 +134,7 @@ async function rundoc-workerWorker(filePath, { signal, timeoutMs = 90_000, type=
           `解析 worker 提前退出（code=${code}${signalName ? ` signal=${signalName}` : ''}${stderr ? `：${stderr.trim().slice(-400)}` : ''}）`))
       }
     })
-    child.send({ id: requestId, type, params: { filePath } })
+    child.send({ id: requestId, type, params: { filePath, filename } })
     if (signal?.aborted) kill()
   })
 }

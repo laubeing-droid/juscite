@@ -8931,6 +8931,8 @@ function PrivacyPage({ navigationTarget } = {}) {
 }
 async function complianceRequest(action, body) {
   const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-workspace/compliance/" + action, body === void 0 ? "GET" : "POST", body === void 0 ? void 0 : JSON.stringify(body)), value = JSON.parse(response.body);
+  if (value.rules?.length && response.status === 413) throw Error("\u4EE5\u4E0B\u6761\u76EE\u8D85\u8FC7\u6750\u6599\u6216\u4E0A\u4E0B\u6587\u4E0A\u9650\uFF0C\u672A\u5BA1\u67E5\u3002\u8BF7\u62C6\u5206\u540E\u91CD\u8BD5\u3002" + value.rules.map((r) => r.id + " (" + r.code + ")").join("\u3001"));
+  if (value.error === "compliance_material_version_changed") throw Error("\u539F\u4EF6\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u65E7\u4EFB\u52A1\u4E0D\u80FD\u7EE7\u7EED\u3002\u8BF7\u66F4\u65B0\u6750\u6599\u53CA\u7248\u672C\u540E\u91CD\u65B0\u6267\u884C\u3002");
   if (!response.ok || value.ok === false) throw Error(privacyMessages[value.error] || { compliance_not_configured: "\u5C1A\u672A\u63A5\u5165\u672C\u4EA7\u54C1\u7684\u5408\u89C4\u8D44\u6E90\u4E0E\u79C1\u6709 Python\u3002", compliance_runtime_missing: "\u5408\u89C4\u8FD0\u884C\u8D44\u6E90\u7F3A\u5931\uFF0C\u8BF7\u4FEE\u590D\u672C\u673A\u5B89\u88C5\u3002", compliance_current_review_required: "\u8FD9\u662F\u4E00\u6761\u5386\u53F2\u8BB0\u5F55\uFF0C\u987B\u4F7F\u7528\u5F53\u524D\u5F15\u64CE\u91CD\u65B0\u590D\u6838\u3002", compliance_task_not_found: "\u672A\u627E\u5230\u6B64\u5408\u89C4\u4EFB\u52A1\u3002", compliance_worker_failed: "\u672C\u673A\u5BA1\u67E5\u672A\u5B8C\u6210\u3002\u539F\u59CB\u5F02\u5E38\u672A\u5199\u5165\u5DE5\u5177\u6216\u65E5\u5FD7\uFF0C\u8BF7\u6838\u5BF9\u672C\u673A\u8D44\u6E90\u540E\u91CD\u65B0\u63D0\u4EA4\u3002" }[value.error] || value.error || "\u5408\u89C4\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u8BF7\u6838\u5BF9\u5F53\u524D\u72B6\u6001\u3002");
   return value;
 }
@@ -9110,6 +9112,7 @@ function AssessmentEditor({ tasks, initialCase, load }) {
       a.run && h21(
         "section",
         { "aria-label": "\u9010\u9879\u8FD0\u884C\u8BB0\u5F55" },
+        a.run.error && h21("p", { role: "alert" }, a.run.error === "compliance_material_version_changed" ? "\u539F\u4EF6\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u65E7\u7ED3\u679C\u4E0D\u518D\u9002\u7528\uFF0C\u8BF7\u66F4\u65B0\u6750\u6599\u3002" : "\u5DF2\u505C\u6B62\uFF0C\u539F\u56E0 " + a.run.error),
         h21("p", null, "\u4E8B\u4EF6\u5E8F\u53F7 " + a.run.sequence + " \xB7 " + a.run.status + " \xB7 \u5DF2\u5B8C\u6210 " + a.run.done + "/" + a.run.total + " \xB7 \u5931\u8D25 " + a.run.failed + (reconnecting ? " \xB7 \u65AD\u7EBF\u91CD\u8FDE\u4E2D" : "")),
         a.run.details.map((r) => h21("p", { key: r.id }, r.id + " \xB7 " + r.status + (r.error ? " \xB7 " + r.error : ""))),
         ["interrupted", "partial", "cancelled"].includes(a.run.status) && button11("\u4EC5\u91CD\u8BD5\u672A\u5B8C\u6210\u9879", () => call3("retry", { runId: a.run.runId, sourceRevision: a.run.sourceRevision }))
@@ -9697,7 +9700,7 @@ function MaterialPagePanel({ source }) {
   }, [source.caseId, open]);
   const act = async (action, body = {}) => {
     if (["extract", "volume", "resume", "recover-failed-pages"].includes(action)) {
-      body.allowModel = window.confirm("\u5141\u8BB8\u5C06\u6240\u9009\u5F85\u5904\u7406\u9875\u539F\u6587\u53D1\u9001\u7ED9\u5DF2\u914D\u7F6E\u6A21\u578B\u751F\u6210\u5F85\u6838\u9875\u5361\u5417\uFF1F\u9009\u62E9\u53D6\u6D88\u5C06\u4EC5\u5728\u672C\u673A\u63D0\u53D6\u6587\u5B57\u3002");
+      body.allowModel = window.confirm("\u5141\u8BB8\u5C06\u6240\u9009\u5F85\u5904\u7406\u9875\u539F\u6587\uFF08\u8868\u683C\u4EC5\u9650\u6458\u8981\uFF09\u53D1\u9001\u7ED9\u5DF2\u914D\u7F6E\u6A21\u578B\u751F\u6210\u5F85\u6838\u9875\u5361\u5417\uFF1F\u53D6\u6D88\u4EC5\u5728\u672C\u673A\u63D0\u53D6\u3002\u5173\u95ED\u8868\u683C\u6458\u8981\u65F6\u8DF3\u8FC7\u8868\u683C\u53D1\u9001\u3002");
     }
     setBusy(true);
     try {
@@ -9777,7 +9780,7 @@ function MaterialPagePanel({ source }) {
             { key: row8.page },
             h21("summary", null, "\u9875 " + row8.page + " \xB7 " + row8.state + " " + (row8.error || "")),
             h21("pre", null, row8.text),
-            row8.table && h21("p", null, row8.table.rows + " \u884C \xB7 " + row8.table.columns + " \u5217"),
+            row8.table && h21("p", null, row8.table.rows + " \u884C \xB7 " + row8.table.columns + " \u5217" + (row8.table.coverage ? " \xB7 \u672A\u663E\u793A " + row8.table.coverage.skippedRows + " \u884C \xB7 \u622A\u65AD\u533A\u542B\u5173\u952E\u8BCD " + row8.table.coverage.lateKeywordRows + " \u884C\uFF0C\u4E0D\u80FD\u636E\u6B64\u6C42\u548C" : "")),
             h21("pre", null, row8.card)
           ))
         ))

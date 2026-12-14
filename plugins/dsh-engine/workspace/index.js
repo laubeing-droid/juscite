@@ -32,7 +32,7 @@ import {createHash} from 'node:crypto'
 import {createUploadJobs} from './uploads.js'
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { registerCodeExecution } from './code-execution.js'
 import { registerWorkspaceCommandTools } from './commands.js'
@@ -1848,7 +1848,25 @@ export function apply(ctx, config = {}) {
     if (request.method === 'POST') {
       const body = (await request.json()) ?? {}
       if(body.ocr)return json({ok:true,job:await ocr.start(request,body)})
-      const result = await materialJobs.submit({ caseId: body.caseId ?? body.case_id, paths: body.paths,
+      const caseId=body.caseId??body.case_id
+      let directoryScope
+      if(body.directories!==undefined||body.storage==='registry'){
+        const selection=body.directories??body.paths
+        if(!Array.isArray(selection)||!selection.length||body.directories!==undefined&&body.paths!==undefined)throw workspaceError('请选择明确的案卷目录或案内文件',400)
+        const requestHeaders=request.headers,signal=request.signal
+        const owner=await loopback('/v1/dsh/plugin-api/api/juscite-cases/workbench/case?'+new URLSearchParams({id:caseId}),{requestHeaders,signal})
+        if(owner.case?.id!==caseId)throw workspaceError('案件归属不符',403)
+        const access=await loopback('/v1/dsh/plugin-api/api/juscite-cases/access/check',{method:'POST',requestHeaders,signal,
+          body:{caseId,resourceId:caseId,resourceType:'case',action:'edit'}})
+        if(!access.allowed||access.caseId!==caseId)throw workspaceError('无本案材料处理权限',403)
+        const registry=body.storage==='registry'
+        const {root}=registry?(await import('./browser/registry.js')).readRegistryWorkspace(caseId):readWorkspacePath(caseId)
+        for(const path of selection){
+          if(typeof path!=='string'||!isAbsolute(path)||resolveInside(root,path)!==resolve(path))throw workspaceError('请选择本案内真实路径',400)
+        }
+        directoryScope={root,registry}
+      }
+      const result = await materialJobs.submit({ caseId, paths: body.paths, directories:body.directories,directoryScope,
         configVersion: body.configVersion ?? (process.env.JUSCITE_LAYOUT_HOME ? 'ppstructure-v3.6.0' : undefined) })
       return json({ ok: true, reused: result.reused === true, job: result.job })
     }

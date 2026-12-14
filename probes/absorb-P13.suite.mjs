@@ -7035,7 +7035,11 @@ section('P13-W08', '材料抽取三轮调度、案卷页检查点及解析设置
     assert.ok(Object.isFrozen(resolveParserOptions('x.csv',{options:{ocr:false}}).options))
     assert.equal(resolveParserOptions('x.unknown').reason,'material_mime_unsupported')
     assert.equal(resolveParserOptions('x.txt',{thumbnailer:'missing'}).reason,'material_component_unavailable')
-    assert.deepEqual(summarizeTabularText('a,b\n1,2'),{rows:2,columns:2})
+    const sampleTable=summarizeTabularText('a,b\n1,2')
+    assert.deepEqual({rows:sampleTable.rows,columns:sampleTable.columns},{rows:2,columns:2})
+    assert.deepEqual(sampleTable.coverage,{headRows:2,tailRows:2,keywordRows:0,sheets:[],clippedRows:0,clippedExamples:[],lateKeywordRows:0,lateExamples:[],budget:12000,budgetClipped:false,shown:[{ref:'1',clipped:false},{ref:'2',clipped:false}],skippedRows:0,charBudgetUsed:191})
+    const pair='\n\n```text\n[1] a,b\n[2] 1,2\n```\n'
+    assert.equal(sampleTable.digest,'# 表格材料摘要: 材料.xlsx\n\n> 仅供定位，未纳入和截断部分未审。不能按样本推算总额，请核对本地全表。截断行 0，截断区含关键词 0。\n\n## 概览\n\n- 原始字符数: 7\n- 非空行数: 2\n- 可能字段: a / b\n\n## 开头样本'+pair+'\n## 结尾样本'+pair)
     assert.equal((await probeIntakeDocuments([{name:'x.txt',dataBase64:Buffer.from('合成').toString('base64')}]))[0].textable,true)
     const dataDir=join(rig.root,'page-test')
     const material=(id,n=1)=>({materialId:String(id),revision:'r1',name:id+'.pdf',pages:Array.from({length:n},(_,i)=>({page:i+1}))})

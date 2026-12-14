@@ -74050,8 +74050,178 @@ function CaseOcr({ caseId, wcall, initial }) {
     )
   );
 }
+function CleanPage({ item, call }) {
+  const [page2, setPage] = useState12(1), [choices, select2] = useState12([]), [data2, setData] = useState12(), [preview, show2] = useState12();
+  const [busy, wait] = useState12(false), [error, warn] = useState12(""), [text, setText] = useState12("");
+  const run = async (action) => {
+    wait(true);
+    warn("");
+    setText("");
+    try {
+      const value = await call("watermark", {
+        materialId: item.materialId,
+        revision: item.revision,
+        page: page2,
+        action,
+        selection: choices.map((id2) => ({ id: id2 })),
+        previewId: preview?.previewId,
+        confirm: action === "recognize"
+      });
+      if (action === "probe") {
+        setData(value);
+        select2([]);
+        show2();
+      }
+      if (action === "preview") show2(value);
+      if (action === "recognize") {
+        show2();
+        setText(value.text);
+      }
+    } catch (err) {
+      warn(err.message);
+      show2();
+    } finally {
+      wait(false);
+    }
+  };
+  const picture = (content2, alt) => content2 && h12("img", { src: "data:image/jpeg;base64," + content2, alt, style: { width: "48%", maxHeight: 450, objectFit: "contain" } });
+  return h12(
+    "details",
+    null,
+    h12("summary", null, item.name + " \xB7 \u4FDD\u7559\u539F\u4EF6\u53BB\u6C34\u5370\u91CD\u8BC6\u522B"),
+    h12("p", null, "\u4EC5\u5904\u7406\u5F53\u524D\u9875\u53EF\u5206\u79BB\u5BF9\u8C61\uFF0C\u53EF\u80FD\u5305\u542B\u6B63\u6587\u6216\u5370\u7AE0\u3002\u8BF7\u5148\u6838\u5BF9\u524D\u540E\u56FE\uFF0C\u4E34\u65F6\u526F\u672C\u8BC6\u522B\u540E\u6E05\u7406\u3002"),
+    h12("label", null, "\u539F\u9875 ", h12("input", { type: "number", min: 1, value: page2, disabled: busy, onChange: (e) => {
+      setPage(Number(e.target.value));
+      setData();
+      show2();
+      select2([]);
+      setText("");
+    } })),
+    button3("\u8BFB\u53D6\u8BE5\u9875", () => run("probe"), busy || page2 < 1),
+    data2 && h12(
+      "div",
+      null,
+      picture(data2.original, "\u539F\u4EF6"),
+      picture(preview?.preview, "\u79FB\u9664\u540E\u9884\u89C8"),
+      data2.candidates.filter((r) => r.page === page2 && r.kind !== "scan").map((r) => h12(
+        "label",
+        { key: r.id, style: { display: "block" } },
+        h12("input", { type: "checkbox", disabled: busy, checked: choices.includes(r.id), onChange: (e) => {
+          select2(e.target.checked ? [...choices, r.id] : choices.filter((x) => x !== r.id));
+          show2();
+          setText("");
+        } }),
+        r.kind + " " + (r.name || r.id) + " \xB7 \u5F15\u7528\u9875 " + r.pages.join("\u3001")
+      )),
+      button3("\u9884\u89C8\u9009\u5B9A\u5BF9\u8C61", () => run("preview"), busy || !choices.length),
+      preview?.previewId && button3("\u786E\u8BA4\u9884\u89C8\u5E76\u5728\u672C\u673A\u91CD\u8BC6\u522B", () => run("recognize"), busy)
+    ),
+    error && h12("p", { role: "alert" }, error),
+    text && h12("pre", { style: ocrText }, "\u7B2C " + page2 + " \u9875\u5F85\u6838\u6587\u5B57\n" + text)
+  );
+}
+function MaterialJobsPanel({ source, wcall }) {
+  const [jobs, setJobs] = useState12([]), [chosen, select2] = useState12([]), [notice, say] = useState12(""), [busy, wait] = useState12(false);
+  const seq = useRef9(0), [tick, reload] = useState12(0);
+  const call = (action, body = {}) => wcall("/material-jobs/" + action, { caseId: source.caseId, sourceId: source.id, ...body });
+  useEffect10(() => {
+    const current = ++seq.current;
+    let timer;
+    const refresh = async () => {
+      try {
+        const value = await call("list");
+        if (seq.current !== current) return;
+        const matching2 = value.jobs.filter((job) => job.caseId === source.caseId && job.volumes.every((v) => source.items.some((i) => i.materialId === v.materialId)));
+        setJobs(matching2);
+        if (matching2.some((j) => ["queued", "running", "pausing", "cancelling"].includes(j.state))) timer = setTimeout(refresh, 1e3);
+      } catch (error) {
+        if (seq.current === current) say(error.message);
+      }
+    };
+    refresh();
+    return () => {
+      seq.current++;
+      clearTimeout(timer);
+    };
+  }, [source.id, tick]);
+  const act = async (action, body = {}) => {
+    wait(true);
+    try {
+      const result = await call(action, body);
+      say(result.reused ? "\u5DF2\u627E\u5230\u540C\u7248\u4F5C\u4E1A\uFF0C\u8BF7\u6838\u5BF9\u9636\u6BB5\u7ED3\u679C\u3002" : "\u64CD\u4F5C\u5DF2\u53D7\u7406\u3002");
+    } catch (error) {
+      say(error.message);
+    } finally {
+      wait(false);
+      reload((n) => n + 1);
+    }
+  };
+  const choices = source.items.filter((i) => i.path && i.revision && ["done", "partial"].includes(i.status));
+  const statuses2 = { partial: "\u90E8\u5206\u5B8C\u6210", failed: "\u5931\u8D25", interrupted: "\u4E2D\u65AD\u5F85\u6062\u590D", queued: "\u6392\u961F", running: "\u6267\u884C\u4E2D", paused: "\u5DF2\u6682\u505C", cancelled: "\u5DF2\u53D6\u6D88", done: "\u5B8C\u6210" };
+  return h12(
+    "section",
+    { "aria-label": "\u6750\u6599\u4F5C\u4E1A" },
+    h12("h3", null, "\u6750\u6599\u4F5C\u4E1A"),
+    h12("p", null, "\u672C\u673A\u6458\u8981\u4FDD\u7559\u6837\u672C\uFF0C\u672A\u663E\u793A\u884C\u672A\u5BA1\u3002\u6240\u6709\u5408\u8BA1\u6309\u6E90\u5DE5\u4F5C\u8868\u5404\u5217\u7684\u6570\u503C\u5355\u5143\u683C\u8BA1\u7B97\uFF0C\u542B\u9690\u85CF\u884C\uFF1B\u8DF3\u8FC7\u7A7A\u767D\u4E0E\u9996\u884C\u6587\u672C\u8868\u5934\u3002\u516C\u5F0F\u3001\u9519\u8BEF\u6216\u6DF7\u5408\u5217\u4E0D\u63A8\u7B97\u603B\u989D\u3002\u672A\u5F00\u542F\u6A21\u578B\uFF0C\u4E0D\u4EE3\u8868\u5168\u6848\u5DF2\u5BA1\u3002"),
+    choices.map((i) => h12(
+      "div",
+      { key: i.materialId },
+      h12(
+        "label",
+        null,
+        h12("input", { type: "checkbox", checked: chosen.includes(i.materialId), onChange: (e) => select2(e.target.checked ? [...chosen, i.materialId] : chosen.filter((id2) => id2 !== i.materialId)) }),
+        i.name
+      ),
+      i.extension === ".pdf" && h12(CleanPage, { item: i, call, key: i.revision })
+    )),
+    button3("\u672C\u673A\u5206\u4EF6\u63D0\u53D6\u4E0E\u8868\u683C\u6838\u7B97", () => act("extract", { materialIds: chosen, overrides: { table: true } }), busy || !chosen.length),
+    button3("\u5237\u65B0\u4F5C\u4E1A", () => reload((n) => n + 1), busy),
+    h12("p", { role: "status" }, notice),
+    jobs.map((job) => {
+      const action = (label, name2, body = {}) => button3(label, () => act(name2, { taskId: job.taskId, ...body }), busy);
+      return h12(
+        "details",
+        { key: job.taskId },
+        h12("summary", null, (statuses2[job.state] || job.state) + " \xB7 " + job.createdAt + " \xB7 " + job.taskId),
+        ["queued", "running"].includes(job.state) && action("\u6682\u505C", "pause"),
+        ["queued", "running", "paused", "pausing", "interrupted"].includes(job.state) && action("\u53D6\u6D88", "cancel"),
+        ["paused", "interrupted", "partial", "failed"].includes(job.state) && action("\u672C\u673A\u6062\u590D\u672A\u5B8C\u6210\u9879", "resume"),
+        job.error && h12("p", null, job.error),
+        job.items.map((item) => h12(
+          "article",
+          { key: item.materialId },
+          h12("b", null, item.name),
+          item.state === "failed" && action("\u4EC5\u91CD\u8BD5\u672C\u4EF6\u5931\u8D25\u9875", "recover-failed-pages", { materialId: item.materialId }),
+          !["queued", "running", "cancelled", "pausing", "cancelling"].includes(job.state) && action("\u91CD\u65B0\u8BFB\u53D6\u539F\u4EF6", "resume", { materialId: item.materialId, force: true }),
+          item.pages.map((row3) => {
+            const c = row3.table?.coverage;
+            return h12(
+              "div",
+              { key: row3.page },
+              h12("p", null, "\u7B2C " + row3.page + " \u9875 \xB7 " + ({ local: "\u63D0\u53D6", ocr: "\u8BC6\u522B", model: "\u9875\u5361" }[row3.phase] || "\u6392\u961F") + " \xB7 " + (statuses2[row3.state] || row3.state) + " \xB7 " + row3.attempts + " \u6B21 \xB7 " + (row3.error === "material_model_unavailable" ? "\u672A\u751F\u6210\u6A21\u578B\u9875\u5361" : row3.error || "")),
+              c && h12(
+                "div",
+                null,
+                h12("p", null, "\u7248\u672C " + row3.revision + " \xB7 \u5934 " + c.headRows + " / \u5C3E " + c.tailRows + " / \u5173\u952E\u8BCD " + c.keywordRows + " \xB7 \u672A\u663E\u793A " + c.skippedRows + " \u884C \xB7 \u5DF2\u622A " + c.clippedRows + " \u884C \xB7 \u5B57\u7B26 " + c.charBudgetUsed + "/" + c.budget),
+                c.lateKeywordRows > 0 && h12("p", { role: "alert" }, "\u622A\u65AD\u533A\u542B\u5173\u952E\u8BCD " + c.lateKeywordRows + " \u884C\u3002\u8BF7\u56DE\u539F\u8868\u6838\u5BF9\uFF0C\u5982 " + c.lateExamples.join("\u3001")),
+                c.sheets.map((s) => h12(
+                  "section",
+                  { key: s.name },
+                  h12("b", null, s.name + " " + (s.range || "\u7A7A\u8868")),
+                  s.totals?.map((v) => h12("p", { key: v.column }, v.column + " \u5217 \xB7 " + (v.total === void 0 ? "\u542B\u975E\u6570\u503C\u6216\u516C\u5F0F\uFF0C\u672A\u5408\u8BA1" : "\u539F\u8868\u5408\u8BA1 " + v.total + "\uFF08" + v.count + " \u9879\uFF09 \xB7 \u6837\u672C " + v.sample + "\uFF08" + v.sampled + " \u9879\uFF09")))
+                )),
+                h12("pre", { style: ocrText }, row3.table.digest)
+              )
+            );
+          })
+        ))
+      );
+    })
+  );
+}
 function CaseMaterialJobs({ caseId }) {
   const [ocrList, setOcrList] = useState12(null);
+  const [registry, setRegistry] = useState12(true);
   const [paths, setPaths] = useState12([]), [folder, setFolder] = useState12("");
   const [job, setJob] = useState12(null), [error, setError] = useState12(""), [notice, setNotice] = useState12(""), [busy, setBusy] = useState12(false);
   const pollRef = useRef9(null), seqRef = useRef9(0);
@@ -74079,11 +74249,11 @@ function CaseMaterialJobs({ caseId }) {
   };
   const poll = (jobId) => {
     stopPoll();
-    const seq = seqRef.current;
+    const seq = ++seqRef.current;
     pollRef.current = setInterval(async () => {
       try {
-        const value = await wcall("/materials/job?id=" + encodeURIComponent(jobId));
-        if (seq !== seqRef.current) return;
+        const value = await wcall("/materials/job?id=" + encodeURIComponent(jobId) + "&caseId=" + encodeURIComponent(caseId));
+        if (seq !== seqRef.current || value.job?.caseId !== caseId || value.job.id !== jobId) return;
         setJob(value.job);
         if (!["queued", "running"].includes(value.job.status)) stopPoll();
       } catch {
@@ -74101,7 +74271,7 @@ function CaseMaterialJobs({ caseId }) {
     wcall("/materials/jobs?caseId=" + encodeURIComponent(caseId)).then((value) => {
       if (!active) return;
       setOcrList({ caseId, ...value });
-      const latest = (value.jobs || [])[0];
+      const latest = (value.jobs || []).find((row3) => row3.caseId === caseId);
       if (latest) {
         setJob(latest);
         if (["queued", "running"].includes(latest.status)) poll(latest.id);
@@ -74110,6 +74280,7 @@ function CaseMaterialJobs({ caseId }) {
     });
     return () => {
       active = false;
+      seqRef.current++;
       stopPoll();
     };
   }, [caseId]);
@@ -74142,7 +74313,7 @@ function CaseMaterialJobs({ caseId }) {
     }
   };
   const start = () => run(async () => {
-    const value = await wcall("/materials/jobs", { caseId, ...paths.length ? { paths } : { directories: folder.trim() ? [folder.trim()] : [] } });
+    const value = await wcall("/materials/jobs", { caseId, ...registry ? { storage: "registry" } : {}, ...paths.length ? { paths } : { directories: folder.trim() ? [folder.trim()] : [] } });
     setJob(value.job);
     setNotice(value.reused ? "\u540C\u6279\u6750\u6599\u5DF2\u5728\u4F5C\u4E1A\u4E2D\uFF0C\u590D\u7528\u539F\u4F5C\u4E1A\u3002" : "\u6750\u6599\u4F5C\u4E1A\u5DF2\u63D0\u4EA4\u3002");
     poll(value.job.id);
@@ -74185,12 +74356,14 @@ function CaseMaterialJobs({ caseId }) {
       { style: { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" } },
       h12("label", { style: control }, "\u9009\u6750\u6599\u6587\u4EF6 ", h12("input", { type: "file", multiple: true, style: { maxWidth: 220 }, onChange: pickFiles, "aria-label": "\u9009\u62E9\u672C\u673A\u6750\u6599\u6587\u4EF6" })),
       h12("input", { value: folder, onChange: (e) => setFolder(e.target.value), placeholder: "\u6216\u660E\u786E\u672C\u673A\u6750\u6599\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09", "aria-label": "\u672C\u673A\u6750\u6599\u76EE\u5F55", style: { ...control, flex: "1 1 220px" } }),
+      h12("label", null, h12("input", { type: "checkbox", checked: registry, onChange: (e) => setRegistry(e.target.checked) }), "\u73B0\u6848\u5377\u6587\u4EF6\u533A\uFF08\u53D6\u6D88\u52FE\u9009\u4F7F\u7528\u65E7\u6848\u5377\u8DEF\u5F84\uFF09"),
       button3("\u5F00\u59CB\u89E3\u6790", start, busy || !paths.length && !folder.trim(), { "aria-label": "\u5F00\u59CB\u6750\u6599\u89E3\u6790" }),
       button3("\u6682\u505C\u53D6\u6D88", cancel, busy || !job || !["queued", "running"].includes(job.status)),
       button3("\u91CD\u8BD5\u5931\u8D25", retryFailed, busy || !job),
       button3("\u5237\u65B0\u626B\u63CF", refresh, busy),
       button3("\u91CD\u94FE\u76EE\u5F55", relink, busy || !folder.trim())
     ),
+    job?.caseId === caseId && ["completed", "partial"].includes(job.status) && h12(MaterialJobsPanel, { key: job.id, source: job, wcall }),
     h12(CaseOcr, { key: caseId, caseId, wcall, initial: ocrList?.caseId === caseId ? ocrList : null }),
     paths.length > 0 && h12("p", { style: { color: color.muted, margin: "6px 0 0" } }, `\u5DF2\u9009 ${paths.length} \u4EF6\uFF1A${paths.map(shortPath).join("\u3001")}`),
     error && h12("p", { role: "alert", style: { color: color.danger, margin: "6px 0 0" } }, error),
@@ -75642,7 +75815,7 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
               if (window.confirm("\u4FDD\u7559\u539F\u8BB0\u5F55 " + item.id + "\uFF0C\u4ECE\u4EE5\u4E0B\u65B0\u8DEF\u5F84\u53E6\u884C\u767B\u8BB0\u6750\u6599\uFF1F\n" + source.trim())) registerFiles([source.trim()]);
             }, busy || !source.trim() || source.trim().includes("\n")))
           )),
-          h12(CaseMaterialJobs, { caseId: selected2.case.id }),
+          h12(CaseMaterialJobs, { key: selected2.case.id, caseId: selected2.case.id }),
           h12(EvidenceWorkbenchPanel, { key: "evidence-work-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, navigate: navigateCaseLink }),
           h12(EvidencePanel, { key: "volume-" + selected2.case.id, caseId: selected2.case.id, api: caseRequest, button: button3, control }),
           h12(PartyCertificates, { key: "cert-" + selected2.case.id, caseId: selected2.case.id }),

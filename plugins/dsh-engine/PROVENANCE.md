@@ -4073,3 +4073,9 @@ runtime/src/modules/settings-book.ts、server/http-server.ts、cli/serve-entry.t
 
 - 本机独立实现。沿用 P15-W02 已登记的 MemOS home、元数据读写与版本冲突契约，未移植doc-heuristics云端存储或网络服务。仅显式保存的个人或指定案件起草格式可供文书页按需读取，任务记录不写普通 trace。未确认经验不转入任务记录。
 - 文书读取使用 docs 现行鉴权与版本核验，起草配置只在用户点击「按偏好起草」并指定模型时由文书插件的 documents/drafting 送入现有 ctx.modelText.complete 单次调用，普通 Agent 协助、持久会话和工具集均不接收这项偏好。法律效果、模型是否遵循偏好均未由合成验收证明。
+
+## P06-W50 大表格摘要与长作业
+
+- A0809 以 case-ref 20261206_克隆 case-board/src-tauri/src/tabular_digest.rs 为唯一转写来源。原件与原 LICENSE 全文保留于 workspace/upstream/case-ref，见 SOURCE.md、LICENSE.txt。Required Notice: Copyright © 2026 江苏case-ref(无锡)律师事务所 · case-ref (https://lawtools.top)。PolyForm Noncommercial License 1.0.0，商业用途须事先取得书面许可，未核实另行授权。
+- workspace/tabular-digest.js、intake-document.js、extract.mjs、parsing/doc-worker/documentWorker.js 用已有解析进程和随包 SheetJS 实现受控摘要、截断区提示与按原件数值列核算。既有默认分页与解析限制保留。material-jobs.js、index.js、cases/client/cases-client-source.js、workspace/client/workspace-client.js 复用分件作业、登记目录权限、已装本机 PDF 水印组件与 OCR 入口，确认后只识别临时副本。
+- U0152 查阅 case-access-ref 20261206_克隆 backend/src/modules/compliance/compliance.analysis.ts 和 tabular/tabular.generation.ts 的任务概念。仓库根 LICENSE 为 AGPL-3.0。未复制其原码、Schema 或提示。workspace/compliance.js 在既有规则与问题的逐项持久、事件和本机 Pi 调用上独立实现版本、配置指纹、世代校验、权限续验和超限逐项说明。未引入其调度器或迁移 docs 矩阵。

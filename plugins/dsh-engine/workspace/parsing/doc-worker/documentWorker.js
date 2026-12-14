@@ -115,6 +115,10 @@ async function handleRequest(request) {
 }
 async function dispatch(request) {
   switch (request.type) {
+    case "tabular": {
+      const { workbookView } = await import("../../tabular-digest.js");
+      return { kind: "tabular", payload: workbookView(require("xlsx"), request.params.filePath, request.params.filename) };
+    }
     case "parse":
       return { kind: "document", payload: await server.parse(request.params.filePath) };
     case "extractPages":
