@@ -20,6 +20,7 @@ import type { CoreRuntimeInfoJson, CoreRuntimeSkillJson } from '../agent/juscite
 import { getProvider } from '../agent/registry'
 import { rendererRuntimeClient } from '../agent/runtime-client'
 import { useChatStore } from '../store/chat-store'
+import { threadMarks } from './chat/ThreadMarks'
 import { isClawThread, isLegalResearchThread } from '../store/chat-store-helpers'
 import { hasPendingRuntimeWork } from '../store/chat-store-runtime-helpers'
 import {
@@ -418,6 +419,11 @@ export function Workbench(): ReactElement {
   const [connectPhoneSidebarOpen, setConnectPhoneSidebarOpen] = useState(false)
   // #155 U6 应用抽屉 + 窄窗覆盖态（覆盖判定在布局钩子之后结合 rightPanelVisible）
   const [appsDrawerOpen, setAppsDrawerOpen] = useState(false)
+  useEffect(()=>rendererRuntimeClient.onSseEvent(({data})=>{
+    const events = Array.isArray(data) ? data : [data]
+    if (events.some(e=>(e?.kind==='thread_updated' && e.attentionChanged) || e?.kind==='turn_completed' || e?.kind==='turn_failed'))
+      void useChatStore.getState().refreshThreads()
+  }),[])
   const applicationPage = useChatStore(state => state.applicationPage)
   const navigationTarget = useChatStore(state => state.navigationTarget)
   const pendingIntent = useChatStore(state => state.pendingIntent)
@@ -1373,7 +1379,14 @@ export function Workbench(): ReactElement {
     setConnectPhoneSidebarOpen(false)
     setSelectedComposerSkill(null)
     setRoute('chat')
-    void selectThread(id)
+    const seen = threads.find(t=>t.id===id)?.attention
+    void selectThread(id).then(async()=>{
+      const current = useChatStore.getState()
+      if (seen?.unread && current.activeThreadId===id && !current.error) {
+        await threadMarks(id,{read:{resultTurnId:seen.resultTurnId,readRevision:seen.readRevision}})
+        await current.refreshThreads()
+      }
+    }).catch(error=>useChatStore.setState({error:String(error)}))
   }
 
   const startNewChat = (): void => {

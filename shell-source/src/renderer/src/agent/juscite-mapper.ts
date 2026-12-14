@@ -49,6 +49,7 @@ export function buildQuery(options: Record<string, string | number | boolean | u
 export function threadFromCore(thread: CoreThreadSummaryJson): NormalizedThread {
   return {
     id: thread.id,
+    ...(thread.attention ? {attention: thread.attention} : {}),
     title: thread.title?.trim() || thread.id.slice(0, 8),
     updatedAt: thread.updatedAt,
     model: thread.model,

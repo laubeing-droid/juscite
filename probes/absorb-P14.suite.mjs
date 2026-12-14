@@ -693,7 +693,13 @@ section('P14-W02','个人账户、团队角色、对象权限、API 密钥和策
     const step=(username,cookie)=>call('access/step-up',{currentPassword:credentials(username).password},cookie)
     const owner=(await call('access/setup',credentials('chief'))).cookie
     await call('team/prefs',null,owner,404)
-    assert.equal(existsSync(file),false)
+    assert.equal(existsSync(file),true)
+    const setupLedger=new DatabaseSync(file,{readOnly:true})
+    try{
+      assert.equal(setupLedger.prepare("SELECT count(*) AS n FROM security_events WHERE event_type='access.setup' AND outcome='ok'").get().n,1)
+      for(const name of ['team_prefs','memberships','principals'])
+        assert.equal(setupLedger.prepare('SELECT count(*) AS n FROM '+name).get().n,0)
+    }finally{setupLedger.close()}
     await call('team/members',null,'',401)
     const enable=()=>call('team/enable',{email:'chief@example.invalid'},owner)
     await call('team/enable',{email:'chief@example.invalid'},owner,403)
@@ -956,7 +962,19 @@ section('P14-W55','案件授权、隔离墙与利冲放行',async()=>{
       ev.prepare("INSERT INTO evidence(id,case_id,name,file_name,source_path,tag,size,created_at,updated_at,sha256) VALUES(?,?,?,?,'',NULL,3,0,0,'shared-blob')").run(id,caseId,id,id)
     }
     const wall={caseId:B,reason:'利益冲突主动隔离',insiders:['a']}
+    const missingLedger=await request('/walls/set',wall)
+    assert.equal(missingLedger.status,503)
+    assert.equal(missingLedger.body.code,'security_event_write_failed')
+    assert.equal(db.prepare('SELECT count(*) AS n FROM case_walls WHERE case_id=?').get(B).n,0)
+    const {createTeamAccessService}=await import('../plugins/dsh-engine/workspace/team-access.js')
+    const {createSecurityEvents}=await import('../plugins/dsh-engine/workspace/security-events.js')
+    const team=createTeamAccessService({dataDir:join(rig.root,'runtime')})
+    try{createSecurityEvents({team})}finally{team.close()}
     await api('/walls/set',wall)
+    const ledger=new DatabaseSync(join(rig.root,'runtime','modules','team-access.sqlite'),{readOnly:true})
+    try{
+      assert.equal(ledger.prepare("SELECT count(*) AS n FROM security_events WHERE event_type='wall.set' AND case_ref=? AND outcome='ok'").get(B).n,1)
+    }finally{ledger.close()}
     const glass={caseId:B,reason:'合成管理审核需要临时只读检查'}
     assert.equal((await request('/walls/break-glass',glass)).status,409)
     assert.equal((await get(B)).status,200)
@@ -3977,4 +3995,186 @@ section('P14-W52','IM 配对、逐件审核和投递、入站与壳代理',async
       console.log('T52 original transport restored')
     }
   }
+})
+
+section('P14-W62','会话任务标记（分派/已读/未读）',async()=>{
+  const {default:assert}=await import('node:assert/strict')
+  const {mkdtempSync,rmSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {tmpdir}=await import('node:os')
+  const root=mkdtempSync(join(process.env.JUSCITE_PROBE_DATA_ROOT||tmpdir(),'marks-'))
+  async function exercise(baseUrl,root){
+    const {default:assert}=await import('node:assert/strict')
+    const {join}=await import('node:path')
+    const {Socket}=await import('node:net')
+    const connect=Socket.prototype.connect
+    Socket.prototype.connect=function(...args){
+      const a=Array.isArray(args[0])?args[0]:args
+      if((a[0]?.host||a[1])!=='127.0.0.1')throw Error('offline')
+      return connect.apply(this,args)
+    }
+    assert.throws(()=>Socket.prototype.connect.call(null,{host:'blocked.invalid'}),/offline/)
+    const {openStore}=await import(new URL('runtime/dist/store/db.js',baseUrl))
+    const {createHttpServer}=await import(new URL('runtime/dist/server/http-server.js',baseUrl))
+    const {EventBus}=await import(new URL('runtime/dist/server/events.js',baseUrl))
+
+    const token='synthetic-'+crypto.randomUUID()
+    let store=openStore(root),bus,server,base
+    async function start(){
+      bus=new EventBus(store)
+      server=createHttpServer({config:{host:'127.0.0.1',port:0,dataDir:root,insecure:false,token,startedAt:new Date()},store,bus,servedModel:'synthetic'})
+      await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
+      base='http://127.0.0.1:'+server.address().port
+    }
+    const stop=()=>new Promise(resolve=>server.close(resolve))
+    const call=async(path,body,status=200,auth=true)=>{
+      const r=await fetch(base+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...(auth?{authorization:'Bearer '+token}:{})},body:JSON.stringify(body)})
+      const text=await r.text()
+      assert.equal(r.status,status,text.slice(0,250))
+      return JSON.parse(text)
+    }
+    const mark=(body,id='t',status=200)=>call('/v1/threads/'+id+'/marks',body,status)
+    const seen=({resultTurnId,readRevision})=>({resultTurnId,readRevision})
+    const state=()=>store.getThread('t').attention
+    const turn=(id,status='completed',thread_id='t')=>store.createTurn({id,thread_id,status})
+    try {
+      await start()
+      for(let i=0;i<500;i++)store.createThread({id:i?'u'+i:'t',title:'合成'+i,status:'idle',mode:'agent'})
+      await call('/v1/threads/t/marks',{marked:true},401,false)
+      await mark({marked:true,forcedUnread:false},'t',400)
+      await mark({marked:true},'missing',404)
+      turn('A')
+      turn('other','completed','u1')
+      const a=seen(state())
+      assert.equal(a.resultTurnId,'A')
+      assert.equal((await mark({read:a})).attention.unread,false)
+      turn('compact')
+      store.createItem({kind:'compaction',id:'cp',threadId:'t',turnId:'compact'})
+      turn('background')
+      store.createItem({kind:'user_message',id:'bg',threadId:'t',turnId:'background',background:true})
+      turn('stopped','aborted')
+      assert.equal(state().unread,false)
+      assert.equal(state().resultTurnId,'A')
+      turn('B','failed')
+      assert.equal((await mark({read:a})).attention.unread,true)
+      assert.equal(state().resultTurnId,'B')
+      const b=seen(state())
+      await mark({read:{resultTurnId:'A',readRevision:b.readRevision}})
+      assert.deepEqual(seen(state()),b)
+      assert.equal(state().unread,true)
+      assert.equal((await mark({forcedUnread:false})).attention.unread,true)
+      b.readRevision=state().readRevision
+      await mark({read:b})
+      const old=seen(state())
+      await mark({forcedUnread:true})
+      assert.equal((await mark({read:old})).attention.forcedUnread,true)
+      assert.equal((await mark({marked:true})).attention.marked,true)
+      const label={action:'create',name:'待讨论',description:'合成',color:'#996600'}
+      const id=(await mark({mark:label})).attention.markId
+      await mark({mark:label},'t',400)
+      await mark({mark:{...label,name:'甲'.repeat(21)}},'t',400)
+      await mark({mark:{...label,name:'乙',description:'乙'.repeat(201)}},'t',400)
+      await mark({mark:{action:'assign',id:'system:unread'}},'t',400)
+      await mark({mark:{...label,color:'red'}},'t',400)
+      await mark({mark:{action:'assign',id}},'u1')
+      await mark({mark:{...label,action:'update',id,name:'跟进'}})
+      await stop(); store.close()
+      store=openStore(root);await start()
+      const batch=await call('/v1/threads?limit=500&marks=1')
+      assert.equal(batch.threads.length,500)
+      assert.equal(batch.marks[0].count,2)
+      assert.equal(batch.threads.find(t=>t.id==='u1').attention.markName,'跟进')
+      assert.equal(state().forcedUnread,true)
+      assert.equal(state().markId,id)
+      await mark({mark:{action:'delete',id}})
+      assert.equal(state().marked,false)
+      assert.equal(store.getThread('u1').attention.resultTurnId,'other')
+      assert.equal(state().forcedUnread,true)
+      await mark({clear:seen(state())})
+      assert.equal(state().unread,false)
+      await mark({marked:true})
+      store.deleteThread('t')
+      store.createThread({id:'t',title:'合成新会话',mode:'agent',status:'idle'})
+      assert.equal(state().marked,false)
+    }finally{
+      if(server?.listening)await stop()
+      store.close()
+    }
+    const {mountTasksFace}=await import(new URL('plugins/dsh-engine/butler/tasks.js',baseUrl))
+    const {createServer}=await import('node:http')
+    const routes=new Map(),dispose=[]
+    let role='editor',docCase='c',opened=0
+    const fake=createServer(async(req,res)=>{
+      let raw=''
+      for await (const chunk of req)raw+=chunk
+      const u=new URL(req.url,'http://127.0.0.1')
+      let data
+      if(u.pathname.endsWith('/juscite-cases/access/check') && req.method==='POST'){
+        const b=JSON.parse(raw)
+        data={caseId:'c',allowed:b.caseId==='c'&&b.resourceId==='c'&&b.resourceType==='case'&&
+          req.headers.cookie==='synthetic=ok'&&(role==='editor'||(role==='viewer'&&b.action==='view'))}
+      }else if(u.pathname.endsWith('/juscite-cases/nonlit/item')&&req.method==='GET'){
+        data={project:{id:'p',case_id:'c'},services:[{project_id:'p',id:'svc',title:'跟进尽调',revision:1}]}
+      }else if(u.pathname.endsWith('/juscite-docs/documents/get')&&req.method==='GET'&&u.searchParams.get('id')==='doc'&&u.searchParams.get('caseId')==='c'){
+        opened++
+        data={document:{case_id:docCase,id:'doc',revision:2,title:'合成产物',content:'第二版'}}
+      }else {res.statusCode=404;data={}}
+      res.end(JSON.stringify(data))
+    })
+    await new Promise((resolve,reject)=>fake.once('error',reject).listen(0,'127.0.0.1',resolve))
+    try{
+      mountTasksFace({effect(fn){const off=fn();if(typeof off==='function')dispose.push(off)},connection:{fetch:{register(route){routes.set(route.path,route.fetch)}}}},
+        {baseUrl:'http://127.0.0.1:'+fake.address().port,tasksDbPath:join(root,'tasks.db')})
+      const tasks=async(payload,status=200,cookie='synthetic=ok')=>{
+        const response=await routes.get('/api/juscite-butler/tasks')(new Request('http://127.0.0.1/tasks',{method:'POST',headers:{cookie},body:JSON.stringify({projectTask:{caseId:'c',projectId:'p',...payload}})}))
+        const data=await response.json()
+        assert.equal(response.status,status,JSON.stringify(data))
+        return data
+      }
+      const entry={action:'import',serviceId:'svc',cc:'乙',blocker:'文件缺失',contact:'甲',next:'核对原件',confirmVia:'电话确认'}
+      await tasks(entry,403,'synthetic=other')
+      await tasks({...entry,projectId:'bad'},403)
+      await tasks({...entry,caseId:'other'},403)
+      const [task]=(await tasks(entry)).tasks
+      assert.equal(task.assignee,'')
+      assert.equal(task.cc,'乙')
+      assert.equal(task.due,null)
+      assert.equal(task.title,'跟进尽调')
+      const patch={...task,action:'revise',condition:'材料齐全后3工作日'}
+      await tasks({...patch,due:'2031-01-01'},400)
+      await tasks({...patch,done:true},400)
+      const next=(await tasks(patch)).tasks[0]
+      assert.equal(next.condition,patch.condition)
+      assert.equal(next.due,null)
+      await tasks(patch,409)
+      const finish={...next,action:'revise',docId:'doc',revision:2,done:true}
+      await tasks({...finish,revision:1},409)
+      assert.equal((await tasks(finish)).completed,1)
+      await tasks({...finish,done:false},409)
+      const repeat=await tasks({...entry,assignee:'未确认',title:'新摘要'})
+      assert.equal(repeat.total,1)
+      assert.equal(repeat.completed,1)
+      assert.equal(repeat.tasks[0].assignee,'')
+      assert.equal(repeat.tasks[0].status,'done')
+      role='viewer'
+      await tasks(entry,403)
+      const [read]=(await tasks({action:'list'})).tasks
+      assert.deepEqual([read.contact,read.blocker,read.next,read.confirmVia],['甲','文件缺失','核对原件','电话确认'])
+      const open={action:'open',id:read.id}
+      assert.equal((await tasks(open)).document.content,'第二版')
+      docCase='other'
+      await tasks(open,409)
+      role='revoked'
+      await tasks(open,403)
+      assert.equal(opened,4)
+    }finally{for(const off of dispose.reverse())off();await new Promise(resolve=>fake.close(resolve))}
+  }
+  try{
+    const {spawnSync}=await import('node:child_process')
+    const args=[new URL('../',import.meta.url).href,root]
+    const child=spawnSync(process.execPath,['--input-type=module'],{
+      windowsHide:true,encoding:'utf8',timeout:90000,input:'await ('+exercise.toString()+')(...'+JSON.stringify(args)+')'
+    })
+    assert.equal(child.status,0,child.stderr||String(child.error))
+  }finally{rmSync(root,{recursive:true,force:true,maxRetries:3,retryDelay:150})}
 })

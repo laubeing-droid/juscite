@@ -17,6 +17,7 @@ export type SandboxMode =
   | 'external-sandbox';
 
 export interface ThreadRecord {
+  attention?: { marked: boolean; unread: boolean; forcedUnread: boolean; resultTurnId: string; readRevision: number; markId?: string; markName?: string; markColor?: string }
   id: string;
   title: string;
   status: ThreadStatus;
@@ -245,6 +246,7 @@ export interface ContractEvent {
 }
 
 export interface ContractThread {
+  attention?: { marked: boolean; unread: boolean; forcedUnread: boolean; resultTurnId: string; readRevision: number; markId?: string; markName?: string; markColor?: string }
   id: string;
   title: string;
   status: ThreadStatus;

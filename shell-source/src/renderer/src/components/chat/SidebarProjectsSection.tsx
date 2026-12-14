@@ -17,6 +17,8 @@ import {
   Trash2
 } from 'lucide-react'
 import type { NormalizedThread } from '../../agent/types'
+import { ThreadMarks } from './ThreadMarks'
+import { useChatStore } from '../../store/chat-store'
 import { formatRelativeTime } from '../../lib/format-relative-time'
 import { workspaceLabelFromPath } from '../../lib/workspace-label'
 import {
@@ -486,7 +488,7 @@ export function SidebarProjectsSection({
                           watchTurnCompletion[thread.id] === true
                         }
                         showUnread={
-                          unreadThreadIds[thread.id] === true && activeThreadId !== thread.id
+                          thread.attention?.unread ?? (unreadThreadIds[thread.id] === true && activeThreadId !== thread.id)
                         }
                         onSelect={() => onSelectThread(thread.id)}
                         onContextMenu={(event) => openThreadContextMenu(event, thread)}
@@ -605,6 +607,7 @@ function ThreadRow({
       actionsLayout="overlay"
       actions={
         <>
+          {!deleting && <ThreadMarks key={thread.id} thread={thread} refresh={()=>useChatStore.getState().refreshThreads()} />}
           <SidebarIconButton
             onClick={archived ? onRestore : onArchive}
             disabled={deleting}
@@ -653,6 +656,7 @@ function ThreadRow({
             showUnreadDot && !active ? 'font-semibold text-ds-ink' : 'text-ds-ink'
           }`}
         >
+          {thread.attention?.marked && <span style={{color:thread.attention.markColor}}>★ {thread.attention.markName} </span>}
           {thread.title}
         </span>
         {forked ? (

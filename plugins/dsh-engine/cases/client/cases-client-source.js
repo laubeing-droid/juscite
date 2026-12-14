@@ -1598,6 +1598,44 @@
       h('div',null,h('div',{className:'fields',style:{maxWidth:960}},h('label',null,'搜索咨询',h('input',{'aria-label':'搜索咨询',placeholder:'标题 / 当事人 / 主题 / 记录',value:query,onChange:e=>setQuery(e.target.value)})),h('label',null,'咨询状态',h('select',{'aria-label':'咨询状态',value:status,onChange:e=>setStatus(e.target.value)},h('option',{value:''},'全部状态'),h('option',{value:'open'},'办理中'),h('option',{value:'closed'},'已结案'))),h('label',null,'咨询案件范围',h('select',{'aria-label':'咨询案件范围',value:caseId,onChange:e=>{setRows([]);setCaseId(e.target.value)}},h('option',{value:''},'全部案件及未关联'),h('option',{value:'__none__'},'未关联案件'),cases.map(item=>h('option',{key:item.id,value:item.id},item.title))))),
         rows.length?h('div',{style:{overflowX:'auto',marginTop:20}},h('table',{'aria-label':'咨询记录表',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['咨询事项 / 当事人','日期 / 状态','咨询费用','关联案件'].map(label=>h('th',{key:label,style:{...leadCell,color:color.muted,fontWeight:500}},label)))),h('tbody',null,rows.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},button(row.title,()=>run(()=>open(row.id)),busy),h('div',{className:'muted'},row.party_name)),h('td',{style:leadCell},row.consulted_on||'日期未登记',h('div',{className:'muted'},row.status==='closed'?'已结案':'办理中')),h('td',{style:leadCell},row.fee?`${money(row.fee.amount_cents)}元 · ${row.fee.status==='received'?'已收':'待收'}`:row.status==='closed'?'台账待复核':row.quoted_fee_cents===''?'报价未确认':`报价${money(row.quoted_fee_cents)}元，未入账`),h('td',{style:leadCell},row.case_id?cases.find(item=>item.id===row.case_id)?.title||'关联案件暂不可读':'未关联案件')))))):h('p',{className:'muted',style:{marginTop:24}},'当前范围还没有咨询记录，可点击“新建咨询”登记。')))
   }
+  function ProjectHandoff({project,services}){
+    const [data,setData]=useState(null),[form,setForm]=useState({}),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[preview,setPreview]=useState('')
+    const fields={assignee:'负责人',cc:'抄送人',condition:'条件期限（未满足不换算）',due:'已确认截止日',blocker:'停滞原因',next:'下一动作',contact:'联系人',confirmVia:'未确认项与确认方式',controls:'外发或收权要求（只记录）',docId:'成果文书 ID',revision:'成果版本',basis:'完成依据'}
+    const update=(k,v)=>setForm({...form,[k]:v})
+    async function act(action,extra={}){
+      setBusy(true);setMessage('');setPreview('')
+      try{
+        const projectTask={...extra,action,caseId:project.case_id,projectId:project.id,revision:Number(extra.revision)}
+        const r=await (window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)('/v1/dsh/plugin-api/api/juscite-butler/tasks','POST',JSON.stringify({projectTask}))
+        const v=JSON.parse(r.body)
+        if(!r.ok)throw Error(v.message||'无法读取或更新项目任务')
+        if(action==='open')setPreview(v.document.title+' · v'+v.document.revision+'\n'+v.document.content)
+        else{setData(v);setForm({});if(action==='import')setMessage('已按来源核对，同一事项不重复导入、不覆盖已有任务。')}
+      }catch(error){setMessage(error.message);setData(null)}finally{setBusy(false)}
+    }
+    const summary=t=>[t.title+' · '+({done:'已完成（人工确认）',queued:'待跟进',cancelled:'已取消'}[t.status]||t.status),
+      '来源事项 '+t.serviceId,...Object.entries(fields).filter(([k])=>!((k==='due'&&t.condition)||(k==='condition'&&t.due))).map(([k,label])=>label+'：'+(t[k]||'待确认'))].join('\n')
+    return h('section',{'aria-label':'任务与交接'},h('h3',null,'任务与交接'),
+      button(data?'刷新交接':'查看项目任务',()=>act('list'),busy),
+      message&&h('p',{role:'status'},message),
+      data&&h(React.Fragment,null,
+        h('p',null,'已完成 '+data.completed+' / '+data.total+'（不含取消）。抄送不计分工，消息仅生成草稿。'),
+        button('生成交接单',()=>setPreview([project.title,...data.tasks.map(summary)].join('\n\n')),busy),
+        data.tasks.map(t=>h('article',{key:t.id},h('pre',{style:{whiteSpace:'pre-wrap'}},summary(t)),
+          t.docId&&button('打开成果 · '+t.docTitle+' v'+t.revision,()=>act('open',{id:t.id}),busy),
+          t.status!=='cancelled'&&button('编辑交接',()=>setForm(t),busy),
+          button('生成通知或催办稿',()=>setPreview('未发送 · '+(t.assignee||'负责人待确认')+'，请核对：\n'+summary(t)),busy))),
+        h('fieldset',{disabled:busy},h('legend',null,form.id?'更新任务':'从服务事项导入'),
+          h('select',{'aria-label':'来源事项',value:form.serviceId||'',disabled:!!form.id,onChange:e=>update('serviceId',e.target.value)},
+            h('option',{value:''},'选择来源事项'),services.map(s=>h('option',{key:s.id,value:s.id},s.title))),
+          h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:8}},
+            Object.entries(fields).map(([k,label])=>h('label',{key:k},label,h('input',{type:k==='due'?'date':k==='revision'?'number':'text',style:{...control,width:'100%'},value:form[k]||'',onChange:e=>update(k,e.target.value)})))),
+          button(form.id?'保存交接':'导入事项',()=>act(form.id?'revise':'import',form),busy||!form.serviceId),
+          form.id&&form.status!=='done'&&button('人工确认已完成',()=>act('revise',{...form,done:true,confirmed:true}),busy),
+          form.id&&button('取消编辑',()=>setForm({}),busy))),
+      preview&&h('pre',{style:{whiteSpace:'pre-wrap',maxHeight:350,overflow:'auto'}},preview))
+  }
+
   function NonlitApplication({navigationTarget,onNavigateApplication,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent}={}) {
     const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[form,setForm]=useState(null),[service,setService]=useState(null)
     const [cases,setCases]=useState([]),[clients,setClients]=useState([]),[query,setQuery]=useState(''),[kind,setKind]=useState(''),[status,setStatus]=useState(''),[caseId,setCaseId]=useState(navigationTarget?.caseId||'')
@@ -1654,6 +1692,7 @@
         h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存非诉项目'),button('取消项目编辑',()=>{setForm(null);setNotice('已取消，本次编辑未保存')},busy))):
       selected?h('div',null,h('div',{className:'nonlit-actions'},button('返回项目列表',()=>{setSelected(null);setService(null)},busy),button('编辑非诉项目',()=>edit(selected.project),busy),selected.project.case_id&&button('打开项目关联案件',()=>{if(!onNavigateApplication?.('juscite-cases-workbench',{caseId:selected.project.case_id}))setError('关联案件入口暂不可用')},busy)),h('h2',null,selected.project.title),h('p',null,`${selected.project.party_name} · ${kinds[selected.project.kind]} · ${states[selected.project.status]}`),h('p',{className:'nonlit-muted'},`服务期间 ${selected.project.started_on||'未登记'} 至 ${selected.project.ended_on||'未登记'} · ${selected.project.owner||'承办人未登记'}`),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.scope),h('p',{style:{whiteSpace:'pre-wrap'}},selected.project.notes),
         selected.project.case_id&&h(DiligencePanel,{project:selected.project,key:selected.project.id}),
+        selected.project.case_id&&h(ProjectHandoff,{key:'handoff-'+selected.project.id+selected.project.case_id,project:selected.project,services:selected.services}),
         h('div',{className:'nonlit-actions',style:{marginTop:24}},h('h2',null,'服务记录'),button('登记服务',()=>setService({title:'',body:'',service_on:'',minutes:'',status:'open'}),busy)),
         service?h('form',{className:'nonlit-form',onSubmit:e=>{e.preventDefault();saveService()}},h('div',{className:'nonlit-fields'},h('label',null,'服务事项',h('input',{'aria-label':'服务事项',required:true,value:service.title,onChange:e=>setService({...service,title:e.target.value})})),h('label',null,'实际服务日',h('input',{'aria-label':'实际服务日',type:'date',value:service.service_on,onChange:e=>setService({...service,service_on:e.target.value})})),h('label',null,'服务时长（分钟）',h('input',{'aria-label':'服务时长（分钟）',type:'number',min:0,step:1,value:service.minutes??'',onChange:e=>setService({...service,minutes:e.target.value})})),h('label',null,'服务状态',h('select',{'aria-label':'服务状态',value:service.status,onChange:e=>setService({...service,status:e.target.value})},Object.entries(serviceStates).map(([value,label])=>h('option',{key:value,value},label))))),h('label',null,'服务内容',h('textarea',{'aria-label':'服务内容',required:true,rows:5,value:service.body,onChange:e=>setService({...service,body:e.target.value})})),h('div',{className:'nonlit-actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'保存服务记录'),button('取消服务编辑',()=>{setService(null);setNotice('服务编辑已取消')},busy))):
         selected.services.length?h('div',{style:{overflowX:'auto'}},h('table',{'aria-label':'项目服务记录',style:{width:'100%',borderCollapse:'collapse'}},h('thead',null,h('tr',null,['事项与记录','日期 / 时长','状态','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),h('tbody',null,selected.services.map(row=>h('tr',{key:row.id},h('td',{style:leadCell},h('strong',null,row.title),h('p',{style:{whiteSpace:'pre-wrap'}},row.body)),h('td',{style:leadCell},row.service_on||'日期未登记',h('p',null,row.minutes===null?'时长未登记':row.minutes+'分钟')),h('td',{style:leadCell},serviceStates[row.status]),h('td',{style:leadCell},button('编辑服务：'+row.title,()=>setService({...row}),busy))))))):h('p',{className:'nonlit-muted'},'还没有服务记录，点击“登记服务”保留办理过程。'),h(CompliancePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'compliance-'+selected.project.id}),h(PostClosingPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'postclosing-'+selected.project.id}),h(DisclosureSchedulePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'disclosure-'+selected.project.id}),h(InvestigationPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'investigation-'+selected.project.id}),h(ExpansionPanel,{projectId:selected.project.id,key:'expansion-'+selected.project.id}),h(DataRequestPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'datarequest-'+selected.project.id}),h(RenewalWindowPanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'renewal-'+selected.project.id}),h(LeaveRegisterPanel,{projectId:selected.project.id,key:'leave-'+selected.project.id}),h(ContractIntakePanel,{projectId:selected.project.id,caseId:selected.project.case_id,key:'intake-'+selected.project.id,onLaunchReview:draft=>setLaunchDraft(draft)}),h(ContractReviewApplication,{projectId:selected.project.id,key:selected.project.id,initialDraft:launchDraft,onDraftConsumed:()=>setLaunchDraft(null),openedReview,onReviewConsumed:()=>setOpenedReview(null),onNavigateApplication}),

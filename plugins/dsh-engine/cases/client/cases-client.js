@@ -76964,6 +76964,79 @@ function ConsultationApplication({ navigationTarget, onNavigateApplication } = {
     )
   );
 }
+function ProjectHandoff({ project, services }) {
+  const [data2, setData] = useState16(null), [form2, setForm] = useState16({}), [message, setMessage] = useState16(""), [busy, setBusy] = useState16(false), [preview, setPreview] = useState16("");
+  const fields = { assignee: "\u8D1F\u8D23\u4EBA", cc: "\u6284\u9001\u4EBA", condition: "\u6761\u4EF6\u671F\u9650\uFF08\u672A\u6EE1\u8DB3\u4E0D\u6362\u7B97\uFF09", due: "\u5DF2\u786E\u8BA4\u622A\u6B62\u65E5", blocker: "\u505C\u6EDE\u539F\u56E0", next: "\u4E0B\u4E00\u52A8\u4F5C", contact: "\u8054\u7CFB\u4EBA", confirmVia: "\u672A\u786E\u8BA4\u9879\u4E0E\u786E\u8BA4\u65B9\u5F0F", controls: "\u5916\u53D1\u6216\u6536\u6743\u8981\u6C42\uFF08\u53EA\u8BB0\u5F55\uFF09", docId: "\u6210\u679C\u6587\u4E66 ID", revision: "\u6210\u679C\u7248\u672C", basis: "\u5B8C\u6210\u4F9D\u636E" };
+  const update = (k, v) => setForm({ ...form2, [k]: v });
+  async function act(action, extra = {}) {
+    setBusy(true);
+    setMessage("");
+    setPreview("");
+    try {
+      const projectTask = { ...extra, action, caseId: project.case_id, projectId: project.id, revision: Number(extra.revision) };
+      const r = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)("/v1/dsh/plugin-api/api/juscite-butler/tasks", "POST", JSON.stringify({ projectTask }));
+      const v = JSON.parse(r.body);
+      if (!r.ok) throw Error(v.message || "\u65E0\u6CD5\u8BFB\u53D6\u6216\u66F4\u65B0\u9879\u76EE\u4EFB\u52A1");
+      if (action === "open") setPreview(v.document.title + " \xB7 v" + v.document.revision + "\n" + v.document.content);
+      else {
+        setData(v);
+        setForm({});
+        if (action === "import") setMessage("\u5DF2\u6309\u6765\u6E90\u6838\u5BF9\uFF0C\u540C\u4E00\u4E8B\u9879\u4E0D\u91CD\u590D\u5BFC\u5165\u3001\u4E0D\u8986\u76D6\u5DF2\u6709\u4EFB\u52A1\u3002");
+      }
+    } catch (error) {
+      setMessage(error.message);
+      setData(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const summary = (t2) => [
+    t2.title + " \xB7 " + ({ done: "\u5DF2\u5B8C\u6210\uFF08\u4EBA\u5DE5\u786E\u8BA4\uFF09", queued: "\u5F85\u8DDF\u8FDB", cancelled: "\u5DF2\u53D6\u6D88" }[t2.status] || t2.status),
+    "\u6765\u6E90\u4E8B\u9879 " + t2.serviceId,
+    ...Object.entries(fields).filter(([k]) => !(k === "due" && t2.condition || k === "condition" && t2.due)).map(([k, label]) => label + "\uFF1A" + (t2[k] || "\u5F85\u786E\u8BA4"))
+  ].join("\n");
+  return h16(
+    "section",
+    { "aria-label": "\u4EFB\u52A1\u4E0E\u4EA4\u63A5" },
+    h16("h3", null, "\u4EFB\u52A1\u4E0E\u4EA4\u63A5"),
+    button7(data2 ? "\u5237\u65B0\u4EA4\u63A5" : "\u67E5\u770B\u9879\u76EE\u4EFB\u52A1", () => act("list"), busy),
+    message && h16("p", { role: "status" }, message),
+    data2 && h16(
+      React14.Fragment,
+      null,
+      h16("p", null, "\u5DF2\u5B8C\u6210 " + data2.completed + " / " + data2.total + "\uFF08\u4E0D\u542B\u53D6\u6D88\uFF09\u3002\u6284\u9001\u4E0D\u8BA1\u5206\u5DE5\uFF0C\u6D88\u606F\u4EC5\u751F\u6210\u8349\u7A3F\u3002"),
+      button7("\u751F\u6210\u4EA4\u63A5\u5355", () => setPreview([project.title, ...data2.tasks.map(summary)].join("\n\n")), busy),
+      data2.tasks.map((t2) => h16(
+        "article",
+        { key: t2.id },
+        h16("pre", { style: { whiteSpace: "pre-wrap" } }, summary(t2)),
+        t2.docId && button7("\u6253\u5F00\u6210\u679C \xB7 " + t2.docTitle + " v" + t2.revision, () => act("open", { id: t2.id }), busy),
+        t2.status !== "cancelled" && button7("\u7F16\u8F91\u4EA4\u63A5", () => setForm(t2), busy),
+        button7("\u751F\u6210\u901A\u77E5\u6216\u50AC\u529E\u7A3F", () => setPreview("\u672A\u53D1\u9001 \xB7 " + (t2.assignee || "\u8D1F\u8D23\u4EBA\u5F85\u786E\u8BA4") + "\uFF0C\u8BF7\u6838\u5BF9\uFF1A\n" + summary(t2)), busy)
+      )),
+      h16(
+        "fieldset",
+        { disabled: busy },
+        h16("legend", null, form2.id ? "\u66F4\u65B0\u4EFB\u52A1" : "\u4ECE\u670D\u52A1\u4E8B\u9879\u5BFC\u5165"),
+        h16(
+          "select",
+          { "aria-label": "\u6765\u6E90\u4E8B\u9879", value: form2.serviceId || "", disabled: !!form2.id, onChange: (e) => update("serviceId", e.target.value) },
+          h16("option", { value: "" }, "\u9009\u62E9\u6765\u6E90\u4E8B\u9879"),
+          services.map((s) => h16("option", { key: s.id, value: s.id }, s.title))
+        ),
+        h16(
+          "div",
+          { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 8 } },
+          Object.entries(fields).map(([k, label]) => h16("label", { key: k }, label, h16("input", { type: k === "due" ? "date" : k === "revision" ? "number" : "text", style: { ...control, width: "100%" }, value: form2[k] || "", onChange: (e) => update(k, e.target.value) })))
+        ),
+        button7(form2.id ? "\u4FDD\u5B58\u4EA4\u63A5" : "\u5BFC\u5165\u4E8B\u9879", () => act(form2.id ? "revise" : "import", form2), busy || !form2.serviceId),
+        form2.id && form2.status !== "done" && button7("\u4EBA\u5DE5\u786E\u8BA4\u5DF2\u5B8C\u6210", () => act("revise", { ...form2, done: true, confirmed: true }), busy),
+        form2.id && button7("\u53D6\u6D88\u7F16\u8F91", () => setForm({}), busy)
+      )
+    ),
+    preview && h16("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 350, overflow: "auto" } }, preview)
+  );
+}
 function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState16([]), [selected2, setSelected] = useState16(null), [form2, setForm] = useState16(null), [service, setService] = useState16(null);
   const [cases, setCases] = useState16([]), [clients, setClients] = useState16([]), [query2, setQuery] = useState16(""), [kind, setKind] = useState16(""), [status, setStatus] = useState16(""), [caseId, setCaseId] = useState16(navigationTarget?.caseId || "");
@@ -77098,6 +77171,7 @@ function NonlitApplication({ navigationTarget, onNavigateApplication, onAskAgent
       h16("p", { style: { whiteSpace: "pre-wrap" } }, selected2.project.scope),
       h16("p", { style: { whiteSpace: "pre-wrap" } }, selected2.project.notes),
       selected2.project.case_id && h16(DiligencePanel, { project: selected2.project, key: selected2.project.id }),
+      selected2.project.case_id && h16(ProjectHandoff, { key: "handoff-" + selected2.project.id + selected2.project.case_id, project: selected2.project, services: selected2.services }),
       h16("div", { className: "nonlit-actions", style: { marginTop: 24 } }, h16("h2", null, "\u670D\u52A1\u8BB0\u5F55"), button7("\u767B\u8BB0\u670D\u52A1", () => setService({ title: "", body: "", service_on: "", minutes: "", status: "open" }), busy)),
       service ? h16("form", { className: "nonlit-form", onSubmit: (e) => {
         e.preventDefault();

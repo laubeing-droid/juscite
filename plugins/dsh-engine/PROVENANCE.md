@@ -4101,3 +4101,8 @@ vendor-registry law-review-local（20261206 本地获准快照）app/cases/gap_a
 33-billing-ref（text-extractor）只作施工卡要求定位，原件不在指定竞品快照，算法与许可 UNKNOWN。依现有随包资源独立实现 cases/page-vision.js、page-vision-worker.py、client/page-vision.js，未复制上游代码、未接厂家端点。公开经验预查 [Docling 的页面 OCR 分区](https://github.com/docling-project/docling-pipelines/blob/main/docs/operators/extract/extract_operator_readme.md)，未引入依赖。
 
 复用 packaging/assets-src/office-runtime 内 pypdfium2 5.15.2（BSD-3-Clause、Apache-2.0，依赖许可见该版 dist-info/licenses）、Pillow 12.3.0（MIT-CMU）、ReportLab 4.5.1（BSD，自检 PDF）、Tesseract 5.5.5 原生 DLL（tesseract/licenses/tesseract/upstream/tesseract/LICENSE，Apache-2.0）与 chi_sim、eng 数据（tesseract/tessdata/LICENSE，Apache-2.0）。合成测试使用既有 NotoSerifSC-Regular.ttf（office-fonts/OFL.txt）。本次不新增发行资产。仅为本地候选文本，需逐页人工核对原件，不自动确认法律事实、效力或人名。
+
+## P14-W62 · A0436 会话任务标记与 WP7.5 项目交接
+
+- 行为参考 doc-bridge 0.7.0（20261206 克隆，根 LICENSE 为 AGPL-3.0，NOTICE 标注 Lexora 衍生关系）。逐件核对 apps/buddy/shared/conversation/taskMarkApi.ts、apps/buddy/service/src/storage/taskMarkRepository.ts、apps/buddy/service/src/conversations/TaskMarkService.ts 的字段、已读竞争与事件语义。按现有 Juscite 线程库、HTTP/SSE 与 React 壳独立编写，无外部原件、RPC 框架或许可文件复制。许可适用结论 UNKNOWN，发布前由业主核实。
+- WP7.5 按施工单文献增补独立实现。butler/tasks.js 沿用既有任务与来源唯一键，cases/client/cases-client-source.js 以项目、服务事项和确认的文稿版本呈现进度、交接与仅供人工使用的通知草稿。未引入新依赖或外发通道。

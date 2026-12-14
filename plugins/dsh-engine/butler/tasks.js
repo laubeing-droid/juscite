@@ -144,6 +144,8 @@ function migrateColumns(db) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${type}`)
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS tasks_origin_unique ON tasks(origin_kind,origin_id,origin_action) WHERE origin_kind IS NOT NULL')
+  if (!cols.includes('project_id')) db.exec('ALTER TABLE tasks ADD COLUMN project_id TEXT')
+  if (!cols.includes('handoff')) db.exec('ALTER TABLE tasks ADD COLUMN handoff TEXT')
   if (!cols.includes('state_managed')) {
     db.exec('ALTER TABLE tasks ADD COLUMN state_managed INTEGER NOT NULL DEFAULT 1')
     db.exec("UPDATE tasks SET state_managed=0 WHERE origin_kind IS NULL OR status!='queued'")
@@ -227,7 +229,7 @@ function resolveBaseUrl(config) {
 }
 
 /** 提供方单案读（/cases?id=；返回 {status, body}；不抛）。 */
-async function providerRead(config, path, request) {
+async function providerRead(config, path, request, bodyData) {
   const base = resolveBaseUrl(config)
   if (base === '') return { status: 0, body: null }
   let url
@@ -236,9 +238,10 @@ async function providerRead(config, path, request) {
   const token = typeof process.env.JUSCITE_RUNTIME_TOKEN === 'string' ? process.env.JUSCITE_RUNTIME_TOKEN.trim() : ''
   try {
     const res = await fetch(url, {
-      method: 'GET',
+      method: bodyData ? 'POST' : 'GET',
+      ...(bodyData ? {body:JSON.stringify(bodyData)} : {}),
       headers: {
-        accept: 'application/json',
+        accept: 'application/json', ...(bodyData?{'content-type':'application/json'}:{}),
         ...(token === '' ? {} : { authorization: `Bearer ${token}` }),
         ...(request?.headers.get('cookie') ? { cookie: request.headers.get('cookie') } : {}),
       },
@@ -353,6 +356,8 @@ export function createTasksBoardService(db, deps = {}) {
         db.prepare(`INSERT INTO tasks(id,title,status,due,case_id,source,priority,origin_kind,origin_id,origin_action,created_at,updated_at)
           VALUES(?,?,'queued',?,?,?,?,?,?,?,?,?)`).run(id, input.title, input.due ?? null, input.caseId,
           'derived', input.priority ?? 'normal', kind, originId, action, now, now)
+        if (kind==='nonlit-service') db.prepare('UPDATE tasks SET project_id=?,handoff=?,state_managed=0 WHERE id=?')
+          .run(input.projectId,JSON.stringify(input.handoff),id)
         if (kind==='compliance-remedy') db.prepare('UPDATE tasks SET state_managed=0 WHERE id=?').run(id)
         auditAppend({ kind: 'task.derive', subject: id, payload: { origin: input.origin, caseId: input.caseId } })
         const task = this.get(id)
@@ -452,6 +457,7 @@ export function createTasksBoardService(db, deps = {}) {
     update(id, input) {
       const cur = this.get(id)
       if (!cur) return { notFound: true }
+      if (cur.origin?.kind==='nonlit-service') throw new TasksApiError('conflict','关联任务须从原项目核对条件及交接',409)
       db.prepare('UPDATE tasks SET title = ?, due = ?, case_id = ?, priority=?, updated_at = ? WHERE id = ?')
         .run(input.title, input.due, input.caseId, input.priority ?? cur.priority, Date.now(), id)
       return { task: this.get(id) }
@@ -461,6 +467,7 @@ export function createTasksBoardService(db, deps = {}) {
     setDue(id, due) {
       const cur = this.get(id)
       if (!cur) return { notFound: true }
+      if (cur.origin?.kind==='nonlit-service') throw new TasksApiError('conflict','关联任务须从原项目核对条件及交接',409)
       db.prepare('UPDATE tasks SET due = ?, updated_at = ? WHERE id = ?').run(due, Date.now(), id)
       return { task: this.get(id) }
     },
@@ -564,6 +571,73 @@ export function mountTasksFace(ctx, config, deps = {}) {
     },
   }), `juscite-butler: /api/juscite-butler${path}`)
 
+  async function projectHandoff(input,request) {
+    const {action,projectId,caseId}=input
+    const deny=(message,status=400)=>{throw new TasksApiError('project_task',message,status)}
+    if (![projectId,caseId].every(x=>typeof x==='string' && x.trim()) || !['list','import','revise','open'].includes(action))
+      deny('请选择案件、项目与动作')
+    const path='/v1/dsh/plugin-api/api/juscite-'
+    const authorize=async()=>{
+      const access=await providerRead(config,path+'cases/access/check',request,{caseId,resourceId:caseId,resourceType:'case',action:['list','open'].includes(action)?'view':'edit'})
+      if(access.status!==200 || !access.body?.allowed || access.body.caseId!==caseId) deny('没有项目权限',403)
+      const owner=await providerRead(config,path+'cases/nonlit/item?id='+encodeURIComponent(projectId),request)
+      if(owner.status!==200 || owner.body?.project?.id!==projectId || owner.body.project.case_id!==caseId) deny('项目与案件不匹配',403)
+      return owner.body
+    }
+    const source=await authorize()
+    const current=()=>db.prepare('SELECT * FROM tasks WHERE project_id=? AND case_id=? AND origin_kind=? ORDER BY created_at,id')
+      .all(projectId,caseId,'nonlit-service')
+    const document=async({docId,revision})=>{
+      if(!docId || !Number.isSafeInteger(revision) || revision<1) deny('请指定成果文书与版本')
+      const res=await providerRead(config,path+'docs/documents/get?'+new URLSearchParams({caseId,id:docId,revision}),request)
+      const doc=res.body?.document
+      if(res.status!==200 || doc?.id!==docId || doc.case_id!==caseId || doc.revision!==revision) deny('成果不可见或版本不匹配',409)
+      return {title:doc.title,content:doc.content,revision}
+    }
+    const row=current().find(r=>r.id===input.id)
+    if(action==='open'){
+      if(!row) deny('未找到关联任务',404)
+      const doc=await document(JSON.parse(row.handoff))
+      await authorize()
+      if(!current().some(r=>r.id===row.id && r.handoff===row.handoff)) deny('成果已变更，请刷新',409)
+      return {document:doc}
+    }
+    if(action==='import' || action==='revise'){
+      const service=source.services.find(s=>s.id===input.serviceId && s.project_id===projectId)
+      if(!service) deny('来源事项不存在',404)
+      if(action==='revise' && (!row || JSON.parse(row.handoff).serviceId!==service.id || input.expected!==row.updated_at)) deny('任务已变更，请刷新',409)
+      const meta={serviceId:service.id}
+      for(const k of ['assignee','cc','condition','blocker','next','contact','confirmVia','controls','docId','basis']){
+        meta[k]=String(input[k]??'').trim()
+        if(meta[k].length>500) deny('交接信息过长')
+      }
+      const due=input.due||null
+      if(due && (meta.condition || typeof due!=='string' || !validDate(due))) deny('条件期限不可换算为确定日期')
+      if(meta.docId){
+        meta.revision=input.revision
+        meta.docTitle=(await document(meta)).title
+        const fresh=await authorize()
+        if(!fresh.services.some(s=>s.id===service.id && s.revision===service.revision)) deny('事项已变更，请刷新',409)
+      }
+      request.signal.throwIfAborted()
+      if(action==='import'){
+        svc.derive({origin:{kind:'nonlit-service',id:JSON.stringify([caseId,projectId,service.id]),action:'follow'},title:service.title,caseId,projectId,due,handoff:meta})
+      }else{
+
+        const done=input.done===true
+        if(done && !meta.basis && !meta.docId && input.confirmed!==true) deny('完成需要依据、成果或人工确认')
+        if(row.status==='cancelled') deny('已取消的任务请先恢复',409)
+        const changed=db.prepare(`UPDATE tasks SET handoff=?,due=?,status=?,updated_at=? WHERE id=? AND updated_at=? AND status=?`)
+          .run(JSON.stringify(meta),due,done?'done':row.status,Math.max(Date.now(),row.updated_at+1),row.id,input.expected,row.status)
+        if(!changed.changes) deny('任务已变更，请刷新',409)
+        svc.audit('task.project',row.id,{projectId,caseId,done})
+      }
+    }
+    const tasks=current().map(r=>({...JSON.parse(r.handoff),id:r.id,title:r.title,status:r.status,due:r.due,expected:r.updated_at}))
+    const active=tasks.filter(t=>t.status!=='cancelled')
+    return {tasks,completed:active.filter(t=>t.status==='done').length,total:active.length}
+  }
+
   const readBody = async (request) => {
     if (request.method === 'GET' || request.method === 'HEAD') return undefined
     const text = await request.text()
@@ -578,6 +652,7 @@ export function mountTasksFace(ctx, config, deps = {}) {
   tasksRoute('/tasks', ['GET', 'HEAD', 'POST'], async (request) => {
     if (request.method === 'POST') {
       const b = await readBody(request)
+      if (b?.projectTask) return projectHandoff(b.projectTask,request)
       if (!b || typeof b !== 'object' || typeof b.title !== 'string' || !b.title.trim()) {
         throw new TasksApiError('validation_error', 'task needs a non-empty string title', 400)
       }

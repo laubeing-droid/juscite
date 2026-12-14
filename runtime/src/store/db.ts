@@ -20,6 +20,8 @@ export interface Store {
   close(): void;
   createThread(t: Omit<ThreadRecord, 'created_at' | 'updated_at'>): ThreadRecord;
   getThread(id: string): ThreadRecord | undefined;
+  listMarks(): unknown[];
+  markThread(id: string, input: any): {attention: ThreadRecord['attention']; marks: unknown[]};
   listThreads(limit?: number, sideParentId?: string): ThreadRecord[];
   updateThread(id: string, patch: Partial<Pick<ThreadRecord, 'title' | 'status' | 'mode' | 'workspace' | 'model' | 'case_id' | 'relation'>>): ThreadRecord | undefined;
   deleteThread(id: string): void;
@@ -92,6 +94,7 @@ export function toContractThread(t: ThreadRecord): ContractThread {
   return {
     id: t.id,
     title: t.title,
+    ...(t.attention ? {attention: t.attention} : {}),
     status: t.status,
     mode: t.mode,
     ...(t.workspace ? { workspace: t.workspace } : {}),
@@ -168,6 +171,15 @@ export function toContractTurn(t: TurnRecord, items: TurnItem[], guardrail?: 'si
 }
 
 const SCHEMA = `
+CREATE TABLE IF NOT EXISTS thread_marks (
+ thread_id TEXT PRIMARY KEY, marked INTEGER NOT NULL DEFAULT 0,
+ seen_result_turn_id TEXT NOT NULL DEFAULT '', read_revision INTEGER NOT NULL DEFAULT 0,
+ forced_unread INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, mark_id TEXT
+);
+CREATE TABLE IF NOT EXISTS thread_mark_labels (
+ id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, color TEXT NOT NULL, description TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_thread_label ON thread_marks(mark_id);
 CREATE TABLE IF NOT EXISTS threads (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL DEFAULT '新会话',
@@ -314,7 +326,22 @@ export function openStore(dataDir: string): Store {
   }
 
   const now = () => Date.now();
-  const rowToThread = (r: any): ThreadRecord => ({ ...r });
+  // 压缩记录可附在既有结果后。只有独立压缩和后台消息不产生新结果。
+  const projection = `SELECT t.*,m.marked,m.forced_unread,m.seen_result_turn_id,m.read_revision,
+    l.id mark_id,l.name mark_name,l.color mark_color,
+    (SELECT u.id FROM turns u WHERE u.thread_id=t.id AND u.status IN ('completed','failed')
+      AND NOT EXISTS (SELECT 1 FROM items i WHERE i.turn_id=u.id AND i.type='user_message'
+        AND json_valid(i.payload) AND json_extract(i.payload,'$.background')=1)
+      AND (NOT EXISTS (SELECT 1 FROM items i WHERE i.turn_id=u.id AND i.type='compaction')
+        OR EXISTS (SELECT 1 FROM items i WHERE i.turn_id=u.id AND i.type='user_message'))
+      ORDER BY u.updated_at DESC,u.rowid DESC LIMIT 1) result_id
+    FROM threads t LEFT JOIN thread_marks m ON m.thread_id=t.id LEFT JOIN thread_mark_labels l ON l.id=m.mark_id `;
+  const rowToThread = ({marked,forced_unread,seen_result_turn_id,read_revision,result_id,mark_id,mark_name,mark_color,...r}: any): ThreadRecord => ({
+    ...r, attention: {marked: !!marked, forcedUnread: !!forced_unread,
+      unread: !!forced_unread || (!!result_id && result_id !== seen_result_turn_id),
+      readRevision: read_revision ?? 0, resultTurnId: result_id ?? '',
+      ...(mark_id ? {markId:mark_id,markName:mark_name,markColor:mark_color} : {})}
+  });
   const rowToTurn = (r: any): TurnRecord => ({ ...r });
 
   const store: Store = {
@@ -351,13 +378,60 @@ export function openStore(dataDir: string): Store {
       return store.getThread(t.id)!;
     },
     getThread(id) {
-      const r = db.prepare('SELECT * FROM threads WHERE id = ?').get(id) as any;
+      const r = db.prepare(projection + 'WHERE t.id = ?').get(id) as any;
       return r ? rowToThread(r) : undefined;
+    },
+    listMarks() {
+      return db.prepare(`SELECT l.*, count(m.thread_id) AS count FROM thread_mark_labels l
+        LEFT JOIN thread_marks m ON m.mark_id=l.id GROUP BY l.id ORDER BY l.name`).all();
+    },
+    markThread(id, input) {
+      return db.transaction(() => {
+        const fail = (message: string): never => { throw {code:'invalid_request',message}; };
+        const state = store.getThread(id)?.attention;
+        if (!state) throw {code:'not_found',message:'会话不存在'};
+        if (!input || typeof input !== 'object' || Object.keys(input).length !== 1) fail('每次只提交一个标记动作');
+        const ts = now();
+        db.prepare('INSERT OR IGNORE INTO thread_marks(thread_id, updated_at) VALUES (?,?)').run(id,ts);
+        const assign = (marked: boolean, label: string|null) =>
+          db.prepare('UPDATE thread_marks SET marked=?,mark_id=?,updated_at=? WHERE thread_id=?').run(+marked,label,ts,id);
+        const {mark,read,clear,marked,forcedUnread} = input;
+        if (typeof marked === 'boolean') assign(marked, marked ? state.markId ?? null : null);
+        else if (typeof forcedUnread === 'boolean') {
+          db.prepare('UPDATE thread_marks SET forced_unread=?,read_revision=read_revision+1,updated_at=? WHERE thread_id=?').run(+forcedUnread,ts,id);
+        } else if (read || clear) {
+          const {resultTurnId,readRevision} = read || clear;
+          if (typeof resultTurnId !== 'string' || !Number.isSafeInteger(readRevision) || readRevision < 0) fail('需带结果及读取版本');
+          if (clear) assign(false,null);
+          if (resultTurnId === state.resultTurnId)
+            db.prepare(`UPDATE thread_marks SET seen_result_turn_id=?,forced_unread=0,read_revision=read_revision+1,
+              updated_at=? WHERE thread_id=? AND read_revision=?`).run(resultTurnId,ts,id,readRevision);
+        } else if (mark) {
+          const {action, id:key, color,description=''} = mark;
+          if (action !== 'create' && (typeof key !== 'string' || !db.prepare('SELECT 1 FROM thread_mark_labels WHERE id=?').get(key)))
+            fail('标记不存在，请刷新');
+          if (action === 'delete') {
+            db.prepare('UPDATE thread_marks SET marked=0,mark_id=NULL,updated_at=? WHERE mark_id=?').run(ts,key);
+            db.prepare('DELETE FROM thread_mark_labels WHERE id=?').run(key);
+          } else if (action === 'assign') assign(true,key);
+          else if (action === 'create' || action === 'update') {
+            const name = typeof mark.name === 'string' ? mark.name.trim() : '';
+            if (!name || [...name].length>20 || typeof description !== 'string' || [...description].length>200 ||
+                typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) fail('名称限20字、说明限200字，颜色须为 #RRGGBB');
+            const labelId = action === 'create' ? crypto.randomUUID() : key;
+            if (db.prepare('SELECT 1 FROM thread_mark_labels WHERE name=? AND id<>?').get(name,labelId)) fail('标记重名');
+            db.prepare(`INSERT INTO thread_mark_labels VALUES (?,?,?,?) ON CONFLICT(id)
+              DO UPDATE SET name=excluded.name,color=excluded.color,description=excluded.description`).run(labelId,name,color,description);
+            if (action === 'create') assign(true,labelId);
+          } else fail('未知标记动作');
+        } else fail('未知标记请求');
+        return {attention: store.getThread(id)!.attention, marks:store.listMarks()};
+      }).immediate();
     },
     listThreads(limit = 100, sideParentId) {
       const rows = sideParentId
-        ? db.prepare("SELECT * FROM threads WHERE relation = 'side' AND parent_thread_id = ? ORDER BY updated_at DESC LIMIT ?").all(sideParentId, limit)
-        : db.prepare('SELECT * FROM threads ORDER BY updated_at DESC LIMIT ?').all(limit);
+        ? db.prepare(projection + "WHERE relation = 'side' AND parent_thread_id = ? ORDER BY t.updated_at DESC LIMIT ?").all(sideParentId, limit)
+        : db.prepare(projection + 'ORDER BY t.updated_at DESC LIMIT ?').all(limit);
       return rows.map(rowToThread);
     },
     updateThread(id, patch) {
@@ -370,10 +444,13 @@ export function openStore(dataDir: string): Store {
       return store.getThread(id);
     },
     deleteThread(id) {
+      db.transaction(() => {
+      db.prepare('DELETE FROM thread_marks WHERE thread_id = ?').run(id);
       db.prepare('DELETE FROM events WHERE thread_id = ?').run(id);
       db.prepare('DELETE FROM items WHERE thread_id = ?').run(id);
       db.prepare('DELETE FROM turns WHERE thread_id = ?').run(id);
       db.prepare('DELETE FROM threads WHERE id = ?').run(id);
+      }).immediate();
     },
     updateThreadGoal(id, goalJson) {
       db.prepare('UPDATE threads SET goal = ?, updated_at = ? WHERE id = ?').run(goalJson, now(), id);
@@ -383,7 +460,7 @@ export function openStore(dataDir: string): Store {
     },
     findThreadBySession(sessionId) {
       const r = db
-        .prepare('SELECT * FROM threads WHERE opencode_session = ? ORDER BY updated_at DESC LIMIT 1')
+        .prepare(projection + 'WHERE opencode_session = ? ORDER BY t.updated_at DESC LIMIT 1')
         .get(sessionId) as any;
       return r ? rowToThread(r) : undefined;
     },

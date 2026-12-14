@@ -959,6 +959,12 @@ export function createHttpServer(ctx: RuntimeContext): Server {
     throw new RuntimeApiError('not_found', `no dsh plugin route ${suffix}`, 404);
   });
 
+  router.post('/v1/threads/:id/marks', (_req, m, body: any) => {
+    const result = effectiveCtx.store.markThread(m.params.id!,body);
+    effectiveCtx.bus.emit(m.params.id!, 'thread_updated', {attentionChanged:true});
+    return result;
+  });
+
   return createServer((req, res) => {
     const id = req.headers['x-request-id'];
     res.setHeader('x-request-id', typeof id === 'string' && /^[A-Za-z0-9_.-]{8,80}$/.test(id) ? id : randomUUID());
@@ -1256,7 +1262,7 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     // A3+K1 (ROADMAP B7): the SAME face function as the detail endpoint -
     // a catalog-member row reports its member, a legacy/pre-pin row clamps to
     // the primary (BH-15/FIX-15: 两面一致 invariant, upgraded to the catalog)
-    return { threads: store.listThreads(Number.isFinite(limit) ? limit : 100, m.query.get('sideParentId') || undefined).map((t) => ({ ...toContractThread(t), model: threadModelFace(t.model, ctx.modelCatalog!) })) };
+    return { ...(m.query.get('marks') === '1' ? {marks:store.listMarks()} : {}), threads: store.listThreads(Number.isFinite(limit) ? limit : 100, m.query.get('sideParentId') || undefined).map((t) => ({ ...toContractThread(t), model: threadModelFace(t.model, ctx.modelCatalog!) })) };
   });
 
   router.post('/v1/threads', (_req, _m, body: any) => {

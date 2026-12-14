@@ -109,6 +109,7 @@ export type UserInputAnswer = {
 }
 
 export type NormalizedThread = {
+  attention?: { marked: boolean; unread: boolean; forcedUnread: boolean; resultTurnId: string; readRevision: number; markId?: string; markName?: string; markColor?: string }
   id: string
   title: string
   updatedAt: string
