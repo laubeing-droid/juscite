@@ -29647,7 +29647,7 @@ function RequestDetails({ row: row8, send: send2, openMail }) {
   const [selected2, choose] = (0, import_react.useState)([]);
   const [mail, setMail] = (0, import_react.useState)({ accountId: "", to: r.requester });
   const [draftKey] = (0, import_react.useState)(key);
-  const [confirmed, confirm] = (0, import_react.useState)(false);
+  const [confirmed, confirm2] = (0, import_react.useState)(false);
   const command2 = (action, fields = {}) => send2("commands", { id: r.id, expectedVersion: r.revision, action, commandKey: key(), ...fields });
   const reply = { id: r.id, expectedVersion: r.revision, commandKey: draftKey, confirm: confirmed, ...mail, originals: selected2 };
   return (0, import_react.createElement)(
@@ -29680,7 +29680,7 @@ function RequestDetails({ row: row8, send: send2, openMail }) {
     row8.handoffs.map((v) => (0, import_react.createElement)("p", { key: v.original }, "\u6587\u4E66\u56DE\u6267 " + (v.document || "\u5F85\u6838") + " r" + v.revision)),
     (0, import_react.createElement)("h4", null, "\u5916\u90E8\u56DE\u590D\uFF08\u90AE\u4EF6\u8349\u7A3F\uFF0C\u987B\u5728\u90AE\u4EF6\u9875\u518D\u6B21\u786E\u8BA4\u53D1\u9001\uFF09"),
     line(...[["accountId", "\u53D1\u4EF6\u8D26\u53F7 ID"], ["to", "\u6536\u4EF6\u4EBA"]].map(([name2, label]) => (0, import_react.createElement)("label", { key: name2 }, label, (0, import_react.createElement)("input", { value: mail[name2], onChange: (e) => setMail({ ...mail, [name2]: e.target.value }) })))),
-    (0, import_react.createElement)("label", null, (0, import_react.createElement)("input", { type: "checkbox", checked: confirmed, onChange: (e) => confirm(e.target.checked) }), "\u5DF2\u6838\u5BF9\u6536\u4EF6\u4EBA\u548C\u52FE\u9009\u539F\u4EF6\uFF0C\u5141\u8BB8\u521B\u5EFA\u8349\u7A3F"),
+    (0, import_react.createElement)("label", null, (0, import_react.createElement)("input", { type: "checkbox", checked: confirmed, onChange: (e) => confirm2(e.target.checked) }), "\u5DF2\u6838\u5BF9\u6536\u4EF6\u4EBA\u548C\u52FE\u9009\u539F\u4EF6\uFF0C\u5141\u8BB8\u521B\u5EFA\u8349\u7A3F"),
     form(
       (q) => send2("reply", { ...reply, text: q.text, documents: q.doc ? [{ id: q.doc, revision: Number(q.rev), selected: true }] : [] }),
       line(field("doc", "\u9644\u6307\u5B9A\u6587\u4E66 ID"), field("rev", "\u6587\u4E66\u7248\u672C", "number")),
@@ -29826,7 +29826,7 @@ function Panel({ state, run }) {
   const [selected2, choose] = (0, import_react2.useState)(""), [batchId, batch] = (0, import_react2.useState)("");
   const [name2, title] = (0, import_react2.useState)(""), [pages, range] = (0, import_react2.useState)(""), [editing, edit] = (0, import_react2.useState)(null);
   const [picked, pick] = (0, import_react2.useState)([]), [mergeName, rename] = (0, import_react2.useState)("");
-  const [signed, confirm] = (0, import_react2.useState)(false), [busy, lock] = (0, import_react2.useState)(false), [task2, pending] = (0, import_react2.useState)(null);
+  const [signed, confirm2] = (0, import_react2.useState)(false), [busy, lock] = (0, import_react2.useState)(false), [task2, pending] = (0, import_react2.useState)(null);
   const [message, report] = (0, import_react2.useState)(""), [retry, failed] = (0, import_react2.useState)(null), [historic, open] = (0, import_react2.useState)(null);
   const { items, batches, segments } = state;
   const item = items.find((r) => r.id === selected2) ?? items[0];
@@ -29846,7 +29846,7 @@ function Panel({ state, run }) {
     report("");
     failed(null);
     open(null);
-    confirm(false);
+    confirm2(false);
     try {
       await fn();
     } catch (e) {
@@ -29882,7 +29882,7 @@ function Panel({ state, run }) {
         report("\u5DF2\u767B\u8BB0 " + result.derived.map((row8) => row8.name + "\uFF08" + row8.pageCount + " \u9875\uFF09").join("\u3001") + "\u3002\u9009\u62E9\u65B0\u8BC1\u636E\u53EF\u67E5\u770B\u6765\u6E90\u3002");
         reset();
         pick([]);
-        confirm(false);
+        confirm2(false);
         rename("");
       } catch (error) {
         failed({ op, body });
@@ -29931,7 +29931,7 @@ function Panel({ state, run }) {
           "label",
           null,
           h2("input", { type: "checkbox", checked: picked.includes(s.id), onChange: (e) => {
-            confirm(false);
+            confirm2(false);
             failed(null);
             pick(e.target.checked ? [...picked, s.id] : picked.filter((id2) => id2 !== s.id));
           } }),
@@ -29972,7 +29972,7 @@ function Panel({ state, run }) {
         { key: s.id },
         items.find((r) => r.id === s.evidenceId)?.name + " / " + s.name + " \xB7 " + textOf(s),
         button9("\u53D6\u6D88\u9009\u62E9", () => {
-          confirm(false);
+          confirm2(false);
           failed(null);
           pick(picked.filter((id2) => id2 !== s.id));
         })
@@ -29980,7 +29980,7 @@ function Panel({ state, run }) {
       h2("label", null, "\u66FF\u6362\u76EE\u5F55 ", h2(
         "select",
         { value: current?.id || "", onChange: (e) => {
-          confirm(false);
+          confirm2(false);
           failed(null);
           batch(e.target.value);
         } },
@@ -29991,7 +29991,7 @@ function Panel({ state, run }) {
         failed(null);
         rename(e.target.value);
       } })),
-      h2("p", null, h2("label", null, h2("input", { type: "checkbox", checked: signed, onChange: (e) => confirm(e.target.checked) }), "\u5982\u542B\u7B7E\u540D\uFF0C\u6211\u786E\u8BA4\u6D3E\u751F\u4EF6\u4E0D\u80FD\u6CBF\u7528\u539F\u7B7E\u540D\u6548\u529B")),
+      h2("p", null, h2("label", null, h2("input", { type: "checkbox", checked: signed, onChange: (e) => confirm2(e.target.checked) }), "\u5982\u542B\u7B7E\u540D\uFF0C\u6211\u786E\u8BA4\u6D3E\u751F\u4EF6\u4E0D\u80FD\u6CBF\u7528\u539F\u7B7E\u540D\u6548\u529B")),
       button9("\u62C6\u5206\u4E3A\u591A\u4EFD\u8BC1\u636E", () => publish("split-confirm"), !inBatch || ordered.length < 2 || ordered.some((s) => s.evidenceId !== ordered[0].evidenceId)),
       button9("\u6309\u987A\u5E8F\u5408\u5E76\u4E3A\u4E00\u4EFD\u8BC1\u636E", () => publish("merge"), !inBatch || ordered.length < 2 || !mergeName.trim())
     ),
@@ -31397,7 +31397,7 @@ var button5 = (text, onClick, disabled = false) => h8("button", { type: "button"
 function MaterialVolume({ api: api2, caseId }) {
   const [items, setItems] = useState8([]), [order, sort] = useState8([]), [prior, list] = useState8([]);
   const [out, show2] = useState8(), [view, setView] = useState8(), [status, update] = useState8(""), [job, active] = useState8("");
-  const [title, name2] = useState8("\u6750\u6599\u5408\u5377"), [allow, confirm] = useState8(false), password = useRef7(), request = useRef7("");
+  const [title, name2] = useState8("\u6750\u6599\u5408\u5377"), [allow, confirm2] = useState8(false), password = useRef7(), request = useRef7("");
   const send2 = (action, more) => api2("/materials/volume", { action, caseId, ...more });
   const act = async (fn) => {
     try {
@@ -31470,7 +31470,7 @@ function MaterialVolume({ api: api2, caseId }) {
       items.map((row8) => h8("p", { key: row8.id }, h8("label", null, h8("input", { type: "checkbox", checked: order.includes(row8), onChange: (e) => sort(e.target.checked ? [...order, row8] : order.filter((r) => r !== row8)) }), row8.name))),
       h8("ol", null, order.map((row8, i) => h8("li", { key: row8.id }, row8.name, button5("\u4E0A\u79FB", () => move(i, -1), !i), button5("\u4E0B\u79FB", () => move(i, 1), i === order.length - 1)))),
       h8("label", null, "\u52A0\u5BC6\u4EF6\u53E3\u4EE4", h8("input", { type: "password", autoComplete: "new-password", ref: password })),
-      h8("label", null, h8("input", { type: "checkbox", checked: allow, onChange: (e) => confirm(e.target.checked) }), "\u786E\u8BA4\u5DF2\u7B7E\u540D\u526F\u672C\u53EF\u80FD\u5931\u6548"),
+      h8("label", null, h8("input", { type: "checkbox", checked: allow, onChange: (e) => confirm2(e.target.checked) }), "\u786E\u8BA4\u5DF2\u7B7E\u540D\u526F\u672C\u53EF\u80FD\u5931\u6548"),
       button5("\u6309\u9009\u62E9\u987A\u5E8F\u5408\u5377", () => act(() => build(order)), !order.length),
       prior.map((v) => h8("p", { key: v.id }, button5(v.title + " \xB7 " + new Date(v.created).toLocaleString(), () => act(async () => {
         show2(await send2("read", { id: v.id }));
@@ -31505,7 +31505,7 @@ function EvidencePanel({ caseId, api: api2, button: button9, control: control2 }
   const [rows, setRows] = (0, import_react9.useState)([]), [materials, setMaterials] = (0, import_react9.useState)([]), [index, select3] = (0, import_react9.useState)(0);
   const [material, choose] = (0, import_react9.useState)(""), [note, writeNote] = (0, import_react9.useState)(""), [purpose, writePurpose] = (0, import_react9.useState)("");
   const [task2, track] = (0, import_react9.useState)(null), [error, report] = (0, import_react9.useState)(""), [busy, lock] = (0, import_react9.useState)(false);
-  const [confirmSignature, confirm] = (0, import_react9.useState)(false), password = (0, import_react9.useRef)(null), [order, sort] = (0, import_react9.useState)([]);
+  const [confirmSignature, confirm2] = (0, import_react9.useState)(false), password = (0, import_react9.useRef)(null), [order, sort] = (0, import_react9.useState)([]);
   const row8 = rows[index], items = row8?.items || [], selected2 = materials.find((m) => m.id === material);
   const active = task2 && ["processing", "pending"].includes(task2.status);
   const act = async (fn) => {
@@ -31529,7 +31529,7 @@ function EvidencePanel({ caseId, api: api2, button: button9, control: control2 }
   (0, import_react9.useEffect)(() => {
     sort(items.map((i) => i.id));
     track(row8?.latest || null);
-    confirm(false);
+    confirm2(false);
     if (password.current) password.current.value = "";
   }, [row8]);
   (0, import_react9.useEffect)(() => {
@@ -31573,7 +31573,7 @@ function EvidencePanel({ caseId, api: api2, button: button9, control: control2 }
   });
   const run = (action) => act(async () => {
     const { task: task3 } = await api2("/volumes/supplement", { caseId, ...target(), action, ids: order, confirmSignature, passwords: secrets() });
-    confirm(false);
+    confirm2(false);
     track(task3);
   });
   const download3 = () => act(async () => {
@@ -31632,7 +31632,7 @@ function EvidencePanel({ caseId, api: api2, button: button9, control: control2 }
         "div",
         { style: section },
         h9("input", { ref: password, type: "password", autoComplete: "off", style: control2, placeholder: "\u672C\u6B21\u5BC6\u7801\uFF08\u5982\u9700\uFF09", "aria-label": "\u672C\u6B21\u5BC6\u7801" }),
-        h9("label", null, h9("input", { type: "checkbox", checked: confirmSignature, onChange: (e) => confirm(e.target.checked) }), "\u5DF2\u77E5\u5408\u5377\u65E0\u6CD5\u8BC1\u660E\u539F\u7B7E\u540D\u6709\u6548")
+        h9("label", null, h9("input", { type: "checkbox", checked: confirmSignature, onChange: (e) => confirm2(e.target.checked) }), "\u5DF2\u77E5\u5408\u5377\u65E0\u6CD5\u8BC1\u660E\u539F\u7B7E\u540D\u6709\u6548")
       ),
       h9("p", null, "\u4E0A\u4E0B\u79FB\u52A8\u8C03\u6574\u51FA\u5377\u987A\u5E8F\u3002\u4FDD\u5B58\u987A\u5E8F\u540E\uFF0C\u6E05\u5355\u4E0E\u540E\u7EED\u6E05\u5355\u4F1A\u8FDE\u7EED\u91CD\u7F16\u53F7\u3002"),
       order.map((id2, i) => {
@@ -70296,7 +70296,7 @@ function initVim(CM) {
       var argString = params.argString;
       var tokens = argString ? splitBySeparator(argString, argString[0]) : [];
       var regexPart = "", replacePart = "", trailing, flagsPart, count2;
-      var confirm = false;
+      var confirm2 = false;
       var global = false;
       if (tokens && tokens.length) {
         regexPart = tokens[0];
@@ -70324,7 +70324,7 @@ function initVim(CM) {
         count2 = parseInt(trailing[1]);
         if (flagsPart) {
           if (flagsPart.indexOf("c") != -1) {
-            confirm = true;
+            confirm2 = true;
           }
           if (flagsPart.indexOf("g") != -1) {
             global = true;
@@ -70368,7 +70368,7 @@ function initVim(CM) {
       }
       var startPos = clipCursorToContent(cm, new Pos2(lineStart, 0));
       var cursor2 = cm.getSearchCursor(query2, startPos);
-      doReplace(cm, confirm, global, lineStart, lineEnd2, cursor2, query2, replacePart, params.callback);
+      doReplace(cm, confirm2, global, lineStart, lineEnd2, cursor2, query2, replacePart, params.callback);
     },
     /** @arg {CodeMirrorV} cm @arg {ExParams} params*/
     startinsert: function(cm, params) {
@@ -70494,7 +70494,7 @@ function initVim(CM) {
   vimApi.defineEx("version", "ve", (cm) => {
     showConfirm(cm, "Codemirror-vim version: <DEV>");
   });
-  function doReplace(cm, confirm, global, lineStart, lineEnd2, searchCursor, query2, replaceWith, callback) {
+  function doReplace(cm, confirm2, global, lineStart, lineEnd2, searchCursor, query2, replaceWith, callback) {
     cm.state.vim.exMode = true;
     var done = false;
     var matches = 0;
@@ -70613,7 +70613,7 @@ function initVim(CM) {
       showConfirm(cm, "No matches for " + query2 + (getOption("pcre") ? " (set nopcre to use vim regexps)" : ""));
       return;
     }
-    if (!confirm) {
+    if (!confirm2) {
       replaceAll2();
       if (callback) {
         callback();
@@ -74588,11 +74588,11 @@ function ContractTablesPanel() {
     const rows = current.rows.map((row8, rowIndex) => rowIndex === index ? { ...row8, cells: row8.cells.map((cell, cellIndex) => cellIndex === column ? value : cell) } : row8);
     setEdits({ ...edits, [kind]: { ...current, rows } });
   };
-  const save = (kind, confirm = false) => run(async () => {
-    if (confirm && !window.confirm("\u786E\u8BA4\u5DF2\u4EBA\u5DE5\u6838\u5BF9\u8BE5\u5B50\u8868\u53CA\u5176\u539F\u6587\u7248\u672C\uFF1F")) return;
+  const save = (kind, confirm2 = false) => run(async () => {
+    if (confirm2 && !window.confirm("\u786E\u8BA4\u5DF2\u4EBA\u5DE5\u6838\u5BF9\u8BE5\u5B50\u8868\u53CA\u5176\u539F\u6587\u7248\u672C\uFF1F")) return;
     const existing = tables[kind], pending = edits[kind];
-    const input2 = { contractId: contract.id, expectedRevision: existing.revision, confirm };
-    if (!confirm) Object.assign(input2, {
+    const input2 = { contractId: contract.id, expectedRevision: existing.revision, confirm: confirm2 };
+    if (!confirm2) Object.assign(input2, {
       rows: pending?.rows || existing.rows,
       sources: pending?.sources || existing.sources,
       zone,
@@ -74605,7 +74605,7 @@ function ContractTablesPanel() {
       delete next[kind];
       return next;
     });
-    setNotice(labels2[kind] + (confirm ? "\u5DF2\u786E\u8BA4\u3002" : "\u8349\u7A3F\u5DF2\u4FDD\u5B58\u3002"));
+    setNotice(labels2[kind] + (confirm2 ? "\u5DF2\u786E\u8BA4\u3002" : "\u8349\u7A3F\u5DF2\u4FDD\u5B58\u3002"));
   });
   const download3 = (kind) => run(async () => {
     const result = await api("/contracts/export", { contractId: contract.id, kind, expectedRevision: tables[kind].revision });
@@ -76308,6 +76308,227 @@ function CaseThreads({ caseId, activeThreadId, onSelectThread }) {
     ))
   );
 }
+function OutputLifecyclePanel({ caseId, task: task2, onRun, busy, openTask }) {
+  const [data2, set] = useState18(null), [note, write] = useState18(""), [message, tell] = useState18("");
+  const [fid, setFid] = useState18(""), [page3, setPage] = useState18("1"), [origin, source] = useState18("manual");
+  const version = useRef15(0);
+  const names2 = { candidate: "\u5F85\u91C7\u7EB3", kept: "\u5DF2\u91C7\u7EB3", saved: "\u5DF2\u4FDD\u5B58", discarded: "\u5DF2\u4E22\u5F03", withdrawn: "\u5DF2\u6536\u56DE", regenerating: "\u91CD\u65B0\u751F\u6210\u4E2D", failed: "\u5931\u8D25", cancelled: "\u5DF2\u53D6\u6D88" };
+  const [draft, edit] = useState18(null);
+  const selected2 = data2?.output;
+  async function refresh(id2) {
+    const current = ++version.current;
+    const result = await api("/analysis/latest?" + new URLSearchParams({ caseId, ...id2 ? { id: id2 } : {} }));
+    if (current === version.current) {
+      set(result);
+      edit(null);
+    }
+  }
+  useEffect15(() => {
+    set(null);
+    refresh(task2?.outputId).catch((e) => tell(e.message));
+    return () => {
+      version.current++;
+    };
+  }, [caseId, task2?.outputId, task2?.status]);
+  async function update(action, details) {
+    try {
+      const body = { caseId, id: selected2?.id, base_revision: selected2?.revision, ...details };
+      const result = await api("/analysis/" + action, body);
+      if (action === "export") {
+        downloadContractFile({ base64: result.contentBase64, filename: "\u6267\u884C\u7814\u5224-r" + result.revision + "." + details.format, contentType: "application/octet-stream" });
+        return;
+      }
+      await refresh(result.output.id);
+      if (result.task) await openTask(result.task.taskId);
+      if (action === "append") write("");
+      tell("\u5DF2\u8BB0\u5F55");
+    } catch (e) {
+      tell(e.message);
+    }
+  }
+  const button9 = (text, click, disabled = false) => h18("button", { type: "button", key: text, onClick: click, disabled }, text);
+  const ended = ["withdrawn", "discarded"].includes(selected2?.status);
+  return h18(
+    "section",
+    { "aria-label": "\u7814\u5224\u4EA7\u7269" },
+    h18("h4", null, "\u7814\u5224\u4EA7\u7269\u4E0E\u6D3B\u52A8"),
+    selected2 && h18(
+      React16.Fragment,
+      null,
+      h18("p", null, names2[selected2.status] + " \xB7 \u4E3B\u6863 r" + selected2.sourceRevision + " \xB7 \u8BC4\u5206 " + (selected2.rating ?? "\u672A\u8BC4")),
+      data2.related.length > 1 && h18("label", null, "\u540C\u4E00\u6D88\u606F\u7684\u4EA7\u7269 ", h18(
+        "select",
+        { value: selected2.id, onChange: (e) => refresh(e.target.value).catch((e2) => tell(e2.message)) },
+        data2.related.map((r, i) => h18("option", { value: r.id, key: r.id }, "#" + (data2.related.length - i) + " " + names2[r.status]))
+      )),
+      !ended && (draft === null ? button9("\u7F16\u8F91\u6B63\u6587", () => edit(data2.content)) : h18(
+        "div",
+        null,
+        h18("textarea", { "aria-label": "\u4FEE\u8BA2\u7814\u5224\u6B63\u6587", rows: 10, style: { width: "100%" }, value: draft, onChange: (e) => edit(e.target.value) }),
+        button9("\u4FDD\u5B58\u4FEE\u8BA2", () => update("append", { origin: "manual", text: draft, replace: true }), !draft.trim()),
+        button9("\u653E\u5F03\u4FEE\u8BA2", () => edit(null))
+      )),
+      h18("details", { open: true }, h18("summary", null, "\u5DF2\u56FA\u5B9A\u7684\u6B63\u6587"), h18("pre", { style: { whiteSpace: "pre-wrap", maxHeight: 320, overflow: "auto" } }, data2.content)),
+      ["kept", "saved", "discarded", "withdrawn"].filter((to) => ({ candidate: ["kept", "discarded"], kept: ["saved", "discarded"], saved: ["withdrawn"] })[selected2.status]?.includes(to)).map((to) => button9({ kept: "\u91C7\u7EB3", saved: "\u4FDD\u5B58", discarded: "\u4E22\u5F03", withdrawn: "\u6536\u56DE" }[to], () => update("transition", { status: to }), busy)),
+      selected2.status === "saved" && ["md", "docx", "pdf"].map((format) => button9("\u5BFC\u51FA " + format.toUpperCase(), () => update("export", { format }))),
+      !ended && selected2.id === task2?.outputId && button9("\u91CD\u65B0\u751F\u6210", () => onRun(selected2), busy),
+      !ended && h18("label", null, " \u8BC4\u5206 ", h18(
+        "select",
+        { value: selected2.rating ?? "", onChange: (e) => update("transition", { rating: Number(e.target.value) }), disabled: busy },
+        h18("option", { value: "", disabled: true }, "\u672A\u8BC4"),
+        [1, 2, 3, 4, 5].map((n) => h18("option", { value: n, key: n }, n))
+      )),
+      h18(
+        "details",
+        null,
+        h18("summary", null, "\u6765\u6E90\u4E0E\u6D3B\u52A8"),
+        selected2.refs.map((r, i) => h18("p", { key: i }, (r.docId || r.fid) + " \xB7 \u7B2C " + r.page + " \u9875 \xB7 " + (r.verification === "invalid" ? "\u65E0\u6548" : "\u5F85\u6838"))),
+        data2.activities.map((a) => h18(
+          "p",
+          { key: a.revision },
+          new Date(a.createdAt).toLocaleString() + " \xB7 " + a.actor + " \xB7 " + a.action + " \xB7 r" + a.sourceRevision,
+          " ",
+          a.sourceRevision !== selected2.sourceRevision && !ended && button9("\u6062\u590D\u4E3A\u65B0\u7248\u672C", () => update("revert", { docId: selected2.docId, outputType: selected2.outputType, version: a.revision }), busy)
+        ))
+      )
+    ),
+    h18(
+      "div",
+      null,
+      h18("label", null, "\u6DFB\u52A0\u539F\u6587 ", h18(
+        "select",
+        { value: origin, onChange: (e) => source(e.target.value) },
+        h18("option", { value: "manual" }, "\u4EBA\u5DE5\u8BB0\u5F55"),
+        h18("option", { value: "selection" }, "\u9009\u6587"),
+        h18("option", { value: "ocr" }, "\u533A\u57DF OCR")
+      )),
+      origin !== "manual" && h18(
+        React16.Fragment,
+        null,
+        h18("input", { "aria-label": "\u539F\u4EF6\u7F16\u53F7", value: fid, placeholder: "\u539F\u4EF6\u7F16\u53F7", onChange: (e) => setFid(e.target.value) }),
+        h18("input", { "aria-label": "\u539F\u4EF6\u9875\u7801", type: "number", min: 1, value: page3, onChange: (e) => setPage(e.target.value) })
+      ),
+      h18("textarea", { "aria-label": "\u7814\u5224\u8865\u8BB0", value: note, onChange: (e) => write(e.target.value), placeholder: "\u4EC5\u8BB0\u5F55\u539F\u8BDD\uFF0C\u4E0D\u81EA\u52A8\u8BA4\u5B9A\u4E3A\u5DF2\u6838\u4E8B\u5B9E" }),
+      !ended && selected2 && button9("\u8FFD\u52A0\u8BB0\u5F55", () => update("append", { text: note, origin, ...origin === "manual" ? {} : { fid, page: Number(page3) } }), !note.trim()),
+      button9("\u65B0\u5EFA\u72EC\u7ACB\u8BB0\u5F55", () => update("append", { id: void 0, messageId: crypto.randomUUID(), text: note, origin, ...origin === "manual" ? {} : { fid, page: Number(page3) } }), !note.trim())
+    ),
+    message && h18("p", { role: "status" }, message)
+  );
+}
+function ExecutionInvestigationPanel({ caseId }) {
+  const [task2, set] = useState18(null), [reasons, warn] = useState18([]), [docs, list] = useState18([]), [ids, select3] = useState18([]);
+  const [party, subject] = useState18(""), [stance, role] = useState18("\u7533\u8BF7\u6267\u884C\u4EBA"), [notice2, tell] = useState18("");
+  const [busy, lock] = useState18(false), [raw, preview] = useState18(""), [model, enable] = useState18(false);
+  const [history2, remember] = useState18([]);
+  const generation = useRef15(0);
+  const status = async (id2, docId) => api("/execution-investigation/status?" + new URLSearchParams({ caseId, ...id2 ? { taskId: id2 } : {}, ...docId ? { docId } : {} }));
+  async function refresh(id2) {
+    const t2 = ++generation.current;
+    const info = await status(id2);
+    if (generation.current === t2) {
+      set(info.task);
+      warn(info.reasons);
+      remember(info.history);
+      preview("");
+    }
+  }
+  useEffect15(() => {
+    let active = true;
+    refresh().catch((e) => tell(e.message));
+    const path = "/v1/dsh/plugin-api/api/juscite-docs/documents?" + new URLSearchParams({ caseId, limit: 200 });
+    (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(path, "GET").then((res) => {
+      if (!res.ok) throw Error("\u65E0\u6CD5\u8BFB\u53D6\u672C\u6848\u6750\u6599");
+      if (active) list(JSON.parse(res.body).documents);
+    }).catch((e) => {
+      if (active) tell(e.message);
+    });
+    return () => {
+      active = false;
+      generation.current++;
+    };
+  }, [caseId]);
+  async function act(action, params = {}) {
+    lock(true);
+    tell("");
+    preview("");
+    try {
+      const path = action === "regenerate" ? "/analysis/regenerate" : "/execution-investigation/" + action;
+      const result = await api(path, { caseId, taskId: task2?.taskId, base_revision: task2?.revision, ...params });
+      await refresh(result.task.taskId);
+    } catch (e) {
+      tell(e.message);
+      await refresh(task2?.taskId).catch((failure) => tell(failure.message));
+    } finally {
+      lock(false);
+    }
+  }
+  function run(previous) {
+    if (!confirm(model ? "\u786E\u8BA4\u5C06\u5DF2\u9009\u54CD\u5E94\u4E2D\u7684\u4E8B\u5B9E\u539F\u6587\u4EA4\u7ED9\u5F53\u524D\u6A21\u578B\u7814\u5224\uFF1F" : "\u786E\u8BA4\u672C\u6B21\u5F15\u7528\u8303\u56F4\u5E76\u6574\u7406\u4E3A\u672C\u5730\u8349\u7A3F\uFF1F")) return;
+    act(previous ? "regenerate" : "report", {
+      confirmed: true,
+      useModel: model,
+      outboundApproved: model,
+      ...previous ? { id: previous.id, outputRevision: previous.revision } : {}
+    });
+  }
+  const button9 = (label, handler, disabled = busy) => h18("button", { type: "button", onClick: handler, disabled }, label);
+  return h18(
+    "details",
+    null,
+    h18("summary", null, "\u6267\u884C\u8C03\u67E5\u4E0E\u7814\u5224"),
+    h18("p", null, "\u9009\u62E9\u672C\u6848\u5DF2\u4FDD\u5B58\u7684\u539F\u59CB\u54CD\u5E94\u3002\u7F3A\u5C11\u4EFB\u4E00\u9636\u6BB5\u65F6\u53EA\u751F\u6210\u9636\u6BB5\u62A5\u544A\u3002"),
+    h18("label", null, "\u88AB\u6267\u884C\u4EBA ", h18("input", { value: party, onChange: (e) => subject(e.target.value) })),
+    h18("label", null, " \u6267\u884C\u7ACB\u573A ", h18("select", { value: stance, onChange: (e) => role(e.target.value) }, ["\u7533\u8BF7\u6267\u884C\u4EBA", "\u88AB\u6267\u884C\u4EBA", "\u6848\u5916\u4EBA"].map((x) => h18("option", { key: x }, x)))),
+    h18("details", null, h18("summary", null, "\u54CD\u5E94\u683C\u5F0F\u793A\u4F8B"), h18("pre", { style: { whiteSpace: "pre-wrap" } }, JSON.stringify({
+      stage: "P1",
+      party,
+      stance,
+      endpoint: "\u5DF2\u6838\u67E5\u7684\u67E5\u8BE2\u540D\u79F0",
+      from: "2026-01-01",
+      to: "2026-01-31",
+      page: 1,
+      totalPages: 1,
+      records: [{ subject: party, text: "\u539F\u54CD\u5E94\u8BB0\u5F55" }]
+    }, null, 2))),
+    h18("div", { style: { maxHeight: 155, overflow: "auto" } }, docs.map((d) => h18(
+      "label",
+      { key: d.id, style: { display: "block" } },
+      h18("input", { type: "checkbox", checked: ids.includes(d.id), onChange: (e) => select3(e.target.checked ? [...ids, d.id] : ids.filter((id2) => id2 !== d.id)) }),
+      d.title + " \xB7 r" + d.revision
+    ))),
+    button9("\u5EFA\u7ACB\u8C03\u67E5", () => act("start", { taskId: void 0, party, stance, sources: ids }), busy || !party.trim() || !ids.length),
+    history2.length > 0 && h18("label", null, "\u8C03\u67E5\u5386\u53F2 ", h18(
+      "select",
+      { value: task2?.taskId || "", disabled: busy, onChange: (e) => refresh(e.target.value).catch((e2) => tell(e2.message)) },
+      history2.map((r) => h18("option", { value: r.id, key: r.id }, new Date(r.updatedAt).toLocaleString() + " \xB7 " + r.id.slice(0, 8)))
+    )),
+    task2 && h18(
+      "section",
+      { "aria-label": "\u8C03\u67E5\u8FDB\u5EA6" },
+      h18("h4", null, task2.party + " \xB7 " + task2.stance + " \xB7 " + { paused: "\u6682\u505C", ready: "\u5DF2\u6574\u7406", completed: task2.complete ? "\u5168\u62A5\u544A\u5F85\u6838" : "\u9636\u6BB5\u62A5\u544A\u5F85\u6838", failed: "\u5931\u8D25", running: "\u751F\u6210\u4E2D", cancelled: "\u5DF2\u53D6\u6D88", unknown: "\u9700\u6838\u67E5\u539F\u4F1A\u8BDD" }[task2.status]),
+      h18("p", null, task2.rows.length + " \u4EFD\u5DF2\u6574\u7406\uFF0C" + task2.remaining.length + " \u4EFD\u672A\u5904\u7406"),
+      reasons.length > 0 && h18("p", { role: "alert" }, "\u5F15\u7528\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u5EFA\u8C03\u67E5\u3002" + reasons.join("\uFF1B")),
+      task2.rows.map((r) => h18(
+        "div",
+        { key: r.docId },
+        r.stage + " " + r.endpoint + " " + r.page + "/" + r.totalPages + " \xB7 " + (r.failed ? "\u5931\u8D25" : "\u6210\u529F") + " \xB7 " + r.label + (r.confirmed ? "\uFF08\u5DF2\u786E\u8BA4\uFF09" : ""),
+        button9("\u539F\u54CD\u5E94", () => status(task2.taskId, r.docId).then((v) => preview(v.raw)).catch((e) => tell(e.message))),
+        button9("\u66F4\u6B63\u5EFA\u8BAE\u540D", () => {
+          const label = prompt("\u53EA\u4FEE\u6539\u7ED3\u679C\u5217\uFF0C\u539F\u4EF6\u4E0D\u53D8", r.label);
+          if (label) act("start", { correction: { docId: r.docId, label } });
+        })
+      )),
+      raw && h18("pre", { style: { whiteSpace: "pre-wrap" } }, raw),
+      task2.remaining.length > 0 && button9("\u7EE7\u7EED\u6574\u7406", () => act("start")),
+      h18("label", null, h18("input", { type: "checkbox", checked: model, onChange: (e) => enable(e.target.checked) }), "\u8C03\u7528\u5F53\u524D\u6A21\u578B\uFF08\u9700\u786E\u8BA4\u53D1\u9001\u8303\u56F4\uFF09"),
+      task2.activities?.map((event, i) => h18("p", { key: i }, [event.kind, event.toolName, event.status].filter(Boolean).join(" \xB7 "))),
+      task2.outputType !== "skill" && button9("\u6574\u7406\u62A5\u544A", () => run(), busy || !!reasons.length || !!task2.remaining.length || ["running", "unknown"].includes(task2.status)),
+      (busy || ["running", "paused", "unknown"].includes(task2.status)) && button9("\u505C\u6B62\u8C03\u67E5", () => act("cancel"), false)
+    ),
+    notice2 && h18("p", { role: "alert" }, notice2),
+    h18(OutputLifecyclePanel, { task: task2, caseId, onRun: run, busy, openTask: refresh })
+  );
+}
 function CaseAnalysis({ caseId, onTab }) {
   const names2 = { material_review: "\u6750\u6599\u590D\u6838", fact_extraction: "\u4E8B\u5B9E\u63D0\u53D6", issue_identification: "\u4E89\u70B9\u8BC6\u522B", legal_research: "\u6CD5\u5F8B\u7814\u7A76", similar_cases: "\u7C7B\u6848\u67E5\u627E", argument_construction: "\u8BBA\u8BC1\u6784\u5EFA", document_drafting: "\u8D77\u8349\u6587\u4E66", manual_review: "\u4EBA\u5DE5\u590D\u6838", knowledge_candidate: "\u77E5\u8BC6\u5019\u9009", local_tidy: "\u672C\u5730\u6574\u7406" };
   const states4 = { prepared: "\u5F85\u8FD0\u884C", running: "\u8FD0\u884C\u4E2D", cancelled: "\u5DF2\u53D6\u6D88", failed: "\u5931\u8D25", completed: "\u5DF2\u5B8C\u6210\uFF0C\u5F85\u6838", stale_source: "\u8F93\u5165\u5DF2\u53D8\uFF0C\u5F85\u590D\u6838" };
@@ -76379,6 +76600,7 @@ function CaseAnalysis({ caseId, onTab }) {
   return h18(
     "section",
     { "aria-label": "\u6848\u4EF6\u5206\u6790\u8BB0\u5F55", style: { lineHeight: 1.6, overflowWrap: "anywhere" } },
+    h18(ExecutionInvestigationPanel, { caseId }),
     h18("h3", null, "\u51C6\u5907\u5206\u6790"),
     h18("div", { style: line4 }, list.workflow.map((w) => h18("span", { key: w.item, style: { color: w.available ? color.text : color.muted } }, names2[w.item] + (w.available ? "" : " \xB7 \u672A\u63A5\u52A8\u4F5C")))),
     h18(
@@ -79837,7 +80059,7 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
   const [accounts, setAccounts] = useState18([]), [cases, setCases] = useState18([]), [threads, setThreads] = useState18([]), [jobs, setJobs] = useState18([]);
   const [accountId, setAccountId] = useState18(""), [caseId, setCaseId] = useState18(""), [query2, setQuery] = useState18(""), [archive, setArchive] = useState18("active");
   const [selected2, setSelected] = useState18(null), [messageId, setMessageId] = useState18(""), [accountForm, setAccountForm] = useState18(null), [draft, setDraft] = useState18(null);
-  const [link, setLink] = useState18(null), [confirm, setConfirm] = useState18(null), [error, setError] = useState18(""), [notice2, setNotice] = useState18(""), [busy, setBusy] = useState18(false);
+  const [link, setLink] = useState18(null), [confirm2, setConfirm] = useState18(null), [error, setError] = useState18(""), [notice2, setNotice] = useState18(""), [busy, setBusy] = useState18(false);
   const current = selected2?.messages.find((row8) => row8.id === messageId), account = accounts.find((row8) => row8.id === accountId), live = jobs.some((row8) => row8.status === "running"), targetRef = useRef15(null), selectedRef = useRef15(null), filtersRef = useRef15(null), loadVersion = useRef15(0);
   selectedRef.current = selected2;
   filtersRef.current = { accountId, caseId, query: query2, archive };
@@ -80092,13 +80314,13 @@ function MailApplication({ navigationTarget, onNavigateApplication } = {}) {
         }), busy), current.direction === "inbound" && button8("\u56DE\u590D\u6B64\u90AE\u4EF6", () => compose(current, true), busy), current.direction === "outbound" && button8(["draft", "failed"].includes(current.status) ? "\u7F16\u8F91\u6B64\u8349\u7A3F" : "\u53E6\u5B58\u65B0\u8349\u7A3F", () => compose(current), busy), current.direction === "outbound" && ["draft", "failed", "partially_sent"].includes(current.status) && button8(current.status === "partially_sent" ? "\u91CD\u8BD5\u88AB\u62D2\u6536\u4EF6\u4EBA" : "\u6838\u5BF9\u5E76\u53D1\u9001", () => setConfirm({ message: current }), busy || live, { style: primaryControl })), current.status === "unknown" && h18("p", { role: "note", style: { color: color.danger } }, "\u63A5\u7EB3\u72B6\u6001\u672A\u77E5\u3002\u8BF7\u6838\u5BF9\u670D\u52A1\u5668\u540E\u518D\u51B3\u5B9A\uFF0C\u7CFB\u7EDF\u4E0D\u81EA\u52A8\u91CD\u53D1\uFF1B\u53E6\u5B58\u8349\u7A3F\u5C06\u4EA7\u751F\u65B0\u7684\u90AE\u4EF6\u3002"), current.rejected.length > 0 && h18("p", null, "\u670D\u52A1\u5668\u62D2\u6536\uFF1A" + current.rejected.map((row8) => row8.address + " (" + row8.code + ")").join("\u3001")))
       ) : threads.length ? h18("table", { "aria-label": "\u90AE\u4EF6\u7EBF\u7A0B\u8868", style: { width: "100%", borderCollapse: "collapse", marginTop: 16 } }, h18("thead", null, h18("tr", null, ["\u4E3B\u9898", "\u5F80\u6765 / \u72B6\u6001", "\u6848\u4EF6 / \u672A\u8BFB"].map((text) => h18("th", { key: text, style: leadCell }, text)))), h18("tbody", null, threads.map((row8) => h18("tr", { key: row8.id }, h18("td", { style: leadCell }, button8(row8.subject || "\u672A\u547D\u540D\u90AE\u4EF6", () => run(() => openThread(row8.id)), busy)), h18("td", { style: leadCell }, row8.last?.sender, h18("div", { className: "mail-muted" }, names2[row8.last?.status] || row8.last?.status)), h18("td", { style: leadCell }, cases.find((value) => value.id === row8.case_id)?.title || "\u672A\u5173\u8054", h18("div", { className: "mail-muted" }, `${row8.messages}\u5C01 \xB7 ${row8.unread}\u672A\u8BFB`)))))) : h18("p", { className: "mail-muted", style: { marginTop: 24 } }, "\u5F53\u524D\u8303\u56F4\u6CA1\u6709\u90AE\u4EF6\uFF0C\u53EF\u5199\u8349\u7A3F\u3001\u6536\u53D6\u90AE\u4EF6\u6216\u5BFC\u5165EML\u539F\u4EF6\u3002")
     ),
-    confirm && h18("div", { role: "dialog", "aria-label": confirm.disable ? "\u786E\u8BA4\u505C\u7528\u90AE\u7BB1" : "\u786E\u8BA4\u53D1\u4FE1", className: "mail-card", style: { borderColor: "var(--ds-accent)" } }, confirm.disable ? h18(React16.Fragment, null, h18("p", null, "\u505C\u7528\u90AE\u7BB1\u5E76\u6E05\u7406\u5BC6\u94A5\u94FE\u4E2D\u7684\u6B64\u8D26\u53F7\u5BC6\u7801\uFF1F\u5386\u53F2\u90AE\u4EF6\u4FDD\u7559\u3002"), button8("\u786E\u8BA4\u505C\u7528\u5E76\u6E05\u7406\u5BC6\u7801", () => run(async () => {
-      const value = await api("/mail/accounts/disable", { id: confirm.disable.id, expectedRevision: confirm.disable.revision });
+    confirm2 && h18("div", { role: "dialog", "aria-label": confirm2.disable ? "\u786E\u8BA4\u505C\u7528\u90AE\u7BB1" : "\u786E\u8BA4\u53D1\u4FE1", className: "mail-card", style: { borderColor: "var(--ds-accent)" } }, confirm2.disable ? h18(React16.Fragment, null, h18("p", null, "\u505C\u7528\u90AE\u7BB1\u5E76\u6E05\u7406\u5BC6\u94A5\u94FE\u4E2D\u7684\u6B64\u8D26\u53F7\u5BC6\u7801\uFF1F\u5386\u53F2\u90AE\u4EF6\u4FDD\u7559\u3002"), button8("\u786E\u8BA4\u505C\u7528\u5E76\u6E05\u7406\u5BC6\u7801", () => run(async () => {
+      const value = await api("/mail/accounts/disable", { id: confirm2.disable.id, expectedRevision: confirm2.disable.revision });
       setConfirm(null);
       await load();
       setNotice(value.partial?.credentials || "\u90AE\u7BB1\u5DF2\u505C\u7528\uFF0C\u5BC6\u7801\u5DF2\u6E05\u7406\u3002");
-    }), busy), button8("\u53D6\u6D88\u505C\u7528\u90AE\u7BB1", () => setConfirm(null), busy)) : h18(React16.Fragment, null, h18("h2", null, "\u786E\u8BA4\u53D1\u9001\u6B64\u90AE\u4EF6"), h18("p", null, "\u4E3B\u9898\uFF1A" + confirm.message.subject), h18("p", null, "\u672C\u6B21\u6536\u4EF6\u4EBA\uFF1A" + (confirm.message.status === "partially_sent" ? confirm.message.rejected.map((row8) => row8.address) : confirm.message.content.recipients).join("\u3001")), h18("p", null, "\u786E\u8BA4\u540E\u5C06\u8FDE\u63A5\u90AE\u7BB1\u670D\u52A1\u5668\u5E76\u63D0\u4EA4\u539F\u4EF6\u3002\u90E8\u5206\u62D2\u6536\u91CD\u8BD5\u53EA\u53D1\u9001\u7ED9\u6B64\u524D\u88AB\u62D2\u6536\u7684\u5730\u5740\u3002"), h18("div", { className: "mail-actions" }, button8("\u786E\u8BA4\u53D1\u9001\u90AE\u4EF6", () => run(async () => {
-      const value = await api("/mail/send", { id: confirm.message.id, expectedRevision: confirm.message.revision, confirm_send: true });
+    }), busy), button8("\u53D6\u6D88\u505C\u7528\u90AE\u7BB1", () => setConfirm(null), busy)) : h18(React16.Fragment, null, h18("h2", null, "\u786E\u8BA4\u53D1\u9001\u6B64\u90AE\u4EF6"), h18("p", null, "\u4E3B\u9898\uFF1A" + confirm2.message.subject), h18("p", null, "\u672C\u6B21\u6536\u4EF6\u4EBA\uFF1A" + (confirm2.message.status === "partially_sent" ? confirm2.message.rejected.map((row8) => row8.address) : confirm2.message.content.recipients).join("\u3001")), h18("p", null, "\u786E\u8BA4\u540E\u5C06\u8FDE\u63A5\u90AE\u7BB1\u670D\u52A1\u5668\u5E76\u63D0\u4EA4\u539F\u4EF6\u3002\u90E8\u5206\u62D2\u6536\u91CD\u8BD5\u53EA\u53D1\u9001\u7ED9\u6B64\u524D\u88AB\u62D2\u6536\u7684\u5730\u5740\u3002"), h18("div", { className: "mail-actions" }, button8("\u786E\u8BA4\u53D1\u9001\u90AE\u4EF6", () => run(async () => {
+      const value = await api("/mail/send", { id: confirm2.message.id, expectedRevision: confirm2.message.revision, confirm_send: true });
       setConfirm(null);
       setJobs((rows) => [value.job, ...rows]);
       await refreshSelected();

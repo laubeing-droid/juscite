@@ -5323,3 +5323,308 @@ section('P02-W12','问卷语言、翻译回填和本地作者草稿',async()=>{
 
   }finally{await rig.close()}
 })
+
+section('P02-W50','执行调查原始响应与研判产物版本',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {writeFileSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {setTimeout:sleep}=await import('node:timers/promises')
+  let live,interrupted=0,calls=0,mode='ok'
+  const extra=async(req,res,url)=>{
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    const reply=v=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify(v));return true}
+    if(url.pathname==='/v1/threads')return reply({id:'analysis-'+calls})
+    if(url.pathname.endsWith('/interrupt')){interrupted++;live={status:'aborted'};return reply({ok:true})}
+    if(req.method==='GET')return reply(live)
+    let raw='';for await(const c of req)raw+=c
+    const submitted=JSON.parse(raw)
+    assert.equal(submitted.toolPolicy,'none')
+    assert.match(submitted.prompt,/前两阶段摘要漏项|技能修订样本/)
+    calls++
+    live=mode==='fail'?{status:'failed'}:mode==='wait'?{status:'running'}:{status:'completed',items:[{kind:'assistant_text',text:'风险与反证需核验'}]}
+    return reply({turnId:'unit-'+calls})
+  }
+  const rig=await absorbRig({plugins:['cases','docs'],domain:'cases',extra})
+  try{
+    const {api,request}=rig
+    const create=async title=>(await api('/workbench/save',{title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await create('合成执行甲'),other=await create('合成执行乙')
+    const party='合成甲',stance='申请执行人'
+    const doc=async (title,content,id=caseId)=>(await api('/documents/create',{caseId:id,title,content,artifactRole:'source'},'docs')).document
+    const materials=[]
+    for(let i=1;i<=21;i++){
+      const raw={stage:i<=10?'P1':'P2',endpoint:'合成端点',party,stance,from:'2026-01-01',to:'2026-04-01',page:i<=10?i:i-10,totalPages:i<=10?10:12,
+        records:[{subject:i===2?'合成同名者':party,text:i===21?'前两阶段摘要漏项':'记录'+i}],...(i===20?{error:'page_failed'}:{})}
+      materials.push(await doc('响应'+i,JSON.stringify(raw)))
+    }
+    const rawAt=(id,revision)=>api('/documents/get?'+new URLSearchParams({caseId,id,...(revision?{revision}:{})}),undefined,'docs')
+    const inv='/execution-investigation/',out='/analysis/'
+    const scope={caseId,party,stance,sources:materials.map(m=>m.id),messageId:'same-message'}
+    const run=(name,body)=>api(inv+name,{caseId,...body})
+    const state=taskId=>api(inv+'status?'+new URLSearchParams({caseId,taskId}))
+    const latest=(id)=>api(out+'latest?'+new URLSearchParams({caseId,...(id?{id}:{messageId:scope.messageId})}))
+    const operate=(name,body)=>api(out+name,{caseId,...body})
+    const bad=async (path,body,code)=>{const r=await request(path,{caseId,...body});assert.equal(r.status,code,JSON.stringify(r.body).slice(0,200))}
+    const ref=t=>({taskId:t.taskId,base_revision:t.revision})
+    const key=o=>({id:o.id,base_revision:o.revision})
+    const {task:stage}=await run('start',{...scope,sources:[materials[0].id]})
+    const phase=await run('report',{...ref(stage),confirmed:true})
+    assert.equal(phase.task.complete,false)
+    assert.match((await latest(phase.output.id)).content,/阶段报告/)
+    await bad(inv+'start',{...scope,caseId:other},404)
+    await bad(inv+'start',{...scope,party:'别人'},400)
+    let {task}=await run('start',scope)
+    assert.equal(task.status,'paused');assert.equal(task.remaining.length,1);assert.equal(task.rows.length,20)
+    task=(await run('start',{...ref(task),correction:{docId:materials[7].id,label:'律师更正第八件'}})).task
+    assert.equal(task.rows.length,20)
+    task=(await run('cancel',ref(task))).task
+    assert.equal(task.status,'cancelled')
+    await rig.reopen()
+    assert.equal((await state(task.taskId)).task.rows[7].confirmed,true)
+    assert.match((await latest(phase.output.id)).content,/阶段报告/)
+    task=(await run('start',ref(task))).task
+    assert.equal(task.rows.length,21);assert.equal(task.rows[7].label,'律师更正第八件')
+    for(const m of materials){
+      const value=(await rawAt(m.id)).document
+      assert.deepEqual([value.title,value.content,value.revision],[m.title,m.content,m.revision])
+    }
+    const approve={confirmed:true,useModel:true,outboundApproved:true}
+    await bad(inv+'report',{...ref(task),confirmed:true,useModel:true},403)
+    const full=await run('report',{...ref(task),...approve})
+    task=full.task
+    assert.equal(task.complete,true)
+    const detail=await latest(full.output.id)
+    for(const word of ['前两阶段摘要漏项','合成同名者','第12页','失败','风险与反证需核验',materials[20].id+'@1#1'])
+      assert.ok(detail.content.includes(word),word)
+    const raw=await api(inv+'status?'+new URLSearchParams({caseId,taskId:task.taskId,docId:materials[20].id}))
+    assert.equal(raw.raw,materials[20].content)
+    assert.equal(detail.output.status,'candidate')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      db.prepare('UPDATE analysis_outputs SET created_at=1 WHERE message_id=?').run(scope.messageId)
+      assert.equal((await latest()).output.id,full.output.id)
+      db.exec("CREATE TRIGGER fail_record BEFORE INSERT ON analysis_output_events BEGIN SELECT RAISE(ABORT,'injected');END")
+      await bad(out+'transition',{...key(full.output),status:'kept'},503)
+      assert.equal((await latest()).output.status,'candidate')
+      db.exec('DROP TRIGGER fail_record')
+    }finally{db.close()}
+    await rig.reopen()
+    let output=(await latest()).output
+    assert.equal(output.id,full.output.id)
+    assert.equal(output.refs[19].verification,'invalid')
+    console.log('P1/P2 raw, scope, immutable 20+1, rollback, activity and reopen PASS')
+    const advance=async(status)=>{
+      const body={...key(output),status}
+      const first=await operate('transition',body)
+      const repeated=await operate('transition',body)
+      assert.deepEqual(repeated.output,first.output)
+      output=first.output
+    }
+    await bad(out+'transition',{...key(output),status:'saved'},409)
+    await advance('kept')
+    await advance('saved')
+    for(const [format,magic] of [['md','# '],['docx','PK'],['pdf','%PDF']]){
+      const file=await operate('export',{...key(output),format})
+      assert.equal(Buffer.from(file.contentBase64,'base64').subarray(0,magic.length).toString(),magic)
+    }
+    const canonical=(await rawAt(output.docId)).document
+    assert.equal(canonical.content,detail.content);assert.equal(canonical.revision,output.sourceRevision)
+    await advance('withdrawn')
+    await bad(out+'transition',{...key(output),status:'kept'},409)
+    await bad(out+'export',{...key(output),format:'md'},409)
+    const history=await latest(output.id)
+    assert.deepEqual(history.activities.map(a=>a.status),['candidate','kept','saved','withdrawn'])
+    assert.equal(history.content,detail.content)
+    const old=phase.output
+    await operate('transition',{...key(old),status:'discarded'})
+    await bad(out+'transition',{id:old.id,base_revision:2,status:'kept'},409)
+    console.log('idempotent keep/save/withdraw, immutable Word PDF Markdown and terminal states PASS')
+    const file=join(rig.root,'段落.txt')
+    writeFileSync(file,'选文甲\n区域乙')
+    const fid=(await api('/evidence',{caseId,name:'段落.txt',fromPath:file})).id
+    const memo=(await operate('append',{origin:'selection',text:'选文甲',messageId:'skill-test',fid,page:1})).output
+    const append=(await operate('append',{...key(memo),origin:'ocr',text:'区域乙',fid,page:1})).output
+    const entry=await latest(append.id)
+    assert.match(entry.content,/人工记录 · 未经 AI 研判/)
+    assert.deepEqual(entry.output.refs.map(r=>r.origin),['selection','ocr'])
+    const revert={...key(append),docId:memo.docId,outputType:memo.outputType,version:memo.revision}
+    await bad(out+'revert',{...revert,caseId:other},404)
+    await bad(out+'revert',{...revert,docId:old.docId},404)
+    const restored=(await operate('revert',revert)).output
+    assert.ok(restored.sourceRevision>append.sourceRevision)
+    assert.doesNotMatch((await latest(memo.id)).content,/区域乙/)
+    assert.match((await rawAt(memo.docId,append.sourceRevision)).document.content,/区域乙/)
+    const mainDb=new DatabaseSync(process.env.JUSCITE_DOCS_DB)
+    try{
+      mainDb.exec("CREATE TRIGGER block_update BEFORE UPDATE ON documents BEGIN SELECT RAISE(ABORT,'synthetic_failure');END")
+      const failed=await request(out+'append',{caseId,...key(restored),origin:'manual',text:'失败编辑'})
+      assert.ok(failed.status>=400)
+      assert.deepEqual((await latest(restored.id)).output,restored)
+      mainDb.exec('DROP TRIGGER block_update')
+    }finally{mainDb.close()}
+    const skill=await operate('append',{origin:'skill',text:'技能初稿',messageId:'new-skill'})
+    const changed=(await operate('append',{...key(skill.output),replace:true,origin:'manual',text:'技能修订样本'})).output
+    const again=await operate('regenerate',{...ref(skill.task),id:changed.id,outputRevision:changed.revision,...approve})
+    assert.equal(again.output.outputType,'skill')
+    assert.equal(again.output.regeneratedFrom,changed.id)
+    assert.equal((await latest(changed.id)).content,'技能修订样本')
+    assert.equal((await latest(again.output.id)).related.length,2)
+    assert.equal(again.task.activities[0].kind,'assistant_text')
+    const original=await run('report',{...ref(task),confirmed:true})
+    task=original.task
+    const regen=()=>request(out+'regenerate',{caseId,...ref(task),id:original.output.id,
+      outputRevision:original.output.revision,...approve})
+    mode='wait'
+    const late=regen()
+    async function started(){
+      for(let i=0;i<100;i++){
+        const current=(await state(task.taskId)).task
+        if(current.status==='running'&&current.turnId)return current
+        await sleep(35)
+      }
+      throw Error('turn not started')
+    }
+    await started()
+    const during=(await latest(original.output.id)).output
+    assert.equal(during.status,'regenerating')
+    const manual=await operate('append',{...key(during),origin:'manual',text:'律师手工修订'})
+    live={status:'completed',items:[{kind:'assistant_text',text:'迟到答复'}]}
+    assert.equal((await late).status,409)
+    const fixed=await latest(original.output.id)
+    assert.equal(fixed.output.revision,manual.output.revision)
+    assert.match(fixed.content,/律师手工修订/);assert.doesNotMatch(fixed.content,/迟到答复/)
+    task=(await state(task.taskId)).task
+    assert.equal(task.status,'failed')
+    const ongoing=run('report',{...ref(task),...approve})
+    await started()
+    const stopped=(await run('cancel',{taskId:task.taskId})).task
+    assert.equal(stopped.status,'cancelled')
+    assert.equal((await ongoing).task.status,'cancelled');assert.equal(interrupted,1)
+    mode='fail'
+    await bad(inv+'report',{...ref(stopped),...approve},502)
+    task=(await state(task.taskId)).task
+    assert.equal(task.status,'failed')
+    mode='ok'
+    const renewed=await operate('regenerate',{...ref(task),id:manual.output.id,outputRevision:manual.output.revision,...approve})
+    assert.equal(renewed.output.regeneratedFrom,original.output.id)
+    assert.notEqual(renewed.output.id,original.output.id)
+    assert.match((await latest(original.output.id)).content,/律师手工修订/)
+    const first=materials[0]
+    await api('/documents/update',{id:first.id,content:first.content+' ',expected_revision:first.revision},'docs')
+    assert.equal((await state(task.taskId)).reasons.length,1)
+    await bad(inv+'report',{...ref(renewed.task),confirmed:true},409)
+    assert.equal((await api(inv+'status?'+new URLSearchParams({caseId,taskId:task.taskId,docId:first.id}))).raw,first.content)
+    console.log('manual/region, stale source, late write conflict, cancel and version recovery PASS')
+  {
+   const {readFileSync}=await import('node:fs')
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       const reply={ok:r.ok,status:r.status,body:await r.text()}
+       return reply
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)for(const dir of ['knowledge','workspace']){
+         const rootDir=join(repo,'plugins/dsh-engine',dir)
+         const info=JSON.parse(readFileSync(join(rootDir,'package.json'),'utf8'))
+         rows.push({plugin:info.name,file:join(rootDir,info.exports['./client'])})
+       }
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'案件分析',exact:true}).click()
+     const panel=page.getByRole('region',{name:'案件分析记录'})
+     const click=name=>panel.getByRole('button',{name,exact:true}).first().click()
+     await panel.getByText('执行调查与研判',{exact:true}).click()
+     await panel.getByLabel('被执行人',{exact:true}).fill(party)
+     await panel.getByText(/响应2 · r1$/).first().click()
+     await click('建立调查')
+     const progress=page.getByRole('region',{name:'调查进度'})
+     await progress.getByText(/1 份已整理，0 份未处理/).waitFor()
+     await click('原响应')
+     await progress.getByText(/合成同名者/).first().waitFor()
+     page.on('dialog',dialog=>dialog.accept())
+     await click('整理报告')
+     await progress.getByText(/阶段报告待核/).waitFor()
+     const product=page.getByRole('region',{name:'研判产物'})
+     await product.getByText(/待采纳 · 主档/).waitFor()
+     await click('采纳')
+     await click('保存')
+     await product.getByText(/已保存 · 主档/).waitFor()
+     const saved=page.waitForEvent('download')
+     await click('导出 MD')
+     assert.match((await saved).suggestedFilename(),/\.md$/)
+     await click('收回')
+     await product.getByText(/已收回 · 主档/).waitFor()
+     assert.equal(await product.getByRole('button',{name:'采纳'}).count(),0)
+     assert.deepEqual(errors,[])
+     console.log('UI open, choose, inspect, stage, save, download, withdraw and real boot PASS')
+   }finally{await browser.close()}
+  }
+
+  }finally{await rig.close()}
+})

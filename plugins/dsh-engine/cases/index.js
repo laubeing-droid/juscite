@@ -115,6 +115,7 @@ import {installIntegrity,mountIntegrity,invalidateSource,sourcePages} from './ev
 import {mountEvidenceGaps} from './evidence-gaps.js'
 import {mountPageVision} from './page-vision.js'
 import {mountCaseAnalysis} from './case-analysis.js'
+import {createExecutionInvestigationService} from './execution-investigation.js'
 import {mountMaterialExcerpts} from './material-excerpts.js'
 import {mountMaterialPages} from './material-pages.js'
 import { mountIntake } from './intake.js'
@@ -398,6 +399,7 @@ export function apply(ctx, config) {
   mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
   mountPageVision(ctx,{comms,evidenceStore,evPaths})
   mountCaseAnalysis({comms,evidenceStore,evPaths})
+  createExecutionInvestigationService(ctx,{comms,evidenceStore,defineTool})
   const materialPages=mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
   mountMaterialExcerpts(ctx,{comms,evidenceStore,evPaths,materialPages})
   const mail=mountMail(ctx,registry,config,comms)

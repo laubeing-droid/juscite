@@ -1171,6 +1171,130 @@
       threads.map(row=>h('div',{key:row.id},button((row.archived?'已归档 · ':'')+(row.title||row.thread_id),()=>onSelectThread(row.thread_id),!onSelectThread||busy,{'aria-current':row.thread_id===activeThreadId}),
         !row.archived&&button('归档',()=>load('archive',row),busy),button('解绑',()=>load('unbind',row),busy))))
   }
+  function OutputLifecyclePanel({caseId,task,onRun,busy,openTask}){
+    const [data,set]=useState(null),[note,write]=useState(''),[message,tell]=useState('')
+    const [fid,setFid]=useState(''),[page,setPage]=useState('1'),[origin,source]=useState('manual')
+    const version=useRef(0)
+    const names={candidate:'待采纳',kept:'已采纳',saved:'已保存',discarded:'已丢弃',withdrawn:'已收回',regenerating:'重新生成中',failed:'失败',cancelled:'已取消'}
+    const [draft,edit]=useState(null)
+    const selected=data?.output
+    async function refresh(id){
+      const current=++version.current
+      const result=await api('/analysis/latest?'+new URLSearchParams({caseId,...(id?{id}:{})}))
+      if(current===version.current){set(result);edit(null)}
+    }
+    useEffect(()=>{set(null);refresh(task?.outputId).catch(e=>tell(e.message));return()=>{version.current++}},[caseId,task?.outputId,task?.status])
+    async function update(action,details){
+      try{
+        const body={caseId,id:selected?.id,base_revision:selected?.revision,...details}
+        const result=await api('/analysis/'+action,body)
+        if(action==='export'){
+          downloadContractFile({base64:result.contentBase64,filename:'执行研判-r'+result.revision+'.'+details.format,contentType:'application/octet-stream'})
+          return
+        }
+        await refresh(result.output.id)
+        if(result.task)await openTask(result.task.taskId)
+        if(action==='append')write('')
+        tell('已记录')
+      }catch(e){tell(e.message)}
+    }
+    const button=(text,click,disabled=false)=>h('button',{type:'button',key:text,onClick:click,disabled},text)
+    const ended=['withdrawn','discarded'].includes(selected?.status)
+    return h('section',{'aria-label':'研判产物'},
+      h('h4',null,'研判产物与活动'),
+      selected&&h(React.Fragment,null,
+        h('p',null,names[selected.status]+' · 主档 r'+selected.sourceRevision+' · 评分 '+(selected.rating??'未评')),
+        data.related.length>1&&h('label',null,'同一消息的产物 ',h('select',{value:selected.id,onChange:e=>refresh(e.target.value).catch(e=>tell(e.message))},
+          data.related.map((r,i)=>h('option',{value:r.id,key:r.id},'#'+(data.related.length-i)+' '+names[r.status])))),
+        !ended&&(draft===null?button('编辑正文',()=>edit(data.content)):
+          h('div',null,h('textarea',{'aria-label':'修订研判正文',rows:10,style:{width:'100%'},value:draft,onChange:e=>edit(e.target.value)}),
+            button('保存修订',()=>update('append',{origin:'manual',text:draft,replace:true}),!draft.trim()),button('放弃修订',()=>edit(null)))),
+        h('details',{open:true},h('summary',null,'已固定的正文'),h('pre',{style:{whiteSpace:'pre-wrap',maxHeight:320,overflow:'auto'}},data.content)),
+        ['kept','saved','discarded','withdrawn'].filter(to=>({candidate:['kept','discarded'],kept:['saved','discarded'],saved:['withdrawn']})[selected.status]?.includes(to))
+          .map(to=>button(({kept:'采纳',saved:'保存',discarded:'丢弃',withdrawn:'收回'})[to],()=>update('transition',{status:to}),busy)),
+        selected.status==='saved'&&['md','docx','pdf'].map(format=>button('导出 '+format.toUpperCase(),()=>update('export',{format}))),
+        !ended&&selected.id===task?.outputId&&button('重新生成',()=>onRun(selected),busy),
+        !ended&&h('label',null,' 评分 ',h('select',{value:selected.rating??'',onChange:e=>update('transition',{rating:Number(e.target.value)}),disabled:busy},
+          h('option',{value:'',disabled:true},'未评'),[1,2,3,4,5].map(n=>h('option',{value:n,key:n},n)))),
+        h('details',null,h('summary',null,'来源与活动'),
+          selected.refs.map((r,i)=>h('p',{key:i},(r.docId||r.fid)+' · 第 '+r.page+' 页 · '+(r.verification==='invalid'?'无效':'待核'))),
+          data.activities.map(a=>h('p',{key:a.revision},new Date(a.createdAt).toLocaleString()+' · '+a.actor+' · '+a.action+' · r'+a.sourceRevision,' ',
+            a.sourceRevision!==selected.sourceRevision&&!ended&&button('恢复为新版本',()=>update('revert',{docId:selected.docId,outputType:selected.outputType,version:a.revision}),busy))))),
+      h('div',null,h('label',null,'添加原文 ',h('select',{value:origin,onChange:e=>source(e.target.value)},
+        h('option',{value:'manual'},'人工记录'),h('option',{value:'selection'},'选文'),h('option',{value:'ocr'},'区域 OCR'))),
+        origin!=='manual'&&h(React.Fragment,null,h('input',{'aria-label':'原件编号',value:fid,placeholder:'原件编号',onChange:e=>setFid(e.target.value)}),
+          h('input',{'aria-label':'原件页码',type:'number',min:1,value:page,onChange:e=>setPage(e.target.value)})),
+        h('textarea',{'aria-label':'研判补记',value:note,onChange:e=>write(e.target.value),placeholder:'仅记录原话，不自动认定为已核事实'}),
+        !ended&&selected&&button('追加记录',()=>update('append',{text:note,origin,...(origin==='manual'?{}:{fid,page:Number(page)})}),!note.trim()),
+        button('新建独立记录',()=>update('append',{id:undefined,messageId:crypto.randomUUID(),text:note,origin,...(origin==='manual'?{}:{fid,page:Number(page)})}),!note.trim())),
+      message&&h('p',{role:'status'},message))
+  }
+
+  function ExecutionInvestigationPanel({caseId}){
+    const [task,set]=useState(null),[reasons,warn]=useState([]),[docs,list]=useState([]),[ids,select]=useState([])
+    const [party,subject]=useState(''),[stance,role]=useState('申请执行人'),[notice,tell]=useState('')
+    const [busy,lock]=useState(false),[raw,preview]=useState(''),[model,enable]=useState(false)
+    const [history,remember]=useState([])
+    const generation=useRef(0)
+    const status=async(id,docId)=>api('/execution-investigation/status?'+new URLSearchParams({caseId,...(id?{taskId:id}:{}),...(docId?{docId}:{})}))
+    async function refresh(id){
+      const t=++generation.current
+      const info=await status(id)
+      if(generation.current===t){set(info.task);warn(info.reasons);remember(info.history);preview('')}
+    }
+    useEffect(()=>{
+      let active=true
+      refresh().catch(e=>tell(e.message))
+      const path='/v1/dsh/plugin-api/api/juscite-docs/documents?'+new URLSearchParams({caseId,limit:200})
+      ;(window.jusciteRuntimeRequest||window.dsGui.runtimeRequest)(path,'GET').then(res=>{
+        if(!res.ok)throw Error('无法读取本案材料')
+        if(active)list(JSON.parse(res.body).documents)
+      }).catch(e=>{if(active)tell(e.message)})
+      return()=>{active=false;generation.current++}
+    },[caseId])
+    async function act(action,params={}){
+      lock(true);tell('');preview('')
+      try{
+        const path=action==='regenerate'?'/analysis/regenerate':'/execution-investigation/'+action
+        const result=await api(path,{caseId,taskId:task?.taskId,base_revision:task?.revision,...params})
+        await refresh(result.task.taskId)
+      }catch(e){tell(e.message);await refresh(task?.taskId).catch(failure=>tell(failure.message))}
+      finally{lock(false)}
+    }
+    function run(previous){
+      if(!confirm(model?'确认将已选响应中的事实原文交给当前模型研判？':'确认本次引用范围并整理为本地草稿？'))return
+      act(previous?'regenerate':'report',{confirmed:true,useModel:model,outboundApproved:model,
+        ...(previous?{id:previous.id,outputRevision:previous.revision}:{})})
+    }
+    const button=(label,handler,disabled=busy)=>h('button',{type:'button',onClick:handler,disabled},label)
+    return h('details',null,h('summary',null,'执行调查与研判'),
+      h('p',null,'选择本案已保存的原始响应。缺少任一阶段时只生成阶段报告。'),
+      h('label',null,'被执行人 ',h('input',{value:party,onChange:e=>subject(e.target.value)})),
+      h('label',null,' 执行立场 ',h('select',{value:stance,onChange:e=>role(e.target.value)},['申请执行人','被执行人','案外人'].map(x=>h('option',{key:x},x)))),
+      h('details',null,h('summary',null,'响应格式示例'),h('pre',{style:{whiteSpace:'pre-wrap'}},JSON.stringify({stage:'P1',party,stance,endpoint:'已核查的查询名称',
+        from:'2026-01-01',to:'2026-01-31',page:1,totalPages:1,records:[{subject:party,text:'原响应记录'}]},null,2))),
+      h('div',{style:{maxHeight:155,overflow:'auto'}},docs.map(d=>h('label',{key:d.id,style:{display:'block'}},
+        h('input',{type:'checkbox',checked:ids.includes(d.id),onChange:e=>select(e.target.checked?[...ids,d.id]:ids.filter(id=>id!==d.id))}),d.title+' · r'+d.revision))),
+      button('建立调查',()=>act('start',{taskId:undefined,party,stance,sources:ids}),busy||!party.trim()||!ids.length),
+      history.length>0&&h('label',null,'调查历史 ',h('select',{value:task?.taskId||'',disabled:busy,onChange:e=>refresh(e.target.value).catch(e=>tell(e.message))},
+        history.map(r=>h('option',{value:r.id,key:r.id},new Date(r.updatedAt).toLocaleString()+' · '+r.id.slice(0,8))))),
+      task&&h('section',{'aria-label':'调查进度'},
+        h('h4',null,task.party+' · '+task.stance+' · '+({paused:'暂停',ready:'已整理',completed:task.complete?'全报告待核':'阶段报告待核',failed:'失败',running:'生成中',cancelled:'已取消',unknown:'需核查原会话'})[task.status]),
+        h('p',null,task.rows.length+' 份已整理，'+task.remaining.length+' 份未处理'),
+        reasons.length>0&&h('p',{role:'alert'},'引用已变化，请重建调查。'+reasons.join('；')),
+        task.rows.map(r=>h('div',{key:r.docId},r.stage+' '+r.endpoint+' '+r.page+'/'+r.totalPages+' · '+(r.failed?'失败':'成功')+' · '+r.label+(r.confirmed?'（已确认）':''),
+          button('原响应',()=>status(task.taskId,r.docId).then(v=>preview(v.raw)).catch(e=>tell(e.message))),
+          button('更正建议名',()=>{const label=prompt('只修改结果列，原件不变',r.label);if(label)act('start',{correction:{docId:r.docId,label}})}))),
+        raw&&h('pre',{style:{whiteSpace:'pre-wrap'}},raw),
+        task.remaining.length>0&&button('继续整理',()=>act('start')),
+        h('label',null,h('input',{type:'checkbox',checked:model,onChange:e=>enable(e.target.checked)}),'调用当前模型（需确认发送范围）'),
+        task.activities?.map((event,i)=>h('p',{key:i},[event.kind,event.toolName,event.status].filter(Boolean).join(' · '))),
+        task.outputType!=='skill'&&button('整理报告',()=>run(),busy||!!reasons.length||!!task.remaining.length||['running','unknown'].includes(task.status)),
+        (busy||['running','paused','unknown'].includes(task.status))&&button('停止调查',()=>act('cancel'),false)),
+      notice&&h('p',{role:'alert'},notice),
+      h(OutputLifecyclePanel,{task,caseId,onRun:run,busy,openTask:refresh}))
+  }
+
   function CaseAnalysis({caseId,onTab}) {
     const names={material_review:'材料复核',fact_extraction:'事实提取',issue_identification:'争点识别',legal_research:'法律研究',similar_cases:'类案查找',argument_construction:'论证构建',document_drafting:'起草文书',manual_review:'人工复核',knowledge_candidate:'知识候选',local_tidy:'本地整理'}
     const states={prepared:'待运行',running:'运行中',cancelled:'已取消',failed:'失败',completed:'已完成，待核',stale_source:'输入已变，待复核'}
@@ -1227,6 +1351,7 @@
     const selectedRun=detail?.run
     const line={display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}
     return h('section',{'aria-label':'案件分析记录',style:{lineHeight:1.6,overflowWrap:'anywhere'}},
+      h(ExecutionInvestigationPanel,{caseId}),
       h('h3',null,'准备分析'),
       h('div',{style:line},list.workflow.map(w=>h('span',{key:w.item,style:{color:w.available?color.text:color.muted}},names[w.item]+(w.available?'':' · 未接动作')))),
       h('fieldset',{style:{border:'1px solid '+color.border,padding:12,marginBottom:12}},

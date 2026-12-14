@@ -55,6 +55,8 @@
     "evidence-gaps.js",
     "page-vision.js",
     "case-analysis.js",
+    "analysis.js",
+    "execution-investigation.js",
     "material-pages.js",
     "material-excerpts.js",
     "page-vision-worker.py",
