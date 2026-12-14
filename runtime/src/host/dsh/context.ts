@@ -145,14 +145,14 @@ export interface DshContextServices {
   workingDirectoryEnsure: (threadId: string) => Promise<string>;
   workingDirectorySet: (threadId: string, path: string) => Promise<string>;
   /** P15-W01 modelText（MEM-TEXT-API-01）：宿主惰性 callback；缺省时调用侧具名 fail-closed。 */
-  modelTextComplete?: (input: {
+  modelTextComplete?: (input: import('../../delegate/structured-output.js').StructuredRequest & {
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
     model: string;
     temperature?: number;
     maxTokens?: number;
     timeoutMs?: number;
     signal?: AbortSignal;
-  }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number }>;
+  }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number; structuredOutput?: import('../../delegate/structured-output.js').StructuredOutput }>;
 }
 
 export interface DshPluginContextOptions {
@@ -539,6 +539,7 @@ export class DshPluginContext {
     }
     if (injected.has('modelText')) {
       holder.modelText = {
+        get available() { return typeof o.services.modelTextComplete === 'function'; },
         // MEM-TEXT-API-01：只暴露 complete(input)；callback 未接线时调用具名 fail-closed
         // （插件手工 CRUD 不依赖 modelText，挂载不受影响）。
         complete: (input: unknown) =>
@@ -601,7 +602,7 @@ interface DshServiceHolder {
     set: (path: string) => Promise<string>;
   };
   /** P15-W01：modelText 柜台（MEM-TEXT-API-01，只暴露 complete）。 */
-  modelText?: { complete: (input: unknown) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number }> };
+  modelText?: { readonly available: boolean; complete: (input: unknown) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number; structuredOutput?: import('../../delegate/structured-output.js').StructuredOutput }> };
   [key: string]: unknown;
 }
 

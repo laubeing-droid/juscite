@@ -58,6 +58,8 @@ export interface TurnRecord {
    * null = free-form plan turn). Persisted so the MCP executor's parity
    * resolution (original resolveReservedTarget) survives process restarts. */
   gui_plan?: string | null;
+  structured_request?: string | null;
+  structured_result?: string | null;
   /** #165 S4.1 ①：排队接纳的稳定请求 ID（幂等接纳键；重复 POST 返回原接纳
    * 记录）。 */
   client_request_id?: string | null;
@@ -366,6 +368,7 @@ export interface StartTurnResponse {
 export const ERROR_CODES = [
   'invalid_request',
   'validation_error',
+  'local_fallback_disabled',
   'unauthorized',
   'forbidden',
   'not_found',
@@ -413,6 +416,7 @@ export class RuntimeApiError extends Error {
 export const STATUS_OF_CODE: Record<ErrorCode, number> = {
   invalid_request: 400,
   validation_error: 400,
+  local_fallback_disabled: 400,
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,

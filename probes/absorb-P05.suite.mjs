@@ -2973,6 +2973,42 @@ section('P05-W10', '材料混合检索、活动版本与本机嵌入路由', asy
   }
 });
 
+async function syntheticLegalSchema(input, text, unsupported = false) {
+  const { default: assert } = await import('node:assert/strict')
+  const { PiDelegate, createPiModels } = await import('../runtime/dist/delegate/pi-delegate.js')
+  const { resolveModelCatalog } = await import('../runtime/dist/server/model-face.js')
+  const modelCatalog = resolveModelCatalog(input.model, {})
+  const settings = { model: input.model, apiKey: 'synthetic-only', endpointFormat: 'chat_completions',
+    baseUrl: 'http://127.0.0.1:49149/v1', searchMode: 'off' }
+  const bundle = createPiModels(settings, modelCatalog)
+  bundle.setOutboundGate(() => { throw Error('network_blocked') })
+  const pi = new PiDelegate(bundle, { settings, modelCatalog, tools: [] })
+  const original = globalThis.fetch
+  const calls = []
+  try {
+    globalThis.fetch = async (resource, init) => {
+      const url = new URL(resource instanceof Request ? resource.url : String(resource))
+      if (url.hostname === '127.0.0.1' && url.origin !== 'http://127.0.0.1:49149') return original(resource, init)
+      assert.equal(url.href, settings.baseUrl + '/chat/completions')
+      const data = JSON.parse(init.body ?? await resource.clone().text())
+      calls.push(data)
+      if (unsupported && calls.length === 1) {
+        return Response.json({ error: { type: 'invalid_request_error', message: 'response_format json_schema is not supported' } }, { status: 400 })
+      }
+      const chunks = [{ delta: { role: 'assistant', content: text }, finish_reason: null }, { delta: {}, finish_reason: 'stop' }]
+      return new Response(chunks.map(item => 'data: ' + JSON.stringify({ id: 'chatcmpl_test', object: 'chat.completion.chunk',
+        model: input.model, choices: [{ index: 0, ...item }] }) + '\n\n').join('') + 'data: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } })
+    }
+    return await pi.completeText(input)
+  } finally {
+    globalThis.fetch = original
+    assert.equal(calls.length, unsupported && input.allowSchemaFallback ? 2 : 1)
+    assert.deepEqual(calls[0].response_format.json_schema, input.responseSchema)
+    if (calls.length === 2) assert.equal(calls[1].response_format, undefined)
+  }
+}
+
 section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite、现 Python 校验与 docs 导出）', async () => {
   const { absorbRig } = await import('./absorb-rig.mjs')
   const { default: assert } = await import('node:assert/strict')
@@ -2985,6 +3021,7 @@ section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite�
   const modelCalls = []
   const networkCalls = []
   const caseNo = '(2024)京01民初12号'
+  let protocol = 'legacy', notifyMatrix
   let revision = 'fact-v1', feedRevision = 1, unavailable = false, badJson = false, mutateFact = false, badMetadata = false, pause = null
   const owner = 'juscite.bridge.juscite-legal'
   const routes = {
@@ -3050,6 +3087,9 @@ section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite�
     host.opts.assertOutbound = domain => assert.equal(domain, '127.0.0.1')
     host.opts.modelTextComplete = async input => {
       modelCalls.push(input)
+      assert.equal(input.allowSchemaFallback, true)
+      assert.equal(input.responseSchema.strict, true)
+      assert.equal(input.responseSchema.schema.properties.items.items.additionalProperties, false)
       if (badJson) return { text: '{bad JSON' }
       const payload = JSON.parse(input.messages[1].content)
       const rows = payload.abstract_facts.map(JSON.parse).filter(row => row.citation_id)
@@ -3063,8 +3103,18 @@ section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite�
         risk: { applicability_limits: [row.evidenceScope + '，仅用于比较研究'] },
       }))
       if (mutateFact) revision = 'fact-v2'
-      return { text: JSON.stringify({ items: result,
-        disclaimer: '类案比较仅用于审查相似点、差异点和适用风险，不是裁判预测，不是胜诉概率，也不是自动法律意见。' }) }
+      const reply = { items: result, disclaimer: '类案比较仅用于审查相似点、差异点和适用风险，不是裁判预测，不是胜诉概率，也不是自动法律意见。' }
+      if (protocol === 'cancel') {
+        notifyMatrix(input.signal)
+        return new Promise((_, fail) => input.signal.addEventListener('abort', () => fail(input.signal.reason), { once: true }))
+      }
+      if (protocol === 'legacy') return { text: JSON.stringify(reply) }
+      if (protocol === 'stringId') result[0].citation_id = String(result[0].citation_id)
+      if (protocol === 'metadata') reply._llm = { verified: true }
+      for (const row of result) for (const key of ['similarity','difference','risk']) {
+        for (const field of input.responseSchema.schema.properties.items.items.properties[key].required) row[key][field] ??= []
+      }
+      return syntheticLegalSchema(input, JSON.stringify(reply), protocol === 'fallback')
     }
   }
   const stage = join(process.env.JUSCITE_DATA_DIR, 'dsh-plugins', 'staged')
@@ -3130,6 +3180,27 @@ section('P05-W60', '案例地图与比较矩阵（合成回环、真实 SQLite�
       ['beta-RAW-0', ' 虚构法院 beta ', '2024年3月1日', 'summary', 'adverse'],
       ['alpha-RAW-1', null, null, 'unavailable', 'distinguished'],
     ])
+    for (protocol of ['native','fallback']) {
+      const checked = await compare()
+      assert.equal(checked.status, 200, JSON.stringify(checked.body))
+      assert.equal(checked.body.transport, protocol === 'native' ? 'native_schema' : 'json_text')
+      assert.equal(checked.body.transportLimitation, protocol === 'native' ? null : 'provider_unsupported')
+      assert.equal(checked.body.validation, 'json_validate')
+      assert.equal(checked.body.structuredOutput.validationOwner, 'caller')
+      assert.deepEqual(checked.body.rows.map(row => row.model.legal_value), first.rows.map(row => row.model.legal_value))
+    }
+    for (protocol of ['stringId','metadata']) assert.equal((await compare()).body.error, 'matrix_shape_invalid')
+    protocol = 'cancel'
+    const signalReady = new Promise(resolve => { notifyMatrix = resolve })
+    const stopMatrix = new AbortController()
+    const matrixRoute = rig.host.connectionFetchResolve('/api/juscite-legal/case-map/compare')
+    const runningMatrix = matrixRoute.fetch(new Request(rig.base + '/api/juscite-legal/case-map/compare',
+      { method:'POST', body:JSON.stringify(requestBody), signal:stopMatrix.signal }))
+    const matrixSignal = await Promise.race([signalReady, runningMatrix.then(res => assert.fail(String(res.status)))])
+    stopMatrix.abort()
+    assert.equal((await runningMatrix).status,499)
+    assert.equal(matrixSignal.aborted,true)
+    protocol = 'legacy'
     badJson = true
     assert.equal((await compare({ matrixId: first.id, version: 1 })).body.error, 'matrix_invalid_json')
     badJson = false
@@ -3770,6 +3841,76 @@ section('P05-W05', '引用提取、固定版本核对、案例简报与样式', 
     const styles = await checkCitationStyle(mixed, { jurisdiction: 'US', profile: 'synthetic', profileVersion: 'r1',
       rules: citation => ({ compliant: citation.startsWith('111'), issues: [] }) })
     assert.deepEqual(styles.slice(0, 2).map(row => [row.compliant, row.existence]), [[true, 'unknown'], [false, 'unknown']])
+    {
+      const { pathToFileURL } = await import('node:url')
+      const { readdirSync } = await import('node:fs')
+      const { DshPluginHost } = await import('../runtime/dist/host/dsh/host.js')
+      const mount = DshPluginHost.prototype.mountPackage
+      let mode = 'native', approved, waiting, started, total = 0
+      DshPluginHost.prototype.mountPackage = function (...args) {
+        this.opts.modelTextComplete = async input => {
+          total++
+          assert.equal(input.allowSchemaFallback, false)
+          assert.deepEqual(input.responseSchema.schema.required, ['issue','rule','application','conclusion'])
+          assert.equal(input.messages[1].content, approved)
+          const value = { issue: '合成争点', rule: '合成规则', application: '合成适用', conclusion: null }
+          if (mode === 'missing') delete value.issue
+          if (mode === 'extra') value.secret = 'wrong'
+          if (mode === 'type') value.issue = 42
+          if (mode === 'cancel') {
+            started(input.signal)
+            return new Promise((_, fail) => input.signal.addEventListener('abort', () => fail(input.signal.reason), { once: true }))
+          }
+          return syntheticLegalSchema(input, JSON.stringify(value), mode === 'unsupported')
+        }
+        return mount.apply(this, args)
+      }
+      try { await rig.reopen() } finally { DshPluginHost.prototype.mountPackage = mount }
+      const stage = resolve(process.env.JUSCITE_DATA_DIR, 'dsh-plugins', 'staged')
+      const legal = readdirSync(stage).filter(name => name.startsWith('juscite-dsh-legal-'))
+      assert.equal(legal.length, 1)
+      const privacy = await import(pathToFileURL(resolve(stage, legal[0], 'search-privacy.js')).href)
+      const runBrief = (extra = {}) => rig.request('/casebrief/generate', { ...body, ...extra })
+      assert.equal((await rig.api('/casebrief/lookup', body)).generationAvailable, true)
+      assert.equal((await runBrief()).body.error, 'search_privacy_reviewer_unavailable')
+      assert.equal((await runBrief({modelConsent:false})).body.error, 'brief_model_consent_required')
+      assert.equal((await runBrief({sourceConsent:false})).body.error, 'brief_source_consent_required')
+      privacy.registerPrivacyReviewer(async () => ({ok:false,code:'synthetic_blocked'}))
+      assert.equal((await runBrief()).body.error, 'synthetic_blocked')
+      assert.equal(total, 0)
+      privacy.registerPrivacyReviewer(async payload => {
+        approved = JSON.stringify(payload)
+        const source = JSON.parse(payload.abstract_facts[0])
+        assert.equal(source.sourceVersion.documentId, sourceA.id)
+        assert.equal(source.sourceVersion.revision, sourceA.revision)
+        assert.equal(source.content, sourceA.content)
+        return {ok:true,revision:'fixture-review'}
+      })
+      mode = 'unsupported'
+      assert.equal((await runBrief()).body.error, 'structured_output_unavailable')
+      for (mode of ['missing','extra','type']) {
+        const invalid = await runBrief()
+        assert.equal(invalid.status, 502)
+        assert.equal(invalid.body.message, 'invalid_case_brief')
+      }
+      mode = 'cancel'
+      waiting = new Promise(resolve => { started = resolve })
+      const inflight = runBrief()
+      const signal = await Promise.race([waiting, inflight.then(value => assert.fail(JSON.stringify(value)))])
+      assert.equal((await rig.api('/casebrief/cancel',body)).status,'cancelled')
+      assert.notEqual((await inflight).status,200)
+      assert.ok(signal.aborted)
+      mode = 'native'
+      const final = await runBrief()
+      assert.equal(final.status,200,JSON.stringify(final.body))
+      assert.equal(final.body.structuredOutput.transport,'native_schema')
+      assert.equal(final.body.reviewRevision,'fixture-review')
+      assert.equal(final.body.validation,'json_validate')
+      assert.equal(final.body.sections.conclusion,'未知')
+      assert.equal((await runBrief()).body.fromCache,true)
+      assert.equal(total,6)
+      privacy.registerPrivacyReviewer(null)
+    }
     console.log('P05-W05 fixed DOCX revision + three stories + UTF-16 spans, local eyecite/EU/CN candidates, cross-source exceptions, cache/cancel and unknown style: PASS')
   } finally {
     await rig.close()

@@ -38,7 +38,7 @@ export interface Store {
   createTurn(t: Omit<TurnRecord, 'created_at' | 'updated_at'> & { created_at?: number }): TurnRecord;
   createTurnWithItem(t: Parameters<Store['createTurn']>[0], item: TurnItem, admission?: { queue?: boolean }): { turn: TurnRecord; duplicate: boolean };
   getTurn(id: string): TurnRecord | undefined;
-  updateTurn(id: string, patch: Partial<Pick<TurnRecord, 'status' | 'error'>>): TurnRecord | undefined;
+  updateTurn(id: string, patch: Partial<Pick<TurnRecord, 'status' | 'error' | 'structured_result'>>): TurnRecord | undefined;
   /** #165 S4.1 拆旧活跃查询：严格活跃 = status='running'（不含 queued）。
    * 审批/提问/子任务/操作路由/busy 判断都按严格活跃语义取。 */
   runningTurnOfThread(threadId: string): TurnRecord | undefined;
@@ -148,6 +148,7 @@ export function toContractTurn(t: TurnRecord, items: TurnItem[], guardrail?: 'si
     id: t.id,
     threadId: t.thread_id,
     status: t.status,
+    ...(t.structured_result ? { structuredOutput: JSON.parse(t.structured_result) as import('../delegate/structured-output.js').StructuredOutput } : {}),
     error: t.status === 'aborted' && t.error?.startsWith('interrupt:') ? null : t.error,
     ...(t.status === 'aborted' && t.error?.startsWith('interrupt:') ? { reason: t.error.slice('interrupt:'.length) } : {}),
     ...(guardrail ? { reason: 'guardrail-timeout', guardrail } : {}),
@@ -208,6 +209,8 @@ CREATE TABLE IF NOT EXISTS turns (
   error TEXT,
   mode TEXT,
   gui_plan TEXT,
+  structured_request TEXT,
+  structured_result TEXT,
   client_request_id TEXT,
   model TEXT,
   created_at INTEGER NOT NULL,
@@ -289,6 +292,8 @@ export function openStore(dataDir: string): Store {
       // A9 计划模式: per-turn effective mode + the reserved plan context
       `ALTER TABLE turns ADD COLUMN mode TEXT`,
       `ALTER TABLE turns ADD COLUMN gui_plan TEXT`,
+      `ALTER TABLE turns ADD COLUMN structured_request TEXT`,
+      `ALTER TABLE turns ADD COLUMN structured_result TEXT`,
       // #165 S4.1（方案 §3.4 ①）：排队接纳的最少提交态——稳定请求 ID（幂等接纳）
       // 与模型选择随回合行持久（重启后接纳记录仍可返回/恢复）
       `ALTER TABLE turns ADD COLUMN client_request_id TEXT`,
@@ -474,12 +479,13 @@ export function openStore(dataDir: string): Store {
       const ts = now();
       const { created_at: createdAtOverride, ...rest } = t as typeof t & { created_at?: number };
       db.prepare(
-        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, client_request_id, model, created_at, updated_at)
-         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @client_request_id, @model, @created_at, @updated_at)`
+        `INSERT INTO turns (id, thread_id, status, error, mode, gui_plan, structured_request, client_request_id, model, created_at, updated_at)
+         VALUES (@id, @thread_id, @status, @error, @mode, @gui_plan, @structured_request, @client_request_id, @model, @created_at, @updated_at)`
       ).run({
         error: null,
         mode: null,
         gui_plan: null,
+        structured_request: null,
         client_request_id: null,
         model: null,
         ...rest,
@@ -525,7 +531,7 @@ export function openStore(dataDir: string): Store {
       const cur = store.getTurn(id);
       if (!cur) return undefined;
       const next = { ...cur, ...patch, updated_at: now() };
-      db.prepare(`UPDATE turns SET status=@status, error=@error, updated_at=@updated_at WHERE id=@id`).run(next);
+      db.prepare(`UPDATE turns SET status=@status, error=@error, structured_result=@structured_result, updated_at=@updated_at WHERE id=@id`).run(next);
       return store.getTurn(id);
     },
     // #165 S4.1：严格活跃查询（status='running'）——旧混查 queued/running 的

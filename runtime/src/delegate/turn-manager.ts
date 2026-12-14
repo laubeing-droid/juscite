@@ -24,7 +24,8 @@ import { validateGuiPlanContext, type GuiPlanContext } from '../shared/gui-plan.
 import { validateQuotedRefs, type QuotedRef } from '../shared/quoted-ref.js';
 import { effectiveAttachmentIds, type TurnAttachmentsResolution } from '../attachments/attachment-turn.js';
 
-export interface StartTurnParams {
+import { structuredRequest, type StructuredRequest } from './structured-output.js';
+export interface StartTurnParams extends StructuredRequest {
   budget?: TurnBudget;
   background?: boolean;
   prompt: string;
@@ -184,6 +185,8 @@ export class TurnManager {
       }
     }
     const turnId = `turn_${randomUUID()}`;
+    const structured = structuredRequest(params);
+    if (structured.responseSchema) params = { ...params, ...structured };
     const draft: Parameters<Store['createTurn']>[0] = {
       id: turnId,
       thread_id: threadId,
@@ -191,6 +194,7 @@ export class TurnManager {
       mode: params.mode ?? thread.mode,
       client_request_id: options.clientRequestId,
       model: params.model,
+      ...(structured.responseSchema ? { structured_request: JSON.stringify(structured) } : {}),
       gui_plan: guiPlan ? JSON.stringify(guiPlan) : undefined,
     };
     const userItem: TurnItem & { inlineRequestDigest?: string; acceptedModelSelection?: string | null } = {
@@ -283,6 +287,7 @@ export class TurnManager {
       || (normalizedPlan && !normalizedPlan.ok) || (normalizedQuotes && !normalizedQuotes.ok)
       || !isDeepStrictEqual((normalizedPlan?.ok ? normalizedPlan.context : undefined), parseTurnGuiPlan(turn))
       || !isDeepStrictEqual((normalizedQuotes?.ok ? normalizedQuotes.refs : []), item.quoted ?? [])
+      || !isDeepStrictEqual(structuredRequest(params), turn.structured_request ? JSON.parse(turn.structured_request) : {})
       || !isDeepStrictEqual(params.toolPolicy, item.toolPolicy)
       || !isDeepStrictEqual(params.budget, item.budget)
       || (params.background === true) !== (item.background === true)
@@ -327,8 +332,19 @@ export class TurnManager {
           this.finishTurn(next.id, 'failed', 'queued turn lost its user message');
           continue;
         }
+        let structured: StructuredRequest = {};
+        if (next.structured_request != null) {
+          try {
+            structured = structuredRequest(JSON.parse(next.structured_request));
+            if (!structured.responseSchema) throw new Error('invalid_response_schema');
+          } catch {
+            this.finishTurn(next.id, 'failed', 'invalid_response_schema');
+            continue;
+          }
+        }
         this.bus.emit(threadId, 'turn_started', { status: 'running' }, { turnId: next.id });
         const params: StartTurnParams = {
+          ...structured,
           prompt: userItem.text ?? '',
           ...(userItem.toolPolicy ? { toolPolicy: userItem.toolPolicy } : {}),
           ...(userItem.budget ? { budget: userItem.budget } : {}),
@@ -527,6 +543,14 @@ export class TurnManager {
         threadId: turn.thread_id,
         turnId: turn.id,
         prompt: params.prompt,
+        ...(params.responseSchema ? {
+          responseSchema: params.responseSchema, allowSchemaFallback: params.allowSchemaFallback,
+          reportStructuredOutput: value => {
+            if (!signal.aborted && this.store.getTurn(turn.id)?.status === 'running') {
+              this.store.updateTurn(turn.id, { structured_result: JSON.stringify(value) });
+            }
+          },
+        } : {}),
         ...(params.budget ? { budget: params.budget } : {}),
         ...(params.toolPolicy ? { toolPolicy: params.toolPolicy } : {}),
         model: params.model ?? this.store.getThread(turn.thread_id)?.model,

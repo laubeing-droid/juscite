@@ -186,14 +186,14 @@ export interface DshPluginHostOptions {
   registerToolPolicies?: (policies: ReadonlyMap<string, 'auto' | 'on-request' | 'never'>) => void;
   /** P15-W01 modelText（MEM-TEXT-API-01）：serve-entry 传 () => piDelegate.completeText 形式的
    * 惰性 callback（不是启动即取）；未提供时 ctx.modelText.complete 调用具名 fail-closed，挂载不受影响。 */
-  modelTextComplete?: (input: {
+  modelTextComplete?: (input: import('../../delegate/structured-output.js').StructuredRequest & {
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
     model: string;
     temperature?: number;
     maxTokens?: number;
     timeoutMs?: number;
     signal?: AbortSignal;
-  }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number }>;
+  }) => Promise<{ text: string; model: string; usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number }; durationMs: number; structuredOutput?: import('../../delegate/structured-output.js').StructuredOutput }>;
   logger?: { info(msg: string): void; warn(msg: string): void; error(msg: string, err?: unknown): void };
 }
 

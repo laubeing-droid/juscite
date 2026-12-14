@@ -626,11 +626,19 @@ export function createCaseBriefService({ readSource, extract, generate }) {
       }
       const values = result.values
       if (!values || typeof values !== 'object' || Array.isArray(values) ||
+          Object.keys(values).length !== briefFields.length ||
           Object.keys(values).some(field => !briefFields.includes(field)) ||
           briefFields.some(field => values[field] != null && typeof values[field] !== 'string')) {
         throw auditError('invalid_case_brief', '案例简报输出未通过四段校验', 502)
       }
+      const current = await readSource(input.sourceRef, context, signal)
+      signal.throwIfAborted()
+      if (current.id !== version.documentId || current.revision !== version.revision || current.content !== located.source.content) {
+        throw auditError('brief_source_changed', '案例原文已变化，请重新定位', 409)
+      }
       const brief = { citation: located.citation, sourceVersion: version,
+        structuredOutput: result.structuredOutput, validation: 'json_validate',
+        payloadRevision: result.payloadRevision, reviewRevision: result.reviewRevision,
         sections: Object.fromEntries(briefFields.map(field => [field, values[field]?.trim() || '未知'])), fromCache: false }
       cache.set(cacheKey, brief)
       if (cache.size > 32) cache.delete(cache.keys().next().value)

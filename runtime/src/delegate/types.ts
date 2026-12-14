@@ -20,7 +20,8 @@ export interface TurnBudget {
   maxToolCalls?: number;
 }
 
-export interface DelegateTurnInput {
+import type { StructuredCall } from './structured-output.js';
+export interface DelegateTurnInput extends StructuredCall {
   budget?: TurnBudget;
   threadId: string;
   turnId: string;
@@ -96,6 +97,7 @@ export class StubDelegate implements TurnDelegate {
   private controllers = new Map<string, AbortController>();
 
   async execute(input: DelegateTurnInput): Promise<void> {
+    if (input.responseSchema) throw new Error('structured_output_unavailable');
     const ac = new AbortController();
     this.controllers.set(input.turnId, ac);
     const notice =

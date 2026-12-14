@@ -76308,6 +76308,169 @@ function CaseThreads({ caseId, activeThreadId, onSelectThread }) {
     ))
   );
 }
+function CaseAnalysis({ caseId, onTab }) {
+  const names2 = { material_review: "\u6750\u6599\u590D\u6838", fact_extraction: "\u4E8B\u5B9E\u63D0\u53D6", issue_identification: "\u4E89\u70B9\u8BC6\u522B", legal_research: "\u6CD5\u5F8B\u7814\u7A76", similar_cases: "\u7C7B\u6848\u67E5\u627E", argument_construction: "\u8BBA\u8BC1\u6784\u5EFA", document_drafting: "\u8D77\u8349\u6587\u4E66", manual_review: "\u4EBA\u5DE5\u590D\u6838", knowledge_candidate: "\u77E5\u8BC6\u5019\u9009", local_tidy: "\u672C\u5730\u6574\u7406" };
+  const states4 = { prepared: "\u5F85\u8FD0\u884C", running: "\u8FD0\u884C\u4E2D", cancelled: "\u5DF2\u53D6\u6D88", failed: "\u5931\u8D25", completed: "\u5DF2\u5B8C\u6210\uFF0C\u5F85\u6838", stale_source: "\u8F93\u5165\u5DF2\u53D8\uFF0C\u5F85\u590D\u6838" };
+  const [list, setList] = useState18({ items: [], materials: [], workflow: [] }), [selection2, select3] = useState18(null);
+  const [detail, show2] = useState18(null), [notice2, notify] = useState18(""), [blocks, setBlocks] = useState18([]);
+  const [validation, mode] = useState18("provider"), [reason, explain] = useState18(""), [paragraphs, edit] = useState18([]);
+  const [busy, setBusy] = useState18(false), [history2, setHistory] = useState18(false);
+  const request = useRef15(0), reading = useRef15(0);
+  const selected2 = selection2 ?? list.materials.map((m) => m.id);
+  const get = (name2, params = {}) => api("/analysis/" + name2 + "?" + new URLSearchParams({ caseId, ...params }));
+  const post = (name2, data2) => api("/analysis/" + name2, { caseId, ...data2 });
+  async function load(cursor2 = "", past = history2) {
+    const n = ++request.current;
+    const result = await get(past ? "history" : "runs", { cursor: cursor2, limit: 20 });
+    if (n !== request.current) return;
+    setList((previous) => ({ ...previous, ...result, items: cursor2 ? [...previous.items, ...result.items] : result.items }));
+  }
+  useEffect15(() => {
+    load().catch((e) => notify(e.message));
+    return () => {
+      request.current++;
+      reading.current++;
+    };
+  }, []);
+  async function inspect(runId) {
+    const n = ++reading.current;
+    const item = await get("item", { runId });
+    const [{ reasons }, { events }] = await Promise.all([get("stale", { runId }), get("trace", { runId })]);
+    if (n !== reading.current) return;
+    show2({ ...item, reasons, events });
+    edit(item.payload.paragraphs?.map((p) => p.text) || []);
+    explain("");
+    setList((prev) => ({ ...prev, items: prev.items.map((row8) => row8.id === runId ? item.run : row8) }));
+  }
+  async function perform(task2) {
+    setBusy(true);
+    notify("");
+    try {
+      await task2();
+    } catch (e) {
+      notify(e.payload?.code === "analysis_not_claimable" ? "\u5DF2\u5728\u522B\u5904\u8FD0\u884C\uFF0C\u8BF7\u5237\u65B0\u3002" : e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function prepare(local) {
+    if (local && !window.confirm("\u53EA\u5728\u672C\u5730\u6309\u6BB5\u6574\u7406\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u786E\u8BA4\u7EE7\u7EED\uFF1F")) return;
+    const result = await post(local ? "local-tidy" : "standard", { materialIds: selected2, validation, confirmLocal: local });
+    notify(result.existing ? "\u540C\u4E00\u8F93\u5165\u5DF2\u51C6\u5907\uFF0C\u6CBF\u7528\u539F\u8BB0\u5F55\u3002" : "\u5DF2\u51C6\u5907\uFF0C\u672A\u53D1\u9001\u6A21\u578B\u8BF7\u6C42\u3002");
+    await load();
+    await inspect(result.run.id);
+  }
+  async function execute(row8, cancel = false) {
+    if (!cancel && !window.confirm("\u5C06\u5411\u6240\u914D\u7F6E\u7684\u6A21\u578B\u53D1\u9001\u8FD9\u6761\u8BB0\u5F55\u4E2D\u9009\u5B9A\u7684\u6750\u6599\u6B63\u6587\u3002\u8BF7\u5148\u6838\u5BF9\u5916\u53D1\u6388\u6743\u548C\u8131\u654F\u60C5\u51B5\u3002")) return;
+    const data2 = { runId: row8.id, expectedRevision: row8.revision, outboundApproved: !cancel };
+    if (!cancel) setList((prev) => ({ ...prev, items: prev.items.map((r) => r.id === row8.id ? { ...r, status: "running", revision: r.revision + 1 } : r) }));
+    try {
+      const result = await post(cancel ? "cancel" : "run", data2);
+      await inspect(row8.id);
+      if (result.recovery === "unknown") notify("\u6682\u65F6\u65E0\u6CD5\u786E\u8BA4\u56DE\u5408\u72B6\u6001\uFF0C\u8BF7\u91CD\u65B0\u67E5\u770B\u3002\u4E0D\u4F1A\u81EA\u52A8\u91CD\u53D1\u3002");
+    } catch (e) {
+      notify(e.payload?.code === "analysis_not_claimable" ? "\u5DF2\u5728\u522B\u5904\u8FD0\u884C\uFF0C\u8BF7\u5237\u65B0\u3002" : e.message);
+    } finally {
+      await load().catch((e) => notify(e.message));
+    }
+  }
+  const selectedRun = detail?.run;
+  const line4 = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 10 };
+  return h18(
+    "section",
+    { "aria-label": "\u6848\u4EF6\u5206\u6790\u8BB0\u5F55", style: { lineHeight: 1.6, overflowWrap: "anywhere" } },
+    h18("h3", null, "\u51C6\u5907\u5206\u6790"),
+    h18("div", { style: line4 }, list.workflow.map((w) => h18("span", { key: w.item, style: { color: w.available ? color.text : color.muted } }, names2[w.item] + (w.available ? "" : " \xB7 \u672A\u63A5\u52A8\u4F5C")))),
+    h18(
+      "fieldset",
+      { style: { border: "1px solid " + color.border, padding: 12, marginBottom: 12 } },
+      h18("legend", null, "\u672C\u6B21\u6750\u6599"),
+      list.materials.map((m) => h18("label", { key: m.id, style: { display: "block" } }, h18("input", {
+        type: "checkbox",
+        checked: selected2.includes(m.id),
+        onChange: (e) => {
+          select3(e.target.checked ? [...selected2, m.id] : selected2.filter((id2) => id2 !== m.id));
+          setBlocks([]);
+        }
+      }), m.name)),
+      !list.materials.length && button8("\u6DFB\u52A0\u8BC1\u636E\u6750\u6599", () => onTab("evidence")),
+      h18(
+        "div",
+        { style: { ...line4, marginTop: 10 } },
+        h18(
+          "select",
+          { style: control, "aria-label": "\u7ED3\u6784\u7EA6\u675F", value: validation, onChange: (e) => mode(e.target.value) },
+          h18("option", { value: "provider" }, "\u8981\u6C42\u6A21\u578B\u539F\u751F\u7ED3\u6784\u7EA6\u675F"),
+          h18("option", { value: "local" }, "\u5141\u8BB8\u4E0D\u652F\u6301\u65F6\u8FD4\u56DE\u6587\u672C\u5E76\u5728\u672C\u5730\u6821\u9A8C")
+        ),
+        button8("\u51C6\u5907\u6E05\u5355", () => perform(() => prepare(false)), busy || !selected2.length),
+        button8("\u672C\u5730\u6574\u7406", () => perform(() => prepare(true)), busy || !selected2.length)
+      )
+    ),
+    h18("div", { style: line4 }, ...["publish_analysis", "deliver", "write_local_doc"].map((action, i) => button8(["\u6838\u5BF9\u53D1\u5E03\u6761\u4EF6", "\u6838\u5BF9\u4EA4\u4ED8\u6761\u4EF6", "\u6838\u5BF9\u672C\u5730\u6587\u4E66\u6761\u4EF6"][i], () => perform(async () => {
+      const result = await get("blockers", { action, materialIds: selected2.join(",") });
+      setBlocks(result.blockers);
+      if (!result.blockers.length) notify("\u6240\u9009\u52A8\u4F5C\u65E0\u963B\u65AD\u9879\u3002");
+    }), busy, { key: action }))),
+    blocks.map((b) => h18("div", { key: b.code }, button8(b.code + " \xB7 " + b.label, () => onTab(b.target)), b.missing.ids.join("\u3001"))),
+    notice2 && h18("p", { role: "status" }, notice2),
+    h18(
+      "div",
+      { style: line4 },
+      h18("h3", null, history2 ? "\u7248\u672C\u5386\u53F2" : "\u5DE5\u4F5C\u5355\u5143"),
+      button8(history2 ? "\u5DE5\u4F5C\u5355\u5143\u5217\u8868" : "\u7248\u672C\u5386\u53F2", () => perform(async () => {
+        await load("", !history2);
+        setHistory(!history2);
+      }), busy),
+      button8("\u5237\u65B0\u5206\u6790", () => perform(() => load()), busy)
+    ),
+    list.items.map((row8) => h18(
+      "div",
+      { key: row8.id, style: { ...line4, borderBottom: "1px solid " + color.border, paddingBottom: 8 } },
+      h18("span", null, (names2[row8.kind] || row8.kind) + " \xB7 " + (states4[row8.status] || row8.status) + " \xB7 v" + row8.revision + " \xB7 " + new Date(row8.updatedAt).toLocaleString()),
+      h18("small", null, (row8.refs.materialIds || []).map((id2) => list.materials.find((m) => m.id === id2)?.name || id2).join("\u3001")),
+      row8.error && h18("span", { style: { color: color.danger } }, row8.error.message + (row8.error.retryable ? " \xB7 \u53EF\u91CD\u8BD5" : "")),
+      row8.kind === "material_review" && ["prepared", "failed"].includes(row8.status) && button8("\u8FD0\u884C", () => execute(row8), busy),
+      row8.status === "running" && button8("\u53D6\u6D88\u8FD0\u884C", () => execute(row8, true)),
+      button8("\u67E5\u770B\u4E0E\u8FFD\u6EAF", () => perform(() => inspect(row8.id)), busy)
+    )),
+    list.nextCursor && button8("\u52A0\u8F7D\u66F4\u591A\u5206\u6790", () => perform(() => load(list.nextCursor)), busy),
+    detail && h18(
+      "article",
+      { style: { padding: 14, background: color.card } },
+      h18("h3", null, (names2[selectedRun.kind] || selectedRun.kind) + " \xB7 v" + selectedRun.revision),
+      detail.recovery === "unknown" && h18("p", null, "\u56DE\u5408\u72B6\u6001\u6682\u65F6\u672A\u77E5\uFF0C\u672A\u91CD\u65B0\u53D1\u9001\u3002"),
+      detail.reasons.map((s, i) => h18(
+        "p",
+        { key: i, style: { color: s.status === "unknown" ? color.muted : color.danger } },
+        s.status === "unknown" ? "\u7248\u672C\u6682\u8BFB\u4E0D\u5230" : s.sourceId + " \u4ECE " + JSON.stringify(s.from) + " \u53D8\u4E3A " + JSON.stringify(s.to) + "\uFF0C\u5F71\u54CD " + s.affects.join("\u3001")
+      )),
+      detail.payload.transport && h18("p", null, detail.payload.transport === "native_schema" ? "\u539F\u751F\u7ED3\u6784\u7EA6\u675F\uFF0C\u5DF2\u672C\u5730\u68C0\u67E5" : "JSON \u6587\u672C\uFF0C\u672C\u5730\u68C0\u67E5"),
+      detail.payload.path && h18("p", null, "\u5019\u9009\u672A\u901A\u8FC7\u6821\u9A8C \xB7 " + detail.payload.path),
+      detail.payload.items?.map((v) => h18("p", { key: v.materialId }, v.materialId + " \xB7 " + v.summary)),
+      detail.payload.executionMode === "local_tidy" && h18(
+        "div",
+        null,
+        h18("strong", null, detail.payload.label),
+        paragraphs.map((text, i) => h18("textarea", {
+          key: i,
+          style: { ...control, width: "100%" },
+          "aria-label": "\u6574\u7406\u6BB5\u843D " + (i + 1),
+          value: text,
+          onChange: (e) => edit(paragraphs.map((v, j) => i === j ? e.target.value : v))
+        })),
+        h18("input", { style: control, "aria-label": "\u6539\u7A3F\u539F\u56E0", placeholder: "\u6539\u7A3F\u539F\u56E0", value: reason, onChange: (e) => explain(e.target.value) }),
+        button8("\u4FDD\u5B58\u6574\u7406\u7A3F", () => perform(async () => {
+          await post("local-tidy", { confirmLocal: true, runId: selectedRun.id, expectedRevision: selectedRun.revision, reason, paragraphs });
+          await inspect(selectedRun.id);
+        }), busy || !reason.trim())
+      ),
+      h18("h4", null, "\u6765\u6E90\u4E0E\u64CD\u4F5C\u8BB0\u5F55"),
+      h18("p", null, "\u6765\u6E90\u987A\u5E8F \xB7 " + (selectedRun.refs.materialIds || []).join(" \u2192 ")),
+      detail.events.length ? detail.events.map((e) => h18("p", { key: e.event_id }, [new Date(e.created_at).toLocaleString(), e.kind, e.old_version ? "v" + e.old_version + " \u2192" : "", "v" + e.new_version, e.reason, e.event_id].filter(Boolean).join(" \xB7 "))) : h18("p", null, "\u7F3A\u5C11\u5386\u53F2\u8BB0\u5F55")
+    )
+  );
+}
 function CaseApplication({ navigationTarget, onNavigateApplication, activeThreadId, onSelectThread, onAskAgent, pendingIntent, ackApplicationIntent, runApplicationIntent } = {}) {
   const [rows, setRows] = useState18([]), [procedures, setProcedures] = useState18({});
   const [query2, setQuery] = useState18(""), [status, setStatus] = useState18("");
@@ -76910,7 +77073,8 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h18(JurisdictionSelectRegion, { key: "jurisdiction-" + selected2.case.id, caseId: selected2.case.id, onAskAgent }),
         h18(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h18(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
-        h18("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h18("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        tab2 === "analysis" && h18(CaseAnalysis, { key: selected2.case.id, caseId: selected2.case.id, onTab: setTab }),
         tab2 === "processing" && h18(ComplianceRegisterTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "filings" && h18(EntityComplianceTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "profile" && h18(ExtractionProfileTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id, caseRevision: selected2.case.revision, onChanged: () => open(selected2.case.id) }),

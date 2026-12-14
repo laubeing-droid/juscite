@@ -4135,3 +4135,10 @@ OpenContracts，检出 86e7653463ea06edb1732d38c07da24e1dbd30e6，MIT，Copyrigh
 - workspace/conversion-jobs.js、archive-worker.js、material-jobs.js、index.js 和 client/batch-convert.js 等。沿用现有登记材料、当前授权、原子写入与单一客户端工厂。批量分组、单飞、独立进程和容量参考doc-heuristics v0.3.24、case-access-ref backend/src/lib/documentConverter.libreOffice.ts、config.ts 与element-templates的可见行为，自行实现。未搬入doc-heuristics主程序、element-templates或 AGPL 源码。ZIP 用 Python 标准库，RAR 固定随包 node-unrar-js 2.0.2 原始发行文件。封装 MIT，解压引擎另有 UnRAR 禁止复现压缩算法条款，详见 workspace/vendor/node-unrar-js/SOURCE.md 和 LICENSE.txt。
 - docs/conversion.js 在 Node 适配 [docassemble.base 1.10.18 的 pandoc.py 第 61–150 行](https://github.com/jhpyle/docassemble/blob/12332fcfe7bc992cff96c4b4ab993949bb632412/docassemble_base/docassemble/base/pandoc.py#L61-L150) 三条转换协议，原 MIT 许可见 packaging/assets-src/interview-runtime/upstream/docassemble/LICENSE.txt。ConvertAPI 采用官方 HTTPS 表单协议，不另装 SDK。OpenContracts opencontractserver/constants/document_processing.py 和 pipeline/base/exceptions.py 仅用于核对 408、429 与服务端错误的行为。脱敏预检、完整原件核对、一次票、禁止重定向、密钥隔离与取消由本项目实现。Gotenberg 只接受管理端 config.conversion.gotenberg 或启动时 JUSCITE_GOTENBERG_URL 指定的 HTTPS 域名，服务凭据保存在插件 keychain，材料和请求不能改地址。
 - 共用随包 legal_document_formatting/scripts/convert-bridge.mjs 和 legacy_office_worker.py，见该技能 SOURCE.md。产物独立保存，不修改原件和 DOCX 主版本。必须人工复核复杂表格与转换结果。
+
+## P04-W05 案件分析记录、状态与结构化回合
+
+- 行为和字段参考 20261206 本地 legal-reasoning/backend/app 的 main.py、models.py、services/workflow/constants.py、steps/checkers.py、gateway.py 与 version_history.py。原来源无许可文件，不据此授予复制或再分发权。按施工单保留十九个阻断码和提示语，基于本仓案件登记、材料原件、访问控制和审计独立实现。来源与许可由权利方和业主另行确认。
+- cases/case-analysis.js 延用 P01-W51 同表，读取失败事件不进入分析队列。仅材料复核已接模型，显式本地整理保留材料版本和人工修改理由。未接动作、未发布快照和不能读取的来源不标通过。案件客户端接入原工作台和同一个 React 实例。
+- runtime/src/delegate/structured-output-payload.ts 来自方案目录《复用结构化输出补丁.ts》。structured-output.ts 及同 Pi 的回合、纯文本、排队、幂等和持久化适配由本仓实现，沿用现有 SDK、模型准入、隐私和权限边界。链路诊断仅描述约束传输方式，业务输出仍由使用者独立校验。
+- legal 下 CaseBrief 与类案矩阵延用 P05-W05、P05-W60 既有来源和许可。授权、外发复核、结构校验与法源核验分别判断。未验证真实模型、法律正确性或生产可发布性。

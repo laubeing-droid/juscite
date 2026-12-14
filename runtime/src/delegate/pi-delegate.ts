@@ -42,6 +42,7 @@ import type {
   ToolResultMessage,
   TranscriptContext,
 } from '@earendil-works/pi-ai';
+import { structuredRequest, structuredStream, type StructuredCall, type StructuredRequest, type StructuredOutput } from './structured-output.js';
 import type { TurnDelegate, DelegateTurnInput } from './types.js';
 import type { TurnControlMode } from './turn-manager.js';
 import { createToolStormGuard, toolArgumentKey } from './tool-storm.js';
@@ -203,7 +204,7 @@ export interface PiModelsBundle {
   catalogModels: readonly Model<Api>[];
   ensureModels(): Promise<MutableModels>;
   /** 供应商流入口（StreamFn）：飞行模式闸在此接（捕获后放行 models.streamSimple）。 */
-  streamFn: (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions & { admissionObserver?: ModelAdmissionObserver }) => ReturnType<StreamFn>;
+  streamFn: (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions & StructuredCall & { admissionObserver?: ModelAdmissionObserver }) => ReturnType<StreamFn>;
   providerId: string;
   /** #165 S2：M21 飞行模式闸回接（http-server 宿主装配后注入；对话流与摘要
    * 请求同走供应商流入口=同一闸）。 */
@@ -319,7 +320,7 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
   const nativeKind = settings.searchMode === 'provider-native' ? nativeSearchKindFor(settings.endpointFormat) : undefined;
   const streamFn: PiModelsBundle['streamFn'] = async (model, context, options) => {
     const models = await ensureModels();
-    const { admissionObserver, ...sdkOptions } = options ?? {};
+    const { admissionObserver, responseSchema, allowSchemaFallback, reportStructuredOutput, disableNativeSearch, ...sdkOptions } = options ?? {};
     const scope = admissionScope(model);
     let release: (() => void) | undefined;
     try {
@@ -338,7 +339,7 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
       return stream;
     }
     try {
-      const stream = await admittedStream(model, context, sdkOptions, models);
+      const stream = await admittedStream(model, context, sdkOptions, models, { responseSchema, allowSchemaFallback, reportStructuredOutput, disableNativeSearch });
       void stream.result().then(release, release);
       return stream;
     } catch (error) {
@@ -346,25 +347,33 @@ export function createPiModels(settings: PiModelSettings, catalog: ModelCatalog,
       throw error;
     }
   };
-  const admittedStream = async (model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions, models: MutableModels) => {
+  const admittedStream = async (model: Model<Api>, context: TranscriptContext, options: SimpleStreamOptions, models: MutableModels, call: StructuredCall) => {
+    const send = (opts: SimpleStreamOptions) => call.responseSchema
+      ? structuredStream(model, opts, call, async next => models.streamSimple(model, context, next))
+      : models.streamSimple(model, context, opts);
     if (model.provider !== providerId && credentials) {
       outboundGate?.('model:' + model.provider + ':oauth');
       return models.streamSimple(model,context,options);
     }
-    if (!nativeKind) {
+    if (!nativeKind || call.disableNativeSearch) {
       // The SDK encodes an aborted signal as an aborted stream, never a rejected StreamFn promise.
-      return models.streamSimple(model, context, options);
+      return send(options);
     }
     const native = createProviderNativeSearch({ kind: nativeKind, maxSearches: PROVIDER_MAX_SEARCHES, stored: false });
     const nativeOptions: SimpleStreamOptions = {
       ...options,
-      onPayload: (payload, streamModel) => native.onPayload(payload) ?? options?.onPayload?.(payload, streamModel),
+      onPayload: call.responseSchema
+        ? async (payload, streamModel) => {
+            const prior = await options?.onPayload?.(payload, streamModel) ?? payload;
+            return native.onPayload(prior) ?? prior;
+          }
+        : (payload, streamModel) => native.onPayload(payload) ?? options?.onPayload?.(payload, streamModel),
       onProviderStreamEvent: (event, streamModel) => {
         options?.onProviderStreamEvent?.(event, streamModel);
         for (const frame of native.onProviderStreamEvent(event)) nativeSearchSink?.(frame);
       },
     };
-    const stream = await models.streamSimple(model, context, nativeOptions);
+    const stream = await send(nativeOptions);
     // Step 结束（result() 是被动 Promise，不消费迭代器）：交付剩余事件帧；
     // 端点不支持（error 且本步未产生任何搜索）→ markDeclined 只退一次。
     void stream.result().then(
@@ -713,6 +722,12 @@ export class PiDelegate implements TurnDelegate {
           }
           return this.bundle!.streamFn(model, context, {
             ...options,
+            ...(live?.input.responseSchema ? {
+              responseSchema: live.input.responseSchema,
+              disableNativeSearch: live.input.toolPolicy !== undefined,
+              allowSchemaFallback: live.input.allowSchemaFallback,
+              reportStructuredOutput: live.input.reportStructuredOutput,
+            } : {}),
             ...(signals.length > 0 ? { signal: AbortSignal.any(signals) } : {}),
             admissionObserver: { start() { if (step) step.admitted = true; }, end() {} },
           });
@@ -925,7 +940,7 @@ export class PiDelegate implements TurnDelegate {
    * MemOS adapters/deepseek-harness/host-llm.ts 的 assertSuccessfulFinish）。本方法不新增
    * memoryPolicy 分支——none 的召回/捕获拦截在 P 侧 host-adapter 与 memory-injector 转发层完成。
    */
-  async completeText(input: {
+  async completeText(input: StructuredRequest & {
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
     model: string;
     temperature?: number;
@@ -937,7 +952,10 @@ export class PiDelegate implements TurnDelegate {
     model: string;
     usage: { promptTokens: number; completionTokens: number; totalTokens: number; costUsd?: number };
     durationMs: number;
+    structuredOutput?: StructuredOutput;
   }> {
+    const spec = structuredRequest(input);
+    let structuredOutput: StructuredOutput | undefined;
     if (!this.bundle) throw new Error('model_unavailable');
     const startedAt = Date.now();
     input.signal?.throwIfAborted();
@@ -989,6 +1007,8 @@ export class PiDelegate implements TurnDelegate {
         }),
         {
           signal: composed,
+          ...spec,
+          ...(spec.responseSchema ? { disableNativeSearch: true, reportStructuredOutput: (value: StructuredOutput) => { structuredOutput = value; } } : {}),
           ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
           ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
         },
@@ -1005,6 +1025,7 @@ export class PiDelegate implements TurnDelegate {
         if (final.stopReason === 'toolUse') throw new Error('model_text_tool_use');
         if (final.stopReason === 'pending') throw new Error('model_text_pending');
         if (final.stopReason === 'deferred') throw new Error('model_text_deferred');
+        if (spec.responseSchema && final.errorMessage) throw Object.assign(new Error(final.errorMessage), { code: final.errorMessage });
         throw new Error(!oauth && final.errorMessage ? `model_text_error: ${final.errorMessage}` : 'model_text_error');
       }
       if (!extracted) throw new Error('model_text_empty');
@@ -1018,6 +1039,7 @@ export class PiDelegate implements TurnDelegate {
           costUsd: final.usage.cost?.total,
         },
         durationMs: Date.now() - startedAt,
+        ...(structuredOutput ? { structuredOutput } : {}),
       };
     } finally {
       if (timeoutTimer !== null) clearTimeout(timeoutTimer);
@@ -1026,6 +1048,7 @@ export class PiDelegate implements TurnDelegate {
   }
 
   async execute(input: DelegateTurnInput): Promise<void> {
+    if (input.responseSchema !== undefined || input.allowSchemaFallback !== undefined) input = { ...input, ...structuredRequest(input) };
     const preferences = standingInstructions(this.opts.personalisation?.());
     // 具名未配置：Pi 缺设置绝不静默 stub——具名失败（TurnManager error 终态，
     // 壳页面显示具名未配置）。
@@ -1117,6 +1140,8 @@ export class PiDelegate implements TurnDelegate {
     // 用户原文路由——B7-1/A3+K1 校准：路由输入=用户 prompt 非注入后文本）
     const settings = this.opts.settings!;
     const catalog = this.opts.modelCatalog!;
+    if (input.responseSchema && input.model && input.model.toLowerCase() !== 'auto' && !catalog.entries.includes(input.model))
+      throw new Error('model_unavailable');
     const modelId =
       input.model?.trim().toLowerCase() === 'auto'
         ? routeAutoModel(input.prompt, catalog)
@@ -1375,6 +1400,8 @@ export class PiDelegate implements TurnDelegate {
       if (live.finished || input.signal.aborted) return;
       if (guardError) throw guardError;
       const final = live.finalAssistant;
+      if (input.responseSchema && final?.stopReason === 'stop' &&
+          !final.content.some(block => block.type === 'text' && block.text.trim())) throw new Error('model_text_empty');
       if (final?.stopReason === 'error') {
         // 具名失败：throw → TurnManager error 事件 + failed 终态（唯一终态出
         // 自 TurnManager，委托只负责把 v1.7.0 的 error 消息兑现成失败）。

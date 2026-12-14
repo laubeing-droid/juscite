@@ -2749,3 +2749,563 @@ section('P04-W50', '规则评估、DAG 与未核草稿', async () => {
     }
   } finally {await rig.close()}
 });
+
+section('P04-W05','案件分析：准备、并发、结构重试、取消、重启与引用追溯',async()=>{
+  const {absorbRig}=await import('./absorb-rig.mjs')
+  const {default:assert}=await import('node:assert/strict')
+  const {join}=await import('node:path')
+  const {writeFileSync}=await import('node:fs')
+  const {DatabaseSync}=await import('node:sqlite')
+  const {setTimeout:sleep}=await import('node:timers/promises')
+  let script=[],threadCount=0,interrupted=0,live,first,second
+  const submissions=[],requests=new Set()
+  const extra=async(req,res,url)=>{
+    if(!url.pathname.startsWith('/v1/threads'))return false
+    const reply=(data,status=200)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(data));return true}
+    if(url.pathname==='/v1/threads')return reply({id:'test-'+(++threadCount)})
+    if(url.pathname.endsWith('/interrupt')){
+      interrupted++
+      live={status:'aborted'}
+      return reply({ok:true})
+    }
+    if(req.method==='GET'){
+      if(live==='lost')return reply({message:'private-provider-error'},503)
+      return reply(live)
+    }
+    let text=''
+    for await(const chunk of req)text+=chunk
+    const body=JSON.parse(text)
+    const key=url.pathname+':'+body.clientRequestId
+    if(requests.has(key))return reply({code:'turn_request_conflict'},409)
+    requests.add(key)
+    submissions.push(body)
+    const next=script.shift()
+    if(typeof next==='number')return reply({message:'private-provider-error'},next)
+    const ids=body.responseSchema.schema.properties.items.items.properties.materialId.enum
+    const valid=JSON.stringify({items:ids.map(materialId=>({materialId,summary:'仅待核'}))})
+    live=next==='wait'?{status:'running'}:next==='lost'?'lost':{
+      status:'completed',structuredOutput:{requested:'strict',transport:next==='fallback'?'json_text':'native_schema',validationOwner:'caller'},
+      items:[{kind:'assistant_text',text:typeof next==='string'&&!['ok','fallback'].includes(next)?next:valid}]}
+    return reply({turnId:'turn-'+submissions.length})
+  }
+  const rig=await absorbRig({plugins:['cases'],domain:'cases',extra})
+  try{
+    const {api,request}=rig
+    const create=async title=>(await api('/workbench/save',{title,party:'合成委托人',our_role:'原告代理人',case_type:'civil_first',case_status:'draft',opened_on:'2026-12-01',closed_on:'',amount_cents:0,agency_fee_cents:''})).case.id
+    const caseId=await create('分析合成甲'),other=await create('分析合成乙')
+    async function add(name){
+      const path=join(rig.root,name)
+      writeFileSync(path,'原件'+name)
+      const {id}=await api('/evidence',{caseId,name,fromPath:path})
+      await api('/evidence/text',{evidenceId:id,text:'甲段落\n乙段落'})
+      return id
+    }
+    first=await add('第一份.txt');second=await add('第二份.txt')
+    const get=(name,id,extras='')=>api('/analysis/'+name+'?caseId='+caseId+(id?'&runId='+id:'')+extras)
+    const choose={caseId,materialIds:[first]}
+    const prepare=(arg=choose)=>api('/analysis/prepare',arg)
+    const run=row=>({caseId,outboundApproved:true,runId:row.id,expectedRevision:row.revision})
+    const start=row=>api('/analysis/run',run(row))
+    const std=await api('/analysis/standard',choose)
+    const id=std.run.id
+    assert.equal((await api('/analysis/standard',choose)).run.id,id)
+    assert.equal((await prepare()).run.id,id)
+    assert.equal((await prepare()).existing,true)
+    const overview=await get('runs')
+    assert.equal(overview.items.length,1)
+    assert.equal(overview.workflow.filter(x=>!x.available).length,8)
+    assert.equal(threadCount,0)
+    assert.equal((await request('/analysis/item?caseId='+other+'&runId='+id)).status,404)
+    const denied=await request('/analysis/local-tidy',choose)
+    assert.equal(denied.body.code,'local_fallback_disabled',JSON.stringify(denied))
+    const draft=(await api('/analysis/local-tidy',{...choose,confirmLocal:true})).run
+    assert.equal((await get('item',draft.id)).payload.model,null)
+    const edit={...run(draft),confirmLocal:true,paragraphs:['甲改','乙改'],reason:'核对页码'}
+    const attempts=await Promise.all([request('/analysis/local-tidy',edit),request('/analysis/local-tidy',edit)])
+    assert.deepEqual(attempts.map(v=>v.status).sort(),[200,409])
+    assert.equal(attempts.find(v=>v.status===409).body.code,'analysis_revision_conflict')
+    assert.equal((await get('item',draft.id)).payload.paragraphs[0].text,'甲改')
+    assert.ok((await get('trace',draft.id)).events.some(e=>e.old_version===1&&e.reason==='核对页码'))
+    assert.equal(threadCount,0)
+    console.log('prepare, local-only, case isolation, audit and CAS PASS')
+    const until=async check=>{for(let i=0;i<200;i++){if(await check())return;await sleep(30)}assert.fail('turn not reached')}
+    assert.equal((await request('/analysis/run',{...run(std.run),outboundApproved:false})).status,403)
+    script=['wait']
+    const job=start(std.run)
+    await until(()=>submissions.length)
+    const concurrent=await request('/analysis/run',run(std.run))
+    assert.equal(concurrent.status,409)
+    assert.equal(concurrent.body.code,'analysis_not_claimable')
+    assert.equal(threadCount,1);assert.equal(submissions.length,1)
+    assert.equal(submissions[0].clientRequestId,id+':2')
+    assert.equal(submissions[0].toolPolicy,'none')
+    assert.equal(submissions[0].allowSchemaFallback,false)
+    assert.equal(submissions[0].responseSchema.strict,true)
+    const now=(await get('item',id)).run
+    assert.equal(now.status,'running')
+    const db=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{db.exec('BEGIN IMMEDIATE;ROLLBACK')}finally{db.close()}
+    assert.equal((await api('/analysis/cancel',run(now))).run.status,'cancelled')
+    assert.equal((await job).run.status,'cancelled')
+    assert.equal(interrupted,1)
+    assert.equal(live.status,'aborted')
+    console.log('single claimant, unlocked DB, real interrupt receipt and cancellation PASS')
+    let current=(await prepare({caseId,materialIds:[second]})).run
+    for(const [status,code,retryable] of [
+      [401,'llm_authentication_failed',false],[402,'llm_quota_exhausted',false],[429,'llm_rate_limited',true],
+      [408,'llm_timeout',true],[400,'llm_request_rejected',false],[503,'llm_provider_unavailable',true]
+    ]){
+      script=[status]
+      current=(await start(current)).run
+      assert.equal(current.status,'failed')
+      assert.equal(current.error.code,code)
+      assert.equal(current.error.retryable,retryable)
+      assert.ok(!JSON.stringify(await get('item',current.id)).includes('private-provider-error'))
+    }
+    script=['fallback']
+    current=(await start(current)).run
+    assert.equal(current.error.code,'structured_output_unavailable')
+    script=['  ','{bad']
+    current=(await start(current)).run
+    assert.equal(current.error.code,'schema_validation_failed');assert.equal(current.attempts,2)
+    assert.equal((await get('item',current.id)).payload.path,'$')
+    assert.match(submissions.at(-1).prompt,/上一次输出未通过校验/)
+    script=['{"items":[{}]}','ok']
+    current=(await start(current)).run
+    assert.equal(current.status,'completed');assert.equal(current.attempts,2)
+    assert.match(submissions.at(-1).prompt,/items\[0\].materialId/)
+    assert.equal(submissions.at(-1).clientRequestId,submissions.at(-2).clientRequestId)
+    console.log('six provider errors, strict refusal, blank/invalid JSON and one bounded repair PASS')
+    const both=await prepare({caseId,materialIds:[first,second],validation:'local'})
+    script=['fallback']
+    assert.equal((await start(both.run)).run.status,'completed')
+    assert.equal((await get('item',both.run.id)).payload.transport,'json_text')
+    script=['lost']
+    const lost=await start((await prepare({...choose,validation:'local'})).run)
+    assert.equal(lost.recovery,'unknown')
+    const count=submissions.length
+    await rig.reopen()
+    assert.equal((await get('item',lost.run.id)).recovery,'unknown')
+    live={status:'completed',structuredOutput:{transport:'native_schema'},items:[{kind:'assistant_text',text:JSON.stringify({items:[{materialId:first,summary:'断线回读'}]})}]}
+    const recovered=await get('item',lost.run.id)
+    assert.equal(recovered.payload.items[0].summary,'断线回读')
+    assert.equal(recovered.run.turnId,lost.run.turnId)
+    assert.equal(submissions.length,count)
+    await api('/evidence/text',{evidenceId:first,text:'纠正了第一份，不变更第二份'})
+    assert.equal((await get('stale',id)).reasons[0].sourceId,first)
+    assert.deepEqual((await get('stale',current.id)).reasons,[])
+    assert.notEqual((await prepare()).run.id,id)
+    assert.deepEqual((await get('blockers',null,'&action=write_local_doc')).blockers,[])
+    assert.ok((await get('blockers',null,'&action=deliver')).blockers.some(b=>b.code==='REPORT_MISSING'))
+    const trace=await get('trace',id)
+    assert.ok(trace.events.length>=3)
+    assert.deepEqual(trace.refs.materialIds,[first])
+    console.log('reopen, no replay, stale per material, blockers and trace PASS')
+    const history=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      const insert=history.prepare("INSERT INTO case_analysis_runs (id,case_id,kind,input_key,created_at,updated_at) VALUES(?,?,'material_review',?,1,1)")
+      history.exec('BEGIN')
+      for(let n=0;n<200;n++)insert.run('h'+n,other,'k'+n)
+      history.exec('COMMIT')
+    }finally{history.close()}
+    const seen=[]
+    let cursor=''
+    do{
+      const page=await api('/analysis/history?caseId='+other+'&limit=17&cursor='+cursor)
+      seen.push(...page.items.map(x=>x.id));cursor=page.nextCursor
+    }while(cursor)
+    assert.equal(seen.length,200);assert.equal(new Set(seen).size,200)
+    console.log('200 simultaneous timestamps cursor PASS')
+    const {pathToFileURL}=await import('node:url')
+    const {dirname}=await import('node:path')
+    const client=rig.host.clientBundles().find(b=>b.plugin.endsWith('dsh-cases'))
+    const model=await import(pathToFileURL(join(dirname(client.file),'..','case-analysis.js')).href)
+    const {blockersFor,retireUnconfirmed,inputKeyOf,validateReview,classifyError}=model
+    assert.equal(inputKeyOf({a:[{b:1,a:0}],c:2}),inputKeyOf({c:2,a:[{a:0,b:1}]}))
+    assert.equal(classifyError('provider_network').code,'llm_network_error')
+    assert.equal(classifyError('provider_http_429').code,'llm_rate_limited')
+    for(const item of [{summary:'无编号'},{materialId:'wrong',summary:'错号'},{materialId:first,summary:12},
+      {materialId:first,summary:'候选',extra:true},{materialId:first,summary:' '}])assert.ok(validateReview(JSON.stringify({items:[item]}),[first]).path)
+    const ctx={caseReady:true,materials:[first],facts:[{id:'a',status:'raw_facts'}],reviewedIds:['a']}
+    assert.deepEqual(blockersFor('issue_identification',ctx),[])
+    const codes=new Set([
+      ...blockersFor('deliver',{materials:[]}),
+      ...blockersFor('deliver',{...ctx,issues:[{id:'i'}],redactionRequired:[first],factsStale:true,issuesStale:true,reviewedIds:[],
+        research:{published:true,id:'r',stale:true},analysis:{id:'a',stale:true},report:{id:'r',stale:true}}),
+      ...blockersFor('deliver',{...ctx,analysis:{id:'a'},report:{id:'r'}}),
+      ...blockersFor('deliver',{...ctx,analysis:{id:'a',reviewed:true},report:{id:'r',reviewed:true}})
+    ].map(b=>b.code))
+    assert.deepEqual([...codes].sort(),["ANALYSIS_INCOMPLETE","ANALYSIS_MISSING","ANALYSIS_READY_TO_PUBLISH","ANALYSIS_STALE","CASE_INPUT_MISSING","FACTS_MISSING","FACTS_PENDING_REVIEW","FACTS_STALE","ISSUES_MISSING","ISSUES_PENDING_REVIEW","ISSUES_STALE","LEGAL_RESEARCH_REQUIRED","LEGAL_RESEARCH_STALE","MATERIALS_MISSING","REDACTION_REQUIRED","REPORT_MISSING","REPORT_PENDING_REVIEW","REPORT_READY_TO_PUBLISH","REPORT_STALE"])
+    const memory=new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try{
+      const issue=memory.prepare("INSERT INTO case_analysis_runs (id,case_id,kind,input_key,input_refs_json,created_at,updated_at) VALUES(?,?,'legal_analysis',?,?,1,1)")
+      for(const revision of [1,2]){
+        const key=inputKeyOf({issueIds:['item1'],factBasisRevision:revision})
+        issue.run('issue-'+revision,other,key,key)
+        assert.throws(()=>issue.run('duplicate',other,key,key),/UNIQUE/)
+      }
+      assert.deepEqual(retireUnconfirmed(memory,other,['item1']),[])
+      assert.equal(retireUnconfirmed(memory,other,[]).length,2)
+      assert.equal((await api('/analysis/stale?caseId='+other+'&runId=issue-1')).reasons[0].status,'unknown')
+    }finally{memory.close()}
+    const before=(await prepare()).run
+    script=['wait']
+    const late=start(before)
+    await until(()=>live.status==='running')
+    await api('/evidence/text',{evidenceId:first,text:'模型执行中，人工修订'})
+    live={status:'completed',structuredOutput:{transport:'native_schema'},items:[{kind:'assistant_text',text:JSON.stringify({items:[{materialId:first,summary:'旧版本候选'}]})}]}
+    assert.equal((await late).run.status,'stale_source')
+    assert.equal((await get('item',draft.id)).payload.paragraphs[0].text,'甲改')
+    const {renameSync}=await import('node:fs')
+    const sourceDb=new DatabaseSync(process.env.JUSCITE_EVIDENCE_DB,{readOnly:true})
+    let source
+    try{source=sourceDb.prepare('SELECT * FROM evidence WHERE id=?').get(first)}finally{sourceDb.close()}
+    const location=join(process.env.JUSCITE_EVIDENCE_ROOT,'cases',caseId,'evidence',source.file_name)
+    renameSync(location,location+'.offline')
+    try{assert.equal((await get('stale',id)).reasons[0].status,'unknown')}
+    finally{renameSync(location+'.offline',location)}
+    console.log('19 blockers, unknown source, issue invalidation and late version isolation PASS')
+  {
+   const {readFileSync}=await import('node:fs')
+   const {createRequire}=await import('node:module'),{readdirSync,existsSync}=await import('node:fs')
+   const repo=process.env.JUSCITE_BUILD_REPO||rig.repo
+   const {chromium}=createRequire(join(repo,'../.tools/package.json'))('playwright-core')
+   const cache=join(process.env.LOCALAPPDATA,'ms-playwright')
+   const executablePath=existsSync(chromium.executablePath())?undefined:readdirSync(cache).filter(s=>s.startsWith('chromium_headless_shell-')).sort().reverse()
+     .map(s=>join(cache,s,'chrome-headless-shell-win64/chrome-headless-shell.exe')).find(existsSync)
+   const shell=join(repo,'shell-source')
+   const {build}=createRequire(join(shell,'package.json'))('esbuild')
+   const code=await build({stdin:{resolveDir:join(shell,'src/renderer/src'),loader:'tsx',contents:`
+     import React from 'react'
+     import {createRoot} from 'react-dom/client'
+     import {bootPluginClientBundles} from './slots/plugin-client-boot'
+     import {SlotOutlet} from './slots/SlotOutlet'
+     import './i18n'
+     window.dsGui={runtimeRequest:async(path,method,body)=>{
+       const r=await fetch(path,{method,body,headers:body?{'content-type':'application/json'}:{}})
+       const reply={ok:r.ok,status:r.status,body:await r.text()}
+       return reply
+     }}
+     const root=createRoot(document.querySelector('main'))
+     window.mount=k=>root.render(<SlotOutlet key={k} slot="sidebar.pages" keyedValue={k} ownerProps={{mode:"access",navigationTarget:k==="juscite-cases-workbench"?window.nav:undefined}}/>)
+     window.boot=bootPluginClientBundles()
+   `},bundle:true,platform:'browser',write:false,jsx:'automatic',alias:{'@shared':join(shell,'src/shared')},logLevel:'error'})
+   const browser=await chromium.launch({headless:true,executablePath})
+   try{
+     const page=await browser.newPage()
+     page.setDefaultTimeout(12000)
+     const errors=[]
+     page.on('pageerror',e=>errors.push(e.message))
+     // Load knowledge's shipped client directly. Do not spawn the optional KS service.
+     const bundles=()=>{
+       const rows=rig.host.clientBundles().filter(b=>/dsh-(workspace|docs|cases)$/.test(b.plugin))
+       if(rows.length)for(const dir of ['docs','knowledge','workspace']){
+         const rootDir=join(repo,'plugins/dsh-engine',dir)
+         const info=JSON.parse(readFileSync(join(rootDir,'package.json'),'utf8'))
+         rows.push({plugin:info.name,file:join(rootDir,info.exports['./client'])})
+       }
+       return rows.map(b=>({plugin:b.plugin,platform:b.platform,code:readFileSync(b.file,'utf8')}))
+     }
+     await page.route('**/*',async r=>{
+       const url=new URL(r.request().url())
+       if(url.origin!==rig.base)return r.abort()
+       if(url.pathname==='/')return r.fulfill({contentType:'text/html',body:'<main></main>'})
+       if(url.pathname==='/v1/dsh/client-bundles')return r.fulfill({json:{bundles:bundles()}})
+       return r.continue()
+     })
+     const mount=k=>page.evaluate(k=>window.mount(k),k)
+     const launch=async expected=>{
+       const entries=bundles()
+       assert.equal(entries.length,expected)
+       for(const row of entries)assert.equal(row.code.split('window.__ModuleLoader__.load(').length,2,row.plugin)
+       await page.goto(rig.base)
+       await page.addScriptTag({content:code.outputFiles[0].text})
+       const boot=await page.evaluate(()=>window.boot)
+       console.log('BOOT',boot.failed,boot.applied)
+       assert.deepEqual(boot.failed,[])
+       assert.equal(new Set(boot.applied).size,expected)
+       if(expected===0)assert.equal(boot.snapshot['sidebar.pages'],0)
+       return boot.snapshot
+     }
+     const legacy=async()=>{
+       for(const [id,label] of [['docs-writing','文书起草'],['juscite-knowledge','知识库'],['workspace-video','视频提取']]){
+         await mount(id)
+         await page.getByText(label,{exact:true}).first().waitFor()
+         console.log('UI OPEN',id)
+       }
+     }
+     const first=await launch(4)
+     await legacy()
+     await page.goto('about:blank')
+     await rig.host.disposeAllAsync()
+     await launch(0)
+     await rig.reopen()
+     assert.deepEqual(await launch(4),first)
+     await legacy()
+     await page.evaluate(caseId=>{window.nav={caseId}},caseId)
+     await mount('juscite-cases-workbench')
+     await page.getByRole('tab',{name:'案件分析',exact:true}).click()
+     const panel=page.getByRole('region',{name:'案件分析记录'})
+     const click=name=>panel.getByRole('button',{name,exact:true}).first().click()
+     await panel.getByText('事实提取 · 未接动作',{exact:true}).waitFor()
+     await click('准备清单')
+     await panel.getByText('已准备，未发送模型请求。',{exact:true}).waitFor()
+     await click('准备清单')
+     await panel.getByText('同一输入已准备，沿用原记录。',{exact:true}).waitFor()
+     page.on('dialog',dialog=>dialog.accept())
+     await click('本地整理')
+     await panel.getByText('未跑模型，待核',{exact:true}).waitFor()
+     await panel.getByLabel('整理段落 1',{exact:true}).fill('重读并修订甲')
+     await panel.getByLabel('改稿原因').fill('合成核定')
+     await click('保存整理稿')
+     await panel.getByText(/case.analysis.edit.*合成核定/).waitFor()
+     await click('核对交付条件')
+     await panel.getByText(/REPORT_MISSING/).waitFor()
+     await click('核对本地文书条件')
+     await panel.getByText('所选动作无阻断项。').waitFor()
+     await click('版本历史')
+     await panel.getByText('工作单元列表',{exact:true}).waitFor()
+     assert.deepEqual(errors,[])
+     console.log('UI prepare, reuse, local edit, history, scoped blockers and real boot PASS')
+   }finally{await browser.close()}
+  }
+  }finally{await rig.close()}
+  {
+    const {default:assert}=await import('node:assert/strict')
+    const {Socket}=await import('node:net')
+    const {mkdtemp,rm}=await import('node:fs/promises')
+    const {join}=await import('node:path')
+    const {tmpdir}=await import('node:os')
+    const root=await mkdtemp(join(tmpdir(),'p04-structured-'))
+    const saved=globalThis.fetch,connect=Socket.prototype.connect
+    const calls=[]
+    let hang,aborts=0,reject=0,reason='',text='{"answer":"yes"}'
+    Socket.prototype.connect=()=>{throw Error('network_blocked')}
+    globalThis.fetch=async(resource,init)=>{
+      const url=new URL(resource instanceof Request?resource.url:String(resource))
+      assert.equal(url.origin,'http://127.0.0.1:49149')
+      const data=JSON.parse(init?.body??await resource.clone().text())
+      calls.push(data)
+      if(hang){
+        const signal=init?.signal??resource.signal
+        hang();hang=null
+        return new Promise((_,fail)=>{
+          const stop=()=>{aborts++;fail(new DOMException('cancelled','AbortError'))}
+          if(signal.aborted)stop()
+          else signal.addEventListener('abort',stop,{once:true})
+        })
+      }
+      if(reject){
+        const status=reject;reject=0
+        if(status==='timeout')throw Object.assign(new Error('timed out synthetic-secret'),{name:'TimeoutError',code:'ETIMEDOUT'})
+        return Response.json({error:{type:'invalid_request_error',message:reason+' synthetic-secret'}},{status})
+      }
+      const message={id:'msg_'+calls.length,type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text,annotations:[]}]}
+      const response={id:'resp_'+calls.length,model:'test',status:'completed',usage:{input_tokens:5,output_tokens:3,total_tokens:8},output:[message]}
+      let events
+      if(url.pathname.endsWith('responses'))events=[
+        {type:'response.created',response:{...response,status:'in_progress',output:[]}},
+        {type:'response.output_item.added',output_index:0,item:{...message,status:'in_progress',content:[]}},
+        {type:'response.content_part.added',output_index:0,content_index:0,part:{...message.content[0],text:''}},
+        {type:'response.output_text.delta',output_index:0,content_index:0,delta:text},
+        {type:'response.output_item.done',output_index:0,item:message},
+        {type:'response.completed',response}]
+      else if(url.pathname.endsWith('messages'))events=[
+        {type:'message_start',message:{...message,model:'test',content:[],usage:{input_tokens:5,output_tokens:0}}},
+        {type:'content_block_start',index:0,content_block:{type:'text',text:''}},
+        {type:'content_block_delta',index:0,delta:{type:'text_delta',text}},
+        {type:'content_block_stop',index:0},
+        {type:'message_delta',delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:3}},
+        {type:'message_stop'}]
+      else events=[{id:'chatcmpl_test',object:'chat.completion.chunk',model:'test',choices:[{index:0,delta:{role:'assistant',content:text},finish_reason:null}]},
+        {id:'chatcmpl_test',object:'chat.completion.chunk',model:'test',choices:[{index:0,delta:{},finish_reason:'stop'}]}]
+      return new Response(events.map(e=>(e.type?'event: '+e.type+'\n':'')+'data: '+JSON.stringify(e)+'\n\n').join('')+(url.pathname.endsWith('completions')?'data: [DONE]\n\n':''),{headers:{'content-type':'text/event-stream'}})
+    }
+    let store
+    try{
+      assert.throws(()=>Socket.prototype.connect(),/network_blocked/)
+      const {PiDelegate,createPiModels}=await import('../runtime/dist/delegate/pi-delegate.js')
+      const {resolveModelCatalog}=await import('../runtime/dist/server/model-face.js')
+      const {TurnManager}=await import('../runtime/dist/delegate/turn-manager.js')
+      const {EventBus}=await import('../runtime/dist/server/events.js')
+      const {openStore,toContractTurn}=await import('../runtime/dist/store/db.js')
+      const {applyResponseSchema}=await import('../runtime/dist/delegate/structured-output-payload.js')
+      const spec={name:'check',strict:true,schema:{type:'object',additionalProperties:false,required:['answer','note','value'],properties:{answer:{$ref:'#/$defs/answer'},note:{type:['string','null']},value:{type:['number','string','null']}},$defs:{answer:{type:'string',enum:['yes','no']}}}}
+      const array={name:'rows',strict:true,schema:{type:'array',items:{type:'number'}}}
+      const {DshPluginContext}=await import('../runtime/dist/host/dsh/context.js')
+      const audit=[]
+      const face=pi=>new DshPluginContext({pluginId:'test',inject:['modelText'],services:{modelTextComplete:input=>pi.completeText(input)},audit:(...args)=>audit.push(args)}).face.modelText
+      const strict={responseSchema:spec}
+      const params={model:'test',messages:[{role:'user',content:'synthetic only'}]}
+      const catalog=resolveModelCatalog('test',{})
+      const make=endpointFormat=>{
+        const settings={apiKey:'synthetic-only',model:'test',endpointFormat,baseUrl:'http://127.0.0.1:49149/v1',searchMode:'off'}
+        const bundle=createPiModels(settings,catalog)
+        bundle.setOutboundGate(()=>{throw Error('network_blocked')})
+        return {bundle,pi:new PiDelegate(bundle,{tools:[],settings,modelCatalog:catalog})}
+      }
+      const format=p=>p.response_format?.json_schema??p.text?.format??p.output_config?.format
+      const diagnostic={requested:'strict',transport:'native_schema',validationOwner:'caller'}
+      for(const endpoint of ['chat_completions','responses','messages']){
+        const {pi,bundle}=make(endpoint)
+        assert.equal(face(pi).available,true)
+        const answer=await face(pi).complete({...params,...strict})
+        assert.equal(answer.text,text)
+        assert.deepEqual(answer.structuredOutput,diagnostic)
+        assert.deepEqual(format(calls.at(-1)).schema,spec.schema)
+        const invoke=(turnId,extra)=>pi.execute({threadId:'warm',turnId,prompt:'test',signal:AbortSignal.timeout(20000),
+          emit(){},createItem:item=>item,approvalPolicy:'on-request',...extra})
+        let diag
+        await invoke('one',{responseSchema:array,reportStructuredOutput:v=>{diag=v}})
+        assert.deepEqual(diag,diagnostic)
+        assert.deepEqual(format(calls.at(-1)).schema,array.schema)
+        const agent=pi.agents.get('warm').agent
+        await invoke('two',{})
+        assert.equal(pi.agents.get('warm').agent,agent)
+        assert.equal(format(calls.at(-1)),undefined)
+        const context={messages:[{role:'user',content:'test',timestamp:0}]}
+        const stream=await bundle.streamFn(bundle.catalogModels[0],context,{...strict,onPayload:async p=>({...p,existing_hook:true})})
+        await stream.result()
+        assert.equal(calls.at(-1).existing_hook,true)
+        assert.deepEqual(format(calls.at(-1)).schema,spec.schema)
+      }
+      const base={messages:[],reasoning:{effort:'high'}},snap=structuredClone(base)
+      assert.equal(applyResponseSchema(base,'chat_completions'),base)
+      const payload=applyResponseSchema(base,'chat_completions',spec)
+      assert.deepEqual(Object.keys(payload),['messages','reasoning','response_format'])
+      assert.deepEqual(base,snap)
+      assert.equal(applyResponseSchema({text:{verbosity:'low'}},'responses',spec).text.verbosity,'low')
+      assert.equal(applyResponseSchema({output_config:{effort:'high'}},'messages',spec).output_config.effort,'high')
+      const {pi,bundle}=make('chat_completions')
+      const settings={apiKey:'synthetic-only',model:'test',endpointFormat:'responses',baseUrl:'http://127.0.0.1:49149/v1',searchMode:'provider-native'}
+      const native=createPiModels(settings,catalog)
+      native.setOutboundGate(()=>{throw Error('network_blocked')})
+      const nativeStream=await native.streamFn(native.catalogModels[0],{messages:[{role:'user',content:'test',timestamp:0}]},{...strict,onPayload:p=>({...p,existing_hook:true})})
+      await nativeStream.result()
+      assert.equal(calls.at(-1).existing_hook,true)
+      assert.ok(calls.at(-1).tools?.some(t=>t.type.includes('web_search')))
+      assert.deepEqual(format(calls.at(-1)).schema,spec.schema)
+      await assert.rejects(()=>bundle.streamFn({...bundle.catalogModels[0],api:'unknown'},{messages:[]},strict),/structured_output_unavailable/)
+      const complete=(extra={})=>face(pi).complete({...params,...strict,...extra})
+      await assert.rejects(()=>complete({model:'unknown'}),/model_unavailable/)
+      await assert.rejects(()=>complete({responseSchema:{...spec,schema:{type:'object',additionalProperties:true}}}),/invalid_response_schema/)
+      const altered=structuredClone(spec)
+      altered.schema.$defs.answer.enum=['one']
+      await complete({responseSchema:altered})
+      assert.deepEqual(format(calls.at(-1)).schema,altered.schema)
+      const unsupported='response_format json_schema is not supported'
+      for(const [status,message,expected,allowed] of [
+        [400,unsupported,'structured_output_unavailable',false],
+        [400,'invalid schema unsupported keyword response_format','provider_http_400',true],
+        [403,'not allowed','provider_http_403',true],
+        [408,'slow','provider_http_408',true],
+        [500,'unavailable','provider_http_500',true],
+        [400,'business error','provider_http_400',true],
+        [401,unsupported,'provider_http_401',true],
+        [402,'payment required','provider_http_402',true],
+      ]){
+        reason=message;reject=status
+        const before=calls.length
+        await assert.rejects(()=>complete({allowSchemaFallback:allowed}),e=>e.code===expected&&e.message===expected)
+        assert.equal(calls.length,before+1)
+      }
+      reason=unsupported;reject=400
+      const fallback=await complete({allowSchemaFallback:true})
+      assert.equal(fallback.structuredOutput.transport,'json_text')
+      assert.equal(fallback.structuredOutput.fallbackReason,'provider_unsupported')
+      assert.deepEqual(format(calls.at(-2)).schema,spec.schema)
+      assert.equal(format(calls.at(-1)),undefined)
+      text='    '
+      await assert.rejects(complete,/model_text_empty/)
+      text='{"answer":"yes"}'
+      store=openStore(root)
+      const id='queue',request={prompt:'only synthetic',...strict},opts={queue:true,clientRequestId:'stable'}
+      store.createThread({id,title:'synthetic',status:'active',mode:'agent'})
+      let end
+      const hold=new Promise(resolve=>{end=resolve})
+      const firstManager=new TurnManager(store,new EventBus(store),{execute:()=>hold})
+      const busy=firstManager.startTurn(id,{prompt:'in flight'})
+      const queued=firstManager.startTurn(id,request,opts)
+      assert.equal(queued.queued,true)
+      await new Promise(r=>setImmediate(r))
+      const {DatabaseSync}=await import('node:sqlite')
+      const restored=await mkdtemp(join(root,'restart-'))
+      const snapshot=new DatabaseSync(join(root,'juscite.db'))
+      try{snapshot.prepare('VACUUM INTO ?').run(join(restored,'juscite.db'))}
+      finally{snapshot.close();end()}
+      for(let tries=0;tries<400&&store.getTurn(queued.turnId).status!=='completed';tries++)await new Promise(r=>setTimeout(r,5))
+      store.close()
+      store=openStore(restored)
+      store.updateTurn(busy.turnId,{status:'aborted'})
+      assert.equal(store.getTurn(queued.turnId).status,'queued')
+      const manager=new TurnManager(store,new EventBus(store),pi)
+      const before=calls.length
+      assert.equal(manager.startTurn(id,request,opts).duplicate,true)
+      assert.throws(()=>manager.startTurn(id,{...request,responseSchema:array},opts),e=>e.code==='turn_request_conflict')
+      const next=manager.startTurn(id,{prompt:'explicit continue'},{queue:true})
+      const done=async turn=>{
+        for(let tries=0;tries<400;tries++){
+          const t=store.getTurn(turn.turnId)
+          if(!['running','queued'].includes(t.status))return toContractTurn(t,store.listItemsOfTurn(t.id))
+          await new Promise(r=>setTimeout(r,25))
+        }
+        assert.fail('turn timeout')
+      }
+      const persisted=await done(queued)
+      assert.equal(persisted.status,'completed',persisted.error)
+      assert.deepEqual(persisted.structuredOutput,diagnostic)
+      assert.ok(!JSON.stringify(persisted).includes('$defs'))
+      assert.equal((await done(next)).status,'completed')
+      assert.equal(calls.length,before+2)
+      assert.deepEqual(format(calls[before]).schema,spec.schema)
+      assert.equal(format(calls.at(-1)),undefined)
+      assert.equal(manager.startTurn(id,request,opts).duplicate,true)
+      reason=unsupported;reject=400
+      const fail=await done(manager.startTurn(id,request))
+      assert.equal(fail.status,'failed')
+      assert.equal(fail.error,'structured_output_unavailable')
+      assert.ok(!JSON.stringify(fail).includes('synthetic-secret'))
+      reason=unsupported;reject=400
+      const ok=await done(manager.startTurn(id,{...request,allowSchemaFallback:true}))
+      assert.equal(ok.status,'completed')
+      assert.equal(ok.structuredOutput.transport,'json_text')
+      const plain=new PiDelegate(native,{tools:[],settings,modelCatalog:catalog})
+      const plainManager=new TurnManager(store,new EventBus(store),plain)
+      const plainTurn=await done(plainManager.startTurn(id,{...request,toolPolicy:'none'}))
+      assert.equal(plainTurn.status,'completed',plainTurn.error)
+      assert.ok(!calls.at(-1).tools?.some(t=>t.type.includes('web_search')))
+      assert.equal((await face(plain).complete({...params,...strict})).structuredOutput.transport,'native_schema')
+      assert.ok(!calls.at(-1).tools?.some(t=>t.type.includes('web_search')))
+      const abort=new AbortController()
+      const pending=new Promise(resolve=>{hang=resolve})
+      const cancelled=complete({signal:abort.signal})
+      await pending;abort.abort()
+      await assert.rejects(cancelled,/abort/i)
+      assert.equal(aborts,1)
+      const waiting=new Promise(resolve=>{hang=resolve})
+      const stop=manager.startTurn(id,request)
+      await waiting
+      manager.interruptTurn(id,stop.turnId)
+      assert.equal((await done(stop)).status,'aborted')
+      for(let i=0;i<100&&aborts<2;i++)await new Promise(r=>setTimeout(r,10))
+      assert.equal(aborts,2)
+      assert.ok(!JSON.stringify(audit).includes('synthetic-secret'))
+      for(const status of [401,402,500,504,'timeout',429]){
+        const isolated=make('chat_completions').pi
+        const isolatedManager=new TurnManager(store,new EventBus(store),isolated)
+        reason='error';reject=status
+        const output=await done(isolatedManager.startTurn(id,{...request,allowSchemaFallback:true}))
+        assert.equal(output.status,'failed')
+        assert.ok(!JSON.stringify(output).includes('synthetic-secret'))
+        console.log('Pi error',status,output.error)
+        assert.equal(output.error,status==='timeout'?'provider_timeout':'provider_http_'+status)
+      }
+      const last=make('responses').pi
+      reason='slow';reject=429
+      await assert.rejects(()=>last.completeText({...params,...strict}),e=>e.code==='provider_http_429')
+      console.log('P04-W05 三协议 SDK 原始载荷、暖 Pi Agent、SQLite 重开与失败/显式降级通过；服务端 strict 支持 UNKNOWN。')
+
+    }finally{store?.close();globalThis.fetch=saved;Socket.prototype.connect=connect;await rm(root,{recursive:true,force:true})}
+  }
+
+})

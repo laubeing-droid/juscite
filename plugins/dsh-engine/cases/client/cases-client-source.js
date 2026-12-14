@@ -1171,6 +1171,113 @@
       threads.map(row=>h('div',{key:row.id},button((row.archived?'已归档 · ':'')+(row.title||row.thread_id),()=>onSelectThread(row.thread_id),!onSelectThread||busy,{'aria-current':row.thread_id===activeThreadId}),
         !row.archived&&button('归档',()=>load('archive',row),busy),button('解绑',()=>load('unbind',row),busy))))
   }
+  function CaseAnalysis({caseId,onTab}) {
+    const names={material_review:'材料复核',fact_extraction:'事实提取',issue_identification:'争点识别',legal_research:'法律研究',similar_cases:'类案查找',argument_construction:'论证构建',document_drafting:'起草文书',manual_review:'人工复核',knowledge_candidate:'知识候选',local_tidy:'本地整理'}
+    const states={prepared:'待运行',running:'运行中',cancelled:'已取消',failed:'失败',completed:'已完成，待核',stale_source:'输入已变，待复核'}
+    const [list,setList]=useState({items:[],materials:[],workflow:[]}),[selection,select]=useState(null)
+    const [detail,show]=useState(null),[notice,notify]=useState(''),[blocks,setBlocks]=useState([])
+    const [validation,mode]=useState('provider'),[reason,explain]=useState(''),[paragraphs,edit]=useState([])
+    const [busy,setBusy]=useState(false),[history,setHistory]=useState(false)
+    const request=useRef(0),reading=useRef(0)
+    const selected=selection??list.materials.map(m=>m.id)
+    const get=(name,params={})=>api('/analysis/'+name+'?'+new URLSearchParams({caseId,...params}))
+    const post=(name,data)=>api('/analysis/'+name,{caseId,...data})
+    async function load(cursor='',past=history){
+      const n=++request.current
+      const result=await get(past?'history':'runs',{cursor,limit:20})
+      if(n!==request.current)return
+      setList(previous=>({...previous,...result,items:cursor?[...previous.items,...result.items]:result.items}))
+    }
+    useEffect(()=>{
+      load().catch(e=>notify(e.message))
+      return ()=>{request.current++;reading.current++}
+    },[])
+    async function inspect(runId){
+      const n=++reading.current
+      const item=await get('item',{runId})
+      const [{reasons},{events}]=await Promise.all([get('stale',{runId}),get('trace',{runId})])
+      if(n!==reading.current)return
+      show({...item,reasons,events})
+      edit(item.payload.paragraphs?.map(p=>p.text)||[])
+      explain('')
+      setList(prev=>({...prev,items:prev.items.map(row=>row.id===runId?item.run:row)}))
+    }
+    async function perform(task){
+      setBusy(true);notify('')
+      try{await task()}catch(e){notify(e.payload?.code==='analysis_not_claimable'?'已在别处运行，请刷新。':e.message)}
+      finally{setBusy(false)}
+    }
+    async function prepare(local){
+      if(local&&!window.confirm('只在本地按段整理，不调用模型。确认继续？'))return
+      const result=await post(local?'local-tidy':'standard',{materialIds:selected,validation,confirmLocal:local})
+      notify(result.existing?'同一输入已准备，沿用原记录。':'已准备，未发送模型请求。')
+      await load();await inspect(result.run.id)
+    }
+    async function execute(row,cancel=false){
+      if(!cancel&&!window.confirm('将向所配置的模型发送这条记录中选定的材料正文。请先核对外发授权和脱敏情况。'))return
+      const data={runId:row.id,expectedRevision:row.revision,outboundApproved:!cancel}
+      if(!cancel)setList(prev=>({...prev,items:prev.items.map(r=>r.id===row.id?{...r,status:'running',revision:r.revision+1}:r)}))
+      try{
+        const result=await post(cancel?'cancel':'run',data)
+        await inspect(row.id)
+        if(result.recovery==='unknown')notify('暂时无法确认回合状态，请重新查看。不会自动重发。')
+      }catch(e){notify(e.payload?.code==='analysis_not_claimable'?'已在别处运行，请刷新。':e.message)}
+      finally{await load().catch(e=>notify(e.message))}
+    }
+    const selectedRun=detail?.run
+    const line={display:'flex',gap:8,flexWrap:'wrap',alignItems:'center',marginBottom:10}
+    return h('section',{'aria-label':'案件分析记录',style:{lineHeight:1.6,overflowWrap:'anywhere'}},
+      h('h3',null,'准备分析'),
+      h('div',{style:line},list.workflow.map(w=>h('span',{key:w.item,style:{color:w.available?color.text:color.muted}},names[w.item]+(w.available?'':' · 未接动作')))),
+      h('fieldset',{style:{border:'1px solid '+color.border,padding:12,marginBottom:12}},
+        h('legend',null,'本次材料'),
+        list.materials.map(m=>h('label',{key:m.id,style:{display:'block'}},h('input',{type:'checkbox',checked:selected.includes(m.id),
+          onChange:e=>{select(e.target.checked?[...selected,m.id]:selected.filter(id=>id!==m.id));setBlocks([])}}),m.name)),
+        !list.materials.length&&button('添加证据材料',()=>onTab('evidence')),
+        h('div',{style:{...line,marginTop:10}},
+          h('select',{style:control,'aria-label':'结构约束',value:validation,onChange:e=>mode(e.target.value)},
+            h('option',{value:'provider'},'要求模型原生结构约束'),h('option',{value:'local'},'允许不支持时返回文本并在本地校验')),
+          button('准备清单',()=>perform(()=>prepare(false)),busy||!selected.length),
+          button('本地整理',()=>perform(()=>prepare(true)),busy||!selected.length))),
+      h('div',{style:line},...['publish_analysis','deliver','write_local_doc'].map((action,i)=>button(['核对发布条件','核对交付条件','核对本地文书条件'][i],()=>perform(async()=>{
+        const result=await get('blockers',{action,materialIds:selected.join(',')})
+        setBlocks(result.blockers)
+        if(!result.blockers.length)notify('所选动作无阻断项。')
+      }),busy,{key:action}))),
+      blocks.map(b=>h('div',{key:b.code},button(b.code+' · '+b.label,()=>onTab(b.target)),b.missing.ids.join('、'))),
+      notice&&h('p',{role:'status'},notice),
+      h('div',{style:line},h('h3',null,history?'版本历史':'工作单元'),
+        button(history?'工作单元列表':'版本历史',()=>perform(async()=>{await load('',!history);setHistory(!history)}),busy),
+        button('刷新分析',()=>perform(()=>load()),busy)),
+      list.items.map(row=>h('div',{key:row.id,style:{...line,borderBottom:'1px solid '+color.border,paddingBottom:8}},
+        h('span',null,(names[row.kind]||row.kind)+' · '+(states[row.status]||row.status)+' · v'+row.revision+' · '+new Date(row.updatedAt).toLocaleString()),
+        h('small',null,(row.refs.materialIds||[]).map(id=>list.materials.find(m=>m.id===id)?.name||id).join('、')),
+        row.error&&h('span',{style:{color:color.danger}},row.error.message+(row.error.retryable?' · 可重试':'')),
+        row.kind==='material_review'&&['prepared','failed'].includes(row.status)&&button('运行',()=>execute(row),busy),
+        row.status==='running'&&button('取消运行',()=>execute(row,true)),
+        button('查看与追溯',()=>perform(()=>inspect(row.id)),busy))),
+      list.nextCursor&&button('加载更多分析',()=>perform(()=>load(list.nextCursor)),busy),
+      detail&&h('article',{style:{padding:14,background:color.card}},
+        h('h3',null,(names[selectedRun.kind]||selectedRun.kind)+' · v'+selectedRun.revision),
+        detail.recovery==='unknown'&&h('p',null,'回合状态暂时未知，未重新发送。'),
+        detail.reasons.map((s,i)=>h('p',{key:i,style:{color:s.status==='unknown'?color.muted:color.danger}},
+          s.status==='unknown'?'版本暂读不到':s.sourceId+' 从 '+JSON.stringify(s.from)+' 变为 '+JSON.stringify(s.to)+'，影响 '+s.affects.join('、'))),
+        detail.payload.transport&&h('p',null,detail.payload.transport==='native_schema'?'原生结构约束，已本地检查':'JSON 文本，本地检查'),
+        detail.payload.path&&h('p',null,'候选未通过校验 · '+detail.payload.path),
+        detail.payload.items?.map(v=>h('p',{key:v.materialId},v.materialId+' · '+v.summary)),
+        detail.payload.executionMode==='local_tidy'&&h('div',null,h('strong',null,detail.payload.label),
+          paragraphs.map((text,i)=>h('textarea',{key:i,style:{...control,width:'100%'},'aria-label':'整理段落 '+(i+1),value:text,
+            onChange:e=>edit(paragraphs.map((v,j)=>i===j?e.target.value:v))})),
+          h('input',{style:control,'aria-label':'改稿原因',placeholder:'改稿原因',value:reason,onChange:e=>explain(e.target.value)}),
+          button('保存整理稿',()=>perform(async()=>{
+            await post('local-tidy',{confirmLocal:true,runId:selectedRun.id,expectedRevision:selectedRun.revision,reason,paragraphs})
+            await inspect(selectedRun.id)
+          }),busy||!reason.trim())),
+        h('h4',null,'来源与操作记录'),
+        h('p',null,'来源顺序 · '+(selectedRun.refs.materialIds||[]).join(' → ')),
+        detail.events.length?detail.events.map(e=>h('p',{key:e.event_id},[new Date(e.created_at).toLocaleString(),e.kind,e.old_version?'v'+e.old_version+' →':'','v'+e.new_version,e.reason,e.event_id].filter(Boolean).join(' · '))):h('p',null,'缺少历史记录')))
+  }
+
   function CaseApplication({ navigationTarget,onNavigateApplication,activeThreadId,onSelectThread,onAskAgent,pendingIntent,ackApplicationIntent,runApplicationIntent } = {}) {
     const [rows, setRows] = useState([]), [procedures, setProcedures] = useState({})
     const [query, setQuery] = useState(''), [status, setStatus] = useState('')
@@ -1465,7 +1572,8 @@
           h(JurisdictionSelectRegion,{key:'jurisdiction-'+selected.case.id,caseId:selected.case.id,onAskAgent}),
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          tab === 'analysis' && h(CaseAnalysis,{key:selected.case.id,caseId:selected.case.id,onTab:setTab}),
           tab === 'processing' && h(ComplianceRegisterTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),
           tab === 'filings' && h(EntityComplianceTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),
           tab === 'profile' && h(ExtractionProfileTab, { key:'register-'+selected.case.id,caseId: selected.case.id, caseRevision: selected.case.revision, onChanged: () => open(selected.case.id) }),

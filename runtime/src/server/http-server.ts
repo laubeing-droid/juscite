@@ -1426,6 +1426,10 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
     const publicModelSelection = turnSelection.toLowerCase() === 'auto' ? 'auto' : turnSelection || null;
     const options = { queue: wantsQueue, clientRequestId, inlineAttachments: inline, publicModelSelection };
     const existing = clientRequestId && store.findTurnByClientRequest(m.params.id!, clientRequestId);
+    if (body?.responseSchema && !existing && publicModelSelection && publicModelSelection !== 'auto'
+      && !ctx.modelCatalog?.entries.includes(publicModelSelection)) {
+      throw new RuntimeApiError('validation_error', 'model_unavailable', 400);
+    }
     const turnModel = existing || publicModelSelection === null
       ? undefined
       : publicModelSelection === 'auto'
@@ -1436,6 +1440,8 @@ function registerRoutes(router: Router, ctx: RuntimeContext): void {
         displayText: typeof body?.displayText === 'string' ? body.displayText : undefined,
         model: turnModel,
         mode: typeof body?.mode === 'string' ? body.mode : undefined,
+        ...(body?.responseSchema !== undefined ? { responseSchema: body.responseSchema } : {}),
+        ...(body?.allowSchemaFallback !== undefined ? { allowSchemaFallback: body.allowSchemaFallback } : {}),
         ...(body?.toolPolicy !== undefined ? { toolPolicy: body.toolPolicy } : {}),
         ...(body?.budget !== undefined ? { budget: body.budget } : {}),
         ...(body?.background !== undefined ? { background: body.background } : {}),

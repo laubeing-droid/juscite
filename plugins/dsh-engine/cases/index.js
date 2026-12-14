@@ -397,7 +397,7 @@ export function apply(ctx, config) {
   const workbench = mountCaseWorkbench(ctx, registry)
   mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
   mountPageVision(ctx,{comms,evidenceStore,evPaths})
-  mountCaseAnalysis({comms})
+  mountCaseAnalysis({comms,evidenceStore,evPaths})
   const materialPages=mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
   mountMaterialExcerpts(ctx,{comms,evidenceStore,evPaths,materialPages})
   const mail=mountMail(ctx,registry,config,comms)

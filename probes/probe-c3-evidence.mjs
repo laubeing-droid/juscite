@@ -167,9 +167,10 @@ try {
 
   const routes = host.connectionFetchRoutesList();
   const casesRoutes = routes.filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/cases-routes', '案件 456 条路由逐条唯一，原证据路由与工作台入口在册',
-    casesRoutes.length === 456 && new Set(casesRoutes).size === 456 &&
+  check('mount/cases-routes', '案件 467 条路由逐条唯一，原证据路由与工作台入口在册',
+    casesRoutes.length === 467 && new Set(casesRoutes).size === 467 &&
       EV_ROUTES.every((p) => casesRoutes.includes(p)) &&
+      ["/analysis/runs","/analysis/history","/analysis/prepare","/analysis/standard","/analysis/run","/analysis/cancel","/analysis/item","/analysis/stale","/analysis/trace","/analysis/blockers","/analysis/local-tidy"].every(path => casesRoutes.includes(API + path)) &&
       ["/materials/catalog","/materials/pages","/materials/read-error","/materials/layer","/materials/excerpts","/materials/split","/materials/merge","/materials/reclassify","/materials/batch"].every(path => casesRoutes.includes(API + path)) &&
       ["/evidence/page-text","/evidence/annotations","/evidence/artifacts","/evidence/lineage","/page-vision/pages","/page-vision/readiness","/vision-readiness","/page-vision/start","/page-vision/rescan","/page-vision/cancel","/evidence-gaps/preview","/evidence-gaps/save"].every(path => casesRoutes.includes(API + path)) &&
       ["/materials/volume"].every(path => casesRoutes.includes(API + path)) &&

@@ -142,8 +142,24 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '14 包 1431 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1431 &&
+  check('M6/计算HTTP面', '14 包 1442 个入口，calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1442 &&
+    [
+      ["cases/analysis/runs","GET"],
+      ["cases/analysis/history","GET"],
+      ["cases/analysis/prepare","POST"],
+      ["cases/analysis/standard","POST"],
+      ["cases/analysis/run","POST"],
+      ["cases/analysis/cancel","POST"],
+      ["cases/analysis/item","GET"],
+      ["cases/analysis/stale","GET"],
+      ["cases/analysis/trace","GET"],
+      ["cases/analysis/blockers","GET"],
+      ["cases/analysis/local-tidy","POST"]
+    ].every(([path,methods])=>{
+      const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-'+path)
+      return routes.length===1 && routes[0].methods.join(',')===methods
+    }) &&
     [
       ["workspace/material-jobs/start","POST"],
       ["workspace/material-jobs/status","GET"],
