@@ -6161,3 +6161,1114 @@ section('P02-W15','阅卷、日志、结案、历史和邮件草稿',async()=>{
     for(const[k,v]of old)if(v===undefined)delete process.env[k];else process.env[k]=v
   }
 })
+
+section('P02-W04', '起草管线与多阶段方法（lean 管线/无状态生成/三观四步法/断电恢复/答复草拟/行内补全）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createRequire } = await import('node:module');
+  const { join, dirname, resolve } = await import('node:path');
+  const { fileURLToPath, pathToFileURL } = await import('node:url');
+  const { existsSync, readFileSync, mkdirSync } = await import('node:fs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const docsDir = join(repo, 'plugins/dsh-engine/docs');
+  const JSZip = createRequire(join(repo, 'shell-source/package.json'))('jszip');
+  const draftingMod = await import(pathToFileURL(join(docsDir, 'drafting.js')).href);
+  const inlineMod = await import(pathToFileURL(join(docsDir, 'inline-completion.js')).href);
+  const wait = ms => new Promise(resolveWait => setTimeout(resolveWait, ms));
+
+  // ── fake Pi transport（/v1/threads*，合成回复，零模型 API）─────────────────
+  const turns = new Map();
+  const threads = new Map();
+  const turnLog = [];
+  const threadLog = [];
+  let turnSeq = 0;
+  let threadSeq = 0;
+  let interruptCount = 0;
+  const scenario = { current: {} };
+  let inlineHangTurn = null;
+
+  const LEAN_DRAFT = '# 房屋租赁合同\n\n## 第一条 租赁标的\n甲方租赁乙方商业用房（面积为____，待核实）。\n\n## 第二条 租赁期限\n租赁期限：____（待核实）。\n\n## 第三条 租金\n租金：____（待核实）。\n\n## 第四条 争议解决\n因本合同发生争议，提交有管辖权的人民法院解决。\n';
+  const DEFAULT_STATELESS = { amendments: [{ before_quote: '原始条款甲', replacement: '原始条款甲（经核）', target_context: '合同正文', reason: '按固定指令修订' }], open_items: [] };
+
+  function intakeValue(lean) {
+    return {
+      summary: '合成委托摘要：甲方拟租赁乙方门面，材料存在面积矛盾与缺事实',
+      facts: [{ id: 'f1', text: '甲方拟租赁乙方商业用房', source: { material_id: 'm1', quote: '门面一处' }, status: 'supplied' }],
+      unknowns: ['租赁期限', '租金金额', '面积'],
+      conflicts: ['材料一称面积50平方米，材料二称面积60平方米'],
+      questions: lean.askQuestion ? [{ id: lean.questionId || 'q-intake-w04', question: '租赁期限是否为一年？', context: '材料未明确租期', kind: 'fact', options: [{ id: 'o1', text: '一年', recommended: true }, { id: 'o2', text: '两年' }] }] : [],
+    };
+  }
+  function spineValue() {
+    return { entries: [
+      { id: 's1', text: '出租标的为商业用房（面积为____，待核实），两材料面积矛盾已披露', sources: [{ source_id: 'm1', quote: '门面一处' }] },
+      { id: 's2', text: '租赁期限与租金金额：____（待核实）', unknown: true },
+    ] };
+  }
+  function researchValue() {
+    return { notes: [
+      { id: 'r1', claim: '材料一称面积50平方米，材料二称面积60平方米，面积记载矛盾（待核实）', source: 'm1/m2', status: 'supported' },
+      { id: 'r2', claim: '租赁期限与租金：____（待核实）', source: '', status: 'unknown' },
+    ], gaps: ['租赁期限与租金金额未在材料中载明'] };
+  }
+  function planValue() {
+    return { acting_for: '甲方', posture: '标准审查', plan_notes: '单文书起草', documents: [{ id: 'd1', title: '房屋租赁合同', purpose: '合成租赁合同起草', parts: ['合同首部', '交易结构条款', '配套条款'] }] };
+  }
+  function draftValue() {
+    return { draft_md: LEAN_DRAFT, assumptions: ['门面映射为商业用房'], missing_info: ['租赁期限', '租金金额', '租赁标的面积'], questions: [] };
+  }
+  function reviewValue(branch, lean) {
+    const version = lean.reviewVersion || 'fresh';
+    const findings = [];
+    if (branch === 'review') {
+      findings.push({ id: 'f-r1', issue: version + ': 争议解决条款未约定适用法律', disposition: 'amended', before_quote: '因本合同发生争议，提交有管辖权的人民法院解决。', replacement: '因本合同发生争议，提交有管辖权的人民法院解决，适用中华人民共和国法律。' });
+      findings.push({ id: 'f-r2', issue: version + ': 建议补充通知送达条款', disposition: 'withheld', reason: '合成范围外，不自动扩写' });
+      findings.push({ id: 'f-r4', issue: version + ': 面积矛盾待复核', disposition: 'deferred', reason: '待律师取得产权证后复核' });
+      if (lean.questionFinding) findings.push({ id: 'f-r3', issue: version + ': 租金支付节点需律师确认', disposition: 'question', question: '请确认租金支付节点', reason: '材料未载明支付节点' });
+    } else if (branch === 'review-wording') {
+      findings.push({ id: 'f-w1', issue: version + ': 租金币种未标明', disposition: 'amended', before_quote: '租金：____（待核实）。', replacement: '租金：____（待核实；币种与支付方式待确认）。' });
+    } else {
+      findings.push({ id: 'f-i1', issue: version + ': 独立复核再次提出同一修改', disposition: 'amended', before_quote: '因本合同发生争议，提交有管辖权的人民法院解决。', replacement: '因本合同发生争议，提交有管辖权的人民法院解决，适用中华人民共和国法律。' });
+    }
+    for (const f of findings) f.issue = version + ': ' + f.issue.replace(new RegExp('^' + version + ': '), '');
+    return { summary: version + ' 混合审查', findings };
+  }
+  function contractPlanValue() {
+    return {
+      contract_type: '房屋租赁合同', transaction_essence: '出租方将商业用房交付承租方使用，承租方支付租金（主体/行为/客体三观）',
+      structure_outline: ['合同首部：主体信息、鉴于条款', '第一条 租赁标的', '第二条 租赁期限', '第三条 租金', '第四条 押金', '第五条 争议解决', '签署部分'],
+      required_info: [
+        { field: '租赁标的面积', why: '确定标的范围', example: '50平方米', required: true },
+        { field: '租金金额', why: '确定对价', example: '每月5000元', required: true },
+        { field: '押金金额', why: '确定担保', example: '两个月租金', required: true },
+      ],
+      clarifying_questions: ['租赁期限是否为一年？', '租金支付节点是什么？'],
+      notes: '立场提醒：应争取明确涨租与解除条件。',
+    };
+  }
+  function contractGenerateValue(prompt) {
+    const idx = prompt.indexOf('已采集/补充的信息:\n');
+    let collected = [];
+    if (idx >= 0) {
+      let block = prompt.slice(idx + '已采集/补充的信息:\n'.length);
+      const stop = block.search(/\n\n(?:我已确认的起草偏好|RETRY|LEAN)/);
+      if (stop >= 0) block = block.slice(0, stop);
+      collected = block.split('\n').map(line => line.trim()).filter(Boolean);
+    }
+    const withPref = prompt.includes('我已确认的起草偏好');
+    const knownText = collected.length ? '\n## 已确认信息\n' + collected.map(line => line.replace(': ', '：') + '。').join('\n') + '\n' : '';
+    const draftMd = '# 房屋租赁合同\n\n## 第一条 租赁标的\n甲方租赁乙方商业用房（面积为____，待核实）。\n\n## 第二条 租赁期限\n租赁期限：____（待核实）。\n\n## 第三条 租金\n租金：____（待核实）。' + knownText + '\n## 第四条 押金\n押金：____（待核实）。\n\n## 第五条 争议解决\n因本合同发生争议，提交有管辖权的人民法院解决。\n';
+    return {
+      contract_type: '房屋租赁合同', contract_name: '房屋租赁合同', draft_md: draftMd,
+      key_clauses: [{ clause: '租金', rationale: withPref ? '据用户偏好：租金递增限制在 prompt 中已注入' : '按代理方立场设计租金条款' }, { clause: '争议解决', rationale: '按中立可执行表述' }],
+      risks: ['押金金额尚未确认'], assumptions: ['门面映射为商业用房'], missing_info: ['押金金额'],
+    };
+  }
+  function contractReviseValue(prompt) {
+    const marker = '本轮修订要求:\n';
+    const idx = prompt.lastIndexOf(marker);
+    const feedback = (idx >= 0 ? prompt.slice(idx + marker.length) : '修订').trim().split('\n')[0].slice(0, 80);
+    return {
+      draft_md: '# 房屋租赁合同（修订版）\n\n## 修订标记\n' + feedback + '\n\n## 押金\n押金：____（待核实）。\n',
+      change_summary: '本轮修订说明：' + feedback,
+      key_clauses: [{ clause: '修订条款', rationale: '按本轮修订要求调整' }],
+      risks: ['押金金额仍待确认'],
+    };
+  }
+  function createTurnState(info) {
+    const s = scenario.current || {};
+    const lean = s.lean || {};
+    const { prompt, title } = info;
+    // lean stages
+    const branchMatch = /LEAN_REVIEW_BRANCH=([a-z-]+)/.exec(prompt);
+    const stageMatch = /LEAN_STAGE=([a-z]+)/.exec(prompt);
+    if (branchMatch) {
+      const branch = branchMatch[1];
+      if (lean.hangStage === 'reviews' || lean.hangStage === 'reviews:' + branch) return { status: 'running', items: [] };
+      if (lean.reviewFailBranch === branch) return { status: 'failed', items: [], error: 'synthetic provider outage' };
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(reviewValue(branch, lean)) }] };
+    }
+    if (stageMatch) {
+      const stage = stageMatch[1];
+      if (lean.hangStage === stage) return { status: 'running', items: [] };
+      const value = stage === 'intake' ? intakeValue(lean) : stage === 'spine' ? spineValue() : stage === 'research' ? researchValue() : stage === 'plan' ? planValue() : stage === 'draft' ? draftValue() : null;
+      if (!value) return { status: 'failed', items: [], error: 'no synthetic script for stage ' + stage };
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(value) }] };
+    }
+    // contract drafting prompts
+    if (title === 'Contract draft plan' || prompt.includes('先做起草前的分析与信息采集规划')) {
+      if (s.contractPlan === 'empty') return { status: 'completed', items: [{ kind: 'assistant_text', text: '{}' }] };
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(contractPlanValue()) }] };
+    }
+    if (title === 'Contract draft generate' || prompt.includes('据此起草一份**完整、可用、表述严谨**')) {
+      if (s.contractDraft === 'empty') return { status: 'completed', items: [{ kind: 'assistant_text', text: '{}' }] };
+      if (s.contractDraft === 'mismatch') return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify({ contract_type: '房屋租赁合同', contract_name: '房屋租赁合同', draft_md: '# 合同\n\n租金：____。', key_clauses: [], risks: [], assumptions: [], missing_info: [] }) }] };
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(contractGenerateValue(prompt)) }] };
+    }
+    if (title === 'Contract draft revise' || prompt.includes('本轮修订要求')) {
+      if (s.contractRevise === 'empty') return { status: 'completed', items: [{ kind: 'assistant_text', text: '{}' }] };
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(contractReviseValue(prompt)) }] };
+    }
+    // counter reply
+    if (title === 'Counterparty reply draft' || prompt.includes("SHORT, professional reply comment addressed to the counterparty")) {
+      if (s.counterFail) return { status: 'failed', items: [], error: 'synthetic counter provider outage' };
+      const reply = s.counterReply ?? { text: 'We accept a 12-month renewal under the current rent.', rung: 'rung-standard' };
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify({ reply: reply.text, used_rung: reply.rung ?? null }) }] };
+    }
+    // inline completion
+    if (title === 'Inline completion' || prompt.includes('upstream-doc-tools inline completion.') || prompt.includes('You are upstream-doc-tools inline writing')) {
+      if (s.inlineHangNext) { s.inlineHangNext = false; inlineHangTurn = { threadId: info.threadId, turnId: info.turnId }; return { status: 'running', items: [] }; }
+      const text = s.inlineReply !== undefined ? String(s.inlineReply) : '<<<SHORT\n续写内容\n>>>';
+      return { status: 'completed', items: [{ kind: 'assistant_text', text }] };
+    }
+    // stateless generation
+    if (title === 'Stateless legal generation' || prompt.includes('stateless document amendment generator')) {
+      if (s.statelessStatus === 'failed') return { status: 'failed', items: [], error: 'synthetic stateless provider outage' };
+      const reply = s.statelessReply !== undefined ? s.statelessReply : JSON.stringify(DEFAULT_STATELESS);
+      return { status: 'completed', items: [{ kind: 'assistant_text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }] };
+    }
+    return { status: 'completed', items: [{ kind: 'assistant_text', text: '{}' }] };
+  }
+
+  const rig = await absorbRig({
+    prefix: 'p02w04-', plugins: ['docs'], domain: 'docs', toolOwner: 'juscite.bridge.juscite-docs',
+    extra: async (req, res) => {
+      if (!String(req.url).startsWith('/v1/threads')) return false;
+      const url = new URL(req.url, 'http://127.0.0.1');
+      let raw = ''; for await (const chunk of req) raw += chunk;
+      const body = raw ? JSON.parse(raw) : {};
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      if (req.method === 'POST' && url.pathname === '/v1/threads') {
+        const id = 'syn-th-' + (++threadSeq);
+        const rec = { id, title: body.title || '', status: 'idle', turns: [] };
+        threads.set(id, rec);
+        threadLog.push({ id, body, title: rec.title });
+        send({ id, title: rec.title, status: 'idle' });
+        return true;
+      }
+      let m = /^\/v1\/threads\/([^/]+)\/turns$/.exec(url.pathname);
+      if (m && req.method === 'POST') {
+        const threadId = decodeURIComponent(m[1]);
+        const turnId = 'syn-tu-' + (++turnSeq);
+        const info = { threadId, turnId, body, prompt: String(body.prompt || ''), title: String(body.displayText || '') };
+        turnLog.push(info);
+        const thread = threads.get(threadId) || { id: threadId, title: '', status: 'idle', turns: [] };
+        if (!thread.turns.includes(turnId)) thread.turns.push(turnId);
+        threads.set(threadId, thread);
+        const state = createTurnState(info);
+        turns.set(turnId, state);
+        send({ turnId, status: state.status });
+        return true;
+      }
+      m = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)\/interrupt$/.exec(url.pathname);
+      if (m && req.method === 'POST') {
+        interruptCount += 1;
+        const state = turns.get(decodeURIComponent(m[2]));
+        if (state && state.status === 'running') state.status = 'aborted';
+        send({ ok: true });
+        return true;
+      }
+      m = /^\/v1\/threads\/([^/]+)\/turns\/([^/]+)$/.exec(url.pathname);
+      if (m && req.method === 'GET') {
+        send(turns.get(decodeURIComponent(m[2])) || { status: 'running', items: [] });
+        return true;
+      }
+      m = /^\/v1\/threads\/([^/]+)$/.exec(url.pathname);
+      if (m && req.method === 'GET') {
+        const id = decodeURIComponent(m[1]);
+        const thread = threads.get(id);
+        if (!thread) { send({ code: 'not_found', message: 'thread not found' }, 404); return true; }
+        send({
+          id, title: thread.title, status: thread.status,
+          turns: thread.turns.map(tid => {
+            const state = turns.get(tid) || { status: 'queued', items: [] };
+            return { id: tid, status: state.status, items: state.items || [], ...(state.error ? { error: state.error } : {}) };
+          }),
+          latestAssistantText: '', pendingTurnIds: [], runningTurnId: null,
+        });
+        return true;
+      }
+      send({}, 404);
+      return true;
+    },
+  });
+
+  const docsReq = (path, body) => rig.request(path, body, 'docs');
+  const docsApi = async (path, body) => {
+    const value = await rig.request(path, body, 'docs');
+    assert.equal(value.status, 200, path + ' -> ' + value.status + ' ' + JSON.stringify(value.body).slice(0, 400));
+    return value.body;
+  };
+  const runDirOf = runId => join(rig.root, 'drafting-runs', runId, '.redline', 'lean');
+  const pollStatus = async (runId, predicate, timeoutMs, label) => {
+    const deadline = Date.now() + timeoutMs;
+    let last;
+    while (Date.now() < deadline) {
+      const r = await rig.request('/drafting-runs/status?runId=' + encodeURIComponent(runId), undefined, 'docs');
+      if (r.status === 200) { last = r.body; if (predicate(last)) return last; }
+      await wait(25);
+    }
+    assert.fail('timeout waiting ' + label + ': ' + JSON.stringify(last && {
+      status: last.status, stopped: last.stopped, in_flight: last.in_flight, stop_reason: last.stop_reason,
+      stages: Object.fromEntries(Object.entries(last.stages || {}).map(([k, v]) => [k, v.status])),
+      open: (last.open_questions || []).map(q => q.id),
+    }));
+  };
+  const setLean = script => { scenario.current = { lean: script }; };
+  const branchPrompts = branch => turnLog.filter(row => new RegExp('^LEAN_REVIEW_BRANCH=' + branch + '$', 'm').test(row.prompt)).length;
+  const stagePrompts = stage => turnLog.filter(row => new RegExp('^LEAN_STAGE=' + stage + '$', 'm').test(row.prompt)).length;
+  const makeLean = overrides => ({ askQuestion: false, questionFinding: false, hangStage: null, reviewFailBranch: null, reviewVersion: 'fresh', ...overrides });
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const override = (part, type) => '<Override PartName="/' + part + '" ContentType="' + type + '"/>';
+  const relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
+  const stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="' + W + '"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>';
+  const settingsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="' + W + '"/>';
+  const docOverrides = override('word/document.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml')
+    + override('word/styles.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml')
+    + override('word/settings.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml')
+    + override('word/comments.xml', 'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml');
+  const docRelsWithComments = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rIdC1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>';
+  const makeDocxBytes = async ({ bodyXml, commentsXml }) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + docOverrides + '</Types>');
+    zip.file('_rels/.rels', relsXml);
+    zip.file('word/_rels/document.xml.rels', commentsXml ? docRelsWithComments : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdS2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>');
+    zip.file('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="' + W + '"><w:body>' + bodyXml + '<w:sectPr/></w:body></w:document>');
+    zip.file('word/styles.xml', stylesXml);
+    zip.file('word/settings.xml', settingsXml);
+    if (commentsXml) zip.file('word/comments.xml', commentsXml);
+    return await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  };
+  const paraXml = text => '<w:p><w:r><w:t xml:space="preserve">' + text + '</w:t></w:r></w:p>';
+
+  try {
+    // =====================================================================
+    // 1) A0179 lean 主链：提问门控 → 暂停/迟到回复 → 进程重启 resume → 完成/注册/
+    //    changed_after_check；fake Pi transport 全程零模型 API。
+    // =====================================================================
+    const mainRun = 'run-main-w04';
+    setLean(makeLean({ askQuestion: true, questionFinding: true, hangStage: 'spine' }));
+    const startMain = await rig.request('/drafting-runs/start', {
+      runId: mainRun,
+      request: '合成委托：甲方拟租赁乙方门面一处，租期一年，租金未定；两份源材料存在面积矛盾。',
+      caseId: 'case-w04',
+      materials: [
+        { id: 'm1', name: '租赁意向书', text: '甲方拟租赁乙方门面一处，面积50平方米，租期一年。' },
+        { id: 'm2', name: '补充说明', text: '门面面积60平方米，租金待定。' },
+      ],
+      model: { providerID: 'syn', modelID: 'syn-model' },
+    }, 'docs');
+    assert.equal(startMain.status, 200, 'lean start 200: ' + JSON.stringify(startMain.body).slice(0, 300));
+    assert.equal(startMain.body.mode, 'started', 'lean start mode=started');
+    assert.equal(startMain.body.ownerSessionID.startsWith('syn-th-'), true, 'owner session 由现 Pi 线程创建');
+
+    let st = await pollStatus(mainRun, s => s.status === 'blocked' && (s.open_questions || []).some(q => q.id === 'q-intake-w04'), 8000, 'intake question gating');
+    assert.equal(st.stages.intake.status, 'done', 'intake 完成落状态');
+    assert.equal(st.stages.spine.status, 'pending', 'qID 未答前 spine 不推进');
+    assert.ok(existsSync(join(runDirOf(mainRun), 'intake.json')), 'intake 产物落盘可见');
+    assert.equal(existsSync(join(runDirOf(mainRun), 'spine.json')), false, 'qID 未答前无 spine 产物');
+    const intakePromptsAtStart = turnLog.filter(row => row.prompt.includes('LEAN_STAGE=intake')).length;
+    assert.equal(intakePromptsAtStart, 1, 'intake 模型调用一次');
+    assert.equal(turnLog.filter(row => row.prompt.includes('LEAN_STAGE=spine')).length, 0, 'qID 前无 spine 模型调用');
+    const qIntake = st.questions.find(q => q.id === 'q-intake-w04');
+    assert.ok(qIntake && qIntake.status === 'open' && Array.isArray(qIntake.options) && qIntake.options.length === 2, '问题带选项并保持 open');
+
+    // 答复 q-intake-w04（option 形式）→ spine 挂起运行中 → pause 中断原 turn，迟到 reply 不采纳
+    setLean(makeLean({ askQuestion: true, questionFinding: true, hangStage: 'spine' }));
+    const answer1 = await rig.request('/drafting-runs/answer', { runId: mainRun, question_id: 'q-intake-w04', option_id: 'o1' }, 'docs');
+    assert.equal(answer1.status, 202, 'answer 入队 202: ' + JSON.stringify(answer1.body).slice(0, 200));
+    st = await pollStatus(mainRun, s => s.in_flight === true && s.stages?.spine?.status === 'running', 8000, 'spine running before pause');
+    assert.equal(st.questions.find(q => q.id === 'q-intake-w04').status, 'answered', '排队答复在阶段边界被采纳');
+    assert.equal(st.questions.find(q => q.id === 'q-intake-w04').answer, '一年', '选项答复写入 option 文本');
+    const pauseRes = await rig.request('/drafting-runs/pause', { runId: mainRun, ownerSessionID: st.owner_session_id }, 'docs');
+    assert.equal(pauseRes.status, 200, 'pause 200: ' + JSON.stringify(pauseRes.body).slice(0, 300));
+    assert.equal(pauseRes.body.mode, 'paused', 'pause 立即停协调器');
+    const pausedStatus = pauseRes.body.status;
+    assert.ok(pausedStatus.paused_at, 'pause 落 paused_at');
+    assert.equal(pausedStatus.status, 'blocked', 'pause 后状态 blocked');
+    assert.equal(pausedStatus.stages.spine.status, 'pending', '进行中阶段回 pending');
+    assert.equal(pausedStatus.stages.intake.status, 'done', '已完成阶段保留 done');
+    assert.ok(interruptCount >= 1, 'pause 中断原 Pi turn');
+    // 迟到 reply：把被中断的 spine turn 置 completed，结果不得被采纳
+    const spineHangTurn = turnLog.filter(row => row.prompt.includes('LEAN_STAGE=spine')).at(-1);
+    assert.ok(spineHangTurn, '存在 spine 挂起 turn');
+    turns.set(spineHangTurn.turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: JSON.stringify(spineValue()) }] });
+    await wait(120);
+    const afterLate = (await rig.request('/drafting-runs/status?runId=' + mainRun, undefined, 'docs')).body;
+    assert.equal(afterLate.status, 'blocked', '迟到回复后仍 blocked');
+    assert.equal(afterLate.stages.spine.status, 'pending', '迟到回复不推进阶段');
+    assert.equal(existsSync(join(runDirOf(mainRun), 'spine.json')), false, '迟到回复不落产物');
+
+    // 进程重启（rig.reopen 重挂 docs 插件，内存协调器清空，状态/文件在盘）→ resume
+    await rig.reopen();
+    setLean(makeLean({ questionFinding: true }));
+    const resume1 = await rig.request('/drafting-runs/resume', { runId: mainRun }, 'docs');
+    assert.equal(resume1.status, 202, 'resume 202: ' + JSON.stringify(resume1.body).slice(0, 200));
+    st = await pollStatus(mainRun, s => s.status === 'blocked' && (s.open_questions || []).some(q => q.id === 'q-f-r3'), 12000, 'change question blocked after restart resume');
+    assert.equal(st.stages.intake.status, 'done', '重启后 intake 仍 done');
+    for (const stage of ['spine', 'research', 'plan', 'draft', 'reviews', 'change']) assert.equal(st.stages[stage].status, 'done', '阶段 ' + stage + ' 完成');
+    assert.equal(st.stages.apply.status, 'pending', 'change 提出的 q-f-r3 未答前 apply 不推进');
+    assert.equal(st.stages.gate.status, 'pending', 'gate 未推进');
+    assert.equal(st.questions.find(q => q.id === 'q-f-r3').status, 'open', 'change 阶段问题保持 open 门控');
+    assert.equal(turnLog.filter(row => row.prompt.includes('LEAN_STAGE=intake')).length, 1, '重启 resume 后已完成 intake 不重复模型调用');
+    assert.equal(st.stages.spine.calls, 1, 'spine 本次协调尝试 1 次调用');
+    for (const file of ['intake.json', 'spine.json', 'research.json', 'research-context.txt', 'plan.json', 'draft/draft.md', 'draft/paragraphs.json', 'draft/draft.json', 'reviews/review.json', 'reviews/review-wording.json', 'reviews/review-independent.json', 'reviews/reviews.json', 'changes.json']) {
+      assert.ok(existsSync(join(runDirOf(mainRun), file)), 'lean 产物可见: ' + file);
+    }
+    const draftFile = readFileSync(join(runDirOf(mainRun), 'draft/draft.md'), 'utf8');
+    assert.ok(draftFile.includes('租赁期限：____（待核实）') && !draftFile.includes('租赁期限为三年'), '未知事实保持 ____/待核实 不成确定陈述');
+    assert.ok(draftFile.includes('面积') && draftFile.includes('____'), '缺事实不编造');
+    const draftMeta = JSON.parse(readFileSync(join(runDirOf(mainRun), 'draft/draft.json'), 'utf8'));
+    assert.ok(draftMeta.missing_info.includes('租赁期限') && draftMeta.missing_info.includes('租金金额'), 'missing_info 列出未知事实');
+    const changesFile = JSON.parse(readFileSync(join(runDirOf(mainRun), 'changes.json'), 'utf8'));
+    assert.equal(changesFile.findings.length, 6, '6 条 finding 全部进入 issue/change 记录');
+    assert.equal(changesFile.amendments.length, 2, '重复采纳同一 before/replacement 只保留 1 条修订（共 2 条）');
+    assert.equal(existsSync(join(runDirOf(mainRun), 'gate.json')), false, '问题未答前不生成 gate.json');
+
+    // 答复 q-f-r3 → apply/gate 完成
+    const answer2 = await rig.request('/drafting-runs/answer', { runId: mainRun, question_id: 'q-f-r3', answer: '租金于合同签订日一次性支付' }, 'docs');
+    assert.equal(answer2.status, 202, 'answer2 202');
+    st = await pollStatus(mainRun, s => s.status === 'completed' && s.gate?.status === 'passed', 12000, 'main run completed');
+    assert.equal(st.gate.status, 'passed', 'gate passed');
+    assert.equal(st.gate.execution_ready, true, 'gate.execution_ready=true');
+    assert.equal(st.execution_ready, true, 'status.execution_ready=true');
+    assert.equal(st.gate.authority.grants_authority, false, 'gate 不授予任何代签/代发权限');
+    assert.equal(st.gate.authority.may_sign, false, 'may_sign=false');
+    assert.equal(st.gate.authority.may_send, false, 'may_send=false');
+    assert.equal(st.gate.authority.may_file, false, 'may_file=false');
+    assert.equal(st.gate.authority.may_submit, false, 'may_submit=false');
+    const registerById = Object.fromEntries(st.register.entries.map(row => [row.id, row]));
+    assert.equal(registerById['f-r1'].status, 'applied', 'f-r1 applied');
+    assert.equal(registerById['f-i1'].status, 'applied', '重复采纳 finding f-i1 applied（同一修订不重复正文）');
+    assert.equal(registerById['f-w1'].status, 'applied', 'f-w1 applied');
+    assert.equal(registerById['f-r2'].status, 'withheld', 'f-r2 withheld');
+    assert.ok(registerById['f-r2'].reason && registerById['f-r2'].reason.length > 0, 'withheld 附理由');
+    assert.equal(registerById['f-r4'].status, 'deferred', 'f-r4 deferred');
+    assert.ok(registerById['f-r4'].reason && registerById['f-r4'].reason.length > 0, 'deferred 附理由');
+    assert.equal(registerById['f-r3'].status, 'question', 'f-r3 question');
+    assert.equal(registerById['f-r3'].question.status, 'answered', 'question 关联答复状态可查');
+    assert.ok(registerById['f-r3'].reason && registerById['f-r3'].reason.length > 0, 'question 附理由');
+    const appliedDraft = readFileSync(join(runDirOf(mainRun), 'applied/draft.md'), 'utf8');
+    assert.equal(appliedDraft.split('适用中华人民共和国法律').length - 1, 1, '重复采纳修订只应用一次（正文不重复）');
+    assert.equal(appliedDraft.includes('因本合同发生争议，提交有管辖权的人民法院解决。'), false, '修订替换原引文');
+    assert.equal(appliedDraft.includes('租金：____（待核实；币种与支付方式待确认）。'), true, '第二条修订已应用');
+    assert.ok(st.documents.length === 3, '交付三件套（body/redline/notes）登记 3 份');
+    const bodyDeliverable = st.documents.find(row => row.key === 'body');
+    const redlineDeliverable = st.documents.find(row => row.key === 'redline');
+    const notesDeliverable = st.documents.find(row => row.key === 'notes');
+    assert.ok(bodyDeliverable?.documentId && redlineDeliverable?.documentId && notesDeliverable?.documentId, '三件套各自有真实 doc id');
+    const bodyDoc = (await docsApi('/documents/get?id=' + encodeURIComponent(bodyDeliverable.documentId))).document;
+    assert.equal(bodyDoc.artifact_role, 'deliverable', '交付正文登记 artifact_role=deliverable');
+    assert.equal(bodyDoc.deliverable_batch, 'lean-' + mainRun, '同批关联 deliverable_batch');
+    assert.equal(bodyDoc.revision, bodyDeliverable.revision, '交付件 revision 与登记一致');
+    assert.ok(readFileSync(join(runDirOf(mainRun), 'drafting-notes.md'), 'utf8').includes('不构成法律意见'), 'drafting-notes 带非法律意见边界声明');
+    assert.equal(turnLog.filter(row => row.prompt.includes('LEAN_STAGE=spine')).length, 2, 'spine 仅原挂起尝试 + 恢复后一次');
+    assert.equal(turnLog.filter(row => row.prompt.includes('LEAN_STAGE=research')).length, 1, 'research 不重复调用');
+    assert.equal(turnLog.filter(row => row.prompt.includes('LEAN_STAGE=draft')).length, 1, 'draft 不重复调用');
+
+    // 交付后律师改稿 → changed_after_check，旧 gate 不冒充当前
+    const edited = await docsApi('/documents/update', { id: bodyDeliverable.documentId, expected_revision: bodyDeliverable.revision, content: '律师改稿：补充签署日期条款。', title: '房屋租赁合同（律师改稿）' });
+    assert.equal(edited.document.revision, bodyDeliverable.revision + 1, '律师改稿出新 revision');
+    const afterEdit = (await rig.request('/drafting-runs/status?runId=' + mainRun, undefined, 'docs')).body;
+    assert.ok(afterEdit.changed_after_check && afterEdit.changed_after_check.since === st.gate.checked_at, 'changed_after_check 带 since=gate.checked_at');
+    assert.ok(afterEdit.changed_after_check.documents.includes(bodyDeliverable.title), 'changed_after_check 列出被改稿交付件');
+    assert.equal(afterEdit.execution_ready, false, '交付后改稿：execution_ready 不再冒充当前 true');
+    assert.equal(afterEdit.gate_stale, true, 'gate_stale 披露旧结果过期');
+    assert.equal(afterEdit.gate.status, 'passed', '旧 gate.json 记录不被重写成新结论');
+    const lateUpdate = await rig.request('/drafting-runs/update', { runId: mainRun, text: '迟到更新' }, 'docs');
+    assert.equal(lateUpdate.status, 409, 'completed run 拒绝迟到 update 409');
+    assert.equal(lateUpdate.body.code, 'lean_update_too_late', '迟到 update 具名 lean_update_too_late');
+
+    // 同一 run 两次 start / 运行中 Stop / 旧 run 不可继续
+    setLean(makeLean({ hangStage: 'intake' }));
+    const stopRun = 'run-stop-w04';
+    const ownerThreadsBefore = threadLog.filter(row => row.title === 'Lean drafting').length;
+    const startStop = await rig.request('/drafting-runs/start', { runId: stopRun, request: '合成停止测试', caseId: 'case-w04' }, 'docs');
+    assert.equal(startStop.status, 200, 'stop run start 200');
+    await pollStatus(stopRun, s => s.in_flight === true && s.stages?.intake?.status === 'running', 6000, 'stop-run intake running');
+    const secondStart = await rig.request('/drafting-runs/start', { runId: stopRun, request: '第二次同 run start' }, 'docs');
+    assert.equal(secondStart.status, 409, '同一 run 两次 start 仅一个协调器（409）');
+    assert.equal(secondStart.body.code, 'lean_run_in_progress', '第二次 start 具名 lean_run_in_progress');
+    assert.equal(threadLog.filter(row => row.title === 'Lean drafting').length, ownerThreadsBefore + 1, '第二个 start 未另建 owner 线程/第二协调器');
+    const interruptsBeforeStop = interruptCount;
+    const stopRes = await rig.request('/drafting-runs/stop', { runId: stopRun }, 'docs');
+    assert.equal(stopRes.status, 200, '运行中 stop 200: ' + JSON.stringify(stopRes.body).slice(0, 200));
+    assert.equal(stopRes.body.mode, 'stopped', 'stop mode=stopped');
+    assert.equal(stopRes.body.status.status, 'stopped', 'stop 后旧 run 状态 stopped');
+    assert.ok(existsSync(join(runDirOf(stopRun), 'request.md')) && existsSync(join(runDirOf(stopRun), 'intake.json')) === false || existsSync(join(runDirOf(stopRun), 'request.md')), 'stop 留产物（request.md 在）');
+    assert.ok(interruptCount >= interruptsBeforeStop + 1, '运行中 stop 中断在途 Pi turn');
+    const afterStopResume = await rig.request('/drafting-runs/resume', { runId: stopRun }, 'docs');
+    assert.equal(afterStopResume.status, 409, 'stopped 旧 run 不可继续（resume 409）');
+    assert.equal(afterStopResume.body.code, 'lean_run_stopped', 'resume 具名 lean_run_stopped');
+    const afterStopUpdate = await rig.request('/drafting-runs/update', { runId: stopRun, text: '旧 run 更新' }, 'docs');
+    assert.equal(afterStopUpdate.status, 409, 'stopped 旧 run 拒绝 update');
+
+    // 两个并发 answer / 用户更新变更输入（输入 key 改变触发受影响阶段重跑）
+    setLean(makeLean({ askQuestion: true, questionId: 'q-intake-race' }));
+    const raceRun = 'run-race-w04';
+    assert.equal((await rig.request('/drafting-runs/start', { runId: raceRun, request: '合成并发答复测试' }, 'docs')).status, 200, 'race run start 200');
+    await pollStatus(raceRun, s => s.status === 'blocked' && (s.open_questions || []).some(q => q.id === 'q-intake-race'), 8000, 'race run question blocked');
+    setLean(makeLean({ askQuestion: true, questionId: 'q-intake-race', hangStage: 'spine' }));
+    const answerRace = await Promise.all([
+      rig.request('/drafting-runs/answer', { runId: raceRun, question_id: 'q-intake-race', answer: '答复甲' }, 'docs'),
+      rig.request('/drafting-runs/answer', { runId: raceRun, question_id: 'q-intake-race', answer: '答复乙' }, 'docs'),
+    ]);
+    assert.deepEqual(answerRace.map(row => row.status).sort(), [202, 409], '两个并发 answer 仅一个被接纳');
+    assert.equal(answerRace.find(row => row.status === 409).body.code, 'already_answered', '第二个并发 answer 具名 already_answered');
+    await pollStatus(raceRun, s => s.in_flight === true && s.stages?.spine?.status === 'running', 8000, 'race run spine hanging before stop');
+    const stopRace = await rig.request('/drafting-runs/stop', { runId: raceRun }, 'docs');
+    assert.equal(stopRace.status, 200, '空闲/阻塞 run stop 200');
+    assert.equal(stopRace.body.status.status, 'stopped', 'race run 停止');
+
+    // 并行 review 一项失败 / provider 失败不当法律否定 / 更新后旧回复不冒充新结果
+    const failBase = { review: branchPrompts('review'), wording: branchPrompts('review-wording'), independent: branchPrompts('review-independent'), intake: stagePrompts('intake') };
+    setLean(makeLean({ reviewFailBranch: 'review-wording', reviewVersion: 'attempt1' }));
+    const failRun = 'run-fail-w04';
+    assert.equal((await rig.request('/drafting-runs/start', { runId: failRun, request: '合成并行审查失败测试' }, 'docs')).status, 200, 'fail run start 200');
+    let failStatus = await pollStatus(failRun, s => s.status === 'failed', 12000, 'provider failure state');
+    assert.ok(failStatus.provider_stop, 'provider 失败记 provider_stop');
+    assert.ok(String(failStatus.stop_reason || '').includes('provider/setup failure'), 'provider 失败 stop_reason 具名');
+    assert.equal(failStatus.stages.reviews.status, 'failed', 'reviews 阶段 failed');
+    assert.equal(existsSync(join(runDirOf(failRun), 'reviews/reviews.json')), false, '一路失败不合并任何另一路旧回复');
+    assert.equal(existsSync(join(runDirOf(failRun), 'reviews/review.json')), false, '成功分支旧回复不落盘当结果');
+    assert.equal(existsSync(join(runDirOf(failRun), 'gate.json')), false, 'provider 失败不产生法律否定 gate');
+    assert.equal(failStatus.stages.intake.status, 'done', 'provider 失败前已完成阶段保留');
+    assert.equal(branchPrompts('review') - failBase.review, 1, 'review 分支第一次尝试一次');
+    assert.equal(branchPrompts('review-wording') - failBase.wording, 1, '失败分支第一次尝试一次');
+    assert.equal(branchPrompts('review-independent') - failBase.independent, 1, 'review-independent 分支第一次尝试一次');
+    setLean(makeLean({ reviewVersion: 'fresh' }));
+    const updFail = await rig.request('/drafting-runs/update', { runId: failRun, text: '用户更新：面积以产权证记载为准。' }, 'docs');
+    assert.equal(updFail.status, 202, 'provider 失败后的 run 可接收 update 202');
+    const recovered = await pollStatus(failRun, s => s.status === 'completed' && s.gate?.status === 'passed', 12000, 'failed run recovered after update');
+    assert.equal(stagePrompts('intake') - failBase.intake, 2, '用户更新变更输入后受影响已完成阶段（intake）重跑（失败尝试 + 更新后新一轮）');
+    assert.ok(readFileSync(join(runDirOf(failRun), 'updated-notes.md'), 'utf8').includes('产权证记载'), 'update 落入 updated-notes.md 输入');
+    assert.ok((recovered.updates || []).some(row => String(row.text || '').includes('产权证记载')), 'update 在状态中可回看');
+    const recoveredReviews = JSON.parse(readFileSync(join(runDirOf(failRun), 'reviews/reviews.json'), 'utf8'));
+    assert.equal(recoveredReviews.findings.length, 5, '恢复后 reviews 合并 5 条 finding');
+    assert.ok(recoveredReviews.findings.every(row => String(row.issue).startsWith('fresh:')), '旧 attempt1 回复不冒充新版本结果（全为 fresh）');
+    assert.equal(branchPrompts('review') - failBase.review, 2, '恢复后 review 分支重新调用一次，不沿用旧回复');
+    assert.equal(branchPrompts('review-wording') - failBase.wording, 2, '失败分支恢复后重新调用一次');
+    assert.equal(recovered.stages.intake.status, 'done', '恢复后 intake 保持 done');
+    assert.equal(existsSync(join(runDirOf(failRun), 'gate.json')), true, '恢复完成后 gate.json 生成');
+
+    // =====================================================================
+    // 2) A0103 无状态生成：两次独立空侧会话/thread+turn 审计/1MiB/白名单/
+    //    坏输入具名诊断/源 revision 拒/取消沿原 turn interrupt 不采纳迟到结果
+    // =====================================================================
+    scenario.current = {};
+    const srcDoc = (await docsApi('/documents/create', { title: '无状态源文书', content: '原始条款甲', kind: '合同', case_id: 'case-w04' })).document;
+    const statelessThreadsBefore = threadLog.length;
+    const gen1 = await docsApi('/drafting/stateless-generate', { model: 'syn-model', prompt: '第一次独立生成', instructions: '固定指令A', sourceDocumentId: srcDoc.id, sourceRevision: srcDoc.revision, outputContract: 'document-amendment-legal-v1' });
+    assert.equal(gen1.status, 'completed', '无状态生成第一次 completed');
+    assert.equal(gen1.outputContract, 'document-amendment-legal-v1', 'outputContract 回显');
+    assert.equal(gen1.structured_output.strict, true, 'strict 结构化输出标记');
+    assert.equal(gen1.legal_correctness, 'NOT_ASSESSED', '结构成功不等法律正确（显式 NOT_ASSESSED）');
+    assert.equal(gen1.applied, false, '无状态生成不自动写原件');
+    assert.equal(gen1.docx_mutated, false, '无状态生成不改 DOCX');
+    assert.ok(gen1.output.amendments.length === 1 && gen1.output.amendments[0].before_quote === '原始条款甲', 'zod 解析输出');
+    assert.ok(gen1.jobId && gen1.threadId && gen1.turnId, '侧 job 保真实 thread/turn 审计 id');
+    const gen1Turn = turnLog.at(-1);
+    assert.equal(gen1Turn.title, 'Stateless legal generation', '无状态 turn 标题隔离');
+    assert.equal(gen1Turn.body.toolPolicy, 'none', '无状态 turn toolPolicy:none');
+    assert.equal(gen1Turn.body.memoryPolicy, 'none', '无状态 turn memoryPolicy:none');
+    assert.equal(gen1Turn.body.queue, true, '无状态 turn 沿现 queue 语义');
+    assert.equal(gen1Turn.body.responseSchema?.strict, true, '无状态 turn responseSchema strict:true');
+    assert.equal(gen1Turn.body.responseSchema?.name, 'document-amendment-legal-v1', '无状态 responseSchema 名字');
+    assert.ok(gen1Turn.body.responseSchema?.schema?.properties?.amendments, '无状态 responseSchema 为 zod 生成 JSON schema');
+    const gen2 = await docsApi('/drafting/stateless-generate', { model: 'syn-model', prompt: '第二次独立生成', instructions: '固定指令B' });
+    assert.notEqual(gen2.threadId, gen1.threadId, '两次生成各建独立新侧会话/线程');
+    assert.notEqual(gen2.turnId, gen1.turnId, '两次生成各保独立 turn');
+    const gen2Turn = turnLog.at(-1);
+    assert.equal(gen2Turn.prompt.includes('第一次独立生成'), false, '第二次 prompt 无前次 prompt');
+    assert.equal(gen2Turn.prompt.includes('固定指令A'), false, '第二次无前次指令/记忆');
+    assert.equal(gen2Turn.prompt.includes('原始条款甲'), false, '第二次无前次附件正文');
+    assert.equal(gen2Turn.body.attachments, undefined, '第二次请求无前次附件');
+    assert.equal(gen2Turn.body.attachmentIds, undefined, '第二次请求无前次附件引用');
+    const statelessThreads = threadLog.slice(statelessThreadsBefore);
+    assert.ok(statelessThreads.length >= 2 && statelessThreads.every(row => row.title === 'Stateless legal generation'), '主聊天历史不增（只建侧会话线程）');
+    const sourceAfter = (await docsApi('/documents/get?id=' + encodeURIComponent(srcDoc.id))).document;
+    assert.equal(sourceAfter.revision, srcDoc.revision, '源文书 revision 未被无状态生成改动');
+    assert.equal(sourceAfter.content, '原始条款甲', '源文书正文未被无状态生成改动');
+    {
+      const dbs = new DatabaseSync(process.env.JUSCITE_DOCS_DB);
+      const jobs = dbs.prepare("SELECT id, thread_id, turn_id, status, result_json FROM doc_stateless_generations WHERE id IN (?, ?) ORDER BY created_at ASC").all(gen1.jobId, gen2.jobId);
+      dbs.close();
+      assert.equal(jobs.length, 2, '侧 job 各存审计行（不删审计）');
+      assert.ok(jobs[0].thread_id !== jobs[1].thread_id && jobs[0].turn_id !== jobs[1].turn_id, '侧 job 各有真实 thread/turn');
+      assert.ok(jobs.every(row => row.status === 'completed' && row.result_json.includes('NOT_ASSESSED')), '侧 job 保留结果与法律未评估标记');
+    }
+    const turnsBeforeReject = turnLog.length;
+    const contractBad = await docsReq('/drafting/stateless-generate', { model: 'syn-model', prompt: 'x', outputContract: 'other-contract' });
+    assert.equal(contractBad.status, 400, 'outputContract 白名单外 400 ' + JSON.stringify(contractBad.body));
+    assert.ok(String(contractBad.body.error || '').includes('unsupported outputContract'), 'outputContract 具名拒绝 ' + JSON.stringify(contractBad.body));
+    const fallbackBad = await docsReq('/drafting/stateless-generate', { model: 'syn-model', prompt: 'x', allowSchemaFallback: true });
+    assert.equal(fallbackBad.status, 400, 'unsupported strict fallback 400 ' + JSON.stringify(fallbackBad.body));
+    assert.ok(String(fallbackBad.body.error || '').includes('strict structured output is required'), 'schema fallback 具名拒绝');
+    const noModel = await docsReq('/drafting/stateless-generate', { prompt: 'x' });
+    assert.equal(noModel.status, 400, '无配置模型 400 ' + JSON.stringify(noModel.body));
+    assert.ok(String(noModel.body.error || '').includes('model is required'), '无配置模型具名 model_required');
+    const autoModel = await docsReq('/drafting/stateless-generate', { model: 'auto', prompt: 'x' });
+    assert.equal(autoModel.status, 400, 'model=auto 不默换模型 ' + JSON.stringify(autoModel.body));
+    assert.ok(String(autoModel.body.error || '').includes('model is required'), 'model=auto 具名拒绝');
+    assert.equal(turnLog.length, turnsBeforeReject, '坏配置均未发出任何模型请求');
+    // 1MiB UTF-8 边界：恰好 1MiB 允许，超 1 字节拒绝
+    const exactBoundary = await docsReq('/drafting/stateless-generate', { model: 'syn-model', messages: [{ role: 'user', content: 'a'.repeat(1024 * 1024) }] });
+    assert.equal(exactBoundary.status, 200, '恰好 1MiB prompt 允许');
+    const overBoundary = await docsReq('/drafting/stateless-generate', { model: 'syn-model', messages: [{ role: 'user', content: 'a'.repeat(1024 * 1024 + 1) }] });
+    assert.equal(overBoundary.status, 413, '超 1MiB 拒绝 413');
+    assert.equal(overBoundary.body.code, 'prompt_too_large', '超 1MiB 具名 prompt_too_large');
+    assert.equal(overBoundary.body.diagnostics.prompt_bytes, 1024 * 1024 + 1, '超限诊断带真实字节数');
+    // 坏 JSON / 跨界字段
+    scenario.current = { statelessReply: 'not-json{' };
+    const badJsonTurnBefore = threadLog.length;
+    const badJson = await docsReq('/drafting/stateless-generate', { model: 'syn-model', prompt: '坏 JSON' });
+    assert.equal(badJson.status, 422, '坏 JSON 422');
+    assert.equal(badJson.body.code, 'invalid_json', '坏 JSON 具名 invalid_json');
+    assert.ok(badJson.body.diagnostics?.threadId && badJson.body.diagnostics?.turnId && badJson.body.diagnostics?.raw_excerpt, '坏 JSON 保留 thread/turn/原文摘要诊断');
+    scenario.current = { statelessReply: JSON.stringify({ amendments: [], open_items: [], unexpected: true }) };
+    const extraField = await docsReq('/drafting/stateless-generate', { model: 'syn-model', prompt: '跨界字段' });
+    assert.equal(extraField.status, 422, '跨界字段 422');
+    assert.equal(extraField.body.code, 'invalid_output', '跨界字段具名 invalid_output');
+    assert.ok(extraField.body.diagnostics?.issues?.some(issue => issue.code === 'unrecognized_keys'), '跨界字段诊断给出 unrecognized_keys');
+    scenario.current = {};
+    assert.ok(threadLog.length >= badJsonTurnBefore + 2, '失败侧 job 仍保真实线程审计');
+    // NaN / 跨界 strict 直接 zod 校验
+    const nanCheck = draftingMod.validateDocumentAmendmentLegalValue({ amendments: [], open_items: [], paragraph_formats: [{ kind: 'paragraph_spacing_after', paragraph_text: 'p', spacing_after_points: Number.NaN, target_context: 'ctx', reason: 'r' }] });
+    assert.equal(nanCheck.ok, false, 'NaN 数值被 strict schema 拒绝');
+    assert.ok(nanCheck.issues.length > 0 && !nanCheck.issues.some(issue => issue.code === 'unrecognized_keys'), 'NaN 诊断具名到字段级');
+    const crossCheck = draftingMod.validateDocumentAmendmentLegalValue({ amendments: [], open_items: [], crossField: 1 });
+    assert.equal(crossCheck.ok, false, '跨界字段直接校验被 strict 拒绝');
+    assert.ok(crossCheck.issues.some(issue => issue.code === 'unrecognized_keys'), '跨界字段直接诊断 unrecognized_keys');
+    // 源 revision 已变
+    const staleTurnsBefore = turnLog.length;
+    const staleGeneration = await docsReq('/drafting/stateless-generate', { model: 'syn-model', prompt: '过期源', sourceDocumentId: srcDoc.id, sourceRevision: srcDoc.revision + 5 });
+    assert.equal(staleGeneration.status, 409, '源 revision 已变 409');
+    assert.equal(staleGeneration.body.code, 'source_revision_changed', '源 revision 已变具名');
+    assert.equal(turnLog.length, staleTurnsBefore, '源 revision 已变不发模型请求/不写 DOCX');
+    // 取消沿原 turn interrupt 且不采纳迟到结果（直接服务 + fake request，pollMs 5）
+    {
+      const directDb = new DatabaseSync(join(rig.root, 'stateless-direct.db'));
+      let directInterrupt = 0;
+      let directTurnBody = null;
+      const fakeRequest = async (path, body) => {
+        if (path === '/v1/threads') return { id: 'direct-th-1' };
+        if (/\/turns$/.test(path)) { directTurnBody = body; return { turnId: 'direct-tu-1' }; }
+        if (/\/interrupt$/.test(path)) { directInterrupt += 1; return { ok: true }; }
+        if (/\/turns\//.test(path)) return { status: 'running', items: [] };
+        return {};
+      };
+      const directService = draftingMod.createStatelessGenerationService({ db: directDb, docs: { getDocument: () => { throw new Error('unused'); } }, request: fakeRequest, pollMs: 5, turnTimeoutMs: 5000 });
+      const controller = new AbortController();
+      const pending = directService.generate({ model: 'syn-model', prompt: '取消测试', instructions: 'x' }, { signal: controller.signal });
+      await wait(35);
+      controller.abort();
+      const cancelled = await pending;
+      assert.equal(cancelled.status, 'cancelled', '取消返回 cancelled');
+      assert.equal(cancelled.accepted, false, '取消不采纳结果');
+      assert.equal(cancelled.applied, false, '取消不改原件');
+      await wait(35);
+      assert.ok(directInterrupt >= 1, '取消调用原 Pi turn interrupt');
+      assert.equal(directTurnBody.toolPolicy, 'none', '取消测试 turn toolPolicy none');
+      assert.equal(directTurnBody.memoryPolicy, 'none', '取消测试 turn memoryPolicy none');
+      assert.equal(directTurnBody.queue, true, '取消测试 turn queue true');
+      assert.equal(directTurnBody.responseSchema?.strict, true, '取消测试 turn responseSchema strict');
+      const rows = directDb.prepare("SELECT status, result_json FROM doc_stateless_generations").all();
+      assert.equal(rows.length, 1, '取消侧 job 保留审计行');
+      assert.equal(rows[0].status, 'cancelled', '取消侧 job 状态 cancelled');
+      assert.ok(!String(rows[0].result_json).includes('amendments'), '取消侧 job 不存迟到输出');
+      directDb.close();
+    }
+
+    // =====================================================================
+    // 3) A0117 三观四步法：口语租赁需求→plan/collect/generate→偏好精确适用→
+    //    两窗口同 revision 修订 CAS→重启历史→终稿标记→DOCX 不整份 MD 替换
+    // =====================================================================
+    scenario.current = {};
+    const planTour = await docsApi('/drafting/contract/plan', {
+      requirement: '我想租个门面开店，每月租金见面聊，期限一年',
+      stance: 'party_a', contractTypeHint: '房屋租赁合同',
+      parties: [{ name: '甲公司', role: '甲方' }, { name: '乙个人', role: '乙方' }],
+      model: 'syn-model',
+    });
+    assert.ok(planTour.planId && planTour.plan.contract_type === '房屋租赁合同' && planTour.plan.structure_outline.length > 0, '三观分析产出合同类型与结构大纲');
+    assert.ok(planTour.plan.required_info.length === 3 && planTour.plan.clarifying_questions.length === 2, '引导采集清单与关键追问');
+    const planPrompt1 = turnLog.filter(row => row.title === 'Contract draft plan').at(-1).prompt;
+    assert.ok(planPrompt1.includes('先做起草前的分析与信息采集规划') && planPrompt1.includes('三观 → 类型决策'), 'plan prompt 保留三观分析方法');
+    assert.ok(planPrompt1.includes('甲方(我方代表甲方') && planPrompt1.includes('甲公司') && planPrompt1.includes('乙个人'), 'plan 立场与具体当事人贯穿（不自猜）');
+    const turnsBeforeStance = turnLog.length;
+    const noStance = await docsReq('/drafting/contract/plan', { requirement: '没有说明立场' });
+    assert.equal(noStance.status, 400, '未选立场不自猜 400');
+    assert.ok(String(noStance.body.error || '').includes('stance must be explicitly chosen'), '立场缺失具名说明');
+    assert.equal(turnLog.length, turnsBeforeStance, '立场缺失不发模型请求');
+    const planB = await docsApi('/drafting/contract/plan', { requirement: '代表买方采购设备', stance: 'party_b', parties: [{ name: '丙公司', role: '乙方' }] });
+    assert.ok(turnLog.filter(row => row.title === 'Contract draft plan').at(-1).prompt.includes('乙方(我方代表乙方'), 'party_b 立场贯穿');
+    const planN = await docsApi('/drafting/contract/plan', { requirement: '双方公平合作', stance: 'neutral' });
+    assert.ok(turnLog.filter(row => row.title === 'Contract draft plan').at(-1).prompt.includes('中立平衡'), '中立立场贯穿');
+    scenario.current = { contractPlan: 'empty' };
+    const emptyPlan = await docsReq('/drafting/contract/plan', { requirement: '空 JSON 测试', stance: 'party_a' });
+    assert.equal(emptyPlan.status, 422, '空 JSON plan 422');
+    assert.equal(emptyPlan.body.code, 'invalid_plan', '空 JSON 不能算生成完成');
+    assert.ok(emptyPlan.body.diagnostics?.threadId, 'plan 失败保 diagnostics');
+    scenario.current = {};
+
+    const collected = await docsApi('/drafting/contract/collect', {
+      planId: planTour.planId,
+      answers: [{ field: '租赁标的面积', value: '50平方米' }, { field: '租金金额', value: '每月5000元' }],
+    });
+    assert.equal(collected.known_values.length, 2, '采集回答 2 条已知值');
+    assert.ok(collected.known_values.every(row => row.source === 'lawyer_answer'), '已知值来源可回看 lawyer_answer');
+    assert.deepEqual(collected.missing_fields, ['押金金额'], '未答必填项缺项列出');
+    const tokensBeforePref = turnLog.length;
+    const prefLease = (await docsApi('/drafting/contract/preferences/add', { contractType: '房屋租赁合同', topic: '租金', preference: '租金每年递增不超过3%' })).preference;
+    const prefSale = (await docsApi('/drafting/contract/preferences/add', { contractType: '买卖合同', topic: '违约金', preference: '违约金不超过合同总价10%' })).preference;
+    const prefFuzzy = (await docsApi('/drafting/contract/preferences/add', { contractType: '租赁', topic: '模糊', preference: '模糊匹配偏好不应生效' })).preference;
+    assert.ok(prefLease.id && prefSale.id && prefFuzzy.id, '偏好入库');
+
+    const generated1 = await docsApi('/drafting/contract/generate', {
+      planId: planTour.planId, stance: 'party_a', contractType: '房屋租赁合同', model: 'syn-model',
+      parties: [{ name: '甲公司', role: '甲方' }, { name: '乙个人', role: '乙方' }],
+    });
+    assert.equal(generated1.draft.latestVersion, 1, '生成创建草案 v1');
+    assert.equal(generated1.version.source, 'initial', '初始版本 source=initial');
+    assert.equal(generated1.version.basedOnVersion, null, '初始版本无 basedOn');
+    assert.equal(generated1.document.artifact_role, 'deliverable', '生成文档登记 deliverable');
+    assert.equal(generated1.document.revision, 1, 'canonical 文档 revision 1');
+    assert.ok(generated1.document.content.includes('押金：____（待核实）'), '缺失项用 ____ 占位');
+    assert.ok(generated1.document.content.includes('租赁标的面积：50平方米'), '已知值进入正文且来源可查');
+    assert.ok(generated1.missing_info.includes('押金金额'), 'missing_info 与 ____ 一致');
+    assert.equal(generated1.applied_preferences.length, 1, '仅精确所选类型偏好注入（1 条）');
+    assert.equal(generated1.applied_preferences[0].id, prefLease.id, '注入房屋租赁合同偏好');
+    assert.ok(generated1.key_clauses.some(row => row.rationale.includes('据用户偏好')), '偏好注入体现在条款理由');
+    assert.equal(generated1.version.meta.known_values.length, 2, '版本元数据记录 known_values 来源可回看');
+    const genPrompt = turnLog.filter(row => row.title === 'Contract draft generate').at(-1).prompt;
+    assert.ok(genPrompt.includes('租金每年递增不超过3%'), '所选类型偏好进入生成 prompt');
+    assert.equal(genPrompt.includes('违约金不超过合同总价10%'), false, '其他类型偏好不注入');
+    assert.equal(genPrompt.includes('模糊匹配偏好不应生效'), false, 'substring 模糊偏好不注入');
+    assert.ok(genPrompt.includes('甲方(我方代表甲方') && genPrompt.includes('甲公司') && genPrompt.includes('乙个人'), '生成 prompt 贯穿立场与当事人');
+    // 空 draft / ____ 与 missing_info 不一致具名失败（不建文/不写档）
+    const docsBeforeBadDraft = (await docsApi('/documents?limit=200')).documents.length;
+    scenario.current = { contractDraft: 'empty' };
+    const emptyDraft = await docsReq('/drafting/contract/generate', { planId: planTour.planId, stance: 'party_a', contractType: '房屋租赁合同', model: 'syn-model' });
+    assert.equal(emptyDraft.status, 422, '空 draft JSON 422');
+    assert.equal(emptyDraft.body.code, 'invalid_draft', '空 JSON 不能算生成完成');
+    scenario.current = { contractDraft: 'mismatch' };
+    const mismatchDraft = await docsReq('/drafting/contract/generate', { planId: planTour.planId, stance: 'party_a', contractType: '房屋租赁合同', model: 'syn-model' });
+    assert.equal(mismatchDraft.status, 422, '____ 而无 missing_info 422');
+    assert.equal(mismatchDraft.body.diagnostics?.reason, 'placeholder_missing_info_mismatch', '未知 ____ 与 missing 不一致具名原因');
+    assert.equal((await docsApi('/documents?limit=200')).documents.length, docsBeforeBadDraft, '失败生成不建第二文书');
+    scenario.current = {};
+    // DOCX canonical 不走整份 MD 替换
+    const plainDocxBytes = await makeDocxBytes({ bodyXml: paraXml('第一条 原件合同正文。') });
+    const docxDoc = (await docsApi('/docx/import', { filename: '原件合同.docx', contentBase64: plainDocxBytes.toString('base64'), caseId: 'case-w04' })).document;
+    const turnsBeforeDocx = turnLog.length;
+    const docxOverwrite = await docsReq('/drafting/contract/generate', { documentId: docxDoc.id, expectedRevision: docxDoc.revision, requirement: '覆盖 DOCX 测试', stance: 'party_a', contractType: '房屋租赁合同', model: 'syn-model' });
+    assert.equal(docxOverwrite.status, 409, 'canonical DOCX 拒绝整份 MD 替换');
+    assert.equal(docxOverwrite.body.code, 'docx_canonical_requires_native_edit', 'DOCX 保护具名');
+    assert.equal(turnLog.length, turnsBeforeDocx, 'DOCX 保护前置检查不发模型请求');
+    const docxOpen = await docsApi('/docx/open?documentId=' + encodeURIComponent(docxDoc.id));
+    assert.equal(docxOpen.contentBase64, plainDocxBytes.toString('base64'), 'DOCX 原件字节未被替换（表/页眉脚/旧修订保护走原生链）');
+
+    // 两窗口同 revision 并发修订：仅一项成功，另一窗 409 保输入；失败不落孤立版本快照
+    const reviseBodyA = { draftId: generated1.draft.id, expectedRevision: 1, feedback: '修订A：增加提前解约通知', stance: 'party_a', purpose: '第二轮谈判稿', model: 'syn-model', parties: [{ name: '甲公司', role: '甲方' }, { name: '乙个人', role: '乙方' }] };
+    const reviseBodyB = { draftId: generated1.draft.id, expectedRevision: 1, feedback: '修订B：调整押金退还时间', stance: 'party_a', model: 'syn-model' };
+    const reviseRace = await Promise.all([docsReq('/drafting/contract/revise', reviseBodyA), docsReq('/drafting/contract/revise', reviseBodyB)]);
+    const reviseOk = reviseRace.find(row => row.status === 200);
+    const reviseConflict = reviseRace.find(row => row.status === 409);
+    assert.ok(reviseOk && reviseConflict, '两窗口同 revision 仅一项修订成功，另一项 409');
+    assert.equal(reviseConflict.body.code, 'document_revision_changed', '失败窗口具名 document_revision_changed');
+    assert.ok(String(reviseConflict.body.error || '').includes('输入已保留'), '409 提示输入已保留');
+    const winnerFeedback = reviseOk.body.version.changeSummary.replace('本轮修订说明：', '');
+    const loserFeedback = winnerFeedback.startsWith('修订A') ? '修订B' : '修订A';
+    assert.equal(reviseOk.body.document.revision, 2, '成功修订出 canonical revision 2');
+    assert.ok(reviseOk.body.document.content.includes(winnerFeedback) && !reviseOk.body.document.content.includes(loserFeedback), '只有成功窗口正文生效');
+    assert.equal(reviseOk.body.version.versionNo, 2, '新版本号 2');
+    assert.equal(reviseOk.body.version.source, 'revise', '版本来源 revise');
+    assert.equal(reviseOk.body.version.basedOnVersion, 1, 'basedOnVersion=1 可回看');
+    assert.equal(reviseOk.body.version.purpose, '第二轮谈判稿', 'purpose 可回看');
+    assert.ok(reviseOk.body.version.changeSummary.includes('本轮修订说明'), 'summary 可回看');
+    const revisePrompt = turnLog.filter(row => row.title === 'Contract draft revise').at(-1).prompt;
+    assert.ok(revisePrompt.includes('现有合同草案') && revisePrompt.includes('本轮修订要求'), 'revise 沿用原修订 prompt 结构');
+    assert.ok(revisePrompt.includes('甲方(我方代表甲方'), 'revise 立场贯穿');
+    const docVersionsAfterRace = (await docsApi('/documents/versions?id=' + encodeURIComponent(generated1.document.id))).versions;
+    assert.equal(docVersionsAfterRace.length, 1, '失败窗口不落孤立 doc_versions 快照（仅成功前一份快照）');
+
+    // 人工编辑共一原件版本链
+    const manual = await docsApi('/documents/update', { id: generated1.document.id, expected_revision: 2, content: reviseOk.body.document.content + '\n人工编辑：补充送达地址条款。', note: '律师人工编辑' });
+    assert.equal(manual.document.revision, 3, '人工编辑共一 canonical 版本链 r3');
+    assert.equal(manual.document.id, generated1.document.id, '人工编辑不改 documentId');
+
+    // 重启后历史/偏好/版本元数据可回看
+    await rig.reopen();
+    const history = await docsApi('/drafting/contract/history?draftId=' + encodeURIComponent(generated1.draft.id));
+    assert.equal(history.draft.id, generated1.draft.id, '重启后草案仍在');
+    assert.equal(history.versions.length, 2, '重启后版本元数据 2 条（初始 + 成功修订）');
+    assert.equal(history.versions[0].meta.known_values.length, 2, '重启历史保留 known_values 来源');
+    assert.ok(history.versions[0].meta.applied_preferences.some(row => row.id === prefLease.id), '重启历史 retained applied_preferences');
+    assert.equal(history.versions[1].basedOnVersion, 1, '重启历史 basedOn 可回看');
+    assert.equal(history.versions[1].changeSummary, reviseOk.body.version.changeSummary, '重启历史 summary 可回看');
+    assert.equal(history.document.revision, 3, '重启后 canonical 文档 revision=3（含人工编辑）');
+    assert.ok(history.plans.some(plan => plan.id === planTour.planId && plan.answers.length === 2), '重启历史计划与已知值来源可回看');
+    assert.equal((await docsApi('/documents/get?id=' + encodeURIComponent(generated1.document.id))).document.id, generated1.document.id, '重启再启用 docs 插件后路由可用');
+
+    // 错误终稿 versionId 不改变状态；正确终稿后改稿撤终稿
+    const badFinal = await docsReq('/drafting/contract/final', { draftId: generated1.draft.id, versionId: 'version-does-not-exist' });
+    assert.equal(badFinal.status, 404, '错误终稿 versionId 404');
+    assert.equal(badFinal.body.code, 'version_not_in_draft', '错误终稿版本不属于此 draft');
+    assert.equal((await docsApi('/drafting/contract/history?draftId=' + encodeURIComponent(generated1.draft.id))).draft.status, 'working', '错误终稿不改状态');
+    const latestVersion = history.versions.at(-1);
+    const markedFinal = await docsApi('/drafting/contract/final', { draftId: generated1.draft.id, versionId: latestVersion.id, documentId: generated1.document.id });
+    assert.equal(markedFinal.draft.status, 'final', '正确终稿 versionId 标 final');
+    assert.equal(markedFinal.version.isFinal, true, '终稿版本 is_final=1');
+    const currentDocBeforeResume = (await docsApi('/documents/get?id=' + encodeURIComponent(generated1.document.id))).document;
+    const reviseAfterFinal = await docsApi('/drafting/contract/revise', { draftId: generated1.draft.id, expectedRevision: currentDocBeforeResume.revision, feedback: '终稿后继续修订：更新违约金', stance: 'party_a', model: 'syn-model' });
+    assert.equal(reviseAfterFinal.draft.status, 'working', '后续改稿撤终稿草案状态 working');
+    assert.equal(reviseAfterFinal.version.isFinal, false, '后续改稿新版本非终稿');
+    assert.ok(reviseAfterFinal.version.basedOnVersion === 2, '新修订 basedOn 上一版本号');
+
+    // 删除偏好不改旧成品；下次生成不再注入
+    const beforeDeleteDoc = (await docsApi('/documents/get?id=' + encodeURIComponent(generated1.document.id))).document;
+    const deletedPref = await docsApi('/drafting/contract/preferences/delete', { id: prefLease.id });
+    assert.equal(deletedPref.deleted, 1, '删除偏好 1 条');
+    const afterDeleteDoc = (await docsApi('/documents/get?id=' + encodeURIComponent(generated1.document.id))).document;
+    assert.equal(afterDeleteDoc.content, beforeDeleteDoc.content, '删偏好不改旧成品正文');
+    assert.equal(afterDeleteDoc.revision, beforeDeleteDoc.revision, '删偏好不改旧成品 revision');
+    const historyAfterDelete = await docsApi('/drafting/contract/history?draftId=' + encodeURIComponent(generated1.draft.id));
+    assert.ok(historyAfterDelete.versions[0].meta.applied_preferences.some(row => row.id === prefLease.id), '旧成品历史仍保留当时偏好出处');
+    const regenerated = await docsApi('/drafting/contract/generate', { planId: planTour.planId, stance: 'party_a', contractType: '房屋租赁合同', model: 'syn-model' });
+    assert.equal(regenerated.applied_preferences.length, 0, '删偏好后新生成不再注入');
+    const genPromptAfterDelete = turnLog.filter(row => row.title === 'Contract draft generate').at(-1).prompt;
+    assert.equal(genPromptAfterDelete.includes('租金每年递增不超过3%'), false, '删偏好后 prompt 不含旧偏好');
+    assert.equal(genPromptAfterDelete.includes('模糊匹配偏好不应生效'), false, '模糊偏好始终不注入');
+
+    // =====================================================================
+    // 4) A0148 答复草拟：playbook 12/24/36 三层授权 rung/来源可查/无 fallback 不声称
+    //    grounded/无 playbook 不伪造/流断 partial/60 词修短/只进批注不改正文
+    // =====================================================================
+    scenario.current = {};
+    const playbook = { clause: '续租', rungs: [
+      { id: 'rung-standard', label: '标准12月', months: 12, text: '同意续租12个月，按现行租金标准执行。', authorized: true, source: 'playbook:续租#standard' },
+      { id: 'rung-fallback', label: '备选24月', months: 24, text: '可接受续租24个月，租金按市场评估价调整。', authorized: true, source: 'playbook:续租#fallback' },
+      { id: 'rung-floor', label: '底线36月', months: 36, text: '底线为不超过36个月，超过须合伙人审批。', authorized: true, source: 'playbook:续租#floor' },
+      { id: 'rung-unauthorized', label: '越权60月', months: 60, text: '越权同意60个月且免租金。', authorized: false, source: 'playbook:续租#unauth' },
+    ] };
+    const turnsBeforeCounter = turnLog.length;
+    const reply1 = await docsApi('/drafting/counter-reply', { changeText: '对方修订：要求续租12个月', playbook, internalNote: '内部底线：绝不接受超过36个月且不得免租', model: 'syn-model' });
+    assert.equal(reply1.status, 'completed', '答复草拟 completed');
+    assert.equal(reply1.grounded, true, '完整授权规则快照 + 授权 rung 才 grounded');
+    assert.equal(reply1.used_rung.id, 'rung-standard', '只用授权 rung（standard）');
+    assert.equal(reply1.source, 'playbook:续租#standard', '来源可查');
+    assert.equal(reply1.source_known, true, '来源可查标记');
+    assert.equal(reply1.authorized_rungs.length, 3, '授权 rung 3 层（12/24/36）');
+    assert.equal(reply1.authorized_rungs.some(row => row.id === 'rung-unauthorized'), false, '未授权 rung 不在授权清单');
+    assert.equal(reply1.text.includes('内部底线') || reply1.text.includes('绝不接受'), false, '内部底线备注不进外发');
+    assert.equal(reply1.internal_note_forwarded, false, '内部备注未外发标记');
+    assert.equal(reply1.auto_sent, false, '不自动发送');
+    assert.equal(reply1.applied_to_body, false, '答复草稿不改正文');
+    const counterPrompt = turnLog.at(-1).prompt;
+    assert.ok(counterPrompt.includes('标准12月') && counterPrompt.includes('备选24月') && counterPrompt.includes('底线36月'), 'prompt 带 12/24/36 三层授权 rung');
+    assert.equal(counterPrompt.includes('越权同意60个月且免租金'), false, '未授权 rung 文本不进模型 prompt');
+    assert.equal(counterPrompt.includes('绝不接受超过36个月'), false, '内部底线备注不进模型 prompt');
+    assert.ok(turnLog.length === turnsBeforeCounter + 1, '一次草拟一条 Pi 请求');
+    // 无 fallback：不编造 fallback，不声称 grounded
+    const noFallbackBook = { clause: '续租', rungs: [
+      { id: 'rung-standard', label: '标准12月', months: 12, text: '同意续租12个月，按现行租金标准执行。', authorized: true, source: 'playbook:续租#standard' },
+      { id: 'rung-floor', label: '底线36月', months: 36, text: '底线为不超过36个月。', authorized: true, source: 'playbook:续租#floor' },
+    ] };
+    scenario.current = { counterReply: { text: 'We accept a 12-month renewal.', rung: 'rung-standard' } };
+    const replyNoFallback = await docsApi('/drafting/counter-reply', { changeText: '对方要求续租', playbook: noFallbackBook, model: 'syn-model' });
+    assert.equal(replyNoFallback.grounded, false, '缺 fallback 不声称 grounded');
+    assert.deepEqual(replyNoFallback.missing, ['fallback'], '如实标缺 fallback');
+    assert.equal(turnLog.at(-1).prompt.includes('rung-fallback') || turnLog.at(-1).prompt.includes('备选24月') || turnLog.at(-1).prompt.includes('可接受续租24个月'), false, '不编造 fallback 文本');
+    // 无授权 rung 具名拒绝
+    const turnsBeforeNoAuth = turnLog.length;
+    const noAuth = await docsReq('/drafting/counter-reply', { changeText: '对方要求续租', playbook: { clause: '续租', rungs: [{ id: 'x', label: '越权', text: '越权同意', authorized: false, source: 'x' }] }, model: 'syn-model' });
+    assert.equal(noAuth.status, 422, '无授权 rung 422');
+    assert.equal(noAuth.body.code, 'no_authorized_rung', '无授权 rung 具名');
+    assert.equal(turnLog.length, turnsBeforeNoAuth, '无授权 rung 不发模型请求');
+    // 无 playbook：不声称 grounded
+    scenario.current = { counterReply: { text: 'We cannot accept as proposed; please clarify the terms.', rung: null } };
+    const ungrounded = await docsApi('/drafting/counter-reply', { changeText: '对方提出新要求', model: 'syn-model' });
+    assert.equal(ungrounded.grounded, false, '无 playbook 不声称 grounded');
+    assert.equal(ungrounded.grounding, 'ungrounded_no_playbook', '无 playbook 标 ungrounded_no_playbook');
+    assert.equal(ungrounded.source, null, '无 playbook source 为空');
+    assert.equal(ungrounded.used_rung, null, '无 playbook 无 used_rung');
+    // 未授权 rung 选择拒绝
+    scenario.current = { counterReply: { text: 'We accept 60 months.', rung: 'rung-unauthorized' } };
+    const unauthorized = await docsReq('/drafting/counter-reply', { changeText: '对方要求续租', playbook, model: 'syn-model' });
+    assert.equal(unauthorized.status, 422, '模型选未授权 rung 422');
+    assert.equal(unauthorized.body.code, 'unauthorized_rung', '未授权 rung 具名 rejected');
+    // 60 词超限修短
+    const longReplyText = Array.from({ length: 70 }, (_, index) => 'word' + index).join(' ');
+    scenario.current = { counterReply: { text: longReplyText, rung: 'rung-standard' } };
+    const longReply = await docsApi('/drafting/counter-reply', { changeText: '对方要求续租', playbook, model: 'syn-model' });
+    assert.equal(longReply.truncated, true, '超 60 词实际计数并修短');
+    assert.equal(longReply.word_count, 60, '修短后 60 词');
+    assert.equal(longReply.text.split(/\s+/).length, 60, '外发文本不超过 60 词');
+    // 流断 partial 可编辑草稿（直接服务注入 streamReply 半句后断流）
+    const streamService = draftingMod.createCounterReplyService({
+      db: null, docs: null, markup: null,
+      streamReply: async ({ onDelta }) => { onDelta('我方同意按标准12个月续租，'); throw new Error('synthetic stream disconnect'); },
+    });
+    const partial = await streamService.draftCounterReply({ changeText: '对方要求续租', playbook });
+    assert.equal(partial.status, 'partial', '流断回 partial');
+    assert.equal(partial.partial, true, 'partial 标记');
+    assert.equal(partial.editable, true, '流断半句可编辑');
+    assert.equal(partial.text, '我方同意按标准12个月续租，', '流断已到文本保留');
+    assert.equal(partial.send_ready, false, '半句不标 send-ready');
+    assert.equal(partial.grounded, false, '流断半句未完成 rung 选择验证不声称 grounded');
+    // 只进批注不改正文：真实线程 root 10 插入 reply
+    const commentDocxBytes = await makeDocxBytes({
+      bodyXml: paraXml('第一条 租赁期限为一年。') + '<w:p><w:commentRangeStart w:id="10"/><w:r><w:t xml:space="preserve">本条适用中华人民共和国法律。</w:t></w:r><w:commentRangeEnd w:id="10"/><w:r><w:commentReference w:id="10"/></w:r></w:p>',
+      commentsXml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="' + W + '"><w:comment w:id="10" w:author="对方律师" w:date="2026-12-03T00:00:00Z" w:initials="对方"><w:p><w:r><w:t>这一条需要核实管辖约定</w:t></w:r></w:p></w:comment></w:comments>',
+    });
+    const commentDoc = (await docsApi('/docx/import', { filename: '对方修订合同.docx', contentBase64: commentDocxBytes.toString('base64'), caseId: 'case-w04' })).document;
+    const insertReply = await docsApi('/drafting/counter-reply/insert', {
+      documentId: commentDoc.id, baseRevision: commentDoc.revision, commentId: 10,
+      text: '我方同意按标准12个月续租，请按该条件修订。', internalNote: '内部底线绝不外发',
+    });
+    assert.equal(insertReply.status, 'inserted', '批注线程回复写入成功');
+    assert.equal(insertReply.revision, commentDoc.revision + 1, '插入批注出新 revision');
+    assert.equal(insertReply.body_projection_unchanged, true, '插入真实线程后正文 document.xml 投影未变 ' + JSON.stringify(insertReply));
+    assert.ok(insertReply.body_projection_sha256_before && insertReply.body_projection_sha256_before === insertReply.body_projection_sha256_after, '正文投影哈希前后相等');
+    assert.equal(insertReply.internal_note_forwarded, false, '内部备注未随批注外发');
+    assert.equal(insertReply.applied_to_body, false, '只写批注不改正文');
+    const leakTurnsBefore = turnLog.length;
+    const leakInsert = await docsReq('/drafting/counter-reply/insert', { documentId: commentDoc.id, baseRevision: insertReply.revision, commentId: 10, text: '外发文本带入内部底线绝不外发', internalNote: '内部底线绝不外发' });
+    assert.equal(leakInsert.status, 422, '内部底线备注混入外发被拒 422');
+    assert.equal(leakInsert.body.code, 'internal_note_leak', '内部备注泄漏具名');
+    const docAfterLeak = (await docsApi('/documents/get?id=' + encodeURIComponent(commentDoc.id))).document;
+    assert.equal(docAfterLeak.revision, insertReply.revision, '拒绝的内部备注不产生新版本');
+    assert.equal(turnLog.length, leakTurnsBefore, '内部备注拒绝不走模型请求');
+
+    // =====================================================================
+    // 5) A0950 断电恢复链接：doc→thread/turn + base_revision；同文档重开；
+    //    案/文档归属、删除、revision 变更、queued 不自启、继续同线程不重播写
+    // =====================================================================
+    scenario.current = {};
+    const recoverDoc = (await docsApi('/documents/create', { title: '恢复测试文书', content: '原始正文', kind: '合同', case_id: 'case-w04' })).document;
+    threads.set('thr-recover-1', { id: 'thr-recover-1', title: '文书恢复会话', status: 'idle', turns: ['tu-aborted-1', 'tu-queued-1'] });
+    turns.set('tu-aborted-1', { status: 'aborted', items: [{ kind: 'assistant_text', text: '半稿内容仍在' }, { kind: 'tool_result', tool: 'docx_edit', text: '已成功写入 r1，不重播' }] });
+    turns.set('tu-queued-1', { status: 'queued', items: [] });
+    const bind = await docsApi('/drafting/ai-sessions/bind', { documentId: recoverDoc.id, caseId: 'case-w04', threadId: 'thr-recover-1', lastTurnId: 'tu-aborted-1', baseRevision: recoverDoc.revision });
+    assert.equal(bind.link.threadId, 'thr-recover-1', '绑定 doc→thread');
+    assert.equal(bind.link.baseRevision, recoverDoc.revision, '绑定基准 revision');
+    const turnsBeforeGet = turnLog.length;
+    const recover = await docsApi('/drafting/ai-sessions/get?documentId=' + encodeURIComponent(recoverDoc.id) + '&caseId=case-w04');
+    assert.equal(recover.linked, true, '同文档重开定位链接');
+    assert.equal(recover.resumable, true, '同 revision 可恢复');
+    assert.equal(recover.link.threadId, 'thr-recover-1', '定位同 thread');
+    const abortedTurn = recover.thread.turns.find(turn => turn.id === 'tu-aborted-1');
+    assert.equal(abortedTurn.status, 'aborted', '旧 turn 显示 aborted');
+    assert.ok(abortedTurn.items.some(item => item.kind === 'assistant_text' && item.text.includes('半稿内容仍在')), '旧 turn 已有正文仍在');
+    assert.ok(abortedTurn.items.some(item => item.kind === 'tool_result' && item.text.includes('不重播')), '旧 turn 工具结果仍在');
+    const queuedTurn = recover.thread.turns.find(turn => turn.id === 'tu-queued-1');
+    assert.equal(queuedTurn.status, 'queued', 'queued 回合保持 queued');
+    assert.equal(recover.thread.queued, true, 'queued 标记');
+    assert.equal(turnLog.length, turnsBeforeGet, 'GET 恢复查询不自行开跑 queued turn');
+    // 案不匹配 / 文档删除 / revision 变更阻止串案恢复或旧稿覆盖
+    const caseMismatch = await docsReq('/drafting/ai-sessions/get?documentId=' + encodeURIComponent(recoverDoc.id) + '&caseId=other-case');
+    assert.equal(caseMismatch.status, 403, '案/文档归属不匹配 403');
+    assert.equal(caseMismatch.body.code, 'case_mismatch', '串案恢复具名 case_mismatch');
+    const bindMismatch = await docsReq('/drafting/ai-sessions/bind', { documentId: recoverDoc.id, caseId: 'other-case', threadId: 'thr-recover-1' });
+    assert.equal(bindMismatch.status, 403, '绑定案不匹配 403');
+    const revChangedDoc = (await docsApi('/documents/update', { id: recoverDoc.id, expected_revision: recoverDoc.revision, content: '律师已改稿的正文', note: '改稿' })).document;
+    const staleRecover = await docsApi('/drafting/ai-sessions/get?documentId=' + encodeURIComponent(recoverDoc.id) + '&caseId=case-w04');
+    assert.equal(staleRecover.resumable, false, 'revision 变更拒自动恢复');
+    assert.equal(staleRecover.code, 'document_revision_changed', 'revision 变更具名');
+    assert.equal(staleRecover.currentRevision, revChangedDoc.revision, '返回当前 revision 供用户合并');
+    const staleContinueTurns = turnLog.length;
+    const staleContinue = await docsReq('/drafting/ai-sessions/continue', { documentId: recoverDoc.id, caseId: 'case-w04', note: '尝试继续旧稿' });
+    assert.equal(staleContinue.status, 409, 'revision 已变 continue 409');
+    assert.equal(staleContinue.body.code, 'document_revision_changed', '旧稿覆盖被拒具名');
+    assert.equal(turnLog.length, staleContinueTurns, 'revision 已变不发新 turn');
+    assert.equal((await docsApi('/documents/get?id=' + encodeURIComponent(recoverDoc.id))).document.content, '律师已改稿的正文', '旧稿不覆盖当前原件');
+    const deletedDoc = (await docsApi('/documents/create', { title: '待删文书', content: '将删除', kind: '合同', case_id: 'case-w04' })).document;
+    await docsApi('/drafting/ai-sessions/bind', { documentId: deletedDoc.id, caseId: 'case-w04', threadId: 'thr-recover-1', baseRevision: deletedDoc.revision });
+    await docsApi('/documents/delete', { id: deletedDoc.id });
+    const deletedRecover = await docsReq('/drafting/ai-sessions/get?documentId=' + encodeURIComponent(deletedDoc.id) + '&caseId=case-w04');
+    assert.equal(deletedRecover.status, 404, '原件已删除阻止恢复 404');
+    // 继续同线程：新 turn 显式引用上一 turn + 当前 revision，不新建 thread、不重播已成功写
+    const contDoc = (await docsApi('/documents/create', { title: '继续测试文书', content: '继续正文', kind: '合同', case_id: 'case-w04' })).document;
+    threads.set('thr-continue-1', { id: 'thr-continue-1', title: '继续会话', status: 'idle', turns: [] });
+    turns.set('tu-aborted-2', { status: 'aborted', items: [{ kind: 'tool_result', tool: 'docx_edit', text: '已写入' }] });
+    await docsApi('/drafting/ai-sessions/bind', { documentId: contDoc.id, caseId: 'case-w04', threadId: 'thr-continue-1', lastTurnId: 'tu-aborted-2', baseRevision: contDoc.revision });
+    const threadsBeforeContinue = threadLog.length;
+    const turnsBeforeContinue = turnLog.length;
+    const continued = await docsApi('/drafting/ai-sessions/continue', { documentId: contDoc.id, caseId: 'case-w04', note: '继续起草' });
+    assert.equal(continued.referencedTurnId, 'tu-aborted-2', '继续引用上一 aborted turn');
+    assert.equal(continued.baseRevision, contDoc.revision, '继续绑定当前文档 revision');
+    assert.equal(continued.replayedWrites, false, '不自动重播已成功写操作');
+    assert.equal(threadLog.length, threadsBeforeContinue, '继续不新建 thread（同 thread 新 turn）');
+    assert.equal(turnLog.length, turnsBeforeContinue + 1, '继续发一条新 turn');
+    const contTurn = turnLog.at(-1);
+    assert.equal(contTurn.threadId, 'thr-continue-1', '新 turn 落在同 thread');
+    assert.ok(contTurn.prompt.includes('tu-aborted-2') && contTurn.prompt.includes('revision ' + contDoc.revision), '继续 prompt 显式引用上一 turn 与当前 revision');
+    assert.equal(contTurn.body.queue, true, '继续 turn 沿 queue 语义');
+
+    // =====================================================================
+    // 6) D011 行内补全：空响应不删段/无 editTarget 的 EDIT 拒/旧建议不覆盖/
+    //    关闭开关零请求/12s 同值超时/Tab 接受可 Undo（渲染端接线静态核对）
+    // =====================================================================
+    scenario.current = {};
+    const inlineBody = (overrides = {}) => ({
+      enabled: true, model: 'syn-model', mode: 'short', prefix: '甲方应当', suffix: '',
+      cursor: { line: 1, column: 4 },
+      context: { language: 'markdown', currentLinePrefix: '甲方应当', currentLineSuffix: '', previousNonEmptyLine: '', nextLine: '', signals: {} },
+      policy: { name: 'default', instruction: '', acceptanceCriteria: [], rejectionCriteria: [] },
+      preview: { local: '', documentTail: '' },
+      workspaceRoot: 'C:/syn', currentFilePath: 'a.md',
+      ...overrides,
+    });
+    const inlineNorm = await docsApi('/inline-completion', inlineBody());
+    assert.equal(inlineNorm.ok, true, '行内补全正常返回');
+    assert.equal(inlineNorm.completion, '续写内容', '解析 SHORT 补全文本');
+    assert.equal(inlineNorm.action.kind, 'short', '动作类型 short');
+    const inlineTurn = turnLog.at(-1);
+    assert.equal(inlineTurn.title, 'Inline completion', '行内补全走现 Pi turn 标题');
+    assert.equal(inlineTurn.body.toolPolicy, 'none', '行内补全 toolPolicy none');
+    assert.equal(inlineTurn.body.memoryPolicy, 'none', '行内补全 memoryPolicy none');
+    assert.equal(inlineTurn.body.responseSchema, undefined, '行内补全不带 responseSchema');
+    assert.ok(inlineTurn.prompt.includes('upstream-doc-tools inline completion.') || inlineTurn.prompt.includes('upstream-doc-tools inline writing'), '行内补全使用复制 prompt 闭包');
+    // 空响应不删原段（即使 mode=edit 且带 editCandidate）
+    scenario.current = { inlineReply: '' };
+    const inlineEmpty = await docsApi('/inline-completion', inlineBody({
+      mode: 'edit', prefix: '原文段落', suffix: '',
+      editCandidate: { kind: 'paragraph', from: 0, to: 4, startLine: 1, startColumn: 1, endLine: 1, endColumn: 5, original: '原文段落' },
+    }));
+    assert.equal(inlineEmpty.ok, true, '空响应仍返回可处理结果');
+    assert.equal(inlineEmpty.completion, '', '空响应 completion 为空');
+    assert.equal(inlineEmpty.action.kind === 'edit', false, '空响应不变成 edit 空 replacement 删原段');
+    assert.equal(inlineEmpty.empty, true, '空响应标 empty');
+    // 无 editTarget 的 EDIT 拒（marker 与 JSON 两种形态），带 editTarget 正常命中
+    scenario.current = { inlineReply: '<<<EDIT\n新文本\n>>>' };
+    const noTarget = await docsApi('/inline-completion', inlineBody({ mode: 'short', prefix: '原文段落' }));
+    assert.equal(noTarget.ok, false, '无 editTarget 的 EDIT marker 拒绝');
+    assert.equal(noTarget.code, 'edit_target_missing', '具名 edit_target_missing');
+    assert.equal(noTarget.completion, '', '无 editTarget 不返回错误插入文本');
+    scenario.current = { inlineReply: JSON.stringify({ kind: 'edit', text: '新文本' }) };
+    const noTargetJson = await docsApi('/inline-completion', inlineBody({ mode: 'short', prefix: '原文段落' }));
+    assert.equal(noTargetJson.ok, false, '无 editTarget 的 JSON edit 拒绝');
+    assert.equal(noTargetJson.code, 'edit_target_missing', 'JSON fallback 不吞 edit_target_missing');
+    const withTarget = await docsApi('/inline-completion', inlineBody({
+      mode: 'edit', prefix: '原文段落',
+      editCandidate: { kind: 'paragraph', from: 0, to: 4, startLine: 1, startColumn: 1, endLine: 1, endColumn: 5, original: '原文段落' },
+    }));
+    assert.equal(withTarget.ok, true, '带 editTarget 的 EDIT 成功');
+    assert.equal(withTarget.action.kind, 'edit', '动作 kind=edit');
+    assert.equal(withTarget.action.replacement, '新文本', 'edit replacement 解析');
+    assert.equal(withTarget.action.from, 0, 'edit from 保留');
+    assert.equal(withTarget.action.to, 4, 'edit to 保留');
+    assert.equal(withTarget.action.original, '原文段落', 'edit original 保留');
+    // 输入过程中旧建议不覆盖：先发 A 慢，再发 B 快；A 晚回标 stale 且不返回文本
+    const inlineTurnsBeforeRace = turnLog.length;
+    scenario.current = { inlineHangNext: true, inlineReply: '<<<SHORT\n旧建议\n>>>' };
+    const pendingA = rig.request('/inline-completion', inlineBody({ mode: 'short', prefix: '同一段', currentFilePath: 'race.md' }), 'docs');
+    for (let i = 0; i < 200 && !inlineHangTurn; i++) await wait(10);
+    assert.ok(inlineHangTurn, 'A 请求已发且挂起');
+    scenario.current = { inlineReply: '<<<SHORT\n新建议\n>>>' };
+    const inlineB = await docsApi('/inline-completion', inlineBody({ mode: 'short', prefix: '同一段输入', currentFilePath: 'race.md' }));
+    assert.equal(inlineB.completion, '新建议', '后发 B 建议命中');
+    turns.set(inlineHangTurn.turnId, { status: 'completed', items: [{ kind: 'assistant_text', text: '<<<SHORT\n旧建议\n>>>' }] });
+    const inlineA = await pendingA;
+    assert.equal(inlineA.status, 200, 'A 请求仍返回 200');
+    assert.equal(inlineA.body.stale, true, '旧建议标 stale');
+    assert.equal(inlineA.body.superseded, true, '旧建议标 superseded');
+    assert.equal(inlineA.body.completion, '', '旧建议不返回文本覆盖新输入');
+    assert.equal(inlineA.body.action, null, '旧建议 action 为空');
+    // 关闭开关零请求 / 缺模型零请求
+    const turnsBeforeOff = turnLog.length;
+    const off = await docsApi('/inline-completion', inlineBody({ enabled: false }));
+    assert.equal(off.disabled, true, '关闭开关 disabled');
+    assert.equal(off.requests_made, 0, '关闭开关零请求');
+    assert.equal(off.completion, '', '关闭开关无建议');
+    assert.equal(turnLog.length, turnsBeforeOff, '关闭开关不建 turn 不调模型');
+    const noModelInline = await docsReq('/inline-completion', inlineBody({ model: '' }));
+    assert.equal(noModelInline.status, 200, '缺模型返回结构化失败');
+    assert.equal(noModelInline.body.ok, false, '缺模型 ok=false');
+    assert.equal(noModelInline.body.code, 'model_required', '缺模型具名 model_required');
+    assert.equal(turnLog.length, turnsBeforeOff, '缺模型零请求');
+    // 12s 同值超时 + timeout 具名错误（直接服务注入 turnClient 捕获参数）
+    assert.equal(inlineMod.INLINE_COMPLETION_TIMEOUT_MS, 12000, 'INLINE_COMPLETION_TIMEOUT_MS=12s 同值');
+    let capturedInline = null;
+    const inlineDirect = inlineMod.createInlineCompletionService({ turnClient: { runTurn: async input => { capturedInline = input; return { text: '<<<SHORT\nok\n>>>' }; } } });
+    const directInlineResult = await inlineDirect.completeInline(inlineBody());
+    assert.equal(directInlineResult.completion, 'ok', '直接服务补全');
+    assert.equal(capturedInline.timeoutMs, 12000, '现 Pi 请求超时 12s 同值');
+    assert.equal(capturedInline.toolPolicy, 'none', '直接服务 toolPolicy none');
+    assert.equal(capturedInline.memoryPolicy, 'none', '直接服务 memoryPolicy none');
+    const timeoutService = inlineMod.createInlineCompletionService({ turnClient: { runTurn: async () => { throw Object.assign(new Error('Pi turn timed out'), { code: 'timeout' }); } } });
+    const timedOut = await timeoutService.completeInline(inlineBody());
+    assert.equal(timedOut.ok, false, '超时返回 ok=false');
+    assert.equal(timedOut.code, 'timeout', '超时具名 timeout');
+    assert.equal(timedOut.completion, '', '超时不返回伪补全');
+    // Tab 接受可 Undo（渲染端既有 CodeMirror history 接线静态核对；Electron 实键位 NOT_RUN）
+    const cmSource = readFileSync(join(repo, 'shell-source/src/renderer/src/write/inline-completion/codemirror.ts'), 'utf8');
+    assert.ok(cmSource.includes("key: 'Tab', run: acceptInlineCompletionFactory(config)"), 'Tab 接受走 acceptInlineCompletionFactory');
+    assert.ok(cmSource.includes('changes: { from: head, insert: completion.text }'), 'Tab 接受以普通文档变更派发，可被 history 撤销');
+    const editorSource = readFileSync(join(repo, 'shell-source/src/renderer/src/components/write/WriteMarkdownEditor.tsx'), 'utf8');
+    assert.ok(editorSource.includes('history(),') && editorSource.includes("from '@codemirror/commands'"), '编辑器启用 CodeMirror history，Tab 接受可 Undo');
+
+    // =====================================================================
+    // 7) K0269 文书历史核对（随包验收）：501 次更新不丢首份 canonical、来源/
+    //    模板元数据可回看、不存在/损坏文书具名报错不输出空历史成功
+    // =====================================================================
+    const kDoc = (await docsApi('/documents/create', { title: '历史501测试', content: '第一份canonical正文', kind: '合同', case_id: 'case-w04', artifact_role: 'deliverable', source_of: 'template:租赁模板', deliverable_batch: 'k0269-batch' })).document;
+    let kRevision = kDoc.revision;
+    for (let i = 1; i <= 501; i++) {
+      const updated = await docsApi('/documents/update', { id: kDoc.id, expected_revision: kRevision, content: '第' + i + '次更新正文', note: '生成 ' + i });
+      kRevision = updated.document.revision;
+    }
+    assert.equal(kRevision, 502, '501 次更新后 revision=502');
+    const kDb = new DatabaseSync(process.env.JUSCITE_DOCS_DB);
+    const kCount = kDb.prepare('SELECT COUNT(*) AS n FROM doc_versions WHERE document_id = ?').get(kDoc.id).n;
+    const kFirst = kDb.prepare('SELECT content, revision FROM doc_versions WHERE document_id = ? AND revision = 1').get(kDoc.id);
+    kDb.close();
+    assert.equal(kCount, 501, '501 次更新留 501 条 doc_versions 历史（无静默丢弃）');
+    assert.equal(kFirst?.content, '第一份canonical正文', '第一份 canonical 文书未被静默丢弃');
+    const kGet = (await docsApi('/documents/get?id=' + encodeURIComponent(kDoc.id))).document;
+    assert.equal(kGet.source_of, 'template:租赁模板', '来源/模板元数据可回看');
+    assert.equal(kGet.deliverable_batch, 'k0269-batch', '同批交付元数据可回看');
+    const kHistory = await docsApi('/documents/versions?id=' + encodeURIComponent(kDoc.id) + '&limit=200');
+    assert.equal(kHistory.versions.length, 200, '版本列表按上限返回最新 200 条（非空历史成功）');
+    assert.equal(kHistory.versions[0].revision, 501, '版本列表最新为 r501 快照');
+    const kMissing = await docsReq('/documents/versions?id=document-not-exist-k0269');
+    assert.equal(kMissing.status, 404, '不存在/损坏文书历史具名 404');
+    const kMissingMessage = typeof kMissing.body.error === 'string' ? kMissing.body.error : (kMissing.body.error?.message || kMissing.body.message || '');
+    assert.ok(String(kMissingMessage).includes('文书不存在'), '不存在文书不输出空历史成功，具名错误: ' + JSON.stringify(kMissing.body));
+
+    // =====================================================================
+    // 8) 真实宿主装载/禁用/再启用与客户端/资产/来源登记核对
+    // =====================================================================
+    // rig.reopen 已真实 dispose 并重挂 docs 插件；这里再验证一次现宿主重挂后路由仍工作
+    await rig.reopen();
+    const reloaded = await docsApi('/drafting-runs/list');
+    assert.equal(reloaded.ok, true, '宿主重挂 docs 插件后起草路由可用（装载/禁用/再启用）');
+    const pkg = JSON.parse(readFileSync(join(docsDir, 'package.json'), 'utf8'));
+    for (const entry of ['drafting-runs.js', 'drafting.js', 'inline-completion.js', 'upstream/redline/document-amendment-legal-contract.js', 'upstream/upstream-doc-tools/inline-completion.js', 'upstream/redline/redline/workflows/lean']) {
+      assert.ok(pkg.files.includes(entry), 'docs/package.json files 含 ' + entry);
+      assert.ok(existsSync(join(docsDir, entry)), '包内文件存在: ' + entry);
+    }
+    assert.ok(existsSync(join(docsDir, 'upstream/redline/redline/workflows/lean/fixtures/start.json')), 'lean 原 fixtures 在档');
+    assert.ok(existsSync(join(docsDir, 'upstream/redline/redline/workflows/lean/LICENSE.txt')), 'redline GPL-3.0 LICENSE.txt 在档');
+    assert.ok(existsSync(join(docsDir, 'upstream/upstream-doc-tools/LICENSE.txt')), 'upstream-doc-tools PolyForm-NC LICENSE.txt 在档');
+    assert.ok(readFileSync(join(repo, 'plugins/dsh-engine/PROVENANCE.md'), 'utf8').includes('## P02-W04'), 'PROVENANCE.md 含 P02-W04 节');
+    const skillRef = readFileSync(join(repo, 'packaging/assets-src/skills/contract-domain-general/references/case-ref-drafting.md'), 'utf8');
+    assert.ok(skillRef.includes('三观') && skillRef.includes('case-ref') && skillRef.includes('PolyForm-Noncommercial'), 'case-ref-drafting 方法资产保来源与许可边界');
+    assert.ok(readFileSync(join(repo, 'packaging/assets-src/skills/contract-domain-general/SKILL.md'), 'utf8').includes('case-ref-drafting.md'), 'contract-domain-general SKILL.md 链接方法资产');
+    const counterAsset = readFileSync(join(repo, 'packaging/assets-src/skills/docx_clause_fix/references/counterparty-reply.md'), 'utf8');
+    assert.ok(counterAsset.includes('Keep it under 60 words.') && counterAsset.includes('standard + dealBreaker') && counterAsset.includes('不声称 grounded'), 'counterparty-reply 方法资产如实标注 60 词与 positionsSummary 边界');
+    const assetsHash = readFileSync(join(repo, 'packaging/hashes/assets.sha256'), 'utf8');
+    assert.ok(assetsHash.includes('packaging/assets-src/skills/contract-domain-general/references/case-ref-drafting.md'), '资产哈希基线含 case-ref-drafting.md');
+    assert.ok(assetsHash.includes('packaging/assets-src/skills/docx_clause_fix/references/counterparty-reply.md'), '资产哈希基线含 counterparty-reply.md');
+    const clientSource = readFileSync(join(docsDir, 'client/docs-client.js'), 'utf8');
+    assert.ok(clientSource.includes('renderDraftingRunPanel') && clientSource.includes('renderCounterReplyCard') && clientSource.includes('DraftingRunPanel'), 'docs-client.js 追加两区块导出函数');
+    const builtClient = readFileSync(join(docsDir, 'client/index.js'), 'utf8');
+    assert.ok(builtClient.startsWith('window.__ModuleLoader__.load(') && builtClient.includes('@juscite/dsh-docs/client'), 'client/index.js 由构建脚本生成单 factory 产物');
+    assert.ok(builtClient.includes('renderDraftingRunPanel') && builtClient.includes('renderCounterReplyCard'), '构建产物包含本次追加面板函数');
+    const ipcSource = readFileSync(join(repo, 'shell-source/src/main/ipc.ts'), 'utf8');
+    assert.ok(ipcSource.includes("put('write:inline-completion',") && ipcSource.includes('registerWriteIpc'), 'shell ipc.ts 注册 write:inline-completion 转发通道');
+  } finally {
+    await rig.close();
+  }
+});

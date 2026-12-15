@@ -2359,6 +2359,8 @@ import {Conversion} from './conversion.js'
       // P02-W54：模板副本起草（源只读、占位清单）与按段翻译草稿（辅助、逐段确认）两区块。
       renderCopyTemplateDialog({ documents, busy, form: copyForm, onForm: setCopyForm, onCopy: () => act(copyTemplate), result: copyResult }),
       renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: value => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
+      // P02-W04：起草运行（多阶段/问题/更新/停继续/断电恢复同线程）与答复草拟卡（partial 可编辑/批注线程插入）。
+      h(DraftingRunPanel, { key: 'drafting-run-' + (current?.id || 'none'), api, current }),
       // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
       renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode, row) => act(() => registerDelivery(mode, row)), onReconcile: row => act(() => reconcileDelivery(row)), onSend: row => act(() => sendDelivery(row)), deliveries, reconcileResult }),
       current && h(casebriefInsertRegion, { key: current.id + '@' + current.revision, document: current,
@@ -4327,8 +4329,185 @@ import {Conversion} from './conversion.js'
         hits.map(hit=>h('button',{type:'button',key:hit.id,onClick:()=>run(()=>editor.current.nativeApi().asc_SelectSearchElement(hit.id))},hit.context)),
         h('p',{role:'status'},notice)))
   }
+  // P02-W04：起草运行面板（A0179/A0950）与答复草拟卡（A0148）。只新增函数，不改既有组件。
+  function renderDraftingRunPanel({ run, runs = [], busy = false, onStart, onResume, onPause, onStop, onAnswer, onUpdate, onRefresh, recovery, onContinueRecovery, startText = '', onStartText, caseId = '', onCaseId } = {}) {
+    const statusLabel = { pending: '待办', running: '进行中', done: '完成', failed: '失败', blocked: '阻塞' }
+    const stages = run?.stages ? Object.entries(run.stages) : []
+    const questions = (run?.questions || []).filter(q => q.status !== 'answered')
+    const gate = run?.gate || null
+    const gateNote = gate
+      ? ('门禁：' + gate.status + (gate.execution_ready ? ' · execution_ready（仅程序结果，不授予代签/代发/对外提交权限）' : ' · 未通过'))
+      : '门禁尚未生成'
+    const recoveryBlock = recovery ? h('div', { className: 'jd-change' },
+      h('strong', null, '断电恢复 · 同文档会话'),
+      h('p', { className: 'jd-muted' }, recovery.linked === false ? '尚未绑定该文档的 AI 会话。' : ('线程 ' + (recovery.link?.threadId || '') + ' · 基准 r' + (recovery.link?.baseRevision ?? '?'))),
+      recovery.linked && recovery.thread ? h('p', { className: 'jd-muted' }, '线程状态 ' + (recovery.thread.status || '')
+        + ' · 回合：' + (recovery.thread.turns || []).map(turn => turn.id + '=' + turn.status + (turn.items?.some(item => item.kind === 'assistant_text' || item.kind === 'tool_result' || item.kind === 'tool_call') ? '(有正文/工具结果)' : '')).join('、')
+        + (recovery.thread.queued ? ' · queued 不自行开跑' : '')) : null,
+      recovery.linked && recovery.resumable === false ? h('p', { role: 'alert' }, '不可直接恢复：' + (recovery.reason || recovery.code || '文档或版本不匹配')) : null,
+      recovery.linked && recovery.resumable && onContinueRecovery ? h('button', { type: 'button', disabled: busy, onClick: () => onContinueRecovery(recovery.link) }, '继续同线程（引用上一回合）') : null) : null
+    return h('section', { className: 'jd-stage', 'aria-label': '起草运行' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '起草运行（多阶段）'),
+        h('div', { className: 'jd-actions' },
+          onRefresh && h('button', { type: 'button', disabled: busy, onClick: onRefresh }, '刷新状态'),
+          onStart && h('button', { type: 'button', disabled: busy, onClick: () => onStart({ request: startText, caseId }) }, '启动起草 run'),
+          run && run.status === 'blocked' && onResume && h('button', { type: 'button', disabled: busy, onClick: () => onResume(run.runId) }, '继续/恢复'),
+          run && run.in_flight && onPause && h('button', { type: 'button', disabled: busy, onClick: () => onPause(run.runId) }, '暂停'),
+          run && !['completed', 'stopped'].includes(run.status) && onStop && h('button', { type: 'button', disabled: busy, onClick: () => onStop(run.runId) }, '停止'))),
+      h('p', { className: 'jd-muted' }, '每个 run 单写者协调器；问题需答复后才推进受影响阶段；阶段产物与 issue register 落 run 目录与 docs 库。'),
+      onStart && h('div', { className: 'jd-actions' },
+        h('input', { placeholder: '起草委托/需求（合成或真实）', value: startText, onChange: event => onStartText && onStartText(event.target.value), style: { minWidth: 240 } }),
+        h('input', { placeholder: '案卷 id（可选）', value: caseId, onChange: event => onCaseId && onCaseId(event.target.value), style: { width: 140 } })),
+      run ? h('div', null,
+        h('p', { className: 'jd-muted' }, 'run ' + (run.runId || '') + ' · 状态 ' + run.status + (run.in_flight ? ' · 运行中' : '')
+          + (run.stopped ? ' · 已停止（旧 run 不可继续）' : '') + ' · 待处理请求 ' + (run.pending_requests ?? 0)),
+        h('p', { className: 'jd-muted' }, gateNote),
+        run.changed_after_check ? h('p', { role: 'alert' }, '交付后律师已改稿（changed_after_check）：' + (run.changed_after_check.documents || []).join('、') + ' ——旧审查结果不重新冒充当前。') : null,
+        stages.length > 0 && h('ul', null, stages.map(([stage, row]) => h('li', { key: stage }, stage + ' · ' + (statusLabel[row?.status] || row?.status || 'pending') + (row?.outputs?.length ? ' · 产物 ' + row.outputs.join(', ') : '')))),
+        questions.map(question => h('div', { key: question.id, className: 'jd-change' },
+          h('strong', null, question.id + ' [' + (question.kind || 'fact') + ']'),
+          h('p', null, question.question),
+          h('div', { className: 'jd-actions' },
+            (question.options || []).map(option => h('button', { key: option.id, type: 'button', disabled: busy, onClick: () => onAnswer && onAnswer(question.id, { option_id: option.id }) }, option.text)),
+            onAnswer && h('button', { type: 'button', disabled: busy, onClick: () => onAnswer(question.id, { decide_for_me: true }) }, '按推荐决定')),
+          onAnswer && h('form', { onSubmit: event => { event.preventDefault(); const value = new FormData(event.currentTarget).get('answer'); if (value) onAnswer(question.id, { answer: String(value) }) } },
+            h('input', { name: 'answer', placeholder: '填写答复（律师原话）', style: { width: '100%' } }),
+            h('button', { type: 'submit', disabled: busy }, '答复该问题')))), 
+        onUpdate && run.status !== 'completed' && run.status !== 'stopped' && h('form', { onSubmit: event => { event.preventDefault(); const value = new FormData(event.currentTarget).get('text'); if (value) onUpdate(run.runId, { text: String(value) }) } },
+          h('input', { name: 'text', placeholder: '补充/更新事实或指示（会变更输入并重跑受影响阶段）', style: { width: '100%' } }),
+          h('button', { type: 'submit', disabled: busy }, '发送更新'))
+      ) : h('p', { className: 'jd-muted' }, runs.length ? '选择下方 run 查看状态。' : '尚无起草 run。'),
+      runs.length > 0 && h('details', null, h('summary', null, '全部 run（' + runs.length + '）'),
+        runs.map(row => h('p', { key: row.runId, className: 'jd-muted' }, row.runId + ' · ' + row.status + ' · ' + (row.updated_at || '')))),
+      recoveryBlock)
+  }
+
+  function counterReplyOutgoingText(draft) {
+    if (!draft) return ''
+    return String(draft.text ?? '').replace(/\r\n?/g, '\n').trim()
+  }
+
+  function renderCounterReplyCard({ draft, changeText = '', onChangeText, onDraft, onChange, onInsert, busy = false, commentId = '', onCommentIdChange, playbookText = '', onPlaybookText, documentId = '' } = {}) {
+    const text = counterReplyOutgoingText(draft)
+    return h('section', { className: 'jd-stage', 'aria-label': '答复草拟卡' },
+      h('div', { className: 'jd-stage-head' }, h('h2', null, '对方修订答复草拟'),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || !String(changeText).trim(), onClick: () => onDraft && onDraft({ changeText, playbookText }) }, '草拟 margin 回复'),
+          h('button', { type: 'button', disabled: busy || !text || !String(commentId).trim() || !documentId, onClick: () => onInsert && onInsert({ documentId, commentId, text }) }, '插入真实批注线程（不改正文）'))),
+      h('p', { className: 'jd-muted' }, '只写批注不改正文；内部底线备注不进入外发文本；无完整授权规则快照时不声称 grounded。'),
+      onChangeText && h('textarea', { rows: 2, placeholder: '对方修订/批注文本（合成或真实）', value: changeText, onChange: event => onChangeText(event.target.value), style: { width: '100%' } }),
+      onPlaybookText && h('textarea', { rows: 2, placeholder: '可选：授权 rung 快照 JSON（标准/备选/底线，每项 authorized/source）', value: playbookText, onChange: event => onPlaybookText(event.target.value), style: { width: '100%' } }),
+      draft ? h('div', { className: 'jd-change' },
+        h('div', { className: 'jd-change-meta' }, h('strong', null, draft.partial ? '流断草稿 · partial · 可编辑' : '答复草稿'),
+          h('span', null, '计数 ' + (draft.word_count ?? 0) + ' ' + (draft.unit || ''))),
+        h('textarea', { rows: 4, value: draft.text ?? '', onChange: event => onChange && onChange(event.target.value), style: { width: '100%' } }),
+        h('p', { className: 'jd-muted' }, draft.grounded
+          ? ('依据可查：' + (draft.used_rung?.label || '') + ' · source=' + (draft.source || ''))
+          : ('未声称 grounded：' + (draft.grounding || 'ungrounded'))),
+        draft.missing?.length ? h('p', { className: 'jd-muted' }, '缺 ' + draft.missing.join('、') + '，不编造。') : null,
+        draft.partial ? h('p', { className: 'jd-muted' }, '流断半句请继续编辑后再插入（未标 send-ready）。') : null,
+        draft.internal_note_forwarded === false ? h('p', { className: 'jd-muted' }, '内部底线备注未外发。') : null) : h('p', { className: 'jd-muted' }, '尚无草稿。'),
+      onCommentIdChange && h('input', { placeholder: '目标批注线程根 commentId', value: commentId, onChange: event => onCommentIdChange(event.target.value) }))
+  }
+
+  function DraftingRunPanel({ api, current } = {}) {
+    const [runs, setRuns] = useState([])
+    const [run, setRun] = useState(null)
+    const [recovery, setRecovery] = useState(null)
+    const [requestText, setRequestText] = useState('')
+    const [caseId, setCaseId] = useState((current && current.case_id) || '')
+    const [counterChange, setCounterChange] = useState('')
+    const [counterPlaybook, setCounterPlaybook] = useState('')
+    const [counterCommentId, setCounterCommentId] = useState('')
+    const [counterDraft, setCounterDraft] = useState(null)
+    const [notice, setNotice] = useState('')
+    const [busy, setBusy] = useState(false)
+    const draftKey = 'juscite:counter-draft:' + ((current && current.id) || 'none')
+    const refreshStatus = async id => {
+      if (!id) return null
+      const value = await api('drafting-runs/status?runId=' + encodeURIComponent(id))
+      if (value && value.ok) setRun(value)
+      return value
+    }
+    const refreshAll = async targetId => {
+      try {
+        const list = await api('drafting-runs/list' + (caseId ? '?caseId=' + encodeURIComponent(caseId) : ''))
+        setRuns(list.items || [])
+        const chosen = targetId || (run && run.runId) || (list.items && list.items[0] && list.items[0].runId) || ''
+        if (chosen) await refreshStatus(chosen)
+        if (current && current.id) {
+          const value = await api('drafting/ai-sessions/get?documentId=' + encodeURIComponent(current.id))
+          if (value && value.ok) setRecovery(value)
+        }
+      } catch (error) { setNotice(error.message || String(error)) }
+    }
+    useEffect(() => {
+      try { const saved = sessionStorage.getItem(draftKey); if (saved) setCounterDraft(JSON.parse(saved)) } catch { /* 无草稿 */ }
+      void refreshAll()
+      return () => { /* 离开后草稿留 sessionStorage 供同文档重开 */ }
+    }, [current && current.id])
+    useEffect(() => {
+      if (!run || !run.in_flight) return undefined
+      const timer = setInterval(() => { refreshStatus(run.runId).catch(() => {}) }, 1500)
+      return () => clearInterval(timer)
+    }, [run && run.runId, run && run.in_flight])
+    const act = async work => {
+      setBusy(true)
+      try { const message = await work(); if (message) setNotice(message) } catch (error) { setNotice(error.message || String(error)) } finally { setBusy(false) }
+    }
+    const runAction = (action, body) => act(async () => {
+      const value = await api('drafting-runs/' + action, body)
+      await refreshAll(body.runId)
+      return value && value.mode ? ('已提交：' + action + ' · ' + value.mode) : ''
+    })
+    const saveCounterDraft = next => { setCounterDraft(next); try { sessionStorage.setItem(draftKey, JSON.stringify(next)) } catch { /* 容量失败不阻断 */ } }
+    return h('div', null, notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
+      renderDraftingRunPanel({
+        run, runs, busy, recovery,
+        startText: requestText, onStartText: setRequestText, caseId, onCaseId: setCaseId,
+        onRefresh: () => act(async () => { await refreshAll(); return '已刷新起草 run 状态' }),
+        onStart: body => act(async () => {
+          const request = String(body.request || '').trim() || ('起草：' + ((current && current.title) || '当前文书'))
+          const value = await api('drafting-runs/start', { request, caseId, documentId: (current && current.id) || '', sourceRevision: current && current.revision, materials: [], model: null })
+          if (value && value.runId) { setRun(value.status || null); await refreshAll(value.runId) }
+          return '起草 run 已启动：' + (value && value.runId)
+        }),
+        onResume: id => runAction('resume', { runId: id }),
+        onPause: id => runAction('pause', { runId: id }),
+        onStop: id => runAction('stop', { runId: id }),
+        onAnswer: (questionId, payload) => runAction('answer', { runId: run && run.runId, question_id: questionId, ...payload }),
+        onUpdate: (id, payload) => runAction('update', { runId: id, ...payload }),
+        onContinueRecovery: () => act(async () => {
+          await api('drafting/ai-sessions/continue', { documentId: current && current.id, caseId, note: '' })
+          await refreshAll()
+          return '已继续同线程（引用上一回合，不重播已成功写入）'
+        }),
+      }),
+      renderCounterReplyCard({
+        draft: counterDraft, changeText: counterChange, onChangeText: setCounterChange,
+        playbookText: counterPlaybook, onPlaybookText: setCounterPlaybook,
+        commentId: counterCommentId, onCommentIdChange: setCounterCommentId,
+        documentId: (current && current.id) || '', busy,
+        onDraft: body => act(async () => {
+          let playbook = null
+          if (String(body.playbookText || '').trim()) { try { playbook = JSON.parse(body.playbookText) } catch { throw new Error('授权 rung 快照不是合法 JSON') } }
+          const value = await api('drafting/counter-reply', { changeText: body.changeText, playbook, model: undefined })
+          if (value && value.ok) saveCounterDraft(value)
+          return value && value.partial ? '流断草稿已保留为 partial，可继续编辑' : '答复草稿已生成（未自动发送、未改正文）'
+        }),
+        onChange: nextText => saveCounterDraft({ ...(counterDraft || {}), text: nextText }),
+        onInsert: body => act(async () => {
+          if (!counterCommentId.trim()) throw new Error('请填写目标批注线程根 commentId')
+          const value = await api('drafting/counter-reply/insert', { documentId: body.documentId, commentId: counterCommentId.trim(), text: counterReplyOutgoingText(counterDraft), baseRevision: current && current.revision })
+          return value && value.status === 'inserted'
+            ? ('已写入批注线程 #' + (value.thread || '') + '（新版本 r' + value.revision + '；正文投影未变=' + value.body_projection_unchanged + '）')
+            : ((value && value.reason) || '批注回复未写入')
+        }),
+      }))
+  }
+
   const css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`
-  export default { name: 'juscite-docs-client', inject: ['slots'], insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+  export default { name: 'juscite-docs-client', inject: ['slots'], renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
     ctx.effect(() => { const style = document.createElement('style'); style.textContent = css; document.head.append(style); return () => style.remove() }, undefined, 'application')
     ctx.slots.register({ name: 'sidebar.pages', key: 'docs-writing', id: 'docs-writing', scope: 'application', keepAlive: true, category: 'documents', label: '文书起草', order: 20 }, props => h(DocsPage, props))
   } }

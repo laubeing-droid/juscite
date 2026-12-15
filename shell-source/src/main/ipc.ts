@@ -106,6 +106,44 @@ function windowZoom(window: BrowserWindow) {
   return { level, percent: Math.round(100 * 1.2 ** level) };
 }
 
+/**
+ * P02-W04 D011：写作区行内补全壳通道——只 proxy 当前 docs P 动作（invoke 通道转发），
+ * 不在壳复制文书/补全算法。开关关闭零请求；旧 debug 通道只读既有条目，不在这里记录
+ * 任何正文或补全文本。
+ */
+function registerWriteIpc(ctx: ShellContext, put: (channel: InvokeChannel, handler: Handler) => void): void {
+  put('write:inline-completion', async (payload) => {
+    const settings = ctx.settings.get() as unknown as { write?: { inlineCompletion?: { enabled?: boolean; model?: string } } };
+    const inline = settings?.write?.inlineCompletion;
+    if (inline?.enabled === false) {
+      return { ok: true, disabled: true, completion: '', action: null, requests_made: 0 };
+    }
+    const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
+    const model = typeof input.model === 'string' && input.model.trim() !== ''
+      ? input.model
+      : (typeof inline?.model === 'string' ? inline.model : '');
+    if (!model) {
+      return { ok: false, code: 'model_required', message: 'No explicit model selected for inline completion.', completion: '', action: null, requests_made: 0 };
+    }
+    const response = await ctx.runtime.request(
+      '/v1/dsh/plugin-api/api/juscite-docs/inline-completion',
+      'POST',
+      JSON.stringify({ ...input, model, enabled: true }),
+    );
+    let parsed: Record<string, unknown> = {};
+    try { parsed = JSON.parse(response.body) as Record<string, unknown>; } catch { /* 默认错误体 */ }
+    if (!response.ok) {
+      return {
+        ok: false,
+        code: typeof parsed.code === 'string' ? parsed.code : 'inline_completion_failed',
+        message: typeof parsed.error === 'string' ? parsed.error : typeof parsed.message === 'string' ? parsed.message : `write:inline-completion failed (HTTP ${response.status})`,
+        completion: '', action: null,
+      };
+    }
+    return parsed;
+  });
+}
+
 export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   const handlers = new Map<InvokeChannel, Handler>();
   const put = (channel: InvokeChannel, handler: Handler): void => {
@@ -1122,6 +1160,8 @@ export function buildHandlers(ctx: ShellContext): Map<InvokeChannel, Handler> {
   put('history:delete', (payload) => ({ deleted: ctx.history.delete(requireString(payload, 'id')) }));
   put('history:clear', () => ({ removed: ctx.history.clear() }));
 
+  // P02-W04 D011：行内补全只转发 docs 现 P 动作（旧 debug 通道不再记录正文）。
+  registerWriteIpc(ctx, put);
   // G6 inline-completion debug traces
   put('write:inline-completion-debug:list', () => ctx.debugTraces.list());
   put('write:inline-completion-debug:clear', () => ({ removed: ctx.debugTraces.clear() }));

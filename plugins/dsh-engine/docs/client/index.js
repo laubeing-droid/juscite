@@ -7533,6 +7533,8 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
     // P02-W54：模板副本起草（源只读、占位清单）与按段翻译草稿（辅助、逐段确认）两区块。
     renderCopyTemplateDialog({ documents, busy, form: copyForm, onForm: setCopyForm, onCopy: () => act(copyTemplate), result: copyResult }),
     renderTranslationPanel({ busy, hasCurrent: !!current, trans, onTrans: (value) => setTrans(value), onTranslate: () => act(translateSegments), onConfirm: (row, confirmed) => act(() => confirmSegment(row, confirmed)), onExport: () => act(exportTranslation) }),
+    // P02-W04：起草运行（多阶段/问题/更新/停继续/断电恢复同线程）与答复草拟卡（partial 可编辑/批注线程插入）。
+    h7(DraftingRunPanel, { key: "drafting-run-" + (current?.id || "none"), api, current }),
     // P02-W09：文书交付面板（草稿/待签/已登记/已发送真实状态）与白话解释派生入口。
     renderReviewDeliveryPanel({ busy, hasCurrent: !!current, form: deliveryForm, onForm: setDeliveryForm, onSnapshot: () => act(snapshotDelivery), onRegister: (mode2, row) => act(() => registerDelivery(mode2, row)), onReconcile: (row) => act(() => reconcileDelivery(row)), onSend: (row) => act(() => sendDelivery(row)), deliveries, reconcileResult }),
     current && h7(casebriefInsertRegion, {
@@ -10036,8 +10038,280 @@ function CitationPanel({ editor, caseId, busy, changed }) {
     )
   );
 }
+function renderDraftingRunPanel({ run, runs = [], busy = false, onStart, onResume, onPause, onStop, onAnswer, onUpdate, onRefresh, recovery, onContinueRecovery, startText = "", onStartText, caseId = "", onCaseId } = {}) {
+  const statusLabel = { pending: "\u5F85\u529E", running: "\u8FDB\u884C\u4E2D", done: "\u5B8C\u6210", failed: "\u5931\u8D25", blocked: "\u963B\u585E" };
+  const stages = run?.stages ? Object.entries(run.stages) : [];
+  const questions = (run?.questions || []).filter((q) => q.status !== "answered");
+  const gate = run?.gate || null;
+  const gateNote = gate ? "\u95E8\u7981\uFF1A" + gate.status + (gate.execution_ready ? " \xB7 execution_ready\uFF08\u4EC5\u7A0B\u5E8F\u7ED3\u679C\uFF0C\u4E0D\u6388\u4E88\u4EE3\u7B7E/\u4EE3\u53D1/\u5BF9\u5916\u63D0\u4EA4\u6743\u9650\uFF09" : " \xB7 \u672A\u901A\u8FC7") : "\u95E8\u7981\u5C1A\u672A\u751F\u6210";
+  const recoveryBlock = recovery ? h7(
+    "div",
+    { className: "jd-change" },
+    h7("strong", null, "\u65AD\u7535\u6062\u590D \xB7 \u540C\u6587\u6863\u4F1A\u8BDD"),
+    h7("p", { className: "jd-muted" }, recovery.linked === false ? "\u5C1A\u672A\u7ED1\u5B9A\u8BE5\u6587\u6863\u7684 AI \u4F1A\u8BDD\u3002" : "\u7EBF\u7A0B " + (recovery.link?.threadId || "") + " \xB7 \u57FA\u51C6 r" + (recovery.link?.baseRevision ?? "?")),
+    recovery.linked && recovery.thread ? h7("p", { className: "jd-muted" }, "\u7EBF\u7A0B\u72B6\u6001 " + (recovery.thread.status || "") + " \xB7 \u56DE\u5408\uFF1A" + (recovery.thread.turns || []).map((turn) => turn.id + "=" + turn.status + (turn.items?.some((item) => item.kind === "assistant_text" || item.kind === "tool_result" || item.kind === "tool_call") ? "(\u6709\u6B63\u6587/\u5DE5\u5177\u7ED3\u679C)" : "")).join("\u3001") + (recovery.thread.queued ? " \xB7 queued \u4E0D\u81EA\u884C\u5F00\u8DD1" : "")) : null,
+    recovery.linked && recovery.resumable === false ? h7("p", { role: "alert" }, "\u4E0D\u53EF\u76F4\u63A5\u6062\u590D\uFF1A" + (recovery.reason || recovery.code || "\u6587\u6863\u6216\u7248\u672C\u4E0D\u5339\u914D")) : null,
+    recovery.linked && recovery.resumable && onContinueRecovery ? h7("button", { type: "button", disabled: busy, onClick: () => onContinueRecovery(recovery.link) }, "\u7EE7\u7EED\u540C\u7EBF\u7A0B\uFF08\u5F15\u7528\u4E0A\u4E00\u56DE\u5408\uFF09") : null
+  ) : null;
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u8D77\u8349\u8FD0\u884C" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u8D77\u8349\u8FD0\u884C\uFF08\u591A\u9636\u6BB5\uFF09"),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        onRefresh && h7("button", { type: "button", disabled: busy, onClick: onRefresh }, "\u5237\u65B0\u72B6\u6001"),
+        onStart && h7("button", { type: "button", disabled: busy, onClick: () => onStart({ request: startText, caseId }) }, "\u542F\u52A8\u8D77\u8349 run"),
+        run && run.status === "blocked" && onResume && h7("button", { type: "button", disabled: busy, onClick: () => onResume(run.runId) }, "\u7EE7\u7EED/\u6062\u590D"),
+        run && run.in_flight && onPause && h7("button", { type: "button", disabled: busy, onClick: () => onPause(run.runId) }, "\u6682\u505C"),
+        run && !["completed", "stopped"].includes(run.status) && onStop && h7("button", { type: "button", disabled: busy, onClick: () => onStop(run.runId) }, "\u505C\u6B62")
+      )
+    ),
+    h7("p", { className: "jd-muted" }, "\u6BCF\u4E2A run \u5355\u5199\u8005\u534F\u8C03\u5668\uFF1B\u95EE\u9898\u9700\u7B54\u590D\u540E\u624D\u63A8\u8FDB\u53D7\u5F71\u54CD\u9636\u6BB5\uFF1B\u9636\u6BB5\u4EA7\u7269\u4E0E issue register \u843D run \u76EE\u5F55\u4E0E docs \u5E93\u3002"),
+    onStart && h7(
+      "div",
+      { className: "jd-actions" },
+      h7("input", { placeholder: "\u8D77\u8349\u59D4\u6258/\u9700\u6C42\uFF08\u5408\u6210\u6216\u771F\u5B9E\uFF09", value: startText, onChange: (event) => onStartText && onStartText(event.target.value), style: { minWidth: 240 } }),
+      h7("input", { placeholder: "\u6848\u5377 id\uFF08\u53EF\u9009\uFF09", value: caseId, onChange: (event) => onCaseId && onCaseId(event.target.value), style: { width: 140 } })
+    ),
+    run ? h7(
+      "div",
+      null,
+      h7("p", { className: "jd-muted" }, "run " + (run.runId || "") + " \xB7 \u72B6\u6001 " + run.status + (run.in_flight ? " \xB7 \u8FD0\u884C\u4E2D" : "") + (run.stopped ? " \xB7 \u5DF2\u505C\u6B62\uFF08\u65E7 run \u4E0D\u53EF\u7EE7\u7EED\uFF09" : "") + " \xB7 \u5F85\u5904\u7406\u8BF7\u6C42 " + (run.pending_requests ?? 0)),
+      h7("p", { className: "jd-muted" }, gateNote),
+      run.changed_after_check ? h7("p", { role: "alert" }, "\u4EA4\u4ED8\u540E\u5F8B\u5E08\u5DF2\u6539\u7A3F\uFF08changed_after_check\uFF09\uFF1A" + (run.changed_after_check.documents || []).join("\u3001") + " \u2014\u2014\u65E7\u5BA1\u67E5\u7ED3\u679C\u4E0D\u91CD\u65B0\u5192\u5145\u5F53\u524D\u3002") : null,
+      stages.length > 0 && h7("ul", null, stages.map(([stage, row]) => h7("li", { key: stage }, stage + " \xB7 " + (statusLabel[row?.status] || row?.status || "pending") + (row?.outputs?.length ? " \xB7 \u4EA7\u7269 " + row.outputs.join(", ") : "")))),
+      questions.map((question) => h7(
+        "div",
+        { key: question.id, className: "jd-change" },
+        h7("strong", null, question.id + " [" + (question.kind || "fact") + "]"),
+        h7("p", null, question.question),
+        h7(
+          "div",
+          { className: "jd-actions" },
+          (question.options || []).map((option) => h7("button", { key: option.id, type: "button", disabled: busy, onClick: () => onAnswer && onAnswer(question.id, { option_id: option.id }) }, option.text)),
+          onAnswer && h7("button", { type: "button", disabled: busy, onClick: () => onAnswer(question.id, { decide_for_me: true }) }, "\u6309\u63A8\u8350\u51B3\u5B9A")
+        ),
+        onAnswer && h7(
+          "form",
+          { onSubmit: (event) => {
+            event.preventDefault();
+            const value = new FormData(event.currentTarget).get("answer");
+            if (value) onAnswer(question.id, { answer: String(value) });
+          } },
+          h7("input", { name: "answer", placeholder: "\u586B\u5199\u7B54\u590D\uFF08\u5F8B\u5E08\u539F\u8BDD\uFF09", style: { width: "100%" } }),
+          h7("button", { type: "submit", disabled: busy }, "\u7B54\u590D\u8BE5\u95EE\u9898")
+        )
+      )),
+      onUpdate && run.status !== "completed" && run.status !== "stopped" && h7(
+        "form",
+        { onSubmit: (event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("text");
+          if (value) onUpdate(run.runId, { text: String(value) });
+        } },
+        h7("input", { name: "text", placeholder: "\u8865\u5145/\u66F4\u65B0\u4E8B\u5B9E\u6216\u6307\u793A\uFF08\u4F1A\u53D8\u66F4\u8F93\u5165\u5E76\u91CD\u8DD1\u53D7\u5F71\u54CD\u9636\u6BB5\uFF09", style: { width: "100%" } }),
+        h7("button", { type: "submit", disabled: busy }, "\u53D1\u9001\u66F4\u65B0")
+      )
+    ) : h7("p", { className: "jd-muted" }, runs.length ? "\u9009\u62E9\u4E0B\u65B9 run \u67E5\u770B\u72B6\u6001\u3002" : "\u5C1A\u65E0\u8D77\u8349 run\u3002"),
+    runs.length > 0 && h7(
+      "details",
+      null,
+      h7("summary", null, "\u5168\u90E8 run\uFF08" + runs.length + "\uFF09"),
+      runs.map((row) => h7("p", { key: row.runId, className: "jd-muted" }, row.runId + " \xB7 " + row.status + " \xB7 " + (row.updated_at || "")))
+    ),
+    recoveryBlock
+  );
+}
+function counterReplyOutgoingText(draft) {
+  if (!draft) return "";
+  return String(draft.text ?? "").replace(/\r\n?/g, "\n").trim();
+}
+function renderCounterReplyCard({ draft, changeText = "", onChangeText, onDraft, onChange, onInsert, busy = false, commentId = "", onCommentIdChange, playbookText = "", onPlaybookText, documentId = "" } = {}) {
+  const text2 = counterReplyOutgoingText(draft);
+  return h7(
+    "section",
+    { className: "jd-stage", "aria-label": "\u7B54\u590D\u8349\u62DF\u5361" },
+    h7(
+      "div",
+      { className: "jd-stage-head" },
+      h7("h2", null, "\u5BF9\u65B9\u4FEE\u8BA2\u7B54\u590D\u8349\u62DF"),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("button", { type: "button", disabled: busy || !String(changeText).trim(), onClick: () => onDraft && onDraft({ changeText, playbookText }) }, "\u8349\u62DF margin \u56DE\u590D"),
+        h7("button", { type: "button", disabled: busy || !text2 || !String(commentId).trim() || !documentId, onClick: () => onInsert && onInsert({ documentId, commentId, text: text2 }) }, "\u63D2\u5165\u771F\u5B9E\u6279\u6CE8\u7EBF\u7A0B\uFF08\u4E0D\u6539\u6B63\u6587\uFF09")
+      )
+    ),
+    h7("p", { className: "jd-muted" }, "\u53EA\u5199\u6279\u6CE8\u4E0D\u6539\u6B63\u6587\uFF1B\u5185\u90E8\u5E95\u7EBF\u5907\u6CE8\u4E0D\u8FDB\u5165\u5916\u53D1\u6587\u672C\uFF1B\u65E0\u5B8C\u6574\u6388\u6743\u89C4\u5219\u5FEB\u7167\u65F6\u4E0D\u58F0\u79F0 grounded\u3002"),
+    onChangeText && h7("textarea", { rows: 2, placeholder: "\u5BF9\u65B9\u4FEE\u8BA2/\u6279\u6CE8\u6587\u672C\uFF08\u5408\u6210\u6216\u771F\u5B9E\uFF09", value: changeText, onChange: (event) => onChangeText(event.target.value), style: { width: "100%" } }),
+    onPlaybookText && h7("textarea", { rows: 2, placeholder: "\u53EF\u9009\uFF1A\u6388\u6743 rung \u5FEB\u7167 JSON\uFF08\u6807\u51C6/\u5907\u9009/\u5E95\u7EBF\uFF0C\u6BCF\u9879 authorized/source\uFF09", value: playbookText, onChange: (event) => onPlaybookText(event.target.value), style: { width: "100%" } }),
+    draft ? h7(
+      "div",
+      { className: "jd-change" },
+      h7(
+        "div",
+        { className: "jd-change-meta" },
+        h7("strong", null, draft.partial ? "\u6D41\u65AD\u8349\u7A3F \xB7 partial \xB7 \u53EF\u7F16\u8F91" : "\u7B54\u590D\u8349\u7A3F"),
+        h7("span", null, "\u8BA1\u6570 " + (draft.word_count ?? 0) + " " + (draft.unit || ""))
+      ),
+      h7("textarea", { rows: 4, value: draft.text ?? "", onChange: (event) => onChange && onChange(event.target.value), style: { width: "100%" } }),
+      h7("p", { className: "jd-muted" }, draft.grounded ? "\u4F9D\u636E\u53EF\u67E5\uFF1A" + (draft.used_rung?.label || "") + " \xB7 source=" + (draft.source || "") : "\u672A\u58F0\u79F0 grounded\uFF1A" + (draft.grounding || "ungrounded")),
+      draft.missing?.length ? h7("p", { className: "jd-muted" }, "\u7F3A " + draft.missing.join("\u3001") + "\uFF0C\u4E0D\u7F16\u9020\u3002") : null,
+      draft.partial ? h7("p", { className: "jd-muted" }, "\u6D41\u65AD\u534A\u53E5\u8BF7\u7EE7\u7EED\u7F16\u8F91\u540E\u518D\u63D2\u5165\uFF08\u672A\u6807 send-ready\uFF09\u3002") : null,
+      draft.internal_note_forwarded === false ? h7("p", { className: "jd-muted" }, "\u5185\u90E8\u5E95\u7EBF\u5907\u6CE8\u672A\u5916\u53D1\u3002") : null
+    ) : h7("p", { className: "jd-muted" }, "\u5C1A\u65E0\u8349\u7A3F\u3002"),
+    onCommentIdChange && h7("input", { placeholder: "\u76EE\u6807\u6279\u6CE8\u7EBF\u7A0B\u6839 commentId", value: commentId, onChange: (event) => onCommentIdChange(event.target.value) })
+  );
+}
+function DraftingRunPanel({ api: api2, current } = {}) {
+  const [runs, setRuns] = useState7([]);
+  const [run, setRun] = useState7(null);
+  const [recovery, setRecovery] = useState7(null);
+  const [requestText, setRequestText] = useState7("");
+  const [caseId, setCaseId] = useState7(current && current.case_id || "");
+  const [counterChange, setCounterChange] = useState7("");
+  const [counterPlaybook, setCounterPlaybook] = useState7("");
+  const [counterCommentId, setCounterCommentId] = useState7("");
+  const [counterDraft, setCounterDraft] = useState7(null);
+  const [notice, setNotice] = useState7("");
+  const [busy, setBusy] = useState7(false);
+  const draftKey = "juscite:counter-draft:" + (current && current.id || "none");
+  const refreshStatus = async (id) => {
+    if (!id) return null;
+    const value = await api2("drafting-runs/status?runId=" + encodeURIComponent(id));
+    if (value && value.ok) setRun(value);
+    return value;
+  };
+  const refreshAll = async (targetId) => {
+    try {
+      const list = await api2("drafting-runs/list" + (caseId ? "?caseId=" + encodeURIComponent(caseId) : ""));
+      setRuns(list.items || []);
+      const chosen = targetId || run && run.runId || list.items && list.items[0] && list.items[0].runId || "";
+      if (chosen) await refreshStatus(chosen);
+      if (current && current.id) {
+        const value = await api2("drafting/ai-sessions/get?documentId=" + encodeURIComponent(current.id));
+        if (value && value.ok) setRecovery(value);
+      }
+    } catch (error) {
+      setNotice(error.message || String(error));
+    }
+  };
+  useEffect6(() => {
+    try {
+      const saved = sessionStorage.getItem(draftKey);
+      if (saved) setCounterDraft(JSON.parse(saved));
+    } catch {
+    }
+    void refreshAll();
+    return () => {
+    };
+  }, [current && current.id]);
+  useEffect6(() => {
+    if (!run || !run.in_flight) return void 0;
+    const timer = setInterval(() => {
+      refreshStatus(run.runId).catch(() => {
+      });
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [run && run.runId, run && run.in_flight]);
+  const act = async (work) => {
+    setBusy(true);
+    try {
+      const message = await work();
+      if (message) setNotice(message);
+    } catch (error) {
+      setNotice(error.message || String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runAction = (action, body) => act(async () => {
+    const value = await api2("drafting-runs/" + action, body);
+    await refreshAll(body.runId);
+    return value && value.mode ? "\u5DF2\u63D0\u4EA4\uFF1A" + action + " \xB7 " + value.mode : "";
+  });
+  const saveCounterDraft = (next) => {
+    setCounterDraft(next);
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(next));
+    } catch {
+    }
+  };
+  return h7(
+    "div",
+    null,
+    notice && h7("p", { className: "jd-notice", role: "status" }, notice),
+    renderDraftingRunPanel({
+      run,
+      runs,
+      busy,
+      recovery,
+      startText: requestText,
+      onStartText: setRequestText,
+      caseId,
+      onCaseId: setCaseId,
+      onRefresh: () => act(async () => {
+        await refreshAll();
+        return "\u5DF2\u5237\u65B0\u8D77\u8349 run \u72B6\u6001";
+      }),
+      onStart: (body) => act(async () => {
+        const request = String(body.request || "").trim() || "\u8D77\u8349\uFF1A" + (current && current.title || "\u5F53\u524D\u6587\u4E66");
+        const value = await api2("drafting-runs/start", { request, caseId, documentId: current && current.id || "", sourceRevision: current && current.revision, materials: [], model: null });
+        if (value && value.runId) {
+          setRun(value.status || null);
+          await refreshAll(value.runId);
+        }
+        return "\u8D77\u8349 run \u5DF2\u542F\u52A8\uFF1A" + (value && value.runId);
+      }),
+      onResume: (id) => runAction("resume", { runId: id }),
+      onPause: (id) => runAction("pause", { runId: id }),
+      onStop: (id) => runAction("stop", { runId: id }),
+      onAnswer: (questionId, payload) => runAction("answer", { runId: run && run.runId, question_id: questionId, ...payload }),
+      onUpdate: (id, payload) => runAction("update", { runId: id, ...payload }),
+      onContinueRecovery: () => act(async () => {
+        await api2("drafting/ai-sessions/continue", { documentId: current && current.id, caseId, note: "" });
+        await refreshAll();
+        return "\u5DF2\u7EE7\u7EED\u540C\u7EBF\u7A0B\uFF08\u5F15\u7528\u4E0A\u4E00\u56DE\u5408\uFF0C\u4E0D\u91CD\u64AD\u5DF2\u6210\u529F\u5199\u5165\uFF09";
+      })
+    }),
+    renderCounterReplyCard({
+      draft: counterDraft,
+      changeText: counterChange,
+      onChangeText: setCounterChange,
+      playbookText: counterPlaybook,
+      onPlaybookText: setCounterPlaybook,
+      commentId: counterCommentId,
+      onCommentIdChange: setCounterCommentId,
+      documentId: current && current.id || "",
+      busy,
+      onDraft: (body) => act(async () => {
+        let playbook = null;
+        if (String(body.playbookText || "").trim()) {
+          try {
+            playbook = JSON.parse(body.playbookText);
+          } catch {
+            throw new Error("\u6388\u6743 rung \u5FEB\u7167\u4E0D\u662F\u5408\u6CD5 JSON");
+          }
+        }
+        const value = await api2("drafting/counter-reply", { changeText: body.changeText, playbook, model: void 0 });
+        if (value && value.ok) saveCounterDraft(value);
+        return value && value.partial ? "\u6D41\u65AD\u8349\u7A3F\u5DF2\u4FDD\u7559\u4E3A partial\uFF0C\u53EF\u7EE7\u7EED\u7F16\u8F91" : "\u7B54\u590D\u8349\u7A3F\u5DF2\u751F\u6210\uFF08\u672A\u81EA\u52A8\u53D1\u9001\u3001\u672A\u6539\u6B63\u6587\uFF09";
+      }),
+      onChange: (nextText) => saveCounterDraft({ ...counterDraft || {}, text: nextText }),
+      onInsert: (body) => act(async () => {
+        if (!counterCommentId.trim()) throw new Error("\u8BF7\u586B\u5199\u76EE\u6807\u6279\u6CE8\u7EBF\u7A0B\u6839 commentId");
+        const value = await api2("drafting/counter-reply/insert", { documentId: body.documentId, commentId: counterCommentId.trim(), text: counterReplyOutgoingText(counterDraft), baseRevision: current && current.revision });
+        return value && value.status === "inserted" ? "\u5DF2\u5199\u5165\u6279\u6CE8\u7EBF\u7A0B #" + (value.thread || "") + "\uFF08\u65B0\u7248\u672C r" + value.revision + "\uFF1B\u6B63\u6587\u6295\u5F71\u672A\u53D8=" + value.body_projection_unchanged + "\uFF09" : value && value.reason || "\u6279\u6CE8\u56DE\u590D\u672A\u5199\u5165";
+      })
+    })
+  );
+}
 var css = `.jd-page{padding:20px 24px;color:var(--ds-text);font:inherit;box-sizing:border-box;height:100%;display:flex;flex-direction:column;min-height:0}.jd-header{display:flex;align-items:start;justify-content:space-between;gap:16px}.jd-header h1{font-size:22px;font-weight:600;margin:0 0 8px}.jd-header p,.jd-muted{font-size:13px;color:var(--ds-text-muted);line-height:1.6}.jd-actions{display:flex;gap:8px;flex-wrap:wrap}.jd-page>header button,.jd-document-picker button,.jd-review button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-page button:disabled{opacity:.5;cursor:default}.jd-page :focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}.jd-document-picker{display:flex;gap:12px;align-items:center;margin:12px 0 16px;font-size:13px}.jd-document-picker select{font:inherit;max-width:320px;padding:7px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:5px}.jd-workspace{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;flex:1;min-height:480px}.jd-document{min-width:0;display:flex;flex-direction:column;min-height:0;background:#eceef0;border:1px solid var(--ds-border);border-radius:6px;overflow:hidden}.jd-toolbar{background:#fff;z-index:2;color:#202124}.jd-editor{height:100%;flex:1;min-height:440px;color:#202124;overflow:auto}.jd-onlyoffice{width:100%;height:100%;min-height:600px;border:0}.jd-review{overflow:auto;min-width:0}.jd-review h2{font-size:16px;margin:0 0 8px}.jd-review h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-change{border:1px solid var(--ds-border);border-radius:6px;padding:12px;margin:12px 0;font-size:13px;line-height:1.6;overflow-wrap:anywhere}.jd-change-meta{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}.jd-change-meta span,.jd-change small,.jd-change-loc{color:var(--ds-text-muted);font-size:12px}.jd-change-loc{margin:-4px 0 8px}.jd-change p{white-space:pre-wrap;margin:3px 0 10px}.jd-before p{color:#a13f3f}.jd-after p{color:#277244}.jd-error,.jd-notice{font-size:13px;padding:10px 12px;margin:0 0 12px;background:var(--ds-surface-subtle);border-left:3px solid var(--ds-danger)}.jd-notice{border-color:var(--ds-accent)}.jd-review summary{cursor:pointer;font-size:13px}.jd-review details .jd-change{opacity:.8}@media(max-width:900px){.jd-page{padding:16px}.jd-workspace{grid-template-columns:minmax(0,1fr)}.jd-review{max-height:320px}.jd-header{flex-wrap:wrap}.jd-document-picker{flex-wrap:wrap}}.jd-stage{margin:0 0 16px;border:1px solid var(--ds-border);border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.6}.jd-stage h2{font-size:15px;margin:10px 0 6px}.jd-stage h2 span{font-size:12px;color:var(--ds-text-muted);margin-left:6px}.jd-stage-head{display:flex;align-items:start;justify-content:space-between;gap:12px}.jd-stage button{font:inherit;font-size:13px;padding:7px 12px;border:1px solid var(--ds-border);border-radius:5px;background:var(--ds-surface-card);color:var(--ds-text);cursor:pointer}.jd-stage .jd-change{margin:8px 0}.jd-office{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-left:3px solid var(--ds-danger);background:var(--ds-surface-subtle);padding:8px 10px;margin:0 0 10px}.jd-annotation-canvas{position:relative;display:inline-block;max-width:100%}.jd-annotation-canvas img{max-width:100%;cursor:crosshair;user-select:none;border:1px solid var(--ds-border)}.jd-annotation-box{position:absolute;border:2px solid var(--ds-accent);background:color-mix(in srgb,var(--ds-accent) 18%,transparent);pointer-events:none}.jd-annotation-region img{max-width:100%;border:1px solid var(--ds-border)}.jd-snapshot-row{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}.jd-decision-accepted{color:#277244}.jd-decision-rejected{color:#a13f3f}.jd-decision-pending{color:var(--ds-text-muted)}.jd-cr-row{display:flex;align-items:center;gap:8px;font-size:13px;flex-wrap:wrap;margin:4px 0}.jd-cr-row input,.jd-cr-row select{font:inherit;font-size:13px;padding:5px 8px;background:var(--ds-surface-card);color:var(--ds-text);border:1px solid var(--ds-border);border-radius:4px;max-width:220px}.jd-neg-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;border:1px solid var(--ds-border)}.jd-neg-proposed{background:#FFF7E0;border-color:#E0C97F}.jd-neg-agreed{background:#E6F4EA;border-color:#7FA98B}.jd-neg-rejected{background:#FDECEA;border-color:#D99A94}.jd-neg-parked{background:#EEF0F3;border-color:#AAB2BD}.jd-neg-suggested{outline:2px dashed #E0C97F;outline-offset:1px}.jd-neg-confirmed{outline:2px solid #7FA98B;outline-offset:1px}`;
-var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
+var docs_client_default = { name: "juscite-docs-client", inject: ["slots"], renderDraftingRunPanel, renderCounterReplyCard, counterReplyOutgoingText, DraftingRunPanel, insertCitationFootnote, insertCitationTable, locateCitation, citationText, createDocxEditor, groupAgentChanges, DocsPage, fetchDocxOpen, invalidateDocxBytesCache, updateDocumentFields, renderCopyTemplateDialog, renderTranslationPanel, renderReviewDeliveryPanel, renderContextPanel, renderPreviewPanel, renderSourceDocumentPanel, renderPlainLanguageAction, renderCompliancePanel, exportNativePdf, renderPdfOptions, importHtmlToSession, renderProposalsPanel, renderTemplateBatchArea, renderFieldsPanel, renderFormEntry, renderBlocksPanel, renderPatchPreview, renderReferenceFormatPanel, insertBriefAtCursor, scheduleIdleSave, recoveryPane, renderEditorFailurePane, classifyDocxMountFailure, serializeTrackChanges, renderBulkScopePanel, renderReviewsPanel, officeError, officeUnknownError, documentProtectionState, searchWindow, stripLeadingEnumerator, gatherExtraScopes, findRanges, bookmarkNameFor, bookmarkClauses, goToBookmark, watchDocumentChanges, useSelectionSafe, selectionConflict, buildSelectionToolRequest, createSelectionToolRunner, selectionTools, SELECTION_TOOLS, highlightIssues, clearHighlights, critiqueHint, richInsert, fillTokens, tagControls, lockControls, resolveCommentThreadForSelection, replySelectionComment, buildDraftHtml, clauseBlocks, escapeHtml, applyRedline, headWindow, tailWindow, anchorMatches, locateClauseRangeLocal, ladderCard, WORD_SEARCH_LIMIT, renderReviewSnapshotPanel, renderChangeRequestPanel, renderNegotiationPanel, apiCases, snapshotDecisionRows, negotiationClauseRow, JUSCITE_CONTROL_TAG, CRITIQUE_SCHEME_BY_LEVEL, FILL_TOKEN_LIMIT, apply(ctx) {
   ctx.effect(() => {
     const style = document.createElement("style");
     style.textContent = css;

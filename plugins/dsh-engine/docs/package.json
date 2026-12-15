@@ -86,7 +86,16 @@
     "README.md",
     "clauses.js",
     "contract-reviews.js",
-    "contract-history.js"
+    "contract-history.js",
+    "drafting-runs.js",
+    "drafting.js",
+    "inline-completion.js",
+    "upstream/redline/document-amendment-legal-contract.js",
+    "upstream/redline/redline/workflows/lean",
+    "upstream/redline/redline/workflows/lean/fixtures",
+    "upstream/upstream-doc-tools/inline-completion.js",
+    "upstream/upstream-doc-tools/SOURCE.md",
+    "upstream/upstream-doc-tools/LICENSE.txt"
   ],
   "dependencies": {
     "@docx-editor.dev/core": "2.37.0",
@@ -97,7 +106,7 @@
     "jsonrepair": "^3.15.0",
     "jszip": "^3.10.2",
     "xlsx": "0.20.3",
-    "zod": "^4.6.7"
+    "zod": "4.6.7"
   },
   "license": "MIT",
   "dsh": {

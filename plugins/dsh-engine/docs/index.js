@@ -142,6 +142,11 @@ import { mountSourceDocuments } from './source-documents.mjs'
 import { createClausesService } from './clauses.js'
 import { createDocContractReviews } from './contract-reviews.js'
 import { createContractHistoryService } from './contract-history.js'
+// P02-W04：起草管线与多阶段方法（单写者 lean run / 无状态生成 / 三观四步法 /
+// 答复草拟 / 行内补全 / 断电恢复文档链接；来源登记见 PROVENANCE.md 本包节）。
+import { mountDrafting } from './drafting.js'
+import { createDraftingRunsService, mountDraftingRuns, createDocumentAiSessionsService, mountDocumentAiSessions } from './drafting-runs.js'
+import { mountInlineCompletion } from './inline-completion.js'
 
 /** Stable Cordis plugin name; matches the profile patch row id. */
 export const name = 'juscite-docs'
@@ -2993,6 +2998,16 @@ export function apply(ctx, config) {
   apiRoute('/markup-list', ['GET', 'HEAD'], async request => json(await markup.list(Object.fromEntries(new URL(request.url).searchParams))))
   apiRoute('/markup-decide', ['POST'], async request => json(await markup.decisions(await request.json(), { signal: request.signal })))
   apiRoute('/markup-replies', ['POST'], async request => json(await markup.replies(await request.json())))
+  // P02-W04：A0103 无状态生成/A0117 三观四步法/A0148 答复草拟（同 docs 库表与现 Pi
+  // 回合、现 docx/markup 线程写者）；A0179 lean 起草 run 控制路由；A0950 文档→
+  // thread/turn 与基准 revision 链接；D011 行内补全 P 动作（shell write:inline-completion
+  // 只做通道转发）。全部挂现 apiRoute，复用现 Pi turn 与 docs CAS 交付。
+  mountDrafting(ctx, { apiRoute, json, db, docs, docx: docxService, markup, businessRequest })
+  const draftingRuns = createDraftingRunsService({ db, docs, docx: docxService, dbPath, request: businessRequest })
+  mountDraftingRuns(ctx, { apiRoute, json, service: draftingRuns })
+  const docAiSessions = createDocumentAiSessionsService({ db, docs, request: businessRequest })
+  mountDocumentAiSessions(ctx, { apiRoute, json, service: docAiSessions })
+  mountInlineCompletion(ctx, { apiRoute, json, businessRequest })
   // P03-W05（A0074/A0075）：审查锁/乐观并发/撤销与修订核验前置（接线位=施工单写
   // 「P03-W03 挂载行后」；本包按共享序在 P03-W03 路由块后落位）。json 包装与
   // docsStatus 错误映射沿既有 apiRoute catch 样板；写同 docs 主库事务（reviews.js

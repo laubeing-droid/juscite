@@ -1,7 +1,7 @@
 # assets-src 正本哈希基线（issue #6 批1-01 资产正本化；sha256sum 格式，仓库根 `sha256sum -c` 可验）
 # 正本=packaging/assets-src（git 管辖）；排除 __pycache__/.pyc；单文件上限 50MB（>52428800B 拒收）
 # 公共脱敏运行依赖=vendor/anonymizer-runtime（离线stage缓存；来源与版本见packaging/anonymizer-runtime-lock.json，保留各原许可）；NER/OCR私有模型不入册不随包
-# 12022 files, 1012424419 bytes
+# 12025 files, 1012435894 bytes
 51510a6e63c59a35d8a47fbaebdfb01bcc39c4ec7c8fc914f8839e9f2428c838  packaging/assets-src/anonymizer-runtime/dsh-bundle/SOURCE.md
 7992a39d6cde5e050eb78461a8bf9ad986175a94826e835c110b3967290bd249  packaging/assets-src/anonymizer-runtime/dsh-bundle/client/client.js
 6128720f70e860f58550266318ba9ce5f46b282de6fe9adaa78b78cd0592857c  packaging/assets-src/anonymizer-runtime/dsh-bundle/cordis.patch.yml
@@ -10240,7 +10240,9 @@ eb5a7c2eaf273470da275225991748d68a081878e5d8bc2ec54639ef0cd6b781  packaging/asse
 fe91ea8bdb7a7dc427a9c0877209f4b57178b8c87479b6a0956335e9814023f2  packaging/assets-src/skills/contract-domain-construction/skill.json
 fa1bbacc535ccca51b2a7e0f0dd2aeb64748babae70aec74b319af37c2393e96  packaging/assets-src/skills/contract-domain-equity/SKILL.md
 831a64adec38868aeb88219f806484dfc929e6b47eaa8aa4e1d5d8cc21a1fbd8  packaging/assets-src/skills/contract-domain-equity/skill.json
-d3b1c0d7a0489c30f89480eca18c5122306222f20b012e2c433156bf14c1f532  packaging/assets-src/skills/contract-domain-general/SKILL.md
+cfa6f2d7949fae4fb1f8f15189c94d82e84dc3d992805668280e999fa9798f78  packaging/assets-src/skills/contract-domain-general/SKILL.md
+19c0b542e01bccc2dc0b925708b86bc508a1ab19ce35f1814991f3edd95bfefa  packaging/assets-src/skills/contract-domain-general/SOURCE.md
+33015c3665589e411d369ce184171ff7dc6f7ffac662befc99acec09ce1ad3f0  packaging/assets-src/skills/contract-domain-general/references/case-ref-drafting.md
 9932c05e4399e2bfc05d4581e4f55ad4ae87df38268e5accc9362cba960c4703  packaging/assets-src/skills/contract-domain-general/skill.json
 b534615d54c3d978ee6d1907adbecdcf40000550848f46e481ca29f93624464c  packaging/assets-src/skills/contract-domain-ip-license/SKILL.md
 4749526855709cc182b3b97fb80997c5cd1d26551e8c55aa25d09af4a114eb79  packaging/assets-src/skills/contract-domain-ip-license/skill.json
@@ -10366,7 +10368,8 @@ a42a41b07ad770a786e0c2208160ab289edf4c2fc54cb8f8d60b7df9d30ee76b  packaging/asse
 ba4d6cf2ab755fdd118233259673d9153ba7301a30e963f226e291110ce9f72c  packaging/assets-src/skills/document_drafting/skill.json
 53a8b211d6c0c24956649812ca832fc517198f221336e4bbda6ddacae0210214  packaging/assets-src/skills/docx_clause_fix/LICENSE.txt
 2b7ba9b4e07609afc5627c5176a8997f99b7439c06f2385ba40f34f7d696ffcb  packaging/assets-src/skills/docx_clause_fix/SKILL.md
-66680b56acadf8fc6445612b6e82d3ee9fc4f85d4586c59b9c914113259c3d57  packaging/assets-src/skills/docx_clause_fix/SOURCE.md
+00f75a3586e94c30863bbaf2aefe08abaeedf8782efb6053f22d678272947227  packaging/assets-src/skills/docx_clause_fix/SOURCE.md
+879f6adbe61ac58446579779fb183d8b82ebe865ece6d88895c6c0f002f272a2  packaging/assets-src/skills/docx_clause_fix/references/counterparty-reply.md
 d6969dbe43fd9030b0a505515d1d4f371003bc126a003bffc5b31ad43b4635ce  packaging/assets-src/skills/docx_clause_fix/references/selection-tools.md
 c1a6c2f75ebaf5845305ecc9868b1e66d3c22757fb4112fe3dc5efe4a8a7bbf5  packaging/assets-src/skills/dpa-draft/LICENSE.txt
 0c5993c821c8dadc6ba013f94a172c7330120ef34717cd335a6ae42046ef2ec7  packaging/assets-src/skills/dpa-draft/SKILL.md

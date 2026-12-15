@@ -142,8 +142,8 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '15 包 1475 个入口（P10-W04：cases 严格分析两路由 +2；P02-W15：阅卷笔录/工作日志/结案材料/历史报告/邮件模板 +5；P05-W50：knowledge 快照导入/目录/监管三面 +5；P01-W04：workspace 页图/缩略图/密码汇总/解锁/续读/块查询/视觉转录 +7），calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1475 &&
+  check('M6/计算HTTP面', '15 包 1499 个入口（P10-W04：cases 严格分析两路由 +2；P02-W15：阅卷笔录/工作日志/结案材料/历史报告/邮件模板 +5；P05-W50：knowledge 快照导入/目录/监管三面 +5；P01-W04：workspace 页图/缩略图/密码汇总/解锁/续读/块查询/视觉转录 +7；P02-W04：docs 起草 run 8+无状态/合同起草/答复草拟 12+AI 会话恢复 3+行内补全 1=+24），calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1499 &&
     ["review-memo/tasks","workbench/logs","cases/closing-materials","workbench/history","mail/builder/templates"].every((path,i)=>{
       const routes=host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/'+path)
       return routes.length===1 && routes[0].methods.join(',')==="POST"

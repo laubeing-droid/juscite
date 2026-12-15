@@ -53,6 +53,10 @@ description: Juscite 预装技能：合同类型不明或跨域交易时的通�
 {"columns": [{"id": "parties", "name": "主体", "prompt": "核对缔约主体资格、签署权限与当事方名称一致性", "format": "text", "version": "1", "gold": {"kind": "text"}}, {"id": "subject", "name": "标的", "prompt": "核对交易标的范围与边界描述是否可执行", "format": "text", "version": "1", "gold": {"kind": "text"}}, {"id": "consideration", "name": "对价", "prompt": "摘录价款数额（整数分）、支付方式与节点", "format": "text", "version": "1", "gold": {"kind": "text"}}, {"id": "breach", "name": "违约", "prompt": "核对违约情形、责任形式与计算方式", "format": "text", "version": "1", "gold": {"kind": "text"}}, {"id": "dispute", "name": "争议", "prompt": "核对争议解决方式、管辖连接点与适用法律", "format": "text", "version": "1", "gold": {"kind": "text"}}], "rows": [{"id": "row-1"}]}
 ```
 
+## 合同起草方法参考（三观四步法）
+
+需要从口语化交易需求起草合同时，先参考 [`references/case-ref-drafting.md`](references/case-ref-drafting.md)：三观判类型 → 三点一线结构大纲 + 引导式信息采集 + 关键追问 → 补答后生成完整草案 → 多轮修订（CAS 版本链与终稿显式确认）。该参考件仅为方法资产（来源 case-ref，PolyForm-Noncommercial-1.0.0，见本目录 `SOURCE.md`）；未知事实保留 `____`/待核实、不编造，模型结构输出不等于法律正确。
+
 ## 执行合同（skill execution contract）
 
 ```juscite-skill-contract
