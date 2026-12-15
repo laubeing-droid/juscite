@@ -1180,6 +1180,312 @@ function Original({ detail, ask }) {
   );
 }
 
+// plugins/dsh-engine/knowledge/assets/ai-law-catalog.json
+var ai_law_catalog_default = {
+  version: "juscite-ai-law-catalog-20261214",
+  reviewed_at: "2026-12-14",
+  note: "\u672C\u76EE\u5F55\u7531 Juscite P05-W50 \u72EC\u7ACB\u7F16\u5199\uFF1A\u6761\u76EE\uFF087 \u4F8B + 5 \u6CD5\u6761\u5361 + 6 \u6A21\u677F\uFF09\u4E0E\u6765\u6E90\u4E8B\u5B9E\u7D22\u5F15\uFF08URL\u3001\u91C7\u96C6\u65E5\u671F\u3001\u7C7B\u578B\u3001\u5B57\u8282\u6458\u8981\uFF09\u5747\u4E3A\u7EAF\u4E8B\u5B9E\u5143\u6570\u636E\u4E0E\u81EA\u6709\u6458\u8981\u8FB9\u754C\uFF0C\u672A\u590D\u5236\u6765\u6E90\u4ED3\u5E93\u4EFB\u4F55\u53D7\u9650\u6B63\u6587\u3001\u811A\u672C\u6216\u6A21\u677F\u3002\u6765\u6E90\u4ED3\u5E93\uFF08legal-reasoning\uFF09\u65E0\u8BB8\u53EF\u6587\u4EF6\uFF1D\u672A\u6388\u4E88\u590D\u5236\u6743\uFF0C\u5FEB\u7167\u6B63\u6587\u4E0D\u968F\u5305\u5206\u53D1\uFF1B\u7531\u672C\u673A\u6388\u6743\u526F\u672C\u7ECF legal_snapshot_import \u9010\u4EF6\u5BFC\u5165\u5E76\u6309\u5B57\u8282\u6458\u8981\u4E25\u683C\u6821\u9A8C\uFF0C\u7F3A\u4EF6\u4E0E\u5931\u914D\u4E00\u5F8B\u4E0D\u53EF\u5F15\u7528\u5E76\u5177\u4F53\u663E\u793A\u672A\u6838\u72B6\u6001\u3002\u6761\u76EE\u73B0\u884C\u6027/\u751F\u6548\u65E5\u671F\u4E0D\u968F\u672C\u76EE\u5F55\u65AD\u8A00\uFF08\u6052 status=unknown\u3001effective=null\uFF09\uFF0C\u73B0\u884C\u6CD5\u6E90\u8D70 law-library \u53EA\u8BFB\u5171\u4EAB\u8C03\u7528\u3002",
+  cases: [
+    {
+      id: "case-ai-image-copyright",
+      title: "AI \u751F\u6210\u56FE\u7247\u8457\u4F5C\u6743\u7EA0\u7EB7\u6848\uFF08\u5317\u4EAC\u4E92\u8054\u7F51\u6CD5\u9662 2023 \u5E74\u53D7\u7406\uFF09",
+      caseNumber: "\uFF082023\uFF09\u4EAC0491\u6C11\u521D11279\u53F7",
+      court: "\u5317\u4EAC\u4E92\u8054\u7F51\u6CD5\u9662",
+      topic: "\u751F\u6210\u7269\u8457\u4F5C\u6743",
+      summaryKind: "\u516C\u5F00\u88C1\u5224\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u5B9C\u7528\u4E8E\u6BD4\u8F83\u4EBA\u7C7B\u6295\u5165\u5177\u4F53\u53EF\u8BC1\u660E\u7684\u751F\u6210\u7269\u573A\u666F\uFF1B\u4E0D\u80FD\u636E\u6B64\u8BA4\u5B9A\u6240\u6709 AI \u8F93\u51FA\u5F53\u7136\u53D7\u8457\u4F5C\u6743\u4FDD\u62A4\u3002",
+      lawIds: ["copyright-law", "spc-ai-opinion"],
+      source: {
+        id: "snap-image",
+        url: "https://www.bjrd.gov.cn/zyfb/zt/16j2crdh2024/bgjd/lygzbg/202401/t20240123_3543208.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "d3737e827365da57a839d6b202411fabdbcd5d8aa125d77a4cd0a2c9298ab09e",
+        bytes: 17861,
+        snapshot: "image.html"
+      },
+      secondarySources: [
+        {
+          id: "snap-review",
+          url: "https://www.shszfy.gov.cn/detail.jhtml?id=2025051909080633860ec82bf948302e",
+          retrieved_at: "2026-10-13",
+          type: "html",
+          sha256: "01eca0e074f10019db0e488a880eb1faaee5a3b059f3a271dfbf80fb5dfe8c0b",
+          bytes: 93423,
+          snapshot: "review.html"
+        }
+      ]
+    },
+    {
+      id: "case-ai-face-copyright",
+      title: "AI \u6362\u8138\u89C6\u9891\u8457\u4F5C\u6743\u7EA0\u7EB7\u6848\uFF08\u4E0A\u6D77 2024 \u5E74\u53D7\u7406\uFF09",
+      caseNumber: "\uFF082024\uFF09\u6CAA0114\u6C11\u521D1326\u53F7",
+      court: "\u4E0A\u6D77\u5E02\u5609\u5B9A\u533A\u4EBA\u6C11\u6CD5\u9662",
+      topic: "\u89C6\u9891\u4E8C\u521B\u4FB5\u6743",
+      summaryKind: "\u516C\u5F00\u88C1\u5224\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u9488\u5BF9\u4F7F\u7528\u4ED6\u4EBA\u4F5C\u54C1\u7D20\u6750\u4F5C AI \u6362\u8138\u518D\u521B\u4F5C\u7684\u4E89\u8BAE\uFF1B\u4E0D\u9884\u8BBE\u5E73\u53F0\u5F53\u7136\u62C5\u8D23\u6216\u5F53\u7136\u514D\u8D23\u3002",
+      lawIds: ["copyright-law", "civil-platform"],
+      source: {
+        id: "snap-ip",
+        url: "https://www.court.gov.cn/zixun/xiangqing/462881.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "d081d8be63d8e305508c880faa72bc406aef090c411f4377c01a9fed341161d6",
+        bytes: 37146,
+        snapshot: "ip.html"
+      }
+    },
+    {
+      id: "case-ai-voice-rights",
+      title: "AI \u5408\u6210\u58F0\u97F3\u4EBA\u683C\u6743\u7EA0\u7EB7\u6848\uFF08\u5317\u4EAC\u4E92\u8054\u7F51\u6CD5\u9662 2023 \u5E74\u53D7\u7406\uFF09",
+      caseNumber: "\uFF082023\uFF09\u4EAC0491\u6C11\u521D12142\u53F7",
+      court: "\u5317\u4EAC\u4E92\u8054\u7F51\u6CD5\u9662",
+      topic: "\u58F0\u97F3\u4EBA\u683C\u6743",
+      summaryKind: "\u516C\u5F00\u88C1\u5224\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u58F0\u97F3\u6743\u76CA\u53EF\u8BC6\u522B\u6027\u987B\u9010\u6848\u8BC1\u660E\uFF1B\u5F55\u97F3\u5236\u54C1\u6388\u6743\u4E0D\u7B49\u4E8E\u58F0\u97F3\u4EBA\u683C\u6388\u6743\u3002",
+      lawIds: ["civil-personality", "civil-platform"],
+      source: {
+        id: "snap-voice",
+        url: "https://www.zsfy.gov.cn/article/view/cateid/7382/id/49267.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "97b9c7eba368977fca56bc93557406dbf843e18a73d480d9f365f0519ec0153b",
+        bytes: 39062,
+        snapshot: "voice.html"
+      },
+      secondarySources: [
+        {
+          id: "snap-personality",
+          url: "https://www.court.gov.cn/zixun/xiangqing/467511.html",
+          retrieved_at: "2026-10-13",
+          type: "html",
+          sha256: "fe0e47a2bf44fe183af2a8e41046ad8b05ccc4dee3fa50f127ac2db495ed22a6",
+          bytes: 32233,
+          snapshot: "personality.html"
+        }
+      ]
+    },
+    {
+      id: "case-ai-portrait",
+      title: "AI \u6362\u8138\u8096\u50CF\u6743\u7EA0\u7EB7\u6848\uFF08\u6848\u53F7\u672A\u62AB\u9732\uFF09",
+      caseNumber: "",
+      court: "\u5BA1\u7406\u6CD5\u9662\u672A\u62AB\u9732",
+      topic: "\u8096\u50CF\u4E0E\u4E2A\u4EBA\u4FE1\u606F",
+      summaryKind: "\u516C\u5F00\u6848\u4F8B\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u6848\u53F7\u7A7A\u7F3A\u4ECD\u7A7A\u7F3A\uFF0C\u4E0D\u5192\u5145\u5B8C\u6574\u88C1\u5224\u5E93\uFF1B\u4EBA\u8138\u7D20\u6750\u6388\u6743\u4E0E\u53EF\u8BC6\u522B\u6027\u5F85\u8BC1\u3002",
+      lawIds: ["civil-personality"],
+      source: {
+        id: "snap-personality",
+        url: "https://www.court.gov.cn/zixun/xiangqing/467511.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "fe0e47a2bf44fe183af2a8e41046ad8b05ccc4dee3fa50f127ac2db495ed22a6",
+        bytes: 32233,
+        snapshot: "personality.html"
+      }
+    },
+    {
+      id: "case-generative-service-copyright",
+      title: "\u751F\u6210\u5F0F AI \u670D\u52A1\u8F93\u51FA\u4E0E\u77E5\u540D\u5F62\u8C61\u8457\u4F5C\u6743\u7EA0\u7EB7\u6848\uFF08\u5E7F\u5DDE\u4E92\u8054\u7F51\u6CD5\u9662 2024 \u5E74\u53D7\u7406\uFF09",
+      caseNumber: "\uFF082024\uFF09\u7CA40192\u6C11\u521D113\u53F7",
+      court: "\u5E7F\u5DDE\u4E92\u8054\u7F51\u6CD5\u9662",
+      topic: "\u5E73\u53F0\u4E0E\u6A21\u578B\u8D23\u4EFB",
+      summaryKind: "\u516C\u5F00\u88C1\u5224\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u670D\u52A1\u63D0\u4F9B\u8005\u6CE8\u610F\u4E49\u52A1\u987B\u7ED3\u5408\u5177\u4F53\u529F\u80FD\u4E0E\u63AA\u65BD\u8BA4\u5B9A\uFF0C\u4E0D\u636E\u6B64\u5F97\u51FA\u5E73\u53F0\u5F53\u7136\u62C5\u8D23\u3002",
+      lawIds: ["copyright-law", "civil-platform"],
+      source: {
+        id: "snap-review",
+        url: "https://www.shszfy.gov.cn/detail.jhtml?id=2025051909080633860ec82bf948302e",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "01eca0e074f10019db0e488a880eb1faaee5a3b059f3a271dfbf80fb5dfe8c0b",
+        bytes: 93423,
+        snapshot: "review.html"
+      }
+    },
+    {
+      id: "case-ai-companion",
+      title: "AI \u966A\u4F34\u8F6F\u4EF6\u7F51\u7EDC\u4FB5\u6743\u8D23\u4EFB\u7EA0\u7EB7\u6848\uFF08\u6848\u53F7\u672A\u62AB\u9732\uFF09",
+      caseNumber: "",
+      court: "\u5BA1\u7406\u6CD5\u9662\u672A\u62AB\u9732",
+      topic: "\u4EBA\u683C\u5316\u865A\u62DF\u89D2\u8272",
+      summaryKind: "\u516C\u5F00\u6848\u4F8B\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u4EBA\u683C\u6743\u8981\u7D20\u88AB\u7528\u4E8E\u865A\u62DF\u89D2\u8272\u521B\u4F5C\u7684\u8BA4\u5B9A\u987B\u9010\u9879\u5F85\u8BC1\u3002",
+      lawIds: ["civil-personality", "civil-platform"],
+      source: {
+        id: "snap-analysis",
+        url: "https://enipc.court.gov.cn/zh-cn/news/view-6039.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "7ac042be1cec45ea0a378c7864013be7c142c53364fcdf49c261b16a6f3e804f",
+        bytes: 106893,
+        snapshot: "analysis.html"
+      }
+    },
+    {
+      id: "case-ai-hallucination",
+      title: "AI\u300C\u5E7B\u89C9\u300D\u751F\u6210\u865A\u5047\u4FE1\u606F\u7F51\u7EDC\u4FB5\u6743\u7EA0\u7EB7\u6848\uFF08\u6848\u53F7\u672A\u62AB\u9732\uFF09",
+      caseNumber: "",
+      court: "\u5BA1\u7406\u6CD5\u9662\u672A\u62AB\u9732",
+      topic: "\u6A21\u578B\u8FC7\u9519\u8D23\u4EFB",
+      summaryKind: "\u516C\u5F00\u6848\u4F8B\u6458\u8981\uFF08\u7D22\u5F15\u6761\u76EE\uFF1B\u6B63\u6587\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      boundary: "\u9002\u7528\u8FB9\u754C\uFF08\u81EA\u5199\uFF09\uFF1A\u6A21\u578B\u865A\u6784\u5185\u5BB9\u81F4\u5BB3\u7684\u8FC7\u9519\u4E0E\u56E0\u679C\u5173\u7CFB\u987B\u9010\u9879\u5F85\u8BC1\uFF1B\u4E0D\u80FD\u636E\u68C0\u6D4B\u5206\u6570\u76F4\u63A5\u8BA4\u5B9A\u4FB5\u6743\u6210\u7ACB\u3002",
+      lawIds: ["civil-platform", "evidence-rules"],
+      source: {
+        id: "snap-analysis",
+        url: "https://enipc.court.gov.cn/zh-cn/news/view-6039.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "7ac042be1cec45ea0a378c7864013be7c142c53364fcdf49c261b16a6f3e804f",
+        bytes: 106893,
+        snapshot: "analysis.html"
+      }
+    }
+  ],
+  laws: [
+    {
+      id: "copyright-law",
+      title: "\u4E2D\u534E\u4EBA\u6C11\u5171\u548C\u56FD\u8457\u4F5C\u6743\u6CD5",
+      authority: "\u5168\u56FD\u4EBA\u5927\u5E38\u59D4\u4F1A",
+      versionLabel: "2020 \u5E74\u4FEE\u6B63\u6587\u672C\uFF08\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      effective: null,
+      status: "unknown",
+      note: "\u73B0\u884C\u6027\u4E0D\u968F\u672C\u76EE\u5F55\u65AD\u8A00\uFF1B\u5F15\u7528\u73B0\u884C\u6709\u6548\u6761\u6587\u8D70 law-library \u53EA\u8BFB\u5171\u4EAB\u8C03\u7528\u3002",
+      source: {
+        id: "snap-copyright",
+        url: "https://www.ncac.gov.cn/xxfb/flfg/flfg_532/202103/t20210309_50530.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "e27fccf5c3a0f29439d7e165f09e4e3d148ac301c16f71d0210339c175cca4f3",
+        bytes: 122716,
+        snapshot: "copyright.html"
+      }
+    },
+    {
+      id: "civil-personality",
+      title: "\u4E2D\u534E\u4EBA\u6C11\u5171\u548C\u56FD\u6C11\u6CD5\u5178\uFF08\u4EBA\u683C\u6743\u7F16\uFF1A\u8096\u50CF\u4E0E\u58F0\u97F3\u6743\u76CA\uFF09",
+      authority: "\u5168\u56FD\u4EBA\u6C11\u4EE3\u8868\u5927\u4F1A",
+      versionLabel: "\u73B0\u884C\u6587\u672C\uFF08\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      effective: null,
+      status: "unknown",
+      note: "\u73B0\u884C\u6027\u4E0D\u968F\u672C\u76EE\u5F55\u65AD\u8A00\uFF1B\u5FEB\u7167\u4E3A\u6C11\u6CD5\u5178 HTML \u5168\u6587\uFF0C\u6761\u6587\u5207\u5206\u7ECF legal_snapshot_import \u9010\u6761\u6821\u9A8C\u3002",
+      source: {
+        id: "snap-civil",
+        url: "https://fjca.miit.gov.cn/zwgk/zcwj/wjfb/art/2020/art_9f0ef44677164c5eb3a5585bf82a07cb.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "ea56579c4a150ccd45a846d795084a5149cf5f1d157b4694dfe4fab30c4ff205",
+        bytes: 355024,
+        snapshot: "civil.html"
+      }
+    },
+    {
+      id: "civil-platform",
+      title: "\u4E2D\u534E\u4EBA\u6C11\u5171\u548C\u56FD\u6C11\u6CD5\u5178\uFF08\u4FB5\u6743\u8D23\u4EFB\u7F16\uFF1A\u8FC7\u9519\u4E0E\u7F51\u7EDC\u4FB5\u6743\uFF09",
+      authority: "\u5168\u56FD\u4EBA\u6C11\u4EE3\u8868\u5927\u4F1A",
+      versionLabel: "\u73B0\u884C\u6587\u672C\uFF08\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      effective: null,
+      status: "unknown",
+      note: "\u4E0E\u4EBA\u683C\u6743\u7F16\u6761\u76EE\u5171\u4EAB\u540C\u4E00\u4EFD\u6C11\u6CD5\u5178\u5FEB\u7167\uFF08\u5B57\u8282\u6458\u8981\u4E00\u81F4\u624D\u53EF\u5F15\u7528\uFF09\u3002",
+      source: {
+        id: "snap-civil",
+        url: "https://fjca.miit.gov.cn/zwgk/zcwj/wjfb/art/2020/art_9f0ef44677164c5eb3a5585bf82a07cb.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "ea56579c4a150ccd45a846d795084a5149cf5f1d157b4694dfe4fab30c4ff205",
+        bytes: 355024,
+        snapshot: "civil.html"
+      }
+    },
+    {
+      id: "evidence-rules",
+      title: "\u6700\u9AD8\u4EBA\u6C11\u6CD5\u9662\u5173\u4E8E\u6C11\u4E8B\u8BC9\u8BBC\u8BC1\u636E\u7684\u82E5\u5E72\u89C4\u5B9A",
+      authority: "\u6700\u9AD8\u4EBA\u6C11\u6CD5\u9662",
+      versionLabel: "2019 \u5E74\u4FEE\u6B63\u6587\u672C\uFF08\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6\uFF09",
+      effective: null,
+      status: "unknown",
+      note: "\u7535\u5B50\u8BC1\u636E\u771F\u5B9E\u6027\u5BA1\u67E5\u6846\u67B6\uFF1B\u73B0\u884C\u6027\u8D70 law-library\u3002",
+      source: {
+        id: "snap-evidence",
+        url: "https://www.court.gov.cn/fabu/xiangqing/212721.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "0888578b5664df81c9468a4f0994fee9fde468caac76e42f97dadab3fe4ac89e",
+        bytes: 53391,
+        snapshot: "evidence.html"
+      }
+    },
+    {
+      id: "spc-ai-opinion",
+      title: "\u6700\u9AD8\u4EBA\u6C11\u6CD5\u9662\u5173\u4E8E\u4F9D\u6CD5\u5BA1\u7406\u6D89\u4EBA\u5DE5\u667A\u80FD\u7EA0\u7EB7\u6848\u4EF6\u7684\u610F\u89C1",
+      authority: "\u6700\u9AD8\u4EBA\u6C11\u6CD5\u9662",
+      versionLabel: "\u4EE5\u672C\u673A\u6388\u6743\u5FEB\u7167\u4E3A\u51C6",
+      effective: null,
+      status: "unknown",
+      note: "\u53F8\u6CD5\u653F\u7B56\u6587\u4EF6\uFF1B\u73B0\u884C\u6027\u8D70 law-library\u3002",
+      source: {
+        id: "snap-opinion",
+        url: "https://www.court.gov.cn/zixun/xiangqing/511101.html",
+        retrieved_at: "2026-10-13",
+        type: "html",
+        sha256: "b7577f510806ed76d06e8de2a60d3718d92f9fb29c01d2e1a091bac017d940ad",
+        bytes: 43010,
+        snapshot: "opinion.html"
+      }
+    }
+  ],
+  templates: [
+    {
+      id: "tpl-case-analysis",
+      title: "AI \u6848\u4F8B\u7814\u8BFB\u62A5\u544A",
+      kind: "\u5224\u4F8B\u5206\u6790",
+      sections: ["\u516C\u5F00\u4E8B\u5B9E\u4E0E\u88C1\u5224\u8981\u70B9\uFF08\u4EE5\u6388\u6743\u5FEB\u7167\u539F\u6587\u4E3A\u51C6\uFF09", "\u672C\u6848\u5F85\u8BC1\u4E8B\u5B9E\u4E0E\u8BC1\u636E\u6E05\u5355", "\u6CD5\u5F8B\u4F9D\u636E\u4E0E\u6548\u529B\u72B6\u6001\uFF08unknown \u65F6\u660E\u786E\u6807\u6CE8\uFF09", "\u7C7B\u6848\u76F8\u4F3C\u70B9\u4E0E\u5DEE\u5F02", "\u53EF\u6267\u884C\u529E\u7406\u6B65\u9AA4"],
+      caution: "\u81EA\u5199\u6A21\u677F\uFF1A\u516C\u5F00\u6458\u8981\u53EA\u662F\u7D22\u5F15\uFF1B\u88C1\u5224\u8981\u65E8\u8F6C\u8FF0\u987B\u4EE5\u6838\u9A8C\u901A\u8FC7\u7684\u5FEB\u7167\u539F\u6587\u4E3A\u636E\uFF0C\u672A\u6838\u6761\u76EE\u4E0D\u5165\u6B63\u6587\u3002",
+      source: null
+    },
+    {
+      id: "tpl-voice-likeness-evidence",
+      title: "AI \u4EFF\u58F0\u5185\u5BB9\u53D6\u8BC1\u65B9\u6848",
+      kind: "\u53D6\u8BC1\u65B9\u6848",
+      sections: ["\u5F85\u8BC1\u95EE\u9898\u4E00\uFF1A\u6388\u6743\uFF08\u539F\u58F0\u4F7F\u7528\u8BB8\u53EF\u94FE\u6761\u9010\u5C42\u53D6\u8BC1\uFF09", "\u5F85\u8BC1\u95EE\u9898\u4E8C\uFF1A\u53EF\u8BC6\u522B\u6027\uFF08\u58F0\u7EB9\u6BD4\u5BF9\u4E0E\u53D7\u4F17\u611F\u77E5\u8BC1\u636E\u5206\u522B\u5217\uFF09", "\u68C0\u6D4B\u5DE5\u5177\u8F93\u51FA\uFF08\u4EC5\u4F5C\u7EBF\u7D22\u4FDD\u5B58\uFF0C\u4E0D\u4F5C\u4E3A\u4FB5\u6743\u8BA4\u5B9A\u4F9D\u636E\uFF09", "\u4FDD\u5168\u4E0E\u9274\u771F\u6B65\u9AA4", "\u5F85\u529E\u4E0E\u7F3A\u53E3\u6E05\u5355"],
+      caution: "\u81EA\u5199\u6A21\u677F\uFF1A\u6388\u6743\u4E0E\u53EF\u8BC6\u522B\u6027\u662F\u4E24\u4E2A\u72EC\u7ACB\u5F85\u8BC1\u95EE\u9898\uFF0C\u5206\u522B\u53D6\u8BC1\u5206\u522B\u5217\u660E\uFF1B\u68C0\u6D4B\u5206\u6570\u53EA\u662F\u7EBF\u7D22\uFF0C\u4E0D\u5F97\u5728\u65B9\u6848\u5185\u9884\u8BBE\u4FB5\u6743\u6210\u7ACB\u3002",
+      source: null
+    },
+    {
+      id: "tpl-platform-notice",
+      title: "\u5E73\u53F0\u4FB5\u6743\u901A\u77E5\u4E66",
+      kind: "\u7EF4\u6743\u6587\u4E66",
+      sections: ["\u6743\u5229\u57FA\u7840\u4E0E\u6743\u5C5E\u8BC1\u660E\u6E05\u5355", "\u88AB\u901A\u77E5\u5185\u5BB9\u5B9A\u4F4D\uFF08\u94FE\u63A5/\u5FEB\u7167/\u65F6\u95F4\uFF09", "\u4FB5\u6743\u521D\u6B65\u8BC1\u636E\u4E0E\u6BD4\u5BF9\u8BF4\u660E", "\u5177\u4F53\u8BC9\u6C42\uFF08\u5220\u9664/\u65AD\u5F00/\u62AB\u9732\uFF09", "\u627F\u8BFA\u4E0E\u8054\u7CFB\u65B9\u5F0F"],
+      caution: "\u81EA\u5199\u6A21\u677F\uFF1A\u6743\u5C5E\u8BC1\u660E\u672A\u9F50\u5907\u65F6\u5982\u5B9E\u6807\u6CE8\u7F3A\u9879\uFF0C\u4E0D\u4EE3\u62DF\u865A\u5047\u9648\u8FF0\u3002",
+      source: null
+    },
+    {
+      id: "tpl-preservation",
+      title: "\u7535\u5B50\u8BC1\u636E\u4FDD\u5168\u7533\u8BF7\u4E66",
+      kind: "\u8BC9\u8BBC\u6587\u4E66",
+      sections: ["\u7533\u8BF7\u4EBA\u53CA\u4E8B\u9879", "\u8BC1\u636E\u8F7D\u4F53\u4E0E\u5B58\u50A8\u4F4D\u7F6E", "\u4FDD\u5168\u5FC5\u8981\u6027\u4E0E\u7D27\u8FEB\u6027\u8BF4\u660E", "\u4FDD\u5168\u8303\u56F4\u4E0E\u6280\u672F\u65B9\u6848", "\u9644\uFF1A\u54C8\u5E0C\u4E0E\u65F6\u95F4\u6233\u8BB0\u5F55"],
+      caution: "\u81EA\u5199\u6A21\u677F\uFF1A\u54C8\u5E0C\u8BB0\u5F55\u987B\u6765\u81EA\u5B9E\u9645\u8BA1\u7B97\u503C\uFF0C\u672A\u7B97\u51FA\u65F6\u7559\u7A7A\u5E76\u5217\u5F85\u529E\uFF0C\u4E0D\u9884\u586B\u3002",
+      source: null
+    },
+    {
+      id: "tpl-risk-analysis",
+      title: "AI \u4FB5\u6743\u6848\u4EF6\u6CD5\u5F8B\u7814\u5224\u610F\u89C1",
+      kind: "\u6CD5\u5F8B\u610F\u89C1",
+      sections: ["\u4E8B\u5B9E\u4E0E\u6750\u6599\u6E05\u5355\uFF08\u533A\u5206\u5F53\u4E8B\u4EBA\u9648\u8FF0/\u516C\u5F00\u6750\u6599/\u68C0\u6D4B\u8F93\u51FA\uFF09", "\u5F85\u8BC1\u95EE\u9898\u4E00\uFF1A\u6388\u6743\u94FE\uFF08\u8BB8\u53EF\u3001\u8F6C\u8BA9\u3001\u804C\u52A1\u4F5C\u54C1\u5206\u5C42\u5217\uFF09", "\u5F85\u8BC1\u95EE\u9898\u4E8C\uFF1A\u53EF\u8BC6\u522B\u6027\uFF08\u6307\u63A7\u5236\u4E0E\u53D7\u4F17\u611F\u77E5\u5206\u522B\u5217\uFF09", "\u68C0\u6D4B\u5206\u6570\u7684\u5730\u4F4D\uFF08\u7EBF\u7D22\u4E0E\u5F85\u6838\u5B9E\u4E8B\u9879\uFF0C\u4E0D\u6784\u6210\u4FB5\u6743\u6210\u7ACB\u7ED3\u8BBA\uFF09", "\u7ED3\u8BBA\u4E0E\u4FDD\u7559\uFF08unknown/status \u672A\u6838\u9010\u9879\u58F0\u660E\uFF09"],
+      caution: "\u81EA\u5199\u6A21\u677F\uFF1A\u4EFF\u58F0/\u6362\u8138\u7C7B\u7814\u5224\u5FC5\u987B\u5206\u522B\u5217\u6388\u6743\u4E0E\u53EF\u8BC6\u522B\u6027\u4E24\u4E2A\u5F85\u8BC1\u95EE\u9898\uFF1B\u68C0\u6D4B\u5206\u6570\u4E0D\u5F97\u81EA\u52A8\u5F97\u51FA\u4FB5\u6743\u6210\u7ACB\u7684\u7ED3\u8BBA\u3002",
+      source: null
+    },
+    {
+      id: "tpl-evidence-list",
+      title: "AI \u5185\u5BB9\u6848\u4EF6\u8BC1\u636E\u76EE\u5F55",
+      kind: "\u8BC1\u636E\u76EE\u5F55",
+      sections: ["\u8BC1\u636E\u7F16\u53F7\u4E0E\u540D\u79F0", "\u6765\u6E90\u4E0E\u53D6\u5F97\u65B9\u5F0F\uFF08\u516C\u5F00\u5FEB\u7167\u987B\u9644\u6821\u9A8C\u72B6\u6001\uFF09", "\u8BC1\u660E\u76EE\u7684", "\u539F\u4EF6/\u590D\u5236\u4EF6\u4E0E\u6838\u9A8C\u72B6\u6001", "\u672A\u6838/\u5931\u914D\u6761\u76EE\u5355\u72EC\u5217\u660E"],
+      caution: "\u81EA\u5199\u6A21\u677F\uFF1A\u5FEB\u7167\u5931\u914D\u6216\u7F3A\u4EF6\u7684\u6761\u76EE\u5FC5\u987B\u5355\u72EC\u5217\u660E\u4E0D\u53EF\u5F15\u7528\u72B6\u6001\uFF0C\u4E0D\u5F97\u6DF7\u5165\u53EF\u7528\u8BC1\u636E\u3002",
+      source: null
+    }
+  ]
+};
+
 // plugins/dsh-engine/knowledge/client/knowledge-client-source.js
 function verifyQuote(value, quote, candidate = false) {
   const needle = normalizeQuoteText(quote);
@@ -1827,6 +2133,159 @@ function CapsulePanel({ results }) {
       button2("\u590D\u9A8C\u56DE\u6267", async () => show(await api("/receipts/verify", { id: receipt.id })))
     ),
     error && h2("p", { role: "alert" }, error)
+  );
+}
+function SnapshotPanel({ api: api2 }) {
+  const [state, setState] = useState5(null);
+  const [paths, setPaths] = useState5({});
+  const [busy, working] = useState5(false);
+  const [error, report] = useState5("");
+  const [outcome, showOutcome] = useState5(null);
+  const stateOf = (id) => state?.items?.find((item) => item.source?.id === id || item.id === id) || { check: "unverified", display: "\u4E0D\u53EF\u5F15\u7528 \xB7 \u5FEB\u7167\u672A\u6838\uFF08NOT_RUN\uFF09" };
+  const refresh = async () => setState(await api2("/legal-snapshot/catalog"));
+  useEffect5(() => {
+    refresh().catch((e) => report(e.message));
+  }, []);
+  const run = (fn) => async () => {
+    working(true);
+    report("");
+    try {
+      showOutcome(await fn());
+      await refresh();
+    } catch (e) {
+      report(e.message);
+    } finally {
+      working(false);
+    }
+  };
+  const checkColor = (check) => check === "verified" ? "\u53EF\u5F15\u7528" : check === "self_authored" ? "\u81EA\u5199\xB7\u53EF\u7528" : check === "disabled" ? "\u5DF2\u505C\u7528" : check === "mismatch" ? "\u5931\u914D\xB7\u4E0D\u53EF\u5F15\u7528" : check === "unverified" ? "\u672A\u6838\xB7\u4E0D\u53EF\u5F15\u7528" : check;
+  const items = [
+    ...ai_law_catalog_default.cases.map((item) => ({ kind: "case", item, state: stateOf(item.source?.id) })),
+    ...ai_law_catalog_default.laws.map((item) => ({ kind: "law", item, state: stateOf(item.source?.id) })),
+    ...ai_law_catalog_default.templates.map((item) => ({ kind: "template", item, state: stateOf(item.id) }))
+  ];
+  return h2(
+    "details",
+    { "data-kb-snapshot-panel": "", style: { padding: 8, overflowWrap: "anywhere" } },
+    h2("summary", null, "\u6765\u6E90\u7ED1\u5B9A\u6848\u4F8B\u96C6\uFF08AI \u6CD5\u5F8B\u5DE5\u4F5C\u53F0 \xB7 \u4E8B\u5B9E\u7D22\u5F15\uFF09"),
+    h2("p", null, "\u5FEB\u7167\u6B63\u6587\u4E0D\u968F\u5305\u5206\u53D1\uFF08\u6765\u6E90\u65E0\u8BB8\u53EF\uFF09\uFF1A\u7531\u672C\u673A\u6388\u6743\u526F\u672C\u9010\u4EF6\u5BFC\u5165\u5E76\u6309\u5B57\u8282\u6458\u8981\u6821\u9A8C\uFF1B\u7F3A\u4EF6/\u5931\u914D\u9879\u4E0D\u53EF\u5F15\u7528\u3002\u6CD5\u6761\u73B0\u884C\u6027\u4E0D\u968F\u672C\u9875\u65AD\u8A00\u3002"),
+    h2("div", null, h2("button", { type: "button", disabled: busy, onClick: run(async () => refresh()) }, "\u5237\u65B0\u6838\u9A8C\u72B6\u6001")),
+    h2(
+      "div",
+      null,
+      h2("p", { style: { fontSize: 11, color: C.muted } }, "\u76EE\u5F55 " + ai_law_catalog_default.version + " \xB7 \u6838\u5BF9\u65E5 " + ai_law_catalog_default.reviewed_at + " \xB7 \u6761\u76EE " + items.length),
+      ...items.map(({ kind, item, state: st }) => h2(
+        "details",
+        { key: item.id, "data-kb-catalog-item": item.id, style: { padding: "2px 0" } },
+        h2("summary", null, (kind === "case" ? "\u6848\u4F8B " : kind === "law" ? "\u6CD5\u6761\u5361 " : "\u6A21\u677F ") + item.title + " \xB7 " + checkColor(st.check)),
+        item.source ? h2(
+          "div",
+          { style: { fontSize: 11, color: C.muted } },
+          h2("div", null, "\u6765\u6E90 " + item.source.id + " \xB7 " + item.source.url),
+          h2("div", null, "\u91C7\u96C6 " + item.source.retrieved_at + " \xB7 \u7C7B\u578B " + item.source.type + " \xB7 sha256 " + String(item.source.sha256).slice(0, 16) + "\u2026"),
+          item.summaryKind ? h2("div", null, "\u6458\u8981\u7C7B\u522B " + item.summaryKind) : item.kind ? h2("div", null, "\u6A21\u677F\u7C7B\u578B " + item.kind) : null,
+          h2("div", { role: "status" }, st.display),
+          h2(
+            "div",
+            { style: { display: "flex", gap: 4, paddingTop: 4 } },
+            h2("input", { "aria-label": "\u5FEB\u7167\u8DEF\u5F84 " + item.source.id, placeholder: "\u672C\u673A\u6388\u6743\u5FEB\u7167\u8DEF\u5F84", value: paths[item.source.id] || "", onChange: (e) => setPaths({ ...paths, [item.source.id]: e.target.value }), style: { flex: 1, minWidth: 0 } }),
+            h2("button", { type: "button", disabled: busy || !paths[item.source.id], onClick: run(async () => api2("/legal-snapshot/import", { sourceId: item.source.id, snapshotPath: paths[item.source.id] })) }, "\u5BFC\u5165\u6821\u9A8C"),
+            h2("button", { type: "button", disabled: busy, onClick: run(async () => api2("/legal-snapshot/import", { sourceId: item.source.id, disable: st.check !== "disabled", reason: "\u4EBA\u5DE5\u505C\u7528" })) }, st.check === "disabled" ? "\u6062\u590D" : "\u505C\u7528")
+          )
+        ) : h2("div", { style: { fontSize: 11, color: C.muted } }, (st.display || "\u81EA\u5199\u6A21\u677F \xB7 \u53EF\u7528\uFF08\u4E0D\u4F9D\u8D56\u5916\u90E8\u5FEB\u7167\uFF09") + " \xB7 \u65E0\u6765\u6E90\u7ED1\u5B9A\uFF08\u81EA\u5199\u6A21\u677F\uFF09"),
+        item.boundary ? h2("div", { style: { fontSize: 11, color: C.muted, paddingTop: 2 } }, item.boundary) : null
+      )),
+      outcome ? h2("p", { role: "status", "data-kb-snapshot-outcome": outcome.check || outcome.ok }, outcome.ok ? "\u6821\u9A8C\u901A\u8FC7\uFF1A" + outcome.sourceId + " \xB7 " + outcome.articles + " \u6761" + (outcome.duplicates?.length ? " \xB7 \u91CD\u590D\u6761 " + outcome.duplicates.join("\u3001") : "") + (outcome.unsupported?.length ? " \xB7 \u4E0D\u652F\u6301 " + outcome.unsupported.map((u) => u.label).join("\u3001") : "") : outcome.display + "\uFF08" + (outcome.check || "") + "\uFF09") : null
+    ),
+    error ? h2("p", { role: "alert" }, error) : null
+  );
+}
+function WatchPanel({ api: api2 }) {
+  const [report, setReport] = useState5(null);
+  const [coverage, setCoverage] = useState5(null);
+  const [caseId, setCaseId] = useState5("");
+  const [configText, setConfigText] = useState5("");
+  const [busy, working] = useState5(false);
+  const [error, reportError] = useState5("");
+  const refresh = async () => {
+    const [rep, cov] = await Promise.all([api2("/regulatory-watch/report", {}), api2("/regulatory-watch/coverage", {})]);
+    setReport(rep);
+    setCoverage(cov);
+  };
+  useEffect5(() => {
+    refresh().catch((e) => reportError(e.message));
+  }, []);
+  const run = (fn) => async () => {
+    working(true);
+    reportError("");
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      reportError(e.message);
+    } finally {
+      working(false);
+    }
+  };
+  const statusText = (status) => ({ ok: "\u6210\u529F", ok_no_new: "\u6210\u529F\xB7\u65E0\u65B0\u589E", empty: "\u7A7A\u8FD4\u56DE", failed: "\u5931\u8D25", final_rule: "\u5DF2\u751F\u6548\u89C4\u5219", proposed_comment_window: "\u63D0\u6848\xB7\u8BC4\u8BBA\u671F", pre_rule_comment_window: "\u9884\u89C4\u5219\xB7\u8BC4\u8BBA\u5F85\u529E\uFF08\u65E0\u5DF2\u751F\u6548\u4E49\u52A1\uFF09", enforcement_action: "\u6267\u6CD5\u884C\u52A8", guidance: "\u6307\u5F15", notices: "\u901A\u77E5", unverified_secondary: "\u4E8C\u624B\u672A\u6EAF\u6E90\xB7\u4E0D\u6807\u751F\u6548", unverified_manual: "\u4EBA\u5DE5\u63D0\u4F9B\xB7\u672A\u6838\u4E0D\u6807\u751F\u6548" })[status] || status;
+  const statusStyle = (status) => ({ color: status === "failed" ? C.danger : status === "unverified_secondary" || status === "unverified_manual" ? "var(--ds-warning, #b8860b)" : C.muted });
+  return h2(
+    "details",
+    { "data-kb-watch-panel": "", style: { padding: 8, overflowWrap: "anywhere" } },
+    h2("summary", null, "\u6CD5\u89C4\u589E\u91CF\uFF08\u76D1\u7BA1 watch \xB7 \u4EBA\u63A7\u8DD1\u6279\uFF09"),
+    h2("p", null, "\u914D\u7F6E/\u6E38\u6807/\u62A5\u544A\u5B58\u672C\u673A\u77E5\u8BC6\u6570\u636E\u76EE\u5F55\uFF1B\u539F\u6587\u5165\u672C\u6848 source \u5E93\u53BB\u91CD\uFF1B\u6BCF\u6B21\u8FD0\u884C\u90FD\u4EBA\u5DE5\u89E6\u53D1\uFF0C\u65E0\u81EA\u52A8\u8C03\u5EA6\u3002"),
+    h2(
+      "div",
+      { style: { display: "flex", gap: 4, flexWrap: "wrap" } },
+      h2("input", { "aria-label": "\u76D1\u7BA1\u8DD1\u6279\u6848\u4EF6\u7F16\u53F7", placeholder: "\u6848\u4EF6\u7F16\u53F7\uFF08\u65B0\u6761\u76EE\u539F\u6587\u5165\u6863\uFF09", value: caseId, onChange: (e) => setCaseId(e.target.value), style: { flex: 1, minWidth: 120 } }),
+      h2("button", { type: "button", "data-kb-watch-run": "", disabled: busy, onClick: run(async () => api2("/regulatory-watch/run", { manual: true, caseId: caseId.trim() || void 0 })) }, "\u7ACB\u5373\u8DD1\u6279"),
+      h2("button", { type: "button", disabled: busy, onClick: run(refresh) }, "\u5237\u65B0")
+    ),
+    coverage ? h2(
+      "div",
+      { "data-kb-watch-coverage": "", style: { fontSize: 11, color: C.muted, paddingTop: 4 } },
+      "\u8986\u76D6\uFF1A\u5DF2\u6838\u6E90 " + coverage.coverage.configured.filter((f) => f.checkedAt).length + "/" + coverage.coverage.configured.length,
+      coverage.coverage.gaps.length ? h2("div", { style: { color: C.danger } }, "\u7F3A\u53E3\uFF08\u4E0D\u663E\u793A\u5168\u8986\u76D6\uFF09\uFF1A" + coverage.coverage.gaps.map((g) => g.target + "\uFF08" + g.note + "\uFF09").join("\uFF1B")) : null,
+      coverage.coverage.untestedFeeds.length ? h2("div", null, "\u672A\u63A2\u6D4B\u6E90\uFF08NOT_RUN\uFF09\uFF1A" + coverage.coverage.untestedFeeds.map((f) => f.id).join("\u3001")) : null
+    ) : null,
+    report ? h2(
+      "div",
+      { "data-kb-watch-report": "", style: { paddingTop: 4 } },
+      h2("p", { style: { fontSize: 11, color: C.muted } }, "\u8FD0\u884C " + (report.runs?.length ?? 0) + " \u6B21\uFF08\u540C\u65E5\u8FFD\u52A0\u4E0D\u8986\u76D6\uFF09 \xB7 \u6761\u76EE " + (report.items?.length ?? 0)),
+      ...(report.runs ?? []).slice(-3).reverse().map((runRow) => h2(
+        "div",
+        { key: runRow.runId, style: { fontSize: 11 } },
+        h2("strong", null, runRow.startedAt),
+        " ",
+        runRow.results.map((r) => r.feedId + "=" + statusText(r.status) + (r.newItems ? "\uFF08\u65B0 " + r.newItems + "\uFF09" : "")).join(" \xB7 "),
+        runRow.coverage?.length ? " \xB7 \u7F3A\u53E3 " + runRow.coverage.length : null
+      )),
+      ...(report.items ?? []).slice().reverse().map((item) => h2(
+        "details",
+        { key: item.id, "data-kb-watch-item": item.type, style: { padding: "2px 0" } },
+        h2("summary", { style: statusStyle(item.status) }, item.title + " \xB7 " + statusText(item.status)),
+        h2(
+          "div",
+          { style: { fontSize: 11, color: C.muted } },
+          "\u7C7B\u578B " + item.type + " \xB7 \u6863 " + item.tier + (item.eventDate ? " \xB7 \u4E8B\u4EF6\u65E5 " + item.eventDate : "") + (item.publishedAt ? " \xB7 \u53D1\u5E03 " + item.publishedAt : ""),
+          item.commentDeadline ? h2("div", null, "\u8BC4\u8BBA\u622A\u6B62 " + item.commentDeadline + "\uFF08\u8BC4\u8BBA\u5F85\u529E\uFF0C\u975E\u5DF2\u751F\u6548\u5408\u89C4\u4E49\u52A1\uFF09") : null,
+          item.primaryTrace ? h2("div", { style: { color: "#f8c43c" } }, item.primaryTrace) : null,
+          h2("div", null, "\u6765\u6E90\uFF08" + item.sources.length + "\uFF0C\u4E00\u624B/\u4E8C\u624B/\u4EBA\u5DE5\u5206\u5217\uFF09\uFF1A" + item.sources.map((s) => (s.scope === "secondary" ? "[\u4E8C\u624B]" : s.scope === "manual" ? "[\u4EBA\u5DE5]" : "[\u4E00\u624B]") + s.feedName).join("\u3001")),
+          item.ingested === false ? h2("div", null, "\u539F\u6587\u5165\u6863\uFF1A\u672A\u5165\uFF08" + (item.ingestReason || "\u672A\u914D\u7F6E") + "\uFF09") : item.ingested ? h2("div", null, "\u539F\u6587\u5DF2\u5165\u672C\u6848 source \u5E93") : null
+        )
+      ))
+    ) : null,
+    h2(
+      "details",
+      { style: { paddingTop: 4 } },
+      h2("summary", null, "\u914D\u7F6E watchlist \u4E0E\u6E90\uFF08JSON\uFF09"),
+      h2("textarea", { "aria-label": "\u76D1\u7BA1\u914D\u7F6E JSON", rows: 5, value: configText, onChange: (e) => setConfigText(e.target.value), style: { width: "100%" }, placeholder: '{"watchlist":[{"region":"US-federal","regulators":["federal-register"]}],"feeds":[{"id":"fr","url":"https://...","format":"json","sinceParam":"since","jurisdictions":["US-federal"],"scope":"primary"}]}' }),
+      h2("button", { type: "button", disabled: busy || !configText.trim(), onClick: run(async () => {
+        const parsed = JSON.parse(configText);
+        await api2("/regulatory-watch/run", { configure: true, watchlist: parsed.watchlist, feeds: parsed.feeds });
+      }) }, "\u4FDD\u5B58\u5E76\u771F\u5B9E\u63A2\u6D4B\uFF08\u65B0\u6E90\u8BB0 checkedAt\uFF09")
+    ),
+    error ? h2("p", { role: "alert" }, error) : null
   );
 }
 function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
@@ -2585,6 +3044,40 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
   var resultRows = null;
   if (results) {
     var hits = results.results || [];
+    var receiptBlock = results.receipt ? h2(
+      "details",
+      { "data-kb-receipt": "", style: { fontSize: 11, color: C.muted, padding: "2px 2px 4px" } },
+      h2("summary", null, "\u68C0\u7D22\u56DE\u6267 \xB7 " + String(results.receipt.query_plan_sha256).slice(0, 12) + "\u2026 \xB7 \u6765\u6E90\u5206\u533A " + (results.receipt.origin === "user_original" ? "\u7528\u6237\u539F\u4EF6" : "wiki \u63D0\u70BC")),
+      h2(
+        "div",
+        null,
+        h2("div", null, "\u8BA1\u5212\uFF1A" + JSON.stringify(results.receipt.query_plan)),
+        h2("div", null, "\u6765\u6E90\u7ED1\u5B9A " + (results.receipt.source_bindings?.length ?? 0) + " \u6761 \xB7 \u4E8B\u4EF6\u5934 " + results.receipt.audit_head?.kind + (results.receipt.audit_head?.digest ? "\uFF08" + String(results.receipt.audit_head.digest).slice(0, 12) + "\u2026\uFF09" : "")),
+        h2("div", null, "\u7F3A\u53E3\uFF1A" + results.receipt.gaps.join("\u3001") + (results.receipt.gaps.includes("legal_source_partition_not_connected") ? "\uFF08\u672A\u63A5\u5DF2\u6838\u6CD5\u6E90\u5206\u533A\u2014\u2014\u68C0\u7D22\u7ED3\u679C\u4E0D\u4F5C\u6CD5\u5F8B\u6548\u529B\u8BA4\u5B9A\uFF09" : "")),
+        h2("div", null, "legal_authority=" + results.receipt.legal_authority + "\uFF08\u4E0D\u501F official \u6807\u7B7E\uFF09"),
+        h2("button", {
+          type: "button",
+          "data-kb-receipt-replay": "",
+          disabled: busy,
+          onClick: function() {
+            var receipt = results.receipt;
+            setBusy(true);
+            api("/search", { query: receipt.query_plan.query, limit: receipt.query_plan.limit, hop: receipt.query_plan.hop, wiki_id: receipt.query_plan.wiki_id || void 0, receipt }).then(function(data) {
+              setResults(data || { count: 0, results: [] });
+            }).catch(function(err) {
+              setError(String(err && err.message ? err.message : err));
+            }).finally(function() {
+              if (liveRef.current) setBusy(false);
+            });
+          }
+        }, "\u540C\u53C2\u590D\u9A8C\u672C\u56DE\u6267"),
+        results.receipt_verification ? h2(
+          "div",
+          { "data-kb-receipt-verification": results.receipt_verification.stale ? "stale" : String(results.receipt_verification.valid), role: "status" },
+          results.receipt_verification.stale ? "\u56DE\u6267\u5DF2\u8FC7\u671F\uFF08" + results.receipt_verification.reasons.join("\u3001") + "\uFF09" : results.receipt_verification.valid ? "\u56DE\u6267\u590D\u9A8C\u6709\u6548\uFF1A\u540C\u6E90\u540C\u8BA1\u5212\uFF0C\u6765\u6E90\u672A\u53D8\u5316" : "\u590D\u9A8C\u672A\u901A\u8FC7\uFF1A" + results.receipt_verification.reasons.join("\u3001")
+        ) : null
+      )
+    ) : null;
     resultRows = h2(
       "div",
       { "data-kb-search-results": "", "data-kb-state": results.state, style: { paddingBottom: 8 } },
@@ -2602,6 +3095,7 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
           }
         });
       }),
+      receiptBlock,
       // P12-W19 追加：绑定当次搜索回执的反馈按钮（结果列表尾部）。
       renderFeedbackButtons(feedback, fbForm, setFbForm, submitFeedbackAction, toggleFeedbackForm)
     );
@@ -2671,6 +3165,8 @@ function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
     advancedBlock,
     resultRows,
     h2(CapsulePanel, { results }),
+    h2(SnapshotPanel, { api }),
+    h2(WatchPanel, { api }),
     pageRows,
     h2(VoteBlock, { wikiId }),
     // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。

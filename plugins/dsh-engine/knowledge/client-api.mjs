@@ -24,6 +24,8 @@ import { retrieve, retrievalStatus } from './retrieval-state.mjs';
 import { KS_SERVICE_ID } from './ks-host.mjs';
 import { runKnowledgePatrol } from './patrol.mjs';
 import { createSearchFeedbackStore } from './search-feedback.mjs';
+import { readSnapshot, importCatalogSnapshot, setCatalogItemDisabled, catalogSummary, catalogState } from './legal-snapshot.mjs';
+import { buildQueryReceipt, verifyQueryReceipt } from './receipts.mjs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +71,7 @@ async function readBody(request) {
  */
 import {library} from './qa/groups.js';
 import {locateWiki} from './tools.mjs';
-export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima) {
+export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch) {
   /** 上传（≤10 文件/批，KS raw/write 服务上限同款）：raw/write + ingest 一次触发。 */
   const upload = guard(async (request) => {
     const body = await readBody(request);
@@ -98,11 +100,22 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     });
   });
 
-  /** BM25 + 图多跳检索（语义同 knowledge_search 工具）。 */
+  /** BM25 + 图多跳检索（语义同 knowledge_search 工具）。P05-W50 追加：就绪
+   * 结果附 receipt 三件分区（不重算 tools 侧已附面）；body.receipt 在场=旧回
+   * 执按当前计划/来源现状复验（receipt_verification，stale=查询或来源已变）。 */
   const search = guard(async request => {
-    const result=await retrieve(ks,await readBody(request));
+    const body=await readBody(request);
+    const result=await retrieve(ks,body);
     const code=result.state==='ks_unavailable'?503:result.error?400:200;
-    return json({ok:code===200,...result,source_kind:'wiki_summary',meta:{state:result.state}},code);
+    const payload={ok:code===200,...result,source_kind:'wiki_summary',meta:{state:result.state}};
+    if(result.state==='ready'||result.state==='ready_no_hits'){
+      try{
+        const plan={query:result.query??String(body.query),wiki_id:result.wiki_id??null,limit:body.limit??20,hop:body.hop??0,scope:'wiki'};
+        payload.receipt=await buildQueryReceipt(ks,{plan,hits:result.results,scope:'wiki',wikiId:result.wiki_id});
+        if(body.receipt&&typeof body.receipt==='object')payload.receipt_verification=await verifyQueryReceipt(ks,body.receipt,{plan});
+      }catch{ /* 回执构建失败不阻塞检索主结果 */ }
+    }
+    return json(payload,code);
   });
   const diagnostic=mode=>guard(async request=>{
     const result=await retrieve(ks,await readBody(request),mode);
@@ -291,6 +304,46 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     return json({ ok: true, corpus_id: wikiId, up: data.up, down: data.down, score: data.score, note: '使用反馈，不代表权威或现行有效' });
   });
 
+  // ---- P05-W50 追加面（A0208/A0202 快照导入 · A0326 法规增量；沿用同款 route/guard/readBody/json）----
+
+  /** 法源快照导入：body {snapshotPath, sha256} 直接校验切分，或 {sourceId,
+   * snapshotPath} 走随包事实索引逐件校验（失配/缺件停引并显示未核状态）；
+   * {sourceId, disable} 停用/恢复。目录状态在知识数据目录，不收外部目录路径
+   * （fail-closed：只认随包事实索引）。 */
+  const snapshotImport = guard(async request => {
+    const body = await readBody(request);
+    const dataDir = ks.cfg?.dataDir;
+    if (body.sourceId && body.disable !== undefined) return json(setCatalogItemDisabled({ sourceId: String(body.sourceId), disable: body.disable !== false, reason: body.reason, dataDir }));
+    if (body.sourceId) {
+      const result = importCatalogSnapshot({ sourceId: String(body.sourceId), snapshotPath: String(body.snapshotPath ?? ''), dataDir });
+      // 原验收：来源逐份 SHA-256 校验，失配即 409 拒绝使用（缺件 404；均 fail-closed 不可引用）
+      if (result.check === 'mismatch') return json({ ...result, error: result.display ?? '快照校验失配，拒绝引用' }, 409);
+      if (result.check === 'missing') return json({ ...result, error: result.display ?? '快照缺件，拒绝引用' }, 404);
+      return json(result);
+    }
+    try {
+      return json(readSnapshot({ snapshotPath: String(body.snapshotPath ?? ''), sha256: String(body.sha256 ?? '') }));
+    } catch (error) {
+      if (error?.code === 'snapshot_hash_mismatch') return json({ ok: false, error: error.message, code: error.code }, 409);
+      throw error;
+    }
+  });
+
+  /** 目录逐项引用状态总览（资产页展示面）。 */
+  const snapshotCatalog = guard(async () => json(catalogSummary(undefined, catalogState(ks.cfg?.dataDir))));
+
+  /** 法规增量人控面：run=立即跑批（manual 必填）；report=历次运行+条目；
+   * coverage=覆盖缺口；configure=true 配置 watchlist/feeds（新源真实探测）。
+   * 无调度器。 */
+  const watchRoute = (action) => guard(async request => {
+    const body = await readBody(request).catch(() => ({}));
+    if (action === 'report') return json(watch.report());
+    if (action === 'coverage') return json(watch.coverage());
+    if (body.configure) return json(await watch.configure({ watchlist: body.watchlist, feeds: body.feeds }));
+    if (body.manual !== true) return json({ ok: false, error: 'regwatch_manual_required: 人控跑批须显式 manual:true（无自动调度器）' }, 400);
+    return json(await watch.runWatchBatch({ manual: true, caseId: typeof body.caseId === 'string' ? body.caseId : undefined }));
+  });
+
   const materialRoute = (handler, enforceOrigin=false) => async request => {
     try {
       const body = await readBody(request);
@@ -408,5 +461,10 @@ export function knowledgeClientRoutes(ks, materials, qa, receipts, sources, rese
     route('/votes', votes),
     route('/votes/mine', votesMine),
     route('/votes/summary', votesSummary),
+    route('/legal-snapshot/import', snapshotImport),
+    route('/legal-snapshot/catalog', snapshotCatalog),
+    route('/regulatory-watch/run', watchRoute('run')),
+    route('/regulatory-watch/report', watchRoute('report')),
+    route('/regulatory-watch/coverage', watchRoute('coverage')),
   ];
 }

@@ -971,7 +971,7 @@ section('P05-W21', '网络检索：预算/隐私确认/provider 注册限流/pro
       assert.equal(piDelegate.nativeSearchKindFor('chat_completions'), undefined, 'Chat Completions 无原生搜索（不可用）');
       assert.equal(piDelegate.nativeSearchKindFor('messages'), 'anthropic', 'messages→anthropic 映射');
       const src = readFileSync(resolve(repo, 'runtime/src/delegate/pi-delegate.ts'), 'utf8');
-      assert.ok(src.includes('if (!nativeKind)'), 'Off 档在 streamFn 早退（完全不加 onPayload）');
+      assert.ok(src.includes('if (!nativeKind || call.disableNativeSearch) {'), 'Off 档在 streamFn 早退（完全不加 onPayload）');
     }
     // A23 createProviderNativeSearch：不支持端点只退一次（declined 后 patch 不再注入工具）
     {
@@ -7533,3 +7533,577 @@ section('P05-W14','仅授权的 IMA 资料源和本地回退',async()=>{
 
  }finally{globalThis.fetch=oldFetch;Socket.prototype.connect=connect;if(browser)await browser.close();if(http)http.close();if(provider)await provider.close();if(rig)await rig.close();if(old===undefined)delete process.env.JUSCITE_KS_NODE;else process.env.JUSCITE_KS_NODE=old}
 })
+
+section('P05-W50', '法源快照核验、来源绑定资产与法规 feed 增量', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs');
+  const { default: assert } = await import('node:assert/strict');
+  const { createHash } = await import('node:crypto');
+  const { deflateRawSync } = await import('node:zlib');
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { createServer } = await import('node:http');
+  const mod = await import('../plugins/dsh-engine/knowledge/legal-snapshot.mjs');
+  const { createRegulatoryWatch } = await import('../plugins/dsh-engine/knowledge/regulatory-watch.js');
+  const { buildQueryReceipt, verifyQueryReceipt, canonicalJson } = await import('../plugins/dsh-engine/knowledge/receipts.mjs');
+  const { mountLawLibraryModule } = await import('../runtime/dist/modules/law-library.js');
+  const { Router } = await import('../runtime/dist/server/router.js');
+  const work = mkdtempSync(join(tmpdir(), 'p05-w50-'));
+  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+  try {
+    // ---- ① A0208 合成快照矩阵：中文条/阿拉伯数字条/条之一/同标签重复均观察或具名，不静默消失 ----
+    const synthHtml = '<html><head><style>x{color:red}</style></head><body>'
+      + '<p>第一条 中文条甲。</p><script>noise()</script>'
+      + '<p>第二条 中文条乙。</p>'
+      + '<p>第二条 重复同标签条乙二。</p>'
+      + '<p>第三条之一 条之一条款。</p>'
+      + '<p>第12条 阿拉伯数字条号条款。</p>'
+      + '<p>第四条 收尾条。</p></body></html>';
+    const snapshotPath = join(work, 'synth-snapshot.html');
+    writeFileSync(snapshotPath, synthHtml);
+    const direct = mod.parseSnapshotArticles('第一条 中文条甲。\n第二条 中文条乙。\n第二条 重复同标签条乙二。\n第三条之一 条之一条款。\n第12条 阿拉伯数字条号条款。\n第四条 收尾条。');
+    assert.ok(direct.articles.filter(a => a.kind === 'chinese' && !a.duplicate).length >= 3, '中文条逐条观察');
+    assert.ok(direct.articles.some(a => a.kind === 'zhiyi' && a.label === '第三条之一'), '条之一具名保留（kind=zhiyi），不静默消失');
+    assert.equal(direct.articles.filter(a => a.label === '第二条').length, 2, '同标签重复条全部保留');
+    assert.ok(direct.duplicates.includes('第二条'), '重复条具名列入 duplicates');
+    assert.ok(direct.unsupported.some(u => u.label === '第12条' && u.reason === 'digit_article_number'), '阿拉伯数字条号具名列出不支持，不静默消失');
+    const read1 = mod.readSnapshot({ snapshotPath, sha256: sha256(readFileSync(snapshotPath)), sourceURL: 'https://synthetic.invalid/law', retrievedAt: '2026-12-14' });
+    assert.equal(read1.status, 'unknown', '快照不标现行有效（status unknown）');
+    assert.equal(read1.effective, null, 'effective 不推断');
+    assert.equal(read1.sourceURL, 'https://synthetic.invalid/law', 'sourceURL 保存');
+    assert.ok(read1.articles.length >= 4, 'script/style 剥离后条文切分');
+    assert.equal(mod.verifySnapshot(snapshotPath, read1.sha256).sha256, read1.sha256, 'verifySnapshot 导出（wiring 面）');
+    assert.equal(mod.sourceArticles(snapshotPath, read1.sha256).articles.length, read1.articles.length, 'sourceArticles 导出（wiring 面）');
+    // ② 同进程第一次读后替换快照再读拒失配（无缓存掩盖）
+    writeFileSync(snapshotPath, synthHtml + '<!--tampered-->');
+    assert.throws(() => mod.readSnapshot({ snapshotPath, sha256: read1.sha256 }), error => error.code === 'snapshot_hash_mismatch', '同进程替换快照再读拒失配');
+    assert.throws(() => mod.verifySnapshot(snapshotPath, read1.sha256), error => error.code === 'snapshot_hash_mismatch' && error.status === 409, '失配具名 status=409（原验收 409 拒绝）');
+    for (const [n, want] of [[1, '一'], [10, '十'], [14, '十四'], [20, '二十'], [48, '四十八'], [100, '一百'], [101, '一百零一'], [110, '一百一十'], [1010, '一千零一十'], [1234, '一千二百三十四']])
+      assert.equal(mod.chineseNumber(n), want, 'chineseNumber(' + n + ') 与原算法一致');
+    // 三份不同法域/历史版本合成用户文档：来源差异保留、未核状态不标现行有效
+    for (const [i, [url, date]] of [['https://synthetic.invalid/cn-law', '2026-01-02'], ['https://synthetic.invalid/us-case', '2025-06-01'], ['https://synthetic.invalid/eu-reg', '2024-03-04']].entries()) {
+      const p = join(work, 'domain-' + i + '.html');
+      writeFileSync(p, '<p>第一条 法域合成文档 ' + i + '。</p>');
+      const r = mod.readSnapshot({ snapshotPath: p, sha256: sha256(readFileSync(p)), sourceURL: url, retrievedAt: date });
+      assert.equal(r.status, 'unknown', '三法域文档未核状态');
+      assert.equal(r.effective, null, '三法域文档不标生效');
+      assert.equal(r.sourceURL, url, '三法域来源 URL 差异保留');
+      assert.equal(r.retrievedAt, date, '三法域采集日期差异保留');
+    }
+    console.log('SNAPSHOT matrix: chinese/digit/zhiyi/duplicate named, no-cache mismatch rejection, status unknown PASS');
+
+    // ---- ③ A0202 目录逐件机制（合成 12 件口径）：失配只影响该项；完整其他项可用并显示 URL/日期/类型 ----
+    const dataDir = join(work, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    const bodyS1 = '<p>第一条 快照一内容。</p>';
+    const bodyS2 = '<p>第一条 快照二内容。</p>';
+    writeFileSync(join(work, 's1.html'), bodyS1);
+    writeFileSync(join(work, 's2.html'), bodyS2);
+    const synthCatalog = { version: 'synthetic-20261214', reviewed_at: '2026-12-14',
+      cases: [{ id: 'c1', title: '合成案例一', source: { id: 's1', url: 'https://synthetic.invalid/1', retrieved_at: '2026-10-13', type: 'html', sha256: sha256(Buffer.from(bodyS1, 'utf8')), bytes: Buffer.byteLength(bodyS1), snapshot: 's1.html' } }],
+      laws: [{ id: 'l1', title: '合成法规甲', effective: null, status: 'unknown', source: { id: 's2', url: 'https://synthetic.invalid/2', retrieved_at: '2026-10-13', type: 'html', sha256: sha256(Buffer.from(bodyS2, 'utf8')), bytes: Buffer.byteLength(bodyS2), snapshot: 's2.html' } },
+        { id: 'l2', title: '合成法规乙（共享 s2）', effective: null, status: 'unknown', source: { id: 's2', url: 'https://synthetic.invalid/2', retrieved_at: '2026-10-13', type: 'html', sha256: sha256(Buffer.from(bodyS2, 'utf8')), bytes: Buffer.byteLength(bodyS2), snapshot: 's2.html' } }],
+      templates: [{ id: 't1', title: '合成模板', kind: '判例分析', sections: ['待证问题'], caution: '自写', source: null }] };
+    const synthCatalogPath = join(work, 'synth-catalog.json');
+    writeFileSync(synthCatalogPath, JSON.stringify(synthCatalog));
+    const loadSynth = () => JSON.parse(readFileSync(synthCatalogPath, 'utf8'));
+    const ok1 = mod.importCatalogSnapshot({ sourceId: 's1', snapshotPath: join(work, 's1.html'), dataDir, catalogPath: synthCatalogPath });
+    assert.equal(ok1.ok, true, '完整快照导入核验通过');
+    assert.equal(ok1.check, 'verified');
+    assert.equal(ok1.url, 'https://synthetic.invalid/1', '显示来源 URL');
+    assert.equal(ok1.retrievedAt, '2026-10-13', '显示采集日期');
+    assert.equal(ok1.type, 'html', '显示类型');
+    assert.equal(mod.catalogSummary(loadSynth(), mod.catalogState(dataDir)).items.find(i => i.id === 'l1').check, 'unverified', '未导入项 fail-closed 未核');
+    // 替换一个 snapshot 字节 → 该项失配停引
+    writeFileSync(join(work, 's1.html'), bodyS1 + 'x');
+    const bad1 = mod.importCatalogSnapshot({ sourceId: 's1', snapshotPath: join(work, 's1.html'), dataDir, catalogPath: synthCatalogPath });
+    assert.equal(bad1.ok, false);
+    assert.equal(bad1.check, 'mismatch');
+    assert.equal(bad1.referenceable, false, '失配项不可引用');
+    const summaryAfter = mod.catalogSummary(loadSynth(), mod.catalogState(dataDir));
+    assert.equal(summaryAfter.items.find(i => i.id === 'c1').check, 'mismatch', '失配项具体显示');
+    // 隔离：失配只影响该项；s2 导入后 l1/l2 可用（共享快照同受核验）
+    const ok2 = mod.importCatalogSnapshot({ sourceId: 's2', snapshotPath: join(work, 's2.html'), dataDir, catalogPath: synthCatalogPath });
+    assert.equal(ok2.ok, true);
+    const summaryIsolated = mod.catalogSummary(loadSynth(), mod.catalogState(dataDir));
+    assert.equal(summaryIsolated.items.find(i => i.id === 'l1').check, 'verified', '隔离：他项可用');
+    assert.equal(summaryIsolated.items.find(i => i.id === 'l2').check, 'verified', '共享快照的两条目同受核验');
+    assert.equal(summaryIsolated.items.find(i => i.id === 'c1').check, 'mismatch', '失配仍只影响 c1');
+    // 逐项停用/恢复 + 缺件
+    assert.equal(mod.setCatalogItemDisabled({ sourceId: 's2', disable: true, reason: '测试停用', dataDir, catalogPath: synthCatalogPath }).referenceable, false, '逐项停用');
+    assert.equal(mod.setCatalogItemDisabled({ sourceId: 's2', disable: false, dataDir, catalogPath: synthCatalogPath }).referenceable, true, '恢复');
+    const missing = mod.importCatalogSnapshot({ sourceId: 's1', snapshotPath: join(work, 'no-such-file.html'), dataDir, catalogPath: synthCatalogPath });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.check, 'missing', '缺件不可引用并显示缺件');
+    // 随包事实索引：12 条目（7 例 + 5 法条卡）共享 10 快照 id + 6 模板；仿声研判分列授权/可识别性、检测分数不自动得出侵权成立
+    const shipped = mod.loadCatalog();
+    assert.equal(shipped.cases.length + shipped.laws.length, 12, '随包事实索引 12 条目');
+    assert.equal(new Set([...shipped.cases, ...shipped.laws].map(i => i.source.id)).size, 10, '12 条目共享 10 份快照 id');
+    assert.equal(shipped.templates.length, 6, '6 模板');
+    for (const item of [...shipped.cases, ...shipped.laws]) {
+      assert.match(item.source.sha256, /^[0-9a-f]{64}$/, '字节摘要为 sha256 事实');
+      assert.match(item.source.url, /^https?:\/\//, '来源 URL 保留');
+      assert.match(item.source.retrieved_at, /^\d{4}-\d{2}-\d{2}$/, '采集日期保留');
+      assert.equal(item.source.type, 'html', '类型保留');
+    }
+    for (const c of shipped.cases) assert.ok(c.summaryKind && c.summaryKind.includes('摘要'), '案例摘要类别在册');
+    for (const law of shipped.laws) {
+      assert.equal(law.effective ?? null, null, 'effective 不随目录断言');
+      assert.equal(law.status, 'unknown', '法条卡 status=unknown 不标现行有效');
+    }
+    for (const id of ['tpl-voice-likeness-evidence', 'tpl-risk-analysis']) {
+      const tpl = shipped.templates.find(t => t.id === id);
+      assert.ok(tpl, '仿声研判模板在册 ' + id);
+      assert.ok(tpl.sections.some(s => s.includes('授权')), '分列授权待证问题');
+      assert.ok(tpl.sections.some(s => s.includes('可识别性')), '分列可识别性待证问题');
+      assert.match(tpl.caution, /侵权成立/, '检测分数不自动得出侵权成立（' + tpl.caution.slice(0, 30) + '…）');
+    }
+    console.log('CATALOG per-item verify/isolate/disable + shipped 12-fact index + voice-clone template partitions PASS');
+
+    // ---- ④ A0326 监管 watch：合成 3 feed（成功/失败/空）同日两 run、ANPR、二手一手、coverage 缺口 ----
+    const watchDir = join(work, 'regwatch');
+    mkdirSync(watchDir, { recursive: true });
+    const primaryItems = [
+      { docId: 'FR-A', title: 'Final rule on synthetic media', url: 'https://fr.example.gov/a', publishedAt: '2026-12-10', type: 'rule' },
+      { docId: 'FR-B', title: 'ANPR on AI companions', url: 'https://fr.example.gov/b', publishedAt: '2026-12-11', type: 'anpr', commentDeadline: '2027-01-15' },
+    ];
+    const secondaryItems = [{ docId: 'FR-C', title: 'Proposed rule on deepfakes (recap)', url: 'https://blog.example.net/recap', publishedAt: '2026-12-12', type: 'proposed' }];
+    const primaryReal = { docId: 'FR-C', title: 'Proposed rule on deepfakes', url: 'https://fr.example.gov/c', publishedAt: '2026-12-12', type: 'proposed' };
+    const watchHttp = createServer((req, res) => {
+      const path = new URL(req.url, 'http://x').pathname;
+      const sendJson = body => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(body)); };
+      if (path === '/primary') return sendJson({ items: primaryItems });
+      if (path === '/primary2') return sendJson({ items: [...primaryItems, primaryReal] });
+      if (path === '/secondary') return sendJson({ items: secondaryItems });
+      if (path === '/empty') return sendJson({ items: [] });
+      res.statusCode = 500; res.end('boom');
+    });
+    await new Promise(resolve => watchHttp.listen(0, '127.0.0.1', resolve));
+    const watchPort = watchHttp.address().port;
+    const outDomains = [];
+    const ingestCalls = [];
+    const watch = createRegulatoryWatch({
+      dataDir: watchDir,
+      assertOutbound: domain => outDomains.push(domain),
+      ingestOriginal: async input => { ingestCalls.push(input); return { ok: true, quality: 'ready' }; },
+    });
+    const configured = await watch.configure({
+      watchlist: [{ region: 'US-federal', regulators: ['federal-register'] }, { region: 'CN', regulators: ['市场监管总局'] }],
+      feeds: [
+        { id: 'fr', name: 'Federal Register', url: `http://127.0.0.1:${watchPort}/primary`, format: 'json', sinceParam: 'since', jurisdictions: ['US-federal', 'federal-register'], scope: 'primary' },
+        { id: 'bad', name: 'Broken', url: `http://127.0.0.1:${watchPort}/boom`, format: 'json', jurisdictions: ['US-federal'], scope: 'primary' },
+        { id: 'void', name: 'Empty', url: `http://127.0.0.1:${watchPort}/empty`, format: 'json', jurisdictions: ['US-federal'], scope: 'primary' },
+        { id: 'blog', name: 'Commentator', url: `http://127.0.0.1:${watchPort}/secondary`, format: 'json', jurisdictions: ['US-federal'], scope: 'secondary' },
+      ],
+    });
+    assert.ok(configured.config.feeds.find(f => f.id === 'fr').checkedAt, '首次配置真实探测记录 checkedAt');
+    assert.equal(configured.config.feeds.find(f => f.id === 'bad').checkedAt, null, '探测失败源保持候选（NOT_RUN 面）');
+    // 二手先到：unverified_secondary 不标生效（独立状态目录，避免 configure 合并污染主跑批面）
+    const watchDirSec = join(work, 'regwatch-sec');
+    const watchSec = createRegulatoryWatch({ dataDir: watchDirSec });
+    await watchSec.configure({ feeds: [{ id: 'onlysec', url: `http://127.0.0.1:${watchPort}/secondary`, format: 'json', jurisdictions: ['US-federal'], scope: 'secondary' }] });
+    const secRun = await watchSec.runWatchBatch({ manual: true, caseId: 'case-w50' });
+    const secItem = secRun.report.items.find(i => i.docId === 'FR-C');
+    assert.equal(secItem.status, 'unverified_secondary', '二手先到：未溯源不标生效');
+    assert.equal(secItem.complianceImpact, false);
+    assert.ok(secItem.primaryTrace.includes('待溯源'), '二手待溯源提示在案');
+    // 主跑批
+    const watchMain = createRegulatoryWatch({ dataDir: watchDir, assertOutbound: d => outDomains.push(d), ingestOriginal: async input => { ingestCalls.push(input); return { ok: true }; } });
+    const run1 = await watchMain.runWatchBatch({ manual: true, caseId: 'case-w50' });
+    const byFeed = id => run1.run.results.find(r => r.feedId === id);
+    assert.equal(byFeed('fr').status, 'ok', '成功 feed');
+    assert.equal(byFeed('bad').status, 'failed', '失败 feed 单独记录');
+    assert.equal(byFeed('void').status, 'empty', '空返回单独记录');
+    assert.ok(byFeed('fr').cursor, '只有成功 feed 游标前移');
+    assert.equal(JSON.parse(readFileSync(join(watchDir, 'regulatory-watch-state.json'), 'utf8')).sources.bad.cursor ?? null, null, '失败 feed 游标不前移');
+    const anpr = run1.report.items.find(i => i.type === 'anpr');
+    assert.equal(anpr.status, 'pre_rule_comment_window', 'ANPR 只进评论待办');
+    assert.equal(anpr.complianceImpact, false, 'ANPR 不记已生效合规义务');
+    assert.equal(anpr.commentDeadline, '2027-01-15', 'ANPR 评论截止在案');
+    assert.ok(ingestCalls.length >= 2, '新条目原文入 KS source 库（回调被调）');
+    // 同日第二次 run：追加不覆盖；无新增单独记录
+    const run2 = await watchMain.runWatchBatch({ manual: true, caseId: 'case-w50' });
+    assert.equal(run2.run.results.find(r => r.feedId === 'fr').status, 'ok_no_new', '完整无新增单独记录');
+    assert.equal(run2.report.runs.length, run1.report.runs.length + 1, '同日多 run 追加不覆盖');
+    assert.equal(run2.report.items.length, run1.report.items.length, '重复 run 不重复计条目');
+    // 一手后到：合并保两个来源并补确定状态
+    await watchMain.configure({ feeds: [{ id: 'fr', url: `http://127.0.0.1:${watchPort}/primary2`, format: 'json', sinceParam: 'since', jurisdictions: ['US-federal', 'federal-register'], scope: 'primary' }] });
+    const run3 = await watchMain.runWatchBatch({ manual: true, caseId: 'case-w50' });
+    const merged = run3.report.items.find(i => i.docId === 'FR-C');
+    assert.equal(merged.sources.length, 2, '同动作一手+二手去重并保两个来源');
+    assert.equal(merged.status, 'proposed_comment_window', '一手溯源后补确定状态');
+    assert.equal(merged.primaryTrace, undefined, '待溯源标记清除');
+    // coverage：中国 watch + 仅 US 源 → 缺口明示；未探测源 NOT_RUN
+    const cov = watchMain.coverage();
+    assert.ok(cov.coverage.gaps.find(g => g.target === '市场监管总局'), 'coverage 明示中国 watch 缺口');
+    assert.ok(!cov.coverage.gaps.some(g => g.target === 'federal-register'), '已核 US 源不列缺口');
+    assert.equal(cov.coverage.untestedFeeds.some(f => f.id === 'bad' && f.status === 'NOT_RUN'), true, '未探测源标 NOT_RUN');
+    await assert.rejects(watchMain.runWatchBatch({}), /regwatch_manual_required/, '无 manual 不跑（无调度器）');
+    assert.ok(outDomains.every(d => d === 'regulatory-feed'), '出站过 assertOutbound');
+    // manual（人工提供）来源：保 scope=manual，未核不标生效
+    const watchDirMan = join(work, 'regwatch-man');
+    const watchMan = createRegulatoryWatch({ dataDir: watchDirMan });
+    await watchMan.configure({ feeds: [{ id: 'man', url: `http://127.0.0.1:${watchPort}/primary`, format: 'json', jurisdictions: ['US-federal'], scope: 'manual' }] });
+    const manRun = await watchMan.runWatchBatch({ manual: true });
+    const manItem = manRun.report.items[0];
+    assert.equal(manItem.sources[0].scope, 'manual', 'manual 来源标签保留');
+    assert.equal(manItem.status, 'unverified_manual', '人工来源未核不标生效');
+    watchMan.close();
+    watch.close(); watchSec.close(); watchMain.close();
+    watchHttp.close();
+    console.log('REGWATCH: 3-feed matrix, same-day append, ANPR comment-window, secondary merge+trace, coverage gap, manual-only PASS');
+
+    // ---- ⑤ A0193 回执三件 + 工具面 + ⑥ K0058 真实下载器合成回环（同 rig 块）----
+    const { Socket } = await import('node:net');
+    const connect = Socket.prototype.connect;
+    let rig;
+    const oldKsNode = process.env.JUSCITE_KS_NODE;
+    const nativeFetch = globalThis.fetch;
+    Socket.prototype.connect = function (...args) {
+      const a = Array.isArray(args[0]) ? args[0][0] : args[0];
+      if (a && a.host !== '127.0.0.1' && a.host !== 'localhost') throw Error('W50 blocked non-loopback');
+      return connect.apply(this, args);
+    };
+    globalThis.fetch = async (url, options) => {
+      const u = new URL(String(url));
+      if (u.protocol !== 'http:' || (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost')) throw Error('W50 blocked external network');
+      return nativeFetch(url, options);
+    };
+    try {
+      process.env.JUSCITE_KS_NODE = process.execPath;
+      rig = await absorbRig({ prefix: 'w50-', plugins: [], domain: 'knowledge', toolOwner: 'juscite.bridge.juscite-knowledge',
+        assertOutbound() { /* 本段全部回环：记录面 */ },
+        async extra(req, res, url) {
+          if (url.pathname === '/v1/chat/completions') {
+            let raw = ''; for await (const part of req) raw += part;
+            const { stream } = JSON.parse(raw);
+            const content = '<<<FILE path="wiki/sources/a.md">>>\n---\ntype: source\ntitle: 合成页\nsources: ["合成来源.txt"]\n---\n\nALPHA850 证据要点 第十条 合成条款。\n<<<END>>>';
+            const reply = { id: 'local', model: 'synthetic', created: 1, choices: [{ index: 0, finish_reason: 'stop', [stream ? 'delta' : 'message']: { role: 'assistant', content } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+            res.setHeader('content-type', stream ? 'text/event-stream' : 'application/json');
+            res.end(stream ? 'data: ' + JSON.stringify(reply) + '\n\ndata: [DONE]\n\n' : JSON.stringify(reply));
+            return true;
+          }
+          // P05-W50：新工具 requireThreadCase 查 /v1/threads/<id>（合成线程绑定本案）
+          if (url.pathname.startsWith('/v1/threads/')) {
+            const id = decodeURIComponent(url.pathname.slice('/v1/threads/'.length));
+            res.setHeader('content-type', 'application/json');
+            res.end(JSON.stringify({ id, caseId: 'case-w50', turns: [{ id: 'turn_' + id, status: 'running' }] }));
+            return true;
+          }
+          return false;
+        } });
+      const mounted = await rig.host.mountPackage(join(rig.repo, 'plugins/dsh-engine/knowledge'), { config: { ragEnabled: true, llm: { baseUrl: rig.base + '/v1', model: 'synthetic', apiKey: 'fake' } } });
+      assert.equal(mounted[0].status, 'started', JSON.stringify(mounted));
+      // 工具面：两个新工具在名单且 on-request
+      assert.ok(rig.names.includes('legal_snapshot_import'), 'legal_snapshot_import 工具已登记');
+      assert.ok(rig.names.includes('regulatory_watch_run'), 'regulatory_watch_run 工具已登记');
+      const policyOf = name => rig.policies.find(row => Array.isArray(row) && row[0] === name)?.[1];
+      assert.equal(policyOf('legal_snapshot_import'), 'on-request');
+      assert.equal(policyOf('regulatory_watch_run'), 'on-request');
+      const { api, tool } = rig;
+      // 新工具经真实宿主工具面执行（requireThreadCase 按实际线程+案件限定；hookOf 注入）
+      const toolSnapPath = join(work, 'tool-snap.html');
+      writeFileSync(toolSnapPath, '<p>第一条 工具面合成条。</p><p>第二条 工具面合成条二。</p>');
+      const toolSnapHash = sha256(readFileSync(toolSnapPath));
+      const toolSnapResult = await tool('legal_snapshot_import', { caseId: 'case-w50', snapshotPath: toolSnapPath, snapshotSha256: toolSnapHash });
+      assert.equal(toolSnapResult.articles.length, 2, 'legal_snapshot_import 经真实宿主工具面执行');
+      assert.equal(toolSnapResult.status, 'unknown', '工具面快照不标现行有效');
+      await assert.rejects(tool('legal_snapshot_import', { caseId: 'other-case', snapshotPath: toolSnapPath, snapshotSha256: toolSnapHash }), /source_thread_mismatch/, 'legal_snapshot_import 跨案拒绝');
+      const toolCoverageResult = await tool('regulatory_watch_run', { caseId: 'case-w50', action: 'coverage' });
+      assert.equal(toolCoverageResult.ok, true, 'regulatory_watch_run 经真实宿主工具面执行');
+      assert.ok(Array.isArray(toolCoverageResult.coverage.gaps), 'coverage 缺口面可读');
+      const mismatchRoute = await rig.request('/legal-snapshot/import', { snapshotPath: toolSnapPath, sha256: '0'.repeat(64) });
+      assert.equal(mismatchRoute.status, 409, '快照哈希失配路由 409 拒绝（原验收）');
+      await api('/upload', { files: [{ filename: '合成来源.txt', content: '第十条 合成条款。ALPHA850 证据要点。'.repeat(90), encoding: 'utf8' }] });
+      let wikiStatus;
+      for (let i = 0; i < 80; i++) {
+        wikiStatus = (await api('/status', {})).wiki;
+        if (['failed', 'error', 'ready'].includes(wikiStatus?.status)) break;
+        await delay(100);
+      }
+      assert.equal(wikiStatus?.status, 'ready', JSON.stringify(wikiStatus));
+      // ⑤′ raw-store 源历史事件链（主审改口：同事务事件+对象摘要；audit_head 数据源）
+      const { rawStore } = await import('../plugins/dsh-engine/knowledge/ks/raw-store.mjs');
+      const { DatabaseSync } = await import('node:sqlite');
+      const evDb = new DatabaseSync(':memory:');
+      const tx = fn => { evDb.exec('BEGIN'); try { const r = fn(evDb); evDb.exec('COMMIT'); return r; } catch (error) { evDb.exec('ROLLBACK'); throw error; } };
+      const write1 = await rawStore('write', { caseId: 'case-ev', documentId: 'doc1', revision: 1, source_kind: 'original', filename: 'doc1.txt', content: Buffer.from('第一条 合成事件内容。').toString('base64') }, tx);
+      assert.ok(/^[0-9a-f]{64}$/.test(write1.object_sha256 ?? ''), 'write 事务同笔记录对象摘要');
+      const ev1 = await rawStore('events', { caseId: 'case-ev', items: [{ documentId: 'doc1', revision: 1 }] }, tx);
+      assert.equal(ev1.items[0].events, 1, 'registered 事件在册');
+      assert.ok(/^[0-9a-f]{64}$/.test(ev1.items[0].head ?? ''), '事件链 head 摘要可复验');
+      await rawStore('write', { caseId: 'case-ev', documentId: 'doc1', revision: 2, source_kind: 'original', filename: 'doc1.txt', content: Buffer.from('第二条 修订内容。').toString('base64') }, tx);
+      const ev2 = await rawStore('events', { caseId: 'case-ev', items: [{ documentId: 'doc1', revision: 2 }] }, tx);
+      assert.notEqual(ev2.items[0].head, ev1.items[0].head, '源 revision 变化 → head 变化（旧回执可判 stale）');
+      evDb.close();
+      // ⑤ 检索取回执：三分区 + gaps 恒有未接法源 + legal_authority=false
+      const search1 = await api('/search', { query: 'ALPHA850', limit: 8, hop: 0 });
+      assert.equal(search1.state, 'ready');
+      const receipt = search1.receipt;
+      assert.ok(receipt, '/search 附真实回执');
+      assert.equal(receipt.schema, 'juscite.query-receipt/v1');
+      assert.ok(receipt.query_plan.query === 'ALPHA850' && receipt.query_plan.limit === 8 && receipt.query_plan.hop === 0, 'query_plan=实际计算的计划');
+      assert.equal(receipt.query_plan_sha256, sha256(Buffer.from(canonicalJson(receipt.query_plan))), 'query_plan_sha256=canonical_json 后 sha256');
+      assert.equal(receipt.legal_authority, false, 'legal_authority=false 不借 official 标签');
+      assert.equal(receipt.origin, 'wiki_distilled', 'wiki 提炼分区标注');
+      assert.ok(receipt.gaps.includes('legal_source_partition_not_connected'), 'gaps 标注未接法源分区');
+      assert.ok(receipt.audit_head.kind === 'wiki_raw_ls' && /^[0-9a-f]{64}$/.test(receipt.audit_head.digest), 'audit_head=真实源清单头（非伪造时间戳摘要）');
+      assert.ok((receipt.source_bindings ?? []).some(b => b.path && b.origin === 'wiki_distilled'), 'source_bindings 逐源在册');
+      // 同参重放 → 复验有效
+      const replay = await api('/search', { query: 'ALPHA850', limit: 8, hop: 0, receipt });
+      assert.equal(replay.receipt_verification.valid, true, '同源同计划回执可复验');
+      assert.equal(replay.receipt_verification.stale, false);
+      // 改查询后重放旧回执 → stale
+      const replayAfterQueryChange = await api('/search', { query: '不存在的查询词组', limit: 8, hop: 0, receipt });
+      assert.equal(replayAfterQueryChange.receipt_verification.stale, true, '改查询后旧回执显示 stale');
+      assert.ok(replayAfterQueryChange.receipt_verification.reasons.includes('query_plan_changed'));
+      // 源 revision 变化（再上传新源）后重放旧回执 → stale
+      await api('/upload', { files: [{ filename: '合成来源二.txt', content: '新资料内容 OTHER900。'.repeat(50), encoding: 'utf8' }] });
+      for (let i = 0; i < 80; i++) {
+        const st = (await api('/status', {})).wiki;
+        if ((st?.page_count ?? 0) >= 2 || st?.status === 'failed') break;
+        await delay(100);
+      }
+      const replayAfterSourceChange = await api('/search', { query: 'ALPHA850', limit: 8, hop: 0, receipt });
+      assert.equal(replayAfterSourceChange.receipt_verification.stale, true, '源 revision 变化后旧回执显示 stale');
+      assert.ok(replayAfterSourceChange.receipt_verification.reasons.includes('source_revision_changed'));
+      // 零命中：gaps 区分（零命中条目在列，未接法源恒在）
+      const emptySearch = await api('/search', { query: 'ZEROHIT 无此词', limit: 8, hop: 0 });
+      assert.equal(emptySearch.state, 'ready_no_hits');
+      assert.ok(emptySearch.receipt.gaps.includes('search_no_hits'), '零命中单独入 gaps');
+      assert.ok(emptySearch.receipt.gaps.includes('legal_source_partition_not_connected'), '未接法源与零命中同时区分');
+      // 工具面回执（knowledge_search 默认 wiki scope）
+      const toolResult = await tool('knowledge_search', { query: 'ALPHA850', limit: 8, hop: 0 });
+      assert.equal(toolResult.state, 'ready');
+      assert.ok(toolResult.receipt?.query_plan_sha256, 'knowledge_search 结果附 receipt');
+      console.log('RECEIPT: three partitions, replay valid, stale on query/source change, gaps distinction, tool-face receipt PASS');
+      // ⑤″ 原件/Agent 派生分区 + 源历史事件链头直测（buildQueryReceipt/verifyQueryReceipt）
+      const fakeKs = { call: async (path) => { assert.equal(path, '/raw/chunk/events'); return { items: [
+        { documentId: 'doc-a', revision: 1, events: 1, head: 'a'.repeat(64) },
+        { documentId: 'doc-b', revision: 2, events: 1, head: 'b'.repeat(64) },
+      ] }; } };
+      const rawPlan = { query: 'Q', wiki_id: 'w1', scope: 'raw', caseId: 'c1' };
+      const rawReceipt = await buildQueryReceipt(fakeKs, { plan: rawPlan, hits: [
+        { source_id: 'doc-a', source_revision: 1, quote: '原件句', source_kind: 'original' },
+        { source_id: 'doc-b', source_revision: 2, quote: '派生句', source_kind: 'deliverable' },
+      ], scope: 'raw', caseId: 'c1', wikiId: 'w1' });
+      assert.equal(rawReceipt.origin, 'mixed', '用户原件与 Agent 派生分别标 origin');
+      assert.equal(rawReceipt.source_bindings.find(b => b.sourceId === 'doc-a').origin, 'user_original');
+      assert.equal(rawReceipt.source_bindings.find(b => b.sourceId === 'doc-b').origin, 'agent_derived');
+      assert.equal(rawReceipt.legal_authority, false, '原件/派生回执 legal_authority=false');
+      assert.equal(rawReceipt.audit_head.kind, 'ks_raw_source_events', 'audit_head 绑定 KS 源历史事件（非时间戳摘要）');
+      assert.match(rawReceipt.audit_head.digest, /^[0-9a-f]{64}$/);
+      assert.equal(rawReceipt.audit_head.events, 2, '事件数=2');
+      const rawOk = await verifyQueryReceipt(fakeKs, rawReceipt, { plan: rawPlan });
+      assert.equal(rawOk.valid, true, '原件回执同源同计划可复验');
+      const changedKs = { call: async () => ({ items: [
+        { documentId: 'doc-a', revision: 1, events: 1, head: 'c'.repeat(64) },
+        { documentId: 'doc-b', revision: 2, events: 1, head: 'b'.repeat(64) },
+      ] }) };
+      const rawStale = await verifyQueryReceipt(changedKs, rawReceipt, { plan: rawPlan });
+      assert.equal(rawStale.stale, true, '事件头变化后旧回执 stale');
+      assert.ok(rawStale.reasons.includes('source_events_changed'));
+
+      // ⑥ K0058 真实下载器 + 合成回环：断流保留可续、换候选隔离、旧镜像可查、无第二 SQLite
+      const lawDir = mkdtempSync(join(work, 'law-'));
+      const oldMirror = join(lawDir, 'old-mirror');
+      mkdirSync(oldMirror, { recursive: true });
+      writeFileSync(join(oldMirror, 'legal_documents.csv'), 'WJBS,DE_01001,BT\nOLD-1,OLD-1,旧版正文');
+      writeFileSync(join(oldMirror, 'legal_contents.csv'), 'DE_01001,DE_02001\nOLD-1,旧条');
+      writeFileSync(join(oldMirror, 'legal_relations.csv'), 'DE_03001,DE_03002');
+      writeFileSync(join(oldMirror, 'legal_sources.csv'), 'SOURCE_ID,SOURCE_NAME\ns1,旧源');
+      writeFileSync(join(oldMirror, 'SHA256SUMS'), Array.from({ length: 5 }, (_, i) => 'hash' + i + '  f' + i).join('\n'));
+      // 新候选（合成 lccc 发布件：docs/contents 打 zip，其余平文件）
+      const csvDocsNew = 'WJBS,DE_01001,BT\nNEW-1,NEW-1,新版正文\nNEW-2,NEW-2,第二条正文';
+      const csvContentsNew = 'DE_01001,DE_02001\nNEW-1,新条一\nNEW-2,新条二';
+      const csvRelations = 'DE_03001,DE_03002';
+      const csvSources = 'SOURCE_ID,SOURCE_NAME\ns1,合成来源';
+      const zipMember = (name, bytes) => {
+        const deflated = deflateRawSync(bytes);
+        const nameBytes = Buffer.from(name, 'utf8');
+        const header = Buffer.alloc(30);
+        header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4); header.writeUInt16LE(0, 6);
+        header.writeUInt16LE(8, 8); header.writeUInt32LE(0, 10); header.writeUInt32LE(0, 14);
+        header.writeUInt32LE(deflated.length, 18); header.writeUInt32LE(bytes.length, 22);
+        header.writeUInt16LE(nameBytes.length, 26); header.writeUInt16LE(0, 28);
+        return Buffer.concat([header, nameBytes, deflated]);
+      };
+      const zipDocs = zipMember('legal_documents.csv', Buffer.from(csvDocsNew, 'utf8'));
+      const zipContents = zipMember('legal_contents.csv', Buffer.from(csvContentsNew, 'utf8'));
+      const csvBytes = { 'legal_documents.csv': Buffer.from(csvDocsNew, 'utf8'), 'legal_contents.csv': Buffer.from(csvContentsNew, 'utf8'), 'legal_relations.csv': Buffer.from(csvRelations, 'utf8'), 'legal_sources.csv': Buffer.from(csvSources, 'utf8') };
+      const shaSums = Object.entries(csvBytes).map(([name, bytes]) => sha256(bytes) + '  ' + name).join('\n') + '\n';
+      const treeSha = 'a'.repeat(64), commitSha = 'b'.repeat(64);
+      const assets = {
+        'legal_documents.csv.zip': zipDocs,
+        'legal_contents.csv.zip': zipContents,
+        'legal_relations.csv': Buffer.from(csvRelations, 'utf8'),
+        'legal_sources.csv': Buffer.from(csvSources, 'utf8'),
+        'SHA256SUMS': Buffer.from(shaSums, 'utf8'),
+      };
+      const filesManifest = Object.entries(assets).map(([name, bytes]) => ({
+        asset_name: name, asset_sha256: sha256(bytes), asset_size: bytes.length,
+        ...(name.endsWith('.zip') ? { raw_sha256: sha256(csvBytes[name.replace('.zip', '')]), raw_size: csvBytes[name.replace('.zip', '')].length, compression: 'deflate' } : {}),
+        ...(name === 'legal_documents.csv.zip' ? { row_count: 2 } : {}),
+      }));
+      const manifestBody = Buffer.from(JSON.stringify({ dataset: { tree_sha256: treeSha, source_sha256sums_sha256: sha256(Buffer.from(shaSums, 'utf8')) }, release: { commit_sha: commitSha }, files: filesManifest }, null, 2), 'utf8');
+      const releaseSums = [sha256(manifestBody) + '  dataset-manifest.json', sha256(Buffer.from(shaSums, 'utf8')) + '  SHA256SUMS',
+        ...Object.entries(assets).map(([name, bytes]) => sha256(bytes) + '  ' + name)].join('\n') + '\n';
+      let interruptMode = false;
+      const rangeSeen = [];
+      const lawHttp = createServer((req, res) => {
+        const path = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1));
+        if (path === 'release-SHA256SUMS') { res.setHeader('content-type', 'text/plain'); return res.end(releaseSums); }
+        if (path === 'dataset-manifest.json') { res.setHeader('content-type', 'application/json'); return res.end(manifestBody); }
+        const bytes = assets[path];
+        if (!bytes) { res.statusCode = 404; return res.end('no asset'); }
+        const range = req.headers.range;
+        if (range) rangeSeen.push(path + ':' + range);
+        const match = /^bytes=(\d+)-/.exec(range ?? '') ?? null;
+        const start = match ? Number(match[1]) : 0;
+        const slice = bytes.subarray(start);
+        // 断流模式：docs zip 首次（无 Range）发送 1/3 后毁 socket（模拟断流）
+        if (interruptMode && path === 'legal_documents.csv.zip' && rangeSeen.length === 0) {
+          const third = Math.max(1, Math.floor(slice.length / 3));
+          res.setHeader('content-type', 'application/zip');
+          res.setHeader('content-length', String(slice.length));
+          res.write(slice.subarray(0, third), () => setTimeout(() => res.socket?.destroy(), 20));
+          return;
+        }
+        if (range) { res.statusCode = 206; res.setHeader('content-range', 'bytes ' + start + '-' + (bytes.length - 1) + '/' + bytes.length); }
+        res.setHeader('content-type', 'application/octet-stream');
+        res.setHeader('content-length', String(slice.length));
+        res.end(slice);
+      });
+      await new Promise(resolve => lawHttp.listen(0, '127.0.0.1', resolve));
+      const lawPort = lawHttp.address().port;
+      const router = new Router();
+      const lawModule = mountLawLibraryModule(router, { dbPath: join(lawDir, 'laws.db'), mirrorRoot: oldMirror, lcccReleaseBase: 'http://127.0.0.1:' + lawPort });
+      const callRoute = async (method, path) => {
+        const route = router.resolve(method, '/v1/juscite.law.library/' + path);
+        assert.ok(route && route !== 'method_mismatch' && route.handler, 'law 路由在册 ' + method + ' ' + path);
+        return route.handler({}, { params: route.params, query: new URLSearchParams() });
+      };
+      const snapBefore = await callRoute('GET', 'mirror');
+      assert.equal(snapBefore.complete, true, '旧镜像装新前完整可查');
+      await callRoute('GET', 'update');
+      const check = await callRoute('POST', 'update/check');
+      assert.equal(check.phase, 'available', 'check 锚定候选（合成 release 哈希链两层过）');
+      // 断流：staged 保留 + meta + 部分字节；旧镜像不动
+      interruptMode = true;
+      const failedInstall = await callRoute('POST', 'update/install');
+      assert.equal(failedInstall.phase, 'error');
+      assert.match(failedInstall.error, /断点续传/, '异常路径保留未完成下载（K0058 改口）');
+      const stagedDir = readdirSync(lawDir).find(name => name.startsWith('law-mirror.staged-'));
+      assert.ok(stagedDir, 'staged 候选目录保留');
+      const stagedDocs = join(lawDir, stagedDir, 'legal_documents.csv.zip');
+      assert.ok(existsSync(stagedDocs) && statSync(stagedDocs).size > 0 && statSync(stagedDocs).size < zipDocs.length, '部分字节保留');
+      assert.ok(existsSync(stagedDocs + '.meta.json'), '元数据匹配的未完成下载保留（.meta.json 在场）');
+      const snapDuringFailure = await callRoute('GET', 'mirror');
+      assert.equal(snapDuringFailure.complete, true, '换候选隔离：断流失败后旧镜像仍完整可查');
+      assert.equal(snapDuringFailure.root, oldMirror, 'mirrorRoot 未切换');
+      // 恢复：update/check 重锚（状态机 phase=error 后 install 幂等不动作）→
+      // 全量 serve → Range 续传 → 装完自动切镜像
+      interruptMode = false;
+      assert.equal((await callRoute('POST', 'update/check')).phase, 'available', '失败后 re-check 重锚候选');
+      const installed = await callRoute('POST', 'update/install');
+      assert.equal(installed.phase, 'current', JSON.stringify(installed));
+      assert.ok(rangeSeen.some(entry => entry.startsWith('legal_documents.csv.zip:bytes=')), '断点续传走 Range（未从头重下）');
+      assert.equal(installed.dataVersion, treeSha, '新候选 tree_sha256 落库');
+      assert.ok(installed.mirror?.root && installed.mirror.root !== oldMirror, '指纹过闸才切镜像');
+      const newMirrorFiles = readdirSync(installed.mirror.root);
+      for (const name of ['legal_documents.csv', 'legal_contents.csv', 'legal_relations.csv', 'legal_sources.csv', 'SHA256SUMS', '.lccc-install.json', 'dataset-manifest.json'])
+        assert.ok(newMirrorFiles.includes(name), 'law-mirror 布局 ' + name);
+      assert.ok(!newMirrorFiles.some(name => name.endsWith('.db')), '无第二 SQLite 镜像（CSV 镜像无库文件）');
+      assert.equal(readFileSync(join(installed.mirror.root, 'legal_documents.csv'), 'utf8'), csvDocsNew, '解压核对后的新 CSV 在位');
+      assert.equal((await callRoute('GET', 'mirror')).complete, true, '装后镜像快照可查');
+      lawHttp.close();
+      lawModule.anchors.close(); // 释放 laws.db 句柄（work 目录随后整体清除）
+
+      // ---- ⑦ 客户端真实 bundle 展示核对（构建产物经 jsdom + rig 装载，非 node --check）----
+      const catalogRoute = await api('/legal-snapshot/catalog', {});
+      assert.equal(catalogRoute.items.length, 18, 'catalog 路由逐项状态（' + JSON.stringify(catalogRoute).slice(0, 120) + '）');
+      assert.equal(catalogRoute.items.find(i => i.kind === 'template').check, 'self_authored', '模板 self_authored');
+      const catalogMismatchRoute = await rig.request('/legal-snapshot/import', { sourceId: 'case-ai-image-copyright', snapshotPath: toolSnapPath });
+      assert.equal(catalogMismatchRoute.status, 409, '目录项快照失配路由 409 拒绝');
+      const { createRequire } = await import('node:module');
+      const { JSDOM } = createRequire(import.meta.url)('jsdom');
+      const shell = join(rig.repo, 'shell-source');
+      const esbuild = createRequire(join(shell, 'package.json'))('esbuild');
+      const dom = new JSDOM('<main></main>', { url: rig.base, runScripts: 'outside-only', pretendToBeVisual: true });
+      const win = dom.window, doc = win.document;
+      const uiSlots = new Map();
+      win.eval(esbuild.buildSync({ stdin: { resolveDir: shell, contents: "window.modules={react:require('react'),'react/jsx-runtime':require('react/jsx-runtime'),'react-dom':require('react-dom'),'qrcode.react':require('qrcode.react')};window.root=require('react-dom/client').createRoot(document.querySelector('main'))" }, write: false, bundle: true, platform: 'browser', define: { 'process.env.NODE_ENV': '"production"' } }).outputFiles[0].text);
+      win.dsGui = { runtimeRequest: async (path, method, body) => {
+        const res = await fetch(rig.base + path, { method, ...(body === undefined ? {} : { body, headers: { 'content-type': 'application/json' } }) });
+        return { ok: res.ok, status: res.status, body: await res.text() };
+      } };
+      win.__ModuleLoader__ = { load({ factory }) { factory(id => win.modules[id]).apply({ effect: fn => fn(), slots: { register: (meta, render) => uiSlots.set(meta.key, render) } }); } };
+      win.eval(readFileSync(join(rig.repo, 'plugins/dsh-engine/knowledge/client/knowledge-client.js'), 'utf8'));
+      win.root.render(uiSlots.get('juscite-knowledge')({}));
+      const until = async (fn, what) => {
+        for (let n = 0; n < 200; n++) { if (fn()) return; await delay(25); }
+        throw Error('UI timeout ' + (what ?? '') + ': ' + doc.body.textContent.slice(0, 300));
+      };
+      // 资产页（A0202）：目录条目与未核状态展示（React 18 createRoot 渲染异步，等挂载）
+      await until(() => doc.querySelector('[data-kb-snapshot-panel]'));
+      const snapPanel = doc.querySelector('[data-kb-snapshot-panel]');
+      assert.ok(snapPanel, '资产页面板在 DOM');
+      snapPanel.querySelector('summary').click();
+      await until(() => doc.querySelectorAll('[data-kb-catalog-item]').length === 18);
+      await until(() => snapPanel.textContent.includes('自写·可用'), '目录核验状态未达（state 未加载）');
+      assert.match(snapPanel.textContent, /目录 juscite-ai-law-catalog-20261214/, 'bundle 内联事实索引展示');
+      assert.match(snapPanel.textContent, /未核·不可引用/, '缺省未核状态具体显示');
+      assert.match(snapPanel.textContent, /自写·可用/, '自写模板状态显示');
+      assert.ok([...snapPanel.querySelectorAll('[data-kb-catalog-item]')].some(el => el.textContent.includes('https://www.ncac.gov.cn')), '来源 URL 保留展示');
+      assert.match(snapPanel.textContent, /摘要类别 公开裁判摘要/, '摘要类别展示');
+      // 监管面板（A0326）：覆盖面渲染（当前无配置 → 空态缺口不冒充全覆盖）
+      const watchPanel = doc.querySelector('[data-kb-watch-panel]');
+      assert.ok(watchPanel, '监管面板在 DOM');
+      watchPanel.querySelector('summary').click();
+      await until(() => watchPanel.textContent.includes('运行'));
+      assert.match(watchPanel.textContent, /无自动调度/, '无调度器口径展示');
+      // 检索回执展示（A0193）：receipt 分区 + 同参复验按钮
+      const input = doc.querySelector('[data-kb-search-input]');
+      Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set.call(input, 'ALPHA850');
+      input.dispatchEvent(new win.Event('input', { bubbles: true }));
+      await until(() => doc.querySelector('[data-kb-search-btn]') && !doc.querySelector('[data-kb-search-btn]').disabled);
+      doc.querySelector('[data-kb-search-btn]').click();
+      await until(() => doc.querySelector('[data-kb-receipt]'));
+      const receiptEl = doc.querySelector('[data-kb-receipt]');
+      assert.match(receiptEl.textContent, /检索回执/, '回执摘要在 UI');
+      assert.match(receiptEl.textContent, /未接已核法源分区/, 'gaps 未接法源在 UI 明示');
+      assert.match(receiptEl.textContent, /legal_authority=false/, '非权威标注在 UI');
+      receiptEl.querySelector('summary').click();
+      await until(() => doc.querySelector('[data-kb-receipt-replay]'));
+      doc.querySelector('[data-kb-receipt-replay]').click();
+      await until(() => doc.querySelector('[data-kb-receipt-verification]'));
+      assert.match(doc.querySelector('[data-kb-receipt-verification]').textContent, /回执复验有效/, '同参复验有效在 UI');
+      console.log('UI: real client bundle shows catalog items, watch panel, receipt partitions and replay-verify PASS');
+      // 真实宿主禁用/再启用：dispose 旧宿主 → 同数据目录重新挂载 knowledge（工具/路由恢复、核验状态落盘保留）
+      await rig.reopen();
+      const remounted = await rig.host.mountPackage(join(rig.repo, 'plugins/dsh-engine/knowledge'), { config: { ragEnabled: true, llm: { baseUrl: rig.base + '/v1', model: 'synthetic', apiKey: 'fake' } } });
+      assert.equal(remounted[0].status, 'started', '真实宿主禁用后再启用 knowledge started');
+      const remountedTools = rig.host.moduleHost().toolsOf('juscite.bridge.juscite-knowledge').map(t => t.name);
+      assert.ok(remountedTools.includes('legal_snapshot_import') && remountedTools.includes('regulatory_watch_run'), '再启用后新工具在册');
+      const recatalog = await api('/legal-snapshot/catalog', {});
+      assert.equal(recatalog.items.length, 18, '再启用后目录路由在册');
+      assert.equal(recatalog.items.find(i => i.id === 'case-ai-image-copyright').check, 'mismatch', '再启用后核验状态落盘保留');
+      console.log('HOST: disable/re-enable knowledge real host mount restores tools/routes and persisted catalog state PASS');
+      console.log('K0058: interrupt keeps resumable staged, resume via Range, candidate isolation, old mirror queryable, no second SQLite PASS');
+    } finally {
+      Socket.prototype.connect = connect;
+      globalThis.fetch = nativeFetch;
+      if (oldKsNode === undefined) delete process.env.JUSCITE_KS_NODE; else process.env.JUSCITE_KS_NODE = oldKsNode;
+      if (rig) await rig.close();
+    }
+  } finally {
+    // Windows 下 node:sqlite WAL 副文件在 close 后可能有短暂句柄残留——重试清
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try { rmSync(work, { force: true, recursive: true }); break; }
+      catch { if (attempt === 5) console.log('W50 清理残留（非阻塞）：' + work); else await delay(150); }
+    }
+  }
+  console.log('P05-W50 断言通过');
+});

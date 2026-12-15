@@ -22563,7 +22563,7 @@ function createCorpusVoteRoutes(deps) {
 		name TEXT NOT NULL,note TEXT NOT NULL,created_at INTEGER NOT NULL);
 		CREATE TABLE IF NOT EXISTS wiki_group_member(group_id TEXT NOT NULL,wiki_id TEXT NOT NULL,
 		PRIMARY KEY(group_id,wiki_id));`);
-	for (const action of ["write","retry","search","status"]) app.post("/raw/chunk/"+action,async c=>{
+	for (const action of ["write","retry","search","status","events"]) app.post("/raw/chunk/"+action,async c=>{
 		const service=extractServiceId(c.req.header("x-tdai-service-id"))
 		const body=await c.req.json()
 		if(!service||!isValidIdSegment(body.wiki_id))return c.json(wrapError(400,"wiki_id required"),400)

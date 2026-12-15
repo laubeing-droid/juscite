@@ -1725,13 +1725,17 @@ export function createLawLibraryModule(deps: {
    * 核对（SHA256SUMS 逐条 + zip 成员 raw_sha256）→ staged 全量核对后原子换
    * 目录（.bak 回滚）→ #95 指纹验证过才切镜像（mirrorRoot → law-mirror；
    * 失败保旧镜像：恢复 .bak/清除未验证树，mirrorRoot 不动）。落盘布局 =
-   * lccc 镜像布局（4 CSV+SHA256SUMS+清单+标记）。 */
+   * lccc 镜像布局（4 CSV+SHA256SUMS+清单+标记）。
+   * P05-W50（K0058 主审改口）：异常路径不再无条件清 staged——可重试的下载中
+   * 断保留元数据匹配的未完成下载（.meta.json 在场 → 重试按 Range 断点续传）；
+   * 验签/摘要/解压等不可复用失败仍整树清除，坏数据不复用。 */
   async function installUpdateLccc(plan: LcccPlan): Promise<LawUpdateState> {
     requireOutbound();
     setUpdateState({ phase: 'installing', error: undefined });
     mkdirSync(lcccMirrorDir, { recursive: true });
     const staged = `${lcccMirrorDir}.staged-${process.pid}`;
     const backup = `${lcccMirrorDir}.bak`;
+    let keepStagedForResume = false;
     try {
       const disk = statfsSync(lcccMirrorDir);
       const freeBytes = Number(disk.bavail) * Number(disk.bsize);
@@ -1746,16 +1750,24 @@ export function createLawLibraryModule(deps: {
         const target = join(staged, asset.name);
         mkdirSync(dirname(target), { recursive: true });
         // 复用既有断点续传骨架（Range+hashMeter+字节/SHA256 双校验；结构子集注入）
-        await downloadPackageWithResume({
-          schemaVersion: 1,
-          dataVersion: plan.treeSha256,
-          documentCount: plan.documentCount,
-          packageBytes: asset.bytes,
-          packageUrl: asset.url,
-          packageSha256: asset.sha256,
-          databaseBytes: 0,
-          databaseSha256: asset.sha256,
-        } as SignedLegalManifest, target, `${target}.meta.json`);
+        try {
+          await downloadPackageWithResume({
+            schemaVersion: 1,
+            dataVersion: plan.treeSha256,
+            documentCount: plan.documentCount,
+            packageBytes: asset.bytes,
+            packageUrl: asset.url,
+            packageSha256: asset.sha256,
+            databaseBytes: 0,
+            databaseSha256: asset.sha256,
+          } as SignedLegalManifest, target, `${target}.meta.json`);
+        } catch (error) {
+          // 可重试的下载中断（超时/5xx/限流/断流）→ staged 连同 .meta.json 保
+          // 留，重试续传；不可重试（大小/哈希不符）→ downloadPackage 已自清
+          // 该资产面，staged 仍清（不残留半截候选）。
+          if ((error as FetchError).retryable !== false) keepStagedForResume = true;
+          throw error;
+        }
         downloaded += asset.bytes;
       }
       setUpdateState({ phase: 'installing', updateBytes: plan.totalBytes, updateDownloadedBytes: plan.totalBytes });
@@ -1838,8 +1850,11 @@ export function createLawLibraryModule(deps: {
         mirror: { root: lcccMirrorDir, fingerprint, documentCount: plan.documentCount, switchedAt: new Date().toISOString() },
       });
     } catch (error) {
-      rmSync(staged, { force: true, recursive: true });
-      return setUpdateState({ phase: 'error', error: error instanceof Error ? error.message : String(error) });
+      // K0058 改口：可重试下载中断保留 staged（.meta.json 匹配的未完成下载
+      // 断点续传）；验签/摘要/解压失败等不可复用场景整树清除，坏数据不复用。
+      if (!keepStagedForResume) rmSync(staged, { force: true, recursive: true });
+      const suffix = keepStagedForResume ? '（已下载部分将保留，重试时断点续传）' : '';
+      return setUpdateState({ phase: 'error', error: (error instanceof Error ? error.message : String(error)) + suffix });
     }
   }
 
@@ -1890,6 +1905,7 @@ export function createLawLibraryModule(deps: {
     }
     if (resumeOffset === 0) {
       rmSync(target, { force: true });
+      rmSync(metaPath, { force: true }); // 元数据不匹配/缺件：旧元数据不复用（否则 wx 写入撞 EEXIST）
       writeFileSync(metaPath, JSON.stringify({ packageSha256: pkg.packageSha256, packageBytes: pkg.packageBytes, packageUrl: pkg.packageUrl }) + '\n', {
         flag: 'wx',
       });

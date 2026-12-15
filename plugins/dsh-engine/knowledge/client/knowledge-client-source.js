@@ -65,6 +65,7 @@ export function verifyQuote(value, quote, candidate = false) {
 import ResearchPanel from './research-panel.tsx';
     import SourceManager from './source-manager.tsx';
     import Questions from './qa-panel.js';
+    import catalogJson from '../assets/ai-law-catalog.json';
     var React = require('react');
 
     var h = React.createElement;
@@ -576,6 +577,111 @@ import ResearchPanel from './research-panel.tsx';
           h('p',null,receipt.current_source_stale?'当前来源已变化':'以复验时的来源为准'),
           h('code',null,receipt.outcomeDigest),button('复验回执',async()=>show(await api('/receipts/verify',{id:receipt.id})))),
         error&&h('p',{role:'alert'},error))
+    }
+
+    /**
+     * P05-W50 追加（A0202）：来源绑定案例集资产页——clientBundle 直接内联
+     * 自编事实索引 JSON（无仅为 JSON 转发的 API；核验状态走 /legal-snapshot/
+     * catalog + import）。打开保留来源 URL/采集日期/类型；快照字节失配/缺件
+     * 项标不可引用并显示具体未核状态（隔离：失配只影响该项）。模板为自写
+     * 内容，不依赖外部快照。法条现行性不随本页断言（走 law-library）。
+     */
+    function SnapshotPanel({api}) {
+      const [state,setState]=useState(null)
+      const [paths,setPaths]=useState({})
+      const [busy,working]=useState(false)
+      const [error,report]=useState('')
+      const [outcome,showOutcome]=useState(null)
+      // 目录事实（版本/来源 URL/日期/类型/字节摘要）直接内联自随包 JSON；
+      // 逐项核验状态走 /legal-snapshot/catalog（数据目录状态文件），不重算。
+      const stateOf=id=>state?.items?.find(item=>item.source?.id===id||item.id===id)||{check:'unverified',display:'不可引用 · 快照未核（NOT_RUN）'}
+      const refresh=async()=>setState(await api('/legal-snapshot/catalog'))
+      useEffect(()=>{refresh().catch(e=>report(e.message))},[])
+      const run=(fn)=>async()=>{working(true);report('');try{showOutcome(await fn());await refresh()}catch(e){report(e.message)}finally{working(false)}}
+      const checkColor=check=>check==='verified'?'可引用':check==='self_authored'?'自写·可用':check==='disabled'?'已停用':check==='mismatch'?'失配·不可引用':check==='unverified'?'未核·不可引用':check
+      const items=[
+        ...catalogJson.cases.map(item=>({kind:'case',item,state:stateOf(item.source?.id)})),
+        ...catalogJson.laws.map(item=>({kind:'law',item,state:stateOf(item.source?.id)})),
+        ...catalogJson.templates.map(item=>({kind:'template',item,state:stateOf(item.id)})),
+      ]
+      return h('details',{'data-kb-snapshot-panel':'',style:{padding:8,overflowWrap:'anywhere'}},
+        h('summary',null,'来源绑定案例集（AI 法律工作台 · 事实索引）'),
+        h('p',null,'快照正文不随包分发（来源无许可）：由本机授权副本逐件导入并按字节摘要校验；缺件/失配项不可引用。法条现行性不随本页断言。'),
+        h('div',null,h('button',{type:'button',disabled:busy,onClick:run(async()=>refresh())},'刷新核验状态')),
+        h('div',null,
+          h('p',{style:{fontSize:11,color:C.muted}},'目录 '+catalogJson.version+' · 核对日 '+catalogJson.reviewed_at+' · 条目 '+items.length),
+          ...items.map(({kind,item,state:st})=>h('details',{key:item.id,'data-kb-catalog-item':item.id,style:{padding:'2px 0'}},
+            h('summary',null,(kind==='case'?'案例 ':kind==='law'?'法条卡 ':'模板 ')+item.title+' · '+checkColor(st.check)),
+            item.source?h('div',{style:{fontSize:11,color:C.muted}},
+              h('div',null,'来源 '+item.source.id+' · '+item.source.url),
+              h('div',null,'采集 '+item.source.retrieved_at+' · 类型 '+item.source.type+' · sha256 '+String(item.source.sha256).slice(0,16)+'…'),
+              item.summaryKind?h('div',null,'摘要类别 '+item.summaryKind):item.kind?h('div',null,'模板类型 '+item.kind):null,
+              h('div',{role:'status'},st.display),
+              h('div',{style:{display:'flex',gap:4,paddingTop:4}},
+                h('input',{'aria-label':'快照路径 '+item.source.id,placeholder:'本机授权快照路径',value:paths[item.source.id]||'',onChange:e=>setPaths({...paths,[item.source.id]:e.target.value}),style:{flex:1,minWidth:0}}),
+                h('button',{type:'button',disabled:busy||!paths[item.source.id],onClick:run(async()=>api('/legal-snapshot/import',{sourceId:item.source.id,snapshotPath:paths[item.source.id]}))},'导入校验'),
+                h('button',{type:'button',disabled:busy,onClick:run(async()=>api('/legal-snapshot/import',{sourceId:item.source.id,disable:st.check!=='disabled',reason:'人工停用'}))},st.check==='disabled'?'恢复':'停用'))):
+              h('div',{style:{fontSize:11,color:C.muted}},(st.display||'自写模板 · 可用（不依赖外部快照）')+' · 无来源绑定（自写模板）'),
+            item.boundary?h('div',{style:{fontSize:11,color:C.muted,paddingTop:2}},item.boundary):null)),
+          outcome?h('p',{role:'status','data-kb-snapshot-outcome':outcome.check||outcome.ok},outcome.ok?('校验通过：'+outcome.sourceId+' · '+outcome.articles+' 条'+(outcome.duplicates?.length?' · 重复条 '+outcome.duplicates.join('、'):'')+(outcome.unsupported?.length?' · 不支持 '+outcome.unsupported.map(u=>u.label).join('、'):'')):(outcome.display+'（'+(outcome.check||'')+'）')):null
+        ),
+        error?h('p',{role:'alert'},error):null)
+    }
+
+    /**
+     * P05-W50 追加（A0326）：法规 feed 增量人控面板——跑批/报告/覆盖缺口。
+     * 同日多 run 追加不覆盖；只成功源游标前移；ANPR 只进评论待办不标已生效
+     * 义务；二手未溯源不标生效并保一手/二手两个来源；覆盖缺口明示（不显示
+     * 全覆盖）；未探测源标 NOT_RUN。无自动调度。
+     */
+    function WatchPanel({api}) {
+      const [report,setReport]=useState(null)
+      const [coverage,setCoverage]=useState(null)
+      const [caseId,setCaseId]=useState('')
+      const [configText,setConfigText]=useState('')
+      const [busy,working]=useState(false)
+      const [error,reportError]=useState('')
+      const refresh=async()=>{
+        const [rep,cov]=await Promise.all([api('/regulatory-watch/report',{}),api('/regulatory-watch/coverage',{})])
+        setReport(rep);setCoverage(cov)
+      }
+      useEffect(()=>{refresh().catch(e=>reportError(e.message))},[])
+      const run=(fn)=>async()=>{working(true);reportError('');try{await fn();await refresh()}catch(e){reportError(e.message)}finally{working(false)}}
+      const statusText=status=>({ok:'成功',ok_no_new:'成功·无新增',empty:'空返回',failed:'失败',final_rule:'已生效规则',proposed_comment_window:'提案·评论期',pre_rule_comment_window:'预规则·评论待办（无已生效义务）',enforcement_action:'执法行动',guidance:'指引',notices:'通知',unverified_secondary:'二手未溯源·不标生效',unverified_manual:'人工提供·未核不标生效'})[status]||status
+      const statusStyle=status=>({color:status==='failed'?C.danger:status==='unverified_secondary'||status==='unverified_manual'?'var(--ds-warning, #b8860b)':C.muted})
+      return h('details',{'data-kb-watch-panel':'',style:{padding:8,overflowWrap:'anywhere'}},
+        h('summary',null,'法规增量（监管 watch · 人控跑批）'),
+        h('p',null,'配置/游标/报告存本机知识数据目录；原文入本案 source 库去重；每次运行都人工触发，无自动调度。'),
+        h('div',{style:{display:'flex',gap:4,flexWrap:'wrap'}},
+          h('input',{'aria-label':'监管跑批案件编号',placeholder:'案件编号（新条目原文入档）',value:caseId,onChange:e=>setCaseId(e.target.value),style:{flex:1,minWidth:120}}),
+          h('button',{type:'button','data-kb-watch-run':'',disabled:busy,onClick:run(async()=>api('/regulatory-watch/run',{manual:true,caseId:caseId.trim()||undefined}))},'立即跑批'),
+          h('button',{type:'button',disabled:busy,onClick:run(refresh)},'刷新')),
+        coverage?h('div',{'data-kb-watch-coverage':'',style:{fontSize:11,color:C.muted,paddingTop:4}},
+          '覆盖：已核源 '+(coverage.coverage.configured.filter(f=>f.checkedAt).length)+'/'+coverage.coverage.configured.length,
+          coverage.coverage.gaps.length?h('div',{style:{color:C.danger}},'缺口（不显示全覆盖）：'+coverage.coverage.gaps.map(g=>g.target+'（'+g.note+'）').join('；')):null,
+          coverage.coverage.untestedFeeds.length?h('div',null,'未探测源（NOT_RUN）：'+coverage.coverage.untestedFeeds.map(f=>f.id).join('、')):null):null,
+        report?h('div',{'data-kb-watch-report':'',style:{paddingTop:4}},
+          h('p',{style:{fontSize:11,color:C.muted}},'运行 '+(report.runs?.length??0)+' 次（同日追加不覆盖） · 条目 '+(report.items?.length??0)),
+          ...(report.runs??[]).slice(-3).reverse().map(runRow=>h('div',{key:runRow.runId,style:{fontSize:11}},
+            h('strong',null,runRow.startedAt),
+            ' ',runRow.results.map(r=>r.feedId+'='+statusText(r.status)+(r.newItems?('（新 '+r.newItems+'）'):'')).join(' · '),
+            runRow.coverage?.length?' · 缺口 '+runRow.coverage.length:null)),
+          ...(report.items??[]).slice().reverse().map(item=>h('details',{key:item.id,'data-kb-watch-item':item.type,style:{padding:'2px 0'}},
+            h('summary',{style:statusStyle(item.status)},item.title+' · '+statusText(item.status)),
+            h('div',{style:{fontSize:11,color:C.muted}},
+              '类型 '+item.type+' · 档 '+item.tier+(item.eventDate?' · 事件日 '+item.eventDate:'')+(item.publishedAt?' · 发布 '+item.publishedAt:''),
+              item.commentDeadline?h('div',null,'评论截止 '+item.commentDeadline+'（评论待办，非已生效合规义务）'):null,
+              item.primaryTrace?h('div',{style:{color:'#f8c43c'}},item.primaryTrace):null,
+              h('div',null,'来源（'+item.sources.length+'，一手/二手/人工分列）：'+item.sources.map(s=>(s.scope==='secondary'?'[二手]':s.scope==='manual'?'[人工]':'[一手]')+s.feedName).join('、')),
+              item.ingested===false?h('div',null,'原文入档：未入（'+(item.ingestReason||'未配置')+'）'):item.ingested?h('div',null,'原文已入本案 source 库'):null))))
+          :null,
+        h('details',{style:{paddingTop:4}},h('summary',null,'配置 watchlist 与源（JSON）'),
+          h('textarea',{'aria-label':'监管配置 JSON',rows:5,value:configText,onChange:e=>setConfigText(e.target.value),style:{width:'100%'},placeholder:'{"watchlist":[{"region":"US-federal","regulators":["federal-register"]}],"feeds":[{"id":"fr","url":"https://...","format":"json","sinceParam":"since","jurisdictions":["US-federal"],"scope":"primary"}]}'}),
+          h('button',{type:'button',disabled:busy||!configText.trim(),onClick:run(async()=>{
+            const parsed=JSON.parse(configText)
+            await api('/regulatory-watch/run',{configure:true,watchlist:parsed.watchlist,feeds:parsed.feeds})
+          })},'保存并真实探测（新源记 checkedAt）')),
+        error?h('p',{role:'alert'},error):null)
     }
 
     function KnowledgeApp({ navigationTarget, activeThreadId } = {}) {
@@ -1163,6 +1269,28 @@ import ResearchPanel from './research-panel.tsx';
       var resultRows = null;
       if (results) {
         var hits = results.results || [];
+        // P05-W50 追加：检索回执三件分区展示 + 同参复验（stale 标注）。
+        var receiptBlock = results.receipt ? h('details', { 'data-kb-receipt': '', style: { fontSize: 11, color: C.muted, padding: '2px 2px 4px' } },
+          h('summary', null, '检索回执 · ' + String(results.receipt.query_plan_sha256).slice(0, 12) + '… · 来源分区 ' + (results.receipt.origin === 'user_original' ? '用户原件' : 'wiki 提炼')),
+          h('div', null,
+            h('div', null, '计划：' + JSON.stringify(results.receipt.query_plan)),
+            h('div', null, '来源绑定 ' + (results.receipt.source_bindings?.length ?? 0) + ' 条 · 事件头 ' + results.receipt.audit_head?.kind + (results.receipt.audit_head?.digest ? '（' + String(results.receipt.audit_head.digest).slice(0, 12) + '…）' : '')),
+            h('div', null, '缺口：' + results.receipt.gaps.join('、') + (results.receipt.gaps.includes('legal_source_partition_not_connected') ? '（未接已核法源分区——检索结果不作法律效力认定）' : '')),
+            h('div', null, 'legal_authority=' + results.receipt.legal_authority + '（不借 official 标签）'),
+            h('button', {
+              type: 'button', 'data-kb-receipt-replay': '', disabled: busy,
+              onClick: function () {
+                var receipt = results.receipt;
+                setBusy(true);
+                api('/search', { query: receipt.query_plan.query, limit: receipt.query_plan.limit, hop: receipt.query_plan.hop, wiki_id: receipt.query_plan.wiki_id || undefined, receipt: receipt })
+                  .then(function (data) { setResults(data || { count: 0, results: [] }); })
+                  .catch(function (err) { setError(String(err && err.message ? err.message : err)); })
+                  .finally(function () { if (liveRef.current) setBusy(false); });
+              }
+            }, '同参复验本回执'),
+            results.receipt_verification ? h('div', { 'data-kb-receipt-verification': results.receipt_verification.stale ? 'stale' : String(results.receipt_verification.valid), role: 'status' },
+              results.receipt_verification.stale ? '回执已过期（' + results.receipt_verification.reasons.join('、') + '）' : results.receipt_verification.valid ? '回执复验有效：同源同计划，来源未变化' : '复验未通过：' + results.receipt_verification.reasons.join('、')) : null
+          )) : null;
         resultRows = h('div', { 'data-kb-search-results': '', 'data-kb-state':results.state, style: { paddingBottom: 8 } },
           hits.length>0&&h('div', { style: { fontSize: 11, color: C.muted, padding: '0 2px 4px' } }, '检索命中 ' + (results.count || hits.length) + ' 条'),
           hits.length === 0 ? h('div', { style: { fontSize: 11.5, color: C.muted, padding: '2px 2px 6px' } }, results.hint||'本次未返回结果，知识库状态未确认') : null,
@@ -1174,6 +1302,7 @@ import ResearchPanel from './research-panel.tsx';
               onClick: function () { openPage(String(s.path), String(s.title || s.path)); }
             });
           }),
+          receiptBlock,
           // P12-W19 追加：绑定当次搜索回执的反馈按钮（结果列表尾部）。
           renderFeedbackButtons(feedback, fbForm, setFbForm, submitFeedbackAction, toggleFeedbackForm)
         );
@@ -1226,6 +1355,8 @@ import ResearchPanel from './research-panel.tsx';
         advancedBlock,
         resultRows,
         h(CapsulePanel,{results}),
+        h(SnapshotPanel,{api}),
+        h(WatchPanel,{api}),
         pageRows,
         h(VoteBlock, { wikiId: wikiId }), // P14-W71 追加：库投票行（up/down/撤票/票态/合计 + 角标）。
         patrolBlock

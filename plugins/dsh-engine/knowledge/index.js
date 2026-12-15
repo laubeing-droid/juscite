@@ -51,6 +51,7 @@ import {createResearchService} from './research.mjs'
 import {createSourceManager} from './sources.js'
 import { createReceiptService } from './receipts.mjs';
 import { createImaResearch } from './ima-research.mjs';
+import { createRegulatoryWatch } from './regulatory-watch.js';
 import { knowledgeClientRoutes } from './client-api.mjs';
 
 /** Stable Cordis plugin name; matches the profile patch row id（juscite.bridge.juscite-knowledge）。 */
@@ -169,6 +170,20 @@ export async function apply(ctx, config) {
       return {...result,review:'unreviewed'}
     }
   }))
+  // P05-W50（A0326）：法规增量 watch——配置/游标/run 报告存同知识数据目录；
+  // 新条目原文入 KS 原 source 库去重（raw/chunk/write 同 (documentId,revision)
+  // 幂等回带旧态）；出站过既有 assertOutbound；无调度器（人控 manual 跑批）。
+  const ksConfig = normalizeKsConfig(config);
+  const watch = createRegulatoryWatch({
+    dataDir: ksConfig.dataDir,
+    assertOutbound: domain => ctx.connection.assertOutbound(domain),
+    ingestOriginal: async ({ caseId, documentId, filename, content }) => {
+      const wiki_id = await ks.ensureWiki();
+      const result = await ks.call('/raw/chunk/write', { caseId, wiki_id, documentId, revision: 1, source_kind: 'original', filename, content });
+      return { ok: true, quality: result?.quality ?? null };
+    },
+  });
+  ctx.effect(() => () => watch.close());
   for (const tool of knowledgeTools(ks, async(input,exec)=>{
     const hook=current(exec)
     if(!exec?.threadId)fail('source_thread_required',403)
@@ -178,12 +193,12 @@ export async function apply(ctx, config) {
     if(input.action==='search'&&result.items.length){
       const checked=await call('workspace/privacy/preflight',{texts:result.items.map(row=>row.quote)},hook)
       if(!checked.ok||checked.texts?.length!==result.items.length)fail('privacy_unavailable',503)
-      result.items=result.items.map(({source_id,source_revision,id,paragraph_offset,page_offset},i)=>({source_id,source_revision,id,paragraph_offset,page_offset,quote:checked.texts[i]}))
+      result.items=result.items.map(({source_id,source_revision,id,paragraph_offset,page_offset,source_kind},i)=>({source_id,source_revision,id,paragraph_offset,page_offset,source_kind,quote:checked.texts[i]}))
       result.review='unreviewed'
     }
     if(input.action==='status')result.items=result.items.map(({sourceId,revision,state,reason,quality})=>({sourceId,revision,state,reason,quality}))
     return result
-  })) ctx.tools.register(tool);
+  }, watch, current)) ctx.tools.register(tool);
   // 批6：壳 client bundle 出线面（client/knowledge-client.js 经 /v1/dsh/
   // client-bundles 装载后，其上传/检索/列表/原文跳转全走这六条 G2 路由——
   // ks-host.mjs 头注钉定「对外服务面走 G2 plugin-api 分派不直连端口」）。
@@ -191,7 +206,7 @@ export async function apply(ctx, config) {
   ctx.effect(()=>()=>receipts.close())
   const ima=createImaResearch({ctx,ks,materials})
   ctx.effect(()=>()=>ima.close())
-  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima)) {
+  for (const route of knowledgeClientRoutes(ks, materials, qa, receipts, sources, research, ima, watch)) {
     ctx.effect(() => ctx.connection.fetch.register(route));
   }
 }

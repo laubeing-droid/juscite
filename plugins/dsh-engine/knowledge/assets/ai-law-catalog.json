@@ -1,0 +1,304 @@
+{
+  "version": "juscite-ai-law-catalog-20261214",
+  "reviewed_at": "2026-12-14",
+  "note": "本目录由 Juscite P05-W50 独立编写：条目（7 例 + 5 法条卡 + 6 模板）与来源事实索引（URL、采集日期、类型、字节摘要）均为纯事实元数据与自有摘要边界，未复制来源仓库任何受限正文、脚本或模板。来源仓库（legal-reasoning）无许可文件＝未授予复制权，快照正文不随包分发；由本机授权副本经 legal_snapshot_import 逐件导入并按字节摘要严格校验，缺件与失配一律不可引用并具体显示未核状态。条目现行性/生效日期不随本目录断言（恒 status=unknown、effective=null），现行法源走 law-library 只读共享调用。",
+  "cases": [
+    {
+      "id": "case-ai-image-copyright",
+      "title": "AI 生成图片著作权纠纷案（北京互联网法院 2023 年受理）",
+      "caseNumber": "（2023）京0491民初11279号",
+      "court": "北京互联网法院",
+      "topic": "生成物著作权",
+      "summaryKind": "公开裁判摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：宜用于比较人类投入具体可证明的生成物场景；不能据此认定所有 AI 输出当然受著作权保护。",
+      "lawIds": ["copyright-law", "spc-ai-opinion"],
+      "source": {
+        "id": "snap-image",
+        "url": "https://www.bjrd.gov.cn/zyfb/zt/16j2crdh2024/bgjd/lygzbg/202401/t20240123_3543208.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "d3737e827365da57a839d6b202411fabdbcd5d8aa125d77a4cd0a2c9298ab09e",
+        "bytes": 17861,
+        "snapshot": "image.html"
+      },
+      "secondarySources": [
+        {
+          "id": "snap-review",
+          "url": "https://www.shszfy.gov.cn/detail.jhtml?id=2025051909080633860ec82bf948302e",
+          "retrieved_at": "2026-10-13",
+          "type": "html",
+          "sha256": "01eca0e074f10019db0e488a880eb1faaee5a3b059f3a271dfbf80fb5dfe8c0b",
+          "bytes": 93423,
+          "snapshot": "review.html"
+        }
+      ]
+    },
+    {
+      "id": "case-ai-face-copyright",
+      "title": "AI 换脸视频著作权纠纷案（上海 2024 年受理）",
+      "caseNumber": "（2024）沪0114民初1326号",
+      "court": "上海市嘉定区人民法院",
+      "topic": "视频二创侵权",
+      "summaryKind": "公开裁判摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：针对使用他人作品素材作 AI 换脸再创作的争议；不预设平台当然担责或当然免责。",
+      "lawIds": ["copyright-law", "civil-platform"],
+      "source": {
+        "id": "snap-ip",
+        "url": "https://www.court.gov.cn/zixun/xiangqing/462881.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "d081d8be63d8e305508c880faa72bc406aef090c411f4377c01a9fed341161d6",
+        "bytes": 37146,
+        "snapshot": "ip.html"
+      }
+    },
+    {
+      "id": "case-ai-voice-rights",
+      "title": "AI 合成声音人格权纠纷案（北京互联网法院 2023 年受理）",
+      "caseNumber": "（2023）京0491民初12142号",
+      "court": "北京互联网法院",
+      "topic": "声音人格权",
+      "summaryKind": "公开裁判摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：声音权益可识别性须逐案证明；录音制品授权不等于声音人格授权。",
+      "lawIds": ["civil-personality", "civil-platform"],
+      "source": {
+        "id": "snap-voice",
+        "url": "https://www.zsfy.gov.cn/article/view/cateid/7382/id/49267.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "97b9c7eba368977fca56bc93557406dbf843e18a73d480d9f365f0519ec0153b",
+        "bytes": 39062,
+        "snapshot": "voice.html"
+      },
+      "secondarySources": [
+        {
+          "id": "snap-personality",
+          "url": "https://www.court.gov.cn/zixun/xiangqing/467511.html",
+          "retrieved_at": "2026-10-13",
+          "type": "html",
+          "sha256": "fe0e47a2bf44fe183af2a8e41046ad8b05ccc4dee3fa50f127ac2db495ed22a6",
+          "bytes": 32233,
+          "snapshot": "personality.html"
+        }
+      ]
+    },
+    {
+      "id": "case-ai-portrait",
+      "title": "AI 换脸肖像权纠纷案（案号未披露）",
+      "caseNumber": "",
+      "court": "审理法院未披露",
+      "topic": "肖像与个人信息",
+      "summaryKind": "公开案例摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：案号空缺仍空缺，不冒充完整裁判库；人脸素材授权与可识别性待证。",
+      "lawIds": ["civil-personality"],
+      "source": {
+        "id": "snap-personality",
+        "url": "https://www.court.gov.cn/zixun/xiangqing/467511.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "fe0e47a2bf44fe183af2a8e41046ad8b05ccc4dee3fa50f127ac2db495ed22a6",
+        "bytes": 32233,
+        "snapshot": "personality.html"
+      }
+    },
+    {
+      "id": "case-generative-service-copyright",
+      "title": "生成式 AI 服务输出与知名形象著作权纠纷案（广州互联网法院 2024 年受理）",
+      "caseNumber": "（2024）粤0192民初113号",
+      "court": "广州互联网法院",
+      "topic": "平台与模型责任",
+      "summaryKind": "公开裁判摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：服务提供者注意义务须结合具体功能与措施认定，不据此得出平台当然担责。",
+      "lawIds": ["copyright-law", "civil-platform"],
+      "source": {
+        "id": "snap-review",
+        "url": "https://www.shszfy.gov.cn/detail.jhtml?id=2025051909080633860ec82bf948302e",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "01eca0e074f10019db0e488a880eb1faaee5a3b059f3a271dfbf80fb5dfe8c0b",
+        "bytes": 93423,
+        "snapshot": "review.html"
+      }
+    },
+    {
+      "id": "case-ai-companion",
+      "title": "AI 陪伴软件网络侵权责任纠纷案（案号未披露）",
+      "caseNumber": "",
+      "court": "审理法院未披露",
+      "topic": "人格化虚拟角色",
+      "summaryKind": "公开案例摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：人格权要素被用于虚拟角色创作的认定须逐项待证。",
+      "lawIds": ["civil-personality", "civil-platform"],
+      "source": {
+        "id": "snap-analysis",
+        "url": "https://enipc.court.gov.cn/zh-cn/news/view-6039.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "7ac042be1cec45ea0a378c7864013be7c142c53364fcdf49c261b16a6f3e804f",
+        "bytes": 106893,
+        "snapshot": "analysis.html"
+      }
+    },
+    {
+      "id": "case-ai-hallucination",
+      "title": "AI「幻觉」生成虚假信息网络侵权纠纷案（案号未披露）",
+      "caseNumber": "",
+      "court": "审理法院未披露",
+      "topic": "模型过错责任",
+      "summaryKind": "公开案例摘要（索引条目；正文以本机授权快照为准）",
+      "boundary": "适用边界（自写）：模型虚构内容致害的过错与因果关系须逐项待证；不能据检测分数直接认定侵权成立。",
+      "lawIds": ["civil-platform", "evidence-rules"],
+      "source": {
+        "id": "snap-analysis",
+        "url": "https://enipc.court.gov.cn/zh-cn/news/view-6039.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "7ac042be1cec45ea0a378c7864013be7c142c53364fcdf49c261b16a6f3e804f",
+        "bytes": 106893,
+        "snapshot": "analysis.html"
+      }
+    }
+  ],
+  "laws": [
+    {
+      "id": "copyright-law",
+      "title": "中华人民共和国著作权法",
+      "authority": "全国人大常委会",
+      "versionLabel": "2020 年修正文本（以本机授权快照为准）",
+      "effective": null,
+      "status": "unknown",
+      "note": "现行性不随本目录断言；引用现行有效条文走 law-library 只读共享调用。",
+      "source": {
+        "id": "snap-copyright",
+        "url": "https://www.ncac.gov.cn/xxfb/flfg/flfg_532/202103/t20210309_50530.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "e27fccf5c3a0f29439d7e165f09e4e3d148ac301c16f71d0210339c175cca4f3",
+        "bytes": 122716,
+        "snapshot": "copyright.html"
+      }
+    },
+    {
+      "id": "civil-personality",
+      "title": "中华人民共和国民法典（人格权编：肖像与声音权益）",
+      "authority": "全国人民代表大会",
+      "versionLabel": "现行文本（以本机授权快照为准）",
+      "effective": null,
+      "status": "unknown",
+      "note": "现行性不随本目录断言；快照为民法典 HTML 全文，条文切分经 legal_snapshot_import 逐条校验。",
+      "source": {
+        "id": "snap-civil",
+        "url": "https://fjca.miit.gov.cn/zwgk/zcwj/wjfb/art/2020/art_9f0ef44677164c5eb3a5585bf82a07cb.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "ea56579c4a150ccd45a846d795084a5149cf5f1d157b4694dfe4fab30c4ff205",
+        "bytes": 355024,
+        "snapshot": "civil.html"
+      }
+    },
+    {
+      "id": "civil-platform",
+      "title": "中华人民共和国民法典（侵权责任编：过错与网络侵权）",
+      "authority": "全国人民代表大会",
+      "versionLabel": "现行文本（以本机授权快照为准）",
+      "effective": null,
+      "status": "unknown",
+      "note": "与人格权编条目共享同一份民法典快照（字节摘要一致才可引用）。",
+      "source": {
+        "id": "snap-civil",
+        "url": "https://fjca.miit.gov.cn/zwgk/zcwj/wjfb/art/2020/art_9f0ef44677164c5eb3a5585bf82a07cb.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "ea56579c4a150ccd45a846d795084a5149cf5f1d157b4694dfe4fab30c4ff205",
+        "bytes": 355024,
+        "snapshot": "civil.html"
+      }
+    },
+    {
+      "id": "evidence-rules",
+      "title": "最高人民法院关于民事诉讼证据的若干规定",
+      "authority": "最高人民法院",
+      "versionLabel": "2019 年修正文本（以本机授权快照为准）",
+      "effective": null,
+      "status": "unknown",
+      "note": "电子证据真实性审查框架；现行性走 law-library。",
+      "source": {
+        "id": "snap-evidence",
+        "url": "https://www.court.gov.cn/fabu/xiangqing/212721.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "0888578b5664df81c9468a4f0994fee9fde468caac76e42f97dadab3fe4ac89e",
+        "bytes": 53391,
+        "snapshot": "evidence.html"
+      }
+    },
+    {
+      "id": "spc-ai-opinion",
+      "title": "最高人民法院关于依法审理涉人工智能纠纷案件的意见",
+      "authority": "最高人民法院",
+      "versionLabel": "以本机授权快照为准",
+      "effective": null,
+      "status": "unknown",
+      "note": "司法政策文件；现行性走 law-library。",
+      "source": {
+        "id": "snap-opinion",
+        "url": "https://www.court.gov.cn/zixun/xiangqing/511101.html",
+        "retrieved_at": "2026-10-13",
+        "type": "html",
+        "sha256": "b7577f510806ed76d06e8de2a60d3718d92f9fb29c01d2e1a091bac017d940ad",
+        "bytes": 43010,
+        "snapshot": "opinion.html"
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": "tpl-case-analysis",
+      "title": "AI 案例研读报告",
+      "kind": "判例分析",
+      "sections": ["公开事实与裁判要点（以授权快照原文为准）", "本案待证事实与证据清单", "法律依据与效力状态（unknown 时明确标注）", "类案相似点与差异", "可执行办理步骤"],
+      "caution": "自写模板：公开摘要只是索引；裁判要旨转述须以核验通过的快照原文为据，未核条目不入正文。",
+      "source": null
+    },
+    {
+      "id": "tpl-voice-likeness-evidence",
+      "title": "AI 仿声内容取证方案",
+      "kind": "取证方案",
+      "sections": ["待证问题一：授权（原声使用许可链条逐层取证）", "待证问题二：可识别性（声纹比对与受众感知证据分别列）", "检测工具输出（仅作线索保存，不作为侵权认定依据）", "保全与鉴真步骤", "待办与缺口清单"],
+      "caution": "自写模板：授权与可识别性是两个独立待证问题，分别取证分别列明；检测分数只是线索，不得在方案内预设侵权成立。",
+      "source": null
+    },
+    {
+      "id": "tpl-platform-notice",
+      "title": "平台侵权通知书",
+      "kind": "维权文书",
+      "sections": ["权利基础与权属证明清单", "被通知内容定位（链接/快照/时间）", "侵权初步证据与比对说明", "具体诉求（删除/断开/披露）", "承诺与联系方式"],
+      "caution": "自写模板：权属证明未齐备时如实标注缺项，不代拟虚假陈述。",
+      "source": null
+    },
+    {
+      "id": "tpl-preservation",
+      "title": "电子证据保全申请书",
+      "kind": "诉讼文书",
+      "sections": ["申请人及事项", "证据载体与存储位置", "保全必要性与紧迫性说明", "保全范围与技术方案", "附：哈希与时间戳记录"],
+      "caution": "自写模板：哈希记录须来自实际计算值，未算出时留空并列待办，不预填。",
+      "source": null
+    },
+    {
+      "id": "tpl-risk-analysis",
+      "title": "AI 侵权案件法律研判意见",
+      "kind": "法律意见",
+      "sections": ["事实与材料清单（区分当事人陈述/公开材料/检测输出）", "待证问题一：授权链（许可、转让、职务作品分层列）", "待证问题二：可识别性（指控制与受众感知分别列）", "检测分数的地位（线索与待核实事项，不构成侵权成立结论）", "结论与保留（unknown/status 未核逐项声明）"],
+      "caution": "自写模板：仿声/换脸类研判必须分别列授权与可识别性两个待证问题；检测分数不得自动得出侵权成立的结论。",
+      "source": null
+    },
+    {
+      "id": "tpl-evidence-list",
+      "title": "AI 内容案件证据目录",
+      "kind": "证据目录",
+      "sections": ["证据编号与名称", "来源与取得方式（公开快照须附校验状态）", "证明目的", "原件/复制件与核验状态", "未核/失配条目单独列明"],
+      "caution": "自写模板：快照失配或缺件的条目必须单独列明不可引用状态，不得混入可用证据。",
+      "source": null
+    }
+  ]
+}
