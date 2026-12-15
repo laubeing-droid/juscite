@@ -1073,6 +1073,7 @@
   "userInputSkip": "Skip",
   "userInputUnskip": "Unskip",
   "userInputSkipped": "Skipped",
+  "userInputNoteLabel": "Reference (display only, never auto-answered; discarded on cancel)",
   "userInputAddFiles": "Add files",
   "userInputUploading": "Uploading…",
   "userInputRemoveFile": "Remove file",

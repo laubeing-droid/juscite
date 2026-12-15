@@ -1442,6 +1442,63 @@ import { Recording } from './voice/audio.ts'
             checked.length>0&&!dirty&&button('仅更新勾选字段',()=>submit(false)))),
       feedback&&h('p',{role:'status'},'已写入 '+(feedback.applied.join('、')||'无')+' · 跳过 '+(feedback.skipped.map(f=>f.field+' '+f.reason).join('、')||'无')))
   }
+  /* ── P07-W02 / K0176：合同导入回填（真实 IntakePage；只对 workspace/intake-document.js 的
+   * 文档文字层 contract 识别返回做待确认草稿展示；逐项复核、默认仅填空；取消/待确认不写案）。 ── */
+  function ContractImportPanel({onNavigate}) {
+    const [filePath,setFilePath]=useState(''),[mode,setMode]=useState('model'),[draft,setDraft]=useState(null),[requestId,setRequestId]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[selected,setSelected]=useState({}),[caseId,setCaseId]=useState(''),[confirmParty,setConfirmParty]=useState(false),[terms,setTerms]=useState([])
+    const btn=(label,onClick,props={})=>h('button',{type:'button',className:'juscite-home-button',disabled:busy,onClick,...props},label)
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const pick=async file=>{if(!file)return;const path=window.dsGui?.getLocalFilePath?await window.dsGui.getLocalFilePath(file):'';if(!path)throw Error('无法取得本机文件路径，请从桌面文件选择器选择');setFilePath(path)}
+    const recognize=()=>run(async()=>{
+      const value=await homeRequest('juscite-cases/recognize-contract',{filePath,mode,...(caseId.trim()?{caseId:caseId.trim()}:{})})
+      setDraft(value.draft);setRequestId(value.requestId);setSelected(Object.fromEntries(value.draft.fields.filter(f=>f.value).map(f=>[f.field,true])))
+      setNotice('识别来源：'+(value.recognition?.used==='offline'?'离线规则兜底（未假称模型识别）':'模型建议')+' · 待逐项复核；尚未写入案件或合同台账。')
+    })
+    const loadTerms=()=>run(async()=>{if(!caseId.trim())throw Error('请填写案件 ID 以查询合同字段');setTerms((await homeRequest('juscite-cases/contract-terms?caseId='+encodeURIComponent(caseId.trim()))).terms||[])})
+    const apply=()=>run(async()=>{
+      if(!caseId.trim())throw Error('请填写案件 ID 以应用合同字段')
+      const fields=Object.entries(selected).filter(([,v])=>v).map(([k])=>k)
+      if(!fields.length)throw Error('请勾选需要回填的字段')
+      if(!window.confirm('按勾选字段回填合同台账？默认仅填空，不覆盖已填字段，不写入收案日或诉争标的。'))return
+      const value=await homeRequest('juscite-cases/recognize-contract/apply',{caseId:caseId.trim(),requestId,fields,confirm:true,confirmParty})
+      setNotice('已应用：'+(value.applied.join('、')||'无')+(value.skipped.length?'；跳过已有内容：'+value.skipped.map(s=>s.field).join('、'):'')+'（未覆盖已填字段）')
+    })
+    const cancel=()=>run(async()=>{if(!requestId)throw Error('没有待确认的合同识别草稿');await homeRequest('juscite-cases/recognize-contract/cancel',{requestId});setDraft(null);setRequestId('');setNotice('已取消该待确认合同草稿，未写案。')})
+    return h('section',{className:'juscite-home-card','aria-label':'合同导入回填','data-contract-import':true},
+      h('h2',null,'合同导入回填（逐项复核后应用）'),
+      h('p',null,'合同候选只取主体、签订日、价款/币种、事项及出处；不把合同日期/价款当作收案日或诉争标的；默认仅填空，不覆盖已填字段。'),
+      h('label',null,'合同文件',h('input',{type:'file',accept:'.pdf,.doc,.docx,.xlsx,.xls,.txt',disabled:busy,onChange:event=>{const file=event.target.files?.[0];pick(file).catch(e=>setError(e.message))}})),
+      h('label',null,'合同路径',h('input',{value:filePath,onChange:event=>setFilePath(event.target.value),placeholder:'本机合同文件绝对路径'})),
+      h('label',null,'识别模式',h('select',{value:mode,onChange:event=>setMode(event.target.value)},h('option',{value:'model'},'模型（无模型走离线兜底并注明）'),h('option',{value:'smart'},'智能'),h('option',{value:'offline'},'纯离线'))),
+      h('label',null,'案件 ID（可选；应用时必填）',h('input',{value:caseId,onChange:event=>setCaseId(event.target.value)})),
+      h('div',{className:'juscite-home-row'},btn('识别合同',recognize,{disabled:busy||!filePath.trim()}),btn('查询合同字段',loadTerms,{disabled:busy||!caseId.trim()})),
+      error&&h('p',{role:'alert'},error),notice&&h('p',{role:'status'},notice),
+      draft&&h('div',{'data-contract-draft':true},
+        h('ul',null,draft.fields.map(f=>h('li',{key:f.field},h('label',null,h('input',{type:'checkbox',checked:!!selected[f.field],disabled:!f.value,onChange:event=>setSelected({...selected,[f.field]:event.target.checked})}),f.field+'：'+(f.value||'（未知留空）')),(f.sourceRefs||[]).length?h('small',null,'出处：'+f.sourceRefs.map(r=>'第'+r.page+'页 / '+r.quote).join('；')):h('small',null,'未见可定位出处（unknown 留空）')))),
+        draft.pending.length>0&&h('p',null,'待人工核对（unknown 留空）：'+draft.pending.join('、')),
+        h('label',null,h('input',{type:'checkbox',checked:confirmParty,onChange:event=>setConfirmParty(event.target.checked)}),'若既有当事人字段为空，明确勾选可用合同主体回填该当事人'),
+        h('div',{className:'juscite-home-row'},btn('按勾选应用（默认仅填空）',apply,{disabled:busy||!caseId.trim()}),btn('取消草稿',cancel,{disabled:busy}))),
+      terms.length>0&&h('div',{'data-contract-terms':true},h('h3',null,'本案合同字段'),h('ul',null,terms.map(t=>h('li',{key:t.id},(t.partyName||'—')+' · '+(t.signedOn||'未填')+' · '+(t.amountCents?t.amountCents+' 分':'未填')+' · '+(t.currency||'—')+' · '+(t.subject||'—'))))))
+  }
+  /* K0462：来件事实候选（带出处候选；缺日期不编造、冲突并列、未读明示；采纳才写主档）。 */
+  function FactCandidatesPanel({intakeId,caseId}) {
+    const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const btn=(label,onClick,props={})=>h('button',{type:'button',className:'juscite-home-button',disabled:busy,onClick,...props},label)
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const query=()=>intakeId?'?intakeId='+encodeURIComponent(intakeId):(caseId?'?caseId='+encodeURIComponent(caseId):'')
+    const refresh=()=>run(async()=>{if(!intakeId&&!caseId)return;setData(await homeRequest('juscite-cases/case-analysis/fact-candidates'+query()))})
+    useEffect(()=>{refresh()},[intakeId,caseId])
+    const start=()=>run(async()=>{const body=intakeId?{intakeId}:{caseId};const value=await homeRequest('juscite-cases/case-analysis/fact-candidates',body);setData(value);setNotice(value.existing?'同批已有候选（不重复请求）。':'已生成待人工核对事实候选。')})
+    const decide=(runId,candidateId,decision)=>run(async()=>{const body={runId,candidateId,decision,...(intakeId?{intakeId}:{}),...(caseId?{caseId}:{})};const value=await homeRequest('juscite-cases/case-analysis/fact-candidates',{...body,action:'decide'});setData(value);setNotice(decision==='adopt'?'候选已采纳并写入主档（留审计）。':'候选已驳回（保留候选记录）。')})
+    return h('section',{className:'juscite-home-card','aria-label':'事实候选','data-fact-candidates':true},
+      h('h3',null,'事实候选（带出处，待人工采纳/驳回）'),h('p',null,'缺日期不编造、冲突值并列；同批未读材料明示。只有采纳才写主档。'),
+      intakeId&&!caseId&&h('p',null,'尚未人审建档：可启动候选，建档后才能采纳到主档。'),
+      h('div',{className:'juscite-home-row'},btn('启动事实候选抽取',start,{disabled:busy||(!intakeId&&!caseId)}),btn('刷新候选',refresh,{disabled:busy||(!intakeId&&!caseId)})),
+      error&&h('p',{role:'alert'},error),notice&&h('p',{role:'status'},notice),
+      data?.unreadMaterials?.length>0&&h('p',null,'同批未读材料：'+data.unreadMaterials.map(m=>m.name+'('+m.materialId+')').join('、')),
+      data?.gaps?.length>0&&h('p',null,'缺口：'+data.gaps.join('；')),
+      data?.candidates?.map(c=>h('div',{key:c.id,'data-fact-candidate':c.id},h('strong',null,c.statement+' = '+c.value+'（'+(c.status||'pending')+'）'),(c.sourceRefs||[]).map((r,i)=>h('small',{key:i},' · 出处 '+r.materialId+' r'+r.revision+' 第'+r.page+'页 「'+r.quote+'」')),c.status==='pending'&&h('span',null,' ',btn('采纳',()=>decide(data.run.id,c.id,'adopt'),{disabled:busy}),btn('驳回',()=>decide(data.run.id,c.id,'reject'),{disabled:busy})))))
+  }
   function IntakePage({navigationTarget,onNavigateApplication,activeThreadId}={}) {
     const [mode,setMode]=useState('smart'),[text,setText]=useState(''),[images,setImages]=useState([]),[capability,setCapability]=useState(null),[auxiliary,setAuxiliary]=useState(true),[imageConsent,setImageConsent]=useState(false)
     const edited=useRef(new Set()),[backup,setBackup]=useState('')
@@ -1505,6 +1562,8 @@ import { Recording } from './voice/audio.ts'
       row&&row.status==='pending'&&!row.archived&&h(IntakeExtraction,{key:row.id,row,api,button,run,
         dirty:entryTitle!==row.title||text!==row.text||due!==row.due||mode!==row.mode||amount!==intakeYuan(row.draft.amount_cents)||JSON.stringify(draft)!==JSON.stringify(row.draft),
         accept:async value=>{load(value);await refreshList()}}),
+      row&&h(FactCandidatesPanel,{key:'facts-'+row.id,intakeId:row.id,caseId:row.case_id||''}),
+      h(ContractImportPanel,{key:'contract-import',onNavigate:navigate}),
       row&&h('section',{className:'juscite-intake-receipt','aria-label':'来件处理回执'},h('h3',null,locked?'已关联真实案件':'来件已登记'),h('p',null,'来源状态：'+({pending:'待复核',converted:'已建档',cancelled:'已取消'})[row.status]+(row.archived?' · 已归档':'')),locked&&button('打开关联案件',()=>navigate('juscite-cases-workbench',{caseId:row.case_id})),row.task_links?.length>0&&h('ul',null,row.task_links.map(link=>h('li',{key:link.key},(draft.tasks.find(task=>task.key===link.key)?.title||'既有工作节点')+' · '+(link.task_id?'已关联律师待办':'尚待同步'),link.task_id&&button('查看待办',()=>navigate('butler-tasks',{sourceId:link.task_id,caseId:row.case_id})),link.error&&h('p',null,'待办拥有者暂未完成，请重试既有来源。')))),detail?.pendingTasks>0&&button('重试既有待办同步',()=>run(async()=>{const value=await api('/convert',{id:row.id,expectedRevision:row.revision,confirm_review:true});load(value);emit();await refreshList();setNotice(value.pendingTasks?'仍有待办尚待同步，已保留原案件与来源节点。':'既有待办已关联；未重复建案或工作节点。')})),detail?.partial?.hearing&&h('p',null,detail.partial.hearing,button('到开庭日历核对',()=>navigate('hearing-calendar',{caseId:row.case_id}))),h('div',{className:'juscite-intake-actions'},row.status!=='converted'&&button(row.status==='cancelled'?'恢复待复核':'取消来件',()=>changeState({status:row.status==='cancelled'?'pending':'cancelled'})),button(row.archived?'恢复归档来件':'归档来件',()=>changeState({archived:!row.archived}))))))))
   }
   const intakeCss=`.juscite-intake{padding:28px;max-width:1440px;margin:auto;color:var(--ds-text);font:inherit}.juscite-intake h1{font-size:25px;margin:0 0 8px;font-weight:600}.juscite-intake h2{font-size:16px;margin:0 0 14px;font-weight:600}.juscite-intake h3{font-size:14px;margin:20px 0 10px;font-weight:600}.juscite-intake p{font-size:12px;line-height:1.75;color:var(--ds-text-muted);margin:8px 0}.juscite-intake small{font-size:11px;color:var(--ds-text-muted)}.juscite-intake-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;margin-top:24px}.juscite-intake aside{border-right:1px solid var(--ds-border);padding-right:20px;min-width:0}.juscite-intake label{display:flex;flex-direction:column;gap:7px;font-size:12px;margin:13px 0;min-width:0}.juscite-intake input,.juscite-intake textarea,.juscite-intake select{font:inherit;color:inherit;background:var(--ds-surface-card);border:1px solid var(--ds-border);border-radius:5px;padding:8px;min-width:0;width:100%;box-sizing:border-box}.juscite-intake textarea{resize:vertical;line-height:1.7}.juscite-intake :disabled{opacity:.55;cursor:default}.juscite-intake :focus-visible{outline:2px solid var(--ds-text);outline-offset:2px}.juscite-intake fieldset{border:1px solid var(--ds-border);padding:5px 12px;display:flex;flex-wrap:wrap;gap:14px;font-size:12px}.juscite-intake .juscite-intake-inline{display:flex;flex-direction:row;align-items:center;gap:7px;line-height:1.7}.juscite-intake-inline input{width:15px;flex-shrink:0;accent-color:#555}.juscite-intake-samples,.juscite-intake-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.juscite-intake-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}.juscite-intake-work>.juscite-home-card{margin-bottom:20px}.juscite-intake-records{list-style:none;padding:0;margin:15px 0}.juscite-intake-records li{padding:12px 0;border-bottom:1px solid var(--ds-border);display:flex;flex-direction:column;gap:6px}.juscite-intake-records button{text-align:left;border:0;padding-left:0;overflow-wrap:anywhere}.juscite-intake-records [aria-pressed=true]{font-weight:600;text-decoration:underline}.juscite-intake-task{display:grid;grid-template-columns:minmax(150px,1fr) 150px 90px auto;gap:9px;align-items:end;padding:8px 0;border-bottom:1px solid var(--ds-border)}.juscite-intake-task label{margin:0}.juscite-intake-task button{margin-bottom:1px}.juscite-intake-notice,.juscite-intake-limitation,.juscite-intake-conflict{padding:12px 15px;border-left:3px solid var(--ds-text-muted);background:var(--ds-surface-subtle)}.juscite-intake .juscite-home-error{color:var(--ds-danger)}.juscite-intake-images{list-style:none;padding:0}.juscite-intake-images li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:12px;gap:10px}.juscite-intake-receipt{margin-top:20px;padding-top:4px;border-top:1px solid var(--ds-border)}.juscite-intake-receipt li{font-size:12px;line-height:1.8;margin:8px 0}.juscite-intake-receipt button{margin-left:8px}@media(max-width:1000px){.juscite-intake-layout{grid-template-columns:210px minmax(0,1fr)}.juscite-intake-task{grid-template-columns:minmax(0,1fr) 120px}.juscite-intake-task>label:first-child{grid-column:1/-1}}@media(max-width:720px){.juscite-intake{padding:18px}.juscite-intake-layout{grid-template-columns:1fr;gap:18px}.juscite-intake aside{border-right:0;padding:0;border-bottom:1px solid var(--ds-border);padding-bottom:16px}.juscite-intake-records{max-height:220px;overflow:auto}.juscite-intake-fields{grid-template-columns:1fr}.juscite-intake-filters{display:grid;grid-template-columns:1fr 1fr;gap:12px}.juscite-intake-task{grid-template-columns:minmax(0,1fr) 100px}.juscite-intake fieldset{gap:6px 14px}}`

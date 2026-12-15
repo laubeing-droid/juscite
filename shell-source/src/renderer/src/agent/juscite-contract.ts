@@ -363,6 +363,8 @@ export type CoreTurnItemJson = {
     kind?: 'choice' | 'multi_choice' | 'text' | 'documents'
     /** documents 项的所需文件类别（文件名只展示）。 */
     accept?: string[]
+    /** P07-W02 / K0340：参考文本仅供展示，不代答、不进已答字段。 */
+    note?: string
   }>
   /** A0634 逐项 skip：提交时用户跳过的 question ID。 */
   skipped?: string[]
@@ -558,6 +560,8 @@ export type CoreRuntimeEventJson = {
     kind?: 'choice' | 'multi_choice' | 'text' | 'documents'
     /** documents 项的所需文件类别（文件名只展示）。 */
     accept?: string[]
+    /** P07-W02 / K0340：参考文本仅供展示，不代答、不进已答字段。 */
+    note?: string
   }>
   replacedTokens?: number
   pinnedConstraints?: string[]

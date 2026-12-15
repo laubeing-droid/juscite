@@ -246,6 +246,8 @@ export interface TurnItem {
     kind?: 'choice' | 'multi_choice' | 'text' | 'documents';
     /** documents 项的所需文件类别（文件名只展示）。 */
     accept?: string[];
+    /** P07-W02 / K0340：模型建议/证据反馈参考文本（只展示、不代答、不进 answers）。 */
+    note?: string;
   }[];
   /** A0634 逐项 skip：提交时用户跳过的 question ID（刷新历史后 UI/映射面
    * 仍可显示哪些字段被跳过）。 */

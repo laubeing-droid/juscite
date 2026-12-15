@@ -10360,6 +10360,128 @@ function IntakeExtraction({ row: row8, api: api2, button: button12, run, dirty, 
     feedback && h22("p", { role: "status" }, "\u5DF2\u5199\u5165 " + (feedback.applied.join("\u3001") || "\u65E0") + " \xB7 \u8DF3\u8FC7 " + (feedback.skipped.map((f) => f.field + " " + f.reason).join("\u3001") || "\u65E0"))
   );
 }
+function ContractImportPanel({ onNavigate }) {
+  const [filePath, setFilePath] = useState25(""), [mode, setMode] = useState25("model"), [draft, setDraft] = useState25(null), [requestId, setRequestId] = useState25(""), [error, setError] = useState25(""), [notice, setNotice] = useState25(""), [busy, setBusy] = useState25(false), [selected, setSelected] = useState25({}), [caseId, setCaseId] = useState25(""), [confirmParty, setConfirmParty] = useState25(false), [terms, setTerms] = useState25([]);
+  const btn = (label2, onClick, props = {}) => h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick, ...props }, label2);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pick = async (file) => {
+    if (!file) return;
+    const path = window.dsGui?.getLocalFilePath ? await window.dsGui.getLocalFilePath(file) : "";
+    if (!path) throw Error("\u65E0\u6CD5\u53D6\u5F97\u672C\u673A\u6587\u4EF6\u8DEF\u5F84\uFF0C\u8BF7\u4ECE\u684C\u9762\u6587\u4EF6\u9009\u62E9\u5668\u9009\u62E9");
+    setFilePath(path);
+  };
+  const recognize = () => run(async () => {
+    const value = await homeRequest("juscite-cases/recognize-contract", { filePath, mode, ...caseId.trim() ? { caseId: caseId.trim() } : {} });
+    setDraft(value.draft);
+    setRequestId(value.requestId);
+    setSelected(Object.fromEntries(value.draft.fields.filter((f) => f.value).map((f) => [f.field, true])));
+    setNotice("\u8BC6\u522B\u6765\u6E90\uFF1A" + (value.recognition?.used === "offline" ? "\u79BB\u7EBF\u89C4\u5219\u515C\u5E95\uFF08\u672A\u5047\u79F0\u6A21\u578B\u8BC6\u522B\uFF09" : "\u6A21\u578B\u5EFA\u8BAE") + " \xB7 \u5F85\u9010\u9879\u590D\u6838\uFF1B\u5C1A\u672A\u5199\u5165\u6848\u4EF6\u6216\u5408\u540C\u53F0\u8D26\u3002");
+  });
+  const loadTerms = () => run(async () => {
+    if (!caseId.trim()) throw Error("\u8BF7\u586B\u5199\u6848\u4EF6 ID \u4EE5\u67E5\u8BE2\u5408\u540C\u5B57\u6BB5");
+    setTerms((await homeRequest("juscite-cases/contract-terms?caseId=" + encodeURIComponent(caseId.trim()))).terms || []);
+  });
+  const apply = () => run(async () => {
+    if (!caseId.trim()) throw Error("\u8BF7\u586B\u5199\u6848\u4EF6 ID \u4EE5\u5E94\u7528\u5408\u540C\u5B57\u6BB5");
+    const fields = Object.entries(selected).filter(([, v]) => v).map(([k]) => k);
+    if (!fields.length) throw Error("\u8BF7\u52FE\u9009\u9700\u8981\u56DE\u586B\u7684\u5B57\u6BB5");
+    if (!window.confirm("\u6309\u52FE\u9009\u5B57\u6BB5\u56DE\u586B\u5408\u540C\u53F0\u8D26\uFF1F\u9ED8\u8BA4\u4EC5\u586B\u7A7A\uFF0C\u4E0D\u8986\u76D6\u5DF2\u586B\u5B57\u6BB5\uFF0C\u4E0D\u5199\u5165\u6536\u6848\u65E5\u6216\u8BC9\u4E89\u6807\u7684\u3002")) return;
+    const value = await homeRequest("juscite-cases/recognize-contract/apply", { caseId: caseId.trim(), requestId, fields, confirm: true, confirmParty });
+    setNotice("\u5DF2\u5E94\u7528\uFF1A" + (value.applied.join("\u3001") || "\u65E0") + (value.skipped.length ? "\uFF1B\u8DF3\u8FC7\u5DF2\u6709\u5185\u5BB9\uFF1A" + value.skipped.map((s) => s.field).join("\u3001") : "") + "\uFF08\u672A\u8986\u76D6\u5DF2\u586B\u5B57\u6BB5\uFF09");
+  });
+  const cancel = () => run(async () => {
+    if (!requestId) throw Error("\u6CA1\u6709\u5F85\u786E\u8BA4\u7684\u5408\u540C\u8BC6\u522B\u8349\u7A3F");
+    await homeRequest("juscite-cases/recognize-contract/cancel", { requestId });
+    setDraft(null);
+    setRequestId("");
+    setNotice("\u5DF2\u53D6\u6D88\u8BE5\u5F85\u786E\u8BA4\u5408\u540C\u8349\u7A3F\uFF0C\u672A\u5199\u6848\u3002");
+  });
+  return h22(
+    "section",
+    { className: "juscite-home-card", "aria-label": "\u5408\u540C\u5BFC\u5165\u56DE\u586B", "data-contract-import": true },
+    h22("h2", null, "\u5408\u540C\u5BFC\u5165\u56DE\u586B\uFF08\u9010\u9879\u590D\u6838\u540E\u5E94\u7528\uFF09"),
+    h22("p", null, "\u5408\u540C\u5019\u9009\u53EA\u53D6\u4E3B\u4F53\u3001\u7B7E\u8BA2\u65E5\u3001\u4EF7\u6B3E/\u5E01\u79CD\u3001\u4E8B\u9879\u53CA\u51FA\u5904\uFF1B\u4E0D\u628A\u5408\u540C\u65E5\u671F/\u4EF7\u6B3E\u5F53\u4F5C\u6536\u6848\u65E5\u6216\u8BC9\u4E89\u6807\u7684\uFF1B\u9ED8\u8BA4\u4EC5\u586B\u7A7A\uFF0C\u4E0D\u8986\u76D6\u5DF2\u586B\u5B57\u6BB5\u3002"),
+    h22("label", null, "\u5408\u540C\u6587\u4EF6", h22("input", { type: "file", accept: ".pdf,.doc,.docx,.xlsx,.xls,.txt", disabled: busy, onChange: (event) => {
+      const file = event.target.files?.[0];
+      pick(file).catch((e) => setError(e.message));
+    } })),
+    h22("label", null, "\u5408\u540C\u8DEF\u5F84", h22("input", { value: filePath, onChange: (event) => setFilePath(event.target.value), placeholder: "\u672C\u673A\u5408\u540C\u6587\u4EF6\u7EDD\u5BF9\u8DEF\u5F84" })),
+    h22("label", null, "\u8BC6\u522B\u6A21\u5F0F", h22("select", { value: mode, onChange: (event) => setMode(event.target.value) }, h22("option", { value: "model" }, "\u6A21\u578B\uFF08\u65E0\u6A21\u578B\u8D70\u79BB\u7EBF\u515C\u5E95\u5E76\u6CE8\u660E\uFF09"), h22("option", { value: "smart" }, "\u667A\u80FD"), h22("option", { value: "offline" }, "\u7EAF\u79BB\u7EBF"))),
+    h22("label", null, "\u6848\u4EF6 ID\uFF08\u53EF\u9009\uFF1B\u5E94\u7528\u65F6\u5FC5\u586B\uFF09", h22("input", { value: caseId, onChange: (event) => setCaseId(event.target.value) })),
+    h22("div", { className: "juscite-home-row" }, btn("\u8BC6\u522B\u5408\u540C", recognize, { disabled: busy || !filePath.trim() }), btn("\u67E5\u8BE2\u5408\u540C\u5B57\u6BB5", loadTerms, { disabled: busy || !caseId.trim() })),
+    error && h22("p", { role: "alert" }, error),
+    notice && h22("p", { role: "status" }, notice),
+    draft && h22(
+      "div",
+      { "data-contract-draft": true },
+      h22("ul", null, draft.fields.map((f) => h22("li", { key: f.field }, h22("label", null, h22("input", { type: "checkbox", checked: !!selected[f.field], disabled: !f.value, onChange: (event) => setSelected({ ...selected, [f.field]: event.target.checked }) }), f.field + "\uFF1A" + (f.value || "\uFF08\u672A\u77E5\u7559\u7A7A\uFF09")), (f.sourceRefs || []).length ? h22("small", null, "\u51FA\u5904\uFF1A" + f.sourceRefs.map((r) => "\u7B2C" + r.page + "\u9875 / " + r.quote).join("\uFF1B")) : h22("small", null, "\u672A\u89C1\u53EF\u5B9A\u4F4D\u51FA\u5904\uFF08unknown \u7559\u7A7A\uFF09")))),
+      draft.pending.length > 0 && h22("p", null, "\u5F85\u4EBA\u5DE5\u6838\u5BF9\uFF08unknown \u7559\u7A7A\uFF09\uFF1A" + draft.pending.join("\u3001")),
+      h22("label", null, h22("input", { type: "checkbox", checked: confirmParty, onChange: (event) => setConfirmParty(event.target.checked) }), "\u82E5\u65E2\u6709\u5F53\u4E8B\u4EBA\u5B57\u6BB5\u4E3A\u7A7A\uFF0C\u660E\u786E\u52FE\u9009\u53EF\u7528\u5408\u540C\u4E3B\u4F53\u56DE\u586B\u8BE5\u5F53\u4E8B\u4EBA"),
+      h22("div", { className: "juscite-home-row" }, btn("\u6309\u52FE\u9009\u5E94\u7528\uFF08\u9ED8\u8BA4\u4EC5\u586B\u7A7A\uFF09", apply, { disabled: busy || !caseId.trim() }), btn("\u53D6\u6D88\u8349\u7A3F", cancel, { disabled: busy }))
+    ),
+    terms.length > 0 && h22("div", { "data-contract-terms": true }, h22("h3", null, "\u672C\u6848\u5408\u540C\u5B57\u6BB5"), h22("ul", null, terms.map((t) => h22("li", { key: t.id }, (t.partyName || "\u2014") + " \xB7 " + (t.signedOn || "\u672A\u586B") + " \xB7 " + (t.amountCents ? t.amountCents + " \u5206" : "\u672A\u586B") + " \xB7 " + (t.currency || "\u2014") + " \xB7 " + (t.subject || "\u2014")))))
+  );
+}
+function FactCandidatesPanel({ intakeId, caseId }) {
+  const [data, setData] = useState25(null), [busy, setBusy] = useState25(false), [error, setError] = useState25(""), [notice, setNotice] = useState25("");
+  const btn = (label2, onClick, props = {}) => h22("button", { type: "button", className: "juscite-home-button", disabled: busy, onClick, ...props }, label2);
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const query = () => intakeId ? "?intakeId=" + encodeURIComponent(intakeId) : caseId ? "?caseId=" + encodeURIComponent(caseId) : "";
+  const refresh = () => run(async () => {
+    if (!intakeId && !caseId) return;
+    setData(await homeRequest("juscite-cases/case-analysis/fact-candidates" + query()));
+  });
+  useEffect24(() => {
+    refresh();
+  }, [intakeId, caseId]);
+  const start = () => run(async () => {
+    const body = intakeId ? { intakeId } : { caseId };
+    const value = await homeRequest("juscite-cases/case-analysis/fact-candidates", body);
+    setData(value);
+    setNotice(value.existing ? "\u540C\u6279\u5DF2\u6709\u5019\u9009\uFF08\u4E0D\u91CD\u590D\u8BF7\u6C42\uFF09\u3002" : "\u5DF2\u751F\u6210\u5F85\u4EBA\u5DE5\u6838\u5BF9\u4E8B\u5B9E\u5019\u9009\u3002");
+  });
+  const decide = (runId, candidateId, decision) => run(async () => {
+    const body = { runId, candidateId, decision, ...intakeId ? { intakeId } : {}, ...caseId ? { caseId } : {} };
+    const value = await homeRequest("juscite-cases/case-analysis/fact-candidates", { ...body, action: "decide" });
+    setData(value);
+    setNotice(decision === "adopt" ? "\u5019\u9009\u5DF2\u91C7\u7EB3\u5E76\u5199\u5165\u4E3B\u6863\uFF08\u7559\u5BA1\u8BA1\uFF09\u3002" : "\u5019\u9009\u5DF2\u9A73\u56DE\uFF08\u4FDD\u7559\u5019\u9009\u8BB0\u5F55\uFF09\u3002");
+  });
+  return h22(
+    "section",
+    { className: "juscite-home-card", "aria-label": "\u4E8B\u5B9E\u5019\u9009", "data-fact-candidates": true },
+    h22("h3", null, "\u4E8B\u5B9E\u5019\u9009\uFF08\u5E26\u51FA\u5904\uFF0C\u5F85\u4EBA\u5DE5\u91C7\u7EB3/\u9A73\u56DE\uFF09"),
+    h22("p", null, "\u7F3A\u65E5\u671F\u4E0D\u7F16\u9020\u3001\u51B2\u7A81\u503C\u5E76\u5217\uFF1B\u540C\u6279\u672A\u8BFB\u6750\u6599\u660E\u793A\u3002\u53EA\u6709\u91C7\u7EB3\u624D\u5199\u4E3B\u6863\u3002"),
+    intakeId && !caseId && h22("p", null, "\u5C1A\u672A\u4EBA\u5BA1\u5EFA\u6863\uFF1A\u53EF\u542F\u52A8\u5019\u9009\uFF0C\u5EFA\u6863\u540E\u624D\u80FD\u91C7\u7EB3\u5230\u4E3B\u6863\u3002"),
+    h22("div", { className: "juscite-home-row" }, btn("\u542F\u52A8\u4E8B\u5B9E\u5019\u9009\u62BD\u53D6", start, { disabled: busy || !intakeId && !caseId }), btn("\u5237\u65B0\u5019\u9009", refresh, { disabled: busy || !intakeId && !caseId })),
+    error && h22("p", { role: "alert" }, error),
+    notice && h22("p", { role: "status" }, notice),
+    data?.unreadMaterials?.length > 0 && h22("p", null, "\u540C\u6279\u672A\u8BFB\u6750\u6599\uFF1A" + data.unreadMaterials.map((m) => m.name + "(" + m.materialId + ")").join("\u3001")),
+    data?.gaps?.length > 0 && h22("p", null, "\u7F3A\u53E3\uFF1A" + data.gaps.join("\uFF1B")),
+    data?.candidates?.map((c) => h22("div", { key: c.id, "data-fact-candidate": c.id }, h22("strong", null, c.statement + " = " + c.value + "\uFF08" + (c.status || "pending") + "\uFF09"), (c.sourceRefs || []).map((r, i) => h22("small", { key: i }, " \xB7 \u51FA\u5904 " + r.materialId + " r" + r.revision + " \u7B2C" + r.page + "\u9875 \u300C" + r.quote + "\u300D")), c.status === "pending" && h22("span", null, " ", btn("\u91C7\u7EB3", () => decide(data.run.id, c.id, "adopt"), { disabled: busy }), btn("\u9A73\u56DE", () => decide(data.run.id, c.id, "reject"), { disabled: busy }))))
+  );
+}
 function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } = {}) {
   const [mode, setMode] = useState25("smart"), [text, setText] = useState25(""), [images, setImages] = useState25([]), [capability, setCapability] = useState25(null), [auxiliary, setAuxiliary] = useState25(true), [imageConsent, setImageConsent] = useState25(false);
   const edited = useRef21(/* @__PURE__ */ new Set()), [backup, setBackup] = useState25("");
@@ -10757,6 +10879,8 @@ function IntakePage({ navigationTarget, onNavigateApplication, activeThreadId } 
               await refreshList();
             }
           }),
+          row8 && h22(FactCandidatesPanel, { key: "facts-" + row8.id, intakeId: row8.id, caseId: row8.case_id || "" }),
+          h22(ContractImportPanel, { key: "contract-import", onNavigate: navigate }),
           row8 && h22("section", { className: "juscite-intake-receipt", "aria-label": "\u6765\u4EF6\u5904\u7406\u56DE\u6267" }, h22("h3", null, locked ? "\u5DF2\u5173\u8054\u771F\u5B9E\u6848\u4EF6" : "\u6765\u4EF6\u5DF2\u767B\u8BB0"), h22("p", null, "\u6765\u6E90\u72B6\u6001\uFF1A" + { pending: "\u5F85\u590D\u6838", converted: "\u5DF2\u5EFA\u6863", cancelled: "\u5DF2\u53D6\u6D88" }[row8.status] + (row8.archived ? " \xB7 \u5DF2\u5F52\u6863" : "")), locked && button12("\u6253\u5F00\u5173\u8054\u6848\u4EF6", () => navigate("juscite-cases-workbench", { caseId: row8.case_id })), row8.task_links?.length > 0 && h22("ul", null, row8.task_links.map((link) => h22("li", { key: link.key }, (draft.tasks.find((task) => task.key === link.key)?.title || "\u65E2\u6709\u5DE5\u4F5C\u8282\u70B9") + " \xB7 " + (link.task_id ? "\u5DF2\u5173\u8054\u5F8B\u5E08\u5F85\u529E" : "\u5C1A\u5F85\u540C\u6B65"), link.task_id && button12("\u67E5\u770B\u5F85\u529E", () => navigate("butler-tasks", { sourceId: link.task_id, caseId: row8.case_id })), link.error && h22("p", null, "\u5F85\u529E\u62E5\u6709\u8005\u6682\u672A\u5B8C\u6210\uFF0C\u8BF7\u91CD\u8BD5\u65E2\u6709\u6765\u6E90\u3002")))), detail3?.pendingTasks > 0 && button12("\u91CD\u8BD5\u65E2\u6709\u5F85\u529E\u540C\u6B65", () => run(async () => {
             const value = await api2("/convert", { id: row8.id, expectedRevision: row8.revision, confirm_review: true });
             load(value);

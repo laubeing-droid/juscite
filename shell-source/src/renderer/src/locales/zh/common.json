@@ -1073,6 +1073,7 @@
   "userInputSkip": "跳过",
   "userInputUnskip": "取消跳过",
   "userInputSkipped": "已跳过",
+  "userInputNoteLabel": "参考信息（仅供阅读，不代答；取消时一并丢弃）",
   "userInputAddFiles": "添加文件",
   "userInputUploading": "上传中…",
   "userInputRemoveFile": "移除文件",

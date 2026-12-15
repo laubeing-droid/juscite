@@ -77,6 +77,9 @@ export interface UserInputQuestion {
   options: { label: string; description: string }[];
   kind?: UserInputQuestionKind;
   accept?: string[];
+  /** P07-W02 / K0340：模型建议或证据反馈只作为随问题展示的参考文本（不代答），
+   * 绝不进入 answers 已答字段；resolution 为 cancelled 时建议一并丢弃。 */
+  note?: string;
 }
 
 export interface UserInputEntry {
@@ -220,6 +223,8 @@ function normalizeQuestion(value: unknown, index: number, fallbackId: string): U
   if (!question) return null;
   // 文件项记录 accept 类别（所需文件类别，文件名只展示）
   const accept = kind === 'documents' ? normalizeAccept(raw.accept) : [];
+  // P07-W02 / K0340：参考文本只随题展示（question.note），不作为答案预填。
+  const note = typeof raw.note === 'string' ? raw.note.trim().slice(0, 4000) : '';
   return {
     header: typeof raw.header === 'string' && raw.header.trim() ? raw.header.trim() : `Question ${index + 1}`,
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `${fallbackId}_${index + 1}`,
@@ -227,6 +232,7 @@ function normalizeQuestion(value: unknown, index: number, fallbackId: string): U
     options: effectiveOptions,
     kind,
     ...(accept.length > 0 ? { accept } : {}),
+    ...(note.length > 0 ? { note } : {}),
   };
 }
 

@@ -143,6 +143,22 @@ export function createCaseAccess(db,registry,ctx) {
         else if (path==='/evidence') {
           if(post) throw forbidden()
           id=b.caseId
+        } else if (path === '/case-analysis/fact-candidates' || path === '/case-analysis/blockers') {
+          const caseId = b.caseId || ''
+          if (caseId) await must(caseId, post && path !== '/case-analysis/blockers' ? 'edit' : 'view')
+          else if (path === '/case-analysis/blockers') throw missing()
+          req.signal.throwIfAborted()
+          return handle()
+        } else if (path === '/recognize-contract' || path === '/recognize-contract/cancel') {
+          if (b.caseId) await must(b.caseId, post ? 'edit' : 'view')
+          req.signal.throwIfAborted()
+          return handle()
+        } else if (path === '/recognize-contract/apply' || path === '/contract-terms') {
+          const caseId = b.caseId || ''
+          if (!caseId) throw missing()
+          await must(caseId, post ? 'edit' : 'view')
+          req.signal.throwIfAborted()
+          return handle()
         } else if (path.startsWith('/evidence/')) id=await ownerCaseOf('evidence',b.evidenceId)
         else if (['/parties/add','/parties/list','/parties/update','/parties/delete','/notes/add','/notes/materials','/notes/save-version','/stages/add','/stages/complete','/stages/date','/manifest','/workbench/node','/workbench/node-state','/workbench/node-task','/workbench/links','/workbench/closure-preflight'].includes(path)) id=b.caseId
         else throw missing()

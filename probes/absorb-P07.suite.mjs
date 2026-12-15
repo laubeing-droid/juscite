@@ -3407,3 +3407,543 @@ pages[0].save(sys.argv[1],save_all=True,append_images=pages[1:],resolution=200)`
 
   }finally{await rig.close()}
 })
+
+section('P07-W02', '来件录入与案件抽取画像（AI 候选+人工定稿+合同回填）', async () => {
+  const { absorbRig } = await import('./absorb-rig.mjs')
+  const { default: assert } = await import('node:assert/strict')
+  const { readFileSync, writeFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { execFileSync } = await import('node:child_process')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { pathToFileURL } = await import('node:url')
+
+  // ── 合成状态：模型回包/可控模型对端（仅回环；无真实模型/网络） ──
+  let factMode = 'missing-date', extractMode = 'extract-ok', contractMode = 'contract-ok'
+  let modelConfigured = false, threadSeq = 0, turnSeq = 0, factTurns = 0, interrupts = 0
+  const threads = new Map(), turns = new Map()
+  const extractTable = (materialId) => ({
+    table: [
+      { key: 'cause', value: '买卖合同纠纷', materialId, page: 1, block: 1, quote: '案由：买卖合同纠纷' },
+      { key: 'claim_amount', value: '50000.00', materialId, page: 1, block: 1, quote: '合同金额 50000.00 元（大写：伍万元整）' },
+    ],
+    rows: { party_contacts: [
+      { id: 'P1', name: '合成同名', role: '被告', id_no: '甲证件', phone: '111' },
+      { id: 'P2', name: '合成同名', role: '被告', id_no: '乙证件', phone: '222' },
+    ] },
+    report: '合成画像摘要', gaps: ['缺送达日期'],
+  })
+  const extractRe = (materialId) => ({
+    table: [
+      { key: 'cause', value: '买卖合同纠纷', materialId, page: 1, block: 1, quote: '案由：买卖合同纠纷' },
+      { key: 'claim_amount', value: '50000.00', materialId, page: 1, block: 1, quote: '合同金额 50000.00 元（大写：伍万元整）' },
+    ],
+    rows: { party_contacts: [
+      { id: 'P2', name: '更名后被告', role: '被告', id_no: '乙证件新', phone: '222-new' },
+      { id: 'P1', name: '合成同名', role: '被告', id_no: '甲证件', phone: '111' },
+      { id: 'P2', name: '重复候选', role: '被告', id_no: '乙证件重复', phone: '333' },
+    ] },
+    report: '重抽摘要', gaps: ['候选人重复待核'],
+  })
+  const factOutput = (mode) => {
+    if (mode === 'conflict') return { candidates: [
+      { statement: '标的额（材料一）', value: '50000.00', candidateKind: 'amount', field: 'amount_cents', page: 1, quote: '标的额：50000.00元' },
+      { statement: '标的额（材料二）', value: '80000.00', candidateKind: 'amount', field: 'amount_cents', page: 1, quote: '标的额：80000.00元' },
+    ], gaps: [] }
+    return { candidates: [
+      { statement: '委托人', value: '合成甲', candidateKind: 'party', field: 'party', page: 1, quote: '委托人合成甲' },
+      { statement: '案由', value: '买卖合同纠纷', candidateKind: 'fact', page: 1, quote: '买卖合同纠纷' },
+    ], gaps: ['未见收案日期；不推测年份'] }
+  }
+  const contractOutput = (mode) => {
+    if (mode === 'contract-2') return {
+      party_name: '甲方：合成丙公司；乙方：合成丁公司',
+      parties: [{ role: '甲方', name: '合成丙公司' }, { role: '乙方', name: '合成丁公司' }],
+      signed_on: '2026-04-06', amount_cents: '1200000', currency: 'USD', subject: '跨境技术服务',
+      sourceRefs: [
+        { field: 'party_name', page: 1, quote: '甲方：合成丙公司' },
+        { field: 'signed_on', page: 1, quote: '签订日期：2026年4月6日' },
+        { field: 'amount_cents', page: 1, quote: '合同价款：12,000.00 美元（币种：USD）' },
+        { field: 'currency', page: 1, quote: '合同价款：12,000.00 美元（币种：USD）' },
+        { field: 'subject', page: 1, quote: '合同事项：跨境技术服务' },
+      ], unknowns: [],
+    }
+    return {
+      party_name: '甲方：合成甲公司；乙方：合成乙公司；丙方：合成丙公司',
+      parties: [{ role: '甲方', name: '合成甲公司' }, { role: '乙方', name: '合成乙公司' }, { role: '丙方', name: '合成丙公司' }],
+      signed_on: '2026-03-05', amount_cents: '5000000', currency: 'CNY', subject: '合成设备采购',
+      sourceRefs: [
+        { field: 'party_name', page: 1, quote: '甲方：合成甲公司' },
+        { field: 'signed_on', page: 1, quote: '签订日期：2026年3月5日' },
+        { field: 'amount_cents', page: 1, quote: '合同价款：人民币5万元（大写：伍万元整）' },
+        { field: 'currency', page: 1, quote: '合同价款：人民币5万元（大写：伍万元整）' },
+        { field: 'subject', page: 1, quote: '合同事项：合成设备采购' },
+      ], unknowns: [],
+    }
+  }
+  const extra = async (req, res, url) => {
+    const send = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); return true }
+    if (url.pathname === '/v1/runtime/models') return send(modelConfigured ? { configured: true, servedModel: 'synthetic-p07-w02', catalog: { entries: ['synthetic-p07-w02'] }, imageInput: false } : { configured: false, servedModel: '', catalog: { entries: [] }, imageInput: false })
+    if (!url.pathname.startsWith('/v1/threads')) return false
+    let raw = ''; for await (const chunk of req) raw += chunk
+    const body = raw ? JSON.parse(raw) : {}
+    const parts = url.pathname.split('/').filter(Boolean)
+    if (parts.length === 2 && req.method === 'POST') {
+      const thread = { id: 'thr_' + (++threadSeq), title: body.title || '', mode: body.mode || '' }
+      threads.set(thread.id, thread)
+      return send(thread)
+    }
+    const thread = threads.get(parts[2])
+    if (!thread) return send({ error: 'thread missing' }, 404)
+    if (parts.length === 3 && req.method === 'GET') return send(thread)
+    if (parts.length === 3 && req.method === 'PATCH') { thread.caseId = body.caseId; return send(thread) }
+    if (parts.length === 4 && parts[3] === 'turns' && req.method === 'POST') {
+      const prompt = String(body.prompt || '')
+      const kind = prompt.includes('事实候选抽取') ? 'fact' : prompt.includes('合同字段草稿') ? 'contract' : 'extract'
+      const id = 'turn_' + (++turnSeq)
+      const turn = { id, threadId: thread.id, kind, mode: kind === 'fact' ? factMode : kind === 'extract' ? extractMode : contractMode }
+      if (kind === 'fact') { factTurns++; assert.equal(body.toolPolicy, 'none', '事实候选回合禁止工具'); assert.equal(thread.caseId, undefined, '事实候选走空侧会话不绑定案件') }
+      if (kind === 'extract') assert.ok(String(body.prompt).includes('仲裁请求'), '画像抽取使用现全案 prompt')
+      turns.set(id, turn); thread.turns = (thread.turns || []).concat(id)
+      return send({ turnId: id })
+    }
+    if (parts.length === 6 && parts[5] === 'interrupt' && req.method === 'POST') {
+      const turn = turns.get(parts[4])
+      if (turn) turn.interrupted = true
+      interrupts++
+      return send({ ok: true })
+    }
+    if (parts.length === 5 && parts[3] === 'turns' && req.method === 'GET') {
+      const turn = turns.get(parts[4])
+      if (!turn) return send({ error: 'turn missing' }, 404)
+      if (turn.interrupted) return send({ id: turn.id, threadId: turn.threadId, status: 'aborted', items: [] })
+      if (String(turn.mode).endsWith('-hold')) return send({ id: turn.id, threadId: turn.threadId, status: 'running', items: [] })
+      if (String(turn.mode).endsWith('-fail')) return send({ id: turn.id, threadId: turn.threadId, status: 'failed', error: { message: 'synthetic-provider-failure' }, items: [] })
+      if (String(turn.mode).endsWith('-badjson')) return send({ id: turn.id, threadId: turn.threadId, status: 'completed', finishReason: 'stop', items: [{ kind: 'assistant_text', text: '{not valid json' }] })
+      let value
+      if (turn.kind === 'fact') value = factOutput(turn.mode)
+      else if (turn.kind === 'extract') value = turn.mode === 'extract-reextract' ? extractRe(globalThis.__p07MaterialId[0]) : extractTable(globalThis.__p07MaterialId[0])
+      else value = contractOutput(turn.mode === 'contract-2' ? 'contract-2' : 'contract-1')
+      return send({ id: turn.id, threadId: turn.threadId, status: 'completed', finishReason: 'stop', items: [{ kind: 'assistant_text', text: JSON.stringify(value) }] })
+    }
+    return send({ error: 'unhandled synthetic route' }, 404)
+  }
+  const rig = await absorbRig({ plugins: ['cases', 'workspace'], extra })
+  const repo = rig.repo
+  globalThis.__p07MaterialId = []
+  try {
+    const { centsTextOf, aggregateEffectiveProfile, effectiveProfileNotice, parseOverrides, rowKeyOf, subtableFieldPath } = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/cases/client/extraction-overrides.js')).href)
+
+    // ── 纯算法（A1169）：5万元不读成5、稳定实体 ID 只改 P2、坏 JSON 具名 ──
+    assert.equal(centsTextOf('5万元'), '5000000', '「5万元」不默读为 5')
+    assert.equal(centsTextOf('人民币伍万元整（¥50,000.00）'), '5000000', '大写与数字混写一致→5000000 分')
+    assert.equal(centsTextOf('100.00元'), '10000', '100.00 元=10000 分')
+    assert.equal(centsTextOf('未知金额'), null, '未知金额 return null 不填 0')
+    assert.equal(centsTextOf('5万元（大写：陆万元）'), null, '大小写矛盾不静默取舍')
+    assert.equal(rowKeyOf('party_contacts', { id: 'P2', name: '同名', role: '被告' }), 'P2', 'rowKeyOf 用稳定实体 ID')
+    assert.equal(subtableFieldPath('party_contacts', 'P2', 'phone'), 'party_contacts.{P2}.phone')
+    const sampleRaw = { fields: [], rows: { party_contacts: [{ id: 'P1', name: '同名', role: '被告', phone: '111' }, { id: 'P2', name: '同名', role: '被告', phone: '222' }] }, gaps: [] }
+    const proj = aggregateEffectiveProfile(sampleRaw, { fields: { 'party_contacts.{P2}.phone': '999' } })
+    assert.equal(proj.rows.party_contacts.find(r => r.id === 'P1').cells.phone.value, '111', '同名同角色改 P2 只动 P2（P1 不变）')
+    assert.equal(proj.rows.party_contacts.find(r => r.id === 'P2').cells.phone.value, '999')
+    assert.throws(() => parseOverrides('{broken'), e => e.code === 'extraction_overrides_corrupt', '坏 overrides_json 具名报错不兜空')
+
+    const api = (path, body, domain = 'cases') => rig.api(path, body, domain)
+    const request = (path, body, domain = 'cases') => rig.request(path, body, domain)
+    const createCase = async (title, extraFields = {}) => (await api('/workbench/save', {
+      title, party: '合成委托人', opponent: '合成对方', caseNo: '', owner: '合成律师', case_type: 'civil_first',
+      cause: '原案由', court: '合成法院', our_role: '原告代理人', opened_on: '', closed_on: '',
+      amount_cents: 0, agency_fee_cents: '', case_status: 'draft', conflictReviewed: false, conflictReason: '', ...extraFields,
+    })).case
+
+    // ── A1169：抽取画像双层覆盖（AI 原值只读 + 人工差量 + 稳定实体 ID + 跨重启） ──
+    const imageCase = await createCase('P07-W02 画像案')
+    const materialText = '案由：买卖合同纠纷\n合同金额 50000.00 元（大写：伍万元整）\n被告：合成同名（甲）\n被告：合成同名（乙）'
+    const materialPath = join(rig.root, 'p07w02-material.txt')
+    writeFileSync(materialPath, materialText)
+    const material = await api('/evidence', { caseId: imageCase.id, name: '合成画像材料', fromPath: materialPath })
+    await api('/evidence/text', { evidenceId: material.id, text: materialText })
+    globalThis.__p07MaterialId = [material.id]
+    extractMode = 'extract-ok'
+    const startedExtract = await api('/extraction/start', { caseId: imageCase.id, model: 'synthetic-p07-w02', confirm: true })
+    assert.equal(startedExtract.status, 'done', '画像抽取完成（合成模型回包）')
+    let profile = await api('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    assert.equal(profile.present, true)
+    assert.equal(profile.effectiveProfile.rows.party_contacts.length, 2, 'rows 带稳定实体 ID P1/P2')
+    assert.equal(profile.effectiveProfile.scalars.claim_amount.value, '50000.00')
+    assert.ok(profile.effectiveProfile.gaps.includes('缺送达日期'), '缺口保留')
+    assert.equal(profile.basisRevision, imageCase.revision, 'basis_revision 记录')
+    const rev0 = profile.effectiveRevision
+    const edited = await api('/extraction/overrides', { caseId: imageCase.id, expectedRevision: rev0, overrides: {
+      fields: { 'party_contacts.{P2}.phone': '999', claim_amount: '5万元', cause: '租赁合同纠纷' },
+      deleted_rows: { party_contacts: ['P1'] },
+    } })
+    assert.equal(edited.effectiveProfile.rows.party_contacts.find(r => r.id === 'P1').cells.phone.value, '111', '改 P2 不动 P1')
+    assert.equal(edited.effectiveProfile.rows.party_contacts.find(r => r.id === 'P2').cells.phone.value, '999', 'P2 人工值')
+    assert.equal(edited.effectiveProfile.rows.party_contacts.find(r => r.id === 'P1').deleted, true, '隐藏 1 行子表')
+    assert.equal(edited.effectiveProfile.scalars.claim_amount.value, '5万元')
+    assert.equal(edited.effectiveProfile.amountCents, '5000000', '5万元→5000000 分（不读成 5）')
+    assert.equal(edited.effectiveProfile.scalars.cause.origin, 'lawyer')
+    // 还原 1 个覆盖（删覆盖恢复 AI 值）
+    const restored = await api('/extraction/overrides', { caseId: imageCase.id, expectedRevision: edited.effectiveRevision, overrides: { remove_fields: ['cause'] } })
+    assert.equal(restored.effectiveProfile.scalars.cause.origin, 'ai')
+    assert.equal(restored.effectiveProfile.scalars.cause.value, '买卖合同纠纷', '删覆盖恢复 AI 值')
+    // 版本冲突 409
+    const stale = await request('/extraction/overrides', { caseId: imageCase.id, expectedRevision: rev0, overrides: { fields: { cause: '冲突写入' } } })
+    assert.equal(stale.status, 409, '覆盖层 expectedRevision 不符 409')
+    // 排序 + 重抽：换序/更名不丢人工值；重复候选待人核
+    const reordered = await api('/extraction/overrides', { caseId: imageCase.id, expectedRevision: restored.effectiveRevision, overrides: { row_order: { party_contacts: ['P2', 'P1'] } } })
+    assert.deepEqual(reordered.effectiveProfile.rows.party_contacts.map(r => r.id), ['P2', 'P1'], '排序差量生效')
+    const caseRevisionBefore = (await api('/workbench/case?id=' + encodeURIComponent(imageCase.id))).case.revision
+    extractMode = 'extract-reextract'
+    assert.equal((await api('/extraction/start', { caseId: imageCase.id, model: 'synthetic-p07-w02', confirm: true })).status, 'done')
+    profile = await api('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    const p2rows = profile.effectiveProfile.rows.party_contacts.filter(r => r.id === 'P2')
+    assert.equal(p2rows[0].cells.phone.value, '999', '重抽换序/更名后人工值保留')
+    assert.equal(profile.effectiveProfile.rows.party_contacts[0].id, 'P2', '重抽后排序差量保留')
+    assert.equal(profile.effectiveProfile.rows.party_contacts.find(r => r.id === 'P1').deleted, true, '重抽后隐藏行差量保留')
+    assert.ok(p2rows.some(r => r.pendingReview === true), '重复候选待人核')
+    const caseAfterReextract = (await api('/workbench/case?id=' + encodeURIComponent(imageCase.id))).case
+    assert.equal(caseAfterReextract.revision, caseRevisionBefore, '重抽不改已确认主档')
+    assert.equal(caseAfterReextract.cause, '原案由', '画像不自动写主档')
+    // 展示/导出/提醒同有效值
+    const noticeText = effectiveProfileNotice(profile.effectiveProfile)
+    assert.ok(profile.effectiveProfile.notice.includes('party_contacts[P2]') && profile.effectiveProfile.notice.includes('999'), 'effectiveProfile 投影供展示/提醒')
+    assert.ok(noticeText.includes('claim_amount: 5万元'), '导出/提醒同有效值（含人工值）')
+    assert.ok(!noticeText.includes('party_contacts[P1]: phone=111'), '隐藏行不按可见行渲染（投影一致）')
+    // 坏 JSON 回包：具名报错且原差量原样保留
+    const rawBeforeBad = profile.diff.ai.length, overridesBeforeBad = JSON.stringify(profile.effectiveProfile.rows.party_contacts.filter(r => r.id === 'P2').map(r => r.cells.phone.value))
+    extractMode = 'extract-badjson'
+    const badResp = await request('/extraction/start', { caseId: imageCase.id, model: 'synthetic-p07-w02', confirm: true })
+    assert.ok(badResp.status >= 400, '坏 JSON 回包报错')
+    assert.equal(badResp.body.code, 'extraction_invalid_json', '坏 JSON 具名错误码')
+    const afterBad = await api('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    assert.equal(afterBad.diff.ai.length, rawBeforeBad, '坏 JSON 不覆盖原画像')
+    assert.equal(JSON.stringify(afterBad.effectiveProfile.rows.party_contacts.filter(r => r.id === 'P2').map(r => r.cells.phone.value)), overridesBeforeBad, '坏 JSON 原差量原样保留')
+    // 存储 overrides_json 损坏：具名报错且原列原样保留
+    const db = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    let originalOverrides
+    try {
+      originalOverrides = db.prepare('SELECT overrides_json FROM case_extraction_profiles WHERE case_id = ?').get(imageCase.id).overrides_json
+      db.prepare('UPDATE case_extraction_profiles SET overrides_json = ? WHERE case_id = ?').run('{broken-json', imageCase.id)
+    } finally { db.close() }
+    const corrupt = await request('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    assert.equal(corrupt.status, 422, '存储差量损坏具名 422')
+    assert.equal(corrupt.body.code, 'extraction_overrides_corrupt')
+    const dbCheck = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try {
+      assert.equal(dbCheck.prepare('SELECT overrides_json FROM case_extraction_profiles WHERE case_id = ?').get(imageCase.id).overrides_json, '{broken-json', '损坏原差量原样保留不被兜空')
+      dbCheck.prepare('UPDATE case_extraction_profiles SET overrides_json = ? WHERE case_id = ?').run(originalOverrides, imageCase.id)
+    } finally { dbCheck.close() }
+    const health = await api('/extraction/health?caseId=' + encodeURIComponent(imageCase.id))
+    assert.equal(health.ok, true); assert.equal(health.overridesOk, true); assert.equal(health.table, 'case_extraction_profiles')
+    // 主档回写走现 CAS：stale 409；确认后按有效值回写
+    profile = await api('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    const staleApply = await request('/extraction/apply', { caseId: imageCase.id, fields: { cause: '租赁合同纠纷' }, expectedRevision: caseRevisionBefore + 999, profileRevision: profile.effectiveRevision })
+    assert.equal(staleApply.status, 409, '主档更新 expectedRevision 不符 409')
+    const appliedCase = (await api('/extraction/apply', { caseId: imageCase.id, fields: { cause: '租赁合同纠纷' }, expectedRevision: caseRevisionBefore, profileRevision: profile.effectiveRevision })).case
+    assert.equal(appliedCase.cause, '租赁合同纠纷'); assert.ok(appliedCase.revision > caseRevisionBefore)
+    // 重启恢复：overrides/rows/basis 重开可读
+    await rig.reopen()
+    profile = await api('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    assert.equal(profile.effectiveProfile.rows.party_contacts.find(r => r.id === 'P2').cells.phone.value, '999', '重启后人工值仍在')
+    assert.equal(profile.effectiveProfile.rows.party_contacts.find(r => r.id === 'P1').deleted, true, '重启后隐藏行仍在')
+    assert.equal(profile.effectiveProfile.rows.party_contacts[0].id, 'P2', '重启后排序仍在')
+
+    // ── K0462：来件事实候选（缺日期不编造 + 冲突值并列 + 未读可见 + 采纳/驳回 + 同批不重复） ──
+    const recog = { used: 'offline', modelConfigured: false, recognitionVersion: 'juscite-intake/1' }
+    const intakeDraft = (o = {}) => ({ title: '合成来件', party: '合成甲', opponent: '合成乙', caseNo: '', case_type: 'civil_first', cause: '买卖合同纠纷', court: '', our_role: '原告代理人', opened_on: '', amount_cents: '5000000', hearing_at: '', tasks: [{ key: 'task-1', title: '核对来件', due: '', priority: 'normal' }], unknowns: ['收案日期待核'], client_id: '', case_status: 'draft', conflictReviewed: false, ...o })
+    const intake1 = (await api('/intake/save', { title: '缺日期来件', text: '委托人合成甲，对方合成乙，买卖合同纠纷。日期待核。', mode: 'offline', recognition: recog, draft: intakeDraft() })).intake
+    const materials1 = [
+      { id: 'm-date', name: '来件一', revision: 1, text: '委托人合成甲，对方合成乙。买卖合同纠纷。' },
+      { id: 'm-unread', name: '未读附件', revision: 2, text: '' },
+    ]
+    factMode = 'missing-date'
+    const faStart = await api('/case-analysis/fact-candidates', { intakeId: intake1.id, batch: 'b1', materials: materials1 })
+    assert.equal(faStart.run.status, 'completed', '事实候选完成')
+    assert.equal(faStart.candidates.length, 2)
+    assert.ok(!faStart.candidates.some(c => c.field === 'opened_on'), '缺日期不编造候选')
+    assert.ok(faStart.gaps.some(g => g.includes('收案日期')), '缺日期列缺口')
+    assert.ok(faStart.unreadMaterials.some(m => m.materialId === 'm-unread'), '同批未读材料可见')
+    const factTurnCount = factTurns
+    const faAgain = await api('/case-analysis/fact-candidates', { intakeId: intake1.id, batch: 'b1', materials: materials1 })
+    assert.equal(faAgain.existing, true); assert.equal(faAgain.requested, false); assert.equal(factTurns, factTurnCount, '同批重试不重复请求模型')
+    // 来件未建档不能采纳到主档（不得借案件越权）
+    const faBeforeConvert = await request('/case-analysis/fact-candidates', { action: 'decide', runId: faStart.run.id, candidateId: faStart.candidates[0].id, decision: 'adopt' })
+    assert.equal(faBeforeConvert.status, 409, '未建档来件不能采纳到主档'); assert.equal(faBeforeConvert.body.code, 'case_missing')
+    // 取消：hold 时中止，不写候选
+    factMode = 'fact-hold'
+    const holdMaterials = [{ id: 'm-hold', name: '取消材料', revision: 3, text: '委托人合成丙。' }]
+    const beforeCancelTurns = factTurns
+    const pendingHold = fetch(rig.base + '/v1/dsh/plugin-api/api/juscite-cases/case-analysis/fact-candidates', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ intakeId: intake1.id, batch: 'cancel-batch', materials: holdMaterials }),
+    }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+    for (let i = 0; i < 100 && factTurns === beforeCancelTurns; i++) await new Promise(r => setTimeout(r, 20))
+    assert.equal(factTurns, beforeCancelTurns + 1)
+    const holdRun = (await api('/case-analysis/fact-candidates?intakeId=' + encodeURIComponent(intake1.id))).run
+    assert.ok(holdRun && holdRun.status === 'running')
+    const cancelAction = await api('/case-analysis/fact-candidates', { action: 'cancel', runId: holdRun.id, intakeId: intake1.id })
+    assert.equal(cancelAction.cancelled, true, '取消动作接受')
+    const cancelledResp = await pendingHold
+    assert.equal(cancelledResp.status, 409, '进行中事实候选取消返回具名 409')
+    assert.equal(cancelledResp.body.code, 'analysis_cancelled')
+    let cancelRun = null
+    for (let i = 0; i < 200; i++) {
+      cancelRun = await api('/case-analysis/fact-candidates?intakeId=' + encodeURIComponent(intake1.id))
+      if (cancelRun.run?.status === 'cancelled') break
+      await new Promise(r => setTimeout(r, 30))
+    }
+    assert.equal(cancelRun.run?.status, 'cancelled', '取消后事实候选记录 cancelled')
+    assert.equal(cancelRun.candidates.length, 0, '取消后不写候选')
+    // 失败可重试且不重复终态：fail 模式 → failed，再重试成功
+    factMode = 'fact-fail'
+    const failMat = [{ id: 'm-fail', name: '失败材料', revision: 4, text: '委托人合成丁。' }]
+    const failedResp = await request('/case-analysis/fact-candidates', { intakeId: intake1.id, batch: 'retry-batch', materials: failMat })
+    assert.ok(failedResp.status >= 400, '模型回合失败不伪 done')
+    factMode = 'missing-date'
+    const retyResp = await api('/case-analysis/fact-candidates', { intakeId: intake1.id, batch: 'retry-batch', materials: [{ id: 'm-fail', name: '失败材料', revision: 4, text: '委托人合成甲，对方合成乙。买卖合同纠纷。' }] })
+    assert.equal(retyResp.run.status, 'completed', '失败后可重试完成'); assert.equal(retyResp.run.attempts, 2, '重试计入 attempts')
+    // 来件人审 convert（现链路回归不变）→ 同批重试不重复建档
+    const converted1 = await api('/intake/convert', { id: intake1.id, expectedRevision: intake1.revision, confirm_review: true })
+    const caseFromIntake = converted1.case || (await api('/workbench/case?id=' + encodeURIComponent(converted1.intake.case_id))).case
+    assert.ok(caseFromIntake.id, '来件 convert 建档成功')
+    const caseCountAfterConvert = (await api('/cases?limit=500')).count
+    const retryConvert = await api('/intake/convert', { id: intake1.id, expectedRevision: intake1.revision, confirm_review: true })
+    assert.equal((retryConvert.intake.case_id || retryConvert.case?.id), caseFromIntake.id, '同批 convert 重试同案')
+    assert.equal((await api('/cases?limit=500')).count, caseCountAfterConvert, '同批重试不重复建档')
+    // 候选采纳：走 workbench 公开写入口 + audit；驳回保留记录
+    const currentIntakeRun = await api('/case-analysis/fact-candidates?intakeId=' + encodeURIComponent(intake1.id))
+    const partyCand = currentIntakeRun.candidates.find(c => c.field === 'party')
+    const adopted = await api('/case-analysis/fact-candidates', { action: 'decide', runId: currentIntakeRun.run.id, candidateId: partyCand.id, decision: 'adopt', caseId: caseFromIntake.id, expectedRevision: caseFromIntake.revision })
+    assert.equal(adopted.case.party, '合成甲', '采纳写主档（workbench.save）')
+    assert.equal(adopted.candidate.status, 'adopted')
+    const auditAdopt = await api('/audit-events?kind=case-analysis.adopt&limit=50')
+    assert.ok(auditAdopt.events.some(e => e.subject === partyCand.id), '采纳留 audit')
+    const rejected = await api('/case-analysis/fact-candidates', { action: 'decide', runId: currentIntakeRun.run.id, candidateId: currentIntakeRun.candidates.find(c => c.id !== partyCand.id).id, decision: 'reject' })
+    assert.equal(rejected.candidate.status, 'rejected')
+    const kept = await api('/case-analysis/fact-candidates?intakeId=' + encodeURIComponent(intake1.id))
+    assert.ok(kept.candidates.some(c => c.status === 'rejected'), '驳回保留候选记录')
+    // 冲突金额来件：两个值并列，采纳一个/驳回另一个；故障回滚
+    const intake2 = (await api('/intake/save', { title: '冲突金额来件', text: '两份材料金额不同', mode: 'offline', recognition: recog, draft: intakeDraft({ amount_cents: '0' }) })).intake
+    factMode = 'conflict'
+    const conflictMaterials = [
+      { id: 'm1', name: '材料一', revision: 1, text: '标的额：50000.00元' },
+      { id: 'm2', name: '材料二', revision: 2, text: '标的额：80000.00元' },
+    ]
+    const conflictStart = await api('/case-analysis/fact-candidates', { intakeId: intake2.id, batch: 'conflict', materials: conflictMaterials })
+    const amounts = conflictStart.candidates.filter(c => c.field === 'amount_cents')
+    assert.equal(amounts.length, 2, '冲突值并列两条候选')
+    assert.deepEqual([...new Set(amounts.map(c => c.value))].sort(), ['50000.00', '80000.00'], '冲突值不取平均不合并')
+    const converted2 = await api('/intake/convert', { id: intake2.id, expectedRevision: intake2.revision, confirm_review: true })
+    const conflictCase = converted2.case || (await api('/workbench/case?id=' + encodeURIComponent(converted2.intake.case_id))).case
+    assert.equal(conflictStart.candidates[0].status, 'pending')
+    // 故障注入：audit_events 触发器使审计失败→候选状态与主档一起回滚
+    const faultDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try {
+      faultDb.exec("CREATE TRIGGER p07w02_fault BEFORE INSERT ON audit_events WHEN NEW.kind = 'case-analysis.adopt' BEGIN SELECT RAISE(ABORT, 'synthetic-fault'); END")
+    } finally { faultDb.close() }
+    const faultAdopt = await request('/case-analysis/fact-candidates', { action: 'decide', runId: conflictStart.run.id, candidateId: amounts[0].id, decision: 'adopt', caseId: conflictCase.id, expectedRevision: conflictCase.revision })
+    assert.ok(faultAdopt.status >= 400, '故障注入采纳失败')
+    const afterFaultCase = (await api('/workbench/case?id=' + encodeURIComponent(conflictCase.id))).case
+    assert.equal(afterFaultCase.amount_cents, 0, '审计失败回滚主档更新')
+    const afterFaultRun = await api('/case-analysis/fact-candidates?intakeId=' + encodeURIComponent(intake2.id))
+    assert.equal(afterFaultRun.candidates.find(c => c.id === amounts[0].id).status, 'pending', '审计失败回滚候选状态')
+    const clearDb = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try { clearDb.exec('DROP TRIGGER p07w02_fault') } finally { clearDb.close() }
+    const conflictAdopted = await api('/case-analysis/fact-candidates', { action: 'decide', runId: conflictStart.run.id, candidateId: amounts[0].id, decision: 'adopt', caseId: conflictCase.id, expectedRevision: conflictCase.revision })
+    assert.equal(conflictAdopted.case.amount_cents, 5000000, '采纳 50000.00 元→5000000 分')
+    const conflictRejected = await api('/case-analysis/fact-candidates', { action: 'decide', runId: conflictStart.run.id, candidateId: amounts[1].id, decision: 'reject', caseId: conflictCase.id })
+    assert.equal(conflictRejected.candidate.status, 'rejected')
+    const conflictAfter = await api('/case-analysis/fact-candidates?caseId=' + encodeURIComponent(conflictCase.id))
+    assert.equal(conflictAfter.candidates.length, 2, '驳回后候选记录仍在')
+
+    // ── K0473：19 码仅作下一步提示，不阻断写作/查材料 ──
+    const caseAnalysis = await import(pathToFileURL(join(repo, 'plugins/dsh-engine/cases/case-analysis.js')).href)
+    const blockersWrite = caseAnalysis.actionBlockers('write_local_doc', { caseReady: false, materials: [] })
+    assert.deepEqual(blockersWrite, [], '新建 DOCX 不被事实/争点阻断')
+    const blockersIssue = caseAnalysis.actionBlockers('issue_identification', { caseReady: true, materials: [material.id], facts: [] })
+    assert.ok(blockersIssue.some(b => b.code === 'FACTS_MISSING' && b.message && b.nextAction), '点具体分析才提示缺事实（code/message/nextAction）')
+    const routeBlockers = await api('/case-analysis/blockers?caseId=' + encodeURIComponent(imageCase.id) + '&action=issue_identification')
+    assert.ok(routeBlockers.blockers.some(b => b.code === 'FACTS_MISSING'))
+    const routeWriteBlockers = await api('/case-analysis/blockers?caseId=' + encodeURIComponent(imageCase.id) + '&action=write_local_doc')
+    assert.deepEqual(routeWriteBlockers.blockers, [], 'route 写作动作无阻断')
+    const legacyBlockers = await api('/analysis/blockers?caseId=' + encodeURIComponent(imageCase.id) + '&action=write_local_doc')
+    assert.deepEqual(legacyBlockers.blockers, [])
+
+    // ── K0176：合同识别→待确认草稿→逐项复核应用（默认仅填空/不写收案日/不覆盖已填/取消不写案） ──
+    const pdfDir = join(rig.root, 'contracts')
+    const pdf1 = join(pdfDir, 'contract-1.pdf'), pdf2 = join(pdfDir, 'contract-2.pdf')
+    const py = `import sys, os
+from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
+pdfmetrics.registerFont(TTFont('MSYH','C:/Windows/Fonts/msyh.ttc', subfontIndex=0))
+def make(path, lines):
+    c = canvas.Canvas(path); c.setFont('MSYH', 11); y = 780
+    for l in lines:
+        c.drawString(50, y, l); y -= 22
+    c.save()
+make(sys.argv[1], ['合成设备采购合同','甲方：合成甲公司','乙方：合成乙公司','丙方：合成丙公司','签订日期：2026年3月5日','合同价款：人民币5万元（大写：伍万元整）','合同事项：合成设备采购'])
+make(sys.argv[2], ['跨境技术服务合同','甲方：合成丙公司','乙方：合成丁公司','签订日期：2026年4月6日','合同价款：12,000.00 美元（币种：USD）','合同事项：跨境技术服务'])`
+    execFileSync('py', ['-X', 'utf8', '-c', py, pdf1, pdf2], { windowsHide: true, encoding: 'utf8', timeout: 60000 })
+    modelConfigured = false
+    contractMode = 'contract-ok'
+    const offlineDraft = await api('/recognize-contract', { filePath: pdf1, mode: 'model' })
+    assert.equal(offlineDraft.ok, true)
+    assert.equal(offlineDraft.recognition.used, 'offline', '无模型走离线兜底')
+    assert.equal(offlineDraft.degraded, true, '降级如实标注')
+    assert.equal(offlineDraft.degradation.code, 'intake_model_unconfigured')
+    assert.equal(offlineDraft.draft.fields.find(f => f.field === 'signed_on').value, '2026-03-05', '离线抽签订日')
+    assert.equal(offlineDraft.draft.fields.find(f => f.field === 'amount_cents').value, '5000000', '离线抽5万元→5000000分')
+    assert.equal(offlineDraft.draft.fields.find(f => f.field === 'currency').value, 'CNY')
+    assert.ok(offlineDraft.draft.sourceRefs.some(r => r.field === 'signed_on' && r.page >= 1 && typeof r.start === 'number' && r.end > r.start && r.quote.includes('2026年3月5日')), '候选回原页/原段')
+    const offlineLedger = await api('/ai-requests?kind=recognizeContract')
+    const offlineRow = offlineLedger.requests.find(r => r.id === offlineDraft.requestId)
+    assert.equal(offlineRow.status, 'done'); assert.equal(offlineRow.result.degraded, true)
+    assert.equal(offlineLedger.kinds.find(k => k.kind === 'recognizeContract').bridgeWired, true, '#17 切真实数据面')
+    assert.equal(offlineLedger.kinds.find(k => k.kind === 'autoFill').bridgeWired, false, '另两路 501 保留')
+    // 模型识别 + 坏 JSON 具名 + 取消后不写案
+    modelConfigured = true
+    contractMode = 'contract-badjson'
+    const badJsonContract = await request('/recognize-contract', { filePath: pdf1 })
+    assert.equal(badJsonContract.status, 422, '合同坏 JSON 具名 422'); assert.equal(badJsonContract.body.code, 'intake_model_result_invalid')
+    // 取消直接走 workspace /intake 作业（registry 同步等待，由等待方断开触发中止）
+    contractMode = 'contract-hold'
+    const wsHold = await api('/intake/recognize', { mode: 'model', target: 'contract', text: '甲方：合成甲公司\n乙方：合成乙公司\n签订日期：2026年3月5日\n合同价款：人民币5万元' }, 'workspace')
+    let liveJob = wsHold.job
+    for (let i = 0; i < 200 && !liveJob.threadId; i++) {
+      await new Promise(r => setTimeout(r, 20))
+      liveJob = (await api('/intake/jobs?id=' + encodeURIComponent(wsHold.job.id), undefined, 'workspace')).job
+    }
+    const cancelledJob = (await api('/intake/cancel', { id: wsHold.job.id }, 'workspace')).job
+    assert.equal(cancelledJob.status, 'cancelled', '合同识别作业取消')
+    assert.equal(cancelledJob.result, undefined, '取消不产出草稿')
+    // 取消待确认草稿：不写案
+    contractMode = 'contract-ok'
+    const recog1 = await api('/recognize-contract', { filePath: pdf1 })
+    const termsBefore = await api('/contract-terms?caseId=' + encodeURIComponent(conflictCase.id))
+    assert.equal(termsBefore.count, 0, '待确认不写案')
+    const cancelledDraft = await api('/recognize-contract/cancel', { requestId: recog1.requestId })
+    assert.equal(cancelledDraft.cancelled, true)
+    const cancelledApply = await request('/recognize-contract/apply', { caseId: conflictCase.id, requestId: recog1.requestId, confirm: true })
+    assert.equal(cancelledApply.status, 409, '取消后的草稿不能应用')
+    // 应用：默认仅填空；不覆盖已填；不把合同日期/价款写收案日/诉争标的
+    const caseBeforeContract = (await api('/workbench/case?id=' + encodeURIComponent(conflictCase.id))).case
+    const recog2 = await api('/recognize-contract', { filePath: pdf1, caseId: conflictCase.id })
+    assert.equal(recog2.recognition.used, 'model', '模型识别可用')
+    const noConfirm = await request('/recognize-contract/apply', { caseId: conflictCase.id, requestId: recog2.requestId, confirm: false })
+    assert.equal(noConfirm.status, 400, '未明确确认不能应用')
+    const partApply = await api('/recognize-contract/apply', { caseId: conflictCase.id, requestId: recog2.requestId, confirm: true, fields: ['party_name'] })
+    assert.ok(partApply.applied.includes('party_name'))
+    assert.equal(partApply.term.parties.length, 3, '多方合同主体入合同字段')
+    const fullApply = await api('/recognize-contract/apply', { caseId: conflictCase.id, requestId: recog2.requestId, confirm: true })
+    assert.deepEqual(fullApply.skipped.map(s => s.field).sort(), ['parties', 'party_name'], '已填字段不被覆盖')
+    assert.ok(fullApply.applied.includes('signed_on') && fullApply.applied.includes('amount_cents') && fullApply.applied.includes('currency'))
+    const caseAfterContract = (await api('/workbench/case?id=' + encodeURIComponent(conflictCase.id))).case
+    assert.equal(caseAfterContract.opened_on, caseBeforeContract.opened_on, '合同签订日不当收案日')
+    assert.equal(caseAfterContract.amount_cents, caseBeforeContract.amount_cents, '合同价款不当诉争标的')
+    assert.equal(caseAfterContract.revision, caseBeforeContract.revision, '默认应用不改案件主档')
+    // 第二份合同（多方/不同币种）独立按案与原件版本定位
+    contractMode = 'contract-2'
+    const recog3 = await api('/recognize-contract', { filePath: pdf2, caseId: conflictCase.id })
+    assert.equal(recog3.draft.fields.find(f => f.field === 'currency').value, 'USD')
+    assert.equal(recog3.draft.fields.find(f => f.field === 'amount_cents').value, '1200000')
+    assert.equal(recog3.draft.sourceRefs.find(r => r.field === 'signed_on').page, 1)
+    const apply3 = await api('/recognize-contract/apply', { caseId: conflictCase.id, requestId: recog3.requestId, confirm: true })
+    assert.ok(apply3.applied.includes('currency') && apply3.applied.includes('amount_cents'))
+    const termsAll = await api('/contract-terms?caseId=' + encodeURIComponent(conflictCase.id))
+    assert.equal(termsAll.count, 2, '按案与原件版本各存一条合同字段')
+    assert.deepEqual(termsAll.terms.map(t => t.currency).sort(), ['CNY', 'USD'], '不同币种金额分别保留不静默合并')
+    assert.ok(termsAll.terms.every(t => t.sourceSha256.length === 64 && t.partyName && t.signedOn), '按原件版本(sha256)定位')
+    // 既有当事人明确勾选且原字段为空时走 workbench.save；不勾选不动
+    contractMode = 'contract-ok'
+    const partyCase = await createCase('P07-W02 当事人回填案')
+    await api('/cases/update', { id: partyCase.id, party: '', expectedRevision: partyCase.revision })
+    const recog4 = await api('/recognize-contract', { filePath: pdf1, caseId: partyCase.id })
+    const applyNoParty = await api('/recognize-contract/apply', { caseId: partyCase.id, requestId: recog4.requestId, confirm: true, fields: ['party_name'] })
+    assert.ok(applyNoParty.term.partyName.includes('合成甲公司'))
+    assert.equal((await api('/workbench/case?id=' + encodeURIComponent(partyCase.id))).case.party || '', '', '未明确勾选不动既有当事人')
+    const partyCase2 = await createCase('P07-W02 当事人回填案二')
+    await api('/cases/update', { id: partyCase2.id, party: '', expectedRevision: partyCase2.revision })
+    const recog5 = await api('/recognize-contract', { filePath: pdf1, caseId: partyCase2.id })
+    const applyWithParty = await api('/recognize-contract/apply', { caseId: partyCase2.id, requestId: recog5.requestId, confirm: true, fields: ['party_name'], confirmParty: true })
+    assert.ok(applyWithParty.term.partyName.includes('合成甲公司'))
+    const partyFilled = (await api('/workbench/case?id=' + encodeURIComponent(partyCase2.id))).case
+    assert.ok(partyFilled.party.includes('合成甲公司'), '明确勾选且原为空→workbench.save 回填当事人')
+    assert.ok(partyFilled.revision > 1, '回填走主档写入口升版')
+    // 故障回滚：合同应用审计失败→合同字段与主档一起回滚
+    contractMode = 'contract-2'
+    const rollbackCase = await createCase('P07-W02 合同回滚案')
+    const recog6 = await api('/recognize-contract', { filePath: pdf2, caseId: rollbackCase.id })
+    const faultDb2 = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try { faultDb2.exec("CREATE TRIGGER p07w02_fault2 BEFORE INSERT ON audit_events WHEN NEW.kind = 'contract.terms.apply' BEGIN SELECT RAISE(ABORT, 'synthetic-contract-fault'); END") } finally { faultDb2.close() }
+    const faultApply = await request('/recognize-contract/apply', { caseId: rollbackCase.id, requestId: recog6.requestId, confirm: true })
+    assert.ok(faultApply.status >= 400, '审计故障合同应用失败')
+    assert.equal((await api('/contract-terms?caseId=' + encodeURIComponent(rollbackCase.id))).count, 0, '故障回滚合同字段')
+    const clearDb2 = new DatabaseSync(process.env.JUSCITE_CASES_REGISTRY_DB)
+    try { clearDb2.exec('DROP TRIGGER p07w02_fault2') } finally { clearDb2.close() }
+    const retryApply = await api('/recognize-contract/apply', { caseId: rollbackCase.id, requestId: recog6.requestId, confirm: true })
+    assert.ok(retryApply.applied.length >= 4, '取消故障后可重试应用')
+    // 缺宿主具名失败（cases-only 挂载）在与 P07-W02 主段分离处另记；此处核实 host 可用
+    // 相关端点权限拒绝（来件/无案应用拒绝）在权限测试中未涉及团队模式（NOT_RUN）
+
+    // ── K0340：问题卡参考文本只供阅读、不代答；取消丢弃推荐 ──
+    const { UserInputGate, askUserInput, parseUserInputResolveBody } = await import(pathToFileURL(join(repo, 'runtime/dist/server/user-input-gate.js')).href)
+    const { EventBus } = await import(pathToFileURL(join(repo, 'runtime/dist/server/events.js')).href)
+    const bus = new EventBus(rig.store)
+    const gate = new UserInputGate()
+    rig.store.createThread({ id: 'thr_q_input', title: '问题卡', status: 'idle', mode: 'agent' })
+    rig.store.createTurn({ id: 'turn_q_input', thread_id: 'thr_q_input', status: 'running' })
+    const caseBeforeQuestion = (await api('/workbench/case?id=' + encodeURIComponent(imageCase.id))).case
+    const questionInput = {
+      threadId: 'thr_q_input', turnId: 'turn_q_input', prompt: '请核对合成问题',
+      questions: [{ id: 'q1', header: '事实核对', question: '收案日期是否为2026-03-05？', options: [{ label: '是', description: '' }, { label: '否', description: '' }], note: '模型建议：参考材料一记为2026-03-05（仅供阅读，不代答）' }],
+    }
+    // 取消：不自动采纳推荐；建议一并丢弃（无 answers）
+    const cancelPromise = askUserInput(gate, rig.store, bus, questionInput)
+    await new Promise(r => setTimeout(r, 10))
+    const cancelId = [...gate.entries.keys()][0]
+    assert.ok(cancelId)
+    const pendingEntry = gate.get(cancelId)
+    assert.equal(pendingEntry.questions[0].note, questionInput.questions[0].note, 'question.note 保留为展示元数据')
+    const parsedCancel = parseUserInputResolveBody({ cancelled: true })
+    assert.equal(parsedCancel.ok, true)
+    assert.equal(gate.resolve(cancelId, parsedCancel.resolution), true)
+    const cancelledResolution = await cancelPromise
+    assert.equal(cancelledResolution.status, 'cancelled')
+    assert.equal(cancelledResolution.answers, undefined, '取消后建议/推荐不入已答字段')
+    assert.equal((await api('/workbench/case?id=' + encodeURIComponent(imageCase.id))).case.revision, caseBeforeQuestion.revision, '取消后案件字段不变')
+    const cancelItem = rig.store.getTurn('turn_q_input')?.items?.find(i => i.kind === 'user_input')
+      || (rig.store.listItems?.('turn_q_input') || []).find(i => i.kind === 'user_input')
+    if (cancelItem) assert.equal(cancelItem.answers, undefined, '取消条目无 answers')
+    // 提交人工答复：只把人实际选项当答复
+    const answerPromise = askUserInput(gate, rig.store, bus, questionInput)
+    await new Promise(r => setTimeout(r, 10))
+    const answerId = [...gate.entries.keys()].find(id => id !== cancelId)
+    assert.ok(answerId)
+    assert.equal((await api('/workbench/case?id=' + encodeURIComponent(imageCase.id))).case.revision, caseBeforeQuestion.revision, '未提交前案件字段不变')
+    const parsedAnswer = parseUserInputResolveBody({ answers: [{ id: 'q1', label: '否', value: '否' }] })
+    assert.equal(parsedAnswer.ok, true)
+    assert.equal(gate.resolve(answerId, parsedAnswer.resolution), true)
+    const answered = await answerPromise
+    assert.equal(answered.status, 'submitted')
+    assert.deepEqual(answered.answers, [{ id: 'q1', label: '否', value: '否' }], '只记录人实际选项，不采纳模型推荐')
+    assert.equal(answered.answers.some(a => String(a.value).includes('2026-03-05')), false, '推荐文本不进入 answers')
+    assert.equal(gate.get(answerId).questions[0].note.includes('模型建议'), true, '参考文本仍在题面元数据')
+
+    // ── 构建产物 + 真实宿主启用/禁用/再启用与重启恢复 ──
+    const casesBundle = readFileSync(join(repo, 'plugins/dsh-engine/cases/client/cases-client.js'), 'utf8')
+    const wsBundle = readFileSync(join(repo, 'plugins/dsh-engine/workspace/client/index.js'), 'utf8')
+    for (const marker of ['data-extraction-profile', 'data-effective-profile', 'data-next-step-blockers', 'data-fact-candidates']) assert.ok(casesBundle.includes(marker), 'cases 构建产物含 ' + marker)
+    for (const marker of ['data-contract-import', 'data-contract-draft', 'data-contract-terms', 'data-fact-candidates']) assert.ok(wsBundle.includes(marker), 'workspace 构建产物含 ' + marker)
+    await rig.reopen()
+    const runAfter = await api('/case-analysis/fact-candidates?intakeId=' + encodeURIComponent(intake1.id))
+    assert.equal(runAfter.run.status, 'completed', '重启后 case_analysis_runs 可读')
+    assert.ok(runAfter.candidates.length >= 2)
+    const termsAfter = await api('/contract-terms?caseId=' + encodeURIComponent(conflictCase.id))
+    assert.equal(termsAfter.count, 2, '重启后合同字段可读')
+    const profileAfter = await api('/extraction/profile?caseId=' + encodeURIComponent(imageCase.id))
+    assert.equal(profileAfter.effectiveProfile.scalars.claim_amount.value, '5万元', '重启后画像差量可读')
+    console.log('P07-W02 intake/extraction/contract/question PASS')
+  } finally { await rig.close() }
+})

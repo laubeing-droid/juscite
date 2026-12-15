@@ -854,6 +854,25 @@ export class CasesRegistryStore {
         manifest_hash TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS case_contract_terms (
+        id TEXT PRIMARY KEY,
+        case_id TEXT NOT NULL,
+        request_id TEXT NOT NULL DEFAULT '',
+        source_path TEXT NOT NULL DEFAULT '',
+        source_sha256 TEXT NOT NULL DEFAULT '',
+        source_revision TEXT NOT NULL DEFAULT '',
+        party_name TEXT NOT NULL DEFAULT '',
+        parties_json TEXT NOT NULL DEFAULT '[]',
+        signed_on TEXT NOT NULL DEFAULT '',
+        amount_cents TEXT NOT NULL DEFAULT '',
+        currency TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL DEFAULT '',
+        fields_json TEXT NOT NULL DEFAULT '{}',
+        source_refs_json TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS case_contract_terms_source ON case_contract_terms(case_id, source_sha256);
       CREATE TABLE IF NOT EXISTS case_threads(
         id INTEGER PRIMARY KEY AUTOINCREMENT,thread_id TEXT NOT NULL,case_id TEXT NOT NULL DEFAULT '',
         kind TEXT NOT NULL DEFAULT 'case',title TEXT NOT NULL DEFAULT '',archived INTEGER NOT NULL DEFAULT 0,
@@ -1030,12 +1049,16 @@ export class CasesRegistryStore {
     })
   }
 
-  /** #161: compare and write share the SQLite writer lock; stale writes change nothing. */
+  /** #161: compare and write share the SQLite writer lock; stale writes change nothing.
+   * P07-W02（主审改口 2026-12-14）：允许嵌套——已在事务内时用 SAVEPOINT，使「采纳/写入/
+   * 审计」可在同一事务内完成并在任一环节失败时整体回滚；顶层调用语义不变。 */
   mutateCase(id, expectedRevision, write) {
     if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
       throw new NamedApiError('invalid_request', 'expectedRevision 必须是正整数')
     }
-    this.db.exec('BEGIN IMMEDIATE')
+    const nested = this.db.isTransaction === true
+    if (nested) this.db.exec('SAVEPOINT case_mutate')
+    else this.db.exec('BEGIN IMMEDIATE')
     try {
       const current = this.get(id)
       if (current && expectedRevision !== undefined && current.revision !== expectedRevision) {
@@ -1044,10 +1067,15 @@ export class CasesRegistryStore {
         })
       }
       const result = write()
-      this.db.exec('COMMIT')
+      if (nested) this.db.exec('RELEASE case_mutate')
+      else this.db.exec('COMMIT')
       return result
     } catch (error) {
-      this.db.exec('ROLLBACK')
+      if (nested) {
+        try { this.db.exec('ROLLBACK TO case_mutate; RELEASE case_mutate') } catch { /* 已由外层回滚 */ }
+      } else {
+        this.db.exec('ROLLBACK')
+      }
       throw error
     }
   }
@@ -1662,13 +1690,19 @@ export class CasesRegistryStore {
   importFromFolder(folderPath,auditAppend,opts={}) {
     const plan=this.scanFolder(folderPath,opts)
     if(!plan.count&&!plan.caseId)throw new NamedApiError('validation_error','文件夹中未找到可解析的文档（支持 pdf/doc/docx/xls/xlsx/txt）',400,{...plan,ok:false})
-    const result=this.commitImport({...plan,planToken:opts.planToken??plan.planToken},'import',auditAppend)
+    // P07-W02（主审改口 2026-12-14）：显式计划票重放保留请求的 caseId/previousToken，
+    // 不把续扫新游标（plan.previousToken=last.token）冒充成旧票的前序。
+    const {caseId:_planCase,previousToken:_planPrev,...restPlan}=plan
+    const result=this.commitImport({...restPlan,planToken:opts.planToken??plan.planToken,
+      ...(opts.caseId!==undefined?{caseId:opts.caseId}:{}),...(opts.previousToken!==undefined?{previousToken:opts.previousToken}:{})},'import',auditAppend)
     return {...result,case:this.get(result.caseId)}
   }
 
   createFromFolder(folderPath, opts={}, auditAppend) {
     const plan=this.importPlan(folderPath,opts)
-    const result=this.commitImport({...plan,planToken:opts.planToken??plan.planToken,owner:opts.owner},'create',auditAppend)
+    const {caseId:_planCase,previousToken:_planPrev,...restPlan}=plan
+    const result=this.commitImport({...restPlan,planToken:opts.planToken??plan.planToken,owner:opts.owner,
+      ...(opts.caseId!==undefined?{caseId:opts.caseId}:{}),...(opts.previousToken!==undefined?{previousToken:opts.previousToken}:{})},'create',auditAppend)
     return {...result,case:this.get(result.caseId),import:result.files.length?{files:result.files,warnings:result.warnings}:null}
   }
 
@@ -2512,9 +2546,238 @@ export function mountRegistryFace(ctx, config, deps = {}) {
   bridgeMissingRoute('/import/analyze', 'analyzeImportFolder', 'analyzeImportFolder', (b) => (
     { targetPath: resolveImportSource(b?.folderPath) }
   ))
-  bridgeMissingRoute('/recognize-contract', 'recognizeContract', 'recognizeContract', (b) => (
-    { targetPath: resolveContractSource(b?.filePath) }
-  ))
+  // ── P07-W02 / K0176：recognize-contract 从 501 具名桥切到真实合同识别数据面。
+  // 共享 workspace intake 识别服务（预算/取消/离线降级），合同小 schema 只取主体、
+  // 签订日、价款/币种、事项及出处；返回待确认草稿，默认仅填空，不写案、不把合同
+  // 日期/价款当收案日或诉争标的（改口 2026-12-14）。 ──
+  const contractWorkspace = '/v1/dsh/plugin-api/api/juscite-workspace/intake'
+  let contractWorkbench = null
+  const contractError = (error, fallbackStatus = 502, fallbackCode = 'contract_recognition_failed') => {
+    const message = error instanceof Error ? error.message : String(error)
+    const reported = error?.code && error.code !== 'dependency_unavailable' ? error.code
+      : (/^(?:intake|access|contract)_[a-z_]+$/.test(message) ? message : error?.code || fallbackCode)
+    return new NamedApiError(reported, message || '合同识别失败', Number(error?.status) >= 400 && Number(error?.status) < 600 ? Number(error.status) : fallbackStatus)
+  }
+  const contractRowView = (row) => ({
+    id: row.id, caseId: row.case_id, requestId: row.request_id, sourcePath: row.source_path,
+    sourceSha256: row.source_sha256, sourceRevision: row.source_revision,
+    partyName: row.party_name, parties: JSON.parse(row.parties_json || '[]'), signedOn: row.signed_on,
+    amountCents: row.amount_cents, currency: row.currency, subject: row.subject,
+    fields: JSON.parse(row.fields_json || '{}'), sourceRefs: JSON.parse(row.source_refs_json || '[]'),
+    createdAt: row.created_at, updatedAt: row.updated_at,
+  })
+  regRoute('/recognize-contract', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || Array.isArray(b)) throw new NamedApiError('validation_error', '合同识别需要 JSON 对象')
+    const filePath = resolveContractSource(b.filePath)
+    const mode = b.mode === undefined ? 'model' : b.mode
+    if (!['model', 'smart', 'offline'].includes(mode)) throw new NamedApiError('validation_error', '合同识别模式仅支持 model | smart | offline')
+    let caseId = ''
+    if (b.caseId !== undefined) {
+      if (typeof b.caseId !== 'string' || !b.caseId) throw new NamedApiError('validation_error', 'caseId 须为案件编号字符串')
+      caseId = requireCase(b.caseId)
+      if (access.team) await access.must(caseId, 'edit')
+    }
+    const row = cases.createAiRequest('recognizeContract', { targetPath: filePath, ...(caseId ? { caseId } : {}) })
+    const headers = { ...(ctx.connection.requestHeaders?.() ?? request.headers) }
+    const ws = (path, body) => businessRequest(contractWorkspace + path, body, headers, request.signal)
+    const mark = (status, errorCode, result) => cases.db.prepare('UPDATE case_ai_requests SET status = ?, error_code = ?, result = ?, updated_at = ? WHERE id = ?')
+      .run(status, errorCode ?? null, result === undefined || result === null ? null : JSON.stringify(result), Date.now(), row.id)
+    let bytes
+    try {
+      bytes = readFileSync(filePath)
+    } catch {
+      mark('failed', 'contract_read_failed', { message: '合同文件不可读取' })
+      throw new NamedApiError('validation_error', '委托合同文件不可读取')
+    }
+    const sha256 = createHash('sha256').update(bytes).digest('hex')
+    mark('running', null, null)
+    try {
+      const documentJob = (await ws('/document-text', { name: basename(filePath), dataBase64: bytes.toString('base64') })).job
+      if (!documentJob?.id) throw new NamedApiError('contract_document_unreadable', '合同文档解析未返回作业编号', 502)
+      let sourceText = '', documentInfo = null
+      for (let i = 0; i < 3600; i++) {
+        request.signal.throwIfAborted()
+        const current = (await ws('/jobs?id=' + encodeURIComponent(documentJob.id))).job
+        if (current.status === 'completed') { sourceText = current.result?.sourceText ?? ''; documentInfo = current.result?.document ?? null; break }
+        if (current.status === 'failed') throw new NamedApiError(/^intake_/.test(String(current.error?.code)) ? current.error.code : 'contract_document_unreadable', current.error?.message || '合同原文解析失败', 422)
+        if (current.status === 'cancelled') throw new NamedApiError('intake_cancelled', '合同识别已取消，未写案', 409)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      if (!sourceText.trim()) throw new NamedApiError('contract_document_empty', '合同没有可读文字，未识别', 422)
+      const recognitionJob = (await ws('/recognize', { mode, target: 'contract', text: sourceText, auxiliaryNames: false })).job
+      if (!recognitionJob?.id) throw new NamedApiError('contract_model_unavailable', '合同识别作业未创建', 502)
+      let finished = null
+      for (let i = 0; i < 3600; i++) {
+        request.signal.throwIfAborted()
+        const current = (await ws('/jobs?id=' + encodeURIComponent(recognitionJob.id))).job
+        if (current.status === 'completed') { finished = current; break }
+        if (current.status === 'failed') throw new NamedApiError(current.error?.code || 'contract_recognition_failed', current.error?.message || '合同识别失败', current.error?.code === 'intake_model_result_invalid' ? 422 : 502)
+        if (current.status === 'cancelled') throw new NamedApiError('intake_cancelled', '合同识别已取消，未写案', 409)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      if (!finished) throw new NamedApiError('intake_model_timeout', '合同识别超时，未写案', 504)
+      const draft = finished.result?.draft ?? {}
+      const recognition = finished.result?.recognition ?? {}
+      const sourceRefs = Array.isArray(draft.sourceRefs) ? draft.sourceRefs : []
+      const fields = ['party_name', 'signed_on', 'amount_cents', 'currency', 'subject'].map((field) => ({
+        field, value: draft[field] ?? '', state: draft[field] ? 'pending' : 'unknown',
+        sourceRefs: sourceRefs.filter((ref) => ref.field === field || (field === 'party_name' && ref.field === 'parties')),
+      }))
+      const payload = {
+        draft: { ...draft, fields, pending: fields.filter((f) => !f.value).map((f) => f.field), sourceRefs },
+        recognition,
+        source: { path: filePath, name: basename(filePath), bytes: bytes.length, sha256, document: documentInfo },
+        note: finished.result?.note || '',
+        degraded: finished.result?.degraded === true,
+        ...(finished.result?.degraded ? { degradation: { code: recognition.degradedReason || 'intake_model_unconfigured' } } : {}),
+      }
+      mark('done', null, payload)
+      cases.appendAudit('contract.recognize', row.id, { caseId, path: filePath, sha256, used: recognition.used || '', degraded: payload.degraded })
+      return { ok: true, requestId: row.id, ...payload }
+    } catch (error) {
+      const aborted = request.signal.aborted || error?.code === 'intake_cancelled' || error?.name === 'AbortError'
+      mark(aborted ? 'aborted' : 'failed', aborted ? 'cancelled' : (error?.code || 'contract_recognition_failed'), { message: error instanceof Error ? error.message : String(error) })
+      if (aborted) {
+        const failure = new NamedApiError('intake_cancelled', '合同识别已取消，未写案', 409)
+        failure.extra = { requestId: row.id }
+        throw failure
+      }
+      const failure = contractError(error, error instanceof NamedApiError ? error.status || 502 : 502)
+      throw new NamedApiError(failure.code, failure.message, failure.status, { ...(failure.extra || {}), requestId: row.id })
+    }
+  })
+  regRoute('/recognize-contract/apply', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || Array.isArray(b) || typeof b.caseId !== 'string') throw new NamedApiError('validation_error', '合同字段应用需要 caseId 对象')
+    if (b.confirm !== true) throw new NamedApiError('validation_error', '请逐项复核并确认后再应用合同字段')
+    const caseId = requireCase(b.caseId)
+    if (access.team) await access.must(caseId, 'edit')
+    if (typeof b.requestId !== 'string' || !b.requestId) throw new NamedApiError('validation_error', '需要识别请求 requestId')
+    const aiRow = cases.db.prepare('SELECT * FROM case_ai_requests WHERE id = ? AND kind = ?').get(b.requestId, 'recognizeContract')
+    if (!aiRow) throw new NamedApiError('not_found', '合同识别请求不存在', 404)
+    if (aiRow.status === 'aborted' || aiRow.status === 'failed') throw new NamedApiError('contract_request_cancelled', '该合同识别已取消或失败，不能应用', 409)
+    const result = aiRow.result ? JSON.parse(aiRow.result) : null
+    if (!result?.draft) throw new NamedApiError('contract_draft_missing', '合同识别未产出待确认草稿', 409)
+    if (result.applied && result.appliedCaseId && result.appliedCaseId !== caseId) throw new NamedApiError('conflict', '该识别结果已应用于其他案件', 409)
+    const draftFields = Array.isArray(result.draft.fields) ? result.draft.fields : []
+    const selected = new Map()
+    if (Array.isArray(b.fields)) {
+      for (const item of b.fields) {
+        if (typeof item === 'string') {
+          const found = draftFields.find((f) => f.field === item)
+          if (!found) throw new NamedApiError('validation_error', `未知合同字段：${item}`)
+          selected.set(item, found.value)
+        } else if (item && typeof item === 'object' && typeof item.field === 'string') {
+          const known = draftFields.find((f) => f.field === item.field) || item.field === 'parties'
+          if (!known) throw new NamedApiError('validation_error', `未知合同字段：${item.field}`)
+          selected.set(item.field, typeof item.value === 'string' ? item.value : (draftFields.find((f) => f.field === item.field)?.value ?? ''))
+        } else throw new NamedApiError('validation_error', 'fields 须为字段名或 {field,value} 数组')
+      }
+    } else {
+      for (const f of draftFields) if (f.value) selected.set(f.field, f.value)
+    }
+    if (!selected.size) throw new NamedApiError('validation_error', '没有可应用的合同字段')
+    const allowed = ['party_name', 'signed_on', 'amount_cents', 'currency', 'subject', 'parties']
+    for (const key of selected.keys()) if (!allowed.includes(key)) throw new NamedApiError('validation_error', `未知合同字段：${key}`)
+    const values = {}
+    if (selected.has('party_name')) values.party_name = String(selected.get('party_name') || '').trim().slice(0, 500)
+    if (selected.has('signed_on')) {
+      const value = String(selected.get('signed_on') || '').trim()
+      if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value + 'T00:00:00Z')) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value)) throw new NamedApiError('validation_error', '签订日期须为有效 YYYY-MM-DD')
+      values.signed_on = value
+    }
+    if (selected.has('amount_cents')) {
+      const value = String(selected.get('amount_cents') || '').trim()
+      if (value && !/^\d+$/.test(value)) throw new NamedApiError('validation_error', '合同价款须为整数分字符串')
+      values.amount_cents = value
+    }
+    if (selected.has('currency')) {
+      const value = String(selected.get('currency') || '').trim().toUpperCase()
+      if (value && !['CNY', 'USD', 'HKD', 'EUR', 'GBP', 'JPY'].includes(value)) throw new NamedApiError('validation_error', '币种不在允许清单')
+      values.currency = value
+    }
+    if (selected.has('subject')) values.subject = String(selected.get('subject') || '').trim().slice(0, 500)
+    if (selected.has('parties')) values.parties = Array.isArray(selected.get('parties')) ? selected.get('parties') : (result.draft.parties || [])
+    else if (selected.has('party_name') && Array.isArray(result.draft.parties)) values.parties = result.draft.parties
+    const source = result.source || {}
+    let sha256 = source.sha256 || ''
+    if (!sha256) {
+      try { sha256 = createHash('sha256').update(readFileSync(source.path || aiRow.target_path)).digest('hex') } catch { sha256 = '' }
+    }
+    if (!sha256) throw new NamedApiError('contract_source_missing', '合同原件版本不可定位', 409)
+    const sourceRevision = source.revision || sha256.slice(0, 16)
+    const existing = cases.db.prepare('SELECT * FROM case_contract_terms WHERE case_id = ? AND source_sha256 = ?').get(caseId, sha256)
+    const applied = [], skipped = []
+    const write = () => {
+      const prior = existing ? {
+        party_name: existing.party_name, signed_on: existing.signed_on, amount_cents: existing.amount_cents,
+        currency: existing.currency, subject: existing.subject, parties: JSON.parse(existing.parties_json || '[]'),
+      } : {}
+      const next = {}
+      for (const [field, value] of Object.entries(values)) {
+        const empty = field === 'parties' ? !Array.isArray(prior.parties) || prior.parties.length === 0 : !prior[field]
+        if (!empty && b.override !== true) { skipped.push({ field, reason: '已有内容' }); continue }
+        next[field] = value
+        applied.push(field)
+      }
+      if (!Object.keys(next).length) return { applied, skipped, term: existing ? contractRowView(existing) : null }
+      const merged = { ...prior, ...next }
+      const fieldsJson = { ...(existing ? JSON.parse(existing.fields_json || '{}') : {}), ...Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v])) }
+      const now = Date.now()
+      let termId
+      if (existing) {
+        termId = existing.id
+        cases.db.prepare(`UPDATE case_contract_terms SET request_id=?, source_path=?, source_revision=?, party_name=?, parties_json=?, signed_on=?, amount_cents=?, currency=?, subject=?, fields_json=?, source_refs_json=?, updated_at=? WHERE id=?`)
+          .run(aiRow.id, source.path || aiRow.target_path || '', sourceRevision, merged.party_name || '', JSON.stringify(merged.parties || []), merged.signed_on || '', merged.amount_cents || '', merged.currency || '', merged.subject || '', JSON.stringify(fieldsJson), JSON.stringify(result.draft.sourceRefs || []), now, termId)
+      } else {
+        termId = 'term_' + randomUUID()
+        cases.db.prepare(`INSERT INTO case_contract_terms (id, case_id, request_id, source_path, source_sha256, source_revision, party_name, parties_json, signed_on, amount_cents, currency, subject, fields_json, source_refs_json, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(termId, caseId, aiRow.id, source.path || aiRow.target_path || '', sha256, sourceRevision, merged.party_name || '', JSON.stringify(merged.parties || []), merged.signed_on || '', merged.amount_cents || '', merged.currency || '', merged.subject || '', JSON.stringify(fieldsJson), JSON.stringify(result.draft.sourceRefs || []), now, now)
+      }
+      // 既有当事人：仅明确勾选且原字段为空时走 workbench.save（嵌套 SAVEPOINT 同事务）。
+      const current = cases.get(caseId)
+      if (b.confirmParty === true && next.party_name && current && !String(current.party || '').trim()) {
+        if (typeof contractWorkbench?.save !== 'function') throw new NamedApiError('dependency_unavailable', '当事人回写需要 workbench 公开写入口', 503)
+        contractWorkbench.save({
+          title: current.title || '', party: next.party_name, opponent: current.opponent || '', caseNo: current.caseNo || '', owner: current.owner || '',
+          case_type: current.case_type || '', cause: current.cause || '', court: current.court || '', our_role: current.our_role || '',
+          opened_on: current.opened_on || '', closed_on: current.closed_on || '', case_status: current.case_status || 'draft',
+          amount_cents: Number(current.amount_cents || 0), agency_fee_cents: current.agency_fee_cents ?? '',
+          id: caseId, expectedRevision: current.revision,
+        })
+        cases.appendAudit('contract.party.adopt', caseId, { termId, partyName: next.party_name })
+      }
+      // 同一识别结果应用标记：防重复应用到别案；保留审计。
+      const markedResult = { ...result, applied: true, appliedCaseId: caseId, appliedAt: now, appliedFields: applied }
+      cases.db.prepare('UPDATE case_ai_requests SET result = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(markedResult), now, aiRow.id)
+      cases.appendAudit('contract.terms.apply', caseId, { termId, requestId: aiRow.id, applied, skipped, sha256 })
+      const row = cases.db.prepare('SELECT * FROM case_contract_terms WHERE id = ?').get(termId)
+      return { applied, skipped, term: contractRowView(row) }
+    }
+    const output = cases.mutateCase(caseId, b.expectedRevision, write)
+    return { ok: true, ...output }
+  })
+  regRoute('/contract-terms', ['GET', 'HEAD'], async (request) => {
+    const caseId = q(request, 'caseId') || ''
+    if (!caseId) throw new NamedApiError('validation_error', '需要 caseId')
+    requireCase(caseId)
+    if (access.team) await access.must(caseId, 'view')
+    const rows = cases.db.prepare('SELECT * FROM case_contract_terms WHERE case_id = ? ORDER BY created_at, id').all(caseId)
+    return { terms: rows.map(contractRowView), count: rows.length }
+  })
+  regRoute('/recognize-contract/cancel', ['POST'], async (request) => {
+    const b = await readBody(request)
+    if (!b || typeof b !== 'object' || typeof b.requestId !== 'string' || !b.requestId) throw new NamedApiError('validation_error', '取消需要 requestId')
+    const aiRow = cases.db.prepare('SELECT * FROM case_ai_requests WHERE id = ? AND kind = ?').get(b.requestId, 'recognizeContract')
+    if (!aiRow) throw new NamedApiError('not_found', '合同识别请求不存在', 404)
+    const result = aiRow.result ? JSON.parse(aiRow.result) : null
+    if (result?.applied) throw new NamedApiError('contract_already_applied', '合同识别结果已应用，不能取消', 409)
+    cases.db.prepare("UPDATE case_ai_requests SET status = 'aborted', error_code = 'cancelled', updated_at = ? WHERE id = ?").run(Date.now(), aiRow.id)
+    cases.appendAudit('contract.cancel', aiRow.id, { caseId: aiRow.case_id || '', previousStatus: aiRow.status })
+    return { ok: true, requestId: aiRow.id, status: 'aborted', cancelled: true }
+  })
 
   regRoute('/ai-requests', ['GET', 'HEAD'], async (request) => {
     const kind = q(request, 'kind') ?? undefined
@@ -2532,9 +2795,9 @@ export function mountRegistryFace(ctx, config, deps = {}) {
       kinds: [
         { kind: 'autoFill', channel: '#12 cases:autoFill', route: 'POST /autofill', bridgeWired: false },
         { kind: 'analyzeImportFolder', channel: '#15 cases:analyzeImportFolder', route: 'POST /import/analyze', bridgeWired: false },
-        { kind: 'recognizeContract', channel: '#17 cases:recognizeContract', route: 'POST /recognize-contract', bridgeWired: false },
+        { kind: 'recognizeContract', channel: '#17 cases:recognizeContract', route: 'POST /recognize-contract', bridgeWired: true },
       ],
-      bridgePending: '执行面 = B5 M07 脱敏会话 + 批6 M12 评估已决不桥接 ai-continuations（原模块头注），待业主圈定批次',
+      bridgePending: '其余通道执行面 = B5 M07 脱敏会话 + 批6 M12 评估已决不桥接 ai-continuations（原模块头注），待业主圈定批次（#17 已由 P07-W02 接真实合同识别面）',
       requests,
       count: requests.length,
     }
@@ -2723,7 +2986,8 @@ export function mountRegistryFace(ctx, config, deps = {}) {
     return cases.caseDir(id)
   }
 
-  return { cases, clients, workspaceRoot, access, ownerCaseOf:access.ownerCaseOf }
+  const setWorkbench = (value) => { contractWorkbench = value }
+  return { cases, clients, workspaceRoot, access, ownerCaseOf:access.ownerCaseOf, setWorkbench }
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {

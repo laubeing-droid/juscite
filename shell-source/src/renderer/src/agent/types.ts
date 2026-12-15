@@ -96,6 +96,8 @@ export type UserInputQuestion = {
   kind?: UserInputQuestionKind
   /** kind="documents" 的所需文件类别（文件名只展示）。 */
   accept?: string[]
+  /** P07-W02 / K0340：模型建议/证据反馈参考文本只供展示，不代答。 */
+  note?: string
 }
 
 export type UserInputAnswer = {

@@ -566,13 +566,16 @@ function normalizeUserInputQuestion(question: unknown): UserInputQuestion | null
   const accept = Array.isArray(raw.accept)
     ? raw.accept.filter((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0)
     : []
+  // P07-W02 / K0340：模型建议/证据反馈只做参考展示（question.note），不预填、不代答。
+  const note = typeof raw.note === 'string' ? raw.note.trim().slice(0, 4000) : ''
   return {
     header: typeof raw.header === 'string' && raw.header.trim() ? raw.header.trim() : 'Input',
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : 'input',
     question: typeof raw.question === 'string' && raw.question.trim() ? raw.question.trim() : 'Input requested',
     options,
     ...(kind ? { kind } : {}),
-    ...(accept.length > 0 ? { accept } : {})
+    ...(accept.length > 0 ? { accept } : {}),
+    ...(note.length > 0 ? { note } : {})
   }
 }
 

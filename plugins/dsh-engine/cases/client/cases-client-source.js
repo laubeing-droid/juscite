@@ -1851,7 +1851,9 @@
           h(JurisdictionSelectRegion,{key:'jurisdiction-'+selected.case.id,caseId:selected.case.id,onAskAgent}),
           h(CasePlaybook,{key:'playbook-'+selected.case.id,caseId:selected.case.id}),
           h(CaseThreads,{key:selected.case.id,caseId:selected.case.id,activeThreadId,onSelectThread}),
-          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          h(CaseBlockersBanner,{key:'blockers-'+selected.case.id,caseId:selected.case.id}),
+          h('div', { role: 'tablist', 'aria-label': '案件资料', style: { display: 'flex',flexWrap:'wrap', gap: 8, marginBottom: 16 } }, [['nodes','工作节点'],['tasks','关联待办'],['deadlines','法律期限'],['schedule','办案日程'],['hearings','庭期'],['parties','当事人'],['evidence','证据材料'],['analysis','案件分析'],['facts','事实候选'],['interview','问卷文件'],['mail','回邮短码'],['notes','办案笔记'],['profile','画像待核'],['processing','合规登记'],['filings','实体合规'],['own-words','法官原话'],['docket','来文监查'],['syllogism','三段论']].map(([key, label]) => button(label, () => setTab(key), false, { key, role: 'tab', 'aria-selected': tab === key }))),
+          tab === 'facts' && h(CaseFactCandidates,{key:'facts-'+selected.case.id,caseId:selected.case.id}),
           tab === 'analysis' && h(CaseAnalysis,{key:selected.case.id,caseId:selected.case.id,onTab:setTab}),
           tab === 'processing' && h(ComplianceRegisterTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),
           tab === 'filings' && h(EntityComplianceTab,{key:'register-'+selected.case.id,caseId:selected.case.id}),
@@ -3424,6 +3426,31 @@
         ...Object.entries({dueDate:'到期日',lastFiledOn:'实报日期',verifiedOn:'核实日',lastActive:'最后活动日期',certificateDate:'证书日期'}).map(([key,label])=>input(key,label,'date')),
         act('已核对并确认登记',save,!s.clientId)))
   }
+  /* ── P07-W02：案件事实候选（K0462）与『下一步』提示条（K0473，仅提示不阻断其他 tab）。 ── */
+  function CaseFactCandidates({ caseId }) {
+    const [data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+    const run=async fn=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e.message)}finally{setBusy(false)}}
+    const refresh=()=>run(async()=>setData(await api('/case-analysis/fact-candidates?caseId='+encodeURIComponent(caseId))))
+    useEffect(()=>{refresh()},[caseId])
+    const start=()=>run(async()=>{const value=await api('/case-analysis/fact-candidates',{caseId});setData(value);setNotice(value.existing?'同批已有候选（不重复请求）。':'已生成待人工核对事实候选。')})
+    const decide=(candidateId,decision)=>run(async()=>{const value=await api('/case-analysis/fact-candidates',{caseId,runId:data.run.id,candidateId,decision,action:'decide'});setData(value);setNotice(decision==='adopt'?'候选已采纳并写入主档（留审计）。':'候选已驳回（保留候选记录）。')})
+    return h('section',{'data-fact-candidates':true},
+      h('h3',null,'事实候选（带出处，待人工采纳/驳回）'),h('p',{className:'muted'},'缺日期不编造、冲突值并列、同批未读材料明示；只有采纳才写主档并留审计。'),
+      h('div',{className:'actions'},button('启动事实候选抽取',start,busy),button('刷新候选',refresh,busy)),
+      error&&h('p',{role:'alert'},error),notice&&h('p',{role:'status'},notice),
+      data?.unreadMaterials?.length>0&&h('p',null,'同批未读材料：'+data.unreadMaterials.map(m=>m.name+'('+m.materialId+')').join('、')),
+      data?.gaps?.length>0&&h('p',null,'缺口：'+data.gaps.join('；')),
+      (data?.candidates||[]).map(c=>h('div',{key:c.id,'data-fact-candidate':c.id},h('strong',null,c.statement+' = '+c.value+'（'+(c.status||'pending')+'）'),(c.sourceRefs||[]).map((r,i)=>h('small',{key:i},' · 出处 '+r.materialId+' 第'+r.page+'页 「'+r.quote+'」')),c.status==='pending'&&h('span',null,' ',button('采纳',()=>decide(c.id,'adopt'),busy),button('驳回',()=>decide(c.id,'reject'),busy)))))
+  }
+  function CaseBlockersBanner({caseId}) {
+    const [data,setData]=useState(null),[action,setAction]=useState('issue_identification')
+    const refresh=async a=>{try{setData(await api('/case-analysis/blockers?caseId='+encodeURIComponent(caseId)+'&action='+encodeURIComponent(a||action)))}catch{setData({blockers:[]})}}
+    useEffect(()=>{refresh()},[caseId])
+    const blockers=data?.blockers||[]
+    return h('section',{'data-next-step-blockers':true,'aria-label':'下一步提示',style:{padding:10,border:'1px solid var(--ds-border)',marginBottom:12}},
+      h('div',null,h('strong',null,'下一步提示（仅提示，不阻断其他页签）'),' ',h('select',{'aria-label':'选择动作',value:action,onChange:e=>{setAction(e.target.value);refresh(e.target.value)}},[['issue_identification','争点提取'],['legal_research','法律研究'],['legal_analysis','法律分析'],['deliver','交付'],['write_local_doc','新建 DOCX']].map(([k,l])=>h('option',{key:k,value:k},l)))),
+      blockers.length?h('ul',null,blockers.map(b=>h('li',{key:b.code,'data-blocker-code':b.code},b.message+' → '+b.nextAction))):h('p',{className:'muted'},'所选动作无阻断；写作与查材料可独立使用。'))
+  }
   function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
     const [status,setStatus]=useState(null),[profile,setProfile]=useState(null),[form,setForm]=useState(null)
     const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[model,setModel]=useState(''),[source,showSource]=useState(null),[extracting,setExtracting]=useState(false)
@@ -3431,6 +3458,7 @@
     const refresh=async()=>{showSource(null);setStatus(await api('/extraction/status?caseId='+encodeURIComponent(caseId)));const value=await api('/extraction/profile?caseId='+encodeURIComponent(caseId));setProfile(value.present?value:null)}
     useEffect(()=>{run(refresh)},[caseId])
     const startExtraction=()=>run(async()=>{
+      if(profile&&!window.confirm('重抽不覆盖手工值：将按稳定实体 ID 保留人工差量并重新投影。确认继续？'))return
       setExtracting(true)
       try {
         const value=await api('/extraction/start',{caseId,model,confirm:true})
@@ -3445,6 +3473,15 @@
       await api('/extraction/overrides',{caseId,overrides:{[path]:delta},expectedRevision:profile.effectiveRevision})
       await refresh()
     })
+    const patchUser=patchValue=>run(async()=>{
+      await api('/extraction/overrides',{caseId,expectedRevision:profile.effectiveRevision,overrides:patchValue})
+      await refresh()
+    })
+    const editField=(path,current)=>{
+      const value=window.prompt('人工值（留空表示清空为 null；要恢复 AI 值请用还原按钮）',current??'')
+      if(value===null)return
+      patchUser({fields:{[path]:value===''?null:value}})
+    }
     const locate=path=>run(async()=>showSource(await api('/extraction/source?'+new URLSearchParams({caseId,path}))))
     const saveOverride=()=>run(async()=>{await api('/extraction/overrides',{caseId,overrides:{[form.path]:{value:form.value,note:form.note||''}},expectedRevision:profile.effectiveRevision});await refresh();setForm(null);setNotice('人工差量已保存（AI 原值保留可对照；重抽不覆盖手工）。')})
     const applyField=(fieldKey,path)=>{const target=profile.effective[path];if(!target)return;run(async()=>{const saved=await api('/extraction/apply',{caseId,fields:{[fieldKey]:target.value},expectedRevision:caseRevision,profileRevision:profile.effectiveRevision});await refresh();onChanged?.();setNotice('已按现主档 CAS 回写 '+fieldKey+'（新版本 r'+saved.case.revision+'）。')})}
@@ -3460,7 +3497,8 @@
       ...((status.lastRequest?.result?.coverage||[]).map(d=>h('p',{key:d.materialId},d.name+' 已读 '+d.used+' / '+d.total+' 字 · 未读 '+(d.unreadRatio*100).toFixed(1)+'%'))),
       profile?.report&&h('p',null,'模型摘要（待核） '+profile.report),
       error&&h('p',{role:'alert',style:{color:color.danger}},error),notice&&h('p',{role:'status',className:'muted'},notice),
-      h('p',{className:'muted'},'最近请求：'+(status.lastRequest?status.lastRequest.status+'（'+status.lastRequest.id+'）':'尚未发起')+' · 画像版本：'+(status.effectiveRevision??'—')+' · 报告文书：'+(status.reportDocId||'未落盘')),
+      h('p',{className:'muted'},'最近请求：'+(status.lastRequest?status.lastRequest.status+'（'+status.lastRequest.id+'）':'尚未发起')+' · 画像版本：'+(status.effectiveRevision??'—')+' · basis_revision：'+((profile?.basisRevision??profile?.effectiveProfile?.basisRevision)??'—')+' · 报告文书：'+(status.reportDocId||'未落盘')),
+      button('重抽（保留手工值）',startExtraction,busy||!model.trim()),
       profile&&h('table',{'aria-label':'画像差量并排',style:{width:'100%',borderCollapse:'collapse',marginTop:10}},h('thead',null,h('tr',null,['字段','AI 原值','人工值','出处','操作'].map(label=>h('th',{key:label,style:leadCell},label)))),
         h('tbody',null,Object.entries(profile.effective).sort((a,b)=>(a[1].order||0)-(b[1].order||0)).map(([path,entry])=>entry.hidden?h('tr',{key:path},h('td',{colSpan:5},path,button('恢复显示',()=>patch(path,{hidden:false}),busy))):h('tr',{key:path},
           h('td',{style:leadCell},path),
@@ -3475,6 +3513,31 @@
             path.startsWith('case_no:')?button('确认回写案号',()=>applyField('caseNo',path),busy||profile.stale||entry.orphan):
             ['title','caseNo','party','owner','stage'].includes(path)?button('回写主档',()=>applyField(path,path),busy||profile.stale):null)))),
         profile.diff.gaps.length?h('tfoot',null,h('tr',null,h('td',{colSpan:5,style:{...leadCell,color:color.danger}},'未核缺口：'+profile.diff.gaps.join('；')))):null),
+      /* P07-W02 / A1169：稳定实体 ID 双层覆盖投影（AI 原值只读/人工值/出处/缺口并排；
+       * 子表行隐藏·恢复·排序、字段清空 null、删覆盖恢复 AI 值；跨重启有效；同一
+       * effectiveProfile 供展示/导出/提醒。 */
+      profile?.effectiveProfile&&h('section',{'data-effective-profile':true,style:{marginTop:14}},
+        h('h4',null,'有效画像投影（AI 原值 / 人工值 / 出处 / 缺口）'),
+        Object.values(profile.effectiveProfile.scalars||{}).map(s=>h('div',{key:s.key,'data-scalar':s.key},
+          h('strong',null,s.key),' · AI：'+s.aiValues.map(v=>v.value).join(' / '),
+          ' · 人工/有效：'+(s.origin==='lawyer'?s.value:s.origin==='cleared'?'（清空）':s.value),
+          ' · 出处：'+(s.source?.quote||s.source?.materialId||'—'),s.conflict?' · 冲突并列':'',
+          button('改人工值',()=>editField(s.key,s.value),busy),
+          button('还原 AI 值',()=>patchUser({remove_fields:[s.key]}),busy),
+          button('清空',()=>patchUser({fields:{[s.key]:null}}),busy))),
+        Object.entries(profile.effectiveProfile.rows||{}).map(([table,rows])=>h('div',{key:table,'data-subtable':table},
+          h('h4',null,table+'（行按稳定实体 ID 定位；隐藏/恢复/排序入差量）'),
+          rows.map((row,index)=>h('div',{key:row.id+(row.duplicate?'-dup':''),'data-row-id':row.id},
+            h('strong',null,'#'+row.id+(row.deleted?'（已隐藏）':'')+(row.pendingReview?'（待核）':'')),
+            row.deleted?button('恢复行',()=>patchUser({restored_rows:{[table]:[row.id]}}),busy):button('隐藏行',()=>patchUser({deleted_rows:{[table]:[row.id]}}),busy),
+            button('上移',()=>{const ids=rows.map(r=>r.id);if(index>0){[ids[index-1],ids[index]]=[ids[index],ids[index-1]]}return patchUser({row_order:{[table]:ids}})},busy||index===0),
+            button('下移',()=>{const ids=rows.map(r=>r.id);if(index<rows.length-1){[ids[index+1],ids[index]]=[ids[index],ids[index+1]]}return patchUser({row_order:{[table]:ids}})},busy||index===rows.length-1),
+            Object.entries(row.cells||{}).map(([inner,cell])=>h('span',{key:inner,style:{marginLeft:8}},
+              inner+'：'+(cell.origin==='cleared'?'（清空）':cell.value)+'（AI '+cell.aiValue+'）',
+              button('改',()=>editField(cell.field,cell.value),busy),
+              button('还原',()=>patchUser({remove_fields:[cell.field]}),busy))))))),
+        profile.effectiveProfile.orphans?.length>0&&h('p',{className:'muted'},'孤儿差量（保留待人核）：'+profile.effectiveProfile.orphans.join('、')),
+        profile.effectiveProfile.notice&&h('pre',{className:'muted',style:{whiteSpace:'pre-wrap'}},profile.effectiveProfile.notice)),
       profile&&form&&h('form',{'aria-label':'人工差量',onSubmit:e=>{e.preventDefault();saveOverride()},style:{padding:14,border:'1px solid var(--ds-border)',marginTop:10,display:'grid',gap:10}},
         h('strong',null,'人工差量：'+form.path),h('label',null,'律师值 ',h('input',{required:true,value:form.value,onChange:e=>setForm({...form,value:e.target.value}),style:control})),h('label',null,'备注（可选） ',h('input',{value:form.note,onChange:e=>setForm({...form,note:e.target.value}),style:control})),h('div',{className:'actions'},h('button',{type:'submit',style:primaryControl,disabled:busy},'按版本保存差量'),button('取消',()=>setForm(null),busy))))
   }

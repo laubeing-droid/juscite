@@ -78332,7 +78332,9 @@ function CaseApplication({ navigationTarget, onNavigateApplication, activeThread
         h20(JurisdictionSelectRegion, { key: "jurisdiction-" + selected2.case.id, caseId: selected2.case.id, onAskAgent }),
         h20(CasePlaybook, { key: "playbook-" + selected2.case.id, caseId: selected2.case.id }),
         h20(CaseThreads, { key: selected2.case.id, caseId: selected2.case.id, activeThreadId, onSelectThread }),
-        h20("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        h20(CaseBlockersBanner, { key: "blockers-" + selected2.case.id, caseId: selected2.case.id }),
+        h20("div", { role: "tablist", "aria-label": "\u6848\u4EF6\u8D44\u6599", style: { display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 } }, [["nodes", "\u5DE5\u4F5C\u8282\u70B9"], ["tasks", "\u5173\u8054\u5F85\u529E"], ["deadlines", "\u6CD5\u5F8B\u671F\u9650"], ["schedule", "\u529E\u6848\u65E5\u7A0B"], ["hearings", "\u5EAD\u671F"], ["parties", "\u5F53\u4E8B\u4EBA"], ["evidence", "\u8BC1\u636E\u6750\u6599"], ["analysis", "\u6848\u4EF6\u5206\u6790"], ["facts", "\u4E8B\u5B9E\u5019\u9009"], ["interview", "\u95EE\u5377\u6587\u4EF6"], ["mail", "\u56DE\u90AE\u77ED\u7801"], ["notes", "\u529E\u6848\u7B14\u8BB0"], ["profile", "\u753B\u50CF\u5F85\u6838"], ["processing", "\u5408\u89C4\u767B\u8BB0"], ["filings", "\u5B9E\u4F53\u5408\u89C4"], ["own-words", "\u6CD5\u5B98\u539F\u8BDD"], ["docket", "\u6765\u6587\u76D1\u67E5"], ["syllogism", "\u4E09\u6BB5\u8BBA"]].map(([key2, label]) => button8(label, () => setTab(key2), false, { key: key2, role: "tab", "aria-selected": tab2 === key2 }))),
+        tab2 === "facts" && h20(CaseFactCandidates, { key: "facts-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "analysis" && h20(CaseAnalysis, { key: selected2.case.id, caseId: selected2.case.id, onTab: setTab }),
         tab2 === "processing" && h20(ComplianceRegisterTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id }),
         tab2 === "filings" && h20(EntityComplianceTab, { key: "register-" + selected2.case.id, caseId: selected2.case.id }),
@@ -82425,6 +82427,70 @@ function EntityComplianceTab({ caseId }) {
     )
   );
 }
+function CaseFactCandidates({ caseId }) {
+  const [data2, setData] = useState20(null), [busy, setBusy] = useState20(false), [error, setError] = useState20(""), [notice2, setNotice] = useState20("");
+  const run = async (fn) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refresh = () => run(async () => setData(await api("/case-analysis/fact-candidates?caseId=" + encodeURIComponent(caseId))));
+  useEffect17(() => {
+    refresh();
+  }, [caseId]);
+  const start = () => run(async () => {
+    const value = await api("/case-analysis/fact-candidates", { caseId });
+    setData(value);
+    setNotice(value.existing ? "\u540C\u6279\u5DF2\u6709\u5019\u9009\uFF08\u4E0D\u91CD\u590D\u8BF7\u6C42\uFF09\u3002" : "\u5DF2\u751F\u6210\u5F85\u4EBA\u5DE5\u6838\u5BF9\u4E8B\u5B9E\u5019\u9009\u3002");
+  });
+  const decide = (candidateId, decision) => run(async () => {
+    const value = await api("/case-analysis/fact-candidates", { caseId, runId: data2.run.id, candidateId, decision, action: "decide" });
+    setData(value);
+    setNotice(decision === "adopt" ? "\u5019\u9009\u5DF2\u91C7\u7EB3\u5E76\u5199\u5165\u4E3B\u6863\uFF08\u7559\u5BA1\u8BA1\uFF09\u3002" : "\u5019\u9009\u5DF2\u9A73\u56DE\uFF08\u4FDD\u7559\u5019\u9009\u8BB0\u5F55\uFF09\u3002");
+  });
+  return h20(
+    "section",
+    { "data-fact-candidates": true },
+    h20("h3", null, "\u4E8B\u5B9E\u5019\u9009\uFF08\u5E26\u51FA\u5904\uFF0C\u5F85\u4EBA\u5DE5\u91C7\u7EB3/\u9A73\u56DE\uFF09"),
+    h20("p", { className: "muted" }, "\u7F3A\u65E5\u671F\u4E0D\u7F16\u9020\u3001\u51B2\u7A81\u503C\u5E76\u5217\u3001\u540C\u6279\u672A\u8BFB\u6750\u6599\u660E\u793A\uFF1B\u53EA\u6709\u91C7\u7EB3\u624D\u5199\u4E3B\u6863\u5E76\u7559\u5BA1\u8BA1\u3002"),
+    h20("div", { className: "actions" }, button8("\u542F\u52A8\u4E8B\u5B9E\u5019\u9009\u62BD\u53D6", start, busy), button8("\u5237\u65B0\u5019\u9009", refresh, busy)),
+    error && h20("p", { role: "alert" }, error),
+    notice2 && h20("p", { role: "status" }, notice2),
+    data2?.unreadMaterials?.length > 0 && h20("p", null, "\u540C\u6279\u672A\u8BFB\u6750\u6599\uFF1A" + data2.unreadMaterials.map((m) => m.name + "(" + m.materialId + ")").join("\u3001")),
+    data2?.gaps?.length > 0 && h20("p", null, "\u7F3A\u53E3\uFF1A" + data2.gaps.join("\uFF1B")),
+    (data2?.candidates || []).map((c) => h20("div", { key: c.id, "data-fact-candidate": c.id }, h20("strong", null, c.statement + " = " + c.value + "\uFF08" + (c.status || "pending") + "\uFF09"), (c.sourceRefs || []).map((r, i) => h20("small", { key: i }, " \xB7 \u51FA\u5904 " + r.materialId + " \u7B2C" + r.page + "\u9875 \u300C" + r.quote + "\u300D")), c.status === "pending" && h20("span", null, " ", button8("\u91C7\u7EB3", () => decide(c.id, "adopt"), busy), button8("\u9A73\u56DE", () => decide(c.id, "reject"), busy))))
+  );
+}
+function CaseBlockersBanner({ caseId }) {
+  const [data2, setData] = useState20(null), [action, setAction] = useState20("issue_identification");
+  const refresh = async (a) => {
+    try {
+      setData(await api("/case-analysis/blockers?caseId=" + encodeURIComponent(caseId) + "&action=" + encodeURIComponent(a || action)));
+    } catch {
+      setData({ blockers: [] });
+    }
+  };
+  useEffect17(() => {
+    refresh();
+  }, [caseId]);
+  const blockers = data2?.blockers || [];
+  return h20(
+    "section",
+    { "data-next-step-blockers": true, "aria-label": "\u4E0B\u4E00\u6B65\u63D0\u793A", style: { padding: 10, border: "1px solid var(--ds-border)", marginBottom: 12 } },
+    h20("div", null, h20("strong", null, "\u4E0B\u4E00\u6B65\u63D0\u793A\uFF08\u4EC5\u63D0\u793A\uFF0C\u4E0D\u963B\u65AD\u5176\u4ED6\u9875\u7B7E\uFF09"), " ", h20("select", { "aria-label": "\u9009\u62E9\u52A8\u4F5C", value: action, onChange: (e) => {
+      setAction(e.target.value);
+      refresh(e.target.value);
+    } }, [["issue_identification", "\u4E89\u70B9\u63D0\u53D6"], ["legal_research", "\u6CD5\u5F8B\u7814\u7A76"], ["legal_analysis", "\u6CD5\u5F8B\u5206\u6790"], ["deliver", "\u4EA4\u4ED8"], ["write_local_doc", "\u65B0\u5EFA DOCX"]].map(([k, l]) => h20("option", { key: k, value: k }, l)))),
+    blockers.length ? h20("ul", null, blockers.map((b) => h20("li", { key: b.code, "data-blocker-code": b.code }, b.message + " \u2192 " + b.nextAction))) : h20("p", { className: "muted" }, "\u6240\u9009\u52A8\u4F5C\u65E0\u963B\u65AD\uFF1B\u5199\u4F5C\u4E0E\u67E5\u6750\u6599\u53EF\u72EC\u7ACB\u4F7F\u7528\u3002")
+  );
+}
 function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
   const [status, setStatus] = useState20(null), [profile, setProfile] = useState20(null), [form2, setForm] = useState20(null);
   const [busy, setBusy] = useState20(false), [error, setError] = useState20(""), [notice2, setNotice] = useState20(""), [model, setModel] = useState20(""), [source, showSource] = useState20(null), [extracting, setExtracting] = useState20(false);
@@ -82450,6 +82516,7 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
     run(refresh);
   }, [caseId]);
   const startExtraction = () => run(async () => {
+    if (profile && !window.confirm("\u91CD\u62BD\u4E0D\u8986\u76D6\u624B\u5DE5\u503C\uFF1A\u5C06\u6309\u7A33\u5B9A\u5B9E\u4F53 ID \u4FDD\u7559\u4EBA\u5DE5\u5DEE\u91CF\u5E76\u91CD\u65B0\u6295\u5F71\u3002\u786E\u8BA4\u7EE7\u7EED\uFF1F")) return;
     setExtracting(true);
     try {
       const value = await api("/extraction/start", { caseId, model, confirm: true });
@@ -82467,6 +82534,15 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
     await api("/extraction/overrides", { caseId, overrides: { [path]: delta }, expectedRevision: profile.effectiveRevision });
     await refresh();
   });
+  const patchUser = (patchValue) => run(async () => {
+    await api("/extraction/overrides", { caseId, expectedRevision: profile.effectiveRevision, overrides: patchValue });
+    await refresh();
+  });
+  const editField = (path, current) => {
+    const value = window.prompt("\u4EBA\u5DE5\u503C\uFF08\u7559\u7A7A\u8868\u793A\u6E05\u7A7A\u4E3A null\uFF1B\u8981\u6062\u590D AI \u503C\u8BF7\u7528\u8FD8\u539F\u6309\u94AE\uFF09", current ?? "");
+    if (value === null) return;
+    patchUser({ fields: { [path]: value === "" ? null : value } });
+  };
   const locate = (path) => run(async () => showSource(await api("/extraction/source?" + new URLSearchParams({ caseId, path }))));
   const saveOverride = () => run(async () => {
     await api("/extraction/overrides", { caseId, overrides: { [form2.path]: { value: form2.value, note: form2.note || "" } }, expectedRevision: profile.effectiveRevision });
@@ -82499,7 +82575,8 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
     profile?.report && h20("p", null, "\u6A21\u578B\u6458\u8981\uFF08\u5F85\u6838\uFF09 " + profile.report),
     error && h20("p", { role: "alert", style: { color: color.danger } }, error),
     notice2 && h20("p", { role: "status", className: "muted" }, notice2),
-    h20("p", { className: "muted" }, "\u6700\u8FD1\u8BF7\u6C42\uFF1A" + (status.lastRequest ? status.lastRequest.status + "\uFF08" + status.lastRequest.id + "\uFF09" : "\u5C1A\u672A\u53D1\u8D77") + " \xB7 \u753B\u50CF\u7248\u672C\uFF1A" + (status.effectiveRevision ?? "\u2014") + " \xB7 \u62A5\u544A\u6587\u4E66\uFF1A" + (status.reportDocId || "\u672A\u843D\u76D8")),
+    h20("p", { className: "muted" }, "\u6700\u8FD1\u8BF7\u6C42\uFF1A" + (status.lastRequest ? status.lastRequest.status + "\uFF08" + status.lastRequest.id + "\uFF09" : "\u5C1A\u672A\u53D1\u8D77") + " \xB7 \u753B\u50CF\u7248\u672C\uFF1A" + (status.effectiveRevision ?? "\u2014") + " \xB7 basis_revision\uFF1A" + (profile?.basisRevision ?? profile?.effectiveProfile?.basisRevision ?? "\u2014") + " \xB7 \u62A5\u544A\u6587\u4E66\uFF1A" + (status.reportDocId || "\u672A\u843D\u76D8")),
+    button8("\u91CD\u62BD\uFF08\u4FDD\u7559\u624B\u5DE5\u503C\uFF09", startExtraction, busy || !model.trim()),
     profile && h20(
       "table",
       { "aria-label": "\u753B\u50CF\u5DEE\u91CF\u5E76\u6392", style: { width: "100%", borderCollapse: "collapse", marginTop: 10 } },
@@ -82528,6 +82605,60 @@ function ExtractionProfileTab({ caseId, caseRevision, onChanged }) {
         )
       ))),
       profile.diff.gaps.length ? h20("tfoot", null, h20("tr", null, h20("td", { colSpan: 5, style: { ...leadCell, color: color.danger } }, "\u672A\u6838\u7F3A\u53E3\uFF1A" + profile.diff.gaps.join("\uFF1B")))) : null
+    ),
+    /* P07-W02 / A1169：稳定实体 ID 双层覆盖投影（AI 原值只读/人工值/出处/缺口并排；
+     * 子表行隐藏·恢复·排序、字段清空 null、删覆盖恢复 AI 值；跨重启有效；同一
+     * effectiveProfile 供展示/导出/提醒。 */
+    profile?.effectiveProfile && h20(
+      "section",
+      { "data-effective-profile": true, style: { marginTop: 14 } },
+      h20("h4", null, "\u6709\u6548\u753B\u50CF\u6295\u5F71\uFF08AI \u539F\u503C / \u4EBA\u5DE5\u503C / \u51FA\u5904 / \u7F3A\u53E3\uFF09"),
+      Object.values(profile.effectiveProfile.scalars || {}).map((s) => h20(
+        "div",
+        { key: s.key, "data-scalar": s.key },
+        h20("strong", null, s.key),
+        " \xB7 AI\uFF1A" + s.aiValues.map((v) => v.value).join(" / "),
+        " \xB7 \u4EBA\u5DE5/\u6709\u6548\uFF1A" + (s.origin === "lawyer" ? s.value : s.origin === "cleared" ? "\uFF08\u6E05\u7A7A\uFF09" : s.value),
+        " \xB7 \u51FA\u5904\uFF1A" + (s.source?.quote || s.source?.materialId || "\u2014"),
+        s.conflict ? " \xB7 \u51B2\u7A81\u5E76\u5217" : "",
+        button8("\u6539\u4EBA\u5DE5\u503C", () => editField(s.key, s.value), busy),
+        button8("\u8FD8\u539F AI \u503C", () => patchUser({ remove_fields: [s.key] }), busy),
+        button8("\u6E05\u7A7A", () => patchUser({ fields: { [s.key]: null } }), busy)
+      )),
+      Object.entries(profile.effectiveProfile.rows || {}).map(([table, rows]) => h20(
+        "div",
+        { key: table, "data-subtable": table },
+        h20("h4", null, table + "\uFF08\u884C\u6309\u7A33\u5B9A\u5B9E\u4F53 ID \u5B9A\u4F4D\uFF1B\u9690\u85CF/\u6062\u590D/\u6392\u5E8F\u5165\u5DEE\u91CF\uFF09"),
+        rows.map((row9, index) => h20(
+          "div",
+          { key: row9.id + (row9.duplicate ? "-dup" : ""), "data-row-id": row9.id },
+          h20("strong", null, "#" + row9.id + (row9.deleted ? "\uFF08\u5DF2\u9690\u85CF\uFF09" : "") + (row9.pendingReview ? "\uFF08\u5F85\u6838\uFF09" : "")),
+          row9.deleted ? button8("\u6062\u590D\u884C", () => patchUser({ restored_rows: { [table]: [row9.id] } }), busy) : button8("\u9690\u85CF\u884C", () => patchUser({ deleted_rows: { [table]: [row9.id] } }), busy),
+          button8("\u4E0A\u79FB", () => {
+            const ids = rows.map((r) => r.id);
+            if (index > 0) {
+              [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
+            }
+            return patchUser({ row_order: { [table]: ids } });
+          }, busy || index === 0),
+          button8("\u4E0B\u79FB", () => {
+            const ids = rows.map((r) => r.id);
+            if (index < rows.length - 1) {
+              [ids[index + 1], ids[index]] = [ids[index], ids[index + 1]];
+            }
+            return patchUser({ row_order: { [table]: ids } });
+          }, busy || index === rows.length - 1),
+          Object.entries(row9.cells || {}).map(([inner, cell]) => h20(
+            "span",
+            { key: inner, style: { marginLeft: 8 } },
+            inner + "\uFF1A" + (cell.origin === "cleared" ? "\uFF08\u6E05\u7A7A\uFF09" : cell.value) + "\uFF08AI " + cell.aiValue + "\uFF09",
+            button8("\u6539", () => editField(cell.field, cell.value), busy),
+            button8("\u8FD8\u539F", () => patchUser({ remove_fields: [cell.field] }), busy)
+          ))
+        ))
+      )),
+      profile.effectiveProfile.orphans?.length > 0 && h20("p", { className: "muted" }, "\u5B64\u513F\u5DEE\u91CF\uFF08\u4FDD\u7559\u5F85\u4EBA\u6838\uFF09\uFF1A" + profile.effectiveProfile.orphans.join("\u3001")),
+      profile.effectiveProfile.notice && h20("pre", { className: "muted", style: { whiteSpace: "pre-wrap" } }, profile.effectiveProfile.notice)
     ),
     profile && form2 && h20(
       "form",

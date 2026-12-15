@@ -24,6 +24,21 @@ import { businessRequest } from './leads.js'
 import {
   buildExtractionChunks, buildExtractionPrompt, validateProfileOutput, aggregateCaseProfile,
 } from './client/extraction-shared.js'
+// P07-W02 / A1169：case-ref userOverrides 纯函数族（稳定实体 ID、BigInt 整数分、具名损坏）。
+import {
+  OverridesCorruptError, parseOverrides, serializeOverrides, getFieldOverride, setFieldOverride,
+  clearFieldOverride, toggleHiddenSection, rowKeyOf, subtableFieldPath, parseSubtablePath,
+  markRowDeleted, unmarkRowDeleted, isRowDeleted, setSectionOrder, setRowOrder, centsTextOf,
+  aggregateEffectiveProfile, effectiveProfileNotice,
+} from './client/extraction-overrides.js'
+export {
+  OverridesCorruptError, parseOverrides, serializeOverrides, getFieldOverride, setFieldOverride,
+  clearFieldOverride, toggleHiddenSection, rowKeyOf, subtableFieldPath, parseSubtablePath,
+  markRowDeleted, unmarkRowDeleted, isRowDeleted, setSectionOrder, setRowOrder, centsTextOf,
+  aggregateEffectiveProfile, effectiveProfileNotice,
+}
+
+export { aggregateCaseProfile } from './client/extraction-shared.js'
 
 import {setTimeout as delay} from 'node:timers/promises'
 import {requireCalendarDate} from './workbench.js'
@@ -67,8 +82,32 @@ function corpus(store,caseId) {
   return {basis,blocks,coverage}
 }
 
+function normalizeRows(rows){
+  if(rows===undefined||rows===null)return undefined
+  if(typeof rows!=='object'||Array.isArray(rows))fail('模型输出 rows 结构无效',422)
+  const out={}
+  for(const [table,list] of Object.entries(rows)){
+    if(!Array.isArray(list))fail('模型输出 rows.'+table+' 不是数组',422)
+    out[table]=list.map((row,i)=>{
+      if(!row||typeof row!=='object'||Array.isArray(row))fail('模型输出 rows.'+table+'['+i+'] 无效',422)
+      const id=row.id??row.stableId??row.entityId
+      if(typeof id!=='string'||!id.trim())fail('子表行缺少稳定实体 ID（rows.'+table+'['+i+']）',422)
+      const clean={}
+      for(const [key,value] of Object.entries(row)){
+        if(key==='source'||key==='sourceRefs'){clean[key]=value;continue}
+        if(value===null||value===undefined||typeof value==='string'||typeof value==='number'||typeof value==='boolean')clean[key]=value===null||value===undefined?'':value
+        else fail('子表行字段 '+key+' 类型无效',422)
+      }
+      return clean
+    })
+  }
+  return out
+}
+
 export function extractDocumentFields(text,blocks) {
-  const payload=JSON.parse(text)
+  let payload
+  try{payload=JSON.parse(text)}
+  catch{const error=new Error('模型回包不是可解析 JSON；原画像与人工差量保留，未覆盖');error.code='extraction_invalid_json';error.extractionStatus=422;throw error}
   if(!Array.isArray(payload?.table)||!payload.table.length||typeof payload.report!=='string'||!payload.report.trim()||
     !Array.isArray(payload.gaps)||payload.gaps.some(x=>typeof x!=='string'))fail('模型输出缺少字段表、报告或缺口清单')
   const fields=[], gaps=[...payload.gaps],seen=new Set()
@@ -91,7 +130,8 @@ export function extractDocumentFields(text,blocks) {
     const hits=fields.filter(f=>f.path.startsWith(key+':'))
     if(new Set(hits.map(f=>f.value)).size>1)gaps.push('候选冲突：'+key)
   }
-  return {fields,gaps,report:payload.report}
+  const rows=normalizeRows(payload.rows)
+  return {fields,gaps,report:payload.report,...(rows!==undefined?{rows}:{})}
 }
 
 async function profileTurn({caseId,model,blocks,id,headers,signal,record,check}) {
@@ -144,7 +184,7 @@ const fail = (message, status = 400) => { const error = new Error(message); erro
  *   真实模型执行面（Pi 侧回合；由 P workspace 提供后注入）。缺省=桥未接，
  *   start 具名 bridge_missing，不假称已抽取。
  */
-export function createExtractionService({ cases, runTurn, evidenceStore } = {}) {
+export function createExtractionService({ cases, runTurn, evidenceStore, workbench } = {}) {
   if (!cases?.db) throw fail('缺少 registry.cases（cases.db）', 500)
   cases.db.exec(`CREATE TABLE IF NOT EXISTS case_extraction_profiles (
     case_id TEXT PRIMARY KEY,
@@ -155,10 +195,34 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
     report_doc_id TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
   )`)
+  // P07-W02 / A1169：按施工单 DDL 补 id/overrides_json/basis_revision/revision/created_at
+  // （旧列保留兼容 P02-W16/P06-W08 既有差量路径；不重建表、不丢既有数据）。
+  {
+    const have = () => new Set(cases.db.prepare('PRAGMA table_info(case_extraction_profiles)').all().map((c) => c.name))
+    for (const [name, ddl] of [['id', "TEXT NOT NULL DEFAULT ''"], ['overrides_json', "TEXT NOT NULL DEFAULT '{}'"], ['basis_revision', 'INTEGER NOT NULL DEFAULT 1'], ['revision', 'INTEGER NOT NULL DEFAULT 1'], ['created_at', 'INTEGER NOT NULL DEFAULT 0']]) {
+      if (!have().has(name)) cases.db.exec(`ALTER TABLE case_extraction_profiles ADD COLUMN ${name} ${ddl}`)
+    }
+    cases.db.prepare("UPDATE case_extraction_profiles SET id = case_id WHERE id = '' OR id IS NULL").run()
+    cases.db.prepare('UPDATE case_extraction_profiles SET created_at = updated_at WHERE created_at = 0').run()
+    cases.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS case_extraction_profiles_id ON case_extraction_profiles(id)')
+  }
 
   const profileRow = (caseId) => cases.db.prepare('SELECT * FROM case_extraction_profiles WHERE case_id = ?').get(caseId)
   const rawProfileOf = (row) => { try { return JSON.parse(row?.raw_json || '{}') } catch { return { fields: [], gaps: ['raw_json 解析失败：以空画像处理（原件保留待修复）'] } } }
-  const overridesOf = (row) => { try { return JSON.parse(row?.overrides || '{}') } catch { return {} } }
+  // P07-W02：坏 JSON 具名报错（不兜空）——原差量列原样保留待人工修复。
+  const overridesOf = (row) => parseOverrides(row?.overrides ?? '{}')
+  const userOverridesOf = (row) => parseOverrides(row?.overrides_json ?? '{}')
+  const saveRawProfile = (caseId, requestId, raw) => {
+    const now = Date.now()
+    const caseRevision = cases.get(caseId)?.revision ?? 1
+    cases.db.prepare(`INSERT INTO case_extraction_profiles
+      (id, case_id, raw_request_id, raw_json, overrides, overrides_json, basis_revision, revision, effective_revision, report_doc_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, '{}', '{}', ?, 1, 1, '', ?, ?)
+      ON CONFLICT(case_id) DO UPDATE SET id = excluded.id, raw_request_id = excluded.raw_request_id, raw_json = excluded.raw_json,
+        basis_revision = excluded.basis_revision, revision = revision + 1, effective_revision = effective_revision + 1, updated_at = excluded.updated_at`)
+      .run(caseId, caseId, requestId, JSON.stringify(raw), caseRevision, now, now)
+    return profileRow(caseId)
+  }
 
   const markRequest = (id, status, errorCode, result) => {
     cases.db.prepare('UPDATE case_ai_requests SET status = ?, error_code = ?, result = ?, updated_at = ? WHERE id = ?')
@@ -199,8 +263,7 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
       }
       cases.db.exec('BEGIN IMMEDIATE')
       try {
-        cases.db.prepare("INSERT INTO case_extraction_profiles (case_id,raw_request_id,raw_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(case_id) DO UPDATE SET raw_request_id=excluded.raw_request_id,raw_json=excluded.raw_json,effective_revision=effective_revision+1,updated_at=excluded.updated_at")
-          .run(caseId,id,JSON.stringify(raw),Date.now())
+        saveRawProfile(caseId,id,raw)
         markRequest(id,'done',null,record)
         cases.db.exec('COMMIT')
       } catch(error){cases.db.exec('ROLLBACK');throw error}
@@ -237,10 +300,7 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
       try {
         const output = await runTurn(buildExtractionPrompt(chunks), signal)
         const verdict = validateProfileOutput(output)
-        cases.db.prepare(`INSERT INTO case_extraction_profiles (case_id, raw_request_id, raw_json, overrides, effective_revision, report_doc_id, updated_at)
-          VALUES (?, ?, ?, '{}', 1, '', ?)
-          ON CONFLICT(case_id) DO UPDATE SET raw_request_id = excluded.raw_request_id, raw_json = excluded.raw_json, updated_at = excluded.updated_at`)
-          .run(caseId, request.id, JSON.stringify({ ...verdict.profile, validationErrors: verdict.errors }), Date.now())
+        saveRawProfile(caseId, request.id, { ...verdict.profile, validationErrors: verdict.errors })
         markRequest(request.id, verdict.ok ? 'done' : 'error', verdict.ok ? null : 'profile_validation_failed', {
           chunks: chunks.length, fields: verdict.profile.fields.length, gaps: verdict.profile.gaps.length, validationErrors: verdict.errors,
         })
@@ -264,11 +324,13 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
       }
     },
 
-    /** 画像差量并排视图：AI 原值/人工值/出处/缺口（effective 投影）。 */
+    /** 画像差量并排视图：AI 原值/人工值/出处/缺口（effective 投影）。
+     * P07-W02：新增 effectiveProfile（稳定实体 ID 双层覆盖投影）与
+     * basisRevision/revision；坏 overrides_json 具名报错且原列原样保留。 */
     profileGet(caseId) {
       const row = profileRow(caseId)
-      if (row === undefined) return { caseId, present: false }
-      const raw=rawProfileOf(row),overrides=overridesOf(row)
+      if (row === undefined) return { caseId, present: false, effectiveProfile: null }
+      const raw=rawProfileOf(row),overrides=overridesOf(row),userOverrides=userOverridesOf(row)
       const aggregated = aggregateCaseProfile(raw, overrides)
       const known=new Set(aggregated.diff.ai.map(r=>r.path))
       for (const [key,value] of Object.entries(aggregated.effective)) {
@@ -286,7 +348,95 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
       aggregated.report=raw.report
       aggregated.coverage=raw.coverage
       aggregated.stale=raw.basis&&stale(caseId,raw.basis)
-      return { caseId, present: true, effectiveRevision: row.effective_revision, reportDocId: row.report_doc_id, ...aggregated }
+      const meta={basisRevision:row.basis_revision??0,revision:row.revision??1,effectiveRevision:row.effective_revision,stale:aggregated.stale,basis:raw.basis??null}
+      const effectiveProfile=aggregateEffectiveProfile(raw,userOverrides,meta)
+      effectiveProfile.notice=effectiveProfileNotice(effectiveProfile)
+      effectiveProfile.amountCents=raw.amountText!==undefined?null:(centsTextOf(effectiveProfile.scalars.amount?.value??effectiveProfile.scalars.claim_amount?.value??''))
+      return { caseId, present: true, effectiveRevision: row.effective_revision, basisRevision: row.basis_revision ?? 0, revision: row.revision ?? 1, reportDocId: row.report_doc_id, ...aggregated, effectiveProfile }
+    },
+
+    /** P07-W02：AI 原值+人工覆盖只读投影（与展示/导出/提醒共用同一 effectiveProfile）。 */
+    readEffectiveProfile(caseId) {
+      const profile = this.profileGet(caseId)
+      return profile.present ? profile.effectiveProfile : null
+    },
+
+    /** P07-W02：保存 AI 原始画像（只读保存；不动 overrides/overrides_json）。 */
+    saveRawProfile(caseId, requestId, raw) {
+      if (cases.get(caseId) === undefined) throw fail(`案件不存在: ${caseId}`, 404)
+      return saveRawProfile(caseId, requestId, raw)
+    },
+
+    /** P07-W02 双层覆盖差量：只写 overrides_json；CAS expectedRevision；
+     * fields null=清空 / remove_fields 删覆盖恢复 AI 值 / 删除行·还原 / 排序隐藏均入差量。 */
+    overridesPatch(caseId, patch = {}, expectedRevision) {
+      const row = profileRow(caseId)
+      if (row === undefined) throw fail('还没有画像抽取结果，不能写人工差量', 409)
+      const revision = Number(expectedRevision)
+      if (!Number.isSafeInteger(revision) || revision < 1) throw fail('需要读取时的画像版本（expectedRevision）', 400)
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw fail('差量必须是对象', 400)
+      const reserved = ['fields', 'remove_fields', 'deleted_rows', 'restored_rows', 'row_order', 'hidden_sections', 'section_order']
+      for (const key of Object.keys(patch)) if (!reserved.includes(key)) throw fail('人工差量包含未知字段：' + key, 400)
+      let next = { ...userOverridesOf(row) }
+      if (patch.fields !== undefined) {
+        if (!patch.fields || typeof patch.fields !== 'object' || Array.isArray(patch.fields)) throw fail('fields 须为对象', 400)
+        for (const [path, value] of Object.entries(patch.fields)) {
+          if (typeof path !== 'string' || !path.trim()) throw fail('字段路径无效', 400)
+          if (value !== null && typeof value !== 'string') throw fail('字段值须为字符串或 null（清空）', 400)
+          next = setFieldOverride(next, path, value === null ? null : value)
+        }
+      }
+      if (patch.remove_fields !== undefined) {
+        if (!Array.isArray(patch.remove_fields) || patch.remove_fields.some((p) => typeof p !== 'string')) throw fail('remove_fields 须为路径数组', 400)
+        for (const path of patch.remove_fields) next = clearFieldOverride(next, path)
+      }
+      if (patch.deleted_rows !== undefined) {
+        if (!patch.deleted_rows || typeof patch.deleted_rows !== 'object' || Array.isArray(patch.deleted_rows)) throw fail('deleted_rows 须为对象', 400)
+        for (const [table, ids] of Object.entries(patch.deleted_rows)) {
+          if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw fail('deleted_rows.' + table + ' 须为实体 ID 数组', 400)
+          for (const id of ids) next = markRowDeleted(next, table, id)
+        }
+      }
+      if (patch.restored_rows !== undefined) {
+        if (!patch.restored_rows || typeof patch.restored_rows !== 'object' || Array.isArray(patch.restored_rows)) throw fail('restored_rows 须为对象', 400)
+        for (const [table, ids] of Object.entries(patch.restored_rows)) {
+          if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw fail('restored_rows.' + table + ' 须为实体 ID 数组', 400)
+          for (const id of ids) next = unmarkRowDeleted(next, table, id)
+        }
+      }
+      if (patch.row_order !== undefined) {
+        if (!patch.row_order || typeof patch.row_order !== 'object' || Array.isArray(patch.row_order)) throw fail('row_order 须为对象', 400)
+        for (const [table, ids] of Object.entries(patch.row_order)) {
+          if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw fail('row_order.' + table + ' 须为实体 ID 数组', 400)
+          next = setRowOrder(next, table, ids)
+        }
+      }
+      if (patch.hidden_sections !== undefined) {
+        if (!Array.isArray(patch.hidden_sections) || patch.hidden_sections.some((t) => typeof t !== 'string')) throw fail('hidden_sections 须为字符串数组', 400)
+        next = { ...next, hidden_sections: [...patch.hidden_sections] }
+      }
+      if (patch.section_order !== undefined) {
+        if (!Array.isArray(patch.section_order) || patch.section_order.some((t) => typeof t !== 'string')) throw fail('section_order 须为字符串数组', 400)
+        next = setSectionOrder(next, patch.section_order)
+      }
+      const changed = cases.db.prepare('UPDATE case_extraction_profiles SET overrides_json = ?, effective_revision = effective_revision + 1, revision = revision + 1, updated_at = ? WHERE case_id = ? AND effective_revision = ?')
+        .run(serializeOverrides(next), Date.now(), caseId, revision)
+      if (changed.changes !== 1) throw fail('画像已被另一窗口修改，请刷新后核对再保存（revision_conflict）', 409)
+      cases.appendAudit('case.profile.overrides', caseId, { kind: 'user_overrides', keys: Object.keys(patch), revision: revision + 1 })
+      return this.profileGet(caseId)
+    },
+
+    /** 施工单别名：与 overridesPatch 同一实现（协议层沿用 expectedRevision）。 */
+    applyProfilePatch(caseId, patch, expectedRevision) { return this.overridesPatch(caseId, patch, expectedRevision) },
+
+    health(caseId = '') {
+      const rows = cases.db.prepare('SELECT COUNT(*) AS n FROM case_extraction_profiles').get().n
+      if (!caseId) return { ok: true, table: 'case_extraction_profiles', rows, caseId: null, present: false }
+      const row = profileRow(caseId)
+      let overridesOk = true, overridesError = ''
+      try { if (row) userOverridesOf(row) } catch (error) { overridesOk = false; overridesError = error.code || 'extraction_overrides_corrupt' }
+      return { ok: true, table: 'case_extraction_profiles', rows, caseId, present: row !== undefined,
+        effectiveRevision: row?.effective_revision ?? null, basisRevision: row?.basis_revision ?? null, overridesOk, overridesError }
     },
 
     /** 律师差量写入（只写差量带 expectedRevision）：{path: {value, note?}} 增量合并；
@@ -312,7 +462,7 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
         if(Number.isSafeInteger(entry.order))delta.order=entry.order
         merged[path]=delta
       }
-      const result = cases.db.prepare('UPDATE case_extraction_profiles SET overrides = ?, effective_revision = effective_revision + 1, updated_at = ? WHERE case_id = ? AND effective_revision = ?')
+      const result = cases.db.prepare('UPDATE case_extraction_profiles SET overrides = ?, effective_revision = effective_revision + 1, revision = revision + 1, updated_at = ? WHERE case_id = ? AND effective_revision = ?')
         .run(JSON.stringify(merged), Date.now(), caseId, Number(expectedRevision))
       if (result.changes !== 1) throw fail('画像已被另一窗口修改，请刷新后核对再保存（revision_conflict）', 409)
       cases.appendAudit('case.profile.overrides', caseId, { paths: Object.keys(patchOverrides), revision: Number(expectedRevision) + 1 })
@@ -326,21 +476,58 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
       return { ...this.profileGet(caseId), fromRequest: row.raw_request_id }
     },
 
-    /** 律师确认的画像字段回写案件主档：只走现 cases.update（五字段 + CAS + 审计），
-     * 不新写 cases 主表绕闸。fields ⊂ {title, caseNo, party, owner, stage}。 */
+    /** 律师确认的画像字段回写案件主档：只走现公开写入口（cases.update 五字段 +
+     * workbench.save 扩展列），复用既有 revision/冲突检查与字段级审计；不直写 cases 主表。
+     * P07-W02：扩展允许 workbench 公开列（opened_on/amount_cents/cause 等），金额走
+     * centsTextOf 整数分（未知不填 0）。 */
     apply(caseId, fields = {}, expectedRevision) {
-      if (cases.get(caseId) === undefined) throw fail(`案件不存在: ${caseId}`, 404)
-      const allowed = ['title', 'caseNo', 'party', 'owner', 'stage']
+      const current = cases.get(caseId)
+      if (current === undefined) throw fail(`案件不存在: ${caseId}`, 404)
+      const identity = ['title', 'caseNo', 'party', 'owner', 'stage']
+      const workbenchKeys = ['title', 'party', 'opponent', 'caseNo', 'owner', 'case_type', 'cause', 'court', 'our_role', 'opened_on', 'closed_on', 'case_status', 'amount_cents', 'agency_fee_cents', 'procedure_code', 'required_event_kinds', 'review_waiver_reason']
+      const allowed = [...new Set([...identity, ...workbenchKeys])]
       const patch = {}
       for (const [key, value] of Object.entries(fields ?? {})) {
         if (!allowed.includes(key)) throw fail(`主档回写只接受 ${allowed.join('/')}，收到：${key}`, 400)
-        patch[key] = String(value ?? '')
+        if (key === 'amount_cents') {
+          if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) patch[key] = value
+          else {
+            const text = String(value ?? '').trim()
+            const cents = /^\d+$/.test(text) ? text : centsTextOf(text)
+            if (cents === null) throw fail('标的额无法解析为精确整数分；未知留空不填 0', 400)
+            const number = Number(cents)
+            if (!Number.isSafeInteger(number)) throw fail('标的额超出现案件精确整数分范围', 400)
+            patch[key] = number
+          }
+        } else patch[key] = String(value ?? '')
       }
       if (Object.keys(patch).length === 0) throw fail('没有要回写的主档字段', 400)
-      const saved = cases.update(caseId, patch, Number(expectedRevision))
-      if (saved === undefined) throw fail(`案件不存在: ${caseId}`, 404)
-      cases.appendAudit('case.profile.apply', caseId, { fields: Object.keys(patch), revision: saved.revision })
-      return saved
+      const extended = Object.keys(patch).filter((key) => workbenchKeys.includes(key) && key !== 'stage')
+      if (!extended.length) {
+        const saved = cases.update(caseId, patch, Number(expectedRevision))
+        if (saved === undefined) throw fail(`案件不存在: ${caseId}`, 404)
+        cases.appendAudit('case.profile.apply', caseId, { fields: Object.keys(patch), revision: saved.revision })
+        return saved
+      }
+      if (typeof workbench?.save !== 'function') throw fail('主档扩展字段回写需要 workbench 公开写入口', 500)
+      const base = {
+        title: current.title || '', party: current.party || '', opponent: current.opponent || '', caseNo: current.caseNo || '', owner: current.owner || '',
+        case_type: current.case_type || '', cause: current.cause || '', court: current.court || '', our_role: current.our_role || '',
+        opened_on: current.opened_on || '', closed_on: current.closed_on || '', case_status: current.case_status || 'draft',
+        amount_cents: Number(current.amount_cents || 0), agency_fee_cents: current.agency_fee_cents ?? '',
+      }
+      const patchWork = { ...patch }
+      const stage = patchWork.stage
+      delete patchWork.stage
+      const saved = workbench.save({ ...base, ...patchWork, id: caseId, expectedRevision: Number(expectedRevision) })
+      let result = saved.case
+      if (stage !== undefined) {
+        const updated = cases.update(caseId, { stage }, result.revision)
+        if (updated === undefined) throw fail(`案件不存在: ${caseId}`, 404)
+        result = updated
+      }
+      cases.appendAudit('case.profile.apply', caseId, { fields: Object.keys(patch), revision: result.revision })
+      return result
     },
 
     /** 报告落盘（同 research.js reportPersist 链，走现 docs HTTP 面）：
@@ -358,7 +545,7 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
         const created = payload?.document?.id ?? ''
         if (!created) throw fail('docs 未返回文书 id', 502)
         if (row) cases.db.prepare('UPDATE case_extraction_profiles SET report_doc_id = ?, updated_at = ? WHERE case_id = ?').run(created, Date.now(), caseId)
-        else cases.db.prepare('INSERT INTO case_extraction_profiles (case_id, raw_request_id, raw_json, overrides, effective_revision, report_doc_id, updated_at) VALUES (?, \'\', \'{}\', \'{}\', 1, ?, ?)').run(caseId, created, Date.now())
+        else cases.db.prepare('INSERT INTO case_extraction_profiles (id, case_id, raw_request_id, raw_json, overrides, overrides_json, basis_revision, revision, effective_revision, report_doc_id, created_at, updated_at) VALUES (?, ?, \'\', \'{}\', \'{}\', \'{}\', 1, 1, 1, ?, ?, ?)').run(caseId, caseId, created, Date.now(), Date.now())
         return { reportDocId: created, created: true }
       }
       const current = await businessRequest(`/api/juscite-docs/documents/get?id=${encodeURIComponent(reportDocId)}`)
@@ -383,8 +570,9 @@ export function createExtractionService({ cases, runTurn, evidenceStore } = {}) 
 
 /** P02-W16 cases/index.js 挂载面：/extraction/{start,status,profile,overrides,apply,reaggregate}
  * 六路由（同现认证路由面）；服务随插件 fiber 关闭。 */
-export function mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore }) {
-  const service = createExtractionService({ cases: registry.cases, evidenceStore })
+export function mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore, workbench }) {
+  const service = createExtractionService({ cases: registry.cases, evidenceStore, workbench })
+  const USER_PATCH_KEYS = ['fields', 'remove_fields', 'deleted_rows', 'restored_rows', 'row_order', 'hidden_sections', 'section_order']
   ctx.effect(()=>()=>service.dispose())
   const route = (path, methods, handler) => apiRoute(path, methods, async (request) => {
     try {
@@ -401,7 +589,7 @@ export function mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceSto
       })
     } catch (error) {
       const status = Number(error?.extractionStatus ?? error?.status ?? 400)
-      return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, Number.isSafeInteger(status) && status >= 400 && status < 600 ? status : 400)
+      return json({ ok: false, code: error?.code || 'extraction_failed', error: error instanceof Error ? error.message : String(error) }, Number.isSafeInteger(status) && status >= 400 && status < 600 ? status : 400)
     }
   })
   route('/extraction/source',['GET','HEAD'],async request=>{
@@ -435,8 +623,17 @@ export function mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceSto
   })
   route('/extraction/overrides', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}
-    const result = service.overridesApply(String(body.caseId ?? body.case_id ?? ''), body.overrides ?? {}, body.expectedRevision ?? body.expected_revision)
+    const patch = body.overrides ?? body.patch ?? {}
+    const caseId = String(body.caseId ?? body.case_id ?? '')
+    const expectedRevision = body.expectedRevision ?? body.expected_revision
+    const isUserPatch = patch && typeof patch === 'object' && !Array.isArray(patch) && USER_PATCH_KEYS.some((key) => Object.hasOwn(patch, key))
+    const result = isUserPatch ? service.overridesPatch(caseId, patch, expectedRevision)
+      : service.overridesApply(caseId, patch, expectedRevision)
     return json({ ok: true, ...result })
+  })
+  route('/extraction/health', ['GET', 'HEAD'], async (request) => {
+    const caseId = new URL(request.url).searchParams.get('caseId') ?? ''
+    return json({ ok: true, ...service.health(caseId) })
   })
   route('/extraction/apply', ['POST'], async (request) => {
     const body = (await request.json()) ?? {}

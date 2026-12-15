@@ -8,25 +8,27 @@
  *
  * 断言（原 chNN 编号沿用，语义逐位保持）：
  *   1. build       HEAD 源码临时 tsc 构建成功；
- *   2. mount       真宿主 mountPackage 单包挂载 → cases 包恰 39 条 exact 路由；
+ *   2. mount       真宿主 mountPackage 单包挂载 → cases 包恰 491 条 exact 路由（唯一，含 P07-W02 新增逐路逐法）；
  *   3. ch13        GET /import/default-folder → base == 案件文件区根（插件侧同路径）；
  *   4. ch14        scan：白名单/深层/点项/超限排除+重名 _N 展开+20MB 具名 warning
  *                  +100 上限截断+路径闸五档 400 且零落库；
  *   5. ch11        import：title=目录名+stage=导入+5 文件复制字节等同+重名展开+
  *                  parseStatus=deferred+审计 case.importFolder（subject+files=5）+
- *                  二次导入新案独立+空目录 400 零建案；
+ *                  二传同案 alreadyCommitted（P01-W50 幂等契约）+ 相同五件独立目录新案独立+空目录 400 零建案；
  *   6. ch16        create：owner 落档+skipDirs 四子目录不回吞+审计 case.create
  *                  via=createFromFolder+仅脚手架目录 import:null 不抛（files=0）；
  *   7. ch12        autofill → 具名 501+台账落 case_ai_requests（bridge_missing/
  *                  ai_bridge_not_wired）+案件不存在 404 零落账；
  *   8. ch15        analyze → 具名 501+targetPath 落账+坏路径 400 零落账；
- *   9. ch17        recognize-contract → 具名 501+targetPath 合同路径+路径闸五档
- *                  400 零落账（绝对/不存在/白名单外/超 20MB）；
- *  10. ledger      GET /ai-requests → kinds 三通道 bridgeWired:false+bridgePending
- *                  具名+台账行数=三通道落账+kind 过滤+非法 kind 400；
+ *   9. ch17        recognize-contract（P07-W02 已接真数据面）：缺宿主具名 503 dependency_unavailable+requestId
+ *                  +targetPath 合同路径落账（failed/dependency_unavailable）+路径闸五档 400 零落账
+ *                  （绝对/不存在/白名单外/超 20MB）；另两路 501 保留；
+ *  10. ledger      GET /ai-requests → kinds 三通道（#17 bridgeWired:true，另两路 false）+bridgePending
+ *                  具名+台账行数=三通道落账（#17 failed，另两路 bridge_missing）+kind 过滤+非法 kind 400；
  *  11. dispose     disposeAll 后 G2 柜台清空；
- *  12. spawn       stub runtime HTTP 全链：default-folder 200/import 200/autofill
- *                  501/ai-requests 200/DB 落旧路径/旧 runtime 路由 404。
+ *  12. spawn       stub runtime HTTP 全链：等 dsh plugins ready phase=final → default-folder 200/import 200/
+ *                  autofill 501/ai-requests 200/recognize-contract 真实宿主回包 200（离线兜底标注）/
+ *                  DB 落旧路径/旧 runtime 路由 404。
  *
  * 口径：纯进程内真宿主 + 一次 stub spawn，零模型额度；断言绑定退出码（rig.mjs）。
  * 用法：node probes/probe-b4-cases-deep.mjs   （全绿 exit 0；破线 exit 1）
@@ -109,8 +111,25 @@ const aiCount = async () => (await call('GET', `${API}/ai-requests`))?.count ?? 
 const auditOf = async (kind) => (await call('GET', `${API}/audit-events?kind=${encodeURIComponent(kind)}&limit=100`))?.events ?? [];
 
 {
-  const lines = host.connectionFetchRoutesList().filter((r) => r.pluginId === CASES_PLUGIN).map((r) => r.path);
-  check('mount/count', 'cases 包挂载恰 39 条 exact 路由（原模块 30 条 runtime 路由已退役=承接面形状，#124 批1b）', lines.length === 39, `len=${lines.length}`);
+  const routes = host.connectionFetchRoutesList().filter((r) => r.pluginId === CASES_PLUGIN);
+  const lines = routes.map((r) => r.path);
+  const expectMethods = {
+    [`${API}/recognize-contract`]: 'POST',
+    [`${API}/recognize-contract/apply`]: 'POST',
+    [`${API}/recognize-contract/cancel`]: 'POST',
+    [`${API}/contract-terms`]: 'GET,HEAD',
+    [`${API}/case-analysis/fact-candidates`]: 'GET,HEAD,POST',
+    [`${API}/case-analysis/blockers`]: 'GET,HEAD',
+    [`${API}/extraction/health`]: 'GET,HEAD',
+    [`${API}/extraction/overrides`]: 'POST',
+  };
+  const methodOk = Object.entries(expectMethods).every(([path, methods]) => {
+    const hit = routes.filter((r) => r.path === path);
+    return hit.length === 1 && hit[0].methods.join(',') === methods;
+  });
+  check('mount/count', 'cases 包挂载恰 491 条 exact 路由（唯一，含 P07-W02 新增逐路逐法：recognize-contract/apply/cancel、contract-terms、fact-candidates、blockers、extraction/health）',
+    lines.length === 491 && new Set(lines).size === 491 && methodOk,
+    JSON.stringify({ len: lines.length, unique: new Set(lines).size, methodOk }));
 }
 
 console.log('== 3) #13 cases:defaultFolder ==');
@@ -193,11 +212,28 @@ let importedCaseId = null;
     importAudit.length === 1 && importAudit[0]?.kind === 'case.importFolder' && importAudit[0]?.subject === importedCaseId && importAudit[0]?.payload?.files === 5,
     JSON.stringify(importAudit));
 
-  const second = await call('POST', `${API}/import`, { folderPath: srcDir });
-  check('ch11/import-second', '#11 二次导入 → 新案独立（caseId 不同 + 新案 evidence 目录独立 5 文件）',
-    typeof second?.caseId === 'string' && second.caseId !== importedCaseId
-      && existsSync(join(caseRoot, second.caseId, 'evidence', 'a.txt')),
-    JSON.stringify({ first: importedCaseId, second: second?.caseId }));
+  // P01-W50 幂等契约：带原票重放才是 alreadyCommitted 重放（不带票是续扫，不冒充旧票）。
+  const countAfterFirst = await casesCount();
+  const second = await call('POST', `${API}/import`, { folderPath: srcDir, planToken: imported?.previousToken });
+  check('ch11/import-second', '#11 同目录带原票二传 → 同案 alreadyCommitted=true（P01-W50 幂等契约，不重复建案）',
+    typeof second?.caseId === 'string' && second.caseId === importedCaseId && second.alreadyCommitted === true
+      && (await casesCount()) === countAfterFirst,
+    JSON.stringify({ first: importedCaseId, second, cases: await casesCount() }));
+
+  // 相同五件放进独立合成目录 → 新案独立（caseId 不同 + 新案 evidence 目录独立 5 文件）。
+  const srcDirCopy = join(dataDir, 'import-src-copy');
+  mkdirSync(join(srcDirCopy, 'sub'), { recursive: true });
+  writeFileSync(join(srcDirCopy, 'a.txt'), '起诉状正文甲');
+  writeFileSync(join(srcDirCopy, 'b.pdf'), '%PDF-1.4 fake');
+  writeFileSync(join(srcDirCopy, 'dup.txt'), '根目录重名');
+  writeFileSync(join(srcDirCopy, 'sub', 'c.txt'), '子目录一层');
+  writeFileSync(join(srcDirCopy, 'sub', 'dup.txt'), '子目录重名');
+  const secondIndependent = await call('POST', `${API}/import`, { folderPath: srcDirCopy });
+  check('ch11/import-second-independent', '#11 相同五件放独立合成目录 → 新案独立（caseId 不同 + 新案 evidence 目录独立 5 文件）',
+    typeof secondIndependent?.caseId === 'string' && secondIndependent.caseId !== importedCaseId
+      && secondIndependent.files?.length === 5 && existsSync(join(caseRoot, secondIndependent.caseId, 'evidence', 'a.txt'))
+      && existsSync(join(caseRoot, secondIndependent.caseId, 'evidence', 'dup_2.txt')),
+    JSON.stringify({ first: importedCaseId, second: secondIndependent?.caseId, files: secondIndependent?.files?.length }));
 
   const emptyDir = join(dataDir, 'empty-src');
   mkdirSync(emptyDir, { recursive: true });
@@ -229,6 +265,18 @@ console.log('== 6) #16 cases:createFromFolder ==');
   check('ch16/create-audit', '#16 审计 kind=case.create + via=createFromFolder（插件域 audit-events 账）',
     createAudit.length === 1 && createAudit[0]?.kind === 'case.create' && createAudit[0]?.subject === wsCaseId && createAudit[0]?.payload?.via === 'createFromFolder',
     JSON.stringify(createAudit));
+  const countAfterCreate = await casesCount();
+  const retryCreate = await call('POST', `${API}/import/create`, { folderPath: wsDir, planToken: created?.previousToken });
+  check('ch16/create-retransmit', '#16 /import/create 带原票重放 → 同案 alreadyCommitted=true（P01-W50 幂等契约，不重复建案）',
+    retryCreate?.alreadyCommitted === true && retryCreate?.case?.id === wsCaseId && (await casesCount()) === countAfterCreate,
+    JSON.stringify({ status: retryCreate?.__status, alreadyCommitted: retryCreate?.alreadyCommitted, caseId: retryCreate?.case?.id }));
+  const forgedCase = await call('POST', `${API}/import/create`, { folderPath: wsDir, caseId: 'case_forged', expectedRevision: 1 });
+  const forgedPrev = await call('POST', `${API}/import/create`, { folderPath: wsDir, previousToken: 'forged-token' });
+  check('ch16/create-forged', '#16 伪案件/伪前序 → 409 conflict 拒绝（不绕原身份与版本/前序校验）且零新增案',
+    forgedCase?.__status === 409 && forgedCase?.code === 'conflict'
+      && forgedPrev?.__status === 409 && forgedPrev?.code === 'conflict'
+      && (await casesCount()) === countAfterCreate,
+    JSON.stringify({ forgedCase: forgedCase?.code, forgedPrev: forgedPrev?.code, statuses: [forgedCase?.__status, forgedPrev?.__status], cases: await casesCount() }));
 
   const scaffoldOnly = join(dataDir, 'scaffold-src');
   mkdirSync(join(scaffoldOnly, 'documents'), { recursive: true });
@@ -287,13 +335,13 @@ console.log('== 9) #17 cases:recognizeContract (from-path data plane) ==');
   const before = await aiCount();
   const contractPath = join(srcDir, 'a.txt');
   const res = await call('POST', `${API}/recognize-contract`, { filePath: contractPath });
-  check('ch17/recognize-501', '#17 POST /recognize-contract（from-path；文件框 dialog 属壳侧 host.file-dialog）→ 具名 501 + requestId',
-    res?.code === 'not_implemented' && res?.__status === 501 && typeof res?.requestId === 'string',
+  check('ch17/recognize-missing-host', '#17 POST /recognize-contract（from-path；文件框 dialog 属壳侧 host.file-dialog）→ 缺宿主具名 503 dependency_unavailable + requestId',
+    res?.code === 'dependency_unavailable' && res?.__status === 503 && typeof res?.requestId === 'string',
     JSON.stringify({ code: res?.code, status: res?.__status, requestId: res?.requestId }));
   const rows = (await call('GET', `${API}/ai-requests?kind=recognizeContract`))?.requests ?? [];
   const row = rows.find((r) => r.id === res?.requestId);
-  check('ch17/recognize-ledger', '#17 请求持久化：kind=recognizeContract + targetPath 合同路径 + bridge_missing',
-    row?.kind === 'recognizeContract' && row?.targetPath === contractPath && row?.status === 'bridge_missing',
+  check('ch17/recognize-ledger', '#17 请求持久化：kind=recognizeContract + targetPath 合同路径 + 缺宿主 failed/dependency_unavailable',
+    row?.kind === 'recognizeContract' && row?.targetPath === contractPath && row?.status === 'failed' && row?.errorCode === 'dependency_unavailable',
     JSON.stringify(row));
 
   const noFile = await call('POST', `${API}/recognize-contract`, {});
@@ -318,16 +366,20 @@ console.log('== 10) ai-requests ledger face ==');
 {
   const ledger = await call('GET', `${API}/ai-requests`, undefined);
   const kinds = ledger?.kinds ?? [];
-  check('ledger/kinds', 'GET /ai-requests → kinds 三通道可列出（#12/#15/#17 路由具名）且 bridgeWired 全 false（不冒充已接桥）',
+  check('ledger/kinds', 'GET /ai-requests → kinds 三通道可列出（#12/#15 bridgeWired:false；#17 P07-W02 实接 bridgeWired:true）',
     kinds.length === 3 && kinds.map((k) => k.kind).join(',') === 'autoFill,analyzeImportFolder,recognizeContract'
-      && kinds.every((k) => k.bridgeWired === false) && kinds.every((k) => typeof k.route === 'string' && k.route.startsWith('POST ')),
+      && kinds.every((k) => typeof k.route === 'string' && k.route.startsWith('POST '))
+      && kinds.find((k) => k.kind === 'recognizeContract')?.bridgeWired === true
+      && kinds.find((k) => k.kind === 'autoFill')?.bridgeWired === false
+      && kinds.find((k) => k.kind === 'analyzeImportFolder')?.bridgeWired === false,
     JSON.stringify(kinds));
-  check('ledger/pending-note', 'bridgePending 具名 B5 M07 + 批6a M12（顺延去向可审计）',
+  check('ledger/pending-note', 'bridgePending 具名 B5 M07 + 批6a M12（另两路顺延去向可审计）',
     String(ledger?.bridgePending ?? '').includes('B5 M07') && String(ledger?.bridgePending ?? '').includes('M12'),
     JSON.stringify({ bridgePending: ledger?.bridgePending }));
-  check('ledger/rows', '台账逐行可查：count == 三通道落账总数（autoFill 1 + analyze 1 + recognize 1）且 status 全 bridge_missing',
-    ledger?.count === 3 && (ledger?.requests ?? []).every((r) => r.status === 'bridge_missing'),
-    JSON.stringify({ count: ledger?.count }));
+  check('ledger/rows', '台账逐行可查：count == 三通道落账总数（autoFill 1 bridge_missing + analyze 1 bridge_missing + recognize 1 failed）',
+    ledger?.count === 3 && ledger?.requests?.filter((r) => r.kind !== 'recognizeContract').every((r) => r.status === 'bridge_missing')
+      && ledger?.requests?.filter((r) => r.kind === 'recognizeContract').every((r) => r.status === 'failed'),
+    JSON.stringify({ count: ledger?.count, rows: ledger?.requests?.map((r) => [r.kind, r.status]) }));
   const filtered = await call('GET', `${API}/ai-requests?kind=autoFill`, undefined);
   check('ledger/kind-filter', 'kind 过滤 → 只余 autoFill 行', filtered?.count === 1 && filtered?.requests?.every((r) => r.kind === 'autoFill'), JSON.stringify({ count: filtered?.count }));
   const badK = await call('GET', `${API}/ai-requests?kind=nope`, undefined);
@@ -359,7 +411,11 @@ console.log('== 12) spawn: HTTP full chain (HEAD build serve-entry) ==');
   child.on('exit', () => (rt.dead = true));
   try {
     const ready = await waitReady(rt, 90000);
-    if (check('spawn/ready', 'stub runtime 起服就绪（JUSCITE_READY，真实装配态）', Boolean(ready), rt.stderr.slice(-200))) {
+    if (ready) {
+      for (let i = 0; i < 900 && !rt.dead && !rt.stderr.includes('dsh plugins ready: phase=final'); i++) await new Promise((r) => setTimeout(r, 100));
+    }
+    if (check('spawn/ready', 'stub runtime 起服就绪并完成插件装配（JUSCITE_READY + dsh plugins ready: phase=final）',
+      Boolean(ready) && rt.stderr.includes('dsh plugins ready: phase=final'), rt.stderr.slice(-300))) {
       const df = await req(rt, `${PLUGIN_API}/import/default-folder`);
       check('spawn/default-folder-200', 'HTTP GET /import/default-folder → 200 {base == 真实装配态承接面文件区根}',
         df.status === 200 && df.json?.base === join(dir, 'modules', CASES_MODULE_NAME, 'cases'), `${df.status} ${JSON.stringify(df.json)}`);
@@ -378,6 +434,15 @@ console.log('== 12) spawn: HTTP full chain (HEAD build serve-entry) ==');
       const ledger = await req(rt, `${PLUGIN_API}/ai-requests`);
       check('spawn/ai-requests-200', 'HTTP GET /ai-requests → 200 台账含 autoFill 行（bridge_missing 落库）',
         ledger.status === 200 && ledger.json?.count >= 1 && ledger.json?.requests?.[0]?.status === 'bridge_missing', `${ledger.status} ${JSON.stringify(ledger.json).slice(0, 220)}`);
+
+      const contractPath = join(dir, 'spawn-contract.txt');
+      writeFileSync(contractPath, '甲方：合成甲公司\n乙方：合成乙公司\n签订日期：2026年3月5日\n合同价款：人民币5万元（大写：伍万元整）\n合同事项：合成设备采购');
+      const rc = await req(rt, `${PLUGIN_API}/recognize-contract`, { method: 'POST', body: { filePath: contractPath } });
+      check('spawn/recognize-contract-200', 'HTTP POST /recognize-contract（真实装配态+可用 workspace 宿主，无模型走离线兜底并注明）→ 200 {ok,draft.fields,pending,recognition.used=offline,degraded:true}',
+        rc.status === 200 && rc.json?.ok === true && rc.json?.recognition?.used === 'offline' && rc.json?.degraded === true
+          && Array.isArray(rc.json?.draft?.fields) && rc.json.draft.fields.length === 5
+          && rc.json.draft.fields.find((f) => f.field === 'signed_on')?.value === '2026-03-05',
+        `${rc.status} ${JSON.stringify(rc.json ?? null).slice(0, 400)}`);
 
       const dbFile = join(rt.dataDir, 'modules', `${CASES_MODULE_NAME}.db`);
       check('spawn/db-landing', '真实装配态承接面 DB 落 <dataDir>/modules/juscite.cases.registry.db（旧路径不变，零数据迁移）', existsSync(dbFile), dbFile);

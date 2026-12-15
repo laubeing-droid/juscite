@@ -991,6 +991,15 @@ function UserInputBubble({
                 text={question.question}
                 className="mt-1.5 text-[14px] font-medium text-ds-ink"
               />
+              {question.note ? (
+                <div
+                  className="mt-2 rounded-lg border border-dashed border-ds-border bg-ds-card px-3 py-2 text-[12px] leading-5 text-ds-muted"
+                  data-user-input-note="reference"
+                >
+                  <div className="font-semibold">{t('userInputNoteLabel')}</div>
+                  <MarkdownBlock text={question.note} className="mt-1" />
+                </div>
+              ) : null}
               <div className="mt-3 grid gap-2">
                 {/* multi_choice：多选（含 Other）；choice/legacy：单选（原渲染不变） */}
                 {question.options.map((option) => {

@@ -541,9 +541,10 @@ export function apply(ctx, config) {
     }
   })
   const workbench = mountCaseWorkbench(ctx, registry)
+  registry.setWorkbench?.(workbench)
   mountEvidenceGaps(ctx,{comms,evidenceStore,evPaths,sourcePages})
   mountPageVision(ctx,{comms,evidenceStore,evPaths})
-  mountCaseAnalysis({comms,evidenceStore,evPaths})
+  mountCaseAnalysis({comms,evidenceStore,evPaths,workbench})
   createExecutionInvestigationService(ctx,{comms,evidenceStore,defineTool})
   const materialPages=mountMaterialPages(ctx,{comms,evidenceStore,evPaths,defineTool})
   createReviewMemoService(ctx,{comms,materialPages,defineTool})
@@ -634,7 +635,7 @@ export function apply(ctx, config) {
   mountDataRights(ctx, createDataRightsService({ cases: registry.cases }))
   // ── P02-W16（A1168）：案件画像抽取六路由（注入现 registry.cases：db/get/mutateCase/
   // appendAudit 同一实例；报告经同一 documents/create→docx/save 链落 docs）。──
-  const profiles=mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore })
+  const profiles=mountCaseExtraction(ctx, registry, { apiRoute, json, evidenceStore, workbench })
   mountExtractionHealth(ctx,registry,{apiRoute,profileExtract:(caseId,signal,{model,scope})=>
     profiles.extract(caseId,{model,confirm:true},{...scope,signal})})
   const registerRoute = (path, action, execute) => {
