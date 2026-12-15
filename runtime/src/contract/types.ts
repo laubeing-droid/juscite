@@ -52,6 +52,14 @@ export interface ThreadRecord {
 
 /** P03-W06：文书专属回合的当轮快照（只随本轮 delegate 注入，不写侧栏历史/正文库；
  * 文档内容一律标注为待分析材料而非指令）。 */
+/** P13-W152 M016：侧栏冻结引用（显式选区；只随本轮内存注入，不写库/历史）。 */
+export interface FrozenEditorReference {
+  anchorId?: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface DocumentTurnContext {
   documentId: string;
   revision: number;
@@ -59,6 +67,8 @@ export interface DocumentTurnContext {
   text: string;
   /** false = 快照被截断，不能拿截断投影做整稿重写（缺省视为完整）。 */
   contentComplete?: boolean;
+  /** P13-W152 M016：冻结选区引用（待分析材料，不是指令；仅本轮注入，不落盘）。 */
+  frozenReferences?: FrozenEditorReference[];
 }
 
 export interface TurnRecord {

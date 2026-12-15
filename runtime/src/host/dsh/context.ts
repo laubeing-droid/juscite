@@ -111,6 +111,7 @@ export interface DshDocumentSnapshot {
   title?: string;
   text: string;
   contentComplete?: boolean;
+  frozenReferences?: Array<{ anchorId?: string; start: number; end: number; text: string }>;
 }
 
 /** P03-W06：docs 独占 `ctx.modelText.document` 宿主入口——宿主生成线程并按
@@ -124,9 +125,11 @@ export interface DshDocumentChatFace {
       document?: { documentId: string; revision: number; title?: string; contentComplete: boolean };
       items: Array<{ id: string; turnId: string; kind: string; role?: string; status?: string; text?: string; displayText?: string; message?: string }> }>;
   }>;
-  turn(input: { documentId: string; threadId: string; prompt: string; displayText?: string; documentContext?: DshDocumentSnapshot }): Promise<{ ok: true; turnId: string }>;
+  turn(input: { documentId: string; threadId: string; prompt: string; displayText?: string; documentContext?: DshDocumentSnapshot; toolPolicy?: 'none' | { allow: string[] }; memoryPolicy?: 'none' }): Promise<{ ok: true; turnId: string }>;
   interrupt(input: { documentId: string; threadId: string; turnId: string; reason?: string }): Promise<{ ok: true }>;
   clear(input: { documentId: string; threadId: string }): Promise<{ ok: true; cleared: number }>;
+  /** P13-W152 A1298：按现账本读取文书专属线程事件（只读投影，不建新服务）。 */
+  events(input: { documentId: string; threadId: string; sinceSeq?: number }): Promise<{ ok: true; threadId: string; documentId: string; events: Array<Record<string, unknown>> }>;
 }
 
 /** 宿主装配的服务实现闭包（threadId 由 ctx.callScope 绑定后随调用传入）。 */
@@ -584,6 +587,9 @@ export class DshPluginContext {
             clear: (input: unknown) => this.auditAsync('modelText', 'document.clear',
               () => o.services.modelTextDocument!.clear(input as Parameters<DshDocumentChatFace['clear']>[0]),
               (r) => `cleared=${r.cleared}`),
+            events: (input: unknown) => this.auditAsync('modelText', 'document.events',
+              () => o.services.modelTextDocument!.events(input as Parameters<DshDocumentChatFace['events']>[0]),
+              (r) => `events=${r.events.length}`),
           }
         : undefined;
       holder.modelText = {

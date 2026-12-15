@@ -121,7 +121,10 @@
     "upstream/case-ref/NOTICE.txt",
     "upstream/contextgem/extraction-prompts.js",
     "upstream/contextgem/SOURCE.md",
-    "upstream/contextgem/LICENSE.txt"
+    "upstream/contextgem/LICENSE.txt",
+    "editor-context.mjs",
+    "editor-context-envelope.v1.schema.json",
+    "client/revision-run.js"
   ],
   "dependencies": {
     "@docx-editor.dev/core": "2.37.0",

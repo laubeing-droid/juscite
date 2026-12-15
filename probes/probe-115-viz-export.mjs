@@ -213,13 +213,13 @@ console.log('[p115] M 挂载段');
     VIZ_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(VIZ_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const routes=host.connectionFetchRoutesList().filter(r=>r.path.startsWith('/api/juscite-viz/')).map(r=>r.path.slice('/api/juscite-viz/'.length)+' '+r.methods.join(',')).sort()
-  check('M6/vizHTTP面', '20 条 viz 路由逐名逐法，合计 1533 条',
+  check('M6/vizHTTP面', '20 条 viz 路由逐名逐法，合计 1537 条（含 P13-W152 docs 侧栏/事件 +4）',
     JSON.stringify(routes)===JSON.stringify(['artifact GET,HEAD','artifacts GET,HEAD','backup-scope GET,HEAD','cancel POST','render POST',
     'case-graph/get POST','case-graph/save POST','case-graph/proposals POST','case-graph/resolve POST','case-graph/restore POST','case-graph/export POST',
     'viz/start POST','viz/cancel POST','viz/status GET','viz/artifact GET','viz-timeline/start POST','viz-timeline/command POST','viz-timeline/status GET,POST','viz-timeline/artifact GET,POST','charts POST'].sort()) &&
     ['catalog','pages','read-error','layer','excerpts','split','merge','reclassify','batch'].every(op=>
       host.connectionFetchRoutesList().filter(r=>r.path==='/api/juscite-cases/materials/'+op&&r.methods.join(',')==='POST').length===1) &&
-    host.connectionFetchRoutesList().length === 1533,
+    host.connectionFetchRoutesList().length === 1537,
     JSON.stringify({routes,total:host.connectionFetchRoutesList().length}));
 }
 

@@ -205,10 +205,27 @@ export function createDocumentChatHost(deps: { store: Store; turns: DocumentTurn
     if (!Number.isSafeInteger(value.revision) || Number(value.revision) < 1) fail('validation_error', 'invalid_document_context_revision', 400);
     if (typeof value.text !== 'string') fail('validation_error', 'invalid_document_context_text', 400);
     if (value.title !== undefined && typeof value.title !== 'string') fail('validation_error', 'invalid_document_context_title', 400);
+    let frozenReferences: Array<{ anchorId?: string; start: number; end: number; text: string }> | undefined;
+    if ((value as { frozenReferences?: unknown }).frozenReferences !== undefined) {
+      const rawRefs = (value as { frozenReferences?: unknown }).frozenReferences;
+      if (!Array.isArray(rawRefs) || rawRefs.length > 8) fail('validation_error', 'invalid_document_context_frozen_references', 400);
+      let total = 0;
+      frozenReferences = rawRefs.map((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail('validation_error', 'invalid_frozen_reference', 400);
+        const ref = raw as { anchorId?: unknown; start?: unknown; end?: unknown; text?: unknown };
+        if (typeof ref.text !== 'string' || !ref.text || ref.text.length > 24000) fail('validation_error', 'invalid_frozen_reference_text', 400);
+        if (!Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end) || Number(ref.start) < 0 || Number(ref.end) <= Number(ref.start)) fail('validation_error', 'invalid_frozen_reference_range', 400);
+        if (ref.anchorId !== undefined && (typeof ref.anchorId !== 'string' || !ref.anchorId.trim() || ref.anchorId.length > 200)) fail('validation_error', 'invalid_frozen_reference_anchor', 400);
+        total += ref.text.length;
+        if (total > 200000) fail('validation_error', 'invalid_document_context_frozen_references', 400);
+        return { ...(typeof ref.anchorId === 'string' ? { anchorId: ref.anchorId.trim() } : {}), start: Number(ref.start), end: Number(ref.end), text: ref.text };
+      });
+    }
     return {
       documentId, revision: Number(value.revision), text: value.text,
       ...(typeof value.title === 'string' ? { title: value.title } : {}),
       ...(value.contentComplete === false ? { contentComplete: false } : {}),
+      ...(frozenReferences ? { frozenReferences } : {}),
     };
   };
   return {
@@ -262,9 +279,18 @@ export function createDocumentChatHost(deps: { store: Store; turns: DocumentTurn
       if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20_000) fail('validation_error', 'prompt is required (<=20,000 chars)', 400);
       const displayText = typeof (input as { displayText?: unknown }).displayText === 'string' ? (input as { displayText: string }).displayText : prompt;
       const snapshot = snapshotOf(documentId, (input as { documentContext?: unknown }).documentContext);
+      // P13-W152 M016：定点改稿只允许当前文档动作的真实工具子集；其他情况固定 none。
+      const requestedPolicy = (input as { toolPolicy?: unknown }).toolPolicy;
+      if (requestedPolicy !== undefined && requestedPolicy !== 'none') {
+        const allow = (requestedPolicy as { allow?: unknown })?.allow;
+        if (!snapshot || !Array.isArray(allow) || !allow.length || allow.some(name => name !== 'docx_read' && name !== 'docx_edit')) {
+          fail('validation_error', 'document_turn_tools_forbidden', 400);
+        }
+      }
+      const toolPolicy = requestedPolicy === undefined ? 'none' : requestedPolicy as 'none' | { allow: string[] };
       try {
         const started = turns.startTurn(threadId, {
-          prompt, displayText, mode: 'agent', toolPolicy: 'none', memoryPolicy: 'none',
+          prompt, displayText, mode: 'agent', toolPolicy, memoryPolicy: 'none',
           ...(snapshot ? { documentContext: snapshot } : {}),
         }, { queue: false });
         return { ok: true as const, turnId: started.turnId };
@@ -310,6 +336,17 @@ export function createDocumentChatHost(deps: { store: Store; turns: DocumentTurn
       const cleared = store.listTurnsOfThread(threadId).length;
       store.clearThreadConversation(threadId);
       return { ok: true as const, cleared };
+    },
+    async events(input) {
+      if (!input || typeof input !== 'object') fail('validation_error', 'input required', 400);
+      const documentId = documentIdOf((input as { documentId?: unknown }).documentId);
+      const threadId = threadIdOf((input as { threadId?: unknown }).threadId);
+      const thread = boundThread(documentId, threadId);
+      const rawSince = (input as { sinceSeq?: unknown }).sinceSeq;
+      const sinceSeq = rawSince === undefined || rawSince === null ? 0 : Number(rawSince);
+      if (!Number.isSafeInteger(sinceSeq) || sinceSeq < 0) fail('validation_error', 'sinceSeq must be a non-negative integer', 400);
+      const events = store.eventsSince(thread.id, sinceSeq) as unknown as Array<Record<string, unknown>>;
+      return { ok: true as const, threadId: thread.id, documentId, events };
     },
   };
 }

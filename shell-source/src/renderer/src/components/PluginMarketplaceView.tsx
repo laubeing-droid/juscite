@@ -602,6 +602,65 @@ export function customMcpConfigFragment(id: string, raw: string, fallback: JsonR
   throw new Error('MCP JSON config must include a servers object or a single server object.')
 }
 
+export const TOLARIA_BRIDGE_SERVER_ID = 'tolaria'
+
+function tolariaArgs(input: string[] | string | undefined): string[] {
+  if (Array.isArray(input)) return input.map((value) => String(value)).filter((value) => value.trim() !== '')
+  if (typeof input === 'string') return input.split('\n').map((value) => value.trim()).filter(Boolean)
+  return []
+}
+
+/** P13-W152 A0870：Tolaria 桥单项配置——只收 command/args 两字段，默认禁用。 */
+export function buildTolariaBridgeConfig(input: { command: string; args?: string[] | string; enabled?: boolean }): JsonRecord {
+  const command = typeof input?.command === 'string' ? input.command.trim() : ''
+  if (!command) throw Object.assign(new Error('需要 Tolaria 桥启动命令'), { code: 'tolaria_bridge_command_required' })
+  const args = tolariaArgs(input?.args)
+  return {
+    servers: {
+      [TOLARIA_BRIDGE_SERVER_ID]: {
+        enabled: input?.enabled === true,
+        transport: 'stdio',
+        command,
+        args,
+        env: {},
+        trustScope: 'user',
+        timeoutMs: 120000
+      }
+    }
+  }
+}
+
+/** P13-W152 A0870：单项显式登记（沿 mergeMcpJsonConfig 语义）。
+ * 其它 server 与顶层设置保持原值；已有同名同值不改写（原文本字节返回）；同名不同命令具名拒绝；
+ * 不导入外来配置里的其它字段/服务器。 */
+export function mergeTolariaBridgeConfig(
+  content: string,
+  input: { command: string; args?: string[] | string; enabled?: boolean }
+): { status: 'created' | 'unchanged'; changed: boolean; text: string; entry: JsonRecord } {
+  const fragment = buildTolariaBridgeConfig(input)
+  const entry = mcpServersFromConfig(fragment)[TOLARIA_BRIDGE_SERVER_ID] as JsonRecord
+  const current = parseMcpJsonConfig(content)
+  const currentServers = mcpServersFromConfig(current)
+  const existing = currentServers[TOLARIA_BRIDGE_SERVER_ID]
+  if (existing !== undefined) {
+    const record = isJsonRecord(existing) ? existing : {}
+    const same = (record.transport ?? 'stdio') === 'stdio' && record.command === entry.command
+      && JSON.stringify(record.args ?? []) === JSON.stringify(entry.args)
+    if (!same) {
+      throw Object.assign(new Error('已有同名 Tolaria 条目但命令不同，拒绝覆盖：' + TOLARIA_BRIDGE_SERVER_ID), { code: 'tolaria_bridge_conflict' })
+    }
+    return { status: 'unchanged', changed: false, text: content, entry: record }
+  }
+  const next = {
+    ...current,
+    servers: {
+      ...currentServers,
+      [TOLARIA_BRIDGE_SERVER_ID]: entry
+    }
+  }
+  return { status: 'created', changed: true, text: `${JSON.stringify(next, null, 2)}\n`, entry }
+}
+
 export function mergeMcpJsonConfig(content: string, fragment: JsonRecord): { alreadyExists: boolean; text: string } {
   const current = parseMcpJsonConfig(content)
   const currentServers = mcpServersFromConfig(current)
@@ -1445,6 +1504,10 @@ export function PluginMarketplaceView({
   const [customArgs, setCustomArgs] = useState('')
   const [customConfig, setCustomConfig] = useState('')
   const [customSkillBody, setCustomSkillBody] = useState('')
+  // P13-W152 A0870：Tolaria 桥登记（单项 command/args，默认禁用开关）
+  const [tolariaBridgeCommand, setTolariaBridgeCommand] = useState('')
+  const [tolariaBridgeArgs, setTolariaBridgeArgs] = useState('')
+  const [tolariaBridgeEnabled, setTolariaBridgeEnabled] = useState(false)
   const [skillRootId, setSkillRootId] = useState<SkillRootId>(() => loadPreferredSkillRootId())
   const [mcpConfigText, setMcpConfigText] = useState('')
   const [mcpLoaded, setMcpLoaded] = useState(false)
@@ -1771,6 +1834,33 @@ export function PluginMarketplaceView({
     setMcpLoaded(true)
     markInstalled(storageKey('mcp', id))
     setNotice({ tone: result.nativeAudit?.recorded === false ? 'info' : 'success', message: t('pluginMcpAdded', { path: result.path }) + (result.nativeAudit?.recorded === false ? ' 配置已保存并重连，但审计未记录：' + (result.nativeAudit.code || '审计不可达') : '') })
+  }
+
+  // P13-W152 A0870：Tolaria 桥登记走现 append/step-up 保存面（单项合并，不覆盖已有其它 server）。
+  const registerTolariaBridge = async (): Promise<void> => {
+    setNotice(null)
+    setBusyId('custom:mcp-tolaria')
+    try {
+      const content = mcpLoaded ? mcpConfigText : await readMcpConfig()
+      const merged = mergeTolariaBridgeConfig(content, {
+        command: tolariaBridgeCommand.trim(),
+        args: tolariaBridgeArgs,
+        enabled: tolariaBridgeEnabled
+      })
+      if (!merged.changed) {
+        setNotice({ tone: 'info', message: 'Tolaria 桥已登记且命令一致（未改写既有配置）' })
+        return
+      }
+      const result = await persistMcpDocument(merged.text)
+      setMcpConfigText(result.content)
+      setMcpLoaded(true)
+      markInstalled(storageKey('mcp', TOLARIA_BRIDGE_SERVER_ID))
+      setNotice({ tone: 'success', message: `已登记 Tolaria 桥（默认${tolariaBridgeEnabled ? '启用' : '禁用'}）· ${result.path}` })
+    } catch (e) {
+      setNotice({ tone: 'error', message: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const upsertMcpConfig = async (
@@ -2444,6 +2534,52 @@ export function PluginMarketplaceView({
             onRefresh={() => void refreshMcpRuntimeOverlay()}
             t={t}
           />
+        ) : null}
+
+        {activeKind === 'mcp' ? (
+          <section className="mt-6 rounded-2xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-surface-card)_95%,transparent)] p-4 shadow-sm" data-tolaria-bridge-panel="1">
+            <h3 className="text-[14px] font-semibold text-ds-ink">Tolaria 桥登记</h3>
+            <p className="mt-1 text-[12px] text-ds-faint">单项登记 stdio 条目（只用 command/args 两字段，默认禁用；不导入外来 mcpServers，不覆盖已有其它 server）。</p>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <input
+                value={tolariaBridgeCommand}
+                onChange={(event) => setTolariaBridgeCommand(event.target.value)}
+                placeholder="Tolaria 启动命令"
+                aria-label="Tolaria 启动命令"
+                data-tolaria-command="1"
+                className="h-10 rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 text-[14px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)]"
+              />
+              <textarea
+                value={tolariaBridgeArgs}
+                onChange={(event) => setTolariaBridgeArgs(event.target.value)}
+                placeholder="参数（每行一个）"
+                aria-label="Tolaria 参数"
+                data-tolaria-args="1"
+                spellCheck={false}
+                className="min-h-[64px] rounded-xl border border-ds-border bg-[color-mix(in_srgb,var(--ds-bg-main)_45%,transparent)] px-3 py-2 font-mono text-[13px] text-ds-ink outline-none focus:border-[color-mix(in_srgb,var(--ds-accent)_40%,transparent)]"
+              />
+            </div>
+            <label className="mt-3 inline-flex items-center gap-2 text-[12px] text-ds-muted">
+              <input
+                type="checkbox"
+                checked={tolariaBridgeEnabled}
+                onChange={(event) => setTolariaBridgeEnabled(event.target.checked)}
+                data-tolaria-enable="1"
+              />
+              立即启用（默认禁用，只有明确勾选才启用）
+            </label>
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => void registerTolariaBridge()}
+                disabled={busyId === 'custom:mcp-tolaria' || !tolariaBridgeCommand.trim()}
+                data-tolaria-register="1"
+                className="inline-flex items-center gap-2 rounded-xl bg-ds-userbubble px-4 py-2 text-[13px] font-semibold text-ds-userbubbleFg shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                登记 Tolaria 桥
+              </button>
+            </div>
+          </section>
         ) : null}
 
         {customOpen ? (

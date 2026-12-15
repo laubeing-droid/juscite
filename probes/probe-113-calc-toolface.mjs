@@ -142,8 +142,8 @@ console.log('[p113] M 挂载段');
     CALC_TOOLS.every((n) => externalPolicies.some(([k, p]) => k === n && p === 'on-request')),
     JSON.stringify(CALC_TOOLS.map((n) => externalPolicies.find(([k]) => k === n))));
   const calcRoutes = host.connectionFetchRoutesList().filter((r) => r.path.startsWith('/api/juscite-calc/'));
-  check('M6/计算HTTP面', '15 包 1533 个入口（P10-W04：cases 严格分析两路由 +2；P02-W15：阅卷笔录/工作日志/结案材料/历史报告/邮件模板 +5；P05-W50：knowledge 快照导入/目录/监管三面 +5；P01-W04：workspace 页图/缩略图/密码汇总/解锁/续读/块查询/视觉转录 +7；P02-W04：docs 起草 run 8+无状态/合同起草/答复草拟 12+AI 会话恢复 3+行内补全 1=+24；P03-W06：docs matrix 3+docx chat 7+docx sections 1=+11；P02-W51：docs 要素模板资产/抽取预填/模板预览 +17；P07-W02：cases 合同识别/应用/取消/查询+事实候选+阻断提示+画像健康 +6），calc 原 15 条、财务 25 条及报价 3 条逐项核对',
-    host.connectionFetchRoutesList().length === 1533 &&
+  check('M6/计算HTTP面', '15 包 1537 个入口（P10-W04：cases 严格分析两路由 +2；P02-W15：阅卷笔录/工作日志/结案材料/历史报告/邮件模板 +5；P05-W50：knowledge 快照导入/目录/监管三面 +5；P01-W04：workspace 页图/缩略图/密码汇总/解锁/续读/块查询/视觉转录 +7；P02-W04：docs 起草 run 8+无状态/合同起草/答复草拟 12+AI 会话恢复 3+行内补全 1=+24；P03-W06：docs matrix 3+docx chat 7+docx sections 1=+11；P02-W51：docs 要素模板资产/抽取预填/模板预览 +17；P07-W02：cases 合同识别/应用/取消/查询+事实候选+阻断提示+画像健康 +6；P13-W152：docs 侧栏冻结 prepare/ask/cancel 3 + 文书事件投影 docx/chat/events 1 = +4），calc 原 15 条、财务 25 条及报价 3 条逐项核对',
+    host.connectionFetchRoutesList().length === 1537 &&
     ['element-types','element-catalog','element/extract','element/merge','element/validate','element/drafts/save','element/drafts/get','element/drafts/list','element/generate','element-staging/stage','element-staging/confirm','element-staging/list','element-staging/get','element-staging/cancel','templates/preview','templates/preview/confirm','templates/preview/cancel'].every((path) => host.connectionFetchRoutesList().filter((r) => r.path === '/api/juscite-docs/' + path).length === 1) &&
     [
       ["cases/case-analysis/fact-candidates","GET,HEAD,POST"],

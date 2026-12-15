@@ -33,6 +33,9 @@ import { documentSkillExecute } from './tools.js'
 // P02-W54 A0875：显式下载名清洗复用 index.js 现成 safeExportName（function 声明，
 // ESM 循环引用在运行时调用安全；index.js 顶层 import 本文件，两文件无顶层互调）。
 import { safeExportName, extractDocxCitationStories } from './index.js'
+// P13-W152 A0861：编辑器上下文封套（封闭变体）校验——docx_read 接受 envelope.selection 限定范围，
+// 超预算/跨文书/旧版/空选区具名拒绝；不改文档字节与既有修订审阅路径。
+import { validateEnvelope } from './editor-context.mjs'
 
 const fail = (message, status = 400) => { const error = new Error(message); error.docsStatus = status; throw error }
 // P03-W50（A0969）：补丁预览幂等 id——同 (document_id, expected_revision, edits)
@@ -661,7 +664,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
       const versionTitle = requestedRevision !== document.revision
         ? (db.prepare('SELECT title FROM doc_versions WHERE document_id=? AND revision=? ORDER BY created_at DESC LIMIT 1')
           .get(document.id, requestedRevision)?.title ?? '') : ''
-      return { ok: true, document, revision, contentBase64: bytes.toString('base64'), mimeType: MIME,
+      return { ok: true, document, documentId: document.id, revision, contentBase64: bytes.toString('base64'), mimeType: MIME,
         filename: resolveDownloadFilename({ ...document, title: versionTitle || document.title }, requestedRevision) }
     },
     derivative(documentId,revision,bytes){
@@ -693,7 +696,7 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
     //                         不可定向写的对象照常读取，写入逐项具名拒绝；
     //                         sections 投影字段名留给 P03-W06，本包不占名。
     async read(input, exec = {}) {
-      const document = documentOf(input.document_id)
+      const document = documentOf(input.document_id ?? input.documentId)
       const source = original(document, input.revision, exec)
       source.scope ??= Promise.all([extractTrackedChangeIds(source.bytes), readDocxParagraphTexts(source.bytes)])
       let trackedChangeIds, editableCoordinates
@@ -704,7 +707,46 @@ export function createDocxService({ db, docs, dbPath, extractDocxParagraphs }) {
         if (originals?.get(document.id) === source) originals.delete(document.id)
         throw error
       }
-      return { document, revision: source.version, paragraphs: source.paragraphs,
+      // P13-W152 A0861：带封闭封套的只读读取——只返回封套选区限定范围（不返回全文），
+      // 绑定当前文书/revision；空选区/超预算/跨文书/旧版/残缺代理对由 validateEnvelope 具名拒绝。
+      if (input.envelope !== undefined && input.envelope !== null) {
+        let checked
+        try {
+          checked = validateEnvelope(input.envelope, { expectedDocumentId: document.id, currentRevision: source.version })
+        } catch (error) {
+          error.docsStatus = error?.code === 'editor_context_stale_selection' ? 409 : 400
+          throw error
+        }
+        if (checked.selected_text === null) {
+          const error = new Error('封套未附选区，不能限定读取范围')
+          error.code = 'editor_context_empty_selection'; error.docsStatus = 400; throw error
+        }
+        const fullText = source.paragraphs.map(value => String(value?.text ?? '')).join('\n')
+        const points = Array.from(fullText)
+        const { start, end } = checked.selection_range
+        const slice = points.slice(start, end).join('')
+        if (slice !== checked.selected_text) {
+          const error = new Error('封套选区与当前文书版本内容不一致，拒绝返回错位范围')
+          error.code = 'editor_context_selection_mismatch'; error.docsStatus = 409; throw error
+        }
+        const limitedParagraphs = []
+        let offset = 0
+        for (const paragraph of source.paragraphs) {
+          const text = String(paragraph?.text ?? '')
+          const len = Array.from(text).length
+          const pStart = offset, pEnd = offset + len
+          if (pEnd > start && pStart < end) {
+            const localStart = Math.max(0, start - pStart), localEnd = Math.min(len, end - pStart)
+            limitedParagraphs.push({ ...paragraph, text: Array.from(text).slice(localStart, localEnd).join('') })
+          }
+          offset = pEnd + 1
+        }
+        return { document, documentId: document.id, revision: source.version, paragraphs: limitedParagraphs,
+          text: slice, selected_text: slice, selection_range: checked.selection_range, selection_anchor: checked.selection_anchor,
+          selectionLimited: true, trackedChangeIds, editableCoordinates: [slice],
+          editScope: '封套选区限定读取：仅返回选区范围文本；接受改写仍走 docx_edit 的 expected_revision 与既有修订审阅' }
+      }
+      return { document, documentId: document.id, revision: source.version, paragraphs: source.paragraphs,
         text: source.paragraphs.map(value => value.text).join('\n'), trackedChangeIds, editableCoordinates,
         ...(input.citation_stories === '1' ? { stories: extractDocxCitationStories(source.bytes) } : {}),
         editScope: '原件正文及表格中的段落（含替换、整段插入/删除与字体修改，皆写原生修订）；应用编辑器提供版式和其他受支持对象编辑；超链接、域、图片等对象不可定向写——此类内容照常读取，写入会逐项具名拒绝，不删读到的内容冒充已齐' }
@@ -889,7 +931,7 @@ export function mountDocx(ctx, options) {
     return json(service.sections(query))
   })
   for (const [name, description, parameters, run] of [
-    ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。', { document_id: { type: 'string', required: true } }, (args, exec) => service.read(args, exec)],
+    ['docx_read', '读取原DOCX的当前版本、正文/表格段落、正文修订编号清单与可编辑段落坐标，编辑前先读。可带封闭封套 envelope 以只读返回其选区限定范围。', { document_id: { type: 'string', required: true }, envelope: { type: 'object', additionalProperties: true, required: false } }, (args, exec) => service.read(args, exec)],
     ['docx_edit', '在原DOCX中写入Word原生修订：替换（find/replace）、整段插入 insert_paragraph{anchor,position,text,format_like?}、整段删除 delete_paragraph{anchor}、字体 format{find,context_before,context_after,font}；插段续接相邻列表编号，段删含段落标记；重叠未决修订会具名拒绝，不覆盖用户新版本。', {
       document_id: { type: 'string', required: true }, expected_revision: { type: 'integer', required: true }, author: { type: 'string' },
       edits: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {

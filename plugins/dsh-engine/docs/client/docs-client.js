@@ -11,6 +11,9 @@ import {Conversion} from './conversion.js'
   // P04-W11：规则库页组件（./playbooks.js，登记见 PROVENANCE.md「docs 包 P04-W11」节）；
   // 同 owner 内部 import，随本 factory 一并打包，React 仍宿主 external。
   const { PlaybookPage } = require('./playbooks.js')
+  // P13-W152：侧栏运行流投影（A1298）与封闭封套（A0861/M016）同构建内联。
+  import { createRevisionRun, createRevisionRunTransport, createClientToolCallOwner } from './revision-run.js'
+  import { buildEnvelope, validateEnvelope } from '../editor-context.mjs'
   const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   const API = '/v1/dsh/plugin-api/api/juscite-docs/'
   async function api(action, body) {
@@ -763,7 +766,7 @@ import {Conversion} from './conversion.js'
     return null
   }
   // P03-W06：docs 独占宿主会话与三段式面板（每文书持久侧栏对话/分段/矩阵动作）。
-  function DocAiPanel({ api, current, onAskAgent, onLocateSection, defaultModel }) {
+  function DocAiPanel({ api, current, onAskAgent, onLocateSection, defaultModel, selectionLive }) {
     const [thread, setThread] = useState(null)
     const [sections, setSections] = useState([])
     const [question, setQuestion] = useState('')
@@ -774,8 +777,16 @@ import {Conversion} from './conversion.js'
     const [turnId, setTurnId] = useState('')
     const [modelId, setModelId] = useState(defaultModel || '')
     const [matrix, setMatrix] = useState({ type: 'extraction', result: null, draft: null, error: '', busy: false })
+    // P13-W152 M016：单次送入当前侧栏的冻结封套（内存引用；切文书/取消即丢）。
+    const [attachedFreeze, setAttachedFreeze] = useState(null)
+    const [sideMode, setSideMode] = useState('read_only')
+    const [runProjection, setRunProjection] = useState(null)
+    const attachedFreezeRef = useRef(null)
+    const revisionRunRef = useRef(null)
+    const toolOwnerRef = useRef(null)
     const docId = current ? current.id : ''
     const revision = current ? current.revision : undefined
+    const activeTurnId = turnId || (((thread && thread.turns) || []).find(row => row.status === 'running' || row.status === 'queued') || {}).id || ''
     const refreshThread = async (create) => {
       if (!docId) return
       const result = create ? await api('docx/chat/thread', { documentId: docId }) : await api('docx/chat/state?documentId=' + encodeURIComponent(docId))
@@ -790,22 +801,116 @@ import {Conversion} from './conversion.js'
     useEffect(() => {
       setThread(null); setSections([]); setNotice(''); setError(''); setTurnId('')
       setMatrix(state => ({ ...state, result: null, draft: null, error: '' }))
+      setAttachedFreeze(null); attachedFreezeRef.current = null
+      setRunProjection(null)
+      if (revisionRunRef.current) { try { revisionRunRef.current.dispose() } catch { /* 已卸载 */ } revisionRunRef.current = null }
       if (docId) { refreshThread(true).catch(failure => setError(failure.message || String(failure))); refreshSections() }
+      return () => {
+        const frozen = attachedFreezeRef.current
+        attachedFreezeRef.current = null
+        if (frozen && frozen.frozenRefId) api('docx/side/cancel', { documentId: docId, frozenRefId: frozen.frozenRefId }).catch(() => {})
+        if (revisionRunRef.current) { try { revisionRunRef.current.dispose() } catch { /* 已卸载 */ } revisionRunRef.current = null }
+      }
     }, [docId])
     useEffect(() => {
       if (!docId || status !== 'running') return undefined
       const timer = setInterval(() => { refreshThread(false).catch(() => {}) }, 500)
       return () => clearInterval(timer)
     }, [docId, status])
+    // P13-W152 A1298：运行流按游标重放接续（刷新/断网/第二页签不重发不停止；终态只有一份）。
+    useEffect(() => {
+      const threadId = thread && thread.threadId
+      if (!docId || !threadId || !activeTurnId) return undefined
+      if (status !== 'running' && status !== 'queued' && status !== 'running' && !turnId) return undefined
+      if (revisionRunRef.current) { try { revisionRunRef.current.dispose() } catch { /* 换回合 */ } revisionRunRef.current = null }
+      if (!toolOwnerRef.current) toolOwnerRef.current = createClientToolCallOwner({
+        execute: async ({ callId }) => ({ callId, acknowledged: true }),
+      })
+      const requestJson = async (path, method) => {
+        const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(path, method, undefined)
+        const value = JSON.parse(response.body)
+        if (!response.ok || value.ok === false) throw new Error(value.error || value.message || '运行流事件回放失败')
+        return value
+      }
+      const transport = createRevisionRunTransport({ requestJson, pollMs: 500 })
+      const run = createRevisionRun({
+        threadId, turnId: activeTurnId, fromSeq: 1, documentId: docId, transport,
+        clientToolCallOwner: toolOwnerRef.current,
+        onFrame: () => { const state = run.getState(); setRunProjection({ status: state.status, nextFromSeq: state.nextFromSeq, terminal: state.terminal }) },
+        onTerminal: terminal => {
+          setRunProjection({ status: terminal.status, nextFromSeq: run.getCursor(), terminal })
+          if (terminal.status === 'cancelled') setStatus('aborted')
+          else if (terminal.status === 'completed') setStatus('completed')
+          else setStatus(terminal.status === 'failed' ? 'failed' : 'error')
+          refreshThread(false).catch(() => {})
+          run.detach()
+        },
+        onError: failure => { if (failure && failure.message) setError(failure.message) },
+      })
+      revisionRunRef.current = run
+      run.attach()
+      return () => { try { run.dispose() } catch { /* 已卸载 */ } if (revisionRunRef.current === run) revisionRunRef.current = null }
+    }, [docId, thread && thread.threadId, activeTurnId, turnId])
     const run = async work => {
       setBusy(true); setError(''); setNotice('')
       try { const message = await work(); if (message) setNotice(message) }
       catch (failure) { setError(failure.message || String(failure)) }
       finally { setBusy(false) }
     }
+    const sendToSidebar = () => run(async () => {
+      if (!docId || !current) throw new Error('先打开文书')
+      if (!selectionLive || !selectionLive.text) throw new Error('先在正文中选中要送入侧栏的材料')
+      if (selectionLive.documentId && selectionLive.documentId !== docId) throw new Error('选区不属于当前文书，拒绝送入')
+      if (selectionLive.revision != null && selectionLive.revision !== revision) throw new Error('选区版本已过期，拒绝送入')
+      const read = await api('docx/read?documentId=' + encodeURIComponent(docId))
+      const full = String(read.text ?? '')
+      const target = String(selectionLive.text)
+      const first = full.indexOf(target)
+      if (first < 0) throw new Error('当前版本正文未找到该选区文字，拒绝送入')
+      if (full.indexOf(target, first + 1) >= 0) throw new Error('选区文字在当前版本出现多处，未唯一定位，拒绝送入')
+      const start = Array.from(full.slice(0, first)).length
+      const end = start + Array.from(target).length
+      const anchorSeed = String(selectionLive.anchor || '')
+      let anchorHash = 5381
+      for (let i = 0; i < anchorSeed.length; i++) anchorHash = ((anchorHash * 33) ^ anchorSeed.charCodeAt(i)) >>> 0
+      const anchorId = 'sel_' + revision + '_' + anchorHash.toString(16) + '_' + start + '_' + end
+      const envelope = buildEnvelope({
+        documentId: docId, revision, intent: '分析所选材料',
+        selection: { anchorId, start, end, text: target, documentId: docId, revision },
+      })
+      validateEnvelope(envelope, { expectedDocumentId: docId, currentRevision: revision })
+      const previous = attachedFreezeRef.current
+      if (previous && previous.frozenRefId) api('docx/side/cancel', { documentId: docId, frozenRefId: previous.frozenRefId }).catch(() => {})
+      const result = await api('docx/side/prepare', { documentId: docId, baseRevision: revision, intent: '分析所选材料', selection: { anchorId, start, end, text: target } })
+      if (result.ok === false) throw new Error(result.error || '封套送入失败')
+      const attached = { frozenRefId: result.frozenRefId, envelope: result.envelope || envelope, start, end, anchorId, revision }
+      attachedFreezeRef.current = attached
+      setAttachedFreeze(attached)
+      return '已送入当前侧栏（单次封套：选区 ' + start + '–' + end + '，切文书/取消即丢弃）'
+    })
+    const discardAttached = () => run(async () => {
+      const previous = attachedFreezeRef.current
+      attachedFreezeRef.current = null
+      setAttachedFreeze(null)
+      if (previous && previous.frozenRefId) await api('docx/side/cancel', { documentId: docId, frozenRefId: previous.frozenRefId })
+      return '已撤销附送并丢弃本次封套'
+    })
     const ask = () => run(async () => {
       if (!docId) throw new Error('先打开文书')
       if (!question.trim()) throw new Error('请输入问题')
+      const attached = attachedFreezeRef.current
+      if (attached) {
+        const result = await api('docx/side/ask', {
+          documentId: docId, baseRevision: revision, frozenRefId: attached.frozenRefId,
+          question: question.trim(), mode: sideMode === 'edit' ? 'edit' : 'read_only',
+        })
+        if (result.ok === false) throw new Error(result.error || '提问未开始')
+        attachedFreezeRef.current = null
+        setAttachedFreeze(null)
+        setTurnId(result.turnId || ''); setStatus('running')
+        await refreshThread(false)
+        return '已发送到当前侧栏（只所选材料；' + (sideMode === 'edit' ? '定点改稿仅当前文书 docx_read/docx_edit' : '只读分析无工具无记忆') + '）；原提问保留'
+      }
       const result = await api('docx/chat/ask', { documentId: docId, revision, question: question.trim(), ...(modelId.trim() ? { model: modelId.trim() } : {}) })
       if (result.ok === false) throw new Error(result.error || '提问未开始')
       setTurnId(result.turnId || ''); setStatus('running')
@@ -813,9 +918,13 @@ import {Conversion} from './conversion.js'
       return '已发送到本文书专属会话（原文仅本轮快照；无工具/搜索/记忆）；原提问保留'
     })
     const cancel = () => run(async () => {
-      if (!turnId) throw new Error('没有可取消的进行中回合')
-      const result = await api('docx/chat/cancel', { documentId: docId, turnId })
+      if (!activeTurnId) throw new Error('没有可取消的进行中回合')
+      const result = await api('docx/chat/cancel', { documentId: docId, turnId: activeTurnId })
       if (result.ok === false) throw new Error(result.error || '取消失败')
+      const frozen = attachedFreezeRef.current
+      attachedFreezeRef.current = null
+      setAttachedFreeze(null)
+      if (frozen && frozen.frozenRefId) api('docx/side/cancel', { documentId: docId, frozenRefId: frozen.frozenRefId }).catch(() => {})
       setStatus('aborted'); await refreshThread(false)
       return '已取消该回合（原件与原提问保留）'
     })
@@ -857,14 +966,21 @@ import {Conversion} from './conversion.js'
       !current && h('p', { className: 'jd-muted' }, '先打开文书。'),
       current && h('div', null,
         h('p', { className: 'jd-muted', 'data-doc-chat-status': status }, '会话状态：' + status + ' · 绑定版本 r' + (thread && thread.boundRevision != null ? thread.boundRevision : revision)),
+        runProjection && h('p', { className: 'jd-muted', 'data-doc-chat-run-state': runProjection.status },
+          '运行流投影：' + runProjection.status + ' · 下一游标 from=' + (runProjection.nextFromSeq || 1) + (runProjection.terminal ? ' · 终态 ' + runProjection.terminal.status : '')),
         h('div', { className: 'jd-actions' },
           h('input', { type: 'text', value: modelId, placeholder: '模型 ID（可选）', 'aria-label': '文书对话模型', onChange: event => setModelId(event.target.value), style: { width: 180 } }),
           h('button', { type: 'button', disabled: busy, onClick: () => run(() => refreshThread(false)) }, '刷新对话'),
           h('button', { type: 'button', disabled: busy, 'data-doc-chat-clear': true, onClick: clear }, '清空本文书对话')),
+        h('div', { className: 'jd-actions' },
+          h('button', { type: 'button', disabled: busy || !current || !selectionLive || !selectionLive.text, 'data-doc-send-sidebar': true, onClick: sendToSidebar }, '送当前侧栏'),
+          attachedFreeze && h('span', { className: 'jd-muted', 'data-doc-freeze-attached': String(attachedFreeze.revision) + ':' + attachedFreeze.start + '-' + attachedFreeze.end }, '已附选区 r' + attachedFreeze.revision + ' · ' + attachedFreeze.start + '–' + attachedFreeze.end + '（单次）'),
+          attachedFreeze && h('button', { type: 'button', disabled: busy, 'data-doc-freeze-discard': true, onClick: discardAttached }, '撤销附送'),
+          h('label', null, h('input', { type: 'checkbox', checked: sideMode === 'edit', 'data-doc-side-mode': true, onChange: event => setSideMode(event.target.checked ? 'edit' : 'read_only') }), ' 定点改稿（仅当前文书 docx_read/docx_edit）')),
         h('textarea', { rows: 2, value: question, 'aria-label': '向本文书提问', 'data-doc-chat-question': true, placeholder: '就这份文书提问（不会自动修改正文）', style: { width: '100%', font: 'inherit' }, onChange: event => setQuestion(event.target.value) }),
         h('div', { className: 'jd-actions' },
           h('button', { type: 'button', disabled: busy || !question.trim(), 'data-doc-chat-ask': true, onClick: ask }, '提问'),
-          turnId && h('button', { type: 'button', disabled: busy, 'data-doc-chat-cancel': true, onClick: cancel }, '取消进行中回合')),
+          activeTurnId && h('button', { type: 'button', disabled: busy, 'data-doc-chat-cancel': true, onClick: cancel }, '取消进行中回合')),
         notice && h('p', { className: 'jd-notice', role: 'status' }, notice),
         error && h('p', { className: 'jd-error', role: 'alert' }, error),
         h('div', { 'data-doc-chat-turns': true },
@@ -2648,7 +2764,7 @@ import {Conversion} from './conversion.js'
       showPlaybooks && h(PlaybookPage, { key: 'playbooks-page' }),
       h('div', { className: 'jd-workspace' }, h('section', { className: 'jd-document', 'aria-label': 'DOCX 编辑器' }, h('div', { ref: toolbar, className: 'jd-toolbar' }), h('div', { ref: mount, className: 'jd-editor' })),
         h('aside', { className: 'jd-review', 'aria-label': 'Agent 与原文修订' },
-          h(DocAiPanel, { key: 'doc-ai-' + (current ? current.id : 'none'), api, current, onAskAgent, onLocateSection: locateSection }),
+          h(DocAiPanel, { key: 'doc-ai-' + (current ? current.id : 'none'), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
           h(ApprovalReviewPage,{key:current?current.id+'@'+current.revision:caseId,api,current,dirty}),
           h('form', { onSubmit: event => { event.preventDefault(); act(async () => {
             const drafting = event.nativeEvent.submitter?.value === 'draft'
@@ -2663,12 +2779,25 @@ import {Conversion} from './conversion.js'
               return
             }
             if (!onAskAgent) throw new Error('当前工作台尚未接入文书对话')
-            const readable = await api('documents/context/readable?id=' + encodeURIComponent(entry.id))
+            // P13-W152 K0437：所选版本不可读即显式报缺口并停止，不退回旧版。
+            try {
+              await api('docx/open?documentId=' + encodeURIComponent(entry.id) + '&revision=' + encodeURIComponent(entry.revision))
+            } catch (failure) {
+              if (alive.current) setError('所选版本不可读（r' + entry.revision + '）：已停止发送，不退回旧件。')
+              return
+            }
+            const readable = await api('documents/context/readable?id=' + encodeURIComponent(entry.id)).catch(() => ({ contexts: [] }))
             const contextDocuments = (readable.contexts || []).map(row => ({
               document_id: row.contextDocumentId, title: row.filename,
             }))
-            await onAskAgent('处理当前文书：' + JSON.stringify({ document_id: entry.id, title: entry.title, revision: entry.revision, context_documents: contextDocuments })
-              + '\n先用docx_read核对原件与当前版本；按需读取已挂上下文；如本条要求修改，用docx_edit写入原生Word修订，保留其余内容和格式。\n用户要求：' + agentRequest.trim())
+            // K0437：只传文书 ID/版本/受控选区引用（不传全文）。
+            const selectionRef = selectionLive && selectionLive.text
+              ? { anchor: selectionLive.anchor || null, length: Array.from(String(selectionLive.text)).length }
+              : null
+            const payload = { documentId: entry.id, revision: entry.revision, scope: 'selected_ref', context_documents: contextDocuments,
+              ...(selectionRef ? { selection: selectionRef } : {}) }
+            await onAskAgent('处理当前文书：' + JSON.stringify(payload)
+              + '\n先用docx_read读取所选版本原件（所选版本不可读时显式报缺口，不退回旧版）；按需读取已挂上下文；如本条要求修改，用docx_edit写入原生Word修订到同一 docs 文书，保留其余内容和格式。\n用户要求：' + agentRequest.trim())
             setAgentRequest('')
           }) } }, h('label', null, '告诉 Agent 要做什么', h('textarea', { value: agentRequest, required: true, rows: 3, style: { width: '100%', font: 'inherit' }, onChange: event => { setAgentRequest(event.target.value); setIntentDismissed(false); setIntentPending(null) }, placeholder: '例如：核对金额和交付日期，提出逐项修改建议' })),
           agentRequest.trim() && !intentDismissed && h('div', { 'data-intent-chips': true, className: 'jd-actions', 'aria-label': '意图建议' },

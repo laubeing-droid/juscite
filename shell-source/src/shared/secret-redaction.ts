@@ -54,18 +54,22 @@ export function redactSecretText(value: string): string {
 /** Default byte cap for diagnostic detail strings. */
 export const DIAGNOSTIC_DETAIL_MAX_BYTES = 1024
 
-const UTF8_ENCODER = new TextEncoder()
-const UTF8_DECODER = new TextDecoder('utf-8', { fatal: false })
+// P13-W152 集成修复：延迟到首次使用再创建，避免无 web 全局的模块评估沙箱在 import
+// 顶层抛 TextEncoder is not defined；编码/解码口径与行为不变。
+let UTF8_ENCODER: TextEncoder | undefined
+let UTF8_DECODER: TextDecoder | undefined
+const utf8Encoder = (): TextEncoder => (UTF8_ENCODER ??= new TextEncoder())
+const utf8Decoder = (): TextDecoder => (UTF8_DECODER ??= new TextDecoder('utf-8', { fatal: false }))
 
 /** UTF-8 safe truncation: never splits a multibyte sequence, marks the cut. */
 export function truncateUtf8(value: string, maxBytes: number): string {
-  const bytes = UTF8_ENCODER.encode(value)
+  const bytes = utf8Encoder().encode(value)
   if (bytes.length <= maxBytes) return value
   const suffix = '...[truncated]'
-  const target = Math.max(0, maxBytes - UTF8_ENCODER.encode(suffix).length)
+  const target = Math.max(0, maxBytes - utf8Encoder().encode(suffix).length)
   let end = target
   while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end -= 1
-  return `${UTF8_DECODER.decode(bytes.subarray(0, end))}${suffix}`
+  return `${utf8Decoder().decode(bytes.subarray(0, end))}${suffix}`
 }
 
 /** Private-network / loopback hosts must not enter exportable diagnostics. */

@@ -4408,6 +4408,860 @@ function CaseBriefCard({ request, onInsert }) {
   );
 }
 
+// plugins/dsh-engine/docs/client/revision-run.js
+init_define_import_meta_env();
+var USER_CANCEL_REASONS = /* @__PURE__ */ new Set(["user-stop", "user_stop", "user-cancel", "user_cancel", "cancelled_by_user"]);
+var fail = (code, message) => {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+};
+function normalizeFrame(raw) {
+  if (raw === null || raw === void 0) return null;
+  if (typeof raw === "string") {
+    let data = raw;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    return normalizeFrame(data);
+  }
+  if (typeof raw !== "object") return null;
+  if (raw.kind === void 0 && raw.type === void 0 && raw.data !== void 0) {
+    let payload = raw.data;
+    if (typeof payload === "string") {
+      try {
+        payload = JSON.parse(payload);
+      } catch {
+        return null;
+      }
+    }
+    if (!payload || typeof payload !== "object") return null;
+    const seq = Number(raw.id ?? payload.seq);
+    return { ...payload, seq: Number.isFinite(seq) ? seq : payload.seq, kind: payload.kind ?? raw.event ?? payload.type };
+  }
+  return { ...raw };
+}
+function createSseParser(onFrame) {
+  let buffer = "";
+  const emitBlock = (block2) => {
+    const frame = {};
+    const dataLines = [];
+    for (const line of block2.split(/\r?\n/)) {
+      if (!line || line.startsWith(":")) continue;
+      const index = line.indexOf(":");
+      const field3 = index < 0 ? line : line.slice(0, index);
+      let value = index < 0 ? "" : line.slice(index + 1);
+      if (value.startsWith(" ")) value = value.slice(1);
+      if (field3 === "data") dataLines.push(value);
+      else if (field3 === "id") frame.id = value;
+      else if (field3 === "event") frame.event = value;
+    }
+    if (!dataLines.length) return;
+    frame.data = dataLines.join("\n");
+    onFrame(frame);
+  };
+  return {
+    push(chunk) {
+      buffer += String(chunk ?? "");
+      let match = /\r?\n\r?\n/.exec(buffer);
+      while (match) {
+        const block2 = buffer.slice(0, match.index);
+        buffer = buffer.slice(match.index + match[0].length);
+        emitBlock(block2);
+        match = /\r?\n\r?\n/.exec(buffer);
+      }
+    },
+    end() {
+      if (buffer.trim()) emitBlock(buffer);
+      buffer = "";
+    }
+  };
+}
+function createClientToolCallOwner({ now = () => Date.now(), timeoutMs = 3e4, execute } = {}) {
+  const calls = /* @__PURE__ */ new Map();
+  const keyOf = ({ documentId, callId }) => `${documentId ?? ""}:${callId}`;
+  return {
+    async dispatch(input = {}) {
+      const { documentId, callId, turnId, frame } = input;
+      if (typeof callId !== "string" || !callId) return { callId: null, status: "invalid", skipped: true };
+      const key = keyOf({ documentId, callId });
+      const existing = calls.get(key);
+      if (existing) {
+        if (["answered", "expired", "cancelled", "failed"].includes(existing.status)) {
+          return { callId, documentId, turnId, status: existing.status, skipped: true, duplicate: true, ...existing.receipt !== void 0 ? { receipt: existing.receipt } : {} };
+        }
+        const receipt2 = await existing.promise;
+        return { callId, documentId, turnId, status: "answered", duplicate: true, receipt: receipt2 };
+      }
+      const createdAt = now();
+      const record = { status: "pending", createdAt, expiresAt: createdAt + timeoutMs, receipt: void 0, promise: null };
+      calls.set(key, record);
+      if (timeoutMs === 0 || record.expiresAt <= createdAt) {
+        record.status = "expired";
+        record.promise = Promise.resolve(null);
+        return { callId, documentId, turnId, status: "expired", skipped: true };
+      }
+      const runner = typeof input.execute === "function" ? input.execute : execute;
+      if (typeof runner !== "function") throw fail("client_tool_executor_missing", "\u5F85\u7B54\u5DE5\u5177\u8C03\u7528\u7F3A\u5C11\u6267\u884C\u5668");
+      record.status = "running";
+      record.promise = Promise.resolve().then(() => runner({ documentId, callId, turnId, frame })).then((receipt2) => {
+        record.status = "answered";
+        record.receipt = receipt2;
+        return receipt2;
+      }, (error) => {
+        record.status = "failed";
+        record.error = error;
+        throw error;
+      });
+      const receipt = await record.promise;
+      return { callId, documentId, turnId, status: "answered", duplicate: false, executed: true, receipt };
+    },
+    resolve(callId, status2 = "answered", extra = {}, documentId = void 0) {
+      const keys = documentId === void 0 ? [...calls.keys()].filter((key) => key.endsWith(":" + callId)) : [keyOf({ documentId, callId })];
+      for (const key of keys) {
+        const record = calls.get(key);
+        if (!record) {
+          calls.set(key, { status: status2, createdAt: now(), expiresAt: now() + timeoutMs, receipt: extra.receipt, promise: Promise.resolve(extra.receipt ?? null) });
+          continue;
+        }
+        if (record.status === "running" || record.status === "pending") record.status = status2;
+        if (extra.receipt !== void 0) record.receipt = extra.receipt;
+      }
+    },
+    statusOf(callId, documentId = void 0) {
+      const record = documentId === void 0 ? [...calls.entries()].find(([key]) => key.endsWith(":" + callId))?.[1] : calls.get(keyOf({ documentId, callId }));
+      return record ? record.status : "unknown";
+    },
+    size() {
+      return calls.size;
+    }
+  };
+}
+function createRevisionRunTransport({ basePath = "/v1/dsh/plugin-api/api/juscite-docs", fetchImpl, requestJson, query = "docx/chat/events" } = {}) {
+  const doFetch = fetchImpl || (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+  const eventUrl = ({ documentId, threadId, turnId, sinceSeq, format: format2 }) => {
+    const params = new URLSearchParams();
+    if (documentId) params.set("documentId", documentId);
+    params.set("threadId", threadId);
+    if (turnId) params.set("turnId", turnId);
+    params.set("since_seq", String(Math.max(0, Number(sinceSeq ?? 1) - 1)));
+    if (format2) params.set("format", format2);
+    return `${basePath}/${query}?${params.toString()}`;
+  };
+  return {
+    async fetchEvents(binding) {
+      const path = eventUrl({ ...binding, format: "json" });
+      if (requestJson) return requestJson(path, "GET");
+      if (!doFetch) throw fail("revision_run_transport_missing", "\u7F3A\u5C11\u4E8B\u4EF6\u56DE\u653E\u4F20\u8F93\uFF08fetch/requestJson\uFF09");
+      const response = await doFetch(path, { method: "GET", headers: { accept: "application/json" } });
+      if (!response.ok) throw fail("revision_run_replay_failed", `\u4E8B\u4EF6\u56DE\u653E\u5931\u8D25 HTTP ${response.status}`);
+      return response.json();
+    },
+    subscribe(binding, handlers) {
+      if (!doFetch) {
+        if (requestJson) {
+          let stopped = false;
+          const timer = setInterval(async () => {
+            if (stopped) return;
+            try {
+              const page = await requestJson(eventUrl({ ...binding, format: "json" }), "GET");
+              for (const ev of page?.events ?? page?.frames ?? []) handlers.onFrame(ev);
+            } catch (error) {
+              handlers.onError?.(error);
+            }
+          }, binding.pollMs ?? 500);
+          return () => {
+            stopped = true;
+            clearInterval(timer);
+            handlers.onClose?.();
+          };
+        }
+        throw fail("revision_run_transport_missing", "\u7F3A\u5C11\u4E8B\u4EF6\u8BA2\u9605\u4F20\u8F93");
+      }
+      const controller = new AbortController();
+      let closed = false;
+      const parser = createSseParser((frame) => handlers.onFrame(frame));
+      doFetch(eventUrl(binding), { method: "GET", headers: { accept: "text/event-stream" }, signal: controller.signal }).then(async (response) => {
+        if (!response.ok) {
+          handlers.onError?.(fail("revision_run_stream_failed", `\u4E8B\u4EF6\u6D41\u5931\u8D25 HTTP ${response.status}`));
+          return;
+        }
+        if (!response.body) return;
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        for (; ; ) {
+          const { done, value } = await reader.read();
+          if (done || closed) break;
+          parser.push(decoder.decode(value, { stream: true }));
+        }
+        parser.end();
+      }).catch((error) => {
+        if (!closed && error?.name !== "AbortError") handlers.onError?.(error);
+      }).finally(() => {
+        if (!closed) handlers.onClose?.();
+      });
+      return () => {
+        closed = true;
+        controller.abort();
+        handlers.onClose?.();
+      };
+    }
+  };
+}
+function createRevisionRun({
+  threadId,
+  turnId,
+  fromSeq = 1,
+  documentId,
+  transport = null,
+  onFrame = null,
+  onTerminal = null,
+  onClientToolCall = null,
+  onError = null,
+  clientToolCallOwner = null,
+  reconnectDelayMs = 1e3,
+  maxReconnectAttempts = 3,
+  now = () => Date.now()
+} = {}) {
+  if (typeof threadId !== "string" || !threadId.trim()) throw fail("revision_run_binding_required", "threadId is required");
+  if (typeof turnId !== "string" || !turnId.trim()) throw fail("revision_run_binding_required", "turnId is required");
+  if (!Number.isSafeInteger(fromSeq) || fromSeq < 1) throw fail("revision_run_cursor_invalid", "fromSeq \u5FC5\u987B\u662F >=1 \u7684\u6574\u6570");
+  let nextFromSeq = fromSeq;
+  let lastAppliedSeq = fromSeq - 1;
+  const appliedSeqs = /* @__PURE__ */ new Set();
+  const appliedFrames = [];
+  const queue = [];
+  let flushing = false;
+  let terminal = null;
+  let status2 = "pending";
+  let text2 = "";
+  let detached = true;
+  let disposed = false;
+  let activeTransport = transport;
+  let detachSubscription = null;
+  let reconnectTimer = null;
+  let reconnectAttempts = 0;
+  let resumePromise = null;
+  const subscribers = /* @__PURE__ */ new Set();
+  const dispatchedCalls = /* @__PURE__ */ new Set();
+  const emitFrame = (bound) => {
+    for (const listener of subscribers) {
+      try {
+        listener(bound);
+      } catch {
+      }
+    }
+  };
+  const attachBinding = (frame) => ({
+    ...frame,
+    boundThreadId: threadId,
+    boundTurnId: turnId,
+    frameTurnId: frame.turnId ?? null,
+    boundSeq: frame.seq
+  });
+  const pendingOf = (frame) => {
+    const kind = frame.kind;
+    if (!["client_tool_call", "tool_call_ready", "tool_call_started", "item_created", "item_updated", "item_completed"].includes(kind)) return null;
+    const item = frame.item ?? frame.data?.item;
+    if (kind === "client_tool_call" || kind === "tool_call_ready") {
+      const callId2 = frame.callId ?? frame.data?.callId ?? item?.callId;
+      if (typeof callId2 !== "string" || !callId2) return null;
+      return { callId: callId2, status: frame.status ?? frame.data?.status ?? item?.status ?? "pending", documentId: frame.documentId ?? frame.data?.documentId ?? item?.documentId };
+    }
+    if (!item || item.kind !== "tool_call") return null;
+    const callId = item.callId ?? frame.callId ?? frame.data?.callId;
+    if (typeof callId !== "string" || !callId) return null;
+    const rawStatus = item.status ?? frame.status ?? frame.data?.status;
+    if (!["pending", "running", "completed", "failed", "aborted", "cancelled", "expired", "answered"].includes(rawStatus)) return null;
+    return { callId, status: rawStatus, documentId: item.documentId ?? frame.documentId ?? frame.data?.documentId };
+  };
+  const mapPendingStatus = (value) => {
+    if (value === "answered" || value === "completed" || value === "failed") return "answered";
+    if (value === "expired") return "expired";
+    if (value === "cancelled" || value === "aborted" || value === "revoked") return "cancelled";
+    return null;
+  };
+  const handlePending = (bound) => {
+    const pending = pendingOf(bound);
+    if (!pending) return;
+    const closed = mapPendingStatus(pending.status);
+    if (closed) {
+      if (clientToolCallOwner) clientToolCallOwner.resolve(pending.callId, closed, {}, pending.documentId ?? documentId);
+      return;
+    }
+    if (pending.status !== "pending" && pending.status !== "running") return;
+    if (documentId && pending.documentId && pending.documentId !== documentId) return;
+    if (dispatchedCalls.has(pending.callId)) return;
+    dispatchedCalls.add(pending.callId);
+    const payload = { callId: pending.callId, documentId: pending.documentId ?? documentId, turnId, frame: bound };
+    if (clientToolCallOwner) {
+      const result = clientToolCallOwner.dispatch({
+        ...payload,
+        ...typeof onClientToolCall === "function" ? { execute: (input) => onClientToolCall(input) } : {}
+      });
+      if (result && typeof result.catch === "function") result.catch((error) => onError?.(error));
+    } else if (typeof onClientToolCall === "function") {
+      Promise.resolve().then(() => onClientToolCall(payload)).catch((error) => onError?.(error));
+    }
+  };
+  const mapTerminal = (bound) => {
+    if (bound.kind === "turn_completed") return { status: "completed", userCancelled: false, seq: bound.seq };
+    if (bound.kind === "turn_failed") return { status: "failed", userCancelled: false, error: bound.error ?? bound.message ?? bound.data?.error ?? "turn_failed", seq: bound.seq };
+    if (bound.kind === "turn_aborted") {
+      const reason = bound.reason ?? bound.data?.reason ?? "";
+      if (USER_CANCEL_REASONS.has(reason)) return { status: "cancelled", userCancelled: true, reason, seq: bound.seq };
+      return { status: "error", userCancelled: false, reason: reason || "aborted", error: reason || "aborted", seq: bound.seq };
+    }
+    return null;
+  };
+  const applyFrame = (bound) => {
+    if (Number.isFinite(bound.seq)) {
+      if (bound.seq < fromSeq) return { applied: false, reason: "before_cursor" };
+      if (appliedSeqs.has(bound.seq)) return { applied: false, reason: "duplicate" };
+      if (bound.seq <= lastAppliedSeq) return { applied: false, reason: "duplicate" };
+    }
+    appliedSeqs.add(bound.seq);
+    lastAppliedSeq = Math.max(lastAppliedSeq, bound.seq);
+    nextFromSeq = lastAppliedSeq + 1;
+    appliedFrames.push(bound);
+    if (bound.kind === "assistant_text_delta") {
+      const delta = bound.text ?? bound.delta ?? bound.data?.delta ?? bound.data?.text ?? bound.item?.text ?? "";
+      if (typeof delta === "string") text2 += delta;
+    }
+    if (status2 === "pending" || status2 === "running") status2 = "running";
+    handlePending(bound);
+    const mapped = mapTerminal(bound);
+    if (mapped && !terminal) {
+      terminal = mapped;
+      status2 = mapped.status;
+      if (typeof onTerminal === "function") {
+        try {
+          onTerminal({ ...mapped, turnId, threadId });
+        } catch (error) {
+          onError?.(error);
+        }
+      }
+    }
+    if (typeof onFrame === "function") {
+      try {
+        onFrame(bound);
+      } catch (error) {
+        onError?.(error);
+      }
+    }
+    emitFrame(bound);
+    return { applied: true, seq: bound.seq };
+  };
+  const acceptFiltered = (bound) => {
+    if (typeof bound.threadId === "string" && bound.threadId !== threadId) return false;
+    if (bound.frameTurnId !== turnId) return false;
+    if (documentId && typeof bound.documentId === "string" && bound.documentId !== documentId) return false;
+    if (typeof bound.seq !== "number" || !Number.isFinite(bound.seq)) return false;
+    return true;
+  };
+  const processRaw = (raw, { defer = false } = {}) => {
+    const normalized = normalizeFrame(raw);
+    if (!normalized) return { applied: false, reason: "invalid_frame" };
+    const bound = attachBinding(normalized);
+    if (!acceptFiltered(bound)) {
+      return { applied: false, reason: typeof bound.threadId === "string" && bound.threadId !== threadId ? "thread_mismatch" : bound.frameTurnId !== turnId ? "other_turn" : documentId && typeof bound.documentId === "string" && bound.documentId !== documentId ? "document_mismatch" : "seq_missing" };
+    }
+    if (defer) {
+      queue.push(bound);
+      return { applied: false, queued: true };
+    }
+    return applyFrame(bound);
+  };
+  const flush = () => {
+    if (flushing) return;
+    flushing = true;
+    try {
+      while (queue.length) applyFrame(queue.shift());
+    } finally {
+      flushing = false;
+    }
+  };
+  const replay = (frames) => {
+    const list = Array.isArray(frames) ? frames : Array.isArray(frames?.events) ? frames.events : Array.isArray(frames?.frames) ? frames.frames : [];
+    const results = [];
+    for (const raw of list) {
+      const normalized = normalizeFrame(raw);
+      if (!normalized) continue;
+      const bound = attachBinding(normalized);
+      if (!acceptFiltered(bound)) continue;
+      results.push(applyFrame(bound));
+    }
+    return results;
+  };
+  const bindingOf = () => ({ threadId, turnId, ...documentId ? { documentId } : {} });
+  const clearReconnect = () => {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
+  const scheduleReconnect = () => {
+    if (detached || disposed || terminal || reconnectTimer) return;
+    if (reconnectAttempts >= maxReconnectAttempts) {
+      if (typeof onError === "function") onError(fail("revision_run_reconnect_exhausted", "\u4E8B\u4EF6\u6D41\u91CD\u8FDE\u6B21\u6570\u5DF2\u7528\u5C3D"));
+      return;
+    }
+    reconnectAttempts += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (detached || disposed || terminal) return;
+      void resume().catch((error) => {
+        if (typeof onError === "function") onError(error);
+      });
+    }, reconnectDelayMs);
+    if (reconnectTimer && typeof reconnectTimer.unref === "function") reconnectTimer.unref();
+  };
+  const subscribeOnce = () => {
+    if (detached || disposed || terminal || !activeTransport) return;
+    detachSubscription = activeTransport.subscribe(
+      { ...bindingOf(), sinceSeq: nextFromSeq },
+      {
+        onFrame: (raw) => {
+          processRaw(raw);
+        },
+        onClose: () => {
+          detachSubscription = null;
+          if (!detached && !disposed && !terminal) scheduleReconnect();
+        },
+        onError: (error) => {
+          if (typeof onError === "function") onError(error);
+        }
+      }
+    );
+    if (typeof detachSubscription !== "function") detachSubscription = null;
+  };
+  function resume() {
+    if (resumePromise) return resumePromise;
+    resumePromise = (async () => {
+      if (detached || disposed || terminal) return 0;
+      if (typeof detachSubscription === "function") {
+        const stop = detachSubscription;
+        detachSubscription = null;
+        try {
+          stop();
+        } catch {
+        }
+      }
+      let applied = 0;
+      if (activeTransport && typeof activeTransport.fetchEvents === "function") {
+        const page = await activeTransport.fetchEvents({ ...bindingOf(), sinceSeq: nextFromSeq });
+        applied = replay(page).filter((result) => result.applied).length;
+      }
+      if (!detached && !disposed && !terminal) subscribeOnce();
+      return applied;
+    })().finally(() => {
+      resumePromise = null;
+    });
+    return resumePromise;
+  }
+  const detach = () => {
+    detached = true;
+    clearReconnect();
+    if (typeof detachSubscription === "function") {
+      const stop = detachSubscription;
+      detachSubscription = null;
+      try {
+        stop();
+      } catch {
+      }
+    }
+  };
+  const attach = ({ subscribe } = {}) => {
+    detached = false;
+    disposed = false;
+    clearReconnect();
+    if (typeof subscribe === "function") {
+      const priorFetch = activeTransport?.fetchEvents;
+      activeTransport = { subscribe: (binding, handlers) => subscribe(binding, handlers), ...priorFetch ? { fetchEvents: priorFetch } : {} };
+    }
+    if (terminal) return { detach: () => {
+    }, resume: async () => 0, unsubscribe: () => {
+    } };
+    if (activeTransport && typeof activeTransport.fetchEvents === "function") {
+      void resume().catch((error) => {
+        if (typeof onError === "function") onError(error);
+      });
+    } else {
+      subscribeOnce();
+    }
+    return { detach, resume, unsubscribe: detach };
+  };
+  const state2 = () => ({
+    threadId,
+    turnId,
+    ...documentId ? { documentId } : {},
+    status: status2,
+    terminal: terminal ? { ...terminal } : null,
+    nextFromSeq,
+    sinceSeq: nextFromSeq - 1,
+    lastAppliedSeq,
+    appliedSeqs: [...appliedSeqs].sort((a, b) => a - b),
+    appliedCount: appliedFrames.length,
+    text: text2,
+    detached
+  });
+  return {
+    threadId,
+    turnId,
+    ...documentId ? { documentId } : {},
+    attach,
+    replay,
+    onFrame: (raw, options) => processRaw(raw, options),
+    batch: (frames) => {
+      const results = [];
+      if (!Array.isArray(frames)) return results;
+      for (const raw of frames) results.push(processRaw(raw, { defer: true }));
+      flush();
+      return results;
+    },
+    flush,
+    detach,
+    dispose: () => {
+      detach();
+      disposed = true;
+      subscribers.clear();
+      queue.length = 0;
+    },
+    resume,
+    getCursor: () => nextFromSeq,
+    sinceSeq: () => nextFromSeq - 1,
+    lastAppliedSeq: () => lastAppliedSeq,
+    getState: state2,
+    getTerminal: () => terminal ? { ...terminal } : null,
+    subscribe(listener) {
+      subscribers.add(listener);
+      return () => subscribers.delete(listener);
+    },
+    now
+  };
+}
+
+// plugins/dsh-engine/docs/editor-context.mjs
+init_define_import_meta_env();
+var EDITOR_CONTEXT_SCHEMA_VERSION = "juscite.editor-context-envelope/v1";
+var EDITOR_CONTEXT_FRONTEND = "juscite-workbench";
+var EDITOR_CONTEXT_SCOPE = "current-sidebar-turn";
+var MAX_SELECTED_CHARACTERS = 12e3;
+var DEFAULT_BUDGETS = Object.freeze({
+  max_selected_characters: MAX_SELECTED_CHARACTERS,
+  max_context_characters: 2e4,
+  max_provider_characters: 65536,
+  max_notes: 16
+});
+var EDITOR_CONTEXT_SCHEMA = Object.freeze({
+  $schema: "https://json-schema.org/draft/2020-12/schema",
+  $id: "juscite://contracts/editor-context-envelope.workbench.v1.schema.json",
+  title: "Juscite Workbench Editor Context Envelope v1",
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "schema_version",
+    "frontend",
+    "document_id",
+    "revision",
+    "user_intent",
+    "selected_text",
+    "selection_range",
+    "selection_anchor",
+    "budgets",
+    "scope",
+    "persistence_allowed",
+    "confirm_no_case_data"
+  ],
+  properties: {
+    schema_version: { const: EDITOR_CONTEXT_SCHEMA_VERSION },
+    frontend: { const: EDITOR_CONTEXT_FRONTEND },
+    document_id: { type: "string", minLength: 1, maxLength: 500 },
+    revision: { type: "integer", minimum: 1, maximum: 1e9 },
+    user_intent: { type: "string", minLength: 1, maxLength: 5e3 },
+    selected_text: { type: ["string", "null"], maxLength: MAX_SELECTED_CHARACTERS * 2 },
+    selection_range: {
+      type: ["object", "null"],
+      additionalProperties: false,
+      required: ["start", "end"],
+      properties: {
+        start: { type: "integer", minimum: 0, maximum: 1e7 },
+        end: { type: "integer", minimum: 0, maximum: 1e7 }
+      }
+    },
+    selection_anchor: {
+      type: ["object", "null"],
+      additionalProperties: false,
+      required: ["anchor_id", "revision"],
+      properties: {
+        anchor_id: { type: "string", minLength: 1, maxLength: 200 },
+        revision: { type: "integer", minimum: 1, maximum: 1e9 }
+      }
+    },
+    budgets: {
+      type: "object",
+      additionalProperties: false,
+      required: ["max_selected_characters", "max_context_characters", "max_provider_characters", "max_notes"],
+      properties: {
+        max_selected_characters: { type: "integer", minimum: 0, maximum: MAX_SELECTED_CHARACTERS },
+        max_context_characters: { type: "integer", minimum: 200, maximum: 2e4 },
+        max_provider_characters: { const: 65536 },
+        max_notes: { type: "integer", minimum: 1, maximum: 32 }
+      }
+    },
+    scope: { const: EDITOR_CONTEXT_SCOPE },
+    persistence_allowed: { const: false },
+    confirm_no_case_data: { const: true }
+  }
+});
+var FORBIDDEN_CASE_KEYS = /* @__PURE__ */ new Set([
+  "text",
+  "body",
+  "content",
+  "full_text",
+  "document_text",
+  "document_body",
+  "document_content",
+  "case_data",
+  "case_facts",
+  "case_name",
+  "case_summary",
+  "case_file",
+  "parties",
+  "client_name",
+  "evidence",
+  "materials",
+  "documents",
+  "vault",
+  "vault_path",
+  "note_paths",
+  "backlinks",
+  "outlinks"
+]);
+var EditorContextError = class extends Error {
+  constructor(code, message) {
+    super(message || code);
+    this.name = "EditorContextError";
+    this.code = code;
+  }
+};
+var fail2 = (code, message) => {
+  throw new EditorContextError(code, message);
+};
+function hasLoneSurrogate(text2) {
+  if (typeof text2 !== "string") return false;
+  for (let i = 0; i < text2.length; i++) {
+    const unit = text2.charCodeAt(i);
+    if (unit >= 55296 && unit <= 56319) {
+      const next = text2.charCodeAt(i + 1);
+      if (!(next >= 56320 && next <= 57343)) return true;
+      i += 1;
+    } else if (unit >= 56320 && unit <= 57343) return true;
+  }
+  return false;
+}
+function unicodeLength(text2) {
+  if (typeof text2 !== "string") return 0;
+  return Array.from(text2).length;
+}
+function normalizeBudgets(raw) {
+  if (raw !== void 0 && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
+    fail2("editor_context_budget_invalid", "\u5C01\u5957\u9884\u7B97\u5FC5\u987B\u662F\u5BF9\u8C61");
+  }
+  const merged = { ...DEFAULT_BUDGETS, ...raw || {} };
+  for (const key of Object.keys(merged)) {
+    if (!(key in DEFAULT_BUDGETS)) fail2("editor_context_budget_invalid", `\u672A\u77E5\u9884\u7B97\u5B57\u6BB5: ${key}`);
+  }
+  const { max_selected_characters: sel, max_context_characters: ctx, max_provider_characters: prov, max_notes: notes } = merged;
+  if (!Number.isSafeInteger(sel) || sel < 0 || sel > MAX_SELECTED_CHARACTERS) {
+    fail2("editor_context_budget_invalid", "max_selected_characters \u5FC5\u987B\u5728 0..12000");
+  }
+  if (!Number.isSafeInteger(ctx) || ctx < 200 || ctx > 2e4) {
+    fail2("editor_context_budget_invalid", "max_context_characters \u5FC5\u987B\u5728 200..20000");
+  }
+  if (prov !== 65536) fail2("editor_context_budget_invalid", "max_provider_characters \u56FA\u5B9A 65536");
+  if (!Number.isSafeInteger(notes) || notes < 1 || notes > 32) {
+    fail2("editor_context_budget_invalid", "max_notes \u5FC5\u987B\u5728 1..32");
+  }
+  return { max_selected_characters: sel, max_context_characters: ctx, max_provider_characters: prov, max_notes: notes };
+}
+function buildEnvelope({
+  documentId,
+  revision,
+  intent,
+  selection = null,
+  budgets,
+  selectionDocumentId
+} = {}) {
+  const docId = typeof documentId === "string" ? documentId.trim() : "";
+  if (!docId || docId.length > 500) fail2("editor_context_document_required", "\u5C01\u5957\u9700\u8981\u5F53\u524D\u6587\u4E66 ID");
+  if (!Number.isSafeInteger(revision) || revision < 1) fail2("editor_context_revision_invalid", "\u5C01\u5957\u9700\u8981\u5F53\u524D\u6587\u4E66 revision\uFF08\u6B63\u6574\u6570\uFF09");
+  const userIntent = typeof intent === "string" ? intent.trim() : "";
+  if (!userIntent || userIntent.length > 5e3) fail2("editor_context_intent_required", "\u5C01\u5957\u9700\u8981\u663E\u5F0F\u610F\u56FE\uFF081..5000 \u5B57\uFF09");
+  const normalizedBudgets = normalizeBudgets(budgets);
+  if (selectionDocumentId !== void 0 && selectionDocumentId !== docId) {
+    fail2("editor_context_cross_document", "\u9009\u533A\u4E0D\u5C5E\u4E8E\u5F53\u524D\u6587\u4E66\uFF08\u62D2\u7EDD\u8DE8\u6587\u4E66\u5C01\u5957\uFF09");
+  }
+  let selectedText = null;
+  let selectionRange = null;
+  let selectionAnchor = null;
+  if (selection !== null && selection !== void 0) {
+    if (typeof selection !== "object" || Array.isArray(selection)) fail2("editor_context_selection_invalid", "\u9009\u533A\u5FC5\u987B\u662F\u5BF9\u8C61");
+    if (selection.documentId !== void 0 && selection.documentId !== docId) {
+      fail2("editor_context_cross_document", "\u9009\u533A\u7ED1\u5B9A\u7684\u6587\u4E66\u4E0E\u5C01\u5957\u5F53\u524D\u6587\u4E66\u4E0D\u4E00\u81F4");
+    }
+    const boundRevision = selection.revision ?? selection.baseRevision;
+    if (boundRevision !== void 0 && Number(boundRevision) !== revision) {
+      fail2("editor_context_stale_selection", "\u9009\u533A\u7ED1\u5B9A\u7684 revision \u4E0D\u662F\u5F53\u524D\u6587\u4E66\u7248\u672C");
+    }
+    const text2 = selection.text;
+    if (typeof text2 !== "string") fail2("editor_context_selection_invalid", "\u9009\u533A\u7F3A\u5C11 text");
+    const start = selection.start, end = selection.end;
+    if (text2.trim() === "" || start === end || !text2.length) {
+      fail2("editor_context_empty_selection", "\u7A7A\u9009\u533A\u4E0D\u80FD\u8FDB\u5165\u5C01\u5957");
+    }
+    if (hasLoneSurrogate(text2)) {
+      fail2("editor_context_invalid_unicode", "\u9009\u533A\u542B\u6B8B\u7F3A\u4EE3\u7406\u5BF9\uFF08\u975E\u6CD5 Unicode\uFF09");
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < 0 || end <= start || start > 1e7 || end > 1e7) {
+      fail2("editor_context_selection_range_invalid", "\u9009\u533A\u533A\u95F4\u65E0\u6548");
+    }
+    const points = unicodeLength(text2);
+    if (points > normalizedBudgets.max_selected_characters) {
+      fail2("editor_context_selection_over_budget", `\u9009\u533A ${points} \u5B57\u7B26\u8D85\u8FC7\u9884\u7B97 ${normalizedBudgets.max_selected_characters}`);
+    }
+    if (end - start !== points) {
+      fail2("editor_context_selection_range_mismatch", "\u9009\u533A\u533A\u95F4\u957F\u5EA6\u5FC5\u987B\u7B49\u4E8E\u9009\u533A Unicode \u7801\u70B9\u6570");
+    }
+    const anchorId = selection.anchorId;
+    if (anchorId !== void 0 && anchorId !== null) {
+      if (typeof anchorId !== "string" || !anchorId.trim() || anchorId.length > 200) {
+        fail2("editor_context_selection_invalid", "\u9009\u533A anchorId \u65E0\u6548");
+      }
+      selectionAnchor = { anchor_id: anchorId.trim(), revision };
+    }
+    selectedText = text2;
+    selectionRange = { start, end };
+  }
+  const envelope = {
+    schema_version: EDITOR_CONTEXT_SCHEMA_VERSION,
+    frontend: EDITOR_CONTEXT_FRONTEND,
+    document_id: docId,
+    revision,
+    user_intent: userIntent,
+    selected_text: selectedText,
+    selection_range: selectionRange,
+    selection_anchor: selectionAnchor,
+    budgets: normalizedBudgets,
+    scope: EDITOR_CONTEXT_SCOPE,
+    persistence_allowed: false,
+    confirm_no_case_data: true
+  };
+  return validateEnvelope(envelope, { expectedDocumentId: docId, currentRevision: revision });
+}
+function validateSchema(value, schema, path, errors) {
+  const typeOf = (v) => v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
+  if (schema.const !== void 0 && value !== schema.const) {
+    errors.push(`${path} \u5FC5\u987B\u7B49\u4E8E ${JSON.stringify(schema.const)}`);
+    return;
+  }
+  if (schema.type !== void 0) {
+    const allowed = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const actual = typeOf(value);
+    const matches = allowed.some((t) => t === actual || t === "number" && actual === "integer");
+    if (!matches) {
+      errors.push(`${path} \u7C7B\u578B\u5E94\u4E3A ${allowed.join("|")}`);
+      return;
+    }
+  }
+  if (typeof value === "string") {
+    if (schema.minLength !== void 0 && value.length < schema.minLength) errors.push(`${path} \u8FC7\u77ED`);
+    if (schema.maxLength !== void 0 && value.length > schema.maxLength) errors.push(`${path} \u8FC7\u957F`);
+  }
+  if (typeof value === "number") {
+    if (schema.minimum !== void 0 && value < schema.minimum) errors.push(`${path} \u5C0F\u4E8E\u6700\u5C0F\u5141\u8BB8\u503C`);
+    if (schema.maximum !== void 0 && value > schema.maximum) errors.push(`${path} \u5927\u4E8E\u6700\u5927\u5141\u8BB8\u503C`);
+  }
+  if (Array.isArray(value)) {
+    if (schema.maxItems !== void 0 && value.length > schema.maxItems) errors.push(`${path} \u6761\u76EE\u8FC7\u591A`);
+    if (schema.items) value.forEach((item, index) => validateSchema(item, schema.items, `${path}[${index}]`, errors));
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    if (schema.required) for (const key of schema.required) {
+      if (!Object.prototype.hasOwnProperty.call(value, key)) errors.push(`${path}.${key} \u7F3A\u5931`);
+    }
+    const properties = schema.properties || {};
+    for (const [key, child] of Object.entries(value)) {
+      if (schema.additionalProperties === false && !Object.prototype.hasOwnProperty.call(properties, key)) {
+        errors.push(`${path}.${key} \u662F\u5C01\u95ED\u5C01\u5957\u4E4B\u5916\u7684\u5B57\u6BB5`);
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(properties, key)) validateSchema(child, properties[key], `${path}.${key}`, errors);
+    }
+  }
+}
+function assertNoCaseData(value, path, seen = /* @__PURE__ */ new Set()) {
+  if (value === null || typeof value !== "object") return;
+  if (seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    value.forEach((child, index) => assertNoCaseData(child, `${path}[${index}]`, seen));
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    const normalized = key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+    if (normalized === "confirm_no_case_data") continue;
+    if (FORBIDDEN_CASE_KEYS.has(normalized) || /(^|_)(case_?(data|facts|name|summary|file)|full_?text|document_?(text|body|content)|client_?name)(_|$)/.test(normalized)) {
+      fail2("editor_context_case_data_forbidden", `no-case-data \u5408\u540C\uFF1A\u5C01\u5957\u7981\u6B62\u643A\u5E26\u6B63\u6587/\u6848\u60C5\u5B57\u6BB5 ${path}.${key}`);
+    }
+    assertNoCaseData(child, `${path}.${key}`, seen);
+  }
+}
+function validateEnvelope(envelope, options = {}) {
+  if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
+    fail2("editor_context_invalid", "\u5C01\u5957\u5FC5\u987B\u662F\u5BF9\u8C61");
+  }
+  assertNoCaseData(envelope, "envelope");
+  const errors = [];
+  validateSchema(envelope, EDITOR_CONTEXT_SCHEMA, "envelope", errors);
+  if (errors.length) fail2("editor_context_invalid", "\u5C01\u5957\u4E0D\u7B26\u5408\u5C01\u95ED schema\uFF1A" + errors[0]);
+  if (envelope.persistence_allowed !== false) fail2("editor_context_persistence_forbidden", "\u5C01\u5957\u4EC5\u5185\u5B58\u5355\u6B21\u4F20\u9012\uFF0C\u7981\u6B62\u6301\u4E45\u5316");
+  if (envelope.scope !== EDITOR_CONTEXT_SCOPE) fail2("editor_context_scope_invalid", "\u5C01\u5957\u53EA\u80FD\u7528\u4E8E\u663E\u5F0F\u53D1\u8D77\u7684\u5F53\u524D\u4FA7\u680F\u56DE\u5408");
+  if (envelope.confirm_no_case_data !== true) fail2("editor_context_case_data_forbidden", "no-case-data \u672A\u786E\u8BA4");
+  const { expectedDocumentId, currentRevision } = options;
+  if (expectedDocumentId !== void 0 && envelope.document_id !== expectedDocumentId) {
+    fail2("editor_context_cross_document", "\u5C01\u5957\u6587\u4E66 ID \u4E0E\u5F53\u524D\u6587\u4E66\u4E0D\u4E00\u81F4\uFF08\u62D2\u7EDD\u8DE8\u6587\u4E66\uFF09");
+  }
+  if (currentRevision !== void 0 && envelope.revision !== currentRevision) {
+    fail2("editor_context_stale_selection", "\u5C01\u5957\u7ED1\u5B9A\u7684 revision \u5DF2\u8FC7\u671F\uFF08\u62D2\u7EDD\u65E7\u7248\uFF09");
+  }
+  const selectedText = envelope.selected_text;
+  const range = envelope.selection_range;
+  const anchor = envelope.selection_anchor;
+  if (selectedText === null) {
+    if (range !== null || anchor !== null) fail2("editor_context_invalid", "\u65E0\u9009\u533A\u65F6\u533A\u95F4/\u951A\u70B9\u5FC5\u987B\u4E3A\u7A7A");
+  } else {
+    if (!range || typeof range !== "object") fail2("editor_context_invalid", "\u6709\u9009\u533A\u65F6\u5FC5\u987B\u5E26\u533A\u95F4");
+    if (selectedText.trim() === "" || range.start === range.end) fail2("editor_context_empty_selection", "\u7A7A\u9009\u533A\u4E0D\u80FD\u8FDB\u5165\u5C01\u5957");
+    if (hasLoneSurrogate(selectedText)) fail2("editor_context_invalid_unicode", "\u9009\u533A\u542B\u6B8B\u7F3A\u4EE3\u7406\u5BF9\uFF08\u975E\u6CD5 Unicode\uFF09");
+    const points = unicodeLength(selectedText);
+    if (points > envelope.budgets.max_selected_characters) {
+      fail2("editor_context_selection_over_budget", `\u9009\u533A ${points} \u5B57\u7B26\u8D85\u8FC7\u9884\u7B97 ${envelope.budgets.max_selected_characters}`);
+    }
+    if (!(range.end > range.start) || range.end - range.start !== points) {
+      fail2("editor_context_selection_range_mismatch", "\u9009\u533A\u533A\u95F4\u957F\u5EA6\u5FC5\u987B\u7B49\u4E8E\u9009\u533A Unicode \u7801\u70B9\u6570");
+    }
+    if (anchor !== null) {
+      if (!anchor || anchor.revision !== envelope.revision) {
+        fail2("editor_context_stale_selection", "\u9009\u533A\u951A\u70B9 revision \u4E0E\u5C01\u5957\u4E0D\u4E00\u81F4");
+      }
+    }
+  }
+  return JSON.parse(JSON.stringify(envelope));
+}
+
 // plugins/dsh-engine/docs/client/docs-client.js
 var React5 = require("react");
 var h7 = React5.createElement;
@@ -5463,7 +6317,7 @@ function intentChipRequest(chip, context = {}) {
   if (chip.action === "cleanCopy") return "\u3010\u610F\u56FE\xB7\u6E05\u6D01\u526F\u672C\xB7\u7528\u6237\u5DF2\u786E\u8BA4\u3011" + doc + "\uFF1A\u7ECF /review/revisions \u5BFC\u51FA\u65E0\u672A\u51B3\u4FEE\u8BA2/\u6279\u6CE8\u7684\u6E05\u6D01\u526F\u672C\uFF08\u4E0D\u6539\u539F\u4EF6\uFF09\u3002";
   return null;
 }
-function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultModel }) {
+function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultModel, selectionLive }) {
   const [thread, setThread] = useState7(null);
   const [sections, setSections] = useState7([]);
   const [question, setQuestion] = useState7("");
@@ -5474,8 +6328,15 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
   const [turnId, setTurnId] = useState7("");
   const [modelId, setModelId] = useState7(defaultModel || "");
   const [matrix, setMatrix] = useState7({ type: "extraction", result: null, draft: null, error: "", busy: false });
+  const [attachedFreeze, setAttachedFreeze] = useState7(null);
+  const [sideMode, setSideMode] = useState7("read_only");
+  const [runProjection, setRunProjection] = useState7(null);
+  const attachedFreezeRef = useRef6(null);
+  const revisionRunRef = useRef6(null);
+  const toolOwnerRef = useRef6(null);
   const docId = current ? current.id : "";
   const revision = current ? current.revision : void 0;
+  const activeTurnId = turnId || ((thread && thread.turns || []).find((row) => row.status === "running" || row.status === "queued") || {}).id || "";
   const refreshThread = async (create2) => {
     if (!docId) return;
     const result = create2 ? await api2("docx/chat/thread", { documentId: docId }) : await api2("docx/chat/state?documentId=" + encodeURIComponent(docId));
@@ -5500,10 +6361,33 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     setError("");
     setTurnId("");
     setMatrix((state2) => ({ ...state2, result: null, draft: null, error: "" }));
+    setAttachedFreeze(null);
+    attachedFreezeRef.current = null;
+    setRunProjection(null);
+    if (revisionRunRef.current) {
+      try {
+        revisionRunRef.current.dispose();
+      } catch {
+      }
+      revisionRunRef.current = null;
+    }
     if (docId) {
       refreshThread(true).catch((failure) => setError(failure.message || String(failure)));
       refreshSections();
     }
+    return () => {
+      const frozen = attachedFreezeRef.current;
+      attachedFreezeRef.current = null;
+      if (frozen && frozen.frozenRefId) api2("docx/side/cancel", { documentId: docId, frozenRefId: frozen.frozenRefId }).catch(() => {
+      });
+      if (revisionRunRef.current) {
+        try {
+          revisionRunRef.current.dispose();
+        } catch {
+        }
+        revisionRunRef.current = null;
+      }
+    };
   }, [docId]);
   useEffect6(() => {
     if (!docId || status2 !== "running") return void 0;
@@ -5513,6 +6397,61 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     }, 500);
     return () => clearInterval(timer);
   }, [docId, status2]);
+  useEffect6(() => {
+    const threadId = thread && thread.threadId;
+    if (!docId || !threadId || !activeTurnId) return void 0;
+    if (status2 !== "running" && status2 !== "queued" && status2 !== "running" && !turnId) return void 0;
+    if (revisionRunRef.current) {
+      try {
+        revisionRunRef.current.dispose();
+      } catch {
+      }
+      revisionRunRef.current = null;
+    }
+    if (!toolOwnerRef.current) toolOwnerRef.current = createClientToolCallOwner({
+      execute: async ({ callId }) => ({ callId, acknowledged: true })
+    });
+    const requestJson = async (path, method) => {
+      const response = await (window.jusciteRuntimeRequest || window.dsGui.runtimeRequest)(path, method, void 0);
+      const value = JSON.parse(response.body);
+      if (!response.ok || value.ok === false) throw new Error(value.error || value.message || "\u8FD0\u884C\u6D41\u4E8B\u4EF6\u56DE\u653E\u5931\u8D25");
+      return value;
+    };
+    const transport = createRevisionRunTransport({ requestJson, pollMs: 500 });
+    const run2 = createRevisionRun({
+      threadId,
+      turnId: activeTurnId,
+      fromSeq: 1,
+      documentId: docId,
+      transport,
+      clientToolCallOwner: toolOwnerRef.current,
+      onFrame: () => {
+        const state2 = run2.getState();
+        setRunProjection({ status: state2.status, nextFromSeq: state2.nextFromSeq, terminal: state2.terminal });
+      },
+      onTerminal: (terminal) => {
+        setRunProjection({ status: terminal.status, nextFromSeq: run2.getCursor(), terminal });
+        if (terminal.status === "cancelled") setStatus("aborted");
+        else if (terminal.status === "completed") setStatus("completed");
+        else setStatus(terminal.status === "failed" ? "failed" : "error");
+        refreshThread(false).catch(() => {
+        });
+        run2.detach();
+      },
+      onError: (failure) => {
+        if (failure && failure.message) setError(failure.message);
+      }
+    });
+    revisionRunRef.current = run2;
+    run2.attach();
+    return () => {
+      try {
+        run2.dispose();
+      } catch {
+      }
+      if (revisionRunRef.current === run2) revisionRunRef.current = null;
+    };
+  }, [docId, thread && thread.threadId, activeTurnId, turnId]);
   const run = async (work) => {
     setBusy(true);
     setError("");
@@ -5526,9 +6465,67 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
       setBusy(false);
     }
   };
+  const sendToSidebar = () => run(async () => {
+    if (!docId || !current) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
+    if (!selectionLive || !selectionLive.text) throw new Error("\u5148\u5728\u6B63\u6587\u4E2D\u9009\u4E2D\u8981\u9001\u5165\u4FA7\u680F\u7684\u6750\u6599");
+    if (selectionLive.documentId && selectionLive.documentId !== docId) throw new Error("\u9009\u533A\u4E0D\u5C5E\u4E8E\u5F53\u524D\u6587\u4E66\uFF0C\u62D2\u7EDD\u9001\u5165");
+    if (selectionLive.revision != null && selectionLive.revision !== revision) throw new Error("\u9009\u533A\u7248\u672C\u5DF2\u8FC7\u671F\uFF0C\u62D2\u7EDD\u9001\u5165");
+    const read = await api2("docx/read?documentId=" + encodeURIComponent(docId));
+    const full = String(read.text ?? "");
+    const target = String(selectionLive.text);
+    const first = full.indexOf(target);
+    if (first < 0) throw new Error("\u5F53\u524D\u7248\u672C\u6B63\u6587\u672A\u627E\u5230\u8BE5\u9009\u533A\u6587\u5B57\uFF0C\u62D2\u7EDD\u9001\u5165");
+    if (full.indexOf(target, first + 1) >= 0) throw new Error("\u9009\u533A\u6587\u5B57\u5728\u5F53\u524D\u7248\u672C\u51FA\u73B0\u591A\u5904\uFF0C\u672A\u552F\u4E00\u5B9A\u4F4D\uFF0C\u62D2\u7EDD\u9001\u5165");
+    const start = Array.from(full.slice(0, first)).length;
+    const end = start + Array.from(target).length;
+    const anchorSeed = String(selectionLive.anchor || "");
+    let anchorHash = 5381;
+    for (let i = 0; i < anchorSeed.length; i++) anchorHash = (anchorHash * 33 ^ anchorSeed.charCodeAt(i)) >>> 0;
+    const anchorId = "sel_" + revision + "_" + anchorHash.toString(16) + "_" + start + "_" + end;
+    const envelope = buildEnvelope({
+      documentId: docId,
+      revision,
+      intent: "\u5206\u6790\u6240\u9009\u6750\u6599",
+      selection: { anchorId, start, end, text: target, documentId: docId, revision }
+    });
+    validateEnvelope(envelope, { expectedDocumentId: docId, currentRevision: revision });
+    const previous = attachedFreezeRef.current;
+    if (previous && previous.frozenRefId) api2("docx/side/cancel", { documentId: docId, frozenRefId: previous.frozenRefId }).catch(() => {
+    });
+    const result = await api2("docx/side/prepare", { documentId: docId, baseRevision: revision, intent: "\u5206\u6790\u6240\u9009\u6750\u6599", selection: { anchorId, start, end, text: target } });
+    if (result.ok === false) throw new Error(result.error || "\u5C01\u5957\u9001\u5165\u5931\u8D25");
+    const attached = { frozenRefId: result.frozenRefId, envelope: result.envelope || envelope, start, end, anchorId, revision };
+    attachedFreezeRef.current = attached;
+    setAttachedFreeze(attached);
+    return "\u5DF2\u9001\u5165\u5F53\u524D\u4FA7\u680F\uFF08\u5355\u6B21\u5C01\u5957\uFF1A\u9009\u533A " + start + "\u2013" + end + "\uFF0C\u5207\u6587\u4E66/\u53D6\u6D88\u5373\u4E22\u5F03\uFF09";
+  });
+  const discardAttached = () => run(async () => {
+    const previous = attachedFreezeRef.current;
+    attachedFreezeRef.current = null;
+    setAttachedFreeze(null);
+    if (previous && previous.frozenRefId) await api2("docx/side/cancel", { documentId: docId, frozenRefId: previous.frozenRefId });
+    return "\u5DF2\u64A4\u9500\u9644\u9001\u5E76\u4E22\u5F03\u672C\u6B21\u5C01\u5957";
+  });
   const ask = () => run(async () => {
     if (!docId) throw new Error("\u5148\u6253\u5F00\u6587\u4E66");
     if (!question.trim()) throw new Error("\u8BF7\u8F93\u5165\u95EE\u9898");
+    const attached = attachedFreezeRef.current;
+    if (attached) {
+      const result2 = await api2("docx/side/ask", {
+        documentId: docId,
+        baseRevision: revision,
+        frozenRefId: attached.frozenRefId,
+        question: question.trim(),
+        mode: sideMode === "edit" ? "edit" : "read_only"
+      });
+      if (result2.ok === false) throw new Error(result2.error || "\u63D0\u95EE\u672A\u5F00\u59CB");
+      attachedFreezeRef.current = null;
+      setAttachedFreeze(null);
+      setTurnId(result2.turnId || "");
+      setStatus("running");
+      await refreshThread(false);
+      return "\u5DF2\u53D1\u9001\u5230\u5F53\u524D\u4FA7\u680F\uFF08\u53EA\u6240\u9009\u6750\u6599\uFF1B" + (sideMode === "edit" ? "\u5B9A\u70B9\u6539\u7A3F\u4EC5\u5F53\u524D\u6587\u4E66 docx_read/docx_edit" : "\u53EA\u8BFB\u5206\u6790\u65E0\u5DE5\u5177\u65E0\u8BB0\u5FC6") + "\uFF09\uFF1B\u539F\u63D0\u95EE\u4FDD\u7559";
+    }
     const result = await api2("docx/chat/ask", { documentId: docId, revision, question: question.trim(), ...modelId.trim() ? { model: modelId.trim() } : {} });
     if (result.ok === false) throw new Error(result.error || "\u63D0\u95EE\u672A\u5F00\u59CB");
     setTurnId(result.turnId || "");
@@ -5537,9 +6534,14 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
     return "\u5DF2\u53D1\u9001\u5230\u672C\u6587\u4E66\u4E13\u5C5E\u4F1A\u8BDD\uFF08\u539F\u6587\u4EC5\u672C\u8F6E\u5FEB\u7167\uFF1B\u65E0\u5DE5\u5177/\u641C\u7D22/\u8BB0\u5FC6\uFF09\uFF1B\u539F\u63D0\u95EE\u4FDD\u7559";
   });
   const cancel = () => run(async () => {
-    if (!turnId) throw new Error("\u6CA1\u6709\u53EF\u53D6\u6D88\u7684\u8FDB\u884C\u4E2D\u56DE\u5408");
-    const result = await api2("docx/chat/cancel", { documentId: docId, turnId });
+    if (!activeTurnId) throw new Error("\u6CA1\u6709\u53EF\u53D6\u6D88\u7684\u8FDB\u884C\u4E2D\u56DE\u5408");
+    const result = await api2("docx/chat/cancel", { documentId: docId, turnId: activeTurnId });
     if (result.ok === false) throw new Error(result.error || "\u53D6\u6D88\u5931\u8D25");
+    const frozen = attachedFreezeRef.current;
+    attachedFreezeRef.current = null;
+    setAttachedFreeze(null);
+    if (frozen && frozen.frozenRefId) api2("docx/side/cancel", { documentId: docId, frozenRefId: frozen.frozenRefId }).catch(() => {
+    });
     setStatus("aborted");
     await refreshThread(false);
     return "\u5DF2\u53D6\u6D88\u8BE5\u56DE\u5408\uFF08\u539F\u4EF6\u4E0E\u539F\u63D0\u95EE\u4FDD\u7559\uFF09";
@@ -5596,6 +6598,11 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
       "div",
       null,
       h7("p", { className: "jd-muted", "data-doc-chat-status": status2 }, "\u4F1A\u8BDD\u72B6\u6001\uFF1A" + status2 + " \xB7 \u7ED1\u5B9A\u7248\u672C r" + (thread && thread.boundRevision != null ? thread.boundRevision : revision)),
+      runProjection && h7(
+        "p",
+        { className: "jd-muted", "data-doc-chat-run-state": runProjection.status },
+        "\u8FD0\u884C\u6D41\u6295\u5F71\uFF1A" + runProjection.status + " \xB7 \u4E0B\u4E00\u6E38\u6807 from=" + (runProjection.nextFromSeq || 1) + (runProjection.terminal ? " \xB7 \u7EC8\u6001 " + runProjection.terminal.status : "")
+      ),
       h7(
         "div",
         { className: "jd-actions" },
@@ -5603,12 +6610,20 @@ function DocAiPanel({ api: api2, current, onAskAgent, onLocateSection, defaultMo
         h7("button", { type: "button", disabled: busy, onClick: () => run(() => refreshThread(false)) }, "\u5237\u65B0\u5BF9\u8BDD"),
         h7("button", { type: "button", disabled: busy, "data-doc-chat-clear": true, onClick: clear }, "\u6E05\u7A7A\u672C\u6587\u4E66\u5BF9\u8BDD")
       ),
+      h7(
+        "div",
+        { className: "jd-actions" },
+        h7("button", { type: "button", disabled: busy || !current || !selectionLive || !selectionLive.text, "data-doc-send-sidebar": true, onClick: sendToSidebar }, "\u9001\u5F53\u524D\u4FA7\u680F"),
+        attachedFreeze && h7("span", { className: "jd-muted", "data-doc-freeze-attached": String(attachedFreeze.revision) + ":" + attachedFreeze.start + "-" + attachedFreeze.end }, "\u5DF2\u9644\u9009\u533A r" + attachedFreeze.revision + " \xB7 " + attachedFreeze.start + "\u2013" + attachedFreeze.end + "\uFF08\u5355\u6B21\uFF09"),
+        attachedFreeze && h7("button", { type: "button", disabled: busy, "data-doc-freeze-discard": true, onClick: discardAttached }, "\u64A4\u9500\u9644\u9001"),
+        h7("label", null, h7("input", { type: "checkbox", checked: sideMode === "edit", "data-doc-side-mode": true, onChange: (event) => setSideMode(event.target.checked ? "edit" : "read_only") }), " \u5B9A\u70B9\u6539\u7A3F\uFF08\u4EC5\u5F53\u524D\u6587\u4E66 docx_read/docx_edit\uFF09")
+      ),
       h7("textarea", { rows: 2, value: question, "aria-label": "\u5411\u672C\u6587\u4E66\u63D0\u95EE", "data-doc-chat-question": true, placeholder: "\u5C31\u8FD9\u4EFD\u6587\u4E66\u63D0\u95EE\uFF08\u4E0D\u4F1A\u81EA\u52A8\u4FEE\u6539\u6B63\u6587\uFF09", style: { width: "100%", font: "inherit" }, onChange: (event) => setQuestion(event.target.value) }),
       h7(
         "div",
         { className: "jd-actions" },
         h7("button", { type: "button", disabled: busy || !question.trim(), "data-doc-chat-ask": true, onClick: ask }, "\u63D0\u95EE"),
-        turnId && h7("button", { type: "button", disabled: busy, "data-doc-chat-cancel": true, onClick: cancel }, "\u53D6\u6D88\u8FDB\u884C\u4E2D\u56DE\u5408")
+        activeTurnId && h7("button", { type: "button", disabled: busy, "data-doc-chat-cancel": true, onClick: cancel }, "\u53D6\u6D88\u8FDB\u884C\u4E2D\u56DE\u5408")
       ),
       notice && h7("p", { className: "jd-notice", role: "status" }, notice),
       error && h7("p", { className: "jd-error", role: "alert" }, error),
@@ -7909,7 +8924,7 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
       h7(
         "aside",
         { className: "jd-review", "aria-label": "Agent \u4E0E\u539F\u6587\u4FEE\u8BA2" },
-        h7(DocAiPanel, { key: "doc-ai-" + (current ? current.id : "none"), api, current, onAskAgent, onLocateSection: locateSection }),
+        h7(DocAiPanel, { key: "doc-ai-" + (current ? current.id : "none"), api, current, onAskAgent, onLocateSection: locateSection, selectionLive }),
         h7(ApprovalReviewPage, { key: current ? current.id + "@" + current.revision : caseId, api, current, dirty }),
         h7(
           "form",
@@ -7928,12 +8943,26 @@ function DocsPage({ onAskAgent, changePreview, onPatchDecision, onNavigateApplic
                 return;
               }
               if (!onAskAgent) throw new Error("\u5F53\u524D\u5DE5\u4F5C\u53F0\u5C1A\u672A\u63A5\u5165\u6587\u4E66\u5BF9\u8BDD");
-              const readable = await api("documents/context/readable?id=" + encodeURIComponent(entry.id));
+              try {
+                await api("docx/open?documentId=" + encodeURIComponent(entry.id) + "&revision=" + encodeURIComponent(entry.revision));
+              } catch (failure) {
+                if (alive.current) setError("\u6240\u9009\u7248\u672C\u4E0D\u53EF\u8BFB\uFF08r" + entry.revision + "\uFF09\uFF1A\u5DF2\u505C\u6B62\u53D1\u9001\uFF0C\u4E0D\u9000\u56DE\u65E7\u4EF6\u3002");
+                return;
+              }
+              const readable = await api("documents/context/readable?id=" + encodeURIComponent(entry.id)).catch(() => ({ contexts: [] }));
               const contextDocuments = (readable.contexts || []).map((row) => ({
                 document_id: row.contextDocumentId,
                 title: row.filename
               }));
-              await onAskAgent("\u5904\u7406\u5F53\u524D\u6587\u4E66\uFF1A" + JSON.stringify({ document_id: entry.id, title: entry.title, revision: entry.revision, context_documents: contextDocuments }) + "\n\u5148\u7528docx_read\u6838\u5BF9\u539F\u4EF6\u4E0E\u5F53\u524D\u7248\u672C\uFF1B\u6309\u9700\u8BFB\u53D6\u5DF2\u6302\u4E0A\u4E0B\u6587\uFF1B\u5982\u672C\u6761\u8981\u6C42\u4FEE\u6539\uFF0C\u7528docx_edit\u5199\u5165\u539F\u751FWord\u4FEE\u8BA2\uFF0C\u4FDD\u7559\u5176\u4F59\u5185\u5BB9\u548C\u683C\u5F0F\u3002\n\u7528\u6237\u8981\u6C42\uFF1A" + agentRequest.trim());
+              const selectionRef = selectionLive && selectionLive.text ? { anchor: selectionLive.anchor || null, length: Array.from(String(selectionLive.text)).length } : null;
+              const payload = {
+                documentId: entry.id,
+                revision: entry.revision,
+                scope: "selected_ref",
+                context_documents: contextDocuments,
+                ...selectionRef ? { selection: selectionRef } : {}
+              };
+              await onAskAgent("\u5904\u7406\u5F53\u524D\u6587\u4E66\uFF1A" + JSON.stringify(payload) + "\n\u5148\u7528docx_read\u8BFB\u53D6\u6240\u9009\u7248\u672C\u539F\u4EF6\uFF08\u6240\u9009\u7248\u672C\u4E0D\u53EF\u8BFB\u65F6\u663E\u5F0F\u62A5\u7F3A\u53E3\uFF0C\u4E0D\u9000\u56DE\u65E7\u7248\uFF09\uFF1B\u6309\u9700\u8BFB\u53D6\u5DF2\u6302\u4E0A\u4E0B\u6587\uFF1B\u5982\u672C\u6761\u8981\u6C42\u4FEE\u6539\uFF0C\u7528docx_edit\u5199\u5165\u539F\u751FWord\u4FEE\u8BA2\u5230\u540C\u4E00 docs \u6587\u4E66\uFF0C\u4FDD\u7559\u5176\u4F59\u5185\u5BB9\u548C\u683C\u5F0F\u3002\n\u7528\u6237\u8981\u6C42\uFF1A" + agentRequest.trim());
               setAgentRequest("");
             });
           } },

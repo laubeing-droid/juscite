@@ -153,6 +153,8 @@ import { createDocxChatService, mountDocxChat } from './docx-chat.js'
 // P02-W51：要素式模板与模板工具（62 类要素模板库+抽取预填+输出语言）。
 // 来源登记见 plugins/dsh-engine/PROVENANCE.md「P02-W51」节与 upstream/*/SOURCE.md。
 import { randomUUID } from 'node:crypto'
+// P13-W152 A0861/A0870/M016：封闭工作台封套校验与写区动作映射（只内存单次传递，不写库）。
+import { buildEnvelope, validateEnvelope, EditorContextError } from './editor-context.mjs'
 import { elementalName, elementalOutputFilename, shanghaiDate } from './upstream/element-templates/elemental-naming.js'
 import { adaptOutputLanguage, languageInstruction, buildLanguagePrompt, DEFAULT_EXTRACTION_SYSTEM_PROMPT } from './upstream/contextgem/extraction-prompts.js'
 import { ensureElementStagingSchema, stageElementFields, confirmStagedFields, getElementStaging, listElementStaging, cancelElementStaging } from './template-staging.js'
@@ -3256,6 +3258,294 @@ export function apply(ctx, config) {
   mountMatrix({ apiRoute, json, service: matrixService })
   const docxChatService = createDocxChatService({ db, docs, docx: docxService, modelText: ctx.modelText })
   mountDocxChat({ apiRoute, json, service: docxChatService })
+
+  // ===== P13-W152：文书侧栏运行流事件投影、冻结引用侧会话与封套衔接 =====
+  // A1298：文书专属线程事件只读投影——回放走 docs 独占宿主入口
+  // ctx.modelText.document.events（现 store events 账本），直播走宿主事件代理
+  // ctx.on（已鉴权 events 通道）；不建第二服务/缓存；注释帧（: tool-wait / : keep-alive）
+  // 只直播、无 ID、不占 seq、不写入 events 账本，不影响旧壳线程 SSE。
+  const DOC_SSE_KINDS = [
+    'turn_started', 'turn_completed', 'turn_failed', 'turn_aborted', 'turn_steered',
+    'item_created', 'item_updated', 'item_completed',
+    'assistant_text_delta', 'assistant_reasoning_delta',
+    'tool_call_started', 'tool_call_finished', 'tool_call_ready',
+    'approval_requested', 'approval_resolved', 'error',
+    'user_input_requested', 'user_input_resolved',
+    'compaction_started', 'compaction_completed', 'usage',
+  ]
+  const docHostDocument = () => {
+    const face = ctx.modelText?.document
+    if (!face || typeof face.turn !== 'function' || typeof face.events !== 'function') {
+      throw docsError('文书会话宿主入口不可用（ctx.modelText.document 未接线）', 503)
+    }
+    return face
+  }
+  const documentThreadOf = documentId => docxService.threadOf({ documentId }).thread
+  const ensureDocumentThread = async (document) => {
+    const existing = documentThreadOf(document.id)
+    if (existing) return existing.threadId
+    const created = await docHostDocument().createThread({ documentId: document.id, title: `${document.title || '文书'} · AI 会话` })
+    if (!created?.threadId) throw docsError('宿主未返回文书专属线程 ID', 502)
+    docxService.bindThread({ documentId: document.id, threadId: created.threadId, baseRevision: document.revision })
+    return created.threadId
+  }
+  async function sideDocumentText(document, signal) {
+    if (document.attachment_path) {
+      const read = await docxService.read({ document_id: document.id, revision: document.revision }, { signal })
+      return String(read.text ?? '')
+    }
+    return String(document.content ?? '')
+  }
+  async function verifySelectionAgainstDocument(document, selection, signal) {
+    const full = Array.from(await sideDocumentText(document, signal))
+    const slice = full.slice(selection.start, selection.end).join('')
+    if (slice !== selection.text) {
+      const error = docsError('封套选区与当前文书版本内容不一致（拒绝错位/旧版选区）', 409)
+      error.code = 'editor_context_selection_mismatch'
+      throw error
+    }
+  }
+  const editorContextErrorStatus = error => {
+    if (error?.code === 'editor_context_stale_selection' || error?.code === 'editor_context_selection_mismatch') return 409
+    if (error?.code === 'editor_context_cross_document') return 403
+    return Number(error?.docsStatus) || 400
+  }
+  // 冻结引用只存内存（不写库）：单次消费、过期/切文书/取消即丢。
+  const frozenSideRefs = new Map()
+  const FROZEN_REF_TTL_MS = 120_000
+  const dropExpiredFrozenRefs = () => {
+    const current = Date.now()
+    for (const [key, ref] of frozenSideRefs) if (ref.expiresAt <= current) frozenSideRefs.delete(key)
+  }
+  const sideStaleError = (baseRevision, current) => {
+    const error = docsError(`所选版本不可读（baseRevision=${baseRevision}，当前=${current}）；请重读当前版本后再发送，不退回旧版`, 409)
+    error.code = 'snapshot_stale'
+    return error
+  }
+  apiRoute('/docx/side/prepare', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const document = await readCaseDocument(body.documentId ?? body.document_id, [], request.signal)
+    if (!document || document.deleted_at) throw docsError('文书不存在或已删除', 404)
+    const baseRevision = Number(body.baseRevision ?? body.revision)
+    if (!Number.isSafeInteger(baseRevision) || baseRevision < 1) throw docsError('需要有效的 baseRevision', 400)
+    if (baseRevision !== document.revision) throw sideStaleError(baseRevision, document.revision)
+    const selectionInput = body.selection
+    if (!selectionInput || typeof selectionInput !== 'object') throw docsError('需要 selection{anchorId,start,end,text}', 400)
+    let envelope
+    try {
+      envelope = buildEnvelope({
+        documentId: document.id, revision: document.revision,
+        intent: body.intent ?? body.question ?? '分析当前选区材料',
+        selection: {
+          anchorId: selectionInput.anchorId, start: selectionInput.start, end: selectionInput.end,
+          text: selectionInput.text, documentId: document.id, revision: document.revision,
+        },
+      })
+      await verifySelectionAgainstDocument(document, {
+        start: envelope.selection_range.start, end: envelope.selection_range.end, text: envelope.selected_text,
+      }, request.signal)
+    } catch (error) {
+      if (error instanceof EditorContextError) error.docsStatus = editorContextErrorStatus(error)
+      if (error?.code && !error.reasonCode) error.reasonCode = error.code
+      throw error
+    }
+    const frozenRefId = 'fr_' + randomUUID()
+    frozenSideRefs.set(frozenRefId, {
+      documentId: document.id, revision: document.revision,
+      anchorId: envelope.selection_anchor?.anchor_id, start: envelope.selection_range.start,
+      end: envelope.selection_range.end, text: envelope.selected_text,
+      createdAt: Date.now(), expiresAt: Date.now() + FROZEN_REF_TTL_MS, consumed: false,
+    })
+    return json({ ok: true, documentId: document.id, revision: document.revision, frozenRefId, envelope })
+  })
+  apiRoute('/docx/side/ask', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const document = await readCaseDocument(body.documentId ?? body.document_id, [], request.signal)
+    if (!document || document.deleted_at) throw docsError('文书不存在或已删除', 404)
+    const question = String(body.question ?? body.prompt ?? '').trim()
+    if (!question) throw docsError('请输入问题', 400)
+    if (question.length > 20_000) throw docsError('问题不能超过 20000 字', 400)
+    if (body.baseRevision !== undefined && body.baseRevision !== null) {
+      const baseRevision = Number(body.baseRevision)
+      if (!Number.isSafeInteger(baseRevision) || baseRevision < 1) throw docsError('需要有效的 baseRevision', 400)
+      if (baseRevision !== document.revision) throw sideStaleError(baseRevision, document.revision)
+    }
+    dropExpiredFrozenRefs()
+    let frozen
+    try {
+      if (body.frozenRefId) {
+        const stored = frozenSideRefs.get(body.frozenRefId)
+        if (!stored) throw Object.assign(docsError('冻结引用不可用（未发起/已过期/已取消/已结算）', 410), { code: 'frozen_reference_unavailable' })
+        if (stored.documentId !== document.id) {
+          frozenSideRefs.delete(body.frozenRefId)
+          throw Object.assign(docsError('冻结引用属于另一份文书（切换文书即丢弃）', 409), { code: 'editor_context_cross_document' })
+        }
+        if (stored.revision !== document.revision) {
+          frozenSideRefs.delete(body.frozenRefId)
+          throw sideStaleError(stored.revision, document.revision)
+        }
+        if (stored.consumed) throw Object.assign(docsError('冻结引用已使用（只允许单次）', 409), { code: 'editor_context_already_used' })
+        stored.consumed = true
+        frozenSideRefs.delete(body.frozenRefId)
+        frozen = { anchorId: stored.anchorId, start: stored.start, end: stored.end, text: stored.text }
+      } else if (body.envelope !== undefined) {
+        const checked = validateEnvelope(body.envelope, { expectedDocumentId: document.id, currentRevision: document.revision })
+        if (checked.selected_text === null) throw new EditorContextError('editor_context_empty_selection', '空选区不能发送到侧栏')
+        await verifySelectionAgainstDocument(document, {
+          start: checked.selection_range.start, end: checked.selection_range.end, text: checked.selected_text,
+        }, request.signal)
+        frozen = { anchorId: checked.selection_anchor?.anchor_id, start: checked.selection_range.start, end: checked.selection_range.end, text: checked.selected_text }
+      } else if (body.selection !== undefined) {
+        const sel = body.selection
+        const envelope = buildEnvelope({
+          documentId: document.id, revision: document.revision, intent: body.intent ?? question,
+          selection: { anchorId: sel.anchorId, start: sel.start, end: sel.end, text: sel.text, documentId: document.id, revision: document.revision },
+        })
+        await verifySelectionAgainstDocument(document, {
+          start: envelope.selection_range.start, end: envelope.selection_range.end, text: envelope.selected_text,
+        }, request.signal)
+        frozen = { anchorId: envelope.selection_anchor?.anchor_id, start: envelope.selection_range.start, end: envelope.selection_range.end, text: envelope.selected_text }
+      } else {
+        throw new EditorContextError('editor_context_empty_selection', '需要显式选区或冻结引用（只所选材料）')
+      }
+    } catch (error) {
+      error.docsStatus = editorContextErrorStatus(error)
+      if (error?.code && !error.reasonCode) error.reasonCode = error.code
+      throw error
+    }
+    const mode = body.mode === 'edit' ? 'edit' : 'read_only'
+    const toolPolicy = mode === 'edit' ? { allow: ['docx_read', 'docx_edit'] } : 'none'
+    let threadId, turnId
+    try {
+      threadId = await ensureDocumentThread(document)
+      const started = await docHostDocument().turn({
+        documentId: document.id, threadId, prompt: question, displayText: question,
+        documentContext: {
+          documentId: document.id, revision: document.revision, title: document.title || '',
+          text: '', contentComplete: true,
+          frozenReferences: [{ ...(frozen.anchorId ? { anchorId: frozen.anchorId } : {}), start: frozen.start, end: frozen.end, text: frozen.text }],
+        },
+        toolPolicy, memoryPolicy: 'none',
+      })
+      turnId = started.turnId
+      docxService.bindThread({ documentId: document.id, threadId, baseRevision: document.revision })
+    } catch (error) {
+      const status = Number(error?.status ?? error?.docsStatus) || 502
+      const wrapped = docsError(String(error?.message ?? error), status)
+      wrapped.code = error?.code || 'side_turn_failed'
+      throw wrapped
+    }
+    return json({
+      ok: true, documentId: document.id, revision: document.revision, threadId, turnId, mode,
+      toolPolicy, memoryPolicy: 'none', frozen: { anchorId: frozen.anchorId ?? null, start: frozen.start, end: frozen.end },
+    })
+  })
+  apiRoute('/docx/side/cancel', ['POST'], async request => {
+    const body = (await request.json()) ?? {}
+    const document = await readCaseDocument(body.documentId ?? body.document_id, [], request.signal)
+    if (!document || document.deleted_at) throw docsError('文书不存在或已删除', 404)
+    if (body.frozenRefId) frozenSideRefs.delete(body.frozenRefId)
+    const turnId = typeof body.turnId === 'string' ? body.turnId.trim() : ''
+    if (turnId) {
+      const threadId = documentThreadOf(document.id)?.threadId
+      if (!threadId) throw docsError('该文书尚未打开侧栏会话', 404)
+      try {
+        await docHostDocument().interrupt({ documentId: document.id, threadId, turnId, reason: 'user-stop' })
+      } catch (error) {
+        const status = Number(error?.status ?? error?.docsStatus) || 502
+        const wrapped = docsError(String(error?.message ?? error), status)
+        wrapped.code = error?.code || 'side_cancel_failed'
+        throw wrapped
+      }
+    }
+    return json({ ok: true, documentId: document.id, revision: document.revision, ...(turnId ? { turnId, cancelled: true } : { clearedFrozen: Boolean(body.frozenRefId) }) })
+  })
+  apiRoute('/docx/chat/events', ['GET'], async request => {
+    const url = new URL(request.url)
+    const documentId = url.searchParams.get('documentId') ?? ''
+    const threadId = url.searchParams.get('threadId') ?? ''
+    const turnId = url.searchParams.get('turnId') ?? ''
+    const sinceSeq = Number(url.searchParams.get('since_seq') ?? '0')
+    if (!Number.isSafeInteger(sinceSeq) || sinceSeq < 0) throw docsError('since_seq 无效', 400)
+    const document = await readCaseDocument(documentId, [], request.signal).catch(() => undefined)
+    if (!document || document.deleted_at) throw docsError('文书不存在或已删除', 404)
+    const binding = documentThreadOf(document.id)
+    if (!binding || binding.threadId !== threadId) throw docsError('线程与文书绑定不匹配（未授权文档不得附着）', 403)
+    const host = docHostDocument()
+    if (turnId) {
+      const state = await host.read({ documentId: document.id, threadId })
+      if (!state.turns.some(turn => turn.id === turnId)) throw docsError('该回合不属于当前文书会话（其他回合不得附着）', 403)
+    }
+    const filterTurn = event => !turnId || event.turnId === turnId
+    const snapshotEvents = async () => {
+      const page = await host.events({ documentId: document.id, threadId, sinceSeq })
+      return (page.events ?? []).filter(filterTurn)
+    }
+    if (url.searchParams.get('format') === 'json') {
+      const events = await snapshotEvents()
+      return json({ ok: true, threadId, documentId: document.id, ...(turnId ? { turnId } : {}), since_seq: sinceSeq, events })
+    }
+    const encoder = new TextEncoder()
+    let closed = false
+    const disposers = []
+    let commentTimer = null
+    let lastSentSeq = sinceSeq
+    let streamController
+    const cleanup = () => {
+      if (closed) return
+      closed = true
+      if (commentTimer) { clearInterval(commentTimer); commentTimer = null }
+      for (const dispose of disposers.splice(0)) { try { dispose() } catch {} }
+      try { streamController?.close() } catch {}
+    }
+    const stream = new ReadableStream({
+      async start(controller) {
+        streamController = controller
+        const send = text => { if (!closed) { try { controller.enqueue(encoder.encode(text)) } catch {} } }
+        const writeEvent = ev => {
+          const seq = Number(ev?.seq)
+          if (!Number.isFinite(seq) || seq <= lastSentSeq) return
+          lastSentSeq = seq
+          send(`id: ${seq}\nevent: ${String(ev.kind || 'message')}\ndata: ${JSON.stringify(ev)}\n\n`)
+        }
+        try {
+          const replay = await snapshotEvents()
+          for (const ev of replay) writeEvent(ev)
+        } catch (error) {
+          send(`event: error\ndata: ${JSON.stringify({ code: error?.code || 'events_replay_failed', message: String(error?.message ?? error) })}\n\n`)
+          cleanup()
+          return
+        }
+        for (const kind of DOC_SSE_KINDS) {
+          const dispose = ctx.on(kind, (ev, eventThreadId) => {
+            if (closed) return
+            const thread = ev?.threadId ?? eventThreadId
+            if (thread !== threadId) return
+            if (!filterTurn(ev)) return
+            writeEvent(ev)
+          })
+          disposers.push(dispose)
+        }
+        const rawInterval = Number(url.searchParams.get('comment_interval_ms') ?? '15000')
+        const interval = Number.isFinite(rawInterval) && rawInterval >= 20 ? Math.min(60000, Math.trunc(rawInterval)) : 15000
+        const tick = async () => {
+          if (closed) return
+          let pendingToolWait = false
+          try {
+            const state = await host.read({ documentId: document.id, threadId })
+            const target = turnId ? state.turns.find(turn => turn.id === turnId) : state.turns.find(turn => ['running', 'queued'].includes(turn.status)) || state.turns.at(-1)
+            pendingToolWait = Boolean(target && (target.items || []).some(item => item.kind === 'tool_call' && ['pending', 'running'].includes(item.status)))
+          } catch { pendingToolWait = false }
+          send(pendingToolWait ? ': tool-wait\n\n' : ': keep-alive\n\n')
+        }
+        commentTimer = setInterval(() => { void tick() }, interval)
+        if (commentTimer.unref) commentTimer.unref()
+      },
+      cancel() { cleanup() },
+    })
+    request.signal?.addEventListener?.('abort', cleanup, { once: true })
+    return new Response(stream, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } })
+  })
   apiRoute('/source-versions',['POST'],async request=>{
     if(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin)
       return json({code:'origin_rejected'},403)

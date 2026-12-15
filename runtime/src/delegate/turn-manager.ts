@@ -144,7 +144,13 @@ export class TurnManager {
         || (params.attachments && params.attachments.length > 0)) {
         throw new RuntimeApiError('policy_blocked', 'document_turn_restricted', 403);
       }
-      if (params.toolPolicy !== undefined && params.toolPolicy !== 'none') {
+      // P13-W152 M016：定点改稿只放开当前文档动作白名单（docx_read/docx_edit），且必须
+      // 同时携带当轮 documentContext（冻结/快照）；裸 startTurn 仍禁止工具白名单（P03-W06）。
+      const documentToolAllow = params.toolPolicy !== undefined && params.toolPolicy !== 'none'
+        ? (params.toolPolicy as { allow?: unknown })?.allow : undefined;
+      const documentToolSubset = params.documentContext !== undefined && Array.isArray(documentToolAllow)
+        && documentToolAllow.length > 0 && documentToolAllow.every(name => name === 'docx_read' || name === 'docx_edit');
+      if (params.toolPolicy !== undefined && params.toolPolicy !== 'none' && !documentToolSubset) {
         throw new RuntimeApiError('validation_error', 'document_turn_tools_forbidden', 400);
       }
       if (params.memoryPolicy !== undefined && params.memoryPolicy !== 'none') {
@@ -159,11 +165,31 @@ export class TurnManager {
           || !Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1 || typeof snapshot.text !== 'string') {
           throw new RuntimeApiError('validation_error', 'invalid_document_context', 400);
         }
+        if (snapshot.frozenReferences !== undefined) {
+          if (!Array.isArray(snapshot.frozenReferences) || snapshot.frozenReferences.length > 8) {
+            throw new RuntimeApiError('validation_error', 'invalid_document_context_frozen_references', 400);
+          }
+          let total = 0;
+          for (const ref of snapshot.frozenReferences) {
+            if (!ref || typeof ref !== 'object' || typeof ref.text !== 'string' || !ref.text
+              || !Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end)
+              || ref.start < 0 || ref.end <= ref.start
+              || (ref.anchorId !== undefined && (typeof ref.anchorId !== 'string' || !ref.anchorId.trim()))) {
+              throw new RuntimeApiError('validation_error', 'invalid_frozen_reference', 400);
+            }
+            total += ref.text.length;
+          }
+          if (total > 200000) throw new RuntimeApiError('validation_error', 'invalid_document_context_frozen_references', 400);
+        }
         if (thread.document_id && snapshot.documentId !== thread.document_id) {
           throw new RuntimeApiError('forbidden', 'document_thread_binding_mismatch', 403);
         }
       }
-      params = { ...params, toolPolicy: 'none', memoryPolicy: 'none', mode: 'agent' };
+      params = {
+        ...params,
+        toolPolicy: documentToolSubset ? { allow: [...(documentToolAllow as string[])] } : 'none',
+        memoryPolicy: 'none', mode: 'agent',
+      };
     }
     if (!params.prompt || typeof params.prompt !== 'string') {
       throw new RuntimeApiError('validation_error', 'prompt is required', 400);
